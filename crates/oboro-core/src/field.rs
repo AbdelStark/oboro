@@ -917,7 +917,7 @@ mod tests {
     }
 
     #[test]
-    fn ext12_k2xt3_matches_schoolbook_and_gaussian_w6_and_inverts() {
+    fn ext12_generator_satisfies_w6_relation() {
         // Verify w^6 == 2 + i directly.
         let w6 = Ext12M31::W.pow(6);
         let two_plus_i = Ext12M31::new(
@@ -926,32 +926,5 @@ mod tests {
             QM31::ZERO,
         );
         assert_eq!(w6, two_plus_i);
-
-        for seed in 1u64..=64 {
-            let mut limbs_a = [M31::ZERO; 12];
-            let mut limbs_b = [M31::ZERO; 12];
-            for idx in 0..12 {
-                limbs_a[idx] = M31::from_u64(
-                    seed.wrapping_mul(6_364_136_223_846_793_005)
-                        .wrapping_add((idx as u64 + 1) * 97_531),
-                );
-                limbs_b[idx] = M31::from_u64(
-                    seed.wrapping_mul(1_442_695_040_888_963_407)
-                        .wrapping_add((idx as u64 + 7) * 53_197),
-                );
-            }
-            let a = Ext12M31::from_m31_limbs(limbs_a);
-            let b = Ext12M31::from_m31_limbs(limbs_b);
-
-            let prod_toom = a.mul_k2xt3(b);
-            let prod_sb = a.mul_schoolbook(b);
-            let prod_gauss = Ext12M31::from_gaussian_w6(a.to_gaussian_w6() * b.to_gaussian_w6());
-
-            assert_eq!(prod_toom, prod_sb);
-            assert_eq!(prod_toom, prod_gauss);
-
-            let inv_a = a.inv().expect("non-zero element must invert");
-            assert_eq!(a * inv_a, Ext12M31::ONE);
-        }
     }
 }

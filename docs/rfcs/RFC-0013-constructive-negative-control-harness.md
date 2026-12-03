@@ -7,7 +7,7 @@
 
 ## Summary
 
-This RFC formalizes Oboro's adversarial verification harness in `crates/oboro/tests/negative_controls.rs` and the surrounding property-testing, finite-field exhaustive sweep, and fuzzing CI gates. It upgrades the existing `nc1..nc8` negative controls from isolated validator-helper calls to full end-to-end forged `.obp` binary proofs rejected by `oboro_verifier::verify_obp_bytes`, expands the mandatory registry with `nc10..nc16` covering every algebraic, transcript, hardware-wrap, MoE, `BDT-GKR`, `Native-FP`, QROM-128, and `TV = 0` redaction invariant, and specifies deterministic finite-field sweeps, `proptest` algebraic suites, and `cargo-fuzz` decoder targets enforced in CI.
+This RFC formalizes Oboro's adversarial verification harness in `crates/oboro/tests/negative_controls.rs` and the surrounding property-testing, finite-field exhaustive sweep, and fuzzing CI gates. It upgrades the existing `nc1..nc8` negative controls from isolated validator-helper calls to full end-to-end forged `.obp` binary proofs rejected by `oboro_verifier::verify_obp_bytes`, expands the mandatory registry with `nc10..nc16` covering every algebraic, transcript, hardware-wrap, MoE, `BDT-GKR`, `Native-FP`, QROM-128, and `TV = 0` redaction invariant, and specifies deterministic finite-field sweeps, seeded algebraic suites, and `cargo-fuzz` decoder targets enforced in CI.
 
 ## Motivation
 
@@ -21,8 +21,8 @@ In `v0.1.0`, `crates/oboro/tests/negative_controls.rs` contains nine tests (`nc1
 
 - Upgrade `nc1..nc8` so every control asserts **both** fast helper-level rejection **and** end-to-end rejection of a constructively forged `.obp`/`.obm` binary artifact by `verify_obp_bytes` (or prover-side abort before emission for prover-only guards like `MaskLedger G1..G4`).
 - Expand the mandatory registry to `nc1..nc16`, mapping every invariant in `AGENTS.md` and `docs/spec/01..07` to a deterministic forgery constructor and expected `ErrorCode` (`OBR-*`).
-- Define deterministic finite-field exhaustive sweeps (`M31` boundaries, `49,152/49,152` `RmsNorm` mantissas, `505/505` MoE router tie vectors, small-field `TV = 0` simulator bijections).
-- Specify `proptest` algebraic property suites and `cargo-fuzz` decoder harnesses (`fuzz_obp_decode`, `fuzz_obm_decode`, `fuzz_q44_frontier`) with hard CI gates.
+- Define deterministic finite-field exhaustive sweeps (`M31` boundaries, `49,152/49,152` `RmsNorm` mantissas, `505/505` MoE router tie vectors, small-field conditional mask bijections and exact joint Q51 distances).
+- Specify deterministic algebraic property suites and `cargo-fuzz` decoder harnesses (`fuzz_obp_decode`, `fuzz_obm_decode`, `fuzz_q44_frontier`) with hard CI gates.
 
 ## Non-Goals
 
@@ -120,8 +120,8 @@ NC16 exercises redaction and the configured byte and vector limits. The full man
    - `M31` arithmetic around `{0, 1, 2, HALF_M31, HALF_M31 + 1, M31_PRIME - 2, M31_PRIME - 1}` and non-canonical `0x7FFF_FFFF` / `0x8000_0000` rejection.
    - `RmsNorm` `OUT_RADIX = 13` + `+256` bias across all `49,152 / 49,152` `rsqrt_q` mantissas (`0` wraps).
    - Maverick top-1 router bijective tie-break across `505 / 505` extreme, saturated (`[-16384, 16383]`), and multi-way tied vectors.
-   - Small-field (`F_5` / `F_257`) statistical/exact `TV = 0` bijection checks verifying coupled `u_1 + PSC` and `Q51` `V̇_L` distributions match the witness-free simulator.
-2. **Property-based tests (`proptest`, dev-dependency only)**:
+   - The F5 and F257 tests enumerate coupled opening projections at fixed public challenges. In Q51 the public pair `(v,(1-v)(L+vr))` distinguishes two limbs at `v=0`. Uniform public `v` gives joint TV distance exactly `1/q`. Both endpoint distributions and each interior conditional histogram are checked.
+2. **Seeded property tests** use the shared test-only SHA-512 generator with 256 cases per family in PRs and 4,096 nightly.
    - `Ext12M31` (`mul_k2xt3 == mul_schoolbook`, ring axioms, multiplicative inverse `a * a^-1 == 1`) and `Ext16M31` (`Toom-4 == schoolbook`).
    - `O(N log N)` Circle-FFT vs direct `eval_circle_coeff_row` across `log_n in 1..=14`.
    - `MaskLedger` randomized state-machine transition sequences asserting `G1..G4` hold across arbitrary interleave orders.
@@ -150,7 +150,7 @@ The excluded `fuzz/` package has its own lockfile. Its four workers use the same
 ## Alternatives Considered
 
 1. **Keeping `nc1..nc8` as isolated unit-level helper checks and relying on `nc9` alone for end-to-end wire testing**: Rejected because wiring regressions between `oboro-ir`/`oboro-moe`/`oboro-pcs` and `oboro-prover`/`oboro-verifier` (already observed in `v0.1.0` for `moe_router` and `q_open = 6`) are invisible unless attacks target full `.obp` verification.
-2. **Adding `proptest` as a normal dependency or skipping property tests to keep zero dev-dependencies**: Rejected — `dev-dependencies` never enter compiled binaries or downstream library builds (`Cargo.toml` distinguishes `dev-dependencies` from runtime `dependencies`), and deterministic fixed-seed `proptest` catches edge cases across `Ext12M31`/`Ext16M31` and Circle-FFT that hand-written vectors miss. (If strict zero-third-party offline policy is enforced for `dev-dependencies` too, `oboro-core` ships a 60-line deterministic `SplitMix64`/`SHA-512` PRNG property runner in `#[cfg(test)]`.)
+2. **External property-testing dependency**. The test-only SHA-512 runner derives a separate stream per family and case. The workspace lockfile needs no additional packages.
 3. **Running fuzzing only manually before releases**: Rejected because wire parsers handling untrusted `.obp`/`.obm` inputs from malicious provers are Oboro's primary remote attack surface; PR-level corpus regression + smoke fuzzing prevents DoS regressions immediately.
 
 ## Drawbacks
@@ -170,7 +170,6 @@ This RFC defines the testing strategy itself; its acceptance criterion is that e
 
 ## Open Questions
 
-- **OPEN QUESTION (Owner: @AbdelStark, Target: v0.2 / RFC-0013)**: Should property-based tests use an approved offline-vendored `proptest` dev-dependency, or a pure-`std` deterministic `SHA-512` property-runner module in `crates/oboro/tests/support/` to keep `Cargo.lock` strictly at `0` external crates even for dev-dependencies?
 - **OPEN QUESTION (Owner: @AbdelStark, Target: v0.4 / RFC-0013)**: Should nightly CI run continuous `4`-hour `cargo-fuzz` campaigns uploading crash reproducers as GitHub artifacts in addition to the `60`-second PR smoke gate?
 
 ## References

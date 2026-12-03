@@ -47,41 +47,59 @@ fn q51_public_prefix_matches_direct_interpolation_in_both_fields() {
     );
 }
 
-#[test]
-fn q51_one_point_distribution_depends_on_whether_the_challenge_is_boolean() {
-    // The chosen small integer representatives keep every product in the
-    // centered M31 range. Reduce the actual helper's output modulo 5.
-    let mut joint = [[0u8; 25]; 5];
-    for limb in 0..5 {
-        for v in 0..5 {
-            let mut histogram = [0; 5];
-            for mask in 0..5 {
+/// Enumerate uniform (v, mask) for two distinct limbs. The observable is
+/// precisely (v, B(v)), with a fresh mask for this one evaluation. It omits
+/// other openings, round messages and the Fiat–Shamir transcript.
+fn check_q51_joint_counts<const Q: usize>(other: usize) {
+    assert!((1..Q).contains(&other));
+    let mut joint_l1 = 0u32;
+    for v in 0..Q {
+        let [(first, first_unmasked), (second, second_unmasked)] = [0, other].map(|limb| {
+            let mut histogram = [0u32; Q];
+            let mut unmasked = 0;
+            for mask in 0..Q {
                 let result = q51_blinded_limb(
-                    Ext12M31::from_i64(limb),
-                    Ext12M31::from_i64(v),
-                    Ext12M31::from_i64(mask),
+                    Ext12M31::from_i64(limb as i64),
+                    Ext12M31::from_i64(v as i64),
+                    Ext12M31::from_i64(mask as i64),
                 );
-                let value = result.to_m31_limbs()[0].to_centered_i64().rem_euclid(5);
-                histogram[value as usize] += 1;
-                joint[limb as usize][(5 * v + value) as usize] += 1;
+                // These integer lifts have magnitude < 2^25 even for F_257.
+                // Compare in M31 before taking the small-field residue.
+                let expected = (1 - v as i64) * (limb + v * mask) as i64;
+                assert_eq!(result, Ext12M31::from_i64(expected));
+                let actual = result.to_m31_limbs()[0].to_centered_i64();
+                let output = actual.rem_euclid(Q as i64) as usize;
+                histogram[output] += 1;
+                if mask == 0 {
+                    unmasked = output;
+                }
             }
             match v {
-                0 => assert_eq!(histogram[limb as usize], 5),
-                1 => assert_eq!(histogram[0], 5),
-                _ => assert_eq!(histogram, [1; 5]),
+                0 => assert_eq!(histogram[limb], Q as u32),
+                1 => assert_eq!(histogram[0], Q as u32),
+                _ => assert_eq!(histogram, [1; Q]),
             }
-        }
-    }
-    // With uniformly drawn (v,mask) the joint observable (v,B) has
-    // TV = 10 / (2 * 25) = 1/5 between different limbs.
-    for other in &joint[1..] {
-        let l1: u16 = joint[0]
+            (histogram, unmasked)
+        });
+        // A fixed zero mask yields distinct point masses except at v=1.
+        assert_eq!(first_unmasked == second_unmasked, v == 1);
+        joint_l1 += first
             .iter()
-            .zip(other)
-            .map(|(&a, &b)| u16::from(a.abs_diff(b)))
-            .sum();
-        assert_eq!(l1, 10);
+            .zip(&second)
+            .map(|(&a, &b)| a.abs_diff(b))
+            .sum::<u32>();
     }
+    // The exact distance is joint_l1 / (2 * Q²) = 1 / Q.
+    assert_eq!(joint_l1, 2 * Q as u32);
+}
+
+#[test]
+fn q51_one_point_distribution_depends_on_whether_the_challenge_is_boolean() {
+    for other in 1..5 {
+        check_q51_joint_counts::<5>(other);
+    }
+    check_q51_joint_counts::<257>(256);
+
     // A non-base limb and mask exercise the actual extension-field transform.
     let (limb, mask, v) = (
         Ext16M31::Z,

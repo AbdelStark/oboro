@@ -9,6 +9,17 @@ permissions:
   contents: read
 
 jobs:
+  properties:
+    runs-on: ubuntu-latest
+    env:
+      OBORO_PROPERTY_CASES: "4096"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: stable
+      - run: cargo test --release --locked --offline -p oboro-core --test field_sweeps -p oboro-pcs --test pcs_properties
+
   miri:
     runs-on: ubuntu-latest
     steps:
