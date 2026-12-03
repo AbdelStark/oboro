@@ -39,6 +39,8 @@ fn main() {
         "src/driver.c",
         "kernels/gemv.cu",
         "kernels/dot.cuh",
+        "kernels/circle.cuh",
+        "kernels/sha512.cuh",
     ] {
         println!("cargo:rerun-if-changed={file}");
     }

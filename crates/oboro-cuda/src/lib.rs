@@ -9,8 +9,9 @@
 //!
 //! The optional `cuda` feature exposes `CudaKernelBackend::open(ordinal)`. A Linux
 //! build with `OBORO_CUDA_ARCH=sm_90a` embeds the Hopper image. Successful device
-//! dispatch runs split GEMV for 12- or 16-M31 or a base-field inner product via
-//! [`GpuKernelBackend::try_lazy_dot_m31`]. Both extension fields use the same
+//! dispatch supports split GEMV for 12- or 16-M31, a base-field inner product,
+//! batch Circle FFT/IFFT, and RFC-0003 salted leaf and internal-node hashing.
+//! Both extension fields use the same
 //! row-major signed weight layout. Opening an unavailable device returns
 //! [`CudaError::DeviceNotAvailable`].
 //!
@@ -33,6 +34,8 @@
 mod device;
 #[cfg(feature = "cuda")]
 pub use device::CudaKernelBackend;
+mod circle_merkle;
+pub use circle_merkle::FftDirection;
 pub mod gemv_tc;
 pub mod lazy_m31;
 pub mod roofline;

@@ -7,6 +7,7 @@
 
 #[cfg(oboro_hopper_image)]
 mod driver;
+mod pcs;
 #[cfg(test)]
 mod ptxas;
 
@@ -46,7 +47,7 @@ pub struct CudaDevice {
 
 impl CudaDevice {
     /// Check the embedded image digest, probe the chosen device, and resolve
-    /// both named kernels before returning a usable context.
+    /// every required kernel before returning a usable context.
     pub fn open(ordinal: u32) -> Result<Self, DeviceError> {
         #[cfg(oboro_hopper_image)]
         {

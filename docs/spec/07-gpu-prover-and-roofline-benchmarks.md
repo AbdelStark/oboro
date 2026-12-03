@@ -17,7 +17,7 @@ In `Regime M-Cached` ([04-single-pass-weights-and-maverick-moe.md](./04-single-p
 
 ### Hopper device arithmetic
 
-On native 64-bit Linux, set `CUDA_HOME` to a CUDA toolkit with mixed signedness WGMMA support (CUDA 12.4 or newer) and `OBORO_CUDA_ARCH=sm_90a` when building with the `cuda` feature. The build checks ptxas spill reports for both entry points. Opening a backend verifies the embedded image against its build-time SHA-512 digest, checks compute capability 9.0, and resolves both kernels. CPU-only builds require the Rust toolchain alone. [NVIDIA PTX ISA 8.4 release notes](https://docs.nvidia.com/cuda/parallel-thread-execution/#changes-in-ptx-isa-version-8-4)
+On native 64-bit Linux, set `CUDA_HOME` to a CUDA toolkit with mixed signedness WGMMA support (CUDA 12.4 or newer) and `OBORO_CUDA_ARCH=sm_90a` when building with the `cuda` feature. The build checks ptxas spill reports for every entry point. Opening a backend verifies the embedded image against its build-time SHA-512 digest, checks compute capability 9.0, and resolves every kernel in the image. CPU-only builds require the Rust toolchain alone. [NVIDIA PTX ISA 8.4 release notes](https://docs.nvidia.com/cuda/parallel-thread-execution/#changes-in-ptx-isa-version-8-4)
 
 `CudaKernelBackend` stages 64 output columns and 32 reduction rows per warpgroup, uses signed-by-unsigned WGMMA, and returns canonical Ext12 or Ext16 coordinates. The separate scalar dot groups at most four M31 products before a 96-bit carry and modular reduction. `prove_public_fixture_with_backend` dispatches the public matrix weight contraction to the selected backend. The transcript, PCS and verifier run on the host. The private BDT-GKR round and SM100 implementation remain open. The bandwidth and throughput tables in this section are analytical.
 
@@ -30,6 +30,18 @@ export OBORO_CUDA_ARCH=sm_90a CUDA_HOME=/usr/local/cuda
 export CARGO_TARGET_DIR=/tmp/oboro-target
 cargo test --locked --offline --release -p oboro-cuda --features cuda --test device_parity h100_kernel_parity -- --ignored --exact
 cargo test --locked --offline --release -p oboro --features cuda --test contraction_backend verifies_a_public_proof_with_a_hopper_contraction -- --ignored --exact
+```
+
+#### Single-level Circle transforms and SHA-512 Merkle layers
+
+`circle_fft_batch_m31` takes consecutive equal-width rows and a forward or inverse direction. For `2 <= row_len <= 2^23` it uses the standard odd coset and the scalar PCS coefficient/evaluation order. One host upload supplies the rows and the direction-specific twiddles. The work array stays on the device until the transform finishes. The shared-memory kernel fuses the first two radix-2 stages into a radix-4 butterfly. Wider rows also use a tiled bit reversal and global butterfly stages. Every output coordinate is canonical M31. For a batch of `B` rows of width `N`, device scratch uses `W + T` bytes, where `W = 4BN` and `T = 4(N − 1)`. The host may also hold two row buffers and three twiddle tables during conversion and validated copy-back, consuming up to `2W + 3T` additional bytes. The device allocation cap excludes host memory.
+
+`sha512_salted_leaves` takes a source ID, row count, first column index, consecutive column-major cells, and one 64-byte salt per column. `sha512_merkle_layer` hashes adjacent ordered digest pairs. The former uses the exact 128-byte VZP prefix and little-endian cells. The latter uses the one-byte internal-node tag. Callers supply salts and receive one digest per output record. The ordinary proof verifier runs entirely on the host. [Scalar hash definitions](../../crates/oboro-pcs/src/merkle_q44.rs)
+
+Lucid job 8489 used an H100 NVL and CUDA 12.8.93. Dense forward and inverse outputs matched the CPU plan at every log size 1–20. All 262,144 salted leaves and 262,143 parent hashes in a depth-18 tree matched the scalar PCS implementation. A direct driver harness separately checked 264,537 salted-leaf and parent digests against Python SHA-512. The 219-register leaf and 165-register parent entry points had zero spills. These measurements establish output and compiler-resource parity for this image.
+
+```sh
+cargo test --locked --offline --release -p oboro-cuda --features cuda --test device_parity h100_circle_and_merkle_parity -- --ignored --exact
 ```
 
 ### 1.2 H100 (`sm_90`) and B200 (`sm_100`) Tensor-Core weight rooflines

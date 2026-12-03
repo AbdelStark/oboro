@@ -11,7 +11,8 @@ struct session {
     void *lib;
     CUcontext context;
     CUmodule module;
-    CUfunction gemv, dot;
+    CUfunction gemv, dot, leaves, parents;
+    CUfunction circle_local, circle_stage, circle_reverse;
     __typeof__(&cuInit) init;
     __typeof__(&cuDeviceGet) device;
     __typeof__(&cuDeviceGetAttribute) attr;
@@ -122,7 +123,12 @@ int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, ui
     result = IMAGE;
     if (s->load(&s->module, image) == CUDA_SUCCESS
         && checked_function(s, &s->gemv, "oboro_gemv_sm90")
-        && checked_function(s, &s->dot, "oboro_dot_m31_sm90")) result = OK;
+        && checked_function(s, &s->dot, "oboro_dot_m31_sm90")
+        && checked_function(s, &s->leaves, "oboro_sha512_leaves_sm90")
+        && checked_function(s, &s->parents, "oboro_sha512_parents_sm90")
+        && checked_function(s, &s->circle_local, "oboro_circle_local_sm90")
+        && checked_function(s, &s->circle_stage, "oboro_circle_stage_sm90")
+        && checked_function(s, &s->circle_reverse, "oboro_circle_reverse_sm90")) result = OK;
     int restored = restore(s, previous);
     if (restored != OK) result = restored;
     if (result != OK) goto fail;
@@ -134,9 +140,80 @@ fail:
     return result;
 }
 
-int oboro_hopper_run(void *handle, uint32_t op, const uint32_t *a, size_t a_bytes,
-                     const void *b, size_t b_bytes, uint32_t *out, size_t out_bytes,
-                     uint32_t k, uint32_t cols, uint32_t degree) {
+enum kernel { GEMV, DOT, LEAVES, PARENTS, CIRCLE };
+
+static unsigned grid(uint64_t blocks) {
+    // All Circle kernels use grid strides, including the block-per-tile ones.
+    return blocks < 65535 ? (unsigned)blocks : 65535u;
+}
+
+static CUresult launch(struct session *s, CUfunction kernel, unsigned blocks, unsigned threads, void **args) {
+    return s->launch(kernel, blocks, 1, 1, threads, 1, 1, 0, NULL, args, NULL);
+}
+
+// Work and twiddles stay resident. The context's single default stream orders
+// the coalesced reversal, SMEM tiles, and all dependent global stages.
+static CUresult circle(struct session *s, CUdeviceptr data, CUdeviceptr tw,
+                       uint32_t log_n, uint32_t rows, uint32_t inverse) {
+    const uint32_t n = 1u << log_n;
+    void *local[] = { &data, &tw, &log_n, &rows, &inverse };
+    if (log_n <= 13) return launch(s, s->circle_local, grid(rows), 256, local);
+    const uint64_t words = (uint64_t)rows * n;
+    void *reverse[] = { &data, &log_n, &rows };
+    const unsigned transpose_grid = grid(words / 1024);
+    const unsigned local_grid = grid(words / 8192);
+    // Each lane in a large stage handles a pair of mirrored butterflies.
+    const unsigned stage_grid = grid((words / 4 + 255) / 256);
+    CUresult rc;
+    if (!inverse) {
+        rc = launch(s, s->circle_reverse, transpose_grid, 256, reverse);
+        if (rc != CUDA_SUCCESS) return rc;
+        rc = launch(s, s->circle_local, local_grid, 256, local);
+        if (rc != CUDA_SUCCESS) return rc;
+    }
+    uint32_t half = inverse ? n / 2 : 8192;
+    void *stage[] = { &data, &tw, &log_n, &rows, &half, &inverse };
+    while (half >= 8192 && half < n) {
+        rc = launch(s, s->circle_stage, stage_grid, 256, stage);
+        if (rc != CUDA_SUCCESS) return rc;
+        half = inverse ? half / 2 : half * 2;
+    }
+    if (inverse) {
+        rc = launch(s, s->circle_local, local_grid, 256, local);
+        if (rc != CUDA_SUCCESS) return rc;
+        return launch(s, s->circle_reverse, transpose_grid, 256, reverse);
+    }
+    return CUDA_SUCCESS;
+}
+
+// The count of arguments, byte layout and kernel agree with the five checked
+// Rust callers. x/y/z are the scalar fields named in the corresponding kernel ABI.
+static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[3],
+                         uint32_t x, uint32_t y, uint32_t z, uint64_t first_index) {
+    switch (op) {
+    case GEMV:
+    case DOT: {
+        void *args[] = { &b[0], &b[1], &b[2], &x, &y, &z };
+        return launch(s, op == GEMV ? s->gemv : s->dot, op == GEMV ? 1 + (y - 1) / 64 : 1, 128, args);
+    }
+    case LEAVES: {
+        void *args[] = { &b[0], &b[1], &b[2], &x, &y, &first_index, &z };
+        return launch(s, s->leaves, 1 + (z - 1) / 128, 128, args);
+    }
+    case PARENTS: {
+        void *args[] = { &b[0], &b[2], &x };
+        return launch(s, s->parents, 1 + (x - 1) / 128, 128, args);
+    }
+    case CIRCLE:
+        return circle(s, b[0], b[1], x, y, z);
+    default:
+        return CUDA_ERROR_INVALID_VALUE;
+    }
+}
+
+int oboro_hopper_run(void *handle, uint32_t op, const void *a, size_t a_bytes,
+                     const void *b, size_t b_bytes, void *out, size_t out_bytes,
+                     uint32_t x, uint32_t y, uint32_t z, uint64_t first_index) {
     struct session *s = handle;
     CUcontext previous;
     if (s->current(&previous) != CUDA_SUCCESS) return LAUNCH;
@@ -147,10 +224,11 @@ int oboro_hopper_run(void *handle, uint32_t op, const uint32_t *a, size_t a_byte
         if (current != s->context) return CONTEXT_UNCERTAIN;
         return restore(s, previous) == CONTEXT_UNCERTAIN ? CONTEXT_UNCERTAIN : LAUNCH;
     }
-    const size_t sizes[] = { a_bytes, b_bytes, out_bytes };
+    const size_t sizes[] = { a_bytes, b_bytes, op == CIRCLE ? 0 : out_bytes };
     CUdeviceptr buffers[] = { 0, 0, 0 };
     int result = LAUNCH;
     for (unsigned i = 0; i < 3; ++i) {
+        if (sizes[i] == 0) continue;
         CUdeviceptr buffer;
         CUresult allocated = s->alloc(&buffer, sizes[i]);
         if (allocated != CUDA_SUCCESS) {
@@ -159,15 +237,12 @@ int oboro_hopper_run(void *handle, uint32_t op, const uint32_t *a, size_t a_byte
         }
         buffers[i] = buffer;
     }
-    if (s->h2d(buffers[0], a, a_bytes) != CUDA_SUCCESS
-        || s->h2d(buffers[1], b, b_bytes) != CUDA_SUCCESS) goto cleanup;
+    if ((a_bytes && s->h2d(buffers[0], a, a_bytes) != CUDA_SUCCESS)
+        || (b_bytes && s->h2d(buffers[1], b, b_bytes) != CUDA_SUCCESS)) goto cleanup;
 
-    // Dot consumes the first four arguments; GEMV also reads cols and degree.
-    void *arguments[] = { &buffers[0], &buffers[1], &buffers[2], &k, &cols, &degree };
-    unsigned blocks = op == 0 ? 1 + (cols - 1) / 64 : 1;
-    CUfunction function = op == 0 ? s->gemv : s->dot;
-    if (s->launch(function, blocks, 1, 1, 128, 1, 1, 0, NULL, arguments, NULL) != CUDA_SUCCESS
-        || s->sync() != CUDA_SUCCESS || s->d2h(out, buffers[2], out_bytes) != CUDA_SUCCESS) goto cleanup;
+    if (dispatch(s, op, buffers, x, y, z, first_index) != CUDA_SUCCESS
+        || s->sync() != CUDA_SUCCESS
+        || s->d2h(out, buffers[op == CIRCLE ? 0 : 2], out_bytes) != CUDA_SUCCESS) goto cleanup;
     result = OK;
 cleanup:
     // The Rust result is released only after all three live temporary buffers

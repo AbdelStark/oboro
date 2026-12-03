@@ -13,4 +13,5 @@ cuda = ["dep:oboro-cuda-sys"]
 
 [dependencies]
 oboro-core = { workspace = true }
+oboro-pcs = { workspace = true }
 oboro-cuda-sys = { workspace = true, optional = true }

@@ -11,6 +11,7 @@ use oboro_core::{ErrorCode, OboroErrorCode};
 use oboro_core::{Ext12M31, Ext16M31, ExtensionField, Redacted, M31};
 
 use crate::lazy_m31::dot_product_lazy_acc96;
+use crate::{circle_merkle, FftDirection};
 
 /// Exact maximum reduction length `K = floor(2^31 / (128 * 255)) = 65,793` before signed `i32` overflow.
 pub const MAX_SAFE_INT32_K: usize = 65_793;
@@ -18,6 +19,9 @@ pub const MAX_SAFE_INT32_K: usize = 65_793;
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum CudaError {
+    InvalidKernelShape {
+        reason: &'static str,
+    },
     DeviceNotAvailable,
     KernelLaunchFailed {
         reason: &'static str,
@@ -41,6 +45,7 @@ pub enum CudaError {
 impl fmt::Display for CudaError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::InvalidKernelShape {reason} => write!(f,"invalid kernel geometry: {reason}"),
             Self::DeviceNotAvailable => f.write_str("required CUDA device or compiled device image unavailable"),
             Self::KernelLaunchFailed {reason} => write!(f,"CUDA kernel could not complete: {reason}"),
             Self::AllocationFailed => f.write_str("kernel buffer allocation failed"),
@@ -76,7 +81,7 @@ impl OboroErrorCode for CudaError {
             Self::KernelLaunchFailed { .. } | Self::AllocationFailed => ErrorCode::CUDA_004,
             Self::Int32AccumulatorOverflow { .. } => ErrorCode::CUDA_001,
             Self::HbmBudgetExceeded { .. } => ErrorCode::CUDA_002,
-            Self::DimensionMismatch { .. } => ErrorCode::CUDA_006,
+            Self::DimensionMismatch { .. } | Self::InvalidKernelShape { .. } => ErrorCode::CUDA_006,
         }
     }
 }
@@ -114,6 +119,48 @@ pub trait GpuKernelBackend {
     ) -> Result<Vec<Ext16M31>, CudaError> {
         Err(CudaError::KernelLaunchFailed {
             reason: "16-M31 GEMV is unavailable on this backend",
+        })
+    }
+
+    /// Transform each complete row on the canonical Circle coset, in natural
+    /// order. Row widths are powers of two from 2 through 2^23 inclusive.
+    fn circle_fft_batch_m31(
+        &self,
+        _rows: &mut [M31],
+        _row_len: usize,
+        _direction: FftDirection,
+    ) -> Result<(), CudaError> {
+        Err(CudaError::KernelLaunchFailed {
+            reason: "Circle FFT is unavailable on this backend",
+        })
+    }
+
+    /// Hash adjacent pairs into their RFC-0003 internal SHA-512 nodes.
+    /// Requires exactly two children per output, including the empty batch.
+    fn sha512_merkle_layer(
+        &self,
+        _children: &[[u8; 64]],
+        _out: &mut [[u8; 64]],
+    ) -> Result<(), CudaError> {
+        Err(CudaError::KernelLaunchFailed {
+            reason: "SHA-512 Merkle parents are unavailable on this backend",
+        })
+    }
+
+    /// Hash VZP leaves for consecutive column indices, with one supplied 64-byte
+    /// salt per output. Column cells are flattened in [column][active row] order.
+    /// The caller supplies independent cryptographic salts when committing a tree.
+    fn sha512_salted_leaves(
+        &self,
+        _source_id: u32,
+        _active_rows: u32,
+        _first_col: u64,
+        _columns: &[M31],
+        _salts: &[[u8; 64]],
+        _out: &mut [[u8; 64]],
+    ) -> Result<(), CudaError> {
+        Err(CudaError::KernelLaunchFailed {
+            reason: "salted SHA-512 leaves are unavailable on this backend",
         })
     }
 
@@ -162,6 +209,57 @@ impl GpuKernelBackend for CpuReferenceGpuBackend {
             Ext16M31::to_m31_limbs,
             Ext16M31::from_m31_limbs,
         )
+    }
+
+    fn circle_fft_batch_m31(
+        &self,
+        rows: &mut [M31],
+        row_len: usize,
+        direction: FftDirection,
+    ) -> Result<(), CudaError> {
+        circle_merkle::cpu_circle(rows, row_len, direction)
+    }
+
+    fn sha512_merkle_layer(
+        &self,
+        children: &[[u8; 64]],
+        out: &mut [[u8; 64]],
+    ) -> Result<(), CudaError> {
+        circle_merkle::check_parents(children.len(), out.len())?;
+        for (pair, result) in children.chunks_exact(2).zip(out) {
+            *result = oboro_pcs::merkle_q44::hash_internal_node(&pair[0], &pair[1]);
+        }
+        Ok(())
+    }
+
+    fn sha512_salted_leaves(
+        &self,
+        source_id: u32,
+        active_rows: u32,
+        first_col: u64,
+        columns: &[M31],
+        salts: &[[u8; 64]],
+        out: &mut [[u8; 64]],
+    ) -> Result<(), CudaError> {
+        circle_merkle::check_leaves(
+            active_rows,
+            first_col,
+            columns.len(),
+            salts.len(),
+            out.len(),
+        )?;
+        let rows = active_rows as usize;
+        for (col, (salt, result)) in salts.iter().zip(out).enumerate() {
+            let start = col * rows;
+            *result = oboro_pcs::merkle_q44::hash_salted_leaf(
+                source_id,
+                active_rows,
+                first_col + col as u64,
+                salt,
+                &columns[start..start + rows],
+            );
+        }
+        Ok(())
     }
 
     fn lazy_dot_m31(&self, a: &[M31], b: &[M31]) -> M31 {

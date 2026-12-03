@@ -1,9 +1,17 @@
-//! Strict resource report for the two entrypoints compiled into the v1 Hopper image.
-const ENTRIES: [&str; 2] = ["oboro_dot_m31_sm90", "oboro_gemv_sm90"];
+//! Strict resource report for every named entrypoint in the Hopper image.
+const ENTRIES: [&str; 7] = [
+    "oboro_dot_m31_sm90",
+    "oboro_gemv_sm90",
+    "oboro_circle_local_sm90",
+    "oboro_circle_reverse_sm90",
+    "oboro_circle_stage_sm90",
+    "oboro_sha512_leaves_sm90",
+    "oboro_sha512_parents_sm90",
+];
 
 pub fn check_report(report: &str) -> Result<(), &'static str> {
-    let mut compiled = [false; 2];
-    let mut measured = [false; 2];
+    let mut compiled = [false; ENTRIES.len()];
+    let mut measured = [false; ENTRIES.len()];
     let mut entry = None;
     for line in report.lines() {
         let line = line.trim();
@@ -55,7 +63,7 @@ pub fn check_report(report: &str) -> Result<(), &'static str> {
             }
         }
     }
-    if entry.is_some() || compiled != [true; 2] || measured != [true; 2] {
+    if entry.is_some() || compiled != [true; ENTRIES.len()] || measured != [true; ENTRIES.len()] {
         return Err("incomplete ptxas coverage");
     }
     Ok(())
@@ -65,12 +73,18 @@ pub fn check_report(report: &str) -> Result<(), &'static str> {
 mod tests {
     use super::*;
     #[test]
-    fn both_entries_need_complete_zero_spill_evidence() {
+    fn all_entries_need_complete_zero_spill_evidence() {
         let one = |symbol| {
             format!("ptxas info    : Compiling entry function '{symbol}' for 'sm_90a'\nptxas info    : Function properties for {symbol}\n    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads\nptxas info    : Used 64 registers, 0 bytes lmem\n")
         };
-        let good = format!("{}{}", one(ENTRIES[1]), one(ENTRIES[0]));
+        let good = ENTRIES.iter().map(|&entry| one(entry)).collect::<String>();
         check_report(&good).unwrap();
+        for entry in ENTRIES {
+            let removed = good.replace(&one(entry), "");
+            assert!(check_report(&removed).is_err());
+            let spills = one(entry).replace("0 bytes spill loads", "8 bytes spill loads");
+            assert!(check_report(&good.replace(&one(entry), &spills)).is_err());
+        }
         for bad in [
             String::new(),
             one(ENTRIES[0]),

@@ -23,16 +23,27 @@ extern "C" {
     fn oboro_hopper_run(
         handle: *mut c_void,
         op: u32,
-        input0: *const u32,
+        input0: *const c_void,
         size0: usize,
         input1: *const c_void,
         size1: usize,
-        out: *mut u32,
+        out: *mut c_void,
         out_size: usize,
         k: u32,
         cols: u32,
         degree: u32,
+        first_index: u64,
     ) -> c_int;
+}
+
+// Keep these discriminants aligned with enum kernel in driver.c.
+#[repr(u32)]
+enum Kernel {
+    Gemv = 0,
+    Dot = 1,
+    Leaves = 2,
+    Parents = 3,
+    Circle = 4,
 }
 
 struct Session {
@@ -104,23 +115,85 @@ impl Driver {
         cols: u32,
         degree: u32,
     ) -> Result<(), DeviceError> {
-        self.run(a, b, out, 0, [k, cols, degree])
+        self.run(a, b, out, (Kernel::Gemv, [k, cols, degree], 0), valid_words)
     }
 
     pub(super) fn dot(&self, a: &[u32], b: &[u32]) -> Result<u32, DeviceError> {
         let mut out = [0u32];
-        self.run(a, b, &mut out, 1, [a.len() as u32, 0, 0])?;
+        self.run(
+            a,
+            b,
+            &mut out,
+            (Kernel::Dot, [a.len() as u32, 0, 0], 0),
+            valid_words,
+        )?;
         Ok(out[0])
     }
 
-    fn run<T>(
+    pub(super) fn leaves(
         &self,
-        a: &[u32],
-        b: &[T],
-        out: &mut [u32],
-        op: u32,
-        shape: [u32; 3],
+        columns: &[u32],
+        salts: &[[u8; 64]],
+        out: &mut [[u8; 64]],
+        source_id: u32,
+        rows: u32,
+        first_index: u64,
     ) -> Result<(), DeviceError> {
+        self.run(
+            columns,
+            salts,
+            out,
+            (
+                Kernel::Leaves,
+                [source_id, rows, salts.len() as u32],
+                first_index,
+            ),
+            |_| true,
+        )
+    }
+
+    pub(super) fn parents(
+        &self,
+        children: &[[u8; 64]],
+        out: &mut [[u8; 64]],
+    ) -> Result<(), DeviceError> {
+        let count = out.len() as u32;
+        self.run(
+            children,
+            &[] as &[u8],
+            out,
+            (Kernel::Parents, [count, 0, 0], 0),
+            |_| true,
+        )
+    }
+
+    pub(super) fn fft(
+        &self,
+        words: &[u32],
+        twiddles: &[u32],
+        out: &mut [u32],
+        log_n: u32,
+        rows: u32,
+        inverse: bool,
+    ) -> Result<(), DeviceError> {
+        self.run(
+            words,
+            twiddles,
+            out,
+            (Kernel::Circle, [log_n, rows, u32::from(inverse)], 0),
+            valid_words,
+        )
+    }
+
+    fn run<A, B, O: ZeroizeOnDrop>(
+        &self,
+        a: &[A],
+        b: &[B],
+        out: &mut [O],
+        launch: (Kernel, [u32; 3], u64),
+        valid: impl FnOnce(&[O]) -> bool,
+    ) -> Result<(), DeviceError> {
+        let (op, shape, first_index) = launch;
         let mut session = self.0.lock().map_err(|_| DeviceError::Launch)?;
         if session.failed {
             return Err(DeviceError::Launch);
@@ -131,31 +204,36 @@ impl Driver {
         let code = unsafe {
             oboro_hopper_run(
                 session.raw.as_ptr(),
-                op,
-                a.as_ptr(),
+                op as u32,
+                a.as_ptr().cast(),
                 std::mem::size_of_val(a),
                 b.as_ptr().cast(),
                 std::mem::size_of_val(b),
-                out.as_mut_ptr(),
+                out.as_mut_ptr().cast(),
                 std::mem::size_of_val(out),
                 shape[0],
                 shape[1],
                 shape[2],
+                first_index,
             )
         };
         let result = status(code).and_then(|_| {
-            if out.iter().all(|&x| x < PRIME) {
+            if valid(out) {
                 Ok(())
             } else {
                 Err(DeviceError::Launch)
             }
         });
         if let Err(error) = result {
-            u32::zeroize_slice(out);
+            O::zeroize_slice(out);
             if error != DeviceError::Allocation {
                 session.failed = true;
             }
         }
         result
     }
+}
+
+fn valid_words(words: &[u32]) -> bool {
+    words.iter().all(|&x| x < PRIME)
 }

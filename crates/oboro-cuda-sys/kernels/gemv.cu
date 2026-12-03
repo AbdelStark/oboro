@@ -6,6 +6,8 @@
 #include <stdint.h>
 
 #include "dot.cuh"
+#include "circle.cuh"
+#include "sha512.cuh"
 
 namespace {
 
