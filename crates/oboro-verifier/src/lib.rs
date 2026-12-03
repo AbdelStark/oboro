@@ -136,6 +136,28 @@ pub struct VerificationReport {
 /// Requests confidential verification under [`VerifyPolicy::strict_v1`]. No single-matrix
 /// privacy profile is admitted, so this entry point cannot return a successful report.
 /// For public weights and inputs, use [`verify_public_fixture_obp_bytes`].
+///
+/// A service requesting confidential verification can surface the typed rejection.
+/// Supply the expected statement from the caller's trusted session context.
+///
+/// ```
+/// use oboro_verifier::{verify_obp_bytes, VerifyError};
+/// # use oboro_verifier::PublicStatement;
+/// # use oboro_core::{ArithmeticProfile, RegimeFlags};
+/// # use oboro_verifier::ObmCertificate;
+/// # let expected = PublicStatement {
+/// #     model: ObmCertificate {
+/// #         profile: ArithmeticProfile::ExactCqis12M31WorldB, flags: RegimeFlags::default_zk_cached(),
+/// #         rows_j: 1, cols_k: 16, log_cols_c: 5, blowup_bits: 2, r_rand: 1,
+/// #         epochs_p: 1, q_open: 871, model_root: [0; 64],
+/// #     }, epoch_index: 0, public_io_digest: [0; 64], world_b_numerator: 1,
+/// # };
+/// // The privacy check runs before the verifier reads the proof body.
+/// assert_eq!(
+///     verify_obp_bytes(&expected, &[]),
+///     Err(VerifyError::ConfidentialProfileUnavailable),
+/// );
+/// ```
 pub fn verify_obp_bytes(
     stmt: &PublicStatement,
     proof_bytes: &[u8],
@@ -154,6 +176,33 @@ pub fn verify_public_fixture_obp_bytes(
 }
 
 /// Verifies the single-matrix contraction with explicit soundness and size thresholds.
+///
+/// An application checking publicly disclosed weights and inputs can tighten the proof cap.
+/// The verifier reports the actual encoded size when it exceeds that cap.
+///
+/// ```
+/// use oboro_core::WireError;
+/// use oboro_verifier::{verify_obp_bytes_with_policy, VerifyError, VerifyPolicy};
+/// # use oboro_verifier::PublicStatement;
+/// # use oboro_core::{ArithmeticProfile, RegimeFlags};
+/// # use oboro_verifier::ObmCertificate;
+/// # let expected = PublicStatement {
+/// #     model: ObmCertificate {
+/// #         profile: ArithmeticProfile::ExactCqis12M31WorldB, flags: RegimeFlags::default_zk_cached(),
+/// #         rows_j: 1, cols_k: 16, log_cols_c: 5, blowup_bits: 2, r_rand: 1,
+/// #         epochs_p: 1, q_open: 871, model_root: [0; 64],
+/// #     }, epoch_index: 0, public_io_digest: [0; 64], world_b_numerator: 1,
+/// # };
+/// let mut policy = VerifyPolicy::public_fixture_v1();
+/// policy.max_obp_bytes = 64 * 1024;
+/// let bytes = vec![0; policy.max_obp_bytes + 1];
+/// assert_eq!(
+///     verify_obp_bytes_with_policy(&expected, &bytes, &policy),
+///     Err(VerifyError::Wire(WireError::PayloadExceedsMaxSize {
+///         declared: 65_537, max_allowed: 65_536,
+///     })),
+/// );
+/// ```
 pub fn verify_obp_bytes_with_policy(
     stmt: &PublicStatement,
     proof_bytes: &[u8],
@@ -394,6 +443,10 @@ fn pack_12_m31(slice: &[M31]) -> Ext12M31 {
 
 #[cfg(test)]
 mod tests {
+    mod algebra;
+    mod errors;
+    mod wire;
+
     use super::*;
 
     fn small_domain_statement() -> PublicStatement {
@@ -520,6 +573,43 @@ mod tests {
                 ))
             ));
         }
+    }
+
+    #[test]
+    fn only_the_reduced_query_fixture_policy_passes_a_sub_128_bit_budget() {
+        let mut stmt = small_domain_statement();
+        stmt.model.blowup_bits = 2;
+        let header = ObroHeader::new(stmt.model.profile, stmt.model.flags, 0).encode();
+        let strict = VerifyPolicy::strict_v1();
+        assert_eq!(
+            verify_obp_bytes_with_policy(&stmt, &header, &strict),
+            Err(VerifyError::ConfidentialProfileUnavailable)
+        );
+        let weak = verify_public_fixture_obp_bytes(&stmt, &header);
+        assert!(matches!(weak, Err(VerifyError::Transcript(
+            TranscriptError::InsufficientPqQromSecurity { achieved_bits, required_bits }
+        )) if achieved_bits < 128.0 && required_bits == 128.0));
+
+        let reduced = VerifyPolicy::insecure_reduced_queries_for_testing();
+        // The same declared budget now reaches the first missing proof section.
+        assert_eq!(
+            verify_obp_bytes_with_policy(&stmt, &header, &reduced),
+            Err(VerifyError::Wire(WireError::UnexpectedEof {
+                needed: 1,
+                remaining: 0
+            }))
+        );
+        let eps = oboro_core::transcript::binary64_power_of_two(-127);
+        for policy in [strict, VerifyPolicy::public_fixture_v1()] {
+            assert!(matches!(
+                policy.security_bits(eps, 0.0),
+                Err(VerifyError::Transcript(
+                    TranscriptError::InsufficientPqQromSecurity { .. }
+                ))
+            ));
+        }
+        let diagnostic = reduced.security_bits(eps, 0.0).unwrap();
+        assert!((126.99..127.01).contains(&diagnostic));
     }
 
     #[test]
