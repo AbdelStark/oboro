@@ -6,7 +6,7 @@ use crate::WORLD_B_MAX_TOTAL_NUMERATOR;
 mod escrow;
 pub use escrow::{bucket_padded_t_act, IoCommitmentV1, PZK_PAD_WORD};
 
-const MAX_TOKENS: u32 = 1 << 20;
+pub(super) const MAX_TOKENS: u32 = 1 << 20;
 const FIXED_BODY_BYTES: usize = 2 * 32 + 8 + 2 + 3 * 4 + 8 + 7 * 64 + 2;
 
 fn invalid(reason: &'static str) -> WireError {

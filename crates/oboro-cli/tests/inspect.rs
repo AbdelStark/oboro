@@ -163,6 +163,16 @@ mod generated_files {
         let ProofStatement::PublicMatrix(anchor) = &proof.statement else {
             panic!("expected public matrix demo");
         };
+        // Independent P-Pub vector for the demo: prompt [0..15] twice,
+        // output [3], checked completion offset [0], greedy rule, zero context.
+        // Direct integer scores for the public 16x32 matrix peak at 1,087,360.
+        assert_eq!(
+            hex(&anchor.public_io_digest),
+            concat!(
+                "35aaff3eddeac5fa0639b3356f3b161dbf6ebd526d07413a54da83df6b9f2707",
+                "01fb5053a5dfe9d6e36a6ced8623f596d8e428fe7939d0c88a2ea572d87ccc63"
+            )
+        );
         member(&matrix, "statement_kind", "\"public_matrix\"");
         member(&matrix, "batch_size", "1");
         member(&matrix, "epoch_index", &anchor.epoch.to_string());
