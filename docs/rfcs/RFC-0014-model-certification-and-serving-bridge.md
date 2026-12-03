@@ -34,7 +34,11 @@ In `v0.1.0`, `commit_model_cached` accepts only an in-memory synthetic `Vec<i8>`
 
 ### 1. Offline Checkpoint Ingestion (`oboro commit-model`)
 
-`oboro-prover::certify` implements a streaming, bounded-RAM `SafeTensors` reader (pure `std`, parsing the 8-byte header length + JSON tensor index + raw little-endian tensor payloads without deserializing arbitrary Python objects) paired with a `QuantizationManifest` JSON file binding per-tensor scales, zero-points, SpinQuant/SmoothQuant rotation metadata (`Exact-CQIS`), or block-scaling descriptors (`1x128`/`128x128` `FP8 E4M3`, `32`-elem `MXFP4`, `BF16`).
+The checkpoint input layer reads SafeTensors metadata and streams selected tensor payloads using an explicit workspace budget. A separate local integrity check hashes an authorized shard byte range. Checkpoint registration also requires a validated quantization manifest, a compiled source layout, range checks and a verifiable Policy 3 registration proof. The following API describes that target. The current public single-matrix fixture has zero registration queries and carries an empty registration proof. [SafeTensors format](https://github.com/safetensors/safetensors#format)
+
+The implemented `oboro_prover::certify::SafeTensorsFile::open(path, max_host_ram_bytes)` indexes one regular file. It admits a header when the budget covers `64 * header_len + 4096` bytes, that charge fits the host address space, and the header fits the 100,000,000-byte format cap. `stream_tensor(name, visit)` yields raw chunks of up to 64 KiB from that file handle. Budget the caller's storage and other open files separately. The reader checks exact byte extents for scalars, empty tensors and byte-aligned packed F4/F6 payloads. A callback can receive a prefix before a later read fails. The application must keep its input stable while streaming and publish results only after its checks succeed.
+
+`verify_shard_range` compares the Section 2 record against an independently trusted SHA-512 digest, seeks on a caller-authorized handle and hashes the specified range. The caller supplies the authorized association between source, file and range. Success applies to the bytes observed during that read. A mutable file can change before a later read.
 
 ```rust
 #[derive(Debug, Clone)]
@@ -80,6 +84,8 @@ pub fn commit_checkpoint_offline(
 2. **Llama 4 Maverick (`48` layers)**: Maps `Emb`, `Wh`, `48` attention blocks, `24` even dense SwiGLU blocks, `24` odd routers + shared experts, and `24 x 128 = 3,072` expert-indexed `M_0^{reg}[l, e]` shards (`W_gr, W_ur, W_dr` per expert), ensuring every `M_0^{reg}[l, e]` root is committed in `SourceRootTable` for `NC-MoE-1` `MoE-Private-ZK` completeness.
 3. **Odd tail & epoch rows**: Appends odd `r_rand` Circle randomizer tails (`617` for `b = 1` / `361` for `b = 2` at `m_0 = 18`, validated by `validate_circle_randomizer_tail`) and `(1 + P) * 12` epoch mask rows (`c_W`), hashes columns with `64 B` OS-CSPRNG leaf salts via `SaltedMerkleTree512`, and writes shards atomically (`tmp` + `fsync` + `rename`) with `SHA-512` checksums.
 4. **One-shot ZK registration proof**: Generates and self-verifies a zero-knowledge proof using epoch row `0` (`c_W[0]`, separate from online epochs `1..=P`) proving (a) every systematic weight cell satisfies its profile range (`range_8` `[-128, 127]` for `Exact-CQIS`, or valid `E2M1`/`E4M3`/`BF16` encodings for `Native-FP`) and (b) `M_0^{reg}` passes `Policy 3 D/3` UDR far-from-code proximity (`q_c` queries). Only `ObrmHeader + ModelBlueprintDescriptor + SourceRootTable` (including the compact registration certificate) is distributed to verifiers (`< 256 KB` for 8B; `< 512 KB` for Maverick); `CodewordShardMap` remains host-local.
+
+The V1 Maverick manifest exceeds the 512 KiB target before registration proof bytes are counted. The source descriptors alone use 800,520 bytes at 9,530 entries, or 804,552 bytes at 9,578. Resolving the source layout and how the verifier authenticates it is a prerequisite for certification. [V1 source table](./RFC-0001-wire-formats-obro-obrm.md#section-1-sectionid--0x01-sourceroottable-and-registration-certificate)
 
 ### 2. Serving Engine Trace Capture Bridge (`ServingTraceBridge`)
 

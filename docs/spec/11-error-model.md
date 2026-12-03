@@ -114,6 +114,8 @@ Each row specifies the assigned suffixes for one namespace. Combine the prefix, 
 | OBR-PRVR | 002 | 4 | Yes | Shard checksum |
 | OBR-PRVR | 003..004 | 1 | No | Prover geometry, serving semantics |
 | OBR-PRVR | 005 | 4 | Yes | Host I/O |
+| OBR-PRVR | 006 | 1 | No | Invalid checkpoint input or unknown tensor |
+| OBR-PRVR | 007 | 5 | Yes | Checkpoint reader memory budget |
 | OBR-VRFY | 001..009 | 1 | No | Sumcheck, PSC at zero, terminal identity, coupled row, query index, model codeword, witness codeword, header/statement, epoch outside statement |
 | OBR-VRFY | 010..012 | 1 | No | Digit claim, verifier policy, digit decomposition |
 | OBR-VRFY | 013 | 1 | No | Confidential proving or verification requested without an admitted privacy profile |
@@ -172,7 +174,9 @@ The entire `OBR-EPCH-001..099` range (`11001..11099`) is reserved for epoch mana
 | GPU driver / kernel launch / async DMA failure (`[v1.0]`) | `OBR-CUDA-003..005` | `CudaError::{DeviceNotAvailable, KernelLaunchFailed, HostDmaTransferFailed}` | Retryable | Reset stream/context, verify device health, retry batch; never silently fall back to unverified output. | `6` |
 | OS CSPRNG failure (`[v0.2]`) | `OBR-PRVR-001` | `ProverError::EntropyFailure` | No | Abort immediately; never fall back to a static or weak seed. | `4` |
 | `M_0^{reg}` epoch budget depleted (`epoch >= epochs_p`) or `EpochStore` rollback (`RISK-6`) | `OBR-EPCH-001` / `002` | `EpochStoreError::{EpochBudgetDepleted, RollbackDetected}` `[v1.0]` | Rotate / Halt | On `EpochBudgetDepleted`, rotate fresh `M_0^{(k+1)}` via `P = 64` cross-commitment equivalence. On `RollbackDetected`, halt node and require operator re-certification (prevents `TV = 1` mask reuse). | `5` / `1` |
-| Host codeword shard I/O or `SHA-512` checksum mismatch | `OBR-PRVR-002` | `ProverError::ShardChecksumMismatch` `[v0.4]` | Retry / Re-sync | Re-read or re-certify corrupted shard from checkpoint; never emit partial proof. | `4` |
+| Host shard I/O, observed file change or SHA-512 checksum mismatch | `OBR-PRVR-002` | `certify::ShardError` | Retry / re-sync | Reopen the authorized file and verify the full expected byte range. | `4` |
+| Unsupported or malformed checkpoint, or missing requested tensor | `OBR-PRVR-006` | `certify::ShardError` | No | Check the file format, dtype, shape, offsets and requested tensor. | `1` |
+| Insufficient checkpoint-reader budget | `OBR-PRVR-007` | `certify::ShardError` | Config | Increase the explicit host workspace budget. | `5` |
 | Sumcheck, `PSC(Y)`, terminal identity, `u_1`, or query index mismatch (`nc9`) | `OBR-VRFY-001..007` | `VerifyError::{SumcheckRoundConsistencyFailed, PscAtZeroCheckFailed, TerminalPscIdentityFailed, U1CoefficientValueMismatch, QueryIndexMismatch, ModelCodewordConsistencyFailed, WitnessCodewordConsistencyFailed}` | No | Reject proof; record redacted verification-failure metric. | `1` |
 
 ---
