@@ -926,3 +926,102 @@ fn selected_head_tournament_rejects_a_later_tied_chunk_and_an_oov_loser() {
         );
     }
 }
+
+#[test]
+fn nc_0500_through_0506_public_attention_row_and_group_checks() {
+    use oboro::ir::attention::{AttentionScoreBounds, PublicAttentionRow};
+    use oboro::moe::{attention::validate_gqa_group, Vocabulary};
+    let bounds = AttentionScoreBounds::new(-8, 8).unwrap();
+    let mut scores = vec![2; 1026];
+    scores[1024] = 3;
+    let mut weights = vec![1u16; 1026];
+    weights[1025] = 0;
+    let make = || PublicAttentionRow {
+        query_i: 1024,
+        j_star: 1024,
+        claimed_max: 3,
+        scores: &scores,
+        probabilities: &weights,
+        block_sums: &[1024, 1],
+        partition_sum: 1025,
+    };
+    make().verify(bounds).unwrap();
+
+    let mut future = weights.clone();
+    future[1025] = 17;
+    assert_eq!(
+        PublicAttentionRow {
+            probabilities: &future,
+            ..make()
+        }
+        .verify(bounds),
+        Err(IrError::InvalidAttentionPartition)
+    ); // 0500
+    assert!(matches!(
+        PublicAttentionRow {
+            j_star: 0,
+            claimed_max: 2,
+            ..make()
+        }
+        .verify(bounds),
+        Err(IrError::SuboptimalAttentionMax { .. })
+    )); // 0501
+    assert!(matches!(
+        PublicAttentionRow {
+            claimed_max: 4,
+            ..make()
+        }
+        .verify(bounds),
+        Err(IrError::UnattainedAttentionMax { .. })
+    )); // 0502
+    for wrong_total in [1024, 1026] {
+        assert_eq!(
+            PublicAttentionRow {
+                partition_sum: wrong_total,
+                ..make()
+            }
+            .verify(bounds),
+            Err(IrError::InvalidAttentionPartition)
+        ); // 0503
+    }
+    for (model, h) in [(Vocabulary::Llama3_8B, 4), (Vocabulary::Maverick, 5)] {
+        validate_gqa_group(model, h, 1).unwrap();
+        assert_eq!(
+            validate_gqa_group(model, h, 0),
+            Err(MoeError::InvalidAttentionGeometry)
+        ); // 0504
+    }
+    for wrong_blocks in [[0, 1], [1023, 2]] {
+        assert_eq!(
+            PublicAttentionRow {
+                block_sums: &wrong_blocks,
+                ..make()
+            }
+            .verify(bounds),
+            Err(IrError::InvalidAttentionPartition)
+        ); // 0505
+    }
+    assert!(matches!(
+        PublicAttentionRow {
+            j_star: 1025,
+            ..make()
+        }
+        .verify(bounds),
+        Err(IrError::NonCausalAttainedMax { .. })
+    )); // 0506
+
+    let low = -(1i64 << 30);
+    let high = (1i64 << 30) - 100;
+    assert_eq!(M31::from_i64(low - high), M31::from_i64(99));
+    assert!(AttentionScoreBounds::new(low, high).is_err());
+    let row = PublicAttentionRow {
+        query_i: 1,
+        j_star: 0,
+        claimed_max: low,
+        scores: &[low, high],
+        probabilities: &[1, 2],
+        block_sums: &[3],
+        partition_sum: 3,
+    };
+    assert_eq!(row.verify(bounds), Err(IrError::AttentionScoreOutOfRange));
+}

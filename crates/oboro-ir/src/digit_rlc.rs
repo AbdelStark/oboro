@@ -72,6 +72,9 @@ pub enum IrError {
         index: usize,
         value: u32,
     },
+    InvalidAttentionRow,
+    AttentionScoreOutOfRange,
+    InvalidAttentionPartition,
     NonCausalAttainedMax {
         query_i: usize,
         j_star: usize,
@@ -130,6 +133,9 @@ impl fmt::Display for IrError {
                 "RmsNorm OUT_RADIX={out_radix} carry_max={carry_max} overflows range_15 (< 32,768)"
             ),
             Self::BooleanZerocheckFailed { .. } => f.write_str("boolean zerocheck failed"),
+            Self::InvalidAttentionRow => f.write_str("invalid attention row geometry"),
+            Self::AttentionScoreOutOfRange => f.write_str("attention score outside the declared interval"),
+            Self::InvalidAttentionPartition => f.write_str("invalid attention probability, block sum or partition"),
             Self::NonCausalAttainedMax { .. } => f.write_str("non-causal attention maximum"),
             Self::UnattainedAttentionMax { .. } => f.write_str("claimed attention maximum was not attained"),
             Self::SuboptimalAttentionMax { .. } => f.write_str("claimed attention maximum was not maximal"),
@@ -156,6 +162,9 @@ impl OboroErrorCode for IrError {
             Self::InvalidRmsNormOutRadix { .. } => ErrorCode::IR_004,
             Self::RmsNormCarryRangeOverflow { .. } => ErrorCode::IR_005,
             Self::BooleanZerocheckFailed { .. } => ErrorCode::IR_006,
+            Self::InvalidAttentionRow => ErrorCode::IR_020,
+            Self::AttentionScoreOutOfRange => ErrorCode::IR_021,
+            Self::InvalidAttentionPartition => ErrorCode::IR_022,
             Self::NonCausalAttainedMax { .. } => ErrorCode::IR_007,
             Self::DigitOutOfRange { .. } => ErrorCode::IR_012,
             Self::DigitDecompositionMismatch { .. } | Self::IntegerDigitDecompositionMismatch => {
@@ -454,12 +463,13 @@ pub fn verify_causal_attained_max(
     claimed_max: i64,
     row_scores: &[i64],
 ) -> Result<(), IrError> {
+    if query_i >= row_scores.len() {
+        return Err(IrError::InvalidAttentionRow);
+    }
     if j_star > query_i {
         return Err(IrError::NonCausalAttainedMax { query_i, j_star });
     }
-    let actual = *row_scores
-        .get(j_star)
-        .ok_or(IrError::NonCausalAttainedMax { query_i, j_star })?;
+    let actual = row_scores[j_star];
     if actual != claimed_max {
         return Err(IrError::UnattainedAttentionMax {
             query_i,
@@ -467,10 +477,9 @@ pub fn verify_causal_attained_max(
             actual_at_j_star: actual,
         });
     }
-    let causal_end = (query_i + 1).min(row_scores.len());
-    for (j, &s) in row_scores[..causal_end].iter().enumerate() {
-        let diff = claimed_max - s;
-        check_integer_span(i128::from(diff.abs()))
+    for (j, &s) in row_scores[..=query_i].iter().enumerate() {
+        let diff = i128::from(claimed_max) - i128::from(s);
+        check_integer_span(diff.abs())
             .map_err(|e| IrError::ContractionSpanOverflow { max_abs: e.max_abs })?;
         if diff < 0 {
             return Err(IrError::SuboptimalAttentionMax {

@@ -46,6 +46,9 @@ pub enum MoeError {
     VocabLookupPole,
     /// A public sub-vocabulary argmax has invalid score coverage, claims, or selectors.
     InvalidSubVocabArgmax,
+    InvalidAttentionGeometry,
+    InvalidPvLimb,
+    InvalidPvClaim,
     /// `NC-MoE-1`: Skipping untouched expert Merkle roots in `MoE-Private-ZK` leaks `|S_touch|` (`TV = 1`).
     SparseTreeLeakInPrivateZk {
         committed_trees: usize,
@@ -87,6 +90,9 @@ impl fmt::Display for MoeError {
             Self::InvalidVocabSelector => f.write_str("vocabulary selectors disagree with the expected token"),
             Self::TokenOutOfVocabulary => f.write_str("token outside the model vocabulary"),
             Self::VocabLookupPole => f.write_str("lookup challenge collided with a low-16 vocabulary ID"),
+            Self::InvalidAttentionGeometry => f.write_str("invalid attention tile or head mapping"),
+            Self::InvalidPvLimb => f.write_str("attention value limb outside its four-bit range"),
+            Self::InvalidPvClaim => f.write_str("attention probability or projection claim mismatch"),
             Self::InvalidSubVocabArgmax => f.write_str("invalid sub-vocabulary argmax tournament"),
             Self::InvalidShoutSelector => f.write_str("Shout selector disagrees with the expected one-hot expert index"),
             Self::InvalidExpertRoots => f.write_str("routed expert commitments disagree with the registered projection or privacy mode"),
@@ -139,6 +145,9 @@ impl OboroErrorCode for MoeError {
             Self::TokenOutOfVocabulary => ErrorCode::MOE_015,
             Self::VocabLookupPole => ErrorCode::MOE_016,
             Self::InvalidSubVocabArgmax => ErrorCode::MOE_017,
+            Self::InvalidAttentionGeometry => ErrorCode::MOE_018,
+            Self::InvalidPvLimb => ErrorCode::MOE_019,
+            Self::InvalidPvClaim => ErrorCode::MOE_020,
             Self::InvalidRouterDomain => ErrorCode::MOE_009,
             Self::InvalidRouterScale => ErrorCode::MOE_010,
             Self::SparseTreeLeakInPrivateZk { .. } => ErrorCode::MOE_002,

@@ -4,6 +4,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod attention;
 pub mod crossover;
 pub mod expert_roots;
 pub mod fraction_tree;
