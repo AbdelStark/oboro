@@ -141,12 +141,18 @@ Contracting `Emb` along `r_d` first (`G~(r_t, r_d) = sum_{v=0}^{V_p - 1} m_tok(v
      - `2 x 2^16` MSB-split `LogUp*` (`1,572,864 + 5 T` cells, OOV guard `h_t == 1 ==> u_{lo,t} < 62,720`) for `T >= 10,148`.
      - Crossover: `160 T <= 1,572,864 + 5 T <==> T <= floor(1,572,864 / 155) = 10,147`.
    - **`Llama 4 Maverick`** (`V = 202,048`, `V_p = 2^18 = 262,144`):
-     - `Shout D = 3` (`64 x 64 x 64`, `192 T` boolean cells + Hamming-1 + OOV guard `j_2 == 49 ==> 64 * j_1 + j_0 < 1,280`, plus `j_2 < 50`, since `49 * 4,096 + 1,280 = 202,048`) for `T <= 16,822`.
+     - `Shout D = 3` (`64 x 64 x 64`, `192 T` boolean cells + Hamming-1 + OOV guard `j_2 == 49 ==> 64 * j_1 + j_0 < 1,344`, plus `j_2 < 50`, since `49 * 4,096 + 1,344 = 202,048`) for `T <= 16,822`.
      - `4 x 2^16` 2-bit MSB-split `LogUp*` (`3,145,728 + 5 T` cells, OOV guard `h_t == 3 ==> u_{lo,t} < 5,440`, since `3 * 65,536 + 5,440 = 202,048`) for `T >= 16,823`.
      - Crossover: `192 T <= 3,145,728 + 5 T <==> T <= floor(3,145,728 / 187) = 16,822`.
 3. **Selective pre-`G/head` gather and sub-vocabulary `Argmax::selected` tournament**:
    - Gather only the `T_chk` checked hidden states `H_chk[0..T_chk, 0..d]` via 2-carry MSB-first `shifted_eq` DP prior to `G/head` (`1,024x` cut at `T = 1,024, T_chk = 1`: `809,500,672 -> 790,528` cells).
    - For dense `T_chk >= 16,384` (where `log2(T_chk) + log2(V_p) > 30`), partition `W_head` into `2 x 2^16` (`8B`, `idx_1 < 62,720`) or `4 x 2^16` (`Maverick`, `idx_3 < 5,440`) sub-vocabularies (`0` extra weight reads) feeding a `Width::signed(16)` lowest-index `Argmax::selected` tournament (`win_b = 1 iff max_b > max_prev`; signed spread `|max_b - max_prev| <= 65,535 << HALF_M31`).
+
+#### Executable public embedding reduction
+
+The public matrix source contains exactly `V × d` signed bytes. The CPU prover reads each physical cell once to obtain a hidden-coordinate evaluation per token ID. It uses zero extension on both logical axes and constructs the token multiplicities from the public IDs and the token coordinate. The two working Ext12 tables occupy 12 MiB for 8B or 24 MiB for Maverick. It then supplies three field values for each of the 17 or 18 vocabulary rounds. Replay uses the expected model root, exact dimensions, ordered tokens, public points and initial scalar. Every round precedes its challenge. The result is a pending model opening, including when the final multiplicity vanishes. At full Maverick width, 18 vocabulary bits plus 13 hidden bits exceed the 30-variable physical source limit. Authentication of that logical evaluation requires the registered subdivision.
+
+The public lookup driver uses the model's physical vocabulary bound for selectors and low-16 chunks. For example, Maverick IDs 201,984 through 202,047 are valid in both representations. Short windows use three checked one-hot digits. Long windows use a separate residue equality for each high chunk. The CPU checker binds the ordered tokens, token point and all chunk multiplicities before drawing a common off-pole challenge. Changes between chunks cannot cancel by adding their residues together. A single batch inversion supplies denominators for the occupied low-16 indices. This computation takes public inputs. A P-ZK inference proof must authenticate the hidden token and multiplicity sources, the masked lookup and the model opening.
 
 ### 6. Normative Rust Interfaces (`crates/oboro-moe`)
 

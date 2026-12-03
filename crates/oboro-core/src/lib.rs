@@ -9,6 +9,7 @@ pub mod redact;
 pub mod secret;
 pub mod sha512;
 pub mod transcript;
+pub mod vocabulary;
 pub mod wire;
 
 pub use error::{ErrorCode, OboroErrorCode};
@@ -29,6 +30,7 @@ pub use transcript::{
     WORLD_B_C_LIFT, WORLD_B_LOOKUP_BUDGET, WORLD_B_MAX_TOTAL_NUMERATOR, WORLD_B_MIN_SECURITY_BITS,
     WORLD_B_NON_LOOKUP_ROUNDS,
 };
+pub use vocabulary::Vocabulary;
 pub use wire::{
     ArithmeticProfile, ObrmHeader, ObroHeader, PublicStatement, RegimeFlags, WireCursor, WireError,
     WireLimits, OBRM_MAGIC, OBRO_MAGIC, PROTOCOL_VERSION_V1, WIRE_HEADER_LEN,

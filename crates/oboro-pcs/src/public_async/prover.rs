@@ -1,36 +1,16 @@
 use super::{advance_round, PublicAsyncError, PublicAsyncProof, PublicAsyncStatement};
+use crate::public_sumcheck::{fix_low_bit, product_round, SplitEquality};
 use crate::wire::{build_eq_table, eval_deg2_from_012};
 use oboro_core::{Ext12M31, Transcript512, M31};
 use std::ops::Range;
 
 const TILE_COLS: usize = 64;
 
-// Factor eq(r,j) over the low and high bits so all B sets of row weights
-// remain available to both stages with O(B sqrt(J)) stored field elements.
-struct RowEquality {
-    low: Vec<Ext12M31>,
-    high: Vec<Ext12M31>,
-}
-
-impl RowEquality {
-    fn new(point: &[Ext12M31]) -> Self {
-        let (low, high) = point.split_at(point.len() / 2);
-        Self {
-            low: build_eq_table(low),
-            high: build_eq_table(high),
-        }
-    }
-
-    fn at(&self, row: usize) -> Ext12M31 {
-        self.low[row % self.low.len()] * self.high[row / self.low.len()]
-    }
-}
-
 /// Scan each signed weight once to form P_b(k) = Σ_j eq(r_b,j) W(j,k).
 fn project_requests<'a>(
     rows: usize,
     k: usize,
-    bases: &[RowEquality],
+    bases: &[SplitEquality],
     read: &mut impl FnMut(Range<usize>) -> &'a [i8],
 ) -> Vec<Vec<Ext12M31>> {
     let mut projections = vec![vec![Ext12M31::ZERO; k]; bases.len()];
@@ -67,24 +47,8 @@ struct Product {
 
 impl Product {
     fn round_values(&self) -> [Ext12M31; 3] {
-        let mut values = [Ext12M31::ZERO; 3];
-        for (a, b) in self.left.chunks_exact(2).zip(self.right.chunks_exact(2)) {
-            values[0] += a[0] * b[0];
-            values[1] += a[1] * b[1];
-            values[2] += (a[1] + a[1] - a[0]) * (b[1] + b[1] - b[0]);
-        }
-        values.map(|v| self.coefficient * v)
+        product_round(&self.left, &self.right).map(|v| self.coefficient * v)
     }
-}
-
-fn fix_low_bit(table: &mut Vec<Ext12M31>, point: Ext12M31) {
-    let half = table.len() / 2;
-    for i in 0..half {
-        let a = table[2 * i];
-        let b = table[2 * i + 1];
-        table[i] = a + point * (b - a);
-    }
-    table.truncate(half);
 }
 
 fn prove_stage(
@@ -145,7 +109,7 @@ pub(super) fn prove_from_tiles<'a>(
     let bases: Vec<_> = statement
         .requests
         .iter()
-        .map(|r| RowEquality::new(&r.output_point))
+        .map(|r| SplitEquality::new(&r.output_point))
         .collect();
     let projections = project_requests(j, k, &bases, &mut read);
     let mut claim = Ext12M31::ZERO;

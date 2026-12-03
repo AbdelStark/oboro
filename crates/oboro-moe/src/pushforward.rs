@@ -92,7 +92,7 @@ impl PublicExpertPushforward {
 
 // Visit the physical prefix of a padded Boolean table in index order. Splitting
 // on its high bit saves a full 2^20-element token basis at the largest window.
-fn visit_basis(
+pub(crate) fn visit_basis(
     point: &[Ext12M31],
     start: usize,
     count: usize,

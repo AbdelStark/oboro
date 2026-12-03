@@ -41,6 +41,9 @@ pub enum MoeError {
     InvalidPushforwardGeometry,
     InvalidExpertRoots,
     InvalidShoutSelector,
+    InvalidVocabSelector,
+    TokenOutOfVocabulary,
+    VocabLookupPole,
     /// `NC-MoE-1`: Skipping untouched expert Merkle roots in `MoE-Private-ZK` leaks `|S_touch|` (`TV = 1`).
     SparseTreeLeakInPrivateZk {
         committed_trees: usize,
@@ -79,13 +82,16 @@ impl fmt::Display for MoeError {
             Self::RouterAttainmentMismatch { .. } => f.write_str("router maximum was not attained by the winning expert"),
             Self::RouterTieBreakViolation { .. } => f.write_str("NC-MoE-3 router tie-break violation"),
             Self::InvalidPushforwardGeometry => f.write_str("invalid public pushforward dimensions"),
+            Self::InvalidVocabSelector => f.write_str("vocabulary selectors disagree with the expected token"),
+            Self::TokenOutOfVocabulary => f.write_str("token outside the model vocabulary"),
+            Self::VocabLookupPole => f.write_str("lookup challenge collided with a low-16 vocabulary ID"),
             Self::InvalidShoutSelector => f.write_str("Shout selector disagrees with the expected one-hot expert index"),
             Self::InvalidExpertRoots => f.write_str("routed expert commitments disagree with the registered projection or privacy mode"),
             Self::InvalidRouterDomain => f.write_str("router logit outside the signed 15-bit domain"),
             Self::InvalidRouterScale => f.write_str("invalid Q16 router table or scale"),
             Self::SparseTreeLeakInPrivateZk { required_trees, .. } => write!(f, "NC-MoE-1 violation: MoE-Private-ZK requires all {required_trees} expert commitments"),
             Self::PushforwardResidueMismatch => {
-                write!(f, "NC-MoE-2 violation: weighted LogUp* pushforward sum mismatch")
+                f.write_str("public pushforward disagrees with the expected lookup contributions")
             }
             Self::PoleCollisionInLogUpStar { expert } => {
                 write!(f, "LogUp* challenge collided with expert pole {expert}")
@@ -126,6 +132,9 @@ impl OboroErrorCode for MoeError {
             Self::InvalidPushforwardGeometry => ErrorCode::MOE_011,
             Self::InvalidExpertRoots => ErrorCode::MOE_012,
             Self::InvalidShoutSelector => ErrorCode::MOE_013,
+            Self::InvalidVocabSelector => ErrorCode::MOE_014,
+            Self::TokenOutOfVocabulary => ErrorCode::MOE_015,
+            Self::VocabLookupPole => ErrorCode::MOE_016,
             Self::InvalidRouterDomain => ErrorCode::MOE_009,
             Self::InvalidRouterScale => ErrorCode::MOE_010,
             Self::SparseTreeLeakInPrivateZk { .. } => ErrorCode::MOE_002,

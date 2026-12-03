@@ -859,3 +859,36 @@ fn public_batch_requires_all_sync_claims_and_carries_async_rounds_between_axes()
         Err(PublicAsyncError::ClaimMismatch)
     );
 }
+
+#[test]
+fn maverick_shout_preserves_final_token_block_and_rejects_first_padded_id() {
+    use oboro::moe::{VocabShoutD3Witness, Vocabulary};
+    use oboro::{ErrorCode, OboroErrorCode};
+
+    let tokens: Vec<u32> = (201_984..202_048).collect();
+    let model = Vocabulary::Maverick;
+    let mut witness = VocabShoutD3Witness::from_tokens(model, &tokens).unwrap();
+    let point: Vec<_> = (0..model.bits())
+        .map(|bit| Ext12M31::from_i64((202_047 >> bit) & 1))
+        .collect();
+    let weights = [Ext12M31::ONE; 64];
+    assert_eq!(
+        witness
+            .weighted_selector_mle(model, &tokens, &weights, &point)
+            .unwrap(),
+        Ext12M31::ONE
+    );
+
+    // At high digit 49, 202,047 has (middle, low) = (20, 63).
+    // The following one-hot pair (21, 0) encodes the first padded token.
+    let last = tokens.len() - 1;
+    witness.d1[last][20] = M31::ZERO;
+    witness.d1[last][21] = M31::ONE;
+    witness.d0[last][63] = M31::ZERO;
+    witness.d0[last][0] = M31::ONE;
+    let err = witness
+        .weighted_selector_mle(model, &tokens, &weights, &point)
+        .unwrap_err();
+    assert_eq!(err, MoeError::TokenOutOfVocabulary);
+    assert_eq!(err.code(), ErrorCode::MOE_015);
+}
