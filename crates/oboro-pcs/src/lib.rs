@@ -12,8 +12,8 @@ pub mod udr;
 pub mod wire;
 
 pub use circle::{
-    eval_circle_coeff_row, eval_circle_tensor_basis, CircleError, CirclePoint,
-    CIRCLE_GEN_ORDER_2_31,
+    eval_circle_coeff_row, eval_circle_tensor_basis, eval_circle_tensor_basis_ext, CircleError,
+    CircleFftPlan, CirclePoint, CIRCLE_GEN_ORDER_2_31,
 };
 pub use mask_ledger::{
     combine_coupled_u1_row, MaskLedger, MaskLedgerError, MaskSlotId, SteleUMask,
@@ -25,6 +25,7 @@ pub use merkle_q44::{
 pub use odd_tail::{compute_odd_r_rand, validate_circle_randomizer_tail, TailError};
 pub use slack_packed::{slack_packed_fresh, SlackPackedFresh};
 pub use udr::{
-    compute_policy3_udr_pcs_error, PcsQuerySchedule, PcsSoundnessRegime, UdrError,
-    WITNESS_L0_LOG_DOMAIN, WITNESS_RATE_3_4_Q0, WITNESS_RATE_3_4_QC,
+    compute_policy3_udr_pcs_error, LigeritoLevelSpec, PcsQuerySchedule, PcsSoundnessRegime,
+    RecursivePcsSchedule, UdrError, WITNESS_L0_LOG_DOMAIN, WITNESS_RATE_3_4_Q0,
+    WITNESS_RATE_3_4_QC,
 };

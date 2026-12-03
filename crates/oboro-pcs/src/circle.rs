@@ -1,10 +1,13 @@
 //! Global stereographic Mersenne-31 Circle group `C(F_p)` of smooth order `p + 1 = 2^31`
 //! and coefficient-form Circle tensor basis evaluation.
 
+mod fft;
+pub use fft::CircleFftPlan;
+
 use core::fmt;
 use oboro_core::{ErrorCode, OboroErrorCode};
 
-use oboro_core::{Ext12M31, M31, M31_PRIME};
+use oboro_core::{Ext12M31, ExtensionField, M31, M31_PRIME};
 
 /// Canonical generator `G_Circle = (-3/5 mod p, 4/5 mod p) = (1717986917, 1288490189)`
 /// corresponding to stereographic parameter `t = 2`, of exact order `p + 1 = 2^31`.
@@ -16,9 +19,26 @@ pub const CIRCLE_GEN_ORDER_2_31: CirclePoint = CirclePoint {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum CircleError {
-    NotOnUnitCircle { x: u32, y: u32 },
+    NotOnUnitCircle {
+        x: u32,
+        y: u32,
+    },
     AntipodalPole,
-    InvalidSubgroupLogOrder { log_order: u32 },
+    InvalidSubgroupLogOrder {
+        log_order: u32,
+    },
+    InvalidFftLogDomain {
+        log_domain: u32,
+    },
+    FftLengthMismatch {
+        domain_size: usize,
+        input: usize,
+        output: usize,
+    },
+    FftAllocationFailed {
+        domain_size: usize,
+    },
+    ZeroFftTwiddle,
 }
 
 impl fmt::Display for CircleError {
@@ -33,6 +53,23 @@ impl fmt::Display for CircleError {
             Self::InvalidSubgroupLogOrder { log_order } => {
                 write!(f, "subgroup log_order {log_order} exceeds 31")
             }
+            Self::InvalidFftLogDomain { log_domain } => {
+                write!(f, "Circle FFT log domain {log_domain} outside 1..=30")
+            }
+            Self::FftLengthMismatch {
+                domain_size,
+                input,
+                output,
+            } => {
+                write!(f, "incompatible Circle FFT lengths for domain {domain_size}: input {input}, output {output}")
+            }
+            Self::FftAllocationFailed { domain_size } => {
+                write!(
+                    f,
+                    "cannot allocate twiddle tables for Circle domain of size {domain_size}"
+                )
+            }
+            Self::ZeroFftTwiddle => f.write_str("zero twiddle on Circle FFT domain"),
         }
     }
 }
@@ -43,7 +80,11 @@ impl OboroErrorCode for CircleError {
     fn code(&self) -> ErrorCode {
         match self {
             Self::NotOnUnitCircle { .. } | Self::AntipodalPole => ErrorCode::PCS_007,
-            Self::InvalidSubgroupLogOrder { .. } => ErrorCode::PCS_002,
+            Self::InvalidSubgroupLogOrder { .. }
+            | Self::InvalidFftLogDomain { .. }
+            | Self::FftLengthMismatch { .. }
+            | Self::FftAllocationFailed { .. }
+            | Self::ZeroFftTwiddle => ErrorCode::PCS_002,
         }
     }
 }
@@ -142,7 +183,7 @@ impl CirclePoint {
     pub fn standard_coset_domain(log_n: u32) -> Result<Vec<Self>, CircleError> {
         if log_n > 30 {
             return Err(CircleError::InvalidSubgroupLogOrder {
-                log_order: log_n + 1,
+                log_order: log_n.saturating_add(1),
             });
         }
         let step = Self::subgroup_generator(log_n)?;
@@ -181,10 +222,16 @@ impl CirclePoint {
 /// `g~_j(r) = (1 - r_0 + r_0 * y_j) * prod_{h = 1}^{m - 1} (1 - r_h + r_h * v_h(x_j))`,
 /// where `v_1(x) = x` and `v_{h+1}(x) = 2 * v_h(x)^2 - 1`.
 pub fn eval_circle_tensor_basis(point: CirclePoint, r: &[Ext12M31]) -> Ext12M31 {
+    eval_circle_tensor_basis_ext(point, r)
+}
+
+/// Evaluate the multilinear extension of the Circle monomial basis at a
+/// challenge in either extension field. Each coordinate contributes one factor.
+pub fn eval_circle_tensor_basis_ext<F: ExtensionField>(point: CirclePoint, r: &[F]) -> F {
     if r.is_empty() {
-        return Ext12M31::ONE;
+        return F::ONE;
     }
-    let one = Ext12M31::ONE;
+    let one = F::ONE;
     let mut acc = one - r[0] + r[0].scale_m31(point.y);
     let mut v = point.x;
     for &r_h in &r[1..] {

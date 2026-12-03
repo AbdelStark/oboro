@@ -22,6 +22,7 @@ use oboro_core::{
 use oboro_cuda::{CpuReferenceGpuBackend, CudaError, GpuKernelBackend};
 use oboro_ir::{decompose_signed_digits_narrow, digit_rlc::verify_narrow_digit_pair, IrError};
 use oboro_moe::{MoeError, NUM_MAVERICK_EXPERTS};
+use oboro_pcs::circle::CircleFftPlan;
 use oboro_pcs::udr::require_policy3_security;
 use oboro_pcs::wire::{
     begin_single_matrix_transcript, build_eq_table, eval_boolean_mle_ext12,
@@ -30,9 +31,8 @@ use oboro_pcs::wire::{
     MODEL_MERKLE_SOURCE_ID, WITNESS_COMMITTED_ROWS, WITNESS_MERKLE_SOURCE_ID,
 };
 use oboro_pcs::{
-    eval_circle_coeff_row, validate_circle_randomizer_tail, CircleError, CirclePoint, MaskLedger,
-    MaskLedgerError, MerkleError, SaltedMerkleTree512, SteleUMask, TailError, UdrError,
-    LEAF_SALT_BYTES,
+    validate_circle_randomizer_tail, CircleError, MaskLedger, MaskLedgerError, MerkleError,
+    SaltedMerkleTree512, SteleUMask, TailError, UdrError, LEAF_SALT_BYTES,
 };
 
 #[derive(Debug)]
@@ -287,7 +287,6 @@ pub fn commit_model_cached(
 
     let c_len = 1usize << log_cols_c;
     let log_domain = log_cols_c + blowup_bits;
-    let domain = CirclePoint::standard_coset_domain(log_domain)?;
     let total_rows = rows_j + 12 * (1 + epochs_p);
 
     let mut rng = OsCsprng::new()?;
@@ -311,9 +310,8 @@ pub fn commit_model_cached(
     }
 
     // 3. Evaluate L0 codeword columns on Circle domain and build 64B-salted SHA-512 Merkle tree.
-    let codeword_columns =
-        SecretVec::rows(encode_rows_to_columns(&coeff_rows, log_cols_c, &domain));
-    let salts = sample_leaf_salts(&mut rng, domain.len())?;
+    let codeword_columns = encode_rows_to_columns(&coeff_rows, log_domain)?;
+    let salts = sample_leaf_salts(&mut rng, codeword_columns.len())?;
     let merkle_tree = SaltedMerkleTree512::build(MODEL_MERKLE_SOURCE_ID, &codeword_columns, salts)
         .map_err(ProverError::Merkle)?;
 
@@ -472,10 +470,9 @@ fn prove_with_opening_budget(
     append_ext12_as_12_m31_rows(&mut wit_rows, &r_ood_row);
     debug_assert_eq!(wit_rows.len(), WITNESS_COMMITTED_ROWS);
 
-    let domain = CirclePoint::standard_coset_domain(log_domain)?;
-    let wit_codeword_cols = SecretVec::rows(encode_rows_to_columns(&wit_rows, log_cols_c, &domain));
+    let wit_codeword_cols = encode_rows_to_columns(&wit_rows, log_domain)?;
     drop(wit_rows);
-    let wit_salts = sample_leaf_salts(&mut rng, domain.len())?;
+    let wit_salts = sample_leaf_salts(&mut rng, wit_codeword_cols.len())?;
     let wit_tree =
         SaltedMerkleTree512::build(WITNESS_MERKLE_SOURCE_ID, &wit_codeword_cols, wit_salts)
             .map_err(ProverError::Merkle)?;
@@ -652,7 +649,7 @@ fn prove_with_opening_budget(
     let query_indices = tr.squeeze_query_indices(
         0,
         b"l0_col_queries",
-        domain.len(),
+        wit_codeword_cols.len(),
         model.certificate.q_open as usize,
     )?;
 
@@ -782,17 +779,19 @@ fn extract_ext12_coeff_row(m31_rows_12: &[Vec<M31>]) -> Vec<Ext12M31> {
 
 fn encode_rows_to_columns(
     coeff_rows: &[Vec<M31>],
-    log_cols_c: u32,
-    domain: &[CirclePoint],
-) -> Vec<Vec<M31>> {
-    let num_rows = coeff_rows.len();
-    let mut columns = vec![vec![M31::ZERO; num_rows]; domain.len()];
-    for (r_idx, row) in coeff_rows.iter().enumerate() {
-        for (q_idx, &pt) in domain.iter().enumerate() {
-            columns[q_idx][r_idx] = eval_circle_coeff_row(row, log_cols_c, pt);
+    log_domain: u32,
+) -> Result<SecretVec<Vec<M31>>, CircleError> {
+    let plan = CircleFftPlan::new(log_domain)?;
+    let n = plan.domain_size();
+    let mut evals = SecretVec::new(vec![M31::ZERO; n]);
+    let mut columns = SecretVec::rows(vec![vec![M31::ZERO; coeff_rows.len()]; n]);
+    for (row_index, coeffs) in coeff_rows.iter().enumerate() {
+        plan.forward_eval_m31(coeffs, &mut evals)?;
+        for (column, &value) in columns.iter_mut().zip(evals.iter()) {
+            column[row_index] = value;
         }
     }
-    columns
+    Ok(columns)
 }
 
 /// Check the exact encoded size before constructing either commitment or scanning weights.
@@ -851,6 +850,34 @@ fn checked_obp_payload_len(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fft_columns_match_direct_commitment_inputs() {
+        use oboro_pcs::{eval_circle_coeff_row, CirclePoint};
+
+        let rows: Vec<Vec<_>> = (0..3u32)
+            .map(|r| (0..8).map(|k| M31::new(173 * (r + 1) + k * k)).collect())
+            .collect();
+        let columns = encode_rows_to_columns(&rows, 5).unwrap();
+        let domain = CirclePoint::standard_coset_domain(5).unwrap();
+        let direct: Vec<Vec<_>> = domain
+            .iter()
+            .map(|&point| {
+                rows.iter()
+                    .map(|row| eval_circle_coeff_row(row, 3, point))
+                    .collect()
+            })
+            .collect();
+        assert_eq!(columns.as_slice(), &direct);
+        let salts: Vec<_> = (0..32).map(|i| [i; LEAF_SALT_BYTES]).collect();
+        let old_root = SaltedMerkleTree512::build(7, &direct, salts.clone())
+            .unwrap()
+            .root();
+        let fft_root = SaltedMerkleTree512::build(7, &columns, salts)
+            .unwrap()
+            .root();
+        assert_eq!(fft_root, old_root);
+    }
 
     #[cfg(not(unix))]
     #[test]
