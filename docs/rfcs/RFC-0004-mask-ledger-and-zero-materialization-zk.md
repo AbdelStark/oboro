@@ -1,0 +1,301 @@
+# RFC-0004: `MaskLedger` and Zero-Materialization `TV = 0` Zero-Knowledge
+
+- Status: Accepted
+- Authors: @AbdelStark
+- Created: 2026-12-03
+- Target milestone: v0.2
+
+## Summary
+
+This RFC specifies Oboro's zero-materialization exact zero-knowledge (`TV = 0`) layer across `oboro-pcs`, `oboro-prover`, and `oboro-verifier`: arbitrary-degree separable `Stele-U(X)` sumcheck masking and `PSC(Y)` virtual-claim endpoint blinding (`0` re-materialized virtual columns), coupled Ligerito `u_1 + PSC` partial-row folding (`MF-2`), an upgraded fail-closed single-read `MaskLedger` that owns and moves full mask rows and polynomials (`G1..G4`), production OS CSPRNG entropy with unbiased `M31` rejection sampling and domain-separated non-zero challenge resampling, `Zeroize` memory scrubbing and redacted `Debug` implementations, and `P-ZK` private prompt/completion IO shielding.
+
+## Motivation
+
+`v0.1.0` proves the mathematical feasibility of zero-materialization `TV = 0` masking in `oboro-pcs/src/mask_ledger.rs` and `oboro-prover/src/lib.rs`, but six security-engineering weaknesses audited in `#7` prevent production deployment:
+
+1. **Scalar-proxy `MaskLedger` bypass**: `v0.1.0` `MaskLedger` stores only a single `Ext12M31` scalar (`c_d0[0]`, `u_row[0]`) as a bookkeeping token while the actual secret `Vec<Ext12M31>` rows remain live in local prover variables outside the ledger. A caller can accidentally reuse `c_d0` or `u_row` twice while calling `consume_once` only once, collapsing `TV = 0` to `TV = 1`.
+2. **Degree-2 `Plain`-only `Stele-U(X)`**: `v0.1.0` `SteleUMask` hardcodes `plain(d)` with degree-2 round evaluation in `oboro-prover`/`oboro-verifier`, lacking arbitrary degree $d_j \ge 2$ support (`RMSNorm deg = 3`, `SwiGLU`, `BDT-GKR` `SelectedProduct`), `equality(z, d)` / `at_zero(d)` functionals, and the `mask_log_n >= 7` rate guard.
+3. **Biased test-only PRNG and silent zero clamping**: `v0.1.0` `oboro-prover` uses `DeterministicCsprng` seeded by caller bytes (`32 B`), computes `next_m31` via `M31::from_u64` (introducing modulo bias of $\approx 2^{-33}$ vs uniform rejection sampling), lacks OS CSPRNG integration, and silently clamps `r_y == 0` to `1`.
+4. **Plaintext secret leakage via `#[derive(Debug)]` and unscrubbed memory**: `MaskLedger`, `SteleUMask`, `SaltedMerkleTree512`, `PrivateStepWitness`, `MoeStepWitness`, and `CertifiedModelArtifact` all derive `Debug` (`#7` discrepancy #9), dumping raw masks, `64 B` leaf salts, activations, and model weights into logs/panics, and never zeroize secret buffers on drop.
+5. **Unbound `P-ZK` IO shielding**: `v0.1.0` passes an opaque `public_io_digest` without specifying the salted `P-ZK` token-escrow commitment relation or bucketed length padding needed to prevent prompt-length leakage.
+
+## Goals
+
+1. Generalize `Stele-U(X) + PSC(Y)` to arbitrary round degrees $d_j \ge 2$ and all three reduction functionals (`Plain`, `Equality`, `AtZero`) over any `ExtensionField` (`12-M31` and `16-M31`), enforcing `mask_log_n >= 7` and `0` virtual column re-materialization.
+2. Lock coupled Ligerito `u_1 + PSC` folding (`MF-2`) across single-request and `B-Sync` multi-request batches with strict independent per-request masks.
+3. Upgrade `MaskLedger` to own full secret mask payloads (`Scalar`, `CoeffRow`, `SteleU`, `PscBundle`, `OodRow`), moving each payload out on `consume_once` (`Option::take`) so double-reads (`G1`) are structurally impossible and explicitly rejected alongside `G2`, `G3`, and `G4`.
+4. Mandate OS CSPRNG (`>= 256-bit` entropy seeding a `512-bit` `SHA-512` CTR-DRBG), unbiased 31-bit rejection sampling for `M31`, and domain-separated non-zero challenge resampling via `Transcript512::squeeze_nonzero_ext`.
+5. Enforce `Redacted<T>`, custom non-leaking `Debug` on every secret-bearing type, and compiler-fence `Zeroize` scrubbing on drop while keeping `oboro-core`, `oboro-pcs`, `oboro-prover`, and `oboro-verifier` `#![forbid(unsafe_code)]`.
+6. Specify `P-ZK` salted IO commitment binding so private prompts and completions leak `0` token IDs and `0` unbucketed lengths on the `.obp` wire.
+
+## Non-Goals
+
+1. Re-materializing virtual columns into committed PCS witness tables (permanently forbidden; causes `> 3.38x` memory blowup and `> 5.33B` cell OOM at $T = 64$).
+2. Hardware timing/EM side-channel hardening of GPU Tensor Core SASS instructions (covered by [RFC-0010](./RFC-0010-gpu-prover-kernels-and-hbm-streaming.md) and [RFC-0012](./RFC-0012-zk-safe-observability-and-epoch-state.md)).
+3. Unbounded $P \to \infty$ `W-shield` inner-opening recursion (post-v1.0 roadmap per [docs/spec/02](../spec/02-field-pcs-and-zk-core.md) §5.2).
+4. Defining `MoE-Private-ZK` constant-transcript expert padding (covered by [RFC-0006](./RFC-0006-maverick-moe-and-vocab-crossovers.md)) or `BF16` Ziv tie-zone uniform padding (covered by [RFC-0009](./RFC-0009-native-fp-ziv-single-rounding.md)).
+
+## Proposed Design
+
+### 1. Arbitrary-degree `Stele-U(X)` and `PSC(Y)` virtual shielding
+
+#### 1.1 Separable `Stele-U(X)` for arbitrary degree $d_j \ge 2$
+
+For a $k$-round sumcheck with round degrees $(d_0, \dots, d_{k-1})$ ($d_j \ge 2$) and per-round linear reduction functionals $\phi_j$, Oboro defines the separable mask polynomial:
+
+$$U(X_0, \dots, X_{k-1}) = \sum_{\ell=0}^{k-1} w_\ell(X_\ell) \prod_{j > \ell} \psi_j(X_j), \qquad \deg(w_\ell) = d_\ell, \quad w_{\ell < k-1, 0} = 0, \quad \phi_j(\psi_j) = 1.$$
+
+Supported functionals (characteristic-agnostic; never divides by `2` in the functional definition, avoiding `zo0k`'s characteristic-2 bug):
+
+| Variant | Reduction functional $\phi_j(g)$ | Companion $\psi_j(X)$ | Verified $\phi_j(\psi_j)$ | Protocol use |
+| :--- | :--- | :--- | :---: | :--- |
+| `Plain { degree }` | $g(0) + g(1)$ | $X$ | $0 + 1 = 1$ | Standard matmul, attention, `BDT-GKR` sumchecks |
+| `Equality { z, degree }` | $(1 - z) g(0) + z g(1)$ | $1$ | $(1 - z) + z = 1$ | Pre-bound equality checks |
+| `AtZero { degree }` | $g(0)$ | $1$ | $1$ | Terminal `PSC(Y)` endpoint-blinding round |
+
+Exact scalar budget:
+$$m_{\text{SteleU}} = 1 + \sum_{j=0}^{k-1} (d_j - 1)$$
+extension scalars (`57` `Ext12M31` = `684` `M31` = `2,736 B` for 28 degree-3 rounds at $T = 16{,}384$, a `71x` reduction vs `A4`'s `49,152` `M31`, verified bijective on `243/243` $\mathbb{F}_3$ and `3,125/3,125` $\mathbb{F}_5$ transcripts).
+
+**Fold-mask rate invariant (`mask_log_n >= 7`)**: Whenever fold masks are packed with $h \in \{0, 1\} < k$, the committed mask row log-width MUST satisfy `mask_log_n >= 7` ($19/128 \le 17/64$) so the mask code rate never exceeds the main PCS code rate; `SteleUMask::validate_packing` returns `MaskLedgerError::MaskCodeRateTooHigh` otherwise.
+
+#### 1.2 `PSC(Y)` endpoint blinding and homogeneous `R_ood` mask
+
+Every nonlinear, lookup, or contraction gate appends one auxiliary `AtZero { degree: deg(S) + 1 }` variable $Y$ masking each virtual factor linearly as $F_j(Y) = F_{\text{mid},j} + c_j Y$:
+
+- Scalar cost: $1 + \sum_{j}(d_j - 1) + \deg(S) + S.\text{shown}$ extension scalars (`9` `Ext12M31` = `432 B` for `RMSNorm deg = 3`, `8` for `silu_q`, `6` for `exp_q`).
+- Every virtual evaluation $\widetilde{v}(r^*)$ is emitted on the wire strictly in blinded form $m_v = \widetilde{v}(r^*) + r_{\text{psc},v}$, where $r_{\text{psc},v}$ is committed inside the `U_row` witness polynomial and checked algebraically at $Y = r_y \neq 0$ (squeezed via `Transcript512::squeeze_nonzero_ext`).
+- To prevent opening `U_row` from revealing the `Stele-U(X)` / `PSC(Y)` / $r_{\text{psc},v}$ scalars directly, the prover commits a second independent mask row `R_ood` sampled from the **exact same homogeneous zero-sum subspace** (`w_{l < k-1, 0} == 0`, $\sum_l \phi_l(w_l) = 0$), emits $\delta_{\text{ood}} = \text{eval}(R_{\text{ood}}, r_k, r_y, \beta)$, squeezes $\gamma \leftarrow K$, and opens only `u1_u = U_row + gamma * R_ood`.
+
+```rust
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RoundFunctional<F: ExtensionField> {
+    Plain { degree: usize },
+    Equality { z: F, degree: usize },
+    AtZero { degree: usize },
+}
+
+pub struct SteleUMask<F: ExtensionField> {
+    functionals: Vec<RoundFunctional<F>>,
+    /// Per-round polynomial coefficients w_l(X_l); w_{l, 0} == F::ZERO for l < k - 1.
+    round_polys: Vec<Vec<F>>,
+}
+// Manual Debug -> "<REDACTED:SteleUMask(rounds=k)>"; manual Drop -> zeroizes round_polys.
+```
+
+### 2. Coupled Ligerito `u_1 + PSC` folding (`MF-2`)
+
+Omitting the committed `PSC` mask row from Ligerito Level-0 partial-row folding exposes $\widetilde{d}_g(r_k^*)$ in plaintext (`TV = 1`). Under `MF-2`, every Level-0 fold combines VZP-masked data rows together with the single-use committed `PSC` mask row `(r_psc_g, rv_{g,psc})`:
+
+$$u_{1,g} = \Big(\sum_{i} w_i\, d_g[i] + r_y \cdot c_{g},\;\; \sum_{i} w_i\, rv_{g,i} + r_y \cdot rv_{g,\text{psc}}\Big),$$
+
+(for the canonical 2-row binary fold $(1 - r_k^*, r_k^*, 1)$ and general `r_y != 0` multi-row fold), satisfying $\sum_r w_r c_{g,r}[q_{\text{col}}] + r_y c_{\text{psc},g}[q_{\text{col}}] = \mathsf{CircleFFT}(u_{1,g})[q_{\text{col}}]$ at every queried column $q_{\text{col}}$ with exact `TV = 0` verified exhaustively across all $5^{11} = 48{,}828{,}125$ coupled random tapes.
+
+In `Regime B-Sync` ($B \in [2, 64]$), every request $b \in [0, B)$ MUST register and consume its own independent `Stele-U`, `PSC`, and VZP masks inside `MaskLedger`; sharing any mask slot across requests $b \neq b'$ leaks cross-request activation differences (`TV = 1`) and is blocked structurally by `G1` single-read move semantics.
+
+### 3. Upgraded full-payload single-read `MaskLedger` (`G1..G4`)
+
+`MaskLedger<F>` replaces `v0.1.0`'s scalar-only bookkeeping with **sole ownership of secret mask payloads**. Prover code MUST register every sampled mask into `MaskLedger` immediately upon sampling and can only obtain the secret data by calling a typed `consume_*_once` method that moves the payload out of its `Option` slot, leaving a `Consumed` tombstone.
+
+```rust
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct MaskSlotId {
+    pub epoch: u64,
+    pub request_idx: u16,
+    pub index: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MaskKind {
+    Scalar,
+    CoeffRow,
+    SteleU,
+    PscRow,
+    OodRow,
+}
+
+pub enum MaskPayload<F: ExtensionField> {
+    Scalar(F),
+    CoeffRow(Vec<F>),
+    SteleU(SteleUMask<F>),
+    PscRow { row: Vec<F>, claim_blind: F },
+    OodRow(Vec<F>),
+}
+
+enum SlotState<F: ExtensionField> {
+    Armed(MaskPayload<F>),
+    Consumed,
+}
+
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MaskLedgerError {
+    /// G1: Second consumption attempt on a slot whose payload was already moved out (TV = 1 leak).
+    DoubleReadLeakTv1 { slot: MaskSlotId },
+    /// G2: Consumption attempt on an unregistered slot ID.
+    UnregisteredSlot { slot: MaskSlotId },
+    /// G3: Epoch finalized while one or more registered mask obligations remain unconsumed.
+    UnconsumedObligation { slot: MaskSlotId },
+    /// G4: Attempt to consume a slot under a different epoch or request index.
+    CrossEpochOrRequestReuse {
+        slot: MaskSlotId,
+        expected_epoch: u64,
+        actual_epoch: u64,
+        expected_request: u16,
+        actual_request: u16,
+    },
+    /// Kind mismatch between registered payload and requested consumer method.
+    PayloadKindMismatch { slot: MaskSlotId, expected: MaskKind, actual: MaskKind },
+    /// Non-zero constant term w_{l, 0} on interior Stele-U round l < k - 1.
+    NonZeroInteriorConstantTerm { round: usize },
+    /// Fold-mask row log-width < 7 violates mask code rate bound (19/128 <= 17/64).
+    MaskCodeRateTooHigh { mask_log_n: u32, min_required: u32 },
+}
+
+/// Sole owner of all secret ZK masks for one proving epoch.
+/// Deliberately omits Clone/Copy; implements redacted Debug and Drop zeroization.
+pub struct MaskLedger<F: ExtensionField> {
+    active_epoch: u64,
+    slots: Vec<SlotEntry<F>>,
+}
+
+impl<F: ExtensionField> MaskLedger<F> {
+    pub const fn new(active_epoch: u64) -> Self;
+    pub fn register(&mut self, request_idx: u16, payload: MaskPayload<F>) -> MaskSlotId;
+
+    /// Moves `MaskPayload<F>` out of `slot` exactly once; enforces G1, G2, G4.
+    pub fn consume_once(
+        &mut self,
+        slot: MaskSlotId,
+        request_epoch: u64,
+        request_idx: u16,
+    ) -> Result<MaskPayload<F>, MaskLedgerError>;
+
+    /// Typed convenience wrappers calling `consume_once` and verifying `MaskKind`:
+    pub fn consume_scalar_once(&mut self, slot: MaskSlotId, epoch: u64, req: u16) -> Result<F, MaskLedgerError>;
+    pub fn consume_row_once(&mut self, slot: MaskSlotId, epoch: u64, req: u16) -> Result<Vec<F>, MaskLedgerError>;
+    pub fn consume_stele_u_once(&mut self, slot: MaskSlotId, epoch: u64, req: u16) -> Result<SteleUMask<F>, MaskLedgerError>;
+
+    /// Enforces G3: fails closed if any registered slot remains `Armed`.
+    pub fn finalize_epoch(self) -> Result<(), MaskLedgerError>;
+}
+```
+
+Note that `finalize_epoch(self)` takes `self` by value, ensuring no further reads can occur after epoch finalization and triggering `Drop` scrubbing on any error path.
+
+### 4. OS CSPRNG, unbiased `M31` rejection sampling, and non-zero resampling
+
+#### 4.1 Entropy source boundary (defeating the `128b -> 64b` Grover cliff)
+
+Per [docs/spec/03](../spec/03-pq-qrom-security-accounting.md) §5, `128-bit` seeds collapse to `64-bit` quantum preimage security under $Q_{\text{RO}} = 2^{100}$. All private prover randomness (`64 B` Merkle leaf salts, `Stele-U(X)`, `PSC(Y)`, `R_ood`, `M_0^{reg}` odd tails, `P-ZK` IO salts) MUST derive from `>= 256` bits (`512` bits canonical) of fresh OS entropy per epoch via a `SHA-512` CTR-DRBG:
+
+```rust
+pub trait EntropySource {
+    fn fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), EntropyError>;
+}
+
+/// Production OS CSPRNG: reads 64 bytes from `/dev/urandom` on Unix/macOS
+/// (zero external dependencies, `#![forbid(unsafe_code)]`) to seed an internal
+/// 512-bit SHA-512 CTR-DRBG, rekeying after every 16 MiB generated.
+pub struct OsCsprng {
+    key: [u8; 64],
+    counter: u128,
+}
+
+/// Strictly test-only deterministic RNG; unavailable in default release builds.
+#[cfg(any(test, feature = "deterministic-test-rng"))]
+pub struct DeterministicTestRng {
+    key: [u8; 64],
+    counter: u128,
+}
+```
+
+#### 4.2 Unbiased `M31` rejection sampling
+
+Replaces `v0.1.0`'s biased `M31::from_u64(u64::from_le_bytes(...))`:
+
+```rust
+pub fn sample_uniform_m31<R: EntropySource>(rng: &mut R) -> Result<M31, EntropyError> {
+    let mut buf = [0u8; 64];
+    loop {
+        rng.fill_bytes(&mut buf)?;
+        for chunk in buf.chunks_exact(4) {
+            let raw = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+            let cand = raw & M31_PRIME; // 31-bit uniform word in 0..=2^31 - 1
+            if cand < M31_PRIME {       // rejects only 0x7FFF_FFFF (prob 2^-31)
+                return Ok(M31::new(cand));
+            }
+        }
+    }
+}
+```
+
+Uniformity is exact (`0` statistical bias, `TV = 0`), matching `Transcript512::squeeze_m31`. Every extension challenge requiring non-zero value (`r_y`, `w_bind`) MUST call `Transcript512::squeeze_nonzero_ext` ([RFC-0002](./RFC-0002-field-tower-and-linear-transcript.md)), eliminating `v0.1.0`'s `if r_y == 0 { r_y = 1 }` clamp.
+
+### 5. `Zeroize` memory scrubbing and redacted `Debug`
+
+1. **`Redacted<T>` wrapper (`oboro-core::secret`)**: Wraps sensitive values (`[u8; 64]` salts, keys, witness vectors) with `fmt::Debug` printing `<REDACTED>` and `fmt::Display` deliberately unimplemented.
+2. **Custom `Debug` on all secret-bearing structs**: `MaskLedger`, `SteleUMask`, `SaltedMerkleTree512`, `PrivateStepWitness`, `MoeStepWitness`, `CertifiedModelArtifact`, `OsCsprng`, and `PzkIoWitness` MUST implement custom `Debug` emitting only non-secret structural metadata (e.g. `SaltedMerkleTree512 { source_id, active_rows, depth, salts: "<REDACTED>" }`), resolving `#7` discrepancy #9 and coordinating with [RFC-0012](./RFC-0012-zk-safe-observability-and-epoch-state.md).
+3. **Volatile memory scrubbing (`oboro-zeroize` micro-crate)**: Because `oboro-core`, `oboro-pcs`, `oboro-prover`, and `oboro-verifier` enforce `#![forbid(unsafe_code)]`, a tiny zero-dependency internal workspace crate `oboro-zeroize` (~40 LOC, audited single-purpose `unsafe` using `core::ptr::write_volatile` + `core::sync::atomic::compiler_fence(Ordering::SeqCst)`) provides `pub fn zeroize_bytes(buf: &mut [u8])` and `pub fn zeroize_u32s(buf: &mut [u32])`. Every secret struct implements `Drop` calling `oboro-zeroize` so compiler dead-store elimination cannot elide scrubbing of masks, salts, or DRBG keys.
+
+### 6. `P-ZK` IO shielding
+
+Under `IoBindingMode::PZk` ([RFC-0001](./RFC-0001-wire-formats-obro-obrm.md) Section `0`), the `.obp` proof emits zero plaintext prompt or output token IDs:
+
+1. **Bucketed length padding (`padded_t_act`)**: To prevent exact prompt/completion token counts from leaking via witness dimensions, `t_act` is padded with a reserved `<PAD>` witness mask up to a public power-of-two or configured bucket size `padded_t_act` (`16, 64, 256, 1024, ...`) declared in Section `0`.
+2. **External IO commitment binding**: For each request $b \in [0, B)$, the prover (or client escrow) holds a `64 B` CSPRNG salt `salt_io_b` and commits:
+   $$\mathsf{io\_commitment}_b = \text{SHA-512}\big(\texttt{"OBORO-PZK-IO-V1:"} \parallel \mathsf{session\_id} \parallel b_{\text{u16 LE}} \parallel \mathsf{padded\_t\_act}_{\text{u32 LE}} \parallel \mathsf{salt\_io}_b \parallel \text{tokens}_{b, 0..\text{padded\_t\_act}-1}\big).$$
+3. **Transcript and witness linkage**: `io_commitment_b` is absorbed in Section `0` of `Transcript512`, while the same token IDs are committed inside the `64 B`-salted witness matrix `M_wit[b]` (`wit_root_b`) and constrained against the embedding lookup (`Emb`) and output argmax/sampling checks. An external client holding `(tokens_b, salt_io_b)` verifies `io_commitment_b` locally without disclosing tokens to third-party proof verifiers.
+
+## Alternatives Considered
+
+1. **Re-materializing virtual columns into committed PCS witness columns (upstream `Stele dev-zk`)**:
+   - *Rejected*: Blows up committed witness cells by `> 3.38x` (`> 5.33B > 2^{30}` cells, causing GPU HBM OOM at $T = 64$). `Stele-U(X) + PSC(Y)` + coupled `u_1` keeps virtual column materialization at `0` (`1.00x..1.04x` ZK overhead).
+2. **Keeping scalar-proxy `MaskLedger` and relying on code review to prevent row reuse**:
+   - *Rejected*: A single accidental borrow of `c_d0` or `c_w` across two reductions silently degrades `TV = 0` to `TV = 1` with no algebraic verification failure (the proof still verifies!). Ownership-and-move semantics in `MaskLedger` turn double-read leaks into deterministic compile/runtime errors.
+3. **Using `getrandom` + `zeroize` crates from crates.io directly**:
+   - *Rejected as default*: `AGENTS.md §7` mandates keeping the workspace free of network-fetched external dependencies unless explicitly approved. Reading `/dev/urandom` via `std::fs::File` (zero `unsafe`, Unix/macOS) plus a ~40-LOC internal `oboro-zeroize` crate delivers identical security guarantees offline while keeping Windows support cleanly pluggable behind an optional feature flag.
+4. **Proving `SHA-512(tokens)` inside the arithmetic circuit for `P-ZK` IO binding**:
+   - *Rejected*: Proving `SHA-512` inside `M31` sumchecks is unnecessary and would trip `ir_self_fs_guard` ([docs/spec/03](../spec/03-pq-qrom-security-accounting.md) §3). Binding `M_wit` via salted Circle-Ligerito + external salted `IoCommitmentV1` (or committing the token row directly as a dedicated salted witness column verified by the escrow party) achieves `TV = 0` with zero in-circuit hashing.
+
+## Drawbacks
+
+1. **Move semantics in `MaskLedger` require slight restructuring of `oboro-prover`**: Because `c_d0`, `c_d1`, `u_row`, and `r_ood_row` are needed both during Phase-1 Merkle commitment and during Phase-5 `PSC(Y)` / `u_1` folding, `MaskLedger::commit_and_arm` must build the witness commitment directly from armed slots (borrowing internally within the ledger without exposing `&[F]` to callers) before `consume_once` hands each row out exactly once to the `u_1` combiner.
+2. **Adding `oboro-zeroize` introduces one tiny audited `unsafe` crate in the workspace**: Although `oboro-core`, `oboro-pcs`, `oboro-prover`, and `oboro-verifier` retain `#![forbid(unsafe_code)]`, `oboro-zeroize` itself uses `write_volatile` and must be explicitly documented in the trust boundary ([docs/spec/08-architecture.md](../spec/08-architecture.md)).
+3. **Bucketed `P-ZK` length padding adds minor prover work when prompts sit just above a power-of-two boundary** (at most `< 2x` tokens on short prompts, amortized on long contexts with finer bucket steps).
+
+## Migration / Rollout
+
+1. **Step 1 (`v0.2`, `oboro-zeroize` & `oboro-core::secret`)**: Add `oboro-zeroize` (~40 LOC), `Redacted<T>`, `EntropySource`, `OsCsprng`, `#[cfg(any(test, feature = "deterministic-test-rng"))] DeterministicTestRng`, and `sample_uniform_m31`.
+2. **Step 2 (`v0.2`, `oboro-pcs::mask_ledger`)**: Generalize `SteleUMask<F>` to `RoundFunctional<F>` and arbitrary degree $d_j \ge 2$, enforce `mask_log_n >= 7`, upgrade `MaskLedger<F>` to full-payload ownership (`MaskPayload<F>`) with `commit_witness_rows` internal access and move-on-consume `consume_once`, and add custom redacted `Debug` + `Drop` zeroization.
+3. **Step 3 (`v0.2`, `oboro-prover` & `oboro-verifier`)**: Remove `DeterministicCsprng` from default release builds, switch `oboro-prover` to `OsCsprng` + full-payload `MaskLedger` + `squeeze_nonzero_ext`, add custom redacted `Debug` to `PrivateStepWitness`, `MoeStepWitness`, `CertifiedModelArtifact`, and `SaltedMerkleTree512`, and wire `P-ZK` `IoCommitmentV1` into Section `0`.
+
+## Testing Strategy
+
+1. **`MaskLedger` `G1..G4` full-payload negative controls (`nc4` expansion)**:
+   - Register `CoeffRow`, `SteleU`, `PscRow`, `OodRow`; consume once -> `Ok`; attempt second consume (`G1`) -> `Err(DoubleReadLeakTv1)`.
+   - Consume unregistered ID (`G2`) -> `Err(UnregisteredSlot)`.
+   - Finalize with an armed slot (`G3`) -> `Err(UnconsumedObligation)`.
+   - Consume with wrong epoch or wrong `request_idx` (`G4`) -> `Err(CrossEpochOrRequestReuse)`.
+   - Attempt `mask_log_n = 6` packing -> `Err(MaskCodeRateTooHigh)`.
+2. **Arbitrary-degree `Stele-U(X) + PSC(Y)` algebraic and finite-field tests**:
+   - Test degrees `d in {2, 3, 4, 5}` across `Plain`, `Equality`, and `AtZero` functionals over both `Ext12M31` and `Ext16M31`; verify exact scalar count `1 + sum(d_j - 1)` and round-by-round sumcheck consistency.
+   - Run finite-field statistical bijection checks over $\mathbb{F}_3$ (`243/243`) and $\mathbb{F}_5$ (`3,125/3,125`) confirming uniform transcript distribution (`TV = 0`).
+   - Run `MF-2` coupled `u_1 + PSC` differential test confirming that zero-activation vs non-zero-activation witnesses produce indistinguishable `digit_claims`, `u1_d0`, `u1_d1`, `u1_u` under fresh masks, and that omitting the `PSC` row exposes the witness (negative control).
+3. **Redacted `Debug` and zeroization tests ([RFC-0013](./RFC-0013-constructive-negative-control-harness.md))**:
+   - Format `MaskLedger`, `SteleUMask`, `SaltedMerkleTree512`, `PrivateStepWitness`, and `CertifiedModelArtifact` containing distinct canary values (`0x1337_BEEF` / `[0xA5; 64]`) with `{:?}` and assert zero occurrences of canary bytes/integers in the output string.
+   - Verify `sample_uniform_m31` with a mock `EntropySource` emitting `0x7FFF_FFFF` followed by `0x0000_002A` skips `0x7FFF_FFFF` and returns `M31::new(42)`.
+   - Verify `P-ZK` `.obp` wire bytes contain zero plaintext prompt/output token sequences for unique sentinel token IDs.
+
+## Open Questions
+
+- `OPEN QUESTION (Owner: @AbdelStark, Target: v0.2 / RFC-0011)`: For Windows host builds of `oboro-prover` (not currently a primary GPU prover target, which runs on Linux), should `OsCsprng` allow an optional `getrandom` crate feature or restrict default `oboro-prover` builds to Unix/macOS `/dev/urandom` until Windows demand arises?
+- `OPEN QUESTION (Owner: @AbdelStark, Target: v0.4 / RFC-0014)`: In `P-ZK` mode, should `IoCommitmentV1` bind directly to the salted `M_wit` token column root (allowing the escrow client to verify token inclusion via a single `SHA-512` Merkle root comparison) or use a separate external `SHA-512` token preimage hash paired with a lightweight equality check?
+
+## References
+
+- [docs/spec/01-statement-and-threat-model.md](../spec/01-statement-and-threat-model.md) §1.1 (`P-Pub`/`P-ZK`), §2.2 (`TV = 0` invariants)
+- [docs/spec/02-field-pcs-and-zk-core.md](../spec/02-field-pcs-and-zk-core.md) §6 (`Stele-U(X) + PSC(Y)`, `MaskLedger`, coupled `u_1` `5^11`-tape proof)
+- [docs/spec/03-pq-qrom-security-accounting.md](../spec/03-pq-qrom-security-accounting.md) §5 (Seeded-setup Grover bound)
+- [crates/oboro-pcs/src/mask_ledger.rs](../../crates/oboro-pcs/src/mask_ledger.rs), [crates/oboro-prover/src/lib.rs](../../crates/oboro-prover/src/lib.rs)
+- [RFC-0001](./RFC-0001-wire-formats-obro-obrm.md), [RFC-0002](./RFC-0002-field-tower-and-linear-transcript.md), [RFC-0003](./RFC-0003-circle-ligerito-policy3-pcs.md), [RFC-0012](./RFC-0012-zk-safe-observability-and-epoch-state.md), [RFC-0013](./RFC-0013-constructive-negative-control-harness.md)

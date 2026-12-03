@@ -1,0 +1,400 @@
+# RFC-0001: Binary Wire Formats for `OBRO` (`.obp`) and `OBRM` (`.obm`)
+
+- Status: Accepted
+- Authors: @AbdelStark
+- Created: 2026-12-03
+- Target milestone: v0.2
+
+## Summary
+
+This RFC specifies the canonical binary wire formats for Oboro proof artifacts (`.obp`, magic `"OBRO"`) and certified model manifests (`.obm`, magic `"OBRM"`). It locks the shared 16-byte fixed wire header (`ObroHeader` and `ObrmHeader`), the full Section `0..5` `.obp` payload layout and Section `0..2` `.obm` container layout, canonical `M31` (`< 2^31 - 1`) and extension-field little-endian serialization, fail-closed parsing with explicit untrusted allocation limits (`WireLimits`), and the migration path from the `v0.1.0` prototype payload in `oboro-verifier` to shared zero-dependency codecs split cleanly across `oboro-core::wire` and `oboro-pcs::wire`.
+
+## Motivation
+
+In `v0.1.0`, `crates/oboro-core/src/wire.rs` implements the 16-byte `ObroHeader` and `ObrmHeader` prefixes, while `crates/oboro-verifier/src/lib.rs` defines flat prototype `ObpProof` and `ObmCertificate` codecs that diverge from [SPEC.md](../../SPEC.md) §5.2–§5.3 in four ways:
+
+1. **Missing canonical section framing**: `ObpProof` omits Section `0` public statement anchors (`session_id`, `trie_edge_id`, `e_epoch`, `B`, static/KV digests, MoE and IO sub-modes), Section `2` `Q49-1r` pre-committed `mu_stack` and pushforward roots, `BDT-GKR` / `NC-1342` transcripts, multi-level Circle-Ligerito fold roots, and Section `5` `Q44` deduplicated openings. `ObmCertificate` encodes a single toy matrix rather than the `ModelBlueprintDescriptor`, `SourceRootTable`, and prover-local `CodewordShardMap`.
+2. **Inverted crate layering**: Because `ObpProof`, `ObmCertificate`, and `PublicStatement` live inside `oboro-verifier`, `oboro-prover` currently depends on `oboro-verifier`, violating clean prover/verifier separation (`RFC-0011`).
+3. **Unbounded allocation hazard on untrusted inputs**: `Cursor::read_ext12_vec` and `Cursor::read_m31_vec` in `crates/oboro-verifier/src/lib.rs` cap `Vec::with_capacity` at `4096` but still loop `0..len` for any `u32` `len`, allowing crafted proofs with huge `len` headers to burn CPU before hitting EOF and lacking explicit per-section and total-artifact bounds.
+4. **Unenforced profile and regime bindings**: `v0.1.0` deserializes `ArithmeticProfile` (`0x01..=0x05`) and `RegimeFlags` without enforcing profile-dependent extension element width (`48 B` `Ext12M31` vs `64 B` `Ext16M31`) or regime-dependent section invariants at the wire boundary.
+
+Locking the canonical `PROTOCOL_VERSION_V1` wire framing in `v0.2` provides a single, self-delimited, fail-closed binary contract shared by `oboro-prover`, `oboro-verifier`, `oboro-cli`, and downstream auditors.
+
+## Goals
+
+1. Specify exact byte-for-byte framing for the 16-byte `OBRO`/`OBRM` headers, `.obp` Sections `0..5`, and `.obm` Sections `0..2`.
+2. Guarantee deterministic canonical serialization: every valid semantic artifact maps to exactly one byte sequence, with little-endian integers and strict canonical `M31` (`0 <= v < 2^31 - 1`).
+3. Enforce fail-closed decoding on untrusted buffers: reject non-zero `reserved` bytes, unknown `RegimeFlags` bits, missing `ZK_TV0` bit under ZK policy, payload length mismatches, trailing bytes, non-canonical field limbs, duplicate or out-of-order section tags, and lengths exceeding `WireLimits`.
+4. Separate verifier-only `.obm` manifests (`< 256 KB` for Llama 3.1 8B; `< 512 KB` for Llama 4 Maverick `400.71B`) cleanly from prover-only host `CodewordShardMap` metadata (`Section 2`).
+5. Partition canonical wire codecs cleanly across `oboro-core::wire` (16-byte `ObroHeader`/`ObrmHeader`, `ArithmeticProfile`, `RegimeFlags`, `PublicStatement`, `WireCursor`, `WireLimits`, `WireError`) and `oboro-pcs::wire` (PCS-dependent `ObmCertificate`, `ObpProof`, `Q44DeduplicatedProof`, `OpenedColumnPair`) so `oboro-prover` and `oboro-verifier` share zero-dependency `#![forbid(unsafe_code)]` parsers without circular or inverted crate dependencies.
+6. Define strict wire versioning and forward/backward evolution rules that never silently relax soundness or zero-knowledge flags.
+
+## Non-Goals
+
+1. Defining human-readable JSON, CBOR, or Protobuf proof encodings (CLI `inspect` renders decoded structs for humans; wire artifacts are binary only).
+2. Compressing `.obp` or `.obm` payloads with general-purpose codecs (zstd/gzip) inside `OBRO`/`OBRM` framing, since salted hashes and uniformly masked field elements are incompressible and decompression bombs widen the parser attack surface.
+3. Specifying the internal algebraic verification rules for sumcheck, `BDT-GKR`, `Q44` Merkle paths, or `MaskLedger` (covered by [RFC-0002](./RFC-0002-field-tower-and-linear-transcript.md), [RFC-0003](./RFC-0003-circle-ligerito-policy3-pcs.md), [RFC-0004](./RFC-0004-mask-ledger-and-zero-materialization-zk.md), and [RFC-0008](./RFC-0008-exact-cqis-waterfalls-and-bdt-gkr.md)).
+4. Specifying the binary layout of raw host L0 codeword shard files referenced by `.obm` Section `2` (covered by [RFC-0014](./RFC-0014-model-certification-and-serving-bridge.md)).
+
+## Proposed Design
+
+### 1. Primitive canonical encodings
+
+All multi-byte integers are encoded in **little-endian** byte order with no alignment padding and no variable-length integer (varint/LEB128) encodings.
+
+| Primitive | Wire width | Canonical validity rule | Rejection error |
+| :--- | ---: | :--- | :--- |
+| `u8`, `u16`, `u32`, `u64` | `1, 2, 4, 8 B` | Little-endian fixed width. | `WireError::UnexpectedEof` |
+| `Digest512` (`[u8; 64]`) | `64 B` | Raw 512-bit `SHA-512` digest. | `WireError::UnexpectedEof` |
+| `Salt512` (`[u8; 64]`) | `64 B` | Raw 512-bit CSPRNG Merkle leaf salt. | `WireError::UnexpectedEof` |
+| `Id256` (`[u8; 32]`) | `32 B` | Raw 256-bit `session_id` or `trie_edge_id`. | `WireError::UnexpectedEof` |
+| `M31` | `4 B` | `u32::from_le_bytes < 0x7FFF_FFFF` (`2^31 - 1`). Both `0x7FFF_FFFF` (`p`) and any value with bit 31 set (`>= 2^31`) MUST be rejected. | `WireError::NonCanonicalM31 { raw }` |
+| `Ext12M31` | `48 B` | `12` contiguous canonical `M31` limbs in basis order `[a0..a11]` matching `Ext12M31::to_m31_limbs()`. | `WireError::NonCanonicalM31 { raw }` |
+| `Ext16M31` | `64 B` | `16` contiguous canonical `M31` limbs in basis order `[a0..a15]` matching `Ext16M31::to_m31_limbs()` ([RFC-0002](./RFC-0002-field-tower-and-linear-transcript.md)). | `WireError::NonCanonicalM31 { raw }` |
+| `ExtScalar` | `48 B` or `64 B` | Width fixed solely by header byte `5` (`ArithmeticProfile::ExactCqis16M31Td` -> `64 B`; profiles `0x01, 0x03, 0x04, 0x05` -> `48 B`). | `WireError::ProfileScalarWidthMismatch` |
+| `Vec<T>` | `4 B` + `len * size(T)` | `u32` element count checked against both the caller's explicit `max_len` cap AND remaining buffer bytes before any heap allocation. | `WireError::VectorLengthExceeded` / `WireError::UnexpectedEof` |
+| `Utf8Str` (`.obm` Section `2` URI only) | `2 B` + `len` | `u16` byte length `<= 1024`, valid UTF-8, no NUL bytes, no `..` path traversal segments. | `WireError::InvalidUtf8OrUri` |
+
+### 2. Fixed 16-byte wire header (`ObroHeader` / `ObrmHeader`)
+
+Both `.obp` and `.obm` files begin with the exact 16-byte prefix defined in `crates/oboro-core/src/wire.rs` and [SPEC.md](../../SPEC.md) §5.1:
+
+```text
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|         Magic: "OBRO" (0x4F42524F) or "OBRM" (0x4F42524D)     |  bytes 0..4
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+| Version (0x01)| ArithProfile  |  RegimeFlags  | Reserved(0x00)|  bytes 4..8
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                                                               |
++               Payload Byte Length (u64 little-endian)         +  bytes 8..16
+|                                                               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+```
+
+Field semantics (all 16 bytes MUST be absorbed verbatim into `Transcript512` before squeezing any challenge):
+
+| Offset | Field | Allowed values (`v1`) | Fail-closed rejection rule |
+| :--- | :--- | :--- | :--- |
+| `0..4` | `magic` | `[0x4F, 0x42, 0x52, 0x4F]` (`"OBRO"`) or `[0x4F, 0x42, 0x52, 0x4D]` (`"OBRM"`) | Any other 4-byte sequence -> `WireError::InvalidMagic`. |
+| `4` | `version` | `0x01` (`PROTOCOL_VERSION_V1`) | Any other byte -> `WireError::UnsupportedVersion`. |
+| `5` | `profile` | `0x01` `ExactCqis12M31WorldB`, `0x02` `ExactCqis16M31Td`, `0x03` `NativeFp8Ziv`, `0x04` `NativeBf16Ziv`, `0x05` `NativeMxfp4Ziv` | Any other byte -> `WireError::UnknownProfile`. |
+| `6` | `flags` | Bit `0` (`0x01`): `M_CACHED` (`1` = `M-Cached`, `0` = `M-Stream`); Bit `1` (`0x02`): `B_SYNC` (`1` = `B-Sync`, `0` = single/`B-Async`); Bit `2` (`0x04`): `ACTIVE_MOE` (`1` = `(k,j)`-first `e`-last MoE); Bit `3` (`0x08`): `ZK_TV0` (`1` = `TV = 0` ZK). Bits `4..7` MUST be `0`. | `(flags & !0x0F) != 0` -> `WireError::InvalidRegimeFlags`. If `require_zk_tv0 == true` and `(flags & 0x08) == 0` -> `WireError::MissingMandatoryZkTv0Flag`. |
+| `7` | `reserved` | `0x00` | Any non-zero value -> `WireError::NonZeroReservedByte`. |
+| `8..16` | `payload_len` | Exact byte count of `buf[16..]` (`u64` LE), bounded by `WireLimits::max_payload_bytes`. | `payload_len > max_payload_bytes` -> `WireError::PayloadTooLarge`; `buf.len() - 16 != payload_len` -> `WireError::PayloadLengthMismatch`. |
+
+### 3. Section envelope framing
+
+To guarantee unambiguous structural boundaries, zero-skip auditing, and clean extension diagnostics without sacrificing canonical determinism, every payload inside `PROTOCOL_VERSION_V1` consists of a strictly ordered sequence of **length-prefixed sections**:
+
+```text
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+| SectionId (u8)| SecFlags (u8) |        Reserved (0x0000)      |  bytes 0..4
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                   SectionBodyLen (u32 LE)                     |  bytes 4..8
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                   SectionBody (SectionBodyLen bytes)          |  bytes 8..(8+len)
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+```
+
+Normative section-envelope rules:
+
+1. **Strict ordering and cardinality**: `.obp` payloads MUST contain exactly six sections in strict ascending order `SectionId = 0, 1, 2, 3, 4, 5` (no omissions, no duplicates, no reordering). `.obm` payloads MUST contain Sections `0` and `1` in ascending order, followed optionally by Section `2` (`CodewordShardMap`) when distributed to prover hosts; verifier-only `.obm` manifests omit Section `2`.
+2. **Fail-closed envelope fields**: `SecFlags` MUST be `0x00` unless explicitly defined for that `SectionId` below; `Reserved` (`bytes 2..4`) MUST be `[0x00, 0x00]`.
+3. **Exact inner consumption**: Each section parser receives a sub-slice `&payload[pos..pos + section_body_len]` and MUST consume every byte of that sub-slice; leftover bytes inside any section return `WireError::TrailingSectionBytes { section_id, remaining }`.
+4. **Exact outer consumption**: After the final section, the top-level cursor MUST be at `payload_len`; trailing bytes return `WireError::TrailingPayloadBytes { remaining }`.
+
+### 4. `.obp` (`OBRO`) payload framing (Sections `0..5`)
+
+#### Section `0` (`SectionId = 0x00`): Public Statement Anchor
+
+| Field | Type | Constraints / Semantics |
+| :--- | :--- | :--- |
+| `session_id` | `Id256` (`32 B`) | Unique proving session identifier bound into `Transcript512` and per-opening masks. |
+| `trie_edge_id` | `Id256` (`32 B`) | `DLSM-KV` prefix-trie causal edge identifier (`[0; 32]` on fresh prefill). |
+| `e_epoch` | `u64` | Monotonic model epoch index (`e_epoch < E_life`, validated against `.obm` `epochs_p`). |
+| `batch_size_b` | `u16` | Request count `B in 1..=64`. If `B > 1` and `B_SYNC == 0`, indicates `Regime B-Async`. If `B == 1` and `B_SYNC == 1`, rejected as `WireError::InvalidRegimeCombination`. |
+| `t_new` | `u32` | Newly proved tokens per request (`1 <= t_new <= 1_048_576`). |
+| `t_ctx` | `u32` | Prior KV-cache context length (`t_ctx <= 1_048_576`, `t_ctx % 1024 == 0` when `t_ctx > 0`, `NC-0124`). |
+| `t_chk` | `u32` | Checked output positions (`1 <= t_chk <= t_new`). |
+| `world_b_numerator` | `u64` | Declared exact `GR-4` World B algebraic numerator `N_tot` (re-derived and verified by verifier; rejected if `> 520_191` on `12-M31`). |
+| `model_manifest_digest` | `Digest512` (`64 B`) | `SHA-512` over the verifier `.obm` bytes (header + Sections `0..1`). |
+| `ir_static_digest` | `Digest512` (`64 B`) | Static IR graph, architecture tuple, and `iRoPE`/`NoPE` schedule digest. |
+| `lut_digest` | `Digest512` (`64 B`) | Static lookup table root (`rsqrt_q`, `exp_q`, `silu_q`, `sig_q`, `range_*`). |
+| `rope_2d_root` | `Digest512` (`64 B`) | Broadcast `(t, i)` `RoPE` commitment root. |
+| `kv_sys_root` | `Digest512` (`64 B`) | System-prompt `DLSM-KV` prefix root (`[0; 64]` if unused). |
+| `kv_prev_root` | `Digest512` (`64 B`) | Prior-turn `DLSM-KV` root (`[0; 64]` on turn 0). |
+| `kv_next_root` | `Digest512` (`64 B`) | Resulting post-turn `DLSM-KV` root. |
+| `moe_sub_mode` | `u8` | `0x00` = `DenseNone` (must have `ACTIVE_MOE == 0`), `0x01` = `MoePrivateZk` (requires `ACTIVE_MOE == 1 && ZK_TV0 == 1`), `0x02` = `MoeActiveTouch` (requires `ACTIVE_MOE == 1`; forbidden when verifier policy mandates `MoePrivateZk`). |
+| `io_mode` | `u8` | `0x01` = `PPub` (public prompt/output tokens follow), `0x02` = `PZk` (`B` salted IO commitment roots follow; `0` plaintext token IDs). |
+| `io_descriptors` | Tagged array (`B` entries) | For `PPub`: per request `b`, `Vec<u32>` prompt tokens (`<= MAX_TOKENS_PER_REQ`) + `Vec<(u32, u32)>` `(pos, tok_id)` checked claims (`len == t_chk`). For `PZk`: `B` entries of `(io_commitment: Digest512, padded_t_act: u32)`. |
+
+#### Section `1` (`SectionId = 0x01`): Phase-1 Salted Witness and Rolling Weight Roots
+
+| Field | Type | Constraints / Semantics |
+| :--- | :--- | :--- |
+| `wit_roots` | `Vec<Digest512>` | Exactly `B` `SaltedMerkleTree512` witness roots `M_wit[0..B-1]`. |
+| `kv_delta_roots` | `Vec<Digest512>` | `<= MAX_KV_DELTA_SEGMENTS` (`64`) salted `DLSM-KV` delta block roots. |
+| `rolling_weight_roots` | `Vec<RollingRootBinding>` | `0` when `e_epoch < P`, or active `P = 64` rolling `M_0^{(k)}` commitment roots (`source_id: u32, root: Digest512`) plus cross-commitment binding scalar `w_bind` verification record ([RFC-0003](./RFC-0003-circle-ligerito-policy3-pcs.md)). |
+
+#### Section `2` (`SectionId = 0x02`): Phase-2 Pre-Challenge Lookup and Pushforward Roots (`Q49-1r`)
+
+All digests in Section `2` MUST be absorbed into `Transcript512` strictly before squeezing `Q49-1r` shared `(\beta, \alpha, \gamma)` and `B-Sync` `(r_b, \beta)`:
+
+| Field | Type | Constraints / Semantics |
+| :--- | :--- | :--- |
+| `mu_stack_roots` | `Vec<Digest512>` | `<= MAX_LOOKUP_INSTANCES` (`64`) salted Merkle roots for pre-committed `mu_stack` multiplicity tables. |
+| `vocab_pushforward_roots` | `Vec<Digest512>` | `<= 8` `LogUp*` pushforward roots `M_mpush` (empty when `Shout` is active below vocab crossover). |
+| `moe_pushforward_roots` | `Vec<Digest512>` | `0` (dense or `Shout` `T <= 69`) or `24` roots (`p_l[0..127]` per Maverick MoE layer at `T >= 70`). |
+
+#### Section `3` (`SectionId = 0x03`): Blinded IOP, Virtual Claims, and `BDT-GKR` Transcripts
+
+| Field | Type | Constraints / Semantics |
+| :--- | :--- | :--- |
+| `stele_u_commitments` | `Vec<Digest512>` | Commitments to `Stele-U(X)` univariate mask rows (`1 + sum(d_j - 1)` `ExtScalar`s per sumcheck). |
+| `psc_commitments` | `Vec<Digest512>` | Commitments to `PSC(Y)` endpoint-blinding polynomials and `R_ood` rows. |
+| `virtual_digit_claims` | `Vec<ExtScalar>` | Exact length `B * total_claim_slots` (all `y_{b,g}` absorbed prior to squeezing `(r_b, beta)`, enforcing `R2` and `MF-3`). |
+| `sumcheck_blocks` | `Vec<SumcheckBlockWire>` | Ordered sequence of sumcheck blocks (`block_id: u32`, `degree: u8` in `1..=6`, `num_rounds: u8 <= 30`, flattened `num_rounds * (degree + 1)` `ExtScalar` evaluations at `0..=degree`, plus final `PSC(Y)` `at_zero` polynomial evaluations and `delta_ood: ExtScalar`). |
+| `bdt_gkr_transcript` | `BdtGkrWire` | Stacked Virtual `BDT-GKR` (`k_skip = 3`) layer round polynomials, cut-layer deterministic `F13` `(instance_id: u32, weight_claim: ExtScalar)` table, and dual `(orig_point, fin_point)` `NC-1342` selector evaluation pairs. |
+
+#### Section `4` (`SectionId = 0x04`): Circle-Ligerito Recursive Fold Commitments and Coupled `u_1` Rows
+
+| Field | Type | Constraints / Semantics |
+| :--- | :--- | :--- |
+| `level_roots` | `Vec<PcsLevelRootWire>` | Ordered recursive Ligerito fold levels `level_idx: u8` (`0..=L_max <= 8`), `tree_depth: u8 <= 30`, `root: Digest512`. Each `level_idx` arms a single-use `Transcript512` `NC-0630` barrier ([RFC-0002](./RFC-0002-field-tower-and-linear-transcript.md)). |
+| `coupled_u1_rows` | `Vec<CoupledU1RowWire>` | `source_tag: u32`, `log_cols_c: u8 <= 22`, `row: Vec<ExtScalar>` (`len == 1 << log_cols_c`) carrying `PSC`-masked coupled `u_1` vectors (`MF-2`), including `u1_u = U_row + gamma * R_ood` and terminal recursive polynomial coefficients. |
+
+#### Section `5` (`SectionId = 0x05`): `Q44` Deduplicated Salted Merkle Openings
+
+Each opened tree segment (witness, `mu_stack`, model `JoinedTailPlan`, recursive levels) is encoded as a `Q44OpeningSegmentWire`:
+
+| Field | Type | Constraints / Semantics |
+| :--- | :--- | :--- |
+| `source_id` | `u32` | Domain-separated VZP source ID bound into every leaf hash. |
+| `active_rows` | `u32` | `R_act = R_data + R_mask` bound into the `+107 B` VZP leaf header (`1 <= active_rows <= MAX_ACTIVE_ROWS`). |
+| `tree_depth` | `u8` | `d in 1..=30` (`N = 2^d`). |
+| `cap_depth` | `u8` | `d_cap <= tree_depth` (`d_cap* = 11` for `d = 23`). |
+| `frontier_bitmap` | `[u8; ceil(2^(d - d_cap) / 8)]` | Exactly `512 B` at `d = 23, d_cap* = 11` (`4,096` bits). Unused trailing bits if `d - d_cap < 3` MUST be `0`. |
+| `frontier_root_count` | `u64` | Number of set bits in `frontier_bitmap` (cross-checked against popcount; together with `frontier_bitmap` forms the exact `520 B/seg` `Q44` header). `0 B` leaf indices are serialized on the wire; indices are re-squeezed deterministically from `Transcript512`. |
+| `dedup_siblings` | `Vec<Digest512>` | Exact canonical bottom-up deduplicated `SHA-512` sibling hashes (`<= 18,476` at `d = 23, q_0 = 1,369`). Length MUST equal the exact count demanded by the deterministic `Q44` tree walk ([RFC-0003](./RFC-0003-circle-ligerito-policy3-pcs.md)). |
+| `leaf_salts` | `Vec<Salt512>` | Exactly `q_unique` (number of distinct sorted queried indices) `64 B` leaf salts in ascending queried-leaf order. |
+| `opened_columns` | Flattened `M31` array | Exactly `q_unique * active_rows` canonical `M31` elements (`4 B` each, row-major per unique sorted leaf, no per-column `u32` length prefix). |
+
+### 5. `.obm` (`OBRM`) certified model container framing (Sections `0..2`)
+
+An `.obm` container begins with `ObrmHeader` (`magic = "OBRM"`, `16 B`) followed by Sections `0` and `1` (mandatory for all verifiers and provers) and optional Section `2` (prover host only):
+
+#### Section `0` (`SectionId = 0x00`): `ModelBlueprintDescriptor`
+
+| Field | Type | Constraints / Semantics |
+| :--- | :--- | :--- |
+| `model_id` | `u32` | Canonical blueprint ID (`0x0001` = `Llama3_1_8B`, `0x0002` = `Llama4_Maverick_17B_128E`, `0xFFFF` = `CustomTestGeometry`). |
+| `num_layers` | `u16` | `32` (8B) or `48` (Maverick). |
+| `d_model` | `u32` | `4096` (8B) or `5120` (Maverick). |
+| `d_ff_dense` | `u32` | `14336` or `16384`. |
+| `d_ff_expert` | `u32` | `0` (dense) or `8192` (Maverick). |
+| `num_routed_experts` | `u16` | `0` (dense) or `128` (Maverick). |
+| `num_shared_experts` | `u16` | `0` (dense) or `1` (Maverick). |
+| `num_q_heads` / `num_kv_heads` / `head_dim` | `u16` / `u16` / `u16` | `(32, 8, 128)` or `(40, 8, 128)`. |
+| `vocab_size` / `vocab_padded` | `u32` / `u32` | `(128256, 131072)` or `(202048, 262144)`. |
+| `irope_chunk_size` | `u32` | `0` (standard RoPE) or `8192` (Maverick). |
+| `num_sources` | `u32` | `226` (8B) or up to `9,578` (Maverick dense + `24 * 128` expert-indexed `M_0^{reg}[l, e]` sources per [RFC-0005](./RFC-0005-single-pass-weights-and-batch-regimes.md)). |
+| `uniform_log_cols_m0` | `u8` | `18` (`C_0 = 262,144`) in production `JoinedTailPlan` (`<= 22`). |
+| `blowup_bits` | `u8` | `1` (Rate `1/2`, `q_open = 616`) or `2` (Rate `1/4`, `q_open = 360`). |
+| `epochs_p` | `u32` | Certified working-epoch horizon `P` (`64` default rolling window). |
+| `r_rand` | `u32` | Strictly odd Circle randomizer tail (`r_rand > 0 && (r_rand & 1) == 1`; even values rejected at parse time via `WireError::EvenCircleTail`). |
+| `q_cert` / `q_open` | `u32` / `u32` | Unconditional `Policy 3 D/3` registration and opening query counts (`q_open > 0`, verified to achieve `eps_PCS <= 2^-360`). |
+| `ir_static_digest` | `Digest512` | Binds the `.obm` blueprint to the exact compiled IR graph. |
+
+#### Section `1` (`SectionId = 0x01`): `SourceRootTable` and Registration Certificate
+
+| Field | Type | Constraints / Semantics |
+| :--- | :--- | :--- |
+| `sources` | `Vec<SourceDescriptorWire>` | Exact length `num_sources`. Each entry: `source_id: u32`, `layer_idx: u16`, `expert_idx: u16` (`0xFFFF` for non-routed), `rows_data: u32`, `rows_mask: u32` (`(1 + P) * D`), `cols_msg: u32`, `root: Digest512` (`80 B` per source -> `18.1 KB` for 8B `226` sources; `~270 KB` for expert-grouped `3,314` Maverick sources or `~766 KB` if per-matrix ungrouped). |
+| `reg_proof_bytes` | `Vec<u8>` (`<= 2 MiB`) | One-shot offline ZK registration proof (`range_8` weight bound + `Policy 3 q_c` proximity certificate over `M_0^{reg}`). |
+
+Verifier-only `.obm` size stays well under the `< 256 KB` (8B) and `< 512 KB` (Maverick) manifest targets when `reg_proof_bytes` is compact (`Q44` deduplicated) or validated at model load time and cached by `model_manifest_digest`.
+
+#### Section `2` (`SectionId = 0x02`, optional, prover host only): `CodewordShardMap`
+
+| Field | Type | Constraints / Semantics |
+| :--- | :--- | :--- |
+| `storage_regime` | `u8` | `0x01` = `Regime M-Cached` (`b = 1` or `b = 2` host codeword shards present), `0x00` = `Regime M-Stream` (`0` codeword shards; systematic weights only). |
+| `shards` | `Vec<CodewordShardEntry>` | `<= 4096` entries; each has `shard_id: u32`, `source_id_start: u32`, `source_id_end: u32`, `byte_offset: u64`, `byte_len: u64`, `sha512_checksum: Digest512`, `uri: Utf8Str`. |
+| `epoch_ledger_uri` | `Utf8Str` | Binding identifier for the monotonic saturating epoch store (`RFC-0012`). |
+
+`oboro-verifier` MUST ignore or reject Section `2` via `ObmDecodeMode::VerifierOnly` (stripping or rejecting any `.obm` with Section `2` when configured for untrusted verifier isolation) and MUST compute `model_manifest_digest` strictly over `ObrmHeader(with payload_len = len(Sec0) + len(Sec1)) || Section 0 || Section 1` so verifier and prover agree on the exact same `model_manifest_digest` regardless of whether prover-local Section `2` is attached.
+
+### 6. Concrete Rust types and fail-closed parser API (`oboro-core::wire` and `oboro-pcs::wire`)
+
+Module ownership is split strictly along the crate dependency DAG (`oboro-core` -> `oboro-pcs` -> `{oboro-prover, oboro-verifier}`):
+
+- **`oboro-core::wire`**: 16-byte `ObroHeader`/`ObrmHeader`, `ArithmeticProfile`, `RegimeFlags`, `PublicStatement`, `MoeSubMode`, `IoBindingMode`, `WireCursor`, `WireLimits`, and `WireError`.
+- **`oboro-pcs::wire`**: PCS-dependent container and proof codecs (`ObmCertificate`, `ObpProof`, `Q44DeduplicatedProof`, `OpenedColumnPair`) built on `oboro-core::wire::WireCursor`.
+
+```rust
+/// Explicit DoS and structural caps enforced before any heap allocation during wire parsing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WireLimits {
+    pub max_obp_bytes: usize,          // Default: 32 * 1024 * 1024 (32 MiB)
+    pub max_obm_bytes: usize,          // Default: 2 * 1024 * 1024 (2 MiB)
+    pub max_batch_size: u16,           // Default: 64
+    pub max_sumcheck_rounds: u8,       // Default: 30 (MAX_VARS)
+    pub max_sumcheck_blocks: usize,    // Default: 4_096
+    pub max_q44_siblings: usize,       // Default: 32_768 per segment
+    pub max_q44_unique_leaves: usize,  // Default: 4_096 per segment
+    pub max_active_rows: u32,          // Default: 65_536 per segment
+    pub max_sources: u32,              // Default: 16_384
+}
+
+impl Default for WireLimits {
+    fn default() -> Self {
+        Self {
+            max_obp_bytes: 32 * 1024 * 1024,
+            max_obm_bytes: 2 * 1024 * 1024,
+            max_batch_size: 64,
+            max_sumcheck_rounds: 30,
+            max_sumcheck_blocks: 4_096,
+            max_q44_siblings: 32_768,
+            max_q44_unique_leaves: 4_096,
+            max_active_rows: 65_536,
+            max_sources: 16_384,
+        }
+    }
+}
+
+/// Fail-closed bounded wire reader; never panics, never allocates beyond remaining input or `max_len`.
+pub struct WireCursor<'a> {
+    buf: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> WireCursor<'a> {
+    pub const fn new(buf: &'a [u8]) -> Self;
+    pub const fn remaining(&self) -> usize;
+    pub fn ensure_empty(&self, section_id: Option<u8>) -> Result<(), WireError>;
+    pub fn read_exact(&mut self, n: usize) -> Result<&'a [u8], WireError>;
+    pub fn read_u8(&mut self) -> Result<u8, WireError>;
+    pub fn read_u16(&mut self) -> Result<u16, WireError>;
+    pub fn read_u32(&mut self) -> Result<u32, WireError>;
+    pub fn read_u64(&mut self) -> Result<u64, WireError>;
+    pub fn read_digest512(&mut self) -> Result<[u8; 64], WireError>;
+    pub fn read_m31(&mut self) -> Result<M31, WireError>;
+    pub fn read_ext_scalar(&mut self, profile: ArithmeticProfile) -> Result<ExtScalar, WireError>;
+
+    /// Reads a `u32`-prefixed vector, checking `len <= max_len` AND `len * elem_wire_bytes <= remaining()`
+    /// strictly before `Vec::with_capacity(len)`.
+    pub fn read_vec_bounded<T, F>(
+        &mut self,
+        max_len: usize,
+        elem_wire_bytes: usize,
+        decode_elem: F,
+    ) -> Result<Vec<T>, WireError>
+    where
+        F: FnMut(&mut Self) -> Result<T, WireError>;
+
+    /// Reads the 8-byte section header, verifies `id == expected_id`, `reserved == 0`,
+    /// and returns a sub-cursor over the exact `section_body_len` slice.
+    pub fn read_section(&mut self, expected_id: u8) -> Result<(u8, WireCursor<'a>), WireError>;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum MoeSubMode {
+    DenseNone = 0x00,
+    MoePrivateZk = 0x01,
+    MoeActiveTouch = 0x02,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum IoBindingMode {
+    PPub = 0x01,
+    PZk = 0x02,
+}
+
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WireError {
+    BufferTooShort { actual: usize },
+    InvalidMagic { expected: [u8; 4], actual: [u8; 4] },
+    UnsupportedVersion { version: u8 },
+    UnknownProfile { profile: u8 },
+    InvalidRegimeFlags { flags: u8 },
+    InvalidRegimeCombination { reason: &'static str },
+    MissingMandatoryZkTv0Flag,
+    NonZeroReservedByte { byte: u8 },
+    PayloadTooLarge { declared: u64, max_allowed: usize },
+    PayloadLengthMismatch { declared: u64, actual: u64 },
+    UnexpectedSectionId { expected: u8, actual: u8 },
+    NonZeroSectionReserved { section_id: u8, bytes: [u8; 2] },
+    UnexpectedSectionFlags { section_id: u8, flags: u8 },
+    UnexpectedEof { needed: usize, remaining: usize },
+    VectorLengthExceeded { declared: usize, max_allowed: usize },
+    NonCanonicalM31 { raw: u32 },
+    EvenCircleTail { r_rand: u32 },
+    TrailingSectionBytes { section_id: u8, remaining: usize },
+    TrailingPayloadBytes { remaining: usize },
+    InvalidUtf8OrUri,
+}
+```
+
+### 7. Wire schema evolution rules
+
+1. **`PROTOCOL_VERSION_V1` (`0x01`) immutability**: Once `v0.2` tags `PROTOCOL_VERSION_V1` with the Section `0..5` / `0..2` layouts above, no existing byte offset, enum discriminant, or `RegimeFlags` bit may be redefined.
+2. **Additive extensions**: New `ArithmeticProfile` values (`>= 0x06`, e.g., future `OPEN_ML_GATE` retrained profiles) or new `RegimeFlags` bits (`4..7`) require a new RFC; `v1` decoders MUST fail closed (`UnknownProfile` / `InvalidRegimeFlags`) when encountering them rather than ignoring unknown flags.
+3. **Breaking layout changes**: Any change to the 16-byte header, section envelope, or existing section fields MUST increment `version` to `PROTOCOL_VERSION_V2` (`0x02`). Multi-version verifiers dispatch strictly on `buf[4]` and never silently coerce a `v2` proof through a `v1` parser.
+4. **Header absorption immutability**: Every wire version absorbs its complete 16-byte header into `Transcript512` prior to any challenge squeeze so version downgrade, profile substitution, or flag stripping is cryptographically impossible even across mixed-version deployments.
+
+## Alternatives Considered
+
+1. **Protobuf / FlatBuffers / CBOR with `serde` + `bincode`**:
+   - *Rejected*: Violates `AGENTS.md §7` zero-external-dependency discipline, introduces non-canonical encodings (map key ordering, varint overlong forms, unknown field skipping that violates fail-closed auditing), and obscures exact byte-to-transcript bindings. A ~350-LOC hand-written `#![forbid(unsafe_code)]` `WireCursor` is easier to audit, fuzz, and formally verify.
+2. **Variable-length integer (`LEB128` / `VLQ`) length prefixes**:
+   - *Rejected*: Saves `< 0.01%` on multi-megabyte proofs while creating overlong-encoding malleability bugs and branch-heavy parsing. Fixed little-endian `u16`/`u32`/`u64` widths guarantee unique canonical representation.
+3. **Keeping `v0.1.0` flat unsectioned `ObpProof` and adding optional fields via bitmasks**:
+   - *Rejected*: Makes proof inspection (`oboro inspect`) impossible without running the full algebraic verifier, forces `oboro-prover` to keep depending on `oboro-verifier`, and tangles `Q49-1r` pre-challenge roots with post-challenge sumcheck rounds instead of making causal transcript phases visually and structurally explicit on the wire.
+4. **Embedding host L0 codeword shards inside `.obm` files**:
+   - *Rejected*: Llama 3.1 8B `b = 1` codewords are `70.87 GB` (`~3.21 TB` on Maverick), whereas stateless verifiers need only `< 256 KB` / `< 512 KB` of roots and metadata. Keeping Section `2` as an optional prover-only shard manifest preserves tiny verifier artifacts and single-digest binding.
+
+## Drawbacks
+
+1. **8 bytes of overhead per section envelope**: Adds `48 B` per `.obp` proof (6 sections) and `16..24 B` per `.obm` manifest — negligible against `4.0..12.0 MB` proofs.
+2. **Breaking change from `v0.1.0` prototype `.obp`/`.obm` bytes**: Prototype `v0.1.0` artifacts emitted by `oboro demo` cannot be decoded by `v0.2` `PROTOCOL_VERSION_V1` parsers. This is acceptable because `v0.1.0` is a pre-release reference prototype with no external persisted proofs.
+3. **Strict `WireLimits` defaults may require explicit override for exotic test geometries**: Verifiers targeting future contexts beyond `1M` tokens or `B > 64` must pass an explicit custom `WireLimits` struct rather than relying on `Default`.
+
+## Migration / Rollout
+
+1. **Step 1 (`v0.2`, `oboro-core::wire` & `oboro-pcs::wire`)**: Implement `WireCursor`, `WireLimits` (`32 MiB` `.obp` / `2 MiB` `.obm` defaults), `ExtScalar`, `PublicStatement`, `MoeSubMode`, `IoBindingMode`, and expanded `#[non_exhaustive] WireError` in `crates/oboro-core/src/wire.rs` (keeping `ObroHeader` and `ObrmHeader` API-compatible), and implement PCS-dependent `ObmCertificate`, `ObpProof`, `Q44DeduplicatedProof`, and `OpenedColumnPair` codecs in `crates/oboro-pcs/src/wire.rs`.
+2. **Step 2 (`v0.2`, `oboro-verifier` & `oboro-prover`)**: Remove `ObpProof`, `ObmCertificate`, `OpenedColumnPair`, and `PublicStatement` definitions from `oboro-verifier`, switch both `oboro-prover` and `oboro-verifier` to import core wire primitives from `oboro-core::wire` and PCS artifact codecs from `oboro-pcs::wire`, and remove `oboro-verifier` from `oboro-prover/Cargo.toml` (coordinating with [RFC-0011](./RFC-0011-rust-public-api-and-error-taxonomy.md)).
+3. **Step 3 (`v0.2`, `oboro-cli` & `oboro`)**: Add `oboro inspect <artifact.obp|artifact.obm>` dumping decoded header and section byte sizes without requiring weights, update `oboro demo` to emit full Section `0..5` `.obp` and Section `0..1` `.obm`, and update `nc9` in `crates/oboro/tests/negative_controls.rs`.
+4. **Step 4 (`v0.3`–`v0.4`)**: Populate Section `2` (`mu_stack`, `LogUp*` pushforwards) and Section `3` (`BDT-GKR`, `NC-1342`) with live prover/verifier data as `RFC-0005`–`RFC-0009` land; Section `0..5` envelope layout stays frozen across `v0.2..v1.0`.
+
+## Testing Strategy
+
+1. **Canonical round-trip unit tests (`oboro-core::wire` & `oboro-pcs::wire`)**: Round-trip every `ArithmeticProfile` (`0x01..=0x05`), every legal `RegimeFlags` combination, `PPub` vs `PZk`, `DenseNone` vs `MoePrivateZk` vs `MoeActiveTouch`, and verifier-only vs prover-annotated `.obm`, verifying `model_manifest_digest` invariance when Section `2` is stripped.
+2. **Fail-closed header and envelope negative controls (`nc9` expansion)**:
+   - Mutate `magic`, `version != 0x01`, `profile = 0x00 / 0x06`, `flags` bits `4..7`, strip `ZK_TV0` with `require_zk_tv0 = true`, set `reserved = 0x01..0xFF`, mismatch `payload_len` by `+-1`.
+   - Reorder sections (`0, 2, 1, ...`), duplicate a section, omit Section `5`, set non-zero section `reserved`, append `1` trailing byte inside Section `3`, append `1` trailing byte after Section `5`.
+   - Inject `M31` value `0x7FFF_FFFF` (`p`) and `0x8000_0000` inside `Ext12M31`, `Ext16M31`, and Section `5` opened columns; assert `WireError::NonCanonicalM31`.
+   - Inject incompatible combinations (`B = 1` with `B_SYNC = 1`, `MoePrivateZk` with `ACTIVE_MOE = 0` or `ZK_TV0 = 0`, `even r_rand` in `.obm` Section `0`).
+3. **Untrusted-input DoS and fuzzing tests (`cargo-fuzz`, [RFC-0013](./RFC-0013-constructive-negative-control-harness.md))**:
+   - Feed crafted inputs declaring `u32::MAX` vector lengths in `64 B` buffers; assert instant `Err(WireError::VectorLengthExceeded | UnexpectedEof)` with `0` large heap allocations.
+   - Run differential fuzzing on `ObpProof::from_obp_bytes` and `ObmCertificate::from_obm_bytes` asserting zero panics, zero OOMs, and strict round-trip bijectivity (`decode(b) == Ok(x) => encode(x) == b`).
+
+## Open Questions
+
+- `OPEN QUESTION (Owner: @AbdelStark, Target: v0.4 / RFC-0014)`: Should `.obm` Section `1` embed the full `reg_proof_bytes` (`~50-150 KB` after `Q44` deduplication) inline in every verifier manifest, or support a detached `.obm.reg` proof file referenced by its `64 B` `SHA-512` digest so ultra-constrained auditors hold only the `SourceRootTable` (`18.1 KB` 8B / `270 KB` Maverick)?
+- `OPEN QUESTION (Owner: @AbdelStark, Target: v0.3 / RFC-0005)`: For `Regime B-Sync` batches (`B = 64`), should Section `0` `PPub` prompt token arrays support a shared-prefix deduplication header (common system prompt stored once + `B` suffixes), or keep flat per-request arrays for parser simplicity?
+
+## References
+
+- [SPEC.md](../../SPEC.md) §5 (`OBRO` `.obp` and `OBRM` `.obm` wire headers and section framing)
+- [docs/spec/01-statement-and-threat-model.md](../spec/01-statement-and-threat-model.md) §1, §3, §4
+- [docs/spec/10-data-model.md](../spec/10-data-model.md) (System data model and full byte schemas)
+- [crates/oboro-core/src/wire.rs](../../crates/oboro-core/src/wire.rs) (`v0.1.0` header codec)
+- [crates/oboro-verifier/src/lib.rs](../../crates/oboro-verifier/src/lib.rs) (`v0.1.0` prototype payload codec)
+- [RFC-0002](./RFC-0002-field-tower-and-linear-transcript.md), [RFC-0003](./RFC-0003-circle-ligerito-policy3-pcs.md), [RFC-0011](./RFC-0011-rust-public-api-and-error-taxonomy.md), [RFC-0013](./RFC-0013-constructive-negative-control-harness.md)
