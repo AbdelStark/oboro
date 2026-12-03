@@ -142,6 +142,78 @@ fn registration_and_certificate_decode_share_the_single_matrix_geometry() {
 }
 
 #[test]
+fn online_prover_rejects_inconsistent_cached_model_dimensions() {
+    let (mut model, mut stmt, witness) = fixture(STRICT_QUERIES);
+    stmt.epoch_index = stmt.model.epochs_p - 1;
+    let check = |model: &CertifiedModelArtifact, stmt: &PublicStatement, expected| {
+        assert!(matches!(
+            prove_single_pass(model, stmt, &witness),
+            Err(ProverError::InvalidGeometry { reason }) if reason == expected
+        ));
+    };
+
+    let weight = model.weights_s8.pop().unwrap();
+    check(&model, &stmt, "weights_s8 length != rows_j * cols_k");
+    model.weights_s8.push(weight);
+
+    let row = model.coeff_rows.pop().unwrap();
+    check(
+        &model,
+        &stmt,
+        "model coefficient row count differs from certificate",
+    );
+    model.coeff_rows.push(row);
+    // Both a weight row and the final limb of the chosen epoch must be full width.
+    for row_index in [0, model.coeff_rows.len() - 1] {
+        let word = model.coeff_rows[row_index].pop().unwrap();
+        check(
+            &model,
+            &stmt,
+            "model coefficient row width differs from certificate",
+        );
+        model.coeff_rows[row_index].push(word);
+    }
+
+    let column = model.codeword_columns.pop().unwrap();
+    check(
+        &model,
+        &stmt,
+        "model codeword column count differs from certificate",
+    );
+    model.codeword_columns.push(column);
+
+    model.certificate.model_root[0] ^= 1;
+    stmt.model.model_root = model.certificate.model_root;
+    check(&model, &stmt, "model Merkle root differs from certificate");
+    model.certificate.model_root = model.merkle_tree.root();
+    stmt.model.model_root = model.certificate.model_root;
+
+    // Make the first opened column short regardless of the fresh query indices.
+    for column in &mut model.codeword_columns {
+        column.pop();
+    }
+    check(
+        &model,
+        &stmt,
+        "opened model column height differs from certificate",
+    );
+
+    model.merkle_tree = oboro::pcs::SaltedMerkleTree512::build(
+        model.merkle_tree.source_id(),
+        &model.codeword_columns[..2],
+        vec![[0; 64]; 2],
+    )
+    .unwrap();
+    model.certificate.model_root = model.merkle_tree.root();
+    stmt.model.model_root = model.certificate.model_root;
+    check(
+        &model,
+        &stmt,
+        "model Merkle tree metadata differs from certificate",
+    );
+}
+
+#[test]
 fn unequal_single_matrix_dimensions_and_odd_tails_round_trip() {
     // Includes a single base row (empty row challenge), the minimum packed
     // message width, and the final usable epoch in a second rectangular case.

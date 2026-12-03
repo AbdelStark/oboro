@@ -182,6 +182,61 @@ pub struct CertifiedModelArtifact {
     pub merkle_tree: SaltedMerkleTree512,
 }
 
+impl CertifiedModelArtifact {
+    /// The caller has validated the certificate geometry and epoch. Check the
+    /// backing dimensions before reading weights, tails, or this epoch's mask.
+    fn checked_online_epoch_rows(
+        &self,
+        epoch: u32,
+        c_len: usize,
+        log_domain: u32,
+    ) -> Result<&[Vec<M31>], ProverError> {
+        let rows_j = self.certificate.rows_j as usize;
+        if rows_j.checked_mul(self.certificate.cols_k as usize) != Some(self.weights_s8.len()) {
+            return Err(ProverError::InvalidGeometry {
+                reason: "weights_s8 length != rows_j * cols_k",
+            });
+        }
+        let total_rows = self.certificate.total_model_rows();
+        if self.coeff_rows.len() as u64 != total_rows {
+            return Err(ProverError::InvalidGeometry {
+                reason: "model coefficient row count differs from certificate",
+            });
+        }
+        let epoch_start = rows_j + 12 * (1 + epoch as usize);
+        let epoch_rows = &self.coeff_rows[epoch_start..epoch_start + 12];
+        if self.coeff_rows[..rows_j]
+            .iter()
+            .chain(epoch_rows)
+            .any(|row| row.len() != c_len)
+        {
+            return Err(ProverError::InvalidGeometry {
+                reason: "model coefficient row width differs from certificate",
+            });
+        }
+        if self.codeword_columns.len() != 1usize << log_domain {
+            return Err(ProverError::InvalidGeometry {
+                reason: "model codeword column count differs from certificate",
+            });
+        }
+        let tree = &self.merkle_tree;
+        if tree.depth() != log_domain
+            || u64::from(tree.active_rows()) != total_rows
+            || tree.source_id() != MODEL_MERKLE_SOURCE_ID
+        {
+            return Err(ProverError::InvalidGeometry {
+                reason: "model Merkle tree metadata differs from certificate",
+            });
+        }
+        if tree.root() != self.certificate.model_root {
+            return Err(ProverError::InvalidGeometry {
+                reason: "model Merkle root differs from certificate",
+            });
+        }
+        Ok(epoch_rows)
+    }
+}
+
 impl fmt::Debug for CertifiedModelArtifact {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // Only the verifier-visible certificate supplies diagnostic dimensions.
@@ -417,6 +472,7 @@ fn prove_with_opening_budget(
         });
     }
     validate_circle_randomizer_tail(cols_k, r_rand, log_cols_c)?;
+    let epoch_mask_rows = model.checked_online_epoch_rows(stmt.epoch_index, c_len, log_domain)?;
 
     // 1. Decompose activations into narrow integer-pinned digits & quotients (`R1` `+p` guard).
     let mut d0_coeff = SecretVec::new(vec![M31::ZERO; c_len]);
@@ -467,12 +523,9 @@ fn prove_with_opening_budget(
         MaskPayload::OodRow(pack_mask(ood_stele, ood_tail).into_vec()),
     );
 
-    let epoch_mask_offset = rows_j + 12 * (1 + stmt.epoch_index as usize);
     let model_mask_slot = ledger.register(
         req,
-        MaskPayload::CoeffRow(extract_ext12_coeff_row(
-            &model.coeff_rows[epoch_mask_offset..epoch_mask_offset + 12],
-        )),
+        MaskPayload::CoeffRow(extract_ext12_coeff_row(epoch_mask_rows)),
     );
     let wit_salts = sample_leaf_salts(&mut rng, 1usize << log_domain)?;
     let committed_witness = ledger.commit_witness_rows(
@@ -663,11 +716,19 @@ fn prove_with_opening_budget(
 
     let mut openings = Vec::with_capacity(query_indices.len());
     for q_idx in query_indices {
+        // Check the queried column only. The cached codeword can be much larger
+        // than the opened data, and the domain length was checked up front.
+        let model_column = &model.codeword_columns[q_idx];
+        if model_column.len() != model.coeff_rows.len() {
+            return Err(ProverError::InvalidGeometry {
+                reason: "opened model column height differs from certificate",
+            });
+        }
         let model_path = model.merkle_tree.open(q_idx).map_err(ProverError::Merkle)?;
         let (witness_column, witness_path) = committed_witness.open(q_idx)?;
         openings.push(OpenedColumnPair {
             query_index: q_idx,
-            model_column: model.codeword_columns[q_idx].clone(),
+            model_column: model_column.clone(),
             model_path,
             witness_column,
             witness_path,
