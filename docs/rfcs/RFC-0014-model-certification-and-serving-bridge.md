@@ -126,6 +126,39 @@ pub trait ServingTraceBridge: Send + Sync {
 }
 ```
 
+#### Implemented projection capture
+
+The reference host guard checks an independently configured matrix, expected inputs, request order and arithmetic profile. In Exact-CQIS it compares every integer score and checks the lowest-index greedy winner. In the Native profiles it checks each single-rounded BF16 projection result from the authorized operands and scales. If the plan includes a supported BF16 unary operation, it checks each served value against the admitted set for that projected input. Greedy selection runs over those checked served values, including permitted boundary alternatives.
+
+The CLI accepts a fixed public fixture capture through `oboro demo --trace capture.obtr`. It reads exactly 212 bytes, with no trailing data. The layout is as follows.
+
+```text
+"OBTR" || version:u8=1 || profile:u8=1 || reserved[2]=0 ||
+rows:u32le=16 || columns:u32le=32 ||
+activations:i16le[32] || logits:i64le[16] || greedy_token:u32le
+```
+
+The demo derives the expected activation row from its public prompt and recomputes all 16 scores from its fixed matrix. It checks the capture before publishing a proof or statement. The resulting single-matrix proof binds the application's P-Pub digest. The capture check runs on the serving host. Full-model serving requires a registered model and a schedule that binds the attention, KV, routing and nonlinear operators. [Model-wide bridge](https://github.com/AbdelStark/oboro/issues/48)
+
+To reproduce the public fixture from Python and pass it to the CLI, run the following in a scratch directory.
+
+```python
+import struct
+from pathlib import Path
+
+x = [257 * (k % 16) - 4000 for k in range(32)]
+w = [(29 * i - 113) % 240 - 120 for i in range(16 * 32)]
+logits = [sum(a * b for a, b in zip(x, w[i:i + 32])) for i in range(0, 512, 32)]
+winner = logits.index(max(logits))
+Path("capture.obtr").write_bytes(struct.pack(
+    "<4sBBHII32h16qI", b"OBTR", 1, 1, 0, 16, 32, *x, *logits, winner
+))
+```
+
+```sh
+oboro demo --trace capture.obtr --format json
+```
+
 **Optional `v0.4` C-ABI and thin Python adapter (`crates/oboro-bridge-ffi`)**:
 - Kept in an isolated optional workspace member (`oboro-bridge-ffi`, outside `oboro-core` and `oboro-verifier`, which retain `#![forbid(unsafe_code)]`) exposing a small opaque-handle C-ABI (`oboro_bridge_v1_session_new`, `oboro_bridge_v1_push_layer_trace`, `oboro_bridge_v1_prove_batch`, `oboro_bridge_v1_session_free`) accepting pinned host or CUDA device pointers with explicit ownership and lifetime checks.
 - A thin Python package (`python/oboro_bridge/`) wraps the C-ABI via `ctypes` (zero compiled PyO3 build burden on air-gapped hosts) to hook PyTorch forward hooks and vLLM `Worker` step callbacks without copying weight matrices across Python.

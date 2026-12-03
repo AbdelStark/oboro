@@ -36,6 +36,7 @@ pub(crate) enum Command {
         path: PathBuf,
     },
     Demo {
+        trace: Option<PathBuf>,
         out_obm: Option<PathBuf>,
         out_obp: Option<PathBuf>,
         out_statement: Option<PathBuf>,
@@ -108,7 +109,7 @@ fn options(command: &str, args: impl Iterator<Item = OsString>) -> Result<Option
     let allowed: &[&str] = match command {
         "models" | "compare-flashprove" => &[],
         "inspect" => &["--artifact"],
-        "demo" => &["--out-obm", "--out-obp", "--out-statement"],
+        "demo" => &["--trace", "--out-obm", "--out-obp", "--out-statement"],
         "prove" => &[
             "--weights",
             "--out",
@@ -220,6 +221,7 @@ fn fixture(options: &Options, implicit_paths: bool) -> Result<Command, String> {
         }
     }
     Ok(Command::Demo {
+        trace: options.get_path("--trace"),
         out_obm,
         out_obp,
         out_statement,
@@ -490,6 +492,7 @@ mod tests {
     #[test]
     fn fixture_preserves_binary_defaults_and_accepts_explicit_outputs() {
         let none = Command::Demo {
+            trace: None,
             out_obm: None,
             out_obp: None,
             out_statement: None,
@@ -499,12 +502,14 @@ mod tests {
         assert_eq!(
             run(Program::Oboro, &["prove"]).unwrap().command,
             Command::Demo {
+                trace: None,
                 out_obm: Some("model.obm".into()),
                 out_obp: Some("proof.obp".into()),
                 out_statement: None,
             }
         );
         let explicit = Command::Demo {
+            trace: None,
             out_obm: Some("m".into()),
             out_obp: Some("p".into()),
             out_statement: Some("s".into()),

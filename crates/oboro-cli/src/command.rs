@@ -144,7 +144,7 @@ fn help(program: Program) -> &'static str {
             "oboro — single-matrix reference prover and verifier\n",
             "Usage: oboro <command> [options]\n",
             "  models | compare-flashprove [--format text|json]\n",
-            "  demo [--out-obm FILE] [--out-obp FILE] [--out-statement FILE] [--format text|json]\n",
+            "  demo [--trace FILE] [--out-obm FILE] [--out-obp FILE] [--out-statement FILE] [--format text|json]\n",
             "  prove [--weights OUT.obm] [--out OUT.obp] [--out-statement FILE] [--format text|json]\n",
             "  verify --public-fixture --obm FILE --proof FILE --statement FILE [--format text|json]\n",
             "  inspect <FILE> [--json]  |  inspect --artifact FILE [--format text|json]\n",
@@ -169,10 +169,12 @@ fn dispatch(program: Program, cmd: Command, format: OutputFormat) -> Result<Stri
             statement,
         } => verify(&obm, &proof, &statement, format),
         Command::Demo {
+            trace,
             out_obm,
             out_obp,
             out_statement,
         } => crate::demo_report(
+            trace.as_deref(),
             out_obm.as_deref(),
             out_obp.as_deref(),
             out_statement.as_deref(),

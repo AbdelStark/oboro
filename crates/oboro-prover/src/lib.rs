@@ -10,6 +10,7 @@ use oboro_core::secret::{
 };
 use oboro_core::{ErrorCode, OboroErrorCode};
 
+pub mod bridge;
 pub mod certify;
 mod epoch;
 mod pzk_io;
@@ -49,6 +50,8 @@ use oboro_pcs::{
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum ProverError {
+    /// Captured projection data did not match the independently expected request.
+    ServingDriftDetected,
     Artifact(VerifyError),
     /// Confidential proving requires an admitted single-matrix privacy profile.
     ConfidentialProfileUnavailable,
@@ -71,6 +74,7 @@ pub enum ProverError {
 impl fmt::Display for ProverError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::ServingDriftDetected => f.write_str("serving projection drift detected"),
             Self::Artifact(e) => write!(f, "invalid proof artifact: {e}"),
             Self::ConfidentialProfileUnavailable => f.write_str(
                 "confidential single-matrix proving requires an admitted privacy profile",
@@ -106,7 +110,9 @@ impl std::error::Error for ProverError {
             Self::Moe(e) => e,
             Self::Cuda(e) => e,
             Self::Epoch(e) => e,
-            Self::ConfidentialProfileUnavailable | Self::InvalidGeometry { .. } => return None,
+            Self::ConfidentialProfileUnavailable
+            | Self::InvalidGeometry { .. }
+            | Self::ServingDriftDetected => return None,
         })
     }
 }
@@ -114,6 +120,7 @@ impl std::error::Error for ProverError {
 impl OboroErrorCode for ProverError {
     fn code(&self) -> ErrorCode {
         match self {
+            Self::ServingDriftDetected => ErrorCode::PRVR_004,
             Self::ConfidentialProfileUnavailable => ErrorCode::VRFY_013,
             Self::Artifact(e) => e.code(),
             Self::EntropyFailure(e) => e.code(),

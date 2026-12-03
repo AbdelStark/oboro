@@ -288,7 +288,7 @@ In `v0.1.0`, the hand-rolled `env::args()` parser silently skips unrecognized fl
 | Binary / Subcommand | Milestone | Required & Optional Flags | Purpose |
 | :--- | :--- | :--- | :--- |
 | `oboro models` | `[v0.1.0]` | `[--format text\|json]` | Prints exact Llama 3.1 8B and Llama 4 Maverick `400.71B` blueprints, PCS schedules, and `iRoPE` ratios. |
-| `oboro demo` | `[v0.1.0]` | `[--format text\|json]` | Runs self-contained offline `.obm` commit + `.obp` single-pass prove & verify (`16x32` reference). |
+| `oboro demo` | Public single-matrix fixture | `[--trace <capture.obtr>] [--format text\|json]` | Commits, proves and verifies the 16×32 fixture. An optional host trace must match every declared activation, logit and the greedy token before publication. |
 | `oboro compare-flashprove` | `[v0.1.0]` | `[--format text\|json]` | Prints modeled-vs-measured comparison matrix with `EvidenceClass::DerivedRoofline` notice. |
 | `oboro commit-model` | `[v0.4]` | `--checkpoint <dir> --blueprint <8b\|maverick> --profile <0x01..0x05> --out-obm <file.obm> --shard-dir <dir> [--blowup 1\|2] [--epochs-p 64]` | Offline certification (`SafeTensors` -> `.obm` + host `M-Cached` shards + `range_8`/`q_c` proof). |
 | `oboro prove` / `oboro-prove` | `[v0.1.0]` (demo) -> `[v0.4]` (full) | `--weights <in.obm> --shards <dir> --trace <trace.bin> --statement <stmt.json> --out <out.obp> [--regime m-cached\|m-stream] [--batch-mode b-sync\|b-async] [--moe-mode private-zk\|active-touch] [--epoch-store <path>]` | Generates a canonical `.obp` proof (`0` secrets logged). |
