@@ -6,7 +6,9 @@
 
 pub mod blueprint;
 pub mod digit_rlc;
+pub mod gather;
 pub mod grouped_digits;
+pub mod head;
 pub mod rmsnorm;
 pub mod weights;
 pub mod zerocheck;

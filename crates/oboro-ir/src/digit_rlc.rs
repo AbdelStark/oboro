@@ -47,6 +47,12 @@ pub enum IrError {
     InvalidBatchGeometry {
         reason: &'static str,
     },
+    InvalidGatherGeometry {
+        reason: &'static str,
+    },
+    InvalidHeadGeometry {
+        reason: &'static str,
+    },
     InvalidWeightGeometry {
         reason: &'static str,
     },
@@ -105,6 +111,8 @@ impl fmt::Display for IrError {
                 f,
                 "MF-3/R2 violation: squeezed (r_b, beta) after {absorbed_batches}/{expected_batches} absorbed batches"
             ),
+            Self::InvalidGatherGeometry { reason } => write!(f, "invalid pre-head gather: {reason}"),
+            Self::InvalidHeadGeometry { reason } => write!(f, "invalid output head: {reason}"),
             Self::InvalidWeightGeometry { reason } => write!(f, "invalid weight geometry: {reason}"),
             Self::InvalidBatchGeometry { reason } => write!(f, "invalid batch geometry: {reason}"),
             Self::RlcClaimMismatch { .. } => {
@@ -156,6 +164,8 @@ impl OboroErrorCode for IrError {
             Self::ContractionSpanOverflow { .. } => ErrorCode::IR_014,
             Self::InvalidBatchGeometry { .. } => ErrorCode::IR_015,
             Self::InvalidWeightGeometry { .. } => ErrorCode::IR_017,
+            Self::InvalidGatherGeometry { .. } => ErrorCode::IR_018,
+            Self::InvalidHeadGeometry { .. } => ErrorCode::IR_019,
             Self::UnattainedAttentionMax { .. } | Self::SuboptimalAttentionMax { .. } => {
                 ErrorCode::IR_016
             }
