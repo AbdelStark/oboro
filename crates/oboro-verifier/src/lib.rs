@@ -23,6 +23,14 @@ pub use oboro_pcs::wire::{
     MODEL_MERKLE_SOURCE_ID, WITNESS_COMMITTED_ROWS, WITNESS_MERKLE_SOURCE_ID,
 };
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum VerificationMode {
+    Confidential,
+    PublicFixture,
+    #[cfg(any(test, feature = "insecure-test-policy"))]
+    ReducedQueryFixture,
+}
+
 /// Verification thresholds and total artifact byte limits for the single-matrix format.
 /// Callers may tighten the numerical threshold and the default wire limits.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -32,19 +40,28 @@ pub struct VerifyPolicy {
     pub min_pq_qrom_bits: f64,
     pub max_obp_bytes: usize,
     pub max_obm_bytes: usize,
-    allow_reduced_fixture: bool,
+    mode: VerificationMode,
 }
 
 impl VerifyPolicy {
-    /// Requires the ZK_TV0 header bit, a 128-bit modeled World B threshold,
-    /// and an independent 360-bit modeled Policy 3 PCS threshold.
+    /// Requests confidential verification. The single-matrix format cannot establish the
+    /// required privacy guarantee and returns [`VerifyError::ConfidentialProfileUnavailable`].
     pub const fn strict_v1() -> Self {
         Self {
             require_zk_tv0: true,
             min_pq_qrom_bits: WORLD_B_MIN_SECURITY_BITS,
             max_obp_bytes: 32 * 1024 * 1024,
             max_obm_bytes: 2 * 1024 * 1024,
-            allow_reduced_fixture: false,
+            mode: VerificationMode::Confidential,
+        }
+    }
+
+    /// Checks reference proofs of public weights and public inputs. Requires the `ZK_TV0` wire
+    /// bit, a 128-bit modeled World B threshold, and the 360-bit modeled Policy 3 threshold.
+    pub const fn public_fixture_v1() -> Self {
+        Self {
+            mode: VerificationMode::PublicFixture,
+            ..Self::strict_v1()
         }
     }
 
@@ -54,15 +71,17 @@ impl VerifyPolicy {
     pub const fn insecure_reduced_queries_for_testing() -> Self {
         Self {
             min_pq_qrom_bits: 0.0,
-            allow_reduced_fixture: true,
-            ..Self::strict_v1()
+            mode: VerificationMode::ReducedQueryFixture,
+            ..Self::public_fixture_v1()
         }
     }
 
     fn reduced_queries(&self) -> bool {
-        cfg!(any(test, feature = "insecure-test-policy"))
-            && self.allow_reduced_fixture
-            && self.min_pq_qrom_bits == 0.0
+        match self.mode {
+            #[cfg(any(test, feature = "insecure-test-policy"))]
+            VerificationMode::ReducedQueryFixture => self.min_pq_qrom_bits == 0.0,
+            _ => false,
+        }
     }
 
     fn validate(&self) -> Result<(), VerifyError> {
@@ -112,14 +131,24 @@ pub struct VerificationReport {
     pub proof_bytes: usize,
 }
 
-/// Verifies the single-matrix, B=1 M-Cached linear contraction against its statement.
-/// Verification reads only the proof and public certificate. Use public weights and inputs.
-/// The result covers the sampled contraction checks. Full transcript privacy is uncertified.
+/// Requests confidential verification under [`VerifyPolicy::strict_v1`]. No single-matrix
+/// privacy profile is admitted, so this entry point cannot return a successful report.
+/// For public weights and inputs, use [`verify_public_fixture_obp_bytes`].
 pub fn verify_obp_bytes(
     stmt: &PublicStatement,
     proof_bytes: &[u8],
 ) -> Result<VerificationReport, VerifyError> {
     verify_obp_bytes_with_policy(stmt, proof_bytes, &VerifyPolicy::strict_v1())
+}
+
+/// Verifies a single-matrix reference proof whose weights and inputs are public.
+/// Checks the wire, transcript, contraction, sampled openings, and modeled soundness budgets.
+/// The report carries no assurance of confidentiality.
+pub fn verify_public_fixture_obp_bytes(
+    stmt: &PublicStatement,
+    proof_bytes: &[u8],
+) -> Result<VerificationReport, VerifyError> {
+    verify_obp_bytes_with_policy(stmt, proof_bytes, &VerifyPolicy::public_fixture_v1())
 }
 
 /// Verifies the single-matrix contraction with explicit soundness and size thresholds.
@@ -144,6 +173,9 @@ pub fn verify_obp_bytes_with_policy(
             }
             .into());
         }
+    }
+    if policy.mode == VerificationMode::Confidential {
+        return Err(VerifyError::ConfidentialProfileUnavailable);
     }
     // Check certificate geometry before allocating proof rows or reading openings.
     stmt.model.validate_geometry()?;
@@ -358,9 +390,8 @@ fn pack_12_m31(slice: &[M31]) -> Ext12M31 {
 mod tests {
     use super::*;
 
-    #[test]
-    fn both_verifier_policies_reject_small_mask_domains_before_decoding() {
-        let stmt = PublicStatement {
+    fn small_domain_statement() -> PublicStatement {
+        PublicStatement {
             model: ObmCertificate {
                 profile: oboro_core::ArithmeticProfile::ExactCqis12M31WorldB,
                 flags: oboro_core::RegimeFlags::default_zk_cached(),
@@ -376,9 +407,49 @@ mod tests {
             epoch_index: 0,
             public_io_digest: [0; 64],
             world_b_numerator: 1,
-        };
+        }
+    }
+
+    #[test]
+    fn confidential_policy_stops_before_certificate_validation_or_proof_decoding() {
+        let stmt = small_domain_statement();
+        let mut policy = VerifyPolicy::strict_v1();
+        policy.min_pq_qrom_bits = 256.0;
+        assert_eq!(
+            verify_obp_bytes(&stmt, &[]),
+            Err(VerifyError::ConfidentialProfileUnavailable)
+        );
+        assert_eq!(
+            verify_obp_bytes_with_policy(&stmt, &[], &policy),
+            Err(VerifyError::ConfidentialProfileUnavailable)
+        );
+    }
+
+    #[test]
+    fn confidential_policy_preserves_invalid_threshold_and_size_cap_diagnostics() {
+        let stmt = small_domain_statement();
+        let mut policy = VerifyPolicy::strict_v1();
+        policy.min_pq_qrom_bits = 0.0;
+        assert!(matches!(
+            verify_obp_bytes_with_policy(&stmt, &[], &policy),
+            Err(VerifyError::InvalidPolicy { .. })
+        ));
+        let mut policy = VerifyPolicy::strict_v1();
+        policy.max_obp_bytes = 2;
+        assert!(matches!(
+            verify_obp_bytes_with_policy(&stmt, &[0; 3], &policy),
+            Err(VerifyError::Wire(WireError::PayloadExceedsMaxSize {
+                declared: 3,
+                max_allowed: 2
+            }))
+        ));
+    }
+
+    #[test]
+    fn fixture_policies_reject_small_mask_domains_before_decoding() {
+        let stmt = small_domain_statement();
         for policy in [
-            VerifyPolicy::strict_v1(),
+            VerifyPolicy::public_fixture_v1(),
             VerifyPolicy::insecure_reduced_queries_for_testing(),
         ] {
             assert_eq!(
@@ -395,7 +466,7 @@ mod tests {
 
     #[test]
     fn verifier_compares_probability_at_dyadic_and_fractional_floors() {
-        let mut policy = VerifyPolicy::strict_v1();
+        let mut policy = VerifyPolicy::public_fixture_v1();
         // 2^-128 in the binary64 wire-independent IEEE encoding.
         let strict_cutoff = 0x37f0_0000_0000_0000;
         for (minimum, cutoff) in [
@@ -418,7 +489,7 @@ mod tests {
     #[test]
     fn aggregate_error_must_be_positive_and_finite_even_for_reduced_queries() {
         for policy in [
-            VerifyPolicy::strict_v1(),
+            VerifyPolicy::public_fixture_v1(),
             VerifyPolicy::insecure_reduced_queries_for_testing(),
         ] {
             for invalid in [0.0, -0.0, -1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {

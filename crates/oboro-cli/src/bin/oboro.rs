@@ -4,7 +4,9 @@ use std::env;
 use std::process::ExitCode;
 
 use oboro::core::sha512;
-use oboro::{verify_obp_bytes, ObmCertificate, PublicStatement};
+use oboro::{
+    verify_public_fixture_obp_bytes, ObmCertificate, OboroErrorCode, PublicStatement, VerifyError,
+};
 use oboro_cli::{print_flashprove_comparison, print_models_report, run_end_to_end_demo};
 
 fn print_usage() {
@@ -15,7 +17,7 @@ fn print_usage() {
     println!("  oboro demo                                      Run end-to-end OBRM commit + OBRO prove & verify");
     println!("  oboro compare-flashprove                        Print modeled-vs-measured FlashProve comparison table");
     println!("  oboro prove --weights <out.obm> --out <out.obp> Write certified .obm and single-pass .obp artifacts");
-    println!("  oboro verify --weights <in.obm> --proof <in.obp> Verify .obp proof with zero private weight access");
+    println!("  oboro verify --public-fixture --weights <in.obm> --proof <in.obp>  Check a public single-matrix fixture");
 }
 
 fn main() -> ExitCode {
@@ -72,9 +74,14 @@ fn main() -> ExitCode {
         "verify" => {
             let mut obm_path = "model.obm".to_string();
             let mut obp_path = "proof.obp".to_string();
+            let mut public_fixture = false;
             let mut i = 1;
             while i < args.len() {
                 match args[i].as_str() {
+                    "--public-fixture" => {
+                        public_fixture = true;
+                        i += 1;
+                    }
                     "--weights" if i + 1 < args.len() => {
                         obm_path = args[i + 1].clone();
                         i += 2;
@@ -85,6 +92,15 @@ fn main() -> ExitCode {
                     }
                     _ => i += 1,
                 }
+            }
+            if !public_fixture {
+                let error = VerifyError::ConfidentialProfileUnavailable;
+                eprintln!(
+                    "{} {}. Use --public-fixture to check public weights and inputs.",
+                    error.code(),
+                    error
+                );
+                return ExitCode::FAILURE;
             }
             let obm_bytes = match std::fs::read(&obm_path) {
                 Ok(b) => b,
@@ -113,7 +129,7 @@ fn main() -> ExitCode {
                 public_io_digest: sha512(b"oboro-demo-session-io-v1"),
                 world_b_numerator: 347_463,
             };
-            match verify_obp_bytes(&stmt, &obp_bytes) {
+            match verify_public_fixture_obp_bytes(&stmt, &obp_bytes) {
                 Ok(rep) => {
                     println!(
                         "VERIFIED {obp_path} ({} bytes, {} paired query draws, {:.2}-bit modeled World B bound for the declared numerator, transcript privacy uncertified)",

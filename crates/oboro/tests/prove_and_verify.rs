@@ -4,9 +4,9 @@ use oboro::core::{sha512, ErrorCode, OboroErrorCode, TranscriptError, WireError,
 use oboro::pcs::UdrError;
 use oboro::ProverError;
 use oboro::{
-    commit_model_cached, prove_single_pass, verify_obp_bytes, verify_obp_bytes_with_policy,
-    ArithmeticProfile, CertifiedModelArtifact, ObmCertificate, PrivateStepWitness, PublicStatement,
-    RegimeFlags, VerifyError, VerifyPolicy,
+    commit_model_cached, prove_public_fixture_single_pass, verify_obp_bytes_with_policy,
+    verify_public_fixture_obp_bytes, ArithmeticProfile, CertifiedModelArtifact, ObmCertificate,
+    PrivateStepWitness, PublicStatement, RegimeFlags, VerifyError, VerifyPolicy,
 };
 
 const STRICT_QUERIES: usize = 871;
@@ -108,7 +108,10 @@ fn registration_and_certificate_decode_share_the_single_matrix_geometry() {
             ObmCertificate::from_obm_bytes(&cert.to_obm_bytes()),
             Err(expected.clone())
         );
-        assert_eq!(verify_obp_bytes(&invalid_stmt, &[]), Err(expected));
+        assert_eq!(
+            verify_public_fixture_obp_bytes(&invalid_stmt, &[]),
+            Err(expected)
+        );
         let weights = vec![0; rows as usize * cols as usize];
         let result = commit_model_cached(
             cert.profile,
@@ -134,7 +137,7 @@ fn registration_and_certificate_decode_share_the_single_matrix_geometry() {
         ..stmt
     };
     assert!(matches!(
-        prove_single_pass(&broken, &invalid_stmt, &witness),
+        prove_public_fixture_single_pass(&broken, &invalid_stmt, &witness),
         Err(ProverError::InvalidGeometry {
             reason: "single-matrix certificate requires at least one online epoch",
         })
@@ -147,7 +150,7 @@ fn online_prover_rejects_inconsistent_cached_model_dimensions() {
     stmt.epoch_index = stmt.model.epochs_p - 1;
     let check = |model: &CertifiedModelArtifact, stmt: &PublicStatement, expected| {
         assert!(matches!(
-            prove_single_pass(model, stmt, &witness),
+            prove_public_fixture_single_pass(model, stmt, &witness),
             Err(ProverError::InvalidGeometry { reason }) if reason == expected
         ));
     };
@@ -242,9 +245,11 @@ fn unequal_single_matrix_dimensions_and_odd_tails_round_trip() {
             activations_i16: (0..cols).map(|i| (i * 13) as i16 - 16).collect(),
             moe_router: None,
         };
-        let proof = prove_single_pass(&model, &stmt, &witness).unwrap();
+        let proof = prove_public_fixture_single_pass(&model, &stmt, &witness).unwrap();
         assert_eq!(
-            verify_obp_bytes(&stmt, &proof).unwrap().verified_queries,
+            verify_public_fixture_obp_bytes(&stmt, &proof)
+                .unwrap()
+                .verified_queries,
             1024
         );
     }
@@ -258,8 +263,8 @@ fn repeated_registration_and_proving_draw_fresh_entropy() {
 
     let mut next_epoch = stmt.clone();
     next_epoch.epoch_index += 1;
-    let first = prove_single_pass(&model, &stmt, &witness).unwrap();
-    let second = prove_single_pass(&model, &next_epoch, &witness).unwrap();
+    let first = prove_public_fixture_single_pass(&model, &stmt, &witness).unwrap();
+    let second = prove_public_fixture_single_pass(&model, &next_epoch, &witness).unwrap();
     assert!(first != second);
     let witness_root = |bytes| {
         oboro::ObpProof::from_obp_bytes(bytes, true)
@@ -267,25 +272,65 @@ fn repeated_registration_and_proving_draw_fresh_entropy() {
             .wit_root
     };
     assert_ne!(witness_root(&first), witness_root(&second));
-    verify_obp_bytes(&stmt, &first).unwrap();
-    verify_obp_bytes(&next_epoch, &second).unwrap();
+    verify_public_fixture_obp_bytes(&stmt, &first).unwrap();
+    verify_public_fixture_obp_bytes(&next_epoch, &second).unwrap();
+}
+
+#[test]
+fn confidential_defaults_reject_a_valid_public_fixture() {
+    use oboro::{prove_single_pass, verify_obp_bytes};
+
+    let (model, stmt, witness) = fixture(STRICT_QUERIES);
+    let error = prove_single_pass(&model, &stmt, &witness).unwrap_err();
+    assert!(matches!(error, ProverError::ConfidentialProfileUnavailable));
+    assert_eq!(error.code(), ErrorCode::VRFY_013);
+
+    let proof = prove_public_fixture_single_pass(&model, &stmt, &witness).unwrap();
+    verify_public_fixture_obp_bytes(&stmt, &proof).unwrap();
+    let mut stronger = VerifyPolicy::strict_v1();
+    stronger.min_pq_qrom_bits = 128.5;
+    for result in [
+        verify_obp_bytes(&stmt, &proof),
+        verify_obp_bytes_with_policy(&stmt, &proof, &VerifyPolicy::strict_v1()),
+        verify_obp_bytes_with_policy(&stmt, &proof, &stronger),
+    ] {
+        let error = result.unwrap_err();
+        assert_eq!(error, VerifyError::ConfidentialProfileUnavailable);
+        assert_eq!(error.code(), ErrorCode::VRFY_013);
+    }
+
+    // Confidential requests also stop before the prover validates witness dimensions.
+    let empty_witness = PrivateStepWitness {
+        activations_i16: vec![],
+        moe_router: None,
+    };
+    assert!(matches!(
+        prove_single_pass(&model, &stmt, &empty_witness),
+        Err(ProverError::ConfidentialProfileUnavailable)
+    ));
 }
 
 #[test]
 fn end_to_end_single_pass_obm_obp_prove_and_verify() {
     let (mut model, mut stmt, witness) = fixture(STRICT_QUERIES);
-    let obp_bytes = prove_single_pass(&model, &stmt, &witness).unwrap();
-    let report = verify_obp_bytes(&stmt, &obp_bytes).unwrap();
+    let obp_bytes = prove_public_fixture_single_pass(&model, &stmt, &witness).unwrap();
+    let report = verify_public_fixture_obp_bytes(&stmt, &obp_bytes).unwrap();
     assert!(report.pq_qrom_bits >= 128.5);
     assert_eq!(report.verified_queries, STRICT_QUERIES);
 
-    let strict = VerifyPolicy::strict_v1();
-    assert!(strict.require_zk_tv0);
-    assert_eq!(strict.min_pq_qrom_bits, 128.0);
-    assert_eq!(strict.max_obp_bytes, WireLimits::default().max_obp_bytes);
-    assert_eq!(strict.max_obm_bytes, WireLimits::default().max_obm_bytes);
+    let public_fixture = VerifyPolicy::public_fixture_v1();
+    assert!(public_fixture.require_zk_tv0);
+    assert_eq!(public_fixture.min_pq_qrom_bits, 128.0);
+    assert_eq!(
+        public_fixture.max_obp_bytes,
+        WireLimits::default().max_obp_bytes
+    );
+    assert_eq!(
+        public_fixture.max_obm_bytes,
+        WireLimits::default().max_obm_bytes
+    );
 
-    let mut exact_caps = strict;
+    let mut exact_caps = public_fixture;
     exact_caps.min_pq_qrom_bits = 128.5;
     exact_caps.max_obp_bytes = obp_bytes.len();
     exact_caps.max_obm_bytes = model.certificate.to_obm_bytes().len();
@@ -309,7 +354,7 @@ fn end_to_end_single_pass_obm_obp_prove_and_verify() {
             }))
         );
     }
-    let mut stronger = strict;
+    let mut stronger = public_fixture;
     stronger.min_pq_qrom_bits = 160.0;
     let err = verify_obp_bytes_with_policy(&stmt, &obp_bytes, &stronger).unwrap_err();
     assert_eq!(err.code(), ErrorCode::TRAN_004);
@@ -317,7 +362,7 @@ fn end_to_end_single_pass_obm_obp_prove_and_verify() {
     let mut oversized = stmt.clone();
     oversized.model.epochs_p = u32::MAX;
     assert!(matches!(
-        verify_obp_bytes(&oversized, &obp_bytes),
+        verify_public_fixture_obp_bytes(&oversized, &obp_bytes),
         Err(VerifyError::MalformedPayload { .. })
     ));
 
@@ -325,8 +370,8 @@ fn end_to_end_single_pass_obm_obp_prove_and_verify() {
     for q in [870, 360, 6] {
         model.certificate.q_open = q;
         stmt.model.q_open = q;
-        let err = prove_single_pass(&model, &stmt, &witness).unwrap_err();
-        let verify_err = verify_obp_bytes(&stmt, &obp_bytes).unwrap_err();
+        let err = prove_public_fixture_single_pass(&model, &stmt, &witness).unwrap_err();
+        let verify_err = verify_public_fixture_obp_bytes(&stmt, &obp_bytes).unwrap_err();
         if q == 870 {
             assert!(matches!(
                 err,
@@ -353,24 +398,24 @@ fn end_to_end_single_pass_obm_obp_prove_and_verify() {
 #[test]
 fn custom_policy_rejects_disabled_tv0_or_an_invalid_security_floor() {
     let (_, stmt, _) = fixture(6);
-    let strict = VerifyPolicy::strict_v1();
+    let public_fixture = VerifyPolicy::public_fixture_v1();
     for bits in [
         f64::NAN,
         f64::INFINITY,
         f64::NEG_INFINITY,
         -1.0,
         127.9,
-        // Changing a public field cannot switch a strict policy into fixture mode.
+        // A public-fixture policy still enforces the full numerical thresholds.
         0.0,
     ] {
-        let mut policy = strict;
+        let mut policy = public_fixture;
         policy.min_pq_qrom_bits = bits;
         assert!(matches!(
             verify_obp_bytes_with_policy(&stmt, &[], &policy),
             Err(VerifyError::InvalidPolicy { .. })
         ));
     }
-    let mut policy = strict;
+    let mut policy = public_fixture;
     policy.require_zk_tv0 = false;
     assert!(matches!(
         verify_obp_bytes_with_policy(&stmt, &[], &policy),
@@ -382,14 +427,16 @@ fn custom_policy_rejects_disabled_tv0_or_an_invalid_security_floor() {
 #[cfg(feature = "insecure-test-policy")]
 fn reduced_query_fixture_requires_explicit_policy_and_authenticates_the_proof() {
     use oboro::pcs::MerkleError;
-    use oboro::prover::prove_reduced_queries_for_testing;
+    use oboro::prover::prove_public_fixture_reduced_queries_for_testing;
     use oboro::{Ext12M31, ObpProof};
 
     let (model, stmt, witness) = fixture(6);
-    let proof = prove_reduced_queries_for_testing(&model, &stmt, &witness).unwrap();
+    let proof = prove_public_fixture_reduced_queries_for_testing(&model, &stmt, &witness).unwrap();
     let policy = VerifyPolicy::insecure_reduced_queries_for_testing();
     assert_eq!(
-        verify_obp_bytes(&stmt, &proof).unwrap_err().code(),
+        verify_public_fixture_obp_bytes(&stmt, &proof)
+            .unwrap_err()
+            .code(),
         ErrorCode::TRAN_004
     );
     let report = verify_obp_bytes_with_policy(&stmt, &proof, &policy).unwrap();
@@ -438,7 +485,8 @@ fn reduced_query_fixture_requires_explicit_policy_and_authenticates_the_proof() 
     for row in &mut bad_model.coeff_rows[..stmt.model.rows_j as usize] {
         row[stmt.model.cols_k as usize] += oboro::M31::ONE;
     }
-    let bad_fold = prove_reduced_queries_for_testing(&bad_model, &stmt, &witness).unwrap();
+    let bad_fold =
+        prove_public_fixture_reduced_queries_for_testing(&bad_model, &stmt, &witness).unwrap();
     assert!(matches!(
         verify_obp_bytes_with_policy(&stmt, &bad_fold, &policy),
         Err(VerifyError::ModelCodewordConsistencyFailed { .. })

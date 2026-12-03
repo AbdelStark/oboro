@@ -8,7 +8,7 @@ use oboro_cli::run_end_to_end_demo;
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("oboro-prove - Standalone single-pass Oboro (.obm / .obp) prover binary");
+        println!("oboro-prove - Generate a public single-matrix fixture (.obm / .obp)");
         println!("Usage: oboro-prove [--weights <out.obm>] [--out <out.obp>]");
         return ExitCode::SUCCESS;
     }

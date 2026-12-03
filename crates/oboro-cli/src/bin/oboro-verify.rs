@@ -4,23 +4,30 @@ use std::env;
 use std::process::ExitCode;
 
 use oboro::core::sha512;
-use oboro::{verify_obp_bytes, ObmCertificate, PublicStatement};
+use oboro::{
+    verify_public_fixture_obp_bytes, ObmCertificate, OboroErrorCode, PublicStatement, VerifyError,
+};
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.is_empty() || args.iter().any(|a| a == "--help" || a == "-h") {
         println!("oboro-verify - Standalone zero-weight-access Oboro (.obp) verifier binary");
         println!(
-            "Usage: oboro-verify --weights <model.obm> --proof <proof.obp> [--strict-qrom-128]"
+            "Usage: oboro-verify --public-fixture --weights <model.obm> --proof <proof.obp> [--strict-qrom-128]"
         );
         return ExitCode::SUCCESS;
     }
 
     let mut obm_path = String::new();
     let mut obp_path = String::new();
+    let mut public_fixture = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
+            "--public-fixture" => {
+                public_fixture = true;
+                i += 1;
+            }
             "--weights" if i + 1 < args.len() => {
                 obm_path = args[i + 1].clone();
                 i += 2;
@@ -29,12 +36,21 @@ fn main() -> ExitCode {
                 obp_path = args[i + 1].clone();
                 i += 2;
             }
-            // The default verifier enforces this policy for every invocation.
+            // Public fixtures also enforce this numerical threshold.
             "--strict-qrom-128" => i += 1,
             _ => i += 1,
         }
     }
 
+    if !public_fixture {
+        let error = VerifyError::ConfidentialProfileUnavailable;
+        eprintln!(
+            "{} {}. Use --public-fixture to check public weights and inputs.",
+            error.code(),
+            error
+        );
+        return ExitCode::FAILURE;
+    }
     let obm_bytes = match std::fs::read(&obm_path) {
         Ok(b) => b,
         Err(e) => {
@@ -65,7 +81,7 @@ fn main() -> ExitCode {
         world_b_numerator: 347_463,
     };
 
-    match verify_obp_bytes(&stmt, &obp_bytes) {
+    match verify_public_fixture_obp_bytes(&stmt, &obp_bytes) {
         Ok(rep) => {
             println!(
                 "VERIFIED {obp_path}: {} bytes, {} paired query draws, {:.2}-bit modeled World B bound for the declared numerator (k=0), transcript privacy uncertified",

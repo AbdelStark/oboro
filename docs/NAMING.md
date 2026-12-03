@@ -62,11 +62,11 @@ oboro compare-flashprove
 
 # Write certified .obm + single-pass .obp proof and verify with zero private weight access
 oboro prove  --weights model.obm --out proof.obp
-oboro verify --weights model.obm --proof proof.obp
+oboro verify --public-fixture --weights model.obm --proof proof.obp
 
 # Standalone proving and strict World B PQ-QROM verification binaries
 oboro-prove  --weights model.obm --out proof.obp
-oboro-verify --weights model.obm --proof proof.obp --strict-qrom-128
+oboro-verify --public-fixture --weights model.obm --proof proof.obp --strict-qrom-128
 ```
 
 Target `v1.0` full-checkpoint CLI surface:

@@ -17,6 +17,8 @@ pub enum VerifyError {
     InvalidPolicy {
         reason: &'static str,
     },
+    /// The caller requested end-to-end privacy from a format with no admitted confidential profile.
+    ConfidentialProfileUnavailable,
     HeaderMismatchWithStatement,
     EpochOutOfBounds {
         epoch: u32,
@@ -56,6 +58,9 @@ impl fmt::Display for VerifyError {
             Self::MaskLedger(e) => write!(f, "mask geometry error: {e}"),
             Self::Udr(e) => write!(f, "PCS UDR soundness error: {e}"),
             Self::InvalidPolicy { reason } => write!(f, "invalid verification policy: {reason}"),
+            Self::ConfidentialProfileUnavailable => {
+                f.write_str("confidential verification is unavailable for the single-matrix format")
+            }
             Self::HeaderMismatchWithStatement => {
                 write!(f, "proof header profile/flags mismatch public statement")
             }
@@ -130,6 +135,7 @@ impl OboroErrorCode for VerifyError {
             Self::ModelCodewordConsistencyFailed { .. } => ErrorCode::VRFY_006,
             Self::WitnessCodewordConsistencyFailed { .. } => ErrorCode::VRFY_007,
             Self::InvalidPolicy { .. } => ErrorCode::VRFY_011,
+            Self::ConfidentialProfileUnavailable => ErrorCode::VRFY_013,
             Self::HeaderMismatchWithStatement => ErrorCode::VRFY_008,
             Self::EpochOutOfBounds { .. } => ErrorCode::VRFY_009,
             Self::MalformedPayload { .. } => ErrorCode::WIRE_009,

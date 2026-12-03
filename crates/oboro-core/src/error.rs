@@ -194,6 +194,7 @@ registry! {
         VRFY_010: "010", 1, false;
         VRFY_011: "011", 1, false;
         VRFY_012: "012", 1, false;
+        VRFY_013: "013", 1, false;
         VRFY_020: "020", 1, false;
         VRFY_021: "021", 1, false;
         VRFY_025: "025", 1, false;

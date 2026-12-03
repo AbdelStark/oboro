@@ -1,6 +1,6 @@
 //! Public SDK for the Oboro single-matrix reference protocol and LLM protocol components.
-//! Use public weights and inputs with the reference prover. Full transcript privacy and
-//! whole-model soundness remain research targets.
+//! Confidential single-matrix requests currently return `ConfidentialProfileUnavailable`.
+//! For public weights and activations, use the explicitly named public-fixture entry points.
 
 #![forbid(unsafe_code)]
 
@@ -30,10 +30,10 @@ pub use oboro_core::{
 pub use oboro_ir::{llama3_1_8b, llama4_maverick_17b_128e, ModelBlueprint};
 #[cfg(feature = "proving")]
 pub use oboro_prover::{
-    commit_model_cached, prove_single_pass, CertifiedModelArtifact, EpochError, MoeStepWitness,
-    PrivateStepWitness, ProverError,
+    commit_model_cached, prove_public_fixture_single_pass, prove_single_pass,
+    CertifiedModelArtifact, EpochError, MoeStepWitness, PrivateStepWitness, ProverError,
 };
 pub use oboro_verifier::{
-    verify_obp_bytes, verify_obp_bytes_with_policy, ObmCertificate, ObpProof, PublicStatement,
-    VerificationReport, VerifyError, VerifyPolicy,
+    verify_obp_bytes, verify_obp_bytes_with_policy, verify_public_fixture_obp_bytes,
+    ObmCertificate, ObpProof, PublicStatement, VerificationReport, VerifyError, VerifyPolicy,
 };
