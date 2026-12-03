@@ -33,7 +33,7 @@ pub fn squeeze_digit_beta(
     tr: &mut Transcript512,
     claims: [Ext12M31; 2],
 ) -> Result<Ext12M31, TranscriptError> {
-    tr.begin_claim_batch(claims.len())?;
+    tr.begin_typed_claim_batch::<Ext12M31>(claims.len())?;
     tr.absorb_virtual_claim(b"digit_claim:0", claims[0])?;
     tr.absorb_virtual_claim(b"digit_claim:1", claims[1])?;
     tr.squeeze_batch_rlc_challenge(b"digit_rlc_beta")

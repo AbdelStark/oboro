@@ -31,6 +31,8 @@ pub enum IrError {
         expected: M31,
         actual: M31,
     },
+    /// The exact integer is different from the one reconstructed from its digits.
+    IntegerDigitDecompositionMismatch,
     ContractionSpanOverflow {
         max_abs: i128,
     },
@@ -91,7 +93,7 @@ impl fmt::Display for IrError {
         match self {
             Self::DigitOutOfRange { .. } => f.write_str("digit outside narrow [-256, 255] range"),
             Self::QuotientOutOfNarrowRange { .. } => f.write_str("R1 modular alias rejected: quotient outside narrow [-128, 127] range"),
-            Self::DigitDecompositionMismatch { .. } => f.write_str("digit decomposition mismatch"),
+            Self::DigitDecompositionMismatch { .. } | Self::IntegerDigitDecompositionMismatch => f.write_str("digit decomposition mismatch"),
             Self::ContractionSpanOverflow { .. } => write!(f, "contraction span exceeds HALF_M31 ({HALF_M31})"),
             Self::PreAbsorbChallengeOrderingViolation {
                 absorbed_batches,
@@ -145,7 +147,9 @@ impl OboroErrorCode for IrError {
             Self::BooleanZerocheckFailed { .. } => ErrorCode::IR_006,
             Self::NonCausalAttainedMax { .. } => ErrorCode::IR_007,
             Self::DigitOutOfRange { .. } => ErrorCode::IR_012,
-            Self::DigitDecompositionMismatch { .. } => ErrorCode::IR_013,
+            Self::DigitDecompositionMismatch { .. } | Self::IntegerDigitDecompositionMismatch => {
+                ErrorCode::IR_013
+            }
             Self::ContractionSpanOverflow { .. } => ErrorCode::IR_014,
             Self::InvalidBatchGeometry { .. } => ErrorCode::IR_015,
             Self::InvalidWeightGeometry { .. } => ErrorCode::IR_017,
@@ -193,7 +197,7 @@ pub fn verify_narrow_digit_pair(x_field: M31, d0: i64, q0: i64) -> Result<(), Ir
     Ok(())
 }
 
-/// Verifies worst-case dot-product span `k_dim * 256 * 128 <= HALF_M31` (`k_dim <= 32,767`; at `16,384` -> `2^29`).
+/// Checks the worst-case span `k_dim * 256 * 128 <= HALF_M31`.
 pub fn check_digit_contraction_span(k_dim: usize) -> Result<i128, IrError> {
     let max_abs = (k_dim as i128) * 256 * 128;
     if check_integer_span(max_abs).is_err() {
@@ -202,23 +206,71 @@ pub fn check_digit_contraction_span(k_dim: usize) -> Result<i128, IrError> {
     Ok(max_abs)
 }
 
-/// `JointClaimBatch` over `G` digit contractions sharing output challenge `z* = (r_t*, r_j*)`.
-#[derive(Debug, Clone)]
+fn check_digit_contraction_width(k_dim: usize) -> Result<i128, IrError> {
+    if k_dim == 0 {
+        return Err(IrError::InvalidBatchGeometry {
+            reason: "digit contraction requires at least one weight",
+        });
+    }
+    check_digit_contraction_span(k_dim)
+}
+
+fn check_digit_count(count: usize) -> Result<(), IrError> {
+    if !matches!(count, 2 | 4) {
+        return Err(IrError::InvalidBatchGeometry {
+            reason: "digit contraction requires two or four groups",
+        });
+    }
+    Ok(())
+}
+
+/// Evaluates `sum_g beta^g * digits[g]` at one coordinate, in low-to-high group order.
+/// The caller binds the appropriate claims and obtains the challenge before folding.
+pub fn fold_digit_values(beta: Ext12M31, digits: &[Ext12M31]) -> Result<Ext12M31, IrError> {
+    check_digit_count(digits.len())?;
+    let high = digits.len() - 1;
+    Ok(digits[..high]
+        .iter()
+        .rfold(digits[high], |acc, &digit| digit + beta * acc))
+}
+
+/// Public-input arithmetic reference for two or four digit contractions at a common output point.
+/// Supplied claims and digit slices must already be public. The proof path binds PSC-blinded claims.
+#[derive(Clone)]
 pub struct JointClaimBatch {
     pub k_dim: usize,
     pub claims: Vec<Ext12M31>,
 }
 
-#[derive(Debug, Clone)]
+impl fmt::Debug for JointClaimBatch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("JointClaimBatch")
+            .field("k_dim", &self.k_dim)
+            .field("digit_count", &self.claims.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// Public arithmetic intermediate for checking an explicit folded dot product.
+#[derive(Clone)]
 pub struct DigitRlcFold {
     pub beta: Ext12M31,
     pub combined_claim: Ext12M31,
     pub folded_activations: Vec<Ext12M31>,
 }
 
+impl fmt::Debug for DigitRlcFold {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DigitRlcFold")
+            .field("k_dim", &self.folded_activations.len())
+            .finish_non_exhaustive()
+    }
+}
+
 impl JointClaimBatch {
     pub fn new(k_dim: usize, claims: Vec<Ext12M31>) -> Result<Self, IrError> {
-        check_digit_contraction_span(k_dim)?;
+        check_digit_count(claims.len())?;
+        check_digit_contraction_width(k_dim)?;
         Ok(Self { k_dim, claims })
     }
 
@@ -229,8 +281,9 @@ impl JointClaimBatch {
         transcript: &mut Transcript512,
         digit_slices_at_rt: &[Vec<Ext12M31>],
     ) -> Result<DigitRlcFold, IrError> {
-        if self.claims.is_empty()
-            || digit_slices_at_rt.len() != self.claims.len()
+        check_digit_count(self.claims.len())?;
+        check_digit_contraction_width(self.k_dim)?;
+        if digit_slices_at_rt.len() != self.claims.len()
             || digit_slices_at_rt
                 .iter()
                 .any(|slice| slice.len() != self.k_dim)
@@ -239,20 +292,19 @@ impl JointClaimBatch {
                 reason: "digit slice dimensions disagree with claims",
             });
         }
-        transcript.begin_claim_batch(self.claims.len())?;
+        transcript.begin_typed_claim_batch::<Ext12M31>(self.claims.len())?;
+        let mut label = *b"digit_claim:\0";
         for (g, &y_g) in self.claims.iter().enumerate() {
-            let mut label = Vec::from(&b"digit_claim:"[..]);
-            label.push(g as u8);
+            label[b"digit_claim:".len()] = g as u8;
             transcript.absorb_virtual_claim(&label, y_g)?;
         }
         let beta = transcript.squeeze_batch_rlc_challenge::<Ext12M31>(b"digit_rlc_beta")?;
 
-        let mut combined_claim = Ext12M31::ZERO;
+        let combined_claim = fold_digit_values(beta, &self.claims)?;
         let mut folded_activations = vec![Ext12M31::ZERO; self.k_dim];
         let mut beta_pow = Ext12M31::ONE;
 
-        for (y_g, d_slice) in self.claims.iter().zip(digit_slices_at_rt.iter()) {
-            combined_claim += beta_pow * (*y_g);
+        for d_slice in digit_slices_at_rt {
             for (acc, &d_val) in folded_activations.iter_mut().zip(d_slice.iter()) {
                 *acc += beta_pow * d_val;
             }
@@ -271,7 +323,12 @@ impl JointClaimBatch {
         fold: &DigitRlcFold,
         weight_slice_at_rj: &[Ext12M31],
     ) -> Result<(), IrError> {
-        assert_eq!(fold.folded_activations.len(), weight_slice_at_rj.len());
+        check_digit_contraction_width(fold.folded_activations.len())?;
+        if fold.folded_activations.len() != weight_slice_at_rj.len() {
+            return Err(IrError::InvalidBatchGeometry {
+                reason: "folded activation width differs from weight width",
+            });
+        }
         let mut rhs = Ext12M31::ZERO;
         for (&a_k, &w_k) in fold
             .folded_activations
@@ -293,13 +350,22 @@ impl JointClaimBatch {
 /// Fail-closed `Regime B-Sync` transcript coordinator enforcing `MF-3`:
 /// all `B` request witness roots AND all `B * G` virtual digit claims MUST be absorbed
 /// before `(r_b, beta)` can be squeezed.
-#[derive(Debug)]
 pub struct BSyncBatchTranscript<'a> {
     transcript: &'a mut Transcript512,
     expected_batches: usize,
     groups_per_request: usize,
     requests: usize,
     claims: Vec<Ext12M31>,
+}
+
+impl fmt::Debug for BSyncBatchTranscript<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BSyncBatchTranscript")
+            .field("expected_batches", &self.expected_batches)
+            .field("requests", &self.requests)
+            .field("groups_per_request", &self.groups_per_request)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<'a> BSyncBatchTranscript<'a> {
@@ -525,5 +591,167 @@ mod tests {
             JointClaimBatch::verify_single_pass_contraction(&bad_fold, &w),
             Err(IrError::RlcClaimMismatch { .. })
         ));
+    }
+
+    #[test]
+    fn grouped4_folds_public_claims_and_each_weight_coordinate_in_order() {
+        let digits = [[1, -3], [4, 8], [2, -1], [-7, 0]];
+        let weights = [5, -2];
+        let claims: Vec<_> = digits
+            .iter()
+            .map(|&[a, b]| Ext12M31::from_i64(a * weights[0] + b * weights[1]))
+            .collect();
+        let slices = digits.map(|row| row.map(Ext12M31::from_i64).to_vec());
+        let mut tr = transcript(b"grouped4", oboro_core::RegimeFlags::default_zk_cached());
+        let batch = JointClaimBatch::new(2, claims.clone()).unwrap();
+        let fold = batch.absorb_and_fold_sram(&mut tr, &slices).unwrap();
+        // Independent replay with the reference helper's original binary group labels.
+        let mut replay = transcript(b"grouped4", oboro_core::RegimeFlags::default_zk_cached());
+        replay.begin_claim_batch(4).unwrap();
+        for (&claim, label) in claims.iter().zip([
+            b"digit_claim:\x00",
+            b"digit_claim:\x01",
+            b"digit_claim:\x02",
+            b"digit_claim:\x03",
+        ]) {
+            replay.absorb_virtual_claim(label, claim).unwrap();
+        }
+        let beta = replay
+            .squeeze_batch_rlc_challenge(b"digit_rlc_beta")
+            .unwrap();
+        assert_eq!(fold.beta, beta);
+        let powers = [Ext12M31::ONE, beta, beta * beta, beta * beta * beta];
+        for (k, &activation) in fold.folded_activations.iter().enumerate() {
+            let expected = digits
+                .iter()
+                .zip(powers)
+                .fold(Ext12M31::ZERO, |sum, (row, power)| {
+                    sum + power * Ext12M31::from_i64(row[k])
+                });
+            assert_eq!(activation, expected);
+        }
+        JointClaimBatch::verify_single_pass_contraction(&fold, &weights.map(Ext12M31::from_i64))
+            .unwrap();
+    }
+
+    #[test]
+    fn unsupported_or_inconsistent_geometry_leaves_the_transcript_reusable() {
+        let flags = oboro_core::RegimeFlags::default_zk_cached();
+        let mut tr = transcript(b"shape-preflight", flags);
+        let row = vec![Ext12M31::ONE];
+        let valid = [row.clone(), row.clone()];
+        let good = JointClaimBatch::new(1, vec![Ext12M31::ONE; 2]).unwrap();
+        assert!(JointClaimBatch::new(32_767, good.claims.clone()).is_ok());
+        for (k_dim, g, expected) in [
+            (1, 0, ErrorCode::IR_015),
+            (1, 1, ErrorCode::IR_015),
+            (1, 3, ErrorCode::IR_015),
+            (1, 5, ErrorCode::IR_015),
+            (0, 2, ErrorCode::IR_015),
+            (32_768, 2, ErrorCode::IR_014),
+            (usize::MAX, 2, ErrorCode::IR_014),
+        ] {
+            let claims = vec![Ext12M31::ONE; g];
+            assert_eq!(
+                JointClaimBatch::new(k_dim, claims.clone())
+                    .unwrap_err()
+                    .code(),
+                expected
+            );
+            if g != 2 {
+                assert_eq!(
+                    fold_digit_values(Ext12M31::W, &claims).unwrap_err().code(),
+                    expected
+                );
+            }
+            // Public fields permit changes between construction and transcript use.
+            let mutated = JointClaimBatch { k_dim, claims };
+            let rows = vec![if k_dim == 0 { Vec::new() } else { row.clone() }; g];
+            assert_eq!(
+                mutated
+                    .absorb_and_fold_sram(&mut tr, &rows)
+                    .unwrap_err()
+                    .code(),
+                expected
+            );
+        }
+        for rows in [&valid[..1], &[row, vec![]]] {
+            assert_eq!(
+                good.absorb_and_fold_sram(&mut tr, rows).unwrap_err().code(),
+                ErrorCode::IR_015
+            );
+        }
+        let mut fresh = transcript(b"shape-preflight", flags);
+        let mut fold = good.absorb_and_fold_sram(&mut tr, &valid).unwrap();
+        assert_eq!(
+            fold.beta,
+            good.absorb_and_fold_sram(&mut fresh, &valid).unwrap().beta
+        );
+        assert!(matches!(
+            JointClaimBatch::verify_single_pass_contraction(&fold, &[]),
+            Err(IrError::InvalidBatchGeometry { .. })
+        ));
+        fold.folded_activations.clear();
+        assert!(matches!(
+            JointClaimBatch::verify_single_pass_contraction(&fold, &[]),
+            Err(IrError::InvalidBatchGeometry { .. })
+        ));
+    }
+
+    #[test]
+    fn wrong_challenge_field_leaves_the_batch_available() {
+        use oboro_core::{ArithmeticProfile, Ext16M31, ObroHeader, RegimeFlags};
+
+        let mut tr = Transcript512::new(b"typed-digit-batch");
+        let header = ObroHeader::new(
+            ArithmeticProfile::ExactCqis16M31Td,
+            RegimeFlags::default_zk_cached(),
+            0,
+        );
+        tr.absorb_wire_header(&header.encode()).unwrap();
+        tr.absorb_phase1_root(b"witness", &[1; 64]).unwrap();
+        let batch = JointClaimBatch::new(1, vec![Ext12M31::ONE; 2]).unwrap();
+        assert!(matches!(
+            batch.absorb_and_fold_sram(&mut tr, &[vec![Ext12M31::ONE], vec![Ext12M31::ONE]]),
+            Err(IrError::Transcript(
+                TranscriptError::ChallengeFieldMismatch { .. }
+            ))
+        ));
+        tr.begin_typed_claim_batch::<Ext16M31>(1).unwrap();
+        tr.absorb_virtual_claim(b"td-claim", Ext16M31::ONE).unwrap();
+        tr.squeeze_batch_rlc_challenge::<Ext16M31>(b"td-beta")
+            .unwrap();
+    }
+
+    #[test]
+    fn reference_debug_emits_only_geometry() {
+        let value = Ext12M31::from_i64(123_456);
+        let claims = vec![value; 2];
+        let batch = JointClaimBatch::new(2, claims.clone()).unwrap();
+        assert_eq!(
+            format!("{batch:?}"),
+            "JointClaimBatch { k_dim: 2, digit_count: 2, .. }"
+        );
+        let fold = DigitRlcFold {
+            beta: value,
+            combined_claim: value,
+            folded_activations: claims.clone(),
+        };
+        assert_eq!(format!("{fold:?}"), "DigitRlcFold { k_dim: 2, .. }");
+        let flags = oboro_core::RegimeFlags::from_bits_checked(
+            oboro_core::RegimeFlags::B_SYNC | oboro_core::RegimeFlags::ZK_TV0,
+        )
+        .unwrap();
+        let mut tr = transcript(b"debug", flags);
+        let mut sync = BSyncBatchTranscript::new(&mut tr, 2).unwrap();
+        sync.absorb_request(0, &[7; 64], &claims).unwrap();
+        assert_eq!(
+            format!("{sync:?}"),
+            "BSyncBatchTranscript { expected_batches: 2, requests: 1, groups_per_request: 2, .. }"
+        );
+        assert_eq!(
+            IrError::IntegerDigitDecompositionMismatch.code(),
+            ErrorCode::IR_013
+        );
     }
 }

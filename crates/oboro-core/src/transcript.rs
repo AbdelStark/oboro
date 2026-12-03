@@ -384,6 +384,15 @@ impl Transcript512 {
         Ok(())
     }
 
+    /// Check the claim field before binding the batch size or advancing the transcript.
+    pub fn begin_typed_claim_batch<F: ExtensionField>(
+        &mut self,
+        expected_count: usize,
+    ) -> Result<(), TranscriptError> {
+        self.require_field::<F>()?;
+        self.begin_claim_batch(expected_count)
+    }
+
     /// Starts a batch after all request witness roots have been bound. The
     /// caller derives `expected_count = B * G` from the public relation,
     /// including every digit claim from every batched request.

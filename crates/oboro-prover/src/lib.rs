@@ -23,7 +23,11 @@ use oboro_core::{
     TranscriptError, M31, WORLD_B_C_LIFT,
 };
 use oboro_cuda::{CpuReferenceGpuBackend, CudaError, GpuKernelBackend};
-use oboro_ir::{decompose_signed_digits_narrow, digit_rlc::verify_narrow_digit_pair, IrError};
+use oboro_ir::{
+    decompose_signed_digits_narrow,
+    digit_rlc::{fold_digit_values, verify_narrow_digit_pair},
+    IrError,
+};
 use oboro_moe::{MoeError, NUM_MAVERICK_EXPERTS};
 use oboro_pcs::circle::CircleFftPlan;
 use oboro_pcs::udr::require_policy3_security;
@@ -715,7 +719,7 @@ fn prove_with_opening_budget(
 
     // Absorb blinded claims strictly before squeezing `beta` (`R2` guard).
     let beta = squeeze_digit_beta(&mut tr, digit_claims)?;
-    let r_claim_comb = psc_tail[2] + beta * psc_tail[3];
+    let r_claim_comb = fold_digit_values(beta, &psc_tail[2..4])?;
 
     // Fold activations in SRAM: A_RLC[k] = d_0[k] + beta * d_1[k].
     let mut a_cur = SecretVec::new(
@@ -796,7 +800,7 @@ fn prove_with_opening_budget(
 
     let c_d0_rk = eval_boolean_mle_ext12(&c_d0[..cols_k], &r_k);
     let c_d1_rk = eval_boolean_mle_ext12(&c_d1[..cols_k], &r_k);
-    let c_a_rk = c_d0_rk + beta * c_d1_rk;
+    let c_a_rk = fold_digit_values(beta, &[c_d0_rk, c_d1_rk])?;
     let c_w_rk = eval_boolean_mle_ext12(&c_w[..cols_k], &r_k);
 
     let psc_y_poly = [
