@@ -2,6 +2,9 @@
 
 #![forbid(unsafe_code)]
 
+mod statement_json;
+pub use statement_json::{parse_public_matrix_anchor_json, MAX_STATEMENT_JSON_BYTES};
+
 mod thresholds;
 use thresholds::max_error_for_bits;
 

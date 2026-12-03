@@ -62,6 +62,33 @@ jobs:
               assert report["schema_version"] == 1, name
           PYTHON
 
+  fuzz-smoke:
+    name: Decoder smoke (60s and 64 MiB per worker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: nightly-2026-11-06
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --version '=0.13.2' --locked
+      - name: Build the four coverage-instrumented workers
+        run: |
+          cargo fetch --locked --manifest-path fuzz/Cargo.toml
+          # Omit ASan's allocator quarantine for this process-RSS measurement.
+          CARGO_NET_OFFLINE=true cargo fuzz build --sanitizer none --target x86_64-unknown-linux-gnu --target-dir "$RUNNER_TEMP/fuzz-target"
+          git diff --exit-code -- Cargo.lock fuzz/Cargo.lock
+      - name: Measure the four seeded workers
+        run: |
+          workers="$RUNNER_TEMP/fuzz-target/x86_64-unknown-linux-gnu/release"
+          # Keep the full demo proof in the mutation corpus. Edge coverage
+          # avoids retaining large variants solely for different edge hit counts.
+          python3 scripts/run-fuzz-smoke.py "$workers/fuzz_obp_decode" fuzz/corpus/fuzz_obp_decode --edges-only
+          for target in fuzz_obm_decode fuzz_q44_frontier fuzz_statement_json; do
+            python3 scripts/run-fuzz-smoke.py "$workers/$target" "fuzz/corpus/$target"
+          done
+
   msrv:
     name: Rust 1.80
     runs-on: ubuntu-latest
