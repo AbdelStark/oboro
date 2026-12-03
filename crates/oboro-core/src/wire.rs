@@ -27,7 +27,11 @@
 use crate::{Ext12M31, Ext16M31, ExtScalar, M31};
 use core::fmt;
 
+mod checked_output;
+mod io_binding;
 mod statement;
+pub use checked_output::CheckedOutputRule;
+pub use io_binding::{IoCommitmentMode, PublicIoContext};
 pub use statement::{
     bucket_padded_t_act, IoBindingMode, IoCommitmentV1, IoDescriptors, MoeSubMode,
     PrivateRequestIo, PublicRequestIo, PublicStatement, PZK_PAD_WORD,

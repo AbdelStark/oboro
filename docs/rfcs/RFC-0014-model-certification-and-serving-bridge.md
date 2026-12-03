@@ -161,6 +161,20 @@ pub enum IoCommitmentMode {
 | `P-ZK` V1 escrow | The existing 68-byte per-request descriptor carries `io_commitment` and `padded_t_act`. An escrow holder can check the ordered token stream with `IoCommitmentV1::verify_preimage`. The V1 preimage has no prompt/completion delimiter or checked-position flags. |
 | `P-ZK` V2 inference | The 132-byte per-request descriptor appends a 64-byte `token_source_root` to the V1 fields. It identifies the hiding PCS commitment to the padded rows `(active, completion, checked, token_id)` in slot order. The complete output policy is bound outside this descriptor. |
 
+For a public audit the digest is per request. Hash these bytes in order, without alignment or a trailing delimiter.
+
+```text
+SHA-512("OBORO-IO-PPUB-V1:" ||
+        prompt_count:u32le || prompt_ids:u32le[] ||
+        output_count:u32le || output_ids:u32le[] ||
+        check_count:u32le || checked_positions:u32le[] ||
+        output_rule ||
+        session_id[32] || request_index:u16le || trie_edge_id[32] ||
+        kv_sys_root[64] || kv_prev_root[64] || kv_next_root[64])
+```
+
+The public audit bridge admits up to 2^20 prompt and output tokens combined and request indices below 64. Each checked position is a zero-based offset into the completion. Supply one or more distinct offsets in the authorized order. Check every offset for a full-completion claim. The caller validates token IDs against the model vocabulary and supplies the trusted position origin when mapping offsets into the computation. Greedy contributes one byte. Inverse-CDF contributes the tag, seed, top-p and temperature in the encoding above. The receiving application compares the computed digest with the independently authorized value. A digest check alone establishes the correspondence of these inputs. Verification of the model's output rule also requires the inference relation.
+
 After observing the served output, the client or its explicitly delegated escrow validates both commitments against the actual prompt and observed completion, including their roles, checked positions and canonical padding. It then authorizes the expected statement before the prover derives any challenge. This binds the batch position, session, model/IR, KV lineage, epoch, padded schedule, original output policy and descriptor. The verifier obtains the expected statement over an independent authenticated channel using its own authority and replay policy. Identity, keys and authorization records stay out of the proof.
 
 A V2 verifier must compare its proof inputs with that expected statement, authenticate the PCS opening against the authorized `token_source_root`, and constrain the same rows in embedding lookups and checked outputs. Checking the full completion requires checking every completion position. Inactive slots have no semantic effect. Public source and trace dimensions and query counts follow the padded schedule. Q44 deduplication can change the encoded opening length with the public query draws.

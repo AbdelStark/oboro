@@ -3,7 +3,7 @@
 #![cfg(all(unix, feature = "proving"))]
 
 use oboro::core::wire::{
-    IoBindingMode, IoCommitmentV1, IoDescriptors, MoeSubMode, PublicStatement,
+    CheckedOutputRule, IoBindingMode, IoCommitmentMode, IoDescriptors, MoeSubMode, PublicStatement,
 };
 use oboro::core::{WireError, WireLimits, WIRE_HEADER_LEN};
 use oboro::pcs::wire::sections::{PcsLevelRootWire, Phase1Roots, RecursivePcs};
@@ -107,14 +107,24 @@ fn escrow_witness_projects_only_the_ordered_commitment_and_bucket() {
         assert_eq!(request.padded_t_act, [64, 16][index]);
         assert_eq!(&entry[..64], &request.io_commitment);
         assert_eq!(&entry[64..], &request.padded_t_act.to_le_bytes());
-        assert!(IoCommitmentV1::verify_preimage(
-            request,
-            &statement.session_id,
-            index as u16,
-            witness.escrow_salt(),
-            witness.escrow_active_tokens(),
-        )
-        .unwrap());
+        // The V1 escrow verifies the client's token opening. The rule and
+        // token-source root belong to the separate application policy.
+        let client_mode = IoCommitmentMode::PrivateZk {
+            client_io_commitment: request.io_commitment,
+            padded_t_act: request.padded_t_act,
+            token_source_root: [0x41; 64],
+            output_rule: CheckedOutputRule::GreedyArgmaxLowestIndex,
+        };
+        let opens_at = |slot| {
+            client_mode.verify_v1_escrow_preimage(
+                &statement.session_id,
+                slot,
+                witness.escrow_salt(),
+                witness.escrow_active_tokens(),
+            )
+        };
+        assert_eq!(opens_at(index as u16), Ok(true));
+        assert_eq!(opens_at(index as u16 ^ 1), Ok(false));
         // Use the entire active stream as a marker. A single token word can
         // occur by coincidence in an unrelated digest.
         let token_bytes: Vec<_> = witness

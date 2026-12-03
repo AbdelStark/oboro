@@ -2,7 +2,7 @@
 
 use crate::args::OutputFormat;
 use crate::CliFailure;
-use oboro::core::sha512;
+use oboro::core::wire::{CheckedOutputRule, IoCommitmentMode, PublicIoContext};
 use oboro::cuda::{check_rfc0014_hbm_budget, GpuArchSpec, RFC0014_4GPU_ASYNC_HBM_BYTES};
 use oboro::moe::plan_maverick_attention_tiles;
 use oboro::pcs::PcsQuerySchedule;
@@ -233,6 +233,58 @@ pub(crate) fn comparison_report(format: OutputFormat) -> String {
     }
 }
 
+// The public fixture uses token IDs 0..rows twice. Each prompt position supplies
+// one activation; each matrix row scores one possible next token. The host
+// applies the declared rule. The matrix proof binds the resulting IO digest.
+fn demo_request(
+    weights: &[i8],
+    rows: usize,
+    cols: usize,
+) -> Result<(PrivateStepWitness, u32, [u8; 64]), CliFailure> {
+    let rule = CheckedOutputRule::GreedyArgmaxLowestIndex;
+    let prompt_tokens: Vec<u32> = (0..cols).map(|k| (k % rows) as u32).collect();
+    let activations: Vec<i16> = prompt_tokens
+        .iter()
+        .map(|&t| t as i16 * 257 - 4000)
+        .collect();
+    let mut best_score = i64::MIN;
+    let mut output_token = 0;
+    for (token, row) in weights.chunks_exact(cols).enumerate() {
+        let score: i64 = row
+            .iter()
+            .zip(&activations)
+            .map(|(&w, &a)| i64::from(w) * i64::from(a))
+            .sum();
+        if score > best_score {
+            best_score = score;
+            output_token = token as u32;
+        }
+    }
+
+    // One static public request with no KV cache or trie lineage.
+    let context = PublicIoContext {
+        session_id: [0; 32],
+        request_index: 0,
+        trie_edge_id: [0; 32],
+        kv_sys_root: [0; 64],
+        kv_prev_root: [0; 64],
+        kv_next_root: [0; 64],
+    };
+    let digest = IoCommitmentMode::PublicAudit {
+        prompt_tokens,
+        output_tokens: vec![output_token],
+        checked_positions: vec![0],
+        output_rule: rule,
+    }
+    .public_io_digest(&context)
+    .map_err(CliFailure::typed)?;
+    let witness = PrivateStepWitness {
+        activations_i16: activations,
+        moe_router: None,
+    };
+    Ok((witness, output_token, digest))
+}
+
 pub(crate) fn demo_report(
     out_obm: Option<&Path>,
     out_obp: Option<&Path>,
@@ -245,6 +297,7 @@ pub(crate) fn demo_report(
     let weights: Vec<i8> = (0..rows_j * cols_k)
         .map(|i| ((i as i32 * 29 - 113).rem_euclid(240) - 120) as i8)
         .collect();
+    let (witness, output_token, public_io_digest) = demo_request(&weights, rows_j, cols_k)?;
     let t_commit = Instant::now();
     let model = commit_model_cached(
         ArithmeticProfile::ExactCqis12M31WorldB,
@@ -268,12 +321,8 @@ pub(crate) fn demo_report(
     let stmt = PublicStatement {
         model: cert,
         epoch_index: 0,
-        public_io_digest: sha512(b"oboro-demo-session-io-v1"),
+        public_io_digest,
         world_b_numerator: 347_463,
-    };
-    let witness = PrivateStepWitness {
-        activations_i16: (0..cols_k).map(|k| (k as i16) * 257 - 4_000).collect(),
-        moe_router: None,
     };
     let t_prove = Instant::now();
     let obp_bytes =
@@ -298,18 +347,20 @@ pub(crate) fn demo_report(
         OutputFormat::Json => format!(
             concat!(r#"{{"schema_version":1,"assurance":"public_fixture","verified":true,"manifest_bytes":{},"proof_bytes":{},"#,
                 r#""r_rand":{},"epochs_p":{},"verified_queries":{},"world_b_numerator":{},"modeled_pq_qrom_bits":{},"grind_bits":0,"#,
+                r#""public_io":{{"binding":"P-Pub","output_rule":"GreedyArgmaxLowestIndex","host_selected_token":{},"matrix_proof_binds":"digest"}},"#,
                 r#""transcript_privacy_certified":false,"observed":{{"backend":"CpuReferenceGpuBackend","host_arch":"{}","#,
                 r#""commit_us":{},"prove_us":{},"verify_us":{}}}}}"#),
             obm_bytes.len(), report.proof_bytes, stmt.model.r_rand, stmt.model.epochs_p, report.verified_queries,
-            stmt.world_b_numerator, report.pq_qrom_bits, std::env::consts::ARCH, commit_us, prove_us, verify_us
+            stmt.world_b_numerator, report.pq_qrom_bits, output_token, std::env::consts::ARCH, commit_us, prove_us, verify_us
         ),
         OutputFormat::Text => format!(
             concat!("Oboro (朧) Public Single-Matrix 12-M31 + Stele-U/PSC Demo\n",
                 "Model cert (.obm): {} bytes (magic OBRM, odd r_rand={}, epochs_p={}) in {} us\n",
                 "Proof (.obp): {} bytes (magic OBRO, 1.000x single weight scan, single-matrix fixture) in {} us\n",
+                "The host selected token {} by lowest-index greedy argmax. The matrix proof binds the P-Pub digest.\n",
                 "Verified: OK in {} us | {} paired Circle query draws | {:.2}-bit modeled World B bound for the declared numerator (k=0), transcript privacy uncertified\n",
                 "Observed timings: local CPU reference implementation ({})"),
-            obm_bytes.len(), stmt.model.r_rand, stmt.model.epochs_p, commit_us, report.proof_bytes, prove_us,
+            obm_bytes.len(), stmt.model.r_rand, stmt.model.epochs_p, commit_us, report.proof_bytes, prove_us, output_token,
             verify_us,report.verified_queries,report.pq_qrom_bits,std::env::consts::ARCH
         ),
     };

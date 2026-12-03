@@ -88,6 +88,8 @@ fn demo_reports_local_cpu_measurements_without_writing_default_artifacts() {
         r#""schema_version":1"#,
         r#""assurance":"public_fixture""#,
         r#""verified":true"#,
+        r#""host_selected_token":3"#,
+        r#""matrix_proof_binds":"digest""#,
         r#""transcript_privacy_certified":false"#,
         r#""backend":"CpuReferenceGpuBackend""#,
         r#""verified_queries":872"#,
