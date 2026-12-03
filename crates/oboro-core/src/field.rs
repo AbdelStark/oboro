@@ -1,9 +1,13 @@
-//! Mersenne-31 (`p = 2^31 - 1`) and extension tower `CM31 -> QM31 -> 12-M31`.
+//! Mersenne-31 (`p = 2^31 - 1`) and degree-12 and degree-16 extension fields.
 //!
 //! `12-M31 = QM31[w]/(w^3 - u)` is isomorphic to `F_p[i, w]/(i^2 + 1, w^6 - (2 + i))`
 //! with exact order `p^12 ~ 2^372`. Multiplication uses Bodrato-style Toom-3 over `QM31`
 //! (`K2xT3`: `5 * 9 = 45` `M31` multiplications + `4` scalar `INV3_M31` multiplications),
 //! cross-checked against the `w^6 = 2 + i` Gaussian polynomial representation.
+
+mod ext16;
+
+pub use ext16::{Ext16M31, INV12_M31, INV45_M31, INV5_M31};
 
 use core::fmt;
 use core::ops::{Add, AddAssign, Mul, MulAssign, Neg, Sub, SubAssign};
@@ -17,6 +21,83 @@ pub const HALF_M31: i64 = (1i64 << 30) - 1;
 
 /// Multiplicative inverse of `3` modulo `2^31 - 1`: `(2p + 1) / 3 = 1,431,655,765`.
 pub const INV3_M31: u32 = 1_431_655_765;
+
+/// Arithmetic and canonical encoding shared by the two Fiat–Shamir challenge fields.
+pub trait ExtensionField:
+    Copy
+    + Eq
+    + Default
+    + fmt::Debug
+    + Add<Output = Self>
+    + Sub<Output = Self>
+    + Neg<Output = Self>
+    + Mul<Output = Self>
+    + AddAssign
+    + SubAssign
+    + MulAssign
+{
+    const DEGREE: usize;
+    const WIRE_BYTES: usize;
+    const ZERO: Self;
+    const ONE: Self;
+
+    fn from_m31(x: M31) -> Self;
+    fn from_i64(x: i64) -> Self;
+    fn scale_m31(self, s: M31) -> Self;
+    fn halve(self) -> Self;
+    fn inv(self) -> Option<Self>;
+    fn pow(self, exp: u64) -> Self;
+    /// Append the canonical little-endian tower coefficients.
+    fn write_le_bytes(self, out: &mut Vec<u8>);
+    /// Decode exactly one scalar, rejecting noncanonical limbs and incorrect lengths.
+    fn read_le_bytes(bytes: &[u8]) -> Option<Self>;
+}
+
+macro_rules! impl_extension_field {
+    ($field:ty, $degree:expr) => {
+        impl ExtensionField for $field {
+            const DEGREE: usize = $degree;
+            const WIRE_BYTES: usize = 4 * Self::DEGREE;
+            const ZERO: Self = Self::ZERO;
+            const ONE: Self = Self::ONE;
+
+            fn from_m31(x: M31) -> Self {
+                Self::from_m31(x)
+            }
+            fn from_i64(x: i64) -> Self {
+                Self::from_i64(x)
+            }
+            fn scale_m31(self, s: M31) -> Self {
+                self.scale_m31(s)
+            }
+            fn halve(self) -> Self {
+                self.halve()
+            }
+            fn inv(self) -> Option<Self> {
+                self.inv()
+            }
+            fn pow(self, exp: u64) -> Self {
+                self.pow(exp)
+            }
+            fn write_le_bytes(self, out: &mut Vec<u8>) {
+                out.extend_from_slice(&self.to_le_bytes());
+            }
+            fn read_le_bytes(bytes: &[u8]) -> Option<Self> {
+                Self::from_le_bytes(bytes.try_into().ok()?)
+            }
+        }
+    };
+}
+
+impl_extension_field!(Ext12M31, 12);
+impl_extension_field!(Ext16M31, 16);
+
+/// A challenge scalar whose field is selected at runtime by the arithmetic profile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExtScalar {
+    Ext12(Ext12M31),
+    Ext16(Ext16M31),
+}
 
 /// Error returned when an integer expression exceeds the wrap-free `M31` span `HALF_M31`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -571,6 +652,11 @@ impl Ext12M31 {
             *slot = M31::from_canonical_checked(u32::from_le_bytes(raw))?;
         }
         Some(Self::from_m31_limbs(limbs))
+    }
+
+    /// Divide by two coefficient-wise in the base field.
+    pub fn halve(self) -> Self {
+        Self(self.0.map(QM31::halve))
     }
 
     /// Base-times-extension scalar product (`12` base `M31` multiplications).
