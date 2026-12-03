@@ -249,8 +249,8 @@ impl SaltedMerkleTree512 {
         }
         let mut siblings = Vec::with_capacity(self.depth as usize);
         let mut idx = leaf_index;
-        for level in 0..self.depth as usize {
-            siblings.push(self.layers[level][idx ^ 1]);
+        for layer in self.layers.iter().take(self.depth as usize) {
+            siblings.push(layer[idx ^ 1]);
             idx >>= 1;
         }
         Ok(MerkleAuthPath512 {
