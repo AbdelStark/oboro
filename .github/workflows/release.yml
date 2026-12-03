@@ -1,0 +1,132 @@
+name: Validate release bundle
+
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/release.yml'
+      - 'scripts/*release*.py'
+      - 'scripts/tests/*release*.py'
+      - 'scripts/check-workspace-dag.py'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'LICENSE-*'
+      - 'crates/**/Cargo.toml'
+      - 'crates/**/LICENSE-*'
+      - 'crates/oboro-verifier/tests/fuzz_corpus.rs'
+      - 'fuzz/corpus/**'
+
+permissions:
+  contents: read
+
+env:
+  CARGO_NET_OFFLINE: 'true'
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  release:
+    if: github.event_name == 'pull_request' || !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Choose source and annotated tag
+        env:
+          PUSH_OID: ${{ github.event.after }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            source_dir="$RUNNER_TEMP/oboro-release-smoke"
+            git clone --quiet --no-tags --no-local "$GITHUB_WORKSPACE" "$source_dir"
+            cd "$source_dir"
+            git checkout --quiet --detach "$GITHUB_SHA"
+            tag=$(python3 -c 'import tomllib; print("v"+tomllib.load(open("Cargo.toml","rb"))["workspace"]["package"]["version"])')
+            git -c user.name='Local release smoke' -c user.email='smoke@example.invalid' tag --no-sign -a -m 'Ephemeral PR check' -- "$tag" "$GITHUB_SHA"
+            oid=$(git rev-parse --verify "refs/tags/$tag")
+          else
+            source_dir="$GITHUB_WORKSPACE"
+            [[ "$GITHUB_REF_TYPE" == tag ]]
+            git check-ref-format "refs/remotes/origin/$DEFAULT_BRANCH"
+            git merge-base --is-ancestor HEAD "refs/remotes/origin/$DEFAULT_BRANCH"
+            tag="$GITHUB_REF_NAME"
+            oid="$PUSH_OID"
+          fi
+          version=$(python3 scripts/release_evidence.py tag --tag "$tag" --event-oid "$oid")
+          {
+            echo "RELEASE_SOURCE=$source_dir"
+            echo "RELEASE_TAG=$tag"
+            echo "RELEASE_OID=$oid"
+            echo "RELEASE_VERSION=$version"
+            echo "BUNDLE=$RUNNER_TEMP/oboro-release"
+            echo "CARGO_TARGET_DIR=$RUNNER_TEMP/oboro-release-target"
+          } >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: 1.80.0
+
+      - name: Check MSRV release builds, dependency boundaries and negative controls
+        run: |
+          cd "$RELEASE_SOURCE"
+          python3 scripts/check-workspace-dag.py
+          cargo +1.80.0 build --release --workspace --locked --offline
+          cargo +1.80.0 test --release --workspace --locked --offline
+          cargo +1.80.0 test --release --locked --offline -p oboro --test negative_controls
+          cargo +1.80.0 build --release --locked --offline -p oboro --no-default-features --features verifier-only
+
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: 1.99.1
+
+      - name: Package workspace and verify release evidence
+        run: |
+          cd "$RELEASE_SOURCE"
+          python3 -B -m unittest discover -s scripts/tests -p 'test_*release*.py'
+          mkdir "$BUNDLE"
+          python3 scripts/package_release.py --version "$RELEASE_VERSION" --output "$BUNDLE/packages"
+          python3 scripts/release_evidence.py create --tag "$RELEASE_TAG" --event-oid "$RELEASE_OID" --bundle "$BUNDLE"
+          python3 scripts/release_evidence.py check --tag "$RELEASE_TAG" --event-oid "$RELEASE_OID" --bundle "$BUNDLE"
+          (cd "$BUNDLE" && sha512sum --strict --check SHA512SUMS)
+
+      - name: Exercise deterministic regeneration and partial retry
+        if: github.event_name == 'pull_request'
+        run: |
+          cd "$RELEASE_SOURCE"
+          retry=$(mktemp -d "$RUNNER_TEMP/oboro-retry.XXXXXX")
+          cp -R "$BUNDLE/packages" "$retry/packages"
+          generate=(python3 scripts/release_evidence.py create --tag "$RELEASE_TAG" --event-oid "$RELEASE_OID" --bundle "$retry")
+          "${generate[@]}"
+          diff -qr "$BUNDLE" "$retry"
+          rm "$retry/SHA512SUMS" "$retry/release-manifest.json"
+          "${generate[@]}"
+          diff -qr "$BUNDLE" "$retry"
+          printf '\n' >> "$retry/Cargo.lock.attestation.json"
+          if "${generate[@]}"; then exit 1; fi
+
+      - name: Replay frozen v1 bytes from the verified source archive
+        run: |
+          mkdir "$RUNNER_TEMP/oboro-extracted"
+          tar -xzf "$BUNDLE/oboro-$RELEASE_VERSION-source.tar.gz" -C "$RUNNER_TEMP/oboro-extracted"
+          cd "$RUNNER_TEMP/oboro-extracted/oboro-$RELEASE_VERSION"
+          golden=(cargo +1.80.0 test --release --locked --offline -p oboro-verifier --no-default-features --test fuzz_corpus)
+          "${golden[@]}" -- --list > "$RUNNER_TEMP/golden-tests"
+          grep -Fx 'golden_v1_public_matrix_bytes_and_verifier_outcomes: test' "$RUNNER_TEMP/golden-tests"
+          grep -Fx 'golden_v1_rejects_an_unsupported_version_and_changed_leaf_salt: test' "$RUNNER_TEMP/golden-tests"
+          "${golden[@]}" golden_v1
+
+      - name: Retain the checked bundle as an Actions artifact
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: oboro-${{ env.RELEASE_VERSION }}-source-release
+          path: ${{ env.BUNDLE }}
+          if-no-files-found: error
+          compression-level: 0

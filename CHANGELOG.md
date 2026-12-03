@@ -1,0 +1,39 @@
+# Changelog
+
+Cargo versions identify the software release. The version byte in an OBRO proof or OBRM manifest identifies its wire schema. The reference baseline below is dated by its source commit. [Release and versioning policy](docs/spec/16-release-and-versioning.md)
+
+## Unreleased
+
+### Added
+
+- Added canonical six-section proof and three-section manifest codecs, independent statement anchoring, and CLI inspection for the public single-matrix format (RFC-0001). [#77](https://github.com/AbdelStark/oboro/pull/77) · [#91](https://github.com/AbdelStark/oboro/pull/91) · [#94](https://github.com/AbdelStark/oboro/pull/94)
+- Added public token binding, host projection validation, and an isolated C and Python serving adapter. The adapter verifies the public single-matrix fixture (RFC-0014). [#138](https://github.com/AbdelStark/oboro/pull/138) · [#142](https://github.com/AbdelStark/oboro/pull/142) · [#144](https://github.com/AbdelStark/oboro/pull/144)
+- Added Hopper contractions, Circle transforms, salted hashing and authenticated disk-backed codeword reads. The hardware qualification command records missing or failed gates (RFC-0010). [#153](https://github.com/AbdelStark/oboro/pull/153) · [#155](https://github.com/AbdelStark/oboro/pull/155) · [#157](https://github.com/AbdelStark/oboro/pull/157) · [#159](https://github.com/AbdelStark/oboro/pull/159)
+- Added annotated-tag dry-run packaging, V1 public artifact compatibility checks, SHA-512 checksums, and an SPDX inventory. [#162](https://github.com/AbdelStark/oboro/pull/162)
+
+### Changed
+
+- The verifier can use runtime-selected SHA-512 compression and optional parallel Q44 authentication after the transcript fixes its queries. Its default build remains portable (RFC-0002). [#103](https://github.com/AbdelStark/oboro/pull/103) · [#161](https://github.com/AbdelStark/oboro/pull/161)
+
+### Deprecated
+
+None.
+
+### Removed
+
+None.
+
+### Fixed
+
+- A durable file-backed epoch store now checks the expected epoch when reserving, burns interrupted reservations, and quarantines uncertain writes on a trusted local filesystem (RFC-0012). [#149](https://github.com/AbdelStark/oboro/pull/149)
+
+### Security
+
+- **[SECURITY]** Strict verification rejects confidential claims for the public single-matrix proof. Applications checking disclosed data must explicitly select the public fixture policy (RFC-0004). [#90](https://github.com/AbdelStark/oboro/pull/90)
+- **[SECURITY]** The World B threshold uses the probability bound for acceptance. Policy 3 accounting includes both committed tables and enforces the PCS cutoff (RFC-0002, RFC-0003). [#83](https://github.com/AbdelStark/oboro/pull/83) · [#86](https://github.com/AbdelStark/oboro/pull/86)
+
+## 0.1.0 - 2026-12-03
+
+### Added
+
+- Established the reference workspace with M31 extension arithmetic, the linear SHA-512 transcript, single-matrix contraction proving and verification, CPU model planners, and the original constructive negative controls. The prototype payload predates the canonical section envelopes. [Initial source](https://github.com/AbdelStark/oboro/commit/a9e1e4fb4646da42676bdc22738ded0db79b79c9) · [#1](https://github.com/AbdelStark/oboro/pull/1)
