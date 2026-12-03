@@ -1,0 +1,230 @@
+# RFC-0008: `Exact-CQIS` Nonlinear Waterfalls, Stacked Virtual `BDT-GKR`, and `Q49-1r`/`Q51` Lookups
+
+- Status: Accepted
+- Authors: @AbdelStark
+- Created: 2026-12-03
+- Target milestone: v0.4
+
+## Summary
+
+This RFC specifies Oboro's deterministic integer arithmetic profile (`Profile Exact-CQIS`: `ArithmeticProfile::ExactCqis12M31WorldB = 0x01` and `ExactCqis16M31Td = 0x02`, `0.00%` serving-vs-prover drift) and its lookup engine. It locks four algebraic witness/lookup waterfalls (`Escapes E1..E4`), exact `SiLU`/`SwiGLU` and `Softmax` nonlinear pipelines, Stacked Virtual `BDT-GKR` (`G = inf` interior PCS stride, `k_skip = 3` base-`M31` bottom layers, `169.50` M31-equivalents/lookup), `Q49-1r` pre-committed `mu_stack` Zero-PoW (`k = 0`) lookup batching (`<= 520,191` World B cap), `Q51` point-claim multiplicity compression (`99.8731%` certificate cut), `SelectedProduct` `NC-1342` dual-point selector verification (`W1/W2/W3` kills), `F13` deterministic cut-weight accounting, and `E18-11` narrow virtual columns.
+
+## Motivation
+
+Once linear weight projections hit the `1.000x` floor ([RFC-0005](./RFC-0005-single-pass-weights-and-batch-regimes.md)) and quadratic attention is tiled ([RFC-0007](./RFC-0007-long-context-attention-irope-and-dlsm-kv.md)), prover cost is dominated by per-activation nonlinearities (`RmsNorm`, `SiLU`/`SwiGLU`, `Softmax`, row requantization, residual stitches) and range/table lookups (`68.84B` non-weight lookups at `T = 1,024` on `Llama 3.1 8B` before compression). Prior lookup provers hit four bottlenecks:
+
+1. **Lookup arithmetic overhead**: Standard LogUp-GKR either materializes interior fraction-tree layers (`98.40%` PCS limb overhead at `G = 1`) or promotes base-`M31` leaves into full extension multiplications (`3,626.43` M31-eqs/lookup in legacy `A2+A7`; `971.43` in `E16-40a`, consuming `52.89%` of wall time).
+2. **QROM numerator explosion**: Splitting large lookup windows with independent per-instance `(beta_j, alpha_j)` challenges (`Regime 1`) inflates World B numerators to `10,905,108,480`, dropping `12-M31` Zero-PoW soundness to `113 bits < 128 bits`; per-layer sharing (`Regime 2`) still exceeds `10,485,600` (`123 bits`, requiring `k = 10` PoW).
+3. **Subtle algebraic soundness and completeness bugs**: `RmsNorm` `OUT_RADIX = 14` wraps `HALF_M31`; omitting the `+256` `E5-03` carry bias fails `591` of `49,152` `rsqrt_q` mantissas; summing `3 x 12b` blocks past `g = 512` wraps `M31`; checking only one split selector endpoint lets `NC-1342` half-mutants (`W1/W2`) or `Forge::deselect` (`W3`) pass; and aggregating split lookup totals by check name string drops cut-weight blocks (`F13`).
+4. **Serving-vs-prover divergence**: Surrogate integer provers that differ from the serving engine (`FlashProve v0.16.0` `UD-Q4_K_XL`) exhibit `6.81%–9.41%` greedy token mismatch.
+
+## Goals
+
+1. Guarantee `0.00%` serving-vs-prover token drift under `Exact-CQIS` (`0x01`/`0x02`) by executing identical deterministic integer operators (`W4A8`/`W8A8`/`W8A16` with offline SpinQuant/SmoothQuant channel equalization) in serving and proving, while isolating relaxed/retrained profiles (`Escape E4`, `Profile B Q36`, `Profile C`) behind `OPEN_ML_GATE` and distinct `ir_static_digest` values.
+2. Execute `Escapes E1..E4` without relaxing `HALF_M31 = 1,073,741,823` integer faithfulness: eliminate `100%` of `range:u1` lookups (`E1`), lock `RmsNorm OUT_RADIX = 13` + `+256` `E5-03` bias + `X2 == out_hi` + `0` `Compose`s (`E2`), deploy `128x` `j*` row winners + hoisted `RowOutput` + carried 2-limb `int24` residuals (`E3`), and provide separated dyadic un-padding (`E4`).
+3. Compress LogUp-GKR arithmetic to `169.50` (`339 / 2`) M31-equivalents per lookup (`21.39x` vs `A2+A7`, `5.73x` vs `E16-40a`) with `+0` interior PCS limbs (`G = inf`) via Stacked Virtual `BDT-GKR` (`k_skip = 3`).
+4. Hold full-model `Llama 3.1 8B` (`191,014..436,258`) and `Llama 4 Maverick` (`468,910`) inside the `GR-4` World B Zero-PoW cap (`520,191`, `>= 128.15 bits`) via `Q49-1r` pre-committed `mu_stack` and `Q51` point-claim multiplicity reduction (`99.8731%` cert cut, `TV = 0`).
+5. Eliminate all `NC-1342` (`W1/W2/W3`), `F13` cut-weight, and `E18-11` narrow-column bugs by construction.
+
+## Non-Goals
+
+1. Native IEEE-754 floating-point proving (`MXFP4`, `FP8 E4M3`, `BF16` Ziv single-rounding; specified in [RFC-0009](./RFC-0009-native-fp-ziv-single-rounding.md)).
+2. Retrained or relaxed semantic variants (`Profile B` `Q36` channel-split, `Profile C` `Base-2 Shift-Exp` / `RoundHalfUp`) inside default `Exact-CQIS`; they remain gated behind `OPEN_ML_GATE` and explicit model re-certification ([RFC-0014](./RFC-0014-model-certification-and-serving-bridge.md)).
+3. Unproved `Regime 4` (`Q47` parallel `max_r`) composition (excluded from Oboro's soundness TCB).
+4. GPU `acc96` / `4`-prod `u64` SASS kernel tuning for `BDT-GKR` (specified in [RFC-0010](./RFC-0010-gpu-prover-kernels-and-hbm-streaming.md)).
+
+## Proposed Design
+
+### 1. Whole-Model `Exact-CQIS` Waterfalls (`Escapes E1..E4`)
+
+#### 1.1 `Escape E1`: Algebraic Boolean Zerocheck (`-100%` `range:u1`)
+
+Every boolean witness `b in {0, 1}` (`Shout` one-hot limbs, tournament winners, sign flags, carry bits) is verified by folding the degree-2 identity `b * (b - 1) == 0 (mod p)` directly into the existing parallel gate sumcheck (`oboro_ir::{verify_boolean_slice, eval_boolean_zerocheck_poly}`): `0` extra sumcheck rounds, `0` multiplicity columns, eliminating `354,242,688` `range:u1` lookups at `T = 64` (`L3a`) and `7,682,197,504` (`11.16%` of all non-weight lookups) at `T = 1,024` (`L3b`).
+
+#### 1.2 `Escape E2`: `RmsNorm` Unique Optimum `OUT_RADIX = 13`, `+256` `E5-03` Bias, and `423 -> 0` `Compose`s
+
+Proving exact integer reciprocal-root scaling `P = X * g * J` over `M31` locks `OUT_RADIX = 13` (`oboro_ir::validate_rmsnorm_out_radix`):
+
+| `OUT_RADIX` | `carry_max = 3 * 2^{26 - r} - 2` | `range_15` (`< 32,768`) | `Z_k` Identity Span | `HALF_M31` (`1,073,741,823`) | Verdict |
+|---:|---:|:---:|---:|:---:|---|
+| `12` | `49,150` | FAIL (`>= 32,768`) | Over-split | PASS | Rejected (`range_15` carry overflow) |
+| **`13`** | **`24,574`** | **PASS** | **`469,778,431`** (`7 * 2^26 + 16,383`) | **PASS (`2.29x` headroom)** | **Unique verified optimum** |
+| `14` | `12,286` (base) / `34,815` (signed carry) | FAIL (`> 32,767`) | `1,644,185,599` (`49 * 2^25 + 18,431`) | FAIL (`+570.4M` wrap) | Constructively refuted (`nc6`) |
+
+Paired `Escape E2` invariants:
+- **`+256` `E5-03` carry bias**: Adding `+256` (`two56_mz_kz` on `c_gl, c_gh`) removes all `591` boundary carry-wrap failures (`401` on `gh` + `190` on `gl`), achieving `49,152 / 49,152` (`100%`) exhaustive `rsqrt_q` mantissa completeness.
+- **`X2 == out_hi` aliasing + virtual `twos` + `0` `Compose`s**: Aliasing `RmsNorm` high input byte `X2` directly to the carried residual `out_hi` saves `262,144` cells/token (`-794,624` total cells/token and `-798,720` lookups/token across `32` layers). Defining `twos = X2 + 256 * sigmaX` virtually saves committing `twos` (the narrower `X2 + 128 * sigmaX` is constructively refuted at `X_2 = 0, X_0 > 0`). All `423` intermediate `Compose` columns across the `32`-layer graph lower as virtual linear combinations (`423 -> 0` materialized `Compose`s).
+
+#### 1.3 `Escape E3`: `128x` `j*` Group Winners, Hoisted `RowOutput`, and Carried 2-Limb Residual
+
+1. **Row conversion & `SwiGLU` `gated_row` compression**: Replacing `128`-lane one-hot maximum indicators across `gated_row` and all `193` `RowConversion` modules with a `7`-bit `Sound Q43` group winner `j*` (`2 * D_max < p`) and hoisting shared `(digit/1, digit/0)` `RowOutput` tables eliminates `1,620,544` committed cells/token, `2,023,424` lookups/token, `225` auxiliary matmul contractions, and `257` redundant linear identities.
+2. **Carried 2-limb `int24` residual (`1.500x` cut)**: Carrying `(out/lo, out/hi)` (`u16 + 65,536 * s8` or `u8 + 256 * s16`) across segment boundaries instead of `3` byte columns saves `32 * 4,096 * T` committed cells on 8B (`8,388,608` at `T = 64`; `2,147,483,648` at `T = 16,384`), guarded against splice tampering by boundary stitch checks (`G4e`).
+3. **Hard ban on virtual `3 x 12b` summation past `g = 512`**: While a single `K <= 512` `12`-bit block clears `HALF_M31` (`4 * 512 * 4,095 * 128 = 1,073,479,680 <= 1,073,741,823`), summing `28` blocks (`d_ff = 14,336`) virtually inside one `M31` sumcheck hits `2,148,392,960 = p + 909,313` (silent modular wrap). All linear matmuls therefore remain on `8`-bit `Digit-RLC` ([RFC-0005](./RFC-0005-single-pass-weights-and-batch-regimes.md)).
+
+#### 1.4 `Escape E4`: Separated Exact Dyadic Un-Padding
+
+Isolated under a distinct `ir_static_digest` (`JoinedTailPlan` multi-slab binding):
+- `Llama 3.1 8B` FFN: `d_ff = 14,336 = 8,192 + 4,096 + 2,048` (`3` exact dyadic slabs), removing `12.50%` FFN zero-padding and cutting `Regime M-Cached` cells `8,858,370,048 -> 8,053,063,680` (`1.100x`).
+- `Llama 4 Maverick` residual: `d = 5,120 = 4,096 + 1,024` (`2` exact dyadic slabs), eliminating `37.50%` padding to `8,192`, while dense `f = 16,384` and expert `f_e = 8,192` are natively powers of two.
+
+### 2. `SiLU` / `SwiGLU` and `Softmax` Nonlinear Waterfalls
+
+- **`SiLU` / `SwiGLU`**: Input gate activations look up `silu_q` via `BDT-GKR` (`8` `ext12` `PSC(Y)` scalars per gate instance), multiply by the `up` projection inside `gated_row` using `Escape E3` `7`-bit `j*` dynamic scaling, and emit `Grouped4` `[u8, u8, u8, s8]` narrow digits directly into `down` (`0` materialized partial products; every shift `s <= 30`, blocking `2^31 == 1 mod p` quotient forgery).
+- **`Softmax`**: Within each `1024 x 1024` causal tile ([RFC-0007](./RFC-0007-long-context-attention-irope-and-dlsm-kv.md)), shifted scores `m_{h,i} - S_{h,i,j} >= 0` index `exp_q` via `BDT-GKR` (`6` `ext12` `PSC(Y)` scalars), accumulate `1,024`-key block sums `Z_{h,i}` with `block/total` carries (`NC-0505`), and prove reciprocal normalization using `rsqrt_q` / division range checks verified strictly below `HALF_M31`.
+
+### 3. Stacked Virtual `BDT-GKR` (`G = inf`, `k_skip = 3`), `Q49-1r`, `Q51`, `NC-1342`, `F13`, and `E18-11`
+
+1. **Stacked Virtual `BDT-GKR` (`ePrint 2025/1117`)**:
+   - Interior commitment stride `G = inf` (`+0` interior PCS limbs).
+   - Bottom `k_skip = 3` layers (`87.5%` of fraction-tree nodes) execute directly in base-`M31` arithmetic (`leaf_term_r0x4`, `leaf_gen`), avoiding extension-field promotion and lowering lookup cost to `169.50` (`339 / 2`) M31-equivalents/lookup (`21.39x` vs `A2+A7`, `5.73x` vs `E16-40a`).
+   - Sub-checks partition at `N_part <= 2^30 < p` using `B_c(N, B) = min(B, max(25, ceil(log2(max(N, 1))) - 2))` (packing `74,202,368` `range_8` checks into `3` instances under `4.0 MB`).
+2. **`Q49-1r` Pre-Committed `mu_stack` (`GR-4` World B `k = 0`)**:
+   - Every multiplicity column `mu_stack` and pushforward table `M_mpush` MUST be committed into `wit_root_phase2` and absorbed into `Transcript512` strictly **before** squeezing one epoch-shared `(beta, alpha, gamma)` (`ChallengePhase::Sz`, `grind_bits == 0`). Post-challenge `mu_stack` selection permits probability-`1` forgery (`10/10` on `F_5`, `28/28` on `F_7`, `88/88` on `F_11`).
+   - Enforces `GUARDRAIL-2` pole-free margin `|K \ Poles| > deg(N_j)` (`2^{372} >> 2^{18}` on `12-M31`; prevents `F_5` pole-exhaustion where `|F_5 \ {0,1,2}| = 2 = deg(N_0)`).
+   - Holds exact World B totals inside `520,191` (`191,014` 8B `s=7,c=1`; `264,742` 8B `s=7,c=2`; `422,436` `G_seg=2`; `436,258` 8B `B=64`; `468,910` Maverick `48L` `B <= 64`).
+3. **`Q51` Point-Claim Multiplicity Compression (`99.8731%` Cut, `TV = 0`)**:
+   - Truncated table prefixes evaluate in `O(log n)` via `eval_prefix_lt(t, r_x)` wrapped in `V_dot_L` quadratic blinding `(1 - i_v) * L + i_v * (1 - i_v) * r~_L` (`TV = 0` verified across `78,125` `F_5` tuples; omitting `V_dot_L` leaks linear functionals of secret multiplicities `mu` with `TV = 1`), compressing `80` packed `t = 16,385` `A9` certificates from `159,375,360 B` (`159.38 MB`) to `202,240 B` (`202.24 KB`).
+4. **`SelectedProduct` `NC-1342` Dual-Point Verification (`W1, W2, W3` Kills)**:
+   - Public selector MLE `sigma~(r)` evaluates in `O(sum_j 2^{|read_j|})` (`FIXED_ONE = 255` boolean-checked) and MUST be verified at **both** split endpoints `(orig_point, fin_point)` (`orig_claim_0` and `fin_claim_1`). Checking only a symmetric combination passes `Forge::deselect` (`W3`); checking only one endpoint passes asymmetric split-selector half-mutants `AsymOrigOnly` (`W1`) or `AsymFinOnly` (`W2`).
+5. **`F13` Cut-Weight Plan-ID Accounting**:
+   - Across split lookup sub-instances, `oboro-prover` and `oboro-verifier` aggregate lookup positions and `weight_elements_read` strictly by typed `CheckInstanceId(u64)` plan identifiers — NEVER by human-readable check name string — ensuring cut weight blocks cannot be silently dropped or double-counted.
+6. **`E18-11` Narrow Virtual Columns & `i128` Contraction Guard (`T72`)**:
+   - Virtual integer columns store `ColData::Narrow(Vec<i32>)` (`4 B` vs `32 B` = `8x` host RAM reduction), rejecting `None -> 0` silent coercion (`mutant I2`) and promoting `i64` accumulators to checked `i128` whenever static worst-case span reaches `2^63 - 1`.
+
+### 4. Normative Rust Interfaces (`crates/oboro-ir`, `crates/oboro-prover`, `crates/oboro-verifier`)
+
+Extends `v0.1.0` items in `crates/oboro-ir/src/{rmsnorm.rs, zerocheck.rs}`:
+
+```rust
+// crates/oboro-ir/src/bdt_gkr.rs (v0.4 target)
+use oboro_core::{Ext12M31, M31, Transcript512};
+use oboro_pcs::MaskLedger;
+use crate::digit_rlc::IrError;
+
+pub const BDT_GKR_K_SKIP: u8 = 3;                 // bottom 3 layers (87.5%) in base M31
+pub const BDT_GKR_MAX_PART_SIZE: usize = 1 << 30; // N_part <= 2^30 < p
+pub const SELECTED_PRODUCT_FIXED_ONE: u8 = 255;
+pub const RMSNORM_E5_03_CARRY_BIAS: i64 = 256;
+pub const MAX_REQUANT_SHIFT: u32 = 30;            // s >= 31 forbidden (2^31 == 1 mod p)
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct CheckInstanceId(pub u64);
+
+#[derive(Debug, Clone)]
+pub enum ColData {
+    /// `E18-11`: `4 B/elem` narrow virtual column (`8x` host RAM cut); never coerces `None -> 0`.
+    Narrow(Vec<i32>),
+    /// Full `M31` committed witness column.
+    BaseM31(Vec<M31>),
+}
+
+#[derive(Debug, Clone)]
+pub struct CutWeightTotals {
+    pub instance_id: CheckInstanceId,
+    pub total_positions: u64,
+    pub weight_elements_read: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct SelectedProductEndpointClaims {
+    pub orig_point: Vec<Ext12M31>,
+    pub orig_claim_0: Ext12M31,
+    pub fin_point: Vec<Ext12M31>,
+    pub fin_claim_1: Ext12M31,
+}
+
+#[derive(Debug, Clone)]
+pub struct BdtGkrProof {
+    pub instance_id: CheckInstanceId,
+    pub k_skip: u8,                      // MUST equal `BDT_GKR_K_SKIP` (3)
+    pub mu_stack_root: [u8; 64],         // absorbed BEFORE `(beta, alpha, gamma)` (`Q49-1r`)
+    pub q51_prefix_eval: Ext12M31,       // `V_dot_L`-blinded `eval_prefix_lt(t, r_x)`
+    pub endpoints: SelectedProductEndpointClaims,
+    pub sumcheck_polys: Vec<Vec<Ext12M31>>,
+    pub cut_totals: CutWeightTotals,
+}
+
+/// Evaluates truncated table prefix `eval_prefix_lt(t, r_x)` in `O(log n)` with `V_dot_L`
+/// quadratic blinding `(1 - i_v) * L + i_v * (1 - i_v) * r_L` (`Q51`, `TV = 0`).
+pub fn eval_q51_blinded_prefix_lt(
+    table_len: usize,
+    r_x: &[Ext12M31],
+    i_v: Ext12M31,
+    r_l_mask: Ext12M31,
+) -> Ext12M31;
+
+/// Verifies `Q49-1r` pre-committed `mu_stack`, `BDT-GKR` `k_skip = 3` fraction-tree sumchecks,
+/// BOTH `(orig_point, fin_point)` selector endpoints (`NC-1342` `W1/W2/W3`), and `F13` cut totals.
+pub fn verify_bdt_gkr_instance(
+    transcript: &mut Transcript512,
+    expected_instance_id: CheckInstanceId,
+    expected_weight_elements: u64,
+    proof: &BdtGkrProof,
+) -> Result<(), IrError>;
+
+/// Proves `BDT-GKR` instance with `MaskLedger` single-read `Stele-U(X) + PSC(Y)` blinding.
+pub fn prove_bdt_gkr_instance(
+    transcript: &mut Transcript512,
+    ledger: &mut MaskLedger,
+    epoch: u64,
+    instance_id: CheckInstanceId,
+    mu_stack: &[M31],
+    queries: &ColData,
+    table_len: usize,
+) -> Result<BdtGkrProof, IrError>;
+```
+
+## Alternatives Considered
+
+1. **Materialized interior LogUp-GKR layers (`G = 1`) or extension-promoted leaves (`E16-40a`)**: Rejected because `G = 1` adds `98.40%` PCS limb overhead and `E16-40a` costs `971.43` M31-eqs/lookup (`5.73x` slower than `BDT-GKR` `k_skip = 3` at `169.50` M31-eqs/lookup).
+2. **`Regime 1` (`A30` pure split) or `Regime 2` (`Q49-80r` per-layer) lookup challenges**: Rejected because both blow past `520,191` (`10.9B` and `> 10.5M`), failing `128-bit` World B Zero-PoW soundness.
+3. **`Regime 4` (`Q47` parallel `max_r`) composition**: Rejected because `max_r` parallel composition lacks an unconditional QROM proof (`FO-EXCL-5`).
+4. **`RmsNorm OUT_RADIX = 12` or `14`**: Rejected because `12` overflows `range_15` (`carry_max = 49,150 >= 32,768`) and `14` wraps `HALF_M31` (`Z_k = 1,644,185,599 > 1,073,741,823`).
+5. **Virtual summation of `3 x 12b` blocks across `d_ff = 14,336`**: Rejected because `28` blocks reach `2,148,392,960 = p + 909,313`, silently wrapping `M31`.
+6. **Single-endpoint or symmetric-combination selector checks in `SelectedProduct`**: Rejected because they fail to detect `W1` (`AsymOrigOnly`), `W2` (`AsymFinOnly`), and `W3` (`Forge::deselect`) mutants.
+7. **Unblinded `Q51` prefix claims (omitting `V_dot_L`)**: Rejected because revealing raw `eval_prefix_lt` leaks linear functionals of secret multiplicities `mu` (`TV = 1`).
+
+## Drawbacks
+
+1. **Pre-commitment memory synchronization (`Q49-1r`)**: Committing all sub-check `mu_stack` columns before squeezing `(beta, alpha, gamma)` requires completing witness-multiplicity histograms across the segment prior to starting the `BDT-GKR` phase.
+2. **Quantization engineering for `Exact-CQIS`**: Matching `0.00%` drift requires deploying the exact deterministic `CQIS` serving kernels (`W4A8`/`W8A8`/`W8A16` + SpinQuant/SmoothQuant); deployments tied to unmodified stock `FP8`/`BF16`/`MXFP4` serving must select `Profile Native-FP` ([RFC-0009](./RFC-0009-native-fp-ziv-single-rounding.md)).
+3. **Separate static digest for `Escape E4` dyadic FFN**: Because dyadic `14,336` un-padding changes `M_0^{reg}` tensor layout, checkpoints must be certified separately for padded vs dyadic profiles.
+
+## Migration / Rollout
+
+- **Phase 1 (`v0.2`–`v0.3` prerequisite)**: Complete `Transcript512` `Sz` pre-commit barriers, `MaskLedger`, `JointClaimBatch`, and tiled attention ([RFC-0002](./RFC-0002-field-tower-and-linear-transcript.md), [RFC-0005](./RFC-0005-single-pass-weights-and-batch-regimes.md), [RFC-0007](./RFC-0007-long-context-attention-irope-and-dlsm-kv.md)).
+- **Phase 2 (`v0.4`)**: Implement full `Exact-CQIS` layer IR (`RmsNorm` `OUT_RADIX = 13`, `SiLU`/`SwiGLU`, `Softmax`, `RowConversion`, 2-limb residual), Stacked Virtual `BDT-GKR` (`k_skip = 3`) CPU reference prover and weight-free `oboro-verifier` verifier, `Q51`, `NC-1342`, `F13`, and `E18-11`. Update `SPEC.md` once `oboro-verifier` executes full `BDT-GKR` verification.
+- **Phase 3 (`v1.0`)**: Connect `BDT-GKR` `k_skip = 3` and `leaf_term_r0x4` to `sm_90`/`sm_100` `acc96` GPU kernels ([RFC-0010](./RFC-0010-gpu-prover-kernels-and-hbm-streaming.md)).
+
+## Testing Strategy
+
+1. **Exhaustive & unit tests (`crates/oboro-ir`, `crates/oboro-verifier`)**:
+   - Exhaustive `49,152 / 49,152` `rsqrt_q` mantissa test verifying `OUT_RADIX = 13` + `+256` `E5-03` carry bias yields `0` wraps, while removing `+256` reproduces all `591` (`401 gh + 190 gl`) failures.
+   - `validate_rmsnorm_out_radix` tests confirming `13` passes (`24,574`, `469,778,431`), `12` fails `RmsNormCarryRangeOverflow`, and `14` fails `InvalidRmsNormOutRadix` (`1,644,185,599`).
+   - Requantization shift guard rejecting any `s >= 31` (`2^31 == 1 mod p`).
+   - `Q51` `V_dot_L` `TV = 0` simulator equivalence sweep across `78,125` `F_5` tuples and certificate-size check (`202,240 B` vs `159,375,360 B`).
+   - `E18-11` tests rejecting `None -> 0` coercion (`mutant I2`) and validating `i64 -> checked i128` promotion at `2^63`.
+2. **Mandatory constructive negative controls (`crates/oboro/tests/negative_controls.rs`, [RFC-0013](./RFC-0013-constructive-negative-control-harness.md))**:
+   - `nc6_rmsnorm_out_radix_14_carry_wrap_rejected`: rejects `OUT_RADIX = 14` wrap and `twos = X2 + 128 * sigmaX` at `X_2 = 0, X_0 > 0`.
+   - `nc13_nc1342_selected_product_w1_w2_w3_rejected`: constructs explicit `AsymOrigOnly` (`W1`), `AsymFinOnly` (`W2`), and `Forge::deselect` (`W3`) forged `.obp` proofs and asserts deterministic verifier rejection.
+   - `nc14_f13_cut_weight_drop_and_q49_post_challenge_mu_rejected`: drops a selected member on a cut weight column (`F13`) and mutates `mu_stack` post-challenge (`Q49-1r`), asserting deterministic rejection.
+3. **Differential ML parity tests**:
+   - Run full `Exact-CQIS` forward pass on `Llama 3.1 8B` and `Llama 4 Maverick` checkpoints against the reference integer serving engine ([RFC-0014](./RFC-0014-model-certification-and-serving-bridge.md)), asserting `0 / N` (`0.00%`) greedy token drift across `1,000+` prompts.
+
+## Open Questions
+
+- OPEN QUESTION (Owner: @AbdelStark, Target: v0.4 / RFC-0008): Should `oboro-ir` automatically split `BDT-GKR` `G_seg` across `2` segments (`422,436` World B numerator on 8B) whenever `T >= 16,384` to hold proof size `<= 4.0 MB`, or keep `G_seg = 1` default up to `T = 65,536`?
+- OPEN QUESTION (Owner: @AbdelStark, Target: Post-v1.0 / Research): Will `Profile B` (`Q36` channel-split) and `Profile C` (`Base-2 Shift-Exp` / `RoundHalfUp`) pass `OPEN_ML_GATE` perplexity benchmarks on `Llama 3.1 8B` and `Llama 4 Maverick` without fine-tuning, justifying a follow-on RFC?
+
+## References
+
+- [docs/spec/06-nonlinear-cqis-and-native-fp.md](../spec/06-nonlinear-cqis-and-native-fp.md) (§1–§2)
+- [docs/spec/03-pq-qrom-security-accounting.md](../spec/03-pq-qrom-security-accounting.md) (§2)
+- [docs/spec/07-gpu-prover-and-roofline-benchmarks.md](../spec/07-gpu-prover-and-roofline-benchmarks.md) (§2)
+- [RFC-0002: Field Tower and Linear Transcript](./RFC-0002-field-tower-and-linear-transcript.md)
+- [RFC-0005: Single-Pass Linear Weights and Batch Regimes](./RFC-0005-single-pass-weights-and-batch-regimes.md)
+- [RFC-0007: Long-Context Attention, iRoPE, and DLSM-KV](./RFC-0007-long-context-attention-irope-and-dlsm-kv.md)
+- [RFC-0013: Constructive Negative Control Harness](./RFC-0013-constructive-negative-control-harness.md)
+- [crates/oboro-ir/src/rmsnorm.rs](../../crates/oboro-ir/src/rmsnorm.rs)
+- [crates/oboro-ir/src/zerocheck.rs](../../crates/oboro-ir/src/zerocheck.rs)
+- `BDT-GKR` (`ePrint 2025/1117`)
