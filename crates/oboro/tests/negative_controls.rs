@@ -1155,3 +1155,63 @@ fn nc_1342_both_public_selector_points_and_values_are_required() {
         assert_eq!(check(&changed), Err(IrError::Nc1342SelectorMismatch));
     }
 }
+
+#[test]
+fn nc_g4e_public_residual_stitch_binds_every_source_row_and_its_context() {
+    use oboro::ir::cqis::{CarriedResidual2Limb, ResidualBoundary, ResidualPacking};
+    let packing = ResidualPacking::Low16High8;
+    let expected = ResidualBoundary {
+        model_manifest_digest: [10; 64],
+        lut_digest: [8; 64],
+        ir_static_digest: [1; 64],
+        session_id: [2; 32],
+        edge_id: [3; 32],
+        epoch: 4,
+        boundary_layer: 3,
+        first_token: 17,
+        tokens: 2,
+        width: 2,
+        packing,
+    };
+    let mut rows = [-1, 0, 1, 8_388_607].map(|v| packing.encode(v).unwrap());
+    let previous = expected.public_digest(&rows).unwrap();
+    assert!(expected.verify_input(&previous, &rows).is_ok());
+    for changed in [
+        ResidualBoundary {
+            model_manifest_digest: [7; 64],
+            ..expected
+        },
+        ResidualBoundary {
+            lut_digest: [7; 64],
+            ..expected
+        },
+    ] {
+        assert!(changed.verify_input(&previous, &rows).is_err());
+    }
+    let other = ResidualBoundary {
+        boundary_layer: 4,
+        ..expected
+    };
+    assert!(other.verify_input(&previous, &rows).is_err());
+    rows.swap(1, 2);
+    assert!(expected.verify_input(&previous, &rows).is_err());
+    rows.swap(1, 2);
+    rows[0] = CarriedResidual2Limb::Low8High16 { low: 255, high: -1 };
+    assert!(expected.verify_input(&previous, &rows).is_err());
+    assert!(ResidualBoundary {
+        first_token: u32::MAX,
+        ..expected
+    }
+    .public_digest(&rows)
+    .is_err());
+}
+
+#[test]
+fn nc_e503_biased_reciprocal_root_carry_is_checked_in_the_integer_equations() {
+    use oboro::ir::rmsnorm::rsqrt::RsqrtCarryWitness;
+    let mut witness = RsqrtCarryWitness::for_mantissa(16_384).unwrap();
+    assert_eq!(witness.lower_carries[2], 193);
+    assert!(witness.verify(16_384).is_ok());
+    witness.lower_carries[2] = 0;
+    assert!(witness.verify(16_384).is_err());
+}

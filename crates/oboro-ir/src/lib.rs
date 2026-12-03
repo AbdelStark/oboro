@@ -7,6 +7,7 @@
 pub mod attention;
 pub mod bdt_gkr;
 pub mod blueprint;
+pub mod cqis;
 pub mod digit_rlc;
 pub mod gather;
 pub mod grouped_digits;

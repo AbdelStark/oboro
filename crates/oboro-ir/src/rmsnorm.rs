@@ -4,6 +4,8 @@
 //! `Z_k = 469,778,431 <= HALF_M31 = 1,073,741,823`), whereas `OUT_RADIX = 14` overflows `HALF_M31`
 //! (`Z_k = 1,644,185,599 > 1,073,741,823`) and `OUT_RADIX <= 12` overflows `u15` carry range.
 
+pub mod rsqrt;
+
 use oboro_core::{check_integer_span, HALF_M31};
 
 use crate::digit_rlc::IrError;

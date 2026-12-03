@@ -7,6 +7,7 @@ use crate::IrError;
 use oboro_core::{RegimeFlags, WireLimits};
 use std::collections::BTreeSet;
 
+pub mod dyadic;
 mod llama3;
 
 pub const UNIFORM_M0_BITS: u8 = 18;

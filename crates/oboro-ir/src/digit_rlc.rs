@@ -80,6 +80,9 @@ pub enum IrError {
     },
     Nc1342SelectorMismatch,
     F13CutWeightAccountMismatch,
+    InvalidCqis {
+        reason: &'static str,
+    },
     NonCausalAttainedMax {
         query_i: usize,
         j_star: usize,
@@ -141,6 +144,7 @@ impl fmt::Display for IrError {
             Self::InvalidLookup { reason } => write!(f, "invalid public lookup: {reason}"),
             Self::Nc1342SelectorMismatch => f.write_str("public selector endpoint mismatch"),
             Self::F13CutWeightAccountMismatch => f.write_str("cut-weight accounting differs from the registered plan"),
+            Self::InvalidCqis { reason } => write!(f, "invalid Exact-CQIS input: {reason}"),
             Self::InvalidAttentionRow => f.write_str("invalid attention row geometry"),
             Self::AttentionScoreOutOfRange => f.write_str("attention score outside the declared interval"),
             Self::InvalidAttentionPartition => f.write_str("invalid attention probability, block sum or partition"),
@@ -173,6 +177,7 @@ impl OboroErrorCode for IrError {
             Self::InvalidLookup { .. } => ErrorCode::IR_023,
             Self::Nc1342SelectorMismatch => ErrorCode::IR_008,
             Self::F13CutWeightAccountMismatch => ErrorCode::IR_009,
+            Self::InvalidCqis { .. } => ErrorCode::IR_024,
             Self::InvalidAttentionRow => ErrorCode::IR_020,
             Self::AttentionScoreOutOfRange => ErrorCode::IR_021,
             Self::InvalidAttentionPartition => ErrorCode::IR_022,

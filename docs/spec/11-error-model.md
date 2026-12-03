@@ -99,6 +99,7 @@ Each row specifies the assigned suffixes for one namespace. Combine the prefix, 
 | OBR-IR | 018..019 | 1 | No | Invalid checked-row gather or output-head geometry |
 | OBR-IR | 020..022 | 1 | No | Invalid attention row, score interval or partition evidence |
 | OBR-IR | 023 | 1 | No | Invalid public range lookup inputs or domain |
+| OBR-IR | 024 | 1 | No | Invalid public Exact-CQIS operator input or static domain |
 | OBR-MOE | 001..016 | 1 | No | Tie-break, sparse tree, pushforward, cross-chunk pair, KV alignment, winner range, router attainment, lookup pole, clamped logit domain, router table or scale, pushforward geometry, routed expert source membership, public expert selector, vocabulary selector, token outside vocabulary, vocabulary lookup pole |
 | OBR-MOE | 017 | 1 | No | Invalid sub-vocabulary argmax fold or tournament |
 | OBR-MOE | 018..020 | 1 | No | Invalid attention tile or head mapping, noncanonical value limb, or inconsistent probability or projection claim |
