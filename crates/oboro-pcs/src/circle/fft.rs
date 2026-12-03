@@ -74,6 +74,17 @@ impl CircleFftPlan {
         self.twiddles.len() + 1
     }
 
+    /// Canonical forward butterfly factors. The stage of width `2*h`
+    /// uses entries `h-1..2*h-1` in standard coset order.
+    pub fn forward_twiddles(&self) -> &[M31] {
+        &self.twiddles
+    }
+
+    /// Multiplicative inverses in the same order as [`Self::forward_twiddles`].
+    pub fn inverse_twiddles(&self) -> &[M31] {
+        &self.inverse_twiddles
+    }
+
     /// Evaluate a base-field coefficient row, zero-padding it to the full domain.
     pub fn forward_eval_m31(
         &self,

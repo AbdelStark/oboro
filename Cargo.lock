@@ -35,6 +35,7 @@ version = "0.1.0"
 dependencies = [
  "oboro-core",
  "oboro-cuda-sys",
+ "oboro-pcs",
 ]
 
 [[package]]

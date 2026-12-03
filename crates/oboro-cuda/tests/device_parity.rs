@@ -181,3 +181,21 @@ fn h100_kernel_parity() {
     check_cap(&gpu);
     check_dot(&gpu);
 }
+
+#[path = "device_parity/circle_merkle.rs"]
+mod circle_merkle;
+
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires a compiled sm_90a device image and an H100 at ordinal zero"]
+fn h100_circle_and_merkle_parity() {
+    let gpu = oboro_cuda::CudaKernelBackend::open(0)
+        .expect("an H100 and verified device image are required");
+    assert_eq!(gpu.sm(), 90);
+    assert!(
+        gpu.name().contains("H100"),
+        "expected an H100, driver reports {}",
+        gpu.name()
+    );
+    circle_merkle::check_hopper(&gpu);
+}

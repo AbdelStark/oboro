@@ -1,9 +1,10 @@
 //! Safe synchronous dispatch to an authenticated device image.
 
 use crate::gemv_tc::{check_dot_lengths, check_shape, reserved_vec};
-use crate::{CudaError, GpuKernelBackend};
+use crate::{circle_merkle, CudaError, FftDirection, GpuKernelBackend};
 use oboro_core::{Ext12M31, Ext16M31, ExtensionField, Redacted, M31, M31_PRIME};
 use oboro_cuda_sys::{CudaDevice, DeviceError};
+use oboro_pcs::circle::CircleFftPlan;
 
 /// An opened CUDA device capable of running the embedded kernel image.
 /// Construction fails when the driver, device architecture or image is unavailable.
@@ -93,19 +94,96 @@ impl GpuKernelBackend for CudaKernelBackend {
         )
     }
 
+    fn circle_fft_batch_m31(
+        &self,
+        rows: &mut [M31],
+        row_len: usize,
+        direction: FftDirection,
+    ) -> Result<(), CudaError> {
+        let log = circle_merkle::circle_log(rows.len(), row_len)?;
+        self.device
+            .check_circle_len(rows.len(), row_len)
+            .map_err(device_error)?;
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let plan = CircleFftPlan::new(log).map_err(circle_merkle::circle_error)?;
+        let twiddles = match direction {
+            FftDirection::Forward => plan.forward_twiddles(),
+            FftDirection::Inverse => plan.inverse_twiddles(),
+        };
+        let mut table = reserved_vec(twiddles.len())?;
+        table.extend(twiddles.iter().map(|t| t.value()));
+        let mut words = canonical_words(rows)?;
+        self.device
+            .circle_fft(
+                words.expose_secret_mut(),
+                row_len,
+                direction == FftDirection::Inverse,
+                &table,
+            )
+            .map_err(device_error)?;
+        if words.expose_secret().iter().any(|&v| v >= M31_PRIME) {
+            return Err(CudaError::KernelLaunchFailed {
+                reason: "noncanonical Circle FFT output",
+            });
+        }
+        for (out, &v) in rows.iter_mut().zip(words.expose_secret()) {
+            *out = M31::new(v);
+        }
+        Ok(())
+    }
+
+    fn sha512_merkle_layer(
+        &self,
+        children: &[[u8; 64]],
+        out: &mut [[u8; 64]],
+    ) -> Result<(), CudaError> {
+        circle_merkle::check_parents(children.len(), out.len())?;
+        self.device
+            .sha512_parents(children, out)
+            .map_err(device_error)
+    }
+
+    fn sha512_salted_leaves(
+        &self,
+        source_id: u32,
+        active_rows: u32,
+        first_col: u64,
+        columns: &[M31],
+        salts: &[[u8; 64]],
+        out: &mut [[u8; 64]],
+    ) -> Result<(), CudaError> {
+        circle_merkle::check_leaves(
+            active_rows,
+            first_col,
+            columns.len(),
+            salts.len(),
+            out.len(),
+        )?;
+        self.device
+            .check_leaf_shape(active_rows, first_col, columns.len(), out.len())
+            .map_err(device_error)?;
+        let words = canonical_words(columns)?;
+        self.device
+            .sha512_leaves(
+                source_id,
+                active_rows,
+                first_col,
+                words.expose_secret(),
+                salts,
+                out,
+            )
+            .map_err(device_error)
+    }
+
     fn try_lazy_dot_m31(&self, a: &[M31], b: &[M31]) -> Result<M31, CudaError> {
         check_dot_lengths(a.len(), b.len())?;
         // Apply the selected GPU's actual three-buffer limit before copying
         // either input into host staging memory.
         self.device.check_dot_len(a.len()).map_err(device_error)?;
-        let coordinates = |values: &[M31]| -> Result<_, CudaError> {
-            let mut out = Redacted::new(reserved_vec(values.len())?);
-            out.expose_secret_mut()
-                .extend(values.iter().map(|&v| v.value()));
-            Ok(out)
-        };
-        let lhs = coordinates(a)?;
-        let rhs = coordinates(b)?;
+        let lhs = canonical_words(a)?;
+        let rhs = canonical_words(b)?;
         let value = self
             .device
             .dot_m31(lhs.expose_secret(), rhs.expose_secret())
@@ -119,6 +197,13 @@ impl GpuKernelBackend for CudaKernelBackend {
         self.try_lazy_dot_m31(a, b)
             .expect("CUDA dot failed; use try_lazy_dot_m31 to handle device errors")
     }
+}
+
+fn canonical_words(values: &[M31]) -> Result<Redacted<Vec<u32>>, CudaError> {
+    let mut out = Redacted::new(reserved_vec(values.len())?);
+    out.expose_secret_mut()
+        .extend(values.iter().map(|v| v.value()));
+    Ok(out)
 }
 
 fn device_error(e: DeviceError) -> CudaError {

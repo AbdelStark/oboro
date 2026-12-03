@@ -48,7 +48,7 @@ Each row lists the crate's direct dependencies. The nine domain crates use four 
 | `oboro-ir` | `oboro-core` | [Model blueprints, operator relations and exact arithmetic checks](crates/oboro-ir/src/lib.rs) |
 | `oboro-moe` | `oboro-core` | [Router, lookup, attention and KV geometry](crates/oboro-moe/src/lib.rs) |
 | `oboro-cuda-sys` | `oboro-core` | [Checked CUDA driver and embedded Hopper image](crates/oboro-cuda-sys/src/lib.rs) |
-| `oboro-cuda` | `oboro-core`, optional `oboro-cuda-sys` | [CPU references, Hopper arithmetic and analytical rooflines](crates/oboro-cuda/src/lib.rs) |
+| `oboro-cuda` | `oboro-core`, `oboro-pcs`, optional `oboro-cuda-sys` | [CPU references, Hopper arithmetic and analytical rooflines](crates/oboro-cuda/src/lib.rs) |
 | `oboro-prover` | `oboro-core`, `oboro-pcs`, `oboro-ir`, `oboro-moe`, `oboro-cuda`, `oboro-zeroize`, Linux/macOS `oboro-file-lock` | [Commitment, capture and proving](crates/oboro-prover/src/lib.rs) |
 | `oboro-verifier` | `oboro-core`, `oboro-pcs` | [Stateless proof replay and verification policy](crates/oboro-verifier/src/lib.rs) |
 | `oboro` | `oboro-core`, `oboro-pcs`, `oboro-ir`, `oboro-moe`, `oboro-verifier`, plus `oboro-prover` and `oboro-cuda` with `proving` | [Public SDK and cross-crate integration](crates/oboro/src/lib.rs) |

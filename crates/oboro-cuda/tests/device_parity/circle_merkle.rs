@@ -1,0 +1,220 @@
+//! The scalar checks construct the VZP preimage and evaluate the Circle basis
+//! directly. Device differentials additionally cover full-size batches and trees.
+use oboro_core::{sha512, M31, M31_PRIME};
+use oboro_cuda::{CpuReferenceGpuBackend, CudaError, FftDirection, GpuKernelBackend};
+use oboro_pcs::circle::{eval_circle_coeff_row, CirclePoint};
+
+fn words(n: usize, seed: u32) -> Vec<M31> {
+    let mut x = seed;
+    (0..n)
+        .map(|i| {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            match i % 31 {
+                0 => M31::ZERO,
+                1 => M31::new(M31_PRIME - 1),
+                _ => M31::new(x),
+            }
+        })
+        .collect()
+}
+
+// Deterministic public test data only. Bind high and low index bits in the salt.
+fn salts(n: usize) -> Vec<[u8; 64]> {
+    (0..n)
+        .map(|i| {
+            let mut salt = core::array::from_fn(|b| (b * 37 + 11) as u8);
+            salt[..8].copy_from_slice(&(i as u64).to_le_bytes());
+            salt[56..].copy_from_slice(&(!(i as u64)).to_be_bytes());
+            salt
+        })
+        .collect()
+}
+
+fn vzp_reference(source: u32, index: u64, salt: &[u8; 64], cells: &[M31]) -> [u8; 64] {
+    let mut bytes = vec![0; 128];
+    bytes[..10].copy_from_slice(b"OBORO-VZP1");
+    bytes[10..14].copy_from_slice(&source.to_le_bytes());
+    bytes[14..18].copy_from_slice(&(cells.len() as u32).to_le_bytes());
+    bytes[18..26].copy_from_slice(&index.to_le_bytes());
+    bytes[26..90].copy_from_slice(salt);
+    for cell in cells {
+        bytes.extend_from_slice(&cell.value().to_le_bytes());
+    }
+    sha512(&bytes)
+}
+
+fn parent_reference(left: &[u8; 64], right: &[u8; 64]) -> [u8; 64] {
+    let mut bytes = [0; 129];
+    bytes[0] = 1;
+    bytes[1..65].copy_from_slice(left);
+    bytes[65..].copy_from_slice(right);
+    sha512(&bytes)
+}
+
+fn check_small_circle(backend: &impl GpuKernelBackend) {
+    for log in 1..=5 {
+        let n = 1 << log;
+        let points = CirclePoint::standard_coset_domain(log).unwrap();
+        let coeffs = words(3 * n, 0x4051_2378);
+        let evals: Vec<_> = coeffs
+            .chunks_exact(n)
+            .flat_map(|row| {
+                points
+                    .iter()
+                    .map(move |&p| eval_circle_coeff_row(row, log, p))
+            })
+            .collect();
+        let mut forward = coeffs.clone();
+        let mut inverse = evals.clone();
+        backend
+            .circle_fft_batch_m31(&mut forward, n, FftDirection::Forward)
+            .unwrap();
+        backend
+            .circle_fft_batch_m31(&mut inverse, n, FftDirection::Inverse)
+            .unwrap();
+        assert_eq!(forward, evals);
+        assert_eq!(inverse, coeffs);
+    }
+}
+
+fn check_small_sha(backend: &impl GpuKernelBackend) {
+    let source = 0x890a_cedf;
+    let offset = u64::MAX - 34;
+    let mut salt = salts(35);
+    // Duplicate the first salt and change only its last byte.
+    salt[1] = salt[0];
+    salt[1][63] ^= 1;
+    for rows in [0, 1, 27, 28, 31, 32, 33, 59, 60, 64, 65] {
+        let cells = words(rows * 35, 0x6868_1234);
+        let expected: Vec<_> = salt
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                vzp_reference(
+                    source,
+                    offset + i as u64,
+                    s,
+                    &cells[i * rows..(i + 1) * rows],
+                )
+            })
+            .collect();
+        let mut hashes = vec![[0; 64]; 35];
+        backend
+            .sha512_salted_leaves(source, rows as u32, offset, &cells, &salt, &mut hashes)
+            .unwrap();
+        assert_eq!(hashes, expected);
+    }
+    let mut parent = [[0; 64]; 17];
+    backend
+        .sha512_merkle_layer(&salt[..34], &mut parent)
+        .unwrap();
+    for (pair, result) in salt.chunks_exact(2).zip(parent) {
+        assert_eq!(result, parent_reference(&pair[0], &pair[1]));
+    }
+    backend
+        .sha512_salted_leaves(source, 0, u64::MAX, &[], &salt[..1], &mut parent[..1])
+        .unwrap();
+    assert_eq!(parent[0], vzp_reference(source, u64::MAX, &salt[0], &[]));
+}
+
+fn check_shapes(backend: &impl GpuKernelBackend) {
+    let mut x = [M31::ONE; 8];
+    let mut out = [[0x55; 64]; 2];
+    for width in [0, 1, 3, 16, 1 << 24, usize::MAX] {
+        assert!(matches!(
+            backend.circle_fft_batch_m31(&mut x, width, FftDirection::Forward),
+            Err(CudaError::InvalidKernelShape { .. })
+        ));
+        assert_eq!(x, [M31::ONE; 8]);
+    }
+    backend
+        .circle_fft_batch_m31(&mut [], 1 << 23, FftDirection::Inverse)
+        .unwrap();
+    backend.sha512_merkle_layer(&[], &mut []).unwrap();
+    backend
+        .sha512_salted_leaves(0, 0, u64::MAX, &[], &[], &mut [])
+        .unwrap();
+    assert!(backend
+        .sha512_merkle_layer(&[[1; 64]; 3], &mut out)
+        .is_err());
+    let salt = [[36; 64]; 2];
+    assert!(backend
+        .sha512_salted_leaves(3, 1, u64::MAX, &x[..2], &salt, &mut out)
+        .is_err());
+    assert!(backend
+        .sha512_salted_leaves(3, 2, 0, &x[..3], &salt, &mut out)
+        .is_err());
+    assert!(backend
+        .sha512_salted_leaves(3, 2, 0, &x[..4], &salt[..1], &mut out)
+        .is_err());
+    assert_eq!(out, [[0x55; 64]; 2]);
+}
+
+#[test]
+fn scalar_batch_matches_direct_circle_basis_and_vzp_preimages() {
+    let cpu = CpuReferenceGpuBackend;
+    check_small_circle(&cpu);
+    check_small_sha(&cpu);
+    check_shapes(&cpu);
+}
+
+#[cfg(feature = "cuda")]
+pub(super) fn check_hopper(device: &oboro_cuda::CudaKernelBackend) {
+    check_shapes(device);
+    check_small_circle(device);
+    check_small_sha(device);
+
+    for log in 1..=20 {
+        let n = 1 << log;
+        // The global path and the last shared-memory stage both get multiple rows.
+        let batch = if log <= 14 { 3 } else { 1 };
+        for direction in [FftDirection::Forward, FftDirection::Inverse] {
+            let seed = if direction == FftDirection::Forward {
+                0xca96_fad4
+            } else {
+                0x2d05_1987
+            };
+            let mut reference = words(n * batch, seed);
+            let mut actual = reference.clone();
+            CpuReferenceGpuBackend
+                .circle_fft_batch_m31(&mut reference, n, direction)
+                .unwrap();
+            device
+                .circle_fft_batch_m31(&mut actual, n, direction)
+                .unwrap();
+            let mismatch = actual.iter().zip(&reference).position(|(a, b)| a != b);
+            assert_eq!(mismatch, None, "Circle {direction:?}, log N = {log}");
+        }
+    }
+
+    // Every level's first node is the root of the prefix tree of that depth:
+    // this covers all depths 1..=18 while hashing the full leaf batch only once.
+    let count = 1 << 18;
+    let rows = 3;
+    let cells = words(count * rows, 0xd5a3_2fb7);
+    let salt = salts(count);
+    let first = 0x1_0000_1234;
+    let mut reference = vec![[0; 64]; count];
+    let mut actual = vec![[0; 64]; count];
+    CpuReferenceGpuBackend
+        .sha512_salted_leaves(3, rows as u32, first, &cells, &salt, &mut reference)
+        .unwrap();
+    device
+        .sha512_salted_leaves(3, rows as u32, first, &cells, &salt, &mut actual)
+        .unwrap();
+    assert!(actual == reference, "VZP leaf mismatch");
+    for depth in 1..=18 {
+        let mut next = vec![[0; 64]; actual.len() / 2];
+        device.sha512_merkle_layer(&actual, &mut next).unwrap();
+        actual = next;
+        let mut next = vec![[0; 64]; reference.len() / 2];
+        CpuReferenceGpuBackend
+            .sha512_merkle_layer(&reference, &mut next)
+            .unwrap();
+        reference = next;
+        assert_eq!(actual[0], reference[0], "prefix tree root at depth {depth}");
+        assert!(actual == reference, "Merkle node mismatch at depth {depth}");
+    }
+}
