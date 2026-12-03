@@ -3,7 +3,10 @@
 #![forbid(unsafe_code)]
 
 mod statement_json;
-pub use statement_json::{parse_public_matrix_anchor_json, MAX_STATEMENT_JSON_BYTES};
+pub use statement_json::{
+    bind_public_matrix_anchor, encode_public_matrix_statement_json,
+    parse_public_matrix_anchor_json, MAX_STATEMENT_JSON_BYTES,
+};
 
 mod thresholds;
 use thresholds::max_error_for_bits;

@@ -10,6 +10,7 @@ use oboro_zeroize::zeroize_with;
 
 mod exact;
 pub mod native;
+pub mod obtr;
 pub use exact::ExactRequestTrace;
 pub use native::{NativeOperand, NativeProjection, NativeRequestTrace};
 

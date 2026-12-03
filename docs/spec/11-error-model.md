@@ -62,7 +62,7 @@ pub enum OboroError {
 
 ## 3. Machine Error Code Registry
 
-Each subsystem owns a contiguous numeric block (`1000`..`11099`) and string prefix:
+Each subsystem owns a contiguous numeric block (`1000`..`13099`) and string prefix:
 
 | Prefix | Numeric Range | Crate / Subsystem | Default CLI Exit Code |
 | :--- | :--- | :--- | :--- |
@@ -78,6 +78,7 @@ Each subsystem owns a contiguous numeric block (`1000`..`11099`) and string pref
 | `OBR-VRFY-` | `10000..10099` | `oboro-verifier` (protocol & opening checks) | `1` (`EX_CRYPTO_REJECT`) |
 | `OBR-EPCH-` | `11000..11099` | `oboro-prover::EpochStore` (`OBR-EPCH-001..099`, persistence/rollback/depletion) | `1` (rollback), `4` (I/O), or `5` (budget) |
 | `OBR-CLI-` | `12000..12099` | `oboro-cli` argument validation | `2` (usage) |
+| `OBR-FFI-` | `13000..13099` | `oboro-bridge-ffi` host boundary | `2`, `5` or `6` |
 
 ### 3.1 Assigned codes
 
@@ -125,6 +126,10 @@ Each row specifies the assigned suffixes for one namespace. Combine the prefix, 
 | OBR-EPCH | 002 | 1 | No | Epoch rollback detected |
 | OBR-EPCH | 003 | 5 | No | Certified model lifetime exhausted |
 | OBR-CLI | 001 | 2 | No | Invalid arguments or a command unavailable in this build |
+| OBR-FFI | 001..003 | 2 | No | Invalid ABI argument, unknown session handle, invalid session state |
+| OBR-FFI | 004 | 5 | Yes | Caller output buffer too small |
+| OBR-FFI | 005 | 6 | No | Contained boundary panic or internal failure |
+| OBR-FFI | 006 | 5 | Yes | Session resource limit |
 
 The entire `OBR-EPCH-001..099` range (`11001..11099`) is reserved for epoch management. The table includes assignments for future verifier, GPU and serving errors so later implementations retain the specified codes. Epoch rollback uses the cryptographic rejection exit specified in RFC-0011 §4.
 
@@ -175,6 +180,9 @@ The entire `OBR-EPCH-001..099` range (`11001..11099`) is reserved for epoch mana
 | OS CSPRNG failure (`[v0.2]`) | `OBR-PRVR-001` | `ProverError::EntropyFailure` | No | Abort immediately; never fall back to a static or weak seed. | `4` |
 | `M_0^{reg}` epoch budget depleted (`epoch >= epochs_p`) or `EpochStore` rollback (`RISK-6`) | `OBR-EPCH-001` / `002` | `EpochStoreError::{EpochBudgetDepleted, RollbackDetected}` `[v1.0]` | Rotate / Halt | On `EpochBudgetDepleted`, rotate fresh `M_0^{(k+1)}` via `P = 64` cross-commitment equivalence. On `RollbackDetected`, halt node and require operator re-certification (prevents `TV = 1` mask reuse). | `5` / `1` |
 | Captured projection differs from authorized inputs, profile, logits or served greedy output | `OBR-PRVR-004` | `ProverError::ServingDriftDetected` | No | Reject the capture before proving or publishing output. Diagnostics omit the differing position and values. | `1` |
+| C caller supplies invalid arguments, a stale handle or an out-of-order operation | `OBR-FFI-001..003` | Optional host ABI | No | Check the C header and session lifetime. | `2` |
+| C artifact buffer or live-session capacity exhausted | `OBR-FFI-004`, `OBR-FFI-006` | Optional host ABI | Yes | Allocate the reported size or release another session before retry. | `5` |
+| ABI contains a Rust panic or detects internal failure | `OBR-FFI-005` | Optional host ABI | No | Treat the call as failed. | `6` |
 | Host shard I/O, observed file change or SHA-512 checksum mismatch | `OBR-PRVR-002` | `certify::ShardError` | Retry / re-sync | Reopen the authorized file and verify the full expected byte range. | `4` |
 | Unsupported or malformed checkpoint, or missing requested tensor | `OBR-PRVR-006` | `certify::ShardError` | No | Check the file format, dtype, shape, offsets and requested tensor. | `1` |
 | Insufficient checkpoint-reader budget | `OBR-PRVR-007` | `certify::ShardError` | Config | Increase the explicit host workspace budget. | `5` |

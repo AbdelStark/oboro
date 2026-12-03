@@ -240,6 +240,14 @@ registry! {
     CLI (12000) {
         CLI_001: "001", 2, false;
     }
+    FFI (13000) {
+        FFI_001: "001", 2, false;
+        FFI_002: "002", 2, false;
+        FFI_003: "003", 2, false;
+        FFI_004: "004", 5, true;
+        FFI_005: "005", 6, false;
+        FFI_006: "006", 5, true;
+    }
 }
 
 impl OboroErrorCode for SpanError {
