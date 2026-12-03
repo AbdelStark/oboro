@@ -166,6 +166,10 @@ registry! {
         MOE_006: "006", 1, false;
         MOE_007: "007", 1, false;
         MOE_008: "008", 1, false;
+        MOE_009: "009", 1, false;
+        MOE_010: "010", 1, false;
+        MOE_011: "011", 1, false;
+        MOE_012: "012", 1, false;
     }
     CUDA (8000) {
         CUDA_001: "001", 5, false;

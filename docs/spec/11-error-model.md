@@ -96,7 +96,7 @@ Each row specifies the assigned suffixes for one namespace. Combine the prefix, 
 | OBR-IR | 011 | 5 | No | Static Ziv fallback budget |
 | OBR-IR | 012..016 | 1 | No | Digit range, decomposition, contraction span, batch geometry, attained maximum |
 | OBR-IR | 017 | 1 | No | Invalid weight-source layout or storage regime |
-| OBR-MOE | 001..008 | 1 | No | Tie-break, sparse tree, pushforward, cross-chunk pair, KV alignment, winner range, router attainment, lookup pole |
+| OBR-MOE | 001..012 | 1 | No | Tie-break, sparse tree, pushforward, cross-chunk pair, KV alignment, winner range, router attainment, lookup pole, clamped logit domain, router table or scale, pushforward geometry, routed expert source membership |
 | OBR-CUDA | 001..002 | 5 | No | INT32 reduction limit, HBM budget |
 | OBR-CUDA | 003..005 | 6 | Yes | Device unavailable, kernel launch, DMA failure |
 | OBR-CUDA | 006 | 6 | No | GEMV dimensions |

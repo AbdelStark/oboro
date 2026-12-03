@@ -5,7 +5,9 @@
 #![forbid(unsafe_code)]
 
 pub mod crossover;
+pub mod expert_roots;
 pub mod irope;
+pub mod pushforward;
 pub mod router;
 
 pub use crossover::{
@@ -13,12 +15,14 @@ pub use crossover::{
     verify_weighted_logup_star_pushforward, LookupRegime, MoePcsProfile,
     LLAMA3_8B_VOCAB_SHOUT_MAX_T, MAVERICK_MOE_SHOUT_MAX_T, MAVERICK_VOCAB_SHOUT_MAX_T,
 };
+pub use expert_roots::{ExpertRoot, ExpertWeightRoots, RegisteredExpertLayer};
 pub use irope::{
     compute_nope_chunk_temperature, plan_maverick_attention_tiles, validate_irope_pair,
     validate_kv_block_alignment, MaverickTilePlan, CAUSAL_TILE_DIM, IROPE_CHUNK_SIZE,
     KV_BLOCK_ALIGNMENT,
 };
+pub use pushforward::PublicExpertPushforward;
 pub use router::{
     clamp_router_logit_monotone, select_top1_expert_lowest_tiebreak, verify_top1_router_tiebreak,
-    MoeError, NUM_MAVERICK_EXPERTS, ROUTER_TIE_MAX,
+    CheckedRouterGate, MoeError, RouterSigmoidTable, NUM_MAVERICK_EXPERTS, ROUTER_TIE_MAX,
 };
