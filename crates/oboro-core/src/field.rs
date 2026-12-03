@@ -22,9 +22,25 @@ pub const HALF_M31: i64 = (1i64 << 30) - 1;
 /// Multiplicative inverse of `3` modulo `2^31 - 1`: `(2p + 1) / 3 = 1,431,655,765`.
 pub const INV3_M31: u32 = 1_431_655_765;
 
+mod sealed {
+    pub trait ChallengeField {}
+    impl ChallengeField for super::Ext12M31 {}
+    impl ChallengeField for super::Ext16M31 {}
+}
+
 /// Arithmetic and canonical encoding shared by the two Fiat–Shamir challenge fields.
+///
+/// Sealed to the two specified extension degrees so generic transcript sampling
+/// cannot be instantiated with a lower-security field.
+///
+/// ```compile_fail
+/// use oboro_core::{ExtensionField, QM31};
+/// fn challenge_field<F: ExtensionField>() {}
+/// challenge_field::<QM31>();
+/// ```
 pub trait ExtensionField:
-    Copy
+    sealed::ChallengeField
+    + Copy
     + Eq
     + Default
     + fmt::Debug

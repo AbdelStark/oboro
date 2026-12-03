@@ -1,4 +1,6 @@
-use oboro::core::sha512;
+use oboro::core::{sha512, TranscriptError};
+use oboro::pcs::UdrError;
+use oboro::ProverError;
 use oboro::{
     commit_model_cached, prove_single_pass, verify_obp_bytes, ArithmeticProfile, ObmCertificate,
     PrivateStepWitness, PublicStatement, RegimeFlags,
@@ -12,7 +14,7 @@ fn end_to_end_single_pass_obm_obp_prove_and_verify() {
         .map(|i| ((i as i32 * 19 - 73).rem_euclid(200) - 100) as i8)
         .collect();
 
-    let model = commit_model_cached(
+    let mut model = commit_model_cached(
         ArithmeticProfile::ExactCqis12M31WorldB,
         RegimeFlags::default_zk_cached(),
         weights,
@@ -31,7 +33,7 @@ fn end_to_end_single_pass_obm_obp_prove_and_verify() {
     let parsed_cert = ObmCertificate::from_obm_bytes(&obm_bytes).unwrap();
     assert_eq!(parsed_cert, model.certificate);
 
-    let stmt = PublicStatement {
+    let mut stmt = PublicStatement {
         model: parsed_cert,
         epoch_index: 0,
         public_io_digest: sha512(b"session-0-prompt-response"),
@@ -49,4 +51,31 @@ fn end_to_end_single_pass_obm_obp_prove_and_verify() {
     let report = verify_obp_bytes(&stmt, &obp_bytes).unwrap();
     assert!(report.pq_qrom_bits >= 128.5);
     assert_eq!(report.verified_queries, 360);
+
+    // At this code rate q=352 clears the aggregate budget but misses 360-bit PCS.
+    for q in [352, 6] {
+        model.certificate.q_open = q;
+        stmt.model.q_open = q;
+        let err = prove_single_pass(&model, &stmt, &witness).unwrap_err();
+        let verify_err = verify_obp_bytes(&stmt, &obp_bytes).unwrap_err();
+        if q == 352 {
+            assert!(matches!(
+                err,
+                ProverError::Udr(UdrError::InsufficientPolicy3Security)
+            ));
+            assert_eq!(
+                verify_err,
+                oboro::VerifyError::Udr(UdrError::InsufficientPolicy3Security)
+            );
+        } else {
+            assert!(matches!(
+                err,
+                ProverError::Transcript(TranscriptError::InsufficientPqQromSecurity { .. })
+            ));
+            assert!(matches!(
+                verify_err,
+                oboro::VerifyError::Transcript(TranscriptError::InsufficientPqQromSecurity { .. })
+            ));
+        }
+    }
 }

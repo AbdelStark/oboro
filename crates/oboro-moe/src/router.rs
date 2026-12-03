@@ -14,7 +14,7 @@ pub const ROUTER_LOGIT_MIN: i64 = -16_384;
 pub const ROUTER_LOGIT_MAX: i64 = 16_383;
 pub const ROUTER_TIE_MAX: i64 = (1 << 22) - 1; // 4,194,303
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum MoeError {
     WinnerOutOfRange {
         winner: usize,
