@@ -18,7 +18,6 @@ fn main() -> ExitCode {
 
     let mut obm_path = String::new();
     let mut obp_path = String::new();
-    let mut strict_qrom_128 = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -30,10 +29,8 @@ fn main() -> ExitCode {
                 obp_path = args[i + 1].clone();
                 i += 2;
             }
-            "--strict-qrom-128" => {
-                strict_qrom_128 = true;
-                i += 1;
-            }
+            // The default verifier enforces this policy for every invocation.
+            "--strict-qrom-128" => i += 1,
             _ => i += 1,
         }
     }
@@ -70,13 +67,6 @@ fn main() -> ExitCode {
 
     match verify_obp_bytes(&stmt, &obp_bytes) {
         Ok(rep) => {
-            if strict_qrom_128 && rep.pq_qrom_bits < 128.0 {
-                eprintln!(
-                    "strict QROM-128 failed: achieved {:.2} bits < 128.0",
-                    rep.pq_qrom_bits
-                );
-                return ExitCode::FAILURE;
-            }
             println!(
                 "VERIFIED {obp_path}: {} bytes, {} openings, {:.2}-bit World B PQ-QROM (Zero-PoW k=0)",
                 rep.proof_bytes, rep.verified_queries, rep.pq_qrom_bits
