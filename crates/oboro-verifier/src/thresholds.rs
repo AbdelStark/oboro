@@ -1,15 +1,12 @@
+use oboro_core::transcript::binary64_power_of_two;
+
 /// Conservative probability threshold for a finite nonnegative security floor.
 /// Integral powers of two are exact, including subnormal values.
 pub(super) fn max_error_for_bits(bits: f64) -> f64 {
     if !(0.0..=1074.0).contains(&bits) {
         return 0.0;
     }
-    let exponent = bits as u64;
-    let mut bound = if exponent <= 1022 {
-        f64::from_bits((1023 - exponent) << 52)
-    } else {
-        f64::from_bits(1 << (1074 - exponent))
-    };
+    let mut bound = binary64_power_of_two(-(bits as i32));
 
     // The fractional part is dyadic. Its successive bits select factors
     // sqrt(1/2), sqrt(sqrt(1/2)), ... . Step down one ULP after each
@@ -35,7 +32,7 @@ mod tests {
     fn exact_integral_thresholds_and_underflow() {
         for (bits, expected) in [
             (0.0, 1.0),
-            (128.0, 2.0_f64.powi(-128)),
+            (128.0, f64::from_bits(0x37f0_0000_0000_0000)),
             (1022.0, f64::MIN_POSITIVE),
             (1023.0, f64::MIN_POSITIVE / 2.0),
             (1074.0, f64::from_bits(1)),

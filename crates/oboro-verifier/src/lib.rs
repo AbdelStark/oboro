@@ -82,23 +82,23 @@ impl VerifyPolicy {
         Ok(())
     }
 
-    fn security_bits(&self, numerator: u64, eps_pcs: f64) -> Result<f64, VerifyError> {
-        let eps = QromWorldBBudget::zero_pow_error_bound(numerator, eps_pcs, WORLD_B_C_LIFT)?;
-        let bits = -eps.log2();
-        if self.reduced_queries() && bits.is_finite() {
-            // A probability bound above one certifies zero bits.
-            return Ok(bits.max(0.0));
-        }
-
-        if !bits.is_finite() || eps > max_error_for_bits(self.min_pq_qrom_bits) {
+    fn security_bits(&self, eps: f64, eps_pcs: f64) -> Result<f64, VerifyError> {
+        let reduced = self.reduced_queries();
+        let bits = -eps.log2(); // Diagnostic only; acceptance compares probability bounds.
+        if !(eps > 0.0 && eps.is_finite())
+            || (!reduced && eps > max_error_for_bits(self.min_pq_qrom_bits))
+        {
             return Err(TranscriptError::InsufficientPqQromSecurity {
                 achieved_bits: bits,
                 required_bits: self.min_pq_qrom_bits,
             }
             .into());
         }
-        require_policy3_security(eps_pcs)?;
-        Ok(bits)
+        if !reduced {
+            require_policy3_security(eps_pcs)?;
+        }
+        // A reduced-query fixture can have an error bound above one.
+        Ok(bits.max(0.0))
     }
 }
 
@@ -187,7 +187,9 @@ pub fn verify_obp_bytes_with_policy(
     }
     let total_model_rows = total_model_rows as usize;
     let eps_pcs = stmt.model.pcs_error(c_len, domain_size)?;
-    let pq_qrom_bits = policy.security_bits(stmt.world_b_numerator, eps_pcs)?;
+    let eps =
+        QromWorldBBudget::zero_pow_error_bound(stmt.world_b_numerator, eps_pcs, WORLD_B_C_LIFT)?;
+    let pq_qrom_bits = policy.security_bits(eps, eps_pcs)?;
 
     if proof.sumcheck_rounds.len() != log_k
         || proof.u1_d0.len() != c_len
@@ -368,4 +370,48 @@ fn pack_12_m31(slice: &[M31]) -> Ext12M31 {
     let mut arr = [M31::ZERO; 12];
     arr.copy_from_slice(&slice[..12]);
     Ext12M31::from_m31_limbs(arr)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verifier_compares_probability_at_dyadic_and_fractional_floors() {
+        let mut policy = VerifyPolicy::strict_v1();
+        // 2^-128 in the binary64 wire-independent IEEE encoding.
+        let strict_cutoff = 0x37f0_0000_0000_0000;
+        for (minimum, cutoff) in [
+            (WORLD_B_MIN_SECURITY_BITS, strict_cutoff),
+            (128.5, max_error_for_bits(128.5).to_bits()),
+        ] {
+            policy.min_pq_qrom_bits = minimum;
+            for bits in [cutoff - 1, cutoff] {
+                assert!(policy.security_bits(f64::from_bits(bits), 0.0).is_ok());
+            }
+            assert!(matches!(
+                policy.security_bits(f64::from_bits(cutoff + 1), 0.0),
+                Err(VerifyError::Transcript(
+                    TranscriptError::InsufficientPqQromSecurity { .. }
+                ))
+            ));
+        }
+    }
+
+    #[test]
+    fn aggregate_error_must_be_positive_and_finite_even_for_reduced_queries() {
+        for policy in [
+            VerifyPolicy::strict_v1(),
+            VerifyPolicy::insecure_reduced_queries_for_testing(),
+        ] {
+            for invalid in [0.0, -0.0, -1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+                assert!(matches!(
+                    policy.security_bits(invalid, 0.0),
+                    Err(VerifyError::Transcript(
+                        TranscriptError::InsufficientPqQromSecurity { .. }
+                    ))
+                ));
+            }
+        }
+    }
 }

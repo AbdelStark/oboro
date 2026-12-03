@@ -27,6 +27,8 @@ $$N_{\text{tot}} := \sum_{r=1}^{R_{\text{rounds}}} \text{num}_r \le N_{\max,\tex
 
 With non-lookup sumcheck, RLC, and PCS rounds consuming $N_{\text{other}} = 107{,}048$ on dense `32`-layer `Llama 3.1 8B`, the remaining Zero-PoW lookup numerator budget is `413,143`.
 
+The implementation compares the conservative probability bound directly with the binary64 representation of $2^{-128}$ (`0x37f0000000000000`). The independent PCS limit $2^{-360}$ is `0x2970000000000000`. Both values are exact. A logarithm supplies the human-readable bit estimate.
+
 For conservative trace-distance QROM accounting without RBR state-function assumptions (`OBRO` profile `0x02`), `16-M31 Toom-4` ($|K_{16}| = p^{16} \approx 2^{496}$) satisfies $C_{\text{lift}} Q_{\text{RO}} \sqrt{n / p^{16}} \le 2^{-128}$ (`137 bits` single-session, `134 bits` multi-session World B with $\varepsilon_{\text{PCS}} \le 2^{-360}$; dual-extension `E_B` `12-M31 + 16-M31` achieves `131 bits`).
 
 ## 2. Four-regime lookup-splitting theorem and `Q49-1r` Zero-PoW (`k = 0`) budget
