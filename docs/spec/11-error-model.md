@@ -112,6 +112,7 @@ Each row specifies the assigned suffixes for one namespace. Combine the prefix, 
 | OBR-CUDA | 001..002 | 5 | No | INT32 reduction limit, HBM budget |
 | OBR-CUDA | 003..005 | 6 | Yes | Device unavailable, kernel launch, DMA failure |
 | OBR-CUDA | 006 | 6 | No | GEMV dimensions |
+| OBR-CUDA | 007 | 5 | No | Hardware promotion evidence incomplete or rejected |
 | OBR-PRVR | 001 | 4 | No | Entropy failure |
 | OBR-PRVR | 002 | 4 | Yes | Shard checksum |
 | OBR-PRVR | 003..004 | 1 | No | Prover geometry, serving semantics |
@@ -183,6 +184,7 @@ The entire `OBR-EPCH-001..099` range (`11001..11099`) is reserved for epoch mana
 | `INT8` Tensor Core reduction `K > 65,793` (`MAX_SAFE_INT32_K`) | `OBR-CUDA-001` | `CudaError::Int32AccumulatorOverflow` | Config | Partition contraction into tiles `<= 65,793` before launch. | `5` |
 | `RFC-0014` `<= 40%` HBM cap exceeded (`> 32.0 GB` dec) | `OBR-CUDA-002` | `CudaError::HbmBudgetExceeded` | Config | Reduce `B_grp` (`<= 15`) or shard across more GPUs; do not spill L0 codewords into HBM. | `5` |
 | Unavailable GPU, kernel launch, or failed/short direct host transfer | `OBR-CUDA-003..005` | `CudaError::{DeviceNotAvailable, KernelLaunchFailed, HostDmaTransferFailed}` | Retryable | Reset stream/context, verify device health, retry batch; never silently fall back to unverified output. | `6` |
+| Hardware promotion evidence incomplete or rejected | `OBR-CUDA-007` | `PromotionAttempt` refusal | Config | Inspect the five gate outcomes and collect the missing full-workload evidence. | `5` |
 | OS CSPRNG failure (`[v0.2]`) | `OBR-PRVR-001` | `ProverError::EntropyFailure` | No | Abort immediately; never fall back to a static or weak seed. | `4` |
 | Invalid or incomplete public audit evidence | `OBR-AUDT-001` | `AuditChainError` | No | Check the independently retained terminal checkpoint and canonical record sequence. | `1` |
 | Audit I/O failure or uncertain append | `OBR-AUDT-002` | `AuditChainError` | No | Stop the writer and inspect the sink against its trusted checkpoint. | `4` |

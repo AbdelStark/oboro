@@ -1,6 +1,9 @@
 mod support;
 use support::TestDir;
 
+#[path = "cli_integration/bench.rs"]
+mod bench;
+
 #[path = "cli_integration/commands.rs"]
 mod commands;
 

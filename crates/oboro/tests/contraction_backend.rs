@@ -77,6 +77,16 @@ fn verifies_a_public_proof_with_a_hopper_contraction() {
     let report = oboro::verify_public_fixture_obp_bytes(&statement, &proof).unwrap();
     assert_eq!(report.proof_bytes, proof.len());
     assert_eq!(report.verified_queries, statement.model.q_open as usize);
+    let attempt =
+        oboro::hardware_promotion::assess_hardware_promotion(Some((&statement, &proof))).unwrap();
+    let replay = attempt.replay.unwrap();
+    assert_eq!(replay.candidate_proof_sha512, oboro::core::sha512(&proof));
+    assert_eq!(replay.outcome, Err(oboro::ErrorCode::VRFY_013));
+    assert_eq!(
+        attempt.gates.cpu_replay,
+        oboro::cuda::promotion::GateStatus::Failed
+    );
+    assert!(!attempt.gates.all_passed());
     println!(
         "{} produced a weight contraction for a {}-byte public proof; CPU verified {} query draws",
         gpu.name(),

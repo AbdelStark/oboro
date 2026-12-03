@@ -657,6 +657,19 @@ impl PendingOutput {
     }
 }
 
+/// Publish a complete assessment only if its destination is still free.
+pub(crate) fn publish_new_report(path: &Path, bytes: &[u8]) -> Result<(), CliFailure> {
+    let [resolved] = output_paths([Some(path)])?;
+    let dest = resolved.expect("supplied output");
+    if output_metadata(&dest).map_err(CliFailure::io)?.is_some() {
+        return Err(CliFailure::io(io::ErrorKind::AlreadyExists.into()));
+    }
+    let dir = StagingDirectory::create(dest.parent().expect("resolved output parent"))
+        .map_err(CliFailure::io)?;
+    let staged = PendingOutput::stage(&dest, bytes, &dir)?;
+    fs::hard_link(staged.temp.as_ref().expect("staged output"), &dest).map_err(CliFailure::io)
+}
+
 /// Stage all verified artifacts before replacing any destination. Each replacement
 /// is atomic within its own directory. Publish the optional trusted statement last.
 fn publish_outputs(paths: &[Option<PathBuf>; 3], contents: &[&[u8]; 3]) -> Result<(), CliFailure> {

@@ -22,6 +22,7 @@
 #![forbid(unsafe_code)]
 
 mod args;
+mod bench;
 mod command;
 mod demo_trace;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -43,7 +44,7 @@ fn boxed(error: impl OboroErrorCode + 'static) -> Box<dyn OboroErrorCode> {
 }
 
 fn read_artifact(path: &Path, selected_cap: usize) -> Result<Vec<u8>, Box<dyn OboroErrorCode>> {
-    use oboro::core::{WireError, WireLimits, WIRE_HEADER_LEN};
+    use oboro::core::{WireLimits, WIRE_HEADER_LEN};
     use std::{fs::File, io::Read};
     let mut file = File::open(path).map_err(boxed)?;
     let mut bytes = Vec::new();
@@ -58,18 +59,34 @@ fn read_artifact(path: &Path, selected_cap: usize) -> Result<Vec<u8>, Box<dyn Ob
         _ => None,
     };
     if let Some(cap) = cap {
-        let cap = cap.min(selected_cap);
-        let metadata = file.metadata().map_err(boxed)?;
-        if metadata.is_file() && metadata.len() > cap as u64 {
-            return Err(boxed(WireError::PayloadExceedsMaxSize {
-                declared: metadata.len(),
-                max_allowed: cap,
-            }));
-        }
-        // Handle growing files and streams with the same bound as regular files.
-        file.take((cap + 1 - bytes.len()) as u64)
-            .read_to_end(&mut bytes)
-            .map_err(boxed)?;
+        return read_bounded_remainder(file, bytes, cap.min(selected_cap));
+    }
+    Ok(bytes)
+}
+
+fn read_bounded_remainder(
+    file: std::fs::File,
+    mut bytes: Vec<u8>,
+    cap: usize,
+) -> Result<Vec<u8>, Box<dyn OboroErrorCode>> {
+    use oboro::core::WireError;
+    use std::io::Read;
+    let metadata = file.metadata().map_err(boxed)?;
+    if metadata.is_file() && metadata.len() > cap as u64 {
+        return Err(boxed(WireError::PayloadExceedsMaxSize {
+            declared: metadata.len(),
+            max_allowed: cap,
+        }));
+    }
+    // A stream or a growing file may disagree with the initial length.
+    file.take(cap.saturating_sub(bytes.len()) as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(boxed)?;
+    if bytes.len() > cap {
+        return Err(boxed(WireError::PayloadExceedsMaxSize {
+            declared: bytes.len() as u64,
+            max_allowed: cap,
+        }));
     }
     Ok(bytes)
 }
