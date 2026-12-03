@@ -42,6 +42,9 @@ pub enum IrError {
     InvalidBatchGeometry {
         reason: &'static str,
     },
+    InvalidWeightGeometry {
+        reason: &'static str,
+    },
     RlcClaimMismatch {
         lhs: Ext12M31,
         rhs: Ext12M31,
@@ -97,6 +100,7 @@ impl fmt::Display for IrError {
                 f,
                 "MF-3/R2 violation: squeezed (r_b, beta) after {absorbed_batches}/{expected_batches} absorbed batches"
             ),
+            Self::InvalidWeightGeometry { reason } => write!(f, "invalid weight geometry: {reason}"),
             Self::InvalidBatchGeometry { reason } => write!(f, "invalid batch geometry: {reason}"),
             Self::RlcClaimMismatch { .. } => {
                 write!(f, "JointClaimBatch Digit-RLC claim mismatch over 12-M31")
@@ -144,6 +148,7 @@ impl OboroErrorCode for IrError {
             Self::DigitDecompositionMismatch { .. } => ErrorCode::IR_013,
             Self::ContractionSpanOverflow { .. } => ErrorCode::IR_014,
             Self::InvalidBatchGeometry { .. } => ErrorCode::IR_015,
+            Self::InvalidWeightGeometry { .. } => ErrorCode::IR_017,
             Self::UnattainedAttentionMax { .. } | Self::SuboptimalAttentionMax { .. } => {
                 ErrorCode::IR_016
             }

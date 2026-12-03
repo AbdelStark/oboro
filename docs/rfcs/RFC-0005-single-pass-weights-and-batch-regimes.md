@@ -7,7 +7,7 @@
 
 ## Summary
 
-This RFC specifies Oboro's single-pass linear projection proving architecture (`JointClaimBatch + Digit-RLC`), uniform-`m_0 = 18` `JoinedTailPlan` weight commitment geometry across all `226` `Llama 3.1 8B` (`9,530` `Llama 4 Maverick`) `CertifiedModelSource`s, and the explicit separation of storage (`Regime M-Cached` vs `Regime M-Stream`) and batching (`Regime B-Sync` vs `Regime B-Async`) regimes. Every linear projection executes in `1.000x` systematic weight scan per batch under `Regime M-Cached` (`0 B` GPU HBM codeword residency, `0.235%` host `Q_col` DMA at `b = 1`) and `0.015625x` weight passes per request at `B = 64` under `Regime B-Sync` with `0` extra vector commitments, while enforcing exact `M31` integer faithfulness (`<= HALF_M31 = 1,073,741,823`), `GR-4` World B Zero-PoW soundness (`<= 520,191`), and exact `TV = 0` zero-knowledge via coupled Ligerito `u_1 + PSC` folding (`MF-2`).
+This RFC specifies Oboro's single-pass linear projection proving architecture (`JointClaimBatch + Digit-RLC`), uniform-`m_0 = 18` `JoinedTailPlan` weight commitment geometry across all `226` `Llama 3.1 8B` (`9,578` `Llama 4 Maverick`) `CertifiedModelSource`s, and the explicit separation of storage (`Regime M-Cached` vs `Regime M-Stream`) and batching (`Regime B-Sync` vs `Regime B-Async`) regimes. Every linear projection executes in `1.000x` systematic weight scan per batch under `Regime M-Cached` (`0 B` GPU HBM codeword residency, `0.235%` host `Q_col` DMA at `b = 1`) and `0.015625x` weight passes per request at `B = 64` under `Regime B-Sync` with `0` extra vector commitments, while enforcing exact `M31` integer faithfulness (`<= HALF_M31 = 1,073,741,823`), `GR-4` World B Zero-PoW soundness (`<= 520,191`), and exact `TV = 0` zero-knowledge via coupled Ligerito `u_1 + PSC` folding (`MF-2`).
 
 ## Motivation
 
@@ -24,7 +24,7 @@ Oboro resolves all three bottlenecks simultaneously while keeping `M-Cached` vs 
 1. Collapse all `G in {2, 4}` virtual digit contractions of any linear projection into `1` streaming read of systematic weights `W` with `0` materialized partial-product PCS columns.
 2. Pin every digit contraction and mixed-radix recombination over `Z` strictly below `HALF_M31 = 2^30 - 1 = 1,073,741,823`, blocking `R1` `+p` modular aliases and `T75` balanced radix shifts with probability `1`.
 3. Enforce fail-closed `Transcript512` absorption barriers defeating `R2`, `MF-3`, and `NC-0630` at compile and verification time.
-4. Commit all `226` `Llama 3.1 8B` tensors (`9,530` on Maverick) at uniform column log-width `m_0 = 18` (`C_0 = 262,144`) with a single `JoinedTailPlan` recursive Ligerito tail and `0 B` GPU HBM codeword residency.
+4. Commit all `226` `Llama 3.1 8B` tensors (`9,578` on Maverick) at uniform column log-width `m_0 = 18` (`C_0 = 262,144`) with a single `JoinedTailPlan` recursive Ligerito tail and `0 B` GPU HBM codeword residency.
 5. Specify and lock both storage regimes (`Regime M-Cached` `1.000x` floor vs `Regime M-Stream` `2.000x` causal lower bound) and both batch regimes (`Regime B-Sync` `1` scan / `0.015625x/req` at `B = 64` vs `Regime B-Async` `2` HBM scans over `196.6 KB` SMEM tiles) with `0` extra vector commitments and `GR-4` World B Zero-PoW compliance (`<= 520,191`).
 6. Preserve exact `TV = 0` zero-knowledge via coupled Ligerito `u_1 + PSC` mask-row folding (`MF-2`) and independent per-request `MaskLedger` slots.
 
@@ -84,9 +84,11 @@ Stacking `L` layers along Ligerito row bits (`row = (layer, j_hi)`) fails `MF-1`
 - **`Llama 3.1 8B`**: `226` sources (`1 Emb + 32 * 7 linear + 1 Wh`), `R_tot = 33,792` data rows, `8,858,370,048` padded `M31` cells (`33 * 2^28`; `8,053,063,680` cells under separated dyadic `Escape E4` in [RFC-0008](./RFC-0008-exact-cqis-waterfalls-and-bdt-gkr.md)).
   - `G/embedding/E`: stored **transposed** with `row = d_hi [11b]` and `col = (d_lo [1b], v [17b])` (`11 + 18 = 29 <= 30`).
   - Linear projections: `row = j_hi` (`6b` on `q, o`; `4b` on `k, v`; `8b` on `gate, up, down`; `11b` on `head`) and `col = (j_lo, k)` (`18b`). Every source has `<= 29 <= 30` variables and `1` claim per tensor (`max_tau R_tau = 2,048 << MAX_SAFE_INT32_K = 65,793`).
-- **`Llama 4 Maverick 17B-128E`**: `9,530` sources (`1 Emb + 48 * 4 attn + 24 * 3 dense + 24 * (1 router + 3 shared + 128 * 3 routed) + 1 Wh`) at uniform `m_0 = 18` (`400,711,352,320` matrix parameters; `401,326,735,360` padded `M_0^{reg}` cells with `V_p = 2^18`).
+- **`Llama 4 Maverick 17B-128E`** has 9,578 logical matrices (`1 Emb + 48 * 4 attn + 24 * 3 dense + 24 * (1 router + 3 shared + 128 * 3 routed) + 1 Wh`) and 400,711,352,320 matrix parameters. Padding only the vocabulary to `2^18` yields 401,326,735,360 logical cells. Each padded vocabulary matrix alone exceeds `2^30`. A physical plan must specify the ordered subdivisions, their authenticated relationship to the logical tensor, and any extra padding and mask rows. The executable plan below currently covers the 8B model. [Maverick registration layout](https://github.com/AbdelStark/oboro/issues/26)
 
-Because `row = j_hi` depends solely on `r_j*` (fixed before the `k`-sumcheck begins), a single systematic `INT8` Tensor Core GEMV pass folds `row = j_hi` into `u_{1,tau}[j_lo, k]` (`262,144` `12-M31` scalars = `12.00 MiB` on-chip SRAM). Folding the remaining `1..6` bits of `j_lo` inside SRAM yields the exact matmul sumcheck table `B_tau[k] = W~_tau(r_j*, k)` with `0` extra weight reads. `JoinedTailPlan` then binds all `226` (or `9,530`) Level-0 folded vectors `u_{1,tau}` into one shared recursive Ligerito tail opening (`1` recursive tree instead of `226` independent tails).
+Because `row = j_hi` depends solely on `r_j*` (fixed before the `k`-sumcheck begins), a single systematic `INT8` Tensor Core GEMV pass folds `row = j_hi` into `u_{1,tau}[j_lo, k]` (`262,144` `12-M31` scalars = `12.00 MiB` on-chip SRAM). Folding the remaining `1..6` bits of `j_lo` inside SRAM yields the exact matmul sumcheck table `B_tau[k] = W~_tau(r_j*, k)` with `0` extra weight reads. `JoinedTailPlan` then binds all `226` (or `9,578`) Level-0 folded vectors `u_{1,tau}` into one shared recursive Ligerito tail opening (`1` recursive tree instead of `226` independent tails).
+
+The 8B data-row order is embedding, then q/k/v/o/gate/up/down within each of 32 layers, then the output head. Each layer occupies 928 rows (`64 + 16 + 16 + 64 + 256 + 256 + 256`). Embedding and head use 2,048 rows each. For the transposed embedding, vocabulary bits select an address in a table. They do not form a dense digit dot product.
 
 ### 4. Storage Regimes: `Regime M-Cached` (`1.000x`) vs `Regime M-Stream` (`2.000x`)
 
@@ -98,6 +100,10 @@ The `OBRO` header `RegimeFlags::M_CACHED` bit (bit 0) strictly separates storage
 | Online systematic weight cells read (8B) | `8,858,370,048` (`1.000x` padded) / `8,053,063,680` (`0.909x` dyadic) | `17,716,740,096` (`2.000x` causal lower bound; `16,643,260,416` = `1.879x` w/ public `A1` `U = 64` `Emb`) |
 | Queried column opening (`NC-0630` post-root) | Host DMA of `Q_col = q_open * R_tot`: `20,815,872` cells (`0.235%` @ `b = 1`) or `12,165,120` (`0.137%` @ `b = 2`) | Pass 2 streaming GEMM recomputing the `q_open` Circle generator columns after `PcsLevelRoot` |
 | Security & causal barrier | Absorbs `PcsLevelRoot` before squeezing `OpeningColumn` indices | Absorbs `PcsLevelRoot` before squeezing `OpeningColumn` indices (rules out `< 2.000x` without codeword storage) |
+
+For CPU public single-matrix fixtures, certification may build the full codeword transiently in either mode. A streamed online artifact retains systematic weights, private registration material and Merkle authentication data, with zero resident model codeword columns. Both modes bind the storage flag in the manifest and proof transcript, so independently verifying the two representations is the equivalence test. Equal inputs across modes can have different challenge draws, proof bytes and compressed lengths.
+
+The `q_open * R_tot` figures count data cells with draw multiplicity. Q44 emits one column per distinct index, including its mask rows, and carries salts and sibling hashes separately. The CPU host-slice reader validates selected data against the salted leaf before copying them into the proof. These counts describe the logical transfer and do not measure host memory traffic. The values 616 and 360 in the planning table bound a sampling term. Actual proof admission also checks the proximity and composition terms. [PCS implementation status](./RFC-0003-circle-ligerito-policy3-pcs.md)
 
 ### 5. Multi-Request Batch Regimes (`B in 1..=64`): `Regime B-Sync` vs `Regime B-Async`
 
@@ -172,7 +178,7 @@ pub struct CertifiedModelSourceLayout {
     pub num_digits: u8,         // `2` (`Grouped2`) or `4` (`Grouped4`)
 }
 
-/// Joins all per-tensor `u_{1,tau}` (`226` on 8B; `9,530` on Maverick) into one recursive Ligerito tail.
+/// Joins all per-tensor `u_{1,tau}` (`226` on 8B; `9,578` on Maverick) into one recursive Ligerito tail.
 #[derive(Debug, Clone)]
 pub struct JoinedTailPlan {
     pub uniform_m0_bits: u32,
@@ -246,14 +252,14 @@ Wire-flag consistency rule: `verify_obp_bytes` MUST reject any `.obp` proof whos
 ## Migration / Rollout
 
 - **Phase 1 (`v0.2` prerequisite)**: Complete `Transcript512` per-level root barriers ([RFC-0002](./RFC-0002-field-tower-and-linear-transcript.md)), Circle-FFT + recursive Ligerito ([RFC-0003](./RFC-0003-circle-ligerito-policy3-pcs.md)), and full-row `MaskLedger` ([RFC-0004](./RFC-0004-mask-ledger-and-zero-materialization-zk.md)).
-- **Phase 2 (`v0.3`)**: Implement `JoinedTailPlan`, `CertifiedModelSourceLayout` generators for `llama3_1_8b()` (`226` sources) and `llama4_maverick_17b_128e()` (`9,530` sources), `Regime M-Cached` / `Regime M-Stream` CPU reference provers, and `Regime B-Sync` / `Regime B-Async` end-to-end verifier paths in `oboro-ir`, `oboro-prover`, and `oboro-verifier`.
+- **Phase 2 (`v0.3`)**: Implement `JoinedTailPlan`, `CertifiedModelSourceLayout` generators for `llama3_1_8b()` (`226` sources) and `llama4_maverick_17b_128e()` (`9,578` sources), `Regime M-Cached` / `Regime M-Stream` CPU reference provers, and `Regime B-Sync` / `Regime B-Async` end-to-end verifier paths in `oboro-ir`, `oboro-prover`, and `oboro-verifier`.
 - **Phase 3 (`v1.0`)**: Connect `JoinedTailPlan` and `BAsyncTiledFolder` to `sm_90`/`sm_100` `wgmma`/`tcgen05` kernels and host-DRAM/NVMe `Q_col` DMA pipelines ([RFC-0010](./RFC-0010-gpu-prover-kernels-and-hbm-streaming.md)).
 
 ## Testing Strategy
 
 1. **Unit and span-boundary tests (`crates/oboro-ir`)**:
    - Exhaustive `check_digit_contraction_span` tests at `4,096`, `5,120`, `8,192`, `14,336`, `16,384` (pass) and `32,768` (`32,768 * 256 * 128 = 1,073,741,824 = HALF_M31 + 1`, fail).
-   - `JoinedTailPlan::new_checked` validation against all `226` `Llama 3.1 8B` sources (`R_tot = 33,792`, `Q_col(b=1) = 20,815,872`, `Q_col(b=2) = 12,165,120`, transposed `Emb` `29 <= 30`) and `9,530` Maverick sources.
+   - `JoinedTailPlan::new_checked` validation against all `226` `Llama 3.1 8B` sources (`R_tot = 33,792`, `Q_col(b=1) = 20,815,872`, `Q_col(b=2) = 12,165,120`, transposed `Emb` `29 <= 30`) and `9,578` Maverick sources.
    - `BAsyncTiledFolder` equivalence test against naive `B`-scan evaluation over `B in {1, 2, 8, 64}` with distinct random `r_j^{(b)}`, plus static assertion `B_ASYNC_SMEM_BYTES == 196_608 <= 233_472`.
 2. **Mandatory constructive negative controls (`crates/oboro/tests/negative_controls.rs`, [RFC-0013](./RFC-0013-constructive-negative-control-harness.md))**:
    - `nc1_r1_plus_p_modular_alias_rejected`: rejects `255 + 256 * 8,388,607 == p` (`Grouped2` 518-lane and `Grouped4` `(255, 255, 255, 127)` witnesses) and `T75` `(C_0 + 256, C_1 - 1)` shift inside full `.obp` verification.

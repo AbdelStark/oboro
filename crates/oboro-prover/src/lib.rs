@@ -1,4 +1,4 @@
-//! Single-pass prover for a dense, cached Exact-CQIS contraction on public fixture data.
+//! Dense public Exact-CQIS fixture prover with cached or recomputed model openings.
 //! Confidential proving requires an admitted privacy profile.
 //! [`prove_public_fixture_single_pass`] opts into the single-matrix reference protocol.
 
@@ -12,6 +12,7 @@ use oboro_core::{ErrorCode, OboroErrorCode};
 
 mod epoch;
 mod pzk_io;
+mod storage;
 mod zeroize;
 pub use epoch::EpochError;
 pub use pzk_io::PzkIoWitness;
@@ -26,6 +27,7 @@ use oboro_ir::{decompose_signed_digits_narrow, digit_rlc::verify_narrow_digit_pa
 use oboro_moe::{MoeError, NUM_MAVERICK_EXPERTS};
 use oboro_pcs::circle::CircleFftPlan;
 use oboro_pcs::udr::require_policy3_security;
+use oboro_pcs::wire::manifest::StorageRegime;
 use oboro_pcs::wire::{
     begin_single_matrix_transcript, build_eq_table, eval_boolean_mle_ext12,
     eval_packed_stele_u_psc, hash_u1_rows, single_matrix_cap_depth, squeeze_digit_beta,
@@ -190,16 +192,16 @@ impl From<CudaError> for ProverError {
     }
 }
 
-/// Persistent offline model artifact (`Regime M-Cached`: host NVMe/DRAM L0 codeword, `0 B` GPU HBM).
+/// Offline public-fixture model with the registered coefficients and salted authentication tree.
 #[derive(Clone)]
 pub struct CertifiedModelArtifact {
     pub certificate: ObmCertificate,
-    /// Systematic quantized `s8` weights (`rows_j * cols_k`) scanned `1.000x` once per proof/batch.
+    /// Systematic quantized `s8` weights. Cached proofs read them once, stream proofs twice.
     pub weights_s8: Vec<i8>,
     /// Coefficient-form rows (`total_model_rows x 2^log_cols_c`) including odd `r_rand` tails and
     /// `(1 + P) * 12` epoch mask rows.
     pub coeff_rows: Vec<Vec<M31>>,
-    /// Host `M-Cached` L0 codeword columns (`N_0` columns) + salted `SHA-512` Merkle tree.
+    /// Host L0 codeword (`N_0` columns) in cached mode, empty in stream mode.
     pub codeword_columns: Vec<Vec<M31>>,
     pub merkle_tree: SaltedMerkleTree512,
 }
@@ -227,16 +229,23 @@ impl CertifiedModelArtifact {
         }
         let epoch_start = rows_j + 12 * (1 + epoch as usize);
         let epoch_rows = &self.coeff_rows[epoch_start..epoch_start + 12];
+        let cached = self.certificate.flags.contains(RegimeFlags::M_CACHED);
+        let mask_rows = if cached {
+            epoch_rows
+        } else {
+            &self.coeff_rows[rows_j..]
+        };
         if self.coeff_rows[..rows_j]
             .iter()
-            .chain(epoch_rows)
+            .chain(mask_rows)
             .any(|row| row.len() != c_len)
         {
             return Err(ProverError::InvalidGeometry {
                 reason: "model coefficient row width differs from certificate",
             });
         }
-        if self.codeword_columns.len() != 1usize << log_domain {
+        let expected_columns = if cached { 1usize << log_domain } else { 0 };
+        if self.codeword_columns.len() != expected_columns {
             return Err(ProverError::InvalidGeometry {
                 reason: "model codeword column count differs from certificate",
             });
@@ -327,7 +336,7 @@ fn validate_single_matrix_mode(
         Ok(())
     } else {
         Err(ProverError::InvalidGeometry {
-            reason: "single-matrix prover requires dense M-Cached Exact-CQIS 12-M31 with ZK_TV0",
+            reason: "single-matrix prover requires dense Exact-CQIS 12-M31 with ZK_TV0",
         })
     }
 }
@@ -347,8 +356,73 @@ pub fn commit_model_cached(
     epochs_p: usize,
     q_open: usize,
 ) -> Result<CertifiedModelArtifact, ProverError> {
+    commit_model(
+        StorageRegime::Cached,
+        profile,
+        flags,
+        weights_s8,
+        rows_j,
+        cols_k,
+        log_cols_c,
+        blowup_bits,
+        r_rand,
+        epochs_p,
+        q_open,
+    )
+}
+
+/// Register a public matrix for two-pass model access. The offline commitment transiently
+/// encodes the model. The returned artifact keeps the original hash tree, salts, masks and
+/// tails and erases the encoded columns before returning.
+#[allow(clippy::too_many_arguments)]
+pub fn commit_model_stream(
+    profile: ArithmeticProfile,
+    flags: RegimeFlags,
+    weights_s8: Vec<i8>,
+    rows_j: usize,
+    cols_k: usize,
+    log_cols_c: u32,
+    blowup_bits: u32,
+    r_rand: usize,
+    epochs_p: usize,
+    q_open: usize,
+) -> Result<CertifiedModelArtifact, ProverError> {
+    commit_model(
+        StorageRegime::Stream,
+        profile,
+        flags,
+        weights_s8,
+        rows_j,
+        cols_k,
+        log_cols_c,
+        blowup_bits,
+        r_rand,
+        epochs_p,
+        q_open,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn commit_model(
+    storage: StorageRegime,
+    profile: ArithmeticProfile,
+    flags: RegimeFlags,
+    weights_s8: Vec<i8>,
+    rows_j: usize,
+    cols_k: usize,
+    log_cols_c: u32,
+    blowup_bits: u32,
+    r_rand: usize,
+    epochs_p: usize,
+    q_open: usize,
+) -> Result<CertifiedModelArtifact, ProverError> {
     let weights_s8 = SecretVec::new(weights_s8);
     validate_single_matrix_mode(profile, flags)?;
+    if flags.contains(RegimeFlags::M_CACHED) != (storage == StorageRegime::Cached) {
+        return Err(ProverError::InvalidGeometry {
+            reason: "registration storage mode differs from the M_CACHED flag",
+        });
+    }
     if weights_s8.len() != rows_j.saturating_mul(cols_k) {
         return Err(ProverError::InvalidGeometry {
             reason: "weights_s8 length != rows_j * cols_k",
@@ -404,7 +478,10 @@ pub fn commit_model_cached(
         certificate,
         weights_s8: weights_s8.into_vec(),
         coeff_rows: coeff_rows.into_vec(),
-        codeword_columns: codeword_columns.into_vec(),
+        codeword_columns: match storage {
+            StorageRegime::Cached => codeword_columns.into_vec(),
+            StorageRegime::Stream => Vec::new(),
+        },
         merkle_tree,
     })
 }
@@ -424,6 +501,22 @@ pub fn prove_single_pass(
 /// The reference protocol offers no end-to-end confidentiality guarantee.
 /// Every invocation samples fresh masks and salts from an OS-seeded generator.
 pub fn prove_public_fixture_single_pass(
+    model: &CertifiedModelArtifact,
+    stmt: &PublicStatement,
+    witness: &PrivateStepWitness,
+) -> Result<Vec<u8>, ProverError> {
+    if !model.certificate.flags.contains(RegimeFlags::M_CACHED) {
+        return Err(ProverError::InvalidGeometry {
+            reason: "single-pass proving requires cached model columns",
+        });
+    }
+    prove_public_fixture(model, stmt, witness)
+}
+
+/// Prove a public single-matrix contraction using the storage regime in its certificate.
+/// The first systematic weight scan folds the matrix. After the PCS root and column draws,
+/// M-Cached reads selected host columns and M-Stream makes a second systematic weight scan.
+pub fn prove_public_fixture(
     model: &CertifiedModelArtifact,
     stmt: &PublicStatement,
     witness: &PrivateStepWitness,
@@ -749,15 +842,7 @@ fn prove_with_opening_budget(
     )?;
 
     let cap_depth = single_matrix_cap_depth(log_domain as u8);
-    let model_opening = model
-        .merkle_tree
-        .open_q44(cap_depth, &query_indices, &model.codeword_columns)
-        .map_err(|error| match error {
-            MerkleError::InvalidActiveRowCount { .. } => ProverError::InvalidGeometry {
-                reason: "opened model column height differs from certificate",
-            },
-            other => ProverError::Merkle(other),
-        })?;
+    let model_opening = model.open_model_columns(cap_depth, &query_indices)?;
     let witness_opening = committed_witness.open_q44(cap_depth, &query_indices)?;
     let openings = Q44DeduplicatedProof {
         segments: vec![model_opening, witness_opening],

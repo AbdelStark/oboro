@@ -30,9 +30,9 @@ pub use oboro_core::{
 pub use oboro_ir::{llama3_1_8b, llama4_maverick_17b_128e, ModelBlueprint};
 #[cfg(feature = "proving")]
 pub use oboro_prover::{
-    commit_model_cached, prove_public_fixture_single_pass, prove_single_pass,
-    CertifiedModelArtifact, EpochError, MoeStepWitness, PrivateStepWitness, ProverError,
-    PzkIoWitness,
+    commit_model_cached, commit_model_stream, prove_public_fixture,
+    prove_public_fixture_single_pass, prove_single_pass, CertifiedModelArtifact, EpochError,
+    MoeStepWitness, PrivateStepWitness, ProverError, PzkIoWitness,
 };
 pub use oboro_verifier::{
     verify_obp_bytes, verify_obp_bytes_with_policy, verify_public_fixture_obp_bytes,

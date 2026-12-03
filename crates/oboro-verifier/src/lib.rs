@@ -254,7 +254,7 @@ pub fn verify_obp_bytes_with_policy(
     }
     if !supports_single_matrix_mode(stmt.model.profile, stmt.model.flags) {
         return Err(VerifyError::MalformedPayload {
-            reason: "single-matrix verifier requires dense M-Cached Exact-CQIS 12-M31 with ZK_TV0",
+            reason: "single-matrix verifier requires dense Exact-CQIS 12-M31 with ZK_TV0",
         });
     }
     if stmt.epoch_index >= stmt.model.epochs_p {
