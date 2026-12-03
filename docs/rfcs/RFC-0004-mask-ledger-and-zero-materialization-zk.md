@@ -41,9 +41,9 @@ This RFC specifies Oboro's zero-materialization exact zero-knowledge (`TV = 0`) 
 
 #### 1.1 Separable `Stele-U(X)` for arbitrary degree $d_j \ge 2$
 
-For a $k$-round sumcheck with round degrees $(d_0, \dots, d_{k-1})$ ($d_j \ge 2$) and per-round linear reduction functionals $\phi_j$, Oboro defines the separable mask polynomial:
+For a $k$-round sumcheck with round degrees $(D_0, \dots, D_{k-1})$ ($D_j \ge 2$) and per-round linear reduction functionals $\phi_j$, Oboro defines the separable mask polynomial:
 
-$$U(X_0, \dots, X_{k-1}) = \sum_{\ell=0}^{k-1} w_\ell(X_\ell) \prod_{j > \ell} \psi_j(X_j), \qquad \deg(w_\ell) = d_\ell, \quad w_{\ell < k-1, 0} = 0, \quad \phi_j(\psi_j) = 1.$$
+$$U(X_0, \dots, X_{k-1}) = \sum_{\ell=0}^{k-1} w_\ell(X_\ell) \prod_{j > \ell} \psi_j(X_j), \qquad \deg(w_\ell) \le D_\ell, \quad w_{\ell < k-1, 0} = 0, \quad \phi_j(\psi_j) = 1.$$
 
 Supported functionals (characteristic-agnostic; never divides by `2` in the functional definition, avoiding `zo0k`'s characteristic-2 bug):
 
@@ -53,9 +53,9 @@ Supported functionals (characteristic-agnostic; never divides by `2` in the func
 | `Equality { z, degree }` | $(1 - z) g(0) + z g(1)$ | $1$ | $(1 - z) + z = 1$ | Pre-bound equality checks |
 | `AtZero { degree }` | $g(0)$ | $1$ | $1$ | Terminal `PSC(Y)` endpoint-blinding round |
 
-Exact scalar budget:
-$$m_{\text{SteleU}} = 1 + \sum_{j=0}^{k-1} (d_j - 1)$$
-extension scalars (`57` `Ext12M31` = `684` `M31` = `2,736 B` for 28 degree-3 rounds at $T = 16{,}384$, a `71x` reduction vs `A4`'s `49,152` `M31`, verified bijective on `243/243` $\mathbb{F}_3$ and `3,125/3,125` $\mathbb{F}_5$ transcripts).
+The Rust field `degree` is the maximum exponent $D_j$. A round has $d_j=D_j+1$ coefficient slots. Fixing the $k-1$ interior constants leaves $1+\sum_j(d_j-1)=1+\sum_j D_j$ free scalars in the unrestricted polynomial. Fixing its initial claim removes one more. Thus 28 quadratic rounds take 57 unrestricted scalars or 56 for a homogeneous mask. The source of the width convention is the definition of the hiding polynomial's round weights. [FlashProve, `hp.h`](https://github.com/anthropics/FlashProve/blob/9e2bdd8ff5bf9c62f18263d7dac189b0400b260c/blocks/iop/hp.h)
+
+The initial claim comes from the suffix recurrence $s_k=0$ and $s_i=\phi_i(w_i)+\phi_i(1)s_{i+1}$. A homogeneous mask has $s_0=0$. Given a fixed challenge prefix, set $A_0=0$ and $A_{i+1}=A_i\psi_i(r_i)+w_i(r_i)$. Round $i$ sends $A_i\psi_i(X)+w_i(X)+s_{i+1}$. Applying $\phi_i$ gives $A_i+s_i$, and evaluating at $r_i$ gives the next claim $A_{i+1}+s_{i+1}$. In particular the first round can mask its value at zero even when its own constant coefficient is fixed to zero.
 
 **Fold-mask rate invariant (`mask_log_n >= 7`)**: Whenever fold masks are packed with $h \in \{0, 1\} < k$, the committed mask row log-width MUST satisfy `mask_log_n >= 7` ($19/128 \le 17/64$) so the mask code rate never exceeds the main PCS code rate; `SteleUMask::validate_packing` returns `MaskLedgerError::MaskCodeRateTooHigh` otherwise.
 
@@ -65,7 +65,7 @@ Every nonlinear, lookup, or contraction gate appends one auxiliary `AtZero { deg
 
 - Scalar cost: $1 + \sum_{j}(d_j - 1) + \deg(S) + S.\text{shown}$ extension scalars (`9` `Ext12M31` = `432 B` for `RMSNorm deg = 3`, `8` for `silu_q`, `6` for `exp_q`).
 - Every virtual evaluation $\widetilde{v}(r^*)$ is emitted on the wire strictly in blinded form $m_v = \widetilde{v}(r^*) + r_{\text{psc},v}$, where $r_{\text{psc},v}$ is committed inside the `U_row` witness polynomial and checked algebraically at $Y = r_y \neq 0$ (squeezed via `Transcript512::squeeze_nonzero_ext`).
-- To prevent opening `U_row` from revealing the `Stele-U(X)` / `PSC(Y)` / $r_{\text{psc},v}$ scalars directly, the prover commits a second independent mask row `R_ood` sampled from the **exact same homogeneous zero-sum subspace** (`w_{l < k-1, 0} == 0`, $\sum_l \phi_l(w_l) = 0$), emits $\delta_{\text{ood}} = \text{eval}(R_{\text{ood}}, r_k, r_y, \beta)$, squeezes $\gamma \leftarrow K$, and opens only `u1_u = U_row + gamma * R_ood`.
+- To prevent opening `U_row` from revealing the `Stele-U(X)` / `PSC(Y)` / $r_{\text{psc},v}$ scalars directly, the prover commits a second independent mask row `R_ood` sampled from the **exact same homogeneous zero-sum subspace** (`w_{l < k-1, 0} == 0`, $s_0 = 0$ in the suffix recurrence), emits $\delta_{\text{ood}} = \text{eval}(R_{\text{ood}}, r_k, r_y, \beta)$, squeezes $\gamma \leftarrow K^\times$, and opens only `u1_u = U_row + gamma * R_ood`.
 
 ```rust
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,6 +108,7 @@ pub struct MaskSlotId {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MaskKind {
     Scalar,
+    BaseCoeffRow,
     CoeffRow,
     SteleU,
     PscRow,
@@ -116,6 +117,7 @@ pub enum MaskKind {
 
 pub enum MaskPayload<F: ExtensionField> {
     Scalar(F),
+    BaseCoeffRow(Vec<M31>),
     CoeffRow(Vec<F>),
     SteleU(SteleUMask<F>),
     PscRow { row: Vec<F>, claim_blind: F },
@@ -132,6 +134,8 @@ enum SlotState<F: ExtensionField> {
 pub enum MaskLedgerError {
     /// G1: Second consumption attempt on a slot whose payload was already moved out (TV = 1 leak).
     DoubleReadLeakTv1 { slot: MaskSlotId },
+    /// A successful Phase 1 commitment used this slot.
+    AlreadyCommitted { slot: MaskSlotId },
     /// G2: Consumption attempt on an unregistered slot ID.
     UnregisteredSlot { slot: MaskSlotId },
     /// G3: Epoch finalized while one or more registered mask obligations remain unconsumed.
@@ -171,7 +175,8 @@ impl<F: ExtensionField> MaskLedger<F> {
         request_idx: u16,
     ) -> Result<MaskPayload<F>, MaskLedgerError>;
 
-    /// Typed convenience wrappers calling `consume_once` and verifying `MaskKind`:
+    /// Typed consumers validate the kind before moving the payload.
+    pub fn consume_base_row_once(&mut self, slot: MaskSlotId, epoch: u64, req: u16) -> Result<Vec<M31>, MaskLedgerError>;
     pub fn consume_scalar_once(&mut self, slot: MaskSlotId, epoch: u64, req: u16) -> Result<F, MaskLedgerError>;
     pub fn consume_row_once(&mut self, slot: MaskSlotId, epoch: u64, req: u16) -> Result<Vec<F>, MaskLedgerError>;
     pub fn consume_stele_u_once(&mut self, slot: MaskSlotId, epoch: u64, req: u16) -> Result<SteleUMask<F>, MaskLedgerError>;
@@ -181,7 +186,7 @@ impl<F: ExtensionField> MaskLedger<F> {
 }
 ```
 
-Note that `finalize_epoch(self)` takes `self` by value, ensuring no further reads can occur after epoch finalization and triggering `Drop` scrubbing on any error path.
+The single-matrix Phase 1 builder takes seven distinct slot IDs, including both base-field digit rows with their Circle tails. A successful commitment seals all seven slots against a second commitment. Each payload can then move once to its consumer. Failed commitments leave all slots available for retry. Finalization consumes the ledger and scrubs any remaining payloads on error.
 
 ### 4. OS CSPRNG, unbiased `M31` rejection sampling, and non-zero resampling
 
@@ -279,7 +284,7 @@ Under `IoBindingMode::PZk` ([RFC-0001](./RFC-0001-wire-formats-obro-obrm.md) Sec
    - Consume with wrong epoch or wrong `request_idx` (`G4`) -> `Err(CrossEpochOrRequestReuse)`.
    - Attempt `mask_log_n = 6` packing -> `Err(MaskCodeRateTooHigh)`.
 2. **Arbitrary-degree `Stele-U(X) + PSC(Y)` algebraic and finite-field tests**:
-   - Test degrees `d in {2, 3, 4, 5}` across `Plain`, `Equality`, and `AtZero` functionals over both `Ext12M31` and `Ext16M31`; verify exact scalar count `1 + sum(d_j - 1)` and round-by-round sumcheck consistency.
+   - Test maximum exponents `D in {2, 3, 4, 5}` across `Plain`, `Equality`, and `AtZero` functionals over both `Ext12M31` and `Ext16M31`; verify the unrestricted scalar count `1 + sum(D_j)`, the homogeneous count `sum(D_j)`, and round-by-round sumcheck consistency.
    - Run finite-field statistical bijection checks over $\mathbb{F}_3$ (`243/243`) and $\mathbb{F}_5$ (`3,125/3,125`) confirming uniform transcript distribution (`TV = 0`).
    - Run `MF-2` coupled `u_1 + PSC` differential test confirming that zero-activation vs non-zero-activation witnesses produce indistinguishable `digit_claims`, `u1_d0`, `u1_d1`, `u1_u` under fresh masks, and that omitting the `PSC` row exposes the witness (negative control).
 3. **Redacted `Debug` and zeroization tests ([RFC-0013](./RFC-0013-constructive-negative-control-harness.md))**:

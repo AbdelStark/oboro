@@ -136,15 +136,15 @@ costing `+6.80B` host-streamed ops per $64$-epoch rotation (`0.31%` overhead on 
 
 ## 6. `Stele-U(X) + PSC(Y)` and `MaskLedger`: zero-materialization ZK (`TV = 0`)
 
-Re-materializing virtual columns into committed PCS columns inflates witness footprint by `> 3.38x` (`> 5.33B > 2^{30}` cells, OOMing at $T = 64$), whereas leaving virtual terminal claims unmasked leaks private activations (`TV = 1`). Oboro achieves `TV = 0` with `0` re-materialized virtual columns through three coupled mechanisms:
+Re-materializing virtual columns into committed PCS columns inflates witness footprint by `> 3.38x` (`> 5.33B > 2^{30}` cells, OOMing at $T = 64$), whereas leaving virtual terminal claims unmasked leaks private activations (`TV = 1`). The protocol targets `TV = 0` with zero re-materialized virtual columns. The round-mask argument assumes independent uniform field elements. The single-matrix implementation uses an OS-seeded generator and short codeword tails, and its opened columns have no end-to-end privacy guarantee.
 
 ### 6.1 Arbitrary-characteristic `Stele-U(X)` univariate sumcheck masking (`71x` smaller than `A4`)
 
-For a $k$-round sumcheck with round degrees $(d_1, \dots, d_k)$, the prover commits the separable polynomial
+Let $D_j$ be the maximum exponent in round $j$, and let $d_j=D_j+1$ be its coefficient width. The prover commits the separable polynomial
 
-$$U(X_1, \dots, X_k) = \sum_{\ell=1}^k w_\ell(X_\ell) \prod_{j > \ell} \psi_j(X_j), \qquad \phi_j(\psi_j) = 1, \quad w_{\ell < k, 0} = 0,$$
+$$U(X)=\sum_{\ell=0}^{k-1} w_\ell(X_\ell)\prod_{j>\ell}\psi_j(X_j),\qquad w_{\ell<k-1,0}=0,\quad \phi_j(\psi_j)=1.$$
 
-with `plain(d)` setting $\phi(g) = g(0) + g(1), \psi(X) = X$ (avoiding `zo0k`'s `inv(2)` division-by-zero in characteristic `2`), `equality(z, d)` setting $\phi(g) = (1 - z) g(0) + z g(1), \psi = 1$, and `at_zero(d)` setting $\phi(g) = g(0), \psi = 1$. Each instance requires $m = 1 + \sum_{j=1}^k (d_j - 1)$ extension scalars (`57` `ext12` = `684 M31` = `2,736 B` at $T = 16{,}384$, a `71x` cut vs `A4`'s `49,152 M31`, verified bijective on `243/243` $\mathbb{F}_3$ and `3,125/3,125` $\mathbb{F}_5$ transcripts). When packing fold masks with $h \in \{0, 1\} < k$, Oboro enforces `mask_log_n >= 7` (`19/128 <= 17/64`) so mask code rate never exceeds main code rate.
+A Plain round uses $\phi(g)=g(0)+g(1)$ and $\psi=X$. Equality uses $\phi(g)=(1-z)g(0)+zg(1)$ and $\psi=1$. AtZero uses $\phi(g)=g(0)$ and $\psi=1$. Fixing the interior constants leaves $1+\sum_j(d_j-1)$ scalars. For 28 quadratic rounds this is 57 scalars, or 56 after fixing the homogeneous sum. The initial sum is computed recursively with $s_k=0$ and $s_i=\phi_i(w_i)+\phi_i(1)s_{i+1}$. Both the packed mask and its independently sampled OOD row satisfy $s_0=0$. The prover absorbs the OOD evaluation before drawing its nonzero mask combiner. Packed fold masks require `mask_log_n >= 7`. [RFC-0004 §1](../rfcs/RFC-0004-mask-ledger-and-zero-materialization-zk.md)
 
 ### 6.2 `PSC(Y)` endpoint blinding and virtual claim shielding
 
@@ -152,7 +152,7 @@ Each nonlinear or lookup gate appends an auxiliary `at_zero(deg(S) + 1)` variabl
 
 ### 6.3 `MaskLedger` and coupled Ligerito `u_1` + PSC mask row (`48,828,125`-tape `TV = 0` proof)
 
-`MaskLedger` enforces single-read consumption (`G1` double-read, `G2` unregistered slot, `G3` unconsumed obligation, `G4` cross-epoch reuse) and `grind_bits == 0` (`C4`). In Ligerito Level-0 opening (`MF-2`), omitting the PSC mask row from partial-row fold $u_{1,g}$ would reveal $\widetilde{d}_g(r_k^*)$ in plaintext (`TV = 1`). Oboro folds VZP-masked data rows `(d_g[0], rv_{g,0}), (d_g[1], rv_{g,1})` together with the committed PSC mask row `(r_{psc,g}, rv_{g,psc})` under weights $(1 - r_k^*, r_k^*, 1)$:
+`MaskLedger` enforces single-read consumption (`G1` double-read, `G2` unregistered slot, `G3` unconsumed obligation, `G4` cross-epoch or request reuse). Its Phase 1 commitment seals each participating slot against reuse while preserving one consuming read. `Transcript512` enforces `grind_bits == 0` on masked rounds (`C4`). In Ligerito Level-0 opening (`MF-2`), omitting the PSC mask row from partial-row fold $u_{1,g}$ would reveal $\widetilde{d}_g(r_k^*)$ in plaintext (`TV = 1`). Oboro folds VZP-masked data rows `(d_g[0], rv_{g,0}), (d_g[1], rv_{g,1})` together with the committed PSC mask row `(r_{psc,g}, rv_{g,psc})` under weights $(1 - r_k^*, r_k^*, 1)$:
 
 $$u_{1,g} = \Big((1 - r_k^*) d_g[0] + r_k^* d_g[1] + r_{\text{psc},g},\; (1 - r_k^*) rv_{g,0} + r_k^* rv_{g,1} + rv_{g,\text{psc}}\Big),$$
 

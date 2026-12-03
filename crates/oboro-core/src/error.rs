@@ -135,6 +135,8 @@ registry! {
         MASK_003: "003", 1, false;
         MASK_004: "004", 1, false;
         MASK_005: "005", 1, false;
+        MASK_006: "006", 1, false;
+        MASK_007: "007", 1, false;
     }
     IR (6000) {
         IR_001: "001", 1, false;

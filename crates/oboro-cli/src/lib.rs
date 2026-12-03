@@ -188,7 +188,7 @@ pub fn run_end_to_end_demo(
         report.proof_bytes, prove_us
     );
     println!(
-        "Verified         : OK in {} us | {} paired Circle query draws | {:.2}-bit World B numerical bound for the declared numerator (k=0)",
+        "Verified         : OK in {} us | {} paired Circle query draws | {:.2}-bit modeled World B bound for the declared numerator (k=0), transcript privacy uncertified",
         verify_us, report.verified_queries, report.pq_qrom_bits
     );
 

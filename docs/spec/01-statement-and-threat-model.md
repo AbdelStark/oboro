@@ -49,7 +49,9 @@ The prover is an arbitrary quantum algorithm bounded by $Q_{\text{RO}} = 2^{100}
 
 The verifier (or passive observer collecting $P$ public proofs over time) seeks to learn closed-weight parameters $W$, LoRA deltas, private prompts/completions (`P-ZK`), KV-cache prefix contents, or which routed experts $e^*(t) \in [0, 128)$ fired during inference (`MoE-Private-ZK`).
 
-Oboro enforces exact algebraic zero-knowledge (`TV = 0` total variation distance between real proof views and witness-free simulated views in the random-oracle idealization of `SaltedMerkleTree512`, reducing computationally to `SHA-512` salted leaf hiding):
+These are requirements for the full protocol. The single-matrix prototype accepts public fixtures and has no end-to-end privacy guarantee for weights or activations. [Implementation status](../../README.md)
+
+The full protocol requires exact algebraic zero-knowledge (`TV = 0` total variation distance between real proof views and witness-free simulated views in the random-oracle idealization of `SaltedMerkleTree512`, reducing computationally to `SHA-512` salted leaf hiding):
 
 1. What is public by specification: only the structural tuple $\mathcal{A}$, regime byte $\pi_{\text{regime}}$, public roots, fixed-fanout Prefix-Trie cluster counts, and (under `P-Pub` only) the declared token IDs.
 2. Zero-materialization virtual shielding: every virtual column claim $\widetilde{v}(r^*)$ opens exclusively in `PSC(Y)`-blinded form $m_v = \widetilde{v}(r^*) + r_{\text{psc},v}$, coupled directly into Ligerito Level-0 `u_1` via a committed PSC mask row (`TV = 0` verified across all $5^{11} = 48{,}828{,}125$ coupled random tapes in [02-field-pcs-and-zk-core.md](02-field-pcs-and-zk-core.md)).

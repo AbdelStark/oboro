@@ -5,7 +5,8 @@ pub use error::VerifyError;
 
 mod single_matrix;
 pub use single_matrix::{
-    begin_single_matrix_transcript, squeeze_digit_beta, supports_single_matrix_mode,
+    begin_single_matrix_transcript, checked_obp_payload_len, squeeze_digit_beta,
+    supports_single_matrix_mode,
 };
 
 use crate::{
@@ -88,19 +89,8 @@ impl ObmCertificate {
         let r_rand = cur.read_u32()?;
         let epochs_p = cur.read_u32()?;
         let q_open = cur.read_u32()?;
-        if q_open == 0 {
-            return Err(VerifyError::Udr(UdrError::ZeroOpeningQueries));
-        }
-        if q_open as usize > MAX_OPENINGS || log_cols_c > MAX_U1_LOG_COLS {
-            return Err(VerifyError::MalformedPayload {
-                reason: "certificate exceeds proof geometry limits",
-            });
-        }
         let model_root = cur.read_digest512()?;
-
-        validate_circle_randomizer_tail(cols_k as usize, r_rand as usize, u32::from(log_cols_c))?;
-
-        Ok(Self {
+        let cert = Self {
             profile: hdr.profile,
             flags: hdr.flags,
             rows_j,
@@ -111,7 +101,30 @@ impl ObmCertificate {
             epochs_p,
             q_open,
             model_root,
-        })
+        };
+        cert.validate_geometry()?;
+        Ok(cert)
+    }
+
+    /// Check all dimensions required to commit and open one matrix proof.
+    pub fn validate_geometry(&self) -> Result<(), VerifyError> {
+        if self.q_open == 0 {
+            return Err(UdrError::ZeroOpeningQueries.into());
+        }
+        let log_cols = u32::from(self.log_cols_c);
+        let blowup = u32::from(self.blowup_bits);
+        checked_obp_payload_len(
+            self.rows_j as usize,
+            self.cols_k as usize,
+            log_cols,
+            blowup,
+            self.epochs_p as usize,
+            self.q_open as usize,
+        )
+        .map_err(|reason| VerifyError::MalformedPayload { reason })?;
+        crate::SteleUMask::<Ext12M31>::validate_packing(log_cols + blowup)?;
+        validate_circle_randomizer_tail(self.cols_k as usize, self.r_rand as usize, log_cols)?;
+        Ok(())
     }
 
     /// Numerical union bound using uncertified model and witness geometries.
@@ -314,16 +327,20 @@ pub fn verify_stele_u_homogeneous_subspace(
     packed: &[Ext12M31],
     log_k: usize,
 ) -> Result<(), VerifyError> {
+    let prefix = log_k
+        .checked_mul(3)
+        .and_then(|len| packed.get(..len))
+        .ok_or(VerifyError::MalformedPayload {
+            reason: "truncated packed Stele-U coefficients",
+        })?;
     let mut total_sum = Ext12M31::ZERO;
-    for round in 0..log_k {
-        let w0 = packed[3 * round];
-        let w1 = packed[3 * round + 1];
-        let w2 = packed[3 * round + 2];
-        if round + 1 < log_k && w0 != Ext12M31::ZERO {
+    // The Plain reduction of each earlier absent variable contributes
+    // phi(1) = 2. Thus round j contributes 2^j * (w_j(0) + w_j(1)).
+    for (round, w) in prefix.chunks_exact(3).enumerate().rev() {
+        if round + 1 < log_k && w[0] != Ext12M31::ZERO {
             return Err(VerifyError::SteleUZeroSumViolated);
         }
-        // w(0) + w(1) = w0 + (w0 + w1 + w2) = 2*w0 + w1 + w2.
-        total_sum += w0 + w0 + w1 + w2;
+        total_sum = total_sum + total_sum + w[0] + w[0] + w[1] + w[2];
     }
     if total_sum != Ext12M31::ZERO {
         return Err(VerifyError::SteleUZeroSumViolated);
@@ -340,21 +357,11 @@ pub fn eval_packed_stele_u_psc(
     let m = r_k.len();
     let mut acc = Ext12M31::ZERO;
     let mut prod_all_rk = Ext12M31::ONE;
-    for &rk in r_k {
+    // Each w_l(X_l) is multiplied by the product of the subsequent X_j.
+    for (&rk, w) in r_k.iter().zip(packed.chunks_exact(3)) {
+        let w_at_r = w[0] + rk * (w[1] + rk * w[2]);
+        acc = acc * rk + w_at_r;
         prod_all_rk *= rk;
-    }
-    for l in 0..m {
-        let w0 = packed[3 * l];
-        let w1 = packed[3 * l + 1];
-        let w2 = packed[3 * l + 2];
-        let wl_val = w0 + r_k[l] * (w1 + r_k[l] * w2);
-        let mut other = Ext12M31::ONE;
-        for (j, &rj) in r_k.iter().enumerate() {
-            if j != l {
-                other *= rj;
-            }
-        }
-        acc += wl_val * other;
     }
     let u_y1 = packed[3 * m];
     let u_y2 = packed[3 * m + 1];

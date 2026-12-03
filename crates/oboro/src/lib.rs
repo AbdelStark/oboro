@@ -1,5 +1,6 @@
-//! Public SDK facade for **Oboro (`朧`)**: Single-pass `2^-128` PQ-QROM zero-knowledge
-//! inference prover for dense (`Llama 3.1 8B`) and frontier MoE (`Llama 4 Maverick 400B`) LLMs.
+//! Public SDK for the Oboro single-matrix reference protocol and LLM protocol components.
+//! Use public weights and inputs with the reference prover. Full transcript privacy and
+//! whole-model soundness remain research targets.
 
 #![forbid(unsafe_code)]
 
