@@ -8,6 +8,7 @@ repository.workspace = true
 description = "Unified public SDK facade for Oboro (朧): Single-pass 2^-128 PQ-QROM zero-knowledge inference prover"
 
 [features]
+cuda = ["proving", "oboro-cuda/cuda"]
 simd-sha512 = ["oboro-verifier/simd-sha512", "oboro-prover?/simd-sha512"]
 default = ["proving"]
 proving = ["dep:oboro-prover", "dep:oboro-cuda"]

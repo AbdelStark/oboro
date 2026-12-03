@@ -581,20 +581,40 @@ pub fn prove_public_fixture(
     stmt: &PublicStatement,
     witness: &PrivateStepWitness,
 ) -> Result<Vec<u8>, ProverError> {
-    prove_public_fixture_recording(model, stmt, witness, |_| {})
+    prove_public_fixture_with_backend(model, stmt, witness, &CpuReferenceGpuBackend)
+}
+
+/// Generate the public single-matrix proof using the selected backend for its
+/// weight contraction. The host executes the transcript, sumcheck and PCS.
+/// This low-level entry point uses the caller-managed epoch lifetime.
+pub fn prove_public_fixture_with_backend(
+    model: &CertifiedModelArtifact,
+    stmt: &PublicStatement,
+    witness: &PrivateStepWitness,
+    backend: &dyn GpuKernelBackend,
+) -> Result<Vec<u8>, ProverError> {
+    prove_public_fixture_recording(model, stmt, witness, backend, |_| {})
 }
 
 fn prove_public_fixture_recording(
     model: &CertifiedModelArtifact,
     stmt: &PublicStatement,
     witness: &PrivateStepWitness,
+    backend: &dyn GpuKernelBackend,
     completed: impl FnMut(ProverStage),
 ) -> Result<Vec<u8>, ProverError> {
-    prove_with_opening_budget(model, stmt, witness, completed, |numerator, eps_pcs| {
-        QromWorldBBudget::evaluate_zero_pow_with_pcs(numerator, eps_pcs, WORLD_B_C_LIFT)?;
-        require_policy3_security(eps_pcs)?;
-        Ok(())
-    })
+    prove_with_opening_budget(
+        model,
+        stmt,
+        witness,
+        backend,
+        completed,
+        |numerator, eps_pcs| {
+            QromWorldBBudget::evaluate_zero_pow_with_pcs(numerator, eps_pcs, WORLD_B_C_LIFT)?;
+            require_policy3_security(eps_pcs)?;
+            Ok(())
+        },
+    )
 }
 
 /// Reserve a generation-zero epoch, prove the public contraction, and durably record
@@ -627,6 +647,7 @@ pub fn prove_public_fixture_reduced_queries_for_testing(
         model,
         stmt,
         witness,
+        &CpuReferenceGpuBackend,
         |_| {},
         |numerator, eps_pcs| {
             QromWorldBBudget::zero_pow_error_bound(numerator, eps_pcs, WORLD_B_C_LIFT)?;
@@ -643,6 +664,7 @@ fn prove_with_opening_budget(
     model: &CertifiedModelArtifact,
     stmt: &PublicStatement,
     witness: &PrivateStepWitness,
+    backend: &dyn GpuKernelBackend,
     mut completed: impl FnMut(ProverStage),
     check_budget: impl FnOnce(u64, f64) -> Result<(), ProverError>,
 ) -> Result<Vec<u8>, ProverError> {
@@ -782,10 +804,16 @@ fn prove_with_opening_budget(
 
     // 3. SINGLE-PASS `1.000x` Tensor-Core Split-Accumulator Weight Scan (`oboro-cuda`)!
     // Contracts `eq(r_j, .)` against `model.weights_s8` in ONE pass over systematic weights.
-    let gpu = CpuReferenceGpuBackend;
     let w_fold_msg =
-        SecretVec::new(gpu.tensor_core_split_gemv_ext12(&eq_rj, &model.weights_s8, cols_k)?);
+        SecretVec::new(backend.tensor_core_split_gemv_ext12(&eq_rj, &model.weights_s8, cols_k)?);
     completed(ProverStage::SinglePassWeightGemv);
+
+    if w_fold_msg.len() != cols_k {
+        return Err(CudaError::KernelLaunchFailed {
+            reason: "weight contraction returned an incorrect column count",
+        }
+        .into());
+    }
 
     // Also fold the small `r_rand` Circle randomizer tail across `rows_j` so `u1_model` matches on all `N_0` cols.
     let mut w_fold_full = SecretVec::new(vec![Ext12M31::ZERO; c_len]);

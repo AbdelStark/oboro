@@ -17,7 +17,8 @@ expected = {
     "oboro-pcs": {"oboro-core", "oboro-zeroize", "oboro-sha512-simd"},
     "oboro-ir": {"oboro-core"},
     "oboro-moe": {"oboro-core"},
-    "oboro-cuda": {"oboro-core"},
+    "oboro-cuda-sys": {"oboro-core"},
+    "oboro-cuda": {"oboro-core", "oboro-cuda-sys"},
     "oboro-prover": {
         "oboro-zeroize", "oboro-file-lock", "oboro-core", "oboro-pcs",
         "oboro-ir", "oboro-moe", "oboro-cuda",
