@@ -26,7 +26,7 @@ This RFC specifies Oboro's zero-materialization exact zero-knowledge (`TV = 0`) 
 3. Upgrade `MaskLedger` to own full secret mask payloads (`Scalar`, `CoeffRow`, `SteleU`, `PscBundle`, `OodRow`), moving each payload out on `consume_once` (`Option::take`) so double-reads (`G1`) are structurally impossible and explicitly rejected alongside `G2`, `G3`, and `G4`.
 4. Mandate OS CSPRNG (`>= 256-bit` entropy seeding a `512-bit` `SHA-512` CTR-DRBG), unbiased 31-bit rejection sampling for `M31`, and domain-separated non-zero challenge resampling via `Transcript512::squeeze_nonzero_ext`.
 5. Enforce `Redacted<T>`, custom non-leaking `Debug` on every secret-bearing type, and compiler-fence `Zeroize` scrubbing on drop while keeping `oboro-core`, `oboro-pcs`, `oboro-prover`, and `oboro-verifier` `#![forbid(unsafe_code)]`.
-6. Specify `P-ZK` salted IO commitment binding so private prompts and completions leak `0` token IDs and `0` unbucketed lengths on the `.obp` wire.
+6. Specify the V1 escrow opening and the V2 authenticated token witness required for private prompts, outputs and exact lengths.
 
 ## Non-Goals
 
@@ -245,20 +245,49 @@ Uniformity is exact (`0` statistical bias, `TV = 0`), matching `Transcript512::s
 
 ### 6. `P-ZK` IO shielding
 
-Under `IoBindingMode::PZk` ([RFC-0001](./RFC-0001-wire-formats-obro-obrm.md) Section `0`), the `.obp` proof emits zero plaintext prompt or output token IDs:
-
-1. **Bucketed length padding (`padded_t_act`)**: To prevent exact prompt/completion token counts from leaking via witness dimensions, `t_act` is padded with a reserved `<PAD>` witness mask up to a public power-of-two or configured bucket size `padded_t_act` (`16, 64, 256, 1024, ...`) declared in Section `0`.
-2. **External IO commitment binding**: For each request $b \in [0, B)$, the prover (or client escrow) holds a `64 B` CSPRNG salt `salt_io_b` and commits:
-   $$\mathsf{io\_commitment}_b = \text{SHA-512}\big(\texttt{"OBORO-PZK-IO-V1:"} \parallel \mathsf{session\_id} \parallel b_{\text{u16 LE}} \parallel \mathsf{padded\_t\_act}_{\text{u32 LE}} \parallel \mathsf{salt\_io}_b \parallel \text{tokens}_{b, 0..\text{padded\_t\_act}-1}\big).$$
-3. **Transcript and witness linkage**: `io_commitment_b` is absorbed in Section `0` of `Transcript512`, while the same token IDs are committed inside the `64 B`-salted witness matrix `M_wit[b]` (`wit_root_b`) and constrained against the embedding lookup (`Emb`) and output argmax/sampling checks. An external client holding `(tokens_b, salt_io_b)` verifies `io_commitment_b` locally without disclosing tokens to third-party proof verifiers.
-
 #### V1 escrow encoding and admission
 
-The default buckets are `16, 64, 256, 1024, 4096, 16384, 65536, 262144, 1048576`. The prover selects the smallest bucket that holds the nonempty active stream and rejects larger streams. Each slot hashes as an unsigned 32-bit little-endian word. The reserved word `0xffffffff` fills trailing inactive slots and is forbidden among active tokens. It is an escrow encoding only. Inference must represent an inactive slot with a constrained padding mask and exclude it from embedding lookups. The escrow digest binds a single ordered stream. Its preimage has no prompt/completion delimiter or output-rule tag.
+For request `b`, `IoCommitmentV1` hashes the concatenation below. `K = padded_t_act` is the smallest of `16, 64, 256, 1024, 4096, 16384, 65536, 262144, 1048576` that holds the nonempty active stream. Each of the `K` words is a little-endian `u32`. Active IDs occupy the prefix and exclude the reserved escrow word `0xffffffff`, which fills the suffix.
 
-`oboro_prover::PzkIoWitness` keeps the active tokens and fresh 64-byte salt in private storage. Its public projection is the 68-byte `PrivateRequestIo` descriptor. An escrow holder can verify that projection with `oboro_core::wire::IoCommitmentV1::verify_preimage`. A generic RFC-0001 decoder permits application-configured buckets for inspection. `oboro_verifier::read_inference_statement_v1` checks the default schedule when reading Section 0.
+```text
+SHA-512("OBORO-PZK-IO-V1:" || session_id[32] || b_u16_le || K_u32_le || salt_io[64] || words)
+```
 
-A successful escrow check establishes that the digest matches its opening. Inference verification still requires a binding between those tokens and the witness under `wit_root_b`. The public schedule fields `t_new`, `t_ctx` and `t_chk` remain visible in Section 0. A confidential inference profile must define how those fields are padded. The confidential prover and verifier currently return `OBR-VRFY-013`.
+`PzkIoWitness` holds the active stream and a fresh secret salt. Its V1 Section 0 descriptor is the 68-byte digest and bucket. `IoCommitmentV1::verify_preimage` checks this opening out of band. The V1 digest commits to the ordered words. V2 also binds their roles, checked positions and output rule. The generic wire codec admits configured buckets for inspection. `read_inference_statement_v1` checks the default bucket schedule. V1 exposes the structural counts `t_new`, `t_ctx` and `t_chk` verbatim, so its bucket alone cannot provide exact-length privacy.
+
+#### V2 authenticated token source
+
+For each request, the client or its authorized escrow computes the V1 digest and the dedicated hiding PCS commitment from the same private stream. If the prover supplies the commitments, the client or escrow must recompute them from complete openings. It checks the roles and selected output positions against its request and observed response. The expected statement binds the session, ordered requests, model/IR, epoch and KV lineage, public buckets, token-source layout and per-request output rule.
+
+The output policy is fixed before serving. In request order, encode greedy argmax with lowest-index tie break as `0x01`, or canonical inverse-CDF sampling as `0x02 || seed[32] || top_p_q16:u16le || temperature_q16:u16le`. Bind the seed and both Q16 parameters before logits are observed. The client can authorize the resulting completion after receiving it. Before proof challenges, the verifier receives the complete expected statement assembled from authenticated per-request inputs in batch order. The application establishes the authority for each request and its replay policy independently of the prover. The proof certifies inference for the authorized source. The client or escrow vouches for its correspondence to the actual request and response. Any end-to-end post-quantum claim depends also on the strength of this authentication.
+
+The client or escrow sends the private rows and opening material to the authorized prover over an authenticated, confidential channel. IO shielding protects this input from the proof verifier and passive observers. The compiled profile assigns each ordered request index `b` its source ID and fixes the row order, PCS encoding, public geometry and hiding parameters. The client can construct this source independently of the prover's activation matrix. Hiding assumes fresh private PCS randomizers and independent 64-byte leaf salts from an honest source of randomness. Recomputing a root verifies its opening and cannot certify the entropy used to create it. Q44 discloses the salts and masked column payloads of queried leaves. The escrow salt, plaintext words, unqueried leaf salts and private randomizers stay out of proofs and telemetry.
+
+For each request, V2 Section 0 carries the following 132 bytes.
+
+```text
+io_commitment[64] || padded_t_act_u32_le || token_source_root[64]
+```
+
+The verifier compares Section 0 with its authenticated input and binds the versioned header, statement, all ordered token roots and external per-request rule bytes before any challenge. It verifies the token-source openings against those roots. Section 1 still binds the separate activation witnesses before their challenges. V1 readers retain the 68-byte interpretation and reject V2 at the version boundary. [RFC-0001](./RFC-0001-wire-formats-obro-obrm.md)
+
+#### Private token relation and public shape
+
+For every request, commit four ordered field rows `(active, completion, checked, token_id)` of length `K`. Their common index `i` fixes the position. Enforce all of the following predicates over the full domain.
+
+- All three flags are Boolean. `active[0] = 1` and `active[i+1] <= active[i]` at each adjacent pair. The smallest allowed bucket covering the private sum of the active flags must equal `K`.
+- `completion[i] <= active[i]`. If `completion[i] = 1` and the next slot is active, its completion flag must also be one. Active rows with completion flag zero form the prompt. Active rows with completion flag one form the response. The boundary stays private.
+- `checked[i] <= completion[i]`. The checked bits commit the client’s private selection of output positions. An active ID denotes a unique integer in `[0,V)` for the bound vocabulary. An inactive slot has `(0,0,0,0)` and cannot contribute to embedding, attention, KV updates or output claims. The escrow PAD word is never a field token. Its M31 residue is the valid integer one.
+- Every input read by the trace, including a generated token fed back into a later step, uses the committed ID at its prescribed position. At every `i` with `checked[i] = 1`, the ID must equal the token selected by the pre-generation rule from logits computed on the authenticated prefix/KV context and active words strictly before `i`. For the first generated token the profile defines the authenticated starting prefix or beginning-of-sequence token. The check cannot condition on the token being selected.
+- An output claim requires at least one checked output. The authenticated static profile binds either full completion, requiring `checked[i] = completion[i]` at every slot, or a declared subset, verifying the output decisions at the checked slots. Enforce the profile's required number of checks privately against its public capacity. A prefix-only request requires a separately declared contract.
+
+An inference relation with separate copies of token or flag rows must prove equality at every required position with the opened token source. Individual membership checks cover only their opened positions. The authenticated commitments bind the escrow stream on the client side and the token-source witness on the proof side without in-circuit SHA-512.
+
+The V2 profile derives public `t_new`, `t_ctx`, `t_chk`, circuit dimensions, field counts and the query schedule from the authorized public capacities and buckets. Those capacities disclose their implied length ranges. Exact private counts, positions of checked tokens, active flags and roles stay private. For requests sharing public capacities and buckets, compare framing and telemetry shape at fixed public challenge draws. Q44 deduplication can change the encoded length when draws differ. The hiding argument must cover the joint distribution of draws, openings and their observable lengths.
+
+#### Confidential admission
+
+The current confidential prover and verifier return `OBR-VRFY-013`. Admitting V2 requires an implemented inference relation, authenticated token-source PCS openings and a reviewed hiding argument for all visible openings. The recursive PCS must establish the aggregate Policy 3 error bound `ε_PCS <= 2^-360`. The round ledger must charge the added token and equality checks and establish the admitted profile's `2^-128` post-quantum soundness bound. [Recursive PCS (#12)](https://github.com/AbdelStark/oboro/issues/12) · [Round accounting (#11)](https://github.com/AbdelStark/oboro/issues/11)
 
 ## Alternatives Considered
 
@@ -269,7 +298,7 @@ A successful escrow check establishes that the digest matches its opening. Infer
 3. **Using `getrandom` + `zeroize` crates from crates.io directly**:
    - *Rejected as default*: `AGENTS.md §7` mandates keeping the workspace free of network-fetched external dependencies unless explicitly approved. Reading `/dev/urandom` via `std::fs::File` (zero `unsafe`, Unix/macOS) plus a ~40-LOC internal `oboro-zeroize` crate delivers identical security guarantees offline while keeping Windows support cleanly pluggable behind an optional feature flag.
 4. **Proving `SHA-512(tokens)` inside the arithmetic circuit for `P-ZK` IO binding**:
-   - *Rejected*: Proving `SHA-512` inside `M31` sumchecks is unnecessary and would trip `ir_self_fs_guard` ([docs/spec/03](../spec/03-pq-qrom-security-accounting.md) §3). Binding `M_wit` via salted Circle-Ligerito + external salted `IoCommitmentV1` (or committing the token row directly as a dedicated salted witness column verified by the escrow party) achieves `TV = 0` with zero in-circuit hashing.
+   - *Rejected*: Proving `SHA-512` inside `M31` sumchecks is unnecessary and would trip `ir_self_fs_guard` ([docs/spec/03](../spec/03-pq-qrom-security-accounting.md) §3). Section 6 assigns the escrow hash check to the client and the token-source opening to the inference relation. Its privacy and soundness admission gates apply.
 
 ## Drawbacks
 
@@ -298,12 +327,14 @@ A successful escrow check establishes that the digest matches its opening. Infer
 3. **Redacted `Debug` and zeroization tests ([RFC-0013](./RFC-0013-constructive-negative-control-harness.md))**:
    - Format `MaskLedger`, `SteleUMask`, `SaltedMerkleTree512`, `PrivateStepWitness`, and `CertifiedModelArtifact` containing distinct canary values (`0x1337_BEEF` / `[0xA5; 64]`) with `{:?}` and assert zero occurrences of canary bytes/integers in the output string.
    - Verify `sample_uniform_m31` with a mock `EntropySource` emitting `0x7FFF_FFFF` followed by `0x0000_002A` skips `0x7FFF_FFFF` and returns `M31::new(42)`.
-   - Verify `P-ZK` `.obp` wire bytes contain zero plaintext prompt/output token sequences for unique sentinel token IDs.
+4. **Authenticated private inference acceptance**
+   - Preserve V1 escrow vectors and strict V1/V2 version handling. Exercise an honest confidential V2 inference through the normal verifier with an independently supplied expected statement.
+   - Require rejection of mismatched session, request order, root, bucket, roles, padding, output policy or claimed outputs. Verify every constrained input/output connection using the admitted source opening.
+   - Compare public shape at fixed public draws across requests in the same buckets with different active lengths and boundaries. Inspect proof and telemetry for private token IDs, exact counts, flags and private openings. These checks complement the admission argument in §6.
 
 ## Open Questions
 
 - `OPEN QUESTION (Owner: @AbdelStark, Target: v0.2 / RFC-0011)`: For Windows host builds of `oboro-prover` (not currently a primary GPU prover target, which runs on Linux), should `OsCsprng` allow an optional `getrandom` crate feature or restrict default `oboro-prover` builds to Unix/macOS `/dev/urandom` until Windows demand arises?
-- `OPEN QUESTION (Owner: @AbdelStark, Target: v0.4 / RFC-0014)`: In `P-ZK` mode, should `IoCommitmentV1` bind directly to the salted `M_wit` token column root (allowing the escrow client to verify token inclusion via a single `SHA-512` Merkle root comparison) or use a separate external `SHA-512` token preimage hash paired with a lightweight equality check?
 
 ## References
 

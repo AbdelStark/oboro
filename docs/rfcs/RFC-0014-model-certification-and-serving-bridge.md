@@ -7,15 +7,15 @@
 
 ## Summary
 
-This RFC specifies the end-to-end integration boundary between real LLM checkpoints/serving engines and the Oboro prover/verifier stack: (1) offline model certification (`oboro commit-model`) ingesting sharded `SafeTensors` checkpoints plus deterministic quantization/profile metadata into a lightweight public `.obm` (`OBRM`) manifest (`< 256 KB` for Llama 3.1 8B, `< 512 KB` for Llama 4 Maverick) and host DRAM/NVMe `M_0^{reg}` L0 codeword shards with a one-shot ZK `range_8` + `Policy 3 q_c` registration proof; (2) the deterministic serving-engine step-trace capture bridge (`ServingTraceBridge` Rust trait plus an optional `v0.4` C-ABI / thin Python adapter for PyTorch/vLLM) enforcing `0.00%` drift on `Exact-CQIS` and exact single-rounding alignment on `Native-FP`; and (3) normative `P-Pub` (public token/argmax or canonical inverse-CDF) vs `P-ZK` (salted escrow/user witness commitment) prompt/completion IO binding.
+This RFC specifies the end-to-end integration boundary between real LLM checkpoints/serving engines and the Oboro prover/verifier stack: (1) offline model certification (`oboro commit-model`) ingesting sharded `SafeTensors` checkpoints plus deterministic quantization/profile metadata into a lightweight public `.obm` (`OBRM`) manifest (`< 256 KB` for Llama 3.1 8B, `< 512 KB` for Llama 4 Maverick) and host DRAM/NVMe `M_0^{reg}` L0 codeword shards with a one-shot ZK `range_8` + `Policy 3 q_c` registration proof; (2) the deterministic serving-engine step-trace capture bridge (`ServingTraceBridge` Rust trait plus an optional `v0.4` C-ABI / thin Python adapter for PyTorch/vLLM) enforcing `0.00%` drift on `Exact-CQIS` and exact single-rounding alignment on `Native-FP`; and (3) normative `P-Pub` (public token/argmax or canonical inverse-CDF) vs `P-ZK` (client-authenticated hiding token source) prompt/completion IO binding.
 
 ## Motivation
 
-In `v0.1.0`, `commit_model_cached` accepts only an in-memory synthetic `Vec<i8>` single matrix (`16x32` in `oboro demo`), and `prove_single_pass` accepts a hand-constructed `PrivateStepWitness` with a hardcoded `sha512(b"oboro-demo-session-io-v1")` digest. Production verifiable inference on `Llama 3.1 8B Instruct` (`226` tensors, `8.03B` params) and `Llama 4 Maverick 17B-128E Instruct` (`48` layers, `400.71B` params) requires three concrete bridges:
+In `v0.1.0`, `commit_model_cached` accepts only an in-memory synthetic `Vec<i8>` single matrix (`16x32` in `oboro demo`), and the explicit public single-matrix fixture uses a hand-constructed witness and application IO digest. Production verifiable inference on `Llama 3.1 8B Instruct` (`226` tensors, `8.03B` params) and `Llama 4 Maverick 17B-128E Instruct` (`48` layers, `400.71B` params) requires three concrete bridges:
 
 1. **Deterministic checkpoint-to-`M_0^{reg}` certification**: Converting standard `SafeTensors` weight files into uniform `m_0 = 18` `JoinedTailPlan` sources (`226` sources for 8B with transposed `Emb`; dense + `24 x 128` expert-indexed `M_0^{reg}[l, e]` shards for Maverick), proving once offline that every weight lies in `s8` (`range_8`) or its declared `Native-FP` format and that `M_0^{reg}` is within `Policy 3 D/3` UDR (`q_c`), and persisting verified `SHA-512` shard manifests.
 2. **Zero-drift serving-engine trace capture**: Prior systems suffered `6.81%–9.41%` greedy token mismatch (`FlashProve v0.16.0`) because the prover re-implemented an approximate surrogate disconnected from the serving runtime. Oboro must capture exact per-step activation, router, KV-cache, and Ziv witnesses directly from the serving engine while validating profile invariants fail-closed.
-3. **Explicit `P-Pub` vs `P-ZK` IO semantics**: Auditors verifying public completions need unambiguous binding of prompt tokens and deterministic argmax/sampling outputs (`P-Pub`), whereas confidential API providers require proving compliance against an external salted client/escrow commitment without placing a single prompt or output token on the `.obp` wire (`P-ZK`).
+3. **Explicit `P-Pub` vs `P-ZK` IO semantics**: Auditors verifying public completions need unambiguous binding of prompt tokens and deterministic argmax/sampling outputs (`P-Pub`), whereas confidential API providers require proving inference against the hiding token source authorized by the client without placing a single prompt or output token on the `.obp` wire (`P-ZK`).
 
 ## Goals
 
@@ -127,41 +127,45 @@ pub trait ServingTraceBridge: Send + Sync {
 
 ### 3. `P-Pub` and `P-ZK` Prompt/Completion IO Commitment Binding
 
-Every `.obp` `Section 0` (`PublicStatementAnchor`, `RFC-0001`) commits to exactly one IO binding mode absorbed into `Transcript512` before Phase-1 challenges:
+The bridge captures a request's IO under its declared mode. The full inference verifier receives an independently authenticated expected statement. The request fixes each checked-output rule before generating the response. Greedy argmax (`0x01`) breaks ties at the lowest token index. Canonical inverse-CDF (`0x02`) also fixes the 32-byte public sampling seed, `top_p_q16` and `temperature_q16` at request time. For V2 private inference the verifier absorbs the complete Section 0 body and ordered policy bytes under separate transcript labels before the first challenge. [RFC-0004 §6](./RFC-0004-mask-ledger-and-zero-materialization-zk.md#6-p-zk-io-shielding)
+
+The serving interface retains the public audit fields and the two checked-output rules. Its private variant separates the fixed-width wire descriptor from the independently authenticated rule.
 
 ```rust
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CheckedOutputRule {
-    /// Deterministic greedy argmax with lowest-index tie-break (matching G/argmax tournament).
     GreedyArgmaxLowestIndex,
-    /// Committed canonical inverse-CDF sampling from a public 32-byte transcript randomness seed.
     CanonicalInverseCdf { sampling_seed: [u8; 32], top_p_q16: u16, temperature_q16: u16 },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IoCommitmentMode {
-    /// P-Pub: Public token audit. Prompt/output token IDs and checked claims are bound directly
-    /// into public_io_digest = SHA-512("OBORO-IO-PPUB-V1:" || tokens || checked_rule || kv_lineage).
     PublicAudit {
         prompt_tokens: Vec<u32>,
         output_tokens: Vec<u32>,
         checked_positions: Vec<u32>,
         output_rule: CheckedOutputRule,
     },
-    /// P-ZK: Zero plaintext token IDs on the wire. Reuses canonical `IoCommitmentV1` from RFC-0004
-    /// (`SHA-512("OBORO-PZK-IO-V1:" || session_id || b_u16_le || padded_t_act_u32_le || salt_io[64] || tokens)`)
-    /// bound into `wit_root` and proved inside Phase-1 witness circuits (`TV = 0`).
     PrivateZk {
-        client_io_commitment: [u8; 64], // canonical OBORO-PZK-IO-V1 digest (RFC-0004)
-        padded_t_new_bucket: u32,       // public power-of-two padded length bucket only
-        padded_t_ctx_bucket: u32,
-        output_rule_tag: u8,            // 0x01 greedy, 0x02 canonical inverse-CDF
+        client_io_commitment: [u8; 64],
+        padded_t_act: u32,
+        token_source_root: [u8; 64],
+        output_rule: CheckedOutputRule,
     },
 }
 ```
 
-- Under `P-Pub`, the verifier independently recomputes `public_io_digest` from the declared prompt/output token arrays and checks `output_tokens[m]` against the verified `G/argmax` (or canonical inverse-CDF) circuit claim.
-- Under `P-ZK`, the `.obp` file contains zero token IDs and zero unpadded sequence lengths; the verifier checks only that `wit_root` algebraically proves consistency with `client_io_commitment` and the padded bucket dimensions (`TV = 0`), while the client independently verifies `SHA-512("OBORO-PZK-IO-V1:" || session_id || b_u16_le || padded_t_act_u32_le || salt_io_b || tokens) == client_io_commitment` out-of-band (matching [RFC-0004](./RFC-0004-mask-ledger-and-zero-materialization-zk.md)).
+| Bridge IO mode | What the serving application supplies |
+| --- | --- |
+| `P-Pub` | Public prompt and output token IDs, checked positions, and the complete output rule. The verifier recomputes `public_io_digest` under the `OBORO-IO-PPUB-V1:` domain from the tokens, checked rule and KV lineage. It checks each declared output against the circuit. |
+| `P-ZK` V1 escrow | The existing 68-byte per-request descriptor carries `io_commitment` and `padded_t_act`. An escrow holder can check the ordered token stream with `IoCommitmentV1::verify_preimage`. The V1 preimage has no prompt/completion delimiter or checked-position flags. |
+| `P-ZK` V2 inference | The 132-byte per-request descriptor appends a 64-byte `token_source_root` to the V1 fields. It identifies the hiding PCS commitment to the padded rows `(active, completion, checked, token_id)` in slot order. The complete output policy is bound outside this descriptor. |
+
+After observing the served output, the client or its explicitly delegated escrow validates both commitments against the actual prompt and observed completion, including their roles, checked positions and canonical padding. It then authorizes the expected statement before the prover derives any challenge. This binds the batch position, session, model/IR, KV lineage, epoch, padded schedule, original output policy and descriptor. The verifier obtains the expected statement over an independent authenticated channel using its own authority and replay policy. Identity, keys and authorization records stay out of the proof.
+
+A V2 verifier must compare its proof inputs with that expected statement, authenticate the PCS opening against the authorized `token_source_root`, and constrain the same rows in embedding lookups and checked outputs. Checking the full completion requires checking every completion position. Inactive slots have no semantic effect. Public source and trace dimensions and query counts follow the padded schedule. Q44 deduplication can change the encoded opening length with the public query draws.
+
+V1 escrow checks and structural decoding are implemented. The confidential prover and verifier return `OBR-VRFY-013` pending the V2 inference relation, authenticated token-source opening and reviewed privacy and soundness accounting.
 
 ## Alternatives Considered
 
@@ -174,11 +178,11 @@ pub enum IoCommitmentMode {
 
 - Offline certification of Llama 4 Maverick (`400.71B` params, `~3.21 TB` `b = 1` L0 codeword) requires substantial temporary disk/NVMe throughput and multi-hour offline preprocessing per checkpoint (amortized across `E_life = 4,096..262,144` online epochs).
 - `ctypes` over C-ABI trades compile-time Python type checking for zero-dependency workspace builds (mitigated by strict C header generation tests and typed Python `.pyi` stubs).
-- `P-ZK` requires out-of-band exchange of the `64 B` IO commitment salt between client/escrow and prover so the client can verify that `client_io_commitment` matches its actual prompt and response.
+- `P-ZK` requires a private channel for the client or its delegate to validate the escrow opening and hiding token source, and an authenticated channel to supply the resulting expected statement to the verifier.
 
 ## Migration / Rollout
 
-- **v0.2**: Lock `IoCommitmentMode` (`P-Pub` / `P-ZK`) digest encodings in `oboro-core::wire` and wire `oboro verify --statement <file>` to replace the hardcoded `oboro-demo-session-io-v1` digest.
+- **v0.2**: Preserve V1 escrow bytes and readers. The existing public single-matrix verifier accepts its expected statement from the caller.
 - **v0.4**: Ship pure-Rust `SafeTensors` ingestion (`oboro commit-model`), one-shot ZK `range_8` + `q_c` registration proof, `ServingTraceBridge` Rust trait, `oboro-bridge-ffi` C-ABI, and `python/oboro_bridge/` adapter with differential tests against reference Llama 3.1 8B and Maverick sub-models.
 - **v1.0**: Certify full-scale `Llama 3.1 8B` (`226` sources, `70.87 GB`) and `Llama 4 Maverick 17B-128E` (`400.71B`, `~3.21 TB`) checkpoints on GPU-accelerated offline certification hardware.
 
@@ -187,11 +191,11 @@ pub enum IoCommitmentMode {
 1. **Synthetic `SafeTensors` round-trip certification tests**: Generate minimal valid multi-tensor `.safetensors` files + `QuantizationManifest` JSON for scaled-down dense (`8B`-topology) and MoE (`Maverick`-topology) models, run `commit_checkpoint_offline`, verify `.obm` `< 256 KB` / `< 512 KB`, verify `SHA-512` shard checksums, and verify the embedded `range_8` + `q_c` registration proof with `oboro-verifier`.
 2. **Corrupted checkpoint & tamper rejection**: Mutate a single weight outside `s8` / `E4M3`, corrupt a shard byte after certification, omit an expert tensor in Maverick, or supply an even `r_rand`, asserting fail-closed rejection with exact `OBR-*` codes.
 3. **Differential `Exact-CQIS` (`0.00%` drift) & `Native-FP` (`<= 1 ULP`) bridge tests**: Run reference PyTorch/vLLM steps through `oboro-bridge-ffi` and assert `0 / N` token mismatch on `Exact-CQIS` and `100%` `<= 1 ULP` pass rate on `Native-FP`; inject a `1`-token argmax swap or `2 ULP` nonlinearity error and assert `ProverError::ServingDriftDetected` (`OBR-PRVR-004`).
-4. **`P-Pub` and `P-ZK` IO binding tests**: Verify `P-Pub` rejects a single flipped prompt or output token ID in `PublicStatement`, and verify `P-ZK` `.obp` bytes contain zero prompt/output token IDs while rejecting a tampered `client_io_commitment`.
+4. **`P-Pub` and `P-ZK` IO binding tests**: Verify `P-Pub` rejects a changed public token. Preserve the V1 escrow vectors. For V2, require rejection when the independently authorized source root, output policy, checked position or session differs, and check that varying private roles or lengths within one public schedule and bucket preserves source and trace dimensions and query counts.
 
 ## Open Questions
 
-- **OPEN QUESTION (Owner: @AbdelStark, Target: v0.4 / RFC-0014)**: For `P-ZK` `CanonicalInverseCdf` sampling, should the sampling randomness seed be derived from a client-committed VRF/beacon absorbed in `Section 0` so neither prover nor client can bias token sampling after seeing prompt logits?
+- **OPEN QUESTION (Owner: @AbdelStark, Target: v0.4 / RFC-0014)**: Which application-level VRF or beacon should deployments use when they require unbiased public sampling seeds for `CanonicalInverseCdf`? The request must fix the seed before generation and include it in the authenticated output rule.
 - **OPEN QUESTION (Owner: @AbdelStark, Target: v0.4 / RFC-0014)**: What exact canonical `QuantizationManifest` JSON schema version should align with upstream `SpinQuant`/`SmoothQuant` and OCP `MXFP4`/`FP8` Hugging Face `config.json` `quantization_config` fields so standard checkpoints certify with zero manual weight conversion?
 
 ## References
