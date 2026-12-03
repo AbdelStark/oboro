@@ -15,6 +15,12 @@ pub enum TailError {
     EvenCircleTailRankCollapse {
         r_rand: usize,
     },
+    /// The exact query count exceeds `usize::MAX`.
+    QueryBudgetOverflow,
+    /// The capacity `2^log_cols` is unrepresentable on this target.
+    ColumnCapacityOverflow {
+        log_cols: u32,
+    },
     ColumnCapacityExceeded {
         l_msg: usize,
         r_rand: usize,
@@ -30,8 +36,13 @@ impl fmt::Display for TailError {
             }
             Self::EvenCircleTailRankCollapse { r_rand } => write!(
                 f,
-                "even Circle randomizer tail r_rand={r_rand} collapses to rank {} on conjugate pairs (x, +-y)",
-                r_rand - 1
+                "even Circle randomizer tail r_rand={r_rand} collapses to rank {} on conjugate pairs (x, y), (-x, y)",
+                r_rand.saturating_sub(1)
+            ),
+            Self::QueryBudgetOverflow => f.write_str("Circle randomizer query budget exceeds usize::MAX"),
+            Self::ColumnCapacityOverflow { log_cols } => write!(
+                f,
+                "Circle row capacity 2^{log_cols} exceeds usize::MAX"
             ),
             Self::ColumnCapacityExceeded {
                 l_msg,
@@ -53,17 +64,40 @@ impl OboroErrorCode for TailError {
             Self::ZeroRandomizerTail | Self::EvenCircleTailRankCollapse { .. } => {
                 ErrorCode::PCS_004
             }
-            Self::ColumnCapacityExceeded { .. } => ErrorCode::PCS_002,
+            Self::QueryBudgetOverflow
+            | Self::ColumnCapacityOverflow { .. }
+            | Self::ColumnCapacityExceeded { .. } => ErrorCode::PCS_002,
         }
     }
 }
 
-/// Computes the minimal always-odd randomizer tail covering `q_cert + P * q_open` queries:
-/// `r_rand = base + ((base + 1) mod 2)`.
+/// Returns the smallest positive odd tail covering `q_cert + epochs_p * q_open`,
+/// saturating to `usize::MAX` when the query count exceeds it.
+/// Use [`checked_odd_r_rand`] when the tail must cover the exact query budget.
 #[inline]
 pub const fn compute_odd_r_rand(q_cert: usize, epochs_p: usize, q_open: usize) -> usize {
-    let base = q_cert.saturating_add(epochs_p.saturating_mul(q_open));
-    base + ((base + 1) & 1)
+    match checked_odd_r_rand(q_cert, epochs_p, q_open) {
+        Ok(tail) => tail,
+        Err(_) => usize::MAX,
+    }
+}
+
+/// Returns the smallest positive odd tail covering `q_cert + epochs_p * q_open`.
+/// An exact budget of `usize::MAX` is valid. Larger budgets return
+/// [`TailError::QueryBudgetOverflow`].
+#[inline]
+pub const fn checked_odd_r_rand(
+    q_cert: usize,
+    epochs_p: usize,
+    q_open: usize,
+) -> Result<usize, TailError> {
+    let Some(online) = epochs_p.checked_mul(q_open) else {
+        return Err(TailError::QueryBudgetOverflow);
+    };
+    match q_cert.checked_add(online) {
+        Some(count) => Ok(count | 1),
+        None => Err(TailError::QueryBudgetOverflow),
+    }
 }
 
 /// Validates `r_rand` parity and row capacity (`l_msg + r_rand <= 2^log_cols`), returning total
@@ -79,16 +113,17 @@ pub fn validate_circle_randomizer_tail(
     if (r_rand & 1) == 0 {
         return Err(TailError::EvenCircleTailRankCollapse { r_rand });
     }
-    let capacity = 1usize << log_cols;
-    let total = l_msg.saturating_add(r_rand);
-    if total > capacity {
-        return Err(TailError::ColumnCapacityExceeded {
+    let capacity = 1usize
+        .checked_shl(log_cols)
+        .ok_or(TailError::ColumnCapacityOverflow { log_cols })?;
+    match l_msg.checked_add(r_rand) {
+        Some(total) if total <= capacity => Ok(total),
+        _ => Err(TailError::ColumnCapacityExceeded {
             l_msg,
             r_rand,
             capacity,
-        });
+        }),
     }
-    Ok(total)
 }
 
 #[cfg(test)]
@@ -112,5 +147,60 @@ mod tests {
             validate_circle_randomizer_tail(200_000, odd, 18),
             Ok(200_617)
         );
+    }
+
+    #[test]
+    fn budgets_round_to_the_smallest_odd_tail_through_usize_max() {
+        for (q_cert, epochs, q_open, tail) in [
+            (0, 0, usize::MAX, 1),
+            (2, usize::MAX, 0, 3),
+            (3, 5, 2, 13),
+            (4, 5, 2, 15),
+            (0, 1, usize::MAX - 2, usize::MAX - 2),
+            (0, 2, usize::MAX / 2, usize::MAX),
+            (1, 2, usize::MAX / 2, usize::MAX),
+            (usize::MAX, 0, 1, usize::MAX),
+        ] {
+            assert_eq!(checked_odd_r_rand(q_cert, epochs, q_open), Ok(tail));
+            assert_eq!(compute_odd_r_rand(q_cert, epochs, q_open), tail);
+        }
+    }
+
+    #[test]
+    fn unrepresentable_product_and_sum_have_an_explicit_checked_error() {
+        for (q_cert, epochs, q_open) in [(0, 2, usize::MAX / 2 + 1), (usize::MAX, 1, 1)] {
+            assert_eq!(
+                checked_odd_r_rand(q_cert, epochs, q_open),
+                Err(TailError::QueryBudgetOverflow)
+            );
+            assert_eq!(compute_odd_r_rand(q_cert, epochs, q_open), usize::MAX);
+        }
+    }
+
+    #[test]
+    fn row_capacity_checks_exact_fit_excess_and_overflow() {
+        let log_cols = usize::BITS - 1;
+        let capacity = usize::MAX / 2 + 1;
+        assert_eq!(validate_circle_randomizer_tail(0, 1, 0), Ok(1));
+        assert_eq!(
+            validate_circle_randomizer_tail(capacity - 1, 1, log_cols),
+            Ok(capacity)
+        );
+        for l_msg in [capacity, usize::MAX] {
+            assert_eq!(
+                validate_circle_randomizer_tail(l_msg, 1, log_cols),
+                Err(TailError::ColumnCapacityExceeded {
+                    l_msg,
+                    r_rand: 1,
+                    capacity,
+                })
+            );
+        }
+        for log_cols in [usize::BITS, usize::BITS + 1, u32::MAX] {
+            assert_eq!(
+                validate_circle_randomizer_tail(0, 1, log_cols),
+                Err(TailError::ColumnCapacityOverflow { log_cols })
+            );
+        }
     }
 }

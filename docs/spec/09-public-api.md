@@ -129,6 +129,7 @@ pub struct SteleUMask { pub round_polys: Vec<Vec<Ext12M31>> }
 pub fn combine_coupled_u1_row(data_rows: &[Vec<M31>], row_weights: &[Ext12M31], psc_mask_row: &[Ext12M31]) -> Vec<Ext12M31>;
 
 // [v0.2] Production PCS additions (RFC-0003, RFC-0004)
+pub const fn checked_odd_r_rand(q_cert: usize, epochs_p: usize, q_open: usize) -> Result<usize, TailError>;
 pub struct CircleFftPlan { /* twiddles for coset domain N = 2^log_n */ }
 impl CircleFftPlan {
     pub fn new(log_n: u32) -> Result<Self, CircleError>;
