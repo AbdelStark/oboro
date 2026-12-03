@@ -112,9 +112,23 @@ def exact_contents(directory, expected, *, allow_missing=False):
 def source_archive(directory, version, commit):
     name = f"oboro-{version}-source.tar.gz"
     archive = directory / name
-    raw = git("archive", "--format=tar", f"--prefix=oboro-{version}/", commit)
+    # Read the tagged objects through an empty repository. Its private info/
+    # and config cannot supply export rules, conversion filters or mode masks.
+    # Git still evaluates the .gitattributes files committed in the tree.
+    objects = os.fsdecode(git("rev-parse", "--path-format=absolute", "--git-path", "objects").rstrip(b"\n"))
+    object_format = git("rev-parse", "--show-object-format").decode().strip()
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_ATTR_NOSYSTEM="1")
+    with tempfile.TemporaryDirectory(dir=directory) as bare:
+        subprocess.run(["git", "init", "--quiet", "--bare", "--template=",
+                        "--object-format=" + object_format, bare], env=env, check=True)
+        env["GIT_OBJECT_DIRECTORY"] = objects
+        raw = subprocess.check_output([
+            "git", "-c", "core.attributesFile=" + os.devnull, "-c", "tar.umask=0002",
+            "archive", "--format=tar", f"--prefix=oboro-{version}/", commit,
+        ], cwd=bare, env=env)
     with archive.open("xb") as out:
-        with gzip.GzipFile(filename="", fileobj=out, mode="wb", mtime=0) as zipped:
+        with gzip.GzipFile(filename="", fileobj=out, mode="wb", mtime=0, compresslevel=9) as zipped:
             zipped.write(raw)
     with archive.open("rb") as f:
         digest = hashlib.file_digest(f, "sha512").hexdigest()

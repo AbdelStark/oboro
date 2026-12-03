@@ -1,14 +1,17 @@
-"""Regression cases for the identity of a directly annotated release tag."""
+"""Regression cases for annotated release inputs and archive reproducibility."""
+import gzip
+import io
 import os
 from pathlib import Path
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from release_evidence import tag_identity
+from release_evidence import source_archive, tag_identity
 
 
 class ReleaseTagIdentity(unittest.TestCase):
@@ -36,6 +39,37 @@ class ReleaseTagIdentity(unittest.TestCase):
         self.assertEqual(a["commit"], self.commit)
         self.assertEqual(a["tree"], self.git("rev-parse", "HEAD^{tree}"))
         self.assertFalse(a["signature_verified"])
+
+    def test_source_archive_gzip_header_and_contents(self):
+        with tempfile.TemporaryDirectory() as dest:
+            record = source_archive(Path(dest), "0.1.0", self.commit)
+            data = (Path(dest) / record["path"]).read_bytes()
+        # Deflate, no optional fields, zero MTIME, maximum compression XFL.
+        self.assertEqual(data[:9], bytes.fromhex("1f 8b 08 00 00 00 00 00 02"))
+        raw = subprocess.check_output(["git", "-c", "tar.umask=0002", "archive", "--format=tar",
+                                       "--prefix=oboro-0.1.0/", self.commit])
+        self.assertEqual(gzip.decompress(data), raw)
+
+    def test_archive_uses_only_tracked_attributes_and_fixed_permissions(self):
+        Path(".gitattributes").write_text("omitted export-ignore\n")
+        for name in ("kept", "omitted", "also-kept"):
+            Path(name).write_text(name)
+        self.git("add", ".")
+        self.git("commit", "--quiet", "-m", "Define archive in the tree")
+        commit = self.git("rev-parse", "HEAD")
+        self.git("config", "tar.umask", "0077")
+        self.git("config", "core.attributesFile", str(Path(".git/extra-attributes").resolve()))
+        Path(".git/extra-attributes").write_text("also-kept export-ignore\n")
+        Path(".git/info/attributes").write_text("kept export-ignore\nomitted -export-ignore\n")
+        with tempfile.TemporaryDirectory() as dest:
+            record = source_archive(Path(dest), "0.1.0", commit)
+            data = (Path(dest) / record["path"]).read_bytes()
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+            self.assertEqual(set(archive.getnames()), {
+                "oboro-0.1.0", "oboro-0.1.0/.gitattributes", "oboro-0.1.0/kept",
+                "oboro-0.1.0/also-kept",
+            })
+            self.assertEqual(archive.getmember("oboro-0.1.0/kept").mode, 0o664)
 
     def test_lightweight_and_aliased_tag_rejected(self):
         self.git("tag", "--no-sign", "v0.1.1")
