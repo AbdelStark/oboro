@@ -18,7 +18,7 @@ impl CliFailure {
         Self::from_error(&error)
     }
 
-    fn from_error(error: &dyn OboroErrorCode) -> Self {
+    pub(crate) fn from_error(error: &dyn OboroErrorCode) -> Self {
         let code = error.code();
         // Keep values from proof openings, algebraic diagnostics and host paths off stderr.
         let message = if code == ErrorCode::VRFY_013 {
@@ -40,6 +40,13 @@ impl CliFailure {
         Self {
             code,
             message: message.into(),
+        }
+    }
+
+    pub(crate) fn promotion_refused(message: String) -> Self {
+        Self {
+            code: ErrorCode::CUDA_007,
+            message,
         }
     }
 
@@ -111,16 +118,23 @@ fn json_string(text: &str) -> String {
     out
 }
 
+pub(crate) fn load_expected(
+    obm: &Path,
+    statement: &Path,
+) -> Result<oboro::PublicStatement, CliFailure> {
+    let manifest = crate::read_artifact(obm, ObmCertificate::VERIFIER_MANIFEST_BYTES)
+        .map_err(|e| CliFailure::from_error(e.as_ref()))?;
+    let model = ObmCertificate::from_obm_bytes(&manifest).map_err(CliFailure::typed)?;
+    crate::statement::load(statement, model)
+}
+
 fn verify(
     obm: &Path,
     proof: &Path,
     statement: &Path,
     format: OutputFormat,
 ) -> Result<String, CliFailure> {
-    let bytes = crate::read_artifact(obm, ObmCertificate::VERIFIER_MANIFEST_BYTES)
-        .map_err(|e| CliFailure::from_error(e.as_ref()))?;
-    let model = ObmCertificate::from_obm_bytes(&bytes).map_err(CliFailure::typed)?;
-    let expected = crate::statement::load(statement, model)?;
+    let expected = load_expected(obm, statement)?;
     let bytes = crate::read_artifact(proof, VerifyPolicy::public_fixture_v1().max_obp_bytes)
         .map_err(|e| CliFailure::from_error(e.as_ref()))?;
     let report =
@@ -144,6 +158,8 @@ fn help(program: Program) -> &'static str {
             "oboro — single-matrix reference prover and verifier\n",
             "Usage: oboro <command> [options]\n",
             "  models | compare-flashprove [--format text|json]\n",
+            "  bench --mode roofline --blueprint 8b|maverick [--batch 1|24|64] [--seq-len N] [--format text|json]\n",
+            "  bench --mode measured-gpu --hardware-promote --out-json NEW [--blueprint 8b|maverick] [--batch 1|24|64] [--seq-len N] [--obm FILE --statement FILE --proof FILE] [--format text|json]\n",
             "  demo [--trace FILE] [--init-epoch-store NEW --allow-local-epoch-wal [--audit-log NEW]] [--out-obm FILE] [--out-obp FILE] [--out-statement FILE] [--format text|json]\n",
             "  prove [--weights OUT.obm] [--out OUT.obp] [--out-statement FILE] [--format text|json]\n",
             "  verify --public-fixture --obm FILE --proof FILE --statement FILE [--format text|json]\n",
@@ -161,6 +177,24 @@ fn dispatch(program: Program, cmd: Command, format: OutputFormat) -> Result<Stri
         Command::Version => Ok(format!("oboro {}", env!("CARGO_PKG_VERSION"))),
         Command::Models => Ok(crate::models_report(format)),
         Command::CompareFlashprove => Ok(crate::comparison_report(format)),
+        Command::BenchRoofline {
+            blueprint,
+            batch,
+            seq_len,
+        } => Ok(crate::bench::roofline(blueprint, batch, seq_len, format)),
+        Command::BenchMeasured {
+            blueprint,
+            batch,
+            seq_len,
+            out_json,
+            candidate,
+        } => crate::bench::measured(
+            blueprint,
+            batch,
+            seq_len,
+            out_json.as_deref(),
+            candidate.as_ref(),
+        ),
         Command::Inspect { path } => crate::inspect_artifact(&path, format == OutputFormat::Json)
             .map_err(|e| CliFailure::inspection(e.as_ref())),
         Command::Verify {

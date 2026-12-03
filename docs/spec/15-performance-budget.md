@@ -147,6 +147,10 @@ No analytical roofline in `SPEC.md`, `README.md`, or [07-gpu-prover-and-roofline
 4. **Proof size & verifier latency gate (`RISK-5`)**: `proof_bytes` within the workload's tier budget ([§3](#3-proof-size-budgets-reconciled-by-workload-tier)), `cpu_verify_alg_ms < 10.0`, and `cpu_verify_total_ms <= 2000.0`.
 5. **Host `Q_col` & storage transparency gate (`RISK-2`)**: `host_storage_tier` and `host_qcol_dma_ms` are reported alongside `prove_wall_ms` with zero omitted transfer or epoch-rotation overhead.
 
+The shipped `oboro bench --mode measured-gpu --hardware-promote --out-json assessment.json` writes a schema-v1 refusal to a new file and exits with `OBR-CUDA-007` (5). Each RFC-0010 predicate reports `missing`, `failed` or `passed`. Supply `--obm trusted.obm --statement expected.json --proof candidate.obp` for strict CPU replay against an independently trusted manifest and statement. The assessment records the SHA-512 digest of the candidate and the verifier outcome. The current public matrix producer cannot satisfy full-model replay. The remaining §6.2 checks include proof size, latency and complete storage and transfer accounting. The separate `--mode roofline --blueprint 8b` and `--blueprint maverick` commands model one systematic weight pass.
+
+One H100 NVL measured 0.863168 ms median for a resident 256 MiB weight matrix, 48 challenge byte lanes and a reduction length of 2,048. All 1,572,864 output words matched a signed integer reference. Logical weight bytes per second were 310.989 GB/s. The node's confidential-computing mode prevented collection of physical DRAM byte counters, leaving the bandwidth gate unassessed. The timing excludes transfers, allocation and proving. [Raw timings, source hashes and reproduction commands](../measurements/h100-nvl-split-gemv.json)
+
 ## 7. Open questions
 
 - `OPEN QUESTION (Owner: @AbdelStark, Target: v1.0 / RFC-0010)`: For `4x` vs `8x` H100/B200 `MoE-Private-ZK` nodes serving `Llama 4 Maverick`, what is the target minimum host DDR5 capacity (`2 TB` + NVMe RAID vs `4 TB` DDR5-only) for the canonical reference benchmark configuration?

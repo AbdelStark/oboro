@@ -40,6 +40,7 @@ mod circle_merkle;
 pub use circle_merkle::FftDirection;
 pub mod gemv_tc;
 pub mod lazy_m31;
+pub mod promotion;
 pub mod roofline;
 pub mod sharding;
 
@@ -47,6 +48,7 @@ pub use gemv_tc::{
     split_m31_to_u8_limbs, CpuReferenceGpuBackend, CudaError, GpuKernelBackend, MAX_SAFE_INT32_K,
 };
 pub use lazy_m31::{dot_product_lazy_acc96, fold_u64_4prod, Acc96, MAX_U64_UNREDUCED_PRODUCTS};
+pub use promotion::{GateAssessment, GateInputs, GateStatus, PromotionGateChecker};
 pub use roofline::{
     check_rfc0014_hbm_budget, EvidenceClass, GpuArchSpec, RooflineWeightPassEstimate,
     RFC0014_4GPU_ASYNC_HBM_BYTES, RFC0014_STRICT_80GB_40PCT_CAP_BYTES,

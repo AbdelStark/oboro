@@ -203,6 +203,7 @@ registry! {
         CUDA_004: "004", 6, true;
         CUDA_005: "005", 6, true;
         CUDA_006: "006", 6, false;
+        CUDA_007: "007", 5, false;
     }
     PRVR (9000) {
         PRVR_001: "001", 4, false;

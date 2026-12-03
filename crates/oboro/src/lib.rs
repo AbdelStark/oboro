@@ -46,6 +46,8 @@
 #![forbid(unsafe_code)]
 
 mod error;
+#[cfg(feature = "proving")]
+pub mod hardware_promotion;
 pub mod public_cqis;
 pub mod public_kv;
 pub mod public_lookups;

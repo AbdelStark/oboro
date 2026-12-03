@@ -26,12 +26,46 @@ pub(crate) struct Invocation {
     pub format: OutputFormat,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum BenchBlueprint {
+    Llama8b,
+    Maverick,
+}
+
+impl BenchBlueprint {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Llama8b => "8b",
+            Self::Maverick => "maverick",
+        }
+    }
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) struct CandidatePaths {
+    pub obm: PathBuf,
+    pub statement: PathBuf,
+    pub proof: PathBuf,
+}
+
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum Command {
     Help,
     Version,
     Models,
     CompareFlashprove,
+    BenchRoofline {
+        blueprint: BenchBlueprint,
+        batch: u32,
+        seq_len: u32,
+    },
+    BenchMeasured {
+        blueprint: Option<BenchBlueprint>,
+        batch: Option<u32>,
+        seq_len: Option<u32>,
+        out_json: Option<PathBuf>,
+        candidate: Option<CandidatePaths>,
+    },
     Inspect {
         path: PathBuf,
     },
@@ -153,6 +187,9 @@ fn options(command: &str, args: impl Iterator<Item = OsString>) -> Result<Option
             "--suite",
             "--hardware-promote",
             "--out-json",
+            "--obm",
+            "--statement",
+            "--proof",
         ],
         _ => return Err("unknown subcommand".into()),
     };
@@ -302,6 +339,28 @@ fn commit(options: &Options) -> Result<Command, String> {
 }
 
 fn bench(options: &Options) -> Result<Command, String> {
+    let promote = options.has("--hardware-promote");
+    let out_json = options.get_path("--out-json");
+    if promote != out_json.is_some() {
+        return Err("--hardware-promote and --out-json must be supplied together".into());
+    }
+    let candidate = match (
+        options.get_path("--obm"),
+        options.get_path("--statement"),
+        options.get_path("--proof"),
+    ) {
+        (None, None, None) => None,
+        (Some(obm), Some(statement), Some(proof)) if promote => Some(CandidatePaths {
+            obm,
+            statement,
+            proof,
+        }),
+        _ => {
+            return Err(
+                "candidate replay requires promotion and --obm, --statement and --proof".into(),
+            )
+        }
+    };
     if options.has("--suite") {
         if ["--mode", "--blueprint", "--batch", "--seq-len"]
             .iter()
@@ -310,21 +369,51 @@ fn bench(options: &Options) -> Result<Command, String> {
             return Err("--suite conflicts with --mode benchmark options".into());
         }
         options.one_of("--suite", &["cpu", "gpu"])?;
-        if options.has("--hardware-promote") != options.has("--out-json") {
-            return Err("--hardware-promote and --out-json must be supplied together".into());
+        if options.require("--suite")? == "cpu" {
+            if promote {
+                return Err("hardware promotion requires the GPU suite".into());
+            }
+            return Ok(Command::Unavailable("CPU profiling suite"));
         }
     } else {
         options.require("--mode")?;
-        options.require("--blueprint")?;
-        if options.has("--hardware-promote") || options.has("--out-json") {
-            return Err("hardware promotion requires --suite".into());
-        }
         options.one_of("--mode", &["roofline", "measured-gpu"])?;
-        options.one_of("--blueprint", &["8b", "maverick"])?;
-        options.one_of("--batch", &["1", "24", "64"])?;
-        options.number_in("--seq-len", 64, 1_048_576)?;
     }
-    Ok(Command::Unavailable("bench"))
+    let blueprint = match options.0.get("--blueprint").map(OsString::as_os_str) {
+        None => None,
+        Some(s) if s == "8b" => Some(BenchBlueprint::Llama8b),
+        Some(s) if s == "maverick" => Some(BenchBlueprint::Maverick),
+        _ => return Err("expected --blueprint 8b|maverick".into()),
+    };
+    options.one_of("--batch", &["1", "24", "64"])?;
+    options.number_in("--seq-len", 64, 1_048_576)?;
+    let number = |name| options.0.get(name).and_then(|v| v.to_str()?.parse().ok());
+    let batch = number("--batch");
+    let seq_len = number("--seq-len");
+    if options
+        .0
+        .get("--mode")
+        .is_some_and(|mode| mode == "roofline")
+    {
+        if promote {
+            return Err("hardware promotion requires measured-gpu mode".into());
+        }
+        return Ok(Command::BenchRoofline {
+            blueprint: blueprint.ok_or("missing --blueprint")?,
+            batch: batch.unwrap_or(1),
+            seq_len: seq_len.unwrap_or(64),
+        });
+    }
+    if options.has("--mode") && !promote && blueprint.is_none() {
+        return Err("missing --blueprint".into());
+    }
+    Ok(Command::BenchMeasured {
+        blueprint,
+        batch,
+        seq_len,
+        out_json,
+        candidate,
+    })
 }
 
 pub(crate) fn parse(
@@ -376,6 +465,9 @@ pub(crate) fn parse(
     }
     let opts = options(name, args)?;
     let format = match opts.0.get("--format").map(OsString::as_os_str) {
+        None if name == "bench" && opts.0.get("--mode").is_some_and(|v| v == "roofline") => {
+            OutputFormat::Json
+        }
         None => OutputFormat::Text,
         Some(v) if v == OsStr::new("text") => OutputFormat::Text,
         Some(v) if v == OsStr::new("json") => OutputFormat::Json,
@@ -681,30 +773,46 @@ mod tests {
         for extra in [&["--epochs-p", "0"][..], &["--blowup", "3"]] {
             assert!(run(Program::Oboro, &[commit.as_slice(), extra].concat()).is_err());
         }
-        for good in [
-            &[
+        let roofline = [
+            "bench",
+            "--mode",
+            "roofline",
+            "--blueprint",
+            "8b",
+            "--batch",
+            "64",
+            "--seq-len",
+            "1048576",
+        ];
+        assert_eq!(
+            run(Program::Oboro, &roofline).unwrap(),
+            Invocation {
+                command: Command::BenchRoofline {
+                    blueprint: BenchBlueprint::Llama8b,
+                    batch: 64,
+                    seq_len: 1_048_576
+                },
+                format: OutputFormat::Json
+            }
+        );
+        for selector in [["--suite", "gpu"], ["--mode", "measured-gpu"]] {
+            let args = [
                 "bench",
-                "--mode",
-                "roofline",
-                "--blueprint",
-                "8b",
-                "--batch",
-                "64",
-                "--seq-len",
-                "1048576",
-            ][..],
-            &[
-                "bench",
-                "--suite",
-                "gpu",
+                selector[0],
+                selector[1],
                 "--hardware-promote",
                 "--out-json",
                 "report.json",
-            ],
-        ] {
+            ];
             assert_eq!(
-                run(Program::Oboro, good).unwrap().command,
-                Command::Unavailable("bench")
+                run(Program::Oboro, &args).unwrap().command,
+                Command::BenchMeasured {
+                    blueprint: None,
+                    batch: None,
+                    seq_len: None,
+                    out_json: Some("report.json".into()),
+                    candidate: None
+                }
             );
         }
         for bad in [
@@ -722,6 +830,45 @@ mod tests {
             &["bench", "--suite", "gpu", "--hardware-promote"],
             &["bench", "--suite", "gpu", "--out-json", "report.json"],
             &["bench", "--suite", "tpu"],
+            &[
+                "bench",
+                "--suite",
+                "cpu",
+                "--hardware-promote",
+                "--out-json",
+                "report",
+            ],
+            &[
+                "bench",
+                "--suite",
+                "gpu",
+                "--obm",
+                "m",
+                "--proof",
+                "p",
+                "--statement",
+                "s",
+            ],
+            &[
+                "bench",
+                "--mode",
+                "measured-gpu",
+                "--hardware-promote",
+                "--out-json",
+                "report",
+                "--proof",
+                "p",
+            ],
+            &[
+                "bench",
+                "--mode",
+                "roofline",
+                "--blueprint",
+                "8b",
+                "--hardware-promote",
+                "--out-json",
+                "report",
+            ],
         ] {
             assert!(run(Program::Oboro, bad).is_err(), "{bad:?}");
         }
