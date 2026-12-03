@@ -1,0 +1,24 @@
+//! Contraction-First Active-Expert MoE (`400.71B -> 17.18B`), bijective top-1 sigmoid router,
+//! `Shout` vs weighted `LogUp*` crossovers (`T <= 69` MoE; `10,147` / `16,822` Vocab),
+//! `iRoPE` `8,192`-chunked linear attention tile planner, and `NC-0124` `1,024`-key KV block guard.
+
+#![forbid(unsafe_code)]
+
+pub mod crossover;
+pub mod irope;
+pub mod router;
+
+pub use crossover::{
+    select_moe_routing_regime, select_vocab_lookup_regime, validate_moe_pcs_profile,
+    verify_weighted_logup_star_pushforward, LookupRegime, MoePcsProfile,
+    LLAMA3_8B_VOCAB_SHOUT_MAX_T, MAVERICK_MOE_SHOUT_MAX_T, MAVERICK_VOCAB_SHOUT_MAX_T,
+};
+pub use irope::{
+    compute_nope_chunk_temperature, plan_maverick_attention_tiles, validate_irope_pair,
+    validate_kv_block_alignment, MaverickTilePlan, CAUSAL_TILE_DIM, IROPE_CHUNK_SIZE,
+    KV_BLOCK_ALIGNMENT,
+};
+pub use router::{
+    clamp_router_logit_monotone, select_top1_expert_lowest_tiebreak, verify_top1_router_tiebreak,
+    MoeError, NUM_MAVERICK_EXPERTS, ROUTER_TIE_MAX,
+};

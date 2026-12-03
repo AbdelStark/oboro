@@ -1,0 +1,11 @@
+[package]
+name = "oboro-pcs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "M31 stereographic Circle PCS, Policy 3 D/3 UDR schedule, odd-r_rand Circle tail guard, Q44 subtree-cap Merkle dedup, and MaskLedger"
+
+[dependencies]
+oboro-core = { workspace = true }

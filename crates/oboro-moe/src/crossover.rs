@@ -1,0 +1,207 @@
+//! Dual-regime `Shout` (`ePrint 2025/105`) vs weighted `LogUp*` (`ePrint 2025/946`) crossovers
+//! and `NC-MoE-1` / `NC-MoE-2` soundness guards.
+
+use oboro_core::{ChallengePhase, Ext12M31, Transcript512, M31};
+
+use crate::router::{MoeError, NUM_MAVERICK_EXPERTS};
+
+/// Exact Maverick MoE crossover: `Shout D=2` (`16x8 = 24 T`) vs `LogUp*` (`1,536 + 2 T`) -> `T <= 69`.
+pub const MAVERICK_MOE_SHOUT_MAX_T: usize = 69;
+
+/// Exact Llama 3.1 8B Vocab (`V_p = 2^17`) crossover: `Shout D=3` (`160 T`) vs `LogUp*` (`1,572,864 + 5 T`) -> `T <= 10,147`.
+pub const LLAMA3_8B_VOCAB_SHOUT_MAX_T: usize = 10_147;
+
+/// Exact Llama 4 Maverick Vocab (`V_p = 2^18`) crossover: `Shout D=3` (`192 T`) vs `LogUp*` (`3,145,728 + 5 T`) -> `T <= 16,822`.
+pub const MAVERICK_VOCAB_SHOUT_MAX_T: usize = 16_822;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LookupRegime {
+    /// `Shout` one-hot tensor read/pushforward (`D = 2` for MoE, `D = 3` for Vocab).
+    Shout {
+        dimension_d: u8,
+        cells_per_layer: usize,
+    },
+    /// Pre-committed VZP pushforward vector verified via `SelectedProduct` `LogUp*` fraction tree.
+    WeightedLogUpStar { cells_per_layer: usize },
+}
+
+/// Strictly separated PCS weight-opening profiles (`Lemma NC-MoE-1`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoePcsProfile {
+    /// Open-weight Maverick audit or declared `7b/layer` touch parity: opens only `e in S_touch`
+    /// (`17.18B` end-to-end reads at `B = 1, T = 1` = `69.96x` < FlashProve `1,202.13B`).
+    MoeActiveTouch,
+    /// Closed-weight strict `TV = 0` transcript privacy: matmul sumcheck skips inactive experts (`17.18B`),
+    /// while PCS streams `M-Cached` host codeword `1.000x` once per batch (`16.70B/req` @ `B=24`, `6.26B/req` @ `B=64`).
+    MoePrivateZk,
+}
+
+/// Selects the optimal `TV = 0` private MoE routing lookup regime at sequence length `seq_len`.
+pub const fn select_moe_routing_regime(seq_len: usize) -> LookupRegime {
+    let shout_cells = 24 * seq_len;
+    let logup_star_cells = 1_536 + 2 * seq_len;
+    if shout_cells <= logup_star_cells {
+        LookupRegime::Shout {
+            dimension_d: 2,
+            cells_per_layer: shout_cells,
+        }
+    } else {
+        LookupRegime::WeightedLogUpStar {
+            cells_per_layer: logup_star_cells,
+        }
+    }
+}
+
+/// Selects the optimal `TV = 0` private Vocabulary lookup regime for `vocab_padded in {2^17, 2^18}`.
+pub const fn select_vocab_lookup_regime(vocab_padded: usize, seq_len: usize) -> LookupRegime {
+    let shout_per_tok = if vocab_padded <= (1 << 17) { 160 } else { 192 };
+    let shout_cells = shout_per_tok * seq_len;
+    let logup_star_cells = vocab_padded * 12 + 5 * seq_len;
+    if shout_cells <= logup_star_cells {
+        LookupRegime::Shout {
+            dimension_d: 3,
+            cells_per_layer: shout_cells,
+        }
+    } else {
+        LookupRegime::WeightedLogUpStar {
+            cells_per_layer: logup_star_cells,
+        }
+    }
+}
+
+/// Enforces `NC-MoE-1`: in `MoePrivateZk`, omitting untouched expert commitments from the transcript
+/// leaks `|S_touch|` (`TV = 1`) and is strictly rejected.
+pub fn validate_moe_pcs_profile(
+    profile: MoePcsProfile,
+    committed_expert_trees_in_transcript: usize,
+) -> Result<(), MoeError> {
+    if profile == MoePcsProfile::MoePrivateZk
+        && committed_expert_trees_in_transcript != NUM_MAVERICK_EXPERTS
+    {
+        return Err(MoeError::SparseTreeLeakInPrivateZk {
+            committed_trees: committed_expert_trees_in_transcript,
+            required_trees: NUM_MAVERICK_EXPERTS,
+        });
+    }
+    Ok(())
+}
+
+/// Verifies weighted `LogUp*` pushforward identity over `12-M31` (`GUARDRAIL-1` + `NC-MoE-2`):
+/// absorbs `wit_root_phase2` (committing `pushforward_p`) **strictly before** squeezing `alpha`,
+/// then checks `sum_{t=0}^{T-1} w_t / (alpha - e*(t)) == sum_{e=0}^{127} p[e] / (alpha - e)`.
+pub fn verify_weighted_logup_star_pushforward(
+    transcript: &mut Transcript512,
+    wit_root_phase2: &[u8; 64],
+    winners: &[usize],
+    token_weights: &[Ext12M31],
+    pushforward_p: &[Ext12M31; NUM_MAVERICK_EXPERTS],
+) -> Result<(), MoeError> {
+    assert_eq!(winners.len(), token_weights.len());
+    transcript.absorb_pcs_root(b"wit_root_phase2_moe_pushforward", wit_root_phase2);
+    let alpha = transcript.squeeze_ext12(ChallengePhase::Sz, b"moe_logup_star_alpha")?;
+
+    let mut inv_poles = [Ext12M31::ZERO; NUM_MAVERICK_EXPERTS];
+    for (e, slot) in inv_poles.iter_mut().enumerate() {
+        let denom = alpha - Ext12M31::from_m31(M31::new(e as u32));
+        *slot = denom
+            .inv()
+            .ok_or(MoeError::PoleCollisionInLogUpStar { expert: e })?;
+    }
+
+    let mut lhs = Ext12M31::ZERO;
+    for (&winner_e, &w_t) in winners.iter().zip(token_weights.iter()) {
+        if winner_e >= NUM_MAVERICK_EXPERTS {
+            return Err(MoeError::WinnerOutOfRange { winner: winner_e });
+        }
+        lhs += w_t * inv_poles[winner_e];
+    }
+
+    let mut rhs = Ext12M31::ZERO;
+    for (e, &p_e) in pushforward_p.iter().enumerate() {
+        rhs += p_e * inv_poles[e];
+    }
+
+    if lhs != rhs {
+        return Err(MoeError::PushforwardResidueMismatch);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exact_moe_and_vocab_crossovers_match_spec() {
+        assert!(matches!(
+            select_moe_routing_regime(69),
+            LookupRegime::Shout { dimension_d: 2, .. }
+        ));
+        assert!(matches!(
+            select_moe_routing_regime(70),
+            LookupRegime::WeightedLogUpStar { .. }
+        ));
+
+        assert!(matches!(
+            select_vocab_lookup_regime(1 << 17, 10_147),
+            LookupRegime::Shout { dimension_d: 3, .. }
+        ));
+        assert!(matches!(
+            select_vocab_lookup_regime(1 << 17, 10_148),
+            LookupRegime::WeightedLogUpStar { .. }
+        ));
+
+        assert!(matches!(
+            select_vocab_lookup_regime(1 << 18, 16_822),
+            LookupRegime::Shout { dimension_d: 3, .. }
+        ));
+        assert!(matches!(
+            select_vocab_lookup_regime(1 << 18, 16_823),
+            LookupRegime::WeightedLogUpStar { .. }
+        ));
+    }
+
+    #[test]
+    fn nc_moe_1_and_nc_moe_2_soundness_checks() {
+        assert!(validate_moe_pcs_profile(MoePcsProfile::MoeActiveTouch, 1).is_ok());
+        assert_eq!(
+            validate_moe_pcs_profile(MoePcsProfile::MoePrivateZk, 1),
+            Err(MoeError::SparseTreeLeakInPrivateZk {
+                committed_trees: 1,
+                required_trees: 128,
+            })
+        );
+        assert!(validate_moe_pcs_profile(MoePcsProfile::MoePrivateZk, 128).is_ok());
+
+        let winners = vec![3usize, 19, 3, 127];
+        let weights = vec![
+            Ext12M31::from_i64(11),
+            Ext12M31::from_i64(23),
+            Ext12M31::from_i64(5),
+            Ext12M31::from_i64(41),
+        ];
+        let mut push = [Ext12M31::ZERO; NUM_MAVERICK_EXPERTS];
+        for (&e, &w) in winners.iter().zip(&weights) {
+            push[e] += w;
+        }
+        let mut tr = Transcript512::new(b"moe-push");
+        verify_weighted_logup_star_pushforward(&mut tr, &[0x55; 64], &winners, &weights, &push)
+            .unwrap();
+
+        // NC-MoE-2: Sum-preserving +1 / -1 shift onto untouched expert 42 must fail!
+        let mut tampered = push;
+        tampered[3] -= Ext12M31::ONE;
+        tampered[42] += Ext12M31::ONE;
+        let mut tr_bad = Transcript512::new(b"moe-push");
+        assert_eq!(
+            verify_weighted_logup_star_pushforward(
+                &mut tr_bad,
+                &[0x55; 64],
+                &winners,
+                &weights,
+                &tampered
+            ),
+            Err(MoeError::PushforwardResidueMismatch)
+        );
+    }
+}

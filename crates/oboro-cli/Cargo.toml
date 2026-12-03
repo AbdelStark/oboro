@@ -1,0 +1,23 @@
+[package]
+name = "oboro-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "CLI binaries (`oboro`, `oboro-prove`, `oboro-verify`) for Oboro zero-knowledge LLM inference proving"
+
+[[bin]]
+name = "oboro"
+path = "src/bin/oboro.rs"
+
+[[bin]]
+name = "oboro-prove"
+path = "src/bin/oboro-prove.rs"
+
+[[bin]]
+name = "oboro-verify"
+path = "src/bin/oboro-verify.rs"
+
+[dependencies]
+oboro = { workspace = true }

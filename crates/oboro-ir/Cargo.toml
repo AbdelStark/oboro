@@ -1,0 +1,12 @@
+[package]
+name = "oboro-ir"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ModelBlueprint constructors for Llama 3.1 8B & Llama 4 Maverick 400B, RmsNorm OUT_RADIX=13 verifier, boolean zerocheck, and JointClaimBatch + DigitRlc"
+
+[dependencies]
+oboro-core = { workspace = true }
+oboro-pcs = { workspace = true }

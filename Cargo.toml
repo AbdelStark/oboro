@@ -1,0 +1,31 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/oboro-core",
+    "crates/oboro-pcs",
+    "crates/oboro-ir",
+    "crates/oboro-moe",
+    "crates/oboro-cuda",
+    "crates/oboro-prover",
+    "crates/oboro-verifier",
+    "crates/oboro",
+    "crates/oboro-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/AbdelStark/oboro"
+description = "Oboro (朧): Single-pass 2^-128 PQ-QROM zero-knowledge inference prover for dense and frontier MoE LLMs"
+
+[workspace.dependencies]
+oboro-core = { path = "crates/oboro-core" }
+oboro-pcs = { path = "crates/oboro-pcs" }
+oboro-ir = { path = "crates/oboro-ir" }
+oboro-moe = { path = "crates/oboro-moe" }
+oboro-cuda = { path = "crates/oboro-cuda" }
+oboro-prover = { path = "crates/oboro-prover" }
+oboro-verifier = { path = "crates/oboro-verifier" }
+oboro = { path = "crates/oboro" }

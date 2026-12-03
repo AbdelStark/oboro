@@ -1,0 +1,10 @@
+[package]
+name = "oboro-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "M31, CM31, QM31, and 12-M31 (K2xT3 w^6 = 2+i) fields, FIPS 180-4 SHA-512, non-Clone Transcript512, and OBRO/OBRM wire headers"
+
+[dependencies]

@@ -1,0 +1,22 @@
+//! Core algebraic, transcript, QROM accounting, and binary wire primitives for Oboro (`朧`).
+
+#![forbid(unsafe_code)]
+
+pub mod field;
+pub mod sha512;
+pub mod transcript;
+pub mod wire;
+
+pub use field::{
+    check_integer_span, Ext12M31, GaussianW6, SpanError, CM31, HALF_M31, INV3_M31, M31, M31_PRIME,
+    QM31,
+};
+pub use sha512::{sha512, Sha512};
+pub use transcript::{
+    ChallengePhase, QromWorldBBudget, Transcript512, TranscriptError, WORLD_B_C_LIFT,
+    WORLD_B_LOOKUP_BUDGET, WORLD_B_MAX_TOTAL_NUMERATOR, WORLD_B_NON_LOOKUP_ROUNDS,
+};
+pub use wire::{
+    ArithmeticProfile, ObrmHeader, ObroHeader, RegimeFlags, WireError, OBRM_MAGIC, OBRO_MAGIC,
+    PROTOCOL_VERSION_V1, WIRE_HEADER_LEN,
+};

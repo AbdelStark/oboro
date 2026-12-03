@@ -1,0 +1,14 @@
+[package]
+name = "oboro-verifier"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Lightweight zero-weight-access Oboro (.obp / .obm) cryptographic verifier enforcing 2^-128 World B PQ-QROM and TV=0 invariants"
+
+[dependencies]
+oboro-core = { workspace = true }
+oboro-pcs = { workspace = true }
+oboro-ir = { workspace = true }
+oboro-moe = { workspace = true }

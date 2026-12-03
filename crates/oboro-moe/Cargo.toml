@@ -1,0 +1,13 @@
+[package]
+name = "oboro-moe"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Active-expert MoE bijective router tie-break, Shout vs LogUp* crossovers, iRoPE 8,192-chunked planner, and NC-0124 KV alignment"
+
+[dependencies]
+oboro-core = { workspace = true }
+oboro-pcs = { workspace = true }
+oboro-ir = { workspace = true }

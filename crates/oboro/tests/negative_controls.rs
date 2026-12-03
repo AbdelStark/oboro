@@ -1,0 +1,311 @@
+//! Constructive negative-control & red-team integration suite for Oboro (`朧`).
+//!
+//! Every reduction and protocol guard is paired with an explicit adversarial forgery attempt
+//! that MUST fail deterministically (`AGENTS.md` Invariant 4).
+
+use oboro::core::{sha512, WireError};
+use oboro::ir::{
+    digit_rlc::verify_narrow_digit_pair, validate_rmsnorm_out_radix, verify_causal_attained_max,
+    BSyncBatchTranscript, IrError, JointClaimBatch,
+};
+use oboro::moe::{
+    select_top1_expert_lowest_tiebreak, validate_irope_pair, validate_kv_block_alignment,
+    validate_moe_pcs_profile, verify_top1_router_tiebreak, verify_weighted_logup_star_pushforward,
+    MoeError, MoePcsProfile, NUM_MAVERICK_EXPERTS,
+};
+use oboro::pcs::{
+    validate_circle_randomizer_tail, MaskLedger, MaskLedgerError, PcsQuerySchedule, TailError,
+    UdrError,
+};
+use oboro::{
+    commit_model_cached, llama3_1_8b, llama4_maverick_17b_128e, prove_single_pass,
+    verify_obp_bytes, ArithmeticProfile, Ext12M31, MoeStepWitness, ObmCertificate, ObpProof,
+    PrivateStepWitness, PublicStatement, RegimeFlags, Transcript512, VerifyError, M31,
+};
+
+#[test]
+fn nc1_r1_plus_p_modular_alias_rejected() {
+    // 255 + 256 * 8,388,607 == 2,147,483,647 == p == 0 (mod p).
+    // Without narrow quotient range [-128, 127], an adversary aliases 0 to non-zero digits!
+    assert_eq!(M31::from_i64(255 + 256 * 8_388_607), M31::ZERO);
+    let res = verify_narrow_digit_pair(M31::ZERO, 255, 8_388_607);
+    assert_eq!(
+        res,
+        Err(IrError::QuotientOutOfNarrowRange {
+            quotient: 8_388_607
+        })
+    );
+}
+
+#[test]
+fn nc2_r2_k_basis_kernel_pre_absorb_forgery_rejected() {
+    let k = 16usize;
+    let w: Vec<Ext12M31> = (0..k)
+        .map(|i| Ext12M31::from_i64(i as i64 * 5 - 11))
+        .collect();
+    let d0: Vec<Ext12M31> = (0..k).map(|i| Ext12M31::from_i64(i as i64 + 3)).collect();
+    let d1: Vec<Ext12M31> = (0..k).map(|i| Ext12M31::from_i64(19 - i as i64)).collect();
+
+    let y0 = d0
+        .iter()
+        .zip(&w)
+        .fold(Ext12M31::ZERO, |a, (&x, &y)| a + x * y);
+    let y1 = d1
+        .iter()
+        .zip(&w)
+        .fold(Ext12M31::ZERO, |a, (&x, &y)| a + x * y);
+
+    // Adversary shifts (y0, y1) along K-basis generator W: (y0 + W, y1 - 1), hoping beta == W.
+    // Because (y0', y1') are absorbed into Transcript512 BEFORE squeezing beta, this fails!
+    let forged = JointClaimBatch::new(k, vec![y0 + Ext12M31::W, y1 - Ext12M31::ONE]).unwrap();
+    let mut tr = Transcript512::new(b"nc-r2");
+    let fold = forged.absorb_and_fold_sram(&mut tr, &[d0, d1]).unwrap();
+    assert!(matches!(
+        JointClaimBatch::verify_single_pass_contraction(&fold, &w),
+        Err(IrError::RlcClaimMismatch { .. })
+    ));
+}
+
+#[test]
+fn nc3_mf3_pre_absorb_batch_rb_beta_rejected() {
+    // Squeezing (r_b, beta) after absorbing only 3 of 4 requests in Regime B-Sync must fail!
+    let mut tr = Transcript512::new(b"nc-mf3");
+    let mut bsync = BSyncBatchTranscript::new(4);
+    for req in 0..3 {
+        bsync.absorb_request(
+            &mut tr,
+            req,
+            &[req as u8; 64],
+            &[Ext12M31::from_i64(req as i64 + 1)],
+        );
+    }
+    assert_eq!(
+        bsync.squeeze_rb_and_beta(&mut tr, 2),
+        Err(IrError::PreAbsorbChallengeOrderingViolation {
+            absorbed_batches: 3,
+            expected_batches: 4,
+        })
+    );
+}
+
+#[test]
+fn nc4_mask_ledger_double_read_and_unconsumed_rejected() {
+    let mut ledger = MaskLedger::new(7);
+    let s0 = ledger.register_slot(Ext12M31::from_i64(99));
+    let s1 = ledger.register_slot(Ext12M31::from_i64(101));
+
+    assert!(ledger.consume_once(s0, 7).is_ok());
+    // Second read on s0 leaks linear equations (TV = 1) -> rejected!
+    assert_eq!(
+        ledger.consume_once(s0, 7),
+        Err(MaskLedgerError::DoubleReadLeakTv1 { slot: s0 })
+    );
+    // Finalizing while s1 is unconsumed -> rejected!
+    assert_eq!(
+        ledger.finalize_epoch(),
+        Err(MaskLedgerError::UnconsumedObligation { slot: s1 })
+    );
+}
+
+#[test]
+fn nc5_even_r_rand_circle_tail_rejected() {
+    let sched_b1 = PcsQuerySchedule::certified_model_m18(1).unwrap();
+    assert_eq!(sched_b1.q_open, 616);
+    // Directly using even q_open = 616 as r_rand collapses rank on Circle mirror pairs!
+    assert_eq!(
+        validate_circle_randomizer_tail(200_000, 616, 18),
+        Err(TailError::EvenCircleTailRankCollapse { r_rand: 616 })
+    );
+    // Odd r_rand = 617 succeeds with 0 step-padding waste.
+    assert_eq!(
+        validate_circle_randomizer_tail(200_000, 617, 18),
+        Ok(200_617)
+    );
+}
+
+#[test]
+fn nc6_rmsnorm_out_radix_14_carry_wrap_rejected() {
+    assert!(validate_rmsnorm_out_radix(13).is_ok());
+    assert!(matches!(
+        validate_rmsnorm_out_radix(14),
+        Err(IrError::InvalidRmsNormOutRadix { out_radix: 14, .. })
+    ));
+}
+
+#[test]
+fn nc7_moe_tie_break_swap_and_sparse_tree_and_pushforward_tamper_rejected() {
+    let mut logits = [-200i64; NUM_MAVERICK_EXPERTS];
+    logits[5] = 7_777;
+    logits[91] = 7_777; // exact tie: lowest index 5 must win!
+    assert_eq!(select_top1_expert_lowest_tiebreak(&logits), (5, 7_777));
+    assert!(verify_top1_router_tiebreak(&logits, 5, 7_777).is_ok());
+    assert!(matches!(
+        verify_top1_router_tiebreak(&logits, 91, 7_777),
+        Err(MoeError::RouterTieBreakViolation {
+            challenger_e: 5,
+            winner_e: 91,
+            ..
+        })
+    ));
+
+    // NC-MoE-1: Omitting untouched expert commitments in Private-ZK rejected.
+    assert!(matches!(
+        validate_moe_pcs_profile(MoePcsProfile::MoePrivateZk, 4),
+        Err(MoeError::SparseTreeLeakInPrivateZk { .. })
+    ));
+
+    // NC-MoE-2: Sum-preserving shift onto idle expert rejected by LogUp*.
+    let mut push = [Ext12M31::ZERO; NUM_MAVERICK_EXPERTS];
+    push[5] = Ext12M31::from_i64(49);
+    push[91] = Ext12M31::from_i64(1); // forged shift of 1 from expert 5 -> 91!
+    let mut tr = Transcript512::new(b"nc-moe2");
+    assert_eq!(
+        verify_weighted_logup_star_pushforward(
+            &mut tr,
+            &[0xAB; 64],
+            &[5],
+            &[Ext12M31::from_i64(50)],
+            &push,
+        ),
+        Err(MoeError::PushforwardResidueMismatch)
+    );
+}
+
+#[test]
+fn nc8_non_causal_j_star_and_irope_and_kv_alignment_rejected() {
+    let scores = [10i64, 25, 19, 999];
+    // At query_i = 2, key 3 (score 999) is in the future (j* = 3 > i = 2) -> rejected!
+    assert_eq!(
+        verify_causal_attained_max(2, 3, 999, &scores),
+        Err(IrError::NonCausalAttainedMax {
+            query_i: 2,
+            j_star: 3
+        })
+    );
+    assert!(verify_causal_attained_max(2, 1, 25, &scores).is_ok());
+
+    // NC-iRoPE-4 & NC-0124.
+    assert!(validate_irope_pair(1, 8_192, 8_191).is_err());
+    assert!(validate_kv_block_alignment(&[0, 1024, 1500]).is_err());
+}
+
+#[test]
+fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
+    // Also sanity-check exact flip-card model blueprints.
+    let m8b = llama3_1_8b();
+    let mmav = llama4_maverick_17b_128e();
+    assert_eq!(m8b.padded_m0_cells, 8_858_370_048);
+    assert_eq!(mmav.total_matrix_params, 400_711_352_320);
+    assert_eq!(mmav.active_matrix_params_with_emb, 17_184_194_560);
+
+    let rows_j = 8usize;
+    let cols_k = 16usize;
+    let weights: Vec<i8> = (0..rows_j * cols_k)
+        .map(|i| ((i as i32 * 7) - 40) as i8)
+        .collect();
+    let flags = RegimeFlags::from_bits_checked(
+        RegimeFlags::M_CACHED | RegimeFlags::ACTIVE_MOE | RegimeFlags::ZK_TV0,
+    )
+    .unwrap();
+
+    let model = commit_model_cached(
+        ArithmeticProfile::ExactCqis12M31WorldB,
+        flags,
+        weights,
+        rows_j,
+        cols_k,
+        5,
+        1,
+        9,
+        2,
+        6,
+        [0x77; 32],
+    )
+    .unwrap();
+
+    let cert = ObmCertificate::from_obm_bytes(&model.certificate.to_obm_bytes()).unwrap();
+    let stmt = PublicStatement {
+        model: cert,
+        epoch_index: 0,
+        public_io_digest: sha512(b"maverick-active-moe-step"),
+        world_b_numerator: 422_436,
+    };
+
+    let mut logits = [-50i64; NUM_MAVERICK_EXPERTS];
+    logits[12] = 900;
+    let witness = PrivateStepWitness {
+        activations_i16: (0..cols_k).map(|k| (k as i16) * 120 - 500).collect(),
+        moe_router: Some(MoeStepWitness {
+            clamped_logits: logits,
+            winner_expert: 12,
+            max_score: 900,
+        }),
+        csprng_seed: [0x88; 32],
+    };
+
+    let proof = prove_single_pass(&model, &stmt, &witness).unwrap();
+    let small_q_rep = verify_obp_bytes(&stmt, &proof).unwrap();
+    // With only q_open = 6, concrete PCS soundness does NOT falsely claim 128-bit World B security.
+    assert!(small_q_rep.pq_qrom_bits < 128.0);
+
+    // Zero-activation witness must still emit non-zero PSC-blinded digit_claims (`TV = 0`, R-1 guard).
+    let zero_witness = PrivateStepWitness {
+        activations_i16: vec![0i16; cols_k],
+        moe_router: None,
+        csprng_seed: [0x99; 32],
+    };
+    let zero_proof_bytes = prove_single_pass(&model, &stmt, &zero_witness).unwrap();
+    let parsed_zero = ObpProof::from_obp_bytes(&zero_proof_bytes, true).unwrap();
+    assert_ne!(
+        parsed_zero.digit_claims,
+        [Ext12M31::ZERO, Ext12M31::ZERO],
+        "PSC digit_claims must remain blinded on all-zero activations (TV = 0)"
+    );
+    assert!(verify_obp_bytes(&stmt, &zero_proof_bytes).is_ok());
+
+    // Tampering .obm / statement to q_open = 0 must be rejected immediately (R-2 guard).
+    let mut obm_zero_q = model.certificate.to_obm_bytes();
+    obm_zero_q[16 + 18..16 + 22].copy_from_slice(&0u32.to_le_bytes());
+    assert_eq!(
+        ObmCertificate::from_obm_bytes(&obm_zero_q),
+        Err(VerifyError::Udr(UdrError::ZeroOpeningQueries))
+    );
+    let mut stmt_zero_q = stmt.clone();
+    stmt_zero_q.model.q_open = 0;
+    assert_eq!(
+        verify_obp_bytes(&stmt_zero_q, &proof),
+        Err(VerifyError::Udr(UdrError::ZeroOpeningQueries))
+    );
+
+    // 1. Tamper reserved header byte[7] != 0x00.
+    let mut bad_reserved = proof.clone();
+    bad_reserved[7] = 0xFF;
+    assert_eq!(
+        verify_obp_bytes(&stmt, &bad_reserved),
+        Err(VerifyError::Wire(WireError::NonZeroReservedByte {
+            byte: 0xFF
+        }))
+    );
+
+    // 2. Strip mandatory ZK_TV0 flag in header[6].
+    let mut bad_zk = proof.clone();
+    bad_zk[6] &= !RegimeFlags::ZK_TV0;
+    assert_eq!(
+        verify_obp_bytes(&stmt, &bad_zk),
+        Err(VerifyError::Wire(WireError::MissingMandatoryZkTv0Flag))
+    );
+
+    // 3. Flip a bit inside digit_claims / sumcheck body -> fails cryptographic verification!
+    let mut bad_body = proof.clone();
+    bad_body[90] ^= 0x01;
+    assert!(verify_obp_bytes(&stmt, &bad_body).is_err());
+
+    // 4. Flip a bit inside a Merkle sibling near the end of the proof -> fails Merkle root check!
+    let mut bad_merkle = proof;
+    let last = bad_merkle.len() - 5;
+    bad_merkle[last] ^= 0x01;
+    assert!(matches!(
+        verify_obp_bytes(&stmt, &bad_merkle),
+        Err(VerifyError::Merkle(_))
+    ));
+}

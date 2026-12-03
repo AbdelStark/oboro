@@ -1,0 +1,17 @@
+[package]
+name = "oboro"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Unified public SDK facade for Oboro (朧): Single-pass 2^-128 PQ-QROM zero-knowledge inference prover"
+
+[dependencies]
+oboro-core = { workspace = true }
+oboro-pcs = { workspace = true }
+oboro-ir = { workspace = true }
+oboro-moe = { workspace = true }
+oboro-cuda = { workspace = true }
+oboro-prover = { workspace = true }
+oboro-verifier = { workspace = true }

@@ -1,0 +1,91 @@
+#![forbid(unsafe_code)]
+
+use std::env;
+use std::process::ExitCode;
+
+use oboro::core::sha512;
+use oboro::{verify_obp_bytes, ObmCertificate, PublicStatement};
+
+fn main() -> ExitCode {
+    let args: Vec<String> = env::args().skip(1).collect();
+    if args.is_empty() || args.iter().any(|a| a == "--help" || a == "-h") {
+        println!("oboro-verify - Standalone zero-weight-access Oboro (.obp) verifier binary");
+        println!(
+            "Usage: oboro-verify --weights <model.obm> --proof <proof.obp> [--strict-qrom-128]"
+        );
+        return ExitCode::SUCCESS;
+    }
+
+    let mut obm_path = String::new();
+    let mut obp_path = String::new();
+    let mut strict_qrom_128 = false;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--weights" if i + 1 < args.len() => {
+                obm_path = args[i + 1].clone();
+                i += 2;
+            }
+            "--proof" if i + 1 < args.len() => {
+                obp_path = args[i + 1].clone();
+                i += 2;
+            }
+            "--strict-qrom-128" => {
+                strict_qrom_128 = true;
+                i += 1;
+            }
+            _ => i += 1,
+        }
+    }
+
+    let obm_bytes = match std::fs::read(&obm_path) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("failed to read --weights `{obm_path}`: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let obp_bytes = match std::fs::read(&obp_path) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("failed to read --proof `{obp_path}`: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let cert = match ObmCertificate::from_obm_bytes(&obm_bytes) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("invalid .obm certificate: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let stmt = PublicStatement {
+        model: cert,
+        epoch_index: 0,
+        public_io_digest: sha512(b"oboro-demo-session-io-v1"),
+        world_b_numerator: 347_463,
+    };
+
+    match verify_obp_bytes(&stmt, &obp_bytes) {
+        Ok(rep) => {
+            if strict_qrom_128 && rep.pq_qrom_bits < 128.0 {
+                eprintln!(
+                    "strict QROM-128 failed: achieved {:.2} bits < 128.0",
+                    rep.pq_qrom_bits
+                );
+                return ExitCode::FAILURE;
+            }
+            println!(
+                "VERIFIED {obp_path}: {} bytes, {} openings, {:.2}-bit World B PQ-QROM (Zero-PoW k=0)",
+                rep.proof_bytes, rep.verified_queries, rep.pq_qrom_bits
+            );
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("oboro-verify rejected proof: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}

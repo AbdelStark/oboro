@@ -1,0 +1,11 @@
+[package]
+name = "oboro-cuda"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "GPU kernel launch trait, exact s8 x u8 split-accumulator Tensor Core GEMV (K <= 65,793), acc96 lazy-M31 emulator, and roofline calculators"
+
+[dependencies]
+oboro-core = { workspace = true }
