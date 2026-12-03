@@ -62,9 +62,9 @@ assert_eq!(format!("{salt}"), "<redacted:[u8; 64]>");
 
 ## 3. Structured logging and zero-dependency sink contract
 
-SDK callers implement `oboro_core::observability::ObservabilitySink`. Its three methods receive typed stage, metrics and audit values. `ProverMetricsSnapshot::from_public_statement` constructs an allowlisted snapshot from an RFC-0001 statement, proof header and public manifest metadata. `emit` sends one snapshot to the supplied sink. The single-matrix prototype has no session identifier and does not create these snapshots.
+SDK clients implement `oboro_core::observability::ObservabilitySink`. Existing stage-span, snapshot and audit methods are joined by default callbacks for fixed stage dispositions and fallible synchronous audit records. `ProverMetricsSnapshot::from_public_statement` projects an RFC-0001 statement and header. The observed public matrix prover uses its independently supplied manifest, statement and actual emitted bytes; the snapshot checks profile, flags and exact frame length. Use `session_id_hex_opt` to preserve the absent session ID. Proof verification supplies the separate relation and opening checks.
 
-The current schema carries the declared proof byte length. Timing, HBM and DMA measurements stay absent until a producer can supply them under the selected privacy regime. Deployments must establish the header length, commitment and epoch window against the verified artifacts before treating a snapshot as verified telemetry.
+A successful public run emits ten stage dispositions in canonical order. The five applicable stages are transcript initialization, phase-one commitment, weight contraction, coupled openings, and serialization with epoch completion. Forward trace capture, phase-two lookup commit, vocabulary/MoE sumcheck, attention/KV rollover and nonlinear BDT-GKR are outside this proving call. The sink receives no elapsed times or invented GPU counters. A protected full-model pipeline needs its own instrumentation and privacy evidence.
 
 ### 3.1 Core sink interface (`oboro-core`)
 
@@ -364,7 +364,15 @@ pub struct AuditEvent {
 
 ### 6.2 Canonical JSONL wire projection and chaining
 
-When persisted to disk by `oboro-cli` or a production daemon, each `AuditEvent` serializes as one canonical newline-delimited JSON object with lowercase hex digests and no secret fields. Because `event_hash` chains `prev_event_hash` over `SHA-512`, truncating or rewriting historical `EpochAllocated` or `EpochAbortedAndBurned` entries breaks the chain and is immediately detected by offline log verification or external transparency anchors ([13-security-engineering.md#5-monotonic-epoch-counter-persistence-and-vm-snapshot-rollback-threat-model](./13-security-engineering.md#5-monotonic-epoch-counter-persistence-and-vm-snapshot-rollback-threat-model)).
+When persisted to disk by `oboro-cli` or a production daemon, each `AuditEvent` serializes as one canonical newline-delimited JSON object with lowercase hex digests and no secret fields. Because `event_hash` chains `prev_event_hash` over `SHA-512`, changing an interior `EpochAllocated` or `EpochAbortedAndBurned` record invalidates subsequent links. Detecting removal of a valid suffix or replacement of the whole chain requires an independent terminal checkpoint ([13-security-engineering.md#5-monotonic-epoch-counter-persistence-and-vm-snapshot-rollback-threat-model](./13-security-engineering.md#5-monotonic-epoch-counter-persistence-and-vm-snapshot-rollback-threat-model)).
+
+### Public fixture audit records
+
+The tracked public-matrix SDK and `oboro demo --init-epoch-store NEW --allow-local-epoch-wal --audit-log NEW` can record actual epoch lifecycle transitions. A reservation is durable before the allocation event. A proof failure after a known reservation burns the slot. A successful `EpochCommitted` record contains the SHA-512 digest acknowledged by the epoch store. It describes completion in that store. The CLI subsequently verifies and publishes its artifacts. The public matrix statement has no session ID, so the record uses JSON `null` for that field.
+
+The canonical line includes the sequence, caller-supplied timestamp, event kind and outcome, registered model root, optional session, epoch index, profile, regime flags, optional artifact digest, backend, error code and stage. The first sequence is one. Compute `SHA-512("OBORO-AUDIT-V1:" || canonical_fields || previous_hash_bytes)`, where `canonical_fields` is the compact UTF-8 JSON object before its two chain fields and the previous digest consists of 64 raw bytes. The genesis digest is all zeros. The final JSON object includes the two lowercase hex digests and ends with a single LF. The offline reader rejects a noncanonical encoding or invalid chain. [Audit encoder and verifier](../../crates/oboro-core/src/observability/audit_chain.rs)
+
+Retain the reported record count and terminal digest independently of the JSONL file. Checking this trusted checkpoint detects a lost suffix, including an empty log after a successful run. Given only a local file, a valid prefix still passes a chain-consistency check. The audit file and its wall-clock timestamps belong to the explicit public fixture demonstration. Confidential stage timing and multi-epoch privacy remain separate proof obligations.
 
 ## 7. Open questions
 

@@ -37,6 +37,7 @@ pub(crate) enum Command {
     },
     Demo {
         init_epoch_store: Option<PathBuf>,
+        audit_log: Option<PathBuf>,
         trace: Option<PathBuf>,
         out_obm: Option<PathBuf>,
         out_obp: Option<PathBuf>,
@@ -118,6 +119,7 @@ fn options(command: &str, args: impl Iterator<Item = OsString>) -> Result<Option
             "--out-obp",
             "--out-statement",
             "--init-epoch-store",
+            "--audit-log",
             "--allow-local-epoch-wal",
         ],
         "prove" => &[
@@ -234,6 +236,10 @@ fn fixture(options: &Options, implicit_paths: bool) -> Result<Command, String> {
         }
     }
     let init_epoch_store = options.get_path("--init-epoch-store");
+    let audit_log = options.get_path("--audit-log");
+    if audit_log.is_some() && init_epoch_store.is_none() {
+        return Err("--audit-log requires --init-epoch-store".into());
+    }
     match (
         init_epoch_store.is_some(),
         options.has("--allow-local-epoch-wal"),
@@ -244,6 +250,7 @@ fn fixture(options: &Options, implicit_paths: bool) -> Result<Command, String> {
     }
     Ok(Command::Demo {
         init_epoch_store,
+        audit_log,
         trace: options.get_path("--trace"),
         out_obm,
         out_obp,
@@ -519,6 +526,7 @@ mod tests {
     fn fixture_preserves_binary_defaults_and_accepts_explicit_outputs() {
         let none = Command::Demo {
             init_epoch_store: None,
+            audit_log: None,
             trace: None,
             out_obm: None,
             out_obp: None,
@@ -530,6 +538,7 @@ mod tests {
             run(Program::Oboro, &["prove"]).unwrap().command,
             Command::Demo {
                 init_epoch_store: None,
+                audit_log: None,
                 trace: None,
                 out_obm: Some("model.obm".into()),
                 out_obp: Some("proof.obp".into()),
@@ -538,6 +547,7 @@ mod tests {
         );
         let explicit = Command::Demo {
             init_epoch_store: None,
+            audit_log: None,
             trace: None,
             out_obm: Some("m".into()),
             out_obp: Some("p".into()),

@@ -251,6 +251,10 @@ registry! {
         FFI_005: "005", 6, false;
         FFI_006: "006", 5, true;
     }
+    AUDT (14000) {
+        AUDT_001: "001", 1, false;
+        AUDT_002: "002", 4, false;
+    }
 }
 
 impl OboroErrorCode for SpanError {

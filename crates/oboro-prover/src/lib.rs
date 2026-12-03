@@ -47,12 +47,18 @@ use oboro_core::{ErrorCode, OboroErrorCode};
 pub mod bridge;
 pub mod certify;
 mod epoch;
+mod observed;
+use oboro_core::observability::{AuditChainError, ProverStage};
+pub use observed::prove_public_fixture_with_observability;
 mod pzk_io;
 mod storage;
 mod zeroize;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub use epoch::FsWalEpochStore;
 pub use epoch::{EpochError, EpochLease, EpochStore, EpochStorePolicy};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub use epoch::{
+    FsWalEpochStore, PreparationStatus, PreparingEpochStore, RotationPreparationKey,
+    RotationSupervisor, RotationWindow,
+};
 pub use pzk_io::PzkIoWitness;
 use zeroize::SecretVec;
 
@@ -86,6 +92,7 @@ use oboro_pcs::{
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum ProverError {
+    Audit(AuditChainError),
     /// Captured projection data did not match the independently expected request.
     ServingDriftDetected,
     Artifact(VerifyError),
@@ -110,6 +117,7 @@ pub enum ProverError {
 impl fmt::Display for ProverError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Audit(e) => write!(f, "audit log error: {e}"),
             Self::ServingDriftDetected => f.write_str("serving projection drift detected"),
             Self::Artifact(e) => write!(f, "invalid proof artifact: {e}"),
             Self::ConfidentialProfileUnavailable => f.write_str(
@@ -134,6 +142,7 @@ impl fmt::Display for ProverError {
 impl std::error::Error for ProverError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         Some(match self {
+            Self::Audit(e) => e,
             Self::Artifact(e) => e,
             Self::EntropyFailure(e) => e,
             Self::Transcript(e) => e,
@@ -156,6 +165,7 @@ impl std::error::Error for ProverError {
 impl OboroErrorCode for ProverError {
     fn code(&self) -> ErrorCode {
         match self {
+            Self::Audit(e) => e.code(),
             Self::ServingDriftDetected => ErrorCode::PRVR_004,
             Self::ConfidentialProfileUnavailable => ErrorCode::VRFY_013,
             Self::Artifact(e) => e.code(),
@@ -571,7 +581,16 @@ pub fn prove_public_fixture(
     stmt: &PublicStatement,
     witness: &PrivateStepWitness,
 ) -> Result<Vec<u8>, ProverError> {
-    prove_with_opening_budget(model, stmt, witness, |numerator, eps_pcs| {
+    prove_public_fixture_recording(model, stmt, witness, |_| {})
+}
+
+fn prove_public_fixture_recording(
+    model: &CertifiedModelArtifact,
+    stmt: &PublicStatement,
+    witness: &PrivateStepWitness,
+    completed: impl FnMut(ProverStage),
+) -> Result<Vec<u8>, ProverError> {
+    prove_with_opening_budget(model, stmt, witness, completed, |numerator, eps_pcs| {
         QromWorldBBudget::evaluate_zero_pow_with_pcs(numerator, eps_pcs, WORLD_B_C_LIFT)?;
         require_policy3_security(eps_pcs)?;
         Ok(())
@@ -593,29 +612,7 @@ pub fn prove_public_fixture_with_epoch_store(
     store: &dyn EpochStore,
     policy: EpochStorePolicy,
 ) -> Result<Vec<u8>, ProverError> {
-    policy.check(store.backend())?;
-    let cert = &model.certificate;
-    if &stmt.model != cert || model.merkle_tree.root() != cert.model_root {
-        return Err(EpochError::InvalidLease.into());
-    }
-    if stmt.epoch_index >= cert.epochs_p {
-        return Err(EpochError::EpochBudgetExhausted {
-            generation: 0,
-            max_epochs_p: cert.epochs_p,
-        }
-        .into());
-    }
-    let lease = store.reserve_expected_epoch(&cert.model_root, cert.epochs_p, stmt.epoch_index)?;
-    if lease.model_root != cert.model_root
-        || lease.generation != 0
-        || lease.max_epochs_p != cert.epochs_p
-        || lease.epoch_index != stmt.epoch_index
-    {
-        return Err(EpochError::InvalidLease.into());
-    }
-    let proof = prove_public_fixture(model, stmt, witness)?;
-    store.commit_epoch_consumed(&lease, &oboro_core::sha512(&proof))?;
-    Ok(proof)
+    observed::prove_checked(model, stmt, witness, store, policy, None)
 }
 
 /// Generates a test proof for public weights and activations using reduced query counts.
@@ -626,10 +623,16 @@ pub fn prove_public_fixture_reduced_queries_for_testing(
     stmt: &PublicStatement,
     witness: &PrivateStepWitness,
 ) -> Result<Vec<u8>, ProverError> {
-    prove_with_opening_budget(model, stmt, witness, |numerator, eps_pcs| {
-        QromWorldBBudget::zero_pow_error_bound(numerator, eps_pcs, WORLD_B_C_LIFT)?;
-        Ok(())
-    })
+    prove_with_opening_budget(
+        model,
+        stmt,
+        witness,
+        |_| {},
+        |numerator, eps_pcs| {
+            QromWorldBBudget::zero_pow_error_bound(numerator, eps_pcs, WORLD_B_C_LIFT)?;
+            Ok(())
+        },
+    )
 }
 
 /// Compatibility alias for the reduced-query public fixture generator.
@@ -640,6 +643,7 @@ fn prove_with_opening_budget(
     model: &CertifiedModelArtifact,
     stmt: &PublicStatement,
     witness: &PrivateStepWitness,
+    mut completed: impl FnMut(ProverStage),
     check_budget: impl FnOnce(u64, f64) -> Result<(), ProverError>,
 ) -> Result<Vec<u8>, ProverError> {
     if stmt.model != model.certificate {
@@ -762,11 +766,13 @@ fn prove_with_opening_budget(
         wit_salts,
     )?;
     let wit_root = committed_witness.root();
+    completed(ProverStage::Phase1WitnessCommit);
 
     // The public matrix transcript binds a normalized length before any query is known.
     // The wire encoder writes the exact payload length once the compact openings exist.
     let header = ObroHeader::new(stmt.model.profile, stmt.model.flags, 0);
     let mut tr = begin_single_matrix_transcript(&header, &anchor, &wit_root)?;
+    completed(ProverStage::IntakeAndTranscriptInit);
 
     let mut r_j = Vec::with_capacity(log_j);
     for bit in 0..log_j {
@@ -779,6 +785,7 @@ fn prove_with_opening_budget(
     let gpu = CpuReferenceGpuBackend;
     let w_fold_msg =
         SecretVec::new(gpu.tensor_core_split_gemv_ext12(&eq_rj, &model.weights_s8, cols_k)?);
+    completed(ProverStage::SinglePassWeightGemv);
 
     // Also fold the small `r_rand` Circle randomizer tail across `rows_j` so `u1_model` matches on all `N_0` cols.
     let mut w_fold_full = SecretVec::new(vec![Ext12M31::ZERO; c_len]);
@@ -934,6 +941,7 @@ fn prove_with_opening_budget(
     let cap_depth = single_matrix_cap_depth(log_domain as u8);
     let model_opening = model.open_model_columns(cap_depth, &query_indices)?;
     let witness_opening = committed_witness.open_q44(cap_depth, &query_indices)?;
+    completed(ProverStage::CoupledPcsOpeningAndQ44);
     let openings = Q44DeduplicatedProof {
         segments: vec![model_opening, witness_opening],
     };

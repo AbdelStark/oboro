@@ -10,6 +10,13 @@ use crate::{
 };
 use core::fmt::Write;
 
+mod audit_chain;
+mod public_matrix;
+pub use audit_chain::{
+    verify_audit_chain, AuditChainError, AuditChainWriter, AuditCheckpoint, AuditContext,
+};
+pub use public_matrix::StageStatus;
+
 /// Public pipeline stage names shared by sinks and audit records.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProverStage {
@@ -45,6 +52,11 @@ pub enum AuditEvent {
         model_root_prefix: [u8; 8],
         epoch_index: u64,
     },
+    EpochAbortedAndBurned {
+        model_root_prefix: [u8; 8],
+        epoch_index: u64,
+        code: ErrorCode,
+    },
     RollingCommitmentRotated {
         old_root_prefix: [u8; 8],
         new_root_prefix: [u8; 8],
@@ -59,7 +71,7 @@ pub enum AuditEvent {
 /// The allowlisted projection of a public statement and manifest for a single proof.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProverMetricsSnapshot {
-    session_id_hex: String,
+    session_id_hex: Option<String>,
     model_root_prefix: [u8; 8],
     profile: ArithmeticProfile,
     flags: RegimeFlags,
@@ -117,7 +129,7 @@ impl ProverMetricsSnapshot {
         let world_b_margin = (header.profile != ArithmeticProfile::ExactCqis16M31Td)
             .then(|| WORLD_B_MAX_TOTAL_NUMERATOR - statement.world_b_numerator);
         Ok(Self {
-            session_id_hex,
+            session_id_hex: Some(session_id_hex),
             model_root_prefix,
             profile: header.profile,
             flags: header.flags,
@@ -135,9 +147,16 @@ impl ProverMetricsSnapshot {
         sink.on_metrics(self);
     }
 
-    /// Canonical lowercase hex of the 32-byte public session identifier.
+    /// Canonical lowercase hex of the session identifier, or an empty string for
+    /// the public single-matrix relation, which has no session field.
+    /// Use [`Self::session_id_hex_opt`] when serializing optional metadata.
     pub fn session_id_hex(&self) -> &str {
-        &self.session_id_hex
+        self.session_id_hex.as_deref().unwrap_or("")
+    }
+
+    /// The public single-matrix relation carries no session identifier.
+    pub fn session_id_hex_opt(&self) -> Option<&str> {
+        self.session_id_hex.as_deref()
     }
 
     pub const fn model_root_prefix(&self) -> [u8; 8] {
@@ -203,6 +222,21 @@ pub trait ObservabilitySink: Send + Sync {
     fn on_stage_span(&self, stage: ProverStage, duration_us: u64);
     fn on_metrics(&self, snapshot: &ProverMetricsSnapshot);
     fn on_audit(&self, event: &AuditEvent);
+
+    /// Successful public runs report all stage dispositions together after
+    /// completion. They carry no duration or per-stage wall-clock timestamps.
+    fn on_stage_status(&self, _stage: ProverStage, _status: StageStatus) {}
+
+    /// Synchronously acknowledge a lifecycle event. Completion carries the exact
+    /// proof digest. A durable sink must complete its required writes before returning.
+    fn on_audit_record(
+        &self,
+        event: &AuditEvent,
+        _artifact_sha512: Option<[u8; 64]>,
+    ) -> Result<(), AuditChainError> {
+        self.on_audit(event);
+        Ok(())
+    }
 }
 
 #[cfg(test)]

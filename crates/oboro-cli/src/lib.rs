@@ -24,6 +24,8 @@
 mod args;
 mod command;
 mod demo_trace;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod epoch_audit;
 mod inspect;
 mod reports;
 use reports::{comparison_report, demo_report, models_report};
@@ -106,6 +108,7 @@ pub fn run_end_to_end_demo(
     out_obp: Option<&str>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let report = demo_report(
+        None,
         None,
         None,
         out_obm.map(std::path::Path::new),
