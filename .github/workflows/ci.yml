@@ -72,6 +72,15 @@ jobs:
               assert report["schema_version"] == 1, name
           PYTHON
 
+  formal:
+    name: Finite checks and formal evidence registry
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: |
+          python3 -B -m unittest discover -s formal
+          python3 -B formal/check.py
+
   fuzz-smoke:
     name: Decoder smoke (60s and 64 MiB per worker)
     runs-on: ubuntu-latest
