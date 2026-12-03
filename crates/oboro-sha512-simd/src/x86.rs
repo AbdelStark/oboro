@@ -147,6 +147,77 @@ pub(super) unsafe fn compress_blocks_sha512(state: &mut [u64; 8], blocks: &[[u8;
     zeroize_with(&mut w, 0);
 }
 
+/// Compress a block for each independent SIMD lane of an already transposed state.
+#[target_feature(enable = "avx2")]
+unsafe fn quad_rounds(state: &mut [__m256i; 8], blocks: [&[u8; 128]; 4]) {
+    // SAFETY: the caller checked AVX2. All instructions operate on vector values.
+    #[allow(unused_unsafe)] // These intrinsics require unsafe on Rust 1.80.
+    unsafe {
+        let zero = _mm256_setzero_si256();
+        let mut w = [zero; 16];
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = *state;
+        for (t, &k) in SHA512_ROUND_CONSTANTS.iter().enumerate() {
+            let i = t % 16;
+            if t < 16 {
+                let words = blocks.map(|block| {
+                    let bytes = &block[8 * i..8 * i + 8];
+                    i64::from_be_bytes(bytes.try_into().expect("eight-byte SHA-512 word"))
+                });
+                w[i] = _mm256_set_epi64x(words[3], words[2], words[1], words[0]);
+            } else {
+                let s0 = small_sigma0!(w[(t - 15) % 16]);
+                let s1 = small_sigma1!(w[(t - 2) % 16]);
+                w[i] = _mm256_add_epi64(
+                    _mm256_add_epi64(w[i], w[(t - 7) % 16]),
+                    _mm256_add_epi64(s0, s1),
+                );
+            }
+            let big1 = xor3!(ror!(e, 14), ror!(e, 18), ror!(e, 41));
+            let ch = _mm256_xor_si256(g, _mm256_and_si256(e, _mm256_xor_si256(f, g)));
+            let wk = _mm256_add_epi64(w[i], _mm256_set1_epi64x(k as i64));
+            let t1 = _mm256_add_epi64(_mm256_add_epi64(h, big1), _mm256_add_epi64(ch, wk));
+            let big0 = xor3!(ror!(a, 28), ror!(a, 34), ror!(a, 39));
+            let maj = _mm256_or_si256(
+                _mm256_and_si256(a, b),
+                _mm256_and_si256(c, _mm256_or_si256(a, b)),
+            );
+            let next_a = _mm256_add_epi64(t1, _mm256_add_epi64(big0, maj));
+            (a, b, c, d, e, f, g, h) = (next_a, a, b, c, _mm256_add_epi64(d, t1), e, f, g);
+        }
+        for (s, v) in state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
+            *s = _mm256_add_epi64(*s, v);
+        }
+
+        zeroize_with(&mut w, zero);
+    }
+}
+
+/// Four independent message blocks, including non-IV chaining states.
+#[target_feature(enable = "avx2")]
+pub(super) unsafe fn compress_four_blocks(states: &mut [[u64; 8]; 4], blocks: &[[u8; 128]; 4]) {
+    // SAFETY: caller detected AVX2. The unaligned store covers the four local words.
+    unsafe {
+        let mut state = core::array::from_fn(|i| {
+            _mm256_set_epi64x(
+                states[3][i] as i64,
+                states[2][i] as i64,
+                states[1][i] as i64,
+                states[0][i] as i64,
+            )
+        });
+        quad_rounds(&mut state, blocks.each_ref());
+        let mut lanes = [0u64; 4];
+        for (i, &v) in state.iter().enumerate() {
+            _mm256_storeu_si256(lanes.as_mut_ptr().cast(), v);
+            for (dst, &word) in states.iter_mut().zip(&lanes) {
+                dst[i] = word;
+            }
+        }
+        zeroize_with(&mut lanes, 0);
+        zeroize_with(&mut state, _mm256_setzero_si256());
+    }
+}
+
 /// Hash four independent pairs, using one AVX2 u64 lane per pair.
 /// The caller must detect AVX2 before calling this routine.
 #[target_feature(enable = "avx2")]
@@ -155,59 +226,21 @@ pub(super) unsafe fn compress_merkle_quads(
     out: &mut [[u8; 64]; 4],
 ) {
     let mut blocks = pairs.each_ref().map(|(l, r)| merkle_pair_blocks(l, r));
-    // SAFETY: AVX2 is required by the caller. The only raw write is an
-    // unaligned four-u64 store into the four-element lane array below.
+    // SAFETY: caller detected AVX2. The unaligned store covers the four local words.
     unsafe {
-        let zero = _mm256_setzero_si256();
-        let mut state = [zero; 8];
-        for (s, iv) in state.iter_mut().zip(SHA512_INITIAL_STATE) {
-            *s = _mm256_set1_epi64x(iv as i64);
-        }
-        let mut w = [zero; 16];
-        for block_index in 0..2 {
-            let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = state;
-            for (t, &k) in SHA512_ROUND_CONSTANTS.iter().enumerate() {
-                let i = t % 16;
-                if t < 16 {
-                    let words = blocks.each_ref().map(|pair| {
-                        let bytes = &pair[block_index][8 * i..8 * i + 8];
-                        i64::from_be_bytes(bytes.try_into().expect("eight-byte SHA-512 word"))
-                    });
-                    w[i] = _mm256_set_epi64x(words[3], words[2], words[1], words[0]);
-                } else {
-                    let s0 = small_sigma0!(w[(t - 15) % 16]);
-                    let s1 = small_sigma1!(w[(t - 2) % 16]);
-                    w[i] = _mm256_add_epi64(
-                        _mm256_add_epi64(w[i], w[(t - 7) % 16]),
-                        _mm256_add_epi64(s0, s1),
-                    );
-                }
-                let big1 = xor3!(ror!(e, 14), ror!(e, 18), ror!(e, 41));
-                let ch = _mm256_xor_si256(g, _mm256_and_si256(e, _mm256_xor_si256(f, g)));
-                let wk = _mm256_add_epi64(w[i], _mm256_set1_epi64x(k as i64));
-                let t1 = _mm256_add_epi64(_mm256_add_epi64(h, big1), _mm256_add_epi64(ch, wk));
-                let big0 = xor3!(ror!(a, 28), ror!(a, 34), ror!(a, 39));
-                let maj = _mm256_or_si256(
-                    _mm256_and_si256(a, b),
-                    _mm256_and_si256(c, _mm256_or_si256(a, b)),
-                );
-                let next_a = _mm256_add_epi64(t1, _mm256_add_epi64(big0, maj));
-                (a, b, c, d, e, f, g, h) = (next_a, a, b, c, _mm256_add_epi64(d, t1), e, f, g);
-            }
-            for (s, v) in state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
-                *s = _mm256_add_epi64(*s, v);
-            }
+        let mut state = SHA512_INITIAL_STATE.map(|iv| _mm256_set1_epi64x(iv as i64));
+        for i in 0..2 {
+            quad_rounds(&mut state, blocks.each_ref().map(|pair| &pair[i]));
         }
         let mut lanes = [0u64; 4];
-        for (i, s) in state.iter().enumerate() {
-            _mm256_storeu_si256(lanes.as_mut_ptr().cast(), *s);
-            for (dst, lane) in out.iter_mut().zip(&lanes) {
+        for (i, &v) in state.iter().enumerate() {
+            _mm256_storeu_si256(lanes.as_mut_ptr().cast(), v);
+            for (dst, &lane) in out.iter_mut().zip(&lanes) {
                 dst[i * 8..i * 8 + 8].copy_from_slice(&lane.to_be_bytes());
             }
         }
         zeroize_with(&mut lanes, 0);
-        zeroize_with(&mut state, zero);
-        zeroize_with(&mut w, zero);
+        zeroize_with(&mut state, _mm256_setzero_si256());
     }
     blocks.zeroize_in_place();
 }

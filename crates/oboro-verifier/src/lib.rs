@@ -40,12 +40,17 @@
 
 #![forbid(unsafe_code)]
 
+mod timings;
+use timings::CompletedPhase;
+pub use timings::{measure_public_fixture_verification, PublicFixtureTimings};
+
 mod statement_json;
 pub use statement_json::{
     bind_public_matrix_anchor, encode_public_matrix_statement_json,
     parse_public_matrix_anchor_json, MAX_STATEMENT_JSON_BYTES,
 };
 
+mod q44;
 mod thresholds;
 use thresholds::max_error_for_bits;
 
@@ -53,6 +58,7 @@ use oboro_core::{
     ChallengePhase, Ext12M31, ObroHeader, QromWorldBBudget, TranscriptError, WireError, WireLimits,
     M31, WIRE_HEADER_LEN, WORLD_B_C_LIFT, WORLD_B_MIN_SECURITY_BITS,
 };
+use oboro_pcs::merkle_q44::Q44VerificationPlan;
 use oboro_pcs::udr::require_policy3_security;
 use oboro_pcs::{CirclePoint, Q44SegmentGeometry};
 
@@ -267,6 +273,33 @@ pub fn verify_obp_bytes_with_policy(
     proof_bytes: &[u8],
     policy: &VerifyPolicy,
 ) -> Result<VerificationReport, VerifyError> {
+    verify_with_phases(
+        stmt,
+        proof_bytes,
+        policy,
+        cfg!(feature = "parallel-q44"),
+        |_| {},
+    )
+}
+
+/// Verify with the same policy using sequential, portable scalar Q44 hashing.
+/// This provides an exact reference when comparing the runtime-selected workers.
+#[cfg(feature = "parallel-q44")]
+pub fn verify_obp_bytes_with_policy_sequential(
+    stmt: &PublicStatement,
+    proof_bytes: &[u8],
+    policy: &VerifyPolicy,
+) -> Result<VerificationReport, VerifyError> {
+    verify_with_phases(stmt, proof_bytes, policy, false, |_| {})
+}
+
+fn verify_with_phases(
+    stmt: &PublicStatement,
+    proof_bytes: &[u8],
+    policy: &VerifyPolicy,
+    parallel: bool,
+    mut completed: impl FnMut(CompletedPhase),
+) -> Result<VerificationReport, VerifyError> {
     policy.validate()?;
     // The fixture certificate projects to a fixed-size verifier manifest.
     for (length, cap) in [
@@ -355,6 +388,7 @@ pub fn verify_obp_bytes_with_policy(
             reason: "single-matrix proof requires one model segment and one witness segment",
         });
     };
+    completed(CompletedPhase::PreflightAndDecode);
     let mut tr = begin_single_matrix_transcript(&proof.header, &anchor, &proof.wit_root)?;
 
     let mut r_j = Vec::with_capacity(log_j);
@@ -414,13 +448,14 @@ pub fn verify_obp_bytes_with_policy(
     let u1_barrier = hash_u1_rows(&proof.u1_d0, &proof.u1_d1, &proof.u1_model, &proof.u1_u);
     tr.absorb_pcs_level_root(0, b"u1_pcs_barrier", &u1_barrier)?;
 
-    let mut queries = tr.squeeze_query_indices(
+    let queries = tr.squeeze_query_indices(
         0,
         b"l0_col_queries",
         domain_size,
         stmt.model.q_open as usize,
     )?;
 
+    completed(CompletedPhase::TranscriptAndSumcheck);
     let model_geometry = Q44SegmentGeometry {
         source_id: MODEL_MERKLE_SOURCE_ID,
         active_rows: total_model_rows as u32,
@@ -436,19 +471,37 @@ pub fn verify_obp_bytes_with_policy(
         max_obp_bytes: policy.max_obp_bytes,
         ..WireLimits::default()
     };
-    model_opening.verify_segment(model_geometry, &queries, &stmt.model.model_root, &limits)?;
-    witness_opening.verify_segment(witness_geometry, &queries, &proof.wit_root, &limits)?;
+    let plan = Q44VerificationPlan::new(
+        model_geometry.tree_depth,
+        model_geometry.cap_depth,
+        &queries,
+    )?;
+    q44::authenticate_openings(
+        q44::Opening {
+            bundle: model_opening,
+            geometry: model_geometry,
+            root: &stmt.model.model_root,
+        },
+        q44::Opening {
+            bundle: witness_opening,
+            geometry: witness_geometry,
+            root: &proof.wit_root,
+        },
+        &plan,
+        &limits,
+        parallel,
+    )?;
 
+    completed(CompletedPhase::Merkle);
     // Both authenticated bundles use ascending distinct leaf order. Sampling and
     // the Policy 3 budget use the original number of draws, including repeats.
     let verified_queries = queries.len();
-    queries.sort_unstable();
-    queries.dedup();
     let odd_coset_generator = CirclePoint::subgroup_generator(log_domain + 1)?;
     let eq_rj = build_eq_table(&r_j);
     let epoch_mask_offset = rows_j + 12 * (1 + stmt.epoch_index as usize);
-    for ((query_index, model_column), witness_column) in queries
-        .into_iter()
+    for ((&query_index, model_column), witness_column) in plan
+        .indices()
+        .iter()
         .zip(&model_opening.opened_columns)
         .zip(&witness_opening.opened_columns)
     {
@@ -485,6 +538,7 @@ pub fn verify_obp_bytes_with_policy(
         }
     }
 
+    completed(CompletedPhase::ColumnChecks);
     Ok(VerificationReport {
         pq_qrom_bits,
         verified_queries,

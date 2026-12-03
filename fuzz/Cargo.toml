@@ -7,6 +7,9 @@ publish = false
 [package.metadata]
 cargo-fuzz = true
 
+[features]
+differential-q44 = ["oboro-verifier/simd-sha512", "oboro-verifier/parallel-q44"]
+
 [dependencies]
 libfuzzer-sys = "0.4.13"
 oboro-core = { path = "../crates/oboro-core" }

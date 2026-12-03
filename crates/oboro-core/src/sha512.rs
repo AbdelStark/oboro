@@ -104,6 +104,14 @@ pub trait Sha512Compress: Send + Sync {
     /// Apply each consecutive, already padded or intermediate block to the supplied state.
     fn compress_blocks(state: &mut [u64; 8], blocks: &[[u8; 128]]);
 
+    /// Advance each of four independent hash states by its corresponding block.
+    /// The caller supplies complete 128-byte blocks, including any required padding.
+    fn compress_four_blocks(states: &mut [[u64; 8]; 4], blocks: &[[u8; 128]; 4]) {
+        for (state, block) in states.iter_mut().zip(blocks) {
+            Self::compress_blocks(state, core::slice::from_ref(block));
+        }
+    }
+
     /// Hash each ordered pair into its corresponding output slot.
     ///
     /// # Panics

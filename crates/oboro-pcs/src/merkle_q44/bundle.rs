@@ -331,24 +331,29 @@ impl SaltedMerkleTree512 {
             u32::from(bundle.cap_depth),
             query_indices,
         )?;
-        plan.validate_bundle(bundle)?;
-        let mut hashes: Vec<_> = plan
-            .indices()
-            .iter()
-            .zip(&bundle.leaf_salts)
-            .zip(&bundle.opened_columns)
-            .map(|((&idx, salt), col)| {
-                hash_salted_leaf(
-                    expected_source_id,
-                    expected_active_rows,
-                    idx as u64,
-                    salt,
-                    col,
-                )
-            })
-            .collect();
+        plan.authenticate::<MerkleCompressor>(bundle, root, &mut Vec::new())
+    }
+}
+
+impl Q44QueryPlan {
+    pub(super) fn authenticate<C: Sha512Compress>(
+        &self,
+        bundle: &Q44OpeningBundle,
+        root: &[u8; 64],
+        hashes: &mut Vec<[u8; 64]>,
+    ) -> Result<(), MerkleError> {
+        self.validate_bundle(bundle)?;
+        hashes.resize(self.indices().len(), [0; 64]);
+        super::hash_salted_leaves_with::<C>(
+            bundle.source_id,
+            bundle.active_rows,
+            self.indices(),
+            &bundle.leaf_salts,
+            &bundle.opened_columns,
+            hashes,
+        );
         let mut siblings = bundle.dedup_siblings.iter();
-        for level in &plan.levels {
+        for level in &self.levels {
             let mut child = 0;
             for (group, branches) in level.chunks(4).enumerate() {
                 let mut pairs = [([0; 64], [0; 64]); 4];
@@ -373,12 +378,11 @@ impl SaltedMerkleTree512 {
                 }
                 // Read all children in the batch before overwriting their slots with parents.
                 let start = 4 * group;
-                MerkleCompressor::compress_merkle_pairs(
+                C::compress_merkle_pairs(
                     &pairs[..branches.len()],
                     &mut hashes[start..start + branches.len()],
                 );
             }
-            hashes.truncate(level.len());
         }
         if &hashes[0] != root {
             return Err(MerkleError::RootMismatch);

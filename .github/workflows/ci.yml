@@ -52,7 +52,7 @@ jobs:
           cargo clippy --locked --offline -p oboro-sha512-simd --all-targets --all-features -- -D warnings
           cargo test --locked --offline -p oboro-sha512-simd --features simd-sha512
           cargo test --locked --offline -p oboro-pcs --features simd-sha512 --test q44_openings
-          cargo test --locked --offline -p oboro-verifier --features simd-sha512 --test fuzz_corpus
+          cargo test --locked --offline -p oboro-verifier --features simd-sha512,parallel-q44
       - name: Verify the explicit reduced-query test policy
         run: cargo test --locked --offline -p oboro --features insecure-test-policy
       - name: Run CLI end-to-end demo
@@ -112,6 +112,12 @@ jobs:
           for target in fuzz_obm_decode fuzz_q44_frontier fuzz_statement_json; do
             python3 scripts/run-fuzz-smoke.py "$workers/$target" "fuzz/corpus/$target"
           done
+
+      - name: Compare scalar and parallel SIMD results for each candidate
+        run: |
+          CARGO_NET_OFFLINE=true cargo fuzz build fuzz_obp_decode --features differential-q44 --sanitizer none --target x86_64-unknown-linux-gnu --target-dir "$RUNNER_TEMP/fuzz-target"
+          mkdir "$RUNNER_TEMP/differential-corpus"
+          "$RUNNER_TEMP/fuzz-target/x86_64-unknown-linux-gnu/release/fuzz_obp_decode" -runs=10000 -seed=1 -use_counters=0 -rss_limit_mb=64 "$RUNNER_TEMP/differential-corpus" fuzz/corpus/fuzz_obp_decode
 
   msrv:
     name: Rust 1.80

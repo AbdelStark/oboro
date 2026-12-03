@@ -9,6 +9,7 @@ description = "Lightweight zero-weight-access Oboro (.obp / .obm) cryptographic 
 
 [features]
 simd-sha512 = ["oboro-pcs/simd-sha512"]
+parallel-q44 = []
 insecure-test-policy = []
 
 [dependencies]
