@@ -294,15 +294,15 @@ Oboro currently ships with **zero external crates** in `Cargo.lock` (pure Rust `
 
 ## 9. Formal verification and `FO-QROM-1..4` mechanization tracker
 
-In strict adherence to Oboro's epistemic boundary (`derived` vs `mechanized theorem`), Oboro tracks every open cryptographic proof obligation from [03-pq-qrom-security-accounting.md](./03-pq-qrom-security-accounting.md) alongside concrete runtime engineering mitigations:
+The registry identifies each obligation's exact scope and reproduces its finite evidence. The strict verifier rejects confidential full-model proofs while these protocol dependencies remain open. [Formal verification tracker](../../formal/README.md)
 
-| Obligation ID | Mathematical statement | Current status | Runtime engineering mitigation | Mechanization target & artifact |
-| :--- | :--- | :--- | :--- | :--- |
-| `FO-QROM-1` | Multi-session adaptive QROM RBR lifting constant $C_{\text{lift}} = 8$ (`CMS19` on `Transcript512` + `SaltedMerkleTree512`) | `derived / open_formal_obligation` | Profile `0x02` (`16-M31 Toom-4`) gives `134b` trace-distance QROM without RBR lifting; `oboro-ir` auto-escalates `0x01 -> 0x02` if `C_lift > 8` or `N_tot > 520,191` (`RISK-1`) | `v1.0`+ Lean 4 / EasyCrypt proof in `formal/qrom/` |
-| `FO-QROM-2` | `Q49-1r` pre-committed `mu_stack` + `SelectedProduct` fraction-tree RBR state-function soundness over `12-M31` | `derived + finite-check` ($\mathbb{F}_5, \mathbb{F}_7, \mathbb{F}_{11}$) | Enforced `Phase2LookupRootsBound` barrier in `Transcript512` + `NC-1342` dual-endpoint checks (`nc14`) | `v1.0`+ Lean 4 RBR state-function theorem |
-| `FO-PCS-3` | Stereographic codimension-1 GRS distance $D_{\min} = N - C$ and unconditional `Policy 3 D/3` UDR correlated agreement | `derived + finite-check` (`Suite 3 v15`) | Strict `Policy 3 D/3` scheduler (`UdrError` rejects Johnson/capacity MCA); `eps_PCS <= 2^-360` | `v1.0`+ Lean 4 algebraic coding proof |
-| `FO-ZK-4` | Multi-epoch `MaskLedger` + coupled `u_1 + PSC` + odd-tail `M_0^{reg}` statistical simulator (`TV = 0`) | `derived + finite-check` ($5^{11}$ tapes, `26,316` `Q16` subsets) | Fail-closed `MaskLedger` (`G1..G4`), odd `r_rand` check, `EpochStore`, and `nc4`/`nc5`/`nc16` | `v1.0`+ Lean 4 statistical simulator equivalence |
-| `FO-EXCL-5` | `Q47` parallel `max_r` composition & `Q39 D/2` Circle radius | `conjecture` (**excluded from TCB**) | Compile-time and runtime ban (`PcsSoundnessRegime` omits both) | Remains excluded unless proved unconditionally |
+| Obligation ID | Mathematical statement | Current status | Runtime evidence and limits |
+| :--- | :--- | :--- | :--- |
+| `FO-QROM-1` | Adaptive multi-session RBR lifting with `C_lift = 8` | `open_formal_obligation` | The World B calculator enforces the numerical threshold conditional on the master inequality. The 16-M31 multi-session fallback still needs a composition rule. |
+| `FO-QROM-2` | Q49 precommitted multiplicities, field margin and SelectedProduct state-function bound | `open_formal_obligation` | The typed transcript orders phase-2 roots before lookup challenges. A public fraction-tree checker covers the selected-product arithmetic. |
+| `FO-PCS-3` | Stereographic Circle distance and correlated agreement at `e < (N−C)/3` | `open_formal_obligation` | The scheduler enforces Policy 3 and checks the direct-opening probability budget. Authenticated recursive folds and composition remain open. |
+| `FO-ZK-4` | Joint multi-epoch simulator for ledger, coupled folds, odd tails and fresh masks | `open_formal_obligation` | The ledger enforces single-use obligations. Finite tests cover specific algebraic observations under ideal uniform randomness. Full transcript privacy and rollback-safe persistence require separate evidence. |
+| `FO-EXCL-5` | Parallel `max_r` composition and Circle half-distance decoding | `excluded` | The scheduler rejects `Q39HalfDistance`. The World B calculator uses the round sum. |
 
 ## 10. Open questions
 

@@ -1,6 +1,6 @@
 # 03. Multi-session post-quantum QROM security accounting
 
-Oboro achieves `>= 128-bit` multi-session post-quantum soundness in the Quantum Random Oracle Model (`GR-4` World B: $Q_{\text{RO}} = 2^{100}$ quantum `SHA-512` queries across $Q_{\text{sess}} = 2^{20}$ concurrent/adaptive sessions) with zero Proofs of Work (`k = 0`) and zero execution spot-checking across both `Llama 3.1 8B` and `Llama 4 Maverick 17B-128E (400.71B)`. For extension field and Circle-Ligerito parameters see [02-field-pcs-and-zk-core.md](02-field-pcs-and-zk-core.md); for nonlinear `BDT-GKR` lookup wiring see [06-nonlinear-cqis-and-native-fp.md](06-nonlinear-cqis-and-native-fp.md).
+Oboro targets `>= 128-bit` multi-session post-quantum soundness in the Quantum Random Oracle Model (`GR-4` World B: $Q_{\text{RO}} = 2^{100}$ quantum `SHA-512` queries across $Q_{\text{sess}} = 2^{20}$ concurrent/adaptive sessions) with zero Proofs of Work (`k = 0`) and zero execution spot-checking across both `Llama 3.1 8B` and `Llama 4 Maverick 17B-128E (400.71B)`. For extension field and Circle-Ligerito parameters see [02-field-pcs-and-zk-core.md](02-field-pcs-and-zk-core.md); for nonlinear `BDT-GKR` lookup wiring see [06-nonlinear-cqis-and-native-fp.md](06-nonlinear-cqis-and-native-fp.md).
 
 ## 1. `GR-4` World B adversary model and RBR master soundness inequality
 
@@ -21,7 +21,7 @@ Fix $Q_{\text{RO}} = 2^{100}$ quantum `SHA-512` oracle queries, $Q_{\text{sess}}
 
 $$\varepsilon_{\text{WorldB}} \le C_{\text{lift}} \cdot Q_{\text{sess}} \cdot (2 Q_{\text{RO}} + 1)^2 \cdot \left(\frac{\sum_{r=1}^{R_{\text{rounds}}} \text{num}_r}{p^{12}} + \varepsilon_{\text{PCS}}\right) \le 2^{-128}.$$
 
-Evaluating the exact integer floor over $p^{12} = (2^{31} - 1)^{12}$ (accounting for the `-1`-bit Mersenne power gap relative to $2^{372}$) yields the exact Zero-PoW (`k = 0`) total numerator ceiling:
+Evaluating the exact integer floor over $p^{12} = (2^{31} - 1)^{12}$ (retaining the exact field cardinality and the $+1$ in the query factor) yields the exact Zero-PoW (`k = 0`) total numerator ceiling:
 
 $$N_{\text{tot}} := \sum_{r=1}^{R_{\text{rounds}}} \text{num}_r \le N_{\max,\text{tot}} = \mathbf{520{,}191}.$$
 
@@ -29,7 +29,7 @@ With non-lookup sumcheck, RLC, and PCS rounds consuming $N_{\text{other}} = 107{
 
 The implementation compares the conservative probability bound directly with the binary64 representation of $2^{-128}$ (`0x37f0000000000000`). The independent PCS limit $2^{-360}$ is `0x2970000000000000`. Both values are exact. A logarithm supplies the human-readable bit estimate.
 
-For conservative trace-distance QROM accounting without RBR state-function assumptions (`OBRO` profile `0x02`), `16-M31 Toom-4` ($|K_{16}| = p^{16} \approx 2^{496}$) satisfies $C_{\text{lift}} Q_{\text{RO}} \sqrt{n / p^{16}} \le 2^{-128}$ (`137 bits` single-session, `134 bits` multi-session World B with $\varepsilon_{\text{PCS}} \le 2^{-360}$; dual-extension `E_B` `12-M31 + 16-M31` achieves `131 bits`).
+The single-session expression $C_{\text{lift}} Q_{\text{RO}} \sqrt{n/p^{16}}$ is a proposed alternative for profile `0x02`. The quoted 134-bit multi-session checkpoint requires a composition rule for adaptive sessions and the PCS error. The available expression alone cannot certify this fallback. [Implementation tracker](https://github.com/AbdelStark/oboro/issues/11)
 
 ## 2. Four-regime lookup-splitting theorem and `Q49-1r` Zero-PoW (`k = 0`) budget
 
@@ -39,22 +39,22 @@ Large lookup checks are partitioned into sub-instances of size $N_{\text{sub}} =
 | :--- | :--- | ---: | :---: | :--- |
 | Regime 1 (`A30` pure split) | `80 * 2^s` independent $(\beta_j, \alpha_j)$ pairs (`sum_r`) | `10,905,108,480` ($s = 10, c = 2$) | `119b -> 113b` (`FAIL`) | Rejected (`sum_r` explosion) |
 | Regime 2 (`Q49-80r` per-layer) | Per-layer shared $(\beta_\ell, \alpha_\ell)$ + RLC $\gamma_\ell$ | `> 10,485,600` table floor | `123b` (`FAIL` @ `k=0`; needs `k=10`) | Rejected for Zero-PoW |
-| Regime 3 (`Q49-1r` / `Q49-Gseg`) | Pre-committed `mu_stack` + epoch-shared $(\beta, \alpha, \gamma)$ | `264,742 .. 468,910 <= 520,191` | `128.96b .. 128.15b` (`PASS`, `k = 0`) | Canonical Oboro v1 Zero-PoW |
+| Regime 3 (`Q49-1r` / `Q49-Gseg`) | Pre-committed `mu_stack` + epoch-shared $(\beta, \alpha, \gamma)$ | `264,742 .. 468,910 <= 520,191` | `128.96b .. 128.14b` (`PASS`, `k = 0`) | Canonical Oboro v1 Zero-PoW |
 | Regime 4 (`Q47` parallel `max_r`) | Unproved `max_r` parallel composition | n/a | Unproved (`conjecture`) | Excluded from soundness TCB |
 
 ### 2.1 Complete `520,191` Zero-PoW numerator ledger (`Llama 3.1 8B` and `Llama 4 Maverick 400B`)
 
-Under `Q49-1r` (`RFC-0026 A29`), committing all sub-check multiplicity columns `mu_stack` and pushforward vectors (`M_mpush`, $p_\ell[0..127]$) strictly before squeezing one epoch-shared $(\beta, \alpha, \gamma)$ keeps every Oboro configuration inside `520,191` with `k = 0`:
+The following are published input totals for Q49-1r. The finite checker evaluates the World B inequality on each total and rounds the bit estimate down to two decimal places. A full-model admission decision also requires an authenticated per-round derivation. [Exact calculation](../../formal/finite_checks/budget_and_masks.py)
 
 | Configuration (`GR-4` World B, $Q_{\text{RO}} = 2^{100}, Q_{\text{sess}} = 2^{20}, C_{\text{lift}} = 8, k = 0$) | Exact total numerator $N_{\text{tot}}$ | Margin vs `520,191` | World B PQ-QROM bits |
 | :--- | ---: | ---: | :---: |
-| `Llama 3.1 8B` base ($s = 7, c = 1$) | `191,014` | `-329,177` (`36.72%` used) | `129.43 bits` (`129b` floor) |
+| `Llama 3.1 8B` base ($s = 7, c = 1$) | `191,014` | `-329,177` (`36.72%` used) | `129.42 bits` (`129b` floor) |
 | `Llama 3.1 8B` base ($s = 7, c = 2$) | `264,742` | `-255,449` (`50.89%` used) | `128.96 bits` |
 | `Llama 3.1 8B` segmented ($G_{\text{seg}} = 2, s = 7, c = 2$) | `422,436` | `-97,755` (`81.21%` used) | `128.29 bits` |
 | `+` Private-ZK $2 \times 2^{16}$ `LogUp*` Vocab ($T = 16{,}384$, shared / 2-inst) | `346,662` / `428,581` | `-173,529` / `-91,610` | `128.57 bits` / `128.27 bits` |
-| `+` `Joint ClaimBatch + Digit-RLC` + broadcast `RoPE` (gross / net of `-27,630` eliminated rounds) | `347,463` (`319,833` net) / `429,382` (`409,679` net) | `-172,728` / `-90,809` gross | `128.57 bits` / `128.27 bits` |
-| `+` `Regime B-Sync` $B = 64$ multi-request lockstep batch (shared cross-request challenges) | `354,339` / `436,258` | `-165,852` / `-83,933` | `128.54 bits` / `128.24 bits` |
-| `Llama 4 Maverick 17B-128E (400.71B)` (`48L`, $4 \times 2^{16}$ Vocab `LogUp*` + `24` MoE deg-`127` `LogUp*` `+3,048` + `iRoPE`/`NoPE` tiles, $B \le 64$) | `468,910` (2-inst conservative cap) | `-51,281` (`90.14%` used) | `128.15 bits` (`>= 128b`, `k = 0`) |
+| `+` `Joint ClaimBatch + Digit-RLC` + broadcast `RoPE` (published gross / net checkpoints; respective deltas `27,630` / `19,703`) | `347,463` (`319,833` net) / `429,382` (`409,679` net) | `-172,728` / `-90,809` gross | `128.57 bits` / `128.27 bits` |
+| `+` `Regime B-Sync` $B = 64$ multi-request lockstep batch (shared cross-request challenges) | `354,339` / `436,258` | `-165,852` / `-83,933` | `128.54 bits` / `128.25 bits` |
+| `Llama 4 Maverick 17B-128E (400.71B)` (`48L`, $4 \times 2^{16}$ Vocab `LogUp*` + `24` MoE deg-`127` `LogUp*` `+3,048` + `iRoPE`/`NoPE` tiles, $B \le 64$) | `468,910` (2-inst conservative cap) | `-51,281` (`90.14%` used) | `128.14 bits` (`>= 128b`, `k = 0`) |
 
 *(Negative control: running $B = 64$ with un-shared independent per-request lookup challenges inflates $N_{\text{tot}}$ to `22,186,368 > 520,191`, failing Zero-PoW World B; shared post-commit cross-request randomness in `B-Sync` is mandatory.)*
 
@@ -93,12 +93,12 @@ Compressing public setup randomness or prover salt commitments through a `128-bi
 
 ## 6. Explicit open formal and Lean 4 / EasyCrypt obligations
 
-In accordance with Oboro's evidence policy (`derived` vs `mechanized theorem`), the following proof obligations are explicitly tracked for formal verification in Lean 4 / EasyCrypt:
+The machine-readable registry records the hypotheses, finite experiments, runtime checks and remaining proof work for each obligation. [Formal verification tracker](../../formal/README.md)
 
-| Obligation ID | Mathematical statement | Current evidence status | Target formalization |
+| Obligation ID | Mathematical statement | Status | Available evidence |
 | :--- | :--- | :--- | :--- |
-| `FO-QROM-1` | Multi-session adaptive QROM RBR state-restoration constant $C_{\text{lift}} = 8$ for `Transcript512` + `SaltedMerkleTree512` (`CMS19` lifting) | `derived / open_formal_obligation` (mitigated in profile `0x02` by `16-M31` `134b` trace-distance) | Lean 4 / EasyCrypt QROM library |
-| `FO-QROM-2` | `Q49-1r` pre-committed `mu_stack` + `SelectedProduct` fraction-tree RBR state-function soundness over `12-M31` | `derived` + `finite-check` ($\mathbb{F}_5, \mathbb{F}_7, \mathbb{F}_{11}$ exact boundary sweep) / `open_formal_obligation` | Lean 4 RBR state-function proof |
-| `FO-PCS-3` | Stereographic codimension-1 GRS distance $D_{\min} = N - C$ and `Policy 3 D/3` UDR correlated agreement on Circle-Ligerito | `derived` + `finite-check` (`Suite 3 v15`) | Lean 4 algebraic coding formalization |
-| `FO-ZK-4` | Multi-epoch `MaskLedger` + coupled `u_1 + PSC` + odd-tail `M_0^{reg}` simulator equivalence (`TV = 0`) | `derived` + `finite-check` ($5^{11} = 48{,}828{,}125$ coupled tapes, `26,316` `Q16` subsets) | Lean 4 statistical simulator proof |
-| `FO-EXCL-5` | `Q47` parallel `max_r` composition and `Q39 D/2` Circle decoding radius | `conjecture` (`NOT` used in any Oboro v1 soundness bound) | Excluded unless proved unconditionally |
+| `FO-QROM-1` | Multi-session adaptive RBR lifting with `C_lift = 8` for the Fiat–Shamir transcript and Merkle commitments | `open_formal_obligation` | Exact integer evaluation of the proposed inequality. The lifting theorem remains open. |
+| `FO-QROM-2` | Q49 precommitted multiplicities and SelectedProduct fraction-tree RBR soundness | `open_formal_obligation` | Exhaustive fixed-residual boundary counts over the fields of orders 5, 7 and 11. |
+| `FO-PCS-3` | Distance of the dyadic Circle code and correlated agreement under Policy 3 | `open_formal_obligation` | Exact small codes, exact sampling thresholds and independent checks of the proximity term. |
+| `FO-ZK-4` | Joint multi-epoch statistical simulator for the ideal masked algebraic observations | `open_formal_obligation` | Finite checks of specified Stele-U, coupled-row and odd-tail projections. Full transcript privacy remains open. |
+| `FO-EXCL-5` | Q47 parallel composition and Q39 half-distance decoding | `excluded` | Neither conjecture enters the soundness bound. |
