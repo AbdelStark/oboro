@@ -15,8 +15,9 @@ pub use blueprint::{
     llama3_1_8b, llama4_maverick_17b_128e, AttentionKind, LayerKind, ModelBlueprint,
 };
 pub use digit_rlc::{
-    decompose_signed_digits_narrow, verify_causal_attained_max, BSyncBatchTranscript, DigitRlcFold,
-    IrError, JointClaimBatch, NARROW_DIGIT_MAX, NARROW_DIGIT_MIN, NARROW_QUOTIENT_MAX,
+    decompose_signed_digits_narrow, verify_causal_attained_max, BSyncBatchTranscript,
+    BSyncClaimBatch, DigitRlcFold, IrError, JointClaimBatch, PublicBatchFold, PublicBatchMatrix,
+    NARROW_DIGIT_MAX, NARROW_DIGIT_MIN, NARROW_QUOTIENT_MAX,
 };
 pub use grouped_digits::{ContractionLimbs, DigitContractions, DigitGrouping, GroupedDigits};
 pub use rmsnorm::{

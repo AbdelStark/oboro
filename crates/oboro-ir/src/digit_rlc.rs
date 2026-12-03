@@ -5,9 +5,12 @@
 use core::fmt;
 use oboro_core::{ErrorCode, OboroErrorCode};
 
-use oboro_core::{
-    check_integer_span, ChallengePhase, Ext12M31, Transcript512, TranscriptError, HALF_M31, M31,
-};
+use oboro_core::{check_integer_span, Ext12M31, Transcript512, TranscriptError, HALF_M31, M31};
+
+mod bsync;
+mod bsync_fold;
+pub use bsync::BSyncClaimBatch;
+pub use bsync_fold::{PublicBatchFold, PublicBatchMatrix};
 
 /// Narrow `Width::signed(9)` digit range `[-256, 255]`.
 pub const NARROW_DIGIT_MIN: i64 = -256;
@@ -347,9 +350,9 @@ impl JointClaimBatch {
     }
 }
 
-/// Fail-closed `Regime B-Sync` transcript coordinator enforcing `MF-3`:
-/// all `B` request witness roots AND all `B * G` virtual digit claims MUST be absorbed
-/// before `(r_b, beta)` can be squeezed.
+/// Reference helper for already available, public claim tables. It binds the roots and
+/// claims before deriving the batch challenges. Use [`BSyncClaimBatch`] to derive a
+/// shared output point from every request root before supplying the blinded claims.
 pub struct BSyncBatchTranscript<'a> {
     transcript: &'a mut Transcript512,
     expected_batches: usize,
@@ -373,19 +376,7 @@ impl<'a> BSyncBatchTranscript<'a> {
         transcript: &'a mut Transcript512,
         expected_batches: usize,
     ) -> Result<Self, IrError> {
-        if !transcript
-            .regime_flags()
-            .is_some_and(|f| f.contains(oboro_core::RegimeFlags::B_SYNC))
-        {
-            return Err(IrError::InvalidBatchGeometry {
-                reason: "bound header must select B-Sync",
-            });
-        }
-        if !(2..=64).contains(&expected_batches) {
-            return Err(IrError::InvalidBatchGeometry {
-                reason: "B-Sync needs 2..=64 requests",
-            });
-        }
+        bsync::check_bsync_header(transcript, expected_batches)?;
         Ok(Self {
             transcript,
             expected_batches,
@@ -441,12 +432,7 @@ impl<'a> BSyncBatchTranscript<'a> {
         for claim in self.claims {
             tr.absorb_virtual_claim(b"bsync_claim", claim)?;
         }
-        let mut r_b = Vec::with_capacity(log_batch);
-        r_b.push(tr.squeeze_batch_rlc_challenge(&[b'r', b'b', 0])?);
-        for bit in 1..log_batch {
-            r_b.push(tr.squeeze_ext12(ChallengePhase::Rlc, &[b'r', b'b', bit as u8])?);
-        }
-        Ok((r_b, tr.squeeze_ext12(ChallengePhase::Rlc, b"bsync_beta")?))
+        bsync::draw_batch_challenges(tr, log_batch)
     }
 }
 
