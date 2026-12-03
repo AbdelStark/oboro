@@ -39,6 +39,7 @@ fn structural_and_query_aware_codecs_agree_on_every_subset_of_eight_leaves() {
             let decoded =
                 Q44DeduplicatedProof::decode_section_body(WireCursor::new(&body), &limits).unwrap();
             assert_eq!(decoded, proof);
+            assert_eq!(decoded.encode_section_body(&limits).unwrap(), body);
             decoded.segments[0]
                 .verify_segment(geometry, &queries, &tree.root(), &limits)
                 .unwrap();
@@ -87,9 +88,24 @@ fn structural_section_consumes_exactly_its_declared_segments_and_authenticates_s
     invalid = body.clone();
     invalid[15..23].copy_from_slice(&0u64.to_le_bytes());
     assert!(decode(&invalid).is_err());
-    invalid = body.clone();
-    invalid[23..27].copy_from_slice(&u32::MAX.to_le_bytes());
-    assert!(decode(&invalid).is_err());
+    // The salt count follows the counted sibling digests. Both limits must be
+    // enforced before the first digest or salt of the declared vector is read.
+    let sibling_count_offset = 23;
+    let salt_count_offset = sibling_count_offset + 4 + 64 * proof.segments[0].dedup_siblings.len();
+    for (offset, max_allowed) in [
+        (sibling_count_offset, limits.max_q44_siblings),
+        (salt_count_offset, limits.max_q44_unique_leaves),
+    ] {
+        invalid = body.clone();
+        invalid[offset..offset + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(
+            decode(&invalid),
+            Err(VerifyError::Wire(WireError::VectorLengthExceeded {
+                declared: u32::MAX as usize,
+                max_allowed,
+            }))
+        );
+    }
     invalid = body.clone();
     invalid[body.len() - 4..].copy_from_slice(&M31_PRIME.to_le_bytes());
     assert!(matches!(

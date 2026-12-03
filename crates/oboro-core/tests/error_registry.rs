@@ -96,6 +96,14 @@ fn core_errors_expose_machine_classification_without_wrapping_a_cause() {
             },
             ErrorCode::WIRE_011,
         ),
+        // Older callers can still return this spelling of the artifact-size error.
+        (
+            &WireError::PayloadTooLarge {
+                declared: 32,
+                max_allowed: 16,
+            },
+            ErrorCode::WIRE_011,
+        ),
         (&SpanError { max_abs: i128::MAX }, ErrorCode::SPAN_001),
         (
             &TranscriptError::InsufficientPqQromSecurity {

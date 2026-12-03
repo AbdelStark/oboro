@@ -130,22 +130,10 @@ fn manifest_decoder_enforces_counts_geometry_and_section_boundaries() {
         );
     }
     let mut bad = public.clone();
-    bad[158..162].copy_from_slice(&u32::MAX.to_le_bytes());
-    assert!(matches!(
-        decode(&bad),
-        Err(WireError::VectorLengthExceeded { .. })
-    ));
-    let mut bad = public.clone();
     bad[174..178].copy_from_slice(&u32::MAX.to_le_bytes());
     assert!(matches!(
         decode(&bad),
         Err(WireError::InvalidRegimeCombination { .. })
-    ));
-    let mut bad = public.clone();
-    bad[246..250].copy_from_slice(&u32::MAX.to_le_bytes());
-    assert!(matches!(
-        decode(&bad),
-        Err(WireError::VectorLengthExceeded { .. })
     ));
     let mut bad = public.clone();
     bad[246..250].copy_from_slice(&2u32.to_le_bytes());
@@ -293,4 +281,253 @@ fn named_blueprint_geometry_and_manifest_header_flags_round_trip() {
     );
     cert.sources[0].expert_idx = 128;
     assert!(cert.to_verifier_obm_bytes().is_err());
+}
+
+#[test]
+fn accepted_manifest_bytes_reencode_exactly_across_profiles_modes_and_flags() {
+    for profile_tag in 1..=5 {
+        let base = fixture(ArithmeticProfile::from_u8(profile_tag).unwrap());
+        for bits in 0..=RegimeFlags::KNOWN_MASK {
+            let mut cert = base.clone();
+            cert.flags = RegimeFlags::from_bits_checked(bits).unwrap();
+            let map = cert.shard_map.as_mut().unwrap();
+            if cert.flags.contains(RegimeFlags::M_CACHED) {
+                map.shards[0].uri = "file:shards/朧%2eFFT".into();
+            } else {
+                map.storage_regime = StorageRegime::Stream;
+                map.shards.clear();
+            }
+            cert.blueprint.num_sources = 2;
+            let mut second = cert.sources[0].clone();
+            second.source_id = 3; // Preserve the wire order [17, 3].
+            cert.sources.push(second);
+            for (bytes, mode, has_attachment) in [
+                (
+                    cert.to_obm_bytes().unwrap(),
+                    ObmDecodeMode::ProverFull,
+                    true,
+                ),
+                (
+                    cert.to_verifier_obm_bytes().unwrap(),
+                    ObmDecodeMode::ProverFull,
+                    false,
+                ),
+                (
+                    cert.to_verifier_obm_bytes().unwrap(),
+                    ObmDecodeMode::VerifierOnly,
+                    false,
+                ),
+            ] {
+                // Start from different, still canonical bytes. This checks decode -> encode
+                // independently of the values the typed fixture originally emitted.
+                let mut wire = bytes;
+                wire[86] ^= 0xa5; // First byte of ir_static_digest in Section 0.
+                let decoded = ObmCertificate::from_obm_bytes(&wire, mode).unwrap();
+                let mut expected = cert.clone();
+                expected.blueprint.ir_static_digest[0] ^= 0xa5;
+                if !has_attachment {
+                    expected.shard_map = None;
+                }
+                assert_eq!(decoded, expected);
+                assert_eq!(decoded.to_obm_bytes().unwrap(), wire);
+            }
+        }
+    }
+}
+
+fn update_manifest_length(bytes: &mut [u8]) {
+    let len = (bytes.len() - 16) as u64;
+    bytes[8..16].copy_from_slice(&len.to_le_bytes());
+}
+
+#[test]
+fn each_manifest_section_checks_flags_reserved_bytes_and_exact_consumption() {
+    let cert = fixture(ArithmeticProfile::ExactCqis12M31WorldB);
+    let public = cert.to_verifier_obm_bytes().unwrap();
+    let attached = cert.to_obm_bytes().unwrap();
+    let starts = [16, 16 + 8 + 126, public.len(), attached.len()];
+    for (id, pair) in starts.windows(2).enumerate() {
+        let (start, end) = (pair[0], pair[1]);
+        let id = id as u8;
+        let decode =
+            |bytes: &[u8]| ObmCertificate::from_obm_bytes(bytes, ObmDecodeMode::ProverFull);
+        let mut bad = attached.clone();
+        bad[start + 1] = 1; // Even Section 0 on OBRM has no public-matrix statement flag.
+        assert_eq!(
+            decode(&bad),
+            Err(WireError::UnexpectedSectionFlags {
+                section_id: id,
+                flags: 1
+            })
+        );
+        for reserved in [[1, 0], [0, 1]] {
+            let mut bad = attached.clone();
+            bad[start + 2..start + 4].copy_from_slice(&reserved);
+            assert_eq!(
+                decode(&bad),
+                Err(WireError::NonZeroSectionReserved {
+                    section_id: id,
+                    bytes: reserved
+                })
+            );
+        }
+
+        let mut long = attached.clone();
+        long.insert(end, 0x7f);
+        let longer_body = (end - start - 8 + 1) as u32;
+        long[start + 4..start + 8].copy_from_slice(&longer_body.to_le_bytes());
+        update_manifest_length(&mut long);
+        assert_eq!(
+            decode(&long),
+            Err(WireError::TrailingSectionBytes {
+                section_id: id,
+                remaining: 1
+            })
+        );
+
+        let mut impossible = attached.clone();
+        impossible[start + 4..start + 8].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(
+            decode(&impossible),
+            Err(WireError::UnexpectedEof {
+                needed: u32::MAX as usize,
+                remaining: attached.len() - start - 8
+            })
+        );
+    }
+    let mut trailing = attached;
+    trailing.push(0x7f);
+    update_manifest_length(&mut trailing);
+    assert_eq!(
+        ObmCertificate::from_obm_bytes(&trailing, ObmDecodeMode::ProverFull),
+        Err(WireError::TrailingPayloadBytes { remaining: 1 })
+    );
+}
+
+#[test]
+fn mandatory_manifest_sections_are_unique_and_precede_local_shards() {
+    let cert = fixture(ArithmeticProfile::ExactCqis12M31WorldB);
+    let public = cert.to_verifier_obm_bytes().unwrap();
+    let attached = cert.to_obm_bytes().unwrap();
+    let header = &public[..16];
+    let descriptor = &public[16..150];
+    let sources = &public[150..];
+    let shards = &attached[public.len()..];
+    let malformed = [
+        (
+            [header, descriptor, shards, sources].concat(),
+            WireError::UnexpectedSectionId {
+                expected: 1,
+                actual: 2,
+            },
+        ),
+        (
+            [header, descriptor, descriptor, sources].concat(),
+            WireError::UnexpectedSectionId {
+                expected: 1,
+                actual: 0,
+            },
+        ),
+        (
+            [header, sources].concat(),
+            WireError::UnexpectedSectionId {
+                expected: 0,
+                actual: 1,
+            },
+        ),
+        (
+            [header, descriptor].concat(),
+            WireError::UnexpectedEof {
+                needed: 1,
+                remaining: 0,
+            },
+        ),
+    ];
+    for (mut bytes, expected) in malformed {
+        update_manifest_length(&mut bytes);
+        for mode in [ObmDecodeMode::ProverFull, ObmDecodeMode::VerifierOnly] {
+            assert_eq!(
+                ObmCertificate::from_obm_bytes(&bytes, mode),
+                Err(expected.clone())
+            );
+        }
+    }
+    assert_eq!(
+        ObmCertificate::from_obm_bytes(&attached, ObmDecodeMode::VerifierOnly),
+        Err(WireError::TrailingPayloadBytes {
+            remaining: shards.len()
+        })
+    );
+}
+
+#[test]
+fn manifest_vector_counts_check_both_caps_and_remaining_section_bytes() {
+    let cert = fixture(ArithmeticProfile::ExactCqis12M31WorldB);
+    let attached = cert.to_obm_bytes().unwrap();
+    let public_len = cert.to_verifier_obm_bytes().unwrap().len();
+    let descriptor_count = 24 + 40;
+    let sources_count = 150 + 8;
+    let registration_count = sources_count + 4 + 84;
+    let shards_count = public_len + 8 + 1;
+    let decode = |bytes: &[u8]| ObmCertificate::from_obm_bytes(bytes, ObmDecodeMode::ProverFull);
+    let source_cap = WireLimits::default().max_sources as usize;
+    for (pos, max) in [
+        (descriptor_count, source_cap),
+        (sources_count, source_cap),
+        (registration_count, 2 * 1024 * 1024),
+        (shards_count, 4096),
+    ] {
+        let mut bytes = attached.clone();
+        bytes[pos..pos + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(
+            decode(&bytes),
+            Err(WireError::VectorLengthExceeded {
+                declared: u32::MAX as usize,
+                max_allowed: max
+            })
+        );
+    }
+    for (pos, count, needed, remaining) in [
+        (sources_count, 2u32, 2 * 84, public_len - sources_count - 4),
+        (registration_count, 4, 4, 3),
+        (shards_count, 2, 2 * 94, attached.len() - shards_count - 4),
+    ] {
+        let mut bytes = attached.clone();
+        bytes[pos..pos + 4].copy_from_slice(&count.to_le_bytes());
+        assert_eq!(
+            decode(&bytes),
+            Err(WireError::UnexpectedEof { needed, remaining })
+        );
+    }
+}
+
+#[test]
+fn attached_manifest_obeys_the_same_inclusive_size_cap_in_both_directions() {
+    let cert = fixture(ArithmeticProfile::NativeBf16Ziv);
+    let full = cert.to_obm_bytes().unwrap();
+    let mut limits = WireLimits {
+        max_obm_bytes: full.len(),
+        max_sources: 1,
+        max_active_rows: 27,
+        ..WireLimits::default()
+    };
+    assert_eq!(cert.to_obm_bytes_with_limits(&limits).unwrap(), full);
+    assert_eq!(
+        ObmCertificate::from_obm_bytes_with_limits(&full, ObmDecodeMode::ProverFull, &limits)
+            .unwrap(),
+        cert
+    );
+    limits.max_obm_bytes -= 1;
+    let expected = WireError::PayloadExceedsMaxSize {
+        declared: full.len() as u64,
+        max_allowed: limits.max_obm_bytes,
+    };
+    assert_eq!(
+        cert.to_obm_bytes_with_limits(&limits),
+        Err(expected.clone())
+    );
+    assert_eq!(
+        ObmCertificate::from_obm_bytes_with_limits(&full, ObmDecodeMode::ProverFull, &limits),
+        Err(expected)
+    );
 }
