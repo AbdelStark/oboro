@@ -494,9 +494,7 @@ fn reduced_query_fixture_requires_explicit_policy_and_authenticates_the_proof() 
     wrong_io.public_io_digest[0] ^= 1;
     assert!(matches!(
         verify_obp_bytes_with_policy(&wrong_io, &proof, &policy),
-        Err(VerifyError::MalformedPayload {
-            reason: "public matrix anchor differs from the expected statement"
-        })
+        Err(VerifyError::HeaderMismatchWithStatement)
     ));
     let mut bad_numerator = stmt.clone();
     bad_numerator.world_b_numerator = oboro::core::WORLD_B_MAX_TOTAL_NUMERATOR + 1;

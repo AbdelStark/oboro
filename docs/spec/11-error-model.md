@@ -77,6 +77,7 @@ Each subsystem owns a contiguous numeric block (`1000`..`11099`) and string pref
 | `OBR-PRVR-` | `9000..9099` | `oboro-prover` (entropy, shards, certifier) | `4` (`EX_IO_ERROR`) or `5` (`EX_RESOURCE_LIMIT`) |
 | `OBR-VRFY-` | `10000..10099` | `oboro-verifier` (protocol & opening checks) | `1` (`EX_CRYPTO_REJECT`) |
 | `OBR-EPCH-` | `11000..11099` | `oboro-prover::EpochStore` (`OBR-EPCH-001..099`, persistence/rollback/depletion) | `1` (rollback), `4` (I/O), or `5` (budget) |
+| `OBR-CLI-` | `12000..12099` | `oboro-cli` argument validation | `2` (usage) |
 
 ### 3.1 Assigned codes
 
@@ -110,6 +111,7 @@ Each row specifies the assigned suffixes for one namespace. Combine the prefix, 
 | OBR-EPCH | 001 | 5 | Yes | Working commitment exhausted |
 | OBR-EPCH | 002 | 1 | No | Epoch rollback detected |
 | OBR-EPCH | 003 | 5 | No | Certified model lifetime exhausted |
+| OBR-CLI | 001 | 2 | No | Invalid arguments or a command unavailable in this build |
 
 The entire `OBR-EPCH-001..099` range (`11001..11099`) is reserved for epoch management. The table includes assignments for future verifier, GPU and serving errors so later implementations retain the specified codes. Epoch rollback uses the cryptographic rejection exit specified in RFC-0011 §4.
 

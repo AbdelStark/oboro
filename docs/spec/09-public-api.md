@@ -295,6 +295,8 @@ In `v0.1.0`, the hand-rolled `env::args()` parser silently skips unrecognized fl
 | `oboro inspect` | `[v0.2]` | `--artifact <file.obm\|file.obp> [--format text\|json]` | Parses and prints header fields, profile, regime flags, section byte sizes, and concrete PCS/QROM bounds without executing full Merkle verification. |
 | `oboro bench` | `[v1.0]` | `--mode <roofline\|measured-gpu> --blueprint <8b\|maverick> [--batch 1\|24\|64] [--seq-len 64..1048576]` | Emits `EvidenceClass`-tagged JSON benchmark artifacts ([15-performance-budget.md](15-performance-budget.md)). |
 
+The shipped public matrix verifier reads a bounded, independently supplied statement file (UTF-8 JSON, 16 KiB limit). All six members are required: `schema_version` (integer `1`), `statement_kind` (`"public_matrix"`), `model_manifest_digest` and `public_io_digest` (128 hex digits each), `epoch_index` (u32), and `world_b_numerator` (u64). It binds the externally supplied digest to the verifier-visible `.obm` before verifying the statement against the proof. The public fixture generator can write the corresponding file with `--out-statement`. The two verifier entry points share argument validation, statement parsing and result encoding.
+
 ### 4.2 Standardized CLI Exit Codes
 
 | Exit Code | Constant | Meaning |
