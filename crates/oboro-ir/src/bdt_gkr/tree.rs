@@ -121,7 +121,7 @@ pub struct RangeLookupRoots<F> {
 }
 
 /// Evaluate a public lookup against table IDs 0..counts.len(). Each query
-/// contributes 1/(alpha-id); each table row contributes counts[id]/(alpha-id).
+/// contributes `1/(alpha-id)` and each table row contributes `counts[id]/(alpha-id)`.
 /// Checks the exact integer histogram, including absent IDs, and excludes all
 /// table poles. Empty queries are supported against a nonempty all-zero table.
 /// These values contain clear input-dependent information.
