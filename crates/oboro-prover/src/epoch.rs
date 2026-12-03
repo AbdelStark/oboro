@@ -6,7 +6,8 @@ use oboro_core::observability::EpochBackend;
 mod rotation;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use rotation::{
-    PreparationStatus, PreparingEpochStore, RotationPreparationKey, RotationSupervisor, RotationWindow,
+    PreparationStatus, PreparingEpochStore, RotationPreparationKey, RotationSupervisor,
+    RotationWindow,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod wal;

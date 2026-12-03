@@ -232,10 +232,16 @@ impl PreparingEpochStore {
     /// Report the first unacknowledged preparation error or poll the worker.
     /// Polling after an error allows a retry with the same idempotency key.
     pub fn poll_preparation(&self) -> Result<PreparationStatus, EpochError> {
-        if let Some(error) = self.pending_error.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        if let Some(error) = self
+            .pending_error
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        {
             return Err(error);
         }
-        self.supervisor.observe(self.journal.reservation_progress()?)
+        self.supervisor
+            .observe(self.journal.reservation_progress()?)
     }
 
     fn observe_remaining(&self, remaining: u32) {
@@ -254,19 +260,32 @@ impl PreparingEpochStore {
 }
 
 impl EpochStore for PreparingEpochStore {
-    fn backend(&self) -> EpochBackend { self.journal.backend() }
+    fn backend(&self) -> EpochBackend {
+        self.journal.backend()
+    }
 
     fn reserve_next_epoch(&self, root: &[u8; 64], limit: u32) -> Result<EpochLease, EpochError> {
-        self.journal.reserve_next_epoch(root, limit).map(|lease| self.granted(lease))
+        self.journal
+            .reserve_next_epoch(root, limit)
+            .map(|lease| self.granted(lease))
     }
 
     fn reserve_expected_epoch(
-        &self, root: &[u8; 64], limit: u32, expected: u32,
+        &self,
+        root: &[u8; 64],
+        limit: u32,
+        expected: u32,
     ) -> Result<EpochLease, EpochError> {
-        self.journal.reserve_expected_epoch(root, limit, expected).map(|lease| self.granted(lease))
+        self.journal
+            .reserve_expected_epoch(root, limit, expected)
+            .map(|lease| self.granted(lease))
     }
 
-    fn commit_epoch_consumed(&self, lease: &EpochLease, proof: &[u8; 64]) -> Result<(), EpochError> {
+    fn commit_epoch_consumed(
+        &self,
+        lease: &EpochLease,
+        proof: &[u8; 64],
+    ) -> Result<(), EpochError> {
         self.journal.commit_epoch_consumed(lease, proof)
     }
 }

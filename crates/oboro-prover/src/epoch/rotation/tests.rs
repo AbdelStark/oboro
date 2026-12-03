@@ -49,9 +49,12 @@ fn outcome(
 
 #[test]
 fn committed_candidate_from_real_weights_never_unlocks_an_exhausted_journal() {
-    use crate::{commit_model_cached, prove_public_fixture_with_epoch_store, EpochStorePolicy, PrivateStepWitness};
+    use crate::{
+        commit_model_cached, prove_public_fixture_with_epoch_store, EpochStorePolicy,
+        PrivateStepWitness,
+    };
     use oboro_core::{ArithmeticProfile, RegimeFlags};
-    use oboro_pcs::wire::{SingleMatrixStatement, SingleMatrixProof};
+    use oboro_pcs::wire::{SingleMatrixProof, SingleMatrixStatement};
 
     // Both registrations use the same public matrix and independently sampled
     // masks and salts. The host can prepare a candidate while old epochs finish.
@@ -88,16 +91,17 @@ fn committed_candidate_from_real_weights_never_unlocks_an_exhausted_journal() {
     let (started, worker_started) = mpsc::channel();
     let (release, gate) = mpsc::channel();
     let gate = Mutex::new(gate);
-    let journal = journal.with_rotation_preparation(move |key| {
-        started.send(()).unwrap();
-        gate.lock()
-            .unwrap()
-            .recv_timeout(Duration::from_secs(10))
-            .unwrap();
-        send.send((key, register())).unwrap();
-        Ok(())
-    })
-    .unwrap();
+    let journal = journal
+        .with_rotation_preparation(move |key| {
+            started.send(()).unwrap();
+            gate.lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(10))
+                .unwrap();
+            send.send((key, register())).unwrap();
+            Ok(())
+        })
+        .unwrap();
     assert_eq!(
         journal.poll_preparation().unwrap(),
         PreparationStatus::NotDue
@@ -112,17 +116,35 @@ fn committed_candidate_from_real_weights_never_unlocks_an_exhausted_journal() {
         PreparationStatus::NotDue
     );
     let statement = SingleMatrixStatement {
-        model: model.certificate.clone(), epoch_index: 55, public_io_digest: [42; 64],
+        model: model.certificate.clone(),
+        epoch_index: 55,
+        public_io_digest: [42; 64],
         world_b_numerator: 347_463,
     };
-    let witness = PrivateStepWitness { activations_i16: vec![3; 16], moe_router: None };
+    let witness = PrivateStepWitness {
+        activations_i16: vec![3; 16],
+        moe_router: None,
+    };
     let proof = prove_public_fixture_with_epoch_store(
-        &model, &statement, &witness, &journal, EpochStorePolicy::AllowLocalEpochWal,
-    ).unwrap();
-    assert_eq!(SingleMatrixProof::from_obp_bytes(&proof, true).unwrap().anchor.epoch, 55);
+        &model,
+        &statement,
+        &witness,
+        &journal,
+        EpochStorePolicy::AllowLocalEpochWal,
+    )
+    .unwrap();
+    assert_eq!(
+        SingleMatrixProof::from_obp_bytes(&proof, true)
+            .unwrap()
+            .anchor
+            .epoch,
+        55
+    );
     // The proof returned while the candidate worker is gated. Its own reservation
     // had to start that worker, before any subsequent reservation or poll.
-    worker_started.recv_timeout(Duration::from_secs(10)).unwrap();
+    worker_started
+        .recv_timeout(Duration::from_secs(10))
+        .unwrap();
     let due = reader.reservation_progress().unwrap();
     assert_eq!((due.reserved(), due.remaining()), (56, 8));
     thread::scope(|scope| {
@@ -176,6 +198,33 @@ fn committed_candidate_from_real_weights_never_unlocks_an_exhausted_journal() {
         received.try_recv(),
         Err(mpsc::TryRecvError::Empty)
     ));
+}
+
+#[test]
+fn failed_preparation_is_reported_separately_from_durable_leases() {
+    let dir = TestDir::new();
+    let root = [1; 64];
+    let journal = FsWalEpochStore::create(&root, dir.0.join("journal"), WINDOW).unwrap();
+    for _ in 0..55 {
+        journal.reserve_next_epoch(&root, WINDOW).unwrap();
+    }
+    let store = journal
+        .with_rotation_preparation(|_| Err(EpochError::RotationUnavailable))
+        .unwrap();
+    let first = store.reserve_next_epoch(&root, WINDOW).unwrap();
+    assert_eq!(first.epoch_index, 55);
+    let second = store.reserve_expected_epoch(&root, WINDOW, 56).unwrap();
+    assert_eq!(second.epoch_index, 56);
+    assert_eq!(
+        outcome(|| store.poll_preparation()),
+        Err(EpochError::RotationUnavailable)
+    );
+    store.commit_epoch_consumed(&first, &[9; 64]).unwrap();
+    store.commit_epoch_consumed(&second, &[8; 64]).unwrap();
+    assert_eq!(
+        store.reserve_next_epoch(&root, WINDOW).unwrap().epoch_index,
+        57
+    );
 }
 
 #[test]
