@@ -163,6 +163,7 @@ Stable machine error-code namespaces (immutable once assigned in `v0.2`):
 | `OBR-EPCH-001..099` | `oboro-prover` | Monotonic counter rollback detected (`1`, `RISK-6`), WAL persistence I/O failure (`4`), epoch budget exhausted (`5`, `>= P`) | `1` / `4` / `5` |
 | `OBR-PRVR-001..099` | `oboro-prover` | Invalid geometry, serving-bridge semantic drift (`1`), CSPRNG or shard I/O failure (`4`) | `1` / `4` |
 | `OBR-VRFY-001..099` | `oboro-verifier` | Header/statement mismatch, sumcheck consistency, `PSC(Y)` `at_zero`, `Stele-U` zero-sum, codeword consistency, `NC-1342` dual-point selector | `1` |
+| `OBR-CLI-001..099` | `oboro-cli` | Invalid arguments and unavailable commands in the current build | `2` |
 
 ### 4. Strict CLI Subcommand, Flag, and Exit-Code Contract (`oboro-cli`)
 

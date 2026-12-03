@@ -205,6 +205,9 @@ registry! {
         EPCH_002: "002", 1, false;
         EPCH_003: "003", 5, false;
     }
+    CLI (12000) {
+        CLI_001: "001", 2, false;
+    }
 }
 
 impl OboroErrorCode for SpanError {

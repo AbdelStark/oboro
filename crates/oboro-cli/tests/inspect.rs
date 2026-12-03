@@ -169,7 +169,15 @@ mod generated_files {
     fn inspect_reports_demo_artifacts_by_magic_and_exposes_only_public_metadata() {
         let dir = TestDir::new();
         // Both normal files intentionally have the other artifact's extension.
-        success(dir.oboro(&["prove", "--weights", "model.obp", "--out", "proof.obm"]));
+        success(dir.oboro(&[
+            "prove",
+            "--weights",
+            "model.obp",
+            "--out",
+            "proof.obm",
+            "--out-statement",
+            "expected.json",
+        ]));
         let model_bytes = fs::read(dir.0.join("model.obp")).unwrap();
         let proof_bytes = fs::read(dir.0.join("proof.obm")).unwrap();
         let mut manifest =
@@ -211,7 +219,9 @@ mod generated_files {
                 "--weights",
                 "model.obp",
                 "--proof",
-                "changed"
+                "changed",
+                "--statement",
+                "expected.json"
             ])
             .status
             .code(),

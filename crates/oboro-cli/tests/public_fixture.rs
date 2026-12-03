@@ -33,7 +33,14 @@ fn both_verifiers_require_explicit_public_fixture_verification() {
             .current_dir(&dir.0)
             .args(prefix)
             .args(flags)
-            .args(["--weights", "model.obm", "--proof", "proof.obp"])
+            .args([
+                "--weights",
+                "model.obm",
+                "--proof",
+                "proof.obp",
+                "--statement",
+                "expected.json",
+            ])
             .output()
             .unwrap()
     };
@@ -54,7 +61,14 @@ fn both_verifiers_require_explicit_public_fixture_verification() {
 
     let result = Command::new(env!("CARGO_BIN_EXE_oboro-prove"))
         .current_dir(&dir.0)
-        .args(["--weights", "model.obm", "--out", "proof.obp"])
+        .args([
+            "--weights",
+            "model.obm",
+            "--out",
+            "proof.obp",
+            "--out-statement",
+            "expected.json",
+        ])
         .output()
         .unwrap();
     assert!(
@@ -73,6 +87,20 @@ fn both_verifiers_require_explicit_public_fixture_verification() {
         );
         assert!(String::from_utf8_lossy(&result.stdout).contains("VERIFIED"));
     }
+
+    // A valid external statement for another epoch is a binding failure on both aliases.
+    let statement_path = dir.0.join("expected.json");
+    let expected = fs::read_to_string(&statement_path).unwrap();
+    let wrong = expected.replace(r#""epoch_index":0"#, r#""epoch_index":1"#);
+    assert_ne!(expected, wrong);
+    fs::write(&statement_path, wrong).unwrap();
+    for verifier in verifiers {
+        let rejected = verify(verifier, &["--public-fixture", "--format", "json"]);
+        assert_eq!(rejected.status.code(), Some(1));
+        assert!(rejected.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&rejected.stderr).contains(r#""code":"OBR-VRFY-008""#));
+    }
+    fs::write(statement_path, expected).unwrap();
 
     // Keep the certificate well-formed and change its commitment. Both public
     // verifiers must still authenticate the proof against the supplied model.

@@ -62,7 +62,10 @@ impl fmt::Display for VerifyError {
                 f.write_str("confidential verification is unavailable for the single-matrix format")
             }
             Self::HeaderMismatchWithStatement => {
-                write!(f, "proof header profile/flags mismatch public statement")
+                write!(
+                    f,
+                    "proof header or public anchor differs from the expected statement"
+                )
             }
             Self::EpochOutOfBounds { epoch, max_epochs } => {
                 write!(f, "epoch {epoch} >= certified epoch budget {max_epochs}")

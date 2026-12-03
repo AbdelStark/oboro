@@ -274,9 +274,7 @@ pub fn verify_obp_bytes_with_policy(
     let proof = ObpProof::from_obp_bytes(proof_bytes, true)?;
     let anchor = PublicMatrixAnchor::from_statement(stmt)?;
     if proof.anchor != anchor {
-        return Err(VerifyError::MalformedPayload {
-            reason: "public matrix anchor differs from the expected statement",
-        });
+        return Err(VerifyError::HeaderMismatchWithStatement);
     }
 
     if proof.sumcheck_rounds.len() != log_k

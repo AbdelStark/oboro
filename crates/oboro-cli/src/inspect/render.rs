@@ -5,16 +5,6 @@ use oboro::core::wire::{IoBindingMode, MoeSubMode};
 use oboro::{ArithmeticProfile, RegimeFlags};
 use std::fmt::{Display, Write};
 
-fn hex(bytes: &[u8; 64]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(2 * bytes.len());
-    for &byte in bytes {
-        out.push(char::from(HEX[usize::from(byte >> 4)]));
-        out.push(char::from(HEX[usize::from(byte & 15)]));
-    }
-    out
-}
-
 fn profile_name(profile: ArithmeticProfile) -> &'static str {
     match profile {
         ArithmeticProfile::ExactCqis12M31WorldB => "ExactCqis12M31WorldB",
@@ -93,7 +83,7 @@ impl InspectReport {
         line(
             &mut out,
             "Model manifest digest",
-            hex(&self.model_manifest_digest),
+            crate::digest_hex(&self.model_manifest_digest),
         );
         match &self.details {
             InspectDetails::Manifest { epochs_p } => {
@@ -109,7 +99,11 @@ impl InspectReport {
                 line(&mut out, "Batch size", 1);
                 line(&mut out, "Epoch index", epoch);
                 line(&mut out, "MoE sub-mode", "DenseNone");
-                line(&mut out, "Public IO digest", hex(public_io_digest));
+                line(
+                    &mut out,
+                    "Public IO digest",
+                    crate::digest_hex(public_io_digest),
+                );
                 line(&mut out, "Q44 segment count", q44_segments);
             }
             InspectDetails::Inference {
@@ -135,7 +129,7 @@ impl InspectReport {
                         line(
                             &mut out,
                             &format!("Request {i} commitment"),
-                            hex(&request.io_commitment),
+                            crate::digest_hex(&request.io_commitment),
                         );
                     }
                 }
@@ -168,7 +162,7 @@ impl InspectReport {
             out,
             r#","payload_len":{},"sections":[{sections}],"model_manifest_digest":"{}""#,
             self.payload_len,
-            hex(&self.model_manifest_digest)
+            crate::digest_hex(&self.model_manifest_digest)
         )
         .unwrap();
         match &self.details {
@@ -186,7 +180,7 @@ impl InspectReport {
                 q44_segments,
             } => {
                 write!(out, r#","statement_kind":"public_matrix","batch_size":1,"epoch_index":{epoch},"moe_sub_mode":"DenseNone","io_mode":null,"public_io_digest":"{}","q44_segment_count":{q44_segments}"#,
-                    hex(public_io_digest)).unwrap();
+                    crate::digest_hex(public_io_digest)).unwrap();
             }
             InspectDetails::Inference {
                 batch_size,
@@ -208,7 +202,7 @@ impl InspectReport {
                             out,
                             r#"{{"padded_t_act":{},"io_commitment":"{}"}}"#,
                             request.padded_t_act,
-                            hex(&request.io_commitment)
+                            crate::digest_hex(&request.io_commitment)
                         )
                         .unwrap();
                     }
