@@ -29,7 +29,8 @@ use core::fmt;
 
 mod statement;
 pub use statement::{
-    IoBindingMode, IoDescriptors, MoeSubMode, PrivateRequestIo, PublicRequestIo, PublicStatement,
+    bucket_padded_t_act, IoBindingMode, IoCommitmentV1, IoDescriptors, MoeSubMode,
+    PrivateRequestIo, PublicRequestIo, PublicStatement, PZK_PAD_WORD,
 };
 
 pub const OBRO_MAGIC: [u8; 4] = *b"OBRO";

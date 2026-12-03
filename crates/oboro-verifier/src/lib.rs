@@ -25,6 +25,21 @@ pub use oboro_pcs::wire::{
     WITNESS_COMMITTED_ROWS, WITNESS_MERKLE_SOURCE_ID,
 };
 
+/// Reads inference Section 0 under the default private IO bucket schedule.
+/// Checks the artifact size, exact header length, inference tag and descriptor geometry.
+/// A private IO descriptor requires the `ZK_TV0` bit. The returned statement is
+/// untrusted. Later sections, token inclusion and inference claims need separate verification.
+pub fn read_inference_statement_v1(
+    proof_bytes: &[u8],
+    limits: &WireLimits,
+) -> Result<oboro_core::wire::PublicStatement, WireError> {
+    let (header, payload) = ObroHeader::decode_prefix_with_limits(proof_bytes, false, limits)?;
+    let (_, body) = oboro_core::wire::WireCursor::new(payload).read_section(0)?;
+    let statement = oboro_core::wire::PublicStatement::decode_section_body(body, &header, limits)?;
+    statement.validate_pzk_buckets()?;
+    Ok(statement)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum VerificationMode {
     Confidential,

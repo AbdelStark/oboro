@@ -3,6 +3,9 @@
 use super::{ArithmeticProfile, ObroHeader, RegimeFlags, WireCursor, WireError, WireLimits};
 use crate::WORLD_B_MAX_TOTAL_NUMERATOR;
 
+mod escrow;
+pub use escrow::{bucket_padded_t_act, IoCommitmentV1, PZK_PAD_WORD};
+
 const MAX_TOKENS: u32 = 1 << 20;
 const FIXED_BODY_BYTES: usize = 2 * 32 + 8 + 2 + 3 * 4 + 8 + 7 * 64 + 2;
 
@@ -38,9 +41,10 @@ impl TryFrom<u8> for MoeSubMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum IoBindingMode {
-    /// Public prompt and output claims.
+    /// Prompt token IDs and checked output claims appear in the Section 0 descriptor.
     PPub = 1,
-    /// Salted private IO commitment and public length bucket.
+    /// Section 0 carries a salted private IO commitment and public length bucket.
+    /// The escrow holder can check the token stream using [`IoCommitmentV1::verify_preimage`].
     PZk = 2,
 }
 
@@ -67,7 +71,7 @@ pub struct PublicRequestIo {
 /// Public descriptor for a request with private IO.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrivateRequestIo {
-    /// SHA-512 commitment to salted request IO.
+    /// SHA-512 commitment to salted request IO under [`IoCommitmentV1`].
     pub io_commitment: [u8; 64],
     /// Public padded token count. The verifier must check membership in its configured buckets.
     pub padded_t_act: u32,
@@ -134,6 +138,19 @@ impl PublicStatement {
             IoDescriptors::PPub(_) => IoBindingMode::PPub,
             IoDescriptors::PZk(_) => IoBindingMode::PZk,
         }
+    }
+
+    /// Checks each P-ZK descriptor against the default V1 escrow bucket schedule.
+    /// P-Pub descriptors have no private length buckets. The structural wire codec
+    /// accepts other in-range sizes for callers with a separately configured policy.
+    /// Escrow holders check token preimages separately.
+    pub fn validate_pzk_buckets(&self) -> Result<(), WireError> {
+        if let IoDescriptors::PZk(requests) = &self.io_descriptors {
+            for request in requests {
+                escrow::validate_bucket(request.padded_t_act)?;
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn validate_geometry(
@@ -428,6 +445,32 @@ mod tests {
                 remaining: 1
             })
         );
+    }
+
+    #[test]
+    fn default_pzk_bucket_admission_is_stricter_than_wire_geometry() {
+        let hdr = header(RegimeFlags::B_SYNC | RegimeFlags::ZK_TV0);
+        let limits = WireLimits::default();
+        let mut stmt = public_statement();
+        assert!(stmt.validate_pzk_buckets().is_ok());
+        let request = PrivateRequestIo {
+            io_commitment: [42; 64],
+            padded_t_act: 16,
+        };
+        for (last_bucket, admitted) in [(64, true), (32, false), (17, false)] {
+            stmt.io_descriptors = IoDescriptors::PZk(vec![
+                request.clone(),
+                PrivateRequestIo {
+                    padded_t_act: last_bucket,
+                    ..request.clone()
+                },
+            ]);
+            let bytes = stmt.encode_section_body(&hdr, &limits).unwrap();
+            let decoded =
+                PublicStatement::decode_section_body(WireCursor::new(&bytes), &hdr, &limits)
+                    .unwrap();
+            assert_eq!(decoded.validate_pzk_buckets().is_ok(), admitted);
+        }
     }
 
     #[test]
