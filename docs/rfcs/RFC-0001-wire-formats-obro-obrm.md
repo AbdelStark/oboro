@@ -73,7 +73,7 @@ Both `.obp` and `.obm` files begin with the exact 16-byte prefix defined in `cra
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
 ```
 
-Field semantics (all 16 bytes MUST be absorbed verbatim into `Transcript512` before squeezing any challenge):
+Header fields have the following wire meanings. The compact proof transcript normalizes the transport length as specified under **Online transcript framing**.
 
 | Offset | Field | Allowed values (`v1`) | Fail-closed rejection rule |
 | :--- | :--- | :--- | :--- |
@@ -103,7 +103,7 @@ To guarantee unambiguous structural boundaries, zero-skip auditing, and clean ex
 Normative section-envelope rules:
 
 1. **Strict ordering and cardinality**: `.obp` payloads MUST contain exactly six sections in strict ascending order `SectionId = 0, 1, 2, 3, 4, 5` (no omissions, no duplicates, no reordering). `.obm` payloads MUST contain Sections `0` and `1` in ascending order, followed optionally by Section `2` (`CodewordShardMap`) when distributed to prover hosts; verifier-only `.obm` manifests omit Section `2`.
-2. **Fail-closed envelope fields**: `SecFlags` MUST be `0x00` unless explicitly defined for that `SectionId` below; `Reserved` (`bytes 2..4`) MUST be `[0x00, 0x00]`.
+2. **Fail-closed envelope fields**: Only proof Section 0 admits flag `0x01` for the public single-matrix relation. Inference Section 0 and all other sections require `0x00`; `Reserved` (`bytes 2..4`) MUST be `[0x00, 0x00]`.
 3. **Exact inner consumption**: Each section parser receives a sub-slice `&payload[pos..pos + section_body_len]` and MUST consume every byte of that sub-slice; leftover bytes inside any section return `WireError::TrailingSectionBytes { section_id, remaining }`.
 4. **Exact outer consumption**: After the final section, the top-level cursor MUST be at `payload_len`; trailing bytes return `WireError::TrailingPayloadBytes { remaining }`.
 
@@ -183,6 +183,18 @@ Each opened tree segment (witness, `mu_stack`, model `JoinedTailPlan`, recursive
 | `leaf_salts` | `Vec<Salt512>` | Exactly `q_unique` (number of distinct sorted queried indices) `64 B` leaf salts in ascending queried-leaf order. |
 | `opened_columns` | Flattened `M31` array | Exactly `q_unique * active_rows` canonical `M31` elements (`4 B` each, row-major per unique sorted leaf, no per-column `u32` length prefix). |
 
+A Section 5 body starts with a `u32` segment count. Its segment records are contiguous. Standalone decoding checks the frontier bitmap, population, counts, canonical base-field limbs and section boundary. Verification additionally derives the queried indices from the transcript and authenticates each segment against its expected source, geometry and root.
+
+#### Online transcript framing
+
+Section 5 has a query-dependent length. For example, on an eight-leaf tree with cap depth two, one active row and two distinct draws, adjacent siblings need two authentication digests. Draws in opposite halves can need four. The segment changes from 291 to 419 bytes with the same public geometry and query count.
+
+The compact proof transcript starts in domain `OBRO-sectioned-proof-v1/normalized-length`. It absorbs header bytes 0–7 followed by eight zero bytes, then the relation domain. The serialized header always carries the actual body length. Parsing checks exact outer length, every section length and complete consumption. The prover computes the transmitted length after drawing the queries and emits each selected leaf once. It never searches for a header length, retries a challenge or pads the proof. Security accounting still uses the original number of draws, including repeats.
+
+The running public matrix fixture uses relation domain `public-single-matrix-v1` and Section 0 flag `0x01`. Its 144-byte body is the verifier manifest digest (64 bytes), epoch (u64), declared numerator (u64) and opaque public application digest (64 bytes). The prover and verifier bind that entire body before absorbing the salted witness root. The verifier derives the expected anchor from the externally supplied statement and the single-source custom manifest. The ordinary inference anchor keeps flag zero and retains its token and session requirements. The confidential API rejects the public fixture.
+
+For this fixture the mask and PSC commitment tables each contain the witness root, which binds both masks in its physical rows. The single quadratic sumcheck block has ID zero. The Level 0 barrier hashes the four coupled rows in role order (digit 0, digit 1, model and packed mask), tagged 0 through 3. Section 5 contains the model and witness openings in that order. Their source IDs, row counts, roots and the subtrees at cap depth `min(tree_depth, 11)` must agree with the verifier’s expected geometry and draws.
+
 ### 5. `.obm` (`OBRM`) certified model container framing (Sections `0..2`)
 
 An `.obm` container begins with `ObrmHeader` (`magic = "OBRM"`, `16 B`) followed by Sections `0` and `1` (mandatory for all verifiers and provers) and optional Section `2` (prover host only):
@@ -213,7 +225,7 @@ An `.obm` container begins with `ObrmHeader` (`magic = "OBRM"`, `16 B`) followed
 
 | Field | Type | Constraints / Semantics |
 | :--- | :--- | :--- |
-| `sources` | `Vec<SourceDescriptorWire>` | Exact length `num_sources`. Each entry: `source_id: u32`, `layer_idx: u16`, `expert_idx: u16` (`0xFFFF` for non-routed), `rows_data: u32`, `rows_mask: u32` (`(1 + P) * D`), `cols_msg: u32`, `root: Digest512` (`80 B` per source -> `18.1 KB` for 8B `226` sources; `~270 KB` for expert-grouped `3,314` Maverick sources or `~766 KB` if per-matrix ungrouped). |
+| `sources` | `Vec<SourceDescriptorWire>` | Exact length `num_sources`. Each entry: `source_id: u32`, `layer_idx: u16`, `expert_idx: u16` (`0xFFFF` for non-routed), `rows_data: u32`, `rows_mask: u32` (`(1 + P) * D`), `cols_msg: u32`, `root: Digest512` (`84 B` per source including its root, or `18,984 B` for 226 entries before the count prefix). |
 | `reg_proof_bytes` | `Vec<u8>` (`<= 2 MiB`) | One-shot offline ZK registration proof (`range_8` weight bound + `Policy 3 q_c` proximity certificate over `M_0^{reg}`). |
 
 Verifier-only `.obm` size stays well under the `< 256 KB` (8B) and `< 512 KB` (Maverick) manifest targets when `reg_proof_bytes` is compact (`Q44` deduplicated) or validated at model load time and cached by `model_manifest_digest`.
@@ -227,6 +239,10 @@ Verifier-only `.obm` size stays well under the `< 256 KB` (8B) and `< 512 KB` (M
 | `epoch_ledger_uri` | `Utf8Str` | Binding identifier for the monotonic saturating epoch store (`RFC-0012`). |
 
 `oboro-verifier` MUST ignore or reject Section `2` via `ObmDecodeMode::VerifierOnly` (stripping or rejecting any `.obm` with Section `2` when configured for untrusted verifier isolation) and MUST compute `model_manifest_digest` strictly over `ObrmHeader(with payload_len = len(Sec0) + len(Sec1)) || Section 0 || Section 1` so verifier and prover agree on the exact same `model_manifest_digest` regardless of whether prover-local Section `2` is attached.
+
+Shard source intervals include both endpoints. A single-source shard repeats the same source ID at each endpoint. Manifest decoding validates the descriptor and registration byte framing. The registration proof requires separate cryptographic verification. The public matrix fixture uses `CustomTestGeometry`, one source and an empty registration record.
+
+The v0.2 Section 3 codec represents an empty BDT-GKR record with three zero `u32` counts for layer rounds, F13 claims and selector pairs. A nonempty record requires the BDT-GKR grammar and verifier. A sumcheck block stores its flattened round evaluations at the declared degree, then a counted terminal PSC polynomial and its OOD scalar.
 
 ### 6. Concrete Rust types and fail-closed parser API (`oboro-core::wire` and `oboro-pcs::wire`)
 
@@ -347,7 +363,7 @@ pub enum WireError {
 1. **`PROTOCOL_VERSION_V1` (`0x01`) immutability**: Once `v0.2` tags `PROTOCOL_VERSION_V1` with the Section `0..5` / `0..2` layouts above, no existing byte offset, enum discriminant, or `RegimeFlags` bit may be redefined.
 2. **Additive extensions**: New `ArithmeticProfile` values (`>= 0x06`, e.g., future `OPEN_ML_GATE` retrained profiles) or new `RegimeFlags` bits (`4..7`) require a new RFC; `v1` decoders MUST fail closed (`UnknownProfile` / `InvalidRegimeFlags`) when encountering them rather than ignoring unknown flags.
 3. **Breaking layout changes**: Any change to the 16-byte header, section envelope, or existing section fields MUST increment `version` to `PROTOCOL_VERSION_V2` (`0x02`). Multi-version verifiers dispatch strictly on `buf[4]` and never silently coerce a `v2` proof through a `v1` parser.
-4. **Header absorption immutability**: Every wire version absorbs its complete 16-byte header into `Transcript512` prior to any challenge squeeze so version downgrade, profile substitution, or flag stripping is cryptographically impossible even across mixed-version deployments.
+4. **Header binding**. Each compact proof binds its header identity, relation and complete statement before the first challenge under the versioned domain above. A verifier rejects incorrect transmitted lengths and unknown versions, profiles and flags.
 
 ## Alternatives Considered
 

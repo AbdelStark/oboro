@@ -55,12 +55,7 @@ impl Q44SegmentGeometry {
             + leaves as u64 * (LEAF_SALT_BYTES as u64 + u64::from(self.active_rows) * 4)
     }
 
-    fn layout(
-        self,
-        queries: &[usize],
-        limits: &WireLimits,
-        remaining: Option<usize>,
-    ) -> Result<(Q44QueryPlan, usize), VerifyError> {
+    fn checked_bitmap_len(self, limits: &WireLimits) -> Result<usize, VerifyError> {
         if self.active_rows == 0 {
             return Err(MerkleError::InvalidQ44Geometry {
                 reason: "Q44 columns must contain at least one active row",
@@ -68,11 +63,102 @@ impl Q44SegmentGeometry {
             .into());
         }
         check_count(self.active_rows as usize, limits.max_active_rows as usize)?;
-        // Raw transcript draws may repeat. The distinct-leaf limit applies after deduplication.
+        Ok(Q44QueryPlan::bitmap_len_for_geometry(
+            self.tree_depth.into(),
+            self.cap_depth.into(),
+        )?)
+    }
+
+    fn frontier_siblings(
+        self,
+        bitmap: &[u8],
+        roots: u64,
+        limits: &WireLimits,
+    ) -> Result<u64, MerkleError> {
+        // Bitmap length and both depths have already been checked. The last byte may
+        // have high padding bits for frontiers with fewer than eight subtrees.
+        let upper_depth = self.tree_depth - self.cap_depth;
+        let bits = 1u32 << upper_depth;
+        let used = bits % 8;
+        if roots == 0
+            || roots > u64::from(bits)
+            || roots > limits.max_q44_unique_leaves.min(MAX_OPENINGS) as u64
+            || (used != 0 && bitmap[bitmap.len() - 1] >> used != 0)
+            || bitmap
+                .iter()
+                .map(|b| u64::from(b.count_ones()))
+                .sum::<u64>()
+                != roots
+        {
+            return Err(MerkleError::Q44FrontierMalformed);
+        }
+
+        // The bitmap fixes every occupied path from the cap up to the root. The
+        // first path has upper_depth edges; each subsequent path adds exactly the
+        // edges below its first disagreement with the preceding occupied index.
+        let mut edges = u64::from(upper_depth);
+        let mut previous: Option<u32> = None;
+        for (i, &byte) in bitmap.iter().enumerate() {
+            let mut occupied = byte;
+            while occupied != 0 {
+                let index = 8 * i as u32 + occupied.trailing_zeros();
+                if let Some(prev) = previous {
+                    edges += u64::from(u32::BITS - (prev ^ index).leading_zeros());
+                }
+                previous = Some(index);
+                occupied &= occupied - 1;
+            }
+        }
+        // Each of roots-1 binary joins accounts for two edges and needs no sibling on wire.
+        Ok(edges - 2 * (roots - 1))
+    }
+
+    fn check_counts(
+        self,
+        leaves: usize,
+        siblings: usize,
+        roots: u64,
+        top_siblings: u64,
+        limits: &WireLimits,
+    ) -> Result<(), VerifyError> {
+        check_count(leaves, limits.max_q44_unique_leaves.min(MAX_OPENINGS))?;
+        check_count(siblings, limits.max_q44_siblings.min(u32::MAX as usize))?;
+        let u = leaves as u64;
+        if u < roots || u > roots << self.cap_depth {
+            return Err(MerkleError::Q44FrontierMalformed.into());
+        }
+        // Below the cap, sum the missing children (2*n[h+1]-n[h]) across all
+        // occupied subtrees. Interior occupancies range from tightly packed to
+        // maximally spread leaves. Exact positions come only from the transcript.
+        let mut min = top_siblings + u;
+        let mut max = min;
+        if self.cap_depth != 0 {
+            min = top_siblings + 2 * roots;
+            max = min;
+            for h in 1..self.cap_depth {
+                min += roots.max(u.div_ceil(1 << h));
+                max += u.min(roots << (self.cap_depth - h));
+            }
+        }
+        if !(min..=max).contains(&(siblings as u64 + u)) {
+            return Err(MerkleError::InvalidQ44Geometry {
+                reason: "Q44 sibling count is impossible for this frontier and leaf count",
+            }
+            .into());
+        }
+        Ok(())
+    }
+
+    fn layout(
+        self,
+        queries: &[usize],
+        limits: &WireLimits,
+        remaining: Option<usize>,
+    ) -> Result<(Q44QueryPlan, usize), VerifyError> {
         check_count(queries.len(), MAX_OPENINGS)?;
         let depth = u32::from(self.tree_depth);
         let cap = u32::from(self.cap_depth);
-        let bitmap_bytes = Q44QueryPlan::bitmap_len_for_geometry(depth, cap)?;
+        let bitmap_bytes = self.checked_bitmap_len(limits)?;
         // One nonempty opened column, its salt and the full bitmap must fit before
         // allocating traversal state, even when the expected geometry is not valid.
         check_bytes(self.wire_bytes(bitmap_bytes, 0, 1), limits, remaining)?;
@@ -133,6 +219,56 @@ impl Q44OpeningBundle {
         let (plan, bytes) = expected.layout(query_indices, limits, None)?;
         plan.validate_bundle(self)?;
         let mut out = Vec::with_capacity(bytes);
+        self.write_segment(&mut out);
+        debug_assert_eq!(out.len(), bytes);
+        Ok(out)
+    }
+
+    // Structural framing is also used when the caller has not yet replayed Fiat-Shamir.
+    pub(crate) fn structural_bytes(&self, limits: &WireLimits) -> Result<usize, VerifyError> {
+        let geometry = Q44SegmentGeometry::from_bundle(self);
+        let bitmap_len = geometry.checked_bitmap_len(limits)?;
+        check_bytes(geometry.wire_bytes(bitmap_len, 0, 1), limits, None)?;
+        let leaves = self.leaf_salts.len();
+        let siblings = self.dedup_siblings.len();
+        if self.frontier_bitmap.len() != bitmap_len {
+            return Err(MerkleError::Q44FrontierMalformed.into());
+        }
+        let top_siblings =
+            geometry.frontier_siblings(&self.frontier_bitmap, self.frontier_root_count, limits)?;
+        geometry.check_counts(
+            leaves,
+            siblings,
+            self.frontier_root_count,
+            top_siblings,
+            limits,
+        )?;
+        let bytes = check_bytes(
+            geometry.wire_bytes(bitmap_len, siblings, leaves),
+            limits,
+            None,
+        )?;
+        if self.opened_columns.len() != leaves {
+            return Err(MerkleError::SaltCountMismatch {
+                leaves: self.opened_columns.len(),
+                salts: leaves,
+            }
+            .into());
+        }
+        for column in &self.opened_columns {
+            if column.len() != self.active_rows as usize {
+                return Err(MerkleError::InvalidActiveRowCount {
+                    expected: self.active_rows as usize,
+                    actual: column.len(),
+                }
+                .into());
+            }
+        }
+        Ok(bytes)
+    }
+
+    // Called after the bundle's dimensions and budget have been checked.
+    pub(crate) fn write_segment(&self, out: &mut Vec<u8>) {
         out.extend_from_slice(&self.source_id.to_le_bytes());
         out.extend_from_slice(&self.active_rows.to_le_bytes());
         out.push(self.tree_depth);
@@ -148,13 +284,33 @@ impl Q44OpeningBundle {
                 out.extend_from_slice(&value.value().to_le_bytes());
             }
         }
-        debug_assert_eq!(out.len(), bytes);
-        Ok(out)
     }
 
-    /// Consumes exactly one RFC-0001 segment from a Section 5 body. The caller checks
-    /// `cursor.ensure_empty(Some(5))` after the last segment and authenticates each
-    /// decoded bundle with `SaltedMerkleTree512::verify_q44`.
+    /// Authenticate a parsed segment against the expected source, shape (including cap depth),
+    /// commitment root and transcript-derived column queries, with the supplied wire limits.
+    pub fn verify_segment(
+        &self,
+        expected: Q44SegmentGeometry,
+        query_indices: &[usize],
+        root: &[u8; 64],
+        limits: &WireLimits,
+    ) -> Result<(), VerifyError> {
+        expected.check_expected(Q44SegmentGeometry::from_bundle(self))?;
+        check_count(query_indices.len(), MAX_OPENINGS)?;
+        self.structural_bytes(limits)?;
+        super::SaltedMerkleTree512::verify_q44(
+            root,
+            expected.source_id,
+            expected.active_rows,
+            expected.tree_depth,
+            query_indices,
+            self,
+        )?;
+        Ok(())
+    }
+
+    /// Consume exactly one RFC-0001 segment, checking its shape against the transcript queries.
+    /// The caller checks the final section boundary and authenticates the expected Merkle root.
     pub fn decode_segment(
         cursor: &mut WireCursor<'_>,
         expected: Q44SegmentGeometry,
@@ -165,43 +321,92 @@ impl Q44OpeningBundle {
         expected.check_expected(Q44SegmentGeometry::read(cursor)?)?;
         let (plan, bytes) = expected.layout(query_indices, limits, Some(remaining))?;
         let mut body = WireCursor::new(cursor.read_exact(bytes - GEOMETRY_BYTES)?);
-        let bitmap = body.read_exact(plan.bitmap_len())?;
-        let frontier_root_count = body.read_u64()?;
-        if frontier_root_count != plan.frontier_root_count() || !plan.matches_frontier(bitmap) {
-            return Err(MerkleError::Q44FrontierMalformed.into());
-        }
+        let bundle =
+            Self::read_contents(&mut body, expected, plan.bitmap_len(), Some(&plan), limits)?;
+        body.ensure_empty(Some(5))?;
+        Ok(bundle)
+    }
 
-        // Check both counts and borrow their payloads before allocating either vector.
-        let siblings = body.read_u32()? as usize;
-        if siblings != plan.sibling_count() {
-            return Err(MerkleError::Q44SiblingCountMismatch {
-                expected: plan.sibling_count(),
-                actual: siblings,
+    pub(crate) fn read_structural_segment(
+        cursor: &mut WireCursor<'_>,
+        limits: &WireLimits,
+    ) -> Result<Self, VerifyError> {
+        let remaining = cursor.remaining();
+        let geometry = Q44SegmentGeometry::read(cursor)?;
+        let bitmap_len = geometry.checked_bitmap_len(limits)?;
+        check_bytes(
+            geometry.wire_bytes(bitmap_len, 0, 1),
+            limits,
+            Some(remaining),
+        )?;
+        Self::read_contents(cursor, geometry, bitmap_len, None, limits)
+    }
+
+    fn read_contents(
+        cursor: &mut WireCursor<'_>,
+        geometry: Q44SegmentGeometry,
+        bitmap_len: usize,
+        plan: Option<&Q44QueryPlan>,
+        limits: &WireLimits,
+    ) -> Result<Self, VerifyError> {
+        let bitmap = cursor.read_exact(bitmap_len)?;
+        let frontier_root_count = cursor.read_u64()?;
+        let top_siblings = geometry.frontier_siblings(bitmap, frontier_root_count, limits)?;
+        if let Some(plan) = plan {
+            if !plan.matches_frontier(bitmap) {
+                return Err(MerkleError::Q44FrontierMalformed.into());
             }
-            .into());
         }
-        let sibling_payload = body.read_exact(siblings * DIGEST_BYTES)?;
-        let salts = body.read_u32()? as usize;
-        if salts != plan.indices().len() {
-            return Err(MerkleError::SaltCountMismatch {
-                leaves: plan.indices().len(),
-                salts,
+        let siblings = cursor.read_u32()? as usize;
+        if let Some(plan) = plan {
+            if siblings != plan.sibling_count() {
+                return Err(MerkleError::Q44SiblingCountMismatch {
+                    expected: plan.sibling_count(),
+                    actual: siblings,
+                }
+                .into());
             }
-            .into());
         }
-        let salt_payload = body.read_exact(salts * LEAF_SALT_BYTES)?;
-        let mut opened_columns = Vec::with_capacity(salts);
-        for _ in 0..salts {
-            let column: Result<Vec<_>, _> =
-                (0..expected.active_rows).map(|_| body.read_m31()).collect();
+        check_count(siblings, limits.max_q44_siblings)?;
+        let sibling_len = check_bytes(
+            siblings as u64 * DIGEST_BYTES as u64,
+            limits,
+            Some(cursor.remaining()),
+        )?;
+        let sibling_payload = cursor.read_exact(sibling_len)?;
+        let leaves = cursor.read_u32()? as usize;
+        if let Some(plan) = plan {
+            if leaves != plan.indices().len() {
+                return Err(MerkleError::SaltCountMismatch {
+                    leaves: plan.indices().len(),
+                    salts: leaves,
+                }
+                .into());
+            }
+        }
+        geometry.check_counts(leaves, siblings, frontier_root_count, top_siblings, limits)?;
+        check_bytes(
+            geometry.wire_bytes(bitmap_len, siblings, leaves),
+            limits,
+            None,
+        )?;
+        let salt_payload = cursor.read_exact(leaves * LEAF_SALT_BYTES)?;
+        // Reserve storage only once the entire flattened column payload fits the input.
+        let column_bytes = leaves as u64 * u64::from(geometry.active_rows) * 4;
+        let column_len = check_bytes(column_bytes, limits, Some(cursor.remaining()))?;
+        let mut columns = WireCursor::new(cursor.read_exact(column_len)?);
+        let mut opened_columns = Vec::with_capacity(leaves);
+        for _ in 0..leaves {
+            let column: Result<Vec<_>, _> = (0..geometry.active_rows)
+                .map(|_| columns.read_m31())
+                .collect();
             opened_columns.push(column?);
         }
-        body.ensure_empty(Some(5))?;
         Ok(Self {
-            source_id: expected.source_id,
-            active_rows: expected.active_rows,
-            tree_depth: expected.tree_depth,
-            cap_depth: expected.cap_depth,
+            source_id: geometry.source_id,
+            active_rows: geometry.active_rows,
+            tree_depth: geometry.tree_depth,
+            cap_depth: geometry.cap_depth,
             frontier_bitmap: bitmap.to_vec(),
             frontier_root_count,
             dedup_siblings: decode_digests(sibling_payload),

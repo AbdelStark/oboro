@@ -458,37 +458,7 @@ impl<'a> WireCursor<'a> {
         }
         let uri =
             core::str::from_utf8(self.read_exact(n)?).map_err(|_| WireError::InvalidUtf8OrUri)?;
-        let mut bytes = uri.bytes();
-        let mut decoded_path = Vec::with_capacity(n);
-        let mut in_path = true;
-        while let Some(byte) = bytes.next() {
-            if matches!(byte, b'?' | b'#') {
-                in_path = false;
-            }
-            let decoded = if byte == b'%' {
-                let mut nibble = || {
-                    bytes
-                        .next()
-                        .and_then(|b| char::from(b).to_digit(16))
-                        .ok_or(WireError::InvalidUtf8OrUri)
-                };
-                ((nibble()? << 4) | nibble()?) as u8
-            } else {
-                byte
-            };
-            if decoded == 0 {
-                return Err(WireError::InvalidUtf8OrUri);
-            }
-            if in_path {
-                decoded_path.push(decoded);
-            }
-        }
-        if decoded_path
-            .split(|byte| matches!(byte, b'/' | b'\\'))
-            .any(|part| part == b"..")
-        {
-            return Err(WireError::InvalidUtf8OrUri);
-        }
+        validate_uri(uri, max_bytes)?;
         Ok(uri)
     }
 
@@ -496,6 +466,15 @@ impl<'a> WireCursor<'a> {
     /// Call `body.ensure_empty(Some(id))` after decoding the section. The artifact
     /// decoder determines the section count and then calls `ensure_empty(None)`.
     pub fn read_section(&mut self, expected_id: u8) -> Result<(u8, WireCursor<'a>), WireError> {
+        self.read_section_allowing_flags(expected_id, 0)
+    }
+
+    /// Reads an envelope whose caller implements the specified section-local flag bits.
+    pub fn read_section_allowing_flags(
+        &mut self,
+        expected_id: u8,
+        allowed_flags: u8,
+    ) -> Result<(u8, WireCursor<'a>), WireError> {
         if self.next_section_id > 5 && self.remaining() != 0 {
             return Err(WireError::TrailingPayloadBytes {
                 remaining: self.remaining(),
@@ -516,7 +495,7 @@ impl<'a> WireCursor<'a> {
             });
         }
         let flags = envelope.read_u8()?;
-        if flags != 0 {
+        if flags & !allowed_flags != 0 {
             return Err(WireError::UnexpectedSectionFlags {
                 section_id: id,
                 flags,
@@ -572,6 +551,45 @@ impl<'a> WireCursor<'a> {
         let len = self.read_count_bounded(max_len, min_elem_wire_bytes)?;
         (0..len).map(|_| decode_elem(self)).collect()
     }
+}
+
+/// Validates the canonical UTF-8 URI content shared by manifest readers and writers.
+pub fn validate_uri(uri: &str, max_bytes: usize) -> Result<(), WireError> {
+    if uri.len() > max_bytes.min(1024) {
+        return Err(WireError::InvalidUtf8OrUri);
+    }
+    let mut bytes = uri.bytes();
+    let mut decoded_path = Vec::with_capacity(uri.len());
+    let mut in_path = true;
+    while let Some(byte) = bytes.next() {
+        if matches!(byte, b'?' | b'#') {
+            in_path = false;
+        }
+        let decoded = if byte == b'%' {
+            let mut nibble = || {
+                bytes
+                    .next()
+                    .and_then(|b| char::from(b).to_digit(16))
+                    .ok_or(WireError::InvalidUtf8OrUri)
+            };
+            ((nibble()? << 4) | nibble()?) as u8
+        } else {
+            byte
+        };
+        if decoded == 0 {
+            return Err(WireError::InvalidUtf8OrUri);
+        }
+        if in_path {
+            decoded_path.push(decoded);
+        }
+    }
+    if decoded_path
+        .split(|byte| matches!(byte, b'/' | b'\\'))
+        .any(|part| part == b"..")
+    {
+        return Err(WireError::InvalidUtf8OrUri);
+    }
+    Ok(())
 }
 
 /// 16-byte `.obp` (`OBRO`) proof header.

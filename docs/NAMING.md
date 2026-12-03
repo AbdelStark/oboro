@@ -85,7 +85,7 @@ oboro-verify --weights llama31-8b.obm --proof batch.obp --strict-qrom-128
 
 ### 3.3 Binary magic headers (`OBRO` `.obp` and `OBRM` `.obm`)
 
-Both binary artifacts begin with a fixed `16`-byte header absorbed verbatim into `Transcript512` before any field or Merkle payload bytes are parsed. Non-zero reserved bits or unknown version/profile tags trigger immediate deterministic parser rejection.
+Both artifacts begin with a fixed 16-byte header. Compact proof transcripts bind the first eight bytes and normalize the length to zero before deriving challenges. The decoder enforces the exact transmitted length. Non-zero reserved bits or unknown version/profile tags trigger immediate deterministic parser rejection.
 
 | Byte offset | `.obp` proof header (`ObroHeader`) | `.obm` certified model header (`ObrmHeader`) |
 | :--- | :--- | :--- |

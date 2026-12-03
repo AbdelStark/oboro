@@ -12,7 +12,7 @@ $$\mathcal{R}_{\text{Oboro}}(\mathsf{x}, \mathsf{w}) = 1 \iff \mathsf{P}_{\text{
 
 Every Oboro verification call takes a compact, weight-free public tuple $\mathsf{x}$:
 
-1. Wire and regime descriptor $(\mathsf{ver} = 1, \pi_{\text{arith}} \in \{1..5\}, \pi_{\text{regime}})$, absorbed verbatim from the `16`-byte `OBRO` header before any transcript challenge is squeezed.
+1. Wire and regime descriptor $(\mathsf{ver} = 1, \pi_{\text{arith}} \in \{1..5\}, \pi_{\text{regime}})$, bound before any challenge using the compact proof header with its transport length normalized to zero. The decoder checks the actual length.
 2. Registered model commitment roots $\{\mathsf{root}(M_{0,\tau}^{\text{reg}})\}_{\tau=0}^{N_{\text{src}}-1}$ (`226` uniform-$m_0 = 18$ sources for `Llama 3.1 8B`; dense, router, shared-expert, vocab, and $24 \times 128$ expert-indexed `M_0^{reg}[l, e]` sources for `Llama 4 Maverick 17B-128E`), together with current epoch index $e_{\text{epoch}} \in [0, E_{\text{life}})$ and active rolling commitment roots when cross-epoch rotation is enabled.
 3. Static architecture and lookup digests $(\mathcal{A}, \mathsf{ir\_static\_digest}, \mathsf{lut\_digest}, \mathsf{rope\_2d\_root})$, pinning $(L, d, f, f_e, N_E, H_q, H_{kv}, d_h, V, T_{\text{new}}, T_{\text{ctx}}, T_{\text{chk}}, B)$, `iRoPE` chunk size (`8,192`), `NoPE` temperature constants $\tau_c$, and lookup table roots (`rsqrt_q`, `exp_q`, `silu_q`, `sig_q`, `range_*`).
 4. Session and `DLSM-KV` lineage anchors $(\mathsf{session\_id}, \mathsf{trie\_edge\_id}, \mathsf{kv\_sys\_root}, \mathsf{kv\_prev\_root}, \mathsf{kv\_next\_root})$, binding multi-turn prefix-trie causal history across turns without re-proving prior context windows.

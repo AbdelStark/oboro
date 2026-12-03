@@ -5,7 +5,10 @@ use super::{
     MaskKind, MaskLedger, MaskLedgerError, MaskPayload, MaskSlotId, RoundFunctional, SteleUMask,
 };
 use crate::wire::{WITNESS_COMMITTED_ROWS, WITNESS_MERKLE_SOURCE_ID};
-use crate::{CircleFftPlan, MerkleAuthPath512, MerkleError, SaltedMerkleTree512, LEAF_SALT_BYTES};
+use crate::{
+    CircleFftPlan, MerkleAuthPath512, MerkleError, Q44OpeningBundle, SaltedMerkleTree512,
+    LEAF_SALT_BYTES,
+};
 use core::{fmt, mem};
 use oboro_core::{Ext12M31, Redacted, M31};
 
@@ -44,6 +47,16 @@ impl CommittedWitnessRows {
 
     pub fn domain_size(&self) -> usize {
         self.columns.expose_secret().len()
+    }
+
+    /// Open the distinct transcript-derived columns as a canonical Q44 segment.
+    pub fn open_q44(
+        &self,
+        cap_depth: u8,
+        query_indices: &[usize],
+    ) -> Result<Q44OpeningBundle, MerkleError> {
+        self.tree
+            .open_q44(cap_depth, query_indices, self.columns.expose_secret())
     }
 
     /// Open a column at the caller's Fiat–Shamir query position.

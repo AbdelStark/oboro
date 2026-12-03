@@ -75,7 +75,7 @@ flowchart TD
 
 ## 3. Binary wire header summary (`OBRO` `.obp` and `OBRM` `.obm`)
 
-Both `.obp` (proof) and `.obm` (certified model manifest) artifacts start with a fixed `16`-byte header (`crates/oboro-core/src/wire.rs`) absorbed verbatim into `Transcript512` before squeezing any challenge. Complete section-by-section byte schemas (`Section 0..5` for `.obp`, `Section 0..2` for `.obm`), canonical `M31 < p` decoding rules, and untrusted-length DoS caps are specified in [10-data-model.md](docs/spec/10-data-model.md) and [RFC-0001](docs/rfcs/RFC-0001-wire-formats-obro-obrm.md).
+Both `.obp` (proof) and `.obm` (certified model manifest) artifacts start with a fixed `16`-byte header (`crates/oboro-core/src/wire.rs`). For compact proofs the transcript binds header bytes 0–7 with the query-dependent length normalized to zero. The decoder enforces the exact transmitted length. The statement binds the verifier-visible model manifest digest. Complete section-by-section byte schemas (`Section 0..5` for `.obp`, `Section 0..2` for `.obm`), canonical `M31 < p` decoding rules, and untrusted-length DoS caps are specified in [10-data-model.md](docs/spec/10-data-model.md) and [RFC-0001](docs/rfcs/RFC-0001-wire-formats-obro-obrm.md).
 
 ```text
  0                   1                   2                   3

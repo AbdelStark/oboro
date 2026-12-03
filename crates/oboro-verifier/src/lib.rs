@@ -6,21 +6,23 @@ mod thresholds;
 use thresholds::max_error_for_bits;
 
 use oboro_core::{
-    ChallengePhase, Ext12M31, QromWorldBBudget, TranscriptError, WireError, M31, WIRE_HEADER_LEN,
-    WORLD_B_C_LIFT, WORLD_B_MIN_SECURITY_BITS,
+    ChallengePhase, Ext12M31, ObroHeader, QromWorldBBudget, TranscriptError, WireError, WireLimits,
+    M31, WIRE_HEADER_LEN, WORLD_B_C_LIFT, WORLD_B_MIN_SECURITY_BITS,
 };
 use oboro_pcs::udr::require_policy3_security;
-use oboro_pcs::{CirclePoint, SaltedMerkleTree512};
+use oboro_pcs::{CirclePoint, Q44SegmentGeometry};
 
 use oboro_pcs::wire::{
-    begin_single_matrix_transcript, squeeze_digit_beta, supports_single_matrix_mode,
+    begin_single_matrix_transcript, single_matrix_cap_depth, squeeze_digit_beta,
+    supports_single_matrix_mode, PublicMatrixAnchor,
 };
 
 pub use oboro_pcs::wire::{
     build_eq_table, eval_boolean_mle_ext12, eval_deg2_from_012, eval_ext12_circle_coeff_row,
     eval_packed_stele_u_psc, halve_ext12, hash_u1_rows, verify_stele_u_homogeneous_subspace,
-    ObmCertificate, ObpProof, OpenedColumnPair, PublicStatement, VerifyError,
-    MODEL_MERKLE_SOURCE_ID, WITNESS_COMMITTED_ROWS, WITNESS_MERKLE_SOURCE_ID,
+    OpenedColumnPair, SingleMatrixCertificate as ObmCertificate, SingleMatrixProof as ObpProof,
+    SingleMatrixStatement as PublicStatement, VerifyError, MODEL_MERKLE_SOURCE_ID,
+    WITNESS_COMMITTED_ROWS, WITNESS_MERKLE_SOURCE_ID,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -158,11 +160,11 @@ pub fn verify_obp_bytes_with_policy(
     policy: &VerifyPolicy,
 ) -> Result<VerificationReport, VerifyError> {
     policy.validate()?;
-    // The statement embeds a fixed-width certificate in the single-matrix format.
+    // The fixture certificate projects to a fixed-size verifier manifest.
     for (length, cap) in [
         (proof_bytes.len(), policy.max_obp_bytes),
         (
-            WIRE_HEADER_LEN + ObmCertificate::PAYLOAD_BYTES,
+            ObmCertificate::VERIFIER_MANIFEST_BYTES,
             policy.max_obm_bytes,
         ),
     ] {
@@ -178,10 +180,9 @@ pub fn verify_obp_bytes_with_policy(
         return Err(VerifyError::ConfidentialProfileUnavailable);
     }
     // Check certificate geometry before allocating proof rows or reading openings.
-    stmt.model.validate_geometry()?;
-    // 1. Validate 16-byte OBRO wire header (mandatory ZK_TV0 bit, reserved == 0x00, exact payload_len).
-    let proof = ObpProof::from_obp_bytes(proof_bytes, true)?;
-    if proof.header.profile != stmt.model.profile || proof.header.flags != stmt.model.flags {
+    let max_payload = stmt.model.validated_payload_bound()?;
+    let (header, _) = ObroHeader::decode_prefix(proof_bytes, true)?;
+    if header.profile != stmt.model.profile || header.flags != stmt.model.flags {
         return Err(VerifyError::HeaderMismatchWithStatement);
     }
     if !supports_single_matrix_mode(stmt.model.profile, stmt.model.flags) {
@@ -211,12 +212,29 @@ pub fn verify_obp_bytes_with_policy(
         QromWorldBBudget::zero_pow_error_bound(stmt.world_b_numerator, eps_pcs, WORLD_B_C_LIFT)?;
     let pq_qrom_bits = policy.security_bits(eps, eps_pcs)?;
 
+    // The certified dimensions bound all possible Q44 draw patterns. Reject excess
+    // wire bytes before allocating section records, coupled rows, or opening bundles.
+    let max_bytes = WIRE_HEADER_LEN + max_payload;
+    if proof_bytes.len() > max_bytes {
+        return Err(WireError::PayloadExceedsMaxSize {
+            declared: proof_bytes.len() as u64,
+            max_allowed: max_bytes,
+        }
+        .into());
+    }
+    let proof = ObpProof::from_obp_bytes(proof_bytes, true)?;
+    let anchor = PublicMatrixAnchor::from_statement(stmt)?;
+    if proof.anchor != anchor {
+        return Err(VerifyError::MalformedPayload {
+            reason: "public matrix anchor differs from the expected statement",
+        });
+    }
+
     if proof.sumcheck_rounds.len() != log_k
         || proof.u1_d0.len() != c_len
         || proof.u1_d1.len() != c_len
         || proof.u1_model.len() != c_len
         || proof.u1_u.len() != c_len
-        || proof.openings.len() != stmt.model.q_open as usize
     {
         return Err(VerifyError::MalformedPayload {
             reason: "proof vector dimensions mismatch model geometry",
@@ -226,7 +244,12 @@ pub fn verify_obp_bytes_with_policy(
     // Packing layout for U_row: [w_{0,0..2}, ..., w_{m-1,0..2}, u_{Y,1}, u_{Y,2}, r_y0, r_y1] -> 3*log_k + 4 <= cols_k.
     let u_packed_len = 3 * log_k + 4;
     // 4. Replay linear non-Clone Transcript512 with strict post-claim (r_b, beta) & NC-0630 ordering.
-    let mut tr = begin_single_matrix_transcript(&proof.header, stmt, &proof.wit_root)?;
+    let [model_opening, witness_opening] = proof.openings.segments.as_slice() else {
+        return Err(VerifyError::MalformedPayload {
+            reason: "single-matrix proof requires one model segment and one witness segment",
+        });
+    };
+    let mut tr = begin_single_matrix_transcript(&proof.header, &anchor, &proof.wit_root)?;
 
     let mut r_j = Vec::with_capacity(log_j);
     for bit in 0..log_j {
@@ -285,97 +308,80 @@ pub fn verify_obp_bytes_with_policy(
     let u1_barrier = hash_u1_rows(&proof.u1_d0, &proof.u1_d1, &proof.u1_model, &proof.u1_u);
     tr.absorb_pcs_level_root(0, b"u1_pcs_barrier", &u1_barrier)?;
 
-    let expected_queries = tr.squeeze_query_indices(
+    let mut queries = tr.squeeze_query_indices(
         0,
         b"l0_col_queries",
         domain_size,
         stmt.model.q_open as usize,
     )?;
 
+    let model_geometry = Q44SegmentGeometry {
+        source_id: MODEL_MERKLE_SOURCE_ID,
+        active_rows: total_model_rows as u32,
+        tree_depth: log_domain as u8,
+        cap_depth: single_matrix_cap_depth(log_domain as u8),
+    };
+    let witness_geometry = Q44SegmentGeometry {
+        source_id: WITNESS_MERKLE_SOURCE_ID,
+        active_rows: WITNESS_COMMITTED_ROWS as u32,
+        ..model_geometry
+    };
+    let limits = WireLimits {
+        max_obp_bytes: policy.max_obp_bytes,
+        ..WireLimits::default()
+    };
+    model_opening.verify_segment(model_geometry, &queries, &stmt.model.model_root, &limits)?;
+    witness_opening.verify_segment(witness_geometry, &queries, &proof.wit_root, &limits)?;
+
+    // Both authenticated bundles use ascending distinct leaf order. Sampling and
+    // the Policy 3 budget use the original number of draws, including repeats.
+    let verified_queries = queries.len();
+    queries.sort_unstable();
+    queries.dedup();
     let odd_coset_generator = CirclePoint::subgroup_generator(log_domain + 1)?;
     let eq_rj = build_eq_table(&r_j);
     let epoch_mask_offset = rows_j + 12 * (1 + stmt.epoch_index as usize);
-
-    for (slot, (op, &expected_q)) in proof
-        .openings
-        .iter()
-        .zip(expected_queries.iter())
-        .enumerate()
+    for ((query_index, model_column), witness_column) in queries
+        .into_iter()
+        .zip(&model_opening.opened_columns)
+        .zip(&witness_opening.opened_columns)
     {
-        if op.query_index != expected_q {
-            return Err(VerifyError::QueryIndexMismatch {
-                slot,
-                expected: expected_q,
-                actual: op.query_index,
-            });
-        }
-        if op.model_column.len() != total_model_rows
-            || op.witness_column.len() != WITNESS_COMMITTED_ROWS
-        {
-            return Err(VerifyError::MalformedPayload {
-                reason: "opened column row count mismatch",
-            });
-        }
-
-        // Authenticate both 64B-salted SHA-512 Merkle paths.
-        SaltedMerkleTree512::verify_opening(
-            &stmt.model.model_root,
-            MODEL_MERKLE_SOURCE_ID,
-            total_model_rows as u32,
-            log_domain,
-            &op.model_column,
-            &op.model_path,
-        )?;
-        SaltedMerkleTree512::verify_opening(
-            &proof.wit_root,
-            WITNESS_MERKLE_SOURCE_ID,
-            WITNESS_COMMITTED_ROWS as u32,
-            log_domain,
-            &op.witness_column,
-            &op.witness_path,
-        )?;
-
-        // The odd Circle coset is P_j = G^(2j+1). Only queried points are needed.
-        let pt = odd_coset_generator.mul_scalar(2 * op.query_index as u64 + 1);
+        let pt = odd_coset_generator.mul_scalar(2 * query_index as u64 + 1);
 
         // Check coupled model row fold: sum_j eq(r_j, j) * W[j, q] + r_y * c_W[q] == Enc(u1_model)[q].
         let mut folded_model_col = Ext12M31::ZERO;
         for (j, &eq_val) in eq_rj.iter().enumerate() {
-            folded_model_col += eq_val.scale_m31(op.model_column[j]);
+            folded_model_col += eq_val.scale_m31(model_column[j]);
         }
-        let c_w_q = pack_12_m31(&op.model_column[epoch_mask_offset..epoch_mask_offset + 12]);
+        let c_w_q = pack_12_m31(&model_column[epoch_mask_offset..epoch_mask_offset + 12]);
         folded_model_col += r_y * c_w_q;
         let rhs_model = eval_ext12_circle_coeff_row(&proof.u1_model, log_cols_c, pt);
         if folded_model_col != rhs_model {
-            return Err(VerifyError::ModelCodewordConsistencyFailed {
-                query_index: op.query_index,
-            });
+            return Err(VerifyError::ModelCodewordConsistencyFailed { query_index });
         }
 
         // Check coupled witness row folds:
         // u1_d0[q] == d_0[q] + r_y * c_d0[q]
         // u1_d1[q] == d_1[q] + r_y * c_d1[q]
         // u1_u[q]  == U_row[q] + gamma * R_ood[q]
-        let d0_q = Ext12M31::from_m31(op.witness_column[0]);
-        let d1_q = Ext12M31::from_m31(op.witness_column[1]);
-        let c_d0_q = pack_12_m31(&op.witness_column[2..14]);
-        let c_d1_q = pack_12_m31(&op.witness_column[14..26]);
-        let u_row_q = pack_12_m31(&op.witness_column[26..38]);
-        let r_ood_q = pack_12_m31(&op.witness_column[38..50]);
+        let d0_q = Ext12M31::from_m31(witness_column[0]);
+        let d1_q = Ext12M31::from_m31(witness_column[1]);
+        let c_d0_q = pack_12_m31(&witness_column[2..14]);
+        let c_d1_q = pack_12_m31(&witness_column[14..26]);
+        let u_row_q = pack_12_m31(&witness_column[26..38]);
+        let r_ood_q = pack_12_m31(&witness_column[38..50]);
 
         if d0_q + r_y * c_d0_q != eval_ext12_circle_coeff_row(&proof.u1_d0, log_cols_c, pt)
             || d1_q + r_y * c_d1_q != eval_ext12_circle_coeff_row(&proof.u1_d1, log_cols_c, pt)
             || u_row_q + gamma * r_ood_q != eval_ext12_circle_coeff_row(&proof.u1_u, log_cols_c, pt)
         {
-            return Err(VerifyError::WitnessCodewordConsistencyFailed {
-                query_index: op.query_index,
-            });
+            return Err(VerifyError::WitnessCodewordConsistencyFailed { query_index });
         }
     }
 
     Ok(VerificationReport {
         pq_qrom_bits,
-        verified_queries: proof.openings.len(),
+        verified_queries,
         proof_bytes: proof_bytes.len(),
     })
 }
@@ -461,6 +467,36 @@ mod tests {
                     }
                 ))
             );
+        }
+    }
+
+    #[test]
+    fn public_fixture_preflights_the_certified_geometry_before_reading_sections() {
+        let mut stmt = small_domain_statement();
+        stmt.model.blowup_bits = 2;
+        stmt.model.q_open = 871;
+        // 128 distinct leaves need zero siblings, 128 salts and 128 full columns per
+        // segment. The fixture has 25 model rows, 50 witness rows, C=32 and log K=4.
+        let max_payload = 848 + 4 * 144 + 192 * 32 + 2 * (27 + 128 * 64) + 128 * (25 + 50) * 4;
+        for extra in [0, 1] {
+            let payload = max_payload + extra;
+            let mut proof = ObroHeader::new(stmt.model.profile, stmt.model.flags, payload as u64)
+                .encode()
+                .to_vec();
+            proof.resize(WIRE_HEADER_LEN + payload, 0xff);
+            let error = verify_public_fixture_obp_bytes(&stmt, &proof).unwrap_err();
+            let expected = if extra == 0 {
+                WireError::UnexpectedSectionId {
+                    expected: 0,
+                    actual: 0xff,
+                }
+            } else {
+                WireError::PayloadExceedsMaxSize {
+                    declared: proof.len() as u64,
+                    max_allowed: WIRE_HEADER_LEN + max_payload,
+                }
+            };
+            assert_eq!(error, VerifyError::Wire(expected));
         }
     }
 
