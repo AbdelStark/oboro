@@ -11,6 +11,20 @@ pub use ext16::{Ext16M31, INV12_M31, INV45_M31, INV5_M31};
 
 use core::fmt;
 use core::ops::{Add, AddAssign, Mul, MulAssign, Neg, Sub, SubAssign};
+use oboro_zeroize::{zeroize_with, ZeroizeOnDrop};
+
+// A typed volatile store overwrites every limb in the original field value.
+macro_rules! impl_field_zeroize {
+    ($($field:ty),+) => {$(
+        impl ZeroizeOnDrop for $field {
+            fn zeroize_in_place(&mut self) {
+                zeroize_with(core::slice::from_mut(self), Self::ZERO);
+            }
+        }
+    )+};
+}
+
+impl_field_zeroize!(M31, CM31, QM31, Ext12M31, Ext16M31);
 
 /// Base Mersenne prime `p = 2^31 - 1 = 2,147,483,647`.
 pub const M31_PRIME: u32 = (1u32 << 31) - 1;
@@ -40,6 +54,7 @@ mod sealed {
 /// ```
 pub trait ExtensionField:
     sealed::ChallengeField
+    + ZeroizeOnDrop
     + Copy
     + Eq
     + Default

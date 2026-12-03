@@ -6,6 +6,7 @@ use core::fmt;
 use oboro_core::{ErrorCode, OboroErrorCode};
 
 use oboro_core::{Ext12M31, M31};
+use oboro_zeroize::{zeroize_with, ZeroizeOnDrop};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct MaskSlotId(pub u32);
@@ -84,7 +85,8 @@ impl OboroErrorCode for MaskLedgerError {
 struct SlotRecord {
     id: MaskSlotId,
     epoch: u64,
-    mask: Ext12M31,
+    // Keep masks in stable allocations as the slot index grows.
+    mask: Box<Ext12M31>,
     consumed: bool,
 }
 
@@ -93,6 +95,14 @@ struct SlotRecord {
 pub struct MaskLedger {
     active_epoch: u64,
     slots: Vec<SlotRecord>,
+}
+
+impl Drop for MaskLedger {
+    fn drop(&mut self) {
+        for record in &mut self.slots {
+            record.mask.zeroize_in_place();
+        }
+    }
 }
 
 impl MaskLedger {
@@ -108,7 +118,7 @@ impl MaskLedger {
         self.slots.push(SlotRecord {
             id,
             epoch: self.active_epoch,
-            mask,
+            mask: Box::new(mask),
             consumed: false,
         });
         id
@@ -136,7 +146,9 @@ impl MaskLedger {
             return Err(MaskLedgerError::DoubleReadLeakTv1 { slot });
         }
         rec.consumed = true;
-        Ok(rec.mask)
+        let mask = *rec.mask;
+        rec.mask.zeroize_in_place();
+        Ok(mask)
     }
 
     /// Verifies that every registered obligation in `active_epoch` was consumed (`G3`).
@@ -159,6 +171,14 @@ pub struct SteleUMask {
     pub round_polys: Vec<Vec<Ext12M31>>,
 }
 
+impl Drop for SteleUMask {
+    fn drop(&mut self) {
+        for poly in &mut self.round_polys {
+            zeroize_with(poly, Ext12M31::ZERO);
+        }
+    }
+}
+
 impl SteleUMask {
     /// Exact scalar count `m = 1 + sum_{j}(d_j - 1)` (`71x` smaller than `A4` at `T = 16,384`).
     pub fn required_scalars(round_degrees: &[usize]) -> usize {
@@ -169,13 +189,14 @@ impl SteleUMask {
     }
 
     pub fn new_checked(round_polys: Vec<Vec<Ext12M31>>) -> Result<Self, MaskLedgerError> {
-        let k = round_polys.len();
-        for (round, poly) in round_polys.iter().enumerate() {
+        let mask = Self { round_polys };
+        let k = mask.round_polys.len();
+        for (round, poly) in mask.round_polys.iter().enumerate() {
             if round + 1 < k && poly.first().copied().unwrap_or(Ext12M31::ZERO) != Ext12M31::ZERO {
                 return Err(MaskLedgerError::NonZeroInteriorConstantTerm { round });
             }
         }
-        Ok(Self { round_polys })
+        Ok(mask)
     }
 
     /// Total masked sum `sum_{x in {0,1}^k} U(x)` under `plain(d)` (`psi(X) = X` has `phi(psi) = 0 + 1 = 1`):
@@ -220,12 +241,10 @@ impl SteleUMask {
         }
         linear_coeff_xl += prod_all_prev * suffix_sums;
 
-        let mut out: Vec<Ext12M31> = self.round_polys[round]
-            .iter()
-            .map(|&c| c * prod_all_prev)
-            .collect();
-        if out.len() < 2 {
-            out.resize(2, Ext12M31::ZERO);
+        let coeffs = &self.round_polys[round];
+        let mut out = vec![Ext12M31::ZERO; coeffs.len().max(2)];
+        for (slot, &coefficient) in out.iter_mut().zip(coeffs) {
+            *slot = coefficient * prod_all_prev;
         }
         out[1] += linear_coeff_xl;
         out
@@ -288,6 +307,8 @@ mod tests {
         let s1 = ledger.register_slot(Ext12M31::from_i64(456));
 
         assert_eq!(ledger.consume_once(s0, 0).unwrap(), Ext12M31::from_i64(123));
+        assert_eq!(*ledger.slots[s0.0 as usize].mask, Ext12M31::ZERO);
+        assert_eq!(*ledger.slots[s1.0 as usize].mask, Ext12M31::from_i64(456));
         // Double read rejected (G1).
         assert_eq!(
             ledger.consume_once(s0, 0),

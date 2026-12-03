@@ -3,6 +3,7 @@
 
 use core::fmt;
 use oboro_core::{ErrorCode, OboroErrorCode};
+use oboro_zeroize::zeroize_with;
 
 use oboro_core::{sha512, Sha512, M31};
 
@@ -188,6 +189,12 @@ pub struct SaltedMerkleTree512 {
     layers: Vec<Vec<[u8; 64]>>, // layers[0] = leaves, layers[depth] = [root]
 }
 
+impl Drop for SaltedMerkleTree512 {
+    fn drop(&mut self) {
+        zeroize_with(&mut self.salts, [0; LEAF_SALT_BYTES]);
+    }
+}
+
 impl SaltedMerkleTree512 {
     pub fn build(
         source_id: u32,
@@ -195,20 +202,27 @@ impl SaltedMerkleTree512 {
         salts: Vec<[u8; LEAF_SALT_BYTES]>,
     ) -> Result<Self, MerkleError> {
         let n = columns.len();
+        // Take ownership before validating geometry so every return path erases salts.
+        let active_rows = columns.first().map_or(0, |c| c.len() as u32);
+        let depth = n.trailing_zeros();
+        let mut tree = Self {
+            source_id,
+            active_rows,
+            depth,
+            salts,
+            layers: Vec::new(),
+        };
         if n == 0 || !n.is_power_of_two() {
             return Err(MerkleError::LeavesNotPowerOfTwo { count: n });
         }
-        if salts.len() != n {
+        if tree.salts.len() != n {
             return Err(MerkleError::SaltCountMismatch {
                 leaves: n,
-                salts: salts.len(),
+                salts: tree.salts.len(),
             });
         }
-        let active_rows = columns.first().map_or(0, |c| c.len() as u32);
-        let depth = n.trailing_zeros();
-
         let mut leaves = Vec::with_capacity(n);
-        for (leaf_idx, (col, salt)) in columns.iter().zip(salts.iter()).enumerate() {
+        for (leaf_idx, (col, salt)) in columns.iter().zip(&tree.salts).enumerate() {
             leaves.push(hash_salted_leaf(
                 source_id,
                 active_rows,
@@ -229,13 +243,8 @@ impl SaltedMerkleTree512 {
             layers.push(next);
         }
 
-        Ok(Self {
-            source_id,
-            active_rows,
-            depth,
-            salts,
-            layers,
-        })
+        tree.layers = layers;
+        Ok(tree)
     }
 
     pub fn root(&self) -> [u8; 64] {

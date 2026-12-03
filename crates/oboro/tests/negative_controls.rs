@@ -215,7 +215,7 @@ fn nc8_non_causal_j_star_and_irope_and_kv_alignment_rejected() {
     assert!(validate_kv_block_alignment(&[0, 1024, 1500]).is_err());
 }
 
-#[cfg(feature = "proving")]
+#[cfg(all(unix, feature = "proving"))]
 #[test]
 fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
     use oboro::core::{sha512, ErrorCode, OboroErrorCode, TranscriptError, WireError};
@@ -251,7 +251,6 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
         9,
         2,
         616,
-        [0x77; 32],
     )
     .unwrap();
 
@@ -266,7 +265,6 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
     let witness = PrivateStepWitness {
         activations_i16: (0..cols_k).map(|k| (k as i16) * 120 - 500).collect(),
         moe_router: None,
-        csprng_seed: [0x88; 32],
     };
 
     let proof = prove_single_pass(&model, &stmt, &witness).unwrap();
@@ -293,7 +291,6 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
             9,
             2,
             616,
-            [0x77; 32]
         )
         .is_err());
         let mut unsupported = stmt.clone();
@@ -332,7 +329,6 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
     let zero_witness = PrivateStepWitness {
         activations_i16: vec![0i16; cols_k],
         moe_router: None,
-        csprng_seed: [0x99; 32],
     };
     let zero_proof_bytes = prove_single_pass(&model, &stmt, &zero_witness).unwrap();
     let parsed_zero = ObpProof::from_obp_bytes(&zero_proof_bytes, true).unwrap();
@@ -375,9 +371,11 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
         Err(VerifyError::Wire(WireError::MissingMandatoryZkTv0Flag))
     );
 
-    // 3. Flip a bit inside digit_claims / sumcheck body -> fails cryptographic verification!
+    // 3. Flip one bit of the first sumcheck g(0) after the root, two claims and round count.
+    // Keep its limb canonical so the sumcheck equation detects the change for every proof.
     let mut bad_body = proof.clone();
-    bad_body[90] ^= 0x01;
+    let first_g0 = oboro::core::WIRE_HEADER_LEN + 64 + 2 * 48 + 4;
+    bad_body[first_g0] ^= if bad_body[first_g0] == 0xfe { 2 } else { 1 };
     assert!(matches!(
         verify_obp_bytes(&stmt, &bad_body),
         Err(VerifyError::SumcheckRoundConsistencyFailed { .. })

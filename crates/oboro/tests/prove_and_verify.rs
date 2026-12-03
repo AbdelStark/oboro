@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 use oboro::core::{sha512, ErrorCode, OboroErrorCode, TranscriptError, WireError, WireLimits};
 use oboro::pcs::UdrError;
 use oboro::ProverError;
@@ -25,7 +27,6 @@ fn fixture(q_open: usize) -> (CertifiedModelArtifact, PublicStatement, PrivateSt
         9, // odd r_rand!
         4, // P = 4 epochs
         q_open,
-        [0x11; 32],
     )
     .unwrap();
 
@@ -44,10 +45,30 @@ fn fixture(q_open: usize) -> (CertifiedModelArtifact, PublicStatement, PrivateSt
     let witness = PrivateStepWitness {
         activations_i16: activations,
         moe_router: None,
-        csprng_seed: [0x22; 32],
     };
 
     (model, stmt, witness)
+}
+
+#[test]
+fn repeated_registration_and_proving_draw_fresh_entropy() {
+    let (model, stmt, witness) = fixture(360);
+    let (_, second_registration, _) = fixture(360);
+    assert_ne!(stmt.model.model_root, second_registration.model.model_root);
+
+    let mut next_epoch = stmt.clone();
+    next_epoch.epoch_index += 1;
+    let first = prove_single_pass(&model, &stmt, &witness).unwrap();
+    let second = prove_single_pass(&model, &next_epoch, &witness).unwrap();
+    assert!(first != second);
+    let witness_root = |bytes| {
+        oboro::ObpProof::from_obp_bytes(bytes, true)
+            .unwrap()
+            .wit_root
+    };
+    assert_ne!(witness_root(&first), witness_root(&second));
+    verify_obp_bytes(&stmt, &first).unwrap();
+    verify_obp_bytes(&next_epoch, &second).unwrap();
 }
 
 #[test]
@@ -213,7 +234,10 @@ fn reduced_query_fixture_requires_explicit_policy_and_authenticates_the_proof() 
     // A changed coefficient tail still opens the authentic cached columns. Their
     // values must disagree with the new model fold at a sampled Circle point.
     let mut bad_model = model;
-    bad_model.coeff_rows[0][stmt.model.cols_k as usize] += oboro::M31::ONE;
+    // Shifting every weight row shifts the fold by one independently of r_j.
+    for row in &mut bad_model.coeff_rows[..stmt.model.rows_j as usize] {
+        row[stmt.model.cols_k as usize] += oboro::M31::ONE;
+    }
     let bad_fold = prove_reduced_queries_for_testing(&bad_model, &stmt, &witness).unwrap();
     assert!(matches!(
         verify_obp_bytes_with_policy(&stmt, &bad_fold, &policy),

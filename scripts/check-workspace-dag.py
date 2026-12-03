@@ -10,12 +10,13 @@ def cargo(*args):
 
 
 expected = {
-    "oboro-core": set(),
-    "oboro-pcs": {"oboro-core"},
+    "oboro-zeroize": set(),
+    "oboro-core": {"oboro-zeroize"},
+    "oboro-pcs": {"oboro-core", "oboro-zeroize"},
     "oboro-ir": {"oboro-core"},
     "oboro-moe": {"oboro-core"},
     "oboro-cuda": {"oboro-core"},
-    "oboro-prover": {"oboro-core", "oboro-pcs", "oboro-ir", "oboro-moe", "oboro-cuda"},
+    "oboro-prover": {"oboro-zeroize", "oboro-core", "oboro-pcs", "oboro-ir", "oboro-moe", "oboro-cuda"},
     "oboro-verifier": {"oboro-core", "oboro-pcs"},
     "oboro": {
         "oboro-core", "oboro-pcs", "oboro-ir", "oboro-moe",
@@ -44,6 +45,6 @@ tree = cargo(
     "--edges", "normal,build", "--prefix", "none", "--format", "{p}",
 )
 actual = {line.split()[0] for line in tree.splitlines()}
-minimal = {"oboro", "oboro-core", "oboro-ir", "oboro-moe", "oboro-pcs", "oboro-verifier"}
+minimal = {"oboro", "oboro-zeroize", "oboro-core", "oboro-ir", "oboro-moe", "oboro-pcs", "oboro-verifier"}
 if actual != minimal:
     sys.exit(f"verifier-only: expected {sorted(minimal)}, found {sorted(actual)}")

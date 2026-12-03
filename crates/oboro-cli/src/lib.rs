@@ -141,7 +141,6 @@ pub fn run_end_to_end_demo(
         17,  // odd r_rand!
         8,   // P = 8 online epochs
         360, // Policy 3 D/3 UDR 360-bit q_open ((127/256)^360 <= 2^-360)
-        [0x42; 32],
     )?;
     let commit_us = t_commit.elapsed().as_micros();
 
@@ -161,7 +160,6 @@ pub fn run_end_to_end_demo(
     let witness = PrivateStepWitness {
         activations_i16: (0..cols_k).map(|k| (k as i16) * 257 - 4_000).collect(),
         moe_router: None,
-        csprng_seed: [0x99; 32],
     };
 
     let t_prove = Instant::now();
@@ -186,7 +184,7 @@ pub fn run_end_to_end_demo(
         commit_us
     );
     println!(
-        "Proof      (.obp): {} bytes (magic OBRO, 1.000x single weight scan, deterministic fixture) in {} us",
+        "Proof      (.obp): {} bytes (magic OBRO, 1.000x single weight scan, single-matrix fixture) in {} us",
         report.proof_bytes, prove_us
     );
     println!(

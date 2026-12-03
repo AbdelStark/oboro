@@ -11,6 +11,7 @@ description = "Single-pass 1.000x M-Cached / B-Sync Oboro prover producing .obm 
 insecure-test-policy = []
 
 [dependencies]
+oboro-zeroize = { workspace = true }
 oboro-core = { workspace = true }
 oboro-pcs = { workspace = true }
 oboro-ir = { workspace = true }

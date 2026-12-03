@@ -68,6 +68,7 @@ jobs:
           toolchain: stable
       - run: cargo build --workspace --release --locked --offline
       - run: cargo test --workspace --release --locked --offline
+      - run: cargo test -p oboro-core --doc --release --features deterministic-test-rng --locked --offline
       - run: cargo doc --workspace --no-deps --locked --offline
         env:
           RUSTDOCFLAGS: "-D warnings"

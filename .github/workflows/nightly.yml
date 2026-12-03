@@ -17,7 +17,12 @@ jobs:
         with:
           toolchain: nightly
           components: miri,rust-src
-      - run: cargo miri test --locked --offline -p oboro-core -p oboro-pcs -p oboro-verifier
+      - name: Check protocol and zeroization code under Miri
+        run: cargo miri test --locked --offline -p oboro-zeroize -p oboro-core -p oboro-pcs -p oboro-verifier -- --skip secret::tests::os_sources_are_independent_and_rekey_at_exactly_16_mib
+      - name: Exercise the OS entropy device under Miri
+        env:
+          MIRIFLAGS: -Zmiri-disable-isolation
+        run: cargo miri test --locked --offline -p oboro-core --lib secret::tests::os_sources_are_independent_and_rekey_at_exactly_16_mib -- --exact
 
   coverage:
     runs-on: ubuntu-latest

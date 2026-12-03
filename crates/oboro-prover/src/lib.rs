@@ -5,13 +5,18 @@
 #![forbid(unsafe_code)]
 
 use core::fmt;
+use oboro_core::secret::{
+    sample_uniform_ext, sample_uniform_m31, EntropyError, EntropySource, OsCsprng,
+};
 use oboro_core::{ErrorCode, OboroErrorCode};
 
 mod epoch;
+mod zeroize;
 pub use epoch::EpochError;
+use zeroize::SecretVec;
 
 use oboro_core::{
-    ArithmeticProfile, ChallengePhase, Ext12M31, ObroHeader, QromWorldBBudget, RegimeFlags, Sha512,
+    ArithmeticProfile, ChallengePhase, Ext12M31, ObroHeader, QromWorldBBudget, RegimeFlags,
     TranscriptError, WireLimits, M31, WIRE_HEADER_LEN, WORLD_B_C_LIFT,
 };
 use oboro_cuda::{CpuReferenceGpuBackend, CudaError, GpuKernelBackend};
@@ -33,6 +38,7 @@ use oboro_pcs::{
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum ProverError {
+    EntropyFailure(EntropyError),
     Transcript(TranscriptError),
     Udr(UdrError),
     Tail(TailError),
@@ -49,6 +55,7 @@ pub enum ProverError {
 impl fmt::Display for ProverError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::EntropyFailure(e) => write!(f, "prover entropy error: {e}"),
             Self::Udr(e) => write!(f, "PCS UDR soundness error: {e}"),
             Self::Transcript(e) => write!(f, "transcript error: {e}"),
             Self::Tail(e) => write!(f, "Circle tail error: {e}"),
@@ -67,6 +74,7 @@ impl fmt::Display for ProverError {
 impl std::error::Error for ProverError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         Some(match self {
+            Self::EntropyFailure(e) => e,
             Self::Transcript(e) => e,
             Self::Udr(e) => e,
             Self::Tail(e) => e,
@@ -85,6 +93,7 @@ impl std::error::Error for ProverError {
 impl OboroErrorCode for ProverError {
     fn code(&self) -> ErrorCode {
         match self {
+            Self::EntropyFailure(e) => e.code(),
             Self::Transcript(e) => e.code(),
             Self::Udr(e) => e.code(),
             Self::Tail(e) => e.code(),
@@ -97,6 +106,12 @@ impl OboroErrorCode for ProverError {
             Self::Epoch(e) => e.code(),
             Self::InvalidGeometry { .. } => ErrorCode::PRVR_003,
         }
+    }
+}
+
+impl From<EntropyError> for ProverError {
+    fn from(error: EntropyError) -> Self {
+        Self::EntropyFailure(error)
     }
 }
 
@@ -180,46 +195,20 @@ pub struct MoeStepWitness {
 pub struct PrivateStepWitness {
     pub activations_i16: Vec<i16>,
     pub moe_router: Option<MoeStepWitness>,
-    pub csprng_seed: [u8; 32],
 }
 
-/// Deterministic `SHA-512` stream PRNG for reproducible tests and salt/mask generation from a 32-byte seed.
-struct DeterministicCsprng {
-    seed: [u8; 32],
-    counter: u64,
-}
-
-impl DeterministicCsprng {
-    const fn new(seed: [u8; 32], domain: u64) -> Self {
-        Self {
-            seed,
-            counter: domain << 48,
-        }
+/// A contiguous draw assigns a fresh 64-byte salt to every leaf.
+fn sample_leaf_salts(
+    rng: &mut impl EntropySource,
+    leaves: usize,
+) -> Result<Vec<[u8; LEAF_SALT_BYTES]>, EntropyError> {
+    let mut salts = vec![[0; LEAF_SALT_BYTES]; leaves];
+    let bytes = salts.as_flattened_mut();
+    if let Err(error) = rng.fill_bytes(bytes) {
+        oboro_zeroize::zeroize_bytes(bytes);
+        return Err(error);
     }
-
-    fn next_salt64(&mut self) -> [u8; LEAF_SALT_BYTES] {
-        let mut h = Sha512::new();
-        h.update(b"OBORO-CSPRNG-64:");
-        h.update(&self.seed);
-        h.update(&self.counter.to_le_bytes());
-        self.counter += 1;
-        h.finalize()
-    }
-
-    fn next_m31(&mut self) -> M31 {
-        let block = self.next_salt64();
-        let mut raw = [0u8; 8];
-        raw.copy_from_slice(&block[0..8]);
-        M31::from_u64(u64::from_le_bytes(raw))
-    }
-
-    fn next_ext12(&mut self) -> Ext12M31 {
-        let mut limbs = [M31::ZERO; 12];
-        for slot in &mut limbs {
-            *slot = self.next_m31();
-        }
-        Ext12M31::from_m31_limbs(limbs)
-    }
+    Ok(salts)
 }
 
 fn validate_single_matrix_mode(
@@ -236,6 +225,7 @@ fn validate_single_matrix_mode(
 }
 
 /// Certifies persistent quantized `s8` weights once offline (`OBRM` `.obm` + `M-Cached` host L0 codeword).
+/// Each registration draws fresh OS entropy for its mask rows, odd tails, and leaf salts.
 #[allow(clippy::too_many_arguments)]
 pub fn commit_model_cached(
     profile: ArithmeticProfile,
@@ -248,8 +238,8 @@ pub fn commit_model_cached(
     r_rand: usize,
     epochs_p: usize,
     q_open: usize,
-    seed: [u8; 32],
 ) -> Result<CertifiedModelArtifact, ProverError> {
+    let weights_s8 = SecretVec::new(weights_s8);
     validate_single_matrix_mode(profile, flags)?;
     if !rows_j.is_power_of_two() || !cols_k.is_power_of_two() {
         return Err(ProverError::InvalidGeometry {
@@ -269,33 +259,30 @@ pub fn commit_model_cached(
     let domain = CirclePoint::standard_coset_domain(log_domain)?;
     let total_rows = rows_j + 12 * (1 + epochs_p);
 
-    let mut rng = DeterministicCsprng::new(seed, 1);
-    let mut coeff_rows = Vec::with_capacity(total_rows);
+    let mut rng = OsCsprng::new()?;
+    let mut coeff_rows = SecretVec::rows(vec![vec![M31::ZERO; c_len]; total_rows]);
 
     // 1. Systematic message rows [0..cols_k) + odd Circle randomizer tail [cols_k..cols_k + r_rand).
-    for j in 0..rows_j {
-        let mut row = vec![M31::ZERO; c_len];
+    for (j, row) in coeff_rows[..rows_j].iter_mut().enumerate() {
         for k in 0..cols_k {
             row[k] = M31::from_i64(i64::from(weights_s8[j * cols_k + k]));
         }
         for slot in &mut row[cols_k..cols_k + r_rand] {
-            *slot = rng.next_m31();
+            *slot = sample_uniform_m31(&mut rng)?;
         }
-        coeff_rows.push(row);
     }
 
     // 2. Multi-epoch `(1 + P) * 12` randomizer mask rows (`c_W` for registration + each online epoch).
-    for _ in 0..(12 * (1 + epochs_p)) {
-        let mut mask_row = vec![M31::ZERO; c_len];
+    for mask_row in &mut coeff_rows[rows_j..] {
         for slot in &mut mask_row[..cols_k + r_rand] {
-            *slot = rng.next_m31();
+            *slot = sample_uniform_m31(&mut rng)?;
         }
-        coeff_rows.push(mask_row);
     }
 
     // 3. Evaluate L0 codeword columns on Circle domain and build 64B-salted SHA-512 Merkle tree.
-    let codeword_columns = encode_rows_to_columns(&coeff_rows, log_cols_c, &domain);
-    let salts: Vec<[u8; LEAF_SALT_BYTES]> = (0..domain.len()).map(|_| rng.next_salt64()).collect();
+    let codeword_columns =
+        SecretVec::rows(encode_rows_to_columns(&coeff_rows, log_cols_c, &domain));
+    let salts = sample_leaf_salts(&mut rng, domain.len())?;
     let merkle_tree = SaltedMerkleTree512::build(MODEL_MERKLE_SOURCE_ID, &codeword_columns, salts)
         .map_err(ProverError::Merkle)?;
 
@@ -314,15 +301,16 @@ pub fn commit_model_cached(
 
     Ok(CertifiedModelArtifact {
         certificate,
-        weights_s8,
-        coeff_rows,
-        codeword_columns,
+        weights_s8: weights_s8.into_vec(),
+        coeff_rows: coeff_rows.into_vec(),
+        codeword_columns: codeword_columns.into_vec(),
         merkle_tree,
     })
 }
 
 /// Proves one dense, cached Exact-CQIS linear contraction and enforces the concrete
 /// World B and Policy 3 soundness budgets before scanning the model weights.
+/// Every invocation samples fresh masks and salts from an OS-seeded generator.
 pub fn prove_single_pass(
     model: &CertifiedModelArtifact,
     stmt: &PublicStatement,
@@ -406,8 +394,8 @@ fn prove_with_opening_budget(
     validate_circle_randomizer_tail(cols_k, r_rand, log_cols_c)?;
 
     // 1. Decompose activations into narrow integer-pinned digits & quotients (`R1` `+p` guard).
-    let mut d0_coeff = vec![M31::ZERO; c_len];
-    let mut d1_coeff = vec![M31::ZERO; c_len];
+    let mut d0_coeff = SecretVec::new(vec![M31::ZERO; c_len]);
+    let mut d1_coeff = SecretVec::new(vec![M31::ZERO; c_len]);
     for (k, &x_i16) in witness.activations_i16.iter().enumerate() {
         let (d0, q0) = decompose_signed_digits_narrow(x_i16);
         verify_narrow_digit_pair(M31::from_i64(i64::from(x_i16)), d0, q0)?;
@@ -415,18 +403,18 @@ fn prove_with_opening_budget(
         d1_coeff[k] = M31::from_i64(q0);
     }
 
-    let mut rng = DeterministicCsprng::new(witness.csprng_seed, 2);
+    let mut rng = OsCsprng::new()?;
     for k in cols_k..cols_k + r_rand {
-        d0_coeff[k] = rng.next_m31();
-        d1_coeff[k] = rng.next_m31();
+        d0_coeff[k] = sample_uniform_m31(&mut rng)?;
+        d1_coeff[k] = sample_uniform_m31(&mut rng)?;
     }
 
     // 2. Sample `PSC(Y)` endpoint mask polynomials `c_d0`, `c_d1`, zero-sum `Stele-U(X)` + `PSC(Y)`,
     //    and subspace-matched OOD mask `R_ood`, registering every mask in `MaskLedger`.
     let mut ledger = MaskLedger::new(u64::from(stmt.epoch_index));
 
-    let c_d0 = sample_ext12_coeff_row(&mut rng, c_len, cols_k + r_rand);
-    let c_d1 = sample_ext12_coeff_row(&mut rng, c_len, cols_k + r_rand);
+    let c_d0 = sample_ext12_coeff_row(&mut rng, c_len, cols_k + r_rand)?;
+    let c_d1 = sample_ext12_coeff_row(&mut rng, c_len, cols_k + r_rand)?;
     let slot_cd0 = ledger.register_slot(c_d0[0]);
     let slot_cd1 = ledger.register_slot(c_d1[0]);
 
@@ -438,11 +426,13 @@ fn prove_with_opening_budget(
     let slot_ood = ledger.register_slot(r_ood_row[0]);
 
     let epoch_mask_offset = rows_j + 12 * (1 + stmt.epoch_index as usize);
-    let c_w = extract_ext12_coeff_row(&model.coeff_rows[epoch_mask_offset..epoch_mask_offset + 12]);
+    let c_w = SecretVec::new(extract_ext12_coeff_row(
+        &model.coeff_rows[epoch_mask_offset..epoch_mask_offset + 12],
+    ));
     let slot_cw = ledger.register_slot(c_w[0]);
 
     // Build 50-row witness matrix and commit with 64B leaf salts (`SaltedMerkleTree512`).
-    let mut wit_rows = Vec::with_capacity(WITNESS_COMMITTED_ROWS);
+    let mut wit_rows = SecretVec::rows(Vec::with_capacity(WITNESS_COMMITTED_ROWS));
     wit_rows.push(d0_coeff.clone());
     wit_rows.push(d1_coeff.clone());
     append_ext12_as_12_m31_rows(&mut wit_rows, &c_d0);
@@ -452,9 +442,9 @@ fn prove_with_opening_budget(
     debug_assert_eq!(wit_rows.len(), WITNESS_COMMITTED_ROWS);
 
     let domain = CirclePoint::standard_coset_domain(log_domain)?;
-    let wit_codeword_cols = encode_rows_to_columns(&wit_rows, log_cols_c, &domain);
-    let wit_salts: Vec<[u8; LEAF_SALT_BYTES]> =
-        (0..domain.len()).map(|_| rng.next_salt64()).collect();
+    let wit_codeword_cols = SecretVec::rows(encode_rows_to_columns(&wit_rows, log_cols_c, &domain));
+    drop(wit_rows);
+    let wit_salts = sample_leaf_salts(&mut rng, domain.len())?;
     let wit_tree =
         SaltedMerkleTree512::build(WITNESS_MERKLE_SOURCE_ID, &wit_codeword_cols, wit_salts)
             .map_err(ProverError::Merkle)?;
@@ -477,10 +467,11 @@ fn prove_with_opening_budget(
     // 3. SINGLE-PASS `1.000x` Tensor-Core Split-Accumulator Weight Scan (`oboro-cuda`)!
     // Contracts `eq(r_j, .)` against `model.weights_s8` in ONE pass over systematic weights.
     let gpu = CpuReferenceGpuBackend;
-    let w_fold_msg = gpu.tensor_core_split_gemv_ext12(&eq_rj, &model.weights_s8, cols_k)?;
+    let w_fold_msg =
+        SecretVec::new(gpu.tensor_core_split_gemv_ext12(&eq_rj, &model.weights_s8, cols_k)?);
 
     // Also fold the small `r_rand` Circle randomizer tail across `rows_j` so `u1_model` matches on all `N_0` cols.
-    let mut w_fold_full = vec![Ext12M31::ZERO; c_len];
+    let mut w_fold_full = SecretVec::new(vec![Ext12M31::ZERO; c_len]);
     w_fold_full[..cols_k].copy_from_slice(&w_fold_msg);
     for (k, slot) in w_fold_full.iter_mut().enumerate().skip(cols_k).take(r_rand) {
         let mut acc = Ext12M31::ZERO;
@@ -506,10 +497,12 @@ fn prove_with_opening_budget(
     let r_claim_comb = r_y0 + beta * r_y1;
 
     // Fold activations in SRAM: A_RLC[k] = d_0[k] + beta * d_1[k].
-    let mut a_cur: Vec<Ext12M31> = (0..cols_k)
-        .map(|k| Ext12M31::from_m31(d0_coeff[k]) + beta.scale_m31(d1_coeff[k]))
-        .collect();
-    let mut w_cur = w_fold_msg.clone();
+    let mut a_cur = SecretVec::new(
+        (0..cols_k)
+            .map(|k| Ext12M31::from_m31(d0_coeff[k]) + beta.scale_m31(d1_coeff[k]))
+            .collect(),
+    );
+    let mut w_cur = w_fold_msg;
 
     // Consume `Stele-U` obligation once in `MaskLedger`.
     let _ = ledger.consume_once(slot_stele_u, u64::from(stmt.epoch_index))?;
@@ -545,7 +538,7 @@ fn prove_with_opening_budget(
         }
         let claim_mask_step = r_claim_comb * prod_prev_rk;
 
-        let u_poly = stele_u.round_univariate(round_idx, &r_k);
+        let u_poly = SecretVec::new(stele_u.round_univariate(round_idx, &r_k));
         let u0 = eval_poly(&u_poly, Ext12M31::ZERO);
         let u1_eval = eval_poly(&u_poly, Ext12M31::ONE) + claim_mask_step;
         let u2 =
@@ -567,8 +560,8 @@ fn prove_with_opening_budget(
             next_a.push(a_cur[2 * i] * one_minus + a_cur[2 * i + 1] * r_round);
             next_w.push(w_cur[2 * i] * one_minus + w_cur[2 * i + 1] * r_round);
         }
-        a_cur = next_a;
-        w_cur = next_w;
+        a_cur = SecretVec::new(next_a);
+        w_cur = SecretVec::new(next_w);
     }
 
     let a_at_rk = a_cur[0];
@@ -623,6 +616,7 @@ fn prove_with_opening_budget(
 
     let u1_barrier = hash_u1_rows(&u1_d0, &u1_d1, &u1_model, &u1_u);
     tr.absorb_pcs_level_root(0, b"u1_pcs_barrier", &u1_barrier)?;
+    drop((stele_u, c_d0, c_d1, c_w, u_row, r_ood_row));
 
     let query_indices = tr.squeeze_query_indices(
         0,
@@ -672,29 +666,29 @@ fn eval_poly(coeffs: &[Ext12M31], x: Ext12M31) -> Ext12M31 {
 }
 
 fn sample_ext12_coeff_row(
-    rng: &mut DeterministicCsprng,
+    rng: &mut impl EntropySource,
     c_len: usize,
     active_cols: usize,
-) -> Vec<Ext12M31> {
-    let mut row = vec![Ext12M31::ZERO; c_len];
+) -> Result<SecretVec<Ext12M31>, EntropyError> {
+    let mut row = SecretVec::new(vec![Ext12M31::ZERO; c_len]);
     for slot in &mut row[..active_cols] {
-        *slot = rng.next_ext12();
+        *slot = sample_uniform_ext(rng)?;
     }
-    row
+    Ok(row)
 }
 
 fn sample_zero_sum_stele_u_row(
-    rng: &mut DeterministicCsprng,
+    rng: &mut impl EntropySource,
     log_k: usize,
     c_len: usize,
     cols_k: usize,
     r_rand: usize,
-) -> Result<(SteleUMask, Vec<Ext12M31>), MaskLedgerError> {
-    let mut round_polys = Vec::with_capacity(log_k);
+) -> Result<(SteleUMask, SecretVec<Ext12M31>), ProverError> {
+    let mut round_polys = SecretVec::rows(Vec::with_capacity(log_k));
     let mut running_sum = Ext12M31::ZERO;
     for round in 0..log_k {
-        let w1 = rng.next_ext12();
-        let w2 = rng.next_ext12();
+        let w1 = sample_uniform_ext(rng)?;
+        let w2 = sample_uniform_ext(rng)?;
         if round + 1 < log_k {
             // w0 = 0; w(0) + w(1) = w1 + w2.
             running_sum += w1 + w2;
@@ -710,23 +704,23 @@ fn sample_zero_sum_stele_u_row(
             round_polys.push(vec![w0, w1, w2]);
         }
     }
-    let stele_u = SteleUMask::new_checked(round_polys.clone())?;
+    let stele_u = SteleUMask::new_checked(round_polys.into_vec())?;
     debug_assert_eq!(stele_u.total_hypercube_sum(), Ext12M31::ZERO);
 
-    let mut row = vec![Ext12M31::ZERO; c_len];
-    for (l, poly) in round_polys.iter().enumerate() {
+    let mut row = SecretVec::new(vec![Ext12M31::ZERO; c_len]);
+    for (l, poly) in stele_u.round_polys.iter().enumerate() {
         row[3 * l] = poly[0];
         row[3 * l + 1] = poly[1];
         row[3 * l + 2] = poly[2];
     }
-    row[3 * log_k] = rng.next_ext12(); // u_{Y, 1}
-    row[3 * log_k + 1] = rng.next_ext12(); // u_{Y, 2}
-    row[3 * log_k + 2] = rng.next_ext12(); // r_y0 digit-claim mask
-    row[3 * log_k + 3] = rng.next_ext12(); // r_y1 digit-claim mask
+    row[3 * log_k] = sample_uniform_ext(rng)?; // u_{Y, 1}
+    row[3 * log_k + 1] = sample_uniform_ext(rng)?; // u_{Y, 2}
+    row[3 * log_k + 2] = sample_uniform_ext(rng)?; // r_y0 digit-claim mask
+    row[3 * log_k + 3] = sample_uniform_ext(rng)?; // r_y1 digit-claim mask
 
     // Odd Circle randomizer tail in [cols_k..cols_k + r_rand).
     for slot in &mut row[cols_k..cols_k + r_rand] {
-        *slot = rng.next_ext12();
+        *slot = sample_uniform_ext(rng)?;
     }
     Ok((stele_u, row))
 }
@@ -827,6 +821,26 @@ fn checked_obp_payload_len(
 mod tests {
     use super::*;
 
+    #[cfg(not(unix))]
+    #[test]
+    fn registration_fails_closed_without_a_supported_os_entropy_source() {
+        let error = commit_model_cached(
+            ArithmeticProfile::ExactCqis12M31WorldB,
+            RegimeFlags::default_zk_cached(),
+            vec![0; 16],
+            1,
+            16,
+            5,
+            2,
+            1,
+            1,
+            360,
+        )
+        .unwrap_err();
+        assert_eq!(error.code(), ErrorCode::PRVR_001);
+        assert!(matches!(error, ProverError::EntropyFailure(_)));
+    }
+
     #[test]
     fn commitment_rejects_geometry_that_cannot_round_trip() {
         let limits = WireLimits::default();
@@ -873,7 +887,6 @@ mod tests {
                 1,
                 epochs,
                 queries,
-                [0; 32],
             );
             assert!(
                 matches!(result, Err(ProverError::InvalidGeometry { reason: got }) if got == reason)
