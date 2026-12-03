@@ -148,11 +148,11 @@ pub enum IoCommitmentMode {
         checked_positions: Vec<u32>,
         output_rule: CheckedOutputRule,
     },
-    /// P-ZK: Zero plaintext token IDs on the wire. Binds an external salted commitment root
-    /// (shared between client/escrow and prover) into wit_root and proves consistency inside
-    /// Phase-1 witness circuits (`TV = 0`).
+    /// P-ZK: Zero plaintext token IDs on the wire. Reuses canonical `IoCommitmentV1` from RFC-0004
+    /// (`SHA-512("OBORO-PZK-IO-V1:" || session_id || b_u16_le || padded_t_act_u32_le || salt_io[64] || tokens)`)
+    /// bound into `wit_root` and proved inside Phase-1 witness circuits (`TV = 0`).
     PrivateZk {
-        client_io_commitment: [u8; 64], // SHA-512("OBORO-IO-PZK-V1:" || salt64 || tokens || rule)
+        client_io_commitment: [u8; 64], // canonical OBORO-PZK-IO-V1 digest (RFC-0004)
         padded_t_new_bucket: u32,       // public power-of-two padded length bucket only
         padded_t_ctx_bucket: u32,
         output_rule_tag: u8,            // 0x01 greedy, 0x02 canonical inverse-CDF
@@ -161,7 +161,7 @@ pub enum IoCommitmentMode {
 ```
 
 - Under `P-Pub`, the verifier independently recomputes `public_io_digest` from the declared prompt/output token arrays and checks `output_tokens[m]` against the verified `G/argmax` (or canonical inverse-CDF) circuit claim.
-- Under `P-ZK`, the `.obp` file contains zero token IDs and zero unpadded sequence lengths; the verifier checks only that `wit_root` algebraically proves consistency with `client_io_commitment` and the padded bucket dimensions (`TV = 0`), while the client independently verifies `SHA-512("OBORO-IO-PZK-V1:" || salt64 || prompt || completion || rule) == client_io_commitment` out-of-band.
+- Under `P-ZK`, the `.obp` file contains zero token IDs and zero unpadded sequence lengths; the verifier checks only that `wit_root` algebraically proves consistency with `client_io_commitment` and the padded bucket dimensions (`TV = 0`), while the client independently verifies `SHA-512("OBORO-PZK-IO-V1:" || session_id || b_u16_le || padded_t_act_u32_le || salt_io_b || tokens) == client_io_commitment` out-of-band (matching [RFC-0004](./RFC-0004-mask-ledger-and-zero-materialization-zk.md)).
 
 ## Alternatives Considered
 
