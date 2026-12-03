@@ -97,7 +97,7 @@ pub struct PublicStatement {
     pub t_ctx: u32,
     /// Number of checked positions per request.
     pub t_chk: u32,
-    /// Declared GR-4 numerator, re-derived by the verifier.
+    /// Declared GR-4 numerator. Full-model verification requires an independent compiled round ledger.
     pub world_b_numerator: u64,
     /// Digest of the verifier-visible model manifest.
     pub model_manifest_digest: [u8; 64],

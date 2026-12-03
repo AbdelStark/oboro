@@ -1,6 +1,9 @@
 //! Linear, non-`Clone` `SHA-512` Fiat-Shamir transcript (`Transcript512`) and
 //! `GR-4` World B (`Q_RO = 2^100`, `Q_sess = 2^20`, `C_lift = 8`, `k = 0` Zero-PoW) accounting.
 
+mod ledger;
+pub use ledger::{RoundFamily, RoundNumeratorLedger};
+
 use core::fmt;
 
 use crate::field::{Ext12M31, ExtensionField, M31, M31_PRIME};
@@ -84,6 +87,7 @@ pub enum TranscriptError {
         domain_size: usize,
     },
     SamplingExhausted,
+    RoundNumeratorOverflow,
     WorldBBudgetExceeded {
         total_numerator: u64,
         max_allowed: u64,
@@ -145,6 +149,7 @@ impl fmt::Display for TranscriptError {
                 write!(f, "PCS domain size {domain_size} must be a power of two")
             }
             Self::SamplingExhausted => write!(f, "transcript sampling capacity exhausted"),
+            Self::RoundNumeratorOverflow => f.write_str("GR-4 round numerator exceeds u64"),
             Self::WorldBBudgetExceeded {
                 total_numerator,
                 max_allowed,

@@ -35,7 +35,7 @@ pub struct QM31 { pub c0: CM31, pub c1: CM31 }     // [v0.1.0] CM31[u]/(u^2 - (2
 pub struct Ext12M31(pub [QM31; 3]);                // [v0.1.0] QM31[w]/(w^3 - u), K2xT3
 pub struct GaussianW6 { pub re: [M31; 6], pub im: [M31; 6] } // [v0.1.0] w^6 = 2+i
 
-/// Degree-16 Toom-4 fallback extension QM31[z]/(z^4 - u) (134-bit QROM trace distance).
+/// Degree-16 Toom-4 extension QM31[z]/(z^4 - u) for profile 0x02.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub struct Ext16M31(pub [QM31; 4]);                // [v0.2] RFC-0002
 

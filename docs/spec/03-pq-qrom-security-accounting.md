@@ -29,7 +29,11 @@ With non-lookup sumcheck, RLC, and PCS rounds consuming $N_{\text{other}} = 107{
 
 The implementation compares the conservative probability bound directly with the binary64 representation of $2^{-128}$ (`0x37f0000000000000`). The independent PCS limit $2^{-360}$ is `0x2970000000000000`. Both values are exact. A logarithm supplies the human-readable bit estimate.
 
-For conservative trace-distance QROM accounting without RBR state-function assumptions (`OBRO` profile `0x02`), `16-M31 Toom-4` ($|K_{16}| = p^{16} \approx 2^{496}$) satisfies $C_{\text{lift}} Q_{\text{RO}} \sqrt{n / p^{16}} \le 2^{-128}$ (`137 bits` single-session, `134 bits` multi-session World B with $\varepsilon_{\text{PCS}} \le 2^{-360}$; dual-extension `E_B` `12-M31 + 16-M31` achieves `131 bits`).
+For the proposed `16-M31` trace-distance profile (`0x02`), the single-session algebraic error bound is $\delta_{\mathrm{alg}} = C_{\text{lift}} Q_{\text{RO}} \sqrt{n / p^{16}}$. At $n = 2^{20}$ and $Q_{\text{RO}} = 2^{100}$, the corresponding security estimate is
+
+$$-\log_2 \delta_{\mathrm{alg}} = 8\log_2(2^{31}-1) - 110 - \log_2 C_{\text{lift}}.$$
+
+At $C_{\text{lift}} = 1$ this gives $137.9999999946\ldots$ bits (floor `137`). At $C_{\text{lift}} = 8$ it gives $134.9999999946\ldots$ bits (floor `134`). Both values cover the algebraic term in one session. The World B RBR inequality above accounts for adaptive sessions and PCS error under RBR assumptions. A trace-distance bound for profile `0x02` still needs to specify how $Q_{\text{sess}} = 2^{20}$ and $\varepsilon_{\text{PCS}} \le 2^{-360}$ compose with $\delta_{\mathrm{alg}}$. Until that bound is available, the planner cannot validate automatic promotion to `0x02` for World B.
 
 ## 2. Four-regime lookup-splitting theorem and `Q49-1r` Zero-PoW (`k = 0`) budget
 
@@ -55,6 +59,8 @@ Under `Q49-1r` (`RFC-0026 A29`), committing all sub-check multiplicity columns `
 | `+` `Joint ClaimBatch + Digit-RLC` + broadcast `RoPE` (gross / net of `-27,630` eliminated rounds) | `347,463` (`319,833` net) / `429,382` (`409,679` net) | `-172,728` / `-90,809` gross | `128.57 bits` / `128.27 bits` |
 | `+` `Regime B-Sync` $B = 64$ multi-request lockstep batch (shared cross-request challenges) | `354,339` / `436,258` | `-165,852` / `-83,933` | `128.54 bits` / `128.24 bits` |
 | `Llama 4 Maverick 17B-128E (400.71B)` (`48L`, $4 \times 2^{16}$ Vocab `LogUp*` + `24` MoE deg-`127` `LogUp*` `+3,048` + `iRoPE`/`NoPE` tiles, $B \le 64$) | `468,910` (2-inst conservative cap) | `-51,281` (`90.14%` used) | `128.15 bits` (`>= 128b`, `k = 0`) |
+
+These totals are reference checkpoints. Section 0 binds a declared total and an IR digest. It does not encode the lookup grouping or identify a trusted round schedule by itself. For example, the shared and two-instance vocabulary configurations both specify `T = 16,384` and give different totals. A full-model verifier must resolve the digest to an independently trusted compiled round sequence to reproduce the ledger. The two-instance net figure also needs reconciliation. Subtracting the stated 27,630 from 429,382 gives 401,752. Until the round sequence is available, the table cannot settle the intended savings.
 
 *(Negative control: running $B = 64$ with un-shared independent per-request lookup challenges inflates $N_{\text{tot}}$ to `22,186,368 > 520,191`, failing Zero-PoW World B; shared post-commit cross-request randomness in `B-Sync` is mandatory.)*
 
@@ -97,7 +103,7 @@ In accordance with Oboro's evidence policy (`derived` vs `mechanized theorem`), 
 
 | Obligation ID | Mathematical statement | Current evidence status | Target formalization |
 | :--- | :--- | :--- | :--- |
-| `FO-QROM-1` | Multi-session adaptive QROM RBR state-restoration constant $C_{\text{lift}} = 8$ for `Transcript512` + `SaltedMerkleTree512` (`CMS19` lifting) | `derived / open_formal_obligation` (mitigated in profile `0x02` by `16-M31` `134b` trace-distance) | Lean 4 / EasyCrypt QROM library |
+| `FO-QROM-1` | Multi-session adaptive QROM RBR state-restoration constant $C_{\text{lift}} = 8$ for `Transcript512` + `SaltedMerkleTree512` (`CMS19` lifting) | `derived / open_formal_obligation` (profile `0x02` also requires the trace-distance composition bound in §1.2) | Lean 4 / EasyCrypt QROM library |
 | `FO-QROM-2` | `Q49-1r` pre-committed `mu_stack` + `SelectedProduct` fraction-tree RBR state-function soundness over `12-M31` | `derived` + `finite-check` ($\mathbb{F}_5, \mathbb{F}_7, \mathbb{F}_{11}$ exact boundary sweep) / `open_formal_obligation` | Lean 4 RBR state-function proof |
 | `FO-PCS-3` | Stereographic codimension-1 GRS distance $D_{\min} = N - C$ and `Policy 3 D/3` UDR correlated agreement on Circle-Ligerito | `derived` + `finite-check` (`Suite 3 v15`) | Lean 4 algebraic coding formalization |
 | `FO-ZK-4` | Multi-epoch `MaskLedger` + coupled `u_1 + PSC` + odd-tail `M_0^{reg}` simulator equivalence (`TV = 0`) | `derived` + `finite-check` ($5^{11} = 48{,}828{,}125$ coupled tapes, `26,316` `Q16` subsets) | Lean 4 statistical simulator proof |

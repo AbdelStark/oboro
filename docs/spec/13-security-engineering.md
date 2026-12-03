@@ -216,7 +216,7 @@ In `v0.1.0`, `Transcript512` tracks only a single boolean `pcs_root_absorbed` th
 
 ### 6.2 Fail-closed `>= 128.0`-bit PQ-QROM verifier default
 
-`verify_obp_bytes` MUST reject any proof whose evaluated World B PQ-QROM security (`QromWorldBBudget::evaluate_zero_pow_with_pcs` or `16-M31` trace-distance bound) falls below `128.0` bits:
+`verify_obp_bytes` MUST reject any proof whose World B bound falls below `128.0` bits. It must also reject profile `0x02` while its trace-distance composition bound remains open. See [spec03 §1.2](03-pq-qrom-security-accounting.md#12-world-b-rbr-master-bound-and-the-520191-numerator-cap-12-m31).
 
 ```rust
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -298,7 +298,7 @@ In strict adherence to Oboro's epistemic boundary (`derived` vs `mechanized theo
 
 | Obligation ID | Mathematical statement | Current status | Runtime engineering mitigation | Mechanization target & artifact |
 | :--- | :--- | :--- | :--- | :--- |
-| `FO-QROM-1` | Multi-session adaptive QROM RBR lifting constant $C_{\text{lift}} = 8$ (`CMS19` on `Transcript512` + `SaltedMerkleTree512`) | `derived / open_formal_obligation` | Profile `0x02` (`16-M31 Toom-4`) gives `134b` trace-distance QROM without RBR lifting; `oboro-ir` auto-escalates `0x01 -> 0x02` if `C_lift > 8` or `N_tot > 520,191` (`RISK-1`) | `v1.0`+ Lean 4 / EasyCrypt proof in `formal/qrom/` |
+| `FO-QROM-1` | Multi-session adaptive QROM RBR lifting constant $C_{\text{lift}} = 8$ (`CMS19` on `Transcript512` + `SaltedMerkleTree512`) | `derived / open_formal_obligation` | Validate the `12-M31` budget for the stated lift constant. Enabling the `RISK-1` fallback to `0x02` requires the trace-distance composition bound in [spec03 §1.2](03-pq-qrom-security-accounting.md#12-world-b-rbr-master-bound-and-the-520191-numerator-cap-12-m31). | `v1.0`+ Lean 4 / EasyCrypt proof in `formal/qrom/` |
 | `FO-QROM-2` | `Q49-1r` pre-committed `mu_stack` + `SelectedProduct` fraction-tree RBR state-function soundness over `12-M31` | `derived + finite-check` ($\mathbb{F}_5, \mathbb{F}_7, \mathbb{F}_{11}$) | Enforced `Phase2LookupRootsBound` barrier in `Transcript512` + `NC-1342` dual-endpoint checks (`nc14`) | `v1.0`+ Lean 4 RBR state-function theorem |
 | `FO-PCS-3` | Stereographic codimension-1 GRS distance $D_{\min} = N - C$ and unconditional `Policy 3 D/3` UDR correlated agreement | `derived + finite-check` (`Suite 3 v15`) | Strict `Policy 3 D/3` scheduler (`UdrError` rejects Johnson/capacity MCA); `eps_PCS <= 2^-360` | `v1.0`+ Lean 4 algebraic coding proof |
 | `FO-ZK-4` | Multi-epoch `MaskLedger` + coupled `u_1 + PSC` + odd-tail `M_0^{reg}` statistical simulator (`TV = 0`) | `derived + finite-check` ($5^{11}$ tapes, `26,316` `Q16` subsets) | Fail-closed `MaskLedger` (`G1..G4`), odd `r_rand` check, `EpochStore`, and `nc4`/`nc5`/`nc16` | `v1.0`+ Lean 4 statistical simulator equivalence |

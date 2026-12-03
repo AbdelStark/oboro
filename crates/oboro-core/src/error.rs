@@ -264,7 +264,9 @@ impl OboroErrorCode for TranscriptError {
                 ErrorCode::TRAN_007
             }
             Self::SamplingExhausted => ErrorCode::TRAN_008,
-            Self::InvalidPcsError { .. } | Self::InvalidLiftFactor { .. } => ErrorCode::TRAN_009,
+            Self::InvalidPcsError { .. }
+            | Self::InvalidLiftFactor { .. }
+            | Self::RoundNumeratorOverflow => ErrorCode::TRAN_009,
             Self::UnknownArithmeticProfile { .. } => ErrorCode::WIRE_004,
             Self::UnknownRegimeFlags { .. } => ErrorCode::WIRE_005,
         }

@@ -100,7 +100,7 @@ pub trait ObservabilitySink: Send + Sync {
 }
 ```
 
-The snapshot exposes the canonical session ID in hex, the eight-byte model-root prefix, profile, flags, batch size, epoch index, remaining window, declared proof length and GR-4 numerator. World B profiles also expose the remaining numerator budget. The 16-M31 trace-distance profile uses its own budget. Stage durations, HBM and DMA measurements return `None` for this statement-derived snapshot. The API accepts registered error codes and a closed set of epoch backends.
+The snapshot exposes the canonical session ID in hex, the eight-byte model-root prefix, profile, flags, batch size, epoch index, remaining window, declared proof length and GR-4 numerator. World B profiles also expose the remaining numerator budget. The snapshot omits the World B numerator budget for the 16-M31 trace-distance profile. Its composition bound is open in [spec03 §1.2](../spec/03-pq-qrom-security-accounting.md#12-world-b-rbr-master-bound-and-the-520191-numerator-cap-12-m31). Stage durations, HBM and DMA measurements return `None` for this statement-derived snapshot. The API accepts registered error codes and a closed set of epoch backends.
 
 **Strict `TV = 0` telemetry prohibition table**:
 

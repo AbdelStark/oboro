@@ -45,7 +45,7 @@ Irreducibility of $w^3 - u$ and $z^4 - u$ over `QM31` follows unconditionally fr
 | `OM31` ($d = 8$) | $(2^{31}-1)^8 \approx 2^{248}$ | `27` (`K2^3`) | `8` | `FAIL` (`27b` @ $2^{100}$, `67b` @ $2^{80}$, `99b` @ $2^{64}$) | Classical Treaty test tier only |
 | `11-M31` ($d = 11$) | $(2^{31}-1)^{11} \approx 2^{341}$ | n/a | `11` | `FAIL` (`120b < 128b` @ $n = 2^{20}$ RBR) | Refuted degree boundary |
 | `12-M31` ($d = 12$) | $(2^{31}-1)^{12} \approx 2^{372}$ | `45` (`K2xT3`) + `4` `INV3` (`49` scaled; `54` `K2xK3`; `144` sb) | `12` | `PASS` (`128.96b`-`128.15b` Zero-PoW `k=0` RBR) | Default Oboro PQ-QROM RBR field (`0x01`) |
-| `16-M31` ($d = 16$) | $(2^{31}-1)^{16} \approx 2^{496}$ | `63` (`Toom-4`; `81` `K4`; `256` sb) | `16` | `PASS` (`134b` multi-session QROM trace-distance) | Conservative trace-distance field (`0x02`) |
+| `16-M31` ($d = 16$) | $(2^{31}-1)^{16} \approx 2^{496}$ | `63` (`Toom-4`; `81` `K4`; `256` sb) | `16` | Open (adaptive-session and PCS composition, [spec03 §1.2](03-pq-qrom-security-accounting.md#12-world-b-rbr-master-bound-and-the-520191-numerator-cap-12-m31)) | Conservative trace-distance field (`0x02`) |
 
 ### 2.1 `12-M31 K2xT3` arithmetic and $w^6 = 2 + i$ Gaussian layout
 
@@ -57,7 +57,7 @@ $$A_{\text{re}}(w) = a_0 + a_4 w + a_8 w^2 + a_2 w^3 + a_6 w^4 + a_{10} w^5, \qq
 
 Multiplication reduces to $(A_{\text{re}} + i A_{\text{im}})(B_{\text{re}} + i B_{\text{im}}) \bmod (w^6 - (2 + i))$, where high powers $w^{6+k}$ fold via shift-adds $(r_k + 2 r_{6+k} - i_{6+k},\; i_k + r_{6+k} + 2 i_{6+k}) \pmod p$. On CPU this admits exact `68/76/84`-bit Kronecker integer packing (`0` cross-slot carry up to limb $2^{31} - 2$); on GPU warp registers it avoids cross-lane `QM31` shuffles.
 
-For `16-M31`, `Toom-4` evaluates degree-3 polynomials over `QM31` at $\{0, +1, -1, +2, -2, 1/2, \infty\}$ in $7 \times 9 = 63$ `M31` multiplications (`INV3`, `INV5`, `INV12` scales), raising absolute per-token `M31` multiplications by `+34.5%..+35.1%` over `12-M31 K2xT3` in exchange for `134-bit` conservative QROM trace-distance security.
+For `16-M31`, `Toom-4` evaluates degree-3 polynomials over `QM31` at $\{0, +1, -1, +2, -2, 1/2, \infty\}$ in $7 \times 9 = 63$ `M31` multiplications (`INV3`, `INV5`, `INV12` scales), raising absolute per-token `M31` multiplications by `+34.5%..+35.1%` over `12-M31 K2xT3`.
 
 ## 3. Coefficient-form Circle-Ligerito (`Policy 3 D/3` UDR, $\varepsilon_{\text{PCS}} \le 2^{-360}$)
 

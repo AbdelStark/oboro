@@ -210,7 +210,7 @@ pub fn verify_subvocab_argmax_tournament(
 ## Drawbacks
 
 1. **Single-request (`B = 1`) closed-weight `MoePrivateZk` host L0 fold**: While online matmul sumchecks touch only `17.18B` parameters, binding all `128` expert commitments at `B = 1` still requires folding the host-cached `400.71B` L0 codeword once (`1.000x`, `3.000x` below FlashProve's `3` scans). Batch sizes `B >= 24` amortize this below the `17.18B` active floor.
-2. **Tight Maverick World B numerator margin (`RISK-1`)**: Maverick sits at `468,910 / 520,191` (`90.14%`, `128.15b`), leaving `51,281` numerator headroom. Any future profile adding `> 51,281` algebraic rounds must automatically escalate to `16-M31` (`ArithmeticProfile::ExactCqis16M31Td = 0x02`) per [RFC-0002](./RFC-0002-field-tower-and-linear-transcript.md).
+2. **Tight Maverick World B numerator margin (`RISK-1`)**: Maverick sits at `468,910 / 520,191` (`90.14%`, `128.15b`), leaving `51,281` numerator headroom. Any future configuration adding `> 51,281` to the numerator must fail the `12-M31` check. The proposed `16-M31` fallback requires the trace-distance composition bound in [spec03 §1.2](../spec/03-pq-qrom-security-accounting.md#12-world-b-rbr-master-bound-and-the-520191-numerator-cap-12-m31).
 3. **Dual prover/verifier codepaths at crossover boundaries**: Supporting both `Shout` and `LogUp*` requires maintaining two sound circuit lowerings and testing both sides of `T = 69/70`, `10,147/10,148`, and `16,822/16,823`.
 
 ## Migration / Rollout

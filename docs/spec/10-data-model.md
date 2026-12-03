@@ -41,7 +41,7 @@ Offset  Size  Field         Type / Values
 | Byte | Variant | Field Extension | Semantics & Soundness Profile |
 | :--- | :--- | :--- | :--- |
 | `0x01` | `ExactCqis12M31WorldB` | `12-M31` (`372b`) | Deterministic `Exact-CQIS` (`0.00%` drift), `GR-4` World B Zero-PoW (`k = 0`, `N_tot <= 520,191`). |
-| `0x02` | `ExactCqis16M31Td` | `16-M31` (`496b`) | Deterministic `Exact-CQIS`, `Toom-4`, `134b` QROM trace-distance fallback (`RISK-1`). |
+| `0x02` | `ExactCqis16M31Td` | `16-M31` (`496b`) | Deterministic `Exact-CQIS`, `Toom-4`. World B use requires the trace-distance composition bound in [spec03 §1.2](03-pq-qrom-security-accounting.md#12-world-b-rbr-master-bound-and-the-520191-numerator-cap-12-m31). |
 | `0x03` | `NativeFp8Ziv` | `12-M31` / `16-M31` | Native `FP8 E4M3` 2-limb exact tile dot product + Ziv single-rounding (`0` spot-checking). |
 | `0x04` | `NativeBf16Ziv` | `12-M31` / `16-M31` | Native `BF16 E8M7` 32-bit Ziv truncation window + uniform Kulisch tie-zone carry (`NC-ZivFP-5`). |
 | `0x05` | `NativeMxfp4Ziv` | `12-M31` / `16-M31` | Native `MXFP4 E2M1 + E8M0` 1-scalar 32-element `M31` inner product + Ziv carry. |
