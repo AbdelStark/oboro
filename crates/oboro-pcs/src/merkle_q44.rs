@@ -1,11 +1,18 @@
 //! `Q44` `d_cap* = 11` (`520 B/segment`) deterministic subtree-capped Merkle deduplication
 //! and `64 B` explicit-salt `SHA-512` Merkle tree (`SaltedMerkleTree512`).
 
+mod bundle;
+mod codec;
+
+pub use bundle::Q44OpeningBundle;
+pub(crate) use bundle::Q44QueryPlan;
+pub use codec::Q44SegmentGeometry;
+
 use core::fmt;
 use oboro_core::{ErrorCode, OboroErrorCode};
 use oboro_zeroize::zeroize_with;
 
-use oboro_core::{sha512, Sha512, M31};
+use oboro_core::{sha512, Sha512, WireLimits, M31};
 
 /// Optimal deterministic subtree-cap depth `d_cap* = 11` at `d = 23`.
 pub const D_CAP_STAR: u32 = 11;
@@ -20,16 +27,25 @@ pub const Q44_WIRE_HEADER_BYTES: usize = 520;
 #[non_exhaustive]
 pub enum MerkleError {
     LeavesNotPowerOfTwo { count: usize },
+    InvalidTreeDepth { depth: u32 },
+    InvalidActiveRowCount { expected: usize, actual: usize },
     SaltCountMismatch { leaves: usize, salts: usize },
     LeafIndexOutOfBounds { index: usize, leaves: usize },
     CapDepthExceedsTreeDepth { tree_depth: u32, cap_depth: u32 },
     InvalidAuthPathDepth { expected: usize, actual: usize },
+    InvalidQ44Geometry { reason: &'static str },
+    Q44FrontierMalformed,
+    Q44SiblingCountMismatch { expected: usize, actual: usize },
     RootMismatch,
 }
 
 impl fmt::Display for MerkleError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::InvalidTreeDepth { depth } => write!(f, "invalid Merkle tree depth {depth}"),
+            Self::InvalidActiveRowCount { expected, actual } => {
+                write!(f, "expected {expected} active Merkle rows, found {actual}")
+            }
             Self::LeavesNotPowerOfTwo { count } => {
                 write!(f, "leaf count {count} must be a non-zero power of two")
             }
@@ -46,6 +62,13 @@ impl fmt::Display for MerkleError {
             Self::InvalidAuthPathDepth { expected, actual } => {
                 write!(f, "auth path depth {actual} != expected {expected}")
             }
+            Self::InvalidQ44Geometry { reason } => write!(f, "invalid Q44 geometry: {reason}"),
+            Self::Q44FrontierMalformed => {
+                f.write_str("Q44 frontier differs from the queried subtrees")
+            }
+            Self::Q44SiblingCountMismatch { expected, actual } => {
+                write!(f, "expected {expected} Q44 sibling digests, found {actual}")
+            }
             Self::RootMismatch => write!(f, "Merkle authentication path root mismatch"),
         }
     }
@@ -56,11 +79,15 @@ impl std::error::Error for MerkleError {}
 impl OboroErrorCode for MerkleError {
     fn code(&self) -> ErrorCode {
         match self {
-            Self::RootMismatch => ErrorCode::PCS_005,
+            Self::RootMismatch | Self::Q44FrontierMalformed => ErrorCode::PCS_005,
             Self::LeavesNotPowerOfTwo { .. }
+            | Self::InvalidTreeDepth { .. }
+            | Self::InvalidActiveRowCount { .. }
             | Self::SaltCountMismatch { .. }
             | Self::LeafIndexOutOfBounds { .. }
             | Self::CapDepthExceedsTreeDepth { .. }
+            | Self::InvalidQ44Geometry { .. }
+            | Self::Q44SiblingCountMismatch { .. }
             | Self::InvalidAuthPathDepth { .. } => ErrorCode::PCS_008,
         }
     }
@@ -82,71 +109,31 @@ pub struct Q44SubtreeCap;
 
 impl Q44SubtreeCap {
     /// Computes exact deduplicated sibling count and wire header bytes for a set of queried leaves.
+    /// Analytical comparisons may use any cap up to the tree depth, including alternative
+    /// caps for the depth-23 profile.
     pub fn analyze_queries(
         tree_depth: u32,
         cap_depth: u32,
         query_indices: &[usize],
     ) -> Result<Q44DedupStats, MerkleError> {
-        if cap_depth > tree_depth {
-            return Err(MerkleError::CapDepthExceedsTreeDepth {
-                tree_depth,
-                cap_depth,
-            });
-        }
-        let frontier_bits = 1usize << (tree_depth - cap_depth);
-        let frontier_bitmap_bytes = frontier_bits.div_ceil(8);
+        let plan = Q44QueryPlan::for_analysis(tree_depth, cap_depth, query_indices)?;
+        let frontier_bitmap_bytes = plan.bitmap_len();
         let wire_header_bytes = frontier_bitmap_bytes + 8;
-
-        let naive_siblings = query_indices.len() * (tree_depth as usize);
-
-        // Track unique occupied nodes at each level from leaves (`level = tree_depth`) up to `cap_depth`.
-        let mut current: Vec<usize> = query_indices.to_vec();
-        current.sort_unstable();
-        current.dedup();
-
-        let mut dedup_siblings = 0usize;
-        for _level in (cap_depth + 1..=tree_depth).rev() {
-            let mut parents = Vec::with_capacity(current.len());
-            let mut idx = 0;
-            while idx < current.len() {
-                let node = current[idx];
-                let sibling = node ^ 1;
-                if idx + 1 < current.len() && current[idx + 1] == sibling {
-                    // Both children present in opened set -> 0 external siblings needed!
-                    parents.push(node >> 1);
-                    idx += 2;
-                } else {
-                    // Exactly one child present -> 1 external sibling hash needed.
-                    dedup_siblings += 1;
-                    parents.push(node >> 1);
-                    idx += 1;
-                }
-            }
-            current = parents;
-        }
-        // At `cap_depth`, any unqueried frontier subtree roots needed to reconstruct up to root:
-        for _level in (1..=cap_depth).rev() {
-            let mut parents = Vec::with_capacity(current.len());
-            let mut idx = 0;
-            while idx < current.len() {
-                let node = current[idx];
-                let sibling = node ^ 1;
-                if idx + 1 < current.len() && current[idx + 1] == sibling {
-                    parents.push(node >> 1);
-                    idx += 2;
-                } else {
-                    dedup_siblings += 1;
-                    parents.push(node >> 1);
-                    idx += 1;
-                }
-            }
-            current = parents;
-        }
-
-        let naive_bytes = naive_siblings * 64;
-        let dedup_bytes = dedup_siblings * 64 + wire_header_bytes;
+        let size_error = || MerkleError::InvalidQ44Geometry {
+            reason: "Merkle opening statistics exceed host size",
+        };
+        // The naive baseline spends a separate authentication path per original draw.
+        let naive_siblings = query_indices
+            .len()
+            .checked_mul(tree_depth as usize)
+            .ok_or_else(size_error)?;
+        let dedup_siblings = plan.sibling_count();
+        let naive_bytes = naive_siblings.checked_mul(64).ok_or_else(size_error)?;
+        let dedup_bytes = dedup_siblings
+            .checked_mul(64)
+            .and_then(|bytes| bytes.checked_add(wire_header_bytes))
+            .ok_or_else(size_error)?;
         let bytes_saved_64b = naive_bytes.saturating_sub(dedup_bytes);
-
         Ok(Q44DedupStats {
             tree_depth,
             cap_depth,
@@ -218,11 +205,11 @@ impl SaltedMerkleTree512 {
     ) -> Result<Self, MerkleError> {
         let n = columns.len();
         // Take ownership before validating geometry so every return path erases salts.
-        let active_rows = columns.first().map_or(0, |c| c.len() as u32);
+        let row_count = columns.first().map_or(0, Vec::len);
         let depth = n.trailing_zeros();
         let mut tree = Self {
             source_id,
-            active_rows,
+            active_rows: 0,
             depth,
             salts,
             layers: Vec::new(),
@@ -236,11 +223,25 @@ impl SaltedMerkleTree512 {
                 salts: tree.salts.len(),
             });
         }
+        let max_rows = WireLimits::default().max_active_rows as usize;
+        if !(1..=max_rows).contains(&row_count) {
+            return Err(MerkleError::InvalidActiveRowCount {
+                expected: row_count.clamp(1, max_rows),
+                actual: row_count,
+            });
+        }
+        tree.active_rows = row_count as u32;
         let mut leaves = Vec::with_capacity(n);
         for (leaf_idx, (col, salt)) in columns.iter().zip(&tree.salts).enumerate() {
+            if col.len() != row_count {
+                return Err(MerkleError::InvalidActiveRowCount {
+                    expected: row_count,
+                    actual: col.len(),
+                });
+            }
             leaves.push(hash_salted_leaf(
                 source_id,
-                active_rows,
+                tree.active_rows,
                 leaf_idx as u64,
                 salt,
                 col,
@@ -307,7 +308,23 @@ impl SaltedMerkleTree512 {
         column: &[M31],
         path: &MerkleAuthPath512,
     ) -> Result<(), MerkleError> {
-        let leaves = 1usize << tree_depth;
+        let leaves = 1usize
+            .checked_shl(tree_depth)
+            .ok_or(MerkleError::InvalidTreeDepth { depth: tree_depth })?;
+        let expected = active_rows as usize;
+        let max_rows = WireLimits::default().max_active_rows as usize;
+        if !(1..=max_rows).contains(&expected) {
+            return Err(MerkleError::InvalidActiveRowCount {
+                expected: expected.clamp(1, max_rows),
+                actual: expected,
+            });
+        }
+        if column.len() != expected {
+            return Err(MerkleError::InvalidActiveRowCount {
+                expected,
+                actual: column.len(),
+            });
+        }
         if path.leaf_index >= leaves {
             return Err(MerkleError::LeafIndexOutOfBounds {
                 index: path.leaf_index,
@@ -343,6 +360,10 @@ impl SaltedMerkleTree512 {
     }
 }
 
+/// Hash the RFC-0003 VZP leaf. The first 128-byte SHA-512 block holds the
+/// 10-byte tag, source ID, row count, leaf index, 64-byte salt and 38 zero bytes.
+/// Canonical M31 cells start at the next block. Together with the minimum 17-byte
+/// SHA-512 trailer, the tag, metadata and salt account for 107 non-padding bytes.
 pub fn hash_salted_leaf(
     source_id: u32,
     active_rows: u32,
@@ -351,11 +372,12 @@ pub fn hash_salted_leaf(
     column: &[M31],
 ) -> [u8; 64] {
     let mut h = Sha512::new();
-    h.update(b"OBORO-VZP-LEAF-V1:");
+    h.update(b"OBORO-VZP1");
     h.update(&source_id.to_le_bytes());
     h.update(&active_rows.to_le_bytes());
     h.update(&leaf_index.to_le_bytes());
     h.update(salt);
+    h.update(&[0; 38]);
     for &cell in column {
         h.update(&cell.value().to_le_bytes());
     }
@@ -373,6 +395,51 @@ pub fn hash_internal_node(left: &[u8; 64], right: &[u8; 64]) -> [u8; 64] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vzp_leaf_matches_independent_sha512_vector() {
+        let salt = core::array::from_fn(|i| i as u8);
+        let cells = [M31::ZERO, M31::new(42), M31::new(0x7fff_fffe)];
+        // hashlib.sha512(prefix[128] || three little-endian u32 cells).
+        let digest = [
+            0x07, 0x4b, 0xb9, 0x54, 0x8c, 0x52, 0x2e, 0x42, 0xcb, 0xc9, 0x77, 0x13, 0x60, 0xb4,
+            0x8a, 0x36, 0x6b, 0xd1, 0xcc, 0x8d, 0x4a, 0xdb, 0x91, 0xff, 0xa1, 0x9e, 0x13, 0x83,
+            0x81, 0xef, 0x98, 0xa6, 0x13, 0x36, 0xd9, 0xfa, 0x7d, 0x99, 0x9d, 0x34, 0x25, 0x66,
+            0x0f, 0xa6, 0x46, 0xd3, 0x66, 0x9a, 0xb3, 0x86, 0x5e, 0x18, 0x98, 0xb2, 0xc5, 0x17,
+            0x67, 0x64, 0x9c, 0x36, 0x43, 0x3d, 0xba, 0xd6,
+        ];
+        assert_eq!(
+            hash_salted_leaf(0x0403_0201, 3, 0x0807_0605_0403_0201, &salt, &cells),
+            digest
+        );
+    }
+
+    #[test]
+    fn all_leaves_use_the_declared_width() {
+        let salts = vec![[0; LEAF_SALT_BYTES]; 2];
+        let uneven = vec![vec![M31::ZERO], vec![M31::ZERO; 2]];
+        assert!(matches!(
+            SaltedMerkleTree512::build(4, &uneven, salts.clone()),
+            Err(MerkleError::InvalidActiveRowCount {
+                expected: 1,
+                actual: 2
+            })
+        ));
+        let cols = vec![vec![M31::ONE]; 2];
+        let tree = SaltedMerkleTree512::build(4, &cols, salts).unwrap();
+        let path = tree.open(1).unwrap();
+        assert!(matches!(
+            SaltedMerkleTree512::verify_opening(&tree.root(), 4, 2, 1, &cols[1], &path),
+            Err(MerkleError::InvalidActiveRowCount {
+                expected: 2,
+                actual: 1
+            })
+        ));
+        assert!(matches!(
+            SaltedMerkleTree512::verify_opening(&tree.root(), 4, 1, usize::BITS, &cols[1], &path),
+            Err(MerkleError::InvalidTreeDepth { .. })
+        ));
+    }
 
     #[test]
     fn q44_wire_header_and_saltless_reversal_exact() {

@@ -7,6 +7,7 @@ pub mod circle;
 pub mod mask_ledger;
 pub mod merkle_q44;
 pub mod odd_tail;
+pub mod slack_packed;
 pub mod udr;
 pub mod wire;
 
@@ -18,10 +19,11 @@ pub use mask_ledger::{
     combine_coupled_u1_row, MaskLedger, MaskLedgerError, MaskSlotId, SteleUMask,
 };
 pub use merkle_q44::{
-    MerkleAuthPath512, MerkleError, Q44DedupStats, Q44SubtreeCap, SaltedMerkleTree512, D_CAP_STAR,
-    LEAF_SALT_BYTES, Q44_WIRE_HEADER_BYTES,
+    MerkleAuthPath512, MerkleError, Q44DedupStats, Q44OpeningBundle, Q44SegmentGeometry,
+    Q44SubtreeCap, SaltedMerkleTree512, D_CAP_STAR, LEAF_SALT_BYTES, Q44_WIRE_HEADER_BYTES,
 };
 pub use odd_tail::{compute_odd_r_rand, validate_circle_randomizer_tail, TailError};
+pub use slack_packed::{slack_packed_fresh, SlackPackedFresh};
 pub use udr::{
     compute_policy3_udr_pcs_error, PcsQuerySchedule, PcsSoundnessRegime, UdrError,
     WITNESS_L0_LOG_DOMAIN, WITNESS_RATE_3_4_Q0, WITNESS_RATE_3_4_QC,

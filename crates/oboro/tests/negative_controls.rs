@@ -508,3 +508,54 @@ fn nc16_secret_debug_redaction() {
         assert_eq!(render(&artifact), original);
     }
 }
+
+#[test]
+fn nc9_q44_rejects_noncanonical_frontier_siblings_salts_and_source_geometry() {
+    use oboro::pcs::merkle_q44::Q44OpeningBundle;
+    use oboro::pcs::SaltedMerkleTree512;
+
+    let columns: Vec<_> = (0..16).map(|i| vec![M31::new(i), M31::ONE]).collect();
+    let salts = (0u8..16).map(|i| [i; 64]).collect();
+    let tree = SaltedMerkleTree512::build(7, &columns, salts).unwrap();
+    let queries = [0, 5, 6];
+    let proof = tree.open_q44(4, &queries, &columns).unwrap();
+    let verify = |bundle: &Q44OpeningBundle, source, rows| {
+        SaltedMerkleTree512::verify_q44(&tree.root(), source, rows, 4, &queries, bundle)
+    };
+    verify(&proof, 7, 2).unwrap();
+
+    // Only the lowest bit denotes an actual frontier subtree at depth=cap=4.
+    // Recompute the claimed popcount so it alone cannot detect either flip.
+    for bit in [0, 7] {
+        let mut bad = proof.clone();
+        bad.frontier_bitmap[0] ^= 1 << bit;
+        bad.frontier_root_count = u64::from(bad.frontier_bitmap[0].count_ones());
+        assert!(verify(&bad, 7, 2).is_err());
+    }
+    let mut bad = proof.clone();
+    bad.frontier_root_count += 1;
+    assert!(verify(&bad, 7, 2).is_err());
+
+    let mut bad = proof.clone();
+    bad.dedup_siblings.push([0; 64]);
+    assert!(verify(&bad, 7, 2).is_err());
+    let mut bad = proof.clone();
+    bad.dedup_siblings.pop().unwrap();
+    assert!(verify(&bad, 7, 2).is_err());
+    let mut bad = proof.clone();
+    bad.leaf_salts[0][31] ^= 1;
+    assert!(verify(&bad, 7, 2).is_err());
+
+    let mut bad = proof.clone();
+    std::mem::swap(&mut bad.source_id, &mut bad.active_rows);
+    assert!(verify(&bad, 7, 2).is_err());
+    let mut bad = proof.clone();
+    bad.source_id += 1;
+    assert!(verify(&bad, bad.source_id, 2).is_err());
+    let mut bad = proof;
+    bad.active_rows += 1;
+    for column in &mut bad.opened_columns {
+        column.push(M31::ZERO);
+    }
+    assert!(verify(&bad, 7, bad.active_rows).is_err());
+}

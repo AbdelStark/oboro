@@ -1,0 +1,372 @@
+//! Canonical bottom-up traversal for a Q44 opening segment.
+
+use super::{
+    hash_internal_node, hash_salted_leaf, MerkleError, SaltedMerkleTree512, D_CAP_STAR,
+    LEAF_SALT_BYTES,
+};
+use oboro_core::{WireLimits, M31};
+
+/// Deduplicated authentication data and public opened columns in ascending
+/// unique leaf order. The query indices are reproduced from the transcript.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Q44OpeningBundle {
+    pub source_id: u32,
+    pub active_rows: u32,
+    pub tree_depth: u8,
+    pub cap_depth: u8,
+    /// Little-endian bits marking occupied subtrees, each spanning `2^cap_depth` leaves.
+    pub frontier_bitmap: Vec<u8>,
+    /// Population count of the bitmap, serialized as a little-endian u64.
+    pub frontier_root_count: u64,
+    /// One digest per missing child, from the leaf layer up, then by ascending parent.
+    pub dedup_siblings: Vec<[u8; 64]>,
+    pub leaf_salts: Vec<[u8; LEAF_SALT_BYTES]>,
+    pub opened_columns: Vec<Vec<M31>>,
+}
+
+enum Children {
+    Both,
+    /// Exactly one child is open. The missing child's index fixes its left/right order.
+    Missing(usize),
+}
+
+/// A level's instructions operate on the preceding layer's hashes in sorted order.
+/// No allocation here depends on the number of unqueried leaves in the tree.
+pub(crate) struct Q44QueryPlan {
+    indices: Vec<usize>,
+    tree_depth: u32,
+    cap_depth: u32,
+    bitmap_len: usize,
+    occupied_frontier: Vec<usize>,
+    levels: Vec<Vec<Children>>,
+    sibling_count: usize,
+}
+
+impl Q44QueryPlan {
+    fn analysis_bitmap_len(tree_depth: u32, cap_depth: u32) -> Result<usize, MerkleError> {
+        if tree_depth >= usize::BITS {
+            return Err(MerkleError::InvalidTreeDepth { depth: tree_depth });
+        }
+        if cap_depth > tree_depth {
+            return Err(MerkleError::CapDepthExceedsTreeDepth {
+                tree_depth,
+                cap_depth,
+            });
+        }
+        Ok((1usize << (tree_depth - cap_depth)).div_ceil(8))
+    }
+
+    pub(crate) fn bitmap_len_for_geometry(
+        tree_depth: u32,
+        cap_depth: u32,
+    ) -> Result<usize, MerkleError> {
+        let len = Self::analysis_bitmap_len(tree_depth, cap_depth)?;
+        if !(1..=30).contains(&tree_depth) {
+            return Err(MerkleError::InvalidTreeDepth { depth: tree_depth });
+        }
+        if tree_depth == 23 && cap_depth != D_CAP_STAR {
+            return Err(MerkleError::InvalidQ44Geometry {
+                reason: "the depth-23 profile requires cap depth 11",
+            });
+        }
+        Ok(len)
+    }
+
+    pub(crate) fn new(
+        tree_depth: u32,
+        cap_depth: u32,
+        query_indices: &[usize],
+    ) -> Result<Self, MerkleError> {
+        Self::bitmap_len_for_geometry(tree_depth, cap_depth)?;
+        if query_indices.is_empty() {
+            return Err(MerkleError::InvalidQ44Geometry {
+                reason: "empty opening has no leaf to authenticate",
+            });
+        }
+        Self::for_analysis(tree_depth, cap_depth, query_indices)
+    }
+
+    // Alternative caps and empty query sets remain useful for cost modeling.
+    // Actual openings additionally require the wire profile checked above.
+    pub(super) fn for_analysis(
+        tree_depth: u32,
+        cap_depth: u32,
+        query_indices: &[usize],
+    ) -> Result<Self, MerkleError> {
+        let bitmap_len = Self::analysis_bitmap_len(tree_depth, cap_depth)?;
+        let leaves = 1usize << tree_depth;
+        if let Some(&index) = query_indices.iter().find(|&&i| i >= leaves) {
+            return Err(MerkleError::LeafIndexOutOfBounds { index, leaves });
+        }
+        let mut indices = query_indices.to_vec();
+        indices.sort_unstable();
+        indices.dedup();
+
+        let mut occupied_frontier: Vec<_> = indices.iter().map(|&i| i >> cap_depth).collect();
+        occupied_frontier.dedup();
+
+        let mut nodes = indices.clone();
+        let mut levels = Vec::with_capacity(tree_depth as usize);
+        let mut sibling_count = 0;
+        for _ in 0..tree_depth {
+            let mut parents = Vec::new();
+            let mut read = 0;
+            while read < nodes.len() {
+                let child = nodes[read];
+                let paired = child & 1 == 0 && nodes.get(read + 1) == Some(&(child + 1));
+                // Parents preserve sorted order and can replace children already processed.
+                nodes[parents.len()] = child >> 1;
+                if paired {
+                    parents.push(Children::Both);
+                    read += 2;
+                } else {
+                    parents.push(Children::Missing(child ^ 1));
+                    sibling_count += 1;
+                    read += 1;
+                }
+            }
+            nodes.truncate(parents.len());
+            levels.push(parents);
+        }
+        Ok(Self {
+            indices,
+            tree_depth,
+            cap_depth,
+            bitmap_len,
+            occupied_frontier,
+            levels,
+            sibling_count,
+        })
+    }
+
+    pub(crate) fn indices(&self) -> &[usize] {
+        &self.indices
+    }
+
+    pub(crate) fn bitmap_len(&self) -> usize {
+        self.bitmap_len
+    }
+
+    pub(crate) fn frontier_root_count(&self) -> u64 {
+        self.occupied_frontier.len() as u64
+    }
+
+    pub(crate) fn sibling_count(&self) -> usize {
+        self.sibling_count
+    }
+
+    pub(crate) fn matches_frontier(&self, bitmap: &[u8]) -> bool {
+        // Requiring all expected bits and the exact population excludes extra
+        // occupied subtrees and any nonzero unused bit in the last byte.
+        bitmap.len() == self.bitmap_len
+            && bitmap
+                .iter()
+                .map(|byte| u64::from(byte.count_ones()))
+                .sum::<u64>()
+                == self.frontier_root_count()
+            && self
+                .occupied_frontier
+                .iter()
+                .all(|&b| bitmap[b / 8] & (1 << (b % 8)) != 0)
+    }
+
+    pub(crate) fn validate_bundle(&self, bundle: &Q44OpeningBundle) -> Result<(), MerkleError> {
+        if u32::from(bundle.tree_depth) != self.tree_depth
+            || u32::from(bundle.cap_depth) != self.cap_depth
+            || bundle.active_rows == 0
+        {
+            return Err(MerkleError::InvalidQ44Geometry {
+                reason: "bundle depth, cap or active rows disagree with segment geometry",
+            });
+        }
+        if bundle.frontier_root_count != self.frontier_root_count()
+            || !self.matches_frontier(&bundle.frontier_bitmap)
+        {
+            return Err(MerkleError::Q44FrontierMalformed);
+        }
+        if bundle.dedup_siblings.len() != self.sibling_count {
+            return Err(MerkleError::Q44SiblingCountMismatch {
+                expected: self.sibling_count,
+                actual: bundle.dedup_siblings.len(),
+            });
+        }
+        if bundle.leaf_salts.len() != self.indices.len() {
+            return Err(MerkleError::SaltCountMismatch {
+                leaves: self.indices.len(),
+                salts: bundle.leaf_salts.len(),
+            });
+        }
+        if bundle.opened_columns.len() != self.indices.len() {
+            return Err(MerkleError::InvalidQ44Geometry {
+                reason: "opened column count differs from the number of distinct queries",
+            });
+        }
+        for col in &bundle.opened_columns {
+            check_column_rows(col, bundle.active_rows)?;
+        }
+        Ok(())
+    }
+}
+
+fn check_column_rows(column: &[M31], active_rows: u32) -> Result<(), MerkleError> {
+    if column.len() != active_rows as usize {
+        return Err(MerkleError::InvalidActiveRowCount {
+            expected: active_rows as usize,
+            actual: column.len(),
+        });
+    }
+    Ok(())
+}
+
+impl SaltedMerkleTree512 {
+    /// Open transcript-derived queries against the original full column table.
+    /// Each distinct query contributes one column and one salt. The depth-23
+    /// profile uses cap depth 11; other segment depths accept caps up to their depth.
+    pub fn open_q44(
+        &self,
+        cap_depth: u8,
+        query_indices: &[usize],
+        columns: &[Vec<M31>],
+    ) -> Result<Q44OpeningBundle, MerkleError> {
+        if self.active_rows == 0 || columns.len() != self.salts.len() {
+            return Err(MerkleError::InvalidQ44Geometry {
+                reason: "opening requires the full nonempty committed column table",
+            });
+        }
+        let plan = Q44QueryPlan::new(self.depth, u32::from(cap_depth), query_indices)?;
+        if plan.bitmap_len() > WireLimits::default().max_obp_bytes {
+            return Err(MerkleError::InvalidQ44Geometry {
+                reason: "frontier bitmap exceeds the proof byte limit",
+            });
+        }
+        let mut opened_columns = Vec::with_capacity(plan.indices.len());
+        let mut leaf_salts = Vec::with_capacity(plan.indices.len());
+        for &idx in plan.indices() {
+            let column = &columns[idx];
+            check_column_rows(column, self.active_rows)?;
+            let salt = &self.salts[idx];
+            if hash_salted_leaf(self.source_id, self.active_rows, idx as u64, salt, column)
+                != self.layers[0][idx]
+            {
+                return Err(MerkleError::RootMismatch);
+            }
+            opened_columns.push(column.clone());
+            leaf_salts.push(*salt);
+        }
+        let mut dedup_siblings = Vec::with_capacity(plan.sibling_count());
+        for (height, level) in plan.levels.iter().enumerate() {
+            for branch in level {
+                if let Children::Missing(index) = branch {
+                    dedup_siblings.push(self.layers[height][*index]);
+                }
+            }
+        }
+        let mut frontier_bitmap = vec![0; plan.bitmap_len()];
+        for &bit in &plan.occupied_frontier {
+            frontier_bitmap[bit / 8] |= 1 << (bit % 8);
+        }
+        Ok(Q44OpeningBundle {
+            source_id: self.source_id,
+            active_rows: self.active_rows,
+            tree_depth: self.depth as u8,
+            cap_depth,
+            frontier_bitmap,
+            frontier_root_count: plan.frontier_root_count(),
+            dedup_siblings,
+            leaf_salts,
+            opened_columns,
+        })
+    }
+
+    /// Authenticate a Q44 bundle against a trusted root, segment metadata, and
+    /// transcript-derived leaf indices. The frontier and sibling count must match
+    /// the canonical bottom-up walk exactly before any leaf hashes are folded.
+    pub fn verify_q44(
+        root: &[u8; 64],
+        expected_source_id: u32,
+        expected_active_rows: u32,
+        expected_tree_depth: u8,
+        query_indices: &[usize],
+        bundle: &Q44OpeningBundle,
+    ) -> Result<(), MerkleError> {
+        if bundle.source_id != expected_source_id
+            || bundle.active_rows != expected_active_rows
+            || bundle.tree_depth != expected_tree_depth
+        {
+            return Err(MerkleError::InvalidQ44Geometry {
+                reason: "opening metadata differs from the expected segment",
+            });
+        }
+        let plan = Q44QueryPlan::new(
+            u32::from(expected_tree_depth),
+            u32::from(bundle.cap_depth),
+            query_indices,
+        )?;
+        plan.validate_bundle(bundle)?;
+        let mut hashes: Vec<_> = plan
+            .indices()
+            .iter()
+            .zip(&bundle.leaf_salts)
+            .zip(&bundle.opened_columns)
+            .map(|((&idx, salt), col)| {
+                hash_salted_leaf(
+                    expected_source_id,
+                    expected_active_rows,
+                    idx as u64,
+                    salt,
+                    col,
+                )
+            })
+            .collect();
+        let mut siblings = bundle.dedup_siblings.iter();
+        for level in &plan.levels {
+            let mut child = 0;
+            for (parent, branch) in level.iter().enumerate() {
+                let hash = match *branch {
+                    Children::Both => {
+                        child += 2;
+                        hash_internal_node(&hashes[child - 2], &hashes[child - 1])
+                    }
+                    Children::Missing(index) => {
+                        let sibling = siblings.next().expect("validated Q44 sibling count");
+                        child += 1;
+                        if index & 1 == 0 {
+                            hash_internal_node(sibling, &hashes[child - 1])
+                        } else {
+                            hash_internal_node(&hashes[child - 1], sibling)
+                        }
+                    }
+                };
+                hashes[parent] = hash;
+            }
+            hashes.truncate(level.len());
+        }
+        if &hashes[0] != root {
+            return Err(MerkleError::RootMismatch);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Q44SubtreeCap;
+
+    #[test]
+    fn analytical_alternative_caps_share_the_wire_traversal() {
+        let queries = [0, 7, (1 << 23) - 1];
+        let wire = Q44QueryPlan::new(23, 11, &queries).unwrap();
+        let other = Q44SubtreeCap::analyze_queries(23, 10, &queries).unwrap();
+        assert_eq!(wire.sibling_count(), other.dedup_siblings);
+        assert_eq!(other.frontier_bitmap_bytes, 1024);
+        assert!(Q44QueryPlan::new(23, 10, &queries).is_err());
+        assert_eq!(
+            Q44SubtreeCap::analyze_queries(0, 0, &[])
+                .unwrap()
+                .dedup_siblings,
+            0
+        );
+        assert!(Q44QueryPlan::new(4, 4, &[]).is_err());
+    }
+}
