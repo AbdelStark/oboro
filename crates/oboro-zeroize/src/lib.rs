@@ -1,5 +1,20 @@
-//! Oboro's unsafe trust boundary for erasing owned secret storage. Protocol crates
-//! call these safe functions from their destructors before releasing allocations.
+//! In-place erasure of initialized secret storage with volatile writes.
+//!
+//! Protocol owners call [`ZeroizeOnDrop::zeroize_in_place`] in their destructors.
+//! The trait also supports explicitly erasing a buffer before reusing or shortening
+//! it. Erasure covers the initialized elements in the supplied storage. Copies
+//! held elsewhere have their own lifetimes and require separate handling.
+//!
+//! For a batch of Merkle salts, the array and vector implementations clear every
+//! byte while retaining the allocation.
+//!
+//! ```
+//! use oboro_zeroize::ZeroizeOnDrop;
+//!
+//! let mut salts = vec![[0x5a_u8; 64], [0xa5; 64]];
+//! salts.zeroize_in_place();
+//! assert_eq!(salts, [[0; 64]; 2]);
+//! ```
 #![no_std]
 
 extern crate alloc;

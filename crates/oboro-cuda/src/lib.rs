@@ -1,6 +1,24 @@
-//! H100 (`sm_90`) / B200 (`sm_100`) GPU kernel launch interface, exact `s8 x u8` split-accumulator
-//! Tensor Core GEMV (`K <= 65,793`), `acc96` + 4-product `u64` deferred-reduction lazy-`M31` emulator,
-//! and analytical roofline calculators (`EvidenceClass::DerivedRoofline`).
+//! CPU reference arithmetic and analytical budgets for the H100 and B200 kernel designs.
+//!
+//! [`CpuReferenceGpuBackend`] implements [`GpuKernelBackend`] on the host. Its matrix
+//! contraction splits each field coordinate into unsigned byte limbs and accumulates
+//! signed weights in `i32` up to [`MAX_SAFE_INT32_K`] terms per output.
+//! [`dot_product_lazy_acc96`] computes a base-field inner product with deferred reduction.
+//! The estimates in [`roofline`] carry [`EvidenceClass::DerivedRoofline`].
+//! Measuring device latency requires a hardware run.
+//!
+//! Contract the row vector `[2, 3]` with a row-major matrix whose rows are
+//! `[4, -1]` and `[-2, 5]`.
+//!
+//! ```
+//! use oboro_core::Ext12M31;
+//! use oboro_cuda::{CpuReferenceGpuBackend, GpuKernelBackend};
+//!
+//! let x = [Ext12M31::from_i64(2), Ext12M31::from_i64(3)];
+//! let y = CpuReferenceGpuBackend.tensor_core_split_gemv_ext12(&x, &[4, -1, -2, 5], 2)?;
+//! assert_eq!(y, [Ext12M31::from_i64(2), Ext12M31::from_i64(13)]);
+//! # Ok::<(), oboro_cuda::CudaError>(())
+//! ```
 
 #![forbid(unsafe_code)]
 

@@ -6,6 +6,8 @@ Repository status: `v0.1.0` reference Rust workspace (zero external network depe
 
 [![CI](https://github.com/AbdelStark/oboro/actions/workflows/ci.yml/badge.svg)](https://github.com/AbdelStark/oboro/actions/workflows/ci.yml)
 
+For the offline developer workflow and gadget review requirements, see [Contributing](CONTRIBUTING.md). Use the [security policy](SECURITY.md) to contact the maintainers about a vulnerability.
+
 ## Quickstart
 
 ```sh

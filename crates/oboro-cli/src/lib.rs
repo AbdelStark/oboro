@@ -1,4 +1,23 @@
-//! Shared CLI helpers for `oboro`, `oboro-prove`, and `oboro-verify`.
+//! Command dispatch for the `oboro`, `oboro-prove` and `oboro-verify` binaries.
+//!
+//! [`Program`] selects the command grammar. [`run`] accepts the arguments following
+//! the executable name, writes the command's report or diagnostic and returns its
+//! process exit code. The `demo` command proves and verifies a public single-matrix
+//! fixture. The `verify --public-fixture` command takes an expected statement, a
+//! verifier manifest and a proof. [`inspect_artifact`] reads structural metadata;
+//! proof verification requires the expected statement.
+//!
+//! Run the same model report as `oboro models --format json`.
+//!
+//! ```
+//! use oboro_cli::{run, Program};
+//! use std::{ffi::OsString, process::ExitCode};
+//!
+//! fn main() -> ExitCode {
+//!     let args = ["models", "--format", "json"].map(OsString::from);
+//!     run(Program::Oboro, args)
+//! }
+//! ```
 
 #![forbid(unsafe_code)]
 

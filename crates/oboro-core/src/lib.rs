@@ -1,4 +1,32 @@
-//! Core algebraic, transcript, QROM accounting, and binary wire primitives for Oboro (`朧`).
+//! Field arithmetic, SHA-512 Fiat–Shamir transcripts and binary wire types shared by
+//! Oboro's prover and verifier. [`M31`] represents canonical residues modulo `2^31 − 1`.
+//! Use [`check_integer_span`] on the worst-case residual of an integer constraint before
+//! interpreting its field equation as an integer identity.
+//!
+//! [`Transcript512`] binds the header, commitments and challenges in protocol order.
+//! For example, the lookup phase takes its expected number of pushforward roots from the
+//! public relation. Here the relation requires one. The root bytes below are public
+//! example values.
+//!
+//! ```
+//! use oboro_core::{ArithmeticProfile, Ext12M31, ObroHeader, RegimeFlags,
+//!                  Transcript512, TranscriptError};
+//!
+//! let mut transcript = Transcript512::new(b"example-lookup");
+//! let header = ObroHeader::new(ArithmeticProfile::ExactCqis12M31WorldB,
+//!                              RegimeFlags::default_zk_cached(), 0);
+//! transcript.absorb_wire_header(&header.encode())?;
+//! transcript.absorb_phase1_root(b"witness", &[1; 64])?;
+//! transcript.begin_lookup_phase(&[2; 64], 1)?;
+//! assert!(matches!(transcript.squeeze_lookup_challenge::<Ext12M31>(b"alpha"),
+//!                  Err(TranscriptError::IncompletePushforwardRoots { remaining: 1 })));
+//! transcript.absorb_phase2_lookup_root(b"pushforward", &[3; 64])?;
+//! let _alpha = transcript.squeeze_lookup_challenge::<Ext12M31>(b"alpha")?;
+//! # Ok::<(), TranscriptError>(())
+//! ```
+//!
+//! [`QromWorldBBudget`] evaluates the numerical bound for a supplied round numerator,
+//! PCS error and lifting factor. The protocol must justify those inputs independently.
 
 #![forbid(unsafe_code)]
 

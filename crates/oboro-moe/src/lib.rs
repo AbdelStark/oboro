@@ -1,6 +1,27 @@
-//! Contraction-First Active-Expert MoE (`400.71B -> 17.18B`), bijective top-1 sigmoid router,
-//! `Shout` vs weighted `LogUp*` crossovers (`T <= 69` MoE; `10,147` / `16,822` Vocab),
-//! `iRoPE` `8,192`-chunked linear attention tile planner, and `NC-0124` `1,024`-key KV block guard.
+//! Mixture-of-experts routing, vocabulary lookup and long-context attention references.
+//!
+//! The [`router`] module checks the integer top-1 router and its lowest-index tie rule.
+//! [`RegisteredExpertLayer`] binds the declared expert roots according to the public
+//! regime. [`public_lookup`] checks clear expert lookup data, while [`attention`]
+//! provides rotary and KV helpers. Confidential inference also needs the committed
+//! private routing and attention relations.
+//!
+//! For two experts with equal maximal logits, the lower ID wins. The integer
+//! tie-break residual is zero for that expert and positive for the later tied expert.
+//!
+//! ```
+//! use oboro_moe::{select_top1_expert_lowest_tiebreak, verify_top1_router_tiebreak,
+//!                 MoeError, NUM_MAVERICK_EXPERTS};
+//!
+//! let mut logits = [-3; NUM_MAVERICK_EXPERTS];
+//! logits[2] = 9;
+//! logits[5] = 9;
+//! let (winner, maximum) = select_top1_expert_lowest_tiebreak(&logits);
+//! assert_eq!((winner, maximum), (2, 9));
+//! let residuals = verify_top1_router_tiebreak(&logits, winner, maximum)?;
+//! assert_eq!((residuals[2], residuals[5]), (0, 3));
+//! # Ok::<(), MoeError>(())
+//! ```
 
 #![forbid(unsafe_code)]
 

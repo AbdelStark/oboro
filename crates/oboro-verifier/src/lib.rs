@@ -1,4 +1,42 @@
-//! Weight-free verification of public single-matrix reference proofs and model commitments.
+//! Weight-free CPU verification of the public single-matrix contraction.
+//!
+//! The caller supplies an independently authorized statement and verifier manifest.
+//! [`bind_public_matrix_anchor`] checks their digest binding.
+//! [`verify_public_fixture_obp_bytes`] then replays the transcript, checks the
+//! contraction and authenticates the queried model and witness columns. Its
+//! [`VerificationReport`] gives a World B estimate conditional on the supplied
+//! numerator and PCS assumptions. The confidential entry point [`verify_obp_bytes`]
+//! returns [`VerifyError::ConfidentialProfileUnavailable`].
+//!
+//! Bind the expected inputs before reading a public proof. An incomplete proof
+//! header returns a typed wire error even when the expected inputs match.
+//!
+//! ```
+//! use oboro_core::WireError;
+//! use oboro_verifier::{
+//!     bind_public_matrix_anchor, parse_public_matrix_anchor_json, verify_public_fixture_obp_bytes,
+//!     ObmCertificate, VerifyError,
+//! };
+//! # use oboro_core::{ArithmeticProfile, RegimeFlags};
+//! # use oboro_verifier::{PublicStatement, encode_public_matrix_statement_json};
+//! # let expected = PublicStatement {
+//! #     model: ObmCertificate {
+//! #         profile: ArithmeticProfile::ExactCqis12M31WorldB, flags: RegimeFlags::default_zk_cached(),
+//! #         rows_j: 8, cols_k: 16, log_cols_c: 5, blowup_bits: 2, r_rand: 9,
+//! #         epochs_p: 4, q_open: 871, model_root: [0x33; 64],
+//! #     }, epoch_index: 0, public_io_digest: [0x44; 64], world_b_numerator: 347_463,
+//! # };
+//! # let authorized_json = encode_public_matrix_statement_json(&expected)?;
+//! # let verifier_manifest = expected.model.to_obm_bytes()?;
+//! let anchor = parse_public_matrix_anchor_json(authorized_json.as_bytes())?;
+//! let model = ObmCertificate::from_obm_bytes(&verifier_manifest)?;
+//! let statement = bind_public_matrix_anchor(anchor, model)?;
+//! assert_eq!(
+//!     verify_public_fixture_obp_bytes(&statement, b"OBRO"),
+//!     Err(VerifyError::Wire(WireError::BufferTooShort { actual: 4 })),
+//! );
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 #![forbid(unsafe_code)]
 

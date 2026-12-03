@@ -70,7 +70,7 @@ Release `v1.0.0` ships if and only if every gate below passes in CI or on record
 
 ## 6. Contributor reading map (6-month onboarding)
 
-New contributors should start from `AGENTS.md` (mandatory invariants) and then follow the role-specific reading path:
+Start with the [contributor workflow and gadget playbook](../../CONTRIBUTING.md) and [engineering invariants](../../AGENTS.md). Use the [security policy](../../SECURITY.md) for private reporting. The table gives the reading path by role.
 
 | Role | Mandatory reading sequence | Primary crates |
 | :--- | :--- | :--- |
