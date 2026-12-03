@@ -1,0 +1,145 @@
+# Error Model and Failure-Mode Taxonomy (`11-error-model.md`)
+
+This document defines Oboro's unified error taxonomy, stable machine error codes, `std::error::Error::source()` chaining rules, zero-leakage error formatting discipline, and complete failure-mode recovery matrix across all crates and CLI binaries.
+
+---
+
+## 1. Error Design Principles
+
+1. **Fail-Closed by Construction**: Every security, arithmetic, transcript, PCS, zero-knowledge, and wire invariant returns a typed `Err(...)` on violation. No fallback to weaker soundness (`< 128b` PQ-QROM, Johnson MCA, spot-checking), relaxed privacy (`TV = 1`), or non-canonical decoding is permitted.
+2. **Zero-Leakage Formatting (`TV = 0`)**: Error `Display` and `Debug` implementations MUST NEVER include raw private activations, model weight values, `MaskLedger` secret scalars, Merkle leaf salts, private prompt/completion tokens (`P-ZK`), or unmasked active expert indices (`MoE-Private-ZK`). Only public indices, slot IDs, parameter bounds, and opaque error codes may appear ([12-observability.md](12-observability.md)).
+3. **Forward-Compatible Enums (`#[non_exhaustive]`)**: Starting in `v0.2` ([RFC-0011](../rfcs/RFC-0011-rust-public-api-and-error-taxonomy.md)), every public error enum carries `#[non_exhaustive]` so new negative-control or protocol guards can be added in minor releases without breaking downstream exhaustive `match` expressions.
+4. **Mandatory `Error::source()` Chaining**: In `v0.1.0`, wrapper error enums (`IrError`, `MoeError`, `ProverError`, `VerifyError`) implement `std::error::Error` with empty bodies, dropping `source()`. Starting in `v0.2`, every wrapper variant MUST return `Some(inner)` from `std::error::Error::source()`.
+5. **Stable Machine Error Codes**: Every error type implements `OboroErrorCode` returning a static `OBR-<SUBSYSTEM>-<NNN>` string and a deterministic numeric code for JSON CLI output and C-ABI bindings.
+
+---
+
+## 2. Unified Rust Error Hierarchy
+
+```rust
+/// Implemented by every public error type in the Oboro workspace ([v0.2], RFC-0011).
+pub trait OboroErrorCode: std::error::Error {
+    /// Stable machine code, e.g. "OBR-MASK-001".
+    fn error_code(&self) -> &'static str;
+    /// Stable numeric code for C-ABI / JSON telemetry.
+    fn numeric_code(&self) -> u32;
+    /// Mapped CLI exit code (1..=6 per 09-public-api.md §4.2).
+    fn cli_exit_code(&self) -> u8;
+    /// True iff retrying with fresh operational state (not forged witness) can succeed.
+    fn is_retryable(&self) -> bool;
+}
+
+/// Unified top-level SDK error exposed by `oboro` ([v0.2]).
+#[non_exhaustive]
+#[derive(Debug)]
+pub enum OboroError {
+    Wire(oboro_core::WireError),
+    Transcript(oboro_core::TranscriptError),
+    Span(oboro_core::SpanError),
+    Circle(oboro_pcs::CircleError),
+    Udr(oboro_pcs::UdrError),
+    Tail(oboro_pcs::TailError),
+    Merkle(oboro_pcs::MerkleError),
+    MaskLedger(oboro_pcs::MaskLedgerError),
+    Ir(oboro_ir::IrError),
+    Moe(oboro_moe::MoeError),
+    Cuda(oboro_cuda::CudaError),
+    Prover(oboro_prover::ProverError),
+    Verify(oboro_verifier::VerifyError),
+    EpochStore(oboro_prover::EpochStoreError),     // [v1.0] RFC-0012
+    Certification(oboro_prover::CertificationError), // [v0.4] RFC-0014
+}
+```
+
+### 2.1 Crate Error Enums (`v0.1.0` Existing + `v0.2..v1.0` Additions)
+
+| Crate | Error Enum(s) | Status | Key `v0.2..v1.0` Additions |
+| :--- | :--- | :--- | :--- |
+| `oboro-core` | `SpanError`, `TranscriptError`, `WireError` | `[v0.1.0]` | `TranscriptError::InsufficientPqQromSecurity { achieved_bits, min_required_bits }`, `TranscriptError::CausalBarrierViolation { expected, actual }`, `WireError::PayloadExceedsMaxSize`, `WireError::NonCanonicalM31`. |
+| `oboro-pcs` | `CircleError`, `UdrError`, `TailError`, `MerkleError`, `MaskLedgerError` | `[v0.1.0]` | `MerkleError::Q44FrontierMalformed`, `MerkleError::Q44SiblingCountMismatch`, `MaskLedgerError::PayloadKindMismatch`. |
+| `oboro-ir` | `IrError` | `[v0.1.0]` | `IrError::Nc1342SelectorMismatch`, `IrError::F13CutWeightAccountMismatch`, `IrError::ZivMidpointTieViolation` (`NC-ZivFP-5`), `IrError::ZivFallbackChunkBudgetExceeded`. |
+| `oboro-moe` | `MoeError` | `[v0.1.0]` | `MoeError::ShoutOneHotViolation`, `MoeError::DlsmKvLineageMismatch`. |
+| `oboro-cuda` | `CudaError` | `[v0.1.0]` | `CudaError::DeviceNotAvailable`, `CudaError::KernelLaunchFailed`, `CudaError::HostDmaTransferFailed`, `CudaError::RegisterSpillGateViolated`. |
+| `oboro-prover` | `ProverError`, `EpochStoreError` `[v1.0]`, `CertificationError` `[v0.4]` | `[v0.1.0]` + `[v0.4/v1.0]` | `ProverError::EntropyFailure`, `ProverError::UnsupportedProfile`, `ProverError::ShardChecksumMismatch`, `EpochStoreError::RollbackDetected`, `EpochStoreError::EpochBudgetDepleted`. |
+| `oboro-verifier` | `VerifyError` | `[v0.1.0]` | `VerifyError::BdtGkrCheckFailed`, `VerifyError::ShoutOrLogUpStarFailed`, `VerifyError::MoeRouterProofFailed`, `VerifyError::ZivFpEnclosureFailed`, `VerifyError::InsufficientPqQromSecurity`. |
+
+---
+
+## 3. Machine Error Code Registry
+
+Each subsystem owns a contiguous numeric block (`1000`..`11099`) and string prefix:
+
+| Prefix | Numeric Range | Crate / Subsystem | Default CLI Exit Code |
+| :--- | :--- | :--- | :--- |
+| `OBR-WIRE-` | `1000..1099` | `oboro-core::wire` + payload decoders | `3` (`EX_WIRE_MALFORMED`) |
+| `OBR-TRAN-` | `2000..2099` | `oboro-core::transcript` + QROM World B | `1` (`EX_CRYPTO_REJECT`) |
+| `OBR-SPAN-` | `3000..3099` | `oboro-core::field::SpanError` | `1` (`EX_CRYPTO_REJECT`) |
+| `OBR-PCS-` | `4000..4099` | `oboro-pcs::{circle, udr, odd_tail, merkle_q44}` | `1` (`EX_CRYPTO_REJECT`) |
+| `OBR-MASK-` | `5000..5099` | `oboro-pcs::mask_ledger` (`G1..G4`, `Stele-U`) | `1` (`EX_CRYPTO_REJECT`) |
+| `OBR-IR-` | `6000..6099` | `oboro-ir` (`R1`, `R2`, `MF-3`, `RmsNorm`, `Q43`, `BDT-GKR`, `Ziv-FP`) | `1` (`EX_CRYPTO_REJECT`) |
+| `OBR-MOE-` | `7000..7099` | `oboro-moe` (`NC-MoE-1..3`, `NC-iRoPE-4`, `NC-0124`) | `1` (`EX_CRYPTO_REJECT`) |
+| `OBR-CUDA-` | `8000..8099` | `oboro-cuda` / `oboro-cuda-sys` (`MAX_SAFE_INT32_K`, `RFC-0014`, GPU) | `5` (`EX_RESOURCE_LIMIT`) or `6` (`EX_RUNTIME_ERROR`) |
+| `OBR-PRVR-` | `9000..9099` | `oboro-prover` (entropy, shards, certifier) | `4` (`EX_IO_ERROR`) or `5` (`EX_RESOURCE_LIMIT`) |
+| `OBR-VRFY-` | `10000..10099` | `oboro-verifier` (protocol & opening checks) | `1` (`EX_CRYPTO_REJECT`) |
+| `OBR-EPCH-` | `11000..11099` | `oboro-prover::EpochStore` (`OBR-EPCH-001..099`, persistence/rollback/depletion) | `4` (`EX_IO_ERROR`) or `5` (`EX_RESOURCE_LIMIT`) |
+
+---
+
+## 4. Complete Failure-Mode and Recovery Matrix
+
+| Failure / Invariant Violated | Code | Exact Rust Error Variant | Recoverable? | Normative Recovery / Handling | CLI Exit |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| Short wire buffer (`< 16 B`) or bad magic (`OBRO`/`OBRM`) | `OBR-WIRE-001` / `002` | `WireError::BufferTooShort` / `InvalidMagic` | No | Reject artifact immediately; do not parse payload. | `3` |
+| Unsupported version, unknown profile, or unknown flag bits (`0xF0`) | `OBR-WIRE-003..005` | `WireError::UnsupportedVersion` / `UnknownProfile` / `InvalidRegimeFlags` | No | Fail closed; caller must use matching protocol version/profile. | `3` |
+| Non-zero reserved `header[7]` (`nc9`) | `OBR-WIRE-006` | `WireError::NonZeroReservedByte` | No | Reject tampered header before transcript init. | `3` |
+| Missing mandatory `ZK_TV0` bit (`nc9`) | `OBR-WIRE-007` | `WireError::MissingMandatoryZkTv0Flag` | No | Reject non-ZK proof under default `VerifyPolicy::strict_v1()`. | `3` |
+| `payload_len` mismatch or trailing bytes | `OBR-WIRE-008` / `009` | `WireError::PayloadLengthMismatch` / `VerifyError::MalformedPayload` | No | Reject truncated or over-padded buffer. | `3` |
+| Non-canonical `M31` (`>= 2^31 - 1`) on wire | `OBR-WIRE-010` | `VerifyError::MalformedPayload` (`WireError::NonCanonicalM31` `[v0.2]`) | No | Reject non-canonical field limb (`0x7FFF_FFFF` forbidden). | `3` |
+| Untrusted vector length exceeds DoS cap (`10-data-model.md §6`) | `OBR-WIRE-011` | `WireError::PayloadExceedsMaxSize` `[v0.2]` | No | Abort decode before allocation; log redacted size only. | `3` |
+| `C4` grinding on algebraic round (`grind_bits != 0`) | `OBR-TRAN-001` | `TranscriptError::GrindForbiddenOnAlgebraicRound` | No | Hard protocol rejection (`k = 0` Zero-PoW mandatory). | `1` |
+| `NC-0630` PCS opening before absorbing level root | `OBR-TRAN-002` | `TranscriptError::OpeningBeforePcsRoot` / `CausalBarrierViolation` `[v0.2]` | No | Hard protocol rejection; fix prover/verifier barrier ordering. | `1` |
+| `GR-4` World B numerator `> 520,191` (`RISK-1`) | `OBR-TRAN-003` | `TranscriptError::WorldBBudgetExceeded` | Config | Prover MUST automatically promote profile to `ExactCqis16M31Td` (`0x02`, `16-M31`) or split window; verifier rejects. | `1` |
+| Concrete PQ-QROM soundness `< 128.0` bits (e.g., tiny `q_open`) | `OBR-TRAN-004` | `TranscriptError::InsufficientPqQromSecurity` `[v0.2]` | No | Verifier rejects fail-closed under `VerifyPolicy::strict_v1()`. | `1` |
+| Integer identity magnitude `> HALF_M31` (`2^30 - 1`) | `OBR-SPAN-001` | `SpanError` | No | Compile/static-gate failure; reduce limb width or split contraction. | `1` |
+| Non-TCB PCS regime (`Johnson MCA` / `Capacity MCA`) | `OBR-PCS-001` | `UdrError::NonTcbRegimeRejected` | No | Reject; only `UnconditionalPolicy3Udr` (`e < D/3`) allowed. | `1` |
+| `q_open == 0` in `.obm` or `PublicStatement` (`nc9`) | `OBR-PCS-003` | `UdrError::ZeroOpeningQueries` | No | Reject immediately before transcript replay. | `1` |
+| Even or zero Circle randomizer tail `r_rand` (`nc5`) | `OBR-PCS-004` | `TailError::EvenCircleTailRankCollapse` / `ZeroRandomizerTail` | No | Reject `.obm` on load; certifier must use `compute_odd_r_rand`. | `1` |
+| Salted Merkle root mismatch or bad `Q44` frontier (`nc9`) | `OBR-PCS-005` | `MerkleError::RootMismatch` / `Q44FrontierMalformed` | No | Reject proof; check `.obm` root pinning or shard integrity. | `1` |
+| `MaskLedger` `G1` double-read / `G2` unknown / `G3` unconsumed / `G4` cross-epoch (`nc4`) | `OBR-MASK-001..004` | `MaskLedgerError::{DoubleReadLeakTv1, UnregisteredSlot, UnconsumedObligation, CrossEpochReuse}` | No | Abort proving immediately without emitting proof (`TV = 1` prevention); zeroize partial masks. | `1` |
+| `Stele-U(X)` non-zero interior `w_{l,0}` or non-zero sum | `OBR-MASK-005` | `MaskLedgerError::NonZeroInteriorConstantTerm` / `VerifyError::SteleUZeroSumViolated` | No | Reject proof; mask polynomial violates transcript bijection. | `1` |
+| `R1` `+p` modular alias (`255 + 256 * 8,388,607`, `nc1`) | `OBR-IR-001` | `IrError::QuotientOutOfNarrowRange` | No | Reject forged witness/proof (`q_0` outside `[-128, 127]`). | `1` |
+| `R2` `K`-basis kernel shift (`y_0 + w, y_1 - 1`, `nc2`) | `OBR-IR-002` | `IrError::RlcClaimMismatch` | No | Reject proof; claims bound prior to `beta`. | `1` |
+| `MF-3` premature `(r_b, beta)` squeeze (`nc3`) | `OBR-IR-003` | `IrError::PreAbsorbChallengeOrderingViolation` | No | Reject batch proof; all `B` roots and `B * G` claims required first. | `1` |
+| `RmsNorm` `OUT_RADIX = 14` wrap or `<= 12` carry overflow (`nc6`) | `OBR-IR-004` / `005` | `IrError::InvalidRmsNormOutRadix` / `RmsNormCarryRangeOverflow` | No | Reject invalid circuit config; only `OUT_RADIX = 13` permitted. | `1` |
+| Boolean zerocheck `b(b - 1) != 0` or non-causal `j* > i` (`nc8`) | `OBR-IR-006` / `007` | `IrError::BooleanZerocheckFailed` / `NonCausalAttainedMax` | No | Reject forged attention/selector witness. | `1` |
+| `NC-1342` `W1/W2/W3` selector or `F13` cut-weight mismatch | `OBR-IR-008` / `009` | `IrError::Nc1342SelectorMismatch` / `F13CutWeightAccountMismatch` `[v0.4]` | No | Reject proof; check dual `(orig_point, fin_point)` binding. | `1` |
+| `BF16` Ziv midpoint tie-flip (`NC-ZivFP-5`) | `OBR-IR-010` | `IrError::ZivMidpointTieViolation` `[v0.4]` | No | Reject forged `0.5 ULP` rounding proof. | `1` |
+| `BF16` Ziv tie-zone rate exceeds single-chunk pad (`RISK-3`) | `OBR-IR-011` | `IrError::ZivFallbackChunkBudgetExceeded` `[v0.4]` | **Deterministic fallback** | **Never abort on private data** (`TV = 1` leak!). Prover expands to deterministic multi-chunk uniform-padded Kulisch schedule whose chunk count is public/fixed per sequence-length bucket ([RFC-0009](../rfcs/RFC-0009-native-fp-ziv-single-rounding.md)). Error returned only if caller disables multi-chunk mode or exceeds static memory cap. | `5` |
+| `NC-MoE-3` tied higher-index expert swap (`nc7`) | `OBR-MOE-001` | `MoeError::RouterTieBreakViolation` | No | Reject non-lowest tied expert (`D_tie < 0`). | `1` |
+| `NC-MoE-1` sparse tree omission in `MoePrivateZk` (`nc7`) | `OBR-MOE-002` | `MoeError::SparseTreeLeakInPrivateZk` | No | Reject transcript; all `128` expert roots mandatory in `MoePrivateZk`. | `1` |
+| `NC-MoE-2` `+1/-1` pushforward tamper (`nc7`) | `OBR-MOE-003` | `MoeError::PushforwardResidueMismatch` | No | Reject proof; weighted `LogUp*` identity failed. | `1` |
+| `NC-iRoPE-4` cross-chunk pair or `NC-0124` misaligned KV (`nc8`) | `OBR-MOE-004` / `005` | `MoeError::CrossChunkIRoPeViolation` / `MisalignedKvBlockBoundary` | No | Reject proof; enforce `8,192`-chunk and `1,024`-key boundaries. | `1` |
+| `INT8` Tensor Core reduction `K > 65,793` (`MAX_SAFE_INT32_K`) | `OBR-CUDA-001` | `CudaError::Int32AccumulatorOverflow` | Config | Partition contraction into tiles `<= 65,793` before launch. | `5` |
+| `RFC-0014` `<= 40%` HBM cap exceeded (`> 32.0 GB` dec) | `OBR-CUDA-002` | `CudaError::HbmBudgetExceeded` | Config | Reduce `B_grp` (`<= 15`) or shard across more GPUs; do not spill L0 codewords into HBM. | `5` |
+| GPU driver / kernel launch / async DMA failure (`[v1.0]`) | `OBR-CUDA-003..005` | `CudaError::{DeviceNotAvailable, KernelLaunchFailed, HostDmaTransferFailed}` | Retryable | Reset stream/context, verify device health, retry batch; never silently fall back to unverified output. | `6` |
+| OS CSPRNG failure (`[v0.2]`) | `OBR-PRVR-001` | `ProverError::EntropyFailure` | No | Abort immediately; never fall back to a static or weak seed. | `4` |
+| `M_0^{reg}` epoch budget depleted (`epoch >= epochs_p`) or `EpochStore` rollback (`RISK-6`) | `OBR-EPCH-001` / `002` | `EpochStoreError::{EpochBudgetDepleted, RollbackDetected}` `[v1.0]` | Rotate / Halt | On `EpochBudgetDepleted`, rotate fresh `M_0^{(k+1)}` via `P = 64` cross-commitment equivalence. On `RollbackDetected`, halt node and require operator re-certification (prevents `TV = 1` mask reuse). | `5` / `4` |
+| Host codeword shard I/O or `SHA-512` checksum mismatch | `OBR-PRVR-002` | `ProverError::ShardChecksumMismatch` `[v0.4]` | Retry / Re-sync | Re-read or re-certify corrupted shard from checkpoint; never emit partial proof. | `4` |
+| Sumcheck, `PSC(Y)`, terminal identity, `u_1`, or query index mismatch (`nc9`) | `OBR-VRFY-001..007` | `VerifyError::{SumcheckRoundConsistencyFailed, PscAtZeroCheckFailed, TerminalPscIdentityFailed, U1CoefficientValueMismatch, QueryIndexMismatch, ModelCodewordConsistencyFailed, WitnessCodewordConsistencyFailed}` | No | Reject proof; record redacted verification-failure metric. | `1` |
+
+---
+
+## 5. Open Questions
+
+- **OPEN QUESTION (Owner: @AbdelStark, Target: `v0.2` / `RFC-0011`)**: Should `OboroErrorCode::numeric_code(&self) -> u32` be part of the frozen `v1.0` C-ABI contract directly, or should C-ABI collapse errors into a coarse `int32_t` category (`0..6`) plus an out-pointer for the `OBR-*` string code? Default decision is exact `u32` numeric codes matching Section 3 (`1000..11099`) so callers can branch without string parsing.
+
+---
+
+## 6. References
+
+- [09-public-api.md](09-public-api.md) — Public crate signatures and CLI exit codes
+- [10-data-model.md](10-data-model.md) — Wire validation and DoS caps
+- [12-observability.md](12-observability.md) — Zero-leakage error/log redaction rules
+- [13-security-engineering.md](13-security-engineering.md) — Entropy and `EpochStore` rollback defenses
+- [RFC-0009](../rfcs/RFC-0009-native-fp-ziv-single-rounding.md) — Deterministic `BF16` Ziv tie-zone fallback
+- [RFC-0011](../rfcs/RFC-0011-rust-public-api-and-error-taxonomy.md) — Unified error taxonomy
