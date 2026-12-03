@@ -24,14 +24,14 @@ CARGO_TARGET_DIR=/tmp/oboro-target cargo run -p oboro-cli --bin oboro -- compare
 
 # Standalone Unix pipeline binaries
 CARGO_TARGET_DIR=/tmp/oboro-target cargo run -p oboro-cli --bin oboro-prove -- --weights /tmp/demo.obm --out /tmp/demo.obp
-CARGO_TARGET_DIR=/tmp/oboro-target cargo run -p oboro-cli --bin oboro-verify -- --weights /tmp/demo.obm --proof /tmp/demo.obp --strict-qrom-128
+CARGO_TARGET_DIR=/tmp/oboro-target cargo run -p oboro-cli --bin oboro-verify -- --public-fixture --weights /tmp/demo.obm --proof /tmp/demo.obp --strict-qrom-128
 ```
 
 The single-matrix verifier accepts the dense, single-request, M-Cached 12-M31 profile. Its numerical gate includes the Policy 3 near and far branches for both the model and witness commitments. The 64-coefficient demo over 256 Circle points requires 872 draws. Earlier 360-draw proofs for this geometry fail the updated gate. Regenerate certificates and proofs created with the earlier leaf hash. Regenerate single-matrix proofs created before the corrected sumcheck mask and nonzero OOD combiner. The earlier first round exposed a partial contraction, and reissuing a proof cannot retract information already disclosed. Current Merkle roots bind the 128-byte `OBORO-VZP1` prefix.
 
 The reported security bits apply to the numerical model. The verifier checks the sampled coupled projections. Applying the tensor-folding proximity theorem to the shared mask challenges in those projections still needs a proof. The transcript binds the certificate, epoch, IO digest and declared World B numerator. **Use public weights and public inputs for the single-matrix prototype.** Its randomizer tails are shorter than the opening budget, and its OS-seeded generator supplies computational pseudorandomness. The corrected round-mask relation alone cannot establish privacy of the opened columns or prevent reuse of a model epoch. The recursive verifier, full-model round accounting and privacy guarantees remain open. [Recursive PCS implementation status](docs/rfcs/RFC-0003-circle-ligerito-policy3-pcs.md)
 
-In the Rust SDK, `verify_obp_bytes` always uses `VerifyPolicy::strict_v1()`. Use `verify_obp_bytes_with_policy` to tighten the byte limits or the required security level. `ObmCertificate::total_model_rows()` returns an exact `u64` count on every supported host. Callers can classify a failure with `OboroErrorCode::code()` and inspect the underlying typed error through `std::error::Error::source()`.
+In the Rust SDK, `prove_single_pass` and `verify_obp_bytes` request confidential assurance. They fail closed with `OBR-VRFY-013` until a privacy profile is admitted. For public weights and inputs, use `prove_public_fixture_single_pass` and `verify_public_fixture_obp_bytes`. To tighten the artifact size or modeled security threshold, pass `VerifyPolicy::public_fixture_v1()` with the desired limits to `verify_obp_bytes_with_policy`. The two verifier binaries require `--public-fixture` to check a reference proof. `ObmCertificate::total_model_rows()` returns an exact `u64` count on every supported host. Callers can classify a failure with `OboroErrorCode::code()` and inspect the underlying typed error through `std::error::Error::source()`.
 
 ## Why existing LLM provers fall short
 

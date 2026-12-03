@@ -1,6 +1,6 @@
-//! Single-pass `1.000x` `Regime M-Cached` prover engine combining `JointClaimBatch + Digit-RLC`,
-//! `Stele-U(X) + PSC(Y)` `MaskLedger` zero-materialization ZK (`TV = 0`), and `Policy 3 D/3` UDR
-//! Circle-Ligerito openings into real `.obm` (`OBRM`) and `.obp` (`OBRO`) binary artifacts.
+//! Single-pass prover for a dense, cached Exact-CQIS contraction on public fixture data.
+//! Confidential proving requires an admitted privacy profile.
+//! [`prove_public_fixture_single_pass`] opts into the single-matrix reference protocol.
 
 #![forbid(unsafe_code)]
 
@@ -38,6 +38,8 @@ use oboro_pcs::{
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum ProverError {
+    /// Confidential proving requires an admitted single-matrix privacy profile.
+    ConfidentialProfileUnavailable,
     EntropyFailure(EntropyError),
     Transcript(TranscriptError),
     Udr(UdrError),
@@ -49,12 +51,17 @@ pub enum ProverError {
     Moe(MoeError),
     Cuda(CudaError),
     Epoch(EpochError),
-    InvalidGeometry { reason: &'static str },
+    InvalidGeometry {
+        reason: &'static str,
+    },
 }
 
 impl fmt::Display for ProverError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::ConfidentialProfileUnavailable => f.write_str(
+                "confidential single-matrix proving requires an admitted privacy profile",
+            ),
             Self::EntropyFailure(e) => write!(f, "prover entropy error: {e}"),
             Self::Udr(e) => write!(f, "PCS UDR soundness error: {e}"),
             Self::Transcript(e) => write!(f, "transcript error: {e}"),
@@ -85,7 +92,7 @@ impl std::error::Error for ProverError {
             Self::Moe(e) => e,
             Self::Cuda(e) => e,
             Self::Epoch(e) => e,
-            Self::InvalidGeometry { .. } => return None,
+            Self::ConfidentialProfileUnavailable | Self::InvalidGeometry { .. } => return None,
         })
     }
 }
@@ -93,6 +100,7 @@ impl std::error::Error for ProverError {
 impl OboroErrorCode for ProverError {
     fn code(&self) -> ErrorCode {
         match self {
+            Self::ConfidentialProfileUnavailable => ErrorCode::VRFY_013,
             Self::EntropyFailure(e) => e.code(),
             Self::Transcript(e) => e.code(),
             Self::Udr(e) => e.code(),
@@ -387,11 +395,21 @@ pub fn commit_model_cached(
     })
 }
 
+/// Requests confidential proving. The single-matrix protocol has no admitted privacy
+/// profile, so this call returns [`ProverError::ConfidentialProfileUnavailable`].
+pub fn prove_single_pass(
+    _model: &CertifiedModelArtifact,
+    _stmt: &PublicStatement,
+    _witness: &PrivateStepWitness,
+) -> Result<Vec<u8>, ProverError> {
+    Err(ProverError::ConfidentialProfileUnavailable)
+}
+
 /// Proves one dense, cached Exact-CQIS contraction on public weights and inputs.
 /// The verifier checks a numerical budget conditional on the declared numerator and PCS model.
 /// The reference protocol offers no end-to-end confidentiality guarantee.
 /// Every invocation samples fresh masks and salts from an OS-seeded generator.
-pub fn prove_single_pass(
+pub fn prove_public_fixture_single_pass(
     model: &CertifiedModelArtifact,
     stmt: &PublicStatement,
     witness: &PrivateStepWitness,
@@ -403,10 +421,10 @@ pub fn prove_single_pass(
     })
 }
 
-/// Generates a reduced-query fixture. Its concrete opening budget can fall below
-/// both production thresholds. The strict prover and verifier still reject such fixtures.
+/// Generates a test proof for public weights and activations using reduced query counts.
+/// Its concrete opening budget may fall below both numerical thresholds.
 #[cfg(feature = "insecure-test-policy")]
-pub fn prove_reduced_queries_for_testing(
+pub fn prove_public_fixture_reduced_queries_for_testing(
     model: &CertifiedModelArtifact,
     stmt: &PublicStatement,
     witness: &PrivateStepWitness,
@@ -416,6 +434,10 @@ pub fn prove_reduced_queries_for_testing(
         Ok(())
     })
 }
+
+/// Compatibility alias for the reduced-query public fixture generator.
+#[cfg(feature = "insecure-test-policy")]
+pub use prove_public_fixture_reduced_queries_for_testing as prove_reduced_queries_for_testing;
 
 fn prove_with_opening_budget(
     model: &CertifiedModelArtifact,

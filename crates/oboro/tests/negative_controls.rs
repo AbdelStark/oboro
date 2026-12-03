@@ -266,9 +266,10 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
     use oboro::core::{sha512, ErrorCode, OboroErrorCode, TranscriptError, WireError};
     use oboro::pcs::UdrError;
     use oboro::{
-        commit_model_cached, llama3_1_8b, llama4_maverick_17b_128e, prove_single_pass,
-        verify_obp_bytes, ArithmeticProfile, MoeStepWitness, ObmCertificate, ObpProof,
-        PrivateStepWitness, PublicStatement, RegimeFlags, VerifyError,
+        commit_model_cached, llama3_1_8b, llama4_maverick_17b_128e,
+        prove_public_fixture_single_pass, verify_public_fixture_obp_bytes, ArithmeticProfile,
+        MoeStepWitness, ObmCertificate, ObpProof, PrivateStepWitness, PublicStatement, RegimeFlags,
+        VerifyError,
     };
 
     // Also sanity-check exact flip-card model blueprints.
@@ -312,8 +313,8 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
         moe_router: None,
     };
 
-    let proof = prove_single_pass(&model, &stmt, &witness).unwrap();
-    let report = verify_obp_bytes(&stmt, &proof).unwrap();
+    let proof = prove_public_fixture_single_pass(&model, &stmt, &witness).unwrap();
+    let report = verify_public_fixture_obp_bytes(&stmt, &proof).unwrap();
     assert!(report.pq_qrom_bits >= 128.0);
 
     // Matching header and certificate bytes cannot advertise unsupported proof semantics.
@@ -345,7 +346,7 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
         relabeled[5] = profile as u8;
         relabeled[6] = bits;
         assert!(matches!(
-            verify_obp_bytes(&unsupported, &relabeled),
+            verify_public_fixture_obp_bytes(&unsupported, &relabeled),
             Err(VerifyError::MalformedPayload { .. })
         ));
     }
@@ -355,7 +356,7 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
         winner_expert: 0,
         max_score: 0,
     });
-    assert!(prove_single_pass(&model, &stmt, &routed).is_err());
+    assert!(prove_public_fixture_single_pass(&model, &stmt, &routed).is_err());
 
     // Keep the weak statement and opening count mutually consistent. The verifier
     // must reject on its numerical soundness budget before replaying the transcript.
@@ -363,7 +364,8 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
     weak_stmt.model.q_open = 6;
     let mut weak_proof = ObpProof::from_obp_bytes(&proof, true).unwrap();
     weak_proof.openings.truncate(6);
-    let weak_error = verify_obp_bytes(&weak_stmt, &weak_proof.to_obp_bytes()).unwrap_err();
+    let weak_error =
+        verify_public_fixture_obp_bytes(&weak_stmt, &weak_proof.to_obp_bytes()).unwrap_err();
     assert_eq!(weak_error.code(), ErrorCode::TRAN_004);
     assert!(matches!(
         weak_error,
@@ -375,14 +377,14 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
         activations_i16: vec![0i16; cols_k],
         moe_router: None,
     };
-    let zero_proof_bytes = prove_single_pass(&model, &stmt, &zero_witness).unwrap();
+    let zero_proof_bytes = prove_public_fixture_single_pass(&model, &stmt, &zero_witness).unwrap();
     let parsed_zero = ObpProof::from_obp_bytes(&zero_proof_bytes, true).unwrap();
     assert_ne!(
         parsed_zero.digit_claims,
         [Ext12M31::ZERO, Ext12M31::ZERO],
         "expected fresh digit-claim blinds for this fixture"
     );
-    assert!(verify_obp_bytes(&stmt, &zero_proof_bytes).is_ok());
+    assert!(verify_public_fixture_obp_bytes(&stmt, &zero_proof_bytes).is_ok());
 
     // Tampering .obm / statement to q_open = 0 must be rejected immediately (R-2 guard).
     let mut obm_zero_q = model.certificate.to_obm_bytes();
@@ -394,7 +396,7 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
     let mut stmt_zero_q = stmt.clone();
     stmt_zero_q.model.q_open = 0;
     assert_eq!(
-        verify_obp_bytes(&stmt_zero_q, &proof),
+        verify_public_fixture_obp_bytes(&stmt_zero_q, &proof),
         Err(VerifyError::Udr(UdrError::ZeroOpeningQueries))
     );
 
@@ -402,7 +404,7 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
     let mut bad_reserved = proof.clone();
     bad_reserved[7] = 0xFF;
     assert_eq!(
-        verify_obp_bytes(&stmt, &bad_reserved),
+        verify_public_fixture_obp_bytes(&stmt, &bad_reserved),
         Err(VerifyError::Wire(WireError::NonZeroReservedByte {
             byte: 0xFF
         }))
@@ -412,7 +414,7 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
     let mut bad_zk = proof.clone();
     bad_zk[6] &= !RegimeFlags::ZK_TV0;
     assert_eq!(
-        verify_obp_bytes(&stmt, &bad_zk),
+        verify_public_fixture_obp_bytes(&stmt, &bad_zk),
         Err(VerifyError::Wire(WireError::MissingMandatoryZkTv0Flag))
     );
 
@@ -422,7 +424,7 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
     let first_g0 = oboro::core::WIRE_HEADER_LEN + 64 + 2 * 48 + 4;
     bad_body[first_g0] ^= if bad_body[first_g0] == 0xfe { 2 } else { 1 };
     assert!(matches!(
-        verify_obp_bytes(&stmt, &bad_body),
+        verify_public_fixture_obp_bytes(&stmt, &bad_body),
         Err(VerifyError::SumcheckRoundConsistencyFailed { .. })
     ));
 
@@ -431,7 +433,7 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
     let last = bad_merkle.len() - 5;
     bad_merkle[last] ^= 0x01;
     assert!(matches!(
-        verify_obp_bytes(&stmt, &bad_merkle),
+        verify_public_fixture_obp_bytes(&stmt, &bad_merkle),
         Err(VerifyError::Merkle(_))
     ));
 }

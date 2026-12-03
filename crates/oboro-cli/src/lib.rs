@@ -9,9 +9,9 @@ use oboro::cuda::{check_rfc0014_hbm_budget, GpuArchSpec, RFC0014_4GPU_ASYNC_HBM_
 use oboro::moe::plan_maverick_attention_tiles;
 use oboro::pcs::PcsQuerySchedule;
 use oboro::{
-    commit_model_cached, llama3_1_8b, llama4_maverick_17b_128e, prove_single_pass,
-    verify_obp_bytes, ArithmeticProfile, ObmCertificate, PrivateStepWitness, PublicStatement,
-    RegimeFlags,
+    commit_model_cached, llama3_1_8b, llama4_maverick_17b_128e, prove_public_fixture_single_pass,
+    verify_public_fixture_obp_bytes, ArithmeticProfile, ObmCertificate, PrivateStepWitness,
+    PublicStatement, RegimeFlags,
 };
 
 pub fn print_models_report() {
@@ -163,7 +163,7 @@ pub fn run_end_to_end_demo(
     };
 
     let t_prove = Instant::now();
-    let obp_bytes = prove_single_pass(&model, &stmt, &witness)?;
+    let obp_bytes = prove_public_fixture_single_pass(&model, &stmt, &witness)?;
     let prove_us = t_prove.elapsed().as_micros();
 
     if let Some(path) = out_obp {
@@ -171,10 +171,10 @@ pub fn run_end_to_end_demo(
     }
 
     let t_verify = Instant::now();
-    let report = verify_obp_bytes(&stmt, &obp_bytes)?;
+    let report = verify_public_fixture_obp_bytes(&stmt, &obp_bytes)?;
     let verify_us = t_verify.elapsed().as_micros();
 
-    println!("Oboro (朧) Single-Matrix 12-M31 + Stele-U/PSC Demo");
+    println!("Oboro (朧) Public Single-Matrix 12-M31 + Stele-U/PSC Demo");
     println!("----------------------------------------------------------------");
     println!(
         "Model cert (.obm): {} bytes (magic OBRM, odd r_rand={}, epochs_p={}) in {} us",

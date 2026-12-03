@@ -46,7 +46,7 @@ jobs:
           cargo run --locked --offline -p oboro-cli --bin oboro -- demo
           cargo run --locked --offline -p oboro-cli --bin oboro -- compare-flashprove
           cargo run --locked --offline -p oboro-cli --bin oboro-prove -- --weights "$RUNNER_TEMP/model.obm" --out "$RUNNER_TEMP/proof.obp"
-          cargo run --locked --offline -p oboro-cli --bin oboro-verify -- --strict-qrom-128 --weights "$RUNNER_TEMP/model.obm" --proof "$RUNNER_TEMP/proof.obp"
+          cargo run --locked --offline -p oboro-cli --bin oboro-verify -- --public-fixture --strict-qrom-128 --weights "$RUNNER_TEMP/model.obm" --proof "$RUNNER_TEMP/proof.obp"
 
   msrv:
     name: Rust 1.80

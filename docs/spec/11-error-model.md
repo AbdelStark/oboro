@@ -104,6 +104,7 @@ Each row specifies the assigned suffixes for one namespace. Combine the prefix, 
 | OBR-PRVR | 005 | 4 | Yes | Host I/O |
 | OBR-VRFY | 001..009 | 1 | No | Sumcheck, PSC at zero, terminal identity, coupled row, query index, model codeword, witness codeword, header/statement, epoch outside statement |
 | OBR-VRFY | 010..012 | 1 | No | Digit claim, verifier policy, digit decomposition |
+| OBR-VRFY | 013 | 1 | No | Confidential proving or verification requested without an admitted privacy profile |
 | OBR-VRFY | 020..021 | 1 | No | NC-1342 selector, F13 cut weight |
 | OBR-VRFY | 025..026 | 1 | No | Native-FP midpoint, enclosure |
 | OBR-EPCH | 001 | 5 | Yes | Working commitment exhausted |
