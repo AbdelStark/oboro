@@ -397,23 +397,72 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
         Err(VerifyError::Udr(UdrError::ZeroOpeningQueries))
     );
 
-    // 1. Tamper reserved header byte[7] != 0x00.
-    let mut bad_reserved = proof.clone();
-    bad_reserved[7] = 0xFF;
-    assert_eq!(
-        verify_public_fixture_obp_bytes(&stmt, &bad_reserved),
-        Err(VerifyError::Wire(WireError::NonZeroReservedByte {
-            byte: 0xFF
-        }))
-    );
+    // Use the accepted proof so framing failures also exercise the verifier entry point.
+    let section0_len = u32::from_le_bytes(proof[20..24].try_into().unwrap()) as usize;
+    let section1 = 24 + section0_len;
+    assert_eq!(proof[section1], 1);
+    let unknown_flags = flags.bits() | 0x80;
+    for (offset, value, expected) in [
+        (4, 2, WireError::UnsupportedVersion { version: 2 }),
+        (5, 6, WireError::UnknownProfile { profile: 6 }),
+        (
+            6,
+            unknown_flags,
+            WireError::InvalidRegimeFlags {
+                flags: unknown_flags,
+            },
+        ),
+        (
+            6,
+            flags.bits() & !RegimeFlags::ZK_TV0,
+            WireError::MissingMandatoryZkTv0Flag,
+        ),
+        (7, 0xff, WireError::NonZeroReservedByte { byte: 0xff }),
+        (
+            section1,
+            0,
+            WireError::UnexpectedSectionId {
+                expected: 1,
+                actual: 0,
+            },
+        ),
+        (
+            section1 + 1,
+            1,
+            WireError::UnexpectedSectionFlags {
+                section_id: 1,
+                flags: 1,
+            },
+        ),
+        (
+            section1 + 3,
+            1,
+            WireError::NonZeroSectionReserved {
+                section_id: 1,
+                bytes: [0, 1],
+            },
+        ),
+    ] {
+        let mut bytes = proof.clone();
+        bytes[offset] = value;
+        assert_eq!(
+            verify_public_fixture_obp_bytes(&stmt, &bytes),
+            Err(VerifyError::Wire(expected))
+        );
+    }
 
-    // 2. Strip mandatory ZK_TV0 flag in header[6].
-    let mut bad_zk = proof.clone();
-    bad_zk[6] &= !RegimeFlags::ZK_TV0;
-    assert_eq!(
-        verify_public_fixture_obp_bytes(&stmt, &bad_zk),
-        Err(VerifyError::Wire(WireError::MissingMandatoryZkTv0Flag))
-    );
+    let actual = (proof.len() - 16) as u64;
+    for declared in [actual - 1, actual + 1] {
+        let mut bytes = proof.clone();
+        bytes[8..16].copy_from_slice(&declared.to_le_bytes());
+        assert_eq!(
+            verify_public_fixture_obp_bytes(&stmt, &bytes),
+            Err(VerifyError::Wire(WireError::PayloadLengthMismatch {
+                declared,
+                actual
+            }))
+        );
+    }
 
     // Change the first sumcheck evaluation while retaining canonical section framing.
     let mut bad = ObpProof::from_obp_bytes(&proof, true).unwrap();

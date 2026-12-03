@@ -371,6 +371,33 @@ mod tests {
     }
 
     #[test]
+    fn synced_statement_accepts_sixty_four_ordered_requests_and_rejects_sixty_five() {
+        let limits = WireLimits::default();
+        let hdr = header(RegimeFlags::B_SYNC | RegimeFlags::ZK_TV0);
+        let mut stmt = public_statement();
+        stmt.io_descriptors = IoDescriptors::PPub(
+            (0..64)
+                .map(|i| PublicRequestIo {
+                    prompt_tokens: vec![111, 222 + i],
+                    checked_claims: vec![(3, 333 + i)],
+                })
+                .collect(),
+        );
+        let mut bytes = stmt.encode_section_body(&hdr, &limits).unwrap();
+        let decoded =
+            PublicStatement::decode_section_body(WireCursor::new(&bytes), &hdr, &limits).unwrap();
+        assert_eq!(decoded, stmt);
+        assert_eq!(decoded.encode_section_body(&hdr, &limits).unwrap(), bytes);
+        bytes[72..74].copy_from_slice(&65u16.to_le_bytes());
+        assert!(matches!(
+            PublicStatement::decode_section_body(WireCursor::new(&bytes), &hdr, &limits),
+            Err(WireError::InvalidRegimeCombination {
+                reason: "batch size outside configured range"
+            })
+        ));
+    }
+
+    #[test]
     fn section_zero_public_wire_layout_and_trailing_bytes() {
         let limits = WireLimits::default();
         let hdr = header(RegimeFlags::ZK_TV0);
