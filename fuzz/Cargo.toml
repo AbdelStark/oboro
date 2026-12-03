@@ -1,0 +1,42 @@
+[package]
+name = "oboro-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4.13"
+oboro-core = { path = "../crates/oboro-core" }
+oboro-pcs = { path = "../crates/oboro-pcs" }
+oboro-verifier = { path = "../crates/oboro-verifier" }
+
+[[bin]]
+name = "fuzz_obp_decode"
+path = "fuzz_targets/fuzz_obp_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_obm_decode"
+path = "fuzz_targets/fuzz_obm_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_q44_frontier"
+path = "fuzz_targets/fuzz_q44_frontier.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_statement_json"
+path = "fuzz_targets/fuzz_statement_json.rs"
+test = false
+doc = false
+bench = false

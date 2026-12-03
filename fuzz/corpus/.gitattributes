@@ -1,0 +1,4 @@
+fuzz_obp_decode/* binary
+fuzz_obm_decode/* binary
+fuzz_q44_frontier/* binary
+fuzz_statement_json/* text eol=lf

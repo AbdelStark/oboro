@@ -123,11 +123,14 @@ Every PR touching any protocol crate must keep all 16 entries green. Any new alg
 
 ### 4. Fuzzing Harnesses (`cargo-fuzz`) and CI Gate Policy
 
-Dedicated workspace fuzz package (`fuzz/`, excluded from default library builds to preserve zero runtime deps) defines four `libFuzzer` targets:
-- `fuzz_obp_decode`: feeds arbitrary bytes to `ObpProof::from_obp_bytes(_, true)` and `verify_obp_bytes` against a fixed `PublicStatement`, asserting zero panics, zero OOM (`<= 64 MiB` RSS cap), and fail-closed `Err` on invalid inputs.
-- `fuzz_obm_decode`: feeds arbitrary bytes to `ObmCertificate::from_obm_bytes`, asserting strict length/tail/header invariants.
-- `fuzz_q44_frontier`: fuzzes `520 B` `Q44` frontier bitmaps and sibling arrays.
-- `fuzz_statement_json`: fuzzes CLI statement and quantization manifest parsers (`RFC-0014`).
+The excluded `fuzz/` package has its own lockfile. Its four workers use the same parsers as the production entry points.
+
+- `fuzz_obp_decode` reads the six-section proof and checks public fixture verification against a frozen, independently supplied manifest and statement.
+- `fuzz_obm_decode` exercises both manifest reader modes and checks the canonical re-encoding.
+- `fuzz_q44_frontier` checks the segment codec and its root at a fixed depth-23 geometry with a 520-byte frontier header.
+- `fuzz_statement_json` exercises the schema-v1 parser used by both verification CLIs. Quantization manifest parsing is planned under RFC-0014.
+
+`cargo test -p oboro-verifier --locked --offline` replays all checked-in seeds, including a complete 872-query public proof. The PR smoke job runs each coverage-instrumented worker for 60 seconds with a fixed seed and at least 100,000 inputs. It records kernel peak RSS for the worker and fails above 64 MiB. The measurement excludes compilation and uses the allocator without AddressSanitizer quarantine. The timed proof worker includes the full public proof as a mutation seed. It tracks newly visited edges and disables hit-count buckets to bound the memory used for retaining inputs. The workers use the default decoder size limits. These are measurements of the tested inputs.
 
 **Mandatory CI gate matrix (`.github/workflows/ci.yml`)**:
 1. `cargo fmt --all -- --check`
