@@ -7,7 +7,7 @@
       "statement": "For the specified domain-separated Fiat-Shamir transcript and salted Merkle commitments in the quantum random-oracle model, bound the probability that a quantum adversary obtains an accepting false statement in any of S adaptive sessions after at most Q total quantum oracle queries. The proposed round-by-round (RBR) lift is Pr[bad] <= 8*S*(2*Q+1)^2*(sum_r n_r/p^12 + eps_PCS), subject to accounting for all commitment and oracle bad events.",
       "premises": [
         "p=2^31-1, K=F_(p^12), Q=2^100, S=2^20. The target is 2^-128 with zero grinding.",
-        "For every bound transcript prefix, the interactive protocol supplies valid per-round state functions and errors n_r/|K|. Sum the errors over every applicable round; count eps_PCS separately.",
+        "For every bound transcript prefix, the interactive protocol supplies valid per-round state functions and errors n_r/|K|. Sum the errors over every applicable round and count eps_PCS separately.",
         "The independently authorized public statement, framing, challenge extraction and authenticated commitment openings match the game to which the lift applies."
       ],
       "remaining": [
@@ -29,7 +29,7 @@
       "premises": [
         "The relation fixes the ordered plan, all queried values, roots for every multiplicity and pushforward, and the number of roots before the epoch-shared challenges (beta,alpha,gamma).",
         "Poles are rejected, |K|-S>d, and denominators are nonzero on the sampled nonpole domain. Clearing denominators and compressing tuples preserve a nonzero numerator except on separately budgeted events.",
-        "Verify both public selector evaluations at their prescribed points; enforce the cut weights and authenticate the tree leaves, intermediate claims and terminal openings."
+        "Verify both public selector evaluations at their prescribed points, enforce the cut weights and authenticate the tree leaves, intermediate claims and terminal openings."
       ],
       "remaining": [
         "Relate the compiled private lookup statement and every accepted proof message to the state functions. Derive and charge all degree and composition terms for shared challenges.",
@@ -50,7 +50,7 @@
       "status": "open_formal_obligation",
       "statement": "For the standard odd Circle coset over p=2^31-1, N=2^n, 2<=C=2^m<N<=2^30, show that clearing (1+t^2)^(C/2) identifies the first C basis functions with a codimension-one subspace of polynomials of degree <= C, with code distance D_min=N-C. With D=N-C and e=floor((D-1)/3), instantiate correlated agreement at 3e<D. For ell post-commitment independent uniform fold coordinates, q independent column queries with replacement, and an uncertified word, the per-level accounting target is 2*ell*(e+1)/|K| + max(((N-e-1)/N)^q,((N-D+e)/N)^q).",
       "premises": [
-        "The standard dyadic basis, domain ordering and nonzero stereographic denominator give the stated code; other widths and code layouts require their own distance bound.",
+        "The standard dyadic basis, domain ordering and nonzero stereographic denominator give the stated code. Other widths and code layouts require their own distance bound.",
         "A proximity-certified source may use its certified radius for the near case only when an independently authenticated certificate establishes it.",
         "Every recursive reshape, interlevel claim and terminal check binds the same committed data. For coupled projections, justify the actual distribution of fold challenges."
       ],
@@ -93,7 +93,7 @@
     {
       "id": "FO-EXCL-5",
       "status": "excluded",
-      "statement": "Two independent conjectural replacements are outside the accepted bounds: Q47 would compose parallel claimed errors by max_r eps_r instead of the sum; Q39 would extend correlated agreement to e<D/2 for the Circle codes in place of strict e<D/3.",
+      "statement": "Q47 conjectures that max_r eps_r suffices to compose parallel round errors. Q39 proposes Circle correlated agreement up to e<D/2. Current accounting requires roundwise union bounds and strict e<D/3 respectively.",
       "premises": [],
       "remaining": [
         "An unconditional theorem for the exact protocol and a separate protocol admission decision would be required to use either replacement."

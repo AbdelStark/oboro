@@ -34,6 +34,11 @@ class RegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicated"):
             check_registry(self.registry)
 
+    def test_finite_source_must_run(self):
+        self.first["finite_checks"] = ["formal/README.md"]
+        with self.assertRaisesRegex(ValueError, "executed check"):
+            check_registry(self.registry)
+
     def test_missing_finite_evidence_is_rejected(self):
         self.first["finite_checks"] = ["formal/missing-evidence"]
         with self.assertRaisesRegex(ValueError, "missing repository source"):

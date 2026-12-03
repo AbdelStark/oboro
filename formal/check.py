@@ -13,6 +13,10 @@ EXPECTED_STATUS = {name: "open_formal_obligation" for name in
 EXPECTED_STATUS["FO-EXCL-5"] = "excluded"
 
 
+EXPERIMENTS = (budget_and_masks, circle_distance, coupled_view, poles_and_circle)
+RUNNABLE_PATHS = {Path(module.__file__).resolve().relative_to(ROOT).as_posix()
+                  for module in EXPERIMENTS}
+
 def check_registry(registry):
     if registry["schema_version"] != 1:
         raise ValueError("unrecognized obligation registry schema")
@@ -37,6 +41,8 @@ def check_registry(registry):
             relative = Path(locator)
             if relative.is_absolute() or ".." in relative.parts or not (ROOT / relative).is_file():
                 raise ValueError(f"{name}: missing repository source {locator}")
+        if not set(record["finite_checks"]) <= RUNNABLE_PATHS:
+            raise ValueError(f"{name}: finite evidence is not an executed check")
         for source in record["runtime"]:
             if source["symbol"] not in (ROOT / source["path"]).read_text():
                 raise ValueError(f"{name}: missing runtime symbol {source['symbol']}")
@@ -52,8 +58,7 @@ def main():
         raise SystemExit("finite checks require Python assertions; run without -O")
     registry = json.loads((ROOT / "formal/obligations.json").read_text())
     check_registry(registry)
-    report = {"budget_and_masks": budget_and_masks.run(), "circle_distance": circle_distance.run(),
-              "coupled_view": coupled_view.run(), "poles_and_circle": poles_and_circle.run()}
+    report = {module.__name__.split(".")[-1]: module.run() for module in EXPERIMENTS}
     print(json.dumps(report, sort_keys=True, indent=2, allow_nan=False))
 
 

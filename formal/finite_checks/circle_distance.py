@@ -71,7 +71,14 @@ def run():
         schedules.append({"width": width, "length": length, "radius": radius,
                           "far_queries": far, "conditional_near_queries": near,
                           "one_row_variable_proximity_numerator": numerator})
-    return {"small_codes": codes, "level_zero_sampling": schedules}
+    # The separate 328-bit rate-1/2 comparison quotes a rate-1/4 far recursion.
+    far = minimum_queries((1 << 23) - (((1 << 22) - 1) // 3) - 1, 1 << 23, 328)
+    near = minimum_queries((1 << 22) + (((1 << 22) - 1) // 3), 1 << 23, 328)
+    recursive_far = minimum_queries(3, 4, 328)
+    assert (far, near, recursive_far) == (1247, 561, 791)
+    return {"small_codes": codes, "level_zero_sampling": schedules,
+            "rate_half_328_bit_comparison": {"far": far, "near": near,
+                                            "rate_quarter_far": recursive_far}}
 
 
 if __name__ == "__main__":
