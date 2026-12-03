@@ -131,7 +131,7 @@ pub struct ModelBlueprintDescriptor {              // Section 0 of v1.0 .obm
     pub d_kv: u32,                                 // 1_024 | 1_024
     pub vocab_size: u32,                           // 128_256 | 202_048
     pub vocab_padded: u32,                         // 131_072 | 262_144
-    pub num_sources: u32,                          // 226 (8B) | 9_530 (Maverick)
+    pub num_sources: u32,                          // 226 (8B) | 9_578 (Maverick)
     pub uniform_m0_bits: u8,                       // 18
     pub blowup_bits: u8,                           // 1 (Rate 1/2) | 2 (Rate 1/4)
     pub epochs_p: u32,                             // 64 (rolling rotation window)
@@ -203,7 +203,7 @@ In `v0.1.0`, `Cursor::read_ext12_vec` and `Cursor::read_m31_vec` (`crates/oboro-
 | `u1` row length (`2^log_cols_c`) | `1 << 20` (`1,048,576`) | Exceeds `m_0 = 18` (`262,144`) by `4x`. | `OBR-WIRE-011` |
 | `MerkleAuthPath512` depth | `32` | Exceeds `log_domain <= 30` Circle subgroup bound. | `OBR-WIRE-011` |
 | `Q44` siblings per segment | `32_768` | RFC-0001 default. The depth-23 schedule with 1,369 openings fits within its tighter analytical bound of 18,476. | `OBR-WIRE-011` |
-| `SourceRootTable` entries | `16_384` | Exceeds Maverick `9,530` sources. | `OBR-WIRE-011` |
+| `SourceRootTable` entries | `16_384` | Exceeds Maverick `9,578` sources. | `OBR-WIRE-011` |
 | `CodewordShardEntry::uri_utf8` | `512 B` | Prevents unbounded path string allocation. | `OBR-WIRE-011` |
 
 ---

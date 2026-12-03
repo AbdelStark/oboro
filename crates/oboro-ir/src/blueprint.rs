@@ -218,7 +218,7 @@ pub fn llama4_maverick_17b_128e() -> ModelBlueprint {
     let padded_m0_cells = dyadic_m0_cells;
     let m_cached_b1_codeword_bytes = padded_m0_cells * 2 * 4;
 
-    // Certified sources: 1 Emb + 48*4 attn + 24*3 dense + 24*(1 router + 3 shared + 128*3 routed) + 1 Wh = 9,530
+    // Certified sources: 1 Emb + 48*4 attn + 24*3 dense + 24*(1 router + 3 shared + 128*3 routed) + 1 Wh = 9,578
     let certified_sources =
         1 + num_layers * 4 + dense_layers * 3 + moe_layers * (1 + 3 + 128 * 3) + 1;
 
@@ -283,6 +283,7 @@ mod tests {
     fn llama4_maverick_400b_exact_parameter_and_irope_accounting() {
         let m = llama4_maverick_17b_128e();
         assert_eq!(m.num_layers, 48);
+        assert_eq!(m.certified_sources, 9_578);
         assert_eq!(m.dense_layers, 24);
         assert_eq!(m.moe_layers, 24);
         assert_eq!(m.irope_layers, 36);

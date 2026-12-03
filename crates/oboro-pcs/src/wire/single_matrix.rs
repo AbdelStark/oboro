@@ -7,9 +7,10 @@ use oboro_core::{
 };
 use oboro_core::{WireLimits, WIRE_HEADER_LEN};
 
-/// The single-matrix relation supports one dense, cached Exact-CQIS 12-M31 contraction.
+/// The single-matrix relation supports one dense Exact-CQIS 12-M31 contraction with cached or streamed weight openings.
 pub fn supports_single_matrix_mode(profile: ArithmeticProfile, flags: RegimeFlags) -> bool {
-    profile == ArithmeticProfile::ExactCqis12M31WorldB && flags == RegimeFlags::default_zk_cached()
+    profile == ArithmeticProfile::ExactCqis12M31WorldB
+        && flags.bits() & !RegimeFlags::M_CACHED == RegimeFlags::ZK_TV0
 }
 
 /// Binds the header identity and complete public matrix statement before the witness root.

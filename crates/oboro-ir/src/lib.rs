@@ -7,6 +7,7 @@
 pub mod blueprint;
 pub mod digit_rlc;
 pub mod rmsnorm;
+pub mod weights;
 pub mod zerocheck;
 
 pub use blueprint::{
@@ -20,4 +21,5 @@ pub use rmsnorm::{
     validate_rmsnorm_out_radix, RmsNormBoundReport, RMSNORM_OPTIMAL_OUT_RADIX,
     RMSNORM_RADIX13_CARRY_MAX, RMSNORM_RADIX13_ZK_MAX,
 };
+pub use weights::{CertifiedModelSourceLayout, JoinedTailPlan, StorageRegime, UNIFORM_M0_BITS};
 pub use zerocheck::{eval_boolean_zerocheck_poly, verify_boolean_slice};

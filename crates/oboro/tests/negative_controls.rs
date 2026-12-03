@@ -321,7 +321,6 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
     for (profile, bits) in [
         (ArithmeticProfile::ExactCqis16M31Td, flags.bits()),
         (ArithmeticProfile::NativeFp8Ziv, flags.bits()),
-        (stmt.model.profile, RegimeFlags::ZK_TV0),
         (stmt.model.profile, flags.bits() | RegimeFlags::B_SYNC),
         (stmt.model.profile, flags.bits() | RegimeFlags::ACTIVE_MOE),
     ] {
@@ -704,4 +703,31 @@ fn sectioned_transcript_binds_the_relation_and_anchor_with_normalized_length() {
             .unwrap(),
         expected
     );
+}
+
+#[test]
+fn nc11_nc0630_per_level_opening_barrier_rejected() {
+    use oboro::core::TranscriptError;
+    for flags in [RegimeFlags::ZK_TV0, RegimeFlags::default_zk_cached().bits()] {
+        let mut tr = test_transcript(b"nc11-storage", flags);
+        tr.absorb_phase1_root(b"wit_root", &[1; 64]).unwrap();
+        for level in 0..2 {
+            assert_eq!(
+                tr.squeeze_query_indices(level, b"open", 32, 4),
+                Err(TranscriptError::OpeningBeforePcsRoot {
+                    expected_level: level
+                }),
+            );
+            tr.absorb_pcs_level_root(level, b"level-root", &[level; 64])
+                .unwrap();
+            let draws = tr.squeeze_query_indices(level, b"open", 32, 4).unwrap();
+            assert!(draws.len() == 4 && draws.iter().all(|index| *index < 32));
+            assert_eq!(
+                tr.squeeze_query_indices(level, b"open", 32, 4),
+                Err(TranscriptError::OpeningBeforePcsRoot {
+                    expected_level: level
+                }),
+            );
+        }
+    }
 }

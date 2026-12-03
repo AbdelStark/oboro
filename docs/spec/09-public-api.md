@@ -175,7 +175,7 @@ pub struct JointClaimBatch { /* k_dim, claims */ }
 pub struct BSyncBatchTranscript { /* expected_batches, absorbed_batches */ }
 
 // oboro-ir [v0.3..v0.4] (RFC-0005, RFC-0008, RFC-0009)
-pub struct JoinedTailPlan { /* 226 uniform-m0=18 or 9,530 Maverick source layout */ }
+pub struct JoinedTailPlan { /* 226 uniform-m0=18 or 9,578 Maverick source layout */ }
 pub struct WorldBAccountingReport { pub non_lookup: u64, pub lookup: u64, pub total: u64, pub recommended_profile: ArithmeticProfile }
 pub fn compute_world_b_numerator(blueprint: &ModelBlueprint, profile: ArithmeticProfile, seq_len: usize, batch_size: usize) -> WorldBAccountingReport;
 

@@ -235,14 +235,40 @@ impl SaltedMerkleTree512 {
             });
         }
         let plan = Q44QueryPlan::new(self.depth, u32::from(cap_depth), query_indices)?;
+        self.open_q44_columns(plan, cap_depth, |_, idx| &columns[idx])
+    }
+
+    /// Open columns supplied in sorted, unique query-index order. This also authenticates
+    /// recomputed columns against the original salted leaves before releasing any opening.
+    pub fn open_q44_selected(
+        &self,
+        cap_depth: u8,
+        query_indices: &[usize],
+        selected_columns: &[Vec<M31>],
+    ) -> Result<Q44OpeningBundle, MerkleError> {
+        let plan = Q44QueryPlan::new(self.depth, u32::from(cap_depth), query_indices)?;
+        if selected_columns.len() != plan.indices().len() {
+            return Err(MerkleError::InvalidQ44Geometry {
+                reason: "expected one column per distinct query index",
+            });
+        }
+        self.open_q44_columns(plan, cap_depth, |rank, _| &selected_columns[rank])
+    }
+
+    fn open_q44_columns<'a>(
+        &self,
+        plan: Q44QueryPlan,
+        cap_depth: u8,
+        column_at: impl Fn(usize, usize) -> &'a [M31],
+    ) -> Result<Q44OpeningBundle, MerkleError> {
         if plan.bitmap_len() > WireLimits::default().max_obp_bytes {
             return Err(MerkleError::InvalidQ44Geometry {
                 reason: "frontier bitmap exceeds the proof byte limit",
             });
         }
         // Validate every requested column before copying any salt out of the tree.
-        for &idx in plan.indices() {
-            let column = &columns[idx];
+        for (rank, &idx) in plan.indices().iter().enumerate() {
+            let column = column_at(rank, idx);
             check_column_rows(column, self.active_rows)?;
             let salt = &self.salts[idx];
             if hash_salted_leaf(self.source_id, self.active_rows, idx as u64, salt, column)
@@ -275,7 +301,8 @@ impl SaltedMerkleTree512 {
             opened_columns: plan
                 .indices()
                 .iter()
-                .map(|&idx| columns[idx].clone())
+                .enumerate()
+                .map(|(rank, &idx)| column_at(rank, idx).to_vec())
                 .collect(),
         })
     }
@@ -364,6 +391,37 @@ impl SaltedMerkleTree512 {
 mod tests {
     use super::*;
     use crate::Q44SubtreeCap;
+
+    #[test]
+    fn selected_columns_authenticate_in_unique_query_order() {
+        let columns: Vec<_> = (0..8u32).map(|i| vec![M31::new(i), M31::ONE]).collect();
+        let salts = (0..8u8).map(|i| [i; LEAF_SALT_BYTES]).collect();
+        let tree = SaltedMerkleTree512::build(7, &columns, salts).unwrap();
+        let queries = [7, 2, 7];
+        let mut selected = [columns[2].clone(), columns[7].clone()];
+        let full = tree.open_q44(2, &queries, &columns).unwrap();
+        assert_eq!(
+            tree.open_q44_selected(2, &queries, &selected).unwrap(),
+            full
+        );
+        assert!(matches!(
+            tree.open_q44_selected(2, &queries, &selected[..1]),
+            Err(MerkleError::InvalidQ44Geometry { .. })
+        ));
+        selected.swap(0, 1);
+        assert_eq!(
+            tree.open_q44_selected(2, &queries, &selected),
+            Err(MerkleError::RootMismatch)
+        );
+        selected[0].pop();
+        assert_eq!(
+            tree.open_q44_selected(2, &queries, &selected),
+            Err(MerkleError::InvalidActiveRowCount {
+                expected: 2,
+                actual: 1
+            })
+        );
+    }
 
     #[test]
     fn analytical_alternative_caps_share_the_wire_traversal() {

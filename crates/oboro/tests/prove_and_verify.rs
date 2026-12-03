@@ -12,15 +12,27 @@ use oboro::{
 const STRICT_QUERIES: usize = 871;
 
 fn fixture(q_open: usize) -> (CertifiedModelArtifact, PublicStatement, PrivateStepWitness) {
+    fixture_with_storage(q_open, RegimeFlags::default_zk_cached())
+}
+
+fn fixture_with_storage(
+    q_open: usize,
+    flags: RegimeFlags,
+) -> (CertifiedModelArtifact, PublicStatement, PrivateStepWitness) {
     let rows_j = 8usize;
     let cols_k = 16usize; // >= 3*4 + 2 = 14
     let weights: Vec<i8> = (0..rows_j * cols_k)
         .map(|i| ((i as i32 * 19 - 73).rem_euclid(200) - 100) as i8)
         .collect();
 
-    let model = commit_model_cached(
+    let commit = if flags.bits() & RegimeFlags::M_CACHED != 0 {
+        commit_model_cached
+    } else {
+        oboro::commit_model_stream
+    };
+    let model = commit(
         ArithmeticProfile::ExactCqis12M31WorldB,
-        RegimeFlags::default_zk_cached(),
+        flags,
         weights,
         rows_j,
         cols_k,
@@ -50,6 +62,33 @@ fn fixture(q_open: usize) -> (CertifiedModelArtifact, PublicStatement, PrivateSt
     };
 
     (model, stmt, witness)
+}
+
+#[test]
+fn registered_streamed_weights_verify_with_zero_resident_codeword_columns() {
+    let stream = RegimeFlags::from_bits_checked(RegimeFlags::ZK_TV0).unwrap();
+    let (model, stmt, witness) = fixture_with_storage(STRICT_QUERIES, stream);
+    assert!(model.codeword_columns.is_empty());
+    assert!(prove_public_fixture_single_pass(&model, &stmt, &witness).is_err());
+    let proof = oboro::prove_public_fixture(&model, &stmt, &witness).unwrap();
+    let report = verify_public_fixture_obp_bytes(&stmt, &proof).unwrap();
+    assert_eq!(report.verified_queries, STRICT_QUERIES);
+    assert!(report.pq_qrom_bits >= 128.0);
+    assert_eq!(proof[6], stream.bits());
+
+    let mut cached_statement = stmt.clone();
+    cached_statement.model.flags = RegimeFlags::default_zk_cached();
+    assert_eq!(
+        verify_public_fixture_obp_bytes(&cached_statement, &proof).unwrap_err(),
+        VerifyError::HeaderMismatchWithStatement,
+    );
+    let mut relabeled = proof;
+    relabeled[6] = cached_statement.model.flags.bits();
+    // The independently hashed manifest in Section 0 also binds the storage flag.
+    assert_eq!(
+        verify_public_fixture_obp_bytes(&cached_statement, &relabeled).unwrap_err(),
+        VerifyError::HeaderMismatchWithStatement,
+    );
 }
 
 #[test]
