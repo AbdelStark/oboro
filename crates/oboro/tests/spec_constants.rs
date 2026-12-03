@@ -1,8 +1,8 @@
 //! Compare normative cells and prose with values computed by the running workspace.
 use oboro::{
     core::{
-        WORLD_B_C_LIFT, WORLD_B_LOOKUP_BUDGET, WORLD_B_MAX_TOTAL_NUMERATOR,
-        WORLD_B_NON_LOOKUP_ROUNDS,
+        transcript::binary64_power_of_two, WORLD_B_C_LIFT, WORLD_B_LOOKUP_BUDGET,
+        WORLD_B_MAX_TOTAL_NUMERATOR, WORLD_B_NON_LOOKUP_ROUNDS,
     },
     ir::LayerKind,
     llama3_1_8b, llama4_maverick_17b_128e,
@@ -262,11 +262,17 @@ fn world_b_budget_matches_the_normative_equation() {
             format!("remaining Zero-PoW lookup numerator budget is {WORLD_B_LOOKUP_BUDGET}."),
         ],
     );
-    let lift = WORLD_B_C_LIFT as f64 * 2f64.powi(sessions) * (2. * 2f64.powi(queries) + 1.).powi(2);
-    let p12 = f64::from(M31_PRIME).powi(12);
-    let pcs_error = 2f64.powi(pcs);
+    // Evaluate the equation from the spec directly. The implementation uses a
+    // directed upper bound on the lift and a Bernoulli lower bound on p^12.
+    let query_factor = 2.0 * binary64_power_of_two(queries) + 1.0;
+    let lift =
+        WORLD_B_C_LIFT as f64 * binary64_power_of_two(sessions) * query_factor * query_factor;
+    let p = f64::from(M31_PRIME);
+    let p12 = (0..12).fold(1.0, |product, _| product * p);
+    let pcs_error = binary64_power_of_two(pcs);
+    let target_error = binary64_power_of_two(-128);
     assert_eq!(
-        ((2f64.powi(-128) / lift - pcs_error) * p12).floor() as u64,
+        ((target_error / lift - pcs_error) * p12).floor() as u64,
         cap
     );
     let expected_bits = -(lift * (cap as f64 / p12 + pcs_error)).log2();

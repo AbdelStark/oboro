@@ -4,7 +4,7 @@
 use core::fmt;
 use oboro_core::{ErrorCode, OboroErrorCode};
 
-use oboro_core::transcript::{ext12_error_upper_bound, round_error_up};
+use oboro_core::transcript::{binary64_power_of_two, ext12_error_upper_bound, round_error_up};
 
 pub const WITNESS_L0_LOG_DOMAIN: u32 = 23;
 pub const WITNESS_RATE_3_4_QC: usize = 2_868;
@@ -149,7 +149,7 @@ impl PcsQuerySchedule {
 
 /// Enforces the independent Policy 3 PCS budget after evaluating the total QROM bound.
 pub fn require_policy3_security(eps_pcs: f64) -> Result<(), UdrError> {
-    if (0.0..=2.0_f64.powi(-360)).contains(&eps_pcs) {
+    if (0.0..=binary64_power_of_two(-360)).contains(&eps_pcs) {
         Ok(())
     } else {
         Err(UdrError::InsufficientPolicy3Security)
@@ -197,15 +197,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn policy3_gate_includes_exactly_the_360_bit_cutoff() {
+        // Binary64 biased exponent 1023 - 360, zero significand.
+        let cutoff = 0x2970_0000_0000_0000;
+        for eps in [0.0, f64::from_bits(cutoff - 1), f64::from_bits(cutoff)] {
+            assert_eq!(require_policy3_security(eps), Ok(()));
+        }
+        for eps in [f64::from_bits(cutoff + 1), -1.0, f64::NAN, f64::INFINITY] {
+            assert_eq!(
+                require_policy3_security(eps),
+                Err(UdrError::InsufficientPolicy3Security)
+            );
+        }
+    }
+
+    #[test]
     fn concrete_bound_covers_both_udr_terms_without_narrowing_query_count() {
         // C=2, N=4 gives e=0 and exactly 1/4 agreement before amplification.
-        let near = 0.25_f64.powi(6);
+        let near = binary64_power_of_two(-12);
         assert!(compute_policy3_udr_pcs_error(2, 4, 1, 6).unwrap() > near);
         // With this many queries only the positive proximity term survives
         // at binary64 precision. Casting to i32 would turn q into a negative power.
         let many = i32::MAX as usize + 1;
         let bound = compute_policy3_udr_pcs_error(2, 4, 1, many).unwrap();
-        assert!(bound > 2.0_f64.powi(-371) && bound < 2.0_f64.powi(-370));
+        assert!(bound > binary64_power_of_two(-371) && bound < binary64_power_of_two(-370));
     }
 
     #[test]

@@ -671,8 +671,22 @@ fn retry_nonzero<F: ExtensionField>(
     }
 }
 
+const WORLD_B_SECURITY_BITS: i32 = 128;
 /// Required post-quantum security for the World B profile.
-pub const WORLD_B_MIN_SECURITY_BITS: f64 = 128.0;
+pub const WORLD_B_MIN_SECURITY_BITS: f64 = WORLD_B_SECURITY_BITS as f64;
+
+/// Returns `2^exponent` as an IEEE 754 binary64 value. Exponents from
+/// `-1074` through `1023` are represented exactly. Smaller exponents
+/// round to positive zero (including the halfway case at `-1075`), and
+/// larger exponents overflow to positive infinity.
+pub fn binary64_power_of_two(exponent: i32) -> f64 {
+    match exponent {
+        ..=-1075 => 0.0,
+        -1074..=-1023 => f64::from_bits(1 << (exponent + 1074)),
+        -1022..=1023 => f64::from_bits(((exponent + 1023) as u64) << 52),
+        _ => f64::INFINITY,
+    }
+}
 
 /// One rounding step toward positive infinity for a nonnegative error bound.
 /// Includes underflow to zero and overflow to infinity (MSRV 1.80).
@@ -691,7 +705,7 @@ pub fn ext12_error_upper_bound(numerator: f64) -> f64 {
         return 0.0;
     }
     // Bernoulli: (1 - 2^-31)^12 >= 1 - 12 * 2^-31. The RHS is exactly dyadic.
-    let p12_lower = 2.0_f64.powi(372) * (1.0 - 12.0 * 2.0_f64.powi(-31));
+    let p12_lower = binary64_power_of_two(372) * (1.0 - 12.0 * binary64_power_of_two(-31));
     round_error_up(numerator / p12_lower)
 }
 
@@ -724,7 +738,7 @@ impl QromWorldBBudget {
         }
         // (2^101 + 1)^2 <= 2^202 * (1 + 2^-99). The latter correction
         // rounds to 1 in binary64, so use the next representable value.
-        let amplification = 2.0_f64.powi(222) * round_error_up(1.0);
+        let amplification = binary64_power_of_two(222) * round_error_up(1.0);
         let lift = round_error_up(round_error_up(c_lift as f64) * amplification);
         let algebraic = ext12_error_upper_bound(total_numerator as f64);
         let unlifted = algebraic + eps_pcs;
@@ -747,7 +761,7 @@ impl QromWorldBBudget {
     ) -> Result<Self, TranscriptError> {
         let eps = Self::zero_pow_error_bound(total_numerator, eps_pcs, c_lift)?;
         let security_bits = -eps.log2();
-        if !security_bits.is_finite() || eps > 2.0_f64.powi(-128) {
+        if !(eps.is_finite() && eps > 0.0 && eps <= binary64_power_of_two(-WORLD_B_SECURITY_BITS)) {
             return Err(TranscriptError::InsufficientPqQromSecurity {
                 achieved_bits: security_bits,
                 required_bits: WORLD_B_MIN_SECURITY_BITS,
@@ -761,7 +775,11 @@ impl QromWorldBBudget {
 
     /// Check the canonical World B lift and the `2^-360` PCS allowance.
     pub fn evaluate_zero_pow(total_numerator: u64) -> Result<Self, TranscriptError> {
-        Self::evaluate_zero_pow_with_pcs(total_numerator, 2.0_f64.powi(-360), WORLD_B_C_LIFT)
+        Self::evaluate_zero_pow_with_pcs(
+            total_numerator,
+            binary64_power_of_two(-360),
+            WORLD_B_C_LIFT,
+        )
     }
 }
 
