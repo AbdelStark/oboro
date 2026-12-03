@@ -88,6 +88,17 @@ Verification MUST execute strictly on CPU with `0` GPU dependencies and `0` mode
 
 The default verifier uses safe, portable SHA-512. The `simd-sha512` feature selects Arm SHA-512, x86 SHA-512 when exposed by the CPU and toolchain, or x86 AVX2. The original x86 SHA extensions accelerate SHA-1 and SHA-256. The `parallel-q44` verifier feature authenticates the model and witness segments concurrently after the transcript has fixed their queries. The portable sequential path remains available to compare exact reports and errors.
 
+### 4.1 CPU measurements on the shipped verifier
+
+The frozen 220,694-byte public matrix proof passed all 872 transcript draws on both CPUs. The table gives seven-sample medians in milliseconds after one warm-up, with the selected SHA-512 backend enabled. The ordinary entry point and the instrumented phases ran in separate successful calls. Each single-segment timing includes a fresh query plan and authentication against an independently computed root. The narrow segment contains 1,369 single-row columns at depth 23. The wide standalone segment contains 616 columns of 33,792 rows at depth 19.
+
+| CPU and selected SHA-512 backend | Complete public proof, one thread | Complete public proof, two threads available | Public proof algebra¹, one thread | Narrow Q44, one thread | Wide Q44, one thread |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Apple M4 Max, Arm SHA-512 | 4.594 | 4.536 | 3.950 | 2.963 | 34.689 |
+| Lucid x86_64 guest `06/cf`, AVX2 | 5.108 | 5.044 | 4.423 | 5.479 | 68.131 |
+
+¹ Sum of transcript/sumcheck and authenticated column-check time for each sample. The public matrix relation has no full-model BDT-GKR phase. The wide segment occupies 83,653,882 bytes on the wire and uses an explicit standalone cap. Model-tier S2/S3 qualification requires accepted full-model proofs. The scalar, accelerated and parallel records share identical fixture and segment hashes. The measured source tree is `806ffc7c2598713350fd85502a6fd87cd888d9a5`, also present at commit `ba32ddeface5a26ef8daa61cb612d2a64484f7d2`. [Arm samples and metadata](../measurements/verifier-cpu-apple-m4-max.json) · [x86 samples and metadata](../measurements/verifier-cpu-lucid-x86-64.json) · [Reproduction script](../../crates/oboro-verifier/examples/measure_cpu/record.py)
+
 ## 5. GPU prover throughput and kernel rooflines
 
 All figures below are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }` until promoted via [§6](#6-profiling-harness-contract-and-derivedroofline-to-measuredhardware-promotion-gate):
