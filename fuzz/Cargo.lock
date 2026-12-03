@@ -91,6 +91,15 @@ name = "oboro-pcs"
 version = "0.1.0"
 dependencies = [
  "oboro-core",
+ "oboro-sha512-simd",
+ "oboro-zeroize",
+]
+
+[[package]]
+name = "oboro-sha512-simd"
+version = "0.1.0"
+dependencies = [
+ "oboro-core",
  "oboro-zeroize",
 ]
 

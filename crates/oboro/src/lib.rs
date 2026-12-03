@@ -88,7 +88,10 @@ pub use oboro_prover::{
     FsWalEpochStore, PreparationStatus, PreparingEpochStore, RotationPreparationKey,
     RotationSupervisor, RotationWindow,
 };
+#[cfg(feature = "parallel-q44")]
+pub use oboro_verifier::verify_obp_bytes_with_policy_sequential;
 pub use oboro_verifier::{
-    verify_obp_bytes, verify_obp_bytes_with_policy, verify_public_fixture_obp_bytes,
-    ObmCertificate, ObpProof, PublicStatement, VerificationReport, VerifyError, VerifyPolicy,
+    measure_public_fixture_verification, verify_obp_bytes, verify_obp_bytes_with_policy,
+    verify_public_fixture_obp_bytes, ObmCertificate, ObpProof, PublicFixtureTimings,
+    PublicStatement, VerificationReport, VerifyError, VerifyPolicy,
 };

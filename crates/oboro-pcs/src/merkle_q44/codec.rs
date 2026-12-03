@@ -19,6 +19,80 @@ pub struct Q44SegmentGeometry {
     pub cap_depth: u8,
 }
 
+/// Canonical traversal shared by segments with identical authenticated tree/cap
+/// depths and transcript-derived draws. Each verification checks its own source,
+/// row count, frontier, salts, columns, siblings, byte budget and expected root.
+pub struct Q44VerificationPlan(Q44QueryPlan);
+
+/// Reusable space for the opened leaves' SHA-512 digests and their parents.
+/// One scratch area is sufficient for any number of sequential segments.
+#[derive(Default)]
+pub struct Q44VerificationScratch {
+    hashes: Vec<[u8; 64]>,
+}
+
+impl Q44VerificationPlan {
+    pub fn new(
+        tree_depth: u8,
+        cap_depth: u8,
+        query_indices: &[usize],
+    ) -> Result<Self, VerifyError> {
+        check_count(query_indices.len(), MAX_OPENINGS)?;
+        Ok(Self(Q44QueryPlan::new(
+            tree_depth.into(),
+            cap_depth.into(),
+            query_indices,
+        )?))
+    }
+
+    /// The canonical ascending distinct indices used for opening and column algebra.
+    /// The security budget uses the original transcript draw count, including repeats.
+    pub fn indices(&self) -> &[usize] {
+        self.0.indices()
+    }
+
+    /// Authenticate this segment using the selected CPU SHA-512 implementation.
+    pub fn verify_segment(
+        &self,
+        bundle: &Q44OpeningBundle,
+        expected: Q44SegmentGeometry,
+        root: &[u8; 64],
+        limits: &WireLimits,
+        scratch: &mut Q44VerificationScratch,
+    ) -> Result<(), VerifyError> {
+        self.verify_with::<super::MerkleCompressor>(bundle, expected, root, limits, scratch)
+    }
+
+    /// Authenticate using portable SHA-512 for both salted leaves and internal nodes.
+    pub fn verify_segment_scalar(
+        &self,
+        bundle: &Q44OpeningBundle,
+        expected: Q44SegmentGeometry,
+        root: &[u8; 64],
+        limits: &WireLimits,
+        scratch: &mut Q44VerificationScratch,
+    ) -> Result<(), VerifyError> {
+        self.verify_with::<oboro_core::sha512::ScalarSha512>(
+            bundle, expected, root, limits, scratch,
+        )
+    }
+
+    fn verify_with<C: oboro_core::sha512::Sha512Compress>(
+        &self,
+        bundle: &Q44OpeningBundle,
+        expected: Q44SegmentGeometry,
+        root: &[u8; 64],
+        limits: &WireLimits,
+        scratch: &mut Q44VerificationScratch,
+    ) -> Result<(), VerifyError> {
+        expected.check_expected(Q44SegmentGeometry::from_bundle(bundle))?;
+        bundle.structural_bytes(limits)?;
+        Ok(self
+            .0
+            .authenticate::<C>(bundle, root, &mut scratch.hashes)?)
+    }
+}
+
 impl Q44SegmentGeometry {
     fn read(cur: &mut WireCursor<'_>) -> Result<Self, WireError> {
         Ok(Self {
@@ -449,6 +523,54 @@ mod tests {
             ],
         };
         (Q44SegmentGeometry::from_bundle(&bundle), bundle)
+    }
+
+    #[test]
+    fn immutable_plan_and_digest_storage_serve_distinct_segment_roots_and_heights() {
+        use crate::SaltedMerkleTree512;
+        let draws = [7, 2, 0, 4, 2, 5];
+        let plan = Q44VerificationPlan::new(3, 2, &draws).unwrap();
+        assert_eq!(plan.indices(), &[0, 2, 4, 5, 7]);
+        let mut scratch = Q44VerificationScratch::default();
+        let limits = WireLimits::default();
+        let mut storage = None;
+        for (source, rows) in [(2, 5), (9, 50), (5, 32)] {
+            let columns: Vec<Vec<_>> = (0..8)
+                .map(|i| (0..rows).map(|r| M31::new(i * rows + r)).collect())
+                .collect();
+            let tree =
+                SaltedMerkleTree512::build(source, &columns, vec![[source as u8; 64]; 8]).unwrap();
+            let bundle = tree.open_q44(2, &draws, &columns).unwrap();
+            let geometry = Q44SegmentGeometry::from_bundle(&bundle);
+            let root = tree.root();
+            plan.verify_segment(&bundle, geometry, &root, &limits, &mut scratch)
+                .unwrap();
+            plan.verify_segment_scalar(&bundle, geometry, &root, &limits, &mut scratch)
+                .unwrap();
+            if let Some(ptr) = storage {
+                assert_eq!(ptr, scratch.hashes.as_ptr());
+            }
+            storage = Some(scratch.hashes.as_ptr());
+            let wrong_plan = Q44VerificationPlan::new(3, 2, &[1, 2, 4, 5, 7]).unwrap();
+            assert!(wrong_plan
+                .verify_segment(&bundle, geometry, &root, &limits, &mut scratch)
+                .is_err());
+            let tight = WireLimits {
+                max_q44_unique_leaves: 4,
+                ..limits
+            };
+            assert!(matches!(
+                plan.verify_segment(&bundle, geometry, &root, &tight, &mut scratch),
+                Err(VerifyError::Wire(WireError::VectorLengthExceeded {
+                    declared: 5,
+                    max_allowed: 4
+                }))
+            ));
+        }
+        assert!(matches!(
+            Q44VerificationPlan::new(3, 2, &vec![0; MAX_OPENINGS + 1]),
+            Err(VerifyError::Wire(WireError::VectorLengthExceeded { .. }))
+        ));
     }
 
     #[test]

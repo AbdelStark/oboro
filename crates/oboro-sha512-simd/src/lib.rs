@@ -1,4 +1,4 @@
-//! Runtime-selected SHA-512 compression for Merkle internal nodes.
+//! Runtime-selected SHA-512 compression for Merkle leaves and internal nodes.
 //!
 //! [`RuntimeSha512`] implements [`oboro_core::sha512::Sha512Compress`]. The default
 //! build uses the scalar implementation. With `simd-sha512` enabled, the compressor
@@ -37,6 +37,18 @@ pub enum Sha512Backend {
     Avx2,
     X86Sha512,
     ArmSha512,
+}
+
+impl Sha512Backend {
+    /// Stable name for recording the implementation selected on the current CPU.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Scalar => "scalar",
+            Self::Avx2 => "avx2",
+            Self::X86Sha512 => "x86-sha512",
+            Self::ArmSha512 => "arm-sha512",
+        }
+    }
 }
 
 /// Runtime-dispatched compressor. Feature-disabled and unsupported targets use the scalar code.
@@ -87,6 +99,33 @@ impl Sha512Compress for RuntimeSha512 {
                 unsafe { x86::compress_blocks(state, blocks) }
             }
             _ => ScalarSha512::compress_blocks(state, blocks),
+        }
+    }
+
+    fn compress_four_blocks(states: &mut [[u64; 8]; 4], blocks: &[[u8; 128]; 4]) {
+        match Self::backend() {
+            #[cfg(all(feature = "simd-sha512", target_arch = "x86_64"))]
+            Sha512Backend::Avx2 => {
+                // SAFETY: backend() detected AVX2. Each SIMD lane is one message.
+                unsafe { x86::compress_four_blocks(states, blocks) }
+            }
+            #[cfg(all(feature = "simd-sha512", target_arch = "aarch64"))]
+            Sha512Backend::ArmSha512 => {
+                // SAFETY: backend() detected the Arm SHA-512 instruction family.
+                unsafe { aarch64::compress_group(states, blocks.each_ref()) }
+            }
+            #[cfg(all(
+                feature = "simd-sha512",
+                target_arch = "x86_64",
+                oboro_x86_sha512_intrinsics
+            ))]
+            Sha512Backend::X86Sha512 => {
+                for (state, block) in states.iter_mut().zip(blocks) {
+                    // SAFETY: backend() detected AVX2 and SHA512.
+                    unsafe { x86::compress_blocks_sha512(state, core::slice::from_ref(block)) }
+                }
+            }
+            _ => ScalarSha512::compress_four_blocks(states, blocks),
         }
     }
 

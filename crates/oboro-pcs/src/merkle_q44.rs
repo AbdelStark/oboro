@@ -6,7 +6,7 @@ mod codec;
 
 pub use bundle::Q44OpeningBundle;
 pub(crate) use bundle::Q44QueryPlan;
-pub use codec::Q44SegmentGeometry;
+pub use codec::{Q44SegmentGeometry, Q44VerificationPlan, Q44VerificationScratch};
 
 use core::fmt;
 use oboro_core::{ErrorCode, OboroErrorCode};
@@ -14,8 +14,8 @@ use oboro_zeroize::zeroize_with;
 
 #[cfg(not(feature = "simd-sha512"))]
 use oboro_core::sha512::ScalarSha512 as MerkleCompressor;
-use oboro_core::sha512::{sha512_merkle_pair, Sha512Compress};
-use oboro_core::{Sha512, WireLimits, M31};
+use oboro_core::sha512::{sha512_merkle_pair, Sha512Compress, SHA512_INITIAL_STATE};
+use oboro_core::{WireLimits, M31};
 #[cfg(feature = "simd-sha512")]
 use oboro_sha512_simd::RuntimeSha512 as MerkleCompressor;
 
@@ -236,22 +236,23 @@ impl SaltedMerkleTree512 {
             });
         }
         tree.active_rows = row_count as u32;
-        let mut leaves = Vec::with_capacity(n);
-        for (leaf_idx, (col, salt)) in columns.iter().zip(&tree.salts).enumerate() {
+        for col in columns {
             if col.len() != row_count {
                 return Err(MerkleError::InvalidActiveRowCount {
                     expected: row_count,
                     actual: col.len(),
                 });
             }
-            leaves.push(hash_salted_leaf(
-                source_id,
-                tree.active_rows,
-                leaf_idx as u64,
-                salt,
-                col,
-            ));
         }
+        let mut leaves = vec![[0; 64]; n];
+        hash_leaf_run::<MerkleCompressor>(
+            source_id,
+            tree.active_rows,
+            &tree.salts,
+            columns,
+            &mut leaves,
+            |i| i as u64,
+        );
 
         let mut layers = Vec::with_capacity(depth as usize + 1);
         layers.push(leaves);
@@ -369,10 +370,103 @@ impl SaltedMerkleTree512 {
     }
 }
 
+/// SHA-512 compression backend selected for the normal leaf and internal-node paths.
+pub fn merkle_sha512_backend() -> &'static str {
+    #[cfg(feature = "simd-sha512")]
+    {
+        MerkleCompressor::backend().as_str()
+    }
+    #[cfg(not(feature = "simd-sha512"))]
+    {
+        "scalar"
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Leaf<'a> {
+    index: u64,
+    salt: &'a [u8; LEAF_SALT_BYTES],
+    cells: &'a [M31],
+}
+
+/// One 128-byte VZP header, canonical little-endian cells, then the FIPS
+/// padding. Scratch consists of one block and one chaining state per column
+/// regardless of its height. N is one for a single leaf and four for a batch.
+fn hash_leaf_group<const N: usize>(
+    source_id: u32,
+    active_rows: u32,
+    leaves: [Leaf<'_>; N],
+    out: &mut [[u8; 64]; N],
+    compress: impl Fn(&mut [[u64; 8]; N], &[[u8; 128]; N]),
+) {
+    let rows = leaves[0].cells.len();
+    debug_assert!(leaves.iter().all(|l| l.cells.len() == rows));
+    let mut states = [SHA512_INITIAL_STATE; N];
+    let mut blocks = [[0u8; 128]; N];
+    for (block, leaf) in blocks.iter_mut().zip(&leaves) {
+        block[..10].copy_from_slice(b"OBORO-VZP1");
+        block[10..14].copy_from_slice(&source_id.to_le_bytes());
+        block[14..18].copy_from_slice(&active_rows.to_le_bytes());
+        block[18..26].copy_from_slice(&leaf.index.to_le_bytes());
+        block[26..90].copy_from_slice(leaf.salt);
+    }
+    compress(&mut states, &blocks);
+
+    let tail = rows / 32 * 32;
+    for start in (0..tail).step_by(32) {
+        for (block, leaf) in blocks.iter_mut().zip(&leaves) {
+            write_cells(block, &leaf.cells[start..start + 32]);
+        }
+        compress(&mut states, &blocks);
+    }
+    let used = (rows - tail) * 4;
+    for (block, leaf) in blocks.iter_mut().zip(&leaves) {
+        write_cells(&mut block[..used], &leaf.cells[tail..]);
+        block[used..].fill(0);
+        block[used] = 0x80;
+    }
+    if used >= 112 {
+        compress(&mut states, &blocks);
+        blocks.fill([0; 128]);
+    }
+    let bits = ((128 + 4 * rows as u128) * 8).to_be_bytes();
+    for block in &mut blocks {
+        block[112..].copy_from_slice(&bits);
+    }
+    compress(&mut states, &blocks);
+    for (digest, state) in out.iter_mut().zip(&states) {
+        for (bytes, word) in digest.chunks_exact_mut(8).zip(state) {
+            bytes.copy_from_slice(&word.to_be_bytes());
+        }
+    }
+    zeroize_with(&mut blocks, [0; 128]);
+    zeroize_with(&mut states, [0; 8]);
+}
+
+fn write_cells(block: &mut [u8], cells: &[M31]) {
+    for (dst, cell) in block.chunks_exact_mut(4).zip(cells) {
+        dst.copy_from_slice(&cell.value().to_le_bytes());
+    }
+}
+
+fn hash_one<C: Sha512Compress>(
+    source_id: u32,
+    active_rows: u32,
+    leaf: Leaf<'_>,
+    out: &mut [u8; 64],
+) {
+    hash_leaf_group(
+        source_id,
+        active_rows,
+        [leaf],
+        core::array::from_mut(out),
+        |states, blocks| C::compress_blocks(&mut states[0], blocks),
+    );
+}
+
 /// Hash the RFC-0003 VZP leaf. The first 128-byte SHA-512 block holds the
 /// 10-byte tag, source ID, row count, leaf index, 64-byte salt and 38 zero bytes.
-/// Canonical M31 cells start at the next block. Together with the minimum 17-byte
-/// SHA-512 trailer, the tag, metadata and salt account for 107 non-padding bytes.
+/// Canonical M31 cells start at the next block.
 pub fn hash_salted_leaf(
     source_id: u32,
     active_rows: u32,
@@ -380,17 +474,66 @@ pub fn hash_salted_leaf(
     salt: &[u8; LEAF_SALT_BYTES],
     column: &[M31],
 ) -> [u8; 64] {
-    let mut h = Sha512::new();
-    h.update(b"OBORO-VZP1");
-    h.update(&source_id.to_le_bytes());
-    h.update(&active_rows.to_le_bytes());
-    h.update(&leaf_index.to_le_bytes());
-    h.update(salt);
-    h.update(&[0; 38]);
-    for &cell in column {
-        h.update(&cell.value().to_le_bytes());
+    let mut out = [0; 64];
+    hash_one::<MerkleCompressor>(
+        source_id,
+        active_rows,
+        Leaf {
+            index: leaf_index,
+            salt,
+            cells: column,
+        },
+        &mut out,
+    );
+    out
+}
+
+/// The validated opening supplies salts and equal-height columns in the same
+/// sorted distinct index order. Output slots are reused by the Q44 tree fold.
+pub(crate) fn hash_salted_leaves_with<C: Sha512Compress>(
+    source_id: u32,
+    active_rows: u32,
+    indices: &[usize],
+    salts: &[[u8; 64]],
+    columns: &[Vec<M31>],
+    out: &mut [[u8; 64]],
+) {
+    assert_eq!(indices.len(), out.len());
+    hash_leaf_run::<C>(source_id, active_rows, salts, columns, out, |rank| {
+        indices[rank] as u64
+    });
+}
+
+fn hash_leaf_run<C: Sha512Compress>(
+    source_id: u32,
+    active_rows: u32,
+    salts: &[[u8; 64]],
+    columns: &[Vec<M31>],
+    out: &mut [[u8; 64]],
+    index_at: impl Fn(usize) -> u64,
+) {
+    assert_eq!(salts.len(), out.len());
+    assert_eq!(columns.len(), out.len());
+    let leaf_at = |i: usize| Leaf {
+        index: index_at(i),
+        salt: &salts[i],
+        cells: &columns[i],
+    };
+    let batched = out.len() / 4 * 4;
+    let (main, tail) = out.split_at_mut(batched);
+    for (i, digests) in main.chunks_exact_mut(4).enumerate() {
+        let leaves = core::array::from_fn(|lane| leaf_at(i * 4 + lane));
+        hash_leaf_group(
+            source_id,
+            active_rows,
+            leaves,
+            digests.try_into().expect("four leaves"),
+            C::compress_four_blocks,
+        );
     }
-    h.finalize()
+    for (lane, dst) in tail.iter_mut().enumerate() {
+        hash_one::<C>(source_id, active_rows, leaf_at(batched + lane), dst);
+    }
 }
 
 pub fn hash_internal_node(left: &[u8; 64], right: &[u8; 64]) -> [u8; 64] {
@@ -400,6 +543,84 @@ pub fn hash_internal_node(left: &[u8; 64], right: &[u8; 64]) -> [u8; 64] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vzp_batches_match_independent_fips_messages_across_padding_boundaries() {
+        let indices = [0, 3, 5, 12, 19, 34, 55, 61, 93];
+        let salts: [[u8; 64]; 9] =
+            core::array::from_fn(|i| core::array::from_fn(|j| (i * 37 + j) as u8));
+        let source_id = 0x741283u32;
+        // 28 cells need a second SHA padding block; 32 fill a payload block.
+        let heights: &[usize] = if cfg!(miri) {
+            &[27, 28, 32]
+        } else {
+            &[0, 1, 27, 28, 31, 32, 33, 59, 60, 63, 64, 65, 3636, 33792]
+        };
+        for &rows in heights {
+            let columns: Vec<Vec<M31>> = (0..indices.len())
+                .map(|i| {
+                    (0..rows)
+                        .map(|j| M31::from_i64((i as i64 + 19) * 65537 - (j as i64 + 1) * 7919))
+                        .collect()
+                })
+                .collect();
+            let expected: Vec<_> = columns
+                .iter()
+                .enumerate()
+                .map(|(i, c)| {
+                    let mut preimage = b"OBORO-VZP1".to_vec();
+                    preimage.extend(source_id.to_le_bytes());
+                    preimage.extend((rows as u32).to_le_bytes());
+                    preimage.extend((indices[i] as u64).to_le_bytes());
+                    preimage.extend(salts[i]);
+                    preimage.resize(128, 0);
+                    for cell in c {
+                        preimage.extend(cell.value().to_le_bytes());
+                    }
+                    oboro_core::sha512(&preimage)
+                })
+                .collect();
+            // The wide cases cover two full quads and one trailing leaf. The
+            // narrow cases additionally check every smaller batch length.
+            let counts: &[usize] = if rows > 65 || cfg!(miri) {
+                &[9]
+            } else {
+                &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+            };
+            for &n in counts {
+                let mut actual = [[0; 64]; 9];
+                hash_salted_leaves_with::<MerkleCompressor>(
+                    source_id,
+                    rows as u32,
+                    &indices[..n],
+                    &salts[..n],
+                    &columns[..n],
+                    &mut actual[..n],
+                );
+                assert_eq!(&actual[..n], &expected[..n], "rows={rows} leaves={n}");
+                assert!(actual[n..].iter().all(|d| d == &[0; 64]));
+            }
+        }
+    }
+
+    #[test]
+    fn single_leaf_hashes_supplied_header_and_column_independently() {
+        // This byte-hash API historically accepts a count distinct from the
+        // actual slice length. The verification entry points enforce geometry.
+        let salt = [99; 64];
+        let value = M31::new(0x04030201);
+        let mut bytes = [0u8; 132];
+        bytes[..10].copy_from_slice(b"OBORO-VZP1");
+        bytes[10..14].copy_from_slice(&12u32.to_le_bytes());
+        bytes[14..18].copy_from_slice(&42u32.to_le_bytes());
+        bytes[18..26].copy_from_slice(&u64::MAX.to_le_bytes());
+        bytes[26..90].copy_from_slice(&salt);
+        bytes[128..].copy_from_slice(&[1, 2, 3, 4]);
+        assert_eq!(
+            hash_salted_leaf(12, 42, u64::MAX, &salt, &[value]),
+            oboro_core::sha512(&bytes)
+        );
+    }
 
     #[test]
     fn vzp_leaf_matches_independent_sha512_vector() {

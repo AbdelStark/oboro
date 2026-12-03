@@ -28,7 +28,17 @@ static DEMO: LazyLock<PublicStatement> = LazyLock::new(|| {
 fuzz_target!(|bytes: &[u8]| {
     // Drop the decoded proof before the verifier allocates its own proof state.
     let structurally_valid = ObpProof::from_obp_bytes(bytes, true).is_ok();
-    if verify_public_fixture_obp_bytes(&DEMO, bytes).is_ok() {
+    let actual = verify_public_fixture_obp_bytes(&DEMO, bytes);
+    #[cfg(feature = "differential-q44")]
+    assert_eq!(
+        actual,
+        oboro_verifier::verify_obp_bytes_with_policy_sequential(
+            &DEMO,
+            bytes,
+            &oboro_verifier::VerifyPolicy::public_fixture_v1(),
+        )
+    );
+    if actual.is_ok() {
         assert!(structurally_valid);
     }
 });

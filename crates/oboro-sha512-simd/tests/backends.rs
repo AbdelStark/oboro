@@ -149,6 +149,26 @@ struct OffsetBuffer<T> {
 }
 
 #[test]
+fn four_independent_blocks_preserve_per_lane_chaining() {
+    let mut expected: [[u64; 8]; 4] = core::array::from_fn(|lane| {
+        core::array::from_fn(|i| {
+            SHA512_INITIAL_STATE[(i + lane) % 8] ^ ((i as u64 + 1) << ((lane + 1) * 7))
+        })
+    });
+    let mut actual = expected;
+    for step in 0..5 {
+        let blocks: [[u8; 128]; 4] = core::array::from_fn(|lane| {
+            core::array::from_fn(|i| sample_byte(i + step * 173 + lane * 301))
+        });
+        for (s, b) in expected.iter_mut().zip(&blocks) {
+            ScalarSha512::compress_blocks(s, core::slice::from_ref(b));
+        }
+        RuntimeSha512::compress_four_blocks(&mut actual, &blocks);
+        assert_eq!(actual, expected, "step {step}");
+    }
+}
+
+#[test]
 fn unaligned_blocks_continue_a_non_iv_state() {
     let input: OffsetBuffer<[[u8; 128]; 7]> = OffsetBuffer {
         prefix: 0,

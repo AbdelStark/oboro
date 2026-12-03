@@ -36,6 +36,16 @@ fn public_demo_artifacts_reencode_and_verify_together() {
         world_b_numerator: anchor.world_b_numerator,
     };
     let report = verify_public_fixture_obp_bytes(&stmt, proof_bytes).unwrap();
+    let (timed, phases) =
+        oboro_verifier::measure_public_fixture_verification(&stmt, proof_bytes).unwrap();
+    assert_eq!(timed, report);
+    assert!(
+        phases.preflight_and_decode
+            + phases.transcript_and_sumcheck
+            + phases.merkle
+            + phases.column_checks
+            <= phases.total
+    );
     assert_eq!(report.proof_bytes, proof_bytes.len());
     assert_eq!(report.verified_queries, 872);
 }
