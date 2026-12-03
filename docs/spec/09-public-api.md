@@ -268,6 +268,8 @@ pub fn verify_obp_bytes_with_policy(
 
 ---
 
+For public proving with a persistent registration, call `prove_public_fixture_with_epoch_store` with the authorized statement and an `EpochStorePolicy`. The store compares the requested epoch and reserves it durably before any mask read. The prover records the resulting proof's SHA-512 digest before returning its bytes. On Linux and macOS, one trusted local `FsWalEpochStore` can serve callers that explicitly select `AllowLocalEpochWal`. Each demo registration uses fresh randomness. To exercise one fresh registration and keep its journal, use `oboro demo --init-epoch-store NEW --allow-local-epoch-wal`. The SDK can reopen the same journal for subsequent statements against a retained registration. [Epoch journal format and trust boundary](../rfcs/RFC-0012-zk-safe-observability-and-epoch-state.md#implemented-crash-only-journal-for-public-proving)
+
 ## 3. Verifier Embedding Contract
 
 Any host application embedding `oboro-verifier` receives the following normative guarantees:

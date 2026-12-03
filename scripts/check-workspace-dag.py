@@ -11,13 +11,17 @@ def cargo(*args):
 
 expected = {
     "oboro-zeroize": set(),
+    "oboro-file-lock": set(),
     "oboro-core": {"oboro-zeroize"},
     "oboro-sha512-simd": {"oboro-core", "oboro-zeroize"},
     "oboro-pcs": {"oboro-core", "oboro-zeroize", "oboro-sha512-simd"},
     "oboro-ir": {"oboro-core"},
     "oboro-moe": {"oboro-core"},
     "oboro-cuda": {"oboro-core"},
-    "oboro-prover": {"oboro-zeroize", "oboro-core", "oboro-pcs", "oboro-ir", "oboro-moe", "oboro-cuda"},
+    "oboro-prover": {
+        "oboro-zeroize", "oboro-file-lock", "oboro-core", "oboro-pcs",
+        "oboro-ir", "oboro-moe", "oboro-cuda",
+    },
     "oboro-verifier": {"oboro-core", "oboro-pcs"},
     "oboro": {
         "oboro-core", "oboro-pcs", "oboro-ir", "oboro-moe",

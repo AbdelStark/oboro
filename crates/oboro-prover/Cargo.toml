@@ -18,3 +18,6 @@ oboro-pcs = { workspace = true }
 oboro-ir = { workspace = true }
 oboro-moe = { workspace = true }
 oboro-cuda = { workspace = true }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+oboro-file-lock = { workspace = true }

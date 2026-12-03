@@ -37,6 +37,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "oboro-file-lock"
+version = "0.1.0"
+
+[[package]]
 name = "oboro-ir"
 version = "0.1.0"
 dependencies = [
@@ -65,6 +69,7 @@ version = "0.1.0"
 dependencies = [
  "oboro-core",
  "oboro-cuda",
+ "oboro-file-lock",
  "oboro-ir",
  "oboro-moe",
  "oboro-pcs",

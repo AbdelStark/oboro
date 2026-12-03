@@ -125,6 +125,9 @@ Each row specifies the assigned suffixes for one namespace. Combine the prefix, 
 | OBR-EPCH | 001 | 5 | Yes | Working commitment exhausted |
 | OBR-EPCH | 002 | 1 | No | Epoch rollback detected |
 | OBR-EPCH | 003 | 5 | No | Certified model lifetime exhausted |
+| OBR-EPCH | 004 | 4 | No | Epoch journal corrupt or backend unavailable |
+| OBR-EPCH | 005 | 1 | No | Reservation, model, proof digest or epoch mismatch |
+| OBR-EPCH | 006 | 5 | No | Local WAL permission required or authenticated rotation unavailable |
 | OBR-CLI | 001 | 2 | No | Invalid arguments or a command unavailable in this build |
 | OBR-FFI | 001..003 | 2 | No | Invalid ABI argument, unknown session handle, invalid session state |
 | OBR-FFI | 004 | 5 | Yes | Caller output buffer too small |
@@ -178,6 +181,9 @@ The entire `OBR-EPCH-001..099` range (`11001..11099`) is reserved for epoch mana
 | `RFC-0014` `<= 40%` HBM cap exceeded (`> 32.0 GB` dec) | `OBR-CUDA-002` | `CudaError::HbmBudgetExceeded` | Config | Reduce `B_grp` (`<= 15`) or shard across more GPUs; do not spill L0 codewords into HBM. | `5` |
 | GPU driver / kernel launch / async DMA failure (`[v1.0]`) | `OBR-CUDA-003..005` | `CudaError::{DeviceNotAvailable, KernelLaunchFailed, HostDmaTransferFailed}` | Retryable | Reset stream/context, verify device health, retry batch; never silently fall back to unverified output. | `6` |
 | OS CSPRNG failure (`[v0.2]`) | `OBR-PRVR-001` | `ProverError::EntropyFailure` | No | Abort immediately; never fall back to a static or weak seed. | `4` |
+| Epoch journal or backend I/O failure | `OBR-EPCH-004` | `EpochError::{StoreCorrupted, BackendUnavailable}` | Halt | Preserve the authoritative journal. A new journal resets the budget. | `4` |
+| Invalid epoch reservation or conflicting completion | `OBR-EPCH-005` | `EpochError::InvalidLease` | No | Match the registered model, reservation and proof digest. | `1` |
+| Local WAL policy or unavailable rotation | `OBR-EPCH-006` | `EpochError::{LocalWalNotAllowed,RotationUnavailable}` | No | Use the explicitly authorized host tier and an admitted generation. | `5` |
 | `M_0^{reg}` epoch budget depleted (`epoch >= epochs_p`) or `EpochStore` rollback (`RISK-6`) | `OBR-EPCH-001` / `002` | `EpochStoreError::{EpochBudgetDepleted, RollbackDetected}` `[v1.0]` | Rotate / Halt | On `EpochBudgetDepleted`, rotate fresh `M_0^{(k+1)}` via `P = 64` cross-commitment equivalence. On `RollbackDetected`, halt node and require operator re-certification (prevents `TV = 1` mask reuse). | `5` / `1` |
 | Captured projection differs from authorized inputs, profile, logits or served greedy output | `OBR-PRVR-004` | `ProverError::ServingDriftDetected` | No | Reject the capture before proving or publishing output. Diagnostics omit the differing position and values. | `1` |
 | C caller supplies invalid arguments, a stale handle or an out-of-order operation | `OBR-FFI-001..003` | Optional host ABI | No | Check the C header and session lifetime. | `2` |
