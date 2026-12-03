@@ -8,6 +8,7 @@ repository.workspace = true
 description = "Single-pass 1.000x M-Cached / B-Sync Oboro prover producing .obm model commitments and .obp zero-knowledge proofs"
 
 [features]
+simd-sha512 = ["oboro-pcs/simd-sha512"]
 insecure-test-policy = []
 
 [dependencies]

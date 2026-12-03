@@ -127,20 +127,14 @@ pub trait Sha512Compress: Send + Sync {
     /// Compresses `blocks.len()` consecutive 128-byte FIPS 180-4 blocks into `state`.
     fn compress_blocks(state: &mut [u64; 8], blocks: &[[u8; 128]]);
 
-    /// Optional 2-way / 4-way independent Merkle internal-node batch compression.
-    fn compress_merkle_pairs(pairs: &[([u8; 64], [u8; 64])], out: &mut [[u8; 64]]) {
-        for ((l, r), dst) in pairs.iter().zip(out.iter_mut()) {
-            let mut buf = [0u8; 129];
-            buf[0] = 0x01;
-            buf[1..65].copy_from_slice(l);
-            buf[65..129].copy_from_slice(r);
-            *dst = crate::sha512::sha512(&buf);
-        }
-    }
+    /// One output per ordered pair. Backends may process independent nodes in parallel.
+    fn compress_merkle_pairs(pairs: &[([u8; 64], [u8; 64])], out: &mut [[u8; 64]]);
 }
 ```
 
-When feature `simd-sha512` is disabled (default), `ScalarSha512` compiles with `#![forbid(unsafe_code)]` and `0` external crates. When enabled in `oboro-verifier` or `oboro-prover` builds, `oboro-sha512-simd` provides runtime-detected `x86_64` (`sha512` / `avx2`) and `aarch64` (`sha3` `vsha512*` intrinsics) implementations isolated inside their own audited crate and differentially tested bit-for-bit against `ScalarSha512`.
+The trait supplies a scalar pair loop over the selected block compressor. It checks equal slice lengths and hashes `0x01 || left || right` with standard SHA-512 padding. Q44 uses this operation during tree construction and root reconstruction. Salted leaves and Fiat–Shamir transcripts retain the streaming core implementation.
+
+`oboro-core` forbids unsafe code in every configuration. The optional [compression crate](../../crates/oboro-sha512-simd/README.md) compiles its intrinsics only with `simd-sha512` and uses runtime CPU detection. AArch64 uses the SHA-512 instructions exposed by Rust's `sha3` feature. On x86-64, AVX2 supplies a vector message schedule and four independent Merkle lanes. Rust 1.89 and later also support the dedicated x86 SHA-512 instructions. Unsupported CPUs use `ScalarSha512`. The workspace's separate volatile-erasure crate retains its existing safety boundary.
 
 ### 4. Non-`Clone` causal-phase `Transcript512` state machine
 

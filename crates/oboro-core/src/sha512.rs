@@ -3,7 +3,8 @@
 
 use oboro_zeroize::{zeroize_bytes, zeroize_with};
 
-const INITIAL_STATE: [u64; 8] = [
+/// FIPS 180-4 section 5.3.5 initial hash value.
+pub const SHA512_INITIAL_STATE: [u64; 8] = [
     0x6a09e667f3bcc908,
     0xbb67ae8584caa73b,
     0x3c6ef372fe94f82b,
@@ -14,7 +15,8 @@ const INITIAL_STATE: [u64; 8] = [
     0x5be0cd19137e2179,
 ];
 
-const K: [u64; 80] = [
+/// FIPS 180-4 section 4.2.3 round constants in round order.
+pub const SHA512_ROUND_CONSTANTS: [u64; 80] = [
     0x428a2f98d728ae22,
     0x7137449123ef65cd,
     0xb5c0fbcfec4d3b2f,
@@ -97,6 +99,64 @@ const K: [u64; 80] = [
     0x6c44198c4a475817,
 ];
 
+/// Compression interface for FIPS 180-4 SHA-512 and domain-separated Merkle nodes.
+pub trait Sha512Compress: Send + Sync {
+    /// Apply each consecutive, already padded or intermediate block to the supplied state.
+    fn compress_blocks(state: &mut [u64; 8], blocks: &[[u8; 128]]);
+
+    /// Hash each ordered pair into its corresponding output slot.
+    ///
+    /// # Panics
+    /// The input and output slices must have the same length.
+    fn compress_merkle_pairs(pairs: &[([u8; 64], [u8; 64])], out: &mut [[u8; 64]]) {
+        assert_eq!(
+            pairs.len(),
+            out.len(),
+            "one output is required per Merkle pair"
+        );
+        for ((left, right), dst) in pairs.iter().zip(out) {
+            *dst = sha512_merkle_pair::<Self>(left, right);
+        }
+    }
+}
+
+/// Safe portable compressor used by the default verifier and transcript.
+pub struct ScalarSha512;
+
+impl Sha512Compress for ScalarSha512 {
+    fn compress_blocks(state: &mut [u64; 8], blocks: &[[u8; 128]]) {
+        for block in blocks {
+            compress_block(state, block);
+        }
+    }
+}
+
+/// Two canonical SHA-512 blocks for the 129-byte Merkle node `0x01 || left || right`.
+pub fn merkle_pair_blocks(left: &[u8; 64], right: &[u8; 64]) -> [[u8; 128]; 2] {
+    let mut blocks = [[0; 128]; 2];
+    blocks[0][0] = 1;
+    blocks[0][1..65].copy_from_slice(left);
+    blocks[0][65..].copy_from_slice(&right[..63]);
+    blocks[1][0] = right[63];
+    blocks[1][1] = 0x80;
+    blocks[1][112..].copy_from_slice(&(129u128 * 8).to_be_bytes());
+    blocks
+}
+
+/// Hash one ordered internal node with the selected block compressor.
+pub fn sha512_merkle_pair<C: Sha512Compress + ?Sized>(
+    left: &[u8; 64],
+    right: &[u8; 64],
+) -> [u8; 64] {
+    let mut state = SHA512_INITIAL_STATE;
+    C::compress_blocks(&mut state, &merkle_pair_blocks(left, right));
+    let mut digest = [0; 64];
+    for (out, word) in digest.chunks_exact_mut(8).zip(state) {
+        out.copy_from_slice(&word.to_be_bytes());
+    }
+    digest
+}
+
 /// Streaming FIPS 180-4 `SHA-512` state.
 #[derive(Clone)]
 pub struct Sha512 {
@@ -128,7 +188,7 @@ impl Default for Sha512 {
 impl Sha512 {
     pub const fn new() -> Self {
         Self {
-            state: INITIAL_STATE,
+            state: SHA512_INITIAL_STATE,
             buf: [0u8; 128],
             buf_len: 0,
             total_bytes: 0,
@@ -224,7 +284,7 @@ fn compress_block(state: &mut [u64; 8], block: &[u8; 128]) {
         let temp1 = h
             .wrapping_add(big_s1)
             .wrapping_add(ch)
-            .wrapping_add(K[i])
+            .wrapping_add(SHA512_ROUND_CONSTANTS[i])
             .wrapping_add(w[i]);
         let big_s0 = a.rotate_right(28) ^ a.rotate_right(34) ^ a.rotate_right(39);
         let maj = (a & b) ^ (a & c) ^ (b & c);

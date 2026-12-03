@@ -1,0 +1,17 @@
+[package]
+name = "oboro-sha512-simd"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Runtime-selected CPU compression for Oboro SHA-512 Merkle nodes"
+
+[features]
+simd-sha512 = ["dep:oboro-zeroize"]
+
+[dependencies]
+oboro-core = { workspace = true }
+
+[target.'cfg(any(target_arch = "aarch64", target_arch = "x86_64"))'.dependencies]
+oboro-zeroize = { workspace = true, optional = true }

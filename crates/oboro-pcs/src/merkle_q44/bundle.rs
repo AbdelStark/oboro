@@ -1,9 +1,10 @@
 //! Canonical bottom-up traversal for a Q44 opening segment.
 
 use super::{
-    hash_internal_node, hash_salted_leaf, MerkleError, SaltedMerkleTree512, D_CAP_STAR,
+    hash_salted_leaf, MerkleCompressor, MerkleError, SaltedMerkleTree512, D_CAP_STAR,
     LEAF_SALT_BYTES,
 };
+use oboro_core::sha512::Sha512Compress;
 use oboro_core::{WireLimits, M31};
 
 /// Deduplicated authentication data and public opened columns in ascending
@@ -322,23 +323,33 @@ impl SaltedMerkleTree512 {
         let mut siblings = bundle.dedup_siblings.iter();
         for level in &plan.levels {
             let mut child = 0;
-            for (parent, branch) in level.iter().enumerate() {
-                let hash = match *branch {
-                    Children::Both => {
-                        child += 2;
-                        hash_internal_node(&hashes[child - 2], &hashes[child - 1])
-                    }
-                    Children::Missing(index) => {
-                        let sibling = siblings.next().expect("validated Q44 sibling count");
-                        child += 1;
-                        if index & 1 == 0 {
-                            hash_internal_node(sibling, &hashes[child - 1])
-                        } else {
-                            hash_internal_node(&hashes[child - 1], sibling)
+            for (group, branches) in level.chunks(4).enumerate() {
+                let mut pairs = [([0; 64], [0; 64]); 4];
+                for (pair, branch) in pairs.iter_mut().zip(branches) {
+                    let first = hashes[child];
+                    child += 1;
+                    *pair = match *branch {
+                        Children::Both => {
+                            let second = hashes[child];
+                            child += 1;
+                            (first, second)
                         }
-                    }
-                };
-                hashes[parent] = hash;
+                        Children::Missing(index) => {
+                            let sibling = *siblings.next().expect("validated Q44 sibling count");
+                            if index & 1 == 0 {
+                                (sibling, first)
+                            } else {
+                                (first, sibling)
+                            }
+                        }
+                    };
+                }
+                // Read all children in the batch before overwriting their slots with parents.
+                let start = 4 * group;
+                MerkleCompressor::compress_merkle_pairs(
+                    &pairs[..branches.len()],
+                    &mut hashes[start..start + branches.len()],
+                );
             }
             hashes.truncate(level.len());
         }

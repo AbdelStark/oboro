@@ -12,7 +12,8 @@ def cargo(*args):
 expected = {
     "oboro-zeroize": set(),
     "oboro-core": {"oboro-zeroize"},
-    "oboro-pcs": {"oboro-core", "oboro-zeroize"},
+    "oboro-sha512-simd": {"oboro-core", "oboro-zeroize"},
+    "oboro-pcs": {"oboro-core", "oboro-zeroize", "oboro-sha512-simd"},
     "oboro-ir": {"oboro-core"},
     "oboro-moe": {"oboro-core"},
     "oboro-cuda": {"oboro-core"},
@@ -40,11 +41,15 @@ for name, package in packages.items():
     if actual != expected[name]:
         sys.exit(f"{name}: expected {sorted(expected[name])}, found {sorted(actual)}")
 
-tree = cargo(
-    "tree", "-p", "oboro", "--no-default-features", "--features", "verifier-only",
-    "--edges", "normal,build", "--prefix", "none", "--format", "{p}",
-)
-actual = {line.split()[0] for line in tree.splitlines()}
 minimal = {"oboro", "oboro-zeroize", "oboro-core", "oboro-ir", "oboro-moe", "oboro-pcs", "oboro-verifier"}
-if actual != minimal:
-    sys.exit(f"verifier-only: expected {sorted(minimal)}, found {sorted(actual)}")
+for features, dependencies in (
+    ("verifier-only", minimal),
+    ("verifier-only,simd-sha512", minimal | {"oboro-sha512-simd"}),
+):
+    tree = cargo(
+        "tree", "-p", "oboro", "--no-default-features", "--features", features,
+        "--edges", "normal,build", "--prefix", "none", "--format", "{p}",
+    )
+    actual = {line.split()[0] for line in tree.splitlines()}
+    if actual != dependencies:
+        sys.exit(f"{features}: expected {sorted(dependencies)}, found {sorted(actual)}")
