@@ -92,6 +92,7 @@ use oboro_pcs::{
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum ProverError {
+    Shard(certify::ShardError),
     Audit(AuditChainError),
     /// Captured projection data did not match the independently expected request.
     ServingDriftDetected,
@@ -117,6 +118,7 @@ pub enum ProverError {
 impl fmt::Display for ProverError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Shard(e) => write!(f, "model codeword read failed: {e}"),
             Self::Audit(e) => write!(f, "audit log error: {e}"),
             Self::ServingDriftDetected => f.write_str("serving projection drift detected"),
             Self::Artifact(e) => write!(f, "invalid proof artifact: {e}"),
@@ -142,6 +144,7 @@ impl fmt::Display for ProverError {
 impl std::error::Error for ProverError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         Some(match self {
+            Self::Shard(e) => e,
             Self::Audit(e) => e,
             Self::Artifact(e) => e,
             Self::EntropyFailure(e) => e,
@@ -165,6 +168,7 @@ impl std::error::Error for ProverError {
 impl OboroErrorCode for ProverError {
     fn code(&self) -> ErrorCode {
         match self {
+            Self::Shard(e) => e.code(),
             Self::Audit(e) => e.code(),
             Self::ServingDriftDetected => ErrorCode::PRVR_004,
             Self::ConfidentialProfileUnavailable => ErrorCode::VRFY_013,
@@ -182,6 +186,12 @@ impl OboroErrorCode for ProverError {
             Self::Epoch(e) => e.code(),
             Self::InvalidGeometry { .. } => ErrorCode::PRVR_003,
         }
+    }
+}
+
+impl From<certify::ShardError> for ProverError {
+    fn from(error: certify::ShardError) -> Self {
+        Self::Shard(error)
     }
 }
 
@@ -265,6 +275,13 @@ pub struct CertifiedModelArtifact {
 }
 
 impl CertifiedModelArtifact {
+    /// Erase and release the resident L0 columns after initializing an authenticated
+    /// host shard. The registered Merkle tree, weights and coefficient rows remain
+    /// available to [`prove_public_fixture_with_buffered_shard`].
+    pub fn evict_cached_columns(&mut self) {
+        drop(SecretVec::rows(core::mem::take(&mut self.codeword_columns)));
+    }
+
     /// The caller has validated the certificate geometry and epoch. Check the
     /// backing dimensions before reading weights, tails, or this epoch's mask.
     fn checked_online_epoch_rows(
@@ -272,6 +289,7 @@ impl CertifiedModelArtifact {
         epoch: u32,
         c_len: usize,
         log_domain: u32,
+        shard: Option<&certify::BufferedCodewordShard>,
     ) -> Result<&[Vec<M31>], ProverError> {
         let rows_j = self.certificate.rows_j as usize;
         if rows_j.checked_mul(self.certificate.cols_k as usize) != Some(self.weights_s8.len()) {
@@ -303,7 +321,14 @@ impl CertifiedModelArtifact {
             });
         }
         let expected_columns = if cached { 1usize << log_domain } else { 0 };
-        if self.codeword_columns.len() != expected_columns {
+        if let Some(shard) = shard {
+            if !cached {
+                return Err(ProverError::InvalidGeometry {
+                    reason: "a host codeword shard requires cached storage",
+                });
+            }
+            shard.check_tree(&self.merkle_tree)?;
+        } else if self.codeword_columns.len() != expected_columns {
             return Err(ProverError::InvalidGeometry {
                 reason: "model codeword column count differs from certificate",
             });
@@ -584,6 +609,26 @@ pub fn prove_public_fixture(
     prove_public_fixture_with_backend(model, stmt, witness, &CpuReferenceGpuBackend)
 }
 
+/// Prove the public fixture using registered host-file columns for the Q44
+/// opening. The caller manages the epoch lifetime and may first erase the
+/// resident L0 with [`CertifiedModelArtifact::evict_cached_columns`].
+pub fn prove_public_fixture_with_buffered_shard(
+    model: &CertifiedModelArtifact,
+    stmt: &PublicStatement,
+    witness: &PrivateStepWitness,
+    shard: &mut certify::BufferedCodewordShard,
+) -> Result<Vec<u8>, ProverError> {
+    prove_with_opening_budget(
+        model,
+        stmt,
+        witness,
+        &CpuReferenceGpuBackend,
+        Some(shard),
+        |_| {},
+        public_fixture_budget,
+    )
+}
+
 /// Generate the public single-matrix proof using the selected backend for its
 /// weight contraction. The host executes the transcript, sumcheck and PCS.
 /// This low-level entry point uses the caller-managed epoch lifetime.
@@ -608,13 +653,16 @@ fn prove_public_fixture_recording(
         stmt,
         witness,
         backend,
+        None,
         completed,
-        |numerator, eps_pcs| {
-            QromWorldBBudget::evaluate_zero_pow_with_pcs(numerator, eps_pcs, WORLD_B_C_LIFT)?;
-            require_policy3_security(eps_pcs)?;
-            Ok(())
-        },
+        public_fixture_budget,
     )
+}
+
+fn public_fixture_budget(numerator: u64, eps_pcs: f64) -> Result<(), ProverError> {
+    QromWorldBBudget::evaluate_zero_pow_with_pcs(numerator, eps_pcs, WORLD_B_C_LIFT)?;
+    require_policy3_security(eps_pcs)?;
+    Ok(())
 }
 
 /// Reserve a generation-zero epoch, prove the public contraction, and durably record
@@ -648,6 +696,7 @@ pub fn prove_public_fixture_reduced_queries_for_testing(
         stmt,
         witness,
         &CpuReferenceGpuBackend,
+        None,
         |_| {},
         |numerator, eps_pcs| {
             QromWorldBBudget::zero_pow_error_bound(numerator, eps_pcs, WORLD_B_C_LIFT)?;
@@ -665,6 +714,7 @@ fn prove_with_opening_budget(
     stmt: &PublicStatement,
     witness: &PrivateStepWitness,
     backend: &dyn GpuKernelBackend,
+    shard: Option<&mut certify::BufferedCodewordShard>,
     mut completed: impl FnMut(ProverStage),
     check_budget: impl FnOnce(u64, f64) -> Result<(), ProverError>,
 ) -> Result<Vec<u8>, ProverError> {
@@ -718,7 +768,8 @@ fn prove_with_opening_budget(
     }
     validate_circle_randomizer_tail(cols_k, r_rand, log_cols_c)?;
     let anchor = PublicMatrixAnchor::from_statement(stmt)?;
-    let epoch_mask_rows = model.checked_online_epoch_rows(stmt.epoch_index, c_len, log_domain)?;
+    let epoch_mask_rows =
+        model.checked_online_epoch_rows(stmt.epoch_index, c_len, log_domain, shard.as_deref())?;
 
     // 1. Decompose activations into narrow integer-pinned digits & quotients (`R1` `+p` guard).
     let mut d0_coeff = SecretVec::new(vec![M31::ZERO; c_len]);
@@ -967,7 +1018,10 @@ fn prove_with_opening_budget(
     )?;
 
     let cap_depth = single_matrix_cap_depth(log_domain as u8);
-    let model_opening = model.open_model_columns(cap_depth, &query_indices)?;
+    let model_opening = match shard {
+        Some(shard) => shard.open_q44(&model.merkle_tree, &query_indices)?,
+        None => model.open_model_columns(cap_depth, &query_indices)?,
+    };
     let witness_opening = committed_witness.open_q44(cap_depth, &query_indices)?;
     completed(ProverStage::CoupledPcsOpeningAndQ44);
     let openings = Q44DeduplicatedProof {

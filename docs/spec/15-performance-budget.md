@@ -40,7 +40,7 @@ On an `80 GB` GPU (`74.51 GiB` binary, `80.00 GB` decimal), Oboro enforces a har
 | **Weight L0 codeword on GPU HBM** | **`0 B`** | Strictly evicted to host DRAM/NVMe in both `M-Cached` and `M-Stream` (saves `24.08 GiB/GPU` on 4-GPU 8B vs unstreamed `36.11 GiB` and monolithic `114.86 GiB`). |
 | **Static 4-GPU non-KV baseline (`B_grp = 0`)** | `<= 10.78 GiB/GPU` | Working sumcheck buffers, extension scratch, Merkle tile buffers, and `MaskLedger` blinders. |
 | **Steady-state target (`B_grp = 1` + async double-buffer)** | **`<= 12.345 GiB/GPU`** | `12.03 GiB` (`B_grp = 1`) + `0.3125 GiB` PCIe5/NVLink-C2C double-buffer (`13,255,223,450 B <= 29.80 GiB`). |
-| **Hard multi-group cap (`B_grp <= 15`)** | **`<= 29.80 GiB/GPU`** | `B_grp = 15` fits at `29.53 GiB`; `B_grp = 16` (`30.78 GiB`) MUST be rejected at plan time (`check_rfc0014_hbm_budget`). |
+| **Single-buffer group cap (`B_grp <= 15`)** | **`<= 29.80 GiB/GPU`** | `B_grp = 15` fits at `29.53 GiB`; `B_grp = 16` (`30.78 GiB`) must be rejected at plan time. Adding the async second buffer to 15 groups gives 32,045,705,370 B and also exceeds the cap. |
 | **On-chip SMEM / TMEM tile budget (`B-Async` & `Digit-RLC`)** | `<= 196.608 KB/SM` | `64 x 64 x 48 B` (`12-M31`) = `196,608 B <= 233,472 B` H100 SMEM (`256 KB` B200 SMEM/TMEM). |
 
 ### 2.2 Host DRAM / NVMe storage and `Q_col` transfer budget (`RISK-2` mitigation)
@@ -54,6 +54,12 @@ Because `Regime M-Cached` stores the `b = 1` (`Rate 1/2`, `q_open = 616` at `m_0
 | **Llama 4 Maverick `MoE-Private-ZK`** (`B = 1 / 24 / 64`, `TV = 0`) | `400.71 GB` full (`1x` per batch) | `~3.21 TB` (`b = 1`) across `48` layers + `3,072` expert shards | `~3.77 GB` full-model `Q_col` per batch (`0.235%`) | **Explicit `RISK-2` constraint**: A single `1-2 TB` DRAM node cannot hold `~3.21 TB` in DDR5. Production `MoE-Private-ZK` deployments MUST use either (a) `>= 4 TB` host DDR5 (or multi-node sharding across `4x`/`8x` hosts at `<= 803 GB`/host) for `< 100 ms` `Q_col` gather, or (b) `8x` PCIe5 NVMe RAID-0 (`~96 GB/s` seq, `>= 10M` 4KB random IOPS) with column-major `m_0 = 18` stripe layout so each queried column reads contiguous `4 KB-64 KB` blocks (`<= 40-120 ms` `Q_col` read) and `400.71 GB` systematic scan is sharded across `8x` GPUs (`50.09 GB`/GPU, `~1.0 s` PCIe5 / `~111 ms` NVLink-C2C / `~14.9 ms` GPU-HBM if weights are resident for serving). |
 
 Normative layout rule for `.obm` host shards: `CodewordShardMap` shards MUST be stored column-major by L0 codeword column index (chunked in `4 KB` NVMe page multiples) so every `Q_col` opening is a sequential range read rather than scalar 4-byte random IOPS.
+
+At `m_0 = 18`, 616 and 360 draws represent about 0.235% and 0.137% of 262,144 systematic columns. Dividing by the actual expanded codeword width gives upper bounds of 0.11749% at `b = 1` and 0.03433% at `b = 2` before deduplication. Physical reads additionally include block rounding. These denominators apply to the table above.
+
+The process-wide Hopper arena shares the same PCI device's budget across backend handles. It separately records admitted bytes and the payload bytes of successful CUDA allocations. A failed free remains charged until the context confirms destruction. Driver overhead, pinned host pages and other processes require device-wide telemetry. `MultiGpuShardPlan` accounts separately for HBM traffic, arithmetic, rounded storage reads, host DMA and per-rank communication. Its 1/4/8-rank estimates are analytical.
+
+For a registered public matrix, `BufferedCodewordShard` checks the authorized file range against an independently supplied SHA-512 digest, builds a bounded block index, and authenticates every selected block again before decoding cells. The prover checks the salted leaves against the registered Merkle tree. On Linux, `PinnedDirectShardReader` can deliver aligned blocks using `O_DIRECT`, `io_uring` and a CUDA-allocated page-locked host buffer. The caller budgets the page-rounded mapping and host result separately from HBM. The endpoint reports a short read or unavailable direct I/O as an error. [Host shard reader](../../crates/oboro-prover/src/certify.rs) · [CUDA host allocation](https://docs.nvidia.com/cuda/cuda-driver-api/group__CUDA__MEM.html) · [Linux io_uring](https://github.com/axboe/liburing)
 
 ## 3. Proof-size budgets (reconciled by workload tier)
 

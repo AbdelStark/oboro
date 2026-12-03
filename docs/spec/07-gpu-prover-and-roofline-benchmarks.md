@@ -44,6 +44,16 @@ Lucid job 8489 used an H100 NVL and CUDA 12.8.93. Dense forward and inverse outp
 cargo test --locked --offline --release -p oboro-cuda --features cuda --test device_parity h100_circle_and_merkle_parity -- --ignored --exact
 ```
 
+#### Host-shard and allocation tests
+
+On native Linux with the embedded Hopper image, these tests require an H100 and a temporary filesystem that supports direct I/O. They exercise actual per-device allocations across two handles, concurrent positioned reads into page-locked host memory, and a public proof after eviction of the resident L0 codeword.
+
+```sh
+cargo test --locked --offline --release -p oboro-cuda-sys --lib hbm::tests::hopper_handles_share_actual_payload_and_reject_before_allocation -- --ignored --exact
+cargo test --locked --offline --release -p oboro-cuda --features cuda --test device_parity h100_pinned_direct_scatter -- --ignored --exact
+cargo test --locked --offline --release -p oboro --features cuda --test buffered_codeword proves_from_authenticated_pinned_direct_reads -- --ignored --exact
+```
+
 ### 1.2 H100 (`sm_90`) and B200 (`sm_100`) Tensor-Core weight rooflines
 
 | GPU Target & Pipe Spec | HBM Bandwidth | INT8 Tensor Peak | Ridge Point | `1.000x` `8.86 GB` (`8B`) Pass Floor (100% / 70% HBM) | `17.18 GB` (`Maverick` Active) / `400.71 GB` (`1x` Full) | Free `INT32` ALU Share |
@@ -83,7 +93,7 @@ Across `160` compiled `sm_90` kernels (`1.983 GHz`, `132` SMs, `0` spill bytes, 
 ```mermaid
 flowchart LR
   subgraph Host["Host DDR5 / NVMe RAID (0 B GPU HBM)"]
-    M0["M_0^reg L0 Codeword\n70.87 GB (8B) / ~3.21 TB (Maverick)\nQ_col = 0.235% DMA"]
+    M0["M_0^reg L0 Codeword\n70.87 GB (8B) / ~3.21 TB (Maverick)\nQ_col = 616 columns at b=1"]
     KV["DLSM-KV Prefix-Trie Store\n2.74x-3.91x Replay Cut"]
   end
   subgraph GPU["H100 (sm_90) / B200 (sm_100) <= 12.345 GiB/GPU (<= 40% of 80 GB)"]
@@ -102,7 +112,7 @@ flowchart LR
 
 1. `RFC-0014` `<= 40%` HBM budget (`29.80 GiB` hard decimal cap on `80 GB` GPUs):
    - Evicting `M_0^{reg}` L0 codewords to host DRAM/NVMe saves `24.08 GiB/GPU` (avoiding `36.11 GiB` unstreamed and `114.86 GiB` monolithic failures), lowering 4-GPU static non-KV footprint to `10.78 GiB/GPU`, `12.03 GiB/GPU` at `B_grp = 1`, and `12.345 GiB/GPU` (`13,255,223,450 B <= 29.80 GiB`) with `+0.3125 GiB` async double-buffering (`B_grp <= 15` fits at `29.53 GiB <= 29.80 GiB`; `B_grp = 16` is rejected at `30.78 GiB`).
-   - Paired with `M-Cached` host column-slice DMA (`Q_col = 0.235%`) or Pruned DIF `R2` selective recompute (`51,743,399` butterflies/row, `4.43% <= 5%` Gate `M7` vs unpruned `R3` `5.25%`).
+   - Paired with `M-Cached` host column-slice DMA (at most 616 of 524,288 codeword columns at `m_0 = 18, b = 1`) or Pruned DIF `R2` selective recompute (`51,743,399` butterflies/row, `4.43% <= 5%` Gate `M7` vs unpruned `R3` `5.25%`).
 2. `costv3` lifecycle equation and inverse model-width scaling ($\propto d^{-\alpha}$, $\alpha \approx 0.87-0.92$):
    $$T_{\text{total}}(Q, U) = T_{\text{reg}} + U \cdot T_{\text{update}} + \sum_{q=1}^Q \Big(T_{\text{wit}} + \max\!\big(T_{\text{TC}}^{\text{W}}, T_{\text{HBM}}^{\text{W}}\big) + \max\!\big(T_{\text{ALU}}^{\text{elem}}, T_{\text{HBM}}^{\text{elem}}\big) N_{\text{elem}}(T) + T_{\text{PCS+mask}} + T_{\text{tr}} + T_{\text{xfer}} + T_{\text{ver}}\Big).$$
    - Zero-knowledge overhead (`Stele-U + PSC + VZP + MaskLedger`) adds only `1.00x-1.04x` (`3.12%-4.51% <= 5%` Gate `M7`, vs `8.49x` slowdown and `> 3.38x` OOM in un-virtualized `dev-zk`).

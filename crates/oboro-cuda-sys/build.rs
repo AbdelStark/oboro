@@ -37,6 +37,7 @@ fn main() {
         "build.rs",
         "src/ptxas.rs",
         "src/driver.c",
+        "src/direct_io.h",
         "kernels/gemv.cu",
         "kernels/dot.cuh",
         "kernels/circle.cuh",

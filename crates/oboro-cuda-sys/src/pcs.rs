@@ -7,7 +7,7 @@ impl CudaDevice {
     /// Check the full batched device data and twiddle allocation before staging
     /// host buffers. Both transform directions use the same in-place geometry.
     pub fn check_circle_len(&self, words: usize, row_len: usize) -> Result<(), DeviceError> {
-        circle_shape(words, row_len, self.limit).map(|_| ())
+        circle_shape(words, row_len, self.arena.cap_bytes()).map(|_| ())
     }
 
     /// Transform complete contiguous rows. The caller supplies the chosen
@@ -21,7 +21,7 @@ impl CudaDevice {
         inverse: bool,
         twiddles: &[u32],
     ) -> Result<(), DeviceError> {
-        let rows = circle_shape(words.len(), row_len, self.limit)?;
+        let rows = circle_shape(words.len(), row_len, self.arena.cap_bytes())?;
         if rows == 0 && twiddles.is_empty() {
             return Ok(());
         }
@@ -57,7 +57,13 @@ impl CudaDevice {
         words: usize,
         leaves: usize,
     ) -> Result<(), DeviceError> {
-        leaf_shape(active_rows, first_index, words, leaves, self.limit)
+        leaf_shape(
+            active_rows,
+            first_index,
+            words,
+            leaves,
+            self.arena.cap_bytes(),
+        )
     }
 
     /// Hash contiguous columns with the RFC-0003 VZP prefix and a separate
@@ -112,7 +118,11 @@ impl CudaDevice {
         if out.len().checked_mul(2) != Some(children.len()) || u32::try_from(out.len()).is_err() {
             return Err(DeviceError::Shape);
         }
-        check_bytes([children.len(), 0, out.len()], [64, 0, 64], self.limit)?;
+        check_bytes(
+            [children.len(), 0, out.len()],
+            [64, 0, 64],
+            self.arena.cap_bytes(),
+        )?;
         if out.is_empty() {
             return Ok(());
         }

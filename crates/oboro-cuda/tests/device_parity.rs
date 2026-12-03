@@ -199,3 +199,16 @@ fn h100_circle_and_merkle_parity() {
     );
     circle_merkle::check_hopper(&gpu);
 }
+
+#[cfg(all(feature = "cuda", target_os = "linux"))]
+#[path = "device_parity/direct.rs"]
+mod direct;
+
+#[cfg(all(feature = "cuda", target_os = "linux"))]
+#[test]
+#[ignore = "requires an H100 and Linux O_DIRECT/io_uring on the temporary filesystem"]
+fn h100_pinned_direct_scatter() {
+    let gpu = oboro_cuda::CudaKernelBackend::open(0).expect("H100 with verified image required");
+    assert!(gpu.name().contains("H100"));
+    direct::check_pinned_scatter(&gpu);
+}

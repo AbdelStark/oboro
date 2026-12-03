@@ -169,7 +169,7 @@ pub struct MultiGpuShardPlan {
 }
 ```
 
-- **Online weight streaming (`1.000x` pass)**: On `4x` or `8x` H100/B200 nodes connected via NVLink, each GPU holds a disjoint shard of `128 / num_gpus` routed experts (`32` experts/GPU on `4x`, `16` on `8x`) plus replicated dense/shared projections (`~100 GB/GPU` on `4x` or `~50 GB/GPU` on `8x` host memory per NUMA socket, fitting cleanly inside `512 GB–1 TB` host DDR5 per socket on 8-GPU HGX nodes). On single-node `1x–4x` systems with `< 4 TB` host RAM, `NvmeRaidDirectIo` streams systematic weights and executes asynchronous `Q_col` column-slice scatter-gather (`0.235%` of codeword at `b = 1`) over PCIe Gen5 (`>= 50 GB/s` sustained across `8x` Gen5 NVMe drives).
+- **Online weight streaming (`1.000x` pass)**: On `4x` or `8x` H100/B200 nodes connected via NVLink, each GPU holds a disjoint shard of `128 / num_gpus` routed experts (`32` experts/GPU on `4x`, `16` on `8x`) plus replicated dense/shared projections (`~100 GB/GPU` on `4x` or `~50 GB/GPU` on `8x` host memory per NUMA socket, fitting cleanly inside `512 GB–1 TB` host DDR5 per socket on 8-GPU HGX nodes). On single-node `1x–4x` systems with `< 4 TB` host RAM, `NvmeRaidDirectIo` streams systematic weights and executes asynchronous `Q_col` column-slice scatter-gather (at most 616 of 524,288 expanded columns at `b = 1`) over PCIe Gen5 (`>= 50 GB/s` sustained across `8x` Gen5 NVMe drives).
 - **Honest `T_xfer` accounting**: Every roofline and measured report explicitly breaks out `T_xfer` (PCIe5/NVMe DMA + NVLink AllReduce of `u_1` partial rows) alongside `T_hbm` and `T_alu`, preventing HBM-only numbers (`119.6 ms` on H100) from masking PCIe5/NVMe transfer latency on Maverick `MoE-Private-ZK`.
 
 ### 7. `DerivedRoofline` -> `MeasuredHardware` Promotion Harness
@@ -228,7 +228,7 @@ Promotion fails closed unless all five gates pass simultaneously:
 1. **Bit-exact differential tests (`CpuReferenceGpuBackend` vs `CudaKernelBackend`)**: Randomized and extreme-value (`M31_PRIME - 1`, `-128i8`, `K = 65,793`) comparisons on every `GpuKernelBackend` method.
 2. **Overflow & wrap negative controls (`RFC-0013` `nc12`)**: Assert `K = 65,794` returns `CudaError::Int32AccumulatorOverflow`, `B1..B6` GEMV controls fail, `5`-product `u64` overflows are statically unreachable, and `-DSCD_NOCARRY` fails `10/10` `Acc96` vectors.
 3. **Compile-time `ptxas` spill gate (`RISK-4`)**: CI parses `ptxas --verbose` output for all `sm_90` and `sm_100` kernels and fails on any `spill > 0` or `lmem > 0`.
-4. **HBM cap enforcement**: Mock and real `HbmArena` tests verifying `12.345 GiB` (`B_grp = 1`) and `29.53 GiB` (`B_grp = 15`) pass while `30.78 GiB` (`B_grp = 16`) returns `CudaError::HbmBudgetExceeded`.
+4. **HBM cap enforcement**: Mock and real `HbmArena` tests verifying `12.345 GiB` (`B_grp = 1`) and `29.53 GiB` (single-buffer `B_grp = 15`) pass while `30.78 GiB` (`B_grp = 16`) returns `CudaError::HbmBudgetExceeded`.
 5. **NVMe RAID `Q_col` fault-injection tests (`RISK-2`)**: Verify shard `SHA-512` checksum mismatches, short reads, and out-of-order `io_uring` completions fail closed with `CudaError` / `ProverError`.
 6. **End-to-end GPU-prove / CPU-verify gate**: Prove on GPU and verify with `oboro-verify --strict-qrom-128` on CPU with zero GPU dependencies.
 
