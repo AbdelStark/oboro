@@ -20,11 +20,11 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/AbdelStark/oboro"
 
 [workspace.dependencies]
-oboro-core = { path = "crates/oboro-core" }
-oboro-pcs = { path = "crates/oboro-pcs" }
-oboro-ir = { path = "crates/oboro-ir" }
-oboro-moe = { path = "crates/oboro-moe" }
-oboro-cuda = { path = "crates/oboro-cuda" }
-oboro-prover = { path = "crates/oboro-prover" }
-oboro-verifier = { path = "crates/oboro-verifier" }
-oboro = { path = "crates/oboro" }
+oboro-core = { version = "0.1.0", path = "crates/oboro-core" }
+oboro-pcs = { version = "0.1.0", path = "crates/oboro-pcs" }
+oboro-ir = { version = "0.1.0", path = "crates/oboro-ir" }
+oboro-moe = { version = "0.1.0", path = "crates/oboro-moe" }
+oboro-cuda = { version = "0.1.0", path = "crates/oboro-cuda" }
+oboro-prover = { version = "0.1.0", path = "crates/oboro-prover" }
+oboro-verifier = { version = "0.1.0", path = "crates/oboro-verifier" }
+oboro = { version = "0.1.0", path = "crates/oboro" }

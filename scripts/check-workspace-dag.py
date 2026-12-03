@@ -23,6 +23,11 @@ expected = {
     },
     "oboro-cli": {"oboro"},
 }
+resolved = json.loads(cargo("metadata", "--all-features", "--format-version", "1"))
+workspace_members = set(resolved["workspace_members"])
+for package in resolved["packages"]:
+    if package["id"] not in workspace_members or package["source"] is not None:
+        sys.exit(f"External dependency requires review: {package['id']}")
 metadata = json.loads(cargo("metadata", "--no-deps", "--format-version", "1"))
 packages = {p["name"]: p for p in metadata["packages"]}
 if packages.keys() != expected.keys():

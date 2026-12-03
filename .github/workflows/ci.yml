@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: "-D warnings"
@@ -19,9 +22,10 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
+          toolchain: stable
           components: rustfmt, clippy
       - name: Check formatting
         run: cargo fmt --all -- --check
@@ -31,11 +35,54 @@ jobs:
           RUSTFLAGS="-D warnings -D unused-crate-dependencies" cargo check --locked --offline --workspace --lib
           cargo check --locked --offline -p oboro --no-default-features --features verifier-only
       - name: Run Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked --offline --workspace --all-targets -- -D warnings
       - name: Run workspace unit and negative-control tests
-        run: cargo test --workspace
+        run: cargo test --locked --offline --workspace
       - name: Run CLI end-to-end demo
         run: |
-          cargo run -p oboro-cli --bin oboro -- models
-          cargo run -p oboro-cli --bin oboro -- demo
-          cargo run -p oboro-cli --bin oboro -- compare-flashprove
+          cargo run --locked --offline -p oboro-cli --bin oboro -- models
+          cargo run --locked --offline -p oboro-cli --bin oboro -- demo
+          cargo run --locked --offline -p oboro-cli --bin oboro -- compare-flashprove
+          cargo run --locked --offline -p oboro-cli --bin oboro-prove -- --weights "$RUNNER_TEMP/model.obm" --out "$RUNNER_TEMP/proof.obp"
+          cargo run --locked --offline -p oboro-cli --bin oboro-verify -- --strict-qrom-128 --weights "$RUNNER_TEMP/model.obm" --proof "$RUNNER_TEMP/proof.obp"
+
+  msrv:
+    name: Rust 1.80
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: 1.80.0
+      - run: cargo test --workspace --locked --offline
+
+  release:
+    name: Release, documentation and spec checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: stable
+      - run: cargo build --workspace --release --locked --offline
+      - run: cargo test --workspace --release --locked --offline
+      - run: cargo doc --workspace --no-deps --locked --offline
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+      - name: Validate relative documentation links and anchors
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          lycheeVersion: v0.24.2
+          args: --offline --include-fragments README.md AGENTS.md SPEC.md 'docs/spec/*.md' 'docs/rfcs/*.md'
+
+  supply-chain:
+    name: Supply chain
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
+        with:
+          tool: cargo-deny@0.22.2,cargo-audit@0.23.0
+          fallback: none
+      - run: cargo deny --locked check
+      - run: cargo audit

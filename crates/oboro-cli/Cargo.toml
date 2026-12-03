@@ -10,6 +10,8 @@ description = "CLI binaries (`oboro`, `oboro-prove`, `oboro-verify`) for Oboro z
 [[bin]]
 name = "oboro"
 path = "src/bin/oboro.rs"
+# Keep the SDK library at doc/oboro/index.html.
+doc = false
 
 [[bin]]
 name = "oboro-prove"
