@@ -1,30 +1,30 @@
-use oboro::core::{sha512, TranscriptError};
+use oboro::core::{sha512, ErrorCode, OboroErrorCode, TranscriptError, WireError, WireLimits};
 use oboro::pcs::UdrError;
 use oboro::ProverError;
 use oboro::{
-    commit_model_cached, prove_single_pass, verify_obp_bytes, ArithmeticProfile, ObmCertificate,
-    PrivateStepWitness, PublicStatement, RegimeFlags,
+    commit_model_cached, prove_single_pass, verify_obp_bytes, verify_obp_bytes_with_policy,
+    ArithmeticProfile, CertifiedModelArtifact, ObmCertificate, PrivateStepWitness, PublicStatement,
+    RegimeFlags, VerifyError, VerifyPolicy,
 };
 
-#[test]
-fn end_to_end_single_pass_obm_obp_prove_and_verify() {
+fn fixture(q_open: usize) -> (CertifiedModelArtifact, PublicStatement, PrivateStepWitness) {
     let rows_j = 8usize;
     let cols_k = 16usize; // >= 3*4 + 2 = 14
     let weights: Vec<i8> = (0..rows_j * cols_k)
         .map(|i| ((i as i32 * 19 - 73).rem_euclid(200) - 100) as i8)
         .collect();
 
-    let mut model = commit_model_cached(
+    let model = commit_model_cached(
         ArithmeticProfile::ExactCqis12M31WorldB,
         RegimeFlags::default_zk_cached(),
         weights,
         rows_j,
         cols_k,
-        5,   // C_0 = 32 >= 16 + 9
-        2,   // b = 2 -> N_0 = 128 (Rate 1/4)
-        9,   // odd r_rand!
-        4,   // P = 4 epochs
-        360, // Policy 3 D/3 UDR 360-bit q_open at Rate 1/4!
+        5, // C_0 = 32 >= 16 + 9
+        2, // b = 2 -> N_0 = 128 (Rate 1/4)
+        9, // odd r_rand!
+        4, // P = 4 epochs
+        q_open,
         [0x11; 32],
     )
     .unwrap();
@@ -33,7 +33,7 @@ fn end_to_end_single_pass_obm_obp_prove_and_verify() {
     let parsed_cert = ObmCertificate::from_obm_bytes(&obm_bytes).unwrap();
     assert_eq!(parsed_cert, model.certificate);
 
-    let mut stmt = PublicStatement {
+    let stmt = PublicStatement {
         model: parsed_cert,
         epoch_index: 0,
         public_io_digest: sha512(b"session-0-prompt-response"),
@@ -47,10 +47,58 @@ fn end_to_end_single_pass_obm_obp_prove_and_verify() {
         csprng_seed: [0x22; 32],
     };
 
+    (model, stmt, witness)
+}
+
+#[test]
+fn end_to_end_single_pass_obm_obp_prove_and_verify() {
+    let (mut model, mut stmt, witness) = fixture(360);
     let obp_bytes = prove_single_pass(&model, &stmt, &witness).unwrap();
     let report = verify_obp_bytes(&stmt, &obp_bytes).unwrap();
     assert!(report.pq_qrom_bits >= 128.5);
     assert_eq!(report.verified_queries, 360);
+
+    let strict = VerifyPolicy::strict_v1();
+    assert!(strict.require_zk_tv0);
+    assert_eq!(strict.min_pq_qrom_bits, 128.0);
+    assert_eq!(strict.max_obp_bytes, WireLimits::default().max_obp_bytes);
+    assert_eq!(strict.max_obm_bytes, WireLimits::default().max_obm_bytes);
+
+    let mut exact_caps = strict;
+    exact_caps.min_pq_qrom_bits = 128.5;
+    exact_caps.max_obp_bytes = obp_bytes.len();
+    exact_caps.max_obm_bytes = model.certificate.to_obm_bytes().len();
+    assert_eq!(
+        verify_obp_bytes_with_policy(&stmt, &obp_bytes, &exact_caps).unwrap(),
+        report
+    );
+    let mut short_obp = exact_caps;
+    short_obp.max_obp_bytes -= 1;
+    let mut short_obm = exact_caps;
+    short_obm.max_obm_bytes -= 1;
+    for (policy, length) in [
+        (short_obp, exact_caps.max_obp_bytes),
+        (short_obm, exact_caps.max_obm_bytes),
+    ] {
+        assert_eq!(
+            verify_obp_bytes_with_policy(&stmt, &obp_bytes, &policy),
+            Err(VerifyError::Wire(WireError::PayloadExceedsMaxSize {
+                declared: length as u64,
+                max_allowed: length - 1
+            }))
+        );
+    }
+    let mut stronger = strict;
+    stronger.min_pq_qrom_bits = 160.0;
+    let err = verify_obp_bytes_with_policy(&stmt, &obp_bytes, &stronger).unwrap_err();
+    assert_eq!(err.code(), ErrorCode::TRAN_004);
+
+    let mut oversized = stmt.clone();
+    oversized.model.epochs_p = u32::MAX;
+    assert!(matches!(
+        verify_obp_bytes(&oversized, &obp_bytes),
+        Err(VerifyError::MalformedPayload { .. })
+    ));
 
     // At this code rate q=352 clears the aggregate budget but misses 360-bit PCS.
     for q in [352, 6] {
@@ -68,6 +116,7 @@ fn end_to_end_single_pass_obm_obp_prove_and_verify() {
                 oboro::VerifyError::Udr(UdrError::InsufficientPolicy3Security)
             );
         } else {
+            assert_eq!(verify_err.code(), ErrorCode::TRAN_004);
             assert!(matches!(
                 err,
                 ProverError::Transcript(TranscriptError::InsufficientPqQromSecurity { .. })
@@ -78,4 +127,116 @@ fn end_to_end_single_pass_obm_obp_prove_and_verify() {
             ));
         }
     }
+}
+
+#[test]
+fn custom_policy_rejects_disabled_tv0_or_an_invalid_security_floor() {
+    let (_, stmt, _) = fixture(6);
+    let strict = VerifyPolicy::strict_v1();
+    for bits in [
+        f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        -1.0,
+        127.9,
+        // Changing a public field cannot switch a strict policy into fixture mode.
+        0.0,
+    ] {
+        let mut policy = strict;
+        policy.min_pq_qrom_bits = bits;
+        assert!(matches!(
+            verify_obp_bytes_with_policy(&stmt, &[], &policy),
+            Err(VerifyError::InvalidPolicy { .. })
+        ));
+    }
+    let mut policy = strict;
+    policy.require_zk_tv0 = false;
+    assert!(matches!(
+        verify_obp_bytes_with_policy(&stmt, &[], &policy),
+        Err(VerifyError::InvalidPolicy { .. })
+    ));
+}
+
+#[test]
+#[cfg(feature = "insecure-test-policy")]
+fn reduced_query_fixture_requires_explicit_policy_and_authenticates_the_proof() {
+    use oboro::pcs::MerkleError;
+    use oboro::prover::prove_reduced_queries_for_testing;
+    use oboro::{Ext12M31, ObpProof};
+
+    let (model, stmt, witness) = fixture(6);
+    let proof = prove_reduced_queries_for_testing(&model, &stmt, &witness).unwrap();
+    let policy = VerifyPolicy::insecure_reduced_queries_for_testing();
+    assert_eq!(
+        verify_obp_bytes(&stmt, &proof).unwrap_err().code(),
+        ErrorCode::TRAN_004
+    );
+    let report = verify_obp_bytes_with_policy(&stmt, &proof, &policy).unwrap();
+    assert_eq!(report.verified_queries, 6);
+    assert_eq!(report.proof_bytes, proof.len());
+    assert_eq!(report.pq_qrom_bits, 0.0);
+
+    let parsed = ObpProof::from_obp_bytes(&proof, true).unwrap();
+    let reject = |tamper: fn(&mut ObpProof)| {
+        let mut bad = parsed.clone();
+        tamper(&mut bad);
+        verify_obp_bytes_with_policy(&stmt, &bad.to_obp_bytes(), &policy).unwrap_err()
+    };
+    assert!(matches!(
+        reject(|p| p.sumcheck_rounds[0][0] += Ext12M31::ONE),
+        VerifyError::SumcheckRoundConsistencyFailed { round: 0 }
+    ));
+    assert_eq!(
+        reject(|p| p.psc_y_poly[0] += Ext12M31::ONE),
+        VerifyError::PscAtZeroCheckFailed
+    );
+    assert_eq!(
+        reject(|p| p.u1_u[0] += Ext12M31::ONE),
+        VerifyError::SteleUZeroSumViolated
+    );
+    assert_eq!(
+        reject(|p| p.u1_model[0] += Ext12M31::ONE),
+        VerifyError::TerminalPscIdentityFailed
+    );
+    assert!(matches!(
+        reject(|p| p.openings[0].query_index ^= 1),
+        VerifyError::QueryIndexMismatch { slot: 0, .. }
+    ));
+    assert_eq!(
+        reject(|p| p.openings[0].model_path.salt[0] ^= 1),
+        VerifyError::Merkle(MerkleError::RootMismatch)
+    );
+    assert_eq!(
+        reject(|p| p.openings[0].witness_path.siblings[0][0] ^= 1),
+        VerifyError::Merkle(MerkleError::RootMismatch)
+    );
+    // A changed coefficient tail still opens the authentic cached columns. Their
+    // values must disagree with the new model fold at a sampled Circle point.
+    let mut bad_model = model;
+    bad_model.coeff_rows[0][stmt.model.cols_k as usize] += oboro::M31::ONE;
+    let bad_fold = prove_reduced_queries_for_testing(&bad_model, &stmt, &witness).unwrap();
+    assert!(matches!(
+        verify_obp_bytes_with_policy(&stmt, &bad_fold, &policy),
+        Err(VerifyError::ModelCodewordConsistencyFailed { .. })
+    ));
+    let mut wrong_io = stmt.clone();
+    wrong_io.public_io_digest[0] ^= 1;
+    assert!(matches!(
+        verify_obp_bytes_with_policy(&wrong_io, &proof, &policy),
+        Err(VerifyError::SumcheckRoundConsistencyFailed { .. })
+    ));
+    let mut bad_numerator = stmt.clone();
+    bad_numerator.world_b_numerator = oboro::core::WORLD_B_MAX_TOTAL_NUMERATOR + 1;
+    assert!(matches!(
+        verify_obp_bytes_with_policy(&bad_numerator, &proof, &policy),
+        Err(VerifyError::Transcript(
+            TranscriptError::WorldBBudgetExceeded { .. }
+        ))
+    ));
+    let mut missing_tv0 = proof;
+    missing_tv0[6] &= !RegimeFlags::ZK_TV0;
+    assert_eq!(
+        verify_obp_bytes_with_policy(&stmt, &missing_tv0, &policy),
+        Err(VerifyError::Wire(WireError::MissingMandatoryZkTv0Flag))
+    );
 }

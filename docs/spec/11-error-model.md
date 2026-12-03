@@ -17,37 +17,32 @@ This document defines Oboro's unified error taxonomy, stable machine error codes
 ## 2. Unified Rust Error Hierarchy
 
 ```rust
-/// Implemented by every public error type in the Oboro workspace ([v0.2], RFC-0011).
+/// The registry supplies the string, numeric code, CLI status, and retry classification.
 pub trait OboroErrorCode: std::error::Error {
-    /// Stable machine code, e.g. "OBR-MASK-001".
-    fn error_code(&self) -> &'static str;
-    /// Stable numeric code for C-ABI / JSON telemetry.
-    fn numeric_code(&self) -> u32;
-    /// Mapped CLI exit code (1..=6 per 09-public-api.md §4.2).
-    fn cli_exit_code(&self) -> u8;
-    /// True iff retrying with fresh operational state (not forged witness) can succeed.
-    fn is_retryable(&self) -> bool;
+    fn code(&self) -> ErrorCode;
+    fn error_code(&self) -> &'static str { self.code().as_str() }
+    fn numeric_code(&self) -> u32 { self.code().numeric_code() }
+    fn cli_exit_code(&self) -> u8 { self.code().cli_exit_code() }
+    fn is_retryable(&self) -> bool { self.code().is_retryable() }
 }
 
-/// Unified top-level SDK error exposed by `oboro` ([v0.2]).
 #[non_exhaustive]
 #[derive(Debug)]
 pub enum OboroError {
-    Wire(oboro_core::WireError),
-    Transcript(oboro_core::TranscriptError),
-    Span(oboro_core::SpanError),
-    Circle(oboro_pcs::CircleError),
-    Udr(oboro_pcs::UdrError),
-    Tail(oboro_pcs::TailError),
-    Merkle(oboro_pcs::MerkleError),
-    MaskLedger(oboro_pcs::MaskLedgerError),
-    Ir(oboro_ir::IrError),
-    Moe(oboro_moe::MoeError),
-    Cuda(oboro_cuda::CudaError),
-    Prover(oboro_prover::ProverError),
-    Verify(oboro_verifier::VerifyError),
-    EpochStore(oboro_prover::EpochStoreError),     // [v1.0] RFC-0012
-    Certification(oboro_prover::CertificationError), // [v0.4] RFC-0014
+    Wire(WireError),
+    Transcript(TranscriptError),
+    Span(SpanError),
+    Pcs(PcsError),
+    Ir(IrError),
+    Moe(MoeError),
+    #[cfg(feature = "proving")]
+    Cuda(CudaError),
+    #[cfg(feature = "proving")]
+    Prover(ProverError),
+    #[cfg(feature = "proving")]
+    Epoch(EpochError),
+    Verify(VerifyError),
+    Io(std::io::Error),
 }
 ```
 
@@ -81,7 +76,42 @@ Each subsystem owns a contiguous numeric block (`1000`..`11099`) and string pref
 | `OBR-CUDA-` | `8000..8099` | `oboro-cuda` / `oboro-cuda-sys` (`MAX_SAFE_INT32_K`, `RFC-0014`, GPU) | `5` (`EX_RESOURCE_LIMIT`) or `6` (`EX_RUNTIME_ERROR`) |
 | `OBR-PRVR-` | `9000..9099` | `oboro-prover` (entropy, shards, certifier) | `4` (`EX_IO_ERROR`) or `5` (`EX_RESOURCE_LIMIT`) |
 | `OBR-VRFY-` | `10000..10099` | `oboro-verifier` (protocol & opening checks) | `1` (`EX_CRYPTO_REJECT`) |
-| `OBR-EPCH-` | `11000..11099` | `oboro-prover::EpochStore` (`OBR-EPCH-001..099`, persistence/rollback/depletion) | `4` (`EX_IO_ERROR`) or `5` (`EX_RESOURCE_LIMIT`) |
+| `OBR-EPCH-` | `11000..11099` | `oboro-prover::EpochStore` (`OBR-EPCH-001..099`, persistence/rollback/depletion) | `1` (rollback), `4` (I/O), or `5` (budget) |
+
+### 3.1 Assigned codes
+
+Each row specifies the assigned suffixes for one namespace. Combine the prefix, a hyphen, and the three-digit suffix to obtain the string code. Add the suffix to the numeric base in §3 for the integer code. Wrapper errors inherit the cause's code. A retryable category allows retry after restoring operational state or rotating an exhausted working commitment.
+
+| Prefix | Suffixes | CLI exit | Retryable | Classification in suffix order |
+| :--- | :--- | ---: | :--- | :--- |
+| OBR-WIRE | 001..011 | 3 | No | Short header, magic, version, profile, flags, reserved byte, missing ZK flag, payload length, malformed payload, noncanonical field limb, size cap |
+| OBR-WIRE | 012..015 | 3 | No | Regime combination, section envelope, extension scalar width, UTF-8/URI |
+| OBR-TRAN | 001..004 | 1 | No | Forbidden grinding, causal stage or level, numerator cap, insufficient security |
+| OBR-TRAN | 005..009 | 1 | No | Incomplete lookup commitments, virtual claim batch, field or domain, sampling exhausted, invalid error or lift bound |
+| OBR-SPAN | 001 | 1 | No | Integer span |
+| OBR-PCS | 001..008 | 1 | No | Non-TCB regime, invalid geometry or capacity, zero queries, even/zero randomizer, root mismatch, insufficient UDR security, invalid Circle point or pole, malformed Merkle geometry |
+| OBR-MASK | 001..005 | 1 | No | Double read, missing slot, unconsumed slot, cross-epoch reuse, nonzero interior constant or sum |
+| OBR-IR | 001..010 | 1 | No | Quotient, RLC, batch order, RMSNorm radix, carry, booleanity, causality, selector, cut weight, midpoint |
+| OBR-IR | 011 | 5 | No | Static Ziv fallback budget |
+| OBR-IR | 012..016 | 1 | No | Digit range, decomposition, contraction span, batch geometry, attained maximum |
+| OBR-MOE | 001..008 | 1 | No | Tie-break, sparse tree, pushforward, cross-chunk pair, KV alignment, winner range, router attainment, lookup pole |
+| OBR-CUDA | 001..002 | 5 | No | INT32 reduction limit, HBM budget |
+| OBR-CUDA | 003..005 | 6 | Yes | Device unavailable, kernel launch, DMA failure |
+| OBR-CUDA | 006 | 6 | No | GEMV dimensions |
+| OBR-PRVR | 001 | 4 | No | Entropy failure |
+| OBR-PRVR | 002 | 4 | Yes | Shard checksum |
+| OBR-PRVR | 003..004 | 1 | No | Prover geometry, serving semantics |
+| OBR-PRVR | 005 | 4 | Yes | Host I/O |
+| OBR-VRFY | 001..009 | 1 | No | Sumcheck, PSC at zero, terminal identity, coupled row, query index, model codeword, witness codeword, header/statement, epoch outside statement |
+| OBR-VRFY | 010..012 | 1 | No | Digit claim, verifier policy, digit decomposition |
+| OBR-VRFY | 020..021 | 1 | No | NC-1342 selector, F13 cut weight |
+| OBR-VRFY | 025..026 | 1 | No | Native-FP midpoint, enclosure |
+| OBR-EPCH | 001 | 5 | Yes | Working commitment exhausted |
+| OBR-EPCH | 002 | 1 | No | Epoch rollback detected |
+| OBR-EPCH | 003 | 5 | No | Certified model lifetime exhausted |
+
+The entire `OBR-EPCH-001..099` range (`11001..11099`) is reserved for epoch management. The table includes assignments for future verifier, GPU and serving errors so later implementations retain the specified codes. Epoch rollback uses the cryptographic rejection exit specified in RFC-0011 §4.
+
 
 ---
 
@@ -94,8 +124,8 @@ Each subsystem owns a contiguous numeric block (`1000`..`11099`) and string pref
 | Non-zero reserved `header[7]` (`nc9`) | `OBR-WIRE-006` | `WireError::NonZeroReservedByte` | No | Reject tampered header before transcript init. | `3` |
 | Missing mandatory `ZK_TV0` bit (`nc9`) | `OBR-WIRE-007` | `WireError::MissingMandatoryZkTv0Flag` | No | Reject non-ZK proof under default `VerifyPolicy::strict_v1()`. | `3` |
 | `payload_len` mismatch or trailing bytes | `OBR-WIRE-008` / `009` | `WireError::PayloadLengthMismatch` / `VerifyError::MalformedPayload` | No | Reject truncated or over-padded buffer. | `3` |
-| Non-canonical `M31` (`>= 2^31 - 1`) on wire | `OBR-WIRE-010` | `VerifyError::MalformedPayload` (`WireError::NonCanonicalM31` `[v0.2]`) | No | Reject non-canonical field limb (`0x7FFF_FFFF` forbidden). | `3` |
-| Untrusted vector length exceeds DoS cap (`10-data-model.md §6`) | `OBR-WIRE-011` | `WireError::PayloadExceedsMaxSize` `[v0.2]` | No | Abort decode before allocation; log redacted size only. | `3` |
+| Non-canonical `M31` (`>= 2^31 - 1`) on wire | `OBR-WIRE-010` | `WireError::NonCanonicalM31` | No | Reject non-canonical field limb (`0x7FFF_FFFF` forbidden). | `3` |
+| Untrusted vector length exceeds DoS cap (`10-data-model.md §6`) | `OBR-WIRE-011` | `WireError::{PayloadExceedsMaxSize, VectorLengthExceeded}` | No | Abort decode before allocation; log redacted size only. | `3` |
 | `C4` grinding on algebraic round (`grind_bits != 0`) | `OBR-TRAN-001` | `TranscriptError::GrindForbiddenOnAlgebraicRound` | No | Hard protocol rejection (`k = 0` Zero-PoW mandatory). | `1` |
 | `NC-0630` PCS opening before absorbing level root | `OBR-TRAN-002` | `TranscriptError::OpeningBeforePcsRoot` / `CausalBarrierViolation` `[v0.2]` | No | Hard protocol rejection; fix prover/verifier barrier ordering. | `1` |
 | `GR-4` World B numerator `> 520,191` (`RISK-1`) | `OBR-TRAN-003` | `TranscriptError::WorldBBudgetExceeded` | Config | Prover MUST automatically promote profile to `ExactCqis16M31Td` (`0x02`, `16-M31`) or split window; verifier rejects. | `1` |
@@ -123,7 +153,7 @@ Each subsystem owns a contiguous numeric block (`1000`..`11099`) and string pref
 | `RFC-0014` `<= 40%` HBM cap exceeded (`> 32.0 GB` dec) | `OBR-CUDA-002` | `CudaError::HbmBudgetExceeded` | Config | Reduce `B_grp` (`<= 15`) or shard across more GPUs; do not spill L0 codewords into HBM. | `5` |
 | GPU driver / kernel launch / async DMA failure (`[v1.0]`) | `OBR-CUDA-003..005` | `CudaError::{DeviceNotAvailable, KernelLaunchFailed, HostDmaTransferFailed}` | Retryable | Reset stream/context, verify device health, retry batch; never silently fall back to unverified output. | `6` |
 | OS CSPRNG failure (`[v0.2]`) | `OBR-PRVR-001` | `ProverError::EntropyFailure` | No | Abort immediately; never fall back to a static or weak seed. | `4` |
-| `M_0^{reg}` epoch budget depleted (`epoch >= epochs_p`) or `EpochStore` rollback (`RISK-6`) | `OBR-EPCH-001` / `002` | `EpochStoreError::{EpochBudgetDepleted, RollbackDetected}` `[v1.0]` | Rotate / Halt | On `EpochBudgetDepleted`, rotate fresh `M_0^{(k+1)}` via `P = 64` cross-commitment equivalence. On `RollbackDetected`, halt node and require operator re-certification (prevents `TV = 1` mask reuse). | `5` / `4` |
+| `M_0^{reg}` epoch budget depleted (`epoch >= epochs_p`) or `EpochStore` rollback (`RISK-6`) | `OBR-EPCH-001` / `002` | `EpochStoreError::{EpochBudgetDepleted, RollbackDetected}` `[v1.0]` | Rotate / Halt | On `EpochBudgetDepleted`, rotate fresh `M_0^{(k+1)}` via `P = 64` cross-commitment equivalence. On `RollbackDetected`, halt node and require operator re-certification (prevents `TV = 1` mask reuse). | `5` / `1` |
 | Host codeword shard I/O or `SHA-512` checksum mismatch | `OBR-PRVR-002` | `ProverError::ShardChecksumMismatch` `[v0.4]` | Retry / Re-sync | Re-read or re-certify corrupted shard from checkpoint; never emit partial proof. | `4` |
 | Sumcheck, `PSC(Y)`, terminal identity, `u_1`, or query index mismatch (`nc9`) | `OBR-VRFY-001..007` | `VerifyError::{SumcheckRoundConsistencyFailed, PscAtZeroCheckFailed, TerminalPscIdentityFailed, U1CoefficientValueMismatch, QueryIndexMismatch, ModelCodewordConsistencyFailed, WitnessCodewordConsistencyFailed}` | No | Reject proof; record redacted verification-failure metric. | `1` |
 

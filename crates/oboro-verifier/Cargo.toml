@@ -7,6 +7,9 @@ license.workspace = true
 repository.workspace = true
 description = "Lightweight zero-weight-access Oboro (.obp / .obm) cryptographic verifier enforcing 2^-128 World B PQ-QROM and TV=0 invariants"
 
+[features]
+insecure-test-policy = []
+
 [dependencies]
 oboro-core = { workspace = true }
 oboro-pcs = { workspace = true }

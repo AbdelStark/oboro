@@ -38,6 +38,8 @@ jobs:
         run: cargo clippy --locked --offline --workspace --all-targets -- -D warnings
       - name: Run workspace unit and negative-control tests
         run: cargo test --locked --offline --workspace
+      - name: Verify the explicit reduced-query test policy
+        run: cargo test --locked --offline -p oboro --features insecure-test-policy
       - name: Run CLI end-to-end demo
         run: |
           cargo run --locked --offline -p oboro-cli --bin oboro -- models

@@ -3,6 +3,10 @@
 
 #![forbid(unsafe_code)]
 
+mod error;
+pub use error::{OboroError, PcsError};
+pub use oboro_core::{ErrorCode, OboroErrorCode};
+
 pub use oboro_core as core;
 #[cfg(feature = "proving")]
 pub use oboro_cuda as cuda;
@@ -21,9 +25,10 @@ pub use oboro_core::{
 pub use oboro_ir::{llama3_1_8b, llama4_maverick_17b_128e, ModelBlueprint};
 #[cfg(feature = "proving")]
 pub use oboro_prover::{
-    commit_model_cached, prove_single_pass, CertifiedModelArtifact, MoeStepWitness,
+    commit_model_cached, prove_single_pass, CertifiedModelArtifact, EpochError, MoeStepWitness,
     PrivateStepWitness, ProverError,
 };
 pub use oboro_verifier::{
-    verify_obp_bytes, ObmCertificate, ObpProof, PublicStatement, VerificationReport, VerifyError,
+    verify_obp_bytes, verify_obp_bytes_with_policy, ObmCertificate, ObpProof, PublicStatement,
+    VerificationReport, VerifyError, VerifyPolicy,
 };

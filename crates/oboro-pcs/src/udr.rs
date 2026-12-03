@@ -2,6 +2,7 @@
 //! strictly separated from `2025/2055` Johnson MCA and disproved capacity conjectures.
 
 use core::fmt;
+use oboro_core::{ErrorCode, OboroErrorCode};
 
 use oboro_core::transcript::{ext12_error_upper_bound, round_error_up};
 
@@ -21,6 +22,7 @@ pub enum PcsSoundnessRegime {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum UdrError {
     NonTcbRegimeRejected {
         regime: PcsSoundnessRegime,
@@ -58,6 +60,17 @@ impl fmt::Display for UdrError {
 }
 
 impl std::error::Error for UdrError {}
+
+impl OboroErrorCode for UdrError {
+    fn code(&self) -> ErrorCode {
+        match self {
+            Self::NonTcbRegimeRejected { .. } => ErrorCode::PCS_001,
+            Self::InvalidCodeGeometry { .. } => ErrorCode::PCS_002,
+            Self::ZeroOpeningQueries => ErrorCode::PCS_003,
+            Self::InsufficientPolicy3Security => ErrorCode::PCS_006,
+        }
+    }
+}
 
 /// Exact `Policy 3 D/3` UDR query counts for a single PCS level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

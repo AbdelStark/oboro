@@ -7,6 +7,9 @@ license.workspace = true
 repository.workspace = true
 description = "Single-pass 1.000x M-Cached / B-Sync Oboro prover producing .obm model commitments and .obp zero-knowledge proofs"
 
+[features]
+insecure-test-policy = []
+
 [dependencies]
 oboro-core = { workspace = true }
 oboro-pcs = { workspace = true }

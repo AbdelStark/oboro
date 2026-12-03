@@ -1,9 +1,11 @@
 use crate::{CircleError, MerkleError, TailError, UdrError};
 use core::fmt;
+use oboro_core::{ErrorCode, OboroErrorCode};
 use oboro_core::{TranscriptError, WireError};
 
 /// Errors returned by the shared proof decoder and the weight-free verifier.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum VerifyError {
     Wire(WireError),
     Transcript(TranscriptError),
@@ -11,6 +13,9 @@ pub enum VerifyError {
     Circle(CircleError),
     Merkle(MerkleError),
     Udr(UdrError),
+    InvalidPolicy {
+        reason: &'static str,
+    },
     HeaderMismatchWithStatement,
     EpochOutOfBounds {
         epoch: u32,
@@ -48,6 +53,7 @@ impl fmt::Display for VerifyError {
             Self::Circle(e) => write!(f, "Circle geometry error: {e}"),
             Self::Merkle(e) => write!(f, "salted Merkle verification error: {e}"),
             Self::Udr(e) => write!(f, "PCS UDR soundness error: {e}"),
+            Self::InvalidPolicy { reason } => write!(f, "invalid verification policy: {reason}"),
             Self::HeaderMismatchWithStatement => {
                 write!(f, "proof header profile/flags mismatch public statement")
             }
@@ -96,7 +102,44 @@ impl fmt::Display for VerifyError {
     }
 }
 
-impl std::error::Error for VerifyError {}
+impl std::error::Error for VerifyError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Wire(inner) => Some(inner),
+            Self::Transcript(inner) => Some(inner),
+            Self::Tail(inner) => Some(inner),
+            Self::Circle(inner) => Some(inner),
+            Self::Merkle(inner) => Some(inner),
+            Self::Udr(inner) => Some(inner),
+            _ => None,
+        }
+    }
+}
+
+impl OboroErrorCode for VerifyError {
+    fn code(&self) -> ErrorCode {
+        match self {
+            Self::SumcheckRoundConsistencyFailed { .. } => ErrorCode::VRFY_001,
+            Self::PscAtZeroCheckFailed => ErrorCode::VRFY_002,
+            Self::TerminalPscIdentityFailed => ErrorCode::VRFY_003,
+            Self::U1CoefficientValueMismatch => ErrorCode::VRFY_004,
+            Self::QueryIndexMismatch { .. } => ErrorCode::VRFY_005,
+            Self::ModelCodewordConsistencyFailed { .. } => ErrorCode::VRFY_006,
+            Self::WitnessCodewordConsistencyFailed { .. } => ErrorCode::VRFY_007,
+            Self::InvalidPolicy { .. } => ErrorCode::VRFY_011,
+            Self::HeaderMismatchWithStatement => ErrorCode::VRFY_008,
+            Self::EpochOutOfBounds { .. } => ErrorCode::VRFY_009,
+            Self::MalformedPayload { .. } => ErrorCode::WIRE_009,
+            Self::SteleUZeroSumViolated => ErrorCode::MASK_005,
+            Self::Wire(inner) => inner.code(),
+            Self::Transcript(inner) => inner.code(),
+            Self::Tail(inner) => inner.code(),
+            Self::Circle(inner) => inner.code(),
+            Self::Merkle(inner) => inner.code(),
+            Self::Udr(inner) => inner.code(),
+        }
+    }
+}
 
 impl From<WireError> for VerifyError {
     fn from(v: WireError) -> Self {
@@ -126,5 +169,36 @@ impl From<MerkleError> for VerifyError {
 impl From<UdrError> for VerifyError {
     fn from(v: UdrError) -> Self {
         Self::Udr(v)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::error::Error;
+
+    #[test]
+    fn wrappers_expose_their_concrete_cause_and_code() {
+        fn check<E: OboroErrorCode + 'static>(inner: E, code: ErrorCode)
+        where
+            VerifyError: From<E>,
+        {
+            let outer = VerifyError::from(inner);
+            assert!(outer.source().unwrap().is::<E>());
+            assert_eq!(outer.code(), code);
+        }
+        check(
+            WireError::NonZeroReservedByte { byte: 1 },
+            ErrorCode::WIRE_006,
+        );
+        check(
+            TranscriptError::OpeningBeforePcsRoot { expected_level: 0 },
+            ErrorCode::TRAN_002,
+        );
+        check(TailError::ZeroRandomizerTail, ErrorCode::PCS_004);
+        check(CircleError::AntipodalPole, ErrorCode::PCS_007);
+        check(MerkleError::RootMismatch, ErrorCode::PCS_005);
+        check(UdrError::ZeroOpeningQueries, ErrorCode::PCS_003);
+        assert!(VerifyError::HeaderMismatchWithStatement.source().is_none());
     }
 }

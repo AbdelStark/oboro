@@ -3,6 +3,7 @@
 //! `(r_b, beta)` Fiat-Shamir ordering (`R2` & `MF-3` guards), and causal `j*` attained-max guard.
 
 use core::fmt;
+use oboro_core::{ErrorCode, OboroErrorCode};
 
 use oboro_core::{
     check_integer_span, ChallengePhase, Ext12M31, Transcript512, TranscriptError, HALF_M31, M31,
@@ -16,7 +17,8 @@ pub const NARROW_DIGIT_MAX: i64 = 255;
 /// (defeats `R1` `+p` alias `255 + 256 * 8,388,607 == p == 0 mod p` where `8,388,607 >> 127`).
 pub const NARROW_QUOTIENT_MAX: i64 = 127;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
+#[non_exhaustive]
 pub enum IrError {
     DigitOutOfRange {
         digit: i64,
@@ -74,24 +76,20 @@ pub enum IrError {
     Transcript(TranscriptError),
 }
 
+// Display omits witness-derived values; preserve that boundary in wrapped Debug output.
+impl fmt::Debug for IrError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
+    }
+}
+
 impl fmt::Display for IrError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::DigitOutOfRange { digit } => {
-                write!(f, "digit {digit} outside narrow [-256, 255] range")
-            }
-            Self::QuotientOutOfNarrowRange { quotient } => write!(
-                f,
-                "R1 modular alias rejected: quotient {quotient} outside narrow [-128, 127] range"
-            ),
-            Self::DigitDecompositionMismatch { expected, actual } => write!(
-                f,
-                "digit decomposition mismatch: expected {expected}, got {actual}"
-            ),
-            Self::ContractionSpanOverflow { max_abs } => write!(
-                f,
-                "contraction worst-case span {max_abs} exceeds HALF_M31 ({HALF_M31})"
-            ),
+            Self::DigitOutOfRange { .. } => f.write_str("digit outside narrow [-256, 255] range"),
+            Self::QuotientOutOfNarrowRange { .. } => f.write_str("R1 modular alias rejected: quotient outside narrow [-128, 127] range"),
+            Self::DigitDecompositionMismatch { .. } => f.write_str("digit decomposition mismatch"),
+            Self::ContractionSpanOverflow { .. } => write!(f, "contraction span exceeds HALF_M31 ({HALF_M31})"),
             Self::PreAbsorbChallengeOrderingViolation {
                 absorbed_batches,
                 expected_batches,
@@ -114,36 +112,45 @@ impl fmt::Display for IrError {
                 f,
                 "RmsNorm OUT_RADIX={out_radix} carry_max={carry_max} overflows range_15 (< 32,768)"
             ),
-            Self::BooleanZerocheckFailed { index, value } => {
-                write!(f, "boolean zerocheck b*(b-1)==0 failed at index {index} (b={value})")
-            }
-            Self::NonCausalAttainedMax { query_i, j_star } => write!(
-                f,
-                "non-causal j*={j_star} > query_i={query_i} rejected by Sound Q43 causal max check"
-            ),
-            Self::UnattainedAttentionMax {
-                query_i,
-                claimed_max,
-                actual_at_j_star,
-            } => write!(
-                f,
-                "query {query_i}: claimed max {claimed_max} != score[j*] {actual_at_j_star}"
-            ),
-            Self::SuboptimalAttentionMax {
-                query_i,
-                claimed_max,
-                better_score,
-                at_j,
-            } => write!(
-                f,
-                "query {query_i}: claimed max {claimed_max} beaten by score[{at_j}]={better_score}"
-            ),
+            Self::BooleanZerocheckFailed { .. } => f.write_str("boolean zerocheck failed"),
+            Self::NonCausalAttainedMax { .. } => f.write_str("non-causal attention maximum"),
+            Self::UnattainedAttentionMax { .. } => f.write_str("claimed attention maximum was not attained"),
+            Self::SuboptimalAttentionMax { .. } => f.write_str("claimed attention maximum was not maximal"),
             Self::Transcript(e) => write!(f, "{e}"),
         }
     }
 }
 
-impl std::error::Error for IrError {}
+impl std::error::Error for IrError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Transcript(inner) => Some(inner),
+            _ => None,
+        }
+    }
+}
+
+impl OboroErrorCode for IrError {
+    fn code(&self) -> ErrorCode {
+        match self {
+            Self::QuotientOutOfNarrowRange { .. } => ErrorCode::IR_001,
+            Self::RlcClaimMismatch { .. } => ErrorCode::IR_002,
+            Self::PreAbsorbChallengeOrderingViolation { .. } => ErrorCode::IR_003,
+            Self::InvalidRmsNormOutRadix { .. } => ErrorCode::IR_004,
+            Self::RmsNormCarryRangeOverflow { .. } => ErrorCode::IR_005,
+            Self::BooleanZerocheckFailed { .. } => ErrorCode::IR_006,
+            Self::NonCausalAttainedMax { .. } => ErrorCode::IR_007,
+            Self::DigitOutOfRange { .. } => ErrorCode::IR_012,
+            Self::DigitDecompositionMismatch { .. } => ErrorCode::IR_013,
+            Self::ContractionSpanOverflow { .. } => ErrorCode::IR_014,
+            Self::InvalidBatchGeometry { .. } => ErrorCode::IR_015,
+            Self::UnattainedAttentionMax { .. } | Self::SuboptimalAttentionMax { .. } => {
+                ErrorCode::IR_016
+            }
+            Self::Transcript(inner) => inner.code(),
+        }
+    }
+}
 
 impl From<TranscriptError> for IrError {
     fn from(value: TranscriptError) -> Self {
@@ -421,6 +428,22 @@ mod tests {
         tr.absorb_wire_header(&header.encode()).unwrap();
         tr.absorb_phase1_root(b"witness", &[1; 64]).unwrap();
         tr
+    }
+
+    #[test]
+    fn transcript_errors_preserve_source_and_witness_diagnostics_are_redacted() {
+        use std::error::Error;
+
+        let error = IrError::from(TranscriptError::OpeningBeforePcsRoot { expected_level: 0 });
+        assert!(error.source().unwrap().is::<TranscriptError>());
+        assert_eq!(error.code(), ErrorCode::TRAN_002);
+
+        let error = IrError::QuotientOutOfNarrowRange { quotient: 8388607 };
+        assert!(error.source().is_none());
+        assert_eq!(error.code(), ErrorCode::IR_001);
+        for message in [error.to_string(), format!("{error:?}")] {
+            assert!(!message.contains("8388607"));
+        }
     }
 
     #[test]

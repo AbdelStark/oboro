@@ -6,8 +6,10 @@
 //! with `0` column-alignment waste (`step = 1` vs FlashProve's `2^ceil_log2(r)`).
 
 use core::fmt;
+use oboro_core::{ErrorCode, OboroErrorCode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TailError {
     ZeroRandomizerTail,
     EvenCircleTailRankCollapse {
@@ -44,6 +46,17 @@ impl fmt::Display for TailError {
 }
 
 impl std::error::Error for TailError {}
+
+impl OboroErrorCode for TailError {
+    fn code(&self) -> ErrorCode {
+        match self {
+            Self::ZeroRandomizerTail | Self::EvenCircleTailRankCollapse { .. } => {
+                ErrorCode::PCS_004
+            }
+            Self::ColumnCapacityExceeded { .. } => ErrorCode::PCS_002,
+        }
+    }
+}
 
 /// Computes the minimal always-odd randomizer tail covering `q_cert + P * q_open` queries:
 /// `r_rand = base + ((base + 1) mod 2)`.
