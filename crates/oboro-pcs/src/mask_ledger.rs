@@ -81,7 +81,6 @@ impl OboroErrorCode for MaskLedgerError {
     }
 }
 
-#[derive(Debug, Clone)]
 struct SlotRecord {
     id: MaskSlotId,
     epoch: u64,
@@ -91,10 +90,20 @@ struct SlotRecord {
 }
 
 /// Fail-closed single-read mask ledger enforcing exact algebraic `TV = 0` discipline.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct MaskLedger {
     active_epoch: u64,
     slots: Vec<SlotRecord>,
+}
+
+impl fmt::Debug for MaskLedger {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Slot counts and consumption depend on the caller's in-flight obligations.
+        f.debug_struct("MaskLedger")
+            .field("active_epoch", &self.active_epoch)
+            .field("masks", &"<REDACTED>")
+            .finish()
+    }
 }
 
 impl Drop for MaskLedger {
@@ -164,11 +173,20 @@ impl MaskLedger {
 
 /// Separable `Stele-U(X)` univariate sumcheck mask (`plain(d)` mode: `phi(g) = g(0) + g(1)`, `psi(X) = X`),
 /// avoiding division-by-2 (`zo0k` characteristic-2 bug) and requiring `1 + sum_{j=1}^k (d_j - 1)` scalars.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct SteleUMask {
     /// Per-round polynomial coefficients `w_l(X_l) = sum_{c=0}^{d_l} coeffs[l][c] * X_l^c`,
     /// with `coeffs[l][0] == 0` for all `l < k - 1`.
     pub round_polys: Vec<Vec<Ext12M31>>,
+}
+
+impl fmt::Debug for SteleUMask {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // The constructor accepts arbitrary private polynomial shapes.
+        f.debug_struct("SteleUMask")
+            .field("round_polys", &"<REDACTED>")
+            .finish()
+    }
 }
 
 impl Drop for SteleUMask {

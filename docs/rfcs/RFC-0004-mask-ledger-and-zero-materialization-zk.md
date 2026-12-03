@@ -234,7 +234,7 @@ Uniformity is exact (`0` statistical bias, `TV = 0`), matching `Transcript512::s
 
 ### 5. `Zeroize` memory scrubbing and redacted `Debug`
 
-1. **`Redacted<T>` wrapper (`oboro-core::secret`)**: Wraps sensitive values (`[u8; 64]` salts, keys, witness vectors) with `fmt::Debug` printing `<REDACTED>` and `fmt::Display` deliberately unimplemented.
+1. `oboro_core::redact::Redacted<T>` owns a value implementing `ZeroizeOnDrop`. Both `Debug` and `Display` render `<redacted:TypeName>`. Dropping the wrapper erases its owned payload.
 2. **Custom `Debug` on all secret-bearing structs**: `MaskLedger`, `SteleUMask`, `SaltedMerkleTree512`, `PrivateStepWitness`, `MoeStepWitness`, `CertifiedModelArtifact`, `OsCsprng`, and `PzkIoWitness` MUST implement custom `Debug` emitting only non-secret structural metadata (e.g. `SaltedMerkleTree512 { source_id, active_rows, depth, salts: "<REDACTED>" }`), resolving `#7` discrepancy #9 and coordinating with [RFC-0012](./RFC-0012-zk-safe-observability-and-epoch-state.md).
 3. **Volatile memory scrubbing (`oboro-zeroize` micro-crate)**: Because `oboro-core`, `oboro-pcs`, `oboro-prover`, and `oboro-verifier` enforce `#![forbid(unsafe_code)]`, a tiny zero-dependency internal workspace crate `oboro-zeroize` (~40 LOC, audited single-purpose `unsafe` using `core::ptr::write_volatile` + `core::sync::atomic::compiler_fence(Ordering::SeqCst)`) provides `pub fn zeroize_bytes(buf: &mut [u8])` and `pub fn zeroize_u32s(buf: &mut [u32])`. Every secret struct implements `Drop` calling `oboro-zeroize` so compiler dead-store elimination cannot elide scrubbing of masks, salts, or DRBG keys.
 

@@ -169,7 +169,7 @@ impl From<CudaError> for ProverError {
 }
 
 /// Persistent offline model artifact (`Regime M-Cached`: host NVMe/DRAM L0 codeword, `0 B` GPU HBM).
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct CertifiedModelArtifact {
     pub certificate: ObmCertificate,
     /// Systematic quantized `s8` weights (`rows_j * cols_k`) scanned `1.000x` once per proof/batch.
@@ -182,19 +182,50 @@ pub struct CertifiedModelArtifact {
     pub merkle_tree: SaltedMerkleTree512,
 }
 
+impl fmt::Debug for CertifiedModelArtifact {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Only the verifier-visible certificate supplies diagnostic dimensions.
+        f.debug_struct("CertifiedModelArtifact")
+            .field("profile", &self.certificate.profile)
+            .field("rows_j", &self.certificate.rows_j)
+            .field("cols_k", &self.certificate.cols_k)
+            .field("q_open", &self.certificate.q_open)
+            .field("payload", &"<REDACTED>")
+            .finish()
+    }
+}
+
 /// Router witness for expert-routing relations. The single-matrix prover rejects this input.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct MoeStepWitness {
     pub clamped_logits: [i64; NUM_MAVERICK_EXPERTS],
     pub winner_expert: usize,
     pub max_score: i64,
 }
 
+impl fmt::Debug for MoeStepWitness {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MoeStepWitness")
+            .field("expert_count", &NUM_MAVERICK_EXPERTS)
+            .field("router_state", &"<REDACTED>")
+            .finish()
+    }
+}
+
 /// Private witness for a single-pass proving step.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct PrivateStepWitness {
     pub activations_i16: Vec<i16>,
     pub moe_router: Option<MoeStepWitness>,
+}
+
+impl fmt::Debug for PrivateStepWitness {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // There is no public length bucket or routing declaration on this type.
+        f.debug_struct("PrivateStepWitness")
+            .field("witness", &"<REDACTED>")
+            .finish()
+    }
 }
 
 /// A contiguous draw assigns a fresh 64-byte salt to every leaf.

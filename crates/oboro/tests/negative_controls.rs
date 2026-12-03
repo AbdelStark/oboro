@@ -400,3 +400,111 @@ fn ext16_rejects_modular_alias_in_challenge_encoding() {
     bytes[60..64].copy_from_slice(&M31_PRIME.to_le_bytes());
     assert_eq!(Ext16M31::read_le_bytes(&bytes), None);
 }
+
+#[test]
+fn nc16_secret_debug_redaction() {
+    use oboro::pcs::{SaltedMerkleTree512, SteleUMask};
+    use std::fmt::Debug;
+
+    fn render(value: &dyn Debug) -> [String; 4] {
+        [
+            format!("{value:?}"),
+            format!("{value:#?}"),
+            format!("{value:x?}"),
+            format!("{value:#X?}"),
+        ]
+    }
+
+    fn assert_redacted(value: &dyn Debug, canaries: &[u32]) {
+        for output in render(value) {
+            assert!(output.contains("<REDACTED>"));
+            for &canary in canaries {
+                let decimal = canary.to_string();
+                let hex = format!("{canary:x}");
+                // Match a whole number so a public SHA-512 prefix can include
+                // the same two hex digits as a one-byte salt or weight.
+                for word in output.split(|c: char| !c.is_ascii_alphanumeric()) {
+                    let digits = word.strip_prefix("0x").unwrap_or(word);
+                    assert!(digits != decimal && !digits.eq_ignore_ascii_case(&hex));
+                }
+            }
+        }
+    }
+
+    const MASK: u32 = 0x1357_2468;
+    const POLY: u32 = 0x2654_3abc;
+    const SALT: u8 = 0xa5;
+    const COEFFICIENT: u32 = 0x4543_2109;
+    let mut ledger = MaskLedger::new(4);
+    let no_slots = render(&ledger);
+    let slot = ledger.register_slot(Ext12M31::from_m31(M31::new(MASK)));
+    assert_redacted(&ledger, &[MASK]);
+    assert_eq!(render(&ledger), no_slots);
+    ledger.consume_once(slot, 4).unwrap();
+    assert_eq!(render(&ledger), no_slots);
+
+    let poly = Ext12M31::from_m31(M31::new(POLY));
+    let mask = SteleUMask::new_checked(vec![vec![poly; 7]]).unwrap();
+    assert_redacted(&mask, &[POLY]);
+    let other_shape = SteleUMask::new_checked(vec![vec![Ext12M31::ZERO], vec![poly]]).unwrap();
+    assert_eq!(render(&mask), render(&other_shape));
+
+    let columns = vec![vec![M31::new(COEFFICIENT)]; 2];
+    let tree = SaltedMerkleTree512::build(2, &columns, vec![[SALT; 64]; 2]).unwrap();
+    assert_redacted(&tree, &[u32::from(SALT), COEFFICIENT]);
+    for output in render(&tree) {
+        assert!(!output.to_ascii_lowercase().contains(&"a5".repeat(64)));
+    }
+
+    #[cfg(feature = "proving")]
+    {
+        use oboro::{CertifiedModelArtifact, MoeStepWitness, ObmCertificate, PrivateStepWitness};
+
+        const WEIGHT: i8 = 103;
+        const ACTIVATION: i16 = 0x6543;
+        const WINNER: usize = 113;
+        const LOGIT: i64 = 0x4513;
+        const MAX_SCORE: i64 = 0x6542;
+        let router = MoeStepWitness {
+            clamped_logits: [LOGIT; NUM_MAVERICK_EXPERTS],
+            winner_expert: WINNER,
+            max_score: MAX_SCORE,
+        };
+        let router_canaries = [WINNER as u32, LOGIT as u32, MAX_SCORE as u32];
+        assert_redacted(&router, &router_canaries);
+
+        let witness = PrivateStepWitness {
+            activations_i16: vec![ACTIVATION; 17],
+            moe_router: Some(router),
+        };
+        assert_redacted(&witness, &[ACTIVATION as u32, WINNER as u32]);
+        let empty = PrivateStepWitness {
+            activations_i16: vec![],
+            moe_router: None,
+        };
+        assert_eq!(render(&witness), render(&empty));
+
+        let mut artifact = CertifiedModelArtifact {
+            certificate: ObmCertificate {
+                profile: ArithmeticProfile::ExactCqis12M31WorldB,
+                flags: RegimeFlags::default_zk_cached(),
+                rows_j: 1,
+                cols_k: 2,
+                log_cols_c: 1,
+                blowup_bits: 1,
+                r_rand: 1,
+                epochs_p: 1,
+                q_open: 1,
+                model_root: tree.root(),
+            },
+            weights_s8: vec![WEIGHT; 2],
+            coeff_rows: columns.clone(),
+            codeword_columns: columns,
+            merkle_tree: tree,
+        };
+        assert_redacted(&artifact, &[WEIGHT as u32, COEFFICIENT, u32::from(SALT)]);
+        let original = render(&artifact);
+        artifact.weights_s8.push(WEIGHT);
+        assert_eq!(render(&artifact), original);
+    }
+}

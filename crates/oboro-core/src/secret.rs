@@ -12,7 +12,7 @@
     doc = "\n\n```\nuse oboro_core::secret::DeterministicTestRng;\nlet _fixture = DeterministicTestRng::new([7; 64]);\n```"
 )]
 
-use crate::{ErrorCode, ExtensionField, OboroErrorCode, Sha512, M31, M31_PRIME};
+use crate::{ErrorCode, ExtensionField, OboroErrorCode, Redacted, Sha512, M31, M31_PRIME};
 use oboro_zeroize::zeroize_bytes;
 use std::{fmt, io};
 
@@ -65,41 +65,33 @@ pub trait EntropySource {
     fn fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), EntropyError>;
 }
 
-struct SecretBytes<const N: usize>([u8; N]);
-
-impl<const N: usize> Drop for SecretBytes<N> {
-    fn drop(&mut self) {
-        zeroize_bytes(&mut self.0);
-    }
-}
-
 // HMAC-SHA-512(key, domain || counter_le128). The key fits in a single pad.
 // The deterministic fixture's rollover uses a separate domain.
 fn keyed_block(key: &[u8; 64], domain: &[u8], counter: u128, out: &mut [u8; 64]) {
-    let mut pad = SecretBytes([0x36; 128]);
-    for (p, k) in pad.0.iter_mut().zip(key) {
+    let mut pad = Redacted::new([0x36; 128]);
+    for (p, k) in pad.expose_secret_mut().iter_mut().zip(key) {
         *p ^= k;
     }
     let mut inner = Sha512::new();
-    inner.update(&pad.0);
+    inner.update(pad.expose_secret());
     inner.update(domain);
     inner.update(&counter.to_le_bytes());
-    let mut digest = SecretBytes([0; 64]);
-    inner.finalize_into(&mut digest.0);
+    let mut digest = Redacted::new([0; 64]);
+    inner.finalize_into(digest.expose_secret_mut());
 
-    for p in &mut pad.0 {
+    for p in pad.expose_secret_mut() {
         *p ^= 0x36 ^ 0x5c;
     }
     let mut outer = Sha512::new();
-    outer.update(&pad.0);
-    outer.update(&digest.0);
+    outer.update(pad.expose_secret());
+    outer.update(digest.expose_secret());
     outer.finalize_into(out);
 }
 
 struct CounterStream {
-    key: SecretBytes<64>,
+    key: Redacted<[u8; 64]>,
     counter: u128,
-    block: SecretBytes<BLOCK_BYTES>,
+    block: Redacted<[u8; BLOCK_BYTES]>,
     offset: usize,
 }
 
@@ -107,9 +99,9 @@ impl CounterStream {
     // Allocate before seeding. Moving a source moves only this pointer.
     fn empty() -> Box<Self> {
         Box::new(Self {
-            key: SecretBytes([0; 64]),
+            key: Redacted::new([0; 64]),
             counter: 0,
-            block: SecretBytes([0; BLOCK_BYTES]),
+            block: Redacted::new([0; BLOCK_BYTES]),
             offset: BLOCK_BYTES,
         })
     }
@@ -127,27 +119,34 @@ impl CounterStream {
             // Rotate after consuming the last byte under this key, even when
             // that byte ends the request. Failed reseeds leave this barrier set.
             if self.counter == REKEY_BLOCKS && self.offset == BLOCK_BYTES {
-                let mut next = SecretBytes([0; 64]);
-                if let Err(error) = reseed(&self.key.0, &mut next.0) {
+                let mut next = Redacted::new([0; 64]);
+                if let Err(error) = reseed(self.key.expose_secret(), next.expose_secret_mut()) {
                     zeroize_bytes(dst);
                     return Err(error);
                 }
                 // Preserve both owners' addresses so the old key is erased
                 // here and the staging buffer is erased when its guard drops.
-                zeroize_bytes(&mut self.key.0);
-                self.key.0.copy_from_slice(&next.0);
+                zeroize_bytes(self.key.expose_secret_mut());
+                self.key
+                    .expose_secret_mut()
+                    .copy_from_slice(next.expose_secret());
                 self.counter = 0;
             }
             if written == dst.len() {
                 return Ok(());
             }
             if self.offset == BLOCK_BYTES {
-                keyed_block(&self.key.0, OUTPUT_DOMAIN, self.counter, &mut self.block.0);
+                keyed_block(
+                    self.key.expose_secret(),
+                    OUTPUT_DOMAIN,
+                    self.counter,
+                    self.block.expose_secret_mut(),
+                );
                 self.counter += 1;
                 self.offset = 0;
             }
             let count = (BLOCK_BYTES - self.offset).min(dst.len() - written);
-            let take = &mut self.block.0[self.offset..self.offset + count];
+            let take = &mut self.block.expose_secret_mut()[self.offset..self.offset + count];
             dst[written..written + count].copy_from_slice(take);
             zeroize_bytes(take);
             self.offset += count;
@@ -168,7 +167,7 @@ impl OsCsprng {
     /// Unsupported platforms and entropy acquisition failures return an error.
     pub fn new() -> Result<Self, EntropyError> {
         let mut stream = CounterStream::empty();
-        os_seed(&mut stream.key.0)?;
+        os_seed(stream.key.expose_secret_mut())?;
         Ok(Self { stream })
     }
 }
@@ -208,7 +207,7 @@ impl DeterministicTestRng {
     /// Construct a reproducible stream from a 64-byte fixture seed.
     pub fn new(mut seed: [u8; 64]) -> Self {
         let mut stream = CounterStream::empty();
-        stream.key.0.copy_from_slice(&seed);
+        stream.key.expose_secret_mut().copy_from_slice(&seed);
         zeroize_bytes(&mut seed);
         Self { stream }
     }
@@ -233,10 +232,10 @@ impl fmt::Debug for DeterministicTestRng {
 
 /// Sample exactly uniformly over M31. The all-ones 31-bit candidate is retried.
 pub fn sample_uniform_m31(rng: &mut (impl EntropySource + ?Sized)) -> Result<M31, EntropyError> {
-    let mut word = SecretBytes([0; 4]);
+    let mut word = Redacted::new([0; 4]);
     loop {
-        rng.fill_bytes(&mut word.0)?;
-        let candidate = u32::from_le_bytes(word.0) & M31_PRIME;
+        rng.fill_bytes(word.expose_secret_mut())?;
+        let candidate = u32::from_le_bytes(*word.expose_secret()) & M31_PRIME;
         if let Some(value) = M31::from_canonical_checked(candidate) {
             return Ok(value);
         }
@@ -247,8 +246,8 @@ pub fn sample_uniform_m31(rng: &mut (impl EntropySource + ?Sized)) -> Result<M31
 pub fn sample_uniform_ext<F: ExtensionField>(
     rng: &mut (impl EntropySource + ?Sized),
 ) -> Result<F, EntropyError> {
-    let mut bytes = SecretBytes([0; 64]);
-    let encoded = &mut bytes.0[..F::WIRE_BYTES];
+    let mut bytes = Redacted::new([0; 64]);
+    let encoded = &mut bytes.expose_secret_mut()[..F::WIRE_BYTES];
     for limb in encoded.chunks_exact_mut(4) {
         limb.copy_from_slice(&sample_uniform_m31(rng)?.value().to_le_bytes());
     }
@@ -369,14 +368,14 @@ mod tests {
 
         // Counter mode allows seeking to the final block of the epoch without
         // allocating or hashing the preceding 16 MiB in every test run.
-        let original_key = SecretBytes(source.stream.key.0);
+        let original_key = Redacted::new(*source.stream.key.expose_secret());
         source.stream.counter = (16 * 1024 * 1024 / 64) - 1;
         source.fill_bytes(&mut first[..63]).unwrap();
-        assert!(source.stream.key.0 == original_key.0);
+        assert!(source.stream.key.expose_secret() == original_key.expose_secret());
         source.fill_bytes(&mut first[63..]).unwrap();
-        assert!(source.stream.key.0 != original_key.0);
+        assert!(source.stream.key.expose_secret() != original_key.expose_secret());
         assert_eq!(source.stream.counter, 0);
-        assert_eq!(source.stream.block.0, [0; 64]);
+        assert!(source.stream.block.expose_secret() == &[0; 64]);
     }
 
     #[cfg(not(unix))]
@@ -389,18 +388,18 @@ mod tests {
     #[test]
     fn producing_16_mib_retires_the_os_key_on_the_final_byte() {
         let mut source = OsCsprng::new().unwrap();
-        let original_key = SecretBytes(source.stream.key.0);
-        let mut chunk = SecretBytes([0; 8192]);
-        let chunks_per_key = 16 * 1024 * 1024 / chunk.0.len();
+        let original_key = Redacted::new(*source.stream.key.expose_secret());
+        let mut chunk = Redacted::new([0; 8192]);
+        let chunks_per_key = 16 * 1024 * 1024 / chunk.expose_secret().len();
         for _ in 1..chunks_per_key {
-            source.fill_bytes(&mut chunk.0).unwrap();
-            assert!(source.stream.key.0 == original_key.0);
+            source.fill_bytes(chunk.expose_secret_mut()).unwrap();
+            assert!(source.stream.key.expose_secret() == original_key.expose_secret());
         }
-        let (prefix, final_byte) = chunk.0.split_at_mut(8191);
+        let (prefix, final_byte) = chunk.expose_secret_mut().split_at_mut(8191);
         source.fill_bytes(prefix).unwrap();
-        assert!(source.stream.key.0 == original_key.0);
+        assert!(source.stream.key.expose_secret() == original_key.expose_secret());
         source.fill_bytes(final_byte).unwrap();
-        assert!(source.stream.key.0 != original_key.0);
+        assert!(source.stream.key.expose_secret() != original_key.expose_secret());
         assert_eq!(source.stream.counter, 0);
     }
 

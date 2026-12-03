@@ -37,81 +37,38 @@ Every value handled by Oboro belongs to one of three sensitivity classes. Only `
 
 ### 2.2 Remediation of `v0.1.0` `#[derive(Debug)]` leaks
 
-Codebase inspection identified six secret-bearing types that currently derive raw `#[derive(Debug)]`, dumping raw cryptographic masks, `64 B` leaf salts, private activations, router logits, or model weights into any `{:?}` formatter (including `unwrap()` panic traces and test logs). Beginning in `v0.2`, every type below must replace `#[derive(Debug)]` with a manual redacted `core::fmt::Debug` implementation:
+Six SDK types hold private buffers. Their compact and pretty debug output use the same public fields. Raw witness length, router presence, mask polynomial shape and slot consumption can depend on private inputs. The formatter omits them unless a public statement independently establishes the shape.
 
-| Type | Crate and location | Leaked fields in `v0.1.0` | Mandatory `v0.2` redacted `Debug` output |
-| :--- | :--- | :--- | :--- |
-| `MaskLedger` | `oboro-pcs` (`src/mask_ledger.rs`) | `slots: Vec<SlotRecord>` (exposes every `Ext12M31` mask scalar) | `MaskLedger { active_epoch, total_slots, consumed_slots, masks: "<REDACTED>" }` |
-| `SteleUMask` | `oboro-pcs` (`src/mask_ledger.rs`) | `round_polys: Vec<Vec<Ext12M31>>` (exposes all sumcheck mask polynomials) | `SteleUMask { rounds, scalar_count, round_polys: "<REDACTED>" }` |
-| `SaltedMerkleTree512` | `oboro-pcs` (`src/merkle_q44.rs`) | `salts: Vec<[u8; 64]>` (exposes all unopened leaf salts, breaking `H2` hiding) | `SaltedMerkleTree512 { source_id, active_rows, depth, leaf_count, root_hex_prefix, salts: "<REDACTED>" }` |
-| `PrivateStepWitness` | `oboro-prover` (`src/lib.rs`) | `activations_i16`, `moe_router` | `PrivateStepWitness { activation_len, has_moe_router, witness: "<REDACTED>" }` |
-| `MoeStepWitness` | `oboro-prover` (`src/lib.rs`) | `clamped_logits`, `winner_expert`, `max_score` | `MoeStepWitness { expert_count, router_state: "<REDACTED>" }` |
-| `CertifiedModelArtifact` | `oboro-prover` (`src/lib.rs`) | `weights_s8`, `coeff_rows`, `codeword_columns`, `merkle_tree` | `CertifiedModelArtifact { certificate, weight_len, coeff_row_count, codeword_col_count, payload: "<REDACTED>" }` |
+| Type | Public debug information |
+| --- | --- |
+| `MaskLedger` | Active epoch |
+| `SteleUMask` | Type name |
+| `SaltedMerkleTree512` | Public tree geometry and commitment metadata |
+| `PrivateStepWitness` | Type name |
+| `MoeStepWitness` | Fixed router width |
+| `CertifiedModelArtifact` | Public certificate geometry |
 
 ### 2.3 Typed Rust redaction contracts (`oboro-core`)
 
-All secret fields inside new or refactored structs wrap their underlying value in `Redacted<T>`. `Redacted<T>` intentionally omits `Display`, `Clone` (unless explicitly opted in for non-mask test fixtures via `Redacted::expose_secret`), and serialization traits. Memory scrubbing on drop is specified in [13-security-engineering.md#4-secret-memory-lifecycle-and-zeroization](./13-security-engineering.md#4-secret-memory-lifecycle-and-zeroization).
+`oboro_core::redact::Redacted<T>` owns a value implementing `ZeroizeOnDrop`. Both formatting traits emit the same type marker. Explicit access borrows the underlying value. Dropping the wrapper calls its in-place erasure routine. The storage guarantees are described in [the secret memory lifecycle](./13-security-engineering.md#4-secret-memory-lifecycle-and-zeroization).
 
 ```rust
-use core::fmt;
+use oboro_core::redact::Redacted;
 
-/// Sensitivity tag enforced by telemetry sinks and CI static checks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RedactionClass {
-    Public,
-    RestrictedPublic,
-    SecretNeverLog,
-}
-
-/// Zero-cost wrapper preventing accidental secret emission through `Debug` or logs.
-///
-/// Never implements `Display`. Drop zeroization is paired in `13-security-engineering.md`.
-pub struct Redacted<T> {
-    inner: T,
-}
-
-impl<T> Redacted<T> {
-    #[inline]
-    pub const fn new(inner: T) -> Self {
-        Self { inner }
-    }
-
-    /// Explicit, greppable escape hatch for cryptographic arithmetic kernels only.
-    #[inline]
-    pub fn expose_secret(&self) -> &T {
-        &self.inner
-    }
-
-    #[inline]
-    pub fn expose_secret_mut(&mut self) -> &mut T {
-        &mut self.inner
-    }
-
-    #[inline]
-    pub fn into_inner(self) -> T {
-        self.inner
-    }
-}
-
-impl<T> fmt::Debug for Redacted<T> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "<REDACTED:{}>", core::any::type_name::<T>())
-    }
-}
+let salt = Redacted::new([0xA5_u8; 64]);
+assert_eq!(format!("{salt:#?}"), "<redacted:[u8; 64]>");
+assert_eq!(format!("{salt}"), "<redacted:[u8; 64]>");
 ```
-
-### 2.4 Prohibition on data-dependent side-channel telemetry
-
-Two protocol-specific telemetry leaks require explicit structural bans beyond field redaction:
-
-1. **`MoE-Private-ZK` routing non-leakage (`NC-MoE-1`)**: When `RegimeFlags::ACTIVE_MOE` and `RegimeFlags::ZK_TV0` are both set under `MoePcsProfile::MoePrivateZk`, telemetry MUST NOT emit active expert indices `e*(t)`, unique touched expert count `|S_touch|`, per-expert sumcheck work counts, or per-expert DMA transfer counts. Metrics report only the batch-level structural invariants (`128` bound expert trees per MoE layer, `1` host codeword pass per batch).
-2. **`NativeBf16Ziv` tie-zone non-leakage (`RISK-3`)**: Under `ArithmeticProfile::NativeBf16Ziv`, the prover MUST NOT emit counters, histograms, log warnings, or sub-span timings reflecting how many outputs fell into the `< 0.05%` RNE midpoint tie zone or entered the Kulisch sticky-bit carry path. Both fast-tier and tie-zone paths execute inside the uniform padded proof envelope ([RFC-0009](../rfcs/RFC-0009-native-fp-ziv-single-rounding.md)). Diagnostic tie-zone profiling is allowed exclusively in offline benchmark builds compiled with `#[cfg(feature = "unsafe-diagnostic-telemetry")]` on public synthetic datasets and never on closed-weight or `P-ZK` serving runs.
 
 ## 3. Structured logging and zero-dependency sink contract
 
-Core library crates never write directly to `stdout`/`stderr` or depend on `tracing`. Callers inject an `Arc<dyn TelemetrySink>` (or `&dyn TelemetrySink` for zero-allocation verifier invocations) via `ProverConfig` / `VerifyConfig` ([09-public-api.md](./09-public-api.md)).
+SDK callers implement `oboro_core::observability::ObservabilitySink`. Its three methods receive typed stage, metrics and audit values. `ProverMetricsSnapshot::from_public_statement` constructs an allowlisted snapshot from an RFC-0001 statement, proof header and public manifest metadata. `emit` sends one snapshot to the supplied sink. The single-matrix prototype has no session identifier and does not create these snapshots.
+
+The current schema carries the declared proof byte length. Timing, HBM and DMA measurements stay absent until a producer can supply them under the selected privacy regime. Deployments must establish the header length, commitment and epoch window against the verified artifacts before treating a snapshot as verified telemetry.
 
 ### 3.1 Core sink interface (`oboro-core`)
+
+RFC-0012 defines the current typed sink. The structured logging, span and exporter interfaces below describe the deployment design.
 
 ```rust
 use crate::wire::{ArithmeticProfile, RegimeFlags};
@@ -217,6 +174,8 @@ Metrics are collected per proof, per verification, and per model certification i
 | `oboro_qrom_security_bits` | Gauge | `bits` | `model`, `profile` | **Hard fail** `< 128.0` under `VerifyPolicy::strict_v1()` |
 
 ### 4.2 Typed Rust metric snapshot contracts (`oboro-core` / `oboro-prover` / `oboro-verifier`)
+
+The deployment projection below includes throughput and device measurements. The implemented SDK snapshot derives its fields from the public statement and manifest metadata as described in Section 3.
 
 ```rust
 use crate::wire::{ArithmeticProfile, RegimeFlags};

@@ -136,7 +136,7 @@ impl PublicStatement {
         }
     }
 
-    fn validate_geometry(
+    pub(crate) fn validate_geometry(
         &self,
         batch: usize,
         header: &ObroHeader,
