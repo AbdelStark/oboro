@@ -1,18 +1,24 @@
 #![forbid(unsafe_code)]
 
 use std::env;
+use std::ffi::OsString;
+use std::io::{self, Write};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use oboro::core::sha512;
 use oboro::{
     verify_public_fixture_obp_bytes, ObmCertificate, OboroErrorCode, PublicStatement, VerifyError,
 };
-use oboro_cli::{print_flashprove_comparison, print_models_report, run_end_to_end_demo};
+use oboro_cli::{
+    inspect_artifact, print_flashprove_comparison, print_models_report, run_end_to_end_demo,
+};
 
 fn print_usage() {
     println!("oboro (朧) - Single-matrix reference prover and verifier");
     println!();
     println!("Usage:");
+    println!("  oboro inspect <artifact> [--json]               Read public wire metadata and section sizes");
     println!("  oboro models                                    Print Llama 3.1 8B & Llama 4 Maverick 400B blueprints");
     println!("  oboro demo                                      Run end-to-end OBRM commit + OBRO prove & verify");
     println!("  oboro compare-flashprove                        Print modeled-vs-measured FlashProve comparison table");
@@ -20,14 +26,69 @@ fn print_usage() {
     println!("  oboro verify --public-fixture --weights <in.obm> --proof <in.obp>  Check a public single-matrix fixture");
 }
 
+fn inspect_command(args: impl Iterator<Item = OsString>) -> ExitCode {
+    let usage = "Usage: oboro inspect <artifact> [--json]";
+    let mut path = None;
+    let mut json = false;
+    let mut options = true;
+    for arg in args {
+        if options && arg == "--" {
+            options = false;
+        } else if options && arg == "--json" && !json {
+            json = true;
+        } else if (options && arg.as_encoded_bytes().starts_with(b"-")) || path.is_some() {
+            eprintln!("{usage}");
+            return ExitCode::from(2);
+        } else {
+            path = Some(PathBuf::from(arg));
+        }
+    }
+    let Some(path) = path else {
+        eprintln!("{usage}");
+        return ExitCode::from(2);
+    };
+    match inspect_artifact(&path, json) {
+        Ok(report) => match writeln!(io::stdout().lock(), "{report}") {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("oboro inspect: {} {error}", error.code());
+                ExitCode::from(4)
+            }
+        },
+        Err(error) => {
+            if error.code() == oboro::ErrorCode::WIRE_002 {
+                eprintln!(
+                    "oboro inspect: {} expected OBRO or OBRM magic",
+                    error.code()
+                );
+            } else {
+                eprintln!("oboro inspect: {} {error}", error.code());
+            }
+            // Inspection checks artifact structure and never attempts authentication.
+            ExitCode::from(if error.cli_exit_code() == 4 { 4 } else { 3 })
+        }
+    }
+}
+
 fn main() -> ExitCode {
-    let args: Vec<String> = env::args().skip(1).collect();
-    let Some(cmd) = args.first().map(String::as_str) else {
+    let mut args = env::args_os().skip(1);
+    let Some(command) = args.next() else {
         print_usage();
         return ExitCode::SUCCESS;
     };
+    if command == "inspect" {
+        return inspect_command(args);
+    }
+    let Ok(args) = std::iter::once(command)
+        .chain(args)
+        .map(OsString::into_string)
+        .collect::<Result<Vec<_>, _>>()
+    else {
+        eprintln!("expected a UTF-8 argument");
+        return ExitCode::from(2);
+    };
 
-    match cmd {
+    match args[0].as_str() {
         "models" => {
             print_models_report();
             ExitCode::SUCCESS

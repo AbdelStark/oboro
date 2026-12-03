@@ -14,6 +14,53 @@ use oboro::{
     PublicStatement, RegimeFlags,
 };
 
+mod inspect;
+
+/// Reads one bounded wire artifact and renders its public structural metadata.
+pub fn inspect_artifact(
+    path: &std::path::Path,
+    json: bool,
+) -> Result<String, Box<dyn oboro::OboroErrorCode>> {
+    use oboro::core::{WireError, WireLimits, WIRE_HEADER_LEN};
+    use std::{fs::File, io::Read};
+
+    fn boxed(error: impl oboro::OboroErrorCode + 'static) -> Box<dyn oboro::OboroErrorCode> {
+        Box::new(error)
+    }
+
+    let mut file = File::open(path).map_err(boxed)?;
+    let mut bytes = Vec::new();
+    file.by_ref()
+        .take(WIRE_HEADER_LEN as u64)
+        .read_to_end(&mut bytes)
+        .map_err(boxed)?;
+    let limits = WireLimits::default();
+    let cap = match bytes.get(..4) {
+        Some(b"OBRO") => Some(limits.max_obp_bytes),
+        Some(b"OBRM") => Some(limits.max_obm_bytes),
+        _ => None,
+    };
+    if let Some(cap) = cap {
+        let metadata = file.metadata().map_err(boxed)?;
+        if metadata.is_file() && metadata.len() > cap as u64 {
+            return Err(boxed(WireError::PayloadExceedsMaxSize {
+                declared: metadata.len(),
+                max_allowed: cap,
+            }));
+        }
+        // Handle growing files and streams with the same bound as regular files.
+        file.take((cap + 1 - bytes.len()) as u64)
+            .read_to_end(&mut bytes)
+            .map_err(boxed)?;
+    }
+    let report = inspect::decode(&bytes).map_err(boxed)?;
+    Ok(if json {
+        report.render_json()
+    } else {
+        report.render_text()
+    })
+}
+
 pub fn print_models_report() {
     let m8b = llama3_1_8b();
     let mmav = llama4_maverick_17b_128e();
