@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/oboro-zeroize",
     "crates/oboro-core",
     "crates/oboro-pcs",
     "crates/oboro-ir",
@@ -20,6 +21,7 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/AbdelStark/oboro"
 
 [workspace.dependencies]
+oboro-zeroize = { version = "0.1.0", path = "crates/oboro-zeroize" }
 oboro-core = { version = "0.1.0", path = "crates/oboro-core" }
 oboro-pcs = { version = "0.1.0", path = "crates/oboro-pcs" }
 oboro-ir = { version = "0.1.0", path = "crates/oboro-ir" }

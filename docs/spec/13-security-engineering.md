@@ -53,7 +53,8 @@ Prose equivalent of the trust-boundary flow: Zone 1 (Offline Model Certifier) in
 | Crate | Memory-safety policy | Permitted `unsafe` scope | Mandatory safety gate |
 | :--- | :--- | :--- | :--- |
 | `oboro-core`, `oboro-pcs`, `oboro-ir`, `oboro-moe`, `oboro-verifier`, `oboro-prover`, `oboro`, `oboro-cli` | `#![forbid(unsafe_code)]` permanently | None (`0` unsafe blocks in crate source) | Enforced by compiler attribute on every `lib.rs` and binary `main.rs` |
-| `oboro-cuda` | `#![forbid(unsafe_code)]` in default safe build | None (`GpuKernelBackend` trait + `CpuReferenceGpuBackend` + roofline models) | Default workspace builds compile with zero `unsafe` |
+| `oboro-cuda` | `#![forbid(unsafe_code)]` in default safe build | None (`GpuKernelBackend` trait + `CpuReferenceGpuBackend` + roofline models) | The safe CUDA backend contains zero unsafe blocks |
+| `oboro-zeroize` | `#![no_std]`, no external dependencies | Volatile writes to initialized elements of an exclusive mutable slice | Safe slice interface, compiler fence and Miri tests |
 | `oboro-cuda-sys` (`v1.0`, feature-gated) | `#![deny(unsafe_op_in_unsafe_fn)]` | CUDA Driver/Runtime FFI, pinned host DMA buffers, PTX/SASS kernel launches | Every FFI entry point validates buffer lengths, alignment, `K <= MAX_SAFE_INT32_K = 65_793`, HBM cap `<= 29.80 GiB`, and synchronizes before returning safe slices ([RFC-0010](../rfcs/RFC-0010-gpu-prover-kernels-and-hbm-streaming.md)) |
 | Optional CPU SIMD (`SHA-NI` / `NEON` / `AVX-512`, `v0.4+`) | Isolated behind `oboro-sha512-simd` feature-gated internal crate | Target-feature intrinsics for `SHA-512` and `M31`/`Ext12M31` vector ops | Disabled in default build; when enabled, gated by bit-exact differential equivalence against pure-safe `oboro-core` |
 
@@ -63,74 +64,36 @@ Prose equivalent of the trust-boundary flow: Zone 1 (Offline Model Certifier) in
 
 As established in [03-pq-qrom-security-accounting.md#5-seeded-setup-grover-bound-128b---64b-cliff-and-csprng-salt-sizing](./03-pq-qrom-security-accounting.md#5-seeded-setup-grover-bound-128b---64b-cliff-and-csprng-salt-sizing), compressing prover randomness through a `128`-bit seed drops post-quantum Grover preimage security to `64` bits (`< 128` bits at $Q_{\text{RO}} = 2^{100}$). Oboro enforces strict entropy sizing and OS-backed sourcing:
 
-1. **Production entropy (`OsEntropySource`)**: All production certification (`commit-model`) and proving (`prove`) calls draw fresh `>= 256`-bit root entropy directly from the operating system kernel CSPRNG (`getrandom(2)` on Linux, `getentropy(2)` on macOS, `BCryptGenRandom` on Windows) and expand per-proof sub-streams via domain-separated `SHA-512` CTR-DRBG with automatic reseed every $2^{20}$ blocks or on every epoch boundary.
-2. **Leaf salt sizing**: Every `SaltedMerkleTree512` leaf consumes an independent `64 B` (`512`-bit) salt (`LEAF_SALT_BYTES = 64`), providing `>= 128`-bit post-quantum preimage resistance against `H2` candidate-checkpoint attacks.
-3. **Deterministic test RNG isolation**: `PrivateStepWitness.csprng_seed: [u8; 32]` in `v0.1.0` is deprecated for production APIs in `v0.2`. Reproducible deterministic seeding is gated strictly behind `#[cfg(any(test, feature = "deterministic-test-rng"))]`. Release binaries built with default features cannot accept a static PRNG seed.
+1. `OsCsprng` reads 64 bytes from `/dev/urandom` at each model commitment and proof on Unix, including macOS. Its domain-separated SHA-512 counter generator rekeys every 16 MiB. Entropy acquisition failures terminate the operation with `OBR-PRVR-001`. Other operating systems require a supported entropy backend before they can prove.
+2. Each salted Merkle leaf consumes 64 bytes from this stream. Unpredictability of expanded salts and masks relies on the OS source and the cryptographic generator. The algebraic `TV = 0` analysis assumes independent uniform masks.
+3. Production APIs obtain their own randomness. The reproducible `DeterministicTestRng` type is available to core unit tests and via the explicit `deterministic-test-rng` Cargo feature.
 
 ### 3.2 Unbiased `M31` rejection sampling and non-zero challenge resampling
 
 Two subtle randomness defects from `v0.1.0` are eliminated in `v0.2`:
 
 1. **Elimination of `M31::from_u64` modulo bias**: Because $2^{64} \bmod (2^{31} - 1) = 4 \neq 0$, mapping uniform `u64` values via `M31::from_u64` biases residues `{0, 1, 2, 3}` by $\approx 2^{-33}$. All mask and randomizer generators MUST use 31-bit rejection sampling (`cand = u32::from_le_bytes(word) & 0x7FFF_FFFF`; reject iff `cand == M31_PRIME`, rejection rate $2^{-31}$), producing exact uniform elements over $[0, p)$.
-2. **Elimination of `r_y == 0` clamping to `1`**: In `v0.1.0` (`crates/oboro-prover/src/lib.rs:509`, `crates/oboro-verifier/src/lib.rs:488`), a zero `PSC(Y)` challenge `r_y == Ext12M31::ZERO` is clamped to `Ext12M31::ONE`, doubling the probability mass on `1` and breaking ideal uniformity on $K^\times$. Beginning in `v0.2`, both prover and verifier call `Transcript512::squeeze_nonzero_ext12`, which resamples deterministically with a domain-separated attempt counter until a non-zero element of $K^\times$ is returned.
+2. **Elimination of `r_y == 0` clamping to `1`**: In `v0.1.0` (`crates/oboro-prover/src/lib.rs:509`, `crates/oboro-verifier/src/lib.rs:488`), a zero `PSC(Y)` challenge `r_y == Ext12M31::ZERO` is clamped to `Ext12M31::ONE`, doubling the probability mass on `1` and breaking ideal uniformity on $K^\times$. Beginning in `v0.2`, both prover and verifier call `Transcript512::squeeze_nonzero_ext`, which resamples deterministically with a domain-separated attempt counter until a non-zero element of $K^\times$ is returned.
 
 ### 3.3 Typed Rust entropy and sampling contracts (`oboro-core`)
 
+`EntropySource::fill_bytes` returns a typed error on failure. `sample_uniform_m31` rejects the lone out-of-range 31-bit word. `sample_uniform_ext` uses that sampler independently for each base-field limb. This eliminates modulo bias for uniform input words.
+
 ```rust
-use crate::field::{Ext12M31, M31, M31_PRIME};
-use crate::transcript::{ChallengePhase, Transcript512, TranscriptError};
+use oboro_core::secret::{sample_uniform_ext, sample_uniform_m31, EntropyError, OsCsprng};
+use oboro_core::{Ext12M31, Ext16M31, M31};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum EntropyError {
-    OsRngUnavailable { os_errno: i32 },
-    ReseedRequired,
-}
-
-/// Cryptographic randomness source for prover masks, odd tails, and `64 B` leaf salts.
-pub trait ProverEntropySource: Send {
-    fn fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), EntropyError>;
-
-    /// Draws an exact `64 B` (512-bit) Merkle leaf salt.
-    fn next_leaf_salt64(&mut self) -> Result<[u8; 64], EntropyError> {
-        let mut salt = [0u8; 64];
-        self.fill_bytes(&mut salt)?;
-        Ok(salt)
-    }
-
-    /// Unbiased rejection sampling over `[0, 2^31 - 1)` (0 modulo bias).
-    fn next_m31_unbiased(&mut self) -> Result<M31, EntropyError> {
-        let mut buf = [0u8; 4];
-        loop {
-            self.fill_bytes(&mut buf)?;
-            let cand = u32::from_le_bytes(buf) & M31_PRIME;
-            if cand < M31_PRIME {
-                return Ok(M31::new(cand));
-            }
-        }
-    }
-
-    /// Draws a uniform `12-M31` scalar via 12 independent unbiased `M31` limbs.
-    fn next_ext12_unbiased(&mut self) -> Result<Ext12M31, EntropyError> {
-        let mut limbs = [M31::ZERO; 12];
-        for slot in &mut limbs {
-            *slot = self.next_m31_unbiased()?;
-        }
-        Ok(Ext12M31::from_m31_limbs(limbs))
-    }
-}
-
-/// Extension method on `Transcript512` replacing `if r_y == ZERO { r_y = ONE }`.
-pub trait NonZeroChallengeExt {
-    /// Squeezes a uniform element of `K \ {0}` using domain-separated counter resampling
-    /// (`label || b":nz:" || attempt.to_le_bytes()`).
-    fn squeeze_nonzero_ext12(
-        &mut self,
-        phase: ChallengePhase,
-        label: &[u8],
-    ) -> Result<Ext12M31, TranscriptError>;
+fn draw_masks() -> Result<(M31, Ext12M31, Ext16M31), EntropyError> {
+    let mut rng = OsCsprng::new()?;
+    Ok((
+        sample_uniform_m31(&mut rng)?,
+        sample_uniform_ext::<Ext12M31>(&mut rng)?,
+        sample_uniform_ext::<Ext16M31>(&mut rng)?,
+    ))
 }
 ```
+
+Fiat–Shamir challenges come from the transcript. `Transcript512::squeeze_nonzero_ext` uses a domain-separated retry counter when a round requires a nonzero challenge.
 
 ## 4. Secret memory lifecycle and zeroization
 
@@ -138,17 +101,19 @@ pub trait NonZeroChallengeExt {
 
 Compiler dead-store elimination removes plain writes like `buf.fill(0)` inside `Drop::drop`. Performing guaranteed volatile zeroization requires `core::ptr::write_volatile` plus `core::sync::atomic::compiler_fence(Ordering::SeqCst)`, which is `unsafe` and therefore disallowed directly inside `#![forbid(unsafe_code)]` crates.
 
-**Locked architectural decision**: In `v0.2`, Oboro approves the minimal, zero-transitive-dependency `zeroize` crate (`1.8+`, `MIT OR Apache-2.0`, `#![no_std]`) through the supply-chain approval workflow (§8) rather than maintaining custom volatile assembly. Every Oboro library crate retains `#![forbid(unsafe_code)]`, and `Redacted<T: Zeroize>` implements `Drop` by calling `self.inner.zeroize()`.
+RFC-0004 isolates the volatile writes in the dependency-free, `no_std` workspace crate `oboro-zeroize`. Its safe slice functions overwrite the owned allocation and impose a sequentially consistent compiler fence. The core, PCS, prover and verifier crates retain `#![forbid(unsafe_code)]`. The erasure guarantee covers the addressed memory. Registers, compiler-generated temporaries, swapped pages and copies held by callers have separate lifetimes.
 
 ### 4.2 Mandatory scrubbing inventory
 
 | Secret object | Scrub trigger | Host / device mechanism |
 | :--- | :--- | :--- |
-| `MaskLedger` `SlotRecord.mask` | **Eager** on `consume_once()` + on `Drop` | `slot.mask.zeroize()` immediately upon single-read consumption so consumed masks never linger in RAM |
-| `SteleUMask` `round_polys` & `PSC(Y)` mask rows | Immediately after `u_1` barrier absorption + on `Drop` | `Zeroizing<Vec<Ext12M31>>` |
-| `SaltedMerkleTree512` `salts` | On `Drop` (unopened salts never copied out) | `Zeroizing<Vec<[u8; 64]>>` |
-| `PrivateStepWitness` & `M_wit` activation buffers | Immediately on proof serialization or error abort | `Zeroizing<Vec<i16>>` / `Zeroizing<Vec<M31>>` |
-| `CertifiedModelArtifact` plaintext weights & coeff rows | On epoch rotation eviction or process shutdown | `Zeroizing<Vec<i8>>`, `Zeroizing<Vec<M31>>` |
+| `OsCsprng` key and buffered output | On rekey and drop, consumed bytes immediately after copying to the destination | Guarded OS-seeded state and volatile erasure |
+| `MaskLedger` slot | On successful consumption or ledger drop | Erase the stored scalar in its original allocation |
+| `SteleUMask` round polynomials and PSC mask rows | After the proof binds the coupled opening rows, or on early return | Drop the guarded buffers and overwrite their coefficients |
+| `SaltedMerkleTree512` leaf salts | On tree drop or failed construction | Overwrite the owned salt array |
+| `PrivateStepWitness` and router data | When the caller drops the witness | Overwrite owned activations and router fields. The proving entry point borrows the witness |
+| Prover-owned witness scratch | At last use, completion or early return | Guards overwrite private rows before releasing their buffers |
+| `CertifiedModelArtifact` weights, coefficient rows and codeword | When the owner drops the artifact | Overwrite each owned allocation, including registered masks |
 | GPU HBM witness scratch & pinned host staging buffers | Prior to freeing or returning buffer to allocator pool (`v1.0`) | `cudaMemsetAsync(ptr, 0, len, stream)` + `cudaStreamSynchronize` inside `oboro-cuda-sys` |
 
 ### 4.3 Process-level memory hygiene
@@ -322,7 +287,7 @@ Oboro currently ships with **zero external crates** in `Cargo.lock` (pure Rust `
 
 ### 8.1 Dependency admission policy
 
-1. **Production TCB allowlist (`oboro-core`, `oboro-pcs`, `oboro-verifier`)**: External crates are denied by default. Any proposed addition requires a written RFC justification, zero transitive dependencies (or audited RustCrypto/std-adjacent crates only), `MIT OR Apache-2.0` licensing, no build scripts (`build.rs`) or proc-macros unless explicitly audited, and exact version pinning in `Cargo.lock`. Pre-approved candidates for `v0.2` are strictly limited to `zeroize` (`1.8+`, zero transitive deps) and `getrandom` (`0.2+` / `0.3+`, OS CSPRNG bindings only).
+1. **Production TCB allowlist (`oboro-core`, `oboro-pcs`, `oboro-verifier`)**: External crates are denied by default. Any proposed addition requires a written RFC justification, zero transitive dependencies (or audited RustCrypto/std-adjacent crates only), `MIT OR Apache-2.0` licensing, no build scripts (`build.rs`) or proc-macros unless explicitly audited, and exact version pinning in `Cargo.lock`. RFC-0004 uses the internal `oboro-zeroize` crate and the Unix OS entropy device. A Windows entropy backend would require a separate implementation and approval for any external dependency.
 2. **Dev/test/fuzz isolation**: Property-testing (`proptest`), benchmarking (`criterion`), and fuzzing (`libfuzzer-sys`) crates reside exclusively in `[dev-dependencies]` or isolated workspace-excluded crates (`fuzz/`) and must never appear in release binary dependency graphs.
 3. **Offline & locked reproducibility**: Release builds and CI verification MUST pass `cargo build --workspace --locked --offline` once vendor cache is populated, guaranteeing deterministic builds with zero network access during compilation.
 4. **Automated supply-chain CI checks (`v0.2`)**: `deny.toml` enforces license allowlist (`MIT`, `Apache-2.0`, `Unicode-3.0`), `wildcards = "deny"`, `unknown-registry = "deny"`, `unknown-git = "deny"`, and RustSec vulnerability scanning via `cargo-audit` ([14-testing-strategy.md#7-layer-6-ci-gates-and-gpu-hardware-promotion-pipeline](./14-testing-strategy.md#7-layer-6-ci-gates-and-gpu-hardware-promotion-pipeline)).
@@ -341,6 +306,5 @@ In strict adherence to Oboro's epistemic boundary (`derived` vs `mechanized theo
 
 ## 10. Open questions
 
-- **OPEN QUESTION (Owner: @AbdelStark, Target: v0.2 / RFC-0004)**: Confirm whether `zeroize` (`1.8+`) and `getrandom` (`0.3+`) are approved as the sole two external TCB crates in `Cargo.lock`, or whether Oboro should instead maintain minimal internal `#![no_std]` wrapper crates (`oboro-zeroize`, `oboro-osrng`) with isolated `unsafe` blocks.
 - **OPEN QUESTION (Owner: @AbdelStark, Target: v1.0 / RFC-0012)**: For Tier B (`HardwareTpmHsm`) `EpochStore`, should `v1.0` prioritize Linux `/dev/tpmrm0` TPM 2.0 NV monotonic counters directly or standardize on a signed external lease daemon (Tier C) that itself delegates to Cloud HSM / TPM?
 - **OPEN QUESTION (Owner: @AbdelStark, Target: v1.0 / formal)**: Select Lean 4 vs EasyCrypt as the primary proof assistant for `FO-QROM-1` and `FO-QROM-2` so CI proof-checking infrastructure can be provisioned under `formal/`.

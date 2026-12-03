@@ -4,6 +4,7 @@
 
 pub mod error;
 pub mod field;
+pub mod secret;
 pub mod sha512;
 pub mod transcript;
 pub mod wire;
@@ -13,6 +14,9 @@ pub use field::{
     check_integer_span, Ext12M31, Ext16M31, ExtScalar, ExtensionField, GaussianW6, SpanError, CM31,
     HALF_M31, INV12_M31, INV3_M31, INV45_M31, INV5_M31, M31, M31_PRIME, QM31,
 };
+#[cfg(any(test, feature = "deterministic-test-rng"))]
+pub use secret::DeterministicTestRng;
+pub use secret::{sample_uniform_ext, sample_uniform_m31, EntropyError, EntropySource, OsCsprng};
 pub use sha512::{sha512, Sha512};
 pub use transcript::{
     ChallengePhase, QromWorldBBudget, Transcript512, TranscriptError, TranscriptStage,

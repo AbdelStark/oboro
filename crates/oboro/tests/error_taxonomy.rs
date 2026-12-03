@@ -52,6 +52,19 @@ fn prover_preserves_codes_and_typed_sources() {
     use oboro::cuda::CudaError;
     use oboro::{EpochError, ProverError};
 
+    let os_error = std::io::Error::from_raw_os_error(5);
+    let entropy = wrap::<ProverError, _>(oboro::core::secret::EntropyError::from(os_error));
+    assert_eq!(entropy.error_code(), "OBR-PRVR-001");
+    assert_eq!(entropy.cli_exit_code(), 4);
+    let os_source = entropy
+        .source()
+        .unwrap()
+        .source()
+        .unwrap()
+        .downcast_ref::<std::io::Error>()
+        .unwrap();
+    assert_eq!(os_source.raw_os_error(), Some(5));
+
     let cuda = || CudaError::Int32AccumulatorOverflow {
         k_len: 65_794,
         max_safe_k: 65_793,

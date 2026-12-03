@@ -8,4 +8,5 @@ repository.workspace = true
 description = "M31 stereographic Circle PCS, Policy 3 D/3 UDR schedule, odd-r_rand Circle tail guard, Q44 subtree-cap Merkle dedup, and MaskLedger"
 
 [dependencies]
+oboro-zeroize = { workspace = true }
 oboro-core = { workspace = true }

@@ -1,6 +1,8 @@
 //! Pure-Rust FIPS 180-4 `SHA-512` (`w_hash = 512`, `208`-bit BHT quantum collision security
 //! at `Q_RO = 2^100`).
 
+use oboro_zeroize::{zeroize_bytes, zeroize_with};
+
 const INITIAL_STATE: [u64; 8] = [
     0x6a09e667f3bcc908,
     0xbb67ae8584caa73b,
@@ -96,12 +98,25 @@ const K: [u64; 80] = [
 ];
 
 /// Streaming FIPS 180-4 `SHA-512` state.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Sha512 {
     state: [u64; 8],
     buf: [u8; 128],
     buf_len: usize,
     total_bytes: u128,
+}
+
+impl core::fmt::Debug for Sha512 {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Sha512").finish_non_exhaustive()
+    }
+}
+
+impl Drop for Sha512 {
+    fn drop(&mut self) {
+        zeroize_bytes(&mut self.buf);
+        zeroize_with(&mut self.state, 0);
+    }
 }
 
 impl Default for Sha512 {
@@ -131,16 +146,14 @@ impl Sha512 {
                 return;
             }
             self.buf[self.buf_len..128].copy_from_slice(&data[..need]);
-            let block = self.buf;
-            compress_block(&mut self.state, &block);
+            compress_block(&mut self.state, &self.buf);
             self.buf_len = 0;
             data = &data[need..];
         }
 
         while data.len() >= 128 {
-            let mut block = [0u8; 128];
-            block.copy_from_slice(&data[..128]);
-            compress_block(&mut self.state, &block);
+            let block = data[..128].try_into().expect("exact SHA-512 block");
+            compress_block(&mut self.state, block);
             data = &data[128..];
         }
 
@@ -151,27 +164,30 @@ impl Sha512 {
     }
 
     pub fn finalize(mut self) -> [u8; 64] {
+        let mut out = [0; 64];
+        self.finalize_into(&mut out);
+        out
+    }
+
+    /// Finalize secret input in the caller's guarded storage.
+    pub(crate) fn finalize_into(&mut self, out: &mut [u8; 64]) {
         let bit_len = self.total_bytes.wrapping_mul(8);
         self.buf[self.buf_len] = 0x80;
         self.buf_len += 1;
 
         if self.buf_len > 112 {
             self.buf[self.buf_len..128].fill(0);
-            let block = self.buf;
-            compress_block(&mut self.state, &block);
+            compress_block(&mut self.state, &self.buf);
             self.buf_len = 0;
         }
 
         self.buf[self.buf_len..112].fill(0);
         self.buf[112..128].copy_from_slice(&bit_len.to_be_bytes());
-        let block = self.buf;
-        compress_block(&mut self.state, &block);
+        compress_block(&mut self.state, &self.buf);
 
-        let mut out = [0u8; 64];
         for (i, word) in self.state.iter().enumerate() {
             out[i * 8..(i + 1) * 8].copy_from_slice(&word.to_be_bytes());
         }
-        out
     }
 }
 
@@ -185,9 +201,11 @@ pub fn sha512(data: &[u8]) -> [u8; 64] {
 fn compress_block(state: &mut [u64; 8], block: &[u8; 128]) {
     let mut w = [0u64; 80];
     for (i, slot) in w.iter_mut().take(16).enumerate() {
-        let mut raw = [0u8; 8];
-        raw.copy_from_slice(&block[i * 8..(i + 1) * 8]);
-        *slot = u64::from_be_bytes(raw);
+        *slot = u64::from_be_bytes(
+            block[i * 8..(i + 1) * 8]
+                .try_into()
+                .expect("one SHA-512 word"),
+        );
     }
     for i in 16..80 {
         let s0 = w[i - 15].rotate_right(1) ^ w[i - 15].rotate_right(8) ^ (w[i - 15] >> 7);
@@ -222,6 +240,8 @@ fn compress_block(state: &mut [u64; 8], block: &[u8; 128]) {
         a = temp1.wrapping_add(temp2);
     }
 
+    // The expanded schedule includes the original secret block words.
+    zeroize_with(&mut w, 0);
     state[0] = state[0].wrapping_add(a);
     state[1] = state[1].wrapping_add(b);
     state[2] = state[2].wrapping_add(c);
