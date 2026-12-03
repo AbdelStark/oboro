@@ -16,9 +16,9 @@ In `RmsNorm` (`crates/oboro-ir`), proving exact integer reciprocal-root scaling 
    - Baseline `OUT_RADIX = 12` over-splits `J`, `g`, and `Z` limbs.
    - Raising the output limb width to `OUT_RADIX = 13` keeps maximum carry `carry_max = 24,574 < 32,768` (`Width::unsigned(15)`) and worst-case remainder identity `Z_k def_bound = 469,778,431 <= 1,073,741,823 = HALF_M31` (`0` modular wraps), saving `532,480` committed cells/token and `798,720` lookups/token across `32` layers.
    - `OUT_RADIX = 14` is constructively refuted: `carry_max = 34,815 > 32,767` overflows `15`-bit carry tables, and `Z_k = 1,644,185,599 > 1,073,741,823 = HALF_M31` permits a probability-`1` modular wraparound forgery.
-2. `+256` `E5-03` carry bias (`49,152 / 49,152` mantissa completeness): Adding the `+256` signed carry offset (`two56_mz_kz` on `c_gl, c_gh`) eliminates all `591` boundary carry-wrap failures (`401` on `gh` + `190` on `gl`), passing `49,152 / 49,152` (`100%`) exhaustive `rsqrt_q` mantissa checks with `0` wraps.
+2. `+256` `E5-03` carry bias (`49,152 / 49,152` mantissa completeness): Adding the `+256` signed carry offset (`two56_mz_kz` on `c_gl, c_gh`) eliminates failures on 591 (mantissa, chain) pairs (401 on `gh` and 190 on `gl`, covering 401 distinct mantissas), passing `49,152 / 49,152` (`100%`) exhaustive `rsqrt_q` mantissa checks with `0` wraps.
 3. `X2 == out_hi` reuse (`-262,144` cells/tok), virtual `twos = X2 + 256 * sigmaX`, and `423 -> 0` `Compose`s:
-   - Aliasing `RmsNorm` high input byte `X2` directly to the carried residual's `out_hi` limb saves `262,144` committed cells/token.
+   - Aliasing the signed `RmsNorm` high input byte `X2` directly to the carried residual's eight-bit `out_hi` limb in the 16+8 layout saves `262,144` committed cells/token.
    - Defining `twos = X2 + 256 * sigmaX` virtually avoids committing `twos` (whereas the narrower formula `X2 + 128 * sigmaX` is constructively refuted at $X_2 = 0, X_0 > 0$).
    - Expressing all `423` intermediate `Compose` columns across the `32`-layer graph as virtual linear combinations reduces whole-model materialized `Compose` count from `423` to `0`.
 
@@ -32,6 +32,8 @@ In `RmsNorm` (`crates/oboro-ir`), proving exact integer reciprocal-root scaling 
 
 1. Llama 3.1 8B exact dyadic FFN (`14,336 = 8,192 + 4,096 + 2,048`, separated profile): Decomposing $d_{\text{ff}} = 7 \times 2^{11} = 2^{13} + 2^{12} + 2^{11}$ into three exact power-of-2 slabs instead of zero-padding to $16{,}384$ removes `12.50%` (`1/8`) FFN padding and drops single-pass `Regime M-Cached` weight reads from `8,858,370,048` to `8,053,063,680` (`1.100x` below the pow2-padded `1.000x` floor).
 2. Llama 4 Maverick exact dyadic residual (`5,120 = 4,096 + 1,024`): Decomposing $d = 5 \times 2^{10} = 2^{12} + 2^{10}$ into two dyadic slabs eliminates `37.50%` padding to $2^{13} = 8{,}192$ while Maverick's dense $f = 16{,}384 = 2^{14}$ and expert $f_e = 8{,}192 = 2^{13}$ are already exact powers of two.
+
+The public numerical reference covers the checked reciprocal-root mantissa, two residual packings, group conversion, imported nonlinear tables and the 226-source dyadic 8B layout. Full-model proof admission additionally requires authenticated tables, weight slabs, sumcheck inputs and masked terminal openings. [Executable public operators](../rfcs/RFC-0008-exact-cqis-waterfalls-and-bdt-gkr.md#executable-public-exact-cqis-operators)
 
 | Nonlinear / Lookup Escape | Mechanism | Verified Per-Token / Whole-Model Saving | Mandatory Soundness Guard |
 |---|---|---|---|

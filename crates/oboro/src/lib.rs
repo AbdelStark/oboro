@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 mod error;
+pub mod public_cqis;
 pub mod public_kv;
 pub mod public_lookups;
 pub use error::{OboroError, PcsError};
