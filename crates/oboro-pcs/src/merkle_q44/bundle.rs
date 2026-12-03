@@ -239,8 +239,7 @@ impl SaltedMerkleTree512 {
                 reason: "frontier bitmap exceeds the proof byte limit",
             });
         }
-        let mut opened_columns = Vec::with_capacity(plan.indices.len());
-        let mut leaf_salts = Vec::with_capacity(plan.indices.len());
+        // Validate every requested column before copying any salt out of the tree.
         for &idx in plan.indices() {
             let column = &columns[idx];
             check_column_rows(column, self.active_rows)?;
@@ -250,8 +249,6 @@ impl SaltedMerkleTree512 {
             {
                 return Err(MerkleError::RootMismatch);
             }
-            opened_columns.push(column.clone());
-            leaf_salts.push(*salt);
         }
         let mut dedup_siblings = Vec::with_capacity(plan.sibling_count());
         for (height, level) in plan.levels.iter().enumerate() {
@@ -273,8 +270,12 @@ impl SaltedMerkleTree512 {
             frontier_bitmap,
             frontier_root_count: plan.frontier_root_count(),
             dedup_siblings,
-            leaf_salts,
-            opened_columns,
+            leaf_salts: plan.indices().iter().map(|&idx| self.salts[idx]).collect(),
+            opened_columns: plan
+                .indices()
+                .iter()
+                .map(|&idx| columns[idx].clone())
+                .collect(),
         })
     }
 
