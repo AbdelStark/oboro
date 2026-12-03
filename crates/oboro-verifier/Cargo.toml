@@ -10,5 +10,3 @@ description = "Lightweight zero-weight-access Oboro (.obp / .obm) cryptographic 
 [dependencies]
 oboro-core = { workspace = true }
 oboro-pcs = { workspace = true }
-oboro-ir = { workspace = true }
-oboro-moe = { workspace = true }

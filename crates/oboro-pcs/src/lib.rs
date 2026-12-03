@@ -8,6 +8,7 @@ pub mod mask_ledger;
 pub mod merkle_q44;
 pub mod odd_tail;
 pub mod udr;
+pub mod wire;
 
 pub use circle::{
     eval_circle_coeff_row, eval_circle_tensor_basis, CircleError, CirclePoint,

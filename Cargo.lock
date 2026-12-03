@@ -38,7 +38,6 @@ name = "oboro-ir"
 version = "0.1.0"
 dependencies = [
  "oboro-core",
- "oboro-pcs",
 ]
 
 [[package]]
@@ -46,8 +45,6 @@ name = "oboro-moe"
 version = "0.1.0"
 dependencies = [
  "oboro-core",
- "oboro-ir",
- "oboro-pcs",
 ]
 
 [[package]]
@@ -66,7 +63,6 @@ dependencies = [
  "oboro-ir",
  "oboro-moe",
  "oboro-pcs",
- "oboro-verifier",
 ]
 
 [[package]]
@@ -74,7 +70,5 @@ name = "oboro-verifier"
 version = "0.1.0"
 dependencies = [
  "oboro-core",
- "oboro-ir",
- "oboro-moe",
  "oboro-pcs",
 ]

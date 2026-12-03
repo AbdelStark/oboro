@@ -158,7 +158,7 @@ impl Transcript512 {
         out
     }
 
-    /// Enforces `accounting.rs C4`: `grind_bits == 0` on `{Sumcheck, Rlc, Sz, Mask}` and
+    /// Enforces the C4 rule: `grind_bits == 0` on `{Sumcheck, Rlc, Sz, Mask}` and
     /// `NC-0630` on `PcsOpening`.
     pub fn validate_phase(
         &self,

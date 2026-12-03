@@ -25,6 +25,11 @@ jobs:
           components: rustfmt, clippy
       - name: Check formatting
         run: cargo fmt --all -- --check
+      - name: Check workspace dependency boundaries
+        run: |
+          python3 scripts/check-workspace-dag.py
+          RUSTFLAGS="-D warnings -D unused-crate-dependencies" cargo check --locked --offline --workspace --lib
+          cargo check --locked --offline -p oboro --no-default-features --features verifier-only
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Run workspace unit and negative-control tests

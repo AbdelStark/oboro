@@ -13,4 +13,3 @@ oboro-pcs = { workspace = true }
 oboro-ir = { workspace = true }
 oboro-moe = { workspace = true }
 oboro-cuda = { workspace = true }
-oboro-verifier = { workspace = true }

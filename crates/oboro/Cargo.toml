@@ -7,11 +7,20 @@ license.workspace = true
 repository.workspace = true
 description = "Unified public SDK facade for Oboro (朧): Single-pass 2^-128 PQ-QROM zero-knowledge inference prover"
 
+[features]
+default = ["proving"]
+proving = ["dep:oboro-prover", "dep:oboro-cuda"]
+verifier-only = []
+
+[[test]]
+name = "prove_and_verify"
+required-features = ["proving"]
+
 [dependencies]
 oboro-core = { workspace = true }
 oboro-pcs = { workspace = true }
 oboro-ir = { workspace = true }
 oboro-moe = { workspace = true }
-oboro-cuda = { workspace = true }
-oboro-prover = { workspace = true }
+oboro-cuda = { workspace = true, optional = true }
+oboro-prover = { workspace = true, optional = true }
 oboro-verifier = { workspace = true }
