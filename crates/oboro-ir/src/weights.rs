@@ -11,7 +11,7 @@ mod llama3;
 
 pub const UNIFORM_M0_BITS: u8 = 18;
 const COLS: usize = 1 << UNIFORM_M0_BITS;
-const MAX_VARS: u8 = 30;
+pub(crate) const MAX_VARS: u8 = 30;
 
 fn invalid(reason: &'static str) -> IrError {
     IrError::InvalidWeightGeometry { reason }

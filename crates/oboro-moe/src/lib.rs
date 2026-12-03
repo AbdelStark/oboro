@@ -12,6 +12,7 @@ pub mod public_lookup;
 pub mod pushforward;
 pub mod router;
 pub mod shout;
+pub mod subvocab_argmax;
 pub mod vocab_logup;
 pub mod vocab_lookup;
 pub mod vocab_shout;
@@ -36,6 +37,10 @@ pub use router::{
     CheckedRouterGate, MoeError, RouterSigmoidTable, NUM_MAVERICK_EXPERTS, ROUTER_TIE_MAX,
 };
 pub use shout::ShoutD2Witness;
+pub use subvocab_argmax::{
+    verify_subvocab_argmax_tournament, PublicSubVocabArgmax, SubVocabArgmaxClaim,
+    SubVocabArgmaxFold,
+};
 pub use vocab_logup::{check_public_vocab_logup, public_vocab_multiplicities};
 pub use vocab_lookup::PublicVocabularyLookup;
 pub use vocab_shout::VocabShoutD3Witness;

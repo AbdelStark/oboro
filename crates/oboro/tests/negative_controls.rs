@@ -892,3 +892,37 @@ fn maverick_shout_preserves_final_token_block_and_rejects_first_padded_id() {
     assert_eq!(err, MoeError::TokenOutOfVocabulary);
     assert_eq!(err.code(), ErrorCode::MOE_015);
 }
+
+#[test]
+fn selected_head_tournament_rejects_a_later_tied_chunk_and_an_oov_loser() {
+    use oboro::moe::{verify_subvocab_argmax_tournament, SubVocabArgmaxClaim, Vocabulary};
+
+    for (model, count, last_chunk_size) in [
+        (Vocabulary::Llama3_8B, 2usize, 62_720u16),
+        (Vocabulary::Maverick, 4, 5_440),
+    ] {
+        let last = count - 1;
+        let mut chunks: Vec<_> = (0..count)
+            .map(|index| SubVocabArgmaxClaim {
+                chunk_idx: index as u8,
+                local_argmax_idx: 11,
+                local_max_logit: i16::MIN,
+            })
+            .collect();
+        chunks[0].local_max_logit = i16::MAX;
+        chunks[last].local_max_logit = i16::MAX;
+        verify_subvocab_argmax_tournament(model.size(), &chunks, 11, i16::MAX).unwrap();
+        let later_id = ((last as u32) << 16) + 11;
+        assert_eq!(
+            verify_subvocab_argmax_tournament(model.size(), &chunks, later_id, i16::MAX),
+            Err(MoeError::InvalidSubVocabArgmax)
+        );
+
+        chunks[last].local_max_logit = i16::MIN;
+        chunks[last].local_argmax_idx = last_chunk_size;
+        assert_eq!(
+            verify_subvocab_argmax_tournament(model.size(), &chunks, 11, i16::MAX),
+            Err(MoeError::TokenOutOfVocabulary)
+        );
+    }
+}

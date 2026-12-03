@@ -44,6 +44,8 @@ pub enum MoeError {
     InvalidVocabSelector,
     TokenOutOfVocabulary,
     VocabLookupPole,
+    /// A public sub-vocabulary argmax has invalid score coverage, claims, or selectors.
+    InvalidSubVocabArgmax,
     /// `NC-MoE-1`: Skipping untouched expert Merkle roots in `MoE-Private-ZK` leaks `|S_touch|` (`TV = 1`).
     SparseTreeLeakInPrivateZk {
         committed_trees: usize,
@@ -85,6 +87,7 @@ impl fmt::Display for MoeError {
             Self::InvalidVocabSelector => f.write_str("vocabulary selectors disagree with the expected token"),
             Self::TokenOutOfVocabulary => f.write_str("token outside the model vocabulary"),
             Self::VocabLookupPole => f.write_str("lookup challenge collided with a low-16 vocabulary ID"),
+            Self::InvalidSubVocabArgmax => f.write_str("invalid sub-vocabulary argmax tournament"),
             Self::InvalidShoutSelector => f.write_str("Shout selector disagrees with the expected one-hot expert index"),
             Self::InvalidExpertRoots => f.write_str("routed expert commitments disagree with the registered projection or privacy mode"),
             Self::InvalidRouterDomain => f.write_str("router logit outside the signed 15-bit domain"),
@@ -135,6 +138,7 @@ impl OboroErrorCode for MoeError {
             Self::InvalidVocabSelector => ErrorCode::MOE_014,
             Self::TokenOutOfVocabulary => ErrorCode::MOE_015,
             Self::VocabLookupPole => ErrorCode::MOE_016,
+            Self::InvalidSubVocabArgmax => ErrorCode::MOE_017,
             Self::InvalidRouterDomain => ErrorCode::MOE_009,
             Self::InvalidRouterScale => ErrorCode::MOE_010,
             Self::SparseTreeLeakInPrivateZk { .. } => ErrorCode::MOE_002,
