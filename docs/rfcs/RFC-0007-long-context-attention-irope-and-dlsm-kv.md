@@ -119,15 +119,29 @@ The NoPE temperature bucket advances at position 8,191, one token before the fir
 
 ### 6. Rectangular `(T_new x T_tot)` `DLSM-KV` Prefix-Trie Cluster-DFS Rollover (`<= 12.345 GiB/GPU`, `NC-0124`)
 
-Oboro eliminates `O(T_tot^2)` per-token context recomputation via an authenticated Dyadic Log-Structured Merge KV cache (`DLSM-KV`):
+#### Absolute rectangular geometry
 
-1. **Dyadic buddy carry-merge and ZK epoch rollover**: Power-of-2 aligned KV intervals satisfying `(off & (2 * blk_len - 1)) == 0` merge algebraically (`32.00x` KV commitment row cut across `64` turns). Cross-epoch handoff enforces `(1 - w_kv) * D + w_kv * (S_e - S_{e+1}) == 0` (`|K| >= 4`) for unbounded-turn sessions and `fork_from_checkpoint` tree branching (`11.74x` cut at `512` turns).
-2. **2-level Radix-Trie Cluster-DFS (`TV = 0` fixed-fanout padding)**: Shared system prompts `[0, t_sys)` and user suffixes `[t_sys, t_sys + t_suf)` traverse in Cluster-DFS order, evaluating concatenated causal masks in `O(log N)` field operations (`eval_prefix_trie_causal_mask_mle`) with fixed-fanout cluster padding (`TV = 0`). On 64-tenant dense workloads this cuts host KV replay `2.74x–3.65x` (`338.23 GB -> 92.61 GB` `cfg_a` / `112.74 GB` `cfg_b`).
-3. **Rectangular `(T_new x T_tot)` incremental decode and HBM ceiling**:
-   - Decoding `T_new = 1` at `T_tot = 131,072` instantiates only rectangular query-by-cache tiles (`sd_rect = 22 <= 30`, `131,072x` domain cut at `128K`; `1,048,576x` at `1M`).
-   - On Maverick incremental decode, the `36` `iRoPE` layers attend only to `<= 8,192` KV entries in the active chunk while the `12` `NoPE` layers attend globally to `T_tot`, cutting KV-attention work `3.37x` at `128K` (`441,506x` vs whole-window recompute) and `3.91x` at `1M` (`4,098,251x` vs whole-window recompute).
-   - Evicting `M_0^{reg}` L0 codewords to host storage and streaming `DLSM-KV` tiles bounds active GPU residency to `<= 12.345 GiB/GPU` (`13,255,223,450 B <= 29.80 GiB` `<= 40%` HBM cap on `80 GB` GPUs, `B_grp = 1` with `+0.3125 GiB` async double buffer).
-4. **Absolute `1,024`-key block alignment (`NC-0124`)**: Every full KV summary block MUST start on an absolute key index `b_abs * 1,024` (`start % 1,024 == 0`), never relative to `T_ctx`, preventing shifted `block/total` partial-sum boundaries when `T_ctx % 1,024 != 0`.
+`RectangularAttentionPlan::new(model, layer, T_ctx, T_new)` schedules only the new queries `[T_ctx, T_ctx + T_new)`. `T_new` is positive, `T_tot = T_ctx + T_new` is at most 1,048,576, and `T_ctx` must align to an absolute 1,024-key boundary. Thus `T_ctx = 1,500` fails `NC-0124`. A final partial tile includes only its real rows. For absolute query `i`, global layers read `[0, i + 1)` and local Maverick layers read `[8192 * floor(i/8192), i + 1)`.
+
+The full rectangle has `ceil(log2(H_q)) + ceil(log2(T_new)) + ceil(log2(T_tot))` score variables. For one query and exactly 131,072 keys this gives 22 on 8B and 23 on Maverick. That mathematical shape would require an unaligned prior length of 131,071. An admissible example with `T_ctx = 130,048` and `T_new = 1` has 130,049 real keys padded to 131,072 and the same variable counts. The 1,024-row tile partition bounds each physical score tile at 25 variables on 8B or 26 on Maverick, even for turns whose full rectangle exceeds 30.
+
+For the last query of a complete 128K or 1M window, the 36 local Maverick layers each read 8,192 keys and the 12 global layers each read `T_tot`. Relative to 48 global layers, the key-count reductions are 3.37× and 3.91×. The projected `12.345 GiB/GPU` residency with cached model codewords on the host is an analytical budget. The CPU planner measures geometry.
+
+#### Clear checkpoints and statement binding
+
+`PublicKvCheckpoint` retains the actual signed `i16` K and V rows of one registered source, with 1 to 1,024 lanes per row. An append starts at the current absolute end. Each complete 1,024-key page contributes to an ordered dyadic frontier. A merge requires left and right intervals of equal power-of-two length and epoch, with `right.start = left.start + len` and `left.start % (2 * len) = 0`. The content root also covers an unfinished page. Its SHA-512 framing includes the source ID, lane geometry and ordered contents. A distinct lineage root binds the content root, session, edge, epoch, transition kind and predecessor. Independent append histories can thus share the same content root.
+
+An append or fork checks the expected parent root. A fork shares immutable rows with its parent and takes a distinct child edge ID. An identity rollover checks the next epoch and compares every resupplied K and V cell with retained data. The 64- and 512-turn checks exercise real page carries and branch isolation. The design estimates of 32.00× and 11.74× fewer KV commitment rows apply to their modeled workloads. Applications authorize the registered tensor layout, allocate edge IDs and track the current acceptable lineage head.
+
+For a public append, `oboro::public_kv::bind_public_kv_append` takes the independently authorized Section 0, registered source ID and actual system, previous and next checkpoints. For a continuation it checks the system prefix against the previous contents. Fresh prefill requires an empty genesis checkpoint, zero edge ID and zero wire previous root. The new checkpoint still binds its actual genesis predecessor, and any supplied system prefix must match the new contents. An unused system prefix takes a zero wire digest. The helper checks lengths, session, edge, epoch and the next lineage root, then binds the canonical statement, source ID and three wire roots to `Transcript512` before challenges. It covers a single `P-Pub` request under either Exact-CQIS profile with `ZK_TV0` clear.
+
+The confidential handoff target checks `(1 - w_kv) D + w_kv (S_e - S_{e+1}) = 0` over a field with at least four elements. Here `D` is the projected difference of retained KV rows and `S_e`, `S_{e+1}` are their mask contributions in the two epochs. Verification requires an authorized retention map and both commitments fixed before the fresh challenge, authenticated coupled openings at shared coordinates under both roots, and single-use masks across forks. The clear checkpoint operations establish public content equality. Confidential inference verification and its soundness and hiding arguments remain open.
+
+#### Prefix-trie masks and physical traversal
+
+For one branch, query `q` is relative to the suffix and key `k` indexes `[0, t_sys) || [t_sys, t_sys + t_suf)` in absolute branch order. The Boolean mask is `q < t_suf && k <= t_sys + q`. This predicate covers the whole branch suffix. An incremental subwindow must first place its queries at their correct suffix-relative indices. Both points use least-significant-bit-first coordinates. The public schedule fixes each padded width independently, up to 20 bits, with enough entries for its real axis. A single-entry axis can use zero bits. A nonempty branch with an empty suffix has an all-zero mask. Invalid lengths, zero fanout and undersized point widths return an error. The evaluator accumulates the joint multilinear basis weights from low to high bits, tracking the borrow of `t_suf - 1 - q` and the signed carry of `t_sys + q - k`. This uses constant working space and logarithmically many field operations.
+
+`PublicPrefixBatch` fixes the system-slot count, child fanout and both token capacities. It orders systems by content root and children by unique edge ID, then emits each system followed by all its child slots, including padding. For `G` system slots and fanout `F` this yields `G * (1 + F)` local 240-byte records. The scheduler digest covers the capacities and complete ordered visit stream. The records expose occupancy, roots, edge IDs and lengths. With the same fanout and padded axes, `(t_sys, t_suf) = (1, 2)` and `(2, 1)` give different clear mask values at `(q, k) = (1, 2)`. A private implementation must hide the split and occupancy over the full transcript, including query-dependent openings. The projected 64-tenant workloads give `2.74×–3.65×` replay reductions with 92.61 GB of host replay in `cfg_a` and 112.74 GB in `cfg_b`.
 
 ### 7. Normative Rust Interfaces (`crates/oboro-moe`, `crates/oboro-ir`)
 
@@ -135,7 +149,7 @@ Extends `v0.1.0` items (`oboro_moe::{MaverickTilePlan, plan_maverick_attention_t
 
 ```rust
 // crates/oboro-moe/src/attention.rs (v0.3 target)
-use oboro_core::{Ext12M31, Transcript512};
+use oboro_core::{Ext12M31, ExtensionField, Transcript512};
 use crate::router::MoeError;
 
 pub const ROPE_Q14_SHARP_L1_MAX: i64 = 23_171;
@@ -158,7 +172,7 @@ pub struct AttentionTileCoord {
     pub q_block: usize, // query block index (`c_q`)
     pub k_block: usize, // key block index (`c_k <= c_q`, absolute `1,024`-aligned)
     pub is_diagonal: bool,
-    pub sd_tile_vars: u8,  // `25` (8B) or `26` (Maverick) or `22` (rectangular decode)
+    pub sd_tile_vars: u8,  // at most 25 (8B) or 26 (Maverick), including rectangular tiles
     pub obd_tile_vars: u8, // `22 <= 30`
 }
 
@@ -175,7 +189,7 @@ pub struct PrefixTrieClusterHeader {
     pub trie_edge_id: [u8; 32],
     pub t_sys: usize,
     pub t_suf: usize,
-    pub fixed_fanout: u16, // public constant fanout padding for `TV = 0`
+    pub fixed_fanout: u16, // public child-slot count for a fixed traversal shape
     pub kv_sys_root: [u8; 64],
     pub kv_prev_root: [u8; 64],
     pub kv_next_root: [u8; 64],
@@ -192,12 +206,12 @@ pub fn fold_pv_value_limbs_rlc(
     v_limbs: &[Vec<Ext12M31>; PV_LIMB_COUNT_4BIT],
 ) -> Result<(Ext12M31, Ext12M31, Vec<Ext12M31>), MoeError>;
 
-/// Evaluates concatenated Radix-Trie Cluster-DFS causal mask MLE in `O(log N)` ops (`TV = 0`).
-pub fn eval_prefix_trie_causal_mask_mle(
+/// Evaluates the checked public mask for one branch in O(log N) field operations.
+pub fn eval_prefix_trie_causal_mask_mle<F: ExtensionField>(
     header: &PrefixTrieClusterHeader,
-    r_q: &[Ext12M31],
-    r_k: &[Ext12M31],
-) -> Ext12M31;
+    r_q: &[F],
+    r_k: &[F],
+) -> Result<F, MoeError>;
 
 /// Validates dyadic buddy merge `(off & (2 * blk_len - 1)) == 0` and `NC-0124` alignment.
 pub fn validate_dlsm_kv_merge(

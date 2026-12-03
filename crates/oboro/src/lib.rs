@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 mod error;
+pub mod public_kv;
 pub use error::{OboroError, PcsError};
 pub use oboro_core::observability::{
     AuditEvent, EpochBackend, ObservabilitySink, ProverMetricsSnapshot, ProverStage,

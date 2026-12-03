@@ -55,6 +55,8 @@ pub enum MoeError {
     RopeRootMismatch,
     InvalidNopeScale,
     UnsupportedRopeProfile,
+    InvalidKvGeometry,
+    KvLineageMismatch,
     /// `NC-MoE-1`: Skipping untouched expert Merkle roots in `MoE-Private-ZK` leaks `|S_touch|` (`TV = 1`).
     SparseTreeLeakInPrivateZk {
         committed_trees: usize,
@@ -103,6 +105,8 @@ impl fmt::Display for MoeError {
             Self::RopeOutputOutOfRange => f.write_str("rotated lane outside the signed 16-bit range"),
             Self::RopeRootMismatch => f.write_str("rotary table disagrees with the expected statement"),
             Self::UnsupportedRopeProfile => f.write_str("Q14 rotation requires an exact CQIS arithmetic profile"),
+            Self::InvalidKvGeometry => f.write_str("invalid KV or prefix-trie geometry"),
+            Self::KvLineageMismatch => f.write_str("KV checkpoint lineage does not match the authorized source"),
             Self::InvalidNopeScale => f.write_str("invalid NoPE query-scale schedule"),
             Self::InvalidPvClaim => f.write_str("attention probability or projection claim mismatch"),
             Self::InvalidSubVocabArgmax => f.write_str("invalid sub-vocabulary argmax tournament"),
@@ -166,6 +170,8 @@ impl OboroErrorCode for MoeError {
             Self::RopeRootMismatch => ErrorCode::MOE_024,
             Self::InvalidNopeScale => ErrorCode::MOE_025,
             Self::UnsupportedRopeProfile => ErrorCode::MOE_026,
+            Self::InvalidKvGeometry => ErrorCode::MOE_027,
+            Self::KvLineageMismatch => ErrorCode::MOE_028,
             Self::InvalidRouterDomain => ErrorCode::MOE_009,
             Self::InvalidRouterScale => ErrorCode::MOE_010,
             Self::SparseTreeLeakInPrivateZk { .. } => ErrorCode::MOE_002,

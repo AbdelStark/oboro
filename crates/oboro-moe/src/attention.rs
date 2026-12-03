@@ -1,11 +1,19 @@
 //! Public CPU attention geometry and exact head-axis contractions.
 
+pub mod cluster_dfs;
+pub mod dlsm;
+pub mod prefix_trie;
 pub mod pv;
+pub mod rectangular;
 pub mod rope;
 pub mod rope_table;
 mod tiles;
 
+pub use cluster_dfs::{ClusterVisit, PublicPrefixBatch};
+pub use dlsm::{validate_dlsm_kv_merge, DlsmKvBlockDescriptor, PublicKvCheckpoint};
+pub use prefix_trie::{eval_prefix_trie_causal_mask_mle, PrefixTrieClusterHeader};
 pub use pv::{fold_pv_value_limbs_rlc, PublicPvTile, PV_LIMB_COUNT_4BIT};
+pub use rectangular::{rectangular_score_vars, RectangularAttentionPlan, RectangularAttentionTile};
 pub use rope::{
     validate_rope_q14_table, RopeLanePlan, RopePairLayout, ROPE_Q14_MAX_PRODUCT_SPAN,
     ROPE_Q14_ROUND_BIAS, ROPE_Q14_SHARP_L1_MAX,
