@@ -19,6 +19,8 @@ pub const fn fold_u64_4prod(x: u64) -> u64 {
 }
 
 /// 96-bit carry-chain accumulator `(lo_mid: u64, hi: u32)` mirroring PTX `IADD3 + 2x IADD3.X`.
+/// The limbs retain the exact integer sum until it exceeds 96 bits. At that
+/// boundary the accumulator keeps a smaller representative of the same M31 residue.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Acc96 {
     pub lo_mid: u64,
@@ -30,11 +32,23 @@ impl Acc96 {
         Self { lo_mid: 0, hi: 0 }
     }
 
+    /// Add to the exact register pair while the result fits in 96 bits.
+    /// On a carry out of that pair, retain an equivalent M31 representative.
     #[inline]
     pub fn accumulate_u64(&mut self, term: u64) {
         let (sum, carry) = self.lo_mid.overflowing_add(term);
         self.lo_mid = sum;
-        self.hi = self.hi.wrapping_add(u32::from(carry));
+        if carry {
+            if let Some(hi) = self.hi.checked_add(1) {
+                self.hi = hi;
+            } else {
+                // The exact sum is 2^96 + sum. Since 2^31 == 1 mod p,
+                // the outgoing carry contributes 2^3, and the folded low
+                // word is at most 2p + 3, leaving room for that contribution.
+                self.hi = 0;
+                self.lo_mid = fold_u64_4prod(sum) + 8;
+            }
+        }
     }
 
     /// Once-per-thread Mersenne reduction along 32-bit PTX words `(l, m, h)`:

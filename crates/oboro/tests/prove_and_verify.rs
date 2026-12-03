@@ -498,7 +498,7 @@ fn custom_policy_rejects_disabled_tv0_or_an_invalid_security_floor() {
 
 #[test]
 #[cfg(feature = "insecure-test-policy")]
-fn reduced_query_fixture_requires_explicit_policy_and_authenticates_the_proof() {
+fn nc13_reduced_query_fixture_requires_explicit_policy_and_authenticates_the_proof() {
     use oboro::pcs::MerkleError;
     use oboro::prover::prove_public_fixture_reduced_queries_for_testing;
     use oboro::{Ext12M31, ObpProof};
@@ -506,6 +506,10 @@ fn reduced_query_fixture_requires_explicit_policy_and_authenticates_the_proof() 
     let (model, stmt, witness) = fixture(6);
     let proof = prove_public_fixture_reduced_queries_for_testing(&model, &stmt, &witness).unwrap();
     let policy = VerifyPolicy::insecure_reduced_queries_for_testing();
+    let confidential =
+        verify_obp_bytes_with_policy(&stmt, &proof, &VerifyPolicy::strict_v1()).unwrap_err();
+    assert_eq!(confidential.code(), ErrorCode::VRFY_013);
+    assert_eq!(confidential, VerifyError::ConfidentialProfileUnavailable);
     assert_eq!(
         verify_public_fixture_obp_bytes(&stmt, &proof)
             .unwrap_err()

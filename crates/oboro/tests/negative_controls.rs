@@ -3,6 +3,12 @@
 //! Every reduction and protocol guard is paired with an explicit adversarial forgery attempt
 //! that MUST fail deterministically (`AGENTS.md` §5).
 
+#[path = "support/public_decoder_limits.rs"]
+mod public_decoder_limits;
+#[cfg(feature = "proving")]
+#[path = "support/public_hardware_bounds.rs"]
+mod public_hardware_bounds;
+
 use oboro::ir::{
     digit_rlc::verify_narrow_digit_pair, validate_rmsnorm_out_radix, verify_causal_attained_max,
     BSyncBatchTranscript, IrError, JointClaimBatch,
@@ -806,30 +812,135 @@ fn sectioned_transcript_binds_the_relation_and_anchor_with_normalized_length() {
 }
 
 #[test]
+fn nc10_zero_pow_and_world_b_numerator_limits() {
+    use oboro::core::TranscriptError;
+    use oboro::{ChallengePhase, ErrorCode, OboroErrorCode, QromWorldBBudget, VerifyError};
+
+    let mut tr = test_transcript(b"nc10-zero-pow", RegimeFlags::ZK_TV0);
+    tr.absorb_phase1_root(b"wit_root", &[1; 64]).unwrap();
+    tr.begin_lookup_phase(&[2; 64], 0).unwrap();
+    tr.begin_claim_batch(1).unwrap();
+    tr.absorb_virtual_claim(b"y", Ext12M31::ONE).unwrap();
+    tr.squeeze_batch_rlc_challenge::<Ext12M31>(b"batch")
+        .unwrap();
+    for phase in [
+        ChallengePhase::Sumcheck,
+        ChallengePhase::Rlc,
+        ChallengePhase::Sz,
+        ChallengePhase::Mask,
+    ] {
+        let err = tr.squeeze_ext12_with_grind(phase, b"r", 20).unwrap_err();
+        assert_eq!(err.code(), ErrorCode::TRAN_001);
+        assert_eq!(
+            err,
+            TranscriptError::GrindForbiddenOnAlgebraicRound {
+                phase,
+                grind_bits: 20
+            }
+        );
+        tr.squeeze_ext12_with_grind(phase, b"r", 0).unwrap();
+    }
+
+    assert!(
+        QromWorldBBudget::evaluate_zero_pow(520_191)
+            .unwrap()
+            .security_bits
+            >= 128.0
+    );
+    let (mut stmt, proof) = checked_in_public_demo();
+    stmt.world_b_numerator = 520_192;
+    let err = oboro::verify_public_fixture_obp_bytes(&stmt, proof).unwrap_err();
+    assert_eq!(err.code(), ErrorCode::TRAN_003);
+    assert_eq!(
+        err,
+        VerifyError::Transcript(TranscriptError::WorldBBudgetExceeded {
+            total_numerator: 520_192,
+            max_allowed: 520_191,
+        })
+    );
+}
+
+fn checked_in_public_demo() -> (oboro::PublicStatement, &'static [u8]) {
+    let anchor = oboro::verifier::parse_public_matrix_anchor_json(include_bytes!(
+        "../../../fuzz/corpus/fuzz_statement_json/demo-statement.json"
+    ))
+    .unwrap();
+    let model = oboro::ObmCertificate::from_obm_bytes(include_bytes!(
+        "../../../fuzz/corpus/fuzz_obm_decode/demo-manifest"
+    ))
+    .unwrap();
+    let stmt = oboro::PublicStatement {
+        model,
+        epoch_index: u32::try_from(anchor.epoch).unwrap(),
+        public_io_digest: anchor.public_io_digest,
+        world_b_numerator: anchor.world_b_numerator,
+    };
+    (
+        stmt,
+        include_bytes!("../../../fuzz/corpus/fuzz_obp_decode/demo-proof"),
+    )
+}
+
+#[test]
 fn nc11_nc0630_per_level_opening_barrier_rejected() {
     use oboro::core::TranscriptError;
+    use oboro::{ErrorCode, OboroErrorCode};
+
     for flags in [RegimeFlags::ZK_TV0, RegimeFlags::default_zk_cached().bits()] {
         let mut tr = test_transcript(b"nc11-storage", flags);
+        tr.absorb_phase1_root(b"model_root", &[0; 64]).unwrap();
         tr.absorb_phase1_root(b"wit_root", &[1; 64]).unwrap();
         for level in 0..2 {
-            assert_eq!(
-                tr.squeeze_query_indices(level, b"open", 32, 4),
-                Err(TranscriptError::OpeningBeforePcsRoot {
-                    expected_level: level
-                }),
-            );
+            let missing = |level| TranscriptError::OpeningBeforePcsRoot {
+                expected_level: level,
+            };
+            let early = tr.squeeze_query_indices(level, b"open", 32, 4).unwrap_err();
+            assert_eq!(early.code(), ErrorCode::TRAN_002);
+            assert_eq!(early, missing(level));
             tr.absorb_pcs_level_root(level, b"level-root", &[level; 64])
                 .unwrap();
+            let wrong_level = tr
+                .squeeze_query_indices(level + 1, b"open", 32, 4)
+                .unwrap_err();
+            assert_eq!(wrong_level.code(), ErrorCode::TRAN_002);
+            assert_eq!(wrong_level, missing(level + 1));
             let draws = tr.squeeze_query_indices(level, b"open", 32, 4).unwrap();
             assert!(draws.len() == 4 && draws.iter().all(|index| *index < 32));
-            assert_eq!(
-                tr.squeeze_query_indices(level, b"open", 32, 4),
-                Err(TranscriptError::OpeningBeforePcsRoot {
-                    expected_level: level
-                }),
-            );
+            let replay = tr.squeeze_query_indices(level, b"open", 32, 4).unwrap_err();
+            assert_eq!(replay.code(), ErrorCode::TRAN_002);
+            assert_eq!(replay, missing(level));
         }
     }
+}
+
+#[test]
+fn nc13_udr_regime_and_verifier_query_floor() {
+    use oboro::core::TranscriptError;
+    use oboro::pcs::{PcsSoundnessRegime, UdrError};
+    use oboro::{ErrorCode, OboroErrorCode, VerifyError};
+
+    let schedule = |regime| PcsQuerySchedule::compute(regime, 32, 128, 360);
+    schedule(PcsSoundnessRegime::UnconditionalPolicy3Udr).unwrap();
+    for regime in [
+        PcsSoundnessRegime::ConditionalJohnsonMcaSeparated,
+        PcsSoundnessRegime::RefutedCapacityMca,
+    ] {
+        let err = schedule(regime).unwrap_err();
+        assert_eq!(err.code(), ErrorCode::PCS_001);
+        assert_eq!(err, UdrError::NonTcbRegimeRejected { regime });
+    }
+
+    // Admission checks the public configuration before replaying the immutable demo proof.
+    let (mut stmt, proof) = checked_in_public_demo();
+    stmt.model.q_open = 6;
+    let confidential = oboro::verify_obp_bytes(&stmt, proof).unwrap_err();
+    assert_eq!(confidential.code(), ErrorCode::VRFY_013);
+    assert_eq!(confidential, VerifyError::ConfidentialProfileUnavailable);
+    let public = oboro::verify_public_fixture_obp_bytes(&stmt, proof).unwrap_err();
+    assert_eq!(public.code(), ErrorCode::TRAN_004);
+    assert!(matches!(public, VerifyError::Transcript(
+        TranscriptError::InsufficientPqQromSecurity { achieved_bits, required_bits }
+    ) if achieved_bits < 128.0 && required_bits == 128.0));
 }
 
 #[test]
