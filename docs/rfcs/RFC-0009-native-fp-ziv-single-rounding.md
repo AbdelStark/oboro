@@ -7,7 +7,11 @@
 
 ## Summary
 
-This RFC specifies Oboro's native IEEE-754 floating-point proving profile (`Profile Native-FP`: `ArithmeticProfile::NativeFp8Ziv = 0x03`, `NativeBf16Ziv = 0x04`, and `NativeMxfp4Ziv = 0x05`) over `M31` + `12-M31` (`16-M31` automatic fallback when World B numerator exceeds `520,191`). Adapting IEEE-754 single-rounding dot products `y_{t,j} = R_CR(sum_{k=0}^{d-1} a_{t,k} b_{k,j})` (*Ziv Meets Sumcheck*, `arXiv:2611.29188`) onto Oboro's `1.000x` `JointClaimBatch + Digit-RLC` and `BDT-GKR` stack, it proves `100%` of tokens, layers, and neurons at unconditional `>= 128-bit` PQ-QROM soundness with `0` execution spot-checking. It locks: (1) `MXFP4` 1-limb wrap-free `32`-element `M31` micro-blocks, (2) `FP8 E4M3` `2^9`-scaled `2`-limb `128`-element block-scaled `Digit-RLC`, (3) `BF16` `32`-bit anchored Ziv truncation paired with a deterministic, proof-complete, zero-abort uniform-masked Kulisch tie-zone fallback (`NC-ZivFP-5`, resolving `RISK-3`), (4) `<= 1 ULP` local nonlinearity enclosures across `100%` of positions, and (5) explicit ML numerical parity contracts.
+This RFC specifies Oboro's native IEEE-754 floating-point proving profile (`Profile Native-FP`: `ArithmeticProfile::NativeFp8Ziv = 0x03`, `NativeBf16Ziv = 0x04`, and `NativeMxfp4Ziv = 0x05`) over `M31` + `12-M31` (`16-M31` automatic fallback when World B numerator exceeds `520,191`). Adapting IEEE-754 single-rounding dot products `y_{t,j} = R_CR(sum_{k=0}^{d-1} a_{t,k} b_{k,j})` (*Ziv Meets Sumcheck*, `arXiv:2611.29188`) onto Oboro's `1.000x` `JointClaimBatch + Digit-RLC` and `BDT-GKR` stack, the target relation covers `100%` of tokens, layers, and neurons and requires unconditional `>= 128-bit` PQ-QROM soundness with `0` execution spot-checking. It locks: (1) `MXFP4` 1-limb wrap-free `32`-element `M31` micro-blocks, (2) `FP8 E4M3` `2^9`-scaled `2`-limb `128`-element block-scaled `Digit-RLC`, (3) `BF16` `32`-bit anchored Ziv truncation paired with a deterministic, proof-complete, zero-abort uniform-masked Kulisch tie-zone fallback (`NC-ZivFP-5`, resolving `RISK-3`), (4) `<= 1 ULP` local nonlinearity enclosures across `100%` of positions, and (5) explicit ML numerical parity contracts.
+
+The current CPU reference evaluates clear operand rows up to 16,384 terms. `bf16_dot`, `fp8_dot_bf16` and `mx_dot_bf16` return the result of one final BF16 rounding. E4M3FN accepts explicitly supplied signed, finite binary32 dequantization multipliers per 128 lanes. MXFP4 accepts E8M0 per 32 unpacked E2M1 nibbles (`0x00` means `2^-127`, `0xFF` is invalid). The model registrar must specify the scale coordinates and output format. For example, the exactly representable tile sums 25,690,112, 1 and −25,690,112 yield 1. Rounding each successive sum to binary32 yields 0. [OCP MX v1.0](https://www.opencompute.org/documents/ocp-microscaling-formats-mx-v1-0-spec-final-pdf) · [OCP OFP8 rev. 1.0](https://www.opencompute.org/documents/ocp-8-bit-floating-point-specification-ofp8-revision-1-0-2023-12-01-pdf-1)
+
+The strict inference verifier still requires authenticated operand and scale openings, a masked rounding relation, a versioned tier and field selector and a composed round ledger. V1 selects 12-M31 for all three Native bytes. [Native projection proof tracker](https://github.com/AbdelStark/oboro/issues/42)
 
 ## Motivation
 
@@ -15,7 +19,7 @@ Production LLM inference engines serve `MXFP4`, block-scaled `FP8 E4M3`, and `BF
 
 1. **Integer surrogate drift (`FlashProve v0.16.0`)**: Proving a mismatched `UD-Q4_K_XL` surrogate yields `6.81%–9.41%` greedy token divergence against stock `FP16`/`FP8` serving (`0 / 96` exact-match passes), while its loosened `clipped-gap` tolerance accepts `28 / 32` tampered second-choice replies and `7 / 96` wrong-model replies.
 2. **Spot-checking soundness collapse (`FlashProve-Next`, `arXiv:2611.33741`)**: Proving only sampled sub-blocks drops soundness to `NI-315` (`eps <= 2^-40`, `88`-bit classical deficit; `63.2%` offline Fiat-Shamir grinding forgery at `2^40` hashes, `2^20` quantum Grover) or `ExtSeed-153` (`eps <= 2^-20`, `1`-in-`1,048,576` unground forgery, interactive delayed seed, `450.2 s` on `0.6B`), while `Relation 6` opens public weight tiles (breaking closed-weight secrecy) and leaves folded ZK unproved.
-3. **Full Kulisch blowup vs tie-zone abort/leakage (`RISK-3`)**: Unconditional `524`-bit Kulisch superaccumulation over `BF16` requires `22` `int24` limbs per output across `100%` of dot products, whereas a naive Ziv truncation window capped at `< 0.05%` tie-zone capacity either aborts on adversarial/sparse midpoint-heavy prompts (breaking completeness and leaking a `1`-bit `TV = 1` abort side channel) or leaks variable tie-table length (`TV = 1`).
+3. **Full Kulisch blowup vs tie-zone abort/leakage (`RISK-3`)**: A full BF16 dot of 16,384 terms needs up to 536 magnitude bits (23 radix-`2^24` limbs and a sign) per output across `100%` of dot products, whereas a naive Ziv truncation window capped at `< 0.05%` tie-zone capacity either aborts on adversarial/sparse midpoint-heavy prompts (breaking completeness and leaking a `1`-bit `TV = 1` abort side channel) or leaks variable tie-table length (`TV = 1`).
 
 ## Goals
 
@@ -53,7 +57,7 @@ Under production `1 x 128` activation x `128 x 128` weight block-scaled `FP8 E4M
 2. **`128`-element tile integer bound**:
    ```text
    |P_b| = |sum_{i=0}^{127} x_hat_{b,i} * w_hat_{b,i}| <= 128 * 229,376^2 = 6,734,508,720,128 < 2^43
-   (Un-tiled d = 5,120: |P| <= 2.69 * 10^14 < 2^48)
+   (Un-tiled d = 5,120: |P| <= 269,380,348,805,120 < 2^48)
    ```
 3. **`1.000x` `2`-limb `Digit-RLC` execution**: Decompose each `19`-bit lifted integer into `2` narrow `10`-bit signed limbs `w_hat = w_lo + 2^10 * w_hi` (`w_lo in [-512, 511]`, `w_hi in [-224, 224]`) and `x_hat = x_lo + 2^10 * x_hi` (`x_lo in [-512, 511]`, `x_hi in [-224, 224]`). Every `128`-element cross-limb contraction satisfies:
    ```text
@@ -63,21 +67,20 @@ Under production `1 x 128` activation x `128 x 128` weight block-scaled `FP8 E4M
 
 ### 3. `BF16` (`ArithmeticProfile::NativeBf16Ziv = 0x04`): `32`-Bit Ziv Window + Zero-Abort Kulisch Fallback (`RISK-3`, `NC-ZivFP-5`)
 
-Full Kulisch superaccumulation over `BF16` (`E8M7`, `e in [0, 254]`, `8`-bit significand `m in [0, 255]`, `Inf`/`NaN` rejected at witness ingestion) spans `2 * 254 + 16 = 524` bits (`22` `int24` limbs). Oboro anchors each output `(t, j)` at its attained maximum product exponent `E_max(t, j) = max_k(e_{x,t,k} + e_{w,k,j})` (verified via `Sound Q43` `k*` attained-max, static exponent spread `<= 508 << HALF_M31`):
+A finite operand is `±m × 2^(max(E,1)−134)`, where `E` is the encoded exponent and `m` includes the hidden bit for normal values. On the product grid of `2^-266`, one magnitude is at most `65,025 × 2^506`. At 16,384 terms the full sum needs 536 magnitude bits. Opposite signs can cancel after a partial sum far above the BF16 overflow threshold. The reference reports an overflow only after final rounding. Exact real zero maps to +0, and a negative nonzero value rounding to zero maps to −0.
 
-1. **Certified `32`-bit Ziv truncation window (Fast Tier)**:
-   - Window width `W_Ziv = p_out + ceil(log2 d) + g = 8 + 13 + 11 = 32` bits (`2` `int22` `M31` limbs; every limb-sum clears `HALF_M31`: `16,384 * 65,025` is split across exponent-shifted `22`-bit chunks bounded by `<= 2^{29} < HALF_M31`).
-   - Every omitted product with exponent `e_k < E_max - 32` contributes `< 2^{-32}` relative to `2^{E_max}`; across `d <= 16,384 = 2^{14}` lanes, total omitted tail magnitude is strictly `< d * 2^{-32} <= 2^{-18}` relative to `2^{E_max}` (`< 1` guard unit of the `32`-bit window).
-   - Whenever the guard/round residual of `S_win` falls outside the `2`-unit Ziv interval `[M_tie - 1, M_tie + 1]` straddling the exact RNE midpoint `0.5 * ULP_BF16`, `1` `BDT-GKR` `range_16` lookup certifies `y_{t,j} == R_CR(...)` directly from the `2` `int22` limbs (`> 99.95%` of outputs on standard weights/prompts).
+1. **32-bit anchored window.** Over nonzero products, let `E_max` be the attained maximum sum of the two effective biased exponents. An all-zero set has no anchor. Retain every product with exponent sum at least `C = max(2, E_max − 32)`. In units of `2^(C−268)`, the signed retained integer fits in 62 magnitude bits at the maximum dimension.
+   - For each omitted term at exponent sum `E`, add `ceil(|m_x m_w| / 2^(C−E))` to an outward bound for its sign. Subtract the negative bound and add the positive bound to the retained sum to obtain two endpoints. If both endpoints round to the same BF16 encoding, that encoding is exact for the row.
+   - If the endpoints differ, combine the full signed tail with the retained sum and round once. The omitted shifts on the product grid are at most 473, so the omitted magnitude is strictly below `2^(473+16+14) = 2^503`. A 22-limb tail has enough capacity when its associated high accumulator is bound independently. At a retained midpoint the tail sign settles the choice of adjacent outputs only if the magnitude bound excludes the next rounding boundary. General cancellation can require its magnitude.
 2. **Deterministic, proof-complete, zero-abort Kulisch tie-zone resolution (`RISK-3` & `NC-ZivFP-5`)**:
-   To resolve `RISK-3` without ever triggering a data-dependent abort OR leaking variable tie-table lengths silently, every `NativeBf16Ziv` proof commits to an explicit `Bf16TieZonePolicy` (encoded in Section 0 of `.obp` and absorbed into `Transcript512` before any challenge):
+   To resolve `RISK-3` without ever triggering a data-dependent abort OR leaking variable tie-table lengths silently, the target private protocol must bind an explicit `Bf16TieZonePolicy` in a versioned Section 0 and absorb it into `Transcript512` before any challenge.
 
    | `Bf16TieZonePolicy` | Committed Kulisch Slot Capacity `C_tie` | Completeness (Zero Aborts) | Privacy (`TV = 0`) Contract |
    |---|---|---|---|
-   | `FixedComplete` | `C_tie = N_out` (`100%` capacity; constant shape) | `100%` complete for ALL inputs (including synthetic `100%`-midpoint prompts) | **Unconditional strict `TV = 0`** (`0` bits leaked about weights or prompt) |
-   | `UniformTiered` | Deterministic 3-tier power-of-2 ladder: `Tier1Compact` (`max(64, ceil(N_out / 128))` = `0.78%`, `15.6x` above `< 0.05%` baseline) -> `Tier2Dense` (`ceil(N_out / 16)` = `6.25%`) -> `Tier3Complete` (`N_out` = `100%`) | `100%` complete for ALL inputs (**zero aborts**: exceeding `Tier1Compact` deterministically promotes the projection proof to `Tier2Dense` or `Tier3Complete`) | Exact `TV = 0` inside each tier via `VZP` + `MaskLedger` dummy zero-tail padding; tier selection (`<= 1.59` bits worst-case bucket index) is declared explicitly in `.obp` Section 0 (never hidden) |
+   | `FixedComplete` | `C_tie = N_out` (`100%` capacity; constant shape) | `100%` complete for admitted finite outputs (including synthetic `100%`-midpoint prompts) | Private target: unconditional `TV = 0` after authenticating and masking all slots |
+   | `UniformTiered` | Deterministic 3-tier power-of-2 ladder: `Tier1Compact` (`C1 = min(N_out, max(64, ceil(N_out / 128)))`) -> `Tier2Dense` (`max(C1, ceil(N_out / 16))`) -> `Tier3Complete` (`N_out` = `100%`) | `100%` complete for admitted finite outputs (**zero aborts**: exceeding `Tier1Compact` deterministically promotes the projection proof to `Tier2Dense` or `Tier3Complete`) | Private target: `TV = 0` conditioned on the public tier via `VZP` + `MaskLedger` dummy zero-tail padding; tier selection (`<= 1.59` bits worst-case bucket index) is declared explicitly in `.obp` Section 0 (never hidden) |
 
-   - **Exact Kulisch sticky-tail witness (`NC-ZivFP-5`)**: For every entry in the tie-zone table (real midpoint or `VZP`-padded dummy), the prover commits a `22`-limb `int24` Kulisch carry-chain witness proving the exact sign `sigma_tail in {-1, 0, +1}` of the omitted tail `S_tail = sum_{k : e_k < E_max - 32} (-1)^{s_k} p_k * 2^{e_k}` (every `24`-bit carry identity satisfies `|carry_expr| <= 2^{25} << HALF_M31`). Combined with `S_win`, `sigma_tail` resolves exact RNE ties-to-even (`lsb(y) == 0` when `S_win == M_tie && sigma_tail == 0`) with probability `1`. Any `0.5 ULP` midpoint tie-flip (`NC-ZivFP-5`) fails deterministically.
+   - The private proof must bind each normalized carry to the corresponding operand products, bound its integer residual and authenticate both the retained sum and the full tail recombination. It must also mask real and dummy slots. Fixed capacity alone establishes the public shape. The CPU planner clamps compact capacity to the output count and makes dense capacity at least compact, preserving a monotone ladder for small projections.
    - **Automatic `16-M31` escalation (`RISK-1` link)**: Before proving, `oboro-ir` sums exact `Native-FP` Ziv/Kulisch algebraic rounds into the `GR-4` World B numerator ledger; if any `Native-FP` Maverick configuration would exceed `520,191` on `12-M31`, the prover fails closed unless escalated to `16-M31` trace-distance mode ([RFC-0002](./RFC-0002-field-tower-and-linear-transcript.md)).
 
 ### 4. `<= 1 ULP` Certified Local Nonlinearity Enclosures (`0` Spot-Checking)
@@ -110,8 +113,8 @@ pub const FP8_E4M3_SCALE_SHIFT: u32 = 9;                       // 2^9 = 512
 pub const FP8_E4M3_MAX_LIFTED_INT: i32 = 229_376;              // 448 * 512
 pub const FP8_E4M3_TILE_LEN: usize = 128;
 pub const FP8_E4M3_LIMB_DOT_MAX: i128 = 128 * 512 * 512;       // 33,554,432 << HALF_M31
-pub const BF16_ZIV_WINDOW_BITS: u32 = 32;                      // p_out(8) + ceil(log2 d)(13) + g(11)
-pub const BF16_KULISCH_LIMBS_24B: usize = 22;                  // 22 * 24 = 528 >= 524 bits
+pub const BF16_ZIV_WINDOW_BITS: u32 = 32;                      // exponent cutoff; interval endpoint agreement decides
+pub const BF16_KULISCH_LIMBS_24B: usize = 22;                  // discarded tail alone, < 2^503 at d <= 16,384
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -191,7 +194,7 @@ pub fn verify_native_fp_projection(
 
 1. **Probabilistic execution spot-checking (`FlashProve-Next` `NI-315` `2^-40` / `ExtSeed-153` `2^-20`)**: Rejected because `NI-315` breaks classically under `2^40` offline Fiat-Shamir grinding hashes (and `2^20` quantum Grover) and `Relation 6` exposes public weight tiles, violating `AGENTS.md §1`.
 2. **Loosened `clipped-gap` logit tolerance (`FlashProve v0.16.0`)**: Rejected because tolerating float drift via output-gap slack accepts `28 / 32` tampered second-choice replies and `7 / 96` wrong-model outputs.
-3. **Unconditional `524`-bit Kulisch accumulation on `100%` of `BF16` outputs only**: Rejected as the sole mode because `22` `int24` limbs on all outputs inflates benign-prompt proving cost `> 8x`; however, it is preserved explicitly as `Bf16TieZonePolicy::FixedComplete` for deployments demanding unconditional `TV = 0` against worst-case adversarial midpoint prompts.
+3. **Full exact accumulation on every output.** A full accumulator supports the finite arithmetic directly. A masked prover can provision FixedComplete slots while using the bounded discarded-tail representation in §3. Its performance and masking still require validation on the registered circuit.
 4. **Fixed `0.05%` tie-zone table that aborts on overflow (`RISK-3` naive design)**: Rejected because adversarial or sparse prompts exceeding `0.05%` midpoints trigger completeness failures and leak a `1`-bit `TV = 1` abort side channel. The deterministic 3-tier ladder (`UniformTiered`) and `FixedComplete` eliminate all data-dependent aborts.
 5. **Variable-length unpadded tie-zone table**: Rejected because exact midpoint counts depend on private weights and prompts, leaking `TV = 1` per projection.
 6. **Direct IEEE-754 FMA-tree emulation in circuit**: Rejected because mimicking GPU warp/split-`K` FMA accumulation order ties proofs to a specific GPU SKU and batch schedule while adding `O(d)` floating-point rounding gadgets per output (`> 100x` circuit blowup vs Ziv single-rounding).

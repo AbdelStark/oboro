@@ -1,0 +1,209 @@
+use super::*;
+
+const ONE: u16 = 0x3f80;
+const MAX: u16 = 0x7f7f;
+
+fn pow2(e: i16) -> u16 {
+    assert!((-126..=127).contains(&e));
+    ((127 + e) as u16) << 7
+}
+
+#[test]
+fn anchor_uses_effective_subnormal_exponents_and_skips_zero_products() {
+    assert_eq!(
+        bf16_dot(&[0x8000, MAX], &[MAX, 0]).unwrap(),
+        Bf16Dot {
+            bits: 0,
+            anchor: None,
+            used_fallback: false
+        }
+    );
+    let x = bf16_dot(&[ONE, MAX], &[ONE, 0x8000]).unwrap();
+    assert_eq!((x.bits, x.anchor, x.used_fallback), (ONE, Some(254), false));
+    let smallest = bf16_dot(&[1], &[1]).unwrap();
+    assert_eq!((smallest.bits, smallest.anchor), (0, Some(2)));
+    assert_eq!(bf16_dot(&[0x8001], &[1]).unwrap().bits, 0x8000);
+    assert_eq!(bf16_dot(&[1, 0x8001], &[1, 1]).unwrap().bits, 0);
+}
+
+#[test]
+fn fast_ties_and_ambiguous_intervals_on_both_sides_of_even() {
+    // At 1, consecutive codes are 2^-7 apart. The first midpoint chooses the
+    // lower even code, the next midpoint the upper even code.
+    for (base, exact, delta, adjacent) in [
+        (ONE, ONE, pow2(-40), ONE + 1),
+        (ONE + 1, ONE + 2, pow2(-40) | 0x8000, ONE + 1),
+    ] {
+        let mid = bf16_dot(&[base, pow2(-8)], &[ONE; 2]).unwrap();
+        assert_eq!((mid.bits, mid.used_fallback), (exact, false));
+        let near = bf16_dot(&[base, pow2(-8), delta], &[ONE; 3]).unwrap();
+        assert_eq!((near.bits, near.used_fallback), (adjacent, true));
+    }
+    let sticky_cancels =
+        bf16_dot(&[ONE, pow2(-8), pow2(-40), pow2(-40) | 0x8000], &[ONE; 4]).unwrap();
+    assert_eq!(
+        (sticky_cancels.bits, sticky_cancels.used_fallback),
+        (ONE, true)
+    );
+    assert!(
+        !bf16_dot(&[ONE, pow2(-40)], &[ONE; 2])
+            .unwrap()
+            .used_fallback
+    );
+}
+
+#[test]
+fn window_includes_the_product_exactly_32_exponents_below_anchor() {
+    let at = bf16_dot(&[ONE, pow2(-8), pow2(-32)], &[ONE; 3]).unwrap();
+    let below = bf16_dot(&[ONE, pow2(-8), pow2(-33)], &[ONE; 3]).unwrap();
+    assert_eq!((at.bits, at.used_fallback), (ONE + 1, false));
+    assert_eq!((below.bits, below.used_fallback), (ONE + 1, true));
+}
+
+#[test]
+fn underflow_and_the_subnormal_to_normal_boundary_round_once() {
+    assert_eq!(bf16_dot(&[1], &[pow2(-1)]).unwrap().bits, 0);
+    assert_eq!(bf16_dot(&[0x8001], &[pow2(-1)]).unwrap().bits, 0x8000);
+    let above = bf16_dot(&[1, 1], &[pow2(-1), 1]).unwrap();
+    assert_eq!((above.bits, above.used_fallback), (1, true));
+    assert_eq!(
+        bf16_dot(&[0x007f, 1], &[ONE, pow2(-1)]).unwrap().bits,
+        0x0080
+    );
+}
+
+#[test]
+fn finite_results_survive_overflowed_interval_endpoints() {
+    // The infinity threshold is max-finite + 2^119. Moving one unit toward
+    // zero produces max-finite, which requires the exact fallback here.
+    for sign in [0, 0x8000] {
+        assert_eq!(
+            bf16_dot(&[MAX | sign, pow2(119) | sign], &[ONE; 2]),
+            Err(NativeFpError::Overflow)
+        );
+        let unit_toward_zero = ONE | (sign ^ 0x8000);
+        let near = bf16_dot(&[MAX | sign, pow2(119) | sign, unit_toward_zero], &[ONE; 3]).unwrap();
+        assert_eq!((near.bits, near.used_fallback), (MAX | sign, true));
+    }
+    // Both endpoints overflow, in opposite directions. The positive and
+    // negative omitted terms cancel exactly, leaving a small finite result.
+    let x = [MAX, MAX, pow2(100), pow2(100), ONE];
+    let y = [MAX, MAX | 0x8000, pow2(100), pow2(100) | 0x8000, ONE];
+    let exact = bf16_dot(&x, &y).unwrap();
+    assert_eq!(
+        (exact.bits, exact.anchor, exact.used_fallback),
+        (ONE, Some(508), true)
+    );
+}
+
+#[test]
+fn largest_supported_row_validates_every_operand() {
+    let a = vec![MAX; MAX_NATIVE_DOT_LEN];
+    let mut b = a.clone();
+    assert_eq!(bf16_dot(&a, &b), Err(NativeFpError::Overflow));
+    for raw in &mut b[MAX_NATIVE_DOT_LEN / 2..] {
+        *raw |= 0x8000;
+    }
+    assert_eq!(bf16_dot(&a, &b).unwrap().bits, 0);
+    for nonfinite in [0x7f80, 0xff80, 0x7fc0, 0xffff] {
+        assert_eq!(
+            bf16_dot(&[ONE, 0], &[ONE, nonfinite]),
+            Err(NativeFpError::NonFinite)
+        );
+        assert_eq!(
+            bf16_dot(&[ONE, nonfinite], &[ONE, 0]),
+            Err(NativeFpError::NonFinite)
+        );
+    }
+    assert_eq!(bf16_dot(&[], &[]), Err(NativeFpError::Shape));
+    assert_eq!(bf16_dot(&[ONE], &[]), Err(NativeFpError::Shape));
+    let over = vec![0; MAX_NATIVE_DOT_LEN + 1];
+    assert_eq!(bf16_dot(&over, &over), Err(NativeFpError::Shape));
+}
+
+#[test]
+fn tier_capacity_covers_every_ambiguous_interval_with_a_fixed_complete_option() {
+    use Bf16TieZonePolicy::{FixedComplete, UniformTiered};
+    use TieZoneTier::{Tier1Compact, Tier2Dense, Tier3Complete};
+    let n = 16_385;
+    for (count, tier, capacity) in [
+        (0, Tier1Compact, 129),
+        (129, Tier1Compact, 129),
+        (130, Tier2Dense, 1025),
+        (1025, Tier2Dense, 1025),
+        (1026, Tier3Complete, n),
+        (n, Tier3Complete, n),
+    ] {
+        assert_eq!(
+            UniformTiered.plan(n, count).unwrap(),
+            Bf16TieZonePlan { tier, capacity }
+        );
+        assert_eq!(
+            FixedComplete.plan(n, count).unwrap(),
+            Bf16TieZonePlan {
+                tier: Tier3Complete,
+                capacity: n
+            }
+        );
+    }
+    for n in [1, 63, 64, 65, 257, 1008, 1009] {
+        let mut previous = 0;
+        for count in 0..=n {
+            let capacity = UniformTiered.plan(n, count).unwrap().capacity;
+            assert!(capacity >= previous && (count..=n).contains(&capacity));
+            previous = capacity;
+        }
+    }
+    assert_eq!(FixedComplete.plan(0, 0), Err(NativeFpError::Shape));
+    assert_eq!(UniformTiered.plan(7, 8), Err(NativeFpError::Shape));
+    assert_eq!(
+        UniformTiered.plan(usize::MAX, usize::MAX).unwrap().capacity,
+        usize::MAX
+    );
+}
+
+#[test]
+fn observed_midpoint_heavy_projections_select_complete_capacity_without_losing_a_row() {
+    // At 1 + 2^-8 the two small opposite tails cancel exactly. The interval
+    // straddles the midpoint, so every such row really takes the exact path.
+    const N: usize = 20_000;
+    let midpoint = [ONE, pow2(-8), pow2(-40), pow2(-40) | 0x8000];
+    let regular = [ONE, 0, 0, 0];
+    let weights = [ONE; 4];
+    for (tie_rows, tier) in [
+        (0, TieZoneTier::Tier1Compact),
+        (N / 2000, TieZoneTier::Tier1Compact),
+        (N / 100, TieZoneTier::Tier2Dense),
+        (N / 10, TieZoneTier::Tier3Complete),
+        (N, TieZoneTier::Tier3Complete),
+    ] {
+        let mut observed = 0;
+        for i in 0..N {
+            let row = if i < tie_rows { &midpoint } else { &regular };
+            let output = bf16_dot(row, &weights).unwrap();
+            assert_eq!(output.bits, ONE);
+            observed += usize::from(output.used_fallback);
+        }
+        assert_eq!(observed, tie_rows);
+        let uniform = Bf16TieZonePolicy::UniformTiered.plan(N, observed).unwrap();
+        assert_eq!(uniform.tier, tier);
+        assert!(uniform.capacity >= observed);
+        assert_eq!(
+            Bf16TieZonePolicy::FixedComplete
+                .plan(N, observed)
+                .unwrap()
+                .capacity,
+            N
+        );
+    }
+}
+
+#[test]
+fn a_positive_discarded_tail_can_cross_multiple_rounding_boundaries() {
+    let mut row = vec![pow2(24), pow2(24) | 0x8000, ONE, pow2(-8)];
+    row.extend([pow2(-9); 16]);
+    let dot = bf16_dot(&row, &[ONE; 20]).unwrap();
+    assert!(dot.used_fallback);
+    // Exact 1 + 2^-8 + 2^-5 is halfway between fractions 4 and 5.
+    assert_eq!(dot.bits, ONE + 4);
+}
