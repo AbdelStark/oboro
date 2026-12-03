@@ -132,6 +132,31 @@ Normative section-envelope rules:
 | `io_mode` | `u8` | `0x01` = `PPub` (public prompt/output tokens follow), `0x02` = `PZk` (`B` salted IO commitment roots follow; `0` plaintext token IDs). |
 | `io_descriptors` | Tagged array (`B` entries) | For `PPub`: per request `b`, `Vec<u32>` prompt tokens (`<= MAX_TOKENS_PER_REQ`) + `Vec<(u32, u32)>` `(pos, tok_id)` checked claims (`len == t_chk`). For `PZk`: `B` entries of `(io_commitment: Digest512, padded_t_act: u32)`. |
 
+#### Client-authenticated private IO in proof version 2
+
+For confidential inference, proof version `0x02` extends the private descriptor. The V1 reader accepts exactly 68 bytes per request in this part of Section 0. A V1 escrow receipt establishes which flat token stream the escrow holder can open. It carries no authenticated inference token source. V2 decoding and confidential inference are pending implementation.
+
+For V2 private IO (`io_mode = 0x02`), Section 0 carries exactly `B` descriptors in request order. Each occupies 132 bytes.
+
+| Byte range | Contents |
+| --- | --- |
+| 0–63 | Canonical V1 escrow digest for this session and request index |
+| 64–67 | Public padded token capacity, unsigned little endian |
+| 68–131 | `token_source_root`, the 64-byte hiding PCS commitment to the token source for this request |
+
+The source is identified by its token-source role and its zero-based request index. The trusted static inference plan fixes its row layout, domain, and masking parameters. The verifier takes the opening root from this descriptor. Section 1 still commits to each full phase-1 witness. The proof must authenticate the token evaluations used by the inference relation against the dedicated source and reject absent, duplicate or wrong-source openings. See [RFC-0004 §6](./RFC-0004-mask-ledger-and-zero-materialization-zk.md#6-p-zk-io-shielding).
+
+The application supplies the expected statement independently through a client-authenticated channel. The verifier compares the identity, regime, model/IR and KV context, epoch, session, ordered descriptors and public capacities against that input before proof replay. The statement also supplies exactly one output rule per request. In request order, encode greedy lowest-index as the single byte `0x01`. Encode canonical inverse CDF as `0x02 || seed[32] || top_p_q16:u16le || temperature_q16:u16le`. These rules are external public inputs. Their tags determine their lengths, and the bound request count determines the length of the list. The authorized root binds private prompt/completion roles and checked positions.
+
+Initialize `Transcript512` with `OBRO-sectioned-proof-v2/normalized-length`. Apply these four events in order before the first squeeze. Labels and domains are their exact ASCII bytes.
+
+1. `absorb_wire_header` with transmitted header bytes 0–7 followed by eight zeros.
+2. `absorb_bytes` with label `relation` and value `OBRO-private-token-inference-v2`.
+3. `absorb_bytes` with label `section-0` and the complete canonical Section 0 body.
+4. `absorb_bytes` with label `output-rules` and the concatenated rules in request order.
+
+The decoder checks the exact transport and section lengths, ZK flag and version. All other causal barriers still apply. The authenticated channel supplies the authority for the expected input. The public file can be distributed without client authentication credentials or the escrow preimage.
+
 #### Section `1` (`SectionId = 0x01`): Phase-1 Salted Witness and Rolling Weight Roots
 
 | Field | Type | Constraints / Semantics |
@@ -363,7 +388,8 @@ pub enum WireError {
 1. **`PROTOCOL_VERSION_V1` (`0x01`) immutability**: Once `v0.2` tags `PROTOCOL_VERSION_V1` with the Section `0..5` / `0..2` layouts above, no existing byte offset, enum discriminant, or `RegimeFlags` bit may be redefined.
 2. **Additive extensions**: New `ArithmeticProfile` values (`>= 0x06`, e.g., future `OPEN_ML_GATE` retrained profiles) or new `RegimeFlags` bits (`4..7`) require a new RFC; `v1` decoders MUST fail closed (`UnknownProfile` / `InvalidRegimeFlags`) when encountering them rather than ignoring unknown flags.
 3. **Breaking layout changes**: Any change to the 16-byte header, section envelope, or existing section fields MUST increment `version` to `PROTOCOL_VERSION_V2` (`0x02`). Multi-version verifiers dispatch strictly on `buf[4]` and never silently coerce a `v2` proof through a `v1` parser.
-4. **Header binding**. Each compact proof binds its header identity, relation and complete statement before the first challenge under the versioned domain above. A verifier rejects incorrect transmitted lengths and unknown versions, profiles and flags.
+4. The 132-byte private descriptor uses proof version 2. A V1 reader rejects that version, and a V2 private verifier rejects a V1 proof presented for that relation. A verifier never infers the version from the descriptor length.
+5. **Header binding**. Each compact proof binds its header identity, relation and complete statement before the first challenge under the versioned domain above. A verifier rejects incorrect transmitted lengths and unknown versions, profiles and flags.
 
 ## Alternatives Considered
 
