@@ -104,8 +104,9 @@ pub fn llama3_1_8b() -> ModelBlueprint {
     let d_kv = 1_024u64;
     let d_ff = 14_336u64; // 8,192 + 4,096 + 2,048 exact 3-piece dyadic
     let d_ff_padded = 16_384u64; // 2^14
-    let vocab_size = 128_256u64;
-    let vocab_padded = 131_072u64; // 2^17
+    let vocabulary = oboro_core::Vocabulary::Llama3_8B;
+    let vocab_size = vocabulary.size() as u64;
+    let vocab_padded = vocabulary.padded() as u64;
 
     // 1 Emb + 32 * 7 (Wq, Wk, Wv, Wo, Wg, Wu, Wd) + 1 Wh = 226 CertifiedModelSources.
     let certified_sources = 1 + num_layers * 7 + 1;
@@ -131,7 +132,7 @@ pub fn llama3_1_8b() -> ModelBlueprint {
     let m_cached_b1_codeword_bytes = padded_m0_cells * 2 * 4;
 
     // Shout D=3 (64x64x32 -> 160 T) vs LogUp* (2^17 * 12 + 5 T = 1,572,864 + 5 T): floor(1,572,864 / 155) = 10,147.
-    let vocab_shout_crossover_tmax = ((vocab_padded as usize) * 12) / (160 - 5);
+    let vocab_shout_crossover_tmax = vocabulary.shout_max_tokens();
 
     ModelBlueprint {
         name: "Llama 3.1 8B Instruct",
@@ -175,8 +176,9 @@ pub fn llama4_maverick_17b_128e() -> ModelBlueprint {
     let d_ff_dense = 16_384u64;
     let d_expert = 8_192u64;
     let num_routed = 128u64;
-    let vocab_size = 202_048u64;
-    let vocab_padded = 262_144u64; // 2^18
+    let vocabulary = oboro_core::Vocabulary::Maverick;
+    let vocab_size = vocabulary.size() as u64;
+    let vocab_padded = vocabulary.padded() as u64;
 
     let emb_params = vocab_size * d_model; // 1,034,485,760
     let attn_total = (num_layers as u64) * (2 * d_model * d_model + 2 * d_model * d_kv); // 3,019,898,880
@@ -224,7 +226,7 @@ pub fn llama4_maverick_17b_128e() -> ModelBlueprint {
 
     // Vocab Shout D=3 (64x64x64 = 192 T) vs 4x2^16 LogUp* (2^18 * 12 + 5 T = 3,145,728 + 5 T):
     // floor(3,145,728 / 187) = 16,822.
-    let vocab_shout_crossover_tmax = ((vocab_padded as usize) * 12) / (192 - 5);
+    let vocab_shout_crossover_tmax = vocabulary.shout_max_tokens();
 
     // MoE Shout D=2 (16x8 = 24 T/layer) vs LogUp* (128 * 12 + 2 T = 1,536 + 2 T/layer):
     // floor(1,536 / 22) = 69.

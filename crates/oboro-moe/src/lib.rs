@@ -12,6 +12,9 @@ pub mod public_lookup;
 pub mod pushforward;
 pub mod router;
 pub mod shout;
+pub mod vocab_logup;
+pub mod vocab_lookup;
+pub mod vocab_shout;
 
 pub use crossover::{
     select_moe_routing_regime, select_vocab_lookup_regime, validate_moe_pcs_profile,
@@ -25,6 +28,7 @@ pub use irope::{
     validate_kv_block_alignment, MaverickTilePlan, CAUSAL_TILE_DIM, IROPE_CHUNK_SIZE,
     KV_BLOCK_ALIGNMENT,
 };
+pub use oboro_core::Vocabulary;
 pub use public_lookup::{check_public_moe_lookup, check_public_weighted_roles};
 pub use pushforward::PublicExpertPushforward;
 pub use router::{
@@ -32,3 +36,6 @@ pub use router::{
     CheckedRouterGate, MoeError, RouterSigmoidTable, NUM_MAVERICK_EXPERTS, ROUTER_TIE_MAX,
 };
 pub use shout::ShoutD2Witness;
+pub use vocab_logup::{check_public_vocab_logup, public_vocab_multiplicities};
+pub use vocab_lookup::PublicVocabularyLookup;
+pub use vocab_shout::VocabShoutD3Witness;

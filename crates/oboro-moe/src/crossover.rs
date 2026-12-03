@@ -13,10 +13,10 @@ use crate::router::{MoeError, NUM_MAVERICK_EXPERTS};
 pub const MAVERICK_MOE_SHOUT_MAX_T: usize = 69;
 
 /// Exact Llama 3.1 8B Vocab (`V_p = 2^17`) crossover: `Shout D=3` (`160 T`) vs `LogUp*` (`1,572,864 + 5 T`) -> `T <= 10,147`.
-pub const LLAMA3_8B_VOCAB_SHOUT_MAX_T: usize = 10_147;
+pub const LLAMA3_8B_VOCAB_SHOUT_MAX_T: usize = oboro_core::Vocabulary::Llama3_8B.shout_max_tokens();
 
 /// Exact Llama 4 Maverick Vocab (`V_p = 2^18`) crossover: `Shout D=3` (`192 T`) vs `LogUp*` (`3,145,728 + 5 T`) -> `T <= 16,822`.
-pub const MAVERICK_VOCAB_SHOUT_MAX_T: usize = 16_822;
+pub const MAVERICK_VOCAB_SHOUT_MAX_T: usize = oboro_core::Vocabulary::Maverick.shout_max_tokens();
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LookupRegime {
@@ -55,19 +55,27 @@ pub const fn select_moe_routing_regime(seq_len: usize) -> LookupRegime {
     }
 }
 
-/// Selects the optimal `TV = 0` private Vocabulary lookup regime for `vocab_padded in {2^17, 2^18}`.
+/// Compare Shout and MSB LogUp* cell counts. The supported padded vocabularies
+/// have 2^17 or 2^18 entries. Counts outside usize capacity saturate.
 pub const fn select_vocab_lookup_regime(vocab_padded: usize, seq_len: usize) -> LookupRegime {
-    let shout_per_tok = if vocab_padded <= (1 << 17) { 160 } else { 192 };
-    let shout_cells = shout_per_tok * seq_len;
-    let logup_star_cells = vocab_padded * 12 + 5 * seq_len;
-    if shout_cells <= logup_star_cells {
+    let geometry = if vocab_padded <= oboro_core::Vocabulary::Llama3_8B.padded() {
+        oboro_core::Vocabulary::Llama3_8B
+    } else {
+        oboro_core::Vocabulary::Maverick
+    };
+    let rows = geometry.shout_cells_per_token();
+    let shout_cells = rows as u128 * seq_len as u128;
+    let logup_cells = 12 * vocab_padded as u128 + 5 * seq_len as u128;
+    if shout_cells <= logup_cells {
         LookupRegime::Shout {
             dimension_d: 3,
-            cells_per_layer: shout_cells,
+            cells_per_layer: rows.saturating_mul(seq_len),
         }
     } else {
         LookupRegime::WeightedLogUpStar {
-            cells_per_layer: logup_star_cells,
+            cells_per_layer: vocab_padded
+                .saturating_mul(12)
+                .saturating_add(seq_len.saturating_mul(5)),
         }
     }
 }
@@ -152,6 +160,35 @@ mod tests {
             select_vocab_lookup_regime(1 << 18, 16_823),
             LookupRegime::WeightedLogUpStar { .. }
         ));
+    }
+
+    #[test]
+    fn vocabulary_costs_compare_before_saturating_on_the_host() {
+        for model in [
+            oboro_core::Vocabulary::Llama3_8B,
+            oboro_core::Vocabulary::Maverick,
+        ] {
+            let at = model.shout_max_tokens();
+            assert_eq!(
+                select_vocab_lookup_regime(model.padded(), at),
+                LookupRegime::Shout {
+                    dimension_d: 3,
+                    cells_per_layer: at * model.shout_cells_per_token()
+                }
+            );
+            assert_eq!(
+                select_vocab_lookup_regime(model.padded(), at + 1),
+                LookupRegime::WeightedLogUpStar {
+                    cells_per_layer: model.padded() * 12 + 5 * (at + 1)
+                }
+            );
+            assert_eq!(
+                select_vocab_lookup_regime(model.padded(), usize::MAX),
+                LookupRegime::WeightedLogUpStar {
+                    cells_per_layer: usize::MAX
+                }
+            );
+        }
     }
 
     #[test]

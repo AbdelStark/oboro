@@ -28,34 +28,33 @@ fn check_winners(winners: &[usize]) -> Result<(), MoeError> {
     Ok(())
 }
 
-fn one_hot_index(row: &[M31]) -> Result<usize, MoeError> {
+/// Over the prime field b(b-1)=0 has precisely the two roots ZERO and ONE.
+/// Check those canonical values and require exactly one set bit.
+pub(crate) fn one_hot_index(row: &[M31]) -> Option<usize> {
     let mut selected = None;
     for (index, &bit) in row.iter().enumerate() {
-        if bit * (bit - M31::ONE) != M31::ZERO {
-            return Err(MoeError::InvalidShoutSelector);
+        if bit == M31::ZERO {
+            continue;
         }
-        if bit == M31::ONE && selected.replace(index).is_some() {
-            return Err(MoeError::InvalidShoutSelector);
+        if bit != M31::ONE || selected.replace(index).is_some() {
+            return None;
         }
     }
-    selected.ok_or(MoeError::InvalidShoutSelector)
+    selected
 }
 
-// Evaluate the MLE of a one-hot row selecting this index. Point[0] addresses bit 0.
-fn selector_basis<const N: usize>(point: &[Ext12M31]) -> [Ext12M31; N] {
-    std::array::from_fn(|index| {
-        point
-            .iter()
-            .enumerate()
-            .fold(Ext12M31::ONE, |value, (bit, &r)| {
-                value
-                    * if (index >> bit) & 1 == 1 {
-                        r
-                    } else {
-                        Ext12M31::ONE - r
-                    }
-            })
-    })
+// Evaluation for every possible one-hot index. Point[0] addresses the low bit.
+pub(crate) fn fill_selector_basis(point: &[Ext12M31], basis: &mut [Ext12M31]) {
+    debug_assert_eq!(basis.len(), 1 << point.len());
+    basis[0] = Ext12M31::ONE;
+    for (bit, &r) in point.iter().enumerate() {
+        let half = 1 << bit;
+        for i in 0..half {
+            let high = basis[i] * r;
+            basis[i + half] = high;
+            basis[i] -= high;
+        }
+    }
 }
 
 impl ShoutD2Witness {
@@ -87,8 +86,8 @@ impl ShoutD2Witness {
         check_integer_span((NUM_MAVERICK_EXPERTS - 1) as i128)
             .map_err(|_| MoeError::InvalidShoutSelector)?;
         for ((hi, lo), &winner) in self.sel_hi.iter().zip(&self.sel_lo).zip(expected_winners) {
-            let hi = one_hot_index(hi)?;
-            let lo = one_hot_index(lo)?;
+            let hi = one_hot_index(hi).ok_or(MoeError::InvalidShoutSelector)?;
+            let lo = one_hot_index(lo).ok_or(MoeError::InvalidShoutSelector)?;
             if 8 * hi + lo != winner {
                 return Err(MoeError::InvalidShoutSelector);
             }
@@ -111,8 +110,10 @@ impl ShoutD2Witness {
         expert_point: &[Ext12M31; 7],
     ) -> Result<Vec<(Ext12M31, Ext12M31)>, MoeError> {
         let (lo_point, hi_point) = expert_point.split_at(3);
-        let lo_basis = selector_basis::<8>(lo_point);
-        let hi_basis = selector_basis::<16>(hi_point);
+        let mut lo_basis = [Ext12M31::ZERO; 8];
+        let mut hi_basis = [Ext12M31::ZERO; 16];
+        fill_selector_basis(lo_point, &mut lo_basis);
+        fill_selector_basis(hi_point, &mut hi_basis);
         let mut values = Vec::new();
         self.visit_checked(expected_winners, |hi, lo| {
             values.push((hi_basis[hi], lo_basis[lo]))
