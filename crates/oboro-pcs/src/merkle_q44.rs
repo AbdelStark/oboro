@@ -12,7 +12,12 @@ use core::fmt;
 use oboro_core::{ErrorCode, OboroErrorCode};
 use oboro_zeroize::zeroize_with;
 
-use oboro_core::{sha512, Sha512, WireLimits, M31};
+#[cfg(not(feature = "simd-sha512"))]
+use oboro_core::sha512::ScalarSha512 as MerkleCompressor;
+use oboro_core::sha512::{sha512_merkle_pair, Sha512Compress};
+use oboro_core::{Sha512, WireLimits, M31};
+#[cfg(feature = "simd-sha512")]
+use oboro_sha512_simd::RuntimeSha512 as MerkleCompressor;
 
 /// Optimal deterministic subtree-cap depth `d_cap* = 11` at `d = 23`.
 pub const D_CAP_STAR: u32 = 11;
@@ -252,9 +257,13 @@ impl SaltedMerkleTree512 {
         layers.push(leaves);
         for d in 0..depth as usize {
             let prev = &layers[d];
-            let mut next = Vec::with_capacity(prev.len() / 2);
-            for pair in prev.chunks_exact(2) {
-                next.push(hash_internal_node(&pair[0], &pair[1]));
+            let mut next = vec![[0; 64]; prev.len() / 2];
+            for (children, parents) in prev.chunks(8).zip(next.chunks_mut(4)) {
+                let mut pairs = [([0; 64], [0; 64]); 4];
+                for (pair, children) in pairs.iter_mut().zip(children.chunks_exact(2)) {
+                    *pair = (children[0], children[1]);
+                }
+                MerkleCompressor::compress_merkle_pairs(&pairs[..parents.len()], parents);
             }
             layers.push(next);
         }
@@ -385,11 +394,7 @@ pub fn hash_salted_leaf(
 }
 
 pub fn hash_internal_node(left: &[u8; 64], right: &[u8; 64]) -> [u8; 64] {
-    let mut buf = [0u8; 129];
-    buf[0] = 0x01;
-    buf[1..65].copy_from_slice(left);
-    buf[65..129].copy_from_slice(right);
-    sha512(&buf)
+    sha512_merkle_pair::<MerkleCompressor>(left, right)
 }
 
 #[cfg(test)]

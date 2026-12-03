@@ -38,6 +38,12 @@ jobs:
         run: cargo clippy --locked --offline --workspace --all-targets -- -D warnings
       - name: Run workspace unit and negative-control tests
         run: cargo test --locked --offline --workspace
+      - name: Check runtime-selected SHA-512 and replay the scalar proof
+        run: |
+          cargo clippy --locked --offline -p oboro-sha512-simd --all-targets --all-features -- -D warnings
+          cargo test --locked --offline -p oboro-sha512-simd --features simd-sha512
+          cargo test --locked --offline -p oboro-pcs --features simd-sha512 --test q44_openings
+          cargo test --locked --offline -p oboro-verifier --features simd-sha512 --test fuzz_corpus
       - name: Verify the explicit reduced-query test policy
         run: cargo test --locked --offline -p oboro --features insecure-test-policy
       - name: Run CLI end-to-end demo
@@ -98,6 +104,7 @@ jobs:
         with:
           toolchain: 1.80.0
       - run: cargo test --workspace --locked --offline
+      - run: cargo test --workspace --all-features --locked --offline
 
   release:
     name: Release, documentation and spec checks
