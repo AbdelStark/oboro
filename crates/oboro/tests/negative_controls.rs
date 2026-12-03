@@ -1100,3 +1100,58 @@ fn nc_0124_public_kv_rejects_shifted_blocks_and_padded_decode_queries() {
         Err(MoeError::InvalidKvGeometry)
     );
 }
+
+#[test]
+fn nc_1342_both_public_selector_points_and_values_are_required() {
+    use oboro::ir::bdt_gkr::{
+        PublicSelectorMember, PublicSelectorPlan, PublicSelectorRead, SelectedProductEndpointClaims,
+    };
+    // The independently registered Boolean column [0,1] has MLE sigma(x)=x.
+    let plan = PublicSelectorPlan::new(
+        1,
+        &[PublicSelectorMember {
+            offset: 0,
+            local_bits: 1,
+            source_bits: 1,
+            source_block: 0,
+            selector: Some(PublicSelectorRead {
+                bit_sources: &[0],
+                entries: &[false, true],
+            }),
+        }],
+    )
+    .unwrap();
+    let orig = Ext12M31::W;
+    let fin = Ext12M31::W + Ext12M31::ONE;
+    let original = SelectedProductEndpointClaims {
+        orig_point: vec![orig],
+        orig_claim_0: orig,
+        fin_point: vec![fin],
+        fin_claim_1: fin,
+    };
+    let check = |claim: &_| plan.verify_endpoints(&[orig], &[fin], claim);
+    check(&original).unwrap();
+    let other = Ext12M31::ZERO;
+    for changed in [
+        SelectedProductEndpointClaims {
+            orig_claim_0: other,
+            ..original.clone()
+        },
+        SelectedProductEndpointClaims {
+            fin_claim_1: other,
+            ..original.clone()
+        },
+        SelectedProductEndpointClaims {
+            orig_point: vec![other],
+            orig_claim_0: other,
+            ..original.clone()
+        },
+        SelectedProductEndpointClaims {
+            fin_point: vec![other],
+            fin_claim_1: other,
+            ..original
+        },
+    ] {
+        assert_eq!(check(&changed), Err(IrError::Nc1342SelectorMismatch));
+    }
+}

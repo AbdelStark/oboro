@@ -75,6 +75,11 @@ pub enum IrError {
     InvalidAttentionRow,
     AttentionScoreOutOfRange,
     InvalidAttentionPartition,
+    InvalidLookup {
+        reason: &'static str,
+    },
+    Nc1342SelectorMismatch,
+    F13CutWeightAccountMismatch,
     NonCausalAttainedMax {
         query_i: usize,
         j_star: usize,
@@ -133,6 +138,9 @@ impl fmt::Display for IrError {
                 "RmsNorm OUT_RADIX={out_radix} carry_max={carry_max} overflows range_15 (< 32,768)"
             ),
             Self::BooleanZerocheckFailed { .. } => f.write_str("boolean zerocheck failed"),
+            Self::InvalidLookup { reason } => write!(f, "invalid public lookup: {reason}"),
+            Self::Nc1342SelectorMismatch => f.write_str("public selector endpoint mismatch"),
+            Self::F13CutWeightAccountMismatch => f.write_str("cut-weight accounting differs from the registered plan"),
             Self::InvalidAttentionRow => f.write_str("invalid attention row geometry"),
             Self::AttentionScoreOutOfRange => f.write_str("attention score outside the declared interval"),
             Self::InvalidAttentionPartition => f.write_str("invalid attention probability, block sum or partition"),
@@ -162,6 +170,9 @@ impl OboroErrorCode for IrError {
             Self::InvalidRmsNormOutRadix { .. } => ErrorCode::IR_004,
             Self::RmsNormCarryRangeOverflow { .. } => ErrorCode::IR_005,
             Self::BooleanZerocheckFailed { .. } => ErrorCode::IR_006,
+            Self::InvalidLookup { .. } => ErrorCode::IR_023,
+            Self::Nc1342SelectorMismatch => ErrorCode::IR_008,
+            Self::F13CutWeightAccountMismatch => ErrorCode::IR_009,
             Self::InvalidAttentionRow => ErrorCode::IR_020,
             Self::AttentionScoreOutOfRange => ErrorCode::IR_021,
             Self::InvalidAttentionPartition => ErrorCode::IR_022,

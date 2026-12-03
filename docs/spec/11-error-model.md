@@ -98,6 +98,7 @@ Each row specifies the assigned suffixes for one namespace. Combine the prefix, 
 | OBR-IR | 017 | 1 | No | Invalid weight-source layout or storage regime |
 | OBR-IR | 018..019 | 1 | No | Invalid checked-row gather or output-head geometry |
 | OBR-IR | 020..022 | 1 | No | Invalid attention row, score interval or partition evidence |
+| OBR-IR | 023 | 1 | No | Invalid public range lookup inputs or domain |
 | OBR-MOE | 001..016 | 1 | No | Tie-break, sparse tree, pushforward, cross-chunk pair, KV alignment, winner range, router attainment, lookup pole, clamped logit domain, router table or scale, pushforward geometry, routed expert source membership, public expert selector, vocabulary selector, token outside vocabulary, vocabulary lookup pole |
 | OBR-MOE | 017 | 1 | No | Invalid sub-vocabulary argmax fold or tournament |
 | OBR-MOE | 018..020 | 1 | No | Invalid attention tile or head mapping, noncanonical value limb, or inconsistent probability or projection claim |
@@ -154,7 +155,8 @@ The entire `OBR-EPCH-001..099` range (`11001..11099`) is reserved for epoch mana
 | `MF-3` premature `(r_b, beta)` squeeze (`nc3`) | `OBR-IR-003` | `IrError::PreAbsorbChallengeOrderingViolation` | No | Reject batch proof; all `B` roots and `B * G` claims required first. | `1` |
 | `RmsNorm` `OUT_RADIX = 14` wrap or `<= 12` carry overflow (`nc6`) | `OBR-IR-004` / `005` | `IrError::InvalidRmsNormOutRadix` / `RmsNormCarryRangeOverflow` | No | Reject invalid circuit config; only `OUT_RADIX = 13` permitted. | `1` |
 | Boolean zerocheck `b(b - 1) != 0` or non-causal `j* > i` (`nc8`) | `OBR-IR-006` / `007` | `IrError::BooleanZerocheckFailed` / `NonCausalAttainedMax` | No | Reject forged attention/selector witness. | `1` |
-| `NC-1342` `W1/W2/W3` selector or `F13` cut-weight mismatch | `OBR-IR-008` / `009` | `IrError::Nc1342SelectorMismatch` / `F13CutWeightAccountMismatch` `[v0.4]` | No | Reject proof; check dual `(orig_point, fin_point)` binding. | `1` |
+| `NC-1342` `W1/W2/W3` selector or `F13` cut-weight mismatch | `OBR-IR-008` / `009` | `IrError::Nc1342SelectorMismatch` / `F13CutWeightAccountMismatch` | No | Reject mismatched public selector endpoints or split accounting. | `1` |
+| Public lookup domain, range column or transcript shape | `OBR-IR-023` | `IrError::InvalidLookup` | No | Reject invalid arithmetic reference inputs. | `1` |
 | `BF16` Ziv midpoint tie-flip (`NC-ZivFP-5`) | `OBR-IR-010` | `IrError::ZivMidpointTieViolation` `[v0.4]` | No | Reject forged `0.5 ULP` rounding proof. | `1` |
 | `BF16` Ziv tie-zone rate exceeds single-chunk pad (`RISK-3`) | `OBR-IR-011` | `IrError::ZivFallbackChunkBudgetExceeded` `[v0.4]` | **Deterministic fallback** | **Never abort on private data** (`TV = 1` leak!). Prover expands to deterministic multi-chunk uniform-padded Kulisch schedule whose chunk count is public/fixed per sequence-length bucket ([RFC-0009](../rfcs/RFC-0009-native-fp-ziv-single-rounding.md)). Error returned only if caller disables multi-chunk mode or exceeds static memory cap. | `5` |
 | `NC-MoE-3` tied higher-index expert swap (`nc7`) | `OBR-MOE-001` | `MoeError::RouterTieBreakViolation` | No | Reject non-lowest tied expert (`D_tie < 0`). | `1` |

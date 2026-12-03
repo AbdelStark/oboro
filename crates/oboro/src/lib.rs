@@ -6,6 +6,7 @@
 
 mod error;
 pub mod public_kv;
+pub mod public_lookups;
 pub use error::{OboroError, PcsError};
 pub use oboro_core::observability::{
     AuditEvent, EpochBackend, ObservabilitySink, ProverMetricsSnapshot, ProverStage,
