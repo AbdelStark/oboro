@@ -18,6 +18,10 @@ pub mod vocab_logup;
 pub mod vocab_lookup;
 pub mod vocab_shout;
 
+pub use attention::{
+    validate_rope_q14_table, BoundRopeQ14Table, RopeLanePlan, RopePairLayout, RopeQ14Table,
+    ROPE_Q14_MAX_PRODUCT_SPAN, ROPE_Q14_ROUND_BIAS, ROPE_Q14_SHARP_L1_MAX,
+};
 pub use crossover::{
     select_moe_routing_regime, select_vocab_lookup_regime, validate_moe_pcs_profile,
     verify_weighted_logup_star_pushforward, LookupRegime, MoePcsProfile,
@@ -26,9 +30,9 @@ pub use crossover::{
 pub use expert_roots::{ExpertRoot, ExpertWeightRoots, RegisteredExpertLayer};
 pub use fraction_tree::check_public_weighted_pushforward;
 pub use irope::{
-    compute_nope_chunk_temperature, plan_maverick_attention_tiles, validate_irope_pair,
-    validate_kv_block_alignment, MaverickTilePlan, CAUSAL_TILE_DIM, IROPE_CHUNK_SIZE,
-    KV_BLOCK_ALIGNMENT,
+    compute_nope_chunk_temperature, plan_maverick_attention_tiles,
+    try_plan_maverick_attention_tiles, validate_irope_pair, validate_kv_block_alignment,
+    MaverickTilePlan, NopeQueryScales, CAUSAL_TILE_DIM, IROPE_CHUNK_SIZE, KV_BLOCK_ALIGNMENT,
 };
 pub use oboro_core::Vocabulary;
 pub use public_lookup::{check_public_moe_lookup, check_public_weighted_roles};

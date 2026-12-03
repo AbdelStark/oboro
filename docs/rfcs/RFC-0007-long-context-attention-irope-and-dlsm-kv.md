@@ -92,7 +92,7 @@ The public PV tile checker absorbs its five claims before drawing a zero-PoW cha
    Evaluating partner lanes directly at `(z_0, ..., 1 - z_b, ..., z_6)` eliminates every explicit permutation matrix contraction.
 3. **Sharp rounded Q14 joint L1 bound (`23,171`)**: With Q14 signed entries `c = round(2^14 * cos(theta)), s = round(2^14 * sin(theta)) in [-16,384, 16,384]` and `int16` activations `|x| <= 32,768`, naive decoupled bounds give `2 * 32,768 * 16,384 = 1,073,741,824 = HALF_M31 + 1` (`+1` modular wrap). Circle trigonometry pins the exact rounded L1 maximum:
    ```text
-   max_theta (|c(theta)| + |s(theta)|) == 23,171   (attained at 148 Q14 pairs (11,585, 11,586) near pi/4)
+   max_theta (|c(theta)| + |s(theta)|) == 23,171   (for example, the first-quadrant pair (11,585, 11,586) attains it)
    |c * x_0 - s * x_1| + round_bias <= 32,768 * 23,171 + 8,192 = 759,275,520 <= 1,073,741,823 (HALF_M31)
    ```
    leaving `314,466,303` units of wrap-free headroom. Every Q14 table loader MUST assert `|c| + |s| <= 23,171` for all rows before absorbing `rope_2d_root`.
@@ -106,6 +106,16 @@ The public PV tile checker absorbs its five claims before drawing a zero-PoW cha
 2. **`12` `NoPE` global temperature-scaled layers (`l mod 4 == 3`, `rp = 0`)**:
    - Rotary embeddings are disabled (`0` `RoPE` tables or involutions).
    - Queries scale by chunk-constant temperature `tau(t) = 1 + 0.1 * ln(1 + floor((t + 1) / 8,192))` (`floor_scale = 8,192`, `attn_scale = 0.1`), yielding `17` public constants up to `128K` (`129` up to `1M`) folded directly into the public per-chunk `Q`-projection requantization scale multiplier (`0` extra lookups, `0` extra witness columns).
+
+#### Executable rotary and temperature schedules
+
+The clear CPU profile identifies the coefficient table with SHA-512. The preimage is the ASCII domain `oboro/public/RoPE/Q14/table/v1`, model ID (little-endian u32), layout byte, rotary width byte and position count (little-endian u32), followed by 64 interleaved signed little-endian i16 cosine/sine pairs for each physical position. The caller authenticates the expected model, context, lane plan and Section 0 root and binds the complete expected statement before challenges. Validation checks every stored coefficient before binding that root. The receipt admits only the two exact CQIS wire profiles. One bound table supplies references to all eligible Q/K layers. A shorter authorized context may use a longer registered table.
+
+The adjacent layout rotates a contiguous even-width prefix. The fixed bit-6 layout pairs lanes 0..63 with 64..127 and supports a full 128-lane rotation or a zero-width bypass. For partial adjacent rotations the partner evaluation zeros inactive inputs before interpolation. The CPU lane plan evaluates each partner with one coordinate flip and no permutation matrix. A full inference compiler must preserve that lowering when it consumes this schedule. Signed Q14 multiplication rounds nearest with half ties away from zero and checks signed 16-bit outputs. The numerator bound includes the rounding bias. A future M31 constraint that also subtracts a claimed output must bound the entire residual.
+
+Maverick's registered CQIS table uses the specified local position. Meta's implementation indexes its frequency table by absolute position and applies the chunk mask separately. Per-lane Q14 rounding can distinguish these conventions even inside a single causal chunk. For frequency one and inputs `(128,0)` at positions 8,192 and 8,193, the local-position integer dot is 8,832 and the absolute-position dot is 8,821. The 8B sweep exercises 131,072 positions with the three-band Llama 3.1 wavelength scaling. The model descriptor supplies the authorized context and table. [Meta Maverick implementation](https://github.com/meta-llama/llama-models/blob/0e0b8c519242d5833d8c11bffc1232b77ad7f301/models/llama4/model.py) [Meta Llama 3.1 frequencies](https://github.com/meta-llama/llama-models/blob/0e0b8c519242d5833d8c11bffc1232b77ad7f301/models/llama3/model.py)
+
+The NoPE temperature bucket advances at position 8,191, one token before the first local attention window ends. An offline calibration helper combines the base query scale with the temperature, then rounds the result to an integer at the declared binary shift. This helper uses host binary64 arithmetic. Exact execution takes the registered integer multipliers and shift as model parameters. Selecting the coefficient for a public position requires no circuit logarithm or lookup argument.
 
 ### 6. Rectangular `(T_new x T_tot)` `DLSM-KV` Prefix-Trie Cluster-DFS Rollover (`<= 12.345 GiB/GPU`, `NC-0124`)
 
@@ -209,7 +219,7 @@ pub fn validate_dlsm_kv_merge(
 
 1. **Fixed-fanout prefix-trie padding overhead**: Preserving `TV = 0` in Cluster-DFS hides exact tenant suffix counts at the cost of padding under-filled trie clusters to `fixed_fanout`.
 2. **Inter-tile carry bookkeeping complexity**: Managing `block/total` partial-sum carries across `M(M+1)/2` tiles and cross-turn `DLSM-KV` handoffs increases IR graph complexity and requires strict `NC-0505` and `NC-0124` verification gates.
-3. **Global `12` `NoPE` layers remain quadratic in prefill**: While `36` `iRoPE` layers scale linearly (`O(T * 8,192)`), the `12` global `NoPE` layers still incur `O(T^2)` prefill tiles (`5,248,000` tiles/layer at `1M`? Specifically `1024 * 1025 / 2 = 524,800` lower-triangular `1024 x 1024` tiles/layer at `1M`), capping whole-model `1M` prefill reduction at `7.79x` (whereas incremental decode scales linearly `O(T_tot)` on `NoPE` and `O(1)` on `iRoPE`).
+3. **Global `12` `NoPE` layers remain quadratic in prefill**: While `36` `iRoPE` layers scale linearly (`O(T * 8,192)`), the `12` global `NoPE` layers still incur `O(T^2)` prefill tiles (`1024 * 1025 / 2 = 524,800` lower-triangular `1024 x 1024` tiles/layer at `1M`), capping whole-model `1M` prefill reduction at `7.79x` (whereas incremental decode scales linearly `O(T_tot)` on `NoPE` and `O(1)` on `iRoPE`).
 
 ## Migration / Rollout
 
