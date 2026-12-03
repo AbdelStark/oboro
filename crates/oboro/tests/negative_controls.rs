@@ -1039,3 +1039,64 @@ fn nc_0500_through_0506_public_attention_row_and_group_checks() {
     };
     assert_eq!(row.verify(bounds), Err(IrError::AttentionScoreOutOfRange));
 }
+
+#[test]
+fn nc_0124_public_kv_rejects_shifted_blocks_and_padded_decode_queries() {
+    use oboro::moe::{
+        eval_prefix_trie_causal_mask_mle, validate_dlsm_kv_merge, DlsmKvBlockDescriptor,
+        PrefixTrieClusterHeader, PublicKvCheckpoint, RectangularAttentionPlan, Vocabulary,
+        KV_BLOCK_ALIGNMENT,
+    };
+
+    let empty = PublicKvCheckpoint::empty([1; 64], [2; 32], [3; 32], 0, 1).unwrap();
+    let prefix = empty
+        .append(&empty.root(), 0, &[7; 1024], &[-5; 1024])
+        .unwrap();
+    let next = prefix
+        .append(&prefix.root(), prefix.len(), &[1, 2, 3], &[4, 5, 6])
+        .unwrap();
+    let block = prefix.blocks().next().unwrap();
+    let shifted = DlsmKvBlockDescriptor {
+        start_key_abs: next.len(),
+        ..block.clone()
+    };
+    assert_eq!(
+        validate_dlsm_kv_merge(&block, &shifted),
+        Err(MoeError::MisalignedKvBlockBoundary {
+            block_start_key: 1027,
+            alignment: KV_BLOCK_ALIGNMENT
+        })
+    );
+
+    let plan = RectangularAttentionPlan::new(Vocabulary::Llama3_8B, 0, prefix.len(), 3).unwrap();
+    assert_eq!(plan.key_range_at(1026).unwrap(), 0..1027);
+    assert_eq!(
+        plan.key_range_at(1027),
+        Err(MoeError::InvalidAttentionGeometry)
+    );
+
+    let header = PrefixTrieClusterHeader {
+        trie_edge_id: next.edge_id(),
+        t_sys: prefix.len(),
+        t_suf: next.len() - prefix.len(),
+        fixed_fanout: 1,
+        kv_sys_root: prefix.content_root(),
+        kv_prev_root: prefix.root(),
+        kv_next_root: next.root(),
+    };
+    let k0 = [Ext12M31::ZERO; 11];
+    let last = [Ext12M31::ZERO, Ext12M31::ONE]; // suffix query 2, absolute position 1026
+    let padding = [Ext12M31::ONE, Ext12M31::ONE]; // suffix query 3
+    assert_eq!(
+        eval_prefix_trie_causal_mask_mle(&header, &last, &k0).unwrap(),
+        Ext12M31::ONE
+    );
+    assert_eq!(
+        eval_prefix_trie_causal_mask_mle(&header, &padding, &k0).unwrap(),
+        Ext12M31::ZERO
+    );
+    assert_eq!(
+        eval_prefix_trie_causal_mask_mle(&header, &last[..1], &k0),
+        Err(MoeError::InvalidKvGeometry)
+    );
+}

@@ -159,6 +159,11 @@ impl PublicStatement {
         header: &ObroHeader,
         limits: &WireLimits,
     ) -> Result<(), WireError> {
+        if header.version != super::PROTOCOL_VERSION_V1 {
+            return Err(WireError::UnsupportedVersion {
+                version: header.version,
+            });
+        }
         let max_batch = usize::from(limits.max_batch_size.min(64));
         if batch == 0 || batch > max_batch {
             return Err(invalid("batch size outside configured range"));

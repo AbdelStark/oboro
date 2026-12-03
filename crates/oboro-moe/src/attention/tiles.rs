@@ -56,7 +56,7 @@ impl AttentionTileGraph {
         8 * heads_per_group(self.model)
     }
 
-    fn first_key_block(&self, query: usize) -> usize {
+    pub(super) fn first_key_block(&self, query: usize) -> usize {
         if self.model == Vocabulary::Maverick && crate::irope::maverick_uses_irope(self.layer_idx) {
             let blocks_per_chunk = IROPE_CHUNK_SIZE / CAUSAL_TILE_DIM;
             query / blocks_per_chunk * blocks_per_chunk
@@ -102,11 +102,17 @@ impl AttentionTileGraph {
     /// Streams tile coordinates in query-block then key-block order without
     /// allocating the quadratic schedule.
     pub fn tiles(&self) -> impl Iterator<Item = AttentionTileCoord> + '_ {
-        (0..self.tokens.div_ceil(CAUSAL_TILE_DIM))
-            .flat_map(move |q| (self.first_key_block(q)..=q).map(move |k| self.coordinate(q, k)))
+        self.tiles_for_query_blocks(0..self.tokens.div_ceil(CAUSAL_TILE_DIM))
     }
 
-    fn block_range(&self, block: usize) -> Range<usize> {
+    pub(super) fn tiles_for_query_blocks(
+        &self,
+        queries: Range<usize>,
+    ) -> impl Iterator<Item = AttentionTileCoord> + '_ {
+        queries.flat_map(move |q| (self.first_key_block(q)..=q).map(move |k| self.coordinate(q, k)))
+    }
+
+    pub(super) fn block_range(&self, block: usize) -> Range<usize> {
         let start = block * CAUSAL_TILE_DIM;
         start..(start + CAUSAL_TILE_DIM).min(self.tokens)
     }

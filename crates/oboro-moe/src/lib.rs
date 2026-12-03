@@ -19,8 +19,11 @@ pub mod vocab_lookup;
 pub mod vocab_shout;
 
 pub use attention::{
-    validate_rope_q14_table, BoundRopeQ14Table, RopeLanePlan, RopePairLayout, RopeQ14Table,
-    ROPE_Q14_MAX_PRODUCT_SPAN, ROPE_Q14_ROUND_BIAS, ROPE_Q14_SHARP_L1_MAX,
+    eval_prefix_trie_causal_mask_mle, rectangular_score_vars, validate_dlsm_kv_merge,
+    validate_rope_q14_table, BoundRopeQ14Table, DlsmKvBlockDescriptor, PrefixTrieClusterHeader,
+    PublicKvCheckpoint, RectangularAttentionPlan, RectangularAttentionTile, RopeLanePlan,
+    RopePairLayout, RopeQ14Table, ROPE_Q14_MAX_PRODUCT_SPAN, ROPE_Q14_ROUND_BIAS,
+    ROPE_Q14_SHARP_L1_MAX,
 };
 pub use crossover::{
     select_moe_routing_regime, select_vocab_lookup_regime, validate_moe_pcs_profile,

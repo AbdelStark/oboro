@@ -189,6 +189,8 @@ registry! {
         MOE_024: "024", 1, false;
         MOE_025: "025", 1, false;
         MOE_026: "026", 1, false;
+        MOE_027: "027", 1, false;
+        MOE_028: "028", 1, false;
     }
     CUDA (8000) {
         CUDA_001: "001", 5, false;
