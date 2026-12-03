@@ -16,7 +16,8 @@ pub use circle::{
     CircleFftPlan, CirclePoint, CIRCLE_GEN_ORDER_2_31,
 };
 pub use mask_ledger::{
-    combine_coupled_u1_row, MaskLedger, MaskLedgerError, MaskSlotId, SteleUMask,
+    combine_coupled_u1_row, CommittedWitnessRows, MaskKind, MaskLedger, MaskLedgerError,
+    MaskPayload, MaskSlotId, RoundFunctional, SteleUMask, WitnessMaskSlots,
 };
 pub use merkle_q44::{
     MerkleAuthPath512, MerkleError, Q44DedupStats, Q44OpeningBundle, Q44SegmentGeometry,

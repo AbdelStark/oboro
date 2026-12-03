@@ -13,7 +13,8 @@ use oboro::moe::{
     MoeError, MoePcsProfile, NUM_MAVERICK_EXPERTS,
 };
 use oboro::pcs::{
-    validate_circle_randomizer_tail, MaskLedger, MaskLedgerError, PcsQuerySchedule, TailError,
+    validate_circle_randomizer_tail, MaskKind, MaskLedger, MaskLedgerError, MaskPayload,
+    MaskSlotId, PcsQuerySchedule, TailError,
 };
 use oboro::{ArithmeticProfile, Ext12M31, ObroHeader, RegimeFlags, Transcript512, M31};
 
@@ -99,19 +100,63 @@ fn nc3_mf3_pre_absorb_batch_rb_beta_rejected() {
 #[test]
 fn nc4_mask_ledger_double_read_and_unconsumed_rejected() {
     let mut ledger = MaskLedger::new(7);
-    let s0 = ledger.register_slot(Ext12M31::from_i64(99));
-    let s1 = ledger.register_slot(Ext12M31::from_i64(101));
+    let s0 = ledger.register(0, MaskPayload::CoeffRow(vec![Ext12M31::from_i64(99); 3]));
+    let s1 = ledger.register(1, MaskPayload::OodRow(vec![Ext12M31::from_i64(101); 3]));
 
-    assert!(ledger.consume_once(s0, 7).is_ok());
-    // Second read on s0 leaks linear equations (TV = 1) -> rejected!
+    assert!(matches!(
+        ledger.consume_once(s1, 7, 0).unwrap_err(),
+        MaskLedgerError::CrossEpochOrRequestReuse { .. }
+    ));
+    assert!(matches!(
+        ledger.consume_once(s0, 8, 0).unwrap_err(),
+        MaskLedgerError::CrossEpochOrRequestReuse { .. }
+    ));
+    let absent = MaskSlotId { index: 17, ..s0 };
     assert_eq!(
-        ledger.consume_once(s0, 7),
-        Err(MaskLedgerError::DoubleReadLeakTv1 { slot: s0 })
+        ledger.consume_once(absent, 7, 0).unwrap_err(),
+        MaskLedgerError::UnregisteredSlot { slot: absent }
     );
-    // Finalizing while s1 is unconsumed -> rejected!
+    assert_eq!(
+        ledger.consume_scalar_once(s0, 7, 0).unwrap_err(),
+        MaskLedgerError::PayloadKindMismatch {
+            slot: s0,
+            expected: MaskKind::Scalar,
+            actual: MaskKind::CoeffRow,
+        }
+    );
+    assert_eq!(
+        ledger.consume_row_once(s0, 7, 0).unwrap(),
+        vec![Ext12M31::from_i64(99); 3]
+    );
+    assert_eq!(
+        ledger.consume_once(s0, 7, 0).unwrap_err(),
+        MaskLedgerError::DoubleReadLeakTv1 { slot: s0 }
+    );
     assert_eq!(
         ledger.finalize_epoch(),
         Err(MaskLedgerError::UnconsumedObligation { slot: s1 })
+    );
+}
+
+#[test]
+fn suffix_mask_blinds_the_first_endpoint_and_rejects_an_unweighted_sum() {
+    use oboro::pcs::{wire::verify_stele_u_homogeneous_subspace, SteleUMask};
+    use oboro::VerifyError;
+
+    let [z, one, two, four] = [0, 1, 2, 4].map(Ext12M31::from_i64);
+    let valid = [[z, -four, z], [one, z, z]];
+    let mask = SteleUMask::new_checked(valid.map(Vec::from).to_vec()).unwrap();
+    let first = mask.round_univariate(0, &[]);
+    assert_eq!(first, vec![two, -four, z]);
+    assert_eq!(first.iter().copied().fold(z, |a, b| a + b), -two);
+    verify_stele_u_homogeneous_subspace(&valid.concat(), 2).unwrap();
+
+    // Each Plain reduction doubles a constant from its suffix.
+    let half = oboro::verifier::halve_ext12(one);
+    let invalid = [[z, z, one], [-half, z, z]];
+    assert_eq!(
+        verify_stele_u_homogeneous_subspace(&invalid.concat(), 2),
+        Err(VerifyError::SteleUZeroSumViolated)
     );
 }
 
@@ -247,10 +292,10 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
         rows_j,
         cols_k,
         5,
-        1,
+        2,
         9,
         2,
-        1328,
+        871,
     )
     .unwrap();
 
@@ -287,10 +332,10 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
             rows_j,
             cols_k,
             5,
-            1,
+            2,
             9,
             2,
-            1328,
+            871,
         )
         .is_err());
         let mut unsupported = stmt.clone();
@@ -325,7 +370,7 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
         VerifyError::Transcript(TranscriptError::InsufficientPqQromSecurity { .. })
     ));
 
-    // Zero-activation witness must still emit non-zero PSC-blinded digit_claims (`TV = 0`, R-1 guard).
+    // Zero activations exercise the PSC-blinded digit-claim path.
     let zero_witness = PrivateStepWitness {
         activations_i16: vec![0i16; cols_k],
         moe_router: None,
@@ -335,7 +380,7 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
     assert_ne!(
         parsed_zero.digit_claims,
         [Ext12M31::ZERO, Ext12M31::ZERO],
-        "PSC digit_claims must remain blinded on all-zero activations (TV = 0)"
+        "expected fresh digit-claim blinds for this fixture"
     );
     assert!(verify_obp_bytes(&stmt, &zero_proof_bytes).is_ok());
 
@@ -437,16 +482,17 @@ fn nc16_secret_debug_redaction() {
     const COEFFICIENT: u32 = 0x4543_2109;
     let mut ledger = MaskLedger::new(4);
     let no_slots = render(&ledger);
-    let slot = ledger.register_slot(Ext12M31::from_m31(M31::new(MASK)));
+    let slot = ledger.register(0, MaskPayload::Scalar(Ext12M31::from_m31(M31::new(MASK))));
     assert_redacted(&ledger, &[MASK]);
     assert_eq!(render(&ledger), no_slots);
-    ledger.consume_once(slot, 4).unwrap();
+    ledger.consume_once(slot, 4, 0).unwrap();
     assert_eq!(render(&ledger), no_slots);
 
     let poly = Ext12M31::from_m31(M31::new(POLY));
     let mask = SteleUMask::new_checked(vec![vec![poly; 7]]).unwrap();
     assert_redacted(&mask, &[POLY]);
-    let other_shape = SteleUMask::new_checked(vec![vec![Ext12M31::ZERO], vec![poly]]).unwrap();
+    let other_shape =
+        SteleUMask::new_checked(vec![vec![Ext12M31::ZERO; 3], vec![poly; 3]]).unwrap();
     assert_eq!(render(&mask), render(&other_shape));
 
     let columns = vec![vec![M31::new(COEFFICIENT)]; 2];

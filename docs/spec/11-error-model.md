@@ -90,7 +90,7 @@ Each row specifies the assigned suffixes for one namespace. Combine the prefix, 
 | OBR-TRAN | 005..009 | 1 | No | Incomplete lookup commitments, virtual claim batch, field or domain, sampling exhausted, invalid error or lift bound |
 | OBR-SPAN | 001 | 1 | No | Integer span |
 | OBR-PCS | 001..008 | 1 | No | Non-TCB regime, invalid geometry or capacity, zero queries, even/zero randomizer, root mismatch, insufficient UDR security, invalid Circle point or pole, malformed Merkle geometry |
-| OBR-MASK | 001..005 | 1 | No | Double read, missing slot, unconsumed slot, cross-epoch reuse, nonzero interior constant or sum |
+| OBR-MASK | 001..007 | 1 | No | Repeated commitment or read, missing slot, unconsumed slot, cross-epoch or request reuse, invalid mask polynomial or payload, or packed domain below its minimum |
 | OBR-IR | 001..010 | 1 | No | Quotient, RLC, batch order, RMSNorm radix, carry, booleanity, causality, selector, cut weight, midpoint |
 | OBR-IR | 011 | 5 | No | Static Ziv fallback budget |
 | OBR-IR | 012..016 | 1 | No | Digit range, decomposition, contraction span, batch geometry, attained maximum |
@@ -135,8 +135,10 @@ The entire `OBR-EPCH-001..099` range (`11001..11099`) is reserved for epoch mana
 | `q_open == 0` in `.obm` or `PublicStatement` (`nc9`) | `OBR-PCS-003` | `UdrError::ZeroOpeningQueries` | No | Reject immediately before transcript replay. | `1` |
 | Even or zero Circle randomizer tail `r_rand` (`nc5`) | `OBR-PCS-004` | `TailError::EvenCircleTailRankCollapse` / `ZeroRandomizerTail` | No | Reject `.obm` on load; certifier must use `compute_odd_r_rand`. | `1` |
 | Salted Merkle root mismatch or bad `Q44` frontier (`nc9`) | `OBR-PCS-005` | `MerkleError::RootMismatch` / `Q44FrontierMalformed` | No | Reject proof; check `.obm` root pinning or shard integrity. | `1` |
-| `MaskLedger` `G1` double-read / `G2` unknown / `G3` unconsumed / `G4` cross-epoch (`nc4`) | `OBR-MASK-001..004` | `MaskLedgerError::{DoubleReadLeakTv1, UnregisteredSlot, UnconsumedObligation, CrossEpochReuse}` | No | Abort proving immediately without emitting proof (`TV = 1` prevention); zeroize partial masks. | `1` |
+| `MaskLedger` `G1` double-read / `G2` unknown / `G3` unconsumed / `G4` cross-epoch (`nc4`) | `OBR-MASK-001..004` | `MaskLedgerError::{AlreadyCommitted, DoubleReadLeakTv1, UnregisteredSlot, UnconsumedObligation, CrossEpochOrRequestReuse}` | No | Abort proving immediately without emitting proof (`TV = 1` prevention); zeroize partial masks. | `1` |
 | `Stele-U(X)` non-zero interior `w_{l,0}` or non-zero sum | `OBR-MASK-005` | `MaskLedgerError::NonZeroInteriorConstantTerm` / `VerifyError::SteleUZeroSumViolated` | No | Reject proof; mask polynomial violates transcript bijection. | `1` |
+| Mask payload or row geometry mismatch | `OBR-MASK-006` | `MaskLedgerError` | No | Reject the mismatched mask use or committed row layout. | `1` |
+| Packed mask domain below the minimum width | `OBR-MASK-007` | `MaskLedgerError::MaskCodeRateTooHigh` | No | Reject packed mask geometry below log domain 7. | `1` |
 | `R1` `+p` modular alias (`255 + 256 * 8,388,607`, `nc1`) | `OBR-IR-001` | `IrError::QuotientOutOfNarrowRange` | No | Reject forged witness/proof (`q_0` outside `[-128, 127]`). | `1` |
 | `R2` `K`-basis kernel shift (`y_0 + w, y_1 - 1`, `nc2`) | `OBR-IR-002` | `IrError::RlcClaimMismatch` | No | Reject proof; claims bound prior to `beta`. | `1` |
 | `MF-3` premature `(r_b, beta)` squeeze (`nc3`) | `OBR-IR-003` | `IrError::PreAbsorbChallengeOrderingViolation` | No | Reject batch proof; all `B` roots and `B * G` claims required first. | `1` |

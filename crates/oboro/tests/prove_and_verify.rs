@@ -53,6 +53,204 @@ fn fixture(q_open: usize) -> (CertifiedModelArtifact, PublicStatement, PrivateSt
 }
 
 #[test]
+fn registration_and_certificate_decode_share_the_single_matrix_geometry() {
+    let (model, stmt, witness) = fixture(STRICT_QUERIES);
+    for (rows, cols, log_cols, blowup, epochs, reason) in [
+        (
+            1,
+            8,
+            5,
+            2,
+            1,
+            "cols_k too small for packed Stele-U + PSC + digit-claim mask coefficients",
+        ),
+        (
+            4,
+            16,
+            7,
+            0,
+            1,
+            "single-matrix Circle domain must exceed the coefficient row width",
+        ),
+        (
+            1,
+            16,
+            5,
+            2,
+            0,
+            "single-matrix certificate requires at least one online epoch",
+        ),
+        (0, 16, 5, 2, 1, "rows_j and cols_k must be powers of two"),
+        (2, 15, 5, 2, 1, "rows_j and cols_k must be powers of two"),
+        (
+            1,
+            16,
+            5,
+            31,
+            1,
+            "coefficient or Circle domain exceeds supported geometry",
+        ),
+    ] {
+        let cert = ObmCertificate {
+            rows_j: rows,
+            cols_k: cols,
+            log_cols_c: log_cols,
+            blowup_bits: blowup,
+            epochs_p: epochs,
+            ..model.certificate.clone()
+        };
+        let invalid_stmt = PublicStatement {
+            model: cert.clone(),
+            ..stmt.clone()
+        };
+        let expected = VerifyError::MalformedPayload { reason };
+        assert_eq!(
+            ObmCertificate::from_obm_bytes(&cert.to_obm_bytes()),
+            Err(expected.clone())
+        );
+        assert_eq!(verify_obp_bytes(&invalid_stmt, &[]), Err(expected));
+        let weights = vec![0; rows as usize * cols as usize];
+        let result = commit_model_cached(
+            cert.profile,
+            cert.flags,
+            weights,
+            rows as usize,
+            cols as usize,
+            u32::from(log_cols),
+            u32::from(blowup),
+            cert.r_rand as usize,
+            epochs as usize,
+            cert.q_open as usize,
+        );
+        assert!(
+            matches!(result, Err(ProverError::InvalidGeometry { reason: got }) if got == reason)
+        );
+    }
+    // A caller can also supply an already constructed empty-epoch certificate.
+    let mut broken = model;
+    broken.certificate.epochs_p = 0;
+    let invalid_stmt = PublicStatement {
+        model: broken.certificate.clone(),
+        ..stmt
+    };
+    assert!(matches!(
+        prove_single_pass(&broken, &invalid_stmt, &witness),
+        Err(ProverError::InvalidGeometry {
+            reason: "single-matrix certificate requires at least one online epoch",
+        })
+    ));
+}
+
+#[test]
+fn online_prover_rejects_inconsistent_cached_model_dimensions() {
+    let (mut model, mut stmt, witness) = fixture(STRICT_QUERIES);
+    stmt.epoch_index = stmt.model.epochs_p - 1;
+    let check = |model: &CertifiedModelArtifact, stmt: &PublicStatement, expected| {
+        assert!(matches!(
+            prove_single_pass(model, stmt, &witness),
+            Err(ProverError::InvalidGeometry { reason }) if reason == expected
+        ));
+    };
+
+    let weight = model.weights_s8.pop().unwrap();
+    check(&model, &stmt, "weights_s8 length != rows_j * cols_k");
+    model.weights_s8.push(weight);
+
+    let row = model.coeff_rows.pop().unwrap();
+    check(
+        &model,
+        &stmt,
+        "model coefficient row count differs from certificate",
+    );
+    model.coeff_rows.push(row);
+    // Both a weight row and the final limb of the chosen epoch must be full width.
+    for row_index in [0, model.coeff_rows.len() - 1] {
+        let word = model.coeff_rows[row_index].pop().unwrap();
+        check(
+            &model,
+            &stmt,
+            "model coefficient row width differs from certificate",
+        );
+        model.coeff_rows[row_index].push(word);
+    }
+
+    let column = model.codeword_columns.pop().unwrap();
+    check(
+        &model,
+        &stmt,
+        "model codeword column count differs from certificate",
+    );
+    model.codeword_columns.push(column);
+
+    model.certificate.model_root[0] ^= 1;
+    stmt.model.model_root = model.certificate.model_root;
+    check(&model, &stmt, "model Merkle root differs from certificate");
+    model.certificate.model_root = model.merkle_tree.root();
+    stmt.model.model_root = model.certificate.model_root;
+
+    // Make the first opened column short regardless of the fresh query indices.
+    for column in &mut model.codeword_columns {
+        column.pop();
+    }
+    check(
+        &model,
+        &stmt,
+        "opened model column height differs from certificate",
+    );
+
+    model.merkle_tree = oboro::pcs::SaltedMerkleTree512::build(
+        model.merkle_tree.source_id(),
+        &model.codeword_columns[..2],
+        vec![[0; 64]; 2],
+    )
+    .unwrap();
+    model.certificate.model_root = model.merkle_tree.root();
+    stmt.model.model_root = model.certificate.model_root;
+    check(
+        &model,
+        &stmt,
+        "model Merkle tree metadata differs from certificate",
+    );
+}
+
+#[test]
+fn unequal_single_matrix_dimensions_and_odd_tails_round_trip() {
+    // Includes a single base row (empty row challenge), the minimum packed
+    // message width, and the final usable epoch in a second rectangular case.
+    for (rows, cols, log_cols, tail, epochs) in [(1usize, 16usize, 5, 1, 1), (4, 32, 6, 31, 2)] {
+        let weights = (0..rows * cols).map(|i| (i % 31) as i8 - 15).collect();
+        let model = commit_model_cached(
+            ArithmeticProfile::ExactCqis12M31WorldB,
+            RegimeFlags::default_zk_cached(),
+            weights,
+            rows,
+            cols,
+            log_cols,
+            2,
+            tail,
+            epochs,
+            1024,
+        )
+        .unwrap();
+        let stmt = PublicStatement {
+            model: ObmCertificate::from_obm_bytes(&model.certificate.to_obm_bytes()).unwrap(),
+            epoch_index: epochs as u32 - 1,
+            public_io_digest: [0; 64],
+            world_b_numerator: 347_463,
+        };
+        let witness = PrivateStepWitness {
+            activations_i16: (0..cols).map(|i| (i * 13) as i16 - 16).collect(),
+            moe_router: None,
+        };
+        let proof = prove_single_pass(&model, &stmt, &witness).unwrap();
+        assert_eq!(
+            verify_obp_bytes(&stmt, &proof).unwrap().verified_queries,
+            1024
+        );
+    }
+}
+
+#[test]
 fn repeated_registration_and_proving_draw_fresh_entropy() {
     let (model, stmt, witness) = fixture(STRICT_QUERIES);
     let (_, second_registration, _) = fixture(STRICT_QUERIES);

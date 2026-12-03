@@ -1,5 +1,4 @@
-//! Lightweight zero-weight-access verifier for Oboro `.obm` (`OBRM`) model commitments and
-//! `.obp` (`OBRO`) zero-knowledge inference proofs.
+//! Weight-free verification of public single-matrix reference proofs and model commitments.
 
 #![forbid(unsafe_code)]
 
@@ -7,15 +6,14 @@ mod thresholds;
 use thresholds::max_error_for_bits;
 
 use oboro_core::{
-    ChallengePhase, Ext12M31, QromWorldBBudget, TranscriptError, WireError, WireLimits, M31,
-    WIRE_HEADER_LEN, WORLD_B_C_LIFT, WORLD_B_MIN_SECURITY_BITS,
+    ChallengePhase, Ext12M31, QromWorldBBudget, TranscriptError, WireError, M31, WIRE_HEADER_LEN,
+    WORLD_B_C_LIFT, WORLD_B_MIN_SECURITY_BITS,
 };
 use oboro_pcs::udr::require_policy3_security;
-use oboro_pcs::{validate_circle_randomizer_tail, CirclePoint, SaltedMerkleTree512};
+use oboro_pcs::{CirclePoint, SaltedMerkleTree512};
 
 use oboro_pcs::wire::{
     begin_single_matrix_transcript, squeeze_digit_beta, supports_single_matrix_mode,
-    MAX_U1_LOG_COLS,
 };
 
 pub use oboro_pcs::wire::{
@@ -26,9 +24,10 @@ pub use oboro_pcs::wire::{
 };
 
 /// Verification thresholds and total artifact byte limits for the single-matrix format.
-/// Production callers may tighten the soundness threshold and the default wire limits.
+/// Callers may tighten the numerical threshold and the default wire limits.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct VerifyPolicy {
+    /// Requires the declared wire mode. Transcript privacy needs a separate proof.
     pub require_zk_tv0: bool,
     pub min_pq_qrom_bits: f64,
     pub max_obp_bytes: usize,
@@ -37,7 +36,8 @@ pub struct VerifyPolicy {
 }
 
 impl VerifyPolicy {
-    /// Requires TV=0, 128-bit World B security and the independent 360-bit Policy 3 PCS bound.
+    /// Requires the ZK_TV0 header bit, a 128-bit modeled World B threshold,
+    /// and an independent 360-bit modeled Policy 3 PCS threshold.
     pub const fn strict_v1() -> Self {
         Self {
             require_zk_tv0: true,
@@ -102,9 +102,10 @@ impl VerifyPolicy {
     }
 }
 
+/// Successful wire, transcript, contraction and sampled opening checks for a public fixture.
 #[derive(Debug, Clone, PartialEq)]
 pub struct VerificationReport {
-    /// Numerical World B bound for the declared algebraic numerator and the checked PCS geometry.
+    /// Numerical World B estimate conditional on the declared numerator and the PCS folding assumptions.
     pub pq_qrom_bits: f64,
     /// Number of transcript draws with replacement. Each authenticates a model and a witness column.
     pub verified_queries: usize,
@@ -112,7 +113,8 @@ pub struct VerificationReport {
 }
 
 /// Verifies the single-matrix, B=1 M-Cached linear contraction against its statement.
-/// Verification reads only the proof and public certificate.
+/// Verification reads only the proof and public certificate. Use public weights and inputs.
+/// The result covers the sampled contraction checks. Full transcript privacy is uncertified.
 pub fn verify_obp_bytes(
     stmt: &PublicStatement,
     proof_bytes: &[u8],
@@ -143,6 +145,8 @@ pub fn verify_obp_bytes_with_policy(
             .into());
         }
     }
+    // Check certificate geometry before allocating proof rows or reading openings.
+    stmt.model.validate_geometry()?;
     // 1. Validate 16-byte OBRO wire header (mandatory ZK_TV0 bit, reserved == 0x00, exact payload_len).
     let proof = ObpProof::from_obp_bytes(proof_bytes, true)?;
     if proof.header.profile != stmt.model.profile || proof.header.flags != stmt.model.flags {
@@ -163,31 +167,13 @@ pub fn verify_obp_bytes_with_policy(
     // 2. Validate odd Circle randomizer tail, geometry, and concrete Policy 3 D/3 UDR PCS + World B QROM soundness.
     let rows_j = stmt.model.rows_j as usize;
     let cols_k = stmt.model.cols_k as usize;
-    if !rows_j.is_power_of_two() || !cols_k.is_power_of_two() {
-        return Err(VerifyError::MalformedPayload {
-            reason: "rows_j and cols_k must be powers of two",
-        });
-    }
     let log_j = rows_j.trailing_zeros() as usize;
     let log_k = cols_k.trailing_zeros() as usize;
     let log_cols_c = u32::from(stmt.model.log_cols_c);
     let log_domain = log_cols_c + u32::from(stmt.model.blowup_bits);
-    if stmt.model.log_cols_c > MAX_U1_LOG_COLS || log_domain > 30 {
-        return Err(VerifyError::MalformedPayload {
-            reason: "invalid coefficient or Circle domain size",
-        });
-    }
     let c_len = 1usize << log_cols_c;
     let domain_size = 1usize << log_domain;
-    validate_circle_randomizer_tail(cols_k, stmt.model.r_rand as usize, log_cols_c)?;
-
-    let total_model_rows = stmt.model.total_model_rows();
-    if total_model_rows > u64::from(WireLimits::default().max_active_rows) {
-        return Err(VerifyError::MalformedPayload {
-            reason: "model column exceeds wire row limit",
-        });
-    }
-    let total_model_rows = total_model_rows as usize;
+    let total_model_rows = stmt.model.total_model_rows() as usize;
     let eps_pcs = stmt.model.pcs_error(c_len, domain_size)?;
     let eps =
         QromWorldBBudget::zero_pow_error_bound(stmt.world_b_numerator, eps_pcs, WORLD_B_C_LIFT)?;
@@ -207,12 +193,6 @@ pub fn verify_obp_bytes_with_policy(
 
     // Packing layout for U_row: [w_{0,0..2}, ..., w_{m-1,0..2}, u_{Y,1}, u_{Y,2}, r_y0, r_y1] -> 3*log_k + 4 <= cols_k.
     let u_packed_len = 3 * log_k + 4;
-    if u_packed_len > cols_k {
-        return Err(VerifyError::MalformedPayload {
-            reason: "cols_k too small for packed Stele-U + PSC + digit-claim mask coefficients",
-        });
-    }
-
     // 4. Replay linear non-Clone Transcript512 with strict post-claim (r_b, beta) & NC-0630 ordering.
     let mut tr = begin_single_matrix_transcript(&proof.header, stmt, &proof.wit_root)?;
 
@@ -250,7 +230,7 @@ pub fn verify_obp_bytes_with_policy(
 
     // OOD mask fold for packed U_row + gamma * R_ood (preserves TV = 0 on Stele-U coefficients).
     tr.absorb_ext12(b"delta_ood", proof.delta_ood)?;
-    let gamma = tr.squeeze_ext12(ChallengePhase::Mask, b"u_ood_gamma")?;
+    let gamma = tr.squeeze_nonzero_ext::<Ext12M31>(ChallengePhase::Mask, b"u_ood_gamma")?;
 
     // Evaluate MLE of u1_d0, u1_d1, u1_model on message prefix [0..cols_k) at r_k.
     let m_d0 = eval_boolean_mle_ext12(&proof.u1_d0[..cols_k], &r_k);
@@ -377,6 +357,41 @@ fn pack_12_m31(slice: &[M31]) -> Ext12M31 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_verifier_policies_reject_small_mask_domains_before_decoding() {
+        let stmt = PublicStatement {
+            model: ObmCertificate {
+                profile: oboro_core::ArithmeticProfile::ExactCqis12M31WorldB,
+                flags: oboro_core::RegimeFlags::default_zk_cached(),
+                rows_j: 1,
+                cols_k: 16,
+                log_cols_c: 5,
+                blowup_bits: 1,
+                r_rand: 1,
+                epochs_p: 1,
+                q_open: 8,
+                model_root: [0; 64],
+            },
+            epoch_index: 0,
+            public_io_digest: [0; 64],
+            world_b_numerator: 1,
+        };
+        for policy in [
+            VerifyPolicy::strict_v1(),
+            VerifyPolicy::insecure_reduced_queries_for_testing(),
+        ] {
+            assert_eq!(
+                verify_obp_bytes_with_policy(&stmt, &[], &policy),
+                Err(VerifyError::MaskLedger(
+                    oboro_pcs::MaskLedgerError::MaskCodeRateTooHigh {
+                        mask_log_n: 6,
+                        min_required: 7,
+                    }
+                ))
+            );
+        }
+    }
 
     #[test]
     fn verifier_compares_probability_at_dyadic_and_fractional_floors() {

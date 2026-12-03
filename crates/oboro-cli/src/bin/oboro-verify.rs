@@ -68,7 +68,7 @@ fn main() -> ExitCode {
     match verify_obp_bytes(&stmt, &obp_bytes) {
         Ok(rep) => {
             println!(
-                "VERIFIED {obp_path}: {} bytes, {} paired query draws, {:.2}-bit World B numerical bound for the declared numerator (k=0)",
+                "VERIFIED {obp_path}: {} bytes, {} paired query draws, {:.2}-bit modeled World B bound for the declared numerator (k=0), transcript privacy uncertified",
                 rep.proof_bytes, rep.verified_queries, rep.pq_qrom_bits
             );
             ExitCode::SUCCESS

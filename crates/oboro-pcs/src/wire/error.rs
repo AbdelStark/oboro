@@ -1,4 +1,4 @@
-use crate::{CircleError, MerkleError, TailError, UdrError};
+use crate::{CircleError, MaskLedgerError, MerkleError, TailError, UdrError};
 use core::fmt;
 use oboro_core::{ErrorCode, OboroErrorCode};
 use oboro_core::{TranscriptError, WireError};
@@ -12,6 +12,7 @@ pub enum VerifyError {
     Tail(TailError),
     Circle(CircleError),
     Merkle(MerkleError),
+    MaskLedger(MaskLedgerError),
     Udr(UdrError),
     InvalidPolicy {
         reason: &'static str,
@@ -52,6 +53,7 @@ impl fmt::Display for VerifyError {
             Self::Tail(e) => write!(f, "Circle tail error: {e}"),
             Self::Circle(e) => write!(f, "Circle geometry error: {e}"),
             Self::Merkle(e) => write!(f, "salted Merkle verification error: {e}"),
+            Self::MaskLedger(e) => write!(f, "mask geometry error: {e}"),
             Self::Udr(e) => write!(f, "PCS UDR soundness error: {e}"),
             Self::InvalidPolicy { reason } => write!(f, "invalid verification policy: {reason}"),
             Self::HeaderMismatchWithStatement => {
@@ -110,6 +112,7 @@ impl std::error::Error for VerifyError {
             Self::Tail(inner) => Some(inner),
             Self::Circle(inner) => Some(inner),
             Self::Merkle(inner) => Some(inner),
+            Self::MaskLedger(inner) => Some(inner),
             Self::Udr(inner) => Some(inner),
             _ => None,
         }
@@ -136,6 +139,7 @@ impl OboroErrorCode for VerifyError {
             Self::Tail(inner) => inner.code(),
             Self::Circle(inner) => inner.code(),
             Self::Merkle(inner) => inner.code(),
+            Self::MaskLedger(inner) => inner.code(),
             Self::Udr(inner) => inner.code(),
         }
     }
@@ -164,6 +168,11 @@ impl From<CircleError> for VerifyError {
 impl From<MerkleError> for VerifyError {
     fn from(v: MerkleError) -> Self {
         Self::Merkle(v)
+    }
+}
+impl From<MaskLedgerError> for VerifyError {
+    fn from(v: MaskLedgerError) -> Self {
+        Self::MaskLedger(v)
     }
 }
 impl From<UdrError> for VerifyError {
@@ -199,6 +208,13 @@ mod tests {
         check(CircleError::AntipodalPole, ErrorCode::PCS_007);
         check(MerkleError::RootMismatch, ErrorCode::PCS_005);
         check(UdrError::ZeroOpeningQueries, ErrorCode::PCS_003);
+        check(
+            MaskLedgerError::MaskCodeRateTooHigh {
+                mask_log_n: 6,
+                min_required: 7,
+            },
+            ErrorCode::MASK_007,
+        );
         assert!(VerifyError::HeaderMismatchWithStatement.source().is_none());
     }
 }
