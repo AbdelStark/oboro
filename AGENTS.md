@@ -58,6 +58,16 @@ Every new algebraic reduction, lookup compression, or batching optimization must
 - `nc8_non_causal_j_star_and_irope_and_kv_alignment_rejected`: rejects non-causal `j* > i`, cross-chunk `(8192, 8191)` `iRoPE` pairs (`NC-iRoPE-4`), and unaligned KV blocks (`NC-0124`).
 - `nc9_obro_header_and_payload_tamper_rejected_end_to_end`: rejects non-zero `header[7]`, stripped `ZK_TV0` bit, sumcheck bit-flips, and Merkle sibling tampers on end-to-end `.obp` bytes.
 
+The SDK suite also exercises the following numbered public boundaries.
+
+- `nc10` covers Zero-PoW on all four algebraic round classes and the accepted/rejected World B numerator boundary.
+- `nc11` checks the per-level PCS root barrier and single use of its query authorization.
+- `nc12` checks signed INT8 accumulation limits, byte-limb weights, row order, four-product M31 chunks and the 97th carry in the CPU reference. A carry past 96 bits contributes 8 modulo M31.
+- `nc13` rejects both excluded proximity regimes. The explicit public-data verifier exercises the numerical 128-bit floor. Strict confidential verification currently returns `OBR-VRFY-013`.
+- `nc14` has public selector and split-weight arithmetic coverage. Its private BDT-GKR replay remains open. [Tracker](https://github.com/AbdelStark/oboro/issues/45)
+- `nc15` checks clear BF16 midpoints, sticky tails, attained exponents and the served-value unary tolerance. Private slot contents and openings remain tracked separately. [Native proof tracker](https://github.com/AbdelStark/oboro/issues/42)
+- `nc16` checks redacted output, byte budgets on complete public artifacts and bounded vector counts. Durable crash recovery and rollback checks require the epoch store. [Epoch store tracker](https://github.com/AbdelStark/oboro/issues/57)
+
 ## 6. Honest analytical vs measured benchmark reporting
 
 1. Tag analytical bandwidth, Tensor Core, and instruction-count models with `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`. Never present derived rooflines or CPU emulator runs as achieved GPU wall-clock benchmarks.

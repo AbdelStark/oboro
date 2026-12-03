@@ -103,10 +103,16 @@ Every PR touching any protocol crate must keep all 16 entries green. Any new alg
 | `nc10` | `C4` non-zero `grind_bits` on `{Sumcheck, Rlc, Sz, Mask}` & `GR-4` World B numerator `520,192 > 520,191` | `Transcript512` **plus** forged `.obp` with numerator `520,192` rejected by `verify_obp_bytes` | `OBR-TRAN-001`, `OBR-TRAN-003` |
 | `nc11` | Per-level `NC-0630` root barrier (squeeze after `model_root` before `wit_root` or `u1_pcs_barrier` / recursive `PcsLevelRoot`) | `Transcript512` causal phase machine **plus** reordered `.obp` transcript test | `OBR-TRAN-002` |
 | `nc12` | `MAX_SAFE_INT32_K + 1` (`65,794`) GEMV wrap, `B1..B6` GEMV controls, `5`-prod `u64` bound, `Acc96` dropped carry | `oboro-cuda` reference & CUDA parity suite | `OBR-CUDA-001` |
-| `nc13` | Non-TCB `ConditionalJohnsonMcaSeparated` (`2025/2055 Thm 4.6`), `RefutedCapacityMca`, and sub-128-bit `q_open = 6` under default `VerifyPolicy::strict_v1()` | `PcsQuerySchedule` **plus** `verify_obp_bytes` default fail-closed rejection | `OBR-PCS-001`, `OBR-TRAN-004` |
+| `nc13` | Conditional Johnson MCA, refuted capacity MCA, and a public fixture with `q_open = 6` | The unconditional scheduler rejects the excluded regimes. The explicit public policy checks the 128-bit numeric floor. The confidential default rejects the unavailable confidential relation before that floor. | `OBR-PCS-001`, `OBR-TRAN-004`, `OBR-VRFY-013` |
 | `nc14` | `SelectedProduct NC-1342` (`W1` `AsymOrigOnly`, `W2` `AsymFinOnly`, `W3` `Forge::deselect`) & `F13` dropped cut-weight split instance | End-to-end `BDT-GKR` `.obp` verifier rejection | `OBR-VRFY-020..021` |
 | `nc15` | `Native-FP NC-ZivFP-5` `0.5 ULP` midpoint tie-flip, `> 1 ULP` nonlinearity enclosure forgery, and adversarial `BF16` tie-zone uniform-padding completeness (`RISK-3`) | `NativeBf16Ziv` / `NativeFp8Ziv` / `NativeMxfp4Ziv` `.obp` verifier rejection & zero-abort completeness check | `OBR-VRFY-025..026` |
 | `nc16` | `TV = 0` `Debug` secret redaction canary sweep (`MaskLedger`, `SaltedMerkleTree512`, `PrivateStepWitness`, `CertifiedModelArtifact`), untrusted-length `.obp`/`.obm` DoS cap (`> 32 MiB` / `> 2 MiB`), and `EpochStore` rollback / burn-on-crash epoch reuse (`RISK-6`) | `format!("{:?}")` canary scan **plus** malicious `u32::MAX` vector-prefix wire bytes rejected in `< 1 ms` with `< 1 MiB` alloc **plus** simulated snapshot rollback & crash-burn epoch-reuse rejection | `OBR-WIRE-011`, `OBR-EPCH-002` |
+
+#### Executable public controls
+
+The SDK integration tests check NC10–NC13 through the real configuration, transcript, CPU arithmetic and public-verification APIs. The reduced-query feature test uses an honestly generated six-query proof. NC12 also checks the carry above a 96-bit accumulator against an independent unsigned 128-bit calculation. The CPU reference preserves the exact register state while the sum fits and folds the 97th bit into the M31 residue when needed.
+
+NC16 exercises redaction and the configured byte and vector limits. The full manifest source-count regression rejects before allocating or decoding vector elements. The public NC14 selector and NC15 BF16 checks cover clear arithmetic. Their authenticated private proof paths and the NC16 durable rollback test remain open. [Remaining verification controls](https://github.com/AbdelStark/oboro/issues/45)
 
 ### 3. Finite-Field Exhaustive Sweeps and Property-Based Testing
 
