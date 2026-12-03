@@ -7,9 +7,30 @@
 //! - `6`: `RegimeFlags` bitmask (`M_CACHED`, `B_SYNC`, `ACTIVE_MOE`, `ZK_TV0`)
 //! - `7`: `0x00` reserved (strictly enforced zero; non-zero rejected)
 //! - `8..16`: `u64` little-endian payload byte length
+//!
+//! A section parser must consume its declared body before reading the next
+//! section. The artifact codec also checks the expected number of sections.
+//!
+//! ```
+//! use oboro_core::wire::{WireCursor, WireError};
+//!
+//! // Section 0, zero flags and reserved bytes, four-byte body.
+//! let bytes = [0, 0, 0, 0, 4, 0, 0, 0, 42, 0, 0, 0];
+//! let mut payload = WireCursor::new(&bytes);
+//! let (_, mut section) = payload.read_section(0)?;
+//! assert_eq!(section.read_u32()?, 42);
+//! section.ensure_empty(Some(0))?;
+//! payload.ensure_empty(None)?;
+//! # Ok::<(), WireError>(())
+//! ```
 
-use crate::{Ext12M31, M31};
+use crate::{Ext12M31, Ext16M31, ExtScalar, M31};
 use core::fmt;
+
+mod statement;
+pub use statement::{
+    IoBindingMode, IoDescriptors, MoeSubMode, PrivateRequestIo, PublicRequestIo, PublicStatement,
+};
 
 pub const OBRO_MAGIC: [u8; 4] = *b"OBRO";
 pub const OBRM_MAGIC: [u8; 4] = *b"OBRM";
@@ -82,9 +103,9 @@ impl RegimeFlags {
     }
 }
 
-/// Public inputs for a proof over the supplied model certificate.
+/// Public inputs for the legacy single-matrix format with an embedded model certificate.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PublicStatement<C> {
+pub struct SingleMatrixStatement<C> {
     pub model: C,
     pub epoch_index: u32,
     pub public_io_digest: [u8; 64],
@@ -94,14 +115,23 @@ pub struct PublicStatement<C> {
 /// RFC-0001 limits for untrusted artifacts. Byte caps include the fixed header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WireLimits {
+    /// Maximum total proof bytes, including its 16-byte header.
     pub max_obp_bytes: usize,
+    /// Maximum total model manifest bytes, including its 16-byte header.
     pub max_obm_bytes: usize,
+    /// Maximum requests in a proof.
     pub max_batch_size: u16,
+    /// Maximum rounds in one sumcheck block.
     pub max_sumcheck_rounds: u8,
+    /// Maximum sumcheck blocks in a proof.
     pub max_sumcheck_blocks: usize,
+    /// Maximum deduplicated sibling digests per Q44 segment.
     pub max_q44_siblings: usize,
+    /// Maximum distinct queried leaves per Q44 segment.
     pub max_q44_unique_leaves: usize,
+    /// Maximum active rows per opened segment.
     pub max_active_rows: u32,
+    /// Maximum sources in a certified model.
     pub max_sources: u32,
 }
 
@@ -121,24 +151,87 @@ impl Default for WireLimits {
     }
 }
 
+/// Failure to decode canonical wire data under the selected profile and limits.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WireError {
-    BufferTooShort { actual: usize },
-    InvalidMagic { expected: [u8; 4], actual: [u8; 4] },
-    UnsupportedVersion { version: u8 },
-    UnknownProfile { profile: u8 },
-    InvalidRegimeFlags { flags: u8 },
+    BufferTooShort {
+        actual: usize,
+    },
+    InvalidMagic {
+        expected: [u8; 4],
+        actual: [u8; 4],
+    },
+    UnsupportedVersion {
+        version: u8,
+    },
+    UnknownProfile {
+        profile: u8,
+    },
+    InvalidRegimeFlags {
+        flags: u8,
+    },
+    /// The public statement conflicts with a header flag or regime limit.
+    InvalidRegimeCombination {
+        reason: &'static str,
+    },
     MissingMandatoryZkTv0Flag,
-    NonZeroReservedByte { byte: u8 },
-    PayloadLengthMismatch { declared: u64, actual: u64 },
-    PayloadTooLarge { declared: u64, max_allowed: usize },
-    UnexpectedEof { needed: usize, remaining: usize },
-    VectorLengthExceeded { declared: usize, max_allowed: usize },
+    NonZeroReservedByte {
+        byte: u8,
+    },
+    PayloadLengthMismatch {
+        declared: u64,
+        actual: u64,
+    },
+    PayloadTooLarge {
+        declared: u64,
+        max_allowed: usize,
+    },
+    UnexpectedEof {
+        needed: usize,
+        remaining: usize,
+    },
+    VectorLengthExceeded {
+        declared: usize,
+        max_allowed: usize,
+    },
+    /// A section was missing, repeated, or requested out of order.
+    UnexpectedSectionId {
+        expected: u8,
+        actual: u8,
+    },
+    /// A v1 section carries undefined flag bits.
+    UnexpectedSectionFlags {
+        section_id: u8,
+        flags: u8,
+    },
+    /// One or both reserved bytes in a section header are nonzero.
+    NonZeroSectionReserved {
+        section_id: u8,
+        bytes: [u8; 2],
+    },
+    /// The section has fewer bytes than the scalar width selected by its arithmetic profile.
+    ProfileScalarWidthMismatch {
+        expected: usize,
+        remaining: usize,
+    },
+    /// The declared Circle randomizer tail has even length.
+    EvenCircleTail {
+        r_rand: u32,
+    },
+    /// A length-prefixed URI exceeds its bound or is not a valid UTF-8 path.
+    InvalidUtf8OrUri,
     ZeroElementWidth,
-    NonCanonicalM31 { raw: u32 },
-    TrailingPayloadBytes { remaining: usize },
-    TrailingSectionBytes { section_id: u8, remaining: usize },
+    NonCanonicalM31 {
+        raw: u32,
+    },
+    TrailingPayloadBytes {
+        remaining: usize,
+    },
+    TrailingSectionBytes {
+        section_id: u8,
+        remaining: usize,
+    },
 }
 
 impl fmt::Display for WireError {
@@ -158,6 +251,9 @@ impl fmt::Display for WireError {
             }
             Self::InvalidRegimeFlags { flags } => {
                 write!(f, "unknown bits set in regime flags 0x{flags:02x}")
+            }
+            Self::InvalidRegimeCombination { reason } => {
+                write!(f, "invalid regime combination: {reason}")
             }
             Self::MissingMandatoryZkTv0Flag => {
                 write!(f, "ZK proof header missing mandatory ZK_TV0 flag (bit 3)")
@@ -180,6 +276,27 @@ impl fmt::Display for WireError {
             } => {
                 write!(f, "element count {declared} exceeds limit {max_allowed}")
             }
+            Self::UnexpectedSectionId { expected, actual } => {
+                write!(f, "expected section {expected}, found {actual}")
+            }
+            Self::UnexpectedSectionFlags { section_id, flags } => {
+                write!(f, "section {section_id} has unknown flags 0x{flags:02x}")
+            }
+            Self::NonZeroSectionReserved { section_id, bytes } => write!(
+                f,
+                "section {section_id} reserved bytes must be zero, got {bytes:02x?}"
+            ),
+            Self::ProfileScalarWidthMismatch {
+                expected,
+                remaining,
+            } => write!(
+                f,
+                "profile requires {expected} scalar bytes, only {remaining} remaining"
+            ),
+            Self::EvenCircleTail { r_rand } => {
+                write!(f, "Circle randomizer tail {r_rand} must be odd")
+            }
+            Self::InvalidUtf8OrUri => write!(f, "invalid length-prefixed UTF-8 URI"),
             Self::ZeroElementWidth => write!(f, "wire elements must consume at least one byte"),
             Self::NonCanonicalM31 { raw } => write!(f, "non-canonical M31 value {raw}"),
             Self::TrailingPayloadBytes { remaining } => {
@@ -205,17 +322,24 @@ impl std::error::Error for WireError {}
 /// Forward-only reader over an untrusted artifact or section body.
 pub struct WireCursor<'a> {
     buf: &'a [u8],
+    next_section_id: u8,
 }
 
 impl<'a> WireCursor<'a> {
+    /// Starts reading at the first byte. Section envelopes start at ID zero.
     pub const fn new(buf: &'a [u8]) -> Self {
-        Self { buf }
+        Self {
+            buf,
+            next_section_id: 0,
+        }
     }
 
+    /// Returns the number of unread bytes.
     pub const fn remaining(&self) -> usize {
         self.buf.len()
     }
 
+    /// Requires exact consumption. Supply the section ID for an inner cursor.
     pub fn ensure_empty(&self, section_id: Option<u8>) -> Result<(), WireError> {
         let remaining = self.remaining();
         if remaining == 0 {
@@ -230,6 +354,7 @@ impl<'a> WireCursor<'a> {
         }
     }
 
+    /// Consumes exactly `n` bytes or reports the number still available.
     pub fn read_exact(&mut self, n: usize) -> Result<&'a [u8], WireError> {
         if n > self.remaining() {
             return Err(WireError::UnexpectedEof {
@@ -248,37 +373,157 @@ impl<'a> WireCursor<'a> {
         Ok(bytes)
     }
 
+    /// Reads an unsigned byte.
     pub fn read_u8(&mut self) -> Result<u8, WireError> {
         Ok(self.read_exact(1)?[0])
     }
 
+    /// Reads a little-endian 16-bit integer.
     pub fn read_u16(&mut self) -> Result<u16, WireError> {
         Ok(u16::from_le_bytes(self.read_array()?))
     }
 
+    /// Reads a little-endian 32-bit integer.
     pub fn read_u32(&mut self) -> Result<u32, WireError> {
         Ok(u32::from_le_bytes(self.read_array()?))
     }
 
+    /// Reads a little-endian 64-bit integer.
     pub fn read_u64(&mut self) -> Result<u64, WireError> {
         Ok(u64::from_le_bytes(self.read_array()?))
     }
 
+    /// Reads the 64 bytes of a SHA-512 digest or Merkle salt.
     pub fn read_digest512(&mut self) -> Result<[u8; 64], WireError> {
         self.read_array()
     }
 
+    /// Reads one canonical M31 limb. Values at or above the modulus are rejected.
     pub fn read_m31(&mut self) -> Result<M31, WireError> {
         let raw = self.read_u32()?;
         M31::from_canonical_checked(raw).ok_or(WireError::NonCanonicalM31 { raw })
     }
 
+    /// Reads the twelve canonical limbs of an extension element in basis order.
     pub fn read_ext12(&mut self) -> Result<Ext12M31, WireError> {
         let mut limbs = [M31::ZERO; 12];
         for limb in &mut limbs {
             *limb = self.read_m31()?;
         }
         Ok(Ext12M31::from_m31_limbs(limbs))
+    }
+
+    /// Reads the field width selected by header byte 5. All limbs must be canonical.
+    pub fn read_ext_scalar(&mut self, profile: ArithmeticProfile) -> Result<ExtScalar, WireError> {
+        let width = match profile {
+            ArithmeticProfile::ExactCqis16M31Td => 64,
+            ArithmeticProfile::ExactCqis12M31WorldB
+            | ArithmeticProfile::NativeFp8Ziv
+            | ArithmeticProfile::NativeBf16Ziv
+            | ArithmeticProfile::NativeMxfp4Ziv => 48,
+        };
+        if self.remaining() < width {
+            return Err(WireError::ProfileScalarWidthMismatch {
+                expected: width,
+                remaining: self.remaining(),
+            });
+        }
+        if width == 48 {
+            return Ok(ExtScalar::Ext12(self.read_ext12()?));
+        }
+        let mut limbs = [M31::ZERO; 16];
+        for limb in &mut limbs {
+            *limb = self.read_m31()?;
+        }
+        Ok(ExtScalar::Ext16(Ext16M31::from_m31_limbs(limbs)))
+    }
+
+    /// Reads a u16-length-prefixed UTF-8 URI bounded by both `max_bytes` and 1024 bytes.
+    /// Validates percent escapes once and rejects NUL and parent path segments
+    /// in both literal and escaped form. Returns the original URI for the host resolver.
+    pub fn read_uri(&mut self, max_bytes: usize) -> Result<&'a str, WireError> {
+        let n = usize::from(self.read_u16()?);
+        if n > max_bytes.min(1024) {
+            return Err(WireError::InvalidUtf8OrUri);
+        }
+        let uri =
+            core::str::from_utf8(self.read_exact(n)?).map_err(|_| WireError::InvalidUtf8OrUri)?;
+        let mut bytes = uri.bytes();
+        let mut decoded_path = Vec::with_capacity(n);
+        let mut in_path = true;
+        while let Some(byte) = bytes.next() {
+            if matches!(byte, b'?' | b'#') {
+                in_path = false;
+            }
+            let decoded = if byte == b'%' {
+                let mut nibble = || {
+                    bytes
+                        .next()
+                        .and_then(|b| char::from(b).to_digit(16))
+                        .ok_or(WireError::InvalidUtf8OrUri)
+                };
+                ((nibble()? << 4) | nibble()?) as u8
+            } else {
+                byte
+            };
+            if decoded == 0 {
+                return Err(WireError::InvalidUtf8OrUri);
+            }
+            if in_path {
+                decoded_path.push(decoded);
+            }
+        }
+        if decoded_path
+            .split(|byte| matches!(byte, b'/' | b'\\'))
+            .any(|part| part == b"..")
+        {
+            return Err(WireError::InvalidUtf8OrUri);
+        }
+        Ok(uri)
+    }
+
+    /// Reads the next contiguous v1 section and returns its flags and bounded body.
+    /// Call `body.ensure_empty(Some(id))` after decoding the section. The artifact
+    /// decoder determines the section count and then calls `ensure_empty(None)`.
+    pub fn read_section(&mut self, expected_id: u8) -> Result<(u8, WireCursor<'a>), WireError> {
+        if self.next_section_id > 5 && self.remaining() != 0 {
+            return Err(WireError::TrailingPayloadBytes {
+                remaining: self.remaining(),
+            });
+        }
+        if expected_id != self.next_section_id {
+            return Err(WireError::UnexpectedSectionId {
+                expected: self.next_section_id,
+                actual: expected_id,
+            });
+        }
+        let mut envelope = Self::new(self.buf);
+        let id = envelope.read_u8()?;
+        if id != expected_id {
+            return Err(WireError::UnexpectedSectionId {
+                expected: expected_id,
+                actual: id,
+            });
+        }
+        let flags = envelope.read_u8()?;
+        if flags != 0 {
+            return Err(WireError::UnexpectedSectionFlags {
+                section_id: id,
+                flags,
+            });
+        }
+        let reserved = envelope.read_array()?;
+        if reserved != [0, 0] {
+            return Err(WireError::NonZeroSectionReserved {
+                section_id: id,
+                bytes: reserved,
+            });
+        }
+        let n = envelope.read_u32()? as usize;
+        let body = envelope.read_exact(n)?;
+        self.buf = envelope.buf;
+        self.next_section_id += 1;
+        Ok((flags, Self::new(body)))
     }
 
     /// Check the count limit and available encoded bytes before decoding any element.
@@ -307,6 +552,7 @@ impl<'a> WireCursor<'a> {
         Ok(len)
     }
 
+    /// Reads a count-prefixed sequence, preflighting its minimum encoded size before allocation.
     pub fn read_vec_bounded<T>(
         &mut self,
         max_len: usize,
@@ -473,6 +719,207 @@ fn decode_raw(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn little_endian_canonical_primitives() {
+        let bytes = (0..80u8).collect::<Vec<_>>();
+        let mut cur = WireCursor::new(&bytes);
+        assert_eq!(cur.read_u8(), Ok(0));
+        assert_eq!(cur.read_u16(), Ok(0x0201));
+        assert_eq!(cur.read_u32(), Ok(0x0605_0403));
+        assert_eq!(cur.read_u64(), Ok(0x0e0d_0c0b_0a09_0807));
+        assert_eq!(cur.read_digest512().unwrap().as_slice(), &bytes[15..79]);
+        assert_eq!(cur.read_u8(), Ok(79));
+        assert_eq!(cur.ensure_empty(None), Ok(()));
+        for raw in [crate::M31_PRIME, 1 << 31, u32::MAX] {
+            assert_eq!(
+                WireCursor::new(&raw.to_le_bytes()).read_m31(),
+                Err(WireError::NonCanonicalM31 { raw })
+            );
+        }
+
+        for profile in [
+            ArithmeticProfile::ExactCqis12M31WorldB,
+            ArithmeticProfile::NativeFp8Ziv,
+            ArithmeticProfile::NativeBf16Ziv,
+            ArithmeticProfile::NativeMxfp4Ziv,
+        ] {
+            let bytes = Ext12M31::W.to_le_bytes();
+            let mut cur = WireCursor::new(&bytes);
+            assert_eq!(
+                cur.read_ext_scalar(profile),
+                Ok(ExtScalar::Ext12(Ext12M31::W))
+            );
+            assert_eq!(cur.remaining(), 0);
+        }
+        let profile = ArithmeticProfile::ExactCqis16M31Td;
+        let mut bytes = Ext16M31::Z.to_le_bytes();
+        let mut cur = WireCursor::new(&bytes);
+        assert_eq!(
+            cur.read_ext_scalar(profile),
+            Ok(ExtScalar::Ext16(Ext16M31::Z))
+        );
+        assert_eq!(cur.remaining(), 0);
+        assert_eq!(
+            WireCursor::new(&bytes[..48]).read_ext_scalar(profile),
+            Err(WireError::ProfileScalarWidthMismatch {
+                expected: 64,
+                remaining: 48
+            })
+        );
+        bytes[60..].copy_from_slice(&crate::M31_PRIME.to_le_bytes());
+        assert_eq!(
+            WireCursor::new(&bytes).read_ext_scalar(profile),
+            Err(WireError::NonCanonicalM31 {
+                raw: crate::M31_PRIME
+            })
+        );
+    }
+
+    #[test]
+    fn section_envelopes_bound_each_body_and_require_consecutive_ids() {
+        let wire = [0, 0, 0, 0, 1, 0, 0, 0, 42, 1, 0, 0, 0, 0, 0, 0, 0, 0xff];
+        let mut cur = WireCursor::new(&wire);
+        let (flags, mut first) = cur.read_section(0).unwrap();
+        assert_eq!(flags, 0);
+        assert_eq!(
+            first.ensure_empty(Some(0)),
+            Err(WireError::TrailingSectionBytes {
+                section_id: 0,
+                remaining: 1
+            })
+        );
+        assert_eq!(first.read_u8(), Ok(42));
+        assert_eq!(first.ensure_empty(Some(0)), Ok(()));
+        assert!(first.read_u8().is_err());
+        assert!(cur.read_section(0).is_err());
+        assert!(cur.read_section(2).is_err());
+        cur.read_section(1)
+            .unwrap()
+            .1
+            .ensure_empty(Some(1))
+            .unwrap();
+        assert_eq!(
+            cur.ensure_empty(None),
+            Err(WireError::TrailingPayloadBytes { remaining: 1 })
+        );
+
+        for (offset, value, error) in [
+            (
+                0,
+                1,
+                WireError::UnexpectedSectionId {
+                    expected: 0,
+                    actual: 1,
+                },
+            ),
+            (
+                1,
+                1,
+                WireError::UnexpectedSectionFlags {
+                    section_id: 0,
+                    flags: 1,
+                },
+            ),
+            (
+                2,
+                1,
+                WireError::NonZeroSectionReserved {
+                    section_id: 0,
+                    bytes: [1, 0],
+                },
+            ),
+            (
+                3,
+                1,
+                WireError::NonZeroSectionReserved {
+                    section_id: 0,
+                    bytes: [0, 1],
+                },
+            ),
+            (
+                4,
+                2,
+                WireError::UnexpectedEof {
+                    needed: 2,
+                    remaining: 1,
+                },
+            ),
+        ] {
+            let mut bad = wire[..9].to_vec();
+            bad[offset] = value;
+            assert_eq!(WireCursor::new(&bad).read_section(0).err(), Some(error));
+        }
+        let mut duplicate = wire;
+        duplicate[9] = 0;
+        let mut cur = WireCursor::new(&duplicate);
+        cur.read_section(0).unwrap();
+        assert_eq!(
+            cur.read_section(1).err(),
+            Some(WireError::UnexpectedSectionId {
+                expected: 1,
+                actual: 0
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_length_bomb_before_vector_decoder_runs() {
+        let bytes = [0xff; 64];
+        assert_eq!(
+            WireCursor::new(&bytes).read_vec_bounded::<u8>(4096, 1, |_| panic!(
+                "unexpected allocation or element decode"
+            )),
+            Err(WireError::VectorLengthExceeded {
+                declared: u32::MAX as usize,
+                max_allowed: 4096
+            })
+        );
+    }
+
+    #[test]
+    fn uri_is_bounded_utf8_without_nul_or_parent_segments() {
+        fn wire(bytes: &[u8]) -> Vec<u8> {
+            let mut wire = (bytes.len() as u16).to_le_bytes().to_vec();
+            wire.extend_from_slice(bytes);
+            wire
+        }
+        let good = "file:///data/朧..v1/weights%20shard?name=../x";
+        assert_eq!(
+            WireCursor::new(&wire(good.as_bytes())).read_uri(512),
+            Ok(good)
+        );
+        for bad in [
+            b"../data".as_slice(),
+            b"data/..",
+            b"data/../weights",
+            b"data/..?v=1",
+            b"dir/%2e%2E/file",
+            b"dir%2f.%2e%5cfile",
+            b"dir%3f/%2e%2e/file",
+            b"x?q=%00",
+            b"x%2",
+            b"x%zz",
+            b"data\\..\\weights",
+            b"data\0",
+            &[0xff],
+        ] {
+            assert_eq!(
+                WireCursor::new(&wire(bad)).read_uri(512),
+                Err(WireError::InvalidUtf8OrUri)
+            );
+        }
+        let at_limit = wire(&[b'a'; 1024]);
+        assert!(WireCursor::new(&at_limit).read_uri(1024).is_ok());
+        assert_eq!(
+            WireCursor::new(&at_limit).read_uri(512),
+            Err(WireError::InvalidUtf8OrUri)
+        );
+        assert_eq!(
+            WireCursor::new(&wire(&[b'a'; 1025])).read_uri(usize::MAX),
+            Err(WireError::InvalidUtf8OrUri)
+        );
+    }
 
     #[test]
     fn cursor_validates_length_and_remaining_bytes_before_decoding() {

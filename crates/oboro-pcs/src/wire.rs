@@ -13,7 +13,7 @@ use oboro_core::{
 };
 
 /// Statement carrying the certified single-matrix model geometry.
-pub type PublicStatement = oboro_core::wire::PublicStatement<ObmCertificate>;
+pub type PublicStatement = oboro_core::wire::SingleMatrixStatement<ObmCertificate>;
 
 // Single-matrix proof limits from docs/spec/10-data-model.md §6.
 pub const MAX_OPENINGS: usize = 8_192;
