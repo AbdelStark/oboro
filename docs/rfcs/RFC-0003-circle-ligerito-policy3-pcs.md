@@ -93,12 +93,17 @@ $$\widetilde{g}_j(r) = (1 - r_0 + r_0 y_j) \prod_{h=1}^{m_i - 1} \big(1 - r_h + 
 For a committed matrix $M_0 \in \mathbb{F}_p^{R_0 \times C_0}$ ($C_0 = 2^{m_0}$, e.g. $m_0 = 18$ for persistent weights or $m_0 = 21..22$ for witness tables):
 
 1. **Level `0` (Row-fold + `PSC` coupling)**: Given evaluation point $r = (r_{\text{row}}, r_{\text{col}}) \in K^{\ell_0 + m_0}$, the prover folds rows with $\widetilde{\text{eq}}(r_{\text{row}}, \cdot)$ plus the coupled `PSC` mask row ([RFC-0004](./RFC-0004-mask-ledger-and-zero-materialization-zk.md)) into $u_1 \in K^{C_0}$, reshaped into a Level-`1` matrix $M_1 \in K^{R_1 \times C_1}$ with $R_1 \cdot C_1 = C_0$ (e.g., $m_0 = 18 \to (R_1 = 2^{10}, C_1 = 2^8)$ or $3$-level $m_0 = 18 \to m_1 = 12 \to m_2 = 6$).
-2. **Recursive levels $i = 1, \dots, L - 1$**:
-   - Prover encodes each row of $M_i$ onto $D_{m_i + b_i}$ via `CircleFftPlan::forward_eval_ext`, builds a `64 B`-salted `SHA-512` Merkle tree, and absorbs `PcsLevelRoot[i]` into `Transcript512` (arming `NC-0630` barrier `level = i`).
-   - Prover squeezes $q_i$ column indices from `Transcript512` (consuming barrier `level = i`), squeezes folding challenge $\alpha_i \in K$ (or partial-row $\widetilde{\text{eq}}$ challenge), and folds $M_i$ into $M_{i+1}$.
-   - Verifier checks at each queried index $q \in Q_i$ that the opened column of $M_{i-1}$ folded under the previous level's weights matches the Circle codeword evaluation of row $M_i$ (verified via `O(m_i)` tensor basis or direct low-degree FFT at terminal level $L$).
-3. **Terminal level $L$ ($C_L \le 2^8$)**: Prover sends the terminal coefficient vector $u_L \in K^{C_L}$ (`<= 12.3 KB` in `12-M31`) in `.obp` Section `4`. Verifier checks the terminal MLE evaluation $\widetilde{u}_L(r_{\text{tail}})$ and verifies all Level-$(L-1)$ opened columns directly against `forward_eval_ext` of $u_L$.
-4. **`JoinedTailPlan` (`226` uniform-$m_0 = 18$ sources)**: All `226` Llama 3.1 8B weight sources (and Maverick's dense/active-expert sources) share column log-width $m_0 = 18$. After each source's single-pass Level-`0` fold produces $u_{1,\tau} \in K^{2^{18}}$, `JoinedTailPlan` combines them via a post-commit random linear combination $\sum_\tau \zeta_\tau u_{1,\tau}$ into a **single** Level-`1..L` recursive tail, cutting recursive proof size and verifier work by `226x`.
+2. **Recursive levels** require a proof that a folded symbol authenticated at the preceding root equals the inner product of the reshaped coefficients with the **preceding** generator row. Evaluating the public tensor basis in §1.2 supplies the generator factor for that proof. The recursive prover and verifier are pending a protocol revision.
+3. **Terminal level** targets a coefficient vector of at most $2^8$ elements. The verifier must bind this vector before sampling the final positions and check both the preceding codeword openings and the running inner product.
+4. **Joined tails** combine equal-width masked source folds as $\sum_\tau \zeta_\tau u_{1,\tau}$ after binding the source commitments. Verifying one recursive tail for the $226$ uniform-width sources also requires authenticating their contribution to the joined claim.
+
+**Why a same-index column check fails.** Take $C_0=4,N_0=8$, and reshape $u_1=(-32768,1,0,0)$ into two rows of width $C_1=2$ with $N_1=4$. Index zero of the four-point domain has $y=32768$, so its opened column is $(0,0)$, identical to the opening for the zero vector. Index zero of the eight-point domain has $y=978592373$, where the preceding encoded value is $978559605$ for $u_1$ and zero for the zero vector. These are honest encodings in the canonical ordering of §1.1.
+
+**Requirements for a protocol revision.**
+
+- Specify when each successor root binds the folded data, then sample the predecessor's queries. Authenticate the folded symbols and batch their inner products against the predecessor generator rows with the running claim. Specify each degree-two partial-sumcheck message, its challenge, and the final two checks in step 3 above. The published Ligerito protocol gives this order and includes the batching and partial-sumcheck terms in its error accounting. [Novaković and Angeris, *Ligerito*, §§6.2–6.3](https://angeris.github.io/papers/ligerito.pdf#page=12)
+- Assign these messages to wire fields and transcript events. Section 4 currently carries roots and coefficient rows. Section 5 assigns one `M31` per active row per opened column. A recursive opening needs a canonical representation for each $K$-valued cell. The current single-use barrier binds the current root to its own query. The revision must specify how it also binds the successor root or terminal vector before predecessor queries. [RFC-0001, Sections 3–5](./RFC-0001-wire-formats-obro-obrm.md)
+- Show that the extra openings and round polynomials preserve the joint $TV=0$ distribution with the original masked claims and opened columns, and account for all new challenges in the soundness budget. The direct-opening prototype binds full coupled $u_1$ rows before drawing its queries. [RFC-0004, §2](./RFC-0004-mask-ledger-and-zero-materialization-zk.md)
 
 ```rust
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -121,17 +126,17 @@ pub struct RecursivePcsSchedule {
 
 ### 3. Unconditional `Policy 3 D/3` UDR schedule ($\varepsilon_{\text{PCS}} \le 2^{-360}$)
 
-At every level $i$ with code parameters $(C_i, N_i)$ and minimum distance $D_i = N_i - C_i + 1$, Oboro fixes the unique decoding radius $e_i = \lfloor (D_i - 1)/3 \rfloor < D_i / 3$ (Diamond-Gruen `ePrint 2024/1351`), yielding unconditional soundness error:
+Use the Circle distance bound $D_i=N_i-C_i$ from §1.1 for $2\le C_i<N_i$ and set $e_i=\lfloor(D_i-1)/3\rfloor$. For $C=2,N=4$ the nonzero word $y-32768$ vanishes at both $(32768,32768)$ and $(-32768,32768)$. A nonconstant word $a+by$ has at most two zeros, so this code has distance two. Using the full Reed–Solomon distance $N-C+1$ would give three.
 
-$$\varepsilon_{\text{PCS}} = \sum_{i=0}^{L-1} \left( \frac{2 \ell_i (e_i + 1)}{|K|} + \left(\frac{N_i - D_i + e_i}{N_i}\right)^{q_i} \right) \le 2^{-360}.$$
+**Query counts and the $2^{-360}$ gate.** With independent uniform positions, the modeled far-word probability is $((N_i-e_i-1)/N_i)^{q_i}$, and the near-word probability is $((N_i-D_i+e_i)/N_i)^{q_i}$. Use of the near bound requires a separate proximity guarantee for the source. The published counts below concern these query terms only.
 
-Normative production schedules (`target_bits = 360`):
+| Commitment class | $(C_0, N_0)$ / Rate | Registration $q_c$ | Online $q_{\text{open}}$ / $q_0$ | Published $q_{\text{rec}}$ |
+| :--- | :--- | ---: | ---: | ---: |
+| Fresh witness Level-0 | $(3 \cdot 2^{21}, 2^{23})$, Rate `3/4` | `2,868` | `1,369` | `868` |
+| `M_0^{reg}` ($m_0 = 18, b = 1$) | $(2^{18}, 2^{19})$, Rate `1/2` | `1,369` | `616` | `868` |
+| `M_0^{reg}` ($m_0 = 18, b = 2$) | $(2^{18}, 2^{20})$, Rate `1/4` | `868` | `360` | `868` |
 
-| Commitment class | $(C_0, N_0)$ / Rate | Registration $q_c$ | Online $q_{\text{open}}$ / $q_0$ | Recursive $q_{\text{rec}}$ | TCB status |
-| :--- | :--- | ---: | ---: | ---: | :--- |
-| Fresh witness Level-0 | $(3 \cdot 2^{21}, 2^{23})$, Rate `3/4` | `2,868` | `1,369` | `868` | Mandatory (`360b`) |
-| `M_0^{reg}` (`m_0 = 18, b = 1`) | $(2^{18}, 2^{19})$, Rate `1/2` | `1,369` | `616` | `868` | Default `M-Cached` (`70.87 GB` 8B) |
-| `M_0^{reg}` (`m_0 = 18, b = 2`) | $(2^{18}, 2^{20})$, Rate `1/4` | `868` | `360` | `868` | Compact-opening `M-Cached` (`141.73 GB` 8B) |
+For $p=2^{31}-1$ the stated proximity term alone is $2\ell_0(e_0+1)/p^{12}$. At $\ell_0=1$, the three rows give $1398102/p^{12}$, $174764/p^{12}$ and $524288/p^{12}$ respectively. Each exceeds $2^{-360}$ since $p^{12}<2^{372}$ and all three numerators exceed $2^{12}$. Every $\ell_0\ge1$ therefore fails the stated aggregate error budget on these geometries regardless of query count. This calculation concerns the specified upper bound. Establishing a tighter bound or a different approved profile requires a separate soundness analysis. A complete recursive bound must also account for the interlevel reductions in §2. The rate-`3/4` witness width $3\cdot2^{21}$ also requires an explicit representation alongside the dyadic widths in `LigeritoLevelSpec`.
 
 `RecursivePcsSchedule::validate` MUST fail closed (`UdrError::NonTcbRegimeRejected`) on `ConditionalJohnsonMcaSeparated` (`2025/2055 Thm 4.6`), `RefutedCapacityMca` (`2025/2046`, `2026/782`), and `Q39 D/2`, and MUST fail closed (`UdrError::InsufficientPcsTargetBits`) whenever `target_bits < 360` or total $\varepsilon_{\text{PCS}} > 2^{-360}$.
 

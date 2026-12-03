@@ -48,7 +48,7 @@ pub fn print_models_report() {
         m8b.m_cached_b1_codeword_bytes
     );
     println!(
-        "   PCS Policy 3 D/3 UDR (360b): q_open = {} (b=1) / {} (b=2) | Vocab Shout D=3 T_max = {}",
+        "   PCS Policy 3 D/3 sampling only (target 360 bits): q_open = {} (b=1) / {} (b=2) | Vocab Shout D=3 T_max = {}",
         sched_b1.q_open, sched_b2.q_open, m8b.vocab_shout_crossover_tmax
     );
     println!();
@@ -101,9 +101,9 @@ pub fn print_flashprove_comparison() {
     println!("--------------------------------------------------------------------------------");
     println!("Metric                        | FlashProve v0.16.0       | FlashProve-Next (2611.33741) | Oboro (朧) v1.0");
     println!("------------------------------+--------------------------+------------------------------+--------------------------------");
-    println!("Soundness                     | 192b GF(p^3), 71 PoWs,   | Spot-checked: NI-315 2^-40,  | >=128b PQ-QROM (GR-4 World B,");
+    println!("Soundness                     | 192b GF(p^3), 71 PoWs,   | Spot-checked: NI-315 2^-40,  | Target >=128b (GR-4 World B,");
     println!("                              | 96.23b un-PoW, 2025/2055 | ExtSeed-153 2^-20            | Q_RO=2^100, k=0 Zero-PoW, D/3)");
-    println!("Zero-Knowledge & Privacy      | B=1 exact-match only;    | Folded ZK open; Relation 6   | Exact TV=0 (Stele-U + PSC +");
+    println!("Zero-Knowledge & Privacy      | B=1 exact-match only;    | Folded ZK open; Relation 6   | Target TV=0 (Stele-U + PSC +");
     println!("                              | 688,127-batch depletion  | exposes public weight tiles  | MaskLedger, 0 virtual remat)");
     println!("Arithmetic Semantics          | Custom int (6.81%-9.41%  | Spot-checked BF16/FP8/MXFP4  | Exact-CQIS (0% drift) + Native-FP");
     println!("                              | greedy float mismatch)   |                              | (MXFP4/FP8/BF16 Ziv, 0 spot-chk)");
@@ -140,7 +140,7 @@ pub fn run_end_to_end_demo(
         2,   // b = 2 -> N_0 = 256 (Rate 1/4)
         17,  // odd r_rand!
         8,   // P = 8 online epochs
-        360, // Policy 3 D/3 UDR 360-bit q_open ((127/256)^360 <= 2^-360)
+        872, // Two uncertified tables: 2*(3/4)^872 + 1664/p^12 <= 2^-360.
     )?;
     let commit_us = t_commit.elapsed().as_micros();
 
@@ -188,7 +188,7 @@ pub fn run_end_to_end_demo(
         report.proof_bytes, prove_us
     );
     println!(
-        "Verified         : OK in {} us | {} salted SHA-512 Circle openings | {:.2}-bit World B PQ-QROM (k=0 PoW)",
+        "Verified         : OK in {} us | {} paired Circle query draws | {:.2}-bit World B numerical bound for the declared numerator (k=0)",
         verify_us, report.verified_queries, report.pq_qrom_bits
     );
 

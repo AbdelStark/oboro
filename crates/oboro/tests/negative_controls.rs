@@ -250,7 +250,7 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
         1,
         9,
         2,
-        616,
+        1328,
     )
     .unwrap();
 
@@ -290,7 +290,7 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
             1,
             9,
             2,
-            616,
+            1328,
         )
         .is_err());
         let mut unsupported = stmt.clone();

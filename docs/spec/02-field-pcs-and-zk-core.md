@@ -71,16 +71,22 @@ $$g_j = (1, y_j) \otimes (1, v_1(x_j)) \otimes (1, v_2(x_j)) \otimes \dots \otim
 
 so the verifier evaluates $\widetilde{g}_j(r)$ at $r \in K^{m_i}$ in $O(m_i)$ extension operations: $(1 - r_0 + r_0 y_j) \prod_{h=1}^{m_i - 1} (1 - r_h + r_h v_h(x_j))$.
 
+This $O(m_i)$ evaluation gives a public generator-row factor. Authenticating $\langle u_i,g_j\rangle$ for a committed folded vector also requires a cross-level inner-product proof. For example, reshaping $(-32768,1,0,0)$ into two width-two rows gives a zero column at index zero on the four-point domain. Its eight-point encoding at the same index is $978559605$. The direct-opening prototype binds the whole folded vector before drawing its queries. Recursive verification requires the message order, terminal checks, and joint $TV=0$ analysis identified in the RFC. [RFC-0003, §2](../rfcs/RFC-0003-circle-ligerito-policy3-pcs.md#2-multi-level-recursive-circle-ligerito-folding-and-joinedtailplan)
+
 ### 3.2 Unconditional `Policy 3` UDR parameters and separation from `2025/2055`
 
-Let $D_i = N_i - C_i + 1$ and $e_i = \lfloor (D_i - 1)/3 \rfloor < D_i / 3$. Within one-third of the minimum distance, linear-code correlated agreement holds unconditionally without proximity-gap conjectures (Diamond-Gruen, `ePrint 2024/1351`):
+Use the Circle distance bound $D_i=N_i-C_i$ for $2\le C_i<N_i$ and $e_i=\lfloor(D_i-1)/3\rfloor<D_i/3$. With $C=2,N=4$, the nonzero word $y-32768$ has weight two. Within one-third of the actual code distance, the linear-code correlated-agreement bound applies. [Novaković and Angeris, *Ligerito*, §3, eq. (5)](https://angeris.github.io/papers/ligerito.pdf#page=4)
 
-$$\varepsilon_{\text{prox},i} = \frac{2 \ell_i (e_i + 1)}{|K|}, \qquad \varepsilon_{\text{far},i} = \left(\frac{N_i - e_i - 1}{N_i}\right)^{q_i}, \qquad \varepsilon_{\text{near},0} = \left(\frac{N_0 - D_0 + e_c}{N_0}\right)^{q_0}.$$
+$$\varepsilon_{\text{prox},i} = \frac{2\ell_i(e_i+1)}{|K|}, \qquad \varepsilon_{\text{far},i}=\left(\frac{N_i-e_i-1}{N_i}\right)^{q_i},\qquad \varepsilon_{\text{near},0}=\left(\frac{N_0-D_0+e_c}{N_0}\right)^{q_0}.$$
 
-Under World B QROM lifting ($Q_{\text{RO}} = 2^{100}, Q_{\text{sess}} = 2^{20}, C_{\text{lift}} = 8$), a `353-bit` PCS target leaves round-union security at `127 bits < 128 bits`. Oboro mandates $\varepsilon_{\text{PCS}} \le 2^{-360}$ (`target_bits = 360`):
+The single-matrix prototype checks the sampled model projection and three witness projections with shared mask challenges. Its accounting uses a numerical bound for each committed table. Applying the independent tensor-folding theorem to those coupled projections requires a separate argument.
 
-- Fresh witness tables at $N_0 = 2^{23}$, Rate `3/4` (`Circle [16, 12]`): $(q_c = 2{,}868,\; q_0 = 1{,}369,\; q_{\text{rec}} = 868)$ (or Rate `1/2` `328b` sub-tier: $(1{,}247, 561, 791)$).
-- Certified persistent model sources `M_0^{reg}` at uniform $m_0 = 18$ ($C_0 = 262{,}144$): $q_{\text{open}} = 616$ columns at $b = 1$ (Rate `1/2`, $N_0 = 2^{19}$) and $q_{\text{open}} = 360$ columns at $b = 2$ (Rate `1/4`, $N_0 = 2^{20}$).
+**Published query-only schedules.** At the stated `360`-bit query target, the following counts describe sampling against far words and online sampling conditional on a separate certificate of proximity.
+
+- Fresh witness tables at $N_0=2^{23}$, rate `3/4`, use $(q_c,q_0,q_{\mathrm{rec}})=(2868,1369,868)$. The separate rate-`1/2`, `328`-bit comparison lists $(1247,561,791)$.
+- Persistent model sources at $C_0=2^{18}$ use $(q_c,q_{\mathrm{open}},q_{\mathrm{rec}})=(1369,616,868)$ for $b=1$ or $(868,360,868)$ for $b=2$.
+
+Under World B QROM lifting ($Q_{\text{RO}} = 2^{100}, Q_{\text{sess}} = 2^{20}, C_{\text{lift}} = 8$), the verifier requires the independent budget $\varepsilon_{\text{PCS}} \le 2^{-360}$. Taking even $\ell_0=1$, the stated proximity terms for the rate-`3/4` witness and the two model geometries are $1398102/(2^{31}-1)^{12}$, $174764/(2^{31}-1)^{12}$ and $524288/(2^{31}-1)^{12}$. Each already exceeds $2^{-360}$. Consequently those `12-M31` profiles cannot qualify under this bound by increasing the query counts. [RFC-0003, §3](../rfcs/RFC-0003-circle-ligerito-policy3-pcs.md)
 
 Oboro excludes three external PCS regimes from its soundness TCB:
 

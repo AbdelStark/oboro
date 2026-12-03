@@ -8,7 +8,7 @@ use oboro::{verify_obp_bytes, ObmCertificate, PublicStatement};
 use oboro_cli::{print_flashprove_comparison, print_models_report, run_end_to_end_demo};
 
 fn print_usage() {
-    println!("oboro (朧) - Single-pass 2^-128 PQ-QROM zero-knowledge LLM inference prover");
+    println!("oboro (朧) - Single-matrix reference prover and verifier");
     println!();
     println!("Usage:");
     println!("  oboro models                                    Print Llama 3.1 8B & Llama 4 Maverick 400B blueprints");
@@ -116,7 +116,7 @@ fn main() -> ExitCode {
             match verify_obp_bytes(&stmt, &obp_bytes) {
                 Ok(rep) => {
                     println!(
-                        "VERIFIED {obp_path} ({} bytes, {} openings, {:.2}-bit World B PQ-QROM)",
+                        "VERIFIED {obp_path} ({} bytes, {} paired query draws, {:.2}-bit World B numerical bound for the declared numerator)",
                         rep.proof_bytes, rep.verified_queries, rep.pq_qrom_bits
                     );
                     ExitCode::SUCCESS

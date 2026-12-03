@@ -104,7 +104,9 @@ impl VerifyPolicy {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct VerificationReport {
+    /// Numerical World B bound for the declared algebraic numerator and the checked PCS geometry.
     pub pq_qrom_bits: f64,
+    /// Number of transcript draws with replacement. Each authenticates a model and a witness column.
     pub verified_queries: usize,
     pub proof_bytes: usize,
 }
@@ -179,7 +181,7 @@ pub fn verify_obp_bytes_with_policy(
     let domain_size = 1usize << log_domain;
     validate_circle_randomizer_tail(cols_k, stmt.model.r_rand as usize, log_cols_c)?;
 
-    let total_model_rows = u64::from(stmt.model.rows_j) + 12 * (1 + u64::from(stmt.model.epochs_p));
+    let total_model_rows = stmt.model.total_model_rows();
     if total_model_rows > u64::from(WireLimits::default().max_active_rows) {
         return Err(VerifyError::MalformedPayload {
             reason: "model column exceeds wire row limit",

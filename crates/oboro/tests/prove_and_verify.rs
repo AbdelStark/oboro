@@ -9,6 +9,8 @@ use oboro::{
     RegimeFlags, VerifyError, VerifyPolicy,
 };
 
+const STRICT_QUERIES: usize = 871;
+
 fn fixture(q_open: usize) -> (CertifiedModelArtifact, PublicStatement, PrivateStepWitness) {
     let rows_j = 8usize;
     let cols_k = 16usize; // >= 3*4 + 2 = 14
@@ -52,8 +54,8 @@ fn fixture(q_open: usize) -> (CertifiedModelArtifact, PublicStatement, PrivateSt
 
 #[test]
 fn repeated_registration_and_proving_draw_fresh_entropy() {
-    let (model, stmt, witness) = fixture(360);
-    let (_, second_registration, _) = fixture(360);
+    let (model, stmt, witness) = fixture(STRICT_QUERIES);
+    let (_, second_registration, _) = fixture(STRICT_QUERIES);
     assert_ne!(stmt.model.model_root, second_registration.model.model_root);
 
     let mut next_epoch = stmt.clone();
@@ -73,11 +75,11 @@ fn repeated_registration_and_proving_draw_fresh_entropy() {
 
 #[test]
 fn end_to_end_single_pass_obm_obp_prove_and_verify() {
-    let (mut model, mut stmt, witness) = fixture(360);
+    let (mut model, mut stmt, witness) = fixture(STRICT_QUERIES);
     let obp_bytes = prove_single_pass(&model, &stmt, &witness).unwrap();
     let report = verify_obp_bytes(&stmt, &obp_bytes).unwrap();
     assert!(report.pq_qrom_bits >= 128.5);
-    assert_eq!(report.verified_queries, 360);
+    assert_eq!(report.verified_queries, STRICT_QUERIES);
 
     let strict = VerifyPolicy::strict_v1();
     assert!(strict.require_zk_tv0);
@@ -121,13 +123,13 @@ fn end_to_end_single_pass_obm_obp_prove_and_verify() {
         Err(VerifyError::MalformedPayload { .. })
     ));
 
-    // At this code rate q=352 clears the aggregate budget but misses 360-bit PCS.
-    for q in [352, 6] {
+    // At q=870 the two-table bound is 2*(3/4)^870 + 832/p^12 > 2^-360.
+    for q in [870, 360, 6] {
         model.certificate.q_open = q;
         stmt.model.q_open = q;
         let err = prove_single_pass(&model, &stmt, &witness).unwrap_err();
         let verify_err = verify_obp_bytes(&stmt, &obp_bytes).unwrap_err();
-        if q == 352 {
+        if q == 870 {
             assert!(matches!(
                 err,
                 ProverError::Udr(UdrError::InsufficientPolicy3Security)

@@ -114,19 +114,33 @@ impl ObmCertificate {
         })
     }
 
-    /// Policy 3 D/3 error for this matrix and its witness, with validated code geometry.
+    /// Numerical union bound using uncertified model and witness geometries.
+    /// Applying the tensor-folding proximity theorem to the prototype's coupled
+    /// mask challenges requires a separate argument.
     pub fn pcs_error(&self, c_cols: usize, n_domain: usize) -> Result<f64, UdrError> {
-        let max_rows = self.total_model_rows().max(WITNESS_COMMITTED_ROWS);
-        crate::compute_policy3_udr_pcs_error(
-            c_cols,
-            n_domain,
-            max_rows.next_power_of_two().trailing_zeros(),
-            self.q_open as usize,
-        )
+        let column_bits = u32::from(self.log_cols_c);
+        let domain_bits = column_bits + u32::from(self.blowup_bits);
+        if 1usize.checked_shl(column_bits) != Some(c_cols)
+            || 1usize.checked_shl(domain_bits) != Some(n_domain)
+        {
+            return Err(UdrError::InvalidCodeGeometry { c_cols, n_domain });
+        }
+        let table_error = |rows: u64| {
+            crate::compute_policy3_udr_pcs_error(
+                c_cols,
+                n_domain,
+                rows.next_power_of_two().trailing_zeros(),
+                self.q_open as usize,
+            )
+        };
+        let model = table_error(self.total_model_rows())?;
+        let witness = table_error(WITNESS_COMMITTED_ROWS as u64)?;
+        Ok(oboro_core::transcript::round_error_up(model + witness))
     }
 
-    pub const fn total_model_rows(&self) -> usize {
-        (self.rows_j as usize) + 12 * (1 + self.epochs_p as usize)
+    /// Exact data and mask row count, including on 32-bit hosts.
+    pub const fn total_model_rows(&self) -> u64 {
+        self.rows_j as u64 + 12 * (1 + self.epochs_p as u64)
     }
 }
 
@@ -417,6 +431,30 @@ fn read_auth_path(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn certificate_budget_uses_its_own_geometry_and_wide_row_count() {
+        let mut cert = ObmCertificate {
+            profile: ArithmeticProfile::ExactCqis12M31WorldB,
+            flags: RegimeFlags::default_zk_cached(),
+            rows_j: 8,
+            cols_k: 16,
+            log_cols_c: 5,
+            blowup_bits: 2,
+            r_rand: 9,
+            epochs_p: 4,
+            q_open: 871,
+            model_root: [0; 64],
+        };
+        assert!(cert.pcs_error(32, 128).is_ok());
+        assert!(cert.pcs_error(32, 256).is_err());
+        assert!(cert.pcs_error(16, 128).is_err());
+        cert.log_cols_c = u8::MAX;
+        assert!(cert.pcs_error(32, 128).is_err());
+        cert.epochs_p = u32::MAX;
+        cert.rows_j = u32::MAX;
+        assert_eq!(cert.total_model_rows(), 55_834_574_847);
+    }
 
     #[test]
     fn opening_count_requires_space_for_both_salted_paths() {
