@@ -2,6 +2,9 @@
 //! call these safe functions from their destructors before releasing allocations.
 #![no_std]
 
+extern crate alloc;
+
+use alloc::vec::Vec;
 use core::sync::atomic::{compiler_fence, Ordering};
 
 /// Overwrites each initialized element in its original storage with the supplied
@@ -28,17 +31,51 @@ pub fn zeroize_u32s(buf: &mut [u32]) {
 /// An in-place erase operation for owners to invoke from `Drop`.
 pub trait ZeroizeOnDrop {
     fn zeroize_in_place(&mut self);
-}
 
-impl<const N: usize> ZeroizeOnDrop for [u8; N] {
-    fn zeroize_in_place(&mut self) {
-        zeroize_bytes(self);
+    /// Erase the initialized elements of a slice. Contiguous scalar types
+    /// can use a single volatile loop and fence for the entire buffer.
+    fn zeroize_slice(values: &mut [Self])
+    where
+        Self: Sized,
+    {
+        for value in values {
+            value.zeroize_in_place();
+        }
     }
 }
 
-impl<const N: usize> ZeroizeOnDrop for [u32; N] {
+macro_rules! erase_integer {
+    ($($integer:ty),+) => {$(
+        impl ZeroizeOnDrop for $integer {
+            fn zeroize_in_place(&mut self) {
+                zeroize_with(core::slice::from_mut(self), 0);
+            }
+
+            fn zeroize_slice(values: &mut [Self]) {
+                zeroize_with(values, 0);
+            }
+        }
+    )+};
+}
+
+erase_integer!(u8, i8, i16, u32);
+
+impl<T: ZeroizeOnDrop, const N: usize> ZeroizeOnDrop for [T; N] {
     fn zeroize_in_place(&mut self) {
-        zeroize_u32s(self);
+        T::zeroize_slice(self);
+    }
+
+    fn zeroize_slice(values: &mut [Self]) {
+        T::zeroize_slice(values.as_flattened_mut());
+    }
+}
+
+/// Erases the current elements in their original allocation. A caller growing
+/// a secret vector should reserve its final capacity before filling it and
+/// erase elements before removing them.
+impl<T: ZeroizeOnDrop> ZeroizeOnDrop for Vec<T> {
+    fn zeroize_in_place(&mut self) {
+        T::zeroize_slice(self);
     }
 }
 

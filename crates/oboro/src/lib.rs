@@ -5,6 +5,10 @@
 
 mod error;
 pub use error::{OboroError, PcsError};
+pub use oboro_core::observability::{
+    AuditEvent, EpochBackend, ObservabilitySink, ProverMetricsSnapshot, ProverStage,
+};
+pub use oboro_core::redact::Redacted;
 pub use oboro_core::{ErrorCode, OboroErrorCode};
 
 pub use oboro_core as core;

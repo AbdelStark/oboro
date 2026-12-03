@@ -59,15 +59,9 @@ impl<T: ZeroizeOnDrop> Drop for Redacted<T> {
 }
 ```
 
-Mandatory custom `Debug` replacements removing `#7`'s leaks:
-- `MaskLedger` (`oboro-pcs`): Prints `MaskLedger { active_epoch, total_slots, consumed_slots }` only; never formats `SlotRecord.mask`.
-- `SaltedMerkleTree512` (`oboro-pcs`): Prints `SaltedMerkleTree512 { source_id, num_leaves, root_prefix_hex }` only; never formats `salts` or leaf payloads.
-- `PrivateStepWitness` (`oboro-prover`): Prints `PrivateStepWitness { activations_len, has_moe_router, csprng_seed: "<redacted>" }`.
-- `MoeStepWitness` (`oboro-prover`): Prints `MoeStepWitness { experts: 128, winner: "<redacted>" }`.
-- `CertifiedModelArtifact` (`oboro-prover`): Prints `CertifiedModelArtifact { certificate, weights_len, coeff_rows_count, codeword_cols_count }` only; never formats `weights_s8`, `coeff_rows`, or `codeword_columns`.
-- `DeterministicCsprng` (`oboro-prover`): Never implements `Debug`; wraps `seed` in `Redacted<[u8; 32]>`.
+Both `Debug` and `Display` produce the type marker. The six SDK types that own private buffers expose only their approved public metadata. The current allowlist is in [the observability specification](../spec/12-observability.md#22-remediation-of-v010-derivedebug-leaks).
 
-`ZeroizeOnDrop` uses `core::ptr::write_volatile` + `core::sync::atomic::compiler_fence(Ordering::SeqCst)` inside a dedicated tiny helper or explicit volatile byte-loop in `oboro-core` (`v0.2` evaluates a minimal audited `zeroize` crate vs zero-dep volatile-safe pattern; see Open Questions so `#![forbid(unsafe_code)]` is preserved).
+The OS generator and deterministic test generator share a redacted 64-byte key and output buffer. The `oboro-zeroize` workspace crate owns the volatile writes and compiler fence used by `ZeroizeOnDrop`. All protocol crate interfaces remain safe Rust.
 
 ### 2. Zero-Knowledge-Safe Telemetry, Tracing, and Metrics Contract
 
@@ -88,29 +82,15 @@ pub enum ProverStage {
     SerializationAndEpochCommit,
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct ProverMetricsSnapshot {
-    pub session_id_hex: String,
-    pub model_root_prefix: [u8; 8],
-    pub profile: ArithmeticProfile,
-    pub flags: RegimeFlags,
-    pub batch_size: u16,
-    pub epoch_index: u64,
-    pub epoch_remaining_in_window: u32,
-    pub world_b_numerator: u64,
-    pub world_b_margin: u64,           // 520_191 - world_b_numerator
-    pub proof_bytes: usize,
-    pub peak_hbm_bytes_per_gpu: u64,
-    pub host_qcol_dma_bytes: u64,
-    pub stage_durations_us: [(ProverStage, u64); 10],
-}
+// The SDK constructs ProverMetricsSnapshot from a public statement and manifest.
+pub struct ProverMetricsSnapshot { /* read-only public metadata */ }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuditEvent {
-    EpochReserved { model_root_prefix: [u8; 8], epoch_index: u64, backend: &'static str },
+    EpochReserved { model_root_prefix: [u8; 8], epoch_index: u64, backend: EpochBackend },
     EpochCommitted { model_root_prefix: [u8; 8], epoch_index: u64 },
     RollingCommitmentRotated { old_root_prefix: [u8; 8], new_root_prefix: [u8; 8], window_index: u64 },
-    SecurityPolicyRejected { code: &'static str, stage: ProverStage },
+    SecurityPolicyRejected { code: ErrorCode, stage: ProverStage },
 }
 
 pub trait ObservabilitySink: Send + Sync {
@@ -119,6 +99,8 @@ pub trait ObservabilitySink: Send + Sync {
     fn on_audit(&self, event: &AuditEvent);
 }
 ```
+
+The snapshot exposes the canonical session ID in hex, the eight-byte model-root prefix, profile, flags, batch size, epoch index, remaining window, declared proof length and GR-4 numerator. World B profiles also expose the remaining numerator budget. The 16-M31 trace-distance profile uses its own budget. Stage durations, HBM and DMA measurements return `None` for this statement-derived snapshot. The API accepts registered error codes and a closed set of epoch backends.
 
 **Strict `TV = 0` telemetry prohibition table**:
 

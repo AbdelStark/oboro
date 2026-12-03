@@ -180,13 +180,28 @@ pub struct MerkleAuthPath512 {
 }
 
 /// Domain-separated `SHA-512` Merkle tree with `64 B` explicit per-leaf salts and VZP active-row binding.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct SaltedMerkleTree512 {
     source_id: u32,
     active_rows: u32,
     depth: u32,
     salts: Vec<[u8; LEAF_SALT_BYTES]>,
     layers: Vec<Vec<[u8; 64]>>, // layers[0] = leaves, layers[depth] = [root]
+}
+
+impl fmt::Debug for SaltedMerkleTree512 {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let root = self.root();
+        let prefix = u64::from_be_bytes(root[..8].try_into().expect("SHA-512 digest prefix"));
+        f.debug_struct("SaltedMerkleTree512")
+            .field("source_id", &self.source_id)
+            .field("active_rows", &self.active_rows)
+            .field("depth", &self.depth)
+            .field("leaf_count", &self.salts.len())
+            .field("root_hex_prefix", &format_args!("{prefix:016x}"))
+            .field("salts", &"<REDACTED>")
+            .finish()
+    }
 }
 
 impl Drop for SaltedMerkleTree512 {
