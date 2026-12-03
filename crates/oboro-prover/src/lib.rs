@@ -8,15 +8,15 @@ use core::fmt;
 
 use oboro_core::{
     ArithmeticProfile, ChallengePhase, Ext12M31, ObroHeader, QromWorldBBudget, RegimeFlags, Sha512,
-    Transcript512, TranscriptError, M31,
+    Transcript512, TranscriptError, WireLimits, M31, WIRE_HEADER_LEN,
 };
 use oboro_cuda::{CpuReferenceGpuBackend, CudaError, GpuKernelBackend};
 use oboro_ir::{decompose_signed_digits_narrow, digit_rlc::verify_narrow_digit_pair, IrError};
 use oboro_moe::{verify_top1_router_tiebreak, MoeError, NUM_MAVERICK_EXPERTS};
 use oboro_pcs::wire::{
     build_eq_table, eval_boolean_mle_ext12, eval_packed_stele_u_psc, hash_u1_rows, ObmCertificate,
-    ObpProof, OpenedColumnPair, PublicStatement, MODEL_MERKLE_SOURCE_ID, WITNESS_COMMITTED_ROWS,
-    WITNESS_MERKLE_SOURCE_ID,
+    ObpProof, OpenedColumnPair, PublicStatement, MAX_OPENINGS, MAX_U1_LOG_COLS,
+    MODEL_MERKLE_SOURCE_ID, WITNESS_COMMITTED_ROWS, WITNESS_MERKLE_SOURCE_ID,
 };
 use oboro_pcs::{
     eval_circle_coeff_row, validate_circle_randomizer_tail, CircleError, CirclePoint, MaskLedger,
@@ -189,11 +189,7 @@ pub fn commit_model_cached(
             reason: "weights_s8 length != rows_j * cols_k",
         });
     }
-    if q_open == 0 {
-        return Err(ProverError::InvalidGeometry {
-            reason: "q_open must be > 0",
-        });
-    }
+    checked_obp_payload_len(rows_j, cols_k, log_cols_c, blowup_bits, epochs_p, q_open)?;
     validate_circle_randomizer_tail(cols_k, r_rand, log_cols_c)?;
 
     let c_len = 1usize << log_cols_c;
@@ -267,15 +263,18 @@ pub fn prove_single_pass(
     let log_j = rows_j.trailing_zeros() as usize;
     let log_k = cols_k.trailing_zeros() as usize;
     let log_cols_c = u32::from(model.certificate.log_cols_c);
+    let exact_payload_len = checked_obp_payload_len(
+        rows_j,
+        cols_k,
+        log_cols_c,
+        u32::from(model.certificate.blowup_bits),
+        model.certificate.epochs_p as usize,
+        model.certificate.q_open as usize,
+    )?;
     let c_len = 1usize << log_cols_c;
     let r_rand = model.certificate.r_rand as usize;
     let u_packed_len = 3 * log_k + 4;
 
-    if model.certificate.q_open == 0 {
-        return Err(ProverError::InvalidGeometry {
-            reason: "q_open must be > 0",
-        });
-    }
     if witness.activations_i16.len() != cols_k || u_packed_len > cols_k {
         return Err(ProverError::InvalidGeometry {
             reason: "activation length != cols_k or cols_k < 3*log_k + 4",
@@ -343,23 +342,11 @@ pub fn prove_single_pass(
             .map_err(ProverError::Merkle)?;
     let wit_root = wit_tree.root();
 
-    // Note: header payload_len depends only on fixed geometry, so compute exact payload byte size up-front
-    // so the 16-byte OBRO header is bound verbatim at the start of Transcript512!
-    let dummy_header = ObroHeader::new(stmt.model.profile, stmt.model.flags, 0);
-    let exact_payload_len = compute_exact_obp_payload_len(
-        log_k,
-        c_len,
-        model.certificate.q_open as usize,
-        model.certificate.total_model_rows(),
-        WITNESS_COMMITTED_ROWS,
-        log_domain as usize,
-    );
     let real_header = ObroHeader::new(
         stmt.model.profile,
         stmt.model.flags,
         exact_payload_len as u64,
     );
-    let _ = dummy_header;
 
     let mut tr = Transcript512::new(b"OBRO-v1-proof");
     tr.absorb_bytes(b"obro_header", &real_header.encode());
@@ -674,14 +661,38 @@ fn encode_rows_to_columns(
     columns
 }
 
-fn compute_exact_obp_payload_len(
-    log_k: usize,
-    c_len: usize,
+/// Check the exact encoded size before constructing either commitment or scanning weights.
+fn checked_obp_payload_len(
+    rows_j: usize,
+    cols_k: usize,
+    log_cols_c: u32,
+    blowup_bits: u32,
+    epochs_p: usize,
     q_open: usize,
-    total_model_rows: usize,
-    witness_rows: usize,
-    tree_depth: usize,
-) -> usize {
+) -> Result<usize, ProverError> {
+    let limits = WireLimits::default();
+    if !(1..=MAX_OPENINGS).contains(&q_open) {
+        return Err(ProverError::InvalidGeometry {
+            reason: "q_open outside supported wire range",
+        });
+    }
+    let tree_depth = u64::from(log_cols_c) + u64::from(blowup_bits);
+    if log_cols_c > u32::from(MAX_U1_LOG_COLS) || tree_depth > 30 {
+        return Err(ProverError::InvalidGeometry {
+            reason: "coefficient or Circle domain exceeds supported geometry",
+        });
+    }
+    let total_model_rows = epochs_p
+        .saturating_add(1)
+        .saturating_mul(12)
+        .saturating_add(rows_j);
+    if total_model_rows > limits.max_active_rows as usize {
+        return Err(ProverError::InvalidGeometry {
+            reason: "model column exceeds wire row limit",
+        });
+    }
+    let c_len = 1u64 << log_cols_c;
+    let log_k = u64::from(cols_k.trailing_zeros());
     let fixed_prefix = 64 // wit_root
         + 2 * 48 // digit_claims
         + 4 // sumcheck_rounds len
@@ -690,9 +701,74 @@ fn compute_exact_obp_payload_len(
         + 48; // delta_ood
     let u1_bytes = 4 * (4 + c_len * 48);
     let per_opening = 4 // query_index
-        + (4 + total_model_rows * 4)
-        + (LEAF_SALT_BYTES + 4 + tree_depth * 64)
-        + (4 + witness_rows * 4)
-        + (LEAF_SALT_BYTES + 4 + tree_depth * 64);
-    fixed_prefix + u1_bytes + 4 + q_open * per_opening
+        + (4 + total_model_rows as u64 * 4)
+        + (LEAF_SALT_BYTES as u64 + 4 + tree_depth * 64)
+        + (4 + WITNESS_COMMITTED_ROWS as u64 * 4)
+        + (LEAF_SALT_BYTES as u64 + 4 + tree_depth * 64);
+    let payload_len = fixed_prefix + u1_bytes + 4 + q_open as u64 * per_opening;
+    if WIRE_HEADER_LEN as u64 + payload_len > limits.max_obp_bytes as u64 {
+        return Err(ProverError::InvalidGeometry {
+            reason: "proof exceeds artifact byte limit",
+        });
+    }
+    Ok(payload_len as usize)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn commitment_rejects_geometry_that_cannot_round_trip() {
+        let limits = WireLimits::default();
+        for (log_cols, blowup, epochs, queries, reason) in [
+            (
+                5,
+                2,
+                1,
+                MAX_OPENINGS + 1,
+                "q_open outside supported wire range",
+            ),
+            (5, 2, usize::MAX, 1, "model column exceeds wire row limit"),
+            (
+                5,
+                2,
+                limits.max_active_rows as usize / 12,
+                1,
+                "model column exceeds wire row limit",
+            ),
+            (5, 2, 100, MAX_OPENINGS, "proof exceeds artifact byte limit"),
+            (
+                u32::from(MAX_U1_LOG_COLS) + 1,
+                2,
+                1,
+                1,
+                "coefficient or Circle domain exceeds supported geometry",
+            ),
+            (
+                5,
+                u32::MAX,
+                1,
+                1,
+                "coefficient or Circle domain exceeds supported geometry",
+            ),
+        ] {
+            let result = commit_model_cached(
+                ArithmeticProfile::ExactCqis12M31WorldB,
+                RegimeFlags::default_zk_cached(),
+                vec![0; 16],
+                1,
+                16,
+                log_cols,
+                blowup,
+                1,
+                epochs,
+                queries,
+                [0; 32],
+            );
+            assert!(
+                matches!(result, Err(ProverError::InvalidGeometry { reason: got }) if got == reason)
+            );
+        }
+    }
 }

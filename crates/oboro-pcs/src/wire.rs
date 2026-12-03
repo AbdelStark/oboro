@@ -16,8 +16,8 @@ use oboro_core::{
 pub type PublicStatement = oboro_core::wire::PublicStatement<ObmCertificate>;
 
 // Single-matrix proof limits from docs/spec/10-data-model.md §6.
-const MAX_OPENINGS: usize = 8_192;
-const MAX_U1_LOG_COLS: u8 = 20;
+pub const MAX_OPENINGS: usize = 8_192;
+pub const MAX_U1_LOG_COLS: u8 = 20;
 
 /// Source ID tags bound into VZP `SaltedMerkleTree512` leaf headers.
 pub const MODEL_MERKLE_SOURCE_ID: u32 = 1;
