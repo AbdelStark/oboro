@@ -1,7 +1,11 @@
 //! Dual-regime `Shout` (`ePrint 2025/105`) vs weighted `LogUp*` (`ePrint 2025/946`) crossovers
 //! and `NC-MoE-1` / `NC-MoE-2` soundness guards.
 
-use oboro_core::{Ext12M31, Transcript512, M31};
+use oboro_core::{Ext12M31, Transcript512};
+
+use crate::fraction_tree::{
+    check_validated_weighted_pushforward, check_weighted_pushforward_inputs,
+};
 
 use crate::router::{MoeError, NUM_MAVERICK_EXPERTS};
 
@@ -36,18 +40,17 @@ pub enum MoePcsProfile {
     MoePrivateZk,
 }
 
-/// Selects the optimal `TV = 0` private MoE routing lookup regime at sequence length `seq_len`.
+/// Cell count for RFC-0006's single-table planning model. Counts larger than
+/// usize::MAX saturate; accepted inference windows contain at most 2^20 tokens.
 pub const fn select_moe_routing_regime(seq_len: usize) -> LookupRegime {
-    let shout_cells = 24 * seq_len;
-    let logup_star_cells = 1_536 + 2 * seq_len;
-    if shout_cells <= logup_star_cells {
+    if seq_len <= MAVERICK_MOE_SHOUT_MAX_T {
         LookupRegime::Shout {
             dimension_d: 2,
-            cells_per_layer: shout_cells,
+            cells_per_layer: 24 * seq_len,
         }
     } else {
         LookupRegime::WeightedLogUpStar {
-            cells_per_layer: logup_star_cells,
+            cells_per_layer: 1_536usize.saturating_add(seq_len.saturating_mul(2)),
         }
     }
 }
@@ -86,9 +89,9 @@ pub fn validate_moe_pcs_profile(
     Ok(())
 }
 
-/// Verifies weighted `LogUp*` pushforward identity over `12-M31` (`GUARDRAIL-1` + `NC-MoE-2`):
-/// binds `mu_stack_root` and the separate commitment to `pushforward_p` before squeezing `alpha`,
-/// then checks `sum_{t=0}^{T-1} w_t / (alpha - e*(t)) == sum_{e=0}^{127} p[e] / (alpha - e)`.
+/// Checks the public fixed-weight residue identity after binding the caller's opaque
+/// multiplicity and pushforward roots. The enclosing relation must authenticate the
+/// supplied arrays against those roots. An empty legacy request list has sum zero.
 pub fn verify_weighted_logup_star_pushforward(
     transcript: &mut Transcript512,
     mu_stack_root: &[u8; 64],
@@ -97,36 +100,13 @@ pub fn verify_weighted_logup_star_pushforward(
     token_weights: &[Ext12M31],
     pushforward_p: &[Ext12M31; NUM_MAVERICK_EXPERTS],
 ) -> Result<(), MoeError> {
-    assert_eq!(winners.len(), token_weights.len());
+    check_weighted_pushforward_inputs(winners, token_weights.len())?;
+    transcript.require_field::<Ext12M31>()?;
     transcript.begin_lookup_phase(mu_stack_root, 1)?;
     transcript.absorb_phase2_lookup_root(b"wit_root_phase2_moe_pushforward", wit_root_phase2)?;
     let alpha = transcript.squeeze_lookup_challenge::<Ext12M31>(b"moe_logup_star_alpha")?;
 
-    let mut inv_poles = [Ext12M31::ZERO; NUM_MAVERICK_EXPERTS];
-    for (e, slot) in inv_poles.iter_mut().enumerate() {
-        let denom = alpha - Ext12M31::from_m31(M31::new(e as u32));
-        *slot = denom
-            .inv()
-            .ok_or(MoeError::PoleCollisionInLogUpStar { expert: e })?;
-    }
-
-    let mut lhs = Ext12M31::ZERO;
-    for (&winner_e, &w_t) in winners.iter().zip(token_weights.iter()) {
-        if winner_e >= NUM_MAVERICK_EXPERTS {
-            return Err(MoeError::WinnerOutOfRange { winner: winner_e });
-        }
-        lhs += w_t * inv_poles[winner_e];
-    }
-
-    let mut rhs = Ext12M31::ZERO;
-    for (e, &p_e) in pushforward_p.iter().enumerate() {
-        rhs += p_e * inv_poles[e];
-    }
-
-    if lhs != rhs {
-        return Err(MoeError::PushforwardResidueMismatch);
-    }
-    Ok(())
+    check_validated_weighted_pushforward(winners, |t| token_weights[t], pushforward_p, alpha)
 }
 
 #[cfg(test)]
@@ -172,6 +152,60 @@ mod tests {
             select_vocab_lookup_regime(1 << 18, 16_823),
             LookupRegime::WeightedLogUpStar { .. }
         ));
+    }
+
+    #[test]
+    fn public_lookup_preflight_preserves_live_transcript_on_rejected_inputs() {
+        use oboro_core::{ArithmeticProfile, ObroHeader, RegimeFlags, TranscriptError};
+        let p = [Ext12M31::ZERO; NUM_MAVERICK_EXPERTS];
+        let mut tr = lookup_transcript();
+        let initial = tr.sequence();
+        for (ids, weights) in [(&[0][..], &[][..]), (&[128][..], &[Ext12M31::ONE][..])] {
+            assert!(verify_weighted_logup_star_pushforward(
+                &mut tr, &[1; 64], &[2; 64], ids, weights, &p
+            )
+            .is_err());
+            assert_eq!(tr.sequence(), initial);
+        }
+        let mut td = Transcript512::new(b"lookup-preflight");
+        td.absorb_wire_header(
+            &ObroHeader::new(
+                ArithmeticProfile::ExactCqis16M31Td,
+                RegimeFlags::default_zk_cached(),
+                0,
+            )
+            .encode(),
+        )
+        .unwrap();
+        td.absorb_phase1_root(b"witness", &[1; 64]).unwrap();
+        let initial = td.sequence();
+        assert!(matches!(
+            verify_weighted_logup_star_pushforward(&mut td, &[1; 64], &[2; 64], &[], &[], &p),
+            Err(MoeError::Transcript(
+                TranscriptError::ChallengeFieldMismatch { .. }
+            ))
+        ));
+        assert_eq!(td.sequence(), initial);
+
+        let mut reference = lookup_transcript();
+        reference.begin_lookup_phase(&[1; 64], 1).unwrap();
+        assert!(matches!(
+            reference.squeeze_lookup_challenge::<Ext12M31>(b"early"),
+            Err(TranscriptError::IncompletePushforwardRoots { remaining: 1 })
+        ));
+        reference
+            .absorb_phase2_lookup_root(b"wit_root_phase2_moe_pushforward", &[2; 64])
+            .unwrap();
+        reference
+            .squeeze_lookup_challenge::<Ext12M31>(b"moe_logup_star_alpha")
+            .unwrap();
+        verify_weighted_logup_star_pushforward(&mut tr, &[1; 64], &[2; 64], &[], &[], &p).unwrap();
+        assert_eq!(
+            tr.squeeze_lookup_challenge::<Ext12M31>(b"next").unwrap(),
+            reference
+                .squeeze_lookup_challenge::<Ext12M31>(b"next")
+                .unwrap()
+        );
     }
 
     #[test]

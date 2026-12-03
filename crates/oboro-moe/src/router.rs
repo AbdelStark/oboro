@@ -40,6 +40,7 @@ pub enum MoeError {
     InvalidRouterScale,
     InvalidPushforwardGeometry,
     InvalidExpertRoots,
+    InvalidShoutSelector,
     /// `NC-MoE-1`: Skipping untouched expert Merkle roots in `MoE-Private-ZK` leaks `|S_touch|` (`TV = 1`).
     SparseTreeLeakInPrivateZk {
         committed_trees: usize,
@@ -78,6 +79,7 @@ impl fmt::Display for MoeError {
             Self::RouterAttainmentMismatch { .. } => f.write_str("router maximum was not attained by the winning expert"),
             Self::RouterTieBreakViolation { .. } => f.write_str("NC-MoE-3 router tie-break violation"),
             Self::InvalidPushforwardGeometry => f.write_str("invalid public pushforward dimensions"),
+            Self::InvalidShoutSelector => f.write_str("Shout selector disagrees with the expected one-hot expert index"),
             Self::InvalidExpertRoots => f.write_str("routed expert commitments disagree with the registered projection or privacy mode"),
             Self::InvalidRouterDomain => f.write_str("router logit outside the signed 15-bit domain"),
             Self::InvalidRouterScale => f.write_str("invalid Q16 router table or scale"),
@@ -123,6 +125,7 @@ impl OboroErrorCode for MoeError {
             Self::RouterTieBreakViolation { .. } => ErrorCode::MOE_001,
             Self::InvalidPushforwardGeometry => ErrorCode::MOE_011,
             Self::InvalidExpertRoots => ErrorCode::MOE_012,
+            Self::InvalidShoutSelector => ErrorCode::MOE_013,
             Self::InvalidRouterDomain => ErrorCode::MOE_009,
             Self::InvalidRouterScale => ErrorCode::MOE_010,
             Self::SparseTreeLeakInPrivateZk { .. } => ErrorCode::MOE_002,
