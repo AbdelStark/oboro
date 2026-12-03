@@ -78,6 +78,7 @@ fn main() -> ExitCode {
             let mut i = 1;
             while i < args.len() {
                 match args[i].as_str() {
+                    "--strict-qrom-128" => i += 1,
                     "--public-fixture" => {
                         public_fixture = true;
                         i += 1;
