@@ -218,7 +218,7 @@ fn nc8_non_causal_j_star_and_irope_and_kv_alignment_rejected() {
 #[cfg(feature = "proving")]
 #[test]
 fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
-    use oboro::core::{sha512, TranscriptError, WireError};
+    use oboro::core::{sha512, ErrorCode, OboroErrorCode, TranscriptError, WireError};
     use oboro::pcs::UdrError;
     use oboro::{
         commit_model_cached, llama3_1_8b, llama4_maverick_17b_128e, prove_single_pass,
@@ -321,11 +321,11 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
     weak_stmt.model.q_open = 6;
     let mut weak_proof = ObpProof::from_obp_bytes(&proof, true).unwrap();
     weak_proof.openings.truncate(6);
+    let weak_error = verify_obp_bytes(&weak_stmt, &weak_proof.to_obp_bytes()).unwrap_err();
+    assert_eq!(weak_error.code(), ErrorCode::TRAN_004);
     assert!(matches!(
-        verify_obp_bytes(&weak_stmt, &weak_proof.to_obp_bytes()),
-        Err(VerifyError::Transcript(
-            TranscriptError::InsufficientPqQromSecurity { .. }
-        ))
+        weak_error,
+        VerifyError::Transcript(TranscriptError::InsufficientPqQromSecurity { .. })
     ));
 
     // Zero-activation witness must still emit non-zero PSC-blinded digit_claims (`TV = 0`, R-1 guard).

@@ -5,6 +5,10 @@
 #![forbid(unsafe_code)]
 
 use core::fmt;
+use oboro_core::{ErrorCode, OboroErrorCode};
+
+mod epoch;
+pub use epoch::EpochError;
 
 use oboro_core::{
     ArithmeticProfile, ChallengePhase, Ext12M31, ObroHeader, QromWorldBBudget, RegimeFlags, Sha512,
@@ -27,6 +31,7 @@ use oboro_pcs::{
 };
 
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum ProverError {
     Transcript(TranscriptError),
     Udr(UdrError),
@@ -37,6 +42,7 @@ pub enum ProverError {
     Ir(IrError),
     Moe(MoeError),
     Cuda(CudaError),
+    Epoch(EpochError),
     InvalidGeometry { reason: &'static str },
 }
 
@@ -52,12 +58,59 @@ impl fmt::Display for ProverError {
             Self::Ir(e) => write!(f, "IR error: {e}"),
             Self::Moe(e) => write!(f, "MoE error: {e}"),
             Self::Cuda(e) => write!(f, "CUDA/GEMV error: {e}"),
+            Self::Epoch(e) => write!(f, "epoch error: {e}"),
             Self::InvalidGeometry { reason } => write!(f, "invalid prover geometry: {reason}"),
         }
     }
 }
 
-impl std::error::Error for ProverError {}
+impl std::error::Error for ProverError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(match self {
+            Self::Transcript(e) => e,
+            Self::Udr(e) => e,
+            Self::Tail(e) => e,
+            Self::Circle(e) => e,
+            Self::Merkle(e) => e,
+            Self::MaskLedger(e) => e,
+            Self::Ir(e) => e,
+            Self::Moe(e) => e,
+            Self::Cuda(e) => e,
+            Self::Epoch(e) => e,
+            Self::InvalidGeometry { .. } => return None,
+        })
+    }
+}
+
+impl OboroErrorCode for ProverError {
+    fn code(&self) -> ErrorCode {
+        match self {
+            Self::Transcript(e) => e.code(),
+            Self::Udr(e) => e.code(),
+            Self::Tail(e) => e.code(),
+            Self::Circle(e) => e.code(),
+            Self::Merkle(e) => e.code(),
+            Self::MaskLedger(e) => e.code(),
+            Self::Ir(e) => e.code(),
+            Self::Moe(e) => e.code(),
+            Self::Cuda(e) => e.code(),
+            Self::Epoch(e) => e.code(),
+            Self::InvalidGeometry { .. } => ErrorCode::PRVR_003,
+        }
+    }
+}
+
+impl From<EpochError> for ProverError {
+    fn from(error: EpochError) -> Self {
+        Self::Epoch(error)
+    }
+}
+
+impl From<UdrError> for ProverError {
+    fn from(error: UdrError) -> Self {
+        Self::Udr(error)
+    }
+}
 
 impl From<TranscriptError> for ProverError {
     fn from(v: TranscriptError) -> Self {
@@ -275,10 +328,44 @@ pub fn prove_single_pass(
     stmt: &PublicStatement,
     witness: &PrivateStepWitness,
 ) -> Result<Vec<u8>, ProverError> {
-    if stmt.model != model.certificate || stmt.epoch_index >= model.certificate.epochs_p {
+    prove_with_opening_budget(model, stmt, witness, |numerator, eps_pcs| {
+        QromWorldBBudget::evaluate_zero_pow_with_pcs(numerator, eps_pcs, WORLD_B_C_LIFT)?;
+        require_policy3_security(eps_pcs)?;
+        Ok(())
+    })
+}
+
+/// Generates a reduced-query fixture. Its concrete opening budget can fall below
+/// both production thresholds. The strict prover and verifier still reject such fixtures.
+#[cfg(feature = "insecure-test-policy")]
+pub fn prove_reduced_queries_for_testing(
+    model: &CertifiedModelArtifact,
+    stmt: &PublicStatement,
+    witness: &PrivateStepWitness,
+) -> Result<Vec<u8>, ProverError> {
+    prove_with_opening_budget(model, stmt, witness, |numerator, eps_pcs| {
+        QromWorldBBudget::zero_pow_error_bound(numerator, eps_pcs, WORLD_B_C_LIFT)?;
+        Ok(())
+    })
+}
+
+fn prove_with_opening_budget(
+    model: &CertifiedModelArtifact,
+    stmt: &PublicStatement,
+    witness: &PrivateStepWitness,
+    check_budget: impl FnOnce(u64, f64) -> Result<(), ProverError>,
+) -> Result<Vec<u8>, ProverError> {
+    if stmt.model != model.certificate {
         return Err(ProverError::InvalidGeometry {
-            reason: "statement certificate or epoch differs from the certified model",
+            reason: "statement certificate differs from the certified model",
         });
+    }
+    if stmt.epoch_index >= model.certificate.epochs_p {
+        return Err(EpochError::EpochBudgetExhausted {
+            generation: 0,
+            max_epochs_p: model.certificate.epochs_p,
+        }
+        .into());
     }
     validate_single_matrix_mode(stmt.model.profile, stmt.model.flags)?;
     if witness.moe_router.is_some() {
@@ -306,8 +393,7 @@ pub fn prove_single_pass(
         .certificate
         .pcs_error(c_len, 1usize << log_domain)
         .map_err(ProverError::Udr)?;
-    QromWorldBBudget::evaluate_zero_pow_with_pcs(stmt.world_b_numerator, eps_pcs, WORLD_B_C_LIFT)?;
-    require_policy3_security(eps_pcs).map_err(ProverError::Udr)?;
+    check_budget(stmt.world_b_numerator, eps_pcs)?;
 
     let r_rand = model.certificate.r_rand as usize;
     let u_packed_len = 3 * log_k + 4;

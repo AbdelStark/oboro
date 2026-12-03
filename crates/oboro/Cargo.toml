@@ -11,6 +11,7 @@ description = "Unified public SDK facade for Oboro (朧): Single-pass 2^-128 PQ-
 default = ["proving"]
 proving = ["dep:oboro-prover", "dep:oboro-cuda"]
 verifier-only = []
+insecure-test-policy = ["oboro-verifier/insecure-test-policy", "oboro-prover?/insecure-test-policy"]
 
 [[test]]
 name = "prove_and_verify"

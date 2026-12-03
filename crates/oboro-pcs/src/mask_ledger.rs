@@ -3,6 +3,7 @@
 //! `u_1 + PSC` row folding (`MF-2`, `TV = 0`).
 
 use core::fmt;
+use oboro_core::{ErrorCode, OboroErrorCode};
 
 use oboro_core::{Ext12M31, M31};
 
@@ -10,6 +11,7 @@ use oboro_core::{Ext12M31, M31};
 pub struct MaskSlotId(pub u32);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum MaskLedgerError {
     /// `G1`: Reading a mask slot more than once leaks linear equations in private witness (`TV = 1`).
     DoubleReadLeakTv1 { slot: MaskSlotId },
@@ -65,6 +67,18 @@ impl fmt::Display for MaskLedgerError {
 }
 
 impl std::error::Error for MaskLedgerError {}
+
+impl OboroErrorCode for MaskLedgerError {
+    fn code(&self) -> ErrorCode {
+        match self {
+            Self::DoubleReadLeakTv1 { .. } => ErrorCode::MASK_001,
+            Self::UnregisteredSlot { .. } => ErrorCode::MASK_002,
+            Self::UnconsumedObligation { .. } => ErrorCode::MASK_003,
+            Self::CrossEpochReuse { .. } => ErrorCode::MASK_004,
+            Self::NonZeroInteriorConstantTerm { .. } => ErrorCode::MASK_005,
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 struct SlotRecord {

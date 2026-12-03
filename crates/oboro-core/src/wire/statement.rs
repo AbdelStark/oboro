@@ -326,7 +326,7 @@ fn check_size(body_bytes: u64, limits: &WireLimits) -> Result<(), WireError> {
     // At minimum the proof must also carry its header and this section envelope.
     let declared = body_bytes.saturating_add(16 + 8);
     if declared > limits.max_obp_bytes as u64 {
-        return Err(WireError::PayloadTooLarge {
+        return Err(WireError::PayloadExceedsMaxSize {
             declared,
             max_allowed: limits.max_obp_bytes,
         });
@@ -486,11 +486,11 @@ mod tests {
         };
         assert!(matches!(
             stmt.encode_section_body(&hdr, &small),
-            Err(WireError::PayloadTooLarge { .. })
+            Err(WireError::PayloadExceedsMaxSize { .. })
         ));
         assert!(matches!(
             PublicStatement::decode_section_body(WireCursor::new(&bytes), &hdr, &small),
-            Err(WireError::PayloadTooLarge { .. })
+            Err(WireError::PayloadExceedsMaxSize { .. })
         ));
         stmt.t_ctx += 1;
         assert!(stmt.encode_section_body(&hdr, &limits).is_err());

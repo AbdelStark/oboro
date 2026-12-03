@@ -10,7 +10,7 @@ All multi-byte integers on the wire and inside `Transcript512` absorptions are *
 
 | Primitive | Wire Size | Canonical Validity Rule | Non-Canonical Handling |
 | :--- | :--- | :--- | :--- |
-| `u8` / `u16` / `u32` / `u64` | `1 / 2 / 4 / 8 B` | Little-endian fixed width. | Truncation -> `VerifyError::MalformedPayload` (`OBR-WIRE-009`). |
+| `u8` / `u16` / `u32` / `u64` | `1 / 2 / 4 / 8 B` | Little-endian fixed width. | Truncation -> `WireError::UnexpectedEof` (`OBR-WIRE-009`). |
 | `M31` | `4 B` | `raw_u32 < 2^31 - 1` (`0..=0x7FFF_FFFE`). `0x7FFF_FFFF` (`p`) and any value with `bit 31 == 1` are **forbidden**. | `M31::from_canonical_checked` returns `None` -> `OBR-WIRE-010`. |
 | `CM31` | `8 B` | `[re: M31, im: M31]`, each canonical `< p`. | Rejected if either limb `>= p`. |
 | `QM31` | `16 B` | `[c0.re, c0.im, c1.re, c1.im]`, each canonical `< p`. | Rejected if any limb `>= p`. |
@@ -197,11 +197,11 @@ In `v0.1.0`, `Cursor::read_ext12_vec` and `Cursor::read_m31_vec` (`crates/oboro-
 | :--- | :--- | :--- | :--- |
 | Total `.obp` byte buffer | `32 MiB` (`33,554,432 B`) | Exceeds `<= 12.0 MB` Maverick target with `> 2.6x` headroom; matches `WireLimits::default().max_obp_bytes`. | `OBR-WIRE-011` (`PayloadExceedsMaxSize`) |
 | Total `.obm` verifier manifest | `2 MiB` (`2,097,152 B`) | Exceeds `< 512 KB` Maverick `SourceRootTable` by `4x`; matches `WireLimits::default().max_obm_bytes`. | `OBR-WIRE-011` (`PayloadExceedsMaxSize`) |
-| `sumcheck_rounds.len()` | `30` (`MAX_VARS`) | Matches `sd_tile <= 30` ceiling across `1M` context. | `OBR-WIRE-009` |
-| `batch_size` (`B`) | `64` (`1..=64`) | Matches `Regime B-Sync` / `B-Async` design envelope. | `OBR-WIRE-009` |
-| `q_open` / `openings.len()` | `8_192` (`>= 1`) | Covers `q_cert = 2,868`, `q_open = 1,369` with headroom; `0` rejected by `UdrError::ZeroOpeningQueries`. | `OBR-PCS-003` / `OBR-WIRE-011` |
+| `sumcheck_rounds.len()` | `30` (`MAX_VARS`) | Matches `sd_tile <= 30` ceiling across `1M` context. | `OBR-WIRE-011` |
+| `batch_size` (`B`) | `64` (`1..=64`) | Matches `Regime B-Sync` / `B-Async` design envelope. | `OBR-WIRE-012` |
+| `q_open` / `openings.len()` | `8_192` (`>= 1`) | Covers `q_cert = 2,868`, `q_open = 1,369` with headroom; `0` rejected by `UdrError::ZeroOpeningQueries`. | `OBR-PCS-003` (zero queries), `OBR-WIRE-009` (oversized certificate scalar), `OBR-WIRE-011` (oversized proof vector) |
 | `u1` row length (`2^log_cols_c`) | `1 << 20` (`1,048,576`) | Exceeds `m_0 = 18` (`262,144`) by `4x`. | `OBR-WIRE-011` |
-| `MerkleAuthPath512` depth | `32` | Exceeds `log_domain <= 30` Circle subgroup bound. | `OBR-WIRE-009` |
+| `MerkleAuthPath512` depth | `32` | Exceeds `log_domain <= 30` Circle subgroup bound. | `OBR-WIRE-011` |
 | `Q44` siblings per segment | `20_480` | Exceeds worst-case `18,476` at `d = 23, q_0 = 1,369`. | `OBR-WIRE-011` |
 | `SourceRootTable` entries | `16_384` | Exceeds Maverick `9,530` sources. | `OBR-WIRE-011` |
 | `CodewordShardEntry::uri_utf8` | `512 B` | Prevents unbounded path string allocation. | `OBR-WIRE-011` |

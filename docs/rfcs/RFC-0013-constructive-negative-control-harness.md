@@ -93,12 +93,12 @@ Every PR touching any protocol crate must keep all 16 entries green. Any new alg
 | :--- | :--- | :--- | :--- |
 | `nc1` | `R1` `+p` alias (`255 + 256 * 8,388,607 == p`) & `T75` `(C_0 + 256, C_1 - 1)` | Helper check **plus** forged `.obp` with aliased digits rejected by `verify_obp_bytes` | `OBR-IR-001` / `OBR-VRFY-012` |
 | `nc2` | `R2` `K`-basis kernel shift `(y_0 + W, y_1 - 1)` | Helper check **plus** forged `.obp` with shifted `digit_claims` rejected by `verify_obp_bytes` | `OBR-IR-002` / `OBR-VRFY-010` |
-| `nc3` | `MF-3` premature `(r_b, beta)` in `B-Sync` (3 of 4 batches) | Helper check **plus** `B = 4` `B-Sync` forged `.obp` rejected by `verify_obp_bytes` | `OBR-IR-003` / `OBR-TRAN-002` |
+| `nc3` | `MF-3` premature `(r_b, beta)` in `B-Sync` (3 of 4 batches) | Helper check **plus** `B = 4` `B-Sync` forged `.obp` rejected by `verify_obp_bytes` | `OBR-IR-003` / `OBR-TRAN-006` |
 | `nc4` | `MaskLedger` `G1` double-read, `G2` unknown slot, `G3` unconsumed, `G4` cross-epoch | Unit checks **plus** prover-abort test confirming `prove_single_pass` emits `Err` and `0` bytes | `OBR-MASK-001..004` |
 | `nc5` | Even Circle randomizer tail (`r_rand in {2, 4, 6, 616}`) | `.obm` parse **plus** forged `.obp` rejected by `verify_obp_bytes` | `OBR-PCS-004` |
-| `nc6` | `RmsNorm` `OUT_RADIX = 14` wrap (`Z_k > HALF_M31`) & `OUT_RADIX = 12` overflow | Helper check **plus** `Exact-CQIS` `.obp` layer proof rejected by `verify_obp_bytes` | `OBR-IR-004` |
+| `nc6` | `RmsNorm` `OUT_RADIX = 14` wrap (`Z_k > HALF_M31`) & `OUT_RADIX = 12` overflow | Helper check **plus** `Exact-CQIS` `.obp` layer proof rejected by `verify_obp_bytes` | `OBR-IR-004` / `OBR-IR-005` |
 | `nc7` | `NC-MoE-1` sparse tree in `MoePrivateZk`, `NC-MoE-2` `+1/-1` pushforward, `NC-MoE-3` tie swap (`91` vs `5`) | Helper checks **plus** Maverick MoE `.obp` binding router & pushforward claims rejected by `verify_obp_bytes` | `OBR-MOE-001..003` |
-| `nc8` | Non-causal `j* > i`, `NC-iRoPE-4` `(8192, 8191)`, `NC-0124` unaligned KV `[0, 1024, 1500]` | Helper checks **plus** attention/KV `.obp` segment proof rejected by `verify_obp_bytes` | `OBR-IR-005` / `OBR-MOE-004..005` |
+| `nc8` | Non-causal `j* > i`, `NC-iRoPE-4` `(8192, 8191)`, `NC-0124` unaligned KV `[0, 1024, 1500]` | Helper checks **plus** attention/KV `.obp` segment proof rejected by `verify_obp_bytes` | `OBR-IR-007` / `OBR-MOE-004..005` |
 | `nc9` | `.obm`/`.obp` `reserved != 0`, missing `ZK_TV0`, Section `0..5` tamper, Merkle bit-flip, `q_open = 0`, zero-activation `TV = 0` blinding | Full end-to-end `.obm`/`.obp` wire and verifier suite | `OBR-WIRE-*`, `OBR-PCS-*`, `OBR-VRFY-*` |
 | `nc10` | `C4` non-zero `grind_bits` on `{Sumcheck, Rlc, Sz, Mask}` & `GR-4` World B numerator `520,192 > 520,191` | `Transcript512` **plus** forged `.obp` with numerator `520,192` rejected by `verify_obp_bytes` | `OBR-TRAN-001`, `OBR-TRAN-003` |
 | `nc11` | Per-level `NC-0630` root barrier (squeeze after `model_root` before `wit_root` or `u1_pcs_barrier` / recursive `PcsLevelRoot`) | `Transcript512` causal phase machine **plus** reordered `.obp` transcript test | `OBR-TRAN-002` |

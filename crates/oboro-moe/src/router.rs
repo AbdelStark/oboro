@@ -6,6 +6,7 @@
 //! uniquely pins both maximum attainment and lowest-index tie-breaking (`NC-MoE-3`).
 
 use core::fmt;
+use oboro_core::{ErrorCode, OboroErrorCode};
 
 use oboro_core::{check_integer_span, TranscriptError};
 
@@ -14,7 +15,8 @@ pub const ROUTER_LOGIT_MIN: i64 = -16_384;
 pub const ROUTER_LOGIT_MAX: i64 = 16_383;
 pub const ROUTER_TIE_MAX: i64 = (1 << 22) - 1; // 4,194,303
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
+#[non_exhaustive]
 pub enum MoeError {
     WinnerOutOfRange {
         winner: usize,
@@ -54,35 +56,20 @@ pub enum MoeError {
     Transcript(TranscriptError),
 }
 
+// Display omits witness-derived values; preserve that boundary in wrapped Debug output.
+impl fmt::Debug for MoeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
+    }
+}
+
 impl fmt::Display for MoeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::WinnerOutOfRange { winner } => {
-                write!(f, "winner expert {winner} >= {NUM_MAVERICK_EXPERTS}")
-            }
-            Self::RouterAttainmentMismatch {
-                winner,
-                claimed_max,
-                actual_logit,
-            } => write!(
-                f,
-                "router attainment failed at e*={winner}: m_r={claimed_max} != lr[e*]={actual_logit}"
-            ),
-            Self::RouterTieBreakViolation {
-                challenger_e,
-                winner_e,
-                d_tie,
-            } => write!(
-                f,
-                "NC-MoE-3 router tie-break failed against expert {challenger_e} (winner={winner_e}, D_tie={d_tie})"
-            ),
-            Self::SparseTreeLeakInPrivateZk {
-                committed_trees,
-                required_trees,
-            } => write!(
-                f,
-                "NC-MoE-1 violation: MoE-Private-ZK requires all {required_trees} expert commitments in transcript, got {committed_trees}"
-            ),
+            Self::WinnerOutOfRange { .. } => write!(f, "winning expert outside the {NUM_MAVERICK_EXPERTS}-expert range"),
+            Self::RouterAttainmentMismatch { .. } => f.write_str("router maximum was not attained by the winning expert"),
+            Self::RouterTieBreakViolation { .. } => f.write_str("NC-MoE-3 router tie-break violation"),
+            Self::SparseTreeLeakInPrivateZk { required_trees, .. } => write!(f, "NC-MoE-1 violation: MoE-Private-ZK requires all {required_trees} expert commitments"),
             Self::PushforwardResidueMismatch => {
                 write!(f, "NC-MoE-2 violation: weighted LogUp* pushforward sum mismatch")
             }
@@ -109,7 +96,30 @@ impl fmt::Display for MoeError {
     }
 }
 
-impl std::error::Error for MoeError {}
+impl std::error::Error for MoeError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Transcript(inner) => Some(inner),
+            _ => None,
+        }
+    }
+}
+
+impl OboroErrorCode for MoeError {
+    fn code(&self) -> ErrorCode {
+        match self {
+            Self::RouterTieBreakViolation { .. } => ErrorCode::MOE_001,
+            Self::SparseTreeLeakInPrivateZk { .. } => ErrorCode::MOE_002,
+            Self::PushforwardResidueMismatch => ErrorCode::MOE_003,
+            Self::CrossChunkIRoPeViolation { .. } => ErrorCode::MOE_004,
+            Self::MisalignedKvBlockBoundary { .. } => ErrorCode::MOE_005,
+            Self::WinnerOutOfRange { .. } => ErrorCode::MOE_006,
+            Self::RouterAttainmentMismatch { .. } => ErrorCode::MOE_007,
+            Self::PoleCollisionInLogUpStar { .. } => ErrorCode::MOE_008,
+            Self::Transcript(inner) => inner.code(),
+        }
+    }
+}
 
 impl From<TranscriptError> for MoeError {
     fn from(value: TranscriptError) -> Self {
@@ -180,6 +190,28 @@ pub fn verify_top1_router_tiebreak(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transcript_errors_preserve_source_and_witness_diagnostics_are_redacted() {
+        use std::error::Error;
+
+        let error = MoeError::from(TranscriptError::OpeningBeforePcsRoot { expected_level: 0 });
+        assert!(error.source().unwrap().is::<TranscriptError>());
+        assert_eq!(error.code(), ErrorCode::TRAN_002);
+
+        let error = MoeError::RouterTieBreakViolation {
+            challenger_e: 88,
+            winner_e: 12,
+            d_tie: -87158,
+        };
+        assert!(error.source().is_none());
+        assert_eq!(error.code(), ErrorCode::MOE_001);
+        for message in [error.to_string(), format!("{error:?}")] {
+            for private in ["88", "12", "-87158"] {
+                assert!(!message.contains(private));
+            }
+        }
+    }
 
     #[test]
     fn router_tiebreak_accepts_lowest_index_and_rejects_tied_swap() {

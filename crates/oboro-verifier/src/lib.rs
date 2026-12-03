@@ -3,7 +3,13 @@
 
 #![forbid(unsafe_code)]
 
-use oboro_core::{ChallengePhase, Ext12M31, QromWorldBBudget, M31, WORLD_B_C_LIFT};
+mod thresholds;
+use thresholds::max_error_for_bits;
+
+use oboro_core::{
+    ChallengePhase, Ext12M31, QromWorldBBudget, TranscriptError, WireError, WireLimits, M31,
+    WIRE_HEADER_LEN, WORLD_B_C_LIFT, WORLD_B_MIN_SECURITY_BITS,
+};
 use oboro_pcs::udr::require_policy3_security;
 use oboro_pcs::{validate_circle_randomizer_tail, CirclePoint, SaltedMerkleTree512};
 
@@ -19,6 +25,83 @@ pub use oboro_pcs::wire::{
     MODEL_MERKLE_SOURCE_ID, WITNESS_COMMITTED_ROWS, WITNESS_MERKLE_SOURCE_ID,
 };
 
+/// Verification thresholds and total artifact byte limits for the single-matrix format.
+/// Production callers may tighten the soundness threshold and the default wire limits.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct VerifyPolicy {
+    pub require_zk_tv0: bool,
+    pub min_pq_qrom_bits: f64,
+    pub max_obp_bytes: usize,
+    pub max_obm_bytes: usize,
+    allow_reduced_fixture: bool,
+}
+
+impl VerifyPolicy {
+    /// Requires TV=0, 128-bit World B security and the independent 360-bit Policy 3 PCS bound.
+    pub const fn strict_v1() -> Self {
+        Self {
+            require_zk_tv0: true,
+            min_pq_qrom_bits: WORLD_B_MIN_SECURITY_BITS,
+            max_obp_bytes: 32 * 1024 * 1024,
+            max_obm_bytes: 2 * 1024 * 1024,
+            allow_reduced_fixture: false,
+        }
+    }
+
+    /// Relaxes the two numerical soundness thresholds for reduced-query fixtures.
+    /// All transcript, geometry, algebraic, Merkle and wire checks still apply.
+    #[cfg(any(test, feature = "insecure-test-policy"))]
+    pub const fn insecure_reduced_queries_for_testing() -> Self {
+        Self {
+            min_pq_qrom_bits: 0.0,
+            allow_reduced_fixture: true,
+            ..Self::strict_v1()
+        }
+    }
+
+    fn reduced_queries(&self) -> bool {
+        cfg!(any(test, feature = "insecure-test-policy"))
+            && self.allow_reduced_fixture
+            && self.min_pq_qrom_bits == 0.0
+    }
+
+    fn validate(&self) -> Result<(), VerifyError> {
+        if !self.require_zk_tv0 {
+            return Err(VerifyError::InvalidPolicy {
+                reason: "single-matrix proofs require ZK_TV0",
+            });
+        }
+        if !self.reduced_queries()
+            && (!self.min_pq_qrom_bits.is_finite()
+                || self.min_pq_qrom_bits < WORLD_B_MIN_SECURITY_BITS)
+        {
+            return Err(VerifyError::InvalidPolicy {
+                reason: "production PQ-QROM minimum must be finite and at least 128 bits",
+            });
+        }
+        Ok(())
+    }
+
+    fn security_bits(&self, numerator: u64, eps_pcs: f64) -> Result<f64, VerifyError> {
+        let eps = QromWorldBBudget::zero_pow_error_bound(numerator, eps_pcs, WORLD_B_C_LIFT)?;
+        let bits = -eps.log2();
+        if self.reduced_queries() && bits.is_finite() {
+            // A probability bound above one certifies zero bits.
+            return Ok(bits.max(0.0));
+        }
+
+        if !bits.is_finite() || eps > max_error_for_bits(self.min_pq_qrom_bits) {
+            return Err(TranscriptError::InsufficientPqQromSecurity {
+                achieved_bits: bits,
+                required_bits: self.min_pq_qrom_bits,
+            }
+            .into());
+        }
+        require_policy3_security(eps_pcs)?;
+        Ok(bits)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct VerificationReport {
     pub pq_qrom_bits: f64,
@@ -32,6 +115,32 @@ pub fn verify_obp_bytes(
     stmt: &PublicStatement,
     proof_bytes: &[u8],
 ) -> Result<VerificationReport, VerifyError> {
+    verify_obp_bytes_with_policy(stmt, proof_bytes, &VerifyPolicy::strict_v1())
+}
+
+/// Verifies the single-matrix contraction with explicit soundness and size thresholds.
+pub fn verify_obp_bytes_with_policy(
+    stmt: &PublicStatement,
+    proof_bytes: &[u8],
+    policy: &VerifyPolicy,
+) -> Result<VerificationReport, VerifyError> {
+    policy.validate()?;
+    // The statement embeds a fixed-width certificate in the single-matrix format.
+    for (length, cap) in [
+        (proof_bytes.len(), policy.max_obp_bytes),
+        (
+            WIRE_HEADER_LEN + ObmCertificate::PAYLOAD_BYTES,
+            policy.max_obm_bytes,
+        ),
+    ] {
+        if length > cap {
+            return Err(WireError::PayloadExceedsMaxSize {
+                declared: length as u64,
+                max_allowed: cap,
+            }
+            .into());
+        }
+    }
     // 1. Validate 16-byte OBRO wire header (mandatory ZK_TV0 bit, reserved == 0x00, exact payload_len).
     let proof = ObpProof::from_obp_bytes(proof_bytes, true)?;
     if proof.header.profile != stmt.model.profile || proof.header.flags != stmt.model.flags {
@@ -70,14 +179,15 @@ pub fn verify_obp_bytes(
     let domain_size = 1usize << log_domain;
     validate_circle_randomizer_tail(cols_k, stmt.model.r_rand as usize, log_cols_c)?;
 
-    let total_model_rows = stmt.model.total_model_rows();
+    let total_model_rows = u64::from(stmt.model.rows_j) + 12 * (1 + u64::from(stmt.model.epochs_p));
+    if total_model_rows > u64::from(WireLimits::default().max_active_rows) {
+        return Err(VerifyError::MalformedPayload {
+            reason: "model column exceeds wire row limit",
+        });
+    }
+    let total_model_rows = total_model_rows as usize;
     let eps_pcs = stmt.model.pcs_error(c_len, domain_size)?;
-    let qrom = QromWorldBBudget::evaluate_zero_pow_with_pcs(
-        stmt.world_b_numerator,
-        eps_pcs,
-        WORLD_B_C_LIFT,
-    )?;
-    require_policy3_security(eps_pcs)?;
+    let pq_qrom_bits = policy.security_bits(stmt.world_b_numerator, eps_pcs)?;
 
     if proof.sumcheck_rounds.len() != log_k
         || proof.u1_d0.len() != c_len
@@ -166,7 +276,7 @@ pub fn verify_obp_bytes(
         stmt.model.q_open as usize,
     )?;
 
-    let domain = CirclePoint::standard_coset_domain(log_domain)?;
+    let odd_coset_generator = CirclePoint::subgroup_generator(log_domain + 1)?;
     let eq_rj = build_eq_table(&r_j);
     let epoch_mask_offset = rows_j + 12 * (1 + stmt.epoch_index as usize);
 
@@ -209,7 +319,8 @@ pub fn verify_obp_bytes(
             &op.witness_path,
         )?;
 
-        let pt = domain[op.query_index];
+        // The odd Circle coset is P_j = G^(2j+1). Only queried points are needed.
+        let pt = odd_coset_generator.mul_scalar(2 * op.query_index as u64 + 1);
 
         // Check coupled model row fold: sum_j eq(r_j, j) * W[j, q] + r_y * c_W[q] == Enc(u1_model)[q].
         let mut folded_model_col = Ext12M31::ZERO;
@@ -247,7 +358,7 @@ pub fn verify_obp_bytes(
     }
 
     Ok(VerificationReport {
-        pq_qrom_bits: qrom.security_bits,
+        pq_qrom_bits,
         verified_queries: proof.openings.len(),
         proof_bytes: proof_bytes.len(),
     })

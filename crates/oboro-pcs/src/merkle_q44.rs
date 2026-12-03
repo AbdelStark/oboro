@@ -2,6 +2,7 @@
 //! and `64 B` explicit-salt `SHA-512` Merkle tree (`SaltedMerkleTree512`).
 
 use core::fmt;
+use oboro_core::{ErrorCode, OboroErrorCode};
 
 use oboro_core::{sha512, Sha512, M31};
 
@@ -15,6 +16,7 @@ pub const LEAF_SALT_BYTES: usize = 64;
 pub const Q44_WIRE_HEADER_BYTES: usize = 520;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum MerkleError {
     LeavesNotPowerOfTwo { count: usize },
     SaltCountMismatch { leaves: usize, salts: usize },
@@ -49,6 +51,19 @@ impl fmt::Display for MerkleError {
 }
 
 impl std::error::Error for MerkleError {}
+
+impl OboroErrorCode for MerkleError {
+    fn code(&self) -> ErrorCode {
+        match self {
+            Self::RootMismatch => ErrorCode::PCS_005,
+            Self::LeavesNotPowerOfTwo { .. }
+            | Self::SaltCountMismatch { .. }
+            | Self::LeafIndexOutOfBounds { .. }
+            | Self::CapDepthExceedsTreeDepth { .. }
+            | Self::InvalidAuthPathDepth { .. } => ErrorCode::PCS_008,
+        }
+    }
+}
 
 /// Exact deduplication accounting for `Q44` subtree-capped Merkle openings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

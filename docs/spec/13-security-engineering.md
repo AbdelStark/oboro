@@ -301,12 +301,12 @@ Because `.obp` and `.obm` files arrive across an untrusted network boundary, dec
 | :--- | ---: | :--- |
 | Total `.obp` buffer length | `33,554,432 B` (`32 MiB`) | `WireError::PayloadExceedsMaxSize` (`OBR-WIRE-011`) |
 | Total `.obm` public manifest length | `2,097,152 B` (`2 MiB`) | `WireError::PayloadExceedsMaxSize` (`OBR-WIRE-011`) |
-| `q_open` / opening count per level | `4,096` (and `>= 1`) | `VerifyError::OpeningCountOutOfBounds` (`OBR-VRFY-004`) |
-| `sumcheck_rounds` per sumcheck instance | `64` (`MAX_VARS = 30` + fold) | `VerifyError::RoundCountOutOfBounds` (`OBR-VRFY-005`) |
-| `u1_*` row length `c_len` | `1,048,576` (`2^20`) | `VerifyError::RowLengthOutOfBounds` (`OBR-VRFY-006`) |
-| Merkle tree `depth` | `30` (`N_0 <= 2^30`) | `MerkleError::DepthOutOfBounds` (`OBR-PCS-004`) |
-| `Q44` deduplicated sibling count per segment | `32,768` (`18,476` @ $d=23, q_0=1369$) | `MerkleError::SiblingCountOutOfBounds` (`OBR-PCS-005`) |
-| Batch count `B` | `1..=64` | `VerifyError::BatchSizeOutOfBounds` (`OBR-VRFY-007`) |
+| `q_open` / opening count per level | `4,096` (and `>= 1`) | `OBR-PCS-003` (zero queries), `OBR-WIRE-009` (oversized certificate scalar), `OBR-WIRE-011` (oversized proof vector) |
+| `sumcheck_rounds` per sumcheck instance | `64` (`MAX_VARS = 30` + fold) | `WireError::VectorLengthExceeded` (`OBR-WIRE-011`) |
+| `u1_*` row length `c_len` | `1,048,576` (`2^20`) | `WireError::VectorLengthExceeded` (`OBR-WIRE-011`) |
+| Merkle tree `depth` | `30` (`N_0 <= 2^30`) | `OBR-WIRE-009` (invalid domain geometry), `OBR-PCS-008` (path depth disagrees with tree) |
+| `Q44` deduplicated sibling count per segment | `32,768` (`18,476` @ $d=23, q_0=1369$) | `WireError::VectorLengthExceeded` (`OBR-WIRE-011`) |
+| Batch count `B` | `1..=64` | `WireError::InvalidRegimeCombination` (`OBR-WIRE-012`) |
 | `M31` wire scalar value | `0..=2_147_483_646` (`< p`) | `WireError::NonCanonicalM31` (`OBR-WIRE-010`) |
 
 ## 7. Side-channel hardening

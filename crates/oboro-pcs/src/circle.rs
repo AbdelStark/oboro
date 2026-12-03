@@ -2,6 +2,7 @@
 //! and coefficient-form Circle tensor basis evaluation.
 
 use core::fmt;
+use oboro_core::{ErrorCode, OboroErrorCode};
 
 use oboro_core::{Ext12M31, M31, M31_PRIME};
 
@@ -13,6 +14,7 @@ pub const CIRCLE_GEN_ORDER_2_31: CirclePoint = CirclePoint {
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum CircleError {
     NotOnUnitCircle { x: u32, y: u32 },
     AntipodalPole,
@@ -36,6 +38,15 @@ impl fmt::Display for CircleError {
 }
 
 impl std::error::Error for CircleError {}
+
+impl OboroErrorCode for CircleError {
+    fn code(&self) -> ErrorCode {
+        match self {
+            Self::NotOnUnitCircle { .. } | Self::AntipodalPole => ErrorCode::PCS_007,
+            Self::InvalidSubgroupLogOrder { .. } => ErrorCode::PCS_002,
+        }
+    }
+}
 
 /// Point `(x, y)` on `C(F_p) = { (x, y) in F_p^2 : x^2 + y^2 == 1 mod p }`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

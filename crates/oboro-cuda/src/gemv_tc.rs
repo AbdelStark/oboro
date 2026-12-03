@@ -6,6 +6,7 @@
 //! (`-128 * 255 * 65,793 = -2,147,483,520 >= -2^31`, whereas `K = 65,794` wraps `i32`).
 
 use core::fmt;
+use oboro_core::{ErrorCode, OboroErrorCode};
 
 use oboro_core::{Ext12M31, M31};
 
@@ -15,6 +16,7 @@ use crate::lazy_m31::dot_product_lazy_acc96;
 pub const MAX_SAFE_INT32_K: usize = 65_793;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum CudaError {
     Int32AccumulatorOverflow {
         k_len: usize,
@@ -58,6 +60,16 @@ impl fmt::Display for CudaError {
 }
 
 impl std::error::Error for CudaError {}
+
+impl OboroErrorCode for CudaError {
+    fn code(&self) -> ErrorCode {
+        match self {
+            Self::Int32AccumulatorOverflow { .. } => ErrorCode::CUDA_001,
+            Self::HbmBudgetExceeded { .. } => ErrorCode::CUDA_002,
+            Self::DimensionMismatch { .. } => ErrorCode::CUDA_006,
+        }
+    }
+}
 
 /// Splits canonical `M31` (`0..2^31 - 1`) into 4 unsigned limbs `(8, 8, 8, 7 bits)`.
 #[inline]

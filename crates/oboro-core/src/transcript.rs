@@ -703,15 +703,13 @@ pub struct QromWorldBBudget {
 }
 
 impl QromWorldBBudget {
-    /// Accept only if the upper bound on
-    /// `C_lift * 2^20 * (2^101 + 1)^2 * (total_numerator / p^12 + eps_pcs)`
-    /// is at most `2^-128`. The caller supplies an upper bound on PCS error.
-    /// The floating-point logarithm is for reporting only.
-    pub fn evaluate_zero_pow_with_pcs(
+    /// Computes the conservative World B soundness-error bound for policy evaluation.
+    /// The caller must enforce a security threshold before accepting a proof.
+    pub fn zero_pow_error_bound(
         total_numerator: u64,
         eps_pcs: f64,
         c_lift: u64,
-    ) -> Result<Self, TranscriptError> {
+    ) -> Result<f64, TranscriptError> {
         if !eps_pcs.is_finite() || eps_pcs < 0.0 {
             return Err(TranscriptError::InvalidPcsError { eps_pcs });
         }
@@ -735,6 +733,19 @@ impl QromWorldBBudget {
         } else {
             round_error_up(lift * round_error_up(unlifted))
         };
+        Ok(eps)
+    }
+
+    /// Accept only if the upper bound on
+    /// `C_lift * 2^20 * (2^101 + 1)^2 * (total_numerator / p^12 + eps_pcs)`
+    /// is at most `2^-128`. The caller supplies an upper bound on PCS error.
+    /// The floating-point logarithm is for reporting only.
+    pub fn evaluate_zero_pow_with_pcs(
+        total_numerator: u64,
+        eps_pcs: f64,
+        c_lift: u64,
+    ) -> Result<Self, TranscriptError> {
+        let eps = Self::zero_pow_error_bound(total_numerator, eps_pcs, c_lift)?;
         let security_bits = -eps.log2();
         if !security_bits.is_finite() || eps > 2.0_f64.powi(-128) {
             return Err(TranscriptError::InsufficientPqQromSecurity {

@@ -183,6 +183,12 @@ pub enum WireError {
         declared: u64,
         actual: u64,
     },
+    /// The complete artifact would exceed the caller's total byte budget.
+    PayloadExceedsMaxSize {
+        declared: u64,
+        max_allowed: usize,
+    },
+    /// Historical spelling of `PayloadExceedsMaxSize` (same machine code).
     PayloadTooLarge {
         declared: u64,
         max_allowed: usize,
@@ -261,7 +267,11 @@ impl fmt::Display for WireError {
             Self::NonZeroReservedByte { byte } => {
                 write!(f, "reserved header byte[7] must be 0x00, got 0x{byte:02x}")
             }
-            Self::PayloadTooLarge {
+            Self::PayloadExceedsMaxSize {
+                declared,
+                max_allowed,
+            }
+            | Self::PayloadTooLarge {
                 declared,
                 max_allowed,
             } => {
@@ -671,7 +681,7 @@ fn decode_raw(
         return Err(WireError::BufferTooShort { actual: buf.len() });
     }
     if buf.len() > max_bytes {
-        return Err(WireError::PayloadTooLarge {
+        return Err(WireError::PayloadExceedsMaxSize {
             declared: buf.len() as u64,
             max_allowed: max_bytes,
         });
@@ -978,7 +988,7 @@ mod tests {
         proof.push(0);
         let mut model = Vec::from(ObrmHeader::new(profile, flags, 1).encode());
         model.push(0);
-        let expected = WireError::PayloadTooLarge {
+        let expected = WireError::PayloadExceedsMaxSize {
             declared: 17,
             max_allowed: 16,
         };
