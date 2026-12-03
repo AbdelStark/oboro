@@ -80,9 +80,17 @@ impl ExactDot {
     /// ties. Mathematical zero is +0. Strictly negative values that round
     /// to zero retain their sign.
     pub(super) fn round_bf16(&self) -> Result<u16, NativeFpError> {
+        self.round_bf16_detail::<false>().map(|(bits, _)| bits)
+    }
+
+    /// The optional midpoint test uses the same guard and discarded bits as
+    /// rounding. Direct callers need no extra sticky scan when the kept bit is odd.
+    pub(super) fn round_bf16_detail<const MIDPOINT: bool>(
+        &self,
+    ) -> Result<(u16, bool), NativeFpError> {
         let (large, small, sign) = match self.positive.iter().rev().cmp(self.negative.iter().rev())
         {
-            Ordering::Equal => return Ok(0),
+            Ordering::Equal => return Ok((0, false)),
             Ordering::Greater => (&self.positive, &self.negative, 0),
             Ordering::Less => (&self.negative, &self.positive, 0x8000),
         };
@@ -108,11 +116,14 @@ impl ExactDot {
             kept |= u16::from(bit(&absolute, shift + i)) << i;
         }
         let guard = shift - 1;
-        if bit(&absolute, guard) && (kept & 1 != 0 || any_below(&absolute, guard)) {
+        let half = bit(&absolute, guard);
+        let sticky = half && (MIDPOINT || kept & 1 == 0) && any_below(&absolute, guard);
+        let midpoint = MIDPOINT && half && !sticky;
+        if half && (kept & 1 != 0 || sticky) {
             kept += 1;
         }
         if kept < 128 {
-            return Ok(sign | kept);
+            return Ok((sign | kept, midpoint));
         }
         if kept == 256 {
             kept = 128;
@@ -124,7 +135,7 @@ impl ExactDot {
         if biased >= 255 {
             return Err(NativeFpError::Overflow);
         }
-        Ok(sign | ((biased as u16) << 7) | (kept - 128))
+        Ok((sign | ((biased as u16) << 7) | (kept - 128), midpoint))
     }
 }
 

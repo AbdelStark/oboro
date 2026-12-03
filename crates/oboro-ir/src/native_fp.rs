@@ -10,10 +10,12 @@
 mod accumulator;
 mod bf16;
 mod blocks;
+mod profiler;
 mod unary;
 
 pub use bf16::*;
 pub use blocks::*;
+pub use profiler::{profile_public_bf16_projection, PublicBf16ProjectionProfile};
 pub use unary::{bf16_unary_table_digest, Bf16Unary};
 
 /// Errors raised while evaluating a public native projection row.

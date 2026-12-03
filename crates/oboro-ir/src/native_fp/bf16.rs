@@ -88,13 +88,16 @@ fn product(a: u16, b: u16) -> Result<(i64, u16), NativeFpError> {
     Ok((a * b, ea + eb))
 }
 
-fn round_endpoint(coefficient: i64, exponent: i32) -> Result<u16, NativeFpError> {
+fn round_endpoint<const MIDPOINT: bool>(
+    coefficient: i64,
+    exponent: i32,
+) -> Result<(u16, bool), NativeFpError> {
     let mut value = ExactDot::default();
     value.add(i128::from(coefficient), exponent)?;
     // Keep signed infinities distinct for interval comparisons. The public dot
     // returns a typed error for a rounded overflow.
-    match value.round_bf16() {
-        Err(NativeFpError::Overflow) => Ok(if coefficient < 0 { 0xff80 } else { 0x7f80 }),
+    match value.round_bf16_detail::<MIDPOINT>() {
+        Err(NativeFpError::Overflow) => Ok((if coefficient < 0 { 0xff80 } else { 0x7f80 }, false)),
         result => result,
     }
 }
@@ -109,6 +112,18 @@ fn round_endpoint(coefficient: i64, exponent: i32) -> Result<u16, NativeFpError>
 /// Positive and negative bounds enclose the exact sum, even under cancellation.
 /// A result is accepted directly only when both endpoint encodings agree.
 pub fn bf16_dot(a: &[u16], b: &[u16]) -> Result<Bf16Dot, NativeFpError> {
+    dot::<false>(a, b).map(|(value, _)| value)
+}
+
+/// Offline public-row diagnostic. The boolean indicates that the exact real
+/// sum lies halfway between adjacent BF16 values. This includes the midpoint
+/// between zero and the least subnormal. Interval ambiguity is reported
+/// separately by [`Bf16Dot::used_fallback`].
+pub fn bf16_dot_profiled(a: &[u16], b: &[u16]) -> Result<(Bf16Dot, bool), NativeFpError> {
+    dot::<true>(a, b)
+}
+
+fn dot<const MIDPOINT: bool>(a: &[u16], b: &[u16]) -> Result<(Bf16Dot, bool), NativeFpError> {
     if a.len() != b.len() || a.is_empty() || a.len() > MAX_NATIVE_DOT_LEN {
         return Err(NativeFpError::Shape);
     }
@@ -121,11 +136,14 @@ pub fn bf16_dot(a: &[u16], b: &[u16]) -> Result<Bf16Dot, NativeFpError> {
         }
     }
     let Some(max_exponent) = anchor else {
-        return Ok(Bf16Dot {
-            bits: 0,
-            anchor,
-            used_fallback: false,
-        });
+        return Ok((
+            Bf16Dot {
+                bits: 0,
+                anchor,
+                used_fallback: false,
+            },
+            false,
+        ));
     };
     // Product units are 2^(E−2−266), where E is the effective biased sum.
     let cutoff = max_exponent
@@ -135,6 +153,8 @@ pub fn bf16_dot(a: &[u16], b: &[u16]) -> Result<Bf16Dot, NativeFpError> {
     let mut head = 0i64;
     let mut negative_bound = 0i64;
     let mut positive_bound = 0i64;
+    let mut lower_exact = true;
+    let mut upper_exact = true;
     for (x, y) in pairs.clone() {
         let (mantissa, exponent) = product(x, y)?;
         if mantissa == 0 {
@@ -146,8 +166,16 @@ pub fn bf16_dot(a: &[u16], b: &[u16]) -> Result<Bf16Dot, NativeFpError> {
             head += mantissa << (exponent - cutoff);
         } else {
             // For a nonzero product and gap >= 16, the ceiling is exactly 1.
-            let divisor = 1u64 << (cutoff - exponent).min(16);
+            let gap = cutoff - exponent;
+            let divisor = 1u64 << gap.min(16);
             let ceiling = mantissa.unsigned_abs().div_ceil(divisor) as i64;
+            if MIDPOINT {
+                // Equality at the lower endpoint requires only negative omitted
+                // terms with exact grid magnitudes; symmetrically for the upper.
+                let on_grid = mantissa.unsigned_abs().trailing_zeros() >= u32::from(gap);
+                lower_exact &= mantissa < 0 && on_grid;
+                upper_exact &= mantissa > 0 && on_grid;
+            }
             if mantissa < 0 {
                 negative_bound += ceiling;
             } else {
@@ -157,32 +185,45 @@ pub fn bf16_dot(a: &[u16], b: &[u16]) -> Result<Bf16Dot, NativeFpError> {
     }
     let low = head - negative_bound;
     let high = head + positive_bound;
-    let lower = round_endpoint(low, unit_exponent)?;
+    let lower = round_endpoint::<MIDPOINT>(low, unit_exponent)?;
     let upper = if low == high {
         lower
     } else {
-        round_endpoint(high, unit_exponent)?
+        round_endpoint::<MIDPOINT>(high, unit_exponent)?
     };
-    if lower == upper {
-        if lower & 0x7fff == 0x7f80 {
+    if lower.0 == upper.0 {
+        if lower.0 & 0x7fff == 0x7f80 {
             return Err(NativeFpError::Overflow);
         }
-        return Ok(Bf16Dot {
-            bits: lower,
-            anchor,
-            used_fallback: false,
-        });
+        // Inside one rounding cell, a midpoint can occur only at a boundary.
+        // Our signed tail bounds record whether the exact sum attains it.
+        let midpoint = MIDPOINT && ((lower.1 && lower_exact) || (upper.1 && upper_exact));
+        return Ok((
+            Bf16Dot {
+                bits: lower.0,
+                anchor,
+                used_fallback: false,
+            },
+            midpoint,
+        ));
     }
     let mut exact = ExactDot::default();
+    exact.add(i128::from(head), unit_exponent)?;
     for (x, y) in pairs {
         let (mantissa, exponent) = product(x, y)?;
-        exact.add(i128::from(mantissa), PRODUCT_GRID + i32::from(exponent - 2))?;
+        if exponent < cutoff {
+            exact.add(i128::from(mantissa), PRODUCT_GRID + i32::from(exponent - 2))?;
+        }
     }
-    Ok(Bf16Dot {
-        bits: exact.round_bf16()?,
-        anchor,
-        used_fallback: true,
-    })
+    let (bits, midpoint) = exact.round_bf16_detail::<MIDPOINT>()?;
+    Ok((
+        Bf16Dot {
+            bits,
+            anchor,
+            used_fallback: true,
+        },
+        midpoint,
+    ))
 }
 
 #[cfg(test)]
