@@ -1,0 +1,145 @@
+# 15. Performance budget, profiling plan, and hardware qualification
+
+This document defines Oboro's normative `v1.0` performance budgets for GPU HBM residency, host DRAM/NVMe storage and transfer bandwidth, proof sizes across workload tiers, CPU verifier latency, and end-to-end proving throughput. It also specifies the profiling harness contract and the mandatory promotion gate from `EvidenceClass::DerivedRoofline` to `EvidenceClass::MeasuredHardware`.
+
+For kernel instruction counts, `sm_90`/`sm_100` rooflines, and external baseline comparison tables see [07-gpu-prover-and-roofline-benchmarks.md](07-gpu-prover-and-roofline-benchmarks.md). For single-pass and MoE weight-read derivations see [04-single-pass-weights-and-maverick-moe.md](04-single-pass-weights-and-maverick-moe.md). For GPU kernel architecture see [RFC-0010](../rfcs/RFC-0010-gpu-prover-kernels-and-hbm-streaming.md).
+
+## 1. Epistemic evidence discipline (`DerivedRoofline` vs `MeasuredHardware`)
+
+Every performance number emitted by code, CLI reports, benchmarks, or documentation MUST carry an explicit evidence classification:
+
+```rust
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EvidenceClass {
+    /// Analytical bandwidth, Tensor Core, or SASS instruction-count roofline.
+    /// `measured_hardware_claims_permitted` is always `false`.
+    DerivedRoofline {
+        measured_hardware_claims_permitted: bool,
+    },
+    /// Counted finite-field, oracle, or static compiler verification (`ptxas`, host big-int).
+    FiniteCheck,
+    /// Wall-clock, HBM, and hardware-counter telemetry captured on pinned GPU/CPU hardware.
+    MeasuredHardware,
+}
+```
+
+Normative reporting rules (enforced alongside `AGENTS.md` §6):
+
+1. Analytical rooflines and CPU reference emulations (`oboro-cuda::CpuReferenceGpuBackend`) MUST be tagged `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`. They MUST NEVER be presented as achieved GPU wall-clock benchmarks.
+2. External hardware baselines (`FlashProve v0.16.0` `9e2bdd8f`, `FlashProve-Next` `arXiv:2611.33741`, `Sable` `arXiv:2611.14083`, `Stele` `41fa6146`) MUST retain their commit/paper locators, hardware specs, security regime, and `m31_muls_tok = "UNKNOWN_CONVERSION"` wherever field-multiplication conversion does not apply. Never divide an external wall-clock measurement by an Oboro analytical roofline to claim a wall-clock speedup.
+3. Promoting any cell in a benchmark table from `DerivedRoofline` to `MeasuredHardware` requires satisfying every hardware qualification gate in [§6](#6-profiling-harness-contract-and-derivedroofline-to-measuredhardware-promotion-gate) and archiving raw JSON telemetry.
+
+## 2. Memory and storage budgets (GPU HBM and host DRAM/NVMe)
+
+### 2.1 GPU HBM residency budget (`<= 40%` hard cap)
+
+On an `80 GB` GPU (`74.51 GiB` binary, `80.00 GB` decimal), Oboro enforces a hard `<= 40%` decimal HBM residency ceiling (`29.80 GiB` = `32.00 GB`), reserving `>= 60%` of GPU HBM for co-located inference weights/KV or multi-tenant headroom:
+
+| Budget tier | Normative HBM ceiling | Status & breakdown |
+| :--- | ---: | :--- |
+| **Weight L0 codeword on GPU HBM** | **`0 B`** | Strictly evicted to host DRAM/NVMe in both `M-Cached` and `M-Stream` (saves `24.08 GiB/GPU` on 4-GPU 8B vs unstreamed `36.11 GiB` and monolithic `114.86 GiB`). |
+| **Static 4-GPU non-KV baseline (`B_grp = 0`)** | `<= 10.78 GiB/GPU` | Working sumcheck buffers, extension scratch, Merkle tile buffers, and `MaskLedger` blinders. |
+| **Steady-state target (`B_grp = 1` + async double-buffer)** | **`<= 12.345 GiB/GPU`** | `12.03 GiB` (`B_grp = 1`) + `0.3125 GiB` PCIe5/NVLink-C2C double-buffer (`13,255,223,450 B <= 29.80 GiB`). |
+| **Hard multi-group cap (`B_grp <= 15`)** | **`<= 29.80 GiB/GPU`** | `B_grp = 15` fits at `29.53 GiB`; `B_grp = 16` (`30.78 GiB`) MUST be rejected at plan time (`check_rfc0014_hbm_budget`). |
+| **On-chip SMEM / TMEM tile budget (`B-Async` & `Digit-RLC`)** | `<= 196.608 KB/SM` | `64 x 64 x 48 B` (`12-M31`) = `196,608 B <= 233,472 B` H100 SMEM (`256 KB` B200 SMEM/TMEM). |
+
+### 2.2 Host DRAM / NVMe storage and `Q_col` transfer budget (`RISK-2` mitigation)
+
+Because `Regime M-Cached` stores the `b = 1` (`Rate 1/2`, `q_open = 616` at `m_0 = 18`) or `b = 2` (`Rate 1/4`, `q_open = 360`) L0 codeword off-GPU, host memory and I/O budgets differ sharply between `Llama 3.1 8B` and `Llama 4 Maverick`:
+
+| Model & regime | Systematic weights (`s8`) | Host L0 codeword (`b = 1` / `b = 2`) | Online `Q_col` DMA (`b = 1` / `b = 2`) | Host storage tier & transfer budget (`T_xfer`) |
+| :--- | ---: | ---: | ---: | :--- |
+| **Llama 3.1 8B** (`226` sources, padded / dyadic) | `8.86 GB` / `8.05 GB` | `70.87 GB` (`66.00 GiB`) / `141.73 GB` (`132.00 GiB`) | `20.82M` cells (`83.26 MB`, `0.235%`) / `12.17M` cells (`48.66 MB`, `0.137%`) | Fits entirely in pinned host DDR5 (`>= 256 GB` node). At PCIe5 x16 (`~50 GB/s` sustained) or NVLink-C2C (`~450 GB/s`), `83.26 MB` `Q_col` DMA completes in `1.67 ms` (PCIe5) / `0.19 ms` (C2C). |
+| **Llama 4 Maverick `MoE-Active-Touch`** (`B = 1, T = 1`) | `17.18 GB` active (`16.15 GB` w/o `Emb`) | `~137.47 GB` active slice of `~3.21 TB` full `b = 1` store | `~161.5 MB` active `Q_col` (`0.235%` of active) | Active experts + dense layers reside in pinned DDR5 or striped across `8x` GPU hosts (`~401 GB`/node in 8-node or `~401 GB`/GPU-shard in `8x` GPU high-RAM `4 TB` host). |
+| **Llama 4 Maverick `MoE-Private-ZK`** (`B = 1 / 24 / 64`, `TV = 0`) | `400.71 GB` full (`1x` per batch) | `~3.21 TB` (`b = 1`) across `48` layers + `3,072` expert shards | `~3.77 GB` full-model `Q_col` per batch (`0.235%`) | **Explicit `RISK-2` constraint**: A single `1-2 TB` DRAM node cannot hold `~3.21 TB` in DDR5. Production `MoE-Private-ZK` deployments MUST use either (a) `>= 4 TB` host DDR5 (or multi-node sharding across `4x`/`8x` hosts at `<= 803 GB`/host) for `< 100 ms` `Q_col` gather, or (b) `8x` PCIe5 NVMe RAID-0 (`~96 GB/s` seq, `>= 10M` 4KB random IOPS) with column-major `m_0 = 18` stripe layout so each queried column reads contiguous `4 KB-64 KB` blocks (`<= 40-120 ms` `Q_col` read) and `400.71 GB` systematic scan is sharded across `8x` GPUs (`50.09 GB`/GPU, `~1.0 s` PCIe5 / `~111 ms` NVLink-C2C / `~14.9 ms` GPU-HBM if weights are resident for serving). |
+
+Normative layout rule for `.obm` host shards: `CodewordShardMap` shards MUST be stored column-major by L0 codeword column index (chunked in `4 KB` NVMe page multiples) so every `Q_col` opening is a sequential range read rather than scalar 4-byte random IOPS.
+
+## 3. Proof-size budgets (reconciled by workload tier)
+
+Prior documents quoted `<= 4.0 MB` compact proofs, `~11.19 MB` `Q44` `64 B`-salt proofs, and `<= 12.0 MB` Maverick proofs without binding each figure to its exact regime. The table below is the normative reconciled `v1.0` proof-size budget:
+
+| Proof tier | Workload & configuration | Exact byte budget | Primary byte drivers |
+| :--- | :--- | ---: | :--- |
+| **Tier S1 (Single-layer / compact window)** | Single-segment `Exact-CQIS` (`12-M31`), `T <= 64`, `b_seg = 1`, `Q44 d_cap* = 11` (`520 B/seg`), `q_0 = 1,369` or Rate `1/2` `328b` sub-tier (`q_0 = 561`) | **`<= 4.0 MB`** (target `~3.97 MB` matching `L2a` baseline) | Deduplicated `SHA-512` siblings + `64 B` leaf salts (`87.6 KB` @ `q_0 = 1,369`) + `Stele-U(X)` (`2.74 KB` @ `T = 16K`) + `Q51` (`202 KB`). |
+| **Tier S2 (Full Llama 3.1 8B, `12-M31` World B `360b`)** | `32` layers, `T = 64..16,384`, `B = 1..64` (`B-Sync`), `Policy 3 D/3` `360b` (`q_0 = 1,369`, `q_open = 616` @ `b = 1`), `Q44` `<= 18,476` siblings/seg + `64 B` salts | **`<= 11.5 MB`** (derived reference `~11.19 MB`) | `Q44` deduplicated `64 B` siblings across witness + `JoinedTailPlan` L0 openings (`18,476 x 64 B = 1.18 MB`/seg) + queried `M31` columns + sumcheck/`BDT-GKR` polynomials. |
+| **Tier S3 (Full Llama 4 Maverick `400.71B`, `12-M31` World B `360b`)** | `48` layers (`24` dense + `24` MoE, `36` `iRoPE` + `12` `NoPE`), `T = 1..128K` (`DLSM-KV`), `B = 1..64`, `MoE-Private-ZK` or `MoE-Active-Touch` | **`<= 12.0 MB`** (single-segment / shared `JoinedTailPlan`; `<= 16.0 MB` hard wire cap for `b_seg > 1` or `16-M31` `0x02`) | Shared `JoinedTailPlan` folds `M_0^{reg}` openings; `+36,864` cells (`LogUp*` MoE pushforwards @ `T >= 70`) + `16-M31` (`+33.3%` extension polynomial size on profile `0x02`). |
+| **Tier S4 (`Native-FP` `BF16` Ziv + Kulisch tie-zone)** | `Profile NativeBf16Ziv` (`0x04`) at `T = 64..16,384` | **Tier S2/S3 `+ <= 15%`** (`<= 13.8 MB` on Maverick) | Uniform-padded Kulisch tie-zone fallback witness commitments and range lookup polynomials (`RFC-0009`). |
+
+Every `.obp` and `.obm` decoder MUST additionally enforce hard untrusted-input DoS limits matching canonical `WireLimits::default()` (`<= 32 MiB` total `.obp` file size and `<= 2 MiB` total `.obm` manifest size for `v1.0` unless explicitly overridden by `VerifyPolicy`, [10-data-model.md](10-data-model.md)).
+
+## 4. CPU verifier latency budget (`RISK-5` accounting)
+
+Verification MUST execute strictly on CPU with `0` GPU dependencies and `0` model weight access.
+
+| Verification phase | Normative budget (single-threaded x86_64 / ARM64) | Normative budget (SHA-NI / ARMv8.2-SHA512 or 4-thread Merkle) | Operation budget breakdown |
+| :--- | ---: | ---: | :--- |
+| **Header & canonical decode** | `<= 2 ms` | `<= 1 ms` | `16 B` `ObroHeader`, length-cap validation, canonical `M31 < p` scan (`~1-3M` scalars). |
+| **Algebraic IOP core** | **`< 10 ms`** | **`< 5 ms`** | `Transcript512` challenges, sumcheck rounds, `BDT-GKR` (`k_skip = 3`), `NC-1342` dual-point selector checks, `Q51` `eval_prefix_lt`, and `O(m)` Circle tensor-basis evaluations (`12-M31` `K2xT3` `45` muls/op). |
+| **Full `Q44` `SaltedMerkleTree512` path verification** | **`<= 2.0 s`** (`Tier S1/S2`) / `<= 3.5 s` (`Tier S3` pure-Rust scalar) | **`<= 0.5 s`** (`Tier S1/S2`) / **`<= 2.0 s`** (`Tier S3` Maverick) | Each `Q44` segment requires at most `~18,476` internal `128 B` `SHA-512` compressions + `q_0 = 1,369` leaf hashes (`~20,000-80,000` `SHA-512` compressions across `1-4` segments). At `~400-800 ns`/compression (pure-Rust scalar) this takes `8-64 ms` for `1-4` narrow segments, scaling up to `~0.4-1.8 s` when leaf payloads span `R_tot = 33,792` `M31` rows (`~83 MB` hashed across `616` `JoinedTailPlan` columns). Hardware SHA-512 (`ARMv8.2` / `AVX-512` / `SHA-NI`) cuts leaf hashing `4x-8x`, ensuring `<= 2.0 s` even on full Maverick `Tier S3`. |
+
+Normative verification gate (`RISK-5` mitigation): `oboro-core` retains pure-Rust `SHA-512` as the `#![forbid(unsafe_code)]` default and bit-exact oracle; an opt-in feature flag (`sha512-hw` in `v0.2` / `RFC-0002`) may accelerate `SHA-512` compression on supported CPUs while passing differential identity tests against the pure-Rust reference on every CI run.
+
+## 5. GPU prover throughput and kernel rooflines
+
+All figures below are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }` until promoted via [§6](#6-profiling-harness-contract-and-derivedroofline-to-measuredhardware-promotion-gate):
+
+| Subsystem / workload | H100 SXM5 (`sm_90`, `3.35 TB/s`, `3,958 TOPS`) | B200 (`sm_100`, `8.00 TB/s`, `9,000 TOPS`) | Bottleneck & target efficiency |
+| :--- | ---: | ---: | :--- |
+| **`1.000x` `8B` `s8 x u8` weight pass** (`8.86 GB` padded, `K <= 65,793`) | `2.64 ms` (`100%` HBM) / `3.78 ms` (`70%` target) | `1.11 ms` (`100%`) / `1.58 ms` (`70%` target) | `100%` HBM-bound (`> 97.1%` INT32 ALU free for GKR/FFT overlap). |
+| **`Maverick` active weight pass** (`17.18 GB` `MoE-Active-Touch` `B = 1`) | `5.13 ms` (`100%`) / `7.33 ms` (`70%` target) | `2.15 ms` (`100%`) / `3.07 ms` (`70%` target) | HBM-bound when active experts resident; otherwise `T_xfer`-bound ([§2.2](#22-host-dram--nvme-storage-and-q_col-transfer-budget-risk-2-mitigation)). |
+| **`Maverick` full `1x` weight pass** (`400.71 GB` `MoE-Private-ZK`, amortized @ `B = 64`) | `119.6 ms` total (`1.87 ms`/req @ `B = 64`, `100%` HBM) | `50.1 ms` total (`0.78 ms`/req @ `B = 64`, `100%` HBM) | `4x`/`8x` GPU sharding required for single-pass HBM/NVLink-C2C streaming (`RISK-2`). |
+| **Fused `BDT-GKR` `k_skip = 3` (`acc96` + 4-prod `u64`)** | `30.6-39.9 ps/elem` arith floor; `108-200 B/elem` fused (`32.2-59.7 ps/elem`) | `13.5-25.0 ps/elem` memory floor (`8.0 TB/s`) | ALU-bound at `<= 114 B/elem` on H100; SMEM-staged fallback required if `12-M31` register state spills (`RISK-4`). |
+| **ZK overhead (`Stele-U + PSC + VZP + MaskLedger`)** | `1.00x-1.04x` (`<= 5%` Gate `M7`) | `1.00x-1.04x` (`<= 5%` Gate `M7`) | `0` virtual column re-materialization. |
+
+## 6. Profiling harness contract and `DerivedRoofline` to `MeasuredHardware` promotion gate
+
+### 6.1 Profiling harness contract
+
+Every GPU benchmark run MUST emit a deterministic JSON telemetry artifact conforming to the schema below (stored outside git under `artifacts/bench/` or CI release assets):
+
+```rust
+pub struct HardwareBenchmarkRecord {
+    pub schema_version: u32,                // 1
+    pub evidence_class: EvidenceClass,      // Must be MeasuredHardware for promotion
+    pub git_commit: String,                 // 40-char SHA, dirty tree rejected
+    pub gpu_model: String,                  // e.g. "NVIDIA H100 80GB HBM3"
+    pub gpu_count: u32,
+    pub driver_and_cuda_version: String,    // e.g. "570.xx / CUDA 12.9"
+    pub host_ram_gb: u64,
+    pub host_storage_tier: String,          // "ddr5-pinned" | "nvme-raid0"
+    pub model_id: String,                   // "llama3.1-8b" | "llama4-maverick-400b"
+    pub profile: String,                    // "0x01".."0x05"
+    pub regime_flags: u8,
+    pub batch_size: u16,
+    pub context_len: u32,
+    pub prove_wall_ms: f64,
+    pub weight_pass_hbm_gbps: f64,
+    pub gkr_hbm_bytes_per_elem: f64,
+    pub gkr_register_spill_bytes: u32,
+    pub peak_gpu_hbm_bytes: u64,            // From cudaMemGetInfo / NVML
+    pub host_qcol_dma_ms: f64,
+    pub proof_bytes: u64,
+    pub cpu_verify_alg_ms: f64,
+    pub cpu_verify_total_ms: f64,
+    pub world_b_security_bits: f64,         // Must be >= 128.0
+    pub verifier_accepted: bool,            // Must be true
+}
+```
+
+Profiling tools required in the hardware loop: `ncu` (Nsight Compute) for `dram__bytes.sum`, `smsp__inst_executed_pipe_alu`, `smsp__inst_executed_pipe_tensor`, and local memory spill bytes; `nsys` (Nsight Systems) for host-to-device PCIe5/NVLink-C2C overlap; `perf` / `criterion` for CPU `oboro-verifier` algebraic vs `SHA-512` breakdown.
+
+### 6.2 `DerivedRoofline` -> `MeasuredHardware` promotion gate
+
+No analytical roofline in `SPEC.md`, `README.md`, or [07-gpu-prover-and-roofline-benchmarks.md](07-gpu-prover-and-roofline-benchmarks.md) may be relabeled `MeasuredHardware` until a clean-tree run records `verifier_accepted == true`, `world_b_security_bits >= 128.0`, and passes all five quantitative gates:
+
+1. **Tensor-Core GEMV HBM utilization**: Sustained `weight_pass_hbm_gbps >= 0.70 * peak_hbm_gbps` (`>= 2,345 GB/s` on H100; `>= 5,600 GB/s` on B200) on `N = 48`-limb (`12-M31`) `s8 x u8` GEMV with `R_tau <= 2,048 <= 65,793`.
+2. **Fused `BDT-GKR` memory ridge & spill gate (`RISK-4`)**: `gkr_hbm_bytes_per_elem <= 200.0` (`<= 150.0` stretch target) and `gkr_register_spill_bytes == 0` on `12-M31` `gen_term` and `leaf_term_r0x4`.
+3. **HBM residency gate**: `peak_gpu_hbm_bytes <= 32_000_000_000` (`29.80 GiB`, `<= 40%` of `80 GB` HBM3) on `Llama 3.1 8B` (`T <= 128K`) and `Llama 4 Maverick` (`B = 1..64`, `T = 1K..128K`).
+4. **Proof size & verifier latency gate (`RISK-5`)**: `proof_bytes` within the workload's tier budget ([§3](#3-proof-size-budgets-reconciled-by-workload-tier)), `cpu_verify_alg_ms < 10.0`, and `cpu_verify_total_ms <= 2000.0`.
+5. **Host `Q_col` & storage transparency gate (`RISK-2`)**: `host_storage_tier` and `host_qcol_dma_ms` are reported alongside `prove_wall_ms` with zero omitted transfer or epoch-rotation overhead.
+
+## 7. Open questions
+
+- `OPEN QUESTION (Owner: @AbdelStark, Target: v1.0 / RFC-0010)`: For `4x` vs `8x` H100/B200 `MoE-Private-ZK` nodes serving `Llama 4 Maverick`, what is the target minimum host DDR5 capacity (`2 TB` + NVMe RAID vs `4 TB` DDR5-only) for the canonical reference benchmark configuration?
+- `OPEN QUESTION (Owner: @AbdelStark, Target: v1.0 / RFC-0010)`: If `12-M31` fused `gen_term` exceeds `sm_90`'s `255` registers/thread without spilling, is the preferred mitigation SMEM-staged `12-M31` limb splitting or warp-cooperative `3`-lane limb partitioning?
