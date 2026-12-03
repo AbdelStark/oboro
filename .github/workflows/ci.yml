@@ -120,6 +120,8 @@ jobs:
       - run: cargo doc --workspace --no-deps --locked --offline
         env:
           RUSTDOCFLAGS: "-D warnings"
+      - name: Reproduce the certified BF16 unary table
+        run: python3 scripts/generate-bf16-unary.py --check
       - name: Validate relative documentation links and anchors
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
