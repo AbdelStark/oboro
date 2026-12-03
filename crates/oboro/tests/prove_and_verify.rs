@@ -92,6 +92,42 @@ fn registered_streamed_weights_verify_with_zero_resident_codeword_columns() {
 }
 
 #[test]
+fn streamed_single_matrix_rejects_a_locally_valid_router_witness() {
+    let stream = RegimeFlags::from_bits_checked(RegimeFlags::ZK_TV0).unwrap();
+    let (model, stmt, mut witness) = fixture_with_storage(STRICT_QUERIES, stream);
+    let mut logits = [0; oboro::moe::NUM_MAVERICK_EXPERTS];
+    logits[9] = 17;
+    oboro::moe::verify_top1_router_tiebreak(&logits, 9, 17).unwrap();
+    witness.moe_router = Some(oboro::MoeStepWitness {
+        clamped_logits: logits,
+        winner_expert: 9,
+        max_score: 17,
+    });
+
+    let check_router_rejection = |error: ProverError| {
+        assert_eq!(error.code(), ErrorCode::PRVR_003);
+        assert!(matches!(
+            error,
+            ProverError::InvalidGeometry {
+                reason: "the single-matrix relation cannot verify a router witness"
+            }
+        ));
+    };
+    check_router_rejection(oboro::prove_public_fixture(&model, &stmt, &witness).unwrap_err());
+    #[cfg(feature = "insecure-test-policy")]
+    for prove in [
+        oboro::prover::prove_public_fixture_reduced_queries_for_testing,
+        oboro::prover::prove_reduced_queries_for_testing,
+    ] {
+        check_router_rejection(prove(&model, &stmt, &witness).unwrap_err());
+    }
+    assert!(matches!(
+        oboro::prove_single_pass(&model, &stmt, &witness),
+        Err(ProverError::ConfidentialProfileUnavailable)
+    ));
+}
+
+#[test]
 fn registration_and_certificate_decode_share_the_single_matrix_geometry() {
     let (model, stmt, witness) = fixture(STRICT_QUERIES);
     for (rows, cols, log_cols, blowup, epochs, reason) in [

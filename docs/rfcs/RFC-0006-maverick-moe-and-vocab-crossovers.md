@@ -112,6 +112,16 @@ Omitting `127 / 128` untouched expert Merkle roots from the proof transcript at 
 
 In `MoePrivateZk`, the prover NEVER branches transcript structure, commitment count, or wire byte length on `S_touch`. At `B >= 24`, batch amortization (`16.70B/req` at `B = 24`; `6.26B/req` at `B = 64`) makes the constant-transcript `1.000x` host L0 fold smaller per request than single-token active weights (`17.18B`).
 
+#### Executable router and commitment checks
+
+The CPU router starts from 128 requantized logits per token. It applies the monotone clamp, checks attainment and every tie distance, then reads the scale at the signed key in a caller-authenticated 32,768-entry Q16 table. The admissible scale range includes 65,536. Signed input scaling uses the integer quotient `floor((scale*m + 32768)/65536)`. An inference proof must bind the router matmul, the model's exact lookup table and these input rows. The upstream integer reference specifies the rounding convention and table evaluation. [Integer model, notation and public tables](https://github.com/anthropics/FlashProve/blob/9e2bdd8ff5bf9c62f18263d7dac189b0400b260c/docs/model.md#1-notation)
+
+For public inputs the CPU pushforward evaluates the signed activation row for each token, weights it by the token equality polynomial, and adds it to the selected expert. A touched expert remains in the declared set when its contributions cancel. Its `p[e]` contains activations alone. The expert contraction additionally requires the corresponding model weight evaluations.
+
+The layer commitment check takes the expected Section 0 routing mode and registered gate, up and down digests for every expert. It validates the complete ordered membership before binding any root. Private mode binds 384 SHA-512 digests in expert order, with an explicit layer, expert ID and weight role on each event. Declared-touch audit mode binds that same triplet for every publicly authorized expert. Public IO or private IO can accompany an authorized audit, so the header's ZK flag alone cannot select this mode. This check covers the commitment events within one routed layer. Complete wire replay still requires an authenticated mapping of source IDs to roles and a masked inference relation across all 24 routed layers.
+
+With a pre-fixed output point `z_j`, an ordinary sumcheck that retains the j axis includes `eq(z_j,j)` in its summand and `eq(z_j,r'_j)` in its terminal product. The 26 matrix coordinates fit an individual padded expert table. The seven expert rounds require a separate block with its incoming claim carried over. The final model evaluation over the expert axis depends on inactive weight evaluations even when they had zero initial pushforward. Confidential verification must authenticate that full evaluation and hide routing-dependent activation values.
+
 ### 5. Contraction-First Vocabulary Crossovers and `MAX_VARS = 30` Selective `G/head + G/argmax`
 
 Contracting `Emb` along `r_d` first (`G~(r_t, r_d) = sum_{v=0}^{V_p - 1} m_tok(v; r_t) * E~(v, r_d)`) reads `Emb` exactly `1` time for all `T`.
@@ -216,7 +226,7 @@ pub fn verify_subvocab_argmax_tournament(
 ## Migration / Rollout
 
 - **Phase 1 (`v0.2` prerequisite)**: Complete `Transcript512` `Sz` phase enforcement and `MaskLedger` full-row blinding ([RFC-0002](./RFC-0002-field-tower-and-linear-transcript.md), [RFC-0004](./RFC-0004-mask-ledger-and-zero-materialization-zk.md)).
-- **Phase 2 (`v0.3`)**: Implement `Shout` (`D = 2`, `D = 3`), weighted `LogUp*` `SelectedProduct` pushforward prover/verifier, `(k, j)`-first `e`-last active sumcheck, selective pre-`G/head` `shifted_eq` gather, and `2x`/`4x` sub-vocabulary argmax tournament in `oboro-moe`, `oboro-prover`, and `oboro-verifier`. Bind `MoeStepWitness` into `.obp` proofs (resolving the `v0.1.0` unbound-router gap identified in the codebase audit).
+- **Phase 2 (`v0.3`)**: Implement `Shout` (`D = 2`, `D = 3`), weighted `LogUp*` `SelectedProduct` pushforward prover/verifier, `(k, j)`-first `e`-last active sumcheck, selective pre-`G/head` `shifted_eq` gather, and `2x`/`4x` sub-vocabulary argmax tournament in `oboro-moe`, `oboro-prover`, and `oboro-verifier`. Bind the router witness into an inference `.obp` whose verifier replays the routing relation. The current public single-matrix prover rejects every supplied `MoeStepWitness`, including one that passes the standalone tie-break check.
 - **Phase 3 (`v0.4`–`v1.0`)**: Integrate into full `48`-layer Maverick transformer execution and GPU `Q_col` / NVMe RAID streaming ([RFC-0010](./RFC-0010-gpu-prover-kernels-and-hbm-streaming.md)).
 
 ## Testing Strategy

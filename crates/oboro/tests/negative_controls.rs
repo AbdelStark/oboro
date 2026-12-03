@@ -260,6 +260,53 @@ fn nc7_moe_tie_break_swap_and_sparse_tree_and_pushforward_tamper_rejected() {
 }
 
 #[test]
+fn routed_commitments_include_zero_contributions_from_declared_experts() {
+    use oboro::core::wire::MoeSubMode;
+    use oboro::moe::{
+        ExpertRoot, ExpertWeightRoots, PublicExpertPushforward, RegisteredExpertLayer,
+        RouterSigmoidTable,
+    };
+
+    let table_values = vec![65_536; 32_768];
+    let table = RouterSigmoidTable::from_trusted_q16_entries(&table_values).unwrap();
+    let mut logits = [0; NUM_MAVERICK_EXPERTS];
+    logits[64] = 17;
+    let gate = table.verify_route(&logits, 64, 17, 65_536).unwrap();
+    let scaled = i16::try_from(gate.scale_input(3)).unwrap();
+    let half = Ext12M31::ONE.halve();
+    let push = PublicExpertPushforward::from_public_activations(
+        &[gate.winner(); 2],
+        &[scaled, -scaled],
+        1,
+        &[half],
+        &[],
+    )
+    .unwrap();
+    assert_eq!(push.values()[64], Ext12M31::ZERO);
+    let registered = std::array::from_fn(|e| ExpertWeightRoots {
+        gate: [e as u8; 64],
+        up: [2; 64],
+        down: [3; 64],
+    });
+    let layer = RegisteredExpertLayer {
+        layer: 1,
+        roots: &registered,
+    };
+    let mode = MoeSubMode::MoeActiveTouch;
+    let mut tr = test_transcript(b"routed-roots", RegimeFlags::ACTIVE_MOE);
+    let declared = Some(push.touched_mask());
+    assert_eq!(
+        layer.bind(&mut tr, mode, declared, &[]),
+        Err(MoeError::InvalidExpertRoots)
+    );
+    let record = ExpertRoot {
+        expert: 64,
+        weights: registered[64],
+    };
+    layer.bind(&mut tr, mode, declared, &[record]).unwrap();
+}
+
+#[test]
 fn nc8_non_causal_j_star_and_irope_and_kv_alignment_rejected() {
     let scores = [10i64, 25, 19, 999];
     // At query_i = 2, key 3 (score 999) is in the future (j* = 3 > i = 2) -> rejected!
