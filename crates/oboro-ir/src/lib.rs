@@ -1,6 +1,26 @@
-//! Model relation IR, exact architectural blueprints (`Llama 3.1 8B` & `Llama 4 Maverick 400B`),
-//! `RmsNorm` `OUT_RADIX = 13` static bound verifier, algebraic boolean zerocheck `b(b-1)=0`,
-//! causal `j*` attained-max guard, and `JointClaimBatch + DigitRlc` single-pass matmul folder.
+//! Model blueprints and CPU reference checks for Oboro's inference relations.
+//!
+//! [`ModelBlueprint`] describes the dense Llama 3.1 8B and routed Llama 4 Maverick
+//! architectures. The [`cqis`] and [`native_fp`] modules check arithmetic under distinct
+//! profiles. [`weights`] describes model sources and storage plans, while [`digit_rlc`]
+//! implements grouped claim folding. Host checks compute or validate reference values.
+//! A proof must also bind the operands and verify the corresponding relation.
+//!
+//! [`DigitGrouping::Grouped2`] represents a signed activation with an unsigned low byte
+//! and a signed high digit. This example contracts both digits in one traversal of the
+//! weight row and recombines their sums over the integers.
+//!
+//! ```
+//! use oboro_ir::{DigitGrouping, IrError};
+//!
+//! let grouping = DigitGrouping::Grouped2;
+//! let digits = grouping.decompose(-257)?;
+//! assert_eq!(digits.as_slice(), &[255, -2]);
+//! grouping.verify_digits(-257, digits.as_slice())?;
+//! let result = grouping.contract(&[-257, 513], [2, -3])?;
+//! assert_eq!(result.recombine(), -2053);
+//! # Ok::<(), IrError>(())
+//! ```
 
 #![forbid(unsafe_code)]
 

@@ -1,6 +1,23 @@
 //! Runtime-selected SHA-512 compression for Merkle internal nodes.
-//! The default build uses safe Rust. The `simd-sha512` feature compiles target-specific
-//! intrinsics in this crate and checks CPU features before executing them.
+//!
+//! [`RuntimeSha512`] implements [`oboro_core::sha512::Sha512Compress`]. The default
+//! build uses the scalar implementation. With `simd-sha512` enabled, the compressor
+//! checks the CPU features available to this process before it uses target-specific
+//! instructions. [`RuntimeSha512::backend`] reports the selected implementation.
+//!
+//! An internal node hashes a domain byte followed by its ordered child digests.
+//! The wire digest is the same for every backend.
+//!
+//! ```
+//! use oboro_core::sha512::{sha512, sha512_merkle_pair};
+//! use oboro_sha512_simd::RuntimeSha512;
+//!
+//! let left = sha512(b"left");
+//! let right = sha512(b"right");
+//! let parent = sha512_merkle_pair::<RuntimeSha512>(&left, &right);
+//! let preimage = [&[1][..], &left, &right].concat();
+//! assert_eq!(parent, sha512(&preimage));
+//! ```
 
 #![cfg_attr(not(feature = "simd-sha512"), forbid(unsafe_code))]
 #![deny(unsafe_op_in_unsafe_fn)]

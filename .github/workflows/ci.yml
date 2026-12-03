@@ -129,6 +129,9 @@ jobs:
           toolchain: stable
       - run: cargo build --workspace --release --locked --offline
       - run: cargo test --workspace --release --locked --offline
+      - run: cargo test --workspace --doc --locked --offline
+        env:
+          RUSTDOCFLAGS: "-D warnings"
       - run: cargo test -p oboro-core --doc --release --features deterministic-test-rng --locked --offline
       - run: cargo doc --workspace --no-deps --locked --offline
         env:
@@ -139,7 +142,7 @@ jobs:
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
           lycheeVersion: v0.24.2
-          args: --offline --include-fragments README.md AGENTS.md SPEC.md 'docs/spec/*.md' 'docs/rfcs/*.md'
+          args: --offline --include-fragments README.md AGENTS.md SPEC.md CONTRIBUTING.md SECURITY.md 'docs/spec/*.md' 'docs/rfcs/*.md'
 
   supply-chain:
     name: Supply chain

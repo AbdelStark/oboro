@@ -1,6 +1,40 @@
-//! Dense public Exact-CQIS fixture prover with cached or recomputed model openings.
-//! Confidential proving requires an admitted privacy profile.
-//! [`prove_public_fixture_single_pass`] opts into the single-matrix reference protocol.
+//! CPU prover for a public single-matrix Exact-CQIS contraction.
+//!
+//! [`commit_model_cached`] keeps encoded columns in host memory for online openings.
+//! [`commit_model_stream`] saves that space and [`prove_public_fixture`] makes a
+//! second systematic weight scan after drawing the opening indices. The prover
+//! keeps the [`CertifiedModelArtifact`]; a verifier needs only its public certificate,
+//! an independently authorized statement and the proof bytes.
+//!
+//! [`bridge`] checks captured serving projections against an application's expected
+//! matrix and inputs. [`certify`] reads bounded SafeTensors shards. Confidential
+//! proving remains unavailable through [`prove_single_pass`].
+//!
+//! This Unix example uses OS entropy for fresh masks and salts. Its public fixture
+//! geometry uses 32 coefficient slots, a 128-column domain and 871 opening draws.
+//!
+//! ```
+//! # #[cfg(unix)] {
+//! use oboro_core::{sha512, ArithmeticProfile, RegimeFlags};
+//! use oboro_pcs::wire::SingleMatrixStatement;
+//! use oboro_prover::{commit_model_cached, prove_public_fixture, PrivateStepWitness};
+//!
+//! let (rows, cols) = (8, 16);
+//! let weights = vec![2_i8; rows * cols];
+//! let model = commit_model_cached(
+//!     ArithmeticProfile::ExactCqis12M31WorldB, RegimeFlags::default_zk_cached(),
+//!     weights, rows, cols, 5, 2, 9, 4, 871,
+//! )?;
+//! let expected = SingleMatrixStatement {
+//!     model: model.certificate.clone(), epoch_index: 0,
+//!     public_io_digest: sha512(b"public matrix example"), world_b_numerator: 347_463,
+//! };
+//! let input = PrivateStepWitness { activations_i16: vec![3; cols], moe_router: None };
+//! let proof = prove_public_fixture(&model, &expected, &input)?;
+//! assert!(proof.starts_with(b"OBRO"));
+//! # }
+//! # Ok::<(), oboro_prover::ProverError>(())
+//! ```
 
 #![forbid(unsafe_code)]
 

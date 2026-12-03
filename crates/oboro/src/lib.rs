@@ -1,6 +1,47 @@
-//! Public SDK for the Oboro single-matrix reference protocol and LLM protocol components.
-//! Confidential single-matrix requests currently return `ConfidentialProfileUnavailable`.
-//! For public weights and activations, use the explicitly named public-fixture entry points.
+//! Rust SDK for registering, proving and verifying Oboro's public single-matrix fixture.
+//!
+//! A verifier needs proof bytes, an independently authorized model manifest and the expected
+//! statement for this request. [`verify_public_fixture_obp_bytes`] checks the public
+//! contraction and sampled openings. [`verify_obp_bytes`] requests confidential verification
+//! and currently returns [`VerifyError::ConfidentialProfileUnavailable`]. Applications
+//! that only verify can disable default features and select `verifier-only`. The default
+//! `proving` feature also exposes the model registration and proving APIs.
+//!
+//! The following function checks that the statement names the supplied manifest before
+//! verifying. A proof truncated to its four-byte magic fails the wire check.
+//!
+//! ```
+//! use oboro::{verify_public_fixture_obp_bytes, ObmCertificate, VerificationReport};
+//! use oboro::verifier::{bind_public_matrix_anchor, parse_public_matrix_anchor_json};
+//!
+//! fn verify_public_matrix(
+//!     registered_manifest: &[u8],
+//!     expected_statement_json: &[u8],
+//!     proof: &[u8],
+//! ) -> Result<VerificationReport, Box<dyn std::error::Error>> {
+//!     let model = ObmCertificate::from_obm_bytes(registered_manifest)?;
+//!     let anchor = parse_public_matrix_anchor_json(expected_statement_json)?;
+//!     let expected = bind_public_matrix_anchor(anchor, model)?;
+//!     Ok(verify_public_fixture_obp_bytes(&expected, proof)?)
+//! }
+//! # use oboro::{ArithmeticProfile, PublicStatement, RegimeFlags};
+//! # let expected = PublicStatement {
+//! #     model: ObmCertificate {
+//! #         profile: ArithmeticProfile::ExactCqis12M31WorldB,
+//! #         flags: RegimeFlags::default_zk_cached(), model_root: [1; 64],
+//! #         rows_j: 16, cols_k: 32, log_cols_c: 6, blowup_bits: 2,
+//! #         r_rand: 17, epochs_p: 8, q_open: 872,
+//! #     },
+//! #     epoch_index: 0, public_io_digest: [2; 64], world_b_numerator: 347_463,
+//! # };
+//! # let manifest = expected.model.to_obm_bytes()?;
+//! # let statement_json = oboro::verifier::encode_public_matrix_statement_json(&expected)?;
+//! let error = verify_public_matrix(&manifest, statement_json.as_bytes(), b"OBRO").unwrap_err();
+//! assert!(matches!(error.downcast_ref::<oboro::VerifyError>(),
+//!     Some(oboro::VerifyError::Wire(oboro::core::WireError::BufferTooShort { actual: 4 }))));
+//!
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 #![forbid(unsafe_code)]
 

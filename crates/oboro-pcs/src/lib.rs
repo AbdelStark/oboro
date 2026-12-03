@@ -1,5 +1,28 @@
-//! Circle-Ligerito Polynomial Commitment System (`Policy 3 D/3` UDR), odd-tail validator,
-//! `Q44 d_cap* = 11` subtree-capped salted Merkle tree, and `MaskLedger` single-read state machine.
+//! Circle polynomial encoding, salted Merkle openings and one-use mask ownership.
+//!
+//! [`CircleFftPlan`] evaluates coefficient rows over a standard Circle coset.
+//! [`SaltedMerkleTree512`] commits to the resulting columns, and the [`merkle_q44`]
+//! module deduplicates authentication paths for sampled columns. [`MaskLedger`] tracks
+//! mask consumption by request and epoch. The [`udr`] module checks Policy 3 parameters
+//! and error budgets. Applying its recursive schedule requires a protocol that authenticates
+//! each reduction between levels.
+//!
+//! A four-point transform recovers both message coefficients and the two zeros that the
+//! encoder appended.
+//!
+//! ```
+//! use oboro_core::M31;
+//! use oboro_pcs::{CircleError, CircleFftPlan};
+//!
+//! let plan = CircleFftPlan::new(2)?;
+//! let message = [M31::from_i64(-3), M31::new(7)];
+//! let mut evaluations = [M31::ZERO; 4];
+//! plan.forward_eval_m31(&message, &mut evaluations)?;
+//! let mut coefficients = [M31::ZERO; 4];
+//! plan.inverse_coeff_m31(&evaluations, &mut coefficients)?;
+//! assert_eq!(coefficients, [message[0], message[1], M31::ZERO, M31::ZERO]);
+//! # Ok::<(), CircleError>(())
+//! ```
 
 #![forbid(unsafe_code)]
 
