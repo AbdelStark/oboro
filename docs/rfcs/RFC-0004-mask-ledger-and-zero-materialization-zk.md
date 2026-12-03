@@ -252,6 +252,14 @@ Under `IoBindingMode::PZk` ([RFC-0001](./RFC-0001-wire-formats-obro-obrm.md) Sec
    $$\mathsf{io\_commitment}_b = \text{SHA-512}\big(\texttt{"OBORO-PZK-IO-V1:"} \parallel \mathsf{session\_id} \parallel b_{\text{u16 LE}} \parallel \mathsf{padded\_t\_act}_{\text{u32 LE}} \parallel \mathsf{salt\_io}_b \parallel \text{tokens}_{b, 0..\text{padded\_t\_act}-1}\big).$$
 3. **Transcript and witness linkage**: `io_commitment_b` is absorbed in Section `0` of `Transcript512`, while the same token IDs are committed inside the `64 B`-salted witness matrix `M_wit[b]` (`wit_root_b`) and constrained against the embedding lookup (`Emb`) and output argmax/sampling checks. An external client holding `(tokens_b, salt_io_b)` verifies `io_commitment_b` locally without disclosing tokens to third-party proof verifiers.
 
+#### V1 escrow encoding and admission
+
+The default buckets are `16, 64, 256, 1024, 4096, 16384, 65536, 262144, 1048576`. The prover selects the smallest bucket that holds the nonempty active stream and rejects larger streams. Each slot hashes as an unsigned 32-bit little-endian word. The reserved word `0xffffffff` fills trailing inactive slots and is forbidden among active tokens. It is an escrow encoding only. Inference must represent an inactive slot with a constrained padding mask and exclude it from embedding lookups. The escrow digest binds a single ordered stream. Its preimage has no prompt/completion delimiter or output-rule tag.
+
+`oboro_prover::PzkIoWitness` keeps the active tokens and fresh 64-byte salt in private storage. Its public projection is the 68-byte `PrivateRequestIo` descriptor. An escrow holder can verify that projection with `oboro_core::wire::IoCommitmentV1::verify_preimage`. A generic RFC-0001 decoder permits application-configured buckets for inspection. `oboro_verifier::read_inference_statement_v1` checks the default schedule when reading Section 0.
+
+A successful escrow check establishes that the digest matches its opening. Inference verification still requires a binding between those tokens and the witness under `wit_root_b`. The public schedule fields `t_new`, `t_ctx` and `t_chk` remain visible in Section 0. A confidential inference profile must define how those fields are padded. The confidential prover and verifier currently return `OBR-VRFY-013`.
+
 ## Alternatives Considered
 
 1. **Re-materializing virtual columns into committed PCS witness columns (upstream `Stele dev-zk`)**:
@@ -267,7 +275,7 @@ Under `IoBindingMode::PZk` ([RFC-0001](./RFC-0001-wire-formats-obro-obrm.md) Sec
 
 1. **Move semantics in `MaskLedger` require slight restructuring of `oboro-prover`**: Because `c_d0`, `c_d1`, `u_row`, and `r_ood_row` are needed both during Phase-1 Merkle commitment and during Phase-5 `PSC(Y)` / `u_1` folding, `MaskLedger::commit_and_arm` must build the witness commitment directly from armed slots (borrowing internally within the ledger without exposing `&[F]` to callers) before `consume_once` hands each row out exactly once to the `u_1` combiner.
 2. **Adding `oboro-zeroize` introduces one tiny audited `unsafe` crate in the workspace**: Although `oboro-core`, `oboro-pcs`, `oboro-prover`, and `oboro-verifier` retain `#![forbid(unsafe_code)]`, `oboro-zeroize` itself uses `write_volatile` and must be explicitly documented in the trust boundary ([docs/spec/08-architecture.md](../spec/08-architecture.md)).
-3. **Bucketed `P-ZK` length padding adds minor prover work when prompts sit just above a power-of-two boundary** (at most `< 2x` tokens on short prompts, amortized on long contexts with finer bucket steps).
+3. **P-ZK padding increases the number of token slots.** A one-token stream occupies the minimum bucket of 16. Above that bucket, the default schedule uses fewer than four times the active slot count. For example, 17 tokens occupy 64 slots.
 
 ## Migration / Rollout
 

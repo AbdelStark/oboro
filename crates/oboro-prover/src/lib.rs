@@ -11,8 +11,10 @@ use oboro_core::secret::{
 use oboro_core::{ErrorCode, OboroErrorCode};
 
 mod epoch;
+mod pzk_io;
 mod zeroize;
 pub use epoch::EpochError;
+pub use pzk_io::PzkIoWitness;
 use zeroize::SecretVec;
 
 use oboro_core::{
