@@ -44,6 +44,23 @@ fn nc1_r1_plus_p_modular_alias_rejected() {
 }
 
 #[test]
+fn grouped_output_limbs_must_match_the_individual_integer_contraction() {
+    use oboro::ir::grouped_digits::{ContractionLimbs, DigitGrouping};
+
+    // The full integer is outside the former small-geometry limb range.
+    let values = [32; 4096];
+    let contractions = DigitGrouping::Grouped4
+        .contract(&values, std::iter::repeat(1).take(values.len()))
+        .unwrap();
+    let expected = contractions.as_slice()[0];
+    assert_eq!(expected, 131_072);
+    let mut limbs = ContractionLimbs::from_integer(values.len(), expected).unwrap();
+    limbs.verify_integer(values.len(), expected).unwrap();
+    limbs.low ^= 1;
+    assert!(limbs.verify_integer(values.len(), expected).is_err());
+}
+
+#[test]
 fn nc2_r2_k_basis_kernel_pre_absorb_forgery_rejected() {
     let k = 16usize;
     let w: Vec<Ext12M31> = (0..k)

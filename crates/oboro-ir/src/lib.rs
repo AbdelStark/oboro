@@ -6,6 +6,7 @@
 
 pub mod blueprint;
 pub mod digit_rlc;
+pub mod grouped_digits;
 pub mod rmsnorm;
 pub mod weights;
 pub mod zerocheck;
@@ -17,6 +18,7 @@ pub use digit_rlc::{
     decompose_signed_digits_narrow, verify_causal_attained_max, BSyncBatchTranscript, DigitRlcFold,
     IrError, JointClaimBatch, NARROW_DIGIT_MAX, NARROW_DIGIT_MIN, NARROW_QUOTIENT_MAX,
 };
+pub use grouped_digits::{ContractionLimbs, DigitContractions, DigitGrouping, GroupedDigits};
 pub use rmsnorm::{
     validate_rmsnorm_out_radix, RmsNormBoundReport, RMSNORM_OPTIMAL_OUT_RADIX,
     RMSNORM_RADIX13_CARRY_MAX, RMSNORM_RADIX13_ZK_MAX,
