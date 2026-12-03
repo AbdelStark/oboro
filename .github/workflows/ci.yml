@@ -82,7 +82,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
         with:
-          tool: cargo-deny@0.22.3,cargo-audit@0.23.0
+          tool: cargo-deny@0.22.2,cargo-audit@0.23.0
           fallback: none
       - run: cargo deny --locked check
       - run: cargo audit
