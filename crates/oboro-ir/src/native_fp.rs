@@ -10,9 +10,11 @@
 mod accumulator;
 mod bf16;
 mod blocks;
+mod unary;
 
 pub use bf16::*;
 pub use blocks::*;
+pub use unary::{bf16_unary_table_digest, Bf16Unary};
 
 /// Errors raised while evaluating a public native projection row.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -30,6 +32,8 @@ pub enum NativeFpError {
     AnchorMismatch,
     /// Clear operands produce a different rounded output.
     ClaimMismatch,
+    /// The served value lies outside the registered BF16 unary tolerance.
+    EnclosureMismatch,
     /// An integer identity or intermediate exceeds its checked representation.
     Bound,
 }
@@ -45,6 +49,7 @@ impl core::fmt::Display for NativeFpError {
                 "native projection attained exponent disagrees with clear operands"
             }
             Self::ClaimMismatch => "native projection claim disagrees with clear operands",
+            Self::EnclosureMismatch => "served BF16 value exceeds its unary half-ULP enclosure",
             Self::Bound => "native projection exceeds an integer bound",
         })
     }
@@ -56,6 +61,7 @@ impl oboro_core::OboroErrorCode for NativeFpError {
     fn code(&self) -> oboro_core::ErrorCode {
         match self {
             Self::ClaimMismatch => oboro_core::ErrorCode::IR_010,
+            Self::EnclosureMismatch => oboro_core::ErrorCode::IR_026,
             _ => oboro_core::ErrorCode::IR_025,
         }
     }

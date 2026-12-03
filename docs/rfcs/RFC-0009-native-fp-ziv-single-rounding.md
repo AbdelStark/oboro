@@ -91,6 +91,14 @@ Across `100%` of tokens, heads, and neurons for `RMSNorm`, `iRoPE`, `Softmax`, `
 2. Polynomial evaluation `P_s(x)` executes over `M31` with static intermediate spans checked via `check_integer_span(max_abs <= HALF_M31)`.
 3. A `BDT-GKR` `range_16` residual check proves `|y_served - P_s(x)| <= (kappa - 0.25) * ULP(y_served)` (`kappa = 0.5` for unary `SiLU`/`Sigmoid`/`exp`, `kappa = 1.0` for composite `RMSNorm`/`Softmax`), guaranteeing `|y_served - f_real(x)| <= kappa * ULP(y_served)` across `100%` of positions with `0` spot-checking.
 
+#### Completeness on the discrete BF16 unary domain
+
+A quarter-ULP approximation allowance makes the residual rule above sufficient. It does not by itself establish completeness for the stated tolerance. At BF16 input `x = 2^-8`, the exponential series gives `257/256 < exp(x) < 256/255`. The correctly rounded output `129/128` has ULP `1/128` and an error strictly between `127/255` and `1/2` ULP. Testing its distance from the exact value with the reduced quarter-ULP allowance rejects a valid output.
+
+The CPU reference checks public BF16 inputs and served outputs for exp, sigmoid and SiLU. It uses the spacing of the **served** magnitude, including `2^-133` for zero and subnormals. Both signed zero encodings represent the same real value here. At binade boundaries two adjacent outputs may qualify. For example, both `255/256` and `1` satisfy the contract for `exp(−3/1024)`. The checker also handles inputs whose real exponential is too large for any finite output to qualify.
+
+The 29,961-byte table enumerates the admissible output magnitudes for all 195,840 operator/input pairs. Exactly 412 pairs admit two adjacent magnitudes. For 15,566 positive exponential inputs the set is empty. Run `python3 scripts/generate-bf16-unary.py --check` to reproduce the table. The generator uses integer outward bounds at up to 640-bit precision and analytical tails. The SHA-512 digest covers the operation order, input sign, segment endpoints and admissible ranges. A registrar can include that component digest in its model LUT registration. The caller supplies clear ordered rows to the CPU checker. Private verification additionally needs source openings, the expected schedule and authenticated lookup rows. For RMSNorm and softmax the schedule covers a whole normalized row. Rotary arithmetic binds the pair, layer, position and registered phase. A four-way softmax with all scores zero gives real probabilities `1/4`; the tolerance for a served coordinate is defined relative to that coordinate's own binade.
+
 ### 5. Exact ML Numerical Parity Contracts
 
 To prevent silent semantic drift between serving engines and `Profile Native-FP` proofs ([RFC-0014](./RFC-0014-model-certification-and-serving-bridge.md)):

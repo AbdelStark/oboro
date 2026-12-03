@@ -164,6 +164,7 @@ registry! {
         IR_023: "023", 1, false;
         IR_024: "024", 1, false;
         IR_025: "025", 1, false;
+        IR_026: "026", 1, false;
     }
     MOE (7000) {
         MOE_001: "001", 1, false;

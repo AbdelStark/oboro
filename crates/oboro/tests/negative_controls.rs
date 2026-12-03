@@ -1266,3 +1266,29 @@ fn public_native_projection_errors_preserve_the_sdk_code() {
         assert!(!wrapped.is_retryable());
     }
 }
+
+#[test]
+fn nc15_public_unary_half_ulp_is_checked_at_every_served_position() {
+    use oboro::ir::native_fp::{Bf16Unary, NativeFpError};
+    use oboro::{ErrorCode, OboroError, OboroErrorCode};
+
+    // Both sides of the binade boundary are valid for exp(-3/1024).
+    let inputs = [0xbb40, 0x3b80, 0xbb40];
+    let served = [0x3f7f, 0x3f81, 0x3f80];
+    assert!(Bf16Unary::Exp.check_rows(&inputs, &served).is_ok());
+    for i in 0..served.len() {
+        let mut changed = served;
+        changed[i] += 3;
+        let err = Bf16Unary::Exp.check_rows(&inputs, &changed).unwrap_err();
+        assert_eq!(err, NativeFpError::EnclosureMismatch);
+        assert_eq!(OboroError::from(err).code(), ErrorCode::IR_026);
+    }
+    assert_eq!(
+        Bf16Unary::Exp.check_rows(&inputs, &served[..2]),
+        Err(NativeFpError::Shape)
+    );
+    for operation in [Bf16Unary::Exp, Bf16Unary::Sigmoid, Bf16Unary::Silu] {
+        assert_eq!(operation.check(0, 0x7f80), Err(NativeFpError::NonFinite));
+        assert_eq!(operation.check(0xffc1, 0), Err(NativeFpError::NonFinite));
+    }
+}
