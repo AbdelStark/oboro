@@ -253,7 +253,7 @@ An `.obm` container begins with `ObrmHeader` (`magic = "OBRM"`, `16 B`) followed
 | `sources` | `Vec<SourceDescriptorWire>` | Exact length `num_sources`. Each entry: `source_id: u32`, `layer_idx: u16`, `expert_idx: u16` (`0xFFFF` for non-routed), `rows_data: u32`, `rows_mask: u32` (`(1 + P) * D`), `cols_msg: u32`, `root: Digest512` (`84 B` per source including its root, or `18,984 B` for 226 entries before the count prefix). |
 | `reg_proof_bytes` | `Vec<u8>` (`<= 2 MiB`) | One-shot offline ZK registration proof (`range_8` weight bound + `Policy 3 q_c` proximity certificate over `M_0^{reg}`). |
 
-Verifier-only `.obm` size stays well under the `< 256 KB` (8B) and `< 512 KB` (Maverick) manifest targets when `reg_proof_bytes` is compact (`Q44` deduplicated) or validated at model load time and cached by `model_manifest_digest`.
+The 226-entry source table occupies 18,984 bytes before its count or registration proof. The proposed Maverick limit of 512 KiB is incompatible with a V1 table of 9,530 entries (800,520 bytes) or 9,578 entries (804,552 bytes). Even the 9,530 roots alone occupy 609,920 bytes. Detaching the registration proof leaves this lower bound unchanged. A reviewed source grouping or a versioned authenticated table is required. [Maverick layout](https://github.com/AbdelStark/oboro/issues/26) · [Registration](https://github.com/AbdelStark/oboro/issues/47)
 
 #### Section `2` (`SectionId = 0x02`, optional, prover host only): `CodewordShardMap`
 
@@ -429,7 +429,7 @@ pub enum WireError {
 
 ## Open Questions
 
-- `OPEN QUESTION (Owner: @AbdelStark, Target: v0.4 / RFC-0014)`: Should `.obm` Section `1` embed the full `reg_proof_bytes` (`~50-150 KB` after `Q44` deduplication) inline in every verifier manifest, or support a detached `.obm.reg` proof file referenced by its `64 B` `SHA-512` digest so ultra-constrained auditors hold only the `SourceRootTable` (`18.1 KB` 8B / `270 KB` Maverick)?
+- `OPEN QUESTION (Owner: @AbdelStark, Target: v0.4 / RFC-0014)`: Should `.obm` Section `1` embed the full `reg_proof_bytes` (`~50-150 KB` after `Q44` deduplication) inline in every verifier manifest, or support a detached `.obm.reg` proof file referenced by its `64 B` `SHA-512` digest so auditors can cache the registration proof separately? The source descriptors still occupy 18,984 bytes for 8B and at least 800,520 bytes for either proposed Maverick source count.
 - `OPEN QUESTION (Owner: @AbdelStark, Target: v0.3 / RFC-0005)`: For `Regime B-Sync` batches (`B = 64`), should Section `0` `PPub` prompt token arrays support a shared-prefix deduplication header (common system prompt stored once + `B` suffixes), or keep flat per-request arrays for parser simplicity?
 
 ## References

@@ -210,6 +210,8 @@ registry! {
         PRVR_003: "003", 1, false;
         PRVR_004: "004", 1, false;
         PRVR_005: "005", 4, true;
+        PRVR_006: "006", 1, false;
+        PRVR_007: "007", 5, true;
     }
     VRFY (10000) {
         VRFY_001: "001", 1, false;

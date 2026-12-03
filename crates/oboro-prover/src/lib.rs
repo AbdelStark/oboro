@@ -10,6 +10,7 @@ use oboro_core::secret::{
 };
 use oboro_core::{ErrorCode, OboroErrorCode};
 
+pub mod certify;
 mod epoch;
 mod pzk_io;
 mod storage;
