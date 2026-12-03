@@ -3,9 +3,18 @@
 
 use crate::router::MoeError;
 
+mod nope_scales;
+pub use nope_scales::NopeQueryScales;
+
+pub(crate) const MAX_CONTEXT: usize = 1 << 20;
+
 pub const IROPE_CHUNK_SIZE: usize = 8_192;
 pub const CAUSAL_TILE_DIM: usize = 1_024;
 pub const KV_BLOCK_ALIGNMENT: usize = 1_024;
+
+pub(crate) fn maverick_uses_irope(layer: usize) -> bool {
+    layer % 4 != 3
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MaverickTilePlan {
@@ -17,19 +26,20 @@ pub struct MaverickTilePlan {
     pub whole_model_48l_reduction_ratio: f64,
 }
 
-/// Plans `1,024 x 1,024` causal tiles across Maverick's `36` `iRoPE` (`l mod 4 != 3`) and
-/// `12` `NoPE` (`l mod 4 == 3`) layers at context length `seq_len` (multiple of `8,192`),
-/// measuring exact score-cell cuts against unsplit square `T x T` domains.
+/// Summarize Maverick's local and global tile schedules for a valid context.
 pub fn plan_maverick_attention_tiles(seq_len: usize) -> MaverickTilePlan {
-    assert!(seq_len >= IROPE_CHUNK_SIZE && seq_len % IROPE_CHUNK_SIZE == 0);
-    let m_tiles = (seq_len / CAUSAL_TILE_DIM) as u64;
-    let naive_square_tiles_per_layer = m_tiles * m_tiles;
-    let lower_tri_tiles_per_layer = m_tiles * (m_tiles + 1) / 2;
+    try_plan_maverick_attention_tiles(seq_len).expect("context must contain 1..=1048576 tokens")
+}
 
-    let num_chunks = (seq_len / IROPE_CHUNK_SIZE) as u64;
-    // Each 8,192-token chunk has 8 tiles of 1,024 -> 8 * 9 / 2 = 36 causal tiles!
-    let tiles_per_irope_layer = num_chunks * 36;
-    let tiles_per_nope_layer = lower_tri_tiles_per_layer;
+/// Count the real 1,024-key tiles, including the final partial chunk, in constant time.
+pub fn try_plan_maverick_attention_tiles(seq_len: usize) -> Result<MaverickTilePlan, MoeError> {
+    use crate::{attention::AttentionTileGraph, Vocabulary};
+    let local = AttentionTileGraph::new(Vocabulary::Maverick, 0, seq_len)?;
+    let global = AttentionTileGraph::new(Vocabulary::Maverick, 3, seq_len)?;
+    let blocks = seq_len.div_ceil(CAUSAL_TILE_DIM) as u64;
+    let naive_square_tiles_per_layer = blocks * blocks;
+    let tiles_per_irope_layer = local.tile_count();
+    let tiles_per_nope_layer = global.tile_count();
 
     let irope_layer_reduction_ratio =
         (naive_square_tiles_per_layer as f64) / (tiles_per_irope_layer as f64);
@@ -38,18 +48,21 @@ pub fn plan_maverick_attention_tiles(seq_len: usize) -> MaverickTilePlan {
     let total_hybrid_48l = 36 * tiles_per_irope_layer + 12 * tiles_per_nope_layer;
     let whole_model_48l_reduction_ratio = (total_naive_48l as f64) / (total_hybrid_48l as f64);
 
-    MaverickTilePlan {
+    Ok(MaverickTilePlan {
         seq_len,
         tiles_per_irope_layer,
         tiles_per_nope_layer,
         naive_square_tiles_per_layer,
         irope_layer_reduction_ratio,
         whole_model_48l_reduction_ratio,
-    }
+    })
 }
 
 /// `NC-iRoPE-4`: Rejects any cross-chunk attention pair `(query_i, key_j)` on an `iRoPE` layer (`l mod 4 != 3`).
 pub fn validate_irope_pair(layer: usize, query_i: usize, key_j: usize) -> Result<(), MoeError> {
+    if layer >= 48 || query_i >= MAX_CONTEXT {
+        return Err(MoeError::InvalidAttentionGeometry);
+    }
     if key_j > query_i {
         return Err(MoeError::CrossChunkIRoPeViolation {
             layer,
@@ -57,7 +70,7 @@ pub fn validate_irope_pair(layer: usize, query_i: usize, key_j: usize) -> Result
             key_j,
         });
     }
-    if layer % 4 != 3 && (query_i / IROPE_CHUNK_SIZE) != (key_j / IROPE_CHUNK_SIZE) {
+    if maverick_uses_irope(layer) && (query_i / IROPE_CHUNK_SIZE) != (key_j / IROPE_CHUNK_SIZE) {
         return Err(MoeError::CrossChunkIRoPeViolation {
             layer,
             query_i,
@@ -70,8 +83,16 @@ pub fn validate_irope_pair(layer: usize, query_i: usize, key_j: usize) -> Result
 /// Zero-lookup public chunk-constant temperature scaling on `NoPE` layers (`l mod 4 == 3`):
 /// `tau(t) = 1 + 0.1 * ln(1 + floor((t + 1) / 8192))` (`17` public constants up to `128K`).
 pub fn compute_nope_chunk_temperature(token_pos: usize) -> f64 {
-    let chunk_c = (token_pos + 1) / IROPE_CHUNK_SIZE;
-    1.0 + 0.1 * ((1 + chunk_c) as f64).ln()
+    temperature_for_bucket(temperature_bucket(token_pos))
+}
+
+fn temperature_bucket(token_pos: usize) -> usize {
+    // At t = 8191 the temperature advances one position before the attention window.
+    token_pos / IROPE_CHUNK_SIZE + usize::from(token_pos % IROPE_CHUNK_SIZE == IROPE_CHUNK_SIZE - 1)
+}
+
+fn temperature_for_bucket(bucket: usize) -> f64 {
+    1.0 + 0.1 * ((1 + bucket) as f64).ln()
 }
 
 /// `NC-0124`: Validates that every full KV summary block starts on an absolute `1,024`-key boundary,

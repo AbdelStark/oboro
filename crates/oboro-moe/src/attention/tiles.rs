@@ -57,7 +57,7 @@ impl AttentionTileGraph {
     }
 
     fn first_key_block(&self, query: usize) -> usize {
-        if self.model == Vocabulary::Maverick && self.layer_idx % 4 != 3 {
+        if self.model == Vocabulary::Maverick && crate::irope::maverick_uses_irope(self.layer_idx) {
             let blocks_per_chunk = IROPE_CHUNK_SIZE / CAUSAL_TILE_DIM;
             query / blocks_per_chunk * blocks_per_chunk
         } else {
@@ -85,6 +85,18 @@ impl AttentionTileGraph {
             return Err(MoeError::InvalidAttentionGeometry);
         }
         Ok(self.coordinate(q_block, k_block))
+    }
+
+    /// Counts the same tile coordinates as `tiles()` without walking them.
+    pub fn tile_count(&self) -> u64 {
+        let blocks = self.tokens.div_ceil(CAUSAL_TILE_DIM) as u64;
+        let triangular = |n: u64| n * (n + 1) / 2;
+        if self.model == Vocabulary::Maverick && crate::irope::maverick_uses_irope(self.layer_idx) {
+            let per_chunk = (IROPE_CHUNK_SIZE / CAUSAL_TILE_DIM) as u64;
+            blocks / per_chunk * triangular(per_chunk) + triangular(blocks % per_chunk)
+        } else {
+            triangular(blocks)
+        }
     }
 
     /// Streams tile coordinates in query-block then key-block order without

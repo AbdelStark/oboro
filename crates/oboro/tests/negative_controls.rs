@@ -342,7 +342,21 @@ fn nc8_non_causal_j_star_and_irope_and_kv_alignment_rejected() {
     assert!(verify_causal_attained_max(2, 1, 25, &scores).is_ok());
 
     // NC-iRoPE-4 & NC-0124.
-    assert!(validate_irope_pair(1, 8_192, 8_191).is_err());
+    assert_eq!(
+        validate_irope_pair(0, 8_192, 8_191),
+        Err(MoeError::CrossChunkIRoPeViolation {
+            layer: 0,
+            query_i: 8_192,
+            key_j: 8_191,
+        })
+    );
+    validate_irope_pair(3, 8_192, 8_191).unwrap();
+    assert!(validate_irope_pair(3, 8_191, 8_192).is_err());
+    // Individually legal coefficients can still exceed the joint Q14 limit.
+    assert_eq!(
+        oboro::moe::validate_rope_q14_table(&[16_384, 11_586], &[0, -11_586]),
+        Err(MoeError::InvalidRopeCoefficient)
+    );
     assert!(validate_kv_block_alignment(&[0, 1024, 1500]).is_err());
 }
 

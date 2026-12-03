@@ -218,6 +218,11 @@ impl Transcript512 {
     pub const fn stage(&self) -> TranscriptStage {
         self.stage
     }
+    /// Returns the arithmetic profile authenticated by the header barrier.
+    pub const fn arithmetic_profile(&self) -> Option<ArithmeticProfile> {
+        self.profile
+    }
+
     /// Returns the regime flags authenticated by the header barrier.
     pub const fn regime_flags(&self) -> Option<RegimeFlags> {
         self.flags

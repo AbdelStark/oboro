@@ -1,9 +1,16 @@
 //! Public CPU attention geometry and exact head-axis contractions.
 
 pub mod pv;
+pub mod rope;
+pub mod rope_table;
 mod tiles;
 
 pub use pv::{fold_pv_value_limbs_rlc, PublicPvTile, PV_LIMB_COUNT_4BIT};
+pub use rope::{
+    validate_rope_q14_table, RopeLanePlan, RopePairLayout, ROPE_Q14_MAX_PRODUCT_SPAN,
+    ROPE_Q14_ROUND_BIAS, ROPE_Q14_SHARP_L1_MAX,
+};
+pub use rope_table::{BoundRopeQ14Table, RopeQ14Table};
 pub use tiles::{diagonal_causal_mle, AttentionTileCoord, AttentionTileGraph, MAX_ATTENTION_VARS};
 
 use crate::{MoeError, Vocabulary};

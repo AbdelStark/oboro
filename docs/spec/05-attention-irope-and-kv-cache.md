@@ -86,6 +86,8 @@ On every fourth layer ($l \in \{3, 7, 11, \dots, 47\}$):
    $$\tau(t) \;=\; 1 + 0.1 \ln\!\left(1 + \left\lfloor \frac{t + 1}{8{,}192} \right\rfloor\right).$$
 3. Zero-lookup constant folding: Because $\tau(t)$ depends solely on chunk index $c = \lfloor (t + 1) / 8{,}192 \rfloor$, there are only `17` public constants across $T \le 131{,}072$ (`129` constants across $T \le 1{,}048{,}576$). Folding $\tau_c$ directly into the public per-chunk $Q$-projection requantization scale multiplier costs `0` nonlinear table lookups and `0` extra witness columns.
 
+The temperature bucket uses `floor((t + 1)/8192)` and the local causal mask uses `floor(t/8192)`. The first changes at position 8,191 and the second at 8,192. Exact CQIS execution uses the registered Q14 rotary table and integer query scales. Its chunk-local rounded rotations can differ from rotations at absolute positions in a native model. [RFC-0007 executable schedules](../rfcs/RFC-0007-long-context-attention-irope-and-dlsm-kv.md#executable-rotary-and-temperature-schedules)
+
 ## 5. Rectangular $(T_{\text{new}} \times T_{\text{tot}})$ `DLSM-KV` prefix-trie rollover (`131,072x` decode cut)
 
 Recomputing and re-proving an entire context window on every generated token (`FlashProve v0.16.0`'s `1,024`-token window model) wastes $O(T_{\text{tot}}^2)$ work per decode step. Oboro maintains an authenticated Dyadic Log-Structured Merge KV cache (`DLSM-KV`) across multi-turn sessions and shared-prefix batches:
