@@ -85,10 +85,10 @@ In FlashProve `v0.16.0` (`blocks/iop/lin.h`), merging $B$ requests commits $B$ p
 1. Fail-closed post-claim Fiat-Shamir schedule (`MF-3`):
    - Absorb all $B$ request witness roots `wit_root_0..B-1` into `Transcript512`.
    - Squeeze shared downstream `ClaimBatch` evaluation coordinates $(r_t, r_j)$.
-   - Absorb all $B \cdot G$ PSC-masked virtual claims $y_{b,g} = \widetilde{C}_{b,g}(r_t, r_j) \in K$.
+   - Absorb all $B \cdot G$ PSC-masked virtual claims $y_{b,g} = \widetilde{C}_{b,g}(r_t, r_j) + u_{b,g} \in K$.
    - Strictly after absorbing every $y_{b,g}$, squeeze $(r_b, \beta) \leftarrow K^{\log_2 B} \times K$. (Squeezing $(r_b, \beta)$ before absorbing $y_{b,g}$ is constructively refuted with probability `1` via the linear-kernel forgery $y'_{0,0} = y_{0,0} + \beta, \; y'_{0,1} = y_{0,1} - 1$.)
 2. Rank-`1` SRAM batch fold (`1` scan across all $B$ requests):
-   - Fold $A_{\text{batch}}[k] := \sum_{b=0}^{B-1} \widetilde{\text{eq}}(r_b, b) \sum_{g=0}^{G-1} \beta^g\, \widetilde{d}_{b,g}(r_t, k)$ inside SRAM and run one sumcheck $\sum_{b,g} \widetilde{\text{eq}}(r_b, b) \beta^g y_{b,g} = \sum_{k=0}^{d_{\text{in}}-1} A_{\text{batch}}[k]\, \widetilde{W}(r_j, k)$ over a single systematic scan of $W$.
+   - Fold $A_{\text{batch}}[k] := \sum_{b=0}^{B-1} \widetilde{\text{eq}}(r_b, b) \sum_{g=0}^{G-1} \beta^g\, \widetilde{d}_{b,g}(r_t, k)$ inside SRAM and run one sumcheck $\sum_{b,g} \widetilde{\text{eq}}(r_b, b) \beta^g (y_{b,g}-u_{b,g}) = \sum_{k=0}^{d_{\text{in}}-1} A_{\text{batch}}[k]\, \widetilde{W}(r_j, k)$ over a single systematic scan of $W$. A confidential verifier must discharge the weighted offsets through the coupled PSC opening.
    - Mandatory per-request fresh masks: Reusing VZP, `Stele-U(X)`, or `PSC` masks across requests $b \neq b'$ sharing $r_j$ leaks cross-request activation differences (`TV = 1`); independent per-request masks enforce `TV = 0`.
 3. Per-request amortizations and `GR-4` World B Zero-PoW (`k = 0`) compliance:
    - At $B = 64$: `0.015625x` weight passes per request (`138,412,032` reads/req on 8B; `6,261,114,880` = `6.26B` reads/req on Maverick `400.71B`). This is `13.000x` fewer weight scans than `FlashProve lin.h` (`13` scans, `0` vs `65` extra commitments), `128.000x` fewer per-request scans than modeled `2.0x`/req un-cached streaming BaseFold `Sable` (`>= 64.000x` vs a `>= 1.0x`/req host-cached RS codeword floor; `arXiv:2611.14083` internal pass count unverified under abstract-only scope), `215.273x` below Cycle+23, and `467.394x` below `e22-04`.
@@ -96,11 +96,13 @@ In FlashProve `v0.16.0` (`blocks/iop/lin.h`), merging $B$ requests commits $B$ p
 
 ### 3.2 `Regime B-Async` (distinct pre-fixed output challenges $r_j^{(0)} \neq \dots \neq r_j^{(B-1)}$, `2` HBM scans)
 
-When $B$ asynchronous requests arrive with distinct pre-committed output coordinates $r_j^{(0)} \neq \dots \neq r_j^{(B-1)}$, the batch kernel $F(j, k) = \sum_{b=0}^{B-1} \eta_b\, \widetilde{\text{eq}}(r_j^{(b)}, j)\, A_{\text{RLC}}^{(b)}[k]$ has exact matrix rank $B$ (verified over $\mathbb{F}_{31}$ and `M31`), ruling out a 1-pass rank-1 factorization without $B$ auxiliary commitments. Oboro executes a `Transcript512`-bound Two-Stage $(k\text{-then-}j)$ SRAM-Tiled RLC:
+When $B$ asynchronous requests arrive with distinct pre-committed output coordinates $r_j^{(0)} \neq \dots \neq r_j^{(B-1)}$, the batch kernel $F(j, k) = \sum_{b=0}^{B-1} \eta_b\, \widetilde{\text{eq}}(r_j^{(b)}, j)\, A_{\text{RLC}}^{(b)}[k]$ has rank at most $\min(B,J,K)$ for a $J \times K$ matrix. Independent request factors can attain rank $B$. Shared activation rows give rank at most one even at distinct output points. The asynchronous target uses two stages, first over $k$ and then over $j$.
 
 1. Squeeze batch combiner $\eta \leftarrow K^B$. Tile $B \le 64$ vectors of `12-M31` (`48 B`/scalar) in `64`-column chunks inside on-chip SRAM: $64 \times 64 \times 48\text{ B} = 196{,}608\text{ B} = 196.6\text{ KB} \le 233{,}472\text{ B}$ H100 SMEM (`256 KB` B200 SMEM/TMEM).
 2. Scan 1 ($k \to r_k^*$): Stream $W$ once from HBM/host to run the Stage-1 sumcheck over $k$, collapsing $A_{\text{RLC}}^{(b)}[k] \to \alpha_b = \widetilde{A}_{\text{RLC}}^{(b)}(r_k^*)$ and leaving $\sum_{b=0}^{B-1} \eta_b \alpha_b \widetilde{W}(r_j^{(b)}, r_k^*)$.
 3. Scan 2 ($j \to r_j^{**}$): Fold $E_{\text{out}}[j] = \sum_{b=0}^{B-1} \eta_b \alpha_b\, \widetilde{\text{eq}}(r_j^{(b)}, j)$ in SRAM and stream $W$ a second time to collapse $j \to r_j^{**}$ (`1` Ligerito opening $\widetilde{W}(r_j^{**}, r_k^*)$), achieving `2` HBM weight scans (`6.500x` fewer than FlashProve's `13` at $B = 64$) and `0` extra vector commitments.
+
+The public CPU reduction replays both sequences of quadratic messages and returns the model evaluation that still needs a PCS opening. Its two logical weight scans cover the reduction. Retained projection tables, subsequent opening traffic, private activation binding and the batch-specific soundness ledger have separate costs. [RFC-0005 implementation status](../rfcs/RFC-0005-single-pass-weights-and-batch-regimes.md#public-cpu-reference)
 
 ## 4. Llama 4 Maverick `400.71B -> 17.18B` active-expert MoE and vocabulary architecture
 

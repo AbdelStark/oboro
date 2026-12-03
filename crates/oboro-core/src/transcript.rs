@@ -277,7 +277,8 @@ impl Transcript512 {
         Ok(())
     }
 
-    fn require_field<F: ExtensionField>(&self) -> Result<(), TranscriptError> {
+    /// Checks the bound header's challenge field before a multi-message operation starts.
+    pub fn require_field<F: ExtensionField>(&self) -> Result<(), TranscriptError> {
         let profile = self.profile.ok_or(TranscriptError::HeaderNotBound)?;
         let degree = match profile {
             ArithmeticProfile::ExactCqis16M31Td => 16,

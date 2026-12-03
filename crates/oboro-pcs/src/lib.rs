@@ -7,6 +7,7 @@ pub mod circle;
 pub mod mask_ledger;
 pub mod merkle_q44;
 pub mod odd_tail;
+pub mod public_async;
 pub mod slack_packed;
 pub mod udr;
 pub mod wire;

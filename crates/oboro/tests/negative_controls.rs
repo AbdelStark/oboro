@@ -748,3 +748,45 @@ fn nc11_nc0630_per_level_opening_barrier_rejected() {
         }
     }
 }
+
+#[test]
+fn public_batch_requires_all_sync_claims_and_carries_async_rounds_between_axes() {
+    use oboro::ir::BSyncClaimBatch;
+    use oboro::pcs::public_async::{
+        prove_public_async, replay_public_async, PublicAsyncError, PublicAsyncRequest,
+        PublicAsyncStatement,
+    };
+    let mut tr = test_transcript(b"sync-order", RegimeFlags::B_SYNC);
+    let mut sync = BSyncClaimBatch::bind_roots(&mut tr, 2, 2, 0, 1, &[[1; 64], [2; 64]]).unwrap();
+    sync.absorb_blinded_claims(0, &[Ext12M31::ONE; 2]).unwrap();
+    assert!(matches!(
+        sync.squeeze_rb_and_beta(),
+        Err(IrError::PreAbsorbChallengeOrderingViolation { .. })
+    ));
+
+    let weights = [1, 2, 3, 4];
+    let expected_root = oboro::core::sha512(&[1, 2, 3, 4]);
+    let request = |row, claim| PublicAsyncRequest {
+        output_point: vec![Ext12M31::from_i64(row)],
+        activations: vec![Ext12M31::ONE; 2],
+        claim: Ext12M31::from_i64(claim),
+    };
+    let statement = PublicAsyncStatement {
+        weight_root: expected_root,
+        log_j: 1,
+        log_k: 1,
+        requests: vec![request(0, 3), request(1, 7)],
+    };
+    let mut proof = prove_public_async(&statement, &weights).unwrap();
+    let opening = replay_public_async(&statement, &proof).unwrap();
+    assert_eq!(opening.weight_root, expected_root);
+    assert_eq!(
+        opening.value,
+        Ext12M31::ONE + opening.r_j[0] + opening.r_j[0] + opening.r_k[0]
+    );
+    proof.rounds[1][0] += Ext12M31::ONE;
+    assert_eq!(
+        replay_public_async(&statement, &proof),
+        Err(PublicAsyncError::ClaimMismatch)
+    );
+}

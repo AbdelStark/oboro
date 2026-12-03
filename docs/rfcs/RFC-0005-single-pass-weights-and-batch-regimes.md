@@ -34,7 +34,7 @@ Oboro resolves all three bottlenecks simultaneously while keeping `M-Cached` vs 
 2. GPU `wgmma` / `tcgen05` `s8 x u8` Tensor Core kernel schedules, NVMe RAID `Q_col` scatter-gather I/O pipelines, and multi-GPU sharding (specified in [RFC-0010](./RFC-0010-gpu-prover-kernels-and-hbm-streaming.md)).
 3. Circle-FFT / recursive Ligerito PCS internals and odd-tail `M_0^{reg}` rotation mechanics (specified in [RFC-0003](./RFC-0003-circle-ligerito-policy3-pcs.md)).
 4. Achieving `< 2.000x` systematic weight passes when `stored_codeword_bytes == 0` (`Regime M-Stream`), which is ruled out causally by `NC-0630`.
-5. Achieving `1` HBM weight scan in `Regime B-Async` without `B` auxiliary commitments, which is ruled out algebraically by the rank-`B` batch kernel `F(j, k)`.
+5. A general one-scan B-Async protocol. Independent request factors can make the kernel rank greater than one and preclude the B-Sync factorization.
 
 ## Proposed Design
 
@@ -126,7 +126,7 @@ The `OBRO` header `RegimeFlags::B_SYNC` bit (bit 1) strictly separates batching 
 
 #### 5.2 `Regime B-Async` (`B_SYNC = 0`, distinct pre-fixed `r_j^{(b)}`, `2` HBM scans)
 
-When `B <= 64` asynchronous requests arrive with distinct pre-fixed output challenges `r_j^{(0)} != ... != r_j^{(B-1)}`, the combined kernel `F(j, k) = sum_{b=0}^{B-1} eta_b * eq~(r_j^{(b)}, j) * A_RLC^{(b)}[k]` has exact matrix rank `B`. Oboro executes a `Transcript512`-bound Two-Stage `(k-then-j)` SRAM-Tiled RLC:
+When `B <= 64` asynchronous requests arrive with distinct pre-fixed output challenges `r_j^{(0)} != ... != r_j^{(B-1)}`, the combined kernel `F(j, k) = sum_{b=0}^{B-1} eta_b * eq~(r_j^{(b)}, j) * A_RLC^{(b)}[k]` has rank at most `min(B,J,K)` for a `J × K` matrix. Rank `B` requires both factor families to have rank `B` and every coefficient to be nonzero. Identical activation rows give rank at most one even at distinct output points. The specified prover uses a `Transcript512`-bound Two-Stage `(k-then-j)` SRAM-Tiled RLC:
 
 1. Absorb all `B` request roots, pre-fixed `r_j^{(b)}`, and `B * G` claims, then squeeze `eta <- K^B` (`ChallengePhase::Rlc`, `grind_bits == 0`).
 2. Tile `B <= 64` `12-M31` (`48 B`/scalar) vectors in `64`-column chunks inside on-chip SMEM:
@@ -135,6 +135,14 @@ When `B <= 64` asynchronous requests arrive with distinct pre-fixed output chall
    ```
 3. **Scan 1 (`k -> r_k*`)**: Stream `W` once to collapse `A_RLC^{(b)}[k] -> alpha_b = A~_RLC^{(b)}(r_k*)`, leaving `sum_{b=0}^{B-1} eta_b * alpha_b * W~(r_j^{(b)}, r_k*)`.
 4. **Scan 2 (`j -> r_j**`)**: Fold `E_out[j] = sum_{b=0}^{B-1} eta_b * alpha_b * eq~(r_j^{(b)}, j)` in SRAM and stream `W` a second time to collapse `j -> r_j**` into `1` Ligerito opening `W~(r_j**, r_k*)` (`2` total HBM scans = `6.500x` fewer than `FlashProve`'s `13` scans at `B = 64`, `0` extra vector commitments).
+
+#### Public CPU reference
+
+For a singleton, the V1 header clears `B_SYNC` and the arithmetic uses an empty batch point. For a synchronous batch with more than one request, `BSyncClaimBatch` binds exactly the real request roots before drawing the shared output coordinates. It then binds every request's complete claim row before drawing the batch point and digit coefficient. The batch point has `ceil(log2 B)` coordinates. Unused Boolean slots contribute zero. For blinded inputs the folded claim includes the weighted sum of the PSC blinds, which a confidential proof must also authenticate.
+
+The public asynchronous reference accepts an independently supplied model root and already folded public activation rows, claims and fixed output points. It absorbs these inputs before sampling the request coefficients. The prover supplies three evaluations of each quadratic before drawing its coordinate. Replay carries the scalar from the last k round into the first j round. The terminal check is a product identity, valid also when the activation coefficient is zero. Its result is a required model opening at the derived point. The caller must authenticate that opening against the expected root and geometry.
+
+The CPU reference scans the signed systematic matrix twice. A 64-request, 64-column tile holds 196,608 bytes of Ext12 values. Adaptive k rounds also require retained request projections, which occupy 48 MiB at B=64 and K=16,384 before activation scratch. The j rounds retain a row projection. Building a private model opening after the j challenge can require further backing reads or retained data. The six-coordinate synchronous budget increment above covers its specified model schedule. Confidential asynchronous admission requires its own authenticated challenge schedule and cost ledger.
 
 ### 6. Normative Rust Interfaces (`crates/oboro-ir`, `crates/oboro-prover`, `crates/oboro-verifier`)
 
