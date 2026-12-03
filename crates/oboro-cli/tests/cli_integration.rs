@@ -163,3 +163,107 @@ mod public_fixture {
         assert!(!path.try_exists().unwrap());
     }
 }
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn public_demo_publishes_only_after_local_epoch_opt_in_and_completion() {
+    use oboro::{EpochStore, FsWalEpochStore, ObmCertificate};
+    use std::fs;
+
+    let dir = TestDir::new();
+    let mut args = vec![
+        "demo",
+        "--init-epoch-store",
+        "epochs.wal",
+        "--out-obm",
+        "model.obm",
+        "--out-obp",
+        "proof.obp",
+        "--out-statement",
+        "stmt.json",
+        "--format",
+        "json",
+    ];
+    let refusal = dir.oboro(&args);
+    assert!(!refusal.status.success());
+    assert!(String::from_utf8(refusal.stderr)
+        .unwrap()
+        .contains("OBR-EPCH-006"));
+    assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 0);
+    args.push("--allow-local-epoch-wal");
+    let proved = dir.oboro(&args);
+    assert!(
+        proved.status.success(),
+        "{}",
+        String::from_utf8_lossy(&proved.stderr)
+    );
+    assert!(String::from_utf8(proved.stdout)
+        .unwrap()
+        .contains(r#""vm_rollback_protected":false"#));
+    let verify = dir.oboro(&[
+        "verify",
+        "--public-fixture",
+        "--obm",
+        "model.obm",
+        "--proof",
+        "proof.obp",
+        "--statement",
+        "stmt.json",
+    ]);
+    assert!(
+        verify.status.success(),
+        "{}",
+        String::from_utf8_lossy(&verify.stderr)
+    );
+
+    let journal = dir.0.join("epochs.wal");
+    let records = fs::read(&journal).unwrap();
+    let retry = dir.oboro(&args);
+    assert!(!retry.status.success());
+    assert_eq!(fs::read(&journal).unwrap(), records);
+    let cert = ObmCertificate::from_obm_bytes(&fs::read(dir.0.join("model.obm")).unwrap()).unwrap();
+    let store = FsWalEpochStore::open(&journal).unwrap();
+    assert_eq!(
+        store
+            .reserve_next_epoch(&cert.model_root, cert.epochs_p)
+            .unwrap()
+            .epoch_index,
+        1
+    );
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn demo_rejects_journal_output_aliases() {
+    let dir = TestDir::new();
+    let result = dir.oboro(&[
+        "demo",
+        "--init-epoch-store",
+        "epochs.wal",
+        "--allow-local-epoch-wal",
+        "--out-obp",
+        "./epochs.wal",
+    ]);
+    assert!(!result.status.success());
+    assert!(std::fs::read_dir(&dir.0).unwrap().next().is_none());
+    // On a case-folding filesystem no new journal may occupy the proof's
+    // requested output name after this failed invocation.
+    std::fs::write(dir.0.join("Probe"), b"").unwrap();
+    if dir.0.join("probe").exists() {
+        let result = dir.oboro(&[
+            "demo",
+            "--init-epoch-store",
+            "Journal",
+            "--allow-local-epoch-wal",
+            "--out-obp",
+            "journal",
+        ]);
+        assert!(!result.status.success());
+        assert!(!dir.0.join("Journal").exists());
+    }
+    let result = dir.oboro(&["demo", "--allow-local-epoch-wal"]);
+    assert!(!result.status.success());
+    assert!(String::from_utf8(result.stderr)
+        .unwrap()
+        .contains("OBR-CLI-001"));
+}

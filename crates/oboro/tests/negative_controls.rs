@@ -3,6 +3,9 @@
 //! Every reduction and protocol guard is paired with an explicit adversarial forgery attempt
 //! that MUST fail deterministically (`AGENTS.md` §5).
 
+#[cfg(all(feature = "proving", any(target_os = "linux", target_os = "macos")))]
+#[path = "support/epoch_persistence.rs"]
+mod epoch_persistence;
 #[path = "support/public_decoder_limits.rs"]
 mod public_decoder_limits;
 #[cfg(feature = "proving")]

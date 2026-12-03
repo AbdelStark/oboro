@@ -145,6 +145,8 @@ Local disk persistence alone cannot defeat an adversary or operations pipeline t
 | **Tier C: External Quorum / Transparency Log (`ExternalQuorumLog`)** | Replicated consensus store (Raft/etcd) or external signed append-only transparency service issuing signed monotonic epoch leases | Yes | **Yes** (rolled-back node cannot re-lease spent epochs; supports multi-node horizontal prover fleets) | Multi-node / cloud-VM closed-weight production fleets |
 | **Tier D: Post-v1.0 `W-shield` (`UnboundedP`)** | Recursive `~434k`-cell `W-shield` inner-opening circuit or homomorphic mask re-randomization ($P \to \infty$) | Yes | Eliminates multi-epoch linear-span weight accumulation (OS CSPRNG still protects per-proof masks) | Post-v1.0 roadmap ([02-field-pcs-and-zk-core.md](./02-field-pcs-and-zk-core.md)) |
 
+The Tier B/C comparison concerns a fresh process obtaining a new reservation after disk recovery. A process image taken after authorization already holds a lease. An execution boundary outside the snapshot must fence resumed copies through mask use before a deployment can claim live-VM clone resistance. The reference WAL supports Tier A on a trusted local filesystem. [Crash-only journal and recovery](../rfcs/RFC-0012-zk-safe-observability-and-epoch-state.md#implemented-crash-only-journal-for-public-proving)
+
 ### 5.3 Typed Rust `EpochStore` contract (`oboro-prover`)
 
 ```rust

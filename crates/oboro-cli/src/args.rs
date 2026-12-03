@@ -36,6 +36,7 @@ pub(crate) enum Command {
         path: PathBuf,
     },
     Demo {
+        init_epoch_store: Option<PathBuf>,
         trace: Option<PathBuf>,
         out_obm: Option<PathBuf>,
         out_obp: Option<PathBuf>,
@@ -47,6 +48,7 @@ pub(crate) enum Command {
         statement: PathBuf,
     },
     ConfidentialVerify,
+    LocalWalNotAllowed,
     Unavailable(&'static str),
 }
 
@@ -60,6 +62,7 @@ const PRODUCTION_PROVE_OPTIONS: &[&str] = &[
     "--moe-mode",
     "--backend",
     "--epoch-store",
+    "--allow-local-epoch-wal",
 ];
 
 #[derive(Default)]
@@ -109,7 +112,14 @@ fn options(command: &str, args: impl Iterator<Item = OsString>) -> Result<Option
     let allowed: &[&str] = match command {
         "models" | "compare-flashprove" => &[],
         "inspect" => &["--artifact"],
-        "demo" => &["--trace", "--out-obm", "--out-obp", "--out-statement"],
+        "demo" => &[
+            "--trace",
+            "--out-obm",
+            "--out-obp",
+            "--out-statement",
+            "--init-epoch-store",
+            "--allow-local-epoch-wal",
+        ],
         "prove" => &[
             "--weights",
             "--out",
@@ -190,7 +200,10 @@ fn options(command: &str, args: impl Iterator<Item = OsString>) -> Result<Option
                 .ok_or_else(|| format!("unknown option or unexpected argument to {command}"))?
         };
         let value = match name {
-            "--strict-qrom-128" | "--public-fixture" | "--hardware-promote" => OsString::new(),
+            "--strict-qrom-128"
+            | "--public-fixture"
+            | "--hardware-promote"
+            | "--allow-local-epoch-wal" => OsString::new(),
             _ => args
                 .next()
                 .filter(|value| !value.is_empty() && !value.as_encoded_bytes().starts_with(b"-"))
@@ -220,7 +233,17 @@ fn fixture(options: &Options, implicit_paths: bool) -> Result<Command, String> {
             return Err("output paths must be distinct".into());
         }
     }
+    let init_epoch_store = options.get_path("--init-epoch-store");
+    match (
+        init_epoch_store.is_some(),
+        options.has("--allow-local-epoch-wal"),
+    ) {
+        (true, false) => return Ok(Command::LocalWalNotAllowed),
+        (false, true) => return Err("--allow-local-epoch-wal requires --init-epoch-store".into()),
+        _ => {}
+    }
     Ok(Command::Demo {
+        init_epoch_store,
         trace: options.get_path("--trace"),
         out_obm,
         out_obp,
@@ -243,6 +266,9 @@ fn production_prove(options: &Options) -> Result<Command, String> {
     }
     for name in ["--shards", "--trace", "--statement", "--out"] {
         options.require(name)?;
+    }
+    if options.has("--allow-local-epoch-wal") && !options.has("--epoch-store") {
+        return Err("--allow-local-epoch-wal requires --epoch-store".into());
     }
     options.one_of("--regime", &["m-cached", "m-stream"])?;
     options.one_of("--batch-mode", &["b-sync", "b-async", "sync", "async"])?;
@@ -492,6 +518,7 @@ mod tests {
     #[test]
     fn fixture_preserves_binary_defaults_and_accepts_explicit_outputs() {
         let none = Command::Demo {
+            init_epoch_store: None,
             trace: None,
             out_obm: None,
             out_obp: None,
@@ -502,6 +529,7 @@ mod tests {
         assert_eq!(
             run(Program::Oboro, &["prove"]).unwrap().command,
             Command::Demo {
+                init_epoch_store: None,
                 trace: None,
                 out_obm: Some("model.obm".into()),
                 out_obp: Some("proof.obp".into()),
@@ -509,6 +537,7 @@ mod tests {
             }
         );
         let explicit = Command::Demo {
+            init_epoch_store: None,
             trace: None,
             out_obm: Some("m".into()),
             out_obp: Some("p".into()),

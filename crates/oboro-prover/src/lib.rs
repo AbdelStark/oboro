@@ -50,7 +50,9 @@ mod epoch;
 mod pzk_io;
 mod storage;
 mod zeroize;
-pub use epoch::EpochError;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub use epoch::FsWalEpochStore;
+pub use epoch::{EpochError, EpochLease, EpochStore, EpochStorePolicy};
 pub use pzk_io::PzkIoWitness;
 use zeroize::SecretVec;
 
@@ -560,6 +562,8 @@ pub fn prove_public_fixture_single_pass(
 }
 
 /// Prove a public single-matrix contraction using the storage regime in its certificate.
+/// The caller manages the epoch lifetime. Use [`prove_public_fixture_with_epoch_store`]
+/// for durable single-use reservations across calls.
 /// The first systematic weight scan folds the matrix. After the PCS root and column draws,
 /// M-Cached reads selected host columns and M-Stream makes a second systematic weight scan.
 pub fn prove_public_fixture(
@@ -572,6 +576,46 @@ pub fn prove_public_fixture(
         require_policy3_security(eps_pcs)?;
         Ok(())
     })
+}
+
+/// Reserve a generation-zero epoch, prove the public contraction, and durably record
+/// SHA-512 of the exact proof bytes before returning them. A failed proof, mismatched
+/// reservation, or completion error spends the reserved slot.
+///
+/// Pin one authoritative store to the registered model for its entire lifetime.
+/// Starting a second journal, restoring an earlier snapshot, or using the low-level
+/// unleased prover on the same registration can reuse its masks. A local WAL needs
+/// explicit crash-only consent. The fixture has public inputs and weights.
+pub fn prove_public_fixture_with_epoch_store(
+    model: &CertifiedModelArtifact,
+    stmt: &PublicStatement,
+    witness: &PrivateStepWitness,
+    store: &dyn EpochStore,
+    policy: EpochStorePolicy,
+) -> Result<Vec<u8>, ProverError> {
+    policy.check(store.backend())?;
+    let cert = &model.certificate;
+    if &stmt.model != cert || model.merkle_tree.root() != cert.model_root {
+        return Err(EpochError::InvalidLease.into());
+    }
+    if stmt.epoch_index >= cert.epochs_p {
+        return Err(EpochError::EpochBudgetExhausted {
+            generation: 0,
+            max_epochs_p: cert.epochs_p,
+        }
+        .into());
+    }
+    let lease = store.reserve_expected_epoch(&cert.model_root, cert.epochs_p, stmt.epoch_index)?;
+    if lease.model_root != cert.model_root
+        || lease.generation != 0
+        || lease.max_epochs_p != cert.epochs_p
+        || lease.epoch_index != stmt.epoch_index
+    {
+        return Err(EpochError::InvalidLease.into());
+    }
+    let proof = prove_public_fixture(model, stmt, witness)?;
+    store.commit_epoch_consumed(&lease, &oboro_core::sha512(&proof))?;
+    Ok(proof)
 }
 
 /// Generates a test proof for public weights and activations using reduced query counts.

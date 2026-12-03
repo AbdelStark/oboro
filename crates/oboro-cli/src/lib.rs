@@ -107,6 +107,7 @@ pub fn run_end_to_end_demo(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let report = demo_report(
         None,
+        None,
         out_obm.map(std::path::Path::new),
         out_obp.map(std::path::Path::new),
         None,

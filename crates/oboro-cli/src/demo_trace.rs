@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 pub(super) fn load(
     path: &Path,
-    output_paths: &[Option<PathBuf>; 3],
+    output_paths: &[Option<PathBuf>],
 ) -> Result<ExactRequestTrace, CliFailure> {
     // The operator supplies a local trace path. Use the same handle throughout.
     let path = fs::canonicalize(path).map_err(CliFailure::io)?;

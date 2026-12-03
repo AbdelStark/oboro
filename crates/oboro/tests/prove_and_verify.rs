@@ -590,3 +590,142 @@ fn nc13_reduced_query_fixture_requires_explicit_policy_and_authenticates_the_pro
         Err(VerifyError::Wire(WireError::MissingMandatoryZkTv0Flag))
     );
 }
+
+#[test]
+fn epoch_store_releases_only_a_completed_public_proof() {
+    use oboro::{
+        prove_public_fixture_with_epoch_store, EpochBackend, EpochError, EpochLease, EpochStore,
+        EpochStorePolicy,
+    };
+    use std::sync::{
+        atomic::{AtomicU32, Ordering},
+        Mutex,
+    };
+
+    // The durable backend has separate crash tests. Inject a completion failure
+    // here to check that the SDK cannot return those proof bytes to its caller.
+    #[derive(Default)]
+    struct RecordingStore {
+        next: AtomicU32,
+        published: Mutex<Vec<(u32, [u8; 64])>>,
+    }
+    impl EpochStore for RecordingStore {
+        fn backend(&self) -> EpochBackend {
+            EpochBackend::FsWal
+        }
+        fn reserve_next_epoch(
+            &self,
+            root: &[u8; 64],
+            limit: u32,
+        ) -> Result<EpochLease, EpochError> {
+            self.reserve_expected_epoch(root, limit, self.next.load(Ordering::SeqCst))
+        }
+        fn reserve_expected_epoch(
+            &self,
+            root: &[u8; 64],
+            limit: u32,
+            epoch_index: u32,
+        ) -> Result<EpochLease, EpochError> {
+            if self.next.load(Ordering::SeqCst) >= limit {
+                return Err(EpochError::EpochBudgetExhausted {
+                    generation: 0,
+                    max_epochs_p: limit,
+                });
+            }
+            self.next
+                .compare_exchange(
+                    epoch_index,
+                    epoch_index + 1,
+                    Ordering::SeqCst,
+                    Ordering::SeqCst,
+                )
+                .map_err(|_| EpochError::InvalidLease)?;
+            Ok(EpochLease {
+                model_root: *root,
+                generation: 0,
+                epoch_index,
+                max_epochs_p: limit,
+                attestation_token: [0; 64],
+            })
+        }
+        fn commit_epoch_consumed(
+            &self,
+            lease: &EpochLease,
+            digest: &[u8; 64],
+        ) -> Result<(), EpochError> {
+            if lease.epoch_index == 2 {
+                return Err(EpochError::BackendUnavailable {
+                    backend: "test",
+                    detail: "injected completion failure",
+                });
+            }
+            self.published
+                .lock()
+                .unwrap()
+                .push((lease.epoch_index, *digest));
+            Ok(())
+        }
+    }
+
+    let (model, mut stmt, witness) = fixture(STRICT_QUERIES);
+    let store = RecordingStore::default();
+    let allow = EpochStorePolicy::AllowLocalEpochWal;
+    let prove = |s: &PublicStatement, w: &PrivateStepWitness, policy| {
+        prove_public_fixture_with_epoch_store(&model, s, w, &store, policy)
+    };
+    assert_eq!(
+        prove(&stmt, &witness, EpochStorePolicy::default())
+            .unwrap_err()
+            .code(),
+        ErrorCode::EPCH_006
+    );
+    let mut other = stmt.clone();
+    other.model.model_root[0] ^= 1;
+    assert_eq!(
+        prove(&other, &witness, allow).unwrap_err().code(),
+        ErrorCode::EPCH_005
+    );
+    assert_eq!(store.next.load(Ordering::SeqCst), 0);
+
+    let invalid = PrivateStepWitness {
+        activations_i16: vec![],
+        moe_router: None,
+    };
+    assert_eq!(
+        prove(&stmt, &invalid, allow).unwrap_err().code(),
+        ErrorCode::PRVR_003
+    );
+    assert_eq!(store.next.load(Ordering::SeqCst), 1);
+    // A replay of the failed request cannot consume the next valid reservation.
+    assert_eq!(
+        prove(&stmt, &witness, allow).unwrap_err().code(),
+        ErrorCode::EPCH_005
+    );
+    stmt.epoch_index = 2;
+    assert_eq!(
+        prove(&stmt, &witness, allow).unwrap_err().code(),
+        ErrorCode::EPCH_005
+    );
+    assert_eq!(store.next.load(Ordering::SeqCst), 1);
+    assert!(store.published.lock().unwrap().is_empty());
+
+    stmt.epoch_index = 1;
+    let proof = prove(&stmt, &witness, allow).unwrap();
+    verify_public_fixture_obp_bytes(&stmt, &proof).unwrap();
+    assert_eq!(&*store.published.lock().unwrap(), &[(1, sha512(&proof))]);
+    assert_eq!(
+        prove(&stmt, &witness, allow).unwrap_err().code(),
+        ErrorCode::EPCH_005
+    );
+    stmt.epoch_index = 2;
+    assert_eq!(
+        prove(&stmt, &witness, allow).unwrap_err().code(),
+        ErrorCode::EPCH_004
+    );
+    assert_eq!(
+        prove(&stmt, &witness, allow).unwrap_err().code(),
+        ErrorCode::EPCH_005
+    );
+    assert_eq!(store.next.load(Ordering::SeqCst), 3);
+    assert_eq!(store.published.lock().unwrap().len(), 1);
+}

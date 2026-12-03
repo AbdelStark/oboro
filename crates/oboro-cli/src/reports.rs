@@ -297,12 +297,17 @@ fn demo_greedy_token(weights: &[i8], activations: &[i16]) -> u32 {
 
 pub(crate) fn demo_report(
     trace: Option<&Path>,
+    init_epoch_store: Option<&Path>,
     out_obm: Option<&Path>,
     out_obp: Option<&Path>,
     out_statement: Option<&Path>,
     format: OutputFormat,
 ) -> Result<String, CliFailure> {
-    let paths = output_paths([out_obm, out_obp, out_statement])?;
+    let requested = [out_obm, out_obp, out_statement, init_epoch_store];
+    let paths = output_paths(requested)?;
+    if let Some(wal) = &paths[3] {
+        check_journal_names(wal, &paths[..3])?;
+    }
     let capture = trace
         .map(|path| crate::demo_trace::load(path, &paths))
         .transpose()?;
@@ -339,8 +344,35 @@ pub(crate) fn demo_report(
         world_b_numerator: 347_463,
     };
     let t_prove = Instant::now();
-    let obp_bytes =
-        prove_public_fixture_single_pass(&model, &stmt, &witness).map_err(CliFailure::typed)?;
+    let obp_bytes = if let Some(path) = &paths[3] {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        {
+            let store =
+                oboro::FsWalEpochStore::create(&stmt.model.model_root, path, stmt.model.epochs_p)
+                    .map_err(CliFailure::typed)?;
+            // Fresh differently-spelled paths can resolve to the new WAL on this
+            // filesystem. Detect that identity before reserving an epoch.
+            output_paths(requested)?;
+            oboro::prove_public_fixture_with_epoch_store(
+                &model,
+                &stmt,
+                &witness,
+                &store,
+                oboro::EpochStorePolicy::AllowLocalEpochWal,
+            )
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        {
+            let _ = path;
+            return Err(CliFailure::typed(oboro::EpochError::BackendUnavailable {
+                backend: "FsWal",
+                detail: "file locking is unavailable on this operating system",
+            }));
+        }
+    } else {
+        prove_public_fixture_single_pass(&model, &stmt, &witness)
+    }
+    .map_err(CliFailure::typed)?;
     let prove_us = t_prove.elapsed().as_micros();
     let t_verify = Instant::now();
     let report = verify_public_fixture_obp_bytes(&stmt, &obp_bytes).map_err(CliFailure::typed)?;
@@ -355,17 +387,27 @@ pub(crate) fn demo_report(
         obp_bytes.as_slice(),
         statement_json.as_deref().unwrap_or("").as_bytes(),
     ];
-    publish_outputs(&paths, &contents)?;
+    if init_epoch_store.is_some() {
+        // Keep the journal distinct from every destination through publication.
+        output_paths(requested)?;
+    }
+    let [manifest, proof, statement, _] = paths;
+    publish_outputs(&[manifest, proof, statement], &contents)?;
+    let (wal_json, wal_text) = if init_epoch_store.is_some() {
+        (r#""epoch_store":{"backend":"FsWal","epoch_index":0,"vm_rollback_protected":false},"#, "\nEpoch 0 consumed in the local crash-only WAL. Restoring a VM snapshot can roll it back.")
+    } else {
+        ("", "")
+    };
 
     let result = match format {
         OutputFormat::Json => format!(
             concat!(r#"{{"schema_version":1,"assurance":"public_fixture","verified":true,"manifest_bytes":{},"proof_bytes":{},"#,
                 r#""r_rand":{},"epochs_p":{},"verified_queries":{},"world_b_numerator":{},"modeled_pq_qrom_bits":{},"grind_bits":0,"#,
                 r#""public_io":{{"binding":"P-Pub","output_rule":"GreedyArgmaxLowestIndex","host_selected_token":{},"matrix_proof_binds":"digest"}},"#,
-                r#""transcript_privacy_certified":false,"observed":{{"backend":"CpuReferenceGpuBackend","host_arch":"{}","#,
+                r#"{}"transcript_privacy_certified":false,"observed":{{"backend":"CpuReferenceGpuBackend","host_arch":"{}","#,
                 r#""commit_us":{},"prove_us":{},"verify_us":{}}}}}"#),
             obm_bytes.len(), report.proof_bytes, stmt.model.r_rand, stmt.model.epochs_p, report.verified_queries,
-            stmt.world_b_numerator, report.pq_qrom_bits, output_token, std::env::consts::ARCH, commit_us, prove_us, verify_us
+            stmt.world_b_numerator, report.pq_qrom_bits, output_token, wal_json, std::env::consts::ARCH, commit_us, prove_us, verify_us
         ),
         OutputFormat::Text => format!(
             concat!("Oboro (朧) Public Single-Matrix 12-M31 + Stele-U/PSC Demo\n",
@@ -373,16 +415,18 @@ pub(crate) fn demo_report(
                 "Proof (.obp): {} bytes (magic OBRO, 1.000x single weight scan, single-matrix fixture) in {} us\n",
                 "The host selected token {} by lowest-index greedy argmax. The matrix proof binds the P-Pub digest.\n",
                 "Verified: OK in {} us | {} paired Circle query draws | {:.2}-bit modeled World B bound for the declared numerator (k=0), transcript privacy uncertified\n",
-                "Observed timings: local CPU reference implementation ({})"),
+                "Observed timings: local CPU reference implementation ({}){}"),
             obm_bytes.len(), stmt.model.r_rand, stmt.model.epochs_p, commit_us, report.proof_bytes, prove_us, output_token,
-            verify_us,report.verified_queries,report.pq_qrom_bits,std::env::consts::ARCH
+            verify_us,report.verified_queries,report.pq_qrom_bits,std::env::consts::ARCH,wal_text
         ),
     };
     Ok(result)
 }
 
-fn output_paths(paths: [Option<&Path>; 3]) -> Result<[Option<PathBuf>; 3], CliFailure> {
-    let mut resolved = [None, None, None];
+fn output_paths<const N: usize>(
+    paths: [Option<&Path>; N],
+) -> Result<[Option<PathBuf>; N], CliFailure> {
+    let mut resolved = std::array::from_fn(|_| None);
     #[cfg(unix)]
     let mut inodes = std::collections::HashSet::new();
     for (i, path) in paths.into_iter().enumerate() {
@@ -427,6 +471,31 @@ fn output_paths(paths: [Option<&Path>; 3]) -> Result<[Option<PathBuf>; 3], CliFa
         resolved[i] = Some(dest);
     }
     Ok(resolved)
+}
+
+/// Resolve name equivalence before creating a journal at a previously absent path.
+fn check_journal_names(wal: &Path, artifacts: &[Option<PathBuf>]) -> Result<(), CliFailure> {
+    if artifacts.iter().all(Option::is_none) {
+        return Ok(());
+    }
+    let dir = StagingDirectory::create(wal.parent().expect("resolved journal parent"))
+        .map_err(CliFailure::io)?;
+    let _marker = PendingOutput::stage(wal, &[], &dir)?;
+    for path in artifacts.iter().flatten() {
+        let parent = path.parent().expect("resolved output parent");
+        if dir.has_parent(parent).map_err(CliFailure::io)?
+            && dir
+                .path
+                .join(path.file_name().expect("resolved output name"))
+                .try_exists()
+                .map_err(CliFailure::io)?
+        {
+            return Err(CliFailure::usage(
+                "the epoch journal and artifact outputs must be distinct",
+            ));
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn output_metadata(path: &Path) -> io::Result<Option<fs::Metadata>> {

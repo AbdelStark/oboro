@@ -3,6 +3,7 @@ resolver = "2"
 exclude = ["fuzz", "crates/oboro-bridge-ffi"]
 members = [
     "crates/oboro-zeroize",
+    "crates/oboro-file-lock",
     "crates/oboro-core",
     "crates/oboro-sha512-simd",
     "crates/oboro-pcs",
@@ -24,6 +25,7 @@ repository = "https://github.com/AbdelStark/oboro"
 
 [workspace.dependencies]
 oboro-zeroize = { version = "0.1.0", path = "crates/oboro-zeroize" }
+oboro-file-lock = { version = "0.1.0", path = "crates/oboro-file-lock" }
 oboro-core = { version = "0.1.0", path = "crates/oboro-core" }
 oboro-sha512-simd = { version = "0.1.0", path = "crates/oboro-sha512-simd" }
 oboro-pcs = { version = "0.1.0", path = "crates/oboro-pcs" }

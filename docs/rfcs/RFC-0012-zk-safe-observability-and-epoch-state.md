@@ -166,15 +166,25 @@ pub trait EpochStore: Send + Sync {
 
 **Burn-on-crash invariant**: `reserve_next_epoch` MUST persist and flush the incremented counter to its durability medium **before** `prove_single_pass` reads `model.coeff_rows[epoch_mask_offset..epoch_mask_offset + 12]`. If the prover crashes mid-proof, that `e_epoch` slot is permanently burned and never reissued.
 
+### Implemented crash-only journal for public proving
+
+On Linux and macOS, `FsWalEpochStore::create` exclusively creates one journal for a registered model root, generation zero and a capacity of 1 through 64 epochs. The operator provisions one authoritative file in an existing private directory on a local filesystem that implements descriptor locking and honors file and directory synchronization. Keep that file for the lifetime of the registration. `open` only reopens an existing journal. A second file for the same root starts an independent counter. Loss of the journal requires retiring the registration.
+
+The 204-byte header contains the eight bytes `OBROWAL1`, the complete 64-byte model root, a little-endian 32-bit capacity, a fresh 64-byte journal identifier, and a 64-byte SHA-512 digest. Each 197-byte record contains a one-byte kind, a little-endian 32-bit zero-based epoch, a 64-byte payload, the previous 64-byte digest and the record digest. The hash inputs use the domain strings `OBORO/epoch-wal/header/v1` or `OBORO/epoch-wal/record/v1`, followed by one zero byte and the preceding bytes of the header or record. The first record links to the header digest. Reservation (kind 1) requires a zero payload. Completion (kind 2) contains the SHA-512 digest of the emitted proof. A full generation occupies at most 25,420 bytes.
+
+Each operation locks the journal before replaying its bounded chain. The public prover asks the store to atomically compare the next epoch with the expected public statement and to reserve only on a match. An early or stale statement leaves the next slot available. The store synchronizes a reservation before releasing its lease. Abandoning a reserved slot consumes it. Completion can arrive out of reservation order. A client can retry a confirmed completion with the same digest, including after a lost response. A conflicting completion fails. A write or synchronization error invalidates the live handle. Halt all users of the journal after any storage writeback failure, quarantine the medium, and re-register with fresh masks. A later successful sync can miss an earlier device error. Partial records or a broken chain fail closed. Keep a suspect journal for investigation rather than truncating or recreating it.
+
+The store guards process crashes under the trusted-local-storage assumption. Restoring a valid older prefix, replacing the whole operator state or cloning a running prover with an outstanding lease requires other controls. Disk rollback detection on a fresh process requires an independently retained monotonic authority. Live snapshot resistance also requires a way to fence execution that resumes after reservation. A digest supplied for a proposed rotation cannot by itself authorize a new generation.
+
 ### 4. Concrete Backends and Explicit `RISK-6` Trust-Boundary Matrix
 
-`oboro-prover` ships three `EpochStore` configurations with explicitly declared guarantees:
+The target architecture specifies three `EpochStore` configurations. The reference implementation ships the generation-zero crash-only journal. Hardware and quorum receipts, live-snapshot fencing and authenticated rotation remain open.
 
-| Backend | Persistence Mechanism | Survives Process Crash / Power Loss | Survives VM Snapshot Rollback (`RISK-6`) | Permitted Deployment Mode |
+| Backend | Persistence Mechanism | Survives Process Crash / Power Loss | Detects disk rollback on fresh process start (`RISK-6`) | Permitted Deployment Mode |
 | :--- | :--- | :--- | :--- | :--- |
 | `FsWalEpochStore` | Exclusive `flock` + append-only `SHA-512` hash-chained WAL + `fsync` on file and parent directory | **Yes** (burn-on-crash) | **No** (disk image can be reverted by hypervisor) | Development, open-weight `MoE-Active-Touch`, or bare-metal non-snapshotted hosts with explicit `--allow-local-epoch-wal` |
-| `TpmNvEpochStore` | Hardware TPM 2.0 `NV_Increment` monotonic index (`TPM2_NT_COUNTER`) + local WAL mirror | **Yes** | **Yes** (hardware counter refuses decrement even if VM/disk rolls back) | Production single-host closed-weight `TV = 0` serving |
-| `ExternalLogEpochStore` | Quorum (`>= 2f + 1` Raft/Trillian-style) signed append-only remote monotonicity service + local WAL cache | **Yes** | **Yes** (remote witness quorum rejects stale epoch requests) | Production multi-node cloud/Kubernetes closed-weight `TV = 0` serving |
+| `TpmNvEpochStore` | Hardware TPM 2.0 `NV_Increment` monotonic index (`TPM2_NT_COUNTER`) + local WAL mirror | **Yes** | **Yes** (fresh process compares its journal with an independently retained counter) | Production single-host closed-weight `TV = 0` serving |
+| `ExternalLogEpochStore` | Quorum (`>= 2f + 1` Raft/Trillian-style) signed append-only remote monotonicity service + local WAL cache | **Yes** | **Yes** (fresh process obtains a consistent quorum receipt outside the rollback boundary) | Production multi-node cloud/Kubernetes closed-weight `TV = 0` serving |
 
 When `RegimeFlags::ZK_TV0` is set on closed-weight production proving (`oboro prove`), `FsWalEpochStore` is rejected by default unless the operator passes `--allow-local-epoch-wal`, logging an explicit `AuditEvent` warning that VM rollback protection is disabled.
 
