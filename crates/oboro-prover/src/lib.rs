@@ -26,8 +26,10 @@ use oboro_pcs::circle::CircleFftPlan;
 use oboro_pcs::udr::require_policy3_security;
 use oboro_pcs::wire::{
     begin_single_matrix_transcript, build_eq_table, eval_boolean_mle_ext12,
-    eval_packed_stele_u_psc, hash_u1_rows, squeeze_digit_beta, supports_single_matrix_mode,
-    ObmCertificate, ObpProof, OpenedColumnPair, PublicStatement, MODEL_MERKLE_SOURCE_ID,
+    eval_packed_stele_u_psc, hash_u1_rows, single_matrix_cap_depth, squeeze_digit_beta,
+    supports_single_matrix_mode, PublicMatrixAnchor, Q44DeduplicatedProof,
+    SingleMatrixCertificate as ObmCertificate, SingleMatrixProof as ObpProof,
+    SingleMatrixStatement as PublicStatement, VerifyError, MODEL_MERKLE_SOURCE_ID,
 };
 use oboro_pcs::{
     combine_coupled_u1_row, validate_circle_randomizer_tail, CircleError, MaskLedger,
@@ -38,6 +40,7 @@ use oboro_pcs::{
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum ProverError {
+    Artifact(VerifyError),
     /// Confidential proving requires an admitted single-matrix privacy profile.
     ConfidentialProfileUnavailable,
     EntropyFailure(EntropyError),
@@ -59,6 +62,7 @@ pub enum ProverError {
 impl fmt::Display for ProverError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Artifact(e) => write!(f, "invalid proof artifact: {e}"),
             Self::ConfidentialProfileUnavailable => f.write_str(
                 "confidential single-matrix proving requires an admitted privacy profile",
             ),
@@ -81,6 +85,7 @@ impl fmt::Display for ProverError {
 impl std::error::Error for ProverError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         Some(match self {
+            Self::Artifact(e) => e,
             Self::EntropyFailure(e) => e,
             Self::Transcript(e) => e,
             Self::Udr(e) => e,
@@ -101,6 +106,7 @@ impl OboroErrorCode for ProverError {
     fn code(&self) -> ErrorCode {
         match self {
             Self::ConfidentialProfileUnavailable => ErrorCode::VRFY_013,
+            Self::Artifact(e) => e.code(),
             Self::EntropyFailure(e) => e.code(),
             Self::Transcript(e) => e.code(),
             Self::Udr(e) => e.code(),
@@ -114,6 +120,12 @@ impl OboroErrorCode for ProverError {
             Self::Epoch(e) => e.code(),
             Self::InvalidGeometry { .. } => ErrorCode::PRVR_003,
         }
+    }
+}
+
+impl From<VerifyError> for ProverError {
+    fn from(error: VerifyError) -> Self {
+        Self::Artifact(error)
     }
 }
 
@@ -340,7 +352,7 @@ pub fn commit_model_cached(
             reason: "weights_s8 length != rows_j * cols_k",
         });
     }
-    checked_obp_payload_len(rows_j, cols_k, log_cols_c, blowup_bits, epochs_p, q_open)?;
+    checked_obp_payload_bound(rows_j, cols_k, log_cols_c, blowup_bits, epochs_p, q_open)?;
     validate_circle_randomizer_tail(cols_k, r_rand, log_cols_c)?;
 
     let c_len = 1usize << log_cols_c;
@@ -462,7 +474,7 @@ fn prove_with_opening_budget(
     let log_j = rows_j.trailing_zeros() as usize;
     let log_k = cols_k.trailing_zeros() as usize;
     let log_cols_c = u32::from(model.certificate.log_cols_c);
-    let exact_payload_len = checked_obp_payload_len(
+    checked_obp_payload_bound(
         rows_j,
         cols_k,
         log_cols_c,
@@ -494,6 +506,7 @@ fn prove_with_opening_budget(
         });
     }
     validate_circle_randomizer_tail(cols_k, r_rand, log_cols_c)?;
+    let anchor = PublicMatrixAnchor::from_statement(stmt)?;
     let epoch_mask_rows = model.checked_online_epoch_rows(stmt.epoch_index, c_len, log_domain)?;
 
     // 1. Decompose activations into narrow integer-pinned digits & quotients (`R1` `+p` guard).
@@ -565,13 +578,10 @@ fn prove_with_opening_budget(
     )?;
     let wit_root = committed_witness.root();
 
-    let real_header = ObroHeader::new(
-        stmt.model.profile,
-        stmt.model.flags,
-        exact_payload_len as u64,
-    );
-
-    let mut tr = begin_single_matrix_transcript(&real_header, stmt, &wit_root)?;
+    // The public matrix transcript binds a normalized length before any query is known.
+    // The wire encoder writes the exact payload length once the compact openings exist.
+    let header = ObroHeader::new(stmt.model.profile, stmt.model.flags, 0);
+    let mut tr = begin_single_matrix_transcript(&header, &anchor, &wit_root)?;
 
     let mut r_j = Vec::with_capacity(log_j);
     for bit in 0..log_j {
@@ -736,29 +746,24 @@ fn prove_with_opening_budget(
         model.certificate.q_open as usize,
     )?;
 
-    let mut openings = Vec::with_capacity(query_indices.len());
-    for q_idx in query_indices {
-        // Check the queried column only. The cached codeword can be much larger
-        // than the opened data, and the domain length was checked up front.
-        let model_column = &model.codeword_columns[q_idx];
-        if model_column.len() != model.coeff_rows.len() {
-            return Err(ProverError::InvalidGeometry {
+    let cap_depth = single_matrix_cap_depth(log_domain as u8);
+    let model_opening = model
+        .merkle_tree
+        .open_q44(cap_depth, &query_indices, &model.codeword_columns)
+        .map_err(|error| match error {
+            MerkleError::InvalidActiveRowCount { .. } => ProverError::InvalidGeometry {
                 reason: "opened model column height differs from certificate",
-            });
-        }
-        let model_path = model.merkle_tree.open(q_idx).map_err(ProverError::Merkle)?;
-        let (witness_column, witness_path) = committed_witness.open(q_idx)?;
-        openings.push(OpenedColumnPair {
-            query_index: q_idx,
-            model_column: model_column.clone(),
-            model_path,
-            witness_column,
-            witness_path,
-        });
-    }
+            },
+            other => ProverError::Merkle(other),
+        })?;
+    let witness_opening = committed_witness.open_q44(cap_depth, &query_indices)?;
+    let openings = Q44DeduplicatedProof {
+        segments: vec![model_opening, witness_opening],
+    };
 
     let proof = ObpProof {
-        header: real_header,
+        header,
+        anchor,
         wit_root,
         digit_claims,
         sumcheck_rounds,
@@ -771,9 +776,7 @@ fn prove_with_opening_budget(
         openings,
     };
 
-    let bytes = proof.to_obp_bytes();
-    debug_assert_eq!(bytes.len(), 16 + exact_payload_len);
-    Ok(bytes)
+    Ok(proof.to_obp_bytes()?)
 }
 
 fn eval_poly(coeffs: &[Ext12M31], x: Ext12M31) -> Ext12M31 {
@@ -877,19 +880,19 @@ fn encode_rows_to_columns(
     Ok(columns)
 }
 
-/// Check the exact encoded size before constructing either commitment or scanning weights.
-fn checked_obp_payload_len(
+/// Check the maximum encoded size before constructing either commitment or scanning weights.
+fn checked_obp_payload_bound(
     rows_j: usize,
     cols_k: usize,
     log_cols_c: u32,
     blowup_bits: u32,
     epochs_p: usize,
     q_open: usize,
-) -> Result<usize, ProverError> {
+) -> Result<(), ProverError> {
     if q_open == 0 {
         return Err(UdrError::ZeroOpeningQueries.into());
     }
-    let bytes = oboro_pcs::wire::checked_obp_payload_len(
+    oboro_pcs::wire::checked_obp_payload_bound(
         rows_j,
         cols_k,
         log_cols_c,
@@ -899,7 +902,7 @@ fn checked_obp_payload_len(
     )
     .map_err(|reason| ProverError::InvalidGeometry { reason })?;
     SteleUMask::<Ext12M31>::validate_packing(log_cols_c + blowup_bits)?;
-    Ok(bytes)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1022,7 +1025,13 @@ mod tests {
                 1,
                 "model column exceeds wire row limit",
             ),
-            (5, 2, 100, MAX_OPENINGS, "proof exceeds artifact byte limit"),
+            (
+                5,
+                2,
+                5453,
+                MAX_OPENINGS,
+                "proof exceeds artifact byte limit",
+            ),
             (
                 u32::from(MAX_U1_LOG_COLS) + 1,
                 2,

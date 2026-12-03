@@ -300,7 +300,7 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
     )
     .unwrap();
 
-    let cert = ObmCertificate::from_obm_bytes(&model.certificate.to_obm_bytes()).unwrap();
+    let cert = ObmCertificate::from_obm_bytes(&model.certificate.to_obm_bytes().unwrap()).unwrap();
     let stmt = PublicStatement {
         model: cert,
         epoch_index: 0,
@@ -347,7 +347,8 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
         relabeled[6] = bits;
         assert!(matches!(
             verify_public_fixture_obp_bytes(&unsupported, &relabeled),
-            Err(VerifyError::MalformedPayload { .. })
+            Err(VerifyError::MalformedPayload { .. }
+                | VerifyError::Wire(WireError::InvalidRegimeCombination { .. }))
         ));
     }
     let mut routed = witness.clone();
@@ -358,14 +359,10 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
     });
     assert!(prove_public_fixture_single_pass(&model, &stmt, &routed).is_err());
 
-    // Keep the weak statement and opening count mutually consistent. The verifier
-    // must reject on its numerical soundness budget before replaying the transcript.
+    // A weak externally supplied query budget must fail before transcript replay.
     let mut weak_stmt = stmt.clone();
     weak_stmt.model.q_open = 6;
-    let mut weak_proof = ObpProof::from_obp_bytes(&proof, true).unwrap();
-    weak_proof.openings.truncate(6);
-    let weak_error =
-        verify_public_fixture_obp_bytes(&weak_stmt, &weak_proof.to_obp_bytes()).unwrap_err();
+    let weak_error = verify_public_fixture_obp_bytes(&weak_stmt, &proof).unwrap_err();
     assert_eq!(weak_error.code(), ErrorCode::TRAN_004);
     assert!(matches!(
         weak_error,
@@ -387,8 +384,8 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
     assert!(verify_public_fixture_obp_bytes(&stmt, &zero_proof_bytes).is_ok());
 
     // Tampering .obm / statement to q_open = 0 must be rejected immediately (R-2 guard).
-    let mut obm_zero_q = model.certificate.to_obm_bytes();
-    obm_zero_q[16 + 18..16 + 22].copy_from_slice(&0u32.to_le_bytes());
+    let mut obm_zero_q = model.certificate.to_obm_bytes().unwrap();
+    obm_zero_q[82..86].copy_from_slice(&0u32.to_le_bytes());
     assert_eq!(
         ObmCertificate::from_obm_bytes(&obm_zero_q),
         Err(VerifyError::Udr(UdrError::ZeroOpeningQueries))
@@ -418,22 +415,24 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
         Err(VerifyError::Wire(WireError::MissingMandatoryZkTv0Flag))
     );
 
-    // 3. Flip one bit of the first sumcheck g(0) after the root, two claims and round count.
-    // Keep its limb canonical so the sumcheck equation detects the change for every proof.
-    let mut bad_body = proof.clone();
-    let first_g0 = oboro::core::WIRE_HEADER_LEN + 64 + 2 * 48 + 4;
-    bad_body[first_g0] ^= if bad_body[first_g0] == 0xfe { 2 } else { 1 };
+    // Change the first sumcheck evaluation while retaining canonical section framing.
+    let mut bad = ObpProof::from_obp_bytes(&proof, true).unwrap();
+    bad.sumcheck_rounds[0][0] += Ext12M31::ONE;
     assert!(matches!(
-        verify_public_fixture_obp_bytes(&stmt, &bad_body),
+        verify_public_fixture_obp_bytes(&stmt, &bad.to_obp_bytes().unwrap()),
         Err(VerifyError::SumcheckRoundConsistencyFailed { .. })
     ));
 
-    // 4. Flip a bit inside a Merkle sibling near the end of the proof -> fails Merkle root check!
-    let mut bad_merkle = proof;
-    let last = bad_merkle.len() - 5;
-    bad_merkle[last] ^= 0x01;
+    // Small fully sampled trees can have no siblings. Their salts are still authenticated.
+    let mut bad = ObpProof::from_obp_bytes(&proof, true).unwrap();
+    let bundle = &mut bad.openings.segments[0];
+    if let Some(sibling) = bundle.dedup_siblings.first_mut() {
+        sibling[0] ^= 1;
+    } else {
+        bundle.leaf_salts[0][0] ^= 1;
+    }
     assert!(matches!(
-        verify_public_fixture_obp_bytes(&stmt, &bad_merkle),
+        verify_public_fixture_obp_bytes(&stmt, &bad.to_obp_bytes().unwrap()),
         Err(VerifyError::Merkle(_))
     ));
 }
@@ -606,4 +605,54 @@ fn nc9_q44_rejects_noncanonical_frontier_siblings_salts_and_source_geometry() {
         column.push(M31::ZERO);
     }
     assert!(verify(&bad, 7, bad.active_rows).is_err());
+}
+
+#[test]
+fn sectioned_transcript_binds_the_relation_and_anchor_with_normalized_length() {
+    use oboro::pcs::wire::{
+        begin_single_matrix_transcript, proof::begin_sectioned_proof_transcript, PublicMatrixAnchor,
+    };
+
+    let header = ObroHeader::new(
+        ArithmeticProfile::ExactCqis12M31WorldB,
+        RegimeFlags::default_zk_cached(),
+        4000,
+    );
+    let anchor = PublicMatrixAnchor {
+        model_manifest_digest: [1; 64],
+        epoch: 2,
+        world_b_numerator: 301,
+        public_io_digest: [4; 64],
+    };
+    let challenge = |header: &ObroHeader, anchor: &PublicMatrixAnchor| {
+        begin_single_matrix_transcript(header, anchor, &[5; 64])
+            .unwrap()
+            .squeeze_ext12(oboro::ChallengePhase::Sumcheck, b"r")
+            .unwrap()
+    };
+    let expected = challenge(&header, &anchor);
+    let mut different_length = header;
+    different_length.payload_len += 128;
+    assert_eq!(challenge(&different_length, &anchor), expected);
+    for set in [
+        (|a: &mut PublicMatrixAnchor| a.epoch += 1) as fn(&mut PublicMatrixAnchor),
+        |a| a.world_b_numerator += 1,
+        |a| a.model_manifest_digest[0] ^= 1,
+        |a| a.public_io_digest[0] ^= 1,
+    ] {
+        let mut other = anchor.clone();
+        set(&mut other);
+        assert_ne!(challenge(&header, &other), expected);
+    }
+    let mut other = begin_sectioned_proof_transcript(&header, b"different-relation").unwrap();
+    other
+        .absorb_bytes(b"section0.public_matrix", &anchor.encode())
+        .unwrap();
+    other.absorb_phase1_root(b"wit_root", &[5; 64]).unwrap();
+    assert_ne!(
+        other
+            .squeeze_ext12(oboro::ChallengePhase::Sumcheck, b"r")
+            .unwrap(),
+        expected
+    );
 }

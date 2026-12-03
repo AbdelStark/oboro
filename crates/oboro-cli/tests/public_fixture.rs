@@ -78,7 +78,8 @@ fn both_verifiers_require_explicit_public_fixture_verification() {
     // verifiers must still authenticate the proof against the supplied model.
     let model_path = dir.0.join("model.obm");
     let mut certificate = fs::read(&model_path).unwrap();
-    *certificate.last_mut().unwrap() ^= 1;
+    // RFC-0001 reference manifest, Section 1 source root.
+    certificate[182] ^= 1;
     fs::write(model_path, certificate).unwrap();
     for verifier in verifiers {
         assert!(!verify(verifier, &["--public-fixture"]).status.success());

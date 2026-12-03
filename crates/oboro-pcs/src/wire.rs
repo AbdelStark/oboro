@@ -1,25 +1,35 @@
-//! Shared containers, codecs, and polynomial evaluations for the single-matrix proof.
+//! Canonical RFC-0001 containers and the public single-matrix reference relation.
+
+mod anchor;
+pub mod manifest;
+mod reference_proof;
+pub use anchor::{ProofStatement, PublicMatrixAnchor};
+pub mod openings;
+mod reference_manifest;
+pub use openings::Q44DeduplicatedProof;
+pub mod proof;
+pub use manifest::{ObmCertificate, ObmDecodeMode};
+pub use oboro_core::wire::PublicStatement;
+pub use proof::ObpProof;
+pub mod sections;
 
 mod error;
 pub use error::VerifyError;
 
 mod single_matrix;
 pub use single_matrix::{
-    begin_single_matrix_transcript, checked_obp_payload_len, squeeze_digit_beta,
-    supports_single_matrix_mode,
+    begin_single_matrix_transcript, checked_obp_payload_bound, single_matrix_cap_depth,
+    squeeze_digit_beta, supports_single_matrix_mode,
 };
 
 use crate::{
     eval_circle_coeff_row, validate_circle_randomizer_tail, CirclePoint, MerkleAuthPath512,
-    UdrError, LEAF_SALT_BYTES,
+    UdrError,
 };
-use oboro_core::wire::{WireCursor, WireLimits};
-use oboro_core::{
-    ArithmeticProfile, Ext12M31, ObrmHeader, ObroHeader, RegimeFlags, WireError, M31,
-};
+use oboro_core::{ArithmeticProfile, Ext12M31, ObroHeader, RegimeFlags, M31};
 
 /// Statement carrying the certified single-matrix model geometry.
-pub type PublicStatement = oboro_core::wire::SingleMatrixStatement<ObmCertificate>;
+pub type SingleMatrixStatement = oboro_core::wire::SingleMatrixStatement<SingleMatrixCertificate>;
 
 // Single-matrix proof limits from docs/spec/10-data-model.md §6.
 pub const MAX_OPENINGS: usize = 8_192;
@@ -40,7 +50,7 @@ pub const WITNESS_COMMITTED_ROWS: usize = 50;
 
 /// Public model commitment certificate serialized inside `.obm` (`OBRM`).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ObmCertificate {
+pub struct SingleMatrixCertificate {
     pub profile: ArithmeticProfile,
     pub flags: RegimeFlags,
     pub rows_j: u32,
@@ -53,67 +63,21 @@ pub struct ObmCertificate {
     pub model_root: [u8; 64],
 }
 
-impl ObmCertificate {
-    pub const PAYLOAD_BYTES: usize = 4 + 4 + 1 + 1 + 4 + 4 + 4 + 64; // 86 bytes
-
-    pub fn to_obm_bytes(&self) -> Vec<u8> {
-        let mut payload = Vec::with_capacity(Self::PAYLOAD_BYTES);
-        payload.extend_from_slice(&self.rows_j.to_le_bytes());
-        payload.extend_from_slice(&self.cols_k.to_le_bytes());
-        payload.push(self.log_cols_c);
-        payload.push(self.blowup_bits);
-        payload.extend_from_slice(&self.r_rand.to_le_bytes());
-        payload.extend_from_slice(&self.epochs_p.to_le_bytes());
-        payload.extend_from_slice(&self.q_open.to_le_bytes());
-        payload.extend_from_slice(&self.model_root);
-
-        let hdr = ObrmHeader::new(self.profile, self.flags, payload.len() as u64);
-        let mut out = Vec::with_capacity(16 + payload.len());
-        out.extend_from_slice(&hdr.encode());
-        out.extend_from_slice(&payload);
-        out
-    }
-
-    pub fn from_obm_bytes(bytes: &[u8]) -> Result<Self, VerifyError> {
-        let (hdr, body) = ObrmHeader::decode_prefix(bytes)?;
-        if body.len() != Self::PAYLOAD_BYTES {
-            return Err(VerifyError::MalformedPayload {
-                reason: "invalid .obm payload length",
-            });
-        }
-        let mut cur = WireCursor::new(body);
-        let rows_j = cur.read_u32()?;
-        let cols_k = cur.read_u32()?;
-        let log_cols_c = cur.read_u8()?;
-        let blowup_bits = cur.read_u8()?;
-        let r_rand = cur.read_u32()?;
-        let epochs_p = cur.read_u32()?;
-        let q_open = cur.read_u32()?;
-        let model_root = cur.read_digest512()?;
-        let cert = Self {
-            profile: hdr.profile,
-            flags: hdr.flags,
-            rows_j,
-            cols_k,
-            log_cols_c,
-            blowup_bits,
-            r_rand,
-            epochs_p,
-            q_open,
-            model_root,
-        };
-        cert.validate_geometry()?;
-        Ok(cert)
-    }
-
+impl SingleMatrixCertificate {
     /// Check all dimensions required to commit and open one matrix proof.
     pub fn validate_geometry(&self) -> Result<(), VerifyError> {
+        self.validated_payload_bound().map(|_| ())
+    }
+
+    /// Validate the geometry and return the largest compact proof payload any draw can produce.
+    /// The fixed outer wire header is excluded.
+    pub fn validated_payload_bound(&self) -> Result<usize, VerifyError> {
         if self.q_open == 0 {
             return Err(UdrError::ZeroOpeningQueries.into());
         }
         let log_cols = u32::from(self.log_cols_c);
         let blowup = u32::from(self.blowup_bits);
-        checked_obp_payload_len(
+        let bound = checked_obp_payload_bound(
             self.rows_j as usize,
             self.cols_k as usize,
             log_cols,
@@ -124,7 +88,7 @@ impl ObmCertificate {
         .map_err(|reason| VerifyError::MalformedPayload { reason })?;
         crate::SteleUMask::<Ext12M31>::validate_packing(log_cols + blowup)?;
         validate_circle_randomizer_tail(self.cols_k as usize, self.r_rand as usize, log_cols)?;
-        Ok(())
+        Ok(bound)
     }
 
     /// Numerical union bound using uncertified model and witness geometries.
@@ -167,10 +131,11 @@ pub struct OpenedColumnPair {
     pub witness_path: MerkleAuthPath512,
 }
 
-/// Complete structured Oboro proof payload serialized after the 16-byte `OBRO` header.
+/// The public single-matrix projection of the six-section `OBRO` container.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ObpProof {
+pub struct SingleMatrixProof {
     pub header: ObroHeader,
+    pub anchor: PublicMatrixAnchor,
     pub wit_root: [u8; 64],
     pub digit_claims: [Ext12M31; 2],
     /// Degree-2 round polynomials `[g_l(0), g_l(1), g_l(2)]` for `l in 0..log_k`.
@@ -186,99 +151,7 @@ pub struct ObpProof {
     pub u1_d1: Vec<Ext12M31>,
     pub u1_model: Vec<Ext12M31>,
     pub u1_u: Vec<Ext12M31>,
-    pub openings: Vec<OpenedColumnPair>,
-}
-impl ObpProof {
-    pub fn to_obp_bytes(&self) -> Vec<u8> {
-        let mut body = Vec::new();
-        body.extend_from_slice(&self.wit_root);
-        for c in &self.digit_claims {
-            body.extend_from_slice(&c.to_le_bytes());
-        }
-        body.extend_from_slice(&(self.sumcheck_rounds.len() as u32).to_le_bytes());
-        for round in &self.sumcheck_rounds {
-            for eval in round {
-                body.extend_from_slice(&eval.to_le_bytes());
-            }
-        }
-        for eval in &self.psc_y_poly {
-            body.extend_from_slice(&eval.to_le_bytes());
-        }
-        body.extend_from_slice(&self.delta_ood.to_le_bytes());
-
-        write_ext12_vec(&mut body, &self.u1_d0);
-        write_ext12_vec(&mut body, &self.u1_d1);
-        write_ext12_vec(&mut body, &self.u1_model);
-        write_ext12_vec(&mut body, &self.u1_u);
-
-        body.extend_from_slice(&(self.openings.len() as u32).to_le_bytes());
-        for op in &self.openings {
-            body.extend_from_slice(&(op.query_index as u32).to_le_bytes());
-            write_m31_vec(&mut body, &op.model_column);
-            write_auth_path(&mut body, &op.model_path);
-            write_m31_vec(&mut body, &op.witness_column);
-            write_auth_path(&mut body, &op.witness_path);
-        }
-
-        let hdr = ObroHeader::new(self.header.profile, self.header.flags, body.len() as u64);
-        let mut wire = Vec::with_capacity(16 + body.len());
-        wire.extend_from_slice(&hdr.encode());
-        wire.extend_from_slice(&body);
-        wire
-    }
-
-    pub fn from_obp_bytes(bytes: &[u8], require_zk_tv0: bool) -> Result<Self, VerifyError> {
-        let (header, body) = ObroHeader::decode_prefix(bytes, require_zk_tv0)?;
-        let limits = WireLimits::default();
-        let mut cur = WireCursor::new(body);
-        let wit_root = cur.read_digest512()?;
-        let digit_claims = [cur.read_ext12()?, cur.read_ext12()?];
-        let sumcheck_rounds =
-            cur.read_vec_bounded(usize::from(limits.max_sumcheck_rounds), 3 * 48, |cur| {
-                Ok([cur.read_ext12()?, cur.read_ext12()?, cur.read_ext12()?])
-            })?;
-        let psc_y_poly = [cur.read_ext12()?, cur.read_ext12()?, cur.read_ext12()?];
-        let delta_ood = cur.read_ext12()?;
-        let mut read_u1 = || cur.read_vec_bounded(1 << MAX_U1_LOG_COLS, 48, WireCursor::read_ext12);
-        let u1_d0 = read_u1()?;
-        let u1_d1 = read_u1()?;
-        let u1_model = read_u1()?;
-        let u1_u = read_u1()?;
-
-        // Each opening contains an index, two column lengths, two salts and two path lengths.
-        let min_opening_bytes = 5 * 4 + 2 * LEAF_SALT_BYTES;
-        let openings = cur.read_vec_bounded(MAX_OPENINGS, min_opening_bytes, |cur| {
-            let query_index = cur.read_u32()? as usize;
-            let model_column =
-                cur.read_vec_bounded(limits.max_active_rows as usize, 4, WireCursor::read_m31)?;
-            let model_path = read_auth_path(cur, query_index)?;
-            let witness_column =
-                cur.read_vec_bounded(limits.max_active_rows as usize, 4, WireCursor::read_m31)?;
-            let witness_path = read_auth_path(cur, query_index)?;
-            Ok(OpenedColumnPair {
-                query_index,
-                model_column,
-                model_path,
-                witness_column,
-                witness_path,
-            })
-        })?;
-        cur.ensure_empty(None)?;
-
-        Ok(Self {
-            header,
-            wit_root,
-            digit_claims,
-            sumcheck_rounds,
-            psc_y_poly,
-            delta_ood,
-            u1_d0,
-            u1_d1,
-            u1_model,
-            u1_u,
-            openings,
-        })
-    }
+    pub openings: Q44DeduplicatedProof,
 }
 
 /// Evaluates a degree-2 polynomial given `[g(0), g(1), g(2)]` at `x in Ext12M31`:
@@ -400,48 +273,13 @@ pub fn hash_u1_rows(
     h.finalize()
 }
 
-fn write_ext12_vec(out: &mut Vec<u8>, v: &[Ext12M31]) {
-    out.extend_from_slice(&(v.len() as u32).to_le_bytes());
-    for &x in v {
-        out.extend_from_slice(&x.to_le_bytes());
-    }
-}
-
-fn write_m31_vec(out: &mut Vec<u8>, v: &[M31]) {
-    out.extend_from_slice(&(v.len() as u32).to_le_bytes());
-    for &x in v {
-        out.extend_from_slice(&x.value().to_le_bytes());
-    }
-}
-
-fn write_auth_path(out: &mut Vec<u8>, path: &MerkleAuthPath512) {
-    out.extend_from_slice(&path.salt);
-    out.extend_from_slice(&(path.siblings.len() as u32).to_le_bytes());
-    for sib in &path.siblings {
-        out.extend_from_slice(sib);
-    }
-}
-
-fn read_auth_path(
-    cur: &mut WireCursor<'_>,
-    leaf_index: usize,
-) -> Result<MerkleAuthPath512, WireError> {
-    let salt = cur.read_digest512()?;
-    let siblings = cur.read_vec_bounded(32, 64, WireCursor::read_digest512)?;
-    Ok(MerkleAuthPath512 {
-        leaf_index,
-        salt,
-        siblings,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn certificate_budget_uses_its_own_geometry_and_wide_row_count() {
-        let mut cert = ObmCertificate {
+        let mut cert = SingleMatrixCertificate {
             profile: ArithmeticProfile::ExactCqis12M31WorldB,
             flags: RegimeFlags::default_zk_cached(),
             rows_j: 8,
@@ -461,25 +299,5 @@ mod tests {
         cert.epochs_p = u32::MAX;
         cert.rows_j = u32::MAX;
         assert_eq!(cert.total_model_rows(), 55_834_574_847);
-    }
-
-    #[test]
-    fn opening_count_requires_space_for_both_salted_paths() {
-        // Root, six extension elements, and the five empty round/row vectors.
-        let mut payload = vec![0; 64 + 6 * 48 + 5 * 4];
-        payload.extend_from_slice(&1u32.to_le_bytes());
-        let header = ObroHeader::new(
-            ArithmeticProfile::ExactCqis12M31WorldB,
-            RegimeFlags::default_zk_cached(),
-            payload.len() as u64,
-        );
-        let bytes = [header.encode().as_slice(), &payload].concat();
-        assert_eq!(
-            ObpProof::from_obp_bytes(&bytes, true),
-            Err(VerifyError::Wire(WireError::UnexpectedEof {
-                needed: 148,
-                remaining: 0,
-            }))
-        );
     }
 }

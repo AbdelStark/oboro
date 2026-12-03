@@ -144,7 +144,7 @@ pub fn run_end_to_end_demo(
     )?;
     let commit_us = t_commit.elapsed().as_micros();
 
-    let obm_bytes = model.certificate.to_obm_bytes();
+    let obm_bytes = model.certificate.to_obm_bytes()?;
     if let Some(path) = out_obm {
         std::fs::write(path, &obm_bytes)?;
     }

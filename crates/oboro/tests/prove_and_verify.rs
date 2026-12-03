@@ -32,7 +32,7 @@ fn fixture(q_open: usize) -> (CertifiedModelArtifact, PublicStatement, PrivateSt
     )
     .unwrap();
 
-    let obm_bytes = model.certificate.to_obm_bytes();
+    let obm_bytes = model.certificate.to_obm_bytes().unwrap();
     let parsed_cert = ObmCertificate::from_obm_bytes(&obm_bytes).unwrap();
     assert_eq!(parsed_cert, model.certificate);
 
@@ -104,10 +104,7 @@ fn registration_and_certificate_decode_share_the_single_matrix_geometry() {
             ..stmt.clone()
         };
         let expected = VerifyError::MalformedPayload { reason };
-        assert_eq!(
-            ObmCertificate::from_obm_bytes(&cert.to_obm_bytes()),
-            Err(expected.clone())
-        );
+        assert_eq!(cert.to_obm_bytes(), Err(expected.clone()));
         assert_eq!(
             verify_public_fixture_obp_bytes(&invalid_stmt, &[]),
             Err(expected)
@@ -236,7 +233,8 @@ fn unequal_single_matrix_dimensions_and_odd_tails_round_trip() {
         )
         .unwrap();
         let stmt = PublicStatement {
-            model: ObmCertificate::from_obm_bytes(&model.certificate.to_obm_bytes()).unwrap(),
+            model: ObmCertificate::from_obm_bytes(&model.certificate.to_obm_bytes().unwrap())
+                .unwrap(),
             epoch_index: epochs as u32 - 1,
             public_io_digest: [0; 64],
             world_b_numerator: 347_463,
@@ -333,7 +331,7 @@ fn end_to_end_single_pass_obm_obp_prove_and_verify() {
     let mut exact_caps = public_fixture;
     exact_caps.min_pq_qrom_bits = 128.5;
     exact_caps.max_obp_bytes = obp_bytes.len();
-    exact_caps.max_obm_bytes = model.certificate.to_obm_bytes().len();
+    exact_caps.max_obm_bytes = model.certificate.to_obm_bytes().unwrap().len();
     assert_eq!(
         verify_obp_bytes_with_policy(&stmt, &obp_bytes, &exact_caps).unwrap(),
         report
@@ -448,7 +446,7 @@ fn reduced_query_fixture_requires_explicit_policy_and_authenticates_the_proof() 
     let reject = |tamper: fn(&mut ObpProof)| {
         let mut bad = parsed.clone();
         tamper(&mut bad);
-        verify_obp_bytes_with_policy(&stmt, &bad.to_obp_bytes(), &policy).unwrap_err()
+        verify_obp_bytes_with_policy(&stmt, &bad.to_obp_bytes().unwrap(), &policy).unwrap_err()
     };
     assert!(matches!(
         reject(|p| p.sumcheck_rounds[0][0] += Ext12M31::ONE),
@@ -466,16 +464,17 @@ fn reduced_query_fixture_requires_explicit_policy_and_authenticates_the_proof() 
         reject(|p| p.u1_model[0] += Ext12M31::ONE),
         VerifyError::TerminalPscIdentityFailed
     );
-    assert!(matches!(
-        reject(|p| p.openings[0].query_index ^= 1),
-        VerifyError::QueryIndexMismatch { slot: 0, .. }
-    ));
+    // Indices are derived locally. The source tag and both authentications still bind the openings.
+    let mut relabeled = oboro::pcs::wire::ObpProof::from_obp_bytes(&proof, true).unwrap();
+    relabeled.openings.segments[0].source_id += 7;
+    let bytes = relabeled.to_obp_bytes().unwrap();
+    assert!(verify_obp_bytes_with_policy(&stmt, &bytes, &policy).is_err());
     assert_eq!(
-        reject(|p| p.openings[0].model_path.salt[0] ^= 1),
+        reject(|p| p.openings.segments[0].leaf_salts[0][0] ^= 1),
         VerifyError::Merkle(MerkleError::RootMismatch)
     );
     assert_eq!(
-        reject(|p| p.openings[0].witness_path.siblings[0][0] ^= 1),
+        reject(|p| p.openings.segments[1].dedup_siblings[0][0] ^= 1),
         VerifyError::Merkle(MerkleError::RootMismatch)
     );
     // A changed coefficient tail still opens the authentic cached columns. Their
@@ -495,7 +494,9 @@ fn reduced_query_fixture_requires_explicit_policy_and_authenticates_the_proof() 
     wrong_io.public_io_digest[0] ^= 1;
     assert!(matches!(
         verify_obp_bytes_with_policy(&wrong_io, &proof, &policy),
-        Err(VerifyError::SumcheckRoundConsistencyFailed { .. })
+        Err(VerifyError::MalformedPayload {
+            reason: "public matrix anchor differs from the expected statement"
+        })
     ));
     let mut bad_numerator = stmt.clone();
     bad_numerator.world_b_numerator = oboro::core::WORLD_B_MAX_TOTAL_NUMERATOR + 1;

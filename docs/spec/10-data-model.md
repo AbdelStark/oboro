@@ -24,7 +24,7 @@ All multi-byte integers on the wire and inside `Transcript512` absorptions are *
 
 ## 2. Fixed 16-Byte Wire Header (`ObroHeader` / `ObrmHeader`)
 
-Implemented in `crates/oboro-core/src/wire.rs` (`[v0.1.0]`, locked `Stable` for `v1.0`). Every byte of the 16-byte header is absorbed verbatim into `Transcript512` (`label = b"obro_header"`) before squeezing any challenge.
+Implemented in `crates/oboro-core/src/wire.rs` (`[v0.1.0]`, locked `Stable` for `v1.0`). The compact proof absorbs header bytes 0–7 followed by eight zero bytes into a dedicated Fiat–Shamir domain before the first challenge. The wire header carries the exact post-query body length. Both outer and section decoders reject length mismatches.
 
 ```text
 Offset  Size  Field         Type / Values
@@ -92,7 +92,7 @@ In `v1.0`, the `payload_len`-byte body immediately following `ObroHeader` consis
 #[repr(C)]
 pub struct SectionHeader {
     pub section_id: u8,    // 0..=5 strictly ascending, no duplicates or skips
-    pub flags: u8,         // section-local flags (must be 0 unless specified)
+    pub flags: u8,         // 0, or 1 for the public matrix Section 0
     pub reserved: u16,     // MUST be 0x0000
     pub byte_len: u32,     // exact byte length of section body
 }
