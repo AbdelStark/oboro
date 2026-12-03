@@ -1,36 +1,7 @@
+mod support;
+
 use std::fs;
-use std::path::PathBuf;
-use std::process::{Command, Output};
-use std::time::{SystemTime, UNIX_EPOCH};
-
-struct TestDir(PathBuf);
-
-impl TestDir {
-    fn new() -> Self {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let path =
-            std::env::temp_dir().join(format!("oboro-inspect-{}-{nonce}", std::process::id()));
-        fs::create_dir(&path).unwrap();
-        Self(path)
-    }
-
-    fn oboro(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_oboro"))
-            .current_dir(&self.0)
-            .args(args)
-            .output()
-            .unwrap()
-    }
-}
-
-impl Drop for TestDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
+use support::TestDir;
 
 #[test]
 fn inspect_classifies_missing_truncated_and_malformed_inputs() {
@@ -77,6 +48,7 @@ mod generated_files {
     use oboro::core::wire::{IoDescriptors, MoeSubMode, PrivateRequestIo, PublicStatement};
     use oboro::pcs::wire::manifest::{CodewordShardEntry, CodewordShardMap, StorageRegime};
     use oboro::pcs::wire::{ObmCertificate, ObmDecodeMode, ObpProof, ProofStatement};
+    use std::process::Output;
 
     fn success(output: Output) -> String {
         assert!(
@@ -98,7 +70,7 @@ mod generated_files {
 
     // All asserted values are numbers, booleans or ASCII strings without spaces.
     fn inspect_json(dir: &TestDir, path: &str) -> String {
-        let text = success(dir.oboro(&["inspect", path, "--json"]));
+        let text = success(dir.oboro(&["inspect", path, "--format", "json"]));
         let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
         assert!(compact.starts_with('{') && compact.ends_with('}'), "{text}");
         compact
