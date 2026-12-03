@@ -4,6 +4,8 @@ Oboro (`朧`, `/o.bo.ɾo/`, `月 + 龍`) is a zero-knowledge inference prover fo
 
 Repository status: `v0.1.0` reference Rust workspace (`9` pure-Rust crates, zero external network dependencies). Field arithmetic (`M31`, `CM31`, `QM31`, `12-M31`, `16-M31`), non-`Clone` `SHA-512` Fiat-Shamir transcripts, `Policy 3 D/3` Circle-Ligerito openings, `MaskLedger` `Stele-U(X) + PSC(Y)` single-pass `Digit-RLC` linear contraction proofs (`oboro-prover` and `oboro-verifier`), active-expert MoE/iRoPE planners, `.obm`/`.obp` wire codecs, CPU reference Tensor Core/lazy-`M31` emulators, and constructive negative controls execute today via `cargo test --workspace` (multi-layer `BDT-GKR` lookup subproofs and full `sm_90`/`sm_100` CUDA cubins are specified in `docs/spec/03-pq-qrom-security-accounting.md`, `docs/spec/06-nonlinear-cqis-and-native-fp.md`, and `docs/spec/07-gpu-prover-and-roofline-benchmarks.md`). Full multi-GPU `sm_90`/`sm_100` throughput figures below are analytical rooflines (`measured_hardware_claims_permitted = false`) and are separated from external hardware timings.
 
+[![CI](https://github.com/AbdelStark/oboro/actions/workflows/ci.yml/badge.svg)](https://github.com/AbdelStark/oboro/actions/workflows/ci.yml)
+
 ## Quickstart
 
 ```sh

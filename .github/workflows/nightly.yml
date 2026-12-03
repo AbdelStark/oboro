@@ -1,0 +1,52 @@
+name: Nightly assurance
+
+on:
+  schedule:
+    - cron: "31 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  miri:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: nightly
+          components: miri,rust-src
+      - run: cargo miri test --locked --offline -p oboro-core -p oboro-pcs -p oboro-verifier
+
+  coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: stable
+          components: llvm-tools-preview
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
+        with:
+          tool: cargo-llvm-cov@0.9.2
+          fallback: none
+      - run: cargo llvm-cov --workspace --locked --offline --lcov --output-path coverage.lcov
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: line-coverage
+          path: coverage.lcov
+      - name: Report coverage against the 90% TCB target
+        run: |
+          awk -F: '
+            /^SF:/ { crate = ""; if (match($2, /crates\/oboro-(core|pcs|verifier)\/src\//)) crate = substr($2, RSTART, RLENGTH) }
+            /^LH:/ && crate { hit[crate] += $2 }
+            /^LF:/ && crate { lines[crate] += $2 }
+            END {
+              if (length(lines) != 3) exit 1
+              for (c in lines) {
+                pct = 100 * hit[c] / lines[c]
+                printf "%s %.2f%% (%d of %d lines)\n", c, pct, hit[c], lines[c]
+                if (pct < 90) printf "::warning::%s is below the 90%% nightly coverage target\n", c
+              }
+            }' coverage.lcov
