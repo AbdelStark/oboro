@@ -6,6 +6,7 @@ use oboro::core::wire::{CheckedOutputRule, IoCommitmentMode, PublicIoContext};
 use oboro::cuda::{check_rfc0014_hbm_budget, GpuArchSpec, RFC0014_4GPU_ASYNC_HBM_BYTES};
 use oboro::moe::plan_maverick_attention_tiles;
 use oboro::pcs::PcsQuerySchedule;
+use oboro::prover::bridge::ExactRequestTrace;
 use oboro::{
     commit_model_cached, llama3_1_8b, llama4_maverick_17b_128e, prove_public_fixture_single_pass,
     verify_public_fixture_obp_bytes, ArithmeticProfile, ModelBlueprint, ObmCertificate,
@@ -238,28 +239,20 @@ pub(crate) fn comparison_report(format: OutputFormat) -> String {
 // applies the declared rule. The matrix proof binds the resulting IO digest.
 fn demo_request(
     weights: &[i8],
-    rows: usize,
-    cols: usize,
+    capture: Option<ExactRequestTrace>,
 ) -> Result<(PrivateStepWitness, u32, [u8; 64]), CliFailure> {
     let rule = CheckedOutputRule::GreedyArgmaxLowestIndex;
-    let prompt_tokens: Vec<u32> = (0..cols).map(|k| (k % rows) as u32).collect();
+    let prompt_tokens: Vec<u32> = (0..crate::demo_trace::COLS)
+        .map(|k| (k % crate::demo_trace::ROWS) as u32)
+        .collect();
     let activations: Vec<i16> = prompt_tokens
         .iter()
         .map(|&t| t as i16 * 257 - 4000)
         .collect();
-    let mut best_score = i64::MIN;
-    let mut output_token = 0;
-    for (token, row) in weights.chunks_exact(cols).enumerate() {
-        let score: i64 = row
-            .iter()
-            .zip(&activations)
-            .map(|(&w, &a)| i64::from(w) * i64::from(a))
-            .sum();
-        if score > best_score {
-            best_score = score;
-            output_token = token as u32;
-        }
-    }
+    let output_token = match capture {
+        Some(capture) => crate::demo_trace::validate(capture, weights, &activations)?,
+        None => demo_greedy_token(weights, &activations),
+    };
 
     // One static public request with no KV cache or trie lineage.
     let context = PublicIoContext {
@@ -285,19 +278,40 @@ fn demo_request(
     Ok((witness, output_token, digest))
 }
 
+fn demo_greedy_token(weights: &[i8], activations: &[i16]) -> u32 {
+    let mut best_score = i64::MIN;
+    let mut best_token = 0;
+    for (token, row) in weights.chunks_exact(activations.len()).enumerate() {
+        let score: i64 = row
+            .iter()
+            .zip(activations)
+            .map(|(&w, &a)| i64::from(w) * i64::from(a))
+            .sum();
+        if score > best_score {
+            best_score = score;
+            best_token = token as u32;
+        }
+    }
+    best_token
+}
+
 pub(crate) fn demo_report(
+    trace: Option<&Path>,
     out_obm: Option<&Path>,
     out_obp: Option<&Path>,
     out_statement: Option<&Path>,
     format: OutputFormat,
 ) -> Result<String, CliFailure> {
     let paths = output_paths([out_obm, out_obp, out_statement])?;
-    let rows_j = 16usize;
-    let cols_k = 32usize;
+    let capture = trace
+        .map(|path| crate::demo_trace::load(path, &paths))
+        .transpose()?;
+    let rows_j = crate::demo_trace::ROWS;
+    let cols_k = crate::demo_trace::COLS;
     let weights: Vec<i8> = (0..rows_j * cols_k)
         .map(|i| ((i as i32 * 29 - 113).rem_euclid(240) - 120) as i8)
         .collect();
-    let (witness, output_token, public_io_digest) = demo_request(&weights, rows_j, cols_k)?;
+    let (witness, output_token, public_io_digest) = demo_request(&weights, capture)?;
     let t_commit = Instant::now();
     let model = commit_model_cached(
         ArithmeticProfile::ExactCqis12M31WorldB,
@@ -415,7 +429,7 @@ fn output_paths(paths: [Option<&Path>; 3]) -> Result<[Option<PathBuf>; 3], CliFa
     Ok(resolved)
 }
 
-fn output_metadata(path: &Path) -> io::Result<Option<fs::Metadata>> {
+pub(super) fn output_metadata(path: &Path) -> io::Result<Option<fs::Metadata>> {
     match fs::symlink_metadata(path) {
         Ok(info) if !info.file_type().is_file() => Err(io::Error::new(
             io::ErrorKind::InvalidInput,

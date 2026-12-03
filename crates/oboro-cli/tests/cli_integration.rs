@@ -4,6 +4,10 @@ use support::TestDir;
 #[path = "cli_integration/commands.rs"]
 mod commands;
 
+#[cfg(unix)]
+#[path = "cli_integration/demo_trace.rs"]
+mod demo_trace;
+
 // The fixture prover needs the Unix OS entropy source. Command parsing runs on every target.
 #[cfg(unix)]
 mod public_fixture {
