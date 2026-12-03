@@ -4,10 +4,12 @@
 #![forbid(unsafe_code)]
 
 pub use oboro_core as core;
+#[cfg(feature = "proving")]
 pub use oboro_cuda as cuda;
 pub use oboro_ir as ir;
 pub use oboro_moe as moe;
 pub use oboro_pcs as pcs;
+#[cfg(feature = "proving")]
 pub use oboro_prover as prover;
 pub use oboro_verifier as verifier;
 
@@ -17,6 +19,7 @@ pub use oboro_core::{
     OBRO_MAGIC, QM31,
 };
 pub use oboro_ir::{llama3_1_8b, llama4_maverick_17b_128e, ModelBlueprint};
+#[cfg(feature = "proving")]
 pub use oboro_prover::{
     commit_model_cached, prove_single_pass, CertifiedModelArtifact, MoeStepWitness,
     PrivateStepWitness, ProverError,

@@ -13,14 +13,14 @@ use oboro_core::{
 use oboro_cuda::{CpuReferenceGpuBackend, CudaError, GpuKernelBackend};
 use oboro_ir::{decompose_signed_digits_narrow, digit_rlc::verify_narrow_digit_pair, IrError};
 use oboro_moe::{verify_top1_router_tiebreak, MoeError, NUM_MAVERICK_EXPERTS};
-use oboro_pcs::{
-    eval_circle_coeff_row, validate_circle_randomizer_tail, CircleError, CirclePoint, MaskLedger,
-    MaskLedgerError, MerkleError, SaltedMerkleTree512, SteleUMask, TailError, LEAF_SALT_BYTES,
-};
-use oboro_verifier::{
+use oboro_pcs::wire::{
     build_eq_table, eval_boolean_mle_ext12, eval_packed_stele_u_psc, hash_u1_rows, ObmCertificate,
     ObpProof, OpenedColumnPair, PublicStatement, MODEL_MERKLE_SOURCE_ID, WITNESS_COMMITTED_ROWS,
     WITNESS_MERKLE_SOURCE_ID,
+};
+use oboro_pcs::{
+    eval_circle_coeff_row, validate_circle_randomizer_tail, CircleError, CirclePoint, MaskLedger,
+    MaskLedgerError, MerkleError, SaltedMerkleTree512, SteleUMask, TailError, LEAF_SALT_BYTES,
 };
 
 #[derive(Debug)]
@@ -695,58 +695,4 @@ fn compute_exact_obp_payload_len(
         + (4 + witness_rows * 4)
         + (LEAF_SALT_BYTES + 4 + tree_depth * 64);
     fixed_prefix + u1_bytes + 4 + q_open * per_opening
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use oboro_core::sha512;
-    use oboro_verifier::verify_obp_bytes;
-
-    #[test]
-    fn end_to_end_single_pass_obm_obp_prove_and_verify() {
-        let rows_j = 8usize;
-        let cols_k = 16usize; // >= 3*4 + 2 = 14
-        let weights: Vec<i8> = (0..rows_j * cols_k)
-            .map(|i| ((i as i32 * 19 - 73).rem_euclid(200) - 100) as i8)
-            .collect();
-
-        let model = commit_model_cached(
-            ArithmeticProfile::ExactCqis12M31WorldB,
-            RegimeFlags::default_zk_cached(),
-            weights,
-            rows_j,
-            cols_k,
-            5,   // C_0 = 32 >= 16 + 9
-            2,   // b = 2 -> N_0 = 128 (Rate 1/4)
-            9,   // odd r_rand!
-            4,   // P = 4 epochs
-            360, // Policy 3 D/3 UDR 360-bit q_open at Rate 1/4!
-            [0x11; 32],
-        )
-        .unwrap();
-
-        let obm_bytes = model.certificate.to_obm_bytes();
-        let parsed_cert = ObmCertificate::from_obm_bytes(&obm_bytes).unwrap();
-        assert_eq!(parsed_cert, model.certificate);
-
-        let stmt = PublicStatement {
-            model: parsed_cert,
-            epoch_index: 0,
-            public_io_digest: sha512(b"session-0-prompt-response"),
-            world_b_numerator: 347_463,
-        };
-
-        let activations: Vec<i16> = (0..cols_k).map(|k| (k as i16) * 311 - 1200).collect();
-        let witness = PrivateStepWitness {
-            activations_i16: activations,
-            moe_router: None,
-            csprng_seed: [0x22; 32],
-        };
-
-        let obp_bytes = prove_single_pass(&model, &stmt, &witness).unwrap();
-        let report = verify_obp_bytes(&stmt, &obp_bytes).unwrap();
-        assert!(report.pq_qrom_bits >= 128.5);
-        assert_eq!(report.verified_queries, 360);
-    }
 }

@@ -1,9 +1,8 @@
 //! Constructive negative-control & red-team integration suite for Oboro (`朧`).
 //!
 //! Every reduction and protocol guard is paired with an explicit adversarial forgery attempt
-//! that MUST fail deterministically (`AGENTS.md` Invariant 4).
+//! that MUST fail deterministically (`AGENTS.md` §5).
 
-use oboro::core::{sha512, WireError};
 use oboro::ir::{
     digit_rlc::verify_narrow_digit_pair, validate_rmsnorm_out_radix, verify_causal_attained_max,
     BSyncBatchTranscript, IrError, JointClaimBatch,
@@ -15,13 +14,8 @@ use oboro::moe::{
 };
 use oboro::pcs::{
     validate_circle_randomizer_tail, MaskLedger, MaskLedgerError, PcsQuerySchedule, TailError,
-    UdrError,
 };
-use oboro::{
-    commit_model_cached, llama3_1_8b, llama4_maverick_17b_128e, prove_single_pass,
-    verify_obp_bytes, ArithmeticProfile, Ext12M31, MoeStepWitness, ObmCertificate, ObpProof,
-    PrivateStepWitness, PublicStatement, RegimeFlags, Transcript512, VerifyError, M31,
-};
+use oboro::{Ext12M31, Transcript512, M31};
 
 #[test]
 fn nc1_r1_plus_p_modular_alias_rejected() {
@@ -189,8 +183,17 @@ fn nc8_non_causal_j_star_and_irope_and_kv_alignment_rejected() {
     assert!(validate_kv_block_alignment(&[0, 1024, 1500]).is_err());
 }
 
+#[cfg(feature = "proving")]
 #[test]
 fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
+    use oboro::core::{sha512, WireError};
+    use oboro::pcs::UdrError;
+    use oboro::{
+        commit_model_cached, llama3_1_8b, llama4_maverick_17b_128e, prove_single_pass,
+        verify_obp_bytes, ArithmeticProfile, MoeStepWitness, ObmCertificate, ObpProof,
+        PrivateStepWitness, PublicStatement, RegimeFlags, VerifyError,
+    };
+
     // Also sanity-check exact flip-card model blueprints.
     let m8b = llama3_1_8b();
     let mmav = llama4_maverick_17b_128e();

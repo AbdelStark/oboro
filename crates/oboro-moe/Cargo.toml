@@ -9,5 +9,3 @@ description = "Active-expert MoE bijective router tie-break, Shout vs LogUp* cro
 
 [dependencies]
 oboro-core = { workspace = true }
-oboro-pcs = { workspace = true }
-oboro-ir = { workspace = true }

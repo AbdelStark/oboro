@@ -17,6 +17,6 @@ pub use transcript::{
     WORLD_B_LOOKUP_BUDGET, WORLD_B_MAX_TOTAL_NUMERATOR, WORLD_B_NON_LOOKUP_ROUNDS,
 };
 pub use wire::{
-    ArithmeticProfile, ObrmHeader, ObroHeader, RegimeFlags, WireError, OBRM_MAGIC, OBRO_MAGIC,
-    PROTOCOL_VERSION_V1, WIRE_HEADER_LEN,
+    ArithmeticProfile, ObrmHeader, ObroHeader, PublicStatement, RegimeFlags, WireCursor, WireError,
+    WireLimits, OBRM_MAGIC, OBRO_MAGIC, PROTOCOL_VERSION_V1, WIRE_HEADER_LEN,
 };
