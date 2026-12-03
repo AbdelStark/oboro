@@ -307,6 +307,28 @@ fn routed_commitments_include_zero_contributions_from_declared_experts() {
 }
 
 #[test]
+fn public_moe_lookup_rejects_an_inconsistent_role_on_both_sides_of_the_cutoff() {
+    use oboro::moe::{check_public_moe_lookup, ShoutD2Witness};
+    let point = [Ext12M31::W; 7];
+    for tokens in [69, 70] {
+        let winners = vec![7; tokens];
+        let rows = vec![[Ext12M31::ZERO, Ext12M31::ONE, Ext12M31::W]; tokens];
+        let mut roles = [[Ext12M31::ZERO; 128]; 3];
+        roles[1][7] = Ext12M31::from_i64(tokens as i64);
+        roles[2][7] = roles[1][7] * Ext12M31::W;
+        let short = (tokens == 69).then(|| ShoutD2Witness::from_winners(&winners).unwrap());
+        let witness = short.as_ref().map(|s| (s, &point));
+        check_public_moe_lookup(&winners, &rows, &roles, witness).unwrap();
+        roles[2][7] -= Ext12M31::ONE;
+        roles[2][8] += Ext12M31::ONE;
+        assert_eq!(
+            check_public_moe_lookup(&winners, &rows, &roles, witness),
+            Err(MoeError::PushforwardResidueMismatch)
+        );
+    }
+}
+
+#[test]
 fn nc8_non_causal_j_star_and_irope_and_kv_alignment_rejected() {
     let scores = [10i64, 25, 19, 999];
     // At query_i = 2, key 3 (score 999) is in the future (j* = 3 > i = 2) -> rejected!
