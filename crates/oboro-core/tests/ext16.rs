@@ -1,53 +1,7 @@
 use oboro_core::{
-    Ext12M31, Ext16M31, ExtScalar, ExtensionField, CM31, INV12_M31, INV3_M31, INV45_M31, INV5_M31,
-    M31, M31_PRIME, QM31,
+    Ext12M31, Ext16M31, ExtScalar, ExtensionField, INV12_M31, INV3_M31, INV45_M31, INV5_M31, M31,
+    M31_PRIME, QM31,
 };
-
-// Flatten the tower to CM31[z]/(z^8 - (2+i)) so the oracle uses neither
-// quartic coefficient multiplication nor the implementation's z^4 -> u fold.
-fn gaussian_product(a: Ext16M31, b: Ext16M31) -> Ext16M31 {
-    fn coefficients(a: Ext16M31) -> [CM31; 8] {
-        let [a, b, c, d] = a.0;
-        [a.c0, b.c0, c.c0, d.c0, a.c1, b.c1, c.c1, d.c1]
-    }
-    let mut product = [CM31::ZERO; 15];
-    let b = coefficients(b);
-    for (j, x) in coefficients(a).into_iter().enumerate() {
-        for (k, y) in b.iter().enumerate() {
-            product[j + k] = product[j + k] + x * *y;
-        }
-    }
-    for k in 8..15 {
-        product[k - 8] = product[k - 8] + CM31::new(M31::TWO, M31::ONE) * product[k];
-    }
-    Ext16M31(std::array::from_fn(|i| {
-        QM31::new(product[i], product[i + 4])
-    }))
-}
-
-#[test]
-fn full_width_products_inverses_and_field_laws() {
-    let mut seed = 0x9841_02ab_d928_fa10u64;
-    let mut sample = || {
-        Ext16M31::from_m31_limbs(std::array::from_fn(|_| {
-            seed ^= seed << 13;
-            seed ^= seed >> 7;
-            seed ^= seed << 17;
-            M31::from_u64(seed)
-        }))
-    };
-    for _ in 0..64 {
-        let (a, b, c) = (sample(), sample(), sample());
-        let expected = gaussian_product(a, b);
-        assert_eq!(a.mul_toom4(b), expected);
-        assert_eq!(a.mul_schoolbook(b), expected);
-        assert_eq!(a * b, expected);
-        assert_eq!(a * (b + c), a * b + a * c);
-        assert_eq!(a * (b * c), (a * b) * c);
-        assert_eq!(gaussian_product(a, a.inv().unwrap()), Ext16M31::ONE);
-    }
-    assert_eq!(Ext16M31::ZERO.inv(), None);
-}
 
 #[test]
 fn generator_relation_and_exact_frobenius_order() {

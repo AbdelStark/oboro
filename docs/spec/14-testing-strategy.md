@@ -10,8 +10,8 @@ At `v0.1.0`, `cargo test --workspace` executes `39` tests (`0` failures, `0` ign
 
 | Crate | `v0.1.0` test count | Known gaps to close |
 | :--- | ---: | :--- |
-| `oboro-core` | `7` | Add `Ext16M31` (`v0.2`), `TranscriptStage` per-level `NC-0630`, `squeeze_nonzero_ext12`, `proptest` field axioms, doc-tests |
-| `oboro-pcs` | `8` | Add `O(N log N)` Circle-FFT vs naive eval, `Q44` wire dedup codec, multi-level Ligerito folding, `MaskLedger` `proptest` |
+| `oboro-core` | `7` | Add `Ext16M31` (`v0.2`), `TranscriptStage` per-level `NC-0630`, `squeeze_nonzero_ext12`, seeded field axioms, doc-tests |
+| `oboro-pcs` | `8` | Add `O(N log N)` Circle-FFT vs naive eval, `Q44` wire dedup codec, multi-level Ligerito folding, seeded `MaskLedger` transitions |
 | `oboro-ir` | `6` | Add full `49,152`-mantissa `RmsNorm` sweep, `E1..E4` waterfall circuits, `BDT-GKR` `k_skip=3`, `Exact-CQIS`/`Native-FP` IR |
 | `oboro-moe` | `4` | Add `(k,j)`-first `e`-last MoE sumcheck, `Shout`/`LogUp*` IOP prover/verifier, `DLSM-KV` prefix-trie rollover |
 | `oboro-cuda` | `4` | Add `B2..B6` GEMV controls, `5`-prod `u64` negative control, `Acc96` carry-drop control, GPU-vs-CPU differential tests (`v1.0`) |
@@ -25,7 +25,7 @@ At `v0.1.0`, `cargo test --workspace` executes `39` tests (`0` failures, `0` ign
 ```mermaid
 flowchart BT
   L1["Layer 1: Unit Tests & Finite-Field Exhaustive Boundary Sweeps\n(All 9 crates incl. oboro-verifier & oboro-cli, doc-tests)"]
-  L2["Layer 2: Property-Based Tests (proptest)\n(Ext12/Ext16 axioms, Circle-FFT, MaskLedger FSM, wire round-trip)"]
+  L2["Layer 2: Seeded Property Tests\n(Ext12/Ext16 axioms, Circle-FFT, MaskLedger FSM, wire round-trip)"]
   L3["Layer 3: Structure-Aware & Byte Fuzzing (cargo-fuzz)\n(.obp / .obm DoS caps, Q44 Merkle, Transcript512 ordering)"]
   L4["Layer 4: Constructive Negative-Control Registry (nc1..nc16)\n(Explicit forged witnesses & tampered .obp rejected end-to-end)"]
   L5["Layer 5: ML Numerical Parity, Determinism, & Statistical TV=0\n(Exact-CQIS 0.00% drift, Native-FP <=1 ULP & tie-zone, TV=0 checks)"]
@@ -66,7 +66,7 @@ Every critical numeric threshold in `AGENTS.md §3` and [docs/spec/02..07](./02-
 
 ## 3. Layer 2: Property-based testing
 
-Property-based tests run via `proptest` in `[dev-dependencies]` (isolated from release dependency graphs) with `256` deterministic cases per property in PR CI and `4,096` cases nightly (`v0.2` target).
+The field and PCS integration tests use SHA-512 streams keyed by the property family and case index. PR CI runs 256 cases per family. The nightly job runs 4,096. Miri uses four streams alongside explicit boundary cases.
 
 ### 3.1 Normative property families
 
@@ -76,8 +76,8 @@ Property-based tests run via `proptest` in `[dev-dependencies]` (isolated from r
    - Serialization bijection: `from_le_bytes(to_le_bytes(x)) == Ok(x)` and any limb `>= p` fails decoding.
 2. **Circle geometry, FFT, and Merkle PCS (`oboro-pcs`)**:
    - Group law closure: every point `P = G_Circle^k` satisfies $x^2 + y^2 \equiv 1 \pmod p$, and stereographic map round-trips on $C(\mathbb{F}_p) \setminus \{(-1, 0)\}$.
-   - Circle-FFT equivalence (`v0.2`): `O(N log N)` forward Circle-FFT matches naive `eval_circle_coeff_row` at every domain point, and `eval_circle_tensor_basis` matches direct basis inner product.
-   - `Q44` deduplication equivalence (`v0.2`): encoding and verifying `q_0` queries via the `520 B` depth-`11` frontier bitmap produces the exact same root acceptance/rejection outcome as independent `MerkleAuthPath512` openings.
+   - At each domain size from 2 to 16,384, the forward Circle FFT is checked at every point for short arbitrary polynomials and dense products of basis factors. Arbitrary dense rows have direct evaluations at selected points and a complete inverse transform check.
+   - Q44 seeded depths 1 through 6 compare decoded openings against independent salted Merkle paths and check rejection under a changed root. Separate depth-23 geometry tests check the canonical 520-byte frontier header at cap depth 11 (512-byte occupancy bitmap plus its eight-byte population count).
 3. **`MaskLedger` & `Stele-U(X)` state machine (`oboro-pcs`)**:
    - Randomized command sequences (`Register`, `Consume(slot, epoch)`, `Finalize`) assert: every consumed slot succeeds at most once (`G1`), out-of-range slots fail (`G2`), `Finalize` succeeds iff `consumed == registered` (`G3`), and wrong-epoch reads fail (`G4`).
    - `SteleUMask` consistency for arbitrary round counts `k in 1..=16` and round degrees `d_j in 2..=6`: sumcheck round polynomials sum to the claimed hypercube sum and terminate at `eval_full(&r)`.
@@ -85,22 +85,13 @@ Property-based tests run via `proptest` in `[dev-dependencies]` (isolated from r
    - `decompose_signed_digits_narrow` reconstructs every `i16` inside `[-32768, 32767]` with narrow digit in `[-256, 255]` and quotient in `[-128, 127]`.
    - `clamp_router_logit_monotone` is monotonically non-decreasing (`a <= b => clamp(a) <= clamp(b)`) across all `i64` pairs, and `select_top1_expert_lowest_tiebreak` satisfies `verify_top1_router_tiebreak`.
 
-### 3.2 Typed Rust property harness contract
+### 3.2 Reproducing the nightly cases
 
-```rust
-/// Shared deterministic property-test budget across workspace dev-tests (`v0.2`).
-pub struct PropertyTestBudget {
-    pub pr_cases: u32,
-    pub nightly_cases: u32,
-    pub max_shrink_iters: u32,
-}
-
-pub const DEFAULT_PROPTEST_BUDGET: PropertyTestBudget = PropertyTestBudget {
-    pr_cases: 256,
-    nightly_cases: 4_096,
-    max_shrink_iters: 1_024,
-};
+```sh
+OBORO_PROPERTY_CASES=4096 cargo test --locked --offline --release -p oboro-core --test field_sweeps -p oboro-pcs --test pcs_properties
 ```
+
+The small-field tests enumerate specified projections. For the Q51 scalar `B=(1-v)(L+vr)`, a uniform fresh mask hides `L` at each fixed `v` outside 0 and 1. At `v=1` the scalar is zero. At `v=0` it equals `L`. Consequently the joint observation `(v,B)` for a uniform public challenge has exact total variation distance `1/q` between distinct fixed limbs in each of F5 and F257. The coupled-opening checks condition on the public challenges and verify the specified mask projections. Full transcript privacy requires the authenticated protocol and its simulator.
 
 ## 4. Layer 3: Fuzzing and DoS cap verification
 
@@ -205,7 +196,7 @@ Every pull request to `main` must pass all blocking gates below before merge (`C
 | CLI & strict verify smoke | `oboro models`, `oboro demo`, `oboro compare-flashprove`, `oboro-verify --strict-qrom-128` | Linux, macOS (`stable`) | PR blocking | Active (`v0.1.0`, strict flag `v0.2`) |
 | Fuzz smoke | `cargo fuzz run <target> -- -max_total_time=60` (wire/verifier/transcript PRs) | Linux (`nightly`) | PR conditional + nightly (`30 min`) | `v0.2` |
 | Spec constant sync | Verify model blueprint & QROM constants in code match `docs/spec/01..07` | Linux (`stable`) | PR blocking | `v0.2` |
-| Expanded `proptest` & coverage | `PROPTEST_CASES=4096 cargo test` + `cargo llvm-cov` (`>= 90%` on `core`/`pcs`/`verifier`) | Linux (`stable`) | Nightly | `v0.2` |
+| Expanded seeded properties & coverage | `OBORO_PROPERTY_CASES=4096 cargo test --release` + `cargo llvm-cov` (`>= 90%` on `core`/`pcs`/`verifier`) | Linux (`stable`) | Nightly | `v0.2` |
 | Miri safe-TCB check | `cargo miri test -p oboro-core -p oboro-pcs -p oboro-verifier` | Linux (`nightly`) | Nightly | `v0.2` |
 
 ### 7.2 GPU hardware CI and `DerivedRoofline -> MeasuredHardware` promotion gate (`v1.0`)
@@ -239,6 +230,5 @@ pub struct HardwarePromotionGateReport {
 
 ## 8. Open questions
 
-- **OPEN QUESTION (Owner: @AbdelStark, Target: v0.2 / RFC-0013)**: Should `proptest` live directly in workspace `[dev-dependencies]` (which adds transitive crates to `Cargo.lock` while keeping release builds dependency-free) or in a separate workspace-excluded `tests-prop/` manifest to keep root `Cargo.lock` strictly minimal?
 - **OPEN QUESTION (Owner: @AbdelStark, Target: v0.2 / CI)**: Should `>= 90%` line coverage on `oboro-core`, `oboro-pcs`, and `oboro-verifier` be enforced as a PR-blocking gate or tracked as a nightly regression alarm?
 - **OPEN QUESTION (Owner: @AbdelStark, Target: v1.0 / RFC-0010)**: Confirm the self-hosted H100 (`sm_90`) / B200 (`sm_100`) runner trigger policy (on-demand label + release-tag blocking vs nightly scheduled runs) and checkpoint fixture storage location for Layer 5 real-weight differential tests.

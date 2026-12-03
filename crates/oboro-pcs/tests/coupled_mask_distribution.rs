@@ -1,4 +1,5 @@
-//! RFC-0004 §2 joint distribution of selected MF-2 observables over F_5.
+//! RFC-0004 §2 joint distribution of selected MF-2 observables over F_5 and F_257
+//! at fixed public challenges `r_k = r_y = 2` and `gamma = 3`.
 //! Each digit contributes one claim, one data coefficient of its coupled fold,
 //! and its claim-blind coefficient in the OOD-masked U row. Each digit's tail
 //! uses its own independent tape. Other U coefficients, PCS openings, and
@@ -16,7 +17,7 @@ fn f5(value: i64) -> usize {
 }
 
 // Evaluate the production row fold on integer lifts. With r_k=2 and r_y=2,
-// every result fits in the centered M31 interval, so its F_5 residue can be
+// every result fits in the centered M31 interval, so its small-field residue can be
 // obtained from that small integer. Use the same lifts in both production towers.
 fn fold<F: ExtensionField>(rows: &[[M31; 2]; 2], mask: [i64; 2]) -> Vec<F> {
     combine_coupled_u1_row(
@@ -28,7 +29,11 @@ fn fold<F: ExtensionField>(rows: &[[M31; 2]; 2], mask: [i64; 2]) -> Vec<F> {
     .unwrap()
 }
 
-fn checked_fold(digit: [i64; 2], psc: i64, [rv0, rv1, rv_psc]: [i64; 3]) -> [usize; 2] {
+fn checked_fold<const Q: usize>(
+    digit: [i64; 2],
+    psc: i64,
+    [rv0, rv1, rv_psc]: [i64; 3],
+) -> [usize; 2] {
     let rows = [[digit[0], rv0], [digit[1], rv1]].map(|row| row.map(M31::from_i64));
     let mask = [psc, rv_psc];
     let expected = [
@@ -41,7 +46,11 @@ fn checked_fold(digit: [i64; 2], psc: i64, [rv0, rv1, rv_psc]: [i64; 3]) -> [usi
         fold::<Ext16M31>(&rows, mask),
         expected.map(Ext16M31::from_i64)
     );
-    core::array::from_fn(|i| f5(ext12[i].to_m31_limbs()[0].to_centered_i64()))
+    core::array::from_fn(|i| {
+        ext12[i].to_m31_limbs()[0]
+            .to_centered_i64()
+            .rem_euclid(Q as i64) as usize
+    })
 }
 
 fn joint_counts(digits: [[i64; 2]; 2]) -> Vec<u32> {
@@ -49,7 +58,7 @@ fn joint_counts(digits: [[i64; 2]; 2]) -> Vec<u32> {
     assert_eq!(claims[0] + 2 * claims[1], 0); // Same public combined claim at beta=2.
 
     let coupled = digits.map(|digit| {
-        core::array::from_fn::<_, P, _>(|mask| checked_fold(digit, mask as i64, [1, 3, 0])[0])
+        core::array::from_fn::<_, P, _>(|mask| checked_fold::<P>(digit, mask as i64, [1, 3, 0])[0])
     });
 
     // Each digit has three independent tape words but shares its claim blind
@@ -96,7 +105,7 @@ fn independent_tail_tapes_give_uniform_coupled_tail_coefficients() {
         for rv0 in 0..5 {
             for rv1 in 0..5 {
                 for rv_psc in 0..5 {
-                    let [_, tail] = checked_fold(digit, 3, [rv0, rv1, rv_psc]);
+                    let [_, tail] = checked_fold::<P>(digit, 3, [rv0, rv1, rv_psc]);
                     counts[tail] += 1;
                 }
             }
@@ -111,4 +120,49 @@ fn data_fold_alone_distinguishes_the_two_witnesses() {
     // Omitting the PSC term would leave these distinct deterministic points.
     assert_eq!(ZERO_DIGITS.map(|[a, b]| f5(-a + 2 * b)), [0, 0]);
     assert_eq!(ACTIVE_DIGITS.map(|[a, b]| f5(-a + 2 * b)), [1, 3]);
+}
+
+#[test]
+fn f257_coupled_digit_view_has_one_preimage_per_public_triple() {
+    const Q: usize = 257;
+    for digits in [ZERO_DIGITS, ACTIVE_DIGITS] {
+        let claims = digits.map(|[a, b]| a + 2 * b);
+        assert_eq!(claims[0] + 2 * claims[1], 0);
+        for (digit, claim) in digits.into_iter().zip(claims) {
+            // Count (claim + blind, blind + gamma*ood) jointly because the
+            // same blind tape word occurs in both output coordinates.
+            let mut pairs = vec![0u32; Q * Q];
+            for blind in 0..Q {
+                let y = (claim + blind as i64).rem_euclid(Q as i64) as usize;
+                for ood in 0..Q {
+                    let u = (blind + 3 * ood) % Q;
+                    pairs[y * Q + u] += 1;
+                }
+            }
+            assert!(pairs.iter().all(|&count| count == 1));
+
+            // The independent PSC tape contributes the third coordinate.
+            // Its conditional histogram is the same for every (y,u) pair.
+            let mut data_counts = [0; Q];
+            let mut tail_counts = [0; Q];
+            for mask in 0..Q as i64 {
+                // Vary one tape word at a time on the two independent folds.
+                let data = checked_fold::<Q>(digit, mask, [1, 3, 0])[0];
+                let tail = checked_fold::<Q>(digit, 0, [1, 3, mask])[1];
+                data_counts[data] += 1;
+                tail_counts[tail] += 1;
+            }
+            assert_eq!(data_counts, [1; Q]);
+            assert_eq!(tail_counts, [1; Q]);
+            // Any other (rv0,rv1) only translates the tail by a constant:
+            // -rv0 + 2*rv1 + 2*rv_psc. Thus each tail output has Q²
+            // preimages over its own independent three-word tape.
+        }
+    }
+
+    // Without a fresh PSC word the data coefficient is a point mass. At the
+    // same aggregate claim these two digit fixtures have different points.
+    let data_only = |digit| checked_fold::<Q>(digit, 0, [0; 3])[0];
+    assert_eq!(ZERO_DIGITS.map(data_only), [0, 0]);
+    assert_eq!(ACTIVE_DIGITS.map(data_only), [253, 255]);
 }
