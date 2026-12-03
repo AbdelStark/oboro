@@ -10,7 +10,7 @@ Oboro separates **software API versioning** (Cargo workspace SemVer `MAJOR.MINOR
 
 ### 1.1 Workspace SemVer policy (`Cargo.toml`)
 
-All nine pure-Rust crates (`oboro-core`, `oboro-pcs`, `oboro-ir`, `oboro-moe`, `oboro-cuda`, `oboro-prover`, `oboro-verifier`, `oboro`, `oboro-cli`) and the `v1.0` unsafe GPU FFI crate (`oboro-cuda-sys`) release in lockstep under `[workspace.package].version`:
+All 13 current Cargo workspace packages release in lockstep under `[workspace.package].version`. This includes the nine original packages and `oboro-zeroize`, `oboro-file-lock`, `oboro-sha512-simd` and `oboro-cuda-sys`. The workspace excludes the fuzz harness and the standalone C ABI package.
 
 - **Pre-`1.0` (`0.x.y`, milestones `v0.1`..`v0.4`)**:
   - `0.MINOR.0` increments mark milestone transitions (`v0.1.0` reference prototype -> `v0.2.0` Core/Wire/PCS -> `v0.3.0` Single-Pass/Batch/MoE/Attention -> `v0.4.0` Full Transformer/CQIS/Native-FP/Certification) and may introduce breaking API or pre-`1.0` wire changes documented in `CHANGELOG.md`.
@@ -22,9 +22,9 @@ All nine pure-Rust crates (`oboro-core`, `oboro-pcs`, `oboro-ir`, `oboro-moe`, `
 
 ### 1.2 Wire protocol versioning (`PROTOCOL_VERSION`)
 
-Every `.obp` and `.obm` file begins with `header[4] = version` (`PROTOCOL_VERSION_V1 = 0x01`) absorbed verbatim into `Transcript512` ([10-data-model.md](10-data-model.md), [RFC-0001](../rfcs/RFC-0001-wire-formats-obro-obrm.md)):
+Every V1 `.obp` and `.obm` file carries `PROTOCOL_VERSION_V1 = 0x01` at header byte 4. The proof transcript binds that version and the other header fields with the length normalized to zero. The decoder requires the declared length to equal the actual payload length. [V1 wire layout and transcript domain](../rfcs/RFC-0001-wire-formats-obro-obrm.md)
 
-1. **Pre-`1.0` (`v0.1.0` -> `v0.2.0`)**: Because `v0.1.0` ships a single-matrix prototype payload that does not yet implement the full 6-section `.obp` / 3-section `.obm` framing, `v0.2.0` freezes the `PROTOCOL_VERSION_V1 = 0x01` binary schema once Sections `0..5` (`.obp`) and Sections `0..2` (`.obm`) land. Proofs produced by `v0.1.0` are explicitly prototype artifacts and are NOT forward-compatible with `v0.2.0+`.
+1. **Pre-`1.0` (`v0.1.0` -> `v0.2.0`)**: The initial `v0.1.0` source used a prototype single-matrix payload. The current development workspace implements the six proof sections and the three-section manifest format. A verifier-only manifest omits the optional host section. Its committed V1 public matrix artifacts are the compatibility baseline for the release gate. The planned `v0.2.0` schema freeze applies to those canonical envelopes. Earlier prototype artifacts require their originating software.
 2. **Post-freeze (`>= v0.2.0` / `v1.0.0`)**:
    - Once `v1.0.0` ships, `PROTOCOL_VERSION_V1 = 0x01` is immutable. No field offset, endianness rule, domain separator (`"OBRO-v1-proof"`, `"OBRM-v1-model"`), `M31` canonicality rule, `Q44` frontier encoding, or `Transcript512` absorption order may change under `0x01`.
    - New arithmetic profiles may claim unused values of `header[5]` (`0x06..=0xFE`) only via an Accepted RFC; older verifiers fail closed with `WireError::UnknownArithmeticProfile`.
@@ -85,7 +85,27 @@ Before tagging `vX.Y.Z` on `main`, the release maintainer executes and verifies 
 2. **Spec and benchmark integrity audit**: Confirm `SPEC.md`, `README.md`, and `docs/spec/*` match implemented capabilities (no `DerivedRoofline` labeled as `MeasuredHardware`; no unimplemented feature claimed as shipped).
 3. **Version & changelog bump**: Update `[workspace.package].version` in `Cargo.toml`, move `CHANGELOG.md` `Unreleased` items under `[X.Y.Z] - YYYY-MM-DD`, and verify `Cargo.lock` updates cleanly offline.
 4. **Signed tag & reproducible artifacts**: Create annotated signed git tag `vX.Y.Z`, publish GitHub Release with `SHA-512` checksums for release tarballs/binaries and (for `v1.0.0+`) archived `HardwareBenchmarkRecord` JSON telemetry.
-5. **Crate publication order** (when publishing to `crates.io` at `v1.0.0+`): `oboro-core` -> `oboro-pcs` -> `oboro-ir` -> `oboro-moe` -> `oboro-cuda` -> `oboro-verifier` -> `oboro-prover` -> `oboro` -> `oboro-cli` (verifying `cargo package --locked` on each).
+5. **Crate publication order** (when publishing to `crates.io` at `v1.0.0+`): obtain the order from the tagged workspace dependency graph including optional and build dependencies. Each package follows all of its local dependencies. Keep external publication under maintainer control.
+
+### 6.1 Building and checking the release bundle
+
+A maintainer creates the annotated `vX.Y.Z` tag on the reviewed release commit. The tag workflow verifies the tag object, its target commit and checkout tree, the workspace version, and package membership. A pushed tag must point into the default branch’s history. Pull requests changing the release machinery exercise the procedure in a disposable local clone. The tag job uploads the checked bundle as an Actions artifact. Publishing to crates.io or creating a GitHub Release is a separate maintainer action. [Release workflow](../../.github/workflows/release.yml) · [Changelog](../../CHANGELOG.md)
+
+Use Python 3.11 or later and the packaging toolchain pinned in the workflow. From a clean checkout of the tagged commit, set `RELEASE_TAG` to the reviewed tag and `BUNDLE` to a new directory outside the checkout. The shell commands below verify the exact tag and build the bundle locally.
+
+```sh
+export CARGO_TARGET_DIR=/tmp/oboro-target/release
+export CARGO_NET_OFFLINE=true
+export RUSTUP_TOOLCHAIN=1.99.1
+event_oid=$(git rev-parse --verify "refs/tags/${RELEASE_TAG}^{tag}")
+release_version=$(python3 scripts/release_evidence.py tag --tag "$RELEASE_TAG" --event-oid "$event_oid")
+mkdir -p "$BUNDLE"
+python3 scripts/package_release.py --version "$release_version" --output "$BUNDLE/packages"
+python3 scripts/release_evidence.py create --tag "$RELEASE_TAG" --event-oid "$event_oid" --bundle "$BUNDLE"
+python3 scripts/release_evidence.py check --tag "$RELEASE_TAG" --event-oid "$event_oid" --bundle "$BUNDLE"
+```
+
+The `oboro-X.Y.Z-source.tar.gz` archive contains the tagged source tree and repository-level test fixtures. The `.crate` archives each include both license texts. The checker independently reproduces the package bytes from the tagged checkout. Re-running creation can complete an interrupted bundle with the same tag-derived bytes. `SHA512SUMS` is installed last. The bundle records the exact tagged `Cargo.lock`, its SHA-512 digest, an SPDX package inventory, and SHA-512 checksums. Its unsigned lockfile attestation binds the lockfile to the indicated tag, tree and commit. Maintainers verify the signer's identity separately before publication. The release gate builds from the locked source on Rust 1.80, checks the verifier-only dependency graph and replays the compatibility tests from the extracted source tarball. Its compatibility test pins the committed public proof, verifier manifest, and independently supplied expected statement. The public verifier must accept that exact matrix fixture and reject tampered or unsupported-version artifacts. The confidential verifier must return `OBR-VRFY-013` for the public proof.
 
 ## 7. Open questions
 
