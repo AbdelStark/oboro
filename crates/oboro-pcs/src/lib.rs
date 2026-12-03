@@ -23,7 +23,9 @@ pub use merkle_q44::{
     MerkleAuthPath512, MerkleError, Q44DedupStats, Q44OpeningBundle, Q44SegmentGeometry,
     Q44SubtreeCap, SaltedMerkleTree512, D_CAP_STAR, LEAF_SALT_BYTES, Q44_WIRE_HEADER_BYTES,
 };
-pub use odd_tail::{compute_odd_r_rand, validate_circle_randomizer_tail, TailError};
+pub use odd_tail::{
+    checked_odd_r_rand, compute_odd_r_rand, validate_circle_randomizer_tail, TailError,
+};
 pub use slack_packed::{slack_packed_fresh, SlackPackedFresh};
 pub use udr::{
     compute_policy3_udr_pcs_error, LigeritoLevelSpec, PcsQuerySchedule, PcsSoundnessRegime,

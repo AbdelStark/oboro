@@ -212,7 +212,7 @@ impl SaltedMerkleTree512 {
 ### 5. Odd-`r_rand` multi-epoch `M_0^{reg}` and `P = 64` rolling rotation
 
 1. **Row blinding**: Offline certification appends `(1 + P) * D` random `M31` mask rows ($D = 12$ for `12-M31`, $D = 16$ for `16-M31`), reserving $D$ rows for registration certification (`q_cert`) and $D$ fresh rows per online epoch $e \in [0, P)$.
-2. **Circle odd-tail parity law**: Because every Circle basis polynomial $v_h(x)$ ($h \ge 2$) is even in $x$, any even `r_rand` drops rank to $r_{\text{rand}} - 1$ on conjugate mirror pairs $(x, y), (-x, y)$ (`TV = 1`). `compute_odd_r_rand(q_cert, epochs_p, q_open)` enforces strictly odd:
+2. **Circle odd-tail parity law**: Because every Circle basis polynomial $v_h(x)$ ($h \ge 2$) is even in $x$, any even `r_rand` drops rank to $r_{\text{rand}} - 1$ on conjugate mirror pairs $(x, y), (-x, y)$ (`TV = 1`). `checked_odd_r_rand(q_cert, epochs_p, q_open)` rejects an unrepresentable query budget and returns the smallest odd tail covering the exact count.
    $$r_{\text{rand}} = q_{\text{cert}} + P \cdot q_{\text{open}} + \big((q_{\text{cert}} + P \cdot q_{\text{open}} + 1) \bmod 2\big)$$
    at alignment `step = 1` (`0` wasted columns whenever $\ell_{\text{msg}} + r_{\text{rand}} \le 2^{m_0}$).
 3. **`P = 64` rolling cross-commitment equivalence rotation**: To serve $E_{\text{life}} = 4{,}096 \implies 262{,}144$ epochs without repeating offline `range_8` weight certification, every $P = 64$ epochs the prover generates fresh hiding working commitments $M_0^{(k)}$ (fresh odd tails, fresh `(1 + 64) * D` mask rows, fresh `64 B` leaf salts) and proves equivalence against the immutable registered commitment $M_0^{\text{reg}}$ via a single random row-fold over $|K| \ge 4$:
