@@ -1,14 +1,20 @@
 //! Independent finite-input differential for the three public projections.
-//! Each lane contributes to signed, unnormalized base-65536 coefficients on
-//! the 2^-316 grid. Rounding searches the exact midpoints of adjacent BF16
-//! encodings, including the boundary between maxfinite and overflow.
+//! Each lane contributes to a growable signed integer on the 2^-316 grid.
+//! Rounding searches the exact midpoints of adjacent BF16 encodings, including
+//! the boundary between maxfinite and overflow.
 
-use oboro_ir::native_fp::{bf16_dot, fp8_dot_bf16, mx_dot_bf16, NativeFpError};
+use oboro_ir::native_fp::{bf16_dot, bf16_dot_profiled, fp8_dot_bf16, mx_dot_bf16, NativeFpError};
 use std::cmp::Ordering;
 
 const BASE: i64 = 65_536;
-const WORDS: usize = 44;
-const CASES: usize = if cfg!(miri) { 12 } else { 33_334 };
+const GRID: i32 = -316;
+const CASES: usize = if cfg!(miri) {
+    12
+} else if cfg!(debug_assertions) {
+    2_000
+} else {
+    100_000
+};
 const LONG: usize = if cfg!(miri) { 256 } else { 16_384 };
 
 struct Rng(u64);
@@ -43,73 +49,96 @@ fn dyadic(raw: u32, exponent_bits: u32, fraction_bits: u32, bias: i32) -> (i64, 
     )
 }
 
-struct Oracle([i64; WORDS]);
+#[derive(Default)]
+struct Oracle(Vec<i64>);
 
 impl Oracle {
-    fn new() -> Self {
-        Self([0; WORDS])
-    }
-
+    // Each signed digit stays strictly between -BASE and BASE, independently
+    // of the number of additions. Carry propagation can extend the integer.
     fn add(&mut self, coefficient: i64, exponent: i32) {
-        let shift = usize::try_from(exponent + 316).unwrap();
+        let shift = usize::try_from(i64::from(exponent) - i64::from(GRID)).unwrap();
         let mut index = shift / 16;
-        let mut value = u128::from(coefficient.unsigned_abs()) << (shift % 16);
+        let mut value = i128::from(coefficient) << (shift % 16);
         while value != 0 {
-            self.0[index] += coefficient.signum() * (value & 65535) as i64;
-            index += 1;
-            value >>= 16;
-        }
-    }
-
-    fn normalize(&mut self) {
-        for i in 0..WORDS - 1 {
-            let carry = self.0[i].div_euclid(BASE);
-            self.0[i] = self.0[i].rem_euclid(BASE);
-            self.0[i + 1] += carry;
-        }
-    }
-
-    fn rounded(mut self) -> Result<u16, NativeFpError> {
-        self.normalize();
-        let negative = self.0[WORDS - 1] < 0;
-        if negative {
-            for word in &mut self.0 {
-                *word = -*word;
+            if index >= self.0.len() {
+                self.0.resize(index + 1, 0);
             }
-            self.normalize();
+            let digit = self.0[index] + (value % i128::from(BASE)) as i64;
+            self.0[index] = digit % BASE;
+            value = value / i128::from(BASE) + i128::from(digit / BASE);
+            index += 1;
         }
-        assert!((0..BASE).contains(&self.0[WORDS - 1]));
-        let Some(top) = self.0.iter().rposition(|&v| v != 0) else {
-            return Ok(0);
+    }
+
+    fn rounded(mut self) -> Result<(u16, bool), NativeFpError> {
+        // The entire lower part has magnitude strictly below one unit of the
+        // highest nonzero digit, so that digit determines the sign exactly.
+        let Some(&leading) = self.0.iter().rev().find(|&&digit| digit != 0) else {
+            return Ok((0, false));
         };
+        let mut carry = 0;
+        for digit in &mut self.0 {
+            let value = *digit * leading.signum() + carry;
+            *digit = value.rem_euclid(BASE);
+            carry = value.div_euclid(BASE);
+        }
+        assert_eq!(carry, 0);
+        let top = self.0.iter().rposition(|&v| v != 0).unwrap();
         let bottom = self.0.iter().position(|&v| v != 0).unwrap();
         let (mut low, mut high) = (0u16, 0x7f80u16);
+        let mut exact_midpoint = false;
         while low < high {
             let candidate = low + (high - low) / 2;
             let (m, e) = dyadic(u32::from(candidate), 8, 7, 127);
             // The midpoint above candidate is (2m+1)*2^(e-1). It spans at
             // most two base-65536 words; lower nonzero words break exact ties.
-            let shift = (e - 1 + 316) as usize;
+            let shift = (e - 1 - GRID) as usize;
             let index = shift / 16;
             let target = (2 * m + 1) << (shift % 16);
             let midpoint_top = index + usize::from(target >= BASE);
             let cmp = top.cmp(&midpoint_top).then_with(|| {
-                let actual = self.0[index] + self.0[index + 1] * BASE;
+                let actual = self.0[index] + self.0.get(index + 1).copied().unwrap_or(0) * BASE;
                 actual
                     .cmp(&target)
                     .then_with(|| (bottom < index).cmp(&false))
             });
-            if cmp == Ordering::Less || (cmp == Ordering::Equal && candidate % 2 == 0) {
-                high = candidate;
-            } else {
-                low = candidate + 1;
+            match cmp {
+                Ordering::Less => high = candidate,
+                Ordering::Greater => low = candidate + 1,
+                Ordering::Equal => {
+                    low = candidate + (candidate & 1);
+                    exact_midpoint = true;
+                    break;
+                }
             }
         }
         if low == 0x7f80 {
             Err(NativeFpError::Overflow)
         } else {
-            Ok(low | if negative { 0x8000 } else { 0 })
+            Ok((low | if leading < 0 { 0x8000 } else { 0 }, exact_midpoint))
         }
+    }
+}
+
+#[test]
+fn integer_grows_and_carries_across_arbitrary_exponent_ranges() {
+    // Fill 512 radix-65536 words with the same signed digit, then carry
+    // through all 8192 bits and cancel the new highest word.
+    for sign in [-1, 1] {
+        let mut oracle = Oracle::default();
+        for bit in (0..8192).step_by(16) {
+            oracle.add(sign * (BASE - 1), GRID + bit);
+        }
+        oracle.add(sign, GRID);
+        assert_eq!(oracle.0.len(), 513);
+        assert_eq!(oracle.0[512], sign);
+        assert!(oracle.0[..512].iter().all(|&digit| digit == 0));
+        oracle.add(-sign, GRID + 8192);
+        // The surviving low-order terms form an exact BF16 midpoint.
+        oracle.add(sign, 0);
+        oracle.add(sign, -8);
+        let even_one = if sign < 0 { 0xbf80 } else { 0x3f80 };
+        assert_eq!(oracle.rounded(), Ok((even_one, true)));
     }
 }
 
@@ -124,8 +153,12 @@ struct Outcomes {
 }
 
 impl Outcomes {
-    fn check(&mut self, row: usize, actual: Result<u16, NativeFpError>, oracle: Oracle) {
-        let expected = oracle.rounded();
+    fn check(
+        &mut self,
+        row: usize,
+        actual: Result<u16, NativeFpError>,
+        expected: Result<u16, NativeFpError>,
+    ) {
         assert_eq!(actual, expected, "seeded row {row}");
         match expected {
             Ok(0) => self.positive_zero += 1,
@@ -174,6 +207,46 @@ fn scale8(rng: &mut Rng, wide: bool) -> u8 {
     (if wide { r % 255 } else { 119 + r % 17 }) as u8
 }
 
+fn bf16_oracle(a: &[u16], b: &[u16]) -> Oracle {
+    let mut oracle = Oracle::default();
+    for (&x, &y) in a.iter().zip(b) {
+        let (mx, ex) = dyadic(u32::from(x), 8, 7, 127);
+        let (my, ey) = dyadic(u32::from(y), 8, 7, 127);
+        oracle.add(mx * my, ex + ey);
+    }
+    oracle
+}
+
+#[test]
+fn exact_midpoint_is_independent_of_interval_fallback() {
+    const ONE: u16 = 0x3f80;
+    const HALF_ULP: u16 = 119 << 7; // 2^-8
+    const TINY: u16 = 67 << 7; // 2^-60
+    let rows = [
+        ([ONE, HALF_ULP, 0, 0], ONE, true, false),
+        ([ONE + 1, HALF_ULP, 0, 0], ONE + 2, true, false),
+        ([ONE, HALF_ULP, TINY, TINY | 0x8000], ONE, true, true),
+        ([ONE, HALF_ULP, TINY, 0], ONE + 1, false, true),
+        ([ONE, TINY, 0, 0], ONE, false, false),
+    ];
+    // Negating each real dot preserves ties and interval ambiguity.
+    for sign in [0, 0x8000] {
+        for (row, bits, midpoint, fallback) in rows {
+            let a = row.map(|x| x ^ sign);
+            let expected = bits ^ sign;
+            assert_eq!(
+                bf16_oracle(&a, &[ONE; 4]).rounded(),
+                Ok((expected, midpoint))
+            );
+            let (dot, actual_midpoint) = bf16_dot_profiled(&a, &[ONE; 4]).unwrap();
+            assert_eq!(
+                (dot.bits, actual_midpoint, dot.used_fallback),
+                (expected, midpoint, fallback)
+            );
+        }
+    }
+}
+
 #[test]
 fn seeded_bf16_matches_exact_integer_midpoints() {
     let mut rng = Rng(0xbeef_1601);
@@ -185,7 +258,6 @@ fn seeded_bf16_matches_exact_integer_midpoints() {
             1 + rng.next() as usize % 37
         };
         let wide = row % 3 == 0;
-        let mut oracle = Oracle::new();
         let mut a = Vec::with_capacity(n);
         let mut b = Vec::with_capacity(n);
         for lane in 0..n {
@@ -194,13 +266,16 @@ fn seeded_bf16_matches_exact_integer_midpoints() {
                 x = a[lane - 1] ^ 0x8000;
                 y = b[lane - 1];
             }
-            let (mx, ex) = dyadic(u32::from(x), 8, 7, 127);
-            let (my, ey) = dyadic(u32::from(y), 8, 7, 127);
-            oracle.add(mx * my, ex + ey);
             a.push(x);
             b.push(y);
         }
-        outcomes.check(row, bf16_dot(&a, &b).map(|d| d.bits), oracle);
+        let expected = bf16_oracle(&a, &b).rounded();
+        let actual = bf16_dot_profiled(&a, &b).map(|(dot, midpoint)| (dot.bits, midpoint));
+        assert_eq!(
+            actual, expected,
+            "BF16 encoding and exact midpoint on row {row}"
+        );
+        outcomes.check(row, bf16_dot(&a, &b).map(|d| d.bits), expected.map(|v| v.0));
     }
     outcomes.finish();
 }
@@ -215,7 +290,7 @@ fn seeded_fp8_signed_binary32_tiles_match_exact_integer_midpoints() {
         } else {
             1 + usize::from(row % 3 == 0) + usize::from(row % 13 == 0)
         };
-        let mut oracle = Oracle::new();
+        let mut oracle = Oracle::default();
         let (mut a, mut b) = (
             Vec::with_capacity(tiles * 128),
             Vec::with_capacity(tiles * 128),
@@ -229,9 +304,12 @@ fn seeded_fp8_signed_binary32_tiles_match_exact_integer_midpoints() {
             let (lm, le) = dyadic(left, 8, 23, 127);
             let (rm, re) = dyadic(right, 8, 23, 127);
             let scale = lm * rm;
-            for _ in 0..128 {
-                let x = e4m3(&mut rng);
-                let y = e4m3(&mut rng);
+            for lane in 0..128 {
+                let (x, y) = if row % 17 == 0 && lane % 2 == 1 {
+                    (a[a.len() - 1] ^ 0x80, b[b.len() - 1])
+                } else {
+                    (e4m3(&mut rng), e4m3(&mut rng))
+                };
                 let (mx, ex) = dyadic(u32::from(x), 4, 3, 7);
                 let (my, ey) = dyadic(u32::from(y), 4, 3, 7);
                 oracle.add(mx * my * scale, ex + ey + le + re);
@@ -239,7 +317,11 @@ fn seeded_fp8_signed_binary32_tiles_match_exact_integer_midpoints() {
                 b.push(y);
             }
         }
-        outcomes.check(row, fp8_dot_bf16(&a, &b, &sx, &sy), oracle);
+        outcomes.check(
+            row,
+            fp8_dot_bf16(&a, &b, &sx, &sy),
+            oracle.rounded().map(|v| v.0),
+        );
     }
     outcomes.finish();
 }
@@ -254,7 +336,7 @@ fn seeded_mxfp4_e8m0_blocks_match_exact_integer_midpoints() {
         } else {
             1 + rng.next() as usize % 4
         };
-        let mut oracle = Oracle::new();
+        let mut oracle = Oracle::default();
         let (mut a, mut b) = (
             Vec::with_capacity(blocks * 32),
             Vec::with_capacity(blocks * 32),
@@ -266,9 +348,13 @@ fn seeded_mxfp4_e8m0_blocks_match_exact_integer_midpoints() {
             sx.push(left);
             sy.push(right);
             let scale_exponent = i32::from(left) + i32::from(right) - 254;
-            for _ in 0..32 {
-                let r = rng.next();
-                let (x, y) = ((r & 15) as u8, ((r >> 4) & 15) as u8);
+            for lane in 0..32 {
+                let (x, y) = if row % 17 == 0 && lane % 2 == 1 {
+                    (a[a.len() - 1] ^ 8, b[b.len() - 1])
+                } else {
+                    let r = rng.next();
+                    ((r & 15) as u8, ((r >> 4) & 15) as u8)
+                };
                 let (mx, ex) = dyadic(u32::from(x), 2, 1, 1);
                 let (my, ey) = dyadic(u32::from(y), 2, 1, 1);
                 oracle.add(mx * my, ex + ey + scale_exponent);
@@ -276,7 +362,11 @@ fn seeded_mxfp4_e8m0_blocks_match_exact_integer_midpoints() {
                 b.push(y);
             }
         }
-        outcomes.check(row, mx_dot_bf16(&a, &b, &sx, &sy), oracle);
+        outcomes.check(
+            row,
+            mx_dot_bf16(&a, &b, &sx, &sy),
+            oracle.rounded().map(|v| v.0),
+        );
     }
     outcomes.finish();
 }

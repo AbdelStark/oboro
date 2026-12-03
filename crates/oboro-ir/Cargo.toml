@@ -9,3 +9,7 @@ description = "ModelBlueprint constructors for Llama 3.1 8B & Llama 4 Maverick 4
 
 [dependencies]
 oboro-core = { workspace = true }
+
+[[example]]
+name = "profile_bf16"
+test = true

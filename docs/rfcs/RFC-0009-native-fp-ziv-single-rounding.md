@@ -235,6 +235,14 @@ pub fn verify_native_fp_projection(
    - Synthetic `0%`, `0.05%`, `1%`, `10%`, and `100%` midpoint-density prompts verifying `UniformTiered` escalates deterministically (`Tier1Compact -> Tier2Dense -> Tier3Complete`) with `0` aborts and constant transcript byte length within each tier, while `FixedComplete` maintains identical transcript byte length across all five densities (`TV = 0`).
    - World B numerator verifier test confirming `Native-FP` automatically enforces `16-M31` whenever `N_tot > 520,191`.
 
+#### Offline public BF16 projection profiling
+
+Run `cargo run --release -p oboro-ir --example profile_bf16 -- fixture 17 midpoint` to exercise a deterministic midpoint-heavy projection. The other fixture distributions are `regular` and `sparse`. For public row-major matrices, use `profile_bf16 files K tiered activations.bf16 weights.bf16`. Both files contain raw finite little-endian BF16 words. Each activation or weight row has K entries. The application reads at most 256 MiB of activations and streams the weight file in 16-row batches. Use `fixed` to measure the FixedComplete allocation.
+
+Each JSON record reports the number of outputs, exact mathematical midpoints, unresolved rounding intervals and the resulting capacity for one projection. File reports include SHA-512 digests of the bytes actually read. Fixture reports include the seed. The `PublicCpuArithmetic` evidence class identifies counts from evaluating the supplied data. For instance, `1 + 2^-8` is a midpoint which the fast path resolves, whereas `1 + 2^-8 + 2^-60` requires the exact path and lies strictly above the midpoint. Capacity depends on the number of interval fallbacks. Computing the tier after pooling distinct projections can miss a per-projection escalation. These diagnostics are confined to offline public data. [Private observability contract](../spec/12-observability.md)
+
+The independent pure-Rust integer oracle grows its signed coefficient array as needed and rounds by searching BF16 midpoints. Debug tests check 2,000 rows per format, and release tests check 100,000 per format. Each format includes a 16,384-term dot. Model-wide token drift and exact Native GR-4 deltas require the independently registered inference execution and round schedule.
+
 ## Open Questions
 
 - OPEN QUESTION (Owner: @AbdelStark, Target: v0.4 / RFC-0009): What are the measured `BF16` RNE midpoint-zone rates across real `Llama 3.1 8B` and `Llama 4 Maverick` checkpoints (standard evaluation sets plus sparse/low-entropy adversarial prompts), and does `Tier1Compact` (`1/128 = 0.78%`) cover `>= 99.99%` of production batches without escalating to `Tier2Dense`?
