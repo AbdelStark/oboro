@@ -7,6 +7,12 @@
 
 #[cfg(oboro_hopper_image)]
 mod driver;
+mod hbm;
+pub use hbm::{HbmArena, HbmBudgetGuard, HbmUsage};
+#[cfg(target_os = "linux")]
+mod direct;
+#[cfg(target_os = "linux")]
+pub use direct::DirectReadError;
 mod pcs;
 #[cfg(test)]
 mod ptxas;
@@ -34,13 +40,13 @@ pub enum DeviceError {
 }
 
 /// Owns a private driver context and serializes calls on that context. The
-/// checked byte budget covers the three device buffers of a single operation.
-/// Device-wide residency, including driver overhead and other processes, needs
-/// separate measurement.
+/// shared physical-device arena admits all explicit buffer payloads allocated
+/// through this crate in this process. Driver/context overhead and external
+/// residency require separate device measurements.
 pub struct CudaDevice {
     #[cfg(oboro_hopper_image)]
     driver: driver::Driver,
-    limit: u64,
+    arena: HbmArena,
     sm: u32,
     name: String,
 }
@@ -51,12 +57,10 @@ impl CudaDevice {
     pub fn open(ordinal: u32) -> Result<Self, DeviceError> {
         #[cfg(oboro_hopper_image)]
         {
-            let (driver, total_bytes, name) = driver::Driver::open(ordinal)?;
-            // floor(2*x/5) without overflowing u64.
-            let fraction = total_bytes / 5 * 2 + total_bytes % 5 * 2 / 5;
+            let (driver, arena, name) = driver::Driver::open(ordinal)?;
             Ok(Self {
                 driver,
-                limit: MAX_HBM_BYTES.min(fraction),
+                arena,
                 sm: 90,
                 name,
             })
@@ -66,6 +70,11 @@ impl CudaDevice {
             let _ = ordinal;
             Err(DeviceError::Unavailable)
         }
+    }
+
+    /// Physical-device arena shared by all handles to this GPU within this process.
+    pub fn hbm_arena(&self) -> &HbmArena {
+        &self.arena
     }
 
     /// Numeric compute capability, such as 90 for Hopper.
@@ -92,7 +101,7 @@ impl CudaDevice {
         check_bytes(
             [challenge.len(), weights.len(), out_len],
             [4, 1, 4],
-            self.limit,
+            self.arena.cap_bytes(),
         )?;
         canonical(challenge)?;
         let mut output = Vec::new();
@@ -127,7 +136,7 @@ impl CudaDevice {
         if len == 0 {
             return Ok(());
         }
-        check_bytes([len, len, 1], [4, 4, 4], self.limit)
+        check_bytes([len, len, 1], [4, 4, 4], self.arena.cap_bytes())
     }
 
     /// Dot product of canonical M31 values, reduced on the device.

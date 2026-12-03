@@ -23,6 +23,7 @@ pub enum CudaError {
         reason: &'static str,
     },
     DeviceNotAvailable,
+    HostDmaTransferFailed,
     KernelLaunchFailed {
         reason: &'static str,
     },
@@ -46,6 +47,7 @@ impl fmt::Display for CudaError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidKernelShape {reason} => write!(f,"invalid kernel geometry: {reason}"),
+            Self::HostDmaTransferFailed => f.write_str("direct host transfer failed or completed short"),
             Self::DeviceNotAvailable => f.write_str("required CUDA device or compiled device image unavailable"),
             Self::KernelLaunchFailed {reason} => write!(f,"CUDA kernel could not complete: {reason}"),
             Self::AllocationFailed => f.write_str("kernel buffer allocation failed"),
@@ -78,6 +80,7 @@ impl OboroErrorCode for CudaError {
     fn code(&self) -> ErrorCode {
         match self {
             Self::DeviceNotAvailable => ErrorCode::CUDA_003,
+            Self::HostDmaTransferFailed => ErrorCode::CUDA_005,
             Self::KernelLaunchFailed { .. } | Self::AllocationFailed => ErrorCode::CUDA_004,
             Self::Int32AccumulatorOverflow { .. } => ErrorCode::CUDA_001,
             Self::HbmBudgetExceeded { .. } => ErrorCode::CUDA_002,

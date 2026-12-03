@@ -6,6 +6,43 @@ use oboro_core::{Ext12M31, Ext16M31, ExtensionField, Redacted, M31, M31_PRIME};
 use oboro_cuda_sys::{CudaDevice, DeviceError};
 use oboro_pcs::circle::CircleFftPlan;
 
+/// A process-local reservation arena for explicit device-buffer payloads. Clones
+/// share one budget. Use [`CudaKernelBackend::hbm_arena`] to reserve against an
+/// open GPU or [`new`](Self::new) to check a planned set of allocations.
+///
+/// ```
+/// use oboro_cuda::{CudaError, HbmArena};
+/// let arena = HbmArena::new(1_000);
+/// let held = arena.reserve(300)?;
+/// assert!(matches!(arena.reserve(101), Err(CudaError::HbmBudgetExceeded { .. })));
+/// drop(held);
+/// assert_eq!(arena.usage().reserved_bytes, 0);
+/// # Ok::<(), CudaError>(())
+/// ```
+#[derive(Clone, Debug)]
+pub struct HbmArena(oboro_cuda_sys::HbmArena);
+
+impl HbmArena {
+    /// Independent planning arena with the smaller of 40% of device capacity
+    /// and the 32 GB cap. Creating this value does not allocate device memory.
+    pub fn new(device_total_bytes: u64) -> Self {
+        Self(oboro_cuda_sys::HbmArena::new(device_total_bytes))
+    }
+
+    pub fn cap_bytes(&self) -> u64 {
+        self.0.cap_bytes()
+    }
+
+    pub fn usage(&self) -> oboro_cuda_sys::HbmUsage {
+        self.0.usage()
+    }
+
+    /// Charge the complete request atomically and release it on guard drop.
+    pub fn reserve(&self, bytes: u64) -> Result<oboro_cuda_sys::HbmBudgetGuard, CudaError> {
+        self.0.reserve(bytes).map_err(device_error)
+    }
+}
+
 /// An opened CUDA device capable of running the embedded kernel image.
 /// Construction fails when the driver, device architecture or image is unavailable.
 pub struct CudaKernelBackend {
@@ -17,6 +54,33 @@ impl CudaKernelBackend {
         Ok(Self {
             device: CudaDevice::open(ordinal).map_err(device_error)?,
         })
+    }
+
+    /// Process-local explicit CUDA payload accounting shared by this physical GPU.
+    pub fn hbm_arena(&self) -> HbmArena {
+        HbmArena(self.device.hbm_arena().clone())
+    }
+
+    /// Reopen an authorized regular file with Linux direct I/O. The original
+    /// file description retains its buffering and offset.
+    #[cfg(target_os = "linux")]
+    pub fn open_direct_file(&self, file: &std::fs::File) -> Result<std::fs::File, CudaError> {
+        self.device.open_direct_file(file).map_err(direct_error)
+    }
+
+    /// Scatter-read complete, page-aligned blocks into CUDA-allocated page-locked host
+    /// memory. Data from the filesystem still needs application authentication.
+    #[cfg(target_os = "linux")]
+    pub fn read_direct_blocks(
+        &self,
+        file: &std::fs::File,
+        offsets: &[u64],
+        block_bytes: usize,
+        host_payload_budget: usize,
+    ) -> Result<Vec<u8>, CudaError> {
+        self.device
+            .read_direct_blocks(file, offsets, block_bytes, host_payload_budget)
+            .map_err(direct_error)
     }
 
     /// Compute capability of the device reported by the CUDA driver (90 for Hopper).
@@ -204,6 +268,15 @@ fn canonical_words(values: &[M31]) -> Result<Redacted<Vec<u32>>, CudaError> {
     out.expose_secret_mut()
         .extend(values.iter().map(|v| v.value()));
     Ok(out)
+}
+
+#[cfg(target_os = "linux")]
+fn direct_error(error: oboro_cuda_sys::DirectReadError) -> CudaError {
+    use oboro_cuda_sys::DirectReadError;
+    match error {
+        DirectReadError::Io => CudaError::HostDmaTransferFailed,
+        DirectReadError::Device(device) => device_error(device),
+    }
 }
 
 fn device_error(e: DeviceError) -> CudaError {

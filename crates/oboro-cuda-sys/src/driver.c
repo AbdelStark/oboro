@@ -1,9 +1,11 @@
+#define _GNU_SOURCE
 // Private Linux CUDA Driver bridge. All sizes and scalar types are fixed by
 // the checked Rust entrypoints. No host buffers or borrowed names are retained.
 #include <cuda.h>
 #include <dlfcn.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <sys/mman.h>
 
 // Resolve stable versioned driver ABI names. ctx_create and sync explicitly
 // select signatures that predate cuCtxCreate_v4 and cuCtxSynchronize_v2.
@@ -17,6 +19,7 @@ struct session {
     __typeof__(&cuDeviceGet) device;
     __typeof__(&cuDeviceGetAttribute) attr;
     __typeof__(&cuDeviceGetName) name;
+    __typeof__(&cuDeviceGetPCIBusId) pci;
     __typeof__(&cuDeviceTotalMem) total;
     CUresult (CUDAAPI *ctx_create)(CUcontext *, unsigned, CUdevice);
     __typeof__(&cuCtxDestroy) destroy;
@@ -28,6 +31,8 @@ struct session {
     __typeof__(&cuFuncGetAttribute) function_attr;
     __typeof__(&cuMemAlloc) alloc;
     __typeof__(&cuMemFree) release;
+    __typeof__(&cuMemHostAlloc) host_alloc;
+    __typeof__(&cuMemFreeHost) host_free;
     __typeof__(&cuMemcpyHtoD) h2d;
     __typeof__(&cuMemcpyDtoH) d2h;
     __typeof__(&cuMemsetD8) clear;
@@ -35,14 +40,15 @@ struct session {
     CUresult (CUDAAPI *sync)(void);
 };
 
-enum { OK, UNAVAILABLE, ARCH, IMAGE, ALLOCATION, LAUNCH, CONTEXT_UNCERTAIN };
+enum { OK, UNAVAILABLE, ARCH, IMAGE, ALLOCATION, LAUNCH, CONTEXT_UNCERTAIN, DIRECT_IO };
 
-void oboro_hopper_close(void *handle) {
+int oboro_hopper_close(void *handle) {
     struct session *s = handle;
-    if (s == NULL) return;
-    if (s->context != NULL) s->destroy(s->context);  // releases private module and allocations
+    if (s == NULL) return OK;
+    const int confirmed = s->context == NULL || s->destroy(s->context) == CUDA_SUCCESS;
     if (s->lib != NULL) dlclose(s->lib);
     free(s);
+    return confirmed ? OK : LAUNCH;
 }
 
 static int resolve(struct session *s) {
@@ -51,6 +57,7 @@ static int resolve(struct session *s) {
     GET(device, "cuDeviceGet");
     GET(attr, "cuDeviceGetAttribute");
     GET(name, "cuDeviceGetName");
+    GET(pci, "cuDeviceGetPCIBusId");
     GET(total, "cuDeviceTotalMem_v2");
     GET(ctx_create, "cuCtxCreate_v2");
     GET(destroy, "cuCtxDestroy_v2");
@@ -62,6 +69,8 @@ static int resolve(struct session *s) {
     GET(function_attr, "cuFuncGetAttribute");
     GET(alloc, "cuMemAlloc_v2");
     GET(release, "cuMemFree_v2");
+    GET(host_alloc, "cuMemHostAlloc");
+    GET(host_free, "cuMemFreeHost");
     GET(h2d, "cuMemcpyHtoD_v2");
     GET(d2h, "cuMemcpyDtoH_v2");
     GET(clear, "cuMemsetD8_v2");
@@ -94,7 +103,7 @@ static int restore(struct session *s, CUcontext previous) {
     return LAUNCH;
 }
 
-int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, uint64_t *total, unsigned char *name) {
+int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, uint64_t *total, unsigned char *name, unsigned char *pci) {
     struct session *s = calloc(1, sizeof(*s));
     if (s == NULL) return ALLOCATION;
     int result = UNAVAILABLE;
@@ -106,6 +115,7 @@ int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, ui
     if (s->device(&device, ordinal) != CUDA_SUCCESS
         || s->attr(&major, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR, device) != CUDA_SUCCESS
         || s->attr(&minor, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR, device) != CUDA_SUCCESS
+        || s->pci((char *)pci, 32, device) != CUDA_SUCCESS
         || s->total(&bytes, device) != CUDA_SUCCESS
         || s->name((char *)name, 256, device) != CUDA_SUCCESS) goto fail;
     if (major != 9 || minor != 0) { result = ARCH; goto fail; }
@@ -211,9 +221,27 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[3],
     }
 }
 
+// All application cuMemAlloc/cuMemFree calls pass through the Rust arena. It
+// serializes just the native allocator operation and its accounting update.
+struct buffer_change {
+    struct session *s;
+    CUdeviceptr *ptr;
+    size_t bytes;
+};
+static int allocate_buffer(void *arg) {
+    struct buffer_change *c = arg;
+    return c->s->alloc(c->ptr, c->bytes);
+}
+static int free_buffer(void *arg) {
+    struct buffer_change *c = arg;
+    return c->s->release(*c->ptr);
+}
+typedef int (*account_change)(void *, size_t, int, int (*)(void *), void *);
+
 int oboro_hopper_run(void *handle, uint32_t op, const void *a, size_t a_bytes,
                      const void *b, size_t b_bytes, void *out, size_t out_bytes,
-                     uint32_t x, uint32_t y, uint32_t z, uint64_t first_index) {
+                     uint32_t x, uint32_t y, uint32_t z, uint64_t first_index,
+                     void *ticket, account_change account) {
     struct session *s = handle;
     CUcontext previous;
     if (s->current(&previous) != CUDA_SUCCESS) return LAUNCH;
@@ -230,7 +258,8 @@ int oboro_hopper_run(void *handle, uint32_t op, const void *a, size_t a_bytes,
     for (unsigned i = 0; i < 3; ++i) {
         if (sizes[i] == 0) continue;
         CUdeviceptr buffer;
-        CUresult allocated = s->alloc(&buffer, sizes[i]);
+        struct buffer_change change = { s, &buffer, sizes[i] };
+        CUresult allocated = account(ticket, sizes[i], 0, allocate_buffer, &change);
         if (allocated != CUDA_SUCCESS) {
             result = allocated == CUDA_ERROR_OUT_OF_MEMORY ? ALLOCATION : LAUNCH;
             goto cleanup;
@@ -252,9 +281,12 @@ cleanup:
     }
     if (s->sync() != CUDA_SUCCESS) result = LAUNCH;
     for (unsigned i = 0; i < 3; ++i) {
-        if (buffers[i] && s->release(buffers[i]) != CUDA_SUCCESS) result = LAUNCH;
+        struct buffer_change change = { s, &buffers[i], sizes[i] };
+        if (buffers[i] && account(ticket, sizes[i], 1, free_buffer, &change) != CUDA_SUCCESS) result = LAUNCH;
     }
     int restored = restore(s, previous);
     if (restored != OK) result = restored;
     return result;
 }
+
+#include "direct_io.h"

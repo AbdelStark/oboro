@@ -14,8 +14,14 @@ use std::time::SystemTime;
 use crate::zeroize::SecretVec;
 use oboro_core::{ErrorCode, OboroErrorCode};
 
+mod codeword;
+#[cfg(all(target_os = "linux", feature = "cuda"))]
+mod direct;
+#[cfg(all(target_os = "linux", feature = "cuda"))]
+pub use direct::PinnedDirectShardReader;
 mod header;
 mod shard;
+pub use codeword::{BufferedCodewordShard, CodewordBlock, CodewordBlockReader, CodewordBlockSink};
 pub use header::{TensorDtype, TensorInfo};
 pub use shard::verify_shard_range;
 
@@ -28,35 +34,60 @@ pub const MAX_CHUNK_BYTES: usize = 64 * 1024;
 #[derive(Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ShardError {
+    Transfer(oboro_cuda::CudaError),
     Io(io::ErrorKind),
     InvalidHeader(&'static str),
     TensorNotFound,
     FileChanged,
     MemoryLimit,
     ShardChecksumMismatch,
+    InvalidCodewordGeometry,
+    NoncanonicalCodewordCell,
+    InvalidBlockDelivery,
 }
 
 impl fmt::Display for ShardError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Transfer(e) => write!(f, "shard transfer failed ({e})"),
             Self::Io(kind) => write!(f, "checkpoint I/O failed ({kind})"),
             Self::InvalidHeader(reason) => write!(f, "invalid checkpoint input ({reason})"),
             Self::TensorNotFound => f.write_str("tensor absent from checkpoint"),
             Self::FileChanged => f.write_str("checkpoint changed during use"),
             Self::MemoryLimit => f.write_str("checkpoint reader memory limit exceeded"),
             Self::ShardChecksumMismatch => f.write_str("shard checksum mismatch"),
+            Self::InvalidCodewordGeometry => {
+                f.write_str("invalid source or codeword shard geometry")
+            }
+            Self::NoncanonicalCodewordCell => f.write_str("shard contains a noncanonical M31 cell"),
+            Self::InvalidBlockDelivery => {
+                f.write_str("incomplete or inconsistent shard block delivery")
+            }
         }
     }
 }
 
-impl std::error::Error for ShardError {}
+impl std::error::Error for ShardError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Transfer(e) => Some(e),
+            _ => None,
+        }
+    }
+}
 
 impl OboroErrorCode for ShardError {
     fn code(&self) -> ErrorCode {
         match self {
+            Self::Transfer(e) => e.code(),
             Self::InvalidHeader(_) | Self::TensorNotFound => ErrorCode::PRVR_006,
             Self::MemoryLimit => ErrorCode::PRVR_007,
-            Self::Io(_) | Self::FileChanged | Self::ShardChecksumMismatch => ErrorCode::PRVR_002,
+            Self::InvalidCodewordGeometry => ErrorCode::PRVR_003,
+            Self::Io(_)
+            | Self::FileChanged
+            | Self::ShardChecksumMismatch
+            | Self::NoncanonicalCodewordCell
+            | Self::InvalidBlockDelivery => ErrorCode::PRVR_002,
         }
     }
 }

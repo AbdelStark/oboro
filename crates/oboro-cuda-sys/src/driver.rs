@@ -1,4 +1,4 @@
-use super::{DeviceError, PRIME};
+use super::{DeviceError, HbmArena, HbmBudgetGuard, PRIME};
 use oboro_core::ZeroizeOnDrop;
 use std::ffi::{c_int, c_void};
 use std::ptr::NonNull;
@@ -18,8 +18,9 @@ extern "C" {
         handle: *mut *mut c_void,
         total: *mut u64,
         name: *mut u8,
+        pci: *mut u8,
     ) -> c_int;
-    fn oboro_hopper_close(handle: *mut c_void);
+    fn oboro_hopper_close(handle: *mut c_void) -> c_int;
     fn oboro_hopper_run(
         handle: *mut c_void,
         op: u32,
@@ -33,7 +34,25 @@ extern "C" {
         cols: u32,
         degree: u32,
         first_index: u64,
+        ticket: *mut c_void,
+        account: AccountChange,
     ) -> c_int;
+}
+
+type Change = unsafe extern "C" fn(*mut c_void) -> c_int;
+type AccountChange = unsafe extern "C" fn(*mut c_void, usize, c_int, Change, *mut c_void) -> c_int;
+
+unsafe extern "C" fn account_change(
+    ticket: *mut c_void,
+    bytes: usize,
+    free: c_int,
+    action: Change,
+    change: *mut c_void,
+) -> c_int {
+    // SAFETY: run passes its unique guard to the synchronous shim. Each change
+    // is the current cuMemAlloc or the matching free of one of this call's buffers.
+    let guard = unsafe { &mut *ticket.cast::<HbmBudgetGuard>() };
+    guard.native_change(bytes as u64, free != 0, || unsafe { action(change) })
 }
 
 // Keep these discriminants aligned with enum kernel in driver.c.
@@ -49,6 +68,7 @@ enum Kernel {
 struct Session {
     raw: NonNull<c_void>,
     failed: bool,
+    unconfirmed: Option<HbmBudgetGuard>,
 }
 // SAFETY: the C shim pops its private CUDA context before returning and pushes
 // it on the calling thread for each operation. The Mutex prevents overlapping
@@ -58,11 +78,19 @@ unsafe impl Send for Session {}
 impl Drop for Session {
     fn drop(&mut self) {
         // SAFETY: open transferred unique ownership, and no call can overlap Drop.
-        unsafe { oboro_hopper_close(self.raw.as_ptr()) }
+        let close = || unsafe { oboro_hopper_close(self.raw.as_ptr()) == 0 };
+        if let Some(ticket) = self.unconfirmed.take() {
+            ticket.destroy_context(close);
+        } else {
+            close();
+        }
     }
 }
 
-pub(super) struct Driver(Mutex<Session>);
+pub(super) struct Driver {
+    session: Mutex<Session>,
+    arena: HbmArena,
+}
 
 fn status(value: c_int) -> Result<(), DeviceError> {
     match value {
@@ -77,12 +105,13 @@ fn status(value: c_int) -> Result<(), DeviceError> {
 }
 
 impl Driver {
-    pub(super) fn open(ordinal: u32) -> Result<(Self, u64, String), DeviceError> {
+    pub(super) fn open(ordinal: u32) -> Result<(Self, HbmArena, String), DeviceError> {
         super::verify_image(&IMAGE.0, HASH)?;
         let ordinal = c_int::try_from(ordinal).map_err(|_| DeviceError::Shape)?;
         let mut raw = std::ptr::null_mut();
         let mut total = 0;
         let mut name = [0u8; 256];
+        let mut pci = [0u8; 32];
         // SAFETY: IMAGE is an intact, build-verified, static NVIDIA fatbin.
         // All out parameters are disjoint, initialized, and live throughout the call.
         status(unsafe {
@@ -92,18 +121,34 @@ impl Driver {
                 &mut raw,
                 &mut total,
                 name.as_mut_ptr(),
+                pci.as_mut_ptr(),
             )
         })?;
         let session = Session {
             raw: NonNull::new(raw).ok_or(DeviceError::Launch)?,
             failed: false,
+            unconfirmed: None,
         };
         let end = name
             .iter()
             .position(|&b| b == 0)
             .ok_or(DeviceError::Launch)?;
         let model = std::str::from_utf8(&name[..end]).map_err(|_| DeviceError::Launch)?;
-        Ok((Self(Mutex::new(session)), total, model.to_owned()))
+        let end = pci
+            .iter()
+            .position(|&b| b == 0)
+            .filter(|&n| n != 0)
+            .ok_or(DeviceError::Unavailable)?;
+        pci[end..].fill(0);
+        let arena = HbmArena::for_device(pci, total)?;
+        Ok((
+            Self {
+                session: Mutex::new(session),
+                arena: arena.clone(),
+            },
+            arena,
+            model.to_owned(),
+        ))
     }
 
     pub(super) fn gemv(
@@ -194,10 +239,23 @@ impl Driver {
         valid: impl FnOnce(&[O]) -> bool,
     ) -> Result<(), DeviceError> {
         let (op, shape, first_index) = launch;
-        let mut session = self.0.lock().map_err(|_| DeviceError::Launch)?;
+        let mut session = self.session.lock().map_err(|_| DeviceError::Launch)?;
         if session.failed {
             return Err(DeviceError::Launch);
         }
+        let a_bytes = std::mem::size_of_val(a);
+        let b_bytes = std::mem::size_of_val(b);
+        let out_bytes = std::mem::size_of_val(out);
+        let output_allocation = if matches!(op, Kernel::Circle) {
+            0
+        } else {
+            out_bytes
+        };
+        let bytes = a_bytes
+            .checked_add(b_bytes)
+            .and_then(|v| v.checked_add(output_allocation))
+            .ok_or(DeviceError::Shape)?;
+        let mut ticket = self.arena.reserve(bytes as u64)?;
         // SAFETY: private callers have checked the shape and element types for
         // this kernel. Slice sizes describe all allocations exactly. cuMemcpy*
         // is synchronous here; the shim never retains the host pointers.
@@ -206,17 +264,20 @@ impl Driver {
                 session.raw.as_ptr(),
                 op as u32,
                 a.as_ptr().cast(),
-                std::mem::size_of_val(a),
+                a_bytes,
                 b.as_ptr().cast(),
-                std::mem::size_of_val(b),
+                b_bytes,
                 out.as_mut_ptr().cast(),
-                std::mem::size_of_val(out),
+                out_bytes,
                 shape[0],
                 shape[1],
                 shape[2],
                 first_index,
+                (&mut ticket as *mut HbmBudgetGuard).cast(),
+                account_change,
             )
         };
+        session.unconfirmed = ticket.after_cleanup();
         let result = status(code).and_then(|_| {
             if valid(out) {
                 Ok(())
@@ -236,4 +297,10 @@ impl Driver {
 
 fn valid_words(words: &[u32]) -> bool {
     words.iter().all(|&x| x < PRIME)
+}
+
+#[path = "direct_native.rs"]
+mod direct_native;
+pub(super) fn direct_flag(fd: c_int) -> Result<c_int, crate::DirectReadError> {
+    direct_native::flag(fd)
 }

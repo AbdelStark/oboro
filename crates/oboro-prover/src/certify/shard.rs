@@ -26,18 +26,32 @@ pub fn verify_shard_range<R: Read + Seek + ?Sized>(
     if &record.sha512_checksum != trusted_checksum {
         return Err(ShardError::ShardChecksumMismatch);
     }
+    let capacity = record.byte_len.min(MAX_CHUNK_BYTES as u64) as usize;
+    let mut buffer = scratch_bytes(capacity)?;
+    hash_blocks(input, record, trusted_checksum, &mut buffer, |_| {})
+}
+
+/// The observer and whole-shard hash consume exactly the same bytes. An index
+/// built by the observer is usable only after the final digest comparison.
+pub(super) fn hash_blocks<R: Read + Seek + ?Sized>(
+    input: &mut R,
+    record: &CodewordShardEntry,
+    trusted_checksum: &[u8; 64],
+    buffer: &mut [u8],
+    mut observe: impl FnMut(&[u8]),
+) -> Result<(), ShardError> {
     let position = input.seek(SeekFrom::Start(record.byte_offset))?;
     if position != record.byte_offset {
         return Err(ShardError::Io(ErrorKind::InvalidData));
     }
     let mut remaining = record.byte_len;
-    let capacity = remaining.min(MAX_CHUNK_BYTES as u64) as usize;
-    let mut buffer = scratch_bytes(capacity)?;
+    let capacity = buffer.len();
     let mut hash = Sha512::new();
     while remaining > 0 {
         let count = remaining.min(capacity as u64) as usize;
         input.read_exact(&mut buffer[..count])?;
         hash.update(&buffer[..count]);
+        observe(&buffer[..count]);
         remaining -= count as u64;
     }
     if &hash.finalize() != trusted_checksum {

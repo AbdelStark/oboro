@@ -130,20 +130,20 @@ mod tests {
         let mut model = stream_model();
         model.codeword_columns.push(vec![]);
         assert!(matches!(
-            model.checked_online_epoch_rows(0, 32, 7),
+            model.checked_online_epoch_rows(0, 32, 7, None),
             Err(ProverError::InvalidGeometry { .. })
         ));
         model.codeword_columns.clear();
         // Registration mask is outside the twelve epoch-0 mask rows.
         model.coeff_rows[2].pop();
         assert!(matches!(
-            model.checked_online_epoch_rows(0, 32, 7),
+            model.checked_online_epoch_rows(0, 32, 7, None),
             Err(ProverError::InvalidGeometry { .. })
         ));
         model.coeff_rows[2].push(M31::ZERO);
         model.coeff_rows[0].pop();
         assert!(matches!(
-            model.checked_online_epoch_rows(0, 32, 7),
+            model.checked_online_epoch_rows(0, 32, 7, None),
             Err(ProverError::InvalidGeometry { .. })
         ));
     }
