@@ -144,7 +144,7 @@ fn help(program: Program) -> &'static str {
             "oboro — single-matrix reference prover and verifier\n",
             "Usage: oboro <command> [options]\n",
             "  models | compare-flashprove [--format text|json]\n",
-            "  demo [--trace FILE] [--init-epoch-store NEW --allow-local-epoch-wal] [--out-obm FILE] [--out-obp FILE] [--out-statement FILE] [--format text|json]\n",
+            "  demo [--trace FILE] [--init-epoch-store NEW --allow-local-epoch-wal [--audit-log NEW]] [--out-obm FILE] [--out-obp FILE] [--out-statement FILE] [--format text|json]\n",
             "  prove [--weights OUT.obm] [--out OUT.obp] [--out-statement FILE] [--format text|json]\n",
             "  verify --public-fixture --obm FILE --proof FILE --statement FILE [--format text|json]\n",
             "  inspect <FILE> [--json]  |  inspect --artifact FILE [--format text|json]\n",
@@ -173,6 +173,7 @@ fn dispatch(program: Program, cmd: Command, format: OutputFormat) -> Result<Stri
         }
         Command::Demo {
             init_epoch_store,
+            audit_log,
             trace,
             out_obm,
             out_obp,
@@ -180,6 +181,7 @@ fn dispatch(program: Program, cmd: Command, format: OutputFormat) -> Result<Stri
         } => crate::demo_report(
             trace.as_deref(),
             init_epoch_store.as_deref(),
+            audit_log.as_deref(),
             out_obm.as_deref(),
             out_obp.as_deref(),
             out_statement.as_deref(),

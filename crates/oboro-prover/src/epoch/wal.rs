@@ -206,6 +206,20 @@ impl fmt::Debug for FsWalEpochStore {
 }
 
 impl FsWalEpochStore {
+    /// Reads the durable consumed slot count under the journal lock. Pending and
+    /// completed reservations both count. This snapshot allocates no new epoch.
+    pub fn reservation_progress(&self) -> Result<super::RotationWindow, EpochError> {
+        let (file, state) = self.locked_replay()?;
+        // A writer could have exited after appending a complete record and before sync.
+        self.persist(&file, None)?;
+        Ok(super::RotationWindow::from_journal(
+            state.header_hash,
+            state.model_root,
+            state.limit,
+            state.leases.len() as u32,
+        ))
+    }
+
     /// Exclusively create a previously absent journal. An existing or partially
     /// initialized file is preserved for diagnosis.
     pub fn create(

@@ -298,15 +298,22 @@ fn demo_greedy_token(weights: &[i8], activations: &[i16]) -> u32 {
 pub(crate) fn demo_report(
     trace: Option<&Path>,
     init_epoch_store: Option<&Path>,
+    audit_log: Option<&Path>,
     out_obm: Option<&Path>,
     out_obp: Option<&Path>,
     out_statement: Option<&Path>,
     format: OutputFormat,
 ) -> Result<String, CliFailure> {
-    let requested = [out_obm, out_obp, out_statement, init_epoch_store];
+    let requested = [out_obm, out_obp, out_statement, init_epoch_store, audit_log];
     let paths = output_paths(requested)?;
     if let Some(wal) = &paths[3] {
         check_journal_names(wal, &paths[..3])?;
+    }
+    if let Some(log) = &paths[4] {
+        if log.try_exists().map_err(CliFailure::io)? {
+            return Err(CliFailure::io(io::ErrorKind::AlreadyExists.into()));
+        }
+        check_journal_names(log, &paths[..4])?;
     }
     let capture = trace
         .map(|path| crate::demo_trace::load(path, &paths))
@@ -344,6 +351,10 @@ pub(crate) fn demo_report(
         world_b_numerator: 347_463,
     };
     let t_prove = Instant::now();
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let mut audit_checkpoint = None;
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    let audit_checkpoint: Option<oboro::core::observability::AuditCheckpoint> = None;
     let obp_bytes = if let Some(path) = &paths[3] {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
@@ -353,13 +364,21 @@ pub(crate) fn demo_report(
             // Fresh differently-spelled paths can resolve to the new WAL on this
             // filesystem. Detect that identity before reserving an epoch.
             output_paths(requested)?;
-            oboro::prove_public_fixture_with_epoch_store(
-                &model,
-                &stmt,
-                &witness,
-                &store,
-                oboro::EpochStorePolicy::AllowLocalEpochWal,
-            )
+            let policy = oboro::EpochStorePolicy::AllowLocalEpochWal;
+            if let Some(log) = &paths[4] {
+                let audit = crate::epoch_audit::EpochAudit::create(log, &stmt)?;
+                output_paths(requested)?;
+                let proof = oboro::prove_public_fixture_with_observability(
+                    &model, &stmt, &witness, &store, policy, &audit,
+                )
+                .map_err(CliFailure::typed)?;
+                audit_checkpoint = Some(audit.checkpoint()?);
+                Ok(proof)
+            } else {
+                oboro::prove_public_fixture_with_epoch_store(
+                    &model, &stmt, &witness, &store, policy,
+                )
+            }
         }
         #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         {
@@ -391,7 +410,7 @@ pub(crate) fn demo_report(
         // Keep the journal distinct from every destination through publication.
         output_paths(requested)?;
     }
-    let [manifest, proof, statement, _] = paths;
+    let [manifest, proof, statement, _, _] = paths;
     publish_outputs(&[manifest, proof, statement], &contents)?;
     let (wal_json, wal_text) = if init_epoch_store.is_some() {
         (r#""epoch_store":{"backend":"FsWal","epoch_index":0,"vm_rollback_protected":false},"#, "\nEpoch 0 consumed in the local crash-only WAL. Restoring a VM snapshot can roll it back.")
@@ -399,15 +418,25 @@ pub(crate) fn demo_report(
         ("", "")
     };
 
+    let (audit_json, audit_text) = audit_checkpoint.map_or_else(Default::default, |tip| {
+        let hash = crate::digest_hex(&tip.event_hash);
+        (
+            format!(
+                r#""audit_checkpoint":{{"records":{},"event_hash":"{}"}},"#,
+                tip.records, hash
+            ),
+            format!("\nAudit checkpoint ({} records) {}", tip.records, hash),
+        )
+    });
     let result = match format {
         OutputFormat::Json => format!(
             concat!(r#"{{"schema_version":1,"assurance":"public_fixture","verified":true,"manifest_bytes":{},"proof_bytes":{},"#,
                 r#""r_rand":{},"epochs_p":{},"verified_queries":{},"world_b_numerator":{},"modeled_pq_qrom_bits":{},"grind_bits":0,"#,
                 r#""public_io":{{"binding":"P-Pub","output_rule":"GreedyArgmaxLowestIndex","host_selected_token":{},"matrix_proof_binds":"digest"}},"#,
-                r#"{}"transcript_privacy_certified":false,"observed":{{"backend":"CpuReferenceGpuBackend","host_arch":"{}","#,
+                r#"{}{}"transcript_privacy_certified":false,"observed":{{"backend":"CpuReferenceGpuBackend","host_arch":"{}","#,
                 r#""commit_us":{},"prove_us":{},"verify_us":{}}}}}"#),
             obm_bytes.len(), report.proof_bytes, stmt.model.r_rand, stmt.model.epochs_p, report.verified_queries,
-            stmt.world_b_numerator, report.pq_qrom_bits, output_token, wal_json, std::env::consts::ARCH, commit_us, prove_us, verify_us
+            stmt.world_b_numerator, report.pq_qrom_bits, output_token, wal_json, audit_json, std::env::consts::ARCH, commit_us, prove_us, verify_us
         ),
         OutputFormat::Text => format!(
             concat!("Oboro (朧) Public Single-Matrix 12-M31 + Stele-U/PSC Demo\n",
@@ -415,9 +444,9 @@ pub(crate) fn demo_report(
                 "Proof (.obp): {} bytes (magic OBRO, 1.000x single weight scan, single-matrix fixture) in {} us\n",
                 "The host selected token {} by lowest-index greedy argmax. The matrix proof binds the P-Pub digest.\n",
                 "Verified: OK in {} us | {} paired Circle query draws | {:.2}-bit modeled World B bound for the declared numerator (k=0), transcript privacy uncertified\n",
-                "Observed timings: local CPU reference implementation ({}){}"),
+                "Observed timings: local CPU reference implementation ({}){}{}"),
             obm_bytes.len(), stmt.model.r_rand, stmt.model.epochs_p, commit_us, report.proof_bytes, prove_us, output_token,
-            verify_us,report.verified_queries,report.pq_qrom_bits,std::env::consts::ARCH,wal_text
+            verify_us,report.verified_queries,report.pq_qrom_bits,std::env::consts::ARCH,wal_text,audit_text
         ),
     };
     Ok(result)

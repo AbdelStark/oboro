@@ -3,6 +3,13 @@ use core::fmt;
 use oboro_core::observability::EpochBackend;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+mod rotation;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub use rotation::{
+    PreparationStatus, PreparingEpochStore, RotationPreparationKey, RotationSupervisor,
+    RotationWindow,
+};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod wal;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use wal::FsWalEpochStore;

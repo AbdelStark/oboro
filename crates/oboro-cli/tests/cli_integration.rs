@@ -267,3 +267,80 @@ fn demo_rejects_journal_output_aliases() {
         .unwrap()
         .contains("OBR-CLI-001"));
 }
+
+#[test]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn audited_public_demo_pins_its_terminal_checkpoint_and_proof_digest() {
+    use oboro::core::observability::{verify_audit_chain, AuditChainError};
+    use std::fs;
+    use std::io::Cursor;
+    let dir = TestDir::new();
+    let args = [
+        "demo",
+        "--audit-log",
+        "events.jsonl",
+        "--init-epoch-store",
+        "epochs.wal",
+        "--allow-local-epoch-wal",
+        "--out-obp",
+        "proof.obp",
+        "--format",
+        "json",
+    ];
+    let result = dir.oboro(&args);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let report = String::from_utf8(result.stdout).unwrap();
+    let journal = fs::read(dir.0.join("events.jsonl")).unwrap();
+    let tip = verify_audit_chain(Cursor::new(&journal), None).unwrap();
+    let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    assert_eq!(tip.records, 2);
+    assert!(report.contains(&format!(
+        r#""audit_checkpoint":{{"records":2,"event_hash":"{}"}}"#,
+        hex(&tip.event_hash)
+    )));
+    let events = std::str::from_utf8(&journal)
+        .unwrap()
+        .lines()
+        .collect::<Vec<_>>();
+    assert_eq!(events.len(), 2);
+    assert!(events[0].contains(r#""kind":"EpochAllocated""#));
+    assert!(events[1].contains(r#""kind":"EpochCommitted""#));
+    let digest = oboro::core::sha512(&fs::read(dir.0.join("proof.obp")).unwrap());
+    assert!(events[1].contains(&format!(r#""artifact_sha512":"{}""#, hex(&digest))));
+    assert!(matches!(
+        verify_audit_chain(Cursor::new(format!("{}\n", events[0])), Some(tip)),
+        Err(AuditChainError::CheckpointMismatch)
+    ));
+}
+
+#[test]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn invalid_audit_setup_preserves_files_before_epoch_initialization() {
+    use std::fs;
+    let dir = TestDir::new();
+    let orphan = dir.oboro(&["demo", "--audit-log", "events"]);
+    assert_eq!(orphan.status.code(), Some(2));
+    let common = [
+        "demo",
+        "--init-epoch-store",
+        "wal",
+        "--allow-local-epoch-wal",
+        "--audit-log",
+    ];
+    let mut args = common.to_vec();
+    args.push("wal");
+    assert_eq!(dir.oboro(&args).status.code(), Some(2));
+    assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 0);
+    fs::write(dir.0.join("events"), b"keep existing audit trail").unwrap();
+    *args.last_mut().unwrap() = "events";
+    assert_eq!(dir.oboro(&args).status.code(), Some(4));
+    assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 1);
+    assert_eq!(
+        fs::read(dir.0.join("events")).unwrap(),
+        b"keep existing audit trail"
+    );
+}

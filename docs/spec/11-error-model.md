@@ -62,7 +62,7 @@ pub enum OboroError {
 
 ## 3. Machine Error Code Registry
 
-Each subsystem owns a contiguous numeric block (`1000`..`13099`) and string prefix:
+Each subsystem owns a contiguous numeric block (`1000`..`14099`) and string prefix:
 
 | Prefix | Numeric Range | Crate / Subsystem | Default CLI Exit Code |
 | :--- | :--- | :--- | :--- |
@@ -79,6 +79,7 @@ Each subsystem owns a contiguous numeric block (`1000`..`13099`) and string pref
 | `OBR-EPCH-` | `11000..11099` | `oboro-prover::EpochStore` (`OBR-EPCH-001..099`, persistence/rollback/depletion) | `1` (rollback), `4` (I/O), or `5` (budget) |
 | `OBR-CLI-` | `12000..12099` | `oboro-cli` argument validation | `2` (usage) |
 | `OBR-FFI-` | `13000..13099` | `oboro-bridge-ffi` host boundary | `2`, `5` or `6` |
+| `OBR-AUDT-` | `14000..14099` | `oboro-core` public audit chain | `1` or `4` |
 
 ### 3.1 Assigned codes
 
@@ -133,6 +134,8 @@ Each row specifies the assigned suffixes for one namespace. Combine the prefix, 
 | OBR-FFI | 004 | 5 | Yes | Caller output buffer too small |
 | OBR-FFI | 005 | 6 | No | Contained boundary panic or internal failure |
 | OBR-FFI | 006 | 5 | Yes | Session resource limit |
+| OBR-AUDT | 001 | 1 | No | Audit record, chain or expected checkpoint mismatch |
+| OBR-AUDT | 002 | 4 | No | Audit sink I/O failure or poisoned writer |
 
 The entire `OBR-EPCH-001..099` range (`11001..11099`) is reserved for epoch management. The table includes assignments for future verifier, GPU and serving errors so later implementations retain the specified codes. Epoch rollback uses the cryptographic rejection exit specified in RFC-0011 §4.
 
@@ -181,6 +184,8 @@ The entire `OBR-EPCH-001..099` range (`11001..11099`) is reserved for epoch mana
 | `RFC-0014` `<= 40%` HBM cap exceeded (`> 32.0 GB` dec) | `OBR-CUDA-002` | `CudaError::HbmBudgetExceeded` | Config | Reduce `B_grp` (`<= 15`) or shard across more GPUs; do not spill L0 codewords into HBM. | `5` |
 | GPU driver / kernel launch / async DMA failure (`[v1.0]`) | `OBR-CUDA-003..005` | `CudaError::{DeviceNotAvailable, KernelLaunchFailed, HostDmaTransferFailed}` | Retryable | Reset stream/context, verify device health, retry batch; never silently fall back to unverified output. | `6` |
 | OS CSPRNG failure (`[v0.2]`) | `OBR-PRVR-001` | `ProverError::EntropyFailure` | No | Abort immediately; never fall back to a static or weak seed. | `4` |
+| Invalid or incomplete public audit evidence | `OBR-AUDT-001` | `AuditChainError` | No | Check the independently retained terminal checkpoint and canonical record sequence. | `1` |
+| Audit I/O failure or uncertain append | `OBR-AUDT-002` | `AuditChainError` | No | Stop the writer and inspect the sink against its trusted checkpoint. | `4` |
 | Epoch journal or backend I/O failure | `OBR-EPCH-004` | `EpochError::{StoreCorrupted, BackendUnavailable}` | Halt | Preserve the authoritative journal. A new journal resets the budget. | `4` |
 | Invalid epoch reservation or conflicting completion | `OBR-EPCH-005` | `EpochError::InvalidLease` | No | Match the registered model, reservation and proof digest. | `1` |
 | Local WAL policy or unavailable rotation | `OBR-EPCH-006` | `EpochError::{LocalWalNotAllowed,RotationUnavailable}` | No | Use the explicitly authorized host tier and an admitted generation. | `5` |
