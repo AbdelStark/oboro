@@ -316,8 +316,11 @@ The shipped public matrix verifier reads a bounded, independently supplied state
 
 To integrate with Python/C++ inference servers (such as PyTorch-based serving runtimes) without polluting the zero-dependency Rust workspace, [RFC-0014](../rfcs/RFC-0014-model-certification-and-serving-bridge.md) defines an opt-in outer binding layer outside the default workspace build:
 
-- **C-ABI (`oboro_ffi.h`, optional `cdylib`)**: Exposes opaque handles (`oboro_cert_t*`, `oboro_statement_t*`, `oboro_verify_report_t`) and `int32_t oboro_verify_obp(const uint8_t* obm, size_t obm_len, const uint8_t* stmt_json, size_t stmt_len, const uint8_t* obp, size_t obp_len, oboro_verify_report_t* out_report)` returning the exact `OBR-*` error code integer ([11-error-model.md](11-error-model.md)).
-- **Python Bridge (`oboro-py`, separate wheel / optional workspace exclude)**: Thin wrapper calling the C-ABI / Rust prover trace-capture trait `StepTraceCapture` for `Exact-CQIS` (`0.00%` drift) and `Native-FP` (`MXFP4`/`FP8`/`BF16` Ziv) step traces. Never adds Python or `pyo3` dependencies to `Cargo.lock` of the core Rust workspace.
+The optional `oboro-bridge-ffi` cdylib accepts caller-owned host buffers for the public 16×32 Exact-CQIS matrix fixture. The caller supplies its signed weights, expected activations and a 64-byte application digest. It can copy and independently distribute the session's immutable manifest and schema-1 statement before accepting an OBTR layer capture. The host guard checks every input and logit and verifies the winner before the prover generates and self-verifies the public matrix proof. The public proof binds the supplied digest as an opaque application value. The application establishes its correspondence to the served tokens.
+
+`oboro_verify_obp` uses the ordinary strict verifier. A separate `oboro_verify_public_fixture_obp` admits the public fixture. Both take manifest bytes, expected statement JSON, proof bytes and a report destination. The C boundary returns zero for success or the exact numeric OBR code. The optional crate has its own lockfile. [C header](../../crates/oboro-bridge-ffi/include/oboro_ffi.h) · [Error registry](./11-error-model.md)
+
+The Python adapter uses `ctypes`. Its worker callback accepts host buffers, and its optional PyTorch forward hook copies a declared capture to host memory. Raw device pointers and full-model confidential traces require a separate backend. [Python adapter and trust contract](../../python/oboro_bridge/README.md)
 
 ---
 

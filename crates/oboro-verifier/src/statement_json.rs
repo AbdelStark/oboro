@@ -1,9 +1,53 @@
 //! Public matrix statement JSON shared with the CLI.
+use crate::{ObmCertificate, PublicStatement, VerifyError};
 use oboro_pcs::wire::PublicMatrixAnchor;
 use std::io;
 
 /// Size cap for the schema-v1 public matrix statement JSON.
 pub const MAX_STATEMENT_JSON_BYTES: usize = 16 * 1024;
+
+/// Binds a separately supplied public-matrix statement to its expected verifier manifest.
+pub fn bind_public_matrix_anchor(
+    fields: PublicMatrixAnchor,
+    cert: ObmCertificate,
+) -> Result<PublicStatement, VerifyError> {
+    if fields.model_manifest_digest != cert.to_manifest()?.model_manifest_digest()? {
+        return Err(VerifyError::HeaderMismatchWithStatement);
+    }
+    Ok(PublicStatement {
+        model: cert,
+        epoch_index: u32::try_from(fields.epoch)
+            .map_err(|_| VerifyError::HeaderMismatchWithStatement)?,
+        public_io_digest: fields.public_io_digest,
+        world_b_numerator: fields.world_b_numerator,
+    })
+}
+
+/// Encodes the canonical schema-v1 public-matrix JSON distributed by the
+/// application that fixes the expected statement.
+pub fn encode_public_matrix_statement_json(stmt: &PublicStatement) -> Result<String, VerifyError> {
+    fn hex(bytes: &[u8; 64]) -> String {
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        let mut out = String::with_capacity(bytes.len() * 2);
+        for &b in bytes {
+            out.push(char::from(HEX[usize::from(b >> 4)]));
+            out.push(char::from(HEX[usize::from(b & 15)]));
+        }
+        out
+    }
+    let fields = PublicMatrixAnchor::from_statement(stmt)?;
+    Ok(format!(
+        concat!(
+            "{{\"schema_version\":1,\"statement_kind\":\"public_matrix\",",
+            "\"model_manifest_digest\":\"{}\",\"epoch_index\":{},",
+            "\"public_io_digest\":\"{}\",\"world_b_numerator\":{}}}\n"
+        ),
+        hex(&fields.model_manifest_digest),
+        fields.epoch,
+        hex(&fields.public_io_digest),
+        fields.world_b_numerator,
+    ))
+}
 
 fn invalid(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-exclude = ["fuzz"]
+exclude = ["fuzz", "crates/oboro-bridge-ffi"]
 members = [
     "crates/oboro-zeroize",
     "crates/oboro-core",

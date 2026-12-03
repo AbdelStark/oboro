@@ -38,6 +38,10 @@ jobs:
         run: cargo clippy --locked --offline --workspace --all-targets -- -D warnings
       - name: Run workspace unit and negative-control tests
         run: cargo test --locked --offline --workspace
+      - name: Test the optional host ABI with real C and ctypes clients
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/oboro-ffi-target
+        run: sh crates/oboro-bridge-ffi/tests/smoke.sh
       - name: Check runtime-selected SHA-512 and replay the scalar proof
         run: |
           cargo clippy --locked --offline -p oboro-sha512-simd --all-targets --all-features -- -D warnings

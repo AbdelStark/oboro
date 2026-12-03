@@ -1,36 +1,13 @@
 //! Schema-v1 public input for the single-matrix fixture.
-
-use crate::{digest_hex, CliFailure};
-use oboro::pcs::wire::PublicMatrixAnchor;
-use oboro::verifier::{parse_public_matrix_anchor_json as parse, MAX_STATEMENT_JSON_BYTES};
-use oboro::{ObmCertificate, PublicStatement, VerifyError};
+use crate::CliFailure;
+use oboro::verifier::{
+    bind_public_matrix_anchor as bind, encode_public_matrix_statement_json,
+    parse_public_matrix_anchor_json as parse, MAX_STATEMENT_JSON_BYTES,
+};
+use oboro::{ObmCertificate, PublicStatement};
 use std::fs::File;
-use std::io::{self, Read};
+use std::io::Read;
 use std::path::Path;
-
-fn manifest_digest(cert: &ObmCertificate) -> Result<[u8; 64], CliFailure> {
-    cert.to_manifest()
-        .map_err(CliFailure::typed)?
-        .model_manifest_digest()
-        .map_err(CliFailure::typed)
-}
-
-fn bind(fields: PublicMatrixAnchor, cert: ObmCertificate) -> Result<PublicStatement, CliFailure> {
-    if fields.model_manifest_digest != manifest_digest(&cert)? {
-        return Err(CliFailure::typed(VerifyError::HeaderMismatchWithStatement));
-    }
-    Ok(PublicStatement {
-        model: cert,
-        epoch_index: u32::try_from(fields.epoch).map_err(|_| {
-            CliFailure::io(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "statement epoch exceeds u32",
-            ))
-        })?,
-        public_io_digest: fields.public_io_digest,
-        world_b_numerator: fields.world_b_numerator,
-    })
-}
 
 pub(crate) fn load(path: &Path, cert: ObmCertificate) -> Result<PublicStatement, CliFailure> {
     let mut bytes = Vec::new();
@@ -39,20 +16,11 @@ pub(crate) fn load(path: &Path, cert: ObmCertificate) -> Result<PublicStatement,
         .take(MAX_STATEMENT_JSON_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(CliFailure::io)?;
-    bind(parse(&bytes).map_err(CliFailure::io)?, cert)
+    bind(parse(&bytes).map_err(CliFailure::io)?, cert).map_err(CliFailure::typed)
 }
 
 pub(crate) fn encode(stmt: &PublicStatement) -> Result<String, CliFailure> {
-    let model = digest_hex(&manifest_digest(&stmt.model)?);
-    let public_io = digest_hex(&stmt.public_io_digest);
-    Ok(format!(
-        concat!(
-            "{{\"schema_version\":1,\"statement_kind\":\"public_matrix\",",
-            "\"model_manifest_digest\":\"{}\",\"epoch_index\":{},",
-            "\"public_io_digest\":\"{}\",\"world_b_numerator\":{}}}\n"
-        ),
-        model, stmt.epoch_index, public_io, stmt.world_b_numerator,
-    ))
+    encode_public_matrix_statement_json(stmt).map_err(CliFailure::typed)
 }
 
 #[cfg(test)]

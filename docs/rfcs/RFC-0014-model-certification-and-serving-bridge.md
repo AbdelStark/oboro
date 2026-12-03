@@ -160,8 +160,8 @@ oboro demo --trace capture.obtr --format json
 ```
 
 **Optional `v0.4` C-ABI and thin Python adapter (`crates/oboro-bridge-ffi`)**:
-- Kept in an isolated optional workspace member (`oboro-bridge-ffi`, outside `oboro-core` and `oboro-verifier`, which retain `#![forbid(unsafe_code)]`) exposing a small opaque-handle C-ABI (`oboro_bridge_v1_session_new`, `oboro_bridge_v1_push_layer_trace`, `oboro_bridge_v1_prove_batch`, `oboro_bridge_v1_session_free`) accepting pinned host or CUDA device pointers with explicit ownership and lifetime checks.
-- A thin Python package (`python/oboro_bridge/`) wraps the C-ABI via `ctypes` (zero compiled PyO3 build burden on air-gapped hosts) to hook PyTorch forward hooks and vLLM `Worker` step callbacks without copying weight matrices across Python.
+- The workspace-excluded `oboro-bridge-ffi` cdylib exposes an opaque session handle, checked layer submission, public artifact copying, proof generation and strict or explicit public-fixture verification. The current backend admits one 16×32 host matrix per session. Rust owns copied inputs until erasure. The caller retains its original buffers and the independently trusted public statement.
+- The Python adapter has no Rust or CPython extension dependencies. Its PyTorch forward hook and worker callback submit a complete projection capture through the same ABI. Applications control any device-to-host copies. Full-model admission follows the registered serving relation. [C and Python interfaces](../spec/09-public-api.md#5-optional-c-abi-and-python-ml-serving-bridge-v04)
 - **Fail-closed drift gate**: On `Exact-CQIS`, the bridge verifies bitwise identity between captured serving logits/argmax and `oboro-ir`'s deterministic fixed-point step evaluator before invoking the prover; on `Native-FP`, it verifies `|y_served - f_real(x)| <= kappa * ULP` on every captured unary op. Any discrepancy aborts with `ProverError::ServingDriftDetected` (`OBR-PRVR-004`) rather than emitting an invalid or relaxed proof (explicitly banning `clipped-gap` tolerances).
 
 ### 3. `P-Pub` and `P-ZK` Prompt/Completion IO Commitment Binding
