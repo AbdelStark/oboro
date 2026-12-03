@@ -1,0 +1,189 @@
+//! Single-rounded dot products of finite, public BF16 operands (RFC-0009 §3).
+
+use super::{accumulator::ExactDot, NativeFpError, MAX_NATIVE_DOT_LEN};
+
+pub const BF16_ZIV_WINDOW_BITS: u32 = 32;
+// A finite BF16 is an integer times 2^-133, so every product is on this grid.
+const PRODUCT_GRID: i32 = -266;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Bf16Dot {
+    pub bits: u16,
+    /// Maximum effective biased exponent sum across nonzero products. Each
+    /// operand contributes max(raw exponent, 1), including subnormals. Thus
+    /// 1 × 1 has anchor 254, and an all-zero set of products has no anchor.
+    pub anchor: Option<u16>,
+    /// True if the rigorous interval did not determine the rounded result
+    /// and exact accumulation was required. An exact tie with no omitted bits
+    /// is decided directly by round-to-nearest, ties-to-even.
+    pub used_fallback: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u8)]
+pub enum Bf16TieZonePolicy {
+    FixedComplete = 1,
+    UniformTiered = 2,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u8)]
+pub enum TieZoneTier {
+    Tier1Compact = 1,
+    Tier2Dense = 2,
+    Tier3Complete = 3,
+}
+
+/// Public fallback capacity. This is a shape calculation; it does not allocate
+/// masked slots, prove their contents, or provide a timing guarantee.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Bf16TieZonePlan {
+    pub tier: TieZoneTier,
+    pub capacity: usize,
+}
+
+impl Bf16TieZonePolicy {
+    /// Selects capacity for unresolved rounding intervals in one projection.
+    /// FixedComplete always returns the full public output count. UniformTiered
+    /// discloses its selected tier. For small projections, cap the compact
+    /// minimum at the output count and preserve nondecreasing capacities.
+    pub fn plan(self, outputs: usize, ambiguous: usize) -> Result<Bf16TieZonePlan, NativeFpError> {
+        if outputs == 0 || ambiguous > outputs {
+            return Err(NativeFpError::Shape);
+        }
+        let compact = outputs.div_ceil(128).max(64).min(outputs);
+        let dense = outputs.div_ceil(16).max(compact);
+        let (tier, capacity) = match self {
+            Self::UniformTiered if ambiguous <= compact => (TieZoneTier::Tier1Compact, compact),
+            Self::UniformTiered if ambiguous <= dense => (TieZoneTier::Tier2Dense, dense),
+            _ => (TieZoneTier::Tier3Complete, outputs),
+        };
+        Ok(Bf16TieZonePlan { tier, capacity })
+    }
+}
+
+/// Signed significand and effective biased exponent of one finite operand.
+fn decode(raw: u16) -> Result<(i64, u16), NativeFpError> {
+    let exponent = (raw >> 7) & 0xff;
+    if exponent == 0xff {
+        return Err(NativeFpError::NonFinite);
+    }
+    let fraction = i64::from(raw & 0x7f);
+    let significand = if exponent == 0 {
+        fraction
+    } else {
+        fraction + 128
+    };
+    let signed = if raw & 0x8000 == 0 {
+        significand
+    } else {
+        -significand
+    };
+    Ok((signed, exponent.max(1)))
+}
+
+fn product(a: u16, b: u16) -> Result<(i64, u16), NativeFpError> {
+    let (a, ea) = decode(a)?;
+    let (b, eb) = decode(b)?;
+    Ok((a * b, ea + eb))
+}
+
+fn round_endpoint(coefficient: i64, exponent: i32) -> Result<u16, NativeFpError> {
+    let mut value = ExactDot::default();
+    value.add(i128::from(coefficient), exponent)?;
+    // Keep signed infinities distinct for interval comparisons. The public dot
+    // returns a typed error for a rounded overflow.
+    match value.round_bf16() {
+        Err(NativeFpError::Overflow) => Ok(if coefficient < 0 { 0xff80 } else { 0x7f80 }),
+        result => result,
+    }
+}
+
+/// Rounds the exact real dot product of 1..=16,384 public finite BF16 pairs
+/// once to BF16, using round-to-nearest, ties-to-even. Exact zero maps to +0,
+/// including signed-zero inputs. A negative nonzero value may round to −0.
+/// Nonfinite inputs and a result rounding to infinity have typed errors.
+///
+/// Retains product exponent sums at or above anchor−32. For each omitted term
+/// its magnitude in the retained unit is at most ceil(mantissa / 2^gap).
+/// Positive and negative bounds enclose the exact sum, even under cancellation.
+/// A result is accepted directly only when both endpoint encodings agree.
+pub fn bf16_dot(a: &[u16], b: &[u16]) -> Result<Bf16Dot, NativeFpError> {
+    if a.len() != b.len() || a.is_empty() || a.len() > MAX_NATIVE_DOT_LEN {
+        return Err(NativeFpError::Shape);
+    }
+    let pairs = a.iter().copied().zip(b.iter().copied());
+    let mut anchor: Option<u16> = None;
+    for (x, y) in pairs.clone() {
+        let (mantissa, exponent) = product(x, y)?;
+        if mantissa != 0 {
+            anchor = Some(anchor.map_or(exponent, |prior| prior.max(exponent)));
+        }
+    }
+    let Some(max_exponent) = anchor else {
+        return Ok(Bf16Dot {
+            bits: 0,
+            anchor,
+            used_fallback: false,
+        });
+    };
+    // Product units are 2^(E−2−266), where E is the effective biased sum.
+    let cutoff = max_exponent
+        .saturating_sub(BF16_ZIV_WINDOW_BITS as u16)
+        .max(2);
+    let unit_exponent = PRODUCT_GRID + i32::from(cutoff - 2);
+    let mut head = 0i64;
+    let mut negative_bound = 0i64;
+    let mut positive_bound = 0i64;
+    for (x, y) in pairs.clone() {
+        let (mantissa, exponent) = product(x, y)?;
+        if mantissa == 0 {
+            continue;
+        }
+        if exponent >= cutoff {
+            // At most 2^14 products and |mantissa| <= 65025: the head and
+            // both endpoints have magnitude at most 65025 × 2^(14+32) < 2^62.
+            head += mantissa << (exponent - cutoff);
+        } else {
+            // For a nonzero product and gap >= 16, the ceiling is exactly 1.
+            let divisor = 1u64 << (cutoff - exponent).min(16);
+            let ceiling = mantissa.unsigned_abs().div_ceil(divisor) as i64;
+            if mantissa < 0 {
+                negative_bound += ceiling;
+            } else {
+                positive_bound += ceiling;
+            }
+        }
+    }
+    let low = head - negative_bound;
+    let high = head + positive_bound;
+    let lower = round_endpoint(low, unit_exponent)?;
+    let upper = if low == high {
+        lower
+    } else {
+        round_endpoint(high, unit_exponent)?
+    };
+    if lower == upper {
+        if lower & 0x7fff == 0x7f80 {
+            return Err(NativeFpError::Overflow);
+        }
+        return Ok(Bf16Dot {
+            bits: lower,
+            anchor,
+            used_fallback: false,
+        });
+    }
+    let mut exact = ExactDot::default();
+    for (x, y) in pairs {
+        let (mantissa, exponent) = product(x, y)?;
+        exact.add(i128::from(mantissa), PRODUCT_GRID + i32::from(exponent - 2))?;
+    }
+    Ok(Bf16Dot {
+        bits: exact.round_bf16()?,
+        anchor,
+        used_fallback: true,
+    })
+}
+
+#[cfg(test)]
+mod tests;

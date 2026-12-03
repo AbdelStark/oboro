@@ -1,0 +1,248 @@
+//! Exact host accumulation for the public single-rounding projections. The
+//! smallest scaled FP8 product is on the 2^-316 grid. At d ≤ 2^14, each FP8 operand
+//! has magnitude < 2^9 and each finite binary32 scale has magnitude < 2^128.
+//! The sum of absolute products on this grid is < 2^(14+18+256+316) = 2^604.
+//! BF16 and MXFP4 fit the same ten-word magnitude.
+
+use super::NativeFpError;
+use std::cmp::Ordering;
+
+const GRID_BITS: usize = 316;
+const LIMBS: usize = 10;
+type Magnitude = [u64; LIMBS];
+
+#[derive(Default)]
+pub(super) struct ExactDot {
+    positive: Magnitude,
+    negative: Magnitude,
+}
+
+impl ExactDot {
+    /// Add coefficient × 2^exponent exactly. An out-of-range addition leaves
+    /// the previous value intact.
+    pub(super) fn add(&mut self, coefficient: i128, exponent: i32) -> Result<(), NativeFpError> {
+        if coefficient == 0 {
+            return Ok(());
+        }
+        let mut magnitude = coefficient.unsigned_abs();
+        let grid_shift = i64::from(exponent) + GRID_BITS as i64;
+        let shift = if grid_shift < 0 {
+            let removed = -grid_shift;
+            if removed > i64::from(magnitude.trailing_zeros()) {
+                return Err(NativeFpError::Bound);
+            }
+            magnitude >>= removed;
+            0
+        } else {
+            let occupied = u128::BITS - magnitude.leading_zeros();
+            if grid_shift + i64::from(occupied) > (LIMBS * 64) as i64 {
+                return Err(NativeFpError::Bound);
+            }
+            grid_shift as usize
+        };
+
+        // Split a shifted u128 across at most three consecutive u64 words.
+        let lo = magnitude as u64;
+        let hi = (magnitude >> 64) as u64;
+        let offset = shift % 64;
+        let parts = if offset == 0 {
+            [lo, hi, 0]
+        } else {
+            [
+                lo << offset,
+                (lo >> (64 - offset)) | (hi << offset),
+                hi >> (64 - offset),
+            ]
+        };
+        let sum = if coefficient < 0 {
+            &mut self.negative
+        } else {
+            &mut self.positive
+        };
+        let mut next = *sum;
+        let mut carry = 0u128;
+        for (i, word) in next[shift / 64..].iter_mut().enumerate() {
+            carry += u128::from(*word) + u128::from(parts.get(i).copied().unwrap_or(0));
+            *word = carry as u64;
+            carry >>= 64;
+            if i >= 2 && carry == 0 {
+                break;
+            }
+        }
+        if carry != 0 {
+            return Err(NativeFpError::Bound);
+        }
+        *sum = next;
+        Ok(())
+    }
+
+    /// Round the exact signed result once to finite BF16, nearest with even
+    /// ties. Mathematical zero is +0. Strictly negative values that round
+    /// to zero retain their sign.
+    pub(super) fn round_bf16(&self) -> Result<u16, NativeFpError> {
+        let (large, small, sign) = match self.positive.iter().rev().cmp(self.negative.iter().rev())
+        {
+            Ordering::Equal => return Ok(0),
+            Ordering::Greater => (&self.positive, &self.negative, 0),
+            Ordering::Less => (&self.negative, &self.positive, 0x8000),
+        };
+        let mut absolute = [0; LIMBS];
+        let mut borrow = false;
+        for i in 0..LIMBS {
+            let (diff, first) = large[i].overflowing_sub(small[i]);
+            let (word, second) = diff.overflowing_sub(u64::from(borrow));
+            absolute[i] = word;
+            borrow = first || second;
+        }
+        debug_assert!(!borrow);
+        let top = absolute
+            .iter()
+            .rposition(|&w| w != 0)
+            .expect("unequal sums");
+        let leading = top * 64 + 63 - absolute[top].leading_zeros() as usize;
+        // The normal significand has eight bits. All subnormals have step
+        // 2^-133, i.e. 2^(GRID_BITS-133) integer units.
+        let mut shift = leading.saturating_sub(7).max(GRID_BITS - 133);
+        let mut kept = 0u16;
+        for i in 0..8 {
+            kept |= u16::from(bit(&absolute, shift + i)) << i;
+        }
+        let guard = shift - 1;
+        if bit(&absolute, guard) && (kept & 1 != 0 || any_below(&absolute, guard)) {
+            kept += 1;
+        }
+        if kept < 128 {
+            return Ok(sign | kept);
+        }
+        if kept == 256 {
+            kept = 128;
+            shift += 1;
+        }
+        // Value = kept × 2^(shift-GRID_BITS); for normal BF16 the
+        // significand's exponent is the biased exponent minus 134.
+        let biased = shift - (GRID_BITS - 134);
+        if biased >= 255 {
+            return Err(NativeFpError::Overflow);
+        }
+        Ok(sign | ((biased as u16) << 7) | (kept - 128))
+    }
+}
+
+fn bit(value: &Magnitude, index: usize) -> bool {
+    value[index / 64] & (1u64 << (index % 64)) != 0
+}
+
+fn any_below(value: &Magnitude, index: usize) -> bool {
+    let full = index / 64;
+    let low = (1u64 << (index % 64)) - 1;
+    value[..full].iter().any(|&v| v != 0) || value[full] & low != 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rounded(terms: &[(i128, i32)]) -> Result<u16, NativeFpError> {
+        let mut dot = ExactDot::default();
+        for &(c, e) in terms {
+            dot.add(c, e)?;
+        }
+        dot.round_bf16()
+    }
+
+    #[test]
+    fn exact_finite_values_and_neighbor_midpoints_round_to_even() {
+        // Consecutive positive finite encodings have step 2^e, including a
+        // binade's final step. At an odd significand the upper neighbor wins.
+        for raw in 0u16..=0x7f7f {
+            let field = raw >> 7;
+            let significand = i128::from(raw & 127) + if field == 0 { 0 } else { 128 };
+            let exponent = i32::from(field.max(1)) - 134;
+            for (sign, factor) in [(0, 1), (0x8000, -1)] {
+                let exact = rounded(&[(factor * significand, exponent)]).unwrap();
+                assert_eq!(exact, if raw == 0 { 0 } else { raw | sign });
+                let midpoint = factor * (2 * significand + 1);
+                let nearest = raw + (raw & 1);
+                let result = rounded(&[(midpoint, exponent - 1)]);
+                if nearest == 0x7f80 {
+                    assert!(matches!(result, Err(NativeFpError::Overflow)));
+                } else {
+                    assert_eq!(result.unwrap(), nearest | sign);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn sticky_bits_survive_cancellation_and_select_the_correct_side_of_a_midpoint() {
+        // The tiny addition is at the scaled FP8 grid floor, far from the
+        // retained BF16 significand and the halfway bit.
+        for (c, e, lower, upper) in [
+            (1, -134, 0x0000, 0x0001),
+            (255, -134, 0x007f, 0x0080),
+            (257, -8, 0x3f80, 0x3f81),
+            (511, -8, 0x3fff, 0x4000),
+        ] {
+            for (s, sign) in [(1, 0), (-1, 0x8000)] {
+                assert_eq!(rounded(&[(s * c, e), (-s, -316)]).unwrap(), lower | sign);
+                assert_eq!(rounded(&[(s * c, e), (s, -316)]).unwrap(), upper | sign);
+            }
+        }
+        assert_eq!(rounded(&[(511, 119), (-1, -316)]).unwrap(), 0x7f7f);
+        assert!(matches!(
+            rounded(&[(511, 119)]),
+            Err(NativeFpError::Overflow)
+        ));
+        assert_eq!(rounded(&[(-511, 119), (1, -316)]).unwrap(), 0xff7f);
+        assert!(matches!(
+            rounded(&[(-511, 119), (-1, -316)]),
+            Err(NativeFpError::Overflow)
+        ));
+    }
+
+    #[test]
+    fn large_intermediate_products_cancel_before_rounding() {
+        let mut dot = ExactDot::default();
+        for _ in 0..8192 {
+            dot.add(65_025, 240).unwrap();
+        }
+        assert!(matches!(dot.round_bf16(), Err(NativeFpError::Overflow)));
+        for _ in 0..8192 {
+            dot.add(-65_025, 240).unwrap();
+        }
+        assert_eq!(dot.round_bf16().unwrap(), 0);
+        dot.add(-1, -266).unwrap();
+        assert_eq!(dot.round_bf16().unwrap(), 0x8000);
+    }
+
+    #[test]
+    fn word_boundaries_and_input_limits_preserve_the_exact_difference() {
+        // Exercise two-word coefficients at every intra-word offset.
+        for offset in 0..64 {
+            let e = -126 + offset;
+            assert_eq!(
+                rounded(&[(i128::MAX, e), (i128::MIN, e), (1, e)]).unwrap(),
+                0
+            );
+        }
+        assert_eq!(rounded(&[(8, -319), (-1, -316), (1, 0)]).unwrap(), 0x3f80);
+        assert!(matches!(rounded(&[(3, -317)]), Err(NativeFpError::Bound)));
+        assert!(matches!(
+            rounded(&[(1, i32::MIN)]),
+            Err(NativeFpError::Bound)
+        ));
+        assert!(matches!(
+            rounded(&[(1, i32::MAX)]),
+            Err(NativeFpError::Bound)
+        ));
+        assert_eq!(rounded(&[(0, i32::MAX)]).unwrap(), 0);
+
+        let top = (LIMBS * 64 - GRID_BITS - 1) as i32;
+        let mut dot = ExactDot::default();
+        dot.add(1, top).unwrap();
+        dot.add(1, 0).unwrap();
+        assert!(matches!(dot.add(1, top), Err(NativeFpError::Bound)));
+        dot.add(-1, top).unwrap();
+        assert_eq!(dot.round_bf16().unwrap(), 0x3f80);
+    }
+}

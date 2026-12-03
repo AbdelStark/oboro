@@ -1215,3 +1215,54 @@ fn nc_e503_biased_reciprocal_root_carry_is_checked_in_the_integer_equations() {
     witness.lower_carries[2] = 0;
     assert!(witness.verify(16_384).is_err());
 }
+
+#[test]
+fn nc15_public_bf16_midpoint_sticky_tail_and_attained_exponent() {
+    use oboro::ir::native_fp::{verify_public_bf16_dot, NativeFpError};
+    let ones = [0x3f80; 3];
+    for (tail, expected, other) in [(0, 0x3f80, 0x3f81), (0x2b80, 0x3f81, 0x3f80)] {
+        // 1 + 2^-8 is the even-lower midpoint; adding 2^-40 crosses it.
+        let row = [0x3f80, 0x3b80, tail];
+        assert_eq!(
+            verify_public_bf16_dot(&row, &ones, expected, Some(254)),
+            Ok(())
+        );
+        assert_eq!(
+            verify_public_bf16_dot(&row, &ones, other, Some(254)),
+            Err(NativeFpError::ClaimMismatch)
+        );
+        assert_eq!(
+            verify_public_bf16_dot(&row, &ones, expected, Some(253)),
+            Err(NativeFpError::AnchorMismatch)
+        );
+    }
+    assert_eq!(
+        verify_public_bf16_dot(&[0x8001], &[0x0001], 0, Some(2)),
+        Err(NativeFpError::ClaimMismatch)
+    );
+    for non_finite in [0x7f80, 0xff80, 0x7fc1] {
+        assert_eq!(
+            verify_public_bf16_dot(&[non_finite], &[0], 0, None),
+            Err(NativeFpError::NonFinite)
+        );
+        assert_eq!(
+            verify_public_bf16_dot(&[0], &[0], non_finite, None),
+            Err(NativeFpError::NonFinite)
+        );
+    }
+}
+
+#[test]
+fn public_native_projection_errors_preserve_the_sdk_code() {
+    use oboro::ir::native_fp::NativeFpError;
+    use oboro::{ErrorCode, OboroError, OboroErrorCode};
+    for (error, code) in [
+        (NativeFpError::ClaimMismatch, ErrorCode::IR_010),
+        (NativeFpError::NonFinite, ErrorCode::IR_025),
+        (NativeFpError::AnchorMismatch, ErrorCode::IR_025),
+    ] {
+        let wrapped = OboroError::from(error);
+        assert_eq!(wrapped.code(), code);
+        assert!(!wrapped.is_retryable());
+    }
+}

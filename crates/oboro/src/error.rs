@@ -67,6 +67,7 @@ wrapping_error! {
         Span(core::SpanError),
         Pcs(PcsError),
         Ir(ir::IrError),
+        NativeFp(ir::native_fp::NativeFpError),
         Moe(moe::MoeError),
         #[cfg(feature = "proving")]
         Cuda(cuda::CudaError),
