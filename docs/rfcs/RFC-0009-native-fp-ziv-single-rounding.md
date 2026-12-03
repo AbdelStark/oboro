@@ -243,6 +243,12 @@ Each JSON record reports the number of outputs, exact mathematical midpoints, un
 
 The independent pure-Rust integer oracle grows its signed coefficient array as needed and rounds by searching BF16 midpoints. Debug tests check 2,000 rows per format, and release tests check 100,000 per format. Each format includes a 16,384-term dot. Model-wide token drift and exact Native GR-4 deltas require the independently registered inference execution and round schedule.
 
+#### Llama 3.1 8B checkpoint sample
+
+On December 3, 2026, nine Q projections from Llama 3.1 8B Instruct produced **0 exact midpoints and 0 interval fallbacks in 36,864 output channels**. Each projection contained 4,096 rows of width 4,096 and selected Tier1Compact with 64 slots. The four checkpoint shards matched the SHA-256 digests published for revision `4699cc75b550f9c6f3173fb80f4703b62d946aa5`. [Pinned checkpoint](https://huggingface.co/unsloth/llama-3.1-8B-Instruct/tree/4699cc75b550f9c6f3173fb80f4703b62d946aa5) · [Per-projection counts, tokens and hashes](../measurements/llama31-8b-public-bf16-q.jsonl)
+
+The full BF16 forward ran on an H100 NVL with driver 570.211.01, PyTorch 2.6.0+cu124 and Transformers 4.52.4. The three raw prompts were “The capital of France is”, “echo echo echo echo echo echo” and “0 1 -1 0 1 -1 0 1 -1”. A forward pre-hook captured the last prompt token at `model.layers[i].self_attn.q_proj` for zero-based layers 0, 15 and 31. The tokenizer inserted its default beginning-of-sequence token. The run used eager attention, evaluation mode, seed 44, deterministic algorithms, disabled TF32 and no KV cache or chat template. For each hook, the CPU profiler evaluated the captured BF16 row against every BF16 weight row of that projection. An independent Python integer sum checked the tie and fallback counts across all 150,994,944 paired operands. These observations cover the nine selected projections. Production prompt coverage, Maverick rates and the cryptographic round delta remain open.
+
 ## Open Questions
 
 - OPEN QUESTION (Owner: @AbdelStark, Target: v0.4 / RFC-0009): What are the measured `BF16` RNE midpoint-zone rates across real `Llama 3.1 8B` and `Llama 4 Maverick` checkpoints (standard evaluation sets plus sparse/low-entropy adversarial prompts), and does `Tier1Compact` (`1/128 = 0.78%`) cover `>= 99.99%` of production batches without escalating to `Tier2Dense`?
