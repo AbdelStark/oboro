@@ -1,4 +1,4 @@
-//! CPU reference arithmetic and analytical budgets for the H100 and B200 kernel designs.
+//! Safe kernel dispatch, CPU reference arithmetic, and analytical GPU budgets.
 //!
 //! [`CpuReferenceGpuBackend`] implements [`GpuKernelBackend`] on the host. Its matrix
 //! contraction splits each field coordinate into unsigned byte limbs and accumulates
@@ -6,6 +6,13 @@
 //! [`dot_product_lazy_acc96`] computes a base-field inner product with deferred reduction.
 //! The estimates in [`roofline`] carry [`EvidenceClass::DerivedRoofline`].
 //! Measuring device latency requires a hardware run.
+//!
+//! The optional `cuda` feature exposes `CudaKernelBackend::open(ordinal)`. A Linux
+//! build with `OBORO_CUDA_ARCH=sm_90a` embeds the Hopper image. Successful device
+//! dispatch runs split GEMV for 12- or 16-M31 or a base-field inner product via
+//! [`GpuKernelBackend::try_lazy_dot_m31`]. Both extension fields use the same
+//! row-major signed weight layout. Opening an unavailable device returns
+//! [`CudaError::DeviceNotAvailable`].
 //!
 //! Contract the row vector `[2, 3]` with a row-major matrix whose rows are
 //! `[4, -1]` and `[-2, 5]`.
@@ -22,6 +29,10 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "cuda")]
+mod device;
+#[cfg(feature = "cuda")]
+pub use device::CudaKernelBackend;
 pub mod gemv_tc;
 pub mod lazy_m31;
 pub mod roofline;

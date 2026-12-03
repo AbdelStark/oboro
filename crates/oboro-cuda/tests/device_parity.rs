@@ -1,0 +1,183 @@
+//! CPU arithmetic regression and an opt-in device gate. On a CUDA-toolkit Linux
+//! host with an H100 device at ordinal zero, run:
+//! ```sh
+//! OBORO_CUDA_ARCH=sm_90a cargo test --offline --release -p oboro-cuda --features cuda --test device_parity h100_kernel_parity -- --ignored --exact
+//! ```
+//! The hardware test fails when the image or H100 is unavailable.
+
+use oboro_core::{Ext12M31, Ext16M31, ExtensionField, M31, M31_PRIME};
+use oboro_cuda::{CpuReferenceGpuBackend, CudaError, GpuKernelBackend, MAX_SAFE_INT32_K};
+
+// Include byte carries, a high seven-bit lane, zero, one and p-1. Odd lengths
+// exercise K tiles; column counts of 1, 2 and 65 exercise output tile edges.
+fn coordinate(row: usize, coord: usize) -> M31 {
+    const DIGITS: [u32; 10] = [
+        0,
+        1,
+        255,
+        256,
+        65_535,
+        65_536,
+        0x7f00_00ff,
+        0x00ff_ffff,
+        M31_PRIME - 1,
+        0x7654_3210,
+    ];
+    M31::new(DIGITS[(row * 7 + coord * 3) % DIGITS.len()])
+}
+
+fn weights(rows: usize, cols: usize) -> Vec<i8> {
+    (0..rows * cols)
+        .map(|pos| match pos % cols {
+            0 => -128,
+            1 => 127,
+            _ => (pos.wrapping_mul(37).wrapping_add(17) as u8) as i8,
+        })
+        .collect()
+}
+
+// The oracle never splits a field coordinate or recombines signed byte sums.
+fn eager<F: ExtensionField>(x: &[F], w: &[i8], cols: usize) -> Vec<F> {
+    let mut y = vec![F::ZERO; cols];
+    for (&x, row) in x.iter().zip(w.chunks_exact(cols)) {
+        for (sum, &w) in y.iter_mut().zip(row) {
+            *sum += x.scale_m31(M31::from_i64(i64::from(w)));
+        }
+    }
+    y
+}
+
+fn check_backend(backend: &impl GpuKernelBackend, rows: usize, cols: usize) {
+    let w = weights(rows, cols);
+    let x12: Vec<_> = (0..rows)
+        .map(|i| Ext12M31::from_m31_limbs(std::array::from_fn(|j| coordinate(i, j))))
+        .collect();
+    let x16: Vec<_> = (0..rows)
+        .map(|i| Ext16M31::from_m31_limbs(std::array::from_fn(|j| coordinate(i, j))))
+        .collect();
+    assert_eq!(
+        backend
+            .tensor_core_split_gemv_ext12(&x12, &w, cols)
+            .unwrap(),
+        eager(&x12, &w, cols)
+    );
+    assert_eq!(
+        backend
+            .tensor_core_split_gemv_ext16(&x16, &w, cols)
+            .unwrap(),
+        eager(&x16, &w, cols)
+    );
+}
+
+fn check_cap(backend: &impl GpuKernelBackend) {
+    // All four-byte inputs are canonical, with a 255 low byte. Column 0
+    // attains exactly -2,147,483,520 in that signed hardware accumulator.
+    let rows = MAX_SAFE_INT32_K;
+    let w = weights(rows, 2);
+    let x12 = vec![Ext12M31::from_m31_limbs([M31::new(0x7fff_feff); 12]); rows];
+    let x16 = vec![Ext16M31::from_m31_limbs([M31::new(0x7fff_feff); 16]); rows];
+    assert_eq!(
+        backend.tensor_core_split_gemv_ext12(&x12, &w, 2).unwrap(),
+        eager(&x12, &w, 2)
+    );
+    assert_eq!(
+        backend.tensor_core_split_gemv_ext16(&x16, &w, 2).unwrap(),
+        eager(&x16, &w, 2)
+    );
+    let err = CudaError::Int32AccumulatorOverflow {
+        k_len: rows + 1,
+        max_safe_k: rows,
+    };
+    assert_eq!(
+        backend.tensor_core_split_gemv_ext12(&vec![Ext12M31::ZERO; rows + 1], &[], 0),
+        Err(err.clone())
+    );
+    assert_eq!(
+        backend.tensor_core_split_gemv_ext16(&vec![Ext16M31::ZERO; rows + 1], &[], 0),
+        Err(err)
+    );
+}
+
+fn check_dot(backend: &impl GpuKernelBackend) {
+    // More than four p-1 products per lane make the low 64-bit word carry.
+    let a = vec![M31::new(M31_PRIME - 1); 2049];
+    let b: Vec<_> = (0..a.len())
+        .map(|i| {
+            if i % 17 == 0 {
+                M31::new(19)
+            } else {
+                M31::new(M31_PRIME - 1)
+            }
+        })
+        .collect();
+    for n in [0, 1, 3, 4, 5, 129, 2049] {
+        let expected = (0..n).fold(M31::ZERO, |s, i| s + a[i] * b[i]);
+        assert_eq!(backend.try_lazy_dot_m31(&a[..n], &b[..n]), Ok(expected));
+    }
+    assert!(matches!(
+        backend.try_lazy_dot_m31(&a, &b[..7]),
+        Err(CudaError::DimensionMismatch { .. })
+    ));
+}
+
+#[test]
+fn cpu_split_matches_independent_eager_field_operations() {
+    let cpu = CpuReferenceGpuBackend;
+    for (rows, cols) in [(0, 2), (1, 1), (31, 3), (33, 65)] {
+        check_backend(&cpu, rows, cols);
+    }
+    check_dot(&cpu);
+    assert_eq!(
+        cpu.tensor_core_split_gemv_ext16(&[], &[], usize::MAX),
+        Err(CudaError::AllocationFailed)
+    );
+    assert!(cpu
+        .tensor_core_split_gemv_ext16(&[Ext16M31::ONE], &[], 0)
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "full 65,793-row boundary is covered by native CPU gates"
+)]
+fn cpu_accepts_exact_boundary_and_rejects_first_out_of_range_length() {
+    check_cap(&CpuReferenceGpuBackend);
+}
+
+#[cfg(feature = "cuda")]
+#[test]
+fn missing_device_image_fails_as_unavailable() {
+    use oboro_cuda::CudaKernelBackend;
+    fn require_thread_safe<T: Send + Sync>() {}
+    require_thread_safe::<CudaKernelBackend>();
+    require_thread_safe::<oboro_cuda_sys::CudaDevice>();
+    if !cfg!(all(target_os = "linux", target_pointer_width = "64"))
+        || option_env!("OBORO_CUDA_ARCH").is_none()
+    {
+        assert!(matches!(
+            CudaKernelBackend::open(0),
+            Err(CudaError::DeviceNotAvailable)
+        ));
+    }
+}
+
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires a compiled sm_90a device image and an H100 at ordinal zero"]
+fn h100_kernel_parity() {
+    use oboro_cuda::CudaKernelBackend;
+    let gpu = CudaKernelBackend::open(0).expect("an H100 and verified device image are required");
+    assert_eq!(gpu.sm(), 90);
+    assert!(
+        gpu.name().contains("H100"),
+        "expected an H100, driver reports {}",
+        gpu.name()
+    );
+    for (rows, cols) in [(0, 2), (1, 1), (31, 3), (32, 64), (33, 65)] {
+        check_backend(&gpu, rows, cols);
+    }
+    check_cap(&gpu);
+    check_dot(&gpu);
+}

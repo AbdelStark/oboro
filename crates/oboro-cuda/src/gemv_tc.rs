@@ -1,4 +1,4 @@
-//! Exact `INT8` Tensor Core split-accumulator weight GEMV (`wgmma` on `sm_90` / `tcgen05` on `sm_100`).
+//! Exact `INT8` split-accumulator GEMV for the CPU reference and Hopper WGMMA backend.
 //!
 //! Splits each `M31` coordinate into 4 unsigned limbs `(8, 8, 8, 7 bits)` (`48` `u8` limbs per `12-M31`
 //! challenge) and contracts against systematic `s8` weights `W in [-128, 127]`.
@@ -8,7 +8,7 @@
 use core::fmt;
 use oboro_core::{ErrorCode, OboroErrorCode};
 
-use oboro_core::{Ext12M31, M31};
+use oboro_core::{Ext12M31, Ext16M31, ExtensionField, Redacted, M31};
 
 use crate::lazy_m31::dot_product_lazy_acc96;
 
@@ -18,6 +18,11 @@ pub const MAX_SAFE_INT32_K: usize = 65_793;
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum CudaError {
+    DeviceNotAvailable,
+    KernelLaunchFailed {
+        reason: &'static str,
+    },
+    AllocationFailed,
     Int32AccumulatorOverflow {
         k_len: usize,
         max_safe_k: usize,
@@ -36,6 +41,9 @@ pub enum CudaError {
 impl fmt::Display for CudaError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::DeviceNotAvailable => f.write_str("required CUDA device or compiled device image unavailable"),
+            Self::KernelLaunchFailed {reason} => write!(f,"CUDA kernel could not complete: {reason}"),
+            Self::AllocationFailed => f.write_str("kernel buffer allocation failed"),
             Self::Int32AccumulatorOverflow { k_len, max_safe_k } => write!(
                 f,
                 "INT8 Tensor Core s32 accumulator overflow hazard: K={k_len} > MAX_SAFE_INT32_K ({max_safe_k})"
@@ -64,6 +72,8 @@ impl std::error::Error for CudaError {}
 impl OboroErrorCode for CudaError {
     fn code(&self) -> ErrorCode {
         match self {
+            Self::DeviceNotAvailable => ErrorCode::CUDA_003,
+            Self::KernelLaunchFailed { .. } | Self::AllocationFailed => ErrorCode::CUDA_004,
             Self::Int32AccumulatorOverflow { .. } => ErrorCode::CUDA_001,
             Self::HbmBudgetExceeded { .. } => ErrorCode::CUDA_002,
             Self::DimensionMismatch { .. } => ErrorCode::CUDA_006,
@@ -83,8 +93,7 @@ pub const fn split_m31_to_u8_limbs(x: M31) -> [u8; 4] {
     ]
 }
 
-/// Hardware-abstracted GPU kernel interface implemented by CUDA cubins (`sm_90`/`sm_100`) and
-/// the deterministic bit-exact CPU reference emulator.
+/// Kernel interface implemented by the deterministic CPU reference and the optional Hopper CUDA backend.
 pub trait GpuKernelBackend {
     /// Contracts `challenge_vec[0..K]` (`Ext12M31`) against row-major `weights_s8[0..K * cols]`
     /// in a single `1.000x` weight pass using `s8 x u8 -> i32` split accumulators.
@@ -95,11 +104,32 @@ pub trait GpuKernelBackend {
         cols: usize,
     ) -> Result<Vec<Ext12M31>, CudaError>;
 
+    /// Same byte-limb contraction in the 16-M31 basis (64 unsigned digits).
+    /// Existing backends that implement only 12-M31 return a typed error.
+    fn tensor_core_split_gemv_ext16(
+        &self,
+        _challenge_vec: &[Ext16M31],
+        _weights_s8: &[i8],
+        _cols: usize,
+    ) -> Result<Vec<Ext16M31>, CudaError> {
+        Err(CudaError::KernelLaunchFailed {
+            reason: "16-M31 GEMV is unavailable on this backend",
+        })
+    }
+
+    /// Fallible dot product for callers that must handle device failure.
+    fn try_lazy_dot_m31(&self, a: &[M31], b: &[M31]) -> Result<M31, CudaError> {
+        check_dot_lengths(a.len(), b.len())?;
+        Ok(self.lazy_dot_m31(a, b))
+    }
+
     /// Evaluates a deferred-reduction `M31` inner product via 4-product `u64` + `acc96` carry chain.
+    /// This legacy infallible interface can panic on mismatched lengths or a
+    /// device failure. Use [`Self::try_lazy_dot_m31`] for fallible dispatch.
     fn lazy_dot_m31(&self, a: &[M31], b: &[M31]) -> M31;
 }
 
-/// Bit-exact CPU reference emulator for `sm_90` / `sm_100` kernels.
+/// Device-independent reference for split-GEMV and deferred base-field dot arithmetic.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct CpuReferenceGpuBackend;
 
@@ -110,67 +140,114 @@ impl GpuKernelBackend for CpuReferenceGpuBackend {
         weights_s8: &[i8],
         cols: usize,
     ) -> Result<Vec<Ext12M31>, CudaError> {
-        let rows_k = challenge_vec.len();
-        if rows_k > MAX_SAFE_INT32_K {
-            return Err(CudaError::Int32AccumulatorOverflow {
-                k_len: rows_k,
-                max_safe_k: MAX_SAFE_INT32_K,
-            });
-        }
-        if weights_s8.len() != rows_k.saturating_mul(cols) {
-            return Err(CudaError::DimensionMismatch {
-                rows_k,
-                weights_len: weights_s8.len(),
-                cols,
-            });
-        }
+        split_gemv(
+            challenge_vec,
+            weights_s8,
+            cols,
+            Ext12M31::to_m31_limbs,
+            Ext12M31::from_m31_limbs,
+        )
+    }
 
-        // Pre-split each Ext12M31 challenge into 12 * 4 = 48 u8 limbs.
-        let mut challenge_limbs = Vec::with_capacity(rows_k);
-        for &ch in challenge_vec {
-            let m31s = ch.to_m31_limbs();
-            let mut limbs48 = [[0u8; 4]; 12];
-            for (coord, &m) in m31s.iter().enumerate() {
-                limbs48[coord] = split_m31_to_u8_limbs(m);
-            }
-            challenge_limbs.push(limbs48);
-        }
-
-        let mut out = vec![Ext12M31::ZERO; cols];
-        for (col, out_slot) in out.iter_mut().enumerate() {
-            // Exact i32 hardware MMA accumulators: 12 coordinates x 4 byte-limbs.
-            let mut acc_i32 = [[0i32; 4]; 12];
-            for (k, limbs48) in challenge_limbs.iter().enumerate() {
-                let w = i32::from(weights_s8[k * cols + col]);
-                for coord in 0..12 {
-                    for byte_idx in 0..4 {
-                        let u = i32::from(limbs48[coord][byte_idx]);
-                        // Checked i32 addition proves zero wrap for K <= 65,793!
-                        acc_i32[coord][byte_idx] = acc_i32[coord][byte_idx]
-                            .checked_add(w * u)
-                            .expect("K <= 65,793 guarantees zero i32 overflow");
-                    }
-                }
-            }
-
-            // Once-per-output Mersenne recombination: sum_{b=0}^3 2^(8b) * P_{coord, b} mod p.
-            let mut out_limbs = [M31::ZERO; 12];
-            for coord in 0..12 {
-                let combined_i64 = i64::from(acc_i32[coord][0])
-                    + (i64::from(acc_i32[coord][1]) << 8)
-                    + (i64::from(acc_i32[coord][2]) << 16)
-                    + (i64::from(acc_i32[coord][3]) << 24);
-                out_limbs[coord] = M31::from_i64(combined_i64);
-            }
-            *out_slot = Ext12M31::from_m31_limbs(out_limbs);
-        }
-
-        Ok(out)
+    fn tensor_core_split_gemv_ext16(
+        &self,
+        challenge_vec: &[Ext16M31],
+        weights_s8: &[i8],
+        cols: usize,
+    ) -> Result<Vec<Ext16M31>, CudaError> {
+        split_gemv(
+            challenge_vec,
+            weights_s8,
+            cols,
+            Ext16M31::to_m31_limbs,
+            Ext16M31::from_m31_limbs,
+        )
     }
 
     fn lazy_dot_m31(&self, a: &[M31], b: &[M31]) -> M31 {
         dot_product_lazy_acc96(a, b)
     }
+}
+
+pub(crate) fn check_shape(rows_k: usize, weights_len: usize, cols: usize) -> Result<(), CudaError> {
+    if rows_k > MAX_SAFE_INT32_K {
+        return Err(CudaError::Int32AccumulatorOverflow {
+            k_len: rows_k,
+            max_safe_k: MAX_SAFE_INT32_K,
+        });
+    }
+    if rows_k.checked_mul(cols) != Some(weights_len) {
+        return Err(CudaError::DimensionMismatch {
+            rows_k,
+            weights_len,
+            cols,
+        });
+    }
+    Ok(())
+}
+
+pub(crate) fn check_dot_lengths(a: usize, b: usize) -> Result<(), CudaError> {
+    if a != b {
+        return Err(CudaError::DimensionMismatch {
+            rows_k: a,
+            weights_len: b,
+            cols: 1,
+        });
+    }
+    Ok(())
+}
+
+pub(crate) fn reserved_vec<T>(len: usize) -> Result<Vec<T>, CudaError> {
+    let mut v = Vec::new();
+    v.try_reserve_exact(len)
+        .map_err(|_| CudaError::AllocationFailed)?;
+    Ok(v)
+}
+
+fn split_gemv<F: ExtensionField, const D: usize>(
+    challenges: &[F],
+    weights: &[i8],
+    cols: usize,
+    to_limbs: fn(F) -> [M31; D],
+    from_limbs: fn([M31; D]) -> F,
+) -> Result<Vec<F>, CudaError> {
+    check_shape(challenges.len(), weights.len(), cols)?;
+    let mut out = reserved_vec(cols)?;
+    if cols == 0 {
+        return Ok(out);
+    }
+    if challenges.is_empty() {
+        out.resize(cols, F::ZERO);
+        return Ok(out);
+    }
+    let mut digits = Redacted::new(reserved_vec(challenges.len())?);
+    digits.expose_secret_mut().extend(
+        challenges
+            .iter()
+            .map(|&x| to_limbs(x).map(split_m31_to_u8_limbs)),
+    );
+    for col in 0..cols {
+        let mut sums = [[0i32; 4]; D];
+        for (k, coordinates) in digits.expose_secret().iter().enumerate() {
+            let w = i32::from(weights[k * cols + col]);
+            for (acc, limbs) in sums.iter_mut().zip(coordinates) {
+                for (sum, &v) in acc.iter_mut().zip(limbs) {
+                    // Every prefix has at most MAX_SAFE_INT32_K signed products.
+                    *sum += w * i32::from(v);
+                }
+            }
+        }
+        let coordinates = sums.map(|[b0, b1, b2, b3]| {
+            M31::from_i64(
+                i64::from(b0)
+                    + (i64::from(b1) << 8)
+                    + (i64::from(b2) << 16)
+                    + (i64::from(b3) << 24),
+            )
+        });
+        out.push(from_limbs(coordinates));
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

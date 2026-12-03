@@ -98,9 +98,15 @@ pub(super) fn prove_checked(
     )?;
 
     let mut stages = [StageStatus::NotApplicable; 10];
-    let prepared = prove_public_fixture_recording(model, stmt, witness, |stage| {
-        stages[stage as usize] = StageStatus::Executed;
-    })
+    let prepared = prove_public_fixture_recording(
+        model,
+        stmt,
+        witness,
+        &oboro_cuda::CpuReferenceGpuBackend,
+        |stage| {
+            stages[stage as usize] = StageStatus::Executed;
+        },
+    )
     .and_then(|proof| {
         let metrics = sink
             .map(|_| {

@@ -76,10 +76,10 @@ pub use oboro_ir::{llama3_1_8b, llama4_maverick_17b_128e, ModelBlueprint};
 #[cfg(feature = "proving")]
 pub use oboro_prover::{
     commit_model_cached, commit_model_stream, prove_public_fixture,
-    prove_public_fixture_single_pass, prove_public_fixture_with_epoch_store,
-    prove_public_fixture_with_observability, prove_single_pass, CertifiedModelArtifact, EpochError,
-    EpochLease, EpochStore, EpochStorePolicy, MoeStepWitness, PrivateStepWitness, ProverError,
-    PzkIoWitness,
+    prove_public_fixture_single_pass, prove_public_fixture_with_backend,
+    prove_public_fixture_with_epoch_store, prove_public_fixture_with_observability,
+    prove_single_pass, CertifiedModelArtifact, EpochError, EpochLease, EpochStore,
+    EpochStorePolicy, MoeStepWitness, PrivateStepWitness, ProverError, PzkIoWitness,
 };
 #[cfg(all(feature = "proving", any(target_os = "linux", target_os = "macos")))]
 pub use oboro_prover::{

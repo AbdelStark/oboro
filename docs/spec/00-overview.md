@@ -49,7 +49,7 @@ Oboro resolves all three walls simultaneously without trading cryptographic soun
 
 ## 4. Current state (`v0.1.0`) and four-milestone roadmap
 
-The repository currently ships `v0.1.0` (`7,398` LOC across `9` zero-external-dependency `#![forbid(unsafe_code)]` Rust crates, `39` passing tests): exact `M31..12-M31` arithmetic, FIPS 180-4 `SHA-512`, non-`Clone` `Transcript512`, `Policy 3 D/3` query scheduler, `MaskLedger`, `SaltedMerkleTree512`, single-matrix `B = 1` `M-Cached` `Digit-RLC` + `Stele-U(X) + PSC(Y)` prototype prover/verifier, static model/MoE/iRoPE planners, CPU reference GPU emulators, and `nc1..nc9`.
+The repository currently ships `v0.1.0` (a zero-external-dependency Rust workspace): exact `M31..12-M31` arithmetic, FIPS 180-4 `SHA-512`, non-`Clone` `Transcript512`, `Policy 3 D/3` query scheduler, `MaskLedger`, `SaltedMerkleTree512`, single-matrix `B = 1` `M-Cached` `Digit-RLC` + `Stele-U(X) + PSC(Y)` prototype prover/verifier, static model/MoE/iRoPE planners, CPU kernel references, optional Hopper WGMMA and Acc96 arithmetic, and constructive negative controls.
 
 | Milestone | Scope | Primary RFCs | Key deliverables |
 | :--- | :--- | :--- | :--- |

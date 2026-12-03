@@ -9,6 +9,7 @@ members = [
     "crates/oboro-pcs",
     "crates/oboro-ir",
     "crates/oboro-moe",
+    "crates/oboro-cuda-sys",
     "crates/oboro-cuda",
     "crates/oboro-prover",
     "crates/oboro-verifier",
@@ -31,6 +32,7 @@ oboro-sha512-simd = { version = "0.1.0", path = "crates/oboro-sha512-simd" }
 oboro-pcs = { version = "0.1.0", path = "crates/oboro-pcs" }
 oboro-ir = { version = "0.1.0", path = "crates/oboro-ir" }
 oboro-moe = { version = "0.1.0", path = "crates/oboro-moe" }
+oboro-cuda-sys = { version = "0.1.0", path = "crates/oboro-cuda-sys" }
 oboro-cuda = { version = "0.1.0", path = "crates/oboro-cuda" }
 oboro-prover = { version = "0.1.0", path = "crates/oboro-prover" }
 oboro-verifier = { version = "0.1.0", path = "crates/oboro-verifier" }

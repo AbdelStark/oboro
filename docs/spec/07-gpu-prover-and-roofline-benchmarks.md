@@ -15,6 +15,23 @@ In `Regime M-Cached` ([04-single-pass-weights-and-maverick-moe.md](./04-single-p
    ($-128 \times 255 \times 65{,}793 = -2{,}147{,}483{,}520 = -2^{31} + 128$, whereas $K = 65{,}794$ wraps `s32` on bad control `B1`). `oboro-cuda` enforces $R_\tau \le 2^{16} = 65{,}536$ statically; uniform $m_0 = 18$ has $\max_\tau R_\tau = 2{,}048 \ll 65{,}536$. All `6/6` negative controls (`B1` $K = 65{,}794$ wrap, `B2` $2^{7b}$ shift, `B3` unsigned weight read, `B4` `+1` forged `u` failing `33/64` RS distance columns, `B5` wrong output-index row bits, `B6` parity entries outside `s8`) and `3,731 / 3,731` C++ host oracle lines pass (`finite-check`).
 4. Once-per-output Mersenne recombination: Output $y_c = \sum_{b=0}^3 2^{8b} P_{c,b} \pmod p$ reduces once per output element via an `int64` shift-add $+ p \cdot 2^{26}$, two Mersenne folds, and `VIADDMNMX` (`15` integer instructions/`M31` output = `60`/`QM31` = `180`/`12-M31` = `0.144` INT32 slots/weight = `2.9%` of HBM stream time).
 
+### Hopper device arithmetic
+
+On native 64-bit Linux, set `CUDA_HOME` to a CUDA toolkit with mixed signedness WGMMA support (CUDA 12.4 or newer) and `OBORO_CUDA_ARCH=sm_90a` when building with the `cuda` feature. The build checks ptxas spill reports for both entry points. Opening a backend verifies the embedded image against its build-time SHA-512 digest, checks compute capability 9.0, and resolves both kernels. CPU-only builds require the Rust toolchain alone. [NVIDIA PTX ISA 8.4 release notes](https://docs.nvidia.com/cuda/parallel-thread-execution/#changes-in-ptx-isa-version-8-4)
+
+`CudaKernelBackend` stages 64 output columns and 32 reduction rows per warpgroup, uses signed-by-unsigned WGMMA, and returns canonical Ext12 or Ext16 coordinates. The separate scalar dot groups at most four M31 products before a 96-bit carry and modular reduction. `prove_public_fixture_with_backend` dispatches the public matrix weight contraction to the selected backend. The transcript, PCS and verifier run on the host. The private BDT-GKR round and SM100 implementation remain open. The bandwidth and throughput tables in this section are analytical.
+
+Lucid job 8486 on 2026-12-03 used an H100 NVL, driver 570.211.01, and CUDA 12.8.93. An independent integer oracle checked 9,304 output coordinates across 22 direct launches. The 16 × 32 public fixture produced a 172,694-byte proof and the CPU verifier accepted all 872 draws. ptxas reported 64 registers/thread and 4,096 shared bytes for GEMV, and 30 registers/thread and 512 shared bytes for dot, with zero spill loads and stores for both. These are arithmetic and fixture checks. The job did not measure throughput for a model.
+
+Run the device checks on an H100 at ordinal zero. These tests fail if the device or compiled image is unavailable.
+
+```sh
+export OBORO_CUDA_ARCH=sm_90a CUDA_HOME=/usr/local/cuda
+export CARGO_TARGET_DIR=/tmp/oboro-target
+cargo test --locked --offline --release -p oboro-cuda --features cuda --test device_parity h100_kernel_parity -- --ignored --exact
+cargo test --locked --offline --release -p oboro --features cuda --test contraction_backend verifies_a_public_proof_with_a_hopper_contraction -- --ignored --exact
+```
+
 ### 1.2 H100 (`sm_90`) and B200 (`sm_100`) Tensor-Core weight rooflines
 
 | GPU Target & Pipe Spec | HBM Bandwidth | INT8 Tensor Peak | Ridge Point | `1.000x` `8.86 GB` (`8B`) Pass Floor (100% / 70% HBM) | `17.18 GB` (`Maverick` Active) / `400.71 GB` (`1x` Full) | Free `INT32` ALU Share |

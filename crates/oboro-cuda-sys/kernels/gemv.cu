@@ -1,0 +1,134 @@
+// Hopper WGMMA computes A[64 output columns,32 K] * B[32 K,64 byte limbs].
+// PTX ISA 8.4+, "Asynchronous Warpgroup Level Matrix Instructions", describes
+// the K-major shared-memory descriptor and the m64nNk32 accumulator fragments.
+// Each CTA stages its tiles with ordinary cooperative loads and stores.
+#include <stddef.h>
+#include <stdint.h>
+
+#include "dot.cuh"
+
+namespace {
+
+// Each group of eight rows holds two 8-by-16-byte panels, one per half of K.
+// This is the unswizzled K-major layout for both A (row = m) and B (row = n).
+__device__ __forceinline__ unsigned tile_offset(unsigned row, unsigned k) {
+    return (row / 8) * 256 + (k / 16) * 128 + (row % 8) * 16 + k % 16;
+}
+
+__device__ __forceinline__ uint64_t descriptor(const void* tile) {
+    const uint64_t address = __cvta_generic_to_shared(tile);
+    // Bits [13:0], [29:16], [45:32] count 16-byte units. No swizzle.
+    return ((address & 0x3ffffu) >> 4)
+         | (uint64_t{128 / 16} << 16) | (uint64_t{256 / 16} << 32);
+}
+
+__device__ __forceinline__ void accumulate_tile(int32_t (&d)[32], uint64_t a, uint64_t b) {
+    // The accumulator inputs are bound before the register fence. All results
+    // are ready for register access or shared tile reuse when wait_group returns.
+    asm volatile(
+        "{\n"
+        "  .reg .pred accumulate;\n"
+        "  setp.ne.u32 accumulate, 1, 0;\n"
+        "  wgmma.fence.sync.aligned;\n"
+        "  wgmma.mma_async.sync.aligned.m64n64k32.s32.s8.u8 "
+        "{%0,%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11,%12,%13,%14,%15,"
+        "%16,%17,%18,%19,%20,%21,%22,%23,%24,%25,%26,%27,%28,%29,%30,%31},"
+        " %32, %33, accumulate;\n"
+        "  wgmma.commit_group.sync.aligned;\n"
+        "  wgmma.wait_group.sync.aligned 0;\n"
+        "}\n"
+        : "+r"(d[0]), "+r"(d[1]), "+r"(d[2]), "+r"(d[3]),
+          "+r"(d[4]), "+r"(d[5]), "+r"(d[6]), "+r"(d[7]),
+          "+r"(d[8]), "+r"(d[9]), "+r"(d[10]), "+r"(d[11]),
+          "+r"(d[12]), "+r"(d[13]), "+r"(d[14]), "+r"(d[15]),
+          "+r"(d[16]), "+r"(d[17]), "+r"(d[18]), "+r"(d[19]),
+          "+r"(d[20]), "+r"(d[21]), "+r"(d[22]), "+r"(d[23]),
+          "+r"(d[24]), "+r"(d[25]), "+r"(d[26]), "+r"(d[27]),
+          "+r"(d[28]), "+r"(d[29]), "+r"(d[30]), "+r"(d[31])
+        : "l"(a), "l"(b)
+        : "memory");
+}
+
+__device__ __forceinline__ uint32_t recombine(int32_t d0, int32_t d1, int32_t d2, int32_t d3) {
+    const int64_t total = int64_t{d0} + int64_t{d1} * 256
+                        + int64_t{d2} * 65536 + int64_t{d3} * 16777216;
+    // |total| <= 65793 * 128 * (p-1) < 2^55, so a single Mersenne
+    // fold is below 2p. Multiplication above also handles negative byte sums.
+    constexpr uint32_t p = 2147483647;
+    const uint64_t magnitude = static_cast<uint64_t>(total < 0 ? -total : total);
+    uint32_t value = static_cast<uint32_t>((magnitude & p) + (magnitude >> 31));
+    if (value >= p) value -= p;
+    return total < 0 && value != 0 ? p - value : value;
+}
+
+} // namespace
+
+// One 128-thread warpgroup per CTA, one CTA per 64 columns, zero dynamic SMEM.
+// challenge[k][degree], weights[k][cols], out[cols][degree]. The checked host
+// bounds k <= 65793 and degree to 12 or 16 before this entry can run.
+extern "C" __global__ __launch_bounds__(128)
+void oboro_gemv_sm90(const uint32_t* challenge, const int8_t* weights, uint32_t* out,
+                     uint32_t k, uint32_t cols, uint32_t degree) {
+    // The host gives typed prelaunch errors. Enforce the arithmetic and
+    // warpgroup contracts here as well, uniformly before touching either tile.
+    const unsigned blocks = cols / 64 + (cols % 64 != 0);
+    if (k > 65793 || (degree != 12 && degree != 16) ||
+        blockDim.x != 128 || blockDim.y != 1 || blockDim.z != 1 ||
+        gridDim.x != blocks || gridDim.y != 1 || gridDim.z != 1) {
+        asm volatile("trap;");
+        return;
+    }
+    __shared__ __align__(16) int8_t a[64 * 32];
+    __shared__ __align__(16) uint8_t b[64 * 32];
+    const unsigned tid = threadIdx.x;
+    const unsigned col_base = 64 * blockIdx.x;
+    const uint64_t desc_a = descriptor(a);
+    const uint64_t desc_b = descriptor(b);
+    int32_t accum[32] = {};
+
+    for (unsigned base = 0; base < k; base += 32) {
+        // Adjacent lanes read adjacent signed weights from the row-major matrix.
+        for (unsigned i = tid; i < 32 * 64; i += 128) {
+            const unsigned row = i / 64;
+            const unsigned col = col_base + i % 64;
+            a[tile_offset(i % 64, row)] = base + row < k && col < cols
+                ? weights[size_t{base + row} * cols + col] : 0;
+        }
+        for (unsigned i = tid; i < 32 * 16; i += 128) {
+            const unsigned row = i / 16;
+            const unsigned coord = i % 16;
+            const uint32_t word = base + row < k && coord < degree
+                ? challenge[size_t{base + row} * degree + coord] : 0;
+            #pragma unroll
+            for (unsigned byte = 0; byte < 4; ++byte) {
+                b[tile_offset(4 * coord + byte, row)] = static_cast<uint8_t>(word >> (8 * byte));
+            }
+        }
+        // Publish this thread's ordinary shared writes to the async proxy,
+        // then rendezvous before any lane issues WGMMA against the complete tile.
+        asm volatile("fence.proxy.async.shared::cta;" ::: "memory");
+        __syncthreads();
+        accumulate_tile(accum, desc_a, desc_b);
+        __syncthreads();
+    }
+
+    // A group of four adjacent lanes holds adjacent pairs of N byte-columns
+    // for rows r and r+8. An even lane takes the two high bytes from its neighbor.
+    const unsigned lane = tid % 32;
+    const unsigned first_row = (tid / 32) * 16 + lane / 4;
+    #pragma unroll
+    for (unsigned group = 0; group < 8; ++group) {
+        const unsigned coord = 2 * group + (lane % 4) / 2;
+        #pragma unroll
+        for (unsigned half = 0; half < 2; ++half) {
+            const unsigned index = 4 * group + 2 * half;
+            const int32_t low0 = accum[index], low1 = accum[index + 1];
+            const int32_t high0 = __shfl_xor_sync(0xffffffffu, low0, 1);
+            const int32_t high1 = __shfl_xor_sync(0xffffffffu, low1, 1);
+            const unsigned col = col_base + first_row + 8 * half;
+            if ((lane % 2) == 0 && col < cols && coord < degree) {
+                out[size_t{col} * degree + coord] = recombine(low0, low1, high0, high1);
+            }
+        }
+    }
+}

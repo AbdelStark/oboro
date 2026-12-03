@@ -36,7 +36,7 @@ For a change to the proof or its parser, run `cargo test --locked --offline -p o
 
 ## Crates and dependency direction
 
-Each row lists the crate's direct dependencies. The nine domain crates use three support crates, `oboro-zeroize`, `oboro-sha512-simd` and `oboro-file-lock`. The dependency checker includes optional, build, and development edges and resolves the verifier-only feature set separately. Run it when changing any manifest. [Workspace manifest](Cargo.toml) · [Dependency checker](scripts/check-workspace-dag.py)
+Each row lists the crate's direct dependencies. The nine domain crates use four support crates, `oboro-zeroize`, `oboro-sha512-simd`, `oboro-file-lock`, and `oboro-cuda-sys`. The dependency checker includes optional, build, and development edges and resolves the verifier-only feature set separately. Run it when changing any manifest. [Workspace manifest](Cargo.toml) · [Dependency checker](scripts/check-workspace-dag.py)
 
 | Crate | Direct workspace dependencies | Owns |
 | --- | --- | --- |
@@ -47,7 +47,8 @@ Each row lists the crate's direct dependencies. The nine domain crates use three
 | `oboro-pcs` | `oboro-core`, `oboro-zeroize`, optional `oboro-sha512-simd` | [Circle arithmetic, opening codecs, Merkle authentication and mask obligations](crates/oboro-pcs/src/lib.rs) |
 | `oboro-ir` | `oboro-core` | [Model blueprints, operator relations and exact arithmetic checks](crates/oboro-ir/src/lib.rs) |
 | `oboro-moe` | `oboro-core` | [Router, lookup, attention and KV geometry](crates/oboro-moe/src/lib.rs) |
-| `oboro-cuda` | `oboro-core` | [CPU kernel references and analytical GPU rooflines](crates/oboro-cuda/src/lib.rs) |
+| `oboro-cuda-sys` | `oboro-core` | [Checked CUDA driver and embedded Hopper image](crates/oboro-cuda-sys/src/lib.rs) |
+| `oboro-cuda` | `oboro-core`, optional `oboro-cuda-sys` | [CPU references, Hopper arithmetic and analytical rooflines](crates/oboro-cuda/src/lib.rs) |
 | `oboro-prover` | `oboro-core`, `oboro-pcs`, `oboro-ir`, `oboro-moe`, `oboro-cuda`, `oboro-zeroize`, Linux/macOS `oboro-file-lock` | [Commitment, capture and proving](crates/oboro-prover/src/lib.rs) |
 | `oboro-verifier` | `oboro-core`, `oboro-pcs` | [Stateless proof replay and verification policy](crates/oboro-verifier/src/lib.rs) |
 | `oboro` | `oboro-core`, `oboro-pcs`, `oboro-ir`, `oboro-moe`, `oboro-verifier`, plus `oboro-prover` and `oboro-cuda` with `proving` | [Public SDK and cross-crate integration](crates/oboro/src/lib.rs) |
