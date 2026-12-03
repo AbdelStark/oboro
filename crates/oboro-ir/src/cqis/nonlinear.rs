@@ -159,7 +159,7 @@ impl RowConversion128 {
             for (lane, code) in codes.expose_secret_mut().iter_mut().enumerate() {
                 let x = value(lane);
                 // Nearest with ties away. The scale bound gives magnitude <= 127.
-                let mag = (x.unsigned_abs() + scale / 2) / divisor.get();
+                let mag = (x.unsigned_abs() + scale / 2) / divisor;
                 *code = i8::try_from(x.signum() * mag as i32)
                     .map_err(|_| invalid("row conversion code exceeds i8"))?;
             }
