@@ -50,7 +50,7 @@ Partition query positions `i in [0, T)` and key positions `j in [0, T)` into `M 
 3. **Degree-free off-diagonal tiles and `8,192x` shared `G/causal` table**:
    - Strict lower-triangular tiles (`c_k < c_q`) satisfy `causal(i, j) == 1` identically, removing the causal selector factor from sumcheck degree bounds.
    - Diagonal tiles (`c_k == c_q`) share one static public `1024 x 1024` `G/causal` indicator (`1,048,576` cells vs `8,589,934,592` at `T = 16,384` = `8,192x` public memory cut).
-4. **Boolean-`g` `eq`-weighted GQA broadcast (`NC-0504`)**: Substituting a non-Boolean head challenge `r_h in K` directly into both `Q~` and shared `K~` (or `P~` and `V~`) produces a degree-2 term in the KV-group bits instead of the true multilinear extension `S~` (`O~`). Under `4:1` (`8B`, `g(h) = h >> 2`) or `5:1` (`Maverick`, public map `g(h) = h / 5`) GQA, Oboro sums explicitly over Boolean KV-group indices `g in {0, ..., 7}` weighted by `eq~(r_{h,grp}, g)` (`0` KV head duplication, exact multilinear identity).
+4. **Boolean-`g` `eq`-weighted GQA broadcast (`NC-0504`)**: Substituting a non-Boolean head challenge `r_h in K` directly into both `Q~` and shared `K~` (or `P~` and `V~`) produces a degree-2 term in the KV-group bits instead of the true multilinear extension `S~` (`O~`). For each Boolean KV group, sum the query contributions of its physical heads using the full head basis weight `eq(r_h,h)`, then multiply by the corresponding group value. The maps are `g(h) = h / 4` on 8B and `g(h) = h / 5` on Maverick. The latter partitions 40 physical heads into eight consecutive groups of five. Its six-bit padded head cube contributes zero on heads 40 through 63. A binary split of the head-coordinate bits cannot implement division by five.
 
 ### 2. Post-Absorb `value/sum/0..4` Limb-RLC (`6.000x` `PV` Scan Cut)
 
@@ -67,7 +67,7 @@ Replacing the quadratic `maximum/hit: u1` indicator (`H_q * T^2` cells) with one
 Two mandatory invariants and seven negative controls (`NC-0500..0506`) govern soundness and privacy:
 
 1. **Static spread bound `2 * D_max < p` (`HALF_M31`)**: Range-checking `m_{h,i} - S_{h,i,j} >= 0` for `j <= i` is faithful in `Z` iff `|m_{h,i} - S_{h,i,j}| <= HALF_M31 = 1,073,741,823`. Without static score bounds, an adversary sets `M' = -2^30, v = 2^30 - 100`, obtaining `M' - v == +99 (mod p)` and bypassing range checks with probability `1`. `oboro_ir::verify_causal_attained_max` invokes `check_integer_span` on every `claimed_max - s`.
-2. **Full-depth `Separable-ZK` (`TV = 0`)**: Masking only the top reduction layer of the tile-max tree exposes half/quarter-tree argmax parities (`TV = 1`). Oboro binds fresh `MaskLedger` wire blinders across all intermediate tree levels `1..l` before squeezing challenges (`TV = 0` verified across `15,625` `F_5` tuples).
+2. **Full-depth `Separable-ZK` requirement**. A confidential proof must bind fresh masks for every intermediate wire before the corresponding challenges and authenticate the relations between levels. The finite-field test counts all 15,625 possible six-wire views of a three-level product tree by factoring their joint histogram across independent mask pairs. At fixed off-Boolean challenges the joint distribution of the six wire evaluations is uniform across the tested equal-maximum rows. Masking only the root leaves disjoint joint supports. The complete proof also discloses round messages, handoff claims and PCS openings. Privacy requires a joint argument for those observables over the full challenge distribution, including any challenge at which a mask coefficient vanishes.
 3. **Mandatory attention negative controls (`NC-0500..0506`)**:
    - `NC-0500`: Non-zero unnormalized probability `P_hat_{h,i,j} != 0` at future position `j > i`.
    - `NC-0501`: Suboptimal claimed row max `m_{h,i} < max_{j <= i} S_{h,i,j}` or out-of-domain index.
@@ -76,6 +76,12 @@ Two mandatory invariants and seven negative controls (`NC-0500..0506`) govern so
    - `NC-0504`: Shared `(K, V)` broadcast routed to wrong GQA KV-head group `g' != g(h)`.
    - `NC-0505`: Dropped or zeroed inter-tile `1,024`-key block-sum carries (`block/total`).
    - `NC-0506`: Winner index `j*(h, i)` pointing into the future (`j*(h, i) > i`).
+
+#### Executable public row checks
+
+The CPU checker takes a score interval fixed by the model, enforces its maximum spread before reading the witness, and validates the real causal scores against it. It checks the attained maximum, zero probabilities on future keys, each 1,024-key block sum and the full row partition in integer arithmetic. A single block contributes up to 67,107,840. A million-key row can sum to 68,718,428,160 and needs a wide integer. For a local layer the caller supplies the authorized block-aligned start. Keys before it and after the query contribute zero probability. The caller establishes the probability source and the selected model's exponential relation.
+
+The public PV tile checker absorbs its five claims before drawing a zero-PoW challenge. It verifies one probability traversal within that tile. A global multi-tile reduction also needs a shared challenge, whole-sequence query coordinates and a sum of the appropriately weighted tile claims. A confidential use also requires committed PSC masks and a coupled opening that authenticates their folded contribution. The Section 3 BDT-GKR payload and full-depth confidential attention replay remain open.
 
 ### 4. Broadcast `(t, i)` `RoPE` (`1,280x` Cut, `0` Perm Contractions, Sharp `23,171` Q14 Bound)
 

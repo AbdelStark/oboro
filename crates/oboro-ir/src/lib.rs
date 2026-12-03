@@ -4,6 +4,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod attention;
 pub mod blueprint;
 pub mod digit_rlc;
 pub mod gather;

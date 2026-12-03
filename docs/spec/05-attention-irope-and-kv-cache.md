@@ -38,7 +38,7 @@ Replacing the quadratic one-hot indicator `maximum/hit: u1` over $S$ ($H_q T^2$ 
 Soundness and privacy require two invariants alongside `NC-0500..0506`:
 
 1. Static spread bound $2 D_{\max} < p$: Non-negativity range checks on $m_{h,i} - S_{h,i,j} \ge 0$ (`j <= i`) are sound over `M31` only when $2 D_{\max} < p$ (`HALF_M31 = 2^{30}-1`); omitting static domain bounds allows `int32` modular wraps ($M' = -2^{30}, v = 2^{30} - 100 \implies M' - v \equiv +99 \pmod p$) to pass range checks with probability `1`.
-2. Full-depth `Separable-ZK` (`TV = 0`): In private-activation ZK, masking only the top reduction layer leaves half/quarter-tree argmax parities exposed (`TV = 1`); Oboro binds fresh wire blinders across all intermediate layers `1..\ell` before squeezing challenges (`TV = 0` verified across `15,625` $\mathbb{F}_5$ tuples).
+2. Full-depth `Separable-ZK` (`TV = 0`): In private-activation ZK, masking only the top reduction layer leaves half/quarter-tree argmax parities exposed (`TV = 1`); The confidential protocol requires fresh wire blinders across all intermediate layers before squeezing challenges. The three-level toy test counts the joint distribution of six masked wire evaluations at fixed admissible challenges over 15,625 field-mask assignments. The complete transcript privacy obligation also includes round messages, cross-layer handoffs and authenticated openings.
 3. Mandatory attention negative controls (`NC-0500..0506`):
    - `NC-0500`: Masked future entry ($j > i$) carrying non-zero unnormalized probability $\hat{P}_{h,i,j} \neq 0$.
    - `NC-0501`: Claimed row maximum $m_{h,i} < \max_{j \le i} S_{h,i,j}$ (or out-of-domain index).

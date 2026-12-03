@@ -97,8 +97,10 @@ Each row specifies the assigned suffixes for one namespace. Combine the prefix, 
 | OBR-IR | 012..016 | 1 | No | Digit range, decomposition, contraction span, batch geometry, attained maximum |
 | OBR-IR | 017 | 1 | No | Invalid weight-source layout or storage regime |
 | OBR-IR | 018..019 | 1 | No | Invalid checked-row gather or output-head geometry |
+| OBR-IR | 020..022 | 1 | No | Invalid attention row, score interval or partition evidence |
 | OBR-MOE | 001..016 | 1 | No | Tie-break, sparse tree, pushforward, cross-chunk pair, KV alignment, winner range, router attainment, lookup pole, clamped logit domain, router table or scale, pushforward geometry, routed expert source membership, public expert selector, vocabulary selector, token outside vocabulary, vocabulary lookup pole |
 | OBR-MOE | 017 | 1 | No | Invalid sub-vocabulary argmax fold or tournament |
+| OBR-MOE | 018..020 | 1 | No | Invalid attention tile or head mapping, noncanonical value limb, or inconsistent probability or projection claim |
 | OBR-CUDA | 001..002 | 5 | No | INT32 reduction limit, HBM budget |
 | OBR-CUDA | 003..005 | 6 | Yes | Device unavailable, kernel launch, DMA failure |
 | OBR-CUDA | 006 | 6 | No | GEMV dimensions |

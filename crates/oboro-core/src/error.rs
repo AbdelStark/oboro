@@ -158,6 +158,9 @@ registry! {
         IR_017: "017", 1, false;
         IR_018: "018", 1, false;
         IR_019: "019", 1, false;
+        IR_020: "020", 1, false;
+        IR_021: "021", 1, false;
+        IR_022: "022", 1, false;
     }
     MOE (7000) {
         MOE_001: "001", 1, false;
@@ -177,6 +180,9 @@ registry! {
         MOE_015: "015", 1, false;
         MOE_016: "016", 1, false;
         MOE_017: "017", 1, false;
+        MOE_018: "018", 1, false;
+        MOE_019: "019", 1, false;
+        MOE_020: "020", 1, false;
     }
     CUDA (8000) {
         CUDA_001: "001", 5, false;
