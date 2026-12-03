@@ -3,7 +3,7 @@
 
 use core::fmt;
 
-use oboro_core::M31_PRIME;
+use oboro_core::transcript::{ext12_error_upper_bound, round_error_up};
 
 pub const WITNESS_L0_LOG_DOMAIN: u32 = 23;
 pub const WITNESS_RATE_3_4_QC: usize = 2_868;
@@ -22,9 +22,16 @@ pub enum PcsSoundnessRegime {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UdrError {
-    NonTcbRegimeRejected { regime: PcsSoundnessRegime },
-    InvalidCodeGeometry { c_cols: usize, n_domain: usize },
+    NonTcbRegimeRejected {
+        regime: PcsSoundnessRegime,
+    },
+    InvalidCodeGeometry {
+        c_cols: usize,
+        n_domain: usize,
+    },
     ZeroOpeningQueries,
+    /// The concrete Policy 3 error exceeds the independent 360-bit PCS budget.
+    InsufficientPolicy3Security,
 }
 
 impl fmt::Display for UdrError {
@@ -39,6 +46,7 @@ impl fmt::Display for UdrError {
                 f,
                 "invalid code geometry C_0={c_cols}, N_0={n_domain} (requires 2 <= C_0 < N_0)"
             ),
+            Self::InsufficientPolicy3Security => write!(f, "Policy 3 D/3 PCS error exceeds 2^-360"),
             Self::ZeroOpeningQueries => {
                 write!(
                     f,
@@ -126,7 +134,16 @@ impl PcsQuerySchedule {
     }
 }
 
-/// Computes the exact unconditional `Policy 3 D/3` UDR PCS soundness error
+/// Enforces the independent Policy 3 PCS budget after evaluating the total QROM bound.
+pub fn require_policy3_security(eps_pcs: f64) -> Result<(), UdrError> {
+    if (0.0..=2.0_f64.powi(-360)).contains(&eps_pcs) {
+        Ok(())
+    } else {
+        Err(UdrError::InsufficientPolicy3Security)
+    }
+}
+
+/// Bounds the unconditional `Policy 3 D/3` UDR PCS soundness error from above
 /// `eps_PCS = ((N_0 - D_0 + e)/N_0)^{q_open} + 2 * ell_0 * (e + 1) / p^12`
 /// for concrete opening parameters `(c_cols, n_domain, log_total_rows, q_open)`.
 pub fn compute_policy3_udr_pcs_error(
@@ -143,16 +160,40 @@ pub fn compute_policy3_udr_pcs_error(
     }
     let d_min = n_domain - c_cols + 1;
     let e = (d_min - 1) / 3;
-    let near_ratio = ((n_domain - d_min + e) as f64) / (n_domain as f64);
-    let eps_near = near_ratio.powi(q_open as i32);
-    let p12 = (f64::from(M31_PRIME)).powi(12);
-    let eps_prox = (2.0 * f64::from(log_total_rows.max(1)) * ((e + 1) as f64)) / p12;
-    Ok(eps_near + eps_prox)
+    // Integer casts can round on large domains. Round the denominator down
+    // and the numerator up before exponentiating toward positive infinity.
+    let n_lower = f64::from_bits((n_domain as f64).to_bits() - 1);
+    let mut factor = round_error_up(round_error_up((n_domain - d_min + e) as f64) / n_lower);
+    let mut exponent = q_open;
+    let mut eps_near = 1.0;
+    while exponent > 0 {
+        if exponent & 1 == 1 {
+            eps_near = round_error_up(eps_near * factor).min(1.0);
+        }
+        exponent >>= 1;
+        factor = round_error_up(factor * factor).min(1.0);
+    }
+    let proximity_numerator =
+        round_error_up(2.0 * f64::from(log_total_rows.max(1)) * round_error_up((e + 1) as f64));
+    let eps_prox = ext12_error_upper_bound(proximity_numerator);
+    Ok(round_error_up(eps_near + eps_prox))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn concrete_bound_covers_both_udr_terms_without_narrowing_query_count() {
+        // C=2, N=4 gives e=0 and exactly 1/4 agreement before amplification.
+        let near = 0.25_f64.powi(6);
+        assert!(compute_policy3_udr_pcs_error(2, 4, 1, 6).unwrap() > near);
+        // With this many queries only the positive proximity term survives
+        // at binary64 precision. Casting to i32 would turn q into a negative power.
+        let many = i32::MAX as usize + 1;
+        let bound = compute_policy3_udr_pcs_error(2, 4, 1, many).unwrap();
+        assert!(bound > 2.0_f64.powi(-371) && bound < 2.0_f64.powi(-370));
+    }
 
     #[test]
     fn policy3_udr_matches_exact_spec_schedules_and_rejects_johnson() {

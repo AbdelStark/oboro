@@ -6,12 +6,12 @@ use std::time::Instant;
 
 use oboro::core::sha512;
 use oboro::cuda::{check_rfc0014_hbm_budget, GpuArchSpec, RFC0014_4GPU_ASYNC_HBM_BYTES};
-use oboro::moe::{plan_maverick_attention_tiles, NUM_MAVERICK_EXPERTS};
+use oboro::moe::plan_maverick_attention_tiles;
 use oboro::pcs::PcsQuerySchedule;
 use oboro::{
     commit_model_cached, llama3_1_8b, llama4_maverick_17b_128e, prove_single_pass,
-    verify_obp_bytes, ArithmeticProfile, MoeStepWitness, ObmCertificate, PrivateStepWitness,
-    PublicStatement, RegimeFlags,
+    verify_obp_bytes, ArithmeticProfile, ObmCertificate, PrivateStepWitness, PublicStatement,
+    RegimeFlags,
 };
 
 pub fn print_models_report() {
@@ -129,15 +129,10 @@ pub fn run_end_to_end_demo(
         .map(|i| ((i as i32 * 29 - 113).rem_euclid(240) - 120) as i8)
         .collect();
 
-    let flags = RegimeFlags::from_bits_checked(
-        RegimeFlags::M_CACHED | RegimeFlags::ACTIVE_MOE | RegimeFlags::ZK_TV0,
-    )
-    .expect("valid regime flags");
-
     let t_commit = Instant::now();
     let model = commit_model_cached(
         ArithmeticProfile::ExactCqis12M31WorldB,
-        flags,
+        RegimeFlags::default_zk_cached(),
         weights,
         rows_j,
         cols_k,
@@ -163,17 +158,9 @@ pub fn run_end_to_end_demo(
         world_b_numerator: 347_463, // Q49-1r Zero-PoW k=0 with Vocab LogUp* + Digit-RLC
     };
 
-    let mut logits = [-120i64; NUM_MAVERICK_EXPERTS];
-    logits[7] = 5_432;
-    logits[64] = 5_432; // exact tie resolved deterministically to lowest index e* = 7
-
     let witness = PrivateStepWitness {
         activations_i16: (0..cols_k).map(|k| (k as i16) * 257 - 4_000).collect(),
-        moe_router: Some(MoeStepWitness {
-            clamped_logits: logits,
-            winner_expert: 7,
-            max_score: 5_432,
-        }),
+        moe_router: None,
         csprng_seed: [0x99; 32],
     };
 
@@ -189,7 +176,7 @@ pub fn run_end_to_end_demo(
     let report = verify_obp_bytes(&stmt, &obp_bytes)?;
     let verify_us = t_verify.elapsed().as_micros();
 
-    println!("Oboro (朧) Single-Pass 12-M31 + Stele-U/PSC Zero-Knowledge Demo");
+    println!("Oboro (朧) Single-Matrix 12-M31 + Stele-U/PSC Demo");
     println!("----------------------------------------------------------------");
     println!(
         "Model cert (.obm): {} bytes (magic OBRM, odd r_rand={}, epochs_p={}) in {} us",
@@ -199,7 +186,7 @@ pub fn run_end_to_end_demo(
         commit_us
     );
     println!(
-        "Proof      (.obp): {} bytes (magic OBRO, 1.000x single weight scan, TV=0) in {} us",
+        "Proof      (.obp): {} bytes (magic OBRO, 1.000x single weight scan, deterministic fixture) in {} us",
         report.proof_bytes, prove_us
     );
     println!(

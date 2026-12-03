@@ -15,7 +15,18 @@ use oboro::moe::{
 use oboro::pcs::{
     validate_circle_randomizer_tail, MaskLedger, MaskLedgerError, PcsQuerySchedule, TailError,
 };
-use oboro::{Ext12M31, Transcript512, M31};
+use oboro::{ArithmeticProfile, Ext12M31, ObroHeader, RegimeFlags, Transcript512, M31};
+
+fn test_transcript(domain: &[u8], flags: u8) -> Transcript512 {
+    let header = ObroHeader::new(
+        ArithmeticProfile::ExactCqis12M31WorldB,
+        RegimeFlags::from_bits_checked(flags).unwrap(),
+        0,
+    );
+    let mut tr = Transcript512::new(domain);
+    tr.absorb_wire_header(&header.encode()).unwrap();
+    tr
+}
 
 #[test]
 fn nc1_r1_plus_p_modular_alias_rejected() {
@@ -52,7 +63,13 @@ fn nc2_r2_k_basis_kernel_pre_absorb_forgery_rejected() {
     // Adversary shifts (y0, y1) along K-basis generator W: (y0 + W, y1 - 1), hoping beta == W.
     // Because (y0', y1') are absorbed into Transcript512 BEFORE squeezing beta, this fails!
     let forged = JointClaimBatch::new(k, vec![y0 + Ext12M31::W, y1 - Ext12M31::ONE]).unwrap();
-    let mut tr = Transcript512::new(b"nc-r2");
+    let mut tr = test_transcript(b"nc-r2", RegimeFlags::ZK_TV0);
+    let mut witness = oboro::core::Sha512::new();
+    for v in d0.iter().chain(&d1) {
+        witness.update(&v.to_le_bytes());
+    }
+    tr.absorb_phase1_root(b"digit_witness", &witness.finalize())
+        .unwrap();
     let fold = forged.absorb_and_fold_sram(&mut tr, &[d0, d1]).unwrap();
     assert!(matches!(
         JointClaimBatch::verify_single_pass_contraction(&fold, &w),
@@ -63,18 +80,15 @@ fn nc2_r2_k_basis_kernel_pre_absorb_forgery_rejected() {
 #[test]
 fn nc3_mf3_pre_absorb_batch_rb_beta_rejected() {
     // Squeezing (r_b, beta) after absorbing only 3 of 4 requests in Regime B-Sync must fail!
-    let mut tr = Transcript512::new(b"nc-mf3");
-    let mut bsync = BSyncBatchTranscript::new(4);
+    let mut tr = test_transcript(b"nc-mf3", RegimeFlags::B_SYNC | RegimeFlags::ZK_TV0);
+    let mut bsync = BSyncBatchTranscript::new(&mut tr, 4).unwrap();
     for req in 0..3 {
-        bsync.absorb_request(
-            &mut tr,
-            req,
-            &[req as u8; 64],
-            &[Ext12M31::from_i64(req as i64 + 1)],
-        );
+        bsync
+            .absorb_request(req, &[req as u8; 64], &[Ext12M31::from_i64(req as i64 + 1)])
+            .unwrap();
     }
     assert_eq!(
-        bsync.squeeze_rb_and_beta(&mut tr, 2),
+        bsync.squeeze_rb_and_beta(2),
         Err(IrError::PreAbsorbChallengeOrderingViolation {
             absorbed_batches: 3,
             expected_batches: 4,
@@ -152,11 +166,29 @@ fn nc7_moe_tie_break_swap_and_sparse_tree_and_pushforward_tamper_rejected() {
     let mut push = [Ext12M31::ZERO; NUM_MAVERICK_EXPERTS];
     push[5] = Ext12M31::from_i64(49);
     push[91] = Ext12M31::from_i64(1); // forged shift of 1 from expert 5 -> 91!
-    let mut tr = Transcript512::new(b"nc-moe2");
+    let mut tr = test_transcript(b"nc-moe2", RegimeFlags::ACTIVE_MOE | RegimeFlags::ZK_TV0);
+    tr.absorb_phase1_root(b"winner", &oboro::core::sha512(&5u32.to_le_bytes()))
+        .unwrap();
+    // The fixture has one lookup for expert 5. Bind its multiplicity table separately.
+    let mut mu_stack = [0u32; NUM_MAVERICK_EXPERTS];
+    mu_stack[5] = 1;
+    let mu_stack_root = oboro::core::sha512(
+        &mu_stack
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .collect::<Vec<_>>(),
+    );
+    let push_root = oboro::core::sha512(
+        &push
+            .iter()
+            .flat_map(|x| x.to_le_bytes())
+            .collect::<Vec<_>>(),
+    );
     assert_eq!(
         verify_weighted_logup_star_pushforward(
             &mut tr,
-            &[0xAB; 64],
+            &mu_stack_root,
+            &push_root,
             &[5],
             &[Ext12M31::from_i64(50)],
             &push,
@@ -186,7 +218,7 @@ fn nc8_non_causal_j_star_and_irope_and_kv_alignment_rejected() {
 #[cfg(feature = "proving")]
 #[test]
 fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
-    use oboro::core::{sha512, WireError};
+    use oboro::core::{sha512, TranscriptError, WireError};
     use oboro::pcs::UdrError;
     use oboro::{
         commit_model_cached, llama3_1_8b, llama4_maverick_17b_128e, prove_single_pass,
@@ -206,10 +238,7 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
     let weights: Vec<i8> = (0..rows_j * cols_k)
         .map(|i| ((i as i32 * 7) - 40) as i8)
         .collect();
-    let flags = RegimeFlags::from_bits_checked(
-        RegimeFlags::M_CACHED | RegimeFlags::ACTIVE_MOE | RegimeFlags::ZK_TV0,
-    )
-    .unwrap();
+    let flags = RegimeFlags::default_zk_cached();
 
     let model = commit_model_cached(
         ArithmeticProfile::ExactCqis12M31WorldB,
@@ -221,7 +250,7 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
         1,
         9,
         2,
-        6,
+        616,
         [0x77; 32],
     )
     .unwrap();
@@ -230,26 +259,74 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
     let stmt = PublicStatement {
         model: cert,
         epoch_index: 0,
-        public_io_digest: sha512(b"maverick-active-moe-step"),
+        public_io_digest: sha512(b"dense-contraction-step"),
         world_b_numerator: 422_436,
     };
 
-    let mut logits = [-50i64; NUM_MAVERICK_EXPERTS];
-    logits[12] = 900;
     let witness = PrivateStepWitness {
         activations_i16: (0..cols_k).map(|k| (k as i16) * 120 - 500).collect(),
-        moe_router: Some(MoeStepWitness {
-            clamped_logits: logits,
-            winner_expert: 12,
-            max_score: 900,
-        }),
+        moe_router: None,
         csprng_seed: [0x88; 32],
     };
 
     let proof = prove_single_pass(&model, &stmt, &witness).unwrap();
-    let small_q_rep = verify_obp_bytes(&stmt, &proof).unwrap();
-    // With only q_open = 6, concrete PCS soundness does NOT falsely claim 128-bit World B security.
-    assert!(small_q_rep.pq_qrom_bits < 128.0);
+    let report = verify_obp_bytes(&stmt, &proof).unwrap();
+    assert!(report.pq_qrom_bits >= 128.0);
+
+    // Matching header and certificate bytes cannot advertise unsupported proof semantics.
+    for (profile, bits) in [
+        (ArithmeticProfile::ExactCqis16M31Td, flags.bits()),
+        (ArithmeticProfile::NativeFp8Ziv, flags.bits()),
+        (stmt.model.profile, RegimeFlags::ZK_TV0),
+        (stmt.model.profile, flags.bits() | RegimeFlags::B_SYNC),
+        (stmt.model.profile, flags.bits() | RegimeFlags::ACTIVE_MOE),
+    ] {
+        let flags = RegimeFlags::from_bits_checked(bits).unwrap();
+        assert!(commit_model_cached(
+            profile,
+            flags,
+            model.weights_s8.clone(),
+            rows_j,
+            cols_k,
+            5,
+            1,
+            9,
+            2,
+            616,
+            [0x77; 32]
+        )
+        .is_err());
+        let mut unsupported = stmt.clone();
+        unsupported.model.profile = profile;
+        unsupported.model.flags = flags;
+        let mut relabeled = proof.clone();
+        relabeled[5] = profile as u8;
+        relabeled[6] = bits;
+        assert!(matches!(
+            verify_obp_bytes(&unsupported, &relabeled),
+            Err(VerifyError::MalformedPayload { .. })
+        ));
+    }
+    let mut routed = witness.clone();
+    routed.moe_router = Some(MoeStepWitness {
+        clamped_logits: [0; NUM_MAVERICK_EXPERTS],
+        winner_expert: 0,
+        max_score: 0,
+    });
+    assert!(prove_single_pass(&model, &stmt, &routed).is_err());
+
+    // Keep the weak statement and opening count mutually consistent. The verifier
+    // must reject on its numerical soundness budget before replaying the transcript.
+    let mut weak_stmt = stmt.clone();
+    weak_stmt.model.q_open = 6;
+    let mut weak_proof = ObpProof::from_obp_bytes(&proof, true).unwrap();
+    weak_proof.openings.truncate(6);
+    assert!(matches!(
+        verify_obp_bytes(&weak_stmt, &weak_proof.to_obp_bytes()),
+        Err(VerifyError::Transcript(
+            TranscriptError::InsufficientPqQromSecurity { .. }
+        ))
+    ));
 
     // Zero-activation witness must still emit non-zero PSC-blinded digit_claims (`TV = 0`, R-1 guard).
     let zero_witness = PrivateStepWitness {
@@ -301,7 +378,10 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
     // 3. Flip a bit inside digit_claims / sumcheck body -> fails cryptographic verification!
     let mut bad_body = proof.clone();
     bad_body[90] ^= 0x01;
-    assert!(verify_obp_bytes(&stmt, &bad_body).is_err());
+    assert!(matches!(
+        verify_obp_bytes(&stmt, &bad_body),
+        Err(VerifyError::SumcheckRoundConsistencyFailed { .. })
+    ));
 
     // 4. Flip a bit inside a Merkle sibling near the end of the proof -> fails Merkle root check!
     let mut bad_merkle = proof;

@@ -8,24 +8,28 @@ use core::fmt;
 
 use oboro_core::{
     ArithmeticProfile, ChallengePhase, Ext12M31, ObroHeader, QromWorldBBudget, RegimeFlags, Sha512,
-    Transcript512, TranscriptError, WireLimits, M31, WIRE_HEADER_LEN,
+    TranscriptError, WireLimits, M31, WIRE_HEADER_LEN, WORLD_B_C_LIFT,
 };
 use oboro_cuda::{CpuReferenceGpuBackend, CudaError, GpuKernelBackend};
 use oboro_ir::{decompose_signed_digits_narrow, digit_rlc::verify_narrow_digit_pair, IrError};
-use oboro_moe::{verify_top1_router_tiebreak, MoeError, NUM_MAVERICK_EXPERTS};
+use oboro_moe::{MoeError, NUM_MAVERICK_EXPERTS};
+use oboro_pcs::udr::require_policy3_security;
 use oboro_pcs::wire::{
-    build_eq_table, eval_boolean_mle_ext12, eval_packed_stele_u_psc, hash_u1_rows, ObmCertificate,
-    ObpProof, OpenedColumnPair, PublicStatement, MAX_OPENINGS, MAX_U1_LOG_COLS,
+    begin_single_matrix_transcript, build_eq_table, eval_boolean_mle_ext12,
+    eval_packed_stele_u_psc, hash_u1_rows, squeeze_digit_beta, supports_single_matrix_mode,
+    ObmCertificate, ObpProof, OpenedColumnPair, PublicStatement, MAX_OPENINGS, MAX_U1_LOG_COLS,
     MODEL_MERKLE_SOURCE_ID, WITNESS_COMMITTED_ROWS, WITNESS_MERKLE_SOURCE_ID,
 };
 use oboro_pcs::{
     eval_circle_coeff_row, validate_circle_randomizer_tail, CircleError, CirclePoint, MaskLedger,
-    MaskLedgerError, MerkleError, SaltedMerkleTree512, SteleUMask, TailError, LEAF_SALT_BYTES,
+    MaskLedgerError, MerkleError, SaltedMerkleTree512, SteleUMask, TailError, UdrError,
+    LEAF_SALT_BYTES,
 };
 
 #[derive(Debug)]
 pub enum ProverError {
     Transcript(TranscriptError),
+    Udr(UdrError),
     Tail(TailError),
     Circle(CircleError),
     Merkle(MerkleError),
@@ -39,6 +43,7 @@ pub enum ProverError {
 impl fmt::Display for ProverError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Udr(e) => write!(f, "PCS UDR soundness error: {e}"),
             Self::Transcript(e) => write!(f, "transcript error: {e}"),
             Self::Tail(e) => write!(f, "Circle tail error: {e}"),
             Self::Circle(e) => write!(f, "Circle error: {e}"),
@@ -109,7 +114,7 @@ pub struct CertifiedModelArtifact {
     pub merkle_tree: SaltedMerkleTree512,
 }
 
-/// Optional MoE router witness verified inside `prove_single_pass`.
+/// Router witness for expert-routing relations. The single-matrix prover rejects this input.
 #[derive(Debug, Clone)]
 pub struct MoeStepWitness {
     pub clamped_logits: [i64; NUM_MAVERICK_EXPERTS],
@@ -164,6 +169,19 @@ impl DeterministicCsprng {
     }
 }
 
+fn validate_single_matrix_mode(
+    profile: ArithmeticProfile,
+    flags: RegimeFlags,
+) -> Result<(), ProverError> {
+    if supports_single_matrix_mode(profile, flags) {
+        Ok(())
+    } else {
+        Err(ProverError::InvalidGeometry {
+            reason: "single-matrix prover requires dense M-Cached Exact-CQIS 12-M31 with ZK_TV0",
+        })
+    }
+}
+
 /// Certifies persistent quantized `s8` weights once offline (`OBRM` `.obm` + `M-Cached` host L0 codeword).
 #[allow(clippy::too_many_arguments)]
 pub fn commit_model_cached(
@@ -179,6 +197,7 @@ pub fn commit_model_cached(
     q_open: usize,
     seed: [u8; 32],
 ) -> Result<CertifiedModelArtifact, ProverError> {
+    validate_single_matrix_mode(profile, flags)?;
     if !rows_j.is_power_of_two() || !cols_k.is_power_of_two() {
         return Err(ProverError::InvalidGeometry {
             reason: "rows_j and cols_k must be powers of two",
@@ -249,14 +268,24 @@ pub fn commit_model_cached(
     })
 }
 
-/// Generates a full `2^-128` World B PQ-QROM, `TV = 0` zero-knowledge `.obp` (`OBRO`) proof in
-/// `1.000x` a single pass over `model.weights_s8`.
+/// Proves one dense, cached Exact-CQIS linear contraction and enforces the concrete
+/// World B and Policy 3 soundness budgets before scanning the model weights.
 pub fn prove_single_pass(
     model: &CertifiedModelArtifact,
     stmt: &PublicStatement,
     witness: &PrivateStepWitness,
 ) -> Result<Vec<u8>, ProverError> {
-    QromWorldBBudget::evaluate_zero_pow(stmt.world_b_numerator)?;
+    if stmt.model != model.certificate || stmt.epoch_index >= model.certificate.epochs_p {
+        return Err(ProverError::InvalidGeometry {
+            reason: "statement certificate or epoch differs from the certified model",
+        });
+    }
+    validate_single_matrix_mode(stmt.model.profile, stmt.model.flags)?;
+    if witness.moe_router.is_some() {
+        return Err(ProverError::InvalidGeometry {
+            reason: "the single-matrix relation cannot verify a router witness",
+        });
+    }
 
     let rows_j = model.certificate.rows_j as usize;
     let cols_k = model.certificate.cols_k as usize;
@@ -272,6 +301,14 @@ pub fn prove_single_pass(
         model.certificate.q_open as usize,
     )?;
     let c_len = 1usize << log_cols_c;
+    let log_domain = log_cols_c + u32::from(model.certificate.blowup_bits);
+    let eps_pcs = model
+        .certificate
+        .pcs_error(c_len, 1usize << log_domain)
+        .map_err(ProverError::Udr)?;
+    QromWorldBBudget::evaluate_zero_pow_with_pcs(stmt.world_b_numerator, eps_pcs, WORLD_B_C_LIFT)?;
+    require_policy3_security(eps_pcs).map_err(ProverError::Udr)?;
+
     let r_rand = model.certificate.r_rand as usize;
     let u_packed_len = 3 * log_k + 4;
 
@@ -281,10 +318,6 @@ pub fn prove_single_pass(
         });
     }
     validate_circle_randomizer_tail(cols_k, r_rand, log_cols_c)?;
-
-    if let Some(moe) = &witness.moe_router {
-        verify_top1_router_tiebreak(&moe.clamped_logits, moe.winner_expert, moe.max_score)?;
-    }
 
     // 1. Decompose activations into narrow integer-pinned digits & quotients (`R1` `+p` guard).
     let mut d0_coeff = vec![M31::ZERO; c_len];
@@ -332,7 +365,6 @@ pub fn prove_single_pass(
     append_ext12_as_12_m31_rows(&mut wit_rows, &r_ood_row);
     debug_assert_eq!(wit_rows.len(), WITNESS_COMMITTED_ROWS);
 
-    let log_domain = log_cols_c + u32::from(model.certificate.blowup_bits);
     let domain = CirclePoint::standard_coset_domain(log_domain)?;
     let wit_codeword_cols = encode_rows_to_columns(&wit_rows, log_cols_c, &domain);
     let wit_salts: Vec<[u8; LEAF_SALT_BYTES]> =
@@ -348,12 +380,7 @@ pub fn prove_single_pass(
         exact_payload_len as u64,
     );
 
-    let mut tr = Transcript512::new(b"OBRO-v1-proof");
-    tr.absorb_bytes(b"obro_header", &real_header.encode());
-    tr.absorb_pcs_root(b"model_root", &stmt.model.model_root);
-    tr.absorb_u64(b"epoch_index", u64::from(stmt.epoch_index));
-    tr.absorb_digest(b"public_io_digest", &stmt.public_io_digest);
-    tr.absorb_pcs_root(b"wit_root", &wit_root);
+    let mut tr = begin_single_matrix_transcript(&real_header, stmt, &wit_root)?;
 
     let mut r_j = Vec::with_capacity(log_j);
     for bit in 0..log_j {
@@ -389,9 +416,7 @@ pub fn prove_single_pass(
     let digit_claims = [y0 + r_y0, y1 + r_y1];
 
     // Absorb blinded claims strictly before squeezing `beta` (`R2` guard).
-    tr.absorb_ext12(b"digit_claim:0", digit_claims[0]);
-    tr.absorb_ext12(b"digit_claim:1", digit_claims[1]);
-    let beta = tr.squeeze_ext12(ChallengePhase::Rlc, b"digit_rlc_beta")?;
+    let beta = squeeze_digit_beta(&mut tr, digit_claims)?;
     let r_claim_comb = r_y0 + beta * r_y1;
 
     // Fold activations in SRAM: A_RLC[k] = d_0[k] + beta * d_1[k].
@@ -443,9 +468,9 @@ pub fn prove_single_pass(
         let evals = [f0 + u0, f1 + u1_eval, f2 + u2];
         sumcheck_rounds.push(evals);
 
-        tr.absorb_ext12(b"sc_g0", evals[0]);
-        tr.absorb_ext12(b"sc_g1", evals[1]);
-        tr.absorb_ext12(b"sc_g2", evals[2]);
+        tr.absorb_ext12(b"sc_g0", evals[0])?;
+        tr.absorb_ext12(b"sc_g1", evals[1])?;
+        tr.absorb_ext12(b"sc_g2", evals[2])?;
         let r_round = tr.squeeze_ext12(ChallengePhase::Sumcheck, &[b'r', b'k', round_idx as u8])?;
         r_k.push(r_round);
 
@@ -489,16 +514,13 @@ pub fn prove_single_pass(
             ),
     ];
 
-    tr.absorb_ext12(b"psc_y0", psc_y_poly[0]);
-    tr.absorb_ext12(b"psc_y1", psc_y_poly[1]);
-    tr.absorb_ext12(b"psc_y2", psc_y_poly[2]);
-    let mut r_y = tr.squeeze_ext12(ChallengePhase::Mask, b"psc_r_y")?;
-    if r_y == Ext12M31::ZERO {
-        r_y = Ext12M31::ONE;
-    }
+    tr.absorb_ext12(b"psc_y0", psc_y_poly[0])?;
+    tr.absorb_ext12(b"psc_y1", psc_y_poly[1])?;
+    tr.absorb_ext12(b"psc_y2", psc_y_poly[2])?;
+    let r_y = tr.squeeze_nonzero_ext::<Ext12M31>(ChallengePhase::Mask, b"psc_r_y")?;
 
     let delta_ood = eval_packed_stele_u_psc(&r_ood_row[..u_packed_len], &r_k, r_y, beta);
-    tr.absorb_ext12(b"delta_ood", delta_ood);
+    tr.absorb_ext12(b"delta_ood", delta_ood)?;
     let gamma = tr.squeeze_ext12(ChallengePhase::Mask, b"u_ood_gamma")?;
 
     // 6. Coupled Ligerito `u_1` rows (`MF-2`: never reveals unmasked `d_0, d_1, W_fold, U_row`).
@@ -514,9 +536,10 @@ pub fn prove_single_pass(
         .collect();
 
     let u1_barrier = hash_u1_rows(&u1_d0, &u1_d1, &u1_model, &u1_u);
-    tr.absorb_pcs_root(b"u1_pcs_barrier", &u1_barrier);
+    tr.absorb_pcs_level_root(0, b"u1_pcs_barrier", &u1_barrier)?;
 
     let query_indices = tr.squeeze_query_indices(
+        0,
         b"l0_col_queries",
         domain.len(),
         model.certificate.q_open as usize,

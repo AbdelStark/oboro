@@ -3,8 +3,9 @@
 
 use core::fmt;
 
-use crate::field::{Ext12M31, M31, M31_PRIME};
+use crate::field::{Ext12M31, ExtensionField, M31, M31_PRIME};
 use crate::sha512::Sha512;
+use crate::wire::{ArithmeticProfile, RegimeFlags};
 
 /// RBR state-restoration factor `C_lift = 8` in `GR-4` World B.
 pub const WORLD_B_C_LIFT: u64 = 8;
@@ -29,47 +30,136 @@ pub enum ChallengePhase {
     PcsOpening,
 }
 
-/// Errors emitted by `Transcript512` or QROM World B budget verification.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Monotonic barriers in one Fiat–Shamir transcript.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum TranscriptStage {
+    Init,
+    HeaderBound,
+    Phase1Roots,
+    Phase2Lookups,
+    VirtualClaims,
+    IopAndMasking,
+    PcsFolding,
+}
+
+/// Errors emitted by the causal transcript or World B security check.
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq)]
 pub enum TranscriptError {
+    HeaderNotBound,
+    UnknownArithmeticProfile {
+        byte: u8,
+    },
+    ChallengeFieldMismatch {
+        profile: ArithmeticProfile,
+        degree: usize,
+    },
+    InvalidStageTransition {
+        current: TranscriptStage,
+        expected: TranscriptStage,
+    },
+    UnknownRegimeFlags {
+        byte: u8,
+    },
+    LookupChallengeBeforeMuStack,
+    IncompletePushforwardRoots {
+        remaining: usize,
+    },
+    UnexpectedPushforwardRoot,
+    PrematureBatchRlcSqueeze {
+        remaining: usize,
+    },
+    EmptyClaimBatch,
     GrindForbiddenOnAlgebraicRound {
         phase: ChallengePhase,
         grind_bits: u8,
     },
-    OpeningBeforePcsRoot,
+    OpeningBeforePcsRoot {
+        expected_level: u8,
+    },
+    InvalidPcsLevel {
+        level: u8,
+    },
     DomainNotPowerOfTwo {
         domain_size: usize,
     },
+    SamplingExhausted,
     WorldBBudgetExceeded {
         total_numerator: u64,
         max_allowed: u64,
+    },
+    InvalidPcsError {
+        eps_pcs: f64,
+    },
+    InvalidLiftFactor {
+        c_lift: u64,
+    },
+    InsufficientPqQromSecurity {
+        achieved_bits: f64,
+        required_bits: f64,
     },
 }
 
 impl fmt::Display for TranscriptError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::GrindForbiddenOnAlgebraicRound { phase, grind_bits } => write!(
+            Self::UnknownRegimeFlags { byte } => {
+                write!(f, "unknown transcript regime flags {byte:#04x}")
+            }
+            Self::IncompletePushforwardRoots { remaining } => write!(
                 f,
-                "C4 violation: grind_bits={} forbidden on algebraic phase {:?}",
-                grind_bits, phase
+                "lookup phase requires {remaining} more pushforward roots"
             ),
-            Self::OpeningBeforePcsRoot => {
-                write!(
-                    f,
-                    "NC-0630 violation: cannot squeeze PCS opening columns before absorbing PCS root"
-                )
+            Self::UnexpectedPushforwardRoot => {
+                write!(f, "pushforward root exceeds the declared count")
+            }
+            Self::UnknownArithmeticProfile { byte } => {
+                write!(f, "unknown transcript arithmetic profile {byte:#04x}")
+            }
+            Self::ChallengeFieldMismatch { profile, degree } => {
+                write!(f, "field degree {degree} is incompatible with {profile:?}")
+            }
+            Self::HeaderNotBound => write!(f, "the wire header must be absorbed first"),
+            Self::InvalidStageTransition { current, expected } => {
+                write!(f, "transcript stage {current:?}; expected {expected:?}")
+            }
+            Self::LookupChallengeBeforeMuStack => {
+                write!(f, "lookup challenge before phase-2 commitments")
+            }
+            Self::PrematureBatchRlcSqueeze { remaining } => write!(
+                f,
+                "batch RLC requires a complete claim batch ({remaining} pending)"
+            ),
+            Self::EmptyClaimBatch => write!(f, "a claim batch must have at least one entry"),
+            Self::GrindForbiddenOnAlgebraicRound { phase, grind_bits } => {
+                write!(f, "C4 forbids grind_bits={grind_bits} on {phase:?} rounds")
+            }
+            Self::OpeningBeforePcsRoot { expected_level } => write!(
+                f,
+                "NC-0630 requires an unused PCS root at level {expected_level}"
+            ),
+            Self::InvalidPcsLevel { level } => {
+                write!(f, "unexpected or repeated PCS level {level}")
             }
             Self::DomainNotPowerOfTwo { domain_size } => {
-                write!(f, "PCS domain size {} must be a power of two", domain_size)
+                write!(f, "PCS domain size {domain_size} must be a power of two")
             }
+            Self::SamplingExhausted => write!(f, "transcript sampling capacity exhausted"),
             Self::WorldBBudgetExceeded {
                 total_numerator,
                 max_allowed,
             } => write!(
                 f,
-                "GR-4 World B numerator {} exceeds Zero-PoW cap {} (< 128-bit PQ-QROM)",
-                total_numerator, max_allowed
+                "GR-4 numerator {total_numerator} exceeds cap {max_allowed}"
+            ),
+            Self::InvalidPcsError { eps_pcs } => write!(f, "invalid PCS error bound {eps_pcs}"),
+            Self::InvalidLiftFactor { c_lift } => write!(f, "invalid World B lift factor {c_lift}"),
+            Self::InsufficientPqQromSecurity {
+                achieved_bits,
+                required_bits,
+            } => write!(
+                f,
+                "World B achieved {achieved_bits} bits, requires {required_bits}"
             ),
         }
     }
@@ -77,139 +167,414 @@ impl fmt::Display for TranscriptError {
 
 impl std::error::Error for TranscriptError {}
 
-/// Single linear `SHA-512` sponge/chain transcript.
+#[derive(Debug)]
+struct ArmedPcsBarrier {
+    level: u8,
+    root_seq: u64,
+}
+
+/// A linear SHA-512 transcript. Header binding precedes all public data.
+/// Phase-1 and optional phase-2 roots close at the first challenge. Batch
+/// challenges require the declared number of claims, and each set of PCS
+/// queries consumes a fresh, consecutive level commitment.
 ///
-/// Deliberately omits `Clone` and `Copy` so transcript branching/rewinding cannot compile.
+/// ```compile_fail
+/// let tr = oboro_core::Transcript512::new(b"proof");
+/// let fork = tr.clone();
+/// ```
 #[derive(Debug)]
 pub struct Transcript512 {
     chain: [u8; 64],
     seq: u64,
-    pcs_root_absorbed: bool,
+    stage: TranscriptStage,
+    profile: Option<ArithmeticProfile>,
+    flags: Option<RegimeFlags>,
+    pending_pushforwards: Option<usize>,
+    pending_batch_claims: Option<usize>,
+    armed_pcs_barrier: Option<ArmedPcsBarrier>,
+    next_pcs_level: u16,
 }
 
 impl Transcript512 {
-    /// Initializes a domain-separated linear transcript.
+    /// Initializes a domain-separated chain. The header must be absorbed next.
     pub fn new(domain_separator: &[u8]) -> Self {
         let mut h = Sha512::new();
-        h.update(b"OBORO-TRANSCRIPT512-V1:");
+        h.update(b"OBORO-TRANSCRIPT512-V2:");
         h.update(&(domain_separator.len() as u64).to_le_bytes());
         h.update(domain_separator);
         Self {
             chain: h.finalize(),
             seq: 0,
-            pcs_root_absorbed: false,
+            stage: TranscriptStage::Init,
+            profile: None,
+            flags: None,
+            pending_pushforwards: None,
+            pending_batch_claims: None,
+            armed_pcs_barrier: None,
+            next_pcs_level: 0,
         }
     }
 
-    /// Absorbs arbitrary labeled bytes into the linear chain.
-    pub fn absorb_bytes(&mut self, label: &[u8], payload: &[u8]) {
+    pub const fn stage(&self) -> TranscriptStage {
+        self.stage
+    }
+    /// Returns the regime flags authenticated by the header barrier.
+    pub const fn regime_flags(&self) -> Option<RegimeFlags> {
+        self.flags
+    }
+
+    pub const fn sequence(&self) -> u64 {
+        self.seq
+    }
+
+    fn wrong_stage(&self, expected: TranscriptStage) -> TranscriptError {
+        if self.stage == TranscriptStage::Init {
+            TranscriptError::HeaderNotBound
+        } else {
+            TranscriptError::InvalidStageTransition {
+                current: self.stage,
+                expected,
+            }
+        }
+    }
+
+    // Length-prefix each variable input. Typed events use disjoint domain tags.
+    fn event(
+        &mut self,
+        tag: &[u8],
+        label: &[u8],
+        bytes: &[u8],
+    ) -> Result<[u8; 64], TranscriptError> {
+        let seq = self
+            .seq
+            .checked_add(1)
+            .ok_or(TranscriptError::SamplingExhausted)?;
         let mut h = Sha512::new();
-        h.update(&[0x01]);
         h.update(&self.chain);
-        h.update(&self.seq.to_le_bytes());
-        h.update(&(label.len() as u64).to_le_bytes());
-        h.update(label);
-        h.update(&(payload.len() as u64).to_le_bytes());
-        h.update(payload);
+        h.update(&seq.to_le_bytes());
+        for part in [tag, label, bytes] {
+            h.update(&(part.len() as u64).to_le_bytes());
+            h.update(part);
+        }
         self.chain = h.finalize();
-        self.seq = self.seq.saturating_add(1);
+        self.seq = seq;
+        Ok(self.chain)
     }
 
-    pub fn absorb_u64(&mut self, label: &[u8], value: u64) {
-        self.absorb_bytes(label, &value.to_le_bytes());
-    }
-
-    pub fn absorb_m31(&mut self, label: &[u8], value: M31) {
-        self.absorb_bytes(label, &value.value().to_le_bytes());
-    }
-
-    pub fn absorb_ext12(&mut self, label: &[u8], value: Ext12M31) {
-        self.absorb_bytes(label, &value.to_le_bytes());
-    }
-
-    /// Absorbs a 64-byte `SHA-512` Merkle root; unlocks `PcsOpening` column squeezing (`NC-0630`).
-    pub fn absorb_pcs_root(&mut self, label: &[u8], root: &[u8; 64]) {
-        self.absorb_bytes(label, root);
-        self.pcs_root_absorbed = true;
-    }
-
-    /// Absorbs a non-PCS digest (public IO digest, static table digest).
-    pub fn absorb_digest(&mut self, label: &[u8], digest: &[u8; 64]) {
-        self.absorb_bytes(label, digest);
-    }
-
-    fn squeeze_block(&mut self, label: &[u8], counter: u64) -> [u8; 64] {
-        let mut h = Sha512::new();
-        h.update(&[0x02]);
-        h.update(&self.chain);
-        h.update(&self.seq.to_le_bytes());
-        h.update(&(label.len() as u64).to_le_bytes());
-        h.update(label);
-        h.update(&counter.to_le_bytes());
-        let out = h.finalize();
-        if counter == 0 {
-            let mut next = Sha512::new();
-            next.update(&[0x03]);
-            next.update(&self.chain);
-            next.update(&out);
-            self.chain = next.finalize();
-            self.seq = self.seq.saturating_add(1);
+    /// Absorbs the exact 16 bytes validated by the artifact decoder, exactly once.
+    pub fn absorb_wire_header(&mut self, header: &[u8; 16]) -> Result<(), TranscriptError> {
+        if self.stage != TranscriptStage::Init {
+            return Err(self.wrong_stage(TranscriptStage::Init));
         }
-        out
+        let profile = ArithmeticProfile::from_u8(header[5])
+            .ok_or(TranscriptError::UnknownArithmeticProfile { byte: header[5] })?;
+        let flags = RegimeFlags::from_bits_checked(header[6])
+            .ok_or(TranscriptError::UnknownRegimeFlags { byte: header[6] })?;
+        self.event(b"header", b"", header)?;
+        self.flags = Some(flags);
+        self.profile = Some(profile);
+        self.stage = TranscriptStage::HeaderBound;
+        Ok(())
     }
 
-    /// Enforces the C4 rule: `grind_bits == 0` on `{Sumcheck, Rlc, Sz, Mask}` and
-    /// `NC-0630` on `PcsOpening`.
+    fn require_field<F: ExtensionField>(&self) -> Result<(), TranscriptError> {
+        let profile = self.profile.ok_or(TranscriptError::HeaderNotBound)?;
+        let degree = match profile {
+            ArithmeticProfile::ExactCqis16M31Td => 16,
+            ArithmeticProfile::ExactCqis12M31WorldB
+            | ArithmeticProfile::NativeFp8Ziv
+            | ArithmeticProfile::NativeBf16Ziv
+            | ArithmeticProfile::NativeMxfp4Ziv => 12,
+        };
+        if F::DEGREE != degree {
+            return Err(TranscriptError::ChallengeFieldMismatch {
+                profile,
+                degree: F::DEGREE,
+            });
+        }
+        Ok(())
+    }
+
+    /// Absorbs a statement field or IOP message without satisfying any typed barrier.
+    pub fn absorb_bytes(&mut self, label: &[u8], payload: &[u8]) -> Result<(), TranscriptError> {
+        if self.stage == TranscriptStage::Init || self.stage == TranscriptStage::PcsFolding {
+            return Err(self.wrong_stage(TranscriptStage::HeaderBound));
+        }
+        self.event(b"data", label, payload)?;
+        Ok(())
+    }
+
+    pub fn absorb_u64(&mut self, label: &[u8], value: u64) -> Result<(), TranscriptError> {
+        self.absorb_bytes(label, &value.to_le_bytes())
+    }
+    pub fn absorb_m31(&mut self, label: &[u8], value: M31) -> Result<(), TranscriptError> {
+        self.absorb_bytes(label, &value.value().to_le_bytes())
+    }
+    pub fn absorb_ext12(&mut self, label: &[u8], value: Ext12M31) -> Result<(), TranscriptError> {
+        self.require_field::<Ext12M31>()?;
+        self.absorb_bytes(label, &value.to_le_bytes())
+    }
+    pub fn absorb_digest(
+        &mut self,
+        label: &[u8],
+        digest: &[u8; 64],
+    ) -> Result<(), TranscriptError> {
+        self.absorb_bytes(label, digest)
+    }
+
+    /// Binds a model, witness or other phase-1 root without arming a PCS opening.
+    pub fn absorb_phase1_root(
+        &mut self,
+        label: &[u8],
+        root: &[u8; 64],
+    ) -> Result<(), TranscriptError> {
+        if !matches!(
+            self.stage,
+            TranscriptStage::HeaderBound | TranscriptStage::Phase1Roots
+        ) {
+            return Err(self.wrong_stage(TranscriptStage::Phase1Roots));
+        }
+        self.event(b"phase1", label, root)?;
+        self.stage = TranscriptStage::Phase1Roots;
+        Ok(())
+    }
+
+    /// Commits the multiplicity root and the relation's prescribed number of
+    /// additional pushforward roots. A lookup without pushforwards uses zero.
+    pub fn begin_lookup_phase(
+        &mut self,
+        mu_stack_root: &[u8; 64],
+        expected_pushforwards: usize,
+    ) -> Result<(), TranscriptError> {
+        if self.stage != TranscriptStage::Phase1Roots {
+            return Err(self.wrong_stage(TranscriptStage::Phase1Roots));
+        }
+        self.event(
+            b"mu-stack",
+            &(expected_pushforwards as u64).to_le_bytes(),
+            mu_stack_root,
+        )?;
+        self.stage = TranscriptStage::Phase2Lookups;
+        self.pending_pushforwards = Some(expected_pushforwards);
+        Ok(())
+    }
+
+    /// Binds one of the declared phase-2 pushforwards, after the multiplicity commitment.
+    pub fn absorb_phase2_lookup_root(
+        &mut self,
+        label: &[u8],
+        root: &[u8; 64],
+    ) -> Result<(), TranscriptError> {
+        if self.stage != TranscriptStage::Phase2Lookups {
+            return Err(self.wrong_stage(TranscriptStage::Phase2Lookups));
+        }
+        let next = self
+            .pending_pushforwards
+            .and_then(|n| n.checked_sub(1))
+            .ok_or(TranscriptError::UnexpectedPushforwardRoot)?;
+        self.event(b"pushforward", label, root)?;
+        self.pending_pushforwards = Some(next);
+        Ok(())
+    }
+
+    fn ensure_pushforwards_complete(&self) -> Result<(), TranscriptError> {
+        if let Some(remaining @ 1..) = self.pending_pushforwards {
+            return Err(TranscriptError::IncompletePushforwardRoots { remaining });
+        }
+        Ok(())
+    }
+
+    /// Starts a batch after all request witness roots have been bound. The
+    /// caller derives `expected_count = B * G` from the public relation,
+    /// including every digit claim from every batched request.
+    pub fn begin_claim_batch(&mut self, expected_count: usize) -> Result<(), TranscriptError> {
+        self.ensure_pushforwards_complete()?;
+        if !matches!(
+            self.stage,
+            TranscriptStage::Phase1Roots
+                | TranscriptStage::Phase2Lookups
+                | TranscriptStage::VirtualClaims
+        ) || self.pending_batch_claims.is_some()
+        {
+            return Err(self.wrong_stage(TranscriptStage::Phase1Roots));
+        }
+        if expected_count == 0 {
+            return Err(TranscriptError::EmptyClaimBatch);
+        }
+        self.event(b"batch", b"", &(expected_count as u64).to_le_bytes())?;
+        self.pending_batch_claims = Some(expected_count);
+        self.stage = TranscriptStage::VirtualClaims;
+        Ok(())
+    }
+
+    /// Absorbs exactly one canonical field element and consumes one claim obligation.
+    pub fn absorb_virtual_claim<F: ExtensionField>(
+        &mut self,
+        label: &[u8],
+        value: F,
+    ) -> Result<(), TranscriptError> {
+        let Some(next) = self.pending_batch_claims.and_then(|n| n.checked_sub(1)) else {
+            return Err(self.wrong_stage(TranscriptStage::VirtualClaims));
+        };
+        self.require_field::<F>()?;
+        let mut bytes = Vec::new();
+        value.write_le_bytes(&mut bytes);
+        self.event(b"claim", label, &bytes)?;
+        self.pending_batch_claims = Some(next);
+        Ok(())
+    }
+
+    fn require_complete_batch(&self) -> TranscriptError {
+        TranscriptError::PrematureBatchRlcSqueeze {
+            remaining: self.pending_batch_claims.unwrap_or(0),
+        }
+    }
+
+    /// Closes a complete batch and draws the first batch-combination coefficient.
+    pub fn squeeze_batch_rlc_challenge<F: ExtensionField>(
+        &mut self,
+        label: &[u8],
+    ) -> Result<F, TranscriptError> {
+        if self.stage == TranscriptStage::Init {
+            return Err(TranscriptError::HeaderNotBound);
+        }
+        self.ensure_pushforwards_complete()?;
+        if self.pending_batch_claims != Some(0) {
+            return Err(self.require_complete_batch());
+        }
+        self.require_field::<F>()?;
+        let value = self.sample_field(b"batch-rlc", label, 0)?;
+        self.pending_batch_claims = None;
+        self.stage = TranscriptStage::IopAndMasking;
+        Ok(value)
+    }
+
+    /// Samples a lookup coefficient after the phase-2 root barrier.
+    pub fn squeeze_lookup_challenge<F: ExtensionField>(
+        &mut self,
+        label: &[u8],
+    ) -> Result<F, TranscriptError> {
+        self.squeeze_ext(ChallengePhase::Sz, label)
+    }
+
+    /// Checks causal state and prohibits grinding on every algebraic challenge.
     pub fn validate_phase(
         &self,
         phase: ChallengePhase,
         grind_bits: u8,
     ) -> Result<(), TranscriptError> {
+        if grind_bits != 0 && phase != ChallengePhase::PcsOpening {
+            return Err(TranscriptError::GrindForbiddenOnAlgebraicRound { phase, grind_bits });
+        }
+        if self.stage == TranscriptStage::Init {
+            return Err(TranscriptError::HeaderNotBound);
+        }
+        self.ensure_pushforwards_complete()?;
         match phase {
-            ChallengePhase::Sumcheck
-            | ChallengePhase::Rlc
-            | ChallengePhase::Sz
-            | ChallengePhase::Mask => {
-                if grind_bits != 0 {
-                    return Err(TranscriptError::GrindForbiddenOnAlgebraicRound {
-                        phase,
-                        grind_bits,
+            ChallengePhase::PcsOpening => {
+                if self.armed_pcs_barrier.is_none() {
+                    return Err(TranscriptError::OpeningBeforePcsRoot {
+                        expected_level: self.next_pcs_level.min(255) as u8,
                     });
                 }
             }
-            ChallengePhase::PcsOpening => {
-                if !self.pcs_root_absorbed {
-                    return Err(TranscriptError::OpeningBeforePcsRoot);
-                }
+            ChallengePhase::Rlc if self.stage != TranscriptStage::IopAndMasking => {
+                return Err(self.require_complete_batch())
             }
+            ChallengePhase::Sz if self.pending_pushforwards.is_none() => {
+                return Err(TranscriptError::LookupChallengeBeforeMuStack)
+            }
+            ChallengePhase::Mask if self.stage != TranscriptStage::IopAndMasking => {
+                return Err(self.wrong_stage(TranscriptStage::IopAndMasking))
+            }
+            _ if self.stage < TranscriptStage::Phase1Roots
+                || self.stage == TranscriptStage::PcsFolding =>
+            {
+                return Err(self.wrong_stage(TranscriptStage::Phase1Roots))
+            }
+            _ if self.pending_batch_claims.is_some() => return Err(self.require_complete_batch()),
+            _ => {}
         }
         Ok(())
     }
 
-    /// Squeezes an unbiased `M31` element via rejection sampling on 31-bit words (`0..p`).
-    pub fn squeeze_m31(&mut self, label: &[u8]) -> M31 {
-        let mut counter = 0u64;
-        loop {
-            let block = self.squeeze_block(label, counter);
-            for chunk in block.chunks_exact(4) {
-                let mut raw = [0u8; 4];
-                raw.copy_from_slice(chunk);
-                let cand = u32::from_le_bytes(raw) & M31_PRIME;
-                if cand < M31_PRIME {
-                    return M31::new(cand);
-                }
+    fn field_domain<F: ExtensionField>(
+        &mut self,
+        phase: ChallengePhase,
+        grind_bits: u8,
+    ) -> Result<&'static [u8], TranscriptError> {
+        self.validate_phase(phase, grind_bits)?;
+        self.require_field::<F>()?;
+        let domain: &[u8] = match phase {
+            ChallengePhase::Sumcheck => b"sumcheck",
+            ChallengePhase::Rlc => b"rlc",
+            ChallengePhase::Sz => b"sz",
+            ChallengePhase::Mask => b"mask",
+            ChallengePhase::PcsOpening => {
+                return Err(self.wrong_stage(TranscriptStage::IopAndMasking))
             }
-            counter += 1;
-        }
+        };
+        // The row selector r_j precedes digit claims; drawing it closes phase-1 roots.
+        self.stage = self.stage.max(TranscriptStage::VirtualClaims);
+        Ok(domain)
     }
 
-    /// Squeezes a full `12-M31` challenge with Zero-PoW (`grind_bits == 0`) enforcement.
+    // Each XOF block is a separately ratcheted SHA-512 query. Reject p on each
+    // 31-bit word and include the degree and retry number in the query domain.
+    fn sample_field<F: ExtensionField>(
+        &mut self,
+        domain: &[u8],
+        label: &[u8],
+        attempt: u64,
+    ) -> Result<F, TranscriptError> {
+        let mut context = Vec::from(domain);
+        context.extend_from_slice(&(F::DEGREE as u64).to_le_bytes());
+        context.extend_from_slice(&attempt.to_le_bytes());
+        let mut bytes = Vec::new();
+        while bytes.len() < F::WIRE_BYTES {
+            let block = self.event(b"field", label, &context)?;
+            for chunk in block.chunks_exact(4) {
+                let candidate =
+                    u32::from_le_bytes(chunk.try_into().expect("four-byte chunk")) & M31_PRIME;
+                if candidate < M31_PRIME {
+                    bytes.extend_from_slice(&candidate.to_le_bytes());
+                    if bytes.len() == F::WIRE_BYTES {
+                        break;
+                    }
+                }
+            }
+        }
+        F::read_le_bytes(&bytes).ok_or(TranscriptError::SamplingExhausted)
+    }
+
+    /// Draws a uniform challenge from the protocol's selected extension field.
+    pub fn squeeze_ext<F: ExtensionField>(
+        &mut self,
+        phase: ChallengePhase,
+        label: &[u8],
+    ) -> Result<F, TranscriptError> {
+        let domain = self.field_domain::<F>(phase, 0)?;
+        self.sample_field(domain, label, 0)
+    }
+
+    /// Draws a uniform nonzero challenge; the full extension candidate is resampled on zero.
+    pub fn squeeze_nonzero_ext<F: ExtensionField>(
+        &mut self,
+        phase: ChallengePhase,
+        label: &[u8],
+    ) -> Result<F, TranscriptError> {
+        let domain = self.field_domain::<F>(phase, 0)?;
+        let mut nonzero_domain = Vec::from(b"nonzero-".as_slice());
+        nonzero_domain.extend_from_slice(domain);
+        retry_nonzero(|attempt| self.sample_field(&nonzero_domain, label, attempt))
+    }
+
     pub fn squeeze_ext12(
         &mut self,
         phase: ChallengePhase,
         label: &[u8],
     ) -> Result<Ext12M31, TranscriptError> {
-        self.squeeze_ext12_with_grind(phase, label, 0)
+        self.squeeze_ext(phase, label)
     }
 
     pub fn squeeze_ext12_with_grind(
@@ -218,55 +583,119 @@ impl Transcript512 {
         label: &[u8],
         grind_bits: u8,
     ) -> Result<Ext12M31, TranscriptError> {
-        self.validate_phase(phase, grind_bits)?;
-        let mut limbs = [M31::ZERO; 12];
-        for (i, slot) in limbs.iter_mut().enumerate() {
-            let mut sub = Vec::with_capacity(label.len() + 2);
-            sub.extend_from_slice(label);
-            sub.push(b':');
-            sub.push(i as u8);
-            *slot = self.squeeze_m31(&sub);
-        }
-        Ok(Ext12M31::from_m31_limbs(limbs))
+        let domain = self.field_domain::<Ext12M31>(phase, grind_bits)?;
+        self.sample_field(domain, label, 0)
     }
 
-    /// Squeezes `count` deterministic PCS column indices in `[0, domain_size)` strictly after
-    /// absorbing `PcsLevelRoot` (`NC-0630`).
+    /// Arms exactly one PCS query at `level`. Levels start at zero and cannot be replayed.
+    pub fn absorb_pcs_level_root(
+        &mut self,
+        level: u8,
+        label: &[u8],
+        root: &[u8; 64],
+    ) -> Result<(), TranscriptError> {
+        self.ensure_pushforwards_complete()?;
+        if self.stage < TranscriptStage::Phase1Roots {
+            return Err(self.wrong_stage(TranscriptStage::Phase1Roots));
+        }
+        if self.pending_batch_claims.is_some() {
+            return Err(self.require_complete_batch());
+        }
+        if self.armed_pcs_barrier.is_some() || u16::from(level) != self.next_pcs_level {
+            return Err(TranscriptError::InvalidPcsLevel { level });
+        }
+        self.event(&[b'P', level], label, root)?;
+        self.armed_pcs_barrier = Some(ArmedPcsBarrier {
+            level,
+            root_seq: self.seq,
+        });
+        self.stage = TranscriptStage::PcsFolding;
+        Ok(())
+    }
+
+    /// Consumes the matching level barrier and samples indices uniformly with replacement.
     pub fn squeeze_query_indices(
         &mut self,
+        level: u8,
         label: &[u8],
         domain_size: usize,
         count: usize,
     ) -> Result<Vec<usize>, TranscriptError> {
-        self.validate_phase(ChallengePhase::PcsOpening, 0)?;
+        if self.stage == TranscriptStage::Init {
+            return Err(TranscriptError::HeaderNotBound);
+        }
+        if !self
+            .armed_pcs_barrier
+            .as_ref()
+            .is_some_and(|b| b.level == level && b.root_seq == self.seq)
+        {
+            return Err(TranscriptError::OpeningBeforePcsRoot {
+                expected_level: level,
+            });
+        }
         if !domain_size.is_power_of_two() {
             return Err(TranscriptError::DomainNotPowerOfTwo { domain_size });
         }
-        let mask = domain_size - 1;
-        let mut out = Vec::with_capacity(count);
-        let mut counter = 0u64;
+        let mut out = Vec::new();
+        out.try_reserve_exact(count)
+            .map_err(|_| TranscriptError::SamplingExhausted)?;
+        self.armed_pcs_barrier = None;
+        self.next_pcs_level += 1;
+        let mut params = [0; 16];
+        params[..8].copy_from_slice(&(domain_size as u64).to_le_bytes());
+        params[8..].copy_from_slice(&(count as u64).to_le_bytes());
+        self.event(b"pcs-queries", label, &params)?;
         while out.len() < count {
-            let block = self.squeeze_block(label, counter);
-            for chunk in block.chunks_exact(8) {
-                if out.len() == count {
-                    break;
-                }
-                let mut raw = [0u8; 8];
-                raw.copy_from_slice(chunk);
-                let idx = (u64::from_le_bytes(raw) as usize) & mask;
-                out.push(idx);
+            let block = self.event(b"indices", label, &[level])?;
+            for chunk in block.chunks_exact(8).take(count - out.len()) {
+                let word = u64::from_le_bytes(chunk.try_into().expect("eight-byte chunk"));
+                out.push((word as usize) & (domain_size - 1));
             }
-            counter += 1;
         }
         Ok(out)
     }
+}
 
-    pub const fn sequence(&self) -> u64 {
-        self.seq
+fn retry_nonzero<F: ExtensionField>(
+    mut sample: impl FnMut(u64) -> Result<F, TranscriptError>,
+) -> Result<F, TranscriptError> {
+    let mut attempt = 0u64;
+    loop {
+        let value = sample(attempt)?;
+        if value != F::ZERO {
+            return Ok(value);
+        }
+        attempt = attempt
+            .checked_add(1)
+            .ok_or(TranscriptError::SamplingExhausted)?;
     }
 }
 
-/// Exact `GR-4` World B multi-session PQ-QROM security accounting (`Q49-1r` Zero-PoW `k = 0`).
+/// Required post-quantum security for the World B profile.
+pub const WORLD_B_MIN_SECURITY_BITS: f64 = 128.0;
+
+/// One rounding step toward positive infinity for a nonnegative error bound.
+/// Includes underflow to zero and overflow to infinity (MSRV 1.80).
+pub fn round_error_up(value: f64) -> f64 {
+    debug_assert!(value >= 0.0);
+    if value.is_infinite() {
+        value
+    } else {
+        f64::from_bits(value.abs().to_bits() + 1)
+    }
+}
+
+/// Upper bound on `numerator / p^12` for a nonnegative numerator upper bound.
+pub fn ext12_error_upper_bound(numerator: f64) -> f64 {
+    if numerator == 0.0 {
+        return 0.0;
+    }
+    // Bernoulli: (1 - 2^-31)^12 >= 1 - 12 * 2^-31. The RHS is exactly dyadic.
+    let p12_lower = 2.0_f64.powi(372) * (1.0 - 12.0 * 2.0_f64.powi(-31));
+    round_error_up(numerator / p12_lower)
+}
+
+/// Conservative `GR-4` World B multi-session PQ-QROM accounting for Zero-PoW.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct QromWorldBBudget {
     pub total_numerator: u64,
@@ -274,33 +703,54 @@ pub struct QromWorldBBudget {
 }
 
 impl QromWorldBBudget {
-    /// Evaluates exact World B RBR soundness with caller-supplied `eps_pcs`:
-    /// `eps = C_lift * Q_sess * (2 Q_RO + 1)^2 * (N_tot / p^12 + eps_pcs)`,
-    /// where `Q_RO = 2^100`, `Q_sess = 2^20`, `C_lift = 8`, `p = 2^31 - 1`.
+    /// Accept only if the upper bound on
+    /// `C_lift * 2^20 * (2^101 + 1)^2 * (total_numerator / p^12 + eps_pcs)`
+    /// is at most `2^-128`. The caller supplies an upper bound on PCS error.
+    /// The floating-point logarithm is for reporting only.
     pub fn evaluate_zero_pow_with_pcs(
         total_numerator: u64,
         eps_pcs: f64,
+        c_lift: u64,
     ) -> Result<Self, TranscriptError> {
+        if !eps_pcs.is_finite() || eps_pcs < 0.0 {
+            return Err(TranscriptError::InvalidPcsError { eps_pcs });
+        }
+        if c_lift < WORLD_B_C_LIFT {
+            return Err(TranscriptError::InvalidLiftFactor { c_lift });
+        }
         if total_numerator > WORLD_B_MAX_TOTAL_NUMERATOR {
             return Err(TranscriptError::WorldBBudgetExceeded {
                 total_numerator,
                 max_allowed: WORLD_B_MAX_TOTAL_NUMERATOR,
             });
         }
-        let p12 = (f64::from(M31_PRIME)).powi(12);
-        let lift = 2.0_f64.powi(225); // 8 * 2^20 * 2^202
-        let eps = lift * ((total_numerator as f64) / p12 + eps_pcs);
+        // (2^101 + 1)^2 <= 2^202 * (1 + 2^-99). The latter correction
+        // rounds to 1 in binary64, so use the next representable value.
+        let amplification = 2.0_f64.powi(222) * round_error_up(1.0);
+        let lift = round_error_up(round_error_up(c_lift as f64) * amplification);
+        let algebraic = ext12_error_upper_bound(total_numerator as f64);
+        let unlifted = algebraic + eps_pcs;
+        let eps = if unlifted == 0.0 {
+            0.0
+        } else {
+            round_error_up(lift * round_error_up(unlifted))
+        };
         let security_bits = -eps.log2();
+        if !security_bits.is_finite() || eps > 2.0_f64.powi(-128) {
+            return Err(TranscriptError::InsufficientPqQromSecurity {
+                achieved_bits: security_bits,
+                required_bits: WORLD_B_MIN_SECURITY_BITS,
+            });
+        }
         Ok(Self {
             total_numerator,
             security_bits,
         })
     }
 
-    /// Evaluates exact World B RBR soundness at canonical `eps_PCS = 2^-360`,
-    /// yielding the exact Zero-PoW integer cap `N_max,tot = 520,191` (`128.00b`).
+    /// Check the canonical World B lift and the `2^-360` PCS allowance.
     pub fn evaluate_zero_pow(total_numerator: u64) -> Result<Self, TranscriptError> {
-        Self::evaluate_zero_pow_with_pcs(total_numerator, 2.0_f64.powi(-360))
+        Self::evaluate_zero_pow_with_pcs(total_numerator, 2.0_f64.powi(-360), WORLD_B_C_LIFT)
     }
 }
 
@@ -308,21 +758,197 @@ impl QromWorldBBudget {
 mod tests {
     use super::*;
 
-    #[test]
-    fn c4_rejects_grinding_and_nc0630_rejects_premature_opening() {
-        let mut tr = Transcript512::new(b"test");
-        assert!(matches!(
-            tr.squeeze_ext12_with_grind(ChallengePhase::Rlc, b"beta", 20),
-            Err(TranscriptError::GrindForbiddenOnAlgebraicRound { .. })
-        ));
-        assert!(matches!(
-            tr.squeeze_query_indices(b"q0", 524_288, 616),
-            Err(TranscriptError::OpeningBeforePcsRoot)
-        ));
+    fn bind_header(tr: &mut Transcript512, profile: ArithmeticProfile) {
+        use crate::{ObroHeader, RegimeFlags};
+        let header = ObroHeader::new(profile, RegimeFlags::default_zk_cached(), 0);
+        tr.absorb_wire_header(&header.encode()).unwrap();
+    }
 
-        tr.absorb_pcs_root(b"root", &[0xAA; 64]);
-        let queries = tr.squeeze_query_indices(b"q0", 524_288, 616).unwrap();
-        assert_eq!(queries.len(), 616);
+    #[test]
+    fn header_lookup_and_claim_barriers_are_monotonic() {
+        let mut tr = Transcript512::new(b"proof");
+        assert_eq!(
+            tr.absorb_digest(b"public", &[1; 64]),
+            Err(TranscriptError::HeaderNotBound)
+        );
+        assert_eq!(
+            tr.squeeze_ext12(ChallengePhase::Sumcheck, b"r"),
+            Err(TranscriptError::HeaderNotBound)
+        );
+        assert_eq!(tr.regime_flags(), None);
+        let mut bad = [0; 16];
+        bad[5] = ArithmeticProfile::ExactCqis12M31WorldB as u8;
+        bad[6] = 0xff;
+        assert_eq!(
+            tr.absorb_wire_header(&bad),
+            Err(TranscriptError::UnknownRegimeFlags { byte: 0xff })
+        );
+        bind_header(&mut tr, ArithmeticProfile::ExactCqis12M31WorldB);
+        assert_eq!(tr.regime_flags(), Some(RegimeFlags::default_zk_cached()));
+        assert!(tr.absorb_wire_header(&[0; 16]).is_err());
+        assert!(tr.squeeze_ext12(ChallengePhase::Sumcheck, b"r").is_err());
+        tr.absorb_phase1_root(b"wit_root", &[1; 64]).unwrap();
+        tr.absorb_bytes(b"phase2", &[2; 64]).unwrap();
+        assert_eq!(
+            tr.squeeze_lookup_challenge::<Ext12M31>(b"alpha"),
+            Err(TranscriptError::LookupChallengeBeforeMuStack)
+        );
+        assert_eq!(
+            tr.squeeze_ext12(ChallengePhase::Sz, b"alpha"),
+            Err(TranscriptError::LookupChallengeBeforeMuStack)
+        );
+        assert!(tr
+            .absorb_phase2_lookup_root(b"pushforward-only", &[2; 64])
+            .is_err());
+        assert_eq!(
+            tr.squeeze_lookup_challenge::<Ext12M31>(b"alpha"),
+            Err(TranscriptError::LookupChallengeBeforeMuStack)
+        );
+        tr.begin_lookup_phase(&[2; 64], 2).unwrap();
+        assert!(tr.begin_lookup_phase(&[0; 64], 0).is_err());
+        tr.absorb_phase2_lookup_root(b"pushforward-0", &[3; 64])
+            .unwrap();
+        let incomplete = TranscriptError::IncompletePushforwardRoots { remaining: 1 };
+        for phase in [
+            ChallengePhase::Sumcheck,
+            ChallengePhase::Sz,
+            ChallengePhase::Mask,
+            ChallengePhase::Rlc,
+        ] {
+            assert_eq!(tr.squeeze_ext12(phase, b"x"), Err(incomplete.clone()));
+        }
+        assert_eq!(
+            tr.squeeze_lookup_challenge::<Ext12M31>(b"alpha"),
+            Err(incomplete.clone())
+        );
+        assert_eq!(tr.begin_claim_batch(1), Err(incomplete.clone()));
+        assert_eq!(
+            tr.absorb_pcs_level_root(0, b"root", &[0; 64]),
+            Err(incomplete)
+        );
+        tr.absorb_phase2_lookup_root(b"M_mpush", &[3; 64]).unwrap();
+        assert_eq!(
+            tr.absorb_phase2_lookup_root(b"extra", &[4; 64]),
+            Err(TranscriptError::UnexpectedPushforwardRoot)
+        );
+        tr.squeeze_lookup_challenge::<Ext12M31>(b"alpha").unwrap();
+        assert!(tr.absorb_phase2_lookup_root(b"late", &[4; 64]).is_err());
+        assert!(tr.absorb_phase1_root(b"late", &[4; 64]).is_err());
+        tr.squeeze_ext12(ChallengePhase::Sumcheck, b"r_j").unwrap();
+        assert!(tr.squeeze_ext12(ChallengePhase::Rlc, b"beta").is_err());
+        assert!(tr.begin_claim_batch(0).is_err());
+        tr.begin_claim_batch(2).unwrap();
+        tr.absorb_virtual_claim(b"y0", Ext12M31::W).unwrap();
+        tr.absorb_ext12(b"y1", Ext12M31::ONE).unwrap();
+        assert!(tr.begin_claim_batch(1).is_err());
+        assert_eq!(
+            tr.squeeze_batch_rlc_challenge::<Ext12M31>(b"beta"),
+            Err(TranscriptError::PrematureBatchRlcSqueeze { remaining: 1 })
+        );
+        assert_eq!(
+            tr.squeeze_ext12(ChallengePhase::Rlc, b"beta"),
+            Err(TranscriptError::PrematureBatchRlcSqueeze { remaining: 1 })
+        );
+        assert!(tr.absorb_pcs_level_root(0, b"root", &[2; 64]).is_err());
+        tr.absorb_virtual_claim(b"y1", Ext12M31::ONE).unwrap();
+        assert!(tr.absorb_virtual_claim(b"extra", Ext12M31::ONE).is_err());
+        tr.squeeze_batch_rlc_challenge::<Ext12M31>(b"beta").unwrap();
+        assert!(tr.begin_claim_batch(2).is_err());
+        assert!(tr
+            .squeeze_batch_rlc_challenge::<Ext12M31>(b"again")
+            .is_err());
+        assert_eq!(tr.stage(), TranscriptStage::IopAndMasking);
+    }
+
+    #[test]
+    fn zero_pushforward_lookup_still_binds_multiplicity_root() {
+        let sample = |root| {
+            let mut tr = Transcript512::new(b"lookup");
+            bind_header(&mut tr, ArithmeticProfile::ExactCqis12M31WorldB);
+            tr.absorb_phase1_root(b"wit_root", &[1; 64]).unwrap();
+            tr.begin_lookup_phase(&root, 0).unwrap();
+            tr.squeeze_lookup_challenge::<Ext12M31>(b"alpha").unwrap()
+        };
+        assert_ne!(sample([2; 64]), sample([3; 64]));
+    }
+
+    #[test]
+    fn c4_and_single_use_per_level_pcs_barriers() {
+        let mut tr = Transcript512::new(b"pcs");
+        bind_header(&mut tr, ArithmeticProfile::ExactCqis12M31WorldB);
+        tr.absorb_phase1_root(b"model_root", &[1; 64]).unwrap();
+        for phase in [
+            ChallengePhase::Sumcheck,
+            ChallengePhase::Rlc,
+            ChallengePhase::Sz,
+            ChallengePhase::Mask,
+        ] {
+            assert_eq!(
+                tr.squeeze_ext12_with_grind(phase, b"x", 1),
+                Err(TranscriptError::GrindForbiddenOnAlgebraicRound {
+                    phase,
+                    grind_bits: 1
+                })
+            );
+        }
+        let missing = |level| TranscriptError::OpeningBeforePcsRoot {
+            expected_level: level,
+        };
+        assert_eq!(tr.squeeze_query_indices(0, b"q", 64, 10), Err(missing(0)));
+        tr.absorb_pcs_level_root(0, b"root", &[1; 64]).unwrap();
+        assert!(tr.squeeze_ext12(ChallengePhase::PcsOpening, b"q").is_err());
+        assert_eq!(tr.squeeze_query_indices(1, b"q", 64, 10), Err(missing(1)));
+        assert!(tr.absorb_pcs_level_root(1, b"root", &[1; 64]).is_err());
+        let first = tr.squeeze_query_indices(0, b"q", 64, 10).unwrap();
+        assert_eq!(tr.squeeze_query_indices(0, b"q", 64, 10), Err(missing(0)));
+        assert!(tr.absorb_pcs_level_root(0, b"root", &[1; 64]).is_err());
+        tr.absorb_pcs_level_root(1, b"root", &[1; 64]).unwrap();
+        let second = tr.squeeze_query_indices(1, b"q", 64, 10).unwrap();
+        assert_ne!(first, second);
+        assert!(first.iter().chain(&second).all(|&x| x < 64));
+    }
+
+    #[test]
+    fn nonzero_sampling_retries_with_a_fresh_counter_and_domain() {
+        let mut seen = Vec::new();
+        let sample = retry_nonzero(|attempt| {
+            seen.push(attempt);
+            Ok(if attempt < 2 {
+                Ext12M31::ZERO
+            } else {
+                Ext12M31::W
+            })
+        })
+        .unwrap();
+        assert_eq!(seen, [0, 1, 2]);
+        assert_eq!(sample, Ext12M31::W);
+        let init = || {
+            let mut tr = Transcript512::new(b"sample");
+            bind_header(&mut tr, ArithmeticProfile::ExactCqis16M31Td);
+            tr.absorb_phase1_root(b"wit_root", &[7; 64]).unwrap();
+            tr
+        };
+        use crate::Ext16M31;
+        let mut tr = init();
+        assert!(matches!(
+            tr.squeeze_ext12(ChallengePhase::Sumcheck, b"r"),
+            Err(TranscriptError::ChallengeFieldMismatch { degree: 12, .. })
+        ));
+        assert_eq!(tr.stage(), TranscriptStage::Phase1Roots);
+        let x = init()
+            .squeeze_ext::<Ext16M31>(ChallengePhase::Sumcheck, b"r")
+            .unwrap();
+        let y = init()
+            .squeeze_nonzero_ext::<Ext16M31>(ChallengePhase::Sumcheck, b"r")
+            .unwrap();
+        assert_ne!(x, y);
+        assert_ne!(y, Ext16M31::ZERO);
+        assert_eq!(
+            y,
+            init()
+                .squeeze_nonzero_ext::<Ext16M31>(ChallengePhase::Sumcheck, b"r")
+                .unwrap()
+        );
     }
 
     #[test]

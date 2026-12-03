@@ -1,7 +1,7 @@
 //! Dual-regime `Shout` (`ePrint 2025/105`) vs weighted `LogUp*` (`ePrint 2025/946`) crossovers
 //! and `NC-MoE-1` / `NC-MoE-2` soundness guards.
 
-use oboro_core::{ChallengePhase, Ext12M31, Transcript512, M31};
+use oboro_core::{Ext12M31, Transcript512, M31};
 
 use crate::router::{MoeError, NUM_MAVERICK_EXPERTS};
 
@@ -87,18 +87,20 @@ pub fn validate_moe_pcs_profile(
 }
 
 /// Verifies weighted `LogUp*` pushforward identity over `12-M31` (`GUARDRAIL-1` + `NC-MoE-2`):
-/// absorbs `wit_root_phase2` (committing `pushforward_p`) **strictly before** squeezing `alpha`,
+/// binds `mu_stack_root` and the separate commitment to `pushforward_p` before squeezing `alpha`,
 /// then checks `sum_{t=0}^{T-1} w_t / (alpha - e*(t)) == sum_{e=0}^{127} p[e] / (alpha - e)`.
 pub fn verify_weighted_logup_star_pushforward(
     transcript: &mut Transcript512,
+    mu_stack_root: &[u8; 64],
     wit_root_phase2: &[u8; 64],
     winners: &[usize],
     token_weights: &[Ext12M31],
     pushforward_p: &[Ext12M31; NUM_MAVERICK_EXPERTS],
 ) -> Result<(), MoeError> {
     assert_eq!(winners.len(), token_weights.len());
-    transcript.absorb_pcs_root(b"wit_root_phase2_moe_pushforward", wit_root_phase2);
-    let alpha = transcript.squeeze_ext12(ChallengePhase::Sz, b"moe_logup_star_alpha")?;
+    transcript.begin_lookup_phase(mu_stack_root, 1)?;
+    transcript.absorb_phase2_lookup_root(b"wit_root_phase2_moe_pushforward", wit_root_phase2)?;
+    let alpha = transcript.squeeze_lookup_challenge::<Ext12M31>(b"moe_logup_star_alpha")?;
 
     let mut inv_poles = [Ext12M31::ZERO; NUM_MAVERICK_EXPERTS];
     for (e, slot) in inv_poles.iter_mut().enumerate() {
@@ -130,6 +132,17 @@ pub fn verify_weighted_logup_star_pushforward(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn lookup_transcript() -> Transcript512 {
+        use oboro_core::{ArithmeticProfile, ObroHeader, RegimeFlags};
+        let mut tr = Transcript512::new(b"moe-push");
+        let flags =
+            RegimeFlags::from_bits_checked(RegimeFlags::ACTIVE_MOE | RegimeFlags::ZK_TV0).unwrap();
+        let header = ObroHeader::new(ArithmeticProfile::ExactCqis12M31WorldB, flags, 0);
+        tr.absorb_wire_header(&header.encode()).unwrap();
+        tr.absorb_phase1_root(b"witness", &[1; 64]).unwrap();
+        tr
+    }
 
     #[test]
     fn exact_moe_and_vocab_crossovers_match_spec() {
@@ -184,18 +197,31 @@ mod tests {
         for (&e, &w) in winners.iter().zip(&weights) {
             push[e] += w;
         }
-        let mut tr = Transcript512::new(b"moe-push");
-        verify_weighted_logup_star_pushforward(&mut tr, &[0x55; 64], &winners, &weights, &push)
-            .unwrap();
+        let mut multiplicities = [0u8; NUM_MAVERICK_EXPERTS];
+        for &expert in &winners {
+            multiplicities[expert] += 1;
+        }
+        let mu_stack_root = oboro_core::sha512(&multiplicities);
+        let mut tr = lookup_transcript();
+        verify_weighted_logup_star_pushforward(
+            &mut tr,
+            &mu_stack_root,
+            &[0x55; 64],
+            &winners,
+            &weights,
+            &push,
+        )
+        .unwrap();
 
         // NC-MoE-2: Sum-preserving +1 / -1 shift onto untouched expert 42 must fail!
         let mut tampered = push;
         tampered[3] -= Ext12M31::ONE;
         tampered[42] += Ext12M31::ONE;
-        let mut tr_bad = Transcript512::new(b"moe-push");
+        let mut tr_bad = lookup_transcript();
         assert_eq!(
             verify_weighted_logup_star_pushforward(
                 &mut tr_bad,
+                &mu_stack_root,
                 &[0x55; 64],
                 &winners,
                 &weights,

@@ -16,7 +16,7 @@ pub const NARROW_DIGIT_MAX: i64 = 255;
 /// (defeats `R1` `+p` alias `255 + 256 * 8,388,607 == p == 0 mod p` where `8,388,607 >> 127`).
 pub const NARROW_QUOTIENT_MAX: i64 = 127;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum IrError {
     DigitOutOfRange {
         digit: i64,
@@ -36,6 +36,9 @@ pub enum IrError {
     PreAbsorbChallengeOrderingViolation {
         absorbed_batches: usize,
         expected_batches: usize,
+    },
+    InvalidBatchGeometry {
+        reason: &'static str,
     },
     RlcClaimMismatch {
         lhs: Ext12M31,
@@ -96,6 +99,7 @@ impl fmt::Display for IrError {
                 f,
                 "MF-3/R2 violation: squeezed (r_b, beta) after {absorbed_batches}/{expected_batches} absorbed batches"
             ),
+            Self::InvalidBatchGeometry { reason } => write!(f, "invalid batch geometry: {reason}"),
             Self::RlcClaimMismatch { .. } => {
                 write!(f, "JointClaimBatch Digit-RLC claim mismatch over 12-M31")
             }
@@ -213,20 +217,29 @@ impl JointClaimBatch {
         transcript: &mut Transcript512,
         digit_slices_at_rt: &[Vec<Ext12M31>],
     ) -> Result<DigitRlcFold, IrError> {
-        assert_eq!(digit_slices_at_rt.len(), self.claims.len());
+        if self.claims.is_empty()
+            || digit_slices_at_rt.len() != self.claims.len()
+            || digit_slices_at_rt
+                .iter()
+                .any(|slice| slice.len() != self.k_dim)
+        {
+            return Err(IrError::InvalidBatchGeometry {
+                reason: "digit slice dimensions disagree with claims",
+            });
+        }
+        transcript.begin_claim_batch(self.claims.len())?;
         for (g, &y_g) in self.claims.iter().enumerate() {
             let mut label = Vec::from(&b"digit_claim:"[..]);
             label.push(g as u8);
-            transcript.absorb_ext12(&label, y_g);
+            transcript.absorb_virtual_claim(&label, y_g)?;
         }
-        let beta = transcript.squeeze_ext12(ChallengePhase::Rlc, b"digit_rlc_beta")?;
+        let beta = transcript.squeeze_batch_rlc_challenge::<Ext12M31>(b"digit_rlc_beta")?;
 
         let mut combined_claim = Ext12M31::ZERO;
         let mut folded_activations = vec![Ext12M31::ZERO; self.k_dim];
         let mut beta_pow = Ext12M31::ONE;
 
         for (y_g, d_slice) in self.claims.iter().zip(digit_slices_at_rt.iter()) {
-            assert_eq!(d_slice.len(), self.k_dim);
             combined_claim += beta_pow * (*y_g);
             for (acc, &d_val) in folded_activations.iter_mut().zip(d_slice.iter()) {
                 *acc += beta_pow * d_val;
@@ -269,54 +282,93 @@ impl JointClaimBatch {
 /// all `B` request witness roots AND all `B * G` virtual digit claims MUST be absorbed
 /// before `(r_b, beta)` can be squeezed.
 #[derive(Debug)]
-pub struct BSyncBatchTranscript {
+pub struct BSyncBatchTranscript<'a> {
+    transcript: &'a mut Transcript512,
     expected_batches: usize,
-    absorbed_batches: usize,
+    groups_per_request: usize,
+    requests: usize,
+    claims: Vec<Ext12M31>,
 }
 
-impl BSyncBatchTranscript {
-    pub fn new(expected_batches: usize) -> Self {
-        assert!((1..=64).contains(&expected_batches));
-        Self {
-            expected_batches,
-            absorbed_batches: 0,
+impl<'a> BSyncBatchTranscript<'a> {
+    pub fn new(
+        transcript: &'a mut Transcript512,
+        expected_batches: usize,
+    ) -> Result<Self, IrError> {
+        if !transcript
+            .regime_flags()
+            .is_some_and(|f| f.contains(oboro_core::RegimeFlags::B_SYNC))
+        {
+            return Err(IrError::InvalidBatchGeometry {
+                reason: "bound header must select B-Sync",
+            });
         }
+        if !(2..=64).contains(&expected_batches) {
+            return Err(IrError::InvalidBatchGeometry {
+                reason: "B-Sync needs 2..=64 requests",
+            });
+        }
+        Ok(Self {
+            transcript,
+            expected_batches,
+            groups_per_request: 0,
+            requests: 0,
+            claims: Vec::new(),
+        })
     }
 
+    /// Bind each request root in order. Retain the public digit claims until all roots are fixed.
     pub fn absorb_request(
         &mut self,
-        transcript: &mut Transcript512,
         req_idx: usize,
         wit_root: &[u8; 64],
         claims: &[Ext12M31],
-    ) {
-        assert_eq!(req_idx, self.absorbed_batches);
-        transcript.absorb_pcs_root(b"bsync_wit_root", wit_root);
-        for &c in claims {
-            transcript.absorb_ext12(b"bsync_claim", c);
+    ) -> Result<(), IrError> {
+        if req_idx != self.requests || req_idx >= self.expected_batches {
+            return Err(IrError::InvalidBatchGeometry {
+                reason: "unexpected request index",
+            });
         }
-        self.absorbed_batches += 1;
+        if claims.is_empty() || (self.requests > 0 && claims.len() != self.groups_per_request) {
+            return Err(IrError::InvalidBatchGeometry {
+                reason: "each request must supply the same nonzero number of claims",
+            });
+        }
+        self.transcript
+            .absorb_phase1_root(b"bsync_wit_root", wit_root)?;
+        self.groups_per_request = claims.len();
+        self.claims.extend_from_slice(claims);
+        self.requests += 1;
+        Ok(())
     }
 
-    /// Squeezes `(r_b, beta)` only after all `expected_batches` have been absorbed (`MF-3`).
+    /// Consume the batch after binding its complete, rectangular claim table.
     pub fn squeeze_rb_and_beta(
-        &self,
-        transcript: &mut Transcript512,
+        self,
         log_batch: usize,
     ) -> Result<(Vec<Ext12M31>, Ext12M31), IrError> {
-        if self.absorbed_batches != self.expected_batches {
+        if self.requests != self.expected_batches {
             return Err(IrError::PreAbsorbChallengeOrderingViolation {
-                absorbed_batches: self.absorbed_batches,
+                absorbed_batches: self.requests,
                 expected_batches: self.expected_batches,
             });
         }
-        let mut r_b = Vec::with_capacity(log_batch);
-        for bit in 0..log_batch {
-            let label = [b'r', b'b', bit as u8];
-            r_b.push(transcript.squeeze_ext12(ChallengePhase::Rlc, &label)?);
+        if log_batch != self.expected_batches.next_power_of_two().ilog2() as usize {
+            return Err(IrError::InvalidBatchGeometry {
+                reason: "r_b width does not match the batch",
+            });
         }
-        let beta = transcript.squeeze_ext12(ChallengePhase::Rlc, b"bsync_beta")?;
-        Ok((r_b, beta))
+        let tr = self.transcript;
+        tr.begin_claim_batch(self.claims.len())?;
+        for claim in self.claims {
+            tr.absorb_virtual_claim(b"bsync_claim", claim)?;
+        }
+        let mut r_b = Vec::with_capacity(log_batch);
+        r_b.push(tr.squeeze_batch_rlc_challenge(&[b'r', b'b', 0])?);
+        for bit in 1..log_batch {
+            r_b.push(tr.squeeze_ext12(ChallengePhase::Rlc, &[b'r', b'b', bit as u8])?);
+        }
+        Ok((r_b, tr.squeeze_ext12(ChallengePhase::Rlc, b"bsync_beta")?))
     }
 }
 
@@ -362,6 +414,38 @@ pub fn verify_causal_attained_max(
 mod tests {
     use super::*;
 
+    fn transcript(domain: &[u8], flags: oboro_core::RegimeFlags) -> Transcript512 {
+        use oboro_core::{ArithmeticProfile, ObroHeader};
+        let mut tr = Transcript512::new(domain);
+        let header = ObroHeader::new(ArithmeticProfile::ExactCqis12M31WorldB, flags, 0);
+        tr.absorb_wire_header(&header.encode()).unwrap();
+        tr.absorb_phase1_root(b"witness", &[1; 64]).unwrap();
+        tr
+    }
+
+    #[test]
+    fn batch_binds_every_root_and_equal_width_claims_before_drawing() {
+        fn draw(root: u8, last_claim: i64) -> (Vec<Ext12M31>, Ext12M31) {
+            use oboro_core::RegimeFlags;
+            let flags =
+                RegimeFlags::from_bits_checked(RegimeFlags::B_SYNC | RegimeFlags::ZK_TV0).unwrap();
+            let mut tr = transcript(b"sync-test", flags);
+            let mut batch = BSyncBatchTranscript::new(&mut tr, 2).unwrap();
+            batch.absorb_request(0, &[1; 64], &[Ext12M31::ONE]).unwrap();
+            assert!(batch.absorb_request(1, &[root; 64], &[]).is_err());
+            batch
+                .absorb_request(1, &[root; 64], &[Ext12M31::from_i64(last_claim)])
+                .unwrap();
+            batch.squeeze_rb_and_beta(1).unwrap()
+        }
+        let mut single = transcript(b"single", oboro_core::RegimeFlags::default_zk_cached());
+        assert!(BSyncBatchTranscript::new(&mut single, 2).is_err());
+        let expected = draw(2, 1);
+        assert_eq!(expected, draw(2, 1));
+        assert_ne!(expected, draw(3, 1));
+        assert_ne!(expected, draw(2, 2));
+    }
+
     #[test]
     fn r1_plus_p_alias_rejected_and_honest_narrow_digits_pass() {
         let (d0, q0) = decompose_signed_digits_narrow(-12_345);
@@ -396,7 +480,7 @@ mod tests {
             .fold(Ext12M31::ZERO, |a, (&d, &wi)| a + d * wi);
 
         let batch = JointClaimBatch::new(k, vec![y0, y1]).unwrap();
-        let mut tr = Transcript512::new(b"rlc-test");
+        let mut tr = transcript(b"rlc-test", oboro_core::RegimeFlags::default_zk_cached());
         let fold = batch
             .absorb_and_fold_sram(&mut tr, &[d0.clone(), d1.clone()])
             .unwrap();
@@ -405,7 +489,7 @@ mod tests {
         // R2 forged claims y'_0 = y_0 + W, y'_1 = y_1 - 1 (valid ONLY if beta == W, which happens w.p. p^-12 after absorb).
         let bad_batch =
             JointClaimBatch::new(k, vec![y0 + Ext12M31::W, y1 - Ext12M31::ONE]).unwrap();
-        let mut tr_bad = Transcript512::new(b"rlc-test");
+        let mut tr_bad = transcript(b"rlc-test", oboro_core::RegimeFlags::default_zk_cached());
         let bad_fold = bad_batch
             .absorb_and_fold_sram(&mut tr_bad, &[d0, d1])
             .unwrap();

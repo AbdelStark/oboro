@@ -3,6 +3,11 @@
 mod error;
 pub use error::VerifyError;
 
+mod single_matrix;
+pub use single_matrix::{
+    begin_single_matrix_transcript, squeeze_digit_beta, supports_single_matrix_mode,
+};
+
 use crate::{
     eval_circle_coeff_row, validate_circle_randomizer_tail, CirclePoint, MerkleAuthPath512,
     UdrError, LEAF_SALT_BYTES,
@@ -107,6 +112,17 @@ impl ObmCertificate {
             q_open,
             model_root,
         })
+    }
+
+    /// Policy 3 D/3 error for this matrix and its witness, with validated code geometry.
+    pub fn pcs_error(&self, c_cols: usize, n_domain: usize) -> Result<f64, UdrError> {
+        let max_rows = self.total_model_rows().max(WITNESS_COMMITTED_ROWS);
+        crate::compute_policy3_udr_pcs_error(
+            c_cols,
+            n_domain,
+            max_rows.next_power_of_two().trailing_zeros(),
+            self.q_open as usize,
+        )
     }
 
     pub const fn total_model_rows(&self) -> usize {

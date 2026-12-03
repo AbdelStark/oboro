@@ -3,10 +3,13 @@
 
 #![forbid(unsafe_code)]
 
-use oboro_core::{ChallengePhase, Ext12M31, QromWorldBBudget, Transcript512, M31};
-use oboro_pcs::{
-    compute_policy3_udr_pcs_error, validate_circle_randomizer_tail, CirclePoint,
-    SaltedMerkleTree512,
+use oboro_core::{ChallengePhase, Ext12M31, QromWorldBBudget, M31, WORLD_B_C_LIFT};
+use oboro_pcs::udr::require_policy3_security;
+use oboro_pcs::{validate_circle_randomizer_tail, CirclePoint, SaltedMerkleTree512};
+
+use oboro_pcs::wire::{
+    begin_single_matrix_transcript, squeeze_digit_beta, supports_single_matrix_mode,
+    MAX_U1_LOG_COLS,
 };
 
 pub use oboro_pcs::wire::{
@@ -23,7 +26,8 @@ pub struct VerificationReport {
     pub proof_bytes: usize,
 }
 
-/// Cryptographically verifies a binary `.obp` proof against `stmt` with `0` weight/witness access.
+/// Verifies the single-matrix, B=1 M-Cached linear contraction against its statement.
+/// Verification reads only the proof and public certificate.
 pub fn verify_obp_bytes(
     stmt: &PublicStatement,
     proof_bytes: &[u8],
@@ -32,6 +36,11 @@ pub fn verify_obp_bytes(
     let proof = ObpProof::from_obp_bytes(proof_bytes, true)?;
     if proof.header.profile != stmt.model.profile || proof.header.flags != stmt.model.flags {
         return Err(VerifyError::HeaderMismatchWithStatement);
+    }
+    if !supports_single_matrix_mode(stmt.model.profile, stmt.model.flags) {
+        return Err(VerifyError::MalformedPayload {
+            reason: "single-matrix verifier requires dense M-Cached Exact-CQIS 12-M31 with ZK_TV0",
+        });
     }
     if stmt.epoch_index >= stmt.model.epochs_p {
         return Err(VerifyError::EpochOutOfBounds {
@@ -51,21 +60,24 @@ pub fn verify_obp_bytes(
     let log_j = rows_j.trailing_zeros() as usize;
     let log_k = cols_k.trailing_zeros() as usize;
     let log_cols_c = u32::from(stmt.model.log_cols_c);
-    let c_len = 1usize << log_cols_c;
     let log_domain = log_cols_c + u32::from(stmt.model.blowup_bits);
+    if stmt.model.log_cols_c > MAX_U1_LOG_COLS || log_domain > 30 {
+        return Err(VerifyError::MalformedPayload {
+            reason: "invalid coefficient or Circle domain size",
+        });
+    }
+    let c_len = 1usize << log_cols_c;
     let domain_size = 1usize << log_domain;
     validate_circle_randomizer_tail(cols_k, stmt.model.r_rand as usize, log_cols_c)?;
 
     let total_model_rows = stmt.model.total_model_rows();
-    let max_rows = total_model_rows.max(WITNESS_COMMITTED_ROWS);
-    let log_total_rows = max_rows.next_power_of_two().trailing_zeros();
-    let eps_pcs = compute_policy3_udr_pcs_error(
-        c_len,
-        domain_size,
-        log_total_rows,
-        stmt.model.q_open as usize,
+    let eps_pcs = stmt.model.pcs_error(c_len, domain_size)?;
+    let qrom = QromWorldBBudget::evaluate_zero_pow_with_pcs(
+        stmt.world_b_numerator,
+        eps_pcs,
+        WORLD_B_C_LIFT,
     )?;
-    let qrom = QromWorldBBudget::evaluate_zero_pow_with_pcs(stmt.world_b_numerator, eps_pcs)?;
+    require_policy3_security(eps_pcs)?;
 
     if proof.sumcheck_rounds.len() != log_k
         || proof.u1_d0.len() != c_len
@@ -88,12 +100,7 @@ pub fn verify_obp_bytes(
     }
 
     // 4. Replay linear non-Clone Transcript512 with strict post-claim (r_b, beta) & NC-0630 ordering.
-    let mut tr = Transcript512::new(b"OBRO-v1-proof");
-    tr.absorb_bytes(b"obro_header", &proof.header.encode());
-    tr.absorb_pcs_root(b"model_root", &stmt.model.model_root);
-    tr.absorb_u64(b"epoch_index", u64::from(stmt.epoch_index));
-    tr.absorb_digest(b"public_io_digest", &stmt.public_io_digest);
-    tr.absorb_pcs_root(b"wit_root", &proof.wit_root);
+    let mut tr = begin_single_matrix_transcript(&proof.header, stmt, &proof.wit_root)?;
 
     let mut r_j = Vec::with_capacity(log_j);
     for bit in 0..log_j {
@@ -101,9 +108,7 @@ pub fn verify_obp_bytes(
     }
 
     // Post-absorb beta (defeats R2 K-basis kernel forgery).
-    tr.absorb_ext12(b"digit_claim:0", proof.digit_claims[0]);
-    tr.absorb_ext12(b"digit_claim:1", proof.digit_claims[1]);
-    let beta = tr.squeeze_ext12(ChallengePhase::Rlc, b"digit_rlc_beta")?;
+    let beta = squeeze_digit_beta(&mut tr, proof.digit_claims)?;
 
     let mut current_claim = proof.digit_claims[0] + beta * proof.digit_claims[1];
     let mut r_k = Vec::with_capacity(log_k);
@@ -111,9 +116,9 @@ pub fn verify_obp_bytes(
         if evals[0] + evals[1] != current_claim {
             return Err(VerifyError::SumcheckRoundConsistencyFailed { round: round_idx });
         }
-        tr.absorb_ext12(b"sc_g0", evals[0]);
-        tr.absorb_ext12(b"sc_g1", evals[1]);
-        tr.absorb_ext12(b"sc_g2", evals[2]);
+        tr.absorb_ext12(b"sc_g0", evals[0])?;
+        tr.absorb_ext12(b"sc_g1", evals[1])?;
+        tr.absorb_ext12(b"sc_g2", evals[2])?;
         let r_round = tr.squeeze_ext12(ChallengePhase::Sumcheck, &[b'r', b'k', round_idx as u8])?;
         current_claim = eval_deg2_from_012(evals, r_round);
         r_k.push(r_round);
@@ -123,17 +128,14 @@ pub fn verify_obp_bytes(
     if proof.psc_y_poly[0] != current_claim {
         return Err(VerifyError::PscAtZeroCheckFailed);
     }
-    tr.absorb_ext12(b"psc_y0", proof.psc_y_poly[0]);
-    tr.absorb_ext12(b"psc_y1", proof.psc_y_poly[1]);
-    tr.absorb_ext12(b"psc_y2", proof.psc_y_poly[2]);
-    let mut r_y = tr.squeeze_ext12(ChallengePhase::Mask, b"psc_r_y")?;
-    if r_y == Ext12M31::ZERO {
-        r_y = Ext12M31::ONE;
-    }
+    tr.absorb_ext12(b"psc_y0", proof.psc_y_poly[0])?;
+    tr.absorb_ext12(b"psc_y1", proof.psc_y_poly[1])?;
+    tr.absorb_ext12(b"psc_y2", proof.psc_y_poly[2])?;
+    let r_y = tr.squeeze_nonzero_ext::<Ext12M31>(ChallengePhase::Mask, b"psc_r_y")?;
     let g_y_at_ry = eval_deg2_from_012(&proof.psc_y_poly, r_y);
 
     // OOD mask fold for packed U_row + gamma * R_ood (preserves TV = 0 on Stele-U coefficients).
-    tr.absorb_ext12(b"delta_ood", proof.delta_ood);
+    tr.absorb_ext12(b"delta_ood", proof.delta_ood)?;
     let gamma = tr.squeeze_ext12(ChallengePhase::Mask, b"u_ood_gamma")?;
 
     // Evaluate MLE of u1_d0, u1_d1, u1_model on message prefix [0..cols_k) at r_k.
@@ -155,10 +157,14 @@ pub fn verify_obp_bytes(
 
     // 5. Absorb u1 digest barrier (`PcsLevelRoot`), then squeeze `q_open` column indices (`NC-0630`).
     let u1_barrier = hash_u1_rows(&proof.u1_d0, &proof.u1_d1, &proof.u1_model, &proof.u1_u);
-    tr.absorb_pcs_root(b"u1_pcs_barrier", &u1_barrier);
+    tr.absorb_pcs_level_root(0, b"u1_pcs_barrier", &u1_barrier)?;
 
-    let expected_queries =
-        tr.squeeze_query_indices(b"l0_col_queries", domain_size, stmt.model.q_open as usize)?;
+    let expected_queries = tr.squeeze_query_indices(
+        0,
+        b"l0_col_queries",
+        domain_size,
+        stmt.model.q_open as usize,
+    )?;
 
     let domain = CirclePoint::standard_coset_domain(log_domain)?;
     let eq_rj = build_eq_table(&r_j);

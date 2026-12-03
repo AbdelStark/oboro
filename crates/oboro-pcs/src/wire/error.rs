@@ -3,7 +3,7 @@ use core::fmt;
 use oboro_core::{TranscriptError, WireError};
 
 /// Errors returned by the shared proof decoder and the weight-free verifier.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum VerifyError {
     Wire(WireError),
     Transcript(TranscriptError),

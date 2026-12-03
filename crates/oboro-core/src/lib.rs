@@ -13,8 +13,9 @@ pub use field::{
 };
 pub use sha512::{sha512, Sha512};
 pub use transcript::{
-    ChallengePhase, QromWorldBBudget, Transcript512, TranscriptError, WORLD_B_C_LIFT,
-    WORLD_B_LOOKUP_BUDGET, WORLD_B_MAX_TOTAL_NUMERATOR, WORLD_B_NON_LOOKUP_ROUNDS,
+    ChallengePhase, QromWorldBBudget, Transcript512, TranscriptError, TranscriptStage,
+    WORLD_B_C_LIFT, WORLD_B_LOOKUP_BUDGET, WORLD_B_MAX_TOTAL_NUMERATOR, WORLD_B_MIN_SECURITY_BITS,
+    WORLD_B_NON_LOOKUP_ROUNDS,
 };
 pub use wire::{
     ArithmeticProfile, ObrmHeader, ObroHeader, PublicStatement, RegimeFlags, WireCursor, WireError,
