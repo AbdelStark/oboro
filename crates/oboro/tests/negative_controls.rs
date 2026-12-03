@@ -309,3 +309,13 @@ fn nc9_obro_header_and_payload_tamper_rejected_end_to_end() {
         Err(VerifyError::Merkle(_))
     ));
 }
+
+/// At the challenge-field boundary, adding p to a zero coefficient would preserve the residue.
+#[test]
+fn ext16_rejects_modular_alias_in_challenge_encoding() {
+    use oboro::core::{Ext16M31, ExtensionField, M31_PRIME};
+
+    let mut bytes = Ext16M31::ONE.to_le_bytes();
+    bytes[60..64].copy_from_slice(&M31_PRIME.to_le_bytes());
+    assert_eq!(Ext16M31::read_le_bytes(&bytes), None);
+}

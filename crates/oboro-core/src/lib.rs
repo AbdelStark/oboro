@@ -8,8 +8,8 @@ pub mod transcript;
 pub mod wire;
 
 pub use field::{
-    check_integer_span, Ext12M31, GaussianW6, SpanError, CM31, HALF_M31, INV3_M31, M31, M31_PRIME,
-    QM31,
+    check_integer_span, Ext12M31, Ext16M31, ExtScalar, ExtensionField, GaussianW6, SpanError, CM31,
+    HALF_M31, INV12_M31, INV3_M31, INV45_M31, INV5_M31, M31, M31_PRIME, QM31,
 };
 pub use sha512::{sha512, Sha512};
 pub use transcript::{
