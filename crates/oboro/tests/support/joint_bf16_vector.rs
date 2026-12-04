@@ -58,13 +58,18 @@ fn claims(ctx: &[u8; 64], diags: [&[i32]; 2]) -> [u8; 64] {
     h.finalize()
 }
 
-fn challenges(root: &[u8; 64], ctx: &[u8; 64], statement: &[u8; 64]) -> (Transcript512, F, F, F) {
+fn registered_transcript(root: &[u8; 64]) -> Transcript512 {
     let mut tr = Transcript512::new(b"OBORO-public-bf16-joint-diagonal-ext16-v1");
     let flags = RegimeFlags::from_bits_checked(0).unwrap();
     tr.absorb_wire_header(&ObroHeader::new(ArithmeticProfile::ExactCqis16M31Td, flags, 0).encode())
         .unwrap();
     tr.absorb_phase1_root(b"registered-digit-codeword", root)
         .unwrap();
+    tr
+}
+
+fn challenges(root: &[u8; 64], ctx: &[u8; 64], statement: &[u8; 64]) -> (Transcript512, F, F, F) {
+    let mut tr = registered_transcript(root);
     tr.absorb_digest(b"joint-context", ctx).unwrap();
     tr.absorb_digest(b"joint-claims", statement).unwrap();
     let mut draw = |label: &[u8]| tr.squeeze_ext(ChallengePhase::Sumcheck, label).unwrap();
@@ -224,6 +229,10 @@ fn nc_joint_bf16_design_vector_and_diagonal_binding() {
             .map_err(Box::new)
     };
     assert_eq!(verify(&inputs, &frame).unwrap(), outputs);
+    assert!(matches!(
+        oboro::verify_obp_bytes(&super::checked_in_public_demo().0, &frame),
+        Err(oboro::VerifyError::ConfidentialProfileUnavailable)
+    ));
     assert_eq!(anchor.joint_receipt_prefix_bytes(&inputs).unwrap(), body_at);
     assert!(anchor
         .verify_receipt(&authorization, &X[0], &frame, &limits)
@@ -237,6 +246,11 @@ fn nc_joint_bf16_design_vector_and_diagonal_binding() {
     .is_err());
     let mut stale = anchor.clone();
     stale.root[3] ^= 0x80;
+    assert!(stale
+        .verify_joint_receipt(&authorization, &inputs, &frame, &limits)
+        .is_err());
+    stale = anchor.clone();
+    stale.raw_sha512[0] ^= 1;
     assert!(stale
         .verify_joint_receipt(&authorization, &inputs, &frame, &limits)
         .is_err());
@@ -289,51 +303,47 @@ fn nc_joint_bf16_design_vector_and_diagonal_binding() {
         .verify_joint_receipt(&authorization, &inputs, &frame, &limit)
         .is_err());
 
-    // Produce a valid PCS proof on the same weights and true claims, but with a
-    // position challenge drawn before binding the reported diagonals. The genuine
-    // replay must reject even though the receipt prefix has the correct claim bytes.
-    let mut early = Transcript512::new(b"OBORO-public-bf16-joint-diagonal-ext16-v1");
-    early
-        .absorb_wire_header(
-            &ObroHeader::new(
-                ArithmeticProfile::ExactCqis16M31Td,
-                RegimeFlags::from_bits_checked(0).unwrap(),
-                0,
+    // Keep every event but move one binding past the first algebraic draw.
+    // The true source still opens under either altered recursive transcript.
+    let context_event = (b"joint-context".as_slice(), &ctx);
+    let claims_event = (b"joint-claims".as_slice(), &st);
+    for (bound, delayed) in [(context_event, claims_event), (claims_event, context_event)] {
+        let mut early = registered_transcript(&anchor.root);
+        early.absorb_digest(bound.0, bound.1).unwrap();
+        let _: F = early
+            .squeeze_ext(ChallengePhase::Sumcheck, b"low-output-coordinate")
+            .unwrap();
+        early.absorb_digest(delayed.0, delayed.1).unwrap();
+        let _: F = early
+            .squeeze_ext(ChallengePhase::Sumcheck, b"joint-digit-point")
+            .unwrap();
+        let _: F = early
+            .squeeze_ext(ChallengePhase::Sumcheck, b"position-coefficient")
+            .unwrap();
+        let wrong = claim
+            .open(
+                &mut early,
+                &folded,
+                &tree,
+                &columns,
+                vec![vec![[20; 64]; 8]],
             )
-            .encode(),
-        )
-        .unwrap();
-    early
-        .absorb_phase1_root(b"registered-digit-codeword", &anchor.root)
-        .unwrap();
-    early.absorb_digest(b"joint-context", &ctx).unwrap();
-    let _: F = early
-        .squeeze_ext(ChallengePhase::Sumcheck, b"position-coefficient")
-        .unwrap();
-    early.absorb_digest(b"joint-claims", &st).unwrap();
-    let wrong = claim
-        .open(
-            &mut early,
-            &folded,
-            &tree,
-            &columns,
-            vec![vec![[20; 64]; 8]],
-        )
-        .unwrap();
-    let mut altered = frame[..body_at].to_vec();
-    altered.extend(
-        wrong
-            .encode(
-                &anchor.levels,
-                &anchor.source_ids,
-                claim.source_kind,
-                &limits,
-            )
-            .unwrap(),
-    );
-    let size = (altered.len() - 16) as u64;
-    altered[8..16].copy_from_slice(&size.to_le_bytes());
-    assert!(verify(&inputs, &altered).is_err());
+            .unwrap();
+        let mut altered = frame[..body_at].to_vec();
+        altered.extend(
+            wrong
+                .encode(
+                    &anchor.levels,
+                    &anchor.source_ids,
+                    claim.source_kind,
+                    &limits,
+                )
+                .unwrap(),
+        );
+        let size = (altered.len() - 16) as u64;
+        altered[8..16].copy_from_slice(&size.to_le_bytes());
+        assert!(verify(&inputs, &altered).is_err());
+    }
 
     #[cfg(feature = "proving")]
     {
@@ -361,6 +371,50 @@ fn nc_joint_bf16_design_vector_and_diagonal_binding() {
         };
         let diags = [D0.to_vec(), D1.to_vec()];
         assert_eq!(prove(&diags, &outputs).unwrap(), frame);
+        // A separately committed, same-shaped K source has the negated weights,
+        // diagonals and served rows of the registered V source.
+        let k_columns: Vec<Vec<_>> = columns
+            .iter()
+            .map(|column| column.iter().map(|&v| -v).collect())
+            .collect();
+        let k_tree = SaltedMerkleTree512::build(19, &k_columns, vec![[21; 64]; 16]).unwrap();
+        let k_anchor = Bf16ProjectionAnchor {
+            root: k_tree.root(),
+            raw_sha512: sha512(&words(&W.map(|w| w ^ 0x8000))),
+            ..anchor.clone()
+        };
+        let k_context = oboro::public_bf16_projection::PublicProjectionContext {
+            source_slot: 1,
+            ..authorization
+        };
+        let k_packed: Vec<_> = packed.iter().map(|&d| -d).collect();
+        let k_diags = diags.clone().map(|row| row.iter().map(|&v| -v).collect());
+        let k_outputs = Y.map(|row| row.map(|w| w ^ 0x8000).to_vec());
+        let issue_k = |a: &Bf16ProjectionAnchor, c| {
+            a.prove_joint_receipt(
+                c,
+                &inputs,
+                &k_outputs,
+                &k_diags,
+                &oboro_cuda::CpuReferenceGpuBackend,
+                &k_packed,
+                &k_tree,
+                &k_columns,
+                vec![vec![[20; 64]; 8]],
+                &limits,
+                || {},
+            )
+            .map_err(Box::new)
+        };
+        let k_frame = issue_k(&k_anchor, &k_context).unwrap();
+        assert_eq!(
+            k_anchor
+                .verify_joint_receipt(&k_context, &inputs, &k_frame, &limits)
+                .unwrap(),
+            k_outputs
+        );
+        assert!(verify(&inputs, &k_frame).is_err());
+        assert!(issue_k(&anchor, &authorization).is_err());
         // Transfer ±128 across positions and compensate in each next diagonal.
         // Both served rows still round correctly. Equal position coefficients
         // would cancel the forged polynomials. Fresh honest-source opening fails.
@@ -371,6 +425,37 @@ fn nc_joint_bf16_design_vector_and_diagonal_binding() {
         misplaced[1][1] += 1;
         assert!(matches!(
             prove(&misplaced, &outputs).err().as_deref(),
+            Some(oboro::OboroError::Verify(
+                oboro_pcs::wire::VerifyError::SumcheckRoundConsistencyFailed { round: 0 }
+            ))
+        ));
+        // The altered row-zero polynomial gains z at p0 and loses 1 at p1.
+        // Its change is identically zero if the position coefficient reuses z.
+        let mut shifted = diags.clone();
+        shifted[0][1] += 1;
+        shifted[1][0] -= 1;
+        let mut served = outputs.clone();
+        served[0][0] = 0x4382; // 261 rounds to 260 (even).
+        served[1][0] = 0x42fa; // 125.5 - 0.5 = 125.
+        let mut altered = frame[..80].to_vec();
+        for ((x, sums), words_out) in inputs.iter().zip(&shifted).zip(&served) {
+            oboro_ir::native_fp::Bf16ProjectionContractions::verify_diagonal_outputs(
+                grid,
+                Bf16DigitGrid::from_words(x).unwrap(),
+                anchor.k,
+                anchor.rows,
+                sums,
+                words_out,
+            )
+            .unwrap();
+            altered.extend(words(words_out));
+            altered.extend(signed(sums));
+        }
+        assert_eq!(altered.len(), body_at);
+        altered.extend_from_slice(&frame[body_at..]);
+        assert!(verify(&inputs, &altered).is_err());
+        assert!(matches!(
+            prove(&shifted, &served).err().as_deref(),
             Some(oboro::OboroError::Verify(
                 oboro_pcs::wire::VerifyError::SumcheckRoundConsistencyFailed { round: 0 }
             ))
