@@ -1,5 +1,6 @@
 """Numerical controls for the long-context capture; executable with NumPy and unittest."""
 
+import importlib.util
 import sys
 import unittest
 from pathlib import Path
@@ -9,10 +10,31 @@ from llama31_block_arithmetic import INTEGER, exp_admitted, integer_rne, round_r
 from llama31_l1_capture import check_feedback, digit_count
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "fidelity"))
+import canonical_ops
 from canonical_ops import _probabilities
 
 
 class LongNumerics(unittest.TestCase):
+    def test_empty_kv_preserves_singleton_signed_zero_values(self):
+        path = Path(__file__).with_name("llama31-kv-step-oracle.py")
+        spec = importlib.util.spec_from_file_location("kv_step", path)
+        kv = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(kv)
+        cache = kv.Cache(0, capacity=1)
+        q = np.tile(np.array([0, 0x8000], dtype="<u2"), 2048)
+        k = q[:1024].copy()
+        v = np.tile(np.array([0x8000, 0, 0x3F80, 0xBF80], dtype="<u2"), 256)
+        rope = np.concatenate(
+            (np.full(64, 0x3F80, dtype="<u2"), np.zeros(64, dtype="<u2"))
+        )
+        ctx, qr, kr, _, probs = kv.attend_one(canonical_ops, 0, cache, rope, q, k, v)
+        np.testing.assert_array_equal(qr.ravel(), q)
+        np.testing.assert_array_equal(kr.ravel(), k)
+        np.testing.assert_array_equal(
+            ctx.ravel(), np.repeat(v.reshape(8, 128), 4, axis=0).ravel()
+        )
+        self.assertTrue(np.all(probs == 0x3F80))
+
     def test_exact_softmax_at_crossings_and_long_denominators(self):
         for n in (33, 511, 512, 1023, 1024):
             scores = np.resize(
