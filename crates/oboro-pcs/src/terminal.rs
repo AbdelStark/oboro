@@ -28,7 +28,7 @@ pub struct TerminalClaim<'a, F> {
 }
 
 impl<F: ExtensionField> TerminalClaim<'_, F> {
-    fn geometry(&self) -> Result<Q44SegmentGeometry, VerifyError> {
+    fn geometry(&self, limits: &WireLimits) -> Result<Q44SegmentGeometry, VerifyError> {
         let l = &self.level;
         let invalid = VerifyError::InvalidPolicy {
             reason: "invalid terminal Circle dimensions",
@@ -52,7 +52,6 @@ impl<F: ExtensionField> TerminalClaim<'_, F> {
             l.log_rows,
             l.q_queries,
         )?)?;
-        let limits = WireLimits::default();
         let physical_rows = self
             .row_weights
             .len()
@@ -141,7 +140,7 @@ impl<F: ExtensionField> TerminalClaim<'_, F> {
         tree: &SaltedMerkleTree512,
         columns: &[Vec<M31>],
     ) -> Result<Q44OpeningBundle, VerifyError> {
-        let geometry = self.geometry()?;
+        let geometry = self.geometry(&WireLimits::default())?;
         if tree.root() != self.root
             || tree.source_id() != self.source_id
             || tree.active_rows() != geometry.active_rows
@@ -162,14 +161,35 @@ impl<F: ExtensionField> TerminalClaim<'_, F> {
         coefficients: &[F],
         opening: &Q44OpeningBundle,
     ) -> Result<(), VerifyError> {
-        let geometry = self.geometry()?;
+        self.verify_with_opening(tr, coefficients, &WireLimits::default(), |g, draws| {
+            Ok((
+                std::borrow::Cow::Borrowed(opening),
+                Q44VerificationPlan::new(g.tree_depth, g.cap_depth, draws)?,
+            ))
+        })
+    }
+
+    pub(crate) fn verify_with_opening<'p>(
+        &self,
+        tr: &mut Transcript512,
+        coefficients: &[F],
+        limits: &WireLimits,
+        opening_after_draws: impl FnOnce(
+            Q44SegmentGeometry,
+            &[usize],
+        ) -> Result<
+            (std::borrow::Cow<'p, Q44OpeningBundle>, Q44VerificationPlan),
+            VerifyError,
+        >,
+    ) -> Result<(), VerifyError> {
+        let geometry = self.geometry(limits)?;
         let queries = self.queries(tr, coefficients, geometry)?;
-        let plan = Q44VerificationPlan::new(geometry.tree_depth, geometry.cap_depth, &queries)?;
+        let (opening, plan) = opening_after_draws(geometry, &queries)?;
         plan.verify_segment(
-            opening,
+            &opening,
             geometry,
             &self.root,
-            &WireLimits::default(),
+            limits,
             &mut Q44VerificationScratch::default(),
         )?;
         let generator = CirclePoint::subgroup_generator(u32::from(geometry.tree_depth) + 1)?;

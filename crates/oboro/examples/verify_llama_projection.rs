@@ -3,6 +3,8 @@
 mod llama_bf16;
 #[path = "support/llama_bf16_prefix.rs"]
 mod llama_bf16_prefix;
+#[path = "support/projection_receipt.rs"]
+mod projection_receipt;
 
 use llama_bf16_prefix::PublicRequest;
 use oboro::public_bf16_prefix::PublicBf16PrefixProof;
@@ -16,8 +18,8 @@ use oboro::ir::native_fp::{bf16_dot, Bf16DigitGrid, Bf16ProjectionContractions};
 use oboro::pcs::{LigeritoLevelSpec, SaltedMerkleTree512};
 use oboro::public_bf16_projection::{Bf16ProjectionAnchor, PublicBf16Projection};
 use std::error::Error;
-use std::fs::File;
-use std::io::Read;
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 const DIM: usize = 4096;
@@ -69,15 +71,16 @@ fn level(level: u8, log_rows: u32, log_cols: u32) -> LigeritoLevelSpec {
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
-    let (request, paths) = match args.as_slice() {
+    let (request, emit_dir, paths) = match args.as_slice() {
         [flag, ids, pos, tail @ ..] if flag == Path::new("--prefix") => {
             let request = PublicRequest::parse(
                 ids.to_str().ok_or("invalid token list")?,
                 pos.to_str().ok_or("invalid position")?,
             )?;
-            (Some(request), tail)
+            (Some(request), None, tail)
         }
-        other => (None, other),
+        [flag, dir, tail @ ..] if flag == Path::new("--emit") => (None, Some(dir), tail),
+        other => (None, None, other),
     };
     let [input_path, serving_path, shards @ ..] = paths else {
         return Err(
@@ -134,6 +137,60 @@ fn main() -> Result<(), Box<dyn Error>> {
         output_bits: &c.output_bits,
         pair_sums: &c.sums,
     };
+    if let Some(dir) = emit_dir {
+        if serving_mismatches != 0 {
+            return Err("serving output differs from exact BF16 projection".into());
+        }
+        let limits = oboro::core::WireLimits::default();
+        let entry = anchor.encode(&limits)?;
+        let ctx = projection_receipt::standalone_context(&entry, &activation);
+        let receipt = claim.prove_receipt(
+            &ctx,
+            &gpu,
+            &packed,
+            &tree,
+            &columns,
+            successor_salts,
+            &limits,
+        )?;
+        drop((columns, tree, packed, raw));
+        if anchor.verify_receipt(&ctx, &activation, &receipt, &limits)? != served {
+            return Err("portable receipt does not authenticate the observed output".into());
+        }
+        fs::create_dir(dir)?;
+        let store = |name, bytes: &[u8]| -> std::io::Result<()> {
+            let path = dir.join(name);
+            let mut f = OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(&path)?;
+            let result = f.write_all(bytes).and_then(|_| f.sync_all());
+            if result.is_err() {
+                drop(f);
+                let _ = fs::remove_file(path);
+            }
+            result
+        };
+        // A new directory prevents overwriting an earlier proof. Publish the
+        // anchor after the complete receipt so a partial write cannot replay.
+        if let Err(e) = store("receipt.bin", &receipt) {
+            let _ = fs::remove_dir(dir);
+            return Err(e.into());
+        }
+        if let Err(e) = store("anchor.bin", &entry) {
+            let _ = fs::remove_file(dir.join("receipt.bin"));
+            let _ = fs::remove_dir(dir);
+            return Err(e.into());
+        }
+        println!(
+            r#"{{"schema_version":1,"kind":"issued_public_bf16_receipt","anchor_sha512":"{}","receipt_sha512":"{}","receipt_bytes":{},"outputs":{},"verified":true}}"#,
+            projection_receipt::hex(&sha512(&entry)),
+            projection_receipt::hex(&sha512(&receipt)),
+            receipt.len(),
+            served.len()
+        );
+        return Ok(());
+    }
     let proof = claim.prove(&gpu, &packed, &tree, &columns, successor_salts)?;
     drop((columns, tree, packed, raw));
     claim.verify(&proof)?;

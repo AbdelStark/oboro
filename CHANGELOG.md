@@ -6,6 +6,8 @@ Cargo versions identify the software release. The version byte in an OBRO proof 
 
 ### Added
 
+- Added portable public BF16 projection receipts with a separately authenticated registration entry and a checkpoint-free CPU replay command. [#179](https://github.com/AbdelStark/oboro/issues/179)
+
 - Added a public singleton Llama 3.1 8B witness generator that checks every GPU projection output against a CPU exact-dot oracle through all 32 blocks and the vocabulary head. [#177](https://github.com/AbdelStark/oboro/issues/177)
 
 - Added public verification from a selected Llama token through its registered embedding and first BF16 RMSNorm to every layer-zero Q output. [#175](https://github.com/AbdelStark/oboro/issues/175)

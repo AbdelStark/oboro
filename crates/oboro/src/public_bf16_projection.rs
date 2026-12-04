@@ -6,6 +6,11 @@
 //! checkpoint to a correctly encoded, zero-padded digit matrix. In particular,
 //! the digit weights 1,z,z²,… are correlated; the initial commitment is known to
 //! be a codeword by registration. Recursive successor folds use fresh challenges.
+//!
+//! Portable public receipts use the caller's registry and request context. The
+//! verifier admits an entire receipt under `WireLimits::max_obp_bytes` (32 MiB
+//! by default). It builds at most 2²⁰ initial Ext16 column weights, or 64 MiB.
+//! A registered m=18 source uses 16 MiB for that table.
 
 use crate::OboroError;
 use oboro_core::{
@@ -23,6 +28,9 @@ use oboro_pcs::SaltedMerkleTree512;
 use oboro_pcs::{wire::VerifyError, LigeritoLevelSpec};
 #[cfg(feature = "proving")]
 use oboro_prover::encode_circle_extension_rows;
+
+mod wire;
+pub use wire::PublicProjectionContext;
 
 /// Supplied independently by the verifier's checkpoint registry. Source rows
 /// are indexed by (weight digit, high output bits) and columns by (low output
@@ -138,12 +146,24 @@ fn powers(base: F, count: usize) -> Vec<F> {
 }
 
 impl PublicBf16Projection<'_> {
-    fn bind_statement(&self, input_grid: Bf16DigitGrid) -> Result<Transcript512, TranscriptError> {
+    fn bind_statement(
+        &self,
+        input_grid: Bf16DigitGrid,
+        binding: Option<&[u8; 64]>,
+    ) -> Result<Transcript512, TranscriptError> {
         let a = self.anchor;
-        let mut tr = Transcript512::new(b"OBORO-public-bf16-digit-projection-ext16-v1");
+        let domain: &[u8] = if binding.is_some() {
+            b"OBORO-public-bf16-digit-projection-ext16-v2"
+        } else {
+            b"OBORO-public-bf16-digit-projection-ext16-v1"
+        };
+        let mut tr = Transcript512::new(domain);
         let flags = RegimeFlags::from_bits_checked(0).expect("public digit projection");
         let header = ObroHeader::new(ArithmeticProfile::ExactCqis16M31Td, flags, 0);
         tr.absorb_wire_header(&header.encode())?;
+        if let Some(binding) = binding {
+            tr.absorb_digest(b"registered-projection-request", binding)?;
+        }
         tr.absorb_phase1_root(b"registered-digit-codeword", &a.root)?;
         tr.absorb_digest(b"raw-bf16-checkpoint-tensor", &a.raw_sha512)?;
         tr.absorb_u64(b"outputs", a.rows as u64)?;
@@ -178,7 +198,7 @@ impl PublicBf16Projection<'_> {
         Ok(tr)
     }
 
-    fn prepare(&self) -> Result<Prepared, OboroError> {
+    fn prepare(&self, binding: Option<&[u8; 64]>) -> Result<Prepared, OboroError> {
         let a = self.anchor;
         let row_bits = a.row_bits()?;
         if self.activation.len() != a.k || self.output_bits.len() != a.rows {
@@ -203,7 +223,7 @@ impl PublicBf16Projection<'_> {
         let degree = row_bits + (dw - 1) as u32 + (dx - 1) as u32;
         require_composed_recursive_budget::<F>(&a.levels, degree)?;
 
-        let mut tr = self.bind_statement(input_grid)?;
+        let mut tr = self.bind_statement(input_grid, binding)?;
         let lo = equality(&mut tr, a.low_output_bits, b"low-output-coordinate")?;
         let hi = equality(
             &mut tr,
@@ -272,12 +292,32 @@ impl PublicBf16Projection<'_> {
         columns: &[Vec<M31>],
         successor_salts: Vec<Vec<[u8; 64]>>,
     ) -> Result<PublicRecursiveProof<F>, OboroError> {
+        self.open_bound(
+            None,
+            backend,
+            packed_weights,
+            tree,
+            columns,
+            successor_salts,
+        )
+    }
+
+    #[cfg(feature = "proving")]
+    fn open_bound(
+        &self,
+        binding: Option<&[u8; 64]>,
+        backend: &dyn GpuKernelBackend,
+        packed_weights: &[i8],
+        tree: &SaltedMerkleTree512,
+        columns: &[Vec<M31>],
+        successor_salts: Vec<Vec<[u8; 64]>>,
+    ) -> Result<PublicRecursiveProof<F>, OboroError> {
         let Prepared {
             mut transcript,
             rows,
             columns: weights,
             value,
-        } = self.prepare()?;
+        } = self.prepare(binding)?;
         if rows.len().checked_mul(weights.len()) != Some(packed_weights.len()) {
             return Err(VerifyError::InvalidPolicy {
                 reason: "incorrect packed digit matrix size",
@@ -303,7 +343,7 @@ impl PublicBf16Projection<'_> {
             rows,
             columns,
             value,
-        } = self.prepare()?;
+        } = self.prepare(None)?;
         Ok(self
             .anchor
             .claim(&rows, &columns, value)

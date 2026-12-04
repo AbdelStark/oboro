@@ -43,11 +43,14 @@ fn two_level_budget_includes_the_batch_and_partial_sumcheck() {
     tr.absorb_wire_header(&header.encode()).unwrap();
 
     assert!(matches!(
-        claim.recursive().geometry(&tr),
+        claim.recursive().geometry(&tr, &WireLimits::default()),
         Err(VerifyError::Udr(UdrError::InsufficientPolicy3Security))
     ));
     claim.levels[1].q_queries = 667;
-    claim.recursive().geometry(&tr).unwrap();
+    claim
+        .recursive()
+        .geometry(&tr, &WireLimits::default())
+        .unwrap();
 }
 
 #[test]
@@ -90,7 +93,7 @@ fn omitting_either_inner_reduction_would_admit_this_three_level_schedule() {
         value: Ext12M31::ZERO,
     };
     assert!(matches!(
-        claim.geometry(&tr),
+        claim.geometry(&tr, &WireLimits::default()),
         Err(VerifyError::Udr(UdrError::InsufficientPolicy3Security))
     ));
 }
