@@ -281,3 +281,23 @@ pub fn verify_subvocab_argmax_tournament(
 - [crates/oboro-moe/src/router.rs](../../crates/oboro-moe/src/router.rs)
 - [crates/oboro-moe/src/crossover.rs](../../crates/oboro-moe/src/crossover.rs)
 - `Shout` (`ePrint 2025/105`); `LogUp*` (`ePrint 2025/946`)
+
+### Real BF16 public active-expert singleton
+
+The Maverick checkpoint stores 507 text tensors in 55 physical SafeTensors shards alongside the vision tower and projector. The released BF16 expert banks store gate and up together in `[128,5120,16384]` and down in `[128,8192,5120]`. For each winning expert the loader selects the contiguous slab, splits gate and up on the last dimension, and transposes each logical matrix into output-major order. The pinned header inventory covers all 1,061 physical tensors. The admitted text graph executes 48 blocks, 24 public top-one routes, 24 shared experts and the 202,048-word vocabulary head. [Official BF16 release](https://huggingface.co/meta-llama/Llama-4-Maverick-17B-128E-Instruct/tree/73d14711bcc77c16df3470856949c3764056b617)
+
+The public singleton fixes position zero, an empty KV cache and text-only input. It applies the learned norm gain after casting the unit-normalized state to BF16. It selects the largest signed router logit, applies its sigmoid to the routed expert’s input, rounds each logical dot once, and sums the routed and shared outputs. Tied logits choose the lowest index. SiLU and sigmoid use the smaller admitted magnitude in the public BF16 unary table. The executor checks every GPU projection output against a CPU exact-dot oracle. [Pinned model implementation](https://github.com/huggingface/transformers/blob/51f94ea06d19a6308c61bbb4dc97c40aabd12bad/src/transformers/models/llama4/modeling_llama4.py)
+
+Run on a worker with node-local storage and an H100. `common` acquires and validates the ordinary parent shards. `audit` streams the 48 full expert-bank shards and retains only a SHA-512 digest for each of the 128 physical expert slices after the upstream whole-file SHA-256 matches. The full audit transfers approximately 773 GB. Use `--shard N` to partition this one-time scan. The audited run downloads the selected expert slices as needed and checks their SHA-512 against the trusted registrar's local digest tape.
+
+```sh
+python3 scripts/fetch-maverick-bf16.py common /path/to/worker/cache
+python3 scripts/fetch-maverick-bf16.py audit /path/to/worker/cache --workers 4
+CARGO_TARGET_DIR=/tmp/oboro-target cargo run --locked --offline --release -p oboro \
+  --features cuda --example run_maverick_singleton -- \
+  /path/to/worker/cache 200000 --fetch-active --require-audit
+```
+
+With only the selected remote ranges available, omit `--require-audit` for a numerical rehearsal. The report records exactly how many of the 48 expert parents were authenticated. The strict run checks the seven ordinary file digests, verifies the selected ranges against all 48 authenticated parents and emits each block state, each router winner and the full logits digest. The public active-expert witness discloses its route. A portable proof additionally requires registered digit-plane commitments and independent verifier replay.
+
+On Lucid H100 NVL, job 8624 ran the complete 48-block public graph for BOS `200000` in 389.98 seconds using weights authenticated against all 55 checkpoint shard digests. Token `3668` won at 31.125, ahead of `17051` at 30.875. An independent CPU implementation reproduced all 2,736,448 output words across 433 projections, 48 block traces, 24 router choices and all 202,048 logits. The stock Transformers 4.52.4 eager text operators with the released ordinary weights and selected expert slabs chose the same token and experts. With inactive expert slabs zero-filled and their inputs and outputs checked zero, that run differed from Oboro on 131,617 logit words, by at most 0.125. [Measured runs, operand digests and complete route](../measurements/maverick-public-singleton.json)

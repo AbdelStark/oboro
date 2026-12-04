@@ -23,6 +23,7 @@ mod embedding;
 pub use embedding::PublicEmbeddingRow;
 mod header;
 mod llama31;
+pub mod maverick;
 mod shard;
 pub use codeword::{BufferedCodewordShard, CodewordBlock, CodewordBlockReader, CodewordBlockSink};
 pub use header::{TensorDtype, TensorInfo};

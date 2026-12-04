@@ -3,8 +3,8 @@
 //! projection. The returned hashes audit the execution; projection provenance
 //! and PCS verification belong to the source implementation.
 
-mod arithmetic;
-use arithmetic::{add, attention, finite_row, multiply, norm, silu, widened};
+pub(crate) mod arithmetic;
+use arithmetic::{add, attention, finite_row, lowest_argmax, multiply, norm, silu};
 use oboro_core::Sha512;
 use oboro_ir::native_fp::{NativeFpError, MAX_NATIVE_DOT_LEN};
 use oboro_ir::{LayerKind, ModelBlueprint};
@@ -113,13 +113,13 @@ pub struct SingletonResult {
     pub blocks: Vec<BlockAudit>,
 }
 
-fn write_words(h: &mut Sha512, words: &[u16]) {
+pub(crate) fn write_words(h: &mut Sha512, words: &[u16]) {
     for w in words {
         h.update(&w.to_le_bytes());
     }
 }
 
-fn trace_row(h: &mut Sha512, role: &[u8], words: &[u16]) {
+pub(crate) fn trace_row(h: &mut Sha512, role: &[u8], words: &[u16]) {
     h.update(&(role.len() as u64).to_le_bytes());
     h.update(role);
     h.update(&(words.len() as u64).to_le_bytes());
@@ -171,7 +171,14 @@ fn block<S: SingletonSource>(
     let q = project(source, ProjectionRole::Query(layer), &x, shape.width)?;
     let k = project(source, ProjectionRole::Key(layer), &x, kv_width)?;
     let v = project(source, ProjectionRole::Value(layer), &x, kv_width)?;
-    let (scores, context) = attention(shape, &q, &k, &v)?;
+    let (scores, context) = attention(
+        shape.query_heads,
+        shape.kv_heads,
+        shape.head_width,
+        &q,
+        &k,
+        &v,
+    )?;
     for (role, row) in [
         (b"query".as_slice(), &q),
         (b"key", &k),
@@ -254,12 +261,7 @@ pub fn execute_singleton<S: SingletonSource>(
         &final_state,
         shape.vocabulary_size,
     )?;
-    let mut winner = 0;
-    for i in 1..logits.len() {
-        if widened(logits[i]) > widened(logits[winner]) {
-            winner = i;
-        }
-    }
+    let winner = lowest_argmax(&logits);
     Ok(SingletonResult {
         token_id: winner as u32,
         logits,

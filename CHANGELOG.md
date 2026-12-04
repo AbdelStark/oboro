@@ -6,6 +6,8 @@ Cargo versions identify the software release. The version byte in an OBRO proof 
 
 ### Added
 
+- Added the full 48-block public BF16 Maverick witness generator, including checked expert-bank extraction, active routing and exact CPU checks for all H100 projection outputs. [#183](https://github.com/AbdelStark/oboro/issues/183)
+
 - Added full public Llama 3.1 8B singleton proving on CUDA and checkpoint-free CPU replay against an independently pinned model registry. [#181](https://github.com/AbdelStark/oboro/issues/181)
 
 - Added portable public BF16 projection receipts with a separately authenticated registration entry and a checkpoint-free CPU replay command. [#179](https://github.com/AbdelStark/oboro/issues/179)

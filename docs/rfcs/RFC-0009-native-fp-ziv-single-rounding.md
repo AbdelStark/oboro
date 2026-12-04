@@ -309,6 +309,9 @@ Lucid job 8588 ran the full witness on an H100 NVL. For the BOS token 128000, al
 ## Open Questions
 
 - OPEN QUESTION (Owner: @AbdelStark, Target: v0.4 / RFC-0009): What are the measured `BF16` RNE midpoint-zone rates across real `Llama 3.1 8B` and `Llama 4 Maverick` checkpoints (standard evaluation sets plus sparse/low-entropy adversarial prompts), and does `Tier1Compact` (`1/128 = 0.78%`) cover `>= 99.99%` of production batches without escalating to `Tier2Dense`?
+
+  On Llama 3.1 8B, nine real Q projections across three prompts had zero exact BF16 midpoints and zero interval fallbacks in 36,864 outputs. On Maverick BOS 200000, all 433 active projections selected `Tier1Compact`. The Rust profiler and an independent integer sum and rounding calculation agreed on all 2,736,448 outputs, with zero midpoints and zero interval fallbacks. Production batch frequencies and adversarial prompt distributions remain open. [8B prompt samples](../measurements/llama31-8b-public-bf16-q.jsonl) · [Maverick full singleton](../measurements/maverick-public-singleton.json)
+
 - OPEN QUESTION (Owner: @AbdelStark, Target: v0.4 / RFC-0009): What is the exact `GR-4` World B numerator delta of `NativeFp8Ziv` (`0x03`), `NativeBf16Ziv` (`0x04`), and `NativeMxfp4Ziv` (`0x05`) on `48`-layer Maverick, and can shared `Q49-1r` `range_16` enclosures keep `0x03` and `0x05` strictly inside `520,191` on `12-M31` without escalating to `16-M31`?
 
 ## References
