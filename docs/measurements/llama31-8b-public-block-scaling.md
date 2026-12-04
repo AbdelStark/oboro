@@ -34,3 +34,12 @@ prove_llama_singleton block-arithmetic RUN REGISTRATION CAPTURES REGISTRY_PIN IN
 ```
 
 Report mapping, packing, kernel, reconstruction, rounding and CPU checking under their recorded timers. The separate CPU oracle hashes the actual source codes, scale exponents, quantized activations and output rows at every position. This experiment measures the projection stages. An end-to-end INT8 proof premium requires a separately registered graph and verified proof run. [Quantized arithmetic and CPU rounding check](../../crates/oboro/examples/support/block_arithmetic/quantized.rs) · [Full-model fidelity experiment](https://github.com/AbdelStark/oboro/issues/192)
+
+## Score the archived runs
+
+Use Python 3.11 or later. Supply the evidence directories containing the source archives, Slurm accounting, per-trial issuer records and transferred CPU verdicts. Obtain the SHA-256 of `arithmetic/reference/tiles.json` from the independent CPU allocation. The score checks all three repetitions of each arm and size, warm-ups, every arithmetic output and the publication manifests before emitting the comparison.
+
+```sh
+python3 scripts/compare-llama-block-arms.py SCALAR_EVIDENCE MATCHED_EVIDENCE \
+  --arithmetic-reference-sha256 CPU_REFERENCE_SHA256
+```
