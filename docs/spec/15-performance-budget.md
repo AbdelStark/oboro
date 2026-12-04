@@ -113,6 +113,8 @@ On a separate Maverick sample of 16 projection roles and 35 fresh receipts, four
 
 The two-token 8B run used one H100 NVL in two successive allocations. Its issuance time adds the two active allocations and excludes the scheduling gap. Both positions include their full vocabulary heads.
 
+A matched two-position trial on one H100 NVL reduced warm issuance from 2,103.723 s to 1,363.659 s (1.54×) by authenticating each registered weight tile once for both positions. The baseline required 672 source builds and the candidate recorded 336. Each produced 672 fresh scalar receipts. The isolated CPU replays took 402.24 s and 404.04 s and recovered identical full-vocabulary logits at both positions. This comparison used one trial per arm. [Measurements and hardware](../measurements/llama31-8b-public-pair-source-reuse.json) · [Reproduction steps](../measurements/llama31-8b-public-pair-source-reuse.md)
+
 The public BF16 packages disclose activations and signed-digit contractions. The S2/S3 proof-size and CPU-latency targets apply to the production wire profile. Its confidential proof and multi-session World B security gates remain open.
 
 ## 5. GPU prover throughput and kernel rooflines

@@ -132,39 +132,53 @@ fn prove_pair(
     cp: &mut Llama31Bf16Checkpoint,
     gpu: &dyn GpuKernelBackend,
 ) -> Result<()> {
-    let registry = registry(dir)?;
-    registry.pair_interactive_bits()?;
-    for slot in slots {
-        let role = projection_role(slot)?;
-        let (rows, k) = projection_shape(role)?;
-        let (weights, raw) = cp.read_bf16_words(&projection_name(role), rows * k)?;
-        let salts = registration.join(format!("{slot:03}"));
-        for position in 0..tokens.len() {
-            let (input, outputs) = load_capture(&captures(dir, tokens, position), slot, rows, k)?;
-            let capture = CapturedSlot {
+    use singleton_issuer::{CapturedPosition, IssuanceCounts, RegisteredSlot};
+    let (first_slot, end_slot) = (slots.start, slots.end);
+    let mut counts = IssuanceCounts::default();
+    let result = (|| -> Result<()> {
+        let registry = registry(dir)?;
+        registry.pair_interactive_bits()?;
+        for slot in slots {
+            let role = projection_role(slot)?;
+            let (rows, k) = projection_shape(role)?;
+            let (weights, raw) = cp.read_bf16_words(&projection_name(role), rows * k)?;
+            let load = |p| load_capture(&captures(dir, tokens, p), slot, rows, k);
+            let captured = [load(0)?, load(1)?];
+            let mut positions = Vec::with_capacity(captured.len());
+            for (position, (input, outputs)) in captured.iter().enumerate() {
+                positions.push(CapturedPosition {
+                    input,
+                    outputs,
+                    receipt_directory: dir
+                        .join("public")
+                        .join(position.to_string())
+                        .join("receipts"),
+                    context: registry.pair_context(tokens, position, slot as u32, 0)?,
+                });
+            }
+            RegisteredSlot {
+                directory: &registration.join(format!("{slot:03}")),
+                anchors: registry.tiles(role)?,
                 weights: &weights,
-                input: &input,
-                outputs: &outputs,
                 logical_sha512: raw,
-            };
-            let receipts = dir
-                .join("public")
-                .join(position.to_string())
-                .join("receipts");
-            capture.prove(
-                gpu,
-                &salts,
-                &receipts,
-                registry.tiles(role)?,
-                registry.pair_context(tokens, position, slot as u32, 0)?,
-            )?;
+            }
+            .prove(gpu, &dir.join(".receipt-staging"), &positions, &mut counts)?;
+            eprintln!(
+                "proved both positions for slot {slot} {}",
+                projection_name(role)
+            );
         }
-        eprintln!(
-            "proved both positions for slot {slot} {}",
-            projection_name(role)
-        );
-    }
-    Ok(())
+        Ok(())
+    })();
+    println!(
+        r#"{{"schema_version":1,"kind":"llama31_public_pair_issuance","first_slot":{first_slot},"end_slot":{end_slot},"complete":{},"base_source_builds":{},"receipts_generated":{},"receipts_published":{},"receipts_reused":{}}}"#,
+        result.is_ok(),
+        counts.base_source_builds,
+        counts.receipts_generated,
+        counts.receipts_published,
+        counts.receipts_reused,
+    );
+    result
 }
 
 pub(super) fn run(args: &[String]) -> Result<()> {
