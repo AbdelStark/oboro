@@ -1,6 +1,7 @@
 import hashlib
 import importlib.util
 from pathlib import Path
+import tarfile
 import tempfile
 import unittest
 
@@ -12,6 +13,49 @@ spec.loader.exec_module(adapter)
 
 
 class VerifyJob(unittest.TestCase):
+    def test_grouped_transport_roundtrip_and_bounds(self):
+        names = ([f"000-{i:06}.obpr" for i in range(336)]
+                 + [f"{i:03}.bf16" for i in range(225)] + [f"emb-{i}.bin" for i in range(8)])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "source"
+            for name in names:
+                file = source / adapter.part_path(name, 8)[0]
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(name.encode())
+            adapter.pack(source, root / "packed", grouped=True)
+            archive = root / "packed/cohort.tar"
+            adapter.unpack_cohort(archive, root / "out", 8)
+            for name in names:
+                self.assertEqual((root / "out" / adapter.part_path(name, 8)[0]).read_bytes(), name.encode())
+            clean = archive.read_bytes()
+            chunk = clean[:1024]
+            changes = {
+                "duplicate": chunk + clean,
+                "inverted order": clean[1024:2048] + chunk + clean[2048:],
+                "surplus trailer": clean + bytes(1),
+                "short trailer": clean[:-1],
+                "nonzero payload padding": clean[:1023] + b"!" + clean[1024:],
+                "truncated payload": clean[:513],
+            }
+            for name, payload in changes.items():
+                with self.subTest(name=name):
+                    archive.write_bytes(payload)
+                    with self.assertRaises((ValueError, tarfile.HeaderError)):
+                        adapter.unpack_cohort(archive, root / name, 8)
+            for name, size, kind in (("../registry.bin", 1, tarfile.REGTYPE),
+                                     ("000-000000.obpr", (32 << 20) + 1, tarfile.REGTYPE),
+                                     ("000-000000.obpr", 1, tarfile.LNKTYPE),
+                                     ("000-000000.obpr", 1, tarfile.SYMTYPE),
+                                     ("000-000000.obpr", 1, tarfile.XHDTYPE)):
+                with self.subTest(name=name, size=size, kind=kind):
+                    member = adapter.cohort_member(name, size)
+                    member.type = kind
+                    archive.write_bytes(member.tobuf(tarfile.USTAR_FORMAT))
+                    with self.assertRaises(ValueError):
+                        adapter.unpack_cohort(archive, root / "rejected", 8)
+                    self.assertFalse((root / "rejected").exists())
+
     def test_request_is_derived_from_harness_tokens(self):
         prompt = [128000, 9906]
         reply = [11, 358, 1097, 264, 220, 914, 4771]
