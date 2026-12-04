@@ -45,6 +45,58 @@ impl Llama31Bf16Checkpoint {
     }
 }
 
+impl super::maverick::MaverickBf16Catalog {
+    /// Register the complete authenticated ordinary embedding tensor from the
+    /// worker's immutable shard cache, retaining only this token's opening.
+    pub fn register_public_embedding_row(
+        &self,
+        common: &std::path::Path,
+        source_id: u32,
+        token: u32,
+        backend: &dyn GpuKernelBackend,
+        entropy: &mut impl EntropySource,
+    ) -> Result<PublicEmbeddingRow, ProverError> {
+        use std::io::{Read, Seek, SeekFrom};
+        let tensor = self.tensor("language_model.model.embed_tokens.weight")?;
+        let path = common.join(format!("model-{:05}-of-00055.safetensors", tensor.shard));
+        if !std::fs::metadata(&path)
+            .map_err(ShardError::from)?
+            .is_file()
+        {
+            return Err(invalid("expected a regular Maverick embedding shard"));
+        }
+        let mut file = std::fs::File::open(path).map_err(ShardError::from)?;
+        let state = super::FileState::read(&file)?;
+        if state.len != tensor.shard_bytes() {
+            return Err(invalid("incorrect Maverick embedding shard extent"));
+        }
+        file.seek(SeekFrom::Start(tensor.offset))
+            .map_err(ShardError::from)?;
+        let row = register_rows(
+            source_id,
+            tensor.k,
+            tensor.rows,
+            token as usize,
+            backend,
+            entropy,
+            |consume| {
+                let mut reader = (&mut file).take(tensor.bytes);
+                let mut block = vec![0; super::MAX_CHUNK_BYTES];
+                loop {
+                    let read = reader.read(&mut block).map_err(ShardError::from)?;
+                    if read == 0 {
+                        break;
+                    }
+                    consume(&block[..read])?;
+                }
+                Ok(())
+            },
+        )?;
+        state.check(&file)?;
+        Ok(row)
+    }
+}
+
 fn register_rows(
     source_id: u32,
     width: usize,

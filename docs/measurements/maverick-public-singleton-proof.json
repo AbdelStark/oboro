@@ -1,0 +1,598 @@
+{
+  "schema_version": 1,
+  "kind": "maverick_verified_public_active_expert_singleton_proof",
+  "evidence_class": "MeasuredHardware",
+  "date_utc": "2026-12-04",
+  "checkpoint": {
+    "repository": "meta-llama/Llama-4-Maverick-17B-128E-Instruct",
+    "upstream_revision": "73d14711bcc77c16df3470856949c3764056b617",
+    "transport_repository": "unsloth/Llama-4-Maverick-17B-128E-Instruct",
+    "transport_revision": "86c5ecb6f2fbddf604c60120125fb202e09f2556",
+    "shards": 55,
+    "physical_checkpoint_bytes": 803167703320,
+    "audited_full_expert_bank_bytes": 773094121920,
+    "ordinary_shard_bytes": 30073581400,
+    "physical_text_tensors": 507,
+    "physical_vision_and_other_tensors": 554,
+    "inventory": {
+      "ordinary": 459,
+      "ordinary_parent_checks": 7,
+      "bank_parents": 48,
+      "expert_hashes": 6144,
+      "bank_sha512": "a569c2478003ba8e274852d11b1554a6321b6f041df57d9dfa28d5938c1ea1350e07b832a23ae92985b8f21e6d19c063436009f5e6b89cc67f4c90e353305db1",
+      "inventory_sha512": "a73c43d2a6091f7ee55d318b3b8b67af4142ed55404ffb53f98b1de278018582d7a7fb93487ab213f1b41c5663fea9b1ef5ebd4ed67e70b6ecf285b3bf551558",
+      "inventory_bytes": 422600
+    },
+    "upstream_lfs_pointer_objects_checked": 55,
+    "numerical_witness_report": "maverick-public-singleton.json",
+    "upstream_pointer_comparison_sha256": "2764376333ceb563582897a479bf2ece6d3e839bbb1c9b155caba53dbc53b0ad"
+  },
+  "statement": {
+    "scope": "Text-only forward pass from BOS, position zero and an empty KV cache. The model, token, intermediates, active routing and result are public.",
+    "mode": "MoeActiveTouch",
+    "batch_size": 1,
+    "input_ids": [
+      200000
+    ],
+    "blocks": 48,
+    "routed_blocks": 24,
+    "experts_per_routed_block": 128,
+    "active_experts_per_routed_block": 1,
+    "shared_experts_per_routed_block": 1,
+    "registered_ordinary_norm_rows": 97,
+    "logical_projection_roles": 433,
+    "scalar_weight_activation_pairs": 16149708800,
+    "rounded_projection_outputs": 2736448,
+    "vocabulary_size": 202048,
+    "greedy_tie_break": "lowest token ID",
+    "tokenizer": {
+      "schema_version": 1,
+      "repository": "unsloth/Llama-4-Maverick-17B-128E-Instruct",
+      "revision": "86c5ecb6f2fbddf604c60120125fb202e09f2556",
+      "path": "tokenizer.json",
+      "url": "https://huggingface.co/unsloth/Llama-4-Maverick-17B-128E-Instruct/resolve/86c5ecb6f2fbddf604c60120125fb202e09f2556/tokenizer.json",
+      "bytes": 27948578,
+      "sha256": "172c9eb4beafc72601690da3ccfcede5c2e6806a8d5ec1fca33e22acea8023a4",
+      "decoder": "ByteLevel",
+      "token_text": {
+        "3668": "What",
+        "200000": "<|begin_of_text|>"
+      }
+    }
+  },
+  "geometry": {
+    "physical_inventory_bytes": 422600,
+    "weight_digit_count_to_projection_count": {
+      "4": 1,
+      "5": 139,
+      "6": 287,
+      "7": 6
+    },
+    "tiles_per_role_to_number_of_roles": {
+      "1": 120,
+      "2": 240,
+      "3": 24,
+      "4": 48,
+      "50": 1
+    },
+    "total_tiles": 914,
+    "pcs_l0_leaf_salt_bytes": 30668750848,
+    "head_tiles": 50
+  },
+  "implementation": {
+    "issuer_and_lucid_verifier_commit": "e03e7eded180cbb0df8db1da979d9f30995baad4",
+    "source_archive_sha256": "29224fee96fdd65b2962e07611468d1a4eb0593462d1ee4a4f2620b32caf2173",
+    "linux_toolchain": "Rust 1.90.0",
+    "gpu_issuer_features": [
+      "cuda",
+      "simd-sha512"
+    ],
+    "cpu_verifier_features": [
+      "verifier-only",
+      "simd-sha512"
+    ],
+    "cpu_default_features": false,
+    "accelerators": "Two NVIDIA H100 NVL cards, each on a separate host",
+    "driver": "570.211.01",
+    "compute_capability": "9.0",
+    "h100_builds": [
+      {
+        "build_job": 8614,
+        "issuance_job": 8625,
+        "issuer_binary_sha256": "ba6aca1702cad54837698efc4cbde3ab163848e4a95c8cba548863d1d20eaf56",
+        "hopper_fatbin_sha256": "aad9b511109638eb790597305b683ef7a80807b2484f8b895b08664f262494ae"
+      },
+      {
+        "build_job": 8615,
+        "issuance_job": 8626,
+        "issuer_binary_sha256": "515210bffe105c9f2635827ddfa6e21180d11f768a03fea453be2629b4d2a6fd",
+        "hopper_fatbin_sha256": "41134174ff4e3037e15b647cf5e765358c065c19a325d8b6f4fa01302a701a63"
+      }
+    ]
+  },
+  "capture": {
+    "allocation": {
+      "job": 8616,
+      "node": "h100-nvl-1-0-cc",
+      "elapsed_seconds": 332,
+      "start_utc": "2026-12-04T07:57:41",
+      "end_utc": "2026-12-04T08:03:13"
+    },
+    "process_wall_seconds": 330.94,
+    "peak_rss_kib": 2121088,
+    "checked_input_output_pairs": 433,
+    "result": {
+      "schema_version": 1,
+      "kind": "candidate_maverick_singleton_capture",
+      "input_token": 200000,
+      "token_id": 3668,
+      "experts": [
+        106,
+        85,
+        27,
+        12,
+        41,
+        84,
+        74,
+        42,
+        60,
+        89,
+        36,
+        56,
+        44,
+        56,
+        47,
+        65,
+        122,
+        5,
+        66,
+        21,
+        96,
+        48,
+        39,
+        73
+      ],
+      "logits_sha512": "a05305eecc360b204aab3cba2e749de9ad25dee6db0da9ea8fa02c3b2b02483e97210bd1fa12bc5d436c9ad4609c1a327a36c39e4d2051a175967c19fd803a21",
+      "trace_sha512": "43f1aedcd752968eb9aec7981cc2c557c7f367511fd9c4a23a69806780f0f9cde7bd9328f90ef8074df210b151c6a01acc60174b4ceb59c292eaa16fb5fa60a8"
+    }
+  },
+  "registration": {
+    "allocations": [
+      {
+        "job": 8617,
+        "node": "h100-nvl-1-0-cc",
+        "elapsed_seconds": 1315,
+        "start_utc": "2026-12-04T08:03:13",
+        "end_utc": "2026-12-04T08:25:08"
+      },
+      {
+        "job": 8618,
+        "node": "h100-nvl-1-1-cc",
+        "elapsed_seconds": 1808,
+        "start_utc": "2026-12-04T08:03:13",
+        "end_utc": "2026-12-04T08:33:21"
+      }
+    ],
+    "parallel_wall_seconds": 1808,
+    "slot_counts": [
+      188,
+      245
+    ],
+    "workers_per_gpu": 4,
+    "registration_scope": "Candidate registration overlaps the upstream bank audit. Selected raw slab identities are admitted only after the independent inventory pin. The registrar checks its GPU layer-zero Q root against a CPU reconstruction for the first 4,096 of 5,120 rows.",
+    "inventory_allocation": {
+      "job": 8622,
+      "node": "h100-nvl-1-0-cc",
+      "elapsed_seconds": 109,
+      "start_utc": "2026-12-04T09:29:47",
+      "end_utc": "2026-12-04T09:31:36"
+    },
+    "seal_allocation": {
+      "job": 8623,
+      "node": "h100-nvl-1-0-cc",
+      "elapsed_seconds": 5,
+      "start_utc": "2026-12-04T09:31:36",
+      "end_utc": "2026-12-04T09:31:41"
+    },
+    "seal_process": {
+      "process_wall_seconds": 3.5,
+      "peak_rss_kib": 8088
+    },
+    "result": {
+      "schema_version": 1,
+      "kind": "sealed_maverick_active_registry",
+      "registry_sha512": "265cc276b5fd2f3f77ac3556418f3a67813e28627834b5c898880166723305c84614071b0819c330cd2467900af12a3847cf80d7035869ef40156fc2fdb38674",
+      "inventory_sha512": "a73c43d2a6091f7ee55d318b3b8b67af4142ed55404ffb53f98b1de278018582d7a7fb93487ab213f1b41c5663fea9b1ef5ebd4ed67e70b6ecf285b3bf551558",
+      "registry_bytes": 1532133,
+      "interactive_soundness_bits": 384.71885751097096,
+      "input_token": 200000,
+      "token_id": 3668,
+      "experts": [
+        106,
+        85,
+        27,
+        12,
+        41,
+        84,
+        74,
+        42,
+        60,
+        89,
+        36,
+        56,
+        44,
+        56,
+        47,
+        65,
+        122,
+        5,
+        66,
+        21,
+        96,
+        48,
+        39,
+        73
+      ]
+    },
+    "per_slot_process_totals": {
+      "8617": {
+        "processes": 188,
+        "user_cpu_seconds": 3629.86,
+        "system_cpu_seconds": 1554.93,
+        "cpu_core_equivalents_over_slurm_wall_time": 3.943,
+        "largest_single_process_peak_rss_kib": 4598164
+      },
+      "8618": {
+        "processes": 245,
+        "user_cpu_seconds": 4641.9,
+        "system_cpu_seconds": 1924.24,
+        "cpu_core_equivalents_over_slurm_wall_time": 3.632,
+        "largest_single_process_peak_rss_kib": 2742312
+      }
+    }
+  },
+  "issuance": {
+    "allocations": [
+      {
+        "job": 8625,
+        "node": "h100-nvl-1-0-cc",
+        "elapsed_seconds": 1535,
+        "start_utc": "2026-12-04T09:36:18",
+        "end_utc": "2026-12-04T10:01:53"
+      },
+      {
+        "job": 8626,
+        "node": "h100-nvl-1-1-cc",
+        "elapsed_seconds": 1793,
+        "start_utc": "2026-12-04T09:31:41",
+        "end_utc": "2026-12-04T10:01:34"
+      }
+    ],
+    "parallel_wall_seconds": 1812,
+    "slot_counts": [
+      188,
+      245
+    ],
+    "workers_per_gpu": 4,
+    "scope": "Concurrent GPU allocations for all registered projections, including publication to the shared proof directory. Capture and registration have separate timings.",
+    "per_slot_process_totals": {
+      "8625": {
+        "processes": 188,
+        "user_cpu_seconds": 4551.69,
+        "system_cpu_seconds": 1440.63,
+        "cpu_core_equivalents_over_slurm_wall_time": 3.904,
+        "largest_single_process_peak_rss_kib": 4751416
+      },
+      "8626": {
+        "processes": 245,
+        "user_cpu_seconds": 5064.18,
+        "system_cpu_seconds": 1864.25,
+        "cpu_core_equivalents_over_slurm_wall_time": 3.864,
+        "largest_single_process_peak_rss_kib": 2894276
+      }
+    },
+    "raw_process_timings_sha256": "2d125803c92546b2e6ff06fbe825876029d8a7fd3d02db2e5a2b377cc1851b6f",
+    "board_telemetry": {
+      "8625": {
+        "interval_seconds": 5,
+        "frames": 307,
+        "source_sha256": "e4b2acf0291452449d5b28005f1367af7d115eb866c67cca40f185582675eaee",
+        "device": [
+          "NVIDIA H100 NVL"
+        ],
+        "memory_used_MiB": {
+          "observed_samples": 307,
+          "unavailable_samples": 0,
+          "sample_minimum": 0.0,
+          "sample_median": 2604.0,
+          "sample_maximum": 2966.0
+        },
+        "memory_total_MiB": {
+          "observed_samples": 307,
+          "unavailable_samples": 0,
+          "sample_minimum": 95830.0,
+          "sample_median": 95830.0,
+          "sample_maximum": 95830.0
+        },
+        "gpu_util_percent": {
+          "observed_samples": 307,
+          "unavailable_samples": 0,
+          "sample_minimum": 0.0,
+          "sample_median": 8.0,
+          "sample_maximum": 17.0
+        },
+        "power_draw_watts": {
+          "observed_samples": 307,
+          "unavailable_samples": 0,
+          "sample_minimum": 64.58,
+          "sample_median": 93.67,
+          "sample_maximum": 95.3
+        },
+        "scope": "Board-wide samples at five-second intervals. Observed maxima can miss shorter peaks. Hardware DRAM traffic and per-kernel spill counts require separate instrumentation."
+      },
+      "8626": {
+        "interval_seconds": 5,
+        "frames": 358,
+        "source_sha256": "d0821bd1cc4fd69624bbda560d456c1105cc0562b99f70ece93f6d5d1359273c",
+        "device": [
+          "NVIDIA H100 NVL"
+        ],
+        "memory_used_MiB": {
+          "observed_samples": 358,
+          "unavailable_samples": 0,
+          "sample_minimum": 145.0,
+          "sample_median": 2604.0,
+          "sample_maximum": 2932.0
+        },
+        "memory_total_MiB": {
+          "observed_samples": 358,
+          "unavailable_samples": 0,
+          "sample_minimum": 95830.0,
+          "sample_median": 95830.0,
+          "sample_maximum": 95830.0
+        },
+        "gpu_util_percent": {
+          "observed_samples": 358,
+          "unavailable_samples": 0,
+          "sample_minimum": 0.0,
+          "sample_median": 7.0,
+          "sample_maximum": 17.0
+        },
+        "power_draw_watts": {
+          "observed_samples": 358,
+          "unavailable_samples": 0,
+          "sample_minimum": 76.32,
+          "sample_median": 98.485,
+          "sample_maximum": 99.99
+        },
+        "scope": "Board-wide samples at five-second intervals. Observed maxima can miss shorter peaks. Hardware DRAM traffic and per-kernel spill counts require separate instrumentation."
+      }
+    },
+    "proof_manifest_hash_algorithm": "SHA-256 over transport files. Protocol commitments and challenges use SHA-512.",
+    "worker_concurrency_experiment": {
+      "h100_slurm_job": 8695,
+      "verifier_only_cpu_slurm_job": 8698,
+      "accelerator": "One NVIDIA H100 NVL",
+      "host_cpu_count": 16,
+      "registry_sha512": "265cc276b5fd2f3f77ac3556418f3a67813e28627834b5c898880166723305c84614071b0819c330cd2467900af12a3847cf80d7035869ef40156fc2fdb38674",
+      "source_commit": "e03e7eded180cbb0df8db1da979d9f30995baad4",
+      "distinct_projection_roles": 16,
+      "projection_slots": [
+        41,
+        40,
+        42,
+        78,
+        33,
+        31,
+        30,
+        34,
+        32,
+        35,
+        25,
+        28,
+        54,
+        27,
+        26,
+        29
+      ],
+      "trials_in_order": [
+        {
+          "trial": 0,
+          "workers": 4,
+          "seconds": 134.49918888392858,
+          "tiles": 35,
+          "bytes": 307931811
+        },
+        {
+          "trial": 1,
+          "workers": 8,
+          "seconds": 82.07514383201487,
+          "tiles": 35,
+          "bytes": 308031715
+        },
+        {
+          "trial": 2,
+          "workers": 8,
+          "seconds": 83.9757720970083,
+          "tiles": 35,
+          "bytes": 308107043
+        },
+        {
+          "trial": 3,
+          "workers": 4,
+          "seconds": 141.73706831387244,
+          "tiles": 35,
+          "bytes": 308185763
+        }
+      ],
+      "speedup_by_mean_trial_wall_time": 1.6636,
+      "verified_fresh_receipts": 140,
+      "verified_projection_outputs_per_trial": 16,
+      "scope": "Four or eight concurrent proof issuer processes on the same host CPU set and GPU. Every trial reissued all 35 receipts for the same 16 active model roles. A separate verifier-only process checked each receipt against its registered context and matched the full outputs to the independent numerical oracle. The full-model issuance timings above used four workers per GPU.",
+      "raw_sample_sha256": "8919b2585a4ae469755a55ce0e31f3bd2af972a70f9dccfc52c524a630c35e39",
+      "cpu_verification_log_sha256": "754054c20f084c5b18406e87e6dbcfd33e6e841c6ba875a3a5320ce197f8567f",
+      "experiment_script_sha256": "28fd2ecde1fb2215dd06f6a4eebaad718616b00c3d1877fe4800a58fb76beef0",
+      "cpu_verifier_source_sha256": "6bbcf7cfd8709d785ae856e2edb7cf8952624ee9037ed472029c506025a29fad",
+      "four_worker_mean_seconds": 138.1181285989005,
+      "eight_worker_mean_seconds": 83.02545796451159,
+      "raw_archive_sha256": "dd51869f3c42b949368f8f61c3db15d0ba6666cdd1c5a59e2523f8d7af8cc857",
+      "experiment_summary_sha256": "d9407e9b2ac836abef7ce95bf627c6887378ad82977e1ce2149759a56af7dee9",
+      "summary_filename": "throughput-summary.json",
+      "raw_archive_filename": "throughput-raw.tar.gz"
+    }
+  },
+  "public_package": {
+    "files": 916,
+    "receipts": 914,
+    "receipt_bytes": 7861662994,
+    "bytes": 7863206587,
+    "registry_bytes": 1532133,
+    "embedding_bytes": 11460,
+    "smallest_receipt_bytes": 3693633,
+    "largest_receipt_bytes": 10409857,
+    "manifest_sha256": "026e6682442d6a89344a191942eb30db0f29ac2b15aee67f8bc8ca8aaf666fe1"
+  },
+  "verification": {
+    "result": {
+      "schema_version": 1,
+      "kind": "verified_public_maverick_bf16_singleton",
+      "moe_mode": "MoeActiveTouch",
+      "registry_sha512": "265cc276b5fd2f3f77ac3556418f3a67813e28627834b5c898880166723305c84614071b0819c330cd2467900af12a3847cf80d7035869ef40156fc2fdb38674",
+      "inventory_sha512": "a73c43d2a6091f7ee55d318b3b8b67af4142ed55404ffb53f98b1de278018582d7a7fb93487ab213f1b41c5663fea9b1ef5ebd4ed67e70b6ecf285b3bf551558",
+      "input_token": 200000,
+      "token_id": 3668,
+      "blocks": 48,
+      "projections": 433,
+      "tiles": 914,
+      "receipt_bytes": 7861662994,
+      "experts": [
+        106,
+        85,
+        27,
+        12,
+        41,
+        84,
+        74,
+        42,
+        60,
+        89,
+        36,
+        56,
+        44,
+        56,
+        47,
+        65,
+        122,
+        5,
+        66,
+        21,
+        96,
+        48,
+        39,
+        73
+      ],
+      "logits": 202048,
+      "logits_sha512": "a05305eecc360b204aab3cba2e749de9ad25dee6db0da9ea8fa02c3b2b02483e97210bd1fa12bc5d436c9ad4609c1a327a36c39e4d2051a175967c19fd803a21",
+      "trace_sha512": "43f1aedcd752968eb9aec7981cc2c557c7f367511fd9c4a23a69806780f0f9cde7bd9328f90ef8074df210b151c6a01acc60174b4ceb59c292eaa16fb5fa60a8",
+      "interactive_soundness_bits": 384.71885751097096,
+      "verified": true
+    },
+    "linux": {
+      "allocation": {
+        "job": 8629,
+        "node": "rtx-cc-1",
+        "elapsed_seconds": 1832,
+        "start_utc": "2026-12-04T10:01:54",
+        "end_utc": "2026-12-04T10:32:26"
+      },
+      "process_wall_seconds": 562.01,
+      "peak_rss_kib": 48616,
+      "scope": "Positive checkpoint-free verifier with no GPU allocation. The job also copied the package and ran the negative controls.",
+      "result_sha256": "be2ca7021c943be6e77505cd14d3d5bb082cea1cbcd09d24a52699c09e336e9c",
+      "hardware": {
+        "architecture": "x86_64",
+        "model_name": "06/cf",
+        "available_instruction_sets": [
+          "avx",
+          "avx2",
+          "avx512f",
+          "avx512vl",
+          "sha_ni"
+        ],
+        "lscpu_sha256": "43a5f371381d943051ab39cb8bbd5b8fad7e762c9899c26ce2bb8f1ed520c3f9",
+        "process_allowed_cpus": 6,
+        "features": "verifier-only,simd-sha512"
+      },
+      "verifier_binary_sha256": "58cf66fbd907a5a971a21ba22ee25595dc7683936459c977b587350b7533ffad"
+    },
+    "macos": {
+      "source_commit": "a3c067e5223eacb8e72fda26455e61b80db0cf57",
+      "source_archive_sha256": "4b4c32b051553d44febdd4506d636ad3db4330a835f80587c9f5ad8b47db4150",
+      "verifier_binary_sha256": "a29b3b973987cfde04c7aa8152915dc8524c42cf2729634bc7243d8a8aaea6ac",
+      "process_wall_seconds": 591.17,
+      "maximum_resident_bytes": 822296576,
+      "result_sha256": "be2ca7021c943be6e77505cd14d3d5bb082cea1cbcd09d24a52699c09e336e9c",
+      "hardware": "Apple M4 Max, arm64, SHA-512 Crypto Extensions"
+    },
+    "negative_controls": {
+      "changed-receipt": "Error: OboroError(\"OBR-PCS-005\")",
+      "input": "Error: OboroError(\"OBR-VRFY-011\")",
+      "inventory": "Error: OboroError(\"OBR-VRFY-011\")",
+      "missing-head": "Error: OboroError(\"OBR-PRVR-005\")",
+      "output": "Error: OboroError(\"OBR-VRFY-011\")",
+      "registry": "Error: OboroError(\"OBR-VRFY-011\")",
+      "swapped-experts": "Error: OboroError(\"OBR-WIRE-009\")"
+    },
+    "altered_receipt_locations": {
+      "missing_head": "432-200704.obpr",
+      "changed_receipt": "000-000000.obpr",
+      "swapped": [
+        {
+          "file": "012-000000.obpr",
+          "slot": 12,
+          "expert": 106,
+          "source": "language_model.model.layers.1.feed_forward.experts.gate_up_proj",
+          "rows": 8192,
+          "k": 5120,
+          "matrix": "Gate",
+          "weight_digits": 6,
+          "activation_digits": 5
+        },
+        {
+          "file": "030-000000.obpr",
+          "slot": 30,
+          "expert": 85,
+          "source": "language_model.model.layers.3.feed_forward.experts.gate_up_proj",
+          "rows": 8192,
+          "k": 5120,
+          "matrix": "Gate",
+          "weight_digits": 6,
+          "activation_digits": 5
+        }
+      ]
+    },
+    "independent_structure": {
+      "report_sha256": "06ff7acdf81007318fc90c9315fcf2fc535876289946e899cc74ab38ae606110",
+      "embedding_path_verified": true,
+      "raw_and_logical_role_digests_checked": 433,
+      "complete_operator_output_vectors_compared": 433,
+      "request_and_anchor_context_tags_checked": 914,
+      "distinct_source_ids": 3656
+    }
+  },
+  "protocol": {
+    "interactive_soundness_bits": 384.71885751097096,
+    "policy": "Unconditional Circle Policy 3 at e < D/3, charging every actual tile and every recursive fold.",
+    "required_interactive_bits": 360,
+    "hash": "SHA-512",
+    "trusted_preprocessing": "The registrar authenticates the upstream bytes and their conversion to the active logical matrix order, salted codeword roots and padded embedding tree. The verifier obtains the raw inventory and registry digests through an independent channel.",
+    "clear_route": "All 6,144 raw expert slice digests are retained in the inventory. PCS receipts follow the 24 publicly selected experts.",
+    "separate_obligations": [
+      "Confidential MoePrivateZk and TV = 0",
+      "Multi-session Fiat–Shamir PQ-QROM security",
+      "Autoregressive prompts with existing KV state"
+    ],
+    "digits_and_field": "Native BF16 source words expanded in signed radix 128. OBPR authenticates the integer digit relation in Ext16M31 (ExactCqis16M31Td, 0x02) with zero public digit subproof regime flags.",
+    "transport": "OBMR v1 with the MoeActiveTouch mode and independently authorized physical OBMI v1. The transfer contains one separate OBPR v1 for each deterministic tile."
+  }
+}

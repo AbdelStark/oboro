@@ -99,6 +99,19 @@ The frozen 220,694-byte public matrix proof passed all 872 transcript draws on b
 
 ¹ Sum of transcript/sumcheck and authenticated column-check time for each sample. The public matrix relation has no full-model BDT-GKR phase. The wide segment occupies 83,653,882 bytes on the wire and uses an explicit standalone cap. Model-tier S2/S3 qualification requires accepted full-model proofs. The scalar, accelerated and parallel records share identical fixture and segment hashes. The measured source tree is `806ffc7c2598713350fd85502a6fd87cd888d9a5`, also present at commit `ba32ddeface5a26ef8daa61cb612d2a64484f7d2`. [Arm samples and metadata](../measurements/verifier-cpu-apple-m4-max.json) · [x86 samples and metadata](../measurements/verifier-cpu-lucid-x86-64.json) · [Reproduction script](../../crates/oboro-verifier/examples/measure_cpu/record.py)
 
+### 4.2 Measured public BF16 inference
+
+These `EvidenceClass::MeasuredHardware` runs start with an empty KV cache and use an independently trusted model registry. Issuance measures the H100 jobs after model registration and numerical capture. Each CPU timing covers a successful verification of the full transferred package using a verifier-only build, without checkpoint access or a GPU allocation. The two H100 NVLs used for each singleton were on separate hosts.
+
+| Model and public request | H100 issuance (s) | Public package (bytes) | Receipts | Lucid CPU (s) | Apple M4 Max (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Llama 3.1 8B, BOS](../measurements/llama31-8b-public-singleton-proof.json) | 640 | 2,883,716,809 | 336 | 215.16 | 203.28 |
+| [Llama 4 Maverick, BOS](../measurements/maverick-public-singleton-proof.json) | 1,812 | 7,863,206,587 | 914 | 562.01 | 591.17 |
+
+On a separate Maverick sample of 16 projection roles and 35 fresh receipts, four concurrent issuer processes on one H100 averaged 138.12 s. Eight averaged 83.03 s on the same GPU and 16 vCPUs. A separate CPU verified all 140 receipts from the four trials. The full Maverick proof in the table used four issuer processes per GPU.
+
+The public BF16 packages disclose activations and signed-digit contractions. The S2/S3 proof-size and CPU-latency targets apply to the production wire profile. Its confidential proof and multi-session World B security gates remain open.
+
 ## 5. GPU prover throughput and kernel rooflines
 
 All figures below are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }` until promoted via [§6](#6-profiling-harness-contract-and-derivedroofline-to-measuredhardware-promotion-gate):

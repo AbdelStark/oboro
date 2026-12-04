@@ -126,6 +126,10 @@ pub(super) fn expert(e: &Entry, id: u8, matrix: ExpertMatrix) -> Result<Maverick
 }
 
 impl MaverickRange {
+    pub(in crate::certify) fn shard_bytes(&self) -> u64 {
+        self.shard_len
+    }
+
     /// Read exactly the cached contiguous physical range, with no shard header.
     /// The digest covers all raw little-endian bytes of that range, including
     /// both gate/up halves when selecting either one. The returned words use

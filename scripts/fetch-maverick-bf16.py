@@ -359,16 +359,99 @@ def selected(directory, layer, expert, banks, require_audit):
         )
 
 
+def seal_inventory(directory, catalog, banks, trusted_banks):
+    """Issue a raw model pin from the complete upstream source audit."""
+    verified = bytearray()
+    for layer in range(1, 48, 2):
+        for kind in ("gate_up", "down"):
+            shard = banks[layer, kind][0]
+            with bank_digest_path(directory, shard).open("rb") as f:
+                tape = f.read(8193)
+            if len(tape) != 8192:
+                raise ValueError(f"incomplete upstream audit for {shard}")
+            verified.extend(tape)
+    if hashlib.sha512(verified).hexdigest() != trusted_banks:
+        raise ValueError(
+            "expert digests differ from the independently pinned bank audits"
+        )
+
+    ordinary = {}
+    bank_shards = {shard for shard, _, _ in banks.values()}
+    manifest = inventory()
+    for shard, (start, tensors) in catalog.items():
+        if shard in bank_shards:
+            continue
+        path = directory / "common" / shard
+        # Hash the same bytes from which we extract each tensor digest. The
+        # complete file (including excluded vision payloads) must match upstream.
+        parent = hashlib.sha256()
+        with path.open("rb") as f:
+            prefix = f.read(start)
+            if len(prefix) != start:
+                raise ValueError("short ordinary tensor header")
+            parent.update(prefix)
+            position = 0
+            for name, tensor in sorted(
+                tensors.items(), key=lambda t: t[1]["data_offsets"]
+            ):
+                lo, hi = tensor["data_offsets"]
+                if lo != position or hi <= lo:
+                    raise ValueError("unexpected physical tensor extent")
+                text = name.startswith("language_model.")
+                h = hashlib.sha512() if text else None
+                while position < hi:
+                    data = f.read(min(BLOCK, hi - position))
+                    if not data:
+                        raise ValueError("short ordinary tensor payload")
+                    parent.update(data)
+                    if text:
+                        h.update(data)
+                    position += len(data)
+                if text:
+                    if name in ordinary:
+                        raise ValueError("duplicate ordinary text tensor")
+                    ordinary[name] = h.digest()
+            if f.read(1) or position + start != manifest[shard][0]:
+                raise ValueError("incorrect ordinary file extent")
+        if parent.hexdigest() != manifest[shard][1]:
+            raise ValueError(f"whole ordinary file differs from upstream for {shard}")
+    if len(ordinary) != 459:
+        raise ValueError("incomplete ordinary text inventory")
+    raw = b"OBMI\x01\0\0\0" + b"".join(ordinary[n] for n in sorted(ordinary)) + verified
+    if len(raw) != 422600:
+        raise ValueError("incorrect full inventory extent")
+    with publish(directory / "inventory.bin") as out:
+        out.write(raw)
+    print(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "kind": "audited_maverick_bf16_inventory",
+                "sha512": hashlib.sha512(raw).hexdigest(),
+                "bank_audit_sha512": trusted_banks,
+                "bytes": len(raw),
+                "ordinary_text_tensors": len(ordinary),
+                "routed_expert_slices": 6144,
+            }
+        )
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    for name in ("catalog", "common", "verify-common", "audit", "expert"):
+    for name in ("catalog", "common", "verify-common", "audit", "expert", "inventory"):
         cmd = commands.add_parser(name)
         cmd.add_argument("directory", type=Path)
         if name in ("common", "verify-common", "audit"):
             cmd.add_argument("--workers", type=int, choices=range(1, 9), default=2)
         if name == "audit":
             cmd.add_argument("--shard", type=int, choices=range(1, 56), action="append")
+        if name == "inventory":
+            cmd.add_argument(
+                "trusted_banks",
+                help="Independent SHA-512 of the 48 tapes in layer order, gate_up then down.",
+            )
         if name == "expert":
             cmd.add_argument("layer", type=int)
             cmd.add_argument("expert", type=int)
@@ -385,6 +468,8 @@ def main():
         common(
             directory, catalog, args.workers, check_only=args.action == "verify-common"
         )
+    elif args.action == "inventory":
+        seal_inventory(directory, catalog, banks, args.trusted_banks)
     elif args.action == "audit":
         chosen = set(args.shard or [int(v[0][6:11]) for v in banks.values()])
         work = [v for v in banks.values() if int(v[0][6:11]) in chosen]

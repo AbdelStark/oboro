@@ -14,6 +14,7 @@ use crate::{OboroError, PcsError, VerifyError};
 pub use layout::*;
 use oboro_core::{Sha512, WireLimits, M31};
 use oboro_pcs::{MerkleAuthPath512, SaltedMerkleTree512};
+pub(crate) use registry::charge_registered_tiles;
 pub use registry::{ModelRegistry, MAX_REGISTRY_BYTES};
 
 fn invalid(reason: &'static str) -> OboroError {

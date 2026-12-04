@@ -48,3 +48,7 @@ required-features = ["cuda"]
 [[example]]
 name = "run_maverick_singleton"
 required-features = ["cuda"]
+
+[[example]]
+name = "prove_maverick_singleton"
+required-features = ["cuda"]

@@ -1469,3 +1469,58 @@ fn nc_public_singleton_rejects_source_swaps_and_incomplete_vocabulary() {
         }))
     ));
 }
+
+#[test]
+fn nc_maverick_expert_substitution_rejected_against_independent_raw_inventory() {
+    use oboro::core::sha512;
+    use oboro::ir::native_fp::Bf16DigitGrid;
+    use oboro::public_bf16_maverick::{FfnMatrix::Gate, ProjectionRole::Routed};
+    use oboro::public_bf16_maverick_model::{
+        projection_role, projection_slot, tile_templates, MaverickActiveRegistry,
+        MaverickRawInventory, RegisteredProjection, INVENTORY_BYTES, NORM_COUNT, PROJECTION_COUNT,
+    };
+    use oboro::{OboroError, VerifyError};
+    let route = [3; 24];
+    let row = vec![0x3f80u16; 5120];
+    let raw = sha512(&row.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<_>>());
+    let mut inventory = b"OBMI\x01\0\0\0".to_vec();
+    for _ in 0..459 {
+        inventory.extend(raw);
+    }
+    let banks = inventory.len();
+    inventory.resize(INVENTORY_BYTES, 0);
+    // Experts 3 and 4 have identical dimensions but distinct physical bytes.
+    inventory[banks + 64 * 3..banks + 64 * 4].fill(3);
+    inventory[banks + 64 * 4..banks + 64 * 5].fill(4);
+    let pin = sha512(&inventory);
+    let ledger = MaverickRawInventory::decode(&inventory, pin).unwrap();
+    let grid = Bf16DigitGrid::from_words(&[0x3f80]).unwrap();
+    let mut sources: Vec<_> = (0..PROJECTION_COUNT)
+        .map(|i| {
+            let role = projection_role(i, &route).unwrap();
+            RegisteredProjection {
+                physical_sha512: ledger.projection(role).unwrap(),
+                tiles: tile_templates(role, grid, raw).unwrap(),
+            }
+        })
+        .collect();
+    let norms = vec![row; NORM_COUNT];
+    MaverickActiveRegistry::seal(
+        &inventory,
+        pin,
+        route,
+        raw,
+        [0; 64],
+        norms.clone(),
+        sources.clone(),
+    )
+    .unwrap();
+    sources[projection_slot(Routed(1, 3, Gate)).unwrap()].physical_sha512 =
+        ledger.projection(Routed(1, 4, Gate)).unwrap();
+    assert!(matches!(
+        MaverickActiveRegistry::seal(&inventory, pin, route, raw, [0; 64], norms, sources),
+        Err(OboroError::Verify(VerifyError::InvalidPolicy {
+            reason: "Maverick projection differs from physical source inventory"
+        }))
+    ));
+}

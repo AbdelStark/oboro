@@ -84,31 +84,8 @@ impl ModelRegistry {
                 .ok_or_else(|| invalid("missing model projection"))?;
             let templates =
                 tile_templates(projection_role(slot)?, first.weight_grid, first.raw_sha512)?;
-            if tiles.len() != templates.len() {
-                return Err(invalid("incorrect model tile count"));
-            }
             inventory.update(&first.raw_sha512);
-            for (tile, template) in tiles.iter().zip(templates) {
-                if tile.raw_sha512 != template.raw_sha512
-                    || tile.weight_grid != template.weight_grid
-                    || tile.rows != template.rows
-                    || tile.k != template.k
-                    || tile.low_output_bits != template.low_output_bits
-                    || tile.levels != template.levels
-                    || tile.source_ids != template.source_ids
-                {
-                    return Err(invalid(
-                        "projection tile differs from canonical role or geometry",
-                    ));
-                }
-                // A finite BF16 activation occupies at most 38 radix-128 digits.
-                // Charge every tile's enclosing relation, sampled columns,
-                // folds, and interlevel reductions even for adaptive graph inputs.
-                let degree =
-                    tile.rows.next_power_of_two().ilog2() + tile.weight_grid.len() as u32 - 1 + 37;
-                let bound = composed_recursive_error::<Ext16M31>(&tile.levels, degree)?;
-                interactive_error = round_error_up(interactive_error + bound);
-            }
+            charge_registered_tiles(&mut interactive_error, tiles, &templates)?;
         }
         if inventory.finalize() != *expected_inventory {
             return Err(invalid(
@@ -220,6 +197,41 @@ impl ModelRegistry {
         r.ensure_empty(None)?;
         Self::admit(embedding_raw, embedding_root, norms, projections, inventory)
     }
+}
+
+/// Check every tile against its intended role and accumulate the interactive
+/// error for the complete contraction and all recursive openings.
+pub(crate) fn charge_registered_tiles(
+    interactive_error: &mut f64,
+    tiles: &[Bf16ProjectionAnchor],
+    templates: &[Bf16ProjectionAnchor],
+) -> Result<(), OboroError> {
+    if tiles.len() != templates.len() {
+        return Err(invalid("incorrect model tile count"));
+    }
+
+    for (tile, template) in tiles.iter().zip(templates) {
+        if tile.raw_sha512 != template.raw_sha512
+            || tile.weight_grid != template.weight_grid
+            || tile.rows != template.rows
+            || tile.k != template.k
+            || tile.low_output_bits != template.low_output_bits
+            || tile.levels != template.levels
+            || tile.source_ids != template.source_ids
+        {
+            return Err(invalid(
+                "projection tile differs from canonical role or geometry",
+            ));
+        }
+        // A finite BF16 activation occupies at most 38 radix-128 digits.
+        // Charge every tile's enclosing relation, sampled columns,
+        // folds, and interlevel reductions even for adaptive graph inputs.
+        let degree = tile.rows.next_power_of_two().ilog2() + tile.weight_grid.len() as u32 - 1 + 37;
+        let bound = composed_recursive_error::<Ext16M31>(&tile.levels, degree)?;
+        *interactive_error = round_error_up(*interactive_error + bound);
+    }
+
+    Ok(())
 }
 
 #[cfg(test)]

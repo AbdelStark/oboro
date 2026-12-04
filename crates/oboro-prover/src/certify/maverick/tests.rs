@@ -211,3 +211,43 @@ fn rejects_excessive_or_partial_detached_header_before_parsing() {
         ))
     ));
 }
+
+#[test]
+fn full_embedding_registration_selects_the_authorized_physical_range() {
+    use oboro_core::secret::{EntropyError, EntropySource};
+    use oboro_cuda::CpuReferenceGpuBackend;
+
+    struct TestSalts;
+    impl EntropySource for TestSalts {
+        fn fill_bytes(&mut self, out: &mut [u8]) -> Result<(), EntropyError> {
+            for (i, block) in out.chunks_mut(64).enumerate() {
+                block.fill(i as u8);
+            }
+            Ok(())
+        }
+    }
+
+    let dir = TestDir::new();
+    let mut emb = entry("language_model.model.embed_tokens.weight", &[3, 2]);
+    let offset = emb.data_start + emb.tensor.start;
+    emb.shard_len += 3;
+    let raw: Vec<u8> = [0x3f80u16, 0x4000, 0x4040, 0x4080, 0x40a0, 0x40c0]
+        .into_iter()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let mut full = vec![0x42; offset as usize];
+    full.extend(&raw);
+    full.extend([13, 14, 15]);
+    let file = dir.0.join("model-00003-of-00055.safetensors");
+    fs::write(&file, &full).unwrap();
+    let c = MaverickBf16Catalog { entries: vec![emb] };
+    let get =
+        || c.register_public_embedding_row(&dir.0, 9, 2, &CpuReferenceGpuBackend, &mut TestSalts);
+    let registered = get().unwrap();
+    assert_eq!(registered.raw_sha512, sha512(&raw));
+    assert_eq!(registered.words, [0x40a0, 0x40c0]);
+    assert_eq!(registered.path.leaf_index, 2);
+    assert_eq!(registered.path.siblings.len(), 2);
+    fs::write(&file, &full[..full.len() - 1]).unwrap();
+    assert!(get().is_err());
+}
