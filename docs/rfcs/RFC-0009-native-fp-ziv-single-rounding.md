@@ -272,6 +272,8 @@ A standalone CPU verifier can replay a public BF16 receipt using the trusted reg
 
 Both public component envelopes begin with a four-byte magic (`OBPA` for the registration entry, `OBPR` for the receipt), version 1, three zero reserved bytes and a little-endian 64-bit payload length. The receipt carries the returned BF16 words and signed integer contractions in the registered order. For each recursive step the parser consumes the successor root, derives the predecessor positions, authenticates the canonical Q44 segment and consumes the sumcheck round polynomials. It binds the terminal coefficients before deriving the terminal positions. The verifier obtains counts from the expected geometry and rejects excess bytes, over-budget data and noncanonical field encodings.
 
+The [joint public BF16 opening amendment](RFC-0009-public-bf16-joint-opening.md) specifies OBPR version 2 for a common registered weight tile across ordered positions. It defines the exact per-position rounding relation, transcript, wire limits and aggregate interactive error for the layer-zero block pilot.
+
 A producer with the pinned checkpoint can issue a receipt for the published projection fixture. Pass a new directory for the two output files. The registrar reports the SHA-512 digest of its canonical trusted entry. Supply that digest independently when replaying on another machine.
 
 ```sh
