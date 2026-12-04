@@ -1,4 +1,4 @@
-//! Two-level public opening with a predecessor-generator partial sumcheck.
+//! Recursive public Circle openings with predecessor-generator partial sumchecks.
 //! The caller fixes the first root before deriving its row challenges, and
 //! obtains the expected running claim independently of the opening. The
 //! successor matrix reshapes the folded coefficients in row-major order.
@@ -42,8 +42,110 @@ fn invalid(reason: &'static str) -> VerifyError {
     VerifyError::MalformedPayload { reason }
 }
 
-impl<F: ExtensionField> PublicInterlevelClaim<'_, F> {
-    fn geometry(&self, tr: &Transcript512) -> Result<[Q44SegmentGeometry; 2], VerifyError> {
+/// Physical representation of a cell in the initial committed matrix.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SourceKind {
+    M31,
+    Extension,
+}
+
+/// Verifier-owned schedule, source identity and opening claim. Successors
+/// always hold extension-valued cells in canonical row/limb order.
+pub struct PublicRecursiveClaim<'a, F> {
+    pub levels: &'a [LigeritoLevelSpec],
+    pub source_ids: &'a [u32],
+    pub source_kind: SourceKind,
+    pub root: [u8; 64],
+    pub row_weights: &'a [F],
+    pub running_weights: &'a [F],
+    pub value: F,
+}
+
+#[derive(Clone, Debug)]
+pub struct PublicReduction<F> {
+    pub successor_root: [u8; 64],
+    pub predecessor_opening: Q44OpeningBundle,
+    pub rounds: Vec<[F; 3]>,
+}
+
+#[derive(Clone, Debug)]
+pub struct PublicRecursiveProof<F> {
+    pub reductions: Vec<PublicReduction<F>>,
+    pub terminal: Vec<F>,
+    pub terminal_opening: Q44OpeningBundle,
+}
+
+use std::borrow::Cow;
+
+struct RunningClaim<'a, F: ExtensionField> {
+    root: [u8; 64],
+    rows: Cow<'a, [F]>,
+    weights: Cow<'a, [F]>,
+    value: F,
+}
+
+impl<F: ExtensionField> RunningClaim<'_, F> {
+    fn terminal(&self, level: &LigeritoLevelSpec, source_id: u32) -> TerminalClaim<'_, F> {
+        TerminalClaim {
+            level: level.clone(),
+            source_id,
+            root: self.root,
+            row_weights: &self.rows,
+            running_weights: &self.weights,
+            value: self.value,
+        }
+    }
+
+    fn symbols(&self, kind: SourceKind, opening: &Q44OpeningBundle) -> Result<Vec<F>, VerifyError> {
+        opening
+            .opened_columns
+            .iter()
+            .map(|column| {
+                let symbol = match kind {
+                    SourceKind::M31 if column.len() == self.rows.len() => Some(
+                        self.rows
+                            .iter()
+                            .zip(column)
+                            .fold(F::ZERO, |s, (&w, &v)| s + w.scale_m31(v)),
+                    ),
+                    SourceKind::M31 => None,
+                    SourceKind::Extension => fold_column(column, &self.rows),
+                };
+                symbol.ok_or_else(|| invalid("invalid predecessor column width"))
+            })
+            .collect()
+    }
+}
+
+// Both parties replay the same transcript. Only the prover holds the full
+// coefficient table and produces the messages that the verifier consumes.
+enum RoundMessages<'a, F> {
+    Prove {
+        data: &'a mut Vec<F>,
+        rounds: &'a mut Vec<[F; 3]>,
+    },
+    Verify(&'a [[F; 3]]),
+}
+
+impl<F: ExtensionField> PublicRecursiveClaim<'_, F> {
+    fn source_kind_at(&self, i: usize) -> SourceKind {
+        if i == 0 {
+            self.source_kind
+        } else {
+            SourceKind::Extension
+        }
+    }
+
+    fn initial(&self) -> RunningClaim<'_, F> {
+        RunningClaim {
+            root: self.root,
+            rows: Cow::Borrowed(self.row_weights),
+            weights: Cow::Borrowed(self.running_weights),
+            value: self.value,
+        }
+    }
+
+    fn geometry(&self, tr: &Transcript512) -> Result<Vec<Q44SegmentGeometry>, VerifyError> {
         tr.require_field::<F>()?;
         if tr
             .regime_flags()
@@ -51,32 +153,22 @@ impl<F: ExtensionField> PublicInterlevelClaim<'_, F> {
         {
             return Err(VerifyError::ConfidentialProfileUnavailable);
         }
-        let [a, b] = &self.levels;
+        if !(2..=9).contains(&self.levels.len()) || self.source_ids.len() != self.levels.len() {
+            return Err(invalid("invalid number of recursive levels or source IDs"));
+        }
         let schedule = RecursivePcsSchedule {
             regime: PcsSoundnessRegime::UnconditionalPolicy3Udr,
             target_bits: 360,
             levels: self.levels.to_vec(),
         };
         let level_errors = schedule.soundness_error::<F>()?;
-        // One independent linear batch and one degree-two test per successor row bit.
-        let reduction = crate::udr::field_error::<F>(f64::from(1 + 2 * b.log_rows));
+        let charges: u32 = self.levels[1..]
+            .iter()
+            .map(|level| 1 + 2 * level.log_rows)
+            .sum();
+        let reduction = crate::udr::field_error::<F>(f64::from(charges));
         require_policy3_security(round_error_up(level_errors + reduction))?;
-        let limits = WireLimits::default();
-        let geometry = |level: &LigeritoLevelSpec, source_id| {
-            let rows = (1usize << level.log_rows)
-                .checked_mul(F::DEGREE)
-                .filter(|&n| n <= limits.max_active_rows as usize)
-                .ok_or_else(|| invalid("too many extension row limbs"))?;
-            if level.q_queries > MAX_OPENINGS {
-                return Err(invalid("too many PCS queries"));
-            }
-            Ok(Q44SegmentGeometry {
-                source_id,
-                active_rows: rows as u32,
-                tree_depth: (level.log_cols + level.blowup_bits) as u8,
-                cap_depth: level.cap_depth as u8,
-            })
-        };
+        let a = &self.levels[0];
         if self.running_weights.len() != 1usize << a.log_cols
             || self.row_weights.len() != 1usize << a.log_rows
         {
@@ -84,20 +176,51 @@ impl<F: ExtensionField> PublicInterlevelClaim<'_, F> {
                 "expected weights do not match predecessor dimensions",
             ));
         }
-        Ok([
-            geometry(a, self.source_ids[0])?,
-            geometry(b, self.source_ids[1])?,
-        ])
+        let limits = WireLimits::default();
+        self.levels
+            .iter()
+            .enumerate()
+            .map(|(i, level)| {
+                let limbs = match self.source_kind_at(i) {
+                    SourceKind::M31 => 1,
+                    SourceKind::Extension => F::DEGREE,
+                };
+                let rows = (1usize << level.log_rows)
+                    .checked_mul(limbs)
+                    .filter(|&n| n <= limits.max_active_rows as usize)
+                    .ok_or_else(|| invalid("too many physical rows"))?;
+                if level.q_queries > MAX_OPENINGS {
+                    return Err(invalid("too many PCS queries"));
+                }
+                Ok(Q44SegmentGeometry {
+                    source_id: self.source_ids[i],
+                    active_rows: rows as u32,
+                    tree_depth: (level.log_cols + level.blowup_bits) as u8,
+                    cap_depth: level.cap_depth as u8,
+                })
+            })
+            .collect()
     }
 
     fn predecessor_queries(
         &self,
         tr: &mut Transcript512,
+        i: usize,
+        state: &RunningClaim<'_, F>,
         successor_root: &[u8; 64],
         geom: Q44SegmentGeometry,
     ) -> Result<Vec<usize>, VerifyError> {
         let mut h = Sha512::new();
-        h.update(b"OBORO-PUBLIC-INTERLEVEL-V1");
+        if self.source_kind == SourceKind::Extension && self.levels.len() == 2 {
+            h.update(b"OBORO-PUBLIC-INTERLEVEL-V1");
+        } else {
+            h.update(b"OBORO-PUBLIC-RECURSIVE-V1");
+            let kind = match self.source_kind {
+                SourceKind::M31 => 0,
+                SourceKind::Extension => 1,
+            };
+            h.update(&[kind, self.levels.len() as u8, i as u8]);
+        }
         h.update(&[F::DEGREE as u8]);
         for (l, id) in self.levels.iter().zip(self.source_ids) {
             h.update(&id.to_le_bytes());
@@ -110,58 +233,280 @@ impl<F: ExtensionField> PublicInterlevelClaim<'_, F> {
             ]);
             h.update(&(l.q_queries as u32).to_le_bytes());
         }
-        h.update(&self.root);
+        h.update(&state.root);
         h.update(successor_root);
         let mut bytes = Vec::with_capacity(F::WIRE_BYTES);
-        for &v in self
-            .row_weights
+        for &v in state
+            .rows
             .iter()
-            .chain(self.running_weights)
-            .chain([&self.value])
+            .chain(state.weights.iter())
+            .chain([&state.value])
         {
             bytes.clear();
             v.write_le_bytes(&mut bytes);
             h.update(&bytes);
         }
-        tr.absorb_pcs_level_root(0, b"interlevel-successor", &h.finalize())?;
+        let level = self.levels[i].level;
+        tr.absorb_pcs_level_root(level, b"interlevel-successor", &h.finalize())?;
         Ok(tr.squeeze_query_indices(
-            0,
+            level,
             b"predecessor-symbols",
             1usize << geom.tree_depth,
-            self.levels[0].q_queries,
+            self.levels[i].q_queries,
         )?)
     }
 
-    fn symbols(&self, opening: &Q44OpeningBundle) -> Result<Vec<F>, VerifyError> {
-        opening
-            .opened_columns
+    fn reduce(
+        &self,
+        tr: &mut Transcript512,
+        i: usize,
+        state: &mut RunningClaim<'_, F>,
+        indices: &[usize],
+        symbols: &[F],
+        mut messages: RoundMessages<'_, F>,
+    ) -> Result<(), VerifyError> {
+        let pred = &self.levels[i];
+        let succ = &self.levels[i + 1];
+        let width = 1 << succ.log_cols;
+        let depth = pred.log_cols + pred.blowup_bits;
+        let (mut transcript, betas) =
+            tr.begin_pcs_interlevel(pred.level, symbols, succ.log_rows)?;
+        let mut running = symbols
             .iter()
-            .map(|column| {
-                fold_column(column, self.row_weights)
-                    .ok_or_else(|| invalid("invalid predecessor tower limbs"))
-            })
-            .collect()
+            .zip(&betas)
+            .fold(state.value, |s, (&v, &k)| s + v * k);
+        let mut weights = match messages {
+            RoundMessages::Prove { .. } => {
+                algebra::batched_weights(depth, &state.weights, indices, &betas)?
+            }
+            RoundMessages::Verify(_) => Vec::new(),
+        };
+        let mut point = Vec::with_capacity(succ.log_rows as usize);
+        for j in 0..succ.log_rows as usize {
+            let poly = match &mut messages {
+                RoundMessages::Prove { data, .. } => algebra::row_round(data, &weights, width),
+                RoundMessages::Verify(rounds) => rounds[j],
+            };
+            if poly[0] + poly[1] != running {
+                return Err(VerifyError::SumcheckRoundConsistencyFailed { round: j });
+            }
+            let r = transcript.round(poly)?;
+            running = algebra::eval_round(poly, r);
+            point.push(r);
+            if let RoundMessages::Prove { data, rounds } = &mut messages {
+                rounds.push(poly);
+                algebra::fold_rows(data, width, r);
+                algebra::fold_rows(&mut weights, width, r);
+            }
+        }
+        transcript.finish()?;
+        if matches!(messages, RoundMessages::Verify(_)) {
+            weights = algebra::reduced_weights(depth, &state.weights, indices, &betas, &point)?;
+        }
+        state.rows = Cow::Owned(algebra::row_equality(&point));
+        state.weights = Cow::Owned(weights);
+        state.value = running;
+        Ok(())
     }
 
-    fn terminal<'a>(
+    pub fn open(
         &self,
-        root: [u8; 64],
-        row_weights: &'a [F],
-        running_weights: &'a [F],
-        value: F,
-    ) -> TerminalClaim<'a, F> {
-        TerminalClaim {
-            level: self.levels[1].clone(),
-            source_id: self.source_ids[1],
-            root,
-            row_weights,
-            running_weights,
-            value,
+        tr: &mut Transcript512,
+        folded: &[F],
+        tree: &SaltedMerkleTree512,
+        columns: &[Vec<M31>],
+        successor_salts: Vec<Vec<[u8; 64]>>,
+    ) -> Result<PublicRecursiveProof<F>, VerifyError> {
+        self.open_with_encoder(tr, folded, tree, columns, successor_salts, encode_rows)
+    }
+
+    /// Build successive roots from row-major folded coefficients. Supply one
+    /// independent salt per successor leaf, in level order.
+    pub fn open_with_encoder<E: From<VerifyError>>(
+        &self,
+        tr: &mut Transcript512,
+        folded: &[F],
+        tree: &SaltedMerkleTree512,
+        columns: &[Vec<M31>],
+        successor_salts: Vec<Vec<[u8; 64]>>,
+        mut encode: impl FnMut(u32, usize, &[F]) -> Result<Vec<Vec<M31>>, E>,
+    ) -> Result<PublicRecursiveProof<F>, E> {
+        let geometry = self.geometry(tr)?;
+        let first = geometry[0];
+        if tree.root() != self.root
+            || tree.source_id() != first.source_id
+            || tree.depth() != u32::from(first.tree_depth)
+            || tree.active_rows() != first.active_rows
+            || columns.len() != 1usize << first.tree_depth
+            || folded.len() != self.running_weights.len()
+            || successor_salts.len() != geometry.len() - 1
+            || successor_salts
+                .iter()
+                .zip(&geometry[1..])
+                .any(|(s, g)| s.len() != 1usize << g.tree_depth)
+        {
+            return Err(invalid("inconsistent predecessor data or successor salt count").into());
+        }
+        let mut state = self.initial();
+        let mut data = folded.to_vec();
+        let mut reductions = Vec::with_capacity(successor_salts.len());
+        let mut successor: Option<(SaltedMerkleTree512, Vec<Vec<M31>>)> = None;
+        for (i, salts) in successor_salts.into_iter().enumerate() {
+            let g0 = geometry[i];
+            let g1 = geometry[i + 1];
+            let width = 1 << self.levels[i + 1].log_cols;
+            let next_columns = encode(u32::from(g1.tree_depth), width, &data)?;
+            if next_columns.len() != 1usize << g1.tree_depth
+                || next_columns
+                    .iter()
+                    .any(|c| c.len() != g1.active_rows as usize)
+            {
+                return Err(invalid("successor encoder returned incorrect dimensions").into());
+            }
+            let next = SaltedMerkleTree512::build(g1.source_id, &next_columns, salts)
+                .map_err(VerifyError::from)?;
+            let root = next.root();
+            let draws = self.predecessor_queries(tr, i, &state, &root, g0)?;
+            let (plan, _) = g0.layout(&draws, &WireLimits::default(), None)?;
+            let indices = plan.indices().to_vec();
+            let (prev, prev_cols) = successor
+                .as_ref()
+                .map(|(t, c)| (t, c.as_slice()))
+                .unwrap_or((tree, columns));
+            let opening = prev
+                .open_q44_columns(plan, g0.cap_depth, |_, idx| &prev_cols[idx])
+                .map_err(VerifyError::from)?;
+            let symbols = state.symbols(self.source_kind_at(i), &opening)?;
+            let mut rounds = Vec::new();
+            self.reduce(
+                tr,
+                i,
+                &mut state,
+                &indices,
+                &symbols,
+                RoundMessages::Prove {
+                    data: &mut data,
+                    rounds: &mut rounds,
+                },
+            )?;
+            state.root = root;
+            reductions.push(PublicReduction {
+                successor_root: root,
+                predecessor_opening: opening,
+                rounds,
+            });
+            successor = Some((next, next_columns));
+        }
+        let (last_tree, last_cols) = successor.expect("validated nonempty chain");
+        let last = reductions.len();
+        let terminal_opening = state
+            .terminal(&self.levels[last], self.source_ids[last])
+            .open(tr, &data, &last_tree, &last_cols)?;
+        Ok(PublicRecursiveProof {
+            reductions,
+            terminal: data,
+            terminal_opening,
+        })
+    }
+
+    pub fn verify(
+        &self,
+        tr: &mut Transcript512,
+        proof: &PublicRecursiveProof<F>,
+    ) -> Result<(), VerifyError> {
+        self.verify_chain(
+            tr,
+            proof.reductions.iter().map(|r| {
+                (
+                    &r.successor_root,
+                    &r.predecessor_opening,
+                    r.rounds.as_slice(),
+                )
+            }),
+            &proof.terminal,
+            &proof.terminal_opening,
+        )
+    }
+
+    fn verify_chain<'p>(
+        &self,
+        tr: &mut Transcript512,
+        reductions: impl ExactSizeIterator<Item = (&'p [u8; 64], &'p Q44OpeningBundle, &'p [[F; 3]])>,
+        terminal: &[F],
+        terminal_opening: &Q44OpeningBundle,
+    ) -> Result<(), VerifyError>
+    where
+        F: 'p,
+    {
+        let geometry = self.geometry(tr)?;
+        let last = geometry.len() - 1;
+        if reductions.len() != last || terminal.len() != 1usize << self.levels[last].log_cols {
+            return Err(invalid("recursive proof dimensions differ from schedule"));
+        }
+        let mut state = self.initial();
+        for (i, (root, opening, rounds)) in reductions.enumerate() {
+            if rounds.len() != self.levels[i + 1].log_rows as usize {
+                return Err(invalid("recursive round count differs from schedule"));
+            }
+            let g = geometry[i];
+            let draws = self.predecessor_queries(tr, i, &state, root, g)?;
+            let plan = Q44VerificationPlan::new(g.tree_depth, g.cap_depth, &draws)?;
+            plan.verify_segment(
+                opening,
+                g,
+                &state.root,
+                &WireLimits::default(),
+                &mut Q44VerificationScratch::default(),
+            )?;
+            let symbols = state.symbols(self.source_kind_at(i), opening)?;
+            self.reduce(
+                tr,
+                i,
+                &mut state,
+                plan.indices(),
+                &symbols,
+                RoundMessages::Verify(rounds),
+            )?;
+            state.root = *root;
+        }
+        state
+            .terminal(&self.levels[last], self.source_ids[last])
+            .verify(tr, terminal, terminal_opening)
+    }
+}
+
+fn encode_rows<F: ExtensionField>(
+    log_domain: u32,
+    width: usize,
+    data: &[F],
+) -> Result<Vec<Vec<M31>>, VerifyError> {
+    let fft = CircleFftPlan::new(log_domain)?;
+    let n = fft.domain_size();
+    let physical_rows = data.len() / width * F::DEGREE;
+    let mut columns: Vec<_> = (0..n).map(|_| Vec::with_capacity(physical_rows)).collect();
+    let mut bytes = Vec::with_capacity(F::WIRE_BYTES);
+    let mut evals = vec![F::ZERO; n];
+    for row in data.chunks_exact(width) {
+        fft.forward_eval_ext(row, &mut evals)?;
+        for (&v, col) in evals.iter().zip(&mut columns) {
+            append_scalar(col, v, &mut bytes);
         }
     }
+    Ok(columns)
+}
 
-    /// Build the successor commitment from the first folded row. The caller
-    /// provides fresh independent 64-byte CSPRNG salts for all successor leaves.
+impl<F: ExtensionField> PublicInterlevelClaim<'_, F> {
+    fn recursive(&self) -> PublicRecursiveClaim<'_, F> {
+        PublicRecursiveClaim {
+            levels: &self.levels,
+            source_ids: &self.source_ids,
+            source_kind: SourceKind::Extension,
+            root: self.root,
+            row_weights: self.row_weights,
+            running_weights: self.running_weights,
+            value: self.value,
+        }
+    }
     pub fn open(
         &self,
         tr: &mut Transcript512,
@@ -170,34 +515,8 @@ impl<F: ExtensionField> PublicInterlevelClaim<'_, F> {
         columns: &[Vec<M31>],
         successor_salts: Vec<[u8; 64]>,
     ) -> Result<PublicInterlevelProof<F>, VerifyError> {
-        self.open_with_encoder(
-            tr,
-            folded,
-            tree,
-            columns,
-            successor_salts,
-            |log_domain, width, data| {
-                let fft = CircleFftPlan::new(log_domain)?;
-                let n = fft.domain_size();
-                let physical_rows = data.len() / width * F::DEGREE;
-                let mut columns: Vec<_> =
-                    (0..n).map(|_| Vec::with_capacity(physical_rows)).collect();
-                let mut bytes = Vec::with_capacity(F::WIRE_BYTES);
-                let mut evals = vec![F::ZERO; n];
-                for row in data.chunks_exact(width) {
-                    fft.forward_eval_ext(row, &mut evals)?;
-                    for (&v, col) in evals.iter().zip(&mut columns) {
-                        append_scalar(col, v, &mut bytes);
-                    }
-                }
-                Ok(columns)
-            },
-        )
+        self.open_with_encoder(tr, folded, tree, columns, successor_salts, encode_rows)
     }
-
-    /// Use a supplied row encoder for the successor commitment. It receives
-    /// the log domain size, row width and row-major coefficient matrix, and
-    /// returns Q44 columns of consecutive tower limbs.
     pub fn open_with_encoder<E: From<VerifyError>>(
         &self,
         tr: &mut Transcript512,
@@ -207,150 +526,38 @@ impl<F: ExtensionField> PublicInterlevelClaim<'_, F> {
         successor_salts: Vec<[u8; 64]>,
         encode: impl FnOnce(u32, usize, &[F]) -> Result<Vec<Vec<M31>>, E>,
     ) -> Result<PublicInterlevelProof<F>, E> {
-        let [g0, g1] = self.geometry(tr)?;
-        let b = &self.levels[1];
-        let n = 1usize << g1.tree_depth;
-        let width = 1usize << b.log_cols;
-        if columns.len() != 1usize << g0.tree_depth
-            || tree.root() != self.root
-            || tree.source_id() != g0.source_id
-            || tree.depth() != u32::from(g0.tree_depth)
-            || tree.active_rows() != g0.active_rows
-            || successor_salts.len() != n
-            || folded.len() != self.running_weights.len()
-        {
-            return Err(invalid("inconsistent predecessor data or successor salt count").into());
-        }
-        let successor_columns = encode(u32::from(g1.tree_depth), width, folded)?;
-        if successor_columns.len() != n
-            || successor_columns
-                .iter()
-                .any(|c| c.len() != g1.active_rows as usize)
-        {
-            return Err(invalid("successor encoder returned incorrect dimensions").into());
-        }
-        let next = SaltedMerkleTree512::build(g1.source_id, &successor_columns, successor_salts)
-            .map_err(VerifyError::from)?;
-        Ok(self.prove_reduction(tr, folded, tree, columns, next, successor_columns)?)
-    }
-
-    fn prove_reduction(
-        &self,
-        tr: &mut Transcript512,
-        folded: &[F],
-        tree: &SaltedMerkleTree512,
-        columns: &[Vec<M31>],
-        next: SaltedMerkleTree512,
-        successor_columns: Vec<Vec<M31>>,
-    ) -> Result<PublicInterlevelProof<F>, VerifyError> {
-        let g0 = Q44SegmentGeometry {
-            source_id: tree.source_id(),
-            tree_depth: tree.depth() as u8,
-            active_rows: tree.active_rows(),
-            cap_depth: self.levels[0].cap_depth as u8,
-        };
-        let b = &self.levels[1];
-        let width = 1usize << b.log_cols;
-        let root = next.root();
-        let draws = self.predecessor_queries(tr, &root, g0)?;
-        let (plan, _) = g0.layout(&draws, &WireLimits::default(), None)?;
-        let indices = plan.indices().to_vec();
-        let opening = tree.open_q44_columns(plan, g0.cap_depth, |_, idx| &columns[idx])?;
-        let symbols = self.symbols(&opening)?;
-        let (mut transcript, betas) = tr.begin_pcs_interlevel(0, &symbols, b.log_rows)?;
-        let mut weights = algebra::batched_weights(
-            u32::from(g0.tree_depth),
-            self.running_weights,
-            &indices,
-            &betas,
-        )?;
-        let mut running = symbols
-            .iter()
-            .zip(&betas)
-            .fold(self.value, |s, (&v, &k)| s + v * k);
-        let mut data = folded.to_vec();
-        let mut point = Vec::new();
-        let mut rounds = Vec::new();
-        for i in 0..b.log_rows {
-            let polys = algebra::row_round(&data, &weights, width);
-            if polys[0] + polys[1] != running {
-                return Err(VerifyError::SumcheckRoundConsistencyFailed { round: i as usize });
-            }
-            let r = transcript.round(polys)?;
-            running = algebra::eval_round(polys, r);
-            algebra::fold_rows(&mut data, width, r);
-            algebra::fold_rows(&mut weights, width, r);
-            rounds.push(polys);
-            point.push(r);
-        }
-        transcript.finish()?;
-        let rows = algebra::row_equality(&point);
-        let terminal_opening = self.terminal(root, &rows, &weights, running).open(
+        let mut encode = Some(encode);
+        let mut proof = self.recursive().open_with_encoder(
             tr,
-            &data,
-            &next,
-            &successor_columns,
+            folded,
+            tree,
+            columns,
+            vec![successor_salts],
+            |log, width, data| encode.take().expect("single successor")(log, width, data),
         )?;
+        let r = proof.reductions.pop().expect("single reduction");
         Ok(PublicInterlevelProof {
-            successor_root: root,
-            predecessor_opening: opening,
-            rounds,
-            terminal: data,
-            terminal_opening,
+            successor_root: r.successor_root,
+            predecessor_opening: r.predecessor_opening,
+            rounds: r.rounds,
+            terminal: proof.terminal,
+            terminal_opening: proof.terminal_opening,
         })
     }
-
-    /// Authenticate both roots and replay every degree-two message. The proof
-    /// supplies neither indices nor row challenges.
     pub fn verify(
         &self,
         tr: &mut Transcript512,
         proof: &PublicInterlevelProof<F>,
     ) -> Result<(), VerifyError> {
-        let [g0, _] = self.geometry(tr)?;
-        let b = &self.levels[1];
-        if proof.rounds.len() != b.log_rows as usize || proof.terminal.len() != 1usize << b.log_cols
-        {
-            return Err(invalid("interlevel proof dimensions differ from schedule"));
-        }
-        let draws = self.predecessor_queries(tr, &proof.successor_root, g0)?;
-        let plan = Q44VerificationPlan::new(g0.tree_depth, g0.cap_depth, &draws)?;
-        plan.verify_segment(
-            &proof.predecessor_opening,
-            g0,
-            &self.root,
-            &WireLimits::default(),
-            &mut Q44VerificationScratch::default(),
-        )?;
-        let symbols = self.symbols(&proof.predecessor_opening)?;
-        let (mut transcript, betas) = tr.begin_pcs_interlevel(0, &symbols, b.log_rows)?;
-        let mut running = symbols
-            .iter()
-            .zip(&betas)
-            .fold(self.value, |s, (&v, &k)| s + v * k);
-        let mut point = Vec::new();
-        for (i, &poly) in proof.rounds.iter().enumerate() {
-            if poly[0] + poly[1] != running {
-                return Err(VerifyError::SumcheckRoundConsistencyFailed { round: i });
-            }
-            let r = transcript.round(poly)?;
-            running = algebra::eval_round(poly, r);
-            point.push(r);
-        }
-        transcript.finish()?;
-        let weights = algebra::reduced_weights(
-            u32::from(g0.tree_depth),
-            self.running_weights,
-            plan.indices(),
-            &betas,
-            &point,
-        )?;
-        self.terminal(
-            proof.successor_root,
-            &algebra::row_equality(&point),
-            &weights,
-            running,
+        self.recursive().verify_chain(
+            tr,
+            std::iter::once((
+                &proof.successor_root,
+                &proof.predecessor_opening,
+                proof.rounds.as_slice(),
+            )),
+            &proof.terminal,
+            &proof.terminal_opening,
         )
-        .verify(tr, &proof.terminal, &proof.terminal_opening)
     }
 }
