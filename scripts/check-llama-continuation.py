@@ -15,11 +15,14 @@ import re
 import struct
 import sys
 import tarfile
+from decimal import Decimal
 from pathlib import Path
 
 SOURCE = "a1813eab3dd333120f984ea80698e53f2afaa806"
 REGISTRY = "8392f4eab3aa5680020e00b762f7d5653d6dce185d8ed6cf1202a0782ebc35d1e53e74deac359e1aed4015c2f21bafe32903254486820c0c60a74177a6019375"
 PINS = {
+    "SHA256SUMS": "5713b7ebec4c697e3b17e278ea09f39835737ca9a0ed4f3f4e5433d12e7273f4",
+    "hardware.json": "0abcfe64fa7faf26c8ba3c3935c04ec319232c67797e09ba00aa36d9739f0937",
     "reference.json": "24a713150d51779da0ce70c276482ab1243322a11d3540fd70142ae6a7766b97",
     "traces.json": "b52bb40c8cccccbb008bb336eafb3a213684426bf9d6dcc82f4400a30f79b3ce",
     "short.json": "1696d767221290b3705a258d2b0691f9af211f655b13dcc7bbda259826dd15bd",
@@ -62,12 +65,12 @@ def lines(path):
 def wall_rss(path):
     text = path.read_text()
     require(re.search(r"Exit status: 0\b", text), f"incomplete timer {path}")
-    sec = 0.0
+    sec = Decimal(0)
     elapsed = re.search(r"Elapsed \(wall clock\) time \(h:mm:ss or m:ss\): ([\d:.]+)", text)
     for field in elapsed[1].split(":"):
-        sec = sec * 60 + float(field)
+        sec = sec * 60 + Decimal(field)
     return {
-        "wall_seconds": sec,
+        "wall_seconds": float(sec),
         "max_rss_kib": int(re.search(r"Maximum resident set size \(kbytes\):\s*(\d+)", text)[1]),
     }
 
@@ -193,6 +196,7 @@ def check_replay(record, ref, traces, request):
         "reply": record["reply"],
         "checked_logit_words": n * 128256,
         "checked_layers": n * 32,
+        "last_full_vocabulary_sha512": expected[-1]["logits_sha512"],
         "ordered_results_sha512": h.hexdigest(),
         "interactive_soundness_bits": record["interactive_soundness_bits"],
     }
@@ -469,6 +473,11 @@ def check_controls(root, ref, honest_sha, job):
 
 
 def summarize(root, reference_root):
+    manifest = root / "SHA256SUMS"
+    require(sha(manifest) == PINS[manifest.name], "wrong hardware evidence manifest")
+    for row in manifest.read_text().splitlines():
+        digest, name = row.split("  ", 1)
+        require(sha(root / name) == digest, f"changed hardware evidence {name}")
     require(
         (root / "commit.txt").read_text().strip() == SOURCE
         and sha(root / "source.tar") == PINS["source.tar"],
@@ -584,12 +593,14 @@ def summarize(root, reference_root):
             )
         },
         "prompt": [128000, 9906],
-        "hardware_report_sha256": sha(root / "hardware.json"),
+        "hardware_report_sha256": PINS["hardware.json"],
+        "hardware_evidence_manifest_sha256": PINS["SHA256SUMS"],
         "slurm_accounting_sha256": {
             f: sha(root / f) for f in ("accounting.psv", "accounting-tres.psv")
         },
         "issue_timing_scope": hardware["issue_timing_scope"],
         "sample_count_per_context": 1,
+        "receipt_cap_bytes": CAP,
         "registration": {**register, **wall_rss(root / "register.time")},
         "jobs": jobs,
         "independent_reference": {
@@ -613,7 +624,7 @@ def summarize(root, reference_root):
                 ("T32_over_T8_public_bytes", "package", "package_bytes"),
             )
         },
-        "longer_request": "A 512-token prompt and 512 greedy outputs require 1,023 evaluated positions under this convention. The admitted profile stops at 32. Even an 8,192-row tile with five weight digits and one activation digit everywhere would require 184,369,232 prefix bytes if opened once across 1,023 positions, exceeding the 33,554,432-byte frame cap. Reusing the present maximum would require at least 32 separately bound groups and 10,752 tile openings if the same tiling is retained, with verified cross-group history and additional security accounting. Full-length timing and H200 overhead are unmeasured.",
+        "longer_request": "Derived sizing under the measured tiling. A 512-token prompt and 512 greedy outputs require 1,023 evaluated positions under this convention. The admitted profile stops at 32. Even an 8,192-row tile with five weight digits and one activation digit everywhere would require 184,369,232 prefix bytes if opened once across 1,023 positions, exceeding the 33,554,432-byte frame cap. Reusing the present maximum would require at least 32 separately bound groups and 10,752 tile openings if the same tiling is retained, with verified cross-group history and additional security accounting. Full-length timing and H200 overhead are unmeasured.",
     }
 
 
