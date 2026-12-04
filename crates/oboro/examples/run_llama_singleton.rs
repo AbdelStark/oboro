@@ -3,15 +3,13 @@ use oboro::core::{secret::OsCsprng, Sha512};
 use oboro::cuda::{CudaKernelBackend, GpuKernelBackend};
 use oboro::ir::{llama3_1_8b, native_fp::bf16_dot};
 use oboro::prover::{certify::Llama31Bf16Checkpoint, native_projection::project_bf16_with_backend};
+use oboro::public_bf16_model::{norm_name, projection_name, EMBEDDING_SOURCE_ID, EPSILON_BITS};
 use oboro::public_bf16_singleton::{
     execute_singleton, BlockAudit, NormRole, ProjectionRole, SingletonShape, SingletonSource,
 };
 use std::error::Error;
 use std::io;
 use std::path::PathBuf;
-
-const EPSILON_BITS: u32 = 0x3727c5ac;
-const EMBEDDING_SOURCE_ID: u32 = 4;
 
 fn hex(digest: &[u8; 64]) -> String {
     digest.iter().map(|b| format!("{b:02x}")).collect()
@@ -23,21 +21,6 @@ fn words_sha512(words: &[u16]) -> String {
         sha.update(&w.to_le_bytes());
     }
     hex(&sha.finalize())
-}
-
-fn projection_name(role: ProjectionRole) -> String {
-    use ProjectionRole::*;
-    let (i, suffix) = match role {
-        Query(i) => (i, "self_attn.q_proj"),
-        Key(i) => (i, "self_attn.k_proj"),
-        Value(i) => (i, "self_attn.v_proj"),
-        AttentionOutput(i) => (i, "self_attn.o_proj"),
-        Gate(i) => (i, "mlp.gate_proj"),
-        Up(i) => (i, "mlp.up_proj"),
-        Down(i) => (i, "mlp.down_proj"),
-        Head => return "lm_head.weight".into(),
-    };
-    format!("model.layers.{i}.{suffix}.weight")
 }
 
 struct CheckpointSource<'a> {
@@ -92,13 +75,7 @@ impl SingletonSource for CheckpointSource<'_> {
         Ok(row.words)
     }
     fn norm(&mut self, role: NormRole) -> Result<Vec<u16>, Self::Error> {
-        let name = match role {
-            NormRole::Input(i) => format!("model.layers.{i}.input_layernorm.weight"),
-            NormRole::PostAttention(i) => {
-                format!("model.layers.{i}.post_attention_layernorm.weight")
-            }
-            NormRole::Final => "model.norm.weight".to_owned(),
-        };
+        let name = norm_name(role);
         let (words, digest) = self
             .checkpoint
             .read_bf16_words(&name, llama3_1_8b().d_model)?;

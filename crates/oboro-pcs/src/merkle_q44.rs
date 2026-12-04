@@ -208,6 +208,38 @@ impl SaltedMerkleTree512 {
         columns: &[Vec<M31>],
         salts: Vec<[u8; LEAF_SALT_BYTES]>,
     ) -> Result<Self, MerkleError> {
+        Self::build_with_hashers(
+            source_id,
+            columns,
+            salts,
+            |id, rows, columns, salts, leaves| {
+                hash_leaf_run::<MerkleCompressor>(id, rows, salts, columns, leaves, |i| i as u64);
+                Ok(())
+            },
+            |prev, next| {
+                for (children, parents) in prev.chunks(8).zip(next.chunks_mut(4)) {
+                    let mut pairs = [([0; 64], [0; 64]); 4];
+                    for (pair, children) in pairs.iter_mut().zip(children.chunks_exact(2)) {
+                        *pair = (children[0], children[1]);
+                    }
+                    MerkleCompressor::compress_merkle_pairs(&pairs[..parents.len()], parents);
+                }
+                Ok(())
+            },
+        )
+    }
+
+    /// Build with trusted implementations of the salted VZP leaf hash and
+    /// ordered SHA-512 parent hash. All leaves and every level are retained
+    /// for authenticated openings. The tree validates physical dimensions
+    /// and supplies exact-length destinations to both callbacks.
+    pub fn build_with_hashers<E: From<MerkleError>>(
+        source_id: u32,
+        columns: &[Vec<M31>],
+        salts: Vec<[u8; LEAF_SALT_BYTES]>,
+        hash_leaves: impl FnOnce(u32, u32, &[Vec<M31>], &[[u8; 64]], &mut [[u8; 64]]) -> Result<(), E>,
+        mut hash_parents: impl FnMut(&[[u8; 64]], &mut [[u8; 64]]) -> Result<(), E>,
+    ) -> Result<Self, E> {
         let n = columns.len();
         // Take ownership before validating geometry so every return path erases salts.
         let row_count = columns.first().map_or(0, Vec::len);
@@ -220,20 +252,22 @@ impl SaltedMerkleTree512 {
             layers: Vec::new(),
         };
         if n == 0 || !n.is_power_of_two() {
-            return Err(MerkleError::LeavesNotPowerOfTwo { count: n });
+            return Err(MerkleError::LeavesNotPowerOfTwo { count: n }.into());
         }
         if tree.salts.len() != n {
             return Err(MerkleError::SaltCountMismatch {
                 leaves: n,
                 salts: tree.salts.len(),
-            });
+            }
+            .into());
         }
         let max_rows = WireLimits::default().max_active_rows as usize;
         if !(1..=max_rows).contains(&row_count) {
             return Err(MerkleError::InvalidActiveRowCount {
                 expected: row_count.clamp(1, max_rows),
                 actual: row_count,
-            });
+            }
+            .into());
         }
         tree.active_rows = row_count as u32;
         for col in columns {
@@ -241,31 +275,25 @@ impl SaltedMerkleTree512 {
                 return Err(MerkleError::InvalidActiveRowCount {
                     expected: row_count,
                     actual: col.len(),
-                });
+                }
+                .into());
             }
         }
         let mut leaves = vec![[0; 64]; n];
-        hash_leaf_run::<MerkleCompressor>(
+        hash_leaves(
             source_id,
             tree.active_rows,
-            &tree.salts,
             columns,
+            &tree.salts,
             &mut leaves,
-            |i| i as u64,
-        );
+        )?;
 
         let mut layers = Vec::with_capacity(depth as usize + 1);
         layers.push(leaves);
         for d in 0..depth as usize {
             let prev = &layers[d];
             let mut next = vec![[0; 64]; prev.len() / 2];
-            for (children, parents) in prev.chunks(8).zip(next.chunks_mut(4)) {
-                let mut pairs = [([0; 64], [0; 64]); 4];
-                for (pair, children) in pairs.iter_mut().zip(children.chunks_exact(2)) {
-                    *pair = (children[0], children[1]);
-                }
-                MerkleCompressor::compress_merkle_pairs(&pairs[..parents.len()], parents);
-            }
+            hash_parents(prev, &mut next)?;
             layers.push(next);
         }
 

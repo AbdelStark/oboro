@@ -1,0 +1,183 @@
+use super::*;
+use oboro_pcs::merkle_q44::{hash_internal_node, hash_salted_leaf};
+
+fn fixture(root: [u8; 64]) -> (ModelRegistry, [u8; 64]) {
+    let raw = [5; 64];
+    let mut list = INVENTORY_DOMAIN.to_vec();
+    list.extend(raw);
+    let norms: Vec<Vec<u16>> = (0..NORM_COUNT)
+        .map(|i| vec![0x3f80 + i as u16; 4096])
+        .collect();
+    for row in &norms {
+        let bytes: Vec<_> = row.iter().flat_map(|w| w.to_le_bytes()).collect();
+        list.extend(sha512(&bytes));
+    }
+    let grid = Bf16DigitGrid::from_descriptor(-133, 38).unwrap();
+    let mut roles = Vec::new();
+    for slot in 0..PROJECTION_COUNT {
+        let role = projection_role(slot).unwrap();
+        assert_eq!(projection_slot(role).unwrap(), slot);
+        let id = sha512(projection_name(role).as_bytes());
+        list.extend(id);
+        let mut tiles = tile_templates(role, grid, id).unwrap();
+        for tile in &mut tiles {
+            tile.root = sha512(&tile.source_ids[0].to_le_bytes());
+        }
+        roles.push(tiles);
+    }
+    let pin = sha512(&list);
+    (
+        ModelRegistry::admit(raw, root, norms, roles, &pin).unwrap(),
+        pin,
+    )
+}
+
+#[test]
+fn registry_roundtrip_pins_entire_raw_inventory_and_every_salted_root() {
+    let (registry, inventory) = fixture([9; 64]);
+    let bytes = registry.encode().unwrap();
+    let digest = sha512(&bytes);
+    assert_eq!(registry.digest(), digest);
+    assert!((383.69..383.70).contains(&registry.interactive_bits()));
+    assert_eq!(
+        registry.projections.iter().map(Vec::len).sum::<usize>(),
+        1854
+    );
+    let copy = ModelRegistry::decode_inventory(&bytes, digest, &inventory).unwrap();
+    assert_eq!(copy.encode().unwrap(), bytes);
+    assert!(ModelRegistry::decode(&bytes, digest).is_err());
+    let mut switched_norm = bytes.clone();
+    let norm0 = 16 + 2 * 64;
+    let norm1 = norm0 + 2 * 4096;
+    let (a, b) = switched_norm.split_at_mut(norm1);
+    a[norm0..].swap_with_slice(&mut b[..8192]);
+    assert!(
+        ModelRegistry::decode_inventory(&switched_norm, sha512(&switched_norm), &inventory)
+            .is_err()
+    );
+    let mut bad_root = bytes.clone();
+    *bad_root.last_mut().unwrap() ^= 1;
+    assert!(ModelRegistry::decode_inventory(&bad_root, digest, &inventory).is_err());
+    // An attacker can rewrite the frame length when deleting the final root.
+    let mut omitted = bytes[..bytes.len() - 64].to_vec();
+    let n = omitted.len() as u64 - 16;
+    omitted[8..16].copy_from_slice(&n.to_le_bytes());
+    assert!(ModelRegistry::decode_inventory(&omitted, sha512(&omitted), &inventory).is_err());
+}
+
+#[test]
+fn constrained_registration_rejects_reordered_equally_shaped_tiles_or_roles() {
+    let (mut registry, inventory) = fixture([9; 64]);
+    // K and V are the same shape. Their source IDs and role slots differ.
+    registry.projections.swap(1, 2);
+    assert!(ModelRegistry::admit(
+        registry.embedding_raw,
+        registry.embedding_root,
+        registry.norms.clone(),
+        registry.projections.clone(),
+        &inventory
+    )
+    .is_err());
+    registry.projections.swap(1, 2);
+    registry.projections.last_mut().unwrap().swap(0, 1);
+    assert!(ModelRegistry::admit(
+        registry.embedding_raw,
+        registry.embedding_root,
+        registry.norms,
+        registry.projections,
+        &inventory
+    )
+    .is_err());
+}
+
+struct MissingTile(usize);
+impl SingletonReceipts for MissingTile {
+    fn next_tile(&mut self, slot: u32, offset: u32) -> Result<Vec<u8>, OboroError> {
+        assert_eq!((slot, offset), (0, 0));
+        self.0 += 1;
+        Err(invalid("missing test projection receipt"))
+    }
+    fn finish(&mut self) -> Result<(), OboroError> {
+        panic!("incomplete proof reached EOF check")
+    }
+}
+
+#[test]
+fn genuine_salted_embedding_reaches_first_projection_and_wrong_rows_do_not() {
+    let token = 7;
+    let mut words = vec![0x3f80; 4096];
+    let cells = vec![M31::new(0x3f80); 4096];
+    let path = MerkleAuthPath512 {
+        leaf_index: token as usize,
+        salt: [8; 64],
+        siblings: (0..17).map(|i| [i; 64]).collect(),
+    };
+    let mut root = hash_salted_leaf(
+        EMBEDDING_SOURCE_ID,
+        4096,
+        u64::from(token),
+        &path.salt,
+        &cells,
+    );
+    for (depth, sibling) in path.siblings.iter().enumerate() {
+        root = if (token >> depth) & 1 == 0 {
+            hash_internal_node(&root, sibling)
+        } else {
+            hash_internal_node(sibling, &root)
+        };
+    }
+    let (registry, _) = fixture(root);
+    let mut missing = MissingTile(0);
+    let limits = WireLimits::default();
+    assert!(registry
+        .verify(token, 0, &words, &path, &mut missing, &limits)
+        .is_err());
+    assert_eq!(missing.0, 1);
+    assert!(registry
+        .verify(token + 1, 0, &words, &path, &mut missing, &limits)
+        .is_err());
+    words[0] ^= 1;
+    assert!(registry
+        .verify(token, 0, &words, &path, &mut missing, &limits)
+        .is_err());
+    assert_eq!(missing.0, 1);
+}
+
+#[test]
+fn serving_response_must_match_actual_full_vocab_argmax() {
+    struct Rows;
+    impl SingletonSource for Rows {
+        type Error = OboroError;
+        fn embedding(&mut self, _: u32) -> Result<Vec<u16>, Self::Error> {
+            Ok(vec![0x3f80; 2])
+        }
+        fn norm(&mut self, _: NormRole) -> Result<Vec<u16>, Self::Error> {
+            Ok(vec![0x3f80; 2])
+        }
+        fn project(
+            &mut self,
+            role: ProjectionRole,
+            input: &[u16],
+            outputs: usize,
+        ) -> Result<Vec<u16>, Self::Error> {
+            let mut out = vec![0; outputs];
+            if role == ProjectionRole::Head {
+                out[1] = oboro_ir::native_fp::bf16_dot(input, &[0x3f80; 2])?.bits;
+            }
+            Ok(out)
+        }
+    }
+    let shape = SingletonShape {
+        layers: 1,
+        width: 2,
+        ffn_width: 2,
+        query_heads: 1,
+        kv_heads: 1,
+        head_width: 2,
+        vocabulary_size: 2,
+    };
+    let actual = execute_singleton(&shape, 0, EPSILON_BITS, &mut Rows).unwrap();
+    assert_eq!(actual.logits, [0, 0x4000]);
+    check_served_token(&actual, 1).unwrap();
+    assert!(check_served_token(&actual, 0).is_err());
+}

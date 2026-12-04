@@ -5,22 +5,10 @@ use oboro::core::{sha512, WireLimits};
 use oboro::public_bf16_projection::Bf16ProjectionAnchor;
 use projection_receipt::{hex, standalone_context};
 use std::error::Error;
-use std::fs::File;
-use std::io::Read;
+#[path = "support/public_files.rs"]
+mod public_files;
+use public_files::read_bounded;
 use std::path::{Path, PathBuf};
-
-fn read_bounded(path: &Path, cap: usize) -> Result<Vec<u8>, Box<dyn Error>> {
-    let f = File::open(path)?;
-    if f.metadata()?.len() > cap as u64 {
-        return Err("file exceeds its byte budget".into());
-    }
-    let mut bytes = Vec::new();
-    f.take(cap as u64 + 1).read_to_end(&mut bytes)?;
-    if bytes.len() > cap {
-        return Err("file exceeds its byte budget".into());
-    }
-    Ok(bytes)
-}
 
 fn bf16_vector(path: &Path, len: usize, cap: usize) -> Result<Vec<u16>, Box<dyn Error>> {
     let n = len

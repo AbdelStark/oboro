@@ -1437,3 +1437,35 @@ mod bf16_prefix;
 #[cfg(feature = "proving")]
 #[path = "support/bf16_device_contractions.rs"]
 mod bf16_device_contractions;
+
+#[test]
+fn nc_public_singleton_rejects_source_swaps_and_incomplete_vocabulary() {
+    use oboro::ir::native_fp::Bf16DigitGrid;
+    use oboro::public_bf16_model::{
+        projection_role, tile_templates, ModelRegistry, NORM_COUNT, PROJECTION_COUNT,
+    };
+    use oboro::{OboroError, VerifyError};
+    let width = oboro::llama3_1_8b().d_model;
+    let norms = vec![vec![0x3f80; width]; NORM_COUNT];
+    let grid = Bf16DigitGrid::from_descriptor(-16, 6).unwrap();
+    let mut projections: Vec<_> = (0..PROJECTION_COUNT)
+        .map(|slot| tile_templates(projection_role(slot).unwrap(), grid, [slot as u8; 64]).unwrap())
+        .collect();
+    // Q and O have identical extents. A replacement must fail on its registered
+    // role and tile IDs, before checking the synthetic raw inventory digest.
+    projections.swap(0, 3);
+    assert!(matches!(
+        ModelRegistry::seal([0; 64], [0; 64], norms.clone(), projections.clone()),
+        Err(OboroError::Verify(VerifyError::InvalidPolicy {
+            reason: "projection tile differs from canonical role or geometry"
+        }))
+    ));
+    projections.swap(0, 3);
+    projections.last_mut().unwrap().pop().unwrap();
+    assert!(matches!(
+        ModelRegistry::seal([0; 64], [0; 64], norms, projections),
+        Err(OboroError::Verify(VerifyError::InvalidPolicy {
+            reason: "incorrect model tile count"
+        }))
+    ));
+}

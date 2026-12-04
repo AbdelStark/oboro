@@ -84,6 +84,19 @@ pub fn require_composed_recursive_budget<F: ExtensionField>(
     levels: &[LigeritoLevelSpec],
     additional_degree: u32,
 ) -> Result<(), VerifyError> {
+    Ok(require_policy3_security(composed_recursive_error::<F>(
+        levels,
+        additional_degree,
+    )?)?)
+}
+
+/// Upward-rounded interactive error for a full recursive opening and its
+/// enclosing degree test. Independent public openings may be union-bounded
+/// even when their statements depend on preceding authenticated outputs.
+pub fn composed_recursive_error<F: ExtensionField>(
+    levels: &[LigeritoLevelSpec],
+    additional_degree: u32,
+) -> Result<f64, VerifyError> {
     if !(2..=9).contains(&levels.len()) {
         return Err(invalid("invalid number of recursive levels"));
     }
@@ -97,9 +110,7 @@ pub fn require_composed_recursive_budget<F: ExtensionField>(
     let charges: u32 = levels[1..].iter().map(|l| 1 + 2 * l.log_rows).sum();
     let reductions =
         crate::udr::field_error::<F>(f64::from(charges) + f64::from(additional_degree));
-    Ok(require_policy3_security(round_error_up(
-        level_errors + reductions,
-    ))?)
+    Ok(round_error_up(level_errors + reductions))
 }
 
 use std::borrow::Cow;

@@ -322,3 +322,37 @@ Lucid job 8588 ran the full witness on an H100 NVL. For the BOS token 128000, al
 - [RFC-0013: Constructive Negative Control Harness](./RFC-0013-constructive-negative-control-harness.md)
 - [RFC-0014: Model Certification and Serving Bridge](./RFC-0014-model-certification-and-serving-bridge.md)
 - Khodaiemehr, Bagheri, and Feng, *Ziv Meets Sumcheck* (`arXiv:2611.29188`)
+
+### Full public Llama 3.1 singleton replay
+
+The public registry fixes Llama 3.1 8B Instruct revision `4699cc75b550f9c6f3173fb80f4703b62d946aa5`, batch size one, one token at position zero, an empty KV cache and lowest-index greedy selection. The trusted registrar hashes the raw embedding, 65 norm vectors and all 225 projection tensors and checks their ordered inventory digest. It builds salted Circle source roots from the signed weight digit planes and commits the complete physical embedding table. The OBLR registry carries those roots and the 65 clear norm vectors. Supply its SHA-512 to the verifier through a trusted channel independent of the prover.
+
+The four measured shard sizes and SHA-256 digests reconstruct the Git LFS pointer objects published at Meta revision `0e9e39f249a16976918f6564b8830bc894c89659`. [Upstream checkpoint tree](https://huggingface.co/meta-llama/Llama-3.1-8B-Instruct/tree/0e9e39f249a16976918f6564b8830bc894c89659)
+
+Run registration and proving on a CUDA host with the four checkpoint shards. The example below uses BOS token 128000. Each slot range is half-open. Ranges may run on different GPUs against a shared directory. Each completed slot registration and tile receipt can be reused on retry.
+
+```sh
+export CARGO_TARGET_DIR=/tmp/oboro-target
+cargo build --locked --offline --release -p oboro --features cuda,simd-sha512 --example prove_llama_singleton
+issuer="$CARGO_TARGET_DIR/release/examples/prove_llama_singleton"
+"$issuer" register run 128000 0 225 /path/to/checkpoint/model-*.safetensors
+"$issuer" seal run
+"$issuer" capture run 128000 /path/to/checkpoint/model-*.safetensors
+"$issuer" prove run 128000 0 225 /path/to/checkpoint/model-*.safetensors
+```
+
+Transfer `run/public` to the verifier. It contains the registry, the selected embedding and its Merkle path, and one bounded OBPR file per tile. The input token, claimed serving token and trusted registry digest are verifier inputs. The verifier derives each projection activation while executing the graph. It verifies all tile outputs against the registered source and recomputes the full-vocabulary argmax. For this checkpoint and BOS, the independently evaluated serving token is 14924.
+
+```sh
+CARGO_TARGET_DIR=/tmp/oboro-target cargo run --locked --offline --release -p oboro \
+  --no-default-features --features verifier-only,simd-sha512 --example replay_llama_singleton -- \
+  run/public "$TRUSTED_REGISTRY_SHA512" 128000 14924
+```
+
+Registration saves a path for the requested token, explicit 64-byte per-leaf salts and source descriptors. Proving reconstructs the registered source codeword, checks the root and publishes receipts under the registry, singleton request, projection slot and output offset. Captured intermediate rows support parallel issuance. The CPU verifier takes its activations from authenticated predecessors. Every rounded dot uses checked signed integer contractions. The graph uses the public BF16 norm and SiLU rules described above.
+
+The admission check sums the Policy 3 interactive error over every tile and reduction and requires the aggregate to be at most `2^-360`. Receipts disclose contraction sums and intermediate projection outputs. Confidential wire admission and multi-session Fiat–Shamir security have separate proof obligations. [QROM accounting](https://github.com/AbdelStark/oboro/issues/11) · [Recursive privacy](https://github.com/AbdelStark/oboro/issues/12)
+
+Two Lucid H100 NVLs issued 336 receipts for all 225 projections in 640 seconds of parallel wall time, following registration and a 170.74-second capture. The 2,883,716,809-byte public package includes the registry and embedding opening. Lucid job 8599 verified it on a CPU without checkpoint weights in 215.16 seconds with 47,224 KiB peak RSS. An Apple M4 Max replayed the transferred package in 203.28 seconds and returned byte-identical result JSON. For BOS 128000, all 128,256 BF16 logits matched the independent reference digest and the greedy token was 14924. Six negative controls rejected altered verifier inputs or receipts, including a swap of authentic layer-zero and layer-one Q receipts and omission of the last vocabulary tile. The registry’s whole-model Policy 3 interactive bound was 386.16 bits. [Measured public proof and replay](../measurements/llama31-8b-public-singleton-proof.json)
+
+In a separate H100 NVL run on the same checkpoint and BOS, eager Hugging Face Transformers 4.52.4 with PyTorch 2.6.0+cu124 selected token 14924 with a BF16 logit of 11.6875. Comparing its raw vocabulary row with the authenticated Oboro row found 9,548 bit-identical coordinates and 118,708 different BF16 words. Verification covers the registered Oboro graph. The stock serving observation establishes agreement on the selected token for this request. [Both full-row digests and top-five logits](../measurements/llama31-8b-public-singleton-proof.json)

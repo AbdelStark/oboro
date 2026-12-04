@@ -1,6 +1,86 @@
 use super::*;
 use oboro_cuda::CpuReferenceGpuBackend;
 use oboro_ir::native_fp::bf16_dot;
+use oboro_pcs::{CircleFftPlan, LigeritoLevelSpec, SaltedMerkleTree512};
+
+fn check_digit_source(backend: &dyn GpuKernelBackend) {
+    let grid = Bf16DigitGrid::from_descriptor(-7, 3).unwrap();
+    let raw = [
+        0x3f80, 0xc000, 0x3c00, 0x3fc0, 0xbc00, 0x8000, 0x3f00, 0xbe80, 0x4040,
+    ];
+    let scaled: [i32; 9] = [128, -256, 1, 192, -1, 0, 64, -32, 384];
+    let spec = LigeritoLevelSpec {
+        level: 0,
+        log_cols: 3,
+        log_rows: 3,
+        blowup_bits: 1,
+        cap_depth: 2,
+        q_queries: 1800,
+    };
+    let salts: Vec<_> = (0..16).map(|i| [i; 64]).collect();
+    let source = Bf16DigitSource::build(backend, &raw, 3, grid, &spec, 42, salts.clone()).unwrap();
+    // Both rectangular axes are padded from three to four, plus a fourth
+    // digit plane. This tile uses a wider grid than its own finite words need.
+    let mut expected = vec![0i8; 64];
+    for (i, &v) in scaled.iter().enumerate() {
+        let j = (i / 3) * 4 + i % 3;
+        expected[j] = (v.signum() * (v.abs() % 128)) as i8;
+        expected[16 + j] = (v / 128) as i8;
+    }
+    assert_eq!(source.packed, expected);
+    let plan = CircleFftPlan::new(4).unwrap();
+    let mut reference_columns = vec![vec![]; 16];
+    for row in expected.chunks_exact(8) {
+        let coeff: Vec<_> = row.iter().map(|&x| M31::from_i64(i64::from(x))).collect();
+        let mut reference = [M31::ZERO; 16];
+        plan.forward_eval_m31(&coeff, &mut reference).unwrap();
+        for (c, v) in reference_columns.iter_mut().zip(reference) {
+            c.push(v);
+        }
+    }
+    assert_eq!(source.columns, reference_columns);
+    let reference = SaltedMerkleTree512::build(42, &reference_columns, salts).unwrap();
+    assert_eq!(source.tree.root(), reference.root());
+    for (i, col) in reference_columns.iter().enumerate() {
+        SaltedMerkleTree512::verify_opening(
+            &reference.root(),
+            42,
+            8,
+            4,
+            col,
+            &source.tree.open(i).unwrap(),
+        )
+        .unwrap();
+    }
+    let x = [0x3f80, 0xbf80, 0x3f00];
+    let c = project_bf16_tile_with_backend(backend, &raw, &x, grid).unwrap();
+    assert_eq!(c.weight_grid, grid);
+    assert_eq!(c.sums.len(), 3 * grid.len() * c.input_grid.len());
+    for (i, (row, &out)) in raw.chunks_exact(3).zip(&c.output_bits).enumerate() {
+        assert_eq!(out, bf16_dot(row, &x).unwrap().bits);
+        for a in 0..3 {
+            // x has unit 1/2 and integer digits [2,-2,1].
+            let expected_sum = [2, -2, 1]
+                .iter()
+                .enumerate()
+                .map(|(k, &x)| x * i32::from(expected[a * 16 + i * 4 + k]))
+                .sum::<i32>();
+            assert_eq!(c.sums[i * 3 + a], expected_sum);
+        }
+    }
+}
+
+#[test]
+fn registered_ragged_digit_source_matches_scalar_fft_merkle_and_native_dots() {
+    check_digit_source(&CpuReferenceGpuBackend);
+}
+
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires an H100 and compiled sm_90a image"]
+fn h100_registered_digit_source_matches_all_scalar_cells_and_root() {
+    check_digit_source(&oboro_cuda::CudaKernelBackend::open(0).unwrap());
+}
 
 fn check_wide_grid(backend: &dyn GpuKernelBackend) {
     // Both grids span 38 digits. Pair the largest finite words with the
@@ -35,7 +115,7 @@ fn check_wide_grid(backend: &dyn GpuKernelBackend) {
     );
     // Tiles of 2, 2 and 1 outputs, each using three GEMVs (16+16+6 digits).
     let budget = 2 * 38 * (k + size_of::<Ext16M31>());
-    let result = project(backend, &weights, &x, budget).unwrap();
+    let result = project(backend, &weights, &x, None, budget).unwrap();
     assert_eq!(result.weight_grid, expected.weight_grid);
     assert_eq!(result.input_grid, expected.input_grid);
     assert_eq!(result.sums, expected.sums);
