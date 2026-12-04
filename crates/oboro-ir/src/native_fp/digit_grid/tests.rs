@@ -156,3 +156,54 @@ fn check_signed_claims_before_recombination() {
     assert_eq!(check(1, 1, &[1, 2], &[0]), Err(NativeFpError::Shape));
     assert_eq!(check(1, 1, &[1], &[]), Err(NativeFpError::Shape));
 }
+
+#[test]
+fn diagonals_round_midpoints_sticky_and_signed_subnormals_once() {
+    // BF16 1, 2^-8, 2^-24 on a finite grid wider than one plane.
+    let weight = [0x3f80, 0x3b80, 0x3380];
+    for (x, expected) in [
+        ([0x3f80, 0x3f80, 0], 0x3f80),
+        ([0x3f80, 0x3f80, 0x3f80], 0x3f81),
+        ([0x3f80, 0x4040, 0], 0x3f82),
+    ] {
+        let claim = Bf16ProjectionContractions::from_operands(&weight, &x).unwrap();
+        let diagonals = claim.diagonals().unwrap();
+        assert_eq!(claim.output_bits, [expected]);
+        Bf16ProjectionContractions::verify_diagonal_outputs(
+            claim.weight_grid,
+            claim.input_grid,
+            3,
+            1,
+            &diagonals,
+            &[expected],
+        )
+        .unwrap();
+        assert!(Bf16ProjectionContractions::verify_diagonal_outputs(
+            claim.weight_grid,
+            claim.input_grid,
+            3,
+            1,
+            &diagonals,
+            &[expected ^ 1]
+        )
+        .is_err());
+    }
+    let tiny = Bf16ProjectionContractions::from_operands(&[0x8001], &[0x3f00]).unwrap();
+    assert_eq!(tiny.output_bits, [0x8000]);
+    let check = |n, word| {
+        Bf16ProjectionContractions::verify_diagonal_outputs(
+            tiny.weight_grid,
+            tiny.input_grid,
+            1,
+            1,
+            &[n],
+            &[word],
+        )
+    };
+    check(-1, 0x8000).unwrap();
+    check(0, 0).unwrap();
+    assert!(check(0, 0x8000).is_err());
+    for n in [-2 * 127 * 127 - 1, 2 * 127 * 127 + 1, i32::MIN] {
+        assert_eq!(check(n, 0), Err(NativeFpError::Bound));
+    }
+}

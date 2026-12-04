@@ -23,7 +23,18 @@ pub fn validate_recursive_geometry<F: ExtensionField>(
     source_kind: SourceKind,
     limits: &WireLimits,
 ) -> Result<(), VerifyError> {
-    segment_geometries::<F>(levels, source_ids, source_kind, limits).map(|_| ())
+    let geometry = segment_geometries::<F>(levels, source_ids, source_kind, limits)?;
+    // A nonempty leaf set and its missing siblings cover at least one path.
+    // Include all scalar messages, before allocating enclosing public claims.
+    let last = &levels[levels.len() - 1];
+    let mut total = (1u64 << last.log_cols) * F::WIRE_BYTES as u64;
+    for (i, segment) in geometry.iter().enumerate() {
+        total += segment.minimum_extent(limits)? as u64;
+        if i > 0 {
+            total += 64 + 3 * u64::from(levels[i].log_rows) * F::WIRE_BYTES as u64;
+        }
+    }
+    check_size(total, limits).map(|_| ())
 }
 
 pub(super) fn segment_geometries<F: ExtensionField>(
@@ -63,7 +74,7 @@ pub(super) fn segment_geometries<F: ExtensionField>(
                 tree_depth: (l.log_cols + l.blowup_bits) as u8,
                 cap_depth: l.cap_depth as u8,
             };
-            g.check_minimum_extent(limits)?;
+            g.minimum_extent(limits)?;
             Ok(g)
         })
         .collect()

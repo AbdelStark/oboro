@@ -10,9 +10,9 @@ use oboro_pcs::interlevel::validate_recursive_geometry;
 use oboro_pcs::wire::MAX_U1_LOG_COLS;
 
 const ANCHOR: [u8; 4] = *b"OBPA";
-const RECEIPT: [u8; 4] = *b"OBPR";
-const HEADER_BYTES: usize = 16;
-const TAG_BYTES: usize = 64;
+pub(super) const RECEIPT: [u8; 4] = *b"OBPR";
+pub(super) const HEADER_BYTES: usize = 16;
+pub(super) const TAG_BYTES: usize = 64;
 const LEVEL_BYTES: usize = 11;
 
 /// Caller-authorized registry, request, model source slot and start row of a
@@ -25,11 +25,11 @@ pub struct PublicProjectionContext {
     pub output_row_offset: u32,
 }
 
-fn invalid(reason: &'static str) -> OboroError {
+pub(super) fn invalid(reason: &'static str) -> OboroError {
     VerifyError::MalformedPayload { reason }.into()
 }
 
-fn check_size(size: usize, cap: usize) -> Result<(), WireError> {
+pub(super) fn check_size(size: usize, cap: usize) -> Result<(), WireError> {
     if size > cap {
         return Err(WireError::PayloadExceedsMaxSize {
             declared: size as u64,
@@ -39,19 +39,29 @@ fn check_size(size: usize, cap: usize) -> Result<(), WireError> {
     Ok(())
 }
 
-fn begin_frame(magic: [u8; 4], payload: usize, cap: usize) -> Result<Vec<u8>, OboroError> {
+pub(super) fn begin_frame(
+    magic: [u8; 4],
+    version: u8,
+    payload: usize,
+    cap: usize,
+) -> Result<Vec<u8>, OboroError> {
     let size = payload
         .checked_add(HEADER_BYTES)
         .ok_or_else(|| invalid("projection frame size overflow"))?;
     check_size(size, cap)?;
     let mut out = Vec::with_capacity(size);
     out.extend(magic);
-    out.extend([1, 0, 0, 0]);
+    out.extend([version, 0, 0, 0]);
     out.extend((payload as u64).to_le_bytes());
     Ok(out)
 }
 
-fn open_frame(bytes: &[u8], magic: [u8; 4], cap: usize) -> Result<WireCursor<'_>, OboroError> {
+pub(super) fn open_frame(
+    bytes: &[u8],
+    magic: [u8; 4],
+    expected_version: u8,
+    cap: usize,
+) -> Result<WireCursor<'_>, OboroError> {
     check_size(bytes.len(), cap)?;
     let mut r = WireCursor::new(bytes);
     let actual = r.read_exact(4)?.try_into().expect("four bytes");
@@ -63,7 +73,7 @@ fn open_frame(bytes: &[u8], magic: [u8; 4], cap: usize) -> Result<WireCursor<'_>
         .into());
     }
     let version = r.read_u8()?;
-    if version != 1 {
+    if version != expected_version {
         return Err(WireError::UnsupportedVersion { version }.into());
     }
     for &byte in r.read_exact(3)? {
@@ -86,7 +96,7 @@ impl Bf16ProjectionAnchor {
     /// Validate the shape before constructing any verification tables. With
     /// MAX_U1_LOG_COLS=20 the largest initial Ext16 weight vector is 64 MiB.
     /// The m=18 registration geometry uses 16 MiB for that vector.
-    fn validate_portable(&self, limits: &WireLimits) -> Result<(), OboroError> {
+    pub(super) fn validate_portable(&self, limits: &WireLimits) -> Result<(), OboroError> {
         self.row_bits()?;
         if self.levels[0].log_cols > u32::from(MAX_U1_LOG_COLS) {
             return Err(invalid("portable projection exceeds verifier column limit"));
@@ -100,7 +110,7 @@ impl Bf16ProjectionAnchor {
     }
 
     // Called after geometry validation, which bounds all compact integer fields.
-    fn canonical_payload(&self) -> Vec<u8> {
+    pub(super) fn canonical_payload(&self) -> Vec<u8> {
         let mut p = Vec::with_capacity(154 + LEVEL_BYTES * self.levels.len());
         p.extend(self.root);
         p.extend(self.raw_sha512);
@@ -128,7 +138,7 @@ impl Bf16ProjectionAnchor {
     pub fn encode(&self, limits: &WireLimits) -> Result<Vec<u8>, OboroError> {
         self.validate_portable(limits)?;
         let payload = self.canonical_payload();
-        let mut out = begin_frame(ANCHOR, payload.len(), limits.max_obm_bytes)?;
+        let mut out = begin_frame(ANCHOR, 1, payload.len(), limits.max_obm_bytes)?;
         out.extend(payload);
         Ok(out)
     }
@@ -136,7 +146,7 @@ impl Bf16ProjectionAnchor {
     /// Parse and validate a descriptor. The caller authenticates its identity
     /// and conversion from the complete raw checkpoint through the registry.
     pub fn decode(bytes: &[u8], limits: &WireLimits) -> Result<Self, OboroError> {
-        let mut r = open_frame(bytes, ANCHOR, limits.max_obm_bytes)?;
+        let mut r = open_frame(bytes, ANCHOR, 1, limits.max_obm_bytes)?;
         let root = r.read_digest512()?;
         let raw_sha512 = r.read_digest512()?;
         let rows = usize::try_from(r.read_u64()?)
@@ -199,7 +209,7 @@ impl Bf16ProjectionAnchor {
         bytes: &[u8],
         limits: &WireLimits,
     ) -> Result<Vec<u16>, OboroError> {
-        let mut r = open_frame(bytes, RECEIPT, limits.max_obp_bytes)?;
+        let mut r = open_frame(bytes, RECEIPT, 1, limits.max_obp_bytes)?;
         self.validate_portable(limits)?;
         if activation.len() != self.k {
             return Err(invalid("incorrect portable activation width"));
@@ -327,6 +337,7 @@ impl PublicBf16Projection<'_> {
         )?;
         let mut out = begin_frame(
             RECEIPT,
+            1,
             prefix - HEADER_BYTES + body.len(),
             limits.max_obp_bytes,
         )?;

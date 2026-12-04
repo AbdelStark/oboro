@@ -160,3 +160,16 @@ The following inputs reproduce those counts. The activation width column gives t
 | Down | 2,048 and 2,048 | 14,336 | 6 | 4 × 1, 5 × 30, 6 × 1 | 10,020,529 |
 
 Proceed to the public first-block implementation with the scalar differential retained. Admission requires independent receiver pins and complete graph coverage, the span and rounding checks above, full Policy 3 union at or below `2^−360`, and a canonical bounded frame. Reject a group when an admission check fails. For rollout, compare scalar and joint runs at `T=1,8,32` against the same independent full-residual oracle, verify on a CPU without weights and report actual receipt bytes, body counts, prover/receiver time, source reads and hardware separately. Reject progression beyond the pilot if any numerical result differs, a negative control accepts, or measured multi-position receipts fail to reduce total bytes and recursive opening count. Wider graphs, confidential use and alternate grouping have their own admissions.
+
+### Issuing and replaying the public pilot
+
+Prepare the ordered OBBI input and captures with the scalar block oracle. Place the independently authorized registry and OBBI in `RUN/public/registry.bin` and `RUN/public/input.bin`. Supply the existing private registration and its original leaf salts to the issuer. The complete slot range for a single worker is `0 7`. Concurrent workers can use disjoint slot ranges against the same directory.
+
+```sh
+prove_llama_singleton block-joint RUN REGISTRATION CAPTURES REGISTRY_SHA512 INPUT_SHA512 0 7 SHARDS...
+replay_llama_pair block-joint RECEIVED_PUBLIC REGISTRY_SHA512 INPUT_SHA512 EXPECTED_RESIDUALS_SHA512
+```
+
+Transfer the complete `public` directory to the separate CPU verifier. Its seven `activations/SSS.bf16` files carry the provisional graph rows in position order. Its ten `receipts/SSS-OOOOOO.obpr` files correspond to the registered role and row offsets. The receiver checks the exact file inventory, verifies the registered openings, checks all seven causal graph predecessors at every position, and compares all residual bytes to the supplied digest. Its JSON accounts separately for activations, registry, input, and each receipt's header, context, served words, signed coefficients and recursive body. The CPU build uses `cargo build --release --locked --offline -p oboro --no-default-features --features verifier-only,simd-sha512 --example replay_llama_pair`.
+
+The separate CPU receiver accepted measured packages at 1, 8 and 32 positions and reproduced every scalar and independent-oracle residual and trace. The first 32-position run used 10 recursive openings and 133,944,138 receipt bytes. Its complete public package was 137,266,443 bytes and CPU verification took 10.87 s. For the eight-position causal control, the issuer swapped the first two query captures and issued a valid fresh query receipt. A standalone verifier accepted that projection, obtaining both donor rows. The block verifier rejected it at the predecessor check under the original registry and input pins. [Per-tile wire sizes, differential digests and control](../measurements/llama31-8b-public-layer0-joint.json) · [Repeated matched trials](https://github.com/AbdelStark/oboro/issues/195)

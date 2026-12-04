@@ -14,9 +14,9 @@ pub const MAX_BLOCK_INPUT_BYTES: usize = 12 + MAX_POSITIONS * ROW_BYTES;
 /// 4096 LE16 input words. These are public block inputs supplied by the
 /// application. A full-model statement would also authenticate their embedding.
 pub struct BlockInputs {
-    digest: [u8; 64],
+    pub(super) digest: [u8; 64],
     tokens: Vec<u32>,
-    rows: Vec<Vec<u16>>,
+    pub(super) rows: Vec<Vec<u16>>,
 }
 
 impl BlockInputs {
@@ -139,18 +139,28 @@ impl ModelRegistry {
                 })
             },
         )?;
-        let mut hash = Sha512::new();
-        let mut audits = Vec::with_capacity(n);
-        for ((words, audit), stream) in results.into_iter().zip(receipts) {
+        for stream in receipts {
             stream.finish()?;
-            write_words(&mut hash, &words);
-            audits.push(audit);
         }
-        if audits.len() != n || hash.finalize() != expected_residuals {
-            return Err(invalid("layer-zero residual differs from expected output"));
-        }
-        Ok(audits)
+        check_residuals(results, n, expected_residuals)
     }
+}
+
+pub(super) fn check_residuals(
+    results: Vec<(Vec<u16>, BlockAudit)>,
+    positions: usize,
+    expected: [u8; 64],
+) -> Result<Vec<BlockAudit>, OboroError> {
+    let mut hash = Sha512::new();
+    let mut audits = Vec::with_capacity(positions);
+    for (words, audit) in results {
+        write_words(&mut hash, &words);
+        audits.push(audit);
+    }
+    if audits.len() != positions || hash.finalize() != expected {
+        return Err(invalid("layer-zero residual differs from expected output"));
+    }
+    Ok(audits)
 }
 
 #[cfg(test)]

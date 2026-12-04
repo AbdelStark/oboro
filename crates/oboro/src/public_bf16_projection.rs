@@ -29,6 +29,7 @@ use oboro_pcs::{wire::VerifyError, LigeritoLevelSpec};
 #[cfg(feature = "proving")]
 use oboro_prover::encode_circle_extension_rows;
 
+mod joint;
 mod wire;
 pub use wire::PublicProjectionContext;
 
@@ -312,26 +313,13 @@ impl PublicBf16Projection<'_> {
         columns: &[Vec<M31>],
         successor_salts: Vec<Vec<[u8; 64]>>,
     ) -> Result<PublicRecursiveProof<F>, OboroError> {
-        let Prepared {
-            mut transcript,
-            rows,
-            columns: weights,
-            value,
-        } = self.prepare(binding)?;
-        if rows.len().checked_mul(weights.len()) != Some(packed_weights.len()) {
-            return Err(VerifyError::InvalidPolicy {
-                reason: "incorrect packed digit matrix size",
-            }
-            .into());
-        }
-        let folded = backend.tensor_core_split_gemv_ext16(&rows, packed_weights, weights.len())?;
-        self.anchor.claim(&rows, &weights, value).open_with_encoder(
-            &mut transcript,
-            &folded,
+        self.prepare(binding)?.open(
+            self.anchor,
+            backend,
+            packed_weights,
             tree,
             columns,
             successor_salts,
-            |log, width, row| Ok(encode_circle_extension_rows(backend, log, width, row)?),
         )
     }
 
@@ -348,6 +336,41 @@ impl PublicBf16Projection<'_> {
             .anchor
             .claim(&rows, &columns, value)
             .verify(&mut transcript, proof)?)
+    }
+}
+
+#[cfg(feature = "proving")]
+impl Prepared {
+    fn open(
+        self,
+        anchor: &Bf16ProjectionAnchor,
+        backend: &dyn GpuKernelBackend,
+        packed_weights: &[i8],
+        tree: &SaltedMerkleTree512,
+        columns: &[Vec<M31>],
+        successor_salts: Vec<Vec<[u8; 64]>>,
+    ) -> Result<PublicRecursiveProof<F>, OboroError> {
+        let Prepared {
+            mut transcript,
+            rows,
+            columns: weights,
+            value,
+        } = self;
+        if rows.len().checked_mul(weights.len()) != Some(packed_weights.len()) {
+            return Err(VerifyError::InvalidPolicy {
+                reason: "incorrect packed digit matrix size",
+            }
+            .into());
+        }
+        let folded = backend.tensor_core_split_gemv_ext16(&rows, packed_weights, weights.len())?;
+        anchor.claim(&rows, &weights, value).open_with_encoder(
+            &mut transcript,
+            &folded,
+            tree,
+            columns,
+            successor_salts,
+            |log, width, row| Ok(encode_circle_extension_rows(backend, log, width, row)?),
+        )
     }
 }
 

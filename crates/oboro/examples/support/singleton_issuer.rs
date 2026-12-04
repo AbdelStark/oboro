@@ -345,7 +345,7 @@ impl RegisteredSlot<'_> {
 
 /// A worker killed during publication leaves only a private staging file. A
 /// competing proof can have different salts, so authenticate the winning file.
-fn publish_receipt(
+pub(super) fn publish_receipt(
     staging: &Path,
     dest: &Path,
     bytes: &[u8],

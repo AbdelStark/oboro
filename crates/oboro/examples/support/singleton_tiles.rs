@@ -23,6 +23,14 @@ fn fresh_salts(rng: &mut OsCsprng, leaves: usize) -> Result<Vec<[u8; 64]>> {
     Ok(salts)
 }
 
+pub(super) fn successor_salts(anchor: &Bf16ProjectionAnchor) -> Result<Vec<Vec<[u8; 64]>>> {
+    let mut rng = OsCsprng::new()?;
+    anchor.levels[1..]
+        .iter()
+        .map(|l| fresh_salts(&mut rng, count(l)))
+        .collect()
+}
+
 fn registered_salts(mut file: File, leaves: usize) -> Result<Vec<[u8; 64]>> {
     if file.metadata()?.len() != leaves as u64 * 64 {
         return Err("incorrect registered BF16 salt extent".into());
@@ -81,12 +89,13 @@ pub(super) fn register_tile(
     Ok(template)
 }
 
-fn reconstruct(
+pub(super) fn reconstruct(
     backend: &dyn GpuKernelBackend,
     anchor: &Bf16ProjectionAnchor,
     raw_tile: &[u16],
     salt_path: &Path,
 ) -> Result<Bf16DigitSource> {
+    check_tile(anchor, raw_tile)?;
     let leaves = count(&anchor.levels[0]);
     let salts = registered_salts(File::open(salt_path)?, leaves)?;
     let source = Bf16DigitSource::build(
@@ -111,7 +120,6 @@ pub(super) fn check_cpu_registration(
     raw_tile: &[u16],
     salt_path: &Path,
 ) -> Result<()> {
-    check_tile(anchor, raw_tile)?;
     reconstruct(&CpuReferenceGpuBackend, anchor, raw_tile, salt_path)?;
     Ok(())
 }
@@ -140,7 +148,6 @@ impl<'a> AuthenticatedTile<'a> {
         words: &'a [u16],
         salt_path: &Path,
     ) -> Result<Self> {
-        check_tile(anchor, words)?;
         let source = reconstruct(backend, anchor, words, salt_path)?;
         Ok(Self {
             anchor,
@@ -174,11 +181,7 @@ impl<'a> AuthenticatedTile<'a> {
         )?;
         timings.contractions += start.elapsed();
         let start = Instant::now();
-        let mut rng = OsCsprng::new()?;
-        let successor_salts = self.anchor.levels[1..]
-            .iter()
-            .map(|l| fresh_salts(&mut rng, count(l)))
-            .collect::<Result<Vec<_>>>()?;
+        let successor_salts = successor_salts(self.anchor)?;
         let statement = PublicBf16Projection {
             anchor: self.anchor,
             activation,

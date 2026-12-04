@@ -196,6 +196,71 @@ impl Bf16ProjectionContractions {
         })
     }
 
+    /// Collapse each output's radix-128 digit-pair claims by their exponent sum.
+    pub fn diagonals(&self) -> Result<Vec<i32>, NativeFpError> {
+        let dw = self.weight_grid.len();
+        let dx = self.input_grid.len();
+        let rows = self.output_bits.len();
+        if rows == 0 || rows.checked_mul(dw * dx) != Some(self.sums.len()) {
+            return Err(NativeFpError::Shape);
+        }
+        let width = dw + dx - 1;
+        let mut diagonals = Vec::with_capacity(rows * width);
+        let mut row = vec![0i64; width];
+        for pairs in self.sums.chunks_exact(dw * dx) {
+            row.fill(0);
+            for (i, plane) in pairs.chunks_exact(dx).enumerate() {
+                for (j, &n) in plane.iter().enumerate() {
+                    row[i + j] += i64::from(n);
+                }
+            }
+            for &n in &row {
+                diagonals.push(i32::try_from(n).map_err(|_| NativeFpError::Bound)?);
+            }
+        }
+        Ok(diagonals)
+    }
+
+    /// Check each signed convolution diagonal's independent bound and reassemble
+    /// the exact dyadic dot before its single BF16 rounding.
+    pub fn verify_diagonal_outputs(
+        weight: Bf16DigitGrid,
+        input: Bf16DigitGrid,
+        k: usize,
+        rows: usize,
+        diagonals: &[i32],
+        outputs: &[u16],
+    ) -> Result<(), NativeFpError> {
+        if !(1..=MAX_NATIVE_DOT_LEN).contains(&k) {
+            return Err(NativeFpError::Shape);
+        }
+        // A BF16 operand occupies at most two digit planes. Thus at most two
+        // products per k contribute to one diagonal. Either diagonal may be
+        // negative, hence the further factor of two for their difference.
+        let bound = 2 * k as i32 * DIGIT_MAX * DIGIT_MAX;
+        check_integer_span(2 * i128::from(bound)).map_err(|_| NativeFpError::Bound)?;
+        let width = weight.len() + input.len() - 1;
+        if rows == 0 || outputs.len() != rows || rows.checked_mul(width) != Some(diagonals.len()) {
+            return Err(NativeFpError::Shape);
+        }
+        for (&word, row) in outputs.iter().zip(diagonals.chunks_exact(width)) {
+            let mut dot = ExactDot::default();
+            for (s, &n) in row.iter().enumerate() {
+                if !(-bound..=bound).contains(&n) {
+                    return Err(NativeFpError::Bound);
+                }
+                dot.add(
+                    i128::from(n),
+                    weight.exponent() + input.exponent() + DIGIT_BITS * s as i32,
+                )?;
+            }
+            if dot.round_bf16()? != word {
+                return Err(NativeFpError::ClaimMismatch);
+            }
+        }
+        Ok(())
+    }
+
     /// Check bounds and single-round each output from the supplied integer claims.
     /// The caller binds the grids and authenticates the claims against the operands.
     pub fn verify_outputs(
