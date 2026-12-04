@@ -76,6 +76,41 @@ impl ExactDot {
         Ok(())
     }
 
+    /// Compare a nonnegative sum times `factor` with `coefficient × 2^exponent`.
+    /// The comparison retains bits below the accumulator grid and above its top.
+    pub(super) fn cmp_scaled_nonnegative(
+        &self,
+        factor: u64,
+        coefficient: u64,
+        exponent: i32,
+    ) -> Result<Ordering, NativeFpError> {
+        if self.negative != [0; LIMBS] {
+            return Err(NativeFpError::Bound);
+        }
+        let mut product = [0; LIMBS + 1];
+        let mut carry = 0u128;
+        for (out, &word) in product.iter_mut().zip(&self.positive) {
+            let scaled = u128::from(word) * u128::from(factor) + carry;
+            *out = scaled as u64;
+            carry = scaled >> 64;
+        }
+        product[LIMBS] = carry as u64;
+
+        let shift = i64::from(exponent) + GRID_BITS as i64;
+        let shifted = u128::from(coefficient) << shift.rem_euclid(64);
+        let other = [shifted as u64, (shifted >> 64) as u64];
+        // Compare from the highest occupied word down. Word positions can be
+        // negative on the right, e.g. for a dyadic below the grid.
+        fn occupied(words: &[u64], offset: i64) -> impl Iterator<Item = (i64, u64)> + '_ {
+            words
+                .iter()
+                .enumerate()
+                .rev()
+                .filter_map(move |(i, &word)| (word != 0).then_some((offset + i as i64, word)))
+        }
+        Ok(occupied(&product, 0).cmp(occupied(&other, shift.div_euclid(64))))
+    }
+
     /// Round the exact signed result once to finite BF16, nearest with even
     /// ties. Mathematical zero is +0. Strictly negative values that round
     /// to zero retain their sign.

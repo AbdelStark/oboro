@@ -118,13 +118,22 @@ impl Llama31Bf16Checkpoint {
     pub fn stream_tensor(
         &mut self,
         name: &str,
-        visit: impl FnMut(&[u8]) -> io::Result<()>,
+        mut visit: impl FnMut(&[u8]) -> io::Result<()>,
     ) -> Result<(), ShardError> {
-        self.shards
-            .iter_mut()
-            .find(|s| s.tensor(name).is_some())
-            .ok_or(ShardError::TensorNotFound)?
-            .stream_tensor(name, visit)
+        self.visit_tensor(name, |bytes| visit(bytes).map_err(ShardError::from))
+    }
+
+    pub(super) fn visit_tensor<E: From<ShardError>>(
+        &mut self,
+        name: &str,
+        visit: impl FnMut(&[u8]) -> Result<(), E>,
+    ) -> Result<(), E> {
+        for shard in &mut self.shards {
+            if let Some(tensor) = shard.tensor(name) {
+                return shard.stream_range(tensor.start, tensor.end, visit);
+            }
+        }
+        Err(ShardError::TensorNotFound.into())
     }
 
     /// Read all payloads and count delivered bytes. Validated tensor extents
@@ -134,7 +143,7 @@ impl Llama31Bf16Checkpoint {
         for shard in &mut self.shards {
             shard.stream_range(0, shard.state.len - shard.data_start, |chunk| {
                 read += chunk.len() as u64;
-                Ok(())
+                Ok::<_, ShardError>(())
             })?;
         }
         Ok(read)
