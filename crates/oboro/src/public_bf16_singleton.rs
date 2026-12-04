@@ -1,4 +1,4 @@
-//! Public dense Llama arithmetic for complete one- and two-token graphs and
+//! Public dense Llama arithmetic for full-depth causal sequences and
 //! first-block prefixes of up to 32 positions, with batch one and empty initial KV.
 //! The caller registers the model and supplies each requested projection.
 //! The source authenticates projection provenance and PCS openings.
@@ -10,7 +10,7 @@ use oboro_core::Sha512;
 use oboro_ir::native_fp::{NativeFpError, MAX_NATIVE_DOT_LEN};
 use oboro_ir::{LayerKind, ModelBlueprint};
 use pair::Position;
-pub use pair::{execute_first_block, execute_pair};
+pub use pair::{execute_first_block, execute_pair, CausalSequence};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SingletonShape {

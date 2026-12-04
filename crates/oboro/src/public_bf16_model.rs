@@ -6,6 +6,7 @@
 
 mod block;
 mod block_joint;
+mod generation;
 mod layout;
 mod pair;
 mod registry;
@@ -16,6 +17,7 @@ use crate::public_bf16_singleton::{
 use crate::{OboroError, PcsError, VerifyError};
 pub use block::{BlockInputs, MAX_BLOCK_INPUT_BYTES};
 pub use block_joint::{JointBlockFiles, JointTileBytes};
+pub use generation::{GenerationRequest, MAX_GENERATION_REQUEST_BYTES};
 pub use layout::*;
 use oboro_core::{Sha512, WireLimits, M31};
 use oboro_pcs::{MerkleAuthPath512, SaltedMerkleTree512};

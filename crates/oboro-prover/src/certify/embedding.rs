@@ -32,7 +32,7 @@ impl Llama31Bf16Checkpoint {
         backend: &dyn GpuKernelBackend,
         entropy: &mut impl EntropySource,
     ) -> Result<PublicEmbeddingRow, ProverError> {
-        let [row] = self.embedding_rows(source_id, [token], backend, entropy)?;
+        let [row] = self.register_public_embedding_rows(source_id, [token], backend, entropy)?;
         Ok(row)
     }
 
@@ -45,16 +45,20 @@ impl Llama31Bf16Checkpoint {
         backend: &dyn GpuKernelBackend,
         entropy: &mut impl EntropySource,
     ) -> Result<[PublicEmbeddingRow; 2], ProverError> {
-        self.embedding_rows(source_id, tokens, backend, entropy)
+        self.register_public_embedding_rows(source_id, tokens, backend, entropy)
     }
 
-    fn embedding_rows<const N: usize>(
+    /// Enroll up to 32 ordered public rows against one complete salted table.
+    pub fn register_public_embedding_rows<const N: usize>(
         &mut self,
         source_id: u32,
         tokens: [usize; N],
         backend: &dyn GpuKernelBackend,
         entropy: &mut impl EntropySource,
     ) -> Result<[PublicEmbeddingRow; N], ProverError> {
+        if !(1..=32).contains(&N) {
+            return Err(invalid("invalid number of enrolled public embedding rows"));
+        }
         let model = llama3_1_8b();
         register_rows(
             source_id,

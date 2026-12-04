@@ -175,7 +175,7 @@ def trace_row(h, key, values):
     h.update(words(values).tobytes())
 
 
-def trace(tokens, pos, before, rotated_keys, v, after):
+def trace(tokens, pos, before, rotated_keys, v, after, *, layer=0):
     if pos == 0:
         h = hashlib.sha512(b"OBORO-public-singleton-bf16-block-v1")
     elif pos == 1:
@@ -199,7 +199,7 @@ def trace(tokens, pos, before, rotated_keys, v, after):
             KV,
             HEAD_WIDTH,
             VOCAB,
-            0,
+            layer,
         )
     )
     for key, values in before.items():

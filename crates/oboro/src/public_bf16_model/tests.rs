@@ -255,3 +255,108 @@ fn pair_charges_both_positions_before_admission() {
     registry.interactive_error = f64::from_bits(registry.interactive_error.to_bits() + 1);
     assert!(registry.pair_interactive_bits().is_err());
 }
+
+impl JointBlockFiles for MissingTile {
+    fn activations(
+        &mut self,
+        slot: u32,
+        positions: usize,
+        width: usize,
+    ) -> Result<Vec<Vec<u16>>, OboroError> {
+        assert_eq!((slot, width), (0, 4096));
+        Ok(vec![vec![0; width]; positions])
+    }
+}
+
+#[test]
+fn generation_authenticates_every_embedding_and_charges_the_complete_joint_schedule() {
+    // These two leaves lie under different children of the root. Build each
+    // branch separately, then use its top hash as the other leaf's final sibling.
+    let tokens = [128000u32, 9906];
+    let words = tokens.map(|id| vec![if id == 9906 { 0x3f80 } else { 0x4000 }; 4096]);
+    let mut paths = tokens.map(|id| MerkleAuthPath512 {
+        leaf_index: id as usize,
+        salt: [id as u8; 64],
+        siblings: (0..16).map(|d| [d + 1; 64]).collect(),
+    });
+    let branches = [0, 1].map(|i| {
+        let path = &paths[i];
+        let cells = vec![M31::new(u32::from(words[i][0])); 4096];
+        let mut node = hash_salted_leaf(
+            EMBEDDING_SOURCE_ID,
+            4096,
+            u64::from(tokens[i]),
+            &path.salt,
+            &cells,
+        );
+        for (d, sibling) in path.siblings.iter().enumerate() {
+            node = if (tokens[i] >> d) & 1 == 0 {
+                hash_internal_node(&node, sibling)
+            } else {
+                hash_internal_node(sibling, &node)
+            };
+        }
+        node
+    });
+    paths[0].siblings.push(branches[1]);
+    paths[1].siblings.push(branches[0]);
+    let (mut registry, _) = fixture(hash_internal_node(&branches[1], &branches[0]));
+    let reply: Vec<_> = (0..7).map(|i| tokens[i % 2]).collect();
+    let request = GenerationRequest::new(&tokens, 7, &reply).unwrap();
+    let winners: Vec<_> = [vec![7], reply].concat();
+    let mut embeddings: Vec<_> = request
+        .inputs()
+        .iter()
+        .map(|&id| {
+            let i = usize::from(id == tokens[1]);
+            (words[i].clone(), paths[i].clone())
+        })
+        .collect();
+    let pins = [[0; 64]; 8];
+    let mut files = MissingTile(0);
+    let verdict = |openings: &[(Vec<u16>, MerkleAuthPath512)], files: &mut MissingTile| {
+        registry
+            .verify_generation(
+                &request,
+                &winners,
+                &pins,
+                openings,
+                files,
+                &WireLimits::default(),
+            )
+            .err()
+    };
+    assert!(matches!(
+        verdict(&embeddings, &mut files),
+        Some(OboroError::Verify(VerifyError::InvalidPolicy {
+            reason: "missing test projection receipt"
+        }))
+    ));
+    assert_eq!(files.0, 1);
+    // Both rows/paths are individually valid for the registered root. Swapping
+    // the two final entries must reject before any opening is consumed.
+    embeddings.swap(6, 7);
+    assert!(matches!(
+        verdict(&embeddings, &mut files),
+        Some(OboroError::Verify(VerifyError::InvalidPolicy {
+            reason: "embedding path does not match requested token row"
+        }))
+    ));
+    assert_eq!(files.0, 1);
+    embeddings.swap(6, 7);
+    embeddings[7].1.siblings[3][0] ^= 1;
+    assert!(verdict(&embeddings, &mut files).is_some());
+    assert_eq!(files.0, 1);
+    let q = registry.generation_context(&request, 0, 0).unwrap();
+    assert_eq!(q.registry_sha512, registry.digest());
+    assert_ne!(q.request_sha512, request.digest());
+    assert!(registry.generation_context(&request, 0, 1).is_err());
+    assert!(registry.generation_context(&request, 225, 0).is_err());
+    assert!(registry.generation_interactive_bits(32).unwrap() >= 360.0);
+    assert!(registry.generation_interactive_bits(33).is_err());
+    for a in registry.projections.iter_mut().flatten() {
+        a.levels[0].q_queries = 1380;
+        oboro_pcs::udr::require_policy3_security(a.joint_interactive_error(32).unwrap()).unwrap();
+    }
+    assert!(registry.generation_interactive_bits(32).is_err());
+}

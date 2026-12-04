@@ -1,4 +1,4 @@
-//! Two-pass layer-zero verification. Every projection is authenticated over
+//! Two-pass verification of the public joint projection cohorts. Every projection is authenticated over
 //! provisional public inputs, which must match the later causal execution.
 use super::*;
 use crate::public_bf16_singleton::{execute_first_block, BlockAudit};
@@ -54,14 +54,18 @@ impl VerifiedProjection {
 
 struct PositionReplay<'a> {
     registry: &'a ModelRegistry,
+    embedding: Option<(u32, &'a [u16])>,
     projections: std::vec::IntoIter<VerifiedProjection>,
 }
 
 impl SingletonSource for PositionReplay<'_> {
     type Error = OboroError;
 
-    fn embedding(&mut self, _: u32) -> Result<Vec<u16>, Self::Error> {
-        Err(invalid("block starts from authenticated public residuals"))
+    fn embedding(&mut self, token: u32) -> Result<Vec<u16>, Self::Error> {
+        match self.embedding {
+            Some((expected, words)) if token == expected => Ok(words.to_vec()),
+            _ => Err(invalid("missing joint graph embedding or unexpected token")),
+        }
     }
     fn norm(&mut self, role: NormRole) -> Result<Vec<u16>, Self::Error> {
         Ok(self.registry.gamma(role)?.to_vec())
@@ -79,7 +83,7 @@ impl SingletonSource for PositionReplay<'_> {
         row.consume(role, input, outputs)
     }
     fn completed_block(&mut self, _: &BlockAudit) -> Result<(), Self::Error> {
-        if self.projections.len() != 0 {
+        if self.embedding.is_none() && self.projections.len() != 0 {
             return Err(invalid("unconsumed joint graph projection"));
         }
         Ok(())
@@ -106,11 +110,15 @@ impl ModelRegistry {
     /// Upward-rounded union bound over the complete registered layer-zero
     /// inventory, reserving all 38 possible BF16 activation digits per tile.
     pub fn first_block_joint_interactive_bits(&self, positions: usize) -> Result<f64, OboroError> {
+        self.joint_interactive_bits(positions, 7)
+    }
+
+    fn joint_interactive_bits(&self, positions: usize, slots: usize) -> Result<f64, OboroError> {
         if !(1..=32).contains(&positions) {
             return Err(invalid("invalid joint block position count"));
         }
         let mut error = 0.0;
-        for slot in 0..7 {
+        for slot in 0..slots {
             for tile in self.tiles(projection_role(slot)?)? {
                 error = round_error_up(error + tile.joint_interactive_error(positions)?);
             }
@@ -130,9 +138,100 @@ impl ModelRegistry {
     ) -> Result<Vec<BlockAudit>, OboroError> {
         let positions = inputs.tokens().len();
         self.first_block_joint_interactive_bits(positions)?;
+        let graph = self.verify_joint_roles(inputs.digest, positions, 7, source, limits)?;
+        let mut verified = graph.into_iter().enumerate();
+        let results = execute_first_block(
+            &model_shape()?,
+            inputs.tokens(),
+            EPSILON_BITS,
+            &inputs.rows,
+            |position| {
+                let (index, rows) = verified
+                    .next()
+                    .ok_or_else(|| invalid("missing joint position"))?;
+                if index != position {
+                    return Err(invalid("unexpected joint position"));
+                }
+                Ok(PositionReplay {
+                    registry: self,
+                    embedding: None,
+                    projections: rows.into_iter(),
+                })
+            },
+        )?;
+        block::check_residuals(results, positions, expected_residuals)
+    }
+    /// Upward-rounded whole-model bound for the fixed 8/32-position generation cohorts.
+    pub fn generation_interactive_bits(&self, positions: usize) -> Result<f64, OboroError> {
+        if !matches!(positions, 8 | 32) {
+            return Err(invalid("unsupported generation cohort"));
+        }
+        self.joint_interactive_bits(positions, PROJECTION_COUNT)
+    }
+
+    /// Check the independently authorized logits and winners at every position
+    /// and all greedy append links, including the final reply word.
+    pub fn verify_generation(
+        &self,
+        request: &GenerationRequest,
+        expected_winners: &[u32],
+        expected_logits_sha512: &[[u8; 64]],
+        embeddings: &[(Vec<u16>, MerkleAuthPath512)],
+        source: &mut impl JointBlockFiles,
+        limits: &WireLimits,
+    ) -> Result<Vec<SingletonResult>, OboroError> {
+        let tokens = request.inputs();
+        let positions = tokens.len();
+        if positions > usize::from(limits.max_batch_size)
+            || embeddings.len() != positions
+            || expected_logits_sha512.len() != positions
+        {
+            return Err(invalid(
+                "incomplete generation authorization or embedding set",
+            ));
+        }
+        request.check_expected_winners(expected_winners)?;
+        self.generation_interactive_bits(positions)?;
+        let shape = model_shape()?;
+        for (&token, (embedding, path)) in tokens.iter().zip(embeddings) {
+            self.check_embedding(&shape, token, embedding, path)?;
+        }
+        let rows = self.verify_joint_roles(
+            request.cohort_digest(self.digest()),
+            positions,
+            PROJECTION_COUNT,
+            source,
+            limits,
+        )?;
+        let mut graph = crate::public_bf16_singleton::CausalSequence::new(&shape, EPSILON_BITS)?;
+        let mut results = Vec::with_capacity(positions);
+        for (p, projections) in rows.into_iter().enumerate() {
+            let mut replay = PositionReplay {
+                registry: self,
+                embedding: Some((tokens[p], &embeddings[p].0)),
+                projections: projections.into_iter(),
+            };
+            let result = graph.append(tokens[p], &mut replay)?;
+            if replay.projections.len() != 0 {
+                return Err(invalid("unconsumed generation projection"));
+            }
+            request.check_result(p, &result, expected_winners[p], expected_logits_sha512[p])?;
+            results.push(result);
+        }
+        Ok(results)
+    }
+
+    fn verify_joint_roles(
+        &self,
+        request_sha512: [u8; 64],
+        positions: usize,
+        slots: usize,
+        source: &mut impl JointBlockFiles,
+        limits: &WireLimits,
+    ) -> Result<Vec<Vec<VerifiedProjection>>, OboroError> {
         let mut graph: Vec<Vec<VerifiedProjection>> =
-            (0..positions).map(|_| Vec::with_capacity(7)).collect();
-        for slot in 0..7 {
+            (0..positions).map(|_| Vec::with_capacity(slots)).collect();
+        for slot in 0..slots {
             let role = projection_role(slot)?;
             let (rows, width) = projection_shape(role)?;
             let slot = slot as u32;
@@ -144,7 +243,7 @@ impl ModelRegistry {
                 (0..positions).map(|_| Vec::with_capacity(rows)).collect();
             let mut offset = 0;
             for tile in self.tiles(role)? {
-                let context = inputs.joint_context(self, slot, offset as u32)?;
+                let context = self.projection_context(request_sha512, slot, offset as u32);
                 let bytes = source.next_tile(slot, offset as u32)?;
                 let verified = tile.verify_joint_receipt(&context, &activations, &bytes, limits)?;
                 if verified.len() != positions || verified.iter().any(|r| r.len() != tile.rows) {
@@ -183,26 +282,7 @@ impl ModelRegistry {
             }
         }
         source.finish()?;
-        let mut verified = graph.into_iter().enumerate();
-        let results = execute_first_block(
-            &model_shape()?,
-            inputs.tokens(),
-            EPSILON_BITS,
-            &inputs.rows,
-            |position| {
-                let (index, rows) = verified
-                    .next()
-                    .ok_or_else(|| invalid("missing joint position"))?;
-                if index != position {
-                    return Err(invalid("unexpected joint position"));
-                }
-                Ok(PositionReplay {
-                    registry: self,
-                    projections: rows.into_iter(),
-                })
-            },
-        )?;
-        block::check_residuals(results, positions, expected_residuals)
+        Ok(graph)
     }
 }
 

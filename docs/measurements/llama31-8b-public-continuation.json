@@ -1,0 +1,442 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_public_full_depth_bf16_continuation",
+  "evidence_class": "MeasuredHardware",
+  "scope": "One ordered BOS/Hello request per context length, 32 causal decoder layers and all vocabulary logits at each evaluated position. Each receipt opens public BF16 digit contractions under Policy 3. Interactive error is conditional on registered sources and binding commitments.",
+  "issuer_commit": "a1813eab3dd333120f984ea80698e53f2afaa806",
+  "source_archive_sha256": "3164f2ce5977176ee4c3b407d4f5fc4db324e53069610041f45059b0cb9159dc",
+  "registry_sha512": "8392f4eab3aa5680020e00b762f7d5653d6dce185d8ed6cf1202a0782ebc35d1e53e74deac359e1aed4015c2f21bafe32903254486820c0c60a74177a6019375",
+  "reference_sha256": {
+    "reference.json": "24a713150d51779da0ce70c276482ab1243322a11d3540fd70142ae6a7766b97",
+    "traces.json": "b52bb40c8cccccbb008bb336eafb3a213684426bf9d6dcc82f4400a30f79b3ce",
+    "reference-package.tar": "1a75f43b6f7faf1ace86983a6b4e288c90137fb2c385f93a4a7b154fade4b863",
+    "short.json": "1696d767221290b3705a258d2b0691f9af211f655b13dcc7bbda259826dd15bd",
+    "independent-check.json": "a8a8135f8ff2223aa99ee629d2e3a0b637a3bb0ee474660bf0f7537a793caca4"
+  },
+  "prompt": [
+    128000,
+    9906
+  ],
+  "hardware_report_sha256": "0abcfe64fa7faf26c8ba3c3935c04ec319232c67797e09ba00aa36d9739f0937",
+  "hardware_evidence_manifest_sha256": "5713b7ebec4c697e3b17e278ea09f39835737ca9a0ed4f3f4e5433d12e7273f4",
+  "slurm_accounting_sha256": {
+    "accounting.psv": "29dbe78821e5d1890e7d90de8a50a417b5a71262d73204d1b87cf5a973bcc990",
+    "accounting-tres.psv": "a89194f7fa5dfb811b2463ee60c3cabce2d9936e42bc263e3f4a9abfd271d33a"
+  },
+  "issue_timing_scope": "Retained input and registration. Wall timing covers four concurrent worker lanes after directory setup. Input hashing, registration, size-admission, file transfer and verification were separate jobs. OS page residency was not controlled.",
+  "sample_count_per_context": 1,
+  "receipt_cap_bytes": 33554432,
+  "registration": {
+    "schema_version": 1,
+    "kind": "llama31_public_generation_registry",
+    "prior_registry_sha512": "4e6e1631a00cf6346ad826648d4c1e81be2cc0326c2970f81ab562300a6c033d30ed283b587d3eaae0af75db63ac78255633b324729ebd610fe5adcf13467d04",
+    "registry_sha512": "8392f4eab3aa5680020e00b762f7d5653d6dce185d8ed6cf1202a0782ebc35d1e53e74deac359e1aed4015c2f21bafe32903254486820c0c60a74177a6019375",
+    "embedding_raw_sha512": "8be107a65dcd6d657a5ed37fc8c185d224e64f131634e255fcc9665f695ef5212bb183f639dba362fc593b33e0a0abe319a9bb186b0a2ad99df0f1dd534abb25",
+    "embedding_root": "a707f227f861d788cdee4f797c07005cee886299ba3d39922ac718c24cd148f89d1fcad1d89f785fd36de070cf7ae4a34f55d1f59fac3989f427364b4c9482e5",
+    "embeddings": 32,
+    "interactive_soundness_bits": 386.16259044325034,
+    "wall_seconds": 19.01,
+    "max_rss_kib": 92224
+  },
+  "jobs": {
+    "control-issue": {
+      "job": 8869,
+      "node": "h100-nvl-1-0-cc",
+      "allocation_seconds": 19,
+      "allocated_gpus": 1,
+      "allocated_cpus": 4,
+      "allocated_gpu_seconds": 19
+    },
+    "control-transfer": {
+      "job": 8870,
+      "node": "h100-nvl-1-0-cc,rtx-cc-2",
+      "allocation_seconds": 2,
+      "allocated_gpus": 0,
+      "allocated_cpus": 2,
+      "allocated_gpu_seconds": 0
+    },
+    "controls": {
+      "job": 8875,
+      "node": "rtx-cc-2",
+      "allocation_seconds": 435,
+      "allocated_gpus": 0,
+      "allocated_cpus": 7,
+      "allocated_gpu_seconds": 0
+    },
+    "copy-registry": {
+      "job": 8874,
+      "node": "h100-nvl-1-0-cc",
+      "allocation_seconds": 2,
+      "allocated_gpus": 0,
+      "allocated_cpus": 1,
+      "allocated_gpu_seconds": 0
+    },
+    "cpu-build": {
+      "job": 8860,
+      "node": "rtx-cc-2",
+      "allocation_seconds": 19,
+      "allocated_gpus": 0,
+      "allocated_cpus": 3,
+      "allocated_gpu_seconds": 0
+    },
+    "cpu-preflight": {
+      "job": 8856,
+      "node": "rtx-cc-2",
+      "allocation_seconds": 1,
+      "allocated_gpus": 0,
+      "allocated_cpus": 1,
+      "allocated_gpu_seconds": 0
+    },
+    "gpu-build": {
+      "job": 8859,
+      "node": "h100-nvl-1-0-cc",
+      "allocation_seconds": 16,
+      "allocated_gpus": 0,
+      "allocated_cpus": 4,
+      "allocated_gpu_seconds": 0
+    },
+    "gpu-preflight": {
+      "job": 8855,
+      "node": "h100-nvl-1-0-cc",
+      "allocation_seconds": 20,
+      "allocated_gpus": 0,
+      "allocated_cpus": 1,
+      "allocated_gpu_seconds": 0
+    },
+    "independent_T8_forward_timing": {
+      "job": 8865,
+      "node": "h100-sxm-8-0",
+      "allocation_seconds": 44,
+      "allocated_gpus": 1,
+      "allocated_cpus": 4,
+      "allocated_gpu_seconds": 44
+    },
+    "independent_cpu_reference": {
+      "job": 8858,
+      "node": "h100-sxm-8-0",
+      "allocation_seconds": 99,
+      "allocated_gpus": 0,
+      "allocated_cpus": 2,
+      "allocated_gpu_seconds": 0
+    },
+    "independent_gpu_reference": {
+      "job": 8857,
+      "node": "h100-sxm-8-0",
+      "allocation_seconds": 137,
+      "allocated_gpus": 1,
+      "allocated_cpus": 4,
+      "allocated_gpu_seconds": 137
+    },
+    "issue-T32": {
+      "job": 8871,
+      "node": "h100-nvl-1-0-cc",
+      "allocation_seconds": 1161,
+      "allocated_gpus": 1,
+      "allocated_cpus": 16,
+      "allocated_gpu_seconds": 1161
+    },
+    "issue-T8": {
+      "job": 8866,
+      "node": "h100-nvl-1-0-cc",
+      "allocation_seconds": 1132,
+      "allocated_gpus": 1,
+      "allocated_cpus": 16,
+      "allocated_gpu_seconds": 1132
+    },
+    "preflight-T32": {
+      "job": 8864,
+      "node": "h100-nvl-1-0-cc",
+      "allocation_seconds": 5,
+      "allocated_gpus": 0,
+      "allocated_cpus": 1,
+      "allocated_gpu_seconds": 0
+    },
+    "preflight-T8": {
+      "job": 8863,
+      "node": "h100-nvl-1-0-cc",
+      "allocation_seconds": 5,
+      "allocated_gpus": 0,
+      "allocated_cpus": 1,
+      "allocated_gpu_seconds": 0
+    },
+    "reference-stage": {
+      "job": 8861,
+      "node": "h100-nvl-1-0-cc",
+      "allocation_seconds": 7,
+      "allocated_gpus": 0,
+      "allocated_cpus": 1,
+      "allocated_gpu_seconds": 0
+    },
+    "registry": {
+      "job": 8862,
+      "node": "h100-nvl-1-0-cc",
+      "allocation_seconds": 20,
+      "allocated_gpus": 1,
+      "allocated_cpus": 4,
+      "allocated_gpu_seconds": 20
+    },
+    "replay-T32": {
+      "job": 8873,
+      "node": "rtx-cc-2",
+      "allocation_seconds": 265,
+      "allocated_gpus": 0,
+      "allocated_cpus": 1,
+      "allocated_gpu_seconds": 0
+    },
+    "replay-T8": {
+      "job": 8868,
+      "node": "rtx-cc-2",
+      "allocation_seconds": 218,
+      "allocated_gpus": 0,
+      "allocated_cpus": 1,
+      "allocated_gpu_seconds": 0
+    },
+    "transfer-T32": {
+      "job": 8872,
+      "node": "h100-nvl-1-0-cc,rtx-cc-2",
+      "allocation_seconds": 173,
+      "allocated_gpus": 0,
+      "allocated_cpus": 2,
+      "allocated_gpu_seconds": 0
+    },
+    "transfer-T8": {
+      "job": 8867,
+      "node": "h100-nvl-1-0-cc,rtx-cc-2",
+      "allocation_seconds": 130,
+      "allocated_gpus": 0,
+      "allocated_cpus": 2,
+      "allocated_gpu_seconds": 0
+    }
+  },
+  "independent_reference": {
+    "T8_generation_seconds": 6.523312642239034,
+    "T32_generation_seconds": 86.24315742077306,
+    "T32_capture_seconds": 6.407240503001958,
+    "T32_projection_handoffs": 7200,
+    "T32_traced_blocks": 1024,
+    "device": "NVIDIA H100 80GB HBM3",
+    "scope": "Generation recomputed each full canonical prefix on the separate SXM reference GPU, transferred all vocabulary words and checked the greedy choice. The capture pass and CPU trace audit ran separately."
+  },
+  "cohorts": {
+    "8": {
+      "numerical": {
+        "positions": 8,
+        "request_sha512": "c68be59fa98696e70be9e23570ee387a5cd18817918645e8200523ece5dc97e2272799d1f38cc9107c7074781e27516289f68fb264e7e67c2b273deedd77051c",
+        "expected_sha512": "fd1d9a02fbfbd26521f1df21336c02590dbce6469fcf3103d3487cb284612ff21190d0b20a8861c06afe73909596d00a68e635be5f3e12aabd04fdda4558cbb9",
+        "reply": [
+          11,
+          358,
+          1097,
+          264,
+          220,
+          914,
+          4771
+        ],
+        "checked_logit_words": 1026048,
+        "checked_layers": 256,
+        "last_full_vocabulary_sha512": "fcc3957d423ac2b5c5509e457ef7dc2ad52ecb33dd3135410b5de854e8499a24a8be4f7088acf404a7a3b2df460e28d305745ee4dfff1d90083efaa797c96146",
+        "ordered_results_sha512": "d5da02bc21edc03b87f9f426d0ddf860d6d882b95cb0f28436de671daab17ce504cd2e2aeecd706f713fe57f4873063ef02abb139e9a2dfcae9208e0e23784e3",
+        "interactive_soundness_bits": 386.16259044325034
+      },
+      "package": {
+        "files": 571,
+        "package_bytes": 3188640921,
+        "receipt_bytes": 3168007952,
+        "activation_bytes": 19988480,
+        "embedding_bytes": 74784,
+        "registry_bytes": 569653,
+        "request_bytes": 52,
+        "roles": 225,
+        "openings": 336,
+        "prefix_bytes": 445371648,
+        "serving_output_bytes": 24072192,
+        "diagonal_bytes": 421272576,
+        "framing_and_context_bytes": 26880,
+        "largest_frame_all_draw_upper_bytes": 12674817,
+        "recursive_body_bytes": 2722636304,
+        "all_draw_receipt_upper_bytes": 3271597392,
+        "largest_frame": "receipts/173-000000.obpr",
+        "largest_frame_bytes": 12370433,
+        "manifest_sha256": "6bf25d12c6ab2b804871d91055be705e32e5c7bbdcafe05fe55f8367f65ac535",
+        "preflight_sha256": "beff1bb064a5b4e1f12311b5760a96cb36b319ad1e24395109da12ffe3709833",
+        "cpu_verdict_sha256": "c1e2a6b4d35e595d5e422fd28019756b81ba95d71c5df6dc316deee5813c1609"
+      },
+      "issuer": {
+        "job": 8866,
+        "device": "NVIDIA H100 NVL",
+        "gpu_uuid": "GPU-613f00fe-8e93-7748-c493-f7d77442ec7f",
+        "worker_lanes": 4,
+        "launched_ranges": 129,
+        "base_sources_rebuilt": 336,
+        "new_receipts_published": 336,
+        "resumed_receipts": 0,
+        "warm_wall_seconds": 1130.2948462499771,
+        "allocated_gpu_seconds": 1132,
+        "worker_phase_sum_us": {
+          "worker_us": 4085708947,
+          "weight_read_us": 44729949,
+          "capture_read_us": 61572,
+          "base_reconstruction_us": 3474926557,
+          "contractions_us": 95575050,
+          "openings_us": 445781914,
+          "encoding_us": 1406714,
+          "publication_us": 6524129
+        },
+        "telemetry_samples": 564,
+        "sampled_max_gpu_mib": 2974,
+        "sampled_max_worker_rss_kib": 12039640,
+        "issue_record_sha256": "004f46b0437aa06c5be2335fc0bc749de9b07c0395dee13e71f77a689710feba"
+      },
+      "cpu_replay": {
+        "job": 8868,
+        "node": "rtx-cc-2",
+        "allocation_seconds": 218,
+        "allocated_gpus": 0,
+        "allocated_cpus": 1,
+        "allocated_gpu_seconds": 0,
+        "wall_seconds": 216.67,
+        "max_rss_kib": 86756
+      },
+      "transfer": {
+        "job": 8867,
+        "node": "h100-nvl-1-0-cc,rtx-cc-2",
+        "allocation_seconds": 130,
+        "allocated_gpus": 0,
+        "allocated_cpus": 2,
+        "allocated_gpu_seconds": 0
+      }
+    },
+    "32": {
+      "numerical": {
+        "positions": 32,
+        "request_sha512": "dae29bbe0dcd79fbeac589592f737cd24a449c3a90a6bbf115811a7de4e88c1cc5dd24cb1801a378a920ba23f680a58f8610176d54b182c47b256ec00d10e43f",
+        "expected_sha512": "8d8a8d390ff6eb2d7bb286705e8347a4a61e382e1d71abc495b4653ceedb1a80370114c665f07456b26fa24b32f087559fdaa58ab04182ca7925d28677a7c6d2",
+        "reply": [
+          11,
+          358,
+          1097,
+          264,
+          220,
+          914,
+          4771,
+          6418,
+          5333,
+          889,
+          706,
+          1027,
+          25051,
+          18547,
+          323,
+          18710,
+          369,
+          279,
+          3347,
+          220,
+          20,
+          1667,
+          13,
+          358,
+          617,
+          1027,
+          311,
+          15419,
+          323,
+          617,
+          1027
+        ],
+        "checked_logit_words": 4104192,
+        "checked_layers": 1024,
+        "last_full_vocabulary_sha512": "6c1825748ce93a73b88705e5ba139472620745f1257ca6a4777f53f11d011efcffe8d643f74f26c08963d2d8fcf268f5905ac7592f9a0f74b24f6149551ae949",
+        "ordered_results_sha512": "85ab64b977d611c2e8aea6c217d329f869d1a44243521515a77e68e05d68a4b66e42c017bbb4a9ffa4952540f7993d1e93449cacb5fc3b8eca959ed1d579769e",
+        "interactive_soundness_bits": 386.16259044325034
+      },
+      "package": {
+        "files": 595,
+        "package_bytes": 4580338585,
+        "receipt_bytes": 4499515728,
+        "activation_bytes": 79953920,
+        "embedding_bytes": 299136,
+        "registry_bytes": 569653,
+        "request_bytes": 148,
+        "roles": 225,
+        "openings": 336,
+        "prefix_bytes": 1776829696,
+        "serving_output_bytes": 96288768,
+        "diagonal_bytes": 1680514048,
+        "framing_and_context_bytes": 26880,
+        "largest_frame_all_draw_upper_bytes": 20735745,
+        "recursive_body_bytes": 2722686032,
+        "all_draw_receipt_upper_bytes": 4603055440,
+        "largest_frame": "receipts/173-000000.obpr",
+        "largest_frame_bytes": 20419265,
+        "manifest_sha256": "7169b9d9f49a9874e9bf5218f1e0f6269dbe5634a3add9ced0534221e2b5ce2c",
+        "preflight_sha256": "a62c51df003f13494c240a8803d1cfb861975b008c990e15bd45ad72fc1f41ed",
+        "cpu_verdict_sha256": "d1aa8103f10a689b04ec8718494adb5c970c42622db36d9786079d119363c815"
+      },
+      "issuer": {
+        "job": 8871,
+        "device": "NVIDIA H100 NVL",
+        "gpu_uuid": "GPU-613f00fe-8e93-7748-c493-f7d77442ec7f",
+        "worker_lanes": 4,
+        "launched_ranges": 129,
+        "base_sources_rebuilt": 336,
+        "new_receipts_published": 336,
+        "resumed_receipts": 0,
+        "warm_wall_seconds": 1160.1426135881338,
+        "allocated_gpu_seconds": 1161,
+        "worker_phase_sum_us": {
+          "worker_us": 4194341359,
+          "weight_read_us": 43763160,
+          "capture_read_us": 212306,
+          "base_reconstruction_us": 3466294199,
+          "contractions_us": 182427513,
+          "openings_us": 474910832,
+          "encoding_us": 1835904,
+          "publication_us": 8693596
+        },
+        "telemetry_samples": 579,
+        "sampled_max_gpu_mib": 2930,
+        "sampled_max_worker_rss_kib": 12136160,
+        "issue_record_sha256": "f64c68ec7e6c24817283647e51d80c0a037895b83c674ec303d916c462a7630e"
+      },
+      "cpu_replay": {
+        "job": 8873,
+        "node": "rtx-cc-2",
+        "allocation_seconds": 265,
+        "allocated_gpus": 0,
+        "allocated_cpus": 1,
+        "allocated_gpu_seconds": 0,
+        "wall_seconds": 263.25,
+        "max_rss_kib": 234540
+      },
+      "transfer": {
+        "job": 8872,
+        "node": "h100-nvl-1-0-cc,rtx-cc-2",
+        "allocation_seconds": 173,
+        "allocated_gpus": 0,
+        "allocated_cpus": 2,
+        "allocated_gpu_seconds": 0
+      }
+    }
+  },
+  "controls": {
+    "job": 8875,
+    "verdicts_sha256": "c658c790cb11715012715e6c69cb9cf5d30834a4f9a27ba69dd0293f5e65d8a4",
+    "honest_twins_verified": 7,
+    "rejections": {
+      "interior-token-repinned": "OBR-VRFY-011",
+      "truncated-request-repinned": "OBR-VRFY-011",
+      "reordered-request-repinned": "OBR-VRFY-011",
+      "wrong-prompt-repinned": "OBR-VRFY-011",
+      "changed-registry-root": "OBR-VRFY-011",
+      "cross-role-receipt": "OBR-WIRE-009",
+      "valid-wrong-predecessor": "OBR-VRFY-011"
+    }
+  },
+  "scaling": {
+    "T32_over_T8_warm_issuance": 1.0264070631102882,
+    "T32_over_T8_cpu_replay": 1.2149813079798772,
+    "T32_over_T8_public_bytes": 1.4364548089546392
+  },
+  "longer_request": "Derived sizing under the measured tiling. A 512-token prompt and 512 greedy outputs require 1,023 evaluated positions under this convention. The admitted profile stops at 32. Even an 8,192-row tile with five weight digits and one activation digit everywhere would require 184,369,232 prefix bytes if opened once across 1,023 positions, exceeding the 33,554,432-byte frame cap. Reusing the present maximum would require at least 32 separately bound groups and 10,752 tile openings if the same tiling is retained, with verified cross-group history and additional security accounting. Full-length timing and H200 overhead are unmeasured."
+}

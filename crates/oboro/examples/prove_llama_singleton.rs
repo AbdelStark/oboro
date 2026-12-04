@@ -3,6 +3,8 @@
 mod arithmetic;
 #[path = "support/llama_block_issuer.rs"]
 mod block;
+#[path = "support/llama_generation_issuer.rs"]
+mod generation;
 #[path = "support/llama_joint_issuer.rs"]
 mod joint;
 #[path = "support/joint_contractions.rs"]
@@ -276,11 +278,17 @@ fn prove(
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if let Some((stage, rest)) = args.split_first() {
+        if stage == "generation-register" {
+            return generation::register(rest);
+        }
+        if stage == "generation-preflight" {
+            return generation::preflight(rest);
+        }
+        if stage == "block-joint" || stage == "generation" {
+            return joint::run(rest, stage == "generation");
+        }
         if stage == "block-arithmetic" {
             return arithmetic::run(rest);
-        }
-        if stage == "block-joint" {
-            return joint::run(rest);
         }
         if stage == "block" || stage == "block-reuse" {
             return block::run(rest, stage == "block-reuse");

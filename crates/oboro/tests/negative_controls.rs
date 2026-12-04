@@ -1624,3 +1624,48 @@ fn nc_public_pair_rejects_receipts_from_another_position_prefix_or_mode() {
 
 #[path = "support/joint_bf16_vector.rs"]
 mod joint_bf16_vector;
+
+#[test]
+fn nc_generation_request_binds_prompt_order_requested_length_and_final_prediction() {
+    use oboro::public_bf16_model::{GenerationRequest, MAX_GENERATION_REQUEST_BYTES};
+    let prompt = [128000, 9906];
+    for count in [7, 31] {
+        let reply: Vec<_> = (1..=count as u32).collect();
+        let request = GenerationRequest::new(&prompt, count, &reply).unwrap();
+        let bytes = request.encode();
+        let pin = request.digest();
+        assert_eq!(request.inputs().len(), count + 1);
+        assert_eq!(request.inputs()[2..], reply[..count - 1]);
+        assert_eq!(bytes.len(), 16 + 4 * (2 + count));
+        assert_eq!(
+            GenerationRequest::decode(&bytes, count, pin)
+                .unwrap()
+                .reply(),
+            reply
+        );
+        assert!(bytes.len() <= MAX_GENERATION_REQUEST_BYTES);
+        for at in [0, 4, 5, 8, 12, 16, 20] {
+            let mut bad = bytes.clone();
+            bad[at] ^= 1;
+            assert!(GenerationRequest::decode(&bad, count, oboro_core::sha512(&bad)).is_err());
+        }
+        let mut changed = reply.clone();
+        changed.swap(2, 3);
+        let other = GenerationRequest::new(&prompt, count, &changed).unwrap();
+        assert!(GenerationRequest::decode(&other.encode(), count, pin).is_err());
+        changed[count - 1] = 100;
+        let other = GenerationRequest::new(&prompt, count, &changed).unwrap();
+        assert!(GenerationRequest::decode(&other.encode(), count, pin).is_err());
+        let mut extra = bytes.clone();
+        extra.push(0);
+        for bad in [&bytes[..bytes.len() - 4], extra.as_slice()] {
+            assert!(GenerationRequest::decode(bad, count, oboro_core::sha512(bad)).is_err());
+        }
+        assert!(GenerationRequest::decode(&bytes, if count == 7 { 31 } else { 7 }, pin).is_err());
+        assert!(GenerationRequest::new(&[9906, 128000], count, &reply).is_err());
+        assert!(GenerationRequest::new(&prompt, count, &reply[..count - 1]).is_err());
+        changed[0] = 128256;
+        assert!(GenerationRequest::new(&prompt, count, &changed).is_err());
+    }
+    assert!(GenerationRequest::new(&prompt, 32, &[1; 32]).is_err());
+}

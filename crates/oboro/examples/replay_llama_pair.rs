@@ -45,6 +45,9 @@ fn check_directory(dir: &Path, expected: &[(&str, bool)]) -> Result<()> {
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if let Some((command, rest)) = args.split_first() {
+        if command == "generation" {
+            return block::generation(rest);
+        }
         if command == "block" {
             return block::run(rest, block::Format::Scalar);
         }
