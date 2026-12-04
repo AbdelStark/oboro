@@ -19,6 +19,15 @@ impl<T: Copy + Default> SecretVec<T> {
     }
 }
 
+impl SecretVec<[u8; 64]> {
+    pub(super) fn salts(values: Vec<[u8; 64]>) -> Self {
+        Self {
+            values,
+            erase: |values| zeroize_with(values, [0; 64]),
+        }
+    }
+}
+
 impl<T: Copy + Default> SecretVec<Vec<T>> {
     pub(super) fn rows(values: Vec<Vec<T>>) -> Self {
         Self {
