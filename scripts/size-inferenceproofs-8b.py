@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 
+from llama31_group_sizes import size_groups
 
 ROOT = Path(__file__).resolve().parents[1]
 BOARD = "releases/v1.0/board.json"
@@ -71,7 +72,13 @@ def frame_floors(bounds, positions):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("harness", type=Path, help="frozen InferenceProofs checkout")
-    root = parser.parse_args().harness
+    parser.add_argument("--group-layout", type=Path, help="#196 records/T32/size-preflight.jsonl")
+    parser.add_argument("--slot1-widths", type=Path, help="1023 by 225 canonical BF16 grid width bytes")
+    parser.add_argument("--widths-sha512", help="independently authorized slot-1 prompt-0 width digest")
+    args = parser.parse_args()
+    root = args.harness
+    if bool(args.slot1_widths) != bool(args.widths_sha512) or (args.slot1_widths and not args.group_layout):
+        parser.error("slot widths require the layout and independently authorized digest")
     inputs = {name: pinned(root / name, digest) for name, digest in PINS.items()}
     board = json.loads(inputs[BOARD])
     elapsed_ns, cost = serving_seconds(board, json.loads(inputs[SERVING_RUN]))
@@ -81,7 +88,7 @@ def main():
         ROOT / "docs/measurements/llama31-8b-joint-resource-bounds.json",
         "a3b6b9f9f1297e6dfc497eed092d5f0daed7d5197360f37676a864a3975d43a6",
     ))
-    print(json.dumps({
+    result = {
         "inferenceproofs_revision": "89fc6bc9e7c869f08e277cbd8cb3d6080568010d",
         "v1_serving": {"timed_gpu_ns": elapsed_ns, "replies": 768, "gpu_s_per_reply": cost},
         "oboro_single_joint_cohort": {
@@ -89,7 +96,15 @@ def main():
             **frame_floors(bounds, positions),
         },
         "oboro_h200_gpu_s_per_complete_further_reply": None,
-    }, indent=2))
+    }
+    if args.group_layout:
+        short = json.loads(pinned(ROOT / "docs/measurements/llama31-8b-public-continuation.json",
+            "4a0422a006233710fd963e5590fec48b3543da2f903787c8bdbbcb64c2c729cd"))
+        widths = args.slot1_widths.read_bytes() if args.slot1_widths else None
+        if widths is not None and hashlib.sha512(widths).hexdigest() != args.widths_sha512:
+            raise ValueError("wrong independent slot-1 prompt-0 widths")
+        result["prospective_32_groups"] = size_groups(bounds, args.group_layout.read_bytes(), short, widths)
+    print(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":

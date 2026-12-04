@@ -25,4 +25,17 @@ Check out the benchmark at `89fc6bc9e7c869f08e277cbd8cb3d6080568010d` and run th
 python3 scripts/size-inferenceproofs-8b.py /path/to/inference-proofs
 ```
 
+For a prospective composition of 31 groups of 32 positions and one of 31, pass
+`--group-layout PATH/records/T32/size-preflight.jsonl` from the sealed public
+continuation measurement. The script checks the 336 registered tiles and sizes
+each group before any query draws. One reply requires at least 42,317,911,217
+bytes under the modeled public wire format. With fresh uniform draws, five
+batch-one releases together require at least 510.137 GiB except with probability
+less than 2⁻¹⁴², even at the minimum activation width. The frozen harness hashes
+all five releases after the prover exits. Its 500 GiB minimum free disk applies
+to the entire work directory. The receiver would also need bounded multipart
+framing and an authenticated KV handoff between groups. [Group sizing](llama31-8b-l1-group-sizing.json)
+· [Release and part limits](https://github.com/ai-verification-observatory/inference-proofs/blob/89fc6bc9e7c869f08e277cbd8cb3d6080568010d/rfcs/0005-adapter-contract.md#proof-release-protocol)
+· [Hosted H200 requirements](https://github.com/ai-verification-observatory/inference-proofs/blob/89fc6bc9e7c869f08e277cbd8cb3d6080568010d/rfcs/0006-reference-hardware-and-cost.md)
+
 The 8B rung uses five requests per session and three counted sessions. The frozen rung lists SASH. An operator-counted Oboro row also requires admission. The harness checks the honest run, model binding, prompt binding, reply binding, weight-free replay and fidelity against its registered reference and controls. The v1.0 steady-release calculation and subsequent releases' separate proving-only and generation-plus-proving costs have distinct accounting. [Adapter contract](https://github.com/ai-verification-observatory/inference-proofs/blob/89fc6bc9e7c869f08e277cbd8cb3d6080568010d/rfcs/0005-adapter-contract.md) · [Accounting and six checks](https://github.com/ai-verification-observatory/inference-proofs/blob/89fc6bc9e7c869f08e277cbd8cb3d6080568010d/rfcs/0018-level-1-ladder.md)
