@@ -3,6 +3,8 @@
 mod arithmetic;
 #[path = "support/llama_block_issuer.rs"]
 mod block;
+#[path = "support/llama_embedding_catalog.rs"]
+mod embedding_catalog;
 #[path = "support/llama_generation_issuer.rs"]
 mod generation;
 #[path = "support/llama_joint_issuer.rs"]
@@ -278,6 +280,12 @@ fn prove(
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if let Some((stage, rest)) = args.split_first() {
+        if stage == "enroll-full-embedding" {
+            return embedding_catalog::enroll(rest);
+        }
+        if stage == "open-enrolled-embedding" {
+            return embedding_catalog::open(rest);
+        }
         if stage == "generation-register" {
             return generation::register(rest);
         }
