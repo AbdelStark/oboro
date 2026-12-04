@@ -1,0 +1,32 @@
+[
+  {
+    "domain": "language",
+    "repository": "rajpurkar/SQuAD-explorer",
+    "revision": "eee5fdbf62f8613a7812b03419e6b29617b74fd1",
+    "path": "dataset/train-v1.1.json",
+    "url": "https://raw.githubusercontent.com/rajpurkar/SQuAD-explorer/eee5fdbf62f8613a7812b03419e6b29617b74fd1/dataset/train-v1.1.json",
+    "bytes": 30288272,
+    "sha256": "3527663986b8295af4f7fcdff1ba1ff3f72d07d61a20f487cb238a6ef92fd955",
+    "description": "SQuAD 1.1, one Wikipedia article per unit"
+  },
+  {
+    "domain": "code",
+    "repository": "google-research/google-research",
+    "revision": "431d68437ec3689c6e0b9b01c1b0c58e50acd57d",
+    "path": "mbpp/mbpp.jsonl",
+    "url": "https://raw.githubusercontent.com/google-research/google-research/431d68437ec3689c6e0b9b01c1b0c58e50acd57d/mbpp/mbpp.jsonl",
+    "bytes": 563743,
+    "sha256": "ccf64ceae9c5403bf50a044cb6d505bfd2a2963ee58338ba268fd65beab92a9f",
+    "description": "MBPP, one unique task ID and unmodified code solution per unit"
+  },
+  {
+    "domain": "math",
+    "repository": "openai/grade-school-math",
+    "revision": "3101c7d5072418e28b9008a6636bde82a006892c",
+    "path": "grade_school_math/data/train.jsonl",
+    "url": "https://raw.githubusercontent.com/openai/grade-school-math/3101c7d5072418e28b9008a6636bde82a006892c/grade_school_math/data/train.jsonl",
+    "bytes": 4166206,
+    "sha256": "17f347dc51477c50d4efb83959dbb7c56297aba886e5544ee2aaed3024813465",
+    "description": "GSM8K, one unique question and published worked answer per unit"
+  }
+]
