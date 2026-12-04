@@ -2,6 +2,17 @@
 
 The prompt is `[128000, 9906]` (BOS, Hello). A 7-token reply requires 8 full forward positions, and a 31-token reply requires 32. The final forward predicts the final reply token. The verifier checks all 128,256 vocabulary words per position, every feedback token from the end of the prompt onward, and the complete 32-layer causal graph. The public package discloses intermediate activations. Registration, numerical generation, capture, proof issuance and CPU verification are separate operations. [Request and acceptance criteria](https://github.com/AbdelStark/oboro/issues/196) · [Joint opening protocol](../rfcs/RFC-0009-public-bf16-joint-opening.md)
 
+## Full-model results
+
+| Evaluated positions | Generated tokens | Warm issuance on one H100 NVL | Allocated GPU-s | Transferred bytes | Independent CPU replay |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 8 | 7 | 1,130.295 s | 1,132 | 3,188,640,921 | 216.67 s |
+| 32 | 31 | 1,160.143 s | 1,161 | 4,580,338,585 | 263.25 s |
+
+Each row is one fresh run using the same four worker lanes and 336 recursive openings, followed by transfer to a separate Linux CPU with no checkpoint. Going from 8 to 32 evaluated positions increased warm wall time by 29.848 seconds (2.64%). Issuance per evaluated position fell from 141.287 to 36.254 seconds. This comparison measures post-hoc shared proving over a complete known reply. The authenticated one-step benchmark measures live marginal decode separately. [Per-cohort records and digests](llama31-8b-public-continuation.json) · [One-step tracker](https://github.com/AbdelStark/oboro/issues/197)
+
+Across the larger reply, all 32 independently computed full-vocabulary digests and all 1,024 block state and 1,024 block trace digests matched. Each of seven modified packages was rejected, and its unchanged twin was accepted. In the predecessor control, a freshly issued layer-one query receipt verified for swapped position inputs. The full graph correctly rejected the substitution because those inputs differed from the authenticated predecessor.
+
 ## Independent numerical inputs
 
 Use the four pinned checkpoint shards and the canonical arithmetic sources at `0431a74647986d2c2ed44521e533cefa29c592bf`. The reference script checks those source hashes and both historical full-vocabulary digests. It computes the replies greedily, then reruns the final causal prefix to capture each projection's input and output. A separate CPU script checks the graph handoffs, residuals and execution traces. Both numerical runs cover the entire vocabulary and use a single final BF16 rounding of each exact projection dot. [Checkpoint and original pair](llama31-8b-public-pair-proof.json) · [Reference generator](../../scripts/llama31-continuation-oracle.py) · [Independent trace check](../../scripts/llama31-continuation-traces.py)
