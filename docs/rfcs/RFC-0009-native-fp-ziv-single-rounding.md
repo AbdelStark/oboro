@@ -278,6 +278,20 @@ sample=docs/measurements/llama31-8b-layer0-q
 cargo run --release -p oboro --features cuda,simd-sha512 --example verify_llama_projection -- --prefix 128000,791,6864,315,9822,374 5 "$sample/served-rmsnorm.bf16" "$sample/served-after-rmsnorm.bf16" /path/to/checkpoint/model-*-of-00004.safetensors
 ```
 
+#### Executing a public singleton witness
+
+The singleton runner fixes one input token, one request, position zero and an empty KV cache. It executes each Llama 3.1 dense block in model order. At position zero rotary encoding is the identity. Each query head has one finite score, so its softmax probability is one. Four adjacent query heads use the same value head. The runner checks Q, K, V, attention output, gate, up and down projections in every block, then the final RMSNorm, all vocabulary logits and lowest-token-ID greedy argmax.
+
+The Hopper signed split GEMV computes the signed radix-128 digit-pair contractions for each complete matrix. Up to 16 activation digits occupy independent extension-field limbs. Additional digits use another GEMV, and transposing a tile of output rows bounds temporary storage. The host checks signed integer bounds and rounds each reconstructed dot once to BF16. The example compares every returned output with the independent CPU BF16 dot. For nonlinear rows the generator chooses a deterministic representative and checks the declared acceptance rule. SiLU selects the smallest admitted magnitude with the input sign. RMSNorm checks its candidate with the exact served-coordinate one-ULP verifier. Both signed zero encodings compare equal for argmax.
+
+On a host with CUDA and an H100, run the following command with the pinned four-shard BF16 checkpoint. The output contains each projection's source, input and output digests, the block-exit hashes, full logits digest and selected token. This command constructs a public arithmetic witness. Authenticating its entire chain for a verifier without the weights requires model registration and a composed proof.
+
+```sh
+OBORO_CUDA_ARCH=sm_90a cargo run --release -p oboro --features cuda,simd-sha512 --example run_llama_singleton -- 128000 /path/to/checkpoint/model-*-of-00004.safetensors
+```
+
+Lucid job 8588 ran the full witness on an H100 NVL. For the BOS token 128000, all 1,504,512 projected outputs agreed with the CPU exact-dot check, covering 7,504,658,432 paired operands. An independent CPU program agreed on all 32 block traces and the entire 128,256-logit digest. It resolved 2,439 near-boundary outputs with integer sums. The unique greedy token was 14924 (BF16 logit 11.6875). The runner took 166.74 seconds including checkpoint registration, GPU projection, CPU differential and graph execution. Peak host RSS was 1,117,948 KiB. [Full per-source and per-block report](../measurements/llama31-8b-public-singleton.json)
+
 ## Open Questions
 
 - OPEN QUESTION (Owner: @AbdelStark, Target: v0.4 / RFC-0009): What are the measured `BF16` RNE midpoint-zone rates across real `Llama 3.1 8B` and `Llama 4 Maverick` checkpoints (standard evaluation sets plus sparse/low-entropy adversarial prompts), and does `Tier1Compact` (`1/128 = 0.78%`) cover `>= 99.99%` of production batches without escalating to `Tier2Dense`?

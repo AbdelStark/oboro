@@ -136,6 +136,47 @@ impl Llama31Bf16Checkpoint {
         Err(ShardError::TensorNotFound.into())
     }
 
+    /// Load one verified BF16 tensor and hash its raw little-endian bytes. The
+    /// caller supplies the exact word count and owns the returned allocation.
+    pub fn read_bf16_words(
+        &mut self,
+        name: &str,
+        expected_words: usize,
+    ) -> Result<(Vec<u16>, [u8; 64]), ShardError> {
+        let info = self
+            .shards
+            .iter()
+            .find_map(|s| s.tensor(name))
+            .ok_or(ShardError::TensorNotFound)?;
+        if info.dtype != TensorDtype::BF16 || (info.end - info.start) / 2 != expected_words as u64 {
+            return Err(ShardError::InvalidHeader("unexpected BF16 tensor size"));
+        }
+        let mut words = Vec::new();
+        words
+            .try_reserve_exact(expected_words)
+            .map_err(|_| ShardError::MemoryLimit)?;
+        let mut hash = oboro_core::Sha512::new();
+        let mut low = None;
+        self.visit_tensor(name, |mut bytes| -> Result<(), ShardError> {
+            hash.update(bytes);
+            if bytes.is_empty() {
+                return Ok(());
+            }
+            if let Some(lo) = low.take() {
+                words.push(u16::from_le_bytes([lo, bytes[0]]));
+                bytes = &bytes[1..];
+            }
+            let pairs = bytes.chunks_exact(2);
+            low = pairs.remainder().first().copied();
+            words.extend(pairs.map(|p| u16::from_le_bytes([p[0], p[1]])));
+            Ok(())
+        })?;
+        if low.is_some() || words.len() != expected_words {
+            return Err(ShardError::InvalidHeader("truncated BF16 tensor payload"));
+        }
+        Ok((words, hash.finalize()))
+    }
+
     /// Read all payloads and count delivered bytes. Validated tensor extents
     /// cover each file's data buffer exactly, so one sequential read suffices.
     pub fn scan_payloads(&mut self) -> Result<u64, ShardError> {

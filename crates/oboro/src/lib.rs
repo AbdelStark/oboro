@@ -50,6 +50,7 @@ mod error;
 pub mod hardware_promotion;
 pub mod public_bf16_prefix;
 pub mod public_bf16_projection;
+pub mod public_bf16_singleton;
 pub mod public_cqis;
 pub mod public_kv;
 pub mod public_lookups;
