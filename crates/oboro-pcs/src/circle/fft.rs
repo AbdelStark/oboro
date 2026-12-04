@@ -200,7 +200,9 @@ fn twiddle_table(domain_size: usize) -> Result<Vec<M31>, CircleError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::circle::{eval_circle_coeff_row, eval_circle_tensor_basis_ext};
+    use crate::circle::{
+        eval_circle_coeff_row, eval_circle_coeff_row_ext, eval_circle_tensor_basis_ext,
+    };
     use oboro_core::{Ext12M31, Ext16M31};
 
     fn test_limbs() -> impl Iterator<Item = M31> {
@@ -294,6 +296,7 @@ mod tests {
                 direct_mle += eq.scale_m31(weight);
             }
             assert_eq!(actual, direct);
+            assert_eq!(eval_circle_coeff_row_ext(coeffs, log, point), actual);
             assert_eq!(eval_circle_tensor_basis_ext(point, challenges), direct_mle);
         }
     }

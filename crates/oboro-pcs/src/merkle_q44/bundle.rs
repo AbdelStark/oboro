@@ -255,7 +255,7 @@ impl SaltedMerkleTree512 {
         self.open_q44_columns(plan, cap_depth, |rank, _| &selected_columns[rank])
     }
 
-    fn open_q44_columns<'a>(
+    pub(crate) fn open_q44_columns<'a>(
         &self,
         plan: Q44QueryPlan,
         cap_depth: u8,

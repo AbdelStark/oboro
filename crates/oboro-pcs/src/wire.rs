@@ -22,10 +22,8 @@ pub use single_matrix::{
     squeeze_digit_beta, supports_single_matrix_mode,
 };
 
-use crate::{
-    eval_circle_coeff_row, validate_circle_randomizer_tail, CirclePoint, MerkleAuthPath512,
-    UdrError,
-};
+use crate::circle::eval_circle_coeff_row_ext;
+use crate::{validate_circle_randomizer_tail, CirclePoint, MerkleAuthPath512, UdrError};
 use oboro_core::{ArithmeticProfile, Ext12M31, ObroHeader, RegimeFlags, M31};
 
 /// Statement carrying the certified single-matrix model geometry.
@@ -248,12 +246,7 @@ pub fn eval_ext12_circle_coeff_row(
     log_cols: u32,
     point: CirclePoint,
 ) -> Ext12M31 {
-    let mut out_limbs = [M31::ZERO; 12];
-    for (coord, slot) in out_limbs.iter_mut().enumerate() {
-        let slice: Vec<M31> = coeffs.iter().map(|c| c.to_m31_limbs()[coord]).collect();
-        *slot = eval_circle_coeff_row(&slice, log_cols, point);
-    }
-    Ext12M31::from_m31_limbs(out_limbs)
+    eval_circle_coeff_row_ext(coeffs, log_cols, point)
 }
 
 pub fn hash_u1_rows(

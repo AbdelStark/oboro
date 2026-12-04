@@ -268,6 +268,39 @@ pub fn eval_circle_coeff_row(coeffs: &[M31], log_cols: u32, point: CirclePoint) 
     sum
 }
 
+/// Evaluate one extension coefficient row, treating omitted trailing coefficients
+/// as zero. Each occupied pair contributes one base-field scaling and one addition.
+///
+/// # Panics
+/// Panics if the declared width does not fit in `usize` or the row exceeds it.
+pub fn eval_circle_coeff_row_ext<F: ExtensionField>(
+    coeffs: &[F],
+    log_cols: u32,
+    point: CirclePoint,
+) -> F {
+    assert!(
+        log_cols < usize::BITS && coeffs.len() <= 1usize << log_cols,
+        "coeffs exceed representable 2^log_cols"
+    );
+
+    // At bit h, split indices by that bit and evaluate even + twiddle[h] * odd.
+    fn fold<F: ExtensionField>(row: &[F], stride: usize, twiddle: M31, next: M31) -> F {
+        if row.len() <= stride {
+            return row[0];
+        }
+        let successor = (next * next).double() - M31::ONE;
+        let even = fold(row, 2 * stride, next, successor);
+        let odd = fold(&row[stride..], 2 * stride, next, successor);
+        even + odd.scale_m31(twiddle)
+    }
+
+    if coeffs.is_empty() {
+        F::ZERO
+    } else {
+        fold(coeffs, 1, point.y, point.x)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
