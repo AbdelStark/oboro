@@ -1,0 +1,237 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_before_prompt_embedding_registration",
+  "evidence_class": "MeasuredHardware",
+  "scope": "Request-independent embedding enrollment from the released BF16 checkpoint and separately pinned prior projection registrations. Each selected public opening authenticates a physical BF16 row. This run measures the registrar and opener; generation issuance and the official H200 benchmark are separate.",
+  "source": {
+    "commit": "f0f430728e0520ac0deaa68ffbe9a3927d37341f",
+    "git_archive_sha256": "d7782be88f7c700bd0d671dab627fe93a2426e695ec314013b1abca83ff79229",
+    "issuer_sha256": "1ad60cf1396337629825a2e8c7365562900bdb16f7b00cf372fcc34fe47554c3",
+    "sm_90a_fatbin_sha256": "0dc954cb55a3f6ddfaeba8f5e126b75f85458eab38e31e33549fef66badc9300",
+    "cpu_path_checker_sha256": "d267aa161b6e6a56bf0b040f4bfad7dc5a85ee03ef3f115e1fa6dee674115c6e",
+    "rustc": "1.90.0",
+    "nvcc": "12.8.93",
+    "checkpoint_sha256": {
+      "model-00001-of-00004.safetensors": "2b1879f356aed350030bb40eb45ad362c89d9891096f79a3ab323d3ba5607668",
+      "model-00002-of-00004.safetensors": "09d433f650646834a83c580877bd60c6d1f88f7755305c12576b5c7058f9af15",
+      "model-00003-of-00004.safetensors": "fc1cdddd6bfa91128d6e94ee73d0ce62bfcdb7af29e978ddcab30c66ae9ea7fa",
+      "model-00004-of-00004.safetensors": "92ecfe1a2414458b4821ac8c13cf8cb70aed66b5eea8dc5ad9eeb4ff309d6d7b"
+    }
+  },
+  "lucid": {
+    "target_host": "h100-sxm-8-0",
+    "gpu": "NVIDIA H100 80GB HBM3",
+    "driver": "580.173.02",
+    "gpu_uuid": "GPU-4fbb9af4-e0b3-9d5e-54ed-f3b9944cc281",
+    "fatbin_build": {
+      "slurm": 8900,
+      "host": "h100-nvl-1-1-cc",
+      "allocated_gpus": 0,
+      "wall_seconds": 19,
+      "initial_build": "CPU allocation 8899 on the SXM host lacked nvcc. The toolkit host built the identical pinned source."
+    },
+    "enroll": {
+      "slurm": 8901,
+      "allocated_gpus": 1,
+      "job_seconds": 60,
+      "external_full_shard_sha256": {
+        "wall_seconds": 11.39,
+        "max_host_rss_kib": 1792
+      },
+      "registrar_process": {
+        "wall_seconds": 45.55,
+        "max_host_rss_kib": 150300
+      },
+      "cache_scope": "The full-shard hash pass immediately preceded enrollment."
+    },
+    "open": {
+      "slurm": 8902,
+      "allocated_gpus": 0,
+      "job_seconds": 15,
+      "fresh_open_process": {
+        "wall_seconds": 0.15,
+        "max_host_rss_kib": 26880
+      },
+      "independent_full_embedding_sha512_and_public_row_path_checks_seconds": 1.8685,
+      "cache_scope": "Fresh process on the enrollment host, using its local checkpoint and private index."
+    }
+  },
+  "registration": {
+    "prior_registry_sha512": "8392f4eab3aa5680020e00b762f7d5653d6dce185d8ed6cf1202a0782ebc35d1e53e74deac359e1aed4015c2f21bafe32903254486820c0c60a74177a6019375",
+    "registry_sha512": "4e961c40b85dfc77fb4a7f3e99c5f2a0e6672c5818c8e9f47bedbc5ea1ce8022e1f742b6c401d1631f1149b08b1c5c43a0587888c31b47ef0c480986be3e7e7e",
+    "embedding_root": "8e7ad927290fb09e6c4ca42f4f40cbd87c50eebf25b4b3c6b1fe2e1136160fb8909354417202a3ea7d49a0d540fc91bea64ca401fb82e58013c138e1f61682a8",
+    "embedding_raw_sha512": "8be107a65dcd6d657a5ed37fc8c185d224e64f131634e255fcc9665f695ef5212bb183f639dba362fc593b33e0a0abe319a9bb186b0a2ad99df0f1dd534abb25",
+    "private_index_bytes": 25165912,
+    "private_index_sha512": "7893329d96953f1e3bd3527861eaa366f31874588d2f0691c2680826117e47b1642ae5175623a347602bd21707e0e5948f7609fd6788c2470edcb0d9e631d44a",
+    "projection_roles": 225,
+    "norm_rows": 65,
+    "physical_vocabulary": 128256,
+    "padded_leaves": 131072,
+    "source_id": 4,
+    "width": 4096,
+    "embedding_bytes": 1050673152,
+    "prior_projection_tile_roots_preserved": 336,
+    "public_registry_bytes": 569653,
+    "bytes_identical_outside_64_byte_embedding_root": 569589,
+    "private_file_mode": "0600",
+    "private_registration_dir_mode": "0700"
+  },
+  "postcommit_selection": {
+    "rule": "BE512(SHA512(domain || root || LE32(counter))) mod 128256, starting at 0, skip boundaries and duplicates until six; prepend 0,128255 and repeat first sampled token.",
+    "domain_ascii": "OBORO-llama31-embedding-audit-token-v1",
+    "tokens": [
+      0,
+      128255,
+      89354,
+      66710,
+      29035,
+      52399,
+      114638,
+      127031,
+      89354
+    ],
+    "distinct_tokens": 8,
+    "per_opening_bytes": 9348,
+    "ordered_openings_total_bytes": 84132,
+    "siblings_per_path": 17,
+    "repeat_opening_byte_identical": true,
+    "checks": "Independent Python reads the Safetensors header, hashes all raw embedding bytes, compares each selected row with its physical slice, and recomputes Q44 SHA-512 using that row and its 17 siblings.",
+    "per_position": [
+      {
+        "position": 0,
+        "token": 0,
+        "physical_row_sha512": "0ccfd10dee26fe864e593c7705dd2e38ee3813e4c7a020c3ac4844335d68ad65d491936fcc630eb6c648371e9abdc77bd9669a039e173fe7168c1106b717b0e3",
+        "opening_sha512": "241df9a03e97ce687eb40fe70e1ea1e9c2c86d14fffcf570d82c1aa74b95946f6036514b3380b1d138a33e4b009e96095d9bbe814b8de7de7d9621db49c9728d"
+      },
+      {
+        "position": 1,
+        "token": 128255,
+        "physical_row_sha512": "2509960ae68b49d18cc614bd7e5c30676e4cb6239a1fe6d2691c7353acdf8f2e77903705a926b73388224fb1a26bd82a77f97b17133b576c976acaf957202ac9",
+        "opening_sha512": "cccd364b7e01eca6107cdd9621503e0d28c775debd5d9a264892cffbec32d5a0ce77670a52d7ca7ae77f39f6cabce0a86769654f67feba780e4b429b00451648"
+      },
+      {
+        "position": 2,
+        "token": 89354,
+        "physical_row_sha512": "88ba2a981b33c922f2a932ca113eb246bd6f3e0e15c0640bfdd0b7caf373752cdb893be71a1f180847eb0c09fc7fe6d6f03a9347e72e4e80268a3279be45ca04",
+        "opening_sha512": "4f69a1fc45fb59f1b25e0cf5c0a7eee6e2f6266e88ffecf3681dd3e6859befdc3f41416b7d086271bd39ed941f1ad4ca0a2411aa1302d69d908cc6fbb02de867"
+      },
+      {
+        "position": 3,
+        "token": 66710,
+        "physical_row_sha512": "494ec87c943ca331189d065031d3fff15c60b27381acae176d2a47a9519a4f96e1c365540b9fbd31be6a6126eefd0d54e022c07abad367d109c9f22b7d1bd5e9",
+        "opening_sha512": "eaa1f33a4ab9d0448871fd6ce68f19bfa9f19ecbf5c5a1c5828f91bafdd167e5dd7078dddd446a915e080dacdb0c657b48dc69641f822511aba0346c656daadd"
+      },
+      {
+        "position": 4,
+        "token": 29035,
+        "physical_row_sha512": "14bd688750c46c2c2c64de3f5a8305b1088364badd68493dffe128ea312df03b83a6fbdfe78f4e1141ac0a48c76c3cf518ec83d69f7619d56a2295d49595e29b",
+        "opening_sha512": "2567c632c8ba3e0452e09ac9e9aa6e6d6f72f526f5461f9fa8aa2a5c7d3e3acceda4e6d4bc82a5838f7f5d0340a05508430acf302f795b8b3a420d8849459dbe"
+      },
+      {
+        "position": 5,
+        "token": 52399,
+        "physical_row_sha512": "8bb74ac0ec43b0a0754a03fc30609f8001c3af8d9b48d1a1c02fc3308aba9775cae09695d1bab907b8a9721e72e20ab44f790d0686cbd44f7a65712a322ceb1c",
+        "opening_sha512": "151c278c2a6466f064f099d86e6115902ed7a260fc032e8571dd6fafe32f37ca8737f52cd8a0eee299dfc3c8af7d36dc4a320ec7cdd253e6d10c1a1c3f3706fc"
+      },
+      {
+        "position": 6,
+        "token": 114638,
+        "physical_row_sha512": "7cd2a27c28b8db782cdeea4923380928c61391e958c6c16ab491284104b16dd764f1b7f6445d2a1cf2aed0997ab0126a4c3b6d4e3e396121a3b157af64bc65c0",
+        "opening_sha512": "7d1bf2d85e2861854f4fa530a3a1fb4a6aa553a4ad5a107d13a10b796a8dd727a23cc1e36efbade203e17efe99f290dcba62269c776dafb88958782e3a2bb306"
+      },
+      {
+        "position": 7,
+        "token": 127031,
+        "physical_row_sha512": "3549e8aa2fc26b96396271602b8aa52355669b9ccf523ad2c401596eec3563bb84df7eb3f77ab098210b44bdc12f3f7612a189a875bdb9d4038997b668dd4dab",
+        "opening_sha512": "1153a153b88d2186637404885763c3a948b052d9734caa1af9e9dd7e32e841aeb9eda100ce4a1d9e4c9afb90496752a20d2326170b841e64e1ee59d4dc3f128c"
+      },
+      {
+        "position": 8,
+        "token": 89354,
+        "physical_row_sha512": "88ba2a981b33c922f2a932ca113eb246bd6f3e0e15c0640bfdd0b7caf373752cdb893be71a1f180847eb0c09fc7fe6d6f03a9347e72e4e80268a3279be45ca04",
+        "opening_sha512": "4f69a1fc45fb59f1b25e0cf5c0a7eee6e2f6266e88ffecf3681dd3e6859befdc3f41416b7d086271bd39ed941f1ad4ca0a2411aa1302d69d908cc6fbb02de867"
+      }
+    ]
+  },
+  "negative_controls": {
+    "cli_rejections_with_no_output_directory": 8,
+    "python_public_opening_root_mismatches": 3,
+    "cases": [
+      {
+        "case": "wrong-registry-pin",
+        "exit_code": 1,
+        "observed_error": "Error: OboroError(\"OBR-VRFY-011\")",
+        "published": false
+      },
+      {
+        "case": "wrong-index-pin",
+        "exit_code": 1,
+        "observed_error": "Error: InvalidGeometry { reason: \"incorrect private embedding index extent or digest\" }",
+        "published": false
+      },
+      {
+        "case": "out-of-vocabulary-after-valid-token",
+        "exit_code": 1,
+        "observed_error": "Error: Shard(InvalidHeader(\"embedding token exceeds vocabulary\"))",
+        "published": false
+      },
+      {
+        "case": "unused-padding-row-salt-bit",
+        "exit_code": 1,
+        "observed_error": "Error: InvalidGeometry { reason: \"incorrect private embedding index extent or digest\" }",
+        "published": false
+      },
+      {
+        "case": "surplus-index-byte",
+        "exit_code": 1,
+        "observed_error": "Error: \"incorrect private embedding index type or extent\"",
+        "published": false
+      },
+      {
+        "case": "truncated-index",
+        "exit_code": 1,
+        "observed_error": "Error: \"incorrect private embedding index type or extent\"",
+        "published": false
+      },
+      {
+        "case": "altered-registry-root-with-corresponding-new-registry-pin",
+        "exit_code": 1,
+        "observed_error": "Error: InvalidGeometry { reason: \"incorrect private embedding index header\" }",
+        "published": false
+      },
+      {
+        "case": "one-bf16-mantissa-bit-in-independent-copy-of-real-source-shard",
+        "exit_code": 1,
+        "mutated_physical_row_sha512": "58276829feb1f8574d77e914869b863fbf129e800c0caf88b06301827b769a0596efd38c312b29ca4d8c20fd774a3c6afdb6c59da402eb6413a0571e7b078351",
+        "observed_error": "Error: Merkle(RootMismatch)",
+        "physical_byte_offset": 731997488,
+        "published": false,
+        "token": 89354
+      },
+      {
+        "case": "public-word-low-bit",
+        "forged_opening_sha512": "769bdd68a32df2b71f648957556fbaade7668f3600a6669b69320a627bab9c2b924e1cdbde2ba0ce07458ccd0504323f3f771dd25473c633dd6a854bad4df8ae",
+        "root_equal": false,
+        "verifier": "independent Python Q44 path"
+      },
+      {
+        "case": "public-salt-low-bit",
+        "forged_opening_sha512": "9cbe7d5827dea7b6d34426fc2667c25d5a59f2e048a32807978339bf974eb8fb4ffd49df47a2b67408e0a586f08a083a8bf9980897aab37b35dd627564f88c73",
+        "root_equal": false,
+        "verifier": "independent Python Q44 path"
+      },
+      {
+        "case": "public-auth-path-last-sibling-low-bit",
+        "forged_opening_sha512": "ebacb58b833dd5c45b13bc0074355891acb893d08a3f98609ea52f2dce49dc30c4cb6c1036c544e4687af41b77196f9acc3ae10f583cf38e7d861a8c5462c6d8",
+        "root_equal": false,
+        "verifier": "independent Python Q44 path"
+      }
+    ]
+  },
+  "raw_evidence": {
+    "archive": ".agents/harness/artifacts/llama31-8b-enrolled-embedding-4e961c40/evidence",
+    "manifest_sha256": "517ec4185fd716b8b2e636b057e42ea6240ce487a7824ee98e24a498b94a9303",
+    "manifest_entries": 33,
+    "disclosure": "The archive contains evidence, commands and digests. The complete private index and opening bytes stay on the compute node."
+  }
+}
