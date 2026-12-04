@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "model": "meta-llama/Llama-3.1-8B-Instruct",
+  "revision": "0e9e39f249a16976918f6564b8830bc894c89659",
+  "tokenizer": {
+    "schema_version": 1,
+    "repository": "unsloth/llama-3.1-8B-Instruct",
+    "revision": "4699cc75b550f9c6f3173fb80f4703b62d946aa5",
+    "path": "tokenizer.json",
+    "url": "https://huggingface.co/unsloth/llama-3.1-8B-Instruct/resolve/4699cc75b550f9c6f3173fb80f4703b62d946aa5/tokenizer.json",
+    "bytes": 17209920,
+    "sha256": "6b9e4e7fb171f92fd137b777cc2714bf87d11576700a1dcd7a399e7bbe39537b",
+    "decoder": "ByteLevel"
+  },
+  "tokenization": {
+    "implementation": "Hugging Face tokenizers 0.22.2",
+    "add_special_tokens": true,
+    "chat_template": false
+  },
+  "text": "Hello, I am planning a train trip through the mountains this winter. What should I pack for a cold morning and a warm afternoon on the way home?",
+  "tokens": [
+    128000,
+    9906,
+    11,
+    358,
+    1097,
+    9293,
+    264,
+    5542,
+    8577,
+    1555,
+    279,
+    24405,
+    420,
+    12688,
+    13,
+    3639,
+    1288,
+    358,
+    3854,
+    369,
+    264,
+    9439,
+    6693,
+    323,
+    264,
+    8369,
+    13658,
+    389,
+    279,
+    1648,
+    2162,
+    30
+  ],
+  "prefix_lengths": [
+    1,
+    8,
+    32
+  ],
+  "inputs": "Public layer-zero input residuals selected as unmodified BF16 embedding rows. Each request independently pins the complete OBBI encoding."
+}

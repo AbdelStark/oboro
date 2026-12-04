@@ -1,7 +1,7 @@
-//! Dense Llama public arithmetic for a singleton or a two-token causal prefix,
-//! with batch one and an initially empty KV cache. The caller registers the
-//! model and supplies each requested projection. The returned hashes audit the
-//! execution. The source authenticates projection provenance and PCS openings.
+//! Public dense Llama arithmetic for complete one- and two-token graphs and
+//! first-block prefixes of up to 32 positions, with batch one and empty initial KV.
+//! The caller registers the model and supplies each requested projection.
+//! The source authenticates projection provenance and PCS openings.
 
 pub(crate) mod arithmetic;
 mod pair;
@@ -9,8 +9,8 @@ use arithmetic::{add, finite_row, lowest_argmax, multiply, norm, silu};
 use oboro_core::Sha512;
 use oboro_ir::native_fp::{NativeFpError, MAX_NATIVE_DOT_LEN};
 use oboro_ir::{LayerKind, ModelBlueprint};
-pub use pair::execute_pair;
 use pair::Position;
+pub use pair::{execute_first_block, execute_pair};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SingletonShape {

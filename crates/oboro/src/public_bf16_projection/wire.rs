@@ -270,6 +270,32 @@ impl PublicBf16Projection<'_> {
         successor_salts: Vec<Vec<[u8; 64]>>,
         limits: &WireLimits,
     ) -> Result<Vec<u8>, OboroError> {
+        self.prove_receipt_with_encoding_hook(
+            context,
+            backend,
+            packed_weights,
+            tree,
+            columns,
+            successor_salts,
+            limits,
+            || {},
+        )
+    }
+
+    /// The public scalar benchmark uses this hook to time OBPR encoding after
+    /// the authenticated opening completes. It receives no proof data.
+    #[allow(clippy::too_many_arguments)]
+    pub fn prove_receipt_with_encoding_hook(
+        &self,
+        context: &PublicProjectionContext,
+        backend: &dyn GpuKernelBackend,
+        packed_weights: &[i8],
+        tree: &SaltedMerkleTree512,
+        columns: &[Vec<M31>],
+        successor_salts: Vec<Vec<[u8; 64]>>,
+        limits: &WireLimits,
+        start_encoding: impl FnOnce(),
+    ) -> Result<Vec<u8>, OboroError> {
         self.anchor.validate_portable(limits)?;
         let prefix = self
             .output_bits
@@ -288,6 +314,7 @@ impl PublicBf16Projection<'_> {
             columns,
             successor_salts,
         )?;
+        start_encoding();
         let nested = WireLimits {
             max_obp_bytes: limits.max_obp_bytes - prefix,
             ..*limits

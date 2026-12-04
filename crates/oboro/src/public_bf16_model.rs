@@ -4,6 +4,7 @@
 //! embedding path and checks each projection receipt at its graph-supplied input.
 //! All BF16 operands and receipts in this profile are public.
 
+mod block;
 mod layout;
 mod pair;
 mod registry;
@@ -12,6 +13,7 @@ use crate::public_bf16_singleton::{
     execute_singleton, NormRole, ProjectionRole, SingletonResult, SingletonShape, SingletonSource,
 };
 use crate::{OboroError, PcsError, VerifyError};
+pub use block::{BlockInputs, MAX_BLOCK_INPUT_BYTES};
 pub use layout::*;
 use oboro_core::{Sha512, WireLimits, M31};
 use oboro_pcs::{MerkleAuthPath512, SaltedMerkleTree512};

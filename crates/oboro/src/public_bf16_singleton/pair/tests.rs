@@ -17,7 +17,7 @@ fn position_one_rotates_half_split_lanes_at_all_frequency_regimes() {
     let mut impulses = vec![0; 2 * HEAD];
     impulses[..HALF].fill(0x3f80);
     impulses[HEAD + HALF..].fill(0x3f80);
-    let y = rotate(&impulses).unwrap();
+    let y = rotate(&impulses, 1).unwrap();
     // High frequency, two interpolated frequencies, and a fully scaled low frequency.
     for (j, c, s) in [
         (0, 0x3f0a, 0x3f57),
@@ -37,7 +37,7 @@ fn rotary_rounds_each_product_before_adding() {
     let mut x = [0; HEAD];
     x[0] = 0x3f81;
     x[HALF] = 0x3f81;
-    let y = rotate(&x).unwrap();
+    let y = rotate(&x, 1).unwrap();
     // Inputs 129/128; cos = 138/256, sin = 215/256. A fused
     // (cos-sin)*129/128 rounds to 0xbe9b instead of the two BF16 operations.
     assert_eq!((y[0], y[HALF]), (0xbe9c, 0x3fb2));
@@ -45,25 +45,24 @@ fn rotary_rounds_each_product_before_adding() {
 
 #[test]
 fn normalized_weights_round_each_rational_independently() {
-    assert_eq!(softmax([0, 0x8000]).unwrap(), [0x3f00; 2]);
-    assert_eq!(softmax([0xff7f, 0x7f7f]).unwrap(), [0, 0x3f80]);
-    assert_eq!(softmax([0x7f7f, 0xff7f]).unwrap(), [0x3f80, 0]);
-    assert_eq!(probability(0.5, 0.5), 0x3eab); // 1/3
-    assert_eq!(probability(1.0, 0.5), 0x3f2b); // 2/3
-    assert_eq!(probability(widened(1), widened(1)), 1);
-    // All nonnegative BF16 exponential terms up to 1. Check both choices
-    // against the midpoint on either side using exact dyadic inequalities.
+    assert_eq!(softmax(&[0, 0x8000]).unwrap(), [0x3f00; 2]);
+    assert_eq!(softmax(&[0xff7f, 0x7f7f]).unwrap(), [0, 0x3f80]);
+    assert_eq!(softmax(&[0x7f7f, 0xff7f]).unwrap(), [0x3f80, 0]);
+    // Independent historic pair reference: compare both adjacent midpoints
+    // using the exact sign of n-m versus m*e. In the nontrivial range,
+    // Sterbenz's lemma makes n-m exact, and m*e has at most 17 bits.
     for e in 0..=0x3f80 {
+        let mut p = [e, 0x3f80];
+        normalize_bf16_exp_terms(&mut p).unwrap();
         let e = widened(e);
-        for n in [e, 1.0] {
-            let y = probability(n, e);
-            let m = |i| (widened(i) + widened(i + 1)) * 0.5;
-            if y != 0 {
-                let low = m(y - 1);
-                assert!(n - low >= low * e);
-            }
-            let high = m(y);
-            assert!(n - high <= high * e);
+        for (y, n) in p.into_iter().zip([e, 1.0]) {
+            let midpoint = |i| (widened(i) + widened(i + 1)) * 0.5;
+            let above = |i| {
+                let m = midpoint(i);
+                n > 2.0 * m || (n >= m && (n - m > m * e || (n - m == m * e && i & 1 != 0)))
+            };
+            assert!(y == 0 || above(y - 1));
+            assert!(!above(y));
         }
     }
 }
@@ -88,7 +87,7 @@ fn grouped_query_heads_select_chronological_values_with_their_own_keys() {
         value: [vec![0x4000; HEAD], vec![0x4080; HEAD]].concat(),
     };
     let value = [vec![0x3f80; HEAD], vec![0x4040; HEAD]].concat();
-    let out = two_key_attention(&shape, &query, &key, &value, &prior).unwrap();
+    let out = causal_attention(&shape, &query, &[prior], &KeyValue { key, value }).unwrap();
     assert_eq!(
         out.probabilities,
         [0, 0x3f80, 0x3f80, 0, 0x3f80, 0, 0, 0x3f80]
@@ -171,4 +170,95 @@ fn prefix_matches_singleton_and_only_the_suffix_can_read_history() {
         &mut second
     )
     .is_err());
+}
+
+#[test]
+fn block_prefix_reuses_pair_arithmetic_and_preserves_every_earlier_residual() {
+    const N: usize = 32;
+    let tokens: Vec<_> = (0..N).map(|i| (i % 3) as u32).collect();
+    let mut first = Source::default();
+    let mut second = Source::default();
+    let states: Vec<_> = tokens
+        .iter()
+        .map(|&token| first.embedding(token).unwrap())
+        .collect();
+    let [a, b] = execute_pair(&SHAPE, [0, 1], EPS, &mut first, &mut second).unwrap();
+    let run = |t: &[u32], s: &[Vec<u16>]| {
+        let mut count = 0;
+        let result = execute_first_block(&SHAPE, t, EPS, s, |p| {
+            assert_eq!(p, count);
+            count += 1;
+            Ok(Source::default())
+        })
+        .unwrap();
+        assert_eq!(count, t.len());
+        result
+    };
+    let full = run(&tokens, &states);
+    assert_eq!(full[0].1, a.blocks[0]);
+    assert_eq!(full[1].1, b.blocks[0]);
+    for n in [1, 8] {
+        assert_eq!(run(&tokens[..n], &states[..n]), full[..n]);
+    }
+    // Zero Q and K make all three attention probabilities equal BF16(1/3).
+    // For positions 0..2 the sole nonzero V lanes are respectively 0,1,2.
+    let third = product(first.contexts[0][0], 0x3eab).unwrap();
+    assert_eq!(
+        &full[2].0[..3],
+        &[third, third, nearest(widened(third) + 1.0).unwrap()]
+    );
+    let mut changed = states.clone();
+    changed[7].rotate_left(1);
+    let alternative = run(&tokens, &changed);
+    assert_eq!(&full[..7], &alternative[..7]);
+    assert_ne!(full[31].0, alternative[31].0);
+}
+
+#[test]
+fn block_rejects_bad_inputs_and_rope_requires_all_128_lanes() {
+    let source = |_| Ok(Source::default());
+    let row = vec![0; HEAD];
+    for n in [0, 33] {
+        assert!(
+            execute_first_block(&SHAPE, &vec![0; n], EPS, &vec![row.clone(); n], source).is_err()
+        );
+    }
+    assert!(execute_first_block(&SHAPE, &[0], EPS, &[], source).is_err());
+    assert!(execute_first_block(&SHAPE, &[0], EPS, &[vec![0; HEAD - 1]], source).is_err());
+    for eps in [0, 0x80000000, 0x7f800000, 0x7fc00000] {
+        assert!(
+            execute_first_block(&SHAPE, &[0], eps, std::slice::from_ref(&row), source).is_err()
+        );
+    }
+    assert!(execute_first_block(&SHAPE, &[3], EPS, std::slice::from_ref(&row), source).is_err());
+    assert!(execute_first_block(&SHAPE, &[0], EPS, &[vec![0x7f80; HEAD]], source).is_err());
+    assert!(execute_first_block(
+        &SingletonShape {
+            width: 64,
+            head_width: 64,
+            ..SHAPE
+        },
+        &[0],
+        EPS,
+        &[vec![0; 64]],
+        source
+    )
+    .is_err());
+}
+
+#[test]
+fn last_position_uses_both_signs_of_scaled_rotary_coefficients() {
+    let mut x = [0; HEAD];
+    x[..HALF].fill(0x3f80);
+    let rotated = rotate(&x, 31).unwrap();
+    // Independent scalar values at 31 radians, at an intermediate frequency
+    // with negative cosine, and in the released smooth/fully divided regions.
+    for (i, c, s) in [
+        (0, 0x3f6a, 0xbecf),
+        (3, 0xbeff, 0xbf5e),
+        (30, 0x3f80, 0x3d2e),
+        (63, 0x3f80, 0x3720),
+    ] {
+        assert_eq!((rotated[i], rotated[i + HALF]), (c, s));
+    }
 }

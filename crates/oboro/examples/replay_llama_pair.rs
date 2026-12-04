@@ -1,4 +1,6 @@
 //! CPU-only replay of a public two-token causal prefill against a pinned registry.
+#[path = "support/llama_block_receiver.rs"]
+mod block;
 #[path = "support/public_files.rs"]
 mod public_files;
 #[path = "support/sha512_pin.rs"]
@@ -42,6 +44,11 @@ fn check_directory(dir: &Path, expected: &[(&str, bool)]) -> Result<()> {
 
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
+    if let Some((command, rest)) = args.split_first() {
+        if command == "block" {
+            return block::run(rest);
+        }
+    }
     let [dir, pin, a, b, expected] = args.as_slice() else {
         return Err("expected PUBLIC REGISTRY_SHA512 TOKEN_0 TOKEN_1 EXPECTED_FINAL".into());
     };

@@ -124,8 +124,15 @@ impl ModelRegistry {
 
     /// Union bound on all projection reductions at both causal positions.
     pub fn pair_interactive_bits(&self) -> Result<f64, OboroError> {
-        // Binary scaling by two is exact throughout the admitted range.
-        let error = self.interactive_error * 2.0;
+        self.interactive_bits_for_copies(2)
+    }
+
+    pub(super) fn interactive_bits_for_copies(
+        &self,
+        power_of_two: usize,
+    ) -> Result<f64, OboroError> {
+        debug_assert!(power_of_two.is_power_of_two());
+        let error = self.interactive_error * power_of_two as f64;
         require_policy3_security(error).map_err(VerifyError::from)?;
         Ok(-error.log2())
     }

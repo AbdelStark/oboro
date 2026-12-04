@@ -11,6 +11,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 const ANCHOR_CAP: usize = 1024;
 
 pub(super) fn slot_dir(dir: &Path, slot: usize) -> PathBuf {
@@ -231,6 +232,9 @@ fn verify_saved_receipt(
 /// generate two proofs while publishing only one of them.
 #[derive(Default, Debug, PartialEq, Eq)]
 pub(super) struct IssuanceCounts {
+    pub reconstruct: Duration,
+    pub publish: Duration,
+    pub tile_timings: super::singleton_tiles::TileTimings,
     pub base_source_builds: usize,
     pub receipts_generated: usize,
     pub receipts_published: usize,
@@ -296,6 +300,7 @@ impl RegisteredSlot<'_> {
                 }
                 if source.is_none() {
                     let salts = self.directory.join(format!("{row}.salts"));
+                    let started = Instant::now();
                     source = Some(AuthenticatedTile::open(
                         backend,
                         context,
@@ -303,22 +308,27 @@ impl RegisteredSlot<'_> {
                         &self.weights[row * k..end * k],
                         &salts,
                     )?);
+                    counts.reconstruct += started.elapsed();
                     counts.base_source_builds += 1;
                     eprintln!(
                         "authenticated base source for slot {} row {row}",
                         context.source_slot
                     );
                 }
-                let (out, receipt) = source.as_ref().expect("authenticated above").prove(
+                let (out, receipt) = source.as_ref().expect("authenticated above").prove_timed(
                     backend,
                     &context,
                     position.input,
+                    &mut counts.tile_timings,
                 )?;
                 counts.receipts_generated += 1;
                 if out != expected {
                     return Err("proved tile conflicts with capture".into());
                 }
-                if publish_receipt(staging, &dest, &receipt, verify_existing)? {
+                let started = Instant::now();
+                let published = publish_receipt(staging, &dest, &receipt, verify_existing)?;
+                counts.publish += started.elapsed();
+                if published {
                     counts.receipts_published += 1;
                 } else {
                     counts.receipts_reused += 1;

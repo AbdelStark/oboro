@@ -394,3 +394,25 @@ CARGO_TARGET_DIR=/tmp/oboro-target cargo run --locked --offline --release -p obo
 ```
 
 For BOS followed by “Hello” (`128000, 9906`), the verified next token was `11`, a comma. One Lucid H100 NVL issued 672 receipts across both positions in 2,059 seconds of active allocation time. The 5,744,829,597-byte public package replayed without checkpoint weights on a Linux CPU in 406.36 seconds and on an Apple M4 Max in 428.19 seconds. Both returned byte-identical result JSON. All eight transfer controls rejected, including a genuine receipt swapped between positions and omission of the last vocabulary tile. The aggregate Policy 3 interactive bound was 385.16 bits. Stock BF16 Transformers also selected the comma, although 100,782 of its 128,256 position-one logits differed from the registered graph. [Two-token proof, CPU replays and serving comparison](../measurements/llama31-8b-public-pair-proof.json)
+
+### Public layer-zero block baseline
+
+The benchmark takes one ordered request with 1–32 positions and an empty initial KV history. Its public input consists of the token IDs and one 4,096-word residual per position. The reference harness reads those rows from the pinned checkpoint embedding table. The verifier trusts the caller's independent SHA-512 digest of those inputs and authenticates the seven layer-zero projections and both norm parameters against its pinned model registry. The output claim is SHA-512 over every outgoing residual row, concatenated in position order as little-endian BF16 words. This statement ends at the block exit.
+
+OBBI v1 begins with the eight bytes `OBBI 01 00 00 00` and a little-endian u32 position count. Each position contributes its little-endian u32 token followed by its residual. A position-specific request digest binds the complete input file digest and position under the layer-zero scalar domain. The independent OBPR projections for that position bind the exact activation, model, slot and row interval. Positions zero and one use the existing causal arithmetic. Subsequent positions rotate the new keys and query at their absolute position, retain earlier rotated keys and values, and compute attention over the entire prefix. The softmax denominator sums the admitted BF16 exponential representatives exactly. Each rational probability and each probability/value dot rounds once to BF16. The scalar verifier conservatively charges the full model's registered interactive error per position, rounded up to a power-of-two number of positions.
+
+The fixed benchmark uses the 1-, 8- and 32-token prefixes of one tokenized request. Run the independent oracle on the released checkpoint to produce input files, expected residual hashes and optional projection captures. The issuer consumes the captures. The receiver derives each activation from its authenticated input or a checked predecessor. [Token fixture](../../tests/fixtures/llama31-block-prefix.json) · [Independent arithmetic and capture](../../scripts/llama31-block-oracle.py)
+
+```sh
+python3 scripts/llama31-block-oracle.py "$MODEL_DIR" "$ORACLE_DIR" --captures
+mkdir -p "$RUN/public"
+cp "$REGISTRY" "$RUN/public/registry.bin"
+cp "$ORACLE_DIR/$T/input.bin" "$RUN/public/input.bin"
+"$issuer" block "$RUN" "$REGISTRATION" "$ORACLE_DIR/captures" \
+  "$REGISTRY_PIN" "$INPUT_PIN" 0 "$T" 0 7 "${SHARDS[@]}"
+CARGO_TARGET_DIR=/tmp/oboro-target cargo run --locked --offline --release -p oboro \
+  --no-default-features --features verifier-only,simd-sha512 --example replay_llama_pair -- \
+  block "$RUN/public" "$REGISTRY_PIN" "$INPUT_PIN" "$EXPECTED_RESIDUALS_SHA512"
+```
+
+Use a fresh output directory for each measured repetition. Worker position and projection ranges are half open. The scalar arm reconstructs each registered base source independently at every position. Each worker reports wall-clock durations for weight and capture reads, base reconstruction, contractions, authenticated openings, encoding and publication. Worker durations overlap when several workers share a GPU. Whole-run elapsed time and allocated GPU-seconds come from the hardware run.

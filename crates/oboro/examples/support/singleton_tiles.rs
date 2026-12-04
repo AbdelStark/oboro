@@ -9,6 +9,7 @@ use std::error::Error;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -124,6 +125,13 @@ pub(super) struct AuthenticatedTile<'a> {
     source: Bf16DigitSource,
 }
 
+#[derive(Default, Debug, Eq, PartialEq)]
+pub(super) struct TileTimings {
+    pub contractions: Duration,
+    pub openings: Duration,
+    pub encoding: Duration,
+}
+
 impl<'a> AuthenticatedTile<'a> {
     pub(super) fn open(
         backend: &dyn GpuKernelBackend,
@@ -142,11 +150,12 @@ impl<'a> AuthenticatedTile<'a> {
         })
     }
 
-    pub(super) fn prove(
+    pub(super) fn prove_timed(
         &self,
         backend: &dyn GpuKernelBackend,
         context: &PublicProjectionContext,
         activation: &[u16],
+        timings: &mut TileTimings,
     ) -> Result<(Vec<u16>, Vec<u8>)> {
         // Only the request may vary across uses of this particular authenticated tile.
         if self.context.registry_sha512 != context.registry_sha512
@@ -156,12 +165,15 @@ impl<'a> AuthenticatedTile<'a> {
         {
             return Err("projection context or activation differs from registered tile".into());
         }
+        let start = Instant::now();
         let claims = project_bf16_tile_with_backend(
             backend,
             self.words,
             activation,
             self.anchor.weight_grid,
         )?;
+        timings.contractions += start.elapsed();
+        let start = Instant::now();
         let mut rng = OsCsprng::new()?;
         let successor_salts = self.anchor.levels[1..]
             .iter()
@@ -173,7 +185,8 @@ impl<'a> AuthenticatedTile<'a> {
             output_bits: &claims.output_bits,
             pair_sums: &claims.sums,
         };
-        let receipt = statement.prove_receipt(
+        let mut encoding_start = start;
+        let receipt = statement.prove_receipt_with_encoding_hook(
             context,
             backend,
             &self.source.packed,
@@ -181,8 +194,20 @@ impl<'a> AuthenticatedTile<'a> {
             &self.source.columns,
             successor_salts,
             &WireLimits::default(),
+            || encoding_start = Instant::now(),
         )?;
+        timings.openings += encoding_start.duration_since(start);
+        timings.encoding += encoding_start.elapsed();
         Ok((claims.output_bits, receipt))
+    }
+    #[cfg(test)]
+    pub(super) fn prove(
+        &self,
+        backend: &dyn GpuKernelBackend,
+        context: &PublicProjectionContext,
+        activation: &[u16],
+    ) -> Result<(Vec<u16>, Vec<u8>)> {
+        self.prove_timed(backend, context, activation, &mut TileTimings::default())
     }
 }
 
