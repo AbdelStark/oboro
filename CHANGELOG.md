@@ -6,6 +6,8 @@ Cargo versions identify the software release. The version byte in an OBRO proof 
 
 ### Added
 
+- Added public two-token Llama 3.1 8B proving and checkpoint-free CPU replay with authenticated causal attention and position-one RoPE. [#187](https://github.com/AbdelStark/oboro/issues/187)
+
 - Added public active-expert Maverick singleton proving and checkpoint-free CPU replay against independently authenticated raw model and projection registries. [#185](https://github.com/AbdelStark/oboro/issues/185)
 
 - Added the full 48-block public BF16 Maverick witness generator, including checked expert-bank extraction, active routing and exact CPU checks for all H100 projection outputs. [#183](https://github.com/AbdelStark/oboro/issues/183)

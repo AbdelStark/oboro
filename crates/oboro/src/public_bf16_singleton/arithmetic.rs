@@ -10,14 +10,14 @@ pub(crate) fn finite_row(row: &[u16], expected: usize) -> Result<(), NativeFpErr
     Ok(())
 }
 
-fn widened(word: u16) -> f64 {
+pub(super) fn widened(word: u16) -> f64 {
     f64::from(f32::from_bits(u32::from(word) << 16))
 }
 
 /// Round directly to BF16, comparing the original binary64 value to an exact
 /// BF16 midpoint. The binary32 cast locates the interval and can cross its
 /// lower endpoint, so it is corrected before deciding either side or a tie.
-fn nearest(value: f64) -> Result<u16, NativeFpError> {
+pub(super) fn nearest(value: f64) -> Result<u16, NativeFpError> {
     if !value.is_finite() {
         return Err(NativeFpError::NonFinite);
     }
@@ -95,7 +95,7 @@ pub(crate) fn add(a: &[u16], b: &[u16]) -> Result<Vec<u16>, NativeFpError> {
 /// Compare d times the exact squared midpoints with score². BF16 significands
 /// are at most 8 bits and the head width at most 2^14, so these binary64
 /// comparisons are exact, even for the least BF16 subnormal.
-fn scaled_score(score: u16, width: usize) -> u16 {
+pub(super) fn scaled_score(score: u16, width: usize) -> u16 {
     let x = widened(score);
     let square = x * x;
     let d = width as f64;

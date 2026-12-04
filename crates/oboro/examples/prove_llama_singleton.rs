@@ -1,6 +1,10 @@
 //! Register, capture and prove the pinned public singleton in independently retryable ranges.
+#[path = "support/llama_pair_issuer.rs"]
+mod pair;
 #[path = "support/public_files.rs"]
 mod public_files;
+#[path = "support/sha512_pin.rs"]
+mod sha512_pin;
 #[path = "support/singleton_files.rs"]
 mod singleton_files;
 #[path = "support/singleton_issuer.rs"]
@@ -26,6 +30,7 @@ use oboro::public_bf16_singleton::{
 };
 use public_files::read_bounded;
 use singleton_files::{hex, read_embedding_for, words_sha512, Result};
+use std::cell::RefCell;
 use std::fs::{self, File};
 use std::io::Write;
 use std::ops::Range;
@@ -143,7 +148,7 @@ fn registry(dir: &Path) -> Result<ModelRegistry> {
 }
 
 struct Capture<'a> {
-    cp: &'a mut Llama31Bf16Checkpoint,
+    cp: &'a RefCell<Llama31Bf16Checkpoint>,
     gpu: &'a dyn GpuKernelBackend,
     dir: PathBuf,
     token: u32,
@@ -162,6 +167,7 @@ impl SingletonSource for Capture<'_> {
     fn norm(&mut self, role: NormRole) -> Result<Vec<u16>> {
         Ok(self
             .cp
+            .borrow_mut()
             .read_bf16_words(&norm_name(role), llama3_1_8b().d_model)?
             .0)
     }
@@ -169,6 +175,7 @@ impl SingletonSource for Capture<'_> {
         let slot = projection_slot(role)?;
         let (weights, _) = self
             .cp
+            .borrow_mut()
             .read_bf16_words(&projection_name(role), input.len() * outputs)?;
         let out = project_bf16_with_backend(self.gpu, &weights, input)?.output_bits;
         let mut record = word_bytes(input);
@@ -178,29 +185,41 @@ impl SingletonSource for Capture<'_> {
     }
 }
 
-fn capture(
-    dir: &Path,
+fn capture_source<'a>(
+    cp: &'a RefCell<Llama31Bf16Checkpoint>,
+    gpu: &'a dyn GpuKernelBackend,
+    opening: &Path,
+    dir: PathBuf,
     token: u32,
-    cp: &mut Llama31Bf16Checkpoint,
-    gpu: &dyn GpuKernelBackend,
-) -> Result<()> {
-    let (row, path) = read_embedding_for(
-        &slot_dir(dir, 0),
-        llama3_1_8b().d_model,
-        llama3_1_8b().vocab_size,
-    )?;
+) -> Result<Capture<'a>> {
+    let (row, path) = read_embedding_for(opening, llama3_1_8b().d_model, llama3_1_8b().vocab_size)?;
     if path.leaf_index != token as usize {
         return Err("registered embedding is for a different input token".into());
     }
-    let directory = dir.join(format!("captures-{token}"));
-    fs::create_dir_all(&directory)?;
-    let mut capture = Capture {
+    fs::create_dir_all(&dir)?;
+    Ok(Capture {
         cp,
         gpu,
-        dir: directory,
+        dir,
         row,
         token,
-    };
+    })
+}
+
+fn capture(
+    dir: &Path,
+    token: u32,
+    cp: Llama31Bf16Checkpoint,
+    gpu: &dyn GpuKernelBackend,
+) -> Result<()> {
+    let cp = RefCell::new(cp);
+    let mut capture = capture_source(
+        &cp,
+        gpu,
+        &slot_dir(dir, 0),
+        dir.join(format!("captures-{token}")),
+        token,
+    )?;
     let result = execute_singleton(
         &SingletonShape::from_blueprint(&llama3_1_8b())?,
         token,
@@ -226,18 +245,21 @@ fn prove(
     for slot in slots {
         let role = projection_role(slot)?;
         let (rows, k) = projection_shape(role)?;
-        let (input, outputs) = load_capture(dir, token, slot, rows, k)?;
+        let (input, outputs) = load_capture(&dir.join(format!("captures-{token}")), slot, rows, k)?;
         let (weights, raw) = cp.read_bf16_words(&projection_name(role), rows * k)?;
         let capture = CapturedSlot {
-            slot,
             input: &input,
             outputs: &outputs,
             weights: &weights,
             logical_sha512: raw,
         };
-        capture.prove(gpu, dir, registry.tiles(role)?, |offset| {
-            registry.context(token, slot as u32, offset)
-        })?;
+        capture.prove(
+            gpu,
+            &slot_dir(dir, slot),
+            &dir.join("public/receipts"),
+            registry.tiles(role)?,
+            registry.context(token, slot as u32, 0),
+        )?;
         eprintln!("proved slot {slot} {}", projection_name(role));
     }
     Ok(())
@@ -245,6 +267,11 @@ fn prove(
 
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
+    if let Some((stage, rest)) = args.split_first() {
+        if stage == "pair" {
+            return pair::run(rest);
+        }
+    }
     let [stage, dir, rest @ ..] = &args[..] else {
         return Err("expected stage and run directory".into());
     };
@@ -274,7 +301,7 @@ fn main() -> Result<()> {
     let gpu = CudaKernelBackend::open(0)?;
     match stage.as_str() {
         "register" => register(dir, token, slots, &mut cp, &gpu),
-        "capture" => capture(dir, token, &mut cp, &gpu),
+        "capture" => capture(dir, token, cp, &gpu),
         _ => prove(dir, token, slots, &mut cp, &gpu),
     }
 }

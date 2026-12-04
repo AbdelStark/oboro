@@ -32,12 +32,35 @@ impl Llama31Bf16Checkpoint {
         backend: &dyn GpuKernelBackend,
         entropy: &mut impl EntropySource,
     ) -> Result<PublicEmbeddingRow, ProverError> {
+        let [row] = self.embedding_rows(source_id, [token], backend, entropy)?;
+        Ok(row)
+    }
+
+    /// Retain the two request openings from one salted embedding tree. Both
+    /// positions may select the same token.
+    pub fn register_public_embedding_pair(
+        &mut self,
+        source_id: u32,
+        tokens: [usize; 2],
+        backend: &dyn GpuKernelBackend,
+        entropy: &mut impl EntropySource,
+    ) -> Result<[PublicEmbeddingRow; 2], ProverError> {
+        self.embedding_rows(source_id, tokens, backend, entropy)
+    }
+
+    fn embedding_rows<const N: usize>(
+        &mut self,
+        source_id: u32,
+        tokens: [usize; N],
+        backend: &dyn GpuKernelBackend,
+        entropy: &mut impl EntropySource,
+    ) -> Result<[PublicEmbeddingRow; N], ProverError> {
         let model = llama3_1_8b();
         register_rows(
             source_id,
             model.d_model,
             model.vocab_size,
-            token,
+            tokens,
             backend,
             entropy,
             |consume| self.visit_tensor("model.embed_tokens.weight", consume),
@@ -72,11 +95,11 @@ impl super::maverick::MaverickBf16Catalog {
         }
         file.seek(SeekFrom::Start(tensor.offset))
             .map_err(ShardError::from)?;
-        let row = register_rows(
+        let [row] = register_rows(
             source_id,
             tensor.k,
             tensor.rows,
-            token as usize,
+            [token as usize],
             backend,
             entropy,
             |consume| {
@@ -97,16 +120,17 @@ impl super::maverick::MaverickBf16Catalog {
     }
 }
 
-fn register_rows(
+fn register_rows<const N: usize>(
     source_id: u32,
     width: usize,
     vocabulary: usize,
-    token: usize,
+    tokens: [usize; N],
     backend: &dyn GpuKernelBackend,
     entropy: &mut impl EntropySource,
     stream: impl FnOnce(&mut dyn FnMut(&[u8]) -> Result<(), ProverError>) -> Result<(), ProverError>,
-) -> Result<PublicEmbeddingRow, ProverError> {
-    if token >= vocabulary || !(1..=WireLimits::default().max_active_rows as usize).contains(&width)
+) -> Result<[PublicEmbeddingRow; N], ProverError> {
+    if tokens.iter().any(|&t| t >= vocabulary)
+        || !(1..=WireLimits::default().max_active_rows as usize).contains(&width)
     {
         return Err(invalid("invalid public embedding shape or token"));
     }
@@ -121,8 +145,16 @@ fn register_rows(
     hashes
         .try_reserve_exact(leaves)
         .map_err(|_| ShardError::MemoryLimit)?;
-    let mut selected_salt = None;
-    let mut words = Vec::with_capacity(width);
+    let mut openings = tokens.map(|leaf_index| PublicEmbeddingRow {
+        raw_sha512: [0; 64],
+        root: [0; 64],
+        words: Vec::with_capacity(width),
+        path: MerkleAuthPath512 {
+            leaf_index,
+            salt: [0; 64],
+            siblings: Vec::with_capacity(leaves.ilog2() as usize),
+        },
+    });
     let mut sha = Sha512::new();
     // Llama 3.1 uses 4 MiB of row bytes and 8 MiB of field cells per full block.
     let block_rows = leaves.min(512);
@@ -136,22 +168,26 @@ fn register_rows(
             return Err(invalid("incorrect embedding extent"));
         }
         let mut cells = Vec::with_capacity(count * width);
-        for (row, chunk) in bytes.chunks_exact(row_bytes).enumerate() {
-            for pair in chunk.chunks_exact(2) {
-                let raw = u16::from_le_bytes([pair[0], pair[1]]);
-                if raw & 0x7f80 == 0x7f80 {
-                    return Err(invalid("nonfinite public embedding word"));
-                }
-                cells.push(M31::new(u32::from(raw)));
-                if start + row == token {
-                    words.push(raw);
-                }
+        for pair in bytes.chunks_exact(2) {
+            let raw = u16::from_le_bytes([pair[0], pair[1]]);
+            if raw & 0x7f80 == 0x7f80 {
+                return Err(invalid("nonfinite public embedding word"));
             }
+            cells.push(M31::new(u32::from(raw)));
         }
         let mut salts = vec![[0; 64]; count];
         entropy.fill_bytes(salts.as_flattened_mut())?;
-        if (start..start + count).contains(&token) {
-            selected_salt = Some(salts[token - start]);
+        for opening in &mut openings {
+            let token = opening.path.leaf_index;
+            if (start..start + count).contains(&token) {
+                let row = token - start;
+                opening.path.salt = salts[row];
+                opening.words.extend(
+                    bytes[row * row_bytes..(row + 1) * row_bytes]
+                        .chunks_exact(2)
+                        .map(|pair| u16::from_le_bytes([pair[0], pair[1]])),
+                );
+            }
         }
         let mut device = vec![[0; 64]; count];
         let mut reference = vec![[0; 64]; count];
@@ -209,14 +245,12 @@ fn register_rows(
     }
     drop(block);
     let depth = leaves.ilog2();
-    let mut index = token;
-    let mut path = MerkleAuthPath512 {
-        leaf_index: token,
-        salt: selected_salt.ok_or_else(|| invalid("missing selected embedding row"))?,
-        siblings: Vec::with_capacity(depth as usize),
-    };
     while hashes.len() > 1 {
-        path.siblings.push(hashes[index ^ 1]);
+        for opening in &mut openings {
+            let level = opening.path.siblings.len();
+            let index = opening.path.leaf_index >> level;
+            opening.path.siblings.push(hashes[index ^ 1]);
+        }
         let mut parents = vec![[0; 64]; hashes.len() / 2];
         backend.sha512_merkle_layer(&hashes, &mut parents)?;
         let mut reference = vec![[0; 64]; parents.len()];
@@ -225,20 +259,26 @@ fn register_rows(
             return Err(invalid("embedding parent hash differs from CPU"));
         }
         hashes = parents;
-        index >>= 1;
     }
-    let root = hashes[0];
-    let column: Vec<_> = words
-        .iter()
-        .map(|&word| M31::new(u32::from(word)))
-        .collect();
-    SaltedMerkleTree512::verify_opening(&root, source_id, width as u32, depth, &column, &path)?;
-    Ok(PublicEmbeddingRow {
-        raw_sha512: sha.finalize(),
-        root,
-        words,
-        path,
-    })
+    let raw = sha.finalize();
+    for opening in &mut openings {
+        opening.root = hashes[0];
+        opening.raw_sha512 = raw;
+        let column: Vec<_> = opening
+            .words
+            .iter()
+            .map(|&word| M31::new(u32::from(word)))
+            .collect();
+        SaltedMerkleTree512::verify_opening(
+            &opening.root,
+            source_id,
+            width as u32,
+            depth,
+            &column,
+            &opening.path,
+        )?;
+    }
+    Ok(openings)
 }
 
 #[cfg(test)]

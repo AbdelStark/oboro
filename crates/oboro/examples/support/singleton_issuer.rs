@@ -154,21 +154,16 @@ pub(super) fn registered_anchors(
 }
 
 pub(super) fn load_capture(
-    dir: &Path,
-    token: u32,
+    directory: &Path,
     slot: usize,
     rows: usize,
     k: usize,
 ) -> Result<(Vec<u16>, Vec<u16>)> {
-    let data = read_exact_file(
-        &dir.join(format!("captures-{token}/{slot:03}.bf16")),
-        2 * (rows + k),
-    )?;
+    let data = read_exact_file(&directory.join(format!("{slot:03}.bf16")), 2 * (rows + k))?;
     Ok((words(&data[..2 * k]), words(&data[2 * k..])))
 }
 
 pub(super) struct CapturedSlot<'a> {
-    pub slot: usize,
     pub input: &'a [u16],
     pub outputs: &'a [u16],
     pub weights: &'a [u16],
@@ -179,9 +174,10 @@ impl CapturedSlot<'_> {
     pub(super) fn prove(
         &self,
         backend: &dyn GpuKernelBackend,
-        dir: &Path,
+        registered_slot: &Path,
+        receipt_directory: &Path,
         anchors: &[Bf16ProjectionAnchor],
-        context: impl Fn(u32) -> PublicProjectionContext,
+        mut ctx: PublicProjectionContext,
     ) -> Result<()> {
         let limits = WireLimits::default();
         let k = self.input.len();
@@ -197,10 +193,8 @@ impl CapturedSlot<'_> {
                 .checked_add(anchor.rows)
                 .filter(|n| *n <= self.outputs.len())
                 .ok_or("tile exceeds capture")?;
-            let ctx = context(u32::try_from(row)?);
-            let dest = dir
-                .join("public/receipts")
-                .join(receipt_name(self.slot as u32, row as u32));
+            ctx.output_row_offset = u32::try_from(row)?;
+            let dest = receipt_directory.join(receipt_name(ctx.source_slot, ctx.output_row_offset));
             let expected = &self.outputs[row..end];
             if dest.try_exists()? {
                 let b = read_bounded(&dest, limits.max_obp_bytes)?;
@@ -208,7 +202,7 @@ impl CapturedSlot<'_> {
                     return Err("existing receipt conflicts with capture".into());
                 }
             } else {
-                let salts = slot_dir(dir, self.slot).join(format!("{row}.salts"));
+                let salts = registered_slot.join(format!("{row}.salts"));
                 let (out, receipt) = prove_tile(
                     backend,
                     &ctx,

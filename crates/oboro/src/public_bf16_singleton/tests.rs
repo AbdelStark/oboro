@@ -1,4 +1,6 @@
+use super::arithmetic::attention;
 use super::*;
+
 use oboro_core::sha512;
 use oboro_ir::{llama3_1_8b, llama4_maverick_17b_128e};
 
