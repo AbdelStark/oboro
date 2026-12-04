@@ -5,53 +5,13 @@ mod public_files;
 mod singleton_files;
 
 use oboro::core::{sha512, WireLimits};
-use oboro::public_bf16_model::{ModelRegistry, SingletonReceipts, MAX_REGISTRY_BYTES};
-use oboro::OboroError;
+use oboro::public_bf16_model::{ModelRegistry, MAX_REGISTRY_BYTES};
+#[path = "support/singleton_receipts.rs"]
+mod singleton_receipts;
 use public_files::read_bounded;
-use singleton_files::{hex, read_embedding, receipt_name, words_sha512, Result};
-use std::fs;
-use std::io;
+use singleton_files::{hex, read_embedding_for, words_sha512, Result};
+use singleton_receipts::ReceiptFiles;
 use std::path::PathBuf;
-
-struct ReceiptFiles {
-    dir: PathBuf,
-    tiles: usize,
-    bytes: u64,
-    cap: usize,
-}
-
-impl SingletonReceipts for ReceiptFiles {
-    fn next_tile(&mut self, slot: u32, offset: u32) -> std::result::Result<Vec<u8>, OboroError> {
-        let path = self.dir.join(receipt_name(slot, offset));
-        let buf = read_bounded(&path, self.cap)
-            .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", path.display())))?;
-        self.tiles += 1;
-        self.bytes += buf.len() as u64;
-        Ok(buf)
-    }
-    fn finish(&mut self) -> std::result::Result<(), OboroError> {
-        // Each required filename was opened in graph order. Reject surplus entries.
-        let mut count = 0;
-        for entry in fs::read_dir(&self.dir)? {
-            if !entry?.file_type()?.is_file() || count == self.tiles {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "unexpected singleton receipt entry",
-                )
-                .into());
-            }
-            count += 1;
-        }
-        if count != self.tiles {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "incomplete singleton receipts",
-            )
-            .into());
-        }
-        Ok(())
-    }
-}
 
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
@@ -65,7 +25,11 @@ fn main() -> Result<()> {
         return Err("registry differs from the independently pinned SHA-512".into());
     }
     let registry = ModelRegistry::decode(&registry_bytes, digest)?;
-    let (row, path) = read_embedding(&dir)?;
+    let (row, path) = read_embedding_for(
+        &dir,
+        oboro::llama3_1_8b().d_model,
+        oboro::llama3_1_8b().vocab_size,
+    )?;
     let limits = WireLimits::default();
     let mut files = ReceiptFiles {
         dir: dir.join("receipts"),
@@ -91,7 +55,7 @@ fn main() -> Result<()> {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use std::{os::unix::fs::symlink, process::Command};
+    use std::{fs, os::unix::fs::symlink, process::Command};
 
     #[test]
     fn bounded_public_artifacts_reject_links_pipes_and_excess_bytes() {

@@ -293,7 +293,7 @@ Run on a worker with node-local storage and an H100. `common` acquires and valid
 ```sh
 python3 scripts/fetch-maverick-bf16.py common /path/to/worker/cache
 python3 scripts/fetch-maverick-bf16.py audit /path/to/worker/cache --workers 4
-CARGO_TARGET_DIR=/tmp/oboro-target cargo run --locked --offline --release -p oboro \
+OBORO_CUDA_ARCH=sm_90a CARGO_TARGET_DIR=/tmp/oboro-target cargo run --locked --offline --release -p oboro \
   --features cuda --example run_maverick_singleton -- \
   /path/to/worker/cache 200000 --fetch-active --require-audit
 ```
@@ -301,3 +301,34 @@ CARGO_TARGET_DIR=/tmp/oboro-target cargo run --locked --offline --release -p obo
 With only the selected remote ranges available, omit `--require-audit` for a numerical rehearsal. The report records exactly how many of the 48 expert parents were authenticated. The strict run checks the seven ordinary file digests, verifies the selected ranges against all 48 authenticated parents and emits each block state, each router winner and the full logits digest. The public active-expert witness discloses its route. A portable proof additionally requires registered digit-plane commitments and independent verifier replay.
 
 On Lucid H100 NVL, job 8624 ran the complete 48-block public graph for BOS `200000` in 389.98 seconds using weights authenticated against all 55 checkpoint shard digests. Token `3668` won at 31.125, ahead of `17051` at 30.875. An independent CPU implementation reproduced all 2,736,448 output words across 433 projections, 48 block traces, 24 router choices and all 202,048 logits. The stock Transformers 4.52.4 eager text operators with the released ordinary weights and selected expert slabs chose the same token and experts. With inactive expert slabs zero-filled and their inputs and outputs checked zero, that run differed from Oboro on 131,617 logit words, by at most 0.125. [Measured runs, operand digests and complete route](../measurements/maverick-public-singleton.json)
+
+### Public active-expert proof and independent CPU replay
+
+The source auditor supplies a SHA-512 digest of the complete raw model inventory. It covers each of the 459 ordinary text tensors and all 6,144 physical expert slices (gate/up and down for 128 experts at 24 layers). The registrar supplies the separate SHA-512 digest of the graph-specific registry. It binds the `MoeActiveTouch` mode, 24 active experts, full embedding root, 97 norm vectors, authenticated physical and logical matrix identities and salted Circle roots for every active tile.
+
+The following commands use an audited worker cache, a writable issuance directory and an H100. `TRUSTED_BANKS_SHA512` comes from the source auditor. It hashes the 48 authenticated 8,192-byte digest tapes in ascending routed layer order, gate/up then down. The immutable cache and both authorization digests must stay under the relying party's control.
+
+```sh
+python3 scripts/fetch-maverick-bf16.py inventory "$CACHE" "$TRUSTED_BANKS_SHA512"
+export CARGO_TARGET_DIR=/tmp/oboro-target
+OBORO_CUDA_ARCH=sm_90a cargo build --locked --offline --release -p oboro --features cuda,simd-sha512 --example prove_maverick_singleton
+issuer="$CARGO_TARGET_DIR/release/examples/prove_maverick_singleton"
+"$issuer" capture "$RUN" "$CACHE" 200000
+"$issuer" register "$RUN" "$CACHE" 200000 0 433
+"$issuer" seal "$RUN" "$CACHE" "$TRUSTED_INVENTORY_SHA512"
+"$issuer" prove "$RUN" "$CACHE" 200000 0 433
+```
+
+Capture and registration prepare candidates. Seal compares all physical source digests to the independently pinned complete inventory before issuing the registry. The registrar is trusted to derive logical output-major digit commitments from those authenticated bytes, including splitting and transposing routed expert banks. Proving can distribute the 433 projection slots in half-open ranges once the registry is fixed. Each receipt binds its registry, request, model slot and output interval.
+
+Transfer `public/registry.bin`, `public/embedding.bin` and all files in `public/receipts/`. Supply the trusted registry and inventory digests through an independent channel, along with the input token and the claimed output token.
+
+```sh
+CARGO_TARGET_DIR=/tmp/oboro-target cargo run --locked --offline --release -p oboro \
+  --no-default-features --features verifier-only,simd-sha512 --example replay_maverick_singleton -- \
+  "$RUN/public" "$TRUSTED_REGISTRY_SHA512" "$TRUSTED_INVENTORY_SHA512" 200000 "$SERVED_TOKEN"
+```
+
+The verifier reconstructs each activation from its authenticated predecessors, checks each routed expert index against the actual router logits and verifies every active projection, including the full vocabulary head. The tile union budget includes all interlevel reductions and requires at least 360 interactive bits. This public experimental profile discloses all routing decisions and integer digit contractions. Confidential MoE simulation and multi-session Fiat–Shamir security have separate proof obligations.
+
+On Lucid, two H100 NVLs issued all 914 receipts in 1,812 seconds of elapsed wall time after sealing the 1,532,133-byte registry. The 7,863,206,587-byte public package verified in 562.01 seconds on a separate Linux CPU and 591.17 seconds on Apple M4 Max. Both returned token 3668 (`What`) for BOS 200000 with identical complete logit and trace digests. The measured union bound was 384.72 interactive bits. Seven modified packages or claims were rejected, including a same-shaped projection from a different routed expert and omission of the last vocabulary tile. [Hardware, pins, package sizes and replay results](../measurements/maverick-public-singleton-proof.json)

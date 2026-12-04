@@ -116,6 +116,24 @@ pub fn tile_templates(
 ) -> Result<Vec<Bf16ProjectionAnchor>, OboroError> {
     let (total_rows, k) = projection_shape(role)?;
     let slot = projection_slot(role)? as u32;
+    Ok(digit_tile_templates(
+        total_rows,
+        k,
+        grid,
+        raw_sha512,
+        16 + slot * 4096,
+    ))
+}
+
+// Shared source geometry with one sixteen-ID range reserved per tile. The
+// fixed model profile assigns a disjoint range large enough for each role.
+pub(crate) fn digit_tile_templates(
+    total_rows: usize,
+    k: usize,
+    grid: Bf16DigitGrid,
+    raw_sha512: [u8; 64],
+    first_source_id: u32,
+) -> Vec<Bf16ProjectionAnchor> {
     let k_bits = k.next_power_of_two().ilog2();
     let digit_bits = grid.len().next_power_of_two().ilog2();
     let tile_rows = TILE_CELLS >> (k_bits + digit_bits);
@@ -125,9 +143,7 @@ pub fn tile_templates(
         let row_bits = rows.next_power_of_two().ilog2();
         let col_bits = 18.min(k_bits + row_bits);
         let low_output_bits = col_bits - k_bits;
-        // The fixed blueprint and the largest (38-digit) grid admit at most
-        // 126 tiles per role. Reserve 256 tile IDs and 16 level IDs in each.
-        let first_id = 16 + slot * 4096 + tile as u32 * 16;
+        let first_id = first_source_id + tile as u32 * 16;
         let level = |level, log_rows, log_cols| LigeritoLevelSpec {
             level,
             log_rows,
@@ -155,5 +171,5 @@ pub fn tile_templates(
             source_ids,
         });
     }
-    Ok(anchors)
+    anchors
 }
