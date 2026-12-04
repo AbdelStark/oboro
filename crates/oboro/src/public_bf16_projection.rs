@@ -1,0 +1,315 @@
+//! Public proof of one BF16 projection with a registered radix-128 digit matrix.
+//! The internal PCS transcript runs over Ext16. The verifier checks single rounding
+//! from public integer contractions. This component has its own transcript domain.
+//!
+//! Registration must authenticate the complete conversion from the identified raw
+//! checkpoint to a correctly encoded, zero-padded digit matrix. In particular,
+//! the digit weights 1,z,z²,… are correlated; the initial commitment is known to
+//! be a codeword by registration. Recursive successor folds use fresh challenges.
+
+use crate::OboroError;
+use oboro_core::{
+    ArithmeticProfile, ChallengePhase, Ext16M31 as F, ObroHeader, RegimeFlags, Sha512,
+    Transcript512, TranscriptError, WireLimits, M31,
+};
+#[cfg(feature = "proving")]
+use oboro_cuda::GpuKernelBackend;
+use oboro_ir::native_fp::{Bf16DigitGrid, Bf16ProjectionContractions, MAX_NATIVE_DOT_LEN};
+use oboro_pcs::interlevel::{
+    require_composed_recursive_budget, PublicRecursiveClaim, PublicRecursiveProof, SourceKind,
+};
+#[cfg(feature = "proving")]
+use oboro_pcs::SaltedMerkleTree512;
+use oboro_pcs::{wire::VerifyError, LigeritoLevelSpec};
+#[cfg(feature = "proving")]
+use oboro_prover::encode_circle_extension_rows;
+
+/// Supplied independently by the verifier's checkpoint registry. Source rows
+/// are indexed by (weight digit, high output bits) and columns by (low output
+/// bits, input coordinate), with the last index contiguous. Each dimension is
+/// zero-padded to the next power of two. Level zero consists of M31 cells.
+#[derive(Clone, Debug)]
+pub struct Bf16ProjectionAnchor {
+    pub root: [u8; 64],
+    pub raw_sha512: [u8; 64],
+    pub weight_grid: Bf16DigitGrid,
+    pub rows: usize,
+    pub k: usize,
+    pub low_output_bits: u32,
+    pub levels: Vec<LigeritoLevelSpec>,
+    pub source_ids: Vec<u32>,
+}
+
+/// One clear activation, its independently specified serving output and the
+/// prover's signed public integer contractions in (output, weight digit,
+/// activation digit) order. Every output participates in the reduction.
+pub struct PublicBf16Projection<'a> {
+    pub anchor: &'a Bf16ProjectionAnchor,
+    pub activation: &'a [u16],
+    pub output_bits: &'a [u16],
+    pub pair_sums: &'a [i32],
+}
+
+struct Prepared {
+    transcript: Transcript512,
+    rows: Vec<F>,
+    columns: Vec<F>,
+    value: F,
+}
+
+impl Bf16ProjectionAnchor {
+    fn claim<'a>(
+        &'a self,
+        rows: &'a [F],
+        columns: &'a [F],
+        value: F,
+    ) -> PublicRecursiveClaim<'a, F> {
+        PublicRecursiveClaim {
+            levels: &self.levels,
+            source_ids: &self.source_ids,
+            source_kind: SourceKind::M31,
+            root: self.root,
+            row_weights: rows,
+            running_weights: columns,
+            value,
+        }
+    }
+
+    fn row_bits(&self) -> Result<u32, OboroError> {
+        let invalid = || VerifyError::InvalidPolicy {
+            reason: "projection dimensions disagree with registered digit matrix",
+        };
+        let row_bits = self
+            .rows
+            .checked_next_power_of_two()
+            .ok_or_else(invalid)?
+            .ilog2();
+        if self.rows == 0
+            || !(1..=MAX_NATIVE_DOT_LEN).contains(&self.k)
+            || self.low_output_bits > row_bits
+            || !(2..=9).contains(&self.levels.len())
+            || self.source_ids.len() != self.levels.len()
+        {
+            return Err(invalid().into());
+        }
+        let first = &self.levels[0];
+        let row_log =
+            self.weight_grid.len().next_power_of_two().ilog2() + row_bits - self.low_output_bits;
+        let col_log = self.k.next_power_of_two().ilog2() + self.low_output_bits;
+        if first.log_rows != row_log
+            || first.log_cols != col_log
+            || !1usize
+                .checked_shl(row_log)
+                .is_some_and(|n| n <= WireLimits::default().max_active_rows as usize)
+        {
+            return Err(invalid().into());
+        }
+        Ok(row_bits)
+    }
+}
+
+fn digest<const N: usize>(words: impl Iterator<Item = [u8; N]>) -> [u8; 64] {
+    let mut hash = Sha512::new();
+    for word in words {
+        hash.update(&word);
+    }
+    hash.finalize()
+}
+
+fn equality(tr: &mut Transcript512, bits: u32, label: &[u8]) -> Result<Vec<F>, TranscriptError> {
+    let mut table = vec![F::ONE];
+    for _ in 0..bits {
+        let r: F = tr.squeeze_ext(ChallengePhase::Sumcheck, label)?;
+        let len = table.len();
+        table.resize(2 * len, F::ZERO);
+        let (lo, hi) = table.split_at_mut(len);
+        for (a, b) in lo.iter_mut().zip(hi) {
+            *b = *a * r;
+            *a -= *b;
+        }
+    }
+    Ok(table)
+}
+
+fn powers(base: F, count: usize) -> Vec<F> {
+    std::iter::successors(Some(F::ONE), |&previous| Some(previous * base))
+        .take(count)
+        .collect()
+}
+
+impl PublicBf16Projection<'_> {
+    fn bind_statement(&self, input_grid: Bf16DigitGrid) -> Result<Transcript512, TranscriptError> {
+        let a = self.anchor;
+        let mut tr = Transcript512::new(b"OBORO-public-bf16-digit-projection-ext16-v1");
+        let flags = RegimeFlags::from_bits_checked(0).expect("public digit projection");
+        let header = ObroHeader::new(ArithmeticProfile::ExactCqis16M31Td, flags, 0);
+        tr.absorb_wire_header(&header.encode())?;
+        tr.absorb_phase1_root(b"registered-digit-codeword", &a.root)?;
+        tr.absorb_digest(b"raw-bf16-checkpoint-tensor", &a.raw_sha512)?;
+        tr.absorb_u64(b"outputs", a.rows as u64)?;
+        tr.absorb_u64(b"input-width", a.k as u64)?;
+        tr.absorb_u64(b"low-output-bits", u64::from(a.low_output_bits))?;
+        for grid in [a.weight_grid, input_grid] {
+            tr.absorb_bytes(b"grid-binary-exponent", &grid.exponent().to_le_bytes())?;
+            tr.absorb_u64(b"grid-radix-128-digits", grid.len() as u64)?;
+        }
+        tr.absorb_u64(b"pcs-level-count", a.levels.len() as u64)?;
+        for (l, id) in a.levels.iter().zip(&a.source_ids) {
+            tr.absorb_bytes(b"source-id", &id.to_le_bytes())?;
+            tr.absorb_bytes(b"level", &[l.level])?;
+            tr.absorb_u64(b"log-rows", u64::from(l.log_rows))?;
+            tr.absorb_u64(b"log-cols", u64::from(l.log_cols))?;
+            tr.absorb_u64(b"blowup-bits", u64::from(l.blowup_bits))?;
+            tr.absorb_u64(b"queries", l.q_queries as u64)?;
+            tr.absorb_u64(b"cap-depth", u64::from(l.cap_depth))?;
+        }
+        tr.absorb_digest(
+            b"activation-bf16-le16",
+            &digest(self.activation.iter().map(|v| v.to_le_bytes())),
+        )?;
+        tr.absorb_digest(
+            b"output-bf16-le16",
+            &digest(self.output_bits.iter().map(|v| v.to_le_bytes())),
+        )?;
+        tr.absorb_digest(
+            b"digit-pair-sums-le32",
+            &digest(self.pair_sums.iter().map(|v| v.to_le_bytes())),
+        )?;
+        Ok(tr)
+    }
+
+    fn prepare(&self) -> Result<Prepared, OboroError> {
+        let a = self.anchor;
+        let row_bits = a.row_bits()?;
+        if self.activation.len() != a.k || self.output_bits.len() != a.rows {
+            return Err(VerifyError::InvalidPolicy {
+                reason: "public activation or output shape mismatch",
+            }
+            .into());
+        }
+        let input_grid = Bf16DigitGrid::from_words(self.activation)?;
+        let dw = a.weight_grid.len();
+        let dx = input_grid.len();
+        Bf16ProjectionContractions::verify_outputs(
+            a.weight_grid,
+            input_grid,
+            a.k,
+            a.rows,
+            self.pair_sums,
+            self.output_bits,
+        )?;
+        // The residual is multilinear in the output bits and has degrees
+        // dw-1 and dx-1 in the two independent digit-compression variables.
+        let degree = row_bits + (dw - 1) as u32 + (dx - 1) as u32;
+        require_composed_recursive_budget::<F>(&a.levels, degree)?;
+
+        let mut tr = self.bind_statement(input_grid)?;
+        let lo = equality(&mut tr, a.low_output_bits, b"low-output-coordinate")?;
+        let hi = equality(
+            &mut tr,
+            row_bits - a.low_output_bits,
+            b"high-output-coordinate",
+        )?;
+        let z = powers(
+            tr.squeeze_ext(ChallengePhase::Sumcheck, b"weight-digit-point")?,
+            dw,
+        );
+        let t = powers(
+            tr.squeeze_ext(ChallengePhase::Sumcheck, b"activation-digit-point")?,
+            dx,
+        );
+
+        let mut rows: Vec<F> = z
+            .iter()
+            .flat_map(|&p| hi.iter().map(move |&h| p * h))
+            .collect();
+        rows.resize(dw.next_power_of_two() * hi.len(), F::ZERO);
+
+        let mut digits = vec![0i8; dx];
+        let mut input = vec![F::ZERO; a.k.next_power_of_two()];
+        for (out, &word) in input.iter_mut().zip(self.activation) {
+            input_grid.digits(word, &mut digits)?;
+            for (&digit, &p) in digits.iter().zip(&t) {
+                *out += p.scale_m31(M31::from_i64(i64::from(digit)));
+            }
+        }
+        let columns = lo
+            .iter()
+            .flat_map(|&l| input.iter().map(move |&v| l * v))
+            .collect();
+
+        let pair_weights: Vec<F> = z
+            .iter()
+            .flat_map(|&w| t.iter().map(move |&x| w * x))
+            .collect();
+        let mut value = F::ZERO;
+        for (out, pairs) in self.pair_sums.chunks_exact(dw * dx).enumerate() {
+            let at_digits = pairs
+                .iter()
+                .zip(&pair_weights)
+                .fold(F::ZERO, |s, (&n, &p)| {
+                    s + p.scale_m31(M31::from_i64(i64::from(n)))
+                });
+            value += at_digits * lo[out % lo.len()] * hi[out / lo.len()];
+        }
+        Ok(Prepared {
+            transcript: tr,
+            rows,
+            columns,
+            value,
+        })
+    }
+
+    /// Prove with the registered source's packed signed digit coefficients and
+    /// its authenticated encoded columns. The backend folds level zero by GEMV
+    /// and encodes each successor by Circle FFT.
+    #[cfg(feature = "proving")]
+    pub fn prove(
+        &self,
+        backend: &dyn GpuKernelBackend,
+        packed_weights: &[i8],
+        tree: &SaltedMerkleTree512,
+        columns: &[Vec<M31>],
+        successor_salts: Vec<Vec<[u8; 64]>>,
+    ) -> Result<PublicRecursiveProof<F>, OboroError> {
+        let Prepared {
+            mut transcript,
+            rows,
+            columns: weights,
+            value,
+        } = self.prepare()?;
+        if rows.len().checked_mul(weights.len()) != Some(packed_weights.len()) {
+            return Err(VerifyError::InvalidPolicy {
+                reason: "incorrect packed digit matrix size",
+            }
+            .into());
+        }
+        let folded = backend.tensor_core_split_gemv_ext16(&rows, packed_weights, weights.len())?;
+        self.anchor.claim(&rows, &weights, value).open_with_encoder(
+            &mut transcript,
+            &folded,
+            tree,
+            columns,
+            successor_salts,
+            |log, width, row| Ok(encode_circle_extension_rows(backend, log, width, row)?),
+        )
+    }
+
+    /// Check every rounded result and authenticate the complete compressed
+    /// matrix contraction against the caller's independent source anchor.
+    pub fn verify(&self, proof: &PublicRecursiveProof<F>) -> Result<(), OboroError> {
+        let Prepared {
+            mut transcript,
+            rows,
+            columns,
+            value,
+        } = self.prepare()?;
+        Ok(self
+            .anchor
+            .claim(&rows, &columns, value)
+            .verify(&mut transcript, proof)?)
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,232 @@
+//! Public BF16 projections decomposed into signed base-128 digit-plane products.
+
+use super::{accumulator::ExactDot, bf16::decode, NativeFpError, MAX_NATIVE_DOT_LEN};
+use oboro_core::check_integer_span;
+
+const DIGIT_BITS: i32 = 7;
+const DIGIT_MAX: i32 = 127;
+
+/// A finite operand equals the sum of `digit[i] × 2^(exponent + 7i)`.
+/// Every nonzero digit has the sign of the operand.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Bf16DigitGrid {
+    exponent: i32,
+    count: u8,
+}
+
+// An eight-bit significand occupies at most two adjacent radix-128 digits.
+#[derive(Clone, Copy)]
+struct DigitPair {
+    index: usize,
+    low: i8,
+    high: i8,
+}
+
+impl Bf16DigitGrid {
+    /// Reconstruct the public layout from its binary unit and radix-128 digit
+    /// count. The caller authenticates these values with the registered source.
+    pub fn from_descriptor(exponent: i32, digit_count: usize) -> Result<Self, NativeFpError> {
+        // The least subnormal bit is 2^-133 and the largest occupied bit is 2^127.
+        if !(-133..=127).contains(&exponent)
+            || !(1..=(1 + (127 - exponent) / DIGIT_BITS) as usize).contains(&digit_count)
+        {
+            return Err(NativeFpError::InvalidEncoding);
+        }
+        Ok(Self {
+            exponent,
+            count: digit_count as u8,
+        })
+    }
+
+    /// Minimal binary unit and radix width covering every nonzero operand.
+    /// Both zero encodings occupy no bits; an all-zero set uses one digit at 2^0.
+    pub fn from_words(words: &[u16]) -> Result<Self, NativeFpError> {
+        if words.is_empty() {
+            return Err(NativeFpError::Shape);
+        }
+        let mut lowest = i32::MAX;
+        let mut highest = i32::MIN;
+        for &raw in words {
+            let (significand, biased) = decode(raw)?;
+            let magnitude = significand.unsigned_abs() as u32;
+            if magnitude != 0 {
+                let unit = i32::from(biased) - 134;
+                lowest = lowest.min(unit + magnitude.trailing_zeros() as i32);
+                highest = highest.max(unit + magnitude.ilog2() as i32);
+            }
+        }
+        if lowest == i32::MAX {
+            return Self::from_descriptor(0, 1);
+        }
+        Self::from_descriptor(lowest, (1 + (highest - lowest) / DIGIT_BITS) as usize)
+    }
+
+    pub fn exponent(self) -> i32 {
+        self.exponent
+    }
+    pub fn len(self) -> usize {
+        self.count.into()
+    }
+    pub fn is_empty(self) -> bool {
+        self.count == 0
+    }
+
+    fn pair(self, raw: u16) -> Result<DigitPair, NativeFpError> {
+        let (significand, biased) = decode(raw)?;
+        let magnitude = significand.unsigned_abs() as u32;
+        if magnitude == 0 {
+            return Ok(DigitPair {
+                index: 0,
+                low: 0,
+                high: 0,
+            });
+        }
+        let trailing = magnitude.trailing_zeros();
+        let offset = i32::from(biased) - 134 + trailing as i32 - self.exponent;
+        if offset < 0 {
+            return Err(NativeFpError::InvalidEncoding);
+        }
+        let index = (offset / DIGIT_BITS) as usize;
+        let aligned = (magnitude >> trailing) << (offset % DIGIT_BITS);
+        let sign = significand.signum() as i32;
+        let high = (aligned as i32 >> DIGIT_BITS) * sign;
+        if index >= self.len() || (high != 0 && index + 1 == self.len()) {
+            return Err(NativeFpError::InvalidEncoding);
+        }
+        Ok(DigitPair {
+            index,
+            low: ((aligned as i32 & DIGIT_MAX) * sign) as i8,
+            high: high as i8,
+        })
+    }
+
+    /// Write every digit, least significant first. Reject a nonfinite operand
+    /// or a value outside this grid before modifying the output.
+    pub fn digits(self, raw: u16, out: &mut [i8]) -> Result<(), NativeFpError> {
+        if out.len() != self.len() {
+            return Err(NativeFpError::Shape);
+        }
+        let pair = self.pair(raw)?;
+        out.fill(0);
+        out[pair.index] = pair.low;
+        if pair.high != 0 {
+            out[pair.index + 1] = pair.high;
+        }
+        Ok(())
+    }
+}
+
+/// Clear claims in output-major, weight-digit-major, input-digit-minor order.
+pub struct Bf16ProjectionContractions {
+    pub weight_grid: Bf16DigitGrid,
+    pub input_grid: Bf16DigitGrid,
+    pub sums: Vec<i32>,
+    pub output_bits: Vec<u16>,
+}
+
+impl Bf16ProjectionContractions {
+    /// Evaluate a row-major matrix and one activation, accumulating at most
+    /// four signed digit products per pair of nonzero operands.
+    pub fn from_operands(weights: &[u16], input: &[u16]) -> Result<Self, NativeFpError> {
+        let k = input.len();
+        let bound = contraction_bound(k)?;
+        if weights.is_empty() || weights.len() % k != 0 {
+            return Err(NativeFpError::Shape);
+        }
+        let rows = weights.len() / k;
+        let weight_grid = Bf16DigitGrid::from_words(weights)?;
+        let input_grid = Bf16DigitGrid::from_words(input)?;
+        let inputs = input
+            .iter()
+            .map(|&raw| input_grid.pair(raw))
+            .collect::<Result<Vec<_>, _>>()?;
+        let stride = input_grid.len();
+        let pairs = weight_grid.len() * stride;
+        let len = rows.checked_mul(pairs).ok_or(NativeFpError::Shape)?;
+        let mut sums = Vec::new();
+        sums.try_reserve_exact(len)
+            .map_err(|_| NativeFpError::Shape)?;
+        sums.resize(len, 0);
+        let mut output_bits = Vec::with_capacity(rows);
+        for (row, claims) in weights.chunks_exact(k).zip(sums.chunks_exact_mut(pairs)) {
+            for (&raw, &x) in row.iter().zip(&inputs) {
+                let w = weight_grid.pair(raw)?;
+                let i = w.index * stride + x.index;
+                claims[i] += i32::from(w.low) * i32::from(x.low);
+                if x.high != 0 {
+                    claims[i + 1] += i32::from(w.low) * i32::from(x.high);
+                }
+                if w.high != 0 {
+                    claims[i + stride] += i32::from(w.high) * i32::from(x.low);
+                    if x.high != 0 {
+                        claims[i + stride + 1] += i32::from(w.high) * i32::from(x.high);
+                    }
+                }
+            }
+            output_bits.push(round_row(weight_grid, input_grid, bound, claims)?);
+        }
+        Ok(Self {
+            weight_grid,
+            input_grid,
+            sums,
+            output_bits,
+        })
+    }
+
+    /// Check bounds and single-round each output from the supplied integer claims.
+    /// The caller binds the grids and authenticates the claims against the operands.
+    pub fn verify_outputs(
+        weight_grid: Bf16DigitGrid,
+        input_grid: Bf16DigitGrid,
+        k: usize,
+        rows: usize,
+        sums: &[i32],
+        outputs: &[u16],
+    ) -> Result<(), NativeFpError> {
+        let bound = contraction_bound(k)?;
+        let pairs = weight_grid.len() * input_grid.len();
+        if rows == 0 || outputs.len() != rows || Some(sums.len()) != rows.checked_mul(pairs) {
+            return Err(NativeFpError::Shape);
+        }
+        for (claims, &expected) in sums.chunks_exact(pairs).zip(outputs) {
+            if round_row(weight_grid, input_grid, bound, claims)? != expected {
+                return Err(NativeFpError::ClaimMismatch);
+            }
+        }
+        Ok(())
+    }
+}
+
+fn contraction_bound(k: usize) -> Result<i32, NativeFpError> {
+    if !(1..=MAX_NATIVE_DOT_LEN).contains(&k) {
+        return Err(NativeFpError::Shape);
+    }
+    let bound = k as i32 * DIGIT_MAX * DIGIT_MAX;
+    // Both the actual and claimed signed contractions lie in [-bound, bound].
+    check_integer_span(2 * i128::from(bound)).map_err(|_| NativeFpError::Bound)?;
+    Ok(bound)
+}
+
+fn round_row(
+    w: Bf16DigitGrid,
+    x: Bf16DigitGrid,
+    bound: i32,
+    claims: &[i32],
+) -> Result<u16, NativeFpError> {
+    let mut dot = ExactDot::default();
+    for (i, w_plane) in claims.chunks_exact(x.len()).enumerate() {
+        for (j, &coefficient) in w_plane.iter().enumerate() {
+            if !(-bound..=bound).contains(&coefficient) {
+                return Err(NativeFpError::Bound);
+            }
+            dot.add(
+                i128::from(coefficient),
+                w.exponent() + x.exponent() + DIGIT_BITS * (i + j) as i32,
+            )?;
+        }
+    }
+    dot.round_bf16()
+}
+
+#[cfg(test)]
+mod tests;
