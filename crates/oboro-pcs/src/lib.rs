@@ -29,6 +29,7 @@
 pub mod circle;
 pub mod interlevel;
 pub mod mask_ledger;
+pub mod mask_prefix;
 pub mod merkle_q44;
 pub mod odd_tail;
 pub mod public_async;

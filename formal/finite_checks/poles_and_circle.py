@@ -7,6 +7,7 @@ See docs/spec/03-pq-qrom-security-accounting.md §2.2 and
 """
 
 import json
+from collections import Counter
 from itertools import combinations, product
 from math import comb
 
@@ -109,11 +110,38 @@ def subset_counts(rows, start, width):
         count += 1
         deficient += result < width
         minimum = min(minimum, result)
-    expected = {2: (8, 1), 3: (0, 3), 4: (116, 3), 5: (0, 5), 6: (504, 5), 7: (0, 7)}
+    expected = {1: (0, 1), 2: (8, 1), 3: (0, 3), 4: (116, 3), 5: (0, 5), 6: (504, 5), 7: (0, 7)}
     require(count == comb(16, width) and (deficient, minimum) == expected[width],
             f"Circle start={start}, width={width}")
     return {"start": start, "width": width, "tested_subsets": count,
             "deficient_subsets": deficient, "minimum_rank": minimum}
+
+
+def prefix_openings(rows):
+    """Count complete two-column observations of rows with three uniform masks."""
+    points = [rows[1], rows[7]]
+    masks = 3
+    lengths = [6, 9]
+    # Direct evaluations of the positive messages in slots [3, 3+L), with zero masks.
+    unmasked_pairs = {6: (1, 27), 9: (19, 27)}
+    for length in lengths:
+        message = tuple(range(1, length + 1))
+        padding = (0,) * (len(rows[0]) - masks - length)
+        for sign in (1, -1):
+            data = tuple(sign * a % 31 for a in message)
+            observations = Counter()
+            for tape in product(range(31), repeat=masks):
+                coefficients = tape + data + padding
+                pair = tuple(sum(a*b for a, b in zip(row, coefficients)) % 31 for row in points)
+                if tape == (0, 0, 0):
+                    require(pair == tuple(sign * v % 31 for v in unmasked_pairs[length]),
+                            f"nonaligned message placement for length {length}")
+                observations[pair] += 1
+            require(len(observations) == 31**2 and set(observations.values()) == {31},
+                    f"three-mask prefix distribution for message length {length}")
+    return {"prime": 31, "mask_width": masks, "opened_points_xy": [[row[2], row[1]] for row in points],
+            "message_lengths": lengths, "messages_per_length": 2, "mask_tapes_per_message": 31**3,
+            "distinct_observations_per_message": 31**2, "tapes_per_observation": 31}
 
 
 def run():
@@ -122,11 +150,16 @@ def run():
     # two >= width. On Q16 this selects basis slot 4 or 8, depending on width.
     aligned = [subset_counts(rows, 4 if width <= 4 else 8, width) for width in range(2, 8)]
     # The D4 check uses the same points with two different coefficient layouts.
-    low_high = [subset_counts(rows, start, width) for start in (0, 8) for width in (3, 5)]
+    prefix = {width: subset_counts(rows, 0, width) for width in (1, 3, 5, 7)}
+    # Any smaller subset of distinct rows extends to a tested full-rank square submatrix.
+    require(sum(s["tested_subsets"] for s in prefix.values()) == 16_384, "prefix subset count")
+    low_high = [prefix[3], prefix[5], *(subset_counts(rows, 8, width) for width in (3, 5))]
     require(sum(s["tested_subsets"] for s in aligned) == 26_316, "Q16 subset count")
     require(sum(s["tested_subsets"] for s in low_high) == 9_856, "D4 layout/subset count")
     return {"q49_fixed_residuals": [pole_counts(p) for p in (5, 7, 11)],
-            "circle_q16_f31": {"aligned_message_tail": aligned, "low_and_high_odd": low_high}}
+            "circle_q16_f31": {"aligned_message_tail": aligned, "low_and_high_odd": low_high,
+                               "odd_prefix_subsets": list(prefix.values()),
+                               "prefix_opening_distribution": prefix_openings(rows)}}
 
 
 if __name__ == "__main__":
