@@ -1,0 +1,197 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_full_graph_joint_projection_resource_bounds",
+  "evidence_class": "DerivedRoofline",
+  "measured_hardware_claims_permitted": false,
+  "scope": "Sizing for one proposed public request with T total positions including the prompt, empty initial KV, a full vocabulary head at every position, and one OBPR v2 opening per registered weight tile across all T positions. The T8/T32 full-model graph and continuation linkage have not been executed.",
+  "sources": {
+    "pair_measurement": "llama31-8b-public-pair-proof.json",
+    "registry_sha512": "4e6e1631a00cf6346ad826648d4c1e81be2cc0326c2970f81ab562300a6c033d30ed283b587d3eaae0af75db63ac78255633b324729ebd610fe5adcf13467d04",
+    "pair_public_manifest_sha256": "e9e3ccb83b84d5dac7f05f7ebe7e9cc826f222580aaa218341c91805d92eec6c",
+    "pair_tokens": [
+      128000,
+      9906
+    ],
+    "joint_protocol": "../rfcs/RFC-0009-public-bf16-joint-opening.md",
+    "sdk_revision": "da2fc82ba2fe63885ea7eef9ebb0267a514de732"
+  },
+  "inventory": {
+    "layers": 32,
+    "matrix_roles_including_head": 225,
+    "matrix_tiles": 336,
+    "block_tiles_per_layer": 10,
+    "head_tiles": 16,
+    "embedding_sources": 1,
+    "public_norm_rows": 65,
+    "matrix_parameter_words": 7504658432,
+    "weight_digit_count_to_tiles": {
+      "5": 78,
+      "6": 249,
+      "7": 9
+    },
+    "systematic_m31_digit_cells_all_base_tiles": 66571993088,
+    "encoded_m31_words_all_base_tiles": 133143986176,
+    "all_matrix_base_leaf_salts_bytes": 11274289152,
+    "output_words_per_position": 1504512,
+    "sum_of_role_input_widths": 1249280,
+    "template_columns": [
+      "tile_rows",
+      "K",
+      "weight_digits",
+      "uniform_recursive_body_upper_bytes",
+      "tile_count"
+    ],
+    "templates": [
+      [1024, 4096, 5, 4644529, 53],
+      [1024, 4096, 6, 4644529, 11],
+      [2048, 14336, 6, 10020529, 62],
+      [2048, 14336, 7, 10020529, 2],
+      [4096, 4096, 5, 6948529, 23],
+      [4096, 4096, 6, 6948529, 40],
+      [4096, 4096, 7, 6948529, 1],
+      [5376, 4096, 6, 10020529, 1],
+      [6144, 4096, 5, 10020529, 1],
+      [6144, 4096, 6, 10020529, 60],
+      [6144, 4096, 7, 10020529, 3],
+      [8192, 4096, 5, 10020529, 1],
+      [8192, 4096, 6, 10020529, 75],
+      [8192, 4096, 7, 10020529, 3]
+    ]
+  },
+  "protocol": {
+    "frame_cap_bytes": 33554432,
+    "framing_and_context_per_tile_bytes": 80,
+    "individually_authenticated_matrix_openings": 336,
+    "recursive_levels_per_tile": 4,
+    "q44_segments_per_request": 1344,
+    "body_upper_bytes_all_tiles": 2826225744,
+    "largest_body_upper_bytes": 10020529,
+    "reserved_activation_digits": 38,
+    "sdk_aggregate_interactive_bits_at_T8_and_T32": 386.16259044325034,
+    "interactive_scope": "The upward-rounded union of the 336 public projection reductions and recursive PCS openings. Assumes binding SHA-512 commitments, trusted finite weight conversion and single-use transcript order. Clear graph checks and embedding paths add no algebraic challenge. Noninteractive security and eligibility of a new request-binding protocol require their own analysis."
+  },
+  "scenarios": {
+    "pair_role_max": "Conditional bound if every new position at each role has an activation grid no wider than the larger of that role’s two verified pair grids. This condition must be checked on the actual generation.",
+    "max38": "Universal finite BF16 activation-width bound for every position and role."
+  },
+  "observed_pair_role_position_width_histogram": {
+    "3": 68,
+    "4": 264,
+    "5": 112,
+    "6": 6
+  },
+  "scenario_bounds": [
+    {
+      "T": 8,
+      "grid_assumption": "pair_role_max",
+      "served_bf16_words": 12036096,
+      "signed_diagonals": 113674240,
+      "numerical_bytes": 478769152,
+      "sum_frame_upper_bytes_before_cap": 3305021776,
+      "largest_frame_prefix_bytes": 3014736,
+      "largest_frame_upper_bytes_before_cap": 13035265,
+      "prefixes_over_cap_at_assumed_widths": 0,
+      "frame_upper_bounds_over_cap": 0,
+      "sum_receipt_upper_bytes_for_admitted_cases": 3305021776,
+      "two_pass_public_payload_upper_bytes_for_admitted_cases": 3325654693,
+      "two_copies_bytes_for_admitted_cases": 6651309386,
+      "two_copy_planning_reservation_GiB": 9
+    },
+    {
+      "T": 8,
+      "grid_assumption": "max38",
+      "served_bf16_words": 12036096,
+      "signed_diagonals": 516659200,
+      "numerical_bytes": 2090708992,
+      "sum_frame_upper_bytes_before_cap": 4916961616,
+      "largest_frame_prefix_bytes": 11665488,
+      "largest_frame_upper_bytes_before_cap": 21686017,
+      "prefixes_over_cap_at_assumed_widths": 0,
+      "frame_upper_bounds_over_cap": 0,
+      "sum_receipt_upper_bytes_for_admitted_cases": 4916961616,
+      "two_pass_public_payload_upper_bytes_for_admitted_cases": 4937594533,
+      "two_copies_bytes_for_admitted_cases": 9875189066,
+      "two_copy_planning_reservation_GiB": 12
+    },
+    {
+      "T": 32,
+      "grid_assumption": "pair_role_max",
+      "served_bf16_words": 48144384,
+      "signed_diagonals": 454696960,
+      "numerical_bytes": 1915076608,
+      "sum_frame_upper_bytes_before_cap": 4741329232,
+      "largest_frame_prefix_bytes": 12058704,
+      "largest_frame_upper_bytes_before_cap": 22079233,
+      "prefixes_over_cap_at_assumed_widths": 0,
+      "frame_upper_bounds_over_cap": 0,
+      "sum_receipt_upper_bytes_for_admitted_cases": 4741329232,
+      "two_pass_public_payload_upper_bytes_for_admitted_cases": 4822151941,
+      "two_copies_bytes_for_admitted_cases": 9644303882,
+      "two_copy_planning_reservation_GiB": 11
+    },
+    {
+      "T": 32,
+      "grid_assumption": "max38",
+      "served_bf16_words": 48144384,
+      "signed_diagonals": 2066636800,
+      "numerical_bytes": 8362835968,
+      "sum_frame_upper_bytes_before_cap": 11189088592,
+      "largest_frame_prefix_bytes": 46661712,
+      "largest_frame_upper_bytes_before_cap": 56682241,
+      "prefixes_over_cap_at_assumed_widths": 142,
+      "frame_upper_bounds_over_cap": 144,
+      "sum_receipt_upper_bytes_for_admitted_cases": 8751497408,
+      "two_pass_public_payload_upper_bytes_for_admitted_cases": 8832320117,
+      "two_copies_bytes_for_admitted_cases": 17664640234,
+      "two_copy_planning_reservation_GiB": 19
+    }
+  ],
+  "admission": {
+    "largest_all_grid_all_draw_frame_upper_bytes_T16": 33351425,
+    "T8": "Even the widest finite activation grids fit every tile under the existing cap for every possible query draw.",
+    "T32": "At width 38 everywhere, 142 prefixes alone exceed 32 MiB. Two more tiles have an all-draw frame upper bound above the cap. A full request at those widths cannot be issued. The cap-limited aggregate is a storage bound for admitted requests with widths up to 38, and does not imply the widest case is admissible.",
+    "preflight": "Capture all 225 actual ordered activation grids and sum each tile prefix with its all-draw body bound before committing to a long run. A bound above the cap alone is inconclusive; a prefix above the cap rejects. Choose an eligible requested context or an independently reviewed profile. The v2 verifier keeps its original cap and cohort."
+  },
+  "disk": {
+    "layout_assumption": "Assume the block’s two-pass receiver format extends to all roles. Include a complete activation sidecar per role and position, one 9,348-byte embedding path per position, one 569,653-byte OBLR and the 336 frames. The sidecars may repeat identical Q/K/V rows. Token/request framing, ancillary manifests, filesystem metadata and logs draw on the planning allowance.",
+    "sidecar_bytes_T8_T32": [
+      19988480,
+      79953920
+    ],
+    "embedding_bytes_T8_T32": [
+      74784,
+      299136
+    ],
+    "reserve_rule": "Reserve ceil(two_copies_payload_bytes / 2^30) + 2 GiB total, including an explicit 1 GiB working allowance per copy. A third simultaneous transport copy needs another full payload allowance. Private checkpoint weights, 11,274,289,152 bytes of matrix salts, captures, downloaded weights, build products and scratch use separate storage.",
+    "two_pass_live_graph_rows": "Retaining all authenticated inputs and outputs until causal replay uses 2*T*(1249280+1504512) raw BF16 bytes, 44,060,672 at T8 and 176,242,688 at T32, before allocator overhead, PCS scratch or KV. Stream one frame at a time; per-call memory still includes the 16 MiB level-zero Ext16 weight table. These are size components, not peak RSS."
+  },
+  "receiver_time": {
+    "measured_references": [
+      "llama31-8b-public-singleton-proof.json#/verification/lucid",
+      "llama31-8b-public-pair-proof.json#/verification/linux"
+    ],
+    "scalar_reference_wall_seconds": [
+      215.16,
+      406.36
+    ],
+    "scalar_receipt_counts": [
+      336,
+      672
+    ],
+    "scalar_reference_seconds_per_336_openings": [
+      215.16,
+      203.18
+    ],
+    "projection_geometry_reference": "All 32 decoder blocks have the same ten level schedules and physical row widths as layer zero. Add 16 vocabulary-head tiles with the largest row width. Full-model recursive-body bound / layer-zero body bound = 2826225744/83309290 = 33.9245. This ratio describes recursive bytes only.",
+    "full_graph_wall_seconds": null,
+    "reason": "The scalar timings give the scale of verifying one or two passes over the matrix inventory. More positions change numerical reconstruction and causal attention work, and the head has a different graph cost. Neither byte ratios nor scalar timings establish a bound on the prospective joint verifier."
+  },
+  "reproduce": [
+    "Authenticate public/registry.bin against sources.registry_sha512 using ModelRegistry::decode. Iterate projection_role(slot) and registry.tiles(role) for slot=0..224 in order. The table groups the emitted R, K and global d_w; the last column counts tiles.",
+    "Check the pair manifest SHA-256, then check all 672 listed receipt file digests. For each v1 tile and position try d_x=1..38. The first Q44 geometry (LE32 source ID, LE32 active M31 rows, tree depth, cap depth) starts at 144+R*(2+4*d_w*d_x) after the successor root. Exactly one width matches in each pinned file. Require all tiles of each role/position to agree.",
+    "At every recursive level of depth h=log_cols+blowup, use u=min(q,2^h), physical M31 words a per leaf, and cap depth c. Segment bytes are at most 26+ceil(2^(h-c)/8)+4*a*u+64*(2+sum(j=1..h-1,min(2^j,u))). The body adds every segment plus (64+3*log_rows*64) for each successor and 64*2^terminal_log_cols terminal bytes.",
+    "For tile prefix P=80+R*sum_p(2+4*(d_w+d_p-1)), use F=P+body_bound. Sum F for the unrestricted bound. Sum min(32 MiB,F) for admitted-package storage. Add the independently sized sidecars, embedding openings and OBLR once per copy.",
+    "Sum joint_interactive_error(T) over exactly those 336 headers with round_error_up on every addition. require_policy3_security(total) must pass; displayed bits are -log2(total).",
+    "Before any full-graph implementation or measurement, obtain the matched #195 timing decision, all embeddings for the specified prompt and generated tokens, independent T8/T32 logits/tokens and graph inputs, and a reviewed causal continuation binding. The registered pair proves availability of only its two embedding openings."
+  ]
+}
