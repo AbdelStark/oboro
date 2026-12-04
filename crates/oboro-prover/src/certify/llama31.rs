@@ -136,6 +136,32 @@ impl Llama31Bf16Checkpoint {
         Err(ShardError::TensorNotFound.into())
     }
 
+    /// Read one row of the validated physical [vocabulary, hidden] tensor from
+    /// its retained handle; range delivery checks the file state at both ends.
+    pub(super) fn embedding_row_bytes(&mut self, token: usize) -> Result<Vec<u8>, ShardError> {
+        let model = llama3_1_8b();
+        if token >= model.vocab_size {
+            return Err(ShardError::InvalidHeader(
+                "embedding token exceeds vocabulary",
+            ));
+        }
+        let row_bytes = 2 * model.d_model;
+        let offset = (token * row_bytes) as u64;
+        for shard in &mut self.shards {
+            if let Some(tensor) = shard.tensor("model.embed_tokens.weight") {
+                // The checkpoint constructor validated the complete physical shape.
+                let begin = tensor.start + offset;
+                let mut row = Vec::with_capacity(row_bytes);
+                shard.stream_range(begin, begin + row_bytes as u64, |bytes| {
+                    row.extend_from_slice(bytes);
+                    Ok::<_, ShardError>(())
+                })?;
+                return Ok(row);
+            }
+        }
+        Err(ShardError::TensorNotFound)
+    }
+
     /// Load one verified BF16 tensor and hash its raw little-endian bytes. The
     /// caller supplies the exact word count and owns the returned allocation.
     pub fn read_bf16_words(

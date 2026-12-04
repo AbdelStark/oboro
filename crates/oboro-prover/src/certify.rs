@@ -20,7 +20,7 @@ mod direct;
 #[cfg(all(target_os = "linux", feature = "cuda"))]
 pub use direct::PinnedDirectShardReader;
 mod embedding;
-pub use embedding::PublicEmbeddingRow;
+pub use embedding::{Llama31EmbeddingIndex, PublicEmbeddingRow, LLAMA31_EMBEDDING_INDEX_BYTES};
 mod header;
 mod llama31;
 pub mod maverick;

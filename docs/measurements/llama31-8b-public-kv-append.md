@@ -2,6 +2,27 @@
 
 The verifier can export the exact KV state at eight or sixteen input positions after accepting the complete public Llama 3.1 8B continuation. The application supplies a session ID and retains the digest and position the verifier returns. A later verifier uses that independent authorization to load a public checkpoint and verify a single new position. The CPU needs the registered public model data and the new receipts. It can reuse the resulting checkpoint for the next step. [Full continuation](llama31-8b-public-continuation.md) · [Measured append tracker](https://github.com/AbdelStark/oboro/issues/197)
 
+## Measured results
+
+Two chains started from checkpoints exported by one CPU replay of the verified 32-position continuation. Each second step loaded the checkpoint written by the first step's verifier. One H100 NVL issued all four steps in sequence with four worker lanes. A separate Linux CPU with no checkpoint and no GPU verified each transferred package. [Per-step records, digests and Slurm jobs](llama31-8b-public-kv-append.json)
+
+| Step | Input → output token | Warm issuance | Allocated GPU-s | Receipt bytes | CPU replay | New checkpoint |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 8 → 9 | 4771 → 6418 | 1,156.954 s | 1,159 | 2,852,996,176 | 203.18 s | 1,179,964 B |
+| 9 → 10 | 6418 → 5333 | 1,170.252 s | 1,172 | 2,859,855,440 | 205.19 s | 1,311,040 B |
+| 16 → 17 | 323 → 18710 | 1,175.599 s | 1,176 | 2,867,697,232 | 199.30 s | 2,228,572 B |
+| 17 → 18 | 18710 → 369 | 1,193.544 s | 1,195 | 2,863,520,656 | 236.44 s | 2,359,648 B |
+
+Every step issued 336 fresh scalar receipts. The verifier accepted all 128,256 vocabulary words and 32 block states and traces per step. All four winners, full-vocabulary digests, 128 state and trace pairs and six serialized checkpoints matched the independent numerical reference from H100 SXM job 8876. Loading and authenticating the prior checkpoint took 0.040 to 0.050 s. Publishing the successor took 0.016 to 0.026 s. Peak verifier memory was 49,228 KiB. Each proof was issued once, so these are single samples.
+
+**One proved step costs about as much as the whole 32-position cohort.** Joint issuance of the complete 32-position continuation took 1,160.143 s on the same board, and the 8-position cohort took 1,130.295 s. A scalar append reissues every one of the 336 registered tiles for a single position, so the per-step work that dominates the cohort runs is paid again in full. Verification shows the same pattern. Two successive appends took 408.37 s and 435.74 s of CPU, against 263.25 s for the entire 32-position replay. Counting the shared origin replay and export (265.91 s), the full chain to position 10 costs 674.28 s and to position 18 costs 701.65 s. Incremental verification saves nothing here until the per-step fixed cost falls.
+
+The arithmetic alone tells a different story. On an H100 SXM, the numerical step with cached KV took a median 0.222 to 0.239 s at all four positions over three repetitions. Recomputing the same prefix from empty KV took 1.414, 1.562, 2.516 and 2.644 s. The cache gives the expected speedup for generation. Proof issuance does not inherit it.
+
+Seven altered packages were rejected, and each unchanged twin reproduced its expected successor. Receipts replayed under another session failed with `OBR-WIRE-009`. A stale position, a skipped position, a substituted earlier head, a different registry, one changed K significand bit and a different token embedding each failed with `OBR-VRFY-011`. No rejected case wrote a successor.
+
+The sealed evidence holds 1,194 files under manifest SHA-256 `0407b9081975aa9b6301119eb6f4b5c35318ed076dfc699ea8808ce06dbab22c`. The measured source is `94043f9ae0f344c952de68299dc8b27c219b04d6`. These numbers are H100 measurements of public receipts that disclose their intermediates. They give no H200 rate and no private-proof cost.
+
 ## Trust and data
 
 An `OBKV` v1 checkpoint binds the immutable registration epoch zero, registry, session, absolute position, ordered prefix tokens, initial export length, last greedy winner and last full-vocabulary digest. It contains every BF16 rotated key and value in fixed layer/position order. The initial checkpoint names the accepted full request and independent vocabulary authorizations through its origin digest. Each successive checkpoint includes its immediate predecessor's SHA-512. The 8-position checkpoint is 1,048,888 bytes and the 16-position checkpoint is 2,097,496 bytes. At either size the per-position increment is 131,076 bytes.

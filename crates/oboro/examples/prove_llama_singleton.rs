@@ -7,6 +7,8 @@ mod append_files;
 mod arithmetic;
 #[path = "support/llama_block_issuer.rs"]
 mod block;
+#[path = "support/llama_embedding_catalog.rs"]
+mod embedding_catalog;
 #[path = "support/llama_generation_issuer.rs"]
 mod generation;
 #[path = "support/llama_joint_issuer.rs"]
@@ -284,6 +286,12 @@ fn main() -> Result<()> {
     if let Some((stage, rest)) = args.split_first() {
         if stage == "append" {
             return append::run(rest);
+        }
+        if stage == "enroll-full-embedding" {
+            return embedding_catalog::enroll(rest);
+        }
+        if stage == "open-enrolled-embedding" {
+            return embedding_catalog::open(rest);
         }
         if stage == "generation-register" {
             return generation::register(rest);
