@@ -29,32 +29,9 @@ pub(super) fn words(bytes: &[u8]) -> Vec<u16> {
         .collect()
 }
 
-// Concurrent retries may publish identical data. A conflicting existing
-// artifact always requires a fresh run directory.
-pub(super) fn publish(path: &Path, bytes: &[u8]) -> Result<()> {
-    let temporary = path.with_extension(format!("tmp-{}", std::process::id()));
-    let mut f = OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .open(&temporary)?;
-    let result = (|| -> Result<()> {
-        f.write_all(bytes)?;
-        f.sync_all()?;
-        match fs::hard_link(&temporary, path) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                if read_bounded(path, bytes.len())? == bytes {
-                    Ok(())
-                } else {
-                    Err("existing artifact has different content".into())
-                }
-            }
-            Err(e) => Err(e.into()),
-        }
-    })();
-    fs::remove_file(temporary)?;
-    result
-}
+#[path = "atomic_publish.rs"]
+mod atomic_publish;
+pub(super) use atomic_publish::publish;
 
 pub(super) fn read_exact_file(path: &Path, size: usize) -> Result<Vec<u8>> {
     let bytes = read_bounded(path, size)?;

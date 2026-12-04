@@ -1,4 +1,8 @@
 //! Register, capture and prove the pinned public singleton in independently retryable ranges.
+#[path = "support/llama_append_issuer.rs"]
+mod append;
+#[path = "support/append_files.rs"]
+mod append_files;
 #[path = "support/block_arithmetic.rs"]
 mod arithmetic;
 #[path = "support/llama_block_issuer.rs"]
@@ -278,6 +282,9 @@ fn prove(
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if let Some((stage, rest)) = args.split_first() {
+        if stage == "append" {
+            return append::run(rest);
+        }
         if stage == "generation-register" {
             return generation::register(rest);
         }
