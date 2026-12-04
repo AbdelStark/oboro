@@ -1,0 +1,123 @@
+"""Numerical execution of the single-rounded BF16 linear operator for the fidelity study."""
+
+import numpy as np
+from canonical_ops import F64, FINITE, round_bf16, round_dot_integer
+
+
+def quantize_rows(raw):
+    """Use the smallest power-of-two scale covering each whole row at ±127."""
+    values = F64[raw]
+    largest = np.max(np.abs(values), axis=-1, keepdims=True)
+    _, exp = np.frexp(largest)
+    shift = exp - 7
+    shift += largest > np.ldexp(127.0, shift)
+    shift = np.where(largest == 0, 0, shift)
+    integers = np.rint(np.ldexp(values, -shift)).astype(np.int16)
+    if np.any(np.abs(integers) > 127):
+        raise ArithmeticError("dyadic quantization outside signed symmetric INT8")
+    return round_bf16(np.ldexp(integers.astype(np.float64), shift))
+
+
+def signed_mantissa_exponent(words):
+    mag = words & 0x7FFF
+    exp = (mag >> 7).astype(np.int32)
+    frac = (mag & 127).astype(np.int32)
+    mant = frac + 128 * (exp > 0)
+    return np.where(words >= 0x8000, -mant, mant), np.maximum(exp, 1) - 1
+
+
+def resolve_rows(w, x):
+    """Compute selected pairwise rows exactly on the BF16 product lattice."""
+    wm, we = signed_mantissa_exponent(w)
+    xm, xe = signed_mantissa_exponent(x)
+    bins, shifts = np.divmod(we + xe, 28)
+    products = (wm * xm).astype(np.int64) << shifts
+    # At K<=16384, each bucket is bounded by K*255**2*2**27 < 2**58.
+    sums = np.zeros((len(w), 19), dtype=np.int64)
+    np.add.at(sums, (np.arange(len(w))[:, None], bins), products)
+    return [
+        round_dot_integer(sum(int(v) << (28 * j) for j, v in enumerate(row)))
+        for row in sums
+    ]
+
+
+def certify(est, w, x, max_w, both_quantized=False):
+    """Correct binary64 GEMM results when their enclosure straddles a BF16 boundary."""
+    k = x.shape[1]
+    if not 0 < k <= 16384 or est.shape != (len(x), len(w)):
+        raise ValueError("unexpected projection geometry")
+    if both_quantized:
+        # Products share one dyadic scale in each dot; every reduction fits 29 bits.
+        # An exact zero dot has positive sign, including an all-negative-zero input.
+        return round_bf16(np.where(est == 0, 0.0, est))
+    max_x = np.max(np.abs(F64[x]), axis=1)
+    # Products are exactly representable. Any order has at most K binary64
+    # additions per product. The extra factor covers outward endpoint formation.
+    error = (8 * k * k * 2.0**-53) * max_x[:, None] * max_w[None, :]
+    # For equal finite BF16 endpoints the entire interval rounds to that word.
+    # Near the finite-format boundary use the exact integer path.
+    max_finite = F64[FINITE]
+    crossing = np.abs(est) + error >= max_finite
+    low = np.nextafter(est - error, -np.inf)
+    high = np.nextafter(est + error, np.inf)
+    out = round_bf16(np.clip(low, -max_finite, max_finite))
+    hi = round_bf16(np.clip(high, -max_finite, max_finite))
+    positions, outputs = np.nonzero((out != hi) | crossing)
+    for i in range(0, len(positions), 32):
+        p, o = positions[i : i + 32], outputs[i : i + 32]
+        out[p, o] = resolve_rows(w[o], x[p])
+    return out
+
+
+class Projection:
+    """Cache one matrix on the H100. Exact fallback and public words stay in host memory."""
+
+    def __init__(self, raw, weight_int8):
+        import torch
+
+        if raw.ndim != 2 or not (0 < raw.shape[1] <= 16384):
+            raise ValueError("expected a registered linear matrix")
+        self.raw = np.empty_like(raw, subok=False) if weight_int8 else raw
+        self.weight_int8 = weight_int8
+        self.gpu = torch.empty(raw.shape, dtype=torch.float64, device="cuda")
+        self.maximum = np.empty(len(raw), dtype=np.float64)
+        for start in range(0, len(raw), 256):
+            sl = slice(start, start + 256)
+            source = raw[sl]
+            if np.any((source & 0x7F80) == 0x7F80):
+                raise ValueError("nonfinite model weight")
+            if weight_int8:
+                self.raw[sl] = quantize_rows(source)
+            slab = self.raw[sl]
+            self.maximum[sl] = F64[(slab & 0x7FFF).max(axis=1)]
+            self.gpu[sl].copy_(torch.from_numpy(slab.copy()).view(torch.bfloat16))
+
+    def apply(self, inputs, activation_int8):
+        import torch
+
+        if inputs.dtype != np.uint16 or inputs.shape[-1] != self.raw.shape[1]:
+            raise ValueError("expected BF16 activation row for this matrix")
+        x = np.ascontiguousarray(inputs.reshape(-1, inputs.shape[-1]))
+        if np.any((x & 0x7F80) == 0x7F80):
+            raise ValueError("nonfinite graph activation")
+        if activation_int8:
+            x = quantize_rows(x)
+        gpu_x = (
+            torch.from_numpy(x)
+            .view(torch.bfloat16)
+            .to(device="cuda", dtype=torch.float64)
+        )
+        estimates = gpu_x @ self.gpu.T
+        out = np.empty((len(x), len(self.raw)), dtype="<u2")
+        # Bound host peak memory even for the vocabulary head.
+        step = max(1, (1 << 20) // len(x))
+        for start in range(0, len(self.raw), step):
+            sl = slice(start, start + step)
+            out[:, sl] = certify(
+                estimates[:, sl].cpu().numpy(),
+                self.raw[sl],
+                x,
+                self.maximum[sl],
+                self.weight_int8 and activation_int8,
+            )
+        return out.reshape(*inputs.shape[:-1], len(self.raw))
