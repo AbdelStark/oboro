@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from iproofs.fidelity import matched_prefix
 from iproofs.level import load_beacon, load_level
 from iproofs.provenance import prompt_set_digest
 from iproofs.schema import SchemaRegistry
@@ -20,10 +21,67 @@ SET = "sha256:616727b6a2e180a898e780d0220e922296d53b06286a92b4c84df67bb1db989f"
 TOKENIZER = "6b9e4e7fb171f92fd137b777cc2714bf87d11576700a1dcd7a399e7bbe39537b"
 
 
+def compare(root, prompt, all_prompts, reply_path, dest):
+    """Use the frozen FI-1 and control rows only after verifying the complete prompt ordering."""
+    fid = root / "results/v1.0/fidelity/llama-3.1-8b"
+    record = json.loads((fid / "fidelity-run.json").read_bytes())
+    with tempfile.TemporaryDirectory() as d:
+        digest = write_jsonl(Path(d) / "all-prompts.jsonl", all_prompts)
+    if (
+        len(all_prompts) != 15
+        or all_prompts[0] != prompt
+        or digest != record["prompts_digest"]
+    ):
+        raise ValueError(
+            "the numerical prompt is not row zero of the frozen FI-1 input order"
+        )
+    reply = json.loads(reply_path.read_bytes())
+    if len(reply) != 512 or any(
+        type(t) is not int or not 0 <= t < 128256 for t in reply
+    ):
+        raise ValueError("expected 512 greedily emitted vocabulary IDs")
+    rows = {}
+    files = [fid / "reference.jsonl", *sorted((fid / "replies").glob("*.jsonl"))]
+    for path in files:
+        data = path.read_bytes()
+        replies = [json.loads(line) for line in data.splitlines()]
+        if len(replies) != 15 or any(len(r) != 512 for r in replies):
+            raise ValueError("unexpected frozen reply file extent")
+        leading = matched_prefix(reply, replies[0])
+        rows[str(path.relative_to(fid))] = {
+            "file_sha256": hashlib.sha256(data).hexdigest(),
+            "equal_leading_tokens": leading,
+            "first_difference_zero_based": None if leading == 512 else leading,
+            "canonical_token_at_first_difference": None
+            if leading == 512
+            else reply[leading],
+            "upstream_token_at_first_difference": None
+            if leading == 512
+            else replies[0][leading],
+        }
+    with dest.open("x") as f:
+        print(
+            json.dumps(
+                {
+                    "fidelity_prompts_digest": digest,
+                    "fidelity_prompts": len(all_prompts),
+                    "request_index": 0,
+                    "slot": 1,
+                    "comparisons": rows,
+                },
+                indent=2,
+            ),
+            file=f,
+        )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("harness", "model", "output"):
         parser.add_argument(name, type=Path)
+    parser.add_argument(
+        "--compare", nargs=2, type=Path, metavar=("REPLY", "COMPARISON")
+    )
     a = parser.parse_args()
     root = a.harness.resolve()
     commit = subprocess.check_output(
@@ -52,6 +110,9 @@ def main():
             or SET != prompt_set_digest(path)
         ):
             raise ValueError("upstream slot 1 prompt provenance mismatch")
+    if a.compare:
+        all_prompts = materialise_prompts(root, workload, a.model, beacon, count=15)
+        compare(root, prompts[0], all_prompts, *a.compare)
     with a.output.open("x") as out:
         print(json.dumps(prompts[0], separators=(",", ":")), file=out)
     print(
