@@ -43,9 +43,11 @@ def load_module(name, path):
 
 
 class Cache:
-    def __init__(self, past):
+    def __init__(self, past, *, capacity=None):
         self.length = past
-        self.keys = np.empty((32, past + 2, 8, 128), dtype="<u2")
+        limit = past + 2 if capacity is None else capacity
+        require(0 <= past < limit <= 1024, "invalid numerical KV capacity")
+        self.keys = np.empty((32, limit, 8, 128), dtype="<u2")
         self.values = np.empty_like(self.keys)
 
 
@@ -98,23 +100,31 @@ def rotate(ops, x, rope):
 
 def attend_one(ops, layer, cache, rope, q, k, v):
     p = cache.length
-    qr = rotate(ops, q.reshape(1, 8, 4, 128), rope)
-    kr = rotate(ops, k.reshape(8, 128), rope)
+    qr = q.reshape(1, 8, 4, 128)
+    kr = k.reshape(8, 128)
+    if p:
+        qr = rotate(ops, qr, rope)
+        kr = rotate(ops, kr, rope)
     cache.keys[layer, p] = kr
     cache.values[layer, p] = v.reshape(8, 128)
     keys = cache.keys[layer, : p + 1]
     values = cache.values[layer, : p + 1]
     dots = ops._matmul(qr, keys.transpose(1, 2, 0)[None])
     scores = (dots & ops.SIGN) | ops._score_scale()[dots & 0x7FFF]
-    probs = ops._probabilities(scores)
-    ctx = ops._matmul(probs, values.transpose(1, 0, 2)[None]).reshape(1, 1, 4096)
+    if p == 0:
+        # Preserve the singleton representative, including the sign of a raw zero.
+        probs = np.full_like(scores, 0x3F80)
+        ctx = np.repeat(cache.values[layer, 0], 4, axis=0).reshape(1, 1, 4096)
+    else:
+        probs = ops._probabilities(scores)
+        ctx = ops._matmul(probs, values.transpose(1, 0, 2)[None]).reshape(1, 1, 4096)
     return ctx, qr, kr, scores, probs
 
 
-def step(api, ops, model, cache, token, history, proof_trace, audit):
+def step(api, ops, model, cache, token, history, proof_trace, audit, observe=None):
     p = cache.length
     require(
-        0 < p < cache.keys.shape[1] and token == history[p],
+        0 <= p < cache.keys.shape[1] and token == history[p] and 0 <= token < 128256,
         "decode position or input token",
     )
     state = model.raw["model.embed_tokens.weight"][token].reshape(1, 1, -1)
@@ -129,6 +139,8 @@ def step(api, ops, model, cache, token, history, proof_trace, audit):
             "historical projection row entered single-step decode",
         )
         y = model.project(name, x)
+        if observe is not None:
+            observe(slot, name, x[0, 0], y[0, 0])
         if audit is not None:
             record = audit["projections"][slot]
             require(

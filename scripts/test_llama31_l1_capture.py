@@ -1,0 +1,59 @@
+"""Numerical controls for the long-context capture; executable with NumPy and unittest."""
+
+import sys
+import unittest
+from pathlib import Path
+
+import numpy as np
+from llama31_block_arithmetic import INTEGER, exp_admitted, integer_rne, round_ratio
+from llama31_l1_capture import check_feedback, digit_count
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "fidelity"))
+from canonical_ops import _probabilities
+
+
+class LongNumerics(unittest.TestCase):
+    def test_exact_softmax_at_crossings_and_long_denominators(self):
+        for n in (33, 511, 512, 1023, 1024):
+            scores = np.resize(
+                np.array(
+                    [0x3F80, 0x3F80, 0, 0x8001, 0xC2FE, 0xC300, 0xC380, 0x3E24],
+                    dtype="<u2",
+                ),
+                n,
+            )
+            for row in (scores, np.full(n, 0x3F80, dtype="<u2")):
+                max_score = max(INTEGER[w] for w in row)
+                terms = [
+                    INTEGER[exp_admitted(integer_rne(INTEGER[w] - max_score, -133))]
+                    for w in row
+                ]
+                den = sum(terms)
+                self.assertLessEqual(den, n << 133)
+                self.assertEqual(
+                    _probabilities(row[None])[0].tolist(),
+                    [round_ratio(num, den) for num in terms],
+                )
+
+    def test_feedback_requires_all_512_decisions_even_after_eos(self):
+        p = [264] * 512
+        reply = [128001, 52] * 256
+        decisions = [8] * 511 + reply
+        check_feedback(p, reply, decisions)
+        for changed in (
+            reply[:1],
+            reply[:-1],
+            reply[:256] + [13] + reply[257:],
+            [13] + reply[1:],
+            reply[:-1] + [13],
+        ):
+            with self.assertRaises(ValueError):
+                check_feedback(p, changed, decisions)
+
+    def test_width_at_zero_and_extreme_exponents(self):
+        for words, n in [([0, 0x8000], 1), ([0x7F7F, 1], 38), ([0x3F80, 0xBF80], 1)]:
+            self.assertEqual(digit_count(np.asarray(words, dtype="<u2")), n)
+
+
+if __name__ == "__main__":
+    unittest.main()

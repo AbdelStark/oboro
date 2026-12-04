@@ -1,4 +1,4 @@
-"""Independently enclose all Llama 3.1 scaled sine/cosine coefficients for positions 0..31."""
+"""Independently enclose all Llama 3.1 scaled sine/cosine coefficients for bounded absolute positions."""
 
 from decimal import ROUND_CEILING, ROUND_FLOOR, Context, Decimal
 from fractions import Fraction
@@ -77,10 +77,12 @@ def coefficient(value):
 def sin_cos(omega, position):
     if position == 0:
         return [0x3F80, 0]
-    # First enclose both functions at theta/32 in [0,1]. For alternating
+    # Reduce to [0,1] before the alternating series; 0..31 retains five steps.
+    steps = max(5, position.bit_length())
+    # For alternating
     # Taylor series, the first omitted term bounds the remainder. Restore the
-    # angle by five double-angle steps, rounding each interval outwards.
-    angle = divide(multiply(omega, point(position)), 32)
+    # angle by doubling, rounding each interval outwards.
+    angle = divide(multiply(omega, point(position)), 1 << steps)
     minus_sq = negative(multiply(angle, angle))
     values = []
     for odd in (0, 1):
@@ -94,7 +96,7 @@ def sin_cos(omega, position):
             (D.add(total[0], min(0, term[0])), U.add(total[1], max(0, term[1])))
         )
     c, s = values
-    for _ in range(5):
+    for _ in range(steps):
         c, s = (
             plus(multiply(c, c), negative(multiply(s, s))),
             multiply(point(2), multiply(s, c)),
@@ -108,9 +110,11 @@ def sin_cos(omega, position):
     return result
 
 
-def table():
+def table(positions=32):
+    if not 1 <= positions <= 1024:
+        raise ValueError("supported rotary table extent is 1..1024")
     pi = pi_bounds()
     freqs = [scaled_frequency(i, pi) for i in range(64)]
     return words(
-        [[sin_cos(omega, position) for omega in freqs] for position in range(32)]
+        [[sin_cos(omega, position) for omega in freqs] for position in range(positions)]
     )
