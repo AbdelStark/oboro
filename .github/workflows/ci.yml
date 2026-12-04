@@ -43,6 +43,7 @@ jobs:
           cargo clippy --locked --offline -p oboro-cuda -p oboro-cuda-sys --all-features --all-targets -- -D warnings
           cargo test --locked --offline -p oboro-cuda --features cuda
           cargo test --locked --offline -p oboro --features cuda --test contraction_backend
+          cargo test --locked --offline -p oboro --features cuda --example prove_llama_singleton
       - name: Test the optional host ABI with real C and ctypes clients
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/oboro-ffi-target

@@ -381,7 +381,9 @@ issuer="$CARGO_TARGET_DIR/release/examples/prove_llama_singleton"
 "$issuer" pair prove "$PAIR_RUN" "$REGISTRATION" 128000 9906 0 225 "${SHARDS[@]}"
 ```
 
-The example token IDs encode BOS followed by “Hello”. Proving workers can split the half-open slot range. Each worker issues both positions for its slots. Transfer the complete `public` directory and obtain the new registry digest and expected output through an independent channel. The receiver needs a CPU and the public package.
+The example token IDs encode BOS followed by “Hello”. Proving workers can split the half-open slot range. For each tile, a worker reconstructs the registered weight codeword, checks its root once and issues the missing position receipts before releasing the codeword. Each position has its own activation, transcript and fresh successor-tree salts. A retry verifies each existing receipt against its expected position and output. A tile with both receipts already present needs no reconstruction.
+
+The final JSON line from `pair prove` reports the slot range, completion status, authenticated base-source builds, generated receipts, newly published receipts and verified existing receipts. A clean run across all slots produces 336 base-source builds and 672 independent receipts. A successful retry over the complete package verifies 672 existing receipts. For timing comparisons, start both issuers with fresh output directories and the same registration and captures. Transfer the complete `public` directory and obtain the registry digest and expected output through an independent channel. The receiver needs a CPU and the public package.
 
 ```sh
 CARGO_TARGET_DIR=/tmp/oboro-target cargo run --locked --offline --release -p oboro \

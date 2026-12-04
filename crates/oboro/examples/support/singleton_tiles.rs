@@ -115,43 +115,75 @@ pub(super) fn check_cpu_registration(
     Ok(())
 }
 
-/// Reconstruct the registered codeword from the raw tile and persisted salts,
-/// then prove every pair sum under the authorized request and output interval.
-pub(super) fn prove_tile(
-    backend: &dyn GpuKernelBackend,
-    context: &PublicProjectionContext,
-    anchor: &Bf16ProjectionAnchor,
-    raw_tile: &[u16],
-    activation: &[u16],
-    salt_path: &Path,
-) -> Result<(Vec<u16>, Vec<u8>)> {
-    check_tile(anchor, raw_tile)?;
-    if activation.len() != anchor.k {
-        return Err("BF16 activation width differs from registered tile".into());
+/// One authenticated base codeword, restricted to the registered role and row interval.
+/// Each call to `prove` constructs its own claims, transcript and successor trees.
+pub(super) struct AuthenticatedTile<'a> {
+    anchor: &'a Bf16ProjectionAnchor,
+    words: &'a [u16],
+    context: PublicProjectionContext,
+    source: Bf16DigitSource,
+}
+
+impl<'a> AuthenticatedTile<'a> {
+    pub(super) fn open(
+        backend: &dyn GpuKernelBackend,
+        context: PublicProjectionContext,
+        anchor: &'a Bf16ProjectionAnchor,
+        words: &'a [u16],
+        salt_path: &Path,
+    ) -> Result<Self> {
+        check_tile(anchor, words)?;
+        let source = reconstruct(backend, anchor, words, salt_path)?;
+        Ok(Self {
+            anchor,
+            words,
+            context,
+            source,
+        })
     }
-    let source = reconstruct(backend, anchor, raw_tile, salt_path)?;
-    let claims = project_bf16_tile_with_backend(backend, raw_tile, activation, anchor.weight_grid)?;
-    let mut rng = OsCsprng::new()?;
-    let successor_salts = anchor.levels[1..]
-        .iter()
-        .map(|l| fresh_salts(&mut rng, count(l)))
-        .collect::<Result<Vec<_>>>()?;
-    let statement = PublicBf16Projection {
-        anchor,
-        activation,
-        output_bits: &claims.output_bits,
-        pair_sums: &claims.sums,
-    };
-    let receipt = statement.prove_receipt(
-        context,
-        backend,
-        &source.packed,
-        &source.tree,
-        &source.columns,
-        successor_salts,
-        &WireLimits::default(),
-    )?;
-    Ok((claims.output_bits, receipt))
+
+    pub(super) fn prove(
+        &self,
+        backend: &dyn GpuKernelBackend,
+        context: &PublicProjectionContext,
+        activation: &[u16],
+    ) -> Result<(Vec<u16>, Vec<u8>)> {
+        // Only the request may vary across uses of this particular authenticated tile.
+        if self.context.registry_sha512 != context.registry_sha512
+            || self.context.source_slot != context.source_slot
+            || self.context.output_row_offset != context.output_row_offset
+            || activation.len() != self.anchor.k
+        {
+            return Err("projection context or activation differs from registered tile".into());
+        }
+        let claims = project_bf16_tile_with_backend(
+            backend,
+            self.words,
+            activation,
+            self.anchor.weight_grid,
+        )?;
+        let mut rng = OsCsprng::new()?;
+        let successor_salts = self.anchor.levels[1..]
+            .iter()
+            .map(|l| fresh_salts(&mut rng, count(l)))
+            .collect::<Result<Vec<_>>>()?;
+        let statement = PublicBf16Projection {
+            anchor: self.anchor,
+            activation,
+            output_bits: &claims.output_bits,
+            pair_sums: &claims.sums,
+        };
+        let receipt = statement.prove_receipt(
+            context,
+            backend,
+            &self.source.packed,
+            &self.source.tree,
+            &self.source.columns,
+            successor_salts,
+            &WireLimits::default(),
+        )?;
+        Ok((claims.output_bits, receipt))
+    }
 }
 
 #[cfg(test)]
@@ -198,7 +230,48 @@ mod tests {
             output_row_offset: 2048,
         };
         let x = [0x3f80, 0x3f80, 0x3f80];
-        let (output, bytes) = prove_tile(&backend, &context, &a, &raw, &x, &salts).unwrap();
+        let tile = AuthenticatedTile::open(&backend, context, &a, &raw, &salts).unwrap();
+        let (output, bytes) = tile.prove(&backend, &context, &x).unwrap();
+        let other_request = PublicProjectionContext {
+            request_sha512: [8; 64],
+            ..context
+        };
+        let (_, second) = tile.prove(&backend, &other_request, &x).unwrap();
+        assert_eq!(
+            a.verify_receipt(&other_request, &x, &second, &WireLimits::default())
+                .unwrap(),
+            output
+        );
+        assert!(a
+            .verify_receipt(&context, &x, &second, &WireLimits::default())
+            .is_err());
+        let (_, fresh) = tile.prove(&backend, &context, &x).unwrap();
+        assert_ne!(bytes, fresh);
+        for stale_context in [
+            PublicProjectionContext {
+                registry_sha512: [0; 64],
+                ..context
+            },
+            PublicProjectionContext {
+                source_slot: 0,
+                ..context
+            },
+            PublicProjectionContext {
+                output_row_offset: 0,
+                ..context
+            },
+        ] {
+            assert!(tile.prove(&backend, &stale_context, &x).is_err());
+        }
+        let mut wrong_words = raw.clone();
+        wrong_words[0] = 0xbf80;
+        assert!(AuthenticatedTile::open(&backend, context, &a, &wrong_words, &salts).is_err());
+        let mut wrong = a.clone();
+        wrong.root[0] ^= 1;
+        assert!(AuthenticatedTile::open(&backend, context, &wrong, &raw, &salts).is_err());
+        let mut wrong = a.clone();
+        wrong.source_ids[0] += 3;
+        assert!(AuthenticatedTile::open(&backend, context, &wrong, &raw, &salts).is_err());
         assert_eq!(
             a.verify_receipt(&context, &x, &bytes, &WireLimits::default())
                 .unwrap(),
@@ -208,9 +281,9 @@ mod tests {
         assert_eq!(forged.len(), 16 * 64);
         forged[64] ^= 1;
         fs::write(&salts, &forged).unwrap();
-        assert!(prove_tile(&backend, &context, &a, &raw, &x, &salts).is_err());
+        assert!(AuthenticatedTile::open(&backend, context, &a, &raw, &salts).is_err());
         fs::write(&salts, &forged[1..]).unwrap();
-        assert!(prove_tile(&backend, &context, &a, &raw, &x, &salts).is_err());
+        assert!(AuthenticatedTile::open(&backend, context, &a, &raw, &salts).is_err());
         fs::remove_dir_all(dir).unwrap();
     }
 }
