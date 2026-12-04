@@ -2,6 +2,24 @@
 
 The workload is layer zero of the released Llama 3.1 8B Instruct checkpoint on one request. The three issuers take the same pinned residuals at 1, 8 and 32 positions and produce the same publicly verified block statement. Every position includes causal attention and all seven projections. [Fixed prefix](../../tests/fixtures/llama31-block-prefix.json) · [Scalar oracle and setup procedure](llama31-8b-public-layer0-scalar.md) · [Joint receipt specification](../rfcs/RFC-0009-public-bf16-joint-opening.md)
 
+## Results and decision
+
+Proceed to the short full-model BF16 proof. All 27 fresh scored packages and three warm-ups passed independent CPU replay, including every ordered residual and trace digest. The table gives medians of three trials per arm and size. At T32, joint warm issuance improved **17.66×**. Full-model times and the serving multiple require their own measured workloads. [All raw samples, ranges, byte sections, device and pins](llama31-8b-public-block-scaling.json) · [Scaling decision](https://github.com/AbdelStark/oboro/issues/195#issuecomment-7416615419)
+
+| Positions | Independent warm s | Reuse warm s | Joint warm s | Independent / joint public bytes | Independent / joint CPU replay s |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 42.545 | 42.426 | 42.289 | 86,027,279 / 82,669,711 | 8.42 / 8.34 |
+| 8 | 204.633 | 69.250 | 42.234 | 678,864,881 / 95,030,507 | 47.64 / 8.87 |
+| 32 | 776.044 | 193.389 | 43.942 | 2,711,649,985 / 137,305,931 | 190.02 / 10.87 |
+
+At T32, the independent, reuse and joint arms occupied 778, 195 and 46 median allocated GPU-seconds. Sampled median board peaks were 2,958, 2,930 and 2,924 MiB. Across the four concurrent issuer workers, median cumulative time reconstructing authenticated sources fell from 2,393.13 to 93.61 s with reuse. Joint openings then reduced the cumulative opening time from 375.27 to 13.81 s. Registered source reconstruction still consumed 95.35 cumulative worker-seconds in the joint arm, compared with 5.70 for contractions. Timers for concurrent workers overlap.
+
+The separate matched arithmetic experiment at T32 measured a **7.93×** median ratio of BF16 contraction time to W8A8 packing, backend and reconstruction time (three ratios from 6.04× to 8.41×). It excludes the separately timed base reconstruction, quantization and audit. All 1,376,256 projected words per treatment matched their respective numerical oracles. Only 113,901 words were bit-identical between treatments on those canonical inputs. The held-out study evaluates the impact on tokens and sequences. An end-to-end INT8 proof premium is unmeasured.
+
+The complete source/evidence manifests are preserved under the operator archive. The scalar archive SHA-256 is `e4fc883641a0da6c07b7665f5cd3f9150c0a2cd0ebae18379022efbf3796cc6f`; the matched archive SHA-256 is `577ba8e113f024b61caefd0de5e02439ac168677c1bdf5750623ab9ef71f256d`. The two independent comparisons reproduced aggregate JSON SHA-256 `8287730a1b873bb0fb89605e029fbad774a7c52a1173819ba5dfd0e1f90a250b`. [Full-depth frame and storage budgets](llama31-8b-joint-resource-bounds.json)
+
+## Issuance procedure
+
 | Issuer | Measured source | Authenticated base builds | Recursive openings |
 | --- | --- | ---: | ---: |
 | Independent scalar receipts | `d992fb2ebaca683337fc0563bd8adb08d0e97a31` | 10 × positions | 10 × positions |
