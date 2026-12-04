@@ -27,6 +27,7 @@
 #![forbid(unsafe_code)]
 
 pub mod circle;
+pub mod interlevel;
 pub mod mask_ledger;
 pub mod merkle_q44;
 pub mod odd_tail;

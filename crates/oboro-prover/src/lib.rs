@@ -46,6 +46,8 @@ use oboro_core::{ErrorCode, OboroErrorCode};
 
 pub mod bridge;
 pub mod certify;
+mod circle_rows;
+pub use circle_rows::encode_circle_extension_rows;
 mod epoch;
 mod observed;
 use oboro_core::observability::{AuditChainError, ProverStage};

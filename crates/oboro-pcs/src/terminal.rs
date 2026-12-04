@@ -5,6 +5,7 @@
 //! privacy obligations and the aggregate Policy 3 soundness check.
 mod column;
 pub use column::encode_terminal_column;
+pub(crate) use column::{append_scalar, fold_column};
 
 use crate::circle::eval_circle_coeff_row_ext;
 use crate::merkle_q44::{Q44QueryPlan, Q44VerificationPlan, Q44VerificationScratch};
