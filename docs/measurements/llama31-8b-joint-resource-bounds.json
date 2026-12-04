@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "kind": "llama31_8b_full_graph_joint_projection_resource_bounds",
   "evidence_class": "DerivedRoofline",
   "measured_hardware_claims_permitted": false,
@@ -13,6 +13,7 @@
       9906
     ],
     "joint_protocol": "../rfcs/RFC-0009-public-bf16-joint-opening.md",
+    "measured_layer_zero": "https://github.com/AbdelStark/oboro/blob/cfb6351dfca7191b8a20585732e0ef9fe63fb494/docs/measurements/llama31-8b-public-layer0-joint.json",
     "sdk_revision": "da2fc82ba2fe63885ea7eef9ebb0267a514de732"
   },
   "inventory": {
@@ -69,6 +70,22 @@
     "reserved_activation_digits": 38,
     "sdk_aggregate_interactive_bits_at_T8_and_T32": 386.16259044325034,
     "interactive_scope": "The upward-rounded union of the 336 public projection reductions and recursive PCS openings. Assumes binding SHA-512 commitments, trusted finite weight conversion and single-use transcript order. Clear graph checks and embedding paths add no algebraic challenge. Noninteractive security and eligibility of a new request-binding protocol require their own analysis."
+  },
+  "measured_layer_zero_comparison": {
+    "observed_fields_evidence_class": "MeasuredHardware",
+    "upper_bound_fields_evidence_class": "DerivedRoofline",
+    "scope": "First scored trial at each prefix on the single-CPU receiver rtx-cc-1, with 4 GiB requested. Each trial transferred and verified ten frames. The frame maxima cover these 30 receipts. The sum and maximum upper bounds use the actual activation grids and worst-case Q44 extent over all transcript draws.",
+    "columns": ["T", "receiver_job", "observed_wall_seconds", "observed_max_rss_KiB", "observed_receipt_bytes", "sum_all_draw_frame_upper_bytes", "largest_frame_role", "row_offset", "observed_largest_frame_bytes", "all_draw_upper_bytes_for_that_tile"],
+    "rows": [
+      [1, "8772", 8.4, 39228, 82037002, 85108234, "gate", 0, 10063425, 10364673],
+      [8, "8775", 8.92, 44680, 93772682, 96826890, "gate", 0, 12238657, 12543745],
+      [32, "8778", 10.87, 62220, 133944138, 137025034, "up", 0, 19721665, 20014849]
+    ],
+    "largest_T32": "The up projection at slot 5, offset 0 has 8,192 rows, 4,096 inputs and six weight digits. Its 9,994,320-byte numerical prefix includes the 80-byte frame/context. The observed 9,727,345-byte recursive body fits its 10,020,529-byte bound. The all-draw frame upper bound leaves 13,539,583 bytes under the 32 MiB cap.",
+    "T32_role_order": ["Q", "K", "V", "O", "gate", "up", "down"],
+    "T32_sum_activation_digit_counts": [167, 167, 167, 133, 129, 129, 160],
+    "pair_role_maximum_digit_counts_layer_zero": [5, 5, 5, 4, 5, 5, 6],
+    "width_comparison": "Seven of the 32 measured Q, K and V activation rows have six digits. Five O rows have five digits. Those four roles exceed their two-position per-role maxima. The pair-only envelope undercounts signed diagonals for those four measured roles. The gate and up roles each total 129 digits across the 32 positions."
   },
   "scenarios": {
     "pair_role_max": "Conditional bound if every new position at each role has an activation grid no wider than the larger of that role’s two verified pair grids. This condition must be checked on the actual generation.",
@@ -150,7 +167,19 @@
     "largest_all_grid_all_draw_frame_upper_bytes_T16": 33351425,
     "T8": "Even the widest finite activation grids fit every tile under the existing cap for every possible query draw.",
     "T32": "At width 38 everywhere, 142 prefixes alone exceed 32 MiB. Two more tiles have an all-draw frame upper bound above the cap. A full request at those widths cannot be issued. The cap-limited aggregate is a storage bound for admitted requests with widths up to 38, and does not imply the widest case is admissible.",
-    "preflight": "Capture all 225 actual ordered activation grids and sum each tile prefix with its all-draw body bound before committing to a long run. A bound above the cap alone is inconclusive; a prefix above the cap rejects. Choose an eligible requested context or an independently reviewed profile. The v2 verifier keeps its original cap and cohort."
+    "T32_digit_sum_threshold": "For each registered tile let S be the sum of canonical activation digit counts over its 32 ordered positions. With R tile rows, d_w weight digits and B the tile’s all-draw body bound, S <= floor((cap-80-B-64*R)/(4*R)) - 32*(d_w-1) guarantees every draw fits. Replacing B with zero gives the prefix-only ceiling. A sum above the second ceiling necessarily rejects. The range between the ceilings gives no all-draw guarantee.",
+    "T32_constrained_template_columns": ["R", "weight_digits", "registered_tiles", "largest_S_guaranteed_for_every_draw", "largest_S_with_prefix_within_cap"],
+    "T32_constrained_templates": [
+      [5376, 6, 1, 918, 1216],
+      [6144, 5, 1, 813, 1216],
+      [6144, 6, 60, 781, 1189],
+      [6144, 7, 3, 749, 1157],
+      [8192, 5, 1, 574, 879],
+      [8192, 6, 75, 542, 847],
+      [8192, 7, 3, 510, 815]
+    ],
+    "T32_remaining_templates": "The other 192 registered tiles admit every possible S up to 1,216 for all draws. For the tightest three 8,192-row, seven-digit tiles, 510 is the largest S guaranteed for every draw and an S above 815 necessarily exceeds the frame cap.",
+    "preflight": "Derive S from all positions’ finite BF16 activations for each of the 225 actual roles, including the head. Apply its registered row count, full-tensor weight grid and body bound separately to each of the 336 intervals. Require all bounds to fit to plan a run independent of the query draws. A prefix above the cap rejects the cohort. Preserve the authorized cohort and cap on every issuance and replay."
   },
   "disk": {
     "layout_assumption": "Assume the block’s two-pass receiver format extends to all roles. Include a complete activation sidecar per role and position, one 9,348-byte embedding path per position, one 569,653-byte OBLR and the 336 frames. The sidecars may repeat identical Q/K/V rows. Token/request framing, ancillary manifests, filesystem metadata and logs draw on the planning allowance.",
@@ -163,6 +192,10 @@
       299136
     ],
     "reserve_rule": "Reserve ceil(two_copies_payload_bytes / 2^30) + 2 GiB total, including an explicit 1 GiB working allowance per copy. A third simultaneous transport copy needs another full payload allowance. Private checkpoint weights, 11,274,289,152 bytes of matrix salts, captures, downloaded weights, build products and scratch use separate storage.",
+    "observed_capacity": {
+      "receiver": "The CPU receiver build on rtx-cc-1 recorded 486,997,852,160 free bytes (Slurm 8766, slurm-8766.out SHA256 9682f63d2c2055cafc4ab22e09921a1535013d0f004dad7430f21a6eea323911). That snapshot exceeds even the 19 GiB two-copy reservation for admitted T32 requests.",
+      "issuer": "The H100 issuer recorded 6,323,560,448 free local bytes before its scored layer-zero T32 trial (records/joint-T32-R1/disk-before.txt SHA256 775116c3e201ea41b2662a777a4ec0a5dd55b946f2553202eb0e97d500cbe601). The admitted full-model T32 payload upper bound is 8,832,320,117 bytes on one receiver copy. A budget using that upper bound requires additional issuer space or incremental hash-verified offload. Recheck both volumes at allocation."
+    },
     "two_pass_live_graph_rows": "Retaining all authenticated inputs and outputs until causal replay uses 2*T*(1249280+1504512) raw BF16 bytes, 44,060,672 at T8 and 176,242,688 at T32, before allocator overhead, PCS scratch or KV. Stream one frame at a time; per-call memory still includes the 16 MiB level-zero Ext16 weight table. These are size components, not peak RSS."
   },
   "receiver_time": {
@@ -183,6 +216,11 @@
       203.18
     ],
     "projection_geometry_reference": "All 32 decoder blocks have the same ten level schedules and physical row widths as layer zero. Add 16 vocabulary-head tiles with the largest row width. Full-model recursive-body bound / layer-zero body bound = 2826225744/83309290 = 33.9245. This ratio describes recursive bytes only.",
+    "block_only_time_sensitivity": {
+      "assumption": "If each later block took exactly the layer-zero replay time on the same single-CPU receiver, 32 repetitions of the measured layer process would cost the seconds shown. This multiplies fixed per-process work as well as graph and PCS work. A continuous replay has one startup, changing layer activations and data-dependent arithmetic.",
+      "derived_32_block_seconds_by_positions": {"8": 285.44, "32": 347.84},
+      "excluded": "Sixteen vocabulary-head tiles, embeddings, continuation binding and any differences in receiver I/O, scheduling and memory are outside this calculation. A time limit or full-model prediction requires measurements of those costs."
+    },
     "full_graph_wall_seconds": null,
     "reason": "The scalar timings give the scale of verifying one or two passes over the matrix inventory. More positions change numerical reconstruction and causal attention work, and the head has a different graph cost. Neither byte ratios nor scalar timings establish a bound on the prospective joint verifier."
   },
@@ -191,6 +229,7 @@
     "Check the pair manifest SHA-256, then check all 672 listed receipt file digests. For each v1 tile and position try d_x=1..38. The first Q44 geometry (LE32 source ID, LE32 active M31 rows, tree depth, cap depth) starts at 144+R*(2+4*d_w*d_x) after the successor root. Exactly one width matches in each pinned file. Require all tiles of each role/position to agree.",
     "At every recursive level of depth h=log_cols+blowup, use u=min(q,2^h), physical M31 words a per leaf, and cap depth c. Segment bytes are at most 26+ceil(2^(h-c)/8)+4*a*u+64*(2+sum(j=1..h-1,min(2^j,u))). The body adds every segment plus (64+3*log_rows*64) for each successor and 64*2^terminal_log_cols terminal bytes.",
     "For tile prefix P=80+R*sum_p(2+4*(d_w+d_p-1)), use F=P+body_bound. Sum F for the unrestricted bound. Sum min(32 MiB,F) for admitted-package storage. Add the independently sized sidecars, embedding openings and OBLR once per copy.",
+    "Check the three full_cpu_verdict_sha256 and manifest_sha256 values in sources.measured_layer_zero. For each of its 30 tile_frames, sum header, context, served, diagonals and recursive_body and compare with its transferred filename’s length. Recover S from diagonals/(4*R) - T*(d_w-1), then compare the independently derived activation grids and the cap thresholds above.",
     "Sum joint_interactive_error(T) over exactly those 336 headers with round_error_up on every addition. require_policy3_security(total) must pass; displayed bits are -log2(total).",
     "Before any full-graph implementation or measurement, obtain the matched #195 timing decision, all embeddings for the specified prompt and generated tokens, independent T8/T32 logits/tokens and graph inputs, and a reviewed causal continuation binding. The registered pair proves availability of only its two embedding openings."
   ]
