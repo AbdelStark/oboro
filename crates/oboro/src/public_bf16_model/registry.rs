@@ -108,6 +108,10 @@ impl ModelRegistry {
     pub fn digest(&self) -> [u8; 64] {
         self.digest
     }
+    /// Registered raw checkpoint identity, independent of the leaf salts.
+    pub fn embedding_raw_sha512(&self) -> [u8; 64] {
+        self.embedding_raw
+    }
     pub fn embedding_root(&self) -> [u8; 64] {
         self.embedding_root
     }

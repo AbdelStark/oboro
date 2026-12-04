@@ -112,9 +112,18 @@ impl RegisteredSlot<'_> {
     }
 }
 
-pub(super) fn run(args: &[String]) -> Result<()> {
-    let [run, private, captures, registry_pin, input_pin, s0, s1, shards @ ..] = args else {
-        return Err("expected RUN REGISTRATION CAPTURES REGISTRY_PIN INPUT_PIN SLOT_FIRST SLOT_END SHARDS...".into());
+pub(super) fn run(args: &[String], generation: bool) -> Result<()> {
+    let [run, private, captures, registry_pin, rest @ ..] = args else {
+        return Err("expected RUN REGISTRATION CAPTURES REGISTRY_PIN and request arguments".into());
+    };
+    let (requested, rest) = if generation {
+        let (count, rest) = rest.split_first().ok_or("missing requested reply length")?;
+        (Some(count.parse::<usize>()?), rest)
+    } else {
+        (None, rest)
+    };
+    let [input_pin, s0, s1, shards @ ..] = rest else {
+        return Err("expected INPUT_PIN SLOT_FIRST SLOT_END SHARDS...".into());
     };
     let run = Path::new(run);
     let public = run.join("public");
@@ -125,15 +134,40 @@ pub(super) fn run(args: &[String]) -> Result<()> {
         &read_bounded(&public.join("registry.bin"), MAX_REGISTRY_BYTES)?,
         sha512_pin::parse_digest(registry_pin)?,
     )?;
-    let request = BlockInputs::decode(
-        &read_bounded(&public.join("input.bin"), MAX_BLOCK_INPUT_BYTES)?,
-        sha512_pin::parse_digest(input_pin)?,
-    )?;
-    let n = request.tokens().len();
-    registry.first_block_joint_interactive_bits(n)?;
+    enum Cohort {
+        Block(BlockInputs),
+        Generation(oboro::public_bf16_model::GenerationRequest),
+    }
+    let (request, n, last_slot, kind) = match requested {
+        Some(count) => {
+            let r = super::generation::request(&public.join("request.bin"), count, input_pin)?;
+            let n = r.inputs().len();
+            registry.generation_interactive_bits(n)?;
+            (
+                Cohort::Generation(r),
+                n,
+                PROJECTION_COUNT,
+                "llama31_public_joint_generation_issuance",
+            )
+        }
+        None => {
+            let r = BlockInputs::decode(
+                &read_bounded(&public.join("input.bin"), MAX_BLOCK_INPUT_BYTES)?,
+                sha512_pin::parse_digest(input_pin)?,
+            )?;
+            let n = r.tokens().len();
+            registry.first_block_joint_interactive_bits(n)?;
+            (
+                Cohort::Block(r),
+                n,
+                7,
+                "llama31_public_joint_block_issuance",
+            )
+        }
+    };
     let slots = s0.parse::<usize>()?..s1.parse::<usize>()?;
-    if slots.is_empty() || slots.end > 7 {
-        return Err("joint worker slot outside layer zero".into());
+    if slots.is_empty() || slots.end > last_slot {
+        return Err("joint worker slot outside the request's graph".into());
     }
     fs::create_dir_all(&receipts)?;
     fs::create_dir_all(&sidecars)?;
@@ -166,7 +200,10 @@ pub(super) fn run(args: &[String]) -> Result<()> {
             &gpu,
             &staging,
             &receipts,
-            request.joint_context(&registry, slot as u32, 0)?,
+            match &request {
+                Cohort::Block(r) => r.joint_context(&registry, slot as u32, 0)?,
+                Cohort::Generation(r) => registry.generation_context(r, slot as u32, 0)?,
+            },
             &inputs,
             &outputs,
             &mut counts,
@@ -187,7 +224,7 @@ pub(super) fn run(args: &[String]) -> Result<()> {
         counts.publish += t.elapsed();
     }
     println!(
-        r#"{{"schema_version":1,"kind":"llama31_public_joint_block_issuance","positions":{n},"position_range":[0,{n}],"slot_range":[{},{}],"base_source_builds":{},"receipts_generated":{},"receipts_published":{},"receipts_reused":{},"worker_us":{},"weight_read_us":{},"capture_read_us":{},"base_reconstruction_us":{},"contractions_us":{},"openings_us":{},"encoding_us":{},"publication_us":{}}}"#,
+        r#"{{"schema_version":1,"kind":"{kind}","positions":{n},"position_range":[0,{n}],"slot_range":[{},{}],"base_source_builds":{},"receipts_generated":{},"receipts_published":{},"receipts_reused":{},"worker_us":{},"weight_read_us":{},"capture_read_us":{},"base_reconstruction_us":{},"contractions_us":{},"openings_us":{},"encoding_us":{},"publication_us":{}}}"#,
         slots.start,
         slots.end,
         counts.base_source_builds,

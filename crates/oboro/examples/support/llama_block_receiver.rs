@@ -19,6 +19,31 @@ struct JointFiles {
     receipts: ReceiptFiles,
 }
 
+impl JointFiles {
+    fn open(dir: &Path, slots: usize, limits: &WireLimits) -> Result<Self> {
+        let names = (0..slots)
+            .map(|i| format!("{i:03}.bf16"))
+            .collect::<Vec<_>>();
+        let entries = names
+            .iter()
+            .map(|s| (s.as_str(), false))
+            .collect::<Vec<_>>();
+        let activations = dir.join("activations");
+        check_directory(&activations, &entries)?;
+        Ok(Self {
+            activations,
+            activation_bytes: 0,
+            frame_bytes: Vec::new(),
+            receipts: ReceiptFiles {
+                dir: dir.join("receipts"),
+                bytes: 0,
+                tiles: 0,
+                cap: limits.max_obp_bytes.min(32 << 20),
+            },
+        })
+    }
+}
+
 impl SingletonReceipts for JointFiles {
     fn next_tile(&mut self, slot: u32, offset: u32) -> std::result::Result<Vec<u8>, OboroError> {
         self.receipts.next_tile(slot, offset)
@@ -114,24 +139,7 @@ pub(super) fn run(args: &[String], format: Format) -> Result<()> {
                     ("receipts", true),
                 ],
             )?;
-            let names = (0..7).map(|i| format!("{i:03}.bf16")).collect::<Vec<_>>();
-            let entries = names
-                .iter()
-                .map(|s| (s.as_str(), false))
-                .collect::<Vec<_>>();
-            let activations = dir.join("activations");
-            check_directory(&activations, &entries)?;
-            let mut files = JointFiles {
-                activations,
-                activation_bytes: 0,
-                frame_bytes: Vec::new(),
-                receipts: ReceiptFiles {
-                    dir: dir.join("receipts"),
-                    bytes: 0,
-                    tiles: 0,
-                    cap: limits.max_obp_bytes.min(32 << 20),
-                },
-            };
+            let mut files = JointFiles::open(dir, 7, &limits)?;
             let audits =
                 registry.verify_first_block_joint(&inputs, expected, &mut files, &limits)?;
             let frames = files.frame_bytes.iter().map(|f| format!(
@@ -167,6 +175,110 @@ pub(super) fn run(args: &[String], format: Format) -> Result<()> {
     println!(
         r#"{{"schema_version":1,"kind":"{kind}","registry_sha512":"{registry_pin}","input_sha512":"{input_pin}","residuals_sha512":"{expected_outputs}","positions":{n},"tokens":{:?},"tiles":{tiles},"receipt_bytes":{bytes},"residual_rows_sha512":[{rows}],"traces_sha512":[{traces}],"interactive_soundness_bits":{bits}{extra},"verified":true}}"#,
         inputs.tokens(),
+    );
+    Ok(())
+}
+
+pub(super) fn generation(args: &[String]) -> Result<()> {
+    use oboro::public_bf16_model::{GenerationRequest, MAX_GENERATION_REQUEST_BYTES};
+    let [directory, registry_pin, count, input_pin, oracle_file, oracle_pin] = args else {
+        return Err(
+            "expected PUBLIC REGISTRY_PIN REQUESTED REQUEST_PIN EXPECTED_BIN EXPECTED_PIN".into(),
+        );
+    };
+    let dir = Path::new(directory);
+    check_directory(
+        dir,
+        &[
+            ("registry.bin", false),
+            ("request.bin", false),
+            ("embeddings", true),
+            ("activations", true),
+            ("receipts", true),
+        ],
+    )?;
+    let request = GenerationRequest::decode(
+        &read_bounded(&dir.join("request.bin"), MAX_GENERATION_REQUEST_BYTES)?,
+        count.parse()?,
+        sha512_pin::parse_digest(input_pin)?,
+    )?;
+    let registry = ModelRegistry::decode(
+        &read_bounded(&dir.join("registry.bin"), MAX_REGISTRY_BYTES)?,
+        sha512_pin::parse_digest(registry_pin)?,
+    )?;
+    let n = request.inputs().len();
+    let expected = read_bounded(Path::new(oracle_file), n * 68)?;
+    if expected.len() != n * 68
+        || oboro::core::sha512(&expected) != sha512_pin::parse_digest(oracle_pin)?
+    {
+        return Err("independent oracle length or digest mismatch".into());
+    }
+    let (winners, logits): (Vec<u32>, Vec<[u8; 64]>) = expected
+        .chunks_exact(68)
+        .map(|r| {
+            (
+                u32::from_le_bytes(r[..4].try_into().expect("fixed word")),
+                <[u8; 64]>::try_from(&r[4..]).expect("fixed digest"),
+            )
+        })
+        .unzip();
+    let names = (0..n).map(|p| p.to_string()).collect::<Vec<_>>();
+    let folder = dir.join("embeddings");
+    check_directory(
+        &folder,
+        &names.iter().map(|s| (s.as_str(), true)).collect::<Vec<_>>(),
+    )?;
+    let shape = oboro::llama3_1_8b();
+    let embeddings = names
+        .iter()
+        .map(|s| {
+            let path = folder.join(s);
+            check_directory(&path, &[("embedding.bin", false)])?;
+            read_embedding_for(&path, shape.d_model, shape.vocab_size)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let limits = WireLimits::default();
+    let mut files = JointFiles::open(dir, PROJECTION_COUNT, &limits)?;
+    let checked = registry.verify_generation(
+        &request,
+        &winners,
+        &logits,
+        &embeddings,
+        &mut files,
+        &limits,
+    )?;
+    let bits = registry.generation_interactive_bits(n)?;
+    let positions = checked
+        .iter()
+        .enumerate()
+        .map(|(p, r)| {
+            let blocks = r
+                .blocks
+                .iter()
+                .map(|b| {
+                    format!(
+                        r#"{{"layer":{},"state_sha512":"{}","trace_sha512":"{}"}}"#,
+                        b.layer,
+                        hex(&b.state_sha512),
+                        hex(&b.trace_sha512)
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(",");
+            format!(
+                r#"{{"position":{p},"winner":{},"logits_sha512":"{}","blocks":[{blocks}]}}"#,
+                r.token_id,
+                hex(&words_sha512(&r.logits))
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    println!(
+        r#"{{"schema_version":1,"kind":"verified_public_llama31_bf16_generation","registry_sha512":"{registry_pin}","request_sha512":"{input_pin}","oracle_sha512":"{oracle_pin}","positions":{n},"reply":{:?},"tiles":{},"receipt_bytes":{},"activation_bytes":{},"interactive_soundness_bits":{bits},"results":[{positions}],"verified":true}}"#,
+        request.reply(),
+        files.receipts.tiles,
+        files.receipts.bytes,
+        files.activation_bytes
     );
     Ok(())
 }
