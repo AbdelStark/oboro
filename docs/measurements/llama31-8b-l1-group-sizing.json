@@ -19,8 +19,14 @@
   "prospective_32_groups": {
     "evidence_class": "DerivedRoofline",
     "measured_hardware_claims_permitted": false,
-    "scope": "Conditional on a new authenticated cross-group causal graph with the same OBPR v2 framing, matrix tile layout, whole vocabulary at each position and existing per-role activation sidecars. Group size preflight is required before Fiat\u2013Shamir draws. Current generation admits only fixed BOS/Hello starting from empty history.",
+    "scope": "Conditional on a new authenticated cross-group causal graph with the same OBPR v2 framing, matrix tile layout, whole vocabulary at each position and existing per-role activation sidecars. The grouped verifier would need authenticated KV, absolute-position RoPE through position 1022 and exact causal softmax over up to 1023 terms. Group size preflight precedes Fiat\u2013Shamir draws. Current generation admits only fixed BOS/Hello starting from empty history.",
     "layout_preflight_sha256": "a62c51df003f13494c240a8803d1cfb861975b008c990e15bd45ad72fc1f41ed",
+    "registered_tile_geometry": {
+      "role_source": "llama31-8b-public-singleton.json",
+      "source_sha256": "da605455980aa311f8f601923a59e19bab0a6102197b02a5d7e85fdcd541737f",
+      "preflight_five_le32_geometry_words_sha256": "b9d5b21f80b7415de7b25701f01802976431741ee7bb032ef3540b3ad75017e9",
+      "order": "slot, row offset, row count, K, global weight digits; one LE32 tuple per tile in receipt order"
+    },
     "positions": 1023,
     "positions_per_group": [
       32,
@@ -95,6 +101,7 @@
     "storage_scope": "Known bytes include the trusted model registry, one authenticated embedding path per position, all projection-activation sidecars and all OBPR frames. Additional request, group lineage, transport and work buffers depend on the proposed protocol.",
     "one_digit_everywhere": {
       "all_group_prefix_bytes": 39561137664,
+      "minimum_64gib_parts_for_receipts_if_uniform_leaf_thresholds_hold": 2,
       "known_public_components_floor_bytes": 42317911217,
       "known_component_floor_bytes_if_uniform_leaf_thresholds_hold": 109551621297,
       "all_draw_receipt_upper_bytes": 130000361472,
@@ -113,6 +120,7 @@
     },
     "unrestricted_38_digits": {
       "all_group_prefix_bytes": 267350272512,
+      "minimum_64gib_parts_for_receipts_if_uniform_leaf_thresholds_hold": 5,
       "known_public_components_floor_bytes": 270107046065,
       "known_component_floor_bytes_if_uniform_leaf_thresholds_hold": 337340756145,
       "all_draw_receipt_upper_bytes": 357789496320,
@@ -164,6 +172,7 @@
     },
     "upper_with_every_role_uniformly_admitted": {
       "all_group_prefix_bytes": 177193010688,
+      "minimum_64gib_parts_for_receipts_if_uniform_leaf_thresholds_hold": 4,
       "known_public_components_floor_bytes": 179949784241,
       "known_component_floor_bytes_if_uniform_leaf_thresholds_hold": 247183494321,
       "all_draw_receipt_upper_bytes": 267632234496,
@@ -192,6 +201,17 @@
       "parts_note": "The 10,752 OBPR frames alone exceed 10,000 parts if exposed individually. Bounded aggregate parts can hold multiple individually capped 32 MiB frames.",
       "hosted_h200_minimum_free_disk_bytes": 536870912000,
       "observed_h200_free_disk_bytes": null,
+      "accessible_lucid_node_inventory": {
+        "observed_utc": "2026-12-04T17:44:59Z",
+        "artifact": "epic189-capacity/slurm-20261204-1744Z.txt",
+        "sha256": "32e1a0d3b0f10af5c249c2fb34bba7b211ebf2b484d45bbdec2e2b18d71771ff",
+        "gpu_totals_after_deduplicating_nodes": {
+          "H100_SXM": 8,
+          "H100_NVL": 2,
+          "RTX_PRO_6000": 3
+        },
+        "advertised_H200_on_these_nodes": 0
+      },
       "lucid_h100_issuer_free_bytes_at_8850": 285012516864,
       "lucid_cpu_receiver_free_bytes_at_8852": 489772666880,
       "capacity_basis": "The 500 GiB hosted H200 provisioning minimum covers the entire work directory. The Lucid H100 and CPU measurements were snapshots on separate hosts, with four checkpoint shards and 336 original salt files already present on the H100 node."
@@ -233,6 +253,7 @@
         "7": 53
       },
       "all_group_prefix_bytes": 55997898240,
+      "minimum_64gib_parts_for_receipts_if_uniform_leaf_thresholds_hold": 2,
       "known_public_components_floor_bytes": 58754671793,
       "known_component_floor_bytes_if_uniform_leaf_thresholds_hold": 125988381873,
       "all_draw_receipt_upper_bytes": 146437122048,
@@ -248,6 +269,378 @@
       "total_all_draw_bounds_over_cap": 0,
       "groups_failing_uniform_size_preflight": [],
       "passes_uniform_size_preflight": true
+    },
+    "frozen_fifteen_requests": {
+      "requests": [
+        {
+          "slot": 1,
+          "request_index": 0,
+          "widths_sha512": "92a6f64feef2ef29c7f44ef1d7987717cb5451b4bc9ca131551c41ed74e13cf85ac051380fc6cadcbdc3d07b83715928adf55a5508c36b826c235e0f812e0ca2",
+          "all_group_prefix_bytes": 55997898240,
+          "minimum_64gib_parts_for_receipts_if_uniform_leaf_thresholds_hold": 2,
+          "known_public_components_floor_bytes": 58754671793,
+          "known_component_floor_bytes_if_uniform_leaf_thresholds_hold": 125988381873,
+          "all_draw_receipt_upper_bytes": 146437122048,
+          "known_public_components_upper_bytes": 149003281585,
+          "largest_prefix_bytes": 10879056,
+          "largest_all_draw_frame": {
+            "group": 4,
+            "max_all_draw_frame_bytes": 20899585,
+            "max_slot": 12,
+            "max_offset": 0
+          },
+          "total_prefixes_over_cap": 0,
+          "total_all_draw_bounds_over_cap": 0,
+          "groups_failing_uniform_size_preflight": [],
+          "passes_uniform_size_preflight": true
+        },
+        {
+          "slot": 1,
+          "request_index": 1,
+          "widths_sha512": "4243c0b1172c9b5072a126779a6b433228befb9bb9d21c2e53073960db2346d931bed7e4f704be47f3157c888d716cd89425ad6af51a90ce04d1437ed19f3583",
+          "all_group_prefix_bytes": 56031365632,
+          "minimum_64gib_parts_for_receipts_if_uniform_leaf_thresholds_hold": 2,
+          "known_public_components_floor_bytes": 58788139185,
+          "known_component_floor_bytes_if_uniform_leaf_thresholds_hold": 126021849265,
+          "all_draw_receipt_upper_bytes": 146470589440,
+          "known_public_components_upper_bytes": 149036748977,
+          "largest_prefix_bytes": 10879056,
+          "largest_all_draw_frame": {
+            "group": 18,
+            "max_all_draw_frame_bytes": 20899585,
+            "max_slot": 12,
+            "max_offset": 0
+          },
+          "total_prefixes_over_cap": 0,
+          "total_all_draw_bounds_over_cap": 0,
+          "groups_failing_uniform_size_preflight": [],
+          "passes_uniform_size_preflight": true
+        },
+        {
+          "slot": 1,
+          "request_index": 2,
+          "widths_sha512": "63277761dc87a083f939270795d1ae929ce23276653e4a040f5290646e30c81eb32d289b4145ae613e7d1d44f470b864fd03667f3ebc75019a418dcc8083e46f",
+          "all_group_prefix_bytes": 56272636416,
+          "minimum_64gib_parts_for_receipts_if_uniform_leaf_thresholds_hold": 2,
+          "known_public_components_floor_bytes": 59029409969,
+          "known_component_floor_bytes_if_uniform_leaf_thresholds_hold": 126263120049,
+          "all_draw_receipt_upper_bytes": 146711860224,
+          "known_public_components_upper_bytes": 149278019761,
+          "largest_prefix_bytes": 10846288,
+          "largest_all_draw_frame": {
+            "group": 17,
+            "max_all_draw_frame_bytes": 20866817,
+            "max_slot": 12,
+            "max_offset": 0
+          },
+          "total_prefixes_over_cap": 0,
+          "total_all_draw_bounds_over_cap": 0,
+          "groups_failing_uniform_size_preflight": [],
+          "passes_uniform_size_preflight": true
+        },
+        {
+          "slot": 1,
+          "request_index": 3,
+          "widths_sha512": "0cc6a6dedaa79cd73268e8f60e9ca81951801ea48b5139f0b12cc620dbd22c1044048c86ab9db6488ec7fc77a761f6ae6d5d61e66418f54b19e8bb36b8b8fb94",
+          "all_group_prefix_bytes": 56240934400,
+          "minimum_64gib_parts_for_receipts_if_uniform_leaf_thresholds_hold": 2,
+          "known_public_components_floor_bytes": 58997707953,
+          "known_component_floor_bytes_if_uniform_leaf_thresholds_hold": 126231418033,
+          "all_draw_receipt_upper_bytes": 146680158208,
+          "known_public_components_upper_bytes": 149246317745,
+          "largest_prefix_bytes": 10879056,
+          "largest_all_draw_frame": {
+            "group": 10,
+            "max_all_draw_frame_bytes": 20899585,
+            "max_slot": 12,
+            "max_offset": 0
+          },
+          "total_prefixes_over_cap": 0,
+          "total_all_draw_bounds_over_cap": 0,
+          "groups_failing_uniform_size_preflight": [],
+          "passes_uniform_size_preflight": true
+        },
+        {
+          "slot": 1,
+          "request_index": 4,
+          "widths_sha512": "6e89b2a47ce61321724a42f85ce01905f64d85ce40005c5d02f0786b0220d43b6970a7084e6175cc6278d1d78a5a3603476cb1f8465f199abbe152c5a97548c2",
+          "all_group_prefix_bytes": 55693968896,
+          "minimum_64gib_parts_for_receipts_if_uniform_leaf_thresholds_hold": 2,
+          "known_public_components_floor_bytes": 58450742449,
+          "known_component_floor_bytes_if_uniform_leaf_thresholds_hold": 125684452529,
+          "all_draw_receipt_upper_bytes": 146133192704,
+          "known_public_components_upper_bytes": 148699352241,
+          "largest_prefix_bytes": 10879056,
+          "largest_all_draw_frame": {
+            "group": 18,
+            "max_all_draw_frame_bytes": 20899585,
+            "max_slot": 12,
+            "max_offset": 0
+          },
+          "total_prefixes_over_cap": 0,
+          "total_all_draw_bounds_over_cap": 0,
+          "groups_failing_uniform_size_preflight": [],
+          "passes_uniform_size_preflight": true
+        },
+        {
+          "slot": 2,
+          "request_index": 0,
+          "widths_sha512": "9aa6a8f70ebb3eed95a87e01e6522f16e53e74808a6b485c0e29d90c73373562fed0a93807382fcc71d552c6d6b610fe3ccf19e6ffec4517ce88846cea27df1e",
+          "all_group_prefix_bytes": 55690099200,
+          "minimum_64gib_parts_for_receipts_if_uniform_leaf_thresholds_hold": 2,
+          "known_public_components_floor_bytes": 58446872753,
+          "known_component_floor_bytes_if_uniform_leaf_thresholds_hold": 125680582833,
+          "all_draw_receipt_upper_bytes": 146129323008,
+          "known_public_components_upper_bytes": 148695482545,
+          "largest_prefix_bytes": 10879056,
+          "largest_all_draw_frame": {
+            "group": 3,
+            "max_all_draw_frame_bytes": 20899585,
+            "max_slot": 12,
+            "max_offset": 0
+          },
+          "total_prefixes_over_cap": 0,
+          "total_all_draw_bounds_over_cap": 0,
+          "groups_failing_uniform_size_preflight": [],
+          "passes_uniform_size_preflight": true
+        },
+        {
+          "slot": 2,
+          "request_index": 1,
+          "widths_sha512": "95e32c2e4de109ea6253a3ee840dc761bfd0075cf06556da8ee20b59df1cc02ce35ca9524455447f4cd467636ade3e709a3a2a83f9d6a8fe416c70b89de7e217",
+          "all_group_prefix_bytes": 56069609984,
+          "minimum_64gib_parts_for_receipts_if_uniform_leaf_thresholds_hold": 2,
+          "known_public_components_floor_bytes": 58826383537,
+          "known_component_floor_bytes_if_uniform_leaf_thresholds_hold": 126060093617,
+          "all_draw_receipt_upper_bytes": 146508833792,
+          "known_public_components_upper_bytes": 149074993329,
+          "largest_prefix_bytes": 10879056,
+          "largest_all_draw_frame": {
+            "group": 0,
+            "max_all_draw_frame_bytes": 20899585,
+            "max_slot": 193,
+            "max_offset": 0
+          },
+          "total_prefixes_over_cap": 0,
+          "total_all_draw_bounds_over_cap": 0,
+          "groups_failing_uniform_size_preflight": [],
+          "passes_uniform_size_preflight": true
+        },
+        {
+          "slot": 2,
+          "request_index": 2,
+          "widths_sha512": "74be203409052978f239a3d55634bca623aa682aa16a921bbc3317e280d13de3e515b77589030783dd2267ccad1f1bc374b8b4c995a0f74d5b0ee68001639eb4",
+          "all_group_prefix_bytes": 55783760384,
+          "minimum_64gib_parts_for_receipts_if_uniform_leaf_thresholds_hold": 2,
+          "known_public_components_floor_bytes": 58540533937,
+          "known_component_floor_bytes_if_uniform_leaf_thresholds_hold": 125774244017,
+          "all_draw_receipt_upper_bytes": 146222984192,
+          "known_public_components_upper_bytes": 148789143729,
+          "largest_prefix_bytes": 10846288,
+          "largest_all_draw_frame": {
+            "group": 8,
+            "max_all_draw_frame_bytes": 20866817,
+            "max_slot": 12,
+            "max_offset": 0
+          },
+          "total_prefixes_over_cap": 0,
+          "total_all_draw_bounds_over_cap": 0,
+          "groups_failing_uniform_size_preflight": [],
+          "passes_uniform_size_preflight": true
+        },
+        {
+          "slot": 2,
+          "request_index": 3,
+          "widths_sha512": "b34cf714a251c4cc15de022674cb3a0a1002fd0eb6cb5ff0d8bb03b8d912d4c5606ee88ac6e8c361fc7f1776a64ea407347f1ac3318773ea66dc8f6af2620665",
+          "all_group_prefix_bytes": 56355031552,
+          "minimum_64gib_parts_for_receipts_if_uniform_leaf_thresholds_hold": 2,
+          "known_public_components_floor_bytes": 59111805105,
+          "known_component_floor_bytes_if_uniform_leaf_thresholds_hold": 126345515185,
+          "all_draw_receipt_upper_bytes": 146794255360,
+          "known_public_components_upper_bytes": 149360414897,
+          "largest_prefix_bytes": 10911824,
+          "largest_all_draw_frame": {
+            "group": 2,
+            "max_all_draw_frame_bytes": 20932353,
+            "max_slot": 173,
+            "max_offset": 0
+          },
+          "total_prefixes_over_cap": 0,
+          "total_all_draw_bounds_over_cap": 0,
+          "groups_failing_uniform_size_preflight": [],
+          "passes_uniform_size_preflight": true
+        },
+        {
+          "slot": 2,
+          "request_index": 4,
+          "widths_sha512": "99a3af14528b8911540db0a878d713c2ad37bef3fb67256d05dd5ab6ba778b7b524070d0b817efd4e7c3fd2f96f167d32a6167a79d2fb8d9581191fa8b8939c6",
+          "all_group_prefix_bytes": 55641530880,
+          "minimum_64gib_parts_for_receipts_if_uniform_leaf_thresholds_hold": 2,
+          "known_public_components_floor_bytes": 58398304433,
+          "known_component_floor_bytes_if_uniform_leaf_thresholds_hold": 125632014513,
+          "all_draw_receipt_upper_bytes": 146080754688,
+          "known_public_components_upper_bytes": 148646914225,
+          "largest_prefix_bytes": 10879056,
+          "largest_all_draw_frame": {
+            "group": 6,
+            "max_all_draw_frame_bytes": 20899585,
+            "max_slot": 12,
+            "max_offset": 0
+          },
+          "total_prefixes_over_cap": 0,
+          "total_all_draw_bounds_over_cap": 0,
+          "groups_failing_uniform_size_preflight": [],
+          "passes_uniform_size_preflight": true
+        },
+        {
+          "slot": 3,
+          "request_index": 0,
+          "widths_sha512": "02f311638481865e9c566915ef62536a32cdfaaa11049e8b8310efe0fd8ebd2538ac24ab01d8fa63ff90158aab20cc38956ff2acf15e33e42f1dbf39056c69d1",
+          "all_group_prefix_bytes": 55822040576,
+          "minimum_64gib_parts_for_receipts_if_uniform_leaf_thresholds_hold": 2,
+          "known_public_components_floor_bytes": 58578814129,
+          "known_component_floor_bytes_if_uniform_leaf_thresholds_hold": 125812524209,
+          "all_draw_receipt_upper_bytes": 146261264384,
+          "known_public_components_upper_bytes": 148827423921,
+          "largest_prefix_bytes": 10911824,
+          "largest_all_draw_frame": {
+            "group": 6,
+            "max_all_draw_frame_bytes": 20932353,
+            "max_slot": 12,
+            "max_offset": 0
+          },
+          "total_prefixes_over_cap": 0,
+          "total_all_draw_bounds_over_cap": 0,
+          "groups_failing_uniform_size_preflight": [],
+          "passes_uniform_size_preflight": true
+        },
+        {
+          "slot": 3,
+          "request_index": 1,
+          "widths_sha512": "14360864afb6b66e6e7d6601ec35210e437620c1436e980e8f6a61f075c8670046e5fd080f847d3cf3e67622815aecd0eed7b4b1ca7a71068545d66417ab5199",
+          "all_group_prefix_bytes": 56215664128,
+          "minimum_64gib_parts_for_receipts_if_uniform_leaf_thresholds_hold": 2,
+          "known_public_components_floor_bytes": 58972437681,
+          "known_component_floor_bytes_if_uniform_leaf_thresholds_hold": 126206147761,
+          "all_draw_receipt_upper_bytes": 146654887936,
+          "known_public_components_upper_bytes": 149221047473,
+          "largest_prefix_bytes": 10747984,
+          "largest_all_draw_frame": {
+            "group": 7,
+            "max_all_draw_frame_bytes": 20768513,
+            "max_slot": 12,
+            "max_offset": 0
+          },
+          "total_prefixes_over_cap": 0,
+          "total_all_draw_bounds_over_cap": 0,
+          "groups_failing_uniform_size_preflight": [],
+          "passes_uniform_size_preflight": true
+        },
+        {
+          "slot": 3,
+          "request_index": 2,
+          "widths_sha512": "c200b856b663554ada5455d9789fc5263cdbc25184c2ee55551e773d1c45bbd8e2049b9658a9b16b609c49ab7f333bea2f018eaa90961204f97ea2d624f1555b",
+          "all_group_prefix_bytes": 56182970880,
+          "minimum_64gib_parts_for_receipts_if_uniform_leaf_thresholds_hold": 2,
+          "known_public_components_floor_bytes": 58939744433,
+          "known_component_floor_bytes_if_uniform_leaf_thresholds_hold": 126173454513,
+          "all_draw_receipt_upper_bytes": 146622194688,
+          "known_public_components_upper_bytes": 149188354225,
+          "largest_prefix_bytes": 10944592,
+          "largest_all_draw_frame": {
+            "group": 2,
+            "max_all_draw_frame_bytes": 20965121,
+            "max_slot": 12,
+            "max_offset": 0
+          },
+          "total_prefixes_over_cap": 0,
+          "total_all_draw_bounds_over_cap": 0,
+          "groups_failing_uniform_size_preflight": [],
+          "passes_uniform_size_preflight": true
+        },
+        {
+          "slot": 3,
+          "request_index": 3,
+          "widths_sha512": "8024be2d6cd82ae868037593493f28d690da7b6c183c2b9ee8bdf1ea775d3a887bbb73b701199f09881f2f645414ad6abfcead8635b03cbe72d5460194df32ec",
+          "all_group_prefix_bytes": 55954564608,
+          "minimum_64gib_parts_for_receipts_if_uniform_leaf_thresholds_hold": 2,
+          "known_public_components_floor_bytes": 58711338161,
+          "known_component_floor_bytes_if_uniform_leaf_thresholds_hold": 125945048241,
+          "all_draw_receipt_upper_bytes": 146393788416,
+          "known_public_components_upper_bytes": 148959947953,
+          "largest_prefix_bytes": 10911824,
+          "largest_all_draw_frame": {
+            "group": 10,
+            "max_all_draw_frame_bytes": 20932353,
+            "max_slot": 12,
+            "max_offset": 0
+          },
+          "total_prefixes_over_cap": 0,
+          "total_all_draw_bounds_over_cap": 0,
+          "groups_failing_uniform_size_preflight": [],
+          "passes_uniform_size_preflight": true
+        },
+        {
+          "slot": 3,
+          "request_index": 4,
+          "widths_sha512": "177ce1e8c43acd80e8da7ba8a4314af2172109deff151ce3e57ecf90694bbc96bb90ae50753539dc40dda997073f7294393ff88e243edb2a2ab2d732be5cd993",
+          "all_group_prefix_bytes": 55852838400,
+          "minimum_64gib_parts_for_receipts_if_uniform_leaf_thresholds_hold": 2,
+          "known_public_components_floor_bytes": 58609611953,
+          "known_component_floor_bytes_if_uniform_leaf_thresholds_hold": 125843322033,
+          "all_draw_receipt_upper_bytes": 146292062208,
+          "known_public_components_upper_bytes": 148858221745,
+          "largest_prefix_bytes": 10911824,
+          "largest_all_draw_frame": {
+            "group": 1,
+            "max_all_draw_frame_bytes": 20932353,
+            "max_slot": 12,
+            "max_offset": 0
+          },
+          "total_prefixes_over_cap": 0,
+          "total_all_draw_bounds_over_cap": 0,
+          "groups_failing_uniform_size_preflight": [],
+          "passes_uniform_size_preflight": true
+        }
+      ],
+      "sessions_in_slot_order": [
+        {
+          "known_floor_bytes": 294018392737,
+          "known_floor_bytes_if_uniform_leaf_thresholds_hold": 630186943137,
+          "known_all_draw_upper_bytes": 745261441697,
+          "nonshareable_all_draw_receipt_upper_bytes": 732432922624,
+          "max_all_draw_frame_bytes": 20899585,
+          "all_draw_bounds_over_cap": 0
+        },
+        {
+          "known_floor_bytes": 293321621153,
+          "known_floor_bytes_if_uniform_leaf_thresholds_hold": 629490171553,
+          "known_all_draw_upper_bytes": 744564670113,
+          "nonshareable_all_draw_receipt_upper_bytes": 731736151040,
+          "max_all_draw_frame_bytes": 20932353,
+          "all_draw_bounds_over_cap": 0
+        },
+        {
+          "known_floor_bytes": 293809667745,
+          "known_floor_bytes_if_uniform_leaf_thresholds_hold": 629978218145,
+          "known_all_draw_upper_bytes": 745052716705,
+          "nonshareable_all_draw_receipt_upper_bytes": 732224197632,
+          "max_all_draw_frame_bytes": 20965121,
+          "all_draw_bounds_over_cap": 0
+        }
+      ],
+      "projected_individually_authenticated_frames": 161280,
+      "exact_numerical_prefix_bytes_across_fifteen_replies": 839804914176,
+      "all_frame_bytes_at_most": 20965121,
+      "largest_session_known_bytes_upper": 745261441697,
+      "all_counted_frames_admissible_for_every_draw": true,
+      "projection_only_conditional_interactive_bits_at_least": {
+        "one_five_reply_session": 378,
+        "all_three_sessions": 377
+      },
+      "disk_scope": "A session retains five separately request-bound proof releases and one verifier registry. Sessions may run sequentially. If all 15 releases are retained together, share the registry once across them. Further request, KV handoff and bounded transport envelope bytes remain outside the modeled public components.",
+      "all_fifteen_retained_known_upper_bytes_one_registry": 2234877689209,
+      "numerical_corpus_sha256": "4687ccb89cdb786a9bf3b76acce9edf3cb0687c9d16d35c903be8798c3a18994"
     }
   }
 }

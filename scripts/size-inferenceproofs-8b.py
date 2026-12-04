@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Reproduce the v1.0 H200 serving cost and a lower bound for Oboro's current wire format."""
 import argparse
+import gzip
 import hashlib
+import io
 import json
 from pathlib import Path
 
@@ -27,6 +29,33 @@ def pinned(path, digest):
     if hashlib.sha256(data).hexdigest() != digest:
         raise ValueError(f"{path}: SHA-256 differs from the frozen input")
     return data
+
+
+def corpus_widths(path, digest):
+    """Consume only the width files authenticated by the frozen numerical audit."""
+    catalog = json.loads(pinned(path, digest))
+    if (catalog["kind"] != "llama31_8b_frozen_15_numerical_replies"
+            or catalog["harness_revision"] != "89fc6bc9e7c869f08e277cbd8cb3d6080568010d"
+            or catalog["ordered_prompts_sha256"] != "8641efd822be1643a7ea9bccaacc58d2eaa426fb8e22171f0c931ecdd620f61a"
+            or len(catalog["requests"]) != 15):
+        raise ValueError("unexpected frozen numerical corpus")
+    grid = catalog["public_inputs"]["grid"]
+    if grid["file"] != "llama31-8b-public-512-grid-widths.u8.gz" or grid["shape"] != [15, 1023, 225]:
+        raise ValueError("unexpected frozen signed-digit width file")
+    compressed = pinned(path.with_name(grid["file"]), grid["gzip"]["sha256"])
+    rows = []
+    with gzip.GzipFile(fileobj=io.BytesIO(compressed), mode="rb") as stream:
+        for i, record in enumerate(catalog["requests"]):
+            if (record["index"], record["slot"], record["request_index"]) != (i, 1 + i // 5, i % 5):
+                raise ValueError("wrong numerical width-file order")
+            raw = stream.read(1023 * 225)
+            if (len(raw) != 1023 * 225 or hashlib.sha512(raw).hexdigest() != record["widths_sha512"]
+                    or len(bytes.fromhex(record["cpu_audit_sha256"])) != 32):
+                raise ValueError("wrong numerical widths or missing independent audit pin")
+            rows.append(({k: record[k] for k in ("slot", "request_index", "widths_sha512")}, raw))
+        if stream.read(1):
+            raise ValueError("unexpected trailing width bytes")
+    return rows
 
 
 def serving_seconds(board, run):
@@ -72,12 +101,12 @@ def frame_floors(bounds, positions):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("harness", type=Path, help="frozen InferenceProofs checkout")
+    parser.add_argument("--groups", action="store_true", help="size the 32-group layout from registered roles")
     parser.add_argument("--group-layout", type=Path, help="#196 records/T32/size-preflight.jsonl")
     parser.add_argument("--slot1-widths", type=Path, help="1023 by 225 canonical BF16 grid width bytes")
+    parser.add_argument("--corpus", type=Path, help="checked numerical report adjacent to its compressed width array")
     args = parser.parse_args()
     root = args.harness
-    if args.slot1_widths and not args.group_layout:
-        parser.error("slot widths require the registered tile layout")
     inputs = {name: pinned(root / name, digest) for name, digest in PINS.items()}
     board = json.loads(inputs[BOARD])
     elapsed_ns, cost = serving_seconds(board, json.loads(inputs[SERVING_RUN]))
@@ -96,13 +125,22 @@ def main():
         },
         "oboro_h200_gpu_s_per_complete_further_reply": None,
     }
-    if args.group_layout:
+    if args.groups or args.group_layout or args.slot1_widths or args.corpus:
         short = json.loads(pinned(ROOT / "docs/measurements/llama31-8b-public-continuation.json",
             "4a0422a006233710fd963e5590fec48b3543da2f903787c8bdbbcb64c2c729cd"))
         # Slurm 8903: slot 1, prompt 0. Check the published numerical record
         # before labeling the derived bytes as observed workload widths.
         widths = pinned(args.slot1_widths, "2319100105d13eb84a91a2ff0f2dfb36129a7f90481ae051553c2e5b366eb540") if args.slot1_widths else None
-        result["prospective_32_groups"] = size_groups(bounds, args.group_layout.read_bytes(), short, widths)
+        corpus_pin = "4687ccb89cdb786a9bf3b76acce9edf3cb0687c9d16d35c903be8798c3a18994"
+        corpus = corpus_widths(args.corpus, corpus_pin) if args.corpus else None
+        if corpus is not None:
+            widths = corpus[0][1]
+        projections = json.loads(pinned(ROOT / "docs/measurements/llama31-8b-public-singleton.json",
+            "da605455980aa311f8f601923a59e19bab0a6102197b02a5d7e85fdcd541737f"))["projections"]
+        layout = args.group_layout.read_bytes() if args.group_layout else None
+        result["prospective_32_groups"] = size_groups(bounds, layout, short, widths, corpus, projections)
+        if corpus is not None:
+            result["prospective_32_groups"]["frozen_fifteen_requests"]["numerical_corpus_sha256"] = corpus_pin
     print(json.dumps(result, indent=2))
 
 

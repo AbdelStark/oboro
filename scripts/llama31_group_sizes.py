@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import struct
 from functools import cache
 from itertools import accumulate
 from math import comb
@@ -104,6 +105,9 @@ def envelope(tiles, widths_by_group, body_min, statistical_floor, body_max, exte
     prefix = sum(g["prefix_bytes"] for g in groups)
     return {
         "all_group_prefix_bytes": prefix,
+        "minimum_64gib_parts_for_receipts_if_uniform_leaf_thresholds_hold": (
+            (prefix + statistical_floor - 1) // (64 << 30) + 1
+        ),
         "known_public_components_floor_bytes": prefix + body_min + external,
         "known_component_floor_bytes_if_uniform_leaf_thresholds_hold": prefix
         + statistical_floor
@@ -131,20 +135,87 @@ def envelope(tiles, widths_by_group, body_min, statistical_floor, body_max, exte
     }
 
 
-def size_groups(bounds, layout_bytes, short, widths=None):
+def digit_sums(widths):
     if (
-        hashlib.sha256(layout_bytes).hexdigest()
-        != short["cohorts"]["32"]["package"]["preflight_sha256"]
+        len(widths) != sum(GROUPS) * ROLES
+        or min(widths) < 1
+        or max(widths) > MAX_DIGITS
     ):
-        raise ValueError("layout differs from the measured 336-tile registry")
+        raise ValueError("invalid row-major numerical projection widths")
+    return [
+        [
+            sum(widths[start * ROLES + slot : (start + n) * ROLES : ROLES])
+            for slot in range(ROLES)
+        ]
+        for n, start in zip(GROUPS, accumulate(GROUPS, initial=0))
+    ]
+
+
+def retained_session(requests, registry_bytes):
+    """Keep five released proofs simultaneously and one verifier-owned registry."""
+    if len(requests) != 5:
+        raise ValueError("incomplete five-request session")
+
+    def share_registry(field):
+        return sum(r[field] - registry_bytes for r in requests) + registry_bytes
+
+    return {
+        "known_floor_bytes": share_registry("known_public_components_floor_bytes"),
+        "known_floor_bytes_if_uniform_leaf_thresholds_hold": share_registry(
+            "known_component_floor_bytes_if_uniform_leaf_thresholds_hold"
+        ),
+        "known_all_draw_upper_bytes": share_registry(
+            "known_public_components_upper_bytes"
+        ),
+        "nonshareable_all_draw_receipt_upper_bytes": sum(
+            r["all_draw_receipt_upper_bytes"] for r in requests
+        ),
+        "max_all_draw_frame_bytes": max(
+            r["largest_all_draw_frame"]["max_all_draw_frame_bytes"] for r in requests
+        ),
+        "all_draw_bounds_over_cap": sum(
+            r["total_all_draw_bounds_over_cap"] for r in requests
+        ),
+    }
+
+
+def registered_tiles(projections, layout_bytes, preflight_pin):
+    rows = []
+    if projections is not None:
+        for slot, p in enumerate(projections):
+            output, k, d = (p[key] for key in ("rows", "k", "weight_digits"))
+            tile_rows = 1 << (28 - (k - 1).bit_length() - (d - 1).bit_length())
+            rows.extend(
+                (slot, off, min(tile_rows, output - off), k, d)
+                for off in range(0, output, tile_rows)
+            )
+    if layout_bytes is not None:
+        if hashlib.sha256(layout_bytes).hexdigest() != preflight_pin:
+            raise ValueError("layout differs from the measured 336-tile preflight")
+        observed = [
+            tuple(row[key] for key in ("slot", "offset", "rows", "k", "weight_digits"))
+            for row in map(json.loads, layout_bytes.splitlines())
+        ]
+        if rows and observed != rows:
+            raise ValueError(
+                "registered role geometry differs from measured #196 preflight"
+            )
+        rows = observed
+    digest = hashlib.sha256(b"".join(struct.pack("<5I", *r) for r in rows)).hexdigest()
+    if digest != "b9d5b21f80b7415de7b25701f01802976431741ee7bb032ef3540b3ad75017e9":
+        raise ValueError("changed slot, tile offset, shape or registered digit width")
+    return rows, digest
+
+
+def size_groups(
+    bounds, layout_bytes, short, widths=None, corpus=None, projections=None
+):
+    preflight_pin = short["cohorts"]["32"]["package"]["preflight_sha256"]
+    registered, layout_pin = registered_tiles(projections, layout_bytes, preflight_pin)
     templates = {(r, k, d): b for r, k, d, b, _ in bounds["inventory"]["templates"]}
     body_floor = statistical_floor = 0
     tiles = []
-    for line in layout_bytes.splitlines():
-        row = json.loads(line)
-        s, o, r, k, d = (
-            row[key] for key in ("slot", "offset", "rows", "k", "weight_digits")
-        )
+    for s, o, r, k, d in registered:
         lower, likely, upper = recursive_extent(r, k, d)
         if upper != templates[r, k, d]:
             raise ValueError("level schedule differs from the frozen wire sizing")
@@ -195,8 +266,14 @@ def size_groups(bounds, layout_bytes, short, widths=None):
     result = {
         "evidence_class": "DerivedRoofline",
         "measured_hardware_claims_permitted": False,
-        "scope": "Conditional on a new authenticated cross-group causal graph with the same OBPR v2 framing, matrix tile layout, whole vocabulary at each position and existing per-role activation sidecars. Group size preflight is required before Fiat–Shamir draws. Current generation admits only fixed BOS/Hello starting from empty history.",
-        "layout_preflight_sha256": hashlib.sha256(layout_bytes).hexdigest(),
+        "scope": "Conditional on a new authenticated cross-group causal graph with the same OBPR v2 framing, matrix tile layout, whole vocabulary at each position and existing per-role activation sidecars. The grouped verifier would need authenticated KV, absolute-position RoPE through position 1022 and exact causal softmax over up to 1023 terms. Group size preflight precedes Fiat–Shamir draws. Current generation admits only fixed BOS/Hello starting from empty history.",
+        "layout_preflight_sha256": preflight_pin,
+        "registered_tile_geometry": {
+            "role_source": "llama31-8b-public-singleton.json",
+            "source_sha256": "da605455980aa311f8f601923a59e19bab0a6102197b02a5d7e85fdcd541737f",
+            "preflight_five_le32_geometry_words_sha256": layout_pin,
+            "order": "slot, row offset, row count, K, global weight digits; one LE32 tuple per tile in receipt order",
+        },
         "positions": positions,
         "positions_per_group": list(GROUPS),
         "frame_limit_bytes": CAP,
@@ -246,6 +323,17 @@ def size_groups(bounds, layout_bytes, short, widths=None):
             "parts_note": "The 10,752 OBPR frames alone exceed 10,000 parts if exposed individually. Bounded aggregate parts can hold multiple individually capped 32 MiB frames.",
             "hosted_h200_minimum_free_disk_bytes": 500 << 30,
             "observed_h200_free_disk_bytes": None,
+            "accessible_lucid_node_inventory": {
+                "observed_utc": "2026-12-04T17:44:59Z",
+                "artifact": "epic189-capacity/slurm-20261204-1744Z.txt",
+                "sha256": "32e1a0d3b0f10af5c249c2fb34bba7b211ebf2b484d45bbdec2e2b18d71771ff",
+                "gpu_totals_after_deduplicating_nodes": {
+                    "H100_SXM": 8,
+                    "H100_NVL": 2,
+                    "RTX_PRO_6000": 3,
+                },
+                "advertised_H200_on_these_nodes": 0,
+            },
             "lucid_h100_issuer_free_bytes_at_8850": bounds["disk"][
                 "measured_alternate_staging"
             ]["issuer"]["available_bytes"],
@@ -271,20 +359,6 @@ def size_groups(bounds, layout_bytes, short, widths=None):
         },
     }
     if widths is not None:
-        if (
-            len(widths) != positions * ROLES
-            or min(widths) < 1
-            or max(widths) > MAX_DIGITS
-        ):
-            raise ValueError("invalid row-major slot-1 prompt-0 BF16 digit widths")
-        starts = accumulate(GROUPS, initial=0)
-        sums = [
-            [
-                sum(widths[(start * ROLES + s) : ((start + n) * ROLES) : ROLES])
-                for s in range(ROLES)
-            ]
-            for n, start in zip(GROUPS, starts)
-        ]
         result["slot1_prompt0"] = {
             "scope": "Observed widths from this one serving request. Prefix sizes follow exactly from these widths. Recursive sizes are bounds for every query draw. Every other request needs its own preflight.",
             "numerical_widths_slurm_job": 8903,
@@ -300,6 +374,39 @@ def size_groups(bounds, layout_bytes, short, widths=None):
             "widths_sha512": hashlib.sha512(widths).hexdigest(),
             "width_layout": "1023 positions × 225 registered projection slots, one canonical grid width per byte",
             "observed_digit_counts": {d: widths.count(d) for d in sorted(set(widths))},
-            **scenario(sums),
+            **scenario(digit_sums(widths)),
+        }
+    if corpus is not None:
+        if [(row["slot"], row["request_index"]) for row, _ in corpus] != [
+            (s, i) for s in range(1, 4) for i in range(5)
+        ]:
+            raise ValueError("expected three ordered sessions of five requests")
+        requests = [
+            {**row, **scenario(digit_sums(raw_widths))} for row, raw_widths in corpus
+        ]
+        sessions = [retained_session(requests[i : i + 5], reg) for i in range(0, 15, 5)]
+        result["frozen_fifteen_requests"] = {
+            "requests": requests,
+            "sessions_in_slot_order": sessions,
+            "projected_individually_authenticated_frames": 15 * groups * len(tiles),
+            "exact_numerical_prefix_bytes_across_fifteen_replies": sum(
+                request["all_group_prefix_bytes"] for request in requests
+            ),
+            "all_frame_bytes_at_most": max(s["max_all_draw_frame_bytes"] for s in sessions),
+            "largest_session_known_bytes_upper": max(
+                s["known_all_draw_upper_bytes"] for s in sessions
+            ),
+            "all_counted_frames_admissible_for_every_draw": all(
+                s["all_draw_bounds_over_cap"] == 0 for s in sessions
+            ),
+            "projection_only_conditional_interactive_bits_at_least": {
+                "one_five_reply_session": 378,
+                "all_three_sessions": 377,
+            },
+            "disk_scope": "A session retains five separately request-bound proof releases and one verifier registry. Sessions may run sequentially. If all 15 releases are retained together, share the registry once across them. Further request, KV handoff and bounded transport envelope bytes remain outside the modeled public components.",
+            "all_fifteen_retained_known_upper_bytes_one_registry": sum(
+                s["known_all_draw_upper_bytes"] for s in sessions
+            )
+            - 2 * reg,
         }
     return result
