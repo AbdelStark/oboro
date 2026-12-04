@@ -20,9 +20,11 @@ mod direct;
 #[cfg(all(target_os = "linux", feature = "cuda"))]
 pub use direct::PinnedDirectShardReader;
 mod header;
+mod llama31;
 mod shard;
 pub use codeword::{BufferedCodewordShard, CodewordBlock, CodewordBlockReader, CodewordBlockSink};
 pub use header::{TensorDtype, TensorInfo};
+pub use llama31::Llama31Bf16Checkpoint;
 pub use shard::verify_shard_range;
 
 /// Upstream SafeTensors header-size limit, in bytes.
@@ -167,7 +169,13 @@ impl SafeTensorsFile {
     /// The caller budgets its own buffers, any other opened indices, allocator
     /// bookkeeping, and the OS page cache separately.
     pub fn open(path: impl AsRef<Path>, max_host_ram_bytes: u64) -> Result<Self, ShardError> {
-        let path = path.as_ref();
+        Self::open_with_index_size(path.as_ref(), max_host_ram_bytes).map(|(file, _)| file)
+    }
+
+    fn open_with_index_size(
+        path: &Path,
+        max_host_ram_bytes: u64,
+    ) -> Result<(Self, u64), ShardError> {
         // Avoid opening a known FIFO/device. Recheck the opened handle since
         // the directory entry can change between the metadata lookup and open.
         if !fs::metadata(path)?.is_file() {
@@ -218,13 +226,16 @@ impl SafeTensorsFile {
         if chunk_limit == 0 && data_start < state.len {
             return Err(ShardError::MemoryLimit);
         }
-        Ok(Self {
-            file,
-            state,
-            data_start,
-            tensors,
-            chunk_limit,
-        })
+        Ok((
+            Self {
+                file,
+                state,
+                data_start,
+                tensors,
+                chunk_limit,
+            },
+            retained as u64,
+        ))
     }
 
     /// Tensor records sorted by name. Their half-open offsets are relative to the data region.
@@ -252,15 +263,23 @@ impl SafeTensorsFile {
     pub fn stream_tensor(
         &mut self,
         name: &str,
-        mut visit: impl FnMut(&[u8]) -> io::Result<()>,
+        visit: impl FnMut(&[u8]) -> io::Result<()>,
     ) -> Result<(), ShardError> {
         let info = self.tensor(name).ok_or(ShardError::TensorNotFound)?;
+        self.stream_range(info.start, info.end, visit)
+    }
+
+    fn stream_range(
+        &mut self,
+        start: u64,
+        end: u64,
+        mut visit: impl FnMut(&[u8]) -> io::Result<()>,
+    ) -> Result<(), ShardError> {
         // Header validation proves end <= data length, hence both absolute
         // endpoints are representable in u64, including on 32-bit hosts.
-        let start = self.data_start + info.start;
-        let mut remaining = info.end - info.start;
+        let mut remaining = end - start;
         self.state.check(&self.file)?;
-        self.file.seek(SeekFrom::Start(start))?;
+        self.file.seek(SeekFrom::Start(self.data_start + start))?;
         let size = remaining.min(self.chunk_limit as u64) as usize;
         let mut buffer = scratch_bytes(size)?;
         while remaining != 0 {

@@ -66,6 +66,9 @@ pub(crate) enum Command {
         out_json: Option<PathBuf>,
         candidate: Option<CandidatePaths>,
     },
+    InspectCheckpoint {
+        shards: Vec<PathBuf>,
+    },
     Inspect {
         path: PathBuf,
     },
@@ -101,30 +104,39 @@ const PRODUCTION_PROVE_OPTIONS: &[&str] = &[
 ];
 
 #[derive(Default)]
-struct Options(BTreeMap<&'static str, OsString>);
+struct Options {
+    flags: BTreeMap<&'static str, OsString>,
+    checkpoint_shards: Vec<PathBuf>,
+}
 
 impl Options {
     fn insert(&mut self, name: &'static str, value: OsString) -> Result<(), String> {
-        if self.0.insert(name, value).is_some() {
+        if name == "--shard" {
+            self.checkpoint_shards.push(PathBuf::from(value));
+            return Ok(());
+        }
+        if self.flags.insert(name, value).is_some() {
             return Err(format!("duplicate option {name}"));
         }
         Ok(())
     }
 
     fn has(&self, name: &str) -> bool {
-        self.0.contains_key(name)
+        self.flags.contains_key(name)
     }
 
     fn require(&self, name: &str) -> Result<&OsString, String> {
-        self.0.get(name).ok_or_else(|| format!("missing {name}"))
+        self.flags
+            .get(name)
+            .ok_or_else(|| format!("missing {name}"))
     }
 
     fn get_path(&self, name: &str) -> Option<PathBuf> {
-        self.0.get(name).map(PathBuf::from)
+        self.flags.get(name).map(PathBuf::from)
     }
 
     fn one_of(&self, name: &str, values: &[&str]) -> Result<(), String> {
-        if let Some(value) = self.0.get(name) {
+        if let Some(value) = self.flags.get(name) {
             if !values.iter().any(|allowed| value == allowed) {
                 return Err(format!("expected {name} {}", values.join("|")));
             }
@@ -133,7 +145,7 @@ impl Options {
     }
 
     fn number_in(&self, name: &str, min: u32, max: u32) -> Result<(), String> {
-        if let Some(value) = self.0.get(name) {
+        if let Some(value) = self.flags.get(name) {
             let number = value.to_str().and_then(|v| v.parse::<u32>().ok());
             if !matches!(number, Some(n) if (min..=max).contains(&n)) {
                 return Err(format!("expected {name} in {min}..={max}"));
@@ -147,6 +159,7 @@ fn options(command: &str, args: impl Iterator<Item = OsString>) -> Result<Option
     let allowed: &[&str] = match command {
         "models" | "compare-flashprove" => &[],
         "inspect" => &["--artifact"],
+        "inspect-checkpoint" => &["--shard"],
         "demo" => &[
             "--trace",
             "--out-obm",
@@ -379,7 +392,7 @@ fn bench(options: &Options) -> Result<Command, String> {
         options.require("--mode")?;
         options.one_of("--mode", &["roofline", "measured-gpu"])?;
     }
-    let blueprint = match options.0.get("--blueprint").map(OsString::as_os_str) {
+    let blueprint = match options.flags.get("--blueprint").map(OsString::as_os_str) {
         None => None,
         Some(s) if s == "8b" => Some(BenchBlueprint::Llama8b),
         Some(s) if s == "maverick" => Some(BenchBlueprint::Maverick),
@@ -387,11 +400,16 @@ fn bench(options: &Options) -> Result<Command, String> {
     };
     options.one_of("--batch", &["1", "24", "64"])?;
     options.number_in("--seq-len", 64, 1_048_576)?;
-    let number = |name| options.0.get(name).and_then(|v| v.to_str()?.parse().ok());
+    let number = |name| {
+        options
+            .flags
+            .get(name)
+            .and_then(|v| v.to_str()?.parse().ok())
+    };
     let batch = number("--batch");
     let seq_len = number("--seq-len");
     if options
-        .0
+        .flags
         .get("--mode")
         .is_some_and(|mode| mode == "roofline")
     {
@@ -442,8 +460,8 @@ pub(crate) fn parse(
                     return control(Command::Version)
                 }
                 Some(
-                    name @ ("models" | "compare-flashprove" | "inspect" | "demo" | "prove"
-                    | "verify" | "commit-model" | "bench"),
+                    name @ ("models" | "compare-flashprove" | "inspect-checkpoint" | "inspect"
+                    | "demo" | "prove" | "verify" | "commit-model" | "bench"),
                 ) => name,
                 _ => return Err("unknown subcommand or unexpected argument".into()),
             }
@@ -464,8 +482,8 @@ pub(crate) fn parse(
         return control(command);
     }
     let opts = options(name, args)?;
-    let format = match opts.0.get("--format").map(OsString::as_os_str) {
-        None if name == "bench" && opts.0.get("--mode").is_some_and(|v| v == "roofline") => {
+    let format = match opts.flags.get("--format").map(OsString::as_os_str) {
+        None if name == "bench" && opts.flags.get("--mode").is_some_and(|v| v == "roofline") => {
             OutputFormat::Json
         }
         None => OutputFormat::Text,
@@ -476,6 +494,14 @@ pub(crate) fn parse(
     let command = match name {
         "models" => Command::Models,
         "compare-flashprove" => Command::CompareFlashprove,
+        "inspect-checkpoint" => {
+            if opts.checkpoint_shards.is_empty() {
+                return Err("inspect-checkpoint requires at least one --shard FILE".into());
+            }
+            Command::InspectCheckpoint {
+                shards: opts.checkpoint_shards,
+            }
+        }
         "inspect" => Command::Inspect {
             path: opts.require("--artifact")?.into(),
         },
@@ -505,6 +531,31 @@ pub(crate) fn parse(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn checkpoint_accepts_multiple_explicit_files() {
+        let parsed = run(
+            Program::Oboro,
+            &[
+                "inspect-checkpoint",
+                "--shard",
+                "first",
+                "--format",
+                "json",
+                "--shard",
+                "second",
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            parsed.command,
+            Command::InspectCheckpoint {
+                shards: vec!["first".into(), "second".into()]
+            }
+        );
+        assert_eq!(parsed.format, OutputFormat::Json);
+        assert!(run(Program::Oboro, &["inspect-checkpoint"]).is_err());
+    }
 
     fn run(program: Program, args: &[&str]) -> Result<Invocation, String> {
         parse(program, args.iter().map(OsString::from))
