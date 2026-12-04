@@ -1,15 +1,18 @@
-//! Public causal attention for exactly two positions in Llama 3.1 8B.
+//! Public causal attention with Llama 3.1 8B rotary coefficients.
 
 use super::arithmetic::{attention, nearest, product, scaled_score, widened};
-use super::{execute, trace_row, SingletonResult, SingletonShape, SingletonSource};
+use super::{
+    block, execute, finite_row, trace_row, BlockAudit, SingletonResult, SingletonShape,
+    SingletonSource,
+};
 use oboro_core::Sha512;
-use oboro_ir::native_fp::{bf16_dot, Bf16Unary, NativeFpError};
+use oboro_ir::native_fp::{bf16_dot, normalize_bf16_exp_terms, Bf16Unary, NativeFpError};
 
 const HEAD: usize = 128;
 const HALF: usize = HEAD / 2;
-// Little-endian BF16 cos[0..64], sin[0..64]. The checked-in generator
-// scripts/generate-llama31-rope-pair.py encloses their exact real values.
-const COEFFICIENTS: &[u8; HEAD * 2] = include_bytes!("rope-position-one.bin");
+const POSITIONS: usize = 32;
+// Each position stores cos[0..64], sin[0..64] as little-endian BF16 words.
+const COEFFICIENTS: &[u8; POSITIONS * HEAD * 2] = include_bytes!("rope-positions-0-31.bin");
 
 pub(super) struct KeyValue {
     key: Vec<u16>,
@@ -18,6 +21,10 @@ pub(super) struct KeyValue {
 
 pub(super) enum Position<'a> {
     Singleton,
+    FirstBlock {
+        prior_tokens: &'a [u32],
+        history: &'a mut Vec<KeyValue>,
+    },
     Prefix(&'a mut Vec<KeyValue>),
     Second {
         token_zero: u32,
@@ -27,11 +34,24 @@ pub(super) enum Position<'a> {
 
 impl Position<'_> {
     pub(super) fn trace_domain(&self, trace: &mut Sha512) {
-        if let Self::Second { token_zero, .. } = self {
-            trace.update(b"OBORO-public-bf16-pair-block-v1");
-            trace.update(&token_zero.to_le_bytes());
-        } else {
-            trace.update(b"OBORO-public-singleton-bf16-block-v1");
+        let tokens = match self {
+            Self::Second { token_zero, .. } => std::slice::from_ref(token_zero),
+            Self::FirstBlock { prior_tokens, .. } => prior_tokens,
+            _ => &[],
+        };
+        match tokens {
+            [] => trace.update(b"OBORO-public-singleton-bf16-block-v1"),
+            [first] => {
+                trace.update(b"OBORO-public-bf16-pair-block-v1");
+                trace.update(&first.to_le_bytes());
+            }
+            prefix => {
+                trace.update(b"OBORO-public-bf16-first-block-prefix-v1");
+                trace.update(&(prefix.len() as u64).to_le_bytes());
+                for token in prefix {
+                    trace.update(&token.to_le_bytes());
+                }
+            }
         }
     }
 
@@ -47,19 +67,12 @@ impl Position<'_> {
         trace_row(trace, b"query", query);
         trace_row(trace, b"key", &key);
         trace_row(trace, b"value", &value);
-        let context = if let Self::Second { prefix, .. } = self {
-            let prior = &prefix[layer];
-            trace_row(trace, b"prior-key", &prior.key);
-            trace_row(trace, b"prior-value", &prior.value);
-            let rotated_query = rotate(query)?;
-            let rotated_key = rotate(&key)?;
-            trace_row(trace, b"rotated-query", &rotated_query);
-            trace_row(trace, b"rotated-key", &rotated_key);
-            let pair = two_key_attention(shape, &rotated_query, &rotated_key, &value, prior)?;
-            trace_row(trace, b"scaled-score", &pair.scores);
-            trace_row(trace, b"attention-probability", &pair.probabilities);
-            pair.context
-        } else {
+        let prior: &[KeyValue] = match self {
+            Self::Second { prefix, .. } => std::slice::from_ref(&prefix[layer]),
+            Self::FirstBlock { history, .. } => history,
+            _ => &[],
+        };
+        let (context, current) = if prior.is_empty() {
             let (scores, context) = attention(
                 shape.query_heads,
                 shape.kv_heads,
@@ -69,11 +82,28 @@ impl Position<'_> {
                 &value,
             )?;
             trace_row(trace, b"scaled-score", &scores);
-            if let Self::Prefix(cache) = self {
-                cache.push(KeyValue { key, value });
+            (context, KeyValue { key, value })
+        } else {
+            for earlier in prior {
+                trace_row(trace, b"prior-key", &earlier.key);
+                trace_row(trace, b"prior-value", &earlier.value);
             }
-            context
+            let rotated_query = rotate(query, prior.len())?;
+            let current = KeyValue {
+                key: rotate(&key, prior.len())?,
+                value,
+            };
+            trace_row(trace, b"rotated-query", &rotated_query);
+            trace_row(trace, b"rotated-key", &current.key);
+            let result = causal_attention(shape, &rotated_query, prior, &current)?;
+            trace_row(trace, b"scaled-score", &result.scores);
+            trace_row(trace, b"attention-probability", &result.probabilities);
+            (result.context, current)
         };
+        match self {
+            Self::Prefix(cache) | Self::FirstBlock { history: cache, .. } => cache.push(current),
+            _ => {}
+        }
         trace_row(trace, b"attention-context", &context);
         Ok(context)
     }
@@ -119,19 +149,67 @@ pub fn execute_pair<S: SingletonSource>(
     Ok([a, b])
 }
 
-fn coefficient(index: usize) -> u16 {
+/// Execute only layer zero of a 1..=32 position prefix with empty initial KV.
+/// The caller supplies and binds the residual inputs. Each position's source
+/// provides input/post-attention norms and all seven projection outputs.
+/// Results contain the outgoing residual and audit for each position in order.
+pub fn execute_first_block<S: SingletonSource>(
+    shape: &SingletonShape,
+    tokens: &[u32],
+    epsilon_bits: u32,
+    residual_inputs: &[Vec<u16>],
+    mut make_source: impl FnMut(usize) -> Result<S, S::Error>,
+) -> Result<Vec<(Vec<u16>, BlockAudit)>, S::Error> {
+    shape.validate()?;
+    if shape.head_width != HEAD
+        || !(1..=POSITIONS).contains(&tokens.len())
+        || tokens.len() != residual_inputs.len()
+        || tokens.iter().any(|&t| t as usize >= shape.vocabulary_size)
+    {
+        return Err(NativeFpError::Shape.into());
+    }
+    let eps = f32::from_bits(epsilon_bits);
+    if !eps.is_finite() || eps <= 0.0 {
+        return Err(NativeFpError::InvalidEncoding.into());
+    }
+    let mut history = Vec::with_capacity(tokens.len());
+    let mut results = Vec::with_capacity(tokens.len());
+    for (p, (&token, state)) in tokens.iter().zip(residual_inputs).enumerate() {
+        finite_row(state, shape.width)?;
+        let mut source = make_source(p)?;
+        let mut position = Position::FirstBlock {
+            prior_tokens: &tokens[..p],
+            history: &mut history,
+        };
+        let result = block(
+            shape,
+            token,
+            0,
+            epsilon_bits,
+            state,
+            &mut source,
+            &mut position,
+        )?;
+        source.completed_block(&result.1)?;
+        results.push(result);
+    }
+    Ok(results)
+}
+
+fn coefficient(position: usize, lane: usize) -> u16 {
+    let index = position * HEAD + lane;
     u16::from_le_bytes([COEFFICIENTS[2 * index], COEFFICIENTS[2 * index + 1]])
 }
 
 /// The half-split rotation applies four rounded products and two rounded
 /// sums independently per pair, matching unfused BF16 elementwise operations.
-fn rotate(words: &[u16]) -> Result<Vec<u16>, NativeFpError> {
+fn rotate(words: &[u16], position: usize) -> Result<Vec<u16>, NativeFpError> {
     let mut rotated = Vec::with_capacity(words.len());
     for head in words.chunks_exact(HEAD) {
         let mut y = [0; HEAD];
         for i in 0..HALF {
             let (a, b) = (head[i], head[i + HALF]);
-            let (cos, sin) = (coefficient(i), coefficient(i + HALF));
+            let (cos, sin) = (coefficient(position, i), coefficient(position, i + HALF));
             y[i] = nearest(widened(product(a, cos)?) + widened(product(b ^ 0x8000, sin)?))?;
             y[i + HALF] = nearest(widened(product(b, cos)?) + widened(product(a, sin)?))?;
         }
@@ -140,91 +218,66 @@ fn rotate(words: &[u16]) -> Result<Vec<u16>, NativeFpError> {
     Ok(rotated)
 }
 
-/// RNE(n/(1+e)), with 0<=e<=1 and n in {e,1}. Test the adjacent BF16
-/// midpoints against the exact rational by cross multiplication. Whenever
-/// m<=n<=2m, Sterbenz's lemma makes n-m exact; m*e has at most 17
-/// significant bits and exponent at least -267. Both are exact in binary64.
-fn probability(n: f64, e: f64) -> u16 {
-    let mut lo = 0;
-    let mut hi = 0x3f80;
-    while lo < hi {
-        let k = lo + (hi - lo) / 2;
-        let m = (widened(k) + widened(k + 1)) * 0.5;
-        let above = if n > 2.0 * m {
-            true
-        } else if n < m {
-            false
+/// Subtract the largest score (one exponential equals 1). For shifts down
+/// to -128, take the smallest admitted magnitude for the BF16-rounded shift.
+fn softmax(scores: &[u16]) -> Result<Vec<u16>, NativeFpError> {
+    let max = scores
+        .iter()
+        .map(|&w| widened(w))
+        .reduce(f64::max)
+        .ok_or(NativeFpError::Shape)?;
+    let mut terms = Vec::with_capacity(scores.len());
+    for &w in scores {
+        let shift = widened(w) - max;
+        let e = if shift == 0.0 {
+            0x3f80
+        } else if shift <= -128.0 {
+            0
         } else {
-            let d = n - m;
-            let rhs = m * e;
-            d > rhs || (d == rhs && k & 1 != 0)
+            Bf16Unary::Exp
+                .accepted_magnitudes(nearest(shift)?)?
+                .ok_or(NativeFpError::EnclosureMismatch)?
+                .0
         };
-        if above {
-            lo = k + 1;
-        } else {
-            hi = k;
-        }
+        terms.push(e);
     }
-    lo
+    normalize_bf16_exp_terms(&mut terms)?;
+    Ok(terms)
 }
 
-/// Subtract the largest score and round the shift to BF16. The maximum term
-/// contributes exp(0)=1. Use the smallest admitted magnitude for exp(shift)
-/// and round each probability independently from its exact dyadic ratio. For
-/// shifts <= -128 even the real exponential is below half the least subnormal.
-fn softmax(scores: [u16; 2]) -> Result<[u16; 2], NativeFpError> {
-    let a = widened(scores[0]);
-    let b = widened(scores[1]);
-    let shift = -(a - b).abs();
-    let e = if shift <= -128.0 {
-        0
-    } else {
-        Bf16Unary::Exp
-            .accepted_magnitudes(nearest(shift)?)?
-            .ok_or(NativeFpError::EnclosureMismatch)?
-            .0
-    };
-    let e = widened(e);
-    let (smaller, larger) = (probability(e, e), probability(1.0, e));
-    Ok(if a < b {
-        [smaller, larger]
-    } else {
-        [larger, smaller]
-    })
-}
-
-struct TwoKeyAttention {
+struct CausalAttention {
     scores: Vec<u16>,
     probabilities: Vec<u16>,
     context: Vec<u16>,
 }
 
-fn two_key_attention(
+fn causal_attention(
     shape: &SingletonShape,
     query: &[u16],
-    key: &[u16],
-    value: &[u16],
-    prior: &KeyValue,
-) -> Result<TwoKeyAttention, NativeFpError> {
-    let mut scores = Vec::with_capacity(2 * shape.query_heads);
-    let mut probabilities = Vec::with_capacity(2 * shape.query_heads);
+    prior: &[KeyValue],
+    current: &KeyValue,
+) -> Result<CausalAttention, NativeFpError> {
+    let n = prior.len() + 1;
+    let mut scores = Vec::with_capacity(n * shape.query_heads);
+    let mut probabilities = Vec::with_capacity(n * shape.query_heads);
     let mut context = Vec::with_capacity(shape.width);
     let group = shape.query_heads / shape.kv_heads;
+    let history = || prior.iter().chain(std::iter::once(current));
+    let mut values = Vec::with_capacity(n);
     for (head, q) in query.chunks_exact(HEAD).enumerate() {
         let i = (head / group) * HEAD;
-        let range = i..i + HEAD;
-        let s = [
-            scaled_score(bf16_dot(q, &prior.key[range.clone()])?.bits, HEAD),
-            scaled_score(bf16_dot(q, &key[range.clone()])?.bits, HEAD),
-        ];
-        let p = softmax(s)?;
-        scores.extend_from_slice(&s);
-        probabilities.extend_from_slice(&p);
-        for (&old, &new) in prior.value[range.clone()].iter().zip(&value[range]) {
-            context.push(bf16_dot(&p, &[old, new])?.bits);
+        for kv in history() {
+            scores.push(scaled_score(bf16_dot(q, &kv.key[i..i + HEAD])?.bits, HEAD));
         }
+        let p = softmax(&scores[scores.len() - n..])?;
+        for lane in i..i + HEAD {
+            values.clear();
+            values.extend(history().map(|kv| kv.value[lane]));
+            context.push(bf16_dot(&p, &values)?.bits);
+        }
+        probabilities.extend_from_slice(&p);
     }
-    Ok(TwoKeyAttention {
+    Ok(CausalAttention {
         scores,
         probabilities,
         context,

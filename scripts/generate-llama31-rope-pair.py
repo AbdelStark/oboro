@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the position-one BF16 sine and cosine constants with rational bounds.
+"""Generate the first 32 positions of BF16 cosine and sine constants with rational bounds.
 
 The 128-lane head, base 500000 and Llama 3 scaling parameters come from
 https://huggingface.co/unsloth/llama-3.1-8B-Instruct/blob/4699cc75b550f9c6f3173fb80f4703b62d946aa5/config.json
@@ -13,7 +13,7 @@ from math import factorial
 from pathlib import Path
 import struct
 
-DEST = Path(__file__).resolve().parents[1] / 'crates/oboro/src/public_bf16_singleton/rope-position-one.bin'
+OUT = Path(__file__).resolve().parents[1] / 'crates/oboro/src/public_bf16_singleton'
 
 
 def arctan_bounds(x):
@@ -42,15 +42,33 @@ def scale(freq, pi):
     return freq * (1 + 7*t) / 8
 
 
-def trig_bounds(x, sine):
-    # For 0 <= x <= 1, adjacent Taylor partial sums enclose sin and cos.
-    shift = int(sine)
-    lower = sum((-1)**j * x**(2*j+shift) / factorial(2*j+shift) for j in range(8))
-    return lower, lower + x**(16+shift) / factorial(16+shift)
+def trig_bounds(angle_lo, angle_hi, pi_lo, pi_hi):
+    # Reduce to |x| <= pi/4, enclosing the reduction even when pi is uncertain.
+    quarter_turns = round((angle_lo + angle_hi) / ((pi_lo + pi_hi) / 2))
+    lo = angle_lo - quarter_turns * pi_hi / 2
+    hi = angle_hi - quarter_turns * pi_lo / 2
+    # Use a small dyadic point for exact Taylor evaluation. Both functions
+    # change by at most the distance to this point (|derivative| <= 1).
+    center = Fraction(round((lo + hi) / 2 * 2**64), 2**64)
+    radius = max(abs(center-lo), abs(hi-center))
+    assert abs(center) <= 1
+    bounds = []
+    for shift in (0, 1):
+        approx = sum((-1)**j * center**(2*j+shift) / factorial(2*j+shift) for j in range(9))
+        # The omitted alternating tail is bounded by the first omitted term.
+        error = abs(center)**(18+shift) / factorial(18+shift) + radius
+        bounds.append((approx-error, approx+error))
+    cosine, sine = bounds
+    for _ in range(quarter_turns % 4):
+        cosine, sine = (-sine[1], -sine[0]), cosine
+    return cosine, sine
 
 
 def bf16_word(x):
-    # All coefficients are positive normal BF16, including at the smallest frequency.
+    if x < 0:
+        return 0x8000 | bf16_word(-x)
+    if x == 0:
+        return 0
     exp = x.numerator.bit_length() - x.denominator.bit_length()
     if x < Fraction(2)**exp:
         exp -= 1
@@ -61,25 +79,31 @@ def bf16_word(x):
 def coefficients():
     a, b = arctan_bounds(Fraction(1, 5)), arctan_bounds(Fraction(1, 239))
     pi_lo, pi_hi = 16*a[0] - 4*b[1], 16*a[1] - 4*b[0]
-    result = []
-    for sine in (False, True):
-        for index in range(64):
-            lo, hi = frequency_bounds(index)
-            # Scaled frequency increases in the base frequency and decreases in pi.
-            lo, hi = scale(lo, pi_hi), scale(hi, pi_lo)
-            if not sine:  # cos decreases on [0,1].
-                lo, hi = hi, lo
-            low, high = trig_bounds(lo, sine)[0], trig_bounds(hi, sine)[1]
-            assert low <= high and bf16_word(low) == bf16_word(high)
-            result.append(bf16_word(low))
-    return struct.pack('<128H', *result)
+    frequencies = []
+    for index in range(64):
+        lo, hi = frequency_bounds(index)
+        frequencies.append((scale(lo, pi_hi), scale(hi, pi_lo)))
+    result = bytearray()
+    for pos in range(32):
+        cosines, sines = [], []
+        for lo, hi in frequencies:
+            for dest, (low, high) in zip((cosines, sines), trig_bounds(pos*lo, pos*hi, pi_lo, pi_hi)):
+                assert low <= high and bf16_word(low) == bf16_word(high)
+                dest.append(bf16_word(low))
+        result.extend(struct.pack('<128H', *cosines, *sines))
+    return bytes(result)
 
 
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--check', action='store_true')
-    if p.parse_args().check:
-        if DEST.read_bytes() != coefficients():
-            raise SystemExit('position-one RoPE table differs')
+    check = p.parse_args().check
+    table = coefficients()
+    if table[256:512] != (OUT / 'rope-position-one.bin').read_bytes():
+        raise SystemExit('historical position-one coefficients differ')
+    path = OUT / 'rope-positions-0-31.bin'
+    if check:
+        if path.read_bytes() != table:
+            raise SystemExit('position 0..31 RoPE table differs')
     else:
-        DEST.write_bytes(coefficients())
+        path.write_bytes(table)

@@ -82,6 +82,47 @@ pub(super) fn decode(raw: u16) -> Result<(i64, u16), NativeFpError> {
     Ok((signed, exponent.max(1)))
 }
 
+/// Normalize 1..=32 stable-softmax exponential representatives in place.
+/// Each word is a positive BF16 magnitude or +0, and a maximal score supplies
+/// exactly 1. Each probability rounds independently to nearest, ties to even.
+pub fn normalize_bf16_exp_terms(terms: &mut [u16]) -> Result<(), NativeFpError> {
+    if !(1..=32).contains(&terms.len()) {
+        return Err(NativeFpError::Shape);
+    }
+    if !terms.contains(&0x3f80) || terms.iter().any(|&w| w > 0x3f80) {
+        return Err(NativeFpError::InvalidEncoding);
+    }
+    let mut denominator = ExactDot::default();
+    for &word in terms.iter() {
+        let (m, e) = decode(word)?;
+        denominator.add(i128::from(m), i32::from(e) - 134)?;
+    }
+    for term in terms {
+        let (n, en) = decode(*term)?;
+        let mut lo = 0u16;
+        let mut hi = *term; // denominator >= 1
+        while lo < hi {
+            let lower = lo + (hi - lo) / 2;
+            let (m, em) = decode(lower)?;
+            // The adjacent midpoint is (2m+1)*2^(em-135), also across a
+            // power of two and in the subnormal range. Compare D * midpoint
+            // with the exact numerator n*2^(en-134) on the accumulator grid.
+            let cmp = denominator.cmp_scaled_nonnegative(
+                (2 * m + 1) as u64,
+                n as u64,
+                i32::from(en) - i32::from(em) + 1,
+            )?;
+            if cmp.is_lt() || (cmp.is_eq() && lower & 1 != 0) {
+                lo = lower + 1;
+            } else {
+                hi = lower;
+            }
+        }
+        *term = lo;
+    }
+    Ok(())
+}
+
 fn product(a: u16, b: u16) -> Result<(i64, u16), NativeFpError> {
     let (a, ea) = decode(a)?;
     let (b, eb) = decode(b)?;

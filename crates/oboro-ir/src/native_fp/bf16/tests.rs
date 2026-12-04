@@ -207,3 +207,52 @@ fn a_positive_discarded_tail_can_cross_multiple_rounding_boundaries() {
     // Exact 1 + 2^-8 + 2^-5 is halfway between fractions 4 and 5.
     assert_eq!(dot.bits, ONE + 4);
 }
+
+#[test]
+fn normalization_uses_exact_denominator_and_rounds_subnormal_ties() {
+    // All terms accumulate to precisely 2 via a full geometric series:
+    // 1 + 1/2 + ... + 2^-8 + 2^-8. Use a power of two denominator to
+    // verify round-to-nearest on each component.
+    let mut terms = [
+        0x3f80, 0x3f00, 0x3e80, 0x3e00, 0x3d80, 0x3d00, 0x3c80, 0x3c00, 0x3b80, 0x3b80,
+    ];
+    let expected = terms.map(|w| w - 128);
+    normalize_bf16_exp_terms(&mut terms).unwrap();
+    assert_eq!(terms, expected);
+    // Exact denominator 2+3*2^-133 is distinguishable from 2: the
+    // exact ratio for the third word is just below 1.5 subnormal units.
+    let mut terms = [0x3f80, 0x3f80, 3];
+    normalize_bf16_exp_terms(&mut terms).unwrap();
+    assert_eq!(terms, [0x3f00, 0x3f00, 1]);
+    let mut thirds = [0x3f80; 3];
+    normalize_bf16_exp_terms(&mut thirds).unwrap();
+    assert_eq!(thirds, [0x3eab; 3]);
+    for mut bad in [
+        vec![],
+        vec![0],
+        vec![0x3f80; 33],
+        vec![0x3f80, 0xbf00],
+        vec![0x3f80, 0x7f80],
+        vec![0x3f80, 0x3f81],
+    ] {
+        assert!(normalize_bf16_exp_terms(&mut bad).is_err());
+    }
+}
+
+#[test]
+fn normalization_rounds_exact_and_nearby_midpoints_in_both_directions() {
+    // Let u be the least subnormal. These BF16 terms pack the binary digits
+    // of 1 - n*u in successive eight-bit groups. Together with 1 and n*u
+    // the exact denominator is 2. A single extra u switches a rounded tie.
+    for (n, small_chunk, tie_result) in [(1, 0x00ff, 0), (3, 0x00fd, 2)] {
+        let mut terms = vec![n, 0x3f80, small_chunk];
+        terms.extend((1..16).map(|i| (i << 10) | 0xff));
+        terms.push(0x3f78);
+        let mut at_tie = terms.clone();
+        normalize_bf16_exp_terms(&mut at_tie).unwrap();
+        assert_eq!(at_tie[0], tie_result);
+        terms.push(1);
+        normalize_bf16_exp_terms(&mut terms).unwrap();
+        assert_eq!(terms[0], n / 2);
+    }
+}
