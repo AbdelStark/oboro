@@ -1,0 +1,181 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_canonical_l1_numerical_slot1_request0",
+  "evidence_class": "MeasuredHardware",
+  "scope": "Canonical public BF16 numerical generation and independent checkpoint-backed CPU audit for one released prompt. The 1,023-position proof and official H200 FI-6 measurement remain open.",
+  "selection": {
+    "release_revision": "89fc6bc9e7c869f08e277cbd8cb3d6080568010d",
+    "slot": 1,
+    "request_index": 0,
+    "slot_prompt_set_digest": "sha256:616727b6a2e180a898e780d0220e922296d53b06286a92b4c84df67bb1db989f",
+    "fidelity_prompts_digest": "sha256:8641efd822be1643a7ea9bccaacc58d2eaa426fb8e22171f0c931ecdd620f61a",
+    "first_prompt_token": 264,
+    "prompt_tokens": 512,
+    "generated_tokens": 512,
+    "evaluated_positions": 1023,
+    "released_eos_token_ids": [
+      128001,
+      128008,
+      128009
+    ],
+    "emitted_eos_positions": []
+  },
+  "source": {
+    "numerical_commit": "a51a09f82fd9a2d9ee386ea16cc42eff3ec72648",
+    "numerical_git_archive_sha256": "52f5b59cffb5a3af98c4cad86e01728cc7865c341e41b38c1f90f30dfa00d907",
+    "cpu_check_commit": "e6f0ffc35bb8cddc78fc368d05a7f0878fe2cffd",
+    "cpu_check_archive_sha256": "1103f00e49682a7068aa6dece5c654768e2df5caacb816003619f077d64796b8",
+    "framework": "PyTorch 2.6.0+cu124, NumPy 2.1.3",
+    "pinned_checkpoint_sources": "llama31-8b-public-singleton-proof.json"
+  },
+  "numerical_run": {
+    "slurm": 8903,
+    "gpu": "NVIDIA H100 80GB HBM3 SXM",
+    "allocated_gpus": 1,
+    "gpu_uuid": "GPU-4fbb9af4-e0b3-9d5e-54ed-f3b9944cc281",
+    "allocated_gpu_seconds": 470,
+    "process_wall_seconds": 456.05,
+    "max_host_rss_kib": 15501876,
+    "prompt_le32_sha512": "c921a4460ff3f83632dbeaaeb9abfa90f6442df824008cfe86d27294cea54b583995797f76b02dca25e6563b840c24ef75ac4b44bc2442c627b761a610e7ca83",
+    "reply_le32_sha512": "163e91dca843055d7eb59f9ab30e62c448aa8ea246e0bcd6ab64fe0521085fc823b012218f887a8b3a3393ed0dcfcbfbcb82e8f72704209b4afdfc7cfae9ee0e",
+    "steps": 1023,
+    "decisions": 512,
+    "empty_kv_start": true,
+    "stop_at_eos": false,
+    "roles_per_step": 225,
+    "capture_bytes": 5634258432,
+    "capture_sha512": "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+    "activation_grid_bytes": 230175,
+    "activation_grid_sha512": "92a6f64feef2ef29c7f44ef1d7987717cb5451b4bc9ca131551c41ed74e13cf85ac051380fc6cadcbdc3d07b83715928adf55a5508c36b826c235e0f812e0ca2",
+    "rope_sha512": "ad04882c2ea633c0aae7edc9d8109acf10b47226d36ce14abaed8f50a0237c216549ce2b7073f716808e7d644a09b28710cacf637963aeffda3368df1255d229",
+    "full_prefix_independently_recomputed_logits_rows": 32,
+    "setup_and_overlap_seconds": 34.24670778075233,
+    "prefill_through_first_decision_seconds": 162.45194353023544,
+    "remaining_511_steps_seconds": 257.03122902289033,
+    "stream_seconds_including_capture_hash_and_write": 419.48317255312577,
+    "final_kv_sha512": "3cca8346b50a332130c20f7ec4ea44b30cbb2ca8aaae7da9fd7819b41f1a019599f7c9dd903ee20689073c7a043d66a5ad4dcc39fa484d2c3c506b026fcd8801",
+    "kv_payload_bytes": 134086656,
+    "torch_peak_allocated_bytes": 60113813504,
+    "timing_scope": "One request; continuous generation from empty KV, including writes and SHA-512 of each projected input/output pair to node-local storage. Checkpoint loading, initialization and the first-32 differential precede the stream timer."
+  },
+  "independent_cpu": {
+    "slurm": 8904,
+    "allocated_gpus": 0,
+    "process_wall_seconds": 47.21,
+    "max_host_rss_kib": 58036,
+    "sha256": "264b1b3013a4527226b4ad18f94bbb10270fee612df1fc3c80da0bfe422334cd",
+    "complete_vocabulary_winners_and_sha512": 1023,
+    "independently_extracted_grid_widths": 230175,
+    "exact_original_matrix_row_contractions": 1350,
+    "matrix_sample_positions": [
+      0,
+      31,
+      32,
+      511,
+      512,
+      1022
+    ],
+    "exact_attention_heads": 18,
+    "verified_attention_context_lanes": 2304,
+    "feedback_controls": [
+      {
+        "case": "dropped-final",
+        "message": "causal extent"
+      },
+      {
+        "case": "first",
+        "message": "incorrect greedy reply"
+      },
+      {
+        "case": "interior",
+        "message": "incorrect greedy reply"
+      },
+      {
+        "case": "last",
+        "message": "incorrect greedy reply"
+      }
+    ]
+  },
+  "fidelity": {
+    "metric": "Number of identical leading token IDs, free-running",
+    "one_request_comparisons": {
+      "reference.jsonl": {
+        "file_sha256": "44d3dc247e8de593a2cb12bd8118df58aa6f52fab2a43945066c8331b3cedcd4",
+        "equal_leading_tokens": 46,
+        "first_difference_zero_based": 46,
+        "canonical_token_at_first_difference": 279,
+        "upstream_token_at_first_difference": 3515
+      },
+      "replies/drop-every-4th-block.jsonl": {
+        "file_sha256": "ab6494c5908efb69b5b74097fc924b59b71a6c5fe4092b19d1050c3fb1fb7f03",
+        "equal_leading_tokens": 0,
+        "first_difference_zero_based": 0,
+        "canonical_token_at_first_difference": 706,
+        "upstream_token_at_first_difference": 402
+      },
+      "replies/q2_k.jsonl": {
+        "file_sha256": "04b03df6fffdec623bcc431d3e939bb4c3e983d21af6fdc8b10c7152219c15b7",
+        "equal_leading_tokens": 3,
+        "first_difference_zero_based": 3,
+        "canonical_token_at_first_difference": 11,
+        "upstream_token_at_first_difference": 2950
+      },
+      "replies/q3_k_s.jsonl": {
+        "file_sha256": "49eca0c30c6458b5aa716b13df2254587f465ae4a6a88af1a0c81b7ecc5a7f8c",
+        "equal_leading_tokens": 3,
+        "first_difference_zero_based": 3,
+        "canonical_token_at_first_difference": 11,
+        "upstream_token_at_first_difference": 2950
+      },
+      "replies/q4_k_m.jsonl": {
+        "file_sha256": "efe1cedb8fdc6dd47449d96e54a4563cfdf05ecc8f6da780ca2722ac395d4007",
+        "equal_leading_tokens": 1,
+        "first_difference_zero_based": 1,
+        "canonical_token_at_first_difference": 1027,
+        "upstream_token_at_first_difference": 2586
+      },
+      "replies/q8_0.jsonl": {
+        "file_sha256": "e1b0bd6b0d6e65d312e9ccee06033a5751da13a9bddcafc3b3371398b6490d57",
+        "equal_leading_tokens": 32,
+        "first_difference_zero_based": 32,
+        "canonical_token_at_first_difference": 1051,
+        "upstream_token_at_first_difference": 12504
+      },
+      "replies/reference-2.jsonl": {
+        "file_sha256": "44d3dc247e8de593a2cb12bd8118df58aa6f52fab2a43945066c8331b3cedcd4",
+        "equal_leading_tokens": 46,
+        "first_difference_zero_based": 46,
+        "canonical_token_at_first_difference": 279,
+        "upstream_token_at_first_difference": 3515
+      },
+      "replies/reference.jsonl": {
+        "file_sha256": "44d3dc247e8de593a2cb12bd8118df58aa6f52fab2a43945066c8331b3cedcd4",
+        "equal_leading_tokens": 46,
+        "first_difference_zero_based": 46,
+        "canonical_token_at_first_difference": 279,
+        "upstream_token_at_first_difference": 3515
+      },
+      "replies/smaller-model.jsonl": {
+        "file_sha256": "c3df5e53cf0dea738f036a3a59332c0e72b5a29fc47f6942b60fe5b70c2594e4",
+        "equal_leading_tokens": 4,
+        "first_difference_zero_based": 4,
+        "canonical_token_at_first_difference": 323,
+        "upstream_token_at_first_difference": 28146
+      }
+    },
+    "first_differing_token_text": {
+      "canonical": " the",
+      "official_reference": " having"
+    }
+  },
+  "data": {
+    "artifact": "llama31-8b-l1-numerics-8641efd8",
+    "ordered_projection_pairs": 230175,
+    "capture_position_stride_bytes": 5507584,
+    "positions_file_sha256": "c27088b1fbaa91b3a0a34522760cacf5bd6b413800e84ad0b95888e8119e60bb",
+    "numerical_summary_sha256": "9ee51b0d7e5b3a32c6613e2887d0c537c8149231c230cec90b32539cda7e08f1",
+    "reply_file_sha256": "b8228e97be63f72298a2a76520212a6b825ba949751961052dff148d1a6ac947",
+    "first_logit_vector_sha512": "4ecb6be64054e237e0dc992ff90880ac06580c2cb2fcce927062fd7d5815b020c792c3636971b696540db7711f187ce3fec12b30efd0aa8b6d4f48bba45be5af",
+    "last_logit_vector_sha512": "79158ecbc646d1f9225ba2ad907e92bffb5fe59cdcc129685c62bcd45b6af1011b676d57a2f22c9c8d1d80a2c7984419cecbe85eddf15a2b3921bc59eea6f53f"
+  }
+}
