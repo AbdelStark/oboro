@@ -1,0 +1,236 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_public_pair_tile_reuse_comparison",
+  "setup": {
+    "gpu_name": "NVIDIA H100 NVL",
+    "gpu_uuid": "GPU-613f00fe-8e93-7748-c493-f7d77442ec7f",
+    "gpu_allocation_count": 1,
+    "worker_lanes": 4,
+    "cpus": 16,
+    "slurm_memory_gib": 58,
+    "sampling_interval_seconds": 2,
+    "warm_scope": "retained registration, pre-read and hashed checkpoint/salts/captures; timing starts before four fixed lanes spawn first issuer and ends when all 672 new node-local receipts close; excludes setup/build/verification/transport"
+  },
+  "registry_sha512": "4e6e1631a00cf6346ad826648d4c1e81be2cc0326c2970f81ab562300a6c033d30ed283b587d3eaae0af75db63ac78255633b324729ebd610fe5adcf13467d04",
+  "tokens": [
+    128000,
+    9906
+  ],
+  "winners": [
+    14924,
+    11
+  ],
+  "logits_sha512": [
+    "4947c25729c6548886c88a3958c68717c474e9d71e55effc88605343664c9807570dc0ca05a4af699850f33c87d961023e5cb57f6befb56dd065642f5cfdeae8",
+    "105d43d34a4b2fa2905930519f4080c4e27e3aefe13db587a4cdb8cd869b1510f284d7c85dc8081114b9cdd21d686291b5fc27ada41a49b135a4ea8843f9f866"
+  ],
+  "arms": {
+    "baseline": {
+      "source_commit": "a95140c61d5d7c9effc4cec6bdf56b261fc94f64",
+      "job": "8705",
+      "workers_started": 129,
+      "retries": 0,
+      "counts": {
+        "base_source_builds": 672,
+        "receipts_generated": 672,
+        "receipts_published": 672,
+        "receipts_reused": 0
+      },
+      "counter_source": "inferred from pinned issuer, fresh outputs and completed slot logs",
+      "warm_issuance_seconds": 2103.723,
+      "gpu_allocation_seconds": 2137,
+      "receipt_bytes_per_position": [
+        2883198480,
+        2860105168
+      ],
+      "maximum_inter_sample_seconds": 4.264,
+      "sampled_peak_board_mib": 2924,
+      "sampled_peak_workers_total_rss_kib": 12180884,
+      "samples": 1050
+    },
+    "candidate": {
+      "source_commit": "63ee6b5e6a6ab3e9e718058d89d14f98047442bc",
+      "job": "8711",
+      "workers_started": 129,
+      "retries": 0,
+      "counts": {
+        "base_source_builds": 336,
+        "receipts_generated": 672,
+        "receipts_published": 672,
+        "receipts_reused": 0
+      },
+      "counter_source": "worker stdout",
+      "warm_issuance_seconds": 1363.659,
+      "gpu_allocation_seconds": 1383,
+      "receipt_bytes_per_position": [
+        2883775696,
+        2860677456
+      ],
+      "maximum_inter_sample_seconds": 4.157,
+      "sampled_peak_board_mib": 2960,
+      "sampled_peak_workers_total_rss_kib": 12039944,
+      "samples": 681
+    }
+  },
+  "warm_issuance_seconds_saved": 740.0639999999999,
+  "warm_issuance_speedup": 1.5427045911037875,
+  "memory_scope": "Sampled board-wide HBM and sum of live issuer process RSS. Maxima can miss peaks between samples; process RSS can count shared pages multiple times.",
+  "allocation_and_provenance": {
+    "baseline": {
+      "issuer_build": {
+        "job": 8704,
+        "state": "COMPLETED",
+        "exit": "0:0",
+        "elapsed_seconds": 19,
+        "start_utc": "2026-12-04T14:05:17",
+        "end_utc": "2026-12-04T14:05:36",
+        "nodes": "h100-nvl-1-0-cc",
+        "allocated_cpus": 6,
+        "requested_memory": "10G"
+      },
+      "issuance": {
+        "job": 8705,
+        "state": "COMPLETED",
+        "exit": "0:0",
+        "elapsed_seconds": 2137,
+        "start_utc": "2026-12-04T14:06:59",
+        "end_utc": "2026-12-04T14:42:36",
+        "nodes": "h100-nvl-1-0-cc",
+        "allocated_cpus": 16,
+        "requested_memory": "58G"
+      },
+      "issuer_process_peak_rss_kib": 3754784,
+      "slurm_batch_max_rss": "12162852K",
+      "gpu_utilization_sample_percent": {
+        "median": 9.0,
+        "max": 22
+      },
+      "transport": {
+        "job": 8709,
+        "state": "COMPLETED",
+        "exit": "0:0",
+        "elapsed_seconds": 216,
+        "start_utc": "2026-12-04T14:42:36",
+        "end_utc": "2026-12-04T14:46:12",
+        "nodes": "h100-nvl-1-0-cc,rtx-cc-2",
+        "allocated_cpus": 2,
+        "requested_memory": "2G"
+      },
+      "cpu_verification": {
+        "job": 8710,
+        "state": "COMPLETED",
+        "exit": "0:0",
+        "elapsed_seconds": 404,
+        "start_utc": "2026-12-04T14:46:12",
+        "end_utc": "2026-12-04T14:52:56",
+        "nodes": "rtx-cc-2",
+        "allocated_cpus": 1,
+        "requested_memory": "4G"
+      },
+      "cpu_verifier_process_seconds": 402.24,
+      "cpu_verifier_peak_rss_kib": 47616,
+      "public_package_files": 675,
+      "public_package_bytes": 5743891997,
+      "transport_manifest_sha256": "94a251c242cc5e8c47205ba5958fc80d420a7d43e59d8112a19539e7903d6a35",
+      "source_tar_sha256": "1d3b0693e9445944570010d3485e42c07c9a9a746eacc0ebb6d5ca514e85b8d0",
+      "issuer_sha256": "af869f43b23a9522d9962c220156b00ff0ca22640036263b4f400161798546ab",
+      "fatbin_sha256": "1be064b51dbd302ea6bee1848942873e80399eb7c849928ddb6929af24810a28"
+    },
+    "candidate": {
+      "issuer_build": {
+        "job": 8708,
+        "state": "COMPLETED",
+        "exit": "0:0",
+        "elapsed_seconds": 18,
+        "start_utc": "2026-12-04T14:09:16",
+        "end_utc": "2026-12-04T14:09:34",
+        "nodes": "h100-nvl-1-0-cc",
+        "allocated_cpus": 6,
+        "requested_memory": "10G"
+      },
+      "issuance": {
+        "job": 8711,
+        "state": "COMPLETED",
+        "exit": "0:0",
+        "elapsed_seconds": 1383,
+        "start_utc": "2026-12-04T14:46:12",
+        "end_utc": "2026-12-04T15:09:15",
+        "nodes": "h100-nvl-1-0-cc",
+        "allocated_cpus": 16,
+        "requested_memory": "58G"
+      },
+      "issuer_process_peak_rss_kib": 3754980,
+      "slurm_batch_max_rss": "11947132K",
+      "gpu_utilization_sample_percent": {
+        "median": 8,
+        "max": 19
+      },
+      "transport": {
+        "job": 8712,
+        "state": "COMPLETED",
+        "exit": "0:0",
+        "elapsed_seconds": 210,
+        "start_utc": "2026-12-04T15:09:15",
+        "end_utc": "2026-12-04T15:12:45",
+        "nodes": "h100-nvl-1-0-cc,rtx-cc-2",
+        "allocated_cpus": 2,
+        "requested_memory": "2G"
+      },
+      "cpu_verification": {
+        "job": 8713,
+        "state": "COMPLETED",
+        "exit": "0:0",
+        "elapsed_seconds": 406,
+        "start_utc": "2026-12-04T15:12:45",
+        "end_utc": "2026-12-04T15:19:31",
+        "nodes": "rtx-cc-2",
+        "allocated_cpus": 1,
+        "requested_memory": "4G"
+      },
+      "cpu_verifier_process_seconds": 404.04,
+      "cpu_verifier_peak_rss_kib": 47740,
+      "public_package_files": 675,
+      "public_package_bytes": 5745041501,
+      "transport_manifest_sha256": "251dc5afaf02adb24d93b5fe9d0dad58083753a1fada0033bc945bf91ceef83f",
+      "source_tar_sha256": "691d81b42011a6ca35cf381d5ee6d418c3c8badf7ff7ef931fac6e1071c66abb",
+      "issuer_sha256": "fb4846c61189ec38b21c87c2a7a4c86f0d20941ab346ab77a648fe9fba5d9f6a",
+      "fatbin_sha256": "f3ececf47ee88310d096fc1730682620dba4c2f838363f0912c44c82bacff3f2"
+    }
+  },
+  "cpu_verifier": {
+    "commit": "a95140c61d5d7c9effc4cec6bdf56b261fc94f64",
+    "executable_sha256": "36bf28a0f83d429b99263472bc3800ab5cf8e2face53d6df7c20252172299bf8",
+    "build": {
+      "job": 8706,
+      "state": "COMPLETED",
+      "exit": "0:0",
+      "elapsed_seconds": 15,
+      "start_utc": "2026-12-04T14:08:12",
+      "end_utc": "2026-12-04T14:08:27",
+      "nodes": "rtx-cc-2",
+      "allocated_cpus": 4,
+      "requested_memory": "5G"
+    },
+    "features": [
+      "verifier-only",
+      "simd-sha512"
+    ],
+    "cuda_visible_devices": "",
+    "checkpoint_access": "public directory on separate RTX node, zero Slurm GPUs, executable compiled without prover or CUDA crates"
+  },
+  "cuda_sass_sha256_both_arms": "e542224f409d922b80967bf4638a7c25c30a5e5a005390f3fc511b8d7a74c377",
+  "cuda_resource_usage_sha256_both_arms": "de6b426d38d5983aa34bf4509c39595e85f36eac251c0653dc8c696a21ab285c",
+  "job_order": "one full baseline, one full candidate; identical static four-lane range assignment; no repetition for variance",
+  "phase_scope": "retained registration, pre-read and hashed checkpoint/salts/captures; timing starts before four fixed lanes spawn first issuer and ends when all 672 new node-local receipts close; excludes setup/build/verification/transport",
+  "telemetry_interpretation": "Board-wide two-second samples can miss peaks. RSS sum samples include all live issuer processes and may count shared pages more than once. GNU time also records per-process high water. These measurements do not identify per-kernel traffic.",
+  "other_node_activity": "The baseline interval overlapped an 18-second CPU-only candidate build on separate Slurm cores, a 3-second cuobjdump comparison and a 16-second file check/transfer for a separate experiment. Those jobs requested no GPU. The pair was measured once per arm; trial-to-trial variance is uncharacterized.",
+  "reproduction": {
+    "recipe": "llama31-8b-public-pair-source-reuse.md",
+    "operator_evidence": ".agents/harness/artifacts/llama31-8b-hello-source-reuse-63ee6b5e/evidence",
+    "manifest_sha256": "7476719d3b49d818be89fd9c7773a86a2eb6484181cb94b3325ab352f1bf73fa",
+    "comparison_sha256": "5572dded8120c7177877189b794ab6954650db2021b2be7df814aa1a51b5a667",
+    "reference_pair_record": "llama31-8b-public-pair-proof.json",
+    "trials_per_arm": 1,
+    "issue": 191
+  }
+}

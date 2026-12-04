@@ -184,7 +184,7 @@ def telemetry(directory, measure):
         samples = list(csv.DictReader(stream))
     require(len(samples) >= 2, "missing HBM/RSS samples")
     times = [float(s["elapsed_s"]) for s in samples]
-    gaps = [b - a for a, b in zip(times, times[1:])]
+    gaps = [times[i] - times[i - 1] for i in range(1, len(times))]
     require(times[0] >= 0 and all(g > 0 for g in gaps), "invalid telemetry timestamps")
     require(
         times[0] <= 2 * measure["sampling_interval_seconds"]
