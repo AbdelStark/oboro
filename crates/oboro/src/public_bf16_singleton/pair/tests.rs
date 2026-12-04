@@ -296,10 +296,10 @@ fn sequence_reuses_pair_and_keeps_each_layers_full_causal_history_after_retry() 
         source.contexts.clear();
         source.values.clear();
         let result = seq.append((p % 3) as u32, &mut source).unwrap();
-        if p < 2 {
-            assert_eq!(result.token_id, pair[p].token_id);
-            assert_eq!(result.logits, pair[p].logits);
-            assert_eq!(result.blocks, pair[p].blocks);
+        if let Some(expected) = pair.get(p) {
+            assert_eq!(result.token_id, expected.token_id);
+            assert_eq!(result.logits, expected.logits);
+            assert_eq!(result.blocks, expected.blocks);
         }
         let prob = vec![nearest(1.0 / (p + 1) as f64).unwrap(); p + 1];
         for (l, values) in history.iter_mut().enumerate() {
