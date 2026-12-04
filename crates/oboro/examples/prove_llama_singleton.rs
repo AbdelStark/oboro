@@ -1,4 +1,6 @@
 //! Register, capture and prove the pinned public singleton in independently retryable ranges.
+#[path = "support/block_arithmetic.rs"]
+mod arithmetic;
 #[path = "support/llama_block_issuer.rs"]
 mod block;
 #[path = "support/llama_joint_issuer.rs"]
@@ -274,11 +276,14 @@ fn prove(
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if let Some((stage, rest)) = args.split_first() {
+        if stage == "block-arithmetic" {
+            return arithmetic::run(rest);
+        }
         if stage == "block-joint" {
             return joint::run(rest);
         }
-        if stage == "block" {
-            return block::run(rest);
+        if stage == "block" || stage == "block-reuse" {
+            return block::run(rest, stage == "block-reuse");
         }
         if stage == "pair" {
             return pair::run(rest);
