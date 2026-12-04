@@ -180,7 +180,6 @@ pub(super) fn run(args: &[String], format: Format) -> Result<()> {
 }
 
 pub(super) fn generation(args: &[String], export_prefixes: bool) -> Result<()> {
-    use oboro::public_bf16_model::{GenerationRequest, MAX_GENERATION_REQUEST_BYTES};
     let [directory, registry_pin, count, input_pin, oracle_file, oracle_pin, export @ ..] = args
     else {
         return Err(
@@ -206,25 +205,7 @@ pub(super) fn generation(args: &[String], export_prefixes: bool) -> Result<()> {
         ),
     };
     let dir = Path::new(directory);
-    check_directory(
-        dir,
-        &[
-            ("registry.bin", false),
-            ("request.bin", false),
-            ("embeddings", true),
-            ("activations", true),
-            ("receipts", true),
-        ],
-    )?;
-    let request = GenerationRequest::decode(
-        &read_bounded(&dir.join("request.bin"), MAX_GENERATION_REQUEST_BYTES)?,
-        count.parse()?,
-        sha512_pin::parse_digest(input_pin)?,
-    )?;
-    let registry = ModelRegistry::decode(
-        &read_bounded(&dir.join("registry.bin"), MAX_REGISTRY_BYTES)?,
-        sha512_pin::parse_digest(registry_pin)?,
-    )?;
+    let (registry, request) = generation_inputs(dir, registry_pin, count, input_pin)?;
     let n = request.inputs().len();
     let expected = read_bounded(Path::new(oracle_file), n * 68)?;
     if expected.len() != n * 68
@@ -241,21 +222,7 @@ pub(super) fn generation(args: &[String], export_prefixes: bool) -> Result<()> {
             )
         })
         .unzip();
-    let names = (0..n).map(|p| p.to_string()).collect::<Vec<_>>();
-    let folder = dir.join("embeddings");
-    check_directory(
-        &folder,
-        &names.iter().map(|s| (s.as_str(), true)).collect::<Vec<_>>(),
-    )?;
-    let shape = oboro::llama3_1_8b();
-    let embeddings = names
-        .iter()
-        .map(|s| {
-            let path = folder.join(s);
-            check_directory(&path, &[("embedding.bin", false)])?;
-            read_embedding_for(&path, shape.d_model, shape.vocab_size)
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let embeddings = generation_embeddings(dir, n)?;
     let limits = WireLimits::default();
     let mut files = JointFiles::open(dir, PROJECTION_COUNT, &limits)?;
     let checked = if let Some((session, dir, positions)) = export {
@@ -333,4 +300,72 @@ pub(super) fn block_audits(r: &oboro::public_bf16_singleton::SingletonResult) ->
         })
         .collect::<Vec<_>>()
         .join(",")
+}
+
+fn generation_inputs(
+    dir: &Path,
+    registry_pin: &str,
+    count: &str,
+    input_pin: &str,
+) -> Result<(ModelRegistry, oboro::public_bf16_model::GenerationRequest)> {
+    use oboro::public_bf16_model::{GenerationRequest, MAX_GENERATION_REQUEST_BYTES};
+    check_directory(
+        dir,
+        &[
+            ("registry.bin", false),
+            ("request.bin", false),
+            ("embeddings", true),
+            ("activations", true),
+            ("receipts", true),
+        ],
+    )?;
+    let request = GenerationRequest::decode(
+        &read_bounded(&dir.join("request.bin"), MAX_GENERATION_REQUEST_BYTES)?,
+        count.parse()?,
+        sha512_pin::parse_digest(input_pin)?,
+    )?;
+    let registry = ModelRegistry::decode(
+        &read_bounded(&dir.join("registry.bin"), MAX_REGISTRY_BYTES)?,
+        sha512_pin::parse_digest(registry_pin)?,
+    )?;
+    Ok((registry, request))
+}
+
+fn generation_embeddings(
+    dir: &Path,
+    n: usize,
+) -> Result<Vec<(Vec<u16>, oboro::pcs::MerkleAuthPath512)>> {
+    let names = (0..n).map(|p| p.to_string()).collect::<Vec<_>>();
+    let folder = dir.join("embeddings");
+    check_directory(
+        &folder,
+        &names.iter().map(|s| (s.as_str(), true)).collect::<Vec<_>>(),
+    )?;
+    let shape = oboro::llama3_1_8b();
+    names
+        .iter()
+        .map(|s| {
+            let path = folder.join(s);
+            check_directory(&path, &[("embedding.bin", false)])?;
+            read_embedding_for(&path, shape.d_model, shape.vocab_size)
+        })
+        .collect()
+}
+
+pub(super) fn greedy_reply(args: &[String]) -> Result<()> {
+    let [directory, registry_pin, count, input_pin] = args else {
+        return Err("expected PUBLIC REGISTRY_PIN REQUESTED REQUEST_PIN".into());
+    };
+    let dir = Path::new(directory);
+    let (registry, request) = generation_inputs(dir, registry_pin, count, input_pin)?;
+    let embeddings = generation_embeddings(dir, request.inputs().len())?;
+    let limits = WireLimits::default();
+    let mut files = JointFiles::open(dir, PROJECTION_COUNT, &limits)?;
+    let results = registry.verify_greedy_reply(&request, &embeddings, &mut files, &limits)?;
+    let reply: Vec<_> = results.iter().skip(1).map(|p| p.token_id).collect();
+    println!(
+        r#"{{"kind":"verified_public_llama31_greedy_reply","registry_sha512":"{registry_pin}","request_sha512":"{input_pin}","reply":{reply:?},"tiles":{},"verified":true}}"#,
+        files.receipts.tiles,
+    );
+    Ok(())
 }

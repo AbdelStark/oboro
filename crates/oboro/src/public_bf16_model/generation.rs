@@ -92,6 +92,19 @@ impl GenerationRequest {
         Ok(())
     }
 
+    pub(super) fn check_feedback(&self, position: usize, winner: u32) -> Result<(), OboroError> {
+        // The user supplies both prompt tokens. At and after the last prompt
+        // position, the full head's winner must equal the corresponding reply word.
+        if position >= self.inputs().len()
+            || (position >= PROMPT.len() - 1 && self.tokens[position + 1] != winner)
+        {
+            return Err(invalid(
+                "greedy token differs from the next generation word",
+            ));
+        }
+        Ok(())
+    }
+
     pub(super) fn check_result(
         &self,
         position: usize,
@@ -100,11 +113,7 @@ impl GenerationRequest {
         logits_sha512: [u8; 64],
     ) -> Result<(), OboroError> {
         check_served_token(result, winner)?;
-        if position >= PROMPT.len() - 1 && self.tokens.get(position + 1) != Some(&result.token_id) {
-            return Err(invalid(
-                "greedy token differs from the next generation word",
-            ));
-        }
+        self.check_feedback(position, result.token_id)?;
         let mut hash = Sha512::new();
         crate::public_bf16_singleton::write_words(&mut hash, &result.logits);
         if hash.finalize() != logits_sha512 {
@@ -130,6 +139,18 @@ impl ModelRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn token_only_feedback_compares_every_reply_including_the_final_prediction() {
+        let reply = [41, 5, 72, 81, 19, 21, 12];
+        let request = GenerationRequest::new(&PROMPT, 7, &reply).unwrap();
+        request.check_feedback(0, 99).unwrap(); // second prompt word is not a prediction
+        for (i, &token) in reply.iter().enumerate() {
+            request.check_feedback(i + 1, token).unwrap();
+            assert!(request.check_feedback(i + 1, token + 1).is_err());
+        }
+        assert!(request.check_feedback(8, 12).is_err());
+    }
+
     #[test]
     fn actual_head_winner_and_all_logit_words_must_match_each_ordered_pin() {
         let reply = [1, 2, 3, 4, 5, 6, 7];

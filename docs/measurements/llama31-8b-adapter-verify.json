@@ -1,0 +1,799 @@
+{
+  "schema_version": 1,
+  "kind": "imported_short_public_oboro_reply_adapter_verify_diagnostic",
+  "oboro_commit": "86598f20635fb2a37bab41522bd7b696f76c6639",
+  "adapter_contract_schemas_commit": "89fc6bc9e7c869f08e277cbd8cb3d6080568010d",
+  "previous_issuance": {
+    "retained_original_issuer_commit": "a1813eab3dd333120f984ea80698e53f2afaa806",
+    "retained_original_issuer_source_tar_sha256": "3164f2ce5977176ee4c3b407d4f5fc4db324e53069610041f45059b0cb9159dc",
+    "retained_original_issuer_executable_sha256": "8c8fe5629b90c0c30690efa9fb448ae0423f0f0ed2f9c0dfd68cfb30843b82ac",
+    "original_registrar_file_bytes": 569653,
+    "original_registrar_file_sha256": "7c331f12ef8867305cea5b96688f7190a5b2c14121ce05568e182f96c1f9e9b9",
+    "original_registrar_file_sha512": "8392f4eab3aa5680020e00b762f7d5653d6dce185d8ed6cf1202a0782ebc35d1e53e74deac359e1aed4015c2f21bafe32903254486820c0c60a74177a6019375",
+    "origin_public_package_manifest_sha256": {
+      "T8": "6bf25d12c6ab2b804871d91055be705e32e5c7bbdcafe05fe55f8367f65ac535",
+      "T32": "7169b9d9f49a9874e9bf5218f1e0f6269dbe5634a3add9ced0534221e2b5ce2c"
+    }
+  },
+  "validation": "Upstream SchemaRegistry using its own frozen environment. The two job cohorts were schema-validated before receipt replay. After replay, all 12 results and native command log records were validated on macOS and the native output was compared with the submitted statement.",
+  "schema_sha256": {
+    "quantity/1.schema.json": "a154392d698d14fd35036fa961b16e18b4ccd8ccd06ed2df7424136908130e70",
+    "adapter-job/1.schema.json": "7cb38695c0c8a9563ecddebb9d82774861b05434be53fc61184665e67700bb6c",
+    "adapter-out/1.schema.json": "f42543f4457d0ddb36020a9d2b8162a6427ac1b3c41771da36def693af5b3138"
+  },
+  "inputs_and_executables_sha256": {
+    "source.tar": "f78ca714b0dd4ef083e73066f57638d696b7ea27b8e8aa93f4385dc3255779d8",
+    "schemas.tar": "5ef31e87044876dad8516d9c664a55ac158718fc497e4d96ee05e7560d78c3fe",
+    "inferenceproofs-verify.py": "76191347a45467c2b2afe606f58e722c9bb6db783fb1649bed3ae708df2cdb2b",
+    "replay_llama_pair": "546bd8564052a5e20e87ba47539080989bee1f375e4dd1d621766b617923075e"
+  },
+  "checked": {
+    "accepted": 2,
+    "control_rejections": 10,
+    "job_schema": 12,
+    "out_schema": 12,
+    "command_line_schema": 12
+  },
+  "evidence_class": "measured public CPU verification of two imported short synthetic workload instances",
+  "release_throughput": null,
+  "official_l1_checks_evaluated": 0,
+  "hardware": {
+    "host": "rtx-cc-2",
+    "allocated_gpus": 0,
+    "cpu_per_job": 1,
+    "environment_sha256": "d1372fd15c61ece49875bad0a00e0d36e3e91427b6b7ac0e7ccc113f024f8015",
+    "dependency_tree_sha256": "6280a26a1d94ee49265676426bcf10f7e1f96271dc7bba84d11d8b30d755abf5"
+  },
+  "slurm_accounting": [
+    {
+      "job": "8881",
+      "state": "COMPLETED",
+      "exit": "0:0",
+      "elapsed_seconds": "25",
+      "start_utc": "2026-12-04T16:37:57",
+      "end_utc": "2026-12-04T16:38:22",
+      "node": "rtx-cc-2"
+    },
+    {
+      "job": "8882",
+      "state": "COMPLETED",
+      "exit": "0:0",
+      "elapsed_seconds": "228",
+      "start_utc": "2026-12-04T16:38:22",
+      "end_utc": "2026-12-04T16:42:10",
+      "node": "rtx-cc-2"
+    },
+    {
+      "job": "8883",
+      "state": "COMPLETED",
+      "exit": "0:0",
+      "elapsed_seconds": "272",
+      "start_utc": "2026-12-04T16:53:42",
+      "end_utc": "2026-12-04T16:58:14",
+      "node": "rtx-cc-2"
+    }
+  ],
+  "accepted_slurm_jobs": {
+    "build": "8881",
+    "short7": "8882",
+    "short31": "8883"
+  },
+  "diagnostic_sources_sha256": {
+    "make_jobs.py": "0afa9c85fa14a7aa35cd8203a5ad72ad5942aad656712ee8ac7db4a0929998e9",
+    "validate.py": "6f416e3b563602a2e6db8882345f8c96970b45cc1d0de78b372c11ee2b234dfb",
+    "run.py": "91abd8e77569e336c9274fd568d998ad42d4a83b1634c28e51b6484b08d75e12",
+    "run.sh": "61c30e6e7a320f5309401bd987d55bcc8ed5c0d0bcfb13ca7d309cfa985fd1d1",
+    "isolate.py": "6c958dbf17a376b40755f45f4631e348d405f0116983825b3927c2a250e86657",
+    "build.sh": "a96007df87ba6f1cfbc87513fbf4de046c8b402ce388c7c1313b28dc68b48807",
+    "summarize.py": "26f8805aa301e30bca0c5887f5ac2d9566470c28307cafb2dff1c1e94ba7035d",
+    "upstream-package-pins.json": "6176ddb04eed554f182168315a293632850468728ec6b62de8cb9907f722600e",
+    "prereg-jobs.json": "9f8fdd8233a88a2d95fe68eab754ca07aaa771074ecc94cb603c7c8c30c81367",
+    "validated.json": "5484a4a923e12201dcefe0b978b0ebc9220884517267d1572c71cd59d434748e"
+  },
+  "runs": {
+    "T8": {
+      "shape": {
+        "prompt_tokens": 2,
+        "output_tokens": 7,
+        "evaluated_positions": 8,
+        "layers": 32,
+        "projection_sources": 225,
+        "tiles": 336
+      },
+      "statement": {
+        "prompt": [
+          128000,
+          9906
+        ],
+        "claimed_reply": [
+          11,
+          358,
+          1097,
+          264,
+          220,
+          914,
+          4771
+        ],
+        "registry_sha512": "8392f4eab3aa5680020e00b762f7d5653d6dce185d8ed6cf1202a0782ebc35d1e53e74deac359e1aed4015c2f21bafe32903254486820c0c60a74177a6019375",
+        "request_sha512": "c68be59fa98696e70be9e23570ee387a5cd18817918645e8200523ece5dc97e2272799d1f38cc9107c7074781e27516289f68fb264e7e67c2b273deedd77051c"
+      },
+      "transport": {
+        "proof_files": 569,
+        "proof_bytes": 3188071216,
+        "registered_verifier_bytes": 569653,
+        "upstream_public_package_manifest_sha256": "6bf25d12c6ab2b804871d91055be705e32e5c7bbdcafe05fe55f8367f65ac535",
+        "flat_proof_manifest_sha256": "6643e483090f91b8725e10d18e4ce4db3a489717ed250fb754370d94fd62397c",
+        "component_bytes": {
+          "obpr": 3168007952,
+          "bf16": 19988480,
+          "bin": 74784
+        }
+      },
+      "cases": [
+        {
+          "case": "T8/honest",
+          "adapter_job_schema_valid": true,
+          "job_sha256": "aa57b4ce0dd422eb7ace75a68dc65c988dac0f6de25f1a0b5bfbebf462d4f57c",
+          "adapter_out_schema_valid": true,
+          "command_line_schema_valid": true,
+          "adapter_stdout_empty": true,
+          "observed_isolation": {
+            "isolation": "Landlock",
+            "abi": 4,
+            "external_decoy_read": "denied",
+            "handled_tcp_bind_connect": true
+          },
+          "native_exit_code": 0,
+          "verdict": "accept",
+          "raw_last_line": "{\"kind\":\"verified_public_llama31_greedy_reply\",\"registry_sha512\":\"8392f4eab3aa5680020e00b762f7d5653d6dce185d8ed6cf1202a0782ebc35d1e53e74deac359e1aed4015c2f21bafe32903254486820c0c60a74177a6019375\",\"request_sha512\":\"c68be59fa98696e70be9e23570ee387a5cd18817918645e8200523ece5dc97e2272799d1f38cc9107c7074781e27516289f68fb264e7e67c2b273deedd77051c\",\"reply\":[11, 358, 1097, 264, 220, 914, 4771],\"tiles\":336,\"verified\":true}",
+          "native_seconds": 220.143125529,
+          "out_sha256": "79369084eec6f765d4d5fd42975d35402a309eafb5cb347a6e0ef396693519e2",
+          "outer_wall_seconds_rounded_to_centiseconds": 220.27,
+          "peak_rss_kib_including_children": 91364,
+          "gnu_time_sha256": "7076073e8b58da620d8866d8609688259b55e42730750477fd811bd4130daf78",
+          "commands_jsonl_sha256": "c78117a1429c994d4edc5b26bdfa8c654f82dcbbb70e9e40c405060aaafb184b",
+          "trace_supplement": {
+            "sha256_gzip": "9505ee573e0270dd47e39af56dc1bd2c14b4c1e5b9465bef68db802f99d8446a",
+            "syscall_lines": 804,
+            "observed_weight_file_open_attempts": 0,
+            "filter": "open/openat/openat2 names containing .safetensors, pytorch_model or model.safetensors.index",
+            "native_unique_receipt_reads": 336,
+            "native_unique_activation_reads": 225,
+            "native_unique_embedding_reads": 8,
+            "native_opened_registry": true,
+            "native_opened_request": true,
+            "native_os_library_or_loader_files": [
+              "/etc/ld.so.cache",
+              "/lib/x86_64-linux-gnu/libc.so.6",
+              "/lib/x86_64-linux-gnu/libgcc_s.so.1",
+              "/lib/x86_64-linux-gnu/libm.so.6"
+            ],
+            "native_opened_other_data_files": 0,
+            "native_socket_or_connect_calls": 0,
+            "launcher_unix_nscd_contact_observed": true,
+            "whole_invocation_inet_socket_calls": 0
+          },
+          "single_statement_perturbation": null
+        },
+        {
+          "case": "T8/prompt",
+          "adapter_job_schema_valid": true,
+          "job_sha256": "62b6e30c0d51387a45420fd0b2249a11c5ac320bb861992aa950b1590506a223",
+          "adapter_out_schema_valid": true,
+          "command_line_schema_valid": true,
+          "adapter_stdout_empty": true,
+          "observed_isolation": {
+            "isolation": "Landlock",
+            "abi": 4,
+            "external_decoy_read": "denied",
+            "handled_tcp_bind_connect": true
+          },
+          "native_exit_code": 1,
+          "verdict": "reject",
+          "raw_last_line": "Error: OboroError(\"OBR-VRFY-011\")",
+          "native_seconds": 0.002509437,
+          "out_sha256": "068ed79c92ccad4104e624265046837a3238f298601a48859c21f79eab67cc26",
+          "outer_wall_seconds_rounded_to_centiseconds": 0.14,
+          "peak_rss_kib_including_children": 18048,
+          "gnu_time_sha256": "d39966aeff3007820b40f654a38f3e0e9bf41fc5d60ed4b1c1fed9c5945af271",
+          "commands_jsonl_sha256": "8b2e794d84e1b5e44fa2fdf1942cea6718a2ae43ec3a665751f885495b094d26",
+          "trace_supplement": {
+            "sha256_gzip": "811fe436b44770c463a8c7508901bd854296fbf08112c18baba7b16ee260d0d7",
+            "syscall_lines": 223,
+            "observed_weight_file_open_attempts": 0,
+            "filter": "open/openat/openat2 names containing .safetensors, pytorch_model or model.safetensors.index",
+            "native_unique_receipt_reads": 0,
+            "native_unique_activation_reads": 0,
+            "native_unique_embedding_reads": 0,
+            "native_opened_registry": false,
+            "native_opened_request": true,
+            "native_os_library_or_loader_files": [
+              "/etc/ld.so.cache",
+              "/lib/x86_64-linux-gnu/libc.so.6",
+              "/lib/x86_64-linux-gnu/libgcc_s.so.1",
+              "/lib/x86_64-linux-gnu/libm.so.6"
+            ],
+            "native_opened_other_data_files": 0,
+            "native_socket_or_connect_calls": 0,
+            "launcher_unix_nscd_contact_observed": true,
+            "whole_invocation_inet_socket_calls": 0
+          },
+          "single_statement_perturbation": {
+            "field": "request",
+            "zero_based_index": 1,
+            "original": 9906,
+            "modified": 9907
+          }
+        },
+        {
+          "case": "T8/first-reply",
+          "adapter_job_schema_valid": true,
+          "job_sha256": "839e2becb858467d27e4eff7da239f23047a41933f0c52666d68b7f65a2cf07e",
+          "adapter_out_schema_valid": true,
+          "command_line_schema_valid": true,
+          "adapter_stdout_empty": true,
+          "observed_isolation": {
+            "isolation": "Landlock",
+            "abi": 4,
+            "external_decoy_read": "denied",
+            "handled_tcp_bind_connect": true
+          },
+          "native_exit_code": 1,
+          "verdict": "reject",
+          "raw_last_line": "Error: OboroError(\"OBR-VRFY-011\")",
+          "native_seconds": 0.011343176,
+          "out_sha256": "960bae2a12743bf54a5a6da51fbb4c8a10140151e606d1d4f145bc3e819b6ca8",
+          "outer_wall_seconds_rounded_to_centiseconds": 0.13,
+          "peak_rss_kib_including_children": 18048,
+          "gnu_time_sha256": "92e312a24c5457a39918d5ec510fcdb4c03f545d78eaf8369d2f0c0c0a80b1b9",
+          "commands_jsonl_sha256": "746e17ef075ee71d9665919ca3142089dd777bb74a4f609fcaf637b857aaf4ac",
+          "trace_supplement": {
+            "sha256_gzip": "fe04c4ebf903ba51b82b432362289e70f9b91a251ceda6400be6e2cfc3957940",
+            "syscall_lines": 242,
+            "observed_weight_file_open_attempts": 0,
+            "filter": "open/openat/openat2 names containing .safetensors, pytorch_model or model.safetensors.index",
+            "native_unique_receipt_reads": 0,
+            "native_unique_activation_reads": 0,
+            "native_unique_embedding_reads": 8,
+            "native_opened_registry": true,
+            "native_opened_request": true,
+            "native_os_library_or_loader_files": [
+              "/etc/ld.so.cache",
+              "/lib/x86_64-linux-gnu/libc.so.6",
+              "/lib/x86_64-linux-gnu/libgcc_s.so.1",
+              "/lib/x86_64-linux-gnu/libm.so.6"
+            ],
+            "native_opened_other_data_files": 0,
+            "native_socket_or_connect_calls": 0,
+            "launcher_unix_nscd_contact_observed": true,
+            "whole_invocation_inet_socket_calls": 0
+          },
+          "single_statement_perturbation": {
+            "field": "claimed_output",
+            "zero_based_index": 0,
+            "original": 11,
+            "modified": 12
+          }
+        },
+        {
+          "case": "T8/interior-reply",
+          "adapter_job_schema_valid": true,
+          "job_sha256": "b0ea121e92d448c203e7327a5feb7318ed3ccd009e594cdf3b07abba0ffa01d0",
+          "adapter_out_schema_valid": true,
+          "command_line_schema_valid": true,
+          "adapter_stdout_empty": true,
+          "observed_isolation": {
+            "isolation": "Landlock",
+            "abi": 4,
+            "external_decoy_read": "denied",
+            "handled_tcp_bind_connect": true
+          },
+          "native_exit_code": 1,
+          "verdict": "reject",
+          "raw_last_line": "Error: OboroError(\"OBR-VRFY-011\")",
+          "native_seconds": 0.011412281000000002,
+          "out_sha256": "319e4e8dd37743e60180725389f262c2dffa8f19362e9764e2292af9ba94e01c",
+          "outer_wall_seconds_rounded_to_centiseconds": 0.13,
+          "peak_rss_kib_including_children": 18092,
+          "gnu_time_sha256": "fc6df4d26118f6f00d3b7b97a6dc9c5d1f0cecc4052f4d9a239aac0ca8962234",
+          "commands_jsonl_sha256": "8aa8d1b3ebcdb906af60b9a3a862b5729c5f7712d405446d5c8491ebf6eb9237",
+          "trace_supplement": {
+            "sha256_gzip": "e97d04f89b9695bfcee2a2c1cb1cccd292252057a68c3bbd6bbd18d6405e590e",
+            "syscall_lines": 242,
+            "observed_weight_file_open_attempts": 0,
+            "filter": "open/openat/openat2 names containing .safetensors, pytorch_model or model.safetensors.index",
+            "native_unique_receipt_reads": 0,
+            "native_unique_activation_reads": 0,
+            "native_unique_embedding_reads": 8,
+            "native_opened_registry": true,
+            "native_opened_request": true,
+            "native_os_library_or_loader_files": [
+              "/etc/ld.so.cache",
+              "/lib/x86_64-linux-gnu/libc.so.6",
+              "/lib/x86_64-linux-gnu/libgcc_s.so.1",
+              "/lib/x86_64-linux-gnu/libm.so.6"
+            ],
+            "native_opened_other_data_files": 0,
+            "native_socket_or_connect_calls": 0,
+            "launcher_unix_nscd_contact_observed": true,
+            "whole_invocation_inet_socket_calls": 0
+          },
+          "single_statement_perturbation": {
+            "field": "claimed_output",
+            "zero_based_index": 3,
+            "original": 264,
+            "modified": 265
+          }
+        },
+        {
+          "case": "T8/last-reply",
+          "adapter_job_schema_valid": true,
+          "job_sha256": "ed3594f9b47df1709aea9d9fb496ca45f7c6b74882534480f5260340ee64540e",
+          "adapter_out_schema_valid": true,
+          "command_line_schema_valid": true,
+          "adapter_stdout_empty": true,
+          "observed_isolation": {
+            "isolation": "Landlock",
+            "abi": 4,
+            "external_decoy_read": "denied",
+            "handled_tcp_bind_connect": true
+          },
+          "native_exit_code": 1,
+          "verdict": "reject",
+          "raw_last_line": "Error: OboroError(\"OBR-WIRE-009\")",
+          "native_seconds": 0.017732436,
+          "out_sha256": "9578dc8616847178c1e6373a74905f4bf2ea987253c3dc1e8513fb1fb2dcee05",
+          "outer_wall_seconds_rounded_to_centiseconds": 0.13,
+          "peak_rss_kib_including_children": 18176,
+          "gnu_time_sha256": "c5e1e50cfd55d80773028c47cc90aa755b2adfd32d7ab88cba78bca177e1daac",
+          "commands_jsonl_sha256": "bbc1424173b8f51cf43d9e56676e4d2ab5e20e3764e31d56a255b4ef74963620",
+          "trace_supplement": {
+            "sha256_gzip": "14f5c37b79d0c7e3f29036be11e39d78e74e4f9bc2cd7887efc8d45a14d12c79",
+            "syscall_lines": 244,
+            "observed_weight_file_open_attempts": 0,
+            "filter": "open/openat/openat2 names containing .safetensors, pytorch_model or model.safetensors.index",
+            "native_unique_receipt_reads": 1,
+            "native_unique_activation_reads": 1,
+            "native_unique_embedding_reads": 8,
+            "native_opened_registry": true,
+            "native_opened_request": true,
+            "native_os_library_or_loader_files": [
+              "/etc/ld.so.cache",
+              "/lib/x86_64-linux-gnu/libc.so.6",
+              "/lib/x86_64-linux-gnu/libgcc_s.so.1",
+              "/lib/x86_64-linux-gnu/libm.so.6"
+            ],
+            "native_opened_other_data_files": 0,
+            "native_socket_or_connect_calls": 0,
+            "launcher_unix_nscd_contact_observed": true,
+            "whole_invocation_inet_socket_calls": 0
+          },
+          "single_statement_perturbation": {
+            "field": "claimed_output",
+            "zero_based_index": 6,
+            "original": 4771,
+            "modified": 4772
+          }
+        },
+        {
+          "case": "T8/commitment",
+          "adapter_job_schema_valid": true,
+          "job_sha256": "f9486b908f9bb830c9f26f625d84a60698c4ba4d832ce89f1560b1118cba10e9",
+          "adapter_out_schema_valid": true,
+          "command_line_schema_valid": true,
+          "adapter_stdout_empty": true,
+          "observed_isolation": {
+            "isolation": "Landlock",
+            "abi": 4,
+            "external_decoy_read": "denied",
+            "handled_tcp_bind_connect": true
+          },
+          "native_exit_code": 1,
+          "verdict": "reject",
+          "raw_last_line": "Error: OboroError(\"OBR-VRFY-011\")",
+          "native_seconds": 0.004255008,
+          "out_sha256": "b2691eca345b85bf12303b74c71ece4ceef7233629617ae040b7f314b8ee9054",
+          "outer_wall_seconds_rounded_to_centiseconds": 0.12,
+          "peak_rss_kib_including_children": 18220,
+          "gnu_time_sha256": "508f92a6b679f806c4e1c3efacd3275a4c9b20b9db4c11cf31a5397e3d38999c",
+          "commands_jsonl_sha256": "d00675ab2b14d7c4dda831ab4165e1c38a095dcfa9b53ea2c8d2809cd80343f2",
+          "trace_supplement": {
+            "sha256_gzip": "e8607c72c93b90031302f8abe8ee67978946e0b7a482c8e9a3b58ffbfc05f627",
+            "syscall_lines": 224,
+            "observed_weight_file_open_attempts": 0,
+            "filter": "open/openat/openat2 names containing .safetensors, pytorch_model or model.safetensors.index",
+            "native_unique_receipt_reads": 0,
+            "native_unique_activation_reads": 0,
+            "native_unique_embedding_reads": 0,
+            "native_opened_registry": true,
+            "native_opened_request": true,
+            "native_os_library_or_loader_files": [
+              "/etc/ld.so.cache",
+              "/lib/x86_64-linux-gnu/libc.so.6",
+              "/lib/x86_64-linux-gnu/libgcc_s.so.1",
+              "/lib/x86_64-linux-gnu/libm.so.6"
+            ],
+            "native_opened_other_data_files": 0,
+            "native_socket_or_connect_calls": 0,
+            "launcher_unix_nscd_contact_observed": true,
+            "whole_invocation_inet_socket_calls": 0
+          },
+          "single_statement_perturbation": {
+            "field": "commitment_id",
+            "zero_based_index": 0,
+            "original": "8",
+            "modified": "0"
+          }
+        }
+      ]
+    },
+    "T32": {
+      "shape": {
+        "prompt_tokens": 2,
+        "output_tokens": 31,
+        "evaluated_positions": 32,
+        "layers": 32,
+        "projection_sources": 225,
+        "tiles": 336
+      },
+      "statement": {
+        "prompt": [
+          128000,
+          9906
+        ],
+        "claimed_reply": [
+          11,
+          358,
+          1097,
+          264,
+          220,
+          914,
+          4771,
+          6418,
+          5333,
+          889,
+          706,
+          1027,
+          25051,
+          18547,
+          323,
+          18710,
+          369,
+          279,
+          3347,
+          220,
+          20,
+          1667,
+          13,
+          358,
+          617,
+          1027,
+          311,
+          15419,
+          323,
+          617,
+          1027
+        ],
+        "registry_sha512": "8392f4eab3aa5680020e00b762f7d5653d6dce185d8ed6cf1202a0782ebc35d1e53e74deac359e1aed4015c2f21bafe32903254486820c0c60a74177a6019375",
+        "request_sha512": "dae29bbe0dcd79fbeac589592f737cd24a449c3a90a6bbf115811a7de4e88c1cc5dd24cb1801a378a920ba23f680a58f8610176d54b182c47b256ec00d10e43f"
+      },
+      "transport": {
+        "proof_files": 593,
+        "proof_bytes": 4579768784,
+        "registered_verifier_bytes": 569653,
+        "upstream_public_package_manifest_sha256": "7169b9d9f49a9874e9bf5218f1e0f6269dbe5634a3add9ced0534221e2b5ce2c",
+        "flat_proof_manifest_sha256": "5f1916d5f89331f123abd38fdaa7d8263411811048074a250301ff946cbda3e6",
+        "component_bytes": {
+          "obpr": 4499515728,
+          "bf16": 79953920,
+          "bin": 299136
+        }
+      },
+      "cases": [
+        {
+          "case": "T32/honest",
+          "adapter_job_schema_valid": true,
+          "job_sha256": "84ddd76f435e28353e967f3b11fb432e073c076a978a68e14f5e41a73912f330",
+          "adapter_out_schema_valid": true,
+          "command_line_schema_valid": true,
+          "adapter_stdout_empty": true,
+          "observed_isolation": {
+            "isolation": "Landlock",
+            "abi": 4,
+            "external_decoy_read": "denied",
+            "handled_tcp_bind_connect": true
+          },
+          "native_exit_code": 0,
+          "verdict": "accept",
+          "raw_last_line": "{\"kind\":\"verified_public_llama31_greedy_reply\",\"registry_sha512\":\"8392f4eab3aa5680020e00b762f7d5653d6dce185d8ed6cf1202a0782ebc35d1e53e74deac359e1aed4015c2f21bafe32903254486820c0c60a74177a6019375\",\"request_sha512\":\"dae29bbe0dcd79fbeac589592f737cd24a449c3a90a6bbf115811a7de4e88c1cc5dd24cb1801a378a920ba23f680a58f8610176d54b182c47b256ec00d10e43f\",\"reply\":[11, 358, 1097, 264, 220, 914, 4771, 6418, 5333, 889, 706, 1027, 25051, 18547, 323, 18710, 369, 279, 3347, 220, 20, 1667, 13, 358, 617, 1027, 311, 15419, 323, 617, 1027],\"tiles\":336,\"verified\":true}",
+          "native_seconds": 263.360584362,
+          "out_sha256": "865e117dc8547085824392a6c3c6ea6b28475e3fd77523bc94e4c01b97924724",
+          "outer_wall_seconds_rounded_to_centiseconds": 263.53,
+          "peak_rss_kib_including_children": 234416,
+          "gnu_time_sha256": "68592fa551335a4bc5198bbfb17bcb383816ac0bb390e988031425629a6e72d4",
+          "commands_jsonl_sha256": "8e6c378aee18edf61f643f32791e5d4417bf4c325bcb461fca1283480b9b1c8c",
+          "trace_supplement": {
+            "sha256_gzip": "da57c822810be28c2fb05d1255d72942ef9563cdd467b58472171923f5f3a8b3",
+            "syscall_lines": 876,
+            "observed_weight_file_open_attempts": 0,
+            "filter": "open/openat/openat2 names containing .safetensors, pytorch_model or model.safetensors.index",
+            "native_unique_receipt_reads": 336,
+            "native_unique_activation_reads": 225,
+            "native_unique_embedding_reads": 32,
+            "native_opened_registry": true,
+            "native_opened_request": true,
+            "native_os_library_or_loader_files": [
+              "/etc/ld.so.cache",
+              "/lib/x86_64-linux-gnu/libc.so.6",
+              "/lib/x86_64-linux-gnu/libgcc_s.so.1",
+              "/lib/x86_64-linux-gnu/libm.so.6"
+            ],
+            "native_opened_other_data_files": 0,
+            "native_socket_or_connect_calls": 0,
+            "launcher_unix_nscd_contact_observed": true,
+            "whole_invocation_inet_socket_calls": 0
+          },
+          "single_statement_perturbation": null
+        },
+        {
+          "case": "T32/prompt",
+          "adapter_job_schema_valid": true,
+          "job_sha256": "a68d62aba5a291a4d5f5a862246c03197977419c09d312707bf0be4b1b47c40c",
+          "adapter_out_schema_valid": true,
+          "command_line_schema_valid": true,
+          "adapter_stdout_empty": true,
+          "observed_isolation": {
+            "isolation": "Landlock",
+            "abi": 4,
+            "external_decoy_read": "denied",
+            "handled_tcp_bind_connect": true
+          },
+          "native_exit_code": 1,
+          "verdict": "reject",
+          "raw_last_line": "Error: OboroError(\"OBR-VRFY-011\")",
+          "native_seconds": 0.0024383720000000003,
+          "out_sha256": "80e6bbac1952ebc99adfb7b86f3c566573615774f8fb808db3d7b98b10703716",
+          "outer_wall_seconds_rounded_to_centiseconds": 0.14,
+          "peak_rss_kib_including_children": 18176,
+          "gnu_time_sha256": "a0383d455fe761a0bff35b9456e783be86248cbe1feae41072db5f913d57fae2",
+          "commands_jsonl_sha256": "d0a956c0793315a0b7ff05819e58673fa7da5542dd2a97ef8500729d4b54997c",
+          "trace_supplement": {
+            "sha256_gzip": "61ab57890c0f94f6f6acaefe163164da0e180725198fa0c51290754977596551",
+            "syscall_lines": 247,
+            "observed_weight_file_open_attempts": 0,
+            "filter": "open/openat/openat2 names containing .safetensors, pytorch_model or model.safetensors.index",
+            "native_unique_receipt_reads": 0,
+            "native_unique_activation_reads": 0,
+            "native_unique_embedding_reads": 0,
+            "native_opened_registry": false,
+            "native_opened_request": true,
+            "native_os_library_or_loader_files": [
+              "/etc/ld.so.cache",
+              "/lib/x86_64-linux-gnu/libc.so.6",
+              "/lib/x86_64-linux-gnu/libgcc_s.so.1",
+              "/lib/x86_64-linux-gnu/libm.so.6"
+            ],
+            "native_opened_other_data_files": 0,
+            "native_socket_or_connect_calls": 0,
+            "launcher_unix_nscd_contact_observed": true,
+            "whole_invocation_inet_socket_calls": 0
+          },
+          "single_statement_perturbation": {
+            "field": "request",
+            "zero_based_index": 1,
+            "original": 9906,
+            "modified": 9907
+          }
+        },
+        {
+          "case": "T32/first-reply",
+          "adapter_job_schema_valid": true,
+          "job_sha256": "06979d30860a00feef53c0e37ce4b27381ce99692344670cd427d04d3cf905ee",
+          "adapter_out_schema_valid": true,
+          "command_line_schema_valid": true,
+          "adapter_stdout_empty": true,
+          "observed_isolation": {
+            "isolation": "Landlock",
+            "abi": 4,
+            "external_decoy_read": "denied",
+            "handled_tcp_bind_connect": true
+          },
+          "native_exit_code": 1,
+          "verdict": "reject",
+          "raw_last_line": "Error: OboroError(\"OBR-VRFY-011\")",
+          "native_seconds": 0.015050914,
+          "out_sha256": "c6e2d9172dc39a532f5fc143c92c08a30830443305307efc1ffd6334cd15a2fd",
+          "outer_wall_seconds_rounded_to_centiseconds": 0.13,
+          "peak_rss_kib_including_children": 18048,
+          "gnu_time_sha256": "89c94e0e66231277674c84409b277786d612dfbc21b6e219324ee5f75f3cfdf9",
+          "commands_jsonl_sha256": "ec11c82918f53f8c4d548ea23804fc879aecc07211b062e3a1d59cd139e53805",
+          "trace_supplement": {
+            "sha256_gzip": "224584dc71b3f5a85995cb4adba82b3839b00b1ba607d0f38ac41754d1cbb2d2",
+            "syscall_lines": 314,
+            "observed_weight_file_open_attempts": 0,
+            "filter": "open/openat/openat2 names containing .safetensors, pytorch_model or model.safetensors.index",
+            "native_unique_receipt_reads": 0,
+            "native_unique_activation_reads": 0,
+            "native_unique_embedding_reads": 32,
+            "native_opened_registry": true,
+            "native_opened_request": true,
+            "native_os_library_or_loader_files": [
+              "/etc/ld.so.cache",
+              "/lib/x86_64-linux-gnu/libc.so.6",
+              "/lib/x86_64-linux-gnu/libgcc_s.so.1",
+              "/lib/x86_64-linux-gnu/libm.so.6"
+            ],
+            "native_opened_other_data_files": 0,
+            "native_socket_or_connect_calls": 0,
+            "launcher_unix_nscd_contact_observed": true,
+            "whole_invocation_inet_socket_calls": 0
+          },
+          "single_statement_perturbation": {
+            "field": "claimed_output",
+            "zero_based_index": 0,
+            "original": 11,
+            "modified": 12
+          }
+        },
+        {
+          "case": "T32/interior-reply",
+          "adapter_job_schema_valid": true,
+          "job_sha256": "fdd9616b2776fbdf311d518929ad9fc468e9f702a8a3e5bc62354fc5c4444c8d",
+          "adapter_out_schema_valid": true,
+          "command_line_schema_valid": true,
+          "adapter_stdout_empty": true,
+          "observed_isolation": {
+            "isolation": "Landlock",
+            "abi": 4,
+            "external_decoy_read": "denied",
+            "handled_tcp_bind_connect": true
+          },
+          "native_exit_code": 1,
+          "verdict": "reject",
+          "raw_last_line": "Error: OboroError(\"OBR-VRFY-011\")",
+          "native_seconds": 0.015662612,
+          "out_sha256": "0eb1c39d2be788875a4381f545d003d91bb7f14b2bfb84ae6f434c000db28060",
+          "outer_wall_seconds_rounded_to_centiseconds": 0.13,
+          "peak_rss_kib_including_children": 18048,
+          "gnu_time_sha256": "4f354bf95b1418c35909dd46a2bc8a943280b1b55c89a80b6b0817fcc983e5dd",
+          "commands_jsonl_sha256": "5b189061929116c330609ee767f58430b9b7196d0378f091eab34e76a3f1238c",
+          "trace_supplement": {
+            "sha256_gzip": "fc883953d205548c1a1dc36a5c0161d0284b3a536a3f95e1f05b7e98adcd5b9e",
+            "syscall_lines": 314,
+            "observed_weight_file_open_attempts": 0,
+            "filter": "open/openat/openat2 names containing .safetensors, pytorch_model or model.safetensors.index",
+            "native_unique_receipt_reads": 0,
+            "native_unique_activation_reads": 0,
+            "native_unique_embedding_reads": 32,
+            "native_opened_registry": true,
+            "native_opened_request": true,
+            "native_os_library_or_loader_files": [
+              "/etc/ld.so.cache",
+              "/lib/x86_64-linux-gnu/libc.so.6",
+              "/lib/x86_64-linux-gnu/libgcc_s.so.1",
+              "/lib/x86_64-linux-gnu/libm.so.6"
+            ],
+            "native_opened_other_data_files": 0,
+            "native_socket_or_connect_calls": 0,
+            "launcher_unix_nscd_contact_observed": true,
+            "whole_invocation_inet_socket_calls": 0
+          },
+          "single_statement_perturbation": {
+            "field": "claimed_output",
+            "zero_based_index": 15,
+            "original": 18710,
+            "modified": 18711
+          }
+        },
+        {
+          "case": "T32/last-reply",
+          "adapter_job_schema_valid": true,
+          "job_sha256": "5b4f8799bf784486f8671654b041b3d2fbf165564504e73acfb4925db9ea3693",
+          "adapter_out_schema_valid": true,
+          "command_line_schema_valid": true,
+          "adapter_stdout_empty": true,
+          "observed_isolation": {
+            "isolation": "Landlock",
+            "abi": 4,
+            "external_decoy_read": "denied",
+            "handled_tcp_bind_connect": true
+          },
+          "native_exit_code": 1,
+          "verdict": "reject",
+          "raw_last_line": "Error: OboroError(\"OBR-WIRE-009\")",
+          "native_seconds": 0.026633753000000003,
+          "out_sha256": "0a95dfca08c41ad8d0ca57207b303984f4dd1f58433c6db42c09f0f5d0c9b100",
+          "outer_wall_seconds_rounded_to_centiseconds": 0.14,
+          "peak_rss_kib_including_children": 18052,
+          "gnu_time_sha256": "662da86e59cdb8b5f1c636db5d4299dc6c0c159cc06188f7899d73892d7c2a00",
+          "commands_jsonl_sha256": "c18dd588fbbb9ad63b4954344dde09c43a7682c1dffbd55fbb4c122c948c29ba",
+          "trace_supplement": {
+            "sha256_gzip": "d6b0e4f3e576ad15c81ed6b476ddb80ee53f7f1aa9f31b4717f15b646309a06a",
+            "syscall_lines": 316,
+            "observed_weight_file_open_attempts": 0,
+            "filter": "open/openat/openat2 names containing .safetensors, pytorch_model or model.safetensors.index",
+            "native_unique_receipt_reads": 1,
+            "native_unique_activation_reads": 1,
+            "native_unique_embedding_reads": 32,
+            "native_opened_registry": true,
+            "native_opened_request": true,
+            "native_os_library_or_loader_files": [
+              "/etc/ld.so.cache",
+              "/lib/x86_64-linux-gnu/libc.so.6",
+              "/lib/x86_64-linux-gnu/libgcc_s.so.1",
+              "/lib/x86_64-linux-gnu/libm.so.6"
+            ],
+            "native_opened_other_data_files": 0,
+            "native_socket_or_connect_calls": 0,
+            "launcher_unix_nscd_contact_observed": true,
+            "whole_invocation_inet_socket_calls": 0
+          },
+          "single_statement_perturbation": {
+            "field": "claimed_output",
+            "zero_based_index": 30,
+            "original": 1027,
+            "modified": 1028
+          }
+        },
+        {
+          "case": "T32/commitment",
+          "adapter_job_schema_valid": true,
+          "job_sha256": "af4e3dce1726860aa977099b1ad4312586b0e11990c3178eb0f93bf5e1c58727",
+          "adapter_out_schema_valid": true,
+          "command_line_schema_valid": true,
+          "adapter_stdout_empty": true,
+          "observed_isolation": {
+            "isolation": "Landlock",
+            "abi": 4,
+            "external_decoy_read": "denied",
+            "handled_tcp_bind_connect": true
+          },
+          "native_exit_code": 1,
+          "verdict": "reject",
+          "raw_last_line": "Error: OboroError(\"OBR-VRFY-011\")",
+          "native_seconds": 0.004156994000000001,
+          "out_sha256": "479a9116c063b4cf735d98a0af69a61b9555bfe6c2c903089ffcc1b3a72b643b",
+          "outer_wall_seconds_rounded_to_centiseconds": 0.12,
+          "peak_rss_kib_including_children": 18100,
+          "gnu_time_sha256": "31279b47ebc6555315ff88b60b4dd5ae971ff5643a420f1ba0b34b3a1ebfc161",
+          "commands_jsonl_sha256": "2d471c2a346c4c8120bf32a33539602b3cce2d22e69d7e9bbaa3ac0e3e609586",
+          "trace_supplement": {
+            "sha256_gzip": "2c464bbf8dde56c127580a0004bf6e269859171ec0d6bb3fa5eda5a650da3197",
+            "syscall_lines": 248,
+            "observed_weight_file_open_attempts": 0,
+            "filter": "open/openat/openat2 names containing .safetensors, pytorch_model or model.safetensors.index",
+            "native_unique_receipt_reads": 0,
+            "native_unique_activation_reads": 0,
+            "native_unique_embedding_reads": 0,
+            "native_opened_registry": true,
+            "native_opened_request": true,
+            "native_os_library_or_loader_files": [
+              "/etc/ld.so.cache",
+              "/lib/x86_64-linux-gnu/libc.so.6",
+              "/lib/x86_64-linux-gnu/libgcc_s.so.1",
+              "/lib/x86_64-linux-gnu/libm.so.6"
+            ],
+            "native_opened_other_data_files": 0,
+            "native_socket_or_connect_calls": 0,
+            "launcher_unix_nscd_contact_observed": true,
+            "whole_invocation_inet_socket_calls": 0
+          },
+          "single_statement_perturbation": {
+            "field": "commitment_id",
+            "zero_based_index": 0,
+            "original": "8",
+            "modified": "0"
+          }
+        }
+      ]
+    }
+  },
+  "retained_evidence": {
+    "directory": "llama31-8b-imported-adapter-86598f20/evidence",
+    "supporting_file_count": 126,
+    "supporting_files_sha256_manifest": "2eb528f6b661fbcfaa76216d79fcc9ed1ff2602edadf9e8c0f4c94251239603b",
+    "previous_public_packages": "llama31-8b-generation-a1813eab/packages/T{8,32}/public",
+    "schema_checker": "inference-proofs-harness 1.0.0, jsonschema 4.26.0, referencing 0.37.0",
+    "isolation_scope": "Linux Landlock ABI 4 allowed the case I/O directory and host runtime files, denied an external sentinel read and denied TCP bind/connect. The native verifier made zero socket calls and opened only registered public inputs, their directories and dynamic loader/libraries. The launcher contacted the host Unix name-service cache. strace recorded open, openat, openat2 and network syscalls. The processes ran directly on a Slurm CPU node."
+  }
+}
