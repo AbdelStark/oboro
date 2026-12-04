@@ -61,11 +61,11 @@ fn streamed_physical_tensor_matches_padded_tree_across_byte_and_block_boundaries
             .map(|i| sha512(&(i as u64).to_le_bytes()))
             .collect();
         let mut tape = SaltTape(salts.as_flattened());
-        let registration = register_rows(
+        let registrations = register_rows(
             17,
             width,
             vocab,
-            token,
+            [token, 0],
             &CpuReferenceGpuBackend,
             &mut tape,
             |consume| feed_irregular(&payload, consume),
@@ -73,13 +73,15 @@ fn streamed_physical_tensor_matches_padded_tree_across_byte_and_block_boundaries
         .unwrap();
         assert!(tape.0.is_empty());
         let tree = SaltedMerkleTree512::build(17, &cols, salts).unwrap();
-        assert_eq!(registration.raw_sha512, sha512(&payload));
-        assert_eq!(
-            registration.words,
-            words[token * width..(token + 1) * width]
-        );
-        assert_eq!(registration.root, tree.root());
-        assert_eq!(registration.path, tree.open(token).unwrap());
+        for (registration, token) in registrations.into_iter().zip([token, 0]) {
+            assert_eq!(registration.raw_sha512, sha512(&payload));
+            assert_eq!(
+                registration.words,
+                words[token * width..(token + 1) * width]
+            );
+            assert_eq!(registration.root, tree.root());
+            assert_eq!(registration.path, tree.open(token).unwrap());
+        }
     }
 }
 
@@ -91,7 +93,7 @@ fn rejects_partial_extra_nonfinite_rows_and_preserves_input_errors() {
             1,
             2,
             3,
-            token,
+            [token],
             &CpuReferenceGpuBackend,
             &mut SaltTape(&tape),
             |consume| feed_irregular(p, consume),
@@ -123,7 +125,7 @@ fn rejects_partial_extra_nonfinite_rows_and_preserves_input_errors() {
         1,
         2,
         3,
-        0,
+        [0],
         &CpuReferenceGpuBackend,
         &mut SaltTape(&[]),
         |consume| {
@@ -190,7 +192,7 @@ impl GpuKernelBackend for Fault {
 #[test]
 fn backend_corruption_outside_selected_row_and_runtime_errors_reject_registration() {
     let run = |fault| {
-        register_rows(1, 2, 3, 2, &fault, &mut SaltTape(&[0; 256]), |consume| {
+        register_rows(1, 2, 3, [2], &fault, &mut SaltTape(&[0; 256]), |consume| {
             consume(&[0; 12])
         })
     };

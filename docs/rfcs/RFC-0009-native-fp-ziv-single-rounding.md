@@ -255,11 +255,12 @@ The public SDK can authenticate every output of a projection for one public acti
 
 For weight digit $a$, activation digit $b$, and output $o$, the prover supplies the signed integer $S_{oab}=\sum_k W_{oak}X_{kb}$. Each sum has magnitude at most $K\cdot127^2$. Both a claimed sum and the true sum fit the enforced interval, and $2K\cdot127^2\le528{,}515{,}072$ for $K\le16{,}384$. Thus equality in M31 is faithful on each difference. The verifier combines the sums in an exact signed accumulator using the two grids' binary units, rounds once to BF16, and checks every output bit pattern.
 
-The transcript binds the source, layout, grids, activation, outputs and all sums before drawing independent challenges for the output coordinates and the two digit indices. The verifier checks the resulting matrix contraction through one public recursive Circle opening. With $d_w,d_x$ digit planes and $R$ outputs, the additional polynomial identity test has total degree at most $\lceil\log_2 R\rceil+d_w-1+d_x-1$. Its error is included with all recursive PCS terms. The internal Ext16 statement authenticates integer contractions. The BF16 rounding check is public. Production native wire admission, confidential witnesses, full-inference soundness and the preceding embedding and RMSNorm relations remain open.
+The transcript binds the source, layout, grids, activation, outputs and all sums before drawing independent challenges for the output coordinates and the two digit indices. The verifier checks the resulting matrix contraction through one public recursive Circle opening. With $d_w,d_x$ digit planes and $R$ outputs, the additional polynomial identity test has total degree at most $\lceil\log_2 R\rceil+d_w-1+d_x-1$. Its error is included with all recursive PCS terms. The internal Ext16 statement authenticates integer contractions. The BF16 rounding check is public. This isolated check takes the post-RMSNorm activation as an input. The public prefix and full-model replays below authenticate the embedding and check RMSNorm before evaluating Q. Production confidential inference and its full soundness argument remain open.
 
 To replay the public layer-zero Q check, provide the post-input-layernorm activation and the observed pre-RoPE Q output for the same token. Each vector contains 4,096 little-endian BF16 words. The example verifies the pinned raw tensor digest, compares all GPU-encoded source cells with CPU, and reports the separate outcomes for the exact projection and the observed serving output.
 
 ```sh
+export CARGO_TARGET_DIR=/tmp/oboro-target OBORO_CUDA_ARCH=sm_90a
 cargo run --release -p oboro --features cuda,simd-sha512 --example verify_llama_projection -- input.bf16 served-q.bf16 /path/to/checkpoint/model-*-of-00004.safetensors
 ```
 
@@ -274,6 +275,7 @@ Both public component envelopes begin with a four-byte magic (`OBPA` for the reg
 A producer with the pinned checkpoint can issue a receipt for the published projection fixture. Pass a new directory for the two output files. The registrar reports the SHA-512 digest of its canonical trusted entry. Supply that digest independently when replaying on another machine.
 
 ```sh
+export CARGO_TARGET_DIR=/tmp/oboro-target OBORO_CUDA_ARCH=sm_90a
 sample=docs/measurements/llama31-8b-layer0-q
 cargo run --release -p oboro --features cuda,simd-sha512 --example verify_llama_projection -- --emit projection-receipt "$sample/input.bf16" "$sample/served-fp32-q.bf16" /path/to/checkpoint/model-*-of-00004.safetensors
 cargo run --release -p oboro --no-default-features --features verifier-only --example replay_bf16_projection -- projection-receipt/anchor.bin "$trusted_anchor_sha512" projection-receipt/receipt.bin "$sample/input.bf16" "$sample/served-fp32-q.bf16"
@@ -288,6 +290,7 @@ For row width $D$, set $A=\sum_i x_i^2+D\epsilon>0$. Each served BF16 coordinate
 The Llama 3.1 example streams the entire 128,256-row embedding table and checks the raw embedding and gamma digests from the pinned checkpoint. Its padded Merkle tree has 131,072 salted leaves. The selected token is 374 at zero-based position 5. Lucid job 8581 found 46 violations of the registered one-ULP rule among the 4,096 normalized coordinates from the original serving run. In a controlled full forward pass the layer computed the RMS denominator and gamma multiplication in FP32 before casting once. All 24,576 normalized words across the six-token prompt passed an independent integer check. The FP32 Q implementation then differed on one channel of the final token. Job 8584 used FP64 operands for Q and the actual BF16 output matched every single-rounded exact dot for that token. [Normalized serving row](../measurements/llama31-8b-layer0-q/served-rmsnorm.bf16) · [Q output on that row](../measurements/llama31-8b-layer0-q/served-after-rmsnorm.bf16)
 
 ```sh
+export CARGO_TARGET_DIR=/tmp/oboro-target OBORO_CUDA_ARCH=sm_90a
 sample=docs/measurements/llama31-8b-layer0-q
 cargo run --release -p oboro --features cuda,simd-sha512 --example verify_llama_projection -- --prefix 128000,791,6864,315,9822,374 5 "$sample/served-rmsnorm.bf16" "$sample/served-after-rmsnorm.bf16" /path/to/checkpoint/model-*-of-00004.safetensors
 ```
@@ -301,7 +304,8 @@ The Hopper signed split GEMV computes the signed radix-128 digit-pair contractio
 On a host with CUDA and an H100, run the following command with the pinned four-shard BF16 checkpoint. The output contains each projection's source, input and output digests, the block-exit hashes, full logits digest and selected token. This command constructs a public arithmetic witness. Authenticating its entire chain for a verifier without the weights requires model registration and a composed proof.
 
 ```sh
-OBORO_CUDA_ARCH=sm_90a cargo run --release -p oboro --features cuda,simd-sha512 --example run_llama_singleton -- 128000 /path/to/checkpoint/model-*-of-00004.safetensors
+export CARGO_TARGET_DIR=/tmp/oboro-target OBORO_CUDA_ARCH=sm_90a
+cargo run --release -p oboro --features cuda,simd-sha512 --example run_llama_singleton -- 128000 /path/to/checkpoint/model-*-of-00004.safetensors
 ```
 
 Lucid job 8588 ran the full witness on an H100 NVL. For the BOS token 128000, all 1,504,512 projected outputs agreed with the CPU exact-dot check, covering 7,504,658,432 paired operands. An independent CPU program agreed on all 32 block traces and the entire 128,256-logit digest. It resolved 2,439 near-boundary outputs with integer sums. The unique greedy token was 14924 (BF16 logit 11.6875). The runner took 166.74 seconds including checkpoint registration, GPU projection, CPU differential and graph execution. Peak host RSS was 1,117,948 KiB. [Full per-source and per-block report](../measurements/llama31-8b-public-singleton.json)
@@ -335,7 +339,7 @@ The four measured shard sizes and SHA-256 digests reconstruct the Git LFS pointe
 Run registration and proving on a CUDA host with the four checkpoint shards. The example below uses BOS token 128000. Each slot range is half-open. Ranges may run on different GPUs against a shared directory. Each completed slot registration and tile receipt can be reused on retry.
 
 ```sh
-export CARGO_TARGET_DIR=/tmp/oboro-target
+export CARGO_TARGET_DIR=/tmp/oboro-target OBORO_CUDA_ARCH=sm_90a
 cargo build --locked --offline --release -p oboro --features cuda,simd-sha512 --example prove_llama_singleton
 issuer="$CARGO_TARGET_DIR/release/examples/prove_llama_singleton"
 "$issuer" register run 128000 0 225 /path/to/checkpoint/model-*.safetensors
@@ -359,3 +363,30 @@ The admission check sums the Policy 3 interactive error over every tile and redu
 Two Lucid H100 NVLs issued 336 receipts for all 225 projections in 640 seconds of parallel wall time, following registration and a 170.74-second capture. The 2,883,716,809-byte public package includes the registry and embedding opening. Lucid job 8599 verified it on a CPU without checkpoint weights in 215.16 seconds with 47,224 KiB peak RSS. An Apple M4 Max replayed the transferred package in 203.28 seconds and returned byte-identical result JSON. For BOS 128000, all 128,256 BF16 logits matched the independent reference digest and the greedy token was 14924. Six negative controls rejected altered verifier inputs or receipts, including a swap of authentic layer-zero and layer-one Q receipts and omission of the last vocabulary tile. The registry’s whole-model Policy 3 interactive bound was 386.16 bits. [Measured public proof and replay](../measurements/llama31-8b-public-singleton-proof.json)
 
 In a separate H100 NVL run on the same checkpoint and BOS, eager Hugging Face Transformers 4.52.4 with PyTorch 2.6.0+cu124 selected token 14924 with a BF16 logit of 11.6875. Comparing its raw vocabulary row with the authenticated Oboro row found 9,548 bit-identical coordinates and 118,708 different BF16 words. Verification covers the registered Oboro graph. The stock serving observation establishes agreement on the selected token for this request. [Both full-row digests and top-five logits](../measurements/llama31-8b-public-singleton-proof.json)
+
+### Public two-token Llama 3.1 prefill
+
+The registered BF16 graph accepts two public input IDs in order, at positions zero and one with empty initial KV. Both positions execute all 32 blocks and the complete 128,256-logit head. At position one each of the 32 query heads uses its group’s two authenticated key/value rows. The verifier derives the earlier rows directly from the position-zero projections. It compares the final lowest-index argmax with the externally supplied serving token.
+
+The position-one RoPE table uses the released Llama 3.1 scaling factors and 128-coordinate half-split heads. Each rotary product and sum rounds to BF16. Each query/key dot rounds once before scaling by the reciprocal square root of the head width. For the two scores, the graph subtracts their maximum, rounds the shifted score, selects the smaller admitted BF16 exponential magnitude and rounds each normalized probability from its exact ratio. It rounds the two-term probability/value dot once. The issued proof binds that version of the public graph, both input IDs, the position, the model registry, the projection slot and its output interval. It charges both positions to the interactive error budget. [Position-one arithmetic](../../crates/oboro/src/public_bf16_singleton/pair.rs) · [RoPE coefficient generator](../../scripts/generate-llama31-rope-pair.py)
+
+An independent registrar starts from the approved singleton model registry and its SHA-512 digest. It builds one fresh salted embedding tree covering the same raw checkpoint and retains both inclusion paths. It reuses the authorized projection commitments, norms and private leaf salts. For the commands below, set `SINGLETON_REGISTRY` to the prior registry file, `SINGLETON_PIN` to its independently trusted digest, `REGISTRATION` to the private directory of numbered projection slots and `PAIR_RUN` to a new run directory. Supply the four pinned SafeTensors shards in `SHARDS` as a shell array.
+
+```sh
+export CARGO_TARGET_DIR=/tmp/oboro-target OBORO_CUDA_ARCH=sm_90a
+cargo build --locked --offline --release -p oboro --features cuda,simd-sha512 --example prove_llama_singleton
+issuer="$CARGO_TARGET_DIR/release/examples/prove_llama_singleton"
+"$issuer" pair register "$PAIR_RUN" "$SINGLETON_REGISTRY" "$SINGLETON_PIN" 128000 9906 "${SHARDS[@]}"
+"$issuer" pair capture "$PAIR_RUN" 128000 9906 "${SHARDS[@]}"
+"$issuer" pair prove "$PAIR_RUN" "$REGISTRATION" 128000 9906 0 225 "${SHARDS[@]}"
+```
+
+The example token IDs encode BOS followed by “Hello”. Proving workers can split the half-open slot range. Each worker issues both positions for its slots. Transfer the complete `public` directory and obtain the new registry digest and expected output through an independent channel. The receiver needs a CPU and the public package.
+
+```sh
+CARGO_TARGET_DIR=/tmp/oboro-target cargo run --locked --offline --release -p oboro \
+  --no-default-features --features verifier-only,simd-sha512 --example replay_llama_pair -- \
+  "$PAIR_RUN/public" "$PAIR_PIN" 128000 9906 "$SERVED_TOKEN"
+```
+
+For BOS followed by “Hello” (`128000, 9906`), the verified next token was `11`, a comma. One Lucid H100 NVL issued 672 receipts across both positions in 2,059 seconds of active allocation time. The 5,744,829,597-byte public package replayed without checkpoint weights on a Linux CPU in 406.36 seconds and on an Apple M4 Max in 428.19 seconds. Both returned byte-identical result JSON. All eight transfer controls rejected, including a genuine receipt swapped between positions and omission of the last vocabulary tile. The aggregate Policy 3 interactive bound was 385.16 bits. Stock BF16 Transformers also selected the comma, although 100,782 of its 128,256 position-one logits differed from the registered graph. [Two-token proof, CPU replays and serving comparison](../measurements/llama31-8b-public-pair-proof.json)

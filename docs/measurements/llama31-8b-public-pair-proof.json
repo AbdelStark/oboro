@@ -1,0 +1,527 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_verified_public_two_token_prefill",
+  "evidence_class": "MeasuredHardware",
+  "date_utc": "2026-12-04",
+  "checkpoint": {
+    "repository": "meta-llama/Llama-3.1-8B-Instruct",
+    "upstream_revision": "0e9e39f249a16976918f6564b8830bc894c89659",
+    "transport_repository": "unsloth/llama-3.1-8B-Instruct",
+    "transport_revision": "4699cc75b550f9c6f3173fb80f4703b62d946aa5",
+    "shard_hashes_and_upstream_lfs_pointers": "llama31-8b-public-singleton-proof.json",
+    "shards": 4,
+    "text_tensors": 291,
+    "previous_registration_revalidation": {
+      "previous_manifest_sha256": "d28ff0231c501cbb3c58783ff5a04c9aa94e9e70dc65051fd0641dd6baee6877",
+      "files": 675,
+      "bytes": 11274903012,
+      "salt_files": 336,
+      "source_job": 8620,
+      "recheck_under_cpu_allocation": 8663
+    }
+  },
+  "statement": {
+    "batch_size": 1,
+    "prompt": "Hello",
+    "tokens": [
+      128000,
+      9906
+    ],
+    "positions": [
+      0,
+      1
+    ],
+    "initial_kv_length": 0,
+    "prediction_position": 1,
+    "epsilon_binary32_bits": "0x3727c5ac",
+    "blocks_per_position": [
+      32,
+      32
+    ],
+    "query_heads": 32,
+    "kv_heads": 8,
+    "head_width": 128,
+    "projection_invocations": 450,
+    "rounded_projection_outputs": 3009024,
+    "scalar_weight_activation_pairs": 15009316864,
+    "vocabulary_size": 128256,
+    "output_rule": "Lowest-index argmax over the second full vocabulary head.",
+    "tokenizer": {
+      "schema_version": 1,
+      "repository": "unsloth/llama-3.1-8B-Instruct",
+      "revision": "4699cc75b550f9c6f3173fb80f4703b62d946aa5",
+      "path": "tokenizer.json",
+      "url": "https://huggingface.co/unsloth/llama-3.1-8B-Instruct/resolve/4699cc75b550f9c6f3173fb80f4703b62d946aa5/tokenizer.json",
+      "bytes": 17209920,
+      "sha256": "6b9e4e7fb171f92fd137b777cc2714bf87d11576700a1dcd7a399e7bbe39537b",
+      "decoder": "ByteLevel",
+      "token_text": {
+        "11": ",",
+        "9906": "Hello",
+        "14924": "Question",
+        "128000": "<|begin_of_text|>"
+      }
+    }
+  },
+  "protocol": {
+    "profile": "Clear BF16 attention, registered signed-digit OBPR v1 projections using Ext16M31 and SHA-512.",
+    "interactive_policy": "Circle-Ligerito unconditional Policy 3 at e < D/3. Both positions and their independent tile and fold invocations enter the aggregate union bound.",
+    "required_interactive_bits": 360,
+    "interactive_soundness_bits": 385.16259044325034,
+    "rope_position_one_le16_cos_then_sin_sha512": "9808d6a4e1945c4549a6dc5bef03560c64e99dbfc9eb1b338f9964d1ce9df79c05a6e51bf62f9813c99da7b2be73cdce61d308d7209b036789c23512e6f2592f",
+    "trust": "An independently trusted registrar authorizes the conversions from the pinned BF16 tensor words to salted model commitments. The verifier receives the registry digest, both input IDs and the expected final token independently.",
+    "separate_obligations": [
+      "Confidential/full TV = 0 inference",
+      "Multi-session Fiat–Shamir PQ-QROM security",
+      "Stateful multi-turn KV"
+    ]
+  },
+  "implementation": {
+    "issuer_and_verifier_commit": "d673a0f1b61d1072f6f64d9836acf4ee7db60d61",
+    "source_archive_sha256": "144e1110e8279f5977c0b7cbe445601b225e0fdc46b94e0517993c74b6cfa46c",
+    "linux_toolchain": "Rust 1.90.0",
+    "issuer_features": [
+      "cuda",
+      "simd-sha512"
+    ],
+    "cpu_verifier_features": [
+      "verifier-only",
+      "simd-sha512"
+    ],
+    "cpu_default_features": false,
+    "gpu": "NVIDIA H100 NVL",
+    "driver": "570.211.01",
+    "compute_capability": "9.0",
+    "issuer_binary_sha256": "eab418bf097fed5b041643789fe1080ba4e3548df385416b241ee1823041f498",
+    "issuer_build_slurm_job": 8670,
+    "hopper_fatbin_sha256": "1fc5a683763fbfd15e35a4dd863795b9c4d20c15557e0fe7ae8d91a241dce7cb"
+  },
+  "registration": {
+    "allocation": {
+      "job": 8671,
+      "node": "h100-nvl-1-0-cc",
+      "elapsed_seconds": 332,
+      "start_utc": "2026-12-04T08:58:06",
+      "end_utc": "2026-12-04T09:03:38"
+    },
+    "process_wall_seconds": 18.59,
+    "peak_rss_kib": 91728,
+    "prior_registry_sha512": "eb614f791491341150233ebd38e26a705ac6bcf02d2060c2661da038754dc35d7411d2d40317c8fbad47dfbc83031d18dcf61bff0f1bb6fdf1d43c76f9e5a462",
+    "new_registry_sha512": "4e6e1631a00cf6346ad826648d4c1e81be2cc0326c2970f81ab562300a6c033d30ed283b587d3eaae0af75db63ac78255633b324729ebd610fe5adcf13467d04",
+    "scope": "One new complete embedding commitment with two token paths. All 225 registered projection sources and 336 salted matrix roots were reused from the prior authenticated checkpoint."
+  },
+  "capture": {
+    "allocation": {
+      "job": 8671,
+      "node": "h100-nvl-1-0-cc",
+      "elapsed_seconds": 332,
+      "start_utc": "2026-12-04T08:58:06",
+      "end_utc": "2026-12-04T09:03:38"
+    },
+    "process_wall_seconds": 312.29,
+    "peak_rss_kib": 1115448,
+    "matched_ordered_projection_input_output_pairs": 450,
+    "matched_block_trace_and_state_pairs": 64,
+    "result_sha256": "6bdeeb661fee62f0c46e46d67dde5b9585890c17b26cb62c28c32b86f5678b52"
+  },
+  "independent_numerical_replay": {
+    "allocation": {
+      "job": 8663,
+      "node": "h100-nvl-1-0-cc",
+      "elapsed_seconds": 105,
+      "start_utc": "2026-12-04T08:53:16",
+      "end_utc": "2026-12-04T08:55:01"
+    },
+    "process_wall_seconds": 90.18,
+    "peak_rss_kib": 14716260,
+    "numpy": "2.1.3",
+    "python": "3.12.3",
+    "oracle_report_sha256": "e13acf4635040af01da30082b09c441ea61fe4ca920fd267fe96034821f101d3",
+    "winners": [
+      14924,
+      11
+    ],
+    "logits_sha512": [
+      "4947c25729c6548886c88a3958c68717c474e9d71e55effc88605343664c9807570dc0ca05a4af699850f33c87d961023e5cb57f6befb56dd065642f5cfdeae8",
+      "105d43d34a4b2fa2905930519f4080c4e27e3aefe13db587a4cdb8cd869b1510f284d7c85dc8081114b9cdd21d686291b5fc27ada41a49b135a4ea8843f9f866"
+    ],
+    "conservative_binary64_enclosure_integer_resolutions": [
+      2439,
+      536
+    ],
+    "prefix_recheck": "The 225 projection input, logical weight and output digests and 32 block traces at position zero matched the independently archived singleton."
+  },
+  "issuance": {
+    "allocations": [
+      {
+        "job": 8672,
+        "node": "h100-nvl-1-0-cc",
+        "elapsed_seconds": 1338,
+        "start_utc": "2026-12-04T09:03:38",
+        "end_utc": "2026-12-04T09:25:56"
+      },
+      {
+        "job": 8679,
+        "node": "h100-nvl-1-0-cc",
+        "elapsed_seconds": 721,
+        "start_utc": "2026-12-04T10:01:54",
+        "end_utc": "2026-12-04T10:13:55"
+      }
+    ],
+    "active_allocation_seconds": 2059,
+    "elapsed_span_seconds": 4217,
+    "workers_per_gpu": 4,
+    "board_telemetry": {
+      "8672": {
+        "interval_seconds": 5,
+        "frames": 268,
+        "source_sha256": "b44037076e47f7e06f8cafae1a8723c2df06307d9e1ad6a6a1685a1b41441dec",
+        "device": [
+          "NVIDIA H100 NVL"
+        ],
+        "memory_used_MiB": {
+          "observed_samples": 268,
+          "unavailable_samples": 0,
+          "sample_minimum": 0.0,
+          "sample_median": 2618.0,
+          "sample_maximum": 2964.0
+        },
+        "memory_total_MiB": {
+          "observed_samples": 268,
+          "unavailable_samples": 0,
+          "sample_minimum": 95830.0,
+          "sample_median": 95830.0,
+          "sample_maximum": 95830.0
+        },
+        "gpu_util_percent": {
+          "observed_samples": 268,
+          "unavailable_samples": 0,
+          "sample_minimum": 0.0,
+          "sample_median": 9.0,
+          "sample_maximum": 22.0
+        },
+        "power_draw_watts": {
+          "observed_samples": 268,
+          "unavailable_samples": 0,
+          "sample_minimum": 64.08,
+          "sample_median": 94.025,
+          "sample_maximum": 95.33
+        },
+        "scope": "Board-wide samples at five-second intervals. Observed maxima can miss shorter peaks. Hardware DRAM traffic and per-kernel spill counts require separate instrumentation."
+      },
+      "8679": {
+        "interval_seconds": 5,
+        "frames": 145,
+        "source_sha256": "11121177ac73ae58802f51d89e32c20aab42a25ab59c310daf11991f2c295021",
+        "device": [
+          "NVIDIA H100 NVL"
+        ],
+        "memory_used_MiB": {
+          "observed_samples": 145,
+          "unavailable_samples": 0,
+          "sample_minimum": 0.0,
+          "sample_median": 2614.0,
+          "sample_maximum": 2904.0
+        },
+        "memory_total_MiB": {
+          "observed_samples": 145,
+          "unavailable_samples": 0,
+          "sample_minimum": 95830.0,
+          "sample_median": 95830.0,
+          "sample_maximum": 95830.0
+        },
+        "gpu_util_percent": {
+          "observed_samples": 145,
+          "unavailable_samples": 0,
+          "sample_minimum": 0.0,
+          "sample_median": 8.0,
+          "sample_maximum": 18.0
+        },
+        "power_draw_watts": {
+          "observed_samples": 145,
+          "unavailable_samples": 0,
+          "sample_minimum": 62.45,
+          "sample_median": 93.67,
+          "sample_maximum": 95.14
+        },
+        "scope": "Board-wide samples at five-second intervals. Observed maxima can miss shorter peaks. Hardware DRAM traffic and per-kernel spill counts require separate instrumentation."
+      }
+    },
+    "scope": "All 672 receipts across both positions, including publication. The elapsed span also includes time between allocations where applicable. Model registration and capture are timed separately.",
+    "published_work_by_job": {
+      "8672": {
+        "completed_ranges": 78,
+        "projection_roles_per_position": 78,
+        "receipt_files": 340,
+        "receipt_bytes": 3502134484
+      },
+      "8679": {
+        "completed_ranges": 51,
+        "projection_roles_per_position": 147,
+        "receipt_files": 332,
+        "receipt_bytes": 2242106764
+      }
+    }
+  },
+  "public_package": {
+    "files": 675,
+    "receipts": 672,
+    "bytes": 5744829597,
+    "bytes_per_position_receipts": [
+      2883825552,
+      2860415696
+    ],
+    "registry_bytes": 569653,
+    "embedding_bytes_per_position": [
+      9348,
+      9348
+    ],
+    "manifest_sha256": "e9e3ccb83b84d5dac7f05f7ebe7e9cc826f222580aaa218341c91805d92eec6c"
+  },
+  "verification": {
+    "result": {
+      "schema_version": 1,
+      "kind": "verified_public_llama31_bf16_pair",
+      "registry_sha512": "4e6e1631a00cf6346ad826648d4c1e81be2cc0326c2970f81ab562300a6c033d30ed283b587d3eaae0af75db63ac78255633b324729ebd610fe5adcf13467d04",
+      "input_tokens": [
+        128000,
+        9906
+      ],
+      "token_id": 11,
+      "winners": [
+        14924,
+        11
+      ],
+      "blocks_per_position": [
+        32,
+        32
+      ],
+      "projections_per_position": 225,
+      "tiles_per_position": [
+        336,
+        336
+      ],
+      "receipt_bytes_per_position": [
+        2883825552,
+        2860415696
+      ],
+      "logits_per_position": [
+        128256,
+        128256
+      ],
+      "logits_sha512": [
+        "4947c25729c6548886c88a3958c68717c474e9d71e55effc88605343664c9807570dc0ca05a4af699850f33c87d961023e5cb57f6befb56dd065642f5cfdeae8",
+        "105d43d34a4b2fa2905930519f4080c4e27e3aefe13db587a4cdb8cd869b1510f284d7c85dc8081114b9cdd21d686291b5fc27ada41a49b135a4ea8843f9f866"
+      ],
+      "interactive_soundness_bits": 385.16259044325034,
+      "verified": true
+    },
+    "linux": {
+      "allocation": {
+        "job": 8680,
+        "node": "rtx-cc-2",
+        "elapsed_seconds": 931,
+        "start_utc": "2026-12-04T10:13:55",
+        "end_utc": "2026-12-04T10:29:26"
+      },
+      "process_wall_seconds": 406.36,
+      "peak_rss_kib": 47612,
+      "hardware": {
+        "architecture": "x86_64",
+        "model_name": "06/cf",
+        "available_instruction_sets": [
+          "avx",
+          "avx2",
+          "avx512f",
+          "avx512vl",
+          "sha_ni"
+        ],
+        "lscpu_sha256": "43a5f371381d943051ab39cb8bbd5b8fad7e762c9899c26ce2bb8f1ed520c3f9"
+      },
+      "result_sha256": "ee9bf5009458ce736523162953b947e6ea5f4712b24b25c9fd397b469e497526",
+      "verifier_binary_sha256": "a84fc28e646b776721e66100991bea09f22c90c5c44a6cacaee6b1b768474b81"
+    },
+    "macos": {
+      "cpu": "Apple M4 Max",
+      "architecture": "arm64",
+      "verifier_binary_sha256": "acf065b0464d5969539d6cf4d37d6ef9413d14c663b87c365d6a6c0bebf34f78",
+      "process_wall_seconds": 428.19,
+      "maximum_resident_bytes": 853590016,
+      "result_sha256": "ee9bf5009458ce736523162953b947e6ea5f4712b24b25c9fd397b469e497526"
+    },
+    "negative_controls": {
+      "controls": [
+        {
+          "test": "prior-registry-pin",
+          "returncode": 1,
+          "seconds": 0.019,
+          "diagnostic": "Error: OboroError(\"OBR-VRFY-011\")"
+        },
+        {
+          "test": "reversed-ordered-inputs",
+          "returncode": 1,
+          "seconds": 0.044,
+          "diagnostic": "Error: OboroError(\"OBR-VRFY-011\")"
+        },
+        {
+          "test": "wrong-output",
+          "returncode": 1,
+          "seconds": 406.807,
+          "diagnostic": "Error: OboroError(\"OBR-VRFY-011\")"
+        },
+        {
+          "test": "missing-final-head",
+          "returncode": 1,
+          "seconds": 400.377,
+          "diagnostic": "Error: OboroError(\"OBR-PRVR-005\")"
+        },
+        {
+          "test": "changed-second-receipt",
+          "returncode": 1,
+          "seconds": 203.089,
+          "diagnostic": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        {
+          "test": "cross-position-swap",
+          "returncode": 1,
+          "seconds": 0.05,
+          "diagnostic": "Error: OboroError(\"OBR-WIRE-009\")"
+        },
+        {
+          "test": "cross-session-genuine-receipt",
+          "returncode": 1,
+          "seconds": 0.032,
+          "diagnostic": "Error: OboroError(\"OBR-WIRE-009\")"
+        },
+        {
+          "test": "replaced-second-embedding",
+          "returncode": 1,
+          "seconds": 0.02,
+          "diagnostic": "Error: OboroError(\"OBR-VRFY-011\")"
+        }
+      ],
+      "removed_final_head_tile": "224-122880.obpr",
+      "swapped_genuine_slot": "000-000000.obpr",
+      "prior_public_registry": "eb614f791491341150233ebd38e26a705ac6bcf02d2060c2661da038754dc35d7411d2d40317c8fbad47dfbc83031d18dcf61bff0f1bb6fdf1d43c76f9e5a462"
+    }
+  },
+  "huggingface_serving_observation": {
+    "allocation": {
+      "job": 8662,
+      "node": "h100-nvl-1-0-cc",
+      "elapsed_seconds": 26,
+      "start_utc": "2026-12-04T08:52:05",
+      "end_utc": "2026-12-04T08:52:31"
+    },
+    "process_wall_seconds": 24.21,
+    "peak_rss_kib": 5602896,
+    "tokenizer_add_special_tokens": true,
+    "raw_observation": {
+      "kind": "observed_huggingface_bf16_two_token_prefill",
+      "checkpoint_revision": "4699cc75b550f9c6f3173fb80f4703b62d946aa5",
+      "input_ids": [
+        128000,
+        9906
+      ],
+      "prompt": "Hello",
+      "batch": 1,
+      "position": 1,
+      "use_cache": false,
+      "attn_implementation": "eager",
+      "torch": "2.6.0+cu124",
+      "cuda": "12.4",
+      "transformers": "4.52.4",
+      "numpy": "2.1.3",
+      "gpu": "NVIDIA H100 NVL",
+      "reduced_precision_reduction": true,
+      "native_logits_dtype": "torch.bfloat16",
+      "native_to_bf16_changed": 0,
+      "logits": 128256,
+      "logits_sha512": "0e4db2161d9c4418b80e4397f14e08803ca27b9eda103cb020dd9fcc9c7fcfb50d215ba304cfa275e7e1f8d967d152e0f7903c67edaa3ded143dcbc8edd32000",
+      "native_argmax": 11,
+      "top5": [
+        {
+          "token": 11,
+          "bf16": 15.0625,
+          "bits": "0x4171"
+        },
+        {
+          "token": 0,
+          "bf16": 14.25,
+          "bits": "0x4164"
+        },
+        {
+          "token": 5127,
+          "bf16": 14.25,
+          "bits": "0x4164"
+        },
+        {
+          "token": 323,
+          "bf16": 14.125,
+          "bits": "0x4162"
+        },
+        {
+          "token": 1070,
+          "bf16": 13.25,
+          "bits": "0x4154"
+        }
+      ],
+      "position_zero_logits_sha512": "497fa09df0e8d4a7552af71243aaa7e7cdd68a91d4f72af717cc43377675773db13ed12b4e87fe9a3ca79ffc20a135f16872f0b6a85e20985df3fa5000929f1f"
+    },
+    "comparison": {
+      "kind": "independent_pair_vs_native_hf_bf16",
+      "input_tokens": [
+        128000,
+        9906
+      ],
+      "canonical_rope_sha512": "9808d6a4e1945c4549a6dc5bef03560c64e99dbfc9eb1b338f9964d1ce9df79c05a6e51bf62f9813c99da7b2be73cdce61d308d7209b036789c23512e6f2592f",
+      "positions": [
+        {
+          "position": 0,
+          "registered_graph_greedy": 14924,
+          "registered_graph_sha512": "4947c25729c6548886c88a3958c68717c474e9d71e55effc88605343664c9807570dc0ca05a4af699850f33c87d961023e5cb57f6befb56dd065642f5cfdeae8",
+          "native_hf_sha512": "497fa09df0e8d4a7552af71243aaa7e7cdd68a91d4f72af717cc43377675773db13ed12b4e87fe9a3ca79ffc20a135f16872f0b6a85e20985df3fa5000929f1f",
+          "native_hf_unequal_bf16_words": 118079,
+          "maximum_absolute_logit_difference": 0.173828125,
+          "registered_greedy_score": 11.6875,
+          "stock_greedy_score": 11.6875
+        },
+        {
+          "position": 1,
+          "registered_graph_greedy": 11,
+          "registered_graph_sha512": "105d43d34a4b2fa2905930519f4080c4e27e3aefe13db587a4cdb8cd869b1510f284d7c85dc8081114b9cdd21d686291b5fc27ada41a49b135a4ea8843f9f866",
+          "native_hf_sha512": "0e4db2161d9c4418b80e4397f14e08803ca27b9eda103cb020dd9fcc9c7fcfb50d215ba304cfa275e7e1f8d967d152e0f7903c67edaa3ded143dcbc8edd32000",
+          "native_hf_unequal_bf16_words": 100782,
+          "maximum_absolute_logit_difference": 0.140625,
+          "registered_greedy_score": 15.125,
+          "stock_greedy_score": 15.0625
+        }
+      ]
+    },
+    "scope": "Eager Hugging Face model and stock BF16 operators on the same checkpoint and text. The public proof authenticates the defined Oboro arithmetic."
+  },
+  "archives": {
+    "source_archive_bytes": 4925440,
+    "source_archive_sha256": "144e1110e8279f5977c0b7cbe445601b225e0fdc46b94e0517993c74b6cfa46c",
+    "evidence_sha256sums_sha256": "c6e030a577adc3479bb2881f118738a0edc7346ad2958aedeb6be1fa3e94ea80",
+    "independent_oracle_source_sha256": "bc98dabb14cd072458014cd5b7c7dfde078b44f937e50bcc2c0da34c1c4ec5e1",
+    "stock_observer_source_sha256": "290f7589a1be0faf567f1347d54496bbde16f8033320d4ccb28ea93c8bfa4b70",
+    "source_manifest_sha256": "05d5825da9d8fb67f9d6c8430fe1b0d58c517f24250074dac824b3b745bf8bd3",
+    "tokenizer_observation_sha256": "22947782c3bacf2c872cfb8b56da7e284a488fd4a05dc2bdaac9671fb83448ef",
+    "public_directory": "llama31-8b-hello-4e6e1631/public",
+    "scope": "All 675 public file SHA-256 values were checked against the manifest after transfer. Both verifier builds excluded the prover and CUDA crates."
+  },
+  "independent_package_parser": {
+    "source_sha256": "5265e3877ee0352e1646985d3200ce6936f08cd4c26cf73c0d7d4e4b445b946b",
+    "report_sha256": "2b1e208afa3c83fb2c2d3d35e07ec5f766bbba225941b5fdbaeed85132f715ff",
+    "scope": "Python independently parsed the transferred framing, rebuilt both embedding paths, bound each context tag to the oracle activation and reconstructed all projection output vectors. The Linux and macOS SDK replays perform recursive PCS verification.",
+    "independent_embedding_paths_checked": 2,
+    "identical_norm_vectors": 65,
+    "identical_role_raw_hashes": 225,
+    "identical_salted_matrix_roots": 336,
+    "checked_block_state_and_trace_pairs": 64,
+    "independently_checked_context_tags": 672,
+    "complete_projection_input_bindings": 450,
+    "complete_projection_output_vectors": 450
+  }
+}

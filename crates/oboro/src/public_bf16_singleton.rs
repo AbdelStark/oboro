@@ -1,13 +1,16 @@
-//! Dense Llama public arithmetic for one token, batch one, position zero and an
-//! empty KV cache. The caller registers the model and supplies each requested
-//! projection. The returned hashes audit the execution; projection provenance
-//! and PCS verification belong to the source implementation.
+//! Dense Llama public arithmetic for a singleton or a two-token causal prefix,
+//! with batch one and an initially empty KV cache. The caller registers the
+//! model and supplies each requested projection. The returned hashes audit the
+//! execution. The source authenticates projection provenance and PCS openings.
 
 pub(crate) mod arithmetic;
-use arithmetic::{add, attention, finite_row, lowest_argmax, multiply, norm, silu};
+mod pair;
+use arithmetic::{add, finite_row, lowest_argmax, multiply, norm, silu};
 use oboro_core::Sha512;
 use oboro_ir::native_fp::{NativeFpError, MAX_NATIVE_DOT_LEN};
 use oboro_ir::{LayerKind, ModelBlueprint};
+pub use pair::execute_pair;
+use pair::Position;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SingletonShape {
@@ -144,9 +147,10 @@ fn block<S: SingletonSource>(
     epsilon: u32,
     state: &[u16],
     source: &mut S,
+    position: &mut Position<'_>,
 ) -> Result<(Vec<u16>, BlockAudit), S::Error> {
     let mut trace = Sha512::new();
-    trace.update(b"OBORO-public-singleton-bf16-block-v1");
+    position.trace_domain(&mut trace);
     trace.update(&token.to_le_bytes());
     trace.update(&epsilon.to_le_bytes());
     for x in [
@@ -171,23 +175,7 @@ fn block<S: SingletonSource>(
     let q = project(source, ProjectionRole::Query(layer), &x, shape.width)?;
     let k = project(source, ProjectionRole::Key(layer), &x, kv_width)?;
     let v = project(source, ProjectionRole::Value(layer), &x, kv_width)?;
-    let (scores, context) = attention(
-        shape.query_heads,
-        shape.kv_heads,
-        shape.head_width,
-        &q,
-        &k,
-        &v,
-    )?;
-    for (role, row) in [
-        (b"query".as_slice(), &q),
-        (b"key", &k),
-        (b"value", &v),
-        (b"scaled-score", &scores),
-        (b"attention-context", &context),
-    ] {
-        trace_row(&mut trace, role, row);
-    }
+    let context = position.attend(shape, layer, &q, k, v, &mut trace)?;
 
     let o = project(
         source,
@@ -236,6 +224,16 @@ pub fn execute_singleton<S: SingletonSource>(
     epsilon_bits: u32,
     source: &mut S,
 ) -> Result<SingletonResult, S::Error> {
+    execute(shape, token, epsilon_bits, source, &mut Position::Singleton)
+}
+
+fn execute<S: SingletonSource>(
+    shape: &SingletonShape,
+    token: u32,
+    epsilon_bits: u32,
+    source: &mut S,
+    position: &mut Position<'_>,
+) -> Result<SingletonResult, S::Error> {
     shape.validate()?;
     if token as usize >= shape.vocabulary_size {
         return Err(NativeFpError::Shape.into());
@@ -248,7 +246,7 @@ pub fn execute_singleton<S: SingletonSource>(
     finite_row(&state, shape.width)?;
     let mut blocks = Vec::new();
     for layer in 0..shape.layers {
-        let (next, audit) = block(shape, token, layer, epsilon_bits, &state, source)?;
+        let (next, audit) = block(shape, token, layer, epsilon_bits, &state, source, position)?;
         source.completed_block(&audit)?;
         blocks.push(audit);
         state = next;

@@ -181,3 +181,77 @@ fn serving_response_must_match_actual_full_vocab_argmax() {
     check_served_token(&actual, 1).unwrap();
     assert!(check_served_token(&actual, 0).is_err());
 }
+
+#[test]
+fn pair_checks_both_registered_embeddings_and_requires_each_receipt() {
+    // Adjacent tokens share an upper path but select distinct authentic rows.
+    let tokens = [6u32, 7u32];
+    let words = [vec![0x3f80u16; 4096], vec![0x4000u16; 4096]];
+    let salts = [[6; 64], [7; 64]];
+    let leaf = |i: usize| {
+        let cells = vec![M31::new(u32::from(words[i][0])); 4096];
+        hash_salted_leaf(
+            EMBEDDING_SOURCE_ID,
+            4096,
+            u64::from(tokens[i]),
+            &salts[i],
+            &cells,
+        )
+    };
+    let leaves = [leaf(0), leaf(1)];
+    let shared: Vec<_> = (1..17).map(|d| [d; 64]).collect();
+    let mut root = hash_internal_node(&leaves[0], &leaves[1]);
+    for (d, sibling) in shared.iter().enumerate() {
+        root = if (tokens[0] >> (d + 1)) & 1 == 0 {
+            hash_internal_node(&root, sibling)
+        } else {
+            hash_internal_node(sibling, &root)
+        };
+    }
+    let paths = [0, 1].map(|i| MerkleAuthPath512 {
+        leaf_index: tokens[i] as usize,
+        salt: salts[i],
+        siblings: [vec![leaves[1 - i]], shared.clone()].concat(),
+    });
+    let (registry, _) = fixture(root);
+    let ctx = registry.pair_context(tokens, 1, 0, 0).unwrap();
+    assert_eq!(ctx.registry_sha512, registry.digest());
+    assert_eq!(ctx.request_sha512, pair_request_sha512(tokens, 1).unwrap());
+    let mut streams = [MissingTile(0), MissingTile(0)];
+    let limits = WireLimits::default();
+    let openings = [(&words[0][..], &paths[0]), (&words[1][..], &paths[1])];
+    let swapped = [openings[1], openings[0]];
+    let result = registry.verify_pair(tokens, 0, swapped, &mut streams, &limits);
+    assert!(matches!(
+        result,
+        Err(OboroError::Verify(VerifyError::InvalidPolicy {
+            reason: "embedding path does not match requested token row"
+        }))
+    ));
+    let forged = [openings[0], (&words[0][..], &paths[1])];
+    assert!(registry
+        .verify_pair(tokens, 0, forged, &mut streams, &limits)
+        .is_err());
+    assert_eq!([streams[0].0, streams[1].0], [0, 0]);
+    let result = registry.verify_pair(tokens, 0, openings, &mut streams, &limits);
+    assert!(matches!(
+        result,
+        Err(OboroError::Verify(VerifyError::InvalidPolicy {
+            reason: "missing test projection receipt"
+        }))
+    ));
+    assert_eq!([streams[0].0, streams[1].0], [1, 0]);
+}
+
+#[test]
+fn pair_charges_both_positions_before_admission() {
+    let (mut registry, _) = fixture([8; 64]);
+    assert!(
+        (registry.interactive_bits() - registry.pair_interactive_bits().unwrap() - 1.0).abs()
+            < 1e-12
+    );
+    registry.interactive_error = 2.0_f64.powi(-361);
+    assert_eq!(registry.pair_interactive_bits().unwrap(), 360.0);
+    registry.interactive_error = f64::from_bits(registry.interactive_error.to_bits() + 1);
+    assert!(registry.pair_interactive_bits().is_err());
+}

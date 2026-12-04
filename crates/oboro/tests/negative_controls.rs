@@ -1524,3 +1524,100 @@ fn nc_maverick_expert_substitution_rejected_against_independent_raw_inventory() 
         }))
     ));
 }
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc_public_pair_rejects_receipts_from_another_position_prefix_or_mode() {
+    use oboro::core::{sha512, WireLimits};
+    use oboro::cuda::CpuReferenceGpuBackend;
+    use oboro::ir::native_fp::Bf16ProjectionContractions;
+    use oboro::pcs::LigeritoLevelSpec;
+    use oboro::prover::native_projection::Bf16DigitSource;
+    use oboro::public_bf16_model::{pair_request_sha512, request_sha512};
+    use oboro::public_bf16_projection::{
+        Bf16ProjectionAnchor, PublicBf16Projection, PublicProjectionContext,
+    };
+
+    let tokens = [42, 42];
+    let request = |t, p| pair_request_sha512(t, p).unwrap();
+    assert!(pair_request_sha512(tokens, 2).is_err());
+    assert!(pair_request_sha512([42, 128256], 0).is_err());
+    let mut context = PublicProjectionContext {
+        registry_sha512: [8; 64],
+        request_sha512: request(tokens, 1),
+        source_slot: 0,
+        output_row_offset: 0,
+    };
+    let weights = [0x3f80u16; 64];
+    let input = [0x3f80; 8];
+    let contractions = Bf16ProjectionContractions::from_operands(&weights, &input).unwrap();
+    let level = |level, log_rows, log_cols| LigeritoLevelSpec {
+        level,
+        log_rows,
+        log_cols,
+        q_queries: 1800,
+        cap_depth: 2,
+        blowup_bits: 1,
+    };
+    let levels = vec![level(0, 2, 4), level(1, 2, 2)];
+    let source = Bf16DigitSource::build(
+        &CpuReferenceGpuBackend,
+        &weights,
+        8,
+        contractions.weight_grid,
+        &levels[0],
+        16,
+        vec![[1; 64]; 32],
+    )
+    .unwrap();
+    let anchor = Bf16ProjectionAnchor {
+        root: source.tree.root(),
+        raw_sha512: sha512(
+            &weights
+                .iter()
+                .flat_map(|w| w.to_le_bytes())
+                .collect::<Vec<_>>(),
+        ),
+        rows: 8,
+        k: 8,
+        low_output_bits: 1,
+        weight_grid: contractions.weight_grid,
+        levels,
+        source_ids: vec![16, 17],
+    };
+    let stmt = PublicBf16Projection {
+        anchor: &anchor,
+        activation: &input,
+        output_bits: &contractions.output_bits,
+        pair_sums: &contractions.sums,
+    };
+    let limits = WireLimits::default();
+    let receipt = stmt
+        .prove_receipt(
+            &context,
+            &CpuReferenceGpuBackend,
+            &source.packed,
+            &source.tree,
+            &source.columns,
+            vec![vec![[2; 64]; 8]],
+            &limits,
+        )
+        .unwrap();
+    assert_eq!(
+        anchor
+            .verify_receipt(&context, &input, &receipt, &limits)
+            .unwrap(),
+        contractions.output_bits
+    );
+    for substitute in [
+        request(tokens, 0),
+        request([41, 42], 1),
+        request([42, 43], 1),
+        request_sha512(42),
+    ] {
+        context.request_sha512 = substitute;
+        assert!(anchor
+            .verify_receipt(&context, &input, &receipt, &limits)
+            .is_err());
+    }
+}

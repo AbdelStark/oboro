@@ -253,7 +253,12 @@ impl MaverickSource for CapturedGraph<'_> {
         if projection_role(slot, self.registry.route())? != role {
             return Err("captured graph derived a different active role".into());
         }
-        let (captured, outputs) = load_capture(self.dir, self.token, slot, rows, input.len())?;
+        let (captured, outputs) = load_capture(
+            &self.dir.join(format!("captures-{}", self.token)),
+            slot,
+            rows,
+            input.len(),
+        )?;
         if captured != input {
             return Err("captured projection input disagrees with graph handoff".into());
         }
@@ -368,17 +373,20 @@ fn prove(
         if registry.physical_sha512(role)? != m.physical {
             return Err("Maverick physical source differs from sealed inventory".into());
         }
-        let (input, outputs) = load_capture(dir, token, slot, rows, k)?;
+        let (input, outputs) = load_capture(&dir.join(format!("captures-{token}")), slot, rows, k)?;
         let captured = CapturedSlot {
-            slot,
             weights: &m.words,
             input: &input,
             outputs: &outputs,
             logical_sha512: m.logical,
         };
-        captured.prove(gpu, dir, registry.tiles(role)?, |offset| {
-            registry.context(token, slot as u32, offset)
-        })?;
+        captured.prove(
+            gpu,
+            &slot_dir(dir, slot),
+            &dir.join("public/receipts"),
+            registry.tiles(role)?,
+            registry.context(token, slot as u32, 0),
+        )?;
         eprintln!("proved Maverick slot {slot} {role:?}");
     }
     Ok(())

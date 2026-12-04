@@ -122,6 +122,14 @@ impl ModelRegistry {
         -self.interactive_error.log2()
     }
 
+    /// Union bound on all projection reductions at both causal positions.
+    pub fn pair_interactive_bits(&self) -> Result<f64, OboroError> {
+        // Binary scaling by two is exact throughout the admitted range.
+        let error = self.interactive_error * 2.0;
+        require_policy3_security(error).map_err(VerifyError::from)?;
+        Ok(-error.log2())
+    }
+
     pub fn encode(&self) -> Result<Vec<u8>, OboroError> {
         let mut bytes = Vec::new();
         bytes.extend(HEADER);
