@@ -46,7 +46,10 @@ fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if let Some((command, rest)) = args.split_first() {
         if command == "block" {
-            return block::run(rest);
+            return block::run(rest, block::Format::Scalar);
+        }
+        if command == "block-joint" {
+            return block::run(rest, block::Format::Joint);
         }
     }
     let [dir, pin, a, b, expected] = args.as_slice() else {

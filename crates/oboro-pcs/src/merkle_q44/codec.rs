@@ -223,9 +223,13 @@ impl Q44SegmentGeometry {
         Ok(())
     }
 
-    pub(crate) fn check_minimum_extent(self, limits: &WireLimits) -> Result<(), VerifyError> {
+    pub(crate) fn minimum_extent(self, limits: &WireLimits) -> Result<usize, VerifyError> {
         let bitmap = self.checked_bitmap_len(limits)?;
-        Ok(check_bytes(self.wire_bytes(bitmap, 0, 1), limits, None).map(|_| ())?)
+        Ok(check_bytes(
+            self.wire_bytes(bitmap, usize::from(self.tree_depth), 1),
+            limits,
+            None,
+        )?)
     }
 
     pub(crate) fn layout(
