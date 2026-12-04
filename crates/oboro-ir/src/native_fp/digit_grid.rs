@@ -129,7 +129,7 @@ impl Bf16ProjectionContractions {
     /// four signed digit products per pair of nonzero operands.
     pub fn from_operands(weights: &[u16], input: &[u16]) -> Result<Self, NativeFpError> {
         let k = input.len();
-        let bound = contraction_bound(k)?;
+        contraction_bound(k)?;
         if weights.is_empty() || weights.len() % k != 0 {
             return Err(NativeFpError::Shape);
         }
@@ -147,7 +147,6 @@ impl Bf16ProjectionContractions {
         sums.try_reserve_exact(len)
             .map_err(|_| NativeFpError::Shape)?;
         sums.resize(len, 0);
-        let mut output_bits = Vec::with_capacity(rows);
         for (row, claims) in weights.chunks_exact(k).zip(sums.chunks_exact_mut(pairs)) {
             for (&raw, &x) in row.iter().zip(&inputs) {
                 let w = weight_grid.pair(raw)?;
@@ -163,6 +162,30 @@ impl Bf16ProjectionContractions {
                     }
                 }
             }
+        }
+        Self::from_sums(weight_grid, input_grid, k, rows, sums)
+    }
+
+    /// Bounds-check the digit-pair dot products and round each complete sum once.
+    /// Claims are laid out as `[output][weight digit][activation digit]`. The
+    /// caller authenticates their values against the operands before acceptance.
+    pub fn from_sums(
+        weight_grid: Bf16DigitGrid,
+        input_grid: Bf16DigitGrid,
+        k: usize,
+        rows: usize,
+        sums: Vec<i32>,
+    ) -> Result<Self, NativeFpError> {
+        let bound = contraction_bound(k)?;
+        let pairs = weight_grid.len() * input_grid.len();
+        if rows == 0 || rows.checked_mul(pairs) != Some(sums.len()) {
+            return Err(NativeFpError::Shape);
+        }
+        let mut output_bits = Vec::new();
+        output_bits
+            .try_reserve_exact(rows)
+            .map_err(|_| NativeFpError::Shape)?;
+        for claims in sums.chunks_exact(pairs) {
             output_bits.push(round_row(weight_grid, input_grid, bound, claims)?);
         }
         Ok(Self {

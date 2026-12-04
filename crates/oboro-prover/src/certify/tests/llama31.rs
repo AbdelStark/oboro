@@ -86,6 +86,15 @@ fn complete_inventory_streams_data_from_the_validated_handle() {
     .unwrap();
     assert_eq!(norm.len(), 8192);
     assert_eq!(&norm[8190..], &[0x5a, 0x3f]);
+    let (words, digest) = cp.read_bf16_words("model.norm.weight", 4096).unwrap();
+    assert_eq!(words.len(), 4096);
+    assert_eq!(words[4095], 0x3f5a);
+    assert_eq!(digest, oboro_core::sha512(&norm));
+    assert!(cp.read_bf16_words("model.norm.weight", usize::MAX).is_err());
+    assert_eq!(
+        cp.read_bf16_words("no-such-source", 1),
+        Err(ShardError::TensorNotFound)
+    );
     File::create(&paths[0]).unwrap();
     assert_eq!(cp.scan_payloads(), Err(ShardError::FileChanged));
 }

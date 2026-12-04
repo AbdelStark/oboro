@@ -1433,3 +1433,7 @@ mod bf16_projection;
 
 #[path = "support/bf16_prefix.rs"]
 mod bf16_prefix;
+
+#[cfg(feature = "proving")]
+#[path = "support/bf16_device_contractions.rs"]
+mod bf16_device_contractions;

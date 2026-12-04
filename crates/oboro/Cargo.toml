@@ -36,3 +36,7 @@ required-features = ["cuda"]
 [[example]]
 name = "verify_llama_projection"
 required-features = ["cuda"]
+
+[[example]]
+name = "run_llama_singleton"
+required-features = ["cuda"]

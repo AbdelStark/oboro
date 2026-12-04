@@ -49,6 +49,7 @@ pub mod certify;
 mod circle_rows;
 pub use circle_rows::encode_circle_extension_rows;
 mod epoch;
+pub mod native_projection;
 mod observed;
 use oboro_core::observability::{AuditChainError, ProverStage};
 pub use observed::prove_public_fixture_with_observability;
@@ -109,6 +110,7 @@ pub enum ProverError {
     Merkle(MerkleError),
     MaskLedger(MaskLedgerError),
     Ir(IrError),
+    NativeFp(oboro_ir::native_fp::NativeFpError),
     Moe(MoeError),
     Cuda(CudaError),
     Epoch(EpochError),
@@ -135,6 +137,7 @@ impl fmt::Display for ProverError {
             Self::Merkle(e) => write!(f, "Merkle error: {e}"),
             Self::MaskLedger(e) => write!(f, "MaskLedger error: {e}"),
             Self::Ir(e) => write!(f, "IR error: {e}"),
+            Self::NativeFp(e) => e.fmt(f),
             Self::Moe(e) => write!(f, "MoE error: {e}"),
             Self::Cuda(e) => write!(f, "CUDA/GEMV error: {e}"),
             Self::Epoch(e) => write!(f, "epoch error: {e}"),
@@ -157,6 +160,7 @@ impl std::error::Error for ProverError {
             Self::Merkle(e) => e,
             Self::MaskLedger(e) => e,
             Self::Ir(e) => e,
+            Self::NativeFp(e) => e,
             Self::Moe(e) => e,
             Self::Cuda(e) => e,
             Self::Epoch(e) => e,
@@ -183,6 +187,7 @@ impl OboroErrorCode for ProverError {
             Self::Merkle(e) => e.code(),
             Self::MaskLedger(e) => e.code(),
             Self::Ir(e) => e.code(),
+            Self::NativeFp(e) => e.code(),
             Self::Moe(e) => e.code(),
             Self::Cuda(e) => e.code(),
             Self::Epoch(e) => e.code(),
@@ -259,6 +264,12 @@ impl From<MoeError> for ProverError {
 impl From<CudaError> for ProverError {
     fn from(v: CudaError) -> Self {
         Self::Cuda(v)
+    }
+}
+
+impl From<oboro_ir::native_fp::NativeFpError> for ProverError {
+    fn from(error: oboro_ir::native_fp::NativeFpError) -> Self {
+        Self::NativeFp(error)
     }
 }
 
