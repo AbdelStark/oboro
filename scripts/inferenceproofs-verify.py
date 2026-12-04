@@ -10,6 +10,7 @@ import stat
 import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 
@@ -68,8 +69,7 @@ def request_bytes(prompt, reply):
     )
 
 
-def pack(public, destination):
-    """Local transport for an already issued short package on the same filesystem."""
+def short_files(public):
     roots = [public / n for n in ("embeddings", "activations", "receipts")]
     if any(not stat.S_ISDIR(p.lstat().st_mode) for p in roots):
         raise ValueError("invalid source directories")
@@ -83,17 +83,70 @@ def pack(public, destination):
     names.extend(f"emb-{i}.bin" for i in range(positions))
     if len(set(names)) != 336 + 225 + positions or len(names) != len(set(names)):
         raise ValueError("wrong number of source files")
+    for name in sorted(names):
+        relative, cap = part_path(name, positions)
+        source = public / relative
+        public_file(source, cap)
+        yield name, source
+
+
+def pack(public, destination, grouped=False):
     if destination.exists() or destination.is_symlink():
         raise FileExistsError(destination)
     with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
         stage = Path(temp) / "parts"
         stage.mkdir()
-        for name in names:
-            relative, cap = part_path(name, positions)
-            source = public / relative
-            public_file(source, cap)
-            os.link(source, stage / name)
+        if grouped:
+            with tarfile.open(stage / "cohort.tar", "x:", format=tarfile.USTAR_FORMAT) as archive:
+                for name, source in short_files(public):
+                    with source.open("rb") as f:
+                        archive.addfile(cohort_member(name, os.fstat(f.fileno()).st_size), f)
+        else:
+            for name, source in short_files(public):
+                os.link(source, stage / name)
         stage.rename(destination)
+
+
+def cohort_member(name, size):
+    member = tarfile.TarInfo(name)
+    member.size = size
+    return member
+
+
+def unpack_cohort(archive, public, positions):
+    public_file(archive, 64 << 30)
+    last_name = ""
+    remaining_members = {"receipts": 336, "activations": 225, "embeddings": positions}
+    # Read a single plain USTAR header before any payload or metadata allocation.
+    with archive.open("rb") as source:
+        for _ in range(336 + 225 + positions):
+            header = source.read(tarfile.BLOCKSIZE)
+            member = tarfile.TarInfo.frombuf(header, "ascii", "strict")
+            relative, cap = part_path(member.name, positions)
+            kind = relative.parts[0]
+            remaining_members[kind] -= 1
+            if not (last_name < member.name and 0 < member.size <= cap
+                    and remaining_members[kind] >= 0
+                    and header == cohort_member(member.name, member.size).tobuf(tarfile.USTAR_FORMAT)):
+                raise ValueError("invalid cohort member, extent or order")
+            last_name = member.name
+            destination = public / relative
+            destination.parent.mkdir(exist_ok=True, parents=True)
+            with destination.open("xb") as target:
+                remaining = member.size
+                while remaining:
+                    chunk = source.read(min(remaining, 1 << 20))
+                    if not chunk:
+                        raise ValueError("truncated cohort member")
+                    target.write(chunk)
+                    remaining -= len(chunk)
+            padding = -member.size % tarfile.BLOCKSIZE
+            if source.read(padding) != bytes(padding):
+                raise ValueError("invalid cohort padding")
+        end = 2 * tarfile.BLOCKSIZE
+        end += -(source.tell() + end) % tarfile.RECORDSIZE
+        if source.read(end + 1) != bytes(end):
+            raise ValueError("invalid cohort trailer")
 
 
 def verify(io, job, binary):
@@ -122,17 +175,19 @@ def verify(io, job, binary):
         public = Path(directory)
         shutil.copyfile(registry, public / "registry.bin")
         (public / "request.bin").write_bytes(request)
-        count = 0
-        for name in bounded_names(proof, 336 + 225 + n):
-            part = proof / name
-            path, cap = part_path(name, n)
-            public_file(part, cap)
-            count += 1
-            destination = public / path
-            destination.parent.mkdir(exist_ok=True, parents=True)
-            os.link(part, destination)
-        if count != 336 + 225 + n:
-            raise ValueError("missing proof parts")
+        names = list(bounded_names(proof, 336 + 225 + n))
+        if names == ["cohort.tar"]:
+            unpack_cohort(proof / names[0], public, n)
+        else:
+            if len(names) != 336 + 225 + n:
+                raise ValueError("wrong number of proof parts")
+            for name in names:
+                part = proof / name
+                path, cap = part_path(name, n)
+                public_file(part, cap)
+                destination = public / path
+                destination.parent.mkdir(exist_ok=True, parents=True)
+                os.link(part, destination)
         argv = [binary, "greedy-reply", ".", pin, str(len(reply)), request_pin]
         start = time.monotonic_ns()
         proc = subprocess.run(argv, cwd=public, capture_output=True, text=True, check=False)
@@ -157,11 +212,11 @@ def verify(io, job, binary):
 
 
 def main():
-    if len(sys.argv) == 4 and sys.argv[1] == "pack-short":
-        pack(Path(sys.argv[2]), Path(sys.argv[3]))
+    if len(sys.argv) == 4 and sys.argv[1] in ("pack-short", "pack-short-cohort"):
+        pack(Path(sys.argv[2]), Path(sys.argv[3]), grouped=sys.argv[1] == "pack-short-cohort")
         return
     if sys.argv[1:] != ["verify", "/io/job.json", "/io/out.json"]:
-        raise SystemExit("expected verify /io/job.json /io/out.json or pack-short PUBLIC NEW_DIRECTORY")
+        raise SystemExit("expected verify /io/job.json /io/out.json or pack-short[-cohort] PUBLIC NEW_DIRECTORY")
     io = Path(os.environ.get("IPROOFS_IO", "/io"))
     job = io / "job.json"
     public_file(job, 128 << 10)
