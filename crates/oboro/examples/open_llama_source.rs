@@ -1,66 +1,26 @@
 //! Open the complete public layer-zero query projection of the BF16 Llama
 //! checkpoint. The claim is a multilinear evaluation of raw BF16 words.
-use oboro::core::secret::{EntropySource, OsCsprng};
+#[path = "support/llama_bf16.rs"]
+mod llama_bf16;
+
+use llama_bf16::{salts, source_columns, source_words, TENSOR};
+use oboro::core::secret::OsCsprng;
 use oboro::core::{
-    ArithmeticProfile, ChallengePhase, Ext16M31 as F, ObroHeader, RegimeFlags, Sha512,
-    Transcript512, TranscriptError, M31,
+    ArithmeticProfile, ChallengePhase, Ext16M31 as F, ObroHeader, RegimeFlags, Transcript512,
+    TranscriptError, M31,
 };
-use oboro::cuda::{CudaKernelBackend, FftDirection, GpuKernelBackend};
+use oboro::cuda::CudaKernelBackend;
 use oboro::pcs::interlevel::{PublicRecursiveClaim, SourceKind};
-use oboro::pcs::{CircleFftPlan, LigeritoLevelSpec, SaltedMerkleTree512};
-use oboro::prover::{certify::Llama31Bf16Checkpoint, encode_circle_extension_rows};
+use oboro::pcs::{LigeritoLevelSpec, SaltedMerkleTree512};
+use oboro::prover::encode_circle_extension_rows;
 use std::error::Error;
 use std::path::PathBuf;
 
-const TENSOR: &str = "model.layers.0.self_attn.q_proj.weight";
 const LOG_ROWS: u32 = 6;
 const LOG_COLS: u32 = 18;
 const WIDTH: usize = 1 << LOG_COLS;
 const ROWS: usize = 1 << LOG_ROWS;
 const DRAW_COUNT: usize = 1800;
-
-fn source_words(paths: &[PathBuf]) -> Result<(Vec<M31>, [u8; 64]), Box<dyn Error>> {
-    let mut checkpoint = Llama31Bf16Checkpoint::open(paths, 64 << 20)?;
-    let mut words = Vec::with_capacity(WIDTH * ROWS);
-    let mut hash = Sha512::new();
-    let mut low = None;
-    checkpoint.stream_tensor(TENSOR, |bytes| {
-        hash.update(bytes);
-        for &byte in bytes {
-            if let Some(lo) = low.take() {
-                words.push(M31::new(u32::from(u16::from_le_bytes([lo, byte]))));
-            } else {
-                low = Some(byte);
-            }
-        }
-        Ok(())
-    })?;
-    if low.is_some() || words.len() != WIDTH * ROWS {
-        return Err("unexpected BF16 projection size".into());
-    }
-    Ok((words, hash.finalize()))
-}
-
-fn source_columns(gpu: &CudaKernelBackend, words: &[M31]) -> Result<Vec<Vec<M31>>, Box<dyn Error>> {
-    let plan = CircleFftPlan::new(LOG_COLS + 1)?;
-    let n = plan.domain_size();
-    let mut columns: Vec<_> = (0..n).map(|_| Vec::with_capacity(ROWS)).collect();
-    let mut plane = vec![M31::ZERO; n];
-    let mut reference = vec![M31::ZERO; n];
-    for row in words.chunks_exact(WIDTH) {
-        plane[..WIDTH].copy_from_slice(row);
-        plane[WIDTH..].fill(M31::ZERO);
-        gpu.circle_fft_batch_m31(&mut plane, n, FftDirection::Forward)?;
-        plan.forward_eval_m31(row, &mut reference)?;
-        if plane != reference {
-            return Err("GPU predecessor encoding disagrees with CPU".into());
-        }
-        for (c, &word) in columns.iter_mut().zip(&plane) {
-            c.push(word);
-        }
-    }
-    Ok(columns)
-}
 
 fn equality(tr: &mut Transcript512, bits: u32, label: &[u8]) -> Result<Vec<F>, TranscriptError> {
     let mut eq = vec![F::ONE];
@@ -93,14 +53,6 @@ fn start(
     Ok((tr, rows, weights))
 }
 
-fn salts(rng: &mut OsCsprng, count: usize) -> Result<Vec<[u8; 64]>, Box<dyn Error>> {
-    let mut salts = vec![[0u8; 64]; count];
-    for salt in &mut salts {
-        rng.fill_bytes(salt)?;
-    }
-    Ok(salts)
-}
-
 fn level(level: u8, log_cols: u32) -> LigeritoLevelSpec {
     LigeritoLevelSpec {
         level,
@@ -114,9 +66,9 @@ fn level(level: u8, log_cols: u32) -> LigeritoLevelSpec {
 
 fn main() -> Result<(), Box<dyn Error>> {
     let paths: Vec<_> = std::env::args_os().skip(1).map(PathBuf::from).collect();
-    let (words, digest) = source_words(&paths)?;
+    let (words, digest) = source_words(&paths, |raw| M31::new(u32::from(raw)))?;
     let gpu = CudaKernelBackend::open(0)?;
-    let columns = source_columns(&gpu, &words)?;
+    let columns = source_columns(&gpu, LOG_COLS, &words, |value| value)?;
     let mut rng = OsCsprng::new()?;
     let tree = SaltedMerkleTree512::build(1, &columns, salts(&mut rng, columns.len())?)?;
     let root = tree.root();

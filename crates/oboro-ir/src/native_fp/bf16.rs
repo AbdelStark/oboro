@@ -63,7 +63,7 @@ impl Bf16TieZonePolicy {
 }
 
 /// Signed significand and effective biased exponent of one finite operand.
-fn decode(raw: u16) -> Result<(i64, u16), NativeFpError> {
+pub(super) fn decode(raw: u16) -> Result<(i64, u16), NativeFpError> {
     let exponent = (raw >> 7) & 0xff;
     if exponent == 0xff {
         return Err(NativeFpError::NonFinite);

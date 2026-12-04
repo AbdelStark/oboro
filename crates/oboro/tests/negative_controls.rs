@@ -1426,3 +1426,7 @@ fn nc_interlevel_sumcheck_binds_successor_and_both_openings() {
     // Two row bits exercise round order on a successor with a different coset.
     check_two_levels::<Ext16M31>(ArithmeticProfile::ExactCqis16M31Td, 2, 9, cpu_columns);
 }
+
+#[cfg(feature = "proving")]
+#[path = "support/bf16_projection.rs"]
+mod bf16_projection;

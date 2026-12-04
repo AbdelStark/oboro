@@ -1,0 +1,158 @@
+use super::*;
+use crate::native_fp::bf16_dot;
+
+#[test]
+fn verifier_recovers_grids_from_authenticated_metadata() {
+    for (words, unit, count) in [
+        (&[0x8000][..], 0, 1),
+        (&[0x0001, 0x7f7f], -133, 38),
+        (&[0x7f00], 127, 1),
+        (&[0x7f7f], 120, 2),
+    ] {
+        let grid = Bf16DigitGrid::from_words(words).unwrap();
+        assert_eq!((grid.exponent(), grid.len()), (unit, count));
+        assert_eq!(Bf16DigitGrid::from_descriptor(unit, count).unwrap(), grid);
+    }
+    for (unit, count) in [
+        (i32::MIN, 1),
+        (-134, 1),
+        (128, 1),
+        (i32::MAX, 1),
+        (-133, 0),
+        (-133, 39),
+        (120, 3),
+        (127, 2),
+        (0, usize::MAX),
+    ] {
+        assert_eq!(
+            Bf16DigitGrid::from_descriptor(unit, count),
+            Err(NativeFpError::InvalidEncoding)
+        );
+    }
+}
+
+#[test]
+fn all_finite_encodings_reconstruct_exactly_on_the_full_grid() {
+    let grid = Bf16DigitGrid::from_words(&[1, 0x7f7f]).unwrap();
+    assert_eq!((grid.exponent(), grid.len()), (-133, 38));
+    let mut digits = vec![0; grid.len()];
+    for word in 0..=u16::MAX {
+        let expected = f32::from_bits(u32::from(word) << 16);
+        if !expected.is_finite() {
+            assert_eq!(
+                grid.digits(word, &mut digits),
+                Err(NativeFpError::NonFinite)
+            );
+            continue;
+        }
+        grid.digits(word, &mut digits).unwrap();
+        let value: f64 = digits
+            .iter()
+            .enumerate()
+            .map(|(i, &d)| {
+                assert!(d.unsigned_abs() <= 127);
+                assert!(d == 0 || (d < 0) == expected.is_sign_negative());
+                f64::from(d) * 2f64.powi(grid.exponent() + (7 * i) as i32)
+            })
+            .sum();
+        assert_eq!(value, f64::from(expected));
+    }
+}
+
+#[test]
+fn reject_out_of_grid_words_before_changing_the_output() {
+    let grid = Bf16DigitGrid::from_words(&[0x3f80, 0x8000, 0x4000]).unwrap();
+    assert_eq!((grid.exponent(), grid.len()), (0, 1));
+    let mut scratch = [37];
+    for (word, err) in [
+        (0x3f00, NativeFpError::InvalidEncoding),
+        (0x4300, NativeFpError::InvalidEncoding),
+        (0x7fc0, NativeFpError::NonFinite),
+    ] {
+        assert_eq!(grid.digits(word, &mut scratch), Err(err));
+        assert_eq!(scratch, [37]);
+    }
+    assert_eq!(grid.digits(0x3f80, &mut []), Err(NativeFpError::Shape));
+    assert_eq!(Bf16DigitGrid::from_words(&[]), Err(NativeFpError::Shape));
+    assert_eq!(
+        Bf16DigitGrid::from_words(&[0x7f80]),
+        Err(NativeFpError::NonFinite)
+    );
+    let zeros = Bf16DigitGrid::from_words(&[0x8000, 0]).unwrap();
+    assert_eq!((zeros.exponent(), zeros.len()), (0, 1));
+}
+
+#[test]
+fn rounds_once_even_at_ties_and_preserves_negative_underflow() {
+    let projection =
+        Bf16ProjectionContractions::from_operands(&[0x3f80, 0x3b80, 0x3f81, 0x3b80], &[0x3f80; 2])
+            .unwrap();
+    assert_eq!(projection.output_bits, [0x3f80, 0x3f82]);
+    let zeros = Bf16ProjectionContractions::from_operands(&[0x8000, 0x8001], &[1]).unwrap();
+    assert_eq!(zeros.output_bits, [0, 0x8000]);
+    let extreme =
+        Bf16ProjectionContractions::from_operands(&[0x7f7f, 0x7f7f], &[0x7f7f, 0xff7f]).unwrap();
+    assert_eq!(extreme.output_bits, [0]);
+    assert!(matches!(
+        Bf16ProjectionContractions::from_operands(&[0x7f7f], &[0x7f7f]),
+        Err(NativeFpError::Overflow)
+    ));
+}
+
+#[test]
+fn ordered_contractions_match_dense_products_and_independent_bf16_oracle() {
+    let mut seed = 937u32;
+    let mut sample = || {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        let exp = 80 + (seed >> 17) % 70;
+        ((seed & (1 << 15)) | (exp << 7) | (seed & 0x7f)) as u16
+    };
+    for k in [1, 7, 67, 4096] {
+        let w: Vec<_> = (0..3 * k).map(|_| sample()).collect();
+        let x: Vec<_> = (0..k).map(|_| sample()).collect();
+        let p = Bf16ProjectionContractions::from_operands(&w, &x).unwrap();
+        let mut wd = vec![0; p.weight_grid.len()];
+        let mut xd = vec![0; p.input_grid.len()];
+        let pairs = wd.len() * xd.len();
+        for (row, w) in w.chunks_exact(k).enumerate() {
+            assert_eq!(p.output_bits[row], bf16_dot(w, &x).unwrap().bits);
+            let mut reference = vec![0i32; pairs];
+            for (&a, &b) in w.iter().zip(&x) {
+                p.weight_grid.digits(a, &mut wd).unwrap();
+                p.input_grid.digits(b, &mut xd).unwrap();
+                for (i, &u) in wd.iter().enumerate() {
+                    for (j, &v) in xd.iter().enumerate() {
+                        reference[i * xd.len() + j] += i32::from(u) * i32::from(v);
+                    }
+                }
+            }
+            assert_eq!(p.sums[row * pairs..(row + 1) * pairs], reference);
+        }
+        Bf16ProjectionContractions::verify_outputs(
+            p.weight_grid,
+            p.input_grid,
+            k,
+            3,
+            &p.sums,
+            &p.output_bits,
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn check_signed_claims_before_recombination() {
+    let g = Bf16DigitGrid::from_words(&[0x3f80]).unwrap();
+    let check = |k, rows, sums: &[i32], outputs: &[u16]| {
+        Bf16ProjectionContractions::verify_outputs(g, g, k, rows, sums, outputs)
+    };
+    for value in [127 * 127 + 1, -(127 * 127) - 1, i32::MIN] {
+        assert_eq!(check(1, 1, &[value], &[0]), Err(NativeFpError::Bound));
+    }
+    assert_eq!(check(1, 1, &[1], &[0]), Err(NativeFpError::ClaimMismatch));
+    for (k, rows) in [(0, 1), (MAX_NATIVE_DOT_LEN + 1, 1), (1, usize::MAX), (1, 0)] {
+        assert_eq!(check(k, rows, &[1], &[0]), Err(NativeFpError::Shape));
+    }
+    assert_eq!(check(1, 1, &[1, 2], &[0]), Err(NativeFpError::Shape));
+    assert_eq!(check(1, 1, &[1], &[]), Err(NativeFpError::Shape));
+}

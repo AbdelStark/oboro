@@ -10,11 +10,13 @@
 mod accumulator;
 mod bf16;
 mod blocks;
+mod digit_grid;
 mod profiler;
 mod unary;
 
 pub use bf16::*;
 pub use blocks::*;
+pub use digit_grid::{Bf16DigitGrid, Bf16ProjectionContractions};
 pub use profiler::{profile_public_bf16_projection, PublicBf16ProjectionProfile};
 pub use unary::{bf16_unary_table_digest, Bf16Unary};
 

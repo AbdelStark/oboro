@@ -75,6 +75,30 @@ pub struct PublicRecursiveProof<F> {
     pub terminal_opening: Q44OpeningBundle,
 }
 
+/// Check the combined interactive Policy 3 budget, including the enclosing
+/// relation's polynomial identity of total degree `additional_degree` in F.
+pub fn require_composed_recursive_budget<F: ExtensionField>(
+    levels: &[LigeritoLevelSpec],
+    additional_degree: u32,
+) -> Result<(), VerifyError> {
+    if !(2..=9).contains(&levels.len()) {
+        return Err(invalid("invalid number of recursive levels"));
+    }
+    let schedule = RecursivePcsSchedule {
+        regime: PcsSoundnessRegime::UnconditionalPolicy3Udr,
+        target_bits: 360,
+        levels: levels.to_vec(),
+    };
+    let level_errors = schedule.soundness_error::<F>()?;
+    // One random linear batch and a quadratic test per successor row bit.
+    let charges: u32 = levels[1..].iter().map(|l| 1 + 2 * l.log_rows).sum();
+    let reductions =
+        crate::udr::field_error::<F>(f64::from(charges) + f64::from(additional_degree));
+    Ok(require_policy3_security(round_error_up(
+        level_errors + reductions,
+    ))?)
+}
+
 use std::borrow::Cow;
 
 struct RunningClaim<'a, F: ExtensionField> {
@@ -153,21 +177,10 @@ impl<F: ExtensionField> PublicRecursiveClaim<'_, F> {
         {
             return Err(VerifyError::ConfidentialProfileUnavailable);
         }
-        if !(2..=9).contains(&self.levels.len()) || self.source_ids.len() != self.levels.len() {
+        if self.source_ids.len() != self.levels.len() {
             return Err(invalid("invalid number of recursive levels or source IDs"));
         }
-        let schedule = RecursivePcsSchedule {
-            regime: PcsSoundnessRegime::UnconditionalPolicy3Udr,
-            target_bits: 360,
-            levels: self.levels.to_vec(),
-        };
-        let level_errors = schedule.soundness_error::<F>()?;
-        let charges: u32 = self.levels[1..]
-            .iter()
-            .map(|level| 1 + 2 * level.log_rows)
-            .sum();
-        let reduction = crate::udr::field_error::<F>(f64::from(charges));
-        require_policy3_security(round_error_up(level_errors + reduction))?;
+        require_composed_recursive_budget::<F>(self.levels, 0)?;
         let a = &self.levels[0];
         if self.running_weights.len() != 1usize << a.log_cols
             || self.row_weights.len() != 1usize << a.log_rows
