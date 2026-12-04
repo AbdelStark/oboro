@@ -15,7 +15,7 @@ Consider using a single OBPR v2 opening per registered tile across all positions
 | All frame prefixes, minimum | 39,560,304,384 B |
 | Public projection input sidecars | 2,556,026,880 B |
 
-These are encoding requirements with the registered layout and a full vocabulary projection at every position. They exclude recursive openings, embeddings and the registry. The SDK separately enforces a 32-position limit on each joint opening. The complete request therefore needs a different composition even if it runs on an H200. An option is to authenticate the exact KV and request lineage across position groups, verify all greedy feedback and account for the union of all their security errors. Publication of a 512+512 overhead requires the complete run. [Marginal append measurement](llama31-8b-public-kv-append.md) · [Full-run tracker](https://github.com/AbdelStark/oboro/issues/214)
+These are encoding requirements with the registered layout and a full vocabulary projection at every position. They exclude recursive openings, embeddings and the registry. The SDK separately enforces a 32-position limit on each joint opening. The complete request therefore needs a different composition even if it runs on an H200. An option is to authenticate the exact KV and request lineage across position groups, verify all greedy feedback and account for the union of all their security errors. Publication of a 512+512 overhead requires the complete run. [Marginal append measurement](llama31-8b-public-kv-append.md) · [Full-run tracker](https://github.com/AbdelStark/oboro/issues/198)
 
 ## Reproduce the calculation
 
