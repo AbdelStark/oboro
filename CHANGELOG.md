@@ -6,6 +6,8 @@ Cargo versions identify the software release. The version byte in an OBRO proof 
 
 ### Added
 
+- Added a provisional mask-prefix Circle row layout with cumulative opening capacity and checked logical weights. [#167](https://github.com/AbdelStark/oboro/issues/167)
+
 - Added a public two-level Circle opening that authenticates a reduced inner product across different Circle domains. [#165](https://github.com/AbdelStark/oboro/issues/165)
 
 - Added the public Circle terminal fold check for both extension fields. [#163](https://github.com/AbdelStark/oboro/issues/163)

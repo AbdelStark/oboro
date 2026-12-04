@@ -1,9 +1,8 @@
-//! Circle Odd-Tail Parity Law validator (`Cycle+21`).
+//! Positive odd mask widths and coefficient capacity for V1 data-first rows.
 //!
-//! On Circle domains `x^2 + y^2 == 1`, every basis function `v_h(x)` (`h >= 2`) is even in `x`.
-//! Conjugate mirror pairs `(x, y), (-x, y)` cause every EVEN randomizer tail `r_rand` to drop rank
-//! to `r_rand - 1` (`TV = 1` zero-knowledge failure), whereas every ODD `r_rand` achieves full rank
-//! with `0` column-alignment waste (`step = 1` vs FlashProve's `2^ceil_log2(r)`).
+//! Even widths can lose rank on subsets containing Circle mirror pairs. For an
+//! odd suffix, the evaluation rank also depends on the coefficient offset.
+//! The provisional mask-prefix rank proof is in docs/spec/02 §5.1.
 
 use core::fmt;
 use oboro_core::{ErrorCode, OboroErrorCode};
