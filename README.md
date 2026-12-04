@@ -12,6 +12,8 @@ For the offline developer workflow and gadget review requirements, see [Contribu
 
 ## Quickstart
 
+For an end-to-end public Llama 3.1 8B inference, the CUDA issuer registers the pinned checkpoint and proves all 32 blocks and the vocabulary head for a single token at position zero. A verifier-only CPU process checks the token against a trusted registry using the disclosed embedding opening, norm vectors and projection receipts. [Build, prove and replay the singleton](docs/rfcs/RFC-0009-native-fp-ziv-single-rounding.md#full-public-llama-31-singleton-replay)
+
 ```sh
 # Run the workspace tests and constructive negative controls offline
 CARGO_TARGET_DIR=/tmp/oboro-target cargo test --workspace

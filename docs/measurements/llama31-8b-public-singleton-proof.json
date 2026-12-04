@@ -1,0 +1,410 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_verified_public_singleton_proof",
+  "evidence_class": "MeasuredHardware",
+  "date_utc": "2026-12-04",
+  "checkpoint": {
+    "repository": "unsloth/llama-3.1-8B-Instruct",
+    "revision": "4699cc75b550f9c6f3173fb80f4703b62d946aa5",
+    "shards": [
+      {
+        "file": "model-00001-of-00004.safetensors",
+        "bytes": 4976698672,
+        "sha256": "2b1879f356aed350030bb40eb45ad362c89d9891096f79a3ab323d3ba5607668",
+        "upstream_lfs_pointer_git_blob": "a59dca28867995c0d05384251ac5f4d62461a226"
+      },
+      {
+        "file": "model-00002-of-00004.safetensors",
+        "bytes": 4999802720,
+        "sha256": "09d433f650646834a83c580877bd60c6d1f88f7755305c12576b5c7058f9af15",
+        "upstream_lfs_pointer_git_blob": "4ab0726caf5e75dd1e5700c7e7899ac8c0798428"
+      },
+      {
+        "file": "model-00003-of-00004.safetensors",
+        "bytes": 4915916176,
+        "sha256": "fc1cdddd6bfa91128d6e94ee73d0ce62bfcdb7af29e978ddcab30c66ae9ea7fa",
+        "upstream_lfs_pointer_git_blob": "5864b15557563e7700a3f95236afdee36f5fdb74"
+      },
+      {
+        "file": "model-00004-of-00004.safetensors",
+        "bytes": 1168138808,
+        "sha256": "92ecfe1a2414458b4821ac8c13cf8cb70aed66b5eea8dc5ad9eeb4ff309d6d7b",
+        "upstream_lfs_pointer_git_blob": "b8babcaa5a888d6efd5c05206361b4685492ad13"
+      }
+    ],
+    "ordered_raw_tensor_inventory_sha512": "6c3f1f395f568c5d7cf5890d7b056701fec3d5c428789870725f3fc06a2ffec03ec7971a302186ce3623627f52be7301d74ad8500e3e11166fd7c2348368a5a3",
+    "upstream_pointer_provenance": {
+      "repository": "meta-llama/Llama-3.1-8B-Instruct",
+      "revision": "0e9e39f249a16976918f6564b8830bc894c89659",
+      "tree_url": "https://huggingface.co/api/models/meta-llama/Llama-3.1-8B-Instruct/tree/0e9e39f249a16976918f6564b8830bc894c89659",
+      "verification": "Reconstruct the standard Git LFS pointer from each measured SHA-256 and file size. All four pointer sizes and Git blob identifiers match the published upstream revision."
+    }
+  },
+  "statement": {
+    "batch_size": 1,
+    "input_ids": [
+      128000
+    ],
+    "position": 0,
+    "initial_kv_length": 0,
+    "epsilon_binary32_bits": "0x3727c5ac",
+    "blocks": 32,
+    "projections": 225,
+    "projection_outputs": 1504512,
+    "scalar_weight_activation_pairs": 7504658432,
+    "logits": 128256,
+    "greedy_tie_break": "lowest token ID",
+    "expected_token_id": 14924,
+    "logits_sha512_encoding": "all logits in vocabulary order as little-endian BF16 words"
+  },
+  "protocol": {
+    "component": "Public OBPR v1 BF16 projection with signed radix-128 integer contractions and checked round-to-nearest-even BF16 outputs",
+    "digit_pcs_profile": "ExactCqis16M31Td (0x02), Ext16M31",
+    "regime_flags": 0,
+    "privacy": "Public activations, projection outputs and contraction sums.",
+    "interactive_bound": {
+      "policy": "Circle-Ligerito Policy 3 unique decoding radius",
+      "aggregate_soundness_bits": 386.16259044325034,
+      "required_bits": 360,
+      "scope": "All 336 tile relations, PCS queries, folds and interlevel reductions, charging up to 38 activation digits per tile."
+    },
+    "separate_obligations": [
+      "Confidential OBRO admission and TV = 0 transcript privacy",
+      "Multi-session Fiat–Shamir PQ-QROM bound"
+    ],
+    "nonlinearities": "The registered singleton graph uses coordinate-wise RMSNorm and SiLU enclosures. Singleton attention has one finite score per head and probability one. Other serving implementations can choose different BF16 logits."
+  },
+  "build": {
+    "issuer_and_lucid_verifier_commit": "fd1911b2c6d1bdeefddcdbe2a54874ff651da073",
+    "source_tar_sha256": "362409fa0bc5cdd1b464a36f9c4829ba0d989c38766c7cf47dd43a56570589ae",
+    "rust_toolchain": "1.90.0",
+    "issuer_cargo_features": [
+      "cuda",
+      "simd-sha512"
+    ],
+    "issuer_binary_sha256": "53dbad3b241fed728954e370583a740b18545de18444dee9638f1c9fc96eb5df",
+    "hopper_fatbin_sha256": "ee392fb4c58ceab39dda9a6487f19861eb91ac666d097ff80bdb470d41580049",
+    "cuda_arch": "sm_90a"
+  },
+  "gpu": {
+    "board_per_node": "NVIDIA H100 NVL",
+    "compute_capability": "9.0",
+    "reported_memory_mib": 95830,
+    "driver": "570.211.01",
+    "registration_and_proving_allocation_per_node": {
+      "gpus": 1,
+      "cpus": 16,
+      "requested_memory_gib": 64,
+      "concurrent_slot_range_workers": 4
+    },
+    "issuer_operations": [
+      "Signed digit-pair projections and challenged row folds using Tensor Core split GEMV",
+      "Batched Circle FFTs",
+      "Registered source SHA-512 salted leaves and Merkle layers"
+    ]
+  },
+  "registration": {
+    "lanes": [
+      {
+        "job": 8593,
+        "node": "h100-nvl-1-0-cc",
+        "slots": 105,
+        "ranges": 60,
+        "slurm_elapsed_seconds": 495
+      },
+      {
+        "job": 8594,
+        "node": "h100-nvl-1-1-cc",
+        "slots": 120,
+        "ranges": 69,
+        "slurm_elapsed_seconds": 599
+      }
+    ],
+    "seal_job": 8595,
+    "seal_process_wall_seconds": 10.13,
+    "registry_sha512": "eb614f791491341150233ebd38e26a705ac6bcf02d2060c2661da038754dc35d7411d2d40317c8fbad47dfbc83031d18dcf61bff0f1bb6fdf1d43c76f9e5a462",
+    "embedding_raw_sha512": "8be107a65dcd6d657a5ed37fc8c185d224e64f131634e255fcc9665f695ef5212bb183f639dba362fc593b33e0a0abe319a9bb186b0a2ad99df0f1dd534abb25",
+    "raw_tensor_comparison": {
+      "embedding": 1,
+      "norms": 65,
+      "projections": 225
+    },
+    "distinct_salted_projection_tile_roots": 336,
+    "trust": "The registrar binds the salted embedding and digit-codeword roots to the checkpoint. The verifier takes the registry SHA-512 from that independent channel. The raw inventory comparison covers all 291 tensors.",
+    "registration_parity_controls": [
+      {
+        "job": 8593,
+        "test": "h100_registered_digit_source_matches_all_scalar_cells_and_root",
+        "outcome": "passed",
+        "elapsed_seconds": 4.99
+      },
+      {
+        "job": 8594,
+        "matrix": "model.layers.0.self_attn.q_proj.weight",
+        "outcome": "full CPU and GPU registration roots matched",
+        "cpu_check_seconds": 10.05
+      }
+    ],
+    "embedding_salted_root_sha512": "fe3b84cddab07cadee1ee5ec637f8fc0fec472bc867911cd8b6051e52c340ab50cb2da2822c09e1a7de3d65bb69e91b6a857a58f163466b8522987b0cbe8731b",
+    "selected_embedding_row_sha512": "aee0099245e36e3dc6fdbb8895f3279bf0be89efb163fdbc6026a2017a88c4e3266c3a1628b80c0f7eda27a06f4e6c49d58b36bab46291cd84ef79b0a03fd8d5",
+    "embedding_sibling_count": 17,
+    "interval_utc": [
+      "2026-12-04T07:17:48Z",
+      "2026-12-04T07:30:38Z"
+    ],
+    "parallel_wall_seconds": 770,
+    "timing_scope": "Earliest GPU registration allocation start to latest registration allocation end. The second worker node began after its checkpoint replica was ready. Registry seal is a subsequent CPU process."
+  },
+  "capture": {
+    "job": 8596,
+    "process_wall_seconds": 170.74,
+    "peak_rss_kib": 1111816,
+    "input_token": 128000,
+    "token_id": 14924,
+    "all_projection_input_and_output_sha512_pairs_matched": 225,
+    "output_words_compared": 1504512,
+    "logits_sha512": "4947c25729c6548886c88a3958c68717c474e9d71e55effc88605343664c9807570dc0ca05a4af699850f33c87d961023e5cb57f6befb56dd065642f5cfdeae8",
+    "reference": {
+      "job": 8587,
+      "kind": "independent_numpy_bf16_singleton",
+      "report_sha256": "da90588a8888e48e0c142229a36ed50c562f42f39534914c92d690518f92dbba",
+      "integer_rounding_resolutions": 2439,
+      "companion_block_trace_report": "llama31-8b-public-singleton.json",
+      "companion_report_sha256": "da605455980aa311f8f601923a59e19bab0a6102197b02a5d7e85fdcd541737f"
+    }
+  },
+  "issuance": {
+    "lanes": [
+      {
+        "job": 8597,
+        "node": "h100-nvl-1-0-cc",
+        "slots": 105,
+        "ranges": 60,
+        "slurm_elapsed_seconds": 521
+      },
+      {
+        "job": 8598,
+        "node": "h100-nvl-1-1-cc",
+        "slots": 120,
+        "ranges": 69,
+        "slurm_elapsed_seconds": 640
+      }
+    ],
+    "parallel_wall_seconds": 640,
+    "interval_utc": [
+      "2026-12-04T07:33:43Z",
+      "2026-12-04T07:44:23Z"
+    ],
+    "time_scope": "Concurrent Slurm allocation interval for proof issuance using previously registered roots and captured graph rows."
+  },
+  "public_package": {
+    "files": 338,
+    "bytes": 2883716809,
+    "registry_bytes": 569653,
+    "embedding_row_and_path_bytes": 9348,
+    "receipt_files": 336,
+    "receipt_bytes": 2883137808,
+    "min_receipt_bytes": 4405313,
+    "max_receipt_bytes": 10866881,
+    "file_manifest_sha256": "2b929ef224614ecde06334014b73aff467fa99daa1a26d92f9309667fafce953"
+  },
+  "verification": {
+    "program": "replay_llama_singleton",
+    "cargo_build": "--locked --offline --release -p oboro --no-default-features --features verifier-only,simd-sha512",
+    "inputs": [
+      "registry.bin",
+      "embedding.bin",
+      "336 OBPR tile receipts",
+      "independently pinned registry SHA-512",
+      "input token 128000",
+      "expected token 14924"
+    ],
+    "checkpoint_required": false,
+    "prover_and_cuda_dependencies": false,
+    "result": {
+      "schema_version": 1,
+      "kind": "verified_public_llama31_bf16_singleton",
+      "registry_sha512": "eb614f791491341150233ebd38e26a705ac6bcf02d2060c2661da038754dc35d7411d2d40317c8fbad47dfbc83031d18dcf61bff0f1bb6fdf1d43c76f9e5a462",
+      "input_token": 128000,
+      "token_id": 14924,
+      "blocks": 32,
+      "projections": 225,
+      "tiles": 336,
+      "receipt_bytes": 2883137808,
+      "logits": 128256,
+      "logits_sha512": "4947c25729c6548886c88a3958c68717c474e9d71e55effc88605343664c9807570dc0ca05a4af699850f33c87d961023e5cb57f6befb56dd065642f5cfdeae8",
+      "interactive_soundness_bits": 386.16259044325034,
+      "verified": true
+    },
+    "lucid": {
+      "job": 8599,
+      "node": "rtx-cc-1",
+      "requested_cpus": 6,
+      "requested_memory_gib": 12,
+      "gpus_allocated": 0,
+      "binary_sha256": "1dc102b4f43c3625a32ba5094e453719cd1d5a18a48f2e05c3a802bdd1010a2c",
+      "output_json_sha256": "e22319657b045a5920416a99ddd063228ad8e42b59da7d9f51ee20317b39a8f8",
+      "wall_seconds": 215.16,
+      "user_cpu_seconds": 212.8,
+      "system_cpu_seconds": 2.34,
+      "peak_rss_kib": 47224,
+      "time_scope": "Successful verifier process including tile reads. Public-package copy, build and rejection runs fall outside this interval.",
+      "entire_slurm_job_seconds_including_build_copy_and_controls": 539,
+      "slurm_exit_code": "0:0",
+      "negative_controls": [
+        {
+          "control": "registry",
+          "change": "Replace the first hexadecimal nibble of the externally pinned registry SHA-512.",
+          "outcome": "rejected",
+          "diagnostic": "Error: \"registry differs from the independently pinned SHA-512\""
+        },
+        {
+          "control": "token",
+          "change": "Use input token 128001 with the authenticated embedding row for 128000.",
+          "outcome": "rejected",
+          "diagnostic": "Error: OboroError(\"OBR-VRFY-011\")"
+        },
+        {
+          "control": "receipt",
+          "change": "XOR the last byte of receipts/000-000000.obpr with 1 in an otherwise identical public package.",
+          "outcome": "rejected",
+          "diagnostic": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        {
+          "control": "greedy",
+          "change": "Use expected token 14925 with the complete original package and input 128000.",
+          "outcome": "rejected",
+          "diagnostic": "Error: OboroError(\"OBR-VRFY-011\")"
+        }
+      ],
+      "supplemental_transfer_controls": {
+        "job": 8631,
+        "source_report_sha256": "3fe55cfa0a3b6ee9c3199ee81d4fef7e5c38d8110552259d14b9553671ef1888",
+        "controls": [
+          {
+            "control": "exchange_layer_0_and_layer_1_query",
+            "substituted": {
+              "receipts/000-000000.obpr": "receipts/007-000000.obpr",
+              "receipts/007-000000.obpr": "receipts/000-000000.obpr"
+            },
+            "omitted": null,
+            "exit_code": 1,
+            "diagnostic": "Error: OboroError(\"OBR-WIRE-009\")",
+            "process_wall_seconds": 0.021
+          },
+          {
+            "control": "drop_final_vocabulary_tile",
+            "substituted": {},
+            "omitted": "receipts/224-122880.obpr",
+            "exit_code": 1,
+            "diagnostic": "Error: OboroError(\"OBR-PRVR-005\")",
+            "process_wall_seconds": 215.51
+          }
+        ]
+      }
+    },
+    "apple_silicon": {
+      "cpu": "Apple M4 Max",
+      "architecture": "arm64",
+      "macos": "26.6.2",
+      "commit": "e9332e37020cde35972ba75a389356c12e8845e5",
+      "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+      "binary_sha256": "b94475c0d470e07bc5b43d71f30466bc09fb0fda26ee9bcac4a627253aebf99e",
+      "public_files_checked_against_transfer_manifest": 338,
+      "verification_output_identical_to_lucid": true,
+      "output_json_sha256": "e22319657b045a5920416a99ddd063228ad8e42b59da7d9f51ee20317b39a8f8",
+      "wall_seconds": 203.28,
+      "user_cpu_seconds": 200.68,
+      "system_cpu_seconds": 2.24,
+      "peak_rss_bytes": 853180416
+    }
+  },
+  "huggingface_serving_observation": {
+    "job": 8612,
+    "scope": "Separate observation of the eager Transformers/PyTorch execution on the same checkpoint and request. The public proof authenticates the registered Oboro graph and its own complete logit vector.",
+    "report_sha256": "2c650855b72a16a6c64af71c0b2bd10ca069d7245a48bc25ba943b957fe55898",
+    "process_wall_seconds_including_model_load": 23.05,
+    "raw_observation": {
+      "kind": "observed_huggingface_bf16_singleton",
+      "checkpoint_revision": "4699cc75b550f9c6f3173fb80f4703b62d946aa5",
+      "input_ids": [
+        128000
+      ],
+      "batch": 1,
+      "position": 0,
+      "use_cache": false,
+      "attn_implementation": "eager",
+      "torch": "2.6.0+cu124",
+      "cuda": "12.4",
+      "transformers": "4.52.4",
+      "numpy": "2.1.3",
+      "gpu": "NVIDIA H100 NVL",
+      "reduced_precision_reduction": true,
+      "native_logits_dtype": "torch.bfloat16",
+      "native_to_bf16_changed": 0,
+      "logits": 128256,
+      "logits_sha512": "39e48293248582b2be29d4b895c260e5b9ee05a39deb518fe5ec74ce3b022e7c9a39e86f0ef296a4a0bfb46de64848f4081a9f080a161db5de18378f5f6a26df",
+      "native_argmax": 14924,
+      "top5": [
+        {
+          "token": 14924,
+          "bf16": 11.6875,
+          "bits": "0x413b"
+        },
+        {
+          "token": 128006,
+          "bf16": 11.125,
+          "bits": "0x4132"
+        },
+        {
+          "token": 17297,
+          "bf16": 10.5625,
+          "bits": "0x4129"
+        },
+        {
+          "token": 755,
+          "bf16": 10.0625,
+          "bits": "0x4121"
+        },
+        {
+          "token": 121648,
+          "bf16": 9.6875,
+          "bits": "0x411b"
+        }
+      ],
+      "registered_graph_mismatches": 118708
+    },
+    "compared_to_registered_graph": {
+      "registered_logits_sha512": "4947c25729c6548886c88a3958c68717c474e9d71e55effc88605343664c9807570dc0ca05a4af699850f33c87d961023e5cb57f6befb56dd065642f5cfdeae8",
+      "registered_top5": [
+        {
+          "token": 14924,
+          "bf16": 11.6875,
+          "bits": "0x413b"
+        },
+        {
+          "token": 128006,
+          "bf16": 11.0625,
+          "bits": "0x4131"
+        },
+        {
+          "token": 17297,
+          "bf16": 10.5,
+          "bits": "0x4128"
+        },
+        {
+          "token": 755,
+          "bf16": 10.0625,
+          "bits": "0x4121"
+        },
+        {
+          "token": 121648,
+          "bf16": 9.625,
+          "bits": "0x411a"
+        }
+      ],
+      "equal_bf16_words": 9548,
+      "different_bf16_words": 118708
+    }
+  }
+}

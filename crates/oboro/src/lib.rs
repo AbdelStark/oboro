@@ -48,6 +48,7 @@
 mod error;
 #[cfg(feature = "proving")]
 pub mod hardware_promotion;
+pub mod public_bf16_model;
 pub mod public_bf16_prefix;
 pub mod public_bf16_projection;
 pub mod public_bf16_singleton;

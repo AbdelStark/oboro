@@ -10,6 +10,8 @@ use oboro_ir::native_fp::{
 
 const TILE_BYTES: usize = 16 << 20;
 const LANES: usize = 16;
+mod source;
+pub use source::Bf16DigitSource;
 // Negative M31 coordinates expand into full unsigned bytes. Every supported
 // reduction must satisfy the backend's signed i32 bound on each byte limb.
 const _: () = assert!(MAX_NATIVE_DOT_LEN <= oboro_cuda::MAX_SAFE_INT32_K);
@@ -22,13 +24,25 @@ pub fn project_bf16_with_backend(
     weights: &[u16],
     activation: &[u16],
 ) -> Result<Bf16ProjectionContractions, ProverError> {
-    project(backend, weights, activation, TILE_BYTES)
+    project(backend, weights, activation, None, TILE_BYTES)
+}
+
+/// Evaluate a contiguous set of output rows using the registered whole
+/// matrix's grid. The tile may occupy a narrower exponent range.
+pub fn project_bf16_tile_with_backend(
+    backend: &dyn GpuKernelBackend,
+    weights: &[u16],
+    activation: &[u16],
+    weight_grid: Bf16DigitGrid,
+) -> Result<Bf16ProjectionContractions, ProverError> {
+    project(backend, weights, activation, Some(weight_grid), TILE_BYTES)
 }
 
 fn project(
     backend: &dyn GpuKernelBackend,
     weights: &[u16],
     activation: &[u16],
+    registered_grid: Option<Bf16DigitGrid>,
     tile_bytes: usize,
 ) -> Result<Bf16ProjectionContractions, ProverError> {
     let k = activation.len();
@@ -36,7 +50,10 @@ fn project(
         return Err(NativeFpError::Shape.into());
     }
     let rows = weights.len() / k;
-    let w_grid = Bf16DigitGrid::from_words(weights)?;
+    let w_grid = match registered_grid {
+        Some(grid) => grid,
+        None => Bf16DigitGrid::from_words(weights)?,
+    };
     let x_grid = Bf16DigitGrid::from_words(activation)?;
     let (dw, dx) = (w_grid.len(), x_grid.len());
     let mut sums = filled(rows.checked_mul(dw * dx).ok_or(NativeFpError::Shape)?, 0i32)?;
