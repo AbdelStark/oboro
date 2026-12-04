@@ -1621,3 +1621,6 @@ fn nc_public_pair_rejects_receipts_from_another_position_prefix_or_mode() {
             .is_err());
     }
 }
+
+#[path = "support/joint_bf16_vector.rs"]
+mod joint_bf16_vector;
