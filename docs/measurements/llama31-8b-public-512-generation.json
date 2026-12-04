@@ -177,5 +177,14 @@
     "reply_file_sha256": "b8228e97be63f72298a2a76520212a6b825ba949751961052dff148d1a6ac947",
     "first_logit_vector_sha512": "4ecb6be64054e237e0dc992ff90880ac06580c2cb2fcce927062fd7d5815b020c792c3636971b696540db7711f187ce3fec12b30efd0aa8b6d4f48bba45be5af",
     "last_logit_vector_sha512": "79158ecbc646d1f9225ba2ad907e92bffb5fe59cdcc129685c62bcd45b6af1011b676d57a2f22c9c8d1d80a2c7984419cecbe85eddf15a2b3921bc59eea6f53f"
+  },
+  "capture_transport": {
+    "slurm_job": 8905,
+    "literal_payload_byte_count": 5634258432,
+    "literal_payload_sha512": "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+    "literal_payload_sha256": "ae3ac678b47b9d204dd1859d78d1b45a657f1e89c37a2551b41ae2e193387ca4",
+    "package": "packages/00/captures.bf16le.gz",
+    "compressed_bytes": 4161982864,
+    "compressed_sha256": "aa754c8d155f8602128a7e6bfdcf6d1e107896a65747f6a3e21a6bbc5db7c94f"
   }
 }

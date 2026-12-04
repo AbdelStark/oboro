@@ -10,7 +10,7 @@ import struct
 import subprocess
 from pathlib import Path
 
-from iproofs.fidelity import matched_prefix
+from iproofs.fidelity import matched_prefix, sign_flip_p, step_diffs
 
 REVISION = "89fc6bc9e7c869f08e277cbd8cb3d6080568010d"
 PROMPT_ORDER = "8641efd822be1643a7ea9bccaacc58d2eaa426fb8e22171f0c931ecdd620f61a"
@@ -170,6 +170,42 @@ def published(path, prompts):
     return report, rows, replies
 
 
+def paired_observations(candidate, experiment):
+    rule = experiment["test"]
+    n = len(candidate)
+    if n > rule["exact_up_to"] or rule["test"] != "paired-sign-flip":
+        raise ValueError("the released exact paired procedure is required")
+    scores = {c["id"]: c["scores"] for c in experiment["controls"]}
+    bar_id = experiment["bar"]["control"]
+    cases = {}
+    for name in (bar_id, "q8_0"):
+        cases[name] = [a - b for a, b in zip(candidate, scores[name], strict=True)]
+    for name, first, second in (
+        ("T_upper", "q8_0", "q4_k_m"),
+        ("T_green", "reference-2", "q8_0"),
+    ):
+        control_sums = [
+            a + b for a, b in zip(scores[first], scores[second], strict=True)
+        ]
+        cases[name] = step_diffs(candidate, control_sums)
+    return {
+        "scope": "Paired diagnostics on public numerical outputs. FI-6 also requires counted proof sessions.",
+        "n": n,
+        "sign_patterns": 1 << n,
+        "alpha": rule["alpha"],
+        "released_bar": bar_id,
+        "one_sided_p_candidate_above": {
+            name: sign_flip_p(
+                diffs,
+                exact_up_to=rule["exact_up_to"],
+                resamples=rule["resamples"],
+                seed=0,
+            )
+            for name, diffs in cases.items()
+        },
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_subparsers(dest="action", required=True)
@@ -313,8 +349,21 @@ def main():
             raise ValueError(
                 "recomputed upstream control score differs from the original fidelity record"
             )
+    run = read(base / "fidelity-run.json")
+    data["released_reference"] = {
+        "engine": deposited["engine"],
+        "serving": run["reference"]["serving"],
+        "slots": run["slots"],
+        "fidelity_run_sha256": sha256(base / "fidelity-run.json"),
+        "fidelity_record_sha256": sha256(base / "fidelity.json"),
+    }
+    data["paired_numerical_observations"] = paired_observations(
+        canonical_scores["matched_prefixes"], deposited
+    )
     if published_report is not None:
         for key in (
+            "released_reference",
+            "paired_numerical_observations",
             "ordered_prompts_sha256",
             "published_reply_files_sha256",
             "numerical_against_fi1",
