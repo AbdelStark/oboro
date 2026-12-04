@@ -277,8 +277,8 @@ fn main() -> Result<()> {
         if stage == "block-joint" {
             return joint::run(rest);
         }
-        if stage == "block" {
-            return block::run(rest);
+        if stage == "block" || stage == "block-reuse" {
+            return block::run(rest, stage == "block-reuse");
         }
         if stage == "pair" {
             return pair::run(rest);
