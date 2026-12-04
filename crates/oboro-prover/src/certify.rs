@@ -19,6 +19,8 @@ mod codeword;
 mod direct;
 #[cfg(all(target_os = "linux", feature = "cuda"))]
 pub use direct::PinnedDirectShardReader;
+mod embedding;
+pub use embedding::PublicEmbeddingRow;
 mod header;
 mod llama31;
 mod shard;
@@ -263,33 +265,37 @@ impl SafeTensorsFile {
     pub fn stream_tensor(
         &mut self,
         name: &str,
-        visit: impl FnMut(&[u8]) -> io::Result<()>,
+        mut visit: impl FnMut(&[u8]) -> io::Result<()>,
     ) -> Result<(), ShardError> {
         let info = self.tensor(name).ok_or(ShardError::TensorNotFound)?;
-        self.stream_range(info.start, info.end, visit)
+        self.stream_range(info.start, info.end, |bytes| {
+            visit(bytes).map_err(ShardError::from)
+        })
     }
 
-    fn stream_range(
+    fn stream_range<E: From<ShardError>>(
         &mut self,
         start: u64,
         end: u64,
-        mut visit: impl FnMut(&[u8]) -> io::Result<()>,
-    ) -> Result<(), ShardError> {
+        mut visit: impl FnMut(&[u8]) -> Result<(), E>,
+    ) -> Result<(), E> {
         // Header validation proves end <= data length, hence both absolute
         // endpoints are representable in u64, including on 32-bit hosts.
         let mut remaining = end - start;
         self.state.check(&self.file)?;
-        self.file.seek(SeekFrom::Start(self.data_start + start))?;
+        self.file
+            .seek(SeekFrom::Start(self.data_start + start))
+            .map_err(ShardError::from)?;
         let size = remaining.min(self.chunk_limit as u64) as usize;
         let mut buffer = scratch_bytes(size)?;
         while remaining != 0 {
             let count = remaining.min(size as u64) as usize;
             let chunk = &mut buffer[..count];
-            self.file.read_exact(chunk)?;
+            self.file.read_exact(chunk).map_err(ShardError::from)?;
             visit(chunk)?;
             remaining -= count as u64;
         }
-        self.state.check(&self.file)
+        Ok(self.state.check(&self.file)?)
     }
 }
 

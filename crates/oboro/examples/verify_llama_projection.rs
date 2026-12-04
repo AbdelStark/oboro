@@ -1,6 +1,12 @@
 //! Authenticate the full layer-zero Q projection for a public BF16 activation.
 #[path = "support/llama_bf16.rs"]
 mod llama_bf16;
+#[path = "support/llama_bf16_prefix.rs"]
+mod llama_bf16_prefix;
+
+use llama_bf16_prefix::PublicRequest;
+use oboro::public_bf16_prefix::PublicBf16PrefixProof;
+use oboro::OboroErrorCode;
 
 use llama_bf16::{salts, source_columns, source_words, TENSOR};
 use oboro::core::secret::OsCsprng;
@@ -63,7 +69,17 @@ fn level(level: u8, log_rows: u32, log_cols: u32) -> LigeritoLevelSpec {
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
-    let [input_path, serving_path, shards @ ..] = args.as_slice() else {
+    let (request, paths) = match args.as_slice() {
+        [flag, ids, pos, tail @ ..] if flag == Path::new("--prefix") => {
+            let request = PublicRequest::parse(
+                ids.to_str().ok_or("invalid token list")?,
+                pos.to_str().ok_or("invalid position")?,
+            )?;
+            (Some(request), tail)
+        }
+        other => (None, other),
+    };
+    let [input_path, serving_path, shards @ ..] = paths else {
         return Err(
             "expected activation.bf16, serving-output.bf16 and the four checkpoint shards".into(),
         );
@@ -130,10 +146,38 @@ fn main() -> Result<(), Box<dyn Error>> {
     if verified_serving != (serving_mismatches == 0) {
         return Err("serving replay disagrees with bitwise comparison".into());
     }
+    let mut kind = "public_bf16_projection";
+    let mut prefix = String::new();
+    if let Some(request) = request {
+        kind = "public_token_to_bf16_query";
+        let (prefix_anchor, embedding, gamma) = request.register(shards, anchor, &gpu, &mut rng)?;
+        let receipt = PublicBf16PrefixProof {
+            embedding: &embedding.words,
+            embedding_path: &embedding.path,
+            gamma: &gamma,
+            normalized: &activation,
+            pair_sums: &c.sums,
+            projection: &proof,
+        };
+        let checked = prefix_anchor.verify(&request.tokens, request.position, &served, &receipt);
+        let rejection = match &checked {
+            Ok(()) => "null".to_owned(),
+            Err(err) => format!(r#""{}""#, err.code()),
+        };
+        let token = request.tokens[request.position];
+        prefix = format!(
+            r#","position":{},"token":{token},"embedding_sha512":"{}","gamma_sha512":"{}","epsilon_bits":{},"verified_prefix":{},"prefix_rejection_code":{rejection}"#,
+            request.position,
+            hex(&embedding.raw_sha512),
+            hex(&prefix_anchor.gamma_sha512),
+            prefix_anchor.epsilon_bits,
+            checked.is_ok()
+        );
+    }
     let result: Vec<_> = c.output_bits.iter().flat_map(|x| x.to_le_bytes()).collect();
     let exact_digest = hex(&sha512(&result));
     println!(
-        r#"{{"schema_version":1,"kind":"public_bf16_projection","tensor":"{TENSOR}","source_sha512":"{SOURCE_SHA512}","activation_sha512":"{input_digest}","exact_output_sha512":"{exact_digest}","serving_output_sha512":"{serving_digest}","outputs":{DIM},"terms_per_output":{DIM},"weight_digits":{},"activation_digits":{},"pair_sums":{},"source_codeword_cells":{},"levels":3,"queries_per_level":{Q},"verified_exact":true,"serving_mismatches":{serving_mismatches},"verified_serving":{verified_serving}}}"#,
+        r#"{{"schema_version":1,"kind":"{kind}","tensor":"{TENSOR}","source_sha512":"{SOURCE_SHA512}","activation_sha512":"{input_digest}","exact_output_sha512":"{exact_digest}","serving_output_sha512":"{serving_digest}","outputs":{DIM},"terms_per_output":{DIM},"weight_digits":{},"activation_digits":{},"pair_sums":{},"source_codeword_cells":{},"levels":3,"queries_per_level":{Q},"verified_exact":true,"serving_mismatches":{serving_mismatches},"verified_serving":{verified_serving}{prefix}}}"#,
         c.weight_grid.len(),
         c.input_grid.len(),
         c.sums.len(),

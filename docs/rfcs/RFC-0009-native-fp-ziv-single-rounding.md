@@ -265,6 +265,19 @@ cargo run --release -p oboro --features cuda,simd-sha512 --example verify_llama_
 
 For the last token of “The capital of France is” (token IDs 128000, 791, 6864, 315, 9822, 374), Lucid jobs 8577–8579 captured the layer-zero Q input and output in full six-token forward passes on an H100 NVL. Torch 2.6.0+cu124 and Transformers 4.52.4 used the pinned checkpoint above in BF16 with eager attention. Two independent integer oracles agreed on all 4,096 expected output words. The default BF16 matrix multiplication differed on 975 channels. Turning off BF16 reduced-precision reduction left two differences. A forward pass with FP32 operands for this Q projection, TF32 disabled, and a final BF16 cast matched every channel. These counts apply to the specified projection and activation. [Public activation](../measurements/llama31-8b-layer0-q/input.bf16) · [Default serving output](../measurements/llama31-8b-layer0-q/served-default.bf16) · [FP32 Q serving output](../measurements/llama31-8b-layer0-q/served-fp32-q.bf16)
 
+#### Verifying the embedding and first RMSNorm
+
+The public prefix verifier starts with the caller's token IDs, selected position and expected pre-RoPE Q output. The registry authenticates the embedding root, physical vocabulary size, first RMSNorm gamma digest, positive binary32 epsilon and Q digit source. A salted SHA-512 opening proves the selected raw BF16 embedding row at the token index. The clear gamma vector must match the registered digest. All Q contractions use the same normalized row that passes the RMSNorm check.
+
+For row width $D$, set $A=\sum_i x_i^2+D\epsilon>0$. Each served BF16 coordinate $s_i$ has endpoints $s_i\pm\operatorname{ULP}(s_i)$. The verifier compares both endpoints to $x_i g_i\sqrt{D/A}$ by checking signs, then comparing exact squared dyadics for equal nonzero signs. This includes subnormals, both signed zeros and equality at either endpoint. The token-local operations through Q precede rotary position encoding and attention. A receipt can therefore verify at two positions containing the same token.
+
+The Llama 3.1 example streams the entire 128,256-row embedding table and checks the raw embedding and gamma digests from the pinned checkpoint. Its padded Merkle tree has 131,072 salted leaves. The selected token is 374 at zero-based position 5. Lucid job 8581 found 46 violations of the registered one-ULP rule among the 4,096 normalized coordinates from the original serving run. In a controlled full forward pass the layer computed the RMS denominator and gamma multiplication in FP32 before casting once. All 24,576 normalized words across the six-token prompt passed an independent integer check. The FP32 Q implementation then differed on one channel of the final token. Job 8584 used FP64 operands for Q and the actual BF16 output matched every single-rounded exact dot for that token. [Normalized serving row](../measurements/llama31-8b-layer0-q/served-rmsnorm.bf16) · [Q output on that row](../measurements/llama31-8b-layer0-q/served-after-rmsnorm.bf16)
+
+```sh
+sample=docs/measurements/llama31-8b-layer0-q
+cargo run --release -p oboro --features cuda,simd-sha512 --example verify_llama_projection -- --prefix 128000,791,6864,315,9822,374 5 "$sample/served-rmsnorm.bf16" "$sample/served-after-rmsnorm.bf16" /path/to/checkpoint/model-*-of-00004.safetensors
+```
+
 ## Open Questions
 
 - OPEN QUESTION (Owner: @AbdelStark, Target: v0.4 / RFC-0009): What are the measured `BF16` RNE midpoint-zone rates across real `Llama 3.1 8B` and `Llama 4 Maverick` checkpoints (standard evaluation sets plus sparse/low-entropy adversarial prompts), and does `Tier1Compact` (`1/128 = 0.78%`) cover `>= 99.99%` of production batches without escalating to `Tier2Dense`?

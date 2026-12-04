@@ -1430,3 +1430,6 @@ fn nc_interlevel_sumcheck_binds_successor_and_both_openings() {
 #[cfg(feature = "proving")]
 #[path = "support/bf16_projection.rs"]
 mod bf16_projection;
+
+#[path = "support/bf16_prefix.rs"]
+mod bf16_prefix;

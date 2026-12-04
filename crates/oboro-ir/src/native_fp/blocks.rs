@@ -60,7 +60,7 @@ fn span(bound: i128) -> Result<(), NativeFpError> {
 
 /// A finite binary32 value is exactly signed_coefficient × 2^exponent.
 /// The input bits denote a multiplicative dequantization scale.
-fn binary32_scale(bits: u32) -> Result<(i128, i32), NativeFpError> {
+pub(super) fn binary32_scale(bits: u32) -> Result<(i128, i32), NativeFpError> {
     let exponent = ((bits >> 23) & 255) as i32;
     let fraction = bits & 0x7f_ffff;
     let (magnitude, exponent) = match exponent {
