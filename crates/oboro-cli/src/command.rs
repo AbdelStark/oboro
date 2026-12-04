@@ -163,6 +163,7 @@ fn help(program: Program) -> &'static str {
             "  demo [--trace FILE] [--init-epoch-store NEW --allow-local-epoch-wal [--audit-log NEW]] [--out-obm FILE] [--out-obp FILE] [--out-statement FILE] [--format text|json]\n",
             "  prove [--weights OUT.obm] [--out OUT.obp] [--out-statement FILE] [--format text|json]\n",
             "  verify --public-fixture --obm FILE --proof FILE --statement FILE [--format text|json]\n",
+            "  inspect-checkpoint --shard FILE [--shard FILE ...] [--format text|json]\n",
             "  inspect <FILE> [--json]  |  inspect --artifact FILE [--format text|json]\n",
             "  --help | --version"
         ),
@@ -173,6 +174,25 @@ fn help(program: Program) -> &'static str {
 
 fn dispatch(program: Program, cmd: Command, format: OutputFormat) -> Result<String, CliFailure> {
     match cmd {
+        Command::InspectCheckpoint { shards } => {
+            let mut checkpoint =
+                oboro::prover::certify::Llama31Bf16Checkpoint::open(&shards, 64 << 20)
+                    .map_err(CliFailure::typed)?;
+            let bytes = checkpoint.scan_payloads().map_err(CliFailure::typed)?;
+            let (shards, tensors, parameters) = (
+                checkpoint.shard_count(),
+                checkpoint.tensor_count(),
+                checkpoint.parameter_count(),
+            );
+            Ok(match format {
+                OutputFormat::Text => format!(
+                    "Llama 3.1 8B BF16 checkpoint inventory: {tensors} tensors, {parameters} parameters, {shards} shards, {bytes} payload bytes read"
+                ),
+                OutputFormat::Json => format!(
+                    r#"{{"schema_version":1,"kind":"checkpoint_inventory","blueprint":"llama3.1-8b","dtype":"BF16","shards":{shards},"tensors":{tensors},"parameters":{parameters},"payload_bytes_read":{bytes}}}"#
+                ),
+            })
+        }
         Command::Help => Ok(help(program).into()),
         Command::Version => Ok(format!("oboro {}", env!("CARGO_PKG_VERSION"))),
         Command::Models => Ok(crate::models_report(format)),

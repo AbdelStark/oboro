@@ -98,3 +98,15 @@ fn demo_reports_local_cpu_measurements_without_writing_default_artifacts() {
     }
     assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 0);
 }
+
+#[test]
+fn checkpoint_inventory_read_errors_redact_paths() {
+    let dir = TestDir::new();
+    let path = "private-checkpoint-location";
+    let out = dir.oboro(&["inspect-checkpoint", "--shard", path, "--format", "json"]);
+    assert_eq!(out.status.code(), Some(4));
+    assert!(out.stdout.is_empty());
+    let error = String::from_utf8(out.stderr).unwrap();
+    assert!(error.contains("OBR-PRVR-002"));
+    assert!(!error.contains(path));
+}

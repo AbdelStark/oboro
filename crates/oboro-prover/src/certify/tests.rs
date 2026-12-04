@@ -42,6 +42,9 @@ impl Drop for TestDir {
 
 const BUDGET: u64 = 1024 * 1024;
 
+#[cfg(unix)]
+mod llama31;
+
 fn bytes(shard: &mut SafeTensorsFile, name: &str) -> Vec<u8> {
     let mut out = Vec::new();
     shard

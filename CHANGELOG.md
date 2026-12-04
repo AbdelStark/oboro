@@ -7,6 +7,7 @@ Cargo versions identify the software release. The version byte in an OBRO proof 
 ### Added
 
 - Added a provisional mask-prefix Circle row layout with cumulative opening capacity and checked logical weights. [#167](https://github.com/AbdelStark/oboro/issues/167)
+- Added complete multi-shard BF16 Llama 3.1 8B checkpoint inventory inspection. [#169](https://github.com/AbdelStark/oboro/issues/169)
 
 - Added a public two-level Circle opening that authenticates a reduced inner product across different Circle domains. [#165](https://github.com/AbdelStark/oboro/issues/165)
 
