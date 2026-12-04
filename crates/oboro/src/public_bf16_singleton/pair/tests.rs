@@ -105,6 +105,8 @@ fn grouped_query_heads_select_chronological_values_with_their_own_keys() {
 #[derive(Default)]
 struct Source {
     contexts: Vec<Vec<u16>>,
+    values: Vec<Vec<u16>>,
+    fail_head: bool,
 }
 impl SingletonSource for Source {
     type Error = NativeFpError;
@@ -124,7 +126,12 @@ impl SingletonSource for Source {
     ) -> Result<Vec<u16>, Self::Error> {
         use ProjectionRole::*;
         Ok(match role {
-            Value(_) | Head => x[..outputs].to_vec(),
+            Value(_) => {
+                self.values.push(x.to_vec());
+                x[..outputs].to_vec()
+            }
+            Head if self.fail_head => return Err(NativeFpError::ClaimMismatch),
+            Head => x[..outputs].to_vec(),
             AttentionOutput(_) => {
                 self.contexts.push(x.to_vec());
                 x.to_vec()
@@ -261,4 +268,50 @@ fn last_position_uses_both_signs_of_scaled_rotary_coefficients() {
     ] {
         assert_eq!((rotated[i], rotated[i + HALF]), (c, s));
     }
+}
+
+#[test]
+fn sequence_reuses_pair_and_keeps_each_layers_full_causal_history_after_retry() {
+    let pair = execute_pair(
+        &SHAPE,
+        [0, 1],
+        EPS,
+        &mut Source::default(),
+        &mut Source::default(),
+    )
+    .unwrap();
+    let mut seq = CausalSequence::new(&SHAPE, EPS).unwrap();
+    let mut history: Vec<Vec<Vec<u16>>> = vec![Vec::new(); SHAPE.layers];
+    let mut source = Source::default();
+    for p in 0..32 {
+        if p == 2 {
+            let mut failed = Source {
+                fail_head: true,
+                ..Source::default()
+            };
+            assert!(seq.append(0, &mut failed).is_err());
+            assert_eq!(failed.contexts.len(), SHAPE.layers);
+            assert!(seq.history.iter().all(|layer| layer.len() == p));
+        }
+        source.contexts.clear();
+        source.values.clear();
+        let result = seq.append((p % 3) as u32, &mut source).unwrap();
+        if p < 2 {
+            assert_eq!(result.token_id, pair[p].token_id);
+            assert_eq!(result.logits, pair[p].logits);
+            assert_eq!(result.blocks, pair[p].blocks);
+        }
+        let prob = vec![nearest(1.0 / (p + 1) as f64).unwrap(); p + 1];
+        for (l, values) in history.iter_mut().enumerate() {
+            values.push(source.values[l].clone());
+            // With fixed zero queries/keys all probabilities are equal. Each
+            // layer exposes its own true values, including the current position.
+            for lane in 0..3 {
+                let v: Vec<_> = values.iter().map(|row| row[lane]).collect();
+                assert_eq!(source.contexts[l][lane], bf16_dot(&prob, &v).unwrap().bits);
+            }
+        }
+        assert!(seq.history.iter().all(|layer| layer.len() == p + 1));
+    }
+    assert!(seq.append(0, &mut source).is_err());
 }

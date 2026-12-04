@@ -30,13 +30,20 @@ pub(super) enum Position<'a> {
         token_zero: u32,
         prefix: &'a [KeyValue],
     },
+    Sequence {
+        prior_tokens: &'a [u32],
+        history: &'a [Vec<KeyValue>],
+        pending: &'a mut Vec<KeyValue>,
+    },
 }
 
 impl Position<'_> {
     pub(super) fn trace_domain(&self, trace: &mut Sha512) {
         let tokens = match self {
             Self::Second { token_zero, .. } => std::slice::from_ref(token_zero),
-            Self::FirstBlock { prior_tokens, .. } => prior_tokens,
+            Self::FirstBlock { prior_tokens, .. } | Self::Sequence { prior_tokens, .. } => {
+                prior_tokens
+            }
             _ => &[],
         };
         match tokens {
@@ -70,6 +77,7 @@ impl Position<'_> {
         let prior: &[KeyValue] = match self {
             Self::Second { prefix, .. } => std::slice::from_ref(&prefix[layer]),
             Self::FirstBlock { history, .. } => history,
+            Self::Sequence { history, .. } => &history[layer],
             _ => &[],
         };
         let (context, current) = if prior.is_empty() {
@@ -102,10 +110,71 @@ impl Position<'_> {
         };
         match self {
             Self::Prefix(cache) | Self::FirstBlock { history: cache, .. } => cache.push(current),
+            Self::Sequence { pending, .. } => pending.push(current),
             _ => {}
         }
         trace_row(trace, b"attention-context", &context);
         Ok(context)
+    }
+}
+
+/// Complete dense graphs from empty history, with 128-lane Llama RoPE and at
+/// most 32 positions. Each layer retains only its own authenticated K/V rows.
+pub struct CausalSequence {
+    shape: SingletonShape,
+    epsilon_bits: u32,
+    tokens: Vec<u32>,
+    history: Vec<Vec<KeyValue>>,
+}
+
+impl CausalSequence {
+    pub fn new(shape: &SingletonShape, epsilon_bits: u32) -> Result<Self, NativeFpError> {
+        shape.validate()?;
+        if shape.head_width != HEAD || shape.layers > 32 {
+            return Err(NativeFpError::Shape);
+        }
+        let epsilon = f32::from_bits(epsilon_bits);
+        if !epsilon.is_finite() || epsilon <= 0.0 {
+            return Err(NativeFpError::InvalidEncoding);
+        }
+        Ok(Self {
+            shape: *shape,
+            epsilon_bits,
+            tokens: Vec::new(),
+            history: (0..shape.layers).map(|_| Vec::new()).collect(),
+        })
+    }
+
+    /// Append exactly one position. Publish the new per-layer cache and token
+    /// only after the complete graph, including its vocabulary head, succeeds.
+    pub fn append<S: SingletonSource>(
+        &mut self,
+        token: u32,
+        source: &mut S,
+    ) -> Result<SingletonResult, S::Error> {
+        if self.tokens.len() == POSITIONS {
+            return Err(NativeFpError::Shape.into());
+        }
+        let mut pending = Vec::with_capacity(self.shape.layers);
+        let result = execute(
+            &self.shape,
+            token,
+            self.epsilon_bits,
+            source,
+            &mut Position::Sequence {
+                prior_tokens: &self.tokens,
+                history: &self.history,
+                pending: &mut pending,
+            },
+        )?;
+        if pending.len() != self.history.len() {
+            return Err(NativeFpError::Shape.into());
+        }
+        for (history, current) in self.history.iter_mut().zip(pending) {
+            history.push(current);
+        }
+        self.tokens.push(token);
+        Ok(result)
     }
 }
 
