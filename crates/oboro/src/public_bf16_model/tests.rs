@@ -333,6 +333,25 @@ fn generation_authenticates_every_embedding_and_charges_the_complete_joint_sched
         }))
     ));
     assert_eq!(files.0, 1);
+    let mut unverified = MissingTile(0);
+    assert!(matches!(
+        registry
+            .verify_generation_prefixes(
+                &request,
+                &winners,
+                &pins,
+                &embeddings,
+                &mut unverified,
+                &WireLimits::default(),
+                [41; 64],
+                &[8]
+            )
+            .err(),
+        Some(OboroError::Verify(VerifyError::InvalidPolicy {
+            reason: "missing test projection receipt"
+        }))
+    ));
+    assert_eq!(unverified.0, 1);
     // Both rows/paths are individually valid for the registered root. Swapping
     // the two final entries must reject before any opening is consumed.
     embeddings.swap(6, 7);
@@ -359,4 +378,111 @@ fn generation_authenticates_every_embedding_and_charges_the_complete_joint_sched
         oboro_pcs::udr::require_policy3_security(a.joint_interactive_error(32).unwrap()).unwrap();
     }
     assert!(registry.generation_interactive_bits(32).is_err());
+}
+
+#[test]
+fn append_restore_admits_only_the_authorized_current_head_and_session() {
+    // A verifier-owned synthetic state pin lets us test the transport boundary
+    // without treating the synthetic state as a real checkpoint computation.
+    let registry = fixture([11; 64]).0;
+    let session = [17; 64];
+    let position = 8;
+    let mut bytes = b"OBKV\x01\0\0\0".to_vec();
+    for field in [0u32, position, 8, 7] {
+        bytes.extend(field.to_le_bytes());
+    }
+    for hash in [registry.digest(), session, [19; 64], [23; 64]] {
+        bytes.extend(hash);
+    }
+    for token in [128000u32, 9906, 4, 0, 9, 3, 7, 2] {
+        bytes.extend(token.to_le_bytes());
+    }
+    let kv_start = bytes.len();
+    bytes.resize(kv_start + position as usize * 32 * 2 * 1024 * 2, 0);
+    bytes[kv_start + 1] = 0x80; // public signed zero
+    let pin = sha512(&bytes);
+    let load = |b: &[u8], d, s, e, n| registry.restore_prefix(b, d, s, e, n);
+    let prefix = load(&bytes, pin, session, 0, 8).unwrap();
+    assert_eq!(
+        (prefix.position(), prefix.next_token(), prefix.digest()),
+        (8, 7, pin)
+    );
+    assert_eq!(prefix.encode(), bytes);
+    assert!(load(&bytes, pin, session, 0, 9).is_err());
+    assert!(load(&bytes, pin, session, 1, 8).is_err());
+    assert!(load(&bytes, pin, [18; 64], 0, 8).is_err());
+    let claim = AppendClaim {
+        input_token: 7,
+        expected_token: 11,
+        logits_sha512: [27; 64],
+    };
+    let ctx = registry.append_context(&prefix, claim, 0, 0).unwrap();
+    assert!(registry
+        .append_context(
+            &prefix,
+            AppendClaim {
+                input_token: 8,
+                ..claim
+            },
+            0,
+            0
+        )
+        .is_err());
+    assert!(registry.append_context(&prefix, claim, 225, 0).is_err());
+    assert!(registry.append_context(&prefix, claim, 0, 1).is_err());
+    assert_ne!(
+        ctx.request_sha512,
+        registry
+            .append_context(
+                &prefix,
+                AppendClaim {
+                    expected_token: 10,
+                    ..claim
+                },
+                0,
+                0
+            )
+            .unwrap()
+            .request_sha512
+    );
+    assert_ne!(
+        ctx.request_sha512,
+        registry
+            .append_context(
+                &prefix,
+                AppendClaim {
+                    logits_sha512: [26; 64],
+                    ..claim
+                },
+                0,
+                0
+            )
+            .unwrap()
+            .request_sha512
+    );
+
+    let mut other = bytes.clone();
+    other[kv_start + 1] = 0; // valid finite K/V under another authenticated prefix
+    assert!(load(&other, pin, session, 0, 8).is_err());
+    let replacement = load(&other, sha512(&other), session, 0, 8).unwrap();
+    assert_ne!(
+        ctx.request_sha512,
+        registry
+            .append_context(&replacement, claim, 0, 0)
+            .unwrap()
+            .request_sha512
+    );
+    other[24] ^= 1; // model digest, even with a new transport digest
+    assert!(load(&other, sha512(&other), session, 0, 8).is_err());
+    other[24] ^= 1;
+    other[kv_start..kv_start + 2].copy_from_slice(&0x7f80u16.to_le_bytes());
+    assert!(load(&other, sha512(&other), session, 0, 8).is_err());
+    for at in [0, 4, 5, 8, 12, 16] {
+        let mut malformed = bytes.clone();
+        malformed[at] ^= 1;
+        assert!(load(&malformed, sha512(&malformed), session, 0, 8).is_err());
+    }
+    assert!(load(&bytes[1..], sha512(&bytes[1..]), session, 0, 8).is_err());
+    assert!(registry.append_interactive_bits().unwrap() < registry.interactive_bits() - 5.0);
+    assert!(registry.append_interactive_bits().unwrap() >= 360.0);
 }

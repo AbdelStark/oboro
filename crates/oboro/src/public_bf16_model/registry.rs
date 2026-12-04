@@ -28,7 +28,7 @@ pub struct ModelRegistry {
     norms: Vec<Vec<u16>>,
     projections: Vec<Vec<Bf16ProjectionAnchor>>,
     digest: [u8; 64],
-    interactive_error: f64,
+    pub(super) interactive_error: f64,
 }
 
 impl ModelRegistry {

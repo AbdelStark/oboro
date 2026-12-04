@@ -14,6 +14,7 @@ const POSITIONS: usize = 32;
 // Each position stores cos[0..64], sin[0..64] as little-endian BF16 words.
 const COEFFICIENTS: &[u8; POSITIONS * HEAD * 2] = include_bytes!("rope-positions-0-31.bin");
 
+#[derive(Clone)]
 pub(super) struct KeyValue {
     key: Vec<u16>,
     value: Vec<u16>,
@@ -143,6 +144,77 @@ impl CausalSequence {
             tokens: Vec::new(),
             history: (0..shape.layers).map(|_| Vec::new()).collect(),
         })
+    }
+
+    pub(crate) fn prefix(&self, len: usize) -> Result<Self, NativeFpError> {
+        if len == 0 || len > self.tokens.len() {
+            return Err(NativeFpError::Shape);
+        }
+        Ok(Self {
+            shape: self.shape,
+            epsilon_bits: self.epsilon_bits,
+            tokens: self.tokens[..len].to_vec(),
+            history: self
+                .history
+                .iter()
+                .map(|layer| layer[..len].to_vec())
+                .collect(),
+        })
+    }
+
+    pub(crate) fn tokens(&self) -> &[u32] {
+        &self.tokens
+    }
+
+    /// Layer-major, then position, then rotated key followed by unrotated value.
+    pub(crate) fn encode_kv(&self, bytes: &mut Vec<u8>) {
+        for layer in &self.history {
+            for kv in layer {
+                for &word in kv.key.iter().chain(&kv.value) {
+                    bytes.extend(word.to_le_bytes());
+                }
+            }
+        }
+    }
+
+    pub(crate) fn from_prefix(
+        shape: &SingletonShape,
+        epsilon_bits: u32,
+        tokens: Vec<u32>,
+        kv_bytes: &[u8],
+    ) -> Result<Self, NativeFpError> {
+        let mut sequence = Self::new(shape, epsilon_bits)?;
+        let positions = tokens.len();
+        if !(1..=POSITIONS).contains(&positions)
+            || tokens.iter().any(|&t| t as usize >= shape.vocabulary_size)
+        {
+            return Err(NativeFpError::Shape);
+        }
+        // shape.validate() caps head_width * query_heads and kv_heads <= query_heads.
+        let width = shape.kv_heads * shape.head_width;
+        if kv_bytes.len() != 4 * width * positions * shape.layers {
+            return Err(NativeFpError::Shape);
+        }
+        let mut rows = kv_bytes.chunks_exact(2 * width);
+        let mut next = || -> Result<Vec<u16>, NativeFpError> {
+            let bytes = rows.next().ok_or(NativeFpError::Shape)?;
+            let words: Vec<_> = bytes
+                .chunks_exact(2)
+                .map(|w| u16::from_le_bytes([w[0], w[1]]))
+                .collect();
+            finite_row(&words, width)?;
+            Ok(words)
+        };
+        for layer in &mut sequence.history {
+            for _ in 0..positions {
+                layer.push(KeyValue {
+                    key: next()?,
+                    value: next()?,
+                });
+            }
+        }
+        sequence.tokens = tokens;
+        Ok(sequence)
     }
 
     /// Append exactly one position. Publish the new per-layer cache and token

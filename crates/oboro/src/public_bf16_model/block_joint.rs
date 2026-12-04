@@ -114,6 +114,12 @@ impl ModelRegistry {
     }
 
     fn joint_interactive_bits(&self, positions: usize, slots: usize) -> Result<f64, OboroError> {
+        let error = self.joint_error(positions, slots)?;
+        require_policy3_security(error).map_err(VerifyError::from)?;
+        Ok(-error.log2())
+    }
+
+    pub(super) fn joint_error(&self, positions: usize, slots: usize) -> Result<f64, OboroError> {
         if !(1..=32).contains(&positions) {
             return Err(invalid("invalid joint block position count"));
         }
@@ -123,8 +129,7 @@ impl ModelRegistry {
                 error = round_error_up(error + tile.joint_interactive_error(positions)?);
             }
         }
-        require_policy3_security(error).map_err(VerifyError::from)?;
-        Ok(-error.log2())
+        Ok(error)
     }
 
     /// Check every joint tile, then consume its exact rows at the matching
@@ -180,6 +185,32 @@ impl ModelRegistry {
         source: &mut impl JointBlockFiles,
         limits: &WireLimits,
     ) -> Result<Vec<SingletonResult>, OboroError> {
+        self.generation_graph(
+            request,
+            expected_winners,
+            expected_logits_sha512,
+            embeddings,
+            source,
+            limits,
+        )
+        .map(|(results, _)| results)
+    }
+
+    pub(super) fn generation_graph(
+        &self,
+        request: &GenerationRequest,
+        expected_winners: &[u32],
+        expected_logits_sha512: &[[u8; 64]],
+        embeddings: &[(Vec<u16>, MerkleAuthPath512)],
+        source: &mut impl JointBlockFiles,
+        limits: &WireLimits,
+    ) -> Result<
+        (
+            Vec<SingletonResult>,
+            crate::public_bf16_singleton::CausalSequence,
+        ),
+        OboroError,
+    > {
         let tokens = request.inputs();
         let positions = tokens.len();
         if positions > usize::from(limits.max_batch_size)
@@ -218,7 +249,7 @@ impl ModelRegistry {
             request.check_result(p, &result, expected_winners[p], expected_logits_sha512[p])?;
             results.push(result);
         }
-        Ok(results)
+        Ok((results, graph))
     }
 
     fn verify_joint_roles(

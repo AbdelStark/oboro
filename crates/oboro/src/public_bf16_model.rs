@@ -4,6 +4,7 @@
 //! embedding path and checks each projection receipt at its graph-supplied input.
 //! All BF16 operands and receipts in this profile are public.
 
+mod append;
 mod block;
 mod block_joint;
 mod generation;
@@ -15,6 +16,7 @@ use crate::public_bf16_singleton::{
     execute_singleton, NormRole, ProjectionRole, SingletonResult, SingletonShape, SingletonSource,
 };
 use crate::{OboroError, PcsError, VerifyError};
+pub use append::{AppendClaim, VerifiedPrefix, MAX_PREFIX_BYTES};
 pub use block::{BlockInputs, MAX_BLOCK_INPUT_BYTES};
 pub use block_joint::{JointBlockFiles, JointTileBytes};
 pub use generation::{GenerationRequest, MAX_GENERATION_REQUEST_BYTES};
@@ -65,6 +67,22 @@ impl ModelRegistry {
             source_slot: slot,
             output_row_offset: offset,
         }
+    }
+
+    fn registered_tile_context(
+        &self,
+        request_sha512: [u8; 64],
+        slot: u32,
+        offset: u32,
+    ) -> Result<PublicProjectionContext, OboroError> {
+        let mut start = 0;
+        for tile in self.tiles(projection_role(slot as usize)?)? {
+            if offset as usize == start {
+                return Ok(self.projection_context(request_sha512, slot, offset));
+            }
+            start += tile.rows;
+        }
+        Err(invalid("invalid registered projection tile offset"))
     }
 
     fn check_embedding(

@@ -123,19 +123,7 @@ impl ModelRegistry {
         slot: u32,
         offset: u32,
     ) -> Result<PublicProjectionContext, OboroError> {
-        let tiles = self.tiles(projection_role(slot as usize)?)?;
-        let mut start = 0;
-        for tile in tiles {
-            if offset as usize == start {
-                return Ok(self.projection_context(
-                    request.cohort_digest(self.digest()),
-                    slot,
-                    offset,
-                ));
-            }
-            start += tile.rows;
-        }
-        Err(invalid("invalid generation tile offset"))
+        self.registered_tile_context(request.cohort_digest(self.digest()), slot, offset)
     }
 }
 
