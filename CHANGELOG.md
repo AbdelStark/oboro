@@ -6,6 +6,8 @@ Cargo versions identify the software release. The version byte in an OBRO proof 
 
 ### Added
 
+- Added the public Circle terminal fold check for both extension fields. [#163](https://github.com/AbdelStark/oboro/issues/163)
+
 - Added canonical six-section proof and three-section manifest codecs, independent statement anchoring, and CLI inspection for the public single-matrix format (RFC-0001). [#77](https://github.com/AbdelStark/oboro/pull/77) · [#91](https://github.com/AbdelStark/oboro/pull/91) · [#94](https://github.com/AbdelStark/oboro/pull/94)
 - Added public token binding, host projection validation, and an isolated C and Python serving adapter. The adapter verifies the public single-matrix fixture (RFC-0014). [#138](https://github.com/AbdelStark/oboro/pull/138) · [#142](https://github.com/AbdelStark/oboro/pull/142) · [#144](https://github.com/AbdelStark/oboro/pull/144)
 - Added Hopper contractions, Circle transforms, salted hashing and authenticated disk-backed codeword reads. The hardware qualification command records missing or failed gates (RFC-0010). [#153](https://github.com/AbdelStark/oboro/pull/153) · [#155](https://github.com/AbdelStark/oboro/pull/155) · [#157](https://github.com/AbdelStark/oboro/pull/157) · [#159](https://github.com/AbdelStark/oboro/pull/159)

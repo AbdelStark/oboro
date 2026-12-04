@@ -11,6 +11,8 @@ mod public_decoder_limits;
 #[cfg(feature = "proving")]
 #[path = "support/public_hardware_bounds.rs"]
 mod public_hardware_bounds;
+#[path = "support/terminal_fold.rs"]
+mod terminal_fold;
 
 use oboro::ir::{
     digit_rlc::verify_narrow_digit_pair, validate_rmsnorm_out_radix, verify_causal_attained_max,

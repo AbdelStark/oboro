@@ -245,7 +245,16 @@ pub fn compute_policy3_udr_pcs_error(
     log_total_rows: u32,
     q_open: usize,
 ) -> Result<f64, UdrError> {
-    CodeGeometry::new(c_cols, n_domain)?.level_error::<Ext12M31>(log_total_rows, q_open)
+    level_error::<Ext12M31>(c_cols, n_domain, log_total_rows, q_open)
+}
+
+pub(crate) fn level_error<F: ExtensionField>(
+    c_cols: usize,
+    n_domain: usize,
+    log_rows: u32,
+    queries: usize,
+) -> Result<f64, UdrError> {
+    CodeGeometry::new(c_cols, n_domain)?.level_error::<F>(log_rows, queries)
 }
 
 /// Positive normalized significand and a separate exponent. Comparing even

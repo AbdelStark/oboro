@@ -34,6 +34,7 @@ pub mod public_async;
 pub mod public_embedding;
 mod public_sumcheck;
 pub mod slack_packed;
+pub mod terminal;
 pub mod udr;
 pub mod wire;
 

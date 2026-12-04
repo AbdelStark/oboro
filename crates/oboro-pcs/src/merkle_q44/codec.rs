@@ -223,7 +223,7 @@ impl Q44SegmentGeometry {
         Ok(())
     }
 
-    fn layout(
+    pub(crate) fn layout(
         self,
         queries: &[usize],
         limits: &WireLimits,
