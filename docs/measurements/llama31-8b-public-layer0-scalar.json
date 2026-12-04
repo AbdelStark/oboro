@@ -1,0 +1,513 @@
+{
+  "schema_version": 1,
+  "kind": "measured_public_llama31_layer_zero_scalar_receipt_sweep",
+  "issue": 190,
+  "statement": "Public first-block BF16 residual rows of one causal prefix, complete seven-role attention and MLP per position",
+  "model_registry_sha512": "4e6e1631a00cf6346ad826648d4c1e81be2cc0326c2970f81ab562300a6c033d30ed283b587d3eaae0af75db63ac78255633b324729ebd610fe5adcf13467d04",
+  "source_commit": "d992fb2ebaca683337fc0563bd8adb08d0e97a31",
+  "source_archive_sha256": "fa7724f7622d79928df0f7811bc2076e46b831b0b344a33028671bc2e7596c5d",
+  "issuer_executable_sha256": "85d7c736361f740e23af39a40f618ac43433fba57bad821ebfcbaa7f373bc7ba",
+  "issuer_cuda_fatbin_sha256": "ce272ae15a33285039537fb865c2af3d2cb6459e0c9d5c4b63f660c8953ef12a",
+  "receiver_executable_sha256": "f774d9b76b76f12a8f62add8c85c463826d13643c91ac209e835b8629d34cdd1",
+  "source_build": {
+    "rust": "1.90.0",
+    "issuer_features": [
+      "cuda",
+      "simd-sha512"
+    ],
+    "receiver_default_features": false,
+    "receiver_features": [
+      "verifier-only",
+      "simd-sha512"
+    ]
+  },
+  "allocation": {
+    "issuer_node": "h100-nvl-1-1-cc",
+    "gpu": "NVIDIA H100 NVL",
+    "gpu_uuid": "GPU-a5b36803-847b-2400-e779-580be6c65ec3",
+    "driver": "570.211.01",
+    "compute_capability": "9.0",
+    "board_memory_mib": 95830,
+    "gpu_count": 1,
+    "cpu_cores": 16,
+    "host_allocation_gib": 58,
+    "worker_lanes": [
+      [
+        0,
+        4
+      ],
+      [
+        4,
+        5
+      ],
+      [
+        5,
+        6
+      ],
+      [
+        6,
+        7
+      ]
+    ],
+    "receiver_node": "rtx-cc-1",
+    "receiver_cpu": "06/cf",
+    "receiver_cores": 1,
+    "receiver_ram_gib": 4,
+    "receiver_gpu_count": 0
+  },
+  "schedule": {
+    "warmup": {
+      "issue": "8719",
+      "transfer": "8720",
+      "replay": "8721"
+    },
+    "scored_cohorts": [
+      [
+        1,
+        8,
+        32
+      ],
+      [
+        8,
+        32,
+        1
+      ],
+      [
+        32,
+        1,
+        8
+      ]
+    ],
+    "preflight": "Warm, SHA-checked source spans, salts and cohort capture pairs before every trial",
+    "timed_region": "Each trial uses four fixed CPU-pinned issuer processes on one H100 NVL. Warm timing starts before launch, ends when four fresh receipt writers finish. Scheduler allocation includes per-trial prewarming, setup and final bookkeeping. Transfer and CPU replay take separate CPU-only allocations."
+  },
+  "cohorts": {
+    "1": {
+      "input_sha512": "0253cb93f32b7680c75b67685be82874179910ca8cae2d1a16355965d50c28cfb4127866142389f35b3d5b3a333e4e79c9eb48d4650a703d624126eb4c5bb04e",
+      "expected_residuals_sha512": "517e254a06345f6e81c637c1e4d74b006947ee5435293bc2313ed738b15d02d1d7f041bdcbfc140a4f7b5bbde80e553ff93d2502b07f09e59f90ce15a66a4ac0",
+      "positions": 1,
+      "role_calls": 7,
+      "source_builds": 10,
+      "receipts": 10,
+      "interactive_soundness_bits": 386.16259044325034,
+      "scalar_trials": [
+        {
+          "repetition": 1,
+          "jobs": {
+            "issue": "8722",
+            "transfer": "8723",
+            "replay": "8724"
+          },
+          "warm_wall_s": 42.9517929519061,
+          "gpu_allocation_s": 45,
+          "receipt_bytes": 85449418,
+          "cpu_replay_s": 8.43,
+          "public_manifest_sha256": "3ddbe2df9910d6368a7c6de7b81753195731bcb58a408a5703b908f5a72238f4",
+          "verifier_report_sha256": "954a51c06e0f799be64b78d49e20670a50c79e8374f40802adf63136d63cebee"
+        },
+        {
+          "repetition": 2,
+          "jobs": {
+            "issue": "8737",
+            "transfer": "8738",
+            "replay": "8739"
+          },
+          "warm_wall_s": 42.54533397988416,
+          "gpu_allocation_s": 45,
+          "receipt_bytes": 85399690,
+          "cpu_replay_s": 8.42,
+          "public_manifest_sha256": "8a8f13e14396b33ba84cbd34e43480e8ea8b79874e51b38818510fd7d25d0679",
+          "verifier_report_sha256": "f186619f76a675d84b0e53b6993f282628313b2da57584764744a3ced14562e3"
+        },
+        {
+          "repetition": 3,
+          "jobs": {
+            "issue": "8743",
+            "transfer": "8744",
+            "replay": "8745"
+          },
+          "warm_wall_s": 42.17769262706861,
+          "gpu_allocation_s": 44,
+          "receipt_bytes": 85518730,
+          "cpu_replay_s": 8.34,
+          "public_manifest_sha256": "145ee015c996609c6b0d61640dfd3e76e4ba97a2a5b9593bfc9ed9d1f19d14c3",
+          "verifier_report_sha256": "078cc0feb1f5d7d2777eaef348a1234bb161752db1bdc255663dc892dad8b487"
+        }
+      ],
+      "median_and_range": {
+        "warm_wall_seconds": {
+          "median": 42.54533397988416,
+          "range": [
+            42.17769262706861,
+            42.9517929519061
+          ]
+        },
+        "allocated_gpu_seconds": {
+          "median": 45,
+          "range": [
+            44,
+            45
+          ]
+        },
+        "allocated_gpu_seconds_per_verified_position": {
+          "median": 45.0,
+          "range": [
+            44.0,
+            45.0
+          ]
+        },
+        "warm_wall_seconds_per_verified_position": {
+          "median": 42.54533397988416,
+          "range": [
+            42.17769262706861,
+            42.9517929519061
+          ]
+        },
+        "public_bytes": {
+          "median": 86027279,
+          "range": [
+            85977551,
+            86096591
+          ]
+        },
+        "public_bytes_per_position": {
+          "median": 86027279.0,
+          "range": [
+            85977551.0,
+            86096591.0
+          ]
+        },
+        "sampled_peak_gpu_board_mib": {
+          "median": 2718,
+          "range": [
+            2684,
+            2718
+          ]
+        },
+        "sampled_peak_workers_total_rss_kib": {
+          "median": 9672952,
+          "range": [
+            9511652,
+            9782632
+          ]
+        },
+        "cpu_replay_seconds": {
+          "median": 8.42,
+          "range": [
+            8.34,
+            8.43
+          ]
+        }
+      },
+      "median_cumulative_worker_phase_seconds": {
+        "weight_read_us": 1.286919,
+        "capture_read_us": 0.000567,
+        "base_reconstruction_us": 94.87907,
+        "contractions_us": 3.21321,
+        "openings_us": 12.407415,
+        "encoding_us": 0.036868,
+        "publication_us": 0.167259,
+        "unaccounted_worker_us": 0.466601
+      }
+    },
+    "8": {
+      "input_sha512": "f7f694b9df9157ac1ae306beec4213a9921a5f9f732090c80f4563782efb8224b33874dfdb34b37e76502d15b6cfd8abbaf9e89c91825983c644901449910586",
+      "expected_residuals_sha512": "0b913e2781a932c022fac0dc51214edca8897b230847a8645398889fc5e493b086da93ab6f3411b90002a04796b7fbcf5da0cb0d068c9daab151db331a0cd6c4",
+      "positions": 8,
+      "role_calls": 56,
+      "source_builds": 80,
+      "receipts": 80,
+      "interactive_soundness_bits": 383.16259044325034,
+      "scalar_trials": [
+        {
+          "repetition": 1,
+          "jobs": {
+            "issue": "8725",
+            "transfer": "8726",
+            "replay": "8727"
+          },
+          "warm_wall_s": 206.5438192030415,
+          "gpu_allocation_s": 209,
+          "receipt_bytes": 678253968,
+          "cpu_replay_s": 50.96,
+          "public_manifest_sha256": "d81fdd335712f8981f6ba6e8c90bffa94ce9cb127cf56a56855f0ad90d88478a",
+          "verifier_report_sha256": "f180a396692513da6751468d27ae1acea90107a177bc5d50658ceb356527185f"
+        },
+        {
+          "repetition": 2,
+          "jobs": {
+            "issue": "8731",
+            "transfer": "8732",
+            "replay": "8733"
+          },
+          "warm_wall_s": 204.19791564182378,
+          "gpu_allocation_s": 206,
+          "receipt_bytes": 678223632,
+          "cpu_replay_s": 47.64,
+          "public_manifest_sha256": "703ce4a84639f337987636094a9fb11d7a883a9044aeafcdfd6df7d667dacfae",
+          "verifier_report_sha256": "57c5ff6e2d5f7230ba53b4127079ed7962778e56144b24d23e848201397f5121"
+        },
+        {
+          "repetition": 3,
+          "jobs": {
+            "issue": "8746",
+            "transfer": "8747",
+            "replay": "8748"
+          },
+          "warm_wall_s": 204.63301863591187,
+          "gpu_allocation_s": 206,
+          "receipt_bytes": 678229648,
+          "cpu_replay_s": 47.05,
+          "public_manifest_sha256": "d75ae0768836c447353e5a525cb25f384d72f48e8a0813597ac212c9c1d4d992",
+          "verifier_report_sha256": "f22872ea3c0b7b4a5944458e6316791ae828145a11495b82623eb0925e478936"
+        }
+      ],
+      "median_and_range": {
+        "warm_wall_seconds": {
+          "median": 204.63301863591187,
+          "range": [
+            204.19791564182378,
+            206.5438192030415
+          ]
+        },
+        "allocated_gpu_seconds": {
+          "median": 206,
+          "range": [
+            206,
+            209
+          ]
+        },
+        "allocated_gpu_seconds_per_verified_position": {
+          "median": 25.75,
+          "range": [
+            25.75,
+            26.125
+          ]
+        },
+        "warm_wall_seconds_per_verified_position": {
+          "median": 25.579127329488983,
+          "range": [
+            25.524739455227973,
+            25.817977400380187
+          ]
+        },
+        "public_bytes": {
+          "median": 678864881,
+          "range": [
+            678858865,
+            678889201
+          ]
+        },
+        "public_bytes_per_position": {
+          "median": 84858110.125,
+          "range": [
+            84857358.125,
+            84861150.125
+          ]
+        },
+        "sampled_peak_gpu_board_mib": {
+          "median": 2924,
+          "range": [
+            2924,
+            2956
+          ]
+        },
+        "sampled_peak_workers_total_rss_kib": {
+          "median": 10054368,
+          "range": [
+            10046028,
+            10078924
+          ]
+        },
+        "cpu_replay_seconds": {
+          "median": 47.64,
+          "range": [
+            47.05,
+            50.96
+          ]
+        }
+      },
+      "median_cumulative_worker_phase_seconds": {
+        "weight_read_us": 1.306715,
+        "capture_read_us": 0.070956,
+        "base_reconstruction_us": 606.016587,
+        "contractions_us": 25.885212,
+        "openings_us": 93.732562,
+        "encoding_us": 0.287917,
+        "publication_us": 1.201872,
+        "unaccounted_worker_us": 3.033462
+      }
+    },
+    "32": {
+      "input_sha512": "45ee34625dc77b354f5c5b599593ef17f3c9a8795fe0278bdf313461aeff272547dfb119537c5769d7b92cc0e0df660ad1c8fbba1fabf973f82d5f79ddbd3a79",
+      "expected_residuals_sha512": "5d9cb32d2a01e0bda34b8a9700d843a22a1e781382ab429c08599fe71eb1c71d8abc872a7f83c87996939d00b1cbc71290118f29cc793e22c191b63a91e8965c",
+      "positions": 32,
+      "role_calls": 224,
+      "source_builds": 320,
+      "receipts": 320,
+      "interactive_soundness_bits": 381.16259044325034,
+      "scalar_trials": [
+        {
+          "repetition": 1,
+          "jobs": {
+            "issue": "8728",
+            "transfer": "8729",
+            "replay": "8730"
+          },
+          "warm_wall_s": 784.1630409080535,
+          "gpu_allocation_s": 786,
+          "receipt_bytes": 2710818048,
+          "cpu_replay_s": 190.02,
+          "public_manifest_sha256": "d541e0e5b10a72e0e25ffd038df2b5d3bc8138a26a18ea9efb7f462ee292b8b0",
+          "verifier_report_sha256": "b66d6e477a7c380fd87850d1cdff6d92728025e7c48a4c1907ab000a99fde635"
+        },
+        {
+          "repetition": 2,
+          "jobs": {
+            "issue": "8734",
+            "transfer": "8735",
+            "replay": "8736"
+          },
+          "warm_wall_s": 776.0435439290013,
+          "gpu_allocation_s": 778,
+          "receipt_bytes": 2711208000,
+          "cpu_replay_s": 194.82,
+          "public_manifest_sha256": "e1bc4df4768ed18596e34e9b23a0954e6a1ac93817eb17a2d511e464422ad139",
+          "verifier_report_sha256": "7152df0bf5921f996e5375b39dcaddaacf6ffa9e173d4b150b7c846ce2fc00e4"
+        },
+        {
+          "repetition": 3,
+          "jobs": {
+            "issue": "8740",
+            "transfer": "8741",
+            "replay": "8742"
+          },
+          "warm_wall_s": 774.8197720539756,
+          "gpu_allocation_s": 777,
+          "receipt_bytes": 2710815616,
+          "cpu_replay_s": 189.21,
+          "public_manifest_sha256": "e3d15fe7ed612db7c040534c5e5f0bcd318cb7cdf2a55ec83ea0cfc5a6c625ea",
+          "verifier_report_sha256": "32cad25ef86d37e95cb39861edafc3b1374db1c27589cf38cf24ec272b21f176"
+        }
+      ],
+      "median_and_range": {
+        "warm_wall_seconds": {
+          "median": 776.0435439290013,
+          "range": [
+            774.8197720539756,
+            784.1630409080535
+          ]
+        },
+        "allocated_gpu_seconds": {
+          "median": 778,
+          "range": [
+            777,
+            786
+          ]
+        },
+        "allocated_gpu_seconds_per_verified_position": {
+          "median": 24.3125,
+          "range": [
+            24.28125,
+            24.5625
+          ]
+        },
+        "warm_wall_seconds_per_verified_position": {
+          "median": 24.25136074778129,
+          "range": [
+            24.213117876686738,
+            24.505095028376672
+          ]
+        },
+        "public_bytes": {
+          "median": 2711649985,
+          "range": [
+            2711647553,
+            2712039937
+          ]
+        },
+        "public_bytes_per_position": {
+          "median": 84739062.03125,
+          "range": [
+            84738986.03125,
+            84751248.03125
+          ]
+        },
+        "sampled_peak_gpu_board_mib": {
+          "median": 2958,
+          "range": [
+            2958,
+            2958
+          ]
+        },
+        "sampled_peak_workers_total_rss_kib": {
+          "median": 10056572,
+          "range": [
+            10055664,
+            10056820
+          ]
+        },
+        "cpu_replay_seconds": {
+          "median": 190.02,
+          "range": [
+            189.21,
+            194.82
+          ]
+        }
+      },
+      "median_cumulative_worker_phase_seconds": {
+        "weight_read_us": 1.286285,
+        "capture_read_us": 0.323582,
+        "base_reconstruction_us": 2393.125328,
+        "contractions_us": 103.620964,
+        "openings_us": 375.576225,
+        "encoding_us": 1.165293,
+        "publication_us": 5.134666,
+        "unaccounted_worker_us": 12.016198
+      }
+    }
+  },
+  "negative_controls": {
+    "job": 8752,
+    "report_sha256": "7fdff492b4fcd4cff6886f7301544c70b9f2eb18f29b9a9afc81e344e1157016",
+    "honest_twin": true,
+    "outcomes": [
+      {
+        "mutation": "changed-prefix",
+        "exit": 1,
+        "code": "OBR-VRFY-011"
+      },
+      {
+        "mutation": "substituted-predecessor-key",
+        "exit": 1,
+        "code": "OBR-WIRE-009"
+      },
+      {
+        "mutation": "changed-receipt-output",
+        "exit": 1,
+        "code": "OBR-IR-010"
+      },
+      {
+        "mutation": "changed-expected-residual",
+        "exit": 1,
+        "code": "OBR-VRFY-011"
+      }
+    ],
+    "checker_revisions": "Earlier classification runs 8749 and 8750 expected a different redacted error string. The final job checked all four mutations and the honest twin."
+  },
+  "evidence": {
+    "oracle_job": 8716,
+    "oracle_sha256": "80bddbc168951397d4513efcab7aac5750441de1ac52133840f8c4ec129e29c5",
+    "staging_job": 8715,
+    "issuer_build": 8717,
+    "receiver_build": 8718,
+    "public_artifact_store": "Private node-local receiver scratch. Manifests, issuer and receiver checksums, timings and source archive retained with the evidence.",
+    "local_directory": ".agents/harness/artifacts/llama31-8b-layer0-scalar-d992fb2e/evidence",
+    "sha256sums": "e4fc883641a0da6c07b7665f5cd3f9150c0a2cd0ebae18379022efbf3796cc6f",
+    "full_trials_sha256": "6a2476994d8cd1fb977318556df79cbf453e693d88051c817619178adbaadcdc",
+    "phase_timing_scope": "Phase totals add elapsed microseconds across four overlapping issuer processes. Unaccounted worker time includes activity outside instrumented intervals. Per-trial raw logs retain each lane. The measurements do not separate DMA or device idle time from host work in these intervals. No physical HBM transfer counter was collected.",
+    "poll_interval_seconds": 1,
+    "memory_scope": "Board-wide sampled GPU memory and summed process RSS can miss peaks. RSS sums can count shared pages more than once. GNU time also retained per-process high water.",
+    "security_scope": "Interactive public projection bound. This measurement evaluates the public first-block relation."
+  }
+}
