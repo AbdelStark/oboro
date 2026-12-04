@@ -1,7 +1,6 @@
-use super::SingletonShape;
 use oboro_ir::native_fp::{bf16_dot, verify_public_bf16_rmsnorm, Bf16Unary, NativeFpError};
 
-pub(super) fn finite_row(row: &[u16], expected: usize) -> Result<(), NativeFpError> {
+pub(crate) fn finite_row(row: &[u16], expected: usize) -> Result<(), NativeFpError> {
     if row.len() != expected {
         return Err(NativeFpError::Shape);
     }
@@ -11,7 +10,7 @@ pub(super) fn finite_row(row: &[u16], expected: usize) -> Result<(), NativeFpErr
     Ok(())
 }
 
-pub(super) fn widened(word: u16) -> f64 {
+fn widened(word: u16) -> f64 {
     f64::from(f32::from_bits(u32::from(word) << 16))
 }
 
@@ -40,7 +39,7 @@ fn nearest(value: f64) -> Result<u16, NativeFpError> {
     Ok(sign | (lo + u16::from(up)))
 }
 
-pub(super) fn norm(x: &[u16], gamma: &[u16], epsilon_bits: u32) -> Result<Vec<u16>, NativeFpError> {
+pub(crate) fn norm(x: &[u16], gamma: &[u16], epsilon_bits: u32) -> Result<Vec<u16>, NativeFpError> {
     finite_row(gamma, x.len())?;
     // Squared finite BF16 values and their sum over at most 16384 terms fit
     // binary64's exponent range. The exact integer enclosure checks the candidate.
@@ -64,7 +63,7 @@ pub(super) fn norm(x: &[u16], gamma: &[u16], epsilon_bits: u32) -> Result<Vec<u1
     Ok(out)
 }
 
-pub(super) fn silu(input: &[u16]) -> Result<Vec<u16>, NativeFpError> {
+pub(crate) fn silu(input: &[u16]) -> Result<Vec<u16>, NativeFpError> {
     input
         .iter()
         .map(|&x| {
@@ -76,14 +75,15 @@ pub(super) fn silu(input: &[u16]) -> Result<Vec<u16>, NativeFpError> {
         .collect()
 }
 
-pub(super) fn multiply(a: &[u16], b: &[u16]) -> Result<Vec<u16>, NativeFpError> {
-    a.iter()
-        .zip(b)
-        .map(|(&x, &y)| nearest(widened(x) * widened(y)))
-        .collect()
+pub(crate) fn product(x: u16, y: u16) -> Result<u16, NativeFpError> {
+    nearest(widened(x) * widened(y))
 }
 
-pub(super) fn add(a: &[u16], b: &[u16]) -> Result<Vec<u16>, NativeFpError> {
+pub(crate) fn multiply(a: &[u16], b: &[u16]) -> Result<Vec<u16>, NativeFpError> {
+    a.iter().zip(b).map(|(&x, &y)| product(x, y)).collect()
+}
+
+pub(crate) fn add(a: &[u16], b: &[u16]) -> Result<Vec<u16>, NativeFpError> {
     // When two BF16 addends span more than a binary64 significand, the smaller
     // is far below half a BF16 ULP of the exactly representable larger operand.
     a.iter()
@@ -114,23 +114,47 @@ fn scaled_score(score: u16, width: usize) -> u16 {
     (score & 0x8000) | lo
 }
 
-pub(super) fn attention(
-    s: &SingletonShape,
+pub(crate) fn attention(
+    query_heads: usize,
+    kv_heads: usize,
+    head_width: usize,
     q: &[u16],
     k: &[u16],
     v: &[u16],
 ) -> Result<(Vec<u16>, Vec<u16>), NativeFpError> {
-    let group = s.query_heads / s.kv_heads;
-    let mut scores = Vec::with_capacity(s.query_heads);
-    let mut context = Vec::with_capacity(s.width);
+    if kv_heads == 0
+        || query_heads == 0
+        || query_heads % kv_heads != 0
+        || head_width == 0
+        || query_heads.checked_mul(head_width) != Some(q.len())
+        || kv_heads.checked_mul(head_width) != Some(k.len())
+        || k.len() != v.len()
+    {
+        return Err(NativeFpError::Shape);
+    }
+    let group = query_heads / kv_heads;
+    let mut scores = Vec::with_capacity(query_heads);
+    let mut context = Vec::with_capacity(q.len());
     // At position zero the RoPE transformation is the identity. With no KV
     // history there is exactly one finite logit per head; its softmax is 1.
-    for (head, query) in q.chunks_exact(s.head_width).enumerate() {
-        let start = (head / group) * s.head_width;
-        let end = start + s.head_width;
+    for (head, query) in q.chunks_exact(head_width).enumerate() {
+        let start = (head / group) * head_width;
+        let end = start + head_width;
         let dot = bf16_dot(query, &k[start..end])?.bits;
-        scores.push(scaled_score(dot, s.head_width));
+        scores.push(scaled_score(dot, head_width));
         context.extend_from_slice(&v[start..end]);
     }
     Ok((scores, context))
+}
+
+/// The row has already been checked finite and nonempty. Equal signed zeroes
+/// compare equal. Retaining the first winner implements the public tie rule.
+pub(crate) fn lowest_argmax(row: &[u16]) -> usize {
+    let mut winner = 0;
+    for i in 1..row.len() {
+        if widened(row[i]) > widened(row[winner]) {
+            winner = i;
+        }
+    }
+    winner
 }

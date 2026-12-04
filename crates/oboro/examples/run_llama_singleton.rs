@@ -1,14 +1,16 @@
 //! Generate the complete public BF16 witness at position zero and empty KV.
 use oboro::core::{secret::OsCsprng, Sha512};
 use oboro::cuda::{CudaKernelBackend, GpuKernelBackend};
-use oboro::ir::{llama3_1_8b, native_fp::bf16_dot};
+use oboro::ir::llama3_1_8b;
 use oboro::prover::{certify::Llama31Bf16Checkpoint, native_projection::project_bf16_with_backend};
 use oboro::public_bf16_model::{norm_name, projection_name, EMBEDDING_SOURCE_ID, EPSILON_BITS};
 use oboro::public_bf16_singleton::{
     execute_singleton, BlockAudit, NormRole, ProjectionRole, SingletonShape, SingletonSource,
 };
 use std::error::Error;
-use std::io;
+#[path = "support/bf16_oracle.rs"]
+mod bf16_oracle;
+use bf16_oracle::check_outputs;
 use std::path::PathBuf;
 
 fn hex(digest: &[u8; 64]) -> String {
@@ -32,34 +34,6 @@ struct CheckpointSource<'a> {
     embedding_digest: String,
     products: u64,
     outputs: u64,
-}
-
-fn check_outputs(weights: &[u16], input: &[u16], out: &[u16]) -> Result<(), Box<dyn Error>> {
-    let workers = std::thread::available_parallelism()
-        .map_or(1, usize::from)
-        .min(16);
-    let per_worker = out.len().div_ceil(workers);
-    std::thread::scope(|scope| {
-        let handles: Vec<_> = weights
-            .chunks(per_worker * input.len())
-            .zip(out.chunks(per_worker))
-            .map(|(matrix, ys)| {
-                scope.spawn(move || {
-                    for (row, &y) in matrix.chunks_exact(input.len()).zip(ys) {
-                        if bf16_dot(row, input)?.bits != y {
-                            return Err(oboro::ir::native_fp::NativeFpError::ClaimMismatch);
-                        }
-                    }
-                    Ok(())
-                })
-            })
-            .collect();
-        for task in handles {
-            task.join()
-                .map_err(|_| io::Error::other("CPU projection check worker stopped"))??;
-        }
-        Ok(())
-    })
 }
 
 impl SingletonSource for CheckpointSource<'_> {

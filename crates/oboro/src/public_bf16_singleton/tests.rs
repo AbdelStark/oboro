@@ -264,7 +264,9 @@ fn rounds_signed_zeros_subnormal_midpoints_and_residuals() {
         [0x8000, 0, 0x3f3b, 0xbe8a]
     );
     let (scores, context) = attention(
-        &SHAPE,
+        SHAPE.query_heads,
+        SHAPE.kv_heads,
+        SHAPE.head_width,
         &[0x3f80; 8],
         &[0x3f80, 0x3f80, 0xc000, 0xc000],
         &[1, 2, 0x8000, 4],
@@ -272,5 +274,13 @@ fn rounds_signed_zeros_subnormal_midpoints_and_residuals() {
     .unwrap();
     assert_eq!(scores, [0x3fb5, 0x3fb5, 0xc035, 0xc035]);
     assert_eq!(context, [1, 2, 1, 2, 0x8000, 4, 0x8000, 4]);
-    assert!(attention(&SHAPE, &[0x7f7f; 8], &[0x7f7f; 4], &[0; 4]).is_err());
+    assert!(attention(
+        SHAPE.query_heads,
+        SHAPE.kv_heads,
+        SHAPE.head_width,
+        &[0x7f7f; 8],
+        &[0x7f7f; 4],
+        &[0; 4]
+    )
+    .is_err());
 }
