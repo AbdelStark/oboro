@@ -38,11 +38,16 @@ def slot_binding(index, root, prompt):
     audit = read(path / "independent.json")
     reply = read(path / "reply.json")
     widths = (path / "activation-grid-widths.u8").read_bytes()
+    positions = read(path / "positions.json")
     checks = [
         read(path / "prompt.json") == prompt,
         sha256(path / "prompt.json") == summary["prompt_json_sha256"],
         summary["prompt_le32_sha512"] == tokens_hash(prompt),
         len(reply) == 512,
+        len(positions) == STEPS,
+        [p["p"] for p in positions] == list(range(STEPS)),
+        [p["input"] for p in positions] == prompt + reply[:-1],
+        [p["winner"] for p in positions[511:]] == reply,
         summary["reply_le32_sha512"] == tokens_hash(reply),
         len(widths) == STEPS * SLOTS == audit["signed_grid_records"],
         summary["activation_grid_sha512"] == hashlib.sha512(widths).hexdigest(),
@@ -81,6 +86,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("harness", "ordered_prompts", "requests", "output"):
         parser.add_argument(name, type=Path)
+    parser.add_argument(
+        "--jobs", type=Path, help="optional ordered Slurm job accounting JSON"
+    )
     a = parser.parse_args()
     base = a.harness / "results/v1.0/fidelity/llama-3.1-8b"
     rev = subprocess.check_output(
@@ -103,6 +111,28 @@ def main():
     records, numerical = zip(
         *(slot_binding(i, a.requests, p) for i, p in enumerate(prompts)), strict=True
     )
+    if a.jobs:
+        jobs = read(a.jobs)
+        if len(jobs) != len(records) or any(
+            row["index"] != i for i, row in enumerate(jobs)
+        ):
+            raise ValueError("incomplete or unordered Slurm accounting")
+        used = set()
+        for row, meta in zip(records, jobs, strict=True):
+            for phase, count in (("generation", 1), ("cpu_audit", 0)):
+                job = meta[phase]
+                if (
+                    job["state"] != "COMPLETED"
+                    or job["exit_code"] != "0:0"
+                    or job["allocated_gpus"] != count
+                    or job["elapsed_seconds"] <= 0
+                    or job["job_id"] in used
+                ):
+                    raise ValueError(
+                        "missing, incomplete or reused numerical allocation"
+                    )
+                used.add(job["job_id"])
+                row[phase + "_job"] = job
     vocab_rows = {}
     file_pins = {}
     for path in [base / "reference.jsonl", *sorted((base / "replies").glob("*.jsonl"))]:
