@@ -29,6 +29,30 @@ PHASES = (
     "publication",
 )
 ORACLE_SHA256 = "80bddbc168951397d4513efcab7aac5750441de1ac52133840f8c4ec129e29c5"
+ARITHMETIC_ORACLE_SHA256 = (
+    "a5ec74c5db6ab8cdfcfe12bd17c02554dcaa65e62df16d10bf22c07f21833b47"
+)
+ARITHMETIC_CHECKER_SHA256 = (
+    "9c557ad051fdd68d1c6ac1a4f92213679511e837cf98f60e0a219e0cd2dcd54d"
+)
+ARITHMETIC_TRIALS = {(1, 0), *((n, r) for n in LENGTHS for r in (1, 2, 3))}
+ARITHMETIC_TILE_FIELDS = {
+    "positions",
+    "slot",
+    "offset",
+    "rows",
+    "k",
+    "raw_tensor_sha512",
+    "activations_sha512",
+    "bf16_outputs_sha512",
+    "w8a8_weight_map_sha512",
+    "w8a8_activation_map_sha512",
+    "w8a8_outputs_sha512",
+    "paired_operands",
+    "bf16_checked_words",
+    "w8a8_cpu_checked_words",
+    "w8a8_words_matching_bf16",
+}
 
 
 def require(condition, message):
@@ -346,9 +370,88 @@ def summarize(trials):
     }
 
 
-def arithmetic(root, oracle, identity, used_jobs, captures):
+def audited_arithmetic(root, reference_sha256, jobs):
+    """Read the CPU oracle's pinned tile results and its comparison with each GPU trial."""
+    reference_bytes = (root / "arithmetic/reference/tiles.json").read_bytes()
+    require(
+        re.fullmatch(r"[a-f0-9]{64}", reference_sha256)
+        and hashlib.sha256(reference_bytes).hexdigest() == reference_sha256,
+        "independent arithmetic reference pin mismatch",
+    )
+    require(
+        sha(root / "arithmetic-oracle.py") == ARITHMETIC_ORACLE_SHA256
+        and sha(root / "compare-arithmetic.py") == ARITHMETIC_CHECKER_SHA256,
+        "independent arithmetic oracle or checker source mismatch",
+    )
+    check_bytes = (root / "arithmetic-independent-check.json").read_bytes()
+    reference_doc, check = json.loads(reference_bytes), json.loads(check_bytes)
+    oracle_job = (root / "arithmetic/reference.job").read_text().strip()
+    require(
+        reference_doc["schema_version"] == check["schema_version"] == 1
+        and check["verified"] is True
+        and check["oracle_sha256"] == reference_sha256
+        and check["oracle_job"] == oracle_job
+        and jobs[oracle_job][:2] == ("COMPLETED", "0:0"),
+        "unverified independent arithmetic comparison",
+    )
+    reference_tiles = {
+        (v["positions"], v["slot"], v["offset"]): v for v in reference_doc["tiles"]
+    }
+    require(
+        len(reference_tiles) == len(reference_doc["tiles"])
+        and all(
+            row.keys() == ARITHMETIC_TILE_FIELDS for row in reference_tiles.values()
+        )
+        and set(reference_tiles)
+        == {
+            (n, s, o)
+            for n in LENGTHS
+            for s, offsets in enumerate(TILES)
+            for o in offsets
+        },
+        "incomplete independent arithmetic tile reference",
+    )
+    checks = {(v["t"], v["rep"]): v for v in check["trials"]}
+    require(
+        len(checks) == len(check["trials"]) and set(checks) == ARITHMETIC_TRIALS,
+        "incomplete independent arithmetic trial comparison",
+    )
+    evidence = {
+        "reference_tiles_sha256": reference_sha256,
+        "reference_job": oracle_job,
+        "reference_source_sha256": ARITHMETIC_ORACLE_SHA256,
+        "checker_source_sha256": ARITHMETIC_CHECKER_SHA256,
+        "check_sha256": hashlib.sha256(check_bytes).hexdigest(),
+        "reference_tiles": len(reference_tiles),
+    }
+    return reference_tiles, checks, evidence
+
+
+def check_arithmetic_stage(tiles, n, job, stage_sha256, reference, check):
+    for tile in tiles:
+        expected = reference[n, tile["slot"], tile["offset"]]
+        # The pinned CPU table contains source, BF16 words, signed maps, rounded
+        # integer outputs and agreement counts for every word in this prefix.
+        require(
+            all(tile.get(k) == v for k, v in expected.items()),
+            "hardware tile differs from independent arithmetic reference",
+        )
+    checked_words = sum(t["w8a8_cpu_checked_words"] for t in tiles)
+    require(
+        check["gpu_job"] == job
+        and check["report_sha256"] == stage_sha256
+        and check["complete_tile_maps"] == len(tiles)
+        and check["checked_words"] == checked_words,
+        "independent arithmetic comparison covers a different stage",
+    )
+
+
+def arithmetic(root, oracle, identity, used_jobs, captures, reference_sha256):
     """Report arithmetic stages from matched real rows. No INT8 proof is issued."""
     jobs = accounting(root / "accounting.psv")
+    reference, checked_trials, audit = audited_arithmetic(root, reference_sha256, jobs)
+    require(audit["reference_job"] not in used_jobs, "reused CPU oracle allocation")
+    used_jobs.add(audit["reference_job"])
     phases = (
         "bf16_registered_base_us",
         "bf16_contractions_us",
@@ -365,7 +468,8 @@ def arithmetic(root, oracle, identity, used_jobs, captures):
         spec = json.loads(line)
         n, rep, job = spec["t"], spec["rep"], str(spec["issue"])
         d = root / "records" / f"arithmetic-T{n}-R{rep}"
-        stage = read(d / "stage.json")
+        stage_bytes = (d / "stage.json").read_bytes()
+        stage = json.loads(stage_bytes)
         warm = read(d / "prewarm.json")
         require(
             job not in used_jobs
@@ -391,6 +495,10 @@ def arithmetic(root, oracle, identity, used_jobs, captures):
             [(v["slot"], v["offset"]) for v in tiles]
             == [(s, o) for s, off in enumerate(TILES) for o in off],
             "incomplete arithmetic tile set",
+        )
+        stage_sha256 = hashlib.sha256(stage_bytes).hexdigest()
+        check_arithmetic_stage(
+            tiles, n, job, stage_sha256, reference, checked_trials[n, rep]
         )
         for tile in tiles:
             slot, off = tile["slot"], tile["offset"]
@@ -443,23 +551,26 @@ def arithmetic(root, oracle, identity, used_jobs, captures):
                 "job": job,
                 "real_operands": sum(t["paired_operands"] for t in tiles),
                 "outputs_per_treatment": sum(t["bf16_checked_words"] for t in tiles),
+                "w8a8_words_matching_bf16": sum(
+                    t["w8a8_words_matching_bf16"] for t in tiles
+                ),
                 "paired_wall_seconds": stage["paired_seconds"],
                 "worker_phase_sum_us": sums,
                 "bf16_contractions_over_w8a8_packing_backend_reconstruction": sums[
                     "bf16_contractions_us"
                 ]
                 / w8,
-                "raw_stage_sha256": sha(d / "stage.json"),
+                "raw_stage_sha256": stage_sha256,
             }
         )
     require(
         len(trials) == 10
-        and {(x["positions"], x["repetition"]) for x in trials}
-        == {(1, 0), *((t, r) for t in LENGTHS for r in (1, 2, 3))},
+        and {(x["positions"], x["repetition"]) for x in trials} == ARITHMETIC_TRIALS,
         "missing arithmetic replicate",
     )
     return {
         **build_info(root / "arithmetic", "1a15ecf4abe8cf0a5984fe50d5be9979aab9f257"),
+        "independent_cpu_check": audit,
         "trials": trials,
         "scope": "Real projection contraction stages. The reference CPU oracle, quantization setup and BF16 base reconstruction have separate timers. Worker times sum across four concurrent processes. No full INT8 proof or end-to-end precision premium was measured.",
     }, grid_widths
@@ -489,7 +600,7 @@ def scalar_wire_sections(record, geometry):
     return result
 
 
-def compare(scalar_root, other_root):
+def compare(scalar_root, other_root, arithmetic_reference_sha256):
     oracle = read(scalar_root / "independent.json")
     require(
         sha(scalar_root / "independent.json")
@@ -533,7 +644,9 @@ def compare(scalar_root, other_root):
                 "hardware, registration or capture mismatch",
             )
             trials.append(record)
-    stage, geometry = arithmetic(other_root, oracle, identity, job_ids, captures)
+    stage, geometry = arithmetic(
+        other_root, oracle, identity, job_ids, captures, arithmetic_reference_sha256
+    )
     for record in trials:
         if record["arm"] != "joint":
             record["wire_bytes"] = scalar_wire_sections(record, geometry)
@@ -563,10 +676,19 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scalar_evidence", type=Path)
     parser.add_argument("other_evidence", type=Path)
+    parser.add_argument(
+        "--arithmetic-reference-sha256",
+        required=True,
+        help="separately obtained SHA256 of the independent CPU arithmetic/reference/tiles.json",
+    )
     args = parser.parse_args()
     print(
         json.dumps(
-            compare(args.scalar_evidence, args.other_evidence),
+            compare(
+                args.scalar_evidence,
+                args.other_evidence,
+                args.arithmetic_reference_sha256,
+            ),
             indent=2,
             allow_nan=False,
         )

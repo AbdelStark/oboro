@@ -1,6 +1,9 @@
 import importlib.util
+import json
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 path = Path(__file__).resolve().parents[1] / "compare-llama-block-arms.py"
 spec = importlib.util.spec_from_file_location("arm_comparison", path)
@@ -9,6 +12,88 @@ spec.loader.exec_module(arms)
 
 
 class ScoreTests(unittest.TestCase):
+    def test_self_consistent_hardware_substitution_fails_independent_oracle(self):
+        tile = dict.fromkeys(arms.ARITHMETIC_TILE_FIELDS, 1)
+        tile.update(slot=0, offset=0, w8a8_outputs_sha512="a" * 128)
+        reference = {(1, 0, 0): tile}
+        digest = "b" * 64
+        check = {
+            "gpu_job": "42",
+            "report_sha256": digest,
+            "complete_tile_maps": 1,
+            "checked_words": 1,
+        }
+        arms.check_arithmetic_stage([dict(tile)], 1, "42", digest, reference, check)
+        for field in (
+            "w8a8_weight_map_sha512",
+            "w8a8_activation_map_sha512",
+            "w8a8_outputs_sha512",
+            "activations_sha512",
+            "bf16_outputs_sha512",
+            "w8a8_cpu_checked_words",
+        ):
+            altered = {**tile, field: 0 if field.endswith("words") else "e" * 128}
+            with (
+                self.subTest(field=field),
+                self.assertRaisesRegex(ValueError, "independent arithmetic reference"),
+            ):
+                arms.check_arithmetic_stage(
+                    [altered], 1, "42", digest, reference, check
+                )
+        with self.assertRaisesRegex(ValueError, "different stage"):
+            arms.check_arithmetic_stage([tile], 1, "43", digest, reference, check)
+
+    def test_arithmetic_reference_pin_and_scored_trial_coverage(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            directory = root / "arithmetic/reference"
+            directory.mkdir(parents=True)
+            (root / "arithmetic/reference.job").write_text("41\n")
+            sources = [
+                root / name
+                for name in ("arithmetic-oracle.py", "compare-arithmetic.py")
+            ]
+            for source in sources:
+                source.write_text(source.name)
+            template = dict.fromkeys(arms.ARITHMETIC_TILE_FIELDS, 1)
+            rows = [
+                {**template, "positions": n, "slot": s, "offset": o}
+                for n in arms.LENGTHS
+                for s, offsets in enumerate(arms.TILES)
+                for o in offsets
+            ]
+            reference = directory / "tiles.json"
+            reference.write_text(json.dumps({"schema_version": 1, "tiles": rows}))
+            pin = arms.sha(reference)
+            stage_checks = [
+                {"t": n, "rep": r} for n, r in sorted(arms.ARITHMETIC_TRIALS)
+            ]
+            report = {
+                "schema_version": 1,
+                "verified": True,
+                "oracle_sha256": pin,
+                "oracle_job": "41",
+                "trials": stage_checks,
+            }
+            result = root / "arithmetic-independent-check.json"
+            result.write_text(json.dumps(report))
+            jobs = {"41": ("COMPLETED", "0:0")}
+            with patch.multiple(
+                arms,
+                ARITHMETIC_ORACLE_SHA256=arms.sha(sources[0]),
+                ARITHMETIC_CHECKER_SHA256=arms.sha(sources[1]),
+            ):
+                tiles, checks, _ = arms.audited_arithmetic(root, pin, jobs)
+                self.assertEqual((len(tiles), len(checks)), (30, 10))
+                with self.assertRaisesRegex(ValueError, "pin mismatch"):
+                    arms.audited_arithmetic(root, "0" * 64, jobs)
+                stage_checks[-1] = stage_checks[0]
+                result.write_text(json.dumps(report))
+                with self.assertRaisesRegex(
+                    ValueError, "incomplete independent arithmetic trial"
+                ):
+                    arms.audited_arithmetic(root, pin, jobs)
+
     def records(self):
         rows = []
         for arm in arms.ARMS:
