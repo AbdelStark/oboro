@@ -315,3 +315,57 @@ fn sequence_reuses_pair_and_keeps_each_layers_full_causal_history_after_retry() 
     }
     assert!(seq.append(0, &mut source).is_err());
 }
+
+#[test]
+fn restoring_both_prefix_lengths_preserves_two_appends_at_all_layers() {
+    // Nonzero, distinguishable K/V rows exercise rotation as well as serialized row order.
+    struct Rotating(Source);
+    impl SingletonSource for Rotating {
+        type Error = NativeFpError;
+        fn embedding(&mut self, t: u32) -> Result<Vec<u16>, Self::Error> {
+            self.0.embedding(t)
+        }
+        fn norm(&mut self, r: NormRole) -> Result<Vec<u16>, Self::Error> {
+            self.0.norm(r)
+        }
+        fn project(
+            &mut self,
+            r: ProjectionRole,
+            x: &[u16],
+            rows: usize,
+        ) -> Result<Vec<u16>, Self::Error> {
+            if matches!(r, ProjectionRole::Key(_) | ProjectionRole::Query(_)) {
+                return Ok(x[..rows].to_vec());
+            }
+            self.0.project(r, x, rows)
+        }
+    }
+    let tokens: Vec<_> = (0..18).map(|p| (p % 3) as u32).collect();
+    let mut original = CausalSequence::new(&SHAPE, EPS).unwrap();
+    let mut source = Rotating(Source::default());
+    let reference: Vec<_> = tokens
+        .iter()
+        .map(|&token| original.append(token, &mut source).unwrap())
+        .collect();
+    for n in [8, 16] {
+        let saved = original.prefix(n).unwrap();
+        let mut encoded = vec![];
+        saved.encode_kv(&mut encoded);
+        assert!(
+            CausalSequence::from_prefix(&SHAPE, EPS, tokens[..n].to_vec(), &encoded[2..]).is_err()
+        );
+        let mut resumed =
+            CausalSequence::from_prefix(&SHAPE, EPS, tokens[..n].to_vec(), &encoded).unwrap();
+        for p in n..n + 2 {
+            let got = resumed.append(tokens[p], &mut source).unwrap();
+            assert_eq!(got.logits, reference[p].logits);
+            assert_eq!(got.blocks, reference[p].blocks);
+            assert_eq!(got.token_id, reference[p].token_id);
+        }
+        let mut expected = Vec::new();
+        original.prefix(n + 2).unwrap().encode_kv(&mut expected);
+        let mut computed = Vec::new();
+        resumed.encode_kv(&mut computed);
+        assert_eq!(computed, expected);
+    }
+}

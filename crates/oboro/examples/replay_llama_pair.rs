@@ -1,4 +1,10 @@
 //! CPU-only replay of a public two-token causal prefill against a pinned registry.
+#[path = "support/llama_append_receiver.rs"]
+mod append;
+#[path = "support/append_files.rs"]
+mod append_files;
+#[path = "support/atomic_publish.rs"]
+mod atomic_publish;
 #[path = "support/llama_block_receiver.rs"]
 mod block;
 #[path = "support/public_files.rs"]
@@ -46,7 +52,13 @@ fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if let Some((command, rest)) = args.split_first() {
         if command == "generation" {
-            return block::generation(rest);
+            return block::generation(rest, false);
+        }
+        if command == "generation-checkpoints" {
+            return block::generation(rest, true);
+        }
+        if command == "append" {
+            return append::run(rest);
         }
         if command == "block" {
             return block::run(rest, block::Format::Scalar);
@@ -105,6 +117,19 @@ fn main() -> Result<()> {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn checkpoint_publication_accepts_identical_retries_and_preserves_a_conflicting_head() {
+        let parent =
+            std::env::temp_dir().join(format!("oboro-append-retry-{}", std::process::id()));
+        fs::create_dir(&parent).unwrap();
+        let path = parent.join("8.bin");
+        atomic_publish::publish(&path, b"authenticated A").unwrap();
+        atomic_publish::publish(&path, b"authenticated A").unwrap();
+        assert!(atomic_publish::publish(&path, b"authenticated B").is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"authenticated A");
+        fs::remove_dir_all(parent).unwrap();
+    }
 
     #[test]
     fn both_canonical_position_directories_are_required() {

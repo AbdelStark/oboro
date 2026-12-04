@@ -179,12 +179,31 @@ pub(super) fn run(args: &[String], format: Format) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn generation(args: &[String]) -> Result<()> {
+pub(super) fn generation(args: &[String], export_prefixes: bool) -> Result<()> {
     use oboro::public_bf16_model::{GenerationRequest, MAX_GENERATION_REQUEST_BYTES};
-    let [directory, registry_pin, count, input_pin, oracle_file, oracle_pin] = args else {
+    let [directory, registry_pin, count, input_pin, oracle_file, oracle_pin, export @ ..] = args
+    else {
         return Err(
             "expected PUBLIC REGISTRY_PIN REQUESTED REQUEST_PIN EXPECTED_BIN EXPECTED_PIN".into(),
         );
+    };
+    let export = match (export_prefixes, export) {
+        (false, []) => None,
+        (true, [session, out, lengths @ ..]) if !lengths.is_empty() => {
+            let positions = lengths
+                .iter()
+                .map(|n| n.parse::<usize>())
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Some((
+                sha512_pin::parse_digest(session)?,
+                Path::new(out),
+                positions,
+            ))
+        }
+        _ => return Err(
+            "invalid export arguments; generation-checkpoints requires SESSION OUTDIR LENGTH..."
+                .into(),
+        ),
     };
     let dir = Path::new(directory);
     check_directory(
@@ -239,32 +258,50 @@ pub(super) fn generation(args: &[String]) -> Result<()> {
         .collect::<Result<Vec<_>>>()?;
     let limits = WireLimits::default();
     let mut files = JointFiles::open(dir, PROJECTION_COUNT, &limits)?;
-    let checked = registry.verify_generation(
-        &request,
-        &winners,
-        &logits,
-        &embeddings,
-        &mut files,
-        &limits,
-    )?;
+    let checked = if let Some((session, dir, positions)) = export {
+        let (checked, prefixes) = registry.verify_generation_prefixes(
+            &request,
+            &winners,
+            &logits,
+            &embeddings,
+            &mut files,
+            &limits,
+            session,
+            &positions,
+        )?;
+        std::fs::create_dir_all(dir)?;
+        for prefix in prefixes {
+            let bytes = prefix.encode();
+            super::atomic_publish::publish(
+                &dir.join(format!("{}.bin", prefix.position())),
+                &bytes,
+            )?;
+            println!(
+                r#"{{"kind":"verified_llama31_bf16_prefix","position":{},"next_token":{},"prefix_bytes":{},"prefix_sha512":"{}","session_sha512":"{}","registry_sha512":"{registry_pin}","request_sha512":"{input_pin}"}}"#,
+                prefix.position(),
+                prefix.next_token(),
+                bytes.len(),
+                hex(&prefix.digest()),
+                hex(&session),
+            );
+        }
+        checked
+    } else {
+        registry.verify_generation(
+            &request,
+            &winners,
+            &logits,
+            &embeddings,
+            &mut files,
+            &limits,
+        )?
+    };
     let bits = registry.generation_interactive_bits(n)?;
     let positions = checked
         .iter()
         .enumerate()
         .map(|(p, r)| {
-            let blocks = r
-                .blocks
-                .iter()
-                .map(|b| {
-                    format!(
-                        r#"{{"layer":{},"state_sha512":"{}","trace_sha512":"{}"}}"#,
-                        b.layer,
-                        hex(&b.state_sha512),
-                        hex(&b.trace_sha512)
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join(",");
+            let blocks = block_audits(r);
             format!(
                 r#"{{"position":{p},"winner":{},"logits_sha512":"{}","blocks":[{blocks}]}}"#,
                 r.token_id,
@@ -281,4 +318,19 @@ pub(super) fn generation(args: &[String]) -> Result<()> {
         files.activation_bytes
     );
     Ok(())
+}
+
+pub(super) fn block_audits(r: &oboro::public_bf16_singleton::SingletonResult) -> String {
+    r.blocks
+        .iter()
+        .map(|b| {
+            format!(
+                r#"{{"layer":{},"state_sha512":"{}","trace_sha512":"{}"}}"#,
+                b.layer,
+                hex(&b.state_sha512),
+                hex(&b.trace_sha512)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",")
 }

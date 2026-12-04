@@ -1,0 +1,346 @@
+{
+  "schema_version": 1,
+  "kind": "measured_real_authenticated_marginal_kv_append",
+  "commit": "94043f9ae0f344c952de68299dc8b27c219b04d6",
+  "exact_archive_sha256": "186c816a6be4718ac86c816531233d5e038c4aad46ffa1a811d01efc30db0866",
+  "registry_sha512": "8392f4eab3aa5680020e00b762f7d5653d6dce185d8ed6cf1202a0782ebc35d1e53e74deac359e1aed4015c2f21bafe32903254486820c0c60a74177a6019375",
+  "sessions": {
+    "canonical": "bb085029bfba6227cb9d1a98f1fa1af474f0507131a6dae4dfa8129f59ac79837bf003dc85821cbe8e9e04f4869992ce1a71340dc614185ff770471d1420ac10",
+    "control": "3947342f43ade3b770609541b7d0d13ce94ccfff0487727ab035e22b583482eef90bfc69686657d21cc955523825501f5615ea533cd4aadd8027ff1707b2279f"
+  },
+  "jobs": {
+    "controls": 8898,
+    "copy-P16": 8890,
+    "copy-P17": 8896,
+    "copy-P8": 8887,
+    "copy-P9": 8893,
+    "cpu-build": 8878,
+    "export-canonical": 8879,
+    "export-control": 8880,
+    "full_T32_reference": 8873,
+    "gpu-build": 8877,
+    "independent_kv_reference": 8876,
+    "issue-P16": 8889,
+    "issue-P17": 8895,
+    "issue-P8": 8886,
+    "issue-P9": 8892,
+    "replay-P16": 8891,
+    "replay-P17": 8897,
+    "replay-P8": 8888,
+    "replay-P9": 8894
+  },
+  "controls_sha256": "cd92926334dc7eb212bebe4921f39c7f4f1723a215455f8490ffea6a62c201a2",
+  "steps": {
+    "8": {
+      "input_token": 4771,
+      "output_token": 6418,
+      "logits_sha512": "255e705a8f5552547c7bfdaac1924a29a6ae7a5b0a5564bb2439e958f481bf494600769d3d9910d2b0bccc7382ed6c3f5f6d4cc30f462bac21ce9f9307ba4bb9",
+      "complete_verdict_sha256": "a88012574fd69925fbdd4ee00392b62689ff69a24c019f638b42f7892b9a1ef6",
+      "interactive_soundness_bits": 381.1181963238919,
+      "verified_state_hashes": 32,
+      "verified_trace_hashes": 32,
+      "receipt_bytes": 2852996176,
+      "public_bytes": 2854624065,
+      "public_manifest_sha256": "5a1e405241d3010ddbee1b9cf134b4b2bc38b625f6aedc810ccc9df191cbf6fe",
+      "verified_full_output_words": 128256,
+      "fresh_receipts": 336,
+      "warm_issue_seconds": 1156.9539481569082,
+      "load_and_auth_seconds": 0.041029,
+      "cryptographic_replay_seconds": 203.108383,
+      "next_publish_seconds": 0.016389,
+      "median_gpu_busy_pct": 8.0,
+      "sampled_peak_board_mib": 3170,
+      "sampled_peak_total_issuer_rss_kib": 12227636,
+      "cpu_process_wall_seconds": 203.18,
+      "cpu_process_max_rss_kib": 48028,
+      "slurm_allocation_seconds": {
+        "issue": 1159,
+        "copy": 119,
+        "replay": 205
+      }
+    },
+    "9": {
+      "input_token": 6418,
+      "output_token": 5333,
+      "logits_sha512": "f51bdc6c44193b0c7209471ee44fff8444d6d5815cf7f5078f69f3d3eb3116e891ab4f31f89cdeeb11a293469123be983b84fd3fea33eb06ff3671dab24fa043",
+      "complete_verdict_sha256": "58bb9908a8bce1142deaa40334940497cd39b074020cb2deffc0b12853c74c45",
+      "interactive_soundness_bits": 381.1181963238919,
+      "verified_state_hashes": 32,
+      "verified_trace_hashes": 32,
+      "receipt_bytes": 2859855440,
+      "public_bytes": 2861614405,
+      "public_manifest_sha256": "9ccd01614c581ac40d8b8fb580edf80f5f9a0fdbcc31d4c5bff1c0fc7351c7e5",
+      "verified_full_output_words": 128256,
+      "fresh_receipts": 336,
+      "warm_issue_seconds": 1170.2522444440983,
+      "load_and_auth_seconds": 0.04248,
+      "cryptographic_replay_seconds": 205.127104,
+      "next_publish_seconds": 0.018323,
+      "median_gpu_busy_pct": 8.0,
+      "sampled_peak_board_mib": 2944,
+      "sampled_peak_total_issuer_rss_kib": 11949388,
+      "cpu_process_wall_seconds": 205.19,
+      "cpu_process_max_rss_kib": 48192,
+      "slurm_allocation_seconds": {
+        "issue": 1172,
+        "copy": 125,
+        "replay": 207
+      }
+    },
+    "16": {
+      "input_token": 323,
+      "output_token": 18710,
+      "logits_sha512": "1ad14b29666b94d954b8dae096cfbe081d762160e36124b2c8fadef0d9010362131118253a929d0c7769fcb8fe01c17272f58b9c0da32ec4de28d7dffb3dfa93",
+      "complete_verdict_sha256": "d014d7362e1bbb70e61b056d9fbd8dab0f59d9e62ae201b6353d2fa1fd31f34f",
+      "interactive_soundness_bits": 381.1181963238919,
+      "verified_state_hashes": 32,
+      "verified_trace_hashes": 32,
+      "receipt_bytes": 2867697232,
+      "public_bytes": 2870373729,
+      "public_manifest_sha256": "8180f1ca4b690d5b2d2b30e82fb66e8adf966431d0c4fa071f2aa84570bd4577",
+      "verified_full_output_words": 128256,
+      "fresh_receipts": 336,
+      "warm_issue_seconds": 1175.599311213009,
+      "load_and_auth_seconds": 0.040385,
+      "cryptographic_replay_seconds": 199.232968,
+      "next_publish_seconds": 0.02483,
+      "median_gpu_busy_pct": 8.0,
+      "sampled_peak_board_mib": 2926,
+      "sampled_peak_total_issuer_rss_kib": 11964080,
+      "cpu_process_wall_seconds": 199.3,
+      "cpu_process_max_rss_kib": 49208,
+      "slurm_allocation_seconds": {
+        "issue": 1176,
+        "copy": 117,
+        "replay": 201
+      }
+    },
+    "17": {
+      "input_token": 18710,
+      "output_token": 369,
+      "logits_sha512": "668b9c04af91f5b9478216e902039092a9174ac44ca6f3552fb1d4bef494419bb9e162b6cdc11aa1b01bfb72ead29d66d155d3a961dc0874ac930ff46279651e",
+      "complete_verdict_sha256": "f97714ded2e46c27210760da18e2fc9e3955643f835046c9a9ead415408553e5",
+      "interactive_soundness_bits": 381.1181963238919,
+      "verified_state_hashes": 32,
+      "verified_trace_hashes": 32,
+      "receipt_bytes": 2863520656,
+      "public_bytes": 2866328229,
+      "public_manifest_sha256": "7e9ffa3b1b771f5fde4a656a2fb201f305972b12dcb775c9bcbbb3614de582bd",
+      "verified_full_output_words": 128256,
+      "fresh_receipts": 336,
+      "warm_issue_seconds": 1193.5438924031332,
+      "load_and_auth_seconds": 0.050464,
+      "cryptographic_replay_seconds": 236.347405,
+      "next_publish_seconds": 0.025835,
+      "median_gpu_busy_pct": 8,
+      "sampled_peak_board_mib": 2902,
+      "sampled_peak_total_issuer_rss_kib": 12029708,
+      "cpu_process_wall_seconds": 236.44,
+      "cpu_process_max_rss_kib": 49228,
+      "slurm_allocation_seconds": {
+        "issue": 1195,
+        "copy": 99,
+        "replay": 238
+      }
+    }
+  },
+  "two_append_totals": {
+    "8": {
+      "warm_issue_seconds": 2327.206193,
+      "cryptographic_replay_seconds": 408.235487,
+      "load_and_auth_seconds": 0.083509,
+      "next_publish_seconds": 0.034712,
+      "cpu_process_wall_seconds": 408.37,
+      "receipt_bytes": 5712851616,
+      "complete_origin_export_and_two_cpu_calls_seconds_sum": 674.28
+    },
+    "16": {
+      "warm_issue_seconds": 2369.143204,
+      "cryptographic_replay_seconds": 435.580373,
+      "load_and_auth_seconds": 0.090849,
+      "next_publish_seconds": 0.050665,
+      "cpu_process_wall_seconds": 435.74,
+      "receipt_bytes": 5731217888,
+      "complete_origin_export_and_two_cpu_calls_seconds_sum": 701.65
+    }
+  },
+  "historical_comparison": "Export reads the existing 32-position full package. Each marginal append reads its current authenticated head and 336 fresh scalar frames. The measured fresh whole-cohort issuances evaluated 8 or 32 positions. The independent graph-only timings separately cover all four marginal positions. GPU and CPU process/Slurm allocation wall times are reported separately.",
+  "issuer_and_transport_overlap_seconds": {
+    "8": {},
+    "9": {
+      "16": 117.0
+    },
+    "16": {
+      "8": 119.0
+    },
+    "17": {
+      "9": 125.0
+    }
+  },
+  "issue_timing_scope": "One H100, four CPU-pinned lanes, retained weights and preprocessed matrix anchors. Worker launch and source re-opening are included. Initial public metadata staging, receipt transport, enrollment, CPU prefix export, and CPU replay are separately timed. The OS managed page residency throughout. Sequential H100 cohorts can overlap earlier cohorts\u2019 CPU-only file transfer. The allocation overlaps are reported.",
+  "from_empty_reference": {
+    "8": {
+      "median_full_prefix_seconds": 1.4143975260667503,
+      "median_warm_cached_seconds": 0.22896787617355585,
+      "checked_projection_pairs": 225
+    },
+    "9": {
+      "median_full_prefix_seconds": 1.5618596826680005,
+      "median_warm_cached_seconds": 0.2219993658363819,
+      "checked_projection_pairs": 225
+    },
+    "16": {
+      "median_full_prefix_seconds": 2.5164674851112068,
+      "median_warm_cached_seconds": 0.22594544477760792,
+      "checked_projection_pairs": 225
+    },
+    "17": {
+      "median_full_prefix_seconds": 2.644185612909496,
+      "median_warm_cached_seconds": 0.23943100171163678,
+      "checked_projection_pairs": 225
+    }
+  },
+  "complete_cohort_baselines": {
+    "8": {
+      "warm_issue_seconds": 1130.2948462499771,
+      "public_bytes": 3188640921,
+      "public_manifest_sha256": "6bf25d12c6ab2b804871d91055be705e32e5c7bbdcafe05fe55f8367f65ac535",
+      "cpu_replay": {
+        "job": 8868,
+        "state": "COMPLETED",
+        "exit": "0:0",
+        "allocated_seconds": 218,
+        "start": "2026-12-04T16:27:03",
+        "end": "2026-12-04T16:30:41",
+        "node": "rtx-cc-2",
+        "cpus": 1,
+        "memory": "6G"
+      },
+      "cpu_process_wall_seconds": 216.67000000000002,
+      "cpu_process_max_rss_kib": 86756
+    },
+    "32": {
+      "warm_issue_seconds": 1160.1426135881338,
+      "public_bytes": 4580338585,
+      "public_manifest_sha256": "7169b9d9f49a9874e9bf5218f1e0f6269dbe5634a3add9ced0534221e2b5ce2c",
+      "cpu_replay": {
+        "job": 8873,
+        "state": "COMPLETED",
+        "exit": "0:0",
+        "allocated_seconds": 265,
+        "start": "2026-12-04T16:49:17",
+        "end": "2026-12-04T16:53:42",
+        "node": "rtx-cc-2",
+        "cpus": 1,
+        "memory": "6G"
+      },
+      "cpu_process_wall_seconds": 263.25,
+      "cpu_process_max_rss_kib": 234540
+    }
+  },
+  "complete_cohort_hardware_sha256": "0abcfe64fa7faf26c8ba3c3935c04ec319232c67797e09ba00aa36d9739f0937",
+  "verified_prefix_exports": {
+    "canonical": {
+      "raw_process_timing_sha256": "3a7b723754ef4a71ba505d815da1755b96e6414c2379e75f7b5ac75988965920",
+      "verdicts_sha256": "84251f331b02af5c44b7c84763052174afab0e319d0c13dd7f59c2a118e17ece",
+      "cpu_process_wall_seconds": 265.91,
+      "cpu_process_max_rss_kib": 230120
+    },
+    "control": {
+      "raw_process_timing_sha256": "776d5567d2f19cf382db167c4fa35a9a88266cae5ab1028cee97e279f7a1d03c",
+      "verdicts_sha256": "6eda625a2dec4ef1655ba6fb6ddf964f331edbe432fcc75f09135f89ae89900f",
+      "cpu_process_wall_seconds": 266.74,
+      "cpu_process_max_rss_kib": 234708
+    }
+  },
+  "evidence_class": "MeasuredHardware",
+  "scope": "Four public batch-one scalar append proofs on two verifier-authorized prefix chains. Keys are rotated BF16 and values are unrotated BF16. The caller retains the current pin and next absolute position.",
+  "artifact_manifest_sha256": "0407b9081975aa9b6301119eb6f4b5c35318ed076dfc699ea8808ce06dbab22c",
+  "retained_hardware_report_sha256": "ad55f4d1fb15c34ba50572d1fe9a2f222015b038a506114414a228e5956a2cd1",
+  "sealed_raw_file_count": 1194,
+  "retained_artifacts": {
+    "append": "llama31-8b-append-94043f9a/evidence",
+    "numerical_and_integer_prefix_check": "llama31-8b-kv-append-reference-10e86678",
+    "from_empty_proof": "llama31-8b-generation-a1813eab/evidence"
+  },
+  "prefix_creation": {
+    "session_origin": "Complete authenticated #196 T32 generation; the canonical export creates both interval heads.",
+    "reference_h100_sxm_generation_seconds": 86.24315742077306,
+    "reference_h100_sxm_separate_capture_seconds": 6.407240503001958,
+    "public_embedding_reregistration_process_seconds": 19.01,
+    "T32_joint_h100_nvl_warm_issuance_seconds": 1160.1426135881338,
+    "T32_cpu_replay_and_two_prefix_exports_seconds": 265.91
+  },
+  "independent_reference_job": 8876,
+  "independent_reference_sha256": "10e86678e47f6aa25eabae5b83ae89b3e012f6a34023a5b91c14994547633b6f",
+  "independent_expected_obkv_sha256": "d326bca40d97e36dbfbe111ff3a217506b9e882c82e07d3460c0a13476f483a3",
+  "independent_mac_posttransfer_obkv_check_sha256": "d326bca40d97e36dbfbe111ff3a217506b9e882c82e07d3460c0a13476f483a3",
+  "independent_integer_kv_sha256": "5e902b8e254021d2a0647bf3198a841ca75ca108b29269398c9964b49e71f2fd",
+  "checked_totals": {
+    "initial_prefixes_exported_from_one_verified_generation": 2,
+    "verified_successor_steps": 4,
+    "fresh_scalar_openings": 1344,
+    "independent_projection_input_output_pairs": 900,
+    "accepted_full_vocabulary_BF16_words": 513024,
+    "compared_block_state_and_trace_pairs": 128,
+    "independent_integer_layer_position_kv_pairs": 576,
+    "independent_full_serialized_prefixes": 6
+  },
+  "full_serializations": [
+    {
+      "positions": 8,
+      "bytes": 1048888,
+      "whole_sha512": "99387ac687466b2b79f526ecc1c491740a69dbe9f792c196d0de86cb82fa5efbd15012037cdeb8569c82c6eb61455487e9746121f1dda174178d6fc9835e21f4",
+      "kv_payload_sha512": "abea230de01cbde3497904a1bf6e8d1f7f6da699ceb70763bfbaa5fe515d0f3dcac4f7bf6cb5eeee28d6438df7882348a403564d91cb0e32a9ce840b52a6ff8d"
+    },
+    {
+      "positions": 9,
+      "bytes": 1179964,
+      "whole_sha512": "4baace902e951b600201d55a6ca81dd3068f11dcfb4f01d369373c1c1a2ee37a7bc3253888e154bb5d627328f69f6746695773391bc0e58982ce82b16c69209d",
+      "kv_payload_sha512": "5a83af567ebf9cf0d657d8276cae5b77e6ec88bffe336f8ee2c270015f54eaf4e245eadffb212fc9d088178a5137d4d997dffc311dffe64cde40af93340074d0"
+    },
+    {
+      "positions": 10,
+      "bytes": 1311040,
+      "whole_sha512": "20bf3ef0b27a951cfa003d0d76a22a3ae69ac4b27e8659b52c69ca8be1ccc51f7f6178fc5e0975bb8080d5815666f0844f8371557404b369e942edd6ef89757b",
+      "kv_payload_sha512": "af6a84b2ae39c7f9bb4a10a213a9c12495ed4a807d84fbced6d757a566eb64189dad588234fd52af4499f58507190c834c13748fec5784818c0be3ac0d294d15"
+    },
+    {
+      "positions": 16,
+      "bytes": 2097496,
+      "whole_sha512": "17cb813fbeedde2550793a645b49ccc12b2ecbf51cf6b6b7bd80e80db91fd9c7e19c8d20f8ab6326f90310abd63dae81bea5067c8dda3a3a70c9ef9df437c23b",
+      "kv_payload_sha512": "90b30f661db52fd4708bf31943b0d6c772a198505fb0c64604bddec28e727c4995ae8f5cad116629edc3fa774b3d3237107fffe7e13aedf7e22a42f4f7038dca"
+    },
+    {
+      "positions": 17,
+      "bytes": 2228572,
+      "whole_sha512": "34a5cc44b937a8490373924c2fc769f1a6c4d66e9aad34445793fefb079c719509a56a6cc8b9fb4ad7ce6ce1680cccb9db5433887600eacc17d911a98defda7f",
+      "kv_payload_sha512": "d9bd3cf65c9a7e089f94e49889f21a563e634650635e60c61b8af458519c8d36629beefb74e75e6d0c8a69d1699a7194bf1e58755096d8d4aa73093f8ad5e90b"
+    },
+    {
+      "positions": 18,
+      "bytes": 2359648,
+      "whole_sha512": "20d7da504877d4b75153a256d7420e5c9a701ffbe248839e46b546a1c6f2ab37ac549517a706ad819eda5ffebebde8d84229db36add7b7804eadf50a22dcb5cd",
+      "kv_payload_sha512": "9d084dc51c79b07c63cba79ba4a358c8261a75012337a6b925f85a2c0cede79183656f6a1f80d42f2d260b45b8d0c77c641cde0261498755355006ab288b1de3"
+    }
+  ],
+  "numerical_repetitions_per_method": 3,
+  "proof_repetitions_per_position": 1,
+  "full_chain_accounting": "Each interval's full-chain CPU total adds the actual shared T32 replay/export wall to its two independent append process walls. Both prefixes were exported together; combining the intervals charges the origin export once. These summed stage measurements exclude transfers.",
+  "control_rejections": {
+    "other-session-receipts": "OBR-WIRE-009",
+    "stale-position": "OBR-VRFY-011",
+    "gap-position": "OBR-VRFY-011",
+    "substituted-old-head": "OBR-VRFY-011",
+    "wrong-registry": "OBR-VRFY-011",
+    "changed-kv": "OBR-VRFY-011",
+    "different-token-embedding": "OBR-VRFY-011"
+  },
+  "full_generation_cpu_wall_seconds": {
+    "8": 216.67,
+    "32": 263.25
+  },
+  "cost_scope": "Issuer wall time covers four concurrent worker lanes on one H100 NVL. CPU receiver time covers native replay, independently pinned K/V import and publication as indicated. The three numerical repetitions use a separate H100 SXM. Full-prefix numerical forward and complete-cohort cryptographic replay measure different operations.",
+  "marginal_length_from_empty_full_proof_comparison": null,
+  "marginal_length_note": "Fresh full-cohort proof measurements exist at 8 and 32 positions. The four exact from-empty numerical runs at append positions measure graph arithmetic."
+}

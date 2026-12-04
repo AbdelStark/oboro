@@ -1669,3 +1669,34 @@ fn nc_generation_request_binds_prompt_order_requested_length_and_final_predictio
     }
     assert!(GenerationRequest::new(&prompt, 32, &[1; 32]).is_err());
 }
+
+#[test]
+fn nc_kv_append_rejects_an_altered_nonwinning_logit_and_wrong_served_decision() {
+    use oboro::public_bf16_model::AppendClaim;
+    use oboro::public_bf16_singleton::SingletonResult;
+    let mut logits = vec![0u16; oboro::llama3_1_8b().vocab_size];
+    logits[3] = 0x3f80;
+    let expected = oboro_core::sha512(
+        &logits
+            .iter()
+            .flat_map(|w| w.to_le_bytes())
+            .collect::<Vec<_>>(),
+    );
+    let claim = AppendClaim {
+        input_token: 7,
+        expected_token: 3,
+        logits_sha512: expected,
+    };
+    let mut served = SingletonResult {
+        blocks: Vec::new(),
+        token_id: 3,
+        logits,
+    };
+    claim.check_output(&served).unwrap();
+    // Signed zero leaves both the winning token and its value intact.
+    *served.logits.last_mut().unwrap() = 0x8000;
+    assert!(claim.check_output(&served).is_err());
+    *served.logits.last_mut().unwrap() = 0;
+    served.token_id = 4;
+    assert!(claim.check_output(&served).is_err());
+}
