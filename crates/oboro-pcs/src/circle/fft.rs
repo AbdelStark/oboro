@@ -160,16 +160,46 @@ impl CircleFftPlan {
             });
         }
         out_coeffs.copy_from_slice(evals);
+        self.reverse_stages(out_coeffs, &self.inverse_twiddles, |u, v, t| {
+            ((u + v).halve(), (u - v).halve() * t)
+        });
+        Ok(())
+    }
+
+    /// Apply the transpose of the forward generator to weights in canonical domain order.
+    pub(crate) fn transpose_ext<F: ExtensionField>(
+        &self,
+        values: &mut [F],
+    ) -> Result<(), CircleError> {
+        let n = self.domain_size();
+        if values.len() != n {
+            return Err(CircleError::FftLengthMismatch {
+                domain_size: n,
+                input: values.len(),
+                output: values.len(),
+            });
+        }
+        self.reverse_stages(values, &self.twiddles, |u, v, t| {
+            (u + v, (u - v).scale_m31(t))
+        });
+        Ok(())
+    }
+
+    fn reverse_stages<T: Copy>(
+        &self,
+        values: &mut [T],
+        factors: &[M31],
+        butterfly: impl Fn(T, T, M31) -> (T, T),
+    ) {
+        let n = self.domain_size();
         let mut half = n / 2;
         while half != 0 {
-            let inverses = &self.inverse_twiddles[half - 1..2 * half - 1];
-            for group in out_coeffs.chunks_exact_mut(2 * half) {
+            let twiddles = &factors[half - 1..2 * half - 1];
+            for group in values.chunks_exact_mut(2 * half) {
                 let (left, right) = group.split_at_mut(half);
                 right.reverse();
-                for ((a, b), &inverse) in left.iter_mut().zip(right).zip(inverses) {
-                    let (u, v) = (*a, *b);
-                    *a = (u + v).halve();
-                    *b = (u - v).halve() * inverse;
+                for ((a, b), &twiddle) in left.iter_mut().zip(right).zip(twiddles) {
+                    (*a, *b) = butterfly(*a, *b, twiddle);
                 }
             }
             half /= 2;
@@ -177,10 +207,9 @@ impl CircleFftPlan {
         for i in 0..n {
             let reversed = self.reverse_index(i);
             if i < reversed {
-                out_coeffs.swap(i, reversed);
+                values.swap(i, reversed);
             }
         }
-        Ok(())
     }
 
     fn reverse_index(&self, index: usize) -> usize {
@@ -334,5 +363,31 @@ mod tests {
         assert_eq!(out, [M31::ONE; 4]);
         plan.forward_eval_m31(&[], &mut out).unwrap();
         assert_eq!(out, [M31::ZERO; 4]);
+    }
+
+    fn check_transpose<F: ExtensionField>(theta: F) {
+        let dot = |x: &[F], y: &[F]| x.iter().zip(y).fold(F::ZERO, |s, (&a, &b)| s + a * b);
+        for log in 1..=7 {
+            let plan = CircleFftPlan::new(log).unwrap();
+            let n = plan.domain_size();
+            let coeffs: Vec<_> = (0..n)
+                .map(|i| theta * F::from_i64(i as i64) + F::ONE)
+                .collect();
+            let mut weights: Vec<_> = (0..n)
+                .map(|i| theta + F::from_i64(i as i64 * i as i64 - 17))
+                .collect();
+            let mut evals = vec![F::ZERO; n];
+            plan.forward_eval_ext(&coeffs, &mut evals).unwrap();
+            let expected = dot(&evals, &weights);
+            assert!(plan.transpose_ext(&mut weights[..n - 1]).is_err());
+            plan.transpose_ext(&mut weights).unwrap();
+            assert_eq!(dot(&coeffs, &weights), expected);
+        }
+    }
+
+    #[test]
+    fn transpose_matches_forward_inner_product() {
+        check_transpose(Ext12M31::W);
+        check_transpose(Ext16M31::from_m31_limbs([M31::TWO; 16]));
     }
 }

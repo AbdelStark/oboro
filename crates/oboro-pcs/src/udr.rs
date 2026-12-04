@@ -226,13 +226,18 @@ impl CodeGeometry {
         // Diamond–Posen tensor folding: ell independent uniform challenges,
         // strict e<D/3. Bernoulli gives an exactly representable lower bound
         // on |F|=(2^31-1)^degree for both sealed challenge fields.
-        let degree = F::DEGREE as i32;
-        let field_lower = binary64_power_of_two(31 * degree)
-            * (1.0 - f64::from(degree) * binary64_power_of_two(-31));
         let numerator = round_error_up(2.0 * f64::from(log_rows) * (self.radius + 1) as f64);
-        let proximity = round_error_up(numerator / field_lower);
+        let proximity = field_error::<F>(numerator);
         Ok(round_error_up(sample + proximity))
     }
+}
+
+/// Round up numerator / |F| using Bernoulli's lower bound on (2^31 - 1)^degree.
+pub(crate) fn field_error<F: ExtensionField>(numerator: f64) -> f64 {
+    let degree = F::DEGREE as i32;
+    let field_lower =
+        binary64_power_of_two(31 * degree) * (1.0 - f64::from(degree) * binary64_power_of_two(-31));
+    round_error_up(numerator / field_lower)
 }
 
 /// Upper bound on the Ext12 folding and column-query terms for one commitment

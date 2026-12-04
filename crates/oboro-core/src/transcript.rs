@@ -80,6 +80,10 @@ pub enum TranscriptError {
     InvalidPcsLevel {
         level: u8,
     },
+    InvalidPcsInterlevel {
+        reason: &'static str,
+    },
+    PublicPcsReductionRequired,
     DomainNotPowerOfTwo {
         domain_size: usize,
     },
@@ -141,6 +145,12 @@ impl fmt::Display for TranscriptError {
             Self::InvalidPcsLevel { level } => {
                 write!(f, "unexpected or repeated PCS level {level}")
             }
+            Self::InvalidPcsInterlevel { reason } => {
+                write!(f, "invalid PCS interlevel reduction: {reason}")
+            }
+            Self::PublicPcsReductionRequired => {
+                f.write_str("public PCS reduction cannot open confidential data")
+            }
             Self::DomainNotPowerOfTwo { domain_size } => {
                 write!(f, "PCS domain size {domain_size} must be a power of two")
             }
@@ -173,6 +183,58 @@ struct ArmedPcsBarrier {
     root_seq: u64,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum InterlevelState {
+    Available,
+    InProgress,
+    Finished,
+}
+
+/// Linear replay of the public partial sumcheck between consecutive PCS levels.
+/// Abandoning a reduction leaves the transcript unable to advance.
+#[must_use]
+pub struct PcsInterlevelReduction<'a, F> {
+    transcript: &'a mut Transcript512,
+    round_index: u32,
+    row_rounds: u32,
+    field: core::marker::PhantomData<F>,
+}
+
+impl<F: ExtensionField> PcsInterlevelReduction<'_, F> {
+    /// Bind the quadratic round evaluations at 0, 1, 2 and draw its uniform challenge.
+    /// Checking the round against the running claim belongs to the verifier.
+    pub fn round(&mut self, evaluations: [F; 3]) -> Result<F, TranscriptError> {
+        if self.round_index == self.row_rounds {
+            return Err(TranscriptError::InvalidPcsInterlevel {
+                reason: "all row rounds already consumed",
+            });
+        }
+        let label = self.round_index.to_le_bytes();
+        let mut bytes = Vec::with_capacity(3 * F::WIRE_BYTES);
+        for value in evaluations {
+            value.write_le_bytes(&mut bytes);
+        }
+        self.transcript
+            .event(b"pcs-interlevel-round", &label, &bytes)?;
+        let r = self
+            .transcript
+            .sample_field(b"pcs-interlevel-sumcheck", &label, 0)?;
+        self.round_index += 1;
+        Ok(r)
+    }
+
+    /// Release the successor barrier after exactly the declared number of rounds.
+    pub fn finish(self) -> Result<(), TranscriptError> {
+        if self.round_index != self.row_rounds {
+            return Err(TranscriptError::InvalidPcsInterlevel {
+                reason: "incomplete row rounds",
+            });
+        }
+        self.transcript.interlevel = InterlevelState::Finished;
+        Ok(())
+    }
+}
+
 /// A linear SHA-512 transcript. Header binding precedes all public data.
 /// Phase-1 and optional phase-2 roots close at the first challenge. Batch
 /// challenges require the declared number of claims, and each set of PCS
@@ -193,6 +255,7 @@ pub struct Transcript512 {
     pending_batch_claims: Option<usize>,
     armed_pcs_barrier: Option<ArmedPcsBarrier>,
     next_pcs_level: u16,
+    interlevel: InterlevelState,
 }
 
 impl Transcript512 {
@@ -212,6 +275,7 @@ impl Transcript512 {
             pending_batch_claims: None,
             armed_pcs_barrier: None,
             next_pcs_level: 0,
+            interlevel: InterlevelState::Available,
         }
     }
 
@@ -602,6 +666,68 @@ impl Transcript512 {
         self.sample_field(domain, label, 0)
     }
 
+    /// Batch already authenticated predecessor symbols in canonical query order.
+    /// Bind all symbols before sampling an independent uniform multiplier for each.
+    /// The separate running claim has fixed multiplier one and must already be bound.
+    pub fn begin_pcs_interlevel<F: ExtensionField>(
+        &mut self,
+        level: u8,
+        claims: &[F],
+        row_rounds: u32,
+    ) -> Result<(PcsInterlevelReduction<'_, F>, Vec<F>), TranscriptError> {
+        self.require_field::<F>()?;
+        if self
+            .flags
+            .is_some_and(|flags| flags.contains(RegimeFlags::ZK_TV0))
+        {
+            return Err(TranscriptError::PublicPcsReductionRequired);
+        }
+        if self.stage != TranscriptStage::PcsFolding
+            || self.armed_pcs_barrier.is_some()
+            || u16::from(level) + 1 != self.next_pcs_level
+            || self.interlevel != InterlevelState::Available
+        {
+            return Err(TranscriptError::InvalidPcsLevel { level });
+        }
+        if claims.is_empty() || row_rounds == 0 {
+            return Err(TranscriptError::InvalidPcsInterlevel {
+                reason: "requires predecessor symbols and successor row rounds",
+            });
+        }
+        let mut weights = Vec::new();
+        weights
+            .try_reserve_exact(claims.len())
+            .map_err(|_| TranscriptError::SamplingExhausted)?;
+        let mut hash = Sha512::new();
+        hash.update(&[level, F::DEGREE as u8]);
+        hash.update(&row_rounds.to_le_bytes());
+        hash.update(&(claims.len() as u64).to_le_bytes());
+        let mut bytes = Vec::with_capacity(F::WIRE_BYTES);
+        for &claim in claims {
+            bytes.clear();
+            claim.write_le_bytes(&mut bytes);
+            hash.update(&bytes);
+        }
+        self.interlevel = InterlevelState::InProgress;
+        self.event(b"pcs-interlevel-symbols", b"", &hash.finalize())?;
+        for index in 0..claims.len() {
+            weights.push(self.sample_field(
+                b"pcs-interlevel-rlc",
+                &(index as u64).to_le_bytes(),
+                0,
+            )?);
+        }
+        Ok((
+            PcsInterlevelReduction {
+                transcript: self,
+                round_index: 0,
+                row_rounds,
+                field: core::marker::PhantomData,
+            },
+            weights,
+        ))
+    }
+
     /// Arms exactly one PCS query at `level`. Levels start at zero and cannot be replayed.
     pub fn absorb_pcs_level_root(
         &mut self,
@@ -616,7 +742,10 @@ impl Transcript512 {
         if self.pending_batch_claims.is_some() {
             return Err(self.require_complete_batch());
         }
-        if self.armed_pcs_barrier.is_some() || u16::from(level) != self.next_pcs_level {
+        if self.armed_pcs_barrier.is_some()
+            || u16::from(level) != self.next_pcs_level
+            || self.interlevel == InterlevelState::InProgress
+        {
             return Err(TranscriptError::InvalidPcsLevel { level });
         }
         self.event(&[b'P', level], label, root)?;
@@ -656,6 +785,7 @@ impl Transcript512 {
             .map_err(|_| TranscriptError::SamplingExhausted)?;
         self.armed_pcs_barrier = None;
         self.next_pcs_level += 1;
+        self.interlevel = InterlevelState::Available;
         let mut params = [0; 16];
         params[..8].copy_from_slice(&(domain_size as u64).to_le_bytes());
         params[8..].copy_from_slice(&(count as u64).to_le_bytes());
@@ -950,6 +1080,88 @@ mod tests {
         let second = tr.squeeze_query_indices(1, b"q", 64, 10).unwrap();
         assert_ne!(first, second);
         assert!(first.iter().chain(&second).all(|&x| x < 64));
+    }
+
+    #[test]
+    fn interlevel_batch_binds_all_symbols_before_its_first_weight_and_each_round_before_its_draw() {
+        fn run<F: ExtensionField>(
+            profile: ArithmeticProfile,
+            symbols: &[F],
+            first_round: [F; 3],
+        ) -> (Vec<F>, [F; 2]) {
+            let mut tr = interlevel_transcript(profile, RegimeFlags::from_bits_checked(0).unwrap());
+            tr.squeeze_query_indices(0, b"predecessor", 8, 2).unwrap();
+            let (mut reduction, weights) = tr.begin_pcs_interlevel(0, symbols, 2).unwrap();
+            let a = reduction.round(first_round).unwrap();
+            let b = reduction.round([F::ONE; 3]).unwrap();
+            assert!(reduction.round([F::ZERO; 3]).is_err());
+            reduction.finish().unwrap();
+            assert!(tr.begin_pcs_interlevel(0, symbols, 2).is_err());
+            tr.absorb_pcs_level_root(1, b"terminal", &[1; 64]).unwrap();
+            (weights, [a, b])
+        }
+        fn check<F: ExtensionField>(profile: ArithmeticProfile) {
+            let symbols = [F::ONE, F::from_i64(2)];
+            let first_round = [F::ONE; 3];
+            let (weights, draws) = run(profile, &symbols, first_round);
+            assert_eq!(weights.len(), symbols.len());
+            assert_ne!(weights[0], weights[1]);
+            assert_eq!(
+                run(profile, &symbols, first_round),
+                (weights.clone(), draws)
+            );
+            let (modified_weights, _) = run(profile, &[symbols[0], F::ZERO], first_round);
+            assert_ne!(weights[0], modified_weights[0]);
+            let (same_weights, modified_draws) = run(profile, &symbols, [F::ONE, F::ONE, F::ZERO]);
+            assert_eq!(weights, same_weights);
+            assert_ne!(draws[0], modified_draws[0]);
+            assert_ne!(draws[1], modified_draws[1]);
+        }
+        check::<Ext12M31>(ArithmeticProfile::ExactCqis12M31WorldB);
+        check::<crate::Ext16M31>(ArithmeticProfile::ExactCqis16M31Td);
+    }
+
+    fn interlevel_transcript(profile: ArithmeticProfile, flags: RegimeFlags) -> Transcript512 {
+        let mut tr = Transcript512::new(b"interlevel");
+        tr.absorb_wire_header(&crate::ObroHeader::new(profile, flags, 0).encode())
+            .unwrap();
+        tr.absorb_phase1_root(b"model", &[1; 64]).unwrap();
+        tr.absorb_pcs_level_root(0, b"both-roots", &[7; 64])
+            .unwrap();
+        tr
+    }
+
+    #[test]
+    fn abandoned_interlevel_reductions_block_the_successor() {
+        let symbols = [Ext12M31::ONE];
+        let profile = ArithmeticProfile::ExactCqis12M31WorldB;
+        let flags = RegimeFlags::from_bits_checked(0).unwrap();
+        for try_finish in [false, true] {
+            let mut tr = interlevel_transcript(profile, flags);
+            assert!(tr.begin_pcs_interlevel(0, &symbols, 2).is_err());
+            tr.squeeze_query_indices(0, b"predecessor", 8, 1).unwrap();
+            assert!(tr.begin_pcs_interlevel(1, &symbols, 2).is_err());
+            assert!(tr.begin_pcs_interlevel::<Ext12M31>(0, &[], 2).is_err());
+            assert!(tr.begin_pcs_interlevel(0, &symbols, 0).is_err());
+            assert!(tr
+                .begin_pcs_interlevel(0, &[crate::Ext16M31::ONE], 2)
+                .is_err());
+            {
+                let (mut reduction, _) = tr.begin_pcs_interlevel(0, &symbols, 2).unwrap();
+                reduction.round([Ext12M31::ZERO; 3]).unwrap();
+                if try_finish {
+                    assert!(reduction.finish().is_err());
+                }
+            }
+            assert!(tr.begin_pcs_interlevel(0, &symbols, 2).is_err());
+            assert!(tr.absorb_pcs_level_root(1, b"successor", &[3; 64]).is_err());
+        }
+        let mut tr = interlevel_transcript(profile, RegimeFlags::default_zk_cached());
+        tr.squeeze_query_indices(0, b"predecessor", 8, 1).unwrap();
+        assert!(matches!(
+            tr.begin_pcs_interlevel(0, &symbols, 2),
+            Err(TranscriptError::PublicPcsReductionRequired)
+        ));
     }
 
     #[test]

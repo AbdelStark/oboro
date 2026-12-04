@@ -94,3 +94,52 @@ fn verifies_a_public_proof_with_a_hopper_contraction() {
         report.verified_queries
     );
 }
+
+#[cfg(feature = "cuda")]
+#[path = "support/interlevel.rs"]
+mod interlevel;
+
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires a compiled sm_90a device image and an H100 at ordinal zero"]
+fn verifies_two_level_proofs_with_hopper_encoded_commitments() {
+    use oboro::cuda::CudaKernelBackend;
+    use oboro_core::{Ext16M31, ExtensionField};
+
+    fn gpu_columns<F: ExtensionField>(
+        gpu: &CudaKernelBackend,
+        log_domain: u32,
+        width: usize,
+        input: &[F],
+    ) -> Vec<Vec<M31>> {
+        let columns =
+            oboro_prover::encode_circle_extension_rows(gpu, log_domain, width, input).unwrap();
+        assert_eq!(columns, interlevel::cpu_columns(log_domain, width, input));
+        println!(
+            "{} matched {} M31 cells for Ext{}, {} rows, {} coefficients per row, {} domain points",
+            gpu.name(),
+            columns.iter().map(Vec::len).sum::<usize>(),
+            F::DEGREE,
+            input.len() / width,
+            width,
+            columns.len()
+        );
+        columns
+    }
+
+    let gpu = CudaKernelBackend::open(0).expect("H100 device required");
+    assert_eq!(gpu.sm(), 90);
+    assert!(gpu.name().contains("H100"));
+    interlevel::check_two_levels::<Ext12M31>(
+        ArithmeticProfile::ExactCqis12M31WorldB,
+        1,
+        8,
+        |log, width, x| gpu_columns(&gpu, log, width, x),
+    );
+    interlevel::check_two_levels::<Ext16M31>(
+        ArithmeticProfile::ExactCqis16M31Td,
+        2,
+        9,
+        |log, width, x| gpu_columns(&gpu, log, width, x),
+    );
+}

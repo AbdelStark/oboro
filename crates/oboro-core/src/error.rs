@@ -307,7 +307,9 @@ impl OboroErrorCode for TranscriptError {
             Self::OpeningBeforePcsRoot { .. }
             | Self::HeaderNotBound
             | Self::InvalidStageTransition { .. }
-            | Self::InvalidPcsLevel { .. } => ErrorCode::TRAN_002,
+            | Self::InvalidPcsLevel { .. }
+            | Self::InvalidPcsInterlevel { .. } => ErrorCode::TRAN_002,
+            Self::PublicPcsReductionRequired => ErrorCode::VRFY_013,
             Self::WorldBBudgetExceeded { .. } => ErrorCode::TRAN_003,
             Self::InsufficientPqQromSecurity { .. } => ErrorCode::TRAN_004,
             Self::LookupChallengeBeforeMuStack

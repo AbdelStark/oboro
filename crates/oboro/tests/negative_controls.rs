@@ -1408,3 +1408,16 @@ fn nc15_public_unary_half_ulp_is_checked_at_every_served_position() {
         assert_eq!(operation.check(0xffc1, 0), Err(NativeFpError::NonFinite));
     }
 }
+
+#[path = "support/interlevel.rs"]
+mod interlevel;
+
+#[test]
+fn nc_interlevel_sumcheck_binds_successor_and_both_openings() {
+    use interlevel::{check_two_levels, cpu_columns};
+    use oboro_core::Ext16M31;
+    check_two_levels::<Ext12M31>(ArithmeticProfile::ExactCqis12M31WorldB, 1, 8, cpu_columns);
+    check_two_levels::<Ext16M31>(ArithmeticProfile::ExactCqis16M31Td, 1, 8, cpu_columns);
+    // Two row bits exercise round order on a successor with a different coset.
+    check_two_levels::<Ext16M31>(ArithmeticProfile::ExactCqis16M31Td, 2, 9, cpu_columns);
+}

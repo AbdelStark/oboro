@@ -5,17 +5,25 @@ pub fn encode_terminal_column<F: ExtensionField>(rows: &[F]) -> Vec<M31> {
     let mut column = Vec::with_capacity(rows.len() * F::DEGREE);
     let mut bytes = Vec::with_capacity(F::WIRE_BYTES);
     for row in rows {
-        bytes.clear();
-        row.write_le_bytes(&mut bytes);
-        for word in bytes.chunks_exact(4) {
-            let limb = u32::from_le_bytes(word.try_into().expect("four-byte limb"));
-            column.push(M31::from_canonical_checked(limb).expect("canonical field encoding"));
-        }
+        append_scalar(&mut column, *row, &mut bytes);
     }
     column
 }
 
-pub(super) fn fold_column<F: ExtensionField>(column: &[M31], row_weights: &[F]) -> Option<F> {
+pub(crate) fn append_scalar<F: ExtensionField>(
+    column: &mut Vec<M31>,
+    value: F,
+    bytes: &mut Vec<u8>,
+) {
+    bytes.clear();
+    value.write_le_bytes(bytes);
+    for word in bytes.chunks_exact(4) {
+        let limb = u32::from_le_bytes(word.try_into().expect("four-byte limb"));
+        column.push(M31::from_canonical_checked(limb).expect("canonical field encoding"));
+    }
+}
+
+pub(crate) fn fold_column<F: ExtensionField>(column: &[M31], row_weights: &[F]) -> Option<F> {
     if column.len() != row_weights.len().checked_mul(F::DEGREE)? {
         return None;
     }
