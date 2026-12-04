@@ -3,10 +3,13 @@
 //! obtains the expected running claim independently of the opening. The
 //! successor matrix reshapes the folded coefficients in row-major order.
 mod algebra;
+mod codec;
+pub use codec::validate_recursive_geometry;
+use codec::{segment_geometries, ProofBody};
 #[cfg(test)]
 mod budget_tests;
 
-use crate::merkle_q44::{Q44VerificationPlan, Q44VerificationScratch};
+use crate::merkle_q44::Q44VerificationScratch;
 use crate::terminal::{append_scalar, fold_column, TerminalClaim};
 use crate::udr::{require_policy3_security, PcsSoundnessRegime};
 use crate::wire::{VerifyError, MAX_OPENINGS};
@@ -169,7 +172,11 @@ impl<F: ExtensionField> PublicRecursiveClaim<'_, F> {
         }
     }
 
-    fn geometry(&self, tr: &Transcript512) -> Result<Vec<Q44SegmentGeometry>, VerifyError> {
+    fn geometry(
+        &self,
+        tr: &Transcript512,
+        limits: &WireLimits,
+    ) -> Result<Vec<Q44SegmentGeometry>, VerifyError> {
         tr.require_field::<F>()?;
         if tr
             .regime_flags()
@@ -177,10 +184,8 @@ impl<F: ExtensionField> PublicRecursiveClaim<'_, F> {
         {
             return Err(VerifyError::ConfidentialProfileUnavailable);
         }
-        if self.source_ids.len() != self.levels.len() {
-            return Err(invalid("invalid number of recursive levels or source IDs"));
-        }
-        require_composed_recursive_budget::<F>(self.levels, 0)?;
+        let geometry =
+            segment_geometries::<F>(self.levels, self.source_ids, self.source_kind, limits)?;
         let a = &self.levels[0];
         if self.running_weights.len() != 1usize << a.log_cols
             || self.row_weights.len() != 1usize << a.log_rows
@@ -189,30 +194,7 @@ impl<F: ExtensionField> PublicRecursiveClaim<'_, F> {
                 "expected weights do not match predecessor dimensions",
             ));
         }
-        let limits = WireLimits::default();
-        self.levels
-            .iter()
-            .enumerate()
-            .map(|(i, level)| {
-                let limbs = match self.source_kind_at(i) {
-                    SourceKind::M31 => 1,
-                    SourceKind::Extension => F::DEGREE,
-                };
-                let rows = (1usize << level.log_rows)
-                    .checked_mul(limbs)
-                    .filter(|&n| n <= limits.max_active_rows as usize)
-                    .ok_or_else(|| invalid("too many physical rows"))?;
-                if level.q_queries > MAX_OPENINGS {
-                    return Err(invalid("too many PCS queries"));
-                }
-                Ok(Q44SegmentGeometry {
-                    source_id: self.source_ids[i],
-                    active_rows: rows as u32,
-                    tree_depth: (level.log_cols + level.blowup_bits) as u8,
-                    cap_depth: level.cap_depth as u8,
-                })
-            })
-            .collect()
+        Ok(geometry)
     }
 
     fn predecessor_queries(
@@ -344,7 +326,7 @@ impl<F: ExtensionField> PublicRecursiveClaim<'_, F> {
         successor_salts: Vec<Vec<[u8; 64]>>,
         mut encode: impl FnMut(u32, usize, &[F]) -> Result<Vec<Vec<M31>>, E>,
     ) -> Result<PublicRecursiveProof<F>, E> {
-        let geometry = self.geometry(tr)?;
+        let geometry = self.geometry(tr, &WireLimits::default())?;
         let first = geometry[0];
         if tree.root() != self.root
             || tree.source_id() != first.source_id
@@ -451,40 +433,68 @@ impl<F: ExtensionField> PublicRecursiveClaim<'_, F> {
     where
         F: 'p,
     {
-        let geometry = self.geometry(tr)?;
-        let last = geometry.len() - 1;
-        if reductions.len() != last || terminal.len() != 1usize << self.levels[last].log_cols {
+        if reductions.len() >= 9 || Some(self.levels.len()) != reductions.len().checked_add(1) {
             return Err(invalid("recursive proof dimensions differ from schedule"));
         }
+        let source = ProofBody::Typed {
+            reductions: reductions.collect(),
+            terminal,
+            terminal_opening,
+        };
+        self.replay(tr, source, &WireLimits::default())
+    }
+
+    /// Authenticate a complete recursive proof body against this claim. The
+    /// enclosing protocol supplies its version and independent public inputs.
+    pub fn verify_encoded(
+        &self,
+        tr: &mut Transcript512,
+        bytes: &[u8],
+        limits: &WireLimits,
+    ) -> Result<(), VerifyError> {
+        codec::check_size(bytes.len() as u64, limits)?;
+        self.replay(
+            tr,
+            ProofBody::Encoded(oboro_core::wire::WireCursor::new(bytes)),
+            limits,
+        )
+    }
+
+    fn replay(
+        &self,
+        tr: &mut Transcript512,
+        mut body: ProofBody<'_, F>,
+        limits: &WireLimits,
+    ) -> Result<(), VerifyError> {
+        let geometry = self.geometry(tr, limits)?;
+        let last = geometry.len() - 1;
+        body.validate_typed_dimensions(self.levels)?;
         let mut state = self.initial();
-        for (i, (root, opening, rounds)) in reductions.enumerate() {
-            if rounds.len() != self.levels[i + 1].log_rows as usize {
-                return Err(invalid("recursive round count differs from schedule"));
-            }
-            let g = geometry[i];
-            let draws = self.predecessor_queries(tr, i, &state, root, g)?;
-            let plan = Q44VerificationPlan::new(g.tree_depth, g.cap_depth, &draws)?;
-            plan.verify_segment(
-                opening,
-                g,
-                &state.root,
-                &WireLimits::default(),
-                &mut Q44VerificationScratch::default(),
-            )?;
-            let symbols = state.symbols(self.source_kind_at(i), opening)?;
+        let mut scratch = Q44VerificationScratch::default();
+        for (i, &g) in geometry[..last].iter().enumerate() {
+            let root = body.root(i)?;
+            let draws = self.predecessor_queries(tr, i, &state, &root, g)?;
+            let (opening, plan) = body.opening(i, g, &draws, limits)?;
+            plan.verify_segment(&opening, g, &state.root, limits, &mut scratch)?;
+            let symbols = state.symbols(self.source_kind_at(i), &opening)?;
+            let rounds = body.rounds(i, self.levels[i + 1].log_rows as usize)?;
             self.reduce(
                 tr,
                 i,
                 &mut state,
                 plan.indices(),
                 &symbols,
-                RoundMessages::Verify(rounds),
+                RoundMessages::Verify(&rounds),
             )?;
-            state.root = *root;
+            state.root = root;
         }
+        let coefficients = body.terminal(1usize << self.levels[last].log_cols)?;
         state
             .terminal(&self.levels[last], self.source_ids[last])
-            .verify(tr, terminal, terminal_opening)
+            .verify_with_opening(tr, &coefficients, limits, |g, draws| {
+                body.opening(last, g, draws, limits)
+            })?;
+        body.finish()
     }
 }
 

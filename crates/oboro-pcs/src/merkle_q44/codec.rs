@@ -103,7 +103,7 @@ impl Q44SegmentGeometry {
         })
     }
 
-    fn from_bundle(bundle: &Q44OpeningBundle) -> Self {
+    pub(crate) fn from_bundle(bundle: &Q44OpeningBundle) -> Self {
         Self {
             source_id: bundle.source_id,
             active_rows: bundle.active_rows,
@@ -221,6 +221,11 @@ impl Q44SegmentGeometry {
             .into());
         }
         Ok(())
+    }
+
+    pub(crate) fn check_minimum_extent(self, limits: &WireLimits) -> Result<(), VerifyError> {
+        let bitmap = self.checked_bitmap_len(limits)?;
+        Ok(check_bytes(self.wire_bytes(bitmap, 0, 1), limits, None).map(|_| ())?)
     }
 
     pub(crate) fn layout(
@@ -391,6 +396,15 @@ impl Q44OpeningBundle {
         query_indices: &[usize],
         limits: &WireLimits,
     ) -> Result<Self, VerifyError> {
+        Self::decode_planned(cursor, expected, query_indices, limits).map(|(bundle, _)| bundle)
+    }
+
+    pub(crate) fn decode_planned(
+        cursor: &mut WireCursor<'_>,
+        expected: Q44SegmentGeometry,
+        query_indices: &[usize],
+        limits: &WireLimits,
+    ) -> Result<(Self, Q44VerificationPlan), VerifyError> {
         let remaining = cursor.remaining();
         expected.check_expected(Q44SegmentGeometry::read(cursor)?)?;
         let (plan, bytes) = expected.layout(query_indices, limits, Some(remaining))?;
@@ -398,7 +412,7 @@ impl Q44OpeningBundle {
         let bundle =
             Self::read_contents(&mut body, expected, plan.bitmap_len(), Some(&plan), limits)?;
         body.ensure_empty(Some(5))?;
-        Ok(bundle)
+        Ok((bundle, Q44VerificationPlan(plan)))
     }
 
     pub(crate) fn read_structural_segment(

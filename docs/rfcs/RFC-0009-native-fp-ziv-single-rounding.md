@@ -265,6 +265,20 @@ cargo run --release -p oboro --features cuda,simd-sha512 --example verify_llama_
 
 For the last token of “The capital of France is” (token IDs 128000, 791, 6864, 315, 9822, 374), Lucid jobs 8577–8579 captured the layer-zero Q input and output in full six-token forward passes on an H100 NVL. Torch 2.6.0+cu124 and Transformers 4.52.4 used the pinned checkpoint above in BF16 with eager attention. Two independent integer oracles agreed on all 4,096 expected output words. The default BF16 matrix multiplication differed on 975 channels. Turning off BF16 reduced-precision reduction left two differences. A forward pass with FP32 operands for this Q projection, TF32 disabled, and a final BF16 cast matched every channel. These counts apply to the specified projection and activation. [Public activation](../measurements/llama31-8b-layer0-q/input.bf16) · [Default serving output](../measurements/llama31-8b-layer0-q/served-default.bf16) · [FP32 Q serving output](../measurements/llama31-8b-layer0-q/served-fp32-q.bf16)
 
+#### Portable public projection receipts
+
+A standalone CPU verifier can replay a public BF16 receipt using the trusted registration entry, public activation and expected serving output. The new transcript binds the independent registry and request digests, the source slot and the output-row offset before deriving any algebraic challenge. The registration entry identifies the raw BF16 tensor, salted digit root, grids and geometry. The application authenticates that entry independently of the receipt.
+
+Both public component envelopes begin with a four-byte magic (`OBPA` for the registration entry, `OBPR` for the receipt), version 1, three zero reserved bytes and a little-endian 64-bit payload length. The receipt carries the returned BF16 words and signed integer contractions in the registered order. For each recursive step the parser consumes the successor root, derives the predecessor positions, authenticates the canonical Q44 segment and consumes the sumcheck round polynomials. It binds the terminal coefficients before deriving the terminal positions. The verifier obtains counts from the expected geometry and rejects excess bytes, over-budget data and noncanonical field encodings.
+
+A producer with the pinned checkpoint can issue a receipt for the published projection fixture. Pass a new directory for the two output files. The registrar reports the SHA-512 digest of its canonical trusted entry. Supply that digest independently when replaying on another machine.
+
+```sh
+sample=docs/measurements/llama31-8b-layer0-q
+cargo run --release -p oboro --features cuda,simd-sha512 --example verify_llama_projection -- --emit projection-receipt "$sample/input.bf16" "$sample/served-fp32-q.bf16" /path/to/checkpoint/model-*-of-00004.safetensors
+cargo run --release -p oboro --no-default-features --features verifier-only --example replay_bf16_projection -- projection-receipt/anchor.bin "$trusted_anchor_sha512" projection-receipt/receipt.bin "$sample/input.bf16" "$sample/served-fp32-q.bf16"
+```
+
 #### Verifying the embedding and first RMSNorm
 
 The public prefix verifier starts with the caller's token IDs, selected position and expected pre-RoPE Q output. The registry authenticates the embedding root, physical vocabulary size, first RMSNorm gamma digest, positive binary32 epsilon and Q digit source. A salted SHA-512 opening proves the selected raw BF16 embedding row at the token index. The clear gamma vector must match the registered digest. All Q contractions use the same normalized row that passes the RMSNorm check.

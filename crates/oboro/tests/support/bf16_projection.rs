@@ -123,6 +123,82 @@ fn altered_projection_and_compensating_digit_transfers_are_rejected() {
     }
     .verify(&proof)
     .is_err());
+    // A genuine receipt for this row set must fail in other requests, registry
+    // versions and source slots, even where all matrix dimensions coincide.
+    use oboro::core::WireLimits;
+    use oboro::public_bf16_projection::PublicProjectionContext;
+    let limits = WireLimits::default();
+    let encoded_anchor = anchor.encode(&limits).unwrap();
+    let registered = Bf16ProjectionAnchor::decode(&encoded_anchor, &limits).unwrap();
+    let context = PublicProjectionContext {
+        registry_sha512: sha512(&encoded_anchor),
+        request_sha512: [2; 64],
+        source_slot: 3,
+        output_row_offset: 4,
+    };
+    let receipt = statement
+        .prove_receipt(
+            &context,
+            &CpuReferenceGpuBackend,
+            &packed,
+            &tree,
+            &columns,
+            vec![vec![[32; 64]; 8]],
+            &limits,
+        )
+        .unwrap();
+    assert_eq!(
+        registered
+            .verify_receipt(&context, &input, &receipt, &limits)
+            .unwrap(),
+        c.output_bits
+    );
+    for substitute in [
+        PublicProjectionContext {
+            registry_sha512: [1; 64],
+            ..context
+        },
+        PublicProjectionContext {
+            request_sha512: [3; 64],
+            ..context
+        },
+        PublicProjectionContext {
+            source_slot: 4,
+            ..context
+        },
+        PublicProjectionContext {
+            output_row_offset: 5,
+            ..context
+        },
+    ] {
+        assert!(registered
+            .verify_receipt(&substitute, &input, &receipt, &limits)
+            .is_err());
+    }
+    let short = WireLimits {
+        max_obp_bytes: receipt.len() - 1,
+        ..limits
+    };
+    assert!(registered
+        .verify_receipt(&context, &input, &receipt, &short)
+        .is_err());
+    let mut altered = receipt.clone();
+    *altered.last_mut().unwrap() ^= 1;
+    assert!(registered
+        .verify_receipt(&context, &input, &altered, &limits)
+        .is_err());
+    for bytes in [&receipt[..0], &receipt[..15], &receipt[..receipt.len() - 1]] {
+        assert!(registered
+            .verify_receipt(&context, &input, bytes, &limits)
+            .is_err());
+    }
+    let mut extra = receipt.clone();
+    extra.push(0);
+    extra[8..16].copy_from_slice(&((receipt.len() - 15) as u64).to_le_bytes());
+    assert!(registered
+        .verify_receipt(&context, &input, &extra, &limits)
+        .is_err());
+
     let mut other = anchor;
     other.root[0] ^= 1;
     let substituted = PublicBf16Projection {
