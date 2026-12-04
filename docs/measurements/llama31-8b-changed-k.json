@@ -1,0 +1,201 @@
+{
+  "schema_version": 1,
+  "kind": "measured_public_llama31_bf16_changed_model_diagnostic",
+  "scope": "Internal model-binding rehearsal on two prompt tokens and seven greedy output tokens.",
+  "upstream": {
+    "repository": "unsloth/llama-3.1-8B-Instruct",
+    "revision": "4699cc75b550f9c6f3173fb80f4703b62d946aa5"
+  },
+  "code": {
+    "commit": "a1813eab3dd333120f984ea80698e53f2afaa806",
+    "source_tar_sha256": "3164f2ce5977176ee4c3b407d4f5fc4db324e53069610041f45059b0cb9159dc",
+    "original_issuer_sha256": "8c8fe5629b90c0c30690efa9fb448ae0423f0f0ed2f9c0dfd68cfb30843b82ac",
+    "original_receiver_sha256": "640979fab2619176d62f6d01044e66c2eeee3b37742085cc5af93186b0ebc5eb",
+    "reproduction_script_sha256": "e72904f106bcc717fe0f70c20dff848e716582bfe00c9fe94a2eba75b5796358"
+  },
+  "baseline": {
+    "prompt": [
+      128000,
+      9906
+    ],
+    "generated_tokens": 7,
+    "evaluated_positions": 8,
+    "model_layers": 32,
+    "receipts": 336,
+    "files": 571,
+    "public_bytes": 3188640921,
+    "full_package_manifest_sha256": "6bf25d12c6ab2b804871d91055be705e32e5c7bbdcafe05fe55f8367f65ac535",
+    "complete_replay_sha256": "c1e2a6b4d35e595d5e422fd28019756b81ba95d71c5df6dc316deee5813c1609",
+    "original_k_receipt_sha256": "4ae281adbc0c96cf49e733d9be61383dd6670d2263f5fd71266421d89a07213d"
+  },
+  "physical_change": {
+    "tensor": "model.layers.0.self_attn.k_proj.weight",
+    "shape": [
+      1024,
+      4096
+    ],
+    "physical_target": "model-00001-of-00004.safetensors",
+    "physical_offset": 1403020592,
+    "tensor_bytes": 8388608,
+    "coordinate": [
+      0,
+      0
+    ],
+    "word_before_le16": "bdd6",
+    "word_after_le16": "bdd5",
+    "original_tensor_sha512": "55aaedcbedb3e27beaac01c3e1ffb44dd211bb9c2f5caa5439ae2d6d0033486890e4929523af6551a5fc3117bd604c6c4aa466c34b9a22ec4c6b9acda37cc972",
+    "changed_tensor_sha512": "8883b08c2bf15a704464aad41137fbb1056090accf2e505b9cffd876f72cf59fde98635f139afe2a0ef323527ce599bdf25546b85425aff937c9f1b1b5d87cd6",
+    "shards": {
+      "model-00001-of-00004.safetensors": {
+        "original_sha256": "2b1879f356aed350030bb40eb45ad362c89d9891096f79a3ab323d3ba5607668",
+        "variant_sha256": "27ae0fdf5ad98ba86441a60a8acc51b2d8da9db78c8e4a6aea2fd05f27f0e3e0",
+        "bytes": 4976698672,
+        "changed_word_offsets": [
+          1403020592
+        ]
+      },
+      "model-00002-of-00004.safetensors": {
+        "original_sha256": "09d433f650646834a83c580877bd60c6d1f88f7755305c12576b5c7058f9af15",
+        "variant_sha256": "09d433f650646834a83c580877bd60c6d1f88f7755305c12576b5c7058f9af15",
+        "bytes": 4999802720,
+        "changed_word_offsets": []
+      },
+      "model-00003-of-00004.safetensors": {
+        "original_sha256": "fc1cdddd6bfa91128d6e94ee73d0ce62bfcdb7af29e978ddcab30c66ae9ea7fa",
+        "variant_sha256": "fc1cdddd6bfa91128d6e94ee73d0ce62bfcdb7af29e978ddcab30c66ae9ea7fa",
+        "bytes": 4915916176,
+        "changed_word_offsets": []
+      },
+      "model-00004-of-00004.safetensors": {
+        "original_sha256": "92ecfe1a2414458b4821ac8c13cf8cb70aed66b5eea8dc5ad9eeb4ff309d6d7b",
+        "variant_sha256": "92ecfe1a2414458b4821ac8c13cf8cb70aed66b5eea8dc5ad9eeb4ff309d6d7b",
+        "bytes": 1168138808,
+        "changed_word_offsets": []
+      }
+    }
+  },
+  "registries": {
+    "roles": 225,
+    "unchanged_other_roles": 224,
+    "unchanged_other_matrix_roots": 335,
+    "all_embedding_and_norm_bytes_match": true,
+    "original": {
+      "registry_sha512": "8392f4eab3aa5680020e00b762f7d5653d6dce185d8ed6cf1202a0782ebc35d1e53e74deac359e1aed4015c2f21bafe32903254486820c0c60a74177a6019375",
+      "raw_inventory_sha512": "6c3f1f395f568c5d7cf5890d7b056701fec3d5c428789870725f3fc06a2ffec03ec7971a302186ce3623627f52be7301d74ad8500e3e11166fd7c2348368a5a3",
+      "k_root": "1ff2d5ac08d1f8d51207db975f3c539fc6d6ecc019bc3d01cf9c7b0574b475706f1d690a6e6e23effdf21550eacc6b2d1294b50e08769c6ee54f3ed49114d461"
+    },
+    "fresh_original": {
+      "registry_sha512": "6a0c6df15618e519062ce880b193acdcf58cf1419293bb47c0bd5ac5faf2d44dcd5e9dd47bb05b74f4d6fa9dffa59a4946a7e55c043ae8be646c30a181cdd4b4",
+      "inventory_sha512": "6c3f1f395f568c5d7cf5890d7b056701fec3d5c428789870725f3fc06a2ffec03ec7971a302186ce3623627f52be7301d74ad8500e3e11166fd7c2348368a5a3",
+      "root": "9b2da14728d1f4ae2a2f72a205c606c1663caa249cda8abd34c2ad63e05627a80eec079ee48eee17471a33cfc58ab87e581d931074a4573884108fb6a1d08cff",
+      "raw_sha512": "55aaedcbedb3e27beaac01c3e1ffb44dd211bb9c2f5caa5439ae2d6d0033486890e4929523af6551a5fc3117bd604c6c4aa466c34b9a22ec4c6b9acda37cc972"
+    },
+    "fresh_changed": {
+      "registry_sha512": "d7517b7ea320a58648fe9e0b12602529e902e24fd1f2e7038a19ac9506c4824c1beebca6abb204cced102a63749a3cc7c7029fc108c7e1bd8353635086eb3c41",
+      "inventory_sha512": "d917aeb3f43a89f91d7ac9aa088452e760b2d0ccc69e1ae2712f8fc0067499c290265e67287ac958ab599fb6a90464de030643db4f631aebfca6b2a2b8043bc3",
+      "root": "c52e228d3ba32a20fa38ec894fb6087db94abd0ac06f5756d775eaeb2d60e69dfa77549796e9a7d6d54f67837eb01d18d5f878e14a65345ebd5b2ae10a680b07",
+      "raw_sha512": "8883b08c2bf15a704464aad41137fbb1056090accf2e505b9cffd876f72cf59fde98635f139afe2a0ef323527ce599bdf25546b85425aff937c9f1b1b5d87cd6"
+    }
+  },
+  "root_reconstruction": {
+    "fresh_W_root": "9b2da14728d1f4ae2a2f72a205c606c1663caa249cda8abd34c2ad63e05627a80eec079ee48eee17471a33cfc58ab87e581d931074a4573884108fb6a1d08cff",
+    "fresh_changed_W_root": "c52e228d3ba32a20fa38ec894fb6087db94abd0ac06f5756d775eaeb2d60e69dfa77549796e9a7d6d54f67837eb01d18d5f878e14a65345ebd5b2ae10a680b07",
+    "original_W_root_using_changed_W_salts": "b758c06a12283aa3cac673e04c58f2a7d72dd104d458c300a7238bb56be49203a5466ee8aa4824e82e30000e984bc2744b828afb8988dac0e87c9463a7a30ecc",
+    "fixed_salt_roots_differ": true
+  },
+  "issuer": {
+    "original_existing_receipt": {
+      "exitcode": 0,
+      "generated": 0,
+      "reused": 1
+    },
+    "changed_weights_original_registry": {
+      "exitcode": 1,
+      "error": "Error: \"checkpoint weight differs from sealed joint source\""
+    },
+    "fresh_honest": {
+      "base_source_builds": 1,
+      "generated": 1,
+      "published": 1,
+      "reused": 0,
+      "authenticated_retry_reused": 1
+    },
+    "changed_weights_fresh_original_registry": {
+      "exitcode": 1,
+      "error": "Error: \"checkpoint weight differs from sealed joint source\""
+    },
+    "changed_registry_own_pin": {
+      "exitcode": 1,
+      "error": "Error: OboroError(\"OBR-VRFY-011\")"
+    }
+  },
+  "full_verifier": {
+    "public-changed": {
+      "exitcode": 1,
+      "stderr": "Error: OboroError(\"OBR-VRFY-011\")",
+      "elapsed_seconds": 0.04635521909222007,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "public-old": {
+      "exitcode": 1,
+      "stderr": "Error: OboroError(\"OBR-WIRE-009\")",
+      "elapsed_seconds": 0.08371752593666315,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "public": {
+      "exitcode": 0,
+      "stderr": "",
+      "elapsed_seconds": 214.52632450987585,
+      "stdout_sha256": "c1e2a6b4d35e595d5e422fd28019756b81ba95d71c5df6dc316deee5813c1609"
+    }
+  },
+  "direct_tile_verifier": {
+    "slot": 1,
+    "original_context_held_fixed": true,
+    "original_anchor_exitcode": 0,
+    "fresh_original_anchor_error": "Error: OboroError(\"OBR-WIRE-009\")",
+    "fresh_changed_anchor_error": "Error: OboroError(\"OBR-WIRE-009\")",
+    "expected_outputs_sha512": [
+      "571eef8203353db25a045ad87d823705bd311353dad98035f40b9e3342f1b6fe1568ca64735f2e320006abdc5ebc9f5c6b254cebef3f4d8b49ed8c23593481da",
+      "50f7c82662189622139e6d5ae49d49476c87b1c48b63dba25f97d52263e8f699d1228b182b07a64c5f15db929fbe4260ce7fc9db7afaf36bdfc4505ad463b1a5",
+      "0cc507399ce991600b7f3d0dd2304b1e3daf78266ea5dcaf1724451f498010e3248a4c573daa7003a4a78597ae93260b04772c40987892342236e00c676052fc",
+      "854c5b96495b1904ee7f6345071273d74ad0bcfe1d7855f12d20133f6914e8540b2b182e9aedfda6bca8ac745a9eeb8b46be94a6a7efc919b02196ef23207785",
+      "ed0a35fe86f4b173c1a872b36223af62d7e0a68a38528fd713cacda14dfb8b72443f667aba1cdef44090b6145124b521755cd219edcf65647c7bc90ad5163a1e",
+      "b730224f7d992519966d7240b35cfe0cdb3c22a2f8d5e46e68dce12be4a1a94c066ad3aa8b66c3bdd1176c3b1363b55b4082273a71d01a195a881493e6ecfc8b",
+      "5df62c17b2e87c5155a0ead7cee8482e6b8773452c643c86807fe668bafa702a33e9540e8220acb51b6ab475544b093d2a92629f112f3304c14a3536fe8bd0a8",
+      "7567a441b97b2fa5370180f68010b110ced64995cf438916fa2c365bc850002b4964003794c10a900625ee82426fc06411ddce1e3770e342424d70c77eecb2a0"
+    ]
+  },
+  "execution": {
+    "gpu_node": "h100-sxm-8-0",
+    "gpu": "NVIDIA H100 80GB HBM3",
+    "checkpoint_free_verifier_node": "rtx-cc-1",
+    "logical_phase_jobs": {
+      "sxm_missing_compiler": 8906,
+      "receiver_build": 8907,
+      "transport": 8908,
+      "physical_mutation": 8909,
+      "portable_issuer_build": 8910,
+      "sxm_registrations": 8911,
+      "sxm_issuer": 8928,
+      "cpu_root_differential": 8929,
+      "cpu_receiver": 8930,
+      "original_elf_copy": 8931,
+      "original_elf_issuer": 8932,
+      "original_elf_receiver": 8933,
+      "direct_public_anchor": 8934,
+      "published_recipe_first": 8942,
+      "published_recipe_final": 8943
+    },
+    "setup_recoveries": {
+      "8906": "SXM runtime lacks nvcc. The CPU-only NVL1 compiler job 8910 built the same exact pinned unmodified Hopper source.",
+      "8911": "The two fresh hardware registrations completed before a mistyped comparison constant in the external control harness caused the job to exit. Full physical inventory matched the frozen source constant after correction. Job 8928 used both recorded genuine registrations."
+    }
+  },
+  "retained_evidence": {
+    "path": ".agents/harness/artifacts/llama31-8b-changed-k-c3-a1813eab/evidence",
+    "files": 117,
+    "manifest_sha256": "c5189f7e003171b204780fda42190b28f212fee6122d7648a0642321c3ded0ca",
+    "diagnostic_json_sha256": "ecbfc15aa0428c9c6e4b37237eaf5cd416ec62a9cca72617506e0b7c82dc6a87"
+  }
+}
