@@ -38,4 +38,12 @@ framing and an authenticated KV handoff between groups. [Group sizing](llama31-8
 · [Release and part limits](https://github.com/ai-verification-observatory/inference-proofs/blob/89fc6bc9e7c869f08e277cbd8cb3d6080568010d/rfcs/0005-adapter-contract.md#proof-release-protocol)
 · [Hosted H200 requirements](https://github.com/ai-verification-observatory/inference-proofs/blob/89fc6bc9e7c869f08e277cbd8cb3d6080568010d/rfcs/0006-reference-hardware-and-cost.md)
 
+The numerical run for slot 1, prompt 0 recorded all 230,175 activation widths
+on an H100 SXM. Adding `--slot1-widths PATH/activation-grid-widths.u8` checks
+the recorded digest and reproduces all 32 group preflights. Every frame fits
+the 32 MiB cap for every possible query draw. The largest is bounded by
+20,899,585 bytes. This one reply has 55,997,898,240 bytes of numerical prefixes
+and at most 149,003,281,585 bytes across the modeled public components.
+The grouped proof and its H200 issuance cost remain unmeasured. [Captured-width calculation](llama31-8b-l1-group-sizing.json)
+
 The 8B rung uses five requests per session and three counted sessions. The frozen rung lists SASH. An operator-counted Oboro row also requires admission. The harness checks the honest run, model binding, prompt binding, reply binding, weight-free replay and fidelity against its registered reference and controls. The v1.0 steady-release calculation and subsequent releases' separate proving-only and generation-plus-proving costs have distinct accounting. [Adapter contract](https://github.com/ai-verification-observatory/inference-proofs/blob/89fc6bc9e7c869f08e277cbd8cb3d6080568010d/rfcs/0005-adapter-contract.md) · [Accounting and six checks](https://github.com/ai-verification-observatory/inference-proofs/blob/89fc6bc9e7c869f08e277cbd8cb3d6080568010d/rfcs/0018-level-1-ladder.md)

@@ -74,11 +74,10 @@ def main():
     parser.add_argument("harness", type=Path, help="frozen InferenceProofs checkout")
     parser.add_argument("--group-layout", type=Path, help="#196 records/T32/size-preflight.jsonl")
     parser.add_argument("--slot1-widths", type=Path, help="1023 by 225 canonical BF16 grid width bytes")
-    parser.add_argument("--widths-sha512", help="independently authorized slot-1 prompt-0 width digest")
     args = parser.parse_args()
     root = args.harness
-    if bool(args.slot1_widths) != bool(args.widths_sha512) or (args.slot1_widths and not args.group_layout):
-        parser.error("slot widths require the layout and independently authorized digest")
+    if args.slot1_widths and not args.group_layout:
+        parser.error("slot widths require the registered tile layout")
     inputs = {name: pinned(root / name, digest) for name, digest in PINS.items()}
     board = json.loads(inputs[BOARD])
     elapsed_ns, cost = serving_seconds(board, json.loads(inputs[SERVING_RUN]))
@@ -100,9 +99,9 @@ def main():
     if args.group_layout:
         short = json.loads(pinned(ROOT / "docs/measurements/llama31-8b-public-continuation.json",
             "4a0422a006233710fd963e5590fec48b3543da2f903787c8bdbbcb64c2c729cd"))
-        widths = args.slot1_widths.read_bytes() if args.slot1_widths else None
-        if widths is not None and hashlib.sha512(widths).hexdigest() != args.widths_sha512:
-            raise ValueError("wrong independent slot-1 prompt-0 widths")
+        # Slurm 8903: slot 1, prompt 0. Check the published numerical record
+        # before labeling the derived bytes as observed workload widths.
+        widths = pinned(args.slot1_widths, "2319100105d13eb84a91a2ff0f2dfb36129a7f90481ae051553c2e5b366eb540") if args.slot1_widths else None
         result["prospective_32_groups"] = size_groups(bounds, args.group_layout.read_bytes(), short, widths)
     print(json.dumps(result, indent=2))
 

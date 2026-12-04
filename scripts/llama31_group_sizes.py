@@ -287,6 +287,16 @@ def size_groups(bounds, layout_bytes, short, widths=None):
         ]
         result["slot1_prompt0"] = {
             "scope": "Observed widths from this one serving request. Prefix sizes follow exactly from these widths. Recursive sizes are bounds for every query draw. Every other request needs its own preflight.",
+            "numerical_widths_slurm_job": 8903,
+            "numerical_widths_source_commit": "a51a09f82fd9a2d9ee386ea16cc42eff3ec72648",
+            "numerical_summary_sha256": "9ee51b0d7e5b3a32c6613e2887d0c537c8149231c230cec90b32539cda7e08f1",
+            "independent_integer_width_check": {
+                "slurm_cpu_job": 8904,
+                "source_commit": "e6f0ffc35bb8cddc78fc368d05a7f0878fe2cffd",
+                "report_sha256": "264b1b3013a4527226b4ad18f94bbb10270fee612df1fc3c80da0bfe422334cd",
+                "checked_role_positions": positions * ROLES,
+            },
+            "capture_sha512": "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
             "widths_sha512": hashlib.sha512(widths).hexdigest(),
             "width_layout": "1023 positions × 225 registered projection slots, one canonical grid width per byte",
             "observed_digit_counts": {d: widths.count(d) for d in sorted(set(widths))},

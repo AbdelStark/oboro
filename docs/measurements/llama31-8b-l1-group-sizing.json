@@ -210,6 +210,44 @@
       "projection_openings_over_15_replies": 161280,
       "oboro_measured_h200_gpu_seconds_per_reply": null,
       "oboro_h200_overhead_multiple": null
+    },
+    "slot1_prompt0": {
+      "scope": "Observed widths from this one serving request. Prefix sizes follow exactly from these widths. Recursive sizes are bounds for every query draw. Every other request needs its own preflight.",
+      "numerical_widths_slurm_job": 8903,
+      "numerical_widths_source_commit": "a51a09f82fd9a2d9ee386ea16cc42eff3ec72648",
+      "numerical_summary_sha256": "9ee51b0d7e5b3a32c6613e2887d0c537c8149231c230cec90b32539cda7e08f1",
+      "independent_integer_width_check": {
+        "slurm_cpu_job": 8904,
+        "source_commit": "e6f0ffc35bb8cddc78fc368d05a7f0878fe2cffd",
+        "report_sha256": "264b1b3013a4527226b4ad18f94bbb10270fee612df1fc3c80da0bfe422334cd",
+        "checked_role_positions": 230175
+      },
+      "capture_sha512": "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+      "widths_sha512": "92a6f64feef2ef29c7f44ef1d7987717cb5451b4bc9ca131551c41ed74e13cf85ac051380fc6cadcbdc3d07b83715928adf55a5508c36b826c235e0f812e0ca2",
+      "width_layout": "1023 positions \u00d7 225 registered projection slots, one canonical grid width per byte",
+      "observed_digit_counts": {
+        "3": 66268,
+        "4": 130423,
+        "5": 30004,
+        "6": 3427,
+        "7": 53
+      },
+      "all_group_prefix_bytes": 55997898240,
+      "known_public_components_floor_bytes": 58754671793,
+      "known_component_floor_bytes_if_uniform_leaf_thresholds_hold": 125988381873,
+      "all_draw_receipt_upper_bytes": 146437122048,
+      "known_public_components_upper_bytes": 149003281585,
+      "largest_prefix_bytes": 10879056,
+      "largest_all_draw_frame": {
+        "group": 4,
+        "max_all_draw_frame_bytes": 20899585,
+        "max_slot": 12,
+        "max_offset": 0
+      },
+      "total_prefixes_over_cap": 0,
+      "total_all_draw_bounds_over_cap": 0,
+      "groups_failing_uniform_size_preflight": [],
+      "passes_uniform_size_preflight": true
     }
   }
 }
