@@ -1414,6 +1414,9 @@ fn nc15_public_unary_half_ulp_is_checked_at_every_served_position() {
 #[path = "support/interlevel.rs"]
 mod interlevel;
 
+#[path = "support/recursive_circle.rs"]
+mod recursive_circle;
+
 #[test]
 fn nc_interlevel_sumcheck_binds_successor_and_both_openings() {
     use interlevel::{check_two_levels, cpu_columns};

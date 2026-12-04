@@ -43,9 +43,54 @@ fn two_level_budget_includes_the_batch_and_partial_sumcheck() {
     tr.absorb_wire_header(&header.encode()).unwrap();
 
     assert!(matches!(
-        claim.geometry(&tr),
+        claim.recursive().geometry(&tr),
         Err(VerifyError::Udr(UdrError::InsufficientPolicy3Security))
     ));
     claim.levels[1].q_queries = 667;
-    claim.geometry(&tr).unwrap();
+    claim.recursive().geometry(&tr).unwrap();
+}
+
+#[test]
+fn omitting_either_inner_reduction_would_admit_this_three_level_schedule() {
+    let levels: Vec<_> = [1223, 869, 871]
+        .into_iter()
+        .enumerate()
+        .map(|(i, q_queries)| LigeritoLevelSpec {
+            level: i as u8,
+            log_rows: 1,
+            log_cols: 3 - i as u32,
+            blowup_bits: 1,
+            q_queries,
+            cap_depth: 2,
+        })
+        .collect();
+    let schedule = RecursivePcsSchedule {
+        regime: PcsSoundnessRegime::UnconditionalPolicy3Udr,
+        target_bits: 360,
+        levels: levels.clone(),
+    };
+    let base = schedule.soundness_error::<Ext12M31>().unwrap();
+    // The commitments consume 99.8771% of the budget. Each reduction adds
+    // 3/|F|, and either alone fits in the remaining 0.1229%.
+    require_policy3_security(round_error_up(
+        base + crate::udr::field_error::<Ext12M31>(3.0),
+    ))
+    .unwrap();
+    let mut tr = Transcript512::new(b"chain-budget");
+    let public = RegimeFlags::from_bits_checked(0).unwrap();
+    let header = ObroHeader::new(ArithmeticProfile::ExactCqis12M31WorldB, public, 0);
+    tr.absorb_wire_header(&header.encode()).unwrap();
+    let claim = PublicRecursiveClaim {
+        levels: &levels,
+        source_ids: &[1, 2, 3],
+        source_kind: SourceKind::M31,
+        root: [0; 64],
+        row_weights: &[Ext12M31::ONE; 2],
+        running_weights: &[Ext12M31::ONE; 8],
+        value: Ext12M31::ZERO,
+    };
+    assert!(matches!(
+        claim.geometry(&tr),
+        Err(VerifyError::Udr(UdrError::InsufficientPolicy3Security))
+    ));
 }

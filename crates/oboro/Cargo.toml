@@ -28,3 +28,7 @@ oboro-moe = { workspace = true }
 oboro-cuda = { workspace = true, optional = true }
 oboro-prover = { workspace = true, optional = true }
 oboro-verifier = { workspace = true }
+
+[[example]]
+name = "open_llama_source"
+required-features = ["cuda"]
