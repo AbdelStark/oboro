@@ -1,0 +1,162 @@
+# RFC-0009 amendment · One registered BF16 weight opening for ordered positions
+
+**Design decision.** Use one public Ext16 Circle-Ligerito opening per registered weight tile and transmit the signed radix-128 convolution diagonals for every output at every position. Each position keeps its own activation grid and rounds its own exact dot product once. The initial implementation target is one dense Llama 3.1 8B layer-zero block, one public request starting at position zero, empty history and `1 ≤ T ≤ 32`. The external inputs are the pinned model registry, the pinned ordered public block input and the expected block-exit residual digest. This amendment specifies OBPR version 2 for [#194](https://github.com/AbdelStark/oboro/issues/194). The [executable design vector](../../crates/oboro/tests/support/joint_bf16_vector.rs) exercises the proposed transcript with a real recursive opening. Production issuance, transport and performance measurements belong to the implementation.
+
+### Statement and registration
+
+For each registered output row of each of the seven projections, prove that the claimed finite BF16 word is the round-to-nearest-even of the exact integer-times-power-of-two dot product with the graph-derived input row. An opening covers exactly one `(registry pin, epoch, role slot, output offset, anchor)` and **all** ordered positions of this request. Epoch is the fixed integer zero for this immutable registration. The canonical role slot fixes the layer, operator and tensor. A tile has its registered contiguous range, full reduction width, raw tensor SHA-512, salted codeword root, weight grid, layout, source IDs and recursive geometry. Equal dimensions, equal raw digests or coincident activations do not authorize exchanging roots, changing the row interval or combining roles. The verifier derives the tile inventory from the trusted registry and accepts each required interval exactly once. [Registry layout](../../crates/oboro/src/public_bf16_model/layout.rs) · [OBPA encoding](../../crates/oboro/src/public_bf16_projection/wire.rs)
+
+The registrar authenticates the complete finite checkpoint, its canonical digit conversion, zero padding, Circle encoding, and the salted source commitment; the verifier independently obtains the registry pin. Incorrect checkpoint registration is outside the opening theorem. Every recursive successor uses fresh independent 64-byte leaf salts. The registered base uses its original salts and root. Ordered activations, outputs, integer claims and queried columns are public. The security budget below covers the interactive algebraic and PCS errors conditional on binding commitments. The portable noninteractive construction additionally relies on SHA-512 commitment binding and Fiat-Shamir. Its concrete PQ-QROM composition and confidential verification remain separate obligations in [#61](https://github.com/AbdelStark/oboro/issues/61), [#64](https://github.com/AbdelStark/oboro/issues/64) and [#68](https://github.com/AbdelStark/oboro/issues/68). The strict confidential, native-profile, private MoE, and asynchronous multi-request entry points reject OBPR v2. [Public statement and threat model](../spec/01-statement-and-threat-model.md)
+
+### Digits, integer bounds and exact rounding
+
+Let `R,K` be the tile's logical output count and reduction width. Both are positive and `K ≤ 16,384`. Retain the registered **full-tensor** weight grid `(e_w,d_w)` even for a shorter final tile. At position `p`, derive `(e_p,d_p) = Bf16DigitGrid::from_words(x_p)` independently over exactly its `K` finite BF16 words. Count digits least-significant first, in `[-127,127]`, with the sign of the operand. The all-zero activation uses `(0,1)`. The original word bytes distinguish both zero encodings in context. For integers `w[o,k,i]` and `x[p,k,j]` in these grids the operand expansions are
+
+```text
+W[o,k]  = Σ_i w[o,k,i] 2^(e_w+7i)
+X[p,k]  = Σ_j x[p,k,j] 2^(e_p+7j)
+C[p,o,s] = Σ_{k=0}^{K−1} Σ_{0≤i<d_w, 0≤j<d_p, i+j=s} w[o,k,i] x[p,k,j]
+```
+
+Include **every** `s = 0,…,d_w+d_p−2` for every true output `o`, including zero diagonals. No carry normalization, coefficient trimming or padding within the transmitted diagonal vectors is permitted. With dense digit-pair claims one can compute each `C` by summing precisely the terms with that index sum in a widened signed integer. A direct prover can instead accumulate at most four contributions from each pair of input words. Equality of the diagonals is the authenticated relation; the receiver can reconstruct the exact dot from them. [Canonical BF16 digit decomposition](../../crates/oboro-ir/src/native_fp/digit_grid.rs)
+
+**Integer faithfulness.** A finite BF16 significand has at most eight occupied bit positions including its leading bit. Removing trailing zeros and shifting by at most six bits puts its entire magnitude in at most fourteen bits, hence at most two adjacent radix-128 digits. For fixed `k,s`, each of the at most two weight digit indices determines a unique input digit index. There are at most two products, each of magnitude at most `127²`. An honest diagonal therefore satisfies `|C| ≤ B = 2 K 127²`. Independently enforce `−B ≤ reported C ≤ B` in widened host arithmetic for every signed LE32 word, including malformed `i32::MIN`. Call `check_integer_span(2B)` before any field embedding. At the maximum width, `2B = 1,057,030,144 ≤ HALF_M31 = 1,073,741,823`. Distinct admitted signed diagonals have nonzero difference in M31. This check is per coefficient; subsequent position batching happens over Ext16.
+
+For each `(p,o)`, accumulate the following dyadic exactly and compare **all 16 bits** of its one BF16 rounding with the corresponding claimed word.
+
+```text
+S[p,o] = Σ_s C[p,o,s] 2^(e_w + e_p + 7s)
+```
+
+Use the checked host accumulator and its BF16 nearest-even rounding, including halfway, sticky, subnormal and normal/subnormal boundaries. Mathematical zero maps to +0; a negative nonzero value rounding to zero maps to −0. Reject nonfinite operands, results outside the admitted finite rounding range, and any unequal serving word. At admitted grid sizes `d_w,d_p ≤ 38`, there are at most 75 terms at exponents from −266 through 254. Each magnitude is less than `2^30`; on the accumulator's `2^−316` grid, either sign's partial sums stay below `2^607`, within its ten 64-bit limbs. Validate all positions before squeezing the outer challenges. [Exact accumulator and rounding](../../crates/oboro-ir/src/native_fp/accumulator.rs)
+
+### Source layout and the single opening
+
+Work in `F = Ext16M31`. Let `R* = next_power_of_two(R)`, `K* = next_power_of_two(K)`, `D* = next_power_of_two(d_w)`, `L = 2^low_output_bits`, `H = R*/L`. The registered level-zero coefficient matrix has `D*·H` rows and `L·K*` columns. Entry `A[i·H+h, l·K*+k]` is the canonical M31 embedding of `w[h·L+l,k,i]` when all three logical indices are in range and zero otherwise. Encoded leaves hold the column's physical-row order. Codeword columns and coefficient columns are related by the registered Circle transform.
+
+Write `eq(b,r) = ∏_t (r_t if bit_t(b)=1 else 1−r_t)` with the first draw addressing the least significant bit. Draw separate low and high equality coordinates and form `E_o = eq_hi(h) eq_lo(l)` for `o=h·L+l`. Draw a common digit point `z`. Set `λ_0=1` and draw independent uniform Ext16 coefficients for the other positions. The complete input to the existing recursive PCS claim is
+
+```text
+rows[i·H+h]    = z^i eq_hi(h)                              if i<d_w, else 0
+cols[l·K*+k]   = eq_lo(l) Σ_p λ_p Σ_j z^j x[p,k,j]        if k<K,   else 0
+value          = Σ_{p,o<R} λ_p E_o Σ_s z^s C[p,o,s]
+source_kind    = M31
+root, levels, source_ids = independently registered tile parameters
+```
+
+Use `z^0=1` even if `z=0`. The sum over positions in these formulas ranges over `0,…,T−1`. Expanding `rowsᵀ A cols` groups every product with exponent `s=i+j` into exactly the corresponding diagonal. There is no factor `2^(e_w+e_p)` in this field identity. That position-specific scale belongs to the separate host rounding relation. Padded rows and columns contribute zero. A prover can use the existing split GEMV for the single row fold and Circle extension encoder for successors. The verifier constructs `PublicRecursiveClaim` with these parameters, then runs `verify_encoded` on a single canonical body. The recursive reduction and terminal checks use their original parameters, field order, and proofs. [Scalar prepare/open path](../../crates/oboro/src/public_bf16_projection.rs) · [Recursive openings](../../crates/oboro-pcs/src/interlevel.rs)
+
+### Canonical transcript and OBPR v2 bytes
+
+All integers below are fixed-width little-endian. Signed words use two's complement. `H64` means unkeyed SHA-512 with a 64-byte binary output. ASCII tags have no delimiter, NUL or length suffix in these two preimages. Concatenation is written `||`. Arrays are concatenated word bytes with no length prefix. The registry pin is the SHA-512 of the authorized immutable registry. For this block the request pin is the independently authenticated SHA-512 of the entire canonical OBBI v1 containing the count, ordered tokens and all initial BF16 residual rows. A position is encoded as its LE32 integer. `H_anchor` hashes the complete canonical OBPA v1 **payload** (the independently obtained OBPA bytes after the 16-byte header). This includes both source digests, dimensions/grids, geometry and IDs.
+
+```text
+Hc = H64("OBORO-OBPR2-context" || registry_pin || LE64(0) || request_pin
+         || LE32(role_slot) || LE32(output_row_offset) || H_anchor || LE32(T)
+         || concat_p(LE32(p) || LE_i32(e_p) || u8(d_p) || H64(LE16(x_p))))
+Hs = H64("OBORO-OBPR2-claims" || Hc
+         || concat_p(LE32(p) || H64(LE16(outputs_p)) || H64(LE_i32(diagonals_p))))
+```
+
+The position order is strictly zero through `T−1` in both hashes. Each output vector follows increasing tile-local output row. Each diagonal vector is output-major, then increasing `s`. Advance the same non-clonable `Transcript512` through the following events, in order.
+
+1. Initialize with ASCII domain `OBORO-public-bf16-joint-diagonal-ext16-v1`. Call `absorb_wire_header` with `ObroHeader::new(ExactCqis16M31Td, flags=0, payload_len=0).encode()` as the component transcript header. The OBPR transport length is determined independently below.
+2. `absorb_phase1_root(b"registered-digit-codeword", anchor.root)`, then `absorb_digest(b"joint-context", Hc)`, then `absorb_digest(b"joint-claims", Hs)`. This profile has exactly one initial source root. The ordered hashes bind all activation rows, serving words and accumulators before any of their combining challenges.
+3. Call `squeeze_ext::<Ext16M31>(ChallengePhase::Sumcheck, label)` once per coordinate. In order, draw `low_output_bits` times with label `low-output-coordinate`, `log2(R*)−low_output_bits` times with `high-output-coordinate`, once with `joint-digit-point`, then `T−1` times with `position-coefficient`. Empty groups consume no events. Use the full uniform field, including zero. Each call advances the linear transcript. No counters or extra absorption are inserted between calls.
+4. Continue with the existing recursive opening transcript. Each successor root is necessarily computed after its predecessor fold. It precedes the predecessor's PCS query draws. Authenticate the predecessor's queried symbols before the interlevel batch and quadratic sumcheck. At the terminal level absorb all coefficients before the final query draws. Retain the root/query barriers, single-use round order and zero grinding on every algebraic challenge. [Recursive transcript](../../crates/oboro-pcs/src/interlevel.rs) · [Linear transcript](../../crates/oboro-core/src/transcript.rs)
+
+The complete v2 frame is
+
+```text
+ASCII "OBPR" || 02 00 00 00 || LE64(payload_bytes) ||
+Hc || concat_p(LE16(outputs_p) || LE_i32(diagonals_p)) || recursive_body
+```
+
+The body uses the original successor-root, Q44 opening, sumcheck triples and terminal codec. The receiver derives indices at each query barrier. Counts, activations, grids, roots, position lists and labels required from the application are implicit in the authorized statement. `Hs` and all outer challenges are recomputed. Compare the transmitted `Hc` to its independently constructed expected value. Check the exact file length, magic, version and reserved bytes, reject any surplus body or noncanonical field limb, and require the complete expected tile set. Keep the v1 scalar entry point and v2 group entry point separately selected by the caller, including for `T=1`. [Recursive body codec](../../crates/oboro-pcs/src/interlevel/codec.rs)
+
+Validate trusted geometry and all checked integer additions, products and conversions **before allocation**. Enforce the application `T≤32` and any narrower caller cohort limit. The hard bound on the entire frame is the smaller of 32 MiB and `WireLimits.max_obp_bytes`. The bytes before the recursive body are exactly `80 + Σ_p R·(2+4·(d_w+d_p−1))`. Compute the bounded suffix extent, require space for the recursive geometry, and constrain its existing decoder to the remaining bytes with all other caller limits intact. A different legal BF16 grid can exceed this frame bound; such a statement requires explicit rejection. There is no implicit partition or v1 downgrade. Validate the existing 2–9-level schedule, base `log_cols ≤ 20`, contiguous IDs and registered interval mapping, active rows, query, sumcheck and Q44 limits. With defaults these include 65,536 physical rows, 4,096 distinct leaves and 32,768 siblings per Q44, and 30 rounds per sumcheck. Validated dimensions bound a single base column-weight table by 64 MiB (16 MiB at `log_cols=18`). The implementation can stream each position's digit evaluation into a length-`K*` accumulator before expanding the low-output weights. [Wire limits](../../crates/oboro-core/src/wire.rs) · [Geometry admission](../../crates/oboro-pcs/src/interlevel/codec.rs)
+
+### Interactive soundness and graph admission
+
+Fix the public statement, all initial commitments and all reported claims before the outer randomness. If any served word is false, either the host rounding check fails or some reported diagonal differs from the true integer. By the span check the latter difference survives in `F`. For position `p` let
+
+```text
+Δ_p(r,z) = Σ_{o<R} E_o(r) Σ_s z^s (reported C[p,o,s] − true C[p,o,s])
+P(r,z,λ) = Δ_0(r,z) + Σ_{p=1}^{T−1} λ_p Δ_p(r,z).
+```
+
+For a wrong coefficient, evaluating the output coordinates at its Boolean output index selects that output's nonzero univariate polynomial in `z`. Thus the corresponding `Δ_p` is a nonzero polynomial. The formal monomials `1,λ_1,…,λ_{T−1}` are independent, so `P` is nonzero even when positions have identical grids or serving values. Its total degree is at most
+
+```text
+g = log2(R*) + (d_w−1) + (max_p d_p−1) + [T>1].
+```
+
+Schwartz–Zippel charges `g/Q` once for uniform independent draws, where `Q=|F|=(2³¹−1)¹⁶`. The indicator is one for any group with multiple positions because the coefficients are independently sampled scalars. On a correct registered base, every structured row combination is a valid codeword by linearity. This is essential: the correlated powers of `z` in the initial digit weights cannot justify a generic random-row proximity theorem for an untrusted base. Later proximity folds and query draws retain their independent randomness from the PCS transcript.
+
+For each level `a`, set `c=2^log_cols`, `n=c·2^blowup_bits`, `d=n−c`, `e=floor((d−1)/3)<d/3`, `h=log_rows`, and `q=q_queries`. Keep the existing conservative per-level error
+
+```text
+U_a = max((n−e−1)/n, (c+e)/n)^q + 2h(e+1)/Q.
+ε_tile = Σ_a U_a + (g + Σ_{a>0}(1+2·log_rows_a))/Q.
+```
+
+The two sampling branches cover the far and near cases under unconditional Policy 3. The second term budgets row folding. At each successor, one random linear batch and one degree-two test per successor row bit are additionally charged. The retained per-level bound is conservative at the already registered base. Implement the whole expression with `composed_recursive_error::<Ext16M31>(levels, g)` and its upward-rounded powers/field denominator. Sum the tile bounds with `round_error_up` and enforce `require_policy3_security(total)` on the **entire** target. Reserve `max_p d_p=38` for every block tile when admitting the graph, independently of any later untrusted, adaptive activations. On the first incorrect accepted tile, condition on the complete honest prefix; the fresh interactive challenges give the tile bound for that fixed historical statement. Summing over the fixed inventory covers all possible first failures. The threshold is inclusive at `2^−360`. [Bounds implementation](../../crates/oboro-pcs/src/interlevel.rs) · [Policy 3 sampling and conservative field division](../../crates/oboro-pcs/src/udr.rs)
+
+The pinned 8B layer-zero layout uses one Q, one K, one V, one attention output, two gate, two up and two down tiles. Each uses systematic column logs `18 → 14 → 10 → 6`. The base uses one blowup bit and 1,500 draws. Each successor uses four row bits, two blowup bits and 1,000 draws. Applying the formula to all ten registered geometries with the 38-digit reserve gives **over 391.23 interactive bits** for `T=1,8,32`. The same bound with the cohort indicator set to one covers all intermediate sizes. Actual limits, complete tile coverage and aggregate accounting remain admission checks. As an independent cutoff regression, ten copies of the two-level vector geometry below, with `g=4` and equal draw count on both levels, reject at 1,212 draws and accept at 1,213. [Registry layout](../../crates/oboro/src/public_bf16_model/layout.rs) · [Executable cutoff](../../crates/oboro/tests/support/joint_bf16_vector.rs)
+
+### Binding openings to causal graph execution
+
+Use the verified scalar layer-zero graph and its numerical rules. The two fixed block inputs are the registered model and the complete ordered OBBI; the caller separately specifies the expected exit digest. The OBBI statement starts at the supplied residual rows, without authenticating an embedding lookup.
+
+1. For all positions check their first normalizations, then verify every Q, K and V tile against the resulting activations. Retain the verified words at their true positions and offsets.
+2. Execute the graph's rotary encoding, GQA head selection, finite scores, exact admitted softmax and attention accumulation at each position. The keys and values used for position `p` are exactly the authenticated graph rows at positions zero through `p`. Verify O for all positions on the resulting attention activations.
+3. Compute each residual and post-attention normalization. Verify gate and up, apply the scalar graph's admitted SiLU and BF16 multiplication, then verify down across all positions on those exact products. Complete the residual additions and compare the SHA-512 of **all** ordered exit words with the independent expected digest.
+
+A position-major implementation can instead verify all tiles on provisionally supplied public rows and replay the scalar graph. For every position, role and offset it must match the graph-derived input and the consumed output to the exact rows authenticated by that tile before releasing any result. Require full membership and coverage even for matching-valued positions. A capture digest without this predecessor comparison cannot authenticate the next activation. Grouping by model or request alone is insufficient. [Scalar block benchmark and statement](https://github.com/AbdelStark/oboro/issues/190)
+
+### Reproducible vector and rejection controls
+
+The complete fixed-salt vector uses `R=2,K=4,low_output_bits=1`, rows `W=[[1,128,3,4],[-1,2,-128,0]]`, weight grid `(0,2)` and the following two position records.
+
+| Position | Activation | Grid `(e_p,d_p)` | Diagonals by output row | Served BF16 |
+|---|---|---|---|---|
+| 0 | [1,1,+0,1] | (0,1) | [5,1], [1,0] | [133,1] |
+| 1 | [128,0,0.5,−1] | (−1,2) | [−5,2,0], [0,−3,0] | [125.5,−192] |
+
+Registry and request digests repeat bytes 5 and 7 respectively, role slot is 2, offset and epoch zero. Level `(log_rows,log_cols,blowup_bits)` is `(1,3,1)` then `(1,2,1)`, with source IDs 19/20, cap depth two and 1,800 draws per level. Leaf salts repeat bytes 19 and 20 in this fixture. The executable pins `Hc,Hs,r,z,λ_1`, checks coefficient folding independently, opens the registered tree and replays its recursive proof. Its **3,382-byte** OBPR v2 frame has SHA-512 `e691c28b5326a4126f2755563bef3b66e15384ad4f199c25dd9abe5dfee312895710a4d550163e0be345e0231e186b746f47100ac749346460758b1fb3b2e853`. The fixed salts and toy geometry apply only to this conformance vector. [Complete vector and challenges](../../crates/oboro/tests/support/joint_bf16_vector.rs)
+
+The following constructive checks are implementation acceptance criteria. For a wrong numerical relation, exercise fresh issuance against the correct source as well as replay of an old receipt.
+
+| Control | Concrete failure exposed |
+|---|---|
+| Cross-position cancellation | In output row zero replace position zero's `[5,1]` by `[133,0]` and position one's `[−5,2,0]` by `[−133,3,0]`. Both exact dyadics and serving rows survive. With equal fixed coefficients, the residuals `128−z` and `z−128` cancel identically. Correct batching gives `E_0(1−λ_1)(128−z)`; use frozen draws to require fresh proof rejection. |
+| Challenge reuse | Reusing `z` as `λ_1` makes changes `+1` at `(p,s)=(0,1)` and `−1` at `(1,0)` cancel for every draw. Recompute the altered output words to pass local reassembly and require rejection under the specified independent draws. A prover that can choose field claims *after* learning a linear batch coefficient likewise has a kernel; enforce the exact pre-absorption ordering and reject a transcript built with either bind step delayed. |
+| Order and coverage | Drop the second vector record, insert an extra one, or swap records and their locally valid serving rows. Compare against the independent full ordered request. Mutate the last position's activation or serving word in isolation. Each malformed or rebound frame must fail, including if early positions are valid. |
+| Source and graph binding | Use a fully valid same-shaped K receipt for V, change the tile's raw digest or salted root, exchange two offsets, or present a valid receipt for a different position's graph activation. Verify against independently authorized role, offset, registry and graph state. The fresh wrong-source path must fail even if it constructs locally consistent outputs. |
+| Rounding | Use exact sums `1+2^−8` and `1+2^−8+2^−24`; the former rounds to 1, the latter to `1+2^−7`. Check the opposite endpoint parity with `1+3·2^−8`. An exact `(−2^−133)·0.5` produces −0, while exact cancellation produces +0. Reject changes to a low sticky diagonal, a zero sign bit, a served midpoint choice, NaN and overflow. |
+| Dimensions, caps and wire | Exercise `R=K=3` with the identity matrix and three finite inputs to expose ragged output and column padding. Change a true final row or the admitted source padding at registration. Reject `i32::MIN`, values just outside `±2K127²`, both cross-version replays, malformed/trailing data, an oversized frame and the failing aggregate cutoff. |
+
+### Cost and rollout decision
+
+For `T` scalar receipts the source has `T` recursive openings, `T` row folds, and `Σ_p R d_w d_p` signed claims. OBPR v2 has **one** recursive opening and one row fold, `Σ_p R(d_w+d_p−1)` signed claims, and the same `RT` served words. The issuer still evaluates every position's true contractions and numerical output. The verifier still checks every signed coefficient, serving word, predecessor and graph operation. It can build the shared column weights in time proportional to the activation digits over positions plus the physical column count. Merkle path deduplication and successor roots depend on the fresh draws. Expected wall time, actual wire savings and H100 throughput require measurement on the same fixtures.
+
+A deterministic byte upper bound avoids assuming favorable Q44 draws. At depth `b`, put `u=min(q,2^b)`, let `a` be the number of opened physical M31 words per column (include all 16 limbs at successors), and let `c` be the cap depth. With `v` distinct leaves, the minimal connecting tree has `2 + Σ_{j=1}^{b−1} occupied_j − v` missing siblings, with `occupied_j ≤ min(2^j,u)`. Adding the `v` leaf salts and the canonical fixed data gives
+
+```text
+segment_bytes ≤ 26 + ceil(2^(b−c)/8) + 4au + 64(2 + Σ_{j=1}^{b−1} min(2^j,u)).
+body_bytes ≤ Σ segment_bytes + Σ_successors (64 + 3·log_rows·64) + 2^terminal_log_cols·64.
+```
+
+On the first seven slots of the [registered 8B model](../measurements/llama31-8b-public-pair-proof.json), the [32-position layer-zero fixture](https://github.com/AbdelStark/oboro/issues/190) gives 35,207,168 signed scalar pair claims versus 12,740,608 signed joint diagonals and 1,376,256 BF16 serving words in either encoding. The numerical arrays occupy 143,581,184 vs 53,714,944 bytes. The ten joint recursive bodies together occupy **at most 83,309,290 bytes**. Including all ten headers and contexts, the joint receipts occupy at most **137,025,034 bytes**. The largest single frame has a 9,994,320-byte prefix including header and a 10,020,529-byte body bound, hence at most **20,014,849 bytes** for any query draws. These are size calculations on fixture grids, independent of prover timing. Different legal grids can exceed the hard 32 MiB cap. For example, `T=32,R=8192,d_w=7` with 38 activation digits at every position needs **46,661,712 prefix bytes alone**.
+
+The following inputs reproduce those counts. The activation width column gives the number of positions at each digit count. The block oracle report used for these histograms has SHA-256 `80bddbc168951397d4513efcab7aac5750441de1ac52133840f8c4ec129e29c5`.
+
+| Role (each) | Tile row counts | K | Weight digits | Activation digit count × positions | Body bound per tile, bytes |
+|---|---:|---:|---:|---|---:|
+| Q | 4,096 | 4,096 | 6 | 5 × 25, 6 × 7 | 6,948,529 |
+| K, V | 1,024 | 4,096 | 5 | 5 × 25, 6 × 7 | 4,644,529 |
+| O | 4,096 | 4,096 | 6 | 4 × 27, 5 × 5 | 6,948,529 |
+| Gate, up | 8,192 and 6,144 | 4,096 | 6 | 4 × 31, 5 × 1 | 10,020,529 |
+| Down | 2,048 and 2,048 | 14,336 | 6 | 4 × 1, 5 × 30, 6 × 1 | 10,020,529 |
+
+Proceed to the public first-block implementation with the scalar differential retained. Admission requires independent receiver pins and complete graph coverage, the span and rounding checks above, full Policy 3 union at or below `2^−360`, and a canonical bounded frame. Reject a group when an admission check fails. For rollout, compare scalar and joint runs at `T=1,8,32` against the same independent full-residual oracle, verify on a CPU without weights and report actual receipt bytes, body counts, prover/receiver time, source reads and hardware separately. Reject progression beyond the pilot if any numerical result differs, a negative control accepts, or measured multi-position receipts fail to reduce total bytes and recursive opening count. Wider graphs, confidential use and alternate grouping have their own admissions.
