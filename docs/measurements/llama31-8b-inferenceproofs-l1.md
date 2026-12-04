@@ -25,4 +25,25 @@ Check out the benchmark at `89fc6bc9e7c869f08e277cbd8cb3d6080568010d` and run th
 python3 scripts/size-inferenceproofs-8b.py /path/to/inference-proofs
 ```
 
+## What fits across the fifteen frozen requests?
+
+The numerical runs recorded all 3,452,625 activation widths. Independent CPU audits reproduced every width from the BF16 captures. With 31 groups of 32 evaluations and one of 31, **all 161,280 projected OBPR frames fit the 32 MiB cap for every possible query draw**. The largest upper bound is 20,965,121 bytes. Long-context verification would require authenticated cross-group KV, absolute-position RoPE through position 1,022, causal softmax over up to 1,023 terms and greedy feedback. The conditional union of the projection errors preserves at least 381 interactive bits per reply. [Numerical inputs](llama31-8b-public-512-generation-15.json) · [Wire calculation](llama31-8b-l1-group-sizing.json)
+
+The frozen harness hashes all five released proof directories after the prover exits. The table counts the five separately bound replies and shares the verifier registry once. It includes the registered matrix receipts, projection activation sidecars and authenticated embedding paths. Model weights, registered salts, work buffers and prospective group transport are additional. For fresh, unselected uniform query draws, each session falls below its middle-column storage floor with probability less than 2⁻¹⁴². [Release protocol and part limits](https://github.com/ai-verification-observatory/inference-proofs/blob/89fc6bc9e7c869f08e277cbd8cb3d6080568010d/rfcs/0005-adapter-contract.md#proof-release-protocol)
+
+| Frozen slot, five ordered replies | Deterministic floor | Fresh-draw floor | All-draw upper bound |
+| --- | ---: | ---: | ---: |
+| 1 | 273.826 GiB | 586.907 GiB | 694.079 GiB |
+| 2 | 273.177 GiB | 586.258 GiB | 693.430 GiB |
+| 3 | 273.632 GiB | 586.713 GiB | 693.884 GiB |
+
+Each session's fresh-draw floor exceeds the hosted profile's 500 GiB minimum free disk. The measured Lucid H100 NVL issuer had 265.439 GiB free, below even the deterministic floor for each session. The separate CPU receiver had 456.136 GiB free. At 17:44:59 UTC on December 4 the accessible Slurm nodes advertised eight H100 SXM, two H100 NVL and three RTX PRO 6000 GPUs. The H200 disk capacity and grouped issuance cost remain unknown. A single receipt per adapter part would exceed the 10,000-part release limit. Packing multiple capped frames per part must also respect the harness's 64 GiB limit for each part. [Disk snapshot and sizing bounds](llama31-8b-l1-group-sizing.json) · [Hosted H200 requirements](https://github.com/ai-verification-observatory/inference-proofs/blob/89fc6bc9e7c869f08e277cbd8cb3d6080568010d/rfcs/0006-reference-hardware-and-cost.md)
+
+The registered tile order and externally checked compressed width array reproduce the result with the frozen benchmark checkout. Passing `--group-layout PATH/records/T32/size-preflight.jsonl` also compares all 336 reconstructed tile geometries directly to the complete authenticated T32 preflight.
+
+```sh
+python3 scripts/size-inferenceproofs-8b.py /path/to/inference-proofs \
+  --corpus docs/measurements/llama31-8b-public-512-generation-15.json
+```
+
 The 8B rung uses five requests per session and three counted sessions. The frozen rung lists SASH. An operator-counted Oboro row also requires admission. The harness checks the honest run, model binding, prompt binding, reply binding, weight-free replay and fidelity against its registered reference and controls. The v1.0 steady-release calculation and subsequent releases' separate proving-only and generation-plus-proving costs have distinct accounting. [Adapter contract](https://github.com/ai-verification-observatory/inference-proofs/blob/89fc6bc9e7c869f08e277cbd8cb3d6080568010d/rfcs/0005-adapter-contract.md) · [Accounting and six checks](https://github.com/ai-verification-observatory/inference-proofs/blob/89fc6bc9e7c869f08e277cbd8cb3d6080568010d/rfcs/0018-level-1-ladder.md)
