@@ -459,8 +459,7 @@ def arithmetic(root, oracle, identity, used_jobs, captures):
         "missing arithmetic replicate",
     )
     return {
-        "git_commit": (root / "arithmetic/commit.txt").read_text().strip(),
-        "source_tar_sha256": sha(root / "arithmetic/source.tar"),
+        **build_info(root / "arithmetic", "1a15ecf4abe8cf0a5984fe50d5be9979aab9f257"),
         "trials": trials,
         "scope": "Real projection contraction stages. The reference CPU oracle, quantization setup and BF16 base reconstruction have separate timers. Worker times sum across four concurrent processes. No full INT8 proof or end-to-end precision premium was measured.",
     }, grid_widths

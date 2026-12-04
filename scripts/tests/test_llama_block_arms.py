@@ -65,6 +65,23 @@ class ScoreTests(unittest.TestCase):
         rows[-2]["warm_gpu_seconds_per_position"] = 1.01
         self.assertFalse(arms.summarize(rows)[1]["time_gate_passed"])
 
+    def test_scalar_wire_recovers_pair_claims_with_nonuniform_activation_grids(self):
+        # Three weight digits and activation widths one and five give 10 joint
+        # diagonals per row, compared with 18 scalar digit-pair claims.
+        geometry = {
+            (2, s, o): (3, 3, 30)
+            for s, offsets in enumerate(arms.TILES)
+            for o in offsets
+        }
+        measured = {"positions": 2, "frame_count": 20, "receipt_bytes": 10000}
+        result = arms.scalar_wire_sections(measured, geometry)
+        self.assertEqual(result["served"], 2 * 2 * 3 * 10)
+        self.assertEqual(result["digit_pairs"], 4 * 18 * 3 * 10)
+        self.assertEqual(sum(result.values()), 10000)
+        geometry[2, 0, 0] = (3, 3, 29)
+        with self.assertRaisesRegex(ValueError, "uneven"):
+            arms.scalar_wire_sections(measured, geometry)
+
     def test_missing_duplicated_or_mislabelled_scored_trial_fails(self):
         rows = self.records()
         for bad in (
