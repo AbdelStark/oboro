@@ -352,6 +352,30 @@ fn generation_authenticates_every_embedding_and_charges_the_complete_joint_sched
         }))
     ));
     assert_eq!(unverified.0, 1);
+    let mut token_only = MissingTile(0);
+    assert!(matches!(
+        registry
+            .verify_greedy_reply(
+                &request,
+                &embeddings,
+                &mut token_only,
+                &WireLimits::default()
+            )
+            .err(),
+        Some(OboroError::Verify(VerifyError::InvalidPolicy {
+            reason: "missing test projection receipt"
+        }))
+    ));
+    assert_eq!(token_only.0, 1);
+    assert!(registry
+        .verify_greedy_reply(
+            &request,
+            &embeddings[..7],
+            &mut token_only,
+            &WireLimits::default()
+        )
+        .is_err());
+    assert_eq!(token_only.0, 1);
     // Both rows/paths are individually valid for the registered root. Swapping
     // the two final entries must reject before any opening is consumed.
     embeddings.swap(6, 7);

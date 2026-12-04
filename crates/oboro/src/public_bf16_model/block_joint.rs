@@ -1,7 +1,9 @@
 //! Two-pass verification of the public joint projection cohorts. Every projection is authenticated over
 //! provisional public inputs, which must match the later causal execution.
 use super::*;
-use crate::public_bf16_singleton::{execute_first_block, BlockAudit};
+use crate::public_bf16_singleton::{execute_first_block, BlockAudit, CausalSequence};
+
+type AcceptedGeneration = (Vec<SingletonResult>, CausalSequence);
 use oboro_core::transcript::round_error_up;
 use oboro_pcs::udr::require_policy3_security;
 
@@ -196,6 +198,20 @@ impl ModelRegistry {
         .map(|(results, _)| results)
     }
 
+    /// Verify the public token-only statement. The caller constructs the request from
+    /// its own ordered prompt and claimed reply. Every full vocabulary head is
+    /// computed from authenticated projections, then its actual argmax drives feedback.
+    pub fn verify_greedy_reply(
+        &self,
+        request: &GenerationRequest,
+        embeddings: &[(Vec<u16>, MerkleAuthPath512)],
+        source: &mut impl JointBlockFiles,
+        limits: &WireLimits,
+    ) -> Result<Vec<SingletonResult>, OboroError> {
+        self.replay_generation(request, embeddings, source, limits, None)
+            .map(|(results, _)| results)
+    }
+
     pub(super) fn generation_graph(
         &self,
         request: &GenerationRequest,
@@ -204,24 +220,37 @@ impl ModelRegistry {
         embeddings: &[(Vec<u16>, MerkleAuthPath512)],
         source: &mut impl JointBlockFiles,
         limits: &WireLimits,
-    ) -> Result<
-        (
-            Vec<SingletonResult>,
-            crate::public_bf16_singleton::CausalSequence,
-        ),
-        OboroError,
-    > {
+    ) -> Result<AcceptedGeneration, OboroError> {
+        self.replay_generation(
+            request,
+            embeddings,
+            source,
+            limits,
+            Some((expected_winners, expected_logits_sha512)),
+        )
+    }
+
+    fn replay_generation(
+        &self,
+        request: &GenerationRequest,
+        embeddings: &[(Vec<u16>, MerkleAuthPath512)],
+        source: &mut impl JointBlockFiles,
+        limits: &WireLimits,
+        serving_pins: Option<(&[u32], &[[u8; 64]])>,
+    ) -> Result<AcceptedGeneration, OboroError> {
         let tokens = request.inputs();
         let positions = tokens.len();
         if positions > usize::from(limits.max_batch_size)
             || embeddings.len() != positions
-            || expected_logits_sha512.len() != positions
+            || serving_pins.is_some_and(|(_, logits)| logits.len() != positions)
         {
             return Err(invalid(
                 "incomplete generation authorization or embedding set",
             ));
         }
-        request.check_expected_winners(expected_winners)?;
+        if let Some((winners, _)) = serving_pins {
+            request.check_expected_winners(winners)?;
+        }
         self.generation_interactive_bits(positions)?;
         let shape = model_shape()?;
         for (&token, (embedding, path)) in tokens.iter().zip(embeddings) {
@@ -234,7 +263,7 @@ impl ModelRegistry {
             source,
             limits,
         )?;
-        let mut graph = crate::public_bf16_singleton::CausalSequence::new(&shape, EPSILON_BITS)?;
+        let mut graph = CausalSequence::new(&shape, EPSILON_BITS)?;
         let mut results = Vec::with_capacity(positions);
         for (p, projections) in rows.into_iter().enumerate() {
             let mut replay = PositionReplay {
@@ -246,7 +275,12 @@ impl ModelRegistry {
             if replay.projections.len() != 0 {
                 return Err(invalid("unconsumed generation projection"));
             }
-            request.check_result(p, &result, expected_winners[p], expected_logits_sha512[p])?;
+            match serving_pins {
+                Some((winners, logits)) => {
+                    request.check_result(p, &result, winners[p], logits[p])?
+                }
+                None => request.check_feedback(p, result.token_id)?,
+            }
             results.push(result);
         }
         Ok((results, graph))
