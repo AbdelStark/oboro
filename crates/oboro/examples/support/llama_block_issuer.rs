@@ -1,11 +1,10 @@
-//! Scalar reference for one registered block. Every position gets a fresh
-//! source reconstruction and a separate OBPR. Share only the warm raw weights.
+//! Scalar receipts for one block, with per-position or shared authenticated weight sources.
 use super::*;
 use oboro::public_bf16_model::{BlockInputs, MAX_BLOCK_INPUT_BYTES};
 use singleton_issuer::{CapturedPosition, IssuanceCounts, RegisteredSlot};
 use std::time::{Duration, Instant};
 
-pub(super) fn run(args: &[String]) -> Result<()> {
+pub(super) fn run(args: &[String], reuse_source: bool) -> Result<()> {
     let [run, private, captures, registry_pin, input_pin, p0, p1, s0, s1, shards @ ..] = args
     else {
         return Err("expected RUN REGISTRATION CAPTURES REGISTRY_PIN INPUT_PIN POS_FIRST POS_END SLOT_FIRST SLOT_END SHARDS...".into());
@@ -46,33 +45,39 @@ pub(super) fn run(args: &[String]) -> Result<()> {
             weights: &weights,
             logical_sha512,
         };
-        for position in positions.clone() {
+        let order: Vec<_> = positions.clone().collect();
+        let group_size = if reuse_source { order.len() } else { 1 };
+        for group in order.chunks(group_size) {
             let t = Instant::now();
-            let (input, outputs) = load_capture(
-                &Path::new(captures).join(position.to_string()),
-                slot,
-                rows,
-                k,
-            )?;
+            let captures = group
+                .iter()
+                .map(|pos| load_capture(&Path::new(captures).join(pos.to_string()), slot, rows, k))
+                .collect::<Result<Vec<_>>>()?;
             capture_read += t.elapsed();
-            let receipt_directory = public.join(position.to_string()).join("receipts");
-            fs::create_dir_all(&receipt_directory)?;
-            // A one-element slice is intentional. This is the independent scalar arm.
-            source.prove(
-                &gpu,
-                &run.join(".receipt-staging"),
-                &[CapturedPosition {
-                    input: &input,
-                    outputs: &outputs,
-                    receipt_directory,
-                    context: request.context(&registry, position, slot as u32, 0)?,
-                }],
-                &mut counts,
-            )?;
+            let positions = group
+                .iter()
+                .zip(&captures)
+                .map(|(&position, (input, outputs))| {
+                    let receipt_directory = public.join(position.to_string()).join("receipts");
+                    fs::create_dir_all(&receipt_directory)?;
+                    Ok(CapturedPosition {
+                        input,
+                        outputs,
+                        receipt_directory,
+                        context: request.context(&registry, position, slot as u32, 0)?,
+                    })
+                })
+                .collect::<Result<Vec<_>>>()?;
+            source.prove(&gpu, &run.join(".receipt-staging"), &positions, &mut counts)?;
         }
     }
+    let kind = if reuse_source {
+        "llama31_public_source_reuse_block_issuance"
+    } else {
+        "llama31_public_scalar_block_issuance"
+    };
     println!(
-        r#"{{"schema_version":1,"kind":"llama31_public_scalar_block_issuance","positions":{n},"position_range":[{},{}],"slot_range":[{},{}],"base_source_builds":{},"receipts_generated":{},"receipts_published":{},"receipts_reused":{},"worker_us":{},"weight_read_us":{},"capture_read_us":{},"base_reconstruction_us":{},"contractions_us":{},"openings_us":{},"encoding_us":{},"publication_us":{}}}"#,
+        r#"{{"schema_version":1,"kind":"{kind}","positions":{n},"position_range":[{},{}],"slot_range":[{},{}],"base_source_builds":{},"receipts_generated":{},"receipts_published":{},"receipts_reused":{},"worker_us":{},"weight_read_us":{},"capture_read_us":{},"base_reconstruction_us":{},"contractions_us":{},"openings_us":{},"encoding_us":{},"publication_us":{}}}"#,
         positions.start,
         positions.end,
         slots.start,

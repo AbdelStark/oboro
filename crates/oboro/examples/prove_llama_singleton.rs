@@ -1,4 +1,6 @@
 //! Register, capture and prove the pinned public singleton in independently retryable ranges.
+#[path = "support/block_arithmetic.rs"]
+mod arithmetic;
 #[path = "support/llama_block_issuer.rs"]
 mod block;
 #[path = "support/llama_generation_issuer.rs"]
@@ -285,8 +287,11 @@ fn main() -> Result<()> {
         if stage == "block-joint" || stage == "generation" {
             return joint::run(rest, stage == "generation");
         }
-        if stage == "block" {
-            return block::run(rest);
+        if stage == "block-arithmetic" {
+            return arithmetic::run(rest);
+        }
+        if stage == "block" || stage == "block-reuse" {
+            return block::run(rest, stage == "block-reuse");
         }
         if stage == "pair" {
             return pair::run(rest);

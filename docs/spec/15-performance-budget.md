@@ -127,6 +127,8 @@ One H100 NVL issued independent scalar receipts for a nested public prefix of th
 | 8 | 204.633 | 206 | 678,864,881 | 47.64 |
 | 32 | 776.044 | 778 | 2,711,649,985 | 190.02 |
 
+On the same block and device, the matched T32 warm issuance medians were 776.044 s with independent scalar receipts, 193.389 s with shared sources, and 43.942 s with one joint opening per tile. Joint median CPU replay took 10.87 s and the complete median package was 137,305,931 bytes. All three repetitions per arm and size matched the independent reference. The 17.66× T32 block speedup met the 10× hurdle for measuring a short full-model continuation. [Measured arms and arithmetic attribution](../measurements/llama31-8b-public-block-scaling.md)
+
 ## 5. GPU prover throughput and kernel rooflines
 
 All figures below are `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }` until promoted via [§6](#6-profiling-harness-contract-and-derivedroofline-to-measuredhardware-promotion-gate):
