@@ -222,11 +222,18 @@ def run(args):
     pin = read_json(fixture_path)
     check_tokenizer(pin, args.tokenizer or args.model / "tokenizer.json")
     reference = read_json(ROOT / "docs/measurements/llama31-8b-public-pair-proof.json")
-    assert (
-        file_hash(args.pair_oracle)
-        == reference["independent_numerical_replay"]["oracle_report_sha256"]
-    )
-    pair = read_json(args.pair_oracle)
+    if args.pair_oracle:
+        previous_digest = file_hash(args.pair_oracle)
+        assert (
+            previous_digest
+            == reference["independent_numerical_replay"]["oracle_report_sha256"]
+        )
+        previous = read_json(args.pair_oracle)["positions"]
+    else:
+        previous_digest = None
+        previous = [
+            read_json(ROOT / "docs/measurements/llama31-8b-public-singleton.json")
+        ]
     checkpoint = read_json(
         ROOT / "docs/measurements/llama31-8b-public-singleton-proof.json"
     )["checkpoint"]
@@ -324,16 +331,19 @@ def run(args):
                 label: digest(row) for label, row in {**before, **after}.items()
             },
         )
-        if p < 2:
-            old = pair["positions"][p]
-            previous = old["blocks"][0]
+        if p < len(previous):
+            old = previous[p]
+            old_block = old["blocks"][0]
             assert (
-                record["trace_sha512"] == previous["trace_sha512"]
-                and record["residual_sha512"] == previous["state_sha512"]
+                record["trace_sha512"] == old_block["trace_sha512"]
+                and record["residual_sha512"] == old_block["state_sha512"]
             )
             for i, projection_result in enumerate(record["projections"]):
                 assert all(
-                    old["projections"][i][key] == projection_result[key]
+                    old["projections"][i][
+                        "tensor" if key == "source" and not args.pair_oracle else key
+                    ]
+                    == projection_result[key]
                     for key in (
                         "source",
                         "input_sha512",
@@ -351,7 +361,10 @@ def run(args):
         "registry_sha512": reference["registration"]["new_registry_sha512"],
         "tokenizer_sha256": pin["tokenizer"]["sha256"],
         "fixture_sha256": file_hash(fixture_path),
-        "independent_pair_sha256": file_hash(args.pair_oracle),
+        "independent_pair_sha256": previous_digest,
+        "historical_comparison": "both original pair positions"
+        if args.pair_oracle
+        else "checked-in position-zero singleton only; pair comparison skipped",
         "numpy": np.__version__,
         "python": sys.version,
         "rope_positions_0_to_31_sha512": digest(coeff.transpose(0, 2, 1)),
@@ -366,7 +379,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--pair-oracle", type=Path, required=True)
+    parser.add_argument("--pair-oracle", type=Path)
     parser.add_argument("--captures", action="store_true")
     parser.add_argument(
         "--tokenizer",
