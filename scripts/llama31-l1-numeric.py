@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 import numpy as np
-from llama31_l1_capture import Capture, SLOTS, STRIDE, VOCAB, check_feedback, winner
+from llama31_l1_capture import SLOTS, STRIDE, VOCAB, Capture, check_feedback, winner
 
 HERE = Path(__file__).resolve().parent
 ROPE_SHA512 = "ad04882c2ea633c0aae7edc9d8109acf10b47226d36ce14abaed8f50a0237c216549ce2b7073f716808e7d644a09b28710cacf637963aeffda3368df1255d229"

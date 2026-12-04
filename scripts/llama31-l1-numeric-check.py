@@ -215,8 +215,8 @@ def main():
                 x = np.frombuffer(block[start:mid], dtype="<u2")
                 y = np.frombuffer(block[mid : OFFSETS[slot + 1]], dtype="<u2")
                 require(
-                    not np.any(((x & 0x7F80) == 0x7F80))
-                    and not np.any(((y & 0x7F80) == 0x7F80)),
+                    not np.any((x & 0x7F80) == 0x7F80)
+                    and not np.any((y & 0x7F80) == 0x7F80),
                     "nonfinite capture",
                 )
                 width = 1 + max(0, int(high[x].max()) - int(low[x].min())) // 7

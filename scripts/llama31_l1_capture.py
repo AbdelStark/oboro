@@ -1,7 +1,6 @@
 """Fixed-layout capture for the public 8B graph. Inputs and outputs are raw BF16 LE."""
 
 import hashlib
-from pathlib import Path
 
 import numpy as np
 
