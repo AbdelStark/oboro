@@ -1,4 +1,4 @@
-//! Offline registration of a public BF16 embedding table for a selected token.
+//! Streaming registration and authenticated openings of public BF16 embedding tables.
 use super::{Llama31Bf16Checkpoint, ShardError};
 use crate::ProverError;
 use oboro_core::secret::EntropySource;
@@ -6,6 +6,9 @@ use oboro_core::{Sha512, WireLimits, M31};
 use oboro_cuda::{CpuReferenceGpuBackend, GpuKernelBackend};
 use oboro_ir::llama3_1_8b;
 use oboro_pcs::{MerkleAuthPath512, SaltedMerkleTree512};
+
+mod index;
+pub use index::{Llama31EmbeddingIndex, LLAMA31_EMBEDDING_INDEX_BYTES};
 
 /// The registrar authenticates the raw checkpoint digest before authorizing
 /// this salted root. The verifier obtains its expected root independently.
@@ -124,6 +127,59 @@ impl super::maverick::MaverickBf16Catalog {
     }
 }
 
+/// Registration chooses which off-chain data to retain. Both modes commit the
+/// same stream and share every CPU/device hash and finite-word check.
+trait EmbeddingRetention {
+    fn rows(&mut self, start: usize, bytes: &[u8], salts: &[[u8; 64]]);
+    fn level(&mut self, hashes: &[[u8; 64]]);
+}
+
+impl<const N: usize> EmbeddingRetention for [PublicEmbeddingRow; N] {
+    fn rows(&mut self, start: usize, bytes: &[u8], salts: &[[u8; 64]]) {
+        let row_bytes = bytes.len() / salts.len();
+        for opening in self {
+            let token = opening.path.leaf_index;
+            if (start..start + salts.len()).contains(&token) {
+                let row = token - start;
+                opening.path.salt = salts[row];
+                opening.words.extend(
+                    bytes[row * row_bytes..(row + 1) * row_bytes]
+                        .chunks_exact(2)
+                        .map(|p| u16::from_le_bytes([p[0], p[1]])),
+                );
+            }
+        }
+    }
+
+    fn level(&mut self, hashes: &[[u8; 64]]) {
+        if hashes.len() > 1 {
+            for opening in self {
+                let index = opening.path.leaf_index >> opening.path.siblings.len();
+                opening.path.siblings.push(hashes[index ^ 1]);
+            }
+        }
+    }
+}
+
+impl PublicEmbeddingRow {
+    fn verify(&self, source_id: u32, width: usize, depth: u32) -> Result<(), ProverError> {
+        let column: Vec<_> = self
+            .words
+            .iter()
+            .map(|&word| M31::new(u32::from(word)))
+            .collect();
+        SaltedMerkleTree512::verify_opening(
+            &self.root,
+            source_id,
+            width as u32,
+            depth,
+            &column,
+            &self.path,
+        )?;
+        Ok(())
+    }
+}
+
 fn register_rows<const N: usize>(
     source_id: u32,
     width: usize,
@@ -133,9 +189,46 @@ fn register_rows<const N: usize>(
     entropy: &mut impl EntropySource,
     stream: impl FnOnce(&mut dyn FnMut(&[u8]) -> Result<(), ProverError>) -> Result<(), ProverError>,
 ) -> Result<[PublicEmbeddingRow; N], ProverError> {
-    if tokens.iter().any(|&t| t >= vocabulary)
-        || !(1..=WireLimits::default().max_active_rows as usize).contains(&width)
-    {
+    if tokens.iter().any(|&t| t >= vocabulary) {
+        return Err(invalid("invalid public embedding shape or token"));
+    }
+    let mut openings = tokens.map(|leaf_index| PublicEmbeddingRow {
+        raw_sha512: [0; 64],
+        root: [0; 64],
+        words: Vec::new(),
+        path: MerkleAuthPath512 {
+            leaf_index,
+            salt: [0; 64],
+            siblings: Vec::new(),
+        },
+    });
+    let (raw, root) = commit_table(
+        source_id,
+        width,
+        vocabulary,
+        backend,
+        entropy,
+        &mut openings,
+        stream,
+    )?;
+    for opening in &mut openings {
+        opening.root = root;
+        opening.raw_sha512 = raw;
+        opening.verify(source_id, width, vocabulary.next_power_of_two().ilog2())?;
+    }
+    Ok(openings)
+}
+
+fn commit_table(
+    source_id: u32,
+    width: usize,
+    vocabulary: usize,
+    backend: &dyn GpuKernelBackend,
+    entropy: &mut impl EntropySource,
+    retained: &mut impl EmbeddingRetention,
+    stream: impl FnOnce(&mut dyn FnMut(&[u8]) -> Result<(), ProverError>) -> Result<(), ProverError>,
+) -> Result<([u8; 64], [u8; 64]), ProverError> {
+    if vocabulary == 0 || !(1..=WireLimits::default().max_active_rows as usize).contains(&width) {
         return Err(invalid("invalid public embedding shape or token"));
     }
     let leaves = vocabulary
@@ -149,16 +242,6 @@ fn register_rows<const N: usize>(
     hashes
         .try_reserve_exact(leaves)
         .map_err(|_| ShardError::MemoryLimit)?;
-    let mut openings = tokens.map(|leaf_index| PublicEmbeddingRow {
-        raw_sha512: [0; 64],
-        root: [0; 64],
-        words: Vec::with_capacity(width),
-        path: MerkleAuthPath512 {
-            leaf_index,
-            salt: [0; 64],
-            siblings: Vec::with_capacity(leaves.ilog2() as usize),
-        },
-    });
     let mut sha = Sha512::new();
     // Llama 3.1 uses 4 MiB of row bytes and 8 MiB of field cells per full block.
     let block_rows = leaves.min(512);
@@ -179,20 +262,9 @@ fn register_rows<const N: usize>(
             }
             cells.push(M31::new(u32::from(raw)));
         }
-        let mut salts = vec![[0; 64]; count];
+        let mut salts = crate::zeroize::SecretVec::salts(vec![[0; 64]; count]);
         entropy.fill_bytes(salts.as_flattened_mut())?;
-        for opening in &mut openings {
-            let token = opening.path.leaf_index;
-            if (start..start + count).contains(&token) {
-                let row = token - start;
-                opening.path.salt = salts[row];
-                opening.words.extend(
-                    bytes[row * row_bytes..(row + 1) * row_bytes]
-                        .chunks_exact(2)
-                        .map(|pair| u16::from_le_bytes([pair[0], pair[1]])),
-                );
-            }
-        }
+        retained.rows(start, bytes, &salts);
         let mut device = vec![[0; 64]; count];
         let mut reference = vec![[0; 64]; count];
         for (hasher, out) in [
@@ -248,13 +320,8 @@ fn register_rows<const N: usize>(
         }
     }
     drop(block);
-    let depth = leaves.ilog2();
     while hashes.len() > 1 {
-        for opening in &mut openings {
-            let level = opening.path.siblings.len();
-            let index = opening.path.leaf_index >> level;
-            opening.path.siblings.push(hashes[index ^ 1]);
-        }
+        retained.level(&hashes);
         let mut parents = vec![[0; 64]; hashes.len() / 2];
         backend.sha512_merkle_layer(&hashes, &mut parents)?;
         let mut reference = vec![[0; 64]; parents.len()];
@@ -264,25 +331,8 @@ fn register_rows<const N: usize>(
         }
         hashes = parents;
     }
-    let raw = sha.finalize();
-    for opening in &mut openings {
-        opening.root = hashes[0];
-        opening.raw_sha512 = raw;
-        let column: Vec<_> = opening
-            .words
-            .iter()
-            .map(|&word| M31::new(u32::from(word)))
-            .collect();
-        SaltedMerkleTree512::verify_opening(
-            &opening.root,
-            source_id,
-            width as u32,
-            depth,
-            &column,
-            &opening.path,
-        )?;
-    }
-    Ok(openings)
+    retained.level(&hashes);
+    Ok((sha.finalize(), hashes[0]))
 }
 
 #[cfg(test)]
