@@ -35,3 +35,23 @@ class VerifyJob(unittest.TestCase):
             (root / "link").symlink_to(root / "original")
             with self.assertRaises(ValueError):
                 adapter.public_file(root / "link", 16)
+
+    def test_explicit_native_rejections_and_unknown_failures(self):
+        for code in ("OBR-PCS-005", "OBR-WIRE-010", "OBR-VRFY-001", "OBR-IR-010"):
+            error = f'Error: OboroError("{code}")'
+            self.assertEqual(adapter.failed_verdict(1, error), "reject")
+            self.assertEqual(adapter.failed_verdict(2, error), "no_verdict")
+        for code in ("OBR-PRVR-005", "OBR-WIRE-999", "OBR-VRFY-013"):
+            self.assertEqual(adapter.failed_verdict(1, f'Error: OboroError("{code}")'), "no_verdict")
+
+    def test_directory_cap_accepts_exact_count_and_stops_before_surplus(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("one", "two"):
+                (root / name).touch()
+            self.assertEqual(set(adapter.bounded_names(root, 2)), {"one", "two"})
+            (root / "three").touch()
+            entries = adapter.bounded_names(root, 2)
+            self.assertNotEqual(next(entries), next(entries))
+            with self.assertRaisesRegex(ValueError, "surplus entries"):
+                next(entries)

@@ -14,6 +14,33 @@ import tempfile
 import time
 
 
+# Stable diagnostics in oboro-core::error, oboro-pcs::{wire::error,merkle_q44},
+# and oboro-ir::native_fp. The mapped verifier codes denote failed proof identities,
+# mismatched public inputs, invalid wire geometry or failed arithmetic checks.
+PROOF_REJECTION_CODES = {
+    *(f"OBR-WIRE-{n:03}" for n in range(1, 16)),
+    *(f"OBR-VRFY-{n:03}" for n in range(1, 10)),
+    "OBR-VRFY-011",
+    "OBR-PCS-005", "OBR-PCS-008", "OBR-IR-010", "OBR-IR-026",
+}
+PROOF_REJECTIONS = {f'Error: OboroError("{code}")' for code in PROOF_REJECTION_CODES}
+
+
+def failed_verdict(exit_code, last_line):
+    if exit_code == 1 and last_line in PROOF_REJECTIONS:
+        return "reject"
+    return "no_verdict"
+
+
+def bounded_names(directory, maximum):
+    """Stop as soon as the first surplus entry is observed."""
+    with os.scandir(directory) as entries:
+        for index, entry in enumerate(entries):
+            if index >= maximum:
+                raise ValueError(f"surplus entries in {directory.name}")
+            yield entry.name
+
+
 def public_file(path, cap):
     info = path.lstat()
     if not stat.S_ISREG(info.st_mode) or info.st_size > cap:
@@ -46,12 +73,13 @@ def pack(public, destination):
     roots = [public / n for n in ("embeddings", "activations", "receipts")]
     if any(not stat.S_ISDIR(p.lstat().st_mode) for p in roots):
         raise ValueError("invalid source directories")
-    positions = len(list(roots[0].iterdir()))
+    positions = sum(1 for _ in bounded_names(roots[0], 32))
     if positions not in (8, 32):
         raise ValueError("unsupported source shape")
     if any(not stat.S_ISDIR((roots[0] / str(i)).lstat().st_mode) for i in range(positions)):
         raise ValueError("invalid embedding directories")
-    names = [p.name for root in roots[1:] for p in root.iterdir()]
+    names = list(bounded_names(roots[1], 225))
+    names.extend(bounded_names(roots[2], 336))
     names.extend(f"emb-{i}.bin" for i in range(positions))
     if len(set(names)) != 336 + 225 + positions or len(names) != len(set(names)):
         raise ValueError("wrong number of source files")
@@ -95,11 +123,10 @@ def verify(io, job, binary):
         shutil.copyfile(registry, public / "registry.bin")
         (public / "request.bin").write_bytes(request)
         count = 0
-        for part in proof.iterdir():
-            path, cap = part_path(part.name, n)
+        for name in bounded_names(proof, 336 + 225 + n):
+            part = proof / name
+            path, cap = part_path(name, n)
             public_file(part, cap)
-            if count >= 336 + 225 + n:
-                raise ValueError("surplus proof parts")
             count += 1
             destination = public / path
             destination.parent.mkdir(exist_ok=True, parents=True)
@@ -115,7 +142,6 @@ def verify(io, job, binary):
                                   "started_mono_ns": start, "exit_code": proc.returncode}) + "\n")
     lines = (proc.stdout if proc.returncode == 0 else proc.stderr).strip().splitlines()
     last = lines[-1] if lines else ""
-    verdict = "no_verdict"
     if proc.returncode == 0:
         accepted = json.loads(last)
         if (accepted.get("kind"), accepted.get("verified"), accepted.get("registry_sha512"),
@@ -123,10 +149,8 @@ def verify(io, job, binary):
                 "verified_public_llama31_greedy_reply", True, pin, request_pin, reply, 336):
             raise ValueError("unexpected native verifier success record")
         verdict = "accept"
-    elif proc.returncode == 1 and last in (
-        'Error: OboroError("OBR-VRFY-011")', 'Error: OboroError("OBR-WIRE-009")',
-    ):
-        verdict = "reject"
+    else:
+        verdict = failed_verdict(proc.returncode, last)
     return {"schema": "adapter-out/1", "contract": "adapter/1", "subcommand": "verify",
             "verdict": verdict, "raw_exit_code": proc.returncode, "raw_last_line": last[:4096],
             "seconds": seconds, "phases": [], "warnings": []}
