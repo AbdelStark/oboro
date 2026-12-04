@@ -297,6 +297,22 @@ def main():
         },
         "requests": records,
     }
+    deposited = read(base / "fidelity.json")
+    if deposited["prompts_digest"] != f"sha256:{PROMPT_ORDER}" or deposited["n"] != len(
+        prompts
+    ):
+        raise ValueError("unrecognized published FI-1 experiment")
+    for record in deposited["controls"]:
+        result = data["published_controls_against_fi1"][
+            "replies/" + record["id"] + ".jsonl"
+        ]
+        if (
+            result["matched_prefixes"] != record["scores"]
+            or result["mean_matched_prefix"] != record["mean_prefix"]
+        ):
+            raise ValueError(
+                "recomputed upstream control score differs from the original fidelity record"
+            )
     if published_report is not None:
         for key in (
             "ordered_prompts_sha256",
