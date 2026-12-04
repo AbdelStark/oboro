@@ -37,7 +37,7 @@ Report mapping, packing, kernel, reconstruction, rounding and CPU checking under
 
 ## Score the archived runs
 
-Use Python 3.11 or later. Supply the evidence directories containing the source archives, Slurm accounting, per-trial issuer records and transferred CPU verdicts. Obtain the SHA-256 of `arithmetic/reference/tiles.json` from the independent CPU allocation. The score checks all three repetitions of each arm and size, warm-ups, every arithmetic output and the publication manifests before emitting the comparison.
+Use Python 3.11 or later. Supply the evidence directories containing the source archives, Slurm accounting, per-trial issuer records and transferred CPU verdicts. Obtain the SHA-256 of `arithmetic/reference/tiles.json` from the independent CPU allocation. For the recorded sweep, job 8843 produced `8f6ef09d778f722f1eb46bc960b21a43877951b888d6376ff16b7199440a5a1e` across 30 tile and position-count combinations. The score checks all three repetitions of each arm and size, warm-ups, every arithmetic output and the publication manifests before emitting the comparison.
 
 ```sh
 python3 scripts/compare-llama-block-arms.py SCALAR_EVIDENCE MATCHED_EVIDENCE \
