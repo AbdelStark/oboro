@@ -82,6 +82,9 @@ def main():
     parser.add_argument(
         "--compare", nargs=2, type=Path, metavar=("REPLY", "COMPARISON")
     )
+    parser.add_argument(
+        "--all-output", type=Path, help="write the 15 published FI-1 input rows"
+    )
     a = parser.parse_args()
     root = a.harness.resolve()
     commit = subprocess.check_output(
@@ -110,9 +113,21 @@ def main():
             or SET != prompt_set_digest(path)
         ):
             raise ValueError("upstream slot 1 prompt provenance mismatch")
-    if a.compare:
+    if a.compare or a.all_output:
         all_prompts = materialise_prompts(root, workload, a.model, beacon, count=15)
-        compare(root, prompts[0], all_prompts, *a.compare)
+        if a.all_output:
+            if a.all_output.exists():
+                raise ValueError("select a new full-set output file")
+            actual = write_jsonl(a.all_output, all_prompts)
+            expected = json.loads(
+                (
+                    root / "results/v1.0/fidelity/llama-3.1-8b/fidelity-run.json"
+                ).read_bytes()
+            )["prompts_digest"]
+            if actual != expected or all_prompts[:5] != prompts:
+                raise ValueError("incorrect full prompt set or order")
+        if a.compare:
+            compare(root, prompts[0], all_prompts, *a.compare)
     with a.output.open("x") as out:
         print(json.dumps(prompts[0], separators=(",", ":")), file=out)
     print(

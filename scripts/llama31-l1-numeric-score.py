@@ -2,6 +2,7 @@
 """Compare the 15 audited numerical replies with released FI-1 and control rows."""
 
 import argparse
+import gzip
 import hashlib
 import json
 import statistics
@@ -82,13 +83,117 @@ def slot_binding(index, root, prompt):
     return row, reply
 
 
+GRID_FILE = "llama31-8b-public-512-grid-widths.u8.gz"
+REPLY_FILE = "llama31-8b-public-512-replies.jsonl"
+
+
+def hashes(data):
+    return {
+        "bytes": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "sha512": hashlib.sha512(data).hexdigest(),
+    }
+
+
+def compact(root, requests, replies, target):
+    raw = b"".join(
+        (root / f"{i:02}" / "activation-grid-widths.u8").read_bytes()
+        for i in range(len(requests))
+    )
+    if len(raw) != 15 * STEPS * SLOTS:
+        raise ValueError("unexpected concatenated grid extent")
+    with (
+        (target / GRID_FILE).open("xb") as f,
+        gzip.GzipFile(
+            filename="", mode="wb", fileobj=f, compresslevel=9, mtime=0
+        ) as zipped,
+    ):
+        zipped.write(raw)
+    with (target / REPLY_FILE).open("xb") as f:
+        for r in replies:
+            f.write((json.dumps(r, separators=(",", ":")) + "\n").encode())
+    return {
+        "order": "Frozen FI-1 prompt order, then absolute position, then canonical projection slot.",
+        "grid": {
+            "file": GRID_FILE,
+            "shape": [15, STEPS, SLOTS],
+            "gzip": hashes((target / GRID_FILE).read_bytes()),
+            "raw": hashes(raw),
+        },
+        "replies": {
+            "file": REPLY_FILE,
+            "shape": [15, 512],
+            **hashes((target / REPLY_FILE).read_bytes()),
+        },
+    }
+
+
+def published(path, prompts):
+    report = read(path)
+    sources = report["public_inputs"]
+    rows = report["requests"]
+    gz = path.parent / GRID_FILE
+    reply_file = path.parent / REPLY_FILE
+    if (
+        len(rows) != 15
+        or gz.stat().st_size > 4 << 20
+        or reply_file.stat().st_size > 64 << 10
+        or sources["grid"]["shape"] != [15, STEPS, SLOTS]
+        or sources["replies"]["shape"] != [15, 512]
+        or sources["grid"]["file"] != GRID_FILE
+        or sources["replies"]["file"] != REPLY_FILE
+        or sources["grid"]["gzip"] != hashes(gz.read_bytes())
+    ):
+        raise ValueError("unexpected published compact package")
+    with gzip.open(gz, "rb") as f:
+        grid = f.read(15 * STEPS * SLOTS + 1)
+    txt = reply_file.read_bytes()
+    if (
+        len(grid) != 15 * STEPS * SLOTS
+        or not 1 <= min(grid) <= max(grid) <= 38
+        or sources["grid"]["raw"] != hashes(grid)
+        or any(sources["replies"][k] != v for k, v in hashes(txt).items())
+    ):
+        raise ValueError("wrong released numerical bytes")
+    replies = [json.loads(line) for line in txt.splitlines()]
+    for i, (prompt, reply, rec) in enumerate(zip(prompts, replies, rows, strict=True)):
+        segment = grid[i * STEPS * SLOTS : (i + 1) * STEPS * SLOTS]
+        if (
+            len(reply) != 512
+            or rec["index"] != i
+            or (rec["slot"], rec["request_index"]) != (1 + i // 5, i % 5)
+            or rec["prompt_le32_sha512"] != tokens_hash(prompt)
+            or rec["reply_le32_sha512"] != tokens_hash(reply)
+            or rec["widths_sha512"] != hashlib.sha512(segment).hexdigest()
+        ):
+            raise ValueError(f"mismatched published row {i}")
+    return report, rows, replies
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("harness", "ordered_prompts", "requests", "output"):
-        parser.add_argument(name, type=Path)
-    parser.add_argument(
+    modes = parser.add_subparsers(dest="action", required=True)
+    build = modes.add_parser(
+        "build", help="verify the retained per-request numerical and CPU records"
+    )
+    replay = modes.add_parser(
+        "replay",
+        help="recompute scores and check grid pins using the compact published files",
+    )
+    for mode in (build, replay):
+        mode.add_argument("harness", type=Path)
+        mode.add_argument("ordered_prompts", type=Path)
+    build.add_argument("requests", type=Path)
+    build.add_argument("output", type=Path)
+    build.add_argument(
         "--jobs", type=Path, help="optional ordered Slurm job accounting JSON"
     )
+    build.add_argument(
+        "--public-data",
+        type=Path,
+        help="write compact token IDs and grid inputs in this directory",
+    )
+    replay.add_argument("report", type=Path)
     a = parser.parse_args()
     base = a.harness / "results/v1.0/fidelity/llama-3.1-8b"
     rev = subprocess.check_output(
@@ -108,10 +213,15 @@ def main():
         or any(len(p) != 512 for p in prompts)
     ):
         raise ValueError("incorrect frozen workload shape")
-    records, numerical = zip(
-        *(slot_binding(i, a.requests, p) for i, p in enumerate(prompts)), strict=True
-    )
-    if a.jobs:
+    published_report = None
+    if a.action == "replay":
+        published_report, records, numerical = published(a.report, prompts)
+    else:
+        records, numerical = zip(
+            *(slot_binding(i, a.requests, p) for i, p in enumerate(prompts)),
+            strict=True,
+        )
+    if a.action == "build" and a.jobs:
         jobs = read(a.jobs)
         if len(jobs) != len(records) or any(
             row["index"] != i for i, row in enumerate(jobs)
@@ -159,13 +269,20 @@ def main():
     for i, (row, length) in enumerate(
         zip(records, canonical_scores["matched_prefixes"], strict=True)
     ):
-        row["first_difference_zero_based"] = length if length < 512 else None
-        row["numerical_token_at_first_difference"] = (
-            numerical[i][length] if length < 512 else None
-        )
-        row["reference_token_at_first_difference"] = (
-            ref[i][length] if length < 512 else None
-        )
+        comparison = {
+            "first_difference_zero_based": length if length < 512 else None,
+            "numerical_token_at_first_difference": numerical[i][length]
+            if length < 512
+            else None,
+            "reference_token_at_first_difference": ref[i][length]
+            if length < 512
+            else None,
+        }
+        if published_report is not None and any(
+            row[key] != v for key, v in comparison.items()
+        ):
+            raise ValueError(f"published divergent token differs for prompt {i}")
+        row.update(comparison)
     data = {
         "kind": "llama31_8b_frozen_15_numerical_replies",
         "harness_revision": REVISION,
@@ -180,6 +297,27 @@ def main():
         },
         "requests": records,
     }
+    if published_report is not None:
+        for key in (
+            "ordered_prompts_sha256",
+            "published_reply_files_sha256",
+            "numerical_against_fi1",
+            "published_controls_against_fi1",
+        ):
+            if data[key] != published_report[key]:
+                raise ValueError(f"published numerical scoring differs: {key}")
+        print(
+            json.dumps(
+                {
+                    "verified_prompts": len(records),
+                    "verified_grid_bytes": len(records) * STEPS * SLOTS,
+                    "numerical_against_fi1": canonical_scores,
+                }
+            )
+        )
+        return
+    if a.public_data:
+        data["public_inputs"] = compact(a.requests, records, numerical, a.public_data)
     with a.output.open("x") as f:
         print(json.dumps(data, indent=2), file=f)
 
