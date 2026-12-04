@@ -196,6 +196,34 @@
       "receiver": "The CPU receiver build on rtx-cc-1 recorded 486,997,852,160 free bytes (Slurm 8766, slurm-8766.out SHA256 9682f63d2c2055cafc4ab22e09921a1535013d0f004dad7430f21a6eea323911). That snapshot exceeds even the 19 GiB two-copy reservation for admitted T32 requests.",
       "issuer": "The H100 issuer recorded 6,323,560,448 free local bytes before its scored layer-zero T32 trial (records/joint-T32-R1/disk-before.txt SHA256 775116c3e201ea41b2662a777a4ec0a5dd55b946f2553202eb0e97d500cbe601). The admitted full-model T32 payload upper bound is 8,832,320,117 bytes on one receiver copy. A budget using that upper bound requires additional issuer space or incremental hash-verified offload. Recheck both volumes at allocation."
     },
+    "measured_alternate_staging": {
+      "kind": "MeasuredHardware",
+      "utc": "2026-12-04T15:43Z",
+      "slurm_cpu_jobs": [
+        8850,
+        8851,
+        8852,
+        8853
+      ],
+      "issuer": {
+        "node": "h100-nvl-1-0-cc",
+        "path": "/tmp",
+        "available_bytes": 285012516864,
+        "checkpoint_shards_present": 4,
+        "registered_salts_present": 336
+      },
+      "receiver": {
+        "node": "rtx-cc-2",
+        "path": "/tmp",
+        "available_bytes": 489772666880
+      },
+      "other_issuer_node1_available_bytes": 6227345408,
+      "shared_home_quota_bytes": 107374182400,
+      "shared_home_headroom_bytes": 8649229192,
+      "planning_budget_for_two_admitted_T32_copies_bytes": 20401094656,
+      "inspection": "Each node completed a small write and fsync. Capacity is a point-in-time observation. Recheck node-local space in the actual future allocations.",
+      "evidence_sha256": "4691ab13f646fed8f3f83c60aac7fde61b52a526d74b59a4e2ec8aea53142710"
+    },
     "two_pass_live_graph_rows": "Retaining all authenticated inputs and outputs until causal replay uses 2*T*(1249280+1504512) raw BF16 bytes, 44,060,672 at T8 and 176,242,688 at T32, before allocator overhead, PCS scratch or KV. Stream one frame at a time; per-call memory still includes the 16 MiB level-zero Ext16 weight table. These are size components, not peak RSS."
   },
   "receiver_time": {
