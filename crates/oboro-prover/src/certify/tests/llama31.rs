@@ -100,6 +100,27 @@ fn complete_inventory_streams_data_from_the_validated_handle() {
 }
 
 #[test]
+fn embedding_row_seek_uses_the_retained_handle_and_rejects_padding() {
+    let dir = TestDir::new();
+    let entries = inventory();
+    let paths = [
+        sparse_shard(&dir, "embedding", &entries[..1]),
+        sparse_shard(&dir, "remaining", &entries[1..]),
+    ];
+    let mut cp = Llama31Bf16Checkpoint::open(&paths, 4 * BUDGET).unwrap();
+    let held = dir.0.join("held-embedding");
+    fs::rename(&paths[0], &held).unwrap();
+    fs::write(&paths[0], b"replacement").unwrap();
+    assert_eq!(cp.embedding_row_bytes(0).unwrap(), vec![0; 8192]);
+    let mut last = vec![0; 8192];
+    last[8190..].copy_from_slice(&0x3f5au16.to_le_bytes());
+    assert_eq!(cp.embedding_row_bytes(128255).unwrap(), last);
+    assert!(cp.embedding_row_bytes(128256).is_err());
+    File::create(held).unwrap();
+    assert_eq!(cp.embedding_row_bytes(0), Err(ShardError::FileChanged));
+}
+
+#[test]
 fn checks_names_shapes_and_dtype_across_shards() {
     let dir = TestDir::new();
     let entries = inventory();

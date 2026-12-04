@@ -6,7 +6,7 @@ use std::io;
 
 // Fixed independent salt material makes the reference tree's complete path
 // comparable byte-for-byte, even if the registrar changes its batching.
-struct SaltTape<'a>(&'a [u8]);
+pub(super) struct SaltTape<'a>(pub(super) &'a [u8]);
 
 impl EntropySource for SaltTape<'_> {
     fn fill_bytes(&mut self, out: &mut [u8]) -> Result<(), EntropyError> {
@@ -20,7 +20,7 @@ impl EntropySource for SaltTape<'_> {
     }
 }
 
-fn feed_irregular(
+pub(super) fn feed_irregular(
     mut payload: &[u8],
     consume: &mut dyn FnMut(&[u8]) -> Result<(), ProverError>,
 ) -> Result<(), ProverError> {
