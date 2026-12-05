@@ -1,5 +1,7 @@
 import hashlib
 import importlib.util
+import json
+import os
 from pathlib import Path
 import tarfile
 import tempfile
@@ -66,8 +68,88 @@ class VerifyJob(unittest.TestCase):
             changed = reply.copy()
             changed[i] += 1
             self.assertNotEqual(adapter.request_bytes(prompt, reply), adapter.request_bytes(prompt, changed))
-        with self.assertRaises(ValueError):
-            adapter.request_bytes([0] * 512, [0] * 512)
+        self.assertEqual(adapter.request_bytes([7] * 3, [9])[:16], b"OBRQ\x01\0\0\0\x03\0\0\0\x01\0\0\0")
+        self.assertEqual(len(adapter.request_bytes([0] * 512, [0] * 512)), 16 + 4 * 1024)
+        for prompt, reply in (([0] * 513, [0]), ([0], [0] * 513), ([], [0]), ([0], [])):
+            with self.assertRaises(ValueError):
+                adapter.request_bytes(prompt, reply)
+
+    def test_linked_reply_runs_groups_in_order_on_the_printed_state_digests(self):
+        # A stand-in for the native verifier: it accepts a group only on the state
+        # digest it printed for the group before, and predicts token + 1.
+        native = """#!/usr/bin/env python3
+import hashlib, json, os, struct, sys
+from pathlib import Path
+_, mode, public, pin, request_pin, state, state_pin, out = sys.argv
+raw = Path("request.bin").read_bytes()
+assert mode == "reply-group" and hashlib.sha512(raw).hexdigest() == request_pin
+prompt, reply = struct.unpack_from("<2I", raw, 8)
+inputs = prompt + reply - 1
+first = 0 if state == "-" else int(Path(state).stem)
+group, end = first // 32, min(inputs, first + 32)
+names = set(os.listdir("receipts")) | set(os.listdir("activations")) | set(os.listdir("embeddings"))
+ok = len(names) == 336 + 225 + end - first and (state == "-") == (state_pin == "-")
+ok = ok and (state == "-" or hashlib.sha512(Path(state).read_bytes()).hexdigest() == state_pin)
+if not ok or str(group) == os.environ.get("REJECT_GROUP"):
+    sys.exit('Error: OboroError("OBR-VRFY-011")')
+record = dict(kind="verified_public_llama31_reply_group", verified=True, registry_sha512=pin,
+              request_sha512=request_pin, group=group, groups=-(-inputs // 32), position_range=[first, end],
+              prior_state_sha512=state_pin, tiles=336,
+              results=[dict(position=p, winner=p + 1) for p in range(first, end)])
+if end < inputs:
+    data = f"state {end}".encode()
+    Path(out, f"{end}.bin").write_bytes(data)
+    record.update(state_sha512=hashlib.sha512(data).hexdigest())
+else:
+    record.update(reply_complete=True)
+print(json.dumps(record))
+"""
+        prompt, reply = list(range(40)), list(range(40, 70))  # 69 positions: groups of 32, 32 and 5
+        job = {"schema": "adapter-job/1", "contract": "adapter/1", "subcommand": "verify",
+               "proof_dir": "/io/proof", "verifier_files": ["/io/verifier/registry.bin"],
+               "commitment_id": "ab" * 64, "request": prompt, "claimed_output": reply,
+               "shape": {"prompt_tokens": 40, "output_tokens": 30}}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            binary = root / "native"
+            binary.write_text(native)
+            binary.chmod(0o700)
+            for g, n in enumerate((32, 32, 5)):
+                names = ([f"000-{i:06}.obpr" for i in range(336)]
+                         + [f"{i:03}.bf16" for i in range(225)] + [f"emb-{i}.bin" for i in range(n)])
+                for name in names:
+                    file = root / "run" / f"{g:02}" / "public" / adapter.part_path(name, n)[0]
+                    file.parent.mkdir(parents=True, exist_ok=True)
+                    file.write_bytes(name.encode())
+            (root / "run/states").mkdir()  # the issuer's run directory may hold other entries
+
+            def run(case, reject=None, drop=None):
+                io = root / case
+                (io / "verifier").mkdir(parents=True)
+                (io / "verifier/registry.bin").write_bytes(b"registry")
+                adapter.pack(root / "run", io / "proof", linked=True)
+                if drop:
+                    (io / "proof" / drop).unlink()
+                os.environ.pop("REJECT_GROUP", None)
+                if reject is not None:
+                    os.environ["REJECT_GROUP"] = str(reject)
+                out = adapter.verify(io, job, str(binary))
+                commands = [json.loads(line) for line in (io / "commands.jsonl").read_text().splitlines()]
+                self.assertEqual([p.name for p in io.iterdir() if p.name.startswith("oboro-verify-")], [])
+                return out, commands
+
+            out, commands = run("honest")
+            self.assertEqual((out["verdict"], out["raw_exit_code"], len(commands)), ("accept", 0, 3))
+            self.assertEqual([c["argv"][5] for c in commands], ["-", "../states/32.bin", "../states/64.bin"])
+            self.assertEqual(commands[2]["argv"][6], hashlib.sha512(b"state 64").hexdigest())
+            out, commands = run("rejected", reject=1)
+            self.assertEqual((out["verdict"], out["raw_exit_code"], len(commands)), ("reject", 1, 2))
+            job["claimed_output"] = reply[:-1] + [0]  # the stand-in still predicts token + 1
+            with self.assertRaisesRegex(ValueError, "unexpected native verifier success"):
+                run("other-reply")
+            job["claimed_output"] = reply
+            with self.assertRaisesRegex(ValueError, "wrong linked proof parts"):
+                run("missing", drop="group-01.tar")
 
     def test_proof_cannot_supply_trusted_inputs_or_symlink_them(self):
         for name in ("registry.bin", "request.bin", "emb-8.bin", "../registry.bin", "225.bf16"):
