@@ -208,8 +208,8 @@ The constructive controls are a substituted state under the recorded pin, a stat
 
 ```sh
 prove_llama_singleton reply-preflight REGISTRY REGISTRY_SHA512 REQUEST REQUEST_SHA512 CAPTURE EMBEDDINGS
-prove_llama_singleton reply-group RUN REGISTRATION CAPTURE REGISTRY_SHA512 GROUP REQUEST_SHA512 0 225 SHARDS...
+prove_llama_singleton reply-group RUN REGISTRATION CAPTURE REGISTRY_SHA512 GROUP|FIRST:END REQUEST_SHA512 0 225 SHARDS...
 replay_llama_pair reply-group GROUP_PUBLIC REGISTRY_SHA512 REQUEST_SHA512 STATE_IN STATE_SHA512 STATE_OUTDIR
 ```
 
-The preflight replays a numerical capture on the verifier's graph before any proof is issued. It checks no receipt and is not a verification. Each group's public directory has the layout of a single generation cohort: `registry.bin`, `request.bin`, the group's `embeddings`, `activations` and `receipts`. The first group takes `- -` for the state. Every later call takes the state file and digest printed by the previous one.
+The preflight replays a numerical capture on the verifier's graph before any proof is issued. It checks no receipt and is not a verification. Each group's public directory has the layout of a single generation cohort: `registry.bin`, `request.bin`, the group's `embeddings`, `activations` and `receipts`. A single `GROUP` is issued into `RUN/public`. A half-open range `FIRST:END` issues each group into `RUN/GG/public` and rebuilds each tile's registered source once for the whole range, because that source depends only on the weights and salts. The receipts are the same statements either way. The first group takes `- -` for the state. Every later call takes the state file and digest printed by the previous one.
