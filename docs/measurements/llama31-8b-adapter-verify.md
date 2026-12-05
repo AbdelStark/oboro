@@ -17,7 +17,24 @@ With one external file per receipt, a 1,023-position reply in groups of up to 32
 | 2 prompt + 7 reply | 569 | 3,188,071,216 | 3,188,469,760 | 398,544 |
 | 2 prompt + 31 reply | 593 | 4,579,768,784 | 4,580,188,160 | 419,376 |
 
-On an Apple Silicon workstation, two independent packings of each public package yielded the same SHA-256. A standard tar reader compared all 1,162 member payloads to the transferred originals. The native CPU verifier accepted both replies and returned the same registry, token sequence and request digest as the isolated Linux verifier. Changing the first byte of a receipt in either real archive produced a native wire rejection. The decoder uses a 1 MiB copy buffer and stages one additional unpacked copy of the active cohort on disk. A full multi-group proof still needs causal KV, greedy feedback and security accounting across group boundaries. [Raw sizes, SHA-256 digests and diagnostic results](llama31-8b-cohort-transport.json)
+On an Apple Silicon workstation, two independent packings of each public package yielded the same SHA-256. A standard tar reader compared all 1,162 member payloads to the transferred originals. The native CPU verifier accepted both replies and returned the same registry, token sequence and request digest as the isolated Linux verifier. Changing the first byte of a receipt in either real archive produced a native wire rejection. The decoder uses a 1 MiB copy buffer and stages one additional unpacked copy of the active cohort on disk. The linked reply verifier supplies causal KV, greedy feedback and security accounting across group boundaries. [Raw sizes, SHA-256 digests and diagnostic results](llama31-8b-cohort-transport.json)
+
+## A full 512 + 512 reply through the same job
+
+The receiver also takes a reply of up to 512 + 512 tokens as one USTAR part per 32-position group. It derives the `OBRQ` request from the job's tokens, unpacks one group at a time and calls the native verifier once per group, in order. Each call receives the state digest the verifier printed for the group before. The adapter process is therefore the application that owns that digest between groups. [Linked reply and its issuance](llama31-8b-public-linked-reply.md)
+
+Lucid CPU job 9387 ran six jobs on the reply issued for that measurement. The honest job was accepted after 32 native calls that took 10,416.04 s in total under file and network tracing. The adapter process took 10,927 s overall, including unpacking, and peaked at 455,192 KiB RSS. Changing the second prompt token, the first, interior or last reply token, or the commitment ID was rejected at the first native call in 0.05 to 0.61 s. All six jobs, six verdict records and 37 native command records passed the frozen upstream schemas. Confined by Landlock ABI 4, the 32 native processes of the honest job opened 10,752 receipts, 7,200 activation files, 1,023 embedding openings, 62 state files, the request and the registry, and made zero socket calls. [Verdicts, parts and trace counts](llama31-8b-adapter-verify-linked.json)
+
+| The full reply as proof parts | |
+| --- | ---: |
+| Parts | 32 |
+| Inner files | 18,975 |
+| Bytes | 145,697,802,240 |
+| Largest part | 4,574,023,680 B |
+| Framing | 13,366,980 B |
+| Packing on the receiver | 237.9 s |
+
+Thirty-two parts replace 10,752 receipt files and sit inside the 10,000-part and 64 GiB limits. The disk limit is unchanged: five such replies are 728 GB against the hosted profile's 500 GiB. This leg imports a proof issued on an H100. It measures no release and no session, and gives no H200 result.
 
 ## Run a diagnostic job
 
@@ -28,6 +45,6 @@ python3 scripts/inferenceproofs-verify.py pack-short ISSUED_PUBLIC "$IPROOFS_IO/
 python3 scripts/inferenceproofs-verify.py verify /io/job.json /io/out.json
 ```
 
-For a single outer part, use `pack-short-cohort` in place of `pack-short` with the same arguments. Both modes publish to a fresh directory. The flat mode hard-links regular files on the same filesystem. The grouped mode streams the files into `cohort.tar` and also works across filesystems. Verification automatically recognizes either layout. Registry, request and reference-oracle files are excluded from the proof. Verification writes `out.json` and the native command log. A successful output requires the expected native verdict, both independently derived pins, all claimed tokens and all 336 verified tiles. Explicit statement and wire rejections map to `reject`. Other nonzero native exits yield `no_verdict`. Invalid or unsupported adapter jobs exit with an error.
+For a single outer part, use `pack-short-cohort` in place of `pack-short` with the same arguments. For a linked reply, `pack-linked RUN NEW_DIRECTORY` writes `group-GG.tar` from each `RUN/GG/public`, and the job carries the full prompt and reply. Both modes publish to a fresh directory. The flat mode hard-links regular files on the same filesystem. The grouped mode streams the files into `cohort.tar` and also works across filesystems. Verification automatically recognizes either layout. Registry, request and reference-oracle files are excluded from the proof. Verification writes `out.json` and the native command log. A successful output requires the expected native verdict, both independently derived pins, all claimed tokens and all 336 verified tiles. Explicit statement and wire rejections map to `reject`. Other nonzero native exits yield `no_verdict`. Invalid or unsupported adapter jobs exit with an error.
 
-Importing an issued directory does not measure its generation or proof-release time. This leg supplies no release throughput, no operator admission and no 512+512 result. A full benchmark still needs setup, independent commitment, proving with atomic per-request release, a long-context public proof, H200 sessions and the release's six checks. [Full-workload sizing](https://github.com/AbdelStark/oboro/blob/f29f547016511cfdf41a6a8a1fd5fddb499d3cc7/docs/measurements/llama31-8b-inferenceproofs-l1.md) · [Full-run tracker](https://github.com/AbdelStark/oboro/issues/198)
+Importing an issued directory does not measure its generation or proof-release time. This leg supplies no release throughput, no operator admission and no H200 result. A full benchmark still needs setup, independent commitment, proving with atomic per-request release, H200 sessions and the release's six checks on those sessions. [Full-workload sizing](https://github.com/AbdelStark/oboro/blob/f29f547016511cfdf41a6a8a1fd5fddb499d3cc7/docs/measurements/llama31-8b-inferenceproofs-l1.md) · [Full-run tracker](https://github.com/AbdelStark/oboro/issues/198)

@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Verify an imported 7- or 31-token public reply using the InferenceProofs adapter/1 job."""
+"""Verify an imported public reply using the InferenceProofs adapter/1 job.
+
+A BOS + Hello prompt with 7 or 31 reply tokens is one cohort. Any other shape of up to
+512 + 512 tokens is a linked reply with one USTAR part per 32-position group."""
 import hashlib
 import json
 import os
@@ -60,21 +63,25 @@ def part_path(name, positions):
 
 
 def request_bytes(prompt, reply):
-    if len(prompt) != 2 or len(reply) not in (7, 31):
-        raise ValueError("the diagnostic receiver supports 2+7 and 2+31")
+    if len(prompt) == 2 and len(reply) in (7, 31):
+        magic = b"OBGC"
+    elif 1 <= len(prompt) <= 512 and 1 <= len(reply) <= 512:
+        magic = b"OBRQ"  # linked 32-position groups
+    else:
+        raise ValueError("the receiver supports 2+7, 2+31 and linked replies up to 512+512")
     if any(type(x) is not int or not 0 <= x < 128256 for x in [*prompt, *reply]):
         raise ValueError("invalid Llama token ID")
-    return b"OBGC\x01\0\0\0" + struct.pack(
+    return magic + b"\x01\0\0\0" + struct.pack(
         f"<{2 + len(prompt) + len(reply)}I", len(prompt), len(reply), *prompt, *reply,
     )
 
 
-def short_files(public):
+def short_files(public, shapes=(8, 32)):
     roots = [public / n for n in ("embeddings", "activations", "receipts")]
     if any(not stat.S_ISDIR(p.lstat().st_mode) for p in roots):
         raise ValueError("invalid source directories")
     positions = sum(1 for _ in bounded_names(roots[0], 32))
-    if positions not in (8, 32):
+    if positions not in shapes:
         raise ValueError("unsupported source shape")
     if any(not stat.S_ISDIR((roots[0] / str(i)).lstat().st_mode) for i in range(positions)):
         raise ValueError("invalid embedding directories")
@@ -90,17 +97,28 @@ def short_files(public):
         yield name, source
 
 
-def pack(public, destination, grouped=False):
+def write_cohort(public, archive_path, shapes=(8, 32)):
+    with tarfile.open(archive_path, "x:", format=tarfile.USTAR_FORMAT) as archive:
+        for name, source in short_files(public, shapes):
+            with source.open("rb") as f:
+                archive.addfile(cohort_member(name, os.fstat(f.fileno()).st_size), f)
+
+
+def pack(public, destination, grouped=False, linked=False):
     if destination.exists() or destination.is_symlink():
         raise FileExistsError(destination)
     with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
         stage = Path(temp) / "parts"
         stage.mkdir()
-        if grouped:
-            with tarfile.open(stage / "cohort.tar", "x:", format=tarfile.USTAR_FORMAT) as archive:
-                for name, source in short_files(public):
-                    with source.open("rb") as f:
-                        archive.addfile(cohort_member(name, os.fstat(f.fileno()).st_size), f)
+        if linked:
+            # `public` is the issuer's run directory: one GG/public package per group.
+            groups = sorted(n for n in bounded_names(public, 64) if re.fullmatch("[0-9]{2}", n))
+            if not groups or groups != [f"{g:02}" for g in range(len(groups))]:
+                raise ValueError("expected consecutive group directories from 00")
+            for g in groups:
+                write_cohort(public / g / "public", stage / f"group-{g}.tar", range(1, 33))
+        elif grouped:
+            write_cohort(public, stage / "cohort.tar")
         else:
             for name, source in short_files(public):
                 os.link(source, stage / name)
@@ -149,6 +167,52 @@ def unpack_cohort(archive, public, positions):
             raise ValueError("invalid cohort trailer")
 
 
+def run_native(io, public, argv):
+    start = time.monotonic_ns()
+    proc = subprocess.run(argv, cwd=public, capture_output=True, text=True, check=False)
+    seconds = (time.monotonic_ns() - start) * 1e-9
+    with (io / "commands.jsonl").open("a") as log:
+        log.write(json.dumps({"argv": [Path(argv[0]).name, *argv[1:]], "cwd": "/io/" + public.relative_to(io).as_posix(),
+                              "started_mono_ns": start, "exit_code": proc.returncode}) + "\n")
+    lines = (proc.stdout if proc.returncode == 0 else proc.stderr).strip().splitlines()
+    return proc.returncode, lines[-1] if lines else "", seconds
+
+
+def verify_linked(io, work, proof, registry, request, prompt, reply, pin, request_pin, binary):
+    """Verify the groups in order. The state digest for each group is the one the
+    native verifier printed when it accepted the group before."""
+    inputs = len(prompt) + len(reply) - 1
+    groups = -(-inputs // 32)
+    parts = [f"group-{g:02}.tar" for g in range(groups)]
+    if sorted(bounded_names(proof, groups)) != parts:
+        raise ValueError("wrong linked proof parts")
+    (work / "states").mkdir()
+    state, winners, total = ["-", "-"], [], 0.0
+    for g, part in enumerate(parts):
+        end = min(inputs, 32 * g + 32)
+        public = work / f"{g:02}"
+        public.mkdir()
+        shutil.copyfile(registry, public / "registry.bin")
+        (public / "request.bin").write_bytes(request)
+        unpack_cohort(proof / part, public, end - 32 * g)
+        code, last, seconds = run_native(
+            io, public, [binary, "reply-group", ".", pin, request_pin, *state, "../states"])
+        total += seconds
+        shutil.rmtree(public)
+        if code:
+            return code, last, total, False
+        r = json.loads(last)
+        if (r.get("kind"), r.get("verified"), r.get("registry_sha512"), r.get("request_sha512"),
+            r.get("group"), r.get("groups"), r.get("position_range"), r.get("prior_state_sha512"),
+            r.get("tiles")) != ("verified_public_llama31_reply_group", True, pin, request_pin,
+                                g, groups, [32 * g, end], state[1], 336):
+            raise ValueError("unexpected native verifier success record")
+        winners += [x["winner"] for x in r["results"]]
+        if g + 1 < groups:
+            state = [f"../states/{end}.bin", r["state_sha512"]]
+    return 0, last, total, r.get("reply_complete") is True and winners[len(prompt) - 1:] == reply
+
+
 def verify(io, job, binary):
     if (job["schema"], job["contract"], job["subcommand"]) != ("adapter-job/1", "adapter/1", "verify"):
         raise ValueError("expected an adapter/1 verification job")
@@ -163,6 +227,7 @@ def verify(io, job, binary):
     request = request_bytes(job["request"], reply)
     if (job["shape"]["prompt_tokens"], job["shape"]["output_tokens"]) != (len(job["request"]), len(reply)):
         raise ValueError("the harness workload shape differs from its token arrays")
+    linked = request[:4] == b"OBRQ"
     n = len(reply) + 1
     request_pin = hashlib.sha512(request).hexdigest()
     proof = io / "proof"
@@ -173,50 +238,51 @@ def verify(io, job, binary):
     public_file(registry, 2 << 20)
     with tempfile.TemporaryDirectory(dir=io, prefix="oboro-verify-") as directory:
         public = Path(directory)
-        shutil.copyfile(registry, public / "registry.bin")
-        (public / "request.bin").write_bytes(request)
-        names = list(bounded_names(proof, 336 + 225 + n))
-        if names == ["cohort.tar"]:
-            unpack_cohort(proof / names[0], public, n)
+        if linked:
+            code, last, seconds, accepted = verify_linked(
+                io, public, proof, registry, request, job["request"], reply, pin, request_pin, binary)
         else:
-            if len(names) != 336 + 225 + n:
-                raise ValueError("wrong number of proof parts")
-            for name in names:
-                part = proof / name
-                path, cap = part_path(name, n)
-                public_file(part, cap)
-                destination = public / path
-                destination.parent.mkdir(exist_ok=True, parents=True)
-                os.link(part, destination)
-        argv = [binary, "greedy-reply", ".", pin, str(len(reply)), request_pin]
-        start = time.monotonic_ns()
-        proc = subprocess.run(argv, cwd=public, capture_output=True, text=True, check=False)
-        seconds = (time.monotonic_ns() - start) * 1e-9
-        with (io / "commands.jsonl").open("a") as log:
-            log.write(json.dumps({"argv": [Path(binary).name, *argv[1:]], "cwd": "/io/" + public.name,
-                                  "started_mono_ns": start, "exit_code": proc.returncode}) + "\n")
-    lines = (proc.stdout if proc.returncode == 0 else proc.stderr).strip().splitlines()
-    last = lines[-1] if lines else ""
-    if proc.returncode == 0:
-        accepted = json.loads(last)
-        if (accepted.get("kind"), accepted.get("verified"), accepted.get("registry_sha512"),
-            accepted.get("request_sha512"), accepted.get("reply"), accepted.get("tiles")) != (
-                "verified_public_llama31_greedy_reply", True, pin, request_pin, reply, 336):
+            shutil.copyfile(registry, public / "registry.bin")
+            (public / "request.bin").write_bytes(request)
+            names = list(bounded_names(proof, 336 + 225 + n))
+            if names == ["cohort.tar"]:
+                unpack_cohort(proof / names[0], public, n)
+            else:
+                if len(names) != 336 + 225 + n:
+                    raise ValueError("wrong number of proof parts")
+                for name in names:
+                    part = proof / name
+                    path, cap = part_path(name, n)
+                    public_file(part, cap)
+                    destination = public / path
+                    destination.parent.mkdir(exist_ok=True, parents=True)
+                    os.link(part, destination)
+            code, last, seconds = run_native(
+                io, public, [binary, "greedy-reply", ".", pin, str(len(reply)), request_pin])
+            if code == 0:
+                r = json.loads(last)
+                accepted = (r.get("kind"), r.get("verified"), r.get("registry_sha512"),
+                            r.get("request_sha512"), r.get("reply"), r.get("tiles")) == (
+                    "verified_public_llama31_greedy_reply", True, pin, request_pin, reply, 336)
+    if code == 0:
+        if not accepted:
             raise ValueError("unexpected native verifier success record")
         verdict = "accept"
     else:
-        verdict = failed_verdict(proc.returncode, last)
+        verdict = failed_verdict(code, last)
     return {"schema": "adapter-out/1", "contract": "adapter/1", "subcommand": "verify",
-            "verdict": verdict, "raw_exit_code": proc.returncode, "raw_last_line": last[:4096],
+            "verdict": verdict, "raw_exit_code": code, "raw_last_line": last[:4096],
             "seconds": seconds, "phases": [], "warnings": []}
 
 
 def main():
-    if len(sys.argv) == 4 and sys.argv[1] in ("pack-short", "pack-short-cohort"):
-        pack(Path(sys.argv[2]), Path(sys.argv[3]), grouped=sys.argv[1] == "pack-short-cohort")
+    if len(sys.argv) == 4 and sys.argv[1] in ("pack-short", "pack-short-cohort", "pack-linked"):
+        pack(Path(sys.argv[2]), Path(sys.argv[3]), grouped=sys.argv[1] == "pack-short-cohort",
+             linked=sys.argv[1] == "pack-linked")
         return
     if sys.argv[1:] != ["verify", "/io/job.json", "/io/out.json"]:
-        raise SystemExit("expected verify /io/job.json /io/out.json or pack-short[-cohort] PUBLIC NEW_DIRECTORY")
+        raise SystemExit("expected verify /io/job.json /io/out.json, pack-short[-cohort] PUBLIC NEW_DIRECTORY "
+                         "or pack-linked RUN NEW_DIRECTORY")
     io = Path(os.environ.get("IPROOFS_IO", "/io"))
     job = io / "job.json"
     public_file(job, 128 << 10)
