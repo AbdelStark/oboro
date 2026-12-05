@@ -10,27 +10,40 @@ use singleton_files::receipt_name;
 use singleton_issuer::{publish_receipt, IssuanceCounts, RegisteredSlot};
 use std::time::{Duration, Instant};
 
+/// One cohort's rows for a single projection slot, and where its receipts go.
+struct JointCohort<'a> {
+    receipts: &'a Path,
+    context: PublicProjectionContext,
+    activations: Vec<Vec<u16>>,
+    outputs: Vec<Vec<u16>>,
+}
+
 impl RegisteredSlot<'_> {
-    #[allow(clippy::too_many_arguments)]
+    /// Issue every cohort's receipt for each registered tile of this slot. The
+    /// registered source of a tile depends only on the weights and salts, so it
+    /// is reconstructed at most once and opened for every cohort in turn.
     fn prove_joint(
         &self,
         gpu: &dyn GpuKernelBackend,
         staging: &Path,
-        receipts: &Path,
-        ctx: PublicProjectionContext,
-        activations: &[Vec<u16>],
-        outputs: &[Vec<u16>],
+        cohorts: &[JointCohort],
         counts: &mut IssuanceCounts,
     ) -> Result<()> {
         let limits = WireLimits::default();
-        let k = activations
+        let first = cohorts.first().ok_or("missing joint cohort")?;
+        let k = first
+            .activations
             .first()
             .ok_or("missing joint activations")?
             .len();
-        let rows = outputs.first().ok_or("missing joint outputs")?.len();
-        if activations.len() != outputs.len()
-            || rows.checked_mul(k) != Some(self.weights.len())
-            || outputs.iter().any(|r| r.len() != rows)
+        let rows = first.outputs.first().ok_or("missing joint outputs")?.len();
+        if rows.checked_mul(k) != Some(self.weights.len())
+            || cohorts.iter().any(|c| {
+                c.activations.is_empty()
+                    || c.activations.len() != c.outputs.len()
+                    || c.activations.iter().any(|x| x.len() != k)
+                    || c.outputs.iter().any(|r| r.len() != rows)
+            })
         {
             return Err("joint capture has inconsistent dimensions".into());
         }
@@ -39,38 +52,52 @@ impl RegisteredSlot<'_> {
             if anchor.k != k || anchor.raw_sha512 != self.logical_sha512 {
                 return Err("checkpoint weight differs from sealed joint source".into());
             }
-            anchor.joint_receipt_prefix_bytes(activations)?;
             let end = offset
                 .checked_add(anchor.rows)
                 .filter(|n| *n <= rows)
                 .ok_or("joint tile exceeds output extent")?;
-            let context = PublicProjectionContext {
-                output_row_offset: u32::try_from(offset)?,
-                ..ctx
-            };
-            let dest = receipts.join(receipt_name(context.source_slot, context.output_row_offset));
-            let expected: Vec<_> = outputs.iter().map(|r| r[offset..end].to_vec()).collect();
-            let verify_saved = || -> Result<()> {
-                let bytes = read_bounded(&dest, limits.max_obp_bytes)?;
-                if anchor.verify_joint_receipt(&context, activations, &bytes, &limits)? != expected
-                {
-                    return Err("existing joint receipt conflicts with capture".into());
+            let mut source = None;
+            for cohort in cohorts {
+                let activations = &cohort.activations;
+                anchor.joint_receipt_prefix_bytes(activations)?;
+                let context = PublicProjectionContext {
+                    output_row_offset: u32::try_from(offset)?,
+                    ..cohort.context
+                };
+                let dest = cohort
+                    .receipts
+                    .join(receipt_name(context.source_slot, context.output_row_offset));
+                let expected: Vec<_> = cohort
+                    .outputs
+                    .iter()
+                    .map(|r| r[offset..end].to_vec())
+                    .collect();
+                let verify_saved = || -> Result<()> {
+                    let bytes = read_bounded(&dest, limits.max_obp_bytes)?;
+                    if anchor.verify_joint_receipt(&context, activations, &bytes, &limits)?
+                        != expected
+                    {
+                        return Err("existing joint receipt conflicts with capture".into());
+                    }
+                    Ok(())
+                };
+                if dest.try_exists()? {
+                    verify_saved()?;
+                    counts.receipts_reused += 1;
+                    continue;
                 }
-                Ok(())
-            };
-            if dest.try_exists()? {
-                verify_saved()?;
-                counts.receipts_reused += 1;
-            } else {
-                let start = Instant::now();
-                let source = singleton_tiles::reconstruct(
-                    gpu,
-                    anchor,
-                    &self.weights[offset * k..end * k],
-                    &self.directory.join(format!("{offset}.salts")),
-                )?;
-                counts.reconstruct += start.elapsed();
-                counts.base_source_builds += 1;
+                if source.is_none() {
+                    let start = Instant::now();
+                    source = Some(singleton_tiles::reconstruct(
+                        gpu,
+                        anchor,
+                        &self.weights[offset * k..end * k],
+                        &self.directory.join(format!("{offset}.salts")),
+                    )?);
+                    counts.reconstruct += start.elapsed();
+                    counts.base_source_builds += 1;
+                }
+                let source = source.as_ref().expect("reconstructed above");
                 let start = Instant::now();
                 let diagonals = joint_contractions::check_cohort(
                     gpu,
@@ -146,21 +173,33 @@ pub(super) fn run(args: &[String], stage: &str) -> Result<()> {
     let [run, private, captures, registry_pin, rest @ ..] = args else {
         return Err("expected RUN REGISTRATION CAPTURES REGISTRY_PIN and request arguments".into());
     };
-    // `generation` takes the requested reply length here and `reply-group` its group index.
-    let (requested, rest) = if stage == "block-joint" {
+    // `generation` takes the requested reply length here. `reply-group` takes one
+    // group index G with its package in RUN/public, or a half-open range G0:G1
+    // with one package per group in RUN/GG/public.
+    let (count, rest) = if stage == "block-joint" {
         (None, rest)
     } else {
         let (count, rest) = rest.split_first().ok_or("missing reply length or group")?;
-        (Some(count.parse::<usize>()?), rest)
+        (Some(count.as_str()), rest)
     };
     let [input_pin, s0, s1, shards @ ..] = rest else {
         return Err("expected INPUT_PIN SLOT_FIRST SLOT_END SHARDS...".into());
     };
     let run = Path::new(run);
-    let public = run.join("public");
     let staging = run.join(".receipt-staging");
-    let receipts = public.join("receipts");
-    let sidecars = public.join("activations");
+    let groups = match count.filter(|_| stage == "reply-group") {
+        Some(text) => Some(match text.split_once(':') {
+            Some((a, b)) => (a.parse::<usize>()?..b.parse::<usize>()?, true),
+            None => (text.parse::<usize>()?..text.parse::<usize>()? + 1, false),
+        }),
+        None => None,
+    };
+    let public_of = |group: usize| match &groups {
+        Some((_, true)) => run.join(format!("{group:02}")).join("public"),
+        _ => run.join("public"),
+    };
+    let first_group = groups.as_ref().map_or(0, |g| g.0.start);
+    let public = public_of(first_group);
     let registry = ModelRegistry::decode(
         &read_bounded(&public.join("registry.bin"), MAX_REGISTRY_BYTES)?,
         sha512_pin::parse_digest(registry_pin)?,
@@ -168,50 +207,53 @@ pub(super) fn run(args: &[String], stage: &str) -> Result<()> {
     enum Cohort {
         Block(BlockInputs),
         Generation(oboro::public_bf16_model::GenerationRequest),
-        Reply(ReplyRequest, usize),
+        Reply(ReplyRequest),
     }
-    let mut first_position = 0;
-    let (request, n, last_slot, kind) = match requested {
-        Some(group) if stage == "reply-group" => {
+    // Each target is one cohort: its public directory, group, first position and length.
+    let mut targets = vec![(public.clone(), 0, 0, 0)];
+    let (request, last_slot, kind) = match (&groups, count) {
+        (Some((range, _)), _) => {
             let r = ReplyRequest::decode(
                 &read_bounded(&public.join("request.bin"), MAX_REPLY_REQUEST_BYTES)?,
                 sha512_pin::parse_digest(input_pin)?,
             )?;
             registry.reply_interactive_bits(&r)?;
-            registry.reply_group_context(&r, group, 0, 0)?;
-            first_position = group * REPLY_GROUP_POSITIONS;
-            let n = REPLY_GROUP_POSITIONS.min(r.inputs().len() - first_position);
+            if range.is_empty() || range.end > r.groups() {
+                return Err("reply group outside the request".into());
+            }
+            targets = range
+                .clone()
+                .map(|g| {
+                    let first = g * REPLY_GROUP_POSITIONS;
+                    let n = REPLY_GROUP_POSITIONS.min(r.inputs().len() - first);
+                    (public_of(g), g, first, n)
+                })
+                .collect();
             (
-                Cohort::Reply(r, group),
-                n,
+                Cohort::Reply(r),
                 PROJECTION_COUNT,
                 "llama31_public_reply_group_issuance",
             )
         }
-        Some(count) => {
-            let r = super::generation::request(&public.join("request.bin"), count, input_pin)?;
-            let n = r.inputs().len();
-            registry.generation_interactive_bits(n)?;
+        (None, Some(count)) => {
+            let r =
+                super::generation::request(&public.join("request.bin"), count.parse()?, input_pin)?;
+            targets[0].3 = r.inputs().len();
+            registry.generation_interactive_bits(targets[0].3)?;
             (
                 Cohort::Generation(r),
-                n,
                 PROJECTION_COUNT,
                 "llama31_public_joint_generation_issuance",
             )
         }
-        None => {
+        (None, None) => {
             let r = BlockInputs::decode(
                 &read_bounded(&public.join("input.bin"), MAX_BLOCK_INPUT_BYTES)?,
                 sha512_pin::parse_digest(input_pin)?,
             )?;
-            let n = r.tokens().len();
-            registry.first_block_joint_interactive_bits(n)?;
-            (
-                Cohort::Block(r),
-                n,
-                7,
-                "llama31_public_joint_block_issuance",
-            )
+            targets[0].3 = r.tokens().len();
+            registry.first_block_joint_interactive_bits(targets[0].3)?;
+            (Cohort::Block(r), 7, "llama31_public_joint_block_issuance")
         }
     };
     // A linked reply reads every position from one capture file.
@@ -223,8 +265,11 @@ pub(super) fn run(args: &[String], stage: &str) -> Result<()> {
     if slots.is_empty() || slots.end > last_slot {
         return Err("joint worker slot outside the request's graph".into());
     }
-    fs::create_dir_all(&receipts)?;
-    fs::create_dir_all(&sidecars)?;
+    for (public, ..) in &targets {
+        fs::create_dir_all(public.join("receipts"))?;
+        fs::create_dir_all(public.join("activations"))?;
+    }
+    let receipt_dirs: Vec<_> = targets.iter().map(|t| t.0.join("receipts")).collect();
     let gpu = CudaKernelBackend::open(0)?;
     let mut cp = Llama31Bf16Checkpoint::open(shards, 64 << 20)?;
     let mut counts = IssuanceCounts::default();
@@ -238,54 +283,58 @@ pub(super) fn run(args: &[String], stage: &str) -> Result<()> {
         let (weights, logical_sha512) = cp.read_bf16_words(&projection_name(role), rows * k)?;
         source_read += t.elapsed();
         let t = Instant::now();
-        let (inputs, outputs): (Vec<_>, Vec<_>) = (0..n)
-            .map(|p| match &mut stream {
-                Some(file) => load_stream(file, first_position + p, slot),
-                None => load_capture(&Path::new(captures).join(p.to_string()), slot, rows, k),
-            })
-            .collect::<Result<Vec<_>>>()?
-            .into_iter()
-            .unzip();
+        let mut cohorts = Vec::with_capacity(targets.len());
+        for ((_, group, first, n), receipts) in targets.iter().zip(&receipt_dirs) {
+            let (activations, outputs) = (0..*n)
+                .map(|p| match &mut stream {
+                    Some(file) => load_stream(file, first + p, slot),
+                    None => load_capture(&Path::new(captures).join(p.to_string()), slot, rows, k),
+                })
+                .collect::<Result<Vec<_>>>()?
+                .into_iter()
+                .unzip();
+            cohorts.push(JointCohort {
+                receipts,
+                context: match &request {
+                    Cohort::Block(r) => r.joint_context(&registry, slot as u32, 0)?,
+                    Cohort::Generation(r) => registry.generation_context(r, slot as u32, 0)?,
+                    Cohort::Reply(r) => registry.reply_group_context(r, *group, slot as u32, 0)?,
+                },
+                activations,
+                outputs,
+            });
+        }
         capture_read += t.elapsed();
-        let source = RegisteredSlot {
+        RegisteredSlot {
             directory: &Path::new(private).join(format!("{slot:03}")),
             anchors: registry.tiles(role)?,
             weights: &weights,
             logical_sha512,
-        };
-        source.prove_joint(
-            &gpu,
-            &staging,
-            &receipts,
-            match &request {
-                Cohort::Block(r) => r.joint_context(&registry, slot as u32, 0)?,
-                Cohort::Generation(r) => registry.generation_context(r, slot as u32, 0)?,
-                Cohort::Reply(r, group) => {
-                    registry.reply_group_context(r, *group, slot as u32, 0)?
-                }
-            },
-            &inputs,
-            &outputs,
-            &mut counts,
-        )?;
+        }
+        .prove_joint(&gpu, &staging, &cohorts, &mut counts)?;
         let t = Instant::now();
-        let path = sidecars.join(format!("{slot:03}.bf16"));
-        let bytes: Vec<_> = inputs
-            .iter()
-            .flatten()
-            .flat_map(|w| w.to_le_bytes())
-            .collect();
-        publish_receipt(&staging, &path, &bytes, || {
-            if read_exact_file(&path, bytes.len())? != bytes {
-                return Err("existing public activation conflicts with the capture".into());
-            }
-            Ok(())
-        })?;
+        for ((public, ..), cohort) in targets.iter().zip(&cohorts) {
+            let path = public.join("activations").join(format!("{slot:03}.bf16"));
+            let bytes: Vec<_> = cohort
+                .activations
+                .iter()
+                .flatten()
+                .flat_map(|w| w.to_le_bytes())
+                .collect();
+            publish_receipt(&staging, &path, &bytes, || {
+                if read_exact_file(&path, bytes.len())? != bytes {
+                    return Err("existing public activation conflicts with the capture".into());
+                }
+                Ok(())
+            })?;
+        }
         counts.publish += t.elapsed();
     }
+    let (first_position, end) = (targets[0].2, targets.last().map_or(0, |t| t.2 + t.3));
     println!(
-        r#"{{"schema_version":1,"kind":"{kind}","positions":{n},"position_range":[{first_position},{}],"slot_range":[{},{}],"base_source_builds":{},"receipts_generated":{},"receipts_published":{},"receipts_reused":{},"worker_us":{},"weight_read_us":{},"capture_read_us":{},"base_reconstruction_us":{},"contractions_us":{},"openings_us":{},"encoding_us":{},"publication_us":{}}}"#,
-        first_position + n,
+        r#"{{"schema_version":1,"kind":"{kind}","cohorts":{},"positions":{},"position_range":[{first_position},{end}],"slot_range":[{},{}],"base_source_builds":{},"receipts_generated":{},"receipts_published":{},"receipts_reused":{},"worker_us":{},"weight_read_us":{},"capture_read_us":{},"base_reconstruction_us":{},"contractions_us":{},"openings_us":{},"encoding_us":{},"publication_us":{}}}"#,
+        targets.len(),
+        end - first_position,
         slots.start,
         slots.end,
         counts.base_source_builds,
@@ -390,27 +439,55 @@ mod tests {
             .collect();
         let staging = dir.join("staging");
         let mut counts = IssuanceCounts::default();
-        slot.prove_joint(&gpu, &staging, &dir, ctx, &x, &expected, &mut counts)
-            .unwrap();
+        let cohort = |receipts, context, outputs: &Vec<Vec<u16>>| JointCohort {
+            receipts,
+            context,
+            activations: x.clone(),
+            outputs: outputs.clone(),
+        };
+        let one = [cohort(&dir, ctx, &expected)];
+        slot.prove_joint(&gpu, &staging, &one, &mut counts).unwrap();
         assert_eq!(
             (counts.base_source_builds, counts.receipts_published),
             (1, 1)
         );
         fs::rename(dir.join("0.salts"), dir.join("offline-base")).unwrap();
-        slot.prove_joint(&gpu, &staging, &dir, ctx, &x, &expected, &mut counts)
-            .unwrap();
+        slot.prove_joint(&gpu, &staging, &one, &mut counts).unwrap();
         assert_eq!((counts.base_source_builds, counts.receipts_reused), (1, 1));
         let other_ctx = PublicProjectionContext {
             request_sha512: [8; 64],
             ..ctx
         };
+        let other = [cohort(&dir, other_ctx, &expected)];
         assert!(slot
-            .prove_joint(&gpu, &staging, &dir, other_ctx, &x, &expected, &mut counts)
+            .prove_joint(&gpu, &staging, &other, &mut counts)
             .is_err());
-        let mut wrong = expected;
+        let mut wrong = expected.clone();
         wrong[1][0] ^= 1;
+        let bad = [cohort(&dir, ctx, &wrong)];
+        assert!(slot.prove_joint(&gpu, &staging, &bad, &mut counts).is_err());
+
+        // Two cohorts with their own contexts share one reconstruction of the tile,
+        // and each published receipt verifies only in its own directory and context.
+        fs::rename(dir.join("offline-base"), dir.join("0.salts")).unwrap();
+        let (a, b) = (dir.join("a"), dir.join("b"));
+        fs::create_dir(&a).unwrap();
+        fs::create_dir(&b).unwrap();
+        let both = [cohort(&a, ctx, &expected), cohort(&b, other_ctx, &expected)];
+        let mut counts = IssuanceCounts::default();
+        slot.prove_joint(&gpu, &staging, &both, &mut counts)
+            .unwrap();
+        assert_eq!(
+            (counts.base_source_builds, counts.receipts_published),
+            (1, 2)
+        );
+        fs::rename(dir.join("0.salts"), dir.join("offline-base")).unwrap();
+        slot.prove_joint(&gpu, &staging, &both, &mut counts)
+            .unwrap();
+        assert_eq!((counts.base_source_builds, counts.receipts_reused), (1, 2));
+        let crossed = [cohort(&a, other_ctx, &expected)];
         assert!(slot
-            .prove_joint(&gpu, &staging, &dir, ctx, &x, &wrong, &mut counts)
+            .prove_joint(&gpu, &staging, &crossed, &mut counts)
             .is_err());
         fs::remove_dir_all(dir).unwrap();
     }
