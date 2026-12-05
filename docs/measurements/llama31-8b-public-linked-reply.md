@@ -48,7 +48,7 @@ Nine altered inputs to the verifier were each rejected, and none wrote a success
 
 - **No H200 number.** Every figure is from an H100 NVL. The cluster advertised no H200. No conversion is applied.
 - **One reply, one sample.** The Level 1 session rules need five requests per session and three counted sessions.
-- **The harness limits are not met.** One reply is 145.7 GB in 10,752 receipt files. The release limit is 10,000 parts, and five such replies exceed the hosted profile's 500 GiB of free disk. The 8B rung caps a five-reply session at $40, which is 26,941 H200 GPU-seconds at its published price. Five replies at the measured rate are 33,855 H100 GPU-seconds, on a different board. [Session budget](llama31-8b-public-continuation.md) Packing one group per part was measured for short cohorts and has not been run on these groups. [Admission bounds](llama31-8b-inferenceproofs-l1.md)
+- **The disk and session limits are not met.** One reply is 145.7 GB. Packed as one part per group it is 32 parts, inside the 10,000-part limit, and the adapter job accepted it in that form. Five such replies still exceed the hosted profile's 500 GiB of free disk. The 8B rung caps a five-reply session at $40, which is 26,941 H200 GPU-seconds at its published price. Five replies at the measured rate are 33,855 H100 GPU-seconds, on a different board. [Session budget](llama31-8b-public-continuation.md) [Adapter verification of this reply](llama31-8b-adapter-verify.md#a-full-512--512-reply-through-the-same-job) · [Admission bounds](llama31-8b-inferenceproofs-l1.md)
 - **Public receipts.** They disclose every projection input and output.
 
 ## Trust and data
