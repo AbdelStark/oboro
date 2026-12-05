@@ -34,6 +34,8 @@ Lucid CPU job 9387 ran six jobs on the reply issued for that measurement. The ho
 | Framing | 13,366,980 B |
 | Packing on the receiver | 237.9 s |
 
+The same 32 parts were then checked against two other registries (job 9412). Each replaces the layer-0 K entry of the registered model with a genuine public commitment from the earlier one-word control. A registry committing to the changed K matrix was rejected with `OBR-VRFY-011` at the fixed tensor inventory, before any receipt was read. A registry recommitting the unchanged K matrix under fresh salts passed the inventory and was rejected with `OBR-WIRE-009` at the first receipt. Neither needed a GPU. This is the same model-binding check as on the short reply, now reached through the full-reply path. [One changed weight](llama31-8b-changed-k.md)
+
 Thirty-two parts replace 10,752 receipt files and sit inside the 10,000-part and 64 GiB limits. The disk limit is unchanged: five such replies are 728 GB against the hosted profile's 500 GiB. This leg imports a proof issued on an H100. It measures no release and no session, and gives no H200 result.
 
 ## Run a diagnostic job
