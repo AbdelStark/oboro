@@ -1700,3 +1700,88 @@ fn nc_kv_append_rejects_an_altered_nonwinning_logit_and_wrong_served_decision() 
     served.token_id = 4;
     assert!(claim.check_output(&served).is_err());
 }
+
+#[test]
+fn nc_linked_reply_rejects_substituted_state_skipped_group_and_changed_boundary_word() {
+    use oboro::core::sha512;
+    use oboro::public_bf16_model::{
+        ReplyPrefix, ReplyRequest, MAX_REPLY_PREFIX_BYTES, MAX_REPLY_REQUEST_BYTES,
+    };
+    let registry = [9; 64];
+
+    // The complete 512 + 512 benchmark request: 1,023 evaluated positions in 32 groups.
+    let prompt: Vec<u32> = (0..512).collect();
+    let reply: Vec<u32> = (1000..1512).collect();
+    let request = ReplyRequest::new(&prompt, &reply).unwrap();
+    let wire = request.encode();
+    assert_eq!(wire.len(), MAX_REPLY_REQUEST_BYTES);
+    assert_eq!((request.inputs().len(), request.groups()), (1023, 32));
+    let decoded = ReplyRequest::decode(&wire, request.digest()).unwrap();
+    assert_eq!(decoded.reply(), reply);
+    for at in [0, 4, 8, 12, 16, wire.len() - 1] {
+        let mut bad = wire.clone();
+        bad[at] ^= 1;
+        assert!(ReplyRequest::decode(&bad, request.digest()).is_err());
+        if at < 16 {
+            assert!(ReplyRequest::decode(&bad, sha512(&bad)).is_err());
+        }
+    }
+    for (p, r) in [(0, 512), (512, 0), (513, 1), (1, 513)] {
+        assert!(ReplyRequest::new(&vec![1; p], &vec![1; r]).is_err());
+    }
+    assert!(ReplyRequest::new(&[128256], &[1]).is_err());
+
+    // States are checked at the first boundary of a 20 + 512 request.
+    let (prompt, short) = (&prompt[..20], request);
+    let request = ReplyRequest::new(prompt, &reply).unwrap();
+    let state = |position: u32, request: &ReplyRequest, kv_positions: usize| {
+        let mut bytes = b"OBRK\x01\0\0\0".to_vec();
+        bytes.extend(position.to_le_bytes());
+        bytes.extend(registry);
+        bytes.extend(request.digest());
+        bytes.resize(bytes.len() + kv_positions * 32 * 2 * 1024 * 2, 0);
+        bytes
+    };
+    let restore = |r: &ReplyRequest, b: &[u8], pin| ReplyPrefix::restore(registry, r, b, pin).ok();
+    let honest = state(32, &request, 32);
+    let pin = sha512(&honest);
+    assert_eq!(MAX_REPLY_PREFIX_BYTES, 140 + 992 * 131072);
+    let restored = restore(&request, &honest, pin).unwrap();
+    assert_eq!(
+        (restored.position(), restored.encode()),
+        (32, honest.clone())
+    );
+
+    // Substituted cross-group state: one K word differs from the pinned bytes.
+    let mut substituted = honest.clone();
+    substituted[140] = 1;
+    assert!(restore(&request, &substituted, pin).is_none());
+    // Skipped group: the header claims the next boundary over the same K/V rows.
+    let skipped = state(64, &request, 32);
+    assert!(restore(&request, &skipped, sha512(&skipped)).is_none());
+    // A state past the last evaluated position has no group left to precede.
+    let finished = state(544, &request, 32);
+    assert!(restore(&request, &finished, sha512(&finished)).is_none());
+    // A state exported under another registry or for the other prompt.
+    assert!(ReplyPrefix::restore([8; 64], &request, &honest, pin).is_err());
+    assert!(restore(&short, &honest, pin).is_none());
+
+    // Changed feedback word at the 31|32 boundary: a different request. Its state
+    // cannot continue the original, and no group shares a receipt context.
+    let mut changed = reply.clone();
+    changed[13] ^= 1; // input at absolute position 33, predicted at 32
+    let changed = ReplyRequest::new(prompt, &changed).unwrap();
+    let foreign = state(32, &changed, 32);
+    restore(&changed, &foreign, sha512(&foreign)).unwrap();
+    assert!(restore(&request, &foreign, sha512(&foreign)).is_none());
+    // Reordered groups: every group of every request and registry has its own context.
+    let mut seen = std::collections::HashSet::new();
+    for r in [&short, &request, &changed] {
+        for model in [registry, [8; 64]] {
+            for g in 0..r.groups() {
+                assert!(seen.insert(r.group_sha512(model, g).unwrap()));
+            }
+            assert!(r.group_sha512(model, r.groups()).is_err());
+        }
+    }
+}

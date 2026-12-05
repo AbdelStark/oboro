@@ -82,11 +82,12 @@ pub(super) fn decode(raw: u16) -> Result<(i64, u16), NativeFpError> {
     Ok((signed, exponent.max(1)))
 }
 
-/// Normalize 1..=32 stable-softmax exponential representatives in place.
+/// Normalize 1..=1,024 stable-softmax exponential representatives in place.
+/// The exact denominator is at most 1,024 and the accumulator rejects overflow.
 /// Each word is a positive BF16 magnitude or +0, and a maximal score supplies
 /// exactly 1. Each probability rounds independently to nearest, ties to even.
 pub fn normalize_bf16_exp_terms(terms: &mut [u16]) -> Result<(), NativeFpError> {
-    if !(1..=32).contains(&terms.len()) {
+    if !(1..=1024).contains(&terms.len()) {
         return Err(NativeFpError::Shape);
     }
     if !terms.contains(&0x3f80) || terms.iter().any(|&w| w > 0x3f80) {

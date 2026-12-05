@@ -299,8 +299,11 @@ fn main() -> Result<()> {
         if stage == "generation-preflight" {
             return generation::preflight(rest);
         }
-        if stage == "block-joint" || stage == "generation" {
-            return joint::run(rest, stage == "generation");
+        if stage == "reply-preflight" {
+            return generation::reply_preflight(rest);
+        }
+        if stage == "block-joint" || stage == "generation" || stage == "reply-group" {
+            return joint::run(rest, stage);
         }
         if stage == "block-arithmetic" {
             return arithmetic::run(rest);

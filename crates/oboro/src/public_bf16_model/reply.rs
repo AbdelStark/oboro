@@ -1,0 +1,283 @@
+//! Public greedy replies longer than one joint cohort. The request fixes the ordered
+//! prompt and reply. Consecutive groups of at most 32 positions each carry their own
+//! joint receipts. A group is replayed on the K/V state accepted for every earlier
+//! position, so attention and greedy feedback cross group boundaries unchanged.
+use super::append::KV_BYTES_PER_POSITION;
+use super::*;
+use crate::public_bf16_singleton::CausalSequence;
+use oboro_core::{sha512, transcript::round_error_up, WireCursor};
+use oboro_pcs::udr::require_policy3_security;
+
+const REQUEST_HEADER: &[u8; 8] = b"OBRQ\x01\0\0\0";
+const PREFIX_HEADER: &[u8; 8] = b"OBRK\x01\0\0\0";
+const PREFIX_FIXED_BYTES: usize = 8 + 4 + 2 * 64;
+const MAX_SIDE_TOKENS: usize = 512;
+pub const REPLY_GROUP_POSITIONS: usize = 32;
+pub const MAX_REPLY_REQUEST_BYTES: usize = 16 + 4 * 2 * MAX_SIDE_TOKENS;
+/// The largest exported state precedes the last group of a 512 + 512 request.
+pub const MAX_REPLY_PREFIX_BYTES: usize = PREFIX_FIXED_BYTES + 992 * KV_BYTES_PER_POSITION;
+
+/// An ordered prompt of 1..=512 tokens and its complete greedy reply of 1..=512
+/// tokens. The graph evaluates every token except the last predicted one.
+pub struct ReplyRequest {
+    prompt: usize,
+    tokens: Vec<u32>,
+}
+
+impl ReplyRequest {
+    pub fn new(prompt: &[u32], reply: &[u32]) -> Result<Self, OboroError> {
+        let side = 1..=MAX_SIDE_TOKENS;
+        if !side.contains(&prompt.len()) || !side.contains(&reply.len()) {
+            return Err(invalid("unsupported prompt or reply length"));
+        }
+        let vocabulary = crate::llama3_1_8b().vocab_size;
+        if prompt
+            .iter()
+            .chain(reply)
+            .any(|&t| t as usize >= vocabulary)
+        {
+            return Err(invalid(
+                "reply request contains a token outside the registered vocabulary",
+            ));
+        }
+        Ok(Self {
+            prompt: prompt.len(),
+            tokens: [prompt, reply].concat(),
+        })
+    }
+
+    pub fn inputs(&self) -> &[u32] {
+        &self.tokens[..self.tokens.len() - 1]
+    }
+
+    pub fn reply(&self) -> &[u32] {
+        &self.tokens[self.prompt..]
+    }
+
+    pub fn groups(&self) -> usize {
+        self.inputs().len().div_ceil(REPLY_GROUP_POSITIONS)
+    }
+
+    /// OBRQ v1: prompt and reply counts (LE32), then every LE32 token in order.
+    pub fn encode(&self) -> Vec<u8> {
+        let mut bytes = Vec::with_capacity(16 + 4 * self.tokens.len());
+        bytes.extend(REQUEST_HEADER);
+        bytes.extend((self.prompt as u32).to_le_bytes());
+        bytes.extend((self.reply().len() as u32).to_le_bytes());
+        for token in &self.tokens {
+            bytes.extend(token.to_le_bytes());
+        }
+        bytes
+    }
+
+    pub fn digest(&self) -> [u8; 64] {
+        sha512(&self.encode())
+    }
+
+    pub fn decode(bytes: &[u8], pin: [u8; 64]) -> Result<Self, OboroError> {
+        if bytes.len() > MAX_REPLY_REQUEST_BYTES || sha512(bytes) != pin {
+            return Err(invalid("wrong reply request length or digest"));
+        }
+        let mut r = WireCursor::new(bytes);
+        if r.read_exact(8)? != REQUEST_HEADER {
+            return Err(invalid("invalid reply request header"));
+        }
+        let (prompt, reply) = (r.read_u32()? as usize, r.read_u32()? as usize);
+        if prompt > MAX_SIDE_TOKENS || reply > MAX_SIDE_TOKENS {
+            return Err(invalid("unsupported prompt or reply length"));
+        }
+        let tokens = (0..prompt + reply)
+            .map(|_| r.read_u32())
+            .collect::<Result<Vec<_>, _>>()?;
+        r.ensure_empty(None)?;
+        Self::new(&tokens[..prompt], &tokens[prompt..])
+    }
+
+    /// The request digest bound into every receipt of one group. Receipts of one
+    /// group cannot serve another group, request or registry.
+    pub fn group_sha512(
+        &self,
+        registry_sha512: [u8; 64],
+        group: usize,
+    ) -> Result<[u8; 64], OboroError> {
+        if group >= self.groups() {
+            return Err(invalid("reply group is outside the request"));
+        }
+        let mut hash = Sha512::new();
+        hash.update(b"OBORO-llama31-linked-greedy-reply-group-v1");
+        hash.update(&registry_sha512);
+        hash.update(&self.digest());
+        hash.update(&(group as u32).to_le_bytes());
+        Ok(hash.finalize())
+    }
+
+    /// The caller supplies the prompt. From its last position onward, the full
+    /// head's winner must equal the next requested word, in every group.
+    fn check_feedback(&self, position: usize, winner: u32) -> Result<(), OboroError> {
+        if position >= self.inputs().len()
+            || (position + 1 >= self.prompt && self.tokens[position + 1] != winner)
+        {
+            return Err(invalid("greedy token differs from the next reply word"));
+        }
+        Ok(())
+    }
+}
+
+/// K/V state after a whole number of verified groups. Returned only by complete
+/// verification of the preceding group or by restoration under the caller's pin.
+pub struct ReplyPrefix {
+    graph: CausalSequence,
+    registry: [u8; 64],
+    request: [u8; 64],
+}
+
+impl ReplyPrefix {
+    /// The empty state before the first group.
+    pub fn start(registry_sha512: [u8; 64], request: &ReplyRequest) -> Result<Self, OboroError> {
+        Ok(Self {
+            graph: CausalSequence::new(&model_shape()?, EPSILON_BITS)?,
+            registry: registry_sha512,
+            request: request.digest(),
+        })
+    }
+
+    /// Restore a state this verifier exported earlier. `pin` is the SHA-512 it
+    /// recorded for the exported bytes; nothing in the package can stand in for it.
+    pub fn restore(
+        registry_sha512: [u8; 64],
+        request: &ReplyRequest,
+        bytes: &[u8],
+        pin: [u8; 64],
+    ) -> Result<Self, OboroError> {
+        if bytes.len() < PREFIX_FIXED_BYTES
+            || bytes.len() > MAX_REPLY_PREFIX_BYTES
+            || sha512(bytes) != pin
+        {
+            return Err(invalid("wrong reply prefix authorization or size"));
+        }
+        let mut r = WireCursor::new(bytes);
+        if r.read_exact(8)? != PREFIX_HEADER {
+            return Err(invalid("wrong reply prefix version"));
+        }
+        let position = r.read_u32()? as usize;
+        if position == 0
+            || position % REPLY_GROUP_POSITIONS != 0
+            || position >= request.inputs().len()
+            || r.read_digest512()? != registry_sha512
+            || r.read_digest512()? != request.digest()
+        {
+            return Err(invalid("wrong reply prefix position, model or request"));
+        }
+        let kv = r.read_exact(KV_BYTES_PER_POSITION * position)?;
+        r.ensure_empty(None)?;
+        let tokens = request.inputs()[..position].to_vec();
+        Ok(Self {
+            graph: CausalSequence::from_prefix(&model_shape()?, EPSILON_BITS, tokens, kv)?,
+            registry: registry_sha512,
+            request: request.digest(),
+        })
+    }
+
+    pub fn position(&self) -> usize {
+        self.graph.tokens().len()
+    }
+
+    /// OBRK v1: next position (LE32), registry and request SHA-512, then
+    /// layer-major, position-major rotated K and raw V. The request fixes the tokens.
+    pub fn encode(&self) -> Vec<u8> {
+        let n = self.position();
+        let mut bytes = Vec::with_capacity(PREFIX_FIXED_BYTES + n * KV_BYTES_PER_POSITION);
+        bytes.extend(PREFIX_HEADER);
+        bytes.extend((n as u32).to_le_bytes());
+        bytes.extend(self.registry);
+        bytes.extend(self.request);
+        self.graph.encode_kv(&mut bytes);
+        bytes
+    }
+}
+
+impl ModelRegistry {
+    /// Upward-rounded union bound over every group of the request. Each group
+    /// reserves the complete joint schedule for its position count.
+    pub fn reply_interactive_bits(&self, request: &ReplyRequest) -> Result<f64, OboroError> {
+        let positions = request.inputs().len();
+        let mut error = 0.0;
+        for start in (0..positions).step_by(REPLY_GROUP_POSITIONS) {
+            let n = REPLY_GROUP_POSITIONS.min(positions - start);
+            error = round_error_up(error + self.joint_error(n, PROJECTION_COUNT)?);
+        }
+        require_policy3_security(error).map_err(VerifyError::from)?;
+        Ok(-error.log2())
+    }
+
+    pub fn reply_group_context(
+        &self,
+        request: &ReplyRequest,
+        group: usize,
+        slot: u32,
+        offset: u32,
+    ) -> Result<PublicProjectionContext, OboroError> {
+        self.registered_tile_context(request.group_sha512(self.digest(), group)?, slot, offset)
+    }
+
+    /// Consume the state before a group and return the state after it. The group
+    /// index is the state's position, so groups cannot be skipped or reordered.
+    /// No successor escapes unless every receipt, graph input, and greedy link
+    /// of the group agrees with the request.
+    pub fn verify_reply_group(
+        &self,
+        request: &ReplyRequest,
+        mut prefix: ReplyPrefix,
+        embeddings: &[(Vec<u16>, MerkleAuthPath512)],
+        source: &mut impl JointBlockFiles,
+        limits: &WireLimits,
+    ) -> Result<(Vec<SingletonResult>, ReplyPrefix), OboroError> {
+        let start = prefix.position();
+        let tokens = request.inputs();
+        if prefix.registry != self.digest()
+            || prefix.request != request.digest()
+            || start % REPLY_GROUP_POSITIONS != 0
+            || start >= tokens.len()
+        {
+            return Err(invalid(
+                "reply prefix does not precede a group of this request",
+            ));
+        }
+        let tokens = &tokens[start..tokens.len().min(start + REPLY_GROUP_POSITIONS)];
+        if tokens.len() > usize::from(limits.max_batch_size) {
+            return Err(invalid("reply group exceeds the batch limit"));
+        }
+        self.reply_interactive_bits(request)?;
+        let results = self.append_joint_cohort(
+            request.group_sha512(self.digest(), start / REPLY_GROUP_POSITIONS)?,
+            &mut prefix.graph,
+            tokens,
+            embeddings,
+            source,
+            limits,
+            |p, result| request.check_feedback(start + p, result.token_id),
+        )?;
+        Ok((results, prefix))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn greedy_feedback_is_checked_on_both_sides_of_every_group_boundary() {
+        let prompt = [5, 6, 7];
+        let reply: Vec<u32> = (100..170).collect();
+        let request = ReplyRequest::new(&prompt, &reply).unwrap();
+        assert_eq!((request.inputs().len(), request.groups()), (72, 3));
+        request.check_feedback(0, 99).unwrap(); // the caller supplies the prompt
+        request.check_feedback(1, 99).unwrap();
+        for p in 2..72 {
+            // Position p predicts reply word p - 2, including at 31|32 and 63|64.
+            request.check_feedback(p, reply[p - 2]).unwrap();
+            assert!(request.check_feedback(p, reply[p - 2] + 1).is_err());
+        }
+        assert!(request.check_feedback(72, reply[69]).is_err());
+    }
+}

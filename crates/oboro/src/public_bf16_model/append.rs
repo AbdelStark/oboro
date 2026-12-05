@@ -8,7 +8,7 @@ use oboro_pcs::udr::require_policy3_security;
 
 const HEADER: &[u8; 8] = b"OBKV\x01\0\0\0";
 const FIXED_BYTES: usize = 8 + 4 * 4 + 4 * 64;
-const KV_BYTES_PER_POSITION: usize = 32 * 2 * 1024 * 2;
+pub(super) const KV_BYTES_PER_POSITION: usize = 32 * 2 * 1024 * 2;
 const fn encoded_len(positions: usize) -> usize {
     FIXED_BYTES + positions * (4 + KV_BYTES_PER_POSITION)
 }

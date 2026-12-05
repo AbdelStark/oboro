@@ -11,6 +11,7 @@ mod generation;
 mod layout;
 mod pair;
 mod registry;
+mod reply;
 use crate::public_bf16_projection::{Bf16ProjectionAnchor, PublicProjectionContext};
 use crate::public_bf16_singleton::{
     execute_singleton, NormRole, ProjectionRole, SingletonResult, SingletonShape, SingletonSource,
@@ -26,6 +27,10 @@ use oboro_pcs::{MerkleAuthPath512, SaltedMerkleTree512};
 pub use pair::pair_request_sha512;
 pub(crate) use registry::charge_registered_tiles;
 pub use registry::{ModelRegistry, MAX_REGISTRY_BYTES};
+pub use reply::{
+    ReplyPrefix, ReplyRequest, MAX_REPLY_PREFIX_BYTES, MAX_REPLY_REQUEST_BYTES,
+    REPLY_GROUP_POSITIONS,
+};
 
 fn invalid(reason: &'static str) -> OboroError {
     VerifyError::InvalidPolicy { reason }.into()

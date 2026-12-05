@@ -54,6 +54,9 @@ fn main() -> Result<()> {
         if command == "greedy-reply" {
             return block::greedy_reply(rest);
         }
+        if command == "reply-group" {
+            return block::reply_group(rest);
+        }
         if command == "generation" {
             return block::generation(rest, false);
         }

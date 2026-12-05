@@ -1,7 +1,10 @@
 //! Issue one OBPR v2 per registered layer-zero tile for all positions in a pinned OBBI.
 use super::*;
 use oboro::core::WireLimits;
-use oboro::public_bf16_model::{BlockInputs, MAX_BLOCK_INPUT_BYTES};
+use oboro::public_bf16_model::{
+    BlockInputs, ReplyRequest, MAX_BLOCK_INPUT_BYTES, MAX_REPLY_REQUEST_BYTES,
+    REPLY_GROUP_POSITIONS,
+};
 use oboro::public_bf16_projection::PublicProjectionContext;
 use singleton_files::receipt_name;
 use singleton_issuer::{publish_receipt, IssuanceCounts, RegisteredSlot};
@@ -112,15 +115,43 @@ impl RegisteredSlot<'_> {
     }
 }
 
-pub(super) fn run(args: &[String], generation: bool) -> Result<()> {
+/// Byte offset of one slot's input/output pair inside a position of the
+/// single-file capture written by scripts/llama31-l1-numeric.py.
+fn stream_offset(slot: usize) -> Result<u64> {
+    let mut offset = 0;
+    for s in 0..slot {
+        let (rows, k) = projection_shape(projection_role(s)?)?;
+        offset += 2 * (rows + k) as u64;
+    }
+    Ok(offset)
+}
+
+pub(super) fn load_stream(
+    file: &mut File,
+    position: usize,
+    slot: usize,
+) -> Result<(Vec<u16>, Vec<u16>)> {
+    use std::io::{Read, Seek, SeekFrom};
+    let (rows, k) = projection_shape(projection_role(slot)?)?;
+    let stride = stream_offset(PROJECTION_COUNT)?;
+    file.seek(SeekFrom::Start(
+        position as u64 * stride + stream_offset(slot)?,
+    ))?;
+    let mut data = vec![0; 2 * (rows + k)];
+    file.read_exact(&mut data)?;
+    Ok((words(&data[..2 * k]), words(&data[2 * k..])))
+}
+
+pub(super) fn run(args: &[String], stage: &str) -> Result<()> {
     let [run, private, captures, registry_pin, rest @ ..] = args else {
         return Err("expected RUN REGISTRATION CAPTURES REGISTRY_PIN and request arguments".into());
     };
-    let (requested, rest) = if generation {
-        let (count, rest) = rest.split_first().ok_or("missing requested reply length")?;
-        (Some(count.parse::<usize>()?), rest)
-    } else {
+    // `generation` takes the requested reply length here and `reply-group` its group index.
+    let (requested, rest) = if stage == "block-joint" {
         (None, rest)
+    } else {
+        let (count, rest) = rest.split_first().ok_or("missing reply length or group")?;
+        (Some(count.parse::<usize>()?), rest)
     };
     let [input_pin, s0, s1, shards @ ..] = rest else {
         return Err("expected INPUT_PIN SLOT_FIRST SLOT_END SHARDS...".into());
@@ -137,8 +168,26 @@ pub(super) fn run(args: &[String], generation: bool) -> Result<()> {
     enum Cohort {
         Block(BlockInputs),
         Generation(oboro::public_bf16_model::GenerationRequest),
+        Reply(ReplyRequest, usize),
     }
+    let mut first_position = 0;
     let (request, n, last_slot, kind) = match requested {
+        Some(group) if stage == "reply-group" => {
+            let r = ReplyRequest::decode(
+                &read_bounded(&public.join("request.bin"), MAX_REPLY_REQUEST_BYTES)?,
+                sha512_pin::parse_digest(input_pin)?,
+            )?;
+            registry.reply_interactive_bits(&r)?;
+            registry.reply_group_context(&r, group, 0, 0)?;
+            first_position = group * REPLY_GROUP_POSITIONS;
+            let n = REPLY_GROUP_POSITIONS.min(r.inputs().len() - first_position);
+            (
+                Cohort::Reply(r, group),
+                n,
+                PROJECTION_COUNT,
+                "llama31_public_reply_group_issuance",
+            )
+        }
         Some(count) => {
             let r = super::generation::request(&public.join("request.bin"), count, input_pin)?;
             let n = r.inputs().len();
@@ -165,6 +214,11 @@ pub(super) fn run(args: &[String], generation: bool) -> Result<()> {
             )
         }
     };
+    // A linked reply reads every position from one capture file.
+    let mut stream = match &request {
+        Cohort::Reply(..) => Some(File::open(captures)?),
+        _ => None,
+    };
     let slots = s0.parse::<usize>()?..s1.parse::<usize>()?;
     if slots.is_empty() || slots.end > last_slot {
         return Err("joint worker slot outside the request's graph".into());
@@ -185,7 +239,10 @@ pub(super) fn run(args: &[String], generation: bool) -> Result<()> {
         source_read += t.elapsed();
         let t = Instant::now();
         let (inputs, outputs): (Vec<_>, Vec<_>) = (0..n)
-            .map(|p| load_capture(&Path::new(captures).join(p.to_string()), slot, rows, k))
+            .map(|p| match &mut stream {
+                Some(file) => load_stream(file, first_position + p, slot),
+                None => load_capture(&Path::new(captures).join(p.to_string()), slot, rows, k),
+            })
             .collect::<Result<Vec<_>>>()?
             .into_iter()
             .unzip();
@@ -203,6 +260,9 @@ pub(super) fn run(args: &[String], generation: bool) -> Result<()> {
             match &request {
                 Cohort::Block(r) => r.joint_context(&registry, slot as u32, 0)?,
                 Cohort::Generation(r) => registry.generation_context(r, slot as u32, 0)?,
+                Cohort::Reply(r, group) => {
+                    registry.reply_group_context(r, *group, slot as u32, 0)?
+                }
             },
             &inputs,
             &outputs,
@@ -224,7 +284,8 @@ pub(super) fn run(args: &[String], generation: bool) -> Result<()> {
         counts.publish += t.elapsed();
     }
     println!(
-        r#"{{"schema_version":1,"kind":"{kind}","positions":{n},"position_range":[0,{n}],"slot_range":[{},{}],"base_source_builds":{},"receipts_generated":{},"receipts_published":{},"receipts_reused":{},"worker_us":{},"weight_read_us":{},"capture_read_us":{},"base_reconstruction_us":{},"contractions_us":{},"openings_us":{},"encoding_us":{},"publication_us":{}}}"#,
+        r#"{{"schema_version":1,"kind":"{kind}","positions":{n},"position_range":[{first_position},{}],"slot_range":[{},{}],"base_source_builds":{},"receipts_generated":{},"receipts_published":{},"receipts_reused":{},"worker_us":{},"weight_read_us":{},"capture_read_us":{},"base_reconstruction_us":{},"contractions_us":{},"openings_us":{},"encoding_us":{},"publication_us":{}}}"#,
+        first_position + n,
         slots.start,
         slots.end,
         counts.base_source_builds,
@@ -250,6 +311,27 @@ mod tests {
     use oboro::ir::native_fp::Bf16ProjectionContractions;
     use oboro::pcs::LigeritoLevelSpec;
     use oboro::public_bf16_projection::Bf16ProjectionAnchor;
+
+    #[test]
+    fn stream_capture_layout_matches_the_numerical_generator() {
+        // scripts/llama31_l1_capture.py: 5,507,584 bytes per position, head last.
+        assert_eq!(stream_offset(PROJECTION_COUNT).unwrap(), 5_507_584);
+        assert_eq!(stream_offset(1).unwrap(), 2 * (4096 + 4096));
+        assert_eq!(
+            stream_offset(224).unwrap(),
+            5_507_584 - 2 * (4096 + 128_256)
+        );
+        let path = std::env::temp_dir().join(format!("oboro-stream-{}", std::process::id()));
+        let mut bytes = vec![0u8; 2 * 5_507_584];
+        let at = 5_507_584 + stream_offset(2).unwrap() as usize;
+        bytes[at..at + 2].copy_from_slice(&7u16.to_le_bytes());
+        bytes[at + 2 * 4096..at + 2 * 4096 + 2].copy_from_slice(&9u16.to_le_bytes());
+        fs::write(&path, bytes).unwrap();
+        let (x, y) = load_stream(&mut File::open(&path).unwrap(), 1, 2).unwrap();
+        assert_eq!((x.len(), y.len(), x[0], y[0]), (4096, 1024, 7, 9));
+        assert!(load_stream(&mut File::open(&path).unwrap(), 2, 0).is_err());
+        fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn published_joint_frame_replays_on_retry_before_any_reconstruction() {
