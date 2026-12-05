@@ -283,7 +283,8 @@ fn sequence_reuses_pair_and_keeps_each_layers_full_causal_history_after_retry() 
     let mut seq = CausalSequence::new(&SHAPE, EPS).unwrap();
     let mut history: Vec<Vec<Vec<u16>>> = vec![Vec::new(); SHAPE.layers];
     let mut source = Source::default();
-    for p in 0..32 {
+    // 40 positions cross the 32-position cohort extent without a boundary.
+    for p in 0..40 {
         if p == 2 {
             let mut failed = Source {
                 fail_head: true,
@@ -313,7 +314,37 @@ fn sequence_reuses_pair_and_keeps_each_layers_full_causal_history_after_retry() 
         }
         assert!(seq.history.iter().all(|layer| layer.len() == p + 1));
     }
+    // The rotary table ends at absolute position 1,023.
+    let kv = |n: usize| vec![0u8; 4 * HEAD * n * SHAPE.layers];
+    let full = MAX_SEQUENCE_POSITIONS;
+    let mut seq = CausalSequence::from_prefix(&SHAPE, EPS, vec![0; full], &kv(full)).unwrap();
     assert!(seq.append(0, &mut source).is_err());
+    assert!(CausalSequence::from_prefix(&SHAPE, EPS, vec![0; full + 1], &kv(full + 1)).is_err());
+}
+
+#[test]
+fn long_rotary_table_is_pinned_extends_the_short_table_and_matches_binary64() {
+    let hex: String = oboro_core::sha512(COEFFICIENTS)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert_eq!(hex, "ad04882c2ea633c0aae7edc9d8109acf10b47226d36ce14abaed8f50a0237c216549ce2b7073f716808e7d644a09b28710cacf637963aeffda3368df1255d229");
+    assert_eq!(
+        COEFFICIENTS[..8192],
+        include_bytes!("../rope-positions-0-31.bin")[..]
+    );
+    // Independent of the directed-interval generator: released Llama 3.1 scaling
+    // (factor 8, low 1, high 4, original context 8,192) evaluated in binary64.
+    for position in [32usize, 33, 511, 512, 1000, 1023] {
+        for lane in 0..HALF {
+            let base = 500000f64.powf(-(lane as f64) / 64.0);
+            let z = base * 8192.0 / (2.0 * std::f64::consts::PI);
+            let omega = base * (1.0 + 7.0 * ((z - 1.0) / 3.0).clamp(0.0, 1.0)) / 8.0;
+            let (sin, cos) = (position as f64 * omega).sin_cos();
+            assert_eq!(coefficient(position, lane), nearest(cos).unwrap());
+            assert_eq!(coefficient(position, lane + HALF), nearest(sin).unwrap());
+        }
+    }
 }
 
 #[test]

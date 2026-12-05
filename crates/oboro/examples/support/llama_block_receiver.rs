@@ -302,6 +302,92 @@ pub(super) fn block_audits(r: &oboro::public_bf16_singleton::SingletonResult) ->
         .join(",")
 }
 
+/// Verify the one group that follows the supplied state. The first group takes
+/// `- -` for the state. Every later state pin comes from this verifier's own
+/// earlier output, never from the package.
+pub(super) fn reply_group(args: &[String]) -> Result<()> {
+    use oboro::public_bf16_model::{
+        ReplyPrefix, ReplyRequest, MAX_REPLY_PREFIX_BYTES, MAX_REPLY_REQUEST_BYTES,
+    };
+    let [directory, registry_pin, request_pin, state_in, state_pin, state_out] = args else {
+        return Err(
+            "expected GROUP_PUBLIC REGISTRY_PIN REQUEST_PIN STATE_IN|- STATE_PIN|- STATE_OUTDIR"
+                .into(),
+        );
+    };
+    let dir = Path::new(directory);
+    check_directory(dir, GENERATION_PACKAGE)?;
+    let request = ReplyRequest::decode(
+        &read_bounded(&dir.join("request.bin"), MAX_REPLY_REQUEST_BYTES)?,
+        sha512_pin::parse_digest(request_pin)?,
+    )?;
+    let registry = ModelRegistry::decode(
+        &read_bounded(&dir.join("registry.bin"), MAX_REGISTRY_BYTES)?,
+        sha512_pin::parse_digest(registry_pin)?,
+    )?;
+    let prefix = match (state_in.as_str(), state_pin.as_str()) {
+        ("-", "-") => ReplyPrefix::start(registry.digest(), &request)?,
+        (path, pin) => ReplyPrefix::restore(
+            registry.digest(),
+            &request,
+            &read_bounded(Path::new(path), MAX_REPLY_PREFIX_BYTES)?,
+            sha512_pin::parse_digest(pin)?,
+        )?,
+    };
+    let (start, total) = (prefix.position(), request.inputs().len());
+    let n = total.saturating_sub(start).min(32);
+    let embeddings = generation_embeddings(dir, n)?;
+    let limits = WireLimits::default();
+    let mut files = JointFiles::open(dir, PROJECTION_COUNT, &limits)?;
+    let (checked, next) =
+        registry.verify_reply_group(&request, prefix, &embeddings, &mut files, &limits)?;
+    let end = next.position();
+    let successor = if end < total {
+        let bytes = next.encode();
+        std::fs::create_dir_all(state_out)?;
+        super::atomic_publish::publish(&Path::new(state_out).join(format!("{end}.bin")), &bytes)?;
+        format!(
+            r#""state_bytes":{},"state_sha512":"{}""#,
+            bytes.len(),
+            hex(&oboro::core::sha512(&bytes))
+        )
+    } else {
+        r#""reply_complete":true"#.into()
+    };
+    let positions = checked
+        .iter()
+        .enumerate()
+        .map(|(p, r)| {
+            format!(
+                r#"{{"position":{},"winner":{},"logits_sha512":"{}","blocks":[{}]}}"#,
+                start + p,
+                r.token_id,
+                hex(&words_sha512(&r.logits)),
+                block_audits(r)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    println!(
+        r#"{{"schema_version":1,"kind":"verified_public_llama31_reply_group","registry_sha512":"{registry_pin}","request_sha512":"{request_pin}","group":{},"groups":{},"position_range":[{start},{end}],"prior_state_sha512":"{state_pin}",{successor},"tiles":{},"receipt_bytes":{},"activation_bytes":{},"reply_interactive_soundness_bits":{},"results":[{positions}],"verified":true}}"#,
+        start / 32,
+        request.groups(),
+        files.receipts.tiles,
+        files.receipts.bytes,
+        files.activation_bytes,
+        registry.reply_interactive_bits(&request)?,
+    );
+    Ok(())
+}
+
+const GENERATION_PACKAGE: &[(&str, bool)] = &[
+    ("registry.bin", false),
+    ("request.bin", false),
+    ("embeddings", true),
+    ("activations", true),
+    ("receipts", true),
+];
+
 fn generation_inputs(
     dir: &Path,
     registry_pin: &str,
@@ -309,16 +395,7 @@ fn generation_inputs(
     input_pin: &str,
 ) -> Result<(ModelRegistry, oboro::public_bf16_model::GenerationRequest)> {
     use oboro::public_bf16_model::{GenerationRequest, MAX_GENERATION_REQUEST_BYTES};
-    check_directory(
-        dir,
-        &[
-            ("registry.bin", false),
-            ("request.bin", false),
-            ("embeddings", true),
-            ("activations", true),
-            ("receipts", true),
-        ],
-    )?;
+    check_directory(dir, GENERATION_PACKAGE)?;
     let request = GenerationRequest::decode(
         &read_bounded(&dir.join("request.bin"), MAX_GENERATION_REQUEST_BYTES)?,
         count.parse()?,

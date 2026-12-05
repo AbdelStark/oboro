@@ -11,8 +11,12 @@ use oboro_ir::native_fp::{bf16_dot, normalize_bf16_exp_terms, Bf16Unary, NativeF
 const HEAD: usize = 128;
 const HALF: usize = HEAD / 2;
 const POSITIONS: usize = 32;
+/// Absolute positions a causal sequence can hold: the extent of the rotary table.
+pub const MAX_SEQUENCE_POSITIONS: usize = 1024;
 // Each position stores cos[0..64], sin[0..64] as little-endian BF16 words.
-const COEFFICIENTS: &[u8; POSITIONS * HEAD * 2] = include_bytes!("rope-positions-0-31.bin");
+// The first 32 rows equal rope-positions-0-31.bin, which the scripts still read.
+const COEFFICIENTS: &[u8; MAX_SEQUENCE_POSITIONS * HEAD * 2] =
+    include_bytes!("rope-positions-0-1023.bin");
 
 #[derive(Clone)]
 pub(super) struct KeyValue {
@@ -120,7 +124,8 @@ impl Position<'_> {
 }
 
 /// Complete dense graphs from empty history, with 128-lane Llama RoPE and at
-/// most 32 positions. Each layer retains only its own authenticated K/V rows.
+/// most 1,024 positions. Each layer retains only its own authenticated K/V rows.
+/// Callers bound the length they admit; the 32-position cohorts keep their own caps.
 pub struct CausalSequence {
     shape: SingletonShape,
     epsilon_bits: u32,
@@ -185,7 +190,7 @@ impl CausalSequence {
     ) -> Result<Self, NativeFpError> {
         let mut sequence = Self::new(shape, epsilon_bits)?;
         let positions = tokens.len();
-        if !(1..=POSITIONS).contains(&positions)
+        if !(1..=MAX_SEQUENCE_POSITIONS).contains(&positions)
             || tokens.iter().any(|&t| t as usize >= shape.vocabulary_size)
         {
             return Err(NativeFpError::Shape);
@@ -224,7 +229,7 @@ impl CausalSequence {
         token: u32,
         source: &mut S,
     ) -> Result<SingletonResult, S::Error> {
-        if self.tokens.len() == POSITIONS {
+        if self.tokens.len() == MAX_SEQUENCE_POSITIONS {
             return Err(NativeFpError::Shape.into());
         }
         let mut pending = Vec::with_capacity(self.shape.layers);

@@ -252,19 +252,45 @@ impl ModelRegistry {
             request.check_expected_winners(winners)?;
         }
         self.generation_interactive_bits(positions)?;
+        let mut graph = CausalSequence::new(&model_shape()?, EPSILON_BITS)?;
+        let results = self.append_joint_cohort(
+            request.cohort_digest(self.digest()),
+            &mut graph,
+            tokens,
+            embeddings,
+            source,
+            limits,
+            |p, result| match serving_pins {
+                Some((winners, logits)) => request.check_result(p, result, winners[p], logits[p]),
+                None => request.check_feedback(p, result.token_id),
+            },
+        )?;
+        Ok((results, graph))
+    }
+
+    /// Authenticate one joint cohort under `digest`, then append its positions to
+    /// `graph` in order. `check` sees each result before the next position starts.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn append_joint_cohort(
+        &self,
+        digest: [u8; 64],
+        graph: &mut CausalSequence,
+        tokens: &[u32],
+        embeddings: &[(Vec<u16>, MerkleAuthPath512)],
+        source: &mut impl JointBlockFiles,
+        limits: &WireLimits,
+        mut check: impl FnMut(usize, &SingletonResult) -> Result<(), OboroError>,
+    ) -> Result<Vec<SingletonResult>, OboroError> {
+        if tokens.len() != embeddings.len() {
+            return Err(invalid("incomplete cohort embedding set"));
+        }
         let shape = model_shape()?;
         for (&token, (embedding, path)) in tokens.iter().zip(embeddings) {
             self.check_embedding(&shape, token, embedding, path)?;
         }
-        let rows = self.verify_joint_roles(
-            request.cohort_digest(self.digest()),
-            positions,
-            PROJECTION_COUNT,
-            source,
-            limits,
-        )?;
-        let mut graph = CausalSequence::new(&shape, EPSILON_BITS)?;
-        let mut results = Vec::with_capacity(positions);
+        let rows =
+            self.verify_joint_roles(digest, tokens.len(), PROJECTION_COUNT, source, limits)?;
+        let mut results = Vec::with_capacity(tokens.len());
         for (p, projections) in rows.into_iter().enumerate() {
             let mut replay = PositionReplay {
                 registry: self,
@@ -275,15 +301,10 @@ impl ModelRegistry {
             if replay.projections.len() != 0 {
                 return Err(invalid("unconsumed generation projection"));
             }
-            match serving_pins {
-                Some((winners, logits)) => {
-                    request.check_result(p, &result, winners[p], logits[p])?
-                }
-                None => request.check_feedback(p, result.token_id)?,
-            }
+            check(p, &result)?;
             results.push(result);
         }
-        Ok((results, graph))
+        Ok(results)
     }
 
     fn verify_joint_roles(
