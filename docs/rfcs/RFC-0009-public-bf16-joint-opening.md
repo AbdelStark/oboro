@@ -173,3 +173,43 @@ replay_llama_pair block-joint RECEIVED_PUBLIC REGISTRY_SHA512 INPUT_SHA512 EXPEC
 Transfer the complete `public` directory to the separate CPU verifier. Its seven `activations/SSS.bf16` files carry the provisional graph rows in position order. Its ten `receipts/SSS-OOOOOO.obpr` files correspond to the registered role and row offsets. The receiver checks the exact file inventory, verifies the registered openings, checks all seven causal graph predecessors at every position, and compares all residual bytes to the supplied digest. Its JSON accounts separately for activations, registry, input, and each receipt's header, context, served words, signed coefficients and recursive body. The CPU build uses `cargo build --release --locked --offline -p oboro --no-default-features --features verifier-only,simd-sha512 --example replay_llama_pair`.
 
 The separate CPU receiver accepted measured packages at 1, 8 and 32 positions and reproduced every scalar and independent-oracle residual and trace. The first 32-position run used 10 recursive openings and 133,944,138 receipt bytes. Its complete public package was 137,266,443 bytes and CPU verification took 10.87 s. For the eight-position causal control, the issuer swapped the first two query captures and issued a valid fresh query receipt. A standalone verifier accepted that projection, obtaining both donor rows. The block verifier rejected it at the predecessor check under the original registry and input pins. [Per-tile wire sizes, differential digests and control](../measurements/llama31-8b-public-layer0-joint.json) · [Repeated matched trials](https://github.com/AbdelStark/oboro/issues/195)
+
+### Linked groups for replies longer than one cohort
+
+A joint opening carries at most 32 positions and a frame at most 32 MiB. A 512-token prompt with a 512-token greedy reply has 1,023 evaluated positions. The verifier therefore accepts one reply as consecutive groups of 32 positions, with a shorter last group, and carries the causal state between them itself. Nothing about the model registration or the OBPR v2 frame changes. [Why a single cohort cannot carry the workload](../measurements/llama31-8b-inferenceproofs-l1.md)
+
+The request is `OBRQ v1`: the header `OBRQ\x01\0\0\0`, the prompt and reply counts as LE32, then every prompt and reply token as LE32 in order. Each side holds 1 to 512 tokens. The verifier pins the request's SHA-512 from its own prompt and claimed reply. The graph evaluates every token except the last predicted one, so the 512 + 512 request has 32 groups.
+
+Every receipt of group `g` binds this digest as its request context, at the registered slot and row offset:
+
+```text
+SHA-512("OBORO-llama31-linked-greedy-reply-group-v1" || registry_sha512 || SHA-512(request) || LE32(g))
+```
+
+A receipt issued for one group cannot serve another group, another request or another registry. The digest does not name the earlier state. Each receipt is a public statement about public rows, so the issuer can prove the groups in any order or in parallel. The link between groups is made by the verifier's replay, described next.
+
+The state between groups is the K/V history of all earlier positions: per layer and position, the rotated key and the raw value, 131,072 bytes per position. The verifier holds it in memory or exports it as `OBRK v1`: the header `OBRK\x01\0\0\0`, the next position as LE32, the registry and request SHA-512, then the layer-major K/V rows. An exported state is restored only under the SHA-512 this verifier recorded when it wrote the bytes. The package never supplies a state or a state pin. Restoration also requires a whole number of groups, a position before the end of the request, and matching registry and request digests.
+
+To verify group `g` the verifier takes the state at position `32g`. The state fixes the group index, so a group cannot be skipped, repeated or reordered. It then:
+
+1. charges the union bound for every group of the whole request and requires Policy 3 before reading a receipt;
+2. checks each embedding row against the registered root for the request's token at that absolute position;
+3. verifies all 336 joint receipts of the group on the provisional public rows under the group digest;
+4. appends the positions in order on the carried state. Each projection input must equal the graph's own predecessor, exactly as in a single cohort. Rotary coefficients use the absolute position. Causal attention reads every earlier key and value, including those from earlier groups;
+5. requires each full-vocabulary winner from the last prompt position onward to equal the next requested token. The winner at the last position of a group is compared with the first input of the next group.
+
+The successor state leaves the verifier only when the whole group passes. The reply is accepted when the last group passes on the state chain that started empty.
+
+Long context needs two arithmetic extensions. The rotary table now covers absolute positions 0 to 1,023. A directed-interval generator produces it, each interval must round to one BF16 word, and its first 32 rows are the previously registered table byte for byte. The stable softmax normalizes up to 1,024 exponential terms against their exact sum on the integer lattice. Both are fixed public arithmetic and have no challenge. [Rotary generator](../../scripts/llama31_block_rope.py) · [Sequence arithmetic](../../crates/oboro/src/public_bf16_singleton/pair.rs)
+
+The soundness error of one reply is the sum of the joint bounds of its groups, rounded upward at each addition. Thirty-two groups cost five bits against one 32-position cohort. The argument is the same conditioning as for tiles within a cohort: at the first incorrect accepted tile of the first incorrect group, the complete honest prefix is fixed and the fresh challenges give that tile's bound. [Linked reply verifier](../../crates/oboro/src/public_bf16_model/reply.rs)
+
+The constructive controls are a substituted state under the recorded pin, a state claiming the next boundary over the same rows, a state from another registry or request, a request with one changed word past a group boundary, distinct receipt contexts for every group of every request, and a changed greedy word on either side of each boundary. [Negative control](../../crates/oboro/tests/negative_controls.rs) · [Boundary tests](../../crates/oboro/src/public_bf16_model/tests.rs)
+
+```sh
+prove_llama_singleton reply-preflight REGISTRY REGISTRY_SHA512 REQUEST REQUEST_SHA512 CAPTURE EMBEDDINGS
+prove_llama_singleton reply-group RUN REGISTRATION CAPTURE REGISTRY_SHA512 GROUP REQUEST_SHA512 0 225 SHARDS...
+replay_llama_pair reply-group GROUP_PUBLIC REGISTRY_SHA512 REQUEST_SHA512 STATE_IN STATE_SHA512 STATE_OUTDIR
+```
+
+The preflight replays a numerical capture on the verifier's graph before any proof is issued. It checks no receipt and is not a verification. Each group's public directory has the layout of a single generation cohort: `registry.bin`, `request.bin`, the group's `embeddings`, `activations` and `receipts`. The first group takes `- -` for the state. Every later call takes the state file and digest printed by the previous one.
