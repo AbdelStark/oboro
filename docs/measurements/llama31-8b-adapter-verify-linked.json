@@ -476,5 +476,68 @@
    "adapter_wall_seconds": 11.82,
    "peak_rss_kib_including_children": 21660
   }
- ]
+ ],
+ "model_binding": {
+  "note": "The accepted 32 proof parts verified against two other registries, each built from the registered one by replacing the layer-0 K entry with a genuine public registration from the earlier changed-K control. No GPU work. The physical inventory check that rejects the changed model is the release verifier's fixed 291-tensor list, so this shows the full-reply path reaches it; it is the same check as on the short reply.",
+  "source_measurement": "llama31-8b-changed-k.json",
+  "helper": "scripts/llama31-changed-k.py candidate",
+  "public_registrations_sha256": {
+   "changed_k": "4e8dcfeab91f20b6d94bf994e3769446040413ba43b971a4e16f349597707d9d",
+   "reregistered_unchanged_k": "d5847a43b784a3dafb3219c02f2de608fb91a63fab38cfe7c4b214bfce1ba7cb"
+  },
+  "slurm_job": 9412,
+  "node": "rtx-cc-2",
+  "runs": [
+   {
+    "case": "changed-model",
+    "registry_sha512": "b05e090e1da808efbbb9399c71d506009b9c973fd03c8b34eca064ea3bf5b51e6eab015f9f7c50e0a4c60ff666e32143604ccfc915a45bbf0f7e15f33fd738a1",
+    "registry_sha256": "75766127d3d904e3b2f57e2e341d7fea144537e0ef9aaa9d25478978c5c65e48",
+    "bytes_differing_from_registered": 128,
+    "verdict": "reject",
+    "native_exit_code": 1,
+    "raw_last_line": "Error: OboroError(\"OBR-VRFY-011\")",
+    "native_seconds": 0.034184837,
+    "receipts_opened": 0,
+    "native_socket_calls": 0,
+    "observed_isolation": {
+     "isolation": "Landlock",
+     "abi": 4,
+     "external_decoy_read": "denied",
+     "handled_tcp_bind_connect": true
+    },
+    "adapter_job_schema_valid": true,
+    "adapter_out_schema_valid": true,
+    "command_line_schema_valid": true,
+    "peak_rss_kib_including_children": 21668,
+    "job_sha256": "82b7d2d119692841b3d06dbbd60218151da614805c70f3c7edecf4209dac4b7f",
+    "out_sha256": "d98e1b1837940c3949483da332fb78aa7757ea59ba8f964cf6df9191e585defc",
+    "strace_sha256": "f8154229f0221dbace2b8486da60bfb35b9bbd0dd73bddc3d04429413e03c55b"
+   },
+   {
+    "case": "reregistered-model",
+    "registry_sha512": "0a90870eeb1461dcedf4b2de54d6ce65f2cbf243c4a76f36f08f11c80d517a9263c9ae2758ab977289c62b04d480e2cb031001f08827dcd653ef4e31697d176e",
+    "registry_sha256": "af2c3caf8d55471ba3a5b9199ae38dcb14305f3461b3122694cec7dbc2d4b634",
+    "bytes_differing_from_registered": 63,
+    "verdict": "reject",
+    "native_exit_code": 1,
+    "raw_last_line": "Error: OboroError(\"OBR-WIRE-009\")",
+    "native_seconds": 0.15000474700000002,
+    "receipts_opened": 1,
+    "native_socket_calls": 0,
+    "observed_isolation": {
+     "isolation": "Landlock",
+     "abi": 4,
+     "external_decoy_read": "denied",
+     "handled_tcp_bind_connect": true
+    },
+    "adapter_job_schema_valid": true,
+    "adapter_out_schema_valid": true,
+    "command_line_schema_valid": true,
+    "peak_rss_kib_including_children": 21668,
+    "job_sha256": "10df0b0380e55ed31f4f7a8694fcfb8bc10d4d2fc4d71c167372e6a116c2c7ae",
+    "out_sha256": "fc86c5147fb6d456cebfca5d6c12a054ab6219ae68b3279c4cf8512e0d7bfaa9",
+    "strace_sha256": "f97596bf673f715a75522309050d857729574a7927c5bc7223f3a082b9667e0c"
+   }
+  ]
+ }
 }
