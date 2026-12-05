@@ -301,6 +301,7 @@ fn generation_authenticates_every_embedding_and_charges_the_complete_joint_sched
     paths[0].siblings.push(branches[1]);
     paths[1].siblings.push(branches[0]);
     let (mut registry, _) = fixture(hash_internal_node(&branches[1], &branches[0]));
+    linked_reply_groups(&registry, tokens, &words, &paths);
     let reply: Vec<_> = (0..7).map(|i| tokens[i % 2]).collect();
     let request = GenerationRequest::new(&tokens, 7, &reply).unwrap();
     let winners: Vec<_> = [vec![7], reply].concat();
@@ -509,4 +510,163 @@ fn append_restore_admits_only_the_authorized_current_head_and_session() {
     assert!(load(&bytes[1..], sha512(&bytes[1..]), session, 0, 8).is_err());
     assert!(registry.append_interactive_bits().unwrap() < registry.interactive_bits() - 5.0);
     assert!(registry.append_interactive_bits().unwrap() >= 360.0);
+}
+
+/// Runs on the two-leaf embedding tree of the generation test. The states are
+/// verifier-owned synthetic pins: they test the boundary, not a real K/V computation.
+fn linked_reply_groups(
+    registry: &ModelRegistry,
+    pair: [u32; 2],
+    words: &[Vec<u16>; 2],
+    paths: &[MerkleAuthPath512; 2],
+) {
+    let stream: Vec<_> = (0..70).map(|i| pair[i % 2]).collect();
+    let request = ReplyRequest::new(&stream[..20], &stream[20..]).unwrap();
+    assert_eq!((request.inputs().len(), request.groups()), (69, 3));
+    let opening = |id: &u32| {
+        let i = usize::from(*id == pair[1]);
+        (words[i].clone(), paths[i].clone())
+    };
+    let embeddings: Vec<_> = request.inputs().iter().map(opening).collect();
+    let limits = WireLimits::default();
+    let missing = |r: Result<_, OboroError>| {
+        matches!(
+            r.err(),
+            Some(OboroError::Verify(VerifyError::InvalidPolicy {
+                reason: "missing test projection receipt"
+            }))
+        )
+    };
+    let mut files = MissingTile(0);
+    let start = || ReplyPrefix::start(registry.digest(), &request).unwrap();
+    // A full first group reaches its first receipt. A short or long one does not.
+    assert!(missing(registry.verify_reply_group(
+        &request,
+        start(),
+        &embeddings[..32],
+        &mut files,
+        &limits
+    )));
+    for n in [31, 33] {
+        assert!(registry
+            .verify_reply_group(&request, start(), &embeddings[..n], &mut files, &limits)
+            .is_err());
+    }
+    assert_eq!(files.0, 1);
+
+    let state = |position: u32, request: &ReplyRequest, kv_positions: usize| {
+        let mut bytes = b"OBRK\x01\0\0\0".to_vec();
+        bytes.extend(position.to_le_bytes());
+        bytes.extend(registry.digest());
+        bytes.extend(request.digest());
+        bytes.resize(bytes.len() + kv_positions * 32 * 2 * 1024 * 2, 0);
+        bytes
+    };
+    let load = |b: &[u8], pin| ReplyPrefix::restore(registry.digest(), &request, b, pin);
+    let bytes = state(32, &request, 32);
+    let pin = sha512(&bytes);
+    let prefix = load(&bytes, pin).unwrap();
+    assert_eq!((prefix.position(), prefix.encode()), (32, bytes.clone()));
+    // The second group starts at the restored position and needs its own 32 rows.
+    assert!(registry
+        .verify_reply_group(&request, prefix, &embeddings[..31], &mut files, &limits)
+        .is_err());
+    assert_eq!(files.0, 1);
+    assert!(missing(registry.verify_reply_group(
+        &request,
+        load(&bytes, pin).unwrap(),
+        &embeddings[32..64],
+        &mut files,
+        &limits
+    )));
+    assert_eq!(files.0, 2);
+    // The last group holds the five remaining positions.
+    let last = state(64, &request, 64);
+    let mut tail = |n: usize| {
+        let prefix = load(&last, sha512(&last)).unwrap();
+        registry.verify_reply_group(
+            &request,
+            prefix,
+            &embeddings[64..64 + n],
+            &mut files,
+            &limits,
+        )
+    };
+    assert!(tail(4).is_err());
+    assert!(missing(tail(5)));
+    assert_eq!(files.0, 3);
+
+    // Substituted or altered state, wrong extent, position, model or request.
+    let mut other = bytes.clone();
+    other[141] = 0x80; // a valid signed zero under another digest
+    assert!(load(&other, pin).is_err());
+    load(&other, sha512(&other)).unwrap();
+    other[140..142].copy_from_slice(&0x7f80u16.to_le_bytes());
+    assert!(load(&other, sha512(&other)).is_err());
+    for bad in [
+        state(64, &request, 32),
+        state(32, &request, 64),
+        state(16, &request, 16),
+        state(0, &request, 0),
+        state(96, &request, 96),
+        [bytes.as_slice(), &[0]].concat(),
+        bytes[..bytes.len() - 1].to_vec(),
+    ] {
+        assert!(load(&bad, sha512(&bad)).is_err());
+    }
+    for at in [0, 4, 8, 12, 76] {
+        let mut bad = bytes.clone();
+        bad[at] ^= 1;
+        assert!(load(&bad, sha512(&bad)).is_err());
+    }
+    // One changed word just past the first boundary is another request: its
+    // state, group digests and feedback all differ.
+    let mut changed = stream.clone();
+    changed[33] = pair[0];
+    let changed = ReplyRequest::new(&changed[..20], &changed[20..]).unwrap();
+    let foreign = state(32, &changed, 32);
+    assert!(load(&foreign, sha512(&foreign)).is_err());
+    let foreign =
+        ReplyPrefix::restore(registry.digest(), &changed, &foreign, sha512(&foreign)).unwrap();
+    assert!(registry
+        .verify_reply_group(&request, foreign, &embeddings[32..64], &mut files, &limits)
+        .is_err());
+    assert_eq!(files.0, 3);
+    let context = |r: &ReplyRequest, g| registry.reply_group_context(r, g, 0, 0).unwrap();
+    assert_ne!(
+        context(&request, 0).request_sha512,
+        context(&request, 1).request_sha512
+    );
+    assert_ne!(
+        context(&request, 1).request_sha512,
+        context(&request, 2).request_sha512
+    );
+    assert_ne!(
+        context(&request, 0).request_sha512,
+        context(&changed, 0).request_sha512
+    );
+    assert_ne!(context(&request, 0).request_sha512, request.digest());
+    assert!(registry.reply_group_context(&request, 3, 0, 0).is_err());
+    assert!(registry.reply_group_context(&request, 0, 225, 0).is_err());
+    assert!(registry.reply_group_context(&request, 0, 0, 1).is_err());
+
+    // The whole request is charged before any group is admitted.
+    let full = ReplyRequest::new(&[7; 512], &[7; 512]).unwrap();
+    assert_eq!((full.inputs().len(), full.groups()), (1023, 32));
+    let one = registry.generation_interactive_bits(32).unwrap();
+    let all = registry.reply_interactive_bits(&full).unwrap();
+    // 32 groups of the fixture cost exactly five bits against one cohort.
+    assert!(all >= 360.0 && (one - all - 5.0).abs() < 1e-9);
+    let mut weak = fixture([8; 64]).0;
+    weak.interactive_error = registry.interactive_error;
+    for a in weak.projections.iter_mut().flatten() {
+        a.levels[0].q_queries = 1380;
+    }
+    assert!(weak.reply_interactive_bits(&full).is_err());
+    // An under-charged registry refuses the group before reading a receipt.
+    let first = ReplyPrefix::start(weak.digest(), &request).unwrap();
+    assert!(weak
+        .verify_reply_group(&request, first, &embeddings[..32], &mut files, &limits)
+        .is_err());
+    assert_eq!(files.0, 3);
 }

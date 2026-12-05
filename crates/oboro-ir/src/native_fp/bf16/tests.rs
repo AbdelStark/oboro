@@ -227,10 +227,19 @@ fn normalization_uses_exact_denominator_and_rounds_subnormal_ties() {
     let mut thirds = [0x3f80; 3];
     normalize_bf16_exp_terms(&mut thirds).unwrap();
     assert_eq!(thirds, [0x3eab; 3]);
+    // A long causal prefix: exact zeros do not move the three equal thirds,
+    // and 1,023 equal terms each round 1/1023 to 2^-10.
+    let mut long = [0u16; 1023];
+    long[..3].fill(0x3f80);
+    normalize_bf16_exp_terms(&mut long).unwrap();
+    assert!(long[..3] == [0x3eab; 3] && long[3..].iter().all(|&w| w == 0));
+    let mut flat = [0x3f80u16; 1023];
+    normalize_bf16_exp_terms(&mut flat).unwrap();
+    assert_eq!(flat, [0x3a80; 1023]);
     for mut bad in [
         vec![],
         vec![0],
-        vec![0x3f80; 33],
+        vec![0x3f80; 1025],
         vec![0x3f80, 0xbf00],
         vec![0x3f80, 0x7f80],
         vec![0x3f80, 0x3f81],

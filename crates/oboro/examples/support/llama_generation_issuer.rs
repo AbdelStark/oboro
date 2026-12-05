@@ -116,3 +116,100 @@ pub(super) fn preflight(args: &[String]) -> Result<()> {
     }
     Ok(())
 }
+
+struct CapturedPosition<'a> {
+    registry: &'a ModelRegistry,
+    stream: &'a mut File,
+    position: usize,
+    row: Vec<u16>,
+    next_slot: usize,
+}
+
+impl SingletonSource for CapturedPosition<'_> {
+    type Error = Box<dyn std::error::Error>;
+
+    fn embedding(&mut self, _: u32) -> Result<Vec<u16>> {
+        Ok(self.row.clone())
+    }
+    fn norm(&mut self, role: NormRole) -> Result<Vec<u16>> {
+        Ok(self.registry.gamma(role)?.to_vec())
+    }
+    fn project(&mut self, role: ProjectionRole, input: &[u16], outputs: usize) -> Result<Vec<u16>> {
+        let slot = projection_slot(role)?;
+        let (x, y) = super::joint::load_stream(self.stream, self.position, slot)?;
+        if slot != self.next_slot || x != input || y.len() != outputs {
+            return Err(format!(
+                "capture differs from the verifier graph at position {} slot {slot}",
+                self.position
+            )
+            .into());
+        }
+        self.next_slot += 1;
+        Ok(y)
+    }
+}
+
+/// Before any proof is issued, replay the whole numerical capture on the verifier's
+/// own graph. Every projection input and every greedy link must agree. This checks
+/// no receipt and no embedding path: it is not a verification.
+pub(super) fn reply_preflight(args: &[String]) -> Result<()> {
+    use oboro::public_bf16_model::{ReplyRequest, MAX_REPLY_REQUEST_BYTES};
+    use oboro::public_bf16_singleton::CausalSequence;
+    let [registry, registry_pin, request, request_pin, capture, embeddings] = args else {
+        return Err("expected REGISTRY REGISTRY_PIN REQUEST REQUEST_PIN CAPTURE EMBEDDINGS".into());
+    };
+    let registry = ModelRegistry::decode(
+        &read_bounded(Path::new(registry), MAX_REGISTRY_BYTES)?,
+        sha512_pin::parse_digest(registry_pin)?,
+    )?;
+    let request = ReplyRequest::decode(
+        &read_bounded(Path::new(request), MAX_REPLY_REQUEST_BYTES)?,
+        sha512_pin::parse_digest(request_pin)?,
+    )?;
+    let bits = registry.reply_interactive_bits(&request)?;
+    let model = llama3_1_8b();
+    let tokens = request.inputs();
+    let prompt = tokens.len() + 1 - request.reply().len();
+    let mut stream = File::open(capture)?;
+    let mut graph = CausalSequence::new(&SingletonShape::from_blueprint(&model)?, EPSILON_BITS)?;
+    let started = std::time::Instant::now();
+    for (p, &token) in tokens.iter().enumerate() {
+        let (row, path) = read_embedding_for(
+            &Path::new(embeddings).join(p.to_string()),
+            model.d_model,
+            model.vocab_size,
+        )?;
+        if path.leaf_index != token as usize {
+            return Err(format!("embedding {p} is for a different token").into());
+        }
+        let mut source = CapturedPosition {
+            registry: &registry,
+            stream: &mut stream,
+            position: p,
+            row,
+            next_slot: 0,
+        };
+        let result = graph.append(token, &mut source)?;
+        if source.next_slot != PROJECTION_COUNT
+            || (p + 1 >= prompt && result.token_id != request.reply()[p + 1 - prompt])
+        {
+            return Err(format!("capture breaks the greedy reply at position {p}").into());
+        }
+        if (p + 1) % 32 == 0 || p + 1 == tokens.len() {
+            println!(
+                r#"{{"kind":"llama31_reply_capture_preflight_progress","positions":{},"elapsed_s":{:.3}}}"#,
+                p + 1,
+                started.elapsed().as_secs_f64()
+            );
+        }
+    }
+    println!(
+        r#"{{"schema_version":1,"kind":"llama31_reply_capture_preflight","registry_sha512":"{registry_pin}","request_sha512":"{request_pin}","positions":{},"groups":{},"projection_inputs_matched":{},"greedy_links_matched":{},"reply_interactive_soundness_bits":{bits},"graph_seconds":{:.3},"receipts_checked":0,"verified":false}}"#,
+        tokens.len(),
+        request.groups(),
+        tokens.len() * PROJECTION_COUNT,
+        request.reply().len(),
+        started.elapsed().as_secs_f64()
+    );
+    Ok(())
+}
