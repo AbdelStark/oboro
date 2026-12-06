@@ -1,0 +1,370 @@
+{
+ "schema_version": 1,
+ "kind": "measured_llama31_8b_reply_wide_512_plus_512_h100",
+ "evidence_class": "MeasuredHardware",
+ "scope": "One complete 512 + 512 greedy reply (InferenceProofs v1.0 slot 1, request 0) proved with one opening per registered tile on one H100 SXM and verified on one CPU thread without weights. Two issuances of the same request: one into memory-backed storage, one durable on the node's disk. Single sample each. Public receipts disclose their intermediates. This is an H100 rehearsal: it is not an H200 measurement, not a harness session, and the ratios to the linked-group run are not a controlled comparison.",
+ "commit": "5f9432cd48672b04ec00b12698e585509bb4f8b7",
+ "registry_sha512": "18c36945ada37c1a7a4a78bffbf3be48ccd01c7f1636e09099a81fdf965408976d26ab8c7ad3369cbbd22320b98edecd3c884821c3493e6b97617cadda64ca96",
+ "request_sha512": "9c0b651f9d8a46908b33da335c83bd899b8c42a2ed02703acd6da7765c6a853dc8b4e4a57271bd01e8e2d94fb46365c96cafa18f5fd9afaaf793325ae18c2b17",
+ "request": {
+  "prompt_tokens": 512,
+  "reply_tokens": 512,
+  "evaluated_positions": 1023,
+  "groups": 32
+ },
+ "reply_le32_sha512": "163e91dca843055d7eb59f9ab30e62c448aa8ea246e0bcd6ab64fe0521085fc823b012218f887a8b3a3393ed0dcfcbfbcb82e8f72704209b4afdfc7cfae9ee0e",
+ "reply_interactive_soundness_bits": 386.16259044325034,
+ "hardware": {
+  "issuer": "NVIDIA H100 80GB HBM3, 81559 MiB",
+  "issuer_node": "h100-sxm-8-0",
+  "host_cpu": "2 x Intel Xeon Platinum 8480CL, 224 logical CPUs",
+  "worker_processes": 33,
+  "tile_threads": {
+   "layer_process": 4,
+   "head_process": 16
+  },
+  "cuda_mps": true,
+  "receiver_node": "h100-sxm-8-0",
+  "receiver_threads": 1,
+  "shared_node": "Other users' jobs ran on the node's other boards and CPUs during every run."
+ },
+ "package": {
+  "claims_bytes": 55997898240,
+  "activation_bytes": 2556026880,
+  "tiles": 336,
+  "claims_frames": 10752,
+  "files": 19375,
+  "disk_usage_bytes": 61304425132
+ },
+ "memory_backed": {
+  "job": 9587,
+  "issue_wall_seconds": 34.184,
+  "allocated_gpu_seconds": 41,
+  "allocated_cpus": 160,
+  "worker_processes": 33,
+  "worker_thread_seconds": {
+   "weight_read": 71.1,
+   "capture_read": 10.6,
+   "base_reconstruction": 494.8,
+   "contractions": 616.7,
+   "openings": 2007.2,
+   "encoding": 48.2,
+   "publication": 41.1
+  },
+  "process_seconds": 893.5,
+  "gpu_samples": 18,
+  "mean_gpu_utilisation_pct": 65.3,
+  "peak_board_used_mib": 32112,
+  "issuer_sha256": "5058da8aae4f10649184f2ece26ad6af27c176577c566a0a1611f7d50b5cd788",
+  "cpu_replay": {
+   "wall_seconds": 2049.24,
+   "user_seconds": 2023.48,
+   "max_rss_kib": 599680
+  },
+  "receiver_sha256": "3ba821f999f4637609d16a0eb36c394ea38d20ca89f49ce72b90182e62fa21ed",
+  "opening_bytes": 2722546000,
+  "claims_bytes": 55997898240,
+  "activation_bytes": 2556026880,
+  "verdict_sha256": "743e61ee06741933476fe963f9aab620ef5e4ddf291d75d5ba6b89ba1a8a69c6",
+  "verified_bytes": 61276471120,
+  "verify_job": 9589,
+  "storage": "/dev/shm (tmpfs). Not durable."
+ },
+ "durable": {
+  "job": 9588,
+  "issue_wall_seconds": 71.007,
+  "allocated_gpu_seconds": 76,
+  "allocated_cpus": 160,
+  "worker_processes": 33,
+  "worker_thread_seconds": {
+   "weight_read": 57.4,
+   "capture_read": 8.8,
+   "base_reconstruction": 340.5,
+   "contractions": 455.0,
+   "openings": 1439.7,
+   "encoding": 38.7,
+   "publication": 5777.8
+  },
+  "process_seconds": 2113.3,
+  "gpu_samples": 36,
+  "mean_gpu_utilisation_pct": 40.8,
+  "peak_board_used_mib": 34380,
+  "issuer_sha256": "5058da8aae4f10649184f2ece26ad6af27c176577c566a0a1611f7d50b5cd788",
+  "cpu_replay": {
+   "wall_seconds": 2041.66,
+   "user_seconds": 2019.07,
+   "max_rss_kib": 600300
+  },
+  "receiver_sha256": "3ba821f999f4637609d16a0eb36c394ea38d20ca89f49ce72b90182e62fa21ed",
+  "opening_bytes": 2722576528,
+  "claims_bytes": 55997898240,
+  "activation_bytes": 2556026880,
+  "verdict_sha256": "1634f1018e1d127e97d74988721b28af4a38dd3e911defd95990217454d8aa07",
+  "verified_bytes": 61276501648,
+  "verify_job": 9590,
+  "storage": "ext4 on the node's NVMe, every file synced before its rename. Measured write rate of that disk: about 1.0 GB/s."
+ },
+ "oracle_winners_and_logits_digests_matched": 1023,
+ "linked_group_run": {
+  "source": "llama31-8b-public-linked-reply.json",
+  "hardware": {
+   "issuer": "NVIDIA H100 NVL, GPU-613f00fe-8e93-7748-c493-f7d77442ec7f, 570.211.01, 9.0, 95830 MiB",
+   "issuer_node": "h100-nvl-1-0-cc",
+   "worker_lanes": 4,
+   "cpus": 16,
+   "receiver_node": "rtx-cc-2",
+   "receiver_threads": 1
+  },
+  "warm_issue_seconds": 6769.163,
+  "public_bytes": 145702795740,
+  "cpu_replay_wall_seconds": 10129.29,
+  "reply_interactive_soundness_bits": 381.16259044325034
+ },
+ "earlier_configurations": [
+  {
+   "job": 9478,
+   "change": "First reply-wide issuer, 16 processes of one thread",
+   "mps": false,
+   "storage": "disk",
+   "allocated_cpus": 18,
+   "issue_wall_seconds": 341.95
+  },
+  {
+   "job": 9527,
+   "change": "Byte-lane products, 32 processes, 16 head threads",
+   "mps": false,
+   "storage": "disk",
+   "allocated_cpus": 48,
+   "issue_wall_seconds": 108.193
+  },
+  {
+   "job": 9537,
+   "change": "48 processes",
+   "mps": false,
+   "storage": "disk",
+   "allocated_cpus": 64,
+   "issue_wall_seconds": 102.286
+  },
+  {
+   "job": 9538,
+   "change": "32 processes sharing the board through MPS",
+   "mps": true,
+   "storage": "disk",
+   "allocated_cpus": 48,
+   "issue_wall_seconds": 96.186
+  },
+  {
+   "job": 9539,
+   "change": "48 processes, MPS",
+   "mps": true,
+   "storage": "disk",
+   "allocated_cpus": 64,
+   "issue_wall_seconds": 89.916
+  },
+  {
+   "job": 9546,
+   "change": "48 processes, MPS",
+   "mps": true,
+   "storage": "memory",
+   "allocated_cpus": 64,
+   "issue_wall_seconds": 71.595
+  },
+  {
+   "job": 9549,
+   "change": "One process per layer, two tile threads",
+   "mps": true,
+   "storage": "memory",
+   "allocated_cpus": 80,
+   "issue_wall_seconds": 52.356
+  },
+  {
+   "job": 9550,
+   "change": "One process per layer, two tile threads",
+   "mps": true,
+   "storage": "disk",
+   "allocated_cpus": 80,
+   "issue_wall_seconds": 92.518
+  },
+  {
+   "job": 9567,
+   "change": "One tile queue per process, four threads",
+   "mps": true,
+   "storage": "memory",
+   "allocated_cpus": 160,
+   "issue_wall_seconds": 34.863
+  },
+  {
+   "job": 9580,
+   "change": "One tile queue per process, six threads",
+   "mps": true,
+   "storage": "memory",
+   "allocated_cpus": 180,
+   "issue_wall_seconds": 35.685
+  }
+ ],
+ "earlier_packages_accepted": {
+  "note": "Packages written by two earlier issuers of the same wire format, accepted by the receiver built from the parent commit 4deb0f3.",
+  "receiver_sha256": "a0860ea55d76ca324fa3155d1a5a53a08b784a62c18c4544039f424226d2f0cf",
+  "jobs": {
+   "main16": 9535,
+   "m32": 9536
+  },
+  "cpu_replay": {
+   "main16": {
+    "wall_seconds": 2088.66,
+    "user_seconds": 2058.06,
+    "max_rss_kib": 598968
+   },
+   "m32": {
+    "wall_seconds": 2088.58,
+    "user_seconds": 2057.2,
+    "max_rss_kib": 600184
+   }
+  }
+ },
+ "device_memory_exhaustion": [
+  {
+   "job": 9579,
+   "request": "512 + 512",
+   "tile_threads_per_layer_process": 10,
+   "peak_board_used_mib": 80828,
+   "outcome": "Two processes exited 1 with a device allocation error. No package was accepted."
+  },
+  {
+   "job": 9593,
+   "request": "32 + 1",
+   "tile_threads_per_layer_process": 4,
+   "peak_board_used_mib": 71236,
+   "outcome": "Two processes exited 1 with a device allocation error. Reissued with two threads."
+  }
+ ],
+ "feedback_twins": {
+  "note": "Both prove positions 0..31 of the same prompt as a one-word reply. The accepted twin claims the model's winner at position 31. The rejected twin claims that token XOR 1.",
+  "accepted": {
+   "issue_job": 9592,
+   "verify_job": 9594,
+   "reply_word": 11,
+   "cpu_replay": {
+    "wall_seconds": 229.2,
+    "user_seconds": 224.86,
+    "max_rss_kib": 199892
+   }
+  },
+  "rejected": {
+   "issue_job": 9596,
+   "verify_job": 9597,
+   "reply_word": 10,
+   "error": "Error: OboroError(\"OBR-VRFY-011\")",
+   "cpu_replay": {
+    "wall_seconds": 221.46,
+    "user_seconds": 216.58,
+    "max_rss_kib": 200144
+   }
+  }
+ },
+ "controls": {
+  "job": 9591,
+  "note": "Each case is a hard-linked copy of the durable package with the named file replaced. Nine cases ran side by side with the package's own verification.",
+  "cases": [
+   {
+    "case": "swapped-openings",
+    "exit_status": 1,
+    "rejected": true,
+    "seconds": 4.51,
+    "error": [
+     "Error: OboroError(\"OBR-PCS-008\")"
+    ]
+   },
+   {
+    "case": "another-groups-claims",
+    "exit_status": 1,
+    "rejected": true,
+    "seconds": 3.89,
+    "error": [
+     "Error: OboroError(\"OBR-WIRE-009\")"
+    ]
+   },
+   {
+    "case": "changed-diagonal",
+    "exit_status": 1,
+    "rejected": true,
+    "seconds": 0.63,
+    "error": [
+     "Error: OboroError(\"OBR-IR-010\")"
+    ]
+   },
+   {
+    "case": "changed-served-word-last-tile",
+    "exit_status": 1,
+    "rejected": true,
+    "seconds": 730.01,
+    "error": [
+     "Error: OboroError(\"OBR-IR-010\")"
+    ]
+   },
+   {
+    "case": "changed-activation",
+    "exit_status": 1,
+    "rejected": true,
+    "seconds": 31.38,
+    "error": [
+     "Error: OboroError(\"OBR-WIRE-009\")"
+    ]
+   },
+   {
+    "case": "changed-first-opening",
+    "exit_status": 1,
+    "rejected": true,
+    "seconds": 3.05,
+    "error": [
+     "Error: OboroError(\"OBR-PCS-005\")"
+    ]
+   },
+   {
+    "case": "changed-last-opening",
+    "exit_status": 1,
+    "rejected": true,
+    "seconds": 706.7,
+    "error": [
+     "Error: OboroError(\"OBR-PCS-005\")"
+    ]
+   },
+   {
+    "case": "missing-opening",
+    "exit_status": 1,
+    "rejected": true,
+    "seconds": 709.18,
+    "error": [
+     "Error: OboroError(\"OBR-PRVR-005\")"
+    ]
+   },
+   {
+    "case": "extra-opening",
+    "exit_status": 1,
+    "rejected": true,
+    "seconds": 706.9,
+    "error": [
+     "Error: OboroError(\"OBR-PRVR-005\")"
+    ]
+   },
+   {
+    "case": "low-diagonal-first",
+    "exit_status": 1,
+    "rejected": true,
+    "seconds": 1.91,
+    "error": [
+     "Error: OboroError(\"OBR-PCS-005\")"
+    ]
+   },
+   {
+    "case": "low-diagonal-second",
+    "exit_status": 1,
+    "rejected": true,
+    "seconds": 1.79,
+    "error": [
+     "Error: OboroError(\"OBR-PCS-005\")"
+    ]
+   }
+  ]
+ }
+}
