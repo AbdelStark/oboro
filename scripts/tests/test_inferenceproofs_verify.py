@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
 import tarfile
 import tempfile
 import unittest
@@ -150,6 +151,83 @@ print(json.dumps(record))
             job["claimed_output"] = reply
             with self.assertRaisesRegex(ValueError, "wrong linked proof parts"):
                 run("missing", drop="group-01.tar")
+
+    def test_whole_reply_gives_every_group_and_the_openings_to_one_native_call(self):
+        # A stand-in for the native verifier: it needs every group and all openings, and predicts token + 1.
+        native = """#!/usr/bin/env python3
+import hashlib, json, os, struct, sys
+from pathlib import Path
+_, mode, run, pin, request_pin = sys.argv
+raw = Path("00/public/request.bin").read_bytes()
+assert mode == "reply" and hashlib.sha512(raw).hexdigest() == request_pin
+prompt, reply = struct.unpack_from("<2I", raw, 8)
+inputs = prompt + reply - 1
+groups = -(-inputs // 32)
+ok = sorted(os.listdir(".")) == [f"{g:02}" for g in range(groups)] + ["openings"]
+ok = ok and len(os.listdir("openings")) == 336 and Path("openings/000-000007.obpr").read_bytes() == b"opening 7"
+for g in range(groups):
+    public = Path(f"{g:02}/public")
+    n = sum(len(os.listdir(public / d)) for d in ("receipts", "activations", "embeddings"))
+    ok = ok and n == 336 + 225 + min(inputs, 32 * g + 32) - 32 * g and (public / "request.bin").read_bytes() == raw
+if not ok or os.environ.get("REJECT_REPLY"):
+    sys.exit('Error: OboroError("OBR-PCS-005")')
+print(json.dumps(dict(kind="verified_public_llama31_reply", verified=True, registry_sha512=pin,
+                      request_sha512=request_pin, groups=groups, position_range=[0, inputs], reply_complete=True,
+                      tiles=336, results=[dict(position=p, winner=p + 1) for p in range(inputs)])))
+"""
+        prompt, reply = list(range(40)), list(range(40, 70))  # 69 positions: groups of 32, 32 and 5
+        job = {"schema": "adapter-job/1", "contract": "adapter/1", "subcommand": "verify",
+               "proof_dir": "/io/proof", "verifier_files": ["/io/verifier/registry.bin"],
+               "commitment_id": "ab" * 64, "request": prompt, "claimed_output": reply,
+               "shape": {"prompt_tokens": 40, "output_tokens": 30}}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            binary = root / "native"
+            binary.write_text(native)
+            binary.chmod(0o700)
+            for g, n in enumerate((32, 32, 5)):
+                names = ([f"000-{i:06}.obpr" for i in range(336)]
+                         + [f"{i:03}.bf16" for i in range(225)] + [f"emb-{i}.bin" for i in range(n)])
+                for name in names:
+                    file = root / "run" / f"{g:02}" / "public" / adapter.part_path(name, n)[0]
+                    file.parent.mkdir(parents=True, exist_ok=True)
+                    file.write_bytes(name.encode())
+            (root / "run/openings").mkdir()
+            for i in range(336):
+                (root / "run/openings" / f"000-{i:06}.obpr").write_bytes(f"opening {i}".encode())
+
+            def run(case, change=lambda proof: None):
+                io = root / case
+                (io / "verifier").mkdir(parents=True)
+                (io / "verifier/registry.bin").write_bytes(b"registry")
+                adapter.pack(root / "run", io / "proof", linked=True)
+                change(io / "proof")
+                out = adapter.verify(io, job, str(binary))
+                commands = [json.loads(line) for line in (io / "commands.jsonl").read_text().splitlines()]
+                self.assertEqual([p.name for p in io.iterdir() if p.name.startswith("oboro-verify-")], [])
+                return out, commands
+
+            out, commands = run("honest")
+            self.assertEqual((out["verdict"], out["raw_exit_code"], len(commands)), ("accept", 0, 1))
+            self.assertEqual(commands[0]["argv"][1:3], ["reply", "."])
+            os.environ["REJECT_REPLY"] = "1"
+            try:
+                out, commands = run("rejected")
+            finally:
+                del os.environ["REJECT_REPLY"]
+            self.assertEqual((out["verdict"], out["raw_exit_code"], len(commands)), ("reject", 1, 1))
+            job["claimed_output"] = reply[:-1] + [0]  # the stand-in still predicts token + 1
+            with self.assertRaisesRegex(ValueError, "unexpected native verifier success"):
+                run("other-reply")
+            job["claimed_output"] = reply
+            with self.assertRaisesRegex(ValueError, "wrong linked proof parts"):
+                run("missing-group", lambda proof: (proof / "group-01.tar").unlink())
+            # An openings part may hold openings only, and all 336 of them.
+            with self.assertRaisesRegex(ValueError, "invalid cohort trailer"):
+                run("group-as-openings", lambda proof: shutil.copyfile(proof / "group-02.tar", proof / "openings.tar"))
+            (root / "run/openings/000-000335.obpr").unlink()
+            with self.assertRaisesRegex(ValueError, "wrong number of openings"):
+                run("short")
 
     def test_proof_cannot_supply_trusted_inputs_or_symlink_them(self):
         for name in ("registry.bin", "request.bin", "emb-8.bin", "../registry.bin", "225.bf16"):

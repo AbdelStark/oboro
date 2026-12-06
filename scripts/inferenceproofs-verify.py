@@ -2,7 +2,8 @@
 """Verify an imported public reply using the InferenceProofs adapter/1 job.
 
 A BOS + Hello prompt with 7 or 31 reply tokens is one cohort. Any other shape of up to
-512 + 512 tokens is a linked reply with one USTAR part per 32-position group."""
+512 + 512 tokens is a linked reply with one USTAR part per 32-position group. A package
+that also holds `openings.tar` opens each registered tile once for the whole reply."""
 import hashlib
 import json
 import os
@@ -117,6 +118,15 @@ def pack(public, destination, grouped=False, linked=False):
                 raise ValueError("expected consecutive group directories from 00")
             for g in groups:
                 write_cohort(public / g / "public", stage / f"group-{g}.tar", range(1, 33))
+            if (public / "openings").is_dir():  # one opening per tile for the whole reply
+                names = sorted(bounded_names(public / "openings", 336))
+                if len(names) != 336:
+                    raise ValueError("wrong number of openings")
+                with tarfile.open(stage / "openings.tar", "x:", format=tarfile.USTAR_FORMAT) as archive:
+                    for name in names:
+                        public_file(public / "openings" / name, part_path(name, 0)[1])
+                        with (public / "openings" / name).open("rb") as f:
+                            archive.addfile(cohort_member(name, os.fstat(f.fileno()).st_size), f)
         elif grouped:
             write_cohort(public, stage / "cohort.tar")
         else:
@@ -131,18 +141,21 @@ def cohort_member(name, size):
     return member
 
 
-def unpack_cohort(archive, public, positions):
+def unpack_cohort(archive, public, positions, openings=False):
+    """`openings` reads the 336 openings of a whole reply into `public` itself."""
     public_file(archive, 64 << 30)
     last_name = ""
-    remaining_members = {"receipts": 336, "activations": 225, "embeddings": positions}
+    remaining_members = {"receipts": 336, "activations": 225 * (not openings), "embeddings": positions}
     # Read a single plain USTAR header before any payload or metadata allocation.
     with archive.open("rb") as source:
-        for _ in range(336 + 225 + positions):
+        for _ in range(sum(remaining_members.values())):
             header = source.read(tarfile.BLOCKSIZE)
             member = tarfile.TarInfo.frombuf(header, "ascii", "strict")
             relative, cap = part_path(member.name, positions)
             kind = relative.parts[0]
             remaining_members[kind] -= 1
+            if openings:
+                relative = Path(relative.name)
             if not (last_name < member.name and 0 < member.size <= cap
                     and remaining_members[kind] >= 0
                     and header == cohort_member(member.name, member.size).tobuf(tarfile.USTAR_FORMAT)):
@@ -178,13 +191,39 @@ def run_native(io, public, argv):
     return proc.returncode, lines[-1] if lines else "", seconds
 
 
+def verify_whole(io, work, proof, registry, request, prompt, reply, pin, request_pin, binary):
+    """One opening per tile for the whole reply. The native verifier takes every group
+    at once and accepts nothing before the end."""
+    inputs = len(prompt) + len(reply) - 1
+    groups = -(-inputs // 32)
+    for g in range(groups):
+        public = work / f"{g:02}" / "public"
+        public.mkdir(parents=True)
+        shutil.copyfile(registry, public / "registry.bin")
+        (public / "request.bin").write_bytes(request)
+        unpack_cohort(proof / f"group-{g:02}.tar", public, min(inputs, 32 * g + 32) - 32 * g)
+    unpack_cohort(proof / "openings.tar", work / "openings", 0, openings=True)
+    code, last, seconds = run_native(io, work, [binary, "reply", ".", pin, request_pin])
+    if code:
+        return code, last, seconds, False
+    r = json.loads(last)
+    if (r.get("kind"), r.get("verified"), r.get("registry_sha512"), r.get("request_sha512"),
+        r.get("groups"), r.get("position_range"), r.get("reply_complete"), r.get("tiles")) != (
+            "verified_public_llama31_reply", True, pin, request_pin, groups, [0, inputs], True, 336):
+        raise ValueError("unexpected native verifier success record")
+    return 0, last, seconds, [x["winner"] for x in r["results"]][len(prompt) - 1:] == reply
+
+
 def verify_linked(io, work, proof, registry, request, prompt, reply, pin, request_pin, binary):
     """Verify the groups in order. The state digest for each group is the one the
     native verifier printed when it accepted the group before."""
     inputs = len(prompt) + len(reply) - 1
     groups = -(-inputs // 32)
     parts = [f"group-{g:02}.tar" for g in range(groups)]
-    if sorted(bounded_names(proof, groups)) != parts:
+    names = sorted(bounded_names(proof, groups + 1))
+    if names == [*parts, "openings.tar"]:
+        return verify_whole(io, work, proof, registry, request, prompt, reply, pin, request_pin, binary)
+    if names != parts:
         raise ValueError("wrong linked proof parts")
     (work / "states").mkdir()
     state, winners, total = ["-", "-"], [], 0.0
