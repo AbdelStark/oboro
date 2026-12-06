@@ -669,4 +669,30 @@ fn linked_reply_groups(
         .verify_reply_group(&request, first, &embeddings[..32], &mut files, &limits)
         .is_err());
     assert_eq!(files.0, 3);
+
+    // One opening per tile for the whole request costs what one cohort costs.
+    let wide = registry.reply_wide_interactive_bits(&full).unwrap();
+    assert!((wide - one).abs() < 1e-9);
+    assert!(weak.reply_wide_interactive_bits(&full).is_err());
+    // It reads the first claims frame only with every embedding and a charged
+    // registry. Otherwise no group is opened.
+    let wide = |registry: &ModelRegistry, embeddings: &[(Vec<u16>, MerkleAuthPath512)]| {
+        let (mut opened, mut openings) = (0, MissingTile(0));
+        let open = |_| {
+            opened += 1;
+            Ok(MissingTile(0))
+        };
+        let r = registry.verify_reply(&request, embeddings, open, &mut openings, &limits);
+        assert_eq!(openings.0, 0);
+        let reached = matches!(
+            r.err(),
+            Some(OboroError::Verify(VerifyError::InvalidPolicy {
+                reason: "missing test projection receipt"
+            }))
+        );
+        (reached, opened)
+    };
+    assert_eq!(wide(registry, &embeddings), (true, 3));
+    assert_eq!(wide(registry, &embeddings[..68]), (false, 0));
+    assert_eq!(wide(&weak, &embeddings), (false, 0));
 }

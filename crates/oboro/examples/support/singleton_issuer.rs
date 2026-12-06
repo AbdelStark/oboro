@@ -218,6 +218,7 @@ pub(super) struct IssuanceCounts {
     pub receipts_reused: usize,
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct RegisteredSlot<'a> {
     pub directory: &'a Path,
     pub anchors: &'a [Bf16ProjectionAnchor],

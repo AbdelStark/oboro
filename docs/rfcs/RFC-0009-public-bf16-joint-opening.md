@@ -260,4 +260,4 @@ prove_llama_singleton reply RUN REGISTRATION CAPTURE REGISTRY_SHA512 REQUEST_SHA
 replay_llama_pair reply RUN REGISTRY_SHA512 REQUEST_SHA512
 ```
 
-`RUN/GG/public` holds each group's `registry.bin`, `request.bin` and `embeddings` before issuance. The issuer adds `activations` and the claims frames under `receipts`, and writes the openings to `RUN/openings`. Worker processes take disjoint slot ranges `FIRST END`. `OBORO_TILE_WORKERS=N` lets one process open up to `N` tiles of a slot at once.
+`RUN/GG/public` holds each group's `registry.bin`, `request.bin` and `embeddings` before issuance. The issuer adds `activations` and the claims frames under `receipts`, and writes the openings to `RUN/openings`. Worker processes take disjoint slot ranges `FIRST END`. `OBORO_TILE_WORKERS=N` lets one process open up to `N` tiles of its slot range at once. It holds the weights of that whole range in memory, and each tile in flight needs device memory for its source and products.

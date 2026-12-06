@@ -17,6 +17,8 @@ struct JointFiles {
     activation_bytes: usize,
     frame_bytes: Vec<JointTileBytes>,
     receipts: ReceiptFiles,
+    /// Claims and activation bytes read by every source that shares this cell.
+    read: std::rc::Rc<std::cell::Cell<[u64; 2]>>,
 }
 
 impl JointFiles {
@@ -40,13 +42,17 @@ impl JointFiles {
                 tiles: 0,
                 cap: limits.max_obp_bytes.min(32 << 20),
             },
+            read: Default::default(),
         })
     }
 }
 
 impl SingletonReceipts for JointFiles {
     fn next_tile(&mut self, slot: u32, offset: u32) -> std::result::Result<Vec<u8>, OboroError> {
-        self.receipts.next_tile(slot, offset)
+        let bytes = self.receipts.next_tile(slot, offset)?;
+        let [claims, activations] = self.read.get();
+        self.read.set([claims + bytes.len() as u64, activations]);
+        Ok(bytes)
     }
     fn finish(&mut self) -> std::result::Result<(), OboroError> {
         self.receipts.finish()
@@ -75,6 +81,8 @@ impl JointBlockFiles for JointFiles {
             .into());
         }
         self.activation_bytes += size;
+        let [claims, activations] = self.read.get();
+        self.read.set([claims, activations + size as u64]);
         Ok(data
             .chunks_exact(row_bytes)
             .map(|row| {
@@ -401,7 +409,6 @@ pub(super) fn reply(args: &[String]) -> Result<()> {
     check_directory(run, &entries)?;
     let total = request.inputs().len();
     let mut embeddings = Vec::with_capacity(total);
-    let mut package_bytes = [0u64; 2];
     for (g, name) in names.iter().enumerate() {
         check_directory(&run.join(name), &[("public", true)])?;
         let dir = public(g);
@@ -412,11 +419,6 @@ pub(super) fn reply(args: &[String]) -> Result<()> {
             return Err("a group package names another registry or request".into());
         }
         embeddings.extend(generation_embeddings(&dir, (total - 32 * g).min(32))?);
-        for (sum, folder) in package_bytes.iter_mut().zip(["receipts", "activations"]) {
-            for entry in std::fs::read_dir(dir.join(folder))? {
-                *sum += entry?.metadata()?.len();
-            }
-        }
     }
     let limits = WireLimits::default();
     let mut openings = ReceiptFiles {
@@ -425,12 +427,15 @@ pub(super) fn reply(args: &[String]) -> Result<()> {
         bytes: 0,
         cap: limits.max_obp_bytes.min(32 << 20),
     };
+    let read = std::rc::Rc::new(std::cell::Cell::new([0u64; 2]));
     let checked = registry.verify_reply(
         &request,
         &embeddings,
         |g| {
-            JointFiles::open(&public(g), PROJECTION_COUNT, &limits)
-                .map_err(|e| Box::new(io::Error::other(e.to_string()).into()))
+            let mut files = JointFiles::open(&public(g), PROJECTION_COUNT, &limits)
+                .map_err(|e| Box::new(io::Error::other(e.to_string()).into()))?;
+            files.read = read.clone();
+            Ok(files)
         },
         &mut openings,
         &limits,
@@ -453,8 +458,9 @@ pub(super) fn reply(args: &[String]) -> Result<()> {
         request.groups(),
         openings.tiles,
         openings.bytes,
-        package_bytes[0],
-        package_bytes[1],
+        // Each of the verifier's two passes reads every claims frame and activation once.
+        read.get()[0] / 2,
+        read.get()[1] / 2,
         registry.reply_wide_interactive_bits(&request)?,
     );
     Ok(())

@@ -183,19 +183,11 @@ impl RegisteredSlot<'_> {
             .ok_or("joint tile exceeds output extent")?)
     }
 
-    /// Issue one claims frame per cohort and a single opening for each registered
-    /// tile of this slot. The opening is published last: where it exists, every
-    /// cohort's claims for that tile exist and verify with it. Tiles are
-    /// independent, and `workers` threads each take the next one not yet started.
-    fn prove_reply(
+    /// The registered tiles of this slot as `(anchor, first row, end row)`.
+    fn reply_tiles(
         &self,
-        gpu: &(dyn GpuKernelBackend + Sync),
-        staging: &Path,
         cohorts: &[JointCohort],
-        openings: &Path,
-        workers: usize,
-        counts: &mut IssuanceCounts,
-    ) -> Result<()> {
+    ) -> Result<Vec<(&Bf16ProjectionAnchor, usize, usize)>> {
         let (rows, k) = self.joint_shape(cohorts)?;
         let mut tiles = Vec::with_capacity(self.anchors.len());
         let mut offset = 0usize;
@@ -207,46 +199,7 @@ impl RegisteredSlot<'_> {
         if offset != rows {
             return Err("joint tile inventory does not cover captured outputs".into());
         }
-        let next = std::sync::atomic::AtomicUsize::new(0);
-        let work = || {
-            let mut counts = IssuanceCounts::default();
-            while let Some(&(anchor, offset, end)) =
-                tiles.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
-            {
-                self.prove_reply_tile(
-                    gpu,
-                    staging,
-                    cohorts,
-                    openings,
-                    anchor,
-                    offset..end,
-                    &mut counts,
-                )
-                .map_err(|e| e.to_string())?;
-            }
-            Ok::<_, String>(counts)
-        };
-        let parts = std::thread::scope(|scope| {
-            let spawned: Vec<_> = (1..workers.min(tiles.len()))
-                .map(|_| scope.spawn(work))
-                .collect();
-            let mut parts = vec![work()];
-            parts.extend(spawned.into_iter().map(|w| w.join().expect("tile worker")));
-            parts
-        });
-        for part in parts {
-            let part = part?;
-            counts.reconstruct += part.reconstruct;
-            counts.publish += part.publish;
-            counts.tile_timings.contractions += part.tile_timings.contractions;
-            counts.tile_timings.openings += part.tile_timings.openings;
-            counts.tile_timings.encoding += part.tile_timings.encoding;
-            counts.base_source_builds += part.base_source_builds;
-            counts.receipts_generated += part.receipts_generated;
-            counts.receipts_published += part.receipts_published;
-            counts.receipts_reused += part.receipts_reused;
-        }
-        Ok(())
+        Ok(tiles)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -358,6 +311,66 @@ impl RegisteredSlot<'_> {
         counts.publish += start.elapsed();
         Ok(())
     }
+}
+
+/// Issue one claims frame per cohort and a single opening for each registered
+/// tile of every given slot. An opening is published last: where it exists, every
+/// cohort's claims for that tile exist and verify with it. Tiles are independent,
+/// and `workers` threads each take the next one not yet started, across slots.
+fn prove_reply(
+    slots: &[(RegisteredSlot, &[JointCohort])],
+    gpu: &(dyn GpuKernelBackend + Sync),
+    staging: &Path,
+    openings: &Path,
+    workers: usize,
+    counts: &mut IssuanceCounts,
+) -> Result<()> {
+    let mut tiles = Vec::new();
+    for (slot, cohorts) in slots {
+        for (anchor, offset, end) in slot.reply_tiles(cohorts)? {
+            tiles.push((slot, *cohorts, anchor, offset..end));
+        }
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let work = || {
+        let mut counts = IssuanceCounts::default();
+        while let Some((slot, cohorts, anchor, tile)) =
+            tiles.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+        {
+            slot.prove_reply_tile(
+                gpu,
+                staging,
+                cohorts,
+                openings,
+                anchor,
+                tile.clone(),
+                &mut counts,
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        Ok::<_, String>(counts)
+    };
+    let parts = std::thread::scope(|scope| {
+        let spawned: Vec<_> = (1..workers.min(tiles.len()))
+            .map(|_| scope.spawn(work))
+            .collect();
+        let mut parts = vec![work()];
+        parts.extend(spawned.into_iter().map(|w| w.join().expect("tile worker")));
+        parts
+    });
+    for part in parts {
+        let part = part?;
+        counts.reconstruct += part.reconstruct;
+        counts.publish += part.publish;
+        counts.tile_timings.contractions += part.tile_timings.contractions;
+        counts.tile_timings.openings += part.tile_timings.openings;
+        counts.tile_timings.encoding += part.tile_timings.encoding;
+        counts.base_source_builds += part.base_source_builds;
+        counts.receipts_generated += part.receipts_generated;
+        counts.receipts_published += part.receipts_published;
+        counts.receipts_reused += part.receipts_reused;
+    }
+    Ok(())
 }
 
 /// Byte offset of one slot's input/output pair inside a position of the
@@ -501,7 +514,7 @@ pub(super) fn run(args: &[String], stage: &str) -> Result<()> {
     if whole {
         fs::create_dir_all(&openings)?;
     }
-    // A whole reply may open several tiles of one slot at once.
+    // A whole reply may open several tiles at once.
     let workers = match std::env::var("OBORO_TILE_WORKERS") {
         Ok(text) => text.parse()?,
         Err(_) => 1,
@@ -512,6 +525,26 @@ pub(super) fn run(args: &[String], stage: &str) -> Result<()> {
     let mut source_read = Duration::ZERO;
     let mut capture_read = Duration::ZERO;
     let started = Instant::now();
+    let publish_activations = |slot: usize, cohorts: &[JointCohort]| -> Result<()> {
+        for ((public, ..), cohort) in targets.iter().zip(cohorts) {
+            let path = public.join("activations").join(format!("{slot:03}.bf16"));
+            let bytes: Vec<_> = cohort
+                .activations
+                .iter()
+                .flatten()
+                .flat_map(|w| w.to_le_bytes())
+                .collect();
+            publish_receipt(&staging, &path, &bytes, || {
+                if read_exact_file(&path, bytes.len())? != bytes {
+                    return Err("existing public activation conflicts with the capture".into());
+                }
+                Ok(())
+            })?;
+        }
+        Ok(())
+    };
+    // A whole reply holds every slot of this worker and opens their tiles from one queue.
+    let mut held = Vec::new();
     for slot in slots.clone() {
         let role = projection_role(slot)?;
         let (rows, k) = projection_shape(role)?;
@@ -541,32 +574,39 @@ pub(super) fn run(args: &[String], stage: &str) -> Result<()> {
             });
         }
         capture_read += t.elapsed();
+        let directory = Path::new(private).join(format!("{slot:03}"));
+        if whole {
+            held.push((slot, directory, weights, logical_sha512, cohorts));
+            continue;
+        }
         let registered = RegisteredSlot {
-            directory: &Path::new(private).join(format!("{slot:03}")),
+            directory: &directory,
             anchors: registry.tiles(role)?,
             weights: &weights,
             logical_sha512,
         };
-        if whole {
-            registered.prove_reply(&gpu, &staging, &cohorts, &openings, workers, &mut counts)?;
-        } else {
-            registered.prove_joint(&gpu, &staging, &cohorts, &mut counts)?;
-        }
+        registered.prove_joint(&gpu, &staging, &cohorts, &mut counts)?;
         let t = Instant::now();
-        for ((public, ..), cohort) in targets.iter().zip(&cohorts) {
-            let path = public.join("activations").join(format!("{slot:03}.bf16"));
-            let bytes: Vec<_> = cohort
-                .activations
-                .iter()
-                .flatten()
-                .flat_map(|w| w.to_le_bytes())
-                .collect();
-            publish_receipt(&staging, &path, &bytes, || {
-                if read_exact_file(&path, bytes.len())? != bytes {
-                    return Err("existing public activation conflicts with the capture".into());
-                }
-                Ok(())
-            })?;
+        publish_activations(slot, &cohorts)?;
+        counts.publish += t.elapsed();
+    }
+    if whole {
+        let registered = held
+            .iter()
+            .map(|(slot, directory, weights, logical_sha512, cohorts)| {
+                let slot = RegisteredSlot {
+                    directory,
+                    anchors: registry.tiles(projection_role(*slot)?)?,
+                    weights,
+                    logical_sha512: *logical_sha512,
+                };
+                Ok((slot, &cohorts[..]))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        prove_reply(&registered, &gpu, &staging, &openings, workers, &mut counts)?;
+        let t = Instant::now();
+        for (slot, .., cohorts) in &held {
+            publish_activations(*slot, cohorts)?;
         }
         counts.publish += t.elapsed();
     }
@@ -738,8 +778,17 @@ mod tests {
         }
         let reply = [cohort(&c, ctx, &expected), cohort(&d, other_ctx, &expected)];
         let mut counts = IssuanceCounts::default();
-        slot.prove_reply(&gpu, &staging, &reply, &openings, 2, &mut counts)
-            .unwrap();
+        let open = |cohorts: &[JointCohort], workers, counts: &mut IssuanceCounts| {
+            prove_reply(
+                &[(slot, cohorts)],
+                &gpu,
+                &staging,
+                &openings,
+                workers,
+                counts,
+            )
+        };
+        open(&reply, 2, &mut counts).unwrap();
         assert_eq!(
             (counts.base_source_builds, counts.receipts_published),
             (1, 1)
@@ -751,17 +800,14 @@ mod tests {
         assert_ne!(frame(&c), frame(&d));
         // A retry replays the saved frames without the registered source.
         fs::rename(dir.join("0.salts"), dir.join("offline-base")).unwrap();
-        slot.prove_reply(&gpu, &staging, &reply, &openings, 2, &mut counts)
-            .unwrap();
+        open(&reply, 2, &mut counts).unwrap();
         assert_eq!((counts.base_source_builds, counts.receipts_reused), (1, 1));
         // The opening covers both cohorts in order and the captured outputs only.
         let reordered = [cohort(&d, other_ctx, &expected), cohort(&c, ctx, &expected)];
         let short = [cohort(&c, ctx, &expected)];
         let changed = [cohort(&c, ctx, &expected), cohort(&d, other_ctx, &wrong)];
         for other in [&reordered[..], &short, &changed] {
-            assert!(slot
-                .prove_reply(&gpu, &staging, other, &openings, 1, &mut counts)
-                .is_err());
+            assert!(open(other, 1, &mut counts).is_err());
         }
         fs::remove_dir_all(dir).unwrap();
     }
