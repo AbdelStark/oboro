@@ -94,7 +94,7 @@ Up to four verifications ran beside the next issuance. With the request above, a
 - **One sample per request and configuration.** The Level 1 session rules need five requests per session and three counted sessions.
 - **More host than the earlier run.** The issuer was given 160 cores, and Slurm recorded a peak of 141 GB of host memory for the durable job. A budget stated in GPU-seconds does not price them.
 - **No acceptance before the end.** The linked verifier accepts a reply group by group and can stop early. This one holds the whole package and accepts or rejects it once.
-- **No harness session.** Packed as 33 parts, the reply fits the release's part and size limits, and the adapter verified it in a direct process run without the harness sandbox. The changed-model control has not been run on this package. [Adapter run](llama31-8b-adapter-verify.md#a-whole-reply-with-one-opening-per-tile) · [Admission bounds](llama31-8b-inferenceproofs-l1.md)
+- **No harness session.** Packed as 33 parts, the reply fits the release's part and size limits, and the adapter verified it in a direct process run without the harness sandbox. It also rejected the package under a registry with one changed weight. [Adapter run](llama31-8b-adapter-verify.md#a-whole-reply-with-one-opening-per-tile) · [Admission bounds](llama31-8b-inferenceproofs-l1.md)
 - **Public receipts.** They disclose every projection input and output.
 
 ## Reproduce
