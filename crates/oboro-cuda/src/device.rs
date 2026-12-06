@@ -1,6 +1,6 @@
 //! Safe synchronous dispatch to an authenticated device image.
 
-use crate::gemv_tc::{check_dot_lengths, check_shape, reserved_vec};
+use crate::gemv_tc::{check_dot_lengths, check_shape, gemm_shape, reserved_vec};
 use crate::{circle_merkle, CudaError, FftDirection, GpuKernelBackend};
 use oboro_core::{Ext12M31, Ext16M31, ExtensionField, Redacted, M31, M31_PRIME};
 use oboro_cuda_sys::{CudaDevice, DeviceError};
@@ -158,6 +158,27 @@ impl GpuKernelBackend for CudaKernelBackend {
         )
     }
 
+    fn int8_gemm(&self, weights: &[i8], lanes: &[u8], k: usize) -> Result<Vec<i32>, CudaError> {
+        gemm_shape(weights.len(), lanes.len(), k)?;
+        if k % 16 == 0 {
+            return self.device.gemm(lanes, weights, k, k).map_err(device_error);
+        }
+        // The kernel reads aligned 16-byte pieces. Extend every row to a whole piece.
+        fn pad<T: Copy + Default>(rows: &[T], k: usize) -> Vec<T> {
+            let mut out = vec![T::default(); rows.len() / k * k.next_multiple_of(16)];
+            for (dst, src) in out
+                .chunks_exact_mut(k.next_multiple_of(16))
+                .zip(rows.chunks_exact(k))
+            {
+                dst[..k].copy_from_slice(src);
+            }
+            out
+        }
+        self.device
+            .gemm(&pad(lanes, k), &pad(weights, k), k, k.next_multiple_of(16))
+            .map_err(device_error)
+    }
+
     fn circle_fft_batch_m31(
         &self,
         rows: &mut [M31],
@@ -241,6 +262,47 @@ impl GpuKernelBackend for CudaKernelBackend {
             .map_err(device_error)
     }
 
+    fn circle_source_leaves(
+        &self,
+        source_id: u32,
+        digits: &[i8],
+        width: usize,
+        salts: &[[u8; 64]],
+        out: &mut [[u8; 64]],
+    ) -> Result<(), CudaError> {
+        self.device
+            .source_leaves(
+                source_id,
+                digits,
+                width,
+                &forward_table(salts.len())?,
+                salts,
+                out,
+            )
+            .map_err(device_error)
+    }
+
+    fn circle_source_columns(
+        &self,
+        digits: &[i8],
+        width: usize,
+        n: usize,
+        indices: &[usize],
+    ) -> Result<Vec<M31>, CudaError> {
+        let indices = indices
+            .iter()
+            .map(|&i| u32::try_from(i))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| CudaError::InvalidKernelShape {
+                reason: "requested source column lies outside the codeword",
+            })?;
+        let words = self
+            .device
+            .source_columns(digits, width, &forward_table(n)?, &indices)
+            .map_err(device_error)?;
+        Ok(words.into_iter().map(M31::new).collect())
+    }
+
     fn try_lazy_dot_m31(&self, a: &[M31], b: &[M31]) -> Result<M31, CudaError> {
         check_dot_lengths(a.len(), b.len())?;
         // Apply the selected GPU's actual three-buffer limit before copying
@@ -261,6 +323,13 @@ impl GpuKernelBackend for CudaKernelBackend {
         self.try_lazy_dot_m31(a, b)
             .expect("CUDA dot failed; use try_lazy_dot_m31 to handle device errors")
     }
+}
+
+/// Forward twiddles of the canonical plan for a codeword of width `n`.
+fn forward_table(n: usize) -> Result<Vec<u32>, CudaError> {
+    let plan = CircleFftPlan::new(circle_merkle::circle_log(n, n)?)
+        .map_err(circle_merkle::circle_error)?;
+    Ok(plan.forward_twiddles().iter().map(|t| t.value()).collect())
 }
 
 fn canonical_words(values: &[M31]) -> Result<Redacted<Vec<u32>>, CudaError> {

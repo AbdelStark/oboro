@@ -2,8 +2,11 @@
 //! prompt and reply. Consecutive groups of at most 32 positions each carry their own
 //! joint receipts. A group is replayed on the K/V state accepted for every earlier
 //! position, so attention and greedy feedback cross group boundaries unchanged.
+//! A complete reply can instead open each registered tile once for all its groups.
 use super::append::KV_BYTES_PER_POSITION;
+use super::block_joint::VerifiedProjection;
 use super::*;
+use crate::public_bf16_projection::ReplyCohort;
 use crate::public_bf16_singleton::CausalSequence;
 use oboro_core::{sha512, transcript::round_error_up, WireCursor};
 use oboro_pcs::udr::require_policy3_security;
@@ -258,6 +261,182 @@ impl ModelRegistry {
             |p, result| request.check_feedback(start + p, result.token_id),
         )?;
         Ok((results, prefix))
+    }
+}
+
+fn hash_words(hash: &mut Sha512, rows: &[Vec<u16>]) {
+    for row in rows {
+        hash.update(&row.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<_>>());
+    }
+}
+
+fn activations(
+    source: &mut impl JointBlockFiles,
+    slot: u32,
+    positions: usize,
+    width: usize,
+) -> Result<Vec<Vec<u16>>, OboroError> {
+    let rows = source.activations(slot, positions, width)?;
+    if rows.len() != positions || rows.iter().any(|a| a.len() != width) {
+        return Err(invalid("wrong joint activation rows or width"));
+    }
+    Ok(rows)
+}
+
+impl ModelRegistry {
+    /// Upward-rounded union bound with one opening per registered tile for the
+    /// whole request, reserving all 38 possible BF16 activation digits per tile.
+    pub fn reply_wide_interactive_bits(&self, request: &ReplyRequest) -> Result<f64, OboroError> {
+        let positions = request.inputs().len();
+        let mut error = 0.0;
+        for slot in 0..PROJECTION_COUNT {
+            for tile in self.tiles(projection_role(slot)?)? {
+                error = round_error_up(error + tile.reply_interactive_error(positions)?);
+            }
+        }
+        require_policy3_security(error).map_err(VerifyError::from)?;
+        Ok(-error.log2())
+    }
+
+    /// Verify a complete reply in which each registered tile is opened once for
+    /// every position. `open(g)` reads group `g`'s activations and claims frames
+    /// and is called once per pass. Its error is boxed to keep a caller's closure
+    /// small. `openings` holds one opening per tile and nothing else.
+    ///
+    /// The first pass walks the tiles: it absorbs every group's claims over the
+    /// provisional inputs, checks the tile's opening, and records one digest of the
+    /// inputs and served words per group and slot. The second pass walks the groups:
+    /// it reads the same words back under those digests and replays the graph, which
+    /// accepts an input only if it equals its own causal predecessor.
+    pub fn verify_reply<S: JointBlockFiles>(
+        &self,
+        request: &ReplyRequest,
+        embeddings: &[(Vec<u16>, MerkleAuthPath512)],
+        mut open: impl FnMut(usize) -> Result<S, Box<OboroError>>,
+        openings: &mut impl SingletonReceipts,
+        limits: &WireLimits,
+    ) -> Result<Vec<SingletonResult>, OboroError> {
+        let tokens = request.inputs();
+        if embeddings.len() != tokens.len()
+            || REPLY_GROUP_POSITIONS > usize::from(limits.max_batch_size)
+        {
+            return Err(invalid("incomplete reply embedding set or batch limit"));
+        }
+        self.reply_wide_interactive_bits(request)?;
+        let shape = model_shape()?;
+        for (&token, (embedding, path)) in tokens.iter().zip(embeddings) {
+            self.check_embedding(&shape, token, embedding, path)?;
+        }
+        let groups: Vec<_> = tokens.chunks(REPLY_GROUP_POSITIONS).collect();
+
+        let mut sources = (0..groups.len())
+            .map(&mut open)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| *e)?;
+        let mut links = vec![Vec::with_capacity(PROJECTION_COUNT); groups.len()];
+        for slot in 0..PROJECTION_COUNT {
+            let role = projection_role(slot)?;
+            let (rows, width) = projection_shape(role)?;
+            let slot = slot as u32;
+            let mut inputs = Vec::with_capacity(groups.len());
+            let mut hashes = Vec::with_capacity(groups.len());
+            for (source, group) in sources.iter_mut().zip(&groups) {
+                let x = activations(source, slot, group.len(), width)?;
+                let mut hash = Sha512::new();
+                hash_words(&mut hash, &x);
+                hashes.push(hash);
+                inputs.push(x);
+            }
+            let mut offset = 0;
+            for tile in self.tiles(role)? {
+                let mut claims = Vec::with_capacity(groups.len());
+                for (g, source) in sources.iter_mut().enumerate() {
+                    let context = self.reply_group_context(request, g, slot, offset as u32)?;
+                    let bytes = source.next_tile(slot, offset as u32)?;
+                    let (y, sums) =
+                        tile.read_cohort_claims(&context, &inputs[g], &bytes, limits)?;
+                    hash_words(&mut hashes[g], &y);
+                    claims.push((context, y, sums));
+                }
+                let cohorts: Vec<_> = claims
+                    .iter()
+                    .zip(&inputs)
+                    .map(|((context, y, sums), x)| ReplyCohort {
+                        context: *context,
+                        activations: x,
+                        outputs: y,
+                        diagonals: sums,
+                    })
+                    .collect();
+                tile.verify_reply_opening(
+                    &cohorts,
+                    &openings.next_tile(slot, offset as u32)?,
+                    limits,
+                )?;
+                offset += tile.rows;
+            }
+            if offset != rows {
+                return Err(invalid("incomplete joint tile coverage"));
+            }
+            for (link, hash) in links.iter_mut().zip(hashes) {
+                link.push(hash.finalize());
+            }
+        }
+        openings.finish()?;
+        for source in &mut sources {
+            source.finish()?;
+        }
+        drop(sources);
+
+        let mut graph = CausalSequence::new(&shape, EPSILON_BITS)?;
+        let mut results = Vec::with_capacity(tokens.len());
+        for (g, group) in groups.iter().enumerate() {
+            let mut source = open(g).map_err(|e| *e)?;
+            let mut positions: Vec<Vec<VerifiedProjection>> = (0..group.len())
+                .map(|_| Vec::with_capacity(PROJECTION_COUNT))
+                .collect();
+            for (slot, link) in links[g].iter().enumerate() {
+                let role = projection_role(slot)?;
+                let (rows, width) = projection_shape(role)?;
+                let slot = slot as u32;
+                let x = activations(&mut source, slot, group.len(), width)?;
+                let mut hash = Sha512::new();
+                hash_words(&mut hash, &x);
+                let mut outputs: Vec<Vec<u16>> =
+                    (0..group.len()).map(|_| Vec::with_capacity(rows)).collect();
+                let mut offset = 0;
+                for tile in self.tiles(role)? {
+                    let context = self.reply_group_context(request, g, slot, offset as u32)?;
+                    let bytes = source.next_tile(slot, offset as u32)?;
+                    let (y, _) = tile.read_cohort_claims(&context, &x, &bytes, limits)?;
+                    hash_words(&mut hash, &y);
+                    for (row, words) in outputs.iter_mut().zip(y) {
+                        row.extend(words);
+                    }
+                    offset += tile.rows;
+                }
+                if hash.finalize() != *link {
+                    return Err(invalid("reply words differ from their opened claims"));
+                }
+                for ((p, input), output) in positions.iter_mut().zip(x).zip(outputs) {
+                    p.push(VerifiedProjection {
+                        role,
+                        input,
+                        output,
+                    });
+                }
+            }
+            source.finish()?;
+            let start = g * REPLY_GROUP_POSITIONS;
+            results.extend(self.append_verified(
+                &mut graph,
+                group,
+                &embeddings[start..start + group.len()],
+                positions,
+                |p, result| request.check_feedback(start + p, result.token_id),
+            )?);
+        }
+        Ok(results)
     }
 }
 

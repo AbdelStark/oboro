@@ -527,20 +527,18 @@ fn nc_joint_budget_charges_each_distinct_tile_opening() {
     assert!(accepts(1213));
 }
 
-#[test]
+/// A registered three-by-three identity: one digit, high output coordinate in the
+/// physical row, low in column. The fourth input and fourth output are zero padding.
 #[cfg(feature = "proving")]
-fn nc_joint_ragged_matrix_and_single_full_cohorts() {
-    use oboro::public_bf16_projection::PublicProjectionContext;
-    use oboro_ir::native_fp::Bf16ProjectionContractions;
-    let context = PublicProjectionContext {
-        registry_sha512: [5; 64],
-        request_sha512: [7; 64],
-        source_slot: 0,
-        output_row_offset: 4, // A final three-row interval.
-    };
+#[allow(clippy::type_complexity)]
+fn identity_tile() -> (
+    [u16; 9],
+    [[i8; 8]; 2],
+    Vec<Vec<M31>>,
+    SaltedMerkleTree512,
+    Bf16ProjectionAnchor,
+) {
     let w = [0x3f80, 0, 0, 0, 0x3f80, 0, 0, 0, 0x3f80];
-    // One digit, high output coordinate in the physical row, low in column.
-    // Both the fourth input and the entire fourth output are zero padding.
     let packed = [[1i8, 0, 0, 0, 0, 1, 0, 0], [0, 0, 1, 0, 0, 0, 0, 0]];
     let mut columns = vec![vec![M31::ZERO; 2]; 16];
     for (r, row) in packed.iter().enumerate() {
@@ -573,6 +571,21 @@ fn nc_joint_ragged_matrix_and_single_full_cohorts() {
             .collect(),
         source_ids: vec![19, 20],
     };
+    (w, packed, columns, tree, anchor)
+}
+
+#[test]
+#[cfg(feature = "proving")]
+fn nc_joint_ragged_matrix_and_single_full_cohorts() {
+    use oboro::public_bf16_projection::PublicProjectionContext;
+    use oboro_ir::native_fp::Bf16ProjectionContractions;
+    let context = PublicProjectionContext {
+        registry_sha512: [5; 64],
+        request_sha512: [7; 64],
+        source_slot: 0,
+        output_row_offset: 4, // A final three-row interval.
+    };
+    let (w, packed, columns, tree, anchor) = identity_tile();
     let limits = WireLimits::default();
     for count in [1, 3, 32] {
         let activations: Vec<_> = (0..count)
@@ -653,4 +666,215 @@ fn nc_joint_ragged_matrix_and_single_full_cohorts() {
             }
         ))
     ));
+}
+
+/// One opening of a tile for all 1,023 positions of a 512 + 512 reply. Every
+/// cohort's context and claims precede the challenges of that opening.
+#[test]
+#[cfg(feature = "proving")]
+fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
+    use oboro::public_bf16_projection::{PublicProjectionContext, ReplyCohort};
+    use oboro_ir::native_fp::Bf16ProjectionContractions;
+    let (w, packed, columns, tree, anchor) = identity_tile();
+    let limits = WireLimits::default();
+    let context = |g: usize| PublicProjectionContext {
+        registry_sha512: [5; 64],
+        request_sha512: [g as u8; 64],
+        source_slot: 0,
+        output_row_offset: 4,
+    };
+    // 31 full cohorts and a last one of 31 positions. Every input is distinct.
+    let sizes: Vec<usize> = (0..32).map(|g| if g == 31 { 31 } else { 32 }).collect();
+    let activations: Vec<Vec<Vec<u16>>> = sizes
+        .iter()
+        .enumerate()
+        .map(|(g, &n)| {
+            (0..n as u16)
+                .map(|i| vec![0x3f80 + i, 0x8000, 0x4300 - 32 * g as u16 - i])
+                .collect()
+        })
+        .collect();
+    type Claims = (Vec<Vec<u16>>, Vec<Vec<i32>>);
+    let honest: Vec<Claims> = activations
+        .iter()
+        .map(|cohort| {
+            cohort
+                .iter()
+                .map(|x| {
+                    let c = Bf16ProjectionContractions::from_operands(&w, x).unwrap();
+                    (c.output_bits.clone(), c.diagonals().unwrap())
+                })
+                .unzip()
+        })
+        .collect();
+    fn cohorts<'a>(
+        order: &[usize],
+        context: &dyn Fn(usize) -> PublicProjectionContext,
+        activations: &'a [Vec<Vec<u16>>],
+        claims: &'a [Claims],
+    ) -> Vec<ReplyCohort<'a>> {
+        order
+            .iter()
+            .map(|&g| ReplyCohort {
+                context: context(g),
+                activations: &activations[g],
+                outputs: &claims[g].0,
+                diagonals: &claims[g].1,
+            })
+            .collect()
+    }
+    let all: Vec<usize> = (0..32).collect();
+    let prove = |order: &[usize], claims: &[Claims]| {
+        anchor
+            .prove_reply_opening(
+                &cohorts(order, &context, &activations, claims),
+                &oboro_cuda::CpuReferenceGpuBackend,
+                packed.as_flattened(),
+                &tree,
+                &columns.as_slice(),
+                vec![vec![[20; 64]; 8]],
+                &limits,
+                || {},
+            )
+            .map_err(Box::new)
+    };
+    let verify = |order: &[usize], claims: &[Claims], opening: &[u8]| {
+        anchor
+            .verify_reply_opening(
+                &cohorts(order, &context, &activations, claims),
+                opening,
+                &limits,
+            )
+            .map_err(Box::new)
+    };
+    let (frames, opening) = prove(&all, &honest).unwrap();
+
+    // The prover refuses a served word that its diagonals do not round to. The
+    // reply issuer relies on this check, which runs before any frame exists.
+    let mut unserved = honest.clone();
+    unserved[0].0[0][0] ^= 1;
+    assert!(prove(&all[..1], &unserved).is_err());
+
+    // A source that hands back a changed, misplaced or missing column is refused:
+    // the tree rehashes each against its registered leaf before releasing any.
+    struct Wrong<'a>(&'a [Vec<M31>], u8);
+    impl oboro::public_bf16_projection::SourceColumns for Wrong<'_> {
+        fn select(&self, indices: &[usize]) -> Result<Vec<Vec<M31>>, oboro::OboroError> {
+            let mut out: Vec<_> = indices.iter().map(|&i| self.0[i].clone()).collect();
+            match self.1 {
+                0 => out[0][0] += M31::ONE,
+                1 => out.swap(0, 1),
+                _ => drop(out.pop()),
+            }
+            Ok(out)
+        }
+    }
+    for fault in 0..3 {
+        assert!(anchor
+            .prove_reply_opening(
+                &cohorts(&all[..1], &context, &activations, &honest),
+                &oboro_cuda::CpuReferenceGpuBackend,
+                packed.as_flattened(),
+                &tree,
+                &Wrong(&columns, fault),
+                vec![vec![[20; 64]; 8]],
+                &limits,
+                || {},
+            )
+            .is_err());
+    }
+    assert_eq!(anchor.reply_interactive_error(1023).unwrap(), {
+        anchor.joint_interactive_error(32).unwrap()
+    });
+    assert!(anchor.reply_interactive_error(1025).is_err());
+
+    // The verifier parses each cohort's frame under that cohort's own context.
+    let read: Vec<Claims> = (0..32)
+        .map(|g| {
+            anchor
+                .read_cohort_claims(&context(g), &activations[g], &frames[g], &limits)
+                .unwrap()
+        })
+        .collect();
+    assert_eq!(read, honest);
+    verify(&all, &read, &opening).unwrap();
+    assert!(anchor
+        .read_cohort_claims(&context(4), &activations[3], &frames[3], &limits)
+        .is_err());
+    assert!(anchor
+        .read_cohort_claims(&context(3), &activations[4], &frames[3], &limits)
+        .is_err());
+    let mut long = frames[3].clone();
+    long.push(0);
+    let size = (long.len() - 16) as u64;
+    long[8..16].copy_from_slice(&size.to_le_bytes());
+    assert!(anchor
+        .read_cohort_claims(&context(3), &activations[3], &long, &limits)
+        .is_err());
+
+    // Ordering violation: the challenges of an opening over the first 31 cohorts
+    // were fixed before the last cohort's claims existed.
+    let (_, early) = prove(&all[..31], &honest).unwrap();
+    verify(&all[..31], &honest, &early).unwrap();
+    assert!(verify(&all, &honest, &early).is_err());
+    // Truncation, reordering and repetition of the absorbed cohorts.
+    assert!(verify(&all[..31], &honest, &opening).is_err());
+    let mut swapped = all.clone();
+    swapped.swap(3, 4);
+    assert!(verify(&swapped, &honest, &opening).is_err());
+    let mut repeated = all.clone();
+    repeated[31] = 30;
+    assert!(verify(&repeated, &honest, &opening).is_err());
+    assert!(verify(&[], &honest, &opening).is_err());
+    assert!(verify(&[all.clone(), vec![0]].concat(), &honest, &opening).is_err());
+
+    // Forged witness: move 128 between the first and the last cohort and compensate
+    // in the next diagonal. Every served word still rounds correctly, and equal
+    // position coefficients would cancel the two changes.
+    let mut moved = honest.clone();
+    moved[0].1[0][0] += 128;
+    moved[0].1[0][1] -= 1;
+    moved[31].1[30][0] -= 128;
+    moved[31].1[30][1] += 1;
+    assert!(verify(&all, &moved, &opening).is_err());
+    assert!(matches!(
+        prove(&all, &moved).err().as_deref(),
+        Some(oboro::OboroError::Verify(
+            oboro_pcs::wire::VerifyError::SumcheckRoundConsistencyFailed { round: 0 }
+        ))
+    ));
+    // A changed served word in the last position of the last cohort.
+    let mut served = honest.clone();
+    served[31].0[30][2] ^= 1;
+    assert!(verify(&all, &served, &opening).is_err());
+    assert!(prove(&all, &served).is_err());
+
+    // The opening of a one-cohort OBPR v2 is not a reply-wide opening of that cohort.
+    let v2 = anchor
+        .prove_joint_receipt(
+            &context(0),
+            &activations[0],
+            &honest[0].0,
+            &honest[0].1,
+            &oboro_cuda::CpuReferenceGpuBackend,
+            packed.as_flattened(),
+            &tree,
+            &columns,
+            vec![vec![[20; 64]; 8]],
+            &limits,
+            || {},
+        )
+        .unwrap();
+    let body = &v2[anchor.joint_receipt_prefix_bytes(&activations[0]).unwrap()..];
+    let mut spliced = b"OBPO\x01\0\0\0".to_vec();
+    spliced.extend((body.len() as u64).to_le_bytes());
+    spliced.extend(body);
+    assert!(verify(&all[..1], &honest, &spliced).is_err());
+    let (_, one) = prove(&all[..1], &honest).unwrap();
+    verify(&all[..1], &honest, &one).unwrap();
+    for at in [0, 4, 8, 16, one.len() - 1] {
+        let mut bad = one.clone();
+        bad[at] ^= 1;
+        assert!(verify(&all[..1], &honest, &bad).is_err());
+    }
 }

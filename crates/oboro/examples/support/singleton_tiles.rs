@@ -1,7 +1,9 @@
 use oboro::core::secret::{EntropySource, OsCsprng};
 use oboro::core::WireLimits;
 use oboro::cuda::{CpuReferenceGpuBackend, GpuKernelBackend};
-use oboro::prover::native_projection::{project_bf16_tile_with_backend, Bf16DigitSource};
+use oboro::prover::native_projection::{
+    project_bf16_tile_with_backend, Bf16DigitSource, Bf16ResidentSource,
+};
 use oboro::public_bf16_projection::{
     Bf16ProjectionAnchor, PublicBf16Projection, PublicProjectionContext,
 };
@@ -76,7 +78,7 @@ pub(super) fn register_tile(
     check_tile(&template, raw_tile)?;
     let salts = fresh_salts(&mut OsCsprng::new()?, count(&template.levels[0]))?;
     persist_salts(salt_path, &salts)?;
-    let source = Bf16DigitSource::build(
+    let source = Bf16ResidentSource::build(
         backend,
         raw_tile,
         template.k,
@@ -89,15 +91,23 @@ pub(super) fn register_tile(
     Ok(template)
 }
 
+/// The persisted leaf salts of a tile whose words fit its registered geometry.
+pub(super) fn tile_salts(
+    anchor: &Bf16ProjectionAnchor,
+    raw_tile: &[u16],
+    salt_path: &Path,
+) -> Result<Vec<[u8; 64]>> {
+    check_tile(anchor, raw_tile)?;
+    registered_salts(File::open(salt_path)?, count(&anchor.levels[0]))
+}
+
 pub(super) fn reconstruct(
     backend: &dyn GpuKernelBackend,
     anchor: &Bf16ProjectionAnchor,
     raw_tile: &[u16],
     salt_path: &Path,
 ) -> Result<Bf16DigitSource> {
-    check_tile(anchor, raw_tile)?;
-    let leaves = count(&anchor.levels[0]);
-    let salts = registered_salts(File::open(salt_path)?, leaves)?;
+    let salts = tile_salts(anchor, raw_tile, salt_path)?;
     let source = Bf16DigitSource::build(
         backend,
         raw_tile,

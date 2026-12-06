@@ -27,10 +27,11 @@ use oboro_pcs::interlevel::{
 use oboro_pcs::SaltedMerkleTree512;
 use oboro_pcs::{wire::VerifyError, LigeritoLevelSpec};
 #[cfg(feature = "proving")]
-use oboro_prover::encode_circle_extension_rows;
+use oboro_prover::{encode_circle_extension_rows, native_projection::Bf16ResidentSource};
 
 mod joint;
 mod wire;
+pub use joint::{ReplyCohort, MAX_REPLY_COHORTS};
 pub use wire::PublicProjectionContext;
 
 /// Supplied independently by the verifier's checkpoint registry. Source rows
@@ -119,9 +120,18 @@ impl Bf16ProjectionAnchor {
 
 fn digest<const N: usize>(words: impl Iterator<Item = [u8; N]>) -> [u8; 64] {
     let mut hash = Sha512::new();
+    // Hash whole blocks: one call per word costs more than the compression.
+    let mut block = [0u8; 4096];
+    let mut used = 0;
     for word in words {
-        hash.update(&word);
+        if used + N > block.len() {
+            hash.update(&block[..used]);
+            used = 0;
+        }
+        block[used..used + N].copy_from_slice(&word);
+        used += N;
     }
+    hash.update(&block[..used]);
     hash.finalize()
 }
 
@@ -339,6 +349,34 @@ impl PublicBf16Projection<'_> {
     }
 }
 
+/// The registered source columns an opening reads once its indices are fixed.
+#[cfg(feature = "proving")]
+pub trait SourceColumns {
+    /// The columns at the given codeword indices, in the given order.
+    fn select(&self, indices: &[usize]) -> Result<Vec<Vec<M31>>, OboroError>;
+}
+
+/// A whole column table.
+#[cfg(feature = "proving")]
+impl SourceColumns for &[Vec<M31>] {
+    fn select(&self, indices: &[usize]) -> Result<Vec<Vec<M31>>, OboroError> {
+        let column = |&i: &usize| {
+            self.get(i).cloned().ok_or(VerifyError::InvalidPolicy {
+                reason: "opened index lies outside the source column table",
+            })
+        };
+        Ok(indices.iter().map(column).collect::<Result<_, _>>()?)
+    }
+}
+
+/// A source whose codeword stays with the backend, which re-encodes to read it.
+#[cfg(feature = "proving")]
+impl SourceColumns for (&Bf16ResidentSource, &dyn GpuKernelBackend) {
+    fn select(&self, indices: &[usize]) -> Result<Vec<Vec<M31>>, OboroError> {
+        Ok(self.0.columns(self.1, indices)?)
+    }
+}
+
 #[cfg(feature = "proving")]
 impl Prepared {
     fn open(
@@ -348,6 +386,31 @@ impl Prepared {
         packed_weights: &[i8],
         tree: &SaltedMerkleTree512,
         columns: &[Vec<M31>],
+        successor_salts: Vec<Vec<[u8; 64]>>,
+    ) -> Result<PublicRecursiveProof<F>, OboroError> {
+        if columns.len() != 1usize << tree.depth() {
+            return Err(VerifyError::InvalidPolicy {
+                reason: "incorrect source column count",
+            }
+            .into());
+        }
+        self.open_selected(
+            anchor,
+            backend,
+            packed_weights,
+            tree,
+            &columns,
+            successor_salts,
+        )
+    }
+
+    fn open_selected(
+        self,
+        anchor: &Bf16ProjectionAnchor,
+        backend: &dyn GpuKernelBackend,
+        packed_weights: &[i8],
+        tree: &SaltedMerkleTree512,
+        source: &dyn SourceColumns,
         successor_salts: Vec<Vec<[u8; 64]>>,
     ) -> Result<PublicRecursiveProof<F>, OboroError> {
         let Prepared {
@@ -363,14 +426,16 @@ impl Prepared {
             .into());
         }
         let folded = backend.tensor_core_split_gemv_ext16(&rows, packed_weights, weights.len())?;
-        anchor.claim(&rows, &weights, value).open_with_encoder(
-            &mut transcript,
-            &folded,
-            tree,
-            columns,
-            successor_salts,
-            |log, width, row| Ok(encode_circle_extension_rows(backend, log, width, row)?),
-        )
+        anchor
+            .claim(&rows, &weights, value)
+            .open_selected_with_encoder(
+                &mut transcript,
+                &folded,
+                tree,
+                |indices| source.select(indices),
+                successor_salts,
+                |log, width, row| Ok(encode_circle_extension_rows(backend, log, width, row)?),
+            )
     }
 }
 

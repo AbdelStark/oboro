@@ -15,6 +15,59 @@ pub struct Bf16DigitSource {
     pub tree: SaltedMerkleTree512,
 }
 
+/// The same registered source for a prover that keeps no codeword. The backend
+/// encodes the digit planes where it hashes them, and again when an opening
+/// names its columns. A device moves one byte per coefficient and no evaluation.
+pub struct Bf16ResidentSource {
+    pub packed: Vec<i8>,
+    pub tree: SaltedMerkleTree512,
+    width: usize,
+}
+
+impl Bf16ResidentSource {
+    /// As [`Bf16DigitSource::build`], with the same leaves and root.
+    pub fn build(
+        backend: &dyn GpuKernelBackend,
+        words: &[u16],
+        k: usize,
+        grid: Bf16DigitGrid,
+        level: &LigeritoLevelSpec,
+        source_id: u32,
+        salts: Vec<[u8; 64]>,
+    ) -> Result<Self, ProverError> {
+        let (packed, width) = pack(words, k, grid, level, salts.len())?;
+        let tree = SaltedMerkleTree512::build_from_leaves::<ProverError>(
+            source_id,
+            salts.len(),
+            packed.len() / width,
+            salts,
+            |id, _, salts, hashes| {
+                Ok(backend.circle_source_leaves(id, &packed, width, salts, hashes)?)
+            },
+            |children, parents| Ok(backend.sha512_merkle_layer(children, parents)?),
+        )?;
+        Ok(Self {
+            packed,
+            tree,
+            width,
+        })
+    }
+
+    /// The codeword columns at `indices`, in that order.
+    pub fn columns(
+        &self,
+        backend: &dyn GpuKernelBackend,
+        indices: &[usize],
+    ) -> Result<Vec<Vec<M31>>, ProverError> {
+        let n = 1usize << self.tree.depth();
+        let flat = backend.circle_source_columns(&self.packed, self.width, n, indices)?;
+        Ok(flat
+            .chunks_exact(self.packed.len() / self.width)
+            .map(<[M31]>::to_vec)
+            .collect())
+    }
+}
+
 impl Bf16DigitSource {
     /// Encode a complete output tile using the whole tensor's registered grid.
     /// Independent dyadic padding applies to the weight digit, output and input
@@ -28,58 +81,7 @@ impl Bf16DigitSource {
         source_id: u32,
         salts: Vec<[u8; 64]>,
     ) -> Result<Self, ProverError> {
-        if !(1..=MAX_NATIVE_DOT_LEN).contains(&k) || words.is_empty() || words.len() % k != 0 {
-            return Err(NativeFpError::Shape.into());
-        }
-        let rows = words.len() / k;
-        let padded_k = k.next_power_of_two();
-        let stride = rows
-            .checked_next_power_of_two()
-            .and_then(|r| r.checked_mul(padded_k))
-            .ok_or(NativeFpError::Shape)?;
-        let packed_len = stride
-            .checked_mul(grid.len().next_power_of_two())
-            .ok_or(NativeFpError::Shape)?;
-        let width = 1usize
-            .checked_shl(level.log_cols)
-            .ok_or(NativeFpError::Shape)?;
-        let active = 1usize
-            .checked_shl(level.log_rows)
-            .ok_or(NativeFpError::Shape)?;
-        let log_n = level
-            .log_cols
-            .checked_add(level.blowup_bits)
-            .ok_or(NativeFpError::Shape)?;
-        if level.level != 0
-            || level.blowup_bits == 0
-            || !(1..=23).contains(&log_n)
-            || width < padded_k
-            || active.checked_mul(width) != Some(packed_len)
-            || active > WireLimits::default().max_active_rows as usize
-            || salts.len() != 1usize << log_n
-        {
-            return Err(NativeFpError::Shape.into());
-        }
-
-        let mut packed = filled(packed_len, 0i8)?;
-        let dw = grid.len();
-        // Check and decompose each distinct BF16 bit pattern once per tile.
-        let mut digits = filled(65536 * dw, 0i8)?;
-        let mut seen = filled(65536, false)?;
-        for (row, src) in words.chunks_exact(k).enumerate() {
-            for (col, &raw) in src.iter().enumerate() {
-                let i = usize::from(raw);
-                let ds = &mut digits[i * dw..(i + 1) * dw];
-                if !seen[i] {
-                    grid.digits(raw, ds)?;
-                    seen[i] = true;
-                }
-                let idx = row * padded_k + col;
-                for (d, &v) in ds.iter().enumerate() {
-                    packed[d * stride + idx] = v;
-                }
-            }
-        }
+        let (packed, width) = pack(words, k, grid, level, salts.len())?;
         let columns = encode(backend, &packed, width, salts.len())?;
         let tree = SaltedMerkleTree512::build_with_hashers::<ProverError>(
             source_id,
@@ -117,6 +119,70 @@ impl Bf16DigitSource {
             tree,
         })
     }
+}
+
+/// Check the tile against its level-zero geometry and lay its signed digits out
+/// as `(packed, width)`: plane-major rows of `width` coefficients.
+fn pack(
+    words: &[u16],
+    k: usize,
+    grid: Bf16DigitGrid,
+    level: &LigeritoLevelSpec,
+    leaves: usize,
+) -> Result<(Vec<i8>, usize), ProverError> {
+    if !(1..=MAX_NATIVE_DOT_LEN).contains(&k) || words.is_empty() || words.len() % k != 0 {
+        return Err(NativeFpError::Shape.into());
+    }
+    let rows = words.len() / k;
+    let padded_k = k.next_power_of_two();
+    let stride = rows
+        .checked_next_power_of_two()
+        .and_then(|r| r.checked_mul(padded_k))
+        .ok_or(NativeFpError::Shape)?;
+    let packed_len = stride
+        .checked_mul(grid.len().next_power_of_two())
+        .ok_or(NativeFpError::Shape)?;
+    let width = 1usize
+        .checked_shl(level.log_cols)
+        .ok_or(NativeFpError::Shape)?;
+    let active = 1usize
+        .checked_shl(level.log_rows)
+        .ok_or(NativeFpError::Shape)?;
+    let log_n = level
+        .log_cols
+        .checked_add(level.blowup_bits)
+        .ok_or(NativeFpError::Shape)?;
+    if level.level != 0
+        || level.blowup_bits == 0
+        || !(1..=23).contains(&log_n)
+        || width < padded_k
+        || active.checked_mul(width) != Some(packed_len)
+        || active > WireLimits::default().max_active_rows as usize
+        || leaves != 1usize << log_n
+    {
+        return Err(NativeFpError::Shape.into());
+    }
+
+    let mut packed = filled(packed_len, 0i8)?;
+    let dw = grid.len();
+    // Check and decompose each distinct BF16 bit pattern once per tile.
+    let mut digits = filled(65536 * dw, 0i8)?;
+    let mut seen = filled(65536, false)?;
+    for (row, src) in words.chunks_exact(k).enumerate() {
+        for (col, &raw) in src.iter().enumerate() {
+            let i = usize::from(raw);
+            let ds = &mut digits[i * dw..(i + 1) * dw];
+            if !seen[i] {
+                grid.digits(raw, ds)?;
+                seen[i] = true;
+            }
+            let idx = row * padded_k + col;
+            for (d, &v) in ds.iter().enumerate() {
+                packed[d * stride + idx] = v;
+            }
+        }
+    }
+    Ok((packed, width))
 }
 
 fn encode(

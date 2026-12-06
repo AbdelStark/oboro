@@ -302,7 +302,10 @@ fn main() -> Result<()> {
         if stage == "reply-preflight" {
             return generation::reply_preflight(rest);
         }
-        if stage == "block-joint" || stage == "generation" || stage == "reply-group" {
+        if matches!(
+            stage.as_str(),
+            "block-joint" | "generation" | "reply-group" | "reply"
+        ) {
             return joint::run(rest, stage);
         }
         if stage == "block-arithmetic" {

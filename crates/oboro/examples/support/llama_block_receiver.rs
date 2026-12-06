@@ -380,6 +380,86 @@ pub(super) fn reply_group(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// Verify a complete reply whose every registered tile is opened once for all
+/// groups. RUN holds one package per group in `GG/public` and `openings`.
+pub(super) fn reply(args: &[String]) -> Result<()> {
+    use oboro::public_bf16_model::{ReplyRequest, MAX_REPLY_REQUEST_BYTES};
+    let [directory, registry_pin, request_pin] = args else {
+        return Err("expected RUN REGISTRY_PIN REQUEST_PIN".into());
+    };
+    let run = Path::new(directory);
+    let public = |g: usize| run.join(format!("{g:02}")).join("public");
+    let (registry_bytes, request_bytes) = (
+        read_bounded(&public(0).join("registry.bin"), MAX_REGISTRY_BYTES)?,
+        read_bounded(&public(0).join("request.bin"), MAX_REPLY_REQUEST_BYTES)?,
+    );
+    let request = ReplyRequest::decode(&request_bytes, sha512_pin::parse_digest(request_pin)?)?;
+    let registry = ModelRegistry::decode(&registry_bytes, sha512_pin::parse_digest(registry_pin)?)?;
+    let names: Vec<_> = (0..request.groups()).map(|g| format!("{g:02}")).collect();
+    let mut entries: Vec<_> = names.iter().map(|s| (s.as_str(), true)).collect();
+    entries.push(("openings", true));
+    check_directory(run, &entries)?;
+    let total = request.inputs().len();
+    let mut embeddings = Vec::with_capacity(total);
+    let mut package_bytes = [0u64; 2];
+    for (g, name) in names.iter().enumerate() {
+        check_directory(&run.join(name), &[("public", true)])?;
+        let dir = public(g);
+        check_directory(&dir, GENERATION_PACKAGE)?;
+        if read_bounded(&dir.join("registry.bin"), MAX_REGISTRY_BYTES)? != registry_bytes
+            || read_bounded(&dir.join("request.bin"), MAX_REPLY_REQUEST_BYTES)? != request_bytes
+        {
+            return Err("a group package names another registry or request".into());
+        }
+        embeddings.extend(generation_embeddings(&dir, (total - 32 * g).min(32))?);
+        for (sum, folder) in package_bytes.iter_mut().zip(["receipts", "activations"]) {
+            for entry in std::fs::read_dir(dir.join(folder))? {
+                *sum += entry?.metadata()?.len();
+            }
+        }
+    }
+    let limits = WireLimits::default();
+    let mut openings = ReceiptFiles {
+        dir: run.join("openings"),
+        tiles: 0,
+        bytes: 0,
+        cap: limits.max_obp_bytes.min(32 << 20),
+    };
+    let checked = registry.verify_reply(
+        &request,
+        &embeddings,
+        |g| {
+            JointFiles::open(&public(g), PROJECTION_COUNT, &limits)
+                .map_err(|e| Box::new(io::Error::other(e.to_string()).into()))
+        },
+        &mut openings,
+        &limits,
+    )?;
+    let positions = checked
+        .iter()
+        .enumerate()
+        .map(|(p, r)| {
+            format!(
+                r#"{{"position":{p},"winner":{},"logits_sha512":"{}","blocks":[{}]}}"#,
+                r.token_id,
+                hex(&words_sha512(&r.logits)),
+                block_audits(r)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    println!(
+        r#"{{"schema_version":1,"kind":"verified_public_llama31_reply","registry_sha512":"{registry_pin}","request_sha512":"{request_pin}","groups":{},"position_range":[0,{total}],"reply_complete":true,"tiles":{},"opening_bytes":{},"claims_bytes":{},"activation_bytes":{},"reply_interactive_soundness_bits":{},"results":[{positions}],"verified":true}}"#,
+        request.groups(),
+        openings.tiles,
+        openings.bytes,
+        package_bytes[0],
+        package_bytes[1],
+        registry.reply_wide_interactive_bits(&request)?,
+    );
+    Ok(())
+}
+
 const GENERATION_PACKAGE: &[(&str, bool)] = &[
     ("registry.bin", false),
     ("request.bin", false),

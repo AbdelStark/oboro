@@ -57,6 +57,9 @@ fn main() -> Result<()> {
         if command == "reply-group" {
             return block::reply_group(rest);
         }
+        if command == "reply" {
+            return block::reply(rest);
+        }
         if command == "generation" {
             return block::generation(rest, false);
         }

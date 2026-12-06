@@ -11,7 +11,7 @@ use oboro_ir::native_fp::{
 const TILE_BYTES: usize = 16 << 20;
 const LANES: usize = 16;
 mod source;
-pub use source::Bf16DigitSource;
+pub use source::{Bf16DigitSource, Bf16ResidentSource};
 // Negative M31 coordinates expand into full unsigned bytes. Every supported
 // reduction must satisfy the backend's signed i32 bound on each byte limb.
 const _: () = assert!(MAX_NATIVE_DOT_LEN <= oboro_cuda::MAX_SAFE_INT32_K);

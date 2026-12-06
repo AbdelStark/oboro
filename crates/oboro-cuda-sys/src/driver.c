@@ -15,6 +15,7 @@ struct session {
     CUmodule module;
     CUfunction gemv, dot, leaves, parents;
     CUfunction circle_local, circle_stage, circle_reverse;
+    CUfunction lift, gather, gemm;
     __typeof__(&cuInit) init;
     __typeof__(&cuDeviceGet) device;
     __typeof__(&cuDeviceGetAttribute) attr;
@@ -138,7 +139,10 @@ int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, ui
         && checked_function(s, &s->parents, "oboro_sha512_parents_sm90")
         && checked_function(s, &s->circle_local, "oboro_circle_local_sm90")
         && checked_function(s, &s->circle_stage, "oboro_circle_stage_sm90")
-        && checked_function(s, &s->circle_reverse, "oboro_circle_reverse_sm90")) result = OK;
+        && checked_function(s, &s->circle_reverse, "oboro_circle_reverse_sm90")
+        && checked_function(s, &s->lift, "oboro_source_lift_sm90")
+        && checked_function(s, &s->gather, "oboro_source_gather_sm90")
+        && checked_function(s, &s->gemm, "oboro_gemm_sm90")) result = OK;
     int restored = restore(s, previous);
     if (restored != OK) result = restored;
     if (result != OK) goto fail;
@@ -150,7 +154,7 @@ fail:
     return result;
 }
 
-enum kernel { GEMV, DOT, LEAVES, PARENTS, CIRCLE };
+enum kernel { GEMV, DOT, LEAVES, PARENTS, CIRCLE, SOURCE_LEAVES, SOURCE_COLUMNS, GEMM };
 
 static unsigned grid(uint64_t blocks) {
     // All Circle kernels use grid strides, including the block-per-tile ones.
@@ -196,19 +200,55 @@ static CUresult circle(struct session *s, CUdeviceptr data, CUdeviceptr tw,
     return CUDA_SUCCESS;
 }
 
-// The count of arguments, byte layout and kernel agree with the five checked
-// Rust callers. x/y/z are the scalar fields named in the corresponding kernel ABI.
-static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[3],
+// The count of arguments, byte layout and kernel agree with the checked Rust
+// callers. x/y/z are the scalar fields named in the corresponding kernel ABI.
+// b holds the two inputs, the output, a third input and device-only scratch.
+static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5],
                          uint32_t x, uint32_t y, uint32_t z, uint64_t first_index) {
     switch (op) {
+    case GEMM: {
+        // x = K, y = weight rows, z = lanes; first_index is the K stride of both
+        // b[0] = lanes[z][stride] and b[1] = weights[y][stride]. b[2] = out[z][y].
+        for (uint32_t g = 0; g < z; g += 64) {
+            CUdeviceptr lanes = b[0] + (uint64_t)g * first_index;
+            CUdeviceptr out = b[2] + (uint64_t)g * y * sizeof(int32_t);
+            uint32_t width = z - g < 64 ? z - g : 64;
+            void *args[] = { &lanes, &b[1], &out, &x, &y, &width, &first_index };
+            CUresult rc = launch(s, s->gemm, 1 + (y - 1) / 64, 128, args);
+            if (rc != CUDA_SUCCESS) return rc;
+        }
+        return CUDA_SUCCESS;
+    }
     case GEMV:
     case DOT: {
         void *args[] = { &b[0], &b[1], &b[2], &x, &y, &z };
         return launch(s, op == GEMV ? s->gemv : s->dot, op == GEMV ? 1 + (y - 1) / 64 : 1, 128, args);
     }
     case LEAVES: {
-        void *args[] = { &b[0], &b[1], &b[2], &x, &y, &first_index, &z };
+        uint64_t col_stride = y, row_stride = 1;
+        void *args[] = { &b[0], &b[1], &b[2], &x, &y, &first_index, &z, &col_stride, &row_stride };
         return launch(s, s->leaves, 1 + (z - 1) / 128, 128, args);
+    }
+    case SOURCE_LEAVES:
+    case SOURCE_COLUMNS: {
+        // x = log2 of the codeword width, y = rows, z = coefficients per digit row.
+        // b: digit rows, twiddles, output, salts or column indices, the codeword.
+        const uint64_t words = (uint64_t)y << x;
+        void *lift[] = { &b[0], &b[4], &x, &z, &y };
+        CUresult rc = launch(s, s->lift, grid((words + 255) / 256), 256, lift);
+        if (rc != CUDA_SUCCESS) return rc;
+        rc = circle(s, b[4], b[1], x, y, 0);
+        if (rc != CUDA_SUCCESS) return rc;
+        if (op == SOURCE_LEAVES) {
+            // first_index carries the source id. Every leaf of the tree is hashed.
+            uint32_t source = (uint32_t)first_index, count = 1u << x;
+            uint64_t first = 0, col_stride = 1, row_stride = 1ull << x;
+            void *args[] = { &b[4], &b[3], &b[2], &source, &y, &first, &count, &col_stride, &row_stride };
+            return launch(s, s->leaves, 1 + (count - 1) / 128, 128, args);
+        }
+        uint32_t count = (uint32_t)first_index;
+        void *args[] = { &b[4], &b[3], &b[2], &x, &y, &count };
+        return launch(s, s->gather, grid(((uint64_t)count * y + 255) / 256), 256, args);
     }
     case PARENTS: {
         void *args[] = { &b[0], &b[2], &x };
@@ -241,6 +281,7 @@ typedef int (*account_change)(void *, size_t, int, int (*)(void *), void *);
 int oboro_hopper_run(void *handle, uint32_t op, const void *a, size_t a_bytes,
                      const void *b, size_t b_bytes, void *out, size_t out_bytes,
                      uint32_t x, uint32_t y, uint32_t z, uint64_t first_index,
+                     const void *c, size_t c_bytes, size_t work_bytes,
                      void *ticket, account_change account) {
     struct session *s = handle;
     CUcontext previous;
@@ -252,10 +293,10 @@ int oboro_hopper_run(void *handle, uint32_t op, const void *a, size_t a_bytes,
         if (current != s->context) return CONTEXT_UNCERTAIN;
         return restore(s, previous) == CONTEXT_UNCERTAIN ? CONTEXT_UNCERTAIN : LAUNCH;
     }
-    const size_t sizes[] = { a_bytes, b_bytes, op == CIRCLE ? 0 : out_bytes };
-    CUdeviceptr buffers[] = { 0, 0, 0 };
+    const size_t sizes[] = { a_bytes, b_bytes, op == CIRCLE ? 0 : out_bytes, c_bytes, work_bytes };
+    CUdeviceptr buffers[] = { 0, 0, 0, 0, 0 };
     int result = LAUNCH;
-    for (unsigned i = 0; i < 3; ++i) {
+    for (unsigned i = 0; i < 5; ++i) {
         if (sizes[i] == 0) continue;
         CUdeviceptr buffer;
         struct buffer_change change = { s, &buffer, sizes[i] };
@@ -267,20 +308,21 @@ int oboro_hopper_run(void *handle, uint32_t op, const void *a, size_t a_bytes,
         buffers[i] = buffer;
     }
     if ((a_bytes && s->h2d(buffers[0], a, a_bytes) != CUDA_SUCCESS)
-        || (b_bytes && s->h2d(buffers[1], b, b_bytes) != CUDA_SUCCESS)) goto cleanup;
+        || (b_bytes && s->h2d(buffers[1], b, b_bytes) != CUDA_SUCCESS)
+        || (c_bytes && s->h2d(buffers[3], c, c_bytes) != CUDA_SUCCESS)) goto cleanup;
 
     if (dispatch(s, op, buffers, x, y, z, first_index) != CUDA_SUCCESS
         || s->sync() != CUDA_SUCCESS
         || s->d2h(out, buffers[op == CIRCLE ? 0 : 2], out_bytes) != CUDA_SUCCESS) goto cleanup;
     result = OK;
 cleanup:
-    // The Rust result is released only after all three live temporary buffers
+    // The Rust result is released only after all live temporary buffers
     // are erased and freed. A hard device error retires this handle.
-    for (unsigned i = 0; i < 3; ++i) {
+    for (unsigned i = 0; i < 5; ++i) {
         if (buffers[i] && s->clear(buffers[i], 0, sizes[i]) != CUDA_SUCCESS) result = LAUNCH;
     }
     if (s->sync() != CUDA_SUCCESS) result = LAUNCH;
-    for (unsigned i = 0; i < 3; ++i) {
+    for (unsigned i = 0; i < 5; ++i) {
         struct buffer_change change = { s, &buffers[i], sizes[i] };
         if (buffers[i] && account(ticket, sizes[i], 1, free_buffer, &change) != CUDA_SUCCESS) result = LAUNCH;
     }

@@ -86,9 +86,12 @@ __device__ __forceinline__ uint32_t swap32(uint32_t x) {
 
 } // namespace oboro_sha512
 
+// Cell (column c, row r) is columns[c * col_stride + r * row_stride]: (rows, 1)
+// for flattened columns, (1, n) for a row-major codeword of width n.
 extern "C" __global__ void oboro_sha512_leaves_sm90(
     const uint32_t *columns, const uint8_t *salts, uint8_t *out, uint32_t source,
-    uint32_t rows, uint64_t first_index, uint32_t count) {
+    uint32_t rows, uint64_t first_index, uint32_t count,
+    uint64_t col_stride, uint64_t row_stride) {
     using namespace oboro_sha512;
     const uint64_t col = static_cast<uint64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
     if (col >= count) return;
@@ -105,23 +108,23 @@ extern "C" __global__ void oboro_sha512_leaves_sm90(
     };
     compress(state, [&](unsigned i) { return big_endian_word(8 * i, header_byte); });
 
-    const uint64_t base = col * rows;
+    const uint64_t base = col * col_stride;
     for (uint32_t block = 0; block < rows / 32; ++block) {
         compress(state, [&](unsigned i) {
-            const uint64_t pos = base + 32ull * block + 2 * i;
+            const uint64_t pos = base + (32ull * block + 2 * i) * row_stride;
             return (static_cast<uint64_t>(swap32(columns[pos])) << 32)
-                 | swap32(columns[pos + 1]);
+                 | swap32(columns[pos + row_stride]);
         });
     }
     const unsigned tail = rows % 32;
-    const uint64_t tail_start = base + rows - tail;
+    const uint64_t tail_start = base + (rows - tail) * row_stride;
     // The full 128-byte VZP header participates in the FIPS message length.
     const uint64_t bits = 1024ull + 32ull * rows;
     compress(state, [&](unsigned i) -> uint64_t {
         if (i == 15 && tail <= 27) return bits;
         const unsigned at = 2 * i;
         const auto half = [&](unsigned j) -> uint32_t {
-            if (j < tail) return swap32(columns[tail_start + j]);
+            if (j < tail) return swap32(columns[tail_start + j * row_stride]);
             return j == tail ? 0x80000000u : 0u;
         };
         return (static_cast<uint64_t>(half(at)) << 32) | half(at + 1);

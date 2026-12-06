@@ -1,12 +1,15 @@
 //! Strict resource report for every named entrypoint in the Hopper image.
-const ENTRIES: [&str; 7] = [
+const ENTRIES: [&str; 10] = [
     "oboro_dot_m31_sm90",
+    "oboro_gemm_sm90",
     "oboro_gemv_sm90",
     "oboro_circle_local_sm90",
     "oboro_circle_reverse_sm90",
     "oboro_circle_stage_sm90",
     "oboro_sha512_leaves_sm90",
     "oboro_sha512_parents_sm90",
+    "oboro_source_gather_sm90",
+    "oboro_source_lift_sm90",
 ];
 
 pub fn check_report(report: &str) -> Result<(), &'static str> {

@@ -39,8 +39,19 @@ fn check_digit_source(backend: &dyn GpuKernelBackend) {
         }
     }
     assert_eq!(source.columns, reference_columns);
-    let reference = SaltedMerkleTree512::build(42, &reference_columns, salts).unwrap();
+    let reference = SaltedMerkleTree512::build(42, &reference_columns, salts.clone()).unwrap();
     assert_eq!(source.tree.root(), reference.root());
+    // The resident form has the same digits and tree, and reads back any columns
+    // in the order asked, repeats included.
+    let resident = Bf16ResidentSource::build(backend, &raw, 3, grid, &spec, 42, salts).unwrap();
+    assert_eq!(resident.packed, expected);
+    assert_eq!(resident.tree.root(), reference.root());
+    let asked = [15, 0, 7, 7, 8];
+    assert_eq!(
+        resident.columns(backend, &asked).unwrap(),
+        asked.map(|i| reference_columns[i].clone())
+    );
+    assert!(resident.columns(backend, &[16]).is_err());
     for (i, col) in reference_columns.iter().enumerate() {
         SaltedMerkleTree512::verify_opening(
             &reference.root(),

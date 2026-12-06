@@ -73,7 +73,7 @@ macro_rules! erase_integer {
     )+};
 }
 
-erase_integer!(u8, i8, i16, u32, i64);
+erase_integer!(u8, i8, i16, i32, u32, i64);
 
 impl<T: ZeroizeOnDrop, const N: usize> ZeroizeOnDrop for [T; N] {
     fn zeroize_in_place(&mut self) {
