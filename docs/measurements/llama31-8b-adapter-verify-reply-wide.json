@@ -2,7 +2,7 @@
  "schema_version": 1,
  "kind": "measured_llama31_8b_adapter_verify_reply_wide_h100",
  "evidence_class": "MeasuredHardware",
- "scope": "The adapter/1 verify job on one 512 + 512 reply issued with one opening per registered tile on one H100 SXM: the honest job, four single-field changes and two changed registries. Direct process runs on the issuer's node: no container, no Landlock confinement, no syscall trace, and the job records were not checked against the upstream schemas. Not an H200 measurement and not a harness session.",
+ "scope": "The adapter/1 verify job on one 512 + 512 reply issued with one opening per registered tile on one H100 SXM. First as direct process runs: the honest job, four single-field changes and two changed registries, with no confinement, no syscall trace and no schema check. Then six jobs on a further package under Landlock with file and network tracing, their records checked against the frozen upstream schemas. Not a harness container, not an H200 measurement and not a harness session.",
  "commit": {
   "issuer_and_receiver": "5f9432cd48672b04ec00b12698e585509bb4f8b7",
   "adapter": "1f6ae0e"
@@ -119,6 +119,213 @@
     "native_seconds": 0.254,
     "last_line": "Error: OboroError(\"OBR-WIRE-009\")",
     "out_sha256": "8a9798846a38e0484d1335a21efa6247e3cae05ab24217f210cf0a2ac440985e"
+   }
+  ]
+ },
+ "sandboxed": {
+  "note": "A third package of the same request, issued for this run and removed after packing. Each job ran in its own I/O directory under Landlock, traced with strace -f -e trace=open,openat,openat2,%network. The native process is the one that opens the first group's request.",
+  "adapter_contract_schemas_commit": "89fc6bc9e7c869f08e277cbd8cb3d6080568010d",
+  "issue_job": 9672,
+  "issue_wall_seconds": 76.644,
+  "allocated_gpu_seconds": 84,
+  "job": 9673,
+  "node": "h100-sxm-8-0",
+  "cpus_allocated": 4,
+  "elapsed_seconds": 2859,
+  "isolation": {
+   "isolation": "Landlock",
+   "abi": 4,
+   "external_decoy_read": "denied",
+   "handled_tcp_bind_connect": true
+  },
+  "parts": {
+   "pack_seconds": 60.0,
+   "parts": 33,
+   "bytes": 61301544960,
+   "largest_part_bytes": 2723112960
+  },
+  "cases": [
+   {
+    "case": "honest",
+    "change": null,
+    "adapter_job_schema_valid": true,
+    "adapter_out_schema_valid": true,
+    "command_lines": 1,
+    "command_line_schema_valid": true,
+    "verdict": "accept",
+    "native_exit_code": 0,
+    "raw_last_line": "{\"schema_version\":1,\"kind\":\"verified_public_llama31_reply\",\"",
+    "native_seconds": 2100.22,
+    "native_processes": 1,
+    "native_socket_calls": 0,
+    "native_opens": {
+     "receipts": 21504,
+     "activations": 14400,
+     "embeddings": 1023,
+     "openings": 336
+    },
+    "job_sha256": "176ac40baf5d5fa2f3858935a941f42637eda4827d8df2e2b1e7b0607d767a5d",
+    "out_sha256": "6b754e2a3bff20467e48a3f817fee8f2bdd7a556ef4c31d81991b6189155301b",
+    "strace_sha256": "1d33c8d5938ebe2726993793cde0b3672aff72de84fa44700b66e772892b0e06",
+    "traced_process": {
+     "wall_seconds": 2203.27,
+     "max_rss_kib": 597688
+    }
+   },
+   {
+    "case": "prompt",
+    "change": {
+     "field": "request",
+     "zero_based_index": 1,
+     "original": 10003,
+     "modified": 10002
+    },
+    "adapter_job_schema_valid": true,
+    "adapter_out_schema_valid": true,
+    "command_lines": 1,
+    "command_line_schema_valid": true,
+    "verdict": "reject",
+    "native_exit_code": 1,
+    "raw_last_line": "Error: OboroError(\"OBR-VRFY-011\")",
+    "native_seconds": 0.55,
+    "native_processes": 1,
+    "native_socket_calls": 0,
+    "native_opens": {
+     "receipts": 0,
+     "activations": 0,
+     "embeddings": 1023,
+     "openings": 0
+    },
+    "job_sha256": "2a190db2c357ade484cc4bf7ef52fde96d59734b02d79edcebf7ad1609522d51",
+    "out_sha256": "cfaa9de1f49eb7011f3c30c2f2f3065399ea195fbbd59554fa20cf4d1f382eee",
+    "strace_sha256": "9eb036f423c054f589eb7d428640a71883082c2ce449a10d589523183d9f7fc6",
+    "traced_process": {
+     "wall_seconds": 111.45,
+     "max_rss_kib": 21932
+    }
+   },
+   {
+    "case": "first-reply",
+    "change": {
+     "field": "claimed_output",
+     "zero_based_index": 0,
+     "original": 706,
+     "modified": 707
+    },
+    "adapter_job_schema_valid": true,
+    "adapter_out_schema_valid": true,
+    "command_lines": 1,
+    "command_line_schema_valid": true,
+    "verdict": "reject",
+    "native_exit_code": 1,
+    "raw_last_line": "Error: OboroError(\"OBR-VRFY-011\")",
+    "native_seconds": 0.53,
+    "native_processes": 1,
+    "native_socket_calls": 0,
+    "native_opens": {
+     "receipts": 0,
+     "activations": 0,
+     "embeddings": 1023,
+     "openings": 0
+    },
+    "job_sha256": "3fe87c41da8b865d2e6341ac7a60adf23639ec792e4ed59c088b6f5f61649272",
+    "out_sha256": "71e8aec4015c295856ca9e065276c65b7e6771c12e0698cc1575a11fdabf9143",
+    "strace_sha256": "f305c5b274f3ad222d1bfb7f40888c032b07afef16cf36a8454bbe66172cf921",
+    "traced_process": {
+     "wall_seconds": 104.46,
+     "max_rss_kib": 22716
+    }
+   },
+   {
+    "case": "interior-reply",
+    "change": {
+     "field": "claimed_output",
+     "zero_based_index": 256,
+     "original": 499,
+     "modified": 498
+    },
+    "adapter_job_schema_valid": true,
+    "adapter_out_schema_valid": true,
+    "command_lines": 1,
+    "command_line_schema_valid": true,
+    "verdict": "reject",
+    "native_exit_code": 1,
+    "raw_last_line": "Error: OboroError(\"OBR-VRFY-011\")",
+    "native_seconds": 0.46,
+    "native_processes": 1,
+    "native_socket_calls": 0,
+    "native_opens": {
+     "receipts": 0,
+     "activations": 0,
+     "embeddings": 1023,
+     "openings": 0
+    },
+    "job_sha256": "835b8a8506609d9c173df9413c2ae48e205223c890852f4687ad32eab7265eb5",
+    "out_sha256": "750cf1c37599e3e0141f6c5f1d45a915a9213fc23941799c51f1fb0b32b2a4bc",
+    "strace_sha256": "0abfffd544381f18f657dcddffe391e4fe13b36cd92f1dfdcf7c6edadd2f67b9",
+    "traced_process": {
+     "wall_seconds": 103.49,
+     "max_rss_kib": 22548
+    }
+   },
+   {
+    "case": "last-reply",
+    "change": {
+     "field": "claimed_output",
+     "zero_based_index": 511,
+     "original": 50601,
+     "modified": 50600
+    },
+    "adapter_job_schema_valid": true,
+    "adapter_out_schema_valid": true,
+    "command_lines": 1,
+    "command_line_schema_valid": true,
+    "verdict": "reject",
+    "native_exit_code": 1,
+    "raw_last_line": "Error: OboroError(\"OBR-WIRE-009\")",
+    "native_seconds": 0.55,
+    "native_processes": 1,
+    "native_socket_calls": 0,
+    "native_opens": {
+     "receipts": 1,
+     "activations": 32,
+     "embeddings": 1023,
+     "openings": 0
+    },
+    "job_sha256": "c647edf41fbc71b7c914f1bc9748c67f76596e9ac1e2becb1841ff8fe5eb7272",
+    "out_sha256": "5dabbc198ec2e8227777444dd522a28a3cf2c70b92d9ec4add49b2b84844dc10",
+    "strace_sha256": "bce69c3ace71eb8092a3b288daafe7828cc53a73242ad6f2cccc9a2cc9cad0f2",
+    "traced_process": {
+     "wall_seconds": 102.71,
+     "max_rss_kib": 26880
+    }
+   },
+   {
+    "case": "commitment",
+    "change": null,
+    "adapter_job_schema_valid": true,
+    "adapter_out_schema_valid": true,
+    "command_lines": 1,
+    "command_line_schema_valid": true,
+    "verdict": "reject",
+    "native_exit_code": 1,
+    "raw_last_line": "Error: OboroError(\"OBR-VRFY-011\")",
+    "native_seconds": 0.01,
+    "native_processes": 1,
+    "native_socket_calls": 0,
+    "native_opens": {
+     "receipts": 0,
+     "activations": 0,
+     "embeddings": 0,
+     "openings": 0
+    },
+    "job_sha256": "5f386f12b2290b543a3913da957403471e94c0d83740e446e96b1c477fac7d74",
+    "out_sha256": "be78a86c1b336e9be6eb56d2b3bf29a541f2af8d16a88471fcb84167c0d9c206",
+    "strace_sha256": "56b9de23da88eadeb63d29059542145d7c4491e4d098c778d8a7f1a50905d1db",
+    "traced_process": {
+     "wall_seconds": 102.5,
+     "max_rss_kib": 21500
+    }
    }
   ]
  }
