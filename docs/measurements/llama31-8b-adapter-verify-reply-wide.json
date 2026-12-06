@@ -2,7 +2,7 @@
  "schema_version": 1,
  "kind": "measured_llama31_8b_adapter_verify_reply_wide_h100",
  "evidence_class": "MeasuredHardware",
- "scope": "The adapter/1 verify job on one 512 + 512 reply issued with one opening per registered tile on one H100 SXM: the honest job and four single-field changes. Direct process runs on the issuer's node: no container, no Landlock confinement, no syscall trace, and the job records were not checked against the upstream schemas. Not an H200 measurement and not a harness session.",
+ "scope": "The adapter/1 verify job on one 512 + 512 reply issued with one opening per registered tile on one H100 SXM: the honest job, four single-field changes and two changed registries. Direct process runs on the issuer's node: no container, no Landlock confinement, no syscall trace, and the job records were not checked against the upstream schemas. Not an H200 measurement and not a harness session.",
  "commit": {
   "issuer_and_receiver": "5f9432cd48672b04ec00b12698e585509bb4f8b7",
   "adapter": "1f6ae0e"
@@ -91,5 +91,35 @@
    },
    "out_sha256": "11fd155227a820545d3b7379298f6497c0c2f204f218d8757c4ee8b8025be7d8"
   }
- ]
+ ],
+ "changed_model": {
+  "note": "A second package of the same request, issued for this control, against two registries that differ from the registered one only in the layer-0 K entry. Both K registrations are genuine and were made on the same board.",
+  "issue_job": 9668,
+  "issue_wall_seconds": 78.039,
+  "job": 9669,
+  "changed_shard": {
+   "offset": 1403020592,
+   "variant_sha256": "27ae0fdf5ad98ba86441a60a8acc51b2d8da9db78c8e4a6aea2fd05f27f0e3e0"
+  },
+  "cases": [
+   {
+    "registry": "Layer-0 K entry commits to the matrix with one changed word",
+    "registry_sha512": "5003eec8be5ec199ad0e75a2b05bc0a33cf7ae5570670fc2d22cc278a93c05958b41fab47e5baa8aaffebbcb5c8226e4cd55d4e20f612b182fc107f5a3bec66a",
+    "raw_k_sha512": "8883b08c2bf15a704464aad41137fbb1056090accf2e505b9cffd876f72cf59fde98635f139afe2a0ef323527ce599bdf25546b85425aff937c9f1b1b5d87cd6",
+    "verdict": "reject",
+    "native_seconds": 0.01,
+    "last_line": "Error: OboroError(\"OBR-VRFY-011\")",
+    "out_sha256": "0a7d9c1c7966ea940210ae3174ecc58726f4c1e2eeb81df6dce5008aceeb0976"
+   },
+   {
+    "registry": "Layer-0 K entry recommits the unchanged matrix under fresh salts",
+    "registry_sha512": "7841a44fe1b50e61c6fd2c001911acb0508fdb21af0f31fe4c536c4ea3413c5836674ee5641362311d5704c1182144b04a71925b732469c3cfdf0e2142f931a9",
+    "raw_k_sha512": "55aaedcbedb3e27beaac01c3e1ffb44dd211bb9c2f5caa5439ae2d6d0033486890e4929523af6551a5fc3117bd604c6c4aa466c34b9a22ec4c6b9acda37cc972",
+    "verdict": "reject",
+    "native_seconds": 0.254,
+    "last_line": "Error: OboroError(\"OBR-WIRE-009\")",
+    "out_sha256": "8a9798846a38e0484d1335a21efa6247e3cae05ab24217f210cf0a2ac440985e"
+   }
+  ]
+ }
 }

@@ -54,7 +54,9 @@ Lucid CPU job 9645 ran five jobs on a package issued for it on one H100 SXM in 7
 
 Thirty-three parts sit inside the 10,000-part and 64 GiB limits, and five such replies are 307 GB against 500 GiB. The adapter also holds one unpacked copy of the reply it is verifying, 61 GB more.
 
-**These five jobs were direct process runs.** They had no container, no Landlock confinement and no syscall trace, and their records were not checked against the upstream schemas. The changed-model control has not been run on this package. This leg measures no release and no session, and gives no H200 result.
+A second package of the same request was then checked against two other registries (job 9669). Each replaces the layer-0 K entry with a genuine commitment made on the same board. A registry committing to the K matrix with one changed word was rejected with `OBR-VRFY-011` at the fixed tensor inventory in 0.01 s. A registry recommitting the unchanged K matrix under fresh salts passed the inventory and was rejected with `OBR-WIRE-009` at the first claims frame in 0.25 s. [One changed weight](llama31-8b-changed-k.md)
+
+**These seven jobs were direct process runs.** They had no container, no Landlock confinement and no syscall trace, and their records were not checked against the upstream schemas. This leg measures no release and no session, and gives no H200 result.
 
 ## Run a diagnostic job
 
