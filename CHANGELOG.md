@@ -46,7 +46,7 @@ None.
 
 ### Removed
 
-None.
+- Removed `Transcript512::absorb_m31` and the `oboro_cli` functions `print_models_report`, `print_flashprove_comparison` and `run_end_to_end_demo`. Nothing called them. Absorb a base-field element with `absorb_bytes`, and run the reports through `oboro_cli::run`. [#223](https://github.com/AbdelStark/oboro/pull/223)
 
 ### Fixed
 
