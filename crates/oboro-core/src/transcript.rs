@@ -3,7 +3,7 @@
 
 use core::fmt;
 
-use crate::field::{Ext12M31, ExtensionField, M31, M31_PRIME};
+use crate::field::{Ext12M31, ExtensionField, M31_PRIME};
 use crate::sha512::Sha512;
 use crate::wire::{ArithmeticProfile, RegimeFlags};
 
@@ -376,9 +376,6 @@ impl Transcript512 {
 
     pub fn absorb_u64(&mut self, label: &[u8], value: u64) -> Result<(), TranscriptError> {
         self.absorb_bytes(label, &value.to_le_bytes())
-    }
-    pub fn absorb_m31(&mut self, label: &[u8], value: M31) -> Result<(), TranscriptError> {
-        self.absorb_bytes(label, &value.value().to_le_bytes())
     }
     pub fn absorb_ext12(&mut self, label: &[u8], value: Ext12M31) -> Result<(), TranscriptError> {
         self.require_field::<Ext12M31>()?;

@@ -111,28 +111,3 @@ fn digest_hex(bytes: &[u8; 64]) -> String {
     }
     out
 }
-
-pub fn print_models_report() {
-    println!("{}", models_report(args::OutputFormat::Text));
-}
-
-pub fn print_flashprove_comparison() {
-    println!("{}", comparison_report(args::OutputFormat::Text));
-}
-
-pub fn run_end_to_end_demo(
-    out_obm: Option<&str>,
-    out_obp: Option<&str>,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let report = demo_report(
-        None,
-        None,
-        None,
-        out_obm.map(std::path::Path::new),
-        out_obp.map(std::path::Path::new),
-        None,
-        args::OutputFormat::Text,
-    )?;
-    println!("{report}");
-    Ok(())
-}
