@@ -32,10 +32,10 @@ pub trait JointBlockFiles: SingletonReceipts {
     fn verified_frame(&mut self, _bytes: JointTileBytes) {}
 }
 
-struct VerifiedProjection {
-    role: ProjectionRole,
-    input: Vec<u16>,
-    output: Vec<u16>,
+pub(super) struct VerifiedProjection {
+    pub(super) role: ProjectionRole,
+    pub(super) input: Vec<u16>,
+    pub(super) output: Vec<u16>,
 }
 
 impl VerifiedProjection {
@@ -279,7 +279,7 @@ impl ModelRegistry {
         embeddings: &[(Vec<u16>, MerkleAuthPath512)],
         source: &mut impl JointBlockFiles,
         limits: &WireLimits,
-        mut check: impl FnMut(usize, &SingletonResult) -> Result<(), OboroError>,
+        check: impl FnMut(usize, &SingletonResult) -> Result<(), OboroError>,
     ) -> Result<Vec<SingletonResult>, OboroError> {
         if tokens.len() != embeddings.len() {
             return Err(invalid("incomplete cohort embedding set"));
@@ -290,6 +290,19 @@ impl ModelRegistry {
         }
         let rows =
             self.verify_joint_roles(digest, tokens.len(), PROJECTION_COUNT, source, limits)?;
+        self.append_verified(graph, tokens, embeddings, rows, check)
+    }
+
+    /// Append positions whose projections are authenticated over provisional inputs.
+    /// The graph consumes each input only if it equals its own causal predecessor.
+    pub(super) fn append_verified(
+        &self,
+        graph: &mut CausalSequence,
+        tokens: &[u32],
+        embeddings: &[(Vec<u16>, MerkleAuthPath512)],
+        rows: Vec<Vec<VerifiedProjection>>,
+        mut check: impl FnMut(usize, &SingletonResult) -> Result<(), OboroError>,
+    ) -> Result<Vec<SingletonResult>, OboroError> {
         let mut results = Vec::with_capacity(tokens.len());
         for (p, projections) in rows.into_iter().enumerate() {
             let mut replay = PositionReplay {

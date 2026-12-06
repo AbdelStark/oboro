@@ -244,17 +244,10 @@ impl Bf16ProjectionContractions {
             return Err(NativeFpError::Shape);
         }
         for (&word, row) in outputs.iter().zip(diagonals.chunks_exact(width)) {
-            let mut dot = ExactDot::default();
-            for (s, &n) in row.iter().enumerate() {
-                if !(-bound..=bound).contains(&n) {
-                    return Err(NativeFpError::Bound);
-                }
-                dot.add(
-                    i128::from(n),
-                    weight.exponent() + input.exponent() + DIGIT_BITS * s as i32,
-                )?;
+            if row.iter().any(|n| !(-bound..=bound).contains(n)) {
+                return Err(NativeFpError::Bound);
             }
-            if dot.round_bf16()? != word {
+            if row_dot(row, weight.exponent() + input.exponent())?.round_bf16()? != word {
                 return Err(NativeFpError::ClaimMismatch);
             }
         }
@@ -283,6 +276,26 @@ impl Bf16ProjectionContractions {
         }
         Ok(())
     }
+}
+
+/// The exact value of one row of diagonals: diagonal `s` weighs
+/// `2^(exponent + DIGIT_BITS * s)`.
+fn row_dot(row: &[i32], exponent: i32) -> Result<ExactDot, NativeFpError> {
+    let mut dot = ExactDot::default();
+    // Below 2^(32 + 7 (width - 1)) in magnitude, a row of at most 14 diagonals
+    // is one i128 and is added once. Its lowest unit is that of diagonal zero.
+    if row.len() <= 14 {
+        let total = row
+            .iter()
+            .rev()
+            .fold(0i128, |t, &n| (t << DIGIT_BITS) + i128::from(n));
+        dot.add(total, exponent)?;
+    } else {
+        for (s, &n) in row.iter().enumerate() {
+            dot.add(i128::from(n), exponent + DIGIT_BITS * s as i32)?;
+        }
+    }
+    Ok(dot)
 }
 
 fn contraction_bound(k: usize) -> Result<i32, NativeFpError> {

@@ -69,6 +69,47 @@ fn check_backend(backend: &impl GpuKernelBackend, rows: usize, cols: usize) {
     );
 }
 
+// Every weight row meets every lane, so the oracle is one scalar dot per cell.
+fn check_gemm(backend: &impl GpuKernelBackend, rows: usize, width: usize, k: usize) {
+    let w = weights(rows, k); // both signed extremes lead every row
+    let lanes: Vec<u8> = (0..width * k)
+        .map(|i| [255, 0, 1, 128][i % 4] ^ (i / 5) as u8)
+        .collect();
+    let got = backend.int8_gemm(&w, &lanes, k).unwrap();
+    assert_eq!(got.len(), rows * width);
+    for (r, w) in w.chunks_exact(k).enumerate() {
+        for (n, x) in lanes.chunks_exact(k).enumerate() {
+            let dot: i64 = w
+                .iter()
+                .zip(x)
+                .map(|(&w, &x)| i64::from(w) * i64::from(x))
+                .sum();
+            assert_eq!(i64::from(got[n * rows + r]), dot, "row {r} lane {n} k {k}");
+        }
+    }
+    if k > 1 {
+        // A ragged operand is refused. With K = 1 every length is whole.
+        assert!(backend.int8_gemm(&w[1..], &lanes, k).is_err());
+        assert!(backend.int8_gemm(&w, &lanes[1..], k).is_err());
+    }
+    assert!(backend.int8_gemm(&w, &lanes, 0).is_err());
+}
+
+fn check_gemm_cap(backend: &impl GpuKernelBackend) {
+    // Both rows attain an extreme of the signed accumulator at the largest K.
+    let k = MAX_SAFE_INT32_K;
+    let w = [vec![i8::MIN; k], vec![i8::MAX; k]].concat();
+    let got = backend.int8_gemm(&w, &vec![255; k], k).unwrap();
+    assert_eq!(got, [-2_147_483_520, 127 * 255 * k as i32]);
+    assert_eq!(
+        backend.int8_gemm(&vec![0; k + 1], &vec![0; k + 1], k + 1),
+        Err(CudaError::Int32AccumulatorOverflow {
+            k_len: k + 1,
+            max_safe_k: k,
+        })
+    );
+}
+
 fn check_cap(backend: &impl GpuKernelBackend) {
     // All four-byte inputs are canonical, with a 255 low byte. Column 0
     // attains exactly -2,147,483,520 in that signed hardware accumulator.
@@ -127,6 +168,9 @@ fn cpu_split_matches_independent_eager_field_operations() {
         check_backend(&cpu, rows, cols);
     }
     check_dot(&cpu);
+    for (rows, width, k) in [(1, 1, 1), (5, 7, 17), (65, 3, 33)] {
+        check_gemm(&cpu, rows, width, k);
+    }
     assert_eq!(
         cpu.tensor_core_split_gemv_ext16(&[], &[], usize::MAX),
         Err(CudaError::AllocationFailed)
@@ -144,6 +188,7 @@ fn cpu_split_matches_independent_eager_field_operations() {
 )]
 fn cpu_accepts_exact_boundary_and_rejects_first_out_of_range_length() {
     check_cap(&CpuReferenceGpuBackend);
+    check_gemm_cap(&CpuReferenceGpuBackend);
 }
 
 #[cfg(feature = "cuda")]
@@ -180,6 +225,20 @@ fn h100_kernel_parity() {
     }
     check_cap(&gpu);
     check_dot(&gpu);
+    // K tile edges 15|16|17 and 31|32|33, row tile edges 64|65 and lane groups 64|65.
+    for (rows, width, k) in [
+        (1, 1, 1),
+        (3, 2, 15),
+        (2, 3, 16),
+        (5, 7, 17),
+        (64, 64, 31),
+        (65, 65, 32),
+        (130, 129, 33),
+        (67, 200, 4096),
+    ] {
+        check_gemm(&gpu, rows, width, k);
+    }
+    check_gemm_cap(&gpu);
 }
 
 #[path = "device_parity/circle_merkle.rs"]

@@ -213,3 +213,51 @@ replay_llama_pair reply-group GROUP_PUBLIC REGISTRY_SHA512 REQUEST_SHA512 STATE_
 ```
 
 The preflight replays a numerical capture on the verifier's graph before any proof is issued. It checks no receipt and is not a verification. Each group's public directory has the layout of a single generation cohort: `registry.bin`, `request.bin`, the group's `embeddings`, `activations` and `receipts`. A single `GROUP` is issued into `RUN/public`. A half-open range `FIRST:END` issues each group into `RUN/GG/public` and rebuilds each tile's registered source once for the whole range, because that source depends only on the weights and salts. The receipts are the same statements either way. The first group takes `- -` for the state. Every later call takes the state file and digest printed by the previous one.
+
+### One opening per tile for a whole reply
+
+Linked groups open every registered tile once per group. A 512 + 512 reply then carries 10,752 receipts, and 32 of them repeat the recursive opening of the same registered codeword. The codeword does not depend on the group. This section adds a second form of the same reply in which each tile is opened once for all positions of all groups. The request, the group digests, the graph replay and the registration are those of the linked groups. Linked groups remain supported. [Measured run](../measurements/llama31-8b-public-reply-wide.md)
+
+A tile's receipt is split into two frames with the header layout of OBPR:
+
+```text
+claims   ASCII "OBPC" || 01 00 00 00 || LE64(payload_bytes) || Hc || concat_p(LE16(outputs_p) || LE_i32(diagonals_p))
+opening  ASCII "OBPO" || 01 00 00 00 || LE64(payload_bytes) || recursive_body
+```
+
+There is one claims frame per tile and group. It is the OBPR v2 frame of that group without its recursive body: `Hc` is the group's context digest over its own positions `0..T_g`, under the group digest of the previous section. There is one opening frame per tile. Each frame is at most the smaller of 32 MiB and `WireLimits.max_obp_bytes`. A reply has `1 ≤ G ≤ 32` groups of 1 to 32 positions.
+
+The transcript of one tile starts as in OBPR v2, with its own domain and the group count:
+
+1. Initialize with ASCII domain `OBORO-public-bf16-reply-diagonal-ext16-v1` and absorb the same component header.
+2. `absorb_phase1_root(b"registered-digit-codeword", anchor.root)`, then `absorb_u64(b"reply-cohorts", G)`.
+3. For each group in order, `absorb_digest(b"joint-context", Hc_g)` then `absorb_digest(b"joint-claims", Hs_g)`. Every group's inputs, served words and diagonals are fixed here, before any challenge.
+4. Draw the output coordinates and the digit point as before, then one `position-coefficient` for every position after the first, across all groups in order.
+5. Continue with the recursive opening.
+
+The soundness argument is the one for a single cohort with more positions. `P(r,z,λ) = Δ_0 + Σ_{p≥1} λ_p Δ_p` now ranges over every position of the reply. The monomials `1, λ_1, …` are still independent, so `P` is nonzero whenever one reported diagonal is wrong, and its total degree is the same `g` with the indicator set to one. The degree does not grow with the number of positions. A tile therefore costs what it costs in one 32-position cohort, and the reply sums the 336 tile bounds once instead of 32 times: 386.16 bits for the 512 + 512 reply against 381.16 for its linked groups. The domain and the absorbed count keep an opening from being read as an OBPR v2 body or as a reply with another grouping. [Statement and frames](../../crates/oboro/src/public_bf16_projection/joint.rs)
+
+The verifier makes two passes over the package and holds one tile's claims at a time.
+
+1. Tile by tile, it reads each group's inputs for the slot and its claims frame for the tile under that group's context, and checks the tile's single opening over all groups. For each group and slot it keeps one SHA-512 of the inputs and served words it used.
+2. Group by group, it reads the same inputs and served words again, requires them to hash to the recorded digest, and replays the graph on them. As for linked groups, a projection input is accepted only if it equals the graph's own causal predecessor, and each winner from the last prompt position onward must equal the next requested token.
+
+The verifier charges the bound for the whole reply and requires Policy 3 before reading any frame. The openings directory must hold exactly the 336 expected frames. [Reply verifier](../../crates/oboro/src/public_bf16_model/reply.rs)
+
+This form gives up incremental acceptance. No group is accepted before every group's claims exist, and there is no exported state between groups. An application that must accept a reply group by group uses linked groups.
+
+The issuer changes are outside the verifier's trust.
+
+- **Registered source on the device.** The issuer sends a tile's signed digit bytes to the device, which lifts them to the field, encodes them on the Circle domain and hashes the salted leaves. Only the leaf hashes return. When the opening names its columns, the device encodes again and returns those columns only. The Merkle tree rehashes each returned column against its registered leaf before releasing it, so a wrong column cannot enter a proof. [Resident source](../../crates/oboro-prover/src/native_projection/source.rs)
+- **Byte-lane contractions.** Each digit plane of each position is one lane of unsigned bytes, `digit + 128`, and a last lane of ones gives each weight row's sum for the correction. One kernel returns the raw signed 32-bit sums of 64 lanes per launch. A sum is at most `128 · 255 · K` in magnitude, inside the accumulator for `K ≤ 65,793`. [Kernel](../../crates/oboro-cuda-sys/kernels/gemv.cu)
+
+Two verifier loops were rewritten without changing a value. The row fold adds `limb · half` products of the unsigned `n + 2³¹` in 64-bit words and reduces every 2¹⁵ rows, which is exact for every `i32`. A row of at most 14 diagonals is added to the exact accumulator as one 128-bit integer. Both are tested against the eager form at the extremes.
+
+The constructive controls for the opening are in one test: an opening whose challenges were fixed before the last group's claims existed, truncated, reordered and repeated groups, a forged pair of diagonals that equal position coefficients would cancel, a changed served word, an OBPR v2 body offered as a reply opening, a source that returns a changed, misplaced or missing column, and a served word the prover's own diagonals do not round to. The byte-lane accumulator bound has its own control beside the existing GEMV bound. [Reply control](../../crates/oboro/tests/support/joint_bf16_vector.rs) · [Accumulator bound](../../crates/oboro/tests/support/public_hardware_bounds.rs)
+
+```sh
+prove_llama_singleton reply RUN REGISTRATION CAPTURE REGISTRY_SHA512 REQUEST_SHA512 FIRST END SHARDS...
+replay_llama_pair reply RUN REGISTRY_SHA512 REQUEST_SHA512
+```
+
+`RUN/GG/public` holds each group's `registry.bin`, `request.bin` and `embeddings` before issuance. The issuer adds `activations` and the claims frames under `receipts`, and writes the openings to `RUN/openings`. Worker processes take disjoint slot ranges `FIRST END`. `OBORO_TILE_WORKERS=N` lets one process open up to `N` tiles of its slot range at once. It holds the weights of that whole range in memory, and each tile in flight needs device memory for its source and products.

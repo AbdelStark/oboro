@@ -17,6 +17,8 @@ struct JointFiles {
     activation_bytes: usize,
     frame_bytes: Vec<JointTileBytes>,
     receipts: ReceiptFiles,
+    /// Claims and activation bytes read by every source that shares this cell.
+    read: std::rc::Rc<std::cell::Cell<[u64; 2]>>,
 }
 
 impl JointFiles {
@@ -40,13 +42,17 @@ impl JointFiles {
                 tiles: 0,
                 cap: limits.max_obp_bytes.min(32 << 20),
             },
+            read: Default::default(),
         })
     }
 }
 
 impl SingletonReceipts for JointFiles {
     fn next_tile(&mut self, slot: u32, offset: u32) -> std::result::Result<Vec<u8>, OboroError> {
-        self.receipts.next_tile(slot, offset)
+        let bytes = self.receipts.next_tile(slot, offset)?;
+        let [claims, activations] = self.read.get();
+        self.read.set([claims + bytes.len() as u64, activations]);
+        Ok(bytes)
     }
     fn finish(&mut self) -> std::result::Result<(), OboroError> {
         self.receipts.finish()
@@ -75,6 +81,8 @@ impl JointBlockFiles for JointFiles {
             .into());
         }
         self.activation_bytes += size;
+        let [claims, activations] = self.read.get();
+        self.read.set([claims, activations + size as u64]);
         Ok(data
             .chunks_exact(row_bytes)
             .map(|row| {
@@ -376,6 +384,84 @@ pub(super) fn reply_group(args: &[String]) -> Result<()> {
         files.receipts.bytes,
         files.activation_bytes,
         registry.reply_interactive_bits(&request)?,
+    );
+    Ok(())
+}
+
+/// Verify a complete reply whose every registered tile is opened once for all
+/// groups. RUN holds one package per group in `GG/public` and `openings`.
+pub(super) fn reply(args: &[String]) -> Result<()> {
+    use oboro::public_bf16_model::{ReplyRequest, MAX_REPLY_REQUEST_BYTES};
+    let [directory, registry_pin, request_pin] = args else {
+        return Err("expected RUN REGISTRY_PIN REQUEST_PIN".into());
+    };
+    let run = Path::new(directory);
+    let public = |g: usize| run.join(format!("{g:02}")).join("public");
+    let (registry_bytes, request_bytes) = (
+        read_bounded(&public(0).join("registry.bin"), MAX_REGISTRY_BYTES)?,
+        read_bounded(&public(0).join("request.bin"), MAX_REPLY_REQUEST_BYTES)?,
+    );
+    let request = ReplyRequest::decode(&request_bytes, sha512_pin::parse_digest(request_pin)?)?;
+    let registry = ModelRegistry::decode(&registry_bytes, sha512_pin::parse_digest(registry_pin)?)?;
+    let names: Vec<_> = (0..request.groups()).map(|g| format!("{g:02}")).collect();
+    let mut entries: Vec<_> = names.iter().map(|s| (s.as_str(), true)).collect();
+    entries.push(("openings", true));
+    check_directory(run, &entries)?;
+    let total = request.inputs().len();
+    let mut embeddings = Vec::with_capacity(total);
+    for (g, name) in names.iter().enumerate() {
+        check_directory(&run.join(name), &[("public", true)])?;
+        let dir = public(g);
+        check_directory(&dir, GENERATION_PACKAGE)?;
+        if read_bounded(&dir.join("registry.bin"), MAX_REGISTRY_BYTES)? != registry_bytes
+            || read_bounded(&dir.join("request.bin"), MAX_REPLY_REQUEST_BYTES)? != request_bytes
+        {
+            return Err("a group package names another registry or request".into());
+        }
+        embeddings.extend(generation_embeddings(&dir, (total - 32 * g).min(32))?);
+    }
+    let limits = WireLimits::default();
+    let mut openings = ReceiptFiles {
+        dir: run.join("openings"),
+        tiles: 0,
+        bytes: 0,
+        cap: limits.max_obp_bytes.min(32 << 20),
+    };
+    let read = std::rc::Rc::new(std::cell::Cell::new([0u64; 2]));
+    let checked = registry.verify_reply(
+        &request,
+        &embeddings,
+        |g| {
+            let mut files = JointFiles::open(&public(g), PROJECTION_COUNT, &limits)
+                .map_err(|e| Box::new(io::Error::other(e.to_string()).into()))?;
+            files.read = read.clone();
+            Ok(files)
+        },
+        &mut openings,
+        &limits,
+    )?;
+    let positions = checked
+        .iter()
+        .enumerate()
+        .map(|(p, r)| {
+            format!(
+                r#"{{"position":{p},"winner":{},"logits_sha512":"{}","blocks":[{}]}}"#,
+                r.token_id,
+                hex(&words_sha512(&r.logits)),
+                block_audits(r)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    println!(
+        r#"{{"schema_version":1,"kind":"verified_public_llama31_reply","registry_sha512":"{registry_pin}","request_sha512":"{request_pin}","groups":{},"position_range":[0,{total}],"reply_complete":true,"tiles":{},"opening_bytes":{},"claims_bytes":{},"activation_bytes":{},"reply_interactive_soundness_bits":{},"results":[{positions}],"verified":true}}"#,
+        request.groups(),
+        openings.tiles,
+        openings.bytes,
+        // Each of the verifier's two passes reads every claims frame and activation once.
+        read.get()[0] / 2,
+        read.get()[1] / 2,
+        registry.reply_wide_interactive_bits(&request)?,
     );
     Ok(())
 }

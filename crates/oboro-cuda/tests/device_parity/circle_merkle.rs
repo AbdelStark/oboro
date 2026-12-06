@@ -152,11 +152,76 @@ fn check_shapes(backend: &impl GpuKernelBackend) {
     assert_eq!(out, [[0x55; 64]; 2]);
 }
 
+fn digits(n: usize, seed: u32) -> Vec<i8> {
+    words(n, seed)
+        .iter()
+        .enumerate()
+        .map(|(i, w)| match i % 29 {
+            0 => -128,
+            1 => 127,
+            _ => w.value() as i8,
+        })
+        .collect()
+}
+
+// Signed digit rows, zero-extended and evaluated at every coset point, then hashed
+// by column or read back by column: both against the direct basis and preimage.
+fn check_small_source(backend: &impl GpuKernelBackend) {
+    for (log, width, rows) in [(1, 1, 1), (3, 5, 3), (4, 8, 33), (5, 32, 2)] {
+        let n = 1 << log;
+        let packed = digits(rows * width, 0x51a7_e0d1);
+        let points = CirclePoint::standard_coset_domain(log).unwrap();
+        let columns: Vec<Vec<M31>> = points
+            .iter()
+            .map(|&p| {
+                packed
+                    .chunks_exact(width)
+                    .map(|row| {
+                        let row: Vec<_> = row.iter().map(|&d| M31::from_i64(d.into())).collect();
+                        eval_circle_coeff_row(&row, log, p)
+                    })
+                    .collect()
+            })
+            .collect();
+        let salt = salts(n);
+        let mut hashes = vec![[0; 64]; n];
+        backend
+            .circle_source_leaves(77, &packed, width, &salt, &mut hashes)
+            .unwrap();
+        for (i, hash) in hashes.iter().enumerate() {
+            assert_eq!(*hash, vzp_reference(77, i as u64, &salt[i], &columns[i]));
+        }
+        let asked = [n - 1, 0, n / 2, n / 2];
+        let flat = backend
+            .circle_source_columns(&packed, width, n, &asked)
+            .unwrap();
+        assert_eq!(flat, asked.map(|i| columns[i].clone()).concat());
+        assert!(backend
+            .circle_source_columns(&packed, width, n, &[n])
+            .is_err());
+    }
+    let mut out = [[0x55; 64]; 4];
+    let salt = salts(4);
+    for (packed, width) in [(&[1i8; 6][..], 0), (&[1; 6], 5), (&[1; 6], 4), (&[][..], 2)] {
+        assert!(backend
+            .circle_source_leaves(1, packed, width, &salt, &mut out)
+            .is_err());
+        assert!(backend
+            .circle_source_columns(packed, width, 4, &[0])
+            .is_err());
+    }
+    assert!(backend
+        .circle_source_leaves(1, &[1; 6], 3, &salt[..3], &mut out[..3])
+        .is_err());
+    assert_eq!(out, [[0x55; 64]; 4]);
+}
+
 #[test]
 fn scalar_batch_matches_direct_circle_basis_and_vzp_preimages() {
     let cpu = CpuReferenceGpuBackend;
     check_small_circle(&cpu);
     check_small_sha(&cpu);
+    check_small_source(&cpu);
     check_shapes(&cpu);
 }
 
@@ -165,6 +230,34 @@ pub(super) fn check_hopper(device: &oboro_cuda::CudaKernelBackend) {
     check_shapes(device);
     check_small_circle(device);
     check_small_sha(device);
+    check_small_source(device);
+
+    // The resident encoder against the host one: the shared-memory and global
+    // transform paths, a ragged hash tail, and columns from both ends.
+    for (log, width, rows) in [(13, 1 << 12, 33), (14, 1 << 13, 64), (17, 1 << 16, 5)] {
+        let n = 1 << log;
+        let packed = digits(rows * width, 0x0b0c_0d0e + log);
+        let salt = salts(n);
+        let mut reference = vec![[0; 64]; n];
+        let mut actual = vec![[0; 64]; n];
+        CpuReferenceGpuBackend
+            .circle_source_leaves(9, &packed, width, &salt, &mut reference)
+            .unwrap();
+        device
+            .circle_source_leaves(9, &packed, width, &salt, &mut actual)
+            .unwrap();
+        assert!(actual == reference, "source leaves, log N = {log}");
+        let asked: Vec<_> = (0..1500).map(|i| (i * 7919 + n - 1) % n).collect();
+        assert!(
+            device
+                .circle_source_columns(&packed, width, n, &asked)
+                .unwrap()
+                == CpuReferenceGpuBackend
+                    .circle_source_columns(&packed, width, n, &asked)
+                    .unwrap(),
+            "source columns, log N = {log}"
+        );
+    }
 
     for log in 1..=20 {
         let n = 1 << log;

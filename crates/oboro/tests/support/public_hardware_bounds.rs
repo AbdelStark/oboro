@@ -37,6 +37,28 @@ fn nc12_signed_gemv_reduction_boundary() {
 }
 
 #[test]
+fn nc12_byte_lane_product_reduction_boundary() {
+    // The byte-lane product returns the raw accumulator. A weight of -128 and a
+    // lane byte of 255 attain its bound at K = 65,793, and one more term is refused.
+    let k = MAX_SAFE_INT32_K;
+    let backend = CpuReferenceGpuBackend;
+    let (weights, lanes) = (vec![i8::MIN; k + 1], vec![u8::MAX; k + 1]);
+    assert_eq!(
+        backend.int8_gemm(&weights[..k], &lanes[..k], k).unwrap(),
+        [i32::MIN + 128]
+    );
+    let err = backend.int8_gemm(&weights, &lanes, k + 1).unwrap_err();
+    assert_eq!(
+        err,
+        CudaError::Int32AccumulatorOverflow {
+            k_len: k + 1,
+            max_safe_k: k,
+        }
+    );
+    assert_eq!(err.code(), ErrorCode::CUDA_001);
+}
+
+#[test]
 fn nc12_public_byte_limbs_signed_weights_and_row_order() {
     // B2/B3. Distinct bytes in all four positions exercise radix 256, and
     // the rectangular, row-major matrix includes both signed byte extremes.

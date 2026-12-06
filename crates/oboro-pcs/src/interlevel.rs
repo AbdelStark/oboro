@@ -335,6 +335,32 @@ impl<F: ExtensionField> PublicRecursiveClaim<'_, F> {
         tree: &SaltedMerkleTree512,
         columns: &[Vec<M31>],
         successor_salts: Vec<Vec<[u8; 64]>>,
+        encode: impl FnMut(u32, usize, &[F]) -> Result<Vec<Vec<M31>>, E>,
+    ) -> Result<PublicRecursiveProof<F>, E> {
+        if columns.len() != 1usize << tree.depth() {
+            return Err(invalid("inconsistent predecessor data or successor salt count").into());
+        }
+        self.open_selected_with_encoder(
+            tr,
+            folded,
+            tree,
+            |indices| Ok(indices.iter().map(|&i| columns[i].clone()).collect()),
+            successor_salts,
+            encode,
+        )
+    }
+
+    /// As [`Self::open_with_encoder`] for a prover that holds the source tree
+    /// without its codeword. `select` returns the source columns at the opened
+    /// indices, in the given order, once those are fixed. The tree rehashes each
+    /// against its registered leaf before any opening is released.
+    pub fn open_selected_with_encoder<E: From<VerifyError>>(
+        &self,
+        tr: &mut Transcript512,
+        folded: &[F],
+        tree: &SaltedMerkleTree512,
+        mut select: impl FnMut(&[usize]) -> Result<Vec<Vec<M31>>, E>,
+        successor_salts: Vec<Vec<[u8; 64]>>,
         mut encode: impl FnMut(u32, usize, &[F]) -> Result<Vec<Vec<M31>>, E>,
     ) -> Result<PublicRecursiveProof<F>, E> {
         let geometry = self.geometry(tr, &WireLimits::default())?;
@@ -343,7 +369,6 @@ impl<F: ExtensionField> PublicRecursiveClaim<'_, F> {
             || tree.source_id() != first.source_id
             || tree.depth() != u32::from(first.tree_depth)
             || tree.active_rows() != first.active_rows
-            || columns.len() != 1usize << first.tree_depth
             || folded.len() != self.running_weights.len()
             || successor_salts.len() != geometry.len() - 1
             || successor_salts
@@ -375,13 +400,19 @@ impl<F: ExtensionField> PublicRecursiveClaim<'_, F> {
             let draws = self.predecessor_queries(tr, i, &state, &root, g0)?;
             let (plan, _) = g0.layout(&draws, &WireLimits::default(), None)?;
             let indices = plan.indices().to_vec();
-            let (prev, prev_cols) = successor
-                .as_ref()
-                .map(|(t, c)| (t, c.as_slice()))
-                .unwrap_or((tree, columns));
-            let opening = prev
-                .open_q44_columns(plan, g0.cap_depth, |_, idx| &prev_cols[idx])
-                .map_err(VerifyError::from)?;
+            let opening = match &successor {
+                Some((prev, columns)) => {
+                    prev.open_q44_columns(plan, g0.cap_depth, |_, idx| &columns[idx])
+                }
+                None => {
+                    let selected = select(&indices)?;
+                    if selected.len() != indices.len() {
+                        return Err(invalid("source returned an incorrect column count").into());
+                    }
+                    tree.open_q44_columns(plan, g0.cap_depth, |rank, _| &selected[rank])
+                }
+            }
+            .map_err(VerifyError::from)?;
             let symbols = state.symbols(self.source_kind_at(i), &opening)?;
             let mut rounds = Vec::new();
             self.reduce(

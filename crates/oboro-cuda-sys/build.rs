@@ -42,6 +42,7 @@ fn main() {
         "kernels/dot.cuh",
         "kernels/circle.cuh",
         "kernels/sha512.cuh",
+        "kernels/source.cuh",
     ] {
         println!("cargo:rerun-if-changed={file}");
     }

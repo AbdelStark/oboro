@@ -130,6 +130,44 @@ impl CudaDevice {
         }
     }
 
+    /// Exact `i32` products of every signed weight row with every unsigned byte
+    /// lane, as `[lane][row]`. Rows of both operands are `stride` bytes apart and
+    /// only their first `k` bytes are read.
+    pub fn gemm(
+        &self,
+        lanes: &[u8],
+        weights: &[i8],
+        k: usize,
+        stride: usize,
+    ) -> Result<Vec<i32>, DeviceError> {
+        let (rows, width) = gemm_shape(lanes.len(), weights.len(), k, stride)?;
+        let out_len = rows.checked_mul(width).ok_or(DeviceError::Shape)?;
+        check_bytes(
+            [lanes.len(), weights.len(), out_len],
+            [1, 1, 4],
+            self.arena.cap_bytes(),
+        )?;
+        let mut output = Vec::new();
+        output
+            .try_reserve_exact(out_len)
+            .map_err(|_| DeviceError::Allocation)?;
+        output.resize(out_len, 0);
+        if out_len == 0 {
+            return Ok(output);
+        }
+        #[cfg(oboro_hopper_image)]
+        {
+            let shape = [k as u32, rows as u32, width as u32];
+            self.driver
+                .gemm(lanes, weights, &mut output, shape, stride as u64)?;
+            Ok(output)
+        }
+        #[cfg(not(oboro_hopper_image))]
+        {
+            Err(DeviceError::Unavailable)
+        }
+    }
+
     /// Admit the two inputs and one output before callers stage host copies.
     pub fn check_dot_len(&self, len: usize) -> Result<(), DeviceError> {
         u32::try_from(len).map_err(|_| DeviceError::Shape)?;
@@ -178,6 +216,27 @@ fn gemv_shape(
         return Err(DeviceError::Shape);
     }
     Ok((k, cols.checked_mul(degree).ok_or(DeviceError::Shape)?))
+}
+
+/// Weight rows and lanes of a byte product whose rows are `stride` apart.
+fn gemm_shape(
+    lanes: usize,
+    weights: usize,
+    k: usize,
+    stride: usize,
+) -> Result<(usize, usize), DeviceError> {
+    if k > MAX_K {
+        return Err(DeviceError::AccumulatorOverflow);
+    }
+    // The kernel moves aligned 16-byte pieces, so a row extends to a whole piece.
+    if k == 0 || stride < k || stride % 16 != 0 || lanes % stride != 0 || weights % stride != 0 {
+        return Err(DeviceError::Shape);
+    }
+    let (rows, width) = (weights / stride, lanes / stride);
+    if u32::try_from(rows).is_err() || u32::try_from(width).is_err() {
+        return Err(DeviceError::Shape);
+    }
+    Ok((rows, width))
 }
 
 #[cfg(any(test, oboro_hopper_image))]
@@ -232,6 +291,23 @@ mod tests {
                 Err(DeviceError::Shape)
             );
             assert_eq!(gemv_shape(degree, 0, 1, degree), Err(DeviceError::Shape));
+        }
+        assert_eq!(gemm_shape(3 * 65_808, 65_808, MAX_K, 65_808), Ok((1, 3)));
+        assert_eq!(
+            gemm_shape(65_808, 65_808, MAX_K + 1, 65_808),
+            Err(DeviceError::AccumulatorOverflow)
+        );
+        for (lanes, weights, k, stride) in [
+            (16, 16, 0, 16),
+            (16, 16, 17, 16),
+            (24, 24, 5, 24),
+            (17, 16, 5, 16),
+            (16, 8, 5, 16),
+        ] {
+            assert_eq!(
+                gemm_shape(lanes, weights, k, stride),
+                Err(DeviceError::Shape)
+            );
         }
         assert_eq!(check_bytes([3, 5, 7], [4, 1, 4], 45), Ok(()));
         assert_eq!(

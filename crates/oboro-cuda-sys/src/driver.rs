@@ -34,6 +34,9 @@ extern "C" {
         cols: u32,
         degree: u32,
         first_index: u64,
+        input2: *const c_void,
+        size2: usize,
+        work_size: usize,
         ticket: *mut c_void,
         account: AccountChange,
     ) -> c_int;
@@ -63,6 +66,9 @@ enum Kernel {
     Leaves = 2,
     Parents = 3,
     Circle = 4,
+    SourceLeaves = 5,
+    SourceColumns = 6,
+    Gemm = 7,
 }
 
 struct Session {
@@ -163,6 +169,19 @@ impl Driver {
         self.run(a, b, out, (Kernel::Gemv, [k, cols, degree], 0), valid_words)
     }
 
+    /// `lanes` and `weights` hold rows of `stride` bytes, `out` the `shape[1]`
+    /// weight-row sums of each of the `shape[2]` lanes in turn. `shape[0]` is K.
+    pub(super) fn gemm(
+        &self,
+        lanes: &[u8],
+        weights: &[i8],
+        out: &mut [i32],
+        shape: [u32; 3],
+        stride: u64,
+    ) -> Result<(), DeviceError> {
+        self.run(lanes, weights, out, (Kernel::Gemm, shape, stride), |_| true)
+    }
+
     pub(super) fn dot(&self, a: &[u32], b: &[u32]) -> Result<u32, DeviceError> {
         let mut out = [0u32];
         self.run(
@@ -230,6 +249,35 @@ impl Driver {
         )
     }
 
+    /// Encode `shape[1]` digit rows of `shape[2]` coefficients at width
+    /// `2^shape[0]` in `work_bytes` of device scratch. `aux` holds the leaf salts
+    /// or the requested column indices, and `out` their hashes or columns.
+    pub(super) fn source<C, O: ZeroizeOnDrop>(
+        &self,
+        packed: &[i8],
+        twiddles: &[u32],
+        aux: &[C],
+        out: &mut [O],
+        launch: (bool, [u32; 3], u64),
+        work_bytes: usize,
+    ) -> Result<(), DeviceError> {
+        let (leaves, shape, first_index) = launch;
+        let kernel = if leaves {
+            Kernel::SourceLeaves
+        } else {
+            Kernel::SourceColumns
+        };
+        self.run_with(
+            packed,
+            twiddles,
+            out,
+            (kernel, shape, first_index),
+            |_| true,
+            aux,
+            work_bytes,
+        )
+    }
+
     fn run<A, B, O: ZeroizeOnDrop>(
         &self,
         a: &[A],
@@ -237,6 +285,20 @@ impl Driver {
         out: &mut [O],
         launch: (Kernel, [u32; 3], u64),
         valid: impl FnOnce(&[O]) -> bool,
+    ) -> Result<(), DeviceError> {
+        self.run_with(a, b, out, launch, valid, &[] as &[u8], 0)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn run_with<A, B, C, O: ZeroizeOnDrop>(
+        &self,
+        a: &[A],
+        b: &[B],
+        out: &mut [O],
+        launch: (Kernel, [u32; 3], u64),
+        valid: impl FnOnce(&[O]) -> bool,
+        c: &[C],
+        work_bytes: usize,
     ) -> Result<(), DeviceError> {
         let (op, shape, first_index) = launch;
         let mut session = self.session.lock().map_err(|_| DeviceError::Launch)?;
@@ -251,9 +313,12 @@ impl Driver {
         } else {
             out_bytes
         };
+        let c_bytes = std::mem::size_of_val(c);
         let bytes = a_bytes
             .checked_add(b_bytes)
             .and_then(|v| v.checked_add(output_allocation))
+            .and_then(|v| v.checked_add(c_bytes))
+            .and_then(|v| v.checked_add(work_bytes))
             .ok_or(DeviceError::Shape)?;
         let mut ticket = self.arena.reserve(bytes as u64)?;
         // SAFETY: private callers have checked the shape and element types for
@@ -273,6 +338,9 @@ impl Driver {
                 shape[1],
                 shape[2],
                 first_index,
+                c.as_ptr().cast(),
+                c_bytes,
+                work_bytes,
                 (&mut ticket as *mut HbmBudgetGuard).cast(),
                 account_change,
             )

@@ -238,11 +238,44 @@ impl SaltedMerkleTree512 {
         columns: &[Vec<M31>],
         salts: Vec<[u8; LEAF_SALT_BYTES]>,
         hash_leaves: impl FnOnce(u32, u32, &[Vec<M31>], &[[u8; 64]], &mut [[u8; 64]]) -> Result<(), E>,
+        hash_parents: impl FnMut(&[[u8; 64]], &mut [[u8; 64]]) -> Result<(), E>,
+    ) -> Result<Self, E> {
+        let row_count = columns.first().map_or(0, Vec::len);
+        Self::build_from_leaves(
+            source_id,
+            columns.len(),
+            row_count,
+            salts,
+            |id, rows, salts, leaves| {
+                for col in columns {
+                    if col.len() != row_count {
+                        return Err(MerkleError::InvalidActiveRowCount {
+                            expected: row_count,
+                            actual: col.len(),
+                        }
+                        .into());
+                    }
+                }
+                hash_leaves(id, rows, columns, salts, leaves)
+            },
+            hash_parents,
+        )
+    }
+
+    /// Build from the salted leaf hashes of `leaf_count` columns of `row_count`
+    /// cells, for a prover that never holds the columns. The caller's leaf hasher
+    /// is trusted exactly as in [`Self::build_with_hashers`]. An opening still
+    /// rehashes every column it releases against these leaves.
+    pub fn build_from_leaves<E: From<MerkleError>>(
+        source_id: u32,
+        leaf_count: usize,
+        row_count: usize,
+        salts: Vec<[u8; LEAF_SALT_BYTES]>,
+        hash_leaves: impl FnOnce(u32, u32, &[[u8; 64]], &mut [[u8; 64]]) -> Result<(), E>,
         mut hash_parents: impl FnMut(&[[u8; 64]], &mut [[u8; 64]]) -> Result<(), E>,
     ) -> Result<Self, E> {
-        let n = columns.len();
+        let n = leaf_count;
         // Take ownership before validating geometry so every return path erases salts.
-        let row_count = columns.first().map_or(0, Vec::len);
         let depth = n.trailing_zeros();
         let mut tree = Self {
             source_id,
@@ -270,23 +303,8 @@ impl SaltedMerkleTree512 {
             .into());
         }
         tree.active_rows = row_count as u32;
-        for col in columns {
-            if col.len() != row_count {
-                return Err(MerkleError::InvalidActiveRowCount {
-                    expected: row_count,
-                    actual: col.len(),
-                }
-                .into());
-            }
-        }
         let mut leaves = vec![[0; 64]; n];
-        hash_leaves(
-            source_id,
-            tree.active_rows,
-            columns,
-            &tree.salts,
-            &mut leaves,
-        )?;
+        hash_leaves(source_id, tree.active_rows, &tree.salts, &mut leaves)?;
 
         let mut layers = Vec::with_capacity(depth as usize + 1);
         layers.push(leaves);

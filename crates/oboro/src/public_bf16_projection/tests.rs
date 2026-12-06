@@ -1,5 +1,5 @@
 use super::*;
-use oboro_core::Ext12M31;
+use oboro_core::{sha512, Ext12M31};
 use oboro_pcs::{CircleFftPlan, SaltedMerkleTree512, UdrError};
 
 fn level(level: u8, rows: u32, cols: u32, blowup: u32, q: usize) -> LigeritoLevelSpec {
@@ -10,6 +10,19 @@ fn level(level: u8, rows: u32, cols: u32, blowup: u32, q: usize) -> LigeritoLeve
         blowup_bits: blowup,
         cap_depth: 2,
         q_queries: q,
+    }
+}
+
+#[test]
+fn buffered_digest_equals_one_hash_of_the_bytes_across_block_boundaries() {
+    for n in [0u16, 1, 2047, 2048, 2049, 5000] {
+        let bytes: Vec<u8> = (0..n).flat_map(|v| v.to_le_bytes()).collect();
+        assert_eq!(digest((0..n).map(|v| v.to_le_bytes())), sha512(&bytes));
+        let wide = || (0..n).map(|v| [v as u8; 12]);
+        assert_eq!(
+            digest(wide()),
+            sha512(&wide().flatten().collect::<Vec<_>>())
+        );
     }
 }
 

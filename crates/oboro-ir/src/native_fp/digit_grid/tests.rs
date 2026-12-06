@@ -207,3 +207,46 @@ fn diagonals_round_midpoints_sticky_and_signed_subnormals_once() {
         assert_eq!(check(n, 0), Err(NativeFpError::Bound));
     }
 }
+
+#[test]
+fn a_short_row_added_once_rounds_like_its_separate_diagonals() {
+    // Neighbours that cancel, a tie that only the lowest diagonal breaks, both
+    // extremes of every diagonal, then rows from a fixed generator.
+    let bound = 2 * 16_384 * DIGIT_MAX * DIGIT_MAX;
+    let mut rows = vec![
+        vec![128, -1],
+        vec![1, 0, 0, 0, 192],
+        vec![-1, 0, 0, 0, 192],
+        vec![bound; 14],
+        vec![-bound; 14],
+        vec![0; 14],
+    ];
+    let mut state = 0x9e37_79b9_7f4a_7c15u64;
+    for i in 0..2_000 {
+        let mut row = vec![0; 1 + i % 14];
+        for n in &mut row {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            // Mostly small digits, so that high diagonals often cancel exactly.
+            let span = if state >> 60 == 0 { bound } else { 3 };
+            *n = ((state >> 20) as i32).rem_euclid(2 * span + 1) - span;
+        }
+        rows.push(row);
+    }
+    for row in &rows {
+        for exponent in [-266, -141, -7, 60] {
+            let mut separate = ExactDot::default();
+            for (s, &n) in row.iter().enumerate() {
+                separate
+                    .add(i128::from(n), exponent + DIGIT_BITS * s as i32)
+                    .unwrap();
+            }
+            assert_eq!(
+                row_dot(row, exponent).unwrap().round_bf16(),
+                separate.round_bf16(),
+                "{row:?} at 2^{exponent}"
+            );
+        }
+    }
+}

@@ -125,6 +125,25 @@ pub trait GpuKernelBackend {
         })
     }
 
+    /// Exact `i32` products of every signed weight row with every unsigned byte
+    /// lane, as `[lane][row]`. Both operands hold rows of `k` bytes, and
+    /// `k <= MAX_SAFE_INT32_K` keeps every sum inside the accumulator.
+    fn int8_gemm(&self, weights: &[i8], lanes: &[u8], k: usize) -> Result<Vec<i32>, CudaError> {
+        let (rows, width) = gemm_shape(weights.len(), lanes.len(), k)?;
+        let mut out = reserved_vec(rows * width)?;
+        for x in lanes.chunks_exact(k) {
+            for w in weights.chunks_exact(k) {
+                out.push(
+                    w.iter()
+                        .zip(x)
+                        .map(|(&w, &x)| i32::from(w) * i32::from(x))
+                        .sum(),
+                );
+            }
+        }
+        Ok(out)
+    }
+
     /// Transform each complete row on the canonical Circle coset, in natural
     /// order. Row widths are powers of two from 2 through 2^23 inclusive.
     fn circle_fft_batch_m31(
@@ -165,6 +184,50 @@ pub trait GpuKernelBackend {
         Err(CudaError::KernelLaunchFailed {
             reason: "salted SHA-512 leaves are unavailable on this backend",
         })
+    }
+
+    /// Salted leaf hashes of the Circle codeword of signed digit rows. Each row
+    /// of `width` coefficients is zero-extended to `salts.len()` and evaluated on
+    /// the canonical coset. Leaf `j` hashes evaluation `j` of every row. A device
+    /// keeps the codeword in HBM and returns the hashes only.
+    fn circle_source_leaves(
+        &self,
+        source_id: u32,
+        digits: &[i8],
+        width: usize,
+        salts: &[[u8; 64]],
+        out: &mut [[u8; 64]],
+    ) -> Result<(), CudaError> {
+        let n = salts.len();
+        let codeword = circle_merkle::source_codeword(self, digits, width, n)?;
+        let rows = u32::try_from(codeword.len() / n).map_err(|_| CudaError::AllocationFailed)?;
+        let mut columns = reserved_vec(codeword.len())?;
+        for col in 0..n {
+            columns.extend(codeword.chunks_exact(n).map(|row| row[col]));
+        }
+        self.sha512_salted_leaves(source_id, rows, 0, &columns, salts, out)
+    }
+
+    /// The requested evaluation columns of that codeword of width `n`, each over
+    /// every row, flattened in request order.
+    fn circle_source_columns(
+        &self,
+        digits: &[i8],
+        width: usize,
+        n: usize,
+        indices: &[usize],
+    ) -> Result<Vec<M31>, CudaError> {
+        let codeword = circle_merkle::source_codeword(self, digits, width, n)?;
+        if indices.iter().any(|&i| i >= n) {
+            return Err(CudaError::InvalidKernelShape {
+                reason: "requested source column lies outside the codeword",
+            });
+        }
+        let mut out = reserved_vec(indices.len() * (codeword.len() / n))?;
+        for &i in indices {
+            out.extend(codeword.chunks_exact(n).map(|row| row[i]));
+        }
+        Ok(out)
     }
 
     /// Fallible dot product for callers that must handle device failure.
@@ -285,6 +348,24 @@ pub(crate) fn check_shape(rows_k: usize, weights_len: usize, cols: usize) -> Res
         });
     }
     Ok(())
+}
+
+/// Weight rows and lanes of a byte product over a nonzero `k`.
+pub(crate) fn gemm_shape(
+    weights_len: usize,
+    lanes_len: usize,
+    k: usize,
+) -> Result<(usize, usize), CudaError> {
+    let rows = weights_len.checked_div(k).unwrap_or(0);
+    check_shape(k, weights_len, rows)?;
+    if k == 0 || lanes_len % k != 0 {
+        return Err(CudaError::DimensionMismatch {
+            rows_k: k,
+            weights_len: lanes_len,
+            cols: rows,
+        });
+    }
+    Ok((rows, lanes_len / k))
 }
 
 pub(crate) fn check_dot_lengths(a: usize, b: usize) -> Result<(), CudaError> {

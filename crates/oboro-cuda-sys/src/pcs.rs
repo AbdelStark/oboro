@@ -49,6 +49,125 @@ impl CudaDevice {
         }
     }
 
+    /// Salted leaf hashes of the Circle codeword of signed digit rows. Each row
+    /// of `width` coefficients is zero-extended to `salts.len()`, a power of two,
+    /// and transformed with the caller's forward twiddles. Leaf `j` hashes
+    /// evaluation `j` of every row. The codeword stays on the device.
+    pub fn source_leaves(
+        &self,
+        source_id: u32,
+        packed: &[i8],
+        width: usize,
+        twiddles: &[u32],
+        salts: &[[u8; 64]],
+        out: &mut [[u8; 64]],
+    ) -> Result<(), DeviceError> {
+        if salts.len() != out.len() {
+            return Err(DeviceError::Shape);
+        }
+        let n = salts.len();
+        let (shape, work_bytes) = self.source_shape(packed.len(), width, twiddles, n, 128 * n)?;
+        #[cfg(oboro_hopper_image)]
+        {
+            let mut staged = initialized(n, [0; 64])?;
+            self.driver.source(
+                packed,
+                twiddles,
+                salts,
+                &mut staged,
+                (true, shape, u64::from(source_id)),
+                work_bytes,
+            )?;
+            out.copy_from_slice(&staged);
+            staged.zeroize_in_place();
+            Ok(())
+        }
+        #[cfg(not(oboro_hopper_image))]
+        {
+            let _ = (source_id, shape, work_bytes);
+            Err(DeviceError::Unavailable)
+        }
+    }
+
+    /// The requested evaluation columns of the same codeword, each over every
+    /// row, flattened in request order. Indices lie below `twiddles.len() + 1`.
+    pub fn source_columns(
+        &self,
+        packed: &[i8],
+        width: usize,
+        twiddles: &[u32],
+        indices: &[u32],
+    ) -> Result<Vec<u32>, DeviceError> {
+        let n = twiddles.len() + 1;
+        let rows = packed.len().checked_div(width).unwrap_or(0);
+        let out_len = indices
+            .len()
+            .checked_mul(rows)
+            .filter(|_| u32::try_from(indices.len()).is_ok())
+            .ok_or(DeviceError::Shape)?;
+        if indices.is_empty() || indices.iter().any(|&i| i as usize >= n) {
+            return Err(DeviceError::Shape);
+        }
+        let aux_bytes = out_len
+            .checked_add(indices.len())
+            .and_then(|v| v.checked_mul(4))
+            .ok_or(DeviceError::Shape)?;
+        let (shape, work_bytes) = self.source_shape(packed.len(), width, twiddles, n, aux_bytes)?;
+        #[cfg(oboro_hopper_image)]
+        {
+            let mut out = initialized(out_len, 0u32)?;
+            self.driver.source(
+                packed,
+                twiddles,
+                indices,
+                &mut out,
+                (false, shape, indices.len() as u64),
+                work_bytes,
+            )?;
+            if out.iter().any(|&x| x >= super::PRIME) {
+                out.zeroize_in_place();
+                return Err(DeviceError::Launch);
+            }
+            Ok(out)
+        }
+        #[cfg(not(oboro_hopper_image))]
+        {
+            let _ = (shape, work_bytes);
+            Err(DeviceError::Unavailable)
+        }
+    }
+
+    /// Kernel scalars and scratch bytes of a source encoding, after charging the
+    /// digit rows, twiddles, codeword and `aux_bytes` of salts, indices and output.
+    fn source_shape(
+        &self,
+        packed: usize,
+        width: usize,
+        twiddles: &[u32],
+        n: usize,
+        aux_bytes: usize,
+    ) -> Result<([u32; 3], usize), DeviceError> {
+        if !n.is_power_of_two()
+            || !(2..=1 << 23).contains(&n)
+            || twiddles.len() != n - 1
+            || twiddles.contains(&0)
+            || !(1..=n).contains(&width)
+            || packed == 0
+            || packed % width != 0
+        {
+            return Err(DeviceError::Shape);
+        }
+        canonical(twiddles)?;
+        let rows = u32::try_from(packed / width).map_err(|_| DeviceError::Shape)?;
+        let words = (rows as usize).checked_mul(n).ok_or(DeviceError::Shape)?;
+        check_bytes(
+            [words, packed + aux_bytes, n - 1],
+            [4, 1, 4],
+            self.arena.cap_bytes(),
+        )?;
+        Ok(([n.ilog2(), rows, width as u32], 4 * words))
+    }
+
     /// Check leaf metadata and device memory before converting host columns.
     pub fn check_leaf_shape(
         &self,

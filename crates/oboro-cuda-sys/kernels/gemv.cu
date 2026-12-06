@@ -8,6 +8,7 @@
 #include "dot.cuh"
 #include "circle.cuh"
 #include "sha512.cuh"
+#include "source.cuh"
 
 namespace {
 
@@ -132,5 +133,72 @@ void oboro_gemv_sm90(const uint32_t* challenge, const int8_t* weights, uint32_t*
                 out[size_t{col} * degree + coord] = recombine(low0, low1, high0, high1);
             }
         }
+    }
+}
+
+namespace {
+
+struct alignas(16) Piece { uint64_t lo, hi; };
+
+// Keep the low `keep` bytes, 0 <= keep, of 16 K-contiguous bytes.
+__device__ __forceinline__ Piece k_prefix(Piece v, unsigned keep) {
+    if (keep < 8) v.hi = 0;
+    if (keep < 8) v.lo &= (uint64_t{1} << (8 * keep)) - 1;
+    else if (keep < 16) v.hi &= (uint64_t{1} << (8 * (keep - 8))) - 1;
+    return v;
+}
+
+} // namespace
+
+// Exact byte products A[64 weight rows,32 K] * B[32 K,64 unsigned lanes] with
+// the raw signed accumulators as the result: weights[rows][stride],
+// lanes[width][stride], out[width][rows]. Both operands are K-contiguous and
+// 16-byte aligned, so each thread moves one 16-byte piece of each tile per step.
+// Bytes at K positions k..stride are never used. |sum| <= 128 * 255 * 65793.
+extern "C" __global__ __launch_bounds__(128)
+void oboro_gemm_sm90(const uint8_t* lanes, const int8_t* weights, int32_t* out,
+                     uint32_t k, uint32_t rows, uint32_t width, uint64_t stride) {
+    const unsigned blocks = rows / 64 + (rows % 64 != 0);
+    if (k > 65793 || stride < k || stride % 16 != 0 || width == 0 || width > 64 ||
+        blockDim.x != 128 || blockDim.y != 1 || blockDim.z != 1 ||
+        gridDim.x != blocks || gridDim.y != 1 || gridDim.z != 1) {
+        asm volatile("trap;");
+        return;
+    }
+    __shared__ __align__(16) int8_t a[64 * 32];
+    __shared__ __align__(16) uint8_t b[64 * 32];
+    const unsigned tid = threadIdx.x;
+    const unsigned row_base = 64 * blockIdx.x;
+    const uint64_t desc_a = descriptor(a);
+    const uint64_t desc_b = descriptor(b);
+    int32_t accum[32] = {};
+
+    // Thread t owns K bytes [16h, 16h + 16) of tile row t / 2, with h = t % 2.
+    const unsigned piece = tid / 2, half = 16 * (tid % 2);
+    const bool live_a = row_base + piece < rows, live_b = piece < width;
+    const Piece* src_a = reinterpret_cast<const Piece*>(
+        weights + size_t{row_base + piece} * stride + half);
+    const Piece* src_b = reinterpret_cast<const Piece*>(lanes + size_t{piece} * stride + half);
+    Piece* dst_a = reinterpret_cast<Piece*>(a + tile_offset(piece, half));
+    Piece* dst_b = reinterpret_cast<Piece*>(b + tile_offset(piece, half));
+    for (unsigned base = 0; base < k; base += 32) {
+        const unsigned first = base + half;
+        const unsigned keep = first < k ? k - first : 0;
+        *dst_a = live_a && keep ? k_prefix(src_a[base / 16], keep) : Piece{0, 0};
+        *dst_b = live_b && keep ? k_prefix(src_b[base / 16], keep) : Piece{0, 0};
+        asm volatile("fence.proxy.async.shared::cta;" ::: "memory");
+        __syncthreads();
+        accumulate_tile(accum, desc_a, desc_b);
+        __syncthreads();
+    }
+
+    // Register 4g + 2h + j of a lane holds row (lane / 4) + 8h of its warp's 16
+    // rows and lane column 8g + 2 (lane % 4) + j.
+    const unsigned lane = tid % 32;
+    #pragma unroll
+    for (unsigned index = 0; index < 32; ++index) {
+        const unsigned row = row_base + (tid / 32) * 16 + lane / 4 + 8 * ((index / 2) % 2);
+        const unsigned col = 8 * (index / 4) + 2 * (lane % 4) + index % 2;
+        if (row < rows && col < width) out[size_t{col} * rows + row] = accum[index];
     }
 }
