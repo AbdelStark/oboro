@@ -56,7 +56,11 @@ Thirty-three parts sit inside the 10,000-part and 64 GiB limits, and five such r
 
 A second package of the same request was then checked against two other registries (job 9669). Each replaces the layer-0 K entry with a genuine commitment made on the same board. A registry committing to the K matrix with one changed word was rejected with `OBR-VRFY-011` at the fixed tensor inventory in 0.01 s. A registry recommitting the unchanged K matrix under fresh salts passed the inventory and was rejected with `OBR-WIRE-009` at the first claims frame in 0.25 s. [One changed weight](llama31-8b-changed-k.md)
 
-**These seven jobs were direct process runs.** They had no container, no Landlock confinement and no syscall trace, and their records were not checked against the upstream schemas. This leg measures no release and no session, and gives no H200 result.
+**Those seven jobs were direct process runs.** They had no confinement and no syscall trace, and their records were not checked against the upstream schemas.
+
+Lucid CPU job 9673 then ran six jobs on a third package of the same request, issued for it in 76.644 s (job 9672). Each job ran in its own directory under Landlock ABI 4 with file and network tracing. The honest job was accepted after one native call of 2,100.22 s. Its traced process took 2,203.27 s overall and peaked at 597,688 KiB RSS. Changing the second prompt token, the first, interior or last reply token, or the commitment ID was rejected by the native call in under 0.6 s. All six jobs, six verdict records and six native command records passed the frozen upstream schemas. The one native process of the honest job opened each of the 10,752 claims frames and 7,200 activation files twice, and the 1,023 embedding openings and 336 tile openings once. It made zero socket calls. In all six jobs a read outside the job's directory was denied.
+
+Landlock on the issuer's node is not the harness container. This leg measures no release and no session, and gives no H200 result.
 
 ## Run a diagnostic job
 
