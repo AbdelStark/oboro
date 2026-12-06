@@ -73,13 +73,28 @@ Two one-group requests proved positions 0 to 31 of the same prompt as a 32-token
 
 The receiver built from the parent commit also accepted two packages written by earlier issuers of the same wire format, in 2,088.66 s and 2,088.58 s.
 
+## The other 14 frozen requests
+
+Each of the 14 further 512 + 512 requests of the workload was issued once the same way, synced to the node's disk, verified on one CPU thread and then removed. [Per-request records](llama31-8b-public-reply-wide-fidelity.json)
+
+| 14 requests | Result |
+| --- | ---: |
+| Accepted | 14 |
+| Positions whose winner and vocabulary digest equal the numerical run | 14,322 of 14,322 |
+| Issuance per request | 71.247 to 74.303 s |
+| Allocated GPU-seconds, all 14 | 1,107 |
+| CPU verification per request | 2,031.77 to 2,080.93 s |
+| Peak board memory | 42,882 MiB |
+
+Up to four verifications ran beside the next issuance. With the request above, all 15 frozen requests are verified in this form on an H100.
+
 ## What this does not show
 
 - **No H200 number.** Every figure is from an H100. The cluster advertised no H200. No conversion is applied.
-- **One request, one sample per configuration.** The Level 1 session rules need five requests per session and three counted sessions. The other 14 frozen requests have not been issued in this form.
+- **One sample per request and configuration.** The Level 1 session rules need five requests per session and three counted sessions.
 - **More host than the earlier run.** The issuer was given 160 cores, and Slurm recorded a peak of 141 GB of host memory for the durable job. A budget stated in GPU-seconds does not price them.
 - **No acceptance before the end.** The linked verifier accepts a reply group by group and can stop early. This one holds the whole package and accepts or rejects it once.
-- **The harness limits are not met.** The package is 61.3 GB in 19,375 files against a release limit of 10,000 parts. The adapter that the harness calls does not read this package yet. [Admission bounds](llama31-8b-inferenceproofs-l1.md)
+- **No harness session.** Packed as 33 parts, the reply fits the release's part and size limits, and the adapter verified it in a direct process run without the harness sandbox. The changed-model control has not been run on this package. [Adapter run](llama31-8b-adapter-verify.md#a-whole-reply-with-one-opening-per-tile) · [Admission bounds](llama31-8b-inferenceproofs-l1.md)
 - **Public receipts.** They disclose every projection input and output.
 
 ## Reproduce

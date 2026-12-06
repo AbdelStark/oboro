@@ -1,0 +1,307 @@
+{
+ "schema_version": 1,
+ "kind": "measured_llama31_8b_reply_wide_fidelity_14_requests_h100",
+ "evidence_class": "MeasuredHardware",
+ "scope": "The 14 further frozen 512 + 512 requests of the InferenceProofs v1.0 Level 1 workload, each issued once with one opening per tile on one H100 SXM, synced to the node's disk, verified on one CPU thread and compared position by position with its independent numerical run. One sample each. Not an H200 measurement and not a harness session. Each package was removed after its verification.",
+ "commit": "5f9432cd48672b04ec00b12698e585509bb4f8b7",
+ "issuer_sha256": "5058da8aae4f10649184f2ece26ad6af27c176577c566a0a1611f7d50b5cd788",
+ "receiver_sha256": "3ba821f999f4637609d16a0eb36c394ea38d20ca89f49ce72b90182e62fa21ed",
+ "registry_sha512": "18c36945ada37c1a7a4a78bffbf3be48ccd01c7f1636e09099a81fdf965408976d26ab8c7ad3369cbbd22320b98edecd3c884821c3493e6b97617cadda64ca96",
+ "requests": 14,
+ "positions_matched": 14322,
+ "issue_wall_seconds": {
+  "min": 71.247,
+  "max": 74.303,
+  "total": 1015.566
+ },
+ "allocated_gpu_seconds": 1107,
+ "cpu_replay_wall_seconds": {
+  "min": 2031.77,
+  "max": 2080.93,
+  "total": 28838.14
+ },
+ "peak_board_used_mib": 42882,
+ "note": "Up to four verifications ran side by side on the node, next to the following issuance.",
+ "rows": [
+  {
+   "request": 1,
+   "request_sha512": "84e58f92b210bb18b4339a02613e584ef04cfd93cc7b1d4643d0413848e3c6f9d4db782052e31b377d05006a26e30c508ea0020bbc3d8b25ec2cfd426f3cd2eb",
+   "numerical_capture_sha512": "9ee7b0cf6000712b431886c4e2286aa8449f021dc5a04ad26f1cce605dd738c3e7544f303ce721eb6457059881e614054194f0299752026cdbd6fef03e6dcb9c",
+   "reply_le32_sha512": "4a36d8817f221398a1727cfe3ef8fe444efbb0a38c30a3db3f09c6a44acc54f90f598ede7a2c445d74b1a8a9124fb7da7a820d096e9841683cfc6686ba12b798",
+   "issue_job": 9612,
+   "issue_wall_seconds": 72.467,
+   "allocated_gpu_seconds": 79,
+   "peak_board_used_mib": 42882,
+   "verify_job": 9613,
+   "cpu_replay": {
+    "wall_seconds": 2080.93,
+    "max_rss_kib": 600052
+   },
+   "opening_bytes": 2722406608,
+   "claims_bytes": 56031365632,
+   "activation_bytes": 2556026880,
+   "winners_and_logits_digests_matched": 1023,
+   "reply_interactive_soundness_bits": 386.16259044325034
+  },
+  {
+   "request": 2,
+   "request_sha512": "82d1c3b666216d686dfec830da09ff3942c5cd08f1373f49ef9b17f1b9fb882f3ad09827c8e4182c6faf45a35f34d2ec95206e44cb848730edb35bf2a6159bff",
+   "numerical_capture_sha512": "c5b61067e1abc61a1fb424f893528bae30e537fa76c580d2edee95cf0bb3993303000e2595f7bd52f8c93087a4d911c87a75d6daf74c395534f8825323db9dfa",
+   "reply_le32_sha512": "104a2358bae733ac965578d605d0fed9c9ccfd9e64cddce98edc2e9e65e23ae2f389055ddb6b54ddedc395f23baceb691c9ac0bb1f70cb9bcb4ae2bae5fdd5d0",
+   "issue_job": 9614,
+   "issue_wall_seconds": 72.239,
+   "allocated_gpu_seconds": 79,
+   "peak_board_used_mib": 27136,
+   "verify_job": 9615,
+   "cpu_replay": {
+    "wall_seconds": 2078.47,
+    "max_rss_kib": 598312
+   },
+   "opening_bytes": 2722447888,
+   "claims_bytes": 56272636416,
+   "activation_bytes": 2556026880,
+   "winners_and_logits_digests_matched": 1023,
+   "reply_interactive_soundness_bits": 386.16259044325034
+  },
+  {
+   "request": 3,
+   "request_sha512": "cf4b97d9a95dd5df37b38e7045ce0aa9177a5a6715e09d0f9d4b0338158eaa8bb55921e99a63f24b7143bbff865595d44d299a3a72c3583aff9738223a2030f5",
+   "numerical_capture_sha512": "2fb34cbd5b37d82546d615d3abc7d4e3c8c70725bf6cbc9a833d0202e8f198238d7a517ae87d2deed1a4b89cc34940569ca28d68b5e227f754826f7ec9d5debf",
+   "reply_le32_sha512": "0ee0350bf3e0f072bd38235039c34f0d1346b3c70f0c000ce00c1275f790fefb4d7a634b0baed3fe3b8df8696d3bafe037a02a6fd38ef79d37d6686076cb0ce3",
+   "issue_job": 9616,
+   "issue_wall_seconds": 71.247,
+   "allocated_gpu_seconds": 77,
+   "peak_board_used_mib": 26488,
+   "verify_job": 9617,
+   "cpu_replay": {
+    "wall_seconds": 2066.55,
+    "max_rss_kib": 599684
+   },
+   "opening_bytes": 2722274064,
+   "claims_bytes": 56240934400,
+   "activation_bytes": 2556026880,
+   "winners_and_logits_digests_matched": 1023,
+   "reply_interactive_soundness_bits": 386.16259044325034
+  },
+  {
+   "request": 4,
+   "request_sha512": "ce9c87532ee6cd68668e0bfc0584b0513ca369dafa585b6672e5da7e91c76fc8641d809b31b1c37dd5ec66f38b724c5942ed01963bb9fa4839ae19e06294ed51",
+   "numerical_capture_sha512": "6d8c98349a5e4f5500856e87cb42c878a424fce5fab37cde4907a3686a3aabf03417eb6f8623ff1ee2db86f8ae0df5ff04ea7f153c353d28e672322d9e74f956",
+   "reply_le32_sha512": "158cb4f76b18f3340fc50c9b42b2f822a7d7debd1086752fd2676a732293896dae1af554a3a8fc2babeab5b384fcf9ad84da62d59840b40eae42b991dd4681a8",
+   "issue_job": 9618,
+   "issue_wall_seconds": 71.668,
+   "allocated_gpu_seconds": 79,
+   "peak_board_used_mib": 29758,
+   "verify_job": 9619,
+   "cpu_replay": {
+    "wall_seconds": 2056.45,
+    "max_rss_kib": 599516
+   },
+   "opening_bytes": 2722575632,
+   "claims_bytes": 55693968896,
+   "activation_bytes": 2556026880,
+   "winners_and_logits_digests_matched": 1023,
+   "reply_interactive_soundness_bits": 386.16259044325034
+  },
+  {
+   "request": 5,
+   "request_sha512": "7ac99459b59896ff011bf4cc29094e2f5a75789a3cc7323f62602ec31090395e1c11598c09663e1642bbe822a0ec2d2d35d609fd081c5f6d736d4fd48e66be17",
+   "numerical_capture_sha512": "60c72af6e9e395cf90f2e178eaf6f57775659cccf1583a9ee05547e833e94ec676f56293f444aa52f3e6771ce5120f4b6faae5a73a1fee09e337f2a5741548ce",
+   "reply_le32_sha512": "cd4eb23923705189121dfc8aba1d1b2e9c5d23d798a06ff83a3152064b13ef025b20a3610cb9b8c018319f62edfd18274c482ae3da0507f47c5a4de53e19da65",
+   "issue_job": 9620,
+   "issue_wall_seconds": 72.249,
+   "allocated_gpu_seconds": 79,
+   "peak_board_used_mib": 27296,
+   "verify_job": 9621,
+   "cpu_replay": {
+    "wall_seconds": 2060.18,
+    "max_rss_kib": 600368
+   },
+   "opening_bytes": 2722423632,
+   "claims_bytes": 55690099200,
+   "activation_bytes": 2556026880,
+   "winners_and_logits_digests_matched": 1023,
+   "reply_interactive_soundness_bits": 386.16259044325034
+  },
+  {
+   "request": 6,
+   "request_sha512": "24edbd714da178c81f232da6f18924ca3de012a596e4fd3a14e67451c886c26813c6ae34d671bc3236fcaee9b97e00a0088b049ba25fa87692f0e20c29486460",
+   "numerical_capture_sha512": "9cff17f89ffb9674557ea4daaa1f5c51c8f062f183d8112e9e2793d886554402f7cc20f8f52fdbf709269edbfa2ba170b22fa944d5673cf15657c2087efca309",
+   "reply_le32_sha512": "717d694b0aee492e373563db783b387190ba955dc9edb8979a3af4f5e42239f80220de933b6e497fc72ad83eb3448197d726c268ff10a35b20927b63a5919051",
+   "issue_job": 9622,
+   "issue_wall_seconds": 72.747,
+   "allocated_gpu_seconds": 80,
+   "peak_board_used_mib": 26538,
+   "verify_job": 9623,
+   "cpu_replay": {
+    "wall_seconds": 2053.89,
+    "max_rss_kib": 598824
+   },
+   "opening_bytes": 2722702800,
+   "claims_bytes": 56069609984,
+   "activation_bytes": 2556026880,
+   "winners_and_logits_digests_matched": 1023,
+   "reply_interactive_soundness_bits": 386.16259044325034
+  },
+  {
+   "request": 7,
+   "request_sha512": "978b459bf1f63a64fb802fef17aa1eb481ded775d0f97dc964ebed2da3d4866ffef6bfd3f64b5e0cb5df8656f63738f9c2c6a5230e26f29fdc63552ebce2ca86",
+   "numerical_capture_sha512": "0d401b6087c2204bba6dce544dbcd5c79b00f040cc9b1d661abb4a6936e9a780dbf5f65cdc6fca3b97416dc70b6c56538d359d0d7b959b0bed645ef2606e9797",
+   "reply_le32_sha512": "53e659d92625601e49631c79ffccbbe1477ebbb4551cf7c6d5b0bda4c795cdd366b53f4c16d811613ef825ceecf689d6b73e4e9bf9635851c7c15c80851e2e92",
+   "issue_job": 9624,
+   "issue_wall_seconds": 71.525,
+   "allocated_gpu_seconds": 79,
+   "peak_board_used_mib": 27788,
+   "verify_job": 9625,
+   "cpu_replay": {
+    "wall_seconds": 2060.01,
+    "max_rss_kib": 600248
+   },
+   "opening_bytes": 2722623120,
+   "claims_bytes": 55783760384,
+   "activation_bytes": 2556026880,
+   "winners_and_logits_digests_matched": 1023,
+   "reply_interactive_soundness_bits": 386.16259044325034
+  },
+  {
+   "request": 8,
+   "request_sha512": "da851c82d7a0c375140523427a57524693c0483592729e29b924c9f0f5d2008109b441f6224f07395a1c0b3feb226166604734c8f86dd5132b25bd470c8ed9ca",
+   "numerical_capture_sha512": "8a48eb5b4ca475cfaeba10f3d2f01fc4a2d3c79dda8c9be1122ac05ba38aa79238fb19f5a29cffa4540350b12d6f68c8fdebd6fe463abe5f495ddf57ed54ecfe",
+   "reply_le32_sha512": "212fceab8409e1158ef78bf8587b139f875e8895f9c82f3e6cce5d906ae6df33ceeeea196051cf6fdc97b362d7f9f3e3a345779ad983c46f2ccea61c92c142ae",
+   "issue_job": 9626,
+   "issue_wall_seconds": 71.435,
+   "allocated_gpu_seconds": 77,
+   "peak_board_used_mib": 28568,
+   "verify_job": 9627,
+   "cpu_replay": {
+    "wall_seconds": 2051.18,
+    "max_rss_kib": 599984
+   },
+   "opening_bytes": 2722590480,
+   "claims_bytes": 56355031552,
+   "activation_bytes": 2556026880,
+   "winners_and_logits_digests_matched": 1023,
+   "reply_interactive_soundness_bits": 386.16259044325034
+  },
+  {
+   "request": 9,
+   "request_sha512": "2470b03bffe03db4d8a515abaa6562d101b76c585d4114814a8c903ec3b42e51b01674b7f515ac9f50ad2828a024aeb43cfcf058063c17881094dfe321db89d4",
+   "numerical_capture_sha512": "5b4efcb36af2653441e4f57cf8e30e44ff598bce10df7014e6acd8cac63d2a9ed2a02c7e9dd0a2adf7d5f0a8c35a29fce782ec9a2af10ed20f157d43079bf144",
+   "reply_le32_sha512": "5a2a97b33c4b620b793f5912e55a5521baf90706df4a51c86e93b3c1d8c9bd923ae76ddd317c69b266c8b36f4eee840ae383780a7f02c9a51c5edd6a7d3d6ca6",
+   "issue_job": 9628,
+   "issue_wall_seconds": 71.435,
+   "allocated_gpu_seconds": 79,
+   "peak_board_used_mib": 27882,
+   "verify_job": 9629,
+   "cpu_replay": {
+    "wall_seconds": 2064.97,
+    "max_rss_kib": 598576
+   },
+   "opening_bytes": 2722918224,
+   "claims_bytes": 55641530880,
+   "activation_bytes": 2556026880,
+   "winners_and_logits_digests_matched": 1023,
+   "reply_interactive_soundness_bits": 386.16259044325034
+  },
+  {
+   "request": 10,
+   "request_sha512": "dbce3001268f2ec1093ff02cf2f2241527f1ed5d50bacafd51c900482a4d2d9571b0130686c20d7c86828e472af5386c8af2abab70c590a649f7728313866bbb",
+   "numerical_capture_sha512": "e42cfaccbb7dcca16b92e4d1ed1c1b80da84a82697b346384a31ae552d21693e1fc094cc0cc94fc6f1a79b08497d27996040fc22e8ae2fb841b58aeda950cbd6",
+   "reply_le32_sha512": "4afde370b84ed815231f1790243e3556aef3412a4b895763347e8e20099c1bf81247bd5dd4b9a6fc31626a2d5a3b39a9272c30807934cda29071403dff618568",
+   "issue_job": 9630,
+   "issue_wall_seconds": 73.48,
+   "allocated_gpu_seconds": 80,
+   "peak_board_used_mib": 27282,
+   "verify_job": 9631,
+   "cpu_replay": {
+    "wall_seconds": 2068.31,
+    "max_rss_kib": 598064
+   },
+   "opening_bytes": 2722438032,
+   "claims_bytes": 55822040576,
+   "activation_bytes": 2556026880,
+   "winners_and_logits_digests_matched": 1023,
+   "reply_interactive_soundness_bits": 386.16259044325034
+  },
+  {
+   "request": 11,
+   "request_sha512": "9ffd8c7638a692c6ea3dbf8663c6df893ee3a241ff078a30e131f87c1f860de99e31375f6741c674e6354272e6416a21c55600e708c18cd18650454e25115f73",
+   "numerical_capture_sha512": "d46c7a0b1f5019aa74854e543f9a947d3ed2c403ea75db8c76ae880d4335a3c60b09079e785d3a7ab769d9b17dfdd4ee7b667e484fa01cb3b7449ce50ae5ab3c",
+   "reply_le32_sha512": "32f2dc344193ef5a85bc05690476de88d86936202b8e2897957fb1272d71667bd14bed5984835efeb829800ae81dd73c4a3597464e977aefc9252a3339fb5530",
+   "issue_job": 9632,
+   "issue_wall_seconds": 73.991,
+   "allocated_gpu_seconds": 79,
+   "peak_board_used_mib": 23530,
+   "verify_job": 9633,
+   "cpu_replay": {
+    "wall_seconds": 2062.02,
+    "max_rss_kib": 599584
+   },
+   "opening_bytes": 2722790672,
+   "claims_bytes": 56215664128,
+   "activation_bytes": 2556026880,
+   "winners_and_logits_digests_matched": 1023,
+   "reply_interactive_soundness_bits": 386.16259044325034
+  },
+  {
+   "request": 12,
+   "request_sha512": "7720f2431d0d43c038e02168b981a6dcc7ccaf4f21ca4769af74676be04505f1fd9e21bee39ed5fa33c1e142659f16798412f9be20f79b281f96fa24877c7c82",
+   "numerical_capture_sha512": "95773be1da0c1d803092c2dfad42b2ae94eddaab548f8aa38ab453dfc8107d72bedbbb45a2e91eb701f0366353797cd9b9d60ab146ec92154ba8a00b0ad2d254",
+   "reply_le32_sha512": "b2a7fb44ed7d96e7e748ecc63f66e0e06cb9514865913492808e97f00334832aada92b44fa566896d573d1f236515467ae75c276320ca148595b34216dc2d4bd",
+   "issue_job": 9634,
+   "issue_wall_seconds": 73.957,
+   "allocated_gpu_seconds": 79,
+   "peak_board_used_mib": 24218,
+   "verify_job": 9635,
+   "cpu_replay": {
+    "wall_seconds": 2057.25,
+    "max_rss_kib": 600280
+   },
+   "opening_bytes": 2722327760,
+   "claims_bytes": 56182970880,
+   "activation_bytes": 2556026880,
+   "winners_and_logits_digests_matched": 1023,
+   "reply_interactive_soundness_bits": 386.16259044325034
+  },
+  {
+   "request": 13,
+   "request_sha512": "0b2fc9bfd17a3e2d4e86e8cab4ae0170560daaf15ab92e87bf4b4b79d8831d38ec05bd8d649c5877be4ccc64ecd3ef83f9f1a9c2dbab835b75b0f9fdde3e8556",
+   "numerical_capture_sha512": "a13e67bc19da70ac167390110b6cf6d98794e73d4e08fd2a7b8d56e38de65f680f79173916e5d71f9eb7400c8b66a8b46e5066c51acdfb4f94838a049010ebfc",
+   "reply_le32_sha512": "b32c9f51458bb80e0f1eaae2e01256df3603843388ea95c6500884fc91c5853aa481f973f59e19a90c3f120024027d041113110a818862c64ff54d1d848114c4",
+   "issue_job": 9636,
+   "issue_wall_seconds": 74.303,
+   "allocated_gpu_seconds": 81,
+   "peak_board_used_mib": 32250,
+   "verify_job": 9637,
+   "cpu_replay": {
+    "wall_seconds": 2046.16,
+    "max_rss_kib": 599208
+   },
+   "opening_bytes": 2722614224,
+   "claims_bytes": 55954564608,
+   "activation_bytes": 2556026880,
+   "winners_and_logits_digests_matched": 1023,
+   "reply_interactive_soundness_bits": 386.16259044325034
+  },
+  {
+   "request": 14,
+   "request_sha512": "90e4f8c12ceef7938e4ab18457a9f789c3fef02753307c90df6f56fafa8af13591ba2da824829efb2ec2af7cd8768afc555bc9c5dfea6d85bc64a3dc2aea3694",
+   "numerical_capture_sha512": "de1b08f71410e486d1067d1473acc3f8ee3734787caa04053c40d2a73c238e41ea54da73bc007b0c01e622d960dcf2298af2d111034e0bf233d38e7d0fba120b",
+   "reply_le32_sha512": "066a287f0959624620894c3d1bfcf2e2cd181b73d8b5538ea5457a23b2e75f250a5e0397ca1f8d571a5787e5a5c9d09fd8c8bd0329ed21940b4f2a65a02cdece",
+   "issue_job": 9638,
+   "issue_wall_seconds": 72.823,
+   "allocated_gpu_seconds": 80,
+   "peak_board_used_mib": 24654,
+   "verify_job": 9639,
+   "cpu_replay": {
+    "wall_seconds": 2031.77,
+    "max_rss_kib": 599348
+   },
+   "opening_bytes": 2722305296,
+   "claims_bytes": 55852838400,
+   "activation_bytes": 2556026880,
+   "winners_and_logits_digests_matched": 1023,
+   "reply_interactive_soundness_bits": 386.16259044325034
+  }
+ ]
+}

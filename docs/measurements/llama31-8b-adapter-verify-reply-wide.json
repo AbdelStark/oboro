@@ -1,0 +1,95 @@
+{
+ "schema_version": 1,
+ "kind": "measured_llama31_8b_adapter_verify_reply_wide_h100",
+ "evidence_class": "MeasuredHardware",
+ "scope": "The adapter/1 verify job on one 512 + 512 reply issued with one opening per registered tile on one H100 SXM: the honest job and four single-field changes. Direct process runs on the issuer's node: no container, no Landlock confinement, no syscall trace, and the job records were not checked against the upstream schemas. Not an H200 measurement and not a harness session.",
+ "commit": {
+  "issuer_and_receiver": "5f9432cd48672b04ec00b12698e585509bb4f8b7",
+  "adapter": "1f6ae0e"
+ },
+ "receiver_sha256": "3ba821f999f4637609d16a0eb36c394ea38d20ca89f49ce72b90182e62fa21ed",
+ "adapter_sha256": "b4110d5157324fac96a37febbde09a8a7d92551465c1795a1bc67916f102a3a4",
+ "registry_sha512": "18c36945ada37c1a7a4a78bffbf3be48ccd01c7f1636e09099a81fdf965408976d26ab8c7ad3369cbbd22320b98edecd3c884821c3493e6b97617cadda64ca96",
+ "request": "InferenceProofs v1.0 Level 1 slot 1, request 0: 512 prompt and 512 reply tokens",
+ "issuance": {
+  "job": 9644,
+  "node": "h100-sxm-8-0",
+  "issue_wall_seconds": 74.974,
+  "allocated_gpu_seconds": 82
+ },
+ "parts": {
+  "pack_seconds": 57,
+  "parts": 33,
+  "bytes": 61301350400,
+  "largest_part_bytes": 2722918400
+ },
+ "inner_files": 19311,
+ "verify_job": 9645,
+ "cases": [
+  {
+   "case": "honest",
+   "verdict": "accept",
+   "raw_exit_code": 0,
+   "native_seconds": 2131.66,
+   "native_calls": 1,
+   "last_line": null,
+   "adapter_process": {
+    "wall_seconds": 2256.7,
+    "max_rss_kib": 597772
+   },
+   "out_sha256": "591d75be50267bb8697eb22582665b6d54ab3be06de0e3e1fb4117a17b4ef7b6"
+  },
+  {
+   "case": "changed-prompt",
+   "verdict": "reject",
+   "raw_exit_code": 1,
+   "native_seconds": 0.218,
+   "native_calls": 1,
+   "last_line": "Error: OboroError(\"OBR-VRFY-011\")",
+   "adapter_process": {
+    "wall_seconds": 124.75,
+    "max_rss_kib": 21504
+   },
+   "out_sha256": "88b4182277e1a19a1081a6818dc8ee6bdcf091a6452a4cfd72d8958f6c683d8b"
+  },
+  {
+   "case": "changed-first-reply",
+   "verdict": "reject",
+   "raw_exit_code": 1,
+   "native_seconds": 0.344,
+   "native_calls": 1,
+   "last_line": "Error: OboroError(\"OBR-VRFY-011\")",
+   "adapter_process": {
+    "wall_seconds": 94.83,
+    "max_rss_kib": 21504
+   },
+   "out_sha256": "fabde4f92de8d0e783f9d26e2dd74cb99abdf280424c067ff142ce60309434bf"
+  },
+  {
+   "case": "changed-last-reply",
+   "verdict": "reject",
+   "raw_exit_code": 1,
+   "native_seconds": 0.426,
+   "native_calls": 1,
+   "last_line": "Error: OboroError(\"OBR-WIRE-009\")",
+   "adapter_process": {
+    "wall_seconds": 95.84,
+    "max_rss_kib": 25088
+   },
+   "out_sha256": "f58359ec33c600c067d2671f17ecc2f440a57833dca535e3a4092387bf90696a"
+  },
+  {
+   "case": "changed-commitment",
+   "verdict": "reject",
+   "raw_exit_code": 1,
+   "native_seconds": 0.004,
+   "native_calls": 1,
+   "last_line": "Error: OboroError(\"OBR-VRFY-011\")",
+   "adapter_process": {
+    "wall_seconds": 95.13,
+    "max_rss_kib": 21504
+   },
+   "out_sha256": "11fd155227a820545d3b7379298f6497c0c2f204f218d8757c4ee8b8025be7d8"
+  }
+ ]
+}
