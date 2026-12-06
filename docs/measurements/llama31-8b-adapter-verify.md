@@ -38,6 +38,24 @@ The same 32 parts were then checked against two other registries (job 9412). Eac
 
 Thirty-two parts replace 10,752 receipt files and sit inside the 10,000-part and 64 GiB limits. The disk limit is unchanged: five such replies are 728 GB against the hosted profile's 500 GiB. This leg imports a proof issued on an H100. It measures no release and no session, and gives no H200 result.
 
+## A whole reply with one opening per tile
+
+A proof directory that also holds `openings.tar` carries one opening per registered tile for the whole reply. The adapter unpacks every group and the openings, then makes one native call. Nothing is accepted before that call returns. [Protocol, issuance and fidelity](llama31-8b-public-reply-wide.md)
+
+Lucid CPU job 9645 ran five jobs on a package issued for it on one H100 SXM in 74.974 s (job 9644). The honest job was accepted after one native call of 2,131.66 s. The adapter process took 2,256.70 s overall, including unpacking, and peaked at 597,772 KiB RSS. Changing the second prompt token, the first or last reply token, or the commitment ID was rejected by the native call in under 0.5 s, after 95 to 125 s of unpacking. [Verdicts, parts and digests](llama31-8b-adapter-verify-reply-wide.json)
+
+| The whole reply as proof parts | |
+| --- | ---: |
+| Parts | 33 |
+| Inner files | 19,311 |
+| Bytes | 61,301,350,400 |
+| Largest part | 2,722,918,400 B |
+| Packing on the issuer's node | 57 s |
+
+Thirty-three parts sit inside the 10,000-part and 64 GiB limits, and five such replies are 307 GB against 500 GiB. The adapter also holds one unpacked copy of the reply it is verifying, 61 GB more.
+
+**These five jobs were direct process runs.** They had no container, no Landlock confinement and no syscall trace, and their records were not checked against the upstream schemas. The changed-model control has not been run on this package. This leg measures no release and no session, and gives no H200 result.
+
 ## Run a diagnostic job
 
 Build the CPU executable with `cargo build --release --locked --offline -p oboro --no-default-features --features verifier-only,simd-sha512 --example replay_llama_pair`. Create a fresh harness I/O directory with `verifier/registry.bin` from the independent commit record. Use a standard `adapter-job/1` verify job in `job.json`, with the original 128-hex-character `commitment_id`, `proof_dir` set to `/io/proof`, and `verifier_files` set to `["/io/verifier/registry.bin"]`. The declared prompt and output lengths must match the token arrays. For a local process set `IPROOFS_IO` to this directory and `OBORO_REPLAY` to the absolute path of the built binary. In a container the defaults are `/io` and the executable on `PATH`.
@@ -47,6 +65,6 @@ python3 scripts/inferenceproofs-verify.py pack-short ISSUED_PUBLIC "$IPROOFS_IO/
 python3 scripts/inferenceproofs-verify.py verify /io/job.json /io/out.json
 ```
 
-For a single outer part, use `pack-short-cohort` in place of `pack-short` with the same arguments. For a linked reply, `pack-linked RUN NEW_DIRECTORY` writes `group-GG.tar` from each `RUN/GG/public`, and the job carries the full prompt and reply. Both modes publish to a fresh directory. The flat mode hard-links regular files on the same filesystem. The grouped mode streams the files into `cohort.tar` and also works across filesystems. Verification automatically recognizes either layout. Registry, request and reference-oracle files are excluded from the proof. Verification writes `out.json` and the native command log. A successful output requires the expected native verdict, both independently derived pins, all claimed tokens and all 336 verified tiles. Explicit statement and wire rejections map to `reject`. Other nonzero native exits yield `no_verdict`. Invalid or unsupported adapter jobs exit with an error.
+For a single outer part, use `pack-short-cohort` in place of `pack-short` with the same arguments. For a linked reply, `pack-linked RUN NEW_DIRECTORY` writes `group-GG.tar` from each `RUN/GG/public`, and the job carries the full prompt and reply. If `RUN/openings` exists it also writes `openings.tar`, and verification then takes the reply as a whole. Both modes publish to a fresh directory. The flat mode hard-links regular files on the same filesystem. The grouped mode streams the files into `cohort.tar` and also works across filesystems. Verification automatically recognizes either layout. Registry, request and reference-oracle files are excluded from the proof. Verification writes `out.json` and the native command log. A successful output requires the expected native verdict, both independently derived pins, all claimed tokens and all 336 verified tiles. Explicit statement and wire rejections map to `reject`. Other nonzero native exits yield `no_verdict`. Invalid or unsupported adapter jobs exit with an error.
 
 Importing an issued directory does not measure its generation or proof-release time. This leg supplies no release throughput, no operator admission and no H200 result. A full benchmark still needs setup, independent commitment, proving with atomic per-request release, H200 sessions and the release's six checks on those sessions. [Full-workload sizing](https://github.com/AbdelStark/oboro/blob/f29f547016511cfdf41a6a8a1fd5fddb499d3cc7/docs/measurements/llama31-8b-inferenceproofs-l1.md) · [Full-run tracker](https://github.com/AbdelStark/oboro/issues/198)
