@@ -1,0 +1,158 @@
+//! Client-side complete opening of the four RFC-0004 private token rows.
+use super::PzkIoWitness;
+use crate::{sample_leaf_salts, ProverError};
+use oboro_core::{sample_uniform_m31, OsCsprng, Redacted, Vocabulary, M31};
+use oboro_pcs::{
+    mask_prefix::MaskPrefixLayout,
+    merkle_q44::{hash_internal_node, hash_salted_leaf},
+    CircleFftPlan,
+};
+
+/// Source assignment and geometry from the independently authenticated static plan.
+/// The request number must match the V1 escrow owner.
+#[derive(Clone, Copy, Debug)]
+pub struct PrivateTokenPlan {
+    pub request_index: u16,
+    pub source_id: u32,
+    pub vocabulary: Vocabulary,
+    /// Public maximum number of checked outputs in the request context.
+    pub checked_capacity: u32,
+    pub layout: MaskPrefixLayout,
+}
+
+/// Which completion slots the client expects the inference relation to check.
+pub enum PrivateOutputChecks<'a> {
+    FullCompletion,
+    /// Distinct zero-based offsets into the completion.
+    Subset(&'a [u32]),
+}
+
+/// Complete secret opening randomness, for use by the authorized client and
+/// prover. Each independently authorized source requires fresh randomness.
+#[derive(Debug)]
+pub struct PrivateTokenOpening {
+    pub masks: Redacted<[Vec<M31>; 4]>,
+    pub salts: Redacted<Vec<[u8; 64]>>,
+}
+
+impl PrivateTokenOpening {
+    /// Sample four independent mask prefixes and one salt per Circle column
+    /// using the public geometry of the trusted plan.
+    pub fn fresh(layout: &MaskPrefixLayout) -> Result<Self, ProverError> {
+        let mut entropy = OsCsprng::new()?;
+        let mut masks = Redacted::new(std::array::from_fn(|_| vec![M31::ZERO; layout.mask_len()]));
+        for row in masks.expose_secret_mut() {
+            for value in row {
+                *value = sample_uniform_m31(&mut entropy)?;
+            }
+        }
+        let salts = sample_leaf_salts(&mut entropy, 1 << layout.log_domain())?;
+        Ok(Self {
+            masks,
+            salts: Redacted::new(salts),
+        })
+    }
+}
+
+fn invalid(reason: &'static str) -> ProverError {
+    ProverError::InvalidGeometry { reason }
+}
+
+impl PzkIoWitness {
+    /// Compute or recompute the V2 root from the same words as the V1 escrow,
+    /// under the static plan's mask-prefix layout. The application supplies the
+    /// private boundary and intended selection from its own request/response.
+    /// This client-side operation precedes authorization. Checking model output
+    /// decisions and proving a masked opening are subsequent protocol steps.
+    pub fn token_source_root(
+        &self,
+        plan: &PrivateTokenPlan,
+        prompt_len: usize,
+        checks: PrivateOutputChecks<'_>,
+        opening: &PrivateTokenOpening,
+    ) -> Result<[u8; 64], ProverError> {
+        let layout = &plan.layout;
+        let words = self.escrow_active_tokens();
+        let k = self.descriptor().padded_t_act as usize;
+        let n = 1 << layout.log_domain();
+        if self.request_index() != plan.request_index
+            || k != layout.message_len()
+            || opening.salts.expose_secret().len() != n
+            || opening
+                .masks
+                .expose_secret()
+                .iter()
+                .any(|m| m.len() != layout.mask_len())
+        {
+            return Err(invalid(
+                "private token opening disagrees with source geometry",
+            ));
+        }
+        if prompt_len >= words.len() || words.iter().any(|&w| w >= plan.vocabulary.size() as u32) {
+            return Err(invalid(
+                "invalid private completion or out-of-vocabulary token",
+            ));
+        }
+
+        // All inactive cells, including the field token, start at zero.
+        let mut rows = Redacted::new(std::array::from_fn(|_| vec![M31::ZERO; layout.width()]));
+        let [active, completion, checked, tokens]: &mut [_; 4] = rows.expose_secret_mut();
+        let start = layout.mask_len();
+        let end = start + words.len();
+        active[start..end].fill(M31::ONE);
+        completion[start + prompt_len..end].fill(M31::ONE);
+        let selected = &mut checked[start + prompt_len..end];
+        let check_count = match checks {
+            PrivateOutputChecks::FullCompletion => selected.len(),
+            PrivateOutputChecks::Subset(indices) => indices.len(),
+        };
+        if check_count == 0
+            || check_count > selected.len()
+            || check_count > plan.checked_capacity as usize
+        {
+            return Err(invalid("invalid private checked output count"));
+        }
+        match checks {
+            PrivateOutputChecks::FullCompletion => selected.fill(M31::ONE),
+            PrivateOutputChecks::Subset(indices) => {
+                for &index in indices {
+                    let Some(bit) = selected.get_mut(index as usize) else {
+                        return Err(invalid("invalid private checked output selection"));
+                    };
+                    if *bit != M31::ZERO {
+                        return Err(invalid("invalid private checked output selection"));
+                    }
+                    *bit = M31::ONE;
+                }
+            }
+        }
+        for (cell, &word) in tokens[start..end].iter_mut().zip(words) {
+            *cell = M31::new(word);
+        }
+        let fft = CircleFftPlan::new(layout.log_domain())?;
+        let mut code = Redacted::new(std::array::from_fn(|_| vec![M31::ZERO; n]));
+        let codewords: &mut [Vec<M31>; 4] = code.expose_secret_mut();
+        for ((row, masks), out) in rows
+            .expose_secret_mut()
+            .iter_mut()
+            .zip(opening.masks.expose_secret())
+            .zip(codewords.iter_mut())
+        {
+            row[..start].copy_from_slice(masks);
+            fft.forward_eval_m31(row, out)?;
+        }
+        // A completed right subtree consumes the left subtree of the same height.
+        let mut peaks = Vec::with_capacity(layout.log_domain() as usize + 1);
+        for (i, salt) in opening.salts.expose_secret().iter().enumerate() {
+            let column: Redacted<[M31; 4]> =
+                Redacted::new(std::array::from_fn(|row| codewords[row][i]));
+            let mut node =
+                hash_salted_leaf(plan.source_id, 4, i as u64, salt, column.expose_secret());
+            for _ in 0..i.trailing_ones() {
+                node = hash_internal_node(&peaks.pop().expect("complete left subtree"), &node);
+            }
+            peaks.push(node);
+        }
+        Ok(peaks[0])
+    }
+}
