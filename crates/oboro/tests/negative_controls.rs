@@ -31,6 +31,33 @@ use oboro::pcs::{
 };
 use oboro::{ArithmeticProfile, Ext12M31, ObroHeader, RegimeFlags, Transcript512, M31};
 
+#[cfg(feature = "proving")]
+#[test]
+fn nc12_bf16_rejects_products_swapped_across_lane_tiles() {
+    use oboro::cuda::{CpuReferenceGpuBackend, GpuKernelBackend};
+    use oboro::ir::native_fp::{Bf16DigitGrid, Bf16ProjectionContractions};
+
+    // Weight +1 times 65 signed inputs. The first lane of tile 1 carries -1.
+    let mut biased = [129; 65];
+    biased[64] = 127;
+    let products = CpuReferenceGpuBackend.int8_gemm(&[1], &biased, 1).unwrap();
+    let grid = Bf16DigitGrid::from_words(&[0x3f80, 0xbf80]).unwrap();
+    let check = |lane: usize, served| {
+        Bf16ProjectionContractions::verify_diagonal_outputs(
+            grid,
+            grid,
+            1,
+            1,
+            &[products[lane] - 128],
+            &[served],
+        )
+    };
+    check(0, 0x3f80).unwrap();
+    check(64, 0xbf80).unwrap();
+    assert!(check(64, 0x3f80).is_err());
+    assert!(check(0, 0xbf80).is_err());
+}
+
 fn test_transcript(domain: &[u8], flags: u8) -> Transcript512 {
     let header = ObroHeader::new(
         ArithmeticProfile::ExactCqis12M31WorldB,
