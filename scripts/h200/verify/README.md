@@ -6,12 +6,14 @@ The measured CPU receiver ran in a per-call chroot on the issuer host. Its runti
 
 ## Prepare the receiver
 
+All three December 7 rehearsal slots used issuer and receiver source `38b5c39686ea4954b7ae7c1917b68113aae06393`. Their native receiver SHA-256 was `011052c932b0a7100f80e191fd176332d47aff6976841a2c4241dec1f1898f4f` and their adapter SHA-256 was `b4110d5157324fac96a37febbde09a8a7d92551465c1795a1bc67916f102a3a4`. For a timed reproduction, build the binary and copy the adapter from that checkout and run these observer scripts from the checkout containing this recipe. Retain the source revision, compiler version and binary hashes with new measurements.
+
 Use a Debian-family GNU/Linux environment with root, Python 3.11+, GNU coreutils, util-linux and strace. The root filesystem uses the system Python standard library, the dynamic dependencies reported by `ldd`, the capability dropper, the adapter and the CPU-only native binary. Preparation records every runtime file hash and each symbolic link in `verification/runtime-manifest.jsonl`. Use a fresh workspace for every new run and keep public parts on the same filesystem as verifier scratch. Extraction needs roughly one additional proof's size per concurrent replay.
 
 ```sh
+tools="$PWD/scripts/h200/verify"  # from the checkout containing this recipe
 root=/workspace/oboro-l1
 src="$root/src"
-tools="$src/scripts/h200/verify"
 export CARGO_TARGET_DIR=/tmp/oboro-verifier-target
 cd "$src"
 cargo build --locked --offline --release -p oboro --no-default-features \

@@ -80,6 +80,8 @@ def collect(config, host, workspace, slot, destination):
     context.mkdir(parents=True, exist_ok=True)
     session = f"sessions/slot-{slot}"
     files = [
+        "records/issuer.commit",
+        "records/binaries.sha256",
         f"{session}/enroll.json",
         f"{session}/enrolled/public/registry.bin",
         f"{session}/commit-time.json",

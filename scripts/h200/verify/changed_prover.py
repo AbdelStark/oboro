@@ -53,9 +53,11 @@ for i in (2, 3, 4):
     if unchanged[name] != official[name]:
         raise ValueError(f"an additional physical shard changed: {name}")
 
-spec = importlib.util.spec_from_file_location(
-    "session", base / "src/scripts/llama31-h200-session.py"
-)
+# The original running sessions staged their exact driver beside the binaries.
+session_driver = base / "llama31-h200-session.py"
+if not session_driver.is_file():
+    session_driver = Path(__file__).resolve().parents[2] / "llama31-h200-session.py"
+spec = importlib.util.spec_from_file_location("session", session_driver)
 driver = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(driver)
 attempt = verifier / "evidence" / f"slot-{slot}" / number / "P1"
