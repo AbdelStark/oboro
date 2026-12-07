@@ -45,8 +45,9 @@ pub use oboro_pcs::wire::{
     replay_private_witness_mask_prefix_v2, PrivateDigitChallengesV2, PrivateDigitProjectionV2,
     PrivateDigitReductionV2, PrivateLookupCountsV2, PrivateLookupPlanV2, PrivateModelFoldCountsV2,
     PrivateModelFoldVerifierV2, PrivateSingleDigitVerifierV2, PrivateTokenFoldDrawV2,
-    PrivateTokenFoldEndpointsV2, PrivateTokenFoldVerifierV2, PrivateTokenQ44SourceV2,
-    PrivateTokenQ44VerifierV2, PrivateWitnessFoldVerifierV2, PrivateWitnessMaskReplayV2,
+    PrivateTokenFoldEndpointsV2, PrivateTokenFoldVerifierV2, PrivateTokenPscProjectionV2,
+    PrivateTokenQ44SourceV2, PrivateTokenQ44VerifierV2, PrivateWitnessFoldVerifierV2,
+    PrivateWitnessMaskReplayV2,
 };
 
 mod timings;

@@ -85,9 +85,19 @@ fn instance_with_descriptor<F: ExtensionField>(
     client: [u8; 64],
     descriptor: PrivateRequestIo,
 ) -> Fixture<F> {
+    instance_with_originals(g, m, source, client, descriptor, m.base.witness_tree.root())
+}
+fn instance_with_originals<F: ExtensionField>(
+    g: usize,
+    m: &TokenTables,
+    source: PrivateTokenQ44SourceV2,
+    client: [u8; 64],
+    descriptor: PrivateRequestIo,
+    witness_root: [u8; 64],
+) -> Fixture<F> {
     fixture_with_sources(
         g as u8,
-        Some((m.base.witness_tree.root(), 0)),
+        Some((witness_root, 0)),
         Some((client, descriptor)),
         |model| {
             model.blueprint.ir_static_digest =
@@ -194,6 +204,13 @@ fn through_four<F: ExtensionField>(f: &Fixture<F>, four: &[u8]) -> Vec<u8> {
     bytes[..16].copy_from_slice(&f.expected.header(len as u64).encode());
     bytes
 }
+fn through_three<F: ExtensionField>(f: &Fixture<F>) -> Vec<u8> {
+    let mut bytes = through_four(f, &[]);
+    bytes.truncate(bytes.len() - 8);
+    let n = bytes.len() - 16;
+    bytes[..16].copy_from_slice(&f.expected.header(n as u64).encode());
+    bytes
+}
 fn checked<'a, F: ExtensionField>(
     f: &'a Fixture<F>,
     source: PrivateTokenQ44SourceV2,
@@ -220,6 +237,22 @@ fn test<F: ExtensionField>(g: usize) {
     let draw = check.prepare_draw::<F>(&f.lookup, &prefix).unwrap();
     assert_eq!(draw.witness_root(), &t.base.witness_tree.root());
     assert_eq!(draw.row_root(), &four[6..70]);
+    let early = through_three(&f);
+    let local = check
+        .begin_local_projection::<F>(&f.lookup, &early, &t.base.witness_tree.root())
+        .unwrap();
+    assert_eq!(local.psc_y(), f.coins[f.coins.len() - 2]);
+    let local = local
+        .derive_draw(&rows[..g + 2], rows[g + 2..].try_into().unwrap())
+        .unwrap();
+    assert_eq!(local.row_root(), draw.row_root());
+    assert_eq!(
+        local.into_source_draws(ID, source.layout).unwrap().1,
+        queries
+    );
+    assert!(check
+        .begin_local_projection::<F>(&f.lookup, &prefix, &t.base.witness_tree.root())
+        .is_err());
     let (authorized, q) = draw.into_source_draws(ID, source.layout).unwrap();
     assert_eq!(authorized, &f.expected);
     assert_eq!(q, queries);
@@ -477,5 +510,95 @@ fn nc_token_psc_preopening_actual_journal_charges_each_causal_draw_before_any_op
             .reserved(),
         1
     );
+    std::fs::remove_file(path).unwrap();
+}
+
+#[cfg(all(feature = "proving", any(target_os = "linux", target_os = "macos")))]
+#[test]
+fn nc_token_psc_custody_binds_original_witness_before_a_single_projection() {
+    use oboro::core::Vocabulary;
+    use oboro::prover::{
+        EpochStorePolicy, FsWalEpochStore, PrivateOutputChecks, PrivateTokenDrawJournal,
+        PrivateTokenPlan, PrivateTokenPscGeneration, PzkIoWitness,
+    };
+    type F = Ext16M31;
+    let g = 4;
+    let t = materials::<F>(g);
+    let s = assignment();
+    let words = PzkIoWitness::new([1; 32], 0, words()).unwrap();
+    let path =
+        std::env::temp_dir().join(format!("oboro-private-psc-custody-{}", std::process::id()));
+    let journal = PrivateTokenDrawJournal::create(
+        &words,
+        PrivateTokenPlan {
+            request_index: 0,
+            source_id: ID,
+            vocabulary: Vocabulary::Llama3_8B,
+            checked_capacity: 16,
+            layout: s.layout,
+        },
+        13,
+        PrivateOutputChecks::Subset(&[0, 2]),
+        Q,
+        &path,
+        EpochStorePolicy::AllowLocalEpochWal,
+    )
+    .unwrap();
+    let f0 = instance_with_descriptor::<F>(g, &t, s, *journal.root(), words.descriptor().clone());
+    let verifier = checked(&f0, s).unwrap();
+    let count = t.base.witness.len() - 4 * F::DEGREE;
+    let base = &t.base.witness[..count];
+    let cap = t.base.witness.len() * (1 << DEPTH);
+    assert!(PrivateTokenPscGeneration::<F>::fresh(&verifier, base, cap - 1).is_err());
+    assert!(PrivateTokenPscGeneration::<F>::fresh(&verifier, &base[..count - 1], cap).is_err());
+    assert!(PrivateTokenPscGeneration::<Ext12M31>::fresh(&verifier, base, cap).is_err());
+    let generate = || PrivateTokenPscGeneration::<F>::fresh(&verifier, base, cap).unwrap();
+    let run = |generation: PrivateTokenPscGeneration<'_, '_, F>, root: [u8; 64], bad: bool| {
+        let f = instance_with_originals::<F>(
+            g,
+            &t,
+            s,
+            *journal.root(),
+            words.descriptor().clone(),
+            root,
+        );
+        let mut r = combined(&f, &t.base, g);
+        if bad {
+            r[0][MASK] += F::ONE;
+        }
+        generation.burn(
+            &journal,
+            &f.lookup,
+            &through_three(&f),
+            &r,
+            &WireLimits::default(),
+        )
+    };
+    let one = generate();
+    let two = generate();
+    let original_root = *one.witness_root();
+    assert_ne!(original_root, *two.witness_root());
+    assert!(run(two, original_root, false).is_err());
+    let bad = generate();
+    let bad_root = *bad.witness_root();
+    assert!(run(bad, bad_root, true).is_err());
+    let spent = || {
+        FsWalEpochStore::open(&path)
+            .unwrap()
+            .reservation_progress()
+            .unwrap()
+            .reserved()
+    };
+    assert_eq!(spent(), 0);
+    let receipt = run(one, original_root, false).unwrap();
+    assert_eq!(receipt.witness_root(), &original_root);
+    assert_eq!(receipt.token_root(), journal.root());
+    assert_eq!(receipt.attempt(), 0);
+    assert_eq!(receipt.raw_draws().len(), Q);
+    assert_ne!(receipt.row_root(), &original_root);
+    let next = generate();
+    let next_root = *next.witness_root();
+    assert!(run(next, next_root, false).is_err());
+    assert_eq!(spent(), 1);
     std::fs::remove_file(path).unwrap();
 }

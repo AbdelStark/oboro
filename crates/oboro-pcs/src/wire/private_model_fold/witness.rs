@@ -13,7 +13,10 @@ use crate::wire::{
 use crate::{merkle_q44::Q44VerificationPlan, CirclePoint, Q44OpeningBundle, Q44SegmentGeometry};
 use oboro_core::{wire::PrivateInferenceInputV2, ExtensionField, Sha512, WireCursor, WireLimits};
 use token::TokenFoldPlan;
-pub use token::{PrivateTokenFoldDrawV2, PrivateTokenFoldEndpointsV2, PrivateTokenFoldVerifierV2};
+pub use token::{
+    PrivateTokenFoldDrawV2, PrivateTokenFoldEndpointsV2, PrivateTokenFoldVerifierV2,
+    PrivateTokenPscProjectionV2,
+};
 
 /// Verifies a single dyadic projection at sampled columns of the original
 /// registered model and the Section 1 witness tree. No proof producer or
@@ -176,25 +179,11 @@ impl<'a> PrivateWitnessFoldVerifierV2<'a> {
         let m = &self.model;
         let token_rows = if token.is_some() { 4 } else { 0 };
         let row_count = self.groups + 2 + token_rows;
-        let active = self.groups * self.times + row_count * F::DEGREE;
-        if active > m.limits.max_active_rows as usize {
-            return Err(VerifyError::InvalidPolicy {
-                reason: "all-rows digit witness exceeds active-row limit",
-            });
-        }
-        let geometry = Q44SegmentGeometry {
-            source_id: self.witness_id,
-            active_rows: active as u32,
-            ..m.geometry
-        };
+        let geometry = self.witness_geometry::<F>(row_count)?;
         let mut state = m.digit.replay::<F>(lookups, proof)?;
         let witness_root = state.witness_root;
-        if token
-            .is_some_and(|p| p.root == witness_root || p.root == m.root || witness_root == m.root)
-        {
-            return Err(VerifyError::InvalidPolicy {
-                reason: "token fold requires distinct original model, witness and client roots",
-            });
+        if let Some(t) = token {
+            t.check_roots(witness_root, m.root)?;
         }
         let domains = if token.is_some() {
             TOKEN_DOMAINS
@@ -219,16 +208,7 @@ impl<'a> PrivateWitnessFoldVerifierV2<'a> {
         let mut rows = Vec::with_capacity(row_count);
         let rk_len = state.challenges().input.len();
         for tag in 0..row_count {
-            let (layout, message) = if let Some(t) = token.filter(|_| tag >= self.groups + 2) {
-                (t.source.layout, self.times)
-            } else {
-                let message = match tag {
-                    x if x < self.groups => self.input_width,
-                    x if x == self.groups => m.layout.message_len(),
-                    _ => 3 * rk_len + 2 + self.groups,
-                };
-                (m.layout, message)
-            };
+            let (layout, message) = self.row_layout(tag, rk_len, token);
             let length = layout.width();
             let log_cols = length.ilog2() as u8;
             if c.read_u32()? as usize != tag
@@ -254,10 +234,7 @@ impl<'a> PrivateWitnessFoldVerifierV2<'a> {
         }
         self.check_terminal(&state, &rows)?;
         let (mut tr, coins, rest) = state.into_pcs_parts();
-        tr.absorb_bytes(domains.plan, &[geometry.tree_depth, geometry.cap_depth])?;
-        tr.absorb_pcs_level_root(0, domains.barrier, &claimed)?;
-        let q =
-            tr.squeeze_query_indices(0, domains.queries, 1usize << geometry.tree_depth, m.draws)?;
+        let q = domains.draws(&mut tr, geometry, &claimed, m.draws)?;
         Ok(PreparedFold {
             geometry,
             witness_root,
@@ -267,6 +244,41 @@ impl<'a> PrivateWitnessFoldVerifierV2<'a> {
             row_root: claimed,
             rest,
         })
+    }
+
+    fn witness_geometry<F: ExtensionField>(
+        &self,
+        row_count: usize,
+    ) -> Result<Q44SegmentGeometry, VerifyError> {
+        let active = self.groups * self.times + row_count * F::DEGREE;
+        if active > self.model.limits.max_active_rows as usize {
+            return Err(VerifyError::InvalidPolicy {
+                reason: "all-rows digit witness exceeds active-row limit",
+            });
+        }
+        Ok(Q44SegmentGeometry {
+            source_id: self.witness_id,
+            active_rows: active as u32,
+            ..self.model.geometry
+        })
+    }
+
+    fn row_layout(
+        &self,
+        tag: usize,
+        rk_len: usize,
+        token: Option<&TokenFoldPlan>,
+    ) -> (crate::mask_prefix::MaskPrefixLayout, usize) {
+        if let Some(t) = token.filter(|_| tag >= self.groups + 2) {
+            (t.source.layout, self.times)
+        } else {
+            let message = match tag {
+                x if x < self.groups => self.input_width,
+                x if x == self.groups => self.model.layout.message_len(),
+                _ => 3 * rk_len + 2 + self.groups,
+            };
+            (self.model.layout, message)
+        }
     }
 
     fn check_terminal<F: ExtensionField>(
@@ -357,6 +369,19 @@ struct FoldDomains {
     plan: &'static [u8],
     barrier: &'static [u8],
     queries: &'static [u8],
+}
+impl FoldDomains {
+    fn draws(
+        &self,
+        tr: &mut oboro_core::Transcript512,
+        geometry: Q44SegmentGeometry,
+        root: &[u8; 64],
+        count: usize,
+    ) -> Result<Vec<usize>, VerifyError> {
+        tr.absorb_bytes(self.plan, &[geometry.tree_depth, geometry.cap_depth])?;
+        tr.absorb_pcs_level_root(0, self.barrier, root)?;
+        Ok(tr.squeeze_query_indices(0, self.queries, 1usize << geometry.tree_depth, count)?)
+    }
 }
 const WITNESS_DOMAINS: FoldDomains = FoldDomains {
     rows: b"OBRO-V2-DIRECT-ALL-ROWS-FOLD-1",

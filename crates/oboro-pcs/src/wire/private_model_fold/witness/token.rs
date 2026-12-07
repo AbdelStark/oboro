@@ -146,6 +146,48 @@ impl<'a> PrivateTokenFoldVerifierV2<'a> {
         })
     }
 
+    pub fn authenticated_input(&self) -> &'a PrivateInferenceInputV2 {
+        self.expected
+    }
+
+    /// Local custody uses this same registered layout to commit one complete
+    /// original witness and its four detached blocks before Section 3.
+    pub fn witness_layout<F: ExtensionField>(
+        &self,
+    ) -> Result<(Q44SegmentGeometry, usize, PrivateTokenQ44SourceV2), VerifyError> {
+        let model = &self.witness.model;
+        let (_, tr) = crate::wire::begin_private_inference_v2(self.expected, &model.limits)?;
+        tr.require_field::<F>()?;
+        let geometry = self
+            .witness
+            .witness_geometry::<F>(self.witness.groups + 6)?;
+        Ok((geometry, model.layout.width(), self.token.source))
+    }
+
+    /// Replay one exact Sections 0–3 prefix tied to the original witness.
+    /// Moving this state carries its linear transcript through the row barrier.
+    pub fn begin_local_projection<'v, 'p, F: ExtensionField>(
+        &'v self,
+        lookups: &PrivateLookupPlanV2,
+        prefix: &'p [u8],
+        witness_root: &[u8; 64],
+    ) -> Result<PrivateTokenPscProjectionV2<'v, 'a, 'p, F>, VerifyError> {
+        let state = self.witness.model.digit.replay::<F>(lookups, prefix)?;
+        self.token
+            .check_roots(state.witness_root, self.witness.model.root)?;
+        if state.remaining_bytes() != 0 || state.witness_root != *witness_root {
+            return Err(VerifyError::InvalidPolicy {
+                reason:
+                    "local detached projection requires the original roots and exact IOP prefix",
+            });
+        }
+        Ok(PrivateTokenPscProjectionV2 {
+            registered: self,
+            state,
+            prefix_len: prefix.len(),
+        })
+    }
+
     /// Replays an exact header plus Sections 0 through 4, while every original
     /// opening is still absent. The normalized-length transcript gives the
     /// same coordinates when Section 5 is appended with the corrected length.
@@ -180,6 +222,90 @@ impl<'a> PrivateTokenFoldVerifierV2<'a> {
             .ok_or(VerifyError::InvalidPolicy {
                 reason: "missing detached token fold",
             })
+    }
+}
+
+/// Local linear continuation of a fully replayed singleton through the
+/// level-zero coefficient barrier. Only its already derived PSC coin is public.
+#[must_use]
+pub struct PrivateTokenPscProjectionV2<'v, 'a, 'p, F> {
+    registered: &'v PrivateTokenFoldVerifierV2<'a>,
+    state: crate::wire::PrivateDigitReductionV2<'p, F>,
+    prefix_len: usize,
+}
+impl<'a, F: ExtensionField> PrivateTokenPscProjectionV2<'_, 'a, '_, F> {
+    pub fn psc_y(&self) -> F {
+        self.state.challenges().psc_y
+    }
+
+    /// Compute the same common query directly from the canonical coefficient
+    /// table in local custody. No Section 4 or column serialization is returned.
+    pub fn derive_draw(
+        self,
+        base: &[Vec<F>],
+        tokens: &[Vec<F>; 4],
+    ) -> Result<PrivateTokenFoldDrawV2<'a>, VerifyError> {
+        use oboro_core::Redacted;
+        let registered = self.registered;
+        let state = self.state;
+        let witness_root = state.witness_root;
+        let (geometry, _, _) = registered.witness_layout::<F>()?;
+        if base.len() != registered.witness.groups + 2 {
+            return Err(VerifyError::MalformedPayload {
+                reason: "wrong number of original masked singleton rows",
+            });
+        }
+        let mut h = Sha512::new();
+        h.update(super::TOKEN_DOMAINS.rows);
+        h.update(&((base.len() + 4) as u32).to_le_bytes());
+        // 8-byte section envelope, count + level/depth + 64-byte root + row count.
+        let mut framed_bytes = self.prefix_len.checked_add(8 + 4 + 2 + 64 + 4);
+        let mut scalar = Redacted::new(Vec::with_capacity(F::WIRE_BYTES));
+        for (i, row) in base.iter().chain(tokens).enumerate() {
+            let (layout, msg) = registered.witness.row_layout(
+                i,
+                state.challenges().input.len(),
+                Some(&registered.token),
+            );
+            if row.len() != layout.width()
+                || row[layout.mask_len() + msg..].iter().any(|&v| v != F::ZERO)
+            {
+                return Err(VerifyError::MalformedPayload {
+                    reason: "local detached row has wrong width or padding",
+                });
+            }
+            framed_bytes = framed_bytes.and_then(|n| n.checked_add(9 + row.len() * F::WIRE_BYTES));
+            if !framed_bytes.is_some_and(|n| n <= registered.witness.model.limits.max_obp_bytes) {
+                return Err(VerifyError::InvalidPolicy {
+                    reason: "local detached coefficient frame exceeds proof limit",
+                });
+            }
+            h.update(&(i as u32).to_le_bytes());
+            h.update(&[row.len().ilog2() as u8]);
+            h.update(&(row.len() as u32).to_le_bytes());
+            for &v in row {
+                let buf = scalar.expose_secret_mut();
+                buf.clear();
+                v.write_le_bytes(buf);
+                h.update(buf);
+            }
+        }
+        registered.witness.check_terminal(&state, base)?;
+        let (mut transcript, _, _) = state.into_pcs_parts();
+        let row_root = h.finalize();
+        let draws = super::TOKEN_DOMAINS.draws(
+            &mut transcript,
+            geometry,
+            &row_root,
+            registered.token.source.draws,
+        )?;
+        Ok(PrivateTokenFoldDrawV2 {
+            expected: registered.expected,
+            source: registered.token.source,
+            witness_root,
+            row_root,
+            draws,
+        })
     }
 }
 
@@ -223,6 +349,18 @@ pub(super) struct TokenOpening<'a, F> {
     pub(super) psc_y: F,
 }
 impl TokenFoldPlan {
+    pub(super) fn check_roots(
+        &self,
+        witness: [u8; 64],
+        model: [u8; 64],
+    ) -> Result<(), VerifyError> {
+        if self.root == witness || self.root == model || witness == model {
+            return Err(VerifyError::InvalidPolicy {
+                reason: "token fold requires distinct original model, witness and client roots",
+            });
+        }
+        Ok(())
+    }
     pub(super) fn check_columns<F: ExtensionField>(
         &self,
         c: &mut WireCursor<'_>,

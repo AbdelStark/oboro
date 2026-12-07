@@ -73,12 +73,44 @@ impl PzkIoWitness {
         opening: &PrivateTokenOpening,
     ) -> Result<[u8; 64], ProverError> {
         let layout = &plan.layout;
+        let n = 1 << layout.log_domain();
+        if opening.salts.expose_secret().len() != n {
+            return Err(invalid("private token salts disagree with source geometry"));
+        }
+        let rows = self.physical_token_rows(plan, prompt_len, checks, opening)?;
+        let fft = CircleFftPlan::new(layout.log_domain())?;
+        let mut code = Redacted::new(std::array::from_fn(|_| vec![M31::ZERO; n]));
+        let codewords: &mut [Vec<M31>; 4] = code.expose_secret_mut();
+        for (row, out) in rows.expose_secret().iter().zip(codewords.iter_mut()) {
+            fft.forward_eval_m31(row, out)?;
+        }
+        // A completed right subtree consumes the left subtree of the same height.
+        let mut peaks = Vec::with_capacity(layout.log_domain() as usize + 1);
+        for (i, salt) in opening.salts.expose_secret().iter().enumerate() {
+            let column: Redacted<[M31; 4]> =
+                Redacted::new(std::array::from_fn(|row| codewords[row][i]));
+            let mut node =
+                hash_salted_leaf(plan.source_id, 4, i as u64, salt, column.expose_secret());
+            for _ in 0..i.trailing_ones() {
+                node = hash_internal_node(&peaks.pop().expect("complete left subtree"), &node);
+            }
+            peaks.push(node);
+        }
+        Ok(peaks[0])
+    }
+
+    pub(super) fn physical_token_rows(
+        &self,
+        plan: &PrivateTokenPlan,
+        prompt_len: usize,
+        checks: PrivateOutputChecks<'_>,
+        opening: &PrivateTokenOpening,
+    ) -> Result<Redacted<[Vec<M31>; 4]>, ProverError> {
+        let layout = &plan.layout;
         let words = self.escrow_active_tokens();
         let k = self.descriptor().padded_t_act as usize;
-        let n = 1 << layout.log_domain();
         if self.request_index() != plan.request_index
             || k != layout.message_len()
-            || opening.salts.expose_secret().len() != n
             || opening
                 .masks
                 .expose_secret()
@@ -130,30 +162,13 @@ impl PzkIoWitness {
         for (cell, &word) in tokens[start..end].iter_mut().zip(words) {
             *cell = M31::new(word);
         }
-        let fft = CircleFftPlan::new(layout.log_domain())?;
-        let mut code = Redacted::new(std::array::from_fn(|_| vec![M31::ZERO; n]));
-        let codewords: &mut [Vec<M31>; 4] = code.expose_secret_mut();
-        for ((row, masks), out) in rows
+        for (row, masks) in rows
             .expose_secret_mut()
             .iter_mut()
             .zip(opening.masks.expose_secret())
-            .zip(codewords.iter_mut())
         {
             row[..start].copy_from_slice(masks);
-            fft.forward_eval_m31(row, out)?;
         }
-        // A completed right subtree consumes the left subtree of the same height.
-        let mut peaks = Vec::with_capacity(layout.log_domain() as usize + 1);
-        for (i, salt) in opening.salts.expose_secret().iter().enumerate() {
-            let column: Redacted<[M31; 4]> =
-                Redacted::new(std::array::from_fn(|row| codewords[row][i]));
-            let mut node =
-                hash_salted_leaf(plan.source_id, 4, i as u64, salt, column.expose_secret());
-            for _ in 0..i.trailing_ones() {
-                node = hash_internal_node(&peaks.pop().expect("complete left subtree"), &node);
-            }
-            peaks.push(node);
-        }
-        Ok(peaks[0])
+        Ok(rows)
     }
 }
