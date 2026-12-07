@@ -48,10 +48,15 @@ pub struct PrivateDigitReductionV2<'a, F> {
     coins: PrivateDigitChallengesV2<F>,
     groups: usize,
     coupled_target: F,
+    pub(super) witness_root: [u8; 64],
     following: WireCursor<'a>,
 }
 
 impl<'a, F: ExtensionField> PrivateDigitReductionV2<'a, F> {
+    pub(super) fn read_fold_section(&mut self) -> Result<WireCursor<'a>, VerifyError> {
+        Ok(self.following.read_section(4)?.1)
+    }
+
     pub(super) fn into_pcs_parts(
         self,
     ) -> (Transcript512, PrivateDigitChallengesV2<F>, WireCursor<'a>) {
@@ -200,13 +205,14 @@ impl<'a> PrivateSingleDigitVerifierV2<'a> {
         lookups: &PrivateLookupPlanV2,
         proof: &'p [u8],
     ) -> Result<PrivateDigitReductionV2<'p, F>, VerifyError> {
-        let (mut tr, mut c, following) = replay_private_witness_mask_prefix_v2::<F>(
+        let masks = replay_private_witness_mask_prefix_v2::<F>(
             self.expected,
             lookups,
             proof,
             &self.limits,
-        )?
-        .into_iop_parts();
+        )?;
+        let witness_root = masks.single_witness_root()?;
+        let (mut tr, mut c, following) = masks.into_iop_parts();
         let mut geometry = Vec::with_capacity(12);
         geometry.extend_from_slice(&self.gate.source_id.to_le_bytes());
         geometry.extend_from_slice(&self.gate.block_id.to_le_bytes());
@@ -283,6 +289,7 @@ impl<'a> PrivateSingleDigitVerifierV2<'a> {
         c.ensure_empty(Some(3))?;
         Ok(PrivateDigitReductionV2 {
             transcript: tr,
+            witness_root,
             coins: PrivateDigitChallengesV2 {
                 time,
                 output,

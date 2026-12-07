@@ -210,6 +210,23 @@ A verifier-only auxiliary relation, `PrivateModelFoldVerifierV2`, checks the sam
 
 After singleton Section 3 replay, absorb `[registered_domain_depth, compiled_cap_depth]` under `v2/model-fold-plan`. Arm level zero with the checked row digest under `v2/model-fold-u1`, then squeeze the original OBRM's `q_open` raw indices with replacement under `v2/model-fold-columns`. Section 5 contains exactly one Q44 segment. Authenticate it at these indices against the selected original OBRM source root. The physical data rows carry the high bits of the output index. At every distinct sampled point `q`, require `CircleFFT(u1)[q] = sum_j eq(r_j_high,j)*column[j] + r_y * pack(column[epoch_mask_block])`. The online epoch `e` selects limb rows beginning at `rows_data + (e+1)*D` where `D` is the extension degree. Row block zero belongs to registration. This auxiliary record has no token, digit-witness or Stele-U openings. It returns counts of raw draws and authenticated distinct equalities. These checks do not imply whole-codeword equality, a proximity bound, confidentiality or inference acceptance. See the [joint opening assumptions](../spec/02-field-pcs-and-zk-core.md#one-supplied-model-fold-at-level-zero).
 
+`PrivateWitnessFoldVerifierV2` checks the singleton terminal against **both original trees** in a second auxiliary layout. Its OBRM IR digest is `SHA512("OBRO-V2-SINGLE-DIGIT-ALL-ROWS-MASK-PREFIX-IR-1" || compiled_base_ir || witness_source_id:u32le)`. The witness ID must be outside the registered model source IDs. The compiled gate, authorized time bucket, arithmetic field and original model obtain their geometry as above. The Phase 1 witness root retained by the same replay is the sole witness trust anchor for Section 5.
+
+Section 4 contains one level-zero root and exactly `G+2` equal-width mask-prefix coefficient rows. Tags `0..G-1` identify the masked digit folds, tag `G` the masked model fold, and tag `G+1` the coupled Stele/OOD row. Require this order, the registered width and canonical field words. The SHA-512 row root covers `"OBRO-V2-DIRECT-ALL-ROWS-FOLD-1"` followed by the canonical counted row table, including every tag, width and length. Each row skips exactly the registered odd mask prefix for logical evaluation and has zero padding beyond its own message. A digit message covers the input width. Model message columns cover the packed tuple `(j_low,k)`. The Stele/OOD message contains three monomial coefficients per input-bit round, two coefficients multiplying `Y,Y²`, and the `G` digit-claim mask coefficients.
+
+Evaluate the masked digits at the verifier's input point. Evaluate the masked model row with input bits first (fastest varying), then the remaining low output bits. Check the homogeneous Stele constraints on the packed input-round coefficients. For `m = log_k`, write each triple as `w_l(X)`. Evaluate `Psi(U+gamma*R) = sum_l w_l(r_l) prod_{j>l}r_j + (sum_g beta^g mask_g) prod_j r_j + r_y (u_y1 + r_y u_y2)`. Check the OOD-corrected terminal equation above from these supplied rows before the first PCS draw. Absorb `[registered_domain_depth, compiled_cap_depth]` under `v2/all-rows-fold-plan`, arm level zero with the checked complete row hash under `v2/all-rows-fold-u1`, then squeeze the registered raw query count under `v2/all-rows-fold-columns`.
+
+Section 5 contains the original registered model segment followed by the original Phase 1 witness segment on the same domain and coordinates. Authenticate the full all-rows leaf at each distinct coordinate. Witness rows have the following fixed order.
+
+| Witness rows | Count | Checked sampled contribution |
+| --- | ---: | --- |
+| Digit data in group-major, public time-slot order | `G*T` | `sum_t eq(r_t,t) data[g,t,q]` |
+| One PSC mask per digit, in canonical extension limb order | `G*D` | Add `r_y * C_g[q]` to the corresponding digit fold |
+| Stele/claim/PSC mask polynomial | `D` | `U[q]` |
+| OOD mask polynomial | `D` | Add `gamma * R[q]` to the Stele row |
+
+For each group, compare its sampled sum to Circle evaluation of the corresponding supplied digit row. Compare `U[q] + gamma*R[q]` to the last row, and check the original model fold from its epoch block as above. This establishes the checked terminal field equation and its sampled links to the two original roots. Token input/output, downstream claim provenance, digit ranges, lookup semantics, registration proximity, the multi-session ledger and whole-transcript privacy still require separate verification.
+
 #### Section `5` (`SectionId = 0x05`): `Q44` Deduplicated Salted Merkle Openings
 
 Each opened tree segment (witness, `mu_stack`, model `JoinedTailPlan`, recursive levels) is encoded as a `Q44OpeningSegmentWire`:

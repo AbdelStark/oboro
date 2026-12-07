@@ -101,6 +101,14 @@ fn fixture_with_model<F: ExtensionField>(
     groups: u8,
     configure: impl FnOnce(&mut ObmCertificate),
 ) -> Fixture<F> {
+    fixture_with_witness(groups, None, configure)
+}
+
+fn fixture_with_witness<F: ExtensionField>(
+    groups: u8,
+    witness: Option<([u8; 64], i64)>,
+    configure: impl FnOnce(&mut ObmCertificate),
+) -> Fixture<F> {
     let (mut expected, base) = manifest_inputs();
     let mut model = ObmCertificate::from_obm_bytes(base, ObmDecodeMode::VerifierOnly).unwrap();
     model.profile = if F::DEGREE == 12 {
@@ -147,7 +155,7 @@ fn fixture_with_model<F: ExtensionField>(
         &limits,
     )
     .unwrap();
-    let wroot = [31; 64];
+    let wroot = witness.map_or([31; 64], |(root, _)| root);
     let (sections, mut tr) = begin_private_lookup_roots_v2(
         &expected,
         &lookup,
@@ -205,7 +213,14 @@ fn fixture_with_model<F: ExtensionField>(
     let folded_mask = sum(powers.iter().enumerate().map(|(g, &p)| p * digit_mask(g)));
     // A genuine homogeneous Stele contribution. Its Boolean sum vanishes:
     // (2 X_0-1) X_1 X_2 sums to zero over the cube.
-    let u = |r: &[F]| (F::from_i64(3) * (r[0] + r[0] - F::ONE) + folded_mask * r[0]) * r[1] * r[2];
+    let u = |r: &[F]| {
+        let stele = if witness.is_some() {
+            F::from_i64(3) * (r[2] + r[2] - F::ONE)
+        } else {
+            F::from_i64(3) * (r[0] + r[0] - F::ONE) * r[1] * r[2]
+        };
+        stele + folded_mask * r[0] * r[1] * r[2]
+    };
     let cube = |r: &[F]| {
         sum(powers
             .iter()
@@ -257,7 +272,10 @@ fn fixture_with_model<F: ExtensionField>(
     let y = tr
         .squeeze_nonzero_ext::<F>(ChallengePhase::Mask, b"psc_r_y")
         .unwrap();
-    let delta = F::from_i64(19);
+    let delta = match witness {
+        Some((_, bias)) => F::from_i64(19) * y + F::from_i64(bias),
+        None => F::from_i64(19),
+    };
     iop.extend(enc(delta));
     tr.absorb_bytes(b"delta_ood", &enc(delta)).unwrap();
     let gamma = tr
