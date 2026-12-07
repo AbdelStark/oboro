@@ -93,6 +93,11 @@ def main():
         assert original == [reduce_slot(dst,v,s["slot"],s,True,args.require_launches) for s in sessions]
         if v == "v4":
             assert reduce_prefix_pilot(dst,sessions[0]) == reduce_prefix_pilot(src,sessions[0])
+            pilot = dst / "independent-hosted-cpu/v4/kernel-nbd-transport/pilot.json"
+            changed = json.loads(pilot.read_bytes())
+            changed["trials"][0]["samples"][0]["duration_ns"] = 1
+            pilot.write_bytes(wire(changed))
+            reject(lambda: reduce_prefix_pilot(dst,sessions[0]))
     print(f"{v}: {len(members)} typed members; extracted reducer output equals source; forged inputs rejected")
 
 

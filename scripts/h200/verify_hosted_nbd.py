@@ -8,6 +8,9 @@ from pathlib import Path
 
 from observe_hosted_nbd import MEMBERS, REQUIRED, expect, gate, manifest_rows, sha
 
+# SHA-256 of the canonical prefix_read_observations object published at 7dbbecc.
+PILOT_SHA256 = "6c994dc98ec743bb844bc37ab8a8d922df0729922c5f6e9b77975e1c394e1e04"
+
 
 def read(path):
     return json.loads(path.read_bytes())
@@ -184,6 +187,7 @@ def reduce_prefix_pilot(records, session):
     folder = records / "independent-hosted-cpu/v4/kernel-nbd-transport"
     source = records / "hosted-v4-metrics/slot-1/results/v1.0/oboro" / session["run_id"] / "manifest.json"
     physical = (folder / "pilot.json").read_bytes()
+    expect(sha(physical) == PILOT_SHA256, "published four-prefix pilot differs")
     p = json.loads(physical)
     raw = source.read_bytes()
     parts = manifest_rows(json.loads(raw))

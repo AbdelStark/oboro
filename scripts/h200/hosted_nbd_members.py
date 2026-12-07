@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import Path
 
 from observe_hosted_nbd import PROOFS, REQUIRED, manifest_rows
-from verify_hosted_nbd import reduce_slot
+from verify_hosted_nbd import PILOT_SHA256, reduce_slot
 
 # These five single-run inputs were reviewed before inclusion. The V4 pilot is also the exact
 # prefix_read_observations object in the public 7dbbecc measurement.
@@ -16,7 +16,7 @@ PINNED = {
     ("v4", "hot-bindings-live.json"): "268de09966fc56e4cccb5acdcfffbfc82fc90dc1392b23ae9a2e24fa3e0373ef",
     ("v2", "observer-startup-sample.json"): "be4fe0369fd0eced4fe1b3aff73c450f60b01b1411f90970319f6a7d0697f55b",
     ("v4", "observer-startup-sample.json"): "87aaf041a7345ff329ba5f5b091f199cc39b481b3dbb67b03c1e36b3faeeff18",
-    ("v4", "pilot.json"): "6c994dc98ec743bb844bc37ab8a8d922df0729922c5f6e9b77975e1c394e1e04",
+    ("v4", "pilot.json"): PILOT_SHA256,
 }
 HEX = re.compile("[0-9a-f]{64}")
 BOOT = re.compile("[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
