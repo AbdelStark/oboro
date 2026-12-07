@@ -4,6 +4,8 @@ import hashlib
 import importlib.util
 import json
 import os
+import subprocess
+import sys
 from pathlib import Path
 import tempfile
 import unittest
@@ -190,16 +192,45 @@ class Adapter(unittest.TestCase):
             self.root / "build-info.json",
             dict(upstream_commit="abc0" * 10, image_inputs=[]),
         )
-        self.assertEqual(self.execute("info")["system"], "oboro")
         numeric = self.root / "numeric-env/bin/python"
         numeric.parent.mkdir(parents=True)
         for file in [numeric, self.root / "receiver", self.root / "issuer"]:
             file.write_text("#!/bin/sh\nexit 0\n")
             file.chmod(0o755)
-        self.assertTrue(self.execute("setup")["ready"])
+        env = dict(os.environ, IPROOFS_IO=str(self.io), IPROOFS_MODELS=str(self.models),
+                   OBORO_HOME=str(self.root))
+        previous = self.root / "previous-response"
+        for sub in ("info", "setup"):
+            j = job(sub)
+            (self.io / "job.json").write_text(json.dumps(j))
+            subprocess.run([sys.executable, SRC / "inferenceproofs-adapter.py", sub,
+                            "/io/job.json", "/io/out.json"], env=env, check=True)
+            result = json.loads((self.io / "out.json").read_bytes())
+            self.records.append((j, result))
+            self.assertEqual(result["subcommand"], sub)
+            if sub == "info":
+                self.assertEqual(result["system"], "oboro")
+                os.link(self.io / "out.json", previous)
+            else:
+                self.assertTrue(result["ready"])
+        self.assertEqual(json.loads(previous.read_bytes())["subcommand"], "info")
         command = json.loads((self.io / "commands.jsonl").read_bytes())
         self.assertEqual(command["exit_code"], 0)
-        self.assertEqual(command["argv"][0], str(numeric))
+        self.assertEqual(Path(command["argv"][0]), numeric.resolve())
+
+    def test_response_replaces_symlink_and_preserves_last_success_on_write_error(self):
+        target = self.root / "outside"
+        target.write_bytes(b"outside")
+        response = self.io / "out.json"
+        response.symlink_to(target)
+        api.publish_response(self.io, {"ready": True})
+        self.assertFalse(response.is_symlink())
+        self.assertEqual(target.read_bytes(), b"outside")
+        original = response.read_bytes()
+        with self.assertRaises(ValueError):
+            api.publish_response(self.io, {"ready": float("nan")})
+        self.assertEqual(response.read_bytes(), original)
+        self.assertEqual(list(self.io.iterdir()), [response])
 
     def test_five_fresh_releases_match_prompts_and_committed_files(self):
         committed = self.commit()
