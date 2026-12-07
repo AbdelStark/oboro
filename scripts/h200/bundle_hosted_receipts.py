@@ -27,6 +27,8 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+from hosted_native_record import read_member as read_native_command
+
 
 MAX_RECORD = 4 << 20
 MAX_TRACE = 256 << 20  # The collection limit for each uncompressed strace.
@@ -101,6 +103,9 @@ def captured_control_paths(root, version):
                     yield path
     for role, maximum in (('C1', 60), ('C2', 20), ('C3', 20)):
         for number in range(1, maximum + 1):
+            command = prefix.parent / 'native-control-commands' / role / f'call-{number}' / 'command.json'
+            if (root / command).exists():
+                yield command
             for name in ('job.json', 'out.json'):
                 path = prefix / role / f'call-{number}' / name
                 if (root / path).exists():
@@ -207,6 +212,8 @@ def check_public(rel, data, control_session=None):
             data = file.read(MAX_TRACE + 1)
         require(len(data) <= MAX_TRACE, f'oversized syscall trace {rel}')
     require(not CREDENTIAL.search(data), f'credential marker detected in {rel}')
+    if 'native-control-commands' in rel.parts:
+        read_native_command(rel, data, control_session['manifest_sha256'])
     if 'control-calls' in rel.parts:
         check_control_projection(rel, data, control_session)
     if 'cli-timing' in rel.parts:

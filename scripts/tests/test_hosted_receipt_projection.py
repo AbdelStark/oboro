@@ -1,20 +1,26 @@
 """Exercise the two fixed serialization formats admitted to hosted public receipt bundles."""
 
 import copy
+import hashlib
 import importlib.util
 import json
 import tempfile
+import sys
 import unittest
 from pathlib import Path
 
 MODULE = Path(__file__).resolve().parents[1] / "h200/bundle_hosted_receipts.py"
+sys.path.insert(0, str(MODULE.parent))
 spec = importlib.util.spec_from_file_location("hosted_bundle", MODULE)
 bundle = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bundle)
+
+import control_native_commands as native
 SLOT = {"slot": 2, "run_id": "example-run", "manifest_sha256": "sha256:" + "b" * 64}
 PREFIX = Path("independent-hosted-cpu/v4")
 JOB = PREFIX / "control-calls/C3/call-1/job.json"
 OUT = JOB.with_name("out.json")
+COMMAND = PREFIX / "native-control-commands/C3/call-1/command.json"
 LAUNCH = PREFIX / "cli-timing/slot-2/reply-0.launch.json"
 FINISH = LAUNCH.with_name("reply-0.completed.json")
 
@@ -119,11 +125,50 @@ class PublicProjection(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bundle.check_public(LAUNCH, forged)
 
+    def test_native_command_reconstruction_and_binding(self):
+        registry = b"OBLR\x01\0\0\0" + bytes(569653 - 8)
+        registry_pin = hashlib.sha512(registry).hexdigest()
+        job = example_job()
+        job["job"]["commitment_id"] = registry_pin
+        job_raw = wire(job["job"], indent=2)
+        job.update(source_sha256=bundle.sha(job_raw), source_bytes=len(job_raw), registry_sha256=bundle.sha(registry))
+        pins = {"run_id": SLOT["run_id"], "registries": {registry_pin: bundle.sha(registry)}}
+        tape_pin = native.request_pin(job["job"])
+        command = native.native_line(registry_pin, tape_pin, "abcdefgh", 123, 0)
+        data = native.project(command, job_raw, registry, pins)
+        common = {k: job[k] for k in ("observed_utc", "manifest_sha256", "role", "call")}
+        sampled = {**common, **data}
+        outcome = {**common, "verdict": "accept", "raw_exit_code": 0}
+        native.check_sample(sampled, job, outcome, "C3", 1, SLOT["manifest_sha256"])
+        original = wire(sampled, indent=2)
+        bundle.check_public(COMMAND, original, SLOT)
+        for raw in (command + command, command.replace(b'"reply-parts"', b'"reply"'),
+                    command.replace(b'../proof', b'../other'), command.replace(tape_pin.encode(), b'0' * 128),
+                    command.replace(b'123', b'-1')):
+            with self.subTest(raw=raw[-30:]), self.assertRaises(ValueError):
+                native.project(raw, job_raw, registry, pins)
+        for forged in (b'{"exit_code":"private",' + original[1:], wire({**sampled, "call": True}, indent=2),
+                       wire({**sampled, "scratch_suffix": "PRIVATE KEY"}, indent=2),
+                       wire({**sampled, "manifest_sha256": "sha256:" + "d" * 64}, indent=2),
+                       wire({**sampled, "started_mono_ns": 124}, indent=2)):
+            with self.subTest(forged=forged[:60]), self.assertRaises(ValueError):
+                bundle.check_public(COMMAND, forged, SLOT)
+        for altered in ({**outcome, "raw_exit_code": 1}, {**outcome, "verdict": "reject"}):
+            with self.assertRaises(ValueError):
+                native.check_sample(sampled, job, altered, "C3", 1, SLOT["manifest_sha256"])
+        changed = copy.deepcopy(job)
+        changed["job"]["request"][0] += 1
+        with self.assertRaises(ValueError):
+            native.check_sample(sampled, changed, outcome, "C3", 1, SLOT["manifest_sha256"])
+
     def test_only_exact_call_and_timer_paths_are_considered(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             for rel in (
                 JOB,
+                COMMAND,
+                PREFIX / "native-control-commands/C3/call-21/command.json",
+                PREFIX / "native-control-commands/C3/call-1/raw.json",
                 LAUNCH,
                 JOB.with_name("extra.json"),
                 LAUNCH.with_name("extra.json"),
@@ -131,7 +176,7 @@ class PublicProjection(unittest.TestCase):
             ):
                 (root / rel).parent.mkdir(exist_ok=True, parents=True)
                 (root / rel).write_bytes(b"{}")
-            self.assertEqual(set(bundle.captured_control_paths(root, "v4")), {JOB, LAUNCH})
+            self.assertEqual(set(bundle.captured_control_paths(root, "v4")), {JOB, COMMAND, LAUNCH})
             (root / OUT).symlink_to(root / JOB.with_name("extra.json"))
             with self.assertRaises(OSError):
                 bundle.regular_bytes(root, OUT, 128 << 10)

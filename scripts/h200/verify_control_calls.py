@@ -6,6 +6,10 @@ import json
 from datetime import datetime
 from pathlib import Path
 
+from control_native_commands import check_sample, request_pin
+from hosted_native_record import read_member
+from observe_control_calls import safe_bytes
+
 from iproofs import controls
 from iproofs.serialize import dumps
 
@@ -41,7 +45,8 @@ def eligible_trials(row):
     )
 
 
-def check_control_calls(folder, part, manifest, manifest_sha256, target_prompt, target_reply, altered):
+def check_control_calls(folder, part, manifest, manifest_sha256, target_prompt, target_reply, altered,
+                        commands=None, require_commands=False):
     """Return observation coverage for an authoritative, separately schema-checked control part.
 
     Missing observer samples remain missing. An observed contradiction fails the audit. The caller retains
@@ -72,6 +77,9 @@ def check_control_calls(folder, part, manifest, manifest_sha256, target_prompt, 
     census = {
         str(f.parent.name) for name in ("out.json", "job.json") for f in (folder / cid).glob("call-*/" + name)
     }
+    if commands is not None:
+        census.update(f.parent.name for f in (commands / cid).glob("call-*/command.json"))
+    previous_start = -1
     require(census <= {f"call-{i}" for i in range(1, 2 * len(row["trials"]) + 1)}, "unassigned observed call")
     for i, t in enumerate(row["trials"]):
         for candidate in (False, True):
@@ -104,6 +112,7 @@ def check_control_calls(folder, part, manifest, manifest_sha256, target_prompt, 
                 "job": None,
                 "out": None,
             }
+            observations = {}
             for kind in ("job", "out"):
                 file = path / (kind + ".json")
                 if not file.exists():
@@ -113,6 +122,7 @@ def check_control_calls(folder, part, manifest, manifest_sha256, target_prompt, 
                     "invalid capture file",
                 )
                 data = read(file)
+                observations[kind] = data
                 require(
                     (data["role"], data["call"], data["manifest_sha256"]) == (cid, number, manifest_sha256),
                     "observer identity",
@@ -183,6 +193,28 @@ def check_control_calls(folder, part, manifest, manifest_sha256, target_prompt, 
                         result["out"]["unredacted_prefix_matches_frozen_line"] = data[
                             "first_4096_characters_sha256"
                         ] == sha(t["raw_last_line"].encode())
+            if commands is not None or require_commands:
+                rel = Path(cid) / f"call-{number}" / "command.json"
+                fully_observed = set(observations) == {"job", "out"}
+                if commands is not None and (commands / rel).exists():
+                    sample = read_member(rel, safe_bytes(commands, rel, 2048), manifest_sha256)
+                    require(sample["request_sha512"] == request_pin({"request": prompt, "claimed_output": reply})
+                            and sample["registry_sha512"] == model["commitment_id"]
+                            and sample["registry_sha256"] == model["verifier_files"][0]["digest"],
+                            "native command differs from frozen input")
+                    require(sample["exit_code"] == wanted["raw_exit_code"]
+                            and sample["started_mono_ns"] >= previous_start,
+                            "native command exit or order differs from frozen trial")
+                    previous_start = sample["started_mono_ns"]
+                    if fully_observed:
+                        check_sample(sample, observations["job"], observations["out"], cid, number, manifest_sha256)
+                    result["native_command"] = {
+                        "source_sha256": sample["source_sha256"], "started_mono_ns": previous_start,
+                        "exit_code": sample["exit_code"], "bound_to_job_and_output": fully_observed,
+                    }
+                else:
+                    require(not (require_commands and fully_observed), f"{cid} call {number} missing native command")
+                    result["native_command"] = None
             calls.append(result)
     return {
         "control": cid,
@@ -215,6 +247,8 @@ def main():
         required=True,
         help="output of verify_hosted_receipts.py for this version",
     )
+    p.add_argument("--require-native-commands", action="store_true",
+                   help="require one matching native command for every observed job/output, including both sides of each complete pair")
     p.add_argument("--out", type=Path, required=True)
     args = p.parse_args()
     v = args.version
@@ -249,6 +283,12 @@ def main():
     altered = json.loads(altered_raw)
     seed = read(ev / "controls/controls-seed.json")
     require(seed["run_manifest_digest"] == sha(rm), "seed scope")
+    commands = ev / "native-control-commands"
+    if commands.is_dir() or args.require_native_commands:
+        for name, commit in (("original", m["commitment"]), ("changed", altered["commitment"])):
+            registry = safe_bytes(ev, Path(f"controls/registries/{name}.bin"), 569653)
+            require(len(registry) == 569653 and sha(registry) == commit["verifier_files"][0]["digest"]
+                    and hashlib.sha512(registry).hexdigest() == commit["commitment_id"], "native registry pin")
     rows = []
     for role in ROLES:
         partfile = ev / "guest" / ("2-" + role) / controls.part_name(seed["control_seed"], [role])
@@ -269,6 +309,8 @@ def main():
                 prompts[target["request_index"]],
                 target["claimed_output"],
                 altered,
+                commands if commands.is_dir() else None,
+                args.require_native_commands,
             )
         )
     args.out.write_text(
