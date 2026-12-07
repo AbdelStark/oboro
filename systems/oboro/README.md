@@ -6,26 +6,31 @@ This private candidate runs the frozen Llama 3.1 8B workload at 512 prompt and 5
 
 | Field | Rehearsal build |
 | --- | --- |
-| Source commit | `e461380a1538ba33a62f96bd578ff9483bf35965` |
-| Platform and local tag | `linux/amd64`, `oboro-adapter:ad5-h200-v1` |
-| OCI manifest | `sha256:eecd11eaf8bfb74b6a0dfefe754c03dacb138de1a514c32cc1b20d471657d93e` |
-| OCI config | `sha256:37f05dac7ac05c7d4ac3da981f24c9164a39f0993ecd497d4c0f941fc89fdeb2` |
-| CUDA issuer SHA-256 | `bce2c18f768284f22677df430d950f1f62d3b699d130227d81984c93e800179e` |
-| CPU verifier SHA-256 | `ed3ecf04ec2c59e13c2326559e79dafebadc54fa8271bc690d430c5122352a47` |
+| Source commit | `ab59e821849463eec7f33863855fd67b0ef0df96` |
+| Platform and local tag | `linux/amd64`, `oboro-adapter:ad5-h200-v2` |
+| OCI manifest | `sha256:a0905047b8ff8055a52298ae8ff8492074b141d6090f0b5a7b5b03bad6840089` |
+| OCI config | `sha256:f03bb7587f582a7395332d4dd1a684e119939fed1b0d0b701d41c7500337074b` |
+| CUDA issuer SHA-256 | `640779562435a0669566204e0ebf40b023836bc4f873e75422f59abda22b8e1c` |
+| CPU verifier SHA-256 | `19c08d95faada10f63f80a8b2af70619763973a8d30c1d5e2965c457e15cf3f9` |
 
-The private handoff contains `oboro-ad5-operator.tar` (SHA-256 `1eaa433ab992cd860fcbc2df382918b551731b4f6fafc2b8cdd9befd263b5667`), containing the runnable image and both compiler/runtime bases. Its companion `oboro-ad5-operator-context.tar.gz` (SHA-256 `c85238df19548bbcbf8357e925bf4d6517cffdff94038205eabb5a9e507aedb7`) contains the committed source export, pinned dependencies, input records and Dockerfile. Model files must be mounted by the harness. A native x86-64 CPU and Rust 1.89.0 built both executables in an isolated root containing the two pinned images' tools. The private builder received the resulting compiler stage as a BuildKit named context, compared the executable hashes, then tested the final image under emulation on an arm64 Linux VM. The CPU check exercises the actual tokenizer rejection path, registration metadata, unary lookup table and both rotary tables.
+The offline handoff reuses the compiler and runtime layers from `oboro-ad5-operator.tar` (SHA-256 `1eaa433ab992cd860fcbc2df382918b551731b4f6fafc2b8cdd9befd263b5667`). `oboro-atomic-operator-delta.tar.gz` (SHA-256 `9b0a7a5d95d4f0bbdab56fe49832a62e16447a5efecd53cfc9d061defeac1aa1`) supplies the new manifests and changed blobs. `oboro-atomic-operator-context.tar.gz` (SHA-256 `3ddab7d7436e87ffc0c76ba06b85081ed88501e5beb0e1a185576432286760f3`) supplies the complete build context for a native rebuild. The harness mounts the model files.
 
-Load and check the existing build inside an offline Linux Docker environment from the Oboro checkout:
+Rust 1.89.0 built the two Linux x86-64 executables in an isolated root containing the pinned compiler and CUDA userspace. BuildKit received those compiler outputs as a named context. The image passed the runtime checks and the consecutive `info` and `setup` regression. A separate physical H200 CLI run completed `info` and `setup` in the same directory using the pinned source and both native executables.
+
+Load and check the package from an offline Linux Docker environment with an empty `oboro-oci` directory.
 
 ```sh
-docker load -i oboro-ad5-operator.tar
+mkdir oboro-oci
+tar -xf oboro-ad5-operator.tar -C oboro-oci
+tar -xzf oboro-atomic-operator-delta.tar.gz -C oboro-oci
+tar -C oboro-oci -cf - oci-layout index.json manifest.json blobs | docker load
 docker run --rm -i --platform linux/amd64 --network=none --read-only \
   --user 10001:10001 --cap-drop=ALL --security-opt no-new-privileges \
   --tmpfs /tmp:rw,size=64m,mode=1777 --entrypoint /opt/conda/bin/python \
-  oboro-adapter:ad5-h200-v1 - < systems/oboro/check-runtime.py
+  oboro-adapter:ad5-h200-v2 - < systems/oboro/check-runtime.py
 ```
 
-For a native rebuild, unpack the companion context into a new directory and use both locally available base manifests. To regenerate that context from this Git checkout, use `python3 systems/oboro/materialize.py /tmp/oboro-context --package-dir /path/to/locked/packages` with Python 3.11+. Omit `--package-dir` to fetch the four packages by their locked URLs. Both forms authenticate the exported Git tree and package bytes against [inputs.lock](inputs.lock).
+For a native rebuild, unpack `oboro-atomic-operator-context.tar.gz` into a new directory and use both locally available base manifests. To regenerate that context from this Git checkout, use `python3 systems/oboro/materialize.py /tmp/oboro-context --package-dir /path/to/locked/packages` with Python 3.11+. Omit `--package-dir` to fetch the four packages by their locked URLs. Both forms authenticate the exported Git tree and package bytes against [inputs.lock](inputs.lock).
 
 ```sh
 mkdir /tmp/oboro-context
