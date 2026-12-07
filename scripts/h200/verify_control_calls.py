@@ -119,34 +119,36 @@ def check_control_calls(folder, part, manifest, manifest_sha256, target_prompt, 
                 )
                 require(datetime.fromisoformat(data["observed_utc"]).tzinfo is not None, "observer clock")
                 if kind == "job":
-                    job = data["job"]
-                    original = dumps(job)
-                    require(
-                        sha(original) == data["source_sha256"] and len(original) == data["source_bytes"],
-                        "source job bytes",
-                    )
-                    require(
-                        job["run_id"] == manifest["run_id"]
-                        and job["control"] is False
-                        and job["subcommand"] == "verify"
-                        and job["schema"] == "adapter-job/1"
-                        and job["contract"] == "adapter/1"
-                        and job["workload"]
-                        == {"id": manifest["workload"]["id"], "version": manifest["workload"]["version"]}
-                        and job["shape"]
-                        == {
+                    # Compare canonical bytes, including JSON types. Python's True == 1 would blur token types.
+                    expected_job = {
+                        "schema": "adapter-job/1",
+                        "contract": "adapter/1",
+                        "subcommand": "verify",
+                        "run_id": manifest["run_id"],
+                        "control": False,
+                        "workload": {
+                            "id": manifest["workload"]["id"],
+                            "version": manifest["workload"]["version"],
+                        },
+                        "shape": {
                             "prompt_tokens": 512,
                             "output_tokens": 512,
                             "batch_size": 1,
                             "batches_per_session": 5,
                             "context_window": 1024,
-                        }
-                        and job["verifier_files"] == ["/io/verifier/registry.bin"]
-                        and job["proof_dir"] == "/io/proof"
-                        and job["commitment_id"] == model["commitment_id"]
-                        and job["request"] == prompt
-                        and job["claimed_output"] == reply,
-                        f"{cid} call {number} original/control job identity",
+                        },
+                        "proof_dir": "/io/proof",
+                        "verifier_files": ["/io/verifier/registry.bin"],
+                        "commitment_id": model["commitment_id"],
+                        "request": prompt,
+                        "claimed_output": reply,
+                    }
+                    source = dumps(expected_job)
+                    require(
+                        dumps(data["job"]) == source
+                        and sha(source) == data["source_sha256"]
+                        and len(source) == data["source_bytes"],
+                        f"{cid} call {number} source job bytes",
                     )
                     (expected_file,) = model["verifier_files"]
                     require(
