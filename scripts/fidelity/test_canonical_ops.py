@@ -7,6 +7,25 @@ import numpy as np
 
 
 class CanonicalOpsTest(unittest.TestCase):
+    def test_rounding_at_every_bf16_midpoint_and_both_neighbors(self):
+        lower = np.arange(ops.FINITE + 1, dtype=np.uint16)
+        upper = lower + 1
+        # The overflow boundary uses the midpoint with the next power of two.
+        higher = ops.F64[upper].copy()
+        higher[-1] = 2.0**128
+        mid = (ops.F64[lower] + higher) * 0.5
+        for sign in (np.uint16(0), ops.SIGN):
+            for x, expected in (
+                (np.nextafter(mid, 0), lower),
+                (mid, lower + (lower & 1)),
+                (np.nextafter(mid, np.inf), upper),
+            ):
+                np.testing.assert_array_equal(
+                    ops._round_bits(-x if sign else x), expected | sign
+                )
+        extremes = np.array([0.0, -0.0, np.nextafter(0.0, 1.0), -np.finfo(float).max])
+        np.testing.assert_array_equal(ops._round_bits(extremes), [0, 0x8000, 0, 0xFF80])
+
     def test_exact_dot_sticky_cancellation_and_signed_zero(self):
         # 1+2^-8 lies exactly at a BF16 midpoint. A distant nonzero term
         # changes rounding, although the binary64 estimate drops it.

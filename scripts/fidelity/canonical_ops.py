@@ -29,14 +29,18 @@ def _words(x):
 
 def _round_bits(x):
     """Direct binary64 to BF16 RNE, returning infinity on a rounding overflow."""
-    a = np.abs(x)
-    _, exp = np.frexp(a)
-    shift = np.maximum(exp - 8, -133)
-    m = np.rint(np.ldexp(a, -shift)).astype(np.int32)
-    raw = np.where(m < 128, m, (shift + 134) * 128 + m - 128)
-    return (np.minimum(raw, 0x7F80) | (np.signbit(x).astype(np.int32) << 15)).astype(
-        np.uint16
+    x = np.asarray(x, dtype=np.float64)
+    with np.errstate(over="ignore", under="ignore"):
+        approx = x.astype(np.float32)
+    bits = approx.view(np.uint32)
+    base = (bits >> 16).astype(np.uint16)
+    tail = bits & 0xFFFF
+    # Every BF16 midpoint is exactly representable in binary32. Only a
+    # midpoint needs the original binary64 value to avoid double rounding.
+    above_midpoint = np.where(
+        x == approx, (base & 1) != 0, np.signbit(x) ^ (x > approx)
     )
+    return base + ((tail > 0x8000) | ((tail == 0x8000) & above_midpoint))
 
 
 def _finite_result(raw):
