@@ -1,0 +1,356 @@
+//! All openings and all masks here are synthetic public test inputs.
+use super::*;
+use oboro::core::wire::{IoCommitmentV1, PrivateRequestIo};
+use oboro::pcs::mask_prefix::MaskPrefixLayout;
+use oboro::verifier::{PrivateTokenFoldVerifierV2, PrivateTokenQ44SourceV2};
+
+const ID: u32 = 18;
+const DEPTH: u8 = 8;
+const TW: usize = 128;
+fn assignment() -> PrivateTokenQ44SourceV2 {
+    PrivateTokenQ44SourceV2 {
+        source_id: ID,
+        layout: MaskPrefixLayout::new(T, 7, DEPTH.into(), 0, 1, Q).unwrap(),
+        cap_depth: CAP,
+        draws: Q,
+    }
+}
+fn words() -> Vec<u32> {
+    (0..17).map(|k| 301 + 23 * k).collect()
+}
+fn descriptor() -> PrivateRequestIo {
+    IoCommitmentV1::commit(&[1; 32], 0, &[57; 64], &words()).unwrap()
+}
+
+struct TokenTables {
+    base: Tables,
+    token: Vec<Vec<M31>>,
+    cols: Vec<Vec<M31>>,
+    tree: SaltedMerkleTree512,
+}
+
+fn materials<F: ExtensionField>(g: usize) -> TokenTables {
+    let source = assignment();
+    let start = source.layout.mask_len();
+    let used = start + T;
+    let mut token = vec![vec![M31::ZERO; TW]; 4];
+    for (i, row) in token.iter_mut().enumerate() {
+        for (j, v) in row[..start].iter_mut().enumerate() {
+            *v = M31::new((29 + 8 * i + j * j) as u32);
+        }
+    }
+    token[0][start..start + 17].fill(M31::ONE);
+    token[1][start + 13..start + 17].fill(M31::ONE);
+    token[2][start + 13] = M31::ONE;
+    token[2][start + 15] = M31::ONE;
+    for (i, v) in words().into_iter().enumerate() {
+        token[3][start + i] = M31::new(v);
+    }
+    let cols = physical_columns(&token, DEPTH);
+    let tree = SaltedMerkleTree512::build(ID, &cols, vec![[32; 64]; cols.len()]).unwrap();
+    let mut base = tables::<F>(g);
+    for role in 0..4 {
+        for limb in 0..F::DEGREE {
+            let mut mask = vec![M31::ZERO; TW];
+            for (j, m) in mask[..used].iter_mut().enumerate() {
+                *m = M31::new((8 + 13 * role + 3 * limb + 5 * j + j * j + role * limb * j) as u32);
+            }
+            base.witness.push(mask);
+        }
+    }
+    base.witness_cols = physical_columns(&base.witness, DEPTH);
+    base.witness_tree =
+        SaltedMerkleTree512::build(WID, &base.witness_cols, vec![[78; 64]; 1 << DEPTH]).unwrap();
+    base.model_cols = physical_columns(&base.model, DEPTH);
+    base.model_tree = commit(&base.model_cols);
+    TokenTables {
+        base,
+        token,
+        cols,
+        tree,
+    }
+}
+fn instance<F: ExtensionField>(
+    g: usize,
+    m: &TokenTables,
+    source: PrivateTokenQ44SourceV2,
+    client: [u8; 64],
+) -> Fixture<F> {
+    fixture_with_sources(
+        g as u8,
+        Some((m.base.witness_tree.root(), 0)),
+        Some((client, descriptor())),
+        |model| {
+            model.blueprint.ir_static_digest =
+                PrivateTokenFoldVerifierV2::registered_ir(&BASE_IR, WID, source);
+            model.blueprint.epochs_p = EPOCHS as u32;
+            model.blueprint.blowup_bits = 2;
+            model.blueprint.r_rand = MASK as u32;
+            model.blueprint.q_cert = 1;
+            model.blueprint.q_open = Q as u32;
+            for s in &mut model.sources {
+                s.rows_mask = ((EPOCHS + 1) * F::DEGREE) as u32;
+            }
+            model.sources[0].root = m.base.model_tree.root();
+        },
+    )
+}
+fn all_rows<F: ExtensionField>(f: &Fixture<F>, t: &TokenTables, g: usize) -> Vec<Vec<F>> {
+    let mut rows = combined(f, &t.base, g);
+    let y = f.coins[f.coins.len() - 2];
+    let start = g * T + (g + 2) * F::DEGREE;
+    for role in 0..4 {
+        rows.push(
+            (0..TW)
+                .map(|c| {
+                    F::from_m31(t.token[role][c])
+                        + y * pack(
+                            (start + role * F::DEGREE..start + (role + 1) * F::DEGREE)
+                                .map(|i| t.base.witness[i][c]),
+                        )
+                })
+                .collect(),
+        );
+    }
+    rows
+}
+fn sections<F: ExtensionField>(
+    f: &mut Fixture<F>,
+    t: &TokenTables,
+    rows: &[Vec<F>],
+    override_q: Option<&[usize]>,
+) -> (Vec<u8>, Vec<u8>) {
+    let mut table = word(rows.len() as u32);
+    for (i, row) in rows.iter().enumerate() {
+        table.extend(word(i as u32));
+        table.push(row.len().ilog2() as u8);
+        table.extend(word(row.len() as u32));
+        table.extend(row.iter().flat_map(|&v| enc(v)));
+    }
+    let mut h = Sha512::new();
+    h.update(b"OBRO-V2-DIRECT-TOKEN-PSC-FOLD-1");
+    h.update(&table);
+    let root = h.finalize();
+    let four = [word(1), vec![0, DEPTH], root.to_vec(), table].concat();
+    f.transcript
+        .absorb_bytes(b"v2/token-psc-1/plan", &[DEPTH, CAP])
+        .unwrap();
+    f.transcript
+        .absorb_pcs_level_root(0, b"v2/token-psc-1/u1", &root)
+        .unwrap();
+    let q = f
+        .transcript
+        .squeeze_query_indices(0, b"v2/token-psc-1/columns", 1 << DEPTH, Q)
+        .unwrap();
+    let mut five = word(3);
+    for (id, tree, cols) in [
+        (1, &t.base.model_tree, &t.base.model_cols),
+        (WID, &t.base.witness_tree, &t.base.witness_cols),
+        (ID, &t.tree, &t.cols),
+    ] {
+        let q = if id == ID {
+            override_q.unwrap_or(&q)
+        } else {
+            &q
+        };
+        let geom = Q44SegmentGeometry {
+            source_id: id,
+            active_rows: cols[0].len() as u32,
+            tree_depth: DEPTH,
+            cap_depth: CAP,
+        };
+        five.extend(
+            tree.open_q44(CAP, q, cols)
+                .unwrap()
+                .encode_segment(geom, q, &WireLimits::default())
+                .unwrap(),
+        );
+    }
+    (four, five)
+}
+fn checked<'a, F: ExtensionField>(
+    f: &'a Fixture<F>,
+    source: PrivateTokenQ44SourceV2,
+) -> Result<PrivateTokenFoldVerifierV2<'a>, VerifyError> {
+    PrivateTokenFoldVerifierV2::from_verifier_manifest(
+        &f.expected,
+        &f.manifest,
+        BASE_IR,
+        f.gate,
+        WID,
+        source,
+        &WireLimits::default(),
+    )
+}
+fn test<F: ExtensionField>(g: usize) {
+    let t = materials::<F>(g);
+    let source = assignment();
+    let mut f = instance::<F>(g, &t, source, t.tree.root());
+    let rows = all_rows(&f, &t, g);
+    let (four, five) = sections(&mut f, &t, &rows, None);
+    let bytes = artifact(&f, &four, &five);
+    let check = checked(&f, source).unwrap();
+    let eq = (0..T).map(|i| eq(i, &f.coins[..6])).collect::<Vec<_>>();
+    let at_time = std::array::from_fn(|r| {
+        rows[g + 2 + r][source.layout.mask_len()..][..T]
+            .iter()
+            .zip(&eq)
+            .fold(F::ZERO, |s, (&x, &w)| s + x * w)
+    });
+    let state = check.verify_supplied_fold::<F>(&f.lookup, &bytes).unwrap();
+    assert_eq!(state.counts().raw_draws, Q);
+    assert_eq!(state.time_point(), &f.coins[..6]);
+    state
+        .check_successor_claims(&sha512(&bytes), &f.coins[..6], at_time)
+        .unwrap();
+    for role in 0..4 {
+        let mut bad = at_time;
+        bad[role] += F::ONE;
+        assert!(check
+            .verify_supplied_fold::<F>(&f.lookup, &bytes)
+            .unwrap()
+            .check_successor_claims(&sha512(&bytes), &f.coins[..6], bad)
+            .is_err());
+    }
+    assert!(check
+        .verify_supplied_fold::<F>(&f.lookup, &bytes)
+        .unwrap()
+        .check_successor_claims(&[0; 64], &f.coins[..6], at_time)
+        .is_err());
+    assert!(check
+        .verify_supplied_fold::<F>(&f.lookup, &bytes)
+        .unwrap()
+        .check_successor_claims(&sha512(&bytes), &f.coins[1..7], at_time)
+        .is_err());
+    // Correct root barrier and freshly authenticated paths for a wrong role,
+    // a digit-only PSC substitution, and each tampered coefficient row.
+    for role in 0..4 {
+        let mut wrong = rows.clone();
+        let start = g * T + (g + 2 + role) * F::DEGREE;
+        let digit_psc = g * T;
+        let y = f.coins[f.coins.len() - 2];
+        wrong[g + 2 + role][0] += y
+            * (pack::<F>((digit_psc..digit_psc + F::DEGREE).map(|i| t.base.witness[i][0]))
+                - pack::<F>((start..start + F::DEGREE).map(|i| t.base.witness[i][0])));
+        let mut forged = instance::<F>(g, &t, source, t.tree.root());
+        let (a, b) = sections(&mut forged, &t, &wrong, None);
+        assert!(matches!(
+            check.verify_supplied_fold::<F>(&f.lookup, &artifact(&f, &a, &b)),
+            Err(VerifyError::WitnessCodewordConsistencyFailed { .. })
+        ));
+    }
+    let mut wrong = rows.clone();
+    wrong.swap(g + 2, g + 5);
+    let mut forged = instance::<F>(g, &t, source, t.tree.root());
+    let (a, b) = sections(&mut forged, &t, &wrong, None);
+    assert!(check
+        .verify_supplied_fold::<F>(&f.lookup, &artifact(&f, &a, &b))
+        .is_err());
+    let mut forged = instance::<F>(g, &t, source, t.tree.root());
+    let (a, b) = sections(&mut forged, &t, &rows, Some(&[1, 2, 3]));
+    assert!(check
+        .verify_supplied_fold::<F>(&f.lookup, &artifact(&f, &a, &b))
+        .is_err());
+    let mut other = instance::<F>(g, &t, source, [43; 64]);
+    let other_rows = all_rows(&other, &t, g);
+    let (a, b) = sections(&mut other, &t, &other_rows, None);
+    assert!(matches!(
+        checked(&other, source)
+            .unwrap()
+            .verify_supplied_fold::<F>(&other.lookup, &artifact(&other, &a, &b)),
+        Err(VerifyError::Merkle(_))
+    ));
+    assert!(PrivateWitnessFoldVerifierV2::from_verifier_manifest(
+        &f.expected,
+        &f.manifest,
+        BASE_IR,
+        f.gate,
+        WID,
+        CAP,
+        &WireLimits::default()
+    )
+    .is_err());
+    let mut bad = five.clone();
+    bad[0] = 2;
+    assert!(check
+        .verify_supplied_fold::<F>(&f.lookup, &artifact(&f, &four, &bad))
+        .is_err());
+}
+#[test]
+fn nc_token_psc_fold_matches_original_escrow_source_unique_witness_blocks_and_masked_endpoints() {
+    test::<Ext12M31>(2);
+    test::<Ext12M31>(4);
+    test::<Ext16M31>(2);
+    test::<Ext16M31>(4);
+}
+#[test]
+fn nc_token_psc_rejects_unregistered_layout_aliased_sources_and_early_draws() {
+    type F = Ext12M31;
+    let t = materials::<F>(2);
+    let s = assignment();
+    let f = instance::<F>(2, &t, s, t.tree.root());
+    for bad in [
+        PrivateTokenQ44SourceV2 { source_id: 1, ..s },
+        PrivateTokenQ44SourceV2 {
+            source_id: WID,
+            ..s
+        },
+        PrivateTokenQ44SourceV2 { draws: 1, ..s },
+        PrivateTokenQ44SourceV2 { cap_depth: 12, ..s },
+        PrivateTokenQ44SourceV2 {
+            layout: MaskPrefixLayout::new(T, 7, 9, 0, 1, Q).unwrap(),
+            ..s
+        },
+        PrivateTokenQ44SourceV2 {
+            layout: MaskPrefixLayout::new(16, 7, 8, 0, 1, Q).unwrap(),
+            ..s
+        },
+        PrivateTokenQ44SourceV2 {
+            layout: MaskPrefixLayout::new(T, 7, 8, 0, 1, 1).unwrap(),
+            ..s
+        },
+    ] {
+        assert!(checked(&f, bad).is_err()); // Bind the original compiler IR.
+        let other = instance::<F>(2, &t, bad, t.tree.root());
+        assert!(checked(&other, bad).is_err()); // Even with a matching IR, enforce geometry.
+    }
+    let mut f = instance::<F>(2, &t, s, t.base.witness_tree.root());
+    let rows = all_rows(&f, &t, 2);
+    let (a, b) = sections(&mut f, &t, &rows, None);
+    assert!(matches!(
+        checked(&f, s)
+            .unwrap()
+            .verify_supplied_fold::<F>(&f.lookup, &artifact(&f, &a, &b)),
+        Err(VerifyError::InvalidPolicy { .. })
+    ));
+}
+#[cfg(feature = "proving")]
+#[test]
+fn detached_token_rows_match_the_client_source_implementation() {
+    use oboro::core::{Redacted, Vocabulary};
+    use oboro::prover::{PrivateOutputChecks, PrivateTokenOpening, PrivateTokenPlan, PzkIoWitness};
+    let t = materials::<Ext12M31>(2);
+    let s = assignment();
+    let w = PzkIoWitness::new([1; 32], 0, words()).unwrap();
+    let plan = PrivateTokenPlan {
+        request_index: 0,
+        source_id: ID,
+        vocabulary: Vocabulary::Llama3_8B,
+        checked_capacity: 16,
+        layout: s.layout,
+    };
+    let op = PrivateTokenOpening {
+        masks: Redacted::new(std::array::from_fn(|i| {
+            t.token[i][..s.layout.mask_len()].to_vec()
+        })),
+        salts: Redacted::new(vec![[32; 64]; 1 << DEPTH]),
+    };
+    assert_eq!(
+        w.token_source_root(&plan, 13, PrivateOutputChecks::Subset(&[0, 2]), &op)
+            .unwrap(),
+        t.tree.root()
+    );
+}
+
+#[path = "private_token_fold_translation.rs"]
+mod translation;

@@ -373,3 +373,6 @@ fn nc_private_witness_fold_ood_scalar_remains_a_joint_privacy_obligation() {
 
 #[path = "private_fold_translation.rs"]
 mod translation;
+
+#[path = "private_token_fold.rs"]
+mod token;
