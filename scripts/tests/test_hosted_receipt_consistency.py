@@ -101,6 +101,7 @@ openat(AT_FDCWD, "/unknown-pid", O_RDONLY) = 6
         with tempfile.TemporaryDirectory() as d:
             folder = Path(d)
             shutil.copytree(evidence / 'controls', folder / 'controls')
+            shutil.copytree(evidence / 'control-recovery', folder / 'control-recovery')
             proofdir = folder / 'example'
             proofdir.mkdir()
             (proofdir / 'part').write_bytes(b'synthetic')

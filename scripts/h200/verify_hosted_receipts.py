@@ -286,6 +286,28 @@ def control_trials_from_part(row, seed, prompt, reply):
         require(row["outcome"] in controls.NEUTRAL and row["passed"] is None, f"{cid} incomplete row classification")
 
 
+def check_control_recovery(evidence, manifest_digest, seed_digest, perturbed_digest, registry_digest):
+    initial = read(evidence / "control-recovery/preflight.json")
+    retry = read(evidence / "control-recovery/restarted.json")
+    require(retry["manifest_sha256"] == manifest_digest[7:] and initial["changed_sha256"] ==
+            retry["perturbed_sha256"] == perturbed_digest[7:] and initial["changed_registry_sha256"] ==
+            retry["registry_sha256"] == registry_digest[7:], "control setup source identities")
+    require(retry["restarted_ns"] > retry["prepared_ns"], "control setup recovery order")
+    old = {}
+    for cid in ("C1", "C2"):
+        for before in (initial["roles"][cid], retry["prior"][cid]):
+            require(before["manifest"] == manifest_digest[7:] and before["seed"] == seed_digest[7:] and
+                    not before["source_changed"] and not before["source_registry"] and
+                    not before["started_calls"] and not before["completed_calls"] and not before["control_parts"],
+                    "control setup attempt or trial mismatch")
+        after = retry["new"][cid]
+        require(after["old_tree_retained"] and after["changed_metadata_sha256"] == perturbed_digest[7:] and
+                after["registry_sha256"] == registry_digest[7:], "retained attempt or recovered registry")
+        old[cid] = retry["prior"][cid]["scratch_bytes"]
+    return {"restarted_ns": retry["restarted_ns"], "original_candidate_or_twin_calls": 0,
+            "retained_preflight_scratch_bytes": old, "record_sha256": digest(evidence / "control-recovery/restarted.json")}
+
+
 def check_controls(schemas, s, m, job, prompts, evidence, join):
     c = evidence / "controls"
     seedfile = c / "controls-seed.json"
@@ -351,6 +373,8 @@ def check_controls(schemas, s, m, job, prompts, evidence, join):
             "rsync_preserved_issuer_mtimes_ns": {n: row["mtime_ns"] for n, row in chronology.items()},
             "perturbed_record_sha256": digest(c / "changed/perturbed.json"), "registries": regs,
             "perturbation": altered["perturbation"],
+            "control_setup_recovery": check_control_recovery(evidence, s["manifest_sha256"], digest(seedfile),
+                    digest(c / "changed/perturbed.json"), regs["perturbed"]["digest"]),
             "oblr_comparison": compare_registries(c / "registries", regs, altered["perturbation"]),
             "parts": part_hashes, "record_sha256": digest(merged_path),
             "target_proof": target["proof_id"], "summary": merged["summary"], "controls": results}

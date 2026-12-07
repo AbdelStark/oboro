@@ -78,6 +78,7 @@ def receipt_paths(version, sessions, control_seed):
     for name in ('guest-host.json', 'outer-host.json', 'policy/frozen-trees.json',
                  'policy/systems/oboro/system.yaml', 'policy/systems/oboro/claim.yaml',
                  'policy/levels/L1-systems.yaml', 'guest/2-merged/controls.json',
+                 'control-recovery/preflight.json', 'control-recovery/restarted.json',
                  'controls/controls-seed.json', 'controls/changed/perturbed.json',
                  'controls/registry-digests.json', 'controls/registries/original.bin',
                  'controls/registries/changed.bin', 'controls/retained-mtimes.json', 'controls/p1-part.json'):
@@ -85,6 +86,17 @@ def receipt_paths(version, sessions, control_seed):
     for control in ('C1', 'C2', 'C3'):
         subset = hashlib.sha256(control.encode()).hexdigest()[:12]
         yield prefix / 'guest' / f'2-{control}' / f'controls-part-{control_seed[2:]}-{subset}.json'
+
+
+def captured_control_paths(root, version):
+    """The observer retains public projections, within the frozen level's retry budget."""
+    prefix = Path('independent-hosted-cpu') / version / 'control-calls'
+    for role, maximum in (('C1', 60), ('C2', 20), ('C3', 20)):
+        for number in range(1, maximum + 1):
+            for name in ('job.json', 'out.json'):
+                path = prefix / role / f'call-{number}' / name
+                if (root / path).exists():
+                    yield path
 
 
 def regular_bytes(root, rel, limit):
@@ -190,7 +202,8 @@ def write_bundle(root, target, version, sessions):
     prefix = Path('independent-hosted-cpu') / version
     seed_path = prefix / 'controls/controls-seed.json'
     seed = regular_bytes(root, seed_path, MAX_RECORD)
-    paths = sorted(receipt_paths(version, sessions, json.loads(seed)['control_seed']))
+    paths = sorted([*receipt_paths(version, sessions, json.loads(seed)['control_seed']),
+                    *captured_control_paths(root, version)])
     pinned, sources = check_originals(root, version, sessions)
     pinned[seed_path] = sha(seed)
     require(len(paths) == len(set(paths)), 'duplicate bundle path')
