@@ -78,14 +78,25 @@ __device__ __forceinline__ uint32_t recombine(int32_t d0, int32_t d1, int32_t d2
     return total < 0 && value != 0 ? p - value : value;
 }
 
-} // namespace
+__device__ __forceinline__ void store_challenge_tile(const uint32_t* challenge, uint8_t* tile,
+                                                     unsigned base, unsigned k, unsigned degree) {
+    const unsigned coord = threadIdx.x % 16;
+    const unsigned krow = (threadIdx.x / 16) * 4;
+    uint32_t limbs[4];
+    #pragma unroll
+    for (unsigned i = 0; i < 4; ++i) {
+        const unsigned row = base + krow + i;
+        limbs[i] = row < k && coord < degree ? challenge[size_t{row} * degree + coord] : 0;
+    }
+    store_transposed(tile, 4 * coord, krow, limbs[0], limbs[1], limbs[2], limbs[3]);
+}
 
 // One 128-thread warpgroup per CTA, one CTA per 64 columns, zero dynamic SMEM.
 // challenge[k][degree], weights[k][cols], out[cols][degree]. The checked host
 // bounds k <= 65793 and degree to 12 or 16 before this entry can run.
-extern "C" __global__ __launch_bounds__(128)
-void oboro_gemv_sm90(const uint32_t* challenge, const int8_t* weights, uint32_t* out,
-                     uint32_t k, uint32_t cols, uint32_t degree) {
+template<bool Packed>
+__device__ __forceinline__ void gemv(const uint32_t* challenge, const int8_t* weights,
+                                    uint32_t* out, uint32_t k, uint32_t cols, uint32_t degree) {
     // The host gives typed prelaunch errors. Enforce the arithmetic and
     // warpgroup contracts here as well, uniformly before touching either tile.
     const unsigned blocks = cols / 64 + (cols % 64 != 0);
@@ -127,13 +138,12 @@ void oboro_gemv_sm90(const uint32_t* challenge, const int8_t* weights, uint32_t*
                     ? weights[size_t{base + row} * cols + col] : 0;
             }
         }
-        uint32_t limbs[4];
-        #pragma unroll
-        for (unsigned i = 0; i < 4; ++i) {
-            const unsigned row = base + krow + i;
-            limbs[i] = row < k && coord < degree ? challenge[size_t{row} * degree + coord] : 0;
+        if (Packed) {
+            reinterpret_cast<uint4 *>(b)[tid] =
+                reinterpret_cast<const uint4 *>(challenge)[(base / 32) * 128 + tid];
+        } else {
+            store_challenge_tile(challenge, b, base, k, degree);
         }
-        store_transposed(b, column, krow, limbs[0], limbs[1], limbs[2], limbs[3]);
         // Publish this thread's ordinary shared writes to the async proxy,
         // then rendezvous before any lane issues WGMMA against the complete tile.
         asm volatile("fence.proxy.async.shared::cta;" ::: "memory");
@@ -161,6 +171,32 @@ void oboro_gemv_sm90(const uint32_t* challenge, const int8_t* weights, uint32_t*
             }
         }
     }
+}
+
+} // namespace
+
+// Every output CTA uses the same challenge. A separate launch transposes each K tile once.
+extern "C" __global__ __launch_bounds__(128)
+void oboro_pack_challenge_sm90(const uint32_t* challenge, uint8_t* tiles, uint32_t k, uint32_t degree) {
+    if (k == 0 || k > 65793 || (degree != 12 && degree != 16) ||
+        blockDim.x != 128 || blockDim.y != 1 || blockDim.z != 1 ||
+        gridDim.x != (k + 31) / 32 || gridDim.y != 1 || gridDim.z != 1) {
+        asm volatile("trap;");
+        return;
+    }
+    store_challenge_tile(challenge, tiles + blockIdx.x * 2048, blockIdx.x * 32, k, degree);
+}
+
+extern "C" __global__ __launch_bounds__(128)
+void oboro_gemv_sm90(const uint32_t* challenge, const int8_t* weights, uint32_t* out,
+                     uint32_t k, uint32_t cols, uint32_t degree) {
+    gemv<false>(challenge, weights, out, k, cols, degree);
+}
+
+extern "C" __global__ __launch_bounds__(128)
+void oboro_gemv_packed_sm90(const uint32_t* tiles, const int8_t* weights, uint32_t* out,
+                            uint32_t k, uint32_t cols, uint32_t degree) {
+    gemv<true>(tiles, weights, out, k, cols, degree);
 }
 
 namespace {

@@ -13,7 +13,7 @@ struct session {
     void *lib;
     CUcontext context;
     CUmodule module;
-    CUfunction gemv, dot, leaves, parents;
+    CUfunction gemv, pack_challenge, gemv_packed, dot, leaves, parents;
     CUfunction circle_local, circle_stage, circle_reverse;
     CUfunction lift, gather, gemm;
     __typeof__(&cuInit) init;
@@ -134,6 +134,8 @@ int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, ui
     result = IMAGE;
     if (s->load(&s->module, image) == CUDA_SUCCESS
         && checked_function(s, &s->gemv, "oboro_gemv_sm90")
+        && checked_function(s, &s->pack_challenge, "oboro_pack_challenge_sm90")
+        && checked_function(s, &s->gemv_packed, "oboro_gemv_packed_sm90")
         && checked_function(s, &s->dot, "oboro_dot_m31_sm90")
         && checked_function(s, &s->leaves, "oboro_sha512_leaves_sm90")
         && checked_function(s, &s->parents, "oboro_sha512_parents_sm90")
@@ -224,6 +226,14 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5],
         return CUDA_SUCCESS;
     }
     case GEMV:
+        if (b[4]) {
+            void *pack[] = { &b[0], &b[4], &x, &z };
+            CUresult rc = launch(s, s->pack_challenge, 1 + (x - 1) / 32, 128, pack);
+            if (rc != CUDA_SUCCESS) return rc;
+            void *args[] = { &b[4], &b[1], &b[2], &x, &y, &z };
+            return launch(s, s->gemv_packed, 1 + (y - 1) / 64, 128, args);
+        }
+        // fall through
     case DOT: {
         void *args[] = { &b[0], &b[1], &b[2], &x, &y, &z };
         return launch(s, op == GEMV ? s->gemv : s->dot, op == GEMV ? 1 + (y - 1) / 64 : 1, 128, args);

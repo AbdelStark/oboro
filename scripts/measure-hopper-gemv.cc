@@ -1,7 +1,7 @@
 // Standalone diagnostic for the shipped sm_90a GEMV. Build with the CUDA
 // headers and -lcuda. Pass the oboro-hopper.fatbin produced by the native
-// oboro-cuda-sys build. Kernel-only CUDA event intervals are in milliseconds.
-// --counter-sample runs the same warmup followed by one launch for an
+// oboro-cuda-sys build. CUDA event intervals include packing and GEMV.
+// --counter-sample runs the same warmup followed by one contraction for an
 // external profiler. See docs/measurements/h100-nvl-split-gemv.json.
 #include <cuda.h>
 #include <algorithm>
@@ -60,8 +60,9 @@ int attribute(CUdevice dev, CUdevice_attribute key) {
 
 int main(int argc, char** argv) {
     const bool profiling = argc == 3 && std::strcmp(argv[2], "--counter-sample") == 0;
-    if (argc != 2 && !profiling) {
-        std::fprintf(stderr, "usage: measure-hopper-gemv FATBIN [--counter-sample]\n");
+    const bool raw = argc == 3 && std::strcmp(argv[2], "--raw-challenge") == 0;
+    if (argc != 2 && !profiling && !raw) {
+        std::fprintf(stderr, "usage: measure-hopper-gemv FATBIN [--counter-sample|--raw-challenge]\n");
         return 2;
     }
     checked(cuInit(0));
@@ -91,11 +92,16 @@ int main(int argc, char** argv) {
 
     CUcontext context;
     CUmodule module;
-    CUfunction kernel;
+    CUfunction kernel, pack;
     checked(cuCtxCreate_v2(&context, 0, dev));
     checked(cuModuleLoad(&module, argv[1]));
-    checked(cuModuleGetFunction(&kernel, module, "oboro_gemv_sm90"));
-    CUdeviceptr dx, dw, dy;
+    checked(cuModuleGetFunction(&kernel, module, raw ? "oboro_gemv_sm90" : "oboro_gemv_packed_sm90"));
+    CUdeviceptr dx, dw, dy, packed = 0;
+    constexpr unsigned tiles = (rows + 31) / 32;
+    if (!raw) {
+        checked(cuModuleGetFunction(&pack, module, "oboro_pack_challenge_sm90"));
+        checked(cuMemAlloc(&packed, tiles * 2048));
+    }
     checked(cuMemAlloc(&dx, 4 * x.size()));
     checked(cuMemAlloc(&dw, weights.size()));
     checked(cuMemAlloc(&dy, 4 * actual.size()));
@@ -103,8 +109,10 @@ int main(int argc, char** argv) {
     checked(cuMemcpyHtoD(dw, weights.data(), weights.size()));
     checked(cuMemsetD32(dy, UINT32_MAX, actual.size()));
     uint32_t k = rows, c = cols, n = limbs;
-    void* args[] = {&dx, &dw, &dy, &k, &c, &n};
+    void* pack_args[] = {&dx, &packed, &k, &n};
+    void* args[] = {raw ? &dx : &packed, &dw, &dy, &k, &c, &n};
     auto launch = [&]() {
+        if (!raw) checked(cuLaunchKernel(pack, tiles, 1, 1, 128, 1, 1, 0, nullptr, pack_args, nullptr));
         checked(cuLaunchKernel(kernel, cols / 64, 1, 1, 128, 1, 1, 0, nullptr, args, nullptr));
     };
     CUevent begin, end;
@@ -136,12 +144,14 @@ int main(int argc, char** argv) {
     }
     checked(cuEventDestroy(begin));
     checked(cuEventDestroy(end));
+    if (!raw) checked(cuMemFree(packed));
     checked(cuMemFree(dx));
     checked(cuMemFree(dw));
     checked(cuMemFree(dy));
     checked(cuModuleUnload(module));
     checked(cuCtxDestroy(context));
-    std::printf("{\"device\":\"%s\",\"pci\":\"%s\",\"driver_api_version\":%d,"
+    std::printf("{\"challenge_packing_kernel_included\":%s,", raw ? "false" : "true");
+    std::printf("\"device\":\"%s\",\"pci\":\"%s\",\"driver_api_version\":%d,"
                 "\"device_memory_bytes\":%zu,\"l2_bytes\":%d,\"driver_sm_clock_khz\":%d,"
                 "\"driver_memory_clock_khz\":%d,\"memory_bus_bits\":%d,\"multiprocessors\":%d,"
                 "\"verified_output_words\":%zu,\"warmup_launches\":%u,\"launches_per_sample\":%u,"

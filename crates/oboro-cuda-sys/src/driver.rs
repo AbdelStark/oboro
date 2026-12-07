@@ -59,6 +59,7 @@ unsafe extern "C" fn account_change(
 }
 
 // Keep these discriminants aligned with enum kernel in driver.c.
+#[derive(Clone, Copy)]
 #[repr(u32)]
 enum Kernel {
     Gemv = 0,
@@ -166,7 +167,16 @@ impl Driver {
         cols: u32,
         degree: u32,
     ) -> Result<(), DeviceError> {
-        self.run(a, b, out, (Kernel::Gemv, [k, cols, degree], 0), valid_words)
+        let launch = (Kernel::Gemv, [k, cols, degree], 0);
+        if k >= 512 && cols >= 16_384 {
+            let scratch = k.div_ceil(32) as usize * 2048;
+            match self.run_with(a, b, out, launch, valid_words, &[] as &[u8], scratch) {
+                // Both allocation failures leave the original scratch-free path available.
+                Err(DeviceError::HbmBudgetExceeded { .. } | DeviceError::Allocation) => {}
+                result => return result,
+            }
+        }
+        self.run(a, b, out, launch, valid_words)
     }
 
     /// `lanes` and `weights` hold rows of `stride` bytes, `out` the `shape[1]`

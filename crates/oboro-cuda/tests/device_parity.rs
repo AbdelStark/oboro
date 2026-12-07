@@ -226,6 +226,15 @@ fn h200_kernel_parity() {
         .expect("an H200 and verified device image are required");
     assert!(gpu.name().contains("H200"), "driver reports {}", gpu.name());
     check_hopper_kernels(&gpu);
+    // Exercise both packed challenge widths with a partial K tile and output tile.
+    check_backend(&gpu, 513, 16_385);
+    {
+        // Leave exactly the raw Ext16 payload available. Packing must fall back.
+        let arena = gpu.hbm_arena();
+        let raw_bytes = 513 * 16_385 + 4 * 16 * (513 + 16_385);
+        let _held = arena.reserve(arena.cap_bytes() - raw_bytes).unwrap();
+        check_backend(&gpu, 513, 16_385);
+    }
     circle_merkle::check_hopper(&gpu);
 }
 
@@ -281,6 +290,8 @@ fn h100_circle_and_merkle_parity() {
         "expected an H100, driver reports {}",
         gpu.name()
     );
+    // Exercise both packed challenge widths with a partial K tile and output tile.
+    check_backend(&gpu, 513, 16_385);
     circle_merkle::check_hopper(&gpu);
 }
 
