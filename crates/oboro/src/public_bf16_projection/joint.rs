@@ -78,35 +78,28 @@ struct Layout {
 /// The sum over rows of `weights[row] * sums[row][s]` for each of the `width`
 /// diagonals `s`. Exact for every `i32` sum.
 fn fold_rows(weights: &[[u32; 16]], sums: &[i32], width: usize) -> Vec<F> {
-    // A sum travels as the unsigned n + 2^31, split into 16-bit halves. A limb
-    // below 2^31 times a half is below 2^47, so 2^15 rows stay inside u64.
-    const ROWS: usize = 1 << 15;
     let mut out = vec![F::ZERO; width];
-    let mut halves = vec![[[0u64; 16]; 2]; width];
-    let mut total = [0u64; 16];
-    for (rows, weights) in sums.chunks(width * ROWS).zip(weights.chunks(ROWS)) {
+    let largest = sums.iter().map(|n| n.unsigned_abs()).max().unwrap_or(0);
+    if largest == 0 {
+        return out;
+    }
+    // Each signed product is at most (p - 1) * largest in magnitude.
+    // The chunk bound protects every partial sum, including runs of i32::MIN.
+    let product_bound = u64::from(oboro_core::M31_PRIME - 1) * u64::from(largest);
+    let chunk = ((i64::MAX as u64 / product_bound).min(weights.len() as u64)) as usize;
+    let mut accumulators = vec![[0i64; 16]; width];
+    for (rows, weights) in sums.chunks(width * chunk).zip(weights.chunks(chunk)) {
         for (row, weight) in rows.chunks_exact(width).zip(weights) {
-            for ([low, high], &n) in halves.iter_mut().zip(row) {
-                let n = n as u32 ^ 1 << 31;
-                let (l, h) = (u64::from(n & 0xffff), u64::from(n >> 16));
-                for ((low, high), &limb) in low.iter_mut().zip(high).zip(weight) {
-                    *low += u64::from(limb) * l;
-                    *high += u64::from(limb) * h;
+            for (acc, &n) in accumulators.iter_mut().zip(row) {
+                for (limb, &w) in acc.iter_mut().zip(weight) {
+                    *limb += i64::from(w) * i64::from(n);
                 }
             }
-            for (sum, &limb) in total.iter_mut().zip(weight) {
-                *sum += u64::from(limb);
-            }
         }
-        // Remove 2^31 times the weights of these rows from every diagonal.
-        let bias = F::from_m31_limbs(total.map(M31::from_u64)).scale_m31(M31::from_u64(1 << 31));
-        for (sum, [low, high]) in out.iter_mut().zip(&mut halves) {
-            *sum += F::from_m31_limbs(std::array::from_fn(|i| {
-                M31::from_u64(low[i]) + M31::from_u64(high[i]) * M31::new(1 << 16)
-            })) - bias;
-            (*low, *high) = ([0; 16], [0; 16]);
+        for (sum, acc) in out.iter_mut().zip(&mut accumulators) {
+            *sum += F::from_m31_limbs(acc.map(M31::from_i64));
+            *acc = [0; 16];
         }
-        total = [0; 16];
     }
     out
 }
@@ -816,6 +809,25 @@ mod tests {
             .map(|w| w.to_m31_limbs().map(M31::value))
             .collect();
         assert_eq!(fold_rows(&limbs, &sums, 3), eager);
+        // A column of maximum limbs reaches the signed accumulator bound after
+        // exactly two extreme coefficients. Mixed signs can cancel only later.
+        let w = [oboro_core::M31_PRIME - 1; 16];
+        for values in [
+            [i32::MIN; 3],
+            [i32::MAX; 3],
+            [i32::MIN, i32::MIN, i32::MAX],
+            [0; 3],
+        ] {
+            let exact = values
+                .iter()
+                .map(|&v| i128::from(v) * i128::from(w[0]))
+                .sum::<i128>()
+                .rem_euclid(i128::from(oboro_core::M31_PRIME));
+            assert_eq!(
+                fold_rows(&[w; 3], &values, 1),
+                [F::from_m31_limbs([M31::new(exact as u32); 16])]
+            );
+        }
         let all_min = vec![i32::MIN; rows];
         let constant = fold_rows(&limbs, &all_min, 1)[0];
         let total = weights.iter().fold(F::ZERO, |s, &w| s + w);
