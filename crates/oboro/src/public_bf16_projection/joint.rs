@@ -56,6 +56,46 @@ fn fold_rows(weights: &[[u32; 16]], sums: &[i32], width: usize) -> Vec<F> {
     out
 }
 
+/// Add the public activation polynomial at the challenge into its input coordinates.
+fn add_activation(
+    input: &mut [F],
+    words: &[u16],
+    grid: Bf16DigitGrid,
+    powers: &[F],
+    digits: &mut [i8],
+) -> Result<(), OboroError> {
+    // All digits lie in -127..=127. Short rows cost less to scale directly.
+    let tables: Vec<_> = if words.len() >= 255 * grid.len() {
+        powers
+            .iter()
+            .map(|&power| {
+                let mut multiples = [F::ZERO; 255];
+                for i in 1..=127 {
+                    let v = multiples[127 + i - 1] + power;
+                    multiples[127 + i] = v;
+                    multiples[127 - i] = -v;
+                }
+                multiples
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    for (dst, &word) in input.iter_mut().zip(words) {
+        grid.digits(word, digits)?;
+        for (i, &digit) in digits.iter().enumerate() {
+            if digit != 0 {
+                *dst += if tables.is_empty() {
+                    powers[i].scale_m31(M31::from_i64(i64::from(digit)))
+                } else {
+                    tables[i][(127 + i16::from(digit)) as usize]
+                };
+            }
+        }
+    }
+    Ok(())
+}
+
 /// One ordered cohort of a reply-wide statement: its own request context, the
 /// clear activations, and the served words and diagonals claimed for this tile.
 pub struct ReplyCohort<'a> {
@@ -272,15 +312,7 @@ impl Bf16ProjectionAnchor {
                 .iter()
                 .map(|&power| lambda * power)
                 .collect();
-            for (dst, &word) in input.iter_mut().zip(x) {
-                let digits = &mut digits[..grid.len()];
-                grid.digits(word, digits)?;
-                for (&digit, &power) in digits.iter().zip(&scaled) {
-                    if digit != 0 {
-                        *dst += power.scale_m31(M31::from_i64(i64::from(digit)));
-                    }
-                }
-            }
+            add_activation(&mut input, x, grid, &scaled, &mut digits[..grid.len()])?;
             let by_diagonal = fold_rows(&row_weights, sums, dw + grid.len() - 1);
             let at_position = by_diagonal
                 .iter()
@@ -546,6 +578,29 @@ impl Bf16ProjectionAnchor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn public_digit_multiples_equal_direct_signed_scaling() {
+        let words: Vec<_> = (0..=u16::MAX).filter(|w| w & 0x7f80 != 0x7f80).collect();
+        let grid = Bf16DigitGrid::from_words(&words).unwrap();
+        let powers: Vec<_> = (0..grid.len())
+            .map(|i| {
+                F::from_m31_limbs(std::array::from_fn(|j| {
+                    M31::new(oboro_core::M31_PRIME - 1 - (17 * i + j) as u32)
+                }))
+            })
+            .collect();
+        let mut got = vec![F::ONE; words.len()];
+        let mut digits = vec![0; grid.len()];
+        add_activation(&mut got, &words, grid, &powers, &mut digits).unwrap();
+        for (sum, word) in got.into_iter().zip(words) {
+            grid.digits(word, &mut digits).unwrap();
+            let expected = digits.iter().zip(&powers).fold(F::ONE, |s, (&d, &p)| {
+                s + p.scale_m31(M31::from_i64(i64::from(d)))
+            });
+            assert_eq!(sum, expected);
+        }
+    }
 
     #[test]
     fn deferred_row_fold_equals_the_eager_field_sum_at_both_extremes() {
