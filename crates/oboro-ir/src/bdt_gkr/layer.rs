@@ -1,6 +1,8 @@
 //! Clear fraction-tree sumcheck above the eight-leaf symbolic groups. The
 //! verifier derives every child table from the original public epoch rows.
 
+pub mod masked_root;
+
 use super::{check_public_lookup_epoch, tree, FractionRoot, PublicRangeCheck, PublicRangeRows};
 use crate::IrError;
 use oboro_core::{ChallengePhase, ExtensionField, RegimeFlags, Transcript512, M31};

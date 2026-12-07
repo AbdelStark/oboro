@@ -2474,3 +2474,156 @@ fn public_reply_request_pin_rejects_reordered_complete_sha512_blocks() {
     ReplyRequest::decode(&swapped, pin(&swapped)).unwrap();
     assert!(ReplyRequest::decode(&swapped, expected).is_err());
 }
+
+#[test]
+fn nc14_masked_fraction_root_rejects_false_parent_and_mixed_product_correction() {
+    use oboro::ir::bdt_gkr::{
+        masked_root::{FractionRootBinding, MaskedRootResponse},
+        CheckInstanceId, FractionRoot, PublicFractionSide, PublicRangeCheck,
+    };
+    type F = Ext12M31;
+    let f = F::from_i64;
+    let pair = |n, d| FractionRoot {
+        numerator: f(n),
+        denominator: f(d),
+    };
+    let add = |a: FractionRoot<F>, b: FractionRoot<F>, s: F| FractionRoot {
+        numerator: a.numerator + s * b.numerator,
+        denominator: a.denominator + s * b.denominator,
+    };
+    let bilinear = |a: FractionRoot<F>, b: FractionRoot<F>, eta: F| {
+        a.numerator * b.denominator
+            + a.denominator * b.numerator
+            + eta * a.denominator * b.denominator
+    };
+    let expect = FractionRootBinding {
+        epoch: 3,
+        partition: PublicRangeCheck {
+            id: CheckInstanceId((1 << 48) + 7),
+            start: 16,
+            positions: 41,
+            table_len: 41,
+        },
+        side: PublicFractionSide::Queries,
+        ordered_source: [43; 64],
+        mask_source: [89; 64],
+    };
+    let private = RegimeFlags::default_zk_cached().bits();
+    let begin = |binding: FractionRootBinding, parent| {
+        binding
+            .bind(
+                test_transcript(b"nc14/masked-fraction-root", private),
+                parent,
+            )
+            .unwrap()
+    };
+    let left = pair(2, 3);
+    let right = pair(5, 7);
+    let parent = pair(29, 21);
+    let prior_blind = pair(11, -4);
+    let left_pad = pair(-9, 6);
+    let right_pad = pair(13, -7);
+    let p = f(5);
+    let q = f(-2);
+    let blinded = add(parent, prior_blind, F::ONE);
+    let present = |blinded_parent, change_delta: bool, change_bridge: bool, swap: bool| {
+        let start = begin(expect, blinded_parent);
+        let eta = start.eta();
+        let delta = [
+            bilinear(left, right_pad, eta) + bilinear(left_pad, right, eta) - p,
+            bilinear(left_pad, right_pad, eta) - q,
+        ];
+        let mut claimed = delta;
+        if change_delta {
+            claimed[1] += F::ONE;
+        }
+        let challenge = start.bind_corrections(claimed).unwrap();
+        let g = challenge.slope();
+        let x = add(left, left_pad, g);
+        let y = add(right, right_pad, g);
+        let mut bridge = -(prior_blind.numerator + eta * prior_blind.denominator) + g * (p + g * q);
+        if change_bridge {
+            bridge += F::ONE;
+        }
+        challenge.check(MaskedRootResponse {
+            left: if swap { y } else { x },
+            right: if swap { x } else { y },
+            parent_mask: bridge,
+        })
+    };
+    let honest = present(blinded, false, false, false).unwrap();
+    let c = honest.claims();
+    assert_eq!(c.binding, expect);
+    assert_eq!(
+        c.next_masked_claim,
+        add(
+            c.response.left,
+            FractionRoot {
+                numerator: c.response.right.numerator - c.response.left.numerator,
+                denominator: c.response.right.denominator - c.response.left.denominator
+            },
+            c.next_coordinate
+        )
+    );
+    assert!(present(add(blinded, pair(1, 0), F::ONE), false, false, false).is_err());
+    assert!(present(blinded, true, false, false).is_err());
+    assert!(present(blinded, false, true, false).is_err());
+    // Commutativity permits honestly interchanged branches in the scalar
+    // equation. This yields only pending, ordered source openings at a new branch.
+    let swapped = present(blinded, false, false, true).unwrap();
+    assert_eq!(swapped.claims().response.left, c.response.right);
+    assert_ne!(swapped.claims().next_coordinate, c.next_coordinate);
+    for other in [
+        FractionRootBinding {
+            partition: PublicRangeCheck {
+                id: CheckInstanceId(7),
+                ..expect.partition
+            },
+            ..expect
+        },
+        FractionRootBinding {
+            ordered_source: [44; 64],
+            ..expect
+        },
+        FractionRootBinding {
+            mask_source: [90; 64],
+            ..expect
+        },
+        FractionRootBinding {
+            side: PublicFractionSide::Multiplicities,
+            ..expect
+        },
+    ] {
+        assert_ne!(begin(other, blinded).eta(), c.eta);
+    }
+    for positions in [0, 8, (1 << 30) + 1] {
+        let binding = FractionRootBinding {
+            partition: PublicRangeCheck {
+                positions,
+                ..expect.partition
+            },
+            ..expect
+        };
+        assert!(binding
+            .bind(
+                test_transcript(b"nc14/masked-fraction-root", private),
+                blinded
+            )
+            .is_err());
+    }
+    let eta = begin(expect, blinded).eta();
+    let corrections = [
+        bilinear(left, right_pad, eta) + bilinear(left_pad, right, eta) - p,
+        bilinear(left_pad, right_pad, eta) - q,
+    ];
+    assert_ne!(
+        begin(expect, blinded)
+            .bind_corrections([corrections[0] + F::ONE, corrections[1]])
+            .unwrap()
+            .slope(),
+        c.slope
+    );
+    assert!(expect
+        .bind(test_transcript(b"nc14/masked-fraction-root", 0), blinded)
+        .is_err());
+}
