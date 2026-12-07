@@ -397,6 +397,37 @@ struct CausalAttention {
     context: Vec<u16>,
 }
 
+// BF16 products are exact in binary64, even for subnormals. For n <= 1024
+// additions the usual forward error is at most gamma_n * sum(abs(products)),
+// gamma_n = n*u/(1-n*u), u = 2^-53. Four times n*EPSILON also covers
+// rounding the mass and the two endpoints. Midpoints can use the integer dot.
+fn certified_word(sum: f64, mass: f64, terms: usize) -> Option<u16> {
+    if mass == 0.0 {
+        return Some(0);
+    }
+    let margin = (4.0 * terms as f64 * f64::EPSILON) * mass;
+    let lower = nearest(sum - margin).ok()?;
+    let upper = nearest(sum + margin).ok()?;
+    (lower == upper).then_some(lower)
+}
+
+fn score_dot(query: &[u16], key: &[u16]) -> Result<u16, NativeFpError> {
+    if query.len() != HEAD || key.len() != HEAD {
+        return Err(NativeFpError::Shape);
+    }
+    let mut sums = [0.0; 4];
+    let mut masses = [0.0; 4];
+    for (q, k) in query.chunks_exact(4).zip(key.chunks_exact(4)) {
+        for lane in 0..4 {
+            let term = widened(q[lane]) * widened(k[lane]);
+            sums[lane] += term;
+            masses[lane] += term.abs();
+        }
+    }
+    certified_word(sums.iter().sum(), masses.iter().sum(), HEAD)
+        .map_or_else(|| bf16_dot(query, key).map(|d| d.bits), Ok)
+}
+
 fn causal_attention(
     shape: &SingletonShape,
     query: &[u16],
@@ -409,17 +440,36 @@ fn causal_attention(
     let mut context = Vec::with_capacity(shape.width);
     let group = shape.query_heads / shape.kv_heads;
     let history = || prior.iter().chain(std::iter::once(current));
-    let mut values = Vec::with_capacity(n);
+    let mut values = Vec::new();
+    static SCALED: std::sync::OnceLock<Vec<u16>> = std::sync::OnceLock::new();
+    let scaled = SCALED.get_or_init(|| (0..=0x7f7f).map(|w| scaled_score(w, HEAD)).collect());
     for (head, q) in query.chunks_exact(HEAD).enumerate() {
         let i = (head / group) * HEAD;
         for kv in history() {
-            scores.push(scaled_score(bf16_dot(q, &kv.key[i..i + HEAD])?.bits, HEAD));
+            let dot = score_dot(q, &kv.key[i..i + HEAD])?;
+            scores.push((dot & 0x8000) | scaled[usize::from(dot & 0x7fff)]);
         }
         let p = softmax(&scores[scores.len() - n..])?;
-        for lane in i..i + HEAD {
-            values.clear();
-            values.extend(history().map(|kv| kv.value[lane]));
-            context.push(bf16_dot(&p, &values)?.bits);
+        let mut sums = [0.0; HEAD];
+        let mut masses = [0.0; HEAD];
+        for (&prob, kv) in p.iter().zip(history()) {
+            let weight = widened(prob);
+            for (lane, &word) in kv.value[i..i + HEAD].iter().enumerate() {
+                let term = weight * widened(word);
+                sums[lane] += term;
+                masses[lane] += term.abs();
+            }
+        }
+        for lane in 0..HEAD {
+            let word = match certified_word(sums[lane], masses[lane], n) {
+                Some(word) => word,
+                None => {
+                    values.clear();
+                    values.extend(history().map(|kv| kv.value[i + lane]));
+                    bf16_dot(&p, &values)?.bits
+                }
+            };
+            context.push(word);
         }
         probabilities.extend_from_slice(&p);
     }

@@ -102,6 +102,61 @@ fn grouped_query_heads_select_chronological_values_with_their_own_keys() {
     assert!(out.scores[0] & 0x8000 != 0 && out.scores[1] & 0x8000 == 0);
 }
 
+#[test]
+fn causal_dot_retains_midpoint_tails_and_cancellation() {
+    let mut q = [0; HEAD];
+    let mut k = [0; HEAD];
+    q[..3].copy_from_slice(&[0x3f80, 0x3b80, 1]); // 1 + 1/256 + 2^-133
+    k[..3].fill(0x3f80);
+    assert_eq!(nearest(1.0 + 1.0 / 256.0).unwrap(), 0x3f80);
+    assert_eq!(score_dot(&q, &k).unwrap(), 0x3f81);
+    q[2] = 0x8001;
+    assert_eq!(score_dot(&q, &k).unwrap(), 0x3f80);
+    q[..3].copy_from_slice(&[0x7f7f, 0x8001, 0xff7f]);
+    k[1] = 1;
+    assert_eq!(score_dot(&q, &k).unwrap(), 0x8000);
+    k[1] = 0;
+    assert_eq!(score_dot(&q, &k).unwrap(), 0);
+    k[1] = 0x7f80;
+    assert_eq!(score_dot(&q, &k), Err(NativeFpError::NonFinite));
+    q[..3].copy_from_slice(&[0x7f7f, 0, 0]);
+    k[..3].copy_from_slice(&[0x4000, 0, 0]);
+    assert_eq!(score_dot(&q, &k), Err(NativeFpError::Overflow));
+}
+
+#[test]
+fn chronological_value_lanes_match_independent_integer_dots() {
+    let mut state = 0xf8a42673u32;
+    let mut word = || {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        (state as u16 & 0x807f) | ((((state >> 16) % 150) as u16) << 7)
+    };
+    let score_input = |w: u16| (w & 0x807f) | ((121 + ((w >> 7) % 8)) << 7);
+    let query: Vec<_> = (0..HEAD).map(|_| score_input(word())).collect();
+    let history: Vec<_> = (0..1024)
+        .map(|_| KeyValue {
+            key: (0..HEAD).map(|_| score_input(word())).collect(),
+            value: (0..HEAD).map(|_| word()).collect(),
+        })
+        .collect();
+    for n in [2, 31, 257, 1024] {
+        let out = causal_attention(&SHAPE, &query, &history[..n - 1], &history[n - 1]).unwrap();
+        let scores: Vec<_> = history[..n]
+            .iter()
+            .map(|kv| scaled_score(bf16_dot(&query, &kv.key).unwrap().bits, HEAD))
+            .collect();
+        assert_eq!(out.scores, scores);
+        let probs = softmax(&scores).unwrap();
+        assert_eq!(out.probabilities, probs);
+        for lane in 0..HEAD {
+            let values: Vec<_> = history[..n].iter().map(|kv| kv.value[lane]).collect();
+            assert_eq!(out.context[lane], bf16_dot(&probs, &values).unwrap().bits);
+        }
+    }
+}
+
 #[derive(Default)]
 struct Source {
     contexts: Vec<Vec<u16>>,
