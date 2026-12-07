@@ -50,6 +50,11 @@ check(
     callable(kernels.oboro_bf16_gemv) and callable(kernels.oboro_bf16_certify),
     "missing GEMV certification kernels",
 )
+check(
+    callable(kernels.oboro_bf16_lattice_bins)
+    and callable(canonical_ops._host_rounder(str(gemv))),
+    "missing exact integer fallback or host BF16 rounding",
+)
 blocked = importlib.import_module("llama31-l1-batch")
 check(callable(blocked.block), "missing blocked prefill entry point")
 ctl = importlib.import_module("llama31_l1_model_pins")

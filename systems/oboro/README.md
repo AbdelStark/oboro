@@ -1,41 +1,41 @@
 # Oboro public BF16 adapter
 
-This private candidate runs the frozen Llama 3.1 8B workload at 512 prompt and 512 output tokens. Commit registers the physical checkpoint before prompts arrive. Prove starts each request with an empty KV cache and groups known prefill positions in blocks. It packs signed claim coefficients at their exact widths in OBPC V2, issues 336 registered tile openings and durably releases 32 group archives and one openings archive per request. Verify consumes the isolated proof, original registry, prompt and claimed output on CPU. The public receipt exposes intermediates. Its published 386.16-bit bound is for one interactive reply conditional on binding commitments. [Claim card](claim.yaml)
+This private candidate runs the frozen Llama 3.1 8B workload at 512 prompt and 512 output tokens. Commit registers the physical checkpoint before prompts arrive. The generator loads the registered weights once and processes the five requests sequentially. Each request starts with an empty KV cache and groups known prefill positions in blocks. It packs signed claim coefficients at their exact widths in OBPC V2, issues 336 registered tile openings and durably releases 32 group archives and one openings archive per request. Verify consumes the isolated proof, original registry, prompt and claimed output on CPU. The public receipt exposes intermediates. Its published 386.16-bit bound is for one interactive reply conditional on binding commitments. [Claim card](claim.yaml)
 
 ## Private image
 
 | Field | Rehearsal build |
 | --- | --- |
-| Source commit | `ddef9183527d8d9c12adabbc776222a0edb9f130` |
-| Platform and local tag | `linux/amd64`, `oboro-adapter:ad5-h200-v4` |
-| OCI manifest | `sha256:9adcd3ecc97f9cd7125360cdf62791689e3021f1c460b01757ec73fb5c7508d8` |
-| OCI config | `sha256:d7d9392f8d2f6839721430d1b454748037e3620c39499a15397af54c8799ff65` |
-| CUDA issuer SHA-256 | `c2123c9db1743faefeb23b9dd93e6247740d70beb4df4e051f2408e24c330c00` |
-| H200 BF16 GEMV library SHA-256 | `0cfbeeffbb84ea20ad9bf28f131c7f6dcf0690af8a154c5a34fcbef89315d7df` |
-| CPU verifier SHA-256 | `dc5ce68057ad9be5a434dadf705aa93f194b1e6684e531c940af15d1f614d0bd` |
+| Source commit | `db8c6ac666229a2c6989062dda89ea8fd8f889a7` |
+| Platform and local tag | `linux/amd64`, `oboro-adapter:ad5-h200-v5` |
+| OCI manifest | `sha256:6048c759e176e3f0a3cd53be90d86fbe6d4396bf594796ecd312bb0840b077c5` |
+| OCI config | `sha256:322495dd147cb5ea09a7fafddb7d5e3cc978724ef5b3b13cec426f4a239098c6` |
+| CUDA issuer SHA-256 | `5e834735d0a406634da8b8682e5b39f683e15dd1d738de18a3f1a5ecff31a883` |
+| H200 BF16 GEMV library SHA-256 | `f15489c8c85f5a29421ce0835eae4eba3b859cc454a3bc1611f48bc1fceb2ee1` |
+| CPU verifier SHA-256 | `c50ee898fe74cd6c2e495139dd8c1715fd2d24090917dbd6ce4e001d99d5189f` |
 
-The offline handoff reuses the compiler and runtime layers from `oboro-ad5-operator.tar` (SHA-256 `1eaa433ab992cd860fcbc2df382918b551731b4f6fafc2b8cdd9befd263b5667`). `oboro-v4-operator-delta.tar.gz` (SHA-256 `5a2977a697257656b92c97bae010e1789d11f45ca511f2249e9fbac721d4916d`) supplies the new manifests and changed blobs. `oboro-v4-operator-context.tar.gz` (SHA-256 `07212447070e002891cc037f0af1b64be5b4ae848b512cf6966216bea007074d`) supplies the complete build context for a native rebuild. The harness mounts the model files.
+The offline handoff reuses the compiler and runtime layers from `oboro-ad5-operator.tar` (SHA-256 `1eaa433ab992cd860fcbc2df382918b551731b4f6fafc2b8cdd9befd263b5667`). `oboro-v5-operator-delta.tar.gz` (SHA-256 `72f55e6751cc9df4cbaa1eadceea82f34ec8d772c33b8533995065a4483da942`) supplies the new manifests and changed blobs. `oboro-v5-operator-context.tar.gz` (SHA-256 `1988f5a1215d9fc607cb340665e433415002968c9b73832321bf733813ead82c`) supplies the complete build context for a native rebuild. The harness mounts the model files.
 
-Rust 1.89.0 built both Linux x86-64 executables in the pinned compiler and CUDA userspace. NVCC 12.4 compiled the SM90 BF16 library with flush-to-zero disabled. The image sets `OBORO_BF16_GEMV=/opt/oboro/bf16_gemv.so` for direct decoder GEMV and prefill certification. The verifier enables `simd-sha512` and `parallel-reply`. CPU affinity limits the worker count. BuildKit received the compiler outputs as a named context. The image passed ten CLI adapter tests and its offline dependency checks under UID 10001. On an existing H200 rental, the extracted V4 application passed consecutive `info` and `setup` calls and matched the integer oracle for 128 outputs in each projection path.
+Rust 1.89.0 built both Linux x86-64 executables in the pinned compiler and CUDA userspace. NVCC 12.4 compiled the SM90 BF16 library with flush-to-zero disabled. The library certifies projections, accumulates ambiguous products in exact integer bins and rounds host binary64 arrays to BF16. The CPU verifier uses SIMD SHA-512 and schedules whole tile openings within its CPU affinity. BuildKit received the compiler outputs as a named context. The image passed 11 CLI adapter tests and its offline dependency checks under UID 10001. A fresh Vast H200 booted the manifest, ran consecutive `info` and `setup` calls and matched the integer oracle on 128 outputs in both projection paths. The host used cgroup v1. Its device checks are standalone measurements.
 
 Load and check the package from an offline Linux Docker environment with an empty `oboro-oci` directory.
 
 ```sh
 mkdir oboro-oci
 tar -xf oboro-ad5-operator.tar -C oboro-oci
-tar -xzf oboro-v4-operator-delta.tar.gz -C oboro-oci
+tar -xzf oboro-v5-operator-delta.tar.gz -C oboro-oci
 tar -C oboro-oci -cf - oci-layout index.json manifest.json blobs | docker load
 docker run --rm -i --platform linux/amd64 --network=none --read-only \
   --user 10001:10001 --cap-drop=ALL --security-opt no-new-privileges \
   --tmpfs /tmp:rw,size=64m,mode=1777 --entrypoint /opt/conda/bin/python \
-  oboro-adapter:ad5-h200-v4 - < systems/oboro/check-runtime.py
+  oboro-adapter:ad5-h200-v5 - < systems/oboro/check-runtime.py
 ```
 
-For a native rebuild, unpack `oboro-v4-operator-context.tar.gz` into a new directory and use both locally available base manifests. To regenerate that context from this Git checkout, use `python3 systems/oboro/materialize.py /tmp/oboro-context --package-dir /path/to/locked/packages` with Python 3.11+. Omit `--package-dir` to fetch the four packages by their locked URLs. Both forms authenticate the exported Git tree and package bytes against [inputs.lock](inputs.lock).
+For a native rebuild, unpack `oboro-v5-operator-context.tar.gz` into a new directory and use both locally available base manifests. To regenerate that context from this Git checkout, use `python3 systems/oboro/materialize.py /tmp/oboro-context --package-dir /path/to/locked/packages` with Python 3.11+. Omit `--package-dir` to fetch the four packages by their locked URLs. Both forms authenticate the exported Git tree and package bytes against [inputs.lock](inputs.lock).
 
 ```sh
 mkdir /tmp/oboro-context
-tar -xzf oboro-v4-operator-context.tar.gz -C /tmp/oboro-context
+tar -xzf oboro-v5-operator-context.tar.gz -C /tmp/oboro-context
 docker buildx build --platform linux/amd64 --network=none --provenance=false \
   --load --metadata-file /tmp/oboro-build.json -t oboro-adapter:rebuilt /tmp/oboro-context
 ```
