@@ -1,0 +1,110 @@
+# Independent CPU receiving for the hosted H200 sessions
+
+The H200 issuers published five Llama 3.1 8B replies in each of three sessions per version. Each request contained 512 prompt tokens and each reply contained 512 generated tokens. Each proof covered 1,023 positions and arrived in 32 group archives plus `openings.tar`. The original reports give the H200 timings, model fidelity, exact source commits and image digests. [Hosted session measurements](llama31-8b-h200-hosted-rfc0018.md)
+
+## First independent V4 verdicts
+
+The CPU-only receiver accepted slot 2, reply 0 at 16:40:51 UTC. The adapter reported 1,143.400 seconds, and the frozen verify call took 1,148.058 seconds. Approximately 7,140.887 seconds elapsed from the original `iproofs` process start through its saved verdict, including proof authentication and staging. All 4,096 retained characters of the native output matched the primary verifier’s retained output byte for byte. The full 397,444-byte strace produced the original frozen reduction again. It contained 267 distinct successful file paths, 95 failed opens, zero unresolved relative names, and zero successful model-file or GPU opens. The sampled native thread IDs accounted for 77 distinct successful paths. [First independent receipts](llama31-8b-h200-hosted-first-independent.json)
+
+The first V4 control trial accepted all three honest twins and rejected all three candidates with native exit code 1. C1 changed only reply token 0 from 18436 to 18437. C2 changed only prompt token 64 from 8668 to 8669. C3 used the new registry with the original 1,024 token entries. The measured candidate calls took 0.163879, 0.117436 and 0.012097 adapter seconds. These are the first three trials observed in the continuing seeded campaign. [First observed jobs and outcomes](llama31-8b-h200-hosted-first-independent.json)
+
+## What the receivers checked
+
+Each receiving slot required all 165 parts to match the byte lengths and SHA-256 digests in its original manifest. The offline audit matched the original manifest and `run.json` digests published for that slot, checked the prompt file and public registry, and recomputed the RFC proof-listing digest for each reply. A session is identified by its version, slot and original manifest digest. The six independent roots use the same calendar-based run directory name.
+
+V2 slots 1 and 2 reused older public archives as rsync delta bases in separate scratch files. The collector confirmed different inodes for the scratch and source, checked the complete received file’s hash and length, called `fsync`, and atomically moved it into the new archive. V2 slot 3 and all V4 slots used full archive transfers and ran `sha256sum` on every received file. The independently retained original manifests supplied the expected hashes in both cases.
+
+The replay machines used Ubuntu KVM guests on separate archive rentals. The V2 guest exposed 48 AMD EPYC 9654 vCPUs. Its six Docker jobs used overlapping 16-vCPU sets. The V4 guest exposed 96 AMD EPYC 7B13 vCPUs in six disjoint sets of 16. The frozen hosted verifier bound eight CPUs per invocation. Both guests had zero NVIDIA device nodes and no workload checkpoint cache. The receiver reads the public 569,653-byte registry. It carries the 65 full BF16 normalization vectors (266,240 public words) alongside the embedding and projection commitments. Containers used the `runc` runtime and bridge networking, and mounted the public archive read-only. The measurements include concurrent hashing, transfers, independent receiver and control activity. The H200 proving measurements finished before this CPU campaign.
+
+The frozen client rechecks the digest of every proof it uses. For level controls, it also rechecks the first accepted reply and the next accepted reply with a distinct prompt before each seeded trial. The receiving guests used two byte-identical local copies of those frequently read packages. The transfer service listened on loopback and authenticated the guest. The staging process verified every file while receiving it and after `fsync`, then installed a separate read-only mount inside each affected worker. Open file descriptors continued to refer to their original inodes. All other proof parts remained on the original read-only virtio-9p share. All 16 mount targets matched the guest-local source device and inode at 16:46 UTC. [Transfer and mount checks](llama31-8b-h200-hosted-cpu-storage.json)
+
+The two archive hosts retained 990 files totaling 1,394,654,044,160 bytes. All 60 original adapter verdict records and trace summaries matched the copies collected at primary session completion. Every original trace declared a `strace` tool, no visible GPU and no workload checkpoint file in reach. Each had 69 unresolved successful relative path names. The receiving guest traces provide an additional observation on machines without a GPU or a checkpoint cache.
+
+### Control setup and recovery
+
+The frozen client reads the changed registration when a split verifier control starts. The frozen merger compares `perturbed_commitment` across all four parts, including C1 and C2, whose own mutations use the original registry. The first launch copied the changed registration only into the C3 job. Both C1 and C2 had already resolved an absent registration before they started hashing `reply-0`. They had issued zero verifier jobs and recorded zero outcomes when the error was found. All four initial attempt directories were preserved. At the final preflight snapshot, V2 had zero copied proof bytes and V4 had copied 12,323,772,416 and 12,345,837,568 bytes of its first proof into C1 and C2 scratch, respectively.
+
+Fresh C1 and C2 directories received the genuine P1 `perturbed.json` and public `commitment/verifier/registry.bin` at `RESULTS/v1.0/oboro/_controls/l1-l31-8b-p512-o512/` before invoking the original frozen clients. The replacements started at 16:10:41 UTC on V4 and 16:11:14 UTC on V2. They used the original control seeds, proof bytes and registry identities. Their individual candidate calls still select the original registry for C1 and C2. C3 selects its changed registry for each candidate and the original registry for each honest twin.
+
+## Physical changed-checkpoint trials
+
+For each version, the issuer drew the control seed after its slot 2 primary run finished and used the frozen harness to prepare and register the changed model. In `model.layers.0.self_attn.k_proj.weight`, row zero and column zero changed from BF16 word `0xbdd6` to `0xbdd5`. The SHA-512 digests over all raw little-endian tensor bytes changed, and the changed model had a different public registry and commitment ID. An independent comparison of both complete OBLR registries found that only matrix slot 1 changed its raw SHA-512. The 224 other matrix identities, 65 norm vectors, embedding identity and signed digit grids matched. All 336 salted projection roots and the embedding root differed in both registrations. The unchanged and changed checkpoint-tree SHA-256 digests were `368b6c2838f66f92d67f24276a2314c7c2014b059a33c33ea35d793740377ee7` and `978e71bfbe7eef2f25ca1e0d84a22e8366531d2cb354d79346375c1c81ef6fda`.
+
+| Issuer event, UTC on December 7, 2026 | V2 | V4 |
+| --- | --- | --- |
+| Original manifest finalized | 14:13:09 | 14:23:59 |
+| Frozen control seed drawn | 14:13:16 | 14:24:04 |
+| Changed registration record | 14:20:10 | 14:29:42 |
+| Completed three-trial P1 record | 14:44:58 | 14:43:02 |
+
+The seed record supplies its draw time. The other times come from issuer file modification times preserved by rsync. In all six P1 attempts the native issuer exited with code 1 and reported `checkpoint weight differs from sealed joint source`. The frozen control runner classified each as `prover_failed` and gave the P1 part `passed: true`. No proof reached a verifier in these six attempts. The separate RFC-0018 CH-1a release adjudicator requires a predeclared refusal in the immutable system descriptor. Both descriptors omitted `p1_refusals`. All six execution outcomes therefore counted as `error` for CH-1a, leaving P1 **undecided** with the cause `not resolved` in each private join. [Physical P1 and adjudication records](llama31-8b-h200-hosted-p1.json) · [Issuer source check](../../crates/oboro/examples/support/llama_joint_issuer.rs)
+
+## Replay the evidence audit
+
+The offline checker reads the original public records, independent part-digest receipts, merged and individual frozen control and reverify documents, and raw and reduced syscall traces. It checks every merge against its contributing parts, recomputes seeded C1 and C2 mutations from the original token tapes, and verifies the raw strace bytes against their published digests. With `--proof-archive`, it also streams all 495 physical archive files for the selected version through SHA-256. The digest-only audit reads the archived checksums from the original transfer.
+
+Use the sealed benchmark checkout at `89fc6bc9e7c869f08e277cbd8cb3d6080568010d` and its Python environment. For example, with the original metadata in `hosted-v4-metrics/slot-{1,2,3}` and the independent receiving records in `independent-hosted-cpu/v4`, run the following command. The V2 inputs use the same layout.
+
+```sh
+PYTHONPATH="$IPROOFS/harness/src" "$IPROOFS/.venv/bin/python" \
+  scripts/h200/verify_hosted_receipts.py --version v4 --harness "$IPROOFS" \
+  --originals "$RECORDS/hosted-v4-metrics" \
+  --evidence "$RECORDS/independent-hosted-cpu/v4" --out /tmp/hosted-v4-cpu.json
+```
+
+A second check reconstructs every ordinary C1, C2 and C3 job from the frozen seed, both original token tapes and the original or changed registry. It compares the canonical job bytes, the actual observed registry SHA-256 and the stored adapter verdict with the frozen control part. It reports the fraction of planned calls for which the guest observer saw both the job and its result. The full caller checks use the existing Python environment.
+
+```sh
+PYTHONPATH="$IPROOFS/harness/src" "$IPROOFS/.venv/bin/python" \
+  scripts/h200/verify_control_calls.py --version v4 --records "$RECORDS" \
+  --captured "$RECORDS/independent-hosted-cpu/v4/control-calls" \
+  --checked-report /tmp/hosted-v4-cpu.json --out /tmp/hosted-v4-control-calls.json
+```
+
+The operator can regenerate an allowlisted gzip bundle with the command below. It authenticates issuer-side receipts and traces against each slot’s retained `completed-session-evidence.tgz`, checks the published source digests and emits a SHA-256 and byte count for every member in `receipt-files.json`. Extract a checked bundle into an empty directory and point `RECORDS` there for the two audits above. [Receipt packer](../../scripts/h200/bundle_hosted_receipts.py)
+
+```sh
+python3 scripts/h200/bundle_hosted_receipts.py \
+  --version v4 --records "$RECORDS" --out /tmp/hosted-v4-receipts.tar.gz
+```
+
+The CPU-side observers can be started as soon as the three reverify containers exist, before their first `iproofs` call. The trace observer holds the original strace file descriptor across the harness cleanup, checks its length and SHA-256 against the frozen reduction, and stores the bytes in gzip form. The receiver process census samples its executable SHA-256, PID namespace and thread IDs every four seconds. The full launcher trace supplies the file-access evidence. Receiver-only counts cover the namespace thread IDs actually sampled over the lifetime of each invocation. A thread ID can outlive a sample or be reused between samples. The control observer records each job’s two public token tapes and the SHA-256 of the registry actually supplied with it. Its adapter projection retains verdicts and hashes of the text the adapter exposed. [Trace observer](../../scripts/h200/observe_reverify_traces.py) · [Control-call observer](../../scripts/h200/observe_control_calls.py)
+
+```sh
+sudo python3 scripts/h200/observe_reverify_traces.py --root /srv/oboro
+```
+
+The observed launchers used SHA-256 `d653e57df838634dda6068c54612acf6cb4ba2eef5d57fde40091b47c742c71a` for the first trace observer and `dbec6d36b4cd244365dd956082a7525d5061181fd3f78e6ab5558af83d68a068` for its variant without the fourteen-hour timeout. The linked standalone reproduction uses the same sampling and hash checks and reports a missed original trace explicitly. The exact deployed control observer is in Git tree `b69365c`.
+
+## Run a split verifier control
+
+Run each control in its own empty results root inside the original OCI image and joined benchmark checkout. The public archive supplies the original 165 package files and the completed issuer metadata. Before starting any member of a split suite, authenticate its original `manifest.json` and `run.json`, the post-completion `controls-seed.json` and the changed `perturbed.json` against the independent issuer records. The following Linux example uses four independently supplied hexadecimal SHA-256 values. `ARCHIVE` names a read-only absolute path visible in the worker and `RESULTS` names a new absolute directory in its writable scratch.
+
+```sh
+set -eu
+case "$CONTROL" in C1|C2|C3) ;; *) exit 2 ;; esac
+cd "$ARCHIVE"
+printf '%s  %s\n' "$MANIFEST_SHA" manifest.json "$RUN_SHA" run.json \
+    "$SEED_SHA" controls-seed.json "$PERTURBED_SHA" changed/perturbed.json | sha256sum -c - >/dev/null
+run_id=$(jq -er '.run_id | select(test("^[a-z0-9-]+$"))' run.json)
+test "$(jq -r .run_manifest_digest controls-seed.json)" = "sha256:$MANIFEST_SHA"
+for d in . changed; do
+    case "$d" in .) meta=manifest.json ;; changed) meta=changed/perturbed.json ;; esac
+    expected=$(jq -er '.commitment.verifier_files | select(length == 1) | .[0] | select(.name == "registry.bin") | .digest | sub("^sha256:"; "")' "$meta")
+    printf '%s  %s\n' "$expected" "$d/commitment/verifier/registry.bin" | sha256sum -c - >/dev/null
+done
+mkdir "$RESULTS"
+run="$RESULTS/v1.0/oboro/$run_id"
+change="$RESULTS/v1.0/oboro/_controls/l1-l31-8b-p512-o512"
+mkdir -p "$run/io" "$run/logs" "$run/commitment/verifier" "$change/commitment/verifier"
+cp manifest.json run.json controls-seed.json "$run/"
+cp io/prompts.jsonl io/commit.out.json io/prove.out.json "$run/io/"
+cp commitment/verifier/registry.bin "$run/commitment/verifier/"
+cp changed/perturbed.json "$change/"
+cp changed/commitment/verifier/registry.bin "$change/commitment/verifier/"
+ln -s "$ARCHIVE/io/proofs" "$run/io/proofs"
+cd "$IPROOFS"
+.venv/bin/iproofs controls "$run" --hosted --provider Vast.ai --only "$CONTROL"
+```
+
+The P1 part comes from the original changed-checkpoint issuer. Place all three independent verifier parts and that genuine P1 part under distinct file names. The frozen `iproofs controls RUN --merge PART...` command checks all four headers and writes the combined record once. A replay of an honest reply uses the same original proof tree, prompt tape and original registry, followed by `iproofs reverify RUN --hosted --provider Vast.ai --only reply-N` and, after all five parts finish, `iproofs reverify RUN --merge RUN/reverify-part-*`.
