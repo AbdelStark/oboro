@@ -316,6 +316,25 @@ fn dispatch_matches_the_available_instructions() {
 }
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "one million bytes; smaller non-IV vectors run under Miri"
+)]
+fn consecutive_schedules_match_the_million_a_sha512_vector() {
+    // NIST SHA-512 example, one million repetitions of the ASCII letter a.
+    let mut hash = oboro_core::Sha512::new();
+    let chunk = [b'a'; 1000];
+    for _ in 0..1000 {
+        hash.update_with::<RuntimeSha512>(&chunk);
+    }
+    let pin = hex(concat!(
+        "e718483d0ce769644e2e42c7bc15b4638e1f98b13b2044285632a803afa973eb",
+        "de0ff244877ea60a4cb0432ce577c31beb009c5c2c49aa2e4eadb217ad8cc09b",
+    ));
+    assert_eq!(hash.finalize().as_slice(), pin);
+}
+
+#[test]
 fn consecutive_schedules_preserve_block_order_and_partial_updates() {
     let input = OffsetBuffer {
         prefix: 0,
