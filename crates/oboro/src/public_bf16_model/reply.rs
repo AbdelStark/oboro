@@ -6,7 +6,7 @@
 use super::append::KV_BYTES_PER_POSITION;
 use super::block_joint::VerifiedProjection;
 use super::*;
-use crate::public_bf16_projection::ReplyCohort;
+use crate::public_bf16_projection::{ReplyCohort, ReplyWordLayout};
 use crate::public_bf16_singleton::CausalSequence;
 use oboro_core::{sha512, transcript::round_error_up, WireCursor};
 use oboro_pcs::udr::require_policy3_security;
@@ -333,13 +333,17 @@ impl ModelRegistry {
             .map(&mut open)
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| *e)?;
-        let mut links = vec![Vec::with_capacity(PROJECTION_COUNT); groups.len()];
+        let mut links: Vec<_> = (0..groups.len())
+            .map(|_| Vec::with_capacity(PROJECTION_COUNT))
+            .collect();
         for slot in 0..PROJECTION_COUNT {
             let role = projection_role(slot)?;
             let (rows, width) = projection_shape(role)?;
             let slot = slot as u32;
             let mut inputs = Vec::with_capacity(groups.len());
             let mut hashes = Vec::with_capacity(groups.len());
+            let mut layouts: Vec<Vec<ReplyWordLayout>> =
+                (0..groups.len()).map(|_| Vec::new()).collect();
             for (source, group) in sources.iter_mut().zip(&groups) {
                 let x = activations(source, slot, group.len(), width)?;
                 let mut hash = Sha512::new();
@@ -355,6 +359,7 @@ impl ModelRegistry {
                     let bytes = source.next_tile(slot, offset as u32)?;
                     let (y, sums) =
                         tile.read_cohort_claims(&context, &inputs[g], &bytes, limits)?;
+                    layouts[g].push(ReplyWordLayout::from_claims(&bytes, tile.rows, &sums)?);
                     hash_words(&mut hashes[g], &y);
                     claims.push((context, y, sums));
                 }
@@ -378,8 +383,8 @@ impl ModelRegistry {
             if offset != rows {
                 return Err(invalid("incomplete joint tile coverage"));
             }
-            for (link, hash) in links.iter_mut().zip(hashes) {
-                link.push(hash.finalize());
+            for ((link, hash), layouts) in links.iter_mut().zip(hashes).zip(layouts) {
+                link.push((hash.finalize(), layouts));
             }
         }
         openings.finish()?;
@@ -395,7 +400,7 @@ impl ModelRegistry {
             let mut positions: Vec<Vec<VerifiedProjection>> = (0..group.len())
                 .map(|_| Vec::with_capacity(PROJECTION_COUNT))
                 .collect();
-            for (slot, link) in links[g].iter().enumerate() {
+            for (slot, (link, layouts)) in links[g].iter().enumerate() {
                 let role = projection_role(slot)?;
                 let (rows, width) = projection_shape(role)?;
                 let slot = slot as u32;
@@ -405,13 +410,16 @@ impl ModelRegistry {
                 let mut outputs: Vec<Vec<u16>> =
                     (0..group.len()).map(|_| Vec::with_capacity(rows)).collect();
                 let mut offset = 0;
-                for tile in self.tiles(role)? {
-                    let context = self.reply_group_context(request, g, slot, offset as u32)?;
-                    let bytes = source.next_tile(slot, offset as u32)?;
-                    let (y, _) = tile.read_cohort_claims(&context, &x, &bytes, limits)?;
-                    hash_words(&mut hash, &y);
-                    for (row, words) in outputs.iter_mut().zip(y) {
-                        row.extend(words);
+                for (tile, layout) in self.tiles(role)?.iter().zip(layouts) {
+                    let mut served = vec![0; layout.served_bytes()];
+                    source.reread_reply_words(slot, offset as u32, layout, &mut served)?;
+                    hash.update(&served);
+                    for (row, words) in outputs.iter_mut().zip(served.chunks_exact(2 * tile.rows)) {
+                        row.extend(
+                            words
+                                .chunks_exact(2)
+                                .map(|w| u16::from_le_bytes([w[0], w[1]])),
+                        );
                     }
                     offset += tile.rows;
                 }

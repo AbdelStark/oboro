@@ -31,7 +31,7 @@ use oboro_prover::{encode_circle_extension_rows, native_projection::Bf16Resident
 
 mod joint;
 mod wire;
-pub use joint::{ReplyCohort, MAX_REPLY_COHORTS};
+pub use joint::{ReplyCohort, ReplyWordLayout, MAX_REPLY_COHORTS};
 pub use wire::PublicProjectionContext;
 
 /// Supplied independently by the verifier's checkpoint registry. Source rows

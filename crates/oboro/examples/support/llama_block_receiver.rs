@@ -60,6 +60,24 @@ impl SingletonReceipts for JointFiles {
 }
 
 impl JointBlockFiles for JointFiles {
+    fn reread_reply_words(
+        &mut self,
+        slot: u32,
+        offset: u32,
+        layout: &oboro::public_bf16_projection::ReplyWordLayout,
+        output: &mut [u8],
+    ) -> std::result::Result<(), OboroError> {
+        let path = self
+            .receipts
+            .dir
+            .join(singleton_files::receipt_name(slot, offset));
+        let f = public_files::open_bounded(&path, self.receipts.cap)?;
+        let extent = f.metadata()?.len();
+        layout.read_from(f, 0, extent, output)?;
+        self.receipts.tiles += 1;
+        Ok(())
+    }
+
     fn verified_frame(&mut self, bytes: JointTileBytes) {
         self.frame_bytes.push(bytes);
     }
@@ -458,8 +476,8 @@ pub(super) fn reply(args: &[String]) -> Result<()> {
         request.groups(),
         openings.tiles,
         openings.bytes,
-        // Each of the verifier's two passes reads every claims frame and activation once.
-        read.get()[0] / 2,
+        // Full claims frames enter the opening pass. Both passes read the activations.
+        read.get()[0],
         read.get()[1] / 2,
         registry.reply_wide_interactive_bits(&request)?,
     );

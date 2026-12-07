@@ -15,6 +15,78 @@ const OPENING: [u8; 4] = *b"OBPO";
 const MAX_FRAME: usize = 32 << 20;
 const MAX_INPUT_DIGITS: u32 = 38;
 
+/// Locations of the served BF16 rows in a structurally checked OBPC v1 frame.
+/// The causal replay checks these words against the digest from the opening pass.
+pub struct ReplyWordLayout {
+    prefix: [u8; HEADER_BYTES + TAG_BYTES],
+    extent: usize,
+    row_bytes: usize,
+    offsets: Vec<usize>,
+}
+
+impl ReplyWordLayout {
+    pub(crate) fn from_claims(
+        bytes: &[u8],
+        rows: usize,
+        sums: &[Vec<i32>],
+    ) -> Result<Self, OboroError> {
+        let row_bytes = rows * 2;
+        let mut cursor = HEADER_BYTES + TAG_BYTES;
+        let mut offsets = Vec::with_capacity(sums.len());
+        for position in sums {
+            offsets.push(cursor);
+            cursor += row_bytes + 4 * position.len();
+        }
+        if cursor != bytes.len() {
+            return Err(invalid("wrong OBPC served word layout"));
+        }
+        Ok(Self {
+            prefix: bytes[..HEADER_BYTES + TAG_BYTES]
+                .try_into()
+                .expect("checked frame"),
+            extent: cursor,
+            row_bytes,
+            offsets,
+        })
+    }
+
+    pub(crate) fn served_bytes(&self) -> usize {
+        self.row_bytes * self.offsets.len()
+    }
+
+    /// Read only the served bytes from a file or from one bounded archive member.
+    pub fn read_from(
+        &self,
+        mut source: impl std::io::Read + std::io::Seek,
+        start: u64,
+        extent: u64,
+        output: &mut [u8],
+    ) -> Result<(), OboroError> {
+        use std::io::SeekFrom;
+        if extent != self.extent as u64
+            || start.checked_add(extent).is_none()
+            || output.len() != self.served_bytes()
+        {
+            return Err(invalid("OBPC replay extent changed"));
+        }
+        source.seek(SeekFrom::Start(start))?;
+        let mut prefix = [0; HEADER_BYTES + TAG_BYTES];
+        source.read_exact(&mut prefix)?;
+        if self.prefix != prefix {
+            return Err(invalid("OBPC replay header or binding changed"));
+        }
+        for (&offset, row) in self
+            .offsets
+            .iter()
+            .zip(output.chunks_exact_mut(self.row_bytes))
+        {
+            source.seek(SeekFrom::Start(start + offset as u64))?;
+            source.read_exact(row)?;
+        }
+        Ok(())
+    }
+}
+
 struct Layout {
     grids: Vec<Bf16DigitGrid>,
     prefix: usize,
@@ -578,6 +650,32 @@ impl Bf16ProjectionAnchor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replay_reads_served_words_at_authenticated_offsets_in_an_archive() {
+        let mut frame = vec![17; HEADER_BYTES + TAG_BYTES];
+        frame.extend([1, 2, 3, 4]);
+        frame.extend([0xaa; 16]); // Four diagonal coefficients in the first position.
+        frame.extend([5, 6, 7, 8]);
+        frame.extend([0xbb; 24]);
+        let view = ReplyWordLayout::from_claims(&frame, 2, &[vec![0; 4], vec![0; 6]]).unwrap();
+        let extent = frame.len() as u64;
+        let start = 13;
+        let mut archive = vec![0x42; start as usize];
+        archive.extend(&frame);
+        archive.extend([9; 32]);
+        let read = |archive: &[u8], extent, out: &mut [u8]| {
+            view.read_from(std::io::Cursor::new(archive), start, extent, out)
+        };
+        let mut out = [0; 8];
+        read(&archive, extent, &mut out).unwrap();
+        assert_eq!(out, [1, 2, 3, 4, 5, 6, 7, 8]);
+        assert!(read(&archive, extent + 1, &mut out).is_err());
+        assert!(read(&archive, extent, &mut out[..7]).is_err());
+        assert!(read(&archive[..start as usize + 100], extent, &mut out).is_err());
+        archive[start as usize + HEADER_BYTES] ^= 1;
+        assert!(read(&archive, extent, &mut out).is_err());
+    }
 
     #[test]
     fn public_digit_multiples_equal_direct_signed_scaling() {

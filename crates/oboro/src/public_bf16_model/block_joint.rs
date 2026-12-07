@@ -30,6 +30,19 @@ pub trait JointBlockFiles: SingletonReceipts {
 
     /// A tile can verify before its provisional input is accepted by the graph.
     fn verified_frame(&mut self, _bytes: JointTileBytes) {}
+
+    /// Fill a fixed-size buffer with the served words during causal replay.
+    /// The verifier binds the result to the earlier, fully opened claims.
+    fn reread_reply_words(
+        &mut self,
+        slot: u32,
+        offset: u32,
+        layout: &crate::public_bf16_projection::ReplyWordLayout,
+        output: &mut [u8],
+    ) -> Result<(), OboroError> {
+        let bytes = self.next_tile(slot, offset)?;
+        layout.read_from(std::io::Cursor::new(&bytes), 0, bytes.len() as u64, output)
+    }
 }
 
 pub(super) struct VerifiedProjection {
