@@ -133,3 +133,30 @@ fn different_weights_have_the_same_complete_fixed_query_field_view() {
         assert_eq!(second_gamma * first - gamma * second, raw);
     }
 }
+
+#[test]
+fn no_two_tree_ext12_prefix_geometry_meets_the_uncertified_schedule() {
+    use crate::core::Ext12M31;
+
+    // At least 24 limbs per tree, hence each rounded row count has >= 5 bits.
+    // Grant each tree its best possible row count and more queries than the
+    // real logical mask tape can pack. Every permitted schedule is weaker.
+    let mut best_bits = 0.0_f64;
+    let mut best_geometry = (0, 0);
+    for column_bits in 7..30 {
+        let c = 1 << column_bits;
+        let q = (c - 1).min(MAX_OPENINGS);
+        for domain_bits in column_bits + 1..=30 {
+            let n = 1 << domain_bits;
+            let one = compute_policy3_udr_pcs_error_for::<Ext12M31>(c, n, 5, q).unwrap();
+            let two = crate::core::transcript::round_error_up(one + one);
+            assert!(require_policy3_security(two).is_err());
+            if -two.log2() > best_bits {
+                best_bits = -two.log2();
+                best_geometry = (c, n);
+            }
+        }
+    }
+    assert_eq!(best_geometry, (2048, 4096));
+    assert!((358.26..358.27).contains(&best_bits));
+}
