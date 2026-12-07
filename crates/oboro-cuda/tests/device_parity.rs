@@ -214,17 +214,29 @@ fn missing_device_image_fails_as_unavailable() {
 fn h100_kernel_parity() {
     use oboro_cuda::CudaKernelBackend;
     let gpu = CudaKernelBackend::open(0).expect("an H100 and verified device image are required");
+    assert!(gpu.name().contains("H100"), "driver reports {}", gpu.name());
+    check_hopper_kernels(&gpu);
+}
+
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires a compiled sm_90a device image and an H200 at ordinal zero"]
+fn h200_kernel_parity() {
+    let gpu = oboro_cuda::CudaKernelBackend::open(0)
+        .expect("an H200 and verified device image are required");
+    assert!(gpu.name().contains("H200"), "driver reports {}", gpu.name());
+    check_hopper_kernels(&gpu);
+    circle_merkle::check_hopper(&gpu);
+}
+
+#[cfg(feature = "cuda")]
+fn check_hopper_kernels(gpu: &oboro_cuda::CudaKernelBackend) {
     assert_eq!(gpu.sm(), 90);
-    assert!(
-        gpu.name().contains("H100"),
-        "expected an H100, driver reports {}",
-        gpu.name()
-    );
     for (rows, cols) in [(0, 2), (1, 1), (31, 3), (32, 64), (33, 65)] {
-        check_backend(&gpu, rows, cols);
+        check_backend(gpu, rows, cols);
     }
-    check_cap(&gpu);
-    check_dot(&gpu);
+    check_cap(gpu);
+    check_dot(gpu);
     // K tile edges 15|16|17 and 31|32|33, row tile edges 64|65 and lane groups 64|65.
     for (rows, width, k) in [
         (1, 1, 1),
@@ -236,9 +248,14 @@ fn h100_kernel_parity() {
         (130, 129, 33),
         (67, 200, 4096),
     ] {
-        check_gemm(&gpu, rows, width, k);
+        check_gemm(gpu, rows, width, k);
     }
-    check_gemm_cap(&gpu);
+    check_gemm_cap(gpu);
+    // The last lane uses a second launch after max grid-y tiles.
+    let lanes: Vec<u8> = (0..(65_535 * 64 + 1)).map(|i| (i % 251) as u8).collect();
+    let sums = gpu.int8_gemm(&[-3], &lanes, 1).unwrap();
+    assert_eq!(sums.len(), lanes.len());
+    assert!(sums.iter().zip(lanes).all(|(&y, x)| y == -3 * i32::from(x)));
 }
 
 #[path = "device_parity/circle_merkle.rs"]

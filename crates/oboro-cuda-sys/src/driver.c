@@ -209,12 +209,16 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5],
     case GEMM: {
         // x = K, y = weight rows, z = lanes; first_index is the K stride of both
         // b[0] = lanes[z][stride] and b[1] = weights[y][stride]. b[2] = out[z][y].
-        for (uint32_t g = 0; g < z; g += 64) {
-            CUdeviceptr lanes = b[0] + (uint64_t)g * first_index;
-            CUdeviceptr out = b[2] + (uint64_t)g * y * sizeof(int32_t);
-            uint32_t width = z - g < 64 ? z - g : 64;
+        // A CTA owns a 64-row by 64-lane tile. Batch both dimensions, splitting
+        // launches only at the CUDA grid-y limit.
+        const uint32_t max_width = 65535u * 64;
+        for (uint64_t g = 0; g < z; g += max_width) {
+            CUdeviceptr lanes = b[0] + g * first_index;
+            CUdeviceptr out = b[2] + g * y * sizeof(int32_t);
+            uint32_t width = z - g < max_width ? (uint32_t)(z - g) : max_width;
             void *args[] = { &lanes, &b[1], &out, &x, &y, &width, &first_index };
-            CUresult rc = launch(s, s->gemm, 1 + (y - 1) / 64, 128, args);
+            CUresult rc = s->launch(s->gemm, 1 + (y - 1) / 64, 1 + (width - 1) / 64, 1,
+                                    128, 1, 1, 0, NULL, args, NULL);
             if (rc != CUDA_SUCCESS) return rc;
         }
         return CUDA_SUCCESS;
