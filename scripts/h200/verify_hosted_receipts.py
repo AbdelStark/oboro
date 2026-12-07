@@ -136,7 +136,25 @@ def raw_trace_counts(path, trace, model, native_file_sha):
             "unresolved_relative_failed_only_names": len(unresolved - success)}
 
 
-def checked_reverify(schemas, s, manifest, folder, join, raw_traces, model, native_file_sha):
+def cli_observation(directory, proof, part_file):
+    start_path, end_path = (directory / f"{proof}.{label}.json" for label in ("launch", "completed"))
+    if not start_path.exists() or not end_path.exists():
+        return None
+    start, end = read(start_path), read(end_path)
+    require(start["boot_id"] == end["boot_id"] and start["hz"] == end["hz"] and
+            end["record_sha256"] == digest(part_file)[7:] and start["hz"] > 0,
+            "CLI process and completed record do not share their observed host or digest")
+    offsets = [x["sample_utc_ns"] - x["sample_boottime_ns"] for x in (start, end)]
+    birth_ns = start["birth_ticks"] * (10**9 / start["hz"])
+    elapsed = (end["mtime_ns"] - offsets[0] - birth_ns) / 10**9
+    require(elapsed > 0 and end["mtime_ns"] <= end["sample_utc_ns"], "inconsistent CLI clock readings")
+    return {"start_ticks": start["birth_ticks"], "ticks_per_second": start["hz"],
+            "saved_reverify_record_mtime_ns": end["mtime_ns"],
+            "observed_utc_boottime_offset_change_seconds": (offsets[1] - offsets[0]) / 10**9,
+            "approx_seconds_from_cli_birth_to_saved_verdict": elapsed}
+
+
+def checked_reverify(schemas, s, manifest, folder, join, raw_traces, model, native_file_sha, timing=None):
     merged = folder / "reverify"
     record = checked(schemas, "reverify/1", merged / "reverify.json")
     require(record["run_id"] == s["run_id"] and record["run_manifest_digest"] == s["manifest_sha256"] and
@@ -162,7 +180,8 @@ def checked_reverify(schemas, s, manifest, folder, join, raw_traces, model, nati
         require((trace["run_id"], trace["proof_id"]) == (s["run_id"], name) and
                 verdict["verdict"] == r["verdict"], "receiver verdict/trace mismatch")
         rows.append({"proof_id": name, "proof_digest": r["proof_digest"], "verdict": r["verdict"],
-                     "adapter_reported_raw_exit_code": verdict["raw_exit_code"], "wall_seconds": r["seconds"],
+                     "adapter_reported_raw_exit_code": verdict["raw_exit_code"], "frozen_verify_call_seconds": r["seconds"],
+                     "cli": cli_observation(timing, name, part / "reverify.json") if timing else None,
                      "adapter_seconds": verdict["seconds"], "ch4_gap": checks._trace_gap(trace),
                      "gpu_visible": trace["gpu_visible"], "model_files_present": trace["model_files_present"],
                      "gpu_devices_opened": trace["gpu_devices_opened"],
@@ -508,7 +527,7 @@ def main():
         p = original / "prompts.jsonl"
         require(digest(p) == manifest["workload"]["prompt_set_digest"], "prompt file")
         proofs = check_archive(s, manifest, job, args.evidence / name, args.proof_archive / name if args.proof_archive else None)
-        reverify = checked_reverify(schemas, s, manifest, args.evidence / "guest" / f"{s['slot']}-reverify", join, args.evidence / "raw-traces" / name, model, native_sha)
+        reverify = checked_reverify(schemas, s, manifest, args.evidence / "guest" / f"{s['slot']}-reverify", join, args.evidence / "raw-traces" / name, model, native_sha, args.evidence / "cli-timing" / name)
         output["slots"].append({"slot": s["slot"], "original_manifest_sha256": s["manifest_sha256"],
                                 "archive_receipts": proofs, "reverify": reverify})
         if s["slot"] == 2:
@@ -516,7 +535,7 @@ def main():
             output["controls"] = check_controls(schemas, s, manifest, job, prompts, args.evidence, join)
     results = [r for s in output["slots"] for r in s["reverify"]["proofs"]]
     output["verdicts"] = dict(Counter(r["verdict"] for r in results))
-    output["mean_reverify_seconds"] = statistics.mean(r["wall_seconds"] for r in results)
+    output["mean_frozen_verify_call_seconds"] = statistics.mean(r["frozen_verify_call_seconds"] for r in results)
     output["guest_host_record"] = guest
     output["outer_host_record"] = read(args.evidence / "outer-host.json")
     output["frozen_adjudication"] = adjudicate(args.originals, args.evidence, published["sessions"], schemas,

@@ -92,6 +92,12 @@ def receipt_paths(version, sessions, control_seed):
 def captured_control_paths(root, version):
     """The observer retains public projections, within the frozen level's retry budget."""
     prefix = Path('independent-hosted-cpu') / version / 'control-calls'
+    for slot in ('slot-1', 'slot-2', 'slot-3'):
+        for reply in IDS:
+            for kind in ('launch', 'completed'):
+                path = Path('independent-hosted-cpu') / version / 'cli-timing' / slot / f'{reply}.{kind}.json'
+                if (root / path).exists():
+                    yield path
     for role, maximum in (('C1', 60), ('C2', 20), ('C3', 20)):
         for number in range(1, maximum + 1):
             for name in ('job.json', 'out.json'):
