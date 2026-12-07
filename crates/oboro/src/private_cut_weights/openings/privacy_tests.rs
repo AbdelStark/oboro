@@ -1,5 +1,5 @@
 //! Exact field-view coupling for two different signed sources. Hashes, salts,
-//! the random oracle and the PRG are outside this fixed-challenge experiment.
+//! the random oracle and the PRG are outside these field-only experiments.
 use super::*;
 use crate::core::Ext16M31 as F;
 
@@ -57,13 +57,11 @@ fn translate_ood(first: &[F], second: &[F], ood: &[F], g: F) -> Vec<F> {
         .collect()
 }
 
-#[test]
-fn different_weights_have_the_same_complete_fixed_query_field_view() {
+fn check_signed_sources(adaptive: bool) {
     // One source variable and K(y)=1-y. The first coefficient in each signed
     // pair is the unblinded sum. One nonzero gamma mixes both physical rows.
     let r = F::Z;
     let k = F::ONE - r;
-    let gamma = r + F::from_i64(3);
     let w1 = [F::from_i64(5), F::from_i64(-3)];
     let w2 = [F::from_i64(-7), F::from_i64(17)];
     let (a, b) = (w1[0] - w2[0], (w1[1] - w1[0]) - (w2[1] - w2[0]));
@@ -84,7 +82,35 @@ fn different_weights_have_the_same_complete_fixed_query_field_view() {
     let mut v1 = physical(&[u1[0], u1[1], u1[2], t1, p1], 41);
     let mut v2 = physical(&[u2[0], u2[1], u2[2], t2, p2], 43);
     v1[0] += r;
-    let points = [3, 19];
+    let model_ood1 = physical(&[r, F::from_i64(53)], 47);
+    let mask_ood1 = physical(&[F::ONE, -F::ONE, -F::ONE, r * r, r + F::ONE], 59);
+    let forms = |model: &[F], masks: &[F]| {
+        let [u, t, p] = packed_functionals(&masks[3..8], &[r]).unwrap();
+        [eval_mle(&model[3..5], &[r]) + p, u + t - k * p]
+    };
+    let choose_gamma = |model: &[F], masks: &[F]| {
+        if adaptive {
+            let [a, d] = forms(model, masks);
+            F::from_i64(1 + i64::from((a + d).to_m31_limbs()[0].value() % 61))
+        } else {
+            r + F::from_i64(3)
+        }
+    };
+    let gamma = choose_gamma(&model_ood1, &mask_ood1);
+    let query = |model: &[F], masks: &[F], model_ood: &[F], mask_ood: &[F]| {
+        if !adaptive {
+            return [3, 19];
+        }
+        // The entire mixed rows are public before q0. Only q0 cells and these
+        // earlier messages influence q1. A fixed verifier coin tape is implicit.
+        let z = mix_rows(model, model_ood, gamma);
+        let zm = mix_rows(masks, mask_ood, gamma);
+        let first = ((z[0] + zm[3]).to_m31_limbs()[0].value() % 64) as usize;
+        let observed = eval(model, first) + eval(mask_ood, first);
+        let step = (observed.to_m31_limbs()[0].value() % 63) as usize + 1;
+        [first, (first + step) % 64]
+    };
+    let points = query(&m1, &v1, &model_ood1, &mask_ood1);
     hide_changes_at_original_indices(&m1, &mut m2, points);
     hide_changes_at_original_indices(&v1, &mut v2, points);
     // Data prefixes and signed messages remain in the base field.
@@ -92,14 +118,10 @@ fn different_weights_have_the_same_complete_fixed_query_field_view() {
         .iter()
         .all(|v| v.to_m31_limbs()[1..].iter().all(|&x| x == M31::ZERO)));
 
-    let model_ood1 = physical(&[r, F::from_i64(53)], 47);
-    let mask_ood1 = physical(&[F::ONE, -F::ONE, -F::ONE, r * r, r + F::ONE], 59);
     let model_ood2 = translate_ood(&m1, &m2, &model_ood1, gamma);
     let mask_ood2 = translate_ood(&v1, &v2, &mask_ood1, gamma);
-    let forms = |model: &[F], masks: &[F]| {
-        let [u, t, p] = packed_functionals(&masks[3..8], &[r]).unwrap();
-        [eval_mle(&model[3..5], &[r]) + p, u + t - k * p]
-    };
+    assert_eq!(choose_gamma(&model_ood2, &mask_ood2), gamma);
+    assert_eq!(query(&m2, &v2, &model_ood2, &mask_ood2), points);
     assert_eq!(forms(&m1, &v1), forms(&m2, &v2));
     assert_eq!(
         forms(&model_ood1, &mask_ood1),
@@ -132,6 +154,16 @@ fn different_weights_have_the_same_complete_fixed_query_field_view() {
     for ((&first, &second), &raw) in z1.iter().zip(&z2).zip(&m1) {
         assert_eq!(second_gamma * first - gamma * second, raw);
     }
+}
+
+#[test]
+fn different_weights_have_the_same_complete_fixed_query_field_view() {
+    check_signed_sources(false);
+}
+
+#[test]
+fn adaptive_slope_and_second_column_preserve_the_same_signed_source_field_view() {
+    check_signed_sources(true);
 }
 
 #[test]

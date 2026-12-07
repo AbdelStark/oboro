@@ -80,7 +80,7 @@
         "Construct the joint simulator including adaptive queries, correlations between openings, aborted sessions, rotations and escaping public data. Rank or uniformity of each marginal does not establish uniformity of the joint view.",
         "Relate the ideal model to computational hiding with SHA-512 and an OS-seeded generator. The public single-matrix prototype has short tails and refuses confidential verification."
       ],
-      "finite_checks": ["formal/finite_checks/budget_and_masks.py", "formal/finite_checks/coupled_view.py", "formal/finite_checks/poles_and_circle.py"],
+      "finite_checks": ["formal/finite_checks/budget_and_masks.py", "formal/finite_checks/coupled_view.py", "formal/finite_checks/f13_field_view.py", "formal/finite_checks/poles_and_circle.py"],
       "runtime": [
         {"path": "crates/oboro-pcs/src/mask_ledger.rs", "symbol": "MaskLedger", "scope": "Owns and consumes registered mask payloads under the checks G1 through G4."},
         {"path": "crates/oboro-pcs/src/mask_ledger.rs", "symbol": "combine_coupled_u1_row", "scope": "Includes the PSC row when evaluating a coupled row."},

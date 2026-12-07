@@ -1501,6 +1501,38 @@ fn nc14_public_fraction_layer_rejects_relabelled_branches_and_forged_cubics() {
 }
 
 #[test]
+fn nc14_four_openings_recover_the_signed_cell_of_an_overbudget_circle_row() {
+    use oboro::pcs::circle::eval_circle_coeff_row;
+    use oboro::pcs::mask_prefix::{MaskPrefixError, MaskPrefixLayout};
+    use oboro::pcs::CirclePoint;
+
+    let generator = CirclePoint::subgroup_generator(7).unwrap();
+    let other = generator.mul_scalar(3);
+    let layout = MaskPrefixLayout::new(1, 2, 6, 0, 1, 3).unwrap();
+    assert_eq!((layout.mask_len(), layout.query_budget()), (3, 3));
+    for (prefix, secret) in [([3, 11, 17], 5), ([19, 23, 29], -7)] {
+        let row = [prefix[0], prefix[1], prefix[2], secret].map(M31::from_i64);
+        let signed_slope = |point: CirclePoint| {
+            let pos = eval_circle_coeff_row(&row, 2, point);
+            let neg = eval_circle_coeff_row(&row, 2, point.conjugate());
+            (pos - neg) * (point.y + point.y).inv().unwrap()
+        };
+        // In the physical [1, y, x, xy] row the conjugate differences are b + d*x.
+        let recovered = (signed_slope(generator) - signed_slope(other))
+            * (generator.x - other.x).inv().unwrap();
+        assert_eq!(recovered, M31::from_i64(secret));
+    }
+    assert!(matches!(
+        MaskPrefixLayout::new(1, 2, 6, 0, 1, 4),
+        Err(MaskPrefixError::Tail(TailError::ColumnCapacityExceeded {
+            l_msg: 1,
+            r_rand: 5,
+            capacity: 4,
+        }))
+    ));
+}
+
+#[test]
 fn nc14_bare_quadratic_mask_product_distinguishes_equal_product_children() {
     use oboro::core::Ext16M31;
     use oboro::core::{wire::WireCursor, ExtensionField, WireError};
