@@ -748,6 +748,19 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
             .map_err(Box::new)
     };
     let (frames, opening) = prove(&all, &honest).unwrap();
+    // Two otherwise identical pending tile jobs still have distinct transcript contexts.
+    // Delivering this genuine result to the next slot or row tile must fail in both cases.
+    for (source_slot, output_row_offset) in [(7, 4), (0, 8)] {
+        let wrong_tile = |g| PublicProjectionContext {
+            source_slot,
+            output_row_offset,
+            ..context(g)
+        };
+        let claims = cohorts(&all, &wrong_tile, &activations, &honest);
+        assert!(anchor
+            .verify_reply_opening(&claims, &opening, &limits)
+            .is_err());
+    }
     let (compressed, shared_opening) = anchor
         .prove_reply_opening_with_encoding(
             &cohorts(&all, &context, &activations, &honest),
