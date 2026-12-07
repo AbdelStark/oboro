@@ -74,16 +74,15 @@ def certify(est, w, x, max_w, both_quantized=False):
 
 
 @functools.cache
-def _gemv(path):
-    function = ctypes.CDLL(path).oboro_bf16_gemv
-    function.argtypes = [ctypes.c_void_p] * 4 + [
-        ctypes.c_int,
-        ctypes.c_int,
-        ctypes.c_double,
-        ctypes.c_void_p,
-    ]
-    function.restype = ctypes.c_int
-    return function
+def _kernels(path):
+    library = ctypes.CDLL(path)
+    pointers = [ctypes.c_void_p] * 4
+    ints = [ctypes.c_int, ctypes.c_int]
+    library.oboro_bf16_gemv.argtypes = (
+        pointers + ints + [ctypes.c_double, ctypes.c_void_p]
+    )
+    library.oboro_bf16_certify.argtypes = pointers + ints + [ctypes.c_void_p]
+    return library
 
 
 class Projection:
@@ -96,8 +95,7 @@ class Projection:
             raise ValueError("expected a registered linear matrix")
         self.raw = np.empty_like(raw, subok=False) if weight_int8 else raw
         path = os.environ.get("OBORO_BF16_GEMV")
-        self.gemv = _gemv(path) if path and not weight_int8 else None
-        self.row_max_gpu = None
+        self.kernels = _kernels(path) if path and not weight_int8 else None
         self.weight_int8 = weight_int8
         self.gpu = torch.empty(raw.shape, dtype=torch.float64, device="cuda")
         self.maximum = np.empty(len(raw), dtype=np.float64)
@@ -112,6 +110,9 @@ class Projection:
             self.maximum[sl] = F64[(slab & 0x7FFF).max(axis=1)]
             self.gpu[sl].copy_(torch.from_numpy(slab.copy()).view(torch.bfloat16))
 
+        if self.kernels:
+            self.row_max_gpu = torch.from_numpy(self.maximum).to(self.gpu.device)
+
     def apply(self, inputs, activation_int8):
         import torch
 
@@ -123,7 +124,7 @@ class Projection:
         if activation_int8:
             x = quantize_rows(x)
         if (
-            self.gemv
+            self.kernels
             and not activation_int8
             and len(x) == 1
             and x.shape[1] % 8 == 0
@@ -138,6 +139,23 @@ class Projection:
             .to(device="cuda", dtype=torch.float64)
         )
         estimates = gpu_x @ self.gpu.T
+        if self.kernels and not activation_int8 and 0 < estimates.numel() < 2**31:
+            out = torch.empty_like(estimates, dtype=torch.uint16)
+            k = x.shape[1]
+            bounds = 8 * k * k * 2.0**-53 * F64[(x & 0x7FFF).max(axis=1)]
+            device_bounds = torch.from_numpy(bounds).to(self.gpu.device)
+            code = self.kernels.oboro_bf16_certify(
+                estimates.data_ptr(),
+                device_bounds.data_ptr(),
+                self.row_max_gpu.data_ptr(),
+                out.data_ptr(),
+                len(self.raw),
+                estimates.numel(),
+                torch.cuda.current_stream(self.gpu.device).cuda_stream,
+            )
+            return self._resolve_device(code, out, x).reshape(
+                *inputs.shape[:-1], len(self.raw)
+            )
         out = np.empty((len(x), len(self.raw)), dtype="<u2")
         # Bound host peak memory even for the vocabulary head.
         step = max(1, (1 << 20) // len(x))
@@ -157,13 +175,13 @@ class Projection:
 
         if self.gpu.dtype != torch.bfloat16:
             self.gpu = self.gpu.to(torch.bfloat16)
-        if self.row_max_gpu is None:
-            self.row_max_gpu = torch.from_numpy(self.maximum).to(self.gpu.device)
         gpu_x = torch.from_numpy(x).to(self.gpu.device)
-        out = torch.empty(len(self.raw), device=self.gpu.device, dtype=torch.uint16)
+        out = torch.empty(
+            (1, len(self.raw)), device=self.gpu.device, dtype=torch.uint16
+        )
         k = x.shape[1]
         bound = 8 * k * k * 2.0**-53 * F64[(x & 0x7FFF).max()]
-        code = self.gemv(
+        code = self.kernels.oboro_bf16_gemv(
             self.gpu.data_ptr(),
             gpu_x.data_ptr(),
             self.row_max_gpu.data_ptr(),
@@ -173,13 +191,14 @@ class Projection:
             bound,
             torch.cuda.current_stream(self.gpu.device).cuda_stream,
         )
+        return self._resolve_device(code, out, x)
+
+    def _resolve_device(self, code, out, x):
         if code:
-            raise RuntimeError(f"BF16 GEMV launch returned CUDA error {code}")
+            raise RuntimeError(f"BF16 projection returned CUDA error {code}")
         words = out.cpu().numpy()
-        ambiguous = np.flatnonzero(words == 0x7FFF)
-        for start in range(0, len(ambiguous), 32):
-            rows = ambiguous[start : start + 32]
-            words[rows] = resolve_rows(
-                self.raw[rows], np.broadcast_to(x, (len(rows), k))
-            )
+        positions, rows = np.nonzero(words == 0x7FFF)
+        for start in range(0, len(rows), 32):
+            p, r = positions[start : start + 32], rows[start : start + 32]
+            words[p, r] = resolve_rows(self.raw[r], x[p])
         return words

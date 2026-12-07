@@ -72,6 +72,23 @@ class ProjectionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exceeds finite BF16"):
             Projection(w, False).apply(x, False)
 
+    @unittest.skipUnless(
+        os.environ.get("OBORO_BF16_GEMV"), "requires a built CUDA GEMV"
+    )
+    def test_device_bounds_follow_distinct_positions_and_rows(self):
+        w = np.zeros((5, 7), dtype=np.uint16)
+        w[:, :3] = [
+            [0x7F7F, 0xFF7F, 1],
+            [0x3F80, 0x3B80, 1],
+            [0x8001, 0, 0],
+            [0x0080, 0, 0],
+            [0, 0, 0],
+        ]
+        x = np.zeros((3, 7), dtype=np.uint16)
+        x[:, :3] = [[0x3F80, 0x3F80, 1], [1, 1, 0], [0xBF00, 0xBF00, 0xBF80]]
+        expected = [resolve_rows(w, np.broadcast_to(row, w.shape)) for row in x]
+        np.testing.assert_equal(Projection(w, False).apply(x, False), expected)
+
     def test_integer_buckets_differential(self):
         rng = np.random.default_rng(192)
         w = rng.integers(0x2300, 0x5750, (30, 4096), dtype=np.uint16)

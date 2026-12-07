@@ -22,6 +22,27 @@ __device__ uint16_t round_bf16(double value) {
     return static_cast<uint16_t>(word + (tail > 0x8000 || (tail == 0x8000 && above)));
 }
 
+__device__ uint16_t certify(double sum, double bound_factor, double weight_max) {
+    // BF16 products are exact in binary64. Each product sees at most K
+    // rounded additions; 8*K*K*u*max|x|*max|w| covers any reduction order.
+    double error = __dmul_ru(bound_factor, weight_max);
+    if (__dadd_ru(fabs(sum), error) >= widen(0x7f7f)) {
+        return ambiguous;
+    }
+    // Move one further binary64 value outwards. A zero interval then also
+    // requests exact resolution of the sign of a cancellation.
+    uint16_t lo = round_bf16(nextafter(__dsub_rd(sum, error), -CUDART_INF));
+    uint16_t hi = round_bf16(nextafter(__dadd_ru(sum, error), CUDART_INF));
+    return lo == hi ? lo : ambiguous;
+}
+
+__global__ void certify_rows(const double *estimates, const double *bounds,
+                             const double *row_max, uint16_t *out, int columns, int count) {
+    auto index = blockIdx.x * blockDim.x + threadIdx.x;
+    if (index < static_cast<unsigned>(count))
+        out[index] = certify(estimates[index], bounds[index / columns], row_max[index % columns]);
+}
+
 __global__ void dot_rows(const uint16_t *weights, const uint16_t *input,
                          const double *row_max, uint16_t *output,
                          int k, int rows, double bound_factor) {
@@ -50,18 +71,7 @@ __global__ void dot_rows(const uint16_t *weights, const uint16_t *input,
     if (row >= rows || lane != 0) return;
     sum = (parts[group][0] + parts[group][1]) + (parts[group][2] + parts[group][3]);
 
-    // BF16 products are exact in binary64. Each product sees at most K
-    // rounded additions; 8*K*K*u*max|x|*max|w| covers any reduction order.
-    double error = __dmul_ru(bound_factor, row_max[row]);
-    if (__dadd_ru(fabs(sum), error) >= widen(0x7f7f)) {
-        output[row] = ambiguous;
-        return;
-    }
-    // Move one further binary64 value outwards. A zero interval then also
-    // requests exact resolution of the sign of a cancellation.
-    uint16_t lo = round_bf16(nextafter(__dsub_rd(sum, error), -CUDART_INF));
-    uint16_t hi = round_bf16(nextafter(__dadd_ru(sum, error), CUDART_INF));
-    output[row] = lo == hi ? lo : ambiguous;
+    output[row] = certify(sum, bound_factor, row_max[row]);
 }
 }  // namespace
 
@@ -73,5 +83,15 @@ extern "C" int oboro_bf16_gemv(const uint16_t *w, const uint16_t *x,
         (reinterpret_cast<uintptr_t>(w) | reinterpret_cast<uintptr_t>(x)) % 16)
         return cudaErrorInvalidValue;
     dot_rows<<<(rows + 1) / 2, 256, 0, stream>>>(w, x, row_max, out, k, rows, bound_factor);
+    return cudaGetLastError();
+}
+
+extern "C" int oboro_bf16_certify(const double *estimates, const double *bounds,
+                                 const double *row_max, uint16_t *out, int columns,
+                                 int count, cudaStream_t stream) {
+    if (!estimates || !bounds || !row_max || !out || columns < 1 || count < 1 || count % columns)
+        return cudaErrorInvalidValue;
+    certify_rows<<<1 + (count - 1) / 256, 256, 0, stream>>>(estimates, bounds, row_max, out,
+                                                            columns, count);
     return cudaGetLastError();
 }

@@ -52,9 +52,9 @@ On one 143,771 MiB H200 the numerical process for request 00 took 436.47 s. The 
 
 After a durable proof release, replay its public parts on one CPU and retain the adapter verdict, command trace and the comparison of all 1,023 vocabulary digests. [Public receipt replay and changed-model controls](verify/README.md)
 
-## Certified CUDA decoder projections
+## Certified CUDA projections
 
-For the optional single-row H200 path, compile the device library from the same
+For the optional H200 projection path, compile the device library from the same
 source checkout as the numerical generator. Run the rounding tests on that
 device before running the capture.
 
@@ -66,7 +66,7 @@ export CUBLAS_WORKSPACE_CONFIG=:4096:8
 python scripts/fidelity/test_canonical_linear.py
 ```
 
-The device widens physical BF16 words exactly and encloses each binary64 sum.
+For one decoder row the device reads compact BF16 weights directly. For prefill it checks the binary64 matrix product on the device. Both paths enclose each sum before rounding.
 It returns a BF16 word when both endpoints round to that word. An ambiguous
 result uses the existing exact integer dot product on the host. The tests
 exercise both signs of every adjacent finite BF16 midpoint, a minimum-subnormal
