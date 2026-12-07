@@ -32,12 +32,14 @@ These public H200 measurements cover one request per column. Issuance starts aft
 | --- | --- | --- |
 | What the CPU checks | All 32 blocks and 128,256 vocabulary words at each of 1,023 positions, with all 512 greedy decisions | All 48 blocks, the 24 routed expert selections and all 202,048 vocabulary logits |
 | Issuance on one H200 | 82.95 s native, **104.84 s** through packing and durable release | **595.64 s** for 914 receipts, with 16 host workers |
-| CPU verification | **1,051.04 s** on one Linux logical CPU | **672.44 s** on Linux and **588.01 s** on an Apple M4 Max |
+| CPU verification | **1,051.04 s** on one Linux logical CPU. A later eight-core Linux verifier took **693.01 s** on the same proof | **672.44 s** on Linux and **588.01 s** on an Apple M4 Max |
 | Public package | 31.69 GB, 336 tile openings | 7.86 GB, 914 receipts |
 | Interactive soundness bound, conditional on binding commitments | 386.16 bits | 384.72 bits |
 | Numerical cross-check | Every winner and every full-vocabulary digest at all 1,023 positions | Independent logit and trace digests matched, and seven changed packages or claims were rejected |
 
 On the same H200 and prompt, certifying BF16 projection outputs on the GPU reduced numerical generation from 255.60 s to 197.88 s, including setup and capture. The two programs produced identical 5.63 GB captures. Repeating the comparison with a one-word change to the checkpoint gave 293.11 s and 216.03 s, again with identical captures between implementations. [Generation timings and output digests](docs/measurements/llama31-8b-h200-certified-projections.json)
+
+On a separate Linux host, scheduling whole tile openings across eight persistent workers reduced replay of the packed proof from 841.52 to 693.01 s. Both receivers emitted identical results across all 1,023 positions. Peak sampled memory rose from 0.58 to 1.50 GiB. [Paired measurement and wrong-tile control](docs/measurements/llama31-8b-h200-coarse-tile-verification.md)
 
 The raw 61.30 GB encoding of a separate 8B reply from the same frozen prompt also verified on an Apple M4 Max. Its fastest measured native replay took 601.21 s. Earlier H100 runs used different proof encodings, host worker counts and storage. [8B Mac replay](docs/measurements/llama31-8b-h200-m4-replay.md) · [8B H100 measurement](docs/measurements/llama31-8b-public-reply-wide.md) · [Maverick H100 measurement](docs/rfcs/RFC-0006-maverick-moe-and-vocab-crossovers.md#public-active-expert-proof-and-independent-cpu-replay)
 
@@ -120,7 +122,7 @@ The notes state their hardware and their limits, and link their raw records.
 | --- | --- |
 | [H200 generation on the first frozen 512 + 512 request](docs/measurements/llama31-8b-h200-generation.json) | 436.47 s including setup and capture. All 1,023 vocabulary digests and the 5.63 GB capture match the recorded H100 computation |
 | [Single-request H200 prefill experiment](docs/measurements/llama31-8b-h200-single-prefill.json) | 405.27 to 255.60 s through capture on one board. The scalar and blocked programs agreed on every position, capture byte and final KV digest with both the original and changed checkpoint |
-| [Five-request H200 generation experiment](docs/measurements/llama31-8b-h200-batched-generation.json) | 1,785.77 to 971.08 s on one board. All five 5.63 GB captures and all 5,115 position records matched |
+| [Five-request H200 generation experiment](docs/measurements/llama31-8b-h200-batched-generation.json) | 1,785.77 s initially, 971.08 s with cached attention, and 588.19 s with certified projections and native exact fallback. All five 5.63 GB captures and all 5,115 position records matched |
 | [H200 signed byte contractions](docs/measurements/h200-byte-gemm.json) | 11.05 to 5.48 ms median for 1,024 rows, reduction length 4,096 and 4,093 lanes |
 | [Lossless public proof encoding on H200](docs/measurements/llama31-8b-h200-packed-issuance.json) | 31.69 GB packed and 61.30 GB raw for the same request. Both independently verified on one core. Issuance through publication took 104.84 and 124.58 s respectively |
 | [A 512 + 512 reply with one opening per tile](docs/measurements/llama31-8b-public-reply-wide.md) | 71 s to issue, 2,042 s to verify, 15 requests checked |

@@ -50,6 +50,16 @@
       "decode_and_finalize_seconds": 556.7680993801914,
       "total_seconds": 971.0770062417723,
       "peak_tensor_bytes": 60248620544
+    },
+    "native_exact_bins": {
+      "revision": "74456374b5143ec1c6165da6845026b058bfa725",
+      "generation_batch": 5,
+      "setup_seconds": 31.598955739289522,
+      "prefill_seconds": 175.2214134237729,
+      "decode_and_finalize_seconds": 381.36498743714765,
+      "total_seconds": 588.1853568493389,
+      "peak_tensor_bytes": 60294213120,
+      "method": "A subsequent run on the same board with certified prefill and decode projections and native exact integer fallback. Each physical capture was rehashed against the original. Positions, grids and reply files were compared to both earlier runs. Each final KV digest below was emitted by this candidate."
     }
   },
   "requests": [
@@ -62,7 +72,8 @@
       "request_sha512": "9c0b651f9d8a46908b33da335c83bd899b8c42a2ed02703acd6da7765c6a853dc8b4e4a57271bd01e8e2d94fb46365c96cafa18f5fd9afaaf793325ae18c2b17",
       "activation_grid_sha512": "92a6f64feef2ef29c7f44ef1d7987717cb5451b4bc9ca131551c41ed74e13cf85ac051380fc6cadcbdc3d07b83715928adf55a5508c36b826c235e0f812e0ca2",
       "position_records_file_sha512": "b75a2cec86af34a3a505001243dfabd1d8c96ca0b0c72b9d416db407fd3b7df31494e5d035f77b58685c6dc613f4b9da2dd9dd6e525a12fde29f7b10db8671fd",
-      "frozen_reference_prefix_tokens": 46
+      "frozen_reference_prefix_tokens": 46,
+      "native_exact_bins_final_kv_sha512": "3cca8346b50a332130c20f7ec4ea44b30cbb2ca8aaae7da9fd7819b41f1a019599f7c9dd903ee20689073c7a043d66a5ad4dcc39fa484d2c3c506b026fcd8801"
     },
     {
       "index": 1,
@@ -73,7 +84,8 @@
       "request_sha512": "84e58f92b210bb18b4339a02613e584ef04cfd93cc7b1d4643d0413848e3c6f9d4db782052e31b377d05006a26e30c508ea0020bbc3d8b25ec2cfd426f3cd2eb",
       "activation_grid_sha512": "4243c0b1172c9b5072a126779a6b433228befb9bb9d21c2e53073960db2346d931bed7e4f704be47f3157c888d716cd89425ad6af51a90ce04d1437ed19f3583",
       "position_records_file_sha512": "42422bfe03d9514fa5aae2564fefa345d20b11821cadadb0e808d8e91fe7ad4630650b34b2cf20f45844af5202ea9ba82b0a029cc233a8600290cf8a12c82bb4",
-      "frozen_reference_prefix_tokens": 11
+      "frozen_reference_prefix_tokens": 11,
+      "native_exact_bins_final_kv_sha512": "c4ae95fd2374e0e6ac710cb2293c8c062213032b9145f781eb90fa5fe6e81572f7edd14a787b0e5e32a31341d0fcf2ba2ba73d3f05f1bf9b5c781dd2736604a9"
     },
     {
       "index": 2,
@@ -84,7 +96,8 @@
       "request_sha512": "82d1c3b666216d686dfec830da09ff3942c5cd08f1373f49ef9b17f1b9fb882f3ad09827c8e4182c6faf45a35f34d2ec95206e44cb848730edb35bf2a6159bff",
       "activation_grid_sha512": "63277761dc87a083f939270795d1ae929ce23276653e4a040f5290646e30c81eb32d289b4145ae613e7d1d44f470b864fd03667f3ebc75019a418dcc8083e46f",
       "position_records_file_sha512": "c802c6aaa153f676a5929af01765fac23589cf104be88660f6da381f2e6978645efa09c4fc1462748fb8fc70a22318ad44f23775ff6a9ad9aa9439adcbf39ead",
-      "frozen_reference_prefix_tokens": 52
+      "frozen_reference_prefix_tokens": 52,
+      "native_exact_bins_final_kv_sha512": "c36a7442b0d78d4decc2a1c9eb7e126dc4d8a9e38c3cc796f388a002e114321901435f15f7c7f6cfa6b46fe02f0ee2719439b73f558e47d1720a32ec231da237"
     },
     {
       "index": 3,
@@ -95,7 +108,8 @@
       "request_sha512": "cf4b97d9a95dd5df37b38e7045ce0aa9177a5a6715e09d0f9d4b0338158eaa8bb55921e99a63f24b7143bbff865595d44d299a3a72c3583aff9738223a2030f5",
       "activation_grid_sha512": "0cc6a6dedaa79cd73268e8f60e9ca81951801ea48b5139f0b12cc620dbd22c1044048c86ab9db6488ec7fc77a761f6ae6d5d61e66418f54b19e8bb36b8b8fb94",
       "position_records_file_sha512": "6312a92859fe59991a290c2a2e8b623d4202a864e2a9badb089e9da293dcda1cb6bf0879dbb02ab96022ae386a8088805b2310f897093180efd7445a98108c54",
-      "frozen_reference_prefix_tokens": 33
+      "frozen_reference_prefix_tokens": 33,
+      "native_exact_bins_final_kv_sha512": "fb318c39bf5fc09ec51f0a0b796374a6a50ae5756fea09f29bcc6def73f4c83dac772d97012c483615f7e6ecf331e811f932695cbb4bd25893976330a23bc9ed"
     },
     {
       "index": 4,
@@ -106,7 +120,8 @@
       "request_sha512": "ce9c87532ee6cd68668e0bfc0584b0513ca369dafa585b6672e5da7e91c76fc8641d809b31b1c37dd5ec66f38b724c5942ed01963bb9fa4839ae19e06294ed51",
       "activation_grid_sha512": "6e89b2a47ce61321724a42f85ce01905f64d85ce40005c5d02f0786b0220d43b6970a7084e6175cc6278d1d78a5a3603476cb1f8465f199abbe152c5a97548c2",
       "position_records_file_sha512": "8ab6eb7d3695dcaa769c70339e34fe75b1a92f1aed7b5596bb697bcf50a1fd0b377c2fe5634d569303f8b3648ec40625eb8a656c372eabca5fff3c491bf5e8af",
-      "frozen_reference_prefix_tokens": 23
+      "frozen_reference_prefix_tokens": 23,
+      "native_exact_bins_final_kv_sha512": "0950fc8f4e4fbb319462bd718dbac8a026c7694d74dde35434c15647fb1968797961bddf67bbf5d8126f470e893067fc74a0718f0f4c6c4ca81e56e907d7a7e9"
     }
   ]
 }

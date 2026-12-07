@@ -174,5 +174,67 @@
     "method": "The native fallback splits exact, signed BF16 products into nineteen int64 bins in units of 2^-266. Arbitrary-precision integer rounding still resolves each ambiguous row. The timings include setup, overlap checks, prefill, autoregressive generation and capture close.",
     "device_tests_passed": 6,
     "observations": "One full original and one full changed-checkpoint run of this source. Both matched all 1,023 position records and every capture byte. The original decode took longer in this observation. CPU load and cache state varied."
+  },
+  "host_rounding_on_second_h200": {
+    "hardware": {
+      "gpu": "NVIDIA H200",
+      "gpu_count": 1,
+      "linux": "6.8.0-155-generic",
+      "driver": "620.70.10",
+      "power_limit_w": 700,
+      "cpu_affinity": [
+        170,
+        171
+      ]
+    },
+    "method": "One baseline-first paired run on a second shared machine. Both arms process slot 1 request 00 with native exact bins. The candidate rounds host binary64 arrays in a single integer pass. CPU verification and storage traffic overlapped parts of the experiment. Cache state was uncontrolled.",
+    "arms": {
+      "before": {
+        "revision": "74456374b5143ec1c6165da6845026b058bfa725",
+        "sha256": {
+          "ops.so": "4e8c493d5d4abe915085313089a5d64261a36905c18907e56d07fe44b69b4e96",
+          "bf16_gemv.cu": "b9790d28d15da69f39e881c020e7645b714514b4f1dc7361c0eccfa3b26f9047",
+          "canonical_ops.py": "683624b80971fbb1287ea0ceb86215c6eda41c9639dece47baaae1ed7a90ecdf",
+          "canonical_linear.py": "0a065ff92381df731380c95690e54ea4892e29406d8bf8a3ce97edf1fd48e822"
+        },
+        "generation_batch": 1,
+        "setup_seconds": 29.23187576300552,
+        "prefill_seconds": 44.08433783899818,
+        "decode_and_finalize_seconds": 94.17361587499909,
+        "total_seconds": 167.48982976299885,
+        "peak_tensor_bytes": 60125669888,
+        "remaining_511_steps_seconds": 93.83277951199852
+      },
+      "after": {
+        "revision": "558a1cdd76678f5fa5523cc61a0db1aa8930f274",
+        "sha256": {
+          "ops.so": "17780b1d8e2109567019e8e10634975104843751ceafd3ea895c07e8bc60331a",
+          "bf16_gemv.cu": "1b59fa8a32a2b2dc70656d36aaa6f923fe307fe99e307d6e20fb0391cf7a3a62",
+          "canonical_ops.py": "9fb7cc5dac4df865f2bd1c9ee6894804adfcaa97749ea0c5c01f8041dd62a2a4",
+          "canonical_linear.py": "0a065ff92381df731380c95690e54ea4892e29406d8bf8a3ce97edf1fd48e822"
+        },
+        "generation_batch": 1,
+        "setup_seconds": 34.181179107996286,
+        "prefill_seconds": 46.092575007998676,
+        "decode_and_finalize_seconds": 82.34608321700216,
+        "total_seconds": 162.6198378609988,
+        "peak_tensor_bytes": 60125669888,
+        "remaining_511_steps_seconds": 82.00966904000234
+      }
+    },
+    "tests": {
+      "candidate_passed": 7,
+      "host_rounding": "Both signs of every finite adjacent BF16 midpoint, the overflow threshold, signed zeros, and the next binary64 values on both sides. A fixed-seed random finite binary64 sample, scalar, strided and empty inputs also matched the independent NumPy implementation."
+    },
+    "equality": {
+      "physical_capture_bytes": 5634258432,
+      "physical_capture_sha512": "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+      "final_kv_sha512": "3cca8346b50a332130c20f7ec4ea44b30cbb2ca8aaae7da9fd7819b41f1a019599f7c9dd903ee20689073c7a043d66a5ad4dcc39fa484d2c3c506b026fcd8801",
+      "equal_files": [
+        "positions.json",
+        "reply.json",
+        "activation-grid-widths.u8"
+      ]
+    }
   }
 }
