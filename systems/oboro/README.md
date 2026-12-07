@@ -6,38 +6,49 @@ This private candidate runs the frozen Llama 3.1 8B workload at 512 prompt and 5
 
 | Field | Rehearsal build |
 | --- | --- |
-| Source commit | `db8c6ac666229a2c6989062dda89ea8fd8f889a7` |
-| Platform and local tag | `linux/amd64`, `oboro-adapter:ad5-h200-v5` |
-| OCI manifest | `sha256:6048c759e176e3f0a3cd53be90d86fbe6d4396bf594796ecd312bb0840b077c5` |
-| OCI config | `sha256:322495dd147cb5ea09a7fafddb7d5e3cc978724ef5b3b13cec426f4a239098c6` |
-| CUDA issuer SHA-256 | `5e834735d0a406634da8b8682e5b39f683e15dd1d738de18a3f1a5ecff31a883` |
-| H200 BF16 GEMV library SHA-256 | `f15489c8c85f5a29421ce0835eae4eba3b859cc454a3bc1611f48bc1fceb2ee1` |
-| CPU verifier SHA-256 | `c50ee898fe74cd6c2e495139dd8c1715fd2d24090917dbd6ce4e001d99d5189f` |
+| Source commit | `1ad3a34326139db9f945d2c61c17cc40c293e1e8` |
+| Platform and local tag | `linux/amd64`, `oboro-adapter:ad5-h200-v6` |
+| OCI manifest | `sha256:a17805c0112d397a4e08718c94851652a1154827a3dbadfa77cf885aa6d966e6` |
+| OCI config | `sha256:2a10dd0f5038ad6b6db97b204ebcda044e7293a5928bd1d434f86fdf5599267e` |
+| CUDA issuer SHA-256 | `9785dbd0bfd954b48ac03548289b507cdb97bbe4a74c37a263e3ee937878c98c` |
+| H200 BF16 GEMV library SHA-256 | `651750efd710f2280e4554cdb3de15ba169ec40f04999fe7250ab49533a8db03` |
+| CPU verifier SHA-256 | `5ecd64d1fec67f5d504d16bbbba597f96b1453a6381006ee03cfd32afefbd21b` |
 
-The offline handoff reuses the compiler and runtime layers from `oboro-ad5-operator.tar` (SHA-256 `1eaa433ab992cd860fcbc2df382918b551731b4f6fafc2b8cdd9befd263b5667`). `oboro-v5-operator-delta.tar.gz` (SHA-256 `72f55e6751cc9df4cbaa1eadceea82f34ec8d772c33b8533995065a4483da942`) supplies the new manifests and changed blobs. `oboro-v5-operator-context.tar.gz` (SHA-256 `1988f5a1215d9fc607cb340665e433415002968c9b73832321bf733813ead82c`) supplies the complete build context for a native rebuild. The harness mounts the model files.
+The offline handoff reuses the compiler and runtime layers from `oboro-ad5-operator.tar` (SHA-256 `1eaa433ab992cd860fcbc2df382918b551731b4f6fafc2b8cdd9befd263b5667`). `oboro-v6-operator-delta.tar.gz` (SHA-256 `b7657262dc46dff83cf60ad788e82e5d99fc19f678a2f6d98af303b474181615`) supplies the new manifests and changed blobs. `oboro-v6-operator-context.tar.gz` (SHA-256 `6de6101ca883139cec99c7519650f5ae3eec771ef93f9c59226a8bedcaff4730`) supplies the complete build context for a native rebuild. The harness mounts the model files.
 
-Rust 1.89.0 built both Linux x86-64 executables in the pinned compiler and CUDA userspace. NVCC 12.4 compiled the SM90 BF16 library with flush-to-zero disabled. The library certifies projections, accumulates ambiguous products in exact integer bins and rounds host binary64 arrays to BF16. The CPU verifier uses SIMD SHA-512 and schedules whole tile openings within its CPU affinity. BuildKit received the compiler outputs as a named context. The image passed 11 CLI adapter tests and its offline dependency checks under UID 10001. A fresh Vast H200 booted the manifest, ran consecutive `info` and `setup` calls and matched the integer oracle on 128 outputs in both projection paths. The host used cgroup v1. Its device checks are standalone measurements.
+Rust 1.89.0 built both Linux x86-64 executables in the pinned compiler and CUDA userspace. NVCC 12.4 compiled the SM90 library with flush-to-zero disabled. The library certifies projections and singleton causal attention and sends ambiguous results to the independent host arithmetic. The CPU verifier uses ordered SHA-512 compression and verifies independent tile openings on its available cores. BuildKit received the compiler outputs as a named context. The manifest-pinned image passed 11 adapter tests and its numerical dependency checks offline as UID 10001. On a physical H200, the extracted image payload passed consecutive `info` and `setup` calls, matched the integer oracle on 128 projection outputs and passed the 393-prefix attention test with a poisoned future cache and an overflowing score. A fresh host booted the private V6 manifest and repeated those checks at `/opt/oboro` with `CUDA_VISIBLE_DEVICES=0`, matching the frozen runner’s single-GPU binding. Unrestricted `setup` saw four physical H200 devices and rejected that configuration.
 
-Load and check the package from an offline Linux Docker environment with an empty `oboro-oci` directory.
+In an offline Linux Docker environment, verify the three artifact SHA-256 values above, then restore the image into an empty `oboro-oci` directory. Run the following commands from the repository root with the three artifacts in the current directory.
 
 ```sh
 mkdir oboro-oci
 tar -xf oboro-ad5-operator.tar -C oboro-oci
-tar -xzf oboro-v5-operator-delta.tar.gz -C oboro-oci
+tar -xzf oboro-v6-operator-delta.tar.gz -C oboro-oci
 tar -C oboro-oci -cf - oci-layout index.json manifest.json blobs | docker load
 docker run --rm -i --platform linux/amd64 --network=none --read-only \
   --user 10001:10001 --cap-drop=ALL --security-opt no-new-privileges \
   --tmpfs /tmp:rw,size=64m,mode=1777 --entrypoint /opt/conda/bin/python \
-  oboro-adapter:ad5-h200-v5 - < systems/oboro/check-runtime.py
+  oboro-adapter:ad5-h200-v6 - < systems/oboro/check-runtime.py
 ```
 
-For a native rebuild, unpack `oboro-v5-operator-context.tar.gz` into a new directory and use both locally available base manifests. To regenerate that context from this Git checkout, use `python3 systems/oboro/materialize.py /tmp/oboro-context --package-dir /path/to/locked/packages` with Python 3.11+. Omit `--package-dir` to fetch the four packages by their locked URLs. Both forms authenticate the exported Git tree and package bytes against [inputs.lock](inputs.lock).
+For a native rebuild, unpack `oboro-v6-operator-context.tar.gz` into a new directory and use both locally available base manifests. To regenerate that context from this Git checkout, use `python3 systems/oboro/materialize.py /tmp/oboro-context --package-dir /path/to/locked/packages` with Python 3.11+. Omit `--package-dir` to fetch the four packages by their locked URLs. Both forms authenticate the exported Git tree and package bytes against [inputs.lock](inputs.lock).
 
 ```sh
 mkdir /tmp/oboro-context
-tar -xzf oboro-v5-operator-context.tar.gz -C /tmp/oboro-context
+tar -xzf oboro-v6-operator-context.tar.gz -C /tmp/oboro-context
 docker buildx build --platform linux/amd64 --network=none --provenance=false \
   --load --metadata-file /tmp/oboro-build.json -t oboro-adapter:rebuilt /tmp/oboro-context
+```
+
+On a machine with one visible H200 and NVIDIA Container Toolkit, repeat the device differential directly from the restored image. The test reads the image's numerical modules and CUDA library and compares accepted contexts with canonical host arithmetic.
+
+```sh
+docker run --rm --platform linux/amd64 --gpus '"device=0"' --network=none --read-only \
+  --user 10001:10001 --cap-drop=ALL --security-opt no-new-privileges \
+  --tmpfs /tmp:rw,size=64m,mode=1777 \
+  -e PYTHONPATH=/opt/oboro/deps:/opt/oboro/src/scripts:/opt/oboro/src/scripts/fidelity \
+  -v "$PWD/scripts/fidelity/test_device_attention.py:/tmp/test_device_attention.py:ro" \
+  --entrypoint /opt/conda/bin/python oboro-adapter:ad5-h200-v6 /tmp/test_device_attention.py -v
 ```
 
 ## Frozen harness integration

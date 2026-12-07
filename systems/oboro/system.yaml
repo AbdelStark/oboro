@@ -5,11 +5,11 @@ contract: adapter/1
 upstream:
   repo: AbdelStark/oboro
   url: https://github.com/AbdelStark/oboro
-  commit: "db8c6ac666229a2c6989062dda89ea8fd8f889a7"
+  commit: "1ad3a34326139db9f945d2c61c17cc40c293e1e8"
 # The local rehearsal names the config. A hosted registry installation binds its manifest.
 image:
   repository: local/oboro
-  digest: sha256:322495dd147cb5ea09a7fafddb7d5e3cc978724ef5b3b13cec426f4a239098c6
+  digest: sha256:2a10dd0f5038ad6b6db97b204ebcda044e7293a5928bd1d434f86fdf5599267e
 workloads: [l1-l31-8b-p512-o512]
 profile: prover-h200-hosted
 deterministic_proofs: false

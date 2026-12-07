@@ -2,13 +2,13 @@ schema: claim/1
 system: oboro
 configuration: public-bf16-reply
 card_version: 1
-upstream: {repo: AbdelStark/oboro, commit: "db8c6ac666229a2c6989062dda89ea8fd8f889a7"}
+upstream: {repo: AbdelStark/oboro, commit: "1ad3a34326139db9f945d2c61c17cc40c293e1e8"}
 claim_class: greedy-continuation/exact-match/committed-weights
 relation: >
   Acceptance binds the supplied 512-token prompt and 512-token greedy continuation to the
   registered Llama 3.1 8B checkpoint and Oboro's canonical BF16 arithmetic. Starting with
   empty KV, the verifier checks every position and every emitted lowest-index argmax.
-relation_formal: docs/rfcs/RFC-0009-public-bf16-joint-opening.md@db8c6ac666229a2c6989062dda89ea8fd8f889a7
+relation_formal: docs/rfcs/RFC-0009-public-bf16-joint-opening.md@1ad3a34326139db9f945d2c61c17cc40c293e1e8
 security:
   notion: {kind: soundness, verifier: "replay_llama_pair reply under the caller's registry and request pins"}
   level: >
@@ -51,21 +51,21 @@ availability: research
 quality_gap:
   - metric: Leading exact tokens versus frozen FI-1 on the 15 published inputs
     value: Mean 100.87 of 512, median 36, two complete matches in the upstream internal replay.
-    source: docs/measurements/llama31-8b-public-512-generation.md@db8c6ac666229a2c6989062dda89ea8fd8f889a7
+    source: docs/measurements/llama31-8b-public-512-generation.md@1ad3a34326139db9f945d2c61c17cc40c293e1e8
 sources:
-  relation: crates/oboro/src/public_bf16_model/reply.rs@db8c6ac666229a2c6989062dda89ea8fd8f889a7
-  relation_formal: docs/rfcs/RFC-0009-public-bf16-joint-opening.md@db8c6ac666229a2c6989062dda89ea8fd8f889a7
-  security.notion: crates/oboro/src/public_bf16_model/reply.rs@db8c6ac666229a2c6989062dda89ea8fd8f889a7
-  security.level: docs/rfcs/RFC-0009-public-bf16-joint-opening.md@db8c6ac666229a2c6989062dda89ea8fd8f889a7
-  security.model: docs/rfcs/RFC-0009-public-bf16-joint-opening.md@db8c6ac666229a2c6989062dda89ea8fd8f889a7
-  security.setup: docs/rfcs/RFC-0009-public-bf16-joint-opening.md@db8c6ac666229a2c6989062dda89ea8fd8f889a7
-  zero_knowledge: docs/rfcs/RFC-0009-public-bf16-joint-opening.md@db8c6ac666229a2c6989062dda89ea8fd8f889a7
-  assumptions: docs/rfcs/RFC-0009-public-bf16-joint-opening.md@db8c6ac666229a2c6989062dda89ea8fd8f889a7
-  coverage: crates/oboro/src/public_bf16_model/reply.rs@db8c6ac666229a2c6989062dda89ea8fd8f889a7
-  binding: docs/rfcs/RFC-0009-public-bf16-joint-opening.md@db8c6ac666229a2c6989062dda89ea8fd8f889a7
-  residual: docs/rfcs/RFC-0009-public-bf16-joint-opening.md@db8c6ac666229a2c6989062dda89ea8fd8f889a7
-  residual.fidelity: docs/measurements/llama31-8b-public-512-generation.md@db8c6ac666229a2c6989062dda89ea8fd8f889a7
-  availability: docs/measurements/llama31-8b-public-reply-wide.md@db8c6ac666229a2c6989062dda89ea8fd8f889a7
-  forbidden_flags: scripts/inferenceproofs-adapter.py@db8c6ac666229a2c6989062dda89ea8fd8f889a7
+  relation: crates/oboro/src/public_bf16_model/reply.rs@1ad3a34326139db9f945d2c61c17cc40c293e1e8
+  relation_formal: docs/rfcs/RFC-0009-public-bf16-joint-opening.md@1ad3a34326139db9f945d2c61c17cc40c293e1e8
+  security.notion: crates/oboro/src/public_bf16_model/reply.rs@1ad3a34326139db9f945d2c61c17cc40c293e1e8
+  security.level: docs/rfcs/RFC-0009-public-bf16-joint-opening.md@1ad3a34326139db9f945d2c61c17cc40c293e1e8
+  security.model: docs/rfcs/RFC-0009-public-bf16-joint-opening.md@1ad3a34326139db9f945d2c61c17cc40c293e1e8
+  security.setup: docs/rfcs/RFC-0009-public-bf16-joint-opening.md@1ad3a34326139db9f945d2c61c17cc40c293e1e8
+  zero_knowledge: docs/rfcs/RFC-0009-public-bf16-joint-opening.md@1ad3a34326139db9f945d2c61c17cc40c293e1e8
+  assumptions: docs/rfcs/RFC-0009-public-bf16-joint-opening.md@1ad3a34326139db9f945d2c61c17cc40c293e1e8
+  coverage: crates/oboro/src/public_bf16_model/reply.rs@1ad3a34326139db9f945d2c61c17cc40c293e1e8
+  binding: docs/rfcs/RFC-0009-public-bf16-joint-opening.md@1ad3a34326139db9f945d2c61c17cc40c293e1e8
+  residual: docs/rfcs/RFC-0009-public-bf16-joint-opening.md@1ad3a34326139db9f945d2c61c17cc40c293e1e8
+  residual.fidelity: docs/measurements/llama31-8b-public-512-generation.md@1ad3a34326139db9f945d2c61c17cc40c293e1e8
+  availability: docs/measurements/llama31-8b-public-reply-wide.md@1ad3a34326139db9f945d2c61c17cc40c293e1e8
+  forbidden_flags: scripts/inferenceproofs-adapter.py@1ad3a34326139db9f945d2c61c17cc40c293e1e8
 reviewed_by: []
 forbidden_flags: []

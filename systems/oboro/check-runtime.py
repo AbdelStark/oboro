@@ -57,6 +57,10 @@ check(
 )
 blocked = importlib.import_module("llama31-l1-batch")
 check(callable(blocked.block), "missing blocked prefill entry point")
+check(
+    callable(kernels.oboro_bf16_attention) and callable(blocked.DeviceAttention.open),
+    "missing certified causal attention",
+)
 ctl = importlib.import_module("llama31_l1_model_pins")
 check(ctl.record()["digest_w_prime"] == "sha512:" + ctl.CHANGED_K, "control digest pin")
 numeric.load_kv()
