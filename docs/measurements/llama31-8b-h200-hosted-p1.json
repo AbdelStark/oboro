@@ -109,6 +109,20 @@
           }
         ],
         "twin": null
+      },
+      "frozen_ch1a": {
+        "system_manifest_digest": "sha256:3d105fd16e6ba55623e21550549bd9cbcfdf159b35281a5fa80058a4881ce63f",
+        "p1_refusals_stops": [],
+        "failed_answer_registered": false,
+        "trial_outcomes": [
+          "error",
+          "error",
+          "error"
+        ],
+        "p1_state": "undecided",
+        "cause": "not resolved",
+        "note": "P1: no counted trial stored",
+        "rule": "The level release adjudicator counts an issuer refusal only if the immutable system descriptor predeclared its stop or its failed-answer pattern."
       }
     },
     "v4": {
@@ -217,6 +231,20 @@
           }
         ],
         "twin": null
+      },
+      "frozen_ch1a": {
+        "system_manifest_digest": "sha256:43715ba79fb4222a182ab8707a5fd61216c812dde84e522bbb760c1fdb4578cd",
+        "p1_refusals_stops": [],
+        "failed_answer_registered": false,
+        "trial_outcomes": [
+          "error",
+          "error",
+          "error"
+        ],
+        "p1_state": "undecided",
+        "cause": "not resolved",
+        "note": "P1: no counted trial stored",
+        "rule": "The level release adjudicator counts an issuer refusal only if the immutable system descriptor predeclared its stop or its failed-answer pattern."
       }
     }
   }
