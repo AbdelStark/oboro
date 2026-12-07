@@ -204,7 +204,8 @@ def main():
     parser.add_argument("--max-additional-bytes", type=int, help="cap additional disk space used by the group parts")
     parser.add_argument("--group", type=int, choices=range(GROUPS), help="stage only this group for inspection")
     args = parser.parse_args()
-    if args.destination.exists() or file_hash(args.source_manifest) != args.source_manifest_sha256:
+    ADAPTER["public_file"](args.source_manifest, 128 << 10)
+    if args.destination.is_symlink() or args.destination.exists() or file_hash(args.source_manifest) != args.source_manifest_sha256:
         raise ValueError("expected fresh destination and matching source manifest pin")
     records = args.destination.with_name(args.destination.name + "-records")
     records.mkdir(exist_ok=True)
@@ -222,6 +223,12 @@ def repack(args, records):
         raise ValueError("wrong source part inventory")
     stage = args.destination.with_name("." + args.destination.name + ".partial")
     stage.mkdir(exist_ok=True)
+    # Discard only this driver's unpublished partial file after an interrupted run.
+    # Completed archives live in stage, and the directory lock excludes another writer.
+    inflight = records / "inflight"
+    inflight.mkdir(exist_ok=True)
+    for scratch in ("candidate.tar", "record.json"):
+        (inflight / scratch).unlink(missing_ok=True)
     indices = range(len(names)) if args.group is None else [args.group]
     for g in indices:
         item, name = source[g], names[g]
@@ -244,28 +251,31 @@ def repack(args, records):
         ADAPTER["public_file"](original, 64 << 30)
         if original.stat().st_size != item["bytes"] or file_hash(original) != item["sha256"]:
             raise ValueError(f"source digest mismatch for {name}")
-        with tempfile.TemporaryDirectory(dir=stage) as tmp:
-            candidate = Path(tmp) / name
-            if name == "openings.tar":
-                os.link(original, candidate)
-                data = dict(hardlinked=True)
-            else:
-                data = write_group(original, candidate, 31 if g == GROUPS - 1 else 32)
-            data.update(name=name, source_bytes=item["bytes"], source_sha256=item["sha256"], bytes=candidate.stat().st_size,
-                        sha256=item["sha256"] if name == "openings.tar" else file_hash(candidate),
-                        seconds=time.monotonic() - start)
-            if output.exists() and file_hash(output) != data["sha256"]:
-                raise ValueError("interrupted output differs from its regenerated archive")
-            if stats.exists() and json.loads(stats.read_bytes())["sha256"] != data["sha256"]:
-                raise ValueError("interrupted record differs from its regenerated archive")
-            candidate.replace(output)
-            stats_tmp = Path(tmp) / "record"
-            stats_tmp.write_text(json.dumps(data, indent=2) + "\n")
-            stats_tmp.replace(stats)
+        candidate = inflight / "candidate.tar"
+        if name == "openings.tar":
+            os.link(original, candidate)
+            data = dict(hardlinked=True)
+        else:
+            data = write_group(original, candidate, 31 if g == GROUPS - 1 else 32)
+        data.update(name=name, source_bytes=item["bytes"], source_sha256=item["sha256"], bytes=candidate.stat().st_size,
+                    sha256=item["sha256"] if name == "openings.tar" else file_hash(candidate),
+                    seconds=time.monotonic() - start)
+        if output.exists() and file_hash(output) != data["sha256"]:
+            raise ValueError("interrupted output differs from its regenerated archive")
+        if stats.exists() and json.loads(stats.read_bytes())["sha256"] != data["sha256"]:
+            raise ValueError("interrupted record differs from its regenerated archive")
+        candidate.replace(output)
+        stats_tmp = inflight / "record.json"
+        stats_tmp.write_text(json.dumps(data, indent=2) + "\n")
+        stats_tmp.replace(stats)
         print(json.dumps(data), flush=True)
     if args.group is None:
         manifest = [json.loads((records / (n+".json")).read_bytes()) for n in names]
         (records / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        inventory = [{key: part[key] for key in ("name", "bytes", "sha256")} for part in manifest]
+        (records / "parts.json").write_text(json.dumps(inventory, indent=1) + "\n")
+        if sorted(p.name for p in stage.iterdir()) != names:
+            raise ValueError("unexpected entry in staged proof")
         stage.rename(args.destination)
 
 

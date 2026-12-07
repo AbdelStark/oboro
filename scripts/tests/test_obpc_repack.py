@@ -1,4 +1,10 @@
+import hashlib
+import json
+import os
 import runpy
+import tempfile
+from types import SimpleNamespace
+from unittest.mock import patch
 import struct
 import unittest
 from pathlib import Path
@@ -53,3 +59,42 @@ class Diagonals(unittest.TestCase):
             self.assertEqual(after, 1 if version == 2 else 21)
             if version == 1:
                 self.assertEqual(packed, raw)
+
+
+class Publication(unittest.TestCase):
+    def test_interrupted_part_resumes_and_publishes_only_canonical_part_names(self):
+        names = [f"group-{g:02}.tar" for g in range(32)] + ["openings.tar"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            parts, dest, records = root / "original", root / "parts", root / "records"
+            parts.mkdir()
+            records.mkdir()
+            items = []
+            for name in names:
+                data = name.encode()
+                (parts / name).write_bytes(data)
+                items.append(dict(name=name, bytes=len(data), sha256=hashlib.sha256(data).hexdigest()))
+            manifest = root / "input.json"
+            manifest.write_text(json.dumps(items))
+            args = SimpleNamespace(parts=parts, source_manifest=manifest, destination=dest, group=None,
+                                   max_additional_bytes=1 << 20)
+            inflight = records / "inflight"
+            inflight.mkdir()
+            (inflight / "candidate.tar").write_bytes(b"unfinished private file")
+            stage = root / ".parts.partial"
+            stage.mkdir()
+            (stage / names[0]).write_bytes(b"coded")  # interruption between publishing part and record
+
+            def stub_group(_source, target, _positions):
+                target.write_bytes(b"coded")
+                return dict(v2_frames=1)
+
+            driver = repack["repack"]
+            with patch.dict(driver.__globals__, write_group=stub_group), patch("builtins.print"):
+                driver(args, records)
+            self.assertEqual(sorted(p.name for p in dest.iterdir()), names)
+            self.assertTrue(os.path.samefile(parts / "openings.tar", dest / "openings.tar"))
+            inventory = json.loads((records / "parts.json").read_bytes())
+            self.assertEqual([x["name"] for x in inventory], names)
+            for x in inventory:
+                self.assertEqual(x["sha256"], hashlib.sha256((dest / x["name"]).read_bytes()).hexdigest())
