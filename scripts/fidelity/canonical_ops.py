@@ -5,8 +5,10 @@ complete equal-length prefixes. Its rotary table is the registered 128-word
 row for each position (64 cosines followed by 64 sines).
 """
 
+import ctypes
 import functools
 import hashlib
+import os
 import struct
 from pathlib import Path
 
@@ -27,7 +29,29 @@ def _words(x):
     return x
 
 
+@functools.lru_cache(maxsize=1)
+def _host_rounder(path):
+    if path:
+        kernel = getattr(ctypes.CDLL(path), "oboro_bf16_round_f64", None)
+        if kernel is not None:
+            kernel.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
+            return kernel
+    return None
+
+
 def _round_bits(x):
+    native = _host_rounder(os.environ.get("OBORO_BF16_GEMV"))
+    if native is None:
+        return _numpy_round_bits(x)
+    values = np.asarray(x, dtype=np.float64)
+    contiguous = np.ascontiguousarray(values)
+    out = np.empty(values.shape, dtype=np.uint16)
+    if native(contiguous.ctypes.data, out.ctypes.data, values.size):
+        raise ArithmeticError("invalid native BF16 rounding input")
+    return out[()] if values.ndim == 0 else out
+
+
+def _numpy_round_bits(x):
     """Direct binary64 to BF16 RNE, returning infinity on a rounding overflow."""
     x = np.asarray(x, dtype=np.float64)
     with np.errstate(over="ignore", under="ignore"):

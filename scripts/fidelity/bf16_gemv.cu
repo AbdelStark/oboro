@@ -3,6 +3,7 @@
 #include <cuda_runtime.h>
 #include <math_constants.h>
 #include <cstdint>
+#include <cstring>
 
 namespace {
 constexpr uint16_t ambiguous = 0x7fff;
@@ -114,6 +115,31 @@ extern "C" int oboro_bf16_lattice_bins(const uint16_t *w, const uint16_t *x,
             int64_t term = int64_t(ma * mb) << (shift % 28);
             bins[shift / 28] += ((a ^ b) & 0x8000) ? -term : term;
         }
+    }
+    return 0;
+}
+
+extern "C" int oboro_bf16_round_f64(const double *values, uint16_t *out, size_t count) {
+    if (count && (!values || !out)) return 1;
+    for (size_t i = 0; i < count; ++i) {
+        uint64_t bits;
+        std::memcpy(&bits, values + i, sizeof(bits));
+        unsigned sign = (bits >> 48) & 0x8000;
+        uint64_t mag = bits & UINT64_C(0x7fffffffffffffff);
+        unsigned exp = mag >> 52;
+        uint64_t word = 0;
+        if (exp >= 1151) {
+            word = (exp == 2047 && (mag << 12)) ? 0x7fc0 : 0x7f80;
+        } else if (exp >= 897) {
+            // Retain eight significant bits and rebias normal exponents by 896.
+            word = ((mag + (UINT64_C(1) << 44) - 1 + ((mag >> 45) & 1)) >> 45) - 896 * 128;
+        } else if (exp >= 889) {
+            // Subnormal BF16 spacing is 2^-133, including the tie to signed zero.
+            unsigned shift = 942 - exp;
+            uint64_t mant = (UINT64_C(1) << 52) | (mag & ((UINT64_C(1) << 52) - 1));
+            word = (mant + (UINT64_C(1) << (shift - 1)) - 1 + ((mant >> shift) & 1)) >> shift;
+        }
+        out[i] = static_cast<uint16_t>(sign | word);
     }
     return 0;
 }

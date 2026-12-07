@@ -123,6 +123,31 @@ class ProjectionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid native BF16"):
             resolve_rows(w[:1], x[:1], native)
 
+    @unittest.skipUnless(
+        os.environ.get("OBORO_BF16_GEMV"), "requires a built CUDA GEMV"
+    )
+    def test_host_rounding_all_bf16_boundaries(self):
+        from canonical_ops import FINITE, _host_rounder, _numpy_round_bits, _round_bits
+
+        self.assertIsNotNone(_host_rounder(os.environ["OBORO_BF16_GEMV"]))
+        mids = (F64[:FINITE] + F64[1 : FINITE + 1]) * 0.5
+        overflow = F64[FINITE] + (F64[FINITE] - F64[FINITE - 1]) * 0.5
+        ties = np.concatenate([mids, -mids, [overflow, -overflow, 0.0, -0.0]])
+        rng = np.random.default_rng(349)
+        raw = rng.integers(0, 2**64, 65536, dtype=np.uint64).view(np.float64)
+        for values in (
+            ties,
+            np.nextafter(ties, np.inf),
+            np.nextafter(ties, -np.inf),
+            raw[np.isfinite(raw)],
+            ties[::3],
+            np.array(1.0),
+            ties[:0],
+        ):
+            np.testing.assert_array_equal(
+                _round_bits(values), _numpy_round_bits(values)
+            )
+
     def test_integer_buckets_differential(self):
         rng = np.random.default_rng(192)
         w = rng.integers(0x2300, 0x5750, (30, 4096), dtype=np.uint16)
