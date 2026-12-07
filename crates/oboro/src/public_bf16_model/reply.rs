@@ -413,7 +413,7 @@ impl ModelRegistry {
                 for (tile, layout) in self.tiles(role)?.iter().zip(layouts) {
                     let mut served = vec![0; layout.served_bytes()];
                     source.reread_reply_words(slot, offset as u32, layout, &mut served)?;
-                    hash.update(&served);
+                    hash.update_with::<crate::PublicWordCompressor>(&served);
                     for (row, words) in outputs.iter_mut().zip(served.chunks_exact(2 * tile.rows)) {
                         row.extend(
                             words

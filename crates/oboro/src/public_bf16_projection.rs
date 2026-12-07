@@ -125,13 +125,13 @@ fn digest<const N: usize>(words: impl Iterator<Item = [u8; N]>) -> [u8; 64] {
     let mut used = 0;
     for word in words {
         if used + N > block.len() {
-            hash.update(&block[..used]);
+            hash.update_with::<crate::PublicWordCompressor>(&block[..used]);
             used = 0;
         }
         block[used..used + N].copy_from_slice(&word);
         used += N;
     }
-    hash.update(&block[..used]);
+    hash.update_with::<crate::PublicWordCompressor>(&block[..used]);
     hash.finalize()
 }
 

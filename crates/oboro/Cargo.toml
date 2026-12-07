@@ -9,7 +9,7 @@ description = "Unified public SDK facade for Oboro (朧): Single-pass 2^-128 PQ-
 
 [features]
 cuda = ["proving", "oboro-prover/cuda"]
-simd-sha512 = ["oboro-verifier/simd-sha512", "oboro-prover?/simd-sha512"]
+simd-sha512 = ["oboro-sha512-simd/simd-sha512", "oboro-verifier/simd-sha512", "oboro-prover?/simd-sha512"]
 default = ["proving"]
 proving = ["dep:oboro-prover", "dep:oboro-cuda"]
 verifier-only = []
@@ -22,6 +22,7 @@ required-features = ["proving"]
 
 [dependencies]
 oboro-core = { workspace = true }
+oboro-sha512-simd = { workspace = true, optional = true }
 oboro-pcs = { workspace = true }
 oboro-ir = { workspace = true }
 oboro-moe = { workspace = true }

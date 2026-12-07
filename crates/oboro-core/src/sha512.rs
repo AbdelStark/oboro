@@ -203,7 +203,13 @@ impl Sha512 {
         }
     }
 
-    pub fn update(&mut self, mut data: &[u8]) {
+    pub fn update(&mut self, data: &[u8]) {
+        self.update_with::<ScalarSha512>(data);
+    }
+
+    /// Append bytes using a FIPS 180-4 compressor for complete blocks.
+    /// Padding and partial-block state are shared with the scalar implementation.
+    pub fn update_with<C: Sha512Compress>(&mut self, mut data: &[u8]) {
         self.total_bytes = self.total_bytes.saturating_add(data.len() as u128);
 
         if self.buf_len > 0 {
@@ -214,14 +220,14 @@ impl Sha512 {
                 return;
             }
             self.buf[self.buf_len..128].copy_from_slice(&data[..need]);
-            compress_block(&mut self.state, &self.buf);
+            C::compress_blocks(&mut self.state, core::slice::from_ref(&self.buf));
             self.buf_len = 0;
             data = &data[need..];
         }
 
         while data.len() >= 128 {
             let block = data[..128].try_into().expect("exact SHA-512 block");
-            compress_block(&mut self.state, block);
+            C::compress_blocks(&mut self.state, core::slice::from_ref(block));
             data = &data[128..];
         }
 

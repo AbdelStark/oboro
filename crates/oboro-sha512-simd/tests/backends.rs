@@ -54,6 +54,21 @@ fn nist_cavp_short_and_long_messages() {
             expected,
             "{name}"
         );
+        for width in [1, 111, 112, 127, 128, 129, 257] {
+            let mut stream = oboro_core::Sha512::new();
+            for (i, chunk) in message.chunks(width).enumerate() {
+                if i % 2 == 0 {
+                    stream.update_with::<RuntimeSha512>(chunk);
+                } else {
+                    stream.update(chunk);
+                }
+            }
+            assert_eq!(
+                stream.finalize().as_slice(),
+                expected,
+                "{name} width {width}"
+            );
+        }
     }
 }
 

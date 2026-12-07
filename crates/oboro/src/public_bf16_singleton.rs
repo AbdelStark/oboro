@@ -122,7 +122,7 @@ pub(crate) fn write_words(h: &mut Sha512, words: &[u16]) {
         for (pair, &word) in buffer.chunks_exact_mut(2).zip(chunk) {
             pair.copy_from_slice(&word.to_le_bytes());
         }
-        h.update(&buffer[..chunk.len() * 2]);
+        h.update_with::<crate::PublicWordCompressor>(&buffer[..chunk.len() * 2]);
     }
 }
 
