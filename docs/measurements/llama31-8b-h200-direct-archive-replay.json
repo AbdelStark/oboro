@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_public_cpu_direct_archive_replay_differential",
+  "date_utc": "2026-12-07",
+  "evidence_class": "MeasuredHardware",
+  "statement": "One public Llama 3.1 8B verification, including the 512-token prompt, 512 committed greedy reply tokens and all 1,023 scored positions for slot 1 request 00.",
+  "scope": "One observation per arm on a shared Xeon host with uncontrolled page cache. The trials used different logical CPUs. The native direct reader and exact causal attention changes contribute jointly to the measured difference.",
+  "processor": "INTEL(R) XEON(R) PLATINUM 8568Y+",
+  "kernel": "6.8.0-142-generic",
+  "cgroup_cpu_max": "2304000 100000",
+  "release": {
+    "issuance_wall_seconds": 139.967543739,
+    "packing_wall_seconds": 36.691603948,
+    "request_sha512": "9c0b651f9d8a46908b33da335c83bd899b8c42a2ed02703acd6da7765c6a853dc8b4e4a57271bd01e8e2d94fb46365c96cafa18f5fd9afaaf793325ae18c2b17",
+    "registry_sha512": "ab8976c8b689d2d2aa19b44bac35c5f890f7d66aa49d6edc9b3377a7241fdf941c0d055b1c849b54be65520c6c6310ef5d4b564faa96919c40ac52cd6f2920ec",
+    "parts": 33,
+    "proof_bytes": 61301104640,
+    "generation_driver_seconds": 518.679406926,
+    "monotonic_ns": 2072686265106826,
+    "unix_ns": 1796637871195522599,
+    "frozen_request": 0,
+    "transport_manifest_sha256": "f1e1ebb04b5e6d7f4ada9dd25cb8f10ce74b70d923adce7ce54d85c73a7b1103"
+  },
+  "baseline_unpacked": {
+    "source_commit": "38b5c39686ea4954b7ae7c1917b68113aae06393",
+    "receiver_binary_sha256": "011052c932b0a7100f80e191fd176332d47aff6976841a2c4241dec1f1898f4f",
+    "cpu_affinity": [
+      0
+    ],
+    "native_seconds": 2484.759112535,
+    "adapter_seconds": 2522.6617091421504
+  },
+  "direct_archive": {
+    "source_commit": "ac49fcb9a088a3c992d8bd953be4ccb7dc35fa4b",
+    "receiver_sha256": "467bb13bd56a5e54c924db3e2be900cd27d78db0437cf30f9010fed33e02e1e8",
+    "adapter_sha256": "a609a225cc74b9eaaa2e9e0ba301b008b6987f579061bec521d655d675e141bc",
+    "affinity": [
+      179
+    ],
+    "adapter_to_native_seconds": 1.208189215,
+    "native_seconds": 1308.309152853,
+    "native_to_adapter_exit_seconds": 0.100990438,
+    "adapter_wall_seconds": 1309.618332506,
+    "native_stage": {
+      "started_monotonic_ns": 2076353664336898,
+      "finished_monotonic_ns": 2077661973489751,
+      "user_cpu_seconds": 1287.414955,
+      "system_cpu_seconds": 14.607185,
+      "max_rss_kib": 598056,
+      "input_blocks": 0,
+      "output_blocks": 19864,
+      "exit_code": 0
+    },
+    "verified_part_bytes": 61301104640,
+    "part_count": 33,
+    "post_run_part_hash_seconds": 47.950947007
+  },
+  "direct_scratch": {
+    "scope": "canonical index and copied public statement inside the indexed adapter work tree, sampled during native replay; external proof inputs and output streams excluded",
+    "file_count": 35,
+    "file_bytes": 959985,
+    "allocated_file_bytes": 983040
+  },
+  "comparison": {
+    "all_native_bytes_equal": true,
+    "native_stdout_bytes": 10167554,
+    "native_stdout_sha256": "9ac8c165036dff80c0f6df211276cc74ae92e69d66742622e9063eb6e706936f",
+    "native_stdout_sha512": "ef228628b231e964f63150d35519f4bea2f521fc916ea09fea3b036b00395fcb2aace3723f0e8738e13a374b41c35293316e5a4e61363a566ef28c87c33f80a8",
+    "positions": 1023,
+    "reply_tokens": 512,
+    "native_elapsed_ratio": 1.8992140405931905,
+    "adapter_elapsed_ratio": 1.9262571747258226
+  },
+  "traced_direct_execution": {
+    "processes": 3,
+    "native_net_calls": 0,
+    "wrapper_af_unix_sockets": 4,
+    "wrapper_nscd_connects_returning_enoent": 4,
+    "distinct_opened_native_packed_parts": 33,
+    "model_or_gpu_paths": 0,
+    "trace_sha256": {
+      "process.strace.9045": "176edb01e4f17c9760a1a44cac2e37bb7b9d2449d6bfdc67e259377a24054491",
+      "process.strace.9048": "7418c7b371026c46c5250b28b6bfe98e1db9e87d2f5669c3ed5bb0f039a6e56c",
+      "process.strace.9049": "1b522d3819141a41adc39c7d6da03e5899158d89459f8bbd4da7f8e419ffe52c"
+    }
+  }
+}
