@@ -243,7 +243,7 @@ fn a_short_row_added_once_rounds_like_its_separate_diagonals() {
                     .unwrap();
             }
             assert_eq!(
-                row_dot(row, exponent).unwrap().round_bf16(),
+                round_diagonals(row, exponent),
                 separate.round_bf16(),
                 "{row:?} at 2^{exponent}"
             );
