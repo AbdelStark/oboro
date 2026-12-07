@@ -12,6 +12,8 @@ pub use private_digit::{
     PrivateDigitChallengesV2, PrivateDigitProjectionV2, PrivateDigitReductionV2,
     PrivateSingleDigitVerifierV2,
 };
+mod private_model_fold;
+pub use private_model_fold::{PrivateModelFoldCountsV2, PrivateModelFoldVerifierV2};
 mod private_masks;
 pub use private_masks::{replay_private_witness_mask_prefix_v2, PrivateWitnessMaskReplayV2};
 mod private_roots;

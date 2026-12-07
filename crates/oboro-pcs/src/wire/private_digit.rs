@@ -51,7 +51,13 @@ pub struct PrivateDigitReductionV2<'a, F> {
     following: WireCursor<'a>,
 }
 
-impl<F: ExtensionField> PrivateDigitReductionV2<'_, F> {
+impl<'a, F: ExtensionField> PrivateDigitReductionV2<'a, F> {
+    pub(super) fn into_pcs_parts(
+        self,
+    ) -> (Transcript512, PrivateDigitChallengesV2<F>, WireCursor<'a>) {
+        (self.transcript, self.coins, self.following)
+    }
+
     pub fn challenges(&self) -> &PrivateDigitChallengesV2<F> {
         &self.coins
     }
@@ -122,7 +128,17 @@ impl<'a> PrivateSingleDigitVerifierV2<'a> {
             ObmDecodeMode::VerifierOnly,
             limits,
         )?;
-        PrivateManifestBinding::new(&cert, compiled_ir_static_digest, limits)?
+        Self::from_certificate(expected, &cert, compiled_ir_static_digest, gate, limits)
+    }
+
+    pub(super) fn from_certificate(
+        expected: &'a PrivateInferenceInputV2,
+        cert: &ObmCertificate,
+        compiled_ir_static_digest: [u8; 64],
+        gate: PrivateDigitProjectionV2,
+        limits: &WireLimits,
+    ) -> Result<Self, VerifyError> {
+        PrivateManifestBinding::new(cert, compiled_ir_static_digest, limits)?
             .check_unrotated(expected)?;
         let [request] = expected.checked_requests(limits)? else {
             return Err(VerifyError::InvalidPolicy {
