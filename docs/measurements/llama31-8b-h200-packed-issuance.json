@@ -1,0 +1,102 @@
+{
+  "evidence_class": "MeasuredHardware",
+  "date_utc": "2026-12-07",
+  "scope": "Public 512 + 512 Llama 3.1 8B, frozen slot 1 request 00. Freshly enrolled original model. One observation per encoding on a shared host with uncontrolled caches.",
+  "hardware": {
+    "gpu": "NVIDIA H200",
+    "vram_mib": 143771,
+    "power_limit_w": 700,
+    "driver": "620.70.10",
+    "receiver_cpu": "Intel Xeon Platinum 8558P",
+    "kernel": "6.8.0-155-generic"
+  },
+  "source_commit": "dda753b277aed38af07327ce7694f5b9de7aac36",
+  "issuer_sha256": "12bee493c941d626ef7f3da31b2189a2e6f71b1edb8ef7e050f17cc654d6af8a",
+  "receiver_sha256": "c0f046d84caf8fbeadb2e190ec88fb3aa782b5262f2fee01e496deaf86cb86f7",
+  "method": "The H200 issued packed claims first and raw claims second from the same complete capture, public statement and registered weights. Each issuance sampled fresh successor salts. The CPU receiver accepted each package in a fresh restricted root on the same logical CPU, directly from its 33 USTAR parts. Opening sizes can differ because sampled column indices can coincide.",
+  "arms": {
+    "packed": {
+      "issuance_wall_seconds": 82.952790871,
+      "packing_wall_seconds": 14.546791015,
+      "durability_wall_seconds": 7.030486102,
+      "total_seconds": 104.841426537,
+      "proof_bytes": 31691304960,
+      "parts": 33,
+      "archive_members": {
+        "claims": {
+          "members": 10752,
+          "bytes": 26390087412
+        },
+        "activations": {
+          "members": 7200,
+          "bytes": 2556026880
+        },
+        "embeddings": {
+          "members": 1023,
+          "bytes": 9563004
+        },
+        "opening": {
+          "members": 336,
+          "bytes": 2722405904
+        }
+      },
+      "tar_overhead_bytes": 13221760,
+      "verification_wall_seconds": 1051.044421061,
+      "native_stdout_sha256": "a7b1e493b11a3e66a331dc7a4968ca228c6bc9bdeaedb449b06c3425c3dcb1af"
+    },
+    "raw": {
+      "issuance_wall_seconds": 88.908603865,
+      "packing_wall_seconds": 27.572573558,
+      "durability_wall_seconds": 7.803871336,
+      "total_seconds": 124.577297472,
+      "proof_bytes": 61301360640,
+      "parts": 33,
+      "archive_members": {
+        "claims": {
+          "members": 10752,
+          "bytes": 55997898240
+        },
+        "activations": {
+          "members": 7200,
+          "bytes": 2556026880
+        },
+        "embeddings": {
+          "members": 1023,
+          "bytes": 9563004
+        },
+        "opening": {
+          "members": 336,
+          "bytes": 2722650640
+        }
+      },
+      "tar_overhead_bytes": 15221876,
+      "verification_wall_seconds": 1008.731487553,
+      "native_stdout_sha256": "576641ea9c96608d13fb5984647cd6654927dc89af1c05147486e0a6526beefa"
+    }
+  },
+  "registry_sha512": "1606e089b118f9d53a9416c54af9cfa156f93ef74b64f43f416caed24c52ad8c25d653ad7dad054bca80de244bee5b964c1a5660a479430e00b13d25df13a397",
+  "request_sha512": "9c0b651f9d8a46908b33da335c83bd899b8c42a2ed02703acd6da7765c6a853dc8b4e4a57271bd01e8e2d94fb46365c96cafa18f5fd9afaaf793325ae18c2b17",
+  "checks": {
+    "verdict": "accept",
+    "positions": 1023,
+    "reply_tokens": 512,
+    "tiles": 336,
+    "cohorts": 32,
+    "opening_verifier_interactive_bound_bits": 386.16259044325034,
+    "canonical_sorted_results_json_sha512": "a6c7d2cd7b9c2c57b18746e8b40dca3a939a47c8830325e3bfbcc6b8333bb32cacfee3229a75cb812f084caed0bb50b773c2a4774c0068f8ef5e6215939cdeee",
+    "native_model_or_gpu_paths_seen": false,
+    "native_network_syscalls_seen": false
+  },
+  "subsequent_exact_cpu_replay": {
+    "source_commit": "decd1dd1420dbd095a5f71e8bc250fc730151847",
+    "binary_sha256": "916e19d2fc8a820afcc4a482c8bcb6b2ad9061ba82da044940e187794ffad418",
+    "archive_encoding": "packed",
+    "cpu": [
+      3
+    ],
+    "wall_seconds": 973.681215815,
+    "native_stdout_sha256": "a7b1e493b11a3e66a331dc7a4968ca228c6bc9bdeaedb449b06c3425c3dcb1af",
+    "conditions": "Different logical CPU, same packed files and native output, concurrent CPU jobs. This timing includes all three exact kernel optimizations."
+  },
+  "size_reduction_fraction": 0.4830244446593739
+}

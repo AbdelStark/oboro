@@ -119,6 +119,7 @@ The notes state their hardware and their limits, and link their raw records.
 | [Single-request H200 prefill experiment](docs/measurements/llama31-8b-h200-single-prefill.json) | 405.27 to 255.60 s through capture on one board. The scalar and blocked programs agreed on every position, capture byte and final KV digest with both the original and changed checkpoint |
 | [Five-request H200 generation experiment](docs/measurements/llama31-8b-h200-batched-generation.json) | 1,785.77 to 971.08 s on one board. All five 5.63 GB captures and all 5,115 position records matched |
 | [H200 signed byte contractions](docs/measurements/h200-byte-gemm.json) | 11.05 to 5.48 ms median for 1,024 rows, reduction length 4,096 and 4,093 lanes |
+| [Lossless public proof encoding on H200](docs/measurements/llama31-8b-h200-packed-issuance.json) | 31.69 GB packed and 61.30 GB raw for the same request. Both independently verified on one core. Issuance through publication took 104.84 and 124.58 s respectively |
 | [A 512 + 512 reply with one opening per tile](docs/measurements/llama31-8b-public-reply-wide.md) | 71 s to issue, 2,042 s to verify, 15 requests checked |
 | [The same reply as 32 linked groups](docs/measurements/llama31-8b-public-linked-reply.md) | 6,769 s to issue, 10,129 s to verify |
 | [Greedy continuation of 7 or 31 tokens](docs/measurements/llama31-8b-public-continuation.md) | BOS + Hello, every position verified |
