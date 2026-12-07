@@ -3,7 +3,8 @@ FROM pytorch/pytorch@sha256:0cf3402e946b7c384ba943ee05c90b4c5a4a05227923921f2b09
 COPY --from=rust /usr/local/rustup/toolchains/1.89.0-x86_64-unknown-linux-gnu/ /opt/rust/
 ENV PATH=/opt/rust/bin:/opt/conda/bin:/usr/local/cuda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin CARGO_TARGET_DIR=/tmp/target
 FROM toolchain AS compiler
-ENV CARGO_HOME=/tmp/cargo RUSTC=/opt/rust/bin/rustc RUSTDOC=/opt/rust/bin/rustdoc RUSTFLAGS="--sysroot /opt/rust"
+# x86-64-v3 (AVX2) cuts issuance by a tenth with identical claims; check-runtime.py refuses older CPUs.
+ENV CARGO_HOME=/tmp/cargo RUSTC=/opt/rust/bin/rustc RUSTDOC=/opt/rust/bin/rustdoc RUSTFLAGS="--sysroot /opt/rust -C target-cpu=x86-64-v3"
 WORKDIR /opt/oboro/src
 ADD source.tar .
 RUN OBORO_CUDA_ARCH=sm_90a cargo build --offline --locked --release -j2 -p oboro --features cuda,simd-sha512 --example prove_llama_singleton && \

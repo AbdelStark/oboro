@@ -92,7 +92,9 @@ fn fold_rows(weights: &[[u32; 16]], sums: &[i32], width: usize) -> Vec<F> {
         for (row, weight) in rows.chunks_exact(width).zip(weights) {
             for (acc, &n) in accumulators.iter_mut().zip(row) {
                 for (limb, &w) in acc.iter_mut().zip(weight) {
-                    *limb += i64::from(w) * i64::from(n);
+                    // A canonical M31 limb is below 2^31, so the signed view is the
+                    // same value and the product lowers to one signed 32x32 multiply.
+                    *limb += i64::from(w as i32) * i64::from(n);
                 }
             }
         }
@@ -848,6 +850,26 @@ mod tests {
         assert!(read(&archive[..start as usize + 100], extent, &mut out).is_err());
         archive[start as usize + HEADER_BYTES] ^= 1;
         assert!(read(&archive, extent, &mut out).is_err());
+    }
+
+    #[test]
+    fn row_fold_matches_field_arithmetic_at_extreme_limbs_and_sums() {
+        let top = oboro_core::M31_PRIME - 1;
+        let weights: Vec<[u32; 16]> = (0..37u32)
+            .map(|r| std::array::from_fn(|j| [top, 0, 1, top - r][(r as usize + j) % 4]))
+            .collect();
+        let width = 3;
+        let sums: Vec<i32> = (0..37 * width)
+            .map(|i| [i32::MIN, i32::MAX, -1, 0, 7][i % 5])
+            .collect();
+        let got = fold_rows(&weights, &sums, width);
+        for (s, &value) in got.iter().enumerate() {
+            let expected = weights.iter().enumerate().fold(F::ZERO, |acc, (r, w)| {
+                let w = F::from_m31_limbs(w.map(M31::new));
+                acc + w.scale_m31(M31::from_i64(i64::from(sums[r * width + s])))
+            });
+            assert_eq!(value, expected);
+        }
     }
 
     #[test]

@@ -33,6 +33,14 @@ def check(condition, message):
         raise ValueError(message)
 
 
+# The issuer and receiver are built for x86-64-v3.
+cpu = Path("/proc/cpuinfo").read_text().splitlines()
+flags = set(next(line for line in cpu if line.startswith("flags")).split())
+check(
+    {"avx", "avx2", "bmi1", "bmi2", "f16c", "fma", "abm", "movbe", "xsave"} <= flags,
+    "the host CPU lacks x86-64-v3",
+)
+
 check(
     (str(torch.__version__), numpy.__version__, safetensors.__version__)
     == ("2.6.0+cu124", "2.1.3", "0.5.3"),

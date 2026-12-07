@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_h100_full_reply_issuance_ab",
+  "evidence": "measured on one H100 SXM node; host-bound CPU phases, not hosted H200 wall time",
+  "job": {
+    "slurm_job": 10075,
+    "node": "h100-sxm-8-0",
+    "gpu": "NVIDIA H100 80GB HBM3, driver 580.173.02",
+    "cpus": 16,
+    "toolchain": "rust 1.95.0",
+    "base_commit": "5dd4996"
+  },
+  "input": "recorded frozen slot 1 request 00 (1023 positions, 32 cohorts) against node-local registration oboro198S-9454",
+  "layout": "hosted session layout: 10 concurrent lanes, head lane 224 with 4 tile workers, 32 lanes of 7 slots with 2",
+  "changes": [
+    "fold_rows multiplies each canonical M31 limb as i32, so the product is one signed 32x32 multiply",
+    "level encoder stages up to 64 MiB per Circle FFT call and transposes columns in blocks of 64",
+    "issuer and receiver built with -C target-cpu=x86-64-v3"
+  ],
+  "results": {
+    "base": {
+      "issue_wall_s": 102.33,
+      "verify_wall_s": 52.08,
+      "openings_thread_s": 1028.5,
+      "contractions_thread_s": 286.3,
+      "base_reconstruction_thread_s": 174.6
+    },
+    "optimized": {
+      "issue_wall_s": 91.27,
+      "verify_wall_s": 41.97,
+      "openings_thread_s": 834.0,
+      "contractions_thread_s": 299.6,
+      "base_reconstruction_thread_s": 178.8
+    }
+  },
+  "equivalence": {
+    "claims_digest_base": "22ce329bdda778914f12f2ed9ba63edd",
+    "claims_digest_optimized": "22ce329bdda778914f12f2ed9ba63edd",
+    "openings": "fresh successor salts make opening bytes differ per run; a second pass verified all 336 saved openings of each build against its claims before reuse"
+  },
+  "single_tile_profile_ms": {
+    "note": "slot 0 tile (4096 rows), one worker, x86-64-v3, before the encoder change unless noted",
+    "base_reconstruction": 230,
+    "contractions": 600,
+    "of_which_int8_gemm_calls": 250,
+    "claims_digest": 315,
+    "row_fold_before": 327,
+    "row_fold_after": 177,
+    "ext16_gemv": 63,
+    "level0_encode_before": 347,
+    "level0_encode_after": 259,
+    "level0_tree": 94,
+    "level0_column_open": 87,
+    "level0_reduce": 308,
+    "later_levels": 60
+  },
+  "limits": [
+    "11% on issuance. The remaining cost is spread over about ten CPU phases of 0.1 to 0.6 s per tile; no single phase dominates",
+    "int8_gemm returns about 530 MB of raw i32 lanes per tile to the host before diagonal accumulation; a fused device contraction is the next large item",
+    "one reply's claims are 30 GB on disk here; writing and hashing them bounds proving regardless of compute"
+  ]
+}
