@@ -167,6 +167,39 @@ def reduce_slot(records, version, slot, public, complete, require_launches):
     return out
 
 
+def reduce_prefix_pilot(records, session):
+    folder = records / "independent-hosted-cpu/v4/kernel-nbd-transport"
+    source = records / "hosted-v4-metrics/slot-1/results/v1.0/oboro" / session["run_id"] / "manifest.json"
+    physical = (folder / "pilot.json").read_bytes()
+    p = json.loads(physical)
+    raw = source.read_bytes()
+    parts = manifest_rows(json.loads(raw))
+    proof, = [x for x in json.loads(raw)["proofs"] if x["proof_id"] == "reply-4"]
+    expect((p["slot"], p["proof_id"], p["proof_digest"], p["range"]) ==
+           (1, "reply-4", proof["digest"], "first 67108864 bytes") and
+           sha(raw) == p["manifest_sha256"] and session["manifest_sha256"] == "sha256:" + sha(raw), "pilot source identity")
+    names = [f"group-{i:02}.tar" for i in (3, 11, 19, 27)]
+    expect([r["name"] for r in p["trials"]] == names and set(p["independent_outer_prefix_sha256"]) == set(names),
+           "pilot member list")
+    times = {"9p": [], "first_nbd": [], "repeat_nbd": []}
+    rows = []
+    for i, t in enumerate(p["trials"]):
+        name = t["name"]
+        size, digest = parts["reply-4", name]
+        samples = t["samples"]
+        order = ["9p", "nbd", "nbd"] if i % 2 == 0 else ["nbd", "9p", "nbd"]
+        prefix = p["independent_outer_prefix_sha256"][name]
+        expect(t["size"] == size and t["part_sha256"] == "sha256:" + digest and
+               [x["root"] for x in samples] == order and all(x["bytes"] == 64 << 20 and x["prefix_sha256"] == prefix
+               and type(x["duration_ns"]) is int and x["duration_ns"] > 0 for x in samples), "prefix result differs")
+        for label, x in zip((["9p", "first_nbd", "repeat_nbd"] if i % 2 == 0 else ["first_nbd", "9p", "repeat_nbd"]), samples):
+            times[label].append(x["duration_ns"])
+        rows.append({"name": name, "prefix_sha256": prefix, "order": order, "duration_ns": [x["duration_ns"] for x in samples]})
+    return {"slot": 1, "proof_id": "reply-4", "bytes_per_read": 64 << 20, "receipt_sha256": sha(physical),
+            "trials": rows, "duration_range_ns": {k: [min(v), max(v)] for k, v in times.items()},
+            "method": "Each timed read includes sixteen 4-MiB reads and SHA-256. The harness alternated initial source order and repeated NBD last. Existing page caches and running jobs were present."}
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--records", type=Path, required=True)
@@ -181,4 +214,6 @@ if __name__ == "__main__":
             for n, s in enumerate(sessions, 1)]
     doc = {"version": args.version, "slots": rows,
            "method": "Each 165-member full-file SHA-256 pass was run once by the guest source validator. This reducer compares those results to the published issuer manifest and reconstructs the original hash-pass JSON bytes. A separate observer sampled the verifier mount namespace and compared the source directory and every bound member inode and length. Birth estimates use guest clock anchors and kernel clock ticks."}
+    if args.version == "v4" and (args.records / "independent-hosted-cpu/v4/kernel-nbd-transport/pilot.json").is_file():
+        doc["prefix_pilot"] = reduce_prefix_pilot(args.records, sessions[0])
     args.out.write_text(json.dumps(doc, sort_keys=True, indent=2) + "\n")
