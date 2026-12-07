@@ -182,7 +182,8 @@
         "raw_last_line": "Error: OboroError(\"OBR-VRFY-011\")",
         "started_unix_ns": 1796643723314077619,
         "completed_unix_ns": 1796643724720062499,
-        "native_seconds": 0.054116448000000004,
+        "adapter_reported_native_call_seconds": 0.054116448000000004,
+        "native_process_seconds": 0.008583864,
         "adapter_wall_seconds": 1.39557,
         "native_stage": {
           "started_monotonic_ns": 2078539756254459,
@@ -196,5 +197,126 @@
         }
       }
     }
+  },
+  "p1_matched_original_model_original_registration": {
+    "classification": "Fresh honest original-W generation, issuance, durable release and isolated full CPU acceptance",
+    "provider": "Vast.ai",
+    "instance_id": 64561071,
+    "control_flag": false,
+    "model": "original_W",
+    "model_inventory_sha512": "6c3f1f395f568c5d7cf5890d7b056701fec3d5c428789870725f3fc06a2ffec03ec7971a302186ce3623627f52be7301d74ad8500e3e11166fd7c2348368a5a3",
+    "registry_sha512": "7af9abaa44aac8c44fafb50db2f7f4908d9f772d5ab8d9e213de9c124c25fa59a1c22f1ba7b1af7b54e8e9751111d4fe95887f3d60e97304094444ec23916be7",
+    "request_sha512": "9c0b651f9d8a46908b33da335c83bd899b8c42a2ed02703acd6da7765c6a853dc8b4e4a57271bd01e8e2d94fb46365c96cafa18f5fd9afaaf793325ae18c2b17",
+    "gpu": "NVIDIA H200, GPU-848bf11b-cca5-3a18-0fbb-e10c24b32efb, 00000000:3A:00.0, 620.70.10, 143771 MiB",
+    "issue_cpu_affinity": [
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23
+    ],
+    "started_unix_ns": 1796643993354835627,
+    "ended_unix_ns": 1796644527244550412,
+    "adapter_wall_seconds": 533.889713979,
+    "native_issuance_seconds": 86.855528964,
+    "pack_seconds": 26.120138606,
+    "durability_seconds": 8.379627331,
+    "numerical_stream_seconds_including_capture_hash_and_write": 378.0965562499987,
+    "torch_peak_allocated_bytes": 60113813504,
+    "published_parts": 33,
+    "public_proof_bytes": 61301258240,
+    "capture_sha512": "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+    "reply_le32_sha512": "163e91dca843055d7eb59f9ab30e62c448aa8ea246e0bcd6ab64fe0521085fc823b012218f887a8b3a3393ed0dcfcbfbcb82e8f72704209b4afdfc7cfae9ee0e",
+    "all_1023_recorded_positions_equal_to_changed_model_run": true,
+    "receiver": {
+      "end": {
+        "finished_unix_ns": 1796646217750814898,
+        "finished_monotonic_ns": 61008569108353,
+        "exit": 0,
+        "elapsed_ns": 1688706538826
+      },
+      "start": {
+        "started_unix_ns": 1796644529044270607,
+        "started_monotonic_ns": 59319862569527,
+        "processor": "INTEL(R) XEON(R) PLATINUM 8558P",
+        "kernel": "6.8.0-155-generic",
+        "affinity": [
+          5
+        ],
+        "receiver_sha256": "ed3ecf04ec2c59e13c2326559e79dafebadc54fa8271bc690d430c5122352a47",
+        "adapter_sha256": "a609a225cc74b9eaaa2e9e0ba301b008b6987f579061bec521d655d675e141bc",
+        "preflight": "uid 65534, cpu 5, socket denied, model, original salts, /workspace, /proc, /sys and GPU devices absent",
+        "registry_sha512": "7af9abaa44aac8c44fafb50db2f7f4908d9f772d5ab8d9e213de9c124c25fa59a1c22f1ba7b1af7b54e8e9751111d4fe95887f3d60e97304094444ec23916be7"
+      },
+      "native": {
+        "started_unix_ns": 1796644530205668302,
+        "finished_unix_ns": 1796646217688435807,
+        "started_monotonic_ns": 59321023965525,
+        "finished_monotonic_ns": 61008506729360,
+        "exit": 0,
+        "affinity": [
+          5
+        ],
+        "euid": 65534
+      },
+      "native_seconds": 1687.482763835,
+      "positions_matched": 1023,
+      "verified_tokens": 512,
+      "native_stdout_sha256": "79463720c4ab03964d4bd315350edc45b8cd1267157ef570454e8236da33a755",
+      "native_stdout_sha512": "4ce5d5080c72914214dcde633d49354675ed6b3dfff073280d542eea11d34ad3000947fd9bb153737d0ef754c7243180f44df0ae7e2985065e28ab0e9fc0dd70",
+      "native_stdout_bytes": 10167554,
+      "manifest_sha256": "375345ac22d6f4bfc0e6758ea8a2e4b4033a33d52ef4bb7d3e068914331c08b7",
+      "part_count": 33,
+      "public_proof_bytes": 61301258240,
+      "network_audit": {
+        "pre_seccomp_local_unix_socket_creations": 6,
+        "pre_seccomp_local_nscd_connect_enoent": 6,
+        "seccomp_denied_unix_socket_calls": 4,
+        "total_observed_network_syscalls": 16,
+        "successful_connections": 0,
+        "external_network_attempts": 0,
+        "native_receiver_network_syscalls": 0,
+        "traces": [
+          {
+            "process": "launcher",
+            "trace": "process.strace.8097",
+            "sha256": "5ccceaddd7e94ea48dee7d7e1b88d8b1f6adc7a9b5f43799ca38836c8774983d",
+            "network_syscalls": 14
+          },
+          {
+            "process": "instrumentation_wrapper",
+            "trace": "process.strace.8109",
+            "sha256": "571adaf1c3fc7567696076d47026aadf1441b88f9784cbd8f890c6a0c05f84bc",
+            "network_syscalls": 2
+          },
+          {
+            "process": "native_receiver",
+            "trace": "process.strace.8110",
+            "sha256": "0b7189ff21a5db6ce2fdf525c1b1628a30dea581e4ebb424c62ffe1dcc97ef0b",
+            "network_syscalls": 0
+          }
+        ],
+        "source": "Original strace -ff -e trace=%file,%network around the full isolated verifier. Early launcher lookup occurred before the adapter seccomp filter."
+      },
+      "network_policy": "seccomp EPERM(socket,socketpair,connect,io_uring_setup) for the adapter, instrumentation wrapper and native receiver",
+      "verdict": "accept",
+      "completed_unix_ns": 1796646293299546693
+    },
+    "outside_activity": "Independent CPU-only packed-verifier experiments on separate logical processors; OS cache, shared storage, CPU package and frequency uncontrolled."
   }
 }
