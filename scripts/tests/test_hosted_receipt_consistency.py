@@ -27,6 +27,7 @@ def write(path, value):
     path.write_text(json.dumps(value))
 
 
+@unittest.skipUnless(__name__ == '__main__', 'requires --harness and --records')
 class Consistency(unittest.TestCase):
     def test_trace_and_native_scope(self):
         raw = b'''10  openat(AT_FDCWD, "/usr/lib/launch.so", O_RDONLY) = 3</usr/lib/launch.so>
