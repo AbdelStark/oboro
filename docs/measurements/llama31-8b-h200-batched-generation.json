@@ -1,0 +1,112 @@
+{
+  "evidence_class": "MeasuredHardware",
+  "scope": "Public numerical generation of five independent 512 + 512 replies on a single H200. Internal generation-only A/B with baseline first and one observation per configuration. The frozen L1 serving workload requires batch size one.",
+  "hardware": {
+    "gpu": "NVIDIA H200",
+    "gpu_count": 1,
+    "vram_mib": 143771,
+    "driver": "595.112.07",
+    "power_limit_w": 700,
+    "linux": "5.15.0-202-generic"
+  },
+  "runtime": {
+    "torch": "2.6.0+cu124",
+    "numpy": "2.1.3",
+    "cublas_workspace_config": ":4096:8",
+    "tf32": false,
+    "OMP_NUM_THREADS": 2,
+    "OPENBLAS_NUM_THREADS": 2,
+    "MKL_NUM_THREADS": 2
+  },
+  "method": "Both arms group known prefill positions in blocks of 32. The second caches per-request binary64 keys, values and exponent bounds, and uses the corrected binary64-to-BF16 midpoint fast path. Model and OS caches may carry over. CPU build activity overlapped portions of the experiment.",
+  "frozen_harness_revision": "89fc6bc9e7c869f08e277cbd8cb3d6080568010d",
+  "arms": {
+    "uncached": {
+      "batch_script_commit": "edd4e44e231e953ba24c06b2fae5193f72f75f1e",
+      "batch_script_sha256": "cb4c30c591585aee7074193078f9e583f20a459d22b74310037e013466ac72da",
+      "canonical_ops_commit": "38b5c39686ea4954b7ae7c1917b68113aae06393",
+      "canonical_ops_sha256": "c1418a3b9bb502409963914ddffe48e19997e58941c681816817c466878a6086",
+      "process_start_unix_ns": 1796638418612465764,
+      "process_end_unix_ns": 1796640207330834145,
+      "process_wall_seconds": 1788.718368381,
+      "generation_batch": 5,
+      "setup_seconds": 57.42445213440806,
+      "prefill_seconds": 561.4210858480074,
+      "decode_and_finalize_seconds": 1166.9234137595631,
+      "total_seconds": 1785.7689520292915,
+      "peak_tensor_bytes": 60248620544
+    },
+    "cached": {
+      "batch_script_commit": "7b760a6942571c7997176a4392d594f27c564cb5",
+      "batch_script_sha256": "b116cf62d6ed11ef507d469c762910fd14d99101fcd95ece86f2c7d3037f201b",
+      "canonical_ops_commit": "7b760a6942571c7997176a4392d594f27c564cb5",
+      "canonical_ops_sha256": "683624b80971fbb1287ea0ceb86215c6eda41c9639dece47baaae1ed7a90ecdf",
+      "process_start_unix_ns": 1796640253048761842,
+      "process_end_unix_ns": 1796641226352655296,
+      "process_wall_seconds": 973.303893454,
+      "generation_batch": 5,
+      "setup_seconds": 45.131205543875694,
+      "prefill_seconds": 369.1777010508813,
+      "decode_and_finalize_seconds": 556.7680993801914,
+      "total_seconds": 971.0770062417723,
+      "peak_tensor_bytes": 60248620544
+    }
+  },
+  "requests": [
+    {
+      "index": 0,
+      "positions_matching": 1023,
+      "capture_bytes": 5634258432,
+      "capture_sha512": "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+      "reply_sha512": "163e91dca843055d7eb59f9ab30e62c448aa8ea246e0bcd6ab64fe0521085fc823b012218f887a8b3a3393ed0dcfcbfbcb82e8f72704209b4afdfc7cfae9ee0e",
+      "request_sha512": "9c0b651f9d8a46908b33da335c83bd899b8c42a2ed02703acd6da7765c6a853dc8b4e4a57271bd01e8e2d94fb46365c96cafa18f5fd9afaaf793325ae18c2b17",
+      "activation_grid_sha512": "92a6f64feef2ef29c7f44ef1d7987717cb5451b4bc9ca131551c41ed74e13cf85ac051380fc6cadcbdc3d07b83715928adf55a5508c36b826c235e0f812e0ca2",
+      "position_records_file_sha512": "b75a2cec86af34a3a505001243dfabd1d8c96ca0b0c72b9d416db407fd3b7df31494e5d035f77b58685c6dc613f4b9da2dd9dd6e525a12fde29f7b10db8671fd",
+      "frozen_reference_prefix_tokens": 46
+    },
+    {
+      "index": 1,
+      "positions_matching": 1023,
+      "capture_bytes": 5634258432,
+      "capture_sha512": "9ee7b0cf6000712b431886c4e2286aa8449f021dc5a04ad26f1cce605dd738c3e7544f303ce721eb6457059881e614054194f0299752026cdbd6fef03e6dcb9c",
+      "reply_sha512": "4a36d8817f221398a1727cfe3ef8fe444efbb0a38c30a3db3f09c6a44acc54f90f598ede7a2c445d74b1a8a9124fb7da7a820d096e9841683cfc6686ba12b798",
+      "request_sha512": "84e58f92b210bb18b4339a02613e584ef04cfd93cc7b1d4643d0413848e3c6f9d4db782052e31b377d05006a26e30c508ea0020bbc3d8b25ec2cfd426f3cd2eb",
+      "activation_grid_sha512": "4243c0b1172c9b5072a126779a6b433228befb9bb9d21c2e53073960db2346d931bed7e4f704be47f3157c888d716cd89425ad6af51a90ce04d1437ed19f3583",
+      "position_records_file_sha512": "42422bfe03d9514fa5aae2564fefa345d20b11821cadadb0e808d8e91fe7ad4630650b34b2cf20f45844af5202ea9ba82b0a029cc233a8600290cf8a12c82bb4",
+      "frozen_reference_prefix_tokens": 11
+    },
+    {
+      "index": 2,
+      "positions_matching": 1023,
+      "capture_bytes": 5634258432,
+      "capture_sha512": "c5b61067e1abc61a1fb424f893528bae30e537fa76c580d2edee95cf0bb3993303000e2595f7bd52f8c93087a4d911c87a75d6daf74c395534f8825323db9dfa",
+      "reply_sha512": "104a2358bae733ac965578d605d0fed9c9ccfd9e64cddce98edc2e9e65e23ae2f389055ddb6b54ddedc395f23baceb691c9ac0bb1f70cb9bcb4ae2bae5fdd5d0",
+      "request_sha512": "82d1c3b666216d686dfec830da09ff3942c5cd08f1373f49ef9b17f1b9fb882f3ad09827c8e4182c6faf45a35f34d2ec95206e44cb848730edb35bf2a6159bff",
+      "activation_grid_sha512": "63277761dc87a083f939270795d1ae929ce23276653e4a040f5290646e30c81eb32d289b4145ae613e7d1d44f470b864fd03667f3ebc75019a418dcc8083e46f",
+      "position_records_file_sha512": "c802c6aaa153f676a5929af01765fac23589cf104be88660f6da381f2e6978645efa09c4fc1462748fb8fc70a22318ad44f23775ff6a9ad9aa9439adcbf39ead",
+      "frozen_reference_prefix_tokens": 52
+    },
+    {
+      "index": 3,
+      "positions_matching": 1023,
+      "capture_bytes": 5634258432,
+      "capture_sha512": "2fb34cbd5b37d82546d615d3abc7d4e3c8c70725bf6cbc9a833d0202e8f198238d7a517ae87d2deed1a4b89cc34940569ca28d68b5e227f754826f7ec9d5debf",
+      "reply_sha512": "0ee0350bf3e0f072bd38235039c34f0d1346b3c70f0c000ce00c1275f790fefb4d7a634b0baed3fe3b8df8696d3bafe037a02a6fd38ef79d37d6686076cb0ce3",
+      "request_sha512": "cf4b97d9a95dd5df37b38e7045ce0aa9177a5a6715e09d0f9d4b0338158eaa8bb55921e99a63f24b7143bbff865595d44d299a3a72c3583aff9738223a2030f5",
+      "activation_grid_sha512": "0cc6a6dedaa79cd73268e8f60e9ca81951801ea48b5139f0b12cc620dbd22c1044048c86ab9db6488ec7fc77a761f6ae6d5d61e66418f54b19e8bb36b8b8fb94",
+      "position_records_file_sha512": "6312a92859fe59991a290c2a2e8b623d4202a864e2a9badb089e9da293dcda1cb6bf0879dbb02ab96022ae386a8088805b2310f897093180efd7445a98108c54",
+      "frozen_reference_prefix_tokens": 33
+    },
+    {
+      "index": 4,
+      "positions_matching": 1023,
+      "capture_bytes": 5634258432,
+      "capture_sha512": "6d8c98349a5e4f5500856e87cb42c878a424fce5fab37cde4907a3686a3aabf03417eb6f8623ff1ee2db86f8ae0df5ff04ea7f153c353d28e672322d9e74f956",
+      "reply_sha512": "158cb4f76b18f3340fc50c9b42b2f822a7d7debd1086752fd2676a732293896dae1af554a3a8fc2babeab5b384fcf9ad84da62d59840b40eae42b991dd4681a8",
+      "request_sha512": "ce9c87532ee6cd68668e0bfc0584b0513ca369dafa585b6672e5da7e91c76fc8641d809b31b1c37dd5ec66f38b724c5942ed01963bb9fa4839ae19e06294ed51",
+      "activation_grid_sha512": "6e89b2a47ce61321724a42f85ce01905f64d85ce40005c5d02f0786b0220d43b6970a7084e6175cc6278d1d78a5a3603476cb1f8465f199abbe152c5a97548c2",
+      "position_records_file_sha512": "8ab6eb7d3695dcaa769c70339e34fe75b1a92f1aed7b5596bb697bcf50a1fd0b377c2fe5634d569303f8b3648ec40625eb8a656c372eabca5fff3c491bf5e8af",
+      "frozen_reference_prefix_tokens": 23
+    }
+  ]
+}
