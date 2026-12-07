@@ -28,7 +28,7 @@ pub struct WitnessMaskSlots {
     pub ood: MaskSlotId,
 }
 
-/// Openable witness codeword for the prototype's public 50-row layout.
+/// Salted source tree with the exact codeword used to build its leaves.
 pub struct CommittedWitnessRows {
     tree: SaltedMerkleTree512,
     columns: Redacted<Vec<Vec<M31>>>,
@@ -41,6 +41,17 @@ impl fmt::Debug for CommittedWitnessRows {
 }
 
 impl CommittedWitnessRows {
+    /// Take custody of a complete physical codeword and its original salts.
+    /// A confidential producer holds this behind its own one-use authorization.
+    pub fn commit_columns(
+        source_id: u32,
+        columns: Redacted<Vec<Vec<M31>>>,
+        salts: Vec<[u8; LEAF_SALT_BYTES]>,
+    ) -> Result<Self, MerkleError> {
+        let tree = SaltedMerkleTree512::build(source_id, columns.expose_secret(), salts)?;
+        Ok(Self { tree, columns })
+    }
+
     pub fn root(&self) -> [u8; 64] {
         self.tree.root()
     }

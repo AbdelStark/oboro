@@ -12,7 +12,8 @@ use crate::{
     CirclePoint, Q44OpeningBundle, Q44SegmentGeometry,
 };
 use oboro_core::{
-    wire::PrivateInferenceInputV2, ExtensionField, Sha512, WireCursor, WireError, WireLimits, M31,
+    wire::PrivateInferenceInputV2, ExtensionField, Redacted, Sha512, WireCursor, WireError,
+    WireLimits, M31,
 };
 pub use witness::{
     PrivateTokenFoldDrawV2, PrivateTokenFoldEndpointsV2, PrivateTokenFoldVerifierV2,
@@ -221,7 +222,11 @@ impl<'a> PrivateModelFoldVerifierV2<'a> {
         let mask_offset = self.rows_data + (self.epoch + 1) * F::DEGREE;
         let generator = CirclePoint::subgroup_generator(u32::from(self.geometry.tree_depth) + 1)?;
         let log_cols = self.layout.width().ilog2();
-        for (&q, column) in traversal.indices().iter().zip(&bundle.opened_columns) {
+        for (&q, column) in traversal
+            .indices()
+            .iter()
+            .zip(&bundle.expose_secret().opened_columns)
+        {
             let model = eq
                 .iter()
                 .zip(column)
@@ -247,7 +252,7 @@ fn read_mask_limbs<F: ExtensionField>(limbs: &[M31]) -> Result<F, VerifyError> {
 }
 
 fn decode_row<F: ExtensionField>(bytes: &[u8], used: usize) -> Result<Vec<F>, VerifyError> {
-    let mut row = Vec::with_capacity(bytes.len() / F::WIRE_BYTES);
+    let mut row = Redacted::new(Vec::with_capacity(bytes.len() / F::WIRE_BYTES));
     for (i, encoded) in bytes.chunks_exact(F::WIRE_BYTES).enumerate() {
         let v = F::read_le_bytes(encoded).ok_or(VerifyError::MalformedPayload {
             reason: "non-canonical field word in direct model fold",
@@ -257,9 +262,9 @@ fn decode_row<F: ExtensionField>(bytes: &[u8], used: usize) -> Result<Vec<F>, Ve
                 reason: "nonzero padding in direct model fold",
             });
         }
-        row.push(v);
+        row.expose_secret_mut().push(v);
     }
-    Ok(row)
+    Ok(std::mem::take(row.expose_secret_mut()))
 }
 
 fn authenticate_columns(
@@ -268,7 +273,7 @@ fn authenticate_columns(
     queries: &[usize],
     root: &[u8; 64],
     limits: &WireLimits,
-) -> Result<(Q44OpeningBundle, Q44VerificationPlan), VerifyError> {
+) -> Result<(Redacted<Q44OpeningBundle>, Q44VerificationPlan), VerifyError> {
     let (bundle, traversal) = Q44OpeningBundle::decode_planned(c, geometry, queries, limits)
         .map_err(|e| match e {
             VerifyError::Wire(WireError::NonCanonicalM31 { .. }) => VerifyError::MalformedPayload {
@@ -276,8 +281,9 @@ fn authenticate_columns(
             },
             other => other,
         })?;
+    let bundle = Redacted::new(bundle);
     traversal.verify_segment(
-        &bundle,
+        bundle.expose_secret(),
         geometry,
         root,
         limits,

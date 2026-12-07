@@ -1,5 +1,6 @@
 use super::*;
 use oboro_core::{secret::EntropyError, Ext12M31, Ext16M31};
+use oboro_pcs::SaltedMerkleTree512;
 use oboro_pcs::{circle::eval_circle_coeff_row, CirclePoint};
 
 // Synthetic independent words in canonical limb order, followed by public salts.
@@ -27,7 +28,7 @@ fn root_and_slots<F: ExtensionField>() {
     let base: Vec<Vec<_>> = (0..2)
         .map(|r| (0..4).map(|c| M31::new(7 * r + c + 1)).collect())
         .collect();
-    let mut created = commit_blocks::<F>(geom, layout, epoch, &base, &mut Words(0)).unwrap();
+    let (mut created, _) = commit_blocks::<F>(geom, layout, epoch, &base, &mut Words(0)).unwrap();
     let occupied = layout.mask_len() + layout.message_len();
     let mut rows = base;
     for (role, slot) in created.slots.into_iter().enumerate() {

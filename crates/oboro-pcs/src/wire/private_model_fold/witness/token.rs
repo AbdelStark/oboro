@@ -11,20 +11,25 @@ use crate::{
     Q44SegmentGeometry,
 };
 use oboro_core::{
-    sha512, wire::PrivateInferenceInputV2, ExtensionField, Sha512, WireCursor, WireLimits,
+    sha512, wire::PrivateInferenceInputV2, ExtensionField, Redacted, Sha512, WireCursor, WireLimits,
 };
 
 /// Four (active, completion, checked, token ID) *masked* MLEs at the time
 /// point of one exact checked artifact. The handoff can be consumed once.
 /// It provides no raw row, clear MLE, private issuance or inference verdict.
 #[must_use]
-pub struct PrivateTokenFoldEndpointsV2<F> {
+pub struct PrivateTokenFoldEndpointsV2<F: ExtensionField> {
     counts: PrivateModelFoldCountsV2,
     proof_sha512: [u8; 64],
     time: Vec<F>,
-    masked: [F; 4],
+    masked: Redacted<[F; 4]>,
 }
 impl<F: ExtensionField> PrivateTokenFoldEndpointsV2<F> {
+    /// Digest for the successor that binds this exact auxiliary artifact.
+    pub fn artifact_sha512(&self) -> &[u8; 64] {
+        &self.proof_sha512
+    }
+
     pub fn counts(&self) -> PrivateModelFoldCountsV2 {
         self.counts
     }
@@ -51,7 +56,10 @@ impl<F: ExtensionField> PrivateTokenFoldEndpointsV2<F> {
         time: &[F],
         masked: [F; 4],
     ) -> Result<(), VerifyError> {
-        if self.proof_sha512 != *proof_sha512 || self.time != time || self.masked != masked {
+        if self.proof_sha512 != *proof_sha512
+            || self.time != time
+            || *self.masked.expose_secret() != masked
+        {
             return Err(VerifyError::MalformedPayload {
                 reason: "private masked token endpoint, point or artifact differs",
             });
@@ -150,6 +158,13 @@ impl<'a> PrivateTokenFoldVerifierV2<'a> {
         self.expected
     }
 
+    pub fn model_geometry(&self) -> Q44SegmentGeometry {
+        self.witness.model.geometry
+    }
+    pub fn limits(&self) -> &WireLimits {
+        &self.witness.model.limits
+    }
+
     /// Local custody uses this same registered layout to commit one complete
     /// original witness and its four detached blocks before Section 3.
     pub fn witness_layout<F: ExtensionField>(
@@ -245,7 +260,6 @@ impl<'a, F: ExtensionField> PrivateTokenPscProjectionV2<'_, 'a, '_, F> {
         base: &[Vec<F>],
         tokens: &[Vec<F>; 4],
     ) -> Result<PrivateTokenFoldDrawV2<'a>, VerifyError> {
-        use oboro_core::Redacted;
         let registered = self.registered;
         let state = self.state;
         let witness_root = state.witness_root;
@@ -381,7 +395,7 @@ impl TokenFoldPlan {
         for ((&q, tc), wc) in plan
             .indices()
             .iter()
-            .zip(&token.opened_columns)
+            .zip(&token.expose_secret().opened_columns)
             .zip(&input.witness.opened_columns)
         {
             let point = generator.mul_scalar(2 * q as u64 + 1);
@@ -420,7 +434,7 @@ impl TokenFoldPlan {
             counts,
             proof_sha512: sha512(proof),
             time,
-            masked,
+            masked: Redacted::new(masked),
         })
     }
 }

@@ -25,6 +25,17 @@ pub struct Q44OpeningBundle {
     pub opened_columns: Vec<Vec<M31>>,
 }
 
+// Confidential prover custody opts in with `Redacted<Q44OpeningBundle>`.
+// Public proof readers retain their original ownership and formatting.
+impl oboro_zeroize::ZeroizeOnDrop for Q44OpeningBundle {
+    fn zeroize_in_place(&mut self) {
+        self.frontier_bitmap.zeroize_in_place();
+        self.dedup_siblings.zeroize_in_place();
+        self.leaf_salts.zeroize_in_place();
+        self.opened_columns.zeroize_in_place();
+    }
+}
+
 enum Children {
     Both,
     /// Exactly one child is open. The missing child's index fixes its left/right order.

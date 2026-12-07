@@ -11,7 +11,9 @@ use crate::wire::{
     PrivateDigitProjectionV2, PrivateDigitReductionV2, PrivateLookupPlanV2, VerifyError,
 };
 use crate::{merkle_q44::Q44VerificationPlan, CirclePoint, Q44OpeningBundle, Q44SegmentGeometry};
-use oboro_core::{wire::PrivateInferenceInputV2, ExtensionField, Sha512, WireCursor, WireLimits};
+use oboro_core::{
+    wire::PrivateInferenceInputV2, ExtensionField, Redacted, Sha512, WireCursor, WireLimits,
+};
 use token::TokenFoldPlan;
 pub use token::{
     PrivateTokenFoldDrawV2, PrivateTokenFoldEndpointsV2, PrivateTokenFoldVerifierV2,
@@ -136,6 +138,7 @@ impl<'a> PrivateWitnessFoldVerifierV2<'a> {
             mut rest,
             ..
         } = self.prepare::<F>(lookups, proof, token)?;
+        let rows = rows.expose_secret();
         let (_, mut openings) = rest.read_section(5)?;
         rest.ensure_empty(None)?;
         if openings.read_u32()? != if token.is_some() { 3 } else { 2 } {
@@ -146,7 +149,7 @@ impl<'a> PrivateWitnessFoldVerifierV2<'a> {
         let distinct = m.check_model_columns(&mut openings, &q, &rows[self.groups], &coins)?;
         let (witness, plan) =
             authenticate_columns(&mut openings, geometry, &q, &witness_root, &m.limits)?;
-        self.check_witness_columns(&witness, &plan, &rows, &coins, geometry)?;
+        self.check_witness_columns(witness.expose_secret(), &plan, rows, &coins, geometry)?;
         let counts = PrivateModelFoldCountsV2 {
             raw_draws: q.len(),
             distinct_leaves: distinct,
@@ -156,7 +159,7 @@ impl<'a> PrivateWitnessFoldVerifierV2<'a> {
                 let start = self.groups + 2;
                 let mask_base = self.groups * self.times + start * F::DEGREE;
                 let input = token::TokenOpening {
-                    witness: &witness,
+                    witness: witness.expose_secret(),
                     mask_base,
                     rows: &rows[start..],
                     psc_y: coins.psc_y,
@@ -205,7 +208,7 @@ impl<'a> PrivateWitnessFoldVerifierV2<'a> {
         let mut h = Sha512::new();
         h.update(domains.rows);
         h.update(&(row_count as u32).to_le_bytes());
-        let mut rows = Vec::with_capacity(row_count);
+        let mut rows = Redacted::new(Vec::with_capacity(row_count));
         let rk_len = state.challenges().input.len();
         for tag in 0..row_count {
             let (layout, message) = self.row_layout(tag, rk_len, token);
@@ -224,7 +227,8 @@ impl<'a> PrivateWitnessFoldVerifierV2<'a> {
             h.update(&[log_cols]);
             h.update(&(length as u32).to_le_bytes());
             h.update(body);
-            rows.push(decode_row::<F>(body, layout.mask_len() + message)?);
+            rows.expose_secret_mut()
+                .push(decode_row::<F>(body, layout.mask_len() + message)?);
         }
         c.ensure_empty(Some(4))?;
         if h.finalize() != claimed {
@@ -232,7 +236,7 @@ impl<'a> PrivateWitnessFoldVerifierV2<'a> {
                 reason: "declared level root differs from ordered coupled rows",
             });
         }
-        self.check_terminal(&state, &rows)?;
+        self.check_terminal(&state, rows.expose_secret())?;
         let (mut tr, coins, rest) = state.into_pcs_parts();
         let q = domains.draws(&mut tr, geometry, &claimed, m.draws)?;
         Ok(PreparedFold {
@@ -348,17 +352,17 @@ impl<'a> PrivateWitnessFoldVerifierV2<'a> {
     }
 }
 
-struct PreparedFold<'a, F> {
+struct PreparedFold<'a, F: ExtensionField> {
     geometry: Q44SegmentGeometry,
     witness_root: [u8; 64],
-    rows: Vec<Vec<F>>,
+    rows: Redacted<Vec<Vec<F>>>,
     coins: PrivateDigitChallengesV2<F>,
     draws: Vec<usize>,
     row_root: [u8; 64],
     rest: WireCursor<'a>,
 }
 
-struct FoldResult<F> {
+struct FoldResult<F: ExtensionField> {
     counts: PrivateModelFoldCountsV2,
     endpoints: Option<PrivateTokenFoldEndpointsV2<F>>,
 }
