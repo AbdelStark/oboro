@@ -45,3 +45,18 @@ The V2 harness marked 3 of 3 manifests nonconforming. The driver check compared 
 The V4 harness marked 3 of 3 manifests nonconforming. The driver check compared observed `620.70.10` with the profile value `unpinned`. The tracer recorded 69 unresolved relative file opens per trace across 15 reply traces. [V4 release records](llama31-8b-h200-hosted-v4-rfc0018.json)
 
 These are private hosted measurements of the public BF16 receipt. The verifier checks Oboro’s canonical BF16 arithmetic against an independently supplied trusted registry. The 336 interactive openings have a stated 386.16-bit union bound conditional on binding commitments. Activations and the token tape are public. Concrete noninteractive post-quantum composition remains open. Official admission and independent profile adjudication belong to the upstream maintainers. [Public receipt statement](../rfcs/RFC-0009-public-bf16-joint-opening.md)
+
+## Rebuild the measured harness checkout
+
+Each CPU receiving guest retained the exact Git commit that joined Oboro to the public benchmark. The two bundles contain every change from the sealed public parent `89fc6bc9e7c869f08e277cbd8cb3d6080568010d`. Five files changed in each join, covering the registered system descriptor, claim card, Dockerfile, input lock and level membership. The benchmark harness, schema, workload and original frozen level match the public parent. The V2 bundle reconstructs `f04710f0b37cca804bbc2f882a4e466da9f0ce42`. The V4 bundle reconstructs `3f4d0049ef5b1bb2fbe5dfd8298a2dd221a2f096`. [V2 Git bundle](h200-hosted-harness/v2.bundle) · [V4 Git bundle](h200-hosted-harness/v4.bundle)
+
+From the Oboro checkout, point `IPROOFS` at a scratch clone of the public benchmark containing the parent and select the measured version. `git bundle verify` checks the prerequisite. `git fetch` reads the included commit locally.
+
+```sh
+version=v4
+bundle="$PWD/docs/measurements/h200-hosted-harness/$version.bundle"
+git -C "$IPROOFS" bundle verify "$bundle"
+git -C "$IPROOFS" fetch --no-tags "$bundle" HEAD
+git -C "$IPROOFS" checkout --detach FETCH_HEAD
+git -C "$IPROOFS" rev-parse HEAD
+```

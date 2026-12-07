@@ -28,9 +28,9 @@ JOINS = {
     "v2": "f04710f0b37cca804bbc2f882a4e466da9f0ce42",
     "v4": "3f4d0049ef5b1bb2fbe5dfd8298a2dd221a2f096",
 }
-JOINED_LEVEL_SHA256 = {
-    "v2": "sha256:d6bb67f95dcfee963afb14ef5c97102aa8e81e02ba653556146c59e642f06aec",
-    "v4": "sha256:c4789aa108ce0d0b82d331cccc32e176e860f17f66cf8ae0608f5722df0022cf",
+JOIN_BUNDLES = {
+    "v2": "sha256:2ffc992d3a31be15461be6e20e5b24257beae1042b80852b51be3f0423e691c3",
+    "v4": "sha256:f2bf49bd3dfc9e57970d01714b330795936275a28018792a1c7ba6613b70ba61",
 }
 IDS = [f"reply-{i}" for i in range(5)]
 PARTS = {*(f"group-{i:02}.tar" for i in range(32)), "openings.tar"}
@@ -356,13 +356,37 @@ def check_controls(schemas, s, m, job, prompts, evidence, join):
             "target_proof": target["proof_id"], "summary": merged["summary"], "controls": results}
 
 
+def check_join(harness, version, policy):
+    """Recover the exact private commit from the public parent without modifying the checkout."""
+    archive = Path(__file__).resolve().parents[2] / "docs/measurements/h200-hosted-harness" / f"{version}.bundle"
+    require(digest(archive) == JOIN_BUNDLES[version], "original harness Git bundle")
+    with tempfile.TemporaryDirectory() as temp:
+        git = ["git", "-C", temp]
+        subprocess.run([*git, "init", "-q", "--bare"], check=True)
+        objects = subprocess.check_output(["git", "-C", str(harness), "rev-parse", "--path-format=absolute",
+                                           "--git-path", "objects"], text=True).strip()
+        (Path(temp) / "objects/info/alternates").write_text(objects + "\n")
+        subprocess.run([*git, "update-ref", "refs/heads/public-base", FROZEN], check=True)
+        subprocess.run([*git, "bundle", "verify", str(archive)], capture_output=True, check=True)
+        subprocess.run([*git, "fetch", "-q", "--no-tags", str(archive), "HEAD"], check=True)
+        history = subprocess.check_output([*git, "rev-list", "--parents", "-1", "FETCH_HEAD"], text=True).split()
+        require(history == [JOINS[version], FROZEN], "registered join and public base")
+        changed = subprocess.check_output([*git, "diff", "--name-only", FROZEN, "FETCH_HEAD"], text=True).splitlines()
+        expected = {"levels/L1-systems.yaml", *(f"systems/oboro/{n}" for n in
+                    ("system.yaml", "claim.yaml", "inputs.lock", "Dockerfile"))}
+        require(set(changed) == expected, "private join changed frozen benchmark files")
+        for path in ("levels/L1-systems.yaml", "systems/oboro/system.yaml", "systems/oboro/claim.yaml"):
+            blob = subprocess.check_output([*git, "show", f"FETCH_HEAD:{path}"])
+            require(blob == (policy / path).read_bytes(), f"original joined {path}")
+
+
 def adjudicate(originals, evidence, sessions, schemas, harness, version):
     """Run frozen SE-3b over each original slot, including its registered claim card."""
     registration = evidence / "policy"
     descriptor = registration / "systems/oboro/system.yaml"
     card = registration / "systems/oboro/claim.yaml"
     joined = registration / "levels/L1-systems.yaml"
-    require(digest(joined) == JOINED_LEVEL_SHA256[version], "original private level join")
+    check_join(harness, version, registration)
     checked_names = ("run", "model", "prompt", "reply", "no_weight_file")
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
