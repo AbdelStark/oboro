@@ -418,3 +418,6 @@ fn private_model_fold_charges_full_raw_count_on_repeated_draw() {
         })
     );
 }
+
+#[path = "private_witness_fold.rs"]
+mod witness;

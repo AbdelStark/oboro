@@ -1,16 +1,20 @@
 //! Verifier-only sampled check for one registered, mask-prefix model projection.
 //! This auxiliary layout has its own registered IR, level barrier and single segment.
+mod witness;
 use super::{
     ObmCertificate, ObmDecodeMode, PrivateDigitProjectionV2, PrivateLookupPlanV2,
     PrivateSingleDigitVerifierV2, VerifyError, MAX_OPENINGS,
 };
 use crate::{
-    circle::eval_circle_coeff_row_ext, mask_prefix::MaskPrefixLayout,
-    merkle_q44::Q44VerificationScratch, CirclePoint, Q44OpeningBundle, Q44SegmentGeometry,
+    circle::eval_circle_coeff_row_ext,
+    mask_prefix::MaskPrefixLayout,
+    merkle_q44::{Q44VerificationPlan, Q44VerificationScratch},
+    CirclePoint, Q44OpeningBundle, Q44SegmentGeometry,
 };
 use oboro_core::{
-    wire::PrivateInferenceInputV2, ExtensionField, Sha512, WireError, WireLimits, M31,
+    wire::PrivateInferenceInputV2, ExtensionField, Sha512, WireCursor, WireError, WireLimits, M31,
 };
+pub use witness::PrivateWitnessFoldVerifierV2;
 
 /// Counts describe sampled equalities only. Repeated raw draws use one Merkle leaf.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -56,10 +60,28 @@ impl<'a> PrivateModelFoldVerifierV2<'a> {
             ObmDecodeMode::VerifierOnly,
             limits,
         )?;
-        let digit = PrivateSingleDigitVerifierV2::from_certificate(
+        Self::from_certificate(
             expected,
             &cert,
             Self::registered_ir(&compiled_base_ir),
+            gate,
+            cap_depth,
+            limits,
+        )
+    }
+
+    fn from_certificate(
+        expected: &'a PrivateInferenceInputV2,
+        cert: &ObmCertificate,
+        registered_ir: [u8; 64],
+        gate: PrivateDigitProjectionV2,
+        cap_depth: u8,
+        limits: &WireLimits,
+    ) -> Result<Self, VerifyError> {
+        let digit = PrivateSingleDigitVerifierV2::from_certificate(
+            expected,
+            cert,
+            registered_ir,
             gate,
             limits,
         )?;
@@ -154,19 +176,7 @@ impl<'a> PrivateModelFoldVerifierV2<'a> {
                 reason: "coupled model row differs from declared level-zero root",
             });
         }
-        let mut row = Vec::with_capacity(self.layout.width());
-        let used = self.layout.mask_len() + self.layout.message_len();
-        for (i, encoded) in bytes.chunks_exact(F::WIRE_BYTES).enumerate() {
-            let v = F::read_le_bytes(encoded).ok_or(VerifyError::MalformedPayload {
-                reason: "non-canonical field word in direct model fold",
-            })?;
-            if i >= used && v != F::ZERO {
-                return Err(VerifyError::MalformedPayload {
-                    reason: "nonzero padding in direct model fold",
-                });
-            }
-            row.push(v);
-        }
+        let row = decode_row::<F>(bytes, self.layout.mask_len() + self.layout.message_len())?;
         // Depth and draw count also come from the registered OBRM. The Q44
         // subtree cap is compiler metadata and must be fixed before sampling.
         transcript.absorb_bytes(b"v2/model-fold-plan", &[depth, self.geometry.cap_depth])?;
@@ -184,31 +194,30 @@ impl<'a> PrivateModelFoldVerifierV2<'a> {
                 reason: "expected exactly one registered model segment",
             });
         }
-        let (bundle, traversal) =
-            Q44OpeningBundle::decode_planned(&mut openings, self.geometry, &queries, &self.limits)
-                .map_err(|e| match e {
-                    VerifyError::Wire(WireError::NonCanonicalM31 { .. }) => {
-                        VerifyError::MalformedPayload {
-                            reason: "non-canonical field word in direct model fold",
-                        }
-                    }
-                    other => other,
-                })?;
+        let distinct = self.check_model_columns(&mut openings, &queries, &row, &coins)?;
         openings.ensure_empty(Some(5))?;
-        traversal.verify_segment(
-            &bundle,
-            self.geometry,
-            &self.root,
-            &self.limits,
-            &mut Q44VerificationScratch::default(),
-        )?;
+        Ok(PrivateModelFoldCountsV2 {
+            raw_draws: queries.len(),
+            distinct_leaves: distinct,
+        })
+    }
 
+    fn check_model_columns<F: ExtensionField>(
+        &self,
+        c: &mut WireCursor<'_>,
+        queries: &[usize],
+        row: &[F],
+        coins: &super::PrivateDigitChallengesV2<F>,
+    ) -> Result<usize, VerifyError> {
+        let (bundle, traversal) =
+            authenticate_columns(c, self.geometry, queries, &self.root, &self.limits)?;
         // Rows carry j_high, physical columns carry (j_low,k). The epoch-zero
         // block of D limbs is reserved for registration; online epoch e uses e+1.
         let high_bits = self.rows_data.ilog2() as usize;
         let eq = crate::interlevel::row_equality(&coins.output[coins.output.len() - high_bits..]);
         let mask_offset = self.rows_data + (self.epoch + 1) * F::DEGREE;
-        let generator = CirclePoint::subgroup_generator(u32::from(depth) + 1)?;
+        let generator = CirclePoint::subgroup_generator(u32::from(self.geometry.tree_depth) + 1)?;
+        let log_cols = self.layout.width().ilog2();
         for (&q, column) in traversal.indices().iter().zip(&bundle.opened_columns) {
             let model = eq
                 .iter()
@@ -216,15 +225,11 @@ impl<'a> PrivateModelFoldVerifierV2<'a> {
                 .fold(F::ZERO, |s, (&w, &x)| s + w.scale_m31(x));
             let mask = read_mask_limbs(&column[mask_offset..mask_offset + F::DEGREE])?;
             let point = generator.mul_scalar(2 * q as u64 + 1);
-            if model + coins.psc_y * mask != eval_circle_coeff_row_ext(&row, log_cols.into(), point)
-            {
+            if model + coins.psc_y * mask != eval_circle_coeff_row_ext(row, log_cols, point) {
                 return Err(VerifyError::ModelCodewordConsistencyFailed { query_index: q });
             }
         }
-        Ok(PrivateModelFoldCountsV2 {
-            raw_draws: queries.len(),
-            distinct_leaves: traversal.indices().len(),
-        })
+        Ok(traversal.indices().len())
     }
 }
 
@@ -236,4 +241,44 @@ fn read_mask_limbs<F: ExtensionField>(limbs: &[M31]) -> Result<F, VerifyError> {
     F::read_le_bytes(&bytes[..F::WIRE_BYTES]).ok_or(VerifyError::MalformedPayload {
         reason: "invalid epoch mask representation",
     })
+}
+
+fn decode_row<F: ExtensionField>(bytes: &[u8], used: usize) -> Result<Vec<F>, VerifyError> {
+    let mut row = Vec::with_capacity(bytes.len() / F::WIRE_BYTES);
+    for (i, encoded) in bytes.chunks_exact(F::WIRE_BYTES).enumerate() {
+        let v = F::read_le_bytes(encoded).ok_or(VerifyError::MalformedPayload {
+            reason: "non-canonical field word in direct model fold",
+        })?;
+        if i >= used && v != F::ZERO {
+            return Err(VerifyError::MalformedPayload {
+                reason: "nonzero padding in direct model fold",
+            });
+        }
+        row.push(v);
+    }
+    Ok(row)
+}
+
+fn authenticate_columns(
+    c: &mut WireCursor<'_>,
+    geometry: Q44SegmentGeometry,
+    queries: &[usize],
+    root: &[u8; 64],
+    limits: &WireLimits,
+) -> Result<(Q44OpeningBundle, Q44VerificationPlan), VerifyError> {
+    let (bundle, traversal) = Q44OpeningBundle::decode_planned(c, geometry, queries, limits)
+        .map_err(|e| match e {
+            VerifyError::Wire(WireError::NonCanonicalM31 { .. }) => VerifyError::MalformedPayload {
+                reason: "non-canonical field word in direct model fold",
+            },
+            other => other,
+        })?;
+    traversal.verify_segment(
+        &bundle,
+        geometry,
+        root,
+        limits,
+        &mut Q44VerificationScratch::default(),
+    )?;
+    Ok((bundle, traversal))
 }

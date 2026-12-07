@@ -13,7 +13,9 @@ pub use private_digit::{
     PrivateSingleDigitVerifierV2,
 };
 mod private_model_fold;
-pub use private_model_fold::{PrivateModelFoldCountsV2, PrivateModelFoldVerifierV2};
+pub use private_model_fold::{
+    PrivateModelFoldCountsV2, PrivateModelFoldVerifierV2, PrivateWitnessFoldVerifierV2,
+};
 mod private_masks;
 pub use private_masks::{replay_private_witness_mask_prefix_v2, PrivateWitnessMaskReplayV2};
 mod private_roots;
@@ -216,22 +218,26 @@ pub fn verify_stele_u_homogeneous_subspace(
     packed: &[Ext12M31],
     log_k: usize,
 ) -> Result<(), VerifyError> {
+    verify_stele_subspace(packed, log_k)
+}
+
+fn verify_stele_subspace<F: ExtensionField>(packed: &[F], log_k: usize) -> Result<(), VerifyError> {
     let prefix = log_k
         .checked_mul(3)
         .and_then(|len| packed.get(..len))
         .ok_or(VerifyError::MalformedPayload {
             reason: "truncated packed Stele-U coefficients",
         })?;
-    let mut total_sum = Ext12M31::ZERO;
+    let mut total_sum = F::ZERO;
     // The Plain reduction of each earlier absent variable contributes
     // phi(1) = 2. Thus round j contributes 2^j * (w_j(0) + w_j(1)).
     for (round, w) in prefix.chunks_exact(3).enumerate().rev() {
-        if round + 1 < log_k && w[0] != Ext12M31::ZERO {
+        if round + 1 < log_k && w[0] != F::ZERO {
             return Err(VerifyError::SteleUZeroSumViolated);
         }
         total_sum = total_sum + total_sum + w[0] + w[0] + w[1] + w[2];
     }
-    if total_sum != Ext12M31::ZERO {
+    if total_sum != F::ZERO {
         return Err(VerifyError::SteleUZeroSumViolated);
     }
     Ok(())
@@ -243,9 +249,13 @@ pub fn eval_packed_stele_u_psc(
     r_y: Ext12M31,
     beta: Ext12M31,
 ) -> Ext12M31 {
+    eval_stele_psc(packed, r_k, r_y, beta, 2)
+}
+
+fn eval_stele_psc<F: ExtensionField>(packed: &[F], r_k: &[F], r_y: F, beta: F, groups: usize) -> F {
     let m = r_k.len();
-    let mut acc = Ext12M31::ZERO;
-    let mut prod_all_rk = Ext12M31::ONE;
+    let mut acc = F::ZERO;
+    let mut prod_all_rk = F::ONE;
     // Each w_l(X_l) is multiplied by the product of the subsequent X_j.
     for (&rk, w) in r_k.iter().zip(packed.chunks_exact(3)) {
         let w_at_r = w[0] + rk * (w[1] + rk * w[2]);
@@ -254,9 +264,9 @@ pub fn eval_packed_stele_u_psc(
     }
     let u_y1 = packed[3 * m];
     let u_y2 = packed[3 * m + 1];
-    let r_y0 = packed[3 * m + 2];
-    let r_y1 = packed[3 * m + 3];
-    acc + (r_y0 + beta * r_y1) * prod_all_rk + r_y * (u_y1 + r_y * u_y2)
+    let masks = &packed[3 * m + 2..3 * m + 2 + groups];
+    let combined = masks.iter().rev().fold(F::ZERO, |s, &x| s * beta + x);
+    acc + combined * prod_all_rk + r_y * (u_y1 + r_y * u_y2)
 }
 
 pub fn eval_ext12_circle_coeff_row(

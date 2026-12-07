@@ -10,12 +10,22 @@ use oboro_core::{
 pub struct PrivateWitnessMaskReplayV2<'a, F> {
     transcript: Transcript512,
     lookup: [F; 3],
+    witness_roots: Vec<[u8; 64]>,
     /// The rest of Section 3, beginning with the count of masked virtual claims.
     iop_tail: WireCursor<'a>,
     following_sections: WireCursor<'a>,
 }
 
 impl<'a, F: ExtensionField> PrivateWitnessMaskReplayV2<'a, F> {
+    pub(super) fn single_witness_root(&self) -> Result<[u8; 64], VerifyError> {
+        match self.witness_roots.as_slice() {
+            [root] => Ok(*root),
+            _ => Err(VerifyError::InvalidPolicy {
+                reason: "expected one Phase 1 witness root",
+            }),
+        }
+    }
+
     pub(super) fn into_iop_parts(self) -> (Transcript512, WireCursor<'a>, WireCursor<'a>) {
         (self.transcript, self.iop_tail, self.following_sections)
     }
@@ -79,6 +89,7 @@ pub fn replay_private_witness_mask_prefix_v2<'a, F: ExtensionField>(
     Ok(PrivateWitnessMaskReplayV2 {
         transcript,
         lookup,
+        witness_roots: roots.wit_roots,
         iop_tail: iop,
         following_sections,
     })
