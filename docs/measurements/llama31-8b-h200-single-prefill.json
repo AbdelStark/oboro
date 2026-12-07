@@ -1,0 +1,118 @@
+{
+  "evidence_class": "MeasuredHardware",
+  "date_utc": "2026-12-07",
+  "scope": "Public numerical generation of slot 1 request 00, 512 prompt and 512 reply tokens, batch size one. One observation per checkpoint and program on the same board. These are internal generation timings.",
+  "hardware": {
+    "gpu": "NVIDIA H200",
+    "gpu_count": 1,
+    "vram_mib": 143771,
+    "driver": "595.112.07",
+    "power_limit_w": 700,
+    "linux": "5.15.0-202-generic"
+  },
+  "runtime": {
+    "torch": "2.6.0+cu124",
+    "numpy": "2.1.3",
+    "cublas_workspace_config": ":4096:8",
+    "tf32": false,
+    "OMP_NUM_THREADS": 2,
+    "OPENBLAS_NUM_THREADS": 2,
+    "MKL_NUM_THREADS": 2
+  },
+  "method": "The scalar programs advance one position per step. The candidate projects 32 known prefill positions together and caches one request’s causal keys and values. The reported setup-plus-stream intervals end after closing the capture. The candidate also records a total through final KV hashing and evidence writing. Page cache and background CPU activity were uncontrolled.",
+  "original_checkpoint": {
+    "scalar": {
+      "commit": "38b5c39686ea4954b7ae7c1917b68113aae06393",
+      "setup_and_overlap_seconds": 29.462279953062534,
+      "prefill_through_first_decision_seconds": 147.18908736435696,
+      "remaining_511_steps_seconds": 228.62354460498318,
+      "stream_seconds_including_capture_hash_and_write": 375.81263196934015,
+      "torch_peak_allocated_bytes": 60113813504,
+      "setup_plus_stream_seconds": 405.2749119224027
+    },
+    "blocked_prefill": {
+      "commit": "de1ffa44f75fa480357d0bc3a202ee8d0b0d2f90",
+      "setup_and_overlap_seconds": 28.65651467209682,
+      "prefill_through_first_decision_seconds": 79.483051255811,
+      "remaining_511_steps_seconds": 147.45583458431065,
+      "stream_seconds_including_capture_hash_and_write": 226.93888584012166,
+      "torch_peak_allocated_bytes": 60113813504,
+      "setup_plus_stream_seconds": 255.59540051221848,
+      "through_finalize": {
+        "generation_batch": 1,
+        "setup_seconds": 28.65651467209682,
+        "prefill_seconds": 79.483051255811,
+        "decode_and_finalize_seconds": 147.78587945224717,
+        "total_seconds": 255.92544559994712,
+        "peak_tensor_bytes": 60113813504
+      }
+    },
+    "setup_plus_stream_elapsed_ratio": 1.585611130365505
+  },
+  "changed_checkpoint": {
+    "perturbation": {
+      "tensor": "model.layers.0.self_attn.k_proj.weight",
+      "index": 0,
+      "old": "d6bd",
+      "new": "d5bd",
+      "unit": "one stored BF16 step at row zero, column zero (little endian)",
+      "digest_w": "sha512:55aaedcbedb3e27beaac01c3e1ffb44dd211bb9c2f5caa5439ae2d6d0033486890e4929523af6551a5fc3117bd604c6c4aa466c34b9a22ec4c6b9acda37cc972",
+      "digest_w_prime": "sha512:8883b08c2bf15a704464aad41137fbb1056090accf2e505b9cffd876f72cf59fde98635f139afe2a0ef323527ce599bdf25546b85425aff937c9f1b1b5d87cd6",
+      "digest_tool": "SHA-512 over complete raw BF16 tensor bytes, as in the Oboro registry"
+    },
+    "scalar": {
+      "commit": "e461380a1538ba33a62f96bd578ff9483bf35965",
+      "setup_and_overlap_seconds": 30.76361058698967,
+      "prefill_through_first_decision_seconds": 142.35990739474073,
+      "remaining_511_steps_seconds": 223.0382954753004,
+      "stream_seconds_including_capture_hash_and_write": 365.39820287004113,
+      "torch_peak_allocated_bytes": 60113813504,
+      "setup_plus_stream_seconds": 396.1618134570308
+    },
+    "blocked_prefill": {
+      "commit": "de1ffa44f75fa480357d0bc3a202ee8d0b0d2f90",
+      "setup_and_overlap_seconds": 33.22035990515724,
+      "prefill_through_first_decision_seconds": 111.04965237015858,
+      "remaining_511_steps_seconds": 148.83725206693634,
+      "stream_seconds_including_capture_hash_and_write": 259.8869044370949,
+      "torch_peak_allocated_bytes": 60113813504,
+      "setup_plus_stream_seconds": 293.10726434225217,
+      "through_finalize": {
+        "generation_batch": 1,
+        "setup_seconds": 33.22035990515724,
+        "prefill_seconds": 111.04965237015858,
+        "decode_and_finalize_seconds": 149.16812163963914,
+        "total_seconds": 293.4381341361441,
+        "peak_tensor_bytes": 60113813504
+      }
+    }
+  },
+  "verified": {
+    "kind": "public_llama31_bf16_canonical_512_plus_512_numeric",
+    "prompt_json_sha256": "6fa48c3270db4a299f5f38d1cacdfca037e8a9bc485813220be7bb56bde735f3",
+    "prompt_le32_sha512": "c921a4460ff3f83632dbeaaeb9abfa90f6442df824008cfe86d27294cea54b583995797f76b02dca25e6563b840c24ef75ac4b44bc2442c627b761a610e7ca83",
+    "reply_le32_sha512": "163e91dca843055d7eb59f9ab30e62c448aa8ea246e0bcd6ab64fe0521085fc823b012218f887a8b3a3393ed0dcfcbfbcb82e8f72704209b4afdfc7cfae9ee0e",
+    "steps": 1023,
+    "decisions": 512,
+    "empty_kv_start": true,
+    "stop_at_eos": false,
+    "roles_per_step": 225,
+    "capture_bytes": 5634258432,
+    "capture_sha512": "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+    "activation_grid_bytes": 230175,
+    "activation_grid_sha512": "92a6f64feef2ef29c7f44ef1d7987717cb5451b4bc9ca131551c41ed74e13cf85ac051380fc6cadcbdc3d07b83715928adf55a5508c36b826c235e0f812e0ca2",
+    "rope_sha512": "ad04882c2ea633c0aae7edc9d8109acf10b47226d36ce14abaed8f50a0237c216549ce2b7073f716808e7d644a09b28710cacf637963aeffda3368df1255d229",
+    "full_prefix_independently_recomputed_logits_rows": 32,
+    "final_kv_sha512": "3cca8346b50a332130c20f7ec4ea44b30cbb2ca8aaae7da9fd7819b41f1a019599f7c9dd903ee20689073c7a043d66a5ad4dcc39fa484d2c3c506b026fcd8801",
+    "kv_payload_bytes": 134086656,
+    "positions_matching": 1023,
+    "request_sha512": "9c0b651f9d8a46908b33da335c83bd899b8c42a2ed02703acd6da7765c6a853dc8b4e4a57271bd01e8e2d94fb46365c96cafa18f5fd9afaaf793325ae18c2b17",
+    "complete_positions_file_sha256": "c27088b1fbaa91b3a0a34522760cacf5bd6b413800e84ad0b95888e8119e60bb",
+    "independent_full_capture_rehash": [
+      "original scalar",
+      "original blocked prefill",
+      "changed blocked prefill"
+    ],
+    "changed_scalar_capture_sha512": "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52"
+  }
+}
