@@ -34,7 +34,7 @@ def read(path):
     return json.loads(path.read_bytes())
 
 
-def setup(base, session, shards, *, run_command=measured):
+def setup(base, session, shards, *, run_command=measured, changed_k_control=False):
     start = time.monotonic_ns()
     issuer = base / "issuer"
     reg = session / "reg"
@@ -46,10 +46,14 @@ def setup(base, session, shards, *, run_command=measured):
                  session / f"register-{a:03}.log")
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(register, ranges))
-    run_command([issuer, "seal", reg], session / "seal.json")
-    pin = read(session / "seal.json")["registry_sha512"]
-    run_command([issuer, "enroll-full-embedding", session / "enrolled",
-              reg / "public/registry.bin", pin, *shards], session / "enroll.json")
+    if changed_k_control:
+        run_command([issuer, "enroll-changed-k-control", session / "enrolled", reg, *shards],
+                    session / "enroll.json")
+    else:
+        run_command([issuer, "seal", reg], session / "seal.json")
+        pin = read(session / "seal.json")["registry_sha512"]
+        run_command([issuer, "enroll-full-embedding", session / "enrolled",
+                  reg / "public/registry.bin", pin, *shards], session / "enroll.json")
     record(session / "commit-time.json", {"seconds": (time.monotonic_ns() - start) / 1e9})
 
 

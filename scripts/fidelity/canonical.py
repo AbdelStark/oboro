@@ -50,7 +50,7 @@ def digest(rows):
 
 
 class Model:
-    def __init__(self, path, rope_path, engine):
+    def __init__(self, path, rope_path, engine, *, changed_k_control=False):
         from safetensors import safe_open
 
         self.w8, self.a8 = ENGINES[engine]
@@ -65,11 +65,18 @@ class Model:
             != pair["statement"]["tokenizer"]["sha256"]
         ):
             raise ValueError("unrecognized tokenizer")
+        # A P1 control changes exactly the first physical shard. All ordinary
+        # model loads and all other shards retain the published checkpoint pins.
+        if changed_k_control:
+            from llama31_l1_model_pins import SHARD, CHANGED_SHARD
         for spec in proof["checkpoint"]["shards"]:
+            expected = spec["sha256"]
+            if changed_k_control and expected == SHARD:
+                expected = CHANGED_SHARD
             shard = path / spec["file"]
             if (
                 shard.stat().st_size != spec["bytes"]
-                or file_hash(shard) != spec["sha256"]
+                or file_hash(shard) != expected
             ):
                 raise ValueError("unexpected checkpoint shard")
             with safe_open(shard, framework="pt", device="cpu") as f:

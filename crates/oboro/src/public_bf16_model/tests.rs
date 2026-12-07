@@ -32,6 +32,19 @@ fn fixture(root: [u8; 64]) -> (ModelRegistry, [u8; 64]) {
     )
 }
 
+#[cfg(feature = "proving")]
+#[test]
+fn changed_k_control_refuses_unrelated_physical_inventory() {
+    let (registry, _) = fixture([9; 64]);
+    assert!(ModelRegistry::encode_changed_k_control(
+        registry.embedding_raw,
+        registry.embedding_root,
+        registry.norms,
+        registry.projections
+    )
+    .is_err());
+}
+
 #[test]
 fn registry_roundtrip_pins_entire_raw_inventory_and_every_salted_root() {
     let (registry, inventory) = fixture([9; 64]);

@@ -41,6 +41,68 @@ def module(name):
 
 session = module("llama31-h200-session")
 receiver = module("inferenceproofs-verify")
+control_pins = module("llama31_l1_model_pins")
+
+
+def changed_control(job, name):
+    control = job.get("control")
+    if not isinstance(control, dict):
+        return False
+    if control != {"id": name, "perturbation": control_pins.record()}:
+        raise ValueError(f"unrecognized {name} control")
+    return True
+
+
+def perturb(io, job, models):
+    if (job.get("control"), job.get("change"), job.get("out_dir")) != (
+        True,
+        control_pins.CHANGE,
+        "/io/perturbed",
+    ):
+        raise ValueError("expected the frozen level's one-word K perturbation")
+    shards = model_shards(job, models)
+    metadata = [
+        "config.json",
+        "generation_config.json",
+        "model.safetensors.index.json",
+        "special_tokens_map.json",
+        "tokenizer.json",
+        "tokenizer_config.json",
+    ]
+    destination = io / "perturbed"
+    if destination.exists():
+        raise FileExistsError(destination)
+    with tempfile.TemporaryDirectory(dir=io, prefix="ad5-") as scratch:
+        stage = Path(scratch) / "model"
+        stage.mkdir()
+        changed = stage / shards[0].name
+        result = control_pins.shard(shards[0], changed)
+        for path, expected in (
+            (shards[0], control_pins.RAW_K),
+            (changed, control_pins.CHANGED_K),
+        ):
+            with path.open("rb") as stream:
+                stream.seek(result["offset"])
+                data = stream.read(1024 * 4096 * 2)
+            if (
+                len(data) != 1024 * 4096 * 2
+                or hashlib.sha512(data).hexdigest() != expected
+            ):
+                raise ValueError(
+                    "physical K tensor differs from the frozen perturbation"
+                )
+        for path in [*shards[1:], *(models / name for name in metadata)]:
+            if path.name in metadata:
+                receiver.public_file(path, 32 << 20)
+            # The output remains owned by the harness. Keep every input inode independent.
+            shutil.copyfile(path, stage / path.name)
+        for path, expected in zip(
+            shards[1:], control_pins.UNCHANGED_SHARDS_SHA256, strict=True
+        ):
+            if digest(stage / path.name, "sha256") != expected:
+                raise ValueError(f"{path.name} differs from the frozen checkpoint")
+        stage.rename(destination)
+    return dict(perturbation=control_pins.record())
 
 
 def content(path, limit):
@@ -141,7 +203,13 @@ def commit(io, base, models, job, run):
     real_directory(state)
     with tempfile.TemporaryDirectory(dir=io, prefix="commit-") as directory:
         work = Path(directory)
-        session.setup(base, work, shards, run_command=run)
+        session.setup(
+            base,
+            work,
+            shards,
+            run_command=run,
+            changed_k_control=changed_control(job, "C3"),
+        )
         enrolled = work / "enrolled"
         reg = enrolled / "public/registry.bin"
         key = enrolled / "private/embedding-index.bin"
@@ -223,16 +291,19 @@ def prompt_rows(io, job):
     if (
         (job["prompts_file"], job["batch_size"]) != ("/io/prompts.jsonl", 1)
         or type(batches) != int
-        or not 1 <= batches <= 5
-        or (batches != 5 and job.get("control") is not True)
+        or batches not in (1, 5)
     ):
         raise ValueError("expected five independent requests")
     rows = [
         json.loads(line)
         for line in content(io / "prompts.jsonl", 64 << 10).splitlines()
     ]
-    if len(rows) != 5:
-        raise ValueError("expected five prompt rows")
+    # Level control runs begin with one ordinary honest request. Prover controls
+    # can also request one batch from the original five-row prompt file.
+    if len(rows) != batches and not (
+        batches == 1 and len(rows) == 5 and job.get("control")
+    ):
+        raise ValueError("prompt count differs from requested batch count")
     for row in rows:
         if (
             not isinstance(row, list)
@@ -255,7 +326,7 @@ def mark(io, name):
     tmp.rename(dest)
 
 
-def generate(base, models, work, row, run):
+def generate(base, models, work, row, run, *, changed_k_control=False):
     prompt = work / "prompt.json"
     write_json(prompt, row)
     numeric = work / "numeric"
@@ -264,7 +335,7 @@ def generate(base, models, work, row, run):
             base / "numeric-env/bin/python",
             "-Bu",
             base / "src/scripts/llama31-l1-numeric.py",
-            "run",
+            "run-changed-k-control" if changed_k_control else "run",
             models,
             base
             / "src/crates/oboro/src/public_bf16_singleton/rope-positions-0-1023.bin",
@@ -316,6 +387,7 @@ def release(parts, published, proof_id):
 def prove(io, base, models, job, run):
     rows = prompt_rows(io, job)
     shards = model_shards(job, models)
+    p1 = changed_control(job, "P1")
     proofs = io / "proofs"
     proofs.mkdir(exist_ok=True)
     real_directory(proofs)
@@ -332,7 +404,9 @@ def prove(io, base, models, job, run):
         for i, row in enumerate(rows):
             request = work / f"{i:02}"
             request.mkdir()
-            replies.append(generate(base, models, request, row, run))
+            replies.append(
+                generate(base, models, request, row, run, changed_k_control=p1)
+            )
         mark(io, "generation.end")
         for i, (prompt, reply) in enumerate(zip(rows, replies)):
             request = work / f"{i:02}"
@@ -393,6 +467,7 @@ def dispatch(sub, job, io, base, models):
             profile=PROFILE,
             workloads=[WORKLOAD],
             contract_versions=["adapter/1"],
+            optional_subcommands=["perturb"],
             upstream_commit=info["upstream_commit"],
             image_inputs=info["image_inputs"],
         )
@@ -414,6 +489,8 @@ def dispatch(sub, job, io, base, models):
             if not executable.is_file() or not os.access(executable, os.X_OK):
                 raise ValueError("missing Oboro executable")
         fields = dict(ready=True, log_files=["/io/oboro-setup.log"])
+    elif sub == "perturb":
+        fields = perturb(io, job, models)
     elif sub == "commit":
         fields = commit(io, base, models, job, run)
     elif sub == "prove":

@@ -49,6 +49,34 @@ impl ModelRegistry {
         )
     }
 
+    /// Encode the RFC-0018 AD-5 single-weight negative control. The digest below
+    /// covers the same 291 ordered raw tensor digests as PINNED_INVENTORY, with
+    /// only layer zero K[0,0] changed from 0xbdd6 to 0xbdd5. Return bytes only.
+    /// The public decoder and all verification entry points retain their usual pin.
+    #[cfg(feature = "proving")]
+    pub fn encode_changed_k_control(
+        embedding_raw: [u8; 64],
+        embedding_root: [u8; 64],
+        norms: Vec<Vec<u16>>,
+        projections: Vec<Vec<Bf16ProjectionAnchor>>,
+    ) -> Result<Vec<u8>, OboroError> {
+        const CHANGED_K_INVENTORY: [u8; 64] = [
+            0xd9, 0x17, 0xae, 0xb3, 0xf4, 0x3a, 0x89, 0xf9, 0x1d, 0x7a, 0xc9, 0xaa, 0x08, 0x84,
+            0x52, 0xe7, 0x60, 0xb2, 0xd0, 0xcc, 0xc6, 0x9e, 0x1a, 0xe2, 0x71, 0x2f, 0x8f, 0xc0,
+            0x06, 0x74, 0x99, 0xc2, 0x90, 0x26, 0x5e, 0x67, 0x28, 0x7a, 0xc9, 0x58, 0xab, 0x59,
+            0x9f, 0xb6, 0xa9, 0x04, 0x64, 0xde, 0x03, 0x06, 0x43, 0xdb, 0x4f, 0x63, 0x1a, 0xeb,
+            0xfc, 0xa6, 0xb2, 0xa2, 0xb8, 0x04, 0x3b, 0xc3,
+        ];
+        Self::admit(
+            embedding_raw,
+            embedding_root,
+            norms,
+            projections,
+            &CHANGED_K_INVENTORY,
+        )?
+        .encode()
+    }
+
     fn admit(
         embedding_raw: [u8; 64],
         embedding_root: [u8; 64],

@@ -22,7 +22,7 @@ def job(sub, **extra):
         schema="adapter-job/1",
         contract="adapter/1",
         subcommand=sub,
-        control=False,
+        control=extra.pop("control", False),
         run_id="2026-12-07-oboro-synthetic-session-1",
         workload=dict(id=api.WORKLOAD, version=1),
         shape=api.SHAPE,
@@ -97,6 +97,93 @@ class Adapter(unittest.TestCase):
 
         with patch.object(api.session, "setup", setup):
             return self.execute("commit", model_dir="/models")
+
+    def test_perturb_copies_physical_model_and_reports_raw_digests(self):
+        import struct
+
+        # A complete small shard containing the real K shape. Only the authenticated
+        # fixture digests change; the writer and byte-level checks are the real ones.
+        ctl = api.control_pins
+        original = b"\xd6\xbd" + bytes(8 * 1024 * 1024 - 2)
+        changed = b"\xd5\xbd" + original[2:]
+        metadata = {
+            ctl.TENSOR: dict(
+                dtype="BF16", shape=[1024, 4096], data_offsets=[0, len(original)]
+            )
+        }
+        header = json.dumps(metadata).encode()
+        prefix = struct.pack("<Q", len(header)) + header
+        source = self.models / "model-00001-of-00004.safetensors"
+        source.write_bytes(prefix + original)
+        for name in (
+            "config.json",
+            "generation_config.json",
+            "model.safetensors.index.json",
+            "special_tokens_map.json",
+            "tokenizer.json",
+            "tokenizer_config.json",
+        ):
+            (self.models / name).write_bytes(b"{}")
+        with patch.multiple(
+            ctl,
+            SHARD=hashlib.sha256(prefix + original).hexdigest(),
+            UNCHANGED_SHARDS_SHA256=(hashlib.sha256(b"fixture").hexdigest(),) * 3,
+            CHANGED_SHARD=hashlib.sha256(prefix + changed).hexdigest(),
+            RAW_K=pair_pin(original),
+            CHANGED_K=pair_pin(changed),
+        ):
+            fields = dict(
+                model_dir="/models",
+                out_dir="/io/perturbed",
+                change=ctl.CHANGE,
+                control=True,
+            )
+            out = self.execute("perturb", **fields)
+            self.assertEqual(out["perturbation"], ctl.record())
+            self.assertTrue(
+                api.changed_control(
+                    {"control": {"id": "P1", "perturbation": ctl.record()}}, "P1"
+                )
+            )
+        dest = self.io / "perturbed"
+        self.assertEqual((dest / source.name).read_bytes(), prefix + changed)
+        self.assertEqual(source.read_bytes(), prefix + original)
+        self.assertEqual(
+            {p.name for p in dest.iterdir()}, {p.name for p in self.models.iterdir()}
+        )
+        self.assertTrue(
+            all(not p.samefile(self.models / p.name) for p in dest.iterdir())
+        )
+
+    def test_perturb_rejects_wrong_physical_file_or_job(self):
+        fields = dict(
+            model_dir="/models",
+            out_dir="/io/perturbed",
+            change=api.control_pins.CHANGE,
+            control=True,
+        )
+        for edit in ({}, {"change": "other tensor"}, {"control": False}):
+            with self.assertRaises(ValueError):
+                self.execute("perturb", **(fields | edit))
+            self.assertFalse((self.io / "perturbed").exists())
+        bad = api.control_pins.record() | {"new": "d4bd"}
+        with self.assertRaises(ValueError):
+            api.changed_control({"control": {"id": "P1", "perturbation": bad}}, "P1")
+        self.assertFalse(api.changed_control({"control": False}, "P1"))
+
+    def test_one_request_honest_twin_and_structured_control_prompts(self):
+        row = [127] * 512
+        prompts = self.io / "prompts.jsonl"
+        job = dict(
+            prompts_file="/io/prompts.jsonl", batch_size=1, batches=1, control=False
+        )
+        prompts.write_text(json.dumps(row) + "\n")
+        self.assertEqual(api.prompt_rows(self.io, job), [row])
+        prompts.write_text((json.dumps(row) + "\n") * 5)
+        with self.assertRaises(ValueError):
+            api.prompt_rows(self.io, job)
+        control = {"id": "P1", "perturbation": api.control_pins.record()}
+        self.assertEqual(api.prompt_rows(self.io, job | {"control": control}), [row])
 
     def test_info_setup_and_recorded_invocation(self):
         api.write_json(
@@ -196,8 +283,10 @@ class Adapter(unittest.TestCase):
             file.write_bytes(b"part")
         final = self.root / "parts-durable"
         seen = []
+
         def synced(fd):
             seen.append((os.fstat(fd).st_ino, final.exists()))
+
         expected = [(p.stat().st_ino, False) for p in [*files, stage]]
         expected.append((self.root.stat().st_ino, True))
         with patch.object(api.session.os, "fsync", synced):
@@ -222,7 +311,7 @@ class Adapter(unittest.TestCase):
         committed = self.commit()
         (self.io / "prompts.jsonl").write_text((json.dumps([42] * 512) + "\n") * 5)
 
-        def swapped(base, models, work, row, run):
+        def swapped(base, models, work, row, run, **_):
             output = work / "numeric"
             output.mkdir()
             reply = [3] * 512
