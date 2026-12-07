@@ -81,55 +81,23 @@ impl Ext16M31 {
     /// Toom-4 at 0, ±1, ±2, 1/2 and infinity. Seven QM31 products cost
     /// 63 base multiplications, plus three QM31-by-constant interpolation scales.
     pub fn mul_toom4(self, rhs: Self) -> Self {
-        fn times_four(x: QM31) -> QM31 {
-            x.double().double()
+        let (a, b) = (toom_points(self.0), toom_points(rhs.0));
+        toom_interpolate(core::array::from_fn(|i| a[i] * b[i]))
+    }
+
+    /// `sum a[i] * b[i]` over equal-length slices. Interpolation and reduction
+    /// modulo `z^4 - u` are linear, so the pointwise products are summed first
+    /// and interpolated once. The value equals the sum of `mul_toom4` products.
+    pub fn dot(a: &[Self], b: &[Self]) -> Self {
+        assert_eq!(a.len(), b.len(), "dot product of unequal lengths");
+        let mut sums = [QM31::ZERO; 7];
+        for (x, y) in a.iter().zip(b) {
+            let (x, y) = (toom_points(x.0), toom_points(y.0));
+            for ((sum, x), y) in sums.iter_mut().zip(x).zip(y) {
+                *sum = *sum + x * y;
+            }
         }
-        fn evaluate([a, b, c, d]: [QM31; 4]) -> [QM31; 7] {
-            let even1 = a + c;
-            let odd1 = b + d;
-            let even2 = a + times_four(c);
-            let odd2 = (b + times_four(d)).double();
-            let half = a + (b + (c + d.halve()).halve()).halve();
-            [
-                a,
-                even1 + odd1,
-                even1 - odd1,
-                even2 + odd2,
-                even2 - odd2,
-                half,
-                d,
-            ]
-        }
-        let a = evaluate(self.0);
-        let b = evaluate(rhs.0);
-        let [c0, p1, m1, p2, m2, half, c6] = core::array::from_fn(|i| a[i] * b[i]);
-
-        // Remove known endpoint coefficients from the even parts at 1 and 2.
-        let even1 = (p1 + m1).halve() - c0 - c6; // c2 + c4
-        let even2 = ((p2 + m2).halve() - c0).halve().halve() - times_four(times_four(c6)); // c2 + 4*c4
-        let c4 = (even2 - even1).scale_m31(M31::INV3);
-        let c2 = even1 - c4;
-
-        let odd1 = (p1 - m1).halve(); // c1 + c3 + c5
-        let odd2 = (p2 - m2).halve().halve(); // c1 + 4*c3 + 16*c5
-
-        // Strip the even powers at 1/2, working from the constant term up.
-        let mut residual = half - c0;
-        for even in [c2, c4, c6] {
-            residual = times_four(residual) - even;
-        }
-        let odd_half = residual.halve(); // 16*c1 + 4*c3 + c5
-        let twenty_odd1 = times_four(times_four(odd1) + odd1);
-        let c5 = (odd_half + times_four(odd2) - twenty_odd1).scale_m31(M31::new(INV45_M31));
-        let c3 = (odd2 - odd1).scale_m31(M31::INV3) - times_four(c5) - c5;
-        let c1 = odd1 - c3 - c5;
-
-        Self([
-            c0 + c4.mul_by_u(),
-            c1 + c5.mul_by_u(),
-            c2 + c6.mul_by_u(),
-            c3,
-        ])
+        toom_interpolate(sums)
     }
 
     /// Reference convolution followed by reduction modulo `z^4 - u`.
@@ -187,6 +155,59 @@ impl Sub for Ext16M31 {
     fn sub(self, rhs: Self) -> Self {
         Self(core::array::from_fn(|i| self.0[i] - rhs.0[i]))
     }
+}
+
+fn times_four(x: QM31) -> QM31 {
+    x.double().double()
+}
+
+/// Values of `a + b z + c z^2 + d z^3` at 0, 1, -1, 2, -2, 1/2 and infinity.
+fn toom_points([a, b, c, d]: [QM31; 4]) -> [QM31; 7] {
+    let even1 = a + c;
+    let odd1 = b + d;
+    let even2 = a + times_four(c);
+    let odd2 = (b + times_four(d)).double();
+    let half = a + (b + (c + d.halve()).halve()).halve();
+    [
+        a,
+        even1 + odd1,
+        even1 - odd1,
+        even2 + odd2,
+        even2 - odd2,
+        half,
+        d,
+    ]
+}
+
+/// Interpolate a degree-6 product from its values at the Toom-4 points, then
+/// reduce it modulo `z^4 - u`. Linear in the seven values.
+fn toom_interpolate([c0, p1, m1, p2, m2, half, c6]: [QM31; 7]) -> Ext16M31 {
+    // Remove known endpoint coefficients from the even parts at 1 and 2.
+    let even1 = (p1 + m1).halve() - c0 - c6; // c2 + c4
+    let even2 = ((p2 + m2).halve() - c0).halve().halve() - times_four(times_four(c6)); // c2 + 4*c4
+    let c4 = (even2 - even1).scale_m31(M31::INV3);
+    let c2 = even1 - c4;
+
+    let odd1 = (p1 - m1).halve(); // c1 + c3 + c5
+    let odd2 = (p2 - m2).halve().halve(); // c1 + 4*c3 + 16*c5
+
+    // Strip the even powers at 1/2, working from the constant term up.
+    let mut residual = half - c0;
+    for even in [c2, c4, c6] {
+        residual = times_four(residual) - even;
+    }
+    let odd_half = residual.halve(); // 16*c1 + 4*c3 + c5
+    let twenty_odd1 = times_four(times_four(odd1) + odd1);
+    let c5 = (odd_half + times_four(odd2) - twenty_odd1).scale_m31(M31::new(INV45_M31));
+    let c3 = (odd2 - odd1).scale_m31(M31::INV3) - times_four(c5) - c5;
+    let c1 = odd1 - c3 - c5;
+
+    Ext16M31([
+        c0 + c4.mul_by_u(),
+        c1 + c5.mul_by_u(),
+        c2 + c6.mul_by_u(),
+        c3,
+    ])
 }
 
 impl Neg for Ext16M31 {

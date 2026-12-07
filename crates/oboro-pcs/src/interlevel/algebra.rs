@@ -125,17 +125,21 @@ pub(super) fn row_round<F: ExtensionField>(data: &[F], weights: &[F], width: usi
     debug_assert_eq!(data.len(), weights.len());
     debug_assert_eq!(data.len() % (2 * width), 0);
     let mut sums = [F::ZERO; 3];
+    let (mut c, mut w) = (Vec::with_capacity(width), Vec::with_capacity(width));
     for (pair, w_pair) in data
         .chunks_exact(2 * width)
         .zip(weights.chunks_exact(2 * width))
     {
-        for i in 0..width {
-            let (a, b) = (pair[i], pair[width + i]);
-            let (u, v) = (w_pair[i], w_pair[width + i]);
-            sums[0] += a * u;
-            sums[1] += b * v;
-            sums[2] += (b + b - a) * (v + v - u);
-        }
+        let (a, b) = pair.split_at(width);
+        let (u, v) = w_pair.split_at(width);
+        sums[0] += F::dot(a, u);
+        sums[1] += F::dot(b, v);
+        // The round polynomial at 2: (2b - a)(2v - u).
+        c.clear();
+        c.extend(a.iter().zip(b).map(|(&a, &b)| b + b - a));
+        w.clear();
+        w.extend(u.iter().zip(v).map(|(&u, &v)| v + v - u));
+        sums[2] += F::dot(&c, &w);
     }
     sums
 }
