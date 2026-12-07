@@ -141,7 +141,10 @@ class PublicProjection(unittest.TestCase):
         outcome = {**common, "verdict": "accept", "raw_exit_code": 0}
         native.check_sample(sampled, job, outcome, "C3", 1, SLOT["manifest_sha256"])
         original = wire(sampled, indent=2)
-        bundle.check_public(COMMAND, original, SLOT)
+        self.assertEqual(bundle.check_public(COMMAND, original, SLOT), original)
+        self.assertEqual(bundle.check_public(COMMAND, wire(sampled), SLOT), original)
+        with self.assertRaises(ValueError):
+            bundle.check_public(COMMAND, original + b" ", SLOT)
         for raw in (command + command, command.replace(b'"reply-parts"', b'"reply"'),
                     command.replace(b'../proof', b'../other'), command.replace(tape_pin.encode(), b'0' * 128),
                     command.replace(b'123', b'-1')):

@@ -12,6 +12,10 @@ from datetime import datetime, timezone
 from control_native_commands import COUNTS, native_line, sha
 
 
+def published_bytes(value):
+    return (json.dumps(value, sort_keys=True, indent=2, allow_nan=False) + "\n").encode()
+
+
 def read_member(rel, data, manifest_sha256):
     role, call, name = rel.parts[-3:]
     if role not in COUNTS or not re.fullmatch(r"call-[1-9][0-9]?", call) or name != "command.json":
@@ -26,7 +30,10 @@ def read_member(rel, data, manifest_sha256):
         "started_mono_ns", "exit_code",
     }:
         raise ValueError("native command projection fields")
-    if (json.dumps(value, sort_keys=True, indent=2, allow_nan=False) + "\n").encode() != data:
+    # The guest uses the compact observer encoder. The offhost mirror and published bundle
+    # use the indented encoder. Each path has just one serialization of the complete object.
+    compact = (json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n").encode()
+    if data != compact and data != published_bytes(value):
         raise ValueError("noncanonical native command projection")
     if type(value["call"]) is not int or (value["role"], value["call"], value["manifest_sha256"]) != (
         role, number, manifest_sha256,

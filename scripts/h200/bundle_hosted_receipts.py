@@ -27,7 +27,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from hosted_native_record import read_member as read_native_command
+from hosted_native_record import published_bytes, read_member as read_native_command
 
 
 MAX_RECORD = 4 << 20
@@ -213,7 +213,7 @@ def check_public(rel, data, control_session=None):
         require(len(data) <= MAX_TRACE, f'oversized syscall trace {rel}')
     require(not CREDENTIAL.search(data), f'credential marker detected in {rel}')
     if 'native-control-commands' in rel.parts:
-        read_native_command(rel, data, control_session['manifest_sha256'])
+        return published_bytes(read_native_command(rel, data, control_session['manifest_sha256']))
     if 'control-calls' in rel.parts:
         check_control_projection(rel, data, control_session)
     if 'cli-timing' in rel.parts:
@@ -305,7 +305,9 @@ def write_bundle(root, target, version, sessions):
                 for rel in paths:
                     limit = MAX_TRACE + (1 << 20) if rel.suffix == '.gz' else MAX_RECORD
                     data = regular_bytes(root, rel, limit)
-                    check_public(rel, data, sessions[1])
+                    normalized = check_public(rel, data, sessions[1])
+                    if normalized is not None:
+                        data = normalized
                     checksum = sha(data)
                     require(rel not in pinned or checksum == pinned[rel], f'original or seed changed at {rel}')
                     digests[str(rel)] = {'bytes': len(data), 'sha256': checksum}
