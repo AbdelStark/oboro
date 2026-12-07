@@ -120,6 +120,15 @@ def write_json(path, value):
         stream.write("\n")
 
 
+def publish_response(io, result):
+    # The harness reuses /io across calls and reads out.json on successful exit.
+    # A same-filesystem rename replaces the entry without following a prior link.
+    with tempfile.TemporaryDirectory(dir=io, prefix=".response-") as stage:
+        response = Path(stage) / "out.json"
+        write_json(response, result)
+        response.replace(io / "out.json")
+
+
 def digest(path, algorithm):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, algorithm).hexdigest()
@@ -516,7 +525,7 @@ def main():
     result = dispatch(
         sys.argv[1], json.loads(content(io / "job.json", 128 << 10)), io, base, models
     )
-    write_json(io / "out.json", result)
+    publish_response(io, result)
 
 
 if __name__ == "__main__":
