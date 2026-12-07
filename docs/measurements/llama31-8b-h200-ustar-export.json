@@ -1,0 +1,172 @@
+{
+  "evidence_class": "MeasuredHardware",
+  "date_utc": "2026-12-07",
+  "scope": "Export of one already-issued Llama 3.1 8B public 512+512 packed proof on the H200 engineering server. Packing and durability only.",
+  "hardware": {
+    "cpu": "Intel Xeon Platinum 8558P",
+    "kernel": "6.8.0-155-generic",
+    "logical_cpu": 72,
+    "python": "CPython 3.11.11",
+    "filesystem": "Linux overlay",
+    "free_bytes_at_start": 316886499328
+  },
+  "source": {
+    "issuer_commit": "dda753b277aed38af07327ce7694f5b9de7aac36",
+    "registry_sha512": "1606e089b118f9d53a9416c54af9cfa156f93ef74b64f43f416caed24c52ad8c25d653ad7dad054bca80de244bee5b964c1a5660a479430e00b13d25df13a397",
+    "request_sha512": "9c0b651f9d8a46908b33da335c83bd899b8c42a2ed02703acd6da7765c6a853dc8b4e4a57271bd01e8e2d94fb46365c96cafa18f5fd9afaaf793325ae18c2b17",
+    "source_part_hash_report": "llama31-8b-zstd-transport.json",
+    "source_manifest_sha256": "cc8c253a80d884c93a498c270cfc7f87fabf420b968d4cf0700b1d4f9e753983",
+    "parts": 33,
+    "bytes": 31691304960
+  },
+  "writers": {
+    "baseline_commit": "439c21dc02bf82bcd7a54e5a691bc44fbd44b479",
+    "candidate_commit": "32d6fb47eef09483f0b1c047948a6d1eb2ad8353",
+    "default_copy_buffer_bytes": 16384,
+    "candidate_copy_buffer_bytes": 1048576
+  },
+  "trials": [
+    {
+      "trial": 0,
+      "arm": "baseline",
+      "start_unix": 1796649108.2525156,
+      "end_unix": 1796649129.2218623,
+      "packing_seconds": 17.173123136,
+      "durability_seconds": 3.796223136,
+      "durable_seconds": 20.969346272,
+      "hashing_seconds": 19.635264156,
+      "child_user_seconds": 2.765473,
+      "child_sys_seconds": 14.403257,
+      "writer_sha256": "a609a225cc74b9eaaa2e9e0ba301b008b6987f579061bec521d655d675e141bc",
+      "part_count": 33,
+      "total_bytes": 31691304960,
+      "all_sha256_match": true,
+      "load_start": [
+        35.13232421875,
+        28.74462890625,
+        18.91650390625
+      ],
+      "load_end": [
+        31.8798828125,
+        28.84912109375,
+        19.3759765625
+      ],
+      "affinity": [
+        72
+      ]
+    },
+    {
+      "trial": 1,
+      "arm": "buffer1m",
+      "start_unix": 1796649150.065287,
+      "end_unix": 1796649164.8995404,
+      "packing_seconds": 13.122956292,
+      "durability_seconds": 1.711296171,
+      "durable_seconds": 14.834252463,
+      "hashing_seconds": 19.492400234,
+      "child_user_seconds": 1.0237279999999997,
+      "child_sys_seconds": 12.095783,
+      "writer_sha256": "fbfea606901c4323378ae964803aa0ee9c984232c97e9768229d2cecb39868a6",
+      "part_count": 33,
+      "total_bytes": 31691304960,
+      "all_sha256_match": true,
+      "load_start": [
+        31.8798828125,
+        28.84912109375,
+        19.3759765625
+      ],
+      "load_end": [
+        29.7900390625,
+        28.6484375,
+        19.66015625
+      ],
+      "affinity": [
+        72
+      ]
+    },
+    {
+      "trial": 2,
+      "arm": "buffer1m",
+      "start_unix": 1796649184.6117811,
+      "end_unix": 1796649198.2236478,
+      "packing_seconds": 13.246046127,
+      "durability_seconds": 0.365820243,
+      "durable_seconds": 13.61186637,
+      "hashing_seconds": 19.609671654,
+      "child_user_seconds": 1.106589,
+      "child_sys_seconds": 12.133496000000001,
+      "writer_sha256": "fbfea606901c4323378ae964803aa0ee9c984232c97e9768229d2cecb39868a6",
+      "part_count": 33,
+      "total_bytes": 31691304960,
+      "all_sha256_match": true,
+      "load_start": [
+        29.7900390625,
+        28.6484375,
+        19.66015625
+      ],
+      "load_end": [
+        27.73486328125,
+        28.25830078125,
+        19.86474609375
+      ],
+      "affinity": [
+        72
+      ]
+    },
+    {
+      "trial": 3,
+      "arm": "baseline",
+      "start_unix": 1796649218.0518343,
+      "end_unix": 1796649235.471437,
+      "packing_seconds": 15.330464482,
+      "durability_seconds": 2.089138009,
+      "durable_seconds": 17.419602491,
+      "hashing_seconds": 19.677942287,
+      "child_user_seconds": 2.4676020000000003,
+      "child_sys_seconds": 12.859924,
+      "writer_sha256": "a609a225cc74b9eaaa2e9e0ba301b008b6987f579061bec521d655d675e141bc",
+      "part_count": 33,
+      "total_bytes": 31691304960,
+      "all_sha256_match": true,
+      "load_start": [
+        27.73486328125,
+        28.25830078125,
+        19.86474609375
+      ],
+      "load_end": [
+        22.57373046875,
+        26.99169921875,
+        19.755859375
+      ],
+      "affinity": [
+        72
+      ]
+    }
+  ],
+  "median_seconds": {
+    "baseline": {
+      "packing_seconds": 16.251793809,
+      "durability_seconds": 2.9426805725,
+      "durable_seconds": 19.1944743815,
+      "child_user_seconds": 2.6165375,
+      "child_sys_seconds": 13.6315905
+    },
+    "buffer1m": {
+      "packing_seconds": 13.184501209499999,
+      "durability_seconds": 1.0385582070000001,
+      "durable_seconds": 14.2230594165,
+      "child_user_seconds": 1.0651585,
+      "child_sys_seconds": 12.114639500000001
+    }
+  },
+  "median_durable_reduction_percent": 25.90024017428445,
+  "median_pack_reduction_percent": 18.873563346597344,
+  "source_bytes_sha_verified_per_trial": 31691304960,
+  "verified_part_hash_comparisons": 132,
+  "conditions": [
+    "One fixed CPU, four sequential full exports ordered A/B/B/A. Shared host load and ordinary retained OS cache; no cache flush.",
+    "Each trial created entirely fresh USTARs, synchronized all 33 descriptors and the staging directory, renamed it, and synchronized its parent before stopping its durable timer.",
+    "Every part was read back for independently pinned SHA-256 and exact length after timing. Previous trial scratch was removed after that validation.",
+    "The unchanged power, storage and hardware measurements describe this host. GPU issuance and CPU verification are outside the timed interval."
+  ]
+}
