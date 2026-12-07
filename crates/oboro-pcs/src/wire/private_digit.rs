@@ -23,7 +23,7 @@ pub struct PrivateDigitProjectionV2 {
 
 pub struct PrivateSingleDigitVerifierV2<'a> {
     expected: &'a PrivateInferenceInputV2,
-    gate: PrivateDigitProjectionV2,
+    pub(super) gate: PrivateDigitProjectionV2,
     log_t: u8,
     log_j: u8,
     log_k: u8,

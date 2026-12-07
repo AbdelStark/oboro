@@ -185,6 +185,11 @@ impl<'a> PrivateTokenFoldVerifierV2<'a> {
             m.root,
         )
     }
+    /// Exact singleton geometry from the authenticated compiled relation.
+    pub fn digit_gate(&self) -> PrivateDigitProjectionV2 {
+        self.witness.model.digit.gate
+    }
+
     pub fn digit_groups(&self) -> usize {
         self.witness.groups
     }

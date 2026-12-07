@@ -4,7 +4,7 @@ use oboro_core::{Vocabulary, WireLimits};
 use oboro_pcs::mask_prefix::MaskPrefixLayout;
 use std::{fs, process};
 #[path = "../../../../../tests/support/private_v2.rs"]
-mod private_v2;
+pub(super) mod private_v2;
 
 #[test]
 fn changing_only_the_salts_cannot_authorize_an_alias_of_the_same_mask_tape() {
