@@ -243,24 +243,29 @@ class Adapter(unittest.TestCase):
 
         def generate(argv, log, **kwargs):
             self.assertEqual(Path(argv[2]).name, "llama31-l1-batch.py")
-            self.assertEqual(argv[3:-4], ["--single-request"])
-            numeric = Path(argv[-1])
-            row = json.loads(Path(argv[-2]).read_bytes())
-            numeric.mkdir()
-            reply = [row[0] + 3] * 512
-            api.write_json(numeric / "reply.json", reply)
-            api.write_json(numeric / "positions.json", [])
-            api.write_json(
-                numeric / "summary.json",
-                dict(
-                    steps=1023,
-                    decisions=512,
-                    prompt_json_sha256=api.digest(Path(argv[-2]), "sha256"),
-                    reply_le32_sha512=pair_pin(
-                        api.receiver.request_bytes(row, reply)[-2048:]
+            self.assertEqual(argv[3:-4], ["--sequential-requests"])
+            output = Path(argv[-1])
+            records = Path(argv[-2]).read_bytes().splitlines(keepends=True)
+            self.assertEqual([json.loads(r) for r in records], rows)
+            output.mkdir()
+            for i, record in enumerate(records):
+                row = json.loads(record)
+                numeric = output / f"{i:02}"
+                numeric.mkdir()
+                reply = [row[0] + 3] * 512
+                api.write_json(numeric / "reply.json", reply)
+                api.write_json(numeric / "positions.json", [])
+                api.write_json(
+                    numeric / "summary.json",
+                    dict(
+                        steps=1023,
+                        decisions=512,
+                        prompt_json_sha256=hashlib.sha256(record).hexdigest(),
+                        reply_le32_sha512=pair_pin(
+                            api.receiver.request_bytes(row, reply)[-2048:]
+                        ),
                     ),
-                ),
-            )
+                )
             return 0.1
 
         def issue(base, work, request, numeric, shards, lanes, **kwargs):
@@ -308,16 +313,35 @@ class Adapter(unittest.TestCase):
             )
         self.assertEqual(len(list((self.io / "oboro-evidence").iterdir())), 5)
 
+    def test_sequential_generation_rejects_reordered_prompt_results(self):
+        rows = [[1] * 512, [2] * 512]
+
+        def swapped(argv, log, **kwargs):
+            records = argv[-2].read_bytes().splitlines(keepends=True)
+            first = argv[-1] / "00"
+            first.mkdir(parents=True)
+            reply = [7] * 512
+            api.write_json(first / "reply.json", reply)
+            api.write_json(first / "summary.json", dict(
+                steps=1023, decisions=512,
+                prompt_json_sha256=hashlib.sha256(records[1]).hexdigest(),
+                reply_le32_sha512=pair_pin(api.receiver.request_bytes(rows[1], reply)[-2048:]),
+            ))
+
+        with self.assertRaisesRegex(ValueError, "supplied prompt"):
+            api.generate(self.root, self.models, self.io, rows, swapped)
+        self.assertFalse((self.io / "requests/00/request.bin").exists())
+
     def test_p1_generation_selects_one_request_from_changed_weights(self):
         def capture(argv, log, **kwargs):
-            self.assertEqual(argv[3:-4], ["--single-request", "--changed-k-control"])
+            self.assertEqual(argv[3:-4], ["--sequential-requests", "--changed-k-control"])
             self.assertEqual(argv[-4], self.models)
             self.assertEqual(json.loads(argv[-2].read_bytes()), row)
             raise InterruptedError("generation intercepted")
 
         row = [127] * 512
         with self.assertRaisesRegex(InterruptedError, "generation intercepted"):
-            api.generate(self.root, self.models, self.io, row, capture, changed_k_control=True)
+            api.generate(self.root, self.models, self.io, [row], capture, changed_k_control=True)
 
     def test_publish_syncs_each_part_and_directory_in_release_order(self):
         stage = self.root / "parts-staged"
@@ -355,14 +379,14 @@ class Adapter(unittest.TestCase):
         committed = self.commit()
         (self.io / "prompts.jsonl").write_text((json.dumps([42] * 512) + "\n") * 5)
 
-        def swapped(base, models, work, row, run, **_):
-            output = work / "numeric"
-            output.mkdir()
+        def swapped(base, models, work, rows, run, **_):
+            output = work / "requests/00"
+            output.mkdir(parents=True)
             reply = [3] * 512
             (output / "request.bin").write_bytes(
                 api.receiver.request_bytes([0] * 512, reply)
             )
-            return reply
+            return [reply for _ in rows]
 
         with (
             patch.object(api, "generate", swapped),

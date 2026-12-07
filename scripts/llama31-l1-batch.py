@@ -139,7 +139,6 @@ def generate(args):
     torch.backends.cuda.matmul.allow_tf32 = False
     sys.path.insert(0, str(single.HERE / "fidelity"))
     import canonical as api
-    import canonical_ops as ops
 
     raw_prompts = args.prompts.read_bytes()
     records_in = (
@@ -171,21 +170,36 @@ def generate(args):
     model = api.Model(
         args.model, short, "canonical-bf16", changed_k_control=args.changed_k_control
     )
-    prefix = model.forward(np.array(prompts)[:, :32], all_logits=True)
     model.rope = np.frombuffer(rope, dtype="<u2").reshape(1024, 128)
-    cache = BatchKV(len(prompts))
-    histories = [p.copy() for p in prompts]
-    records = [[] for _ in prompts]
     outputs = (
         [args.output]
         if args.single_request
         else [args.output / f"{i:02}" for i in range(len(prompts))]
     )
+    for out in outputs:
+        if out != args.output:
+            out.mkdir()
+    if args.sequential_requests:
+        for record, prompt, out in zip(records_in, prompts, outputs, strict=True):
+            stream_batch(model, [record], [prompt], [out], out, started)
+            started = time.monotonic()
+    else:
+        stream_batch(model, records_in, prompts, outputs, args.output, started)
+
+
+def stream_batch(model, records_in, prompts, outputs, report_dir, started):
+    import canonical as api
+    import canonical_ops as ops
+    import torch
+
+    # Only the weight projections and checked rotary table persist between batches.
+    prefix = model.forward(np.array(prompts)[:, :32], all_logits=True)
+    cache = BatchKV(len(prompts))
+    histories = [p.copy() for p in prompts]
+    records = [[] for _ in prompts]
     with ExitStack() as stack:
         captures = []
         for out in outputs:
-            if out != args.output:
-                out.mkdir()
             capture = Capture(out / "captures.bf16le", single.STEPS)
             stack.callback(capture.stream.close)
             captures.append(capture)
@@ -267,7 +281,7 @@ def generate(args):
             },
         )
     single.write_json(
-        args.output / "batch.json",
+        report_dir / "batch.json",
         {
             "generation_batch": len(prompts),
             "setup_seconds": stream_start - started,
@@ -281,10 +295,16 @@ def generate(args):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument(
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument(
         "--single-request",
         action="store_true",
         help="read one JSON prompt and write its evidence directly to the output",
+    )
+    mode.add_argument(
+        "--sequential-requests",
+        action="store_true",
+        help="process JSONL prompts one at a time with fresh KV and shared weights",
     )
     p.add_argument(
         "--changed-k-control",

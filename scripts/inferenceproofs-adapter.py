@@ -335,22 +335,24 @@ def mark(io, name):
     tmp.rename(dest)
 
 
-def generate(base, models, work, row, run, *, changed_k_control=False):
-    prompt = work / "prompt.json"
-    write_json(prompt, row)
-    numeric = work / "numeric"
+def generate(base, models, work, rows, run, *, changed_k_control=False):
+    prompt = work / "prompts.jsonl"
+    records = [(json.dumps(row, separators=(",", ":")) + "\n").encode() for row in rows]
+    with prompt.open("xb") as stream:
+        stream.writelines(records)
+    output = work / "requests"
     run(
         [
             base / "numeric-env/bin/python",
             "-Bu",
             base / "src/scripts/llama31-l1-batch.py",
-            "--single-request",
+            "--sequential-requests",
             *(["--changed-k-control"] if changed_k_control else []),
             models,
             base
             / "src/crates/oboro/src/public_bf16_singleton/rope-positions-0-1023.bin",
             prompt,
-            numeric,
+            output,
         ],
         work / "generation.log",
         env=dict(
@@ -361,21 +363,32 @@ def generate(base, models, work, row, run, *, changed_k_control=False):
             CUBLAS_WORKSPACE_CONFIG=":4096:8",
         ),
     )
-    reply = json.loads(content(numeric / "reply.json", 8 << 10))
-    if not isinstance(reply, list) or len(reply) != 512:
-        raise ValueError("incomplete generated reply")
-    req = receiver.request_bytes(row, reply)
-    summary = json.loads(content(numeric / "summary.json", 32 << 10))
-    if (
-        summary["steps"],
-        summary["decisions"],
-        summary["prompt_json_sha256"],
-        summary["reply_le32_sha512"],
-    ) != (1023, 512, digest(prompt, "sha256"), hashlib.sha512(req[-2048:]).hexdigest()):
-        raise ValueError("numerical output differs from the supplied prompt or reply")
-    with (numeric / "request.bin").open("xb") as out:
-        out.write(req)
-    return reply
+    replies = []
+    for i, (row, record) in enumerate(zip(rows, records, strict=True)):
+        numeric = output / f"{i:02}"
+        reply = json.loads(content(numeric / "reply.json", 8 << 10))
+        if not isinstance(reply, list) or len(reply) != 512:
+            raise ValueError("incomplete generated reply")
+        req = receiver.request_bytes(row, reply)
+        summary = json.loads(content(numeric / "summary.json", 32 << 10))
+        if (
+            summary["steps"],
+            summary["decisions"],
+            summary["prompt_json_sha256"],
+            summary["reply_le32_sha512"],
+        ) != (
+            1023,
+            512,
+            hashlib.sha256(record).hexdigest(),
+            hashlib.sha512(req[-2048:]).hexdigest(),
+        ):
+            raise ValueError(
+                "numerical output differs from the supplied prompt or reply"
+            )
+        with (numeric / "request.bin").open("xb") as out:
+            out.write(req)
+        replies.append(reply)
+    return replies
 
 
 def release(parts, published, proof_id):
@@ -409,22 +422,16 @@ def prove(io, base, models, job, run):
     with tempfile.TemporaryDirectory(dir=io, prefix="prove-") as d:
         work = Path(d)
         restore(io / "state", work, job)
-        replies = []
         mark(io, "generation.start")
-        for i, row in enumerate(rows):
-            request = work / f"{i:02}"
-            request.mkdir()
-            replies.append(
-                generate(base, models, request, row, run, changed_k_control=p1)
-            )
+        replies = generate(base, models, work, rows, run, changed_k_control=p1)
         mark(io, "generation.end")
-        for i, (prompt, reply) in enumerate(zip(rows, replies)):
-            request = work / f"{i:02}"
+        for i, (prompt, reply) in enumerate(zip(rows, replies, strict=True)):
+            request = work / "requests" / f"{i:02}"
             expected = receiver.request_bytes(prompt, reply)
-            if content(request / "numeric/request.bin", 4112) != expected:
+            if content(request / "request.bin", 4112) != expected:
                 raise ValueError("substituted request before issuance")
             stats = session.issue(
-                base, work, request, request / "numeric", shards, 10, run_command=run
+                base, work, request, request, shards, 10, run_command=run
             )
             if (stats["request_sha512"], stats["registry_sha512"]) != (
                 hashlib.sha512(expected).hexdigest(),
@@ -439,7 +446,7 @@ def prove(io, base, models, job, run):
                 ("summary.json", 32 << 10),
                 ("positions.json", 512 << 10),
             ):
-                (saved / name).write_bytes(content(request / "numeric" / name, limit))
+                (saved / name).write_bytes(content(request / name, limit))
             write_json(saved / "issuance.json", stats)
             entries.append(
                 dict(
