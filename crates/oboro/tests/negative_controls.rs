@@ -2036,6 +2036,19 @@ fn nc_linked_reply_rejects_substituted_state_skipped_group_and_changed_boundary_
     let mut substituted = honest.clone();
     substituted[140] = 1;
     assert!(restore(&request, &substituted, pin).is_none());
+    // Two individually valid BF16 values occupy different chronological rows at
+    // the first position eligible for concurrent history hashing. Restoring a
+    // permutation must fail before the causal graph receives the snapshot.
+    let mut ordered = state(64, &request, 64);
+    let first = 140 + 2048;
+    let second = first + 4096;
+    ordered[first..first + 2].copy_from_slice(&0x3f80u16.to_le_bytes());
+    ordered[second..second + 2].copy_from_slice(&0x4000u16.to_le_bytes());
+    let order_pin = sha512(&ordered);
+    assert!(restore(&request, &ordered, order_pin).is_some());
+    let (a, b) = ordered.split_at_mut(second);
+    a[first..first + 2].swap_with_slice(&mut b[..2]);
+    assert!(restore(&request, &ordered, order_pin).is_none());
     // Skipped group: the header claims the next boundary over the same K/V rows.
     let skipped = state(64, &request, 32);
     assert!(restore(&request, &skipped, sha512(&skipped)).is_none());

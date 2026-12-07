@@ -162,9 +162,20 @@ struct Source {
     contexts: Vec<Vec<u16>>,
     values: Vec<Vec<u16>>,
     fail_head: bool,
+    expected_blocks: Option<Vec<BlockAudit>>,
 }
 impl SingletonSource for Source {
     type Error = NativeFpError;
+    fn completed_block(&mut self, audit: &BlockAudit) -> Result<(), Self::Error> {
+        if self
+            .expected_blocks
+            .as_ref()
+            .is_some_and(|expected| expected.get(audit.layer) != Some(audit))
+        {
+            return Err(NativeFpError::ClaimMismatch);
+        }
+        Ok(())
+    }
     fn embedding(&mut self, token: u32) -> Result<Vec<u16>, Self::Error> {
         let mut out = vec![0; HEAD];
         out[token as usize] = 0x3f80;
@@ -454,4 +465,57 @@ fn restoring_both_prefix_lengths_preserves_two_appends_at_all_layers() {
         resumed.encode_kv(&mut computed);
         assert_eq!(computed, expected);
     }
+}
+
+#[test]
+fn chronological_worker_rejects_reordered_public_history_and_retries_after_failures() {
+    // Equal attention weights make a permutation of two past values invisible
+    // to the numerical context. The chronological block trace must still reject it.
+    let positions = 65;
+    let mut prefix = Vec::new();
+    for layer in 0..SHAPE.layers {
+        for p in 0..positions {
+            prefix.extend([0u8; HEAD * 2]);
+            for i in 0..HEAD {
+                let word = 0x3f00u16 + ((p + layer + i) % 128) as u16;
+                prefix.extend(word.to_le_bytes());
+            }
+        }
+    }
+    let restore = || CausalSequence::from_prefix(&SHAPE, EPS, vec![0; positions], &prefix).unwrap();
+    let mut serial = restore();
+    let mut scalar_source = Source::default();
+    let expected = serial.append(1, &mut scalar_source).unwrap();
+    let pinned = || Source {
+        expected_blocks: Some(expected.blocks.clone()),
+        ..Source::default()
+    };
+    let mut worker = PriorTraceWorker::start(positions * (4 * HEAD + 52)).unwrap();
+    let mut forged = restore();
+    forged.history[0].swap(1, 2);
+    let mut forged_source = pinned();
+    assert!(matches!(
+        forged.append_with_trace(1, &mut forged_source, Some(&mut worker)),
+        Err(NativeFpError::ClaimMismatch)
+    ));
+    assert_eq!(forged_source.contexts[0], scalar_source.contexts[0]);
+    assert_eq!(forged.tokens().len(), positions);
+    let mut valid = restore();
+    let mut late_failure = pinned();
+    late_failure.fail_head = true;
+    assert!(matches!(
+        valid.append_with_trace(1, &mut late_failure, Some(&mut worker)),
+        Err(NativeFpError::ClaimMismatch)
+    ));
+    assert_eq!(valid.tokens().len(), positions);
+    let accepted = valid
+        .append_with_trace(1, &mut pinned(), Some(&mut worker))
+        .unwrap();
+    assert_eq!(accepted.blocks, expected.blocks);
+    assert_eq!(accepted.logits, expected.logits);
+    assert_eq!(accepted.token_id, expected.token_id);
+    let (mut threaded_kv, mut scalar_kv) = (Vec::new(), Vec::new());
+    valid.encode_kv(&mut threaded_kv);
+    serial.encode_kv(&mut scalar_kv);
+    assert_eq!(threaded_kv, scalar_kv);
 }
