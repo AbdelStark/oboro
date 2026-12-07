@@ -1,0 +1,157 @@
+{
+  "evidence_class": "MeasuredHardware",
+  "scope": "One internal direct 512+512 request using the packed issuer and the published application payload of the V3 image. Provider-launched frozen sessions have separate records.",
+  "platform": {
+    "provider": "Vast.ai",
+    "instance_id": 64561071,
+    "gpu": "NVIDIA H200, GPU-848bf11b-cca5-3a18-0fbb-e10c24b32efb, 620.70.10, 00000000:3A:00.0, 143771 MiB",
+    "gpu_count": 1,
+    "cpu": "INTEL(R) XEON(R) PLATINUM 8558P",
+    "kernel": "6.8.0-155-generic",
+    "torch": "2.6.0+cu124",
+    "numpy": "2.1.3",
+    "safetensors": "0.5.3",
+    "outside_activity": "Independent CPU experiments and e461380 single-core replay on separate logical processors. Shared storage, OS cache and clock frequency uncontrolled."
+  },
+  "application": {
+    "source": "25ac70c1d74c28173945ade3a4ca57912f1e536c",
+    "runtime_extraction": "Application /opt/oboro extracted from the sealed V3 OCI image, executed on the existing H200 rental and its identically pinned PyTorch base. This allocation was launched from the e461380 image.",
+    "oci_manifest_sha256": "sha256:6430af3c2f5bdf42b7924fc81657bc40899b67051e7646d06b8bf7df604c00ca",
+    "oci_config_sha256": "sha256:443a154e91730b76546d446c88ed147a4ef2295e3f8eea2306b839214c03cb92",
+    "source_archive_sha256": "3ee625b8c1fbab0466f6d169856acd1fca8176118f871cedcf0bb138959d0291",
+    "issuer_sha256": "5ffb8415dad2b6b85287ffd68aff59e52cdeaddc80397dc76a0cf9dd4b228fca",
+    "receiver_sha256": "5ddde546c1c0a6d01b9f026cd9d9de72fcd4a7268b1c7c2b970eb84dc1019c0d",
+    "OBORO_PACKED_CLAIMS": "1",
+    "OBORO_REPLAY_ARCHIVES": "1",
+    "numeric_dispatch": "llama31-l1-batch.py --single-request",
+    "device_info_and_setup_shared_response_validated": true
+  },
+  "subcommands": {
+    "info": {
+      "source": "25ac70c1d74c28173945ade3a4ca57912f1e536c",
+      "started_unix_ns": 1796643961124191358,
+      "finished_unix_ns": 1796643961187071315,
+      "elapsed_ns": 62878574,
+      "exit": 0
+    },
+    "setup": {
+      "source": "25ac70c1d74c28173945ade3a4ca57912f1e536c",
+      "started_unix_ns": 1796643961188332844,
+      "finished_unix_ns": 1796643962733985784,
+      "elapsed_ns": 1545650394,
+      "exit": 0
+    },
+    "commit": {
+      "source": "25ac70c1d74c28173945ade3a4ca57912f1e536c",
+      "started_unix_ns": 1796644528430731068,
+      "finished_unix_ns": 1796644678209292019,
+      "elapsed_ns": 149778556433,
+      "exit": 0
+    },
+    "prove": {
+      "source": "25ac70c1d74c28173945ade3a4ca57912f1e536c",
+      "started_unix_ns": 1796644678216847058,
+      "finished_unix_ns": 1796645079082788842,
+      "elapsed_ns": 400865939214,
+      "exit": 0
+    }
+  },
+  "enrollment": {
+    "registry_sha512": "2c9e2fb40a5aed2f037760775125e470f3ea49fa06ac1935f84cff16e110bf376a01224634c028fdf859cb790b5b9d37c5a587401c9a8f7988757f217ba7425c",
+    "registered_prover_files": 675,
+    "verifier_bytes": 569653,
+    "prover_bytes": 11300097496
+  },
+  "released_proof": {
+    "request_sha512": "9c0b651f9d8a46908b33da335c83bd899b8c42a2ed02703acd6da7765c6a853dc8b4e4a57271bd01e8e2d94fb46365c96cafa18f5fd9afaaf793325ae18c2b17",
+    "capture_sha512": "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+    "prompt_le32_sha512": "c921a4460ff3f83632dbeaaeb9abfa90f6442df824008cfe86d27294cea54b583995797f76b02dca25e6563b840c24ef75ac4b44bc2442c627b761a610e7ca83",
+    "reply_le32_sha512": "163e91dca843055d7eb59f9ab30e62c448aa8ea246e0bcd6ab64fe0521085fc823b012218f887a8b3a3393ed0dcfcbfbcb82e8f72704209b4afdfc7cfae9ee0e",
+    "capture_bytes": 5634258432,
+    "per_position_digests_and_winners_equal_to_fresh_e461380": true,
+    "parts": 33,
+    "proof_bytes": 31691304960,
+    "manifest_sha256": "49555d8ba459c34eb64a666ccf5291bb2bdacfa04f2af97a18af57d55eecb957",
+    "obpc_claim_records": 10752,
+    "obpc_versions": [
+      2
+    ],
+    "native_issuance_seconds": 116.05551928,
+    "pack_seconds": 13.806950071,
+    "durability_seconds": 3.008991732
+  },
+  "isolated_receiver": {
+    "end": {
+      "finished_unix_ns": 1796645993700779039,
+      "finished_monotonic_ns": 60784519074698,
+      "exit": 0,
+      "elapsed_ns": 913108784860
+    },
+    "start": {
+      "started_unix_ns": 1796645080591990463,
+      "started_monotonic_ns": 59871410289838,
+      "processor": "INTEL(R) XEON(R) PLATINUM 8558P",
+      "kernel": "6.8.0-155-generic",
+      "affinity": [
+        7
+      ],
+      "receiver_sha256": "5ddde546c1c0a6d01b9f026cd9d9de72fcd4a7268b1c7c2b970eb84dc1019c0d",
+      "adapter_sha256": "a609a225cc74b9eaaa2e9e0ba301b008b6987f579061bec521d655d675e141bc",
+      "preflight": "uid 65534, cpu 7, socket denied, model, original salts, /workspace, /proc, /sys and GPU devices absent",
+      "registry_sha512": "2c9e2fb40a5aed2f037760775125e470f3ea49fa06ac1935f84cff16e110bf376a01224634c028fdf859cb790b5b9d37c5a587401c9a8f7988757f217ba7425c"
+    },
+    "native": {
+      "started_unix_ns": 1796645082312760187,
+      "finished_unix_ns": 1796645993637425601,
+      "started_monotonic_ns": 59873131057664,
+      "finished_monotonic_ns": 60784455718597,
+      "exit": 0,
+      "affinity": [
+        7
+      ],
+      "euid": 65534
+    },
+    "native_seconds": 911.324660933,
+    "positions_matched": 1023,
+    "verified_tokens": 512,
+    "native_stdout_sha256": "cadb6af15fb8936cc6ed81a087a04f6273aa86c0f0abac02e8a2cae7f466f0bc",
+    "native_stdout_sha512": "d12e791c6b78f6f7b4172ab7e533bd166842a442d54eeb2e7a3f8f7ea94f564d46138b547bd6fc6d8d8510302deff584d54289699bdce292dba408f838cc377b",
+    "native_stdout_bytes": 10167554,
+    "manifest_sha256": "49555d8ba459c34eb64a666ccf5291bb2bdacfa04f2af97a18af57d55eecb957",
+    "part_count": 33,
+    "public_proof_bytes": 31691304960,
+    "network_audit": {
+      "pre_seccomp_local_unix_socket_creations": 6,
+      "pre_seccomp_local_nscd_connect_enoent": 6,
+      "seccomp_denied_unix_socket_calls": 4,
+      "total_observed_network_syscalls": 16,
+      "successful_connections": 0,
+      "external_network_attempts": 0,
+      "native_receiver_network_syscalls": 0,
+      "traces": [
+        {
+          "process": "launcher",
+          "trace": "process.strace.20448",
+          "sha256": "e21c5a514e8e6938225f9a2d008ecb9ad15481ff3d8e61e567928c4d1fcc918f",
+          "network_syscalls": 14
+        },
+        {
+          "process": "instrumentation_wrapper",
+          "trace": "process.strace.20451",
+          "sha256": "bf8c440b2b9b469b8a3ee2cf717405fe02293a7261fc8b52fa63f9ee28e6d23e",
+          "network_syscalls": 2
+        },
+        {
+          "process": "native_receiver",
+          "trace": "process.strace.20452",
+          "sha256": "a2ec263cbe8a62d4e08fa5f292092edd250e585f2742425b0aa8a27a43e5a862",
+          "network_syscalls": 0
+        }
+      ],
+      "source": "Original strace -ff -e trace=%file,%network around the full isolated verifier. Early launcher lookup occurred before the adapter seccomp filter."
+    },
+    "network_policy": "seccomp EPERM(socket,socketpair,connect,io_uring_setup) for the adapter, instrumentation wrapper and native receiver",
+    "verdict": "accept",
+    "completed_unix_ns": 1796646174306838049
+  }
+}
