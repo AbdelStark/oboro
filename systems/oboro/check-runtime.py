@@ -1,0 +1,69 @@
+"""Run inside the built adapter image on CPU, before a provider launch."""
+
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+import numpy
+import safetensors
+import torch
+
+base = Path("/opt/oboro")
+scripts = base / "src/scripts"
+sys.path.insert(0, str(scripts))
+sys.path.insert(0, str(scripts / "fidelity"))
+import canonical
+import canonical_ops
+
+spec = importlib.util.spec_from_file_location(
+    "numeric", scripts / "llama31-l1-numeric.py"
+)
+numeric = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(numeric)
+
+
+def check(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+check(
+    (str(torch.__version__), numpy.__version__, safetensors.__version__)
+    == ("2.6.0+cu124", "2.1.3", "0.5.3"),
+    "unexpected numerical runtime",
+)
+numeric.load_kv()
+canonical_ops._unaries()  # Reads and authenticates the registered lookup table.
+rope = base / "src/crates/oboro/src/public_bf16_singleton"
+long = (rope / "rope-positions-0-1023.bin").read_bytes()
+check(hashlib.sha512(long).hexdigest() == numeric.ROPE_SHA512, "long RoPE pin")
+check(long[:8192] == (rope / "rope-positions-0-31.bin").read_bytes(), "short RoPE pin")
+# Exercise the real Model loader until its first external operand. It reads both
+# checkpoint metadata documents before this comparison.
+with tempfile.TemporaryDirectory() as temp:
+    models = Path(temp)
+    (models / "tokenizer.json").write_text("{}")
+    try:
+        canonical.Model(models, rope / "rope-positions-0-31.bin", "canonical-bf16")
+    except ValueError as error:
+        check(str(error) == "unrecognized tokenizer", "wrong operand rejection")
+    else:
+        raise ValueError("unexpected tokenizer acceptance")
+build = json.loads((base / "build-info.json").read_bytes())
+check(
+    json.loads(Path("/opt/iproofs/inputs.json").read_bytes()) == build["image_inputs"],
+    "info and OCI input records differ",
+)
+subprocess.run(["strace", "--version"], check=True, stdout=subprocess.DEVNULL)
+for name in ("issuer", "receiver"):
+    check(
+        "not found" not in subprocess.check_output(["ldd", base / name], text=True),
+        f"missing runtime library for {name}",
+    )
+print(
+    "Validated numerical dependencies, operand pins, native libraries and input provenance."
+)

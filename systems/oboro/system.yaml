@@ -1,0 +1,24 @@
+schema: system/1
+name: oboro
+kind: prover
+contract: adapter/1
+upstream:
+  repo: AbdelStark/oboro
+  url: https://github.com/AbdelStark/oboro
+  commit: "626cc8ae7f216298ba14f5e353b4e10ddbfdde3b"
+# The local rehearsal names the config. A hosted registry installation binds its manifest.
+image:
+  repository: local/oboro
+  digest: sha256:a06e6d086eb20f01830a9b3a015e8fef5da1b1b93ed3cbcda53e38374ad8f374
+workloads: [l1-l31-8b-p512-o512]
+profile: prover-h200-hosted
+deterministic_proofs: false
+incremental_proofs: true
+proofs:
+  granularity: request
+  tokens_covered: prompt_plus_output
+  steady_boundary: first_proof
+  steady_approximate: false
+  verify_reads: all
+forbidden_flags: []
+timeouts_s: {info: 60, setup: 600, commit: 14400, prove: 43200, verify: 21600}
