@@ -92,3 +92,14 @@ python3 scripts/h200/repack.py original-parts source-manifest.json "$manifest_sh
 ```
 
 The repacker validates the canonical USTAR layout and source hashes. It derives every position's digit dimensions from the retained activations, re-encodes each row block, and independently decodes every packed signed integer against the original. Frames that grow retain their v1 encoding. The group archives stream directly to the destination and the unchanged openings archive is hard-linked. Per-part measurements and both hashes are saved in `encoded-parts-records/`. A repeat invocation resumes a partially completed destination. Run an OBPC-v2-capable verifier against the original independent registry and harness job to check the resulting proof.
+
+## Transport an original public package with Zstandard
+
+The transport utility exports one `.zst` file per canonical USTAR part. An import recreates the 33 original files, including USTAR padding. Supply the original manifest and its independently obtained SHA-256 at both endpoints. Python 3.9 or later and the `zstd` CLI are required on macOS or Linux.
+
+```sh
+python3 scripts/h200/transport.py export original-parts source-manifest.json "$manifest_sha256" transfer-parts
+python3 scripts/h200/transport.py import transfer-parts source-manifest.json "$manifest_sha256" restored-parts
+```
+
+Copy `transfer-parts/` between those commands when moving between machines. Use `restored-parts/` with the ordinary verifier and the independently committed registry. Export hashes and counts each original part during compression. Import caps compressed input length and the decoder's window, then checks each restored byte count and SHA-256 before publishing the directory. Both commands recheck completed parts when resuming an interrupted operation. The destination's parent directory holds the temporary work directory. [Measured transfer sizes and compression comparisons](../../../docs/measurements/llama31-8b-zstd-transport.md)
