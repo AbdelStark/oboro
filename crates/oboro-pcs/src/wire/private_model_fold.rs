@@ -16,7 +16,7 @@ use oboro_core::{
 };
 pub use witness::{
     PrivateTokenFoldDrawV2, PrivateTokenFoldEndpointsV2, PrivateTokenFoldVerifierV2,
-    PrivateWitnessFoldVerifierV2,
+    PrivateTokenPscProjectionV2, PrivateWitnessFoldVerifierV2,
 };
 
 /// Counts describe sampled equalities only. Repeated raw draws use one Merkle leaf.
