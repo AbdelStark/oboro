@@ -42,6 +42,26 @@ fn mask_digest<F: ExtensionField>(
     h.finalize()
 }
 
+pub(super) fn fresh_masks<F: ExtensionField>(
+    bits: u8,
+    rng: &mut impl EntropySource,
+) -> Result<(SteleUMask<F>, Redacted<[F; 2]>), OboroError> {
+    let mut free = Redacted::new(vec![F::ZERO; 2 * usize::from(bits)]);
+    for value in free.expose_secret_mut() {
+        *value = sample_uniform_ext(rng).map_err(ProverError::from)?;
+    }
+    let stele = SteleUMask::homogeneous(
+        vec![RoundFunctional::Plain { degree: 2 }; usize::from(bits)],
+        free.expose_secret(),
+    )
+    .map_err(ProverError::from)?;
+    let mut blinds = Redacted::new([F::ZERO; 2]);
+    for blind in blinds.expose_secret_mut() {
+        *blind = sample_uniform_ext(rng).map_err(ProverError::from)?;
+    }
+    Ok((stele, blinds))
+}
+
 impl<F: ExtensionField> PrivateCutMasks<F> {
     pub fn prepare(bits: u8, epoch: u64, request: u16) -> Result<Self, OboroError> {
         Self::from_entropy(
@@ -61,19 +81,7 @@ impl<F: ExtensionField> PrivateCutMasks<F> {
         if !(1..=30).contains(&bits) {
             return Err(mismatch());
         }
-        let mut free = Redacted::new(vec![F::ZERO; 2 * usize::from(bits)]);
-        for value in free.expose_secret_mut() {
-            *value = sample_uniform_ext(rng).map_err(ProverError::from)?;
-        }
-        let stele = SteleUMask::homogeneous(
-            vec![RoundFunctional::Plain { degree: 2 }; usize::from(bits)],
-            free.expose_secret(),
-        )
-        .map_err(ProverError::from)?;
-        let mut blinds = Redacted::new([F::ZERO; 2]);
-        for blind in blinds.expose_secret_mut() {
-            *blind = sample_uniform_ext(rng).map_err(ProverError::from)?;
-        }
+        let (stele, blinds) = fresh_masks(bits, rng)?;
         let mut salt = Redacted::new([0; 64]);
         rng.fill_bytes(salt.expose_secret_mut())
             .map_err(ProverError::from)?;
@@ -159,7 +167,7 @@ impl<F: ExtensionField> PrivateCutMasks<F> {
     }
 }
 
-struct PrivateFold<'a, F: ExtensionField> {
+pub(super) struct PrivateFold<'a, F: ExtensionField> {
     kernel: Vec<F>,
     values: Redacted<Vec<F>>,
     u: &'a SteleUMask<F>,
@@ -167,7 +175,12 @@ struct PrivateFold<'a, F: ExtensionField> {
 }
 
 impl<'a, F: ExtensionField> PrivateFold<'a, F> {
-    fn new(kernel: Vec<F>, weights: &[i8], u: &'a SteleUMask<F>, blinds: &'a [F; 2]) -> Self {
+    pub(super) fn new(
+        kernel: Vec<F>,
+        weights: &[i8],
+        u: &'a SteleUMask<F>,
+        blinds: &'a [F; 2],
+    ) -> Self {
         Self {
             kernel,
             values: Redacted::new(weights.iter().map(|&w| F::from_i64(i64::from(w))).collect()),
@@ -176,14 +189,14 @@ impl<'a, F: ExtensionField> PrivateFold<'a, F> {
         }
     }
 
-    fn masked_aggregate(&self) -> F {
+    pub(super) fn masked_aggregate(&self) -> F {
         self.kernel
             .iter()
             .zip(self.values.expose_secret())
             .fold(self.blinds[0], |v, (&k, &w)| v + k * w)
     }
 
-    fn messages(
+    pub(super) fn messages(
         mut self,
         aggregate: F,
         mut challenge: impl FnMut(&mut F, [F; 3]) -> Result<F, OboroError>,

@@ -32,6 +32,12 @@ pub struct Q44VerificationScratch {
 }
 
 impl Q44VerificationPlan {
+    /// Validate public tree/cap dimensions before any challenge is drawn.
+    pub fn validate_geometry(tree_depth: u8, cap_depth: u8) -> Result<(), VerifyError> {
+        Q44QueryPlan::bitmap_len_for_geometry(u32::from(tree_depth), u32::from(cap_depth))?;
+        Ok(())
+    }
+
     pub fn new(
         tree_depth: u8,
         cap_depth: u8,
@@ -314,7 +320,9 @@ impl Q44OpeningBundle {
     }
 
     // Structural framing is also used when the caller has not yet replayed Fiat-Shamir.
-    pub(crate) fn structural_bytes(&self, limits: &WireLimits) -> Result<usize, VerifyError> {
+    /// Exact canonical segment length after bounded structural validation.
+    /// The caller still authenticates the segment against independent queries and root.
+    pub fn structural_bytes(&self, limits: &WireLimits) -> Result<usize, VerifyError> {
         let geometry = Q44SegmentGeometry::from_bundle(self);
         let bitmap_len = geometry.checked_bitmap_len(limits)?;
         check_bytes(geometry.wire_bytes(bitmap_len, 0, 1), limits, None)?;

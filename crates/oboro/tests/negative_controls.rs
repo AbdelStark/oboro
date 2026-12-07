@@ -8,6 +8,9 @@
 mod epoch_persistence;
 #[path = "support/mask_prefix.rs"]
 mod mask_prefix;
+#[cfg(all(feature = "proving", any(target_os = "linux", target_os = "macos")))]
+#[path = "support/private_cut_openings.rs"]
+mod private_cut_openings;
 #[path = "support/public_decoder_limits.rs"]
 mod public_decoder_limits;
 #[cfg(feature = "proving")]

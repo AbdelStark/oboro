@@ -9,8 +9,15 @@ use crate::core::{
 use crate::ir::{bdt_gkr::PublicCutWeightPlan, IrError};
 use crate::OboroError;
 
+mod openings;
+pub use openings::{
+    CoupledCutEvidence, CutOpeningAuthorization, CutOpeningCounts, RegisteredCutOpenings,
+};
+
 #[cfg(feature = "proving")]
 mod prover;
+#[cfg(feature = "proving")]
+pub use openings::CoupledCutProof;
 #[cfg(feature = "proving")]
 pub use prover::PrivateCutMasks;
 
@@ -82,12 +89,17 @@ fn encode<F: ExtensionField>(values: &[F]) -> Vec<u8> {
 }
 
 impl<F: ExtensionField> CutWeightStatement<'_, '_, F> {
+    #[cfg(feature = "proving")]
     fn begin(
         &self,
         header: &ObroHeader,
         mask_root: &[u8; 64],
         aggregate: F,
     ) -> Result<(Transcript512, usize, [u8; 64]), OboroError> {
+        self.begin_bound(header, mask_root, aggregate, None)
+    }
+
+    fn checked_bits(&self, header: &ObroHeader) -> Result<usize, OboroError> {
         let bits = usize::from(self.plan.source_bits(self.source_id)?);
         let raw = header.encode();
         // This stand-alone component binds an empty envelope in its own domain.
@@ -106,9 +118,23 @@ impl<F: ExtensionField> CutWeightStatement<'_, '_, F> {
         {
             return Err(mismatch());
         }
+        Ok(bits)
+    }
+
+    fn begin_bound(
+        &self,
+        header: &ObroHeader,
+        mask_root: &[u8; 64],
+        aggregate: F,
+        layout: Option<&[u8; 64]>,
+    ) -> Result<(Transcript512, usize, [u8; 64]), OboroError> {
+        let bits = self.checked_bits(header)?;
         let mut tr = Transcript512::new(b"oboro:private-f13:weighted-sumcheck-component:v1");
         tr.absorb_wire_header(&header.encode())?;
         tr.require_field::<F>()?;
+        if let Some(layout) = layout {
+            tr.absorb_digest(b"registered-coupled-openings-v1", layout)?;
+        }
         tr.absorb_phase1_root(b"original-source", &self.source_root)?;
         tr.absorb_phase1_root(b"stele-aggregate-endpoint-masks", mask_root)?;
         let schedule_digest = self.plan.schedule_digest();
@@ -128,8 +154,19 @@ impl<F: ExtensionField> CutWeightStatement<'_, '_, F> {
         expected_masked_aggregate: F,
         messages: &MaskedCutMessages<F>,
     ) -> Result<PendingCutWeightOpenings<F>, OboroError> {
+        self.replay_bound(header, mask_root, expected_masked_aggregate, messages, None)
+    }
+
+    fn replay_bound(
+        &self,
+        header: &ObroHeader,
+        mask_root: &[u8; 64],
+        expected_masked_aggregate: F,
+        messages: &MaskedCutMessages<F>,
+        layout: Option<&[u8; 64]>,
+    ) -> Result<PendingCutWeightOpenings<F>, OboroError> {
         let (mut transcript, bits, schedule_digest) =
-            self.begin(header, mask_root, expected_masked_aggregate)?;
+            self.begin_bound(header, mask_root, expected_masked_aggregate, layout)?;
         if messages.masked_aggregate != expected_masked_aggregate || messages.rounds.len() != bits {
             return Err(mismatch());
         }
