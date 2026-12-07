@@ -20,7 +20,9 @@ V2 slots 1 and 2 reused older public archives as rsync delta bases in separate s
 
 The replay machines used Ubuntu KVM guests on separate archive rentals. The V2 guest exposed 48 AMD EPYC 9654 vCPUs. Its six Docker jobs used overlapping 16-vCPU sets. The V4 guest exposed 96 AMD EPYC 7B13 vCPUs in six disjoint sets of 16. The frozen hosted verifier bound eight CPUs per invocation. Both guests had zero NVIDIA device nodes and no workload checkpoint cache. The receiver reads the public 569,653-byte registry. It carries the 65 full BF16 normalization vectors (266,240 public words) alongside the embedding and projection commitments. Containers used the `runc` runtime and bridge networking, and mounted the public archive read-only. The measurements include concurrent hashing, transfers, independent receiver and control activity. The H200 proving measurements finished before this CPU campaign.
 
-The frozen client rechecks the digest of every proof it uses. For level controls, it also rechecks the first accepted reply and the next accepted reply with a distinct prompt before each seeded trial. The receiving guests used two byte-identical local copies of those frequently read packages. The transfer service listened on loopback and authenticated the guest. The staging process verified every file while receiving it and after `fsync`, then installed a separate read-only mount inside each affected worker. Open file descriptors continued to refer to their original inodes. All other proof parts remained on the original read-only virtio-9p share. All 16 mount targets matched the guest-local source device and inode at 16:46 UTC. [Transfer and mount checks](llama31-8b-h200-hosted-cpu-storage.json)
+The frozen client rechecks the digest of every proof it uses. For level controls, it also rechecks the first accepted reply and the next accepted reply with a distinct prompt before each seeded trial. The receiving guests used two byte-identical local copies of those frequently read packages. The transfer service listened on loopback and authenticated the guest. The staging process verified every file while receiving it and after `fsync`, then installed a separate read-only mount inside each affected worker. Open file descriptors continued to refer to their original inodes. The initial source for all other proof parts was the original read-only virtio-9p share. All 16 mount targets matched the guest-local source device and inode at 16:46 UTC. [Transfer and mount checks](llama31-8b-h200-hosted-cpu-storage.json)
+
+Later, each original guest received a second read-only source for future honest replies. The archive host exported hard links to the original files over a loopback NBD server requiring a client certificate. The guest kernel mounted the read-only FAT volume through its existing virtio network device. Before binding a package inside a running verifier's private mount namespace, the operator checked all 165 SHA-256 digests and lengths for that slot through the guest block device against its issuer manifest. The installer recorded the currently running reply and changed only higher-numbered replies that had yet to start. For each changed package, it checked that every one of the 33 file inodes matched the checked source. The two hot slot-2 packages kept their guest-local ext4 mounts. The archived per-slot binding and subsequent CLI launch observations identify the source used by each invocation. Docker reported bridge networking. The raw traces record file access, and the guest kernel carried the NBD traffic.
 
 The two archive hosts retained 990 files totaling 1,394,654,044,160 bytes. All 60 original adapter verdict records and trace summaries matched the copies collected at primary session completion. Every original trace declared a `strace` tool, no visible GPU and no workload checkpoint file in reach. Each had 69 unresolved successful relative path names. The frozen per-trace CH-4 check returned no gap on all 30 originals. It tests the trace tool, GPU visibility, model presence and successful model-file opens. It does not adjudicate those relative names. The receiving guest traces provide an additional observation on machines without a GPU or a checkpoint cache.
 
@@ -62,10 +64,18 @@ A second check reconstructs every ordinary C1, C2 and C3 job from the frozen see
 PYTHONPATH="$IPROOFS/harness/src" "$IPROOFS/.venv/bin/python" \
   scripts/h200/verify_control_calls.py --version v4 --records "$RECORDS" \
   --captured "$RECORDS/independent-hosted-cpu/v4/control-calls" \
-  --checked-report /tmp/hosted-v4-cpu.json --out /tmp/hosted-v4-control-calls.json
+  --checked-report /tmp/hosted-v4-cpu.json --require-native-commands \
+  --out /tmp/hosted-v4-control-calls.json
 ```
 
-The operator can regenerate an allowlisted gzip bundle with the command below. It authenticates issuer-side receipts and traces against each slot’s retained `completed-session-evidence.tgz`, checks the published source digests and emits a SHA-256 and byte count for every member in `receipt-files.json`. Extract a checked bundle into an empty directory and point `RECORDS` there for the two audits above. [Receipt packer](../../scripts/h200/bundle_hosted_receipts.py)
+The storage audit reconstructs the full guest-side hash receipts and compares every member to its original issuer manifest. It also checks the observed mount identities and the timing of the corresponding frozen CLI launches. On V4 it rechecks the paired 64 MiB prefix experiment from the archived timings and independent prefix digests.
+
+```sh
+python3 scripts/h200/verify_hosted_nbd.py --records "$RECORDS" --version v4 \
+  --require-complete --require-launches --out /tmp/hosted-v4-transport.json
+```
+
+The operator can regenerate an allowlisted gzip bundle with the command below. It authenticates issuer-side receipts and traces against each slot’s retained `completed-session-evidence.tgz`, checks the published source digests and emits a SHA-256 and byte count for every member in `receipt-files.json`. Extract a checked bundle into an empty directory and point `RECORDS` there for the three audits above. [Receipt packer](../../scripts/h200/bundle_hosted_receipts.py)
 
 ```sh
 python3 scripts/h200/bundle_hosted_receipts.py \
