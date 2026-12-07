@@ -561,6 +561,23 @@ impl CircleFftPlan {
         Ok(())
     }
 
+    pub(crate) fn inverse_coeff_ext_in_place<F: ExtensionField>(
+        &self,
+        values: &mut [F],
+    ) -> Result<(), CircleError> {
+        if values.len() != self.domain_size() {
+            return Err(CircleError::FftLengthMismatch {
+                domain_size: self.domain_size(),
+                input: values.len(),
+                output: values.len(),
+            });
+        }
+        self.reverse_stages(values, &self.inverse_twiddles, |u, v, t| {
+            ((u + v).halve(), (u - v).halve().scale_m31(t))
+        });
+        Ok(())
+    }
+
     /// Apply the transpose of the forward generator to weights in canonical domain order.
     #[cfg(test)]
     pub(crate) fn transpose_ext<F: ExtensionField>(

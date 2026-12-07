@@ -613,3 +613,7 @@ mod center_projection;
 #[cfg(all(feature = "proving", any(target_os = "linux", target_os = "macos")))]
 #[path = "private_model_lifetime.rs"]
 mod model_lifetime;
+
+#[cfg(all(feature = "proving", any(target_os = "linux", target_os = "macos")))]
+#[path = "private_self_registration.rs"]
+mod self_registration;
