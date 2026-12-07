@@ -102,6 +102,7 @@ openat(AT_FDCWD, "/unknown-pid", O_RDONLY) = 6
             folder = Path(d)
             shutil.copytree(evidence / 'controls', folder / 'controls')
             shutil.copytree(evidence / 'control-recovery', folder / 'control-recovery')
+            shutil.copytree(evidence / 'control-header-probes', folder / 'control-header-probes')
             proofdir = folder / 'example'
             proofdir.mkdir()
             (proofdir / 'part').write_bytes(b'synthetic')

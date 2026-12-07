@@ -84,6 +84,7 @@ def receipt_paths(version, sessions, control_seed):
                  'controls/registries/changed.bin', 'controls/retained-mtimes.json', 'controls/p1-part.json'):
         yield prefix / name
     for control in ('C1', 'C2', 'C3'):
+        yield prefix / 'control-header-probes' / (control + '.json')
         subset = hashlib.sha256(control.encode()).hexdigest()[:12]
         yield prefix / 'guest' / f'2-{control}' / f'controls-part-{control_seed[2:]}-{subset}.json'
 

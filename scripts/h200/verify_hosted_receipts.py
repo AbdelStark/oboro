@@ -344,6 +344,12 @@ def check_controls(schemas, s, m, job, prompts, evidence, join):
             path, = (evidence / "guest" / f"2-{cid}").glob("controls-part-*.json")
         part = checked(schemas, "controls-part/1", path)
         originals[path.name] = part
+        if cid != "P1":
+            snapshot = read(evidence / "control-header-probes" / f"{cid}.json")
+            require(snapshot["role"] == cid and snapshot["p1_part_sha256"] == digest(c / "p1-part.json") and
+                    snapshot["run_manifest_digest"] == s["manifest_sha256"] and not snapshot["different_keys_from_p1"] and
+                    snapshot["complete_frozen_part_header"] == {k: part[k] for k in controls.PART_KEYS},
+                    "live preflight and finalized split-control headers differ")
         require((part["run_id"], part["run_manifest_digest"], part["seed_record_digest"], part["control_seed"]) ==
                 (s["run_id"], s["manifest_sha256"], digest(seedfile), seed["control_seed"]), f"{cid} seed/manifest")
         require(part["only"] == [cid] and part["image"] == m["system"]["image"]["ref"] and
