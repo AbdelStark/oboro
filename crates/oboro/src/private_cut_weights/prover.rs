@@ -243,4 +243,4 @@ impl<'a, F: ExtensionField> PrivateFold<'a, F> {
     }
 }
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

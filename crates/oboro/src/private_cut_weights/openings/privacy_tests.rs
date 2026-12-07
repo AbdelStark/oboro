@@ -192,3 +192,6 @@ fn no_two_tree_ext12_prefix_geometry_meets_the_uncertified_schedule() {
     assert_eq!(best_geometry, (2048, 4096));
     assert!((358.26..358.27).contains(&best_bits));
 }
+
+#[cfg(feature = "proving")]
+mod joint;

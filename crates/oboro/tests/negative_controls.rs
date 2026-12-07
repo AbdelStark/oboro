@@ -1501,6 +1501,35 @@ fn nc14_public_fraction_layer_rejects_relabelled_branches_and_forged_cubics() {
 }
 
 #[test]
+fn nc14_one_shared_prefix_reveals_two_rows_with_identical_folded_weights() {
+    use oboro::pcs::circle::eval_circle_coeff_row;
+    use oboro::pcs::CirclePoint;
+
+    let point = CirclePoint::subgroup_generator(7).unwrap();
+    let inv_xy = (point.x * point.y).inv().unwrap();
+    let mut ledger = MaskLedger::<Ext12M31>::new(17);
+    let common = [9, 17, -11].map(M31::from_i64);
+    let slot = ledger.register(0, MaskPayload::BaseCoeffRow(common.to_vec()));
+    assert_eq!(ledger.consume_base_row_once(slot, 17, 0).unwrap(), common);
+    assert_eq!(
+        ledger.consume_base_row_once(slot, 17, 0).unwrap_err(),
+        MaskLedgerError::DoubleReadLeakTv1 { slot }
+    );
+    ledger.finalize_epoch().unwrap();
+    let open = |weight| {
+        let row = [common[0], common[1], common[2], M31::from_i64(weight)];
+        eval_circle_coeff_row(&row, 2, point)
+    };
+    // These sources give the same fold at r_high = 1/2. If a dishonest
+    // entropy provider copies the prefix into both rows, one raw column
+    // identifies the hidden difference for every value of that prefix.
+    for ((a, b), diff) in [((5, -3), 8), ((1, 1), 0)] {
+        assert_eq!((M31::from_i64(a) + M31::from_i64(b)).halve(), M31::ONE);
+        assert_eq!((open(a) - open(b)) * inv_xy, M31::from_i64(diff));
+    }
+}
+
+#[test]
 fn nc14_four_openings_recover_the_signed_cell_of_an_overbudget_circle_row() {
     use oboro::pcs::circle::eval_circle_coeff_row;
     use oboro::pcs::mask_prefix::{MaskPrefixError, MaskPrefixLayout};

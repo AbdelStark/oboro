@@ -62,6 +62,35 @@ fn solve<F: ExtensionField>(columns: &[Vec<F>], right: &[F]) -> Vec<F> {
     rows.iter().map(|row| row[n]).collect()
 }
 
+pub(in crate::private_cut_weights) fn masks_for_view<F: ExtensionField>(
+    weights: &[i8],
+    kernel: &[F],
+    r: &[F],
+    observed: &MaskedCutMessages<F>,
+) -> Vec<F> {
+    let dimension = 2 * r.len() + 2;
+    let zero = vec![F::ZERO; dimension];
+    let base = view(weights, kernel, r, &zero);
+    let base_coords = coordinates(&base);
+    let matrix: Vec<_> = (0..dimension)
+        .map(|i| {
+            let mut basis = zero.clone();
+            basis[i] = F::ONE;
+            coordinates(&view(weights, kernel, r, &basis))
+                .iter()
+                .zip(&base_coords)
+                .map(|(&a, &b)| a - b)
+                .collect()
+        })
+        .collect();
+    let right: Vec<_> = coordinates(observed)
+        .iter()
+        .zip(&base_coords)
+        .map(|(&a, &b)| a - b)
+        .collect();
+    solve(&matrix, &right)
+}
+
 fn verify_ideal_mask_map<F: ExtensionField>(generator: F) {
     let w1 = [-3, 4, 0, 9, 2, 1, -1, 5];
     let w2 = [19, 0, -6, 7, 5, -12, 1, 1];
@@ -82,24 +111,7 @@ fn verify_ideal_mask_map<F: ExtensionField>(generator: F) {
             view(&w1, &kernel, &r, &zero).masked_aggregate,
             base.masked_aggregate
         );
-        let base_coords = coordinates(&base);
-        let matrix: Vec<_> = (0..dimension)
-            .map(|i| {
-                let mut basis = zero.clone();
-                basis[i] = F::ONE;
-                coordinates(&view(&w2, &kernel, &r, &basis))
-                    .iter()
-                    .zip(&base_coords)
-                    .map(|(&a, &b)| a - b)
-                    .collect()
-            })
-            .collect();
-        let right: Vec<_> = coordinates(&observed)
-            .iter()
-            .zip(&base_coords)
-            .map(|(&a, &b)| a - b)
-            .collect();
-        let translated = solve(&matrix, &right);
+        let translated = masks_for_view(&w2, &kernel, &r, &observed);
         assert_eq!(view(&w2, &kernel, &r, &translated), observed);
     }
 }
