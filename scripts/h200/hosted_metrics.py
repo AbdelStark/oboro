@@ -69,14 +69,20 @@ def session_metrics(run, level, slot, n):
     for i in range(n):
         released = [p for p in run.run["proofs"] if p["request_index"] == i]
         stamp = max(p["release_mono_ns"] for p in released)
+        published = [parts[p["proof_id"]] for p in released]
         replies.append(
             {
                 "request_index": i,
                 "release_mono_ns": stamp,
                 "seconds_after_prove_start": (stamp - events["prove.start"]) / 1e9,
                 "proofs": [
-                    {"proof_id": p["proof_id"], "digest": parts[p["proof_id"]]["digest"]}
-                    for p in released
+                    {
+                        "proof_id": proof["proof_id"],
+                        "digest": proof["digest"],
+                        "parts": len(proof["parts"]),
+                        "part_bytes": sum(part["bytes"] for part in proof["parts"]),
+                    }
+                    for proof in published
                 ],
             }
         )
@@ -87,9 +93,15 @@ def session_metrics(run, level, slot, n):
         "run_json_sha256": digest(run.path / "run.json"),
         "manifest_sha256": digest(run.path / "manifest.json"),
         "bound_gpus": figures.gpus,
+        "visible_gpus": run.get("manifest", "machine", "gpu", "count_visible"),
+        "bound_gpu_indices": run.get("manifest", "machine", "gpu", "bound_indices"),
+        "bound_gpu_index": run.get("manifest", "machine", "gpu", "bound_index"),
         "gpu_model": run.get("manifest", "machine", "gpu", "model"),
         "gpu_driver": run.get("manifest", "machine", "gpu", "driver_version"),
         "provider": run.get("manifest", "machine", "provider"),
+        "prover_cpu_affinity": run.get("manifest", "machine", "cpu", "bound_prover"),
+        "verifier_cpu_affinity": run.get("manifest", "machine", "cpu", "bound_verifier"),
+        "verifier_single_cpu_affinity": run.get("manifest", "machine", "cpu", "bound_verifier_single"),
         "events": {
             k: v for k, v in events.items() if k.split(".")[0] in ("setup", "commit", "prove")
         },
@@ -148,6 +160,7 @@ def summarize(harness, inputs, price_lock=None):
     frozen_board = json.loads(board_file.read_bytes())
     rung = next(r for r in frozen_board["rungs"] if r["id"] == RUNG)
     baseline = rung["baseline"]["gpu_seconds_per_reply"]["value"]
+    workload_digest = digest(harness / f"workloads/{WORKLOAD}.yaml")
     by_slot = {}
     for folder, prompt_file in inputs:
         run = RunView.read(folder)
@@ -163,6 +176,8 @@ def summarize(harness, inputs, price_lock=None):
             and run.run["profile"] == "prover-h200-hosted"
             and run.run["workload"]["id"] == WORKLOAD
             and run.get("manifest", "workload", "id") == WORKLOAD
+            and run.get("manifest", "workload", "file_digest") == workload_digest
+            and run.get("manifest", "workload", "corpus_digest") == level.prompts.corpus_digest
             and run.get("manifest", "system", "name") == "oboro"
             and run.get("manifest", "profile", "prover") == "prover-h200-hosted"
             and run.get("manifest", "session", "requests") == N
