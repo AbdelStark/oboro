@@ -7,6 +7,11 @@ pub use anchor::{ProofStatement, PublicMatrixAnchor};
 pub mod openings;
 mod reference_manifest;
 pub use openings::Q44DeduplicatedProof;
+mod private_digit;
+pub use private_digit::{
+    PrivateDigitChallengesV2, PrivateDigitProjectionV2, PrivateDigitReductionV2,
+    PrivateSingleDigitVerifierV2,
+};
 mod private_masks;
 pub use private_masks::{replay_private_witness_mask_prefix_v2, PrivateWitnessMaskReplayV2};
 mod private_roots;
@@ -35,7 +40,7 @@ pub use single_matrix::{
 
 use crate::circle::eval_circle_coeff_row_ext;
 use crate::{validate_circle_randomizer_tail, CirclePoint, MerkleAuthPath512, UdrError};
-use oboro_core::{ArithmeticProfile, Ext12M31, ObroHeader, RegimeFlags, M31};
+use oboro_core::{ArithmeticProfile, Ext12M31, ExtensionField, ObroHeader, RegimeFlags, M31};
 
 /// Statement carrying the certified single-matrix model geometry.
 pub type SingleMatrixStatement = oboro_core::wire::SingleMatrixStatement<SingleMatrixCertificate>;
@@ -163,14 +168,14 @@ pub struct SingleMatrixProof {
     pub openings: Q44DeduplicatedProof,
 }
 
-/// Evaluates a degree-2 polynomial given `[g(0), g(1), g(2)]` at `x in Ext12M31`:
+/// Evaluates a degree-2 polynomial given `[g(0), g(1), g(2)]` at a point in the same field:
 /// `g(X) = c0 + c1 X + c2 X^2`, where `c0 = g(0)`, `c2 = (g(2) - 2 g(1) + g(0)) / 2`, `c1 = g(1) - g(0) - c2`.
-pub fn eval_deg2_from_012(evals: &[Ext12M31; 3], x: Ext12M31) -> Ext12M31 {
+pub fn eval_deg2_from_012<F: ExtensionField>(evals: &[F; 3], x: F) -> F {
     let g0 = evals[0];
     let g1 = evals[1];
     let g2 = evals[2];
     let num_c2 = g2 - (g1 + g1) + g0;
-    let c2 = halve_ext12(num_c2);
+    let c2 = num_c2.halve();
     let c1 = g1 - g0 - c2;
     g0 + x * (c1 + x * c2)
 }
