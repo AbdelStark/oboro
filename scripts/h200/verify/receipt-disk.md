@@ -1,6 +1,6 @@
 # Serve a hosted slot to a new CPU verifier VM
 
-`nbdkit floppy` serves a virtual MBR/FAT32 disk over a local Unix socket. QEMU attaches the disk through virtio-blk, and Linux mounts partition 1 at the existing `io/proofs` path. The outer keeps one copy of each public file. Nbdkit builds the filesystem metadata in memory and reads the original bytes on demand. This is an optional transport for a future boot. The measured V2 and V4 guests used 9p and started with `-monitor none`. [Nbdkit floppy](https://libguestfs.org/nbdkit-floppy-plugin.1.html) · [QEMU NBD driver](https://www.qemu.org/docs/master/system/qemu-block-drivers.html#network-block-device-nbd)
+`nbdkit floppy` serves a virtual MBR/FAT32 disk over a local Unix socket. QEMU attaches the disk through virtio-blk, and Linux mounts partition 1 at the existing `io/proofs` path. The outer keeps one copy of each public file. Nbdkit builds the filesystem metadata in memory and reads the original bytes on demand. This boot procedure attaches a future guest. The original V2 and V4 guests started with 9p and `-monitor none`. A running guest can also receive checked future reply directories through its existing virtio-net device. [Live guest delivery](guest-receipt-disk.md) [Nbdkit floppy](https://libguestfs.org/nbdkit-floppy-plugin.1.html) · [QEMU NBD driver](https://www.qemu.org/docs/master/system/qemu-block-drivers.html#network-block-device-nbd)
 
 ## Prepare the outer
 

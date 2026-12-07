@@ -1,0 +1,191 @@
+{
+  "kernel_fixture": {
+    "all_33_bound_inodes_equal": true,
+    "bytes": 5415300,
+    "check_seconds": 0.070146291,
+    "guest_kernel": "6.8.0-147-generic",
+    "new_mount": {
+      "filesystem": "vfat",
+      "flags": [
+        "ro",
+        "nosuid",
+        "nodev",
+        "noexec",
+        "relatime"
+      ],
+      "id": 681,
+      "propagation": "private"
+    },
+    "original_manifest_sha256": "527129ed4659f81508663099f406bc177778a0fdb539374403c99c6a60683ccd",
+    "parts": 165,
+    "scope": "isolated synthetic 5-reply FAT32 fixture on original V4 kernel, independent of production clients",
+    "source_mount": {
+      "filesystem": "vfat",
+      "flags": [
+        "ro",
+        "nosuid",
+        "nodev",
+        "noexec",
+        "relatime"
+      ],
+      "id": 103,
+      "propagation": "shared"
+    },
+    "unrelated_namespace_target_empty": true
+  },
+  "prefix_read_observations": {
+    "end_utc": "2026-12-07T17:49:28.640012+00:00",
+    "guest_boot_id": "d61f56d3-e4e8-46ac-91f7-1845659d875f",
+    "independent_outer_prefix_sha256": {
+      "group-03.tar": "b76db14a32e5ef3f82215f82b4f586f12b30e0b3cff464b82af413466326698c",
+      "group-11.tar": "e90b85271f2c5e942e99e5a593cfdd6ed2f882cddf85a349c550d8a2037e9041",
+      "group-19.tar": "4f217b5106e9acfdab08922963286aa3eb22ee6e034b530d05a786739d77e5d2",
+      "group-27.tar": "6e0045098da8be6ac22ceceaa1140a2a8961927dbb66afc1133f7d23785f711a"
+    },
+    "manifest_sha256": "823e3457b5cb24cdfda8984e088c9b4a2db85b476b0011c71106f22cdce060ff",
+    "proof_digest": "sha256:6d09e1bec5f8919da5cdc804deabb0f80459a02d24fd64eb658cdfe40ac735db",
+    "proof_id": "reply-4",
+    "range": "first 67108864 bytes",
+    "slot": 1,
+    "sources": {
+      "9p": "obproofs 9p ro,relatime,access=client,trans=virtio",
+      "nbd": {
+        "connections": 2,
+        "device": "/dev/nbd6p1",
+        "files": 165,
+        "flags": [
+          "ro",
+          "nosuid",
+          "nodev",
+          "noexec",
+          "relatime",
+          "fmask=0022",
+          "dmask=0022",
+          "codepage=437",
+          "iocharset=iso8859-1",
+          "shortname=mixed",
+          "errors=remount-ro"
+        ],
+        "fs": "vfat",
+        "no_certificate_refused": 1,
+        "profile": "V4 private pilot outside original source mounts",
+        "sockets": "guest 10.0.2.2 -> outer loopback mTLS"
+      }
+    },
+    "trials": [
+      {
+        "name": "group-03.tar",
+        "part_sha256": "sha256:e629a6a674fa0376235117b365caccf45c3f426ea505b0583ae9e4c1445ab0cc",
+        "samples": [
+          {
+            "bytes": 67108864,
+            "duration_ns": 2779506012,
+            "prefix_sha256": "b76db14a32e5ef3f82215f82b4f586f12b30e0b3cff464b82af413466326698c",
+            "root": "9p",
+            "start_utc": "2026-12-07T17:49:15.478524+00:00"
+          },
+          {
+            "bytes": 67108864,
+            "duration_ns": 482211643,
+            "prefix_sha256": "b76db14a32e5ef3f82215f82b4f586f12b30e0b3cff464b82af413466326698c",
+            "root": "nbd",
+            "start_utc": "2026-12-07T17:49:18.258965+00:00"
+          },
+          {
+            "bytes": 67108864,
+            "duration_ns": 55580220,
+            "prefix_sha256": "b76db14a32e5ef3f82215f82b4f586f12b30e0b3cff464b82af413466326698c",
+            "root": "nbd",
+            "start_utc": "2026-12-07T17:49:18.742132+00:00"
+          }
+        ],
+        "size": 902123520
+      },
+      {
+        "name": "group-11.tar",
+        "part_sha256": "sha256:51c0b3a4b70b4cbaba20eee6855df54086e2d4aa8d57a7940263c084e8a44df0",
+        "samples": [
+          {
+            "bytes": 67108864,
+            "duration_ns": 407965165,
+            "prefix_sha256": "e90b85271f2c5e942e99e5a593cfdd6ed2f882cddf85a349c550d8a2037e9041",
+            "root": "nbd",
+            "start_utc": "2026-12-07T17:49:18.798553+00:00"
+          },
+          {
+            "bytes": 67108864,
+            "duration_ns": 2728783280,
+            "prefix_sha256": "e90b85271f2c5e942e99e5a593cfdd6ed2f882cddf85a349c550d8a2037e9041",
+            "root": "9p",
+            "start_utc": "2026-12-07T17:49:19.210631+00:00"
+          },
+          {
+            "bytes": 67108864,
+            "duration_ns": 70496601,
+            "prefix_sha256": "e90b85271f2c5e942e99e5a593cfdd6ed2f882cddf85a349c550d8a2037e9041",
+            "root": "nbd",
+            "start_utc": "2026-12-07T17:49:21.940641+00:00"
+          }
+        ],
+        "size": 902891520
+      },
+      {
+        "name": "group-19.tar",
+        "part_sha256": "sha256:e76d695a07c0f752df9091963c5cbcd3baea095fce3377b2923d7f98aba50ea6",
+        "samples": [
+          {
+            "bytes": 67108864,
+            "duration_ns": 2784448129,
+            "prefix_sha256": "4f217b5106e9acfdab08922963286aa3eb22ee6e034b530d05a786739d77e5d2",
+            "root": "9p",
+            "start_utc": "2026-12-07T17:49:22.016514+00:00"
+          },
+          {
+            "bytes": 67108864,
+            "duration_ns": 410037643,
+            "prefix_sha256": "4f217b5106e9acfdab08922963286aa3eb22ee6e034b530d05a786739d77e5d2",
+            "root": "nbd",
+            "start_utc": "2026-12-07T17:49:24.801963+00:00"
+          },
+          {
+            "bytes": 67108864,
+            "duration_ns": 54908333,
+            "prefix_sha256": "4f217b5106e9acfdab08922963286aa3eb22ee6e034b530d05a786739d77e5d2",
+            "root": "nbd",
+            "start_utc": "2026-12-07T17:49:25.213408+00:00"
+          }
+        ],
+        "size": 902287360
+      },
+      {
+        "name": "group-27.tar",
+        "part_sha256": "sha256:726b710e0c91da3a4835cf160af1c74dbfe369ce333f362a024aaccfe8d956fb",
+        "samples": [
+          {
+            "bytes": 67108864,
+            "duration_ns": 433096151,
+            "prefix_sha256": "6e0045098da8be6ac22ceceaa1140a2a8961927dbb66afc1133f7d23785f711a",
+            "root": "nbd",
+            "start_utc": "2026-12-07T17:49:25.269355+00:00"
+          },
+          {
+            "bytes": 67108864,
+            "duration_ns": 2822643629,
+            "prefix_sha256": "6e0045098da8be6ac22ceceaa1140a2a8961927dbb66afc1133f7d23785f711a",
+            "root": "9p",
+            "start_utc": "2026-12-07T17:49:25.707526+00:00"
+          },
+          {
+            "bytes": 67108864,
+            "duration_ns": 92151473,
+            "prefix_sha256": "6e0045098da8be6ac22ceceaa1140a2a8961927dbb66afc1133f7d23785f711a",
+            "root": "nbd",
+            "start_utc": "2026-12-07T17:49:28.532914+00:00"
+          }
+        ],
+        "size": 904355840
+      }
+    ]
+  },
+  "scope": "Four independently hashed 64 MiB archive prefixes on original V4 CPU KVM; shared worker load and ordinary cache state. Separate kernel fixture uses synthetic data."
+}
