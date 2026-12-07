@@ -195,42 +195,50 @@ def retained_native_line(original, independent):
                       if original["raw_last_line"] is not None and independent["raw_last_line"] is not None else None)}
 
 
+def checked_honest_part(schemas, s, manifest, folder, join, raw_traces, model, native_file_sha, timing, name):
+    n = IDS.index(name)
+    part = folder / ("reverify-part-" + name)
+    piece = checked(schemas, "reverify/1", part / "reverify.json")
+    r, = piece["proofs"]
+    require(piece["run_id"] == s["run_id"] and piece["run_manifest_digest"] == s["manifest_sha256"] and
+            piece["image"] == manifest["system"]["image"] and piece["harness"] == {
+                "git_commit": join, "git_dirty": False} and piece["host"] == r["host"], "single receiver binding")
+    require(r["proof_id"] == name and r["proof_digest"] == manifest["proofs"][n]["digest"] and
+            r["trace"] == f"reverify/verify-trace/{name}.json", f"{name} binding")
+    rel = Path("verify-trace") / f"{name}.json"
+    trace = checked(schemas, "verify-trace/1", part / rel)
+    result = Path("verifier") / f"{name}.json"
+    verdict = read(part / result)
+    require((trace["run_id"], trace["proof_id"]) == (s["run_id"], name) and
+            verdict["verdict"] == r["verdict"], "receiver verdict/trace mismatch")
+    return {"proof_id": name, "proof_digest": r["proof_digest"], "verdict": r["verdict"],
+            "adapter_reported_raw_exit_code": verdict["raw_exit_code"], "frozen_verify_call_seconds": r["seconds"],
+            "cli": cli_observation(timing, name, part / "reverify.json") if timing else None,
+            "adapter_seconds": verdict["seconds"], "ch4_gap": checks._trace_gap(trace),
+            "gpu_visible": trace["gpu_visible"], "model_files_present": trace["model_files_present"],
+            "gpu_devices_opened": trace["gpu_devices_opened"],
+            "successful_model_opens": sum(x["ok"] for x in trace["model_files_opened"]),
+            "tracer": trace["tool"], "successful_paths": len(trace["opened"]),
+            "relative_success_names_in_reduced_record": sum(not Path(x["path"]).is_absolute() for x in trace["opened"]),
+            "raw_trace": raw_trace_counts(raw_traces / f"{name}.strace.gz", trace, model, native_file_sha),
+            "trace_sha256": digest(part / rel), "adapter_record_sha256": digest(part / result)}
+
+
 def checked_reverify(schemas, s, manifest, folder, join, raw_traces, model, native_file_sha, timing=None):
     merged = folder / "reverify"
     record = checked(schemas, "reverify/1", merged / "reverify.json")
-    require(record["run_id"] == s["run_id"] and record["run_manifest_digest"] == s["manifest_sha256"] and
-            record["image"] == manifest["system"]["image"] and record["harness"] == {
-                "git_commit": join, "git_dirty": False}, "merged receiver binding")
     require([r["proof_id"] for r in record["proofs"]] == IDS, "merged coverage")
-    # Both guest jobs passed the reply-0 through reply-4 parts in lexical order to merge_reverify.
     require(record["host"] == record["proofs"][0]["host"], "merged host differs from first reverify part")
     rows = []
-    for n, r in enumerate(record["proofs"]):
+    for r in record["proofs"]:
         name = r["proof_id"]
         part = folder / ("reverify-part-" + name)
-        piece = checked(schemas, "reverify/1", part / "reverify.json")
-        require(piece == {**record, "host": r["host"], "proofs": [r]}, "merged row differs from part")
-        require(r["proof_digest"] == manifest["proofs"][n]["digest"] and
-                r["trace"] == f"reverify/verify-trace/{name}.json", f"{name} binding")
-        rel = Path("verify-trace") / f"{name}.json"
-        trace = checked(schemas, "verify-trace/1", merged / rel)
-        result = Path("verifier") / f"{name}.json"
-        verdict = read(merged / result)
-        require((part / rel).read_bytes() == (merged / rel).read_bytes() and
-                (part / result).read_bytes() == (merged / result).read_bytes(), "merged raw files differ")
-        require((trace["run_id"], trace["proof_id"]) == (s["run_id"], name) and
-                verdict["verdict"] == r["verdict"], "receiver verdict/trace mismatch")
-        rows.append({"proof_id": name, "proof_digest": r["proof_digest"], "verdict": r["verdict"],
-                     "adapter_reported_raw_exit_code": verdict["raw_exit_code"], "frozen_verify_call_seconds": r["seconds"],
-                     "cli": cli_observation(timing, name, part / "reverify.json") if timing else None,
-                     "adapter_seconds": verdict["seconds"], "ch4_gap": checks._trace_gap(trace),
-                     "gpu_visible": trace["gpu_visible"], "model_files_present": trace["model_files_present"],
-                     "gpu_devices_opened": trace["gpu_devices_opened"],
-                     "successful_model_opens": sum(x["ok"] for x in trace["model_files_opened"]),
-                     "tracer": trace["tool"], "successful_paths": len(trace["opened"]),
-                     "relative_success_names_in_reduced_record": sum(not Path(x["path"]).is_absolute() for x in trace["opened"]),
-                     "raw_trace": raw_trace_counts(raw_traces / f"{name}.strace.gz", trace, model, native_file_sha),
-                     "trace_sha256": digest(merged / rel), "adapter_record_sha256": digest(merged / result)})
+        rows.append(checked_honest_part(schemas, s, manifest, folder, join, raw_traces, model, native_file_sha, timing, name))
+        require(read(part / "reverify.json") == {**record, "host": r["host"], "proofs": [r]},
+                "merged row differs from part")
+        for kind in ("verify-trace", "verifier"):
+            leaf = Path(kind) / f"{name}.json"
+            require((part / leaf).read_bytes() == (merged / leaf).read_bytes(), "merged raw files differ")
     return {"record_sha256": digest(merged / "reverify.json"), "host": record["host"], "proofs": rows}
 
 
@@ -368,7 +376,7 @@ def check_control_recovery(evidence, manifest_digest, seed_digest, perturbed_dig
             "retained_preflight_scratch_bytes": old, "record_sha256": digest(evidence / "control-recovery/restarted.json")}
 
 
-def check_controls(schemas, s, m, job, prompts, evidence, join):
+def check_controls(schemas, s, m, job, prompts, evidence, join, *, interrupted_v2=False):
     c = evidence / "controls"
     seedfile = c / "controls-seed.json"
     seed = checked(schemas, "controls-seed/1", seedfile)
@@ -394,10 +402,13 @@ def check_controls(schemas, s, m, job, prompts, evidence, join):
     prompt, reply = prompts[target["request_index"]], target["claimed_output"]
     require(len(prompt) == len(reply) == 512, "target statement length")
     merged_path = evidence / "guest/2-merged/controls.json"
-    merged = checked(schemas, "controls/1", merged_path)
+    if interrupted_v2:
+        require(join == JOINS["v2"] and not merged_path.exists() and
+                not list((evidence / "guest/2-C1").glob("controls-part-*.json")), "unexpected complete control evidence")
+    merged = None if interrupted_v2 else checked(schemas, "controls/1", merged_path)
     require("mutate_reply" not in m["system"]["optional_subcommands"], "unexpected adapter-side C1 mutation")
     records, part_hashes, results, originals = [], {}, [], {}
-    for cid in ("C1", "C2", "C3", "P1"):
+    for cid in (("C2", "C3", "P1") if interrupted_v2 else ("C1", "C2", "C3", "P1")):
         if cid == "P1":
             path = c / "p1-part.json"
         else:
@@ -431,10 +442,11 @@ def check_controls(schemas, s, m, job, prompts, evidence, join):
                            "adapter_reported_last_line": trial["raw_last_line"], "seconds": trial["seconds"]})
         results.append({"id": cid, "expected": row["expected"], "outcome": row["outcome"],
                         "passed": row["passed"], "trials": trials})
-    require(controls.merge_parts(originals) == merged, "complete frozen control merge differs")
-    require(records == merged["controls"] and merged["summary"] == controls.summary(records) and
-            merged["control_seed"] == seed["control_seed"] and merged["run_id"] == s["run_id"] and
-            merged["image"] == m["system"]["image"]["ref"], "merged controls differ from frozen parts")
+    if merged is not None:
+        require(controls.merge_parts(originals) == merged, "complete frozen control merge differs")
+        require(records == merged["controls"] and merged["summary"] == controls.summary(records) and
+                merged["control_seed"] == seed["control_seed"] and merged["run_id"] == s["run_id"] and
+                merged["image"] == m["system"]["image"]["ref"], "merged controls differ from frozen parts")
     return {"seed_record_sha256": digest(seedfile), "seed_drawn_at": seed["drawn_at"],
             "rsync_preserved_issuer_mtimes_ns": {n: row["mtime_ns"] for n, row in chronology.items()},
             "perturbed_record_sha256": digest(c / "changed/perturbed.json"), "registries": regs,
@@ -442,8 +454,8 @@ def check_controls(schemas, s, m, job, prompts, evidence, join):
             "control_setup_recovery": check_control_recovery(evidence, s["manifest_sha256"], digest(seedfile),
                     digest(c / "changed/perturbed.json"), regs["perturbed"]["digest"]),
             "oblr_comparison": compare_registries(c / "registries", regs, altered["perturbation"]),
-            "parts": part_hashes, "record_sha256": digest(merged_path),
-            "target_proof": target["proof_id"], "summary": merged["summary"], "controls": results}
+            "parts": part_hashes, "record_sha256": digest(merged_path) if merged is not None else None,
+            "target_proof": target["proof_id"], "summary": merged["summary"] if merged is not None else None, "controls": results}
 
 
 def check_join(harness, version, policy):
