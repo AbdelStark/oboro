@@ -154,6 +154,23 @@ def cli_observation(directory, proof, part_file):
             "approx_seconds_from_cli_birth_to_saved_verdict": elapsed}
 
 
+def retained_native_line(original, independent):
+    """Only the adapter's last-line projection survives a frozen honest verify call."""
+    def projection(record):
+        value = record["raw_last_line"]
+        require(value is None or isinstance(value, str) and len(value) <= 4096,
+                "unexpected adapter last-line projection")
+        if value is None:
+            return None
+        raw = value.encode("utf-8")
+        return {"characters": len(value), "utf8_bytes": len(raw),
+                "sha256": "sha256:" + hashlib.sha256(raw).hexdigest()}
+
+    return {"original": projection(original), "independent": projection(independent),
+            "equal": (original["raw_last_line"] == independent["raw_last_line"]
+                      if original["raw_last_line"] is not None and independent["raw_last_line"] is not None else None)}
+
+
 def checked_reverify(schemas, s, manifest, folder, join, raw_traces, model, native_file_sha, timing=None):
     merged = folder / "reverify"
     record = checked(schemas, "reverify/1", merged / "reverify.json")
@@ -528,6 +545,11 @@ def main():
         require(digest(p) == manifest["workload"]["prompt_set_digest"], "prompt file")
         proofs = check_archive(s, manifest, job, args.evidence / name, args.proof_archive / name if args.proof_archive else None)
         reverify = checked_reverify(schemas, s, manifest, args.evidence / "guest" / f"{s['slot']}-reverify", join, args.evidence / "raw-traces" / name, model, native_sha, args.evidence / "cli-timing" / name)
+        for row in reverify["proofs"]:
+            leaf = Path("verifier") / (row["proof_id"] + ".json")
+            original_verdict = read(args.evidence / "initial" / name / leaf)
+            saved_verdict = read(args.evidence / "guest" / f"{s['slot']}-reverify" / "reverify" / leaf)
+            row["retained_native_line"] = retained_native_line(original_verdict, saved_verdict)
         output["slots"].append({"slot": s["slot"], "original_manifest_sha256": s["manifest_sha256"],
                                 "archive_receipts": proofs, "reverify": reverify})
         if s["slot"] == 2:
