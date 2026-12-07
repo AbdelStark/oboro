@@ -1,6 +1,6 @@
 # Oboro (朧)
 
-**Proofs that a reply is the exact greedy output of a committed language model.**
+**Proofs that a reply is the exact greedy output of a committed language model.**\
 **Every layer and every token, in BF16, checked by one CPU thread without the checkpoint.**
 
 [![CI](https://img.shields.io/github/actions/workflow/status/AbdelStark/oboro/ci.yml?branch=main&style=for-the-badge&label=CI&logo=githubactions&logoColor=white)](https://github.com/AbdelStark/oboro/actions/workflows/ci.yml)
@@ -13,9 +13,9 @@
 
 [At a glance](#at-a-glance) · [Quickstart](#quickstart) · [How it works](#how-it-works) · [Status and limits](#status-and-limits) · [Measurements](#measurements) · [Specification](SPEC.md) · [Contributing](CONTRIBUTING.md)
 
-Oboro is a Rust reference implementation and specification of a proof system for language-model inference. A model holder commits to the weights once. For each reply, a GPU issuer proves every matrix product of every transformer block and of the vocabulary head against that commitment. A verifier with no GPU and no checkpoint then checks the reply token by token.
+Oboro is a Rust reference implementation and specification of a proof system for language-model inference. A model holder commits to the weights once. For each reply, a GPU issuer proves every matrix product of every transformer block and of the vocabulary head against that commitment. A verifier with no GPU and no checkpoint then checks the reply token by token. It is for auditors and users who need to know which model produced a reply without running that model themselves.
 
-No layer or token is sampled. Each BF16 output word is the one correct rounding of an exact dot product with the committed weights, or the verifier rejects.
+No layer or token is sampled. The verifier accepts a BF16 output word only as the one correct rounding of an exact dot product with the committed weights, up to the soundness bound stated below.
 
 On Llama 3.1 8B, a 512-token prompt with a 512-token greedy reply was issued in 71 s on one H100 with 160 CPU cores and verified in 2,042 s on one CPU thread. The design also covers zero-knowledge for weights and prompts, a post-quantum soundness budget, one weight pass per batch and sparse proving for mixture-of-experts models. Those parts are specified and exist as tested components. They do not yet run end to end.
 
@@ -60,12 +60,14 @@ Model cert (.obm): 250 bytes (magic OBRM, odd r_rand=17, epochs_p=8) in 37732 us
 Proof (.obp): 219998 bytes (magic OBRO, 1.000x single weight scan, single-matrix fixture) in 32664 us
 The host selected token 3 by lowest-index greedy argmax. The matrix proof binds the P-Pub digest.
 Verified: OK in 31698 us | 872 paired Circle query draws | 128.58-bit modeled World B bound for the declared numerator (k=0), transcript privacy uncertified
+Observed timings: local CPU reference implementation (aarch64)
 ```
 
 Timings vary by machine. This fixture is one matrix, not a model. A full-model run needs a Hopper GPU and the checkpoint, and the measurement notes give the commands. The verifier side of those runs is a CPU build:
 
 ```sh
-cargo build --release -p oboro --no-default-features --features verifier-only,simd-sha512 --example replay_llama_pair
+cargo build --release -p oboro --no-default-features \
+  --features verifier-only,simd-sha512 --example replay_llama_pair
 target/release/examples/replay_llama_pair reply RUN REGISTRY_SHA512 REQUEST_SHA512
 ```
 
@@ -100,10 +102,10 @@ Three rules hold across the codebase.
 What the measured proofs do not give:
 
 - Privacy. The receipts disclose every projection input and output, and the queried weight columns.
-- A non-interactive security figure. The reported bits bound the interactive protocol, given binding commitments. The Fiat-Shamir and QROM composition is tracked in [#61](https://github.com/AbdelStark/oboro/issues/61), [#64](https://github.com/AbdelStark/oboro/issues/64) and [#68](https://github.com/AbdelStark/oboro/issues/68).
+- A non-interactive security figure. The reported bits bound the interactive protocol, given binding commitments. The concrete post-quantum composition and confidential verification are separate obligations, tracked in [#61](https://github.com/AbdelStark/oboro/issues/61), [#64](https://github.com/AbdelStark/oboro/issues/64) and [#68](https://github.com/AbdelStark/oboro/issues/68).
 - A check of the registration. The registrar is trusted to commit to the right checkpoint. The verifier checks a reply against the registry pin it was given, and rejects a registry that differs from it in one weight. [One changed weight](docs/measurements/llama31-8b-changed-k.md)
 - Equivalence with a stock engine. The statement is about the registered BF16 arithmetic, which agrees with stock engines about as often as they agree with each other.
-- A benchmark result. The full run on the reference H200 and its counted sessions are open. [Tracker](https://github.com/AbdelStark/oboro/issues/198)
+- A benchmark result. The full run on the benchmark's reference H200, with its counted sessions, is open. [Tracker](https://github.com/AbdelStark/oboro/issues/198)
 
 [Roadmap and exit criteria](docs/spec/00-overview.md#4-current-state-v010-and-four-milestone-roadmap) · [Threat model](docs/spec/01-statement-and-threat-model.md)
 
