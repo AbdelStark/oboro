@@ -14,10 +14,11 @@ pub use private_digit::{
 };
 mod private_model_fold;
 pub use private_model_fold::{
-    ApprovedMatrixCenterV1, PrivateMatrixCenterCheckV1, PrivateMatrixCenterReceiptV1,
-    PrivateModelFoldCountsV2, PrivateModelFoldVerifierV2, PrivateSingletonModelPlanV2,
-    PrivateTokenFoldDrawV2, PrivateTokenFoldEndpointsV2, PrivateTokenFoldVerifierV2,
-    PrivateTokenPscProjectionV2, PrivateWitnessFoldVerifierV2,
+    ApprovedMatrixCenterV1, PrivateApprovedProjection, PrivateMatrixCenterCheckV1,
+    PrivateMatrixCenterDrawV1, PrivateMatrixCenterReceiptV1, PrivateModelFoldCountsV2,
+    PrivateModelFoldVerifierV2, PrivateSingletonModelPlanV2, PrivateTokenFoldDrawV2,
+    PrivateTokenFoldEndpointsV2, PrivateTokenFoldVerifierV2, PrivateTokenPscProjectionV2,
+    PrivateWitnessFoldVerifierV2,
 };
 mod private_masks;
 pub use private_masks::{replay_private_witness_mask_prefix_v2, PrivateWitnessMaskReplayV2};

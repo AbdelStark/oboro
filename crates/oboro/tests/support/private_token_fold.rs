@@ -608,5 +608,8 @@ fn nc_token_psc_custody_binds_original_witness_before_a_single_projection() {
 mod retained;
 
 #[cfg(all(feature = "proving", any(target_os = "linux", target_os = "macos")))]
+#[path = "private_center_projection.rs"]
+mod center_projection;
+#[cfg(all(feature = "proving", any(target_os = "linux", target_os = "macos")))]
 #[path = "private_model_lifetime.rs"]
 mod model_lifetime;

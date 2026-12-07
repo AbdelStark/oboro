@@ -21,6 +21,7 @@ use oboro_core::{
 pub struct PrivateTokenFoldEndpointsV2<F: ExtensionField> {
     counts: PrivateModelFoldCountsV2,
     proof_sha512: [u8; 64],
+    original: [u8; 64],
     time: Vec<F>,
     masked: Redacted<[F; 4]>,
 }
@@ -89,6 +90,7 @@ pub struct PrivateTokenFoldVerifierV2<'a> {
     token: TokenFoldPlan,
 }
 pub(super) struct TokenFoldPlan {
+    original: [u8; 64],
     pub(super) source: PrivateTokenQ44SourceV2,
     pub(super) root: [u8; 64],
 }
@@ -157,10 +159,25 @@ impl<'a> PrivateTokenFoldVerifierV2<'a> {
                 reason: "incompatible token source ID, bucket, domain or raw opening budget",
             });
         }
+        let mut scope = Sha512::new();
+        scope.update(b"OBRO-DETACHED-TOKEN-CHECKED-PROJECTION-V1");
+        scope.update(&expected.header(0).encode());
+        scope.update(&sha512(&expected.encode_section_body(limits)?));
+        for v in [
+            gate.source_id,
+            gate.block_id,
+            gate.input_width,
+            gate.output_width,
+            witness_id,
+        ] {
+            scope.update(&v.to_le_bytes());
+        }
+        scope.update(&[gate.groups]);
         Ok(Self {
             expected,
             witness,
             token: TokenFoldPlan {
+                original: scope.finalize(),
                 source: token,
                 root: expected.token_sources[0].root,
             },
@@ -171,6 +188,12 @@ impl<'a> PrivateTokenFoldVerifierV2<'a> {
         self.expected
     }
 
+    pub(in super::super) fn owns_endpoint<F: ExtensionField>(
+        &self,
+        endpoint: &PrivateTokenFoldEndpointsV2<F>,
+    ) -> bool {
+        self.token.original == endpoint.original
+    }
     pub fn registered_matrix(&self) -> (PrivateSingletonModelPlanV2, [u8; 64]) {
         let m = &self.witness.model;
         (
@@ -477,6 +500,7 @@ impl TokenFoldPlan {
         Ok(PrivateTokenFoldEndpointsV2 {
             counts,
             proof_sha512: sha512(proof),
+            original: self.original,
             time,
             masked: Redacted::new(masked),
         })

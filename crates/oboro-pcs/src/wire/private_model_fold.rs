@@ -2,7 +2,8 @@
 //! This auxiliary layout has its own registered IR, level barrier and single segment.
 mod registration;
 pub use registration::{
-    ApprovedMatrixCenterV1, PrivateMatrixCenterCheckV1, PrivateMatrixCenterReceiptV1,
+    ApprovedMatrixCenterV1, PrivateApprovedProjection, PrivateMatrixCenterCheckV1,
+    PrivateMatrixCenterDrawV1, PrivateMatrixCenterReceiptV1,
 };
 mod witness;
 use super::{

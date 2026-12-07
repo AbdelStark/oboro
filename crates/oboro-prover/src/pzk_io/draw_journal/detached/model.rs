@@ -1,5 +1,6 @@
 //! One physical original matrix for the registered detached singleton only.
 mod issuer;
+mod reference;
 use super::{
     invalid, PrivateTokenAwaitingModelOpening, PrivateTokenDrawJournal,
     PrivateTokenOpeningGeneration,
@@ -17,8 +18,41 @@ use oboro_pcs::{
     wire::{PrivateLookupPlanV2, PrivateSingletonModelPlanV2, PrivateTokenFoldEndpointsV2},
     CircleFftPlan, CommittedWitnessRows, MaskLedger, MaskPayload, MaskSlotId,
 };
+pub use reference::{
+    PrivateApprovedProjection, PrivateApprovedSingletonModel, PrivateMatrixReference,
+};
 use std::path::Path;
 
+fn sample_signed_source_rows(
+    l: oboro_pcs::mask_prefix::MaskPrefixLayout,
+    weights: &[Vec<i8>],
+    fft: &CircleFftPlan,
+    cols: &mut [Vec<M31>],
+    rng: &mut impl EntropySource,
+) -> Result<Redacted<Vec<Vec<M31>>>, ProverError> {
+    let mut eval = Redacted::new(vec![M31::ZERO; cols.len()]);
+    let mut data = Redacted::new(Vec::with_capacity(weights.len()));
+    for (i, w) in weights.iter().enumerate() {
+        let message = Redacted::new(
+            w.iter()
+                .map(|&x| M31::from_i64(i64::from(x)))
+                .collect::<Vec<_>>(),
+        );
+        let mut row = l
+            .encode_row(message.expose_secret(), rng)
+            .map_err(|e| match e {
+                MaskPrefixError::Entropy(e) => ProverError::EntropyFailure(e),
+                _ => invalid("invalid matrix data prefix"),
+            })?;
+        fft.forward_eval_m31(row.expose_secret(), eval.expose_secret_mut())?;
+        for (col, &v) in cols.iter_mut().zip(eval.expose_secret()) {
+            col[i] = v;
+        }
+        data.expose_secret_mut()
+            .push(std::mem::take(row.expose_secret_mut()));
+    }
+    Ok(data)
+}
 struct EpochMask<F: ExtensionField> {
     ledger: MaskLedger<F>,
     slot: MaskSlotId,
@@ -94,31 +128,7 @@ impl<F: ExtensionField> PrivateSingletonModelRegistration<F> {
         }
         let fft = CircleFftPlan::new(l.log_domain())?;
         let mut cols = Redacted::new(vec![vec![M31::ZERO; total]; n]);
-        let mut eval = Redacted::new(vec![M31::ZERO; n]);
-        let mut data = Redacted::new(Vec::with_capacity(rows));
-        for (i, w) in weights.iter().enumerate() {
-            let message = Redacted::new(
-                w.iter()
-                    .map(|&x| M31::from_i64(i64::from(x)))
-                    .collect::<Vec<_>>(),
-            );
-            let mut row = l
-                .encode_row(message.expose_secret(), rng)
-                .map_err(|e| match e {
-                    MaskPrefixError::Entropy(e) => ProverError::EntropyFailure(e),
-                    _ => invalid("invalid matrix data prefix"),
-                })?;
-            fft.forward_eval_m31(row.expose_secret(), eval.expose_secret_mut())?;
-            for (col, &v) in cols
-                .expose_secret_mut()
-                .iter_mut()
-                .zip(eval.expose_secret())
-            {
-                col[i] = v;
-            }
-            data.expose_secret_mut()
-                .push(std::mem::take(row.expose_secret_mut()));
-        }
+        let data = sample_signed_source_rows(l, weights, &fft, cols.expose_secret_mut(), rng)?;
         let mut epochs = Vec::with_capacity(plan.epochs as usize);
         let mut code = Redacted::new(vec![F::ZERO; n]);
         for block in 0..=plan.epochs {
