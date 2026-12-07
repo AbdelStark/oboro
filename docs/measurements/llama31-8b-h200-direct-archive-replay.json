@@ -83,5 +83,41 @@
       "process.strace.9048": "7418c7b371026c46c5250b28b6bfe98e1db9e87d2f5669c3ed5bb0f039a6e56c",
       "process.strace.9049": "1b522d3819141a41adc39c7d6da03e5899158d89459f8bbd4da7f8e419ffe52c"
     }
+  },
+  "direct_reader_with_earlier_attention": {
+    "source_commit": "e461380a1538ba33a62f96bd578ff9483bf35965",
+    "receiver_sha256": "ed3ecf04ec2c59e13c2326559e79dafebadc54fa8271bc690d430c5122352a47",
+    "adapter_sha256": "a609a225cc74b9eaaa2e9e0ba301b008b6987f579061bec521d655d675e141bc",
+    "affinity": [
+      176
+    ],
+    "adapter_to_native_seconds": 1.201033705,
+    "native_seconds": 2131.67443267,
+    "native_to_adapter_exit_seconds": 0.106567047,
+    "adapter_wall_seconds": 2132.982033422,
+    "native_stage": {
+      "started_monotonic_ns": 2076355516128302,
+      "finished_monotonic_ns": 2078487190560972,
+      "user_cpu_seconds": 2111.054551,
+      "system_cpu_seconds": 14.590184,
+      "max_rss_kib": 598172,
+      "input_blocks": 0,
+      "output_blocks": 19864,
+      "exit_code": 0
+    },
+    "verified_part_bytes": 61301104640,
+    "part_count": 33,
+    "post_run_part_hash_seconds": 48.011327764
+  },
+  "direct_reader_attention_comparison": {
+    "same_native_stdout_bytes": true,
+    "same_adapter_and_33_immutable_parts": true,
+    "e461380_start_unix_ns": 1796641539245517157,
+    "ac49fcb_start_unix_ns": 1796641537386569236,
+    "absolute_start_offset_seconds": 1.858947921,
+    "native_elapsed_ratio": 1.6293354120633539,
+    "native_seconds_saved": 823.3652798170001,
+    "adapter_elapsed_ratio": 1.62870508183897,
+    "measurement_context": "Overlapping trials on separate logical CPUs of the same host, same compiler/OCI build and public proof, one observation per binary. The exact causal attention implementation in public_bf16_singleton/pair.rs is the only changed non-test Rust source. Page cache and other host workload were uncontrolled."
   }
 }
