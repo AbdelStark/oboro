@@ -69,6 +69,19 @@ openat(AT_FDCWD, "/unknown-pid", O_RDONLY) = 6
                     with self.assertRaises(ValueError):
                         run(forged)
 
+    def test_resolved_staging_locations(self):
+        def opened(fd, ok=True):
+            return SimpleNamespace(path="/attractive/verify/reply-0/proof/group-01.tar", fd_path=fd, ok=ok)
+        calls = [opened("/scratch/verify/reply-0/proof/group-00.tar"),
+                 opened("/scratch/verify/reply-0/proof/group-00.tar"),
+                 opened("/scratch/verify/reply-1/proof/group-01.tar"),
+                 opened("/scratch/verify/reply-0/proof/group-02.tar", False), opened(None),
+                 opened("/scratch/verify/reply-0/other/registry.bin"),
+                 opened("/scratch/verify/reply-0/oboro-verify-q4j0/registry.bin")]
+        self.assertEqual(reader.resolved_staging_opens(calls, 'reply-0'),
+                         {"distinct_published_part_names": 1, "supplied_registry": False,
+                          "adapter_scratch_registry": True})
+
     def test_merged_host(self):
         example = load(harness / 'schema/reverify/examples/valid/one-proof.json')
         prototype = example['proofs'][0]

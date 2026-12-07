@@ -95,6 +95,27 @@ def check_archive(s, manifest, job, evidence, archive):
     return public
 
 
+def resolved_staging_opens(calls, proof_id):
+    """Count only successful opens whose strace -yy return names the expected staging location."""
+    archives = set()
+    supplied_registry = False
+    scratch_registry = False
+    for call in calls:
+        if not call.ok or not call.fd_path or not call.fd_path.startswith("/"):
+            continue
+        tail = Path(call.fd_path).parts[-4:]
+        if len(tail) != 4 or tail[:2] != ("verify", proof_id):
+            continue
+        parent, name = tail[-2:]
+        if parent == "proof" and name in PARTS:
+            archives.add(name)
+        elif name == "registry.bin":
+            supplied_registry |= parent == "verifier"
+            scratch_registry |= bool(re.fullmatch(r"oboro-verify-[a-zA-Z0-9_-]+", parent))
+    return {"distinct_published_part_names": len(archives), "supplied_registry": supplied_registry,
+            "adapter_scratch_registry": scratch_registry}
+
+
 def raw_trace_counts(path, trace, model, native_file_sha):
     summary = trace["trace"]
     with gzip.open(path, "rb") as f:
@@ -122,10 +143,13 @@ def raw_trace_counts(path, trace, model, native_file_sha):
         match = re.match(r"(?:\[pid\s+(\d+)\]\s*|(\d+)\s+)", line)
         if match and int(match.group(1) or match.group(2)) in tids:
             native_lines.append(line)
-    sampled = reduce_strace("\n".join(native_lines), model.files, model.dirs)
+    native_text = "\n".join(native_lines)
+    sampled = reduce_strace(native_text, model.files, model.dirs)
     unresolved = {c.path for c in calls if c.relative}
     success = {c.path for c in calls if c.ok}
     return {"digest": summary["digest"], "bytes": len(raw),
+            "all_successful_fds_in_staging": resolved_staging_opens(calls, trace["proof_id"]),
+            "sampled_native_successful_fds_in_staging": resolved_staging_opens(parse_strace(native_text), trace["proof_id"]),
             "observed_native_thread_ids": len(tids),
             "sampled_native_success_names": len(sampled.opened),
             "sampled_native_unresolved_names": len(sampled.unresolved),
