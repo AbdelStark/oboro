@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import importlib.util
 import json
+import runpy
 import shutil
 import subprocess
 import time
@@ -22,33 +23,35 @@ number = f"{index:02}"
 changed = verifier / "changed-model"
 if not (session / f"{index + 4:02}" / "release.json").is_file():
     parser.error("requires all five durable releases so P1 uses the GPU outside the timed session")
-# Measure against the real registration and original public prompt. Stage only owned copies.
-if not changed.exists():
-    changed.mkdir()
-    original = base / "model"
-    first = "model-00001-of-00004.safetensors"
-    with (verifier / "changed-shard.json").open("xb") as out:
-        subprocess.run(
-            [
-                "python3",
-                base / "src/scripts/llama31-changed-k.py",
-                "shard",
-                original / first,
-                changed / first,
-            ],
-            check=True,
-            stdout=out,
-        )
-    for shard in sorted(original.glob("model-0000[234]-of-00004.safetensors")):
-        (changed / shard.name).symlink_to(shard)
-variant_digest = json.loads((verifier / "changed-shard.json").read_bytes())["variant_sha256"]
-with (changed / "model-00001-of-00004.safetensors").open("rb") as f:
+# Verify the changed shard and authenticate the remaining three against the
+# numerical setup's original workload-file pins, including existing copies.
+original = base / "model"
+changed.mkdir(exist_ok=True)
+tool = runpy.run_path(str(base / "src/scripts/llama31-changed-k.py"))
+first = "model-00001-of-00004.safetensors"
+if not (changed / first).exists():
+    result = tool["shard"](original / first, changed / first)
+    with (verifier / "changed-shard.json").open("x") as f:
+        print(json.dumps(result), file=f)
+with (changed / first).open("rb") as f:
     physical_digest = hashlib.file_digest(f, "sha256").hexdigest()
-if (
-    physical_digest != variant_digest
-    or physical_digest != "27ae0fdf5ad98ba86441a60a8acc51b2d8da9db78c8e4a6aea2fd05f27f0e3e0"
-):
+if physical_digest != tool["CHANGED_SHARD"]:
     raise ValueError("unexpected changed checkpoint digest")
+manifest = json.loads((base / "oboro-h200-numeric/workload-files.json").read_bytes())
+# The first measured bundle stored the file records directly; prepare.py
+# now preserves the upstream path key and wraps them with their source URL.
+model_files = manifest if isinstance(manifest, list) else manifest["files"]
+official = {f.get("path", f.get("file")): f["sha256"] for f in model_files}
+unchanged = {}
+for i in (2, 3, 4):
+    name = f"model-{i:05}-of-00004.safetensors"
+    path = changed / name
+    if not path.exists():
+        path.symlink_to(original / name)
+    with path.open("rb") as f:
+        unchanged[name] = hashlib.file_digest(f, "sha256").hexdigest()
+    if unchanged[name] != official[name]:
+        raise ValueError(f"an additional physical shard changed: {name}")
 
 spec = importlib.util.spec_from_file_location(
     "session", base / "src/scripts/llama31-h200-session.py"
@@ -79,6 +82,7 @@ except subprocess.CalledProcessError:
         "seed_request": index,
         "elapsed_seconds": time.monotonic() - start,
         "changed_shard_sha256": physical_digest,
+        "unchanged_shards_sha256": unchanged,
         "proof_directory_released": False,
         "refusal": expected,
         "logs": messages,

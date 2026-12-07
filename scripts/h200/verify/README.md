@@ -42,6 +42,7 @@ For C3, create the changed K shard and genuine public K descriptor using the reg
 ```sh
 v="$root/verification"
 session="$root/sessions/slot-$slot"
+install -m 644 "$RUN/reg-changed/registration/001/0.obpa" "$v/changed-h200.obpa"
 pin=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["registry_sha512"])' "$session/enroll.json")
 python3 "$src/scripts/llama31-changed-k.py" candidate "$session/enrolled/public/registry.bin" \
     "$pin" "$v/changed-h200.obpa" "$v/changed-registry-slot-$slot.bin" > "$v/changed-registry-slot-$slot.json"
