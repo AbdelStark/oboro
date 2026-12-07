@@ -281,11 +281,15 @@ impl Bf16ProjectionAnchor {
         h.update(&context.output_row_offset.to_le_bytes());
         h.update(&oboro_core::sha512(&self.canonical_payload()));
         h.update(&(activations.len() as u32).to_le_bytes());
-        for (p, (x, grid)) in activations.iter().zip(grids).enumerate() {
+        for (p, (input, grid)) in row_digests(activations, u16::to_le_bytes)
+            .iter()
+            .zip(grids)
+            .enumerate()
+        {
             h.update(&(p as u32).to_le_bytes());
             h.update(&grid.exponent().to_le_bytes());
             h.update(&[grid.len() as u8]);
-            h.update(&digest(x.iter().map(|w| w.to_le_bytes())));
+            h.update(input);
         }
         h.finalize()
     }
@@ -297,7 +301,7 @@ impl Bf16ProjectionAnchor {
         let mut h = Sha512::new();
         h.update(b"OBORO-OBPR2-claims");
         h.update(&c.binding);
-        for (p, ((&grid, y), sums)) in c.grids.iter().zip(c.outputs).zip(c.diagonals).enumerate() {
+        for ((&grid, y), sums) in c.grids.iter().zip(c.outputs).zip(c.diagonals) {
             Bf16ProjectionContractions::verify_diagonal_outputs(
                 self.weight_grid,
                 grid,
@@ -306,9 +310,13 @@ impl Bf16ProjectionAnchor {
                 sums,
                 y,
             )?;
+        }
+        let output_hashes = row_digests(c.outputs, u16::to_le_bytes);
+        let diagonal_hashes = row_digests(c.diagonals, i32::to_le_bytes);
+        for (p, (outputs, sums)) in output_hashes.iter().zip(&diagonal_hashes).enumerate() {
             h.update(&(p as u32).to_le_bytes());
-            h.update(&digest(y.iter().map(|w| w.to_le_bytes())));
-            h.update(&digest(sums.iter().map(|w| w.to_le_bytes())));
+            h.update(outputs);
+            h.update(sums);
         }
         Ok(h.finalize())
     }

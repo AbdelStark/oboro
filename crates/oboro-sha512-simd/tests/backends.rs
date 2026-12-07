@@ -41,6 +41,43 @@ fn hex(s: &str) -> Vec<u8> {
 }
 
 #[test]
+fn four_independent_messages_keep_their_own_lengths_and_slots() {
+    use oboro_core::sha512::sha512_four_with;
+
+    let cases: Vec<_> = include_str!("nist-sha512.txt")
+        .trim()
+        .split("\n\n")
+        .map(|case| {
+            let mut lines = case.lines().skip(1);
+            (hex(lines.next().unwrap()), hex(lines.next().unwrap()))
+        })
+        .collect();
+    for i in 0..cases.len() {
+        let group = core::array::from_fn(|lane| &cases[(i + lane) % cases.len()]);
+        let got = sha512_four_with::<RuntimeSha512>(group.map(|(m, _)| m.as_slice()));
+        for (hash, (_, expected)) in got.iter().zip(group) {
+            assert_eq!(hash.as_slice(), expected);
+        }
+    }
+    for lengths in [
+        [0, 111, 112, 127],
+        [128, 239, 240, 255],
+        [256, 511, 4096, 16385],
+    ] {
+        let rows: [Vec<u8>; 4] = core::array::from_fn(|lane| {
+            (0..lengths[lane])
+                .map(|i| (i * 13 + 19 * lane) as u8)
+                .collect()
+        });
+        let messages = rows.each_ref().map(Vec::as_slice);
+        assert_eq!(
+            sha512_four_with::<RuntimeSha512>(messages),
+            messages.map(sha512)
+        );
+    }
+}
+
+#[test]
 fn nist_cavp_short_and_long_messages() {
     for case in include_str!("nist-sha512.txt").trim().split("\n\n") {
         let mut lines = case.lines();

@@ -165,6 +165,32 @@ pub fn sha512_merkle_pair<C: Sha512Compress + ?Sized>(
     digest
 }
 
+/// SHA-512 of four independent messages. Compress their shared full-block prefix in parallel,
+/// then finish each message with its own length, remaining bytes and standard padding.
+pub fn sha512_four_with<C: Sha512Compress>(messages: [&[u8]; 4]) -> [[u8; 64]; 4] {
+    let prefix = messages.iter().map(|data| data.len() / 128).min().unwrap() * 128;
+    let mut states = [SHA512_INITIAL_STATE; 4];
+    let mut blocks = [[0u8; 128]; 4];
+    for offset in (0..prefix).step_by(128) {
+        for (block, data) in blocks.iter_mut().zip(messages) {
+            block.copy_from_slice(&data[offset..offset + 128]);
+        }
+        C::compress_four_blocks(&mut states, &blocks);
+    }
+    let digests = core::array::from_fn(|i| {
+        let mut hash = Sha512::new();
+        hash.state = states[i];
+        hash.total_bytes = prefix as u128;
+        hash.update_with::<C>(&messages[i][prefix..]);
+        hash.finalize()
+    });
+    for (state, block) in states.iter_mut().zip(&mut blocks) {
+        zeroize_with(state, 0);
+        zeroize_bytes(block);
+    }
+    digests
+}
+
 /// Streaming FIPS 180-4 `SHA-512` state.
 #[derive(Clone)]
 pub struct Sha512 {
