@@ -490,7 +490,7 @@ fn chronological_worker_rejects_reordered_public_history_and_retries_after_failu
         expected_blocks: Some(expected.blocks.clone()),
         ..Source::default()
     };
-    let mut worker = PriorTraceWorker::start(positions * (4 * HEAD + 52)).unwrap();
+    let mut worker = PriorTraceWorker::start((positions + 2) * (4 * HEAD + 52)).unwrap();
     let mut forged = restore();
     forged.history[0].swap(1, 2);
     let mut forged_source = pinned();
@@ -518,4 +518,30 @@ fn chronological_worker_rejects_reordered_public_history_and_retries_after_failu
     valid.encode_kv(&mut threaded_kv);
     serial.encode_kv(&mut scalar_kv);
     assert_eq!(threaded_kv, scalar_kv);
+    let scalar_next = serial.append(0, &mut Source::default()).unwrap();
+    let next = valid
+        .append_with_trace(
+            0,
+            &mut Source {
+                expected_blocks: Some(scalar_next.blocks.clone()),
+                ..Source::default()
+            },
+            Some(&mut worker),
+        )
+        .unwrap();
+    assert_eq!(next.logits, scalar_next.logits);
+    let framed = valid.framed.as_ref().unwrap();
+    let rebuilt =
+        prior_trace::FramedHistory::from_history(&valid.history, worker.capacity).unwrap();
+    assert_eq!(framed.layers, rebuilt.layers);
+    // A clipped prefix gets no bytes from the discarded suffix.
+    let mut clipped = valid.prefix(positions).unwrap();
+    assert!(clipped.framed.is_none());
+    assert_eq!(
+        clipped
+            .append_with_trace(1, &mut pinned(), Some(&mut worker))
+            .unwrap()
+            .blocks,
+        expected.blocks
+    );
 }

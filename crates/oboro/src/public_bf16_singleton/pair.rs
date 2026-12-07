@@ -43,6 +43,7 @@ pub(super) enum Position<'a> {
         history: &'a [Vec<KeyValue>],
         pending: &'a mut Vec<KeyValue>,
         trace_worker: Option<&'a mut PriorTraceWorker>,
+        framed: Option<&'a mut prior_trace::FramedHistory>,
     },
 }
 
@@ -83,15 +84,20 @@ impl Position<'_> {
         trace_row(trace, b"query", query);
         trace_row(trace, b"key", &key);
         trace_row(trace, b"value", &value);
-        let (prior, worker): (&[KeyValue], _) = match self {
-            Self::Second { prefix, .. } => (std::slice::from_ref(&prefix[layer]), None),
-            Self::FirstBlock { history, .. } => (history, None),
+        let (prior, worker, framed): (&[KeyValue], _, _) = match self {
+            Self::Second { prefix, .. } => (std::slice::from_ref(&prefix[layer]), None, None),
+            Self::FirstBlock { history, .. } => (history, None, None),
             Self::Sequence {
                 history,
                 trace_worker,
+                framed,
                 ..
-            } => (&history[layer], trace_worker.as_deref_mut()),
-            _ => (&[], None),
+            } => (
+                &history[layer],
+                trace_worker.as_deref_mut(),
+                framed.as_deref_mut().map(|cache| &mut cache.layers[layer]),
+            ),
+            _ => (&[], None, None),
         };
         let (context, current) = if prior.is_empty() {
             let (scores, context) = attention(
@@ -106,7 +112,7 @@ impl Position<'_> {
             (context, KeyValue { key, value })
         } else {
             let (rotated_query, current, result) =
-                prior_trace::with_prior(worker, trace, prior, || {
+                prior_trace::with_prior(worker, framed, trace, prior, || {
                     let rotated_query = rotate(query, prior.len())?;
                     let current = KeyValue {
                         key: rotate(&key, prior.len())?,
@@ -139,6 +145,7 @@ pub struct CausalSequence {
     epsilon_bits: u32,
     tokens: Vec<u32>,
     history: Vec<Vec<KeyValue>>,
+    framed: Option<prior_trace::FramedHistory>,
 }
 
 impl CausalSequence {
@@ -155,6 +162,7 @@ impl CausalSequence {
             shape: *shape,
             epsilon_bits,
             tokens: Vec::new(),
+            framed: None,
             history: (0..shape.layers).map(|_| Vec::new()).collect(),
         })
     }
@@ -167,6 +175,7 @@ impl CausalSequence {
             shape: self.shape,
             epsilon_bits: self.epsilon_bits,
             tokens: self.tokens[..len].to_vec(),
+            framed: None,
             history: self
                 .history
                 .iter()
@@ -249,6 +258,12 @@ impl CausalSequence {
         if self.tokens.len() == MAX_SEQUENCE_POSITIONS {
             return Err(NativeFpError::Shape.into());
         }
+        if self.framed.is_none() {
+            if let Some(worker) = &trace_worker {
+                self.framed =
+                    prior_trace::FramedHistory::from_history(&self.history, worker.capacity);
+            }
+        }
         let mut pending = Vec::with_capacity(self.shape.layers);
         let result = execute(
             &self.shape,
@@ -260,10 +275,28 @@ impl CausalSequence {
                 history: &self.history,
                 pending: &mut pending,
                 trace_worker,
+                framed: self.framed.as_mut(),
             },
-        )?;
+        );
+        let result = match result {
+            Ok(output) => output,
+            Err(error) => {
+                self.framed = None;
+                return Err(error);
+            }
+        };
         if pending.len() != self.history.len() {
             return Err(NativeFpError::Shape.into());
+        }
+        // Publish the derived bytes only after the vocabulary head succeeds.
+        // On capacity exhaustion discard the entire derived cache. The numeric
+        // history below remains authoritative for every later reconstruction.
+        if self
+            .framed
+            .as_mut()
+            .is_some_and(|cache| cache.append(&pending).is_none())
+        {
+            self.framed = None;
         }
         for (history, current) in self.history.iter_mut().zip(pending) {
             history.push(current);

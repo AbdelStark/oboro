@@ -6,9 +6,11 @@ use oboro_ir::native_fp::NativeFpError;
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::thread::{self, JoinHandle};
 
-// A chronological snapshot for the full registered reply is 4.25 MB. Avoid a
-// thread handoff for short histories and bound the allocation for other shapes.
+// Each registered layer needs at most 4.25 MB of canonical KV. Cap both the
+// per-layer and complete graph cache; keep short hashes on the calling thread.
 const MIN_PRIOR: usize = 64;
+const MIN_HANDOFF_BYTES: usize = 2 * 1024 * 1024;
+const MAX_ALL_LAYERS: usize = 144 * 1024 * 1024;
 const MAX_SNAPSHOT: usize = 8 * 1024 * 1024;
 const KEY: &[u8] = b"prior-key";
 const VALUE: &[u8] = b"prior-value";
@@ -19,7 +21,7 @@ pub(crate) struct PriorTraceWorker {
     work: Option<SyncSender<Job>>,
     done: Receiver<Job>,
     join: Option<JoinHandle<()>>,
-    scratch: Vec<u8>,
+    pub(super) capacity: usize,
 }
 
 impl PriorTraceWorker {
@@ -31,7 +33,7 @@ impl PriorTraceWorker {
             return None;
         }
         let per_pair = kv_width.checked_mul(4)?.checked_add(PAIR_HEADER)?;
-        let size = (positions - 1).checked_mul(per_pair)?;
+        let size = positions.checked_mul(per_pair)?;
         if size > MAX_SNAPSHOT {
             return None;
         }
@@ -56,7 +58,7 @@ impl PriorTraceWorker {
             work: Some(work),
             done,
             join: Some(join),
-            scratch: Vec::with_capacity(capacity),
+            capacity,
         })
     }
 }
@@ -70,51 +72,83 @@ impl Drop for PriorTraceWorker {
     }
 }
 
+/// A graph owns this derived view of its authenticated numeric history. The
+/// cache is never decoded from proof bytes or included in a checkpoint.
+pub(in crate::public_bf16_singleton) struct FramedHistory {
+    pub(super) layers: Vec<Vec<u8>>,
+    capacity: usize,
+}
+
+impl FramedHistory {
+    pub(super) fn from_history(history: &[Vec<KeyValue>], capacity: usize) -> Option<Self> {
+        if capacity > MAX_SNAPSHOT || capacity.checked_mul(history.len())? > MAX_ALL_LAYERS {
+            return None;
+        }
+        let mut layers = Vec::with_capacity(history.len());
+        for rows in history {
+            let mut bytes = Vec::new();
+            bytes.try_reserve_exact(capacity).ok()?;
+            for kv in rows {
+                append_row(&mut bytes, kv, capacity)?;
+            }
+            layers.push(bytes);
+        }
+        Some(Self { layers, capacity })
+    }
+
+    pub(super) fn append(&mut self, pending: &[KeyValue]) -> Option<()> {
+        for (bytes, row) in self.layers.iter_mut().zip(pending) {
+            append_row(bytes, row, self.capacity)?;
+        }
+        Some(())
+    }
+}
+
+fn append_row(bytes: &mut Vec<u8>, kv: &KeyValue, capacity: usize) -> Option<()> {
+    let count = kv
+        .key
+        .len()
+        .checked_add(kv.value.len())?
+        .checked_mul(2)?
+        .checked_add(PAIR_HEADER)?;
+    if bytes.len().checked_add(count)? > capacity {
+        return None;
+    }
+    for (role, words) in [(KEY, &kv.key), (VALUE, &kv.value)] {
+        trace_header(role, words.len(), |part| bytes.extend_from_slice(part));
+        emit_words(words, |part| bytes.extend_from_slice(part));
+    }
+    Some(())
+}
+
 pub(super) fn with_prior<T>(
     worker: Option<&mut PriorTraceWorker>,
+    framed: Option<&mut Vec<u8>>,
     trace: &mut Sha512,
     prior: &[KeyValue],
     compute: impl FnOnce() -> Result<T, NativeFpError>,
 ) -> Result<T, NativeFpError> {
-    let Some(worker) = worker.filter(|_| prior.len() >= MIN_PRIOR) else {
+    let Some(bytes) = framed else {
         for kv in prior {
             trace_row(trace, KEY, &kv.key);
             trace_row(trace, VALUE, &kv.value);
         }
         return compute();
     };
-    // These are precisely the already-committed rotated K and raw V rows used by
-    // the numerical operation below. The worker owns an immutable snapshot. The
-    // verifier does not return this block until the hash state comes back.
-    let mut bytes = std::mem::take(&mut worker.scratch);
-    bytes.clear();
-    for kv in prior {
-        let row_bytes = kv
-            .key
-            .len()
-            .checked_add(kv.value.len())
-            .and_then(|words| words.checked_mul(2))
-            .and_then(|words| words.checked_add(PAIR_HEADER));
-        if row_bytes.map_or(true, |n| {
-            n > bytes.capacity().min(MAX_SNAPSHOT) - bytes.len()
-        }) {
-            worker.scratch = bytes;
-            return Err(NativeFpError::Bound);
-        }
-        for (role, words) in [(KEY, &kv.key), (VALUE, &kv.value)] {
-            trace_header(role, words.len(), |part| bytes.extend_from_slice(part));
-            emit_words(words, |part| bytes.extend_from_slice(part));
-        }
-    }
+    let Some(worker) = worker.filter(|_| bytes.len() >= MIN_HANDOFF_BYTES) else {
+        trace.update_with::<crate::PublicWordCompressor>(bytes);
+        return compute();
+    };
+    // Only the worker accesses this layer's canonical bytes until the result
+    // returns. Attention concurrently reads its own authenticated numeric rows.
     worker
         .work
         .as_ref()
         .expect("live trace worker")
-        .send((std::mem::take(trace), bytes))
+        .send((std::mem::take(trace), std::mem::take(bytes)))
         .map_err(|_| NativeFpError::ClaimMismatch)?;
     let result = compute();
-    // Always drain a submitted job, including when numerical verification fails.
-    (*trace, worker.scratch) = worker
+    (*trace, *bytes) = worker
         .done
         .recv()
         .map_err(|_| NativeFpError::ClaimMismatch)?;
@@ -127,13 +161,13 @@ mod tests {
 
     #[test]
     fn immutable_snapshot_matches_scalar_framing_after_an_error() {
-        let mut worker = PriorTraceWorker::start(32 * 1024).unwrap();
+        let mut worker = PriorTraceWorker::start(4 * 1024 * 1024).unwrap();
         let rows: Vec<_> = (0..MIN_PRIOR + 3)
             .map(|p| KeyValue {
-                key: (0..71)
+                key: (0..8192)
                     .map(|q| ((p * 19 + q * 103) ^ 0x8021) as u16)
                     .collect(),
-                value: (0..71)
+                value: (0..8192)
                     .map(|q| ((p * 27 + q * 59) ^ 0x4004) as u16)
                     .collect(),
             })
@@ -162,23 +196,24 @@ mod tests {
             } else {
                 Ok(n)
             };
+            let mut framed =
+                FramedHistory::from_history(&[rows[..n].to_vec()], worker.capacity).unwrap();
             assert_eq!(
-                with_prior(Some(&mut worker), &mut actual, &rows[..n], || expected),
+                with_prior(
+                    Some(&mut worker),
+                    Some(&mut framed.layers[0]),
+                    &mut actual,
+                    &rows[..n],
+                    || expected
+                ),
                 expected
             );
             reference.update(b"next-role");
             actual.update(b"next-role");
             assert_eq!(actual.finalize(), reference.finalize());
         }
-        let mut too_small = PriorTraceWorker::start(128).unwrap();
-        let mut untouched = Sha512::new();
-        untouched.update(b"prior state");
-        assert_eq!(
-            with_prior(Some(&mut too_small), &mut untouched, &rows, || Ok(())),
-            Err(NativeFpError::Bound)
-        );
-        assert_eq!(untouched.finalize(), oboro_core::sha512(b"prior state"));
-        assert_eq!(too_small.scratch.capacity(), 128);
+        assert!(FramedHistory::from_history(&[rows], 128).is_none());
+        assert!(FramedHistory::from_history(&[], usize::MAX).is_none());
         assert!(PriorTraceWorker::for_reply(usize::MAX, usize::MAX).is_none());
         assert!(PriorTraceWorker::for_reply(MIN_PRIOR, 1).is_none());
     }
