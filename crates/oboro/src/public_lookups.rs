@@ -5,7 +5,8 @@ use crate::core::{
     ArithmeticProfile, ExtensionField, ObroHeader, RegimeFlags, Transcript512, WireLimits,
 };
 use crate::ir::bdt_gkr::{
-    check_public_lookup_epoch, PublicLookupEpoch, PublicRangeCheck, PublicRangeRows,
+    check_public_lookup_epoch, PublicFractionSide, PublicFractionTree, PublicLookupEpoch,
+    PublicRangeCheck, PublicRangeRows,
 };
 use crate::ir::IrError;
 use crate::pcs::wire::proof::begin_sectioned_proof_transcript;
@@ -21,6 +22,40 @@ pub fn replay_public_range_epoch<F: ExtensionField>(
     rows: &[PublicRangeRows<'_>],
     limits: &WireLimits,
 ) -> Result<(Transcript512, PublicLookupEpoch<F>), OboroError> {
+    Ok(check_public_lookup_epoch(
+        public_range_transcript(header, statement, limits)?,
+        statement.e_epoch,
+        plan,
+        rows,
+    )?)
+}
+
+/// Bind an externally supplied public statement and ordered lookup stacks, then
+/// select one query or multiplicity tree for the clear cubic GKR reference.
+pub fn begin_public_range_fraction_tree<F: ExtensionField>(
+    header: &ObroHeader,
+    statement: &PublicStatement,
+    plan: &[PublicRangeCheck],
+    rows: &[PublicRangeRows<'_>],
+    partition: usize,
+    side: PublicFractionSide,
+    limits: &WireLimits,
+) -> Result<PublicFractionTree<F>, OboroError> {
+    Ok(PublicFractionTree::begin(
+        public_range_transcript(header, statement, limits)?,
+        statement.e_epoch,
+        plan,
+        rows,
+        partition,
+        side,
+    )?)
+}
+
+fn public_range_transcript(
+    header: &ObroHeader,
+    statement: &PublicStatement,
+    limits: &WireLimits,
+) -> Result<Transcript512, OboroError> {
     if header.flags.contains(RegimeFlags::ZK_TV0)
         || !matches!(
             header.profile,
@@ -36,10 +71,5 @@ pub fn replay_public_range_epoch<F: ExtensionField>(
     let body = statement.encode_section_body(header, limits)?;
     let mut tr = begin_sectioned_proof_transcript(header, b"public-scalar-range-epoch-v1")?;
     tr.absorb_bytes(b"expected-inference-statement-v1", &body)?;
-    Ok(check_public_lookup_epoch(
-        tr,
-        statement.e_epoch,
-        plan,
-        rows,
-    )?)
+    Ok(tr)
 }

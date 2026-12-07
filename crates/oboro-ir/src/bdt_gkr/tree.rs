@@ -100,12 +100,12 @@ pub struct FractionRoot<F> {
 }
 
 impl<F: ExtensionField> FractionRoot<F> {
-    const ZERO: Self = Self {
+    pub(super) const ZERO: Self = Self {
         numerator: F::ZERO,
         denominator: F::ONE,
     };
 
-    fn join(self, right: Self) -> Self {
+    pub(super) fn join(self, right: Self) -> Self {
         Self {
             numerator: self.numerator * right.denominator + right.numerator * self.denominator,
             denominator: self.denominator * right.denominator,
@@ -253,6 +253,39 @@ fn symbolic_group(
     }
     let left = left_width(n);
     Ok(symbolic_group(start, left, row)?.join(symbolic_group(start + left, n - left, row)?))
+}
+
+/// Authorized scalar leaves reduced through up to the three base-field levels.
+/// Neutral padding supplies the remaining nodes of the public dyadic cube.
+pub(super) fn public_frontier<F: ExtensionField>(
+    rows: &super::PublicRangeRows<'_>,
+    side: super::PublicFractionSide,
+    alpha: F,
+) -> Result<Vec<FractionRoot<F>>, IrError> {
+    use super::PublicFractionSide::{Multiplicities, Queries};
+    let n = match side {
+        Queries => rows.queries.len(),
+        Multiplicities => rows.counts.len(),
+    };
+    let groups = n.div_ceil(GROUP).next_power_of_two();
+    let row = |i: usize| match side {
+        Queries => Ok((
+            M31::new(rows.queries.range_id(i, rows.counts.len())? as u32),
+            M31::ONE,
+        )),
+        Multiplicities => Ok((M31::new(i as u32), rows.counts[i])),
+    };
+    (0..groups)
+        .map(|g| {
+            let start = g * GROUP;
+            let live = n.saturating_sub(start).min(GROUP);
+            if live == 0 {
+                Ok(FractionRoot::ZERO)
+            } else {
+                Ok(symbolic_group(start, live, &row)?.evaluate(alpha))
+            }
+        })
+        .collect()
 }
 
 fn fraction_tree<F: ExtensionField>(

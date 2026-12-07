@@ -1399,6 +1399,104 @@ fn nc_1342_both_public_selector_points_and_values_are_required() {
 }
 
 #[test]
+fn nc14_public_fraction_layer_rejects_relabelled_branches_and_forged_cubics() {
+    use oboro::ir::bdt_gkr::{
+        CheckInstanceId, ColData, PublicFractionSide, PublicFractionTree, PublicRangeCheck,
+        PublicRangeRows,
+    };
+    let mut ids: Vec<i32> = (0..41).map(|i| i / 8 + i % 2).collect();
+    let mut counts = [M31::ZERO; 41];
+    for &value in &ids {
+        counts[value as usize] += M31::ONE;
+    }
+    let input = ColData::Narrow(ids.clone());
+    let id = CheckInstanceId((1 << 32) + 7);
+    let plan = [PublicRangeCheck {
+        id,
+        start: 0,
+        positions: 41,
+        table_len: 41,
+    }];
+    let rows = [PublicRangeRows {
+        id,
+        start: 0,
+        queries: &input,
+        counts: &counts,
+    }];
+    let begin = |flags, side| {
+        PublicFractionTree::<Ext12M31>::begin(
+            test_transcript(b"nc14/fractions", flags),
+            42,
+            &plan,
+            &rows,
+            0,
+            side,
+        )
+    };
+    let regular = || begin(0, PublicFractionSide::Queries).unwrap();
+    let (proof, end) = regular().prove().unwrap();
+    assert_eq!(
+        proof.iter().map(|p| p.rounds.len()).collect::<Vec<_>>(),
+        [0, 1, 2]
+    );
+    assert_eq!(regular().verify(&proof).unwrap().claim, end.claim);
+    // Swapping children preserves both parent gate identities. The authorized
+    // clear source fixes the two endpoints individually, including their order.
+    let mut swapped = proof.clone();
+    swapped[0].children.swap(0, 1);
+    assert!(matches!(
+        regular().verify(&swapped),
+        Err(IrError::InvalidLookup { .. })
+    ));
+    // Reciprocal scaling preserves the numerator and denominator of the join.
+    let mut scaled = proof.clone();
+    let pair = &mut scaled[2].children;
+    pair[0].numerator += pair[0].numerator;
+    pair[0].denominator += pair[0].denominator;
+    pair[1].numerator = pair[1].numerator.halve();
+    pair[1].denominator = pair[1].denominator.halve();
+    assert!(matches!(
+        regular().verify(&scaled),
+        Err(IrError::InvalidLookup { .. })
+    ));
+    let mut changed = proof.clone();
+    let cubic = &mut changed[1].rounds[0];
+    cubic[0] += Ext12M31::ONE;
+    cubic[1] -= Ext12M31::ONE;
+    assert!(matches!(
+        regular().verify(&changed),
+        Err(IrError::InvalidLookup { .. })
+    ));
+    assert!(regular().verify(&proof[..2]).is_err());
+    assert!(begin(0, PublicFractionSide::Multiplicities)
+        .unwrap()
+        .verify(&proof)
+        .is_err());
+    // Within an eight-leaf group this permutation preserves its rational
+    // function at every alpha. The original epoch fixes the ordered rows
+    // before alpha is sampled, so a proof from the previous order must fail.
+    ids.swap(0, 1);
+    let reordered = ColData::Narrow(ids);
+    let other_rows = [PublicRangeRows {
+        id,
+        start: 0,
+        queries: &reordered,
+        counts: &counts,
+    }];
+    let other = PublicFractionTree::<Ext12M31>::begin(
+        test_transcript(b"nc14/fractions", 0),
+        42,
+        &plan,
+        &other_rows,
+        0,
+        PublicFractionSide::Queries,
+    )
+    .unwrap();
+    assert!(other.verify(&proof).is_err());
+    assert!(begin(RegimeFlags::ZK_TV0, PublicFractionSide::Queries).is_err());
+}
+
+#[test]
 fn nc_g4e_public_residual_stitch_binds_every_source_row_and_its_context() {
     use oboro::ir::cqis::{CarriedResidual2Limb, ResidualBoundary, ResidualPacking};
     let packing = ResidualPacking::Low16High8;
