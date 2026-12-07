@@ -2,11 +2,15 @@
 
 The H200 issuers published five Llama 3.1 8B replies in each of three sessions per version. Each request contained 512 prompt tokens and each reply contained 512 generated tokens. Each proof covered 1,023 positions and arrived in 32 group archives plus `openings.tar`. The original reports give the H200 timings, model fidelity, exact source commits and image digests. [Hosted session measurements](llama31-8b-h200-hosted-rfc0018.md)
 
-## First independent V4 verdicts
+## First independent verdicts
 
 The CPU-only receiver accepted slot 2, reply 0 at 16:40:51 UTC. The adapter reported 1,143.400 seconds, and the frozen verify call took 1,148.058 seconds. Approximately 7,140.887 seconds elapsed from the original `iproofs` process start through its saved verdict, including proof authentication and staging. All 4,096 retained characters of the native output matched the primary verifier’s retained output byte for byte. The full 397,444-byte strace produced the original frozen reduction again. It contained 267 distinct successful file paths, 95 failed opens, zero unresolved relative names, and zero successful model-file or GPU opens. The sampled native thread IDs accounted for 77 distinct successful paths. Their kernel-resolved file descriptors included all 33 published package part names and the adapter’s staged copy of `registry.bin`. The launcher also opened the supplied registry. [First independent receipts](llama31-8b-h200-hosted-first-independent.json)
 
 The first V4 control trial accepted all three honest twins and rejected all three candidates with native exit code 1. C1 changed only reply token 0 from 18436 to 18437. C2 changed only prompt token 64 from 8668 to 8669. C3 used the new registry with the original 1,024 token entries. The measured candidate calls took 0.163879, 0.117436 and 0.012097 adapter seconds. These are the first three trials observed in the continuing seeded campaign. [First observed jobs and outcomes](llama31-8b-h200-hosted-first-independent.json)
+
+The V2 receiver accepted slot 2, reply 0 with the same 4,096 retained native characters as its primary verifier. The frozen call took 2,167.896 seconds, including a 2,140.199-second native process. The original CLI took approximately 8,990.224 seconds through its saved verdict. Its 103,037-byte trace contained 265 distinct successful paths, zero unresolved relative names, and zero successful model-file or GPU opens. One sampled native thread ID opened all 33 published package part names and the staged registry. The original and independent V2 and V4 verdicts each used their own sealed image and source commit. [First independent receipts](llama31-8b-h200-hosted-first-independent.json)
+
+In V2’s first trial for each control, the three honest twins took 2,385.731, 2,301.927 and 2,252.635 native seconds and each accepted. C1 changed reply token 0 from 18436 to 18437, C2 changed prompt token 326 from 11 to 12, and C3 supplied its independently registered changed model with the original prompt and reply. The three candidates rejected with exit code 1 in 0.488321, 0.322955 and 0.021704 native seconds. [Observed jobs and outcomes](llama31-8b-h200-hosted-first-independent.json)
 
 ## What the receivers checked
 
