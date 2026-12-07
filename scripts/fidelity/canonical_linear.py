@@ -115,7 +115,9 @@ class Projection:
         path = os.environ.get("OBORO_BF16_GEMV")
         self.kernels = _kernels(path) if path and not weight_int8 else None
         self.weight_int8 = weight_int8
-        self.gpu = torch.empty(raw.shape, dtype=torch.float64, device="cuda")
+        # Certified decoding reads BF16 directly. Prefill widens only its current matrix.
+        dtype = torch.bfloat16 if self.kernels else torch.float64
+        self.gpu = torch.empty(raw.shape, dtype=dtype, device="cuda")
         self.maximum = np.empty(len(raw), dtype=np.float64)
         for start in range(0, len(raw), 256):
             sl = slice(start, start + 256)
@@ -149,14 +151,12 @@ class Projection:
             and len(self.raw) <= 202048
         ):
             return self._decode_row(x).reshape(*inputs.shape[:-1], len(self.raw))
-        if self.gpu.dtype != torch.float64:
-            self.gpu = self.gpu.double()
         gpu_x = (
             torch.from_numpy(x)
             .view(torch.bfloat16)
             .to(device="cuda", dtype=torch.float64)
         )
-        estimates = gpu_x @ self.gpu.T
+        estimates = gpu_x @ self.gpu.double().T
         if self.kernels and not activation_int8 and 0 < estimates.numel() < 2**31:
             out = torch.empty_like(estimates, dtype=torch.uint16)
             k = x.shape[1]
@@ -191,8 +191,6 @@ class Projection:
     def _decode_row(self, x):
         import torch
 
-        if self.gpu.dtype != torch.bfloat16:
-            self.gpu = self.gpu.to(torch.bfloat16)
         gpu_x = torch.from_numpy(x).to(self.gpu.device)
         out = torch.empty(
             (1, len(self.raw)), device=self.gpu.device, dtype=torch.uint16

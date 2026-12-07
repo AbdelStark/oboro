@@ -1,0 +1,150 @@
+{
+  "evidence_class": "MeasuredHardware",
+  "date_utc": "2026-12-07",
+  "scope": "Public generation of five successive batch-one requests from frozen slot 1. Each request starts from an empty KV cache and makes 512 greedy decisions. These wall times exclude proof issuance and verification.",
+  "hardware": {
+    "device": "NVIDIA H200",
+    "cards_used": 1,
+    "vast_machine_id": 160142,
+    "host_cpus": "170,171",
+    "host_sharing": "Concurrent CPU and storage activity, including proof export. Each generation arm had exclusive use of its allocated GPU."
+  },
+  "method": "The shared arm ran first. One process reused model weights and created a new generator state for each prompt in order. The baseline then launched the existing single-request generator in five separate processes. External monotonic time includes process startup and all five captures. The independent rehash followed both timed arms. Each configuration ran once.",
+  "source_revision": "db8c6ac666229a2c6989062dda89ea8fd8f889a7",
+  "numerical_kernel": "native exact bins and host BF16 rounding",
+  "working_weight_representation": "pre-compact cache, widening all prefill matrices",
+  "cold": {
+    "start_unix_ns": 1796649817893284953,
+    "end_unix_ns": 1796650584215537387,
+    "wall_seconds": 766.3222544340024
+  },
+  "shared": {
+    "start_unix_ns": 1796649189609434953,
+    "end_unix_ns": 1796649817892873411,
+    "wall_seconds": 628.2834393349985
+  },
+  "wall_time_reduction_percent": 18.013154948887376,
+  "capture_parity": "Each arm physically rehashed all five 5,634,258,432-byte captures. For each request, the positions, activation grid and reply files were byte-identical between arms, with matching final KV hashes. All five captures, grids, prompt and reply hashes and final KV digests also matched the independent five-at-once experiment on a second physical H200.",
+  "requests": [
+    {
+      "index": 0,
+      "cold": {
+        "generation_batch": 1,
+        "setup_seconds": 32.22426963899488,
+        "prefill_seconds": 41.039132277001045,
+        "decode_and_finalize_seconds": 86.99701283900504,
+        "total_seconds": 160.26041501299915,
+        "peak_tensor_bytes": 60125669888
+      },
+      "shared": {
+        "generation_batch": 1,
+        "setup_seconds": 29.346981052003684,
+        "prefill_seconds": 37.10600166599761,
+        "decode_and_finalize_seconds": 81.794967652997,
+        "total_seconds": 148.24795065200306,
+        "peak_tensor_bytes": 60125669888
+      },
+      "physical_capture_sha512": "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+      "final_kv_sha512": "3cca8346b50a332130c20f7ec4ea44b30cbb2ca8aaae7da9fd7819b41f1a019599f7c9dd903ee20689073c7a043d66a5ad4dcc39fa484d2c3c506b026fcd8801",
+      "prompt_json_sha256": "6fa48c3270db4a299f5f38d1cacdfca037e8a9bc485813220be7bb56bde735f3",
+      "reply_le32_sha512": "163e91dca843055d7eb59f9ab30e62c448aa8ea246e0bcd6ab64fe0521085fc823b012218f887a8b3a3393ed0dcfcbfbcb82e8f72704209b4afdfc7cfae9ee0e",
+      "activation_grid_sha512": "92a6f64feef2ef29c7f44ef1d7987717cb5451b4bc9ca131551c41ed74e13cf85ac051380fc6cadcbdc3d07b83715928adf55a5508c36b826c235e0f812e0ca2"
+    },
+    {
+      "index": 1,
+      "cold": {
+        "generation_batch": 1,
+        "setup_seconds": 28.32551369599969,
+        "prefill_seconds": 37.40258480900229,
+        "decode_and_finalize_seconds": 81.74931563100108,
+        "total_seconds": 147.47741450199828,
+        "peak_tensor_bytes": 60125669888
+      },
+      "shared": {
+        "generation_batch": 1,
+        "setup_seconds": 1.2100306770007592,
+        "prefill_seconds": 36.83785846899991,
+        "decode_and_finalize_seconds": 81.13911992199428,
+        "total_seconds": 119.18700948599871,
+        "peak_tensor_bytes": 61133531136
+      },
+      "physical_capture_sha512": "9ee7b0cf6000712b431886c4e2286aa8449f021dc5a04ad26f1cce605dd738c3e7544f303ce721eb6457059881e614054194f0299752026cdbd6fef03e6dcb9c",
+      "final_kv_sha512": "c4ae95fd2374e0e6ac710cb2293c8c062213032b9145f781eb90fa5fe6e81572f7edd14a787b0e5e32a31341d0fcf2ba2ba73d3f05f1bf9b5c781dd2736604a9",
+      "prompt_json_sha256": "84701e29c4d0fcec9174c11bf2831866e87b4fcb231ab68dab8aeb119653faff",
+      "reply_le32_sha512": "4a36d8817f221398a1727cfe3ef8fe444efbb0a38c30a3db3f09c6a44acc54f90f598ede7a2c445d74b1a8a9124fb7da7a820d096e9841683cfc6686ba12b798",
+      "activation_grid_sha512": "4243c0b1172c9b5072a126779a6b433228befb9bb9d21c2e53073960db2346d931bed7e4f704be47f3157c888d716cd89425ad6af51a90ce04d1437ed19f3583"
+    },
+    {
+      "index": 2,
+      "cold": {
+        "generation_batch": 1,
+        "setup_seconds": 28.295681654002692,
+        "prefill_seconds": 37.454836639997666,
+        "decode_and_finalize_seconds": 87.41640721799922,
+        "total_seconds": 153.1669256860041,
+        "peak_tensor_bytes": 60125669888
+      },
+      "shared": {
+        "generation_batch": 1,
+        "setup_seconds": 1.191742005001288,
+        "prefill_seconds": 36.85088707799878,
+        "decode_and_finalize_seconds": 81.8823677160035,
+        "total_seconds": 119.92499693100399,
+        "peak_tensor_bytes": 61133531136
+      },
+      "physical_capture_sha512": "c5b61067e1abc61a1fb424f893528bae30e537fa76c580d2edee95cf0bb3993303000e2595f7bd52f8c93087a4d911c87a75d6daf74c395534f8825323db9dfa",
+      "final_kv_sha512": "c36a7442b0d78d4decc2a1c9eb7e126dc4d8a9e38c3cc796f388a002e114321901435f15f7c7f6cfa6b46fe02f0ee2719439b73f558e47d1720a32ec231da237",
+      "prompt_json_sha256": "1089d6c63f40816376c3f65fc394090cc0b53ce412d5fefa2bfb5a9126fc1180",
+      "reply_le32_sha512": "104a2358bae733ac965578d605d0fed9c9ccfd9e64cddce98edc2e9e65e23ae2f389055ddb6b54ddedc395f23baceb691c9ac0bb1f70cb9bcb4ae2bae5fdd5d0",
+      "activation_grid_sha512": "63277761dc87a083f939270795d1ae929ce23276653e4a040f5290646e30c81eb32d289b4145ae613e7d1d44f470b864fd03667f3ebc75019a418dcc8083e46f"
+    },
+    {
+      "index": 3,
+      "cold": {
+        "generation_batch": 1,
+        "setup_seconds": 31.70346055099799,
+        "prefill_seconds": 36.79107170100178,
+        "decode_and_finalize_seconds": 81.40956080699834,
+        "total_seconds": 149.9040934109944,
+        "peak_tensor_bytes": 60125669888
+      },
+      "shared": {
+        "generation_batch": 1,
+        "setup_seconds": 1.165722181001911,
+        "prefill_seconds": 36.845463607001875,
+        "decode_and_finalize_seconds": 81.47644300099637,
+        "total_seconds": 119.48762908000208,
+        "peak_tensor_bytes": 61133531136
+      },
+      "physical_capture_sha512": "2fb34cbd5b37d82546d615d3abc7d4e3c8c70725bf6cbc9a833d0202e8f198238d7a517ae87d2deed1a4b89cc34940569ca28d68b5e227f754826f7ec9d5debf",
+      "final_kv_sha512": "fb318c39bf5fc09ec51f0a0b796374a6a50ae5756fea09f29bcc6def73f4c83dac772d97012c483615f7e6ecf331e811f932695cbb4bd25893976330a23bc9ed",
+      "prompt_json_sha256": "517f8279d606b394365aae70ba37352f9f6b6a8c4e9d226f9734d4f5288a1872",
+      "reply_le32_sha512": "0ee0350bf3e0f072bd38235039c34f0d1346b3c70f0c000ce00c1275f790fefb4d7a634b0baed3fe3b8df8696d3bafe037a02a6fd38ef79d37d6686076cb0ce3",
+      "activation_grid_sha512": "0cc6a6dedaa79cd73268e8f60e9ca81951801ea48b5139f0b12cc620dbd22c1044048c86ab9db6488ec7fc77a761f6ae6d5d61e66418f54b19e8bb36b8b8fb94"
+    },
+    {
+      "index": 4,
+      "cold": {
+        "generation_batch": 1,
+        "setup_seconds": 27.868819937000808,
+        "prefill_seconds": 36.80421763599588,
+        "decode_and_finalize_seconds": 81.16401392099942,
+        "total_seconds": 145.83705169399764,
+        "peak_tensor_bytes": 60125669888
+      },
+      "shared": {
+        "generation_batch": 1,
+        "setup_seconds": 1.1721100309950998,
+        "prefill_seconds": 36.46016750700073,
+        "decode_and_finalize_seconds": 81.55455024300318,
+        "total_seconds": 119.18682793300104,
+        "peak_tensor_bytes": 61133531136
+      },
+      "physical_capture_sha512": "6d8c98349a5e4f5500856e87cb42c878a424fce5fab37cde4907a3686a3aabf03417eb6f8623ff1ee2db86f8ae0df5ff04ea7f153c353d28e672322d9e74f956",
+      "final_kv_sha512": "0950fc8f4e4fbb319462bd718dbac8a026c7694d74dde35434c15647fb1968797961bddf67bbf5d8126f470e893067fc74a0718f0f4c6c4ca81e56e907d7a7e9",
+      "prompt_json_sha256": "9bfc17ea022dd653d910da4083530e958f67b54a069f8d6372666952050815a9",
+      "reply_le32_sha512": "158cb4f76b18f3340fc50c9b42b2f822a7d7debd1086752fd2676a732293896dae1af554a3a8fc2babeab5b384fcf9ad84da62d59840b40eae42b991dd4681a8",
+      "activation_grid_sha512": "6e89b2a47ce61321724a42f85ce01905f64d85ce40005c5d02f0786b0220d43b6970a7084e6175cc6278d1d78a5a3603476cb1f8465f199abbe152c5a97548c2"
+    }
+  ]
+}

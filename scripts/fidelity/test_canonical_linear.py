@@ -59,10 +59,13 @@ class ProjectionTests(unittest.TestCase):
                 words = projection.apply(x, False)
                 np.testing.assert_array_equal(words, magnitude | sign)
                 if extra == 0:
+                    compact_weight = projection.gpu.data_ptr()
                     batch = np.stack([x, x])
                     np.testing.assert_equal(
                         projection.apply(batch, False), [words, words]
                     )
+                    self.assertEqual(projection.gpu.element_size(), 2)
+                    self.assertEqual(projection.gpu.data_ptr(), compact_weight)
                     np.testing.assert_equal(projection.apply(x, False), words)
         w = np.zeros((3, 8), dtype=np.uint16)
         w[:, :3] = [[0x7F7F, 0xFF7F, 0x3F80], [0x8000, 0, 0], [1, 0, 0]]

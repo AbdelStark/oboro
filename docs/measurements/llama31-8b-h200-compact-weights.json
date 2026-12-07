@@ -1,0 +1,123 @@
+{
+  "evidence_class": "MeasuredHardware",
+  "date_utc": "2026-12-07",
+  "scope": "Public BF16 numerical generation for frozen slot 1 request 00, 512 prompt tokens and 512 greedy decisions on one NVIDIA H200. Both checkpoint pairs used one fresh generator process per arm.",
+  "hardware": {
+    "gpu": "NVIDIA H200",
+    "gpu_count": 1,
+    "vram_mib": 143771,
+    "driver": "595.112.07",
+    "power_limit_w": 700,
+    "linux": "5.15.0-202-generic"
+  },
+  "runtime": {
+    "torch": "2.6.0+cu124",
+    "numpy": "2.1.3",
+    "cublas_workspace_config": ":4096:8",
+    "tf32": false,
+    "OMP_NUM_THREADS": 2,
+    "OPENBLAS_NUM_THREADS": 2,
+    "MKL_NUM_THREADS": 2
+  },
+  "method": "Before stores binary64 weights during prefill and converts each projection to BF16 on its first certified decode. After stores the weight in BF16 and casts only the current projection for binary64 prefill. Both run the same certified kernels and exact fallback. Torch reports per-process peak live allocations and reserved bytes. The device-wide peak comes from nvidia-smi sampled every 100 ms. Wall times are single observations and include variable model-loading time.",
+  "source": {
+    "baseline_revision": "db8c6ac666229a2c6989062dda89ea8fd8f889a7",
+    "before_sha256": {
+      "kernels.so": "20dd3995550293d37a432edef270dc892719521dd7ab35728746c5c8d6f1b22c",
+      "canonical_linear.py": "0a065ff92381df731380c95690e54ea4892e29406d8bf8a3ce97edf1fd48e822"
+    },
+    "after_sha256": {
+      "kernels.so": "20dd3995550293d37a432edef270dc892719521dd7ab35728746c5c8d6f1b22c",
+      "canonical_linear.py": "87846bbd7a58127da3d1a50905131b2562bb91a513156a5c626a1238788152a0"
+    }
+  },
+  "order": [
+    "before/original",
+    "after/original",
+    "after/changed",
+    "before/changed"
+  ],
+  "changed_tensor": {
+    "tensor": "model.layers.0.self_attn.k_proj.weight",
+    "index": 0,
+    "old": "d6bd",
+    "new": "d5bd",
+    "unit": "one stored BF16 step at row zero, column zero (little endian)",
+    "digest_w": "sha512:55aaedcbedb3e27beaac01c3e1ffb44dd211bb9c2f5caa5439ae2d6d0033486890e4929523af6551a5fc3117bd604c6c4aa466c34b9a22ec4c6b9acda37cc972",
+    "digest_w_prime": "sha512:8883b08c2bf15a704464aad41137fbb1056090accf2e505b9cffd876f72cf59fde98635f139afe2a0ef323527ce599bdf25546b85425aff937c9f1b1b5d87cd6",
+    "digest_tool": "SHA-512 over complete raw BF16 tensor bytes, as in the Oboro registry"
+  },
+  "arms": {
+    "before": {
+      "original": {
+        "start_unix_ns": 1796649897824127613,
+        "end_unix_ns": 1796650040097430836,
+        "peak_tensor_bytes": 60125669888,
+        "peak_allocator_reserved_bytes": 61190701056,
+        "sample_count": 1434,
+        "peak_device_used_mib": 59009,
+        "capture_sha512": "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+        "final_kv_sha512": "3cca8346b50a332130c20f7ec4ea44b30cbb2ca8aaae7da9fd7819b41f1a019599f7c9dd903ee20689073c7a043d66a5ad4dcc39fa484d2c3c506b026fcd8801",
+        "reply_le32_sha512": "163e91dca843055d7eb59f9ab30e62c448aa8ea246e0bcd6ab64fe0521085fc823b012218f887a8b3a3393ed0dcfcbfbcb82e8f72704209b4afdfc7cfae9ee0e",
+        "generation_batch": 1,
+        "setup_seconds": 24.450226624961942,
+        "prefill_seconds": 36.29013329697773,
+        "decode_and_finalize_seconds": 80.96217636112124,
+        "total_seconds": 141.70253648795187
+      },
+      "changed": {
+        "start_unix_ns": 1796650405796990596,
+        "end_unix_ns": 1796650585646834694,
+        "peak_tensor_bytes": 60125669888,
+        "peak_allocator_reserved_bytes": 61190701056,
+        "sample_count": 1808,
+        "peak_device_used_mib": 59009,
+        "capture_sha512": "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+        "final_kv_sha512": "3cca8346b50a332130c20f7ec4ea44b30cbb2ca8aaae7da9fd7819b41f1a019599f7c9dd903ee20689073c7a043d66a5ad4dcc39fa484d2c3c506b026fcd8801",
+        "reply_le32_sha512": "163e91dca843055d7eb59f9ab30e62c448aa8ea246e0bcd6ab64fe0521085fc823b012218f887a8b3a3393ed0dcfcbfbcb82e8f72704209b4afdfc7cfae9ee0e",
+        "generation_batch": 1,
+        "setup_seconds": 52.363918310031295,
+        "prefill_seconds": 45.57617715280503,
+        "decode_and_finalize_seconds": 81.09483418986201,
+        "total_seconds": 179.0349298757501
+      }
+    },
+    "after": {
+      "original": {
+        "start_unix_ns": 1796650067106677415,
+        "end_unix_ns": 1796650206129471533,
+        "peak_tensor_bytes": 19291482112,
+        "peak_allocator_reserved_bytes": 20187185152,
+        "sample_count": 1399,
+        "peak_device_used_mib": 19905,
+        "capture_sha512": "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+        "final_kv_sha512": "3cca8346b50a332130c20f7ec4ea44b30cbb2ca8aaae7da9fd7819b41f1a019599f7c9dd903ee20689073c7a043d66a5ad4dcc39fa484d2c3c506b026fcd8801",
+        "reply_le32_sha512": "163e91dca843055d7eb59f9ab30e62c448aa8ea246e0bcd6ab64fe0521085fc823b012218f887a8b3a3393ed0dcfcbfbcb82e8f72704209b4afdfc7cfae9ee0e",
+        "generation_batch": 1,
+        "setup_seconds": 20.2699687872082,
+        "prefill_seconds": 37.26106965588406,
+        "decode_and_finalize_seconds": 80.9861739021726,
+        "total_seconds": 138.51721256924793
+      },
+      "changed": {
+        "start_unix_ns": 1796650232875742721,
+        "end_unix_ns": 1796650373554275846,
+        "peak_tensor_bytes": 19291482112,
+        "peak_allocator_reserved_bytes": 20187185152,
+        "sample_count": 1414,
+        "peak_device_used_mib": 19905,
+        "capture_sha512": "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+        "final_kv_sha512": "3cca8346b50a332130c20f7ec4ea44b30cbb2ca8aaae7da9fd7819b41f1a019599f7c9dd903ee20689073c7a043d66a5ad4dcc39fa484d2c3c506b026fcd8801",
+        "reply_le32_sha512": "163e91dca843055d7eb59f9ab30e62c448aa8ea246e0bcd6ab64fe0521085fc823b012218f887a8b3a3393ed0dcfcbfbcb82e8f72704209b4afdfc7cfae9ee0e",
+        "generation_batch": 1,
+        "setup_seconds": 21.71608632709831,
+        "prefill_seconds": 37.380610996857285,
+        "decode_and_finalize_seconds": 80.83420514408499,
+        "total_seconds": 139.9309026869014
+      }
+    }
+  },
+  "peak_live_tensor_reduction_bytes": 40834187776,
+  "peak_live_tensor_reduction_percent": 67.914732346541,
+  "comparison": "All four runs independently SHA-512 hashed the full 5,634,258,432-byte capture and the matching reference file. Every position, the activation-grid widths and reply bytes matched the stored reference for that checkpoint. The final KV digests matched. Each program passed all seven CUDA projection tests, including the BF16 boundary cases. The changed weight leaves the public capture and reply unchanged on this request."
+}
