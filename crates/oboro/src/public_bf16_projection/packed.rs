@@ -24,15 +24,13 @@ pub(super) fn write(dst: &mut Vec<u8>, sums: &[i32], width: usize, budget: usize
                 for &value in &values[..rows] {
                     buffer |= u64::from(value) << used;
                     used += bits;
-                    while used >= 8 {
-                        dst.push(buffer as u8);
-                        buffer >>= 8;
-                        used -= 8;
+                    if used >= 32 {
+                        dst.extend_from_slice(&(buffer as u32).to_le_bytes());
+                        buffer >>= 32;
+                        used -= 32;
                     }
                 }
-                if used > 0 {
-                    dst.push(buffer as u8);
-                }
+                dst.extend_from_slice(&(buffer as u32).to_le_bytes()[..used.div_ceil(8) as usize]);
             }
             if dst.len() >= budget {
                 return false;
@@ -59,13 +57,19 @@ pub(super) fn read(
             if bits == 0 {
                 continue;
             }
-            let mut bytes = cur.read_exact((rows * bits).div_ceil(8))?.iter();
+            let payload = cur.read_exact((rows * bits).div_ceil(8))?;
+            let words = payload.chunks_exact(4);
+            let mut tail = [0; 4];
+            tail[..words.remainder().len()].copy_from_slice(words.remainder());
+            let mut words = words
+                .map(|w| u32::from_le_bytes(w.try_into().expect("four-byte chunk")))
+                .chain(std::iter::once(u32::from_le_bytes(tail)));
             let mask = (1u64 << bits) - 1;
             let (mut buffer, mut used, mut union) = (0u64, 0usize, 0u32);
             for row in block.chunks_exact_mut(width) {
-                while used < bits {
-                    buffer |= u64::from(*bytes.next().expect("checked block length")) << used;
-                    used += 8;
+                if used < bits {
+                    buffer |= u64::from(words.next().expect("checked block length")) << used;
+                    used += 32;
                 }
                 let value = (buffer & mask) as u32;
                 row[column] = ((value >> 1) as i32) ^ -((value & 1) as i32);
@@ -84,6 +88,40 @@ pub(super) fn read(
 #[cfg(all(test, feature = "proving"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packed_bytes_match_bitwise_reference() {
+        for bits in 1..=32u32 {
+            let mask = u32::MAX >> (32 - bits);
+            for rows in [1usize, 7, 31, 127, 128] {
+                let mut expected = vec![0; 1 + (rows * bits as usize).div_ceil(8)];
+                expected[0] = bits as u8;
+                let mut sums = vec![];
+                for row in 0..rows {
+                    let value = mask & 0x9e37_79b9u32.wrapping_mul(row as u32)
+                        | u32::from(row == 0) << (bits - 1);
+                    sums.push(((value >> 1) as i32) ^ -((value & 1) as i32));
+                    for bit in 0..bits as usize {
+                        let j = row * bits as usize + bit;
+                        expected[1 + j / 8] |= (((value >> bit) & 1) as u8) << (j % 8);
+                    }
+                }
+                let mut actual = vec![];
+                assert!(write(&mut actual, &sums, 1, usize::MAX));
+                assert_eq!(actual, expected);
+                assert_eq!(
+                    read(&mut WireCursor::new(&expected), rows, 1).unwrap(),
+                    sums
+                );
+                let last = expected.len() - 1;
+                assert!(read(&mut WireCursor::new(&expected[..last]), rows, 1).is_err());
+                if (rows * bits as usize) % 8 != 0 {
+                    expected[last] |= 0x80;
+                    assert!(read(&mut WireCursor::new(&expected), rows, 1).is_err());
+                }
+            }
+        }
+    }
 
     #[test]
     fn exact_all_widths_and_partial_block() {
