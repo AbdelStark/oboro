@@ -47,3 +47,5 @@ out="$root/numeric/00"
 ```
 
 The numerical comparison and CPU audit operate on public intermediates. Acceptance of a proof requires separate replay by the checkpoint-free verifier.
+
+On one 143,771 MiB H200 the numerical process for request 00 took 436.47 s. The capture matched the recorded H100 bytes, including every vocabulary digest. The independent audit checked all 230,175 digit grids, 1,350 selected integer projections and 18 attention heads. The first 46 output tokens matched the frozen publisher reference. This host used Linux 5.15. [Timing, runtime and audit records](../../docs/measurements/llama31-8b-h200-generation.json)

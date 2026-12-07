@@ -1,0 +1,250 @@
+{
+  "evidence_class": "MeasuredHardware",
+  "scope": "Internal public numerical generation and independent integer audit of slot 1 request 0. No proof issuance or verifier replay is included in this measurement.",
+  "hardware": {
+    "provider": "Vast.ai",
+    "accelerator": "NVIDIA H200",
+    "board_mib": 143771,
+    "driver": "595.112.07",
+    "host_kernel_series": "5.15"
+  },
+  "runtime": {
+    "torch": "2.6.0+cu124",
+    "numpy": "2.1.3",
+    "cublas_workspace_config": ":4096:8",
+    "threads": {
+      "OMP": 2,
+      "MKL": 2,
+      "OPENBLAS": 2
+    }
+  },
+  "process_start_unix_ns": 1796636851205606069,
+  "process_end_unix_ns": 1796637287675255125,
+  "process_elapsed_seconds": 436.469649056,
+  "numerical": {
+    "kind": "public_llama31_bf16_canonical_512_plus_512_numeric",
+    "prompt_json_sha256": "6fa48c3270db4a299f5f38d1cacdfca037e8a9bc485813220be7bb56bde735f3",
+    "prompt_le32_sha512": "c921a4460ff3f83632dbeaaeb9abfa90f6442df824008cfe86d27294cea54b583995797f76b02dca25e6563b840c24ef75ac4b44bc2442c627b761a610e7ca83",
+    "reply_le32_sha512": "163e91dca843055d7eb59f9ab30e62c448aa8ea246e0bcd6ab64fe0521085fc823b012218f887a8b3a3393ed0dcfcbfbcb82e8f72704209b4afdfc7cfae9ee0e",
+    "steps": 1023,
+    "decisions": 512,
+    "empty_kv_start": true,
+    "stop_at_eos": false,
+    "roles_per_step": 225,
+    "capture_bytes": 5634258432,
+    "capture_sha512": "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+    "activation_grid_bytes": 230175,
+    "activation_grid_sha512": "92a6f64feef2ef29c7f44ef1d7987717cb5451b4bc9ca131551c41ed74e13cf85ac051380fc6cadcbdc3d07b83715928adf55a5508c36b826c235e0f812e0ca2",
+    "rope_sha512": "ad04882c2ea633c0aae7edc9d8109acf10b47226d36ce14abaed8f50a0237c216549ce2b7073f716808e7d644a09b28710cacf637963aeffda3368df1255d229",
+    "full_prefix_independently_recomputed_logits_rows": 32,
+    "setup_and_overlap_seconds": 45.99210303416476,
+    "prefill_through_first_decision_seconds": 151.0313195292838,
+    "remaining_511_steps_seconds": 236.40175076387823,
+    "stream_seconds_including_capture_hash_and_write": 387.433070293162,
+    "final_kv_sha512": "3cca8346b50a332130c20f7ec4ea44b30cbb2ca8aaae7da9fd7819b41f1a019599f7c9dd903ee20689073c7a043d66a5ad4dcc39fa484d2c3c506b026fcd8801",
+    "kv_payload_bytes": 134086656,
+    "torch_peak_allocated_bytes": 60113813504
+  },
+  "frozen_comparison": {
+    "index": 0,
+    "slot": 1,
+    "request_index": 0,
+    "request_sha512": "9c0b651f9d8a46908b33da335c83bd899b8c42a2ed02703acd6da7765c6a853dc8b4e4a57271bd01e8e2d94fb46365c96cafa18f5fd9afaaf793325ae18c2b17",
+    "positions_matching": 1023,
+    "capture_sha512": "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+    "reply_sha512": "163e91dca843055d7eb59f9ab30e62c448aa8ea246e0bcd6ab64fe0521085fc823b012218f887a8b3a3393ed0dcfcbfbcb82e8f72704209b4afdfc7cfae9ee0e",
+    "frozen_matched_prefix_lengths": {
+      "reference.jsonl": 46,
+      "replies/drop-every-4th-block.jsonl": 0,
+      "replies/q2_k.jsonl": 3,
+      "replies/q3_k_s.jsonl": 3,
+      "replies/q4_k_m.jsonl": 1,
+      "replies/q8_0.jsonl": 32,
+      "replies/reference-2.jsonl": 46,
+      "replies/reference.jsonl": 46,
+      "replies/smaller-model.jsonl": 4
+    },
+    "reference_revision": "89fc6bc9e7c869f08e277cbd8cb3d6080568010d"
+  },
+  "integer_audit": {
+    "kind": "checkpoint_numeric_audit",
+    "capture_sha512": "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+    "positions": 1023,
+    "signed_grid_records": 230175,
+    "integer_projection_samples": 1350,
+    "sample_positions": [
+      0,
+      31,
+      32,
+      511,
+      512,
+      1022
+    ],
+    "matrix_rows": "Each of 225 source names selects BE64(SHA512(UTF8(name))[:8]) modulo its physical output row count.",
+    "complete_vocabulary_winners_and_hashes": 1023,
+    "integer_attention_heads": [
+      {
+        "layer": 0,
+        "p": 0,
+        "query_head": 3,
+        "terms": 1,
+        "lanes": 128,
+        "context_sha512": "f779dfa1fa899428dde7bbbb86d6934f73614733fc96840033fd1f89bfeceeba4321e68e68e6063efd683eddfcc427de10e5d35bb3563519921a59b1ef98fdff"
+      },
+      {
+        "layer": 0,
+        "p": 31,
+        "query_head": 3,
+        "terms": 32,
+        "lanes": 128,
+        "context_sha512": "e225179e4324ebf3738a894abee4d153018426d2e54ad692ef99346952013a824dbd62171b1c581abebaeab65bf341c41b692f75b217e6294e322497e96bcfff"
+      },
+      {
+        "layer": 0,
+        "p": 32,
+        "query_head": 3,
+        "terms": 33,
+        "lanes": 128,
+        "context_sha512": "7085f3596ea6f0a8fffb5d814da07be88bcf51244b7b2f6809ab16e87f99aefc1ee08c4b8d5f67daaaaf66ebbcc9d17523800e3bf4a8af30834e80bb8a4ccf46"
+      },
+      {
+        "layer": 0,
+        "p": 511,
+        "query_head": 3,
+        "terms": 512,
+        "lanes": 128,
+        "context_sha512": "b500e9c2f93c9a4565ac194a911565a3380b93a93c767371b625629ba4bd6ac8073614c9f8ae4f8fdfd9d00ebcfe121958e8262aeb3f5506d2e0879945d3276c"
+      },
+      {
+        "layer": 0,
+        "p": 512,
+        "query_head": 3,
+        "terms": 513,
+        "lanes": 128,
+        "context_sha512": "5d090a7f0b0cc114926b2813891ac02a52eb20d2c91022a834085f8caaf3a83a86cde1ea28b267d8fc1be10daba261e5a039bc963e91ca5dcb9501fd5db1d32f"
+      },
+      {
+        "layer": 0,
+        "p": 1022,
+        "query_head": 3,
+        "terms": 1023,
+        "lanes": 128,
+        "context_sha512": "a129aa6b9a76c40ef511bf9a98e6efbc643d71ffe8f97034c495c2a1ec2fc1d84f3e18b1a89b153f03861cca86ea601c54963e8edd346f81608f6e8cc3bdfda5"
+      },
+      {
+        "layer": 15,
+        "p": 0,
+        "query_head": 8,
+        "terms": 1,
+        "lanes": 128,
+        "context_sha512": "345f67d2c30d09fd85b0ef8acb8001ed5b734cae1f9a4c94affedd655dc878ce45e3955057d89d38c749a7352c42fb6ceeaace3bdc9baf8135394ec12c5694c7"
+      },
+      {
+        "layer": 15,
+        "p": 31,
+        "query_head": 8,
+        "terms": 32,
+        "lanes": 128,
+        "context_sha512": "6ea971f405c81f75aff4ca595bf2bbc7520a23416a6e405ff5c58525e01c6338def32c71715e65d0412c5cd4be5933505582bc968004bcc359cdf4dc34665e4d"
+      },
+      {
+        "layer": 15,
+        "p": 32,
+        "query_head": 8,
+        "terms": 33,
+        "lanes": 128,
+        "context_sha512": "fe6fb13d74d3319149c65a71bcae9034b7b42eec7c0dc309e867f77f850f346adcfbb7c27e45db74953e375a23b8e44c73bf019ab5c5a24a57f9b950d5ec7abd"
+      },
+      {
+        "layer": 15,
+        "p": 511,
+        "query_head": 8,
+        "terms": 512,
+        "lanes": 128,
+        "context_sha512": "b43c9a610f37ecbadedceab9699ed26f8039b8cea9448e74c5c4a353f1940406775c667cd9f939a22b029129d5e9897c3d0d09b09c23988a82b300befe5a2750"
+      },
+      {
+        "layer": 15,
+        "p": 512,
+        "query_head": 8,
+        "terms": 513,
+        "lanes": 128,
+        "context_sha512": "4b94d938a9715ed54c8ef1769d079336c7709c5bce65aa460718c342cd62dffc4f1fe119ce87efa63e5c612a801356cd974996b5e6b487f6270824b58952b5c7"
+      },
+      {
+        "layer": 15,
+        "p": 1022,
+        "query_head": 8,
+        "terms": 1023,
+        "lanes": 128,
+        "context_sha512": "b71b3fe39ce32f1a90cd6bf0dbf1770e99afd400338282e0f0f3fae93f803155ff48f439cdfc51b7c8ef0518523cdba49979e56fb1d78764cbccf234b862c673"
+      },
+      {
+        "layer": 31,
+        "p": 0,
+        "query_head": 24,
+        "terms": 1,
+        "lanes": 128,
+        "context_sha512": "69efd4111552a5b975c959e56820952d7c2cdb214c026313d57f402b8be46c201ad86430b4e9c13b5d413f3986183096375c4305cb1678604e5a7d7405b3f092"
+      },
+      {
+        "layer": 31,
+        "p": 31,
+        "query_head": 24,
+        "terms": 32,
+        "lanes": 128,
+        "context_sha512": "50b203770debe211c67552f5e9a6fb80955e031aa7d959b95fa190f4e0668934cf4477bd04bc6749dae03b34d59c264929d9bfb70a65f263fde58f39bb6ce600"
+      },
+      {
+        "layer": 31,
+        "p": 32,
+        "query_head": 24,
+        "terms": 33,
+        "lanes": 128,
+        "context_sha512": "1bd706ccd4782d6be94d0ddc9c5f0496c43c0f903e6a20e7cd19e2d77ea61ad94f08e702fc638237c3e475c6ca58614cbc6806cad97f4fe5866661371fc568bf"
+      },
+      {
+        "layer": 31,
+        "p": 511,
+        "query_head": 24,
+        "terms": 512,
+        "lanes": 128,
+        "context_sha512": "61d3a5b2f9d538c2acae7ac59feda75f89cac29b2d6be8aca065713a7ff84615da1a702ab16915952259d21e4b5981a03974191c8a01f6af57e62efdb6c9e0ea"
+      },
+      {
+        "layer": 31,
+        "p": 512,
+        "query_head": 24,
+        "terms": 513,
+        "lanes": 128,
+        "context_sha512": "de3acde6c17d5e06d644cfbefbb86384290b685277336f76f89a4b699bc94a7c6d948e1ebbfb58e308a3cd0d293f06fb10aa81c781483bd7ca010410e3ddc472"
+      },
+      {
+        "layer": 31,
+        "p": 1022,
+        "query_head": 24,
+        "terms": 1023,
+        "lanes": 128,
+        "context_sha512": "e78e359c7c1a189965dda00e8cee098b5e9ac112ae6dd1c728bfea02a6b62edd16126e64a0f234948ff1e06f521ca07d5b0411b1f43df13f7e6454297603a78e"
+      }
+    ],
+    "feedback_controls": [
+      {
+        "case": "dropped-final",
+        "message": "causal extent"
+      },
+      {
+        "case": "first",
+        "message": "incorrect greedy reply"
+      },
+      {
+        "case": "interior",
+        "message": "incorrect greedy reply"
+      },
+      {
+        "case": "last",
+        "message": "incorrect greedy reply"
+      }
+    ]
+  }
+}

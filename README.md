@@ -115,6 +115,8 @@ The notes state their hardware and their limits, and link their raw records.
 
 | Llama 3.1 8B, public BF16 | |
 | --- | --- |
+| [H200 generation on the first frozen 512 + 512 request](docs/measurements/llama31-8b-h200-generation.json) | 436.47 s including setup and capture. All 1,023 vocabulary digests and the 5.63 GB capture match the recorded H100 computation |
+| [H200 signed byte contractions](docs/measurements/h200-byte-gemm.json) | 11.05 to 5.48 ms median for 1,024 rows, reduction length 4,096 and 4,093 lanes |
 | [A 512 + 512 reply with one opening per tile](docs/measurements/llama31-8b-public-reply-wide.md) | 71 s to issue, 2,042 s to verify, 15 requests checked |
 | [The same reply as 32 linked groups](docs/measurements/llama31-8b-public-linked-reply.md) | 6,769 s to issue, 10,129 s to verify |
 | [Greedy continuation of 7 or 31 tokens](docs/measurements/llama31-8b-public-continuation.md) | BOS + Hello, every position verified |
