@@ -4,9 +4,11 @@ import json
 import os
 from pathlib import Path
 import shutil
+import struct
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 path = Path(__file__).resolve().parents[1] / "inferenceproofs-verify.py"
@@ -31,6 +33,17 @@ class VerifyJob(unittest.TestCase):
             adapter.unpack_cohort(archive, root / "out", 8)
             for name in names:
                 self.assertEqual((root / "out" / adapter.part_path(name, 8)[0]).read_bytes(), name.encode())
+            adapter.unpack_cohort(archive, root / "index", 8, index=True)
+            index = (root / "index").read_bytes()
+            self.assertEqual(len(index), 20 * len(names))
+            with archive.open("rb") as source:
+                offset = 0
+                for expected, (field, size) in zip(sorted(names), struct.iter_unpack("<16sI", index)):
+                    name = field.rstrip(b"\0").decode()
+                    self.assertEqual(name, expected)
+                    source.seek(offset + 512)
+                    self.assertEqual(source.read(size), expected.encode())
+                    offset += 512 + size + (-size % 512)
             clean = archive.read_bytes()
             chunk = clean[:1024]
             changes = {
@@ -46,6 +59,9 @@ class VerifyJob(unittest.TestCase):
                     archive.write_bytes(payload)
                     with self.assertRaises((ValueError, tarfile.HeaderError)):
                         adapter.unpack_cohort(archive, root / name, 8)
+                    with self.assertRaises((ValueError, tarfile.HeaderError)):
+                        adapter.unpack_cohort(archive, root / "invalid.idx", 8, index=True)
+                    self.assertFalse((root / "invalid.idx").exists())
             for name, size, kind in (("../registry.bin", 1, tarfile.REGTYPE),
                                      ("000-000000.obpr", (32 << 20) + 1, tarfile.REGTYPE),
                                      ("000-000000.obpr", 1, tarfile.LNKTYPE),
@@ -57,6 +73,9 @@ class VerifyJob(unittest.TestCase):
                     archive.write_bytes(member.tobuf(tarfile.USTAR_FORMAT))
                     with self.assertRaises(ValueError):
                         adapter.unpack_cohort(archive, root / "rejected", 8)
+                    with self.assertRaises(ValueError):
+                        adapter.unpack_cohort(archive, root / "invalid.idx", 8, index=True)
+                    self.assertFalse((root / "invalid.idx").exists())
                     self.assertFalse((root / "rejected").exists())
 
     def test_request_is_derived_from_harness_tokens(self):
@@ -157,18 +176,36 @@ print(json.dumps(record))
         native = """#!/usr/bin/env python3
 import hashlib, json, os, struct, sys
 from pathlib import Path
-_, mode, run, pin, request_pin = sys.argv
-raw = Path("00/public/request.bin").read_bytes()
-assert mode == "reply" and hashlib.sha512(raw).hexdigest() == request_pin
+_, mode, run, pin, request_pin, *extra = sys.argv
+indexed = mode == "reply-parts"
+raw = Path("request.bin" if indexed else "00/public/request.bin").read_bytes()
+assert mode in ("reply", "reply-parts") and hashlib.sha512(raw).hexdigest() == request_pin
 prompt, reply = struct.unpack_from("<2I", raw, 8)
 inputs = prompt + reply - 1
 groups = -(-inputs // 32)
-ok = sorted(os.listdir(".")) == [f"{g:02}" for g in range(groups)] + ["openings"]
-ok = ok and len(os.listdir("openings")) == 336 and Path("openings/000-000007.obpr").read_bytes() == b"opening 7"
-for g in range(groups):
-    public = Path(f"{g:02}/public")
-    n = sum(len(os.listdir(public / d)) for d in ("receipts", "activations", "embeddings"))
-    ok = ok and n == 336 + 225 + min(inputs, 32 * g + 32) - 32 * g and (public / "request.bin").read_bytes() == raw
+if indexed:
+    names = [f"group-{g:02}" for g in range(groups)] + ["openings"]
+    assert sorted(os.listdir(".")) == sorted([n + ".idx" for n in names] + ["registry.bin", "request.bin"])
+    proof = Path(extra[0])
+    for g, name in enumerate(names):
+        rows = list(struct.iter_unpack("<16sI", Path(name + ".idx").read_bytes()))
+        assert len(rows) == (336 if name == "openings" else 561 + min(inputs - 32*g, 32))
+        offset = 0
+        with (proof / (name + ".tar")).open("rb") as archive:
+            for field, size in rows:
+                member = field.rstrip(bytes(1)).decode()
+                archive.seek(offset + 512)
+                expected = f"opening {int(member[4:10])}" if name == "openings" else member
+                assert archive.read(size) == expected.encode()
+                offset += 512 + size + (-size % 512)
+    ok = True
+else:
+    ok = sorted(os.listdir(".")) == [f"{g:02}" for g in range(groups)] + ["openings"]
+    ok = ok and len(os.listdir("openings")) == 336 and Path("openings/000-000007.obpr").read_bytes() == b"opening 7"
+    for g in range(groups):
+        public = Path(f"{g:02}/public")
+        n = sum(len(os.listdir(public / d)) for d in ("receipts", "activations", "embeddings"))
+        ok = ok and n == 336 + 225 + min(inputs, 32 * g + 32) - 32 * g and (public / "request.bin").read_bytes() == raw
 if not ok or os.environ.get("REJECT_REPLY"):
     sys.exit('Error: OboroError("OBR-PCS-005")')
 print(json.dumps(dict(kind="verified_public_llama31_reply", verified=True, registry_sha512=pin,
@@ -210,6 +247,14 @@ print(json.dumps(dict(kind="verified_public_llama31_reply", verified=True, regis
             out, commands = run("honest")
             self.assertEqual((out["verdict"], out["raw_exit_code"], len(commands)), ("accept", 0, 1))
             self.assertEqual(commands[0]["argv"][1:3], ["reply", "."])
+            with patch.dict(os.environ, OBORO_REPLAY_ARCHIVES="1"):
+                packed, commands = run("indexed")
+                self.assertEqual(packed["verdict"], "accept")
+                self.assertEqual(commands[0]["argv"][1], "reply-parts")
+                self.assertEqual(packed["raw_last_line"], out["raw_last_line"])
+                with patch.dict(os.environ, REJECT_REPLY="1"):
+                    rejected, commands = run("indexed-rejected")
+                    self.assertEqual((rejected["verdict"], len(commands)), ("reject", 1))
             os.environ["REJECT_REPLY"] = "1"
             try:
                 out, commands = run("rejected")

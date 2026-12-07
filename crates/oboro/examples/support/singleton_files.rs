@@ -31,7 +31,16 @@ pub(super) fn read_embedding_for(
     let depth = vocabulary.next_power_of_two().ilog2() as usize;
     let size = 4 + 2 * width + 64 * (1 + depth);
     let bytes = read_bounded(&dir.join("embedding.bin"), size)?;
-    if bytes.len() != size {
+    decode_embedding(&bytes, width, vocabulary)
+}
+
+pub(super) fn decode_embedding(
+    bytes: &[u8],
+    width: usize,
+    vocabulary: usize,
+) -> Result<(Vec<u16>, MerkleAuthPath512)> {
+    let depth = vocabulary.next_power_of_two().ilog2() as usize;
+    if bytes.len() != 4 + 2 * width + 64 * (1 + depth) {
         return Err("incorrect singleton embedding opening extent".into());
     }
     let leaf_index = u32::from_le_bytes(bytes[..4].try_into()?) as usize;

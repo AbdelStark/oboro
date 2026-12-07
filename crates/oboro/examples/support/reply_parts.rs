@@ -1,0 +1,295 @@
+//! Seekable source for the receiver's canonical USTAR parts. The adapter checks
+//! every header, padding and trailer. Its private index supplies names and lengths,
+//! never filenames to open, verdicts, trusted pins, or prover-selected offsets.
+use super::{block::ReplyResult, check_directory, public_files, singleton_files, Result};
+use oboro::core::WireLimits;
+use oboro::public_bf16_model::{JointBlockFiles, ModelRegistry, ReplyRequest, SingletonReceipts};
+use oboro::public_bf16_projection::ReplyWordLayout;
+use oboro::OboroError;
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::{self, Read, Seek, SeekFrom};
+use std::path::Path;
+
+const TILES: usize = 336;
+const ROW_BYTES: usize = 20;
+
+fn invalid() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        "invalid USTAR member index or extent",
+    )
+}
+
+struct Part {
+    file: RefCell<File>,
+    members: BTreeMap<String, (u64, usize)>,
+}
+
+impl Part {
+    fn open(indices: &Path, proof: &Path, stem: &str, count: usize) -> io::Result<Self> {
+        let bytes =
+            public_files::read_bounded(&indices.join(format!("{stem}.idx")), count * ROW_BYTES)?;
+        let mut file = public_files::open_bounded(
+            &proof.join(format!("{stem}.tar")),
+            usize::try_from(64u64 << 30).unwrap_or(usize::MAX),
+        )?;
+        let length = file.metadata()?.len();
+        let mut members = BTreeMap::<String, (u64, usize)>::new();
+        let mut offset = 0u64;
+        if bytes.len() != count * ROW_BYTES {
+            return Err(invalid());
+        }
+        for row in bytes.chunks_exact(ROW_BYTES) {
+            let end = row[..16].iter().position(|&b| b == 0).ok_or_else(invalid)?;
+            let name = std::str::from_utf8(&row[..end]).map_err(|_| invalid())?;
+            let size = u32::from_le_bytes(row[16..].try_into().expect("fixed size field")) as usize;
+            if end == 0
+                || row[end..16].iter().any(|&b| b != 0)
+                || !(1..=32 << 20).contains(&size)
+                || members
+                    .last_key_value()
+                    .is_some_and(|(key, _)| key.as_str() >= name)
+            {
+                return Err(invalid());
+            }
+            // Cross-check each private index entry against the public archive. Its
+            // previous checked member determines this header's offset.
+            file.seek(SeekFrom::Start(offset))?;
+            let mut header = [0; 512];
+            file.read_exact(&mut header)?;
+            let octal_size = format!("{size:011o}\0");
+            if header[..end] != row[..end]
+                || header[end..100].iter().any(|&b| b != 0)
+                || header[124..136] != *octal_size.as_bytes()
+                || header[156] != b'0'
+            {
+                return Err(invalid());
+            }
+            offset += 512;
+            members.insert(name.to_owned(), (offset, size));
+            offset += (size as u64).next_multiple_of(512);
+            if offset > length {
+                return Err(invalid());
+            }
+        }
+        if (offset + 1024).next_multiple_of(10240) != length {
+            return Err(invalid());
+        }
+        Ok(Self {
+            file: RefCell::new(file),
+            members,
+        })
+    }
+
+    fn extent(&self, name: &str, cap: usize) -> io::Result<(u64, usize)> {
+        self.members
+            .get(name)
+            .copied()
+            .filter(|&(_, len)| len <= cap)
+            .ok_or_else(invalid)
+    }
+
+    fn read(&self, name: &str, cap: usize) -> io::Result<Vec<u8>> {
+        let (start, size) = self.extent(name, cap)?;
+        let mut file = self.file.borrow_mut();
+        file.seek(SeekFrom::Start(start))?;
+        let mut bytes = vec![0; size];
+        file.read_exact(&mut bytes)?;
+        Ok(bytes)
+    }
+}
+
+struct Source<'a> {
+    part: &'a Part,
+    cap: usize,
+    tiles: usize,
+    read: &'a Cell<[u64; 2]>,
+}
+
+impl<'a> Source<'a> {
+    fn new(part: &'a Part, cap: usize, read: &'a Cell<[u64; 2]>) -> Self {
+        Self {
+            part,
+            cap,
+            read,
+            tiles: 0,
+        }
+    }
+}
+
+impl SingletonReceipts for Source<'_> {
+    fn next_tile(&mut self, slot: u32, offset: u32) -> std::result::Result<Vec<u8>, OboroError> {
+        let buf = self
+            .part
+            .read(&singleton_files::receipt_name(slot, offset), self.cap)?;
+        let [claims, activations] = self.read.get();
+        self.read.set([claims + buf.len() as u64, activations]);
+        self.tiles += 1;
+        Ok(buf)
+    }
+
+    fn finish(&mut self) -> std::result::Result<(), OboroError> {
+        if self.tiles != TILES {
+            return Err(invalid().into());
+        }
+        Ok(())
+    }
+}
+
+impl JointBlockFiles for Source<'_> {
+    fn activations(
+        &mut self,
+        slot: u32,
+        positions: usize,
+        width: usize,
+    ) -> std::result::Result<Vec<Vec<u16>>, OboroError> {
+        let size = 2 * positions * width;
+        let buf = self.part.read(&format!("{slot:03}.bf16"), size)?;
+        let rows = super::block::decode_activation_rows(&buf, positions, width)?;
+        let [claims, activations] = self.read.get();
+        self.read.set([claims, activations + size as u64]);
+        Ok(rows)
+    }
+
+    fn reread_reply_words(
+        &mut self,
+        slot: u32,
+        offset: u32,
+        layout: &ReplyWordLayout,
+        output: &mut [u8],
+    ) -> std::result::Result<(), OboroError> {
+        let (start, size) = self
+            .part
+            .extent(&singleton_files::receipt_name(slot, offset), self.cap)?;
+        layout.read_from(
+            &mut *self.part.file.borrow_mut(),
+            start,
+            size as u64,
+            output,
+        )?;
+        self.tiles += 1;
+        Ok(())
+    }
+}
+
+pub(super) fn verify(
+    indices: &Path,
+    proof: &Path,
+    registry: &ModelRegistry,
+    request: &ReplyRequest,
+) -> Result<ReplyResult> {
+    let names: Vec<_> = (0..request.groups())
+        .map(|g| format!("group-{g:02}.tar"))
+        .collect();
+    let mut entries: Vec<_> = names.iter().map(|name| (name.as_str(), false)).collect();
+    entries.push(("openings.tar", false));
+    check_directory(proof, &entries)?;
+    let total = request.inputs().len();
+    let shape = oboro::llama3_1_8b();
+    let mut embeddings = Vec::with_capacity(total);
+    let mut groups = Vec::with_capacity(names.len());
+    for (g, name) in names.iter().enumerate() {
+        let n = (total - 32 * g).min(32);
+        let part = Part::open(
+            indices,
+            proof,
+            name.trim_end_matches(".tar"),
+            TILES + oboro::public_bf16_model::PROJECTION_COUNT + n,
+        )?;
+        for p in 0..n {
+            let buf = part.read(&format!("emb-{p}.bin"), 16 << 10)?;
+            embeddings.push(singleton_files::decode_embedding(
+                &buf,
+                shape.d_model,
+                shape.vocab_size,
+            )?);
+        }
+        groups.push(part);
+    }
+    let limits = WireLimits::default();
+    let cap = limits.max_obp_bytes.min(32 << 20);
+    let part = Part::open(indices, proof, "openings", TILES)?;
+    let opening_read = Cell::new([0; 2]);
+    let mut openings = Source::new(&part, cap, &opening_read);
+    let read = Cell::new([0; 2]);
+    let checked = registry.verify_reply(
+        request,
+        &embeddings,
+        |g| Ok(Source::new(&groups[g], cap, &read)),
+        &mut openings,
+        &limits,
+    )?;
+    Ok(ReplyResult {
+        checked,
+        tiles: openings.tiles,
+        opening_bytes: openings.read.get()[0],
+        read: read.get(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn member_sizes_bound_reads_and_indexes_must_agree_with_the_archive() {
+        let path = std::env::temp_dir().join(format!("oboro-ustar-index-{}", std::process::id()));
+        fs::create_dir(&path).unwrap();
+        let indices = path.join("part.idx");
+        let archive = path.join("part.tar");
+        let mut tar = vec![0u8; 10240];
+        let mut records = Vec::new();
+        for (i, (name, payload)) in [
+            ("000-000000.obpr", b"claims".as_slice()),
+            ("000.bf16", &[5, 0, 7, 0]),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let at = i * 1024;
+            tar[at..at + name.len()].copy_from_slice(name.as_bytes());
+            tar[at + 124..at + 136].copy_from_slice(format!("{:011o}\0", payload.len()).as_bytes());
+            tar[at + 156] = b'0';
+            tar[at + 512..at + 512 + payload.len()].copy_from_slice(payload);
+            let mut field = [0; 16];
+            field[..name.len()].copy_from_slice(name.as_bytes());
+            records.extend_from_slice(&field);
+            records.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        }
+        fs::write(&archive, &tar).unwrap();
+        fs::write(&indices, &records).unwrap();
+        let open = || Part::open(&path, &path, "part", 2);
+        let part = open().unwrap();
+        let read = Cell::new([0; 2]);
+        let mut source = Source::new(&part, 6, &read);
+        assert_eq!(source.activations(0, 1, 2).unwrap(), [vec![5, 7]]);
+        assert_eq!(source.next_tile(0, 0).unwrap(), b"claims");
+        assert!(source.next_tile(0, 1).is_err());
+        assert!(source.activations(0, 2, 2).is_err());
+        assert!(part.read("000-000000.obpr", 5).is_err());
+        assert_eq!(read.get(), [6, 4]);
+        assert!(source.finish().is_err());
+        drop(part);
+
+        for (at, change) in [(0, b'1'), (15, b'!'), (16, 0), (16, 7), (19, 255)] {
+            let mut changed = records.clone();
+            changed[at] = change;
+            fs::write(&indices, changed).unwrap();
+            assert!(open().is_err());
+        }
+        fs::write(&indices, &records[..records.len() - 1]).unwrap();
+        assert!(open().is_err());
+        fs::write(&indices, [records.as_slice(), &[0]].concat()).unwrap();
+        assert!(open().is_err());
+        fs::write(&indices, &records).unwrap();
+        fs::write(&archive, &tar[..1024]).unwrap();
+        assert!(open().is_err());
+        tar[156] = b'2';
+        fs::write(&archive, &tar).unwrap();
+        assert!(open().is_err());
+        fs::remove_dir_all(path).unwrap();
+    }
+}
