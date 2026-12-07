@@ -81,6 +81,7 @@ def run():
         for stops in (False, True):
             first, second = (conditional_histogram(secret, correction, stops) for secret in sources)
             assert first == second
+            assert len(first) == (10_105 if stops else P**6)
             budgets = sorted({len({row[0] for row in view}) for view in first})
             assert budgets == ([1, 2, 3] if stops else [3])
             assert any(len({row[0] for row in view}) < len(view) for view in first)
