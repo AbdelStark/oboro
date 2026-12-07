@@ -12,7 +12,14 @@ from pathlib import Path
 from iproofs import board
 from iproofs.checks import Session, started_at
 from iproofs.derive import one_time_mark, pooled_per_reply, release_groups
-from iproofs.fidelity import matched_prefix, session_replies
+from iproofs.fidelity import (
+    SignFlipRule,
+    beats,
+    choose_bar,
+    matched_prefix,
+    score_control,
+    session_replies,
+)
 from iproofs.level import load_level
 from iproofs.release import RunView
 from iproofs.schema import SchemaRegistry
@@ -52,6 +59,12 @@ def session_metrics(run, level, slot, n):
     events = {e["event"]: e["mono_ns"] for e in run.run.get("events", [])}
     require("prove.start" in events and "commit.start" in events, "missing committed start times")
     parts = {p["proof_id"]: p for p in run.manifest["proofs"]}
+    released_ids = [p["proof_id"] for p in run.run["proofs"]]
+    require(
+        len(set(released_ids)) == len(released_ids) == len(parts) == len(run.manifest["proofs"])
+        and set(released_ids) == set(parts),
+        "released proof IDs differ from the manifest",
+    )
     replies = []
     for i in range(n):
         released = [p for p in run.run["proofs"] if p["request_index"] == i]
@@ -74,6 +87,9 @@ def session_metrics(run, level, slot, n):
         "run_json_sha256": digest(run.path / "run.json"),
         "manifest_sha256": digest(run.path / "manifest.json"),
         "bound_gpus": figures.gpus,
+        "gpu_model": run.get("manifest", "machine", "gpu", "model"),
+        "gpu_driver": run.get("manifest", "machine", "gpu", "driver_version"),
+        "provider": run.get("manifest", "machine", "provider"),
         "events": {
             k: v for k, v in events.items() if k.split(".")[0] in ("setup", "commit", "prove")
         },
@@ -146,6 +162,10 @@ def summarize(harness, inputs, price_lock=None):
             and run.run["system"] == "oboro"
             and run.run["profile"] == "prover-h200-hosted"
             and run.run["workload"]["id"] == WORKLOAD
+            and run.get("manifest", "workload", "id") == WORKLOAD
+            and run.get("manifest", "system", "name") == "oboro"
+            and run.get("manifest", "profile", "prover") == "prover-h200-hosted"
+            and run.get("manifest", "session", "requests") == N
             and run.manifest["run_id"] == run.run_id
             and run.get("manifest", "session", "rung") == RUNG
             and run.get("manifest", "level", "digest") == digest(harness / "levels/L1.yaml"),
@@ -172,6 +192,14 @@ def summarize(harness, inputs, price_lock=None):
             )
             scores.append(matched_prefix(reply, refs[row]))
         record = session_metrics(run, level, slot, N)
+        require(
+            record["bound_gpus"] == 1 and record["gpu_model"] == "NVIDIA H200",
+            "expected one bound H200",
+        )
+        for release, reply in zip(record["releases"], actual, strict=True):
+            release["claimed_reply_le32_sha512"] = hashlib.sha512(
+                struct.pack("<512I", *reply)
+            ).hexdigest()
         record["prompt_set_digest"] = digest(prompt_file)
         record["fi1_matched_prefix_lengths"] = scores
         by_slot[slot] = (record, run)
@@ -208,6 +236,38 @@ def summarize(harness, inputs, price_lock=None):
     }
     fi = result["fi1"]["matched_prefix_lengths"]
     result["fi1"].update(mean=statistics.mean(fi), median=statistics.median(fi))
+    control_scores = []
+    for spec in level.rung(RUNG).controls:
+        relative = f"replies/{spec.id}.jsonl"
+        path = reference.parent / relative
+        require(
+            digest(path) == "sha256:" + corpus["published_reply_files_sha256"][relative],
+            "wrong FI-2 control tape",
+        )
+        replies = [json.loads(line) for line in path.read_bytes().splitlines()]
+        control_scores.append(score_control(asdict(spec), replies, refs))
+    beacon = json.loads((harness / "levels/L1-beacon.json").read_bytes())
+    settings = level.fidelity
+    rule = SignFlipRule(
+        settings.alpha, settings.exact_up_to, settings.resamples, beacon["randomness"]
+    )
+    bar, _ = choose_bar(control_scores, rule)
+    declared = json.loads((reference.parent / "fidelity.json").read_bytes())["bar"]
+    require(
+        bar is not None and bar.record() == declared,
+        "FI-5 bar differs from the frozen release",
+    )
+    result["paired_fidelity"] = {
+        "alpha": settings.alpha,
+        "damaged_bar": bar.record(),
+        "above_bar": beats("oboro", fi, bar.control, bar.scores, rule).record(),
+        "below_bar": beats(bar.control, bar.scores, "oboro", fi, rule).record(),
+        "above_honest_controls": [
+            beats("oboro", fi, c.id, c.scores, rule).record()
+            for c in control_scores
+            if c.kind == "honest"
+        ],
+    }
     pooled = {}
     for part in ("total", "proving", "generation"):
         key = "co9_gpu_seconds" if part == "total" else f"co9_{part}_gpu_seconds"
