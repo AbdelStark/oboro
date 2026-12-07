@@ -75,8 +75,10 @@ int main(int argc, char** argv) {
     checked(cuDeviceTotalMem(&total_bytes, dev));
     checked(cuDriverGetVersion(&driver_version));
     const int cache = attribute(dev, CU_DEVICE_ATTRIBUTE_L2_CACHE_SIZE);
-    if (std::strcmp(name, "NVIDIA H100 NVL") != 0 || size_t{rows} * cols <= static_cast<size_t>(cache)) {
-        std::fprintf(stderr, "expected H100 NVL with L2 smaller than the weight matrix\n");
+    const bool supported = std::strcmp(name, "NVIDIA H100 NVL") == 0
+                        || std::strcmp(name, "NVIDIA H200") == 0;
+    if (!supported || size_t{rows} * cols <= static_cast<size_t>(cache)) {
+        std::fprintf(stderr, "expected H100 NVL or H200 with L2 smaller than the weight matrix\n");
         return 1;
     }
 
