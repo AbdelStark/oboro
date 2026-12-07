@@ -21,6 +21,7 @@ pub struct PrivateTokenPlan {
 }
 
 /// Which completion slots the client expects the inference relation to check.
+#[derive(Clone, Copy)]
 pub enum PrivateOutputChecks<'a> {
     FullCompletion,
     /// Distinct zero-based offsets into the completion.

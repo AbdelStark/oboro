@@ -63,6 +63,8 @@ pub use epoch::{
     RotationSupervisor, RotationWindow,
 };
 pub use pzk_io::{PrivateOutputChecks, PrivateTokenOpening, PrivateTokenPlan, PzkIoWitness};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub use pzk_io::{PrivateTokenDrawJournal, PrivateTokenDrawReservation};
 use zeroize::SecretVec;
 
 use oboro_core::{

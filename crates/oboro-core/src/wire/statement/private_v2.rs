@@ -1,5 +1,7 @@
 //! Client-authenticated inputs of the RFC-0001 private token inference relation.
-use super::{check_size, invalid, IoDescriptors, PublicStatement, FIXED_BODY_BYTES};
+use super::{
+    check_size, invalid, IoDescriptors, PrivateRequestIo, PublicStatement, FIXED_BODY_BYTES,
+};
 use crate::wire::{CheckedOutputRule, ObroHeader, WireError, WireLimits, PROTOCOL_VERSION_V2};
 use crate::{ArithmeticProfile, RegimeFlags};
 
@@ -32,9 +34,9 @@ impl PrivateInferenceInputV2 {
         }
     }
 
-    /// Canonical Section 0 bytes to compare with the proof. Only the root is
-    /// on the wire. The subsequent transcript event binds the external rules.
-    pub fn encode_section_body(&self, limits: &WireLimits) -> Result<Vec<u8>, WireError> {
+    /// Validate the complete public V2 shape and byte budget and borrow its
+    /// ordered private request descriptors, without encoding the section.
+    pub fn checked_requests(&self, limits: &WireLimits) -> Result<&[PrivateRequestIo], WireError> {
         let IoDescriptors::PZk(requests) = &self.statement.io_descriptors else {
             return Err(invalid(
                 "V2 token inference requires private IO descriptors",
@@ -51,6 +53,14 @@ impl PrivateInferenceInputV2 {
         }
         let size = FIXED_BODY_BYTES + batch * 132;
         check_size(size as u64, limits)?;
+        Ok(requests)
+    }
+
+    /// Canonical Section 0 bytes to compare with the proof. Only the root is
+    /// on the wire. The subsequent transcript event binds the external rules.
+    pub fn encode_section_body(&self, limits: &WireLimits) -> Result<Vec<u8>, WireError> {
+        let requests = self.checked_requests(limits)?;
+        let size = FIXED_BODY_BYTES + requests.len() * 132;
         let mut out = Vec::with_capacity(size);
         self.statement.encode_fixed_fields(&mut out);
         for (request, source) in requests.iter().zip(&self.token_sources) {

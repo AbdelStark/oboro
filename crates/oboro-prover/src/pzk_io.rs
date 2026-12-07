@@ -1,5 +1,9 @@
 //! Private opening of an RFC-0004 §6 escrow commitment.
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod draw_journal;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub use draw_journal::{PrivateTokenDrawJournal, PrivateTokenDrawReservation};
 mod token_source;
 pub use token_source::{PrivateOutputChecks, PrivateTokenOpening, PrivateTokenPlan};
 

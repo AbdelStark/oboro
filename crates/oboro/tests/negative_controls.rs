@@ -1894,3 +1894,144 @@ fn nc_linked_reply_rejects_substituted_state_skipped_group_and_changed_boundary_
         }
     }
 }
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn nc_private_token_draws_charge_raw_retries_and_survive_process_exit() {
+    use oboro::core::wire::IoDescriptors;
+    use oboro::core::{Vocabulary, WireLimits};
+    use oboro::pcs::mask_prefix::MaskPrefixLayout;
+    use oboro::prover::{
+        EpochError, EpochStorePolicy, FsWalEpochStore, PrivateOutputChecks,
+        PrivateTokenDrawJournal, PrivateTokenPlan, ProverError, PzkIoWitness,
+    };
+    use std::{env, fs, process};
+    const CHILD: &str = "OBORO_NC_PRIVATE_TOKEN_DRAW_JOURNAL";
+    let (mut input, _) = private_v2::manifest_inputs();
+    let witness = PzkIoWitness::new(input.statement.session_id, 0, vec![1, 2, 3]).unwrap();
+    let IoDescriptors::PZk(requests) = &mut input.statement.io_descriptors else {
+        unreachable!()
+    };
+    requests[0] = witness.descriptor().clone();
+    let plan = PrivateTokenPlan {
+        request_index: 0,
+        source_id: 17,
+        vocabulary: Vocabulary::Llama3_8B,
+        checked_capacity: 16,
+        layout: MaskPrefixLayout::new(16, 5, 6, 0, 3, 2).unwrap(),
+    };
+    let create = |path: &std::path::Path, q, policy| {
+        PrivateTokenDrawJournal::create(
+            &witness,
+            plan,
+            1,
+            PrivateOutputChecks::FullCompletion,
+            q,
+            path,
+            policy,
+        )
+    };
+    let limits = WireLimits::default();
+    if let Some(path) = env::var_os(CHILD) {
+        let source = create(path.as_ref(), 2, EpochStorePolicy::AllowLocalEpochWal).unwrap();
+        input.token_sources[0].root = *source.root();
+        let _burned = source.reserve(&input, vec![5, 5], &limits).unwrap();
+        process::exit(42);
+    }
+    let dir = env::temp_dir().join(format!("oboro-private-token-draws-{}", process::id()));
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("generation.wal");
+    assert!(matches!(
+        create(&path, 2, EpochStorePolicy::default()),
+        Err(ProverError::Epoch(EpochError::LocalWalNotAllowed))
+    ));
+    assert!(create(&path, 0, EpochStorePolicy::AllowLocalEpochWal).is_err());
+    assert!(create(&path, 7, EpochStorePolicy::AllowLocalEpochWal).is_err());
+    assert!(!path.exists());
+    let source = create(&path, 2, EpochStorePolicy::AllowLocalEpochWal).unwrap();
+    input.token_sources[0].root = *source.root();
+    let mut swapped = input.clone();
+    swapped.token_sources.swap(0, 1);
+    assert!(source.reserve(&swapped, vec![5, 5], &limits).is_err());
+    assert!(source.reserve(&input, vec![5], &limits).is_err());
+    assert!(source.reserve(&input, vec![5, 5, 5], &limits).is_err());
+    assert!(source.reserve(&input, vec![5, 64], &limits).is_err());
+    assert!(source
+        .reserve(
+            &input,
+            vec![5, 5],
+            &WireLimits {
+                max_batch_size: 1,
+                ..limits
+            }
+        )
+        .is_err());
+    let mut slots = std::thread::scope(|s| {
+        let mut handles = Vec::new();
+        for _ in 0..8 {
+            handles.push(
+                s.spawn(|| match source.reserve(&input, vec![5, 5], &limits) {
+                    Ok(receipt) => {
+                        assert_eq!(receipt.raw_draws(), &[5, 5]);
+                        assert_eq!(receipt.root(), source.root());
+                        Some(receipt.attempt())
+                    }
+                    Err(ProverError::Epoch(EpochError::EpochBudgetExhausted { .. })) => None,
+                    Err(e) => panic!("unexpected token reservation error: {e}"),
+                }),
+            );
+        }
+        handles
+            .into_iter()
+            .filter_map(|h| h.join().unwrap())
+            .collect::<Vec<_>>()
+    });
+    slots.sort_unstable();
+    assert_eq!(slots, [0, 1, 2]);
+    let state = FsWalEpochStore::open(&path)
+        .unwrap()
+        .reservation_progress()
+        .unwrap();
+    assert_eq!((state.reserved(), state.remaining()), (3, 0));
+    assert!(create(&path, 2, EpochStorePolicy::AllowLocalEpochWal).is_err());
+    let larger = PrivateTokenPlan {
+        layout: MaskPrefixLayout::new(16, 7, 8, 0, 65, 1).unwrap(),
+        ..plan
+    };
+    let bounded_path = dir.join("bounded.wal");
+    let _bounded = PrivateTokenDrawJournal::create(
+        &witness,
+        larger,
+        1,
+        PrivateOutputChecks::FullCompletion,
+        1,
+        &bounded_path,
+        EpochStorePolicy::AllowLocalEpochWal,
+    )
+    .unwrap();
+    assert_eq!(
+        FsWalEpochStore::open(&bounded_path)
+            .unwrap()
+            .reservation_progress()
+            .unwrap()
+            .capacity(),
+        64
+    );
+    let child = dir.join("crashed.wal");
+    let status = process::Command::new(env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "nc_private_token_draws_charge_raw_retries_and_survive_process_exit",
+        ])
+        .env(CHILD, &child)
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(42));
+    let reopened = FsWalEpochStore::open(&child)
+        .unwrap()
+        .reservation_progress()
+        .unwrap();
+    assert_eq!((reopened.reserved(), reopened.remaining()), (1, 2));
+    assert_ne!(state.model_root(), reopened.model_root());
+    fs::remove_dir_all(dir).unwrap();
+}

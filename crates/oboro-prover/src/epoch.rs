@@ -13,6 +13,8 @@ pub use rotation::{
 mod wal;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use wal::FsWalEpochStore;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use wal::MAX_EPOCHS;
 
 use oboro_core::{ErrorCode, OboroErrorCode};
 
