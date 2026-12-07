@@ -370,3 +370,6 @@ fn nc_private_witness_fold_ood_scalar_remains_a_joint_privacy_obligation() {
     assert_eq!(y * dr[MASK + 9], -y * gamma.inv().unwrap());
     assert_ne!(y * dr[MASK + 9], F::ZERO);
 }
+
+#[path = "private_fold_translation.rs"]
+mod translation;
