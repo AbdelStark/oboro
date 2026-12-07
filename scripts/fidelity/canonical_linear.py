@@ -30,15 +30,30 @@ def signed_mantissa_exponent(words):
     return np.where(words >= 0x8000, -mant, mant), np.maximum(exp, 1) - 1
 
 
-def resolve_rows(w, x):
+def resolve_rows(w, x, native_bins=None):
     """Compute selected pairwise rows exactly on the BF16 product lattice."""
-    wm, we = signed_mantissa_exponent(w)
-    xm, xe = signed_mantissa_exponent(x)
-    bins, shifts = np.divmod(we + xe, 28)
-    products = (wm * xm).astype(np.int64) << shifts
-    # At K<=16384, each bucket is bounded by K*255**2*2**27 < 2**58.
-    sums = np.zeros((len(w), 19), dtype=np.int64)
-    np.add.at(sums, (np.arange(len(w))[:, None], bins), products)
+    if (
+        w.ndim != 2
+        or w.shape != x.shape
+        or w.dtype != np.uint16
+        or x.dtype != np.uint16
+        or not 0 < w.shape[1] <= 16384
+    ):
+        raise ValueError("unexpected lattice dot geometry")
+    sums = np.empty((len(w), 19), dtype=np.int64)
+    if native_bins is None:
+        sums.fill(0)
+        wm, we = signed_mantissa_exponent(w)
+        xm, xe = signed_mantissa_exponent(x)
+        bins, shifts = np.divmod(we + xe, 28)
+        products = (wm * xm).astype(np.int64) << shifts
+        np.add.at(sums, (np.arange(len(w))[:, None], bins), products)
+    else:
+        w, x = np.ascontiguousarray(w), np.ascontiguousarray(x)
+        if native_bins(
+            w.ctypes.data, x.ctypes.data, sums.ctypes.data, len(w), w.shape[1]
+        ):
+            raise ValueError("invalid native BF16 lattice dot")
     return [
         round_dot_integer(sum(int(v) << (28 * j) for j, v in enumerate(row)))
         for row in sums
@@ -82,6 +97,9 @@ def _kernels(path):
         pointers + ints + [ctypes.c_double, ctypes.c_void_p]
     )
     library.oboro_bf16_certify.argtypes = pointers + ints + [ctypes.c_void_p]
+    bins = getattr(library, "oboro_bf16_lattice_bins", None)
+    if bins is not None:
+        bins.argtypes = [ctypes.c_void_p] * 3 + ints
     return library
 
 
@@ -198,7 +216,8 @@ class Projection:
             raise RuntimeError(f"BF16 projection returned CUDA error {code}")
         words = out.cpu().numpy()
         positions, rows = np.nonzero(words == 0x7FFF)
+        native_bins = getattr(self.kernels, "oboro_bf16_lattice_bins", None)
         for start in range(0, len(rows), 32):
             p, r = positions[start : start + 32], rows[start : start + 32]
-            words[p, r] = resolve_rows(self.raw[r], x[p])
+            words[p, r] = resolve_rows(self.raw[r], x[p], native_bins)
         return words

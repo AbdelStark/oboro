@@ -95,3 +95,25 @@ extern "C" int oboro_bf16_certify(const double *estimates, const double *bounds,
                                                             columns, count);
     return cudaGetLastError();
 }
+
+// Exact host fallback for the small set of rows whose GPU intervals cross a BF16
+// rounding boundary. Each row uses 19 base-2^28 bins.
+extern "C" int oboro_bf16_lattice_bins(const uint16_t *w, const uint16_t *x,
+                                       int64_t *bins, int rows, int k) {
+    if (!w || !x || !bins || rows < 0 || k < 1 || k > 16384) return 1;
+    for (int row = 0; row < rows; ++row, w += k, x += k, bins += 19) {
+        for (int i = 0; i < 19; ++i) bins[i] = 0;
+        for (int j = 0; j < k; ++j) {
+            unsigned a = w[j], b = x[j];
+            unsigned ea = (a >> 7) & 255, eb = (b >> 7) & 255;
+            if (ea == 255 || eb == 255) return 1;
+            unsigned ma = (a & 127) + (ea ? 128 : 0);
+            unsigned mb = (b & 127) + (eb ? 128 : 0);
+            unsigned shift = (ea ? ea - 1 : 0) + (eb ? eb - 1 : 0);
+            // Each bin is bounded by 16384 * 255^2 * 2^27 < 2^58.
+            int64_t term = int64_t(ma * mb) << (shift % 28);
+            bins[shift / 28] += ((a ^ b) & 0x8000) ? -term : term;
+        }
+    }
+    return 0;
+}

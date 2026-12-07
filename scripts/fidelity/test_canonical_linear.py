@@ -89,6 +89,40 @@ class ProjectionTests(unittest.TestCase):
         expected = [resolve_rows(w, np.broadcast_to(row, w.shape)) for row in x]
         np.testing.assert_equal(Projection(w, False).apply(x, False), expected)
 
+    @unittest.skipUnless(
+        os.environ.get("OBORO_BF16_GEMV"), "requires a built CUDA GEMV"
+    )
+    def test_native_lattice_bins(self):
+        from canonical_linear import _kernels
+
+        native = _kernels(os.environ["OBORO_BF16_GEMV"]).oboro_bf16_lattice_bins
+        rng = np.random.default_rng(413)
+        w = rng.integers(0, 0x7F80, (5, 16384), dtype=np.uint16)
+        x = w[:, ::-1].copy()
+        w[:, 1::2] |= 0x8000
+        # The paired products cancel even at opposite ends of the exponent range.
+        w[0].fill(0x7F7F)
+        w[0, 1::2] |= 0x8000
+        x[0].fill(0x7F7F)
+        # Leave one noncancelling product, first subnormal and then overflowing.
+        for row, word in ((1, 1), (2, 0x7F7F)):
+            w[row, 0], w[row, -1] = word, 0
+            x[row, 0], x[row, -1] = word, 0
+        for row, other in zip(w, x, strict=True):
+            exact = sum(INTEGER[a] * INTEGER[b] for a, b in zip(row, other))
+            try:
+                expected = round_dot_integer(exact)
+            except ValueError:
+                with self.assertRaisesRegex(ValueError, "exceeds finite BF16"):
+                    resolve_rows(row[None], other[None], native)
+            else:
+                self.assertEqual(
+                    resolve_rows(row[None], other[None], native), [expected]
+                )
+        w[0, 37] = 0x7F80
+        with self.assertRaisesRegex(ValueError, "invalid native BF16"):
+            resolve_rows(w[:1], x[:1], native)
+
     def test_integer_buckets_differential(self):
         rng = np.random.default_rng(192)
         w = rng.integers(0x2300, 0x5750, (30, 4096), dtype=np.uint16)
