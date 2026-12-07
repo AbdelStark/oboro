@@ -71,3 +71,16 @@ It returns a BF16 word when both endpoints round to that word. An ambiguous
 result uses the existing exact integer dot product on the host. The tests
 exercise both signs of every adjacent finite BF16 midpoint, a minimum-subnormal
 product on either side, signed zero, cancellation and overflow.
+
+## Reduce the completed hosted sessions
+
+Keep each slot's original `io/prompts.jsonl` before the runner clears its staging directory. Pass each tape alongside its completed run directory. The reducer checks the token order and the manifest's tape digest. It identifies the session by its manifest slot, which lets three independently allocated result roots reuse a run ID. It uses the frozen harness's recorded monotonic release timestamps, generation marks and bound GPU count.
+
+```sh
+PYTHONPATH="$frozen/harness/src" "$frozen/.venv/bin/python" scripts/h200/hosted_metrics.py "$frozen" \
+  --session "$slot1_run" "$slot1_prompts" \
+  --session "$slot2_run" "$slot2_prompts" \
+  --session "$slot3_run" "$slot3_prompts"
+```
+
+RFC-0018 CO-9 pools summed GPU-seconds over summed replies and prints one-time work separately. The output also preserves CO-1, CO-2, CO-3 and the 15 FI-1 prefix lengths. A missing generation split or failed steady-state check carries the upstream reason. To report reference USD costs, add `--price-lock sha256:HEX` with the digest of the frozen price file identified by all three manifests. Actual provider charges are accounted separately.
