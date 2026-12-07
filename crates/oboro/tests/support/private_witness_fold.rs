@@ -280,6 +280,37 @@ fn nc_private_witness_fold_rejects_source_collision_and_unbound_registration() {
         )
         .is_err());
     }
+    let mut tiny =
+        ObmCertificate::from_obm_bytes(&f.manifest, ObmDecodeMode::VerifierOnly).unwrap();
+    tiny.blueprint.uniform_log_cols_m0 = 5;
+    let manifest = tiny.to_verifier_obm_bytes().unwrap();
+    let mut expected = f.expected.clone();
+    expected.statement.model_manifest_digest = sha512(&manifest);
+    assert!(PrivateWitnessFoldVerifierV2::from_verifier_manifest(
+        &expected,
+        &manifest,
+        BASE_IR,
+        f.gate,
+        WID,
+        CAP,
+        &WireLimits::default()
+    )
+    .is_err());
+    let zero_rounds = PrivateDigitProjectionV2 {
+        input_width: 1,
+        output_width: 128,
+        ..f.gate
+    };
+    assert!(PrivateWitnessFoldVerifierV2::from_verifier_manifest(
+        &f.expected,
+        &f.manifest,
+        BASE_IR,
+        zero_rounds,
+        WID,
+        CAP,
+        &WireLimits::default()
+    )
+    .is_err());
     let l = WireLimits {
         max_active_rows: 100,
         ..WireLimits::default()

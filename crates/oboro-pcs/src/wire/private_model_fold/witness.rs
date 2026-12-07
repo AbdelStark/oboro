@@ -60,6 +60,14 @@ impl<'a> PrivateWitnessFoldVerifierV2<'a> {
             cap_depth,
             limits,
         )?;
+        // A packed Stele/OOD row follows the same minimum code-domain rate
+        // and nonempty-round contract as the committed Stele mask constructor.
+        crate::SteleUMask::<oboro_core::Ext12M31>::validate_packing(model.layout.log_domain())?;
+        if gate.input_width == 1 {
+            return Err(VerifyError::InvalidPolicy {
+                reason: "packed Stele fold requires an input round",
+            });
+        }
         let times = expected.checked_requests(limits)?[0].padded_t_act as usize;
         let groups = usize::from(gate.groups);
         let input_width = gate.input_width as usize;
