@@ -1,6 +1,6 @@
 #!/bin/bash
 # Issue every tile of one recorded reply as the hosted session does (10 concurrent
-# lanes; 2 tile workers, 4 on the head) for each NAME=SOURCE=RUSTFLAGS build given,
+# lanes; 2 tile workers, 4 on the head; PARALLEL, WORKERS and HEAD_WORKERS override) for each NAME=SOURCE=RUSTFLAGS build given,
 # then print wall time, summed phase times, the claims digest and a verifying pass.
 # Usage: issuer_full_reply.sh NAME=SRC=RUSTFLAGS...
 set -euo pipefail
@@ -19,7 +19,7 @@ python3 -c "import json;print(json.dumps([r['input'] for r in json.load(open('$r
 python3 "$(dirname "$0")/request.py" $w/prompt.json $rec/reply.json $req
 rpin=$(sha512sum $req | cut -d' ' -f1)
 toks=$(python3 -c "import struct;d=open('$req','rb').read();print(' '.join(map(str,struct.unpack_from('<1024I',d,16)[:-1])))")
-ranges="224 225 4"; for i in $(seq 0 7 217); do ranges="$ranges;$i $((i+7)) 2"; done
+ranges="224 225 ${HEAD_WORKERS:-4}"; for i in $(seq 0 7 217); do ranges="$ranges;$i $((i+7)) ${WORKERS:-2}"; done
 for spec in "$@"; do
   IFS== read name src flags <<<"$spec"; src=${src/\$HOME/$HOME}
   rsync -a --delete --exclude target $src/ $w/src-$name/
@@ -41,7 +41,7 @@ for pos in range(1023):
 PY
   for pass in issue verify; do
     start=$(date +%s.%N)
-    tr ";" "\n" <<<"$ranges" | xargs -P 10 -L 1 bash -c 'OBORO_PACKED_CLAIMS=1 OBORO_TILE_WORKERS=$2 '"$iss reply $r/run $sess/reg/registration $rec/captures.bf16le $pin $rpin"' $0 $1 '"$shards"' > '"$r/logs/$pass"'-$0.json'
+    tr ";" "\n" <<<"$ranges" | /usr/bin/time -f "$name $pass cpu user %U sys %S" xargs -P ${PARALLEL:-10} -L 1 bash -c 'OBORO_PACKED_CLAIMS=1 OBORO_TILE_WORKERS=$2 '"$iss reply $r/run $sess/reg/registration $rec/captures.bf16le $pin $rpin"' $0 $1 '"$shards"' > '"$r/logs/$pass"'-$0.json'
     end=$(date +%s.%N)
     python3 - $name $pass $start $end $r/logs <<'PY'
 import json, sys, glob
