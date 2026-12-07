@@ -240,6 +240,34 @@ pub(crate) fn field_error<F: ExtensionField>(numerator: f64) -> f64 {
     round_error_up(numerator / field_lower)
 }
 
+/// Interactive degree-d moment-curve registration bound. The complete raw tuple
+/// is fixed before a uniform nonzero slope; the response is fixed before the
+/// independent column draws. See formal/original-matrix-self-proximity.md.
+pub(crate) fn matrix_tuple_bound<F: ExtensionField>(
+    width: usize,
+    domain: usize,
+    degree: usize,
+    queries: usize,
+) -> Result<(usize, f64), UdrError> {
+    let g = CodeGeometry::new(width, domain)?;
+    if degree == 0 || degree > u32::MAX as usize || queries == 0 {
+        return Err(UdrError::InsufficientPolicy3Security);
+    }
+    let arity = degree
+        .checked_add(2)
+        .ok_or(UdrError::InsufficientPolicy3Security)?;
+    let radius = (g.distance - 1) / arity;
+    let numerator = (degree as u64) * (radius as u64 + 1);
+    // numerator/(|F|-1) <= (numerator+1)/|F|; these small integers are exact
+    // under the Circle N<=2^30 and authorized degree<=2^32-1 limits.
+    let algebraic = field_error::<F>((numerator + 1) as f64);
+    let ratio = (domain - radius - 1) as f64 / domain as f64;
+    let sampling = UpperPower::of(ratio, queries).as_f64();
+    let error = round_error_up(algebraic + sampling);
+    require_policy3_security(error)?;
+    Ok((radius, error))
+}
+
 /// Upper bound on the Ext12 folding and column-query terms for one commitment
 /// without an independent proximity certificate. Assumes post-commitment
 /// uniform folding challenges and independent uniform queries with replacement.
@@ -349,6 +377,19 @@ fn sufficient_queries(ratio: f64, target_bits: u32) -> Result<usize, UdrError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn original_matrix_total_includes_algebraic_and_sampling_terms() {
+        fn cutoff<F: ExtensionField>(width: usize, n: usize, degree: usize, first: usize) {
+            assert!(matrix_tuple_bound::<F>(width, n, degree, first - 1).is_err());
+            assert!(matrix_tuple_bound::<F>(width, n, degree, first).is_ok());
+        }
+        // Independently computed with exact rationals in original_matrix_moment.py.
+        cutoff::<Ext12M31>(2048, 4096, 2, 1871);
+        cutoff::<oboro_core::Ext16M31>(2048, 4096, 2, 1869);
+        cutoff::<oboro_core::Ext16M31>(4096, 16384, 8, 3201);
+        assert!(matrix_tuple_bound::<Ext12M31>(4096, 16384, 8, 8192).is_err());
+    }
 
     #[test]
     fn policy3_gate_includes_exactly_the_360_bit_cutoff() {

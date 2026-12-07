@@ -8,7 +8,7 @@ use oboro_pcs::wire::{
     PrivateTokenFoldVerifierV2,
 };
 
-fn journal_key(role: &[u8], root: &[u8; 64]) -> [u8; 64] {
+pub(super) fn journal_key(role: &[u8], root: &[u8; 64]) -> [u8; 64] {
     let mut h = Sha512::new();
     h.update(b"OBRO-ORIGINAL-MATRIX-REGISTRATION-WAL-V1");
     h.update(role);

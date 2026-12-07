@@ -5,9 +5,10 @@ mod draw_journal;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use draw_journal::{
     PrivateApprovedProjection, PrivateApprovedSingletonModel, PrivateMatrixReference,
-    PrivateSingletonModelGeneration, PrivateSingletonModelRegistration,
-    PrivateTokenAwaitingModelOpening, PrivateTokenDrawJournal, PrivateTokenDrawReservation,
-    PrivateTokenOpeningGeneration, PrivateTokenPscBurn, PrivateTokenPscGeneration,
+    PrivateSelfRegisteredSingletonModel, PrivateSingletonModelGeneration,
+    PrivateSingletonModelRegistration, PrivateTokenAwaitingModelOpening, PrivateTokenDrawJournal,
+    PrivateTokenDrawReservation, PrivateTokenOpeningGeneration, PrivateTokenPscBurn,
+    PrivateTokenPscGeneration,
 };
 mod token_source;
 pub use token_source::{PrivateOutputChecks, PrivateTokenOpening, PrivateTokenPlan};

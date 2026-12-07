@@ -316,9 +316,9 @@ impl OboroErrorCode for TranscriptError {
             | Self::IncompletePushforwardRoots { .. }
             | Self::UnexpectedPushforwardRoot => ErrorCode::TRAN_005,
             Self::PrematureBatchRlcSqueeze { .. } | Self::EmptyClaimBatch => ErrorCode::TRAN_006,
-            Self::ChallengeFieldMismatch { .. } | Self::DomainNotPowerOfTwo { .. } => {
-                ErrorCode::TRAN_007
-            }
+            Self::ChallengeFieldMismatch { .. }
+            | Self::DomainNotPowerOfTwo { .. }
+            | Self::EmptyRegistrationWindow => ErrorCode::TRAN_007,
             Self::SamplingExhausted => ErrorCode::TRAN_008,
             Self::InvalidPcsError { .. } | Self::InvalidLiftFactor { .. } => ErrorCode::TRAN_009,
             Self::UnknownArithmeticProfile { .. } => ErrorCode::WIRE_004,

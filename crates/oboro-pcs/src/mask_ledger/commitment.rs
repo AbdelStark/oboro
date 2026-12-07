@@ -56,6 +56,10 @@ impl CommittedWitnessRows {
         self.tree.root()
     }
 
+    pub(crate) fn committed_columns(&self) -> &[Vec<M31>] {
+        self.columns.expose_secret()
+    }
+
     pub fn domain_size(&self) -> usize {
         self.columns.expose_secret().len()
     }
