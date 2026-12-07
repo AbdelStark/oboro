@@ -251,6 +251,7 @@ print(json.dumps(dict(kind="verified_public_llama31_reply", verified=True, regis
                 packed, commands = run("indexed")
                 self.assertEqual(packed["verdict"], "accept")
                 self.assertEqual(commands[0]["argv"][1], "reply-parts")
+                self.assertEqual(commands[0]["argv"][-1], "../proof")
                 self.assertEqual(packed["raw_last_line"], out["raw_last_line"])
                 with patch.dict(os.environ, REJECT_REPLY="1"):
                     rejected, commands = run("indexed-rejected")

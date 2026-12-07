@@ -213,7 +213,7 @@ def verify_whole(io, work, proof, registry, request, prompt, reply, pin, request
             part = f"group-{g:02}"
             unpack_cohort(proof / f"{part}.tar", work / f"{part}.idx", min(inputs - 32 * g, 32), index=True)
         unpack_cohort(proof / "openings.tar", work / "openings.idx", 0, openings=True, index=True)
-        argv = [binary, "reply-parts", ".", pin, request_pin, str(proof.resolve())]
+        argv = [binary, "reply-parts", ".", pin, request_pin, os.path.relpath(proof, work)]
     else:
         for g in range(groups):
             public = work / f"{g:02}" / "public"
