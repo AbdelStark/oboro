@@ -10,7 +10,9 @@ the pinned reader against the extracted roots. The original issuer metadata arch
 required by the packer to bind primary traces to their slot. Neither those archives nor
 checkpoint data, proof payloads or management logs enter the bundle. This packages
 collected evidence. Use the reader to adjudicate it, and its --proof-archive option to
-rehash physical proof bytes separately. Python 3.11+ on Linux or macOS.
+rehash physical proof bytes separately. A release carrying kernel-nbd-transport includes the
+completed three-slot NBD observations, bounded progress and existing hot-mount receipts for
+verify_hosted_nbd.py. Python 3.11+ on Linux or macOS.
 """
 
 import argparse
@@ -28,6 +30,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from hosted_native_record import published_bytes, read_member as read_native_command
+import hosted_nbd_members as nbd
 
 
 MAX_RECORD = 4 << 20
@@ -292,7 +295,9 @@ def write_bundle(root, target, version, sessions):
     prefix = Path('independent-hosted-cpu') / version
     seed_path = prefix / 'controls/controls-seed.json'
     seed = regular_bytes(root, seed_path, MAX_RECORD)
-    paths = sorted([*receipt_paths(version, sessions, json.loads(seed)['control_seed']),
+    transport = set(nbd.paths(root, version))
+    transport_scopes = nbd.prepare(root, version, sessions, regular_bytes) if transport else {}
+    paths = sorted([*transport, *receipt_paths(version, sessions, json.loads(seed)['control_seed']),
                     *captured_control_paths(root, version)])
     pinned, sources = check_originals(root, version, sessions)
     pinned[seed_path] = sha(seed)
@@ -305,6 +310,8 @@ def write_bundle(root, target, version, sessions):
                 for rel in paths:
                     limit = MAX_TRACE + (1 << 20) if rel.suffix == '.gz' else MAX_RECORD
                     data = regular_bytes(root, rel, limit)
+                    if rel in transport:
+                        nbd.member(rel, data, version, transport_scopes)
                     normalized = check_public(rel, data, sessions[1])
                     if normalized is not None:
                         data = normalized
