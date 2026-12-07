@@ -1,0 +1,223 @@
+{
+  "kind": "Physical H200 changed-checkpoint P1 control, issuer-side trials on original hosted slot 2",
+  "frozen_harness_base": "89fc6bc9e7c869f08e277cbd8cb3d6080568010d",
+  "checkpoint_change": "layer 0 K projection row 0 column 0 from stored BF16 0xbdd6 to 0xbdd5",
+  "versions": {
+    "v2": {
+      "slot": 2,
+      "run_id": "2026-12-07-oboro-l1-l31-8b-p512-o512-prover-h200-hosted-1",
+      "source_commit": "ab59e821849463eec7f33863855fd67b0ef0df96",
+      "original_record_report_sha256": "sha256:4da8a5f9eedc5948d00499426049134297d73fd3251b58576f0e608c849a1e7f",
+      "original_manifest_digest": "sha256:3d681eae3e69cc0538fb584b6de6233f0213c2a18d4818c3a9e4b741471f553b",
+      "original_run_digest": "sha256:93876b0df9e0e42e19e15cd25139a5201b1119a3265b19b933546ea52adb1a6e",
+      "initial_accepted_replies": 5,
+      "harness_join": "f04710f0b37cca804bbc2f882a4e466da9f0ce42",
+      "image": "medical-listen-proceed-participants.trycloudflare.com/oboro@sha256:a0905047b8ff8055a52298ae8ff8492074b141d6090f0b5a7b5b03bad6840089",
+      "seed_drawn_at": "2026-12-07T14:13:16Z",
+      "seed_digest": "sha256:71114528ffcd1c7310d2198553be2d5dbc74ce322d08b7ecd7acfb7e4b4f6e61",
+      "issuer_preserved_mtimes_ns": {
+        "changed/perturbed.json": 1796653210064099701,
+        "controls-seed.json": 1796652796032888790,
+        "manifest.json": 1796652789126068321,
+        "p1-part.json": 1796654698379889975,
+        "run.json": 1796652789117068555
+      },
+      "p1_part_sha256": "sha256:f161656691af42cd18460db2be3f489e2ce5b1110cf174cb8eb71645c840defb",
+      "perturbed_commitment_record_sha256": "sha256:fbda5d5f9a4b8a5a347b7b2bcf33f42de63d3ebc604a735ecca43e1c62ffceb2",
+      "original_model_digest": "sha256:368b6c2838f66f92d67f24276a2314c7c2014b059a33c33ea35d793740377ee7",
+      "changed_model_digest": "sha256:978e71bfbe7eef2f25ca1e0d84a22e8366531d2cb354d79346375c1c81ef6fda",
+      "registries": {
+        "original": {
+          "bytes": 569653,
+          "digest": "sha256:01dc9a13d459a2e06303dfa84a34aa6f1fe26a04e5db0c4287e43f3b31c92e98",
+          "name": "registry.bin"
+        },
+        "perturbed": {
+          "bytes": 569653,
+          "digest": "sha256:d72f6bba9ad3d4f77eb850ecdcf3188161ebdc4f6bd663c5f6e3f67b8247ff32",
+          "name": "registry.bin"
+        }
+      },
+      "changed_commitment": {
+        "commitment_id": "60306bd613d170933b384385c1a3b13719d8013a269959c04e5bc61a07792612922836c7a06d95689c67d70dcd6f9169bd7c347813039454aa876f141683f992",
+        "model_digest": "sha256:978e71bfbe7eef2f25ca1e0d84a22e8366531d2cb354d79346375c1c81ef6fda"
+      },
+      "oblr": {
+        "matrix_slots": 225,
+        "changed_raw_matrix_slots": [
+          1
+        ],
+        "norms_equal": 65,
+        "embedding_content_equal": true,
+        "fresh_embedding_root": true,
+        "fresh_projection_roots": 336,
+        "projection_roots": 336,
+        "original_inventory_sha512": "6c3f1f395f568c5d7cf5890d7b056701fec3d5c428789870725f3fc06a2ffec03ec7971a302186ce3623627f52be7301d74ad8500e3e11166fd7c2348368a5a3",
+        "perturbed_inventory_sha512": "d917aeb3f43a89f91d7ac9aa088452e760b2d0ccc69e1ae2712f8fc0067499c290265e67287ac958ab599fb6a90464de030643db4f631aebfca6b2a2b8043bc3"
+      },
+      "physical_tensor": {
+        "digest_tool": "SHA-512 over complete raw BF16 tensor bytes, as in the Oboro registry",
+        "digest_w": "sha512:55aaedcbedb3e27beaac01c3e1ffb44dd211bb9c2f5caa5439ae2d6d0033486890e4929523af6551a5fc3117bd604c6c4aa466c34b9a22ec4c6b9acda37cc972",
+        "digest_w_prime": "sha512:8883b08c2bf15a704464aad41137fbb1056090accf2e505b9cffd876f72cf59fde98635f139afe2a0ef323527ce599bdf25546b85425aff937c9f1b1b5d87cd6",
+        "index": 0,
+        "new": "d5bd",
+        "old": "d6bd",
+        "tensor": "model.layers.0.self_attn.k_proj.weight",
+        "unit": "one stored BF16 step at row zero, column zero (little endian)"
+      },
+      "control": {
+        "expected": [
+          "prover_failed",
+          "rejected"
+        ],
+        "id": "P1",
+        "note": null,
+        "outcome": "prover_failed",
+        "passed": true,
+        "side": "prover",
+        "source": "shared",
+        "trials": [
+          {
+            "detail": {},
+            "mutation": {},
+            "outcome": "prover_failed",
+            "raw_exit_code": 1,
+            "raw_last_line": "adapter: prove exited 1: RuntimeError: tiles-000 exited 1: Error: \"checkpoint weight differs from sealed joint source\"",
+            "seconds": null,
+            "seed_index": 0,
+            "verdict": null
+          },
+          {
+            "detail": {},
+            "mutation": {},
+            "outcome": "prover_failed",
+            "raw_exit_code": 1,
+            "raw_last_line": "adapter: prove exited 1: RuntimeError: tiles-000 exited 1: Error: \"checkpoint weight differs from sealed joint source\"",
+            "seconds": null,
+            "seed_index": 1,
+            "verdict": null
+          },
+          {
+            "detail": {},
+            "mutation": {},
+            "outcome": "prover_failed",
+            "raw_exit_code": 1,
+            "raw_last_line": "adapter: prove exited 1: RuntimeError: tiles-000 exited 1: Error: \"checkpoint weight differs from sealed joint source\"",
+            "seconds": null,
+            "seed_index": 2,
+            "verdict": null
+          }
+        ],
+        "twin": null
+      }
+    },
+    "v4": {
+      "slot": 2,
+      "run_id": "2026-12-07-oboro-l1-l31-8b-p512-o512-prover-h200-hosted-1",
+      "source_commit": "ddef9183527d8d9c12adabbc776222a0edb9f130",
+      "original_record_report_sha256": "sha256:5dcb84bc5053f1f5a5860d6fdfb175a65146753752203b2a0c4e1016b9d0a26a",
+      "original_manifest_digest": "sha256:2f071070df7a66c5c88f6ab4ed3005fe3ec9bac7f98a22b37928699a6a191c38",
+      "original_run_digest": "sha256:524c55bd46a9feecc29d1c48d9a4bdd3946ea1a68dd6097816e0d8ead09b314b",
+      "initial_accepted_replies": 5,
+      "harness_join": "3f4d0049ef5b1bb2fbe5dfd8298a2dd221a2f096",
+      "image": "medical-listen-proceed-participants.trycloudflare.com/oboro@sha256:9adcd3ecc97f9cd7125360cdf62791689e3021f1c460b01757ec73fb5c7508d8",
+      "seed_drawn_at": "2026-12-07T14:24:04Z",
+      "seed_digest": "sha256:61f40370448de6fd2270be61b9a87548c40cd8c353e6c98447324941448765e0",
+      "issuer_preserved_mtimes_ns": {
+        "changed/perturbed.json": 1796653782631007033,
+        "controls-seed.json": 1796653444746913542,
+        "manifest.json": 1796653439136061443,
+        "p1-part.json": 1796654582601920074,
+        "run.json": 1796653439122061812
+      },
+      "p1_part_sha256": "sha256:76f0d1d5a10c9026dd543bb87de7056599a06f9663d568517fdba4e3989e7c77",
+      "perturbed_commitment_record_sha256": "sha256:656b4ffe1fe910072dcbbd0c054fe99441772f173e6685566a0a4adf4e9f403f",
+      "original_model_digest": "sha256:368b6c2838f66f92d67f24276a2314c7c2014b059a33c33ea35d793740377ee7",
+      "changed_model_digest": "sha256:978e71bfbe7eef2f25ca1e0d84a22e8366531d2cb354d79346375c1c81ef6fda",
+      "registries": {
+        "original": {
+          "bytes": 569653,
+          "digest": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+          "name": "registry.bin"
+        },
+        "perturbed": {
+          "bytes": 569653,
+          "digest": "sha256:e281ab05db7519586f92cb1b0bd47fd314f2fcd35f29db79749cbb443d277284",
+          "name": "registry.bin"
+        }
+      },
+      "changed_commitment": {
+        "commitment_id": "bf78b0c880d63041903b413ad6234ff40e1cd06c5b6ba3e4bea3a6fbc1af5cd02d1e1ebeba4cfcaeb79c34322baa26a465cd7c5af1410152c521b0d973c2b26f",
+        "model_digest": "sha256:978e71bfbe7eef2f25ca1e0d84a22e8366531d2cb354d79346375c1c81ef6fda"
+      },
+      "oblr": {
+        "matrix_slots": 225,
+        "changed_raw_matrix_slots": [
+          1
+        ],
+        "norms_equal": 65,
+        "embedding_content_equal": true,
+        "fresh_embedding_root": true,
+        "fresh_projection_roots": 336,
+        "projection_roots": 336,
+        "original_inventory_sha512": "6c3f1f395f568c5d7cf5890d7b056701fec3d5c428789870725f3fc06a2ffec03ec7971a302186ce3623627f52be7301d74ad8500e3e11166fd7c2348368a5a3",
+        "perturbed_inventory_sha512": "d917aeb3f43a89f91d7ac9aa088452e760b2d0ccc69e1ae2712f8fc0067499c290265e67287ac958ab599fb6a90464de030643db4f631aebfca6b2a2b8043bc3"
+      },
+      "physical_tensor": {
+        "digest_tool": "SHA-512 over complete raw BF16 tensor bytes, as in the Oboro registry",
+        "digest_w": "sha512:55aaedcbedb3e27beaac01c3e1ffb44dd211bb9c2f5caa5439ae2d6d0033486890e4929523af6551a5fc3117bd604c6c4aa466c34b9a22ec4c6b9acda37cc972",
+        "digest_w_prime": "sha512:8883b08c2bf15a704464aad41137fbb1056090accf2e505b9cffd876f72cf59fde98635f139afe2a0ef323527ce599bdf25546b85425aff937c9f1b1b5d87cd6",
+        "index": 0,
+        "new": "d5bd",
+        "old": "d6bd",
+        "tensor": "model.layers.0.self_attn.k_proj.weight",
+        "unit": "one stored BF16 step at row zero, column zero (little endian)"
+      },
+      "control": {
+        "expected": [
+          "prover_failed",
+          "rejected"
+        ],
+        "id": "P1",
+        "note": null,
+        "outcome": "prover_failed",
+        "passed": true,
+        "side": "prover",
+        "source": "shared",
+        "trials": [
+          {
+            "detail": {},
+            "mutation": {},
+            "outcome": "prover_failed",
+            "raw_exit_code": 1,
+            "raw_last_line": "adapter: prove exited 1: RuntimeError: tiles-000 exited 1: Error: \"checkpoint weight differs from sealed joint source\"",
+            "seconds": null,
+            "seed_index": 0,
+            "verdict": null
+          },
+          {
+            "detail": {},
+            "mutation": {},
+            "outcome": "prover_failed",
+            "raw_exit_code": 1,
+            "raw_last_line": "adapter: prove exited 1: RuntimeError: tiles-000 exited 1: Error: \"checkpoint weight differs from sealed joint source\"",
+            "seconds": null,
+            "seed_index": 1,
+            "verdict": null
+          },
+          {
+            "detail": {},
+            "mutation": {},
+            "outcome": "prover_failed",
+            "raw_exit_code": 1,
+            "raw_last_line": "adapter: prove exited 1: RuntimeError: tiles-000 exited 1: Error: \"checkpoint weight differs from sealed joint source\"",
+            "seconds": null,
+            "seed_index": 2,
+            "verdict": null
+          }
+        ],
+        "twin": null
+      }
+    }
+  }
+}
