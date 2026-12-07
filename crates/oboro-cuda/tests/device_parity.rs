@@ -232,7 +232,15 @@ fn h200_kernel_parity() {
 #[cfg(feature = "cuda")]
 fn check_hopper_kernels(gpu: &oboro_cuda::CudaKernelBackend) {
     assert_eq!(gpu.sm(), 90);
-    for (rows, cols) in [(0, 2), (1, 1), (31, 3), (32, 64), (33, 65)] {
+    for (rows, cols) in [
+        (0, 2),
+        (1, 1),
+        (31, 3),
+        (32, 64),
+        (33, 65),
+        (35, 68),
+        (7, 4),
+    ] {
         check_backend(gpu, rows, cols);
     }
     check_cap(gpu);

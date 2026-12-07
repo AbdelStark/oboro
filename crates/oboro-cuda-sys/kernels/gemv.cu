@@ -18,6 +18,20 @@ __device__ __forceinline__ unsigned tile_offset(unsigned row, unsigned k) {
     return (row / 8) * 256 + (k / 16) * 128 + (row % 8) * 16 + k % 16;
 }
 
+// Transpose four adjacent bytes from each of four K rows to one aligned
+// shared-memory word per column. Each selector below chooses byte j of both inputs.
+__device__ __forceinline__ void store_transposed(uint8_t *tile, unsigned column, unsigned krow,
+                                                 uint32_t v0, uint32_t v1,
+                                                 uint32_t v2, uint32_t v3) {
+    #pragma unroll
+    for (unsigned j = 0; j < 4; ++j) {
+        const auto pair01 = __byte_perm(v0, v1, 0x40 + 0x11 * j);
+        const auto pair23 = __byte_perm(v2, v3, 0x40 + 0x11 * j);
+        *reinterpret_cast<uint32_t *>(tile + tile_offset(column + j, krow)) =
+            __byte_perm(pair01, pair23, 0x5410);
+    }
+}
+
 __device__ __forceinline__ uint64_t descriptor(const void* tile) {
     const uint64_t address = __cvta_generic_to_shared(tile);
     // Bits [13:0], [29:16], [45:32] count 16-byte units. No swizzle.
@@ -90,23 +104,36 @@ void oboro_gemv_sm90(const uint32_t* challenge, const int8_t* weights, uint32_t*
     int32_t accum[32] = {};
 
     for (unsigned base = 0; base < k; base += 32) {
-        // Adjacent lanes read adjacent signed weights from the row-major matrix.
-        for (unsigned i = tid; i < 32 * 64; i += 128) {
-            const unsigned row = i / 64;
-            const unsigned col = col_base + i % 64;
-            a[tile_offset(i % 64, row)] = base + row < k && col < cols
-                ? weights[size_t{base + row} * cols + col] : 0;
-        }
-        for (unsigned i = tid; i < 32 * 16; i += 128) {
-            const unsigned row = i / 16;
-            const unsigned coord = i % 16;
-            const uint32_t word = base + row < k && coord < degree
-                ? challenge[size_t{base + row} * degree + coord] : 0;
+        const unsigned coord = tid % 16;
+        const unsigned column = 4 * coord;
+        const unsigned krow = (tid / 16) * 4;
+        if (cols % 4 == 0) {
+            uint32_t words[4];
             #pragma unroll
-            for (unsigned byte = 0; byte < 4; ++byte) {
-                b[tile_offset(4 * coord + byte, row)] = static_cast<uint8_t>(word >> (8 * byte));
+            for (unsigned i = 0; i < 4; ++i) {
+                const unsigned row = base + krow + i;
+                words[i] = row < k && col_base + column < cols
+                    ? *reinterpret_cast<const uint32_t *>(weights + size_t{row} * cols + col_base + column)
+                    : 0;
+            }
+            store_transposed(reinterpret_cast<uint8_t *>(a), column, krow,
+                             words[0], words[1], words[2], words[3]);
+        } else {
+            // Adjacent lanes read adjacent signed weights from the row-major matrix.
+            for (unsigned i = tid; i < 32 * 64; i += 128) {
+                const unsigned row = i / 64;
+                const unsigned col = col_base + i % 64;
+                a[tile_offset(i % 64, row)] = base + row < k && col < cols
+                    ? weights[size_t{base + row} * cols + col] : 0;
             }
         }
+        uint32_t limbs[4];
+        #pragma unroll
+        for (unsigned i = 0; i < 4; ++i) {
+            const unsigned row = base + krow + i;
+            limbs[i] = row < k && coord < degree ? challenge[size_t{row} * degree + coord] : 0;
+        }
+        store_transposed(b, column, krow, limbs[0], limbs[1], limbs[2], limbs[3]);
         // Publish this thread's ordinary shared writes to the async proxy,
         // then rendezvous before any lane issues WGMMA against the complete tile.
         asm volatile("fence.proxy.async.shared::cta;" ::: "memory");
