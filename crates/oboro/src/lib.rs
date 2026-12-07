@@ -53,6 +53,7 @@ use oboro_sha512_simd::RuntimeSha512 as PublicWordCompressor;
 #[cfg(feature = "proving")]
 pub mod hardware_promotion;
 pub mod private_cut_weights;
+pub mod private_fraction_masks;
 pub mod public_bf16_maverick;
 pub mod public_bf16_maverick_model;
 pub mod public_bf16_model;

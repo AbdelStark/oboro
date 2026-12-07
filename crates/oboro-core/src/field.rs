@@ -78,6 +78,18 @@ pub trait ExtensionField:
     fn halve(self) -> Self;
     fn inv(self) -> Option<Self>;
     fn pow(self, exp: u64) -> Self;
+    /// Decode exactly one canonical field element from its physical M31 tower limbs.
+    fn from_canonical_limbs(words: &[M31]) -> Option<Self> {
+        if words.len() != Self::DEGREE {
+            return None;
+        }
+        let mut bytes = [0u8; 64];
+        for (word, limb) in words.iter().zip(bytes.chunks_exact_mut(4)) {
+            limb.copy_from_slice(&word.value().to_le_bytes());
+        }
+        Self::read_le_bytes(&bytes[..Self::WIRE_BYTES])
+    }
+
     /// Append the canonical little-endian tower coefficients.
     fn write_le_bytes(self, out: &mut Vec<u8>);
     /// Decode exactly one scalar, rejecting noncanonical limbs and incorrect lengths.
