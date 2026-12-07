@@ -138,12 +138,22 @@ def campaign(base, iproofs):
         for case in cases:
             twin = validate(first / ("twin-" + case) / "summary.json", schemas, refs)
             negative = validate(first / case / "summary.json", schemas, refs)
+            twin_folder = first / ("twin-" + case)
+            twin_stdout = digest(twin_folder / "native.stdout")
+            require(
+                twin_stdout == honest[0]["native_stdout_sha256"],
+                "fresh twin native result differs",
+            )
             check_control(first, case, seed, slot, variant["registry_sha512"])
             controls.append(
                 {
                     "case": case,
                     "twin": twin["outcome"],
                     "verdict": negative["outcome"],
+                    "twin_native_stdout_sha256": twin_stdout,
+                    "twin_native_seconds": read(twin_folder / "summary.json")["native_seconds"],
+                    "negative_native_seconds": read(first / case / "summary.json")["native_seconds"],
+                    "adapter_result_sha256": negative["out_sha256"],
                     "raw_last_line": read(first / case / "out.json")["raw_last_line"],
                 }
             )
@@ -166,6 +176,8 @@ def campaign(base, iproofs):
         slots.append(
             {
                 "slot": slot,
+                "issuer_source_commit": (context / "records/issuer.commit").read_text().strip(),
+                "control_seed": seed,
                 "enrollment_sha512": original,
                 "changed_registry_sha512": variant["registry_sha512"],
                 "honest": honest,
@@ -187,7 +199,15 @@ def campaign(base, iproofs):
     )
     paired = scorescript["paired_observations"](scores, read(reference_dir / "fidelity.json"))
     return {
-        "scope": "Independent public H200 rehearsal with one-core CPU replay, public numerical reference and controls",
+        "schema_version": 1,
+        "kind": "llama31_8b_fifteen_public_h200_reply_receivers",
+        "evidence_class": "MeasuredHardware",
+        "scope": "Three direct H200 public sessions, each with five replies and one-core CPU verification. Independent per-slot C1, C2, C3 and producer P1 trials use the first request of the slot.",
+        "control_schedule": "The rehearsal drew a shared seed during setup before timed requests finalized. The frozen upstream workflow specifies a post-run seed draw.",
+        "traced_process_scope": "Validators check zero network calls by the native receiver and permit only the launcher's failed local Unix name-cache lookups. Each accepted native result checks all 1,023 winners and public full-vocabulary digests.",
+        "total_primary_proof_bytes": sum(
+            row["proof_bytes"] for session in slots for row in session["honest"]
+        ),
         "slots": slots,
         "honest_replies": 15,
         "positions_matched": 15 * 1023,
