@@ -48,7 +48,16 @@
       "final_kv_sha512": "3cca8346b50a332130c20f7ec4ea44b30cbb2ca8aaae7da9fd7819b41f1a019599f7c9dd903ee20689073c7a043d66a5ad4dcc39fa484d2c3c506b026fcd8801",
       "prompt_json_sha256": "6fa48c3270db4a299f5f38d1cacdfca037e8a9bc485813220be7bb56bde735f3",
       "reply_le32_sha512": "163e91dca843055d7eb59f9ab30e62c448aa8ea246e0bcd6ab64fe0521085fc823b012218f887a8b3a3393ed0dcfcbfbcb82e8f72704209b4afdfc7cfae9ee0e",
-      "activation_grid_sha512": "92a6f64feef2ef29c7f44ef1d7987717cb5451b4bc9ca131551c41ed74e13cf85ac051380fc6cadcbdc3d07b83715928adf55a5508c36b826c235e0f812e0ca2"
+      "activation_grid_sha512": "92a6f64feef2ef29c7f44ef1d7987717cb5451b4bc9ca131551c41ed74e13cf85ac051380fc6cadcbdc3d07b83715928adf55a5508c36b826c235e0f812e0ca2",
+      "shared_compact_device_attention": {
+        "generation_batch": 1,
+        "gpu_attention_host_fallbacks": 16,
+        "setup_seconds": 22.806277305004187,
+        "prefill_seconds": 26.266363533999538,
+        "decode_and_finalize_seconds": 40.08515384799102,
+        "total_seconds": 89.15779491799185,
+        "peak_tensor_bytes": 19425839616
+      }
     },
     {
       "index": 1,
@@ -72,7 +81,16 @@
       "final_kv_sha512": "c4ae95fd2374e0e6ac710cb2293c8c062213032b9145f781eb90fa5fe6e81572f7edd14a787b0e5e32a31341d0fcf2ba2ba73d3f05f1bf9b5c781dd2736604a9",
       "prompt_json_sha256": "84701e29c4d0fcec9174c11bf2831866e87b4fcb231ab68dab8aeb119653faff",
       "reply_le32_sha512": "4a36d8817f221398a1727cfe3ef8fe444efbb0a38c30a3db3f09c6a44acc54f90f598ede7a2c445d74b1a8a9124fb7da7a820d096e9841683cfc6686ba12b798",
-      "activation_grid_sha512": "4243c0b1172c9b5072a126779a6b433228befb9bb9d21c2e53073960db2346d931bed7e4f704be47f3157c888d716cd89425ad6af51a90ce04d1437ed19f3583"
+      "activation_grid_sha512": "4243c0b1172c9b5072a126779a6b433228befb9bb9d21c2e53073960db2346d931bed7e4f704be47f3157c888d716cd89425ad6af51a90ce04d1437ed19f3583",
+      "shared_compact_device_attention": {
+        "generation_batch": 1,
+        "gpu_attention_host_fallbacks": 10,
+        "setup_seconds": 1.1730306079989532,
+        "prefill_seconds": 32.44883164599014,
+        "decode_and_finalize_seconds": 40.29643790400587,
+        "total_seconds": 73.91830031199788,
+        "peak_tensor_bytes": 19425839616
+      }
     },
     {
       "index": 2,
@@ -96,7 +114,16 @@
       "final_kv_sha512": "c36a7442b0d78d4decc2a1c9eb7e126dc4d8a9e38c3cc796f388a002e114321901435f15f7c7f6cfa6b46fe02f0ee2719439b73f558e47d1720a32ec231da237",
       "prompt_json_sha256": "1089d6c63f40816376c3f65fc394090cc0b53ce412d5fefa2bfb5a9126fc1180",
       "reply_le32_sha512": "104a2358bae733ac965578d605d0fed9c9ccfd9e64cddce98edc2e9e65e23ae2f389055ddb6b54ddedc395f23baceb691c9ac0bb1f70cb9bcb4ae2bae5fdd5d0",
-      "activation_grid_sha512": "63277761dc87a083f939270795d1ae929ce23276653e4a040f5290646e30c81eb32d289b4145ae613e7d1d44f470b864fd03667f3ebc75019a418dcc8083e46f"
+      "activation_grid_sha512": "63277761dc87a083f939270795d1ae929ce23276653e4a040f5290646e30c81eb32d289b4145ae613e7d1d44f470b864fd03667f3ebc75019a418dcc8083e46f",
+      "shared_compact_device_attention": {
+        "generation_batch": 1,
+        "gpu_attention_host_fallbacks": 14,
+        "setup_seconds": 1.182397160999244,
+        "prefill_seconds": 32.843471749001765,
+        "decode_and_finalize_seconds": 40.30640805599978,
+        "total_seconds": 74.33227717000409,
+        "peak_tensor_bytes": 19425839616
+      }
     },
     {
       "index": 3,
@@ -120,7 +147,16 @@
       "final_kv_sha512": "fb318c39bf5fc09ec51f0a0b796374a6a50ae5756fea09f29bcc6def73f4c83dac772d97012c483615f7e6ecf331e811f932695cbb4bd25893976330a23bc9ed",
       "prompt_json_sha256": "517f8279d606b394365aae70ba37352f9f6b6a8c4e9d226f9734d4f5288a1872",
       "reply_le32_sha512": "0ee0350bf3e0f072bd38235039c34f0d1346b3c70f0c000ce00c1275f790fefb4d7a634b0baed3fe3b8df8696d3bafe037a02a6fd38ef79d37d6686076cb0ce3",
-      "activation_grid_sha512": "0cc6a6dedaa79cd73268e8f60e9ca81951801ea48b5139f0b12cc620dbd22c1044048c86ab9db6488ec7fc77a761f6ae6d5d61e66418f54b19e8bb36b8b8fb94"
+      "activation_grid_sha512": "0cc6a6dedaa79cd73268e8f60e9ca81951801ea48b5139f0b12cc620dbd22c1044048c86ab9db6488ec7fc77a761f6ae6d5d61e66418f54b19e8bb36b8b8fb94",
+      "shared_compact_device_attention": {
+        "generation_batch": 1,
+        "gpu_attention_host_fallbacks": 9,
+        "setup_seconds": 1.2032497540058102,
+        "prefill_seconds": 26.29005628399318,
+        "decode_and_finalize_seconds": 40.493574341002386,
+        "total_seconds": 67.9868806660088,
+        "peak_tensor_bytes": 19425839616
+      }
     },
     {
       "index": 4,
@@ -144,7 +180,34 @@
       "final_kv_sha512": "0950fc8f4e4fbb319462bd718dbac8a026c7694d74dde35434c15647fb1968797961bddf67bbf5d8126f470e893067fc74a0718f0f4c6c4ca81e56e907d7a7e9",
       "prompt_json_sha256": "9bfc17ea022dd653d910da4083530e958f67b54a069f8d6372666952050815a9",
       "reply_le32_sha512": "158cb4f76b18f3340fc50c9b42b2f822a7d7debd1086752fd2676a732293896dae1af554a3a8fc2babeab5b384fcf9ad84da62d59840b40eae42b991dd4681a8",
-      "activation_grid_sha512": "6e89b2a47ce61321724a42f85ce01905f64d85ce40005c5d02f0786b0220d43b6970a7084e6175cc6278d1d78a5a3603476cb1f8465f199abbe152c5a97548c2"
+      "activation_grid_sha512": "6e89b2a47ce61321724a42f85ce01905f64d85ce40005c5d02f0786b0220d43b6970a7084e6175cc6278d1d78a5a3603476cb1f8465f199abbe152c5a97548c2",
+      "shared_compact_device_attention": {
+        "generation_batch": 1,
+        "gpu_attention_host_fallbacks": 16,
+        "setup_seconds": 1.1945229190023383,
+        "prefill_seconds": 26.26628575399809,
+        "decode_and_finalize_seconds": 40.07139377199928,
+        "total_seconds": 67.53220268999576,
+        "peak_tensor_bytes": 19425839616
+      }
     }
-  ]
+  ],
+  "shared_compact_device_attention": {
+    "start_unix_ns": 1796653223389699152,
+    "wall_seconds": 374.6732661950082,
+    "reduction_vs_shared_percent": 40.36556707724494,
+    "revision": "9c9f6bd",
+    "affinity": [
+      170,
+      171
+    ],
+    "method": "A later run on the same H200 generated the same five requests in order with shared compact weights, certified GPU attention and a fresh KV cache per request. Wall time includes Python startup and all five captures. The preceding shared run used host attention and wider cached weights. One run per configuration, with uncontrolled host load and filesystem cache. Physical rehashing took place after the timed command.",
+    "source_sha256": {
+      "batch_generator": "a99a5f5c384c469b3e40e5d41df8682696d6e6f639bde941572c69bb20907435",
+      "cuda_source": "7436e31760db72690db3fcd5a19ce54ff1b84a3dd970cdf335b67aa47f664e12",
+      "device_test": "868c5f93988c931b6c6a40aed930847670dd61f857402c50f9cd71a6d47a10ab",
+      "cuda_library": "9d815962def133acc262eeee8c4d447d4a15671405abe9a68a4ad09d13851da7"
+    },
+    "parity_log_sha256": "5854f374fc32dd7c3b35828726276695b23095e1cfd5002c10b8f77e59d5d8a8"
+  }
 }
