@@ -1,0 +1,202 @@
+{
+  "evidence_class": "MeasuredHardware",
+  "date_utc": "2026-12-07",
+  "scope": "Public Llama 3.1 8B, frozen request 00, 512 prompt and 512 reply tokens. One full same-CPU-affinity observation per binary on a shared host.",
+  "issued_proof": {
+    "source_commit": "dda753b277aed38af07327ce7694f5b9de7aac36",
+    "issuer_sha256": "12bee493c941d626ef7f3da31b2189a2e6f71b1edb8ef7e050f17cc654d6af8a",
+    "obpc_version": 2,
+    "parts": 33,
+    "bytes": 31691304960,
+    "registry_sha512": "1606e089b118f9d53a9416c54af9cfa156f93ef74b64f43f416caed24c52ad8c25d653ad7dad054bca80de244bee5b964c1a5660a479430e00b13d25df13a397",
+    "request_sha512": "9c0b651f9d8a46908b33da335c83bd899b8c42a2ed02703acd6da7765c6a853dc8b4e4a57271bd01e8e2d94fb46365c96cafa18f5fd9afaaf793325ae18c2b17",
+    "packed_part_hashes": "llama31-8b-zstd-transport.json#hashes_and_sizes",
+    "source_transport_manifest_sha256": "cc8c253a80d884c93a498c270cfc7f87fabf420b968d4cf0700b1d4f9e753983"
+  },
+  "receiver_host": {
+    "receiver_cpu": "Intel Xeon Platinum 8558P",
+    "kernel": "6.8.0-155-generic"
+  },
+  "same_build_environment": {
+    "rust": "1.89.0 (29483883e 2025-08-04)",
+    "llvm": "20.1.7",
+    "target": "x86_64-unknown-linux-gnu",
+    "features": [
+      "verifier-only",
+      "simd-sha512",
+      "parallel-reply"
+    ],
+    "release": true,
+    "affinity": [
+      64,
+      65,
+      66,
+      67,
+      68,
+      69,
+      70,
+      71
+    ]
+  },
+  "candidate_policy": {
+    "maximum_workers": 7,
+    "ordered_readers": 1,
+    "queued_payload_byte_budget": 1073741824,
+    "additional_storage": "One tile under construction and wire-bounded worker scratch; a single oversized tile can run alone."
+  },
+  "arms": [
+    {
+      "name": "coarse-v4",
+      "source_commit": "ddef9183527d8d9c12adabbc776222a0edb9f130",
+      "receiver_sha256": "dc5ce68057ad9be5a434dadf705aa93f194b1e6684e531c940af15d1f614d0bd",
+      "native_elapsed_seconds": 841.516167074,
+      "sandbox_elapsed_seconds": 848.32325164,
+      "native_exit_code": 0,
+      "wrapper_and_children": {
+        "report_driver_exit_code": 1,
+        "start_unix": 1796647235.0123367,
+        "end_unix": 1796648083.5292745,
+        "wall_seconds": 848.5169389479997,
+        "user_seconds": 1118.593759,
+        "system_seconds": 28.732036,
+        "max_rss_bytes": 626712576,
+        "load_start": [
+          3.6455078125,
+          4.58740234375,
+          8.67578125
+        ],
+        "load_end": [
+          9.4013671875,
+          8.15966796875,
+          8.43310546875
+        ]
+      },
+      "sampled_native": {
+        "samples": 290,
+        "first_sample_unix": 1796647502.5015845,
+        "last_sample_unix": 1796648081.0643423,
+        "maximum_vm_hwm_bytes": 617959424,
+        "maximum_threads": 8,
+        "last_multithreaded_sample_seconds_after_wrapper_start": 341.55986523628235,
+        "affinities": [
+          "64-71"
+        ]
+      },
+      "strace": {
+        "total_tasks": 4707,
+        "native_main_and_worker_tasks": 4705,
+        "launcher_tasks": 2,
+        "worker_file_syscalls": {},
+        "launcher_network": {
+          "launcher_unix_socket": 4,
+          "failed_local_nscd_connect": 4
+        },
+        "receiver_or_worker_network": 0,
+        "model_or_gpu_opens": 0,
+        "native_trace_sha256": "591c8beb99430de3d97b72db87fc79c2fbcb53a36b5b0f0dac328a46e6ab9598"
+      }
+    },
+    {
+      "name": "coarse-new",
+      "source_commit": "3626a48f3d10994772d967c316cf38822f4bb04f",
+      "receiver_sha256": "8a944b963fc5eaf107d8387cd58c982302ca4c4d1ff007cbd586248c30b31cd8",
+      "native_elapsed_seconds": 693.0132345530001,
+      "sandbox_elapsed_seconds": 699.104278966,
+      "native_exit_code": 0,
+      "wrapper_and_children": {
+        "report_driver_exit_code": 0,
+        "start_unix": 1796648084.4734795,
+        "end_unix": 1796648783.735658,
+        "wall_seconds": 699.2621790549965,
+        "user_seconds": 1057.761368,
+        "system_seconds": 30.892149,
+        "max_rss_bytes": 1610416128,
+        "load_start": [
+          9.4013671875,
+          8.15966796875,
+          8.43310546875
+        ],
+        "load_end": [
+          33.9228515625,
+          19.5361328125,
+          12.8837890625
+        ]
+      },
+      "sampled_native": {
+        "samples": 346,
+        "first_sample_unix": 1796648091.0717876,
+        "last_sample_unix": 1796648781.6952326,
+        "maximum_vm_hwm_bytes": 1611177984,
+        "maximum_threads": 8,
+        "last_multithreaded_sample_seconds_after_wrapper_start": 156.75029516220093,
+        "affinities": [
+          "64-71"
+        ]
+      },
+      "strace": {
+        "total_tasks": 10,
+        "native_main_and_worker_tasks": 8,
+        "launcher_tasks": 2,
+        "worker_file_syscalls": {},
+        "launcher_network": {
+          "launcher_unix_socket": 4,
+          "failed_local_nscd_connect": 4
+        },
+        "receiver_or_worker_network": 0,
+        "model_or_gpu_opens": 0,
+        "native_trace_sha256": "2d852306db4ce331f2bb28dd912215c6c811686e5f48dbadb43e2448272b7762"
+      }
+    }
+  ],
+  "delta": {
+    "observed_native_speedup": 1.2142858535981433,
+    "observed_native_seconds_reduction_percent": 17.64706827170691
+  },
+  "verification": {
+    "trace_audit": true,
+    "frozen_schema_checked_for_all_arms": true,
+    "historical_linux_full_native_bytes_equal": true,
+    "mac_independent_registry_all_positions_and_block_results_equal": true,
+    "positions": 1023,
+    "block_digest_pairs": 32736,
+    "native_bytes": 10167554,
+    "sha256": "a7b1e493b11a3e66a331dc7a4968ca228c6bc9bdeaedb449b06c3425c3dcb1af",
+    "registry_independent_mac": true
+  },
+  "constructive_control": {
+    "control": "Replace the second native opening with a genuine opening from the same projection role in the next layer; all cohort claims, remaining openings and original independently committed registry stay pinned.",
+    "target": "001-000000.obpr",
+    "donor": "008-000000.obpr",
+    "members": {
+      "001-000000.obpr": {
+        "bytes": 4349953,
+        "sha512": "9a2c4d8beb97dc108f65c0c36998afb02919ae59dc163ead7df2b6966abacdadf81bccf8163c185aaa929e3cef0af02e91f46132c0eb59de61613e12cf4e9026"
+      },
+      "008-000000.obpr": {
+        "bytes": 4333185,
+        "sha512": "920d95cd12a8d8e8ce1f0f4a58081d7aa5371300ba616d4afde850cc7668cb240110cfa3f298932b81144c3b136b07eceecc931cdf9d21d32860dde1db783e66"
+      }
+    },
+    "native_seconds": 8.211184429000001,
+    "wall_seconds": 12.65989150400128,
+    "raw_exit_code": 1,
+    "reason": "Error: OboroError(\"OBR-PCS-008\")",
+    "verdict": "reject",
+    "native_stdout_bytes": 0,
+    "trace_files": 10
+  },
+  "unit_tests": {
+    "workspace_pass": 772,
+    "workspace_ignored": 2,
+    "verifier_only_pass": 125,
+    "verifier_only_ignored": 0,
+    "source_for_control": "d6e125366bb27327707cba3d0581056f37f8f88a"
+  },
+  "conditions": [
+    "Fresh verifier sandbox for each run, same pinned proof archive, registry, ordered job and CPU affinity.",
+    "Baseline then candidate with ordinary retained page cache. OS cache state and other host workload were uncontrolled; one full run of each binary.",
+    "The eight logical CPUs were reserved from archive-upload tasks, which still shared the host and storage.",
+    "A paired H200 BF16 numerical diagnostic on CPUs 170\u2013171 began 13:03:18 UTC, overlapped only the final 185 seconds of the candidate wrapper, and continued after 13:06:23 UTC.",
+    "Baseline wrapper carried legacy trace expectations about short-lived workers and name service lookups. The accepted native result, all 1,023 frozen outcomes and every process trace were independently checked for both arms."
+  ]
+}
