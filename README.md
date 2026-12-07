@@ -41,6 +41,8 @@ On the same H200 and prompt, certifying BF16 projection outputs on the GPU reduc
 
 The raw 61.30 GB encoding of a separate 8B reply from the same frozen prompt also verified on an Apple M4 Max. Its fastest measured native replay took 601.21 s. Earlier H100 runs used different proof encodings, host worker counts and storage. [8B Mac replay](docs/measurements/llama31-8b-h200-m4-replay.md) · [8B H100 measurement](docs/measurements/llama31-8b-public-reply-wide.md) · [Maverick H100 measurement](docs/rfcs/RFC-0006-maverick-moe-and-vocab-crossovers.md#public-active-expert-proof-and-independent-cpu-replay)
 
+Across all 15 frozen InferenceProofs prompts, the direct H200 rehearsal produced 919.35 GB of public proof parts. Independent CPU checks matched every vocabulary digest and winner across 15,345 positions. All 15 fresh control replays passed, all 15 modified verifier inputs were rejected, and the producer refused each of three changed-checkpoint trials. The rehearsal drew its shared control seed before the timed runs finished. [Direct campaign, fidelity scores and control timing](docs/measurements/llama31-8b-h200-public-receiver.json)
+
 The proved arithmetic is Oboro's registered BF16 profile. On 1,008 held-out prefixes of 4 to 32 tokens its next token matched Hugging Face Transformers on 999 and vLLM on 1,001. The two stock engines matched each other on 1,002. [Fidelity study](docs/measurements/llama31-8b-fidelity/RESULTS.md)
 
 ## Quickstart

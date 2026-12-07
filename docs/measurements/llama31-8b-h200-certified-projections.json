@@ -46,6 +46,14 @@
         "bf16_gemv.cu": "8d9a9b6cfbc5a4257bdeef5c2a1ee5d9795f8cad54039cc04bb8b492bc63ca25",
         "canonical_linear.py": "d265e28a278e2e10714a3cb60be8270bdd379f6eacaa0870c162433c7fba7ad0"
       }
+    },
+    "native_exact_bins": {
+      "revision": "74456374b5143ec1c6165da6845026b058bfa725",
+      "device_build_sha256": {
+        "bins.so": "77bf8554db17087b1a262bd4d9bfb879f459b802ebb41b36aa9082cfa58555bb",
+        "bf16_gemv.cu": "b9790d28d15da69f39e881c020e7645b714514b4f1dc7361c0eccfa3b26f9047",
+        "canonical_linear.py": "0a065ff92381df731380c95690e54ea4892e29406d8bf8a3ce97edf1fd48e822"
+      }
     }
   },
   "device_tests": {
@@ -92,6 +100,15 @@
           "torch_peak_allocated_bytes": 60125669888,
           "revision": "ddef9183527d8d9c12adabbc776222a0edb9f130",
           "setup_plus_stream_seconds": 197.8818011819385
+        },
+        "native_exact_bins": {
+          "setup_and_overlap_seconds": 27.622012171894312,
+          "prefill_through_first_decision_seconds": 54.87569301528856,
+          "remaining_511_steps_seconds": 111.986976348795,
+          "stream_seconds_including_capture_hash_and_write": 166.86266936408356,
+          "torch_peak_allocated_bytes": 60125669888,
+          "revision": "74456374b5143ec1c6165da6845026b058bfa725",
+          "setup_plus_stream_seconds": 194.48468153597787
         }
       }
     },
@@ -134,14 +151,28 @@
           "torch_peak_allocated_bytes": 60125669888,
           "revision": "ddef9183527d8d9c12adabbc776222a0edb9f130",
           "setup_plus_stream_seconds": 216.0262499260716
+        },
+        "native_exact_bins": {
+          "setup_and_overlap_seconds": 30.27032957226038,
+          "prefill_through_first_decision_seconds": 42.40394106460735,
+          "remaining_511_steps_seconds": 93.77152516227216,
+          "stream_seconds_including_capture_hash_and_write": 136.1754662268795,
+          "torch_peak_allocated_bytes": 60125669888,
+          "revision": "74456374b5143ec1c6165da6845026b058bfa725",
+          "setup_plus_stream_seconds": 166.4457957991399
         }
       }
     }
   },
   "reproduce": [
-    "Compile scripts/fidelity/bf16_gemv.cu with nvcc -arch=sm_90 -std=c++17 -O3 --ftz=false -Xcompiler -fPIC --shared and set OBORO_BF16_GEMV to the library path for the two CUDA arms.",
+    "Compile scripts/fidelity/bf16_gemv.cu with nvcc -arch=sm_90 -std=c++17 -O3 --ftz=false -Xcompiler -fPIC --shared and set OBORO_BF16_GEMV to the library path for the CUDA arms.",
     "Run scripts/fidelity/test_canonical_linear.py on the device.",
     "Use scripts/llama31-l1-batch.py --single-request with the pinned checkpoint, registered rope-1024.bin and frozen slot 1 prompt 00. Repeat with --changed-k-control and the prepared changed checkpoint. Use the thread counts and workspace configuration above.",
     "Hash the complete capture and compare every position, reply token, activation grid and final KV digest to the corresponding blocked FP64 run."
-  ]
+  ],
+  "host_fallback": {
+    "method": "The native fallback splits exact, signed BF16 products into nineteen int64 bins in units of 2^-266. Arbitrary-precision integer rounding still resolves each ambiguous row. The timings include setup, overlap checks, prefill, autoregressive generation and capture close.",
+    "device_tests_passed": 6,
+    "observations": "One full original and one full changed-checkpoint run of this source. Both matched all 1,023 position records and every capture byte. The original decode took longer in this observation. CPU load and cache state varied."
+  }
 }
