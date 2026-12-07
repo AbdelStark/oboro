@@ -304,6 +304,7 @@ def release(parts, published, proof_id):
             raise ValueError("empty proof part")
     parts.rename(staged)
     staged.rename(final)
+    session.sync_directory(published)
 
 
 def prove(io, base, models, job, run):

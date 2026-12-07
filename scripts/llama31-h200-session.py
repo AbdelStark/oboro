@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import struct
+import stat
 import subprocess
 import time
 
@@ -50,6 +51,28 @@ def setup(base, session, shards, *, run_command=measured):
     run_command([issuer, "enroll-full-embedding", session / "enrolled",
               reg / "public/registry.bin", pin, *shards], session / "enroll.json")
     record(session / "commit-time.json", {"seconds": (time.monotonic_ns() - start) / 1e9})
+
+
+def sync_directory(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def publish_parts(stage, destination, parts):
+    for path in parts:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise ValueError("expected regular proof part")
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    sync_directory(stage)
+    stage.rename(destination)
+    sync_directory(destination.parent)
 
 
 def issue(base, session, request, numeric, shards, lanes, *, run_command=measured):
@@ -95,15 +118,20 @@ def issue(base, session, request, numeric, shards, lanes, *, run_command=measure
     (run / ".receipt-staging").rmdir()
     # Synchronize the staged package before exposing the release directory.
     stage = request / "packed"
+    pack_started_ns = time.monotonic_ns()
     pack_time = run_command(["python3", base / "src/scripts/inferenceproofs-verify.py", "pack-linked",
                           run, stage], request / "pack.log")
+    pack_finished_ns = time.monotonic_ns()
     parts = sorted(stage.iterdir())
     if len(parts) != 33 or any(p.stat().st_size > 64 << 30 for p in parts):
         raise ValueError("invalid part count or extent")
-    run_command(["sync", "-f", stage], request / "sync-stage.log")
-    stage.rename(request / "parts")
-    run_command(["sync", "-f", request], request / "sync-parts.log")
+    sync_started_ns = time.monotonic_ns()
+    publish_parts(stage, request / "parts", parts)
+    sync_finished_ns = time.monotonic_ns()
     return {"issuance_wall_seconds": kernel_wall, "packing_wall_seconds": pack_time,
+            "pack_started_mono_ns": pack_started_ns, "pack_finished_mono_ns": pack_finished_ns,
+            "sync_started_mono_ns": sync_started_ns, "sync_finished_mono_ns": sync_finished_ns,
+            "durability_wall_seconds": (sync_finished_ns - sync_started_ns) / 1e9,
             "request_sha512": req_pin, "registry_sha512": pin, "parts": len(parts),
             "proof_bytes": sum(p.stat().st_size for p in (request / "parts").iterdir())}
 

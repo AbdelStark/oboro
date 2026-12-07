@@ -188,6 +188,22 @@ class Adapter(unittest.TestCase):
             )
         self.assertEqual(len(list((self.io / "oboro-evidence").iterdir())), 5)
 
+    def test_publish_syncs_each_part_and_directory_in_release_order(self):
+        stage = self.root / "parts-staged"
+        stage.mkdir()
+        files = [stage / key for key in ["a", "b"]]
+        for file in files:
+            file.write_bytes(b"part")
+        final = self.root / "parts-durable"
+        seen = []
+        def synced(fd):
+            seen.append((os.fstat(fd).st_ino, final.exists()))
+        expected = [(p.stat().st_ino, False) for p in [*files, stage]]
+        expected.append((self.root.stat().st_ino, True))
+        with patch.object(api.session.os, "fsync", synced):
+            api.session.publish_parts(stage, final, files)
+        self.assertEqual(seen, expected)
+
     def test_incomplete_or_symlink_part_never_becomes_a_release(self):
         parts = self.root / "staging"
         proof = self.io / "proofs"
