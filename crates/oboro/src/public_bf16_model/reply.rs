@@ -266,7 +266,7 @@ impl ModelRegistry {
 
 fn hash_words(hash: &mut Sha512, rows: &[Vec<u16>]) {
     for row in rows {
-        hash.update(&row.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<_>>());
+        crate::public_bf16_singleton::write_words(hash, row);
     }
 }
 
