@@ -2390,3 +2390,26 @@ fn nc14_private_weight_sumcheck_rejects_forged_rounds_and_retains_joint_openings
             .is_err());
     }
 }
+
+#[cfg(feature = "simd-sha512")]
+#[test]
+fn public_reply_request_pin_rejects_reordered_complete_sha512_blocks() {
+    use oboro::public_bf16_model::ReplyRequest;
+    use oboro_core::Sha512;
+    use oboro_sha512_simd::RuntimeSha512;
+
+    let prompt: Vec<u32> = (0..256).collect();
+    let encoded = ReplyRequest::new(&prompt, &[42]).unwrap().encode();
+    let pin = |bytes: &[u8]| {
+        let mut hash = Sha512::new();
+        hash.update_with::<RuntimeSha512>(bytes);
+        hash.finalize()
+    };
+    let expected = pin(&encoded);
+    ReplyRequest::decode(&encoded, expected).unwrap();
+    let mut swapped = encoded;
+    let (before, after) = swapped.split_at_mut(256);
+    before[128..256].swap_with_slice(&mut after[..128]);
+    ReplyRequest::decode(&swapped, pin(&swapped)).unwrap();
+    assert!(ReplyRequest::decode(&swapped, expected).is_err());
+}

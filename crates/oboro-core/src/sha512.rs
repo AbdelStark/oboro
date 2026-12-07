@@ -104,6 +104,14 @@ pub trait Sha512Compress: Send + Sync {
     /// Apply each consecutive, already padded or intermediate block to the supplied state.
     fn compress_blocks(state: &mut [u64; 8], blocks: &[[u8; 128]]);
 
+    /// Advance one hash chain through consecutive complete blocks in wire order.
+    fn compress_consecutive(state: &mut [u64; 8], bytes: &[u8; 512]) {
+        for block in bytes.chunks_exact(128) {
+            let block = block.try_into().expect("complete SHA-512 block");
+            Self::compress_blocks(state, core::slice::from_ref(block));
+        }
+    }
+
     /// Advance each of four independent hash states by its corresponding block.
     /// The caller supplies complete 128-byte blocks, including any required padding.
     fn compress_four_blocks(states: &mut [[u64; 8]; 4], blocks: &[[u8; 128]; 4]) {
@@ -251,6 +259,13 @@ impl Sha512 {
             data = &data[need..];
         }
 
+        while data.len() >= 512 {
+            let bytes = data[..512]
+                .try_into()
+                .expect("four complete SHA-512 blocks");
+            C::compress_consecutive(&mut self.state, bytes);
+            data = &data[512..];
+        }
         while data.len() >= 128 {
             let block = data[..128].try_into().expect("exact SHA-512 block");
             C::compress_blocks(&mut self.state, core::slice::from_ref(block));
