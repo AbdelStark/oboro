@@ -15,6 +15,42 @@ from canonical_ops import _probabilities
 
 
 class LongNumerics(unittest.TestCase):
+    def test_batch_kv_matches_separate_streams_across_chunk_boundary(self):
+        batch = importlib.import_module("llama31-l1-batch")
+        kv = batch.single.load_kv()
+        rng = np.random.default_rng(38)
+        alphabet = np.asarray([0, 0x8000, 0x3E00, 0xBE00, 0x3F80], dtype="<u2")
+        q = rng.choice(alphabet, size=(2, 4, 4096))
+        k, v = rng.choice(alphabet, size=(2, 2, 4, 1024))
+        rope = rng.choice(alphabet, size=(4, 128))
+        shared = batch.BatchKV(2)
+        chunks = []
+        for start, end in ((0, 3), (3, 4)):
+            chunks.append(
+                shared.attend(
+                    canonical_ops,
+                    0,
+                    start,
+                    rope,
+                    q[:, start:end],
+                    k[:, start:end],
+                    v[:, start:end],
+                )
+            )
+        actual = np.concatenate(chunks, axis=1)
+        for b in range(2):
+            cache = kv.Cache(0, capacity=4)
+            for p in range(4):
+                ctx, *_ = kv.attend_one(
+                    canonical_ops, 0, cache, rope[p], q[b, p], k[b, p], v[b, p]
+                )
+                np.testing.assert_array_equal(actual[b, p], ctx.ravel())
+                np.testing.assert_array_equal(shared.keys[0, b, :, p], cache.keys[0, p])
+                np.testing.assert_array_equal(
+                    shared.values[0, b, :, p], cache.values[0, p]
+                )
+                cache.length += 1
+
     def test_empty_kv_preserves_singleton_signed_zero_values(self):
         path = Path(__file__).with_name("llama31-kv-step-oracle.py")
         spec = importlib.util.spec_from_file_location("kv_step", path)

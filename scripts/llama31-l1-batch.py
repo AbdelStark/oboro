@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""Generate and capture independent public L1 replies in a shared model process."""
+
+import argparse
+import hashlib
+import importlib
+import json
+import os
+import shutil
+import sys
+import time
+from contextlib import ExitStack
+from pathlib import Path
+
+import numpy as np
+from llama31_l1_capture import SLOTS, STRIDE, VOCAB, Capture, check_feedback, winner
+
+single = importlib.import_module("llama31-l1-numeric")
+
+
+class BatchKV:
+    def __init__(self, batch):
+        self.keys = np.empty((32, batch, 8, single.STEPS, 128), dtype="<u2")
+        self.values = np.empty_like(self.keys)
+
+    def attend(self, ops, layer, start, rope, q, k, v):
+        batch, positions, _ = q.shape
+        q = q.reshape(batch, positions, 8, 4, 128)
+        k = k.reshape(batch, positions, 8, 128)
+        v = v.reshape(k.shape)
+        ctx = np.empty_like(q)
+        for t in range(positions):
+            p = start + t
+            query, key = q[:, t], k[:, t]
+            if p:
+                query = single_rotate(ops, query, rope[p])
+                key = single_rotate(ops, key, rope[p])
+            self.keys[layer, :, :, p] = key
+            self.values[layer, :, :, p] = v[:, t]
+            if p == 0:
+                # The singleton returns its original value, including signed zero.
+                ctx[:, t] = v[:, t, :, None, :]
+                continue
+            keys = self.keys[layer, :, :, : p + 1]
+            values = self.values[layer, :, :, : p + 1]
+            dots = ops._matmul(query, keys.swapaxes(-1, -2))
+            scores = (dots & ops.SIGN) | ops._score_scale()[dots & 0x7FFF]
+            ctx[:, t] = ops._matmul(ops._probabilities(scores), values)
+        return ctx.reshape(batch, positions, 4096)
+
+
+single_rotate = single.load_kv().rotate
+
+
+def block(model, ops, cache, start, tokens, captures):
+    """Project known inputs together, retaining per-request causal K/V and capture order."""
+    rows = model.raw["model.embed_tokens.weight"][tokens]
+    frames = []
+
+    def project(name, x):
+        y = model.project(name, x)
+        frames.append((name, x, y))
+        return y
+
+    for layer in range(32):
+        prefix = f"model.layers.{layer}."
+        z = ops.norm(rows, model.raw[prefix + "input_layernorm.weight"])
+        q, k, v = (
+            project(prefix + f"self_attn.{role}_proj.weight", z) for role in "qkv"
+        )
+        ctx = cache.attend(ops, layer, start, model.rope, q, k, v)
+        residual = ops.add(rows, project(prefix + "self_attn.o_proj.weight", ctx))
+        post = ops.norm(residual, model.raw[prefix + "post_attention_layernorm.weight"])
+        gate = project(prefix + "mlp.gate_proj.weight", post)
+        up = project(prefix + "mlp.up_proj.weight", post)
+        product = ops.multiply(ops.silu(gate), up)
+        rows = ops.add(residual, project(prefix + "mlp.down_proj.weight", product))
+    logits = project("lm_head.weight", ops.norm(rows, model.raw["model.norm.weight"]))
+    for b, capture in enumerate(captures):
+        for t in range(tokens.shape[1]):
+            for slot, (name, x, y) in enumerate(frames):
+                capture.append(slot, name, x[b, t], y[b, t])
+    return logits
+
+
+def generate(args):
+    import torch
+
+    if (
+        str(torch.__version__),
+        np.__version__,
+        torch.cuda.device_count(),
+        torch.cuda.get_device_capability(),
+        os.environ.get("CUBLAS_WORKSPACE_CONFIG"),
+    ) != (
+        "2.6.0+cu124",
+        "2.1.3",
+        1,
+        (9, 0),
+        ":4096:8",
+    ):
+        raise ValueError("unexpected numerical runtime")
+    torch.use_deterministic_algorithms(True)
+    torch.backends.cuda.matmul.allow_tf32 = False
+    sys.path.insert(0, str(single.HERE / "fidelity"))
+    import canonical as api
+    import canonical_ops as ops
+
+    prompts = [json.loads(line) for line in args.prompts.read_bytes().splitlines()]
+    if not 1 <= len(prompts) <= 5 or any(
+        not isinstance(row, list)
+        or len(row) != 512
+        or any(type(t) != int or not 0 <= t < VOCAB for t in row)
+        for row in prompts
+    ):
+        raise ValueError("expected one to five 512-token prompts")
+    rope = args.rope.read_bytes()
+    if hashlib.sha512(rope).hexdigest() != single.ROPE_SHA512:
+        raise ValueError("unrecognized rotary coefficients")
+    if shutil.disk_usage(args.output.parent).free < len(
+        prompts
+    ) * single.STEPS * STRIDE + (1 << 28):
+        raise ValueError("insufficient space for all captures")
+    args.output.mkdir(mode=0o700)
+    started = time.monotonic()
+    short = (
+        single.HERE.parent
+        / "crates/oboro/src/public_bf16_singleton/rope-positions-0-31.bin"
+    )
+    model = api.Model(args.model, short, "canonical-bf16")
+    prefix = model.forward(np.array(prompts)[:, :32], all_logits=True)
+    model.rope = np.frombuffer(rope, dtype="<u2").reshape(1024, 128)
+    cache = BatchKV(len(prompts))
+    histories = [p.copy() for p in prompts]
+    records = [[] for _ in prompts]
+    outputs = [args.output / f"{i:02}" for i in range(len(prompts))]
+    with ExitStack() as stack:
+        captures = []
+        for out in outputs:
+            out.mkdir()
+            capture = Capture(out / "captures.bf16le", single.STEPS)
+            stack.callback(capture.stream.close)
+            captures.append(capture)
+        stream_start = time.monotonic()
+        for start in [*range(0, 512, 32), *range(512, single.STEPS)]:
+            count = 32 if start < 512 else 1
+            inputs = np.array([h[start : start + count] for h in histories])
+            logits = block(model, ops, cache, start, inputs, captures)
+            if start == 0 and not np.array_equal(logits, prefix):
+                raise ArithmeticError("independent first-cohort logits disagree")
+            for b, rows in enumerate(logits):
+                for i, words in enumerate(rows):
+                    p = start + i
+                    choice = winner(words)
+                    records[b].append(
+                        {
+                            "p": p,
+                            "input": histories[b][p],
+                            "winner": choice,
+                            "logits_sha512": api.digest(words),
+                        }
+                    )
+                    if p >= 511:
+                        histories[b].append(choice)
+            if start + count == 512:
+                prefill = time.monotonic() - stream_start
+            if (start + count) % 64 == 0:
+                print(
+                    f"captured {start + count}/{single.STEPS} positions per request",
+                    flush=True,
+                )
+        for capture in captures:
+            capture.finish()
+    for b, out in enumerate(outputs):
+        reply = histories[b][512:]
+        check_feedback(prompts[b], reply, [p["winner"] for p in records[b]])
+        capture = captures[b]
+        (out / "activation-grid-widths.u8").write_bytes(capture.grids)
+        single.write_json(out / "positions.json", records[b])
+        single.write_json(out / "reply.json", reply)
+        single.write_json(
+            out / "summary.json",
+            {
+                "steps": single.STEPS,
+                "roles_per_step": len(SLOTS),
+                "capture_bytes": single.STEPS * STRIDE,
+                "prompt_le32_sha512": hashlib.sha512(
+                    np.asarray(prompts[b], dtype="<u4")
+                ).hexdigest(),
+                "reply_le32_sha512": hashlib.sha512(
+                    np.asarray(reply, dtype="<u4")
+                ).hexdigest(),
+                "activation_grid_sha512": hashlib.sha512(capture.grids).hexdigest(),
+                "capture_sha512": capture.hash.hexdigest(),
+                "rope_sha512": single.ROPE_SHA512,
+            },
+        )
+    single.write_json(
+        args.output / "batch.json",
+        {
+            "generation_batch": len(prompts),
+            "setup_seconds": stream_start - started,
+            "prefill_seconds": prefill,
+            "decode_and_finalize_seconds": time.monotonic() - stream_start - prefill,
+            "total_seconds": time.monotonic() - started,
+            "peak_tensor_bytes": torch.cuda.max_memory_allocated(),
+        },
+    )
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    for key in ("model", "rope", "prompts", "output"):
+        p.add_argument(key, type=Path)
+    generate(p.parse_args())
