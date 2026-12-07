@@ -52,3 +52,15 @@ pub fn inputs() -> PrivateInferenceInputV2 {
         ],
     }
 }
+
+/// The prefix KAT above predates a serialized model fixture. Consumers that
+/// load a genuine OBRM bind the exact checked-in manifest's bytes and compiled IR.
+pub fn manifest_inputs() -> (PrivateInferenceInputV2, &'static [u8]) {
+    use oboro_pcs::wire::{ObmCertificate, ObmDecodeMode};
+    let bytes = include_bytes!("../../fuzz/corpus/fuzz_obm_decode/demo-manifest");
+    let manifest = ObmCertificate::from_obm_bytes(bytes, ObmDecodeMode::VerifierOnly).unwrap();
+    let mut input = inputs();
+    input.statement.model_manifest_digest = oboro_core::sha512(bytes);
+    input.statement.ir_static_digest = manifest.blueprint.ir_static_digest;
+    (input, bytes)
+}

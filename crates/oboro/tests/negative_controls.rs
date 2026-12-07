@@ -67,17 +67,23 @@ fn nc_private_v2_replay_rejects_replaced_client_roots_and_missing_pushforwards()
         begin_private_lookup_roots_v2,
         sections::{Phase1Roots, Phase2Roots},
     };
-    use oboro::verifier::{bind_private_lookup_roots_v2, PrivateLookupPlanV2};
-    let input = private_v2::inputs();
-    let limits = oboro::core::WireLimits::default();
-    let plan = PrivateLookupPlanV2 {
-        model_manifest_digest: input.statement.model_manifest_digest,
-        ir_static_digest: input.statement.ir_static_digest,
-        epochs_p: 64,
-        kv_delta_count: 0,
-        vocab_pushforward_count: 1,
-        moe_pushforward_count: 0,
+    use oboro::verifier::{
+        bind_private_lookup_roots_v2, PrivateLookupCountsV2, PrivateLookupPlanV2,
     };
+    let (input, manifest) = private_v2::manifest_inputs();
+    let limits = oboro::core::WireLimits::default();
+    let counts = PrivateLookupCountsV2 {
+        kv_delta: 0,
+        vocab_pushforward: 1,
+        moe_pushforward: 0,
+    };
+    let plan = PrivateLookupPlanV2::from_verifier_manifest(
+        manifest,
+        input.statement.ir_static_digest,
+        counts,
+        &limits,
+    )
+    .unwrap();
     let witnesses = Phase1Roots {
         wit_roots: vec![[31; 64], [32; 64]],
         ..Default::default()
@@ -89,6 +95,21 @@ fn nc_private_v2_replay_rejects_replaced_client_roots_and_missing_pushforwards()
     };
     let (sections, _) =
         begin_private_lookup_roots_v2(&input, &plan, &witnesses, &lookups, &limits).unwrap();
+    // Replace a registered source in a second structurally valid OBRM. The
+    // genuine caller input anchors the original manifest, even with identical IR.
+    let mut other = oboro::pcs::wire::ObmCertificate::from_obm_bytes(
+        manifest,
+        oboro::pcs::wire::ObmDecodeMode::VerifierOnly,
+    )
+    .unwrap();
+    other.sources[0].root[0] ^= 1;
+    let substituted = PrivateLookupPlanV2::from_verifier_manifest(
+        &other.to_verifier_obm_bytes().unwrap(),
+        input.statement.ir_static_digest,
+        counts,
+        &limits,
+    )
+    .unwrap();
     let artifact = |sections: &[Vec<u8>; 3]| {
         let len = 24 + sections.iter().map(Vec::len).sum::<usize>();
         let mut bytes = input.header(len as u64).encode().to_vec();
@@ -101,6 +122,8 @@ fn nc_private_v2_replay_rejects_replaced_client_roots_and_missing_pushforwards()
     };
     let proof = artifact(&sections);
     assert!(bind_private_lookup_roots_v2(&input, &plan, &proof, &limits).is_ok());
+
+    assert!(bind_private_lookup_roots_v2(&input, &substituted, &proof, &limits).is_err());
     let mut changed = input.clone();
     changed.token_sources.swap(0, 1);
     assert!(matches!(

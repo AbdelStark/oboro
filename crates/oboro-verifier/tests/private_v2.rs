@@ -5,12 +5,13 @@ use oboro_core::{Ext12M31, RegimeFlags, Transcript512, WireError, WireLimits};
 use oboro_pcs::wire::{
     begin_private_inference_v2, begin_private_lookup_roots_v2,
     sections::{Phase1Roots, Phase2Roots},
+    ObmCertificate, ObmDecodeMode,
 };
 use oboro_verifier::{
     bind_private_inference_prefix_v2, bind_private_lookup_roots_v2, read_inference_statement_v1,
-    PrivateLookupPlanV2, VerifyError,
+    PrivateLookupCountsV2, PrivateLookupPlanV2, VerifyError,
 };
-use private_v2::inputs;
+use private_v2::{inputs, manifest_inputs};
 
 fn artifact(expected: &PrivateInferenceInputV2, body: &[u8], next: &[u8]) -> Vec<u8> {
     let mut bytes = expected
@@ -150,15 +151,21 @@ fn v2_prefix_rejects_transport_anchor_and_policy_mismatches() {
 
 fn root_schedule(
     input: &PrivateInferenceInputV2,
+    manifest: &[u8],
+    moe: u8,
 ) -> (PrivateLookupPlanV2, Phase1Roots, Phase2Roots) {
-    let plan = PrivateLookupPlanV2 {
-        model_manifest_digest: input.statement.model_manifest_digest,
-        ir_static_digest: input.statement.ir_static_digest,
-        epochs_p: 64,
-        kv_delta_count: 1,
-        vocab_pushforward_count: 2,
-        moe_pushforward_count: 0,
+    let counts = PrivateLookupCountsV2 {
+        kv_delta: 1,
+        vocab_pushforward: 2,
+        moe_pushforward: moe,
     };
+    let plan = PrivateLookupPlanV2::from_verifier_manifest(
+        manifest,
+        input.statement.ir_static_digest,
+        counts,
+        &WireLimits::default(),
+    )
+    .unwrap();
     let phase1 = Phase1Roots {
         wit_roots: vec![[21; 64], [22; 64]],
         kv_delta_roots: vec![[23; 64]],
@@ -199,9 +206,9 @@ fn root_artifact(
 
 #[test]
 fn private_lookup_roots_bind_all_three_sections_before_the_first_lookup() {
-    let input = inputs();
+    let (input, manifest) = manifest_inputs();
     let limits = WireLimits::default();
-    let (plan, phase1, phase2) = root_schedule(&input);
+    let (plan, phase1, phase2) = root_schedule(&input, manifest, 0);
     let ([anchor, witness, lookup], mut issuer) =
         begin_private_lookup_roots_v2(&input, &plan, &phase1, &phase2, &limits).unwrap();
     let bytes = root_artifact(&input, &anchor, &witness, &lookup);
@@ -268,12 +275,15 @@ fn private_lookup_roots_bind_all_three_sections_before_the_first_lookup() {
 
 #[test]
 fn routed_private_lookup_binds_every_layer_in_order() {
-    let mut input = inputs();
+    let (mut input, manifest) = manifest_inputs();
     input.statement.moe_sub_mode = MoeSubMode::MoePrivateZk;
     input.flags =
         RegimeFlags::from_bits_checked(input.flags.bits() | RegimeFlags::ACTIVE_MOE).unwrap();
-    let (mut plan, phase1, mut phase2) = root_schedule(&input);
-    plan.moe_pushforward_count = 24;
+    let mut routed = ObmCertificate::from_obm_bytes(manifest, ObmDecodeMode::VerifierOnly).unwrap();
+    routed.flags = input.flags;
+    let manifest = routed.to_verifier_obm_bytes().unwrap();
+    input.statement.model_manifest_digest = oboro_core::sha512(&manifest);
+    let (plan, phase1, mut phase2) = root_schedule(&input, &manifest, 24);
     phase2.moe_pushforward_roots = (0..24).map(|i| [i; 64]).collect();
     let limits = WireLimits::default();
     let ([anchor, witness, lookup], mut issuer) =
@@ -303,34 +313,106 @@ fn routed_private_lookup_binds_every_layer_in_order() {
 }
 
 #[test]
-fn incomplete_private_root_sections_and_unsupported_schedules_fail_before_replay() {
-    let input = inputs();
+fn private_lookup_plan_requires_the_original_model_and_matching_arithmetic_and_ir() {
+    let (input, manifest) = manifest_inputs();
     let limits = WireLimits::default();
-    let (plan, phase1, phase2) = root_schedule(&input);
+    let (plan, roots, lookups) = root_schedule(&input, manifest, 0);
+    let counts = PrivateLookupCountsV2 {
+        kv_delta: 1,
+        vocab_pushforward: 2,
+        moe_pushforward: 0,
+    };
+    let compile_plan = |bytes: &[u8]| {
+        PrivateLookupPlanV2::from_verifier_manifest(
+            bytes,
+            input.statement.ir_static_digest,
+            counts,
+            &limits,
+        )
+    };
+    let mut model = ObmCertificate::from_obm_bytes(manifest, ObmDecodeMode::VerifierOnly).unwrap();
+    let epoch_limit = model.blueprint.epochs_p;
+    let mut changed = input.clone();
+    changed.statement.e_epoch = u64::from(epoch_limit - 1);
+    assert!(begin_private_lookup_roots_v2(&changed, &plan, &roots, &lookups, &limits).is_ok());
+    changed.statement.e_epoch += 1;
+    assert!(begin_private_lookup_roots_v2(&changed, &plan, &roots, &lookups, &limits).is_err());
+    changed = input.clone();
+    changed.profile = oboro_core::ArithmeticProfile::NativeBf16Ziv;
+    assert!(begin_private_lookup_roots_v2(&changed, &plan, &roots, &lookups, &limits).is_err());
+    changed = input.clone();
+    changed.flags =
+        RegimeFlags::from_bits_checked(changed.flags.bits() ^ RegimeFlags::M_CACHED).unwrap();
+    assert!(begin_private_lookup_roots_v2(&changed, &plan, &roots, &lookups, &limits).is_err());
+    model.sources[0].root[0] ^= 1;
+    let substituted = compile_plan(&model.to_verifier_obm_bytes().unwrap()).unwrap();
+    assert!(
+        begin_private_lookup_roots_v2(&input, &substituted, &roots, &lookups, &limits).is_err()
+    );
+    model.blueprint.ir_static_digest[0] ^= 1;
+    assert!(compile_plan(&model.to_verifier_obm_bytes().unwrap()).is_err());
+    // Correctly frame a trailing prover-local section. The verifier-only input
+    // must bind the canonical two-section artifact and reject any attachment.
+    let mut appended = manifest.to_vec();
+    appended.extend(envelope(2, &[]));
+    let payload = (appended.len() as u64 - 16).to_le_bytes();
+    appended[8..16].copy_from_slice(&payload);
+    assert!(compile_plan(&appended).is_err());
+    let short = WireLimits {
+        max_obm_bytes: manifest.len() - 1,
+        ..limits
+    };
+    assert!(PrivateLookupPlanV2::from_verifier_manifest(
+        manifest,
+        input.statement.ir_static_digest,
+        counts,
+        &short
+    )
+    .is_err());
+}
+
+#[test]
+fn incomplete_private_root_sections_and_unsupported_schedules_fail_before_replay() {
+    let (input, manifest) = manifest_inputs();
+    let limits = WireLimits::default();
+    let (plan, phase1, phase2) = root_schedule(&input, manifest, 0);
     let ([anchor, witness, lookup], _) =
         begin_private_lookup_roots_v2(&input, &plan, &phase1, &phase2, &limits).unwrap();
     let bytes = root_artifact(&input, &anchor, &witness, &lookup);
     let mut swapped = input.clone();
     swapped.token_sources.swap(0, 1);
     assert!(bind_private_lookup_roots_v2(&swapped, &plan, &bytes, &limits).is_err());
-    let wrong = PrivateLookupPlanV2 {
-        ir_static_digest: [0; 64],
-        ..plan
+    let counts = PrivateLookupCountsV2 {
+        kv_delta: 1,
+        vocab_pushforward: 1,
+        moe_pushforward: 0,
     };
-    assert!(bind_private_lookup_roots_v2(&input, &wrong, &bytes, &limits).is_err());
-    let underdeclared = PrivateLookupPlanV2 {
-        vocab_pushforward_count: 1,
-        ..plan
-    };
+    assert!(
+        PrivateLookupPlanV2::from_verifier_manifest(manifest, [0xff; 64], counts, &limits).is_err()
+    );
+    let underdeclared = PrivateLookupPlanV2::from_verifier_manifest(
+        manifest,
+        input.statement.ir_static_digest,
+        counts,
+        &limits,
+    )
+    .unwrap();
     assert!(bind_private_lookup_roots_v2(&input, &underdeclared, &bytes, &limits).is_err());
-    let overdue = PrivateLookupPlanV2 {
-        epochs_p: input.statement.e_epoch as u32,
-        ..plan
-    };
-    assert!(bind_private_lookup_roots_v2(&input, &overdue, &bytes, &limits).is_err());
+    let mut overdue = input.clone();
+    overdue.statement.e_epoch = u64::MAX;
+    assert!(begin_private_lookup_roots_v2(&overdue, &plan, &phase1, &phase2, &limits).is_err());
     let mut sync = input.clone();
     sync.flags = RegimeFlags::from_bits_checked(input.flags.bits() | RegimeFlags::B_SYNC).unwrap();
-    assert!(begin_private_lookup_roots_v2(&sync, &plan, &phase1, &phase2, &limits).is_err());
+    let mut enrolled =
+        ObmCertificate::from_obm_bytes(manifest, ObmDecodeMode::VerifierOnly).unwrap();
+    enrolled.flags = sync.flags;
+    let manifest = enrolled.to_verifier_obm_bytes().unwrap();
+    sync.statement.model_manifest_digest = oboro_core::sha512(&manifest);
+    let (sync_plan, _, _) = root_schedule(&sync, &manifest, 0);
+    assert!(matches!(
+        begin_private_lookup_roots_v2(&sync, &sync_plan, &phase1, &phase2, &limits),
+        Err(VerifyError::InvalidPolicy { .. })
+    ));
     let mut shortened = phase1.clone();
     shortened.wit_roots.pop();
     assert!(begin_private_lookup_roots_v2(&input, &plan, &shortened, &phase2, &limits).is_err());
