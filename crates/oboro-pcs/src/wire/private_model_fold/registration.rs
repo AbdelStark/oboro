@@ -6,6 +6,7 @@ use super::{
     MAX_OPENINGS,
 };
 use crate::{CircleFftPlan, PcsQuerySchedule, PcsSoundnessRegime, Q44SegmentGeometry};
+use oboro_core::ExtensionField;
 use oboro_core::{sha512, Redacted, Sha512, Transcript512, WireCursor, WireLimits, M31};
 
 const MARKER: &[u8; 8] = b"OBEQ\x01\x00\x00\x00";
@@ -51,7 +52,7 @@ impl PrivateMatrixCenterReceiptV1 {
     /// Bind an independent receiver's checked registration to the exact
     /// inference source and independently authenticated reference center.
     pub fn check_source(
-        self,
+        &self,
         v: &PrivateTokenFoldVerifierV2<'_>,
         approved: ApprovedMatrixCenterV1,
     ) -> Result<(), VerifyError> {
@@ -66,7 +67,41 @@ impl PrivateMatrixCenterReceiptV1 {
         }
         Ok(())
     }
+    /// Compose two independently verified results. The endpoint must come
+    /// from this exact original statement and compiled matrix source.
+    pub fn bind_projection<F: ExtensionField>(
+        &self,
+        v: &PrivateTokenFoldVerifierV2<'_>,
+        approved: ApprovedMatrixCenterV1,
+        endpoint: super::PrivateTokenFoldEndpointsV2<F>,
+    ) -> Result<PrivateApprovedProjection<F>, VerifyError> {
+        self.check_source(v, approved)?;
+        if !v.owns_endpoint(&endpoint) {
+            return Err(invalid(
+                "projection was verified for a different original statement or matrix",
+            ));
+        }
+        Ok(PrivateApprovedProjection {
+            certificate: self.digest,
+            endpoint,
+        })
+    }
 }
+/// A conditional registration receipt and masked token endpoint bound to the
+/// same model and online statement. This auxiliary type confers no inference verdict.
+pub struct PrivateApprovedProjection<F: ExtensionField> {
+    certificate: [u8; 64],
+    endpoint: super::PrivateTokenFoldEndpointsV2<F>,
+}
+impl<F: ExtensionField> PrivateApprovedProjection<F> {
+    pub fn registration_sha512(&self) -> &[u8; 64] {
+        &self.certificate
+    }
+    pub fn into_endpoints(self) -> super::PrivateTokenFoldEndpointsV2<F> {
+        self.endpoint
+    }
+}
+
 fn invalid(reason: &'static str) -> VerifyError {
     VerifyError::InvalidPolicy { reason }
 }
@@ -161,6 +196,37 @@ impl PrivateMatrixCenterCheckV1 {
             self.draws,
         )?)
     }
+    /// Reproduce the public columns after binding exactly the canonical prefix
+    /// differences. This stateless query computation grants no opening authority.
+    pub fn prepare_local_draw<'c, 'p>(
+        &'c self,
+        prefix: &'p [u8],
+    ) -> Result<PrivateMatrixCenterDrawV1<'c, 'p>, VerifyError> {
+        let cells = self.plan.rows_data as usize * self.plan.coefficients.mask_len();
+        if prefix.len() != cells * 4 {
+            return Err(invalid("wrong registration difference count"));
+        }
+        let mut words = WireCursor::new(prefix);
+        while words.remaining() != 0 {
+            words.read_m31()?;
+        }
+        let raw = self.queries(prefix)?;
+        let sizes = [
+            self.geometry.planned_bytes(&raw, &self.limits)?,
+            self.center_geometry().planned_bytes(&raw, &self.limits)?,
+        ];
+        let size = sizes
+            .into_iter()
+            .try_fold(MARKER.len() + prefix.len(), usize::checked_add)
+            .filter(|&n| n <= self.limits.max_obp_bytes)
+            .ok_or_else(|| invalid("reference-center proof exceeds wire budget"))?;
+        Ok(PrivateMatrixCenterDrawV1 {
+            check: self,
+            prefix,
+            raw,
+            size,
+        })
+    }
     /// Parse one detached record, check both original Q44 trees at the common
     /// post-difference coordinates and check every data row in each opened column.
     /// No source-opening API is introduced here.
@@ -177,11 +243,11 @@ impl PrivateMatrixCenterCheckV1 {
         let l = self.plan.coefficients;
         let stride = l.mask_len() * 4;
         let prefixes = c.read_exact(self.plan.rows_data as usize * stride)?;
-        let mut words = WireCursor::new(prefixes);
-        while words.remaining() != 0 {
-            words.read_m31()?;
+        let draw = self.prepare_local_draw(prefixes)?;
+        if draw.size != bytes.len() {
+            return Err(invalid("incorrect complete reference-center proof length"));
         }
-        let q = self.queries(prefixes)?;
+        let q = draw.raw;
         let (candidate, traversal) =
             authenticate_columns(&mut c, self.geometry, &q, &self.root, &self.limits)?;
         let (approved, _) = authenticate_columns(
@@ -224,5 +290,41 @@ impl PrivateMatrixCenterCheckV1 {
     }
 }
 
+/// Public coordinates bound to the exact prefix bytes. The local issuer owns
+/// both source guards and must spend them before this phase.
+pub struct PrivateMatrixCenterDrawV1<'c, 'p> {
+    check: &'c PrivateMatrixCenterCheckV1,
+    prefix: &'p [u8],
+    raw: Vec<usize>,
+    size: usize,
+}
+impl PrivateMatrixCenterDrawV1<'_, '_> {
+    pub fn raw_draws(&self) -> &[usize] {
+        &self.raw
+    }
+    /// Verify the actual canonical detached frame without exporting its rows,
+    /// salts, prefix differences or private leaf openings.
+    pub fn verify_openings(
+        self,
+        model: &crate::Q44OpeningBundle,
+        center: &crate::Q44OpeningBundle,
+    ) -> Result<PrivateMatrixCenterReceiptV1, VerifyError> {
+        let mut frame = Redacted::new(Vec::new());
+        frame
+            .expose_secret_mut()
+            .try_reserve_exact(self.size)
+            .map_err(|_| invalid("cannot allocate bounded certificate"))?;
+        frame.expose_secret_mut().extend(MARKER);
+        frame.expose_secret_mut().extend(self.prefix);
+        for (bundle, g) in [
+            (model, self.check.geometry),
+            (center, self.check.center_geometry()),
+        ] {
+            let bytes = Redacted::new(bundle.encode_segment(g, &self.raw, &self.check.limits)?);
+            frame.expose_secret_mut().extend(bytes.expose_secret());
+        }
+        self.check.verify(frame.expose_secret())
+    }
+}
 #[cfg(test)]
 mod tests;

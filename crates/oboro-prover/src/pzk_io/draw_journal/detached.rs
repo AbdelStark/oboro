@@ -3,7 +3,10 @@ mod model;
 mod openings;
 use super::{invalid, PrivateTokenDrawJournal};
 use crate::{sample_leaf_salts, ProverError};
-pub use model::{PrivateSingletonModelGeneration, PrivateSingletonModelRegistration};
+pub use model::{
+    PrivateApprovedProjection, PrivateApprovedSingletonModel, PrivateMatrixReference,
+    PrivateSingletonModelGeneration, PrivateSingletonModelRegistration,
+};
 use oboro_core::{
     sample_uniform_ext, EntropySource, ExtensionField, OsCsprng, Redacted, WireLimits, M31,
 };
