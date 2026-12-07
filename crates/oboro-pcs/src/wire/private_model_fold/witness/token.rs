@@ -63,6 +63,7 @@ impl<F: ExtensionField> PrivateTokenFoldEndpointsV2<F> {
 /// A separately registered singleton layout. All digit, model, Stele and
 /// token coefficients are bound before one shared level-zero query barrier.
 pub struct PrivateTokenFoldVerifierV2<'a> {
+    expected: &'a PrivateInferenceInputV2,
     witness: PrivateWitnessFoldVerifierV2<'a>,
     token: TokenFoldPlan,
 }
@@ -136,11 +137,35 @@ impl<'a> PrivateTokenFoldVerifierV2<'a> {
             });
         }
         Ok(Self {
+            expected,
             witness,
             token: TokenFoldPlan {
                 source: token,
                 root: expected.token_sources[0].root,
             },
+        })
+    }
+
+    /// Replays an exact header plus Sections 0 through 4, while every original
+    /// opening is still absent. The normalized-length transcript gives the
+    /// same coordinates when Section 5 is appended with the corrected length.
+    /// Supplied masked Section 4 rows are local input. This derives public
+    /// query coordinates and does not issue, open or authenticate any column.
+    pub fn prepare_draw<F: ExtensionField>(
+        &self,
+        lookups: &PrivateLookupPlanV2,
+        prefix: &[u8],
+    ) -> Result<PrivateTokenFoldDrawV2<'a>, VerifyError> {
+        let prepared = self
+            .witness
+            .prepare::<F>(lookups, prefix, Some(&self.token))?;
+        prepared.rest.ensure_empty(None)?;
+        Ok(PrivateTokenFoldDrawV2 {
+            expected: self.expected,
+            source: self.token.source,
+            witness_root: prepared.witness_root,
+            row_root: prepared.row_root,
+            draws: prepared.draws,
         })
     }
 
@@ -155,6 +180,39 @@ impl<'a> PrivateTokenFoldVerifierV2<'a> {
             .ok_or(VerifyError::InvalidPolicy {
                 reason: "missing detached token fold",
             })
+    }
+}
+
+/// An exact pre-opening query from a replayed token-fold barrier. Consuming
+/// this in a producer's journal charges a fresh window even on repeated proofs.
+#[must_use]
+pub struct PrivateTokenFoldDrawV2<'a> {
+    expected: &'a PrivateInferenceInputV2,
+    source: PrivateTokenQ44SourceV2,
+    witness_root: [u8; 64],
+    row_root: [u8; 64],
+    draws: Vec<usize>,
+}
+impl<'a> PrivateTokenFoldDrawV2<'a> {
+    pub fn witness_root(&self) -> &[u8; 64] {
+        &self.witness_root
+    }
+    pub fn row_root(&self) -> &[u8; 64] {
+        &self.row_root
+    }
+    /// Match the escrow journal's immutable local source layout before
+    /// moving the raw query sequence together with its authenticated statement.
+    pub fn into_source_draws(
+        self,
+        source_id: u32,
+        layout: crate::mask_prefix::MaskPrefixLayout,
+    ) -> Result<(&'a PrivateInferenceInputV2, Vec<usize>), VerifyError> {
+        if self.source.source_id != source_id || self.source.layout != layout {
+            return Err(VerifyError::InvalidPolicy {
+                reason: "token draw journal uses a different original source or physical layout",
+            });
+        }
+        Ok((self.expected, self.draws))
     }
 }
 

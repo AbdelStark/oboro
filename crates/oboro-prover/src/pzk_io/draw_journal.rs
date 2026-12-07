@@ -91,6 +91,20 @@ impl<'a> PrivateTokenDrawJournal<'a> {
         &self.root
     }
 
+    /// Burn the complete raw draw sequence derived at the detached-token fold
+    /// barrier. The query token carries the original authenticated request.
+    /// This charges only this escrow tape. The dedicated Phase 1 PSC blocks
+    /// have their own single-use requirement. This method emits no opening.
+    pub fn reserve_fold(
+        &self,
+        pending: oboro_pcs::wire::PrivateTokenFoldDrawV2<'_>,
+        limits: &WireLimits,
+    ) -> Result<PrivateTokenDrawReservation<'_>, ProverError> {
+        let (authenticated, raw_draws) =
+            pending.into_source_draws(self.plan.source_id, self.plan.layout)?;
+        self.reserve(authenticated, raw_draws, limits)
+    }
+
     /// Match the application's authenticated request and original opened root.
     /// The caller obtains the raw sequence from the appropriate PCS transcript
     /// barrier. This function checks its extent and budget, not its derivation.

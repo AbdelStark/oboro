@@ -11,9 +11,9 @@ use crate::wire::{
     PrivateDigitProjectionV2, PrivateDigitReductionV2, PrivateLookupPlanV2, VerifyError,
 };
 use crate::{merkle_q44::Q44VerificationPlan, CirclePoint, Q44OpeningBundle, Q44SegmentGeometry};
-use oboro_core::{wire::PrivateInferenceInputV2, ExtensionField, Sha512, WireLimits};
+use oboro_core::{wire::PrivateInferenceInputV2, ExtensionField, Sha512, WireCursor, WireLimits};
 use token::TokenFoldPlan;
-pub use token::{PrivateTokenFoldEndpointsV2, PrivateTokenFoldVerifierV2};
+pub use token::{PrivateTokenFoldDrawV2, PrivateTokenFoldEndpointsV2, PrivateTokenFoldVerifierV2};
 
 /// Verifies a single dyadic projection at sampled columns of the original
 /// registered model and the Section 1 witness tree. No proof producer or
@@ -124,6 +124,56 @@ impl<'a> PrivateWitnessFoldVerifierV2<'a> {
         token: Option<&TokenFoldPlan>,
     ) -> Result<FoldResult<F>, VerifyError> {
         let m = &self.model;
+        let PreparedFold {
+            geometry,
+            witness_root,
+            rows,
+            coins,
+            draws: q,
+            mut rest,
+            ..
+        } = self.prepare::<F>(lookups, proof, token)?;
+        let (_, mut openings) = rest.read_section(5)?;
+        rest.ensure_empty(None)?;
+        if openings.read_u32()? != if token.is_some() { 3 } else { 2 } {
+            return Err(VerifyError::MalformedPayload {
+                reason: "expected original model and witness opening segments",
+            });
+        }
+        let distinct = m.check_model_columns(&mut openings, &q, &rows[self.groups], &coins)?;
+        let (witness, plan) =
+            authenticate_columns(&mut openings, geometry, &q, &witness_root, &m.limits)?;
+        self.check_witness_columns(&witness, &plan, &rows, &coins, geometry)?;
+        let counts = PrivateModelFoldCountsV2 {
+            raw_draws: q.len(),
+            distinct_leaves: distinct,
+        };
+        let endpoints = match token {
+            Some(t) => {
+                let start = self.groups + 2;
+                let mask_base = self.groups * self.times + start * F::DEGREE;
+                let input = token::TokenOpening {
+                    witness: &witness,
+                    mask_base,
+                    rows: &rows[start..],
+                    psc_y: coins.psc_y,
+                };
+                t.check_columns(&mut openings, &q, &m.limits, input)?;
+                Some(t.endpoints(proof, counts, coins.time, &rows[start..])?)
+            }
+            None => None,
+        };
+        openings.ensure_empty(Some(5))?;
+        Ok(FoldResult { counts, endpoints })
+    }
+
+    fn prepare<'p, F: ExtensionField>(
+        &self,
+        lookups: &PrivateLookupPlanV2,
+        proof: &'p [u8],
+        token: Option<&TokenFoldPlan>,
+    ) -> Result<PreparedFold<'p, F>, VerifyError> {
+        let m = &self.model;
         let token_rows = if token.is_some() { 4 } else { 0 };
         let row_count = self.groups + 2 + token_rows;
         let active = self.groups * self.times + row_count * F::DEGREE;
@@ -203,43 +253,20 @@ impl<'a> PrivateWitnessFoldVerifierV2<'a> {
             });
         }
         self.check_terminal(&state, &rows)?;
-        let (mut tr, coins, mut rest) = state.into_pcs_parts();
+        let (mut tr, coins, rest) = state.into_pcs_parts();
         tr.absorb_bytes(domains.plan, &[geometry.tree_depth, geometry.cap_depth])?;
         tr.absorb_pcs_level_root(0, domains.barrier, &claimed)?;
         let q =
             tr.squeeze_query_indices(0, domains.queries, 1usize << geometry.tree_depth, m.draws)?;
-        let (_, mut openings) = rest.read_section(5)?;
-        rest.ensure_empty(None)?;
-        if openings.read_u32()? != if token.is_some() { 3 } else { 2 } {
-            return Err(VerifyError::MalformedPayload {
-                reason: "expected original model and witness opening segments",
-            });
-        }
-        let distinct = m.check_model_columns(&mut openings, &q, &rows[self.groups], &coins)?;
-        let (witness, plan) =
-            authenticate_columns(&mut openings, geometry, &q, &witness_root, &m.limits)?;
-        self.check_witness_columns(&witness, &plan, &rows, &coins, geometry)?;
-        let counts = PrivateModelFoldCountsV2 {
-            raw_draws: q.len(),
-            distinct_leaves: distinct,
-        };
-        let endpoints = match token {
-            Some(t) => {
-                let start = self.groups + 2;
-                let mask_base = self.groups * self.times + start * F::DEGREE;
-                let input = token::TokenOpening {
-                    witness: &witness,
-                    mask_base,
-                    rows: &rows[start..],
-                    psc_y: coins.psc_y,
-                };
-                t.check_columns(&mut openings, &q, &m.limits, input)?;
-                Some(t.endpoints(proof, counts, coins.time, &rows[start..])?)
-            }
-            None => None,
-        };
-        openings.ensure_empty(Some(5))?;
-        Ok(FoldResult { counts, endpoints })
+        Ok(PreparedFold {
+            geometry,
+            witness_root,
+            rows,
+            coins,
+            draws: q,
+            row_root: claimed,
+            rest,
+        })
     }
 
     fn check_terminal<F: ExtensionField>(
@@ -307,6 +334,16 @@ impl<'a> PrivateWitnessFoldVerifierV2<'a> {
         }
         Ok(())
     }
+}
+
+struct PreparedFold<'a, F> {
+    geometry: Q44SegmentGeometry,
+    witness_root: [u8; 64],
+    rows: Vec<Vec<F>>,
+    coins: PrivateDigitChallengesV2<F>,
+    draws: Vec<usize>,
+    row_root: [u8; 64],
+    rest: WireCursor<'a>,
 }
 
 struct FoldResult<F> {

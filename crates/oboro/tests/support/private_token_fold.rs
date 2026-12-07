@@ -76,10 +76,19 @@ fn instance<F: ExtensionField>(
     source: PrivateTokenQ44SourceV2,
     client: [u8; 64],
 ) -> Fixture<F> {
+    instance_with_descriptor(g, m, source, client, descriptor())
+}
+fn instance_with_descriptor<F: ExtensionField>(
+    g: usize,
+    m: &TokenTables,
+    source: PrivateTokenQ44SourceV2,
+    client: [u8; 64],
+    descriptor: PrivateRequestIo,
+) -> Fixture<F> {
     fixture_with_sources(
         g as u8,
         Some((m.base.witness_tree.root(), 0)),
-        Some((client, descriptor())),
+        Some((client, descriptor)),
         |model| {
             model.blueprint.ir_static_digest =
                 PrivateTokenFoldVerifierV2::registered_ir(&BASE_IR, WID, source);
@@ -120,6 +129,15 @@ fn sections<F: ExtensionField>(
     rows: &[Vec<F>],
     override_q: Option<&[usize]>,
 ) -> (Vec<u8>, Vec<u8>) {
+    let (four, five, _) = sections_and_queries(f, t, rows, override_q);
+    (four, five)
+}
+fn sections_and_queries<F: ExtensionField>(
+    f: &mut Fixture<F>,
+    t: &TokenTables,
+    rows: &[Vec<F>],
+    override_q: Option<&[usize]>,
+) -> (Vec<u8>, Vec<u8>, Vec<usize>) {
     let mut table = word(rows.len() as u32);
     for (i, row) in rows.iter().enumerate() {
         table.extend(word(i as u32));
@@ -166,7 +184,15 @@ fn sections<F: ExtensionField>(
                 .unwrap(),
         );
     }
-    (four, five)
+    (four, five, q)
+}
+
+fn through_four<F: ExtensionField>(f: &Fixture<F>, four: &[u8]) -> Vec<u8> {
+    let mut bytes = artifact(f, four, &[]);
+    bytes.truncate(bytes.len() - 8);
+    let len = bytes.len() - 16;
+    bytes[..16].copy_from_slice(&f.expected.header(len as u64).encode());
+    bytes
 }
 fn checked<'a, F: ExtensionField>(
     f: &'a Fixture<F>,
@@ -187,9 +213,25 @@ fn test<F: ExtensionField>(g: usize) {
     let source = assignment();
     let mut f = instance::<F>(g, &t, source, t.tree.root());
     let rows = all_rows(&f, &t, g);
-    let (four, five) = sections(&mut f, &t, &rows, None);
+    let (four, five, queries) = sections_and_queries(&mut f, &t, &rows, None);
     let bytes = artifact(&f, &four, &five);
     let check = checked(&f, source).unwrap();
+    let prefix = through_four(&f, &four);
+    let draw = check.prepare_draw::<F>(&f.lookup, &prefix).unwrap();
+    assert_eq!(draw.witness_root(), &t.base.witness_tree.root());
+    assert_eq!(draw.row_root(), &four[6..70]);
+    let (authorized, q) = draw.into_source_draws(ID, source.layout).unwrap();
+    assert_eq!(authorized, &f.expected);
+    assert_eq!(q, queries);
+    assert!(check.prepare_draw::<F>(&f.lookup, &bytes).is_err());
+    let mut bad = four.clone();
+    bad[6] ^= 1;
+    assert!(check
+        .prepare_draw::<F>(&f.lookup, &through_four(&f, &bad))
+        .is_err());
+    assert!(check
+        .prepare_draw::<F>(&f.lookup, &through_four(&f, &[]))
+        .is_err());
     let eq = (0..T).map(|i| eq(i, &f.coins[..6])).collect::<Vec<_>>();
     let at_time = std::array::from_fn(|r| {
         rows[g + 2 + r][source.layout.mask_len()..][..T]
@@ -354,3 +396,86 @@ fn detached_token_rows_match_the_client_source_implementation() {
 
 #[path = "private_token_fold_translation.rs"]
 mod translation;
+
+#[cfg(all(feature = "proving", any(target_os = "linux", target_os = "macos")))]
+#[test]
+fn nc_token_psc_preopening_actual_journal_charges_each_causal_draw_before_any_opening() {
+    use oboro::core::Vocabulary;
+    use oboro::prover::FsWalEpochStore;
+    use oboro::prover::{
+        EpochStorePolicy, PrivateOutputChecks, PrivateTokenDrawJournal, PrivateTokenPlan,
+        PzkIoWitness,
+    };
+    let original = PzkIoWitness::new([1; 32], 0, words()).unwrap();
+    let source = assignment();
+    let plan = PrivateTokenPlan {
+        request_index: 0,
+        source_id: ID,
+        vocabulary: Vocabulary::Llama3_8B,
+        checked_capacity: 16,
+        layout: source.layout,
+    };
+    let path = std::env::temp_dir().join(format!(
+        "oboro-private-detached-journal-{}",
+        std::process::id()
+    ));
+    let journal = PrivateTokenDrawJournal::create(
+        &original,
+        plan,
+        13,
+        PrivateOutputChecks::Subset(&[0, 2]),
+        Q,
+        &path,
+        EpochStorePolicy::AllowLocalEpochWal,
+    )
+    .unwrap();
+    let t = materials::<Ext12M31>(2);
+    let limits = WireLimits::default();
+    // These are preopening data in a test. No membership or relation verdict is
+    // available until the independently authenticated Section 5 is supplied.
+    let run = |id: u32, root: [u8; 64]| {
+        let declared = PrivateTokenQ44SourceV2 {
+            source_id: id,
+            ..source
+        };
+        let mut f = instance_with_descriptor::<Ext12M31>(
+            2,
+            &t,
+            declared,
+            root,
+            original.descriptor().clone(),
+        );
+        let rows = all_rows(&f, &t, 2);
+        let (four, _, q) = sections_and_queries(&mut f, &t, &rows, None);
+        let check = checked(&f, declared).unwrap();
+        let pending = check
+            .prepare_draw::<Ext12M31>(&f.lookup, &through_four(&f, &four))
+            .unwrap();
+        journal.reserve_fold(pending, &limits).map(|burn| {
+            assert_eq!(burn.raw_draws(), &q);
+            assert_eq!(burn.root(), &root);
+            burn.attempt()
+        })
+    };
+    assert!(run(ID + 1, *journal.root()).is_err());
+    assert!(run(ID, [99; 64]).is_err());
+    assert_eq!(
+        FsWalEpochStore::open(&path)
+            .unwrap()
+            .reservation_progress()
+            .unwrap()
+            .reserved(),
+        0
+    );
+    assert_eq!(run(ID, *journal.root()).unwrap(), 0);
+    assert!(run(ID, *journal.root()).is_err());
+    assert_eq!(
+        FsWalEpochStore::open(&path)
+            .unwrap()
+            .reservation_progress()
+            .unwrap()
+            .reserved(),
+        1
+    );
+    std::fs::remove_file(path).unwrap();
+}

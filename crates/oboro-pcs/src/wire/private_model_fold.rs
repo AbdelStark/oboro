@@ -15,7 +15,8 @@ use oboro_core::{
     wire::PrivateInferenceInputV2, ExtensionField, Sha512, WireCursor, WireError, WireLimits, M31,
 };
 pub use witness::{
-    PrivateTokenFoldEndpointsV2, PrivateTokenFoldVerifierV2, PrivateWitnessFoldVerifierV2,
+    PrivateTokenFoldDrawV2, PrivateTokenFoldEndpointsV2, PrivateTokenFoldVerifierV2,
+    PrivateWitnessFoldVerifierV2,
 };
 
 /// Counts describe sampled equalities only. Repeated raw draws use one Merkle leaf.
