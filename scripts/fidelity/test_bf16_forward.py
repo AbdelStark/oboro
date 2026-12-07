@@ -1,0 +1,277 @@
+#!/usr/bin/env python3
+"""Check the device lattice rounding against the host integer oracle.
+
+Set OBORO_BF16_FORWARD to a library built from bf16_forward.cu, either with nvcc
+or, for the host-only lattice entry point, with a C++ compiler:
+    c++ -x c++ -std=c++17 -O2 -shared -fPIC bf16_forward.cu -o forward.so
+"""
+
+import ctypes
+import importlib
+import os
+import random
+import sys
+import unittest
+from pathlib import Path
+
+import canonical_ops as ops
+import numpy as np
+
+
+def oracle(w, x):
+    return ops.round_dot_integer(
+        sum(ops.INTEGER[a] * ops.INTEGER[b] for a, b in zip(w, x, strict=True))
+    )
+
+
+class LatticeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        path = os.environ.get("OBORO_BF16_FORWARD")
+        if not path:
+            raise unittest.SkipTest("OBORO_BF16_FORWARD is not set")
+        cls.dot = ctypes.CDLL(path).oboro_bf16_lattice_dot
+        cls.dot.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int]
+        cls.dot.restype = ctypes.c_uint16
+
+    def check(self, w, x):
+        a = (ctypes.c_uint16 * len(w))(*w)
+        b = (ctypes.c_uint16 * len(x))(*x)
+        try:
+            expected = oracle(w, x)
+        except ValueError:
+            expected = 0xFFFF
+        self.assertEqual(self.dot(a, b, len(w)), expected, (w[:4], x[:4], len(w)))
+
+    def test_random_words_and_exponent_bands(self):
+        rng = random.Random(20261207)
+        finite = [w for w in range(0x10000) if (w & 0x7FFF) <= 0x7F7F]
+        for _ in range(3000):
+            k = rng.choice([1, 2, 3, 7, 64, 128, 4096])
+            centre = rng.randrange(0, 255)
+            band = rng.choice([0, 1, 3, 30, 255])
+
+            def word(centre=centre, band=band):
+                if rng.random() < 0.1:
+                    return rng.choice(finite)
+                e = min(254, max(0, centre + rng.randint(-band, band)))
+                return (rng.getrandbits(1) << 15) | (e << 7) | rng.getrandbits(7)
+
+            self.check([word() for _ in range(k)], [word() for _ in range(k)])
+
+    def test_ties_cancellation_signed_zero_and_overflow(self):
+        one, half_ulp = 0x3F80, 0x3B80  # 1 and 2^-8
+        cases = [
+            ([one, 0x3B80], [one, one]),  # 1 + 2^-8: tie, even stays down
+            ([0x3F81, half_ulp], [one, one]),  # odd tie rounds up
+            ([one, 0xBF80], [one, one]),  # exact cancellation gives +0
+            ([0x8000, 0x8000], [one, one]),  # negative zeros give +0
+            ([0x0001], [0x8001]),  # negative product far below the lattice
+            ([0x7F7F, 0x7F7F], [0x3F80, 0x3F80]),  # overflow past finite
+            ([0x7F7F, 0x0001], [0x3F80, 0x3F80]),  # sticky bit at the top
+            ([0x0001] * 3, [0x3F80] * 3),
+        ]
+        for w, x in cases:
+            a = (ctypes.c_uint16 * len(w))(*w)
+            b = (ctypes.c_uint16 * len(x))(*x)
+            try:
+                expected = oracle(w, x)
+            except ValueError:
+                expected = 0xFFFF
+            self.assertEqual(self.dot(a, b, len(w)), expected, (w, x))
+
+
+class DeviceTests(unittest.TestCase):
+    """Each device kernel against its host oracle. Requires CUDA and OBORO_BF16_FORWARD."""
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            import torch
+        except ImportError:
+            raise unittest.SkipTest("requires torch") from None
+        path = os.environ.get("OBORO_BF16_FORWARD")
+        if not path or not torch.cuda.is_available():
+            raise unittest.SkipTest("requires CUDA and OBORO_BF16_FORWARD")
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        gen = importlib.import_module("llama31-device-generate")
+        cls.torch, cls.gen, cls.k = torch, gen, gen.Kernels(path)
+        cls.errors = torch.zeros(1, dtype=torch.int32, device="cuda")
+        cls.stream = torch.cuda.current_stream().cuda_stream
+        cls.rng = np.random.default_rng(20261207)
+
+    def dev(self, a):
+        return self.torch.from_numpy(np.array(a, dtype=np.uint16).view(np.int16)).cuda()
+
+    def host(self, t):
+        return t.cpu().numpy().view(np.uint16)
+
+    def words(self, shape, spread=8):
+        return ops.round_bf16(
+            self.rng.normal(size=shape)
+            * 2.0 ** self.rng.integers(-spread, spread, size=shape)
+        )
+
+    def test_add_multiply_and_silu(self):
+        p = self.gen.ptr
+        a, b = self.words((3, 4096)), self.words((3, 4096))
+        da, db, out = self.dev(a), self.dev(b), self.dev(np.zeros_like(a))
+        table = self.dev(ops._unaries()[1])
+        for op, expected in (
+            (0, ops.add(a, b)),
+            (1, ops.multiply(a, b)),
+            (2, ops.silu(a)),
+        ):
+            self.k.rows(
+                p(da),
+                4096,
+                p(db),
+                4096,
+                p(out),
+                4096,
+                4096,
+                3,
+                op,
+                p(table),
+                p(self.errors),
+                self.stream,
+            )
+            np.testing.assert_array_equal(self.host(out), expected)
+        self.assertEqual(int(self.errors.item()), 0)
+
+    def test_rmsnorm(self):
+        p = self.gen.ptr
+        x, gamma = self.words((5, 4096), 20), self.words(4096, 3)
+        dx, dg, out = self.dev(x), self.dev(gamma), self.dev(np.zeros_like(x))
+        self.k.rmsnorm(
+            p(dx),
+            4096,
+            p(dg),
+            p(out),
+            4096,
+            4096,
+            5,
+            ops.EPSILON,
+            p(self.errors),
+            self.stream,
+        )
+        np.testing.assert_array_equal(self.host(out), ops.norm(x[None], gamma)[0])
+
+    def test_rotate(self):
+        p = self.gen.ptr
+        kv = self.gen.kv
+        rope = self.words((1024, 128), 1)
+        x = self.words((4, 32 * 128))
+        dx, dr, out = self.dev(x), self.dev(rope), self.dev(np.zeros_like(x))
+        for first in (0, 700):
+            self.k.rotate(
+                p(dx),
+                4096,
+                p(dr),
+                p(out),
+                4096,
+                32,
+                first,
+                4,
+                p(self.errors),
+                self.stream,
+            )
+            for t in range(4):
+                row = x[t].reshape(32, 128)
+                want = row if first + t == 0 else kv.rotate(ops, row, rope[first + t])
+                np.testing.assert_array_equal(self.host(out)[t], want.reshape(-1))
+
+    def test_resolve_matches_exact_dot_for_every_row(self):
+        p = self.gen.ptr
+        w, x = self.words((96, 4096), 30), self.words((2, 4096), 30)
+        w[0, :2], x[0, :2] = 0x3F80, (0x3F80, 0x3B80)  # a tie is still resolved exactly
+        out = self.dev(np.full((2, 96), 0x7FFF, dtype=np.uint16))
+        dw, dx = self.dev(w), self.dev(x)
+        self.k.resolve(
+            p(dw), p(dx), 4096, p(out), 96, 2, 96, 4096, p(self.errors), self.stream
+        )
+        got = self.host(out)
+        for t in range(2):
+            for r in range(96):
+                try:
+                    want = oracle(w[r], x[t])
+                except ValueError:
+                    want = 0
+                self.assertEqual(got[t, r], want, (t, r))
+
+    def test_decode_projection_against_host_certify(self):
+        import canonical_linear as linear
+
+        p, torch = self.gen.ptr, self.torch
+        w, x = self.words((512, 4096), 4), self.words((1, 4096), 4)
+        # Rows 0..255 have an exact dot on a BF16 midpoint, so no enclosure certifies
+        # them: they must be listed and resolved on the lattice, both tie directions.
+        x[0, :2] = (0x3F80, 0x3B80)
+        w[:256] = 0
+        w[:256, 0] = np.where(np.arange(256) % 2, 0x3F81, 0x3F80)
+        w[:256, 1] = 0x3F80
+        dw, dx = self.dev(w), self.dev(x)
+        row_max = torch.from_numpy(ops.F64[(w & 0x7FFF).max(axis=1)]).cuda()
+        factor = torch.empty(1, dtype=torch.float64, device="cuda")
+        est = ops.F64[x] @ ops.F64[w].T
+        want = linear.certify(est, w, x, ops.F64[(w & 0x7FFF).max(axis=1)])
+        pending = torch.zeros(513, dtype=torch.int32, device="cuda")
+        out = self.dev(np.zeros((1, 512), dtype=np.uint16))
+        self.k.enclosure(p(dx), 4096, 4096, 1, p(factor), self.stream)
+        self.k.gemv_factor(
+            p(dw),
+            p(dx),
+            p(row_max),
+            p(out),
+            4096,
+            512,
+            p(factor),
+            p(pending),
+            p(self.errors),
+            self.stream,
+        )
+        np.testing.assert_array_equal(self.host(out), want)
+        self.assertEqual(sorted(want[0, :2]), [0x3F80, 0x3F82])
+        self.assertGreaterEqual(int(pending[0]), 256)
+        self.assertEqual(int(self.errors.item()), 0)
+
+    def test_digit_widths(self):
+        from llama31_l1_capture import digit_count
+
+        p, torch = self.gen.ptr, self.torch
+        rows = self.words((3, 6000), 40)
+        rows[1] = 0
+        rows[2, :10] = 0x8000
+        cap = self.dev(rows)
+        offsets = torch.tensor([0, 100, 5000], dtype=torch.int32, device="cuda")
+        lengths = torch.tensor([100, 4900, 1000], dtype=torch.int32, device="cuda")
+        out = torch.empty((3, 3), dtype=torch.uint8, device="cuda")
+        from llama31_l1_capture import HIGH, LOW
+
+        # Keep both tables alive: a freed temporary can be reused by the next one.
+        low, high = self.dev(LOW), self.dev(HIGH)
+
+        self.k.digit_widths(
+            p(cap),
+            6000,
+            p(offsets),
+            p(lengths),
+            p(low),
+            p(high),
+            p(out),
+            3,
+            3,
+            self.stream,
+        )
+        want = [
+            [
+                digit_count(r[o : o + n])
+                for o, n in ((0, 100), (100, 4900), (5000, 1000))
+            ]
+            for r in rows
+        ]
+        np.testing.assert_array_equal(out.cpu().numpy(), want)
+
+
+if __name__ == "__main__":
+    unittest.main()
