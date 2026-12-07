@@ -129,6 +129,34 @@ fn add_activation(
     Ok(())
 }
 
+/// Split public arithmetic into bounded, contiguous chunks; return results in the input order.
+fn ordered_chunks<T: Sync, R: Send>(
+    items: &[T],
+    workers: usize,
+    evaluate: impl Fn(&[T]) -> Result<R, OboroError> + Sync,
+) -> Result<Vec<R>, OboroError> {
+    if workers == 1 || items.len() <= 1 {
+        return Ok(vec![evaluate(items)?]);
+    }
+    let mut chunks = items.chunks(items.len().div_ceil(workers));
+    let first = chunks.next().expect("nonempty input");
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for chunk in chunks {
+            handles.push(std::thread::Builder::new().spawn_scoped(scope, || evaluate(chunk))?);
+        }
+        let mut out = vec![evaluate(first)?];
+        for handle in handles {
+            out.push(
+                handle
+                    .join()
+                    .unwrap_or_else(|e| std::panic::resume_unwind(e))?,
+            );
+        }
+        Ok(out)
+    })
+}
+
 /// One ordered cohort of a reply-wide statement: its own request context, the
 /// clear activations, and the served words and diagonals claimed for this tile.
 pub struct ReplyCohort<'a> {
@@ -262,9 +290,37 @@ impl Bf16ProjectionAnchor {
         h.finalize()
     }
 
+    fn cohort_digest(&self, c: &Bound) -> Result<[u8; 64], OboroError> {
+        if c.outputs.len() != c.activations.len() || c.diagonals.len() != c.activations.len() {
+            return Err(invalid("joint claims omit or add a position"));
+        }
+        let mut h = Sha512::new();
+        h.update(b"OBORO-OBPR2-claims");
+        h.update(&c.binding);
+        for (p, ((&grid, y), sums)) in c.grids.iter().zip(c.outputs).zip(c.diagonals).enumerate() {
+            Bf16ProjectionContractions::verify_diagonal_outputs(
+                self.weight_grid,
+                grid,
+                self.k,
+                self.rows,
+                sums,
+                y,
+            )?;
+            h.update(&(p as u32).to_le_bytes());
+            h.update(&digest(y.iter().map(|w| w.to_le_bytes())));
+            h.update(&digest(sums.iter().map(|w| w.to_le_bytes())));
+        }
+        Ok(h.finalize())
+    }
+
     /// Absorb every cohort's context and claims, in order, before any challenge.
     /// A reply-wide statement has its own domain and also binds the cohort count.
-    fn prepare_joint(&self, cohorts: &[Bound], reply: bool) -> Result<Prepared, OboroError> {
+    fn prepare_joint(
+        &self,
+        cohorts: &[Bound],
+        reply: bool,
+        workers: usize,
+    ) -> Result<Prepared, OboroError> {
         let mut tr = Transcript512::new(if reply {
             b"OBORO-public-bf16-reply-diagonal-ext16-v1"
         } else {
@@ -278,30 +334,16 @@ impl Bf16ProjectionAnchor {
         if reply {
             tr.absorb_u64(b"reply-cohorts", cohorts.len() as u64)?;
         }
-        for c in cohorts {
-            if c.outputs.len() != c.activations.len() || c.diagonals.len() != c.activations.len() {
-                return Err(invalid("joint claims omit or add a position"));
-            }
-            let mut h = Sha512::new();
-            h.update(b"OBORO-OBPR2-claims");
-            h.update(&c.binding);
-            for (p, ((&grid, y), sums)) in
-                c.grids.iter().zip(c.outputs).zip(c.diagonals).enumerate()
-            {
-                Bf16ProjectionContractions::verify_diagonal_outputs(
-                    self.weight_grid,
-                    grid,
-                    self.k,
-                    self.rows,
-                    sums,
-                    y,
-                )?;
-                h.update(&(p as u32).to_le_bytes());
-                h.update(&digest(y.iter().map(|w| w.to_le_bytes())));
-                h.update(&digest(sums.iter().map(|w| w.to_le_bytes())));
-            }
+        // Workers only see immutable claims. The one transcript absorbs digests in wire order.
+        let digests = ordered_chunks(cohorts, workers, |chunk| {
+            chunk
+                .iter()
+                .map(|c| self.cohort_digest(c))
+                .collect::<Result<Vec<_>, _>>()
+        })?;
+        for (c, digest) in cohorts.iter().zip(digests.into_iter().flatten()) {
             tr.absorb_digest(b"joint-context", &c.binding)?;
-            tr.absorb_digest(b"joint-claims", &h.finalize())?;
+            tr.absorb_digest(b"joint-claims", &digest)?;
         }
         let lo = equality(&mut tr, self.low_output_bits, b"low-output-coordinate")?;
         let hi = equality(
@@ -323,10 +365,6 @@ impl Bf16ProjectionAnchor {
             .flat_map(|&w| hi.iter().map(move |&h| w * h))
             .collect();
         rows.resize(dw.next_power_of_two() * hi.len(), F::ZERO);
-        let mut input = vec![[0i64; 16]; self.k];
-        let mut value = F::ZERO;
-        // Every extension product is hoisted out of the coordinate and row loops,
-        // which then cost base-field scalings only. The sums are the same field elements.
         let row_weights: Vec<[u32; 16]> = (0..self.rows)
             .map(|o| (lo[o % lo.len()] * hi[o / lo.len()]).to_m31_limbs())
             .map(|limbs| limbs.map(M31::value))
@@ -334,23 +372,43 @@ impl Bf16ProjectionAnchor {
         let positions = cohorts
             .iter()
             .flat_map(|c| c.activations.iter().zip(&c.grids).zip(c.diagonals));
+        let mut weighted = Vec::new();
         for (p, ((x, &grid), sums)) in positions.enumerate() {
             let lambda: F = if p == 0 {
                 F::ONE
             } else {
                 tr.squeeze_ext(ChallengePhase::Sumcheck, b"position-coefficient")?
             };
-            let scaled: Vec<_> = z_powers[..grid.len()]
-                .iter()
-                .map(|&power| (lambda * power).to_m31_limbs().map(|w| w.value() as i32))
-                .collect();
-            add_activation(&mut input, x, grid, &scaled)?;
-            let by_diagonal = fold_rows(&row_weights, sums, dw + grid.len() - 1);
-            let at_position = by_diagonal
-                .iter()
-                .zip(&z_powers)
-                .fold(F::ZERO, |s, (&sum, &power)| s + sum * power);
-            value += lambda * at_position;
+            weighted.push((lambda, x.as_slice(), grid, sums.as_slice()));
+        }
+        let partials = ordered_chunks(&weighted, workers, |chunk| {
+            let mut input = vec![[0i64; 16]; self.k];
+            let mut value = F::ZERO;
+            for &(lambda, x, grid, sums) in chunk {
+                let scaled: Vec<_> = z_powers[..grid.len()]
+                    .iter()
+                    .map(|&power| (lambda * power).to_m31_limbs().map(|w| w.value() as i32))
+                    .collect();
+                add_activation(&mut input, x, grid, &scaled)?;
+                let by_diagonal = fold_rows(&row_weights, sums, dw + grid.len() - 1);
+                let at_position = by_diagonal
+                    .iter()
+                    .zip(&z_powers)
+                    .fold(F::ZERO, |s, (&sum, &power)| s + sum * power);
+                value += lambda * at_position;
+            }
+            Ok((input, value))
+        })?;
+        let mut partials = partials.into_iter();
+        let (mut input, mut value) = partials.next().expect("nonempty joint statement");
+        // The global add_activation bound also covers the sum of disjoint worker chunks.
+        for (partial, term) in partials {
+            value += term;
+            for (dst, src) in input.iter_mut().zip(partial) {
+                for (limb, addend) in dst.iter_mut().zip(src) {
+                    *limb += addend;
+                }
+            }
         }
         let mut input: Vec<_> = input
             .into_iter()
@@ -464,7 +522,7 @@ impl Bf16ProjectionAnchor {
             rows,
             columns,
             value,
-        } = self.prepare_joint(&[cohort], false)?;
+        } = self.prepare_joint(&[cohort], false, 1)?;
         self.claim(&rows, &columns, value)
             .verify_encoded(&mut transcript, body, &nested)?;
         Ok(outputs)
@@ -565,12 +623,17 @@ impl Bf16ProjectionAnchor {
         };
         self.validate_portable(&nested)?;
         let body = cur.read_exact(nested.max_obp_bytes)?;
+        let workers = if cfg!(feature = "parallel-reply") && cohorts.len() > 1 {
+            std::thread::available_parallelism().map_or(1, |n| n.get().min(8))
+        } else {
+            1
+        };
         let Prepared {
             mut transcript,
             rows,
             columns,
             value,
-        } = self.prepare_joint(&self.bind_reply(cohorts, limits)?, true)?;
+        } = self.prepare_joint(&self.bind_reply(cohorts, limits)?, true, workers)?;
         Ok(self
             .claim(&rows, &columns, value)
             .verify_encoded(&mut transcript, body, &nested)?)
@@ -602,7 +665,7 @@ impl Bf16ProjectionAnchor {
         };
         self.validate_portable(&nested)?;
         let cohort = [self.bind(context, layout, activations, outputs, diagonals)];
-        let proof = self.prepare_joint(&cohort, false)?.open(
+        let proof = self.prepare_joint(&cohort, false, 1)?.open(
             self,
             backend,
             packed_weights,
@@ -676,7 +739,7 @@ impl Bf16ProjectionAnchor {
             ..*limits
         };
         self.validate_portable(&nested)?;
-        let proof = self.prepare_joint(&bound, true)?.open_selected(
+        let proof = self.prepare_joint(&bound, true, 1)?.open_selected(
             self,
             backend,
             packed_weights,
@@ -721,6 +784,22 @@ impl Bf16ProjectionAnchor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chunk_results_keep_order_and_propagate_late_errors() {
+        let items: Vec<_> = (0..31).collect();
+        for workers in [1, 2, 5, 8] {
+            let parts = ordered_chunks(&items, workers, |chunk| Ok(chunk.to_vec())).unwrap();
+            assert_eq!(parts.concat(), items);
+            assert!(ordered_chunks(&items, workers, |chunk| {
+                if chunk.contains(&30) {
+                    return Err(invalid("invalid final position"));
+                }
+                Ok(())
+            })
+            .is_err());
+        }
+    }
 
     #[test]
     fn replay_reads_served_words_at_authenticated_offsets_in_an_archive() {

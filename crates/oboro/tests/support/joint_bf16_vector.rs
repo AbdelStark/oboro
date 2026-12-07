@@ -870,6 +870,11 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
     let mut swapped = all.clone();
     swapped.swap(3, 4);
     assert!(verify(&swapped, &honest, &opening).is_err());
+    // Each half still contains its own complete cohorts and valid local digests.
+    // The global transcript binds which half occurs first.
+    let mut reversed_halves = all.clone();
+    reversed_halves.rotate_left(16);
+    assert!(verify(&reversed_halves, &honest, &opening).is_err());
     let mut repeated = all.clone();
     repeated[31] = 30;
     assert!(verify(&repeated, &honest, &opening).is_err());

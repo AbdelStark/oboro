@@ -13,6 +13,7 @@ simd-sha512 = ["oboro-sha512-simd/simd-sha512", "oboro-verifier/simd-sha512", "o
 default = ["proving"]
 proving = ["dep:oboro-prover", "dep:oboro-cuda"]
 verifier-only = []
+parallel-reply = []
 parallel-q44 = ["oboro-verifier/parallel-q44"]
 insecure-test-policy = ["oboro-verifier/insecure-test-policy", "oboro-prover?/insecure-test-policy"]
 
