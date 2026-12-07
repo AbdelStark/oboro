@@ -9,7 +9,7 @@ use super::append::KV_BYTES_PER_POSITION;
 use super::block_joint::VerifiedProjection;
 use super::*;
 use crate::public_bf16_projection::{ReplyCohort, ReplyWordLayout};
-use crate::public_bf16_singleton::CausalSequence;
+use crate::public_bf16_singleton::{CausalSequence, PriorTraceWorker};
 use oboro_core::{sha512, transcript::round_error_up, WireCursor};
 use oboro_pcs::udr::require_policy3_security;
 use std::sync::Arc;
@@ -409,6 +409,8 @@ impl ModelRegistry {
         }
         drop(sources);
 
+        let mut worker =
+            PriorTraceWorker::for_reply(tokens.len(), shape.kv_heads * shape.head_width);
         let mut graph = CausalSequence::new(&shape, EPSILON_BITS)?;
         let mut results = Vec::with_capacity(tokens.len());
         for (g, group) in groups.iter().enumerate() {
@@ -457,6 +459,7 @@ impl ModelRegistry {
                 group,
                 &embeddings[start..start + group.len()],
                 positions,
+                worker.as_mut(),
                 |p, result| request.check_feedback(start + p, result.token_id),
             )?);
         }

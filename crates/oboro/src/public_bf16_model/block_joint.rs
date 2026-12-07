@@ -303,7 +303,7 @@ impl ModelRegistry {
         }
         let rows =
             self.verify_joint_roles(digest, tokens.len(), PROJECTION_COUNT, source, limits)?;
-        self.append_verified(graph, tokens, embeddings, rows, check)
+        self.append_verified(graph, tokens, embeddings, rows, None, check)
     }
 
     /// Append positions whose projections are authenticated over provisional inputs.
@@ -314,6 +314,7 @@ impl ModelRegistry {
         tokens: &[u32],
         embeddings: &[(Vec<u16>, MerkleAuthPath512)],
         rows: Vec<Vec<VerifiedProjection>>,
+        mut trace_worker: Option<&mut crate::public_bf16_singleton::PriorTraceWorker>,
         mut check: impl FnMut(usize, &SingletonResult) -> Result<(), OboroError>,
     ) -> Result<Vec<SingletonResult>, OboroError> {
         let mut results = Vec::with_capacity(tokens.len());
@@ -323,7 +324,8 @@ impl ModelRegistry {
                 embedding: Some((tokens[p], &embeddings[p].0)),
                 projections: projections.into_iter(),
             };
-            let result = graph.append(tokens[p], &mut replay)?;
+            let result =
+                graph.append_with_trace(tokens[p], &mut replay, trace_worker.as_deref_mut())?;
             if replay.projections.len() != 0 {
                 return Err(invalid("unconsumed generation projection"));
             }

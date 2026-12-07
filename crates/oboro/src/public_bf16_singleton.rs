@@ -10,6 +10,7 @@ use oboro_core::Sha512;
 use oboro_ir::native_fp::{NativeFpError, MAX_NATIVE_DOT_LEN};
 use oboro_ir::{LayerKind, ModelBlueprint};
 use pair::Position;
+pub(crate) use pair::PriorTraceWorker;
 pub use pair::{execute_first_block, execute_pair, CausalSequence};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -116,20 +117,30 @@ pub struct SingletonResult {
     pub blocks: Vec<BlockAudit>,
 }
 
-pub(crate) fn write_words(h: &mut Sha512, words: &[u16]) {
+fn emit_words(words: &[u16], mut emit: impl FnMut(&[u8])) {
     let mut buffer = [0; 2048];
     for chunk in words.chunks(buffer.len() / 2) {
         for (pair, &word) in buffer.chunks_exact_mut(2).zip(chunk) {
             pair.copy_from_slice(&word.to_le_bytes());
         }
-        h.update_with::<crate::PublicWordCompressor>(&buffer[..chunk.len() * 2]);
+        emit(&buffer[..chunk.len() * 2]);
     }
 }
 
+pub(crate) fn write_words(h: &mut Sha512, words: &[u16]) {
+    emit_words(words, |bytes| {
+        h.update_with::<crate::PublicWordCompressor>(bytes)
+    });
+}
+
+fn trace_header(role: &[u8], words: usize, mut emit: impl FnMut(&[u8])) {
+    emit(&(role.len() as u64).to_le_bytes());
+    emit(role);
+    emit(&(words as u64).to_le_bytes());
+}
+
 pub(crate) fn trace_row(h: &mut Sha512, role: &[u8], words: &[u16]) {
-    h.update(&(role.len() as u64).to_le_bytes());
-    h.update(role);
-    h.update(&(words.len() as u64).to_le_bytes());
+    trace_header(role, words.len(), |bytes| h.update(bytes));
     write_words(h, words);
 }
 

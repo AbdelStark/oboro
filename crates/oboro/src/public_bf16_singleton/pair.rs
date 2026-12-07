@@ -8,6 +8,9 @@ use super::{
 use oboro_core::Sha512;
 use oboro_ir::native_fp::{bf16_dot, normalize_bf16_exp_terms, Bf16Unary, NativeFpError};
 
+mod prior_trace;
+pub(crate) use prior_trace::PriorTraceWorker;
+
 const HEAD: usize = 128;
 const HALF: usize = HEAD / 2;
 const POSITIONS: usize = 32;
@@ -39,6 +42,7 @@ pub(super) enum Position<'a> {
         prior_tokens: &'a [u32],
         history: &'a [Vec<KeyValue>],
         pending: &'a mut Vec<KeyValue>,
+        trace_worker: Option<&'a mut PriorTraceWorker>,
     },
 }
 
@@ -79,11 +83,15 @@ impl Position<'_> {
         trace_row(trace, b"query", query);
         trace_row(trace, b"key", &key);
         trace_row(trace, b"value", &value);
-        let prior: &[KeyValue] = match self {
-            Self::Second { prefix, .. } => std::slice::from_ref(&prefix[layer]),
-            Self::FirstBlock { history, .. } => history,
-            Self::Sequence { history, .. } => &history[layer],
-            _ => &[],
+        let (prior, worker): (&[KeyValue], _) = match self {
+            Self::Second { prefix, .. } => (std::slice::from_ref(&prefix[layer]), None),
+            Self::FirstBlock { history, .. } => (history, None),
+            Self::Sequence {
+                history,
+                trace_worker,
+                ..
+            } => (&history[layer], trace_worker.as_deref_mut()),
+            _ => (&[], None),
         };
         let (context, current) = if prior.is_empty() {
             let (scores, context) = attention(
@@ -97,18 +105,18 @@ impl Position<'_> {
             trace_row(trace, b"scaled-score", &scores);
             (context, KeyValue { key, value })
         } else {
-            for earlier in prior {
-                trace_row(trace, b"prior-key", &earlier.key);
-                trace_row(trace, b"prior-value", &earlier.value);
-            }
-            let rotated_query = rotate(query, prior.len())?;
-            let current = KeyValue {
-                key: rotate(&key, prior.len())?,
-                value,
-            };
+            let (rotated_query, current, result) =
+                prior_trace::with_prior(worker, trace, prior, || {
+                    let rotated_query = rotate(query, prior.len())?;
+                    let current = KeyValue {
+                        key: rotate(&key, prior.len())?,
+                        value,
+                    };
+                    let result = causal_attention(shape, &rotated_query, prior, &current)?;
+                    Ok((rotated_query, current, result))
+                })?;
             trace_row(trace, b"rotated-query", &rotated_query);
             trace_row(trace, b"rotated-key", &current.key);
-            let result = causal_attention(shape, &rotated_query, prior, &current)?;
             trace_row(trace, b"scaled-score", &result.scores);
             trace_row(trace, b"attention-probability", &result.probabilities);
             (result.context, current)
@@ -229,6 +237,15 @@ impl CausalSequence {
         token: u32,
         source: &mut S,
     ) -> Result<SingletonResult, S::Error> {
+        self.append_with_trace(token, source, None)
+    }
+
+    pub(crate) fn append_with_trace<S: SingletonSource>(
+        &mut self,
+        token: u32,
+        source: &mut S,
+        trace_worker: Option<&mut PriorTraceWorker>,
+    ) -> Result<SingletonResult, S::Error> {
         if self.tokens.len() == MAX_SEQUENCE_POSITIONS {
             return Err(NativeFpError::Shape.into());
         }
@@ -242,6 +259,7 @@ impl CausalSequence {
                 prior_tokens: &self.tokens,
                 history: &self.history,
                 pending: &mut pending,
+                trace_worker,
             },
         )?;
         if pending.len() != self.history.len() {
