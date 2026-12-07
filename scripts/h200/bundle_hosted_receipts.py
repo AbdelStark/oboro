@@ -18,6 +18,7 @@ import gzip
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import stat
@@ -126,6 +127,66 @@ def regular_bytes(root, rel, limit):
         os.close(fd)
 
 
+def check_control_projection(rel, data):
+    """Only permit fields the observer collects; the offline reader verifies values against the issuer."""
+    role, call, name = rel.parts[-3:]
+    row = json.loads(data)
+    observed = datetime.fromisoformat(row['observed_utc'])
+    digest = lambda x: isinstance(x, str) and re.fullmatch(r'sha256:[0-9a-f]{64}', x)
+    common = {'call', 'role', 'observed_utc', 'source_bytes', 'source_sha256', 'manifest_sha256'}
+    require(role in ('C1', 'C2', 'C3') and row['role'] == role and type(row['call']) is int
+            and call == f"call-{row['call']}" and observed.tzinfo is not None
+            and digest(row['manifest_sha256']) and digest(row['source_sha256'])
+            and type(row['source_bytes']) is int and 0 < row['source_bytes'] <= 128 << 10,
+            'invalid control observer metadata')
+    if name == 'job.json':
+        require(set(row) == common | {'job', 'registry_bytes', 'registry_sha256'}
+                and digest(row['registry_sha256']) and row['registry_bytes'] == 569653,
+                'invalid public job projection')
+        job = row['job']
+        fixed = {'schema': 'adapter-job/1', 'contract': 'adapter/1', 'subcommand': 'verify',
+                 'control': False, 'proof_dir': '/io/proof', 'verifier_files': ['/io/verifier/registry.bin'],
+                 'workload': {'id': 'l1-l31-8b-p512-o512', 'version': 1},
+                 'shape': {'prompt_tokens': 512, 'output_tokens': 512, 'batch_size': 1,
+                           'batches_per_session': 5, 'context_window': 1024}}
+        # JSON spelling preserves the distinction between boolean and integer constants.
+        require(set(job) == fixed.keys() | {'run_id', 'commitment_id', 'request', 'claimed_output'}
+                and all(json.dumps(job[k], sort_keys=True) == json.dumps(v, sort_keys=True) for k, v in fixed.items())
+                and re.fullmatch(r'[A-Za-z0-9_-]{1,96}', job['run_id'])
+                and re.fullmatch(r'[0-9a-f]{128}', job['commitment_id']), 'invalid frozen job shape')
+        require(all(isinstance(tape, list) and len(tape) == 512
+                    and all(type(t) is int and 0 <= t < 128256 for t in tape)
+                    for tape in (job['request'], job['claimed_output'])), 'invalid public token tape')
+    else:
+        require(name == 'out.json' and set(row) == common | {
+                    'schema', 'contract', 'subcommand', 'verdict', 'raw_exit_code', 'adapter_seconds',
+                    'raw_last_line_utf8_sha256', 'first_4096_characters_sha256'}
+                and (row['schema'], row['contract'], row['subcommand']) == ('adapter-out/1', 'adapter/1', 'verify')
+                and row['verdict'] in ('accept', 'reject', 'no_verdict', 'invalid_call')
+                and (row['raw_exit_code'] is None or type(row['raw_exit_code']) is int)
+                and type(row['adapter_seconds']) in (int, float) and math.isfinite(row['adapter_seconds'])
+                and row['adapter_seconds'] >= 0
+                and all(value is None or digest(value) for value in (
+                    row['raw_last_line_utf8_sha256'], row['first_4096_characters_sha256'])),
+                'invalid public outcome projection')
+
+
+def check_cli_timing(rel, data):
+    row = json.loads(data)
+    numbers = {'hz', 'sample_boottime_ns', 'sample_utc_ns'}
+    identifiers = {'boot_id'}
+    if rel.name.endswith('.launch.json'):
+        numbers.update(('pid', 'birth_ticks'))
+    else:
+        require(rel.name.endswith('.completed.json') and re.fullmatch(r'[0-9a-f]{64}', row['record_sha256']),
+                'invalid CLI completion record')
+        identifiers.add('record_sha256')
+        numbers.add('mtime_ns')
+    require(set(row) == identifiers | numbers and all(type(row[n]) is int and row[n] > 0 for n in numbers)
+            and re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', row['boot_id']),
+            'invalid CLI timing fields')
+
+
 def check_public(rel, data):
     if rel.suffix == '.bin':
         require(len(data) == 569653 and data.startswith(b'OBLR\x01\x00\x00\x00'), 'invalid public registry layout')
@@ -135,6 +196,10 @@ def check_public(rel, data):
             data = file.read(MAX_TRACE + 1)
         require(len(data) <= MAX_TRACE, f'oversized syscall trace {rel}')
     require(not CREDENTIAL.search(data), f'credential marker detected in {rel}')
+    if 'control-calls' in rel.parts:
+        check_control_projection(rel, data)
+    if 'cli-timing' in rel.parts:
+        check_cli_timing(rel, data)
     if rel.name.endswith('.trace-meta.json'):
         m = json.loads(data)
         require(set(m) == {'trace', 'native_executable_sha256', 'native_process_samples', 'sample_interval_seconds'}
