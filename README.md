@@ -17,7 +17,7 @@ Oboro is a Rust reference implementation and specification of a proof system for
 
 No layer or token is sampled. The verifier accepts a BF16 output word only as the one correct rounding of an exact dot product with the committed weights, up to the soundness bound stated below.
 
-On Llama 3.1 8B, a 512-token prompt with a 512-token greedy reply was issued in 71 s on one H100 with 160 CPU cores and verified in 2,042 s on one CPU thread. The design also covers zero-knowledge for weights and prompts, a post-quantum soundness budget, one weight pass per batch and sparse proving for mixture-of-experts models. Those parts are specified and exist as tested components. They do not yet run end to end.
+One H200 issued a 31.69 GB proof for a 512-token Llama 3.1 8B prompt and 512-token reply in 104.84 seconds from an existing capture through durable publication. A Linux CPU verified it in 1,051.04 seconds. For Llama 4 Maverick, one H200 issued 914 receipts for one routed token in 595.64 seconds. Linux and macOS verifiers produced identical results. [8B issuance and replay](docs/measurements/llama31-8b-h200-packed-issuance.json) · [Maverick issuance and replay](docs/measurements/maverick-single-h200-public-singleton-proof.json)
 
 > [!IMPORTANT]
 > **Oboro is a research prototype, and what runs today hides nothing.** The measured proofs use public weights and public inputs, and their receipts disclose every projection input and output. The confidential entry points return `OBR-VRFY-013` until the privacy and post-quantum arguments are complete. The security figures are interactive bounds that assume binding commitments. [Status and limits](#status-and-limits)
@@ -26,19 +26,18 @@ On Llama 3.1 8B, a 512-token prompt with a 512-token greedy reply was issued in 
 
 ## At a glance
 
-Both columns are measured runs on public weights and public inputs. One sample each.
+These public H200 measurements cover one request per column. Issuance starts after numerical generation and model registration.
 
 | | Llama 3.1 8B · 512 + 512 reply | Llama 4 Maverick 17B-128E · one token |
 | --- | --- | --- |
-| What is proved | 1,023 positions: all 32 blocks and the 128,256-word head at each, and each of the 512 greedy links | All 48 blocks, the 24 routed experts against the router logits, and the 202,048-logit head |
-| Issuance | **71.007 s** on one H100 SXM with 160 CPU cores, synced to disk (34.184 s into memory) | **1,812 s** on two H100 NVL |
-| Verification | **2,041.66 s** on one CPU thread, 600,300 KiB peak | **562.01 s** on a Linux CPU, 591.17 s on an Apple M4 Max |
-| Public package | 61.3 GB, 336 tile openings | 7.86 GB, 914 receipts |
-| Interactive soundness bound | 386.16 bits | 384.72 bits |
-| Checked against | An independent numerical run: every winner and every full-vocabulary digest matches, on this request and on 14 more (14,322 positions) | Identical logit and trace digests from both verifiers |
-| Tampering | 11 altered copies of the package rejected | 7 altered packages or claims rejected |
+| What the CPU checks | All 32 blocks and 128,256 vocabulary words at each of 1,023 positions, with all 512 greedy decisions | All 48 blocks, the 24 routed expert selections and all 202,048 vocabulary logits |
+| Issuance on one H200 | 82.95 s native, **104.84 s** through packing and durable release | **595.64 s** for 914 receipts, with 16 host workers |
+| CPU verification | **1,051.04 s** on one Linux logical CPU | **672.44 s** on Linux and **588.01 s** on an Apple M4 Max |
+| Public package | 31.69 GB, 336 tile openings | 7.86 GB, 914 receipts |
+| Interactive soundness bound, conditional on binding commitments | 386.16 bits | 384.72 bits |
+| Numerical cross-check | Every winner and every full-vocabulary digest at all 1,023 positions | Independent logit and trace digests matched, and seven changed packages or claims were rejected |
 
-Every figure is from an H100. None is an H200 result, a benchmark session or an end-to-end serving latency. The 8B issuance was bound by the node's disk. Read the notes before quoting a number: [8B reply](docs/measurements/llama31-8b-public-reply-wide.md) · [Maverick](docs/rfcs/RFC-0006-maverick-moe-and-vocab-crossovers.md#public-active-expert-proof-and-independent-cpu-replay)
+The raw 61.30 GB encoding of a separate 8B reply from the same frozen prompt also verified on an Apple M4 Max. Its fastest measured native replay took 601.21 s. Earlier H100 runs used different proof encodings, host worker counts and storage. [8B Mac replay](docs/measurements/llama31-8b-h200-m4-replay.md) · [8B H100 measurement](docs/measurements/llama31-8b-public-reply-wide.md) · [Maverick H100 measurement](docs/rfcs/RFC-0006-maverick-moe-and-vocab-crossovers.md#public-active-expert-proof-and-independent-cpu-replay)
 
 The proved arithmetic is Oboro's registered BF16 profile. On 1,008 held-out prefixes of 4 to 32 tokens its next token matched Hugging Face Transformers on 999 and vLLM on 1,001. The two stock engines matched each other on 1,002. [Fidelity study](docs/measurements/llama31-8b-fidelity/RESULTS.md)
 
@@ -91,7 +90,7 @@ Three rules hold across the codebase.
 
 | Part of the design | Today |
 | --- | --- |
-| Public BF16 proofs of Llama 3.1 8B: one token, continuations, appended tokens, a full 512 + 512 reply | Measured on H100, verified on CPU |
+| Public BF16 proofs of Llama 3.1 8B: one token, continuations, appended tokens, a full 512 + 512 reply | Full replies issued on H100 and H200, verified on Linux and macOS CPUs |
 | Public active-expert proof of Llama 4 Maverick, 17.18B of 400.71B matrix parameters per token | Measured for one token |
 | Single-matrix prover and verifier, `.obm` and `.obp` wire formats, CLI | Runs on a CPU. Public weights and inputs only |
 | Zero knowledge for weights, prompts and routing (`MaskLedger`, `Stele-U`, `PSC`) | Components and guards are tested. No end-to-end privacy claim |
