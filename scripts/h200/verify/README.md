@@ -103,3 +103,5 @@ python3 scripts/h200/transport.py import transfer-parts source-manifest.json "$m
 ```
 
 Copy `transfer-parts/` between those commands when moving between machines. Use `restored-parts/` with the ordinary verifier and the independently committed registry. Export hashes and counts each original part during compression. Import caps compressed input length and the decoder's window, then checks each restored byte count and SHA-256 before publishing the directory. Both commands recheck completed parts when resuming an interrupted operation. The destination's parent directory holds the temporary work directory. [Measured transfer sizes and compression comparisons](../../../docs/measurements/llama31-8b-zstd-transport.md)
+
+A future CPU verifier VM can mount an authenticated hosted slot through a read-only virtio block device. The guest transport check used a synthetic slot. [Read-only receipt disk](receipt-disk.md)
