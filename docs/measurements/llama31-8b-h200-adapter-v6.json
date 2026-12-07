@@ -1,0 +1,99 @@
+{
+  "source": "1ad3a34326139db9f945d2c61c17cc40c293e1e8",
+  "source_tar_sha256": "71023b0e6c18987372dec1eed140990b25b82f949ff5a5dd49f7c2247253ab95",
+  "manifest": "sha256:a17805c0112d397a4e08718c94851652a1154827a3dbadfa77cf885aa6d966e6",
+  "config": "sha256:2a10dd0f5038ad6b6db97b204ebcda044e7293a5928bd1d434f86fdf5599267e",
+  "binary_sha256": {
+    "issuer": "9785dbd0bfd954b48ac03548289b507cdb97bbe4a74c37a263e3ee937878c98c",
+    "receiver": "5ecd64d1fec67f5d504d16bbbba597f96b1453a6381006ee03cfd32afefbd21b",
+    "bf16_gemv.so": "651750efd710f2280e4554cdb3de15ba169ec40f04999fe7250ab49533a8db03"
+  },
+  "base_archive_sha256": "1eaa433ab992cd860fcbc2df382918b551731b4f6fafc2b8cdd9befd263b5667",
+  "delta_sha256": "b7657262dc46dff83cf60ad788e82e5d99fc19f678a2f6d98af303b474181615",
+  "context_sha256": "6de6101ca883139cec99c7519650f5ae3eec771ef93f9c59226a8bedcaff4730",
+  "delta_bytes": 41536740,
+  "context_bytes": 18465498,
+  "oci_layers": 28,
+  "oci_compressed_layer_bytes": 7432921847,
+  "frozen_harness_base": "89fc6bc9e7c869f08e277cbd8cb3d6080568010d",
+  "private_harness_overlay": "c2237f1adf624355b8a79b13ab4ff9991443a751",
+  "unauthenticated_registry_http": 401,
+  "all_external_layer_descriptor_checks": true,
+  "linux_cpu_tests": 11,
+  "offline_reconstruction_verified": true,
+  "literal_image_cpu_replay": {
+    "native_seconds": 511.047259923,
+    "native_sha256": "a7b1e493b11a3e66a331dc7a4968ca228c6bc9bdeaedb449b06c3425c3dcb1af",
+    "identical_bytes": 10167554,
+    "positions": 1023,
+    "per_layer_digest_pairs": 32736,
+    "archive_bytes": 31691304960,
+    "affinity": [
+      64,
+      65,
+      66,
+      67,
+      68,
+      69,
+      70,
+      71
+    ],
+    "both_frozen_schemas_verified": true,
+    "mac_all_results_equal": true,
+    "after_restore_offline_runtime_passed": true,
+    "generation_timing_file_mtime_utc": "2026-12-07T14:26:38.062Z",
+    "capture_rehash_log_completed_utc": "2026-12-07T14:28:09.365Z",
+    "replay_gate_opened_utc": "2026-12-07T14:28:45Z",
+    "trace_audit": {
+      "process_traces": 10,
+      "launcher": {
+        "unix_socket": 4,
+        "absent_nscd_socket": 4
+      },
+      "worker_calls": {
+        "openat": 1
+      },
+      "model_and_gpu_opens": 0,
+      "native_or_worker_network": 0,
+      "native_trace_sha256": "4541f8a5e07fef579443bb6070d1c1650361fd7b95075ab284a095e534501d07"
+    }
+  },
+  "standalone_h200_checks": {
+    "standalone_extracted_payload_h200": {
+      "info_setup": true,
+      "library_sha256": "651750efd710f2280e4554cdb3de15ba169ec40f04999fe7250ab49533a8db03",
+      "issuer_sha256": "9785dbd0bfd954b48ac03548289b507cdb97bbe4a74c37a263e3ee937878c98c",
+      "receiver_sha256": "5ecd64d1fec67f5d504d16bbbba597f96b1453a6381006ee03cfd32afefbd21b",
+      "source_attention_test_sha256": "868c5f93988c931b6c6a40aed930847670dd61f857402c50f9cd71a6d47a10ab",
+      "attention_reference_and_overflow_test_passed": true,
+      "attention_test_seconds": 2.068375927992747,
+      "chronological_attention_scenarios": 393,
+      "minimum_accepted_attention_scenarios": 351,
+      "rows": 32,
+      "k": 4096,
+      "inputs": 4,
+      "direct_gemv_and_batched_certification_match_exact_integer_reference": true,
+      "output_sha256": "5c18f9bf6275d90f2553baf2a7393c381611fdbdcb50d4f94028543370a22af3",
+      "scope": "The already allocated H200 loaded the digest-pulled V6 image payload under a separate /workspace directory. The host supplied its CUDA driver and pinned Python libraries."
+    },
+    "fresh_manifest_booted_h200": {
+      "info_setup": true,
+      "library_sha256": "651750efd710f2280e4554cdb3de15ba169ec40f04999fe7250ab49533a8db03",
+      "issuer_sha256": "9785dbd0bfd954b48ac03548289b507cdb97bbe4a74c37a263e3ee937878c98c",
+      "receiver_sha256": "5ecd64d1fec67f5d504d16bbbba597f96b1453a6381006ee03cfd32afefbd21b",
+      "source_attention_test_sha256": "868c5f93988c931b6c6a40aed930847670dd61f857402c50f9cd71a6d47a10ab",
+      "attention_reference_and_overflow_test_passed": true,
+      "attention_test_seconds": 2.62892299098894,
+      "chronological_attention_scenarios": 393,
+      "minimum_accepted_attention_scenarios": 351,
+      "rows": 32,
+      "k": 4096,
+      "inputs": 4,
+      "direct_gemv_and_batched_certification_match_exact_integer_reference": true,
+      "output_sha256": "5c18f9bf6275d90f2553baf2a7393c381611fdbdcb50d4f94028543370a22af3",
+      "scope": "The provider booted the fresh H200 from the private V6 registry digest. The stand-alone self-test used /opt/oboro before the timed harness session.",
+      "cuda_visible_devices": "0",
+      "physical_devices_listed_by_nvidia_smi": 4
+    }
+  }
+}
