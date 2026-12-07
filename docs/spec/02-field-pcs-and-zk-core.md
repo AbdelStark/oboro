@@ -164,6 +164,14 @@ This map is invertible. Reversing the change of data reverses each prefix transl
 
 The experiment fixes its coins independently of commitments. It omits commitment roots, authentication-path hashes, earlier or later proof groups, and repeated use of a mask block. Actual Fiat–Shamir coins depend on committed tapes. Equality of this algebraic marginal alone supplies neither a simulation of that interaction nor a confidentiality verdict for any complete proof.
 
+#### Detached client token rows
+
+The detached-token singleton adds four complete coefficient rows `U_i = X_i + y*C_i` for the committed active flag, completion flag, checked flag and token ID. Here `X_i` is the base-field client row, including its original per-role random prefix. Each `C_i` is a **separate** extension-valued row, uniformly random on every occupied physical coefficient, including that prefix. All these blocks are independent of every digit, matrix, Stele and OOD mask. A single shared query set samples all four `X_i` and every base limb of the corresponding `C_i` from the two original trees.
+
+In the fixed-coin experiment above, change each logical client stream to another permitted stream in the same public bucket. For each role choose a fixed right inverse of its sampled prefix matrix and translate its original prefix to make every sampled `X_i` symbol unchanged. The odd-prefix full-rank premise covers the union of disclosed indices across that tape's lifetime. Set `C'_i = C_i - (X'_i-X_i)/y` on all physical coefficients. Padding stays zero. The full row `U_i`, its masked MLE at the public time point and every sampled limb of `C_i` stay fixed. These independent translations compose with the preceding singleton bijection. The constructive test changes all four roles, checks every observed limb at three distinct Circle points including a conjugate pair, and recovers the original tapes under the inverse translation.
+
+Every `C_i` requires a single projection over its physical lifetime. Sharing one between two roles reveals their difference. Two projections `U=X+y*C`, `V=X+z*C` of the same block for distinct `y,z` reveal `X=(z*U-y*V)/(z-y)`, even if the client source still has raw query capacity. Disjoint authenticated offsets enforce the assignment. A receiver cannot establish entropy independence, trusted operation of the issuer, or absence of reuse under another commitment. An implementation with a seeded CSPRNG has computational pseudorandomness. The fixed-coin, independent-uniform experiment excludes commitment roots, adaptive Fiat–Shamir coins and authentication-path hashes; it gives no whole-proof simulator or admission bound.
+
 ### 5.2 Rolling `P = 64` cross-epoch equivalence and `W-shield` unbounded-$P \to \infty$ roadmap
 
 Two long-horizon leakage hazards (`zk-premium` H2 and H3) are addressed explicitly:

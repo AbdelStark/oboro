@@ -1,4 +1,5 @@
 //! Terminal digit, model, and Stele/OOD folds against both original roots.
+mod token;
 use super::{
     authenticate_columns, decode_row, read_mask_limbs, PrivateModelFoldCountsV2,
     PrivateModelFoldVerifierV2,
@@ -9,8 +10,10 @@ use crate::wire::{
     eval_stele_psc, verify_stele_subspace, ObmCertificate, ObmDecodeMode, PrivateDigitChallengesV2,
     PrivateDigitProjectionV2, PrivateDigitReductionV2, PrivateLookupPlanV2, VerifyError,
 };
-use crate::{CirclePoint, Q44SegmentGeometry};
-use oboro_core::{wire::PrivateInferenceInputV2, ExtensionField, Sha512, WireCursor, WireLimits};
+use crate::{merkle_q44::Q44VerificationPlan, CirclePoint, Q44OpeningBundle, Q44SegmentGeometry};
+use oboro_core::{wire::PrivateInferenceInputV2, ExtensionField, Sha512, WireLimits};
+use token::TokenFoldPlan;
+pub use token::{PrivateTokenFoldEndpointsV2, PrivateTokenFoldVerifierV2};
 
 /// Verifies a single dyadic projection at sampled columns of the original
 /// registered model and the Section 1 witness tree. No proof producer or
@@ -47,6 +50,26 @@ impl<'a> PrivateWitnessFoldVerifierV2<'a> {
             ObmDecodeMode::VerifierOnly,
             limits,
         )?;
+        Self::from_certificate(
+            expected,
+            &cert,
+            Self::registered_ir(&compiled_base_ir, witness_id),
+            gate,
+            witness_id,
+            cap_depth,
+            limits,
+        )
+    }
+
+    fn from_certificate(
+        expected: &'a PrivateInferenceInputV2,
+        cert: &ObmCertificate,
+        registered_ir: [u8; 64],
+        gate: PrivateDigitProjectionV2,
+        witness_id: u32,
+        cap_depth: u8,
+        limits: &WireLimits,
+    ) -> Result<Self, VerifyError> {
         if cert.sources.iter().any(|s| s.source_id == witness_id) {
             return Err(VerifyError::InvalidPolicy {
                 reason: "witness fold source collides with registered model source",
@@ -54,8 +77,8 @@ impl<'a> PrivateWitnessFoldVerifierV2<'a> {
         }
         let model = PrivateModelFoldVerifierV2::from_certificate(
             expected,
-            &cert,
-            Self::registered_ir(&compiled_base_ir, witness_id),
+            cert,
+            registered_ir,
             gate,
             cap_depth,
             limits,
@@ -91,8 +114,19 @@ impl<'a> PrivateWitnessFoldVerifierV2<'a> {
         lookups: &PrivateLookupPlanV2,
         proof: &[u8],
     ) -> Result<PrivateModelFoldCountsV2, VerifyError> {
+        Ok(self.replay::<F>(lookups, proof, None)?.counts)
+    }
+
+    fn replay<F: ExtensionField>(
+        &self,
+        lookups: &PrivateLookupPlanV2,
+        proof: &[u8],
+        token: Option<&TokenFoldPlan>,
+    ) -> Result<FoldResult<F>, VerifyError> {
         let m = &self.model;
-        let active = self.groups * self.times + (self.groups + 2) * F::DEGREE;
+        let token_rows = if token.is_some() { 4 } else { 0 };
+        let row_count = self.groups + 2 + token_rows;
+        let active = self.groups * self.times + row_count * F::DEGREE;
         if active > m.limits.max_active_rows as usize {
             return Err(VerifyError::InvalidPolicy {
                 reason: "all-rows digit witness exceeds active-row limit",
@@ -105,6 +139,18 @@ impl<'a> PrivateWitnessFoldVerifierV2<'a> {
         };
         let mut state = m.digit.replay::<F>(lookups, proof)?;
         let witness_root = state.witness_root;
+        if token
+            .is_some_and(|p| p.root == witness_root || p.root == m.root || witness_root == m.root)
+        {
+            return Err(VerifyError::InvalidPolicy {
+                reason: "token fold requires distinct original model, witness and client roots",
+            });
+        }
+        let domains = if token.is_some() {
+            TOKEN_DOMAINS
+        } else {
+            WITNESS_DOMAINS
+        };
         let mut c = state.read_fold_section()?;
         if c.read_u32()? != 1 || c.read_u8()? != 0 || c.read_u8()? != geometry.tree_depth {
             return Err(VerifyError::MalformedPayload {
@@ -112,19 +158,29 @@ impl<'a> PrivateWitnessFoldVerifierV2<'a> {
             });
         }
         let claimed = c.read_digest512()?;
-        if c.read_u32()? as usize != self.groups + 2 {
+        if c.read_u32()? as usize != row_count {
             return Err(VerifyError::MalformedPayload {
                 reason: "expected all digit, model and Stele/OOD coefficient rows",
             });
         }
         let mut h = Sha512::new();
-        h.update(b"OBRO-V2-DIRECT-ALL-ROWS-FOLD-1");
-        h.update(&((self.groups + 2) as u32).to_le_bytes());
-        let mut rows = Vec::with_capacity(self.groups + 2);
-        let length = m.layout.width();
-        let log_cols = length.ilog2() as u8;
+        h.update(domains.rows);
+        h.update(&(row_count as u32).to_le_bytes());
+        let mut rows = Vec::with_capacity(row_count);
         let rk_len = state.challenges().input.len();
-        for tag in 0..self.groups + 2 {
+        for tag in 0..row_count {
+            let (layout, message) = if let Some(t) = token.filter(|_| tag >= self.groups + 2) {
+                (t.source.layout, self.times)
+            } else {
+                let message = match tag {
+                    x if x < self.groups => self.input_width,
+                    x if x == self.groups => m.layout.message_len(),
+                    _ => 3 * rk_len + 2 + self.groups,
+                };
+                (m.layout, message)
+            };
+            let length = layout.width();
+            let log_cols = length.ilog2() as u8;
             if c.read_u32()? as usize != tag
                 || c.read_u8()? != log_cols
                 || c.read_u32()? as usize != length
@@ -133,17 +189,12 @@ impl<'a> PrivateWitnessFoldVerifierV2<'a> {
                     reason: "unexpected coupled digit row order or physical width",
                 });
             }
-            let message = match tag {
-                x if x < self.groups => self.input_width,
-                x if x == self.groups => m.layout.message_len(),
-                _ => 3 * rk_len + 2 + self.groups,
-            };
             let body = c.read_exact(length * F::WIRE_BYTES)?;
             h.update(&(tag as u32).to_le_bytes());
             h.update(&[log_cols]);
             h.update(&(length as u32).to_le_bytes());
             h.update(body);
-            rows.push(decode_row::<F>(body, m.layout.mask_len() + message)?);
+            rows.push(decode_row::<F>(body, layout.mask_len() + message)?);
         }
         c.ensure_empty(Some(4))?;
         if h.finalize() != claimed {
@@ -153,31 +204,42 @@ impl<'a> PrivateWitnessFoldVerifierV2<'a> {
         }
         self.check_terminal(&state, &rows)?;
         let (mut tr, coins, mut rest) = state.into_pcs_parts();
-        tr.absorb_bytes(
-            b"v2/all-rows-fold-plan",
-            &[geometry.tree_depth, geometry.cap_depth],
-        )?;
-        tr.absorb_pcs_level_root(0, b"v2/all-rows-fold-u1", &claimed)?;
-        let q = tr.squeeze_query_indices(
-            0,
-            b"v2/all-rows-fold-columns",
-            1usize << geometry.tree_depth,
-            m.draws,
-        )?;
+        tr.absorb_bytes(domains.plan, &[geometry.tree_depth, geometry.cap_depth])?;
+        tr.absorb_pcs_level_root(0, domains.barrier, &claimed)?;
+        let q =
+            tr.squeeze_query_indices(0, domains.queries, 1usize << geometry.tree_depth, m.draws)?;
         let (_, mut openings) = rest.read_section(5)?;
         rest.ensure_empty(None)?;
-        if openings.read_u32()? != 2 {
+        if openings.read_u32()? != if token.is_some() { 3 } else { 2 } {
             return Err(VerifyError::MalformedPayload {
                 reason: "expected original model and witness opening segments",
             });
         }
         let distinct = m.check_model_columns(&mut openings, &q, &rows[self.groups], &coins)?;
-        self.check_witness_columns(&mut openings, &q, &rows, &coins, geometry, &witness_root)?;
-        openings.ensure_empty(Some(5))?;
-        Ok(PrivateModelFoldCountsV2 {
+        let (witness, plan) =
+            authenticate_columns(&mut openings, geometry, &q, &witness_root, &m.limits)?;
+        self.check_witness_columns(&witness, &plan, &rows, &coins, geometry)?;
+        let counts = PrivateModelFoldCountsV2 {
             raw_draws: q.len(),
             distinct_leaves: distinct,
-        })
+        };
+        let endpoints = match token {
+            Some(t) => {
+                let start = self.groups + 2;
+                let mask_base = self.groups * self.times + start * F::DEGREE;
+                let input = token::TokenOpening {
+                    witness: &witness,
+                    mask_base,
+                    rows: &rows[start..],
+                    psc_y: coins.psc_y,
+                };
+                t.check_columns(&mut openings, &q, &m.limits, input)?;
+                Some(t.endpoints(proof, counts, coins.time, &rows[start..])?)
+            }
+            None => None,
+        };
+        openings.ensure_empty(Some(5))?;
+        Ok(FoldResult { counts, endpoints })
     }
 
     fn check_terminal<F: ExtensionField>(
@@ -208,14 +270,12 @@ impl<'a> PrivateWitnessFoldVerifierV2<'a> {
 
     fn check_witness_columns<F: ExtensionField>(
         &self,
-        c: &mut WireCursor<'_>,
-        q: &[usize],
+        bundle: &Q44OpeningBundle,
+        plan: &Q44VerificationPlan,
         rows: &[Vec<F>],
         coins: &PrivateDigitChallengesV2<F>,
         geom: Q44SegmentGeometry,
-        root: &[u8; 64],
     ) -> Result<(), VerifyError> {
-        let (bundle, plan) = authenticate_columns(c, geom, q, root, &self.model.limits)?;
         let eq = row_equality(&coins.time);
         let log_cols = self.model.layout.width().ilog2();
         let generator = CirclePoint::subgroup_generator(u32::from(geom.tree_depth) + 1)?;
@@ -248,3 +308,28 @@ impl<'a> PrivateWitnessFoldVerifierV2<'a> {
         Ok(())
     }
 }
+
+struct FoldResult<F> {
+    counts: PrivateModelFoldCountsV2,
+    endpoints: Option<PrivateTokenFoldEndpointsV2<F>>,
+}
+
+#[derive(Clone, Copy)]
+struct FoldDomains {
+    rows: &'static [u8],
+    plan: &'static [u8],
+    barrier: &'static [u8],
+    queries: &'static [u8],
+}
+const WITNESS_DOMAINS: FoldDomains = FoldDomains {
+    rows: b"OBRO-V2-DIRECT-ALL-ROWS-FOLD-1",
+    plan: b"v2/all-rows-fold-plan",
+    barrier: b"v2/all-rows-fold-u1",
+    queries: b"v2/all-rows-fold-columns",
+};
+const TOKEN_DOMAINS: FoldDomains = FoldDomains {
+    rows: b"OBRO-V2-DIRECT-TOKEN-PSC-FOLD-1",
+    plan: b"v2/token-psc-1/plan",
+    barrier: b"v2/token-psc-1/u1",
+    queries: b"v2/token-psc-1/columns",
+};

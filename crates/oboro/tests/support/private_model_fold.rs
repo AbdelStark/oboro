@@ -30,8 +30,11 @@ fn coefficient_rows<F: ExtensionField>() -> Vec<Vec<M31>> {
         .collect()
 }
 fn columns(rows: &[Vec<M31>]) -> Vec<Vec<M31>> {
-    let fft = CircleFftPlan::new(LOG_DOMAIN.into()).unwrap();
-    let mut cols = vec![vec![M31::ZERO; rows.len()]; 1 << LOG_DOMAIN];
+    physical_columns(rows, LOG_DOMAIN)
+}
+fn physical_columns(rows: &[Vec<M31>], depth: u8) -> Vec<Vec<M31>> {
+    let fft = CircleFftPlan::new(depth.into()).unwrap();
+    let mut cols = vec![vec![M31::ZERO; rows.len()]; 1 << depth];
     let mut vals = vec![M31::ZERO; cols.len()];
     for (i, c) in rows.iter().enumerate() {
         fft.forward_eval_m31(c, &mut vals).unwrap();

@@ -109,6 +109,15 @@ fn fixture_with_witness<F: ExtensionField>(
     witness: Option<([u8; 64], i64)>,
     configure: impl FnOnce(&mut ObmCertificate),
 ) -> Fixture<F> {
+    fixture_with_sources(groups, witness, None, configure)
+}
+
+fn fixture_with_sources<F: ExtensionField>(
+    groups: u8,
+    witness: Option<([u8; 64], i64)>,
+    token: Option<([u8; 64], oboro::core::wire::PrivateRequestIo)>,
+    configure: impl FnOnce(&mut ObmCertificate),
+) -> Fixture<F> {
     let (mut expected, base) = manifest_inputs();
     let mut model = ObmCertificate::from_obm_bytes(base, ObmDecodeMode::VerifierOnly).unwrap();
     model.profile = if F::DEGREE == 12 {
@@ -136,6 +145,10 @@ fn fixture_with_witness<F: ExtensionField>(
         unreachable!()
     };
     requests.truncate(1);
+    if let Some((root, descriptor)) = token {
+        expected.token_sources[0].root = root;
+        requests[0] = descriptor;
+    }
     let gate = PrivateDigitProjectionV2 {
         groups,
         source_id: model.sources[0].source_id,
