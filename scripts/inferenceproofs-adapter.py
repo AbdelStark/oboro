@@ -341,12 +341,19 @@ def generate(base, models, work, rows, run, *, changed_k_control=False):
     with prompt.open("xb") as stream:
         stream.writelines(records)
     output = work / "requests"
+    # Both generators write identical per-request outputs; the device graph keeps
+    # every canonical operation on the GPU.
+    generator = (
+        ["llama31-device-generate.py"]
+        if os.environ.get("OBORO_BF16_FORWARD")
+        else ["llama31-l1-batch.py", "--sequential-requests"]
+    )
     run(
         [
             base / "numeric-env/bin/python",
             "-Bu",
-            base / "src/scripts/llama31-l1-batch.py",
-            "--sequential-requests",
+            base / "src/scripts" / generator[0],
+            *generator[1:],
             *(["--changed-k-control"] if changed_k_control else []),
             models,
             base

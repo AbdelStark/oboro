@@ -77,6 +77,20 @@ When a dot or softmax ratio has ambiguous BF16 rounding, the host recomputes tha
 The GPU test checks causal prefixes against the host oracle and forces an overflowing score.
 
 
+## Whole-step device generation
+
+`scripts/llama31-device-generate.py` runs every canonical operation of a request on the GPU: norms, rotary positions, SiLU, residual additions, certified projections and causal attention. A projection output whose binary64 enclosure crosses a BF16 rounding boundary is resolved on the exact product lattice on the device. A decode step with an uncertified attention context replays with that context from the host oracle. It writes the same per-request files as `llama31-l1-batch.py --sequential-requests`. The adapter selects it when `OBORO_BF16_FORWARD` names the library built from `bf16_forward.cu`, which also contains every `bf16_gemv.cu` entry point.
+
+```sh
+nvcc -arch=sm_90 -std=c++17 -O3 --ftz=false -Xcompiler -fPIC --shared \
+  scripts/fidelity/bf16_forward.cu -o /tmp/oboro-bf16-forward.so
+export OBORO_BF16_FORWARD=/tmp/oboro-bf16-forward.so
+python scripts/fidelity/test_bf16_forward.py
+bash scripts/h200/device_generation_check.sh . MODEL PYTHON WORK RECORDED_OUTPUT...
+```
+
+The check regenerates each recorded request in one process and compares its capture, activation grid, final KV, reply and position records. On one H100 all five frozen slot-1 requests matched their recorded runs, at about 12 s per request after a 22 s model load. [Measurement](../../docs/measurements/llama31-8b-h100-device-graph-generation.json)
+
 ## Reduce the completed hosted sessions
 
 Keep each slot's original `io/prompts.jsonl` before the runner clears its staging directory. Pass each tape alongside its completed run directory. The reducer checks the token order and the manifest's tape digest. It identifies the session by its manifest slot, which lets three independently allocated result roots reuse a run ID. It uses the frozen harness's recorded monotonic release timestamps, generation marks and bound GPU count.

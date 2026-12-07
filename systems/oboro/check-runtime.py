@@ -61,6 +61,10 @@ check(
     callable(kernels.oboro_bf16_attention) and callable(blocked.DeviceAttention.open),
     "missing certified causal attention",
 )
+if os.environ.get("OBORO_BF16_FORWARD"):
+    check(os.environ["OBORO_BF16_FORWARD"] == str(gemv), "expected one numerical library")
+    device = importlib.import_module("llama31-device-generate")
+    device.Kernels(str(gemv))  # Resolves every device graph entry point or raises.
 ctl = importlib.import_module("llama31_l1_model_pins")
 check(ctl.record()["digest_w_prime"] == "sha512:" + ctl.CHANGED_K, "control digest pin")
 numeric.load_kv()

@@ -1,0 +1,142 @@
+{
+ "evidence_class": "MeasuredHardware",
+ "date_utc": "2026-12-07",
+ "scope": "Public BF16 numerical generation of frozen slot 1 (requests 00-04), 512 prompt tokens and 512 greedy decisions each, in one process on one H100 SXM. Proof issuance and verification are separate. One run; the board is a different GPU from the hosted H200 measurements, so the comparison below is not controlled.",
+ "hardware": {
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "driver": "580.173.02",
+  "node": "h100-sxm-8-0",
+  "slurm_job": 10029,
+  "allocated_cpus": 16
+ },
+ "runtime": {
+  "torch": "2.6.0+cu124",
+  "numpy": "2.1.3",
+  "nvcc": "12.8",
+  "nvcc_flags": "-arch=sm_90 -std=c++17 -O3 --ftz=false"
+ },
+ "source_commit": "23f85ba",
+ "method": "scripts/h200/device_generation_check.sh builds scripts/fidelity/bf16_forward.cu, runs its eight kernel tests against the host oracle, rebuilds each prompt from the recorded positions.json inputs, generates all five requests with scripts/llama31-device-generate.py and compares each summary and positions.json with the recorded H100 run of the same request.",
+ "numerical_kernel": "Every canonical operation on the device. Projection outputs whose binary64 enclosure straddles a BF16 boundary are resolved on the exact product lattice on the device. A decode step with an uncertified attention context replays with that context from the host oracle; prefill resolves such contexts layer by layer.",
+ "process_wall_seconds": 86.73,
+ "requests": [
+  {
+   "index": 0,
+   "all_digests_match_recorded_run": true,
+   "matched": [
+    "activation_grid_sha512",
+    "capture_sha512",
+    "final_kv_sha512",
+    "positions.json",
+    "prompt_le32_sha512",
+    "reply_le32_sha512"
+   ],
+   "recorded_capture_sha512": "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+   "recorded_final_kv_sha512": "3cca8346b50a332130c20f7ec4ea44b30cbb2ca8aaae7da9fd7819b41f1a019599f7c9dd903ee20689073c7a043d66a5ad4dcc39fa484d2c3c506b026fcd8801",
+   "host_attention_contexts": 16,
+   "setup_and_overlap_seconds": 22.101,
+   "prefill_through_first_decision_seconds": 2.095,
+   "remaining_511_steps_seconds": 10.204,
+   "device_stream_seconds": 12.3
+  },
+  {
+   "index": 1,
+   "all_digests_match_recorded_run": true,
+   "matched": [
+    "activation_grid_sha512",
+    "capture_sha512",
+    "final_kv_sha512",
+    "positions.json",
+    "prompt_le32_sha512",
+    "reply_le32_sha512"
+   ],
+   "recorded_capture_sha512": "9ee7b0cf6000712b431886c4e2286aa8449f021dc5a04ad26f1cce605dd738c3e7544f303ce721eb6457059881e614054194f0299752026cdbd6fef03e6dcb9c",
+   "recorded_final_kv_sha512": "c4ae95fd2374e0e6ac710cb2293c8c062213032b9145f781eb90fa5fe6e81572f7edd14a787b0e5e32a31341d0fcf2ba2ba73d3f05f1bf9b5c781dd2736604a9",
+   "host_attention_contexts": 10,
+   "setup_and_overlap_seconds": 0.001,
+   "prefill_through_first_decision_seconds": 1.987,
+   "remaining_511_steps_seconds": 10.165,
+   "device_stream_seconds": 12.152
+  },
+  {
+   "index": 2,
+   "all_digests_match_recorded_run": true,
+   "matched": [
+    "activation_grid_sha512",
+    "capture_sha512",
+    "final_kv_sha512",
+    "positions.json",
+    "prompt_le32_sha512",
+    "reply_le32_sha512"
+   ],
+   "recorded_capture_sha512": "c5b61067e1abc61a1fb424f893528bae30e537fa76c580d2edee95cf0bb3993303000e2595f7bd52f8c93087a4d911c87a75d6daf74c395534f8825323db9dfa",
+   "recorded_final_kv_sha512": "c36a7442b0d78d4decc2a1c9eb7e126dc4d8a9e38c3cc796f388a002e114321901435f15f7c7f6cfa6b46fe02f0ee2719439b73f558e47d1720a32ec231da237",
+   "host_attention_contexts": 14,
+   "setup_and_overlap_seconds": 0.001,
+   "prefill_through_first_decision_seconds": 1.963,
+   "remaining_511_steps_seconds": 10.399,
+   "device_stream_seconds": 12.362
+  },
+  {
+   "index": 3,
+   "all_digests_match_recorded_run": true,
+   "matched": [
+    "activation_grid_sha512",
+    "capture_sha512",
+    "final_kv_sha512",
+    "positions.json",
+    "prompt_le32_sha512",
+    "reply_le32_sha512"
+   ],
+   "recorded_capture_sha512": "2fb34cbd5b37d82546d615d3abc7d4e3c8c70725bf6cbc9a833d0202e8f198238d7a517ae87d2deed1a4b89cc34940569ca28d68b5e227f754826f7ec9d5debf",
+   "recorded_final_kv_sha512": "fb318c39bf5fc09ec51f0a0b796374a6a50ae5756fea09f29bcc6def73f4c83dac772d97012c483615f7e6ecf331e811f932695cbb4bd25893976330a23bc9ed",
+   "host_attention_contexts": 9,
+   "setup_and_overlap_seconds": 0.001,
+   "prefill_through_first_decision_seconds": 1.971,
+   "remaining_511_steps_seconds": 9.915,
+   "device_stream_seconds": 11.886
+  },
+  {
+   "index": 4,
+   "all_digests_match_recorded_run": true,
+   "matched": [
+    "activation_grid_sha512",
+    "capture_sha512",
+    "final_kv_sha512",
+    "positions.json",
+    "prompt_le32_sha512",
+    "reply_le32_sha512"
+   ],
+   "recorded_capture_sha512": "6d8c98349a5e4f5500856e87cb42c878a424fce5fab37cde4907a3686a3aabf03417eb6f8623ff1ee2db86f8ae0df5ff04ea7f153c353d28e672322d9e74f956",
+   "recorded_final_kv_sha512": "0950fc8f4e4fbb319462bd718dbac8a026c7694d74dde35434c15647fb1968797961bddf67bbf5d8126f470e893067fc74a0718f0f4c6c4ca81e56e907d7a7e9",
+   "host_attention_contexts": 16,
+   "setup_and_overlap_seconds": 0.001,
+   "prefill_through_first_decision_seconds": 1.966,
+   "remaining_511_steps_seconds": 10.065,
+   "device_stream_seconds": 12.031
+  }
+ ],
+ "decode_step_profile_ms": {
+  "source": "Slurm job 10026, scripts/h200/profile_device_decode.py, 2 CPUs, 64 steps from position 512",
+  "forward_only": 11.548,
+  "step": 11.639,
+  "gpu_events_per_step": 11.633,
+  "capture_copy": 0.509,
+  "sha512_per_step": 6.747
+ },
+ "reference_points": {
+  "hosted_v4_generation_gpu_seconds_per_reply": 200.55,
+  "h200_device_attention_single_request_seconds": {
+   "setup": 23.79,
+   "prefill": 25.27,
+   "decode_and_finalize": 39.44,
+   "source": "llama31-8b-h200-device-attention.json"
+  }
+ },
+ "limits": [
+  "capture_sha512 is computed on one host thread at about 0.83 GB/s; it overlaps the next request but bounds a lone request at about 7 s.",
+  "Each decode step still launches about 900 kernels from Python; GPU time per step was 10.3 ms against about 20 ms of wall time.",
+  "RMSNorm keeps the registered ascending binary64 sum, a 4,096-term dependent chain on one thread (about 30 us per norm).",
+  "A saturated RMSNorm lane, which the host accepts after an exact enclosure test, fails closed on the device."
+ ]
+}
