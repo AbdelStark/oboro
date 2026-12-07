@@ -18,11 +18,29 @@ All 15 accepted control twins and 15 rejected altered inputs matched their actua
 
 The 1,372,307-byte portable bundle contains 318 public records plus a per-file digest index. Two independent packings matched byte for byte. Running all three audits on the decoded bundle reproduced their results from the captured source records. Once all six frozen jobs exited successfully, the operator disconnected the three private guest NBD devices, closed their loopback TLS listeners and removed the scoped transport credentials. The original archive remained available. [V4 receipt bundle](h200-hosted-cpu/v4/v4-receipts.tar.gz) · [Bundle and audit digests](h200-hosted-cpu/v4/published.json) · [Transport closure](h200-hosted-cpu/v4/transport-closed.json)
 
+## Interrupted V2 independent campaign
+
+Five of the 15 published V2 proofs have original, independently accepted CPU replay receipts. At 19:45:43 UTC on December 7, 2026, the provider listed all 19 account instances with intended state `stopped`, including the V2 archive host. The last collected data contained five individual reverify parts and no five-part session merge. The remaining ten replies have unknown independent outcomes. The original H200 sessions had already published all 15 proofs, and the archive had authenticated all 495 parts totaling 919,356,190,720 bytes. [Individual receiving records](h200-hosted-cpu/v2-interrupted/report.json) · [Provider observation and control audit](llama31-8b-h200-hosted-v2-interrupted-observers.json)
+
+| Slot / reply | Native receiver seconds | Frozen verify seconds | CLI birth to saved verdict, approximate seconds |
+| --- | ---: | ---: | ---: |
+| 1 / 0 | 2,672.177 | 2,692.293 | 13,172.588 |
+| 2 / 0 | 2,140.199 | 2,167.896 | 8,990.224 |
+| 2 / 1 | 2,459.248 | 2,500.147 | 3,038.570 |
+| 3 / 0 | 2,659.603 | 2,681.094 | 10,139.539 |
+| 3 / 1 | 2,469.280 | 2,487.629 | 3,563.879 |
+
+Each receipt matched all 4,096 characters retained by its original primary adapter. Across 515,185 raw strace bytes there were zero unresolved relative names, successful model-file opens or GPU opens. In every case the sampled native threads opened the staged registry and all 33 public proof part names. All five recorded receiver profiles met the frozen client’s checks. The CLI spans include authentication and storage staging under concurrent receivers and transport jobs. The surviving five form an interrupted subset. [Trace and timing records](h200-hosted-cpu/v2-interrupted/report.json)
+
+The completed frozen C2 and C3 parts each contain three accepted twins and three rejected candidates. Across these two controls the checker bound all twelve native commands and exits to the original jobs, registries and token tapes. C1 reached three accepted twins paired with three rejected candidates, all repeating the same first-token change. A seventh C1 job specified the original tape. Its native command and result were unavailable. The final-token and interior-token trials required for a completed C1 part were unfinished. The issuer retained all three P1 `prover_failed` outcomes. The immutable descriptor declared no matching refusal, so none count under CH-1a. The partial campaign produced no merged control report or independent session-level adjudication. [Control calls and storage progress](llama31-8b-h200-hosted-v2-interrupted-observers.json) · [Genuine changed-model identities and saved control parts](h200-hosted-cpu/v2-interrupted/report.json)
+
+The two completed guest block-source checks on slots 1 and 3 authenticated 330 original files totaling 613,298,288,640 bytes. The last slot 2 progress record counted 145 of 165 file hashes. Its final digest and bind record were unavailable. A separate earlier direct-copy transfer closed at 16:40:27 UTC. The final state of the guest’s later block-source listeners could not be inspected after the provider stop. [Transport and control audit](llama31-8b-h200-hosted-v2-interrupted-observers.json)
+
 ## First independent verdicts
 
 The CPU-only receiver accepted slot 2, reply 0 at 16:40:51 UTC. The adapter reported 1,143.400 seconds, and the frozen verify call took 1,148.058 seconds. Approximately 7,140.887 seconds elapsed from the original `iproofs` process start through its saved verdict, including proof authentication and staging. All 4,096 retained characters of the native output matched the primary verifier’s retained output byte for byte. The full 397,444-byte strace produced the original frozen reduction again. It contained 267 distinct successful file paths, 95 failed opens, zero unresolved relative names, and zero successful model-file or GPU opens. The sampled native thread IDs accounted for 77 distinct successful paths. Their kernel-resolved file descriptors included all 33 published package part names and the adapter’s staged copy of `registry.bin`. The launcher also opened the supplied registry. [First independent receipts](llama31-8b-h200-hosted-first-independent.json)
 
-The first V4 control trial accepted all three honest twins and rejected all three candidates with native exit code 1. C1 changed only reply token 0 from 18436 to 18437. C2 changed only prompt token 64 from 8668 to 8669. C3 used the new registry with the original 1,024 token entries. The measured candidate calls took 0.163879, 0.117436 and 0.012097 adapter seconds. These are the first three trials observed in the continuing seeded campaign. [First observed jobs and outcomes](llama31-8b-h200-hosted-first-independent.json)
+The first V4 control trial accepted all three honest twins and rejected all three candidates with native exit code 1. C1 changed only reply token 0 from 18436 to 18437. C2 changed only prompt token 64 from 8668 to 8669. C3 used the new registry with the original 1,024 token entries. The measured candidate calls took 0.163879, 0.117436 and 0.012097 adapter seconds. These were the first three trials observed in the seeded campaign. [First observed jobs and outcomes](llama31-8b-h200-hosted-first-independent.json)
 
 The V2 receiver accepted slot 2, reply 0 with the same 4,096 retained native characters as its primary verifier. The frozen call took 2,167.896 seconds, including a 2,140.199-second native process. The original CLI took approximately 8,990.224 seconds through its saved verdict. Its 103,037-byte trace contained 265 distinct successful paths, zero unresolved relative names, and zero successful model-file or GPU opens. One sampled native thread ID opened all 33 published package part names and the staged registry. The original and independent V2 and V4 verdicts each used their own sealed image and source commit. [First independent receipts](llama31-8b-h200-hosted-first-independent.json)
 
@@ -65,13 +83,24 @@ The seed record supplies its draw time. The other times come from issuer file mo
 
 The offline checker reads the original public records, independent part-digest receipts, merged and individual frozen control and reverify documents, and raw and reduced syscall traces. It checks every merge against its contributing parts, recomputes seeded C1 and C2 mutations from the original token tapes, and verifies the raw strace bytes against their published digests. With `--proof-archive`, it also streams all 495 physical archive files for the selected version through SHA-256. The digest-only audit reads the archived checksums from the original transfer.
 
-Use the sealed benchmark checkout at `89fc6bc9e7c869f08e277cbd8cb3d6080568010d` and its Python environment. For example, with the original metadata in `hosted-v4-metrics/slot-{1,2,3}` and the independent receiving records in `independent-hosted-cpu/v4`, run the following command. The V2 inputs use the same layout.
+Use the sealed benchmark checkout at `89fc6bc9e7c869f08e277cbd8cb3d6080568010d` and its Python environment. For example, with the original metadata in `hosted-v4-metrics/slot-{1,2,3}` and the independent receiving records in `independent-hosted-cpu/v4`, run the following command. The V2 interruption uses the same two input roots and a checker for the saved individual parts.
 
 ```sh
 PYTHONPATH="$IPROOFS/harness/src" "$IPROOFS/.venv/bin/python" \
   scripts/h200/verify_hosted_receipts.py --version v4 --harness "$IPROOFS" \
   --originals "$RECORDS/hosted-v4-metrics" \
   --evidence "$RECORDS/independent-hosted-cpu/v4" --out /tmp/hosted-v4-cpu.json
+```
+
+The 1,005,922-byte V2 interruption bundle contains 184 records plus a checksum index. Two independent packings matched byte for byte. Audits of the unpacked bundle reproduced the results from the original capture. The bundle contains the observed records and the primary metadata used in this audit. Extract it under a new directory and run both checks with the same frozen checkout. Compare their outputs against the published hashes. If access to the original archive returns, authenticate the 165 files for each slot on the receiving machine, use fresh writable scratch for the missing frozen clients and keep separate timings for each new attempt. Preserve the interrupted C1 inputs and re-run C1 from its original registered seed. A frozen session merge requires all five genuine reply parts for that slot. [Interrupted receipt bundle](h200-hosted-cpu/v2-interrupted/v2-interrupted-receipts.tar.gz) · [Bundle and audit digests](h200-hosted-cpu/v2-interrupted/published.json)
+
+```sh
+PYTHONPATH="$IPROOFS/harness/src" "$IPROOFS/.venv/bin/python" \
+  scripts/h200/verify_hosted_interruption.py --records "$RECORDS" \
+  --harness "$IPROOFS" --out /tmp/hosted-v2-interrupted.json
+PYTHONPATH="$IPROOFS/harness/src" "$IPROOFS/.venv/bin/python" \
+  scripts/h200/verify_hosted_stop_observers.py --records "$RECORDS" \
+  --out /tmp/hosted-v2-interrupted-observers.json
 ```
 
 A second check reconstructs every ordinary C1, C2 and C3 job from the frozen seed, both original token tapes and the original or changed registry. It compares the canonical job bytes, the actual observed registry SHA-256 and the stored adapter verdict with the frozen control part. It reports the fraction of planned calls for which the guest observer saw both the job and its result. The full caller checks use the existing Python environment.
