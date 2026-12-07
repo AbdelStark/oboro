@@ -23,6 +23,8 @@ On native 64-bit Linux, set `CUDA_HOME` to a CUDA toolkit with mixed signedness 
 
 Lucid job 8486 on 2026-12-03 used an H100 NVL, driver 570.211.01, and CUDA 12.8.93. An independent integer oracle checked 9,304 output coordinates across 22 direct launches. The 16 × 32 public fixture produced a 172,694-byte proof and the CPU verifier accepted all 872 draws. ptxas reported 64 registers/thread and 4,096 shared bytes for GEMV, and 30 registers/thread and 512 shared bytes for dot, with zero spill loads and stores for both. These are arithmetic and fixture checks. The job did not measure throughput for a model.
 
+On one H200, scheduling independent byte-product tiles in a two-dimensional grid reduced the median host-to-host contraction time from 11.05 ms to 5.48 ms for 1,024 signed weight rows, 4,093 unsigned lanes and a reduction length of 4,096. Both builds reproduced all 4,191,232 integer products. The H200 arithmetic, Circle transform and salted Merkle parity checks also passed. [Measured inputs, samples and reproduction](../measurements/h200-byte-gemm.json)
+
 Run the device checks on an H100 at ordinal zero. These tests fail if the device or compiled image is unavailable.
 
 ```sh

@@ -1,0 +1,194 @@
+{
+  "schema_version": 1,
+  "evidence_class": "MeasuredHardware",
+  "scope": "Public synthetic byte contraction through the production int8_gemm backend, with CPU memory allocation, transfers, kernel execution, device clearing and host return. Timings cover one contraction and exclude its caller and verification.",
+  "hardware": {
+    "gpu": "NVIDIA H200",
+    "provider": "Vast.ai",
+    "board_mib": 143771,
+    "driver": "595.112.07",
+    "cuda": "12.8.93",
+    "rust": "1.90.0",
+    "reported_power_limit_w": 700,
+    "host_cpu": "Intel Xeon Platinum 8570",
+    "exclusive_device": "unverified"
+  },
+  "commits": {
+    "before": "2aef9ea6364dd7f73e148bdf8d4e7847aba7a72e",
+    "after": "48d4623d436adf97992c58891d94ee3abbec420b"
+  },
+  "method": "One physical GPU, the same generated input bytes, 3 warmups per shape in each process, then 7 timed calls per shape. Each process checked every output word of the first and last calls against an independent integer contraction. Process order before, after, after, before. Ordinary device clocks. Pooled median of 14 calls per shape and arm.",
+  "summary": [
+    {
+      "width": 65,
+      "before_median_ms": 1.0016175,
+      "after_median_ms": 0.92635,
+      "speedup": 1.0812516867274788
+    },
+    {
+      "width": 4093,
+      "before_median_ms": 11.048515,
+      "after_median_ms": 5.4800535,
+      "speedup": 2.016132689215534
+    }
+  ],
+  "runs": [
+    {
+      "arm": "before",
+      "device": "NVIDIA H200",
+      "rows": 1024,
+      "width": 65,
+      "k": 4096,
+      "verified_words": 66560,
+      "warmup": 3,
+      "samples_ms": [
+        1.008313,
+        1.000038,
+        0.9926379999999999,
+        0.9940070000000001,
+        0.9988569999999999,
+        0.9991119999999999,
+        0.992698
+      ]
+    },
+    {
+      "arm": "before",
+      "device": "NVIDIA H200",
+      "rows": 1024,
+      "width": 4093,
+      "k": 4096,
+      "verified_words": 4191232,
+      "warmup": 3,
+      "samples_ms": [
+        10.982689,
+        10.972699,
+        10.983087000000001,
+        10.980867,
+        10.960061,
+        10.967436000000001,
+        10.978865
+      ]
+    },
+    {
+      "arm": "after",
+      "device": "NVIDIA H200",
+      "rows": 1024,
+      "width": 65,
+      "k": 4096,
+      "verified_words": 66560,
+      "warmup": 3,
+      "samples_ms": [
+        0.938407,
+        0.925645,
+        0.913582,
+        0.9247110000000001,
+        0.914544,
+        0.9261370000000001,
+        0.91486
+      ]
+    },
+    {
+      "arm": "after",
+      "device": "NVIDIA H200",
+      "rows": 1024,
+      "width": 4093,
+      "k": 4096,
+      "verified_words": 4191232,
+      "warmup": 3,
+      "samples_ms": [
+        5.50051,
+        5.507612,
+        5.459522,
+        5.4649540000000005,
+        5.500409,
+        5.472481,
+        5.46272
+      ]
+    },
+    {
+      "arm": "after",
+      "device": "NVIDIA H200",
+      "rows": 1024,
+      "width": 65,
+      "k": 4096,
+      "verified_words": 66560,
+      "warmup": 3,
+      "samples_ms": [
+        0.94625,
+        0.935137,
+        0.933579,
+        0.939258,
+        0.9251729999999999,
+        0.9358040000000001,
+        0.926563
+      ]
+    },
+    {
+      "arm": "after",
+      "device": "NVIDIA H200",
+      "rows": 1024,
+      "width": 4093,
+      "k": 4096,
+      "verified_words": 4191232,
+      "warmup": 3,
+      "samples_ms": [
+        5.5103979999999995,
+        5.515672,
+        5.4741349999999995,
+        5.476842,
+        5.498501,
+        5.483265,
+        5.470108
+      ]
+    },
+    {
+      "arm": "before",
+      "device": "NVIDIA H200",
+      "rows": 1024,
+      "width": 65,
+      "k": 4096,
+      "verified_words": 66560,
+      "warmup": 3,
+      "samples_ms": [
+        1.0277509999999999,
+        1.027193,
+        1.020531,
+        1.011427,
+        1.003197,
+        1.0153079999999999,
+        0.999955
+      ]
+    },
+    {
+      "arm": "before",
+      "device": "NVIDIA H200",
+      "rows": 1024,
+      "width": 4093,
+      "k": 4096,
+      "verified_words": 4191232,
+      "warmup": 3,
+      "samples_ms": [
+        11.164901,
+        11.127274,
+        11.155211999999999,
+        11.177421,
+        11.147117999999999,
+        11.113942999999999,
+        11.12701
+      ]
+    }
+  ],
+  "sha512": {
+    "harness": "fbd849cfed83d059266d32cf8993b25e1210fc84c01dcc61f37d0e5b6960a37fefbf7ae667d872efd63f84ccd74644e8626209192514dfad8a63b3d8d658b405",
+    "executables": {
+      "before": "7a9c5165df3a21dde9aff2d673bec8535428346e00ae868e59f5f992d88b4de9fc794c358760ae6f6b79591b16df6e03433acee1077c892ec702cc555053b626",
+      "after": "b2734de6dd07026bcc7e7ad59af684d377f46e0eb68aa751c0b4e4eac2f5b46f60297c2e21d217741a2948d78df5dbb68fa1762c1f30e24e09de4bb401fc2ec0"
+    }
+  },
+  "device_parity": {
+    "command": "OBORO_CUDA_ARCH=sm_90a cargo test --locked --offline --release -p oboro-cuda --features cuda --test device_parity h200_kernel_parity -- --ignored --exact",
+    "verdict": "passed",
+    "seconds": 2.09
+  },
+  "reproduce": "In separate checkouts at each measured commit, copy scripts/measure-hopper-byte-gemm.rs from this report revision into crates/oboro-cuda/examples/grid_bench.rs. Run OBORO_CUDA_ARCH=sm_90a cargo build --locked --offline --release -p oboro-cuda --features cuda --example grid_bench with a distinct external CARGO_TARGET_DIR for each checkout. Run the resulting release/examples/grid_bench processes in the recorded order."
+}
