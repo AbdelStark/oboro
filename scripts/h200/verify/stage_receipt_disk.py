@@ -37,9 +37,11 @@ def linked_part(source_fd, target, record):
     metadata = target.lstat()
     if not stat.S_ISREG(metadata.st_mode) or metadata.st_size != size:
         raise ValueError(f"part type or size mismatch for {target}")
+    actual = hashlib.sha256()
     with os.fdopen(os.open(target, FILE_FLAGS), "rb") as stream:
-        actual = hashlib.file_digest(stream, "sha256").hexdigest()
-    if "sha256:" + actual != digest:
+        while block := stream.read(1024 * 1024):
+            actual.update(block)
+    if "sha256:" + actual.hexdigest() != digest:
         raise ValueError(f"part SHA-256 mismatch for {target}")
 
 

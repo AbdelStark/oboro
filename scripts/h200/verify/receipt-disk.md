@@ -4,7 +4,7 @@
 
 ## Prepare the outer
 
-Use a trusted account with Python 3.11+, nbdkit with the `floppy` plugin, and QEMU with NBD and virtio support. The account needs read and hardlink permission on the 165 public files. Give nbdkit and QEMU access to a private socket directory. Protect the archive, staging directory and their ancestors from other writers for the lifetime of the export. Hardlinks share the original inode, including subsequent writes through any name. Linking updates link counts and change times. A read-only filesystem, a filesystem boundary, or an immutable inode flag can prevent linking.
+Use a trusted account with Python 3.10+, nbdkit with the `floppy` plugin, and QEMU with NBD and virtio support. The account needs read and hardlink permission on the 165 public files. Give nbdkit and QEMU access to a private socket directory. Protect the archive, staging directory and their ancestors from other writers for the lifetime of the export. Hardlinks share the original inode, including subsequent writes through any name. Linking updates link counts and change times. A read-only filesystem, a filesystem boundary, or an immutable inode flag can prevent linking.
 
 Obtain the slot's original `manifest.json` SHA-256 from the independent collector. Pin the helper's source revision separately. `verified.ready`, a manifest copied alongside the parts, and the hash of the helper serve different purposes. The helper authenticates the manifest against the supplied pin, requires five canonical replies and 33 canonical parts per reply, then reads each staged regular file in full to check its physical length and SHA-256. It publishes `proofs/` only after all 165 checks succeed. Extra source files stay outside the private tree. Reserve one full sequential read of the slot before attaching the disk. Use a fresh destination on the same filesystem for each staging attempt.
 
@@ -25,9 +25,11 @@ Omit `size=` on the hosted slot. Nbdkit 1.42.0 aborted during initialization whe
 
 ## Attach at boot
 
-Append these arguments to the **new** QEMU command. Each attached slot needs its own socket, node name and device serial. The separate guest boot disk and writable verifier scratch continue to serve their usual roles.
+Give the **new** VM’s writable OS disk an explicit firmware boot priority. The virtual receipt volume also has an MBR signature, so relying on firmware enumeration can leave the VM spinning before loading Linux. This example uses a qcow2 OS disk. Preserve the boot disk’s existing cache and discard settings when adapting the command. Each attached slot needs its own socket, node name and device serial.
 
 ```sh
+-drive file=guest-root.qcow2,format=qcow2,if=none,id=osdrive,cache=none,discard=unmap \
+-device virtio-blk-pci,drive=osdrive,bootindex=1 \
 -blockdev driver=nbd,server.type=unix,server.path=/srv/oboro-public/receipt-disk-slot-1/nbd.sock,node-name=obororeceipts1,read-only=on \
 -device virtio-blk-pci,drive=obororeceipts1,serial=oboro-slot1
 ```
