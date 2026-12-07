@@ -1,0 +1,420 @@
+{
+  "schema_version": 1,
+  "kind": "maverick_single_h200_public_active_expert_singleton",
+  "date_utc": "2026-12-07",
+  "evidence_class": "MeasuredHardware",
+  "statement": {
+    "scope": "Text-only forward pass from BOS, position zero and an empty KV cache. The model, token, intermediates, active routing and result are public.",
+    "mode": "MoeActiveTouch",
+    "batch_size": 1,
+    "input_ids": [
+      200000
+    ],
+    "blocks": 48,
+    "routed_blocks": 24,
+    "experts_per_routed_block": 128,
+    "active_experts_per_routed_block": 1,
+    "shared_experts_per_routed_block": 1,
+    "registered_ordinary_norm_rows": 97,
+    "logical_projection_roles": 433,
+    "scalar_weight_activation_pairs": 16149708800,
+    "rounded_projection_outputs": 2736448,
+    "vocabulary_size": 202048,
+    "greedy_tie_break": "lowest token ID"
+  },
+  "model_identity": {
+    "repository": "meta-llama/Llama-4-Maverick-17B-128E-Instruct",
+    "upstream_revision": "73d14711bcc77c16df3470856949c3764056b617",
+    "transport_repository": "unsloth/Llama-4-Maverick-17B-128E-Instruct",
+    "transport_revision": "86c5ecb6f2fbddf604c60120125fb202e09f2556",
+    "shards": 55,
+    "physical_checkpoint_bytes": 803167703320,
+    "ordinary_shard_bytes": 30073581400,
+    "audited_full_expert_bank_bytes": 773094121920
+  },
+  "source_authentication": {
+    "fresh_whole_ordinary_shards": 7,
+    "fresh_whole_ordinary_bytes": 30073581400,
+    "fresh_selected_expert_slabs": 48,
+    "fresh_selected_expert_slab_bytes": 6039797760,
+    "full_expert_bank_parents_audited_on_historical_run": 48,
+    "frozen_inventory_sha512": "a73c43d2a6091f7ee55d318b3b8b67af4142ed55404ffb53f98b1de278018582d7a7fb93487ab213f1b41c5663fea9b1ef5ebd4ed67e70b6ecf285b3bf551558",
+    "regenerated_obmi_byte_identical": true,
+    "inventory_bytes": 422600,
+    "ordinary_text_entries": 459,
+    "expert_slice_entries": 6144,
+    "bank_tape_sha512": "a569c2478003ba8e274852d11b1554a6321b6f041df57d9dfa28d5938c1ea1350e07b832a23ae92985b8f21e6d19c063436009f5e6b89cc67f4c90e353305db1",
+    "fresh_selected_source_audit_sha256": "acae3d5d44bc260495e1fc6a7297962ea128b759046f1df61eed916f82577401"
+  },
+  "runtime": {
+    "source_commit": "fe7cb1a9d7eb011a3ea6cc06b915aab3a89fd8d1",
+    "source_archive_sha256": "c44475bed82e3cd27c10ac1d934a0f44a67652696a71e46c2d2e4833f1926217",
+    "issuer_sha256": "6f2f711815537f4cf37a9d22b4b807dfca4211f5291c1c92850ccdbf72837329",
+    "linux_receiver_sha256": "8f264e9af7c06f414875e3741a7310be1209479bb31384c7e611eef799301434",
+    "issuer_features": [
+      "cuda",
+      "simd-sha512"
+    ],
+    "cpu_features": [
+      "verifier-only",
+      "simd-sha512"
+    ],
+    "cpu_default_features": false,
+    "rustc": "rustc 1.90.0 (1159e78c4 2025-09-14)",
+    "cuda_nvcc": "Cuda compilation tools, release 12.8, V12.8.93",
+    "cuda_arch": "sm_90a",
+    "gpu_model": "NVIDIA H200",
+    "gpu_count": 1,
+    "gpu_memory_MiB": 143771,
+    "gpu_driver": "620.70.10",
+    "gpu_uuid": "GPU-617c99e5-6ead-fcf5-7b8d-f529cf71e0dc",
+    "cpu_model": "Intel Xeon Platinum 8568Y+",
+    "linux_kernel": "6.8.0-149-generic",
+    "cgroup_version": 1,
+    "cpu_quota_core_equivalents": 23.04,
+    "concurrent_issuer_process_limit": 16
+  },
+  "phases": [
+    {
+      "phase": "inventory",
+      "start_utc": "2026-12-07T11:23:53.804845+00:00",
+      "end_utc": "2026-12-07T11:24:59.968955+00:00",
+      "wall_seconds": 66.16413313098019
+    },
+    {
+      "phase": "capture",
+      "start_utc": "2026-12-07T11:24:59.975323+00:00",
+      "end_utc": "2026-12-07T11:30:47.605441+00:00",
+      "wall_seconds": 347.6301371930167
+    },
+    {
+      "phase": "capture_oracle_comparison",
+      "start_utc": "2026-12-07T11:30:47.605513+00:00",
+      "end_utc": "2026-12-07T11:30:47.637265+00:00",
+      "wall_seconds": 0.0317624929593876
+    },
+    {
+      "phase": "register",
+      "start_utc": "2026-12-07T11:30:47.637307+00:00",
+      "end_utc": "2026-12-07T11:33:11.323936+00:00",
+      "wall_seconds": 143.68663821893279
+    },
+    {
+      "phase": "seal",
+      "start_utc": "2026-12-07T11:33:11.323995+00:00",
+      "end_utc": "2026-12-07T11:33:11.503350+00:00",
+      "wall_seconds": 0.17937229806557298
+    },
+    {
+      "phase": "prove",
+      "start_utc": "2026-12-07T11:33:11.503530+00:00",
+      "end_utc": "2026-12-07T11:43:07.148362+00:00",
+      "wall_seconds": 595.6448428080184
+    },
+    {
+      "phase": "replay",
+      "start_utc": "2026-12-07T11:43:14.114448+00:00",
+      "end_utc": "2026-12-07T11:54:26.554988+00:00",
+      "wall_seconds": 672.4405578529695
+    }
+  ],
+  "board_telemetry": {
+    "sample_interval_seconds": 3,
+    "raw_csv_sha256": "5fa70a089d9b2897f87d950820ee9572779ba3902c8a7fc3252d55ab4d6d95d5",
+    "by_phase": {
+      "capture": {
+        "samples": 116,
+        "sampled_gpu_util_percent": {
+          "min": 0.0,
+          "median": 3.0,
+          "max": 9.0
+        },
+        "sampled_hbm_used_MiB": {
+          "min": 0.0,
+          "median": 531.0,
+          "max": 549.0
+        },
+        "sampled_power_W": {
+          "min": 74.45,
+          "median": 112.91,
+          "max": 116.81
+        }
+      },
+      "register": {
+        "samples": 48,
+        "sampled_gpu_util_percent": {
+          "min": 0.0,
+          "median": 14.0,
+          "max": 95.0
+        },
+        "sampled_hbm_used_MiB": {
+          "min": 4.0,
+          "median": 7544.0,
+          "max": 12907.0
+        },
+        "sampled_power_W": {
+          "min": 113.51,
+          "median": 157.66,
+          "max": 222.96
+        }
+      },
+      "prove": {
+        "samples": 198,
+        "sampled_gpu_util_percent": {
+          "min": 0.0,
+          "median": 32.0,
+          "max": 52.0
+        },
+        "sampled_hbm_used_MiB": {
+          "min": 310.0,
+          "median": 8447.0,
+          "max": 8823.0
+        },
+        "sampled_power_W": {
+          "min": 115.07,
+          "median": 124.25,
+          "max": 129.71
+        }
+      }
+    }
+  },
+  "per_slot_cpu_totals": {
+    "register": {
+      "processes": 433,
+      "user_cpu_seconds": 1137.92,
+      "system_cpu_seconds": 540.28,
+      "largest_process_peak_rss_KiB": 2722096
+    },
+    "prove": {
+      "processes": 433,
+      "user_cpu_seconds": 6554.5,
+      "system_cpu_seconds": 2629.05,
+      "largest_process_peak_rss_KiB": 4896736
+    }
+  },
+  "capture_comparison": {
+    "result": {
+      "schema_version": 1,
+      "kind": "candidate_maverick_singleton_capture",
+      "input_token": 200000,
+      "token_id": 3668,
+      "experts": [
+        106,
+        85,
+        27,
+        12,
+        41,
+        84,
+        74,
+        42,
+        60,
+        89,
+        36,
+        56,
+        44,
+        56,
+        47,
+        65,
+        122,
+        5,
+        66,
+        21,
+        96,
+        48,
+        39,
+        73
+      ],
+      "logits_sha512": "a05305eecc360b204aab3cba2e749de9ad25dee6db0da9ea8fa02c3b2b02483e97210bd1fa12bc5d436c9ad4609c1a327a36c39e4d2051a175967c19fd803a21",
+      "trace_sha512": "43f1aedcd752968eb9aec7981cc2c557c7f367511fd9c4a23a69806780f0f9cde7bd9328f90ef8074df210b151c6a01acc60174b4ceb59c292eaa16fb5fa60a8"
+    },
+    "frozen_h100_witness_sha256": "75e418ec0837df342c5b09cd831c5949c6ca16122902309a8f4f4a3f108f6d93",
+    "compared_role_inputs_and_outputs": 433,
+    "compared_rounded_projection_outputs": 2736448,
+    "raw_comparison_sha256": "0d03472eaa937a29b735464c4a636560a98f891b21b2b288c76e71ee7bb1ae4a"
+  },
+  "sealed_registry": {
+    "schema_version": 1,
+    "kind": "sealed_maverick_active_registry",
+    "registry_sha512": "bcb6a9d9d5730058c0ffb7d2fed85e25ae621d238a4f03eab523bfcca10cc4e599008652eae066b2400c13af28cecdd7d71bafbecbae758ef865c2837ce609b9",
+    "inventory_sha512": "a73c43d2a6091f7ee55d318b3b8b67af4142ed55404ffb53f98b1de278018582d7a7fb93487ab213f1b41c5663fea9b1ef5ebd4ed67e70b6ecf285b3bf551558",
+    "registry_bytes": 1532133,
+    "interactive_soundness_bits": 384.71885751097096,
+    "input_token": 200000,
+    "token_id": 3668,
+    "experts": [
+      106,
+      85,
+      27,
+      12,
+      41,
+      84,
+      74,
+      42,
+      60,
+      89,
+      36,
+      56,
+      44,
+      56,
+      47,
+      65,
+      122,
+      5,
+      66,
+      21,
+      96,
+      48,
+      39,
+      73
+    ]
+  },
+  "public_package": {
+    "files": 916,
+    "receipts": 914,
+    "receipt_bytes": 7862390738,
+    "registry_bytes": 1532133,
+    "embedding_bytes": 11460,
+    "total_bytes": 7863934331,
+    "sha256_manifest": "112466c2d826825906f94c8d3e3c8b9d525939f33a468664980714e056d70599",
+    "copy_verified_on_separate_physical_host": true
+  },
+  "linux_verification": {
+    "scope": "CPU-only verifier and loader in a chroot with public inputs, unprivileged user, no device nodes and zero model files. Independent control replays ran concurrently on separate bounded CPU workers.",
+    "peak_rss_KiB": 47940,
+    "user_cpu_seconds": 662.79,
+    "system_cpu_seconds": 9.61,
+    "result": {
+      "schema_version": 1,
+      "kind": "verified_public_maverick_bf16_singleton",
+      "moe_mode": "MoeActiveTouch",
+      "registry_sha512": "bcb6a9d9d5730058c0ffb7d2fed85e25ae621d238a4f03eab523bfcca10cc4e599008652eae066b2400c13af28cecdd7d71bafbecbae758ef865c2837ce609b9",
+      "inventory_sha512": "a73c43d2a6091f7ee55d318b3b8b67af4142ed55404ffb53f98b1de278018582d7a7fb93487ab213f1b41c5663fea9b1ef5ebd4ed67e70b6ecf285b3bf551558",
+      "input_token": 200000,
+      "token_id": 3668,
+      "blocks": 48,
+      "projections": 433,
+      "tiles": 914,
+      "receipt_bytes": 7862390738,
+      "experts": [
+        106,
+        85,
+        27,
+        12,
+        41,
+        84,
+        74,
+        42,
+        60,
+        89,
+        36,
+        56,
+        44,
+        56,
+        47,
+        65,
+        122,
+        5,
+        66,
+        21,
+        96,
+        48,
+        39,
+        73
+      ],
+      "logits": 202048,
+      "logits_sha512": "a05305eecc360b204aab3cba2e749de9ad25dee6db0da9ea8fa02c3b2b02483e97210bd1fa12bc5d436c9ad4609c1a327a36c39e4d2051a175967c19fd803a21",
+      "trace_sha512": "43f1aedcd752968eb9aec7981cc2c557c7f367511fd9c4a23a69806780f0f9cde7bd9328f90ef8074df210b151c6a01acc60174b4ceb59c292eaa16fb5fa60a8",
+      "interactive_soundness_bits": 384.71885751097096,
+      "verified": true
+    }
+  },
+  "negative_controls": {
+    "negative_controls": {
+      "changed-receipt": {
+        "verdict": "reject",
+        "exit_code": 1,
+        "stderr": "Error: OboroError(\"OBR-PCS-005\")",
+        "wall_seconds": 0.7691947070416063
+      },
+      "input": {
+        "verdict": "reject",
+        "exit_code": 1,
+        "stderr": "Error: OboroError(\"OBR-VRFY-011\")",
+        "wall_seconds": 0.020370144047774374
+      },
+      "inventory": {
+        "verdict": "reject",
+        "exit_code": 1,
+        "stderr": "Error: OboroError(\"OBR-VRFY-011\")",
+        "wall_seconds": 0.008230110979638994
+      },
+      "missing-head": {
+        "verdict": "reject",
+        "exit_code": 1,
+        "stderr": "Error: OboroError(\"OBR-PRVR-005\")",
+        "wall_seconds": 669.7173633479979
+      },
+      "output": {
+        "verdict": "reject",
+        "exit_code": 1,
+        "stderr": "Error: OboroError(\"OBR-VRFY-011\")",
+        "wall_seconds": 673.6279257169226
+      },
+      "registry": {
+        "verdict": "reject",
+        "exit_code": 1,
+        "stderr": "Error: OboroError(\"OBR-VRFY-011\")",
+        "wall_seconds": 0.0062579159857705235
+      },
+      "swapped-experts": {
+        "verdict": "reject",
+        "exit_code": 1,
+        "stderr": "Error: OboroError(\"OBR-WIRE-009\")",
+        "wall_seconds": 17.507574239047244
+      }
+    },
+    "tampered_receipt": "000-000000.obpr",
+    "missing_final_head_receipt": "432-200704.obpr",
+    "swapped_routed_receipts": [
+      "012-000000.obpr",
+      "030-000000.obpr"
+    ],
+    "swapped_routed_experts": [
+      106,
+      85
+    ]
+  },
+  "historical_context": {
+    "record": "maverick-public-singleton-proof.json",
+    "historical_gpu_count": 2,
+    "historical_gpu_model": "H100 NVL",
+    "historical_workers_per_gpu": 4,
+    "historical_elapsed_prove_seconds": 1812,
+    "scope": "The historical and new runs used different CPU hosts, software revisions, worker counts, cache states and accelerators. This comparison describes the complete measured configurations."
+  },
+  "security_scope": "MoeActiveTouch discloses the route and public digit contractions. The reported interactive tile union bound applies to this public singleton. Multi-session Fiat\u2013Shamir security and confidential MoE simulation have separate proof obligations.",
+  "reproduction": {
+    "source_commit": "fe7cb1a9d7eb011a3ea6cc06b915aab3a89fd8d1",
+    "registry_sha512": "bcb6a9d9d5730058c0ffb7d2fed85e25ae621d238a4f03eab523bfcca10cc4e599008652eae066b2400c13af28cecdd7d71bafbecbae758ef865c2837ce609b9",
+    "inventory_sha512": "a73c43d2a6091f7ee55d318b3b8b67af4142ed55404ffb53f98b1de278018582d7a7fb93487ab213f1b41c5663fea9b1ef5ebd4ed67e70b6ecf285b3bf551558",
+    "issuer_and_receiver_instructions": "docs/rfcs/RFC-0006-maverick-moe-and-vocab-crossovers.md#public-active-expert-proof-and-independent-cpu-replay",
+    "concurrent_producer_argv": [
+      "prove_maverick_singleton",
+      "register|prove",
+      "RUN",
+      "CACHE",
+      "200000",
+      "SLOT",
+      "SLOT+1"
+    ],
+    "worker_schedule": "The 16-worker pool executes each half-open single-slot range exactly once, prioritizing slots 0 and 432, then non-increasing matrix area and increasing slot ID.",
+    "receiver_argv": [
+      "replay_maverick_singleton",
+      "PUBLIC",
+      "bcb6a9d9d5730058c0ffb7d2fed85e25ae621d238a4f03eab523bfcca10cc4e599008652eae066b2400c13af28cecdd7d71bafbecbae758ef865c2837ce609b9",
+      "a73c43d2a6091f7ee55d318b3b8b67af4142ed55404ffb53f98b1de278018582d7a7fb93487ab213f1b41c5663fea9b1ef5ebd4ed67e70b6ecf285b3bf551558",
+      "200000",
+      "3668"
+    ]
+  }
+}
