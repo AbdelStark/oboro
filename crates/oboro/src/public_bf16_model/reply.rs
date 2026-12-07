@@ -452,7 +452,7 @@ impl ModelRegistry {
             }
             source.finish()?;
             let start = g * REPLY_GROUP_POSITIONS;
-            results.extend(self.append_verified(
+            results.extend(self.append_reply_group(
                 &mut graph,
                 group,
                 &embeddings[start..start + group.len()],

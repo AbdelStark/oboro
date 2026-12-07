@@ -333,6 +333,66 @@ impl ModelRegistry {
         Ok(results)
     }
 
+    pub(super) fn append_reply_group(
+        &self,
+        graph: &mut CausalSequence,
+        tokens: &[u32],
+        embeddings: &[(Vec<u16>, MerkleAuthPath512)],
+        rows: Vec<Vec<VerifiedProjection>>,
+        mut check: impl FnMut(usize, &SingletonResult) -> Result<(), OboroError>,
+    ) -> Result<Vec<SingletonResult>, OboroError> {
+        let workers = if cfg!(feature = "parallel-reply") {
+            std::thread::available_parallelism().map_or(1, |n| n.get().min(8))
+        } else {
+            1
+        };
+        if workers == 1 || tokens.len() < 2 {
+            return self.append_verified(graph, tokens, embeddings, rows, check);
+        }
+        if rows.len() != tokens.len() || embeddings.len() != tokens.len() {
+            return Err(invalid("incomplete reply graph position group"));
+        }
+        let mut sources: Vec<_> = rows
+            .into_iter()
+            .zip(tokens)
+            .zip(embeddings)
+            .map(|((row, token), (embedding, _))| PositionReplay {
+                registry: self,
+                embedding: Some((*token, embedding)),
+                projections: row.into_iter(),
+            })
+            .collect();
+        graph.append_opened_group(
+            tokens,
+            &mut sources,
+            |source, layer| {
+                let role = |r| {
+                    let slot = projection_slot(r)?;
+                    let row = source
+                        .projections
+                        .as_slice()
+                        .get(slot)
+                        .ok_or_else(|| invalid("missing opened key or value"))?;
+                    if row.role != r {
+                        return Err(invalid("misordered opened key or value"));
+                    }
+                    Ok(row.output.as_slice())
+                };
+                Ok((
+                    role(ProjectionRole::Key(layer))?,
+                    role(ProjectionRole::Value(layer))?,
+                ))
+            },
+            workers,
+            |p, source, result| {
+                if source.projections.len() != 0 {
+                    return Err(invalid("unconsumed generation projection"));
+                }
+                check(p, result)
+            },
+        )
+    }
+
     fn verify_joint_roles(
         &self,
         request_sha512: [u8; 64],
