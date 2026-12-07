@@ -83,9 +83,25 @@ def validate(report, schemas, references):
         "native trace is absent from process tree",
     )
     reads = {"receipt": set(), "activation": set(), "embedding": set()}
+    local_socket_creations = 0
+    missing_name_cache = 0
     for path in traces:
         with path.open() as trace:
             for line in trace:
+                if NETWORK.match(line):
+                    if line.startswith("socket(AF_UNIX,"):
+                        local_socket_creations += 1
+                    elif (
+                        line.startswith("connect(")
+                        and "sa_family=AF_UNIX" in line
+                        and 'sun_path="/var/run/nscd/socket"' in line
+                        and " = -1 ENOENT" in line
+                    ):
+                        missing_name_cache += 1
+                    else:
+                        raise ValueError(
+                            f"{path.name} made an unexpected network call: {line.strip()}"
+                        )
                 match = OPEN.match(line)
                 if match:
                     name = match[1]
@@ -153,6 +169,8 @@ def validate(report, schemas, references):
         "trace_files": len(traces),
         "distinct_native_reads": counts,
         "native_network_calls": 0,
+        "process_tree_unix_sockets": local_socket_creations,
+        "process_tree_missing_nscd_connects": missing_name_cache,
         "manifest_sha256": digest(folder / "manifest.json")
         if (folder / "manifest.json").is_file()
         else None,
