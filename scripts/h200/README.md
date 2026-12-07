@@ -1,0 +1,49 @@
+# Reproduce the H200 numerical inputs
+
+The frozen InferenceProofs workload has fifteen 512-token prompts in three ordered sessions. Each generation emits 512 sequential greedy tokens and captures every projection at 1,023 positions. The model directory uses 16.1 GB and each capture uses 5.6 GB. These commands create the inputs used by the public BF16 issuer.
+
+## Prepare the bundle
+
+Run these commands from the Oboro checkout. Python 3.12 and curl are required. The checkout of InferenceProofs supplies its pinned prompt generator, workload checksums, beacon, corpus and reference replies. `prepare.py` derives the prompts using its tokenizer and checks their ordered digest. It fetches the public tokenizer if it is missing. The RoPE table comes from the registered Oboro constants.
+
+```sh
+git clone https://github.com/ai-verification-observatory/inference-proofs.git /tmp/frozen-iproofs
+git -C /tmp/frozen-iproofs checkout --detach 89fc6bc9e7c869f08e277cbd8cb3d6080568010d
+uv sync --project /tmp/frozen-iproofs --locked --extra prompts --no-dev
+root=/workspace/oboro-l1
+/tmp/frozen-iproofs/.venv/bin/python scripts/h200/prepare.py \
+    /tmp/frozen-iproofs "$root/model" "$root/oboro-h200-numeric"
+```
+
+Preparation can also run on a workstation. Transfer the resulting `oboro-h200-numeric` directory to the H200 and place the Oboro checkout at `$root/src`. A separate virtual environment on the board uses the runtime enforced by the numerical implementation.
+
+```sh
+cd "$root"
+python3.12 -m venv numeric-env
+numeric-env/bin/python -m pip install numpy==2.1.3 safetensors==0.5.3
+numeric-env/bin/python -m pip install --index-url https://download.pytorch.org/whl/cu124 torch==2.6.0
+python3 oboro-h200-numeric/fetch.py model
+```
+
+The downloader checks all ten released model files against their SHA-256 digests and size before publishing them. Existing files are checked on each invocation.
+
+## Generate and check a request
+
+The five-request session driver calls `run.sh` itself. For a standalone diagnostic, run the following command on one H200. Select a fresh output index from `00` through `14`. The output directory appears after generation succeeds and the request has been encoded from the observed tokens. The process timestamps bracket the numerical executable, including its model setup, capture writes and shutdown.
+
+```sh
+bash "$root/oboro-h200-numeric/run.sh" "$root" 00
+```
+
+After proof release, run the comparison separately. It authenticates every byte of the capture against the recorded H100 computation, checks every input, winner and full-vocabulary digest against the recorded positions, and reports the matched-prefix length against each frozen reference and control. The independent integer audit rechecks selected physical weight rows and all vocabulary winners directly from the capture.
+
+```sh
+bundle="$root/oboro-h200-numeric"
+out="$root/numeric/00"
+"$root/numeric-env/bin/python" "$bundle/compare.py" "$root/src" "$out" 0
+"$root/numeric-env/bin/python" "$root/src/scripts/llama31-l1-numeric-check.py" \
+    "$root/model" "$bundle/rope-1024.bin" "$bundle/batch-prompts/00.json" \
+    "$out" "$out/independent.json"
+```
+
+The numerical comparison and CPU audit operate on public intermediates. Acceptance of a proof requires separate replay by the checkpoint-free verifier.
