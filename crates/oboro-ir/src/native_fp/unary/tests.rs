@@ -115,20 +115,25 @@ fn embedded_runs_cover_the_finite_domain_and_digest_matches_the_registered_image
         core::array::from_fn(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap());
     assert_eq!(bf16_unary_table_digest(), expected);
 
-    // Check indexed lookup against every run and both endpoints, including
-    // transitions to/from an empty set. parse() already validated the entire
-    // linear progression and exact gap-free coverage of each input domain.
+    // Independent expansion of each registered progression, in group/magnitude
+    // order, as two little-endian u16 bounds (ffff,ffff for an empty set).
+    let mut expanded = oboro_core::Sha512::new();
     for group in 0..GROUPS {
-        let mut start = 0;
-        for i in table.offsets[group]..table.offsets[group + 1] {
-            let run = table.run(i);
-            for x in [start, run.end - 1] {
-                assert_eq!(table.lookup(group, x), run.at(x - start));
-            }
-            start = run.end;
+        for x in 0..FINITE_END {
+            let (low, high) = table.lookup(group, x).unwrap_or((EMPTY, EMPTY));
+            expanded.update(&low.to_le_bytes());
+            expanded.update(&high.to_le_bytes());
         }
-        assert_eq!(start, FINITE_END);
     }
+    let hex = concat!(
+        "3fa1ac4926ab65b3e7a500b57b37a67d",
+        "c9077ec89b01a43100ed44422d151161",
+        "4ffddc668cca744cd49c57e1c8b647a0",
+        "426486b01480bd3ac57083c02ea976ab",
+    );
+    let expected =
+        core::array::from_fn(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap());
+    assert_eq!(expanded.finalize(), expected);
 }
 
 #[test]
