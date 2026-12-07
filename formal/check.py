@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-from finite_checks import budget_and_masks, circle_distance, coupled_view, poles_and_circle
+from finite_checks import budget_and_masks, circle_distance, coupled_view, paired_line_udr, poles_and_circle
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,7 +13,7 @@ EXPECTED_STATUS = {name: "open_formal_obligation" for name in
 EXPECTED_STATUS["FO-EXCL-5"] = "excluded"
 
 
-EXPERIMENTS = (budget_and_masks, circle_distance, coupled_view, poles_and_circle)
+EXPERIMENTS = (budget_and_masks, circle_distance, coupled_view, paired_line_udr, poles_and_circle)
 RUNNABLE_PATHS = {Path(module.__file__).resolve().relative_to(ROOT).as_posix()
                   for module in EXPERIMENTS}
 

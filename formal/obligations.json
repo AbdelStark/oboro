@@ -58,7 +58,7 @@
         "Mechanize the code identification, distance and application of the correlated-agreement bound. Instantiate the full reduction over authenticated levels and include all additional errors in the aggregate eps_PCS <= 2^-360.",
         "The published large-geometry query counts bound the sampling component. For the listed 12-M31 geometries even a single row variable makes the stated proximity bound exceed 2^-360."
       ],
-      "finite_checks": ["formal/finite_checks/circle_distance.py"],
+      "finite_checks": ["formal/finite_checks/circle_distance.py", "formal/finite_checks/paired_line_udr.py"],
       "runtime": [
         {"path": "crates/oboro-pcs/src/circle.rs", "symbol": "eval_circle_coeff_row", "scope": "Evaluates the implemented Circle coefficient basis on an individual point."},
         {"path": "crates/oboro-pcs/src/udr.rs", "symbol": "compute_policy3_udr_pcs_error", "scope": "Uses the distance lower bound N-C and budgets both the near/far sampling alternatives and the proximity term for one Ext12 commitment."},
