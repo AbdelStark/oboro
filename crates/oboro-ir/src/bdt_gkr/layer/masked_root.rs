@@ -65,6 +65,11 @@ pub struct RootOpeningClaims<F> {
 }
 
 impl<F> PendingRootOpenings<F> {
+    /// Consume this arithmetic state to continue its authenticated-opening transcript.
+    pub fn into_parts(self) -> (RootOpeningClaims<F>, Transcript512) {
+        (self.claims, self.transcript)
+    }
+
     pub fn claims(&self) -> &RootOpeningClaims<F> {
         &self.claims
     }
