@@ -2149,3 +2149,73 @@ fn nc_private_token_draws_charge_raw_retries_and_survive_process_exit() {
     assert_ne!(state.model_root(), reopened.model_root());
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn nc14_f13_rejects_relabelled_source_rows_with_equal_counts_and_weight_sum() {
+    use oboro::ir::bdt_gkr::{
+        CheckInstanceId, CutPartition, CutWeightKernelClaim, CutWeightMember, PublicCutWeightPlan,
+        PublicSelectorMember, PublicSelectorRead,
+    };
+    let cut = CutPartition {
+        instance_id: CheckInstanceId((1 << 32) + 77),
+        start: 4,
+        end: 8,
+        weight_elements_read: 2,
+    };
+    let member = |block| CutWeightMember {
+        source_id: 17,
+        geometry: PublicSelectorMember {
+            offset: 0,
+            local_bits: 2,
+            source_bits: 3,
+            source_block: block,
+            selector: Some(PublicSelectorRead {
+                bit_sources: &[0],
+                entries: &[false, true],
+            }),
+        },
+    };
+    // Two disjoint source blocks have identical raw selected sums, despite different wiring.
+    let weights = [0, 1, 0, 4, 0, 2, 0, 3];
+    assert_eq!(weights[1] + weights[3], weights[5] + weights[7]);
+    let trusted = PublicCutWeightPlan::new(cut, &[member(1)]).unwrap();
+    let wrong = PublicCutWeightPlan::new(cut, &[member(0)]).unwrap();
+    let z = [Ext12M31::W, Ext12M31::W + Ext12M31::ONE];
+    let y = [Ext12M31::ONE, Ext12M31::ZERO, Ext12M31::ONE];
+    let honest = CutWeightKernelClaim {
+        cut,
+        source_id: 17,
+        coefficient: (Ext12M31::ONE - z[0]) * z[1],
+    };
+    let verify = |claim: &_| trusted.verify_source_kernel(17, &z, &y, claim);
+    verify(&honest).unwrap();
+    let forged = wrong.source_kernel(17, &z, &y).unwrap();
+    assert_eq!(forged, Ext12M31::ZERO);
+    for claim in [
+        CutWeightKernelClaim {
+            coefficient: forged,
+            ..honest
+        },
+        CutWeightKernelClaim {
+            cut: CutPartition {
+                instance_id: CheckInstanceId(77),
+                ..cut
+            },
+            ..honest
+        },
+        CutWeightKernelClaim {
+            cut: CutPartition {
+                start: 14,
+                end: 18,
+                ..cut
+            },
+            ..honest
+        },
+        CutWeightKernelClaim {
+            source_id: 18,
+            ..honest
+        },
+    ] {
+        assert_eq!(verify(&claim), Err(IrError::F13CutWeightAccountMismatch));
+    }
+}
