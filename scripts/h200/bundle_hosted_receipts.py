@@ -76,7 +76,8 @@ def receipt_paths(version, sessions, control_seed):
                 yield job / 'reverify' / leaf
                 yield part / leaf
     for name in ('guest-host.json', 'outer-host.json', 'policy/frozen-trees.json',
-                 'policy/systems/oboro/system.yaml', 'guest/2-merged/controls.json',
+                 'policy/systems/oboro/system.yaml', 'policy/systems/oboro/claim.yaml',
+                 'policy/levels/L1-systems.yaml', 'guest/2-merged/controls.json',
                  'controls/controls-seed.json', 'controls/changed/perturbed.json',
                  'controls/registry-digests.json', 'controls/registries/original.bin',
                  'controls/registries/changed.bin', 'controls/retained-mtimes.json', 'controls/p1-part.json'):
