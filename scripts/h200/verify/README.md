@@ -82,3 +82,13 @@ To check a complete campaign, first run the full capture comparison from the num
 ```sh
 /tmp/frozen-iproofs/.venv/bin/python "$tools/campaign.py" /archive/evidence /tmp/frozen-iproofs
 ```
+
+## Repack a retained public reply
+
+`scripts/h200/repack.py` reproduces OBPC v2 claims from a frozen 512+512 v1 package. It uses Python 3.12 and NumPy 2.1.3. Supply the published SHA-256 of the source manifest, the original 33 parts and a fresh destination on their filesystem. The source manifest lists each part's name, byte count and SHA-256 in archive order.
+
+```sh
+python3 scripts/h200/repack.py original-parts source-manifest.json "$manifest_sha256" encoded-parts
+```
+
+The repacker validates the canonical USTAR layout and source hashes. It derives every position's digit dimensions from the retained activations, re-encodes each row block, and independently decodes every packed signed integer against the original. Frames that grow retain their v1 encoding. The group archives stream directly to the destination and the unchanged openings archive is hard-linked. Per-part measurements and both hashes are saved in `encoded-parts-records/`. A repeat invocation resumes a partially completed destination. Run an OBPC-v2-capable verifier against the original independent registry and harness job to check the resulting proof.
