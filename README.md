@@ -1,116 +1,161 @@
 # Oboro (朧)
 
-Oboro (`朧`, `/o.bo.ɾo/`, `月 + 龍`) is a reference implementation for a zero-knowledge inference protocol targeting dense and Mixture-of-Experts language models. Its design targets a `1.000x` single-pass weight commitment architecture, `2^-128` post-quantum QROM soundness (`0` spot-checking), and exact `TV = 0` witness privacy. The kanji `朧` pairs `月` (moon/circle, for the Mersenne-31 stereographic Circle group and Circle-Ligerito polynomial commitment scheme) with `龍` (dragon, for `400B`-parameter frontier MoE scale): in classical Japanese usage, *oborozuki* (`朧月`) is the moon shining through night mist while interior details stay veiled, and *oboro-giri* (`朧斬り`) is a single-stroke cut. Oboro targets `meta-llama/Llama-3.1-8B-Instruct` (`8,030,261,248` parameters) and `meta-llama/Llama-4-Maverick-17B-128E-Instruct` (`400,711,352,320` matrix parameters, `17,184,194,560` active per token) for model providers and verifiers that need cryptographic proof of every token without weight exposure or heuristic sampling.
+**Proofs that a reply is the exact greedy output of a committed language model.**\
+**Every layer and every token, in BF16, checked by one CPU thread without the checkpoint.**
 
-Repository status: `v0.1.0` reference Rust workspace (zero external network dependencies). Field arithmetic (`M31`, `CM31`, `QM31`, `12-M31`, `16-M31`), non-`Clone` `SHA-512` Fiat-Shamir transcripts, `Policy 3 D/3` Circle-Ligerito openings, `MaskLedger` `Stele-U(X) + PSC(Y)` single-pass `Digit-RLC` linear contraction proofs (`oboro-prover` and `oboro-verifier`), active-expert MoE/iRoPE planners, `.obm`/`.obp` wire codecs, CPU reference Tensor Core/lazy-`M31` emulators, and constructive negative controls execute today via `cargo test --workspace` (multi-layer `BDT-GKR` lookup subproofs and full `sm_90`/`sm_100` CUDA cubins are specified in `docs/spec/03-pq-qrom-security-accounting.md`, `docs/spec/06-nonlinear-cqis-and-native-fp.md`, and `docs/spec/07-gpu-prover-and-roofline-benchmarks.md`). Full multi-GPU `sm_90`/`sm_100` throughput figures below are analytical rooflines (`measured_hardware_claims_permitted = false`) and are separated from external hardware timings.
+[![CI](https://img.shields.io/github/actions/workflow/status/AbdelStark/oboro/ci.yml?branch=main&style=for-the-badge&label=CI&logo=githubactions&logoColor=white)](https://github.com/AbdelStark/oboro/actions/workflows/ci.yml)
+[![Status: research prototype](https://img.shields.io/badge/status-research%20prototype-F0C75E?style=for-the-badge&labelColor=0B0B0B)](#status-and-limits)
+[![Specification](https://img.shields.io/badge/specification-SPEC.md-F0C75E?style=for-the-badge&labelColor=0B0B0B)](SPEC.md)
 
-On a Linux Hopper host, the optional `cuda` feature executes signed weight contractions for 12-M31 and 16-M31, canonical M31 dot products, batched standard Circle transforms, and salted SHA-512 leaf and parent hashing. The public single-matrix prover can select this backend for its weight contraction. For that single-matrix backend the host executes sumcheck, PCS and verification. The full-model public BF16 issuer also uses Hopper for Circle transforms and salted Merkle hashing. A separate CPU process verifies its recursive projection receipts. [Build and device tests](docs/spec/07-gpu-prover-and-roofline-benchmarks.md#hopper-device-arithmetic)
+[![Rust 1.80+](https://img.shields.io/badge/rust-1.80%2B-000000?style=for-the-badge&logo=rust&logoColor=white)](Cargo.toml)
+[![External crates: 0](https://img.shields.io/badge/external%20crates-0-0B0B0B?style=for-the-badge)](Cargo.lock)
+[![License: MIT or Apache-2.0](https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-D22128?style=for-the-badge)](#license-and-security)
 
-[![CI](https://github.com/AbdelStark/oboro/actions/workflows/ci.yml/badge.svg)](https://github.com/AbdelStark/oboro/actions/workflows/ci.yml)
+[At a glance](#at-a-glance) · [Quickstart](#quickstart) · [How it works](#how-it-works) · [Status and limits](#status-and-limits) · [Measurements](#measurements) · [Specification](SPEC.md) · [Contributing](CONTRIBUTING.md)
 
-For the offline developer workflow and gadget review requirements, see [Contributing](CONTRIBUTING.md). Use the [security policy](SECURITY.md) to contact the maintainers about a vulnerability.
+Oboro is a Rust reference implementation and specification of a proof system for language-model inference. A model holder commits to the weights once. For each reply, a GPU issuer proves every matrix product of every transformer block and of the vocabulary head against that commitment. A verifier with no GPU and no checkpoint then checks the reply token by token. It is for auditors and users who need to know which model produced a reply without running that model themselves.
+
+No layer or token is sampled. The verifier accepts a BF16 output word only as the one correct rounding of an exact dot product with the committed weights, up to the soundness bound stated below.
+
+On Llama 3.1 8B, a 512-token prompt with a 512-token greedy reply was issued in 71 s on one H100 with 160 CPU cores and verified in 2,042 s on one CPU thread. The design also covers zero-knowledge for weights and prompts, a post-quantum soundness budget, one weight pass per batch and sparse proving for mixture-of-experts models. Those parts are specified and exist as tested components. They do not yet run end to end.
+
+> [!IMPORTANT]
+> **Oboro is a research prototype, and what runs today hides nothing.** The measured proofs use public weights and public inputs, and their receipts disclose every projection input and output. The confidential entry points return `OBR-VRFY-013` until the privacy and post-quantum arguments are complete. The security figures are interactive bounds that assume binding commitments. [Status and limits](#status-and-limits)
+
+![How an Oboro reply proof moves from the model holder to the verifier. Register: the model holder commits every weight matrix once as 336 tiles under salted SHA-512 Merkle roots. Prove: a GPU runs the reply and opens each tile once for all 1,023 positions, in 71.007 seconds on one H100. Verify: one CPU thread without the checkpoint checks the 61.3 GB public package in 2,041.66 seconds and accepts or returns a typed error.](docs/assets/overview.svg)
+
+## At a glance
+
+Both columns are measured runs on public weights and public inputs. One sample each.
+
+| | Llama 3.1 8B · 512 + 512 reply | Llama 4 Maverick 17B-128E · one token |
+| --- | --- | --- |
+| What is proved | 1,023 positions: all 32 blocks and the 128,256-word head at each, and each of the 512 greedy links | All 48 blocks, the 24 routed experts against the router logits, and the 202,048-logit head |
+| Issuance | **71.007 s** on one H100 SXM with 160 CPU cores, synced to disk (34.184 s into memory) | **1,812 s** on two H100 NVL |
+| Verification | **2,041.66 s** on one CPU thread, 600,300 KiB peak | **562.01 s** on a Linux CPU, 591.17 s on an Apple M4 Max |
+| Public package | 61.3 GB, 336 tile openings | 7.86 GB, 914 receipts |
+| Interactive soundness bound | 386.16 bits | 384.72 bits |
+| Checked against | An independent numerical run: every winner and every full-vocabulary digest matches, on this request and on 14 more (14,322 positions) | Identical logit and trace digests from both verifiers |
+| Tampering | 11 altered copies of the package rejected | 7 altered packages or claims rejected |
+
+Every figure is from an H100. None is an H200 result, a benchmark session or an end-to-end serving latency. The 8B issuance was bound by the node's disk. Read the notes before quoting a number: [8B reply](docs/measurements/llama31-8b-public-reply-wide.md) · [Maverick](docs/rfcs/RFC-0006-maverick-moe-and-vocab-crossovers.md#public-active-expert-proof-and-independent-cpu-replay)
+
+The proved arithmetic is Oboro's registered BF16 profile. On 1,008 held-out prefixes of 4 to 32 tokens its next token matched Hugging Face Transformers on 999 and vLLM on 1,001. The two stock engines matched each other on 1,002. [Fidelity study](docs/measurements/llama31-8b-fidelity/RESULTS.md)
 
 ## Quickstart
 
-For Llama 3.1 8B, the CUDA issuer proves all 32 blocks and the vocabulary head. The public greedy-continuation path starts with BOS + Hello and supports 7 or 31 generated tokens. The CPU verifier checks the embedding at each position, shares one recursive opening per registered tile across the request, checks each causal predecessor and requires each nonfinal reply token to be the next graph input. After accepting a continuation, the verifier can export an authenticated KV checkpoint at 8 or 16 positions and then verify one further greedy position at a time, up to 32. On one H100 a single proved append took 1,157 to 1,194 s, about the cost of the whole 32-position request. A longer reply is verified as linked 32-position groups: the verifier carries the exact K and V words from one group to the next and checks the greedy links across each boundary. One 512 + 512 reply, 1,023 positions, took 6,769 s to issue on one H100 and 10,129 s of single-thread CPU to verify. With one opening per registered tile for the whole reply, the same request took 71 s to issue durably on one H100 SXM with 160 CPU cores, 34 s into memory-backed storage, and 2,042 s of single-thread CPU to verify. Each figure is one H100 sample, with no H200 result, and the two issuers ran on different hosts and core counts. The public package reveals intermediate activations. [Prove and replay the continuation](docs/measurements/llama31-8b-public-continuation.md) · [Append from an authenticated prefix](docs/measurements/llama31-8b-public-kv-append.md) · [Linked 512 + 512 reply](docs/measurements/llama31-8b-public-linked-reply.md) · [One opening per tile for a reply](docs/measurements/llama31-8b-public-reply-wide.md) · [Singleton](docs/rfcs/RFC-0009-native-fp-ziv-single-rounding.md#full-public-llama-31-singleton-replay) · [Two-token prefill](docs/rfcs/RFC-0009-native-fp-ziv-single-rounding.md#public-two-token-llama-31-prefill)
-
-For Llama 4 Maverick 17B-128E, the public one-token proof covers all 48 text blocks and the 202,048-logit head. The verifier checks the 24 selected experts against the router outputs and requires independently supplied SHA-512 digests for the checkpoint inventory and the active-route registry. [Build, prove and replay Maverick](docs/rfcs/RFC-0006-maverick-moe-and-vocab-crossovers.md#public-active-expert-proof-and-independent-cpu-replay)
+You need Rust 1.80 or later. The workspace has no external crate dependencies and builds offline.
 
 ```sh
-# Run the workspace tests and constructive negative controls offline
-CARGO_TARGET_DIR=/tmp/oboro-target cargo test --workspace
-CARGO_TARGET_DIR=/tmp/oboro-target cargo clippy --workspace --all-targets -- -D warnings
-
-# Inspect exact Llama 3.1 8B and Llama 4 Maverick 400B parameter and PCS schedules
-CARGO_TARGET_DIR=/tmp/oboro-target cargo run -p oboro-cli --bin oboro -- models
-
-# Run an end-to-end OBRM (.obm) model commit + OBRO (.obp) single-pass prove and verify
-CARGO_TARGET_DIR=/tmp/oboro-target cargo run -p oboro-cli --bin oboro -- demo
-
-# Print the modeled-vs-measured comparison matrix against FlashProve v0.16.0 and FlashProve-Next
-CARGO_TARGET_DIR=/tmp/oboro-target cargo run -p oboro-cli --bin oboro -- compare-flashprove
-
-# Standalone Unix pipeline binaries
-CARGO_TARGET_DIR=/tmp/oboro-target cargo run -p oboro-cli --bin oboro-prove -- --weights /tmp/demo.obm --out /tmp/demo.obp --out-statement /tmp/demo-statement.json
-CARGO_TARGET_DIR=/tmp/oboro-target cargo run -p oboro-cli --bin oboro -- inspect /tmp/demo.obp --json
-CARGO_TARGET_DIR=/tmp/oboro-target cargo run -p oboro-cli --bin oboro-verify -- --public-fixture --weights /tmp/demo.obm --proof /tmp/demo.obp --statement /tmp/demo-statement.json --format json
+git clone https://github.com/AbdelStark/oboro && cd oboro
+cargo run -p oboro-cli --bin oboro -- demo
+cargo test --workspace
 ```
 
-The public single-matrix verifier accepts dense, single-request 12-M31 proofs under both storage regimes. With `commit_model_cached`, the online prover reads the queried model columns from the host codeword. With `commit_model_stream`, it retains the Merkle authentication data and recomputes queried columns from registered coefficients in a second systematic weight scan. The Rust entry point `prove_public_fixture` handles both modes. It rejects a supplied `MoeStepWitness` because the dense relation has no expert-routing claim. The CLI demo uses M-Cached. Its numerical gate includes the Policy 3 near and far branches for both the model and witness commitments. The 64-coefficient demo over 256 Circle points requires 872 draws. Earlier 360-draw proofs for this geometry fail the updated gate. Regenerate certificates and proofs created with the earlier leaf hash. Regenerate single-matrix proofs created before the corrected sumcheck mask and nonzero OOD combiner. The earlier first round exposed a partial contraction, and reissuing a proof cannot retract information already disclosed. Current Merkle roots bind the 128-byte `OBORO-VZP1` prefix.
+The demo commits a small public matrix, proves one contraction against it and verifies the proof on the CPU:
 
-The reported security bits apply to the numerical model. The verifier checks the sampled coupled projections. Applying the tensor-folding proximity theorem to the shared mask challenges in those projections still needs a proof. The transcript binds the certificate, epoch, IO digest and declared World B numerator. **Use public weights and public inputs for the single-matrix prototype.** Its randomizer tails are shorter than the opening budget, and its OS-seeded generator supplies computational pseudorandomness. The corrected round-mask relation alone cannot establish privacy of the opened columns or prevent reuse of a model epoch. The public recursive verifier checks the reductions between successive Circle domains. Confidential PCS composition, full-model World B round accounting and transcript privacy remain open. [Recursive PCS implementation status](docs/rfcs/RFC-0003-circle-ligerito-policy3-pcs.md)
+```text
+Oboro (朧) Public Single-Matrix 12-M31 + Stele-U/PSC Demo
+Model cert (.obm): 250 bytes (magic OBRM, odd r_rand=17, epochs_p=8) in 37732 us
+Proof (.obp): 219998 bytes (magic OBRO, 1.000x single weight scan, single-matrix fixture) in 32664 us
+The host selected token 3 by lowest-index greedy argmax. The matrix proof binds the P-Pub digest.
+Verified: OK in 31698 us | 872 paired Circle query draws | 128.58-bit modeled World B bound for the declared numerator (k=0), transcript privacy uncertified
+Observed timings: local CPU reference implementation (aarch64)
+```
 
-The RFC-0001 structural wire API is `oboro_pcs::wire::{ObpProof, ObmCertificate}`. It checks six ordered proof sections and the two public model sections. Prover manifests can attach a shard map. The model digest always covers the verifier-only encoding. Decoding a proof or a model manifest does not establish its claims. The public matrix reference certificate uses the single-source, 250-byte manifest. Regenerate earlier 102-byte flat certificates and fixed-path proofs. The public matrix fixture now writes two compact Q44 segments. Its 144-byte public anchor binds the manifest, epoch, declared numerator and application digest.
+Timings vary by machine. This fixture is one matrix, not a model. A full-model run needs a Hopper GPU and the checkpoint, and the measurement notes give the commands. The verifier side of those runs is a CPU build:
 
-`oboro inspect <path> [--json]` identifies proof and manifest files by magic. It checks canonical encoding and reports section sizes and the verifier-visible manifest digest. Proof inspection reports the statement kind and Q44 segment count. Use `verify` to authenticate the public fixture against the expected statement.
+```sh
+cargo build --release -p oboro --no-default-features \
+  --features verifier-only,simd-sha512 --example replay_llama_pair
+target/release/examples/replay_llama_pair reply RUN REGISTRY_SHA512 REQUEST_SHA512
+```
 
-For a BF16 Llama 3.1 8B checkpoint, pass every SafeTensors shard explicitly to `oboro inspect-checkpoint --shard FILE [--shard FILE ...]`. It checks all 226 matrix and 65 norm tensors, reads the payloads through their original file handles, and reports aggregate counts. Checkpoint provenance and cryptographic registration are separate checks. Use `--format json` for the machine-readable inventory.
+`oboro models` prints the parameter and commitment schedules of both target models, and `oboro inspect FILE` decodes a proof or a model certificate. [Commands, exit codes and SDK entry points](docs/USAGE.md)
 
-In the public fixture generator, `oboro prove --weights OUT.obm --out OUT.obp` treats both paths as **outputs**. The generator stages the verified artifacts before replacing each destination file. It publishes the optional statement last. Each rename is atomic within its destination directory. The production grammar names the model input with `--obm` and also requires shards, a trace and a statement. This build rejects that invocation before opening any artifacts. Checkpoint certification and the measured GPU benchmark remain tracked in #47 and #56.
+## How it works
 
-Both verifier binaries require the caller's expected statement for public fixture verification. The UTF-8 JSON file is limited to 16 KiB and has six required fields. `schema_version` is `1`, `statement_kind` is `"public_matrix"`, and `epoch_index` and `world_b_numerator` are unsigned integers. The two SHA-512 digests, `model_manifest_digest` and `public_io_digest`, each use 128 hex digits. The demo can write this file with `--out-statement`. For an independent check, obtain the expected statement from the application that selected the model and IO.
+Registration happens once per model. Each BF16 weight matrix is cut into tiles. A tile's weights become signed radix-128 digits, the digits a codeword over the Mersenne-31 circle group, and the codeword a Merkle tree of salted SHA-512 leaves. The registry holds the tile inventory, the roots, the normalization vectors and the embedding root. The verifier obtains its SHA-512 pin through a channel it trusts.
 
-Use `--format text|json` on reports, the demo, inspection and public verification. JSON reports use schema version 1. The CLI returns `0` for success, `1` for cryptographic rejection, `2` for usage, `3` for malformed artifact bytes, `4` for host IO or invalid statement JSON, `5` for resource limits and `6` for execution backend errors. On failure it writes the machine error code to stderr. `--strict-qrom-128` remains a compatibility flag for the default numerical threshold.
+To prove a reply, the issuer runs the model in BF16 on a GPU. For every output row at every position it publishes the integer coefficients of the exact dot product in radix 128. For every tile it produces one recursive Circle-Ligerito opening that covers all positions of the reply. The transcript absorbs every claim of every position before it draws a challenge. [Protocol](docs/rfcs/RFC-0009-public-bf16-joint-opening.md)
 
-In the Rust SDK, `prove_single_pass` and `verify_obp_bytes` request confidential assurance. They fail closed with `OBR-VRFY-013` until a privacy profile is admitted. For public weights and inputs, use `prove_public_fixture_single_pass` and `verify_public_fixture_obp_bytes`. To tighten the artifact size or modeled security threshold, pass `VerifyPolicy::public_fixture_v1()` with the desired limits to `verify_obp_bytes_with_policy`. The two verifier binaries require `--public-fixture` to check a reference proof. `ObmCertificate::total_model_rows()` returns an exact `u64` count on every supported host. Callers can classify a failure with `OboroErrorCode::code()` and inspect the underlying typed error through `std::error::Error::source()`.
+The verifier checks each opening against the registered root, rebuilds each exact dot product from those coefficients, rounds it once and compares all 16 bits with the claimed word. It recomputes everything between the matrix products itself: norms, rotary positions, causal attention, the full vocabulary head and the greedy choice at each position. Each reply token must be the next input token.
 
-## Why existing LLM provers fall short
+Three rules hold across the codebase.
 
-`FlashProve v0.16.0` (`anthropics/FlashProve@9e2bdd8f`) demonstrated that hash-based sumcheck and Reed-Solomon commitments can prove a `400.7B` integer surrogate on one `H100 80GB`, but its `blocks/iop/lin.h` batching splits weight claims into `ceil(B/6) + 2` full-model weight scans (`3, 4, 6, 13` scans for `B = 1, 8, 24, 64`, reading `1,202.13B` weights at `B = 1`) and `B + 1` (`2..65`) extra vector commitments while peaking at `72.9-81.6 GiB` GPU HBM (`B = 64` fails with OOM) and `257-298 GB` host RSS. Its `192`-bit Goldilocks `GF(p^3)` extension falls to `96.23` bits on its worst un-ground round, relies on `71` per-round Proofs of Work (`20/28/32` bits), clears `128.00` bits by `< 0.05` bits on `324/341` closeness rounds, assumes the unverified Johnson MCA bound of `ePrint 2025/2055` Theorem 4.6 across `49` commitment rounds, and offers no post-quantum QROM proof. On model fidelity and privacy, `0/96` stock `FP16`/`FP8` vLLM replies match its integer surrogate (`6.81%-9.41%` greedy token mismatch), `28/32` tampered second-choice replies and `7/96` wrong-model replies pass looser `clipped-gap` thresholds, its router clamp `8 * clamp(floor(lw/8), 2047) + (lw mod 8)` is non-monotone at saturation, batch ZK is unproved (`688,127`-run leaf depletion), and omitting `iRoPE`/`NoPE` hard-caps context at `T <= 1,024`.
+- The commitment scheme runs only inside the unconditional unique-decoding radius `e < D/3`, so no proximity conjecture enters the bound. [RFC-0003](docs/rfcs/RFC-0003-circle-ligerito-policy3-pcs.md)
+- `Transcript512` is SHA-512 only and cannot be cloned or copied, so a transcript cannot branch or rewind. Challenges are drawn after the commitments they depend on, and the algebraic rounds use no proof of work. [RFC-0002](docs/rfcs/RFC-0002-field-tower-and-linear-transcript.md)
+- Each algebraic reduction ships with a negative control that builds an explicit forgery or ordering violation and asserts that the verifier rejects it. [Negative controls](crates/oboro/tests/negative_controls.rs) · [Invariants](AGENTS.md)
 
-`FlashProve-Next` (`arXiv:2611.33741`) targets native `BF16`/`FP8`/`MXFP4` serving stacks by replacing full cryptographic verification with cost-weighted spot-checking: `NI-315` bounds soundness only to `eps <= 2^-40` (`Q <= 2^64`, an `88`-bit deficit below `2^-128` that commodity GPU clusters can grind in non-interactive Fiat-Shamir mode), while `ExtSeed-153` drops to `eps <= 2^-20` (`Q_samp <= 2^30`, requiring delayed external seed `C_pre` and `450.2 s` GPU time on `Qwen3-0.6B`). Its folded ZK simulator remains open, and `Relation 6` (`1.49 s` prove on `Qwen3-30B-A3B-FP8`) verifies sampled blocks against public weight tiles.
+## Status and limits
 
-Dense whole-model provers also pay a `23.32x` MoE penalty on `Llama 4 Maverick`: `386.55B` of its `400.71B` matrix parameters sit in `24 x 128 = 3,072` routed experts, and `127/128` of those experts (`383.53B` parameters, `95.71%` of the model) are unused on each token.
+| Part of the design | Today |
+| --- | --- |
+| Public BF16 proofs of Llama 3.1 8B: one token, continuations, appended tokens, a full 512 + 512 reply | Measured on H100, verified on CPU |
+| Public active-expert proof of Llama 4 Maverick, 17.18B of 400.71B matrix parameters per token | Measured for one token |
+| Single-matrix prover and verifier, `.obm` and `.obp` wire formats, CLI | Runs on a CPU. Public weights and inputs only |
+| Zero knowledge for weights, prompts and routing (`MaskLedger`, `Stele-U`, `PSC`) | Components and guards are tested. No end-to-end privacy claim |
+| Post-quantum soundness of at least 128 bits in the QROM | A numerical budget is enforced. The composition proofs are open |
+| One weight pass per batch, private MoE routing, integer and FP8 or MXFP4 profiles | Specified, with CPU reference components |
+| GPU throughput of the full design | Analytical rooflines, labeled `DerivedRoofline`. Not measured |
 
-## How Oboro proves frontier models in one weight pass
+What the measured proofs do not give:
 
-1. `1.000x` single-pass weights (`Regime M-Cached`) and `0.015625x/req` batching (`Regime B-Sync`): `JointClaimBatch + Digit-RLC` pins `Width::signed(9)` digits with narrow quotients (blocking `R1` `+p` modular aliasing), absorbs all digit claims `(y_0, ..., y_{G-1})` before squeezing `beta` (blocking `R2` `K`-basis kernels), and folds `G` digit contractions into one weight scan with `0` extra witness columns. On Llama 3.1 8B, `226` uniform `m_0 = 18` `CertifiedModelSource`s (`8,858,370,048` padded cells, or `8,053,063,680` exact dyadic `14,336` FFN cells) keep the `70.87 GB` (`b = 1`) L0 codeword in host DRAM/NVMe (`0 B` GPU HBM), streaming only `Q_col = 20,815,872` (`0.235%`) codeword cells over PCIe/NVLink-C2C (`Regime M-Stream` without cached codewords pays the `2.000x` causal bound). Across `B = 64` lockstep requests, `B-Sync` absorbs all `B * G` claims before `(r_b, beta)` (`MF-3`) and shares one scan (`0.015625x` passes/req, `0` extra vector commitments); `B-Async` folds arbitrary pre-fixed challenges in `2` HBM scans over `196.6 KB` SMEM tiles.
-2. `17.18B / 400.71B` active-expert MoE and `iRoPE` linear attention: On Llama 4 Maverick (`24` even dense + `24` odd MoE layers, `36` `iRoPE` + `12` `NoPE` layers), Oboro commits `2` router witness scalars `(e*, m_r)` per token (`64x` smaller than `128`-way one-hot selectors) and proves lowest-index tie-breaking via `0 <= 128 * (m_r - lr[e]) + (e - e*) <= 2^22 - 1`. Ordering sumcheck variables `(k, j)` first (`26` rounds) and expert `e` last (`7` rounds) skips all inactive experts during forward witness generation and matmul sumcheck (`17,184,194,560` active parameters at `T = 1`, `23.32x` sparser than `400.71B`). Private `TV = 0` routing uses `Shout` `D = 2` (`16 x 8`) for `T <= 69` and pre-committed `LogUp*` fraction-tree pushforwards (`1,536` `M31` cells/layer, residue error `< 2^-365`) for `T >= 70`; vocabulary lookups switch from `Shout` `D = 3` to `LogUp*` at `T = 10,147` (8B) and `T = 16,822` (Maverick). Per `NC-MoE-1`, `MoE-Active-Touch` opens only touched expert trees (`17.18B` total reads at `B = 1, T = 1`, `69.96x` below `FlashProve v0.16.0`), while `MoE-Private-ZK` (`TV = 0`) streams the host `M-Cached` codeword once per batch (`16.70B` reads/req at `B = 24`, `6.26B` reads/req at `B = 64`). Combining `8,192`-chunked `iRoPE` (`36` causal `1,024 x 1,024` tiles/chunk) with `0`-lookup chunk-constant `NoPE` temperature scaling cuts `iRoPE` attention score cells `28.44x` at `128K` (`6.56x` whole-model) and `227.56x` at `1M` (`7.79x` whole-model), paired with rectangular `DLSM-KV` prefix-trie decode (`12.345 GiB/GPU <= 40%` HBM3).
-3. `12-M31` Circle-Ligerito (`Policy 3 D/3` UDR) and `Q49-1r` Zero-PoW `2^-128` PQ-QROM: Base witness columns stay in `M31` (`p = 2^31 - 1 == 3 mod 4`, pole-free stereographic Circle group of order `2^31`), while challenges lift into `12-M31 = QM31[w]/(w^3 - u)` (`|K| = p^12 ~ 2^372`, `K2xT3` `45` `M31` muls + `4` `INV3` scales, `w^6 = 2 + i` Gaussian register layout). The target is the unconditional Policy 3 radius `e < D/3` and total `eps_PCS <= 2^-360`. At `m_0 = 18`, 616 and 360 are near-code sampling counts for blowups 2 and 4. The 12-M31 proximity term alone exceeds the production budget for these geometries. This design is paired with `Q44 d_cap* = 11` (`520 B/segment`) subtree-capped Merkle deduplication and `64 B` explicit leaf salts (`1,381.76x` smaller than `zo0k` `(t + 1)` saltless seeds at wide `L0`). Under `GR-4` World B (`Q_RO = 2^100` quantum `SHA-512` queries, `Q_sess = 2^20` sessions, `C_lift = 8`), pre-committing `mu_stack` before squeezing one epoch-shared `(beta, alpha, gamma)` (`Q49-1r`) holds the total numerator at `264,742..436,258 <= 520,191`, as the algebraic part of the 128-bit World B target. The target also requires the independent PCS budget.
-4. Zero-materialization `TV = 0` ZK (`Stele-U + PSC + MaskLedger`): Multi-epoch `M_0^{reg}` commitments append `(1 + P) * 12` mask rows and an always-odd `r_rand` Circle randomizer tail (preventing the rank `r - 1` collapse that hits every even `r_rand` on conjugate Circle pairs, with `0` power-of-two column-step waste). Online sumchecks combine separable `Stele-U(X)` univariate masks (`1 + sum(d_j - 1)` unrestricted scalars for coefficient widths `d_j`) with `PSC(Y)` endpoint blinding and coupled Ligerito `u_1` row folding under a fail-closed single-read `MaskLedger`, targeting `TV = 0` with `0` re-materialized virtual columns.
-5. `Profile Exact-CQIS` and `Profile Native-FP` (`0` spot-checking): `Profile Exact-CQIS` proves deterministic integer-quantized `INT8` split-accumulator execution (`K <= 65,793` wrap-free `s32` Tensor Core MMA, `0.00%` serving-prover mismatch, algebraic `b(b - 1) = 0` zerocheck, `RmsNorm` `OUT_RADIX = 13`). `Profile Native-FP` proves IEEE-754 single-rounding dot products (`Ziv` test adapted over `M31`/`12-M31` without spot-checking): `MXFP4` (`E2M1` + `E8M0`) fits a 32-element inner product in `1` `M31` scalar (`|p_b| <= 4,608 << 2^30 - 1`), `FP8` (`E4M3` scaled by `2^9`) fits a 128-element tile dot product in `2` narrow limbs (`< 2^43`, `1.000x` `Digit-RLC` pass), and `BF16` (`E8M7`) uses a `32`-bit (`2`-limb) certified Ziv truncation window (`> 99.95%` fast path) with uniform tie-zone carry fallback and `<= 1 ULP` local nonlinearity enclosures.
+- Privacy. The receipts disclose every projection input and output, and the queried weight columns.
+- A non-interactive security figure. The reported bits bound the interactive protocol, given binding commitments. The concrete post-quantum composition and confidential verification are separate obligations, tracked in [#61](https://github.com/AbdelStark/oboro/issues/61), [#64](https://github.com/AbdelStark/oboro/issues/64) and [#68](https://github.com/AbdelStark/oboro/issues/68).
+- A check of the registration. The registrar is trusted to commit to the right checkpoint. The verifier checks a reply against the registry pin it was given, and rejects a registry that differs from it in one weight. [One changed weight](docs/measurements/llama31-8b-changed-k.md)
+- Equivalence with a stock engine. The statement is about the registered BF16 arithmetic, which agrees with stock engines about as often as they agree with each other.
+- A benchmark result. The full run on the benchmark's reference H200, with its counted sessions, is open. [Tracker](https://github.com/AbdelStark/oboro/issues/198)
 
-## Modeled and measured comparison
+[Roadmap and exit criteria](docs/spec/00-overview.md#4-current-state-v010-and-four-milestone-roadmap) · [Threat model](docs/spec/01-statement-and-threat-model.md)
 
-External hardware timings carry `m31_muls_tok = "UNKNOWN_CONVERSION"` until paired on identical hardware and workloads. Oboro weight-read, commitment, and HBM figures are exact `derived` / `finite-check` quantities; GPU pass times are `derived` analytical rooflines (`measured_hardware_claims_permitted = false`).
+## Measurements
 
-| Metric | `FlashProve v0.16.0` (`9e2bdd8f`, measured/reproduced) | `FlashProve-Next` (`arXiv:2611.33741`, author-reported) | `Oboro v1.0` (`derived` / `finite-check`) |
-| :--- | :--- | :--- | :--- |
-| Target models | Maverick `400.7B` int surrogate (`T <= 1,024`; `8B` absent) | `Qwen3-0.6B`, `Qwen3-30B-A3B-FP8` (`Relation 6`) | **Llama 3.1 8B** (`8.03B`) and **Llama 4 Maverick** (`400.71B` total / `17.18B` active) |
-| Soundness regime | `192b` `GF(p^3)`: `96.23b` worst un-PoW, `71` PoWs, `2025/2055 Thm 4.6` assumed, classical ROM | Spot-checked: `NI-315` `eps <= 2^-40` (`Q <= 2^64`); `ExtSeed-153` `eps <= 2^-20` | **Target of `>= 128b` PQ-QROM** (`GR-4` World B, `Q_RO = 2^100`, `k = 0` Zero-PoW, `12-M31`, `Policy 3 D/3` UDR `eps_PCS <= 2^-360`, `0` spot-checking) |
-| Zero-knowledge & weight privacy | `B = 1` exact-match only; batch/`clipped-gap` ZK unproved; `688,127`-batch depletion | Folded ZK simulator open; `Relation 6` (`1.49 s`) opens public weight tiles | **Target of exact `TV = 0`** (`Stele-U + PSC + MaskLedger`, odd-tail `M_0^{reg}`, `64 B` leaf salts, `0` virtual re-materialization) |
-| Arithmetic semantics | Custom 13b/12b surrogate (`6.81%-9.41%` float mismatch; `28/32` 2nd-choice tampers pass looser `clipped-gap`) | Spot-checked `BF16` / `FP8` / `MXFP4` | **`Exact-CQIS`** (`0.00%` engine drift) and **`Native-FP`** (`MXFP4` 1-limb, `FP8` 2-limb, `BF16` Ziv + `<= 1 ULP`) |
-| Llama 3.1 8B weight reads (`B = 1 / B = 64`) | Not supported in `v0.16.0` | `UNKNOWN_CONVERSION` | `M-Cached`: **`8.86B` (`1.000x`)** padded / **`8.05B`** dyadic at `B = 1` (`2.64 ms` H100 / `1.11 ms` B200 `s8` roofline); **`138.41M/req` (`0.015625x`)** in `B-Sync` `B = 64` |
-| Maverick 400B weight reads (`B = 1`) | `3` scans = **`1,202.13B` reads** (`+2` extra vector commits; `21.88 s` H100 reproduced) | Spot-checked / public tiles (`450.2 s` on `0.6B` in `ExtSeed-153`) | **`17.18B` reads (`69.96x` cut)** in `MoE-Active-Touch`; **`400.71B` (`1.000x`, `3.00x` cut)** + `17.18B` matmul sumcheck in `MoE-Private-ZK` (`0` extra commits) |
-| Maverick 400B weight reads (`B = 24 / B = 64`) | `6` / `13` scans = **`100.18B` / `81.39B` reads/req** (`+25` / `+65` commits; `144.54 tok/s` H100 `B = 24`; `B = 64` OOM) | `UNKNOWN_CONVERSION` | `B-Sync`: **`16.70B` / `6.26B` reads/req (`6.0x` / `13.0x` cut**, `0` extra commits); `B-Async`: `2` scans (**`3.0x` / `6.5x` cut**) |
-| Context & decode scaling | Hardcoded `T <= 1,024` window recompute (`0` KV reuse) | Production KV (`spot-checked`) | **`128K..1M` context**: `O(T * 8192)` `iRoPE` (`28.44x-227.56x` score cut) + rectangular `DLSM-KV` prefix-trie decode |
-| GPU HBM / proof / verify | `72.9-81.6 GiB` HBM, `18.78 MB` proof + `6.23 MB` `ivk`, `17.0-21.1 s` C++ (`7.11 s` Bend M4 Max) | `1.49 s` prove / `23.4 ms` verify (`Relation 6`, public tiles, `2^-40`/`2^-20`) | **`12.345 GiB/GPU`** (`<= 40%` HBM3 cap, `0 B` weight codeword HBM), `<= 4.0 MB` modeled full-model proof target, `<= 2.0 s` CPU verify gate |
+The notes state their hardware and their limits, and link their raw records.
 
-## Workspace layout
+| Llama 3.1 8B, public BF16 | |
+| --- | --- |
+| [A 512 + 512 reply with one opening per tile](docs/measurements/llama31-8b-public-reply-wide.md) | 71 s to issue, 2,042 s to verify, 15 requests checked |
+| [The same reply as 32 linked groups](docs/measurements/llama31-8b-public-linked-reply.md) | 6,769 s to issue, 10,129 s to verify |
+| [Greedy continuation of 7 or 31 tokens](docs/measurements/llama31-8b-public-continuation.md) | BOS + Hello, every position verified |
+| [Appending a token to an authenticated prefix](docs/measurements/llama31-8b-public-kv-append.md) | 1,157 to 1,194 s per appended token |
+| [Verification through a benchmark adapter](docs/measurements/llama31-8b-adapter-verify.md) | Confined, traced, schema-checked |
+| [Numerical fidelity against stock engines](docs/measurements/llama31-8b-fidelity/RESULTS.md) | 1,008 held-out prefixes |
+| [Sizing against the InferenceProofs Level 1 workload](docs/measurements/llama31-8b-inferenceproofs-l1.md) | What a counted run still needs |
 
-| Path | Role |
-| :--- | :--- |
-| `crates/oboro-core` | `M31` (`2^31 - 1`), `CM31`, `QM31`, `12-M31` (`K2xT3`), `16-M31` (`Toom-4`), FIPS 180-4 `SHA-512`, non-`Clone` `Transcript512`, `GR-4` World B budget, `OBRO`/`.obp` and `OBRM`/`.obm` 16-byte wire headers |
-| `crates/oboro-pcs` | Stereographic Circle generator of order `2^31`, `Policy 3 D/3` UDR query schedules (`m_0 = 18 -> q_open = 616 / 360`), odd-`r_rand` Circle tail guard, `Q44 d_cap* = 11` (`520 B`) Merkle dedup, `SaltedMerkleTree512`, `MaskLedger` |
-| `crates/oboro-ir` | Exact `llama3_1_8b()` (`226` sources) and `llama4_maverick_17b_128e()` (`48` layers) blueprints, `RmsNorm` `OUT_RADIX = 13` static bound verifier, `b(b - 1) = 0` zerocheck, causal `j*` guard, `JointClaimBatch + DigitRlc` |
-| `crates/oboro-moe` | Bijective top-1 router tie-break `128*(m_r - lr[e]) + (e - e*)`, MoE (`T <= 69`) and Vocab (`10,147` / `16,822`) `Shout` vs `LogUp*` crossovers, `NC-MoE-1/2`, `iRoPE` `8,192`-chunk planner, `NC-0124` KV block alignment |
-| `crates/oboro-cuda` | `GpuKernelBackend` trait, exact `s8 x u8 -> i32` split-accumulator GEMV (`K <= 65,793`), 4-product `u64` + `acc96` lazy-`M31` emulator, H100/B200 roofline calculators, `RFC-0014` `<= 40%` HBM guard |
-| `crates/oboro-prover` | Public single-matrix `M-Cached` and `M-Stream` `Digit-RLC` + `Stele-U(X) + PSC(Y)` `MaskLedger` linear contraction prover emitting `.obm` and `.obp` binary artifacts (with `BDT-GKR` lookup subproofs specified in `docs/spec/03` and `docs/spec/06`) |
-| `crates/oboro-verifier` | Zero-weight-access `.obm` / `.obp` linear contraction and `Policy 3 D/3` UDR PCS cryptographic verifier (`0` prover or GPU dependencies) |
-| `crates/oboro` | Public SDK facade and constructive negative-control integration suite (`crates/oboro/tests/negative_controls.rs`) |
-| `crates/oboro-cli` | `oboro`, `oboro-prove`, and `oboro-verify` command-line binaries |
+Design comparisons with FlashProve, FlashProve-Next and Stele are in the specification, each with a commit or paper locator. External timings are never converted into Oboro units. [Thesis](docs/spec/00-overview.md#1-project-thesis) · [Comparison matrix](docs/spec/07-gpu-prover-and-roofline-benchmarks.md)
 
-## Specification and documentation
+## Repository layout
 
-- Master specification: [SPEC.md](SPEC.md)
-- Engineering and red-team invariants: [AGENTS.md](AGENTS.md)
-- Etymology, 6-language phonology, and collision audit: [docs/NAMING.md](docs/NAMING.md)
-- Formal relation, threat model, and profile separation: [docs/spec/01-statement-and-threat-model.md](docs/spec/01-statement-and-threat-model.md)
-- Field tower, Circle-Ligerito PCS, and `MaskLedger` `TV = 0` core: [docs/spec/02-field-pcs-and-zk-core.md](docs/spec/02-field-pcs-and-zk-core.md)
-- Multi-session World B PQ-QROM security accounting (`Q49-1r` Zero-PoW): [docs/spec/03-pq-qrom-security-accounting.md](docs/spec/03-pq-qrom-security-accounting.md)
-- Single-pass weights, `B-Sync`/`B-Async`, and Llama 4 Maverick `400B` MoE: [docs/spec/04-single-pass-weights-and-maverick-moe.md](docs/spec/04-single-pass-weights-and-maverick-moe.md)
-- Block-causal attention, `iRoPE`/`NoPE`, and `DLSM-KV` prefix-trie rollover: [docs/spec/05-attention-irope-and-kv-cache.md](docs/spec/05-attention-irope-and-kv-cache.md)
-- Nonlinear `Exact-CQIS` waterfall, `BDT-GKR`, and `Native-FP` (`Ziv` sumcheck): [docs/spec/06-nonlinear-cqis-and-native-fp.md](docs/spec/06-nonlinear-cqis-and-native-fp.md)
-- H100/B200 GPU kernels and roofline benchmarks: [docs/spec/07-gpu-prover-and-roofline-benchmarks.md](docs/spec/07-gpu-prover-and-roofline-benchmarks.md)
+| Path | Holds |
+| --- | --- |
+| `crates/oboro` | SDK facade, the public BF16 model verifier, issuer and verifier examples, the negative-control suite |
+| `crates/oboro-core` | M31 field tower, SHA-512, `Transcript512`, wire headers, error codes |
+| `crates/oboro-pcs` | Circle codes, query schedules, salted Merkle trees, `MaskLedger`, proof and certificate codecs |
+| `crates/oboro-ir`, `crates/oboro-moe` | Model blueprints, arithmetic gadgets, routing, attention and KV planners |
+| `crates/oboro-prover`, `crates/oboro-verifier` | Single-matrix prover, checkpoint ingestion, the weight-free verifier |
+| `crates/oboro-cuda`, `crates/oboro-cuda-sys` | Hopper kernels behind the `cuda` feature, CPU references of the same arithmetic |
+| `crates/oboro-cli` | The `oboro`, `oboro-prove` and `oboro-verify` binaries |
+| `crates/oboro-sha512-simd`, `crates/oboro-zeroize`, `crates/oboro-file-lock`, `crates/oboro-bridge-ffi` | Optional SHA-512 acceleration, memory scrubbing, file locking, the C interface |
+| `docs/spec`, `docs/rfcs` | The specification and its RFCs. Start at [SPEC.md](SPEC.md) |
+| `docs/measurements` | Measurement notes and their records |
+| `formal`, `fuzz` | Finite checks with a proof-obligation registry, and decoder fuzz targets |
+| `scripts`, `python` | Numerical oracles and evidence tooling, and the Python bridge |
 
-Dual-licensed under [LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE).
+## Development
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
+CI runs these on Linux and macOS, on stable Rust and on 1.80, with fuzz smoke runs, the formal registry check and a supply-chain check. A change to a protocol relation needs its negative control. [Contributing](CONTRIBUTING.md) · [Engineering invariants](AGENTS.md) · [Changelog](CHANGELOG.md)
+
+## The name
+
+朧 pairs 月, the moon, with 龍, the dragon. *Oborozuki* (朧月) is the moon seen through night mist. [Naming](docs/NAMING.md)
+
+## License and security
+
+Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option. To report a vulnerability, follow the [security policy](SECURITY.md).
