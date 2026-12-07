@@ -120,6 +120,27 @@ impl<'a> PrivateTokenDrawJournal<'a> {
         raw_draws: Vec<usize>,
         limits: &WireLimits,
     ) -> Result<PrivateTokenDrawReservation<'_>, ProverError> {
+        self.reserve_material(authenticated, raw_draws, limits, || {
+            self.recompute_root().map(|r| (r, ()))
+        })
+        .map(|(r, _)| r)
+    }
+
+    fn recompute_root(&self) -> Result<[u8; 64], ProverError> {
+        self.witness
+            .token_source_root(&self.plan, self.prompt_len, self.checks, &self.opening)
+    }
+
+    // Only private callers supply the original material constructor. The root
+    // comparison is common to the digest-only and openable forms. Raw columns
+    // are never selected until the successfully charged material returns.
+    fn reserve_material<R>(
+        &self,
+        authenticated: &PrivateInferenceInputV2,
+        raw_draws: Vec<usize>,
+        limits: &WireLimits,
+        original: impl FnOnce() -> Result<([u8; 64], R), ProverError>,
+    ) -> Result<(PrivateTokenDrawReservation<'_>, R), ProverError> {
         let index = usize::from(self.plan.request_index);
         let requests = authenticated
             .checked_requests(limits)
@@ -139,23 +160,21 @@ impl<'a> PrivateTokenDrawJournal<'a> {
                 "token draw sequence differs from the configured window",
             ));
         }
-        let root = self.witness.token_source_root(
-            &self.plan,
-            self.prompt_len,
-            self.checks,
-            &self.opening,
-        )?;
+        let (root, material) = original()?;
         if root != self.root {
             return Err(invalid("token tape no longer opens its original root"));
         }
         let lease = self
             .store
             .reserve_next_epoch(&self.journal_key, self.attempts)?;
-        Ok(PrivateTokenDrawReservation {
-            root: &self.root,
-            raw_draws,
-            attempt: lease.epoch_index,
-        })
+        Ok((
+            PrivateTokenDrawReservation {
+                root: &self.root,
+                raw_draws,
+                attempt: lease.epoch_index,
+            },
+            material,
+        ))
     }
 }
 
