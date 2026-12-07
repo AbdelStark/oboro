@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 424" width="880" height="424" role="img" aria-labelledby="t d">
+<title id="t">How an Oboro reply proof moves from the model holder to the verifier</title>
+<desc id="d">Three stages on one line. Register: the model holder commits every weight matrix once as 336 tiles under salted SHA-512 Merkle roots. Prove: a GPU runs the reply and opens each tile once for all 1,023 positions, in 71.007 seconds on one H100. Verify: one CPU thread without the checkpoint checks the 61.3 GB public package in 2,041.66 seconds and accepts or returns a typed error.</desc>
+<style>.m{font:500 11px ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;letter-spacing:.08em}.s{font:400 13.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif}.x{font:600 22px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;letter-spacing:.01em}.mist{fill:#8a8d97}.ink{fill:#fff}.soft{fill:#fff;fill-opacity:.82}.sig{fill:#f0c75e}.hair{stroke:#fff;stroke-opacity:.15}.rule{stroke:#fff;stroke-opacity:.45}</style>
+<rect x="0.5" y="0.5" width="879" height="423" rx="24" fill="#07080c" stroke="#fff" stroke-opacity=".14"/>
+<text x="40" y="42" class="m mist">PUBLIC BF16 REPLY PROOF</text>
+<text x="840" y="42" class="m mist" text-anchor="end">LLAMA 3.1 8B · 512 + 512 TOKENS</text>
+<line x1="40" y1="60" x2="840" y2="60" class="hair"/>
+<line x1="48" y1="108" x2="840" y2="108" class="rule"/>
+<rect x="40" y="100" width="16" height="16" rx="2.5" class="ink"/>
+<circle cx="328" cy="108" r="7" fill="#07080c" stroke="#fff" stroke-width="2"/>
+<circle cx="608" cy="108" r="8" class="sig"/>
+<text x="68" y="96" class="m mist">REGISTRY</text>
+<text x="348" y="96" class="m mist">PUBLIC PACKAGE · 61.3 GB</text>
+<text x="628" y="96" class="m sig">ACCEPT OR TYPED ERROR</text>
+<line x1="580" y1="76" x2="580" y2="372" class="rule" stroke-dasharray="2 5"/>
+<text x="40" y="154" class="m mist">01</text>
+<text x="40" y="184" class="x ink">REGISTER</text>
+<text x="40" y="212" class="s soft">Commit every weight matrix once</text>
+<text x="40" y="232" class="s soft">as salted SHA-512 Merkle roots</text>
+<text x="40" y="252" class="s soft">over Circle codewords.</text>
+<line x1="40" y1="274" x2="280" y2="274" class="hair"/>
+<text x="40" y="298" class="m mist">WHEN</text>
+<text x="280" y="298" class="m ink" text-anchor="end">ONCE PER MODEL</text>
+<text x="40" y="320" class="m mist">WEIGHT TILES</text>
+<text x="280" y="320" class="m ink" text-anchor="end">336</text>
+<text x="40" y="342" class="m mist">HASH</text>
+<text x="280" y="342" class="m ink" text-anchor="end">SHA-512</text>
+<text x="320" y="154" class="m mist">02</text>
+<text x="320" y="184" class="x ink">PROVE</text>
+<text x="320" y="212" class="s soft">Run the reply on a GPU and open</text>
+<text x="320" y="232" class="s soft">each registered tile once, for</text>
+<text x="320" y="252" class="s soft">every position of the reply.</text>
+<line x1="320" y1="274" x2="560" y2="274" class="hair"/>
+<text x="320" y="298" class="m mist">POSITIONS</text>
+<text x="560" y="298" class="m ink" text-anchor="end">1,023</text>
+<text x="320" y="320" class="m mist">TILE OPENINGS</text>
+<text x="560" y="320" class="m ink" text-anchor="end">336</text>
+<text x="320" y="342" class="m mist">WALL TIME</text>
+<text x="560" y="342" class="m ink" text-anchor="end">71.007 S</text>
+<text x="600" y="154" class="m mist">03</text>
+<text x="600" y="184" class="x ink">VERIFY</text>
+<text x="600" y="212" class="s soft">Check each opening, re-round each</text>
+<text x="600" y="232" class="s soft">dot product, recompute every</text>
+<text x="600" y="252" class="s soft">vocabulary head and greedy link.</text>
+<line x1="600" y1="274" x2="840" y2="274" class="hair"/>
+<text x="600" y="298" class="m mist">CPU THREADS</text>
+<text x="840" y="298" class="m ink" text-anchor="end">1</text>
+<text x="600" y="320" class="m mist">WALL TIME</text>
+<text x="840" y="320" class="m ink" text-anchor="end">2,041.66 S</text>
+<text x="600" y="342" class="m mist">SOUNDNESS BOUND</text>
+<text x="840" y="342" class="m ink" text-anchor="end">386.16 BITS</text>
+<text x="564" y="396" class="m mist" text-anchor="end">MODEL HOLDER · CHECKPOINT AND GPU</text>
+<text x="596" y="396" class="m ink">VERIFIER · NO CHECKPOINT, NO GPU</text>
+</svg>
