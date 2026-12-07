@@ -2413,3 +2413,106 @@ fn public_reply_request_pin_rejects_reordered_complete_sha512_blocks() {
     ReplyRequest::decode(&swapped, pin(&swapped)).unwrap();
     assert!(ReplyRequest::decode(&swapped, expected).is_err());
 }
+
+#[test]
+fn public_opened_positions_reject_forged_prior_and_roll_back_the_whole_group() {
+    use oboro::public_bf16_singleton::{
+        CausalSequence, NormRole, ProjectionRole, SingletonShape, SingletonSource,
+    };
+    use oboro_ir::native_fp::NativeFpError;
+    const W: usize = 128;
+    struct Source {
+        claimed_key: Vec<u16>,
+        claimed_value: Vec<u16>,
+        true_value: u16,
+        fail_head: bool,
+    }
+    impl SingletonSource for Source {
+        type Error = NativeFpError;
+        fn embedding(&mut self, _: u32) -> Result<Vec<u16>, Self::Error> {
+            Ok(vec![0x3f80; W])
+        }
+        fn norm(&mut self, _: NormRole) -> Result<Vec<u16>, Self::Error> {
+            Ok(vec![0x3f80; W])
+        }
+        fn project(
+            &mut self,
+            role: ProjectionRole,
+            _: &[u16],
+            rows: usize,
+        ) -> Result<Vec<u16>, Self::Error> {
+            match role {
+                ProjectionRole::Head if self.fail_head => Err(NativeFpError::ClaimMismatch),
+                ProjectionRole::Value(_) => Ok(vec![self.true_value; rows]),
+                ProjectionRole::Key(_) => Ok(vec![0x3f00; rows]),
+                _ => Ok(vec![0; rows]),
+            }
+        }
+    }
+    let shape = SingletonShape {
+        layers: 2,
+        width: W,
+        ffn_width: W,
+        query_heads: 1,
+        kv_heads: 1,
+        head_width: W,
+        vocabulary_size: 4,
+    };
+    let make = |p: u16| Source {
+        claimed_key: vec![0x3f00; W],
+        claimed_value: vec![0x3f00 + p; W],
+        true_value: 0x3f00 + p,
+        fail_head: false,
+    };
+    let sources = || (0..5).map(make).collect::<Vec<_>>();
+    fn open_source(s: &Source, _: usize) -> Result<(&[u16], &[u16]), NativeFpError> {
+        Ok((&s.claimed_key, &s.claimed_value))
+    }
+    let mut group = CausalSequence::new(&shape, 1e-5f32.to_bits()).unwrap();
+    let mut serial = CausalSequence::new(&shape, 1e-5f32.to_bits()).unwrap();
+    let tokens = [0, 1, 2, 3, 0];
+    let expected: Vec<_> = sources()
+        .iter_mut()
+        .zip(tokens)
+        .map(|(s, t)| serial.append(t, s).unwrap())
+        .collect();
+    for attack in 0..4 {
+        let mut data = sources();
+        match attack {
+            0 => data[2].claimed_value[0] ^= 1,
+            1 => data[3].claimed_key[0] ^= 1,
+            2 => data[4].fail_head = true,
+            _ => {}
+        }
+        let mut callback = 0;
+        let verdict = group.append_opened_group(&tokens, &mut data, open_source, 4, |p, _, _| {
+            assert_eq!(p, callback);
+            callback += 1;
+            if attack == 3 && p == 4 {
+                Err(NativeFpError::ClaimMismatch)
+            } else {
+                Ok(())
+            }
+        });
+        assert!(matches!(verdict, Err(NativeFpError::ClaimMismatch)));
+    }
+    let output = group
+        .append_opened_group(&tokens, &mut sources(), open_source, 4, |_, _, _| Ok(()))
+        .unwrap();
+    assert_eq!(output.len(), expected.len());
+    for (a, b) in output.iter().zip(&expected) {
+        assert_eq!(a.blocks, b.blocks);
+        assert_eq!(a.logits, b.logits);
+        assert_eq!(a.token_id, b.token_id);
+    }
+    // A second group starts at the actual absolute position. Equality after the
+    // failed attempts checks the previous token tape and both layers' histories.
+    let mut data = sources();
+    let actual = group
+        .append_opened_group(&tokens, &mut data, open_source, 8, |_, _, _| Ok(()))
+        .unwrap();
+    for ((a, t), mut s) in actual.iter().zip(tokens).zip(sources()) {
+        let b = serial.append(t, &mut s).unwrap();
+        assert_eq!(a.blocks, b.blocks);
+    }
+}

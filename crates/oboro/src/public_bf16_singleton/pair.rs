@@ -8,6 +8,8 @@ use super::{
 use oboro_core::Sha512;
 use oboro_ir::native_fp::{bf16_dot, normalize_bf16_exp_terms, Bf16Unary, NativeFpError};
 
+mod opened_group;
+
 const HEAD: usize = 128;
 const HALF: usize = HEAD / 2;
 const POSITIONS: usize = 32;
@@ -18,7 +20,7 @@ pub const MAX_SEQUENCE_POSITIONS: usize = 1024;
 const COEFFICIENTS: &[u8; MAX_SEQUENCE_POSITIONS * HEAD * 2] =
     include_bytes!("rope-positions-0-1023.bin");
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub(super) struct KeyValue {
     key: Vec<u16>,
     value: Vec<u16>,
@@ -82,7 +84,11 @@ impl Position<'_> {
         let prior: &[KeyValue] = match self {
             Self::Second { prefix, .. } => std::slice::from_ref(&prefix[layer]),
             Self::FirstBlock { history, .. } => history,
-            Self::Sequence { history, .. } => &history[layer],
+            Self::Sequence {
+                history,
+                prior_tokens,
+                ..
+            } => &history[layer][..prior_tokens.len()],
             _ => &[],
         };
         let (context, current) = if prior.is_empty() {
