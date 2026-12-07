@@ -343,8 +343,9 @@ def generate(base, models, work, row, run, *, changed_k_control=False):
         [
             base / "numeric-env/bin/python",
             "-Bu",
-            base / "src/scripts/llama31-l1-numeric.py",
-            "run-changed-k-control" if changed_k_control else "run",
+            base / "src/scripts/llama31-l1-batch.py",
+            "--single-request",
+            *(["--changed-k-control"] if changed_k_control else []),
             models,
             base
             / "src/crates/oboro/src/public_bf16_singleton/rope-positions-0-1023.bin",

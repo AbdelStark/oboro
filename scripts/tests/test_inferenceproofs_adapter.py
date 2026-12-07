@@ -242,6 +242,8 @@ class Adapter(unittest.TestCase):
         )
 
         def generate(argv, log, **kwargs):
+            self.assertEqual(Path(argv[2]).name, "llama31-l1-batch.py")
+            self.assertEqual(argv[3:-4], ["--single-request"])
             numeric = Path(argv[-1])
             row = json.loads(Path(argv[-2]).read_bytes())
             numeric.mkdir()
@@ -305,6 +307,17 @@ class Adapter(unittest.TestCase):
                 api.PARTS,
             )
         self.assertEqual(len(list((self.io / "oboro-evidence").iterdir())), 5)
+
+    def test_p1_generation_selects_one_request_from_changed_weights(self):
+        def capture(argv, log, **kwargs):
+            self.assertEqual(argv[3:-4], ["--single-request", "--changed-k-control"])
+            self.assertEqual(argv[-4], self.models)
+            self.assertEqual(json.loads(argv[-2].read_bytes()), row)
+            raise InterruptedError("generation intercepted")
+
+        row = [127] * 512
+        with self.assertRaisesRegex(InterruptedError, "generation intercepted"):
+            api.generate(self.root, self.models, self.io, row, capture, changed_k_control=True)
 
     def test_publish_syncs_each_part_and_directory_in_release_order(self):
         stage = self.root / "parts-staged"
