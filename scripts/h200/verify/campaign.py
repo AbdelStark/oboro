@@ -139,6 +139,12 @@ def campaign(base, iproofs):
             twin = validate(first / ("twin-" + case) / "summary.json", schemas, refs)
             negative = validate(first / case / "summary.json", schemas, refs)
             twin_folder = first / ("twin-" + case)
+            twin_result = read(twin_folder / "summary.json")
+            negative_result = read(first / case / "summary.json")
+            require(
+                len(twin_result["cpu"]) == 1 and twin_result["cpu"] == negative_result["cpu"],
+                "the paired verifier processes ran on different logical CPUs",
+            )
             twin_stdout = digest(twin_folder / "native.stdout")
             require(
                 twin_stdout == honest[0]["native_stdout_sha256"],
@@ -151,8 +157,9 @@ def campaign(base, iproofs):
                     "twin": twin["outcome"],
                     "verdict": negative["outcome"],
                     "twin_native_stdout_sha256": twin_stdout,
-                    "twin_native_seconds": read(twin_folder / "summary.json")["native_seconds"],
-                    "negative_native_seconds": read(first / case / "summary.json")["native_seconds"],
+                    "paired_cpu": twin_result["cpu"][0],
+                    "twin_native_seconds": twin_result["native_seconds"],
+                    "negative_native_seconds": negative_result["native_seconds"],
                     "adapter_result_sha256": negative["out_sha256"],
                     "raw_last_line": read(first / case / "out.json")["raw_last_line"],
                 }
