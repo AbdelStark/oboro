@@ -44,6 +44,37 @@ impl SelectorRead<'_> {
         })
         .filter(|&address| self.entries[self.fixed_address | address])
     }
+
+    /// Contract the selector's free address bits against both public points.
+    /// Each reachable entry participates once. Unaddressed local coordinates
+    /// factor independently. No normalization divides by an equality factor.
+    fn joint_weight<F: ExtensionField>(&self, check: &[F], source: &[F]) -> F {
+        fn sum<F: ExtensionField>(entries: &[bool], addr: usize, bits: &[(usize, F, F)]) -> F {
+            let Some((&(mask, at_zero, at_one), rest)) = bits.split_first() else {
+                return if entries[addr] { F::ONE } else { F::ZERO };
+            };
+            at_zero * sum(entries, addr, rest) + at_one * sum(entries, addr | mask, rest)
+        }
+
+        let mut constrained = 0u32;
+        let mut bits = Vec::with_capacity(self.free.len());
+        for &(coord, mask) in &self.free {
+            constrained |= 1u32 << coord;
+            let (z, y) = (check[coord], source[coord]);
+            bits.push((mask, (F::ONE - z) * (F::ONE - y), z * y));
+        }
+        let mut value = sum(self.entries, self.fixed_address, &bits);
+        for (coord, (&z, &y)) in check.iter().zip(source).enumerate() {
+            if constrained >> coord & 1 == 0 {
+                value *= eq(z, y);
+            }
+        }
+        value
+    }
+}
+
+fn eq<F: ExtensionField>(left: F, right: F) -> F {
+    (F::ONE - left) * (F::ONE - right) + left * right
 }
 
 impl<'a> PublicCutWeightPlan<'a> {
@@ -148,18 +179,30 @@ impl<'a> PublicCutWeightPlan<'a> {
             .get(&source_id)
             .map(|&bits| usize::from(bits))
             != Some(source_point_msb.len())
+            || check_point_msb.len() != usize::from(self.selectors.bits)
         {
             return Err(IrError::F13CutWeightAccountMismatch);
         }
         let mut result = F::ZERO;
-        self.visit_source_queries(source_id, check_point_msb, |point, weight| {
-            result += point
-                .iter()
-                .zip(source_point_msb)
-                .fold(weight, |value, (&a, &b)| {
-                    value * ((F::ONE - a) * (F::ONE - b) + a * b)
-                });
-        })?;
+        for (member, selector) in self.members.iter().zip(&self.selectors.members) {
+            if member.source_id != source_id {
+                continue;
+            }
+            let geom = member.geometry;
+            let (check_high, z) = check_point_msb.split_at(selector.high_bits);
+            let (source_high, y) =
+                source_point_msb.split_at(usize::from(geom.source_bits - geom.local_bits));
+            let local = match &selector.selector {
+                Some(read) => read.joint_weight(z, y),
+                None => z
+                    .iter()
+                    .zip(y)
+                    .fold(F::ONE, |value, (&a, &b)| value * eq(a, b)),
+            };
+            result += block_weight(selector.block, check_high)
+                * block_weight(geom.source_block, source_high)
+                * local;
+        }
         Ok(result)
     }
 
