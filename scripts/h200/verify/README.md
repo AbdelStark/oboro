@@ -47,7 +47,7 @@ python3 "$src/scripts/llama31-changed-k.py" candidate "$session/enrolled/public/
     "$pin" "$v/changed-h200.obpa" "$v/changed-registry-slot-$slot.bin" > "$v/changed-registry-slot-$slot.json"
 ```
 
-The three rehearsal slots shared control seed `16926245397626345559`. To reproduce their substitutions, create `verification/control-seed.json` containing `{"control_seed":16926245397626345559}`. For an independent experiment draw a fresh seed once and retain it. Each control below gets its own fresh honest twin on the same CPU. The output-first, output-last and output-interior controls mutate a single claimed token, C2 mutates the prompt, and C3 selects the independently registered changed-K candidate. Every adapter verification call sets `control` to false.
+The seed was sampled during rehearsal setup, before the final releases. The upstream split-suite workflow has a separate post-run seed draw. The three rehearsal slots shared control seed `16926245397626345559`. To reproduce their substitutions, create `verification/control-seed.json` containing `{"control_seed":16926245397626345559}`. For an independent experiment draw a fresh seed once and retain it. Each control below gets its own fresh honest twin on the same CPU. The output-first, output-last and output-interior controls mutate a single claimed token, C2 mutates the prompt, and C3 selects the independently registered changed-K candidate. Every adapter verification call sets `control` to false.
 
 ```sh
 for control in C1-first C1-last C1-interior C2 C3; do
@@ -64,11 +64,11 @@ python3 "$tools/changed_prover.py" "$root" "$slot"
 
 ## Collect public evidence
 
-The collector copies finalized trial records, commands, full native output, registry, part hash manifest and per-process traces over SSH. It omits checkpoint shards and proof payloads. Archive each required proof's 33 canonical parts separately and compare their byte lengths and SHA-256 values with its honest manifest. The collector saves the enrollment, durable releases and available runtime inventory under each slot's `context/` directory.
+The collector copies finalized trial records, commands, full native output, registry, part hash manifest and per-process traces over SSH. It omits checkpoint shards and proof payloads. Archive each required proof's 33 canonical parts separately and compare their byte lengths and SHA-256 values with its honest manifest. The collector saves the enrollment, durable releases, per-position numerical comparisons and available runtime inventory under each slot's `context/` directory.
 
 ```sh
 python3 "$tools/collect.py" /path/to/ssh.conf oboro-h200 /workspace/oboro-l1 "$slot" /archive/evidence
 /tmp/frozen-iproofs/.venv/bin/python "$tools/validate.py" /archive/evidence /tmp/frozen-iproofs
 ```
 
-Use the InferenceProofs checkout and Python environment pinned in the numerical recipe. The validator checks each completed adapter job, adapter result and native command line against the frozen upstream schemas. It reconstructs the token statement and registry pins, checks the native process trace for attempted network calls and model access, and counts distinct opened artifacts. A complete accepted trial opens 336 shared openings and 32 sets of 336 claims, 7,200 activation arrays and 1,023 embeddings. This command validates the records present in the archive. For a full three-slot campaign expect fifteen honest completions, fifteen fresh positive twins, fifteen verifier control outcomes and three separate producer control outcomes.
+Use the InferenceProofs checkout and Python environment pinned in the numerical recipe. The validator checks each completed adapter job, adapter result and native command line against the frozen upstream schemas. It rechecks every winner and full-vocabulary digest against the pinned per-position reference, reconstructs the token statement and registry pins, checks the native process trace for attempted network calls and model access, and counts distinct opened artifacts. A complete accepted trial opens 336 shared openings and 32 sets of 336 claims, 7,200 activation arrays and 1,023 embeddings. This command validates the records present in the archive. For a full three-slot campaign expect fifteen honest completions, fifteen fresh positive twins, fifteen verifier control outcomes and three separate producer control outcomes.

@@ -8,6 +8,7 @@ import struct
 from pathlib import Path
 
 from iproofs.schema import SchemaRegistry
+from replay import match_positions
 
 
 def read(path):
@@ -30,7 +31,7 @@ NETWORK = re.compile(
 OPEN = re.compile(r'(?:open|openat|openat2)\([^"]*"([^"]+)"')
 
 
-def validate(report, schemas):
+def validate(report, schemas, references):
     folder = report.parent
     summary = read(report)
     job = read(folder / "job.json")
@@ -58,6 +59,20 @@ def validate(report, schemas):
         out["raw_exit_code"] == command["exit_code"] == summary["native_exit"],
         "inconsistent exit codes",
     )
+    slot = folder.parent.parent
+    number = folder.parent.name
+    context = slot / "context"
+    session = context / "sessions" / slot.name
+    release = read(session / number / "release.json")
+    require(
+        release == summary["release"] and release["frozen_request"] == int(number),
+        "different release",
+    )
+    if summary["case"] not in ("C3", "recommitted"):
+        require(
+            pin == release["registry_sha512"] == read(session / "enroll.json")["registry_sha512"],
+            "registry differs from enrollment",
+        )
     case = summary["case"]
     expected = "accept" if case == "honest" or case.startswith("twin-") else "reject"
     require(out["verdict"] == summary["verdict"] == expected, "wrong adapter verdict")
@@ -108,10 +123,27 @@ def validate(report, schemas):
             and receipt["verified"],
             "native receipt pins or verdict differ",
         )
+        require(request == release["request_sha512"], "accepted a different token statement")
         require(
-            len(receipt["results"]) == 1023
-            and [p["winner"] for p in receipt["results"][511:]] == job["claimed_output"],
-            "wrong verified greedy output",
+            job["request"] == read(context / "oboro-h200-numeric/batch-prompts" / f"{number}.json")
+            and job["claimed_output"] == read(context / "numeric" / number / "reply.json"),
+            "honest job differs from numerical statement",
+        )
+        match_positions(
+            receipt["results"],
+            job["claimed_output"],
+            (context / "numeric" / number / "positions.json").read_bytes(),
+            references[int(number)]["positions_sha256"],
+        )
+    if case == "honest":
+        manifest = read(folder / "manifest.json")
+        names = {f"group-{i:02}.tar" for i in range(32)} | {"openings.tar"}
+        require(
+            len(manifest) == release["parts"] == 33
+            and {p["name"] for p in manifest} == names
+            and all(re.fullmatch(r"[a-f0-9]{64}", part["sha256"]) for part in manifest)
+            and sum(p["bytes"] for p in manifest) == release["proof_bytes"],
+            "part manifest differs",
         )
     return {
         "case": case,
@@ -137,5 +169,9 @@ if __name__ == "__main__":
     reports = sorted(args.evidence.glob("slot-*/*/*/summary.json"))
     if not reports:
         p.error("no finalized receiver trials found")
-    rows = {str(r.relative_to(args.evidence)): validate(r, schemas) for r in reports}
+    references = read(
+        Path(__file__).resolve().parents[3]
+        / "docs/measurements/llama31-8b-public-512-generation-15.json"
+    )["requests"]
+    rows = {str(r.relative_to(args.evidence)): validate(r, schemas, references) for r in reports}
     print(json.dumps(rows, indent=2))

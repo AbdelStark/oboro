@@ -92,6 +92,16 @@ def collect(config, host, workspace, slot, destination):
         "verification/changed-h200.obpa",
         *(f"{session}/{i:02}/release.json" for i in range((slot - 1) * 5, slot * 5)),
     ]
+    for i in range((slot - 1) * 5, slot * 5):
+        number = f"{i:02}"
+        files.extend(
+            [
+                f"numeric/{number}/positions.json",
+                f"numeric/{number}/reply.json",
+                f"numeric/{number}/comparison.json",
+                f"oboro-h200-numeric/batch-prompts/{number}.json",
+            ]
+        )
     listed = " ".join(shlex.quote(f) for f in files)
     check = f'cd {shlex.quote(workspace)} && for f in {listed}; do if test -f "$f"; then echo "$f"; fi; done'
     present = subprocess.check_output([*ssh, host, check], text=True)
