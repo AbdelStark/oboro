@@ -1,5 +1,9 @@
 //! Verifier-only sampled check for one registered, mask-prefix model projection.
 //! This auxiliary layout has its own registered IR, level barrier and single segment.
+mod registration;
+pub use registration::{
+    ApprovedMatrixCenterV1, PrivateMatrixCenterCheckV1, PrivateMatrixCenterReceiptV1,
+};
 mod witness;
 use super::{
     ObmCertificate, ObmDecodeMode, PrivateDigitProjectionV2, PrivateLookupPlanV2,

@@ -47,6 +47,18 @@ fn run<F: ExtensionField>(g: usize, sealed: bool) {
     )
     .unwrap();
     let f0 = instance_with_descriptor::<F>(g, &t, s, *j.root(), tok.descriptor().clone());
+    // A one-draw synthetic registration must not acquire an approved-center
+    // proximity receipt, even with an independently supplied root.
+    let center = oboro::pcs::wire::ApprovedMatrixCenterV1 {
+        source_id: 992,
+        root: [81; 64],
+    };
+    assert!(oboro::pcs::wire::PrivateMatrixCenterCheckV1::new(
+        &checked(&f0, s).unwrap(),
+        center,
+        usize::MAX
+    )
+    .is_err());
     let (plan, _) = checked(&f0, s).unwrap().registered_matrix();
     let weights: Vec<Vec<i8>> = (0..DATA)
         .map(|r| {
