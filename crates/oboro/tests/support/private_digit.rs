@@ -118,7 +118,28 @@ fn fixture_with_sources<F: ExtensionField>(
     token: Option<([u8; 64], oboro::core::wire::PrivateRequestIo)>,
     configure: impl FnOnce(&mut ObmCertificate),
 ) -> Fixture<F> {
+    fixture_with_epoch(groups, witness, token, None, false, configure)
+}
+fn fixture_with_epoch<F: ExtensionField>(
+    groups: u8,
+    witness: Option<([u8; 64], i64)>,
+    token: Option<([u8; 64], oboro::core::wire::PrivateRequestIo)>,
+    epoch: Option<u64>,
+    zero_digits: bool,
+    configure: impl FnOnce(&mut ObmCertificate),
+) -> Fixture<F> {
     let (mut expected, base) = manifest_inputs();
+    if let Some(e) = epoch {
+        expected.statement.e_epoch = e;
+    }
+    let digit_value = |g, t, k| if zero_digits { F::ZERO } else { digit(g, t, k) };
+    let digit_slope = |g| {
+        if zero_digits {
+            F::ZERO
+        } else {
+            digit_y_slope(g)
+        }
+    };
     let mut model = ObmCertificate::from_obm_bytes(base, ObmDecodeMode::VerifierOnly).unwrap();
     model.profile = if F::DEGREE == 12 {
         ArithmeticProfile::ExactCqis12M31WorldB
@@ -212,8 +233,9 @@ fn fixture_with_sources<F: ExtensionField>(
     iop.extend(word(groups.into()));
     tr.begin_typed_claim_batch::<F>(groups.into()).unwrap();
     for g in 0..usize::from(groups) {
-        let claim = sum((0..8).map(|k| digit(g, t, F::from_i64(k)) * weight(j, F::from_i64(k))))
-            + digit_mask(g);
+        let claim =
+            sum((0..8).map(|k| digit_value(g, t, F::from_i64(k)) * weight(j, F::from_i64(k))))
+                + digit_mask(g);
         iop.extend(enc(claim));
         let mut label = b"digit_claim:".to_vec();
         label.push(g as u8);
@@ -238,7 +260,7 @@ fn fixture_with_sources<F: ExtensionField>(
         sum(powers
             .iter()
             .enumerate()
-            .map(|(g, &p)| p * digit(g, t, address(r))))
+            .map(|(g, &p)| p * digit_value(g, t, address(r))))
             * weight(j, address(r))
             + u(r)
     };
@@ -269,7 +291,7 @@ fn fixture_with_sources<F: ExtensionField>(
     let k = address(&rk);
     let ys = |y| {
         (0..usize::from(groups))
-            .map(|g| digit(g, t, k) + y * digit_y_slope(g))
+            .map(|g| digit_value(g, t, k) + y * digit_slope(g))
             .collect::<Vec<_>>()
     };
     let wy = |y| weight(j, k) + y * F::from_i64(17);

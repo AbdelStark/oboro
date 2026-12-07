@@ -56,25 +56,32 @@ impl<'v, 'a, F: ExtensionField> PrivateTokenOpeningGeneration<'v, 'a, F> {
         prefix: &[u8],
         base_rows: &[Vec<F>],
     ) -> Result<PrivateTokenAwaitingModelOpening<'v, 'a, F>, ProverError> {
+        let projection = self.generation.begin_projection(lookups, prefix)?;
+        self.select_projected(journal, lookups, prefix, base_rows, projection)
+    }
+
+    pub(super) fn select_projected(
+        self,
+        journal: &PrivateTokenDrawJournal<'_>,
+        lookups: &PrivateLookupPlanV2,
+        prefix: &[u8],
+        base_rows: &[Vec<F>],
+        projection: oboro_pcs::wire::PrivateTokenPscProjectionV2<'v, 'a, '_, F>,
+    ) -> Result<PrivateTokenAwaitingModelOpening<'v, 'a, F>, ProverError> {
         let verifier = self.generation.verifier;
         let limits = verifier.limits();
         let (geometry, _, source) = verifier.witness_layout::<F>()?;
-        let (burned, client) = self.generation.project_and_burn(
-            journal,
-            lookups,
-            prefix,
-            base_rows,
-            limits,
-            || {
-                let tree = journal.witness.committed_token_rows(
-                    &journal.plan,
-                    journal.prompt_len,
-                    journal.checks,
-                    &journal.opening,
-                )?;
-                Ok((tree.root(), tree))
-            },
-        )?;
+        let (burned, client) =
+            self.generation
+                .project_and_burn(journal, projection, base_rows, limits, || {
+                    let tree = journal.witness.committed_token_rows(
+                        &journal.plan,
+                        journal.prompt_len,
+                        journal.checks,
+                        &journal.opening,
+                    )?;
+                    Ok((tree.root(), tree))
+                })?;
         let receipt = burned.receipt;
         let q = receipt.raw_draws();
         let model_bytes = verifier.model_geometry().planned_bytes(q, limits)?;

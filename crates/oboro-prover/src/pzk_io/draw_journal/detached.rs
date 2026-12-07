@@ -1,7 +1,9 @@
 //! Local, single-projection custody of the four detached witness PSC blocks.
+mod model;
 mod openings;
 use super::{invalid, PrivateTokenDrawJournal};
 use crate::{sample_leaf_salts, ProverError};
+pub use model::{PrivateSingletonModelGeneration, PrivateSingletonModelRegistration};
 use oboro_core::{
     sample_uniform_ext, EntropySource, ExtensionField, OsCsprng, Redacted, WireLimits, M31,
 };
@@ -111,6 +113,16 @@ impl<'v, 'a, F: ExtensionField> PrivateTokenPscGeneration<'v, 'a, F> {
         &self.blocks.witness_root
     }
 
+    fn begin_projection<'p>(
+        &self,
+        lookups: &PrivateLookupPlanV2,
+        prefix: &'p [u8],
+    ) -> Result<oboro_pcs::wire::PrivateTokenPscProjectionV2<'v, 'a, 'p, F>, ProverError> {
+        Ok(self
+            .verifier
+            .begin_local_projection::<F>(lookups, prefix, &self.blocks.witness_root)?)
+    }
+
     /// Consume every role exactly once at the original Phase 1 witness's PSC
     /// challenge. The token source is reconstructed from its escrow words and
     /// original prefix tape. A fresh complete raw window is burned before the
@@ -123,8 +135,9 @@ impl<'v, 'a, F: ExtensionField> PrivateTokenPscGeneration<'v, 'a, F> {
         base_rows: &[Vec<F>],
         limits: &WireLimits,
     ) -> Result<PrivateTokenPscBurn, ProverError> {
+        let projection = self.begin_projection(lookups, prefix)?;
         Ok(self
-            .project_and_burn(journal, lookups, prefix, base_rows, limits, || {
+            .project_and_burn(journal, projection, base_rows, limits, || {
                 journal.recompute_root().map(|r| (r, ()))
             })?
             .0
@@ -134,8 +147,7 @@ impl<'v, 'a, F: ExtensionField> PrivateTokenPscGeneration<'v, 'a, F> {
     fn project_and_burn<R>(
         mut self,
         journal: &PrivateTokenDrawJournal<'_>,
-        lookups: &PrivateLookupPlanV2,
-        prefix: &[u8],
+        projection: oboro_pcs::wire::PrivateTokenPscProjectionV2<'v, 'a, '_, F>,
         base_rows: &[Vec<F>],
         limits: &WireLimits,
         original: impl FnOnce() -> Result<([u8; 64], R), ProverError>,
@@ -151,11 +163,6 @@ impl<'v, 'a, F: ExtensionField> PrivateTokenPscGeneration<'v, 'a, F> {
                 "detached fold requires original escrow generation and raw window",
             ));
         }
-        let projection = self.verifier.begin_local_projection::<F>(
-            lookups,
-            prefix,
-            &self.blocks.witness_root,
-        )?;
         let y = projection.psc_y();
         let client = journal.witness.physical_token_rows(
             &journal.plan,
@@ -230,29 +237,19 @@ fn commit_blocks<F: ExtensionField>(
     let mut ledger = MaskLedger::new(epoch);
     let mut slots = Vec::with_capacity(4);
     let mut code = Redacted::new(vec![F::ZERO; n]);
-    let mut bytes = Redacted::new(Vec::with_capacity(F::WIRE_BYTES));
     let occupied = layout.mask_len() + layout.message_len();
     for role in 0..4 {
         let mut row = Redacted::new(vec![F::ZERO; layout.width()]);
         for x in &mut row.expose_secret_mut()[..occupied] {
             *x = sample_uniform_ext(rng)?;
         }
-        fft.forward_eval_ext(row.expose_secret(), code.expose_secret_mut())?;
-        let off = base.len() + role * F::DEGREE;
-        for (col, &v) in columns
-            .expose_secret_mut()
-            .iter_mut()
-            .zip(code.expose_secret())
-        {
-            let buf = bytes.expose_secret_mut();
-            buf.clear();
-            v.write_le_bytes(buf);
-            for (limb, out) in buf.chunks_exact(4).zip(&mut col[off..off + F::DEGREE]) {
-                *out = M31::new(u32::from_le_bytes(
-                    limb.try_into().expect("one canonical limb"),
-                ));
-            }
-        }
+        write_extension_codeword(
+            &fft,
+            row.expose_secret(),
+            code.expose_secret_mut(),
+            columns.expose_secret_mut(),
+            base.len() + role * F::DEGREE,
+        )?;
         slots.push(ledger.register(
             0,
             MaskPayload::CoeffRow(std::mem::take(row.expose_secret_mut())),
@@ -268,6 +265,31 @@ fn commit_blocks<F: ExtensionField>(
         },
         witness,
     ))
+}
+
+fn write_extension_codeword<F: ExtensionField>(
+    fft: &CircleFftPlan,
+    row: &[F],
+    eval: &mut [F],
+    columns: &mut [Vec<M31>],
+    offset: usize,
+) -> Result<(), ProverError> {
+    fft.forward_eval_ext(row, eval)?;
+    let mut bytes = Redacted::new(Vec::with_capacity(F::WIRE_BYTES));
+    for (col, &v) in columns.iter_mut().zip(eval.iter()) {
+        let buf = bytes.expose_secret_mut();
+        buf.clear();
+        v.write_le_bytes(buf);
+        for (limb, out) in buf
+            .chunks_exact(4)
+            .zip(&mut col[offset..offset + F::DEGREE])
+        {
+            *out = M31::new(u32::from_le_bytes(
+                limb.try_into().expect("one canonical limb"),
+            ));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

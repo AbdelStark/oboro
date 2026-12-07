@@ -16,8 +16,8 @@ use oboro_core::{
     WireLimits, M31,
 };
 pub use witness::{
-    PrivateTokenFoldDrawV2, PrivateTokenFoldEndpointsV2, PrivateTokenFoldVerifierV2,
-    PrivateTokenPscProjectionV2, PrivateWitnessFoldVerifierV2,
+    PrivateSingletonModelPlanV2, PrivateTokenFoldDrawV2, PrivateTokenFoldEndpointsV2,
+    PrivateTokenFoldVerifierV2, PrivateTokenPscProjectionV2, PrivateWitnessFoldVerifierV2,
 };
 
 /// Counts describe sampled equalities only. Repeated raw draws use one Merkle leaf.
@@ -35,6 +35,7 @@ pub struct PrivateModelFoldVerifierV2<'a> {
     geometry: Q44SegmentGeometry,
     rows_data: usize,
     epoch: usize,
+    epochs: u32,
     root: [u8; 64],
     draws: usize,
     limits: WireLimits,
@@ -131,6 +132,7 @@ impl<'a> PrivateModelFoldVerifierV2<'a> {
             geometry,
             rows_data: source.rows_data as usize,
             epoch: expected.statement.e_epoch as usize,
+            epochs: b.epochs_p,
             root: source.root,
             draws,
             limits: *limits,
@@ -206,6 +208,11 @@ impl<'a> PrivateModelFoldVerifierV2<'a> {
         })
     }
 
+    fn matrix_row_weights<F: ExtensionField>(&self, output: &[F]) -> Vec<F> {
+        let high_bits = self.rows_data.ilog2() as usize;
+        crate::interlevel::row_equality(&output[output.len() - high_bits..])
+    }
+
     fn check_model_columns<F: ExtensionField>(
         &self,
         c: &mut WireCursor<'_>,
@@ -217,8 +224,7 @@ impl<'a> PrivateModelFoldVerifierV2<'a> {
             authenticate_columns(c, self.geometry, queries, &self.root, &self.limits)?;
         // Rows carry j_high, physical columns carry (j_low,k). The epoch-zero
         // block of D limbs is reserved for registration; online epoch e uses e+1.
-        let high_bits = self.rows_data.ilog2() as usize;
-        let eq = crate::interlevel::row_equality(&coins.output[coins.output.len() - high_bits..]);
+        let eq = self.matrix_row_weights(&coins.output);
         let mask_offset = self.rows_data + (self.epoch + 1) * F::DEGREE;
         let generator = CirclePoint::subgroup_generator(u32::from(self.geometry.tree_depth) + 1)?;
         let log_cols = self.layout.width().ilog2();

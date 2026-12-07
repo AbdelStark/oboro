@@ -68,6 +68,19 @@ impl<F: ExtensionField> PrivateTokenFoldEndpointsV2<F> {
     }
 }
 
+/// Static physical matrix assignment for the detached singleton. The model
+/// tree exists before the final OBRM digest, and its original root is checked
+/// separately against that OBRM before any model epoch is reserved.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct PrivateSingletonModelPlanV2 {
+    pub registered_ir: [u8; 64],
+    pub source_id: u32,
+    pub rows_data: u32,
+    pub epochs: u32,
+    pub raw_draws: usize,
+    pub coefficients: crate::mask_prefix::MaskPrefixLayout,
+}
+
 /// A separately registered singleton layout. All digit, model, Stele and
 /// token coefficients are bound before one shared level-zero query barrier.
 pub struct PrivateTokenFoldVerifierV2<'a> {
@@ -156,6 +169,24 @@ impl<'a> PrivateTokenFoldVerifierV2<'a> {
 
     pub fn authenticated_input(&self) -> &'a PrivateInferenceInputV2 {
         self.expected
+    }
+
+    pub fn registered_matrix(&self) -> (PrivateSingletonModelPlanV2, [u8; 64]) {
+        let m = &self.witness.model;
+        (
+            PrivateSingletonModelPlanV2 {
+                registered_ir: self.expected.statement.ir_static_digest,
+                source_id: m.geometry.source_id,
+                rows_data: m.rows_data as u32,
+                epochs: m.epochs,
+                raw_draws: m.draws,
+                coefficients: m.layout,
+            },
+            m.root,
+        )
+    }
+    pub fn digit_groups(&self) -> usize {
+        self.witness.groups
     }
 
     pub fn model_geometry(&self) -> Q44SegmentGeometry {
@@ -249,6 +280,14 @@ pub struct PrivateTokenPscProjectionV2<'v, 'a, 'p, F> {
     prefix_len: usize,
 }
 impl<'a, F: ExtensionField> PrivateTokenPscProjectionV2<'_, 'a, '_, F> {
+    /// High output coordinates in the physical row order of the original matrix.
+    pub fn matrix_row_weights(&self) -> Vec<F> {
+        self.registered
+            .witness
+            .model
+            .matrix_row_weights(&self.state.challenges().output)
+    }
+
     pub fn psc_y(&self) -> F {
         self.state.challenges().psc_y
     }
