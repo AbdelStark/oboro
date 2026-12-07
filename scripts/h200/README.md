@@ -51,3 +51,23 @@ The numerical comparison and CPU audit operate on public intermediates. Acceptan
 On one 143,771 MiB H200 the numerical process for request 00 took 436.47 s. The capture matched the recorded H100 bytes, including every vocabulary digest. The independent audit checked all 230,175 digit grids, 1,350 selected integer projections and 18 attention heads. The first 46 output tokens matched the frozen publisher reference. This host used Linux 5.15. [Timing, runtime and audit records](../../docs/measurements/llama31-8b-h200-generation.json)
 
 After a durable proof release, replay its public parts on one CPU and retain the adapter verdict, command trace and the comparison of all 1,023 vocabulary digests. [Public receipt replay and changed-model controls](verify/README.md)
+
+## Certified CUDA decoder projections
+
+For the optional single-row H200 path, compile the device library from the same
+source checkout as the numerical generator. Run the rounding tests on that
+device before running the capture.
+
+```sh
+nvcc -arch=sm_90 -std=c++17 -O3 --ftz=false -Xcompiler -fPIC --shared \
+  scripts/fidelity/bf16_gemv.cu -o /tmp/oboro-bf16-gemv.so
+export OBORO_BF16_GEMV=/tmp/oboro-bf16-gemv.so
+export CUBLAS_WORKSPACE_CONFIG=:4096:8
+python scripts/fidelity/test_canonical_linear.py
+```
+
+The device widens physical BF16 words exactly and encloses each binary64 sum.
+It returns a BF16 word when both endpoints round to that word. An ambiguous
+result uses the existing exact integer dot product on the host. The tests
+exercise both signs of every adjacent finite BF16 midpoint, a minimum-subnormal
+product on either side, signed zero, cancellation and overflow.

@@ -1,7 +1,8 @@
+import os
 import unittest
 
 import numpy as np
-from canonical_linear import F64, certify, quantize_rows, resolve_rows
+from canonical_linear import F64, Projection, certify, quantize_rows, resolve_rows
 from canonical_ops import INTEGER, round_dot_integer
 
 
@@ -39,6 +40,37 @@ class ProjectionTests(unittest.TestCase):
         np.testing.assert_equal(
             F64[quantize_rows(w)], [[127, 2, 2, -2, 0], [128, 0, 4, -4, 0]]
         )
+
+    @unittest.skipUnless(
+        os.environ.get("OBORO_BF16_GEMV"), "requires a built CUDA GEMV"
+    )
+    def test_device_midpoints_and_batched_reentry(self):
+        # (a+b)/2 is a tie between consecutive magnitudes. One extra product
+        # of two minimum subnormals is sufficient to move off that tie.
+        low = np.arange(0x7F7F, dtype=np.uint16)
+        weights = np.zeros((len(low), 8), dtype=np.uint16)
+        x = np.array([0x3F00, 0x3F00, 1, 0, 0, 0, 0, 0], dtype=np.uint16)
+        for sign in (0, 0x8000):
+            weights[:, 0] = low | sign
+            weights[:, 1] = (low + 1) | sign
+            for extra, magnitude in ((0, low + (low & 1)), (1, low + 1), (0x8001, low)):
+                weights[:, 2] = extra ^ sign
+                projection = Projection(weights, False)
+                words = projection.apply(x, False)
+                np.testing.assert_array_equal(words, magnitude | sign)
+                if extra == 0:
+                    batch = np.stack([x, x])
+                    np.testing.assert_equal(
+                        projection.apply(batch, False), [words, words]
+                    )
+                    np.testing.assert_equal(projection.apply(x, False), words)
+        w = np.zeros((3, 8), dtype=np.uint16)
+        w[:, :3] = [[0x7F7F, 0xFF7F, 0x3F80], [0x8000, 0, 0], [1, 0, 0]]
+        x = np.full(8, 0x3F80, dtype=np.uint16)
+        np.testing.assert_equal(Projection(w, False).apply(x, False), [0x3F80, 0, 1])
+        w[0, :2] = 0x7F7F
+        with self.assertRaisesRegex(ValueError, "exceeds finite BF16"):
+            Projection(w, False).apply(x, False)
 
     def test_integer_buckets_differential(self):
         rng = np.random.default_rng(192)

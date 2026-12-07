@@ -1,5 +1,9 @@
 """Numerical execution of the single-rounded BF16 linear operator for the fidelity study."""
 
+import ctypes
+import functools
+import os
+
 import numpy as np
 from canonical_ops import F64, FINITE, round_bf16, round_dot_integer
 
@@ -69,8 +73,21 @@ def certify(est, w, x, max_w, both_quantized=False):
     return out
 
 
+@functools.cache
+def _gemv(path):
+    function = ctypes.CDLL(path).oboro_bf16_gemv
+    function.argtypes = [ctypes.c_void_p] * 4 + [
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_double,
+        ctypes.c_void_p,
+    ]
+    function.restype = ctypes.c_int
+    return function
+
+
 class Projection:
-    """Cache one matrix on the H100. Exact fallback and public words stay in host memory."""
+    """Cache one device matrix. Exact fallback and public words stay in host memory."""
 
     def __init__(self, raw, weight_int8):
         import torch
@@ -78,6 +95,9 @@ class Projection:
         if raw.ndim != 2 or not (0 < raw.shape[1] <= 16384):
             raise ValueError("expected a registered linear matrix")
         self.raw = np.empty_like(raw, subok=False) if weight_int8 else raw
+        path = os.environ.get("OBORO_BF16_GEMV")
+        self.gemv = _gemv(path) if path and not weight_int8 else None
+        self.row_max_gpu = None
         self.weight_int8 = weight_int8
         self.gpu = torch.empty(raw.shape, dtype=torch.float64, device="cuda")
         self.maximum = np.empty(len(raw), dtype=np.float64)
@@ -102,6 +122,16 @@ class Projection:
             raise ValueError("nonfinite graph activation")
         if activation_int8:
             x = quantize_rows(x)
+        if (
+            self.gemv
+            and not activation_int8
+            and len(x) == 1
+            and x.shape[1] % 8 == 0
+            and len(self.raw) <= 202048
+        ):
+            return self._decode_row(x).reshape(*inputs.shape[:-1], len(self.raw))
+        if self.gpu.dtype != torch.float64:
+            self.gpu = self.gpu.double()
         gpu_x = (
             torch.from_numpy(x)
             .view(torch.bfloat16)
@@ -121,3 +151,35 @@ class Projection:
                 self.weight_int8 and activation_int8,
             )
         return out.reshape(*inputs.shape[:-1], len(self.raw))
+
+    def _decode_row(self, x):
+        import torch
+
+        if self.gpu.dtype != torch.bfloat16:
+            self.gpu = self.gpu.to(torch.bfloat16)
+        if self.row_max_gpu is None:
+            self.row_max_gpu = torch.from_numpy(self.maximum).to(self.gpu.device)
+        gpu_x = torch.from_numpy(x).to(self.gpu.device)
+        out = torch.empty(len(self.raw), device=self.gpu.device, dtype=torch.uint16)
+        k = x.shape[1]
+        bound = 8 * k * k * 2.0**-53 * F64[(x & 0x7FFF).max()]
+        code = self.gemv(
+            self.gpu.data_ptr(),
+            gpu_x.data_ptr(),
+            self.row_max_gpu.data_ptr(),
+            out.data_ptr(),
+            k,
+            len(self.raw),
+            bound,
+            torch.cuda.current_stream(self.gpu.device).cuda_stream,
+        )
+        if code:
+            raise RuntimeError(f"BF16 GEMV launch returned CUDA error {code}")
+        words = out.cpu().numpy()
+        ambiguous = np.flatnonzero(words == 0x7FFF)
+        for start in range(0, len(ambiguous), 32):
+            rows = ambiguous[start : start + 32]
+            words[rows] = resolve_rows(
+                self.raw[rows], np.broadcast_to(x, (len(rows), k))
+            )
+        return words

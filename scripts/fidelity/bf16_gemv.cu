@@ -1,0 +1,77 @@
+// One BF16 activation and a row-major BF16 matrix. Return a served word only
+// when both endpoints of a binary64 dot-product enclosure round to it.
+#include <cuda_runtime.h>
+#include <math_constants.h>
+#include <cstdint>
+
+namespace {
+constexpr uint16_t ambiguous = 0x7fff;
+
+__device__ double widen(unsigned value) {
+    return static_cast<double>(__uint_as_float(value << 16));
+}
+
+__device__ uint16_t round_bf16(double value) {
+    // All BF16 midpoints are representable in binary32. At a midpoint inspect
+    // the original binary64 value, including its sign, before breaking the tie.
+    float approx = __double2float_rn(value);
+    unsigned bits = __float_as_uint(approx);
+    unsigned word = bits >> 16;
+    unsigned tail = bits & 0xffff;
+    bool above = value == approx ? (word & 1) : ((word >> 15) != (value > approx));
+    return static_cast<uint16_t>(word + (tail > 0x8000 || (tail == 0x8000 && above)));
+}
+
+__global__ void dot_rows(const uint16_t *weights, const uint16_t *input,
+                         const double *row_max, uint16_t *output,
+                         int k, int rows, double bound_factor) {
+    constexpr int width = 128;
+    int lane = threadIdx.x % width;
+    int group = threadIdx.x / width;
+    int row = blockIdx.x * 2 + group;
+    double sum = 0;
+    for (int j = lane; row < rows && j < k / 8; j += width) {
+        uint4 w = reinterpret_cast<const uint4 *>(weights + size_t(row) * k)[j];
+        uint4 x = reinterpret_cast<const uint4 *>(input)[j];
+        unsigned wc[4] = {w.x, w.y, w.z, w.w};
+        unsigned xc[4] = {x.x, x.y, x.z, x.w};
+        #pragma unroll
+        for (int i = 0; i < 4; ++i) {
+            sum += widen(wc[i] & 0xffff) * widen(xc[i] & 0xffff);
+            sum += widen(wc[i] >> 16) * widen(xc[i] >> 16);
+        }
+    }
+    #pragma unroll
+    for (int delta = 16; delta; delta /= 2)
+        sum += __shfl_down_sync(0xffffffff, sum, delta);
+    __shared__ double parts[2][4];
+    if ((lane & 31) == 0) parts[group][lane / 32] = sum;
+    __syncthreads();
+    if (row >= rows || lane != 0) return;
+    sum = (parts[group][0] + parts[group][1]) + (parts[group][2] + parts[group][3]);
+
+    // BF16 products are exact in binary64. Each product sees at most K
+    // rounded additions; 8*K*K*u*max|x|*max|w| covers any reduction order.
+    double error = __dmul_ru(bound_factor, row_max[row]);
+    if (__dadd_ru(fabs(sum), error) >= widen(0x7f7f)) {
+        output[row] = ambiguous;
+        return;
+    }
+    // Move one further binary64 value outwards. A zero interval then also
+    // requests exact resolution of the sign of a cancellation.
+    uint16_t lo = round_bf16(nextafter(__dsub_rd(sum, error), -CUDART_INF));
+    uint16_t hi = round_bf16(nextafter(__dadd_ru(sum, error), CUDART_INF));
+    output[row] = lo == hi ? lo : ambiguous;
+}
+}  // namespace
+
+extern "C" int oboro_bf16_gemv(const uint16_t *w, const uint16_t *x,
+                               const double *row_max, uint16_t *out,
+                               int k, int rows, double bound_factor, cudaStream_t stream) {
+    if (!w || !x || !row_max || !out || k < 8 || k % 8 || k > 16384 ||
+        rows < 1 || rows > 202048 || !(bound_factor >= 0) ||
+        (reinterpret_cast<uintptr_t>(w) | reinterpret_cast<uintptr_t>(x)) % 16)
+        return cudaErrorInvalidValue;
+    dot_rows<<<(rows + 1) / 2, 256, 0, stream>>>(w, x, row_max, out, k, rows, bound_factor);
+    return cudaGetLastError();
+}
