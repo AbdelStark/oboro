@@ -136,6 +136,38 @@ fn digest<const N: usize>(words: impl Iterator<Item = [u8; N]>) -> [u8; 64] {
     hash.finalize()
 }
 
+/// Per-position word digests. The caller retains the original absorption order.
+fn row_digests<T: Copy, const N: usize>(
+    rows: &[Vec<T>],
+    encode: fn(T) -> [u8; N],
+) -> Vec<[u8; 64]> {
+    let scalar = |row: &Vec<T>| digest(row.iter().copied().map(encode));
+    #[cfg(feature = "simd-sha512")]
+    if matches!(
+        crate::PublicWordCompressor::backend(),
+        oboro_sha512_simd::Sha512Backend::Avx2
+    ) {
+        let mut results = Vec::with_capacity(rows.len());
+        let mut groups = rows.chunks_exact(4);
+        for group in &mut groups {
+            let messages: [Vec<u8>; 4] = core::array::from_fn(|i| {
+                // The checked cohort extent bounds these four public row copies.
+                let mut bytes = Vec::with_capacity(group[i].len() * N);
+                for &word in &group[i] {
+                    bytes.extend_from_slice(&encode(word));
+                }
+                bytes
+            });
+            results.extend(oboro_core::sha512::sha512_four_with::<
+                crate::PublicWordCompressor,
+            >(messages.each_ref().map(Vec::as_slice)));
+        }
+        results.extend(groups.remainder().iter().map(scalar));
+        return results;
+    }
+    rows.iter().map(scalar).collect()
+}
+
 fn equality(tr: &mut Transcript512, bits: u32, label: &[u8]) -> Result<Vec<F>, TranscriptError> {
     let mut table = vec![F::ONE];
     for _ in 0..bits {

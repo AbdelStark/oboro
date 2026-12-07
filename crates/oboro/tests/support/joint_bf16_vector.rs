@@ -748,6 +748,18 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
             .map_err(Box::new)
     };
     let (frames, opening) = prove(&all, &honest).unwrap();
+    // Exchange two complete positions inside a four-message hashing group. The
+    // arithmetic of both rows remains genuine, but their ordered opening changes.
+    let mut permuted_inputs = activations.clone();
+    let mut permuted_claims = honest.clone();
+    permuted_inputs[0].swap(1, 2);
+    permuted_claims[0].0.swap(1, 2);
+    permuted_claims[0].1.swap(1, 2);
+    let permuted = cohorts(&all, &context, &permuted_inputs, &permuted_claims);
+    assert!(anchor
+        .verify_reply_opening(&permuted, &opening, &limits)
+        .is_err());
+
     // Two otherwise identical pending tile jobs still have distinct transcript contexts.
     // Delivering this genuine result to the next slot or row tile must fail in both cases.
     for (source_slot, output_row_offset) in [(7, 4), (0, 8)] {
