@@ -98,5 +98,52 @@
     "native_stdout_sha256": "a7b1e493b11a3e66a331dc7a4968ca228c6bc9bdeaedb449b06c3425c3dcb1af",
     "conditions": "Different logical CPU, same packed files and native output, concurrent CPU jobs. This timing includes all three exact kernel optimizations."
   },
-  "size_reduction_fraction": 0.4830244446593739
+  "size_reduction_fraction": 0.4830244446593739,
+  "parallel_feature_comparison": {
+    "source_commit": "285368f6142389436dd2f47ea8ec81b6abb38bd7",
+    "receiver_sha256": "78d350fcf544ff06b64be0c53d3a30641f70e84aba80924737256dc471993942",
+    "method": "Two full adapter replays on the same packed proof, host and binary with parallel-reply enabled. One run per CPU affinity under system-call tracing. All native result bytes were compared. Page-cache state and system load were uncontrolled.",
+    "arms": {
+      "single": {
+        "cpu": [
+          64
+        ],
+        "wall_seconds": 912.122154169,
+        "native_stdout_sha256": "a7b1e493b11a3e66a331dc7a4968ca228c6bc9bdeaedb449b06c3425c3dcb1af",
+        "positions_matching": 1023,
+        "identical_native_bytes": 10167554,
+        "native_and_worker_network_calls": 0,
+        "unexpected_opens": 0,
+        "trace_files": 3,
+        "launcher": {
+          "launcher_unix_socket": 4,
+          "launcher_enoent": 4
+        }
+      },
+      "parallel": {
+        "cpu": [
+          64,
+          65,
+          66,
+          67,
+          68,
+          69,
+          70,
+          71
+        ],
+        "wall_seconds": 920.169604083,
+        "native_stdout_sha256": "a7b1e493b11a3e66a331dc7a4968ca228c6bc9bdeaedb449b06c3425c3dcb1af",
+        "positions_matching": 1023,
+        "identical_native_bytes": 10167554,
+        "native_and_worker_network_calls": 0,
+        "unexpected_opens": 0,
+        "trace_files": 4707,
+        "launcher": {
+          "launcher_unix_socket": 4,
+          "launcher_enoent": 4
+        }
+      }
+    },
+    "eight_cpu_elapsed_over_one_cpu": 1.0088227765077493
+  }
 }

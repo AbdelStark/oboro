@@ -37,6 +37,8 @@ These public H200 measurements cover one request per column. Issuance starts aft
 | Interactive soundness bound, conditional on binding commitments | 386.16 bits | 384.72 bits |
 | Numerical cross-check | Every winner and every full-vocabulary digest at all 1,023 positions | Independent logit and trace digests matched, and seven changed packages or claims were rejected |
 
+On the same H200 and prompt, certifying BF16 projection outputs on the GPU reduced numerical generation from 255.60 s to 197.88 s, including setup and capture. The two programs produced identical 5.63 GB captures. Repeating the comparison with a one-word change to the checkpoint gave 293.11 s and 216.03 s, again with identical captures between implementations. [Generation timings and output digests](docs/measurements/llama31-8b-h200-certified-projections.json)
+
 The raw 61.30 GB encoding of a separate 8B reply from the same frozen prompt also verified on an Apple M4 Max. Its fastest measured native replay took 601.21 s. Earlier H100 runs used different proof encodings, host worker counts and storage. [8B Mac replay](docs/measurements/llama31-8b-h200-m4-replay.md) · [8B H100 measurement](docs/measurements/llama31-8b-public-reply-wide.md) · [Maverick H100 measurement](docs/rfcs/RFC-0006-maverick-moe-and-vocab-crossovers.md#public-active-expert-proof-and-independent-cpu-replay)
 
 The proved arithmetic is Oboro's registered BF16 profile. On 1,008 held-out prefixes of 4 to 32 tokens its next token matched Hugging Face Transformers on 999 and vLLM on 1,001. The two stock engines matched each other on 1,002. [Fidelity study](docs/measurements/llama31-8b-fidelity/RESULTS.md)
