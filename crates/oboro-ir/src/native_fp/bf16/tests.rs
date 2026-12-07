@@ -265,3 +265,104 @@ fn normalization_rounds_exact_and_nearby_midpoints_in_both_directions() {
         assert_eq!(terms[0], n / 2);
     }
 }
+
+fn midpoint_search(terms: &mut [u16]) -> Result<(), NativeFpError> {
+    let mut denominator = ExactDot::default();
+    for &word in terms.iter() {
+        let (m, e) = decode(word)?;
+        denominator.add(i128::from(m), i32::from(e) - 134)?;
+    }
+    for term in terms {
+        let (n, en) = decode(*term)?;
+        let mut lo = 0u16;
+        let mut hi = *term; // denominator >= 1
+        while lo < hi {
+            let lower = lo + (hi - lo) / 2;
+            let (m, em) = decode(lower)?;
+            // The adjacent midpoint is (2m+1)*2^(em-135), also across a
+            // power of two and in the subnormal range. Compare D * midpoint
+            // with the exact numerator n*2^(en-134) on the accumulator grid.
+            let cmp = denominator.cmp_scaled_nonnegative(
+                (2 * m + 1) as u64,
+                n as u64,
+                i32::from(en) - i32::from(em) + 1,
+            )?;
+            if cmp.is_lt() || (cmp.is_eq() && lower & 1 != 0) {
+                lo = lower + 1;
+            } else {
+                hi = lower;
+            }
+        }
+        *term = lo;
+    }
+    Ok(())
+}
+
+#[test]
+fn normalization_matches_exact_midpoint_search_across_all_positive_input_words() {
+    fn check(mut words: Vec<u16>) {
+        let mut expected = words.clone();
+        midpoint_search(&mut expected).unwrap();
+        normalize_bf16_exp_terms(&mut words).unwrap();
+        assert_eq!(words, expected);
+    }
+    // Sweep subnormals, every input binade and all fractions at multiple
+    // denominator exponents. The smallest extra word perturbs exact midpoints.
+    for block in (0..=ONE).step_by(32) {
+        for ones in [1, 2, 15, 128, 991] {
+            let mut words = vec![ONE; ones];
+            words.extend(block..=block.saturating_add(31).min(ONE));
+            words.push(1);
+            check(words);
+        }
+    }
+    let mut negative_zero = [ONE, 0x8000];
+    assert_eq!(
+        normalize_bf16_exp_terms(&mut negative_zero),
+        Err(NativeFpError::InvalidEncoding)
+    );
+    assert_eq!(negative_zero, [ONE, 0x8000]);
+}
+
+#[test]
+#[ignore = "CPU microbenchmark; run with --release --ignored --nocapture"]
+fn benchmark_normalization() {
+    use crate::native_fp::Bf16Unary;
+    use std::{hint::black_box, time::Instant};
+
+    for width in [32, 128, 512, 1024] {
+        let mut seed = 12041u32;
+        let mut rows = vec![vec![ONE; width]; 32];
+        for row in &mut rows {
+            for word in &mut row[1..] {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                let shift = -((seed >> 16) as f32 / 65536.0) * 12.0;
+                let bits = shift.to_bits();
+                let bf16 = ((bits + 32767 + ((bits >> 16) & 1)) >> 16) as u16;
+                *word = Bf16Unary::Exp.accepted_magnitudes(bf16).unwrap().unwrap().0;
+            }
+        }
+        let mut sample = vec![0; width];
+        let mut elapsed = [Vec::new(), Vec::new()];
+        for run in 0..9 {
+            for order in 0..2 {
+                let idx = (order + run) % 2;
+                let normalize = [midpoint_search, normalize_bf16_exp_terms][idx];
+                let begin = Instant::now();
+                for _ in 0..(1024 / width) {
+                    for row in &rows {
+                        sample.copy_from_slice(black_box(row));
+                        normalize(black_box(&mut sample)).unwrap();
+                        black_box(&sample);
+                    }
+                }
+                elapsed[idx].push(begin.elapsed().as_nanos());
+            }
+        }
+        let [before, after] = elapsed.map(|mut times| {
+            times.sort_unstable();
+            times[4] as f64 / 32768.0
+        });
+        println!("width {width}, median ns/term over 9 samples: midpoint search {before:.2}, exact quotient {after:.2}");
+    }
+}
