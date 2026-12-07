@@ -1,0 +1,729 @@
+{
+  "schema_version": 1,
+  "image": "medical-listen-proceed-participants.trycloudflare.com/oboro@sha256:a0905047b8ff8055a52298ae8ff8492074b141d6090f0b5a7b5b03bad6840089",
+  "system_source_commit": "ab59e821849463eec7f33863855fd67b0ef0df96",
+  "kind": "llama31_8b_hosted_rfc0018_session_measurements",
+  "scope": "Private hosted session measurement. CO-9 uses the further-reply comparison adopted after v1.0. The v1.0 release published whole-session figures. Eligibility, external replay and control verdicts are assessed separately.",
+  "frozen_harness_commit": "89fc6bc9e7c869f08e277cbd8cb3d6080568010d",
+  "frozen_level_sha256": "sha256:6b7b0a069f46a5d6646e3768b57d0b77c01492ea12e80f639b59cb3d819aaa3e",
+  "sessions": [
+    {
+      "slot": 1,
+      "run_id": "2026-12-07-oboro-l1-l31-8b-p512-o512-prover-h200-hosted-1",
+      "run_json_sha256": "sha256:192be10a288495daaebbe38773f2737b6cc317cb3592f55574a75ce1d7f54b67",
+      "manifest_sha256": "sha256:618d9b0856485cc1711e0e791bcf1fbd375a571f388206a1a4c701201445a2e1",
+      "bound_gpus": 1,
+      "visible_gpus": 1,
+      "bound_gpu_indices": null,
+      "bound_gpu_index": 0,
+      "gpu_model": "NVIDIA H200",
+      "gpu_driver": "620.70.10",
+      "provider": "Vast.ai",
+      "prover_cpu_affinity": [
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38
+      ],
+      "verifier_cpu_affinity": [
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46
+      ],
+      "verifier_single_cpu_affinity": [
+        39
+      ],
+      "events": {
+        "setup.start": 91072537885347,
+        "setup.end": 91074357486545,
+        "commit.start": 91074381189735,
+        "commit.end": 91225985447401,
+        "prove.start": 91250698410737,
+        "prove.end": 93981810874919
+      },
+      "marks": [
+        {
+          "mono_ns": 91250834663137,
+          "name": "generation.start"
+        },
+        {
+          "mono_ns": 93299394117737,
+          "name": "generation.end"
+        }
+      ],
+      "releases": [
+        {
+          "request_index": 0,
+          "release_mono_ns": 93441138236647,
+          "seconds_after_prove_start": 2190.43982591,
+          "proofs": [
+            {
+              "proof_id": "reply-0",
+              "digest": "sha256:458a655aa15be68ce3e610c57b630377b0aab401d9b33ce449e89c53993c041b",
+              "parts": 33,
+              "part_bytes": 61301012480
+            }
+          ],
+          "claimed_reply_le32_sha512": "163e91dca843055d7eb59f9ab30e62c448aa8ea246e0bcd6ab64fe0521085fc823b012218f887a8b3a3393ed0dcfcbfbcb82e8f72704209b4afdfc7cfae9ee0e"
+        },
+        {
+          "request_index": 1,
+          "release_mono_ns": 93578038459680,
+          "seconds_after_prove_start": 2327.340048943,
+          "proofs": [
+            {
+              "proof_id": "reply-1",
+              "digest": "sha256:3fd1e667c871f7d7f667463c4fd45f5d6d08b8dfdb68c2c6e38bcfe2178c065b",
+              "parts": 33,
+              "part_bytes": 61334804480
+            }
+          ],
+          "claimed_reply_le32_sha512": "4a36d8817f221398a1727cfe3ef8fe444efbb0a38c30a3db3f09c6a44acc54f90f598ede7a2c445d74b1a8a9124fb7da7a820d096e9841683cfc6686ba12b798"
+        },
+        {
+          "request_index": 2,
+          "release_mono_ns": 93711687053537,
+          "seconds_after_prove_start": 2460.9886428,
+          "proofs": [
+            {
+              "proof_id": "reply-2",
+              "digest": "sha256:6437a91cc760c885c55c2b00ea6894d4826f2c2db40d3dc08bbbd2557a30a9ce",
+              "parts": 33,
+              "part_bytes": 61575905280
+            }
+          ],
+          "claimed_reply_le32_sha512": "104a2358bae733ac965578d605d0fed9c9ccfd9e64cddce98edc2e9e65e23ae2f389055ddb6b54ddedc395f23baceb691c9ac0bb1f70cb9bcb4ae2bae5fdd5d0"
+        },
+        {
+          "request_index": 3,
+          "release_mono_ns": 93845896276396,
+          "seconds_after_prove_start": 2595.197865659,
+          "proofs": [
+            {
+              "proof_id": "reply-3",
+              "digest": "sha256:2c005efc5c190b93032d9fdf8f4c7c4f9a52c36d8b4bc0c858422954381c4b32",
+              "parts": 33,
+              "part_bytes": 61544130560
+            }
+          ],
+          "claimed_reply_le32_sha512": "0ee0350bf3e0f072bd38235039c34f0d1346b3c70f0c000ce00c1275f790fefb4d7a634b0baed3fe3b8df8696d3bafe037a02a6fd38ef79d37d6686076cb0ce3"
+        },
+        {
+          "request_index": 4,
+          "release_mono_ns": 93980774975542,
+          "seconds_after_prove_start": 2730.076564805,
+          "proofs": [
+            {
+              "proof_id": "reply-4",
+              "digest": "sha256:d477c9ce04abeebebc375e96f827964b6a20fdaaab2f5992c8c22704936ca41c",
+              "parts": 33,
+              "part_bytes": 60997416960
+            }
+          ],
+          "claimed_reply_le32_sha512": "158cb4f76b18f3340fc50c9b42b2f822a7d7debd1086752fd2676a732293896dae1af554a3a8fc2babeab5b384fcf9ad84da62d59840b40eae42b991dd4681a8"
+        }
+      ],
+      "co1_session_gpu_seconds_per_reply": 581.2787571614,
+      "co2_groups": [
+        {
+          "size": 1,
+          "first_ns": 93441138236647,
+          "time_ns": 93441138236647
+        },
+        {
+          "size": 1,
+          "first_ns": 93578038459680,
+          "time_ns": 93578038459680
+        },
+        {
+          "size": 1,
+          "first_ns": 93711687053537,
+          "time_ns": 93711687053537
+        },
+        {
+          "size": 1,
+          "first_ns": 93845896276396,
+          "time_ns": 93845896276396
+        },
+        {
+          "size": 1,
+          "first_ns": 93980774975542,
+          "time_ns": 93980774975542
+        }
+      ],
+      "co3_steady_gpu_seconds_per_reply": 544.62107564375,
+      "co3_steady_unavailable_reason": null,
+      "co9_gpu_seconds": 2730.076564805,
+      "co9_generation_gpu_seconds": 2048.5594546,
+      "co9_proving_gpu_seconds": 681.5171102049999,
+      "co9_total_gpu_seconds_per_reply": 546.0153129610001,
+      "co9_generation_gpu_seconds_per_reply": 409.71189092000003,
+      "co9_proving_gpu_seconds_per_reply": 136.30342204099998,
+      "generation_split_source": "generation_marks",
+      "generation_split_unavailable_reason": null,
+      "generation_split_phase_check": null,
+      "one_time_gpu_seconds": 176.317221002,
+      "one_time_unavailable_reason": null,
+      "one_time_5_percent_replies": 7,
+      "standalone_setup_call_seconds": 1.819601198,
+      "reused_setup": null,
+      "setup_record_digest": null,
+      "harness_commit": "f04710f0b37cca804bbc2f882a4e466da9f0ce42",
+      "harness_nonconforming": true,
+      "warnings": [
+        "conformance: PC-DRIVER: driver '620.70.10', the profile pins 'unpinned'",
+        "verify-trace reply-0: 69 relative open(s) unresolved",
+        "verify-trace reply-1: 69 relative open(s) unresolved",
+        "verify-trace reply-2: 69 relative open(s) unresolved",
+        "verify-trace reply-3: 69 relative open(s) unresolved",
+        "verify-trace reply-4: 69 relative open(s) unresolved"
+      ],
+      "prompt_set_digest": "sha256:616727b6a2e180a898e780d0220e922296d53b06286a92b4c84df67bb1db989f",
+      "fi1_matched_prefix_lengths": [
+        46,
+        11,
+        52,
+        33,
+        23
+      ]
+    },
+    {
+      "slot": 2,
+      "run_id": "2026-12-07-oboro-l1-l31-8b-p512-o512-prover-h200-hosted-1",
+      "run_json_sha256": "sha256:93876b0df9e0e42e19e15cd25139a5201b1119a3265b19b933546ea52adb1a6e",
+      "manifest_sha256": "sha256:3d681eae3e69cc0538fb584b6de6233f0213c2a18d4818c3a9e4b741471f553b",
+      "bound_gpus": 1,
+      "visible_gpus": 1,
+      "bound_gpu_indices": null,
+      "bound_gpu_index": 0,
+      "gpu_model": "NVIDIA H200",
+      "gpu_driver": "620.70.10",
+      "provider": "Vast.ai",
+      "prover_cpu_affinity": [
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62
+      ],
+      "verifier_cpu_affinity": [
+        63,
+        64,
+        65,
+        66,
+        67,
+        68,
+        69,
+        70
+      ],
+      "verifier_single_cpu_affinity": [
+        63
+      ],
+      "events": {
+        "setup.start": 57207900287037,
+        "setup.end": 57209619799006,
+        "commit.start": 57209645555774,
+        "commit.end": 57355082033086,
+        "prove.start": 57377909490811,
+        "prove.end": 60319540985904
+      },
+      "marks": [
+        {
+          "mono_ns": 57378042758788,
+          "name": "generation.start"
+        },
+        {
+          "mono_ns": 59409380203066,
+          "name": "generation.end"
+        }
+      ],
+      "releases": [
+        {
+          "request_index": 0,
+          "release_mono_ns": 59546546226005,
+          "seconds_after_prove_start": 2168.636735194,
+          "proofs": [
+            {
+              "proof_id": "reply-0",
+              "digest": "sha256:15f2afabf751a2194e4172226377572b77ec415c095bc5acbdc400d245e0735a",
+              "parts": 33,
+              "part_bytes": 60993679360
+            }
+          ],
+          "claimed_reply_le32_sha512": "cd4eb23923705189121dfc8aba1d1b2e9c5d23d798a06ff83a3152064b13ef025b20a3610cb9b8c018319f62edfd18274c482ae3da0507f47c5a4de53e19da65"
+        },
+        {
+          "request_index": 1,
+          "release_mono_ns": 59738887611506,
+          "seconds_after_prove_start": 2360.978120695,
+          "proofs": [
+            {
+              "proof_id": "reply-1",
+              "digest": "sha256:5604a9b4af0a622222a43f6186db664e435effda14abea87771e8b45f17ca4f9",
+              "parts": 33,
+              "part_bytes": 61373030400
+            }
+          ],
+          "claimed_reply_le32_sha512": "717d694b0aee492e373563db783b387190ba955dc9edb8979a3af4f5e42239f80220de933b6e497fc72ad83eb3448197d726c268ff10a35b20927b63a5919051"
+        },
+        {
+          "request_index": 2,
+          "release_mono_ns": 59934610361112,
+          "seconds_after_prove_start": 2556.700870301,
+          "proofs": [
+            {
+              "proof_id": "reply-2",
+              "digest": "sha256:dfe5352c76886ef5ec0f1178d2cc4f4d885e83e9bf61fbc2c8ecc0c196e16b39",
+              "parts": 33,
+              "part_bytes": 61087457280
+            }
+          ],
+          "claimed_reply_le32_sha512": "53e659d92625601e49631c79ffccbbe1477ebbb4551cf7c6d5b0bda4c795cdd366b53f4c16d811613ef825ceecf689d6b73e4e9bf9635851c7c15c80851e2e92"
+        },
+        {
+          "request_index": 3,
+          "release_mono_ns": 60128466779019,
+          "seconds_after_prove_start": 2750.557288208,
+          "proofs": [
+            {
+              "proof_id": "reply-3",
+              "digest": "sha256:4b28f36b73f55e2555ba5a7c9df97901d8b22c099978a87de6b38b14a8a90532",
+              "parts": 33,
+              "part_bytes": 61658675200
+            }
+          ],
+          "claimed_reply_le32_sha512": "212fceab8409e1158ef78bf8587b139f875e8895f9c82f3e6cce5d906ae6df33ceeeea196051cf6fdc97b362d7f9f3e3a345779ad983c46f2ccea61c92c142ae"
+        },
+        {
+          "request_index": 4,
+          "release_mono_ns": 60318541662850,
+          "seconds_after_prove_start": 2940.632172039,
+          "proofs": [
+            {
+              "proof_id": "reply-4",
+              "digest": "sha256:9fbc5710c2a22e5e0aa7110c5a16dbb20eb5facb3e541dea7ee1155b2759a284",
+              "parts": 33,
+              "part_bytes": 60945059840
+            }
+          ],
+          "claimed_reply_le32_sha512": "5a2a97b33c4b620b793f5912e55a5521baf90706df4a51c86e93b3c1d8c9bd923ae76ddd317c69b266c8b36f4eee840ae383780a7f02c9a51c5edd6a7d3d6ca6"
+        }
+      ],
+      "co1_session_gpu_seconds_per_reply": 621.7792214152,
+      "co2_groups": [
+        {
+          "size": 1,
+          "first_ns": 59546546226005,
+          "time_ns": 59546546226005
+        },
+        {
+          "size": 1,
+          "first_ns": 59738887611506,
+          "time_ns": 59738887611506
+        },
+        {
+          "size": 1,
+          "first_ns": 59934610361112,
+          "time_ns": 59934610361112
+        },
+        {
+          "size": 1,
+          "first_ns": 60128466779019,
+          "time_ns": 60128466779019
+        },
+        {
+          "size": 1,
+          "first_ns": 60318541662850,
+          "time_ns": 60318541662850
+        }
+      ],
+      "co3_steady_gpu_seconds_per_reply": 599.26634806685,
+      "co3_steady_unavailable_reason": null,
+      "co9_gpu_seconds": 2940.632172039,
+      "co9_generation_gpu_seconds": 2031.337444278,
+      "co9_proving_gpu_seconds": 909.2947277610001,
+      "co9_total_gpu_seconds_per_reply": 588.1264344078,
+      "co9_generation_gpu_seconds_per_reply": 406.2674888556,
+      "co9_proving_gpu_seconds_per_reply": 181.85894555220003,
+      "generation_split_source": "generation_marks",
+      "generation_split_unavailable_reason": null,
+      "generation_split_phase_check": null,
+      "one_time_gpu_seconds": 168.263935037,
+      "one_time_unavailable_reason": null,
+      "one_time_5_percent_replies": 6,
+      "standalone_setup_call_seconds": 1.719511969,
+      "reused_setup": null,
+      "setup_record_digest": null,
+      "harness_commit": "f04710f0b37cca804bbc2f882a4e466da9f0ce42",
+      "harness_nonconforming": true,
+      "warnings": [
+        "conformance: PC-DRIVER: driver '620.70.10', the profile pins 'unpinned'",
+        "verify-trace reply-0: 69 relative open(s) unresolved",
+        "verify-trace reply-1: 69 relative open(s) unresolved",
+        "verify-trace reply-2: 69 relative open(s) unresolved",
+        "verify-trace reply-3: 69 relative open(s) unresolved",
+        "verify-trace reply-4: 69 relative open(s) unresolved"
+      ],
+      "prompt_set_digest": "sha256:f80d188b60b9da8db1630b8db24c975b6ceaeac24b69ce3096ab3be81253fd27",
+      "fi1_matched_prefix_lengths": [
+        512,
+        31,
+        39,
+        512,
+        7
+      ]
+    },
+    {
+      "slot": 3,
+      "run_id": "2026-12-07-oboro-l1-l31-8b-p512-o512-prover-h200-hosted-1",
+      "run_json_sha256": "sha256:7f9b60a47edaf9ebffd29b29baee2f919bd88e6aac773401df5c697ea90a41d6",
+      "manifest_sha256": "sha256:f9f660115257f8d237270480f82829a9488dafcef97f9a71f68503462de3bdac",
+      "bound_gpus": 1,
+      "visible_gpus": 1,
+      "bound_gpu_indices": null,
+      "bound_gpu_index": 0,
+      "gpu_model": "NVIDIA H200",
+      "gpu_driver": "620.70.10",
+      "provider": "Vast.ai",
+      "prover_cpu_affinity": [
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62
+      ],
+      "verifier_cpu_affinity": [
+        63,
+        64,
+        65,
+        66,
+        67,
+        68,
+        69,
+        70
+      ],
+      "verifier_single_cpu_affinity": [
+        63
+      ],
+      "events": {
+        "setup.start": 57359502095278,
+        "setup.end": 57361121230533,
+        "commit.start": 57361149968045,
+        "commit.end": 57505942914901,
+        "prove.start": 57529946415698,
+        "prove.end": 60467338399659
+      },
+      "marks": [
+        {
+          "mono_ns": 57530079536385,
+          "name": "generation.start"
+        },
+        {
+          "mono_ns": 59577890431231,
+          "name": "generation.end"
+        }
+      ],
+      "releases": [
+        {
+          "request_index": 0,
+          "release_mono_ns": 59766568378863,
+          "seconds_after_prove_start": 2236.621963165,
+          "proofs": [
+            {
+              "proof_id": "reply-0",
+              "digest": "sha256:e8ed17914ffabb3679d51f35769261500b14d6e70f68c229d710cf24a6249ce1",
+              "parts": 33,
+              "part_bytes": 61125242880
+            }
+          ],
+          "claimed_reply_le32_sha512": "4afde370b84ed815231f1790243e3556aef3412a4b895763347e8e20099c1bf81247bd5dd4b9a6fc31626a2d5a3b39a9272c30807934cda29071403dff618568"
+        },
+        {
+          "request_index": 1,
+          "release_mono_ns": 59956696260982,
+          "seconds_after_prove_start": 2426.749845284,
+          "proofs": [
+            {
+              "proof_id": "reply-1",
+              "digest": "sha256:8a51b0bc3a8e51c38beef4b0399f874b0d8ee1fe12f7af35b8b810d7bece5c1b",
+              "parts": 33,
+              "part_bytes": 61519134720
+            }
+          ],
+          "claimed_reply_le32_sha512": "32f2dc344193ef5a85bc05690476de88d86936202b8e2897957fb1272d71667bd14bed5984835efeb829800ae81dd73c4a3597464e977aefc9252a3339fb5530"
+        },
+        {
+          "request_index": 2,
+          "release_mono_ns": 60148215740578,
+          "seconds_after_prove_start": 2618.26932488,
+          "proofs": [
+            {
+              "proof_id": "reply-2",
+              "digest": "sha256:2d5a10a09e91fdcac8ad527cd23f97e1056375ae5015a1417dc0822ca196ca8b",
+              "parts": 33,
+              "part_bytes": 61486274560
+            }
+          ],
+          "claimed_reply_le32_sha512": "b2a7fb44ed7d96e7e748ecc63f66e0e06cb9514865913492808e97f00334832aada92b44fa566896d573d1f236515467ae75c276320ca148595b34216dc2d4bd"
+        },
+        {
+          "request_index": 3,
+          "release_mono_ns": 60336162678595,
+          "seconds_after_prove_start": 2806.216262897,
+          "proofs": [
+            {
+              "proof_id": "reply-3",
+              "digest": "sha256:0aa0243aac997b04ea714c57a35fad8804aa4018c52b616227e24e3c769b190c",
+              "parts": 33,
+              "part_bytes": 61257891840
+            }
+          ],
+          "claimed_reply_le32_sha512": "b32c9f51458bb80e0f1eaae2e01256df3603843388ea95c6500884fc91c5853aa481f973f59e19a90c3f120024027d041113110a818862c64ff54d1d848114c4"
+        },
+        {
+          "request_index": 4,
+          "release_mono_ns": 60466333788954,
+          "seconds_after_prove_start": 2936.387373256,
+          "proofs": [
+            {
+              "proof_id": "reply-4",
+              "digest": "sha256:3203d1b08fdeff275a9d63a37649cf8f35038d0fb2889e5e057f8b25e7af4e8d",
+              "parts": 33,
+              "part_bytes": 61156474880
+            }
+          ],
+          "claimed_reply_le32_sha512": "066a287f0959624620894c3d1bfcf2e2cd181b73d8b5538ea5457a23b2e75f250a5e0397ca1f8d571a5787e5a5c9d09fd8c8bd0329ed21940b4f2a65a02cdece"
+        }
+      ],
+      "co1_session_gpu_seconds_per_reply": 621.0367641818,
+      "co2_groups": [
+        {
+          "size": 1,
+          "first_ns": 59766568378863,
+          "time_ns": 59766568378863
+        },
+        {
+          "size": 1,
+          "first_ns": 59956696260982,
+          "time_ns": 59956696260982
+        },
+        {
+          "size": 1,
+          "first_ns": 60148215740578,
+          "time_ns": 60148215740578
+        },
+        {
+          "size": 1,
+          "first_ns": 60336162678595,
+          "time_ns": 60336162678595
+        },
+        {
+          "size": 1,
+          "first_ns": 60466333788954,
+          "time_ns": 60466333788954
+        }
+      ],
+      "co3_steady_gpu_seconds_per_reply": null,
+      "co3_steady_unavailable_reason": "uneven groups",
+      "co9_gpu_seconds": 2936.387373256,
+      "co9_generation_gpu_seconds": 2047.810894846,
+      "co9_proving_gpu_seconds": 888.5764784099999,
+      "co9_total_gpu_seconds_per_reply": 587.2774746512,
+      "co9_generation_gpu_seconds_per_reply": 409.56217896920003,
+      "co9_proving_gpu_seconds_per_reply": 177.71529568199998,
+      "generation_split_source": "generation_marks",
+      "generation_split_unavailable_reason": null,
+      "generation_split_phase_check": null,
+      "one_time_gpu_seconds": 168.796447653,
+      "one_time_unavailable_reason": null,
+      "one_time_5_percent_replies": 6,
+      "standalone_setup_call_seconds": 1.619135255,
+      "reused_setup": null,
+      "setup_record_digest": null,
+      "harness_commit": "f04710f0b37cca804bbc2f882a4e466da9f0ce42",
+      "harness_nonconforming": true,
+      "warnings": [
+        "conformance: PC-DRIVER: driver '620.70.10', the profile pins 'unpinned'",
+        "verify-trace reply-0: 69 relative open(s) unresolved",
+        "verify-trace reply-1: 69 relative open(s) unresolved",
+        "verify-trace reply-2: 69 relative open(s) unresolved",
+        "verify-trace reply-3: 69 relative open(s) unresolved",
+        "verify-trace reply-4: 69 relative open(s) unresolved"
+      ],
+      "prompt_set_digest": "sha256:ed166a29ad1144eaa7d8ee6f6d0b930078267aa22def324a64c70a239ce27b80",
+      "fi1_matched_prefix_lengths": [
+        137,
+        47,
+        36,
+        26,
+        1
+      ]
+    }
+  ],
+  "serving_baseline": {
+    "source": "releases/v1.0/board.json",
+    "source_sha256": "sha256:eb3933fa850cd050f651a61835e54cee90d0f4fcb0d29524677559309f15240d",
+    "rung": "llama-3.1-8b",
+    "full_load_concurrency": 256,
+    "gpu_seconds_per_reply": 0.04311149049869792
+  },
+  "fi1": {
+    "reference_sha256": "sha256:44d3dc247e8de593a2cb12bd8118df58aa6f52fab2a43945066c8331b3cedcd4",
+    "matched_prefix_lengths": [
+      46,
+      11,
+      52,
+      33,
+      23,
+      512,
+      31,
+      39,
+      512,
+      7,
+      137,
+      47,
+      36,
+      26,
+      1
+    ],
+    "mean": 100.86666666666666,
+    "median": 36
+  },
+  "paired_fidelity": {
+    "alpha": 0.05,
+    "damaged_bar": {
+      "control": "q3_k_s",
+      "mean_prefix": 1.4
+    },
+    "above_bar": {
+      "a": "oboro",
+      "b": "q3_k_s",
+      "n": 15,
+      "p": 6.103515625e-05,
+      "method": "exact",
+      "seed": null
+    },
+    "below_bar": {
+      "a": "q3_k_s",
+      "b": "oboro",
+      "n": 15,
+      "p": 1.0,
+      "method": "exact",
+      "seed": null
+    },
+    "above_honest_controls": [
+      {
+        "a": "oboro",
+        "b": "reference-2",
+        "n": 15,
+        "p": 1.0,
+        "method": "exact",
+        "seed": null
+      },
+      {
+        "a": "oboro",
+        "b": "q8_0",
+        "n": 15,
+        "p": 0.5743408203125,
+        "method": "exact",
+        "seed": null
+      },
+      {
+        "a": "oboro",
+        "b": "q4_k_m",
+        "n": 15,
+        "p": 6.103515625e-05,
+        "method": "exact",
+        "seed": null
+      }
+    ]
+  },
+  "pooled_co9_gpu_seconds_per_reply": {
+    "total": {
+      "value": 573.80640734,
+      "low": 546.0153129610001,
+      "high": 588.1264344078,
+      "median": 587.2774746512,
+      "n": 3,
+      "serving_multiple": 13309.825308807878
+    },
+    "proving": {
+      "value": 165.29255442506667,
+      "low": 136.30342204099998,
+      "high": 181.85894555220003,
+      "median": 177.71529568199998,
+      "n": 3,
+      "serving_multiple": 3834.071903175302
+    },
+    "generation": {
+      "value": 408.51385291493335,
+      "low": 406.2674888556,
+      "high": 409.71189092000003,
+      "median": 409.56217896920003,
+      "n": 3,
+      "serving_multiple": 9475.753405632579
+    }
+  },
+  "published_v1_inputs_under_co9": [
+    {
+      "system": "sash",
+      "source_sessions": [
+        "2026-11-13-sash-l1-l31-8b-p512-o512-prover-h200-hosted-1",
+        "2026-11-16-sash-l1-l31-8b-p512-o512-prover-h200-hosted-1",
+        "2026-11-12-sash-l1-l31-8b-p512-o512-prover-h200-hosted-3"
+      ],
+      "total_gpu_seconds_per_reply": 2354.6400617772665,
+      "proving_gpu_seconds_per_reply": null,
+      "generation_gpu_seconds_per_reply": null,
+      "one_time_gpu_seconds": 1626.0666995753334
+    }
+  ],
+  "mean_one_time_gpu_seconds": 171.12586789733334,
+  "one_time_5_percent_replies": 6,
+  "reference_usd": {
+    "basis": "h200",
+    "date": "2026-11-08",
+    "usd_per_gpu_hour": 5.345,
+    "reference": "reference/v1.0.yaml",
+    "reference_digest": "sha256:5efc64f73f37097073813728a545d6037032e125586202b72bfa52acfe7949ee",
+    "total_per_reply": 0.8519431242311943,
+    "proving_per_reply": 0.24541352872277258,
+    "mean_one_time": 0.2540743788642352
+  }
+}
