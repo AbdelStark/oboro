@@ -58,6 +58,8 @@ fn nc12_bf16_rejects_products_swapped_across_lane_tiles() {
     assert!(check(0, 0xbf80).is_err());
 }
 
+#[path = "support/private_digit.rs"]
+mod private_digit;
 #[path = "support/private_token_q44.rs"]
 mod private_token_q44;
 #[path = "../../../tests/support/private_v2.rs"]

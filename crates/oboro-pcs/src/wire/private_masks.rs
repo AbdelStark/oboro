@@ -15,7 +15,11 @@ pub struct PrivateWitnessMaskReplayV2<'a, F> {
     following_sections: WireCursor<'a>,
 }
 
-impl<F: ExtensionField> PrivateWitnessMaskReplayV2<'_, F> {
+impl<'a, F: ExtensionField> PrivateWitnessMaskReplayV2<'a, F> {
+    pub(super) fn into_iop_parts(self) -> (Transcript512, WireCursor<'a>, WireCursor<'a>) {
+        (self.transcript, self.iop_tail, self.following_sections)
+    }
+
     /// Q49 lookup coefficients in protocol order (beta, alpha, gamma).
     pub fn lookup_challenges(&self) -> [F; 3] {
         self.lookup
