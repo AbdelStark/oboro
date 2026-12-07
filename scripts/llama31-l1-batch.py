@@ -11,6 +11,7 @@ import sys
 import time
 from contextlib import ExitStack
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 from llama31_l1_capture import SLOTS, STRIDE, VOCAB, Capture, check_feedback, winner
@@ -42,8 +43,8 @@ class BatchKV:
             p = start + t
             query, key = q[:, t], k[:, t]
             if p:
-                query = single_rotate(ops, query, rope[p])
-                key = single_rotate(ops, key, rope[p])
+                query = kv.rotate(ops, query, rope[p])
+                key = kv.rotate(ops, key, rope[p])
             self.keys[layer, :, :, p] = key
             self.values[layer, :, :, p] = v[:, t]
             self.keys_f64[layer, :, :, p] = ops.F64[key]
@@ -83,7 +84,7 @@ class BatchKV:
         return ctx.reshape(batch, positions, 4096)
 
 
-single_rotate = single.load_kv().rotate
+kv = single.load_kv()
 
 
 def block(model, ops, cache, start, tokens, captures):
@@ -140,7 +141,11 @@ def generate(args):
     import canonical as api
     import canonical_ops as ops
 
-    prompts = [json.loads(line) for line in args.prompts.read_bytes().splitlines()]
+    raw_prompts = args.prompts.read_bytes()
+    records_in = (
+        [raw_prompts] if args.single_request else raw_prompts.splitlines(keepends=True)
+    )
+    prompts = [json.loads(line) for line in records_in]
     if not 1 <= len(prompts) <= 5 or any(
         not isinstance(row, list)
         or len(row) != 512
@@ -161,17 +166,26 @@ def generate(args):
         single.HERE.parent
         / "crates/oboro/src/public_bf16_singleton/rope-positions-0-31.bin"
     )
-    model = api.Model(args.model, short, "canonical-bf16")
+    if rope[:8192] != short.read_bytes():
+        raise ValueError("short and full RoPE coefficient tables disagree")
+    model = api.Model(
+        args.model, short, "canonical-bf16", changed_k_control=args.changed_k_control
+    )
     prefix = model.forward(np.array(prompts)[:, :32], all_logits=True)
     model.rope = np.frombuffer(rope, dtype="<u2").reshape(1024, 128)
     cache = BatchKV(len(prompts))
     histories = [p.copy() for p in prompts]
     records = [[] for _ in prompts]
-    outputs = [args.output / f"{i:02}" for i in range(len(prompts))]
+    outputs = (
+        [args.output]
+        if args.single_request
+        else [args.output / f"{i:02}" for i in range(len(prompts))]
+    )
     with ExitStack() as stack:
         captures = []
         for out in outputs:
-            out.mkdir()
+            if out != args.output:
+                out.mkdir()
             capture = Capture(out / "captures.bf16le", single.STEPS)
             stack.callback(capture.stream.close)
             captures.append(capture)
@@ -205,6 +219,9 @@ def generate(args):
                 )
         for capture in captures:
             capture.finish()
+    if cache.length != [single.STEPS] * 32:
+        raise ArithmeticError("incomplete causal cache")
+    generated = time.monotonic() - stream_start
     for b, out in enumerate(outputs):
         reply = histories[b][512:]
         check_feedback(prompts[b], reply, [p["winner"] for p in records[b]])
@@ -215,7 +232,14 @@ def generate(args):
         single.write_json(
             out / "summary.json",
             {
+                "kind": "public_llama31_bf16_canonical_512_plus_512_numeric",
+                "prompt_json_sha256": hashlib.sha256(records_in[b]).hexdigest(),
                 "steps": single.STEPS,
+                "decisions": len(reply),
+                "empty_kv_start": True,
+                "stop_at_eos": False,
+                "full_prefix_independently_recomputed_logits_rows": len(prefix[b]),
+                "activation_grid_bytes": len(capture.grids),
                 "roles_per_step": len(SLOTS),
                 "capture_bytes": single.STEPS * STRIDE,
                 "prompt_le32_sha512": hashlib.sha512(
@@ -227,6 +251,19 @@ def generate(args):
                 "activation_grid_sha512": hashlib.sha512(capture.grids).hexdigest(),
                 "capture_sha512": capture.hash.hexdigest(),
                 "rope_sha512": single.ROPE_SHA512,
+                "final_kv_sha512": kv.kv_digest(
+                    SimpleNamespace(
+                        keys=cache.keys[:, b].swapaxes(1, 2),
+                        values=cache.values[:, b].swapaxes(1, 2),
+                    ),
+                    single.STEPS,
+                ),
+                "kv_payload_bytes": cache.keys[:, b].nbytes + cache.values[:, b].nbytes,
+                "setup_and_overlap_seconds": stream_start - started,
+                "prefill_through_first_decision_seconds": prefill,
+                "remaining_511_steps_seconds": generated - prefill,
+                "stream_seconds_including_capture_hash_and_write": generated,
+                "torch_peak_allocated_bytes": torch.cuda.max_memory_allocated(),
             },
         )
     single.write_json(
@@ -244,6 +281,16 @@ def generate(args):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument(
+        "--single-request",
+        action="store_true",
+        help="read one JSON prompt and write its evidence directly to the output",
+    )
+    p.add_argument(
+        "--changed-k-control",
+        action="store_true",
+        help="validate the pinned changed K checkpoint instead of the original",
+    )
     for key in ("model", "rope", "prompts", "output"):
         p.add_argument(key, type=Path)
     generate(p.parse_args())
