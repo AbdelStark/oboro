@@ -45,7 +45,8 @@ pub(super) fn batched_weights<F: ExtensionField>(
     Ok(weights)
 }
 
-pub(crate) fn row_equality<F: ExtensionField>(row_challenges: &[F]) -> Vec<F> {
+/// Equality basis in ascending Boolean row order. The first challenge is the low bit.
+pub fn row_equality<F: ExtensionField>(row_challenges: &[F]) -> Vec<F> {
     let mut eq = vec![F::ONE];
     for &r in row_challenges {
         let half = eq.len();

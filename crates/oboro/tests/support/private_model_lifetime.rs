@@ -11,7 +11,7 @@ use oboro::prover::{
 };
 use std::time::Instant;
 
-fn run<F: ExtensionField>(g: usize) {
+fn run<F: ExtensionField>(g: usize, sealed: bool) {
     let mut t = materials::<F>(g);
     for r in &mut t.base.witness[..g * T + g * F::DEGREE] {
         r[MASK..MASK + K].fill(M31::ZERO);
@@ -23,7 +23,7 @@ fn run<F: ExtensionField>(g: usize) {
     let sid = std::process::id();
     let path = |part: &str| {
         std::env::temp_dir().join(format!(
-            "oboro-matrix-lifetime-{sid}-{}-{g}-{part}",
+            "oboro-matrix-lifetime-{sid}-{}-{g}-{part}-{sealed}",
             F::DEGREE
         ))
     };
@@ -116,6 +116,86 @@ fn run<F: ExtensionField>(g: usize) {
     let original = build(0, root, [81; 64], false);
     let original_verifier = checked(&original, s).unwrap();
     let mut matrix = registration.bind(&original_verifier).unwrap();
+    if sealed {
+        let phase2 = oboro::pcs::wire::sections::Phase2Roots {
+            mu_stack_roots: vec![[32; 64]],
+            vocab_pushforward_roots: vec![[33; 64]],
+            ..Default::default()
+        };
+        let mut digits: Vec<Vec<i16>> = (0..g * T)
+            .map(|row| {
+                (0..K)
+                    .map(|k| ((97 * row + 51 * k + 127) % 512) as i16 - 256)
+                    .collect()
+            })
+            .collect();
+        digits[0][0] = -256;
+        digits[0][1] = 255;
+        let dot = |d: &[i16], w: &[i8]| {
+            d.iter()
+                .zip(w)
+                .map(|(&x, &v)| i64::from(x) * i64::from(v))
+                .sum::<i64>()
+        };
+        let values = (0..g * T)
+            .flat_map(|i| {
+                weights
+                    .iter()
+                    .flat_map(|r| r.chunks_exact(K))
+                    .map(move |w| (i, w))
+            })
+            .map(|(i, w)| dot(&digits[i], w))
+            .collect::<Vec<_>>();
+        assert!(values.iter().any(|&v| v > 0) && values.iter().any(|&v| v < 0));
+        let issue = |matrix: &mut oboro::prover::PrivateSingletonModelGeneration<F>,
+                     e,
+                     ds: &[Vec<i16>],
+                     ph: &_| {
+            let f = build(e, root, [81; 64], false);
+            let v = checked(&f, s).unwrap();
+            matrix
+                .verify_signed_projection(&v, &j, &f.lookup, ph, ds, wcap)
+                .map(|r| *r.artifact_sha512())
+        };
+        let progress = |p: &std::path::Path| {
+            FsWalEpochStore::open(p)
+                .unwrap()
+                .reservation_progress()
+                .unwrap()
+                .reserved()
+        };
+        for bad in [-257, 256] {
+            digits[0][0] = bad;
+            assert!(issue(&mut matrix, 0, &digits, &phase2).is_err());
+        }
+        digits[0][0] = -256;
+        assert!(issue(&mut matrix, 0, &digits, &Default::default()).is_err());
+        assert_eq!((progress(&model_path), progress(&token_path)), (0, 0));
+        let now = Instant::now();
+        let first = issue(&mut matrix, 0, &digits, &phase2).unwrap();
+        eprintln!(
+            "sealed_signed ext={} groups={g} rows={} dot_min={} dot_max={} issue_ms={:.3}",
+            F::DEGREE,
+            digits.len(),
+            values.iter().min().unwrap(),
+            values.iter().max().unwrap(),
+            now.elapsed().as_secs_f64() * 1000.
+        );
+        assert!(std::fs::read(&model_path)
+            .unwrap()
+            .windows(64)
+            .any(|p| p == first));
+        assert!(issue(&mut matrix, 0, &digits, &phase2).is_err());
+        assert_eq!((progress(&model_path), progress(&token_path)), (1, 1));
+        digits[0][1] = -255;
+        let second = issue(&mut matrix, 1, &digits, &phase2).unwrap();
+        assert_ne!(first, second);
+        assert_eq!((progress(&model_path), progress(&token_path)), (2, 2));
+        for p in [token_path, model_path] {
+            std::fs::remove_file(p).unwrap();
+        }
+        return;
+    }
     let mut attempt = |e: u64, registered: [u8; 64], tamper: bool, foreign: bool| {
         let preliminary = build(e, registered, [81; 64], foreign);
         let v = checked(&preliminary, s).unwrap();
@@ -209,6 +289,12 @@ fn run<F: ExtensionField>(g: usize) {
 }
 #[test]
 fn nc_original_matrix_generation_requires_its_root_and_one_epoch_across_fresh_witnesses() {
-    run::<Ext12M31>(2);
-    run::<Ext16M31>(4);
+    run::<Ext12M31>(2, false);
+    run::<Ext16M31>(4, false);
+}
+
+#[test]
+fn nc_sealed_signed_digit_projection_uses_original_matrix_and_rejects_reuse_or_illegal_digits() {
+    run::<Ext12M31>(2, true);
+    run::<Ext16M31>(4, true);
 }

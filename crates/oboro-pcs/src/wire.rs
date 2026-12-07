@@ -254,6 +254,25 @@ pub fn eval_packed_stele_u_psc(
     eval_stele_psc(packed, r_k, r_y, beta, 2)
 }
 
+/// Evaluate the occupied part of a registered singleton's packed Stele/PSC row.
+pub fn eval_private_singleton_stele_psc<F: ExtensionField>(
+    packed: &[F],
+    r_k: &[F],
+    r_y: F,
+    beta: F,
+    groups: usize,
+) -> Result<F, VerifyError> {
+    if !(1..=30).contains(&r_k.len())
+        || !matches!(groups, 2 | 4)
+        || packed.len() < 3 * r_k.len() + 2 + groups
+    {
+        return Err(VerifyError::MalformedPayload {
+            reason: "invalid packed private singleton Stele/PSC dimensions",
+        });
+    }
+    Ok(eval_stele_psc(packed, r_k, r_y, beta, groups))
+}
+
 fn eval_stele_psc<F: ExtensionField>(packed: &[F], r_k: &[F], r_y: F, beta: F, groups: usize) -> F {
     let m = r_k.len();
     let mut acc = F::ZERO;

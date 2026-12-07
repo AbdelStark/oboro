@@ -1,5 +1,9 @@
 //! One physical original matrix for the registered detached singleton only.
-use super::{invalid, PrivateTokenDrawJournal, PrivateTokenOpeningGeneration};
+mod issuer;
+use super::{
+    invalid, PrivateTokenAwaitingModelOpening, PrivateTokenDrawJournal,
+    PrivateTokenOpeningGeneration,
+};
 use crate::{
     epoch::MAX_EPOCHS, sample_leaf_salts, EpochStore, EpochStorePolicy, FsWalEpochStore,
     ProverError,
@@ -205,22 +209,9 @@ impl<F: ExtensionField> PrivateTokenOpeningGeneration<'_, '_, F> {
         stele_ood: &[F],
     ) -> Result<PrivateTokenFoldEndpointsV2<F>, ProverError> {
         let verifier = self.generation.verifier;
-        let (plan, root) = verifier.registered_matrix();
+        let (plan, _) = verifier.registered_matrix();
         let width = plan.coefficients.width();
-        if verifier
-            .authenticated_input()
-            .statement
-            .model_manifest_digest
-            != model.manifest
-        {
-            return Err(invalid(
-                "detached singleton original model manifest differs from bound registration",
-            ));
-        }
-        let model = &mut model.source;
-        if plan != model.plan
-            || root != model.root()
-            || digits.len() != verifier.digit_groups()
+        if digits.len() != verifier.digit_groups()
             || digits.iter().any(|d| d.len() != width)
             || stele_ood.len() != width
         {
@@ -229,47 +220,87 @@ impl<F: ExtensionField> PrivateTokenOpeningGeneration<'_, '_, F> {
             ));
         }
         let projection = self.generation.begin_projection(lookups, prefix)?;
-        let epoch = u32::try_from(verifier.authenticated_input().statement.e_epoch)
-            .map_err(|_| invalid("matrix epoch exceeds local lifetime"))?;
-        let lease = model
-            .store
-            .reserve_expected_epoch(&root, plan.epochs, epoch)?;
-        let mut mask = model.epochs[epoch as usize]
-            .take()
-            .ok_or_else(|| invalid("matrix epoch PSC already consumed"))?;
-        let mut row = Redacted::new(mask.ledger.consume_row_once(
-            mask.slot,
-            u64::from(epoch),
-            0,
-        )?);
-        mask.ledger.finalize_epoch()?;
-        let y = projection.psc_y();
-        for v in row.expose_secret_mut() {
-            *v *= y;
-        }
+        let epoch = model.reserve(verifier)?;
         let eq = projection.matrix_row_weights();
-        for (&weight, source) in eq.iter().zip(model.data.expose_secret()) {
+        let data = model.source.projected_data(&eq);
+        let row = mask_projection(
+            data.expose_secret(),
+            epoch.mask.expose_secret(),
+            projection.psc_y(),
+        );
+        let mut rows = Redacted::new(Vec::with_capacity(digits.len() + 2));
+        rows.expose_secret_mut().extend_from_slice(digits);
+        rows.expose_secret_mut().push(row);
+        rows.expose_secret_mut().push(stele_ood.to_vec());
+        let selected =
+            self.select_projected(journal, lookups, prefix, rows.expose_secret(), projection)?;
+        model.finish(verifier, selected, epoch.lease)
+    }
+}
+
+struct ReservedEpoch<F: ExtensionField> {
+    lease: crate::EpochLease,
+    mask: Redacted<Vec<F>>,
+}
+fn mask_projection<F: ExtensionField>(data: &[F], mask: &[F], y: F) -> Vec<F> {
+    debug_assert_eq!(data.len(), mask.len());
+    data.iter().zip(mask).map(|(&x, &p)| x + y * p).collect()
+}
+impl<F: ExtensionField> PrivateSingletonModelRegistration<F> {
+    fn projected_data(&self, eq: &[F]) -> Redacted<Vec<F>> {
+        let mut row = Redacted::new(vec![F::ZERO; self.plan.coefficients.width()]);
+        for (&weight, source) in eq.iter().zip(self.data.expose_secret()) {
             for (v, &x) in row.expose_secret_mut().iter_mut().zip(source) {
                 *v += weight.scale_m31(x);
             }
         }
-        let mut rows = Redacted::new(Vec::with_capacity(digits.len() + 2));
-        rows.expose_secret_mut().extend_from_slice(digits);
-        rows.expose_secret_mut()
-            .push(std::mem::take(row.expose_secret_mut()));
-        rows.expose_secret_mut().push(stele_ood.to_vec());
-        let selected =
-            self.select_projected(journal, lookups, prefix, rows.expose_secret(), projection)?;
+        row
+    }
+}
+impl<F: ExtensionField> PrivateSingletonModelGeneration<F> {
+    fn reserve(
+        &mut self,
+        v: &oboro_pcs::wire::PrivateTokenFoldVerifierV2<'_>,
+    ) -> Result<ReservedEpoch<F>, ProverError> {
+        let (plan, root) = v.registered_matrix();
+        if v.authenticated_input().statement.model_manifest_digest != self.manifest
+            || plan != self.source.plan
+            || root != self.source.root()
+        {
+            return Err(invalid("original model manifest, physical assignment or root differs from bound registration"));
+        }
+        let epoch = u32::try_from(v.authenticated_input().statement.e_epoch)
+            .map_err(|_| invalid("matrix epoch exceeds local lifetime"))?;
+        let lease = self
+            .source
+            .store
+            .reserve_expected_epoch(&root, plan.epochs, epoch)?;
+        let mut mask = self.source.epochs[epoch as usize]
+            .take()
+            .ok_or_else(|| invalid("matrix epoch PSC already consumed"))?;
+        let row = Redacted::new(
+            mask.ledger
+                .consume_row_once(mask.slot, u64::from(epoch), 0)?,
+        );
+        mask.ledger.finalize_epoch()?;
+        Ok(ReservedEpoch { lease, mask: row })
+    }
+    fn finish(
+        &mut self,
+        verifier: &oboro_pcs::wire::PrivateTokenFoldVerifierV2<'_>,
+        selected: PrivateTokenAwaitingModelOpening<'_, '_, F>,
+        lease: crate::EpochLease,
+    ) -> Result<PrivateTokenFoldEndpointsV2<F>, ProverError> {
         let geom = verifier.model_geometry();
         let q = selected.receipt().raw_draws();
-        let opened = Redacted::new(model.original.open_q44(geom.cap_depth, q)?);
+        let opened = Redacted::new(self.source.original.open_q44(geom.cap_depth, q)?);
         let bytes = Redacted::new(opened.expose_secret().encode_segment(
             geom,
             q,
             verifier.limits(),
         )?);
         let checked = selected.verify(bytes.expose_secret())?;
-        model
+        self.source
             .store
             .commit_epoch_consumed(&lease, checked.artifact_sha512())?;
         Ok(checked)
