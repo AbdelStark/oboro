@@ -265,3 +265,31 @@ void oboro_gemm_sm90(const uint8_t* lanes, const int8_t* weights, int32_t* out,
         if (row < rows && col < width) out[size_t{col} * rows + row] = accum[index];
     }
 }
+
+// Signed digit diagonals from one weight plane's raw byte products out[lanes][rows].
+// The last lane carries ones, so it holds each row's weight sum. Lane l < lanes - 1
+// carried digit + 128, and its exact signed product joins cell
+// base[l] + row * pitch[l] + d. Lanes of one plane meet distinct cells.
+extern "C" __global__ __launch_bounds__(256)
+void oboro_diagonal_add_sm90(const int32_t* raw, const uint64_t* base, const uint64_t* pitch,
+                             int64_t* cells, uint32_t rows, uint32_t lanes, uint32_t d) {
+    const uint64_t count = uint64_t{lanes - 1} * rows;
+    const int32_t* ones = raw + uint64_t{lanes - 1} * rows;
+    for (uint64_t i = blockIdx.x * uint64_t{blockDim.x} + threadIdx.x; i < count;
+         i += uint64_t{gridDim.x} * blockDim.x) {
+        const uint32_t lane = (uint32_t)(i / rows), row = (uint32_t)(i % rows);
+        cells[base[lane] + uint64_t{row} * pitch[lane] + d] +=
+            int64_t{raw[i]} - 128 * int64_t{ones[row]};
+    }
+}
+
+// Narrow every diagonal to i32. out[count] counts the cells outside i32.
+extern "C" __global__ __launch_bounds__(256)
+void oboro_diagonal_narrow_sm90(const int64_t* cells, int32_t* out, uint64_t count) {
+    for (uint64_t i = blockIdx.x * uint64_t{blockDim.x} + threadIdx.x; i < count;
+         i += uint64_t{gridDim.x} * blockDim.x) {
+        const int64_t v = cells[i];
+        if (v < INT32_MIN || v > INT32_MAX) atomicAdd(reinterpret_cast<unsigned*>(out + count), 1u);
+        out[i] = (int32_t)v;
+    }
+}

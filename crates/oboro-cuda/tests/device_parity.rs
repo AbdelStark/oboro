@@ -95,6 +95,67 @@ fn check_gemm(backend: &impl GpuKernelBackend, rows: usize, width: usize, k: usi
     assert!(backend.int8_gemm(&w, &lanes, 0).is_err());
 }
 
+// Device digit diagonals equal the CPU reference composition of per-plane GEMMs.
+#[cfg(feature = "cuda")]
+fn check_diagonals(gpu: &oboro_cuda::CudaKernelBackend) {
+    for (rows, k, planes, digits) in [
+        (1usize, 16, 1, vec![1]),
+        (63, 48, 6, vec![3, 1, 5]),
+        (65, 4096, 8, vec![2, 2, 4, 1, 3]),
+        (200, 32, 5, vec![5; 40]),
+    ] {
+        let plane = rows.next_power_of_two() * k;
+        let w: Vec<i8> = (0..(planes - 1) * plane + rows * k)
+            .map(|i| (i.wrapping_mul(2_654_435_761) >> 7) as u8 as i8)
+            .collect();
+        let width: usize = digits.iter().sum::<usize>() + 1;
+        let mut lanes: Vec<u8> = (0..width * k)
+            .map(|i| (i.wrapping_mul(40_503) >> 3) as u8)
+            .collect();
+        lanes[(width - 1) * k..].fill(1);
+        let cpu = CpuReferenceGpuBackend
+            .int8_diagonals(&w, plane, planes, rows, &lanes, k, &digits)
+            .unwrap();
+        let device = gpu
+            .int8_diagonals(&w, plane, planes, rows, &lanes, k, &digits)
+            .unwrap();
+        assert_eq!(device, cpu, "rows {rows} k {k} planes {planes}");
+    }
+    check_diagonal_bounds(gpu);
+}
+
+// Three products of -128 * 127 * K meet one cell and leave i32; two do not.
+fn check_diagonal_bounds(backend: &dyn GpuKernelBackend) {
+    let k = 65_792;
+    let w = vec![i8::MIN; 3 * k];
+    let lanes = [vec![255u8; 3 * k], vec![1; k]].concat();
+    assert!(backend
+        .int8_diagonals(&w, k, 3, 1, &lanes, k, &[3])
+        .is_err());
+    let one = -128 * 127 * k as i32;
+    assert_eq!(
+        backend
+            .int8_diagonals(&w[k..], k, 2, 1, &lanes[k..], k, &[2])
+            .unwrap(),
+        [one, 2 * one, one]
+    );
+    // Inconsistent planes, lanes or digit counts are refused.
+    assert!(backend
+        .int8_diagonals(&w, k, 3, 1, &lanes, k, &[2])
+        .is_err());
+    assert!(backend
+        .int8_diagonals(&w[1..], k, 3, 1, &lanes, k, &[3])
+        .is_err());
+    assert!(backend
+        .int8_diagonals(&w, k, 3, 1, &lanes, k, &[3, 0])
+        .is_err());
+}
+
+#[test]
+fn cpu_diagonals_refuse_overflow_and_inconsistent_digits() {
+    check_diagonal_bounds(&CpuReferenceGpuBackend);
+}
+
 fn check_gemm_cap(backend: &impl GpuKernelBackend) {
     // Both rows attain an extreme of the signed accumulator at the largest K.
     let k = MAX_SAFE_INT32_K;
@@ -241,6 +302,7 @@ fn h200_kernel_parity() {
 #[cfg(feature = "cuda")]
 fn check_hopper_kernels(gpu: &oboro_cuda::CudaKernelBackend) {
     assert_eq!(gpu.sm(), 90);
+    check_diagonals(gpu);
     for (rows, cols) in [
         (0, 2),
         (1, 1),

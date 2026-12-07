@@ -130,6 +130,94 @@ impl CudaDevice {
         }
     }
 
+    /// Signed digit diagonals of `planes` weight digit planes against byte lanes.
+    /// Plane `d` holds `rows` rows starting `d * plane_rows` rows into `weights`.
+    /// Position `p` owns `digits[p]` consecutive lanes, each carrying digit + 128;
+    /// one final lane of ones follows them all. The result concatenates, for each
+    /// position, `[rows][planes + digits[p] - 1]` exact sums: lane `j` of plane `d`
+    /// lands on diagonal `d + j`. Fails if any sum leaves `i32`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn diagonals(
+        &self,
+        lanes: &[u8],
+        weights: &[i8],
+        k: usize,
+        stride: usize,
+        rows: usize,
+        plane_rows: usize,
+        planes: usize,
+        digits: &[usize],
+    ) -> Result<Vec<i32>, DeviceError> {
+        let plane = rows.checked_mul(stride).ok_or(DeviceError::Shape)?;
+        let (_, width) = gemm_shape(lanes.len(), plane, k, stride)?;
+        let spacing = plane_rows.checked_mul(stride).ok_or(DeviceError::Shape)?;
+        if !(1..=255).contains(&planes)
+            || rows == 0
+            || !plane_rows.is_power_of_two()
+            || plane_rows < rows
+            || (planes - 1)
+                .checked_mul(spacing)
+                .and_then(|n| n.checked_add(plane))
+                != Some(weights.len())
+            || digits.contains(&0)
+            || digits.iter().sum::<usize>() + 1 != width
+        {
+            return Err(DeviceError::Shape);
+        }
+        // Lane j of position p meets cell offset + row * pitch + d + j. With
+        // j < pitch, the lanes of one plane meet distinct cells.
+        let mut table = Vec::new();
+        table
+            .try_reserve_exact(2 * (width - 1))
+            .map_err(|_| DeviceError::Allocation)?;
+        let mut cells = 0usize;
+        for &g in digits {
+            for j in 0..g {
+                table.push((cells + j) as u64);
+            }
+            cells = (planes + g - 1)
+                .checked_mul(rows)
+                .and_then(|n| n.checked_add(cells))
+                .ok_or(DeviceError::Shape)?;
+        }
+        for &g in digits {
+            table.extend(std::iter::repeat((planes + g - 1) as u64).take(g));
+        }
+        let raw = width.checked_mul(rows).ok_or(DeviceError::Shape)?;
+        let work = raw
+            .checked_mul(4)
+            .map(|n| n.next_multiple_of(8))
+            .and_then(|n| cells.checked_mul(8).and_then(|c| c.checked_add(n)))
+            .ok_or(DeviceError::Shape)?;
+        check_bytes(
+            [lanes.len(), weights.len(), cells + 1, table.len(), work],
+            [1, 1, 4, 8, 1],
+            self.arena.cap_bytes(),
+        )?;
+        let mut output = Vec::new();
+        output
+            .try_reserve_exact(cells + 1)
+            .map_err(|_| DeviceError::Allocation)?;
+        output.resize(cells + 1, 0);
+        #[cfg(oboro_hopper_image)]
+        {
+            let packed =
+                stride as u64 | (planes as u64) << 32 | u64::from(plane_rows.ilog2()) << 40;
+            let shape = [k as u32, rows as u32, width as u32];
+            self.driver
+                .diagonals(lanes, weights, &table, &mut output, shape, packed, work)?;
+            if output.pop() != Some(0) {
+                return Err(DeviceError::AccumulatorOverflow);
+            }
+            Ok(output)
+        }
+        #[cfg(not(oboro_hopper_image))]
+        {
+            let _ = (table, work, output);
+            Err(DeviceError::Unavailable)
+        }
+    }
+
     /// Exact `i32` products of every signed weight row with every unsigned byte
     /// lane, as `[lane][row]`. Rows of both operands are `stride` bytes apart and
     /// only their first `k` bytes are read.
@@ -254,7 +342,11 @@ fn canonical(words: &[u32]) -> Result<(), DeviceError> {
     Ok(())
 }
 
-fn check_bytes(counts: [usize; 3], widths: [u64; 3], limit: u64) -> Result<(), DeviceError> {
+fn check_bytes<const N: usize>(
+    counts: [usize; N],
+    widths: [u64; N],
+    limit: u64,
+) -> Result<(), DeviceError> {
     let total = counts
         .into_iter()
         .zip(widths)

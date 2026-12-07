@@ -105,29 +105,22 @@ fn check_chunks(
     let chunk_rows = (chunk_bytes / (padded_k + size_of::<i32>() * width)).clamp(1, rows);
     for first in (0..rows).step_by(chunk_rows) {
         let count = chunk_rows.min(rows - first);
-        for d in 0..dw {
-            // The registered plane of one weight digit already holds K-contiguous rows.
-            let start = d * plane + first * padded_k;
-            let weights = &packed[start..start + count * padded_k];
-            let raw = backend.int8_gemm(weights, &lanes, padded_k)?;
-            if raw.len() != count * width {
-                return Err("incorrect joint byte-product extent".into());
-            }
-            // Each lane carried digit + 128. The last lane, of ones, gives each row's weight sum.
-            let (raw, ones) = raw.split_at((width - 1) * count);
-            let mut lanes = raw.chunks_exact(count);
-            for (diagonals, grid) in result.iter_mut().zip(&grids) {
-                let pitch = dw + grid.len() - 1;
-                for (j, lane) in lanes.by_ref().take(grid.len()).enumerate() {
-                    // The pair of weight digit d and input digit j lies on diagonal d + j.
-                    let cells = diagonals[first * pitch + d + j..].iter_mut().step_by(pitch);
-                    for ((cell, &sum), &one) in cells.zip(lane).zip(ones) {
-                        *cell = cell
-                            .checked_add(sum - 128 * one)
-                            .ok_or("joint diagonal exceeds its accumulator")?;
-                    }
-                }
-            }
+        // Plane d of the registered digits holds K-contiguous rows at d * plane.
+        let start = first * padded_k;
+        let weights = &packed[start..(dw - 1) * plane + start + count * padded_k];
+        let digits: Vec<_> = grids.iter().map(|g| g.len()).collect();
+        let sums = backend.int8_diagonals(weights, plane, dw, count, &lanes, padded_k, &digits)?;
+        let mut sums = sums.as_slice();
+        for (diagonals, grid) in result.iter_mut().zip(&grids) {
+            let pitch = dw + grid.len() - 1;
+            let (chunk, rest) = sums
+                .split_at_checked(count * pitch)
+                .ok_or("incorrect joint diagonal extent")?;
+            diagonals[first * pitch..][..count * pitch].copy_from_slice(chunk);
+            sums = rest;
+        }
+        if !sums.is_empty() {
+            return Err("incorrect joint diagonal extent".into());
         }
     }
     Ok(result)

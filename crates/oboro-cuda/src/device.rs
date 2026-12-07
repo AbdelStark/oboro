@@ -158,6 +158,27 @@ impl GpuKernelBackend for CudaKernelBackend {
         )
     }
 
+    fn int8_diagonals(
+        &self,
+        weights: &[i8],
+        plane: usize,
+        planes: usize,
+        rows: usize,
+        lanes: &[u8],
+        k: usize,
+        digits: &[usize],
+    ) -> Result<Vec<i32>, CudaError> {
+        // The fused kernel reads whole 16-byte pieces of rows a power of two apart.
+        if k == 0 || k % 16 != 0 || plane % k != 0 || !(plane / k).is_power_of_two() {
+            return Err(CudaError::InvalidKernelShape {
+                reason: "device digit planes need 16-byte rows a power of two apart",
+            });
+        }
+        self.device
+            .diagonals(lanes, weights, k, k, rows, plane / k, planes, digits)
+            .map_err(device_error)
+    }
+
     fn int8_gemm(&self, weights: &[i8], lanes: &[u8], k: usize) -> Result<Vec<i32>, CudaError> {
         gemm_shape(weights.len(), lanes.len(), k)?;
         if k % 16 == 0 {

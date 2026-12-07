@@ -70,6 +70,7 @@ enum Kernel {
     SourceLeaves = 5,
     SourceColumns = 6,
     Gemm = 7,
+    Diagonals = 8,
 }
 
 struct Session {
@@ -190,6 +191,30 @@ impl Driver {
         stride: u64,
     ) -> Result<(), DeviceError> {
         self.run(lanes, weights, out, (Kernel::Gemm, shape, stride), |_| true)
+    }
+
+    /// Lanes and digit planes in, diagonal cells and a trailing overflow count
+    /// out. `table` holds every lane's first cell, then every lane's pitch.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn diagonals(
+        &self,
+        lanes: &[u8],
+        weights: &[i8],
+        table: &[u64],
+        out: &mut [i32],
+        shape: [u32; 3],
+        packed: u64,
+        work_bytes: usize,
+    ) -> Result<(), DeviceError> {
+        self.run_with(
+            lanes,
+            weights,
+            out,
+            (Kernel::Diagonals, shape, packed),
+            |_| true,
+            table,
+            work_bytes,
+        )
     }
 
     pub(super) fn dot(&self, a: &[u32], b: &[u32]) -> Result<u32, DeviceError> {

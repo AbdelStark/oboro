@@ -93,7 +93,7 @@ The check regenerates each recorded request in one process and compares its capt
 
 ## Compare issuer builds on one full reply
 
-`scripts/h200/issuer_full_reply.sh` issues every tile of one recorded reply with the hosted lane layout for each `NAME=SOURCE=RUSTFLAGS` build given. It then runs a second pass, which verifies every saved opening before reusing it. For each pass it prints wall time and summed phase times, and it prints each build's claims digest. Successor salts are fresh, so opening bytes differ between runs but claims must not. On one H100 with 16 CPUs, the faster row fold and level encoder with an x86-64-v3 build cut issuance from 102.3 s to 91.3 s, with identical claims. [Measurement](../../docs/measurements/llama31-8b-h100-full-reply-issuance-ab.json)
+`scripts/h200/issuer_full_reply.sh` issues every tile of one recorded reply with the hosted lane layout for each `NAME=SOURCE=RUSTFLAGS` build given. It then runs a second pass, which verifies every saved opening before reusing it. For each pass it prints wall time and summed phase times, and it prints each build's claims digest. Successor salts are fresh, so opening bytes differ between runs but claims must not. On one H100 with 16 CPUs, the faster row fold and level encoder with an x86-64-v3 build cut issuance from 102.3 s to 91.3 s. Accumulating digit diagonals on the device then brought it to 83.3 s. The claims were identical in every build. [Measurement](../../docs/measurements/llama31-8b-h100-full-reply-issuance-ab.json)
 
 ## Reduce the completed hosted sessions
 

@@ -1,5 +1,7 @@
 //! Strict resource report for every named entrypoint in the Hopper image.
-const ENTRIES: [&str; 12] = [
+const ENTRIES: [&str; 14] = [
+    "oboro_diagonal_add_sm90",
+    "oboro_diagonal_narrow_sm90",
     "oboro_dot_m31_sm90",
     "oboro_gemm_sm90",
     "oboro_gemv_sm90",
