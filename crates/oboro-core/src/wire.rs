@@ -34,12 +34,14 @@ pub use checked_output::CheckedOutputRule;
 pub use io_binding::{IoCommitmentMode, PublicIoContext};
 pub use statement::{
     bucket_padded_t_act, IoBindingMode, IoCommitmentV1, IoDescriptors, MoeSubMode,
-    PrivateRequestIo, PublicRequestIo, PublicStatement, PZK_PAD_WORD,
+    PrivateInferenceInputV2, PrivateRequestIo, PrivateTokenSourceV2, PublicRequestIo,
+    PublicStatement, PZK_PAD_WORD,
 };
 
 pub const OBRO_MAGIC: [u8; 4] = *b"OBRO";
 pub const OBRM_MAGIC: [u8; 4] = *b"OBRM";
 pub const PROTOCOL_VERSION_V1: u8 = 0x01;
+pub const PROTOCOL_VERSION_V2: u8 = 0x02;
 pub const WIRE_HEADER_LEN: usize = 16;
 
 /// Strictly separated arithmetic and field security profiles (`AGENTS.md` Invariant 1).
@@ -636,7 +638,24 @@ impl ObroHeader {
         require_zk_tv0: bool,
         limits: &WireLimits,
     ) -> Result<(Self, &'a [u8]), WireError> {
-        let (hdr, rest) = decode_raw(buf, OBRO_MAGIC, limits.max_obp_bytes)?;
+        Self::decode_version(buf, require_zk_tv0, limits, PROTOCOL_VERSION_V1)
+    }
+
+    /// Strict header and transport checks for the V2 private inference prefix.
+    pub fn decode_private_v2_prefix<'a>(
+        buf: &'a [u8],
+        limits: &WireLimits,
+    ) -> Result<(Self, &'a [u8]), WireError> {
+        Self::decode_version(buf, true, limits, PROTOCOL_VERSION_V2)
+    }
+
+    fn decode_version<'a>(
+        buf: &'a [u8],
+        require_zk_tv0: bool,
+        limits: &WireLimits,
+        version: u8,
+    ) -> Result<(Self, &'a [u8]), WireError> {
+        let (hdr, rest) = decode_raw(buf, OBRO_MAGIC, version, limits.max_obp_bytes)?;
         if require_zk_tv0 && !hdr.flags.contains(RegimeFlags::ZK_TV0) {
             return Err(WireError::MissingMandatoryZkTv0Flag);
         }
@@ -682,7 +701,7 @@ impl ObrmHeader {
         buf: &'a [u8],
         limits: &WireLimits,
     ) -> Result<(Self, &'a [u8]), WireError> {
-        let (hdr, rest) = decode_raw(buf, OBRM_MAGIC, limits.max_obm_bytes)?;
+        let (hdr, rest) = decode_raw(buf, OBRM_MAGIC, PROTOCOL_VERSION_V1, limits.max_obm_bytes)?;
         Ok((
             Self {
                 version: hdr.version,
@@ -698,6 +717,7 @@ impl ObrmHeader {
 fn decode_raw(
     buf: &[u8],
     expected_magic: [u8; 4],
+    expected_version: u8,
     max_bytes: usize,
 ) -> Result<(ObroHeader, &[u8]), WireError> {
     if buf.len() < WIRE_HEADER_LEN {
@@ -718,7 +738,7 @@ fn decode_raw(
         });
     }
     let version = buf[4];
-    if version != PROTOCOL_VERSION_V1 {
+    if version != expected_version {
         return Err(WireError::UnsupportedVersion { version });
     }
     let profile =

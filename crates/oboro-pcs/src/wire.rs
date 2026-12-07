@@ -7,9 +7,11 @@ pub use anchor::{ProofStatement, PublicMatrixAnchor};
 pub mod openings;
 mod reference_manifest;
 pub use openings::Q44DeduplicatedProof;
+mod private_v2;
 pub mod proof;
 pub use manifest::{ObmCertificate, ObmDecodeMode};
 pub use oboro_core::wire::PublicStatement;
+pub use private_v2::{begin_private_inference_v2, bind_private_inference_prefix_v2};
 pub use proof::ObpProof;
 pub mod sections;
 

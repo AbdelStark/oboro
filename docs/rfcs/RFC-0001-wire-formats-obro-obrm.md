@@ -134,7 +134,7 @@ Normative section-envelope rules:
 
 #### Client-authenticated private IO in proof version 2
 
-For confidential inference, proof version `0x02` extends the private descriptor. The V1 reader accepts exactly 68 bytes per request in this part of Section 0. A V1 escrow receipt establishes which flat token stream the escrow holder can open. It carries no authenticated inference token source. V2 decoding and confidential inference are pending implementation.
+For confidential inference, proof version `0x02` extends the private descriptor. The V1 reader accepts exactly 68 bytes per request in this part of Section 0. A V1 escrow receipt establishes which flat token stream the escrow holder can open. It carries no authenticated inference token source. The V2 prefix reader matches the received Section 0 bytes to the canonical encoding of independently authorized inputs. It returns the transcript and a cursor at Section 1. Confidential inference still requires the private relation and authenticated openings.
 
 For V2 private IO (`io_mode = 0x02`), Section 0 carries exactly `B` descriptors in request order. Each occupies 132 bytes.
 

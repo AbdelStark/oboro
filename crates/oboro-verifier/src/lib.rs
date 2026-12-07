@@ -40,6 +40,8 @@
 
 #![forbid(unsafe_code)]
 
+pub use oboro_pcs::wire::bind_private_inference_prefix_v2;
+
 mod timings;
 use timings::CompletedPhase;
 pub use timings::{measure_public_fixture_verification, PublicFixtureTimings};

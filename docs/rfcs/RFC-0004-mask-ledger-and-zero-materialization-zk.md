@@ -287,7 +287,7 @@ The V2 profile derives public `t_new`, `t_ctx`, `t_chk`, circuit dimensions, fie
 
 #### Confidential admission
 
-The current confidential prover and verifier return `OBR-VRFY-013`. Admitting V2 requires an implemented inference relation, authenticated token-source PCS openings and a reviewed hiding argument for all visible openings. The recursive PCS must establish the aggregate Policy 3 error bound `ε_PCS <= 2^-360`. The round ledger must charge the added token and equality checks and establish the admitted profile's `2^-128` post-quantum soundness bound. [Recursive PCS (#12)](https://github.com/AbdelStark/oboro/issues/12) · [Round accounting (#11)](https://github.com/AbdelStark/oboro/issues/11)
+The issuer initializes the V2 private prefix with `begin_private_inference_v2`. The verifier initializes replay with `bind_private_inference_prefix_v2`, which binds the ordered roots and external rules and checks the public byte budgets. The current confidential prover and verifier return `OBR-VRFY-013`. Admitting V2 requires an implemented inference relation, authenticated token-source PCS openings and a reviewed hiding argument for all visible openings. The recursive PCS must establish the aggregate Policy 3 error bound `ε_PCS <= 2^-360`. The round ledger must charge the added token and equality checks and establish the admitted profile's `2^-128` post-quantum soundness bound. [Recursive PCS (#12)](https://github.com/AbdelStark/oboro/issues/12) · [Round accounting (#11)](https://github.com/AbdelStark/oboro/issues/11)
 
 ## Alternatives Considered
 

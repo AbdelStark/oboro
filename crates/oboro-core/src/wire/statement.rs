@@ -4,7 +4,9 @@ use super::{ArithmeticProfile, ObroHeader, RegimeFlags, WireCursor, WireError, W
 use crate::WORLD_B_MAX_TOTAL_NUMERATOR;
 
 mod escrow;
+mod private_v2;
 pub use escrow::{bucket_padded_t_act, IoCommitmentV1, PZK_PAD_WORD};
+pub use private_v2::{PrivateInferenceInputV2, PrivateTokenSourceV2};
 
 pub(super) const MAX_TOKENS: u32 = 1 << 20;
 const FIXED_BODY_BYTES: usize = 2 * 32 + 8 + 2 + 3 * 4 + 8 + 7 * 64 + 2;
@@ -164,6 +166,15 @@ impl PublicStatement {
                 version: header.version,
             });
         }
+        self.validate_dimensions(batch, header, limits)
+    }
+
+    fn validate_dimensions(
+        &self,
+        batch: usize,
+        header: &ObroHeader,
+        limits: &WireLimits,
+    ) -> Result<(), WireError> {
         let max_batch = usize::from(limits.max_batch_size.min(64));
         if batch == 0 || batch > max_batch {
             return Err(invalid("batch size outside configured range"));
@@ -291,27 +302,7 @@ impl PublicStatement {
         }
         check_size(size, limits)?;
         let mut out = Vec::with_capacity(size as usize);
-        out.extend_from_slice(&self.session_id);
-        out.extend_from_slice(&self.trie_edge_id);
-        out.extend_from_slice(&self.e_epoch.to_le_bytes());
-        out.extend_from_slice(&(batch as u16).to_le_bytes());
-        out.extend_from_slice(&self.t_new.to_le_bytes());
-        out.extend_from_slice(&self.t_ctx.to_le_bytes());
-        out.extend_from_slice(&self.t_chk.to_le_bytes());
-        out.extend_from_slice(&self.world_b_numerator.to_le_bytes());
-        for digest in [
-            &self.model_manifest_digest,
-            &self.ir_static_digest,
-            &self.lut_digest,
-            &self.rope_2d_root,
-            &self.kv_sys_root,
-            &self.kv_prev_root,
-            &self.kv_next_root,
-        ] {
-            out.extend_from_slice(digest);
-        }
-        out.push(self.moe_sub_mode as u8);
-        out.push(self.io_mode() as u8);
+        self.encode_fixed_fields(&mut out);
         match &self.io_descriptors {
             IoDescriptors::PPub(requests) => {
                 for request in requests {
@@ -334,6 +325,31 @@ impl PublicStatement {
             }
         }
         Ok(out)
+    }
+
+    fn encode_fixed_fields(&self, out: &mut Vec<u8>) {
+        let batch = self.batch_size();
+        out.extend_from_slice(&self.session_id);
+        out.extend_from_slice(&self.trie_edge_id);
+        out.extend_from_slice(&self.e_epoch.to_le_bytes());
+        out.extend_from_slice(&(batch as u16).to_le_bytes());
+        out.extend_from_slice(&self.t_new.to_le_bytes());
+        out.extend_from_slice(&self.t_ctx.to_le_bytes());
+        out.extend_from_slice(&self.t_chk.to_le_bytes());
+        out.extend_from_slice(&self.world_b_numerator.to_le_bytes());
+        for digest in [
+            &self.model_manifest_digest,
+            &self.ir_static_digest,
+            &self.lut_digest,
+            &self.rope_2d_root,
+            &self.kv_sys_root,
+            &self.kv_prev_root,
+            &self.kv_next_root,
+        ] {
+            out.extend_from_slice(digest);
+        }
+        out.push(self.moe_sub_mode as u8);
+        out.push(self.io_mode() as u8);
     }
 }
 
