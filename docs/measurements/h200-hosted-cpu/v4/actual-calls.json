@@ -1,0 +1,710 @@
+{
+  "controls": [
+    {
+      "calls": [
+        {
+          "call": 1,
+          "job": {
+            "observed_utc": "2026-12-07T16:24:02.040586+00:00",
+            "registry_sha256": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+            "source_sha256": "sha256:efec8f69997f435ed235efeef3074905eaa6535fec45581885eaedba9b642276"
+          },
+          "native_command": {
+            "bound_to_job_and_output": true,
+            "exit_code": 0,
+            "source_sha256": "sha256:0369a69bf8db88d0ea29d9479ec29f749f8e10e99b367e9243f3887db3a6b512",
+            "started_mono_ns": 12877606786421
+          },
+          "out": {
+            "adapter_raw_exit_code": 0,
+            "adapter_seconds": 990.020707741,
+            "adapter_verdict": "accept",
+            "observed_utc": "2026-12-07T16:40:33.760434+00:00",
+            "source_sha256": "sha256:3c8b4f3bf2036cb14e55eedca1b867c4465be14770dd5267758bd71b79502e30"
+          },
+          "role": "honest twin"
+        },
+        {
+          "call": 2,
+          "job": {
+            "observed_utc": "2026-12-07T16:43:46.863519+00:00",
+            "registry_sha256": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+            "source_sha256": "sha256:1b3f45a8dbb1e1f34f95d57d29005999c164e15ed8701e5d6c4cec7c4ede6cb7"
+          },
+          "native_command": {
+            "bound_to_job_and_output": true,
+            "exit_code": 1,
+            "source_sha256": "sha256:c8b724d9f879d469e9638b2b4739dae13713eda02f6db2769123b235b2839ebe",
+            "started_mono_ns": 14062969431370
+          },
+          "out": {
+            "adapter_raw_exit_code": 1,
+            "adapter_seconds": 0.163879105,
+            "adapter_verdict": "reject",
+            "observed_utc": "2026-12-07T16:43:48.633808+00:00",
+            "source_sha256": "sha256:dd4fb799967ab7b740d4cbb18c2ac6efa48d87c130391045e016afa714329659",
+            "unredacted_prefix_matches_frozen_line": true
+          },
+          "role": "candidate"
+        },
+        {
+          "call": 3,
+          "job": {
+            "observed_utc": "2026-12-07T16:44:47.443873+00:00",
+            "registry_sha256": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+            "source_sha256": "sha256:efec8f69997f435ed235efeef3074905eaa6535fec45581885eaedba9b642276"
+          },
+          "native_command": {
+            "bound_to_job_and_output": true,
+            "exit_code": 0,
+            "source_sha256": "sha256:4e54278e0ec53ee70409986570504f27c76a06ce00aef62397286ed965ef69e2",
+            "started_mono_ns": 14123336430459
+          },
+          "out": {
+            "adapter_raw_exit_code": 0,
+            "adapter_seconds": 1162.424852677,
+            "adapter_verdict": "accept",
+            "observed_utc": "2026-12-07T17:04:11.328772+00:00",
+            "source_sha256": "sha256:fcb644cb849ad330f47a8c85b0906bac8d7b0226224613ce91d9e06885a95faf"
+          },
+          "role": "honest twin"
+        },
+        {
+          "call": 4,
+          "job": {
+            "observed_utc": "2026-12-07T17:06:54.279792+00:00",
+            "registry_sha256": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+            "source_sha256": "sha256:1b3f45a8dbb1e1f34f95d57d29005999c164e15ed8701e5d6c4cec7c4ede6cb7"
+          },
+          "native_command": {
+            "bound_to_job_and_output": true,
+            "exit_code": 1,
+            "source_sha256": "sha256:4e676d789f00381a38762b07b56f0c8ff75a05c2c9a07eec378e9da538e8896b",
+            "started_mono_ns": 15450420277795
+          },
+          "out": {
+            "adapter_raw_exit_code": 1,
+            "adapter_seconds": 0.17500611500000002,
+            "adapter_verdict": "reject",
+            "observed_utc": "2026-12-07T17:06:56.096792+00:00",
+            "source_sha256": "sha256:de64b4c38bf70883ec96e08274d4758b55c9c4db91b0e7104e930c4306a5372d",
+            "unredacted_prefix_matches_frozen_line": true
+          },
+          "role": "candidate"
+        },
+        {
+          "call": 5,
+          "job": {
+            "observed_utc": "2026-12-07T17:20:16.384740+00:00",
+            "registry_sha256": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+            "source_sha256": "sha256:efec8f69997f435ed235efeef3074905eaa6535fec45581885eaedba9b642276"
+          },
+          "native_command": {
+            "bound_to_job_and_output": true,
+            "exit_code": 0,
+            "source_sha256": "sha256:318bd2542e1aed780b3b9f2a527986b6fe55b97704f713ec7ed1f852b89033e8",
+            "started_mono_ns": 16252130861690
+          },
+          "out": {
+            "adapter_raw_exit_code": 0,
+            "adapter_seconds": 830.8843330860001,
+            "adapter_verdict": "accept",
+            "observed_utc": "2026-12-07T17:34:08.567395+00:00",
+            "source_sha256": "sha256:7ac996364c8292f59d2e18c475fe94699a808a5fee4ea91302f59610b4d335a8"
+          },
+          "role": "honest twin"
+        },
+        {
+          "call": 6,
+          "job": {
+            "observed_utc": "2026-12-07T17:34:49.184974+00:00",
+            "registry_sha256": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+            "source_sha256": "sha256:1b3f45a8dbb1e1f34f95d57d29005999c164e15ed8701e5d6c4cec7c4ede6cb7"
+          },
+          "native_command": {
+            "bound_to_job_and_output": true,
+            "exit_code": 1,
+            "source_sha256": "sha256:018b266856cf789cf8cf3fabf850db6f181e8711e2a11285583d06711a303c9c",
+            "started_mono_ns": 17125164874700
+          },
+          "out": {
+            "adapter_raw_exit_code": 1,
+            "adapter_seconds": 0.14935800200000002,
+            "adapter_verdict": "reject",
+            "observed_utc": "2026-12-07T17:34:50.815024+00:00",
+            "source_sha256": "sha256:d3ae681b104de9a138c0b681ee8f6536d04a5f7f59316b7c95b53f8627d4b1c3",
+            "unredacted_prefix_matches_frozen_line": true
+          },
+          "role": "candidate"
+        },
+        {
+          "call": 7,
+          "job": {
+            "observed_utc": "2026-12-07T17:35:38.960164+00:00",
+            "registry_sha256": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+            "source_sha256": "sha256:efec8f69997f435ed235efeef3074905eaa6535fec45581885eaedba9b642276"
+          },
+          "native_command": {
+            "bound_to_job_and_output": true,
+            "exit_code": 0,
+            "source_sha256": "sha256:d2db5824d759a3aedf5aeeceb33b4bbb84b77b512e547f7314968f1650adfc85",
+            "started_mono_ns": 17174637378892
+          },
+          "out": {
+            "adapter_raw_exit_code": 0,
+            "adapter_seconds": 843.751089718,
+            "adapter_verdict": "accept",
+            "observed_utc": "2026-12-07T17:49:43.945572+00:00",
+            "source_sha256": "sha256:1ccea788e6a570a69d0a115e6e805c58e84b7392e71159054d78e990093b50e8"
+          },
+          "role": "honest twin"
+        },
+        {
+          "call": 8,
+          "job": {
+            "observed_utc": "2026-12-07T17:50:25.318170+00:00",
+            "registry_sha256": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+            "source_sha256": "sha256:6b31723c259bf32283133b2b3453339abcaca2db121930d9a53fadd420f922e4"
+          },
+          "native_command": {
+            "bound_to_job_and_output": true,
+            "exit_code": 1,
+            "source_sha256": "sha256:3a0003213e138562d249dca897fa6d7c36adc5731ac8013d17bfc016a0d737d1",
+            "started_mono_ns": 18061283942486
+          },
+          "out": {
+            "adapter_raw_exit_code": 1,
+            "adapter_seconds": 0.25363255500000004,
+            "adapter_verdict": "reject",
+            "observed_utc": "2026-12-07T17:50:27.035305+00:00",
+            "source_sha256": "sha256:c7a4557a8cc967e37f3ac9401858f2067c229f35391ac68be46f985fc2c048d1",
+            "unredacted_prefix_matches_frozen_line": true
+          },
+          "role": "candidate"
+        },
+        {
+          "call": 9,
+          "job": {
+            "observed_utc": "2026-12-07T17:51:19.570782+00:00",
+            "registry_sha256": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+            "source_sha256": "sha256:efec8f69997f435ed235efeef3074905eaa6535fec45581885eaedba9b642276"
+          },
+          "native_command": {
+            "bound_to_job_and_output": true,
+            "exit_code": 0,
+            "source_sha256": "sha256:8f06363edbb7eca7f8e77c8a85796820d402f5a629e163f59c74dae0d5ce637c",
+            "started_mono_ns": 18116825240932
+          },
+          "out": {
+            "adapter_raw_exit_code": 0,
+            "adapter_seconds": 911.9653734540001,
+            "adapter_verdict": "accept",
+            "observed_utc": "2026-12-07T18:06:34.349569+00:00",
+            "source_sha256": "sha256:070af1f22eba0d539f26f1129fde22c5cf7e8681f8c32919bb9e768e300c0200"
+          },
+          "role": "honest twin"
+        },
+        {
+          "call": 10,
+          "job": {
+            "observed_utc": "2026-12-07T18:07:24.489955+00:00",
+            "registry_sha256": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+            "source_sha256": "sha256:6b31723c259bf32283133b2b3453339abcaca2db121930d9a53fadd420f922e4"
+          },
+          "native_command": {
+            "bound_to_job_and_output": true,
+            "exit_code": 1,
+            "source_sha256": "sha256:fdbc49eea42a9a45135723dcccb72d247d75f9c6c75e39e1b48ff2b569fc0a49",
+            "started_mono_ns": 19080173257971
+          },
+          "out": {
+            "adapter_raw_exit_code": 1,
+            "adapter_seconds": 0.230879196,
+            "adapter_verdict": "reject",
+            "observed_utc": "2026-12-07T18:07:25.902066+00:00",
+            "source_sha256": "sha256:50f827c04dfddff31cae54406c4ef84fae93e429aeaf32c36e4c53dbc7525e6c",
+            "unredacted_prefix_matches_frozen_line": true
+          },
+          "role": "candidate"
+        },
+        {
+          "call": 11,
+          "job": {
+            "observed_utc": "2026-12-07T18:08:24.696662+00:00",
+            "registry_sha256": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+            "source_sha256": "sha256:efec8f69997f435ed235efeef3074905eaa6535fec45581885eaedba9b642276"
+          },
+          "native_command": {
+            "bound_to_job_and_output": true,
+            "exit_code": 0,
+            "source_sha256": "sha256:b7241423e152b7c2dbd439f3733d7fd49a87fa665bc901f3ccc277b953d597bf",
+            "started_mono_ns": 19140401633736
+          },
+          "out": {
+            "adapter_raw_exit_code": 0,
+            "adapter_seconds": 816.741020699,
+            "adapter_verdict": "accept",
+            "observed_utc": "2026-12-07T18:22:02.699362+00:00",
+            "source_sha256": "sha256:242098a45cc125b35781df0b2d9b4c6eb694053071f6afa95ceea92a8e922958"
+          },
+          "role": "honest twin"
+        },
+        {
+          "call": 12,
+          "job": {
+            "observed_utc": "2026-12-07T18:22:44.189050+00:00",
+            "registry_sha256": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+            "source_sha256": "sha256:6b31723c259bf32283133b2b3453339abcaca2db121930d9a53fadd420f922e4"
+          },
+          "native_command": {
+            "bound_to_job_and_output": true,
+            "exit_code": 1,
+            "source_sha256": "sha256:b6612d77b42bd8caa0611bc050591af5e9b9f46399ab7f3ef98b706423114b9e",
+            "started_mono_ns": 19999984718619
+          },
+          "out": {
+            "adapter_raw_exit_code": 1,
+            "adapter_seconds": 0.20537665500000002,
+            "adapter_verdict": "reject",
+            "observed_utc": "2026-12-07T18:22:45.687909+00:00",
+            "source_sha256": "sha256:47cd96a60ea15881f17a36c8986b700ad2d36e7e63e66e961f8651e622c426b0",
+            "unredacted_prefix_matches_frozen_line": true
+          },
+          "role": "candidate"
+        },
+        {
+          "call": 13,
+          "job": {
+            "observed_utc": "2026-12-07T18:23:33.461867+00:00",
+            "registry_sha256": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+            "source_sha256": "sha256:efec8f69997f435ed235efeef3074905eaa6535fec45581885eaedba9b642276"
+          },
+          "native_command": {
+            "bound_to_job_and_output": true,
+            "exit_code": 0,
+            "source_sha256": "sha256:f25608fd548130531d5794b9cc960f107453ffe741026e43a6f9c09864b86b73",
+            "started_mono_ns": 20049106453055
+          },
+          "out": {
+            "adapter_raw_exit_code": 0,
+            "adapter_seconds": 819.1214024740001,
+            "adapter_verdict": "accept",
+            "observed_utc": "2026-12-07T18:37:13.794747+00:00",
+            "source_sha256": "sha256:cb32184058e08715af0dcdcd04cb9b752c62c700dc5baa6e7636e85cc2521afe"
+          },
+          "role": "honest twin"
+        },
+        {
+          "call": 14,
+          "job": {
+            "observed_utc": "2026-12-07T18:37:54.205589+00:00",
+            "registry_sha256": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+            "source_sha256": "sha256:a9694cfadc97df8e986225ac6b613dddb2b9ec82c31d4165e90e42467922c58d"
+          },
+          "native_command": {
+            "bound_to_job_and_output": true,
+            "exit_code": 1,
+            "source_sha256": "sha256:a474e45bab95075628c571ddcc5663a261e38ae4378b109557ef8cc0b2620be1",
+            "started_mono_ns": 20909963108249
+          },
+          "out": {
+            "adapter_raw_exit_code": 1,
+            "adapter_seconds": 0.17132243200000002,
+            "adapter_verdict": "reject",
+            "observed_utc": "2026-12-07T18:37:55.636885+00:00",
+            "source_sha256": "sha256:6170d17d72d887c559ee6bc1fa9d306a115ad206ce86fb021b0f8ec269652a83",
+            "unredacted_prefix_matches_frozen_line": true
+          },
+          "role": "candidate"
+        },
+        {
+          "call": 15,
+          "job": {
+            "observed_utc": "2026-12-07T18:38:45.585625+00:00",
+            "registry_sha256": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+            "source_sha256": "sha256:efec8f69997f435ed235efeef3074905eaa6535fec45581885eaedba9b642276"
+          },
+          "native_command": {
+            "bound_to_job_and_output": true,
+            "exit_code": 0,
+            "source_sha256": "sha256:460f22af61e6b366a20ea615f9abe003992df5518743a7819e3dc31543802b84",
+            "started_mono_ns": 20961270945026
+          },
+          "out": {
+            "adapter_raw_exit_code": 0,
+            "adapter_seconds": 850.97019091,
+            "adapter_verdict": "accept",
+            "observed_utc": "2026-12-07T18:52:57.799961+00:00",
+            "source_sha256": "sha256:8d6a79a67936032e9945c90807a0a524cca3b8a5350a492423cc777b25096247"
+          },
+          "role": "honest twin"
+        },
+        {
+          "call": 16,
+          "job": {
+            "observed_utc": "2026-12-07T18:54:30.560459+00:00",
+            "registry_sha256": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+            "source_sha256": "sha256:25c9366ca590e0ceb593da5958354cc662ba49869bbee8f4df2320bc58f3a1ae"
+          },
+          "native_command": {
+            "bound_to_job_and_output": true,
+            "exit_code": 1,
+            "source_sha256": "sha256:687c0648203efdcf8a866eb7d1cd0b839119f364521cda566fd683bb646f0178",
+            "started_mono_ns": 21906471228191
+          },
+          "out": {
+            "adapter_raw_exit_code": 1,
+            "adapter_seconds": 0.18002051500000002,
+            "adapter_verdict": "reject",
+            "observed_utc": "2026-12-07T18:54:32.149753+00:00",
+            "source_sha256": "sha256:2683fa416f0c5f68fcf3649aed6834c024ed72ee7674fc7ad747536971fcd178",
+            "unredacted_prefix_matches_frozen_line": true
+          },
+          "role": "candidate"
+        },
+        {
+          "call": 17,
+          "job": {
+            "observed_utc": "2026-12-07T18:56:00.661418+00:00",
+            "registry_sha256": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+            "source_sha256": "sha256:efec8f69997f435ed235efeef3074905eaa6535fec45581885eaedba9b642276"
+          },
+          "native_command": {
+            "bound_to_job_and_output": true,
+            "exit_code": 0,
+            "source_sha256": "sha256:c0ef0521cea6ddb1cac3285e5a38a0269bd98b41efb3e183dfd64770f7c4a7a2",
+            "started_mono_ns": 21996441567145
+          },
+          "out": {
+            "adapter_raw_exit_code": 0,
+            "adapter_seconds": 923.14702337,
+            "adapter_verdict": "accept",
+            "observed_utc": "2026-12-07T19:11:25.155195+00:00",
+            "source_sha256": "sha256:d1dc24e62485a195fb619c841a0ca493d91b7cff8d103060da5593145b30a249"
+          },
+          "role": "honest twin"
+        },
+        {
+          "call": 18,
+          "job": {
+            "observed_utc": "2026-12-07T19:12:14.492895+00:00",
+            "registry_sha256": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+            "source_sha256": "sha256:438e14311358a54231cd9949048b2abd9170cc5e7d4280a4866709ac1a7c04a1"
+          },
+          "native_command": {
+            "bound_to_job_and_output": true,
+            "exit_code": 1,
+            "source_sha256": "sha256:1d85fc54a94eaf9f55e4a921639cc4cd4ba1ed746110d43e60e3bfaa84d5d81f",
+            "started_mono_ns": 22970228450822
+          },
+          "out": {
+            "adapter_raw_exit_code": 1,
+            "adapter_seconds": 0.18296879100000002,
+            "adapter_verdict": "reject",
+            "observed_utc": "2026-12-07T19:12:15.910458+00:00",
+            "source_sha256": "sha256:c4a78d9fc8256514cb75c80df078a13744b85bbbda816cb002c790e6db7a93ee",
+            "unredacted_prefix_matches_frozen_line": true
+          },
+          "role": "candidate"
+        }
+      ],
+      "control": "C1",
+      "coverage": "complete",
+      "expected_calls": 18,
+      "observed_jobs": 18,
+      "observed_outcomes": 18
+    },
+    {
+      "calls": [
+        {
+          "call": 1,
+          "job": {
+            "observed_utc": "2026-12-07T16:24:02.042405+00:00",
+            "registry_sha256": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+            "source_sha256": "sha256:efec8f69997f435ed235efeef3074905eaa6535fec45581885eaedba9b642276"
+          },
+          "native_command": {
+            "bound_to_job_and_output": true,
+            "exit_code": 0,
+            "source_sha256": "sha256:8d992cacd40aac002901c9f2818b74ee89029b1c90095312e847545c77e73f7a",
+            "started_mono_ns": 12883893135049
+          },
+          "out": {
+            "adapter_raw_exit_code": 0,
+            "adapter_seconds": 1245.0378297070001,
+            "adapter_verdict": "accept",
+            "observed_utc": "2026-12-07T16:44:54.591564+00:00",
+            "source_sha256": "sha256:ce868816898f320a7dac0af3541caeccb6b1d88c99e5fce28e552894ec74fb62"
+          },
+          "role": "honest twin"
+        },
+        {
+          "call": 2,
+          "job": {
+            "observed_utc": "2026-12-07T16:46:42.511395+00:00",
+            "registry_sha256": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+            "source_sha256": "sha256:9605a12bd1106c7d76b7534d453c517b0df23f633563f61b8e3402976de87317"
+          },
+          "native_command": {
+            "bound_to_job_and_output": true,
+            "exit_code": 1,
+            "source_sha256": "sha256:e40e1621a5b3e2296e59bbe0b6ce8c5a613753b91797df9b73e20c7c306cad74",
+            "started_mono_ns": 14238402794513
+          },
+          "out": {
+            "adapter_raw_exit_code": 1,
+            "adapter_seconds": 0.117435915,
+            "adapter_verdict": "reject",
+            "observed_utc": "2026-12-07T16:46:44.018572+00:00",
+            "source_sha256": "sha256:b15a3bf0e88b25efc97c46dc2f6850dde6d8360ccdb7399b9d744d7830ebad2e",
+            "unredacted_prefix_matches_frozen_line": true
+          },
+          "role": "candidate"
+        },
+        {
+          "call": 3,
+          "job": {
+            "observed_utc": "2026-12-07T16:48:15.523347+00:00",
+            "registry_sha256": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+            "source_sha256": "sha256:efec8f69997f435ed235efeef3074905eaa6535fec45581885eaedba9b642276"
+          },
+          "native_command": {
+            "bound_to_job_and_output": true,
+            "exit_code": 0,
+            "source_sha256": "sha256:7e3c6fc580d6820c639970c7473ee380ba3c43fd82ae4db5a0ac3af47cc270eb",
+            "started_mono_ns": 14331321970641
+          },
+          "out": {
+            "adapter_raw_exit_code": 0,
+            "adapter_seconds": 1086.8018525260002,
+            "adapter_verdict": "accept",
+            "observed_utc": "2026-12-07T17:06:23.711206+00:00",
+            "source_sha256": "sha256:e09cf642a38feff37e412c622f89d35204372e371e23ad4903ca6d75a0629d28"
+          },
+          "role": "honest twin"
+        },
+        {
+          "call": 4,
+          "job": {
+            "observed_utc": "2026-12-07T17:19:49.708945+00:00",
+            "registry_sha256": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+            "source_sha256": "sha256:0828d4a9e2ec97d8a5064b3df5c3fac5f4f82392b6ef28c41ec40222deba0336"
+          },
+          "native_command": {
+            "bound_to_job_and_output": true,
+            "exit_code": 1,
+            "source_sha256": "sha256:4e1394415d896e2252abde03c2a67bcd4feec8017032d40a3acdadfdfb3f56f6",
+            "started_mono_ns": 16230728680784
+          },
+          "out": {
+            "adapter_raw_exit_code": 1,
+            "adapter_seconds": 0.303621849,
+            "adapter_verdict": "reject",
+            "observed_utc": "2026-12-07T17:19:56.533358+00:00",
+            "source_sha256": "sha256:15d27e10ed53eefd8df441473f1c997dd49fa315e8c65694d7baab92716cd14f",
+            "unredacted_prefix_matches_frozen_line": true
+          },
+          "role": "candidate"
+        },
+        {
+          "call": 5,
+          "job": {
+            "observed_utc": "2026-12-07T17:21:04.615186+00:00",
+            "registry_sha256": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+            "source_sha256": "sha256:efec8f69997f435ed235efeef3074905eaa6535fec45581885eaedba9b642276"
+          },
+          "native_command": {
+            "bound_to_job_and_output": true,
+            "exit_code": 0,
+            "source_sha256": "sha256:8e8e94e400d4fd76907a723d342d1b592ff5ea1d2c379beef76eddb583275308",
+            "started_mono_ns": 16313176872498
+          },
+          "out": {
+            "adapter_raw_exit_code": 0,
+            "adapter_seconds": 970.5027859530001,
+            "adapter_verdict": "accept",
+            "observed_utc": "2026-12-07T17:37:29.232827+00:00",
+            "source_sha256": "sha256:84c98007ff70d546bcd5a5042f8abe17625473d3818eaf9c63d47b717412460d"
+          },
+          "role": "honest twin"
+        },
+        {
+          "call": 6,
+          "job": {
+            "observed_utc": "2026-12-07T17:38:18.020916+00:00",
+            "registry_sha256": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+            "source_sha256": "sha256:8f692df1da55035b898949acfc65f1351cc4b493a3c9135ee13856261d8977e7"
+          },
+          "native_command": {
+            "bound_to_job_and_output": true,
+            "exit_code": 1,
+            "source_sha256": "sha256:5b951ccea1b7864902f0fb24a90039a5b1e0ce75e32cbb6675271aa8e12b91de",
+            "started_mono_ns": 17337802695758
+          },
+          "out": {
+            "adapter_raw_exit_code": 1,
+            "adapter_seconds": 0.15226105,
+            "adapter_verdict": "reject",
+            "observed_utc": "2026-12-07T17:38:23.453341+00:00",
+            "source_sha256": "sha256:0b8cd1512774a8e353f70e450aff66ae00ed38bfd965712473805d5f2f367d0b",
+            "unredacted_prefix_matches_frozen_line": true
+          },
+          "role": "candidate"
+        }
+      ],
+      "control": "C2",
+      "coverage": "complete",
+      "expected_calls": 6,
+      "observed_jobs": 6,
+      "observed_outcomes": 6
+    },
+    {
+      "calls": [
+        {
+          "call": 1,
+          "job": {
+            "observed_utc": "2026-12-07T16:21:43.306735+00:00",
+            "registry_sha256": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+            "source_sha256": "sha256:efec8f69997f435ed235efeef3074905eaa6535fec45581885eaedba9b642276"
+          },
+          "native_command": {
+            "bound_to_job_and_output": true,
+            "exit_code": 0,
+            "source_sha256": "sha256:6d99fa710e9f97c9d50f9112f232d70ed1dd6db7f0d4aa94d497224d3fb7ae9a",
+            "started_mono_ns": 12743287815475
+          },
+          "out": {
+            "adapter_raw_exit_code": 0,
+            "adapter_seconds": 1253.137255033,
+            "adapter_verdict": "accept",
+            "observed_utc": "2026-12-07T16:42:42.001588+00:00",
+            "source_sha256": "sha256:d8877d15af0d0949ecdd3b10d78338d2493b173ea8a000afb101b86140e0e564"
+          },
+          "role": "honest twin"
+        },
+        {
+          "call": 2,
+          "job": {
+            "observed_utc": "2026-12-07T16:43:53.588263+00:00",
+            "registry_sha256": "sha256:e281ab05db7519586f92cb1b0bd47fd314f2fcd35f29db79749cbb443d277284",
+            "source_sha256": "sha256:44581c6e6d1cb567a63fba867f59ac9eb8cc9eda427d7c0dda57c173852ae0d0"
+          },
+          "native_command": {
+            "bound_to_job_and_output": true,
+            "exit_code": 1,
+            "source_sha256": "sha256:7a1031277e463f45be2fec7d883a47bda87f871c28f5c8302c006a59c975873c",
+            "started_mono_ns": 14074216396286
+          },
+          "out": {
+            "adapter_raw_exit_code": 1,
+            "adapter_seconds": 0.012097238000000001,
+            "adapter_verdict": "reject",
+            "observed_utc": "2026-12-07T16:43:59.726814+00:00",
+            "source_sha256": "sha256:bd279f7f923824125cc1f79a8f4f13a79edf21a83b43b814928b2425549c602a",
+            "unredacted_prefix_matches_frozen_line": true
+          },
+          "role": "candidate"
+        },
+        {
+          "call": 3,
+          "job": {
+            "observed_utc": "2026-12-07T16:45:12.499530+00:00",
+            "registry_sha256": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+            "source_sha256": "sha256:efec8f69997f435ed235efeef3074905eaa6535fec45581885eaedba9b642276"
+          },
+          "native_command": {
+            "bound_to_job_and_output": true,
+            "exit_code": 0,
+            "source_sha256": "sha256:b264612af4d74678effa5fac19d3fe84b7edc90e6231c844878494c3624b3a36",
+            "started_mono_ns": 14193506738548
+          },
+          "out": {
+            "adapter_raw_exit_code": 0,
+            "adapter_seconds": 1219.249103029,
+            "adapter_verdict": "accept",
+            "observed_utc": "2026-12-07T17:06:18.369076+00:00",
+            "source_sha256": "sha256:4ff5b58439fa2b3115f056d21a725cf2829fb4ace2d7d2d3e769621ffa77500b"
+          },
+          "role": "honest twin"
+        },
+        {
+          "call": 4,
+          "job": {
+            "observed_utc": "2026-12-07T17:19:48.620753+00:00",
+            "registry_sha256": "sha256:e281ab05db7519586f92cb1b0bd47fd314f2fcd35f29db79749cbb443d277284",
+            "source_sha256": "sha256:44581c6e6d1cb567a63fba867f59ac9eb8cc9eda427d7c0dda57c173852ae0d0"
+          },
+          "native_command": {
+            "bound_to_job_and_output": true,
+            "exit_code": 1,
+            "source_sha256": "sha256:05db5d9f0936a5232ebead8e05b954929d11879af748cc12840a46dad8c50919",
+            "started_mono_ns": 16228831296295
+          },
+          "out": {
+            "adapter_raw_exit_code": 1,
+            "adapter_seconds": 0.014639159,
+            "adapter_verdict": "reject",
+            "observed_utc": "2026-12-07T17:19:54.344905+00:00",
+            "source_sha256": "sha256:fab0e0c7a5a23fedaf8b0f729d009da1d73b07e151e1e2f6ce45715797c63a8d",
+            "unredacted_prefix_matches_frozen_line": true
+          },
+          "role": "candidate"
+        },
+        {
+          "call": 5,
+          "job": {
+            "observed_utc": "2026-12-07T17:21:02.515684+00:00",
+            "registry_sha256": "sha256:d47b7ccfdfc4914316f2fd3780a83e4e3f53a49773142aee0ce69799deed8f9a",
+            "source_sha256": "sha256:efec8f69997f435ed235efeef3074905eaa6535fec45581885eaedba9b642276"
+          },
+          "native_command": {
+            "bound_to_job_and_output": true,
+            "exit_code": 0,
+            "source_sha256": "sha256:686a361ffa94994d823227cdd45d9758320e6aa7cfbac704173b013ef5d4d5d9",
+            "started_mono_ns": 16312526963093
+          },
+          "out": {
+            "adapter_raw_exit_code": 0,
+            "adapter_seconds": 940.626300678,
+            "adapter_verdict": "accept",
+            "observed_utc": "2026-12-07T17:36:58.716099+00:00",
+            "source_sha256": "sha256:889825073970625fa667bfc639d5239770ff4b58b45696ab35d0249be8138e1d"
+          },
+          "role": "honest twin"
+        },
+        {
+          "call": 6,
+          "job": {
+            "observed_utc": "2026-12-07T17:37:41.347258+00:00",
+            "registry_sha256": "sha256:e281ab05db7519586f92cb1b0bd47fd314f2fcd35f29db79749cbb443d277284",
+            "source_sha256": "sha256:44581c6e6d1cb567a63fba867f59ac9eb8cc9eda427d7c0dda57c173852ae0d0"
+          },
+          "native_command": {
+            "bound_to_job_and_output": true,
+            "exit_code": 1,
+            "source_sha256": "sha256:12871989f15e397a5c2af2d1e356f3b58a13700a8c6e5b91c2c4c2b8f55f4155",
+            "started_mono_ns": 17317041601409
+          },
+          "out": {
+            "adapter_raw_exit_code": 1,
+            "adapter_seconds": 0.012494266,
+            "adapter_verdict": "reject",
+            "observed_utc": "2026-12-07T17:38:02.552604+00:00",
+            "source_sha256": "sha256:3bd2fba5d154bd91b7b0674138dc126e10b58c28717e0a9a631b3fa9a166bce9",
+            "unredacted_prefix_matches_frozen_line": true
+          },
+          "role": "candidate"
+        }
+      ],
+      "control": "C3",
+      "coverage": "complete",
+      "expected_calls": 6,
+      "observed_jobs": 6,
+      "observed_outcomes": 6
+    }
+  ],
+  "original_manifest_sha256": "sha256:2f071070df7a66c5c88f6ab4ed3005fe3ec9bac7f98a22b37928699a6a191c38",
+  "slot": 2,
+  "target_proof": "reply-0",
+  "version": "v4"
+}

@@ -2,6 +2,22 @@
 
 The H200 issuers published five Llama 3.1 8B replies in each of three sessions per version. Each request contained 512 prompt tokens and each reply contained 512 generated tokens. Each proof covered 1,023 positions and arrived in 32 group archives plus `openings.tar`. The original reports give the H200 timings, model fidelity, exact source commits and image digests. [Hosted session measurements](llama31-8b-h200-hosted-rfc0018.md)
 
+## Completed V4 independent campaign
+
+The original V4 CPU guest accepted all 15 replies from the three H200 sessions. Their 495 archived parts totaled 475,297,853,440 bytes. Every independent verification matched its primary verifier’s entire retained native output of 4,096 characters. The frozen client retained only that projection. All 15 guest host profiles recorded zero nonconformities. The independent raw traces totaled 5,964,750 bytes. Their frozen reductions recorded zero successful model-file or GPU opens, with zero unresolved relative names. In each proof the sampled native threads opened the staged registry and all 33 package part names. [Per-proof results and frozen adjudication](h200-hosted-cpu/v4/report.json)
+
+| Receiving time per V4 reply, seconds | Mean | Median | Range |
+| --- | ---: | ---: | ---: |
+| Native receiver, as reported by adapter | 1,146.021 | 1,059.786 | 869.496–1,796.205 |
+| Frozen verify call | 1,153.071 | 1,069.687 | 870.909–1,811.283 |
+| CLI process birth to saved verdict, approximate | 3,435.236 | 2,890.249 | 1,045.437–9,655.621 |
+
+The CLI span includes full proof authentication and staging. Runs overlapped with other receivers and storage checks on the same host. Six future package reads used the individually SHA-verified guest block source after the recorded bind. The smallest measured gap from binding to the target CLI birth interval was 391.117 seconds. [Transport and launch audit](h200-hosted-cpu/v4/transport.json)
+
+All 15 accepted control twins and 15 rejected altered inputs matched their actual native commands, registries, request bytes and frozen outcomes. C1 changed the first, last or an interior reply token in three trials per position. Each endpoint mutation repeated its input three times, while the three interior mutations produced three distinct inputs. C2 used three different prompt mutations. The three C3 trials reused one genuine changed registration. The frozen private join returned **held** for RUN, PROMPT, REPLY and NO WEIGHT FILE. It returned **undecided** for MODEL because the original descriptor had no predeclared P1 stop matching the native refusal observed in all three trials. The source H200 driver qualification and private-join scope remain as recorded in the original H200 report. [Actual native control calls](h200-hosted-cpu/v4/actual-calls.json) · [Frozen control classifications](h200-hosted-cpu/v4/report.json)
+
+The 1,372,307-byte portable bundle contains 318 public records plus a per-file digest index. Two independent packings matched byte for byte. Running all three audits on the decoded bundle reproduced their results from the captured source records. Once all six frozen jobs exited successfully, the operator disconnected the three private guest NBD devices, closed their loopback TLS listeners and removed the scoped transport credentials. The original archive remained available. [V4 receipt bundle](h200-hosted-cpu/v4/v4-receipts.tar.gz) · [Bundle and audit digests](h200-hosted-cpu/v4/published.json) · [Transport closure](h200-hosted-cpu/v4/transport-closed.json)
+
 ## First independent verdicts
 
 The CPU-only receiver accepted slot 2, reply 0 at 16:40:51 UTC. The adapter reported 1,143.400 seconds, and the frozen verify call took 1,148.058 seconds. Approximately 7,140.887 seconds elapsed from the original `iproofs` process start through its saved verdict, including proof authentication and staging. All 4,096 retained characters of the native output matched the primary verifier’s retained output byte for byte. The full 397,444-byte strace produced the original frozen reduction again. It contained 267 distinct successful file paths, 95 failed opens, zero unresolved relative names, and zero successful model-file or GPU opens. The sampled native thread IDs accounted for 77 distinct successful paths. Their kernel-resolved file descriptors included all 33 published package part names and the adapter’s staged copy of `registry.bin`. The launcher also opened the supplied registry. [First independent receipts](llama31-8b-h200-hosted-first-independent.json)
