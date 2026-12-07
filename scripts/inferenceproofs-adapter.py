@@ -73,7 +73,13 @@ def command_logger(io):
             return elapsed
         except subprocess.CalledProcessError as error:
             code = error.returncode
-            raise
+            # The scratch workspace is removed after failure. Retain the native
+            # stage and the bounded tail needed to diagnose it in adapter stderr.
+            with log.with_suffix(".stderr").open("rb") as stream:
+                stream.seek(0, os.SEEK_END)
+                stream.seek(max(0, stream.tell() - 4096))
+                tail = stream.read(4096).decode("utf-8", "replace")
+            raise RuntimeError(f"{log.stem} exited {code}: {tail}") from None
         finally:
             command = dict(
                 argv=list(map(os.fspath, argv)),
@@ -396,7 +402,11 @@ def dispatch(sub, job, io, base, models):
             [
                 base / "numeric-env/bin/python",
                 "-c",
-                "import torch,numpy,safetensors; assert torch.__version__=='2.6.0+cu124' and numpy.__version__=='2.1.3' and safetensors.__version__=='0.5.3'; assert torch.cuda.device_count()==1 and 'H200' in torch.cuda.get_device_name(0) and torch.cuda.get_device_capability(0)==(9,0)",
+                "import sys, torch, numpy, safetensors\n"
+                "if (torch.__version__, numpy.__version__, safetensors.__version__) != "
+                "('2.6.0+cu124', '2.1.3', '0.5.3'):\n sys.exit('unexpected numerical runtime')\n"
+                "if torch.cuda.device_count() != 1 or 'H200' not in torch.cuda.get_device_name(0)"
+                " or torch.cuda.get_device_capability(0) != (9,0):\n sys.exit('expected one H200')",
             ],
             log,
         )
