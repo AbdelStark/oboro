@@ -4,8 +4,8 @@
 mod draw_journal;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use draw_journal::{
-    PrivateTokenDrawJournal, PrivateTokenDrawReservation, PrivateTokenPscBurn,
-    PrivateTokenPscGeneration,
+    PrivateTokenAwaitingModelOpening, PrivateTokenDrawJournal, PrivateTokenDrawReservation,
+    PrivateTokenOpeningGeneration, PrivateTokenPscBurn, PrivateTokenPscGeneration,
 };
 mod token_source;
 pub use token_source::{PrivateOutputChecks, PrivateTokenOpening, PrivateTokenPlan};

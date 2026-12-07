@@ -77,13 +77,8 @@ impl PzkIoWitness {
         if opening.salts.expose_secret().len() != n {
             return Err(invalid("private token salts disagree with source geometry"));
         }
-        let rows = self.physical_token_rows(plan, prompt_len, checks, opening)?;
-        let fft = CircleFftPlan::new(layout.log_domain())?;
-        let mut code = Redacted::new(std::array::from_fn(|_| vec![M31::ZERO; n]));
-        let codewords: &mut [Vec<M31>; 4] = code.expose_secret_mut();
-        for (row, out) in rows.expose_secret().iter().zip(codewords.iter_mut()) {
-            fft.forward_eval_m31(row, out)?;
-        }
+        let code = self.codewords(plan, prompt_len, checks, opening)?;
+        let codewords = code.expose_secret();
         // A completed right subtree consumes the left subtree of the same height.
         let mut peaks = Vec::with_capacity(layout.log_domain() as usize + 1);
         for (i, salt) in opening.salts.expose_secret().iter().enumerate() {
@@ -97,6 +92,47 @@ impl PzkIoWitness {
             peaks.push(node);
         }
         Ok(peaks[0])
+    }
+
+    fn codewords(
+        &self,
+        plan: &PrivateTokenPlan,
+        prompt_len: usize,
+        checks: PrivateOutputChecks<'_>,
+        opening: &PrivateTokenOpening,
+    ) -> Result<Redacted<[Vec<M31>; 4]>, ProverError> {
+        let layout = &plan.layout;
+        let n = 1 << layout.log_domain();
+        let rows = self.physical_token_rows(plan, prompt_len, checks, opening)?;
+        let fft = CircleFftPlan::new(layout.log_domain())?;
+        let mut code = Redacted::new(std::array::from_fn(|_| vec![M31::ZERO; n]));
+        let codewords: &mut [Vec<M31>; 4] = code.expose_secret_mut();
+        for (row, out) in rows.expose_secret().iter().zip(codewords.iter_mut()) {
+            fft.forward_eval_m31(row, out)?;
+        }
+        Ok(code)
+    }
+
+    /// Local custody reconstructs the original salted four-row source only.
+    pub(super) fn committed_token_rows(
+        &self,
+        plan: &PrivateTokenPlan,
+        prompt_len: usize,
+        checks: PrivateOutputChecks<'_>,
+        opening: &PrivateTokenOpening,
+    ) -> Result<oboro_pcs::CommittedWitnessRows, ProverError> {
+        let code = self.codewords(plan, prompt_len, checks, opening)?;
+        let n = 1 << plan.layout.log_domain();
+        let columns = Redacted::new(
+            (0..n)
+                .map(|q| code.expose_secret().iter().map(|r| r[q]).collect())
+                .collect(),
+        );
+        Ok(oboro_pcs::CommittedWitnessRows::commit_columns(
+            plan.source_id,
+            columns,
+            opening.salts.expose_secret().clone(),
+        )?)
     }
 
     pub(super) fn physical_token_rows(

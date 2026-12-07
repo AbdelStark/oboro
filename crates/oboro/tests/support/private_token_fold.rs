@@ -602,3 +602,7 @@ fn nc_token_psc_custody_binds_original_witness_before_a_single_projection() {
     assert_eq!(spent(), 1);
     std::fs::remove_file(path).unwrap();
 }
+
+#[cfg(all(feature = "proving", any(target_os = "linux", target_os = "macos")))]
+#[path = "private_token_openings.rs"]
+mod retained;

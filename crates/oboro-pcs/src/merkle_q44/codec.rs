@@ -94,6 +94,12 @@ impl Q44VerificationPlan {
 }
 
 impl Q44SegmentGeometry {
+    /// Compute the exact canonical byte count from authenticated geometry
+    /// and raw draws before allocating or accessing any opened column.
+    pub fn planned_bytes(self, draws: &[usize], limits: &WireLimits) -> Result<usize, VerifyError> {
+        self.layout(draws, limits, None).map(|(_, n)| n)
+    }
+
     fn read(cur: &mut WireCursor<'_>) -> Result<Self, WireError> {
         Ok(Self {
             source_id: cur.read_u32()?,

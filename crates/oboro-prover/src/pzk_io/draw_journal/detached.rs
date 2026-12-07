@@ -1,4 +1,5 @@
 //! Local, single-projection custody of the four detached witness PSC blocks.
+mod openings;
 use super::{invalid, PrivateTokenDrawJournal};
 use crate::{sample_leaf_salts, ProverError};
 use oboro_core::{
@@ -7,8 +8,9 @@ use oboro_core::{
 use oboro_pcs::{
     mask_prefix::MaskPrefixLayout,
     wire::{PrivateLookupPlanV2, PrivateTokenFoldVerifierV2},
-    CircleFftPlan, MaskLedger, MaskPayload, MaskSlotId, Q44SegmentGeometry, SaltedMerkleTree512,
+    CircleFftPlan, CommittedWitnessRows, MaskLedger, MaskPayload, MaskSlotId, Q44SegmentGeometry,
 };
+pub use openings::{PrivateTokenAwaitingModelOpening, PrivateTokenOpeningGeneration};
 
 /// These four PSC blocks are created internally from fresh OS-seeded streams
 /// and co-committed in the original all-rows witness. No import, resalting,
@@ -73,6 +75,16 @@ impl<'v, 'a, F: ExtensionField> PrivateTokenPscGeneration<'v, 'a, F> {
         base: &[Vec<M31>],
         max_witness_cells: usize,
     ) -> Result<Self, ProverError> {
+        Ok(Self::fresh_retained(verifier, base, max_witness_cells)?.generation)
+    }
+
+    /// Keep the exact salted witness codeword behind a one-use opener. The
+    /// preflight-only `fresh` constructor drops that extra state immediately.
+    pub fn fresh_retained(
+        verifier: &'v PrivateTokenFoldVerifierV2<'a>,
+        base: &[Vec<M31>],
+        max_witness_cells: usize,
+    ) -> Result<PrivateTokenOpeningGeneration<'v, 'a, F>, ProverError> {
         let (geometry, base_width, source) = verifier.witness_layout::<F>()?;
         let count = geometry.active_rows as usize;
         let n = 1usize << geometry.tree_depth;
@@ -87,8 +99,12 @@ impl<'v, 'a, F: ExtensionField> PrivateTokenPscGeneration<'v, 'a, F> {
             ));
         }
         let epoch = verifier.authenticated_input().statement.e_epoch;
-        let blocks = commit_blocks(geometry, source.layout, epoch, base, &mut OsCsprng::new()?)?;
-        Ok(Self { verifier, blocks })
+        let (blocks, witness) =
+            commit_blocks(geometry, source.layout, epoch, base, &mut OsCsprng::new()?)?;
+        Ok(PrivateTokenOpeningGeneration {
+            generation: Self { verifier, blocks },
+            witness,
+        })
     }
 
     pub fn witness_root(&self) -> &[u8; 64] {
@@ -100,13 +116,26 @@ impl<'v, 'a, F: ExtensionField> PrivateTokenPscGeneration<'v, 'a, F> {
     /// original prefix tape. A fresh complete raw window is burned before the
     /// returned receipt. No coefficient, salt or authenticated opening leaves.
     pub fn burn(
-        mut self,
+        self,
         journal: &PrivateTokenDrawJournal<'_>,
         lookups: &PrivateLookupPlanV2,
         prefix: &[u8],
         base_rows: &[Vec<F>],
         limits: &WireLimits,
     ) -> Result<PrivateTokenPscBurn, ProverError> {
+        Ok(self
+            .project_and_burn(journal, lookups, prefix, base_rows, limits)?
+            .receipt)
+    }
+
+    fn project_and_burn(
+        mut self,
+        journal: &PrivateTokenDrawJournal<'_>,
+        lookups: &PrivateLookupPlanV2,
+        prefix: &[u8],
+        base_rows: &[Vec<F>],
+        limits: &WireLimits,
+    ) -> Result<BurnedRows<F>, ProverError> {
         let io = self.verifier.authenticated_input();
         let (_, _, source) = self.verifier.witness_layout::<F>()?;
         if journal.root != io.token_sources[0].root
@@ -150,14 +179,22 @@ impl<'v, 'a, F: ExtensionField> PrivateTokenPscGeneration<'v, 'a, F> {
         let draw = projection.derive_draw(base_rows, folded.expose_secret())?;
         let row_root = *draw.row_root();
         let burn = journal.reserve_fold(draw, limits)?;
-        Ok(PrivateTokenPscBurn {
-            token_root: *burn.root(),
-            witness_root: self.blocks.witness_root,
-            row_root,
-            raw_draws: burn.raw_draws().to_vec(),
-            attempt: burn.attempt(),
+        Ok(BurnedRows {
+            folded,
+            receipt: PrivateTokenPscBurn {
+                token_root: *burn.root(),
+                witness_root: self.blocks.witness_root,
+                row_root,
+                raw_draws: burn.raw_draws().to_vec(),
+                attempt: burn.attempt(),
+            },
         })
     }
+}
+
+struct BurnedRows<F: ExtensionField> {
+    folded: Redacted<[Vec<F>; 4]>,
+    receipt: PrivateTokenPscBurn,
 }
 
 fn commit_blocks<F: ExtensionField>(
@@ -166,7 +203,7 @@ fn commit_blocks<F: ExtensionField>(
     epoch: u64,
     base: &[Vec<M31>],
     rng: &mut impl EntropySource,
-) -> Result<CommittedBlocks<F>, ProverError> {
+) -> Result<(CommittedBlocks<F>, CommittedWitnessRows), ProverError> {
     let n = 1usize << geometry.tree_depth;
     let count = geometry.active_rows as usize;
     let fft = CircleFftPlan::new(layout.log_domain())?;
@@ -214,13 +251,15 @@ fn commit_blocks<F: ExtensionField>(
         ));
     }
     let salts = sample_leaf_salts(rng, n)?;
-    let witness_root =
-        SaltedMerkleTree512::build(geometry.source_id, columns.expose_secret(), salts)?.root();
-    Ok(CommittedBlocks {
-        witness_root,
-        ledger,
-        slots: slots.try_into().expect("four registered token roles"),
-    })
+    let witness = CommittedWitnessRows::commit_columns(geometry.source_id, columns, salts)?;
+    Ok((
+        CommittedBlocks {
+            witness_root: witness.root(),
+            ledger,
+            slots: slots.try_into().expect("four registered token roles"),
+        },
+        witness,
+    ))
 }
 
 #[cfg(test)]

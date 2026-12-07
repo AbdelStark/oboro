@@ -3,7 +3,10 @@ mod detached;
 use super::{PrivateOutputChecks, PrivateTokenOpening, PrivateTokenPlan, PzkIoWitness};
 use crate::epoch::{EpochStore, EpochStorePolicy, FsWalEpochStore, MAX_EPOCHS};
 use crate::ProverError;
-pub use detached::{PrivateTokenPscBurn, PrivateTokenPscGeneration};
+pub use detached::{
+    PrivateTokenAwaitingModelOpening, PrivateTokenOpeningGeneration, PrivateTokenPscBurn,
+    PrivateTokenPscGeneration,
+};
 use oboro_core::observability::EpochBackend;
 use oboro_core::wire::PrivateInferenceInputV2;
 use oboro_core::{EntropySource, OsCsprng, Sha512, WireLimits};
