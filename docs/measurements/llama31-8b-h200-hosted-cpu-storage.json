@@ -1,0 +1,161 @@
+{
+  "scope": "Guest-local staging of the two slot-2 proof packages reread by frozen verifier controls. The outer archive supplied the parts named by the original manifest.",
+  "versions": {
+    "v2": {
+      "guest_stage_receipts": [
+        {
+          "bytes": 60993679360,
+          "destination_rehashed_after_fsync": true,
+          "duration_s": 3191.564591925,
+          "first_utc": "2026-12-07T14:56:49.193654+00:00",
+          "last_utc": "2026-12-07T15:50:00.758116+00:00",
+          "manifest_sha256": "3d681eae3e69cc0538fb584b6de6233f0213c2a18d4818c3a9e4b741471f553b",
+          "parallel_copies": 3,
+          "parts": 33,
+          "proof_digest": "sha256:15f2afabf751a2194e4172226377572b77ec415c095bc5acbdc400d245e0735a",
+          "proof_id": "reply-0",
+          "receipt_sha256": "sha256:df44c13aa79237171b15920b3b51207b1c7c9278e6f9d11dc41fcbefee679c4c"
+        },
+        {
+          "bytes": 61373030400,
+          "destination_rehashed_after_fsync": true,
+          "duration_s": 2893.9019191490006,
+          "first_utc": "2026-12-07T15:50:07.786081+00:00",
+          "last_utc": "2026-12-07T16:38:21.687945+00:00",
+          "manifest_sha256": "3d681eae3e69cc0538fb584b6de6233f0213c2a18d4818c3a9e4b741471f553b",
+          "parallel_copies": 3,
+          "parts": 33,
+          "proof_digest": "sha256:5604a9b4af0a622222a43f6186db664e435effda14abea87771e8b45f17ca4f9",
+          "proof_id": "reply-1",
+          "receipt_sha256": "sha256:7ac3b02d18263fe7766878a96a3dba1612d016713522cff9ce9926cd23303445"
+        }
+      ],
+      "independent_mount_observation_utc": "2026-12-07T16:46:02.356185+00:00",
+      "mount_filesystem": "ext4",
+      "mount_flags": [
+        "ro",
+        "nosuid",
+        "nodev",
+        "noexec",
+        "relatime"
+      ],
+      "mount_propagation": "private",
+      "mount_source_device_and_inode_matched": true,
+      "original_manifest_sha256": "sha256:3d681eae3e69cc0538fb584b6de6233f0213c2a18d4818c3a9e4b741471f553b",
+      "restricted_transfer_closed_utc": "2026-12-07T16:40:27.109427+00:00",
+      "slot": 2,
+      "verified_readonly_mounts": [
+        {
+          "proof": "reply-0",
+          "role": "2-C1"
+        },
+        {
+          "proof": "reply-1",
+          "role": "2-C1"
+        },
+        {
+          "proof": "reply-0",
+          "role": "2-C2"
+        },
+        {
+          "proof": "reply-1",
+          "role": "2-C2"
+        },
+        {
+          "proof": "reply-0",
+          "role": "2-C3"
+        },
+        {
+          "proof": "reply-1",
+          "role": "2-C3"
+        },
+        {
+          "proof": "reply-0",
+          "role": "2-reverify"
+        },
+        {
+          "proof": "reply-1",
+          "role": "2-reverify"
+        }
+      ]
+    },
+    "v4": {
+      "guest_stage_receipts": [
+        {
+          "bytes": 31630817280,
+          "destination_rehashed_after_fsync": true,
+          "duration_s": 1164.1320639310006,
+          "first_utc": "2026-12-07T14:55:15.356407+00:00",
+          "last_utc": "2026-12-07T15:14:39.488392+00:00",
+          "manifest_sha256": "2f071070df7a66c5c88f6ab4ed3005fe3ec9bac7f98a22b37928699a6a191c38",
+          "parallel_copies": 3,
+          "parts": 33,
+          "proof_digest": "sha256:00909a63bb6a7579a17e963ff5108a414f3f1d1dec96c400c718e91fb51d5865",
+          "proof_id": "reply-0",
+          "receipt_sha256": "sha256:6dd2fef5bbb33a300538c3dfac83440c14b88376a932cfc24b0de25f3a6adb4a"
+        },
+        {
+          "bytes": 31702446080,
+          "destination_rehashed_after_fsync": true,
+          "duration_s": 1678.7474765959996,
+          "first_utc": "2026-12-07T15:14:47.020327+00:00",
+          "last_utc": "2026-12-07T15:42:45.767731+00:00",
+          "manifest_sha256": "2f071070df7a66c5c88f6ab4ed3005fe3ec9bac7f98a22b37928699a6a191c38",
+          "parallel_copies": 3,
+          "parts": 33,
+          "proof_digest": "sha256:baa15773d9a881101ee498abc31e871a1e70033357285790f076c800bb2c792f",
+          "proof_id": "reply-1",
+          "receipt_sha256": "sha256:b351f035023b64f1e8ef59e85b451b1a130afa0e9846aa08f229f9043ffc6975"
+        }
+      ],
+      "independent_mount_observation_utc": "2026-12-07T16:46:01.885218+00:00",
+      "mount_filesystem": "ext4",
+      "mount_flags": [
+        "ro",
+        "nosuid",
+        "nodev",
+        "noexec",
+        "relatime"
+      ],
+      "mount_propagation": "private",
+      "mount_source_device_and_inode_matched": true,
+      "original_manifest_sha256": "sha256:2f071070df7a66c5c88f6ab4ed3005fe3ec9bac7f98a22b37928699a6a191c38",
+      "restricted_transfer_closed_utc": "2026-12-07T15:44:14.297611+00:00",
+      "slot": 2,
+      "verified_readonly_mounts": [
+        {
+          "proof": "reply-0",
+          "role": "2-C1"
+        },
+        {
+          "proof": "reply-1",
+          "role": "2-C1"
+        },
+        {
+          "proof": "reply-0",
+          "role": "2-C2"
+        },
+        {
+          "proof": "reply-1",
+          "role": "2-C2"
+        },
+        {
+          "proof": "reply-0",
+          "role": "2-C3"
+        },
+        {
+          "proof": "reply-1",
+          "role": "2-C3"
+        },
+        {
+          "proof": "reply-0",
+          "role": "2-reverify"
+        },
+        {
+          "proof": "reply-1",
+          "role": "2-reverify"
+        }
+      ]
+    }
+  }
+}
