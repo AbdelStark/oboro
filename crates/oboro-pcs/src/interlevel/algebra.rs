@@ -45,7 +45,7 @@ pub(super) fn batched_weights<F: ExtensionField>(
     Ok(weights)
 }
 
-pub(super) fn row_equality<F: ExtensionField>(row_challenges: &[F]) -> Vec<F> {
+pub(crate) fn row_equality<F: ExtensionField>(row_challenges: &[F]) -> Vec<F> {
     let mut eq = vec![F::ONE];
     for &r in row_challenges {
         let half = eq.len();

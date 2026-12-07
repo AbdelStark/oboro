@@ -26,6 +26,7 @@ fn word(x: u32) -> Vec<u8> {
 }
 
 struct Fixture<F> {
+    transcript: oboro::core::Transcript512,
     expected: PrivateInferenceInputV2,
     manifest: Vec<u8>,
     gate: PrivateDigitProjectionV2,
@@ -93,6 +94,13 @@ fn digit_y_slope<F: ExtensionField>(g: usize) -> F {
 }
 
 fn fixture<F: ExtensionField>(groups: u8) -> Fixture<F> {
+    fixture_with_model(groups, |_| {})
+}
+
+fn fixture_with_model<F: ExtensionField>(
+    groups: u8,
+    configure: impl FnOnce(&mut ObmCertificate),
+) -> Fixture<F> {
     let (mut expected, base) = manifest_inputs();
     let mut model = ObmCertificate::from_obm_bytes(base, ObmDecodeMode::VerifierOnly).unwrap();
     model.profile = if F::DEGREE == 12 {
@@ -110,6 +118,7 @@ fn fixture<F: ExtensionField>(groups: u8) -> Fixture<F> {
     other.source_id += 1;
     other.root = [54; 64];
     model.sources.push(other);
+    configure(&mut model);
     let manifest = model.to_verifier_obm_bytes().unwrap();
     expected.profile = model.profile;
     expected.statement.ir_static_digest = model.blueprint.ir_static_digest;
@@ -257,6 +266,7 @@ fn fixture<F: ExtensionField>(groups: u8) -> Fixture<F> {
     iop.extend([0; 12]);
     let coins = [rt.as_slice(), &rj, &rk, &[beta, y, gamma]].concat();
     Fixture {
+        transcript: tr,
         expected,
         manifest,
         gate,
@@ -517,3 +527,6 @@ fn nc_private_single_digit_rejects_unregistered_shapes_and_foreign_authority() {
     .unwrap();
     assert!(v.replay::<Ext12M31>(&f.lookup, &proof).is_err());
 }
+
+#[path = "private_model_fold.rs"]
+mod model_fold;
