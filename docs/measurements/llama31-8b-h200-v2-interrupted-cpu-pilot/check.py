@@ -52,7 +52,8 @@ def check():
     catalog = record("source/archive.json")
     assert catalog["archive_manifest_sha256"] == MANIFEST
     assert [p["proof_id"] for p in source["proofs"]] == [f"reply-{n}" for n in range(5)]
-    for proof, archived in zip(source["proofs"], catalog["proofs"], strict=True):
+    assert len(catalog["proofs"]) == len(source["proofs"])
+    for proof, archived in zip(source["proofs"], catalog["proofs"]):
         parts = proof["parts"]
         assert len(parts) == 33 and {part["name"] for part in parts} == NAMES
         listing = "".join(

@@ -64,8 +64,14 @@ def forms(model, tape, x, y):
             (stele(tape, x, y) + tape[6] * x * y - mle(KERNEL, x, y) * tape[7]) % P)
 
 
+def equal_length_pairs(left, right):
+    if len(left) != len(right):
+        raise ValueError("different field-vector lengths")
+    return zip(left, right)
+
+
 def mix(a, b, slope):
-    return tuple((left + slope * right) % P for left, right in zip(a, b, strict=True))
+    return tuple((left + slope * right) % P for left, right in equal_length_pairs(a, b))
 
 
 def prequery(view, w, tape):
@@ -85,8 +91,8 @@ def leaves(view, pre, w, tape):
     correction, slope, z, q = pre
     inverse = pow(slope, -1, P)
     original_model = fold(w, x)
-    ood = [tuple((mixed - raw) * inverse % P for mixed, raw in zip(zrow[1:], row, strict=True))
-           for zrow, row in zip(z, (original_model, tape), strict=True)]
+    ood = [tuple((mixed - raw) * inverse % P for mixed, raw in equal_length_pairs(zrow[1:], row))
+           for zrow, row in equal_length_pairs(z, (original_model, tape))]
     assert forms(*ood, x, y) == correction and forms(original_model, tape, x, y) == (a, d)
     assert ood[1][0] == 0 and sum(stele(ood[1], i, j) for i in (0, 1) for j in (0, 1)) % P == 0
     histogram = Counter()
@@ -118,7 +124,7 @@ def run():
     challenges, slopes, queries, lengths = set(), set(), set(), set()
     for view in tables[0]:
         pre = prequery(view, WEIGHTS[0], tables[0][view])
-        first, second = [leaves(view, pre, w, table[view]) for w, table in zip(WEIGHTS, tables, strict=True)]
+        first, second = [leaves(view, pre, w, table[view]) for w, table in equal_length_pairs(WEIGHTS, tables)]
         assert first == second and sum(first.values()) == P**3
         count += sum(first.values())
         challenges.add((view[2], view[4]))
