@@ -1501,6 +1501,60 @@ fn nc14_public_fraction_layer_rejects_relabelled_branches_and_forged_cubics() {
 }
 
 #[test]
+fn nc14_bare_quadratic_mask_product_distinguishes_equal_product_children() {
+    use oboro::core::Ext16M31;
+    use oboro::core::{wire::WireCursor, ExtensionField, WireError};
+    use oboro::pcs::wire::{ObpProof, VerifyError};
+
+    fn view<F: ExtensionField>(gamma: F, alpha: F) -> [F; 3] {
+        let [a, b, other_a, other_b] = [2, 3, 1, 6].map(F::from_i64);
+        assert_eq!(a * b, other_a * other_b);
+        let matches =
+            |a: F, b: F, [x, y, product]: [F; 3]| (x - a) * (y - b) == gamma * gamma * product;
+        let observe = |beta| [a + gamma * alpha, b + gamma * beta, alpha * beta];
+        // At fixed gamma and alpha exactly one beta passes both candidate tests.
+        let collision = F::from_i64(3) * (alpha + gamma.inv().unwrap());
+        assert!(matches(other_a, other_b, observe(collision)));
+        let observations = observe(collision + F::ONE);
+        assert!(matches(a, b, observations));
+        assert!(!matches(other_a, other_b, observations));
+        observations
+    }
+
+    let values = view(Ext12M31::W, Ext12M31::W + Ext12M31::ONE);
+    view(Ext16M31::Z, Ext16M31::Z + Ext16M31::ONE);
+    let mut proof =
+        include_bytes!("../../../fuzz/corpus/fuzz_obp_decode/compact-structure").to_vec();
+    ObpProof::from_obp_bytes(&proof, true).unwrap();
+    let (header, payload) = ObroHeader::decode_prefix(&proof, true).unwrap();
+    let mut reader = WireCursor::new(payload);
+    for id in 0..3 {
+        reader.read_section_allowing_flags(id, 1).unwrap();
+    }
+    let section = proof.len() - reader.remaining();
+    let (_, body) = reader.read_section(3).unwrap();
+    let original_len = body.remaining();
+    let count = section + 8 + original_len - 12;
+    let mut record = Vec::new();
+    for x in values {
+        x.write_le_bytes(&mut record);
+    }
+    proof[count..count + 4].copy_from_slice(&1u32.to_le_bytes());
+    let new_len = original_len + record.len();
+    proof[section + 4..section + 8].copy_from_slice(&(new_len as u32).to_le_bytes());
+    proof.splice(count + 4..count + 4, record);
+    let payload_len = (proof.len() - 16) as u64;
+    proof[..16]
+        .copy_from_slice(&ObroHeader::new(header.profile, header.flags, payload_len).encode());
+    assert!(matches!(
+        ObpProof::from_obp_bytes(&proof, true),
+        Err(VerifyError::Wire(WireError::InvalidRegimeCombination {
+            reason: "nonempty BDT-GKR transcript is unsupported"
+        }))
+    ));
+}
+
+#[test]
 fn nc_g4e_public_residual_stitch_binds_every_source_row_and_its_context() {
     use oboro::ir::cqis::{CarriedResidual2Limb, ResidualBoundary, ResidualPacking};
     let packing = ResidualPacking::Low16High8;
