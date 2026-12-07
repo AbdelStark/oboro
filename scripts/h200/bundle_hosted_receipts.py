@@ -24,7 +24,7 @@ import re
 import stat
 import tarfile
 import tempfile
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 
@@ -127,21 +127,27 @@ def regular_bytes(root, rel, limit):
         os.close(fd)
 
 
-def check_control_projection(rel, data):
+def check_control_projection(rel, data, session):
     """Only permit fields the observer collects; the offline reader verifies values against the issuer."""
     role, call, name = rel.parts[-3:]
     row = json.loads(data)
+    # The observer serializes the whole allowlisted projection in this exact form. Checking
+    # the original bytes also rejects duplicate JSON members shadowed by a later value.
+    wire = (json.dumps(row, sort_keys=True, separators=(',', ':'), allow_nan=False) + '\n').encode()
+    require(wire == data, 'noncanonical control projection')
+    require(session is not None and session['slot'] == 2, 'missing original control session')
     observed = datetime.fromisoformat(row['observed_utc'])
     digest = lambda x: isinstance(x, str) and re.fullmatch(r'sha256:[0-9a-f]{64}', x)
     common = {'call', 'role', 'observed_utc', 'source_bytes', 'source_sha256', 'manifest_sha256'}
     require(role in ('C1', 'C2', 'C3') and row['role'] == role and type(row['call']) is int
-            and call == f"call-{row['call']}" and observed.tzinfo is not None
+            and call == f"call-{row['call']}" and observed.tzinfo == timezone.utc
+            and observed.isoformat() == row['observed_utc'] and row['manifest_sha256'] == session['manifest_sha256']
             and digest(row['manifest_sha256']) and digest(row['source_sha256'])
             and type(row['source_bytes']) is int and 0 < row['source_bytes'] <= 128 << 10,
             'invalid control observer metadata')
     if name == 'job.json':
         require(set(row) == common | {'job', 'registry_bytes', 'registry_sha256'}
-                and digest(row['registry_sha256']) and row['registry_bytes'] == 569653,
+                and digest(row['registry_sha256']) and type(row['registry_bytes']) is int and row['registry_bytes'] == 569653,
                 'invalid public job projection')
         job = row['job']
         fixed = {'schema': 'adapter-job/1', 'contract': 'adapter/1', 'subcommand': 'verify',
@@ -152,18 +158,20 @@ def check_control_projection(rel, data):
         # JSON spelling preserves the distinction between boolean and integer constants.
         require(set(job) == fixed.keys() | {'run_id', 'commitment_id', 'request', 'claimed_output'}
                 and all(json.dumps(job[k], sort_keys=True) == json.dumps(v, sort_keys=True) for k, v in fixed.items())
-                and re.fullmatch(r'[A-Za-z0-9_-]{1,96}', job['run_id'])
+                and job['run_id'] == session['run_id']
                 and re.fullmatch(r'[0-9a-f]{128}', job['commitment_id']), 'invalid frozen job shape')
         require(all(isinstance(tape, list) and len(tape) == 512
                     and all(type(t) is int and 0 <= t < 128256 for t in tape)
                     for tape in (job['request'], job['claimed_output'])), 'invalid public token tape')
+        source = (json.dumps(job, sort_keys=True, indent=2, ensure_ascii=False, allow_nan=False) + '\n').encode()
+        require(len(source) == row['source_bytes'] and sha(source) == row['source_sha256'], 'source job digest')
     else:
         require(name == 'out.json' and set(row) == common | {
                     'schema', 'contract', 'subcommand', 'verdict', 'raw_exit_code', 'adapter_seconds',
                     'raw_last_line_utf8_sha256', 'first_4096_characters_sha256'}
                 and (row['schema'], row['contract'], row['subcommand']) == ('adapter-out/1', 'adapter/1', 'verify')
                 and row['verdict'] in ('accept', 'reject', 'no_verdict', 'invalid_call')
-                and (row['raw_exit_code'] is None or type(row['raw_exit_code']) is int)
+                and (row['raw_exit_code'] is None or (type(row['raw_exit_code']) is int and -(1 << 31) <= row['raw_exit_code'] < 1 << 31))
                 and type(row['adapter_seconds']) in (int, float) and math.isfinite(row['adapter_seconds'])
                 and row['adapter_seconds'] >= 0
                 and all(value is None or digest(value) for value in (
@@ -173,6 +181,8 @@ def check_control_projection(rel, data):
 
 def check_cli_timing(rel, data):
     row = json.loads(data)
+    wire = (json.dumps(row, sort_keys=True, indent=2, allow_nan=False) + '\n').encode()
+    require(wire == data, 'noncanonical CLI timing record')
     numbers = {'hz', 'sample_boottime_ns', 'sample_utc_ns'}
     identifiers = {'boot_id'}
     if rel.name.endswith('.launch.json'):
@@ -182,12 +192,13 @@ def check_cli_timing(rel, data):
                 'invalid CLI completion record')
         identifiers.add('record_sha256')
         numbers.add('mtime_ns')
-    require(set(row) == identifiers | numbers and all(type(row[n]) is int and row[n] > 0 for n in numbers)
+    require(set(row) == identifiers | numbers and all(type(row[n]) is int and 0 < row[n] < 1 << 63 for n in numbers)
+            and row['hz'] < 1 << 31 and row.get('pid', 0) < 1 << 31
             and re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', row['boot_id']),
             'invalid CLI timing fields')
 
 
-def check_public(rel, data):
+def check_public(rel, data, control_session=None):
     if rel.suffix == '.bin':
         require(len(data) == 569653 and data.startswith(b'OBLR\x01\x00\x00\x00'), 'invalid public registry layout')
         return
@@ -197,7 +208,7 @@ def check_public(rel, data):
         require(len(data) <= MAX_TRACE, f'oversized syscall trace {rel}')
     require(not CREDENTIAL.search(data), f'credential marker detected in {rel}')
     if 'control-calls' in rel.parts:
-        check_control_projection(rel, data)
+        check_control_projection(rel, data, control_session)
     if 'cli-timing' in rel.parts:
         check_cli_timing(rel, data)
     if rel.name.endswith('.trace-meta.json'):
@@ -287,7 +298,7 @@ def write_bundle(root, target, version, sessions):
                 for rel in paths:
                     limit = MAX_TRACE + (1 << 20) if rel.suffix == '.gz' else MAX_RECORD
                     data = regular_bytes(root, rel, limit)
-                    check_public(rel, data)
+                    check_public(rel, data, sessions[1])
                     checksum = sha(data)
                     require(rel not in pinned or checksum == pinned[rel], f'original or seed changed at {rel}')
                     digests[str(rel)] = {'bytes': len(data), 'sha256': checksum}
