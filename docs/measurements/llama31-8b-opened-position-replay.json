@@ -1,0 +1,997 @@
+{
+  "evidence_class": "MeasuredHardware",
+  "scope": "CPU-only native replay of the public H200-issued Llama 3.1 8B packed archival proof. 512 prompt tokens, 512 greedy generated tokens and 1,023 graph positions.",
+  "hardware": "Two-socket Intel Xeon Platinum 8558P, 96 physical cores and 192 logical CPUs. Complete replay affinity 64\u201371, eight distinct physical cores.",
+  "compiler": "Rust 1.89.0, release, locked offline, --no-default-features --features verifier-only,simd-sha512,parallel-reply",
+  "archive_bytes": 31691304960,
+  "archive_parts": 33,
+  "archive_part_hashes": "llama31-8b-zstd-transport.json",
+  "identical_stdout_sha256": "a7b1e493b11a3e66a331dc7a4968ca228c6bc9bdeaedb449b06c3425c3dcb1af",
+  "identical_stdout_bytes": 10167554,
+  "past_kv_hash_preimage_bytes": 69388142208,
+  "append_cache_total_framed_bytes": 135788928,
+  "prior_copy_vs_append": "A snapshot for the last position in one layer has 4,239,256 bytes. The append-time representation reserves at most 8 MiB/layer and 144 MiB/graph, and hashes exactly the same aggregate bytes as all other arms.",
+  "complete_replays_in_execution_order": [
+    {
+      "name": "Signed V6",
+      "source": "1ad3a34",
+      "native": {
+        "case": "original",
+        "wall_seconds": 515.6130871640053,
+        "native_seconds": 511.047259923,
+        "native_exit": 0,
+        "verdict": "accept",
+        "native_sha256": "a7b1e493b11a3e66a331dc7a4968ca228c6bc9bdeaedb449b06c3425c3dcb1af",
+        "native_bytes": 10167554,
+        "receiver_sha256": "5ecd64d1fec67f5d504d16bbbba597f96b1453a6381006ee03cfd32afefbd21b",
+        "traces": 10,
+        "load_start": [
+          17.5361328125,
+          11.80908203125,
+          10.4638671875
+        ],
+        "load_end": [
+          12.3759765625,
+          12.0341796875,
+          10.88134765625
+        ],
+        "start_utc_unix": 1796653725.322697,
+        "end_utc_unix": 1796654240.9546869,
+        "affinity": [
+          64,
+          65,
+          66,
+          67,
+          68,
+          69,
+          70,
+          71
+        ],
+        "opening_bytes": 2722405904,
+        "original_opening_bytes": 2722405904,
+        "positions": 1023,
+        "block_digest_pairs": 32736
+      },
+      "command": {
+        "argv": [
+          "replay_llama_pair",
+          "reply-parts",
+          ".",
+          "1606e089b118f9d53a9416c54af9cfa156f93ef74b64f43f416caed24c52ad8c25d653ad7dad054bca80de244bee5b964c1a5660a479430e00b13d25df13a397",
+          "9c0b651f9d8a46908b33da335c83bd899b8c42a2ed02703acd6da7765c6a853dc8b4e4a57271bd01e8e2d94fb46365c96cafa18f5fd9afaaf793325ae18c2b17",
+          "../proof"
+        ],
+        "cwd": "/io/oboro-verify-3b0kz39x",
+        "started_mono_ns": 68520561114569,
+        "exit_code": 0
+      },
+      "trace": {
+        "process_traces": 10,
+        "launcher": {
+          "unix_socket": 4,
+          "absent_nscd_socket": 4
+        },
+        "worker_calls": {
+          "openat": 1
+        },
+        "model_and_gpu_opens": 0,
+        "native_or_worker_network": 0,
+        "native_trace_sha256": "4541f8a5e07fef579443bb6070d1c1650361fd7b95075ab284a095e534501d07"
+      },
+      "process_sample": null,
+      "one_word_negative": null
+    },
+    {
+      "name": "Per-block copy",
+      "source": "1e9f9c4",
+      "native": {
+        "case": "candidate",
+        "wall_seconds": 602.6420134350046,
+        "native_seconds": 597.536242018,
+        "native_exit": 0,
+        "verdict": "accept",
+        "native_sha256": "a7b1e493b11a3e66a331dc7a4968ca228c6bc9bdeaedb449b06c3425c3dcb1af",
+        "native_bytes": 10167554,
+        "receiver_sha256": "98b419f69a9c83b4e9f4d18e06eb6cda2d097ed90d2bc93dfa133e7fa1d57d0f",
+        "traces": 11,
+        "load_start": [
+          12.09375,
+          11.88427734375,
+          10.86669921875
+        ],
+        "load_end": [
+          2.42236328125,
+          7.8857421875,
+          9.87158203125
+        ],
+        "start_utc_unix": 1796654277.056709,
+        "end_utc_unix": 1796654879.7158628,
+        "affinity": [
+          64,
+          65,
+          66,
+          67,
+          68,
+          69,
+          70,
+          71
+        ],
+        "opening_bytes": 2722405904,
+        "original_opening_bytes": 2722405904,
+        "positions": 1023,
+        "block_digest_pairs": 32736
+      },
+      "command": {
+        "argv": [
+          "replay_llama_pair",
+          "reply-parts",
+          ".",
+          "1606e089b118f9d53a9416c54af9cfa156f93ef74b64f43f416caed24c52ad8c25d653ad7dad054bca80de244bee5b964c1a5660a479430e00b13d25df13a397",
+          "9c0b651f9d8a46908b33da335c83bd899b8c42a2ed02703acd6da7765c6a853dc8b4e4a57271bd01e8e2d94fb46365c96cafa18f5fd9afaaf793325ae18c2b17",
+          "../proof"
+        ],
+        "cwd": "/io/oboro-verify-ca4cx1mo",
+        "started_mono_ns": 69072841419889,
+        "exit_code": 0
+      },
+      "trace": {
+        "process_traces": 11,
+        "launcher": {
+          "unix_socket": 4,
+          "absent_nscd_socket": 4
+        },
+        "worker_calls": {
+          "openat": 1
+        },
+        "model_and_gpu_opens": 0,
+        "native_or_worker_network": 0,
+        "native_trace_sha256": "24ec34d566f47c83cd2b3c81844ad52ba337eabc5a9270a9d8ef03904bf61ab5"
+      },
+      "process_sample": {
+        "rss_peak_sampled_kib": 1608180,
+        "nominal_one_second_samples_by_thread_count": {
+          "1": 2,
+          "2": 478,
+          "8": 116
+        },
+        "observed_span_seconds": 595.5630793571472,
+        "user_ticks": 106657,
+        "system_ticks": 1816
+      },
+      "one_word_negative": {
+        "measurement": {
+          "case": "tamper",
+          "wall_seconds": 9.780630850000307,
+          "native_seconds": 6.862341368,
+          "native_exit": 1,
+          "verdict": "reject",
+          "native_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "native_bytes": 0,
+          "receiver_sha256": "98b419f69a9c83b4e9f4d18e06eb6cda2d097ed90d2bc93dfa133e7fa1d57d0f",
+          "traces": 10,
+          "load_start": [
+            2.42236328125,
+            7.8857421875,
+            9.87158203125
+          ],
+          "load_end": [
+            2.36376953125,
+            7.69140625,
+            9.78662109375
+          ],
+          "start_utc_unix": 1796654880.6709023,
+          "end_utc_unix": 1796654890.4557488,
+          "affinity": [
+            64,
+            65,
+            66,
+            67,
+            68,
+            69,
+            70,
+            71
+          ],
+          "reason": "Error: OboroError(\"OBR-IR-010\")"
+        },
+        "mutation": {
+          "part": "group-00.tar",
+          "member": "001-000000.obpr",
+          "member_offset": 80,
+          "original_served_hex": "ac40",
+          "mutated_served_hex": "ad40",
+          "other_parts_hardlinked": 32,
+          "original_group_sha256": "c893b378e152577933e1845e4759dcbfc03c748123934a55add27fb498badaa1",
+          "mutation_source": "Previously audited single-word mutation of group with identical original SHA-256."
+        },
+        "trace": {
+          "process_traces": 10,
+          "launcher": {
+            "unix_socket": 4,
+            "absent_nscd_socket": 4
+          },
+          "worker_calls": {},
+          "model_and_gpu_opens": 0,
+          "native_or_worker_network": 0,
+          "native_trace_sha256": "d5cf4a1d77cef911be1ae4d1d811a57dcc6732aad76e808ff480d38f98ff3c20"
+        }
+      }
+    },
+    {
+      "name": "Per-block copy with cap",
+      "source": "2ebe802",
+      "native": {
+        "case": "candidate",
+        "wall_seconds": 610.1828268289973,
+        "native_seconds": 606.644476119,
+        "native_exit": 0,
+        "verdict": "accept",
+        "native_sha256": "a7b1e493b11a3e66a331dc7a4968ca228c6bc9bdeaedb449b06c3425c3dcb1af",
+        "native_bytes": 10167554,
+        "receiver_sha256": "3ece13676d2f165e2ff6c7008e69d5a7ca4970e6c60c5e79cf8909308f06bfaf",
+        "traces": 11,
+        "load_start": [
+          2.17431640625,
+          7.5634765625,
+          9.73388671875
+        ],
+        "load_end": [
+          2.76171875,
+          3.80712890625,
+          6.69140625
+        ],
+        "start_utc_unix": 1796654893.4678595,
+        "end_utc_unix": 1796655503.670275,
+        "affinity": [
+          64,
+          65,
+          66,
+          67,
+          68,
+          69,
+          70,
+          71
+        ],
+        "opening_bytes": 2722405904,
+        "original_opening_bytes": 2722405904,
+        "positions": 1023,
+        "block_digest_pairs": 32736
+      },
+      "command": {
+        "argv": [
+          "replay_llama_pair",
+          "reply-parts",
+          ".",
+          "1606e089b118f9d53a9416c54af9cfa156f93ef74b64f43f416caed24c52ad8c25d653ad7dad054bca80de244bee5b964c1a5660a479430e00b13d25df13a397",
+          "9c0b651f9d8a46908b33da335c83bd899b8c42a2ed02703acd6da7765c6a853dc8b4e4a57271bd01e8e2d94fb46365c96cafa18f5fd9afaaf793325ae18c2b17",
+          "../proof"
+        ],
+        "cwd": "/io/oboro-verify-smtznuk8",
+        "started_mono_ns": 69687675398842,
+        "exit_code": 0
+      },
+      "trace": {
+        "process_traces": 11,
+        "launcher": {
+          "unix_socket": 4,
+          "absent_nscd_socket": 4
+        },
+        "worker_calls": {
+          "openat": 1
+        },
+        "model_and_gpu_opens": 0,
+        "native_or_worker_network": 0,
+        "native_trace_sha256": "de01496393c0cd1be762ec1a2b2ef97a038d383dd48329be9c743ea38f813f7a"
+      },
+      "process_sample": {
+        "rss_peak_sampled_kib": 1606036,
+        "nominal_one_second_samples_by_thread_count": {
+          "1": 4,
+          "2": 489,
+          "8": 113
+        },
+        "observed_span_seconds": 605.6012072563171,
+        "user_ticks": 106686,
+        "system_ticks": 1991
+      },
+      "one_word_negative": {
+        "measurement": {
+          "case": "tamper",
+          "wall_seconds": 12.92235001201334,
+          "native_seconds": 7.652214097000001,
+          "native_exit": 1,
+          "verdict": "reject",
+          "native_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "native_bytes": 0,
+          "receiver_sha256": "3ece13676d2f165e2ff6c7008e69d5a7ca4970e6c60c5e79cf8909308f06bfaf",
+          "traces": 10,
+          "load_start": [
+            2.76171875,
+            3.80712890625,
+            6.69140625
+          ],
+          "load_end": [
+            2.71826171875,
+            3.763671875,
+            6.64599609375
+          ],
+          "start_utc_unix": 1796655504.11656,
+          "end_utc_unix": 1796655517.0431476,
+          "affinity": [
+            64,
+            65,
+            66,
+            67,
+            68,
+            69,
+            70,
+            71
+          ],
+          "reason": "Error: OboroError(\"OBR-IR-010\")"
+        },
+        "mutation": {
+          "part": "group-00.tar",
+          "member": "001-000000.obpr",
+          "member_offset": 80,
+          "original_served_hex": "ac40",
+          "mutated_served_hex": "ad40",
+          "other_parts_hardlinked": 32,
+          "original_group_sha256": "c893b378e152577933e1845e4759dcbfc03c748123934a55add27fb498badaa1",
+          "mutation_source": "Previously audited single-word mutation of group with identical original SHA-256."
+        },
+        "trace": {
+          "process_traces": 10,
+          "launcher": {
+            "unix_socket": 4,
+            "absent_nscd_socket": 4
+          },
+          "worker_calls": {},
+          "model_and_gpu_opens": 0,
+          "native_or_worker_network": 0,
+          "native_trace_sha256": "9c979099dcdc338ffadd97c1630b9ed862939a0caec808f3ac657aab0bcce6fa"
+        }
+      }
+    },
+    {
+      "name": "Signed V6 repeat",
+      "source": "1ad3a34",
+      "native": {
+        "case": "original",
+        "wall_seconds": 518.5977753720072,
+        "native_seconds": 513.192276199,
+        "native_exit": 0,
+        "verdict": "accept",
+        "native_sha256": "a7b1e493b11a3e66a331dc7a4968ca228c6bc9bdeaedb449b06c3425c3dcb1af",
+        "native_bytes": 10167554,
+        "receiver_sha256": "5ecd64d1fec67f5d504d16bbbba597f96b1453a6381006ee03cfd32afefbd21b",
+        "traces": 10,
+        "load_start": [
+          1.826171875,
+          3.1435546875,
+          6.0576171875
+        ],
+        "load_end": [
+          2.400390625,
+          3.0439453125,
+          4.896484375
+        ],
+        "start_utc_unix": 1796655639.3597322,
+        "end_utc_unix": 1796656157.9748435,
+        "affinity": [
+          64,
+          65,
+          66,
+          67,
+          68,
+          69,
+          70,
+          71
+        ],
+        "opening_bytes": 2722405904,
+        "original_opening_bytes": 2722405904,
+        "positions": 1023,
+        "block_digest_pairs": 32736
+      },
+      "command": {
+        "argv": [
+          "replay_llama_pair",
+          "reply-parts",
+          ".",
+          "1606e089b118f9d53a9416c54af9cfa156f93ef74b64f43f416caed24c52ad8c25d653ad7dad054bca80de244bee5b964c1a5660a479430e00b13d25df13a397",
+          "9c0b651f9d8a46908b33da335c83bd899b8c42a2ed02703acd6da7765c6a853dc8b4e4a57271bd01e8e2d94fb46365c96cafa18f5fd9afaaf793325ae18c2b17",
+          "../proof"
+        ],
+        "cwd": "/io/oboro-verify-wjuuep37",
+        "started_mono_ns": 70435444577391,
+        "exit_code": 0
+      },
+      "trace": {
+        "process_traces": 10,
+        "launcher": {
+          "unix_socket": 4,
+          "absent_nscd_socket": 4
+        },
+        "worker_calls": {
+          "openat": 1
+        },
+        "model_and_gpu_opens": 0,
+        "native_or_worker_network": 0,
+        "native_trace_sha256": "367827dab7268edd0cee6f90f8d44dd0b5bffc69146e8edef54afe3ec1d107ca"
+      },
+      "process_sample": {
+        "rss_peak_sampled_kib": 1564596,
+        "nominal_one_second_samples_by_thread_count": {
+          "1": 398,
+          "8": 115
+        },
+        "observed_span_seconds": 512.4910373687744,
+        "user_ticks": 83260,
+        "system_ticks": 1382
+      },
+      "one_word_negative": null
+    },
+    {
+      "name": "Append-time framing",
+      "source": "b8acc88",
+      "native": {
+        "case": "candidate",
+        "wall_seconds": 474.56517170000006,
+        "native_seconds": 468.46687820000005,
+        "native_exit": 0,
+        "verdict": "accept",
+        "native_sha256": "a7b1e493b11a3e66a331dc7a4968ca228c6bc9bdeaedb449b06c3425c3dcb1af",
+        "native_bytes": 10167554,
+        "receiver_sha256": "632a3050032f1dc6fc3584cb68d71f0dbbbfbe415f09809c3ddeed9081be61e9",
+        "traces": 11,
+        "load_start": [
+          2.400390625,
+          3.0439453125,
+          4.896484375
+        ],
+        "load_end": [
+          2.31982421875,
+          2.98828125,
+          4.21630859375
+        ],
+        "start_utc_unix": 1796656159.5276172,
+        "end_utc_unix": 1796656634.1120775,
+        "affinity": [
+          64,
+          65,
+          66,
+          67,
+          68,
+          69,
+          70,
+          71
+        ],
+        "opening_bytes": 2722405904,
+        "original_opening_bytes": 2722405904,
+        "positions": 1023,
+        "block_digest_pairs": 32736
+      },
+      "command": {
+        "argv": [
+          "replay_llama_pair",
+          "reply-parts",
+          ".",
+          "1606e089b118f9d53a9416c54af9cfa156f93ef74b64f43f416caed24c52ad8c25d653ad7dad054bca80de244bee5b964c1a5660a479430e00b13d25df13a397",
+          "9c0b651f9d8a46908b33da335c83bd899b8c42a2ed02703acd6da7765c6a853dc8b4e4a57271bd01e8e2d94fb46365c96cafa18f5fd9afaaf793325ae18c2b17",
+          "../proof"
+        ],
+        "cwd": "/io/oboro-verify-v7h7n9qr",
+        "started_mono_ns": 70956293189301,
+        "exit_code": 0
+      },
+      "trace": {
+        "process_traces": 11,
+        "launcher": {
+          "unix_socket": 4,
+          "absent_nscd_socket": 4
+        },
+        "worker_calls": {},
+        "model_and_gpu_opens": 0,
+        "native_or_worker_network": 0,
+        "native_trace_sha256": "9d769822729846f6f34753e0be5fdf0db1bd10816c0d1893ff9073c62a51d0a3"
+      },
+      "process_sample": {
+        "rss_peak_sampled_kib": 1577952,
+        "nominal_one_second_samples_by_thread_count": {
+          "1": 3,
+          "2": 349,
+          "8": 115
+        },
+        "observed_span_seconds": 466.454562664032,
+        "user_ticks": 87176,
+        "system_ticks": 1672
+      },
+      "one_word_negative": {
+        "measurement": {
+          "case": "tamper",
+          "wall_seconds": 11.723462195004686,
+          "native_seconds": 7.281488993000001,
+          "native_exit": 1,
+          "verdict": "reject",
+          "native_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "native_bytes": 0,
+          "receiver_sha256": "632a3050032f1dc6fc3584cb68d71f0dbbbfbe415f09809c3ddeed9081be61e9",
+          "traces": 10,
+          "load_start": [
+            2.31982421875,
+            2.98828125,
+            4.21630859375
+          ],
+          "load_end": [
+            2.1962890625,
+            2.93896484375,
+            4.1865234375
+          ],
+          "start_utc_unix": 1796656634.5936701,
+          "end_utc_unix": 1796656646.3210497,
+          "affinity": [
+            64,
+            65,
+            66,
+            67,
+            68,
+            69,
+            70,
+            71
+          ],
+          "reason": "Error: OboroError(\"OBR-IR-010\")"
+        },
+        "mutation": {
+          "part": "group-00.tar",
+          "member": "001-000000.obpr",
+          "member_offset": 80,
+          "original_served_hex": "ac40",
+          "mutated_served_hex": "ad40",
+          "other_parts_hardlinked": 32
+        },
+        "trace": {
+          "process_traces": 10,
+          "launcher": {
+            "unix_socket": 4,
+            "absent_nscd_socket": 4
+          },
+          "worker_calls": {},
+          "model_and_gpu_opens": 0,
+          "native_or_worker_network": 0,
+          "native_trace_sha256": "e2a8f64757533a900e3f048408d5f1d638f224f0ec8cadd11e3eabe716cfca1b"
+        }
+      }
+    },
+    {
+      "name": "Eight position workers",
+      "source": "eabbf23",
+      "native": {
+        "case": "candidate",
+        "wall_seconds": 243.750612955002,
+        "native_seconds": 240.14481693200003,
+        "native_exit": 0,
+        "verdict": "accept",
+        "native_sha256": "a7b1e493b11a3e66a331dc7a4968ca228c6bc9bdeaedb449b06c3425c3dcb1af",
+        "native_bytes": 10167554,
+        "receiver_sha256": "247a2255faaf4b31529e7b0627fc8c2ace17c1e74e0941ce106417fcfe891078",
+        "traces": 234,
+        "load_start": [
+          2.02001953125,
+          2.89013671875,
+          4.16357421875
+        ],
+        "load_end": [
+          4.873046875,
+          4.01318359375,
+          4.3330078125
+        ],
+        "start_utc_unix": 1796656648.7750692,
+        "end_utc_unix": 1796656892.546466,
+        "affinity": [
+          64,
+          65,
+          66,
+          67,
+          68,
+          69,
+          70,
+          71
+        ],
+        "opening_bytes": 2722405904,
+        "original_opening_bytes": 2722405904,
+        "positions": 1023,
+        "block_digest_pairs": 32736
+      },
+      "command": {
+        "argv": [
+          "replay_llama_pair",
+          "reply-parts",
+          ".",
+          "1606e089b118f9d53a9416c54af9cfa156f93ef74b64f43f416caed24c52ad8c25d653ad7dad054bca80de244bee5b964c1a5660a479430e00b13d25df13a397",
+          "9c0b651f9d8a46908b33da335c83bd899b8c42a2ed02703acd6da7765c6a853dc8b4e4a57271bd01e8e2d94fb46365c96cafa18f5fd9afaaf793325ae18c2b17",
+          "../proof"
+        ],
+        "cwd": "/io/oboro-verify-fzuu__q2",
+        "started_mono_ns": 71443044673926,
+        "exit_code": 0
+      },
+      "trace": {
+        "process_traces": 234,
+        "launcher": {
+          "unix_socket": 4,
+          "absent_nscd_socket": 4
+        },
+        "worker_calls": {
+          "openat": 1
+        },
+        "model_and_gpu_opens": 0,
+        "native_or_worker_network": 0,
+        "native_trace_sha256": "3505a0620c2bcddc1a32619716dd63d5120ea556a01fadd18930831f6a5c07d0"
+      },
+      "process_sample": {
+        "rss_peak_sampled_kib": 1656244,
+        "nominal_one_second_samples_by_thread_count": {
+          "1": 71,
+          "2": 1,
+          "4": 1,
+          "6": 1,
+          "7": 1,
+          "8": 165
+        },
+        "observed_span_seconds": 239.23211693763733,
+        "user_ticks": 91055,
+        "system_ticks": 1671
+      },
+      "one_word_negative": {
+        "measurement": {
+          "case": "tamper",
+          "wall_seconds": 12.021206671008258,
+          "native_seconds": 7.860281599,
+          "native_exit": 1,
+          "verdict": "reject",
+          "native_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "native_bytes": 0,
+          "receiver_sha256": "247a2255faaf4b31529e7b0627fc8c2ace17c1e74e0941ce106417fcfe891078",
+          "traces": 10,
+          "load_start": [
+            4.72265625,
+            3.99609375,
+            4.32568359375
+          ],
+          "load_end": [
+            4.4638671875,
+            3.9638671875,
+            4.31103515625
+          ],
+          "start_utc_unix": 1796656893.0862532,
+          "end_utc_unix": 1796656905.111655,
+          "affinity": [
+            64,
+            65,
+            66,
+            67,
+            68,
+            69,
+            70,
+            71
+          ],
+          "reason": "Error: OboroError(\"OBR-IR-010\")"
+        },
+        "mutation": {
+          "part": "group-00.tar",
+          "member": "001-000000.obpr",
+          "member_offset": 80,
+          "original_served_hex": "ac40",
+          "mutated_served_hex": "ad40",
+          "other_parts_hardlinked": 32
+        },
+        "trace": {
+          "process_traces": 10,
+          "launcher": {
+            "unix_socket": 4,
+            "absent_nscd_socket": 4
+          },
+          "worker_calls": {},
+          "model_and_gpu_opens": 0,
+          "native_or_worker_network": 0,
+          "native_trace_sha256": "42766824c6c903efef7494022fafba6387f37444d2b19eeae3c017785028b8bb"
+        }
+      }
+    }
+  ],
+  "real_input_fixture": {
+    "source": "Public opened Q/K/V from model layers 0,15,31. Per arm and point one warmup, eight repetitions. Median over the six measured arm averages. Matching SHA-512 chronological trace plus scores/probabilities/context at every point.",
+    "per_block_snapshot": [
+      {
+        "prior_positions": 32,
+        "arm": "false",
+        "median_measured_milliseconds": 0.686401,
+        "count": 6
+      },
+      {
+        "prior_positions": 32,
+        "arm": "true",
+        "median_measured_milliseconds": 0.6785375,
+        "count": 6
+      },
+      {
+        "prior_positions": 128,
+        "arm": "false",
+        "median_measured_milliseconds": 2.5024415,
+        "count": 6
+      },
+      {
+        "prior_positions": 128,
+        "arm": "true",
+        "median_measured_milliseconds": 4.226469,
+        "count": 6
+      },
+      {
+        "prior_positions": 511,
+        "arm": "false",
+        "median_measured_milliseconds": 9.9210715,
+        "count": 6
+      },
+      {
+        "prior_positions": 511,
+        "arm": "true",
+        "median_measured_milliseconds": 11.1709275,
+        "count": 6
+      },
+      {
+        "prior_positions": 1022,
+        "arm": "false",
+        "median_measured_milliseconds": 20.301245,
+        "count": 6
+      },
+      {
+        "prior_positions": 1022,
+        "arm": "true",
+        "median_measured_milliseconds": 12.851392,
+        "count": 6
+      }
+    ],
+    "append_time": [
+      {
+        "prior_positions": 32,
+        "arm": "0",
+        "median_measured_milliseconds": 0.4657665,
+        "count": 6
+      },
+      {
+        "prior_positions": 32,
+        "arm": "1",
+        "median_measured_milliseconds": 0.4213345,
+        "count": 6
+      },
+      {
+        "prior_positions": 32,
+        "arm": "2",
+        "median_measured_milliseconds": 0.420522,
+        "count": 6
+      },
+      {
+        "prior_positions": 128,
+        "arm": "0",
+        "median_measured_milliseconds": 1.6763765,
+        "count": 6
+      },
+      {
+        "prior_positions": 128,
+        "arm": "1",
+        "median_measured_milliseconds": 1.533869,
+        "count": 6
+      },
+      {
+        "prior_positions": 128,
+        "arm": "2",
+        "median_measured_milliseconds": 1.535778,
+        "count": 6
+      },
+      {
+        "prior_positions": 511,
+        "arm": "0",
+        "median_measured_milliseconds": 6.573119,
+        "count": 6
+      },
+      {
+        "prior_positions": 511,
+        "arm": "1",
+        "median_measured_milliseconds": 6.215923,
+        "count": 6
+      },
+      {
+        "prior_positions": 511,
+        "arm": "2",
+        "median_measured_milliseconds": 6.483572,
+        "count": 6
+      },
+      {
+        "prior_positions": 1022,
+        "arm": "0",
+        "median_measured_milliseconds": 13.245803,
+        "count": 6
+      },
+      {
+        "prior_positions": 1022,
+        "arm": "1",
+        "median_measured_milliseconds": 11.9870885,
+        "count": 6
+      },
+      {
+        "prior_positions": 1022,
+        "arm": "2",
+        "median_measured_milliseconds": 9.799355,
+        "count": 6
+      }
+    ],
+    "append_arm_key": {
+      "0": "ordinary serial",
+      "1": "cached serial",
+      "2": "cached with worker when at least 2 MiB"
+    },
+    "provenance": {
+      "source_capture_sha512": "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+      "layers": [
+        {
+          "layer": 0,
+          "bytes": 12570624,
+          "sha256": "e75a1308d77f6ce8d34fcea6c633626a8da35c0b43a00250e8126fe0d76df5af"
+        },
+        {
+          "layer": 15,
+          "bytes": 12570624,
+          "sha256": "2cca31d84cc51ef1a486ad0f54eb49d1ac6db7162a1654881f8e983a48210806"
+        },
+        {
+          "layer": 31,
+          "bytes": 12570624,
+          "sha256": "977ff7ab256c21024e33842cfd6f6f79e01cef368545a8cd31e2972cbe49df1e"
+        }
+      ]
+    }
+  },
+  "timing_limits": [
+    "Warm filesystem caches retained throughout; no forced eviction or CPU frequency lock.",
+    "Original work overlapped pre-run data readback ending 36 s before native start. Snapshot experiments included small replays/builds on disjoint physical cores 16 and 18. The signed repeat overlapped an offline two-core candidate compile. No overlapping primary CPU verifier.",
+    "The two snapshot executables differ in checked bounds for test cases. The signed machine code before and after the snapshot runs is identical. The appended and position designs each have one whole-proof measurement."
+  ],
+  "source_commits": {
+    "signed_v6": "1ad3a34326139db9f945d2c61c17cc40c293e1e8",
+    "snapshot": "1e9f9c47cd249923e499bd9a57f932edc004c0d9",
+    "bounded_snapshot": "2ebe802fd7dc353c7551da7239a392494c41782c",
+    "append_framing": "b8acc8812cd816c5b5cee5518e6a7beb66b5ee45",
+    "position_replay": "eabbf23e5e5f122bb0781f593fe10e59dfd16fad"
+  },
+  "validation": {
+    "same_position_results_linux_macos": true,
+    "constructive_rollback_cases": [
+      "altered value",
+      "altered key",
+      "late head failure",
+      "late feedback mismatch"
+    ],
+    "minimum_rust_checked": "1.80.0 on Darwin arm64 and x86_64",
+    "position_study_workspace_feature_tests": 817,
+    "integrated_workspace_default_tests": 824,
+    "integrated_workspace_feature_tests": 825,
+    "integrated_base": "8ba3764",
+    "integrated_candidate": "d8fe3a3",
+    "integrated_clippy_fmt_models_demo_compare_flashprove": true,
+    "ignored": 2
+  },
+  "physically_independent_mac_v1": {
+    "full_replays_in_execution_order": [
+      {
+        "native_seconds": 104.79610570800001,
+        "wall_seconds": 120.95913970796391,
+        "start_utc_unix": 1796656073.704659,
+        "end_utc_unix": 1796656195.1491892,
+        "load_start": [
+          8.95166015625,
+          10.5859375,
+          12.11328125
+        ],
+        "load_end": [
+          7.107421875,
+          9.51318359375,
+          11.49755859375
+        ],
+        "nice": 19,
+        "compiler": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+        "host": "macOS-26.6.2-arm64-arm-64bit",
+        "cpu": "Apple M4 Max",
+        "binary_sha256": "5d6b56d65c75b8d262b75dc1d2a6752522477f4680e6f1a7507a4a1334d26950",
+        "native_sha256": "9ac8c165036dff80c0f6df211276cc74ae92e69d66742622e9063eb6e706936f",
+        "native_bytes": 10167554,
+        "positions": 1023,
+        "block_digest_pairs": 32736,
+        "source": "eabbf23",
+        "archive_bytes": 61301104640,
+        "archive_parts": 33,
+        "identical_to_previous_mac": true,
+        "linux_packed_all_positions_identical": true,
+        "max_child_resident_bytes": 2310782976
+      },
+      {
+        "native_seconds": 246.08259025,
+        "wall_seconds": 247.48996633291245,
+        "start_utc_unix": 1796656276.7886322,
+        "end_utc_unix": 1796656524.766041,
+        "load_start": [
+          4.3662109375,
+          8.10107421875,
+          10.7802734375
+        ],
+        "load_end": [
+          5.2294921875,
+          6.3427734375,
+          9.31103515625
+        ],
+        "nice": 19,
+        "compiler": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+        "host": "macOS-26.6.2-arm64-arm-64bit",
+        "cpu": "Apple M4 Max",
+        "binary_sha256": "4c4824a7a9f9f506cb68c597e1dc04240ca3d7311af5a74d125d6c1b2d0fe572",
+        "native_sha256": "9ac8c165036dff80c0f6df211276cc74ae92e69d66742622e9063eb6e706936f",
+        "native_bytes": 10167554,
+        "positions": 1023,
+        "block_digest_pairs": 32736,
+        "source": "1ad3a34",
+        "archive_bytes": 61301104640,
+        "archive_parts": 33,
+        "identical_to_previous_mac": true,
+        "linux_packed_all_positions_identical": true,
+        "max_child_resident_bytes": 3257417728
+      },
+      {
+        "native_seconds": 110.32359220900001,
+        "wall_seconds": 111.63667270820588,
+        "start_utc_unix": 1796656524.947978,
+        "end_utc_unix": 1796656637.092511,
+        "load_start": [
+          5.2294921875,
+          6.3427734375,
+          9.31103515625
+        ],
+        "load_end": [
+          7.921875,
+          7.09716796875,
+          9.25341796875
+        ],
+        "nice": 19,
+        "compiler": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+        "host": "macOS-26.6.2-arm64-arm-64bit",
+        "cpu": "Apple M4 Max",
+        "binary_sha256": "5d6b56d65c75b8d262b75dc1d2a6752522477f4680e6f1a7507a4a1334d26950",
+        "native_sha256": "9ac8c165036dff80c0f6df211276cc74ae92e69d66742622e9063eb6e706936f",
+        "native_bytes": 10167554,
+        "positions": 1023,
+        "block_digest_pairs": 32736,
+        "source": "eabbf23",
+        "archive_bytes": 61301104640,
+        "archive_parts": 33,
+        "identical_to_previous_mac": true,
+        "linux_packed_all_positions_identical": true,
+        "max_child_resident_bytes": 3642130432
+      }
+    ],
+    "constructive_physical_control": {
+      "source": "eabbf23",
+      "native_seconds": 0.390327458,
+      "wall_seconds": 1.9202568749897182,
+      "native_bytes": 0,
+      "error": "Error: OboroError(\"OBR-WIRE-009\")",
+      "verdict": "reject",
+      "mutation": {
+        "source_part": "group-00.tar",
+        "offset": 528,
+        "source_sha256": "34b2e1871466301524e35cb7428ff378064bbe3bb052e535aeed79fc8705ba8d",
+        "byte_before": 197,
+        "byte_after": 196
+      },
+      "other_parts_hardlinked": 32,
+      "start_unix": 1796656637.9142668,
+      "end_unix": 1796656640.277175
+    },
+    "cache": "normal OS caching, candidate\u2013baseline\u2013candidate, nice 19, background load unregulated, no affinity lock"
+  }
+}

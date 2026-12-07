@@ -31,7 +31,9 @@ impl CausalSequence {
     /// Each source belongs to one token and may run concurrently. `opened`
     /// returns its raw (pre-rotation) key and value for each layer. `check`
     /// receives completed source/result pairs in chronological order. Group
-    /// size is at most 32 positions and worker count must be in 1..=8.
+    /// size is at most 32 positions and worker count must be in 1..=8. A
+    /// rejected group restores the sequence. Sources and external callbacks
+    /// retain any side effects they have already performed.
     pub fn append_opened_group<S: SingletonSource + Send>(
         &mut self,
         tokens: &[u32],
