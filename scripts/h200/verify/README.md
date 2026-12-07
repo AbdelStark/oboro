@@ -1,0 +1,74 @@
+# Replay a public H200 receipt on one CPU
+
+This recipe verifies a completed five-request session from the H200 session driver. The adapter receives the public USTAR parts, public registry and token statement. One process recomputes 1,023 winners and full-vocabulary digests. The driver checks those against the SHA-256-pinned numerical record and compares all 512 claimed output tokens. Commitments use fresh salts on each registration. Authorize the registry SHA-512 from the original enrollment on a separate channel before examining the proofs.
+
+The measured CPU receiver ran in a per-call chroot on the issuer host. Its runtime had no checkpoint files, GPU libraries or devices. The Linux capability bounding, inheritable and ambient sets were empty, and each verifier process tree was pinned to one logical CPU. File and network syscalls for each child were traced. This is a public, host-administered rehearsal. Official harness image identity, host-profile admission, physical separation and confidential proving need independent evidence. [Frozen adapter and control contract](https://github.com/ai-verification-observatory/inference-proofs/blob/89fc6bc9e7c869f08e277cbd8cb3d6080568010d/rfcs/0008-negative-controls.md)
+
+## Prepare the receiver
+
+Use a Debian-family GNU/Linux environment with root, Python 3.11+, GNU coreutils, util-linux and strace. The root filesystem uses the system Python standard library, the dynamic dependencies reported by `ldd`, the capability dropper, the adapter and the CPU-only native binary. Preparation records every runtime file hash and each symbolic link in `verification/runtime-manifest.jsonl`. Use a fresh workspace for every new run and keep public parts on the same filesystem as verifier scratch. Extraction needs roughly one additional proof's size per concurrent replay.
+
+```sh
+root=/workspace/oboro-l1
+src="$root/src"
+tools="$src/scripts/h200/verify"
+export CARGO_TARGET_DIR=/tmp/oboro-verifier-target
+cd "$src"
+cargo build --locked --offline --release -p oboro --no-default-features \
+    --features verifier-only,simd-sha512 --example replay_llama_pair
+install -m 755 "$CARGO_TARGET_DIR/release/examples/replay_llama_pair" "$root/receiver"
+python3 "$tools/prepare.py" "$root"
+```
+
+The numerical recipe provides `oboro-h200-numeric/batch-prompts/NN.json`, `numeric/NN/reply.json` and `numeric/NN/positions.json`. The issuer supplies `sessions/slot-S/enroll.json`, `enrolled/public/registry.bin`, and the 33 `NN/parts/*.tar` files after `NN/release.json` becomes visible. These are the only run-specific inputs to an honest replay. The verifier chroot receives just the 33 parts, the registry and the job. [Numerical inputs](../README.md) · [Session driver](../../llama31-h200-session.py)
+
+## Run the five honest checks and control twins
+
+Set the slot to 1, 2 or 3. For each run, each trial creates a new evidence directory and refuses to replace an earlier trial. After a failed call retain that directory for diagnosis. Repair the input and move the failed trial aside under a distinct name before retrying.
+
+```sh
+set -eu
+slot=1
+first=$((5 * (slot - 1)))
+end=$((first + 4))
+run_id="2026-12-07-oboro-h200-slot-$slot"
+for index in $(seq "$first" "$end"); do
+    python3 "$tools/replay.py" "$root" "$index" honest --run-id "$run_id"
+done
+```
+
+For C3, create the changed K shard and genuine public K descriptor using the registration commands in the changed-weight recipe. On the rehearsal H200, the first BF16 word of the registered K projection changed from `0xbdd6` to `0xbdd5`. Assemble that descriptor with this slot's independently pinned enrollment and preserve its separate candidate digest. This construction reuses the initial registration for every unaffected component. [Changed K recipe](../../../docs/measurements/llama31-8b-changed-k.md)
+
+```sh
+v="$root/verification"
+session="$root/sessions/slot-$slot"
+pin=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["registry_sha512"])' "$session/enroll.json")
+python3 "$src/scripts/llama31-changed-k.py" candidate "$session/enrolled/public/registry.bin" \
+    "$pin" "$v/changed-h200.obpa" "$v/changed-registry-slot-$slot.bin" > "$v/changed-registry-slot-$slot.json"
+```
+
+The three rehearsal slots shared control seed `16926245397626345559`. To reproduce their substitutions, create `verification/control-seed.json` containing `{"control_seed":16926245397626345559}`. For an independent experiment draw a fresh seed once and retain it. Each control below gets its own fresh honest twin on the same CPU. The output-first, output-last and output-interior controls mutate a single claimed token, C2 mutates the prompt, and C3 selects the independently registered changed-K candidate. Every adapter verification call sets `control` to false.
+
+```sh
+for control in C1-first C1-last C1-interior C2 C3; do
+    python3 "$tools/replay.py" "$root" "$first" "twin-$control" --run-id "$run_id"
+    python3 "$tools/replay.py" "$root" "$first" "$control" --run-id "$run_id"
+done
+```
+
+P1 is a GPU-side producer diagnostic. After the fifth durable release, the normal issuance scheduler reads the changed checkpoint with the original sealed registration and original numerical capture. It records the exact native refusal and checks that no new public parts appeared. This experiment reuses the original generation. The original honest issuance and accepted CPU check are its positive control.
+
+```sh
+python3 "$tools/changed_prover.py" "$root" "$slot"
+```
+
+## Collect public evidence
+
+The collector copies finalized trial records, commands, full native output, registry, part hash manifest and per-process traces over SSH. It omits checkpoint shards and proof payloads. Archive each required proof's 33 canonical parts separately and compare their byte lengths and SHA-256 values with its honest manifest. The collector saves the enrollment, durable releases and available runtime inventory under each slot's `context/` directory.
+
+```sh
+python3 "$tools/collect.py" /path/to/ssh.conf oboro-h200 /workspace/oboro-l1 "$slot" /archive/evidence
+/tmp/frozen-iproofs/.venv/bin/python "$tools/validate.py" /archive/evidence /tmp/frozen-iproofs
+```
+
+Use the InferenceProofs checkout and Python environment pinned in the numerical recipe. The validator checks each completed adapter job, adapter result and native command line against the frozen upstream schemas. It reconstructs the token statement and registry pins, checks the native process trace for attempted network calls and model access, and counts distinct opened artifacts. A complete accepted trial opens 336 shared openings and 32 sets of 336 claims, 7,200 activation arrays and 1,023 embeddings. This command validates the records present in the archive. For a full three-slot campaign expect fifteen honest completions, fifteen fresh positive twins, fifteen verifier control outcomes and three separate producer control outcomes.

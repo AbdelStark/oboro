@@ -1,0 +1,12 @@
+#!/usr/bin/python3 -I
+"""Persist the public native receiver report alongside the adapter result."""
+from pathlib import Path
+import subprocess
+import sys
+
+p = subprocess.run(["/runtime/receiver", *sys.argv[1:]], capture_output=True)
+Path("/io/native.stdout").write_bytes(p.stdout)
+Path("/io/native.stderr").write_bytes(p.stderr)
+sys.stdout.buffer.write(p.stdout)
+sys.stderr.buffer.write(p.stderr)
+sys.exit(p.returncode)
