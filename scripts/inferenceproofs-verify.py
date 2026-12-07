@@ -99,7 +99,7 @@ def short_files(public, shapes=(8, 32)):
 
 
 def write_cohort(public, archive_path, shapes=(8, 32)):
-    with tarfile.open(archive_path, "x:", format=tarfile.USTAR_FORMAT) as archive:
+    with tarfile.open(archive_path, "x:", format=tarfile.USTAR_FORMAT, copybufsize=1 << 20) as archive:
         for name, source in short_files(public, shapes):
             with source.open("rb") as f:
                 archive.addfile(cohort_member(name, os.fstat(f.fileno()).st_size), f)
@@ -122,7 +122,7 @@ def pack(public, destination, grouped=False, linked=False):
                 names = sorted(bounded_names(public / "openings", 336))
                 if len(names) != 336:
                     raise ValueError("wrong number of openings")
-                with tarfile.open(stage / "openings.tar", "x:", format=tarfile.USTAR_FORMAT) as archive:
+                with tarfile.open(stage / "openings.tar", "x:", format=tarfile.USTAR_FORMAT, copybufsize=1 << 20) as archive:
                     for name in names:
                         public_file(public / "openings" / name, part_path(name, 0)[1])
                         with (public / "openings" / name).open("rb") as f:
