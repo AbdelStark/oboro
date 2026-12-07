@@ -92,6 +92,8 @@ def collect(config, host, workspace, slot, destination):
         "verification/rootfs-manifest.sha256",
         f"verification/changed-registry-slot-{slot}.json",
         "verification/changed-h200.obpa",
+        f"verification/physical-shards-slot-{slot}.json",
+        f"verification/physical-capture-comparisons-slot-{slot}.json",
         *(f"{session}/{i:02}/release.json" for i in range((slot - 1) * 5, slot * 5)),
     ]
     for i in range((slot - 1) * 5, slot * 5):

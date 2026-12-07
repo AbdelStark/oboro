@@ -39,10 +39,37 @@ def check_control(first, case, seed, slot, variant_pin):
     )
 
 
+def check_p1_sources(context, slot, producer, pins, changed_shard):
+    original = {p["file"]: p["sha256"] for p in pins}
+    changed_file = "model-00001-of-00004.safetensors"
+    expected = original | {changed_file: changed_shard}
+    check = context / f"verification/physical-shards-slot-{slot}.json"
+    record = read(producer)
+    if check.is_file():
+        observed = read(check)
+        require(
+            observed["slot"] == slot and observed["producer_json_sha256"] == digest(producer),
+            "physical shard audit belongs to a different producer result",
+        )
+        rows = observed["shards"]
+        require(
+            len(rows) == len(pins)
+            and {r["file"]: r["original_sha256"] for r in rows} == original
+            and {r["file"]: r["bytes"] for r in rows} == {p["file"]: p["bytes"] for p in pins},
+            "physical shard inventory differs from the frozen source manifest",
+        )
+        actual = {r["file"]: r["sha256"] for r in rows}
+    else:
+        actual = record["unchanged_shards_sha256"] | {changed_file: record["changed_shard_sha256"]}
+    require(actual == expected, "P1 did not use the single changed K shard")
+    return actual
+
+
 def campaign(base, iproofs):
     repo = Path(__file__).resolve().parents[3]
     schemas = SchemaRegistry.from_tree(iproofs / "schema")
     source = read(repo / "docs/measurements/llama31-8b-public-512-generation-15.json")
+    pins = read(repo / "docs/measurements/llama31-8b-public-singleton-proof.json")["checkpoint"]["shards"]
     refs = source["requests"]
     reference_dir = iproofs / "results/v1.0/fidelity/llama-3.1-8b"
     reference = reference_dir / "reference.jsonl"
@@ -120,7 +147,9 @@ def campaign(base, iproofs):
                     "raw_last_line": read(first / case / "out.json")["raw_last_line"],
                 }
             )
-        p1 = read(first / "P1/producer.json")
+        producer = first / "P1/producer.json"
+        p1 = read(producer)
+        physical = check_p1_sources(context, slot, producer, pins, changed["CHANGED_SHARD"])
         refusal = 'Error: "checkpoint weight differs from sealed joint source"'
         require(
             p1["case"] == "P1"
@@ -145,7 +174,7 @@ def campaign(base, iproofs):
                     "outcome": "producer refused",
                     "proof_released": False,
                     "seconds": p1["elapsed_seconds"],
-                    "changed_shard_sha256": p1["changed_shard_sha256"],
+                    "physical_shards_sha256": physical,
                 },
             }
         )
