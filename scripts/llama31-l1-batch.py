@@ -22,9 +22,18 @@ class BatchKV:
     def __init__(self, batch):
         self.keys = np.empty((32, batch, 8, single.STEPS, 128), dtype="<u2")
         self.values = np.empty_like(self.keys)
+        self.keys_f64 = np.empty(self.keys.shape, dtype=np.float64)
+        self.values_f64 = np.empty_like(self.keys_f64)
+        self.key_max = np.empty(self.keys.shape[:-1], dtype=np.float64)
+        self.key_span = np.empty(self.keys.shape[:-1], dtype=np.int16)
+        self.value_max = np.zeros((32, batch, 8, 128), dtype="<u2")
+        self.value_min = np.full_like(self.value_max, 0x7FFF)
+        self.length = [0] * 32
 
     def attend(self, ops, layer, start, rope, q, k, v):
         batch, positions, _ = q.shape
+        if start != self.length[layer] or start + positions > single.STEPS:
+            raise ValueError("nonconsecutive or oversized causal block")
         q = q.reshape(batch, positions, 8, 4, 128)
         k = k.reshape(batch, positions, 8, 128)
         v = v.reshape(k.shape)
@@ -37,15 +46,40 @@ class BatchKV:
                 key = single_rotate(ops, key, rope[p])
             self.keys[layer, :, :, p] = key
             self.values[layer, :, :, p] = v[:, t]
+            self.keys_f64[layer, :, :, p] = ops.F64[key]
+            self.values_f64[layer, :, :, p] = ops.F64[v[:, t]]
+            self.key_max[layer, :, :, p] = ops.F64[(key & 0x7FFF).max(axis=-1)]
+            self.key_span[layer, :, :, p] = ops._span(key, -1)
+            magnitude = v[:, t] & 0x7FFF
+            high, low = self.value_max[layer], self.value_min[layer]
+            np.maximum(high, magnitude, out=high)
+            np.minimum(low, np.where(magnitude, magnitude, 0x7FFF), out=low)
             if p == 0:
                 # The singleton returns its original value, including signed zero.
                 ctx[:, t] = v[:, t, :, None, :]
                 continue
             keys = self.keys[layer, :, :, : p + 1]
             values = self.values[layer, :, :, : p + 1]
-            dots = ops._matmul(query, keys.swapaxes(-1, -2))
+            key_bounds = (
+                self.keys_f64[layer, :, :, : p + 1].swapaxes(-1, -2),
+                self.key_max[layer, :, :, None, : p + 1],
+                self.key_span[layer, :, :, : p + 1],
+            )
+            dots = ops._matmul(query, keys.swapaxes(-1, -2), cached_right=key_bounds)
             scores = (dots & ops.SIGN) | ops._score_scale()[dots & 0x7FFF]
-            ctx[:, t] = ops._matmul(ops._probabilities(scores), values)
+            # Zero components retain the same 1 and 255 exponent sentinels as _span.
+            span = np.maximum(high >> 7, 1).astype(np.int16) - np.maximum(
+                low >> 7, 1
+            ).astype(np.int16)
+            value_bounds = (
+                self.values_f64[layer, :, :, : p + 1],
+                ops.F64[high][:, :, None],
+                span,
+            )
+            ctx[:, t] = ops._matmul(
+                ops._probabilities(scores), values, cached_right=value_bounds
+            )
+        self.length[layer] += positions
         return ctx.reshape(batch, positions, 4096)
 
 

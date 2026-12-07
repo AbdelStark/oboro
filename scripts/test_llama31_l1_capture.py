@@ -19,9 +19,12 @@ class LongNumerics(unittest.TestCase):
         batch = importlib.import_module("llama31-l1-batch")
         kv = batch.single.load_kv()
         rng = np.random.default_rng(38)
-        alphabet = np.asarray([0, 0x8000, 0x3E00, 0xBE00, 0x3F80], dtype="<u2")
+        alphabet = np.asarray(
+            [0, 0x8000, 1, 0x8001, 0x3E00, 0xBE00, 0x3F80], dtype="<u2"
+        )
         q = rng.choice(alphabet, size=(2, 4, 4096))
         k, v = rng.choice(alphabet, size=(2, 2, 4, 1024))
+        v[..., ::128] = 0x8000
         rope = rng.choice(alphabet, size=(4, 128))
         shared = batch.BatchKV(2)
         chunks = []
@@ -50,6 +53,8 @@ class LongNumerics(unittest.TestCase):
                     shared.values[0, b, :, p], cache.values[0, p]
                 )
                 cache.length += 1
+        with self.assertRaisesRegex(ValueError, "nonconsecutive"):
+            shared.attend(canonical_ops, 0, 3, rope, q[:, 3:], k[:, 3:], v[:, 3:])
 
     def test_empty_kv_preserves_singleton_signed_zero_values(self):
         path = Path(__file__).with_name("llama31-kv-step-oracle.py")

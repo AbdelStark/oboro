@@ -167,9 +167,14 @@ def _span(a, axis):
     )
 
 
-def _matmul(a, b):
+def _matmul(a, b, *, cached_right=None):
     """Round each exact dot once. Shapes are [batch, KV head, row, inner/col]."""
-    fa, fb = F64[a], F64[b]
+    fa = F64[a]
+    if cached_right is None:
+        fb = F64[b]
+        max_b = np.max(np.abs(fb), axis=-2, keepdims=True)
+    else:
+        fb, max_b, span_b = cached_right
     n = a.shape[-1]
     # Some BLAS implementations set speculative floating-point flags in tail
     # lanes. Every actual finite BF16 dot here fits the binary64 exponent range.
@@ -181,9 +186,7 @@ def _matmul(a, b):
     # at most gamma_n * sum(abs(products)), gamma_n < 2*n*2^-53. Bound this sum
     # by n*max(abs(a))*max(abs(b)); extra slack covers the endpoint arithmetic.
     err = (
-        (8 * n * n * UNIT_ROUNDOFF)
-        * np.max(np.abs(fa), axis=-1, keepdims=True)
-        * np.max(np.abs(fb), axis=-2, keepdims=True)
+        (8 * n * n * UNIT_ROUNDOFF) * np.max(np.abs(fa), axis=-1, keepdims=True) * max_b
     )
     out = _round_bits(np.nextafter(estimates - err, -np.inf))
     uncertain = out != _round_bits(np.nextafter(estimates + err, np.inf))
@@ -191,7 +194,9 @@ def _matmul(a, b):
         # If every possible partial sum fits 53 bits on a common dyadic lattice,
         # the estimate is exact, even at a rounding midpoint or cancellation.
         bits = 16 + (n - 1).bit_length()
-        exact = _span(a, -1)[..., :, None] + _span(b, -2)[..., None, :] + bits <= 53
+        if cached_right is None:
+            span_b = _span(b, -2)
+        exact = _span(a, -1)[..., :, None] + span_b[..., None, :] + bits <= 53
         out[uncertain & exact] = _round_bits(estimates[uncertain & exact] + 0.0)
         for batch, head, r, c in np.argwhere(uncertain & ~exact):
             out[batch, head, r, c] = _exact_dot(a[batch, head, r], b[batch, head, :, c])
