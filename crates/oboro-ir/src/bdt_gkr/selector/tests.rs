@@ -288,7 +288,7 @@ fn check_weight_kernel<F: ExtensionField>(gen: F) {
     table[11] = true;
     let [first, mut middle, _] = members(&table);
     middle.source_bits = 4;
-    middle.source_block = 6;
+    middle.source_block = 4;
     let map = [
         CutWeightMember {
             source_id: 17,
@@ -321,8 +321,8 @@ fn check_weight_kernel<F: ExtensionField>(gen: F) {
     let selected = [
         (1, 17, 9usize),
         (3, 17, 11),
-        (8, 17, 12),
-        (9, 17, 13),
+        (8, 17, 8),
+        (9, 17, 9),
         (10, 32, 0),
     ];
     let z: Vec<_> = (0..4).map(|i| gen + F::from_i64(i)).collect();
@@ -350,7 +350,16 @@ fn check_weight_kernel<F: ExtensionField>(gen: F) {
             }
         })
         .unwrap();
-        for row in 0..1 << bits {
+        let mut boolean = vec![F::ONE; 1 << bits];
+        plan.fill_boolean_kernel(source, &z, &mut boolean).unwrap();
+        for (row, &coefficient) in boolean.iter().enumerate() {
+            let wanted = selected
+                .iter()
+                .filter(|(_, s, orig)| *s == source && *orig == row)
+                .fold(F::ZERO, |sum, &(cut_row, _, _)| {
+                    sum + basis(cut_row, &z_lsb)
+                });
+            assert_eq!(coefficient, wanted);
             let y: Vec<_> = (0..bits)
                 .rev()
                 .map(|b| F::from_i64(((row >> b) & 1) as i64))

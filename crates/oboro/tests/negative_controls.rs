@@ -2219,3 +2219,117 @@ fn nc14_f13_rejects_relabelled_source_rows_with_equal_counts_and_weight_sum() {
         assert_eq!(verify(&claim), Err(IrError::F13CutWeightAccountMismatch));
     }
 }
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc14_private_weight_sumcheck_rejects_forged_rounds_and_retains_joint_openings() {
+    use oboro::ir::bdt_gkr::{
+        CheckInstanceId, CutPartition, CutWeightMember, PublicCutWeightPlan, PublicSelectorMember,
+        PublicSelectorRead,
+    };
+    use oboro::private_cut_weights::{CutWeightStatement, PrivateCutMasks};
+    let plan = PublicCutWeightPlan::new(
+        CutPartition {
+            instance_id: CheckInstanceId(1 << 50),
+            start: 19,
+            end: 23,
+            weight_elements_read: 2,
+        },
+        &[CutWeightMember {
+            source_id: 9,
+            geometry: PublicSelectorMember {
+                offset: 0,
+                local_bits: 2,
+                source_bits: 3,
+                source_block: 1,
+                selector: Some(PublicSelectorRead {
+                    bit_sources: &[0],
+                    entries: &[false, true],
+                }),
+            },
+        }],
+    )
+    .unwrap();
+    let z = [Ext12M31::W, Ext12M31::ONE];
+    let statement = CutWeightStatement {
+        plan: &plan,
+        source_id: 9,
+        source_root: [51; 64],
+        check_point_msb: &z,
+    };
+    let header = ObroHeader::new(
+        ArithmeticProfile::ExactCqis12M31WorldB,
+        RegimeFlags::default_zk_cached(),
+        0,
+    );
+    let weights = [0, 5, -4, 9, 1, 7, 3, -8];
+    let masks = PrivateCutMasks::prepare(3, 77, 0).unwrap();
+    let root = masks.commitment();
+    let messages = masks.prove(&header, &statement, &weights).unwrap();
+    let verified = statement
+        .replay(&header, &root, messages.masked_aggregate, &messages)
+        .unwrap();
+    let kernel = verified.claims().kernel;
+    assert_eq!(verified.claims().source_root, [51; 64]);
+    assert_eq!(verified.claims().schedule_digest, plan.schedule_digest());
+    let check = |m: &_| {
+        statement
+            .replay(&header, &root, messages.masked_aggregate, m)
+            .ok()
+    };
+    let mut changed = messages.clone();
+    changed.rounds[1][0] += Ext12M31::ONE;
+    assert!(check(&changed).is_none());
+    changed = messages.clone();
+    changed.rounds.pop();
+    assert!(check(&changed).is_none());
+    changed = messages.clone();
+    changed.mask_correction += Ext12M31::ONE;
+    assert!(check(&changed).is_none());
+    assert!(statement
+        .replay(
+            &header,
+            &root,
+            messages.masked_aggregate + Ext12M31::ONE,
+            &messages
+        )
+        .is_err());
+    // This two-endpoint forgery preserves the complete masked terminal equality.
+    // The returned state still requires the source and mask openings.
+    changed = messages.clone();
+    changed.masked_weight += Ext12M31::ONE;
+    changed.mask_correction -= kernel;
+    let pending = check(&changed).unwrap();
+    assert_ne!(
+        verified.claims().masked_weight,
+        pending.claims().masked_weight
+    );
+
+    for invalid in [
+        ObroHeader {
+            profile: ArithmeticProfile::NativeBf16Ziv,
+            ..header
+        },
+        ObroHeader {
+            version: 90,
+            ..header
+        },
+        ObroHeader {
+            payload_len: 1,
+            ..header
+        },
+        ObroHeader {
+            flags: RegimeFlags::from_bits_checked(0).unwrap(),
+            ..header
+        },
+        ObroHeader {
+            flags: RegimeFlags::from_bits_checked(header.flags.bits() | RegimeFlags::B_SYNC)
+                .unwrap(),
+            ..header
+        },
+    ] {
+        assert!(statement
+            .replay(&invalid, &root, messages.masked_aggregate, &messages)
+            .is_err());
+    }
+}

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use super::{block_weight, PublicSelectorMember, PublicSelectorPlan, SelectorRead};
 use crate::bdt_gkr::{CutPartition, BDT_GKR_MAX_PART_SIZE};
 use crate::IrError;
-use oboro_core::ExtensionField;
+use oboro_core::{ExtensionField, Sha512};
 
 /// An original source ID paired with the part of its registered dyadic layout
 /// used in this cut. The geometry's offset is relative to the cut start.
@@ -114,6 +114,128 @@ impl<'a> PublicCutWeightPlan<'a> {
             members: members.to_vec(),
             source_widths,
         })
+    }
+
+    pub fn source_bits(&self, source_id: u32) -> Result<u8, IrError> {
+        self.source_widths
+            .get(&source_id)
+            .copied()
+            .ok_or(IrError::F13CutWeightAccountMismatch)
+    }
+
+    pub fn check_bits(&self) -> u8 {
+        self.selectors.bits
+    }
+
+    /// Canonical commitment input for this public registration, including all
+    /// truth-table entries, high source blocks, the cut and full instance ID.
+    pub fn schedule_digest(&self) -> [u8; 64] {
+        let mut h = Sha512::new();
+        h.update(b"oboro:f13:registered-cut-weight-map:v1");
+        for x in [
+            self.cut.instance_id.0,
+            self.cut.start,
+            self.cut.end,
+            self.cut.weight_elements_read,
+            self.members.len() as u64,
+        ] {
+            h.update(&x.to_le_bytes());
+        }
+        for member in &self.members {
+            let g = member.geometry;
+            h.update(&member.source_id.to_le_bytes());
+            h.update(&(g.offset as u64).to_le_bytes());
+            h.update(&[g.local_bits, g.source_bits]);
+            h.update(&(g.source_block as u64).to_le_bytes());
+            h.update(&[u8::from(g.selector.is_some())]);
+            if let Some(read) = g.selector {
+                h.update(&[read.bit_sources.len() as u8]);
+                h.update(read.bit_sources);
+                for chunk in read.entries.chunks(256) {
+                    let mut block = [0; 256];
+                    for (dst, &value) in block.iter_mut().zip(chunk) {
+                        *dst = u8::from(value);
+                    }
+                    h.update(&block[..chunk.len()]);
+                }
+            }
+        }
+        h.finalize()
+    }
+
+    /// Fill public prover working memory with K(z,y) in Boolean row order.
+    /// This table is never committed. Repeated accesses to an original source
+    /// row add. Verifier evaluation uses `source_kernel` without this table.
+    pub fn fill_boolean_kernel<F: ExtensionField>(
+        &self,
+        source_id: u32,
+        z: &[F],
+        output: &mut [F],
+    ) -> Result<(), IrError> {
+        if output.len() != 1usize << self.source_bits(source_id)?
+            || z.len() != usize::from(self.check_bits())
+        {
+            return Err(IrError::F13CutWeightAccountMismatch);
+        }
+        fn scatter<F: ExtensionField>(
+            out: &mut [F],
+            point: &[F],
+            masks: &[usize],
+            table: &[bool],
+            addr: usize,
+            coefficient: F,
+        ) {
+            if let Some((&bit, rest)) = point.split_first() {
+                let (lo, hi) = out.split_at_mut(out.len() / 2);
+                scatter(
+                    lo,
+                    rest,
+                    &masks[1..],
+                    table,
+                    addr,
+                    coefficient * (F::ONE - bit),
+                );
+                scatter(
+                    hi,
+                    rest,
+                    &masks[1..],
+                    table,
+                    addr | masks[0],
+                    coefficient * bit,
+                );
+            } else if table[addr] {
+                out[0] += coefficient;
+            }
+        }
+        output.fill(F::ZERO);
+        for (member, selector) in self.members.iter().zip(&self.selectors.members) {
+            if member.source_id != source_id {
+                continue;
+            }
+            let g = member.geometry;
+            let (high, low) = z.split_at(selector.high_bits);
+            let block_size = 1usize << g.local_bits;
+            let start = g.source_block * block_size;
+            let mut masks = [0usize; 30];
+            let (table, addr) = match &selector.selector {
+                Some(read) => {
+                    for &(coord, mask) in &read.free {
+                        masks[coord] = mask;
+                    }
+                    (read.entries, read.fixed_address)
+                }
+                None => ([true].as_slice(), 0),
+            };
+            scatter(
+                &mut output[start..start + block_size],
+                low,
+                &masks[..low.len()],
+                table,
+                addr,
+                block_weight(selector.block, high),
+            );
+        }
+        Ok(())
     }
 
     /// Stream a linear combination of queries to one original source MLE.
