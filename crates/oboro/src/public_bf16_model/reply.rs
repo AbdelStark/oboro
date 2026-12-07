@@ -3,6 +3,8 @@
 //! joint receipts. A group is replayed on the K/V state accepted for every earlier
 //! position, so attention and greedy feedback cross group boundaries unchanged.
 //! A complete reply can instead open each registered tile once for all its groups.
+mod openings;
+
 use super::append::KV_BYTES_PER_POSITION;
 use super::block_joint::VerifiedProjection;
 use super::*;
@@ -10,6 +12,7 @@ use crate::public_bf16_projection::{ReplyCohort, ReplyWordLayout};
 use crate::public_bf16_singleton::CausalSequence;
 use oboro_core::{sha512, transcript::round_error_up, WireCursor};
 use oboro_pcs::udr::require_policy3_security;
+use std::sync::Arc;
 
 const REQUEST_HEADER: &[u8; 8] = b"OBRQ\x01\0\0\0";
 const PREFIX_HEADER: &[u8; 8] = b"OBRK\x01\0\0\0";
@@ -336,57 +339,70 @@ impl ModelRegistry {
         let mut links: Vec<_> = (0..groups.len())
             .map(|_| Vec::with_capacity(PROJECTION_COUNT))
             .collect();
-        for slot in 0..PROJECTION_COUNT {
-            let role = projection_role(slot)?;
-            let (rows, width) = projection_shape(role)?;
-            let slot = slot as u32;
-            let mut inputs = Vec::with_capacity(groups.len());
-            let mut hashes = Vec::with_capacity(groups.len());
-            let mut layouts: Vec<Vec<ReplyWordLayout>> =
-                (0..groups.len()).map(|_| Vec::new()).collect();
-            for (source, group) in sources.iter_mut().zip(&groups) {
-                let x = activations(source, slot, group.len(), width)?;
-                let mut hash = Sha512::new();
-                hash_words(&mut hash, &x);
-                hashes.push(hash);
-                inputs.push(x);
-            }
-            let mut offset = 0;
-            for tile in self.tiles(role)? {
-                let mut claims = Vec::with_capacity(groups.len());
-                for (g, source) in sources.iter_mut().enumerate() {
-                    let context = self.reply_group_context(request, g, slot, offset as u32)?;
-                    let bytes = source.next_tile(slot, offset as u32)?;
-                    let (y, sums, layout) =
-                        tile.read_cohort_with_layout(&context, &inputs[g], &bytes, limits)?;
-                    layouts[g].push(layout);
-                    hash_words(&mut hashes[g], &y);
-                    claims.push((context, y, sums));
+        let parallelism = if cfg!(feature = "parallel-reply") && groups.len() > 1 {
+            std::thread::available_parallelism().map_or(1, |n| n.get())
+        } else {
+            1
+        };
+        openings::verify(parallelism, |jobs| {
+            for slot in 0..PROJECTION_COUNT {
+                let role = projection_role(slot)?;
+                let (rows, width) = projection_shape(role)?;
+                let slot = slot as u32;
+                let mut inputs = Vec::with_capacity(groups.len());
+                let mut hashes = Vec::with_capacity(groups.len());
+                let mut layouts: Vec<Vec<ReplyWordLayout>> =
+                    (0..groups.len()).map(|_| Vec::new()).collect();
+                for (source, group) in sources.iter_mut().zip(&groups) {
+                    let x = activations(source, slot, group.len(), width)?;
+                    let mut hash = Sha512::new();
+                    hash_words(&mut hash, &x);
+                    hashes.push(hash);
+                    inputs.push(x);
                 }
-                let cohorts: Vec<_> = claims
-                    .iter()
-                    .zip(&inputs)
-                    .map(|((context, y, sums), x)| ReplyCohort {
-                        context: *context,
-                        activations: x,
-                        outputs: y,
-                        diagonals: sums,
-                    })
-                    .collect();
-                tile.verify_reply_opening(
-                    &cohorts,
-                    &openings.next_tile(slot, offset as u32)?,
-                    limits,
-                )?;
-                offset += tile.rows;
+                let input_bytes: usize = inputs.iter().flatten().map(|row| row.len() * 2).sum();
+                let inputs = Arc::new(inputs);
+                let mut offset = 0;
+                for tile in self.tiles(role)? {
+                    let mut claims = Vec::with_capacity(groups.len());
+                    let mut retained = input_bytes;
+                    for (g, source) in sources.iter_mut().enumerate() {
+                        let context = self.reply_group_context(request, g, slot, offset as u32)?;
+                        let bytes = source.next_tile(slot, offset as u32)?;
+                        let (y, sums, layout) =
+                            tile.read_cohort_with_layout(&context, &inputs[g], &bytes, limits)?;
+                        retained += y.iter().map(|row| row.len() * 2).sum::<usize>()
+                            + sums.iter().map(|row| row.len() * 4).sum::<usize>();
+                        layouts[g].push(layout);
+                        hash_words(&mut hashes[g], &y);
+                        claims.push((context, y, sums));
+                    }
+                    let opening = openings.next_tile(slot, offset as u32)?;
+                    let tile_inputs = Arc::clone(&inputs);
+                    jobs.submit(retained + opening.len(), move || {
+                        let cohorts: Vec<_> = claims
+                            .iter()
+                            .zip(tile_inputs.iter())
+                            .map(|((context, y, sums), x)| ReplyCohort {
+                                context: *context,
+                                activations: x,
+                                outputs: y,
+                                diagonals: sums,
+                            })
+                            .collect();
+                        tile.verify_reply_opening_with_workers(&cohorts, &opening, limits, 1)
+                    })?;
+                    offset += tile.rows;
+                }
+                if offset != rows {
+                    return Err(invalid("incomplete joint tile coverage"));
+                }
+                for ((link, hash), layouts) in links.iter_mut().zip(hashes).zip(layouts) {
+                    link.push((hash.finalize(), layouts));
+                }
             }
-            if offset != rows {
-                return Err(invalid("incomplete joint tile coverage"));
-            }
-            for ((link, hash), layouts) in links.iter_mut().zip(hashes).zip(layouts) {
-                link.push((hash.finalize(), layouts));
-            }
-        }
+            Ok(())
+        })?;
         openings.finish()?;
         for source in &mut sources {
             source.finish()?;

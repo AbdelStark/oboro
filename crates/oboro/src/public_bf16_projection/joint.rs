@@ -616,6 +616,21 @@ impl Bf16ProjectionAnchor {
         opening: &[u8],
         limits: &WireLimits,
     ) -> Result<(), OboroError> {
+        let workers = if cfg!(feature = "parallel-reply") && cohorts.len() > 1 {
+            std::thread::available_parallelism().map_or(1, |n| n.get().min(8))
+        } else {
+            1
+        };
+        self.verify_reply_opening_with_workers(cohorts, opening, limits, workers)
+    }
+
+    pub(crate) fn verify_reply_opening_with_workers(
+        &self,
+        cohorts: &[ReplyCohort],
+        opening: &[u8],
+        limits: &WireLimits,
+        workers: usize,
+    ) -> Result<(), OboroError> {
         let mut cur = open_frame(opening, OPENING, 1, limits.max_obp_bytes.min(MAX_FRAME))?;
         let nested = WireLimits {
             max_obp_bytes: cur.remaining(),
@@ -623,11 +638,6 @@ impl Bf16ProjectionAnchor {
         };
         self.validate_portable(&nested)?;
         let body = cur.read_exact(nested.max_obp_bytes)?;
-        let workers = if cfg!(feature = "parallel-reply") && cohorts.len() > 1 {
-            std::thread::available_parallelism().map_or(1, |n| n.get().min(8))
-        } else {
-            1
-        };
         let Prepared {
             mut transcript,
             rows,
