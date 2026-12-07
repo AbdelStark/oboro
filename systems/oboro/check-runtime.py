@@ -1,8 +1,10 @@
 """Run inside the built adapter image on CPU, before a provider launch."""
 
 import hashlib
+import importlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -16,8 +18,8 @@ base = Path("/opt/oboro")
 scripts = base / "src/scripts"
 sys.path.insert(0, str(scripts))
 sys.path.insert(0, str(scripts / "fidelity"))
-import canonical
-import canonical_ops
+canonical = importlib.import_module("canonical")
+canonical_ops = importlib.import_module("canonical_ops")
 
 spec = importlib.util.spec_from_file_location(
     "numeric", scripts / "llama31-l1-numeric.py"
@@ -36,6 +38,9 @@ check(
     == ("2.6.0+cu124", "2.1.3", "0.5.3"),
     "unexpected numerical runtime",
 )
+check(os.environ.get("OBORO_REPLAY_ARCHIVES") == "1", "expected indexed native replay")
+ctl = importlib.import_module("llama31_l1_model_pins")
+check(ctl.record()["digest_w_prime"] == "sha512:" + ctl.CHANGED_K, "control digest pin")
 numeric.load_kv()
 canonical_ops._unaries()  # Reads and authenticates the registered lookup table.
 rope = base / "src/crates/oboro/src/public_bf16_singleton"
