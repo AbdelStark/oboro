@@ -26,6 +26,9 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(test)]
+extern crate self as oboro_pcs;
+
 pub mod circle;
 pub mod interlevel;
 pub mod mask_ledger;

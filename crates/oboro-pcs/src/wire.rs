@@ -14,6 +14,7 @@ pub use private_digit::{
 };
 mod private_model_fold;
 pub use private_model_fold::{
+    ApprovedMatrixCenterV1, PrivateMatrixCenterCheckV1, PrivateMatrixCenterReceiptV1,
     PrivateModelFoldCountsV2, PrivateModelFoldVerifierV2, PrivateSingletonModelPlanV2,
     PrivateTokenFoldDrawV2, PrivateTokenFoldEndpointsV2, PrivateTokenFoldVerifierV2,
     PrivateTokenPscProjectionV2, PrivateWitnessFoldVerifierV2,
