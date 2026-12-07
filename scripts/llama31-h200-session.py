@@ -33,7 +33,7 @@ def read(path):
     return json.loads(path.read_bytes())
 
 
-def setup(base, session, shards):
+def setup(base, session, shards, *, run_command=measured):
     start = time.monotonic_ns()
     issuer = base / "issuer"
     reg = session / "reg"
@@ -41,18 +41,18 @@ def setup(base, session, shards):
     ranges = [(224, 225), *((i, i + 7) for i in range(0, 224, 7))]
     def register(pair):
         a, b = pair
-        measured([issuer, "register", reg, "128000", str(a), str(b), *shards],
+        run_command([issuer, "register", reg, "128000", str(a), str(b), *shards],
                  session / f"register-{a:03}.log")
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(register, ranges))
-    measured([issuer, "seal", reg], session / "seal.json")
+    run_command([issuer, "seal", reg], session / "seal.json")
     pin = read(session / "seal.json")["registry_sha512"]
-    measured([issuer, "enroll-full-embedding", session / "enrolled",
+    run_command([issuer, "enroll-full-embedding", session / "enrolled",
               reg / "public/registry.bin", pin, *shards], session / "enroll.json")
     record(session / "commit-time.json", {"seconds": (time.monotonic_ns() - start) / 1e9})
 
 
-def issue(base, session, request, numeric, shards, lanes):
+def issue(base, session, request, numeric, shards, lanes, *, run_command=measured):
     issuer = base / "issuer"
     reg = session / "enrolled/public/registry.bin"
     pin = read(session / "enroll.json")["registry_sha512"]
@@ -65,7 +65,7 @@ def issue(base, session, request, numeric, shards, lanes):
     tokens = struct.unpack_from("<1024I", data, 16)
     req_pin = hashlib.sha512(data).hexdigest()
     directory = request / "embeddings"
-    measured([issuer, "open-enrolled-embedding", session / "enrolled", pin,
+    run_command([issuer, "open-enrolled-embedding", session / "enrolled", pin,
               read(session / "enroll.json")["private_index_sha512"], directory,
               *map(str, tokens[:-1]), "--", *shards], request / "open.json")
     run = request / "run"
@@ -82,7 +82,7 @@ def issue(base, session, request, numeric, shards, lanes):
     def worker(pair):
         first, end = pair
         log = request / f"tiles-{first:03}.json"
-        measured([issuer, "reply", run, session / "reg/registration", numeric / "captures.bf16le",
+        run_command([issuer, "reply", run, session / "reg/registration", numeric / "captures.bf16le",
                   pin, req_pin, str(first), str(end), *shards], log,
                  env=dict(os.environ, OBORO_TILE_WORKERS="4" if first == 224 else "2"))
         return read(log)
@@ -95,14 +95,14 @@ def issue(base, session, request, numeric, shards, lanes):
     (run / ".receipt-staging").rmdir()
     # Synchronize the staged package before exposing the release directory.
     stage = request / "packed"
-    pack_time = measured(["python3", base / "src/scripts/inferenceproofs-verify.py", "pack-linked",
+    pack_time = run_command(["python3", base / "src/scripts/inferenceproofs-verify.py", "pack-linked",
                           run, stage], request / "pack.log")
     parts = sorted(stage.iterdir())
     if len(parts) != 33 or any(p.stat().st_size > 64 << 30 for p in parts):
         raise ValueError("invalid part count or extent")
-    subprocess.run(["sync", "-f", stage], check=True)
+    run_command(["sync", "-f", stage], request / "sync-stage.log")
     stage.rename(request / "parts")
-    subprocess.run(["sync", "-f", request], check=True)
+    run_command(["sync", "-f", request], request / "sync-parts.log")
     return {"issuance_wall_seconds": kernel_wall, "packing_wall_seconds": pack_time,
             "request_sha512": req_pin, "registry_sha512": pin, "parts": len(parts),
             "proof_bytes": sum(p.stat().st_size for p in (request / "parts").iterdir())}
