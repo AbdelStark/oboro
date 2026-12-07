@@ -207,6 +207,10 @@ def observe(version, slot, pin):
                 "mount": mount, "directory_inode": identity(actual), "same_validated_nbd_directory": same_disk,
                 "same_original_archive_directory": os.path.samefile(actual, arch / "io/proofs" / ident),
             }
+            if slot == 2 and ident in ("reply-0", "reply-1"):
+                hot = Path("/srv/oboro/verified-public-target/slot-2") / ident
+                expect(mount["fs"] == "ext4" and os.path.samefile(actual, hot), "local hot-directory inode changed")
+                live["unbound"][ident]["same_verified_local_hot_directory"] = True
             continue
         entry = bound_by_id[ident]
         expect(mount == entry["after"] and identity(actual) == entry["source_and_target_inode"] ==

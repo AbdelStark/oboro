@@ -161,6 +161,19 @@ def reduce_slot(records, version, slot, public, complete, require_launches):
                    and "ro" in r["mount"]["security_options"], "unbound private source differs")
         out["unbound_current_sources"] = {k: {"fs": r["mount"]["fs"], "same_original_archive_directory":
                                               r["same_original_archive_directory"]} for k, r in live["unbound"].items()}
+    if slot == 2 and live["init_pid"] and "unbound" in live:
+        hot = read(ev / "hot-bindings-live.json")
+        expect(timestamp_ns(hot["observed_utc"]) <= opened, "earlier hot mount receipt recorded after NBD changes")
+        for i in ("reply-0", "reply-1"):
+            original = hot["current_namespaces"]["2-reverify"][i]
+            previous = [r for rs in hot["mount_records"].values() for r in rs if r[0:2] == ["2-reverify", i]]
+            total = sum(sz for (ident, _), (sz, _) in expected.items() if ident == i)
+            expect(original == {"filesystem": "ext4", "readonly": True, "registered_mount": True,
+                                "same_local_inode_and_device": True} and
+                   any(r[3:] == [total, pin] for r in previous) and
+                   live["unbound"][i].get("same_verified_local_hot_directory") is True,
+                   "published existing hot mount and re-observed NBD namespace differ")
+        out["earlier_ext4_hot_mounts_reconciled"] = ["reply-0", "reply-1"]
     out.update(status="recorded", binding_receipt_sha256=b["raw_sha256"], installer_started=b["installer_started"],
                already_completed=b["already_completed"], container_started_utc=live["started_utc"],
                container_restart_count_at_observation=live["restart_count"], live_mount_namespace=bool(live["init_pid"]), bindings=pairs)
