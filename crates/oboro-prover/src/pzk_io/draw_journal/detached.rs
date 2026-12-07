@@ -124,18 +124,22 @@ impl<'v, 'a, F: ExtensionField> PrivateTokenPscGeneration<'v, 'a, F> {
         limits: &WireLimits,
     ) -> Result<PrivateTokenPscBurn, ProverError> {
         Ok(self
-            .project_and_burn(journal, lookups, prefix, base_rows, limits)?
+            .project_and_burn(journal, lookups, prefix, base_rows, limits, || {
+                journal.recompute_root().map(|r| (r, ()))
+            })?
+            .0
             .receipt)
     }
 
-    fn project_and_burn(
+    fn project_and_burn<R>(
         mut self,
         journal: &PrivateTokenDrawJournal<'_>,
         lookups: &PrivateLookupPlanV2,
         prefix: &[u8],
         base_rows: &[Vec<F>],
         limits: &WireLimits,
-    ) -> Result<BurnedRows<F>, ProverError> {
+        original: impl FnOnce() -> Result<([u8; 64], R), ProverError>,
+    ) -> Result<(BurnedRows<F>, R), ProverError> {
         let io = self.verifier.authenticated_input();
         let (_, _, source) = self.verifier.witness_layout::<F>()?;
         if journal.root != io.token_sources[0].root
@@ -178,17 +182,21 @@ impl<'v, 'a, F: ExtensionField> PrivateTokenPscGeneration<'v, 'a, F> {
         self.blocks.ledger.finalize_epoch()?;
         let draw = projection.derive_draw(base_rows, folded.expose_secret())?;
         let row_root = *draw.row_root();
-        let burn = journal.reserve_fold(draw, limits)?;
-        Ok(BurnedRows {
-            folded,
-            receipt: PrivateTokenPscBurn {
-                token_root: *burn.root(),
-                witness_root: self.blocks.witness_root,
-                row_root,
-                raw_draws: burn.raw_draws().to_vec(),
-                attempt: burn.attempt(),
+        let (auth, raw) = draw.into_source_draws(journal.plan.source_id, journal.plan.layout)?;
+        let (burn, material) = journal.reserve_material(auth, raw, limits, original)?;
+        Ok((
+            BurnedRows {
+                folded,
+                receipt: PrivateTokenPscBurn {
+                    token_root: *burn.root(),
+                    witness_root: self.blocks.witness_root,
+                    row_root,
+                    raw_draws: burn.raw_draws().to_vec(),
+                    attempt: burn.attempt(),
+                },
             },
-        })
+            material,
+        ))
     }
 }
 

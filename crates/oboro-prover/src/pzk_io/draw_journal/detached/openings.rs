@@ -59,9 +59,22 @@ impl<'v, 'a, F: ExtensionField> PrivateTokenOpeningGeneration<'v, 'a, F> {
         let verifier = self.generation.verifier;
         let limits = verifier.limits();
         let (geometry, _, source) = verifier.witness_layout::<F>()?;
-        let burned = self
-            .generation
-            .project_and_burn(journal, lookups, prefix, base_rows, limits)?;
+        let (burned, client) = self.generation.project_and_burn(
+            journal,
+            lookups,
+            prefix,
+            base_rows,
+            limits,
+            || {
+                let tree = journal.witness.committed_token_rows(
+                    &journal.plan,
+                    journal.prompt_len,
+                    journal.checks,
+                    &journal.opening,
+                )?;
+                Ok((tree.root(), tree))
+            },
+        )?;
         let receipt = burned.receipt;
         let q = receipt.raw_draws();
         let model_bytes = verifier.model_geometry().planned_bytes(q, limits)?;
@@ -121,19 +134,20 @@ impl<'v, 'a, F: ExtensionField> PrivateTokenOpeningGeneration<'v, 'a, F> {
         out.resize(model.end, 0);
         append_original(
             out,
-            self.witness,
+            self.witness.open_q44(geometry.cap_depth, q)?,
             geometry,
             &receipt.witness_root,
             q,
             limits,
         )?;
-        let client = journal.witness.committed_token_rows(
-            &journal.plan,
-            journal.prompt_len,
-            journal.checks,
-            &journal.opening,
+        append_original(
+            out,
+            client.open(token_geometry.cap_depth, q)?,
+            token_geometry,
+            &receipt.token_root,
+            q,
+            limits,
         )?;
-        append_original(out, client, token_geometry, &receipt.token_root, q, limits)?;
         if out.len() != size {
             return Err(invalid(
                 "private auxiliary artifact differs from planned length",
@@ -155,18 +169,13 @@ fn oversize() -> ProverError {
 
 fn append_original(
     out: &mut Vec<u8>,
-    source: CommittedWitnessRows,
+    opened: oboro_pcs::Q44OpeningBundle,
     geometry: Q44SegmentGeometry,
     root: &[u8; 64],
     q: &[usize],
     limits: &oboro_core::WireLimits,
 ) -> Result<(), ProverError> {
-    if source.root() != *root {
-        return Err(invalid(
-            "selected original source has a different salted root",
-        ));
-    }
-    let bundle = Redacted::new(source.open_q44(geometry.cap_depth, q)?);
+    let bundle = Redacted::new(opened);
     bundle
         .expose_secret()
         .verify_segment(geometry, q, root, limits)?;
