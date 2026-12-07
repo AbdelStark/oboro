@@ -422,10 +422,13 @@ pub(super) fn reply(args: &[String], indexed: bool) -> Result<()> {
     let [directory, registry_pin, request_pin, extra @ ..] = args else {
         return Err("expected RUN REGISTRY_PIN REQUEST_PIN [PARTS]".into());
     };
-    let run = Path::new(directory);
+    // Absolute opens identify every public input even when strace cannot resolve a descriptor.
+    // Joining the working directory preserves symlinks for the existing file checks.
+    let directory = std::path::absolute(directory)?;
+    let run = directory.as_path();
     let (meta, parts) = match (indexed, extra) {
         (false, []) => (run.join("00/public"), None),
-        (true, [proof]) => (run.to_owned(), Some(Path::new(proof))),
+        (true, [proof]) => (run.to_owned(), Some(std::path::absolute(proof)?)),
         _ => return Err("wrong arguments for reply transport".into()),
     };
     let registry_bytes = read_bounded(&meta.join("registry.bin"), MAX_REGISTRY_BYTES)?;
@@ -433,7 +436,7 @@ pub(super) fn reply(args: &[String], indexed: bool) -> Result<()> {
     let request = ReplyRequest::decode(&request_bytes, sha512_pin::parse_digest(request_pin)?)?;
     let registry = ModelRegistry::decode(&registry_bytes, sha512_pin::parse_digest(registry_pin)?)?;
     let result = if let Some(proof) = parts {
-        super::reply_parts::verify(run, proof, &registry, &request)?
+        super::reply_parts::verify(run, &proof, &registry, &request)?
     } else {
         verify_directories(run, &registry, &request, &registry_bytes, &request_bytes)?
     };
