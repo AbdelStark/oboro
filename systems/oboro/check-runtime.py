@@ -39,6 +39,9 @@ check(
     "unexpected numerical runtime",
 )
 check(os.environ.get("OBORO_REPLAY_ARCHIVES") == "1", "expected indexed native replay")
+check(os.environ.get("OBORO_PACKED_CLAIMS") == "1", "expected packed OBPC issuance")
+blocked = importlib.import_module("llama31-l1-batch")
+check(callable(blocked.block), "missing blocked prefill entry point")
 ctl = importlib.import_module("llama31_l1_model_pins")
 check(ctl.record()["digest_w_prime"] == "sha512:" + ctl.CHANGED_K, "control digest pin")
 numeric.load_kv()

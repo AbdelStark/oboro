@@ -3,6 +3,7 @@ FROM pytorch/pytorch@sha256:0cf3402e946b7c384ba943ee05c90b4c5a4a05227923921f2b09
 COPY --from=rust /usr/local/rustup/toolchains/1.89.0-x86_64-unknown-linux-gnu/ /opt/rust/
 ENV PATH=/opt/rust/bin:/opt/conda/bin:/usr/local/cuda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin CARGO_TARGET_DIR=/tmp/target
 FROM toolchain AS compiler
+ENV CARGO_HOME=/tmp/cargo RUSTC=/opt/rust/bin/rustc RUSTDOC=/opt/rust/bin/rustdoc RUSTFLAGS="--sysroot /opt/rust"
 WORKDIR /opt/oboro/src
 ADD source.tar .
 RUN OBORO_CUDA_ARCH=sm_90a cargo build --offline --locked --release -j2 -p oboro --features cuda,simd-sha512 --example prove_llama_singleton && \
@@ -13,7 +14,7 @@ RUN OBORO_CUDA_ARCH=sm_90a cargo build --offline --locked --release -j2 -p oboro
 FROM pytorch/pytorch@sha256:0cf3402e946b7c384ba943ee05c90b4c5a4a05227923921f2b0918c011cfaf56
 WORKDIR /opt/oboro
 COPY --from=compiler /opt/oboro/issuer /opt/oboro/receiver ./
-COPY --from=compiler /opt/oboro/src/scripts/inferenceproofs-adapter.py /opt/oboro/src/scripts/inferenceproofs-verify.py /opt/oboro/src/scripts/llama31-h200-session.py /opt/oboro/src/scripts/llama31-l1-numeric.py /opt/oboro/src/scripts/llama31-kv-step-oracle.py /opt/oboro/src/scripts/llama31_l1_capture.py /opt/oboro/src/scripts/llama31_l1_model_pins.py /opt/oboro/src/scripts/llama31_block_arithmetic.py /opt/oboro/src/scripts/llama31_block_rope.py ./src/scripts/
+COPY --from=compiler /opt/oboro/src/scripts/inferenceproofs-adapter.py /opt/oboro/src/scripts/inferenceproofs-verify.py /opt/oboro/src/scripts/llama31-h200-session.py /opt/oboro/src/scripts/llama31-l1-numeric.py /opt/oboro/src/scripts/llama31-l1-batch.py /opt/oboro/src/scripts/llama31-kv-step-oracle.py /opt/oboro/src/scripts/llama31_l1_capture.py /opt/oboro/src/scripts/llama31_l1_model_pins.py /opt/oboro/src/scripts/llama31_block_arithmetic.py /opt/oboro/src/scripts/llama31_block_rope.py ./src/scripts/
 COPY --from=compiler /opt/oboro/src/scripts/fidelity/canonical.py /opt/oboro/src/scripts/fidelity/canonical_ops.py /opt/oboro/src/scripts/fidelity/canonical_linear.py /opt/oboro/src/scripts/fidelity/observations.py ./src/scripts/fidelity/
 COPY --from=compiler /opt/oboro/src/docs/measurements/llama31-8b-public-singleton-proof.json /opt/oboro/src/docs/measurements/llama31-8b-public-pair-proof.json ./src/docs/measurements/
 COPY --from=compiler /opt/oboro/src/crates/oboro-ir/src/native_fp/bf16-unary-v1.bin ./src/crates/oboro-ir/src/native_fp/
@@ -21,7 +22,7 @@ COPY --from=compiler /opt/oboro/src/crates/oboro/src/public_bf16_singleton/rope-
 COPY --from=compiler /opt/oboro/src/crates/oboro/src/public_bf16_singleton/rope-positions-0-1023.bin ./src/crates/oboro/src/public_bf16_singleton/
 COPY inputs /opt/oboro/inputs
 COPY build-info.json ./
-ENV OBORO_REPLAY_ARCHIVES=1 PYTHONPATH=/opt/oboro/deps PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 HOME=/tmp
+ENV OBORO_REPLAY_ARCHIVES=1 OBORO_PACKED_CLAIMS=1 PYTHONPATH=/opt/oboro/deps PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 HOME=/tmp
 RUN dpkg-deb -x inputs/libunwind8_*.deb /opt/oboro/trace && \
     dpkg-deb -x inputs/strace_*.deb /opt/oboro/trace && \
     printf '%s\n' '#!/bin/sh' 'exec /lib64/ld-linux-x86-64.so.2 --library-path /opt/oboro/trace/usr/lib/x86_64-linux-gnu /opt/oboro/trace/usr/bin/strace "$@"' > /usr/local/bin/strace && \
