@@ -75,3 +75,10 @@ python3 "$tools/collect.py" /path/to/ssh.conf oboro-h200 /workspace/oboro-l1 "$s
 ```
 
 Use the InferenceProofs checkout and Python environment pinned in the numerical recipe. The validator checks each completed adapter job, adapter result and native command line against the frozen upstream schemas. It rechecks every winner and full-vocabulary digest against the pinned per-position reference, reconstructs the token statement and registry pins, checks the native process trace for attempted network calls and model access, and counts distinct opened artifacts. A complete accepted trial opens 336 shared openings and 32 sets of 336 claims, 7,200 activation arrays and 1,023 embeddings. This command validates the records present in the archive. For a full three-slot campaign expect fifteen honest completions, fifteen fresh positive twins, fifteen verifier control outcomes and three separate producer control outcomes.
+
+
+To check a complete campaign, first run the full capture comparison from the numerical recipe for each request and collect its resulting `comparison.json`. This final command requires all fifteen honest trials, all positive twins and verifier rejections, and all three P1 refusals. It checks each single-field mutation against its seed and genuine changed-K descriptor and recomputes the frozen paired fidelity test from the verified replies.
+
+```sh
+/tmp/frozen-iproofs/.venv/bin/python "$tools/campaign.py" /archive/evidence /tmp/frozen-iproofs
+```
