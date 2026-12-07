@@ -98,6 +98,7 @@ macro_rules! impl_extension_field {
             fn from_i64(x: i64) -> Self {
                 Self::from_i64(x)
             }
+            #[inline]
             fn scale_m31(self, s: M31) -> Self {
                 self.scale_m31(s)
             }
@@ -270,8 +271,15 @@ impl M31 {
 
     #[inline]
     pub const fn mul_const(self, rhs: Self) -> Self {
-        let prod = (self.0 as u64) * (rhs.0 as u64);
-        Self::from_u64(prod)
+        let product = (self.0 as u64) * (rhs.0 as u64);
+        // Both factors are canonical, so product <= (p - 1)^2. Its high
+        // 31-bit quotient is at most p - 3 and the low part is at most p.
+        let folded = (product as u32 & M31_PRIME) + (product >> 31) as u32;
+        Self(if folded >= M31_PRIME {
+            folded - M31_PRIME
+        } else {
+            folded
+        })
     }
 
     /// Exponentiation by squaring.

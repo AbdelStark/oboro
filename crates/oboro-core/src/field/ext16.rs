@@ -63,8 +63,15 @@ impl Ext16M31 {
         Some(Self::from_m31_limbs(limbs))
     }
 
+    #[inline]
     pub fn scale_m31(self, s: M31) -> Self {
-        Self(self.0.map(|x| x.scale_m31(s)))
+        let [a, b, c, d] = self.0;
+        Self::new(
+            a.scale_m31(s),
+            b.scale_m31(s),
+            c.scale_m31(s),
+            d.scale_m31(s),
+        )
     }
 
     pub fn halve(self) -> Self {

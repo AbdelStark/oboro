@@ -715,6 +715,15 @@ fn ext16_rejects_modular_alias_in_challenge_encoding() {
     let mut bytes = Ext16M31::ONE.to_le_bytes();
     bytes[60..64].copy_from_slice(&M31_PRIME.to_le_bytes());
     assert_eq!(Ext16M31::read_le_bytes(&bytes), None);
+
+    // (-1)^2 folds once to p + 1. Omitting the final subtraction would
+    // give a noncanonical encoding of the same residue as 1.
+    let minus_one = -M31::ONE;
+    let scaled = Ext16M31::from_m31(minus_one).scale_m31(minus_one);
+    assert_eq!(scaled, Ext16M31::ONE);
+    let mut forged = scaled.to_le_bytes();
+    forged[..4].copy_from_slice(&(M31_PRIME + 1).to_le_bytes());
+    assert_eq!(Ext16M31::read_le_bytes(&forged), None);
 }
 
 #[test]

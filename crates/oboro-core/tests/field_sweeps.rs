@@ -186,6 +186,12 @@ fn gaussian_product(a: Ext16M31, b: Ext16M31) -> Ext16M31 {
 fn ext16_products_match_schoolbook_and_flat_gaussian_on_seeded_and_boundary_limbs() {
     limb_triples("ext16-toom4", |case, limbs| {
         let [a, b, c] = limbs.map(Ext16M31::from_m31_limbs);
+        for scalar in [M31::ZERO, M31::ONE, -M31::ONE, limbs[1][0]] {
+            let expected = limbs[0].map(|x| {
+                (u64::from(x.value()) * u64::from(scalar.value()) % u64::from(M31_PRIME)) as u32
+            });
+            assert_eq!(a.scale_m31(scalar).to_m31_limbs().map(M31::value), expected);
+        }
         let product = gaussian_product(a, b);
         assert_eq!(a.mul_toom4(b), product, "Toom-4, case {case}");
         assert_eq!(a.mul_schoolbook(b), product, "schoolbook, case {case}");
