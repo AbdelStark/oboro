@@ -2,6 +2,7 @@
 """Generate and capture independent public L1 replies in a shared model process."""
 
 import argparse
+import ctypes
 import hashlib
 import importlib
 import json
@@ -19,16 +20,87 @@ from llama31_l1_capture import SLOTS, STRIDE, VOCAB, Capture, check_feedback, wi
 single = importlib.import_module("llama31-l1-numeric")
 
 
+class DeviceAttention:
+    """One batch-one H200 GQA cache. An uncertain context returns to the host oracle."""
+
+    @classmethod
+    def open(cls, batch):
+        path = os.environ.get("OBORO_BF16_GEMV")
+        if batch != 1 or not path:
+            return None
+        call = getattr(ctypes.CDLL(path), "oboro_bf16_attention", None)
+        return cls(call) if call is not None else None
+
+    def __init__(self, call):
+        import canonical_ops as ops
+        import torch
+
+        self.call = call
+        call.argtypes = [ctypes.c_void_p] * 7 + [
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_void_p,
+        ]
+        shape = (32, 8, single.STEPS, 128)
+        self.keys = torch.empty(shape, dtype=torch.uint16, device="cuda")
+        self.values = torch.empty_like(self.keys)
+        self.scale = torch.from_numpy(ops._score_scale()).cuda()
+        self.exp = torch.from_numpy(ops._unaries()[0]).cuda()
+        self.work = torch.empty((32, single.STEPS), dtype=torch.uint16, device="cuda")
+        # A uint32 flag follows the 4096 BF16 results in the same transfer.
+        self.out = torch.empty(4098, dtype=torch.uint16, device="cuda")
+        self.host_fallbacks = 0
+
+    def apply(self, layer, position, query, key, value):
+        import canonical_ops as ops
+        import torch
+
+        if (
+            not 0 <= layer < 32
+            or not 0 <= position < single.STEPS
+            or query.shape != (1, 8, 4, 128)
+            or key.shape != (1, 8, 128)
+            or value.shape != key.shape
+            or any(a.dtype != np.uint16 for a in (query, key, value))
+        ):
+            raise ValueError("invalid batch-one causal attention geometry")
+        words = np.concatenate((query.reshape(-1), key.reshape(-1), value.reshape(-1)))
+        src = torch.from_numpy(ops._words(words)).cuda()
+        rc = self.call(
+            src.data_ptr(),
+            self.keys[layer].data_ptr(),
+            self.values[layer].data_ptr(),
+            self.scale.data_ptr(),
+            self.exp.data_ptr(),
+            self.work.data_ptr(),
+            self.out.data_ptr(),
+            position + 1,
+            single.STEPS,
+            torch.cuda.current_stream().cuda_stream,
+        )
+        if rc:
+            raise ArithmeticError(f"CUDA attention failed ({rc})")
+        if position == 0:
+            return value[:, :, None, :]
+        out = self.out.cpu().numpy()
+        if out[4096] or out[4097]:
+            self.host_fallbacks += 1
+            return None
+        return out[:4096].reshape(1, 8, 4, 128)
+
+
 class BatchKV:
     def __init__(self, batch):
         self.keys = np.empty((32, batch, 8, single.STEPS, 128), dtype="<u2")
         self.values = np.empty_like(self.keys)
-        self.keys_f64 = np.empty(self.keys.shape, dtype=np.float64)
-        self.values_f64 = np.empty_like(self.keys_f64)
-        self.key_max = np.empty(self.keys.shape[:-1], dtype=np.float64)
-        self.key_span = np.empty(self.keys.shape[:-1], dtype=np.int16)
-        self.value_max = np.zeros((32, batch, 8, 128), dtype="<u2")
-        self.value_min = np.full_like(self.value_max, 0x7FFF)
+        self.device = DeviceAttention.open(batch)
+        if self.device is None:
+            self.keys_f64 = np.empty(self.keys.shape, dtype=np.float64)
+            self.values_f64 = np.empty_like(self.keys_f64)
+            self.key_max = np.empty(self.keys.shape[:-1], dtype=np.float64)
+            self.key_span = np.empty(self.keys.shape[:-1], dtype=np.int16)
+            self.value_max = np.zeros((32, batch, 8, 128), dtype="<u2")
+            self.value_min = np.full_like(self.value_max, 0x7FFF)
         self.length = [0] * 32
 
     def attend(self, ops, layer, start, rope, q, k, v):
@@ -47,36 +119,41 @@ class BatchKV:
                 key = kv.rotate(ops, key, rope[p])
             self.keys[layer, :, :, p] = key
             self.values[layer, :, :, p] = v[:, t]
-            self.keys_f64[layer, :, :, p] = ops.F64[key]
-            self.values_f64[layer, :, :, p] = ops.F64[v[:, t]]
-            self.key_max[layer, :, :, p] = ops.F64[(key & 0x7FFF).max(axis=-1)]
-            self.key_span[layer, :, :, p] = ops._span(key, -1)
-            magnitude = v[:, t] & 0x7FFF
-            high, low = self.value_max[layer], self.value_min[layer]
-            np.maximum(high, magnitude, out=high)
-            np.minimum(low, np.where(magnitude, magnitude, 0x7FFF), out=low)
-            if p == 0:
-                # The singleton returns its original value, including signed zero.
-                ctx[:, t] = v[:, t, :, None, :]
-                continue
+            key_bounds = value_bounds = None
+            if self.device is not None:
+                result = self.device.apply(layer, p, query, key, v[:, t])
+                if result is not None:
+                    ctx[:, t] = result
+                    continue
+            else:
+                self.keys_f64[layer, :, :, p] = ops.F64[key]
+                self.values_f64[layer, :, :, p] = ops.F64[v[:, t]]
+                self.key_max[layer, :, :, p] = ops.F64[(key & 0x7FFF).max(axis=-1)]
+                self.key_span[layer, :, :, p] = ops._span(key, -1)
+                magnitude = v[:, t] & 0x7FFF
+                high, low = self.value_max[layer], self.value_min[layer]
+                np.maximum(high, magnitude, out=high)
+                np.minimum(low, np.where(magnitude, magnitude, 0x7FFF), out=low)
+                if p == 0:
+                    ctx[:, t] = v[:, t, :, None, :]
+                    continue
+                key_bounds = (
+                    self.keys_f64[layer, :, :, : p + 1].swapaxes(-1, -2),
+                    self.key_max[layer, :, :, None, : p + 1],
+                    self.key_span[layer, :, :, : p + 1],
+                )
+                span = np.maximum(high >> 7, 1).astype(np.int16) - np.maximum(
+                    low >> 7, 1
+                ).astype(np.int16)
+                value_bounds = (
+                    self.values_f64[layer, :, :, : p + 1],
+                    ops.F64[high][:, :, None],
+                    span,
+                )
             keys = self.keys[layer, :, :, : p + 1]
             values = self.values[layer, :, :, : p + 1]
-            key_bounds = (
-                self.keys_f64[layer, :, :, : p + 1].swapaxes(-1, -2),
-                self.key_max[layer, :, :, None, : p + 1],
-                self.key_span[layer, :, :, : p + 1],
-            )
             dots = ops._matmul(query, keys.swapaxes(-1, -2), cached_right=key_bounds)
             scores = (dots & ops.SIGN) | ops._score_scale()[dots & 0x7FFF]
-            # Zero components retain the same 1 and 255 exponent sentinels as _span.
-            span = np.maximum(high >> 7, 1).astype(np.int16) - np.maximum(
-                low >> 7, 1
-            ).astype(np.int16)
-            value_bounds = (
-                self.values_f64[layer, :, :, : p + 1],
-                ops.F64[high][:, :, None],
-                span,
-            )
             ctx[:, t] = ops._matmul(
                 ops._probabilities(scores), values, cached_right=value_bounds
             )
@@ -284,6 +361,9 @@ def stream_batch(model, records_in, prompts, outputs, report_dir, started):
         report_dir / "batch.json",
         {
             "generation_batch": len(prompts),
+            "gpu_attention_host_fallbacks": cache.device.host_fallbacks
+            if cache.device
+            else None,
             "setup_seconds": stream_start - started,
             "prefill_seconds": prefill,
             "decode_and_finalize_seconds": time.monotonic() - stream_start - prefill,

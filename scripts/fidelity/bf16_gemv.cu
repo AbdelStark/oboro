@@ -143,3 +143,130 @@ extern "C" int oboro_bf16_round_f64(const double *values, uint16_t *out, size_t 
     }
     return 0;
 }
+
+namespace {
+// A nonzero BF16 product is an integer with at most 16 bits times a power of two.
+// These bounds certify exact accumulation for any grouping on the common lattice.
+struct AttentionDot {
+    double sum = 0;
+    int least = 512, greatest = -1;
+
+    __device__ void add(uint16_t a, uint16_t b) {
+        if ((a & 0x7fff) && (b & 0x7fff)) {
+            int e = max(1, (a >> 7) & 255) + max(1, (b >> 7) & 255);
+            least = min(least, e);
+            greatest = max(greatest, e);
+            sum += widen(a) * widen(b);
+        }
+    }
+
+    __device__ uint16_t rounded(int n) const {
+        if (greatest < 0) return 0;
+        if (greatest - least + 16 + (32 - __clz(n - 1)) <= 53)
+            return round_bf16(sum == 0 ? 0.0 : sum);
+        // |a*b| < 2^(ea+eb-252), including both subnormal operands.
+        return certify(sum, 8.0 * n * n * 0x1p-53, ldexp(1.0, greatest - 252));
+    }
+};
+
+__global__ void append_kv(const uint16_t* input, uint16_t* keys, uint16_t* values,
+                          int position, int capacity, uint32_t* unresolved) {
+    unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
+    unsigned index = ((i / 128) * capacity + position) * 128 + i % 128;
+    keys[index] = input[4096 + i];
+    values[index] = input[5120 + i];
+    if (i == 0) *unresolved = 0;
+}
+
+// Four warps per CTA each score one causal key against one query head.
+__global__ void attention_scores(const uint16_t* q, const uint16_t* keys, const uint16_t* scale,
+                                 uint16_t* scores, int n, int capacity, uint32_t* unresolved) {
+    unsigned lane = threadIdx.x % 32, pos = blockIdx.x * 4 + threadIdx.x / 32;
+    unsigned head = blockIdx.y;
+    if (pos >= n) return;
+    AttentionDot dot;
+    for (unsigned j = lane; j < 128; j += 32)
+        dot.add(q[head * 128 + j], keys[((head / 4) * capacity + pos) * 128 + j]);
+    for (int step = 16; step; step /= 2) {
+        dot.sum += __shfl_down_sync(0xffffffff, dot.sum, step);
+        dot.least = min(dot.least, __shfl_down_sync(0xffffffff, dot.least, step));
+        dot.greatest = max(dot.greatest, __shfl_down_sync(0xffffffff, dot.greatest, step));
+    }
+    if (lane == 0) {
+        uint16_t word = dot.rounded(128);
+        if ((word & 0x7fff) > 0x7f7f) { atomicExch(unresolved, 1); word = 0; }
+        scores[head * capacity + pos] = (word & 0x8000) | scale[word & 0x7fff];
+    }
+}
+
+__global__ void attention_probabilities(uint16_t* words, const uint16_t* exp_table, int n,
+                                        int capacity, uint32_t* unresolved) {
+    unsigned t = threadIdx.x;
+    uint16_t* row = words + blockIdx.x * capacity;
+    __shared__ double scratch[128];
+    double peak = -CUDART_INF;
+    for (int j = t; j < n; j += 128) peak = fmax(peak, widen(row[j]));
+    scratch[t] = peak;
+    __syncthreads();
+    for (unsigned stride = 64; stride; stride /= 2) {
+        if (t < stride) scratch[t] = fmax(scratch[t], scratch[t + stride]);
+        __syncthreads();
+    }
+    peak = scratch[0];
+    __syncthreads();
+    double total = 0;
+    for (int j = t; j < n; j += 128) {
+        double shift = widen(row[j]) - peak;
+        uint16_t e = shift == 0 ? 0x3f80 : shift <= -128 ? 0 : exp_table[round_bf16(shift)];
+        if (e > 0x3f80) { atomicExch(unresolved, 1); e = 0; }
+        row[j] = e;
+        total += widen(e);
+    }
+    scratch[t] = total;
+    __syncthreads();
+    for (unsigned stride = 64; stride; stride /= 2) {
+        if (t < stride) scratch[t] += scratch[t + stride];
+        __syncthreads();
+    }
+    total = scratch[0];
+    for (int j = t; j < n; j += 128) {
+        double ratio = __ddiv_rn(widen(row[j]), total);
+        double margin = __dmul_ru(8.0 * (n + 2) * 0x1p-53, ratio);
+        uint16_t lo = round_bf16(fmax(0.0, __dsub_rd(ratio, margin)));
+        uint16_t hi = round_bf16(__dadd_ru(ratio, margin));
+        if (lo != hi) atomicExch(unresolved, 1);
+        row[j] = lo;
+    }
+}
+
+__global__ void attention_values(const uint16_t* probs, const uint16_t* values, uint16_t* output,
+                                 int n, int capacity, uint32_t* unresolved) {
+    unsigned j = threadIdx.x, head = blockIdx.x;
+    AttentionDot dot;
+    for (int p = 0; p < n; ++p)
+        dot.add(probs[head * capacity + p], values[((head / 4) * capacity + p) * 128 + j]);
+    uint16_t word = dot.rounded(n);
+    if ((word & 0x7fff) > 0x7f7f) atomicExch(unresolved, 1);
+    output[head * 128 + j] = word;
+}
+} // namespace
+
+// Input holds one rotated query, one rotated key and the value. Only positions
+// before n are used. The caller recomputes an entire ambiguous context on the CPU.
+extern "C" int oboro_bf16_attention(const uint16_t* input, uint16_t* keys, uint16_t* values,
+                                    const uint16_t* scale, const uint16_t* exp_table, uint16_t* work,
+                                    uint16_t* output, int n, int capacity, cudaStream_t stream) {
+    if (!input || !keys || !values || !scale || !exp_table || !work || !output ||
+        (reinterpret_cast<uintptr_t>(output) % 4) || n < 1 || n > capacity || capacity > 1024)
+        return cudaErrorInvalidValue;
+    auto unresolved = reinterpret_cast<uint32_t*>(output + 4096);
+    append_kv<<<8, 128, 0, stream>>>(input, keys, values, n - 1, capacity, unresolved);
+    if (auto rc = cudaGetLastError()) return rc;
+    if (n == 1) return 0;
+    attention_scores<<<dim3((n + 3) / 4, 32), 128, 0, stream>>>(input, keys, scale, work, n, capacity, unresolved);
+    if (auto rc = cudaGetLastError()) return rc;
+    attention_probabilities<<<32, 128, 0, stream>>>(work, exp_table, n, capacity, unresolved);
+    if (auto rc = cudaGetLastError()) return rc;
+    attention_values<<<32, 128, 0, stream>>>(work, values, output, n, capacity, unresolved);
+    return cudaGetLastError();
+}

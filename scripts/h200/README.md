@@ -64,6 +64,7 @@ nvcc -arch=sm_90 -std=c++17 -O3 --ftz=false -Xcompiler -fPIC --shared \
 export OBORO_BF16_GEMV=/tmp/oboro-bf16-gemv.so
 export CUBLAS_WORKSPACE_CONFIG=:4096:8
 python scripts/fidelity/test_canonical_linear.py
+python scripts/fidelity/test_device_attention.py
 ```
 
 For one decoder row the device reads compact BF16 weights directly. For prefill it checks the binary64 matrix product on the device. Both paths enclose each sum before rounding.
@@ -71,6 +72,10 @@ It returns a BF16 word when both endpoints round to that word. An ambiguous
 result uses the existing exact integer dot product on the host. The tests
 exercise both signs of every adjacent finite BF16 midpoint, a minimum-subnormal
 product on either side, signed zero, cancellation and overflow.
+For batch-one generation the same library keeps the causal attention prefix on the device.
+When a dot or softmax ratio has ambiguous BF16 rounding, the host recomputes that context from the original words.
+The GPU test checks causal prefixes against the host oracle and forces an overflowing score.
+
 
 ## Reduce the completed hosted sessions
 
