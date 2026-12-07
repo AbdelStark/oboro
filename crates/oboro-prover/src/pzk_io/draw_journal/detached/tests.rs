@@ -4,7 +4,7 @@ use oboro_pcs::SaltedMerkleTree512;
 use oboro_pcs::{circle::eval_circle_coeff_row, CirclePoint};
 
 // Synthetic independent words in canonical limb order, followed by public salts.
-struct Words(u32);
+pub(super) struct Words(pub(super) u32);
 impl EntropySource for Words {
     fn fill_bytes(&mut self, bytes: &mut [u8]) -> Result<(), EntropyError> {
         for w in bytes.chunks_exact_mut(4) {

@@ -606,3 +606,7 @@ fn nc_token_psc_custody_binds_original_witness_before_a_single_projection() {
 #[cfg(all(feature = "proving", any(target_os = "linux", target_os = "macos")))]
 #[path = "private_token_openings.rs"]
 mod retained;
+
+#[cfg(all(feature = "proving", any(target_os = "linux", target_os = "macos")))]
+#[path = "private_model_lifetime.rs"]
+mod model_lifetime;

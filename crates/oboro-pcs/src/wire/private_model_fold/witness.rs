@@ -16,8 +16,8 @@ use oboro_core::{
 };
 use token::TokenFoldPlan;
 pub use token::{
-    PrivateTokenFoldDrawV2, PrivateTokenFoldEndpointsV2, PrivateTokenFoldVerifierV2,
-    PrivateTokenPscProjectionV2,
+    PrivateSingletonModelPlanV2, PrivateTokenFoldDrawV2, PrivateTokenFoldEndpointsV2,
+    PrivateTokenFoldVerifierV2, PrivateTokenPscProjectionV2,
 };
 
 /// Verifies a single dyadic projection at sampled columns of the original
