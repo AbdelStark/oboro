@@ -49,6 +49,12 @@ findmnt --target "$proofs"
 
 Nbdkit 1.42.0 refuses individual files of 4,294,967,295 bytes or more and has an MBR disk limit of approximately 2 TiB. The largest V2/V4 part across six original manifests was 2,723,194,880 bytes. The largest V2 slot totaled 306,753,269,760 bytes, and the largest V4 slot totaled 158,521,978,880 bytes. The plugin's four-byte FAT entries and 16 KiB clusters imply about 71.4 MiB and 36.9 MiB respectively for their in-memory FAT, plus directories, I/O buffers and host page cache. These are size estimates. Throughput and the time saved over 9p require a separate full-slot comparison.
 
+## Reuse a disk across frozen calls
+
+A staged slot contains all five replies. For sequential verification, keep its read-only volume mounted and run one `iproofs reverify RUN_DIR --hosted --provider Vast.ai --only reply-N` process at a time for distinct IDs. Each successful partial has its own output directory. The frozen client removes its staging tree at the end of the process. A comma-separated `--only reply-A,reply-B` in a single process retains both scratch copies until that process finishes. Count both when sizing the writable disk. Two concurrent calls need distinct run directories because `reverify_run` uses the same `.reverify-staging` name within a run.
+
+To serve another slot at a future boot, authenticate its own manifest and stage its own 165 files. Start a distinct Unix socket under that private staging directory. Add a second NBD block node and virtio device with distinct `node-name` and `serial`, then mount the device under its own slot. The OS disk keeps `bootindex=1`. Shared physical storage, page cache and verifier cores affect the measured timings of concurrent jobs.
+
 ## Reproduce the transport check
 
 Install nbdkit, QEMU block tools and GNU mtools, then run `python3 scripts/h200/verify/test_stage_receipt_disk.py -v`. The optional block test needs the `floppy` plugin. It exercises QEMU's NBD driver, rejects a write to the export, reopens its synthetic disk using GNU mtools and compares every name and byte. Mtools uses `MTOOLS_SKIP_CHECK=1` to accommodate the plugin's zero legacy cylinder/head/sector geometry. The staging tests additionally cover the external manifest pin, same-length content substitutions, symbolic links, invalid names and a pre-existing destination.
