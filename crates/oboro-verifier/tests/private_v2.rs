@@ -1,58 +1,16 @@
-use oboro_core::wire::{
-    CheckedOutputRule, IoDescriptors, MoeSubMode, PrivateInferenceInputV2, PrivateRequestIo,
-    PrivateTokenSourceV2, PublicStatement,
+#[path = "../../../tests/support/private_v2.rs"]
+mod private_v2;
+use oboro_core::wire::{IoDescriptors, MoeSubMode, PrivateInferenceInputV2};
+use oboro_core::{Ext12M31, RegimeFlags, Transcript512, WireError, WireLimits};
+use oboro_pcs::wire::{
+    begin_private_inference_v2, begin_private_lookup_roots_v2,
+    sections::{Phase1Roots, Phase2Roots},
 };
-use oboro_core::{ArithmeticProfile, Ext12M31, RegimeFlags, Transcript512, WireError, WireLimits};
-use oboro_pcs::wire::begin_private_inference_v2;
-use oboro_verifier::{bind_private_inference_prefix_v2, read_inference_statement_v1, VerifyError};
-
-fn inputs() -> PrivateInferenceInputV2 {
-    PrivateInferenceInputV2 {
-        profile: ArithmeticProfile::ExactCqis12M31WorldB,
-        flags: RegimeFlags::default_zk_cached(),
-        statement: PublicStatement {
-            session_id: [1; 32],
-            trie_edge_id: [2; 32],
-            e_epoch: 3,
-            t_new: 64,
-            t_ctx: 1024,
-            t_chk: 16,
-            world_b_numerator: 347_463,
-            model_manifest_digest: [4; 64],
-            ir_static_digest: [5; 64],
-            lut_digest: [6; 64],
-            rope_2d_root: [7; 64],
-            kv_sys_root: [8; 64],
-            kv_prev_root: [9; 64],
-            kv_next_root: [10; 64],
-            moe_sub_mode: MoeSubMode::DenseNone,
-            io_descriptors: IoDescriptors::PZk(vec![
-                PrivateRequestIo {
-                    io_commitment: [11; 64],
-                    padded_t_act: 64,
-                },
-                PrivateRequestIo {
-                    io_commitment: [12; 64],
-                    padded_t_act: 64,
-                },
-            ]),
-        },
-        token_sources: vec![
-            PrivateTokenSourceV2 {
-                root: [13; 64],
-                output_rule: CheckedOutputRule::GreedyArgmaxLowestIndex,
-            },
-            PrivateTokenSourceV2 {
-                root: [14; 64],
-                output_rule: CheckedOutputRule::CanonicalInverseCdf {
-                    sampling_seed: [15; 32],
-                    top_p_q16: 0x1234,
-                    temperature_q16: 0xabcd,
-                },
-            },
-        ],
-    }
-}
+use oboro_verifier::{
+    bind_private_inference_prefix_v2, bind_private_lookup_roots_v2, read_inference_statement_v1,
+    PrivateLookupPlanV2, VerifyError,
+};
+use private_v2::inputs;
 
 fn artifact(expected: &PrivateInferenceInputV2, body: &[u8], next: &[u8]) -> Vec<u8> {
     let mut bytes = expected
@@ -188,4 +146,218 @@ fn v2_prefix_rejects_transport_anchor_and_policy_mismatches() {
     };
     requests[1].padded_t_act = 63;
     assert!(begin_private_inference_v2(&invalid, &limits).is_err());
+}
+
+fn root_schedule(
+    input: &PrivateInferenceInputV2,
+) -> (PrivateLookupPlanV2, Phase1Roots, Phase2Roots) {
+    let plan = PrivateLookupPlanV2 {
+        model_manifest_digest: input.statement.model_manifest_digest,
+        ir_static_digest: input.statement.ir_static_digest,
+        epochs_p: 64,
+        kv_delta_count: 1,
+        vocab_pushforward_count: 2,
+        moe_pushforward_count: 0,
+    };
+    let phase1 = Phase1Roots {
+        wit_roots: vec![[21; 64], [22; 64]],
+        kv_delta_roots: vec![[23; 64]],
+        rolling_weight_roots: vec![],
+    };
+    let phase2 = Phase2Roots {
+        mu_stack_roots: vec![[24; 64]],
+        vocab_pushforward_roots: vec![[25; 64], [26; 64]],
+        moe_pushforward_roots: vec![],
+    };
+    (plan, phase1, phase2)
+}
+
+fn envelope(id: u8, body: &[u8]) -> Vec<u8> {
+    let mut bytes = vec![id, 0, 0, 0];
+    bytes.extend((body.len() as u32).to_le_bytes());
+    bytes.extend(body);
+    bytes
+}
+
+fn root_artifact(
+    input: &PrivateInferenceInputV2,
+    anchor: &[u8],
+    witness: &[u8],
+    lookup: &[u8],
+) -> Vec<u8> {
+    artifact(
+        input,
+        anchor,
+        &[
+            envelope(1, witness),
+            envelope(2, lookup),
+            envelope(3, &[42]),
+        ]
+        .concat(),
+    )
+}
+
+#[test]
+fn private_lookup_roots_bind_all_three_sections_before_the_first_lookup() {
+    let input = inputs();
+    let limits = WireLimits::default();
+    let (plan, phase1, phase2) = root_schedule(&input);
+    let ([anchor, witness, lookup], mut issuer) =
+        begin_private_lookup_roots_v2(&input, &plan, &phase1, &phase2, &limits).unwrap();
+    let bytes = root_artifact(&input, &anchor, &witness, &lookup);
+    let (mut verified, mut rest) =
+        bind_private_lookup_roots_v2(&input, &plan, &bytes, &limits).unwrap();
+    assert_eq!(rest.read_section(3).unwrap().1.read_u8(), Ok(42));
+    assert_eq!(rest.remaining(), 0);
+    let challenge =
+        |tr: &mut Transcript512| tr.squeeze_lookup_challenge::<Ext12M31>(b"alpha").unwrap();
+    let first = challenge(&mut issuer);
+    assert_eq!(first, challenge(&mut verified));
+    // Independently replay the protocol events, including the phase-2 authorization count.
+    let (_, mut reference) = begin_private_inference_v2(&input, &limits).unwrap();
+    assert!(reference
+        .squeeze_lookup_challenge::<Ext12M31>(b"alpha")
+        .is_err());
+    reference
+        .absorb_phase1_root(b"wit_root", &[21; 64])
+        .unwrap();
+    reference
+        .absorb_phase1_root(b"wit_root", &[22; 64])
+        .unwrap();
+    reference
+        .absorb_phase1_root(b"kv_delta_root", &[23; 64])
+        .unwrap();
+    reference.begin_lookup_phase(&[24; 64], 2).unwrap();
+    reference
+        .absorb_phase2_lookup_root(b"vocab_pushforward_root", &[25; 64])
+        .unwrap();
+    assert!(reference
+        .squeeze_lookup_challenge::<Ext12M31>(b"alpha")
+        .is_err());
+    reference
+        .absorb_phase2_lookup_root(b"vocab_pushforward_root", &[26; 64])
+        .unwrap();
+    assert_eq!(first, challenge(&mut reference));
+    // The ordered witnesses and pushforwards are prover commitments. Replacing
+    // any root or swapping a pair must change the downstream challenge.
+    for (wi, offset) in [
+        (true, 4),
+        (true, 68),
+        (true, 136),
+        (false, 4),
+        (false, 72),
+        (false, 136),
+    ] {
+        let (mut w, mut l) = (witness.clone(), lookup.clone());
+        if wi {
+            w[offset] ^= 1
+        } else {
+            l[offset] ^= 1
+        };
+        let changed = root_artifact(&input, &anchor, &w, &l);
+        let (mut other, _) =
+            bind_private_lookup_roots_v2(&input, &plan, &changed, &limits).unwrap();
+        assert_ne!(first, challenge(&mut other));
+    }
+    let mut reversed = phase1.clone();
+    reversed.wit_roots.reverse();
+    let (_, mut other) =
+        begin_private_lookup_roots_v2(&input, &plan, &reversed, &phase2, &limits).unwrap();
+    assert_ne!(first, challenge(&mut other));
+}
+
+#[test]
+fn routed_private_lookup_binds_every_layer_in_order() {
+    let mut input = inputs();
+    input.statement.moe_sub_mode = MoeSubMode::MoePrivateZk;
+    input.flags =
+        RegimeFlags::from_bits_checked(input.flags.bits() | RegimeFlags::ACTIVE_MOE).unwrap();
+    let (mut plan, phase1, mut phase2) = root_schedule(&input);
+    plan.moe_pushforward_count = 24;
+    phase2.moe_pushforward_roots = (0..24).map(|i| [i; 64]).collect();
+    let limits = WireLimits::default();
+    let ([anchor, witness, lookup], mut issuer) =
+        begin_private_lookup_roots_v2(&input, &plan, &phase1, &phase2, &limits).unwrap();
+    let bytes = root_artifact(&input, &anchor, &witness, &lookup);
+    let (mut verifier, _) = bind_private_lookup_roots_v2(&input, &plan, &bytes, &limits).unwrap();
+    let first = issuer
+        .squeeze_lookup_challenge::<Ext12M31>(b"beta")
+        .unwrap();
+    assert_eq!(
+        first,
+        verifier
+            .squeeze_lookup_challenge::<Ext12M31>(b"beta")
+            .unwrap()
+    );
+    phase2.moe_pushforward_roots.swap(0, 23);
+    let (_, mut swapped) =
+        begin_private_lookup_roots_v2(&input, &plan, &phase1, &phase2, &limits).unwrap();
+    assert_ne!(
+        first,
+        swapped
+            .squeeze_lookup_challenge::<Ext12M31>(b"beta")
+            .unwrap()
+    );
+    phase2.moe_pushforward_roots.pop();
+    assert!(begin_private_lookup_roots_v2(&input, &plan, &phase1, &phase2, &limits).is_err());
+}
+
+#[test]
+fn incomplete_private_root_sections_and_unsupported_schedules_fail_before_replay() {
+    let input = inputs();
+    let limits = WireLimits::default();
+    let (plan, phase1, phase2) = root_schedule(&input);
+    let ([anchor, witness, lookup], _) =
+        begin_private_lookup_roots_v2(&input, &plan, &phase1, &phase2, &limits).unwrap();
+    let bytes = root_artifact(&input, &anchor, &witness, &lookup);
+    let mut swapped = input.clone();
+    swapped.token_sources.swap(0, 1);
+    assert!(bind_private_lookup_roots_v2(&swapped, &plan, &bytes, &limits).is_err());
+    let wrong = PrivateLookupPlanV2 {
+        ir_static_digest: [0; 64],
+        ..plan
+    };
+    assert!(bind_private_lookup_roots_v2(&input, &wrong, &bytes, &limits).is_err());
+    let underdeclared = PrivateLookupPlanV2 {
+        vocab_pushforward_count: 1,
+        ..plan
+    };
+    assert!(bind_private_lookup_roots_v2(&input, &underdeclared, &bytes, &limits).is_err());
+    let overdue = PrivateLookupPlanV2 {
+        epochs_p: input.statement.e_epoch as u32,
+        ..plan
+    };
+    assert!(bind_private_lookup_roots_v2(&input, &overdue, &bytes, &limits).is_err());
+    let mut sync = input.clone();
+    sync.flags = RegimeFlags::from_bits_checked(input.flags.bits() | RegimeFlags::B_SYNC).unwrap();
+    assert!(begin_private_lookup_roots_v2(&sync, &plan, &phase1, &phase2, &limits).is_err());
+    let mut shortened = phase1.clone();
+    shortened.wit_roots.pop();
+    assert!(begin_private_lookup_roots_v2(&input, &plan, &shortened, &phase2, &limits).is_err());
+    let mut missing = phase2.clone();
+    missing.mu_stack_roots.clear();
+    assert!(begin_private_lookup_roots_v2(&input, &plan, &phase1, &missing, &limits).is_err());
+    let missing_section = artifact(&input, &anchor, &envelope(1, &witness));
+    assert!(bind_private_lookup_roots_v2(&input, &plan, &missing_section, &limits).is_err());
+    let mut trailing = lookup.clone();
+    trailing.push(0);
+    assert!(bind_private_lookup_roots_v2(
+        &input,
+        &plan,
+        &root_artifact(&input, &anchor, &witness, &trailing),
+        &limits
+    )
+    .is_err());
+    // All three envelopes and the transmitted OBRO header count against the budget.
+    let total = oboro_core::WIRE_HEADER_LEN + 3 * 8 + anchor.len() + witness.len() + lookup.len();
+    let exact = WireLimits {
+        max_obp_bytes: total,
+        ..limits
+    };
+    assert!(begin_private_lookup_roots_v2(&input, &plan, &phase1, &phase2, &exact).is_ok());
+    let short = WireLimits {
+        max_obp_bytes: total - 1,
+        ..limits
+    };
+    assert!(begin_private_lookup_roots_v2(&input, &plan, &phase1, &phase2, &short).is_err());
 }

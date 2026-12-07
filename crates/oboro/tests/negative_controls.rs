@@ -58,6 +58,65 @@ fn nc12_bf16_rejects_products_swapped_across_lane_tiles() {
     assert!(check(0, 0xbf80).is_err());
 }
 
+#[path = "../../../tests/support/private_v2.rs"]
+mod private_v2;
+
+#[test]
+fn nc_private_v2_replay_rejects_replaced_client_roots_and_missing_pushforwards() {
+    use oboro::pcs::wire::{
+        begin_private_lookup_roots_v2,
+        sections::{Phase1Roots, Phase2Roots},
+    };
+    use oboro::verifier::{bind_private_lookup_roots_v2, PrivateLookupPlanV2};
+    let input = private_v2::inputs();
+    let limits = oboro::core::WireLimits::default();
+    let plan = PrivateLookupPlanV2 {
+        model_manifest_digest: input.statement.model_manifest_digest,
+        ir_static_digest: input.statement.ir_static_digest,
+        epochs_p: 64,
+        kv_delta_count: 0,
+        vocab_pushforward_count: 1,
+        moe_pushforward_count: 0,
+    };
+    let witnesses = Phase1Roots {
+        wit_roots: vec![[31; 64], [32; 64]],
+        ..Default::default()
+    };
+    let lookups = Phase2Roots {
+        mu_stack_roots: vec![[33; 64]],
+        vocab_pushforward_roots: vec![[34; 64]],
+        ..Default::default()
+    };
+    let (sections, _) =
+        begin_private_lookup_roots_v2(&input, &plan, &witnesses, &lookups, &limits).unwrap();
+    let artifact = |sections: &[Vec<u8>; 3]| {
+        let len = 24 + sections.iter().map(Vec::len).sum::<usize>();
+        let mut bytes = input.header(len as u64).encode().to_vec();
+        for (id, body) in sections.iter().enumerate() {
+            bytes.extend([id as u8, 0, 0, 0]);
+            bytes.extend((body.len() as u32).to_le_bytes());
+            bytes.extend(body);
+        }
+        bytes
+    };
+    let proof = artifact(&sections);
+    assert!(bind_private_lookup_roots_v2(&input, &plan, &proof, &limits).is_ok());
+    let mut changed = input.clone();
+    changed.token_sources.swap(0, 1);
+    assert!(matches!(
+        bind_private_lookup_roots_v2(&changed, &plan, &proof, &limits),
+        Err(oboro::verifier::VerifyError::HeaderMismatchWithStatement)
+    ));
+    // Valid wire for zero pushforwards, rebuilt by an adversary attempting an early draw.
+    let mut truncated = sections;
+    truncated[2].truncate(4 + 64);
+    truncated[2].extend([0; 8]);
+    assert!(matches!(
+        bind_private_lookup_roots_v2(&input, &plan, &artifact(&truncated), &limits),
+        Err(oboro::verifier::VerifyError::InvalidPolicy { .. })
+    ));
+}
+
 fn test_transcript(domain: &[u8], flags: u8) -> Transcript512 {
     let header = ObroHeader::new(
         ArithmeticProfile::ExactCqis12M31WorldB,

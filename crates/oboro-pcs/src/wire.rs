@@ -7,6 +7,10 @@ pub use anchor::{ProofStatement, PublicMatrixAnchor};
 pub mod openings;
 mod reference_manifest;
 pub use openings::Q44DeduplicatedProof;
+mod private_roots;
+pub use private_roots::{
+    begin_private_lookup_roots_v2, bind_private_lookup_roots_v2, PrivateLookupPlanV2,
+};
 mod private_v2;
 pub mod proof;
 pub use manifest::{ObmCertificate, ObmDecodeMode};
