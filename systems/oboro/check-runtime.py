@@ -40,6 +40,16 @@ check(
 )
 check(os.environ.get("OBORO_REPLAY_ARCHIVES") == "1", "expected indexed native replay")
 check(os.environ.get("OBORO_PACKED_CLAIMS") == "1", "expected packed OBPC issuance")
+gemv = base / "bf16_gemv.so"
+check(
+    os.environ.get("OBORO_BF16_GEMV") == str(gemv),
+    "expected physical BF16 GEMV dispatch",
+)
+kernels = importlib.import_module("canonical_linear")._kernels(str(gemv))
+check(
+    callable(kernels.oboro_bf16_gemv) and callable(kernels.oboro_bf16_certify),
+    "missing GEMV certification kernels",
+)
 blocked = importlib.import_module("llama31-l1-batch")
 check(callable(blocked.block), "missing blocked prefill entry point")
 ctl = importlib.import_module("llama31_l1_model_pins")

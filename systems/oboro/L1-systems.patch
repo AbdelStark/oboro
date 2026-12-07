@@ -21,7 +21,7 @@
 +        "concrete PQ-QROM composition and confidential verification remain separate
 +        obligations". The 386.16-bit bound covers interactive algebraic and PCS
 +        errors for one reply, conditional on binding commitments.
-+      source: "https://github.com/AbdelStark/oboro/blob/25ac70c1d74c28173945ade3a4ca57912f1e536c/docs/rfcs/RFC-0009-public-bf16-joint-opening.md"
++      source: "https://github.com/AbdelStark/oboro/blob/ddef9183527d8d9c12adabbc776222a0edb9f130/docs/rfcs/RFC-0009-public-bf16-joint-opening.md"
 +    model_change: >-
 +      The BF16 word at row zero, column zero of model.layers.0.self_attn.k_proj.weight
 +      changes from 0xbdd6 to 0xbdd5. The changed shard SHA-256 is
