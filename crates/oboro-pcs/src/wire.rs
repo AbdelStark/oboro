@@ -7,6 +7,8 @@ pub use anchor::{ProofStatement, PublicMatrixAnchor};
 pub mod openings;
 mod reference_manifest;
 pub use openings::Q44DeduplicatedProof;
+mod private_masks;
+pub use private_masks::{replay_private_witness_mask_prefix_v2, PrivateWitnessMaskReplayV2};
 mod private_roots;
 pub use private_roots::{
     begin_private_lookup_roots_v2, bind_private_lookup_roots_v2, PrivateLookupCountsV2,

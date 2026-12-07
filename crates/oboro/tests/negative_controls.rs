@@ -62,6 +62,8 @@ fn nc12_bf16_rejects_products_swapped_across_lane_tiles() {
 mod private_token_q44;
 #[path = "../../../tests/support/private_v2.rs"]
 mod private_v2;
+#[path = "support/private_witness_masks.rs"]
+mod private_witness_masks;
 
 #[test]
 fn nc_private_v2_replay_rejects_replaced_client_roots_and_missing_pushforwards() {

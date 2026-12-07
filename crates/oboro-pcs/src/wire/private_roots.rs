@@ -134,6 +134,16 @@ pub fn bind_private_lookup_roots_v2<'a>(
     proof: &'a [u8],
     limits: &WireLimits,
 ) -> Result<(Transcript512, WireCursor<'a>), VerifyError> {
+    let (transcript, _, rest) = replay_private_lookup_roots_v2(expected, plan, proof, limits)?;
+    Ok((transcript, rest))
+}
+
+pub(super) fn replay_private_lookup_roots_v2<'a>(
+    expected: &PrivateInferenceInputV2,
+    plan: &PrivateLookupPlanV2,
+    proof: &'a [u8],
+    limits: &WireLimits,
+) -> Result<(Transcript512, Phase1Roots, WireCursor<'a>), VerifyError> {
     plan.validate(expected)?;
     let (transcript, mut rest) = bind_private_inference_prefix_v2(expected, proof, limits)?;
     let header = expected.header(0);
@@ -153,5 +163,5 @@ pub fn bind_private_lookup_roots_v2<'a>(
         &expected.statement,
         limits,
     )?;
-    Ok((plan.bind(transcript, &roots, &lookups)?, rest))
+    Ok((plan.bind(transcript, &roots, &lookups)?, roots, rest))
 }

@@ -189,6 +189,10 @@ In request order, absorb every Section 1 witness root with `absorb_phase1_root(b
 | `sumcheck_blocks` | `Vec<SumcheckBlockWire>` | Ordered sequence of sumcheck blocks (`block_id: u32`, `degree: u8` in `1..=6`, `num_rounds: u8 <= 30`, flattened `num_rounds * (degree + 1)` `ExtScalar` evaluations at `0..=degree`, plus final `PSC(Y)` `at_zero` polynomial evaluations and `delta_ood: ExtScalar`). |
 | `bdt_gkr_transcript` | `BdtGkrWire` | Stacked Virtual `BDT-GKR` (`k_skip = 3`) layer round polynomials, cut-layer deterministic `F13` `(instance_id: u32, weight_claim: ExtScalar)` table, and dual `(orig_point, fin_point)` `NC-1342` selector evaluation pairs. |
 
+For the unrotated V2 layout that co-commits both mask families inside each request’s Phase 1 witness tree, `replay_private_witness_mask_prefix_v2` checks both counted root tables against the complete ordered witness-root vector. Each table contains exactly one root per request. Repeating the same tree root in the two different role tables is intentional in this layout. A distinct commitment scheme requires its own mapping from the authenticated compiled relation.
+
+On the linear V2 transcript returned by the Section 2 root barrier, absorb each matched Stele-U root in request order using `absorb_digest(b"stele_u_witness_root", root)`. Then absorb each matched PSC root with `absorb_digest(b"psc_witness_root", root)`. Squeeze the three shared Q49 field challenges with `squeeze_lookup_challenge` using labels `v2/q49/beta`, `v2/q49/alpha` and `v2/q49/gamma` in that order. The original manifest fixes the field. The returned state exposes the three challenges and read-only transcript progress. The two tables commit the prover to a choice of witness trees. Authenticating the mask rows, enforcing their span and single use, checking the lookup relation and drawing private PCS coordinates require the remaining IOP. Bytes following both tables do not participate in this draw.
+
 #### Section `4` (`SectionId = 0x04`): Circle-Ligerito Recursive Fold Commitments and Coupled `u_1` Rows
 
 | Field | Type | Constraints / Semantics |

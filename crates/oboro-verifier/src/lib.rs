@@ -41,8 +41,9 @@
 #![forbid(unsafe_code)]
 
 pub use oboro_pcs::wire::{
-    bind_private_inference_prefix_v2, bind_private_lookup_roots_v2, PrivateLookupCountsV2,
-    PrivateLookupPlanV2, PrivateTokenQ44SourceV2, PrivateTokenQ44VerifierV2,
+    bind_private_inference_prefix_v2, bind_private_lookup_roots_v2,
+    replay_private_witness_mask_prefix_v2, PrivateLookupCountsV2, PrivateLookupPlanV2,
+    PrivateTokenQ44SourceV2, PrivateTokenQ44VerifierV2, PrivateWitnessMaskReplayV2,
 };
 
 mod timings;
