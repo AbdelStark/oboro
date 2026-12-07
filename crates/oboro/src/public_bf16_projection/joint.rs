@@ -15,7 +15,15 @@ const OPENING: [u8; 4] = *b"OBPO";
 const MAX_FRAME: usize = 32 << 20;
 const MAX_INPUT_DIGITS: u32 = 38;
 
-/// Locations of the served BF16 rows in a structurally checked OBPC v1 frame.
+/// Wire representation of the public i32 diagonal claims. Both versions use the same opening.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ReplyClaimsEncoding {
+    Raw,
+    /// Use canonical packed blocks when they shorten the frame.
+    Packed,
+}
+
+/// Locations of the served BF16 rows in a structurally checked OBPC frame.
 /// The causal replay checks these words against the digest from the opening pass.
 pub struct ReplyWordLayout {
     prefix: [u8; HEADER_BYTES + TAG_BYTES],
@@ -25,31 +33,6 @@ pub struct ReplyWordLayout {
 }
 
 impl ReplyWordLayout {
-    pub(crate) fn from_claims(
-        bytes: &[u8],
-        rows: usize,
-        sums: &[Vec<i32>],
-    ) -> Result<Self, OboroError> {
-        let row_bytes = rows * 2;
-        let mut cursor = HEADER_BYTES + TAG_BYTES;
-        let mut offsets = Vec::with_capacity(sums.len());
-        for position in sums {
-            offsets.push(cursor);
-            cursor += row_bytes + 4 * position.len();
-        }
-        if cursor != bytes.len() {
-            return Err(invalid("wrong OBPC served word layout"));
-        }
-        Ok(Self {
-            prefix: bytes[..HEADER_BYTES + TAG_BYTES]
-                .try_into()
-                .expect("checked frame"),
-            extent: cursor,
-            row_bytes,
-            offsets,
-        })
-    }
-
     pub(crate) fn served_bytes(&self) -> usize {
         self.row_bytes * self.offsets.len()
     }
@@ -432,28 +415,35 @@ impl Bf16ProjectionAnchor {
         context: &PublicProjectionContext,
         activations: &[Vec<u16>],
         layout: &Layout,
-    ) -> Result<(Vec<Vec<u16>>, Vec<Vec<i32>>), OboroError> {
+        encoding: ReplyClaimsEncoding,
+        frame_bytes: usize,
+    ) -> Result<(Vec<Vec<u16>>, Vec<Vec<i32>>, Vec<usize>), OboroError> {
         if cur.read_digest512()? != self.joint_context(context, activations, &layout.grids) {
             return Err(invalid("joint projection binding mismatch"));
         }
         let mut outputs = Vec::with_capacity(activations.len());
         let mut diagonals = Vec::with_capacity(activations.len());
+        let mut offsets = Vec::with_capacity(activations.len());
         for grid in &layout.grids {
+            offsets.push(frame_bytes - cur.remaining());
             let words = cur.read_exact(self.rows * 2)?;
-            let sums = cur.read_exact(self.rows * (self.weight_grid.len() + grid.len() - 1) * 4)?;
             outputs.push(
                 words
                     .chunks_exact(2)
                     .map(|w| u16::from_le_bytes([w[0], w[1]]))
                     .collect(),
             );
-            diagonals.push(
-                sums.chunks_exact(4)
+            let width = self.weight_grid.len() + grid.len() - 1;
+            diagonals.push(match encoding {
+                ReplyClaimsEncoding::Raw => cur
+                    .read_exact(self.rows * width * 4)?
+                    .chunks_exact(4)
                     .map(|w| i32::from_le_bytes(w.try_into().expect("four bytes")))
                     .collect(),
-            );
+                ReplyClaimsEncoding::Packed => packed::read(cur, self.rows, width)?,
+            });
         }
-        Ok((outputs, diagonals))
+        Ok((outputs, diagonals, offsets))
     }
 
     /// Verify the ordered outputs of one OBPR v2 tile. The caller authenticates
@@ -477,7 +467,14 @@ impl Bf16ProjectionAnchor {
         // Prove the entire public prefix and mandatory recursive messages fit
         // before allocating rows/diagonals from the untrusted frame.
         self.validate_portable(&nested)?;
-        let (outputs, diagonals) = self.read_claims(&mut cur, context, activations, &layout)?;
+        let (outputs, diagonals, _) = self.read_claims(
+            &mut cur,
+            context,
+            activations,
+            &layout,
+            ReplyClaimsEncoding::Raw,
+            bytes.len(),
+        )?;
         let body = cur.read_exact(nested.max_obp_bytes)?;
         let cohort = self.bind(context, layout, activations, &outputs, &diagonals);
         let Prepared {
@@ -491,7 +488,7 @@ impl Bf16ProjectionAnchor {
         Ok(outputs)
     }
 
-    /// Parse one cohort's OBPC v1 claims for this tile. Nothing returned here is
+    /// Parse one cohort's OBPC claims for this tile. Nothing returned here is
     /// authenticated until `verify_reply_opening` accepts every cohort together.
     #[allow(clippy::type_complexity)]
     pub fn read_cohort_claims(
@@ -501,12 +498,54 @@ impl Bf16ProjectionAnchor {
         bytes: &[u8],
         limits: &WireLimits,
     ) -> Result<(Vec<Vec<u16>>, Vec<Vec<i32>>), OboroError> {
-        let mut cur = open_frame(bytes, CLAIMS, 1, limits.max_obp_bytes.min(MAX_FRAME))?;
+        let (outputs, diagonals, _) =
+            self.read_cohort_with_layout(context, activations, bytes, limits)?;
+        Ok((outputs, diagonals))
+    }
+
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn read_cohort_with_layout(
+        &self,
+        context: &PublicProjectionContext,
+        activations: &[Vec<u16>],
+        bytes: &[u8],
+        limits: &WireLimits,
+    ) -> Result<(Vec<Vec<u16>>, Vec<Vec<i32>>, ReplyWordLayout), OboroError> {
+        let (version, encoding) = if bytes.get(4) == Some(&2) {
+            (2, ReplyClaimsEncoding::Packed)
+        } else {
+            (1, ReplyClaimsEncoding::Raw)
+        };
+        let mut cur = open_frame(bytes, CLAIMS, version, limits.max_obp_bytes.min(MAX_FRAME))?;
         let layout = self.joint_layout(activations, limits)?;
-        if bytes.len() != layout.prefix {
+        if (version == 1 && bytes.len() != layout.prefix)
+            || (version == 2 && bytes.len() >= layout.prefix)
+        {
             return Err(invalid("wrong joint claims extent"));
         }
-        self.read_claims(&mut cur, context, activations, &layout)
+        let (outputs, diagonals, offsets) = self.read_claims(
+            &mut cur,
+            context,
+            activations,
+            &layout,
+            encoding,
+            bytes.len(),
+        )?;
+        if cur.remaining() != 0 {
+            return Err(invalid("trailing OBPC diagonal bytes"));
+        }
+        Ok((
+            outputs,
+            diagonals,
+            ReplyWordLayout {
+                prefix: bytes[..HEADER_BYTES + TAG_BYTES]
+                    .try_into()
+                    .expect("checked binding"),
+                extent: bytes.len(),
+                row_bytes: self.rows * 2,
+                offsets,
+            },
+        ))
     }
 
     fn bind_reply<'a>(
@@ -618,6 +657,36 @@ impl Bf16ProjectionAnchor {
         limits: &WireLimits,
         start_encoding: impl FnOnce(),
     ) -> Result<(Vec<Vec<u8>>, Vec<u8>), OboroError> {
+        self.prove_reply_opening_with_encoding(
+            cohorts,
+            backend,
+            packed_weights,
+            tree,
+            source,
+            successor_salts,
+            limits,
+            ReplyClaimsEncoding::Raw,
+            start_encoding,
+        )
+    }
+
+    /// Issue one claims frame per cohort, in order, and the single opening of this
+    /// tile that covers them all. `source` supplies the opened columns once the
+    /// transcript has fixed them. The hook starts the encoding timer.
+    #[cfg(feature = "proving")]
+    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
+    pub fn prove_reply_opening_with_encoding(
+        &self,
+        cohorts: &[ReplyCohort],
+        backend: &dyn GpuKernelBackend,
+        packed_weights: &[i8],
+        tree: &SaltedMerkleTree512,
+        source: &dyn SourceColumns,
+        successor_salts: Vec<Vec<[u8; 64]>>,
+        limits: &WireLimits,
+        encoding: ReplyClaimsEncoding,
+        start_encoding: impl FnOnce(),
+    ) -> Result<(Vec<Vec<u8>>, Vec<u8>), OboroError> {
         let bound = self.bind_reply(cohorts, limits)?;
         let cap = limits.max_obp_bytes.min(MAX_FRAME);
         let nested = WireLimits {
@@ -639,6 +708,26 @@ impl Bf16ProjectionAnchor {
         opening.extend(body);
         let mut claims = Vec::with_capacity(bound.len());
         for c in &bound {
+            if encoding == ReplyClaimsEncoding::Packed {
+                let mut frame = begin_frame(CLAIMS, 2, 0, cap)?;
+                frame.extend(c.binding);
+                let mut fits = true;
+                for (y, sums) in c.outputs.iter().zip(c.diagonals) {
+                    for w in y {
+                        frame.extend(w.to_le_bytes());
+                    }
+                    if !packed::write(&mut frame, sums, sums.len() / self.rows, c.prefix) {
+                        fits = false;
+                        break;
+                    }
+                }
+                if fits {
+                    let payload = (frame.len() - HEADER_BYTES) as u64;
+                    frame[8..16].copy_from_slice(&payload.to_le_bytes());
+                    claims.push(frame);
+                    continue;
+                }
+            }
             let mut frame = begin_frame(CLAIMS, 1, c.prefix - HEADER_BYTES, cap)?;
             c.write_claims(&mut frame);
             claims.push(frame);
@@ -658,7 +747,12 @@ mod tests {
         frame.extend([0xaa; 16]); // Four diagonal coefficients in the first position.
         frame.extend([5, 6, 7, 8]);
         frame.extend([0xbb; 24]);
-        let view = ReplyWordLayout::from_claims(&frame, 2, &[vec![0; 4], vec![0; 6]]).unwrap();
+        let view = ReplyWordLayout {
+            prefix: frame[..80].try_into().unwrap(),
+            extent: frame.len(),
+            row_bytes: 4,
+            offsets: vec![80, 100],
+        };
         let extent = frame.len() as u64;
         let start = 13;
         let mut archive = vec![0x42; start as usize];

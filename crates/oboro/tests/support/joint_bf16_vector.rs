@@ -748,6 +748,54 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
             .map_err(Box::new)
     };
     let (frames, opening) = prove(&all, &honest).unwrap();
+    let (compressed, shared_opening) = anchor
+        .prove_reply_opening_with_encoding(
+            &cohorts(&all, &context, &activations, &honest),
+            &oboro_cuda::CpuReferenceGpuBackend,
+            packed.as_flattened(),
+            &tree,
+            &columns.as_slice(),
+            vec![vec![[20; 64]; 8]],
+            &limits,
+            oboro::public_bf16_projection::ReplyClaimsEncoding::Packed,
+            || {},
+        )
+        .unwrap();
+    assert_eq!(shared_opening, opening);
+    let decode = |g: usize, bytes: &[u8]| {
+        anchor
+            .read_cohort_claims(&context(g), &activations[g], bytes, &limits)
+            .map_err(Box::new)
+    };
+    let mut decoded: Vec<_> = compressed
+        .iter()
+        .enumerate()
+        .map(|(g, f)| decode(g, f).unwrap())
+        .collect();
+    assert_eq!(decoded, honest);
+    assert!(compressed
+        .iter()
+        .zip(&frames)
+        .all(|(c, f)| c[4] == 2 && c.len() < f.len()));
+    verify(&all, &decoded, &opening).unwrap();
+    let mut forged = compressed[0].clone();
+    forged[80] ^= 1; // Change one served word while retaining canonical diagonal blocks.
+    decoded[0] = decode(0, &forged).unwrap();
+    assert!(verify(&all, &decoded, &opening).is_err());
+    let first_width = 80 + 2 * anchor.rows;
+    for (offset, value) in [(first_width, 33), (4, 3), (7, 1)] {
+        let mut frame = compressed[0].clone();
+        frame[offset] = value;
+        assert!(decode(0, &frame).is_err());
+    }
+    for mut frame in [
+        compressed[0][..compressed[0].len() - 1].to_vec(),
+        [compressed[0].as_slice(), &[0]].concat(),
+    ] {
+        let length = (frame.len() - 16) as u64;
+        frame[8..16].copy_from_slice(&length.to_le_bytes());
+        assert!(decode(0, &frame).is_err());
+    }
 
     // The prover refuses a served word that its diagonals do not round to. The
     // reply issuer relies on this check, which runs before any frame exists.

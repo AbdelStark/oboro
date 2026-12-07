@@ -357,9 +357,9 @@ impl ModelRegistry {
                 for (g, source) in sources.iter_mut().enumerate() {
                     let context = self.reply_group_context(request, g, slot, offset as u32)?;
                     let bytes = source.next_tile(slot, offset as u32)?;
-                    let (y, sums) =
-                        tile.read_cohort_claims(&context, &inputs[g], &bytes, limits)?;
-                    layouts[g].push(ReplyWordLayout::from_claims(&bytes, tile.rows, &sums)?);
+                    let (y, sums, layout) =
+                        tile.read_cohort_with_layout(&context, &inputs[g], &bytes, limits)?;
+                    layouts[g].push(layout);
                     hash_words(&mut hashes[g], &y);
                     claims.push((context, y, sums));
                 }

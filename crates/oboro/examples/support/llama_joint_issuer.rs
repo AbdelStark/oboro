@@ -6,7 +6,9 @@ use oboro::public_bf16_model::{
     BlockInputs, ReplyRequest, MAX_BLOCK_INPUT_BYTES, MAX_REPLY_REQUEST_BYTES,
     REPLY_GROUP_POSITIONS,
 };
-use oboro::public_bf16_projection::{Bf16ProjectionAnchor, PublicProjectionContext, ReplyCohort};
+use oboro::public_bf16_projection::{
+    Bf16ProjectionAnchor, PublicProjectionContext, ReplyClaimsEncoding, ReplyCohort,
+};
 use singleton_files::receipt_name;
 use singleton_issuer::{publish_receipt, IssuanceCounts, RegisteredSlot};
 use std::time::{Duration, Instant};
@@ -279,8 +281,13 @@ impl RegisteredSlot<'_> {
         let diagonals = joint_contractions::check_cohorts(gpu, anchor, &source.packed, &pairs)?;
         counts.tile_timings.contractions += start.elapsed();
         let start = Instant::now();
-        let mut encoding = start;
-        let (frames, opening) = anchor.prove_reply_opening(
+        let mut encoding_start = start;
+        let encoding = match std::env::var("OBORO_PACKED_CLAIMS").as_deref() {
+            Ok("1") => ReplyClaimsEncoding::Packed,
+            Ok("0") | Err(std::env::VarError::NotPresent) => ReplyClaimsEncoding::Raw,
+            _ => return Err("OBORO_PACKED_CLAIMS must be 0 or 1".into()),
+        };
+        let (frames, opening) = anchor.prove_reply_opening_with_encoding(
             &reply_view(cohorts, row_offset, &expected, &diagonals),
             gpu,
             &source.packed,
@@ -288,10 +295,11 @@ impl RegisteredSlot<'_> {
             &(&source, gpu),
             singleton_tiles::successor_salts(anchor)?,
             &limits,
-            || encoding = Instant::now(),
+            encoding,
+            || encoding_start = Instant::now(),
         )?;
-        counts.tile_timings.openings += encoding.duration_since(start);
-        counts.tile_timings.encoding += encoding.elapsed();
+        counts.tile_timings.openings += encoding_start.duration_since(start);
+        counts.tile_timings.encoding += encoding_start.elapsed();
         counts.receipts_generated += 1;
         let start = Instant::now();
         for (cohort, frame) in cohorts.iter().zip(&frames) {

@@ -263,3 +263,9 @@ replay_llama_pair reply RUN REGISTRY_SHA512 REQUEST_SHA512
 ```
 
 `RUN/GG/public` holds each group's `registry.bin`, `request.bin` and `embeddings` before issuance. The issuer adds `activations` and the claims frames under `receipts`, and writes the openings to `RUN/openings`. Worker processes take disjoint slot ranges `FIRST END`. `OBORO_TILE_WORKERS=N` lets one process open up to `N` tiles of its slot range at once. It holds the weights of that whole range in memory, and each tile in flight needs device memory for its source and products.
+
+### Lossless OBPC v2 claims
+
+The public reply issuer accepts `OBORO_PACKED_CLAIMS=1` to emit OBPC v2 whenever it shortens a claims frame. The default emits v1. The 16-byte header, 64-byte context digest, position order and served BF16 words follow v1. After each position's served words, v2 encodes the signed diagonal matrix in blocks of up to 128 consecutive output rows. For each block it traverses diagonals in increasing order and maps each i32 value to unsigned zigzag form. A one-byte width gives the bit length of the bitwise OR of that column's zigzag values. The values follow in row order, least significant bit first, padded with zero bits to the next byte. An all-zero column occupies one zero width byte.
+
+The reader derives row and diagonal counts from the registered tile and checked activation grid. It bounds both the expanded frame and its input, requires v2 to shorten the frame, and rejects oversized widths, nonminimal widths, nonzero padding, truncation and trailing data. The opening transcript hashes the original logical i32 claims in their original order. Both encodings verify with the same OBPO opening.

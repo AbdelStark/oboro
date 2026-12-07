@@ -30,8 +30,9 @@ use oboro_pcs::{wire::VerifyError, LigeritoLevelSpec};
 use oboro_prover::{encode_circle_extension_rows, native_projection::Bf16ResidentSource};
 
 mod joint;
+mod packed;
 mod wire;
-pub use joint::{ReplyCohort, ReplyWordLayout, MAX_REPLY_COHORTS};
+pub use joint::{ReplyClaimsEncoding, ReplyCohort, ReplyWordLayout, MAX_REPLY_COHORTS};
 pub use wire::PublicProjectionContext;
 
 /// Supplied independently by the verifier's checkpoint registry. Source rows
