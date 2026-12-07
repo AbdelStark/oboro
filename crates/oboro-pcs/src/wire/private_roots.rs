@@ -1,13 +1,11 @@
 //! V2 replay up to the one-stack lookup commitment barrier. No opening is produced.
 use super::sections::{Phase1Roots, Phase2Roots};
 use super::{
-    begin_private_inference_v2, bind_private_inference_prefix_v2, ObmCertificate, ObmDecodeMode,
-    VerifyError,
+    begin_private_inference_v2, bind_private_inference_prefix_v2,
+    private_v2::PrivateManifestBinding, ObmCertificate, ObmDecodeMode, VerifyError,
 };
 use oboro_core::wire::{PrivateInferenceInputV2, WireCursor};
-use oboro_core::{
-    ArithmeticProfile, RegimeFlags, Transcript512, WireError, WireLimits, WIRE_HEADER_LEN,
-};
+use oboro_core::{RegimeFlags, Transcript512, WireError, WireLimits, WIRE_HEADER_LEN};
 
 /// Expected root counts produced by the caller's authenticated compiled relation.
 /// The wire section's declared vector lengths cannot supply these counts.
@@ -21,11 +19,7 @@ pub struct PrivateLookupCountsV2 {
 /// The bound manifest geometry and the independently supplied compiled lookup schedule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PrivateLookupPlanV2 {
-    model_manifest_digest: [u8; 64],
-    ir_static_digest: [u8; 64],
-    epochs_p: u32,
-    profile: ArithmeticProfile,
-    flags: RegimeFlags,
+    manifest: PrivateManifestBinding,
     counts: PrivateLookupCountsV2,
 }
 
@@ -43,33 +37,14 @@ impl PrivateLookupPlanV2 {
     ) -> Result<Self, VerifyError> {
         let cert =
             ObmCertificate::from_obm_bytes_with_limits(bytes, ObmDecodeMode::VerifierOnly, limits)?;
-        if cert.blueprint.ir_static_digest != compiled_ir_static_digest {
-            return Err(VerifyError::HeaderMismatchWithStatement);
-        }
         Ok(Self {
-            model_manifest_digest: cert.model_manifest_digest_with_limits(limits)?,
-            ir_static_digest: compiled_ir_static_digest,
-            epochs_p: cert.blueprint.epochs_p,
-            profile: cert.profile,
-            flags: cert.flags,
+            manifest: PrivateManifestBinding::new(&cert, compiled_ir_static_digest, limits)?,
             counts,
         })
     }
 
     fn validate(&self, expected: &PrivateInferenceInputV2) -> Result<(), VerifyError> {
-        let stmt = &expected.statement;
-        if self.profile != expected.profile
-            || self.flags != expected.flags
-            || self.model_manifest_digest != stmt.model_manifest_digest
-            || self.ir_static_digest != stmt.ir_static_digest
-        {
-            return Err(VerifyError::HeaderMismatchWithStatement);
-        }
-        if stmt.e_epoch >= u64::from(self.epochs_p) {
-            return Err(VerifyError::InvalidPolicy {
-                reason: "V2 lookup prelude requires an unrotated model",
-            });
-        }
+        self.manifest.check_unrotated(expected)?;
         if expected.flags.contains(RegimeFlags::B_SYNC) {
             return Err(VerifyError::InvalidPolicy {
                 reason: "V2 synchronized digit claims require their joint challenge schedule",

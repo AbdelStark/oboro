@@ -12,7 +12,9 @@ pub use private_roots::{
     begin_private_lookup_roots_v2, bind_private_lookup_roots_v2, PrivateLookupCountsV2,
     PrivateLookupPlanV2,
 };
+mod private_token_q44;
 mod private_v2;
+pub use private_token_q44::{PrivateTokenQ44SourceV2, PrivateTokenQ44VerifierV2};
 pub mod proof;
 pub use manifest::{ObmCertificate, ObmDecodeMode};
 pub use oboro_core::wire::PublicStatement;

@@ -42,7 +42,7 @@
 
 pub use oboro_pcs::wire::{
     bind_private_inference_prefix_v2, bind_private_lookup_roots_v2, PrivateLookupCountsV2,
-    PrivateLookupPlanV2,
+    PrivateLookupPlanV2, PrivateTokenQ44SourceV2, PrivateTokenQ44VerifierV2,
 };
 
 mod timings;
