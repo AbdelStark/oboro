@@ -100,6 +100,17 @@ impl Bf16DigitGrid {
         })
     }
 
+    /// Return the at most two nonzero (plane, coefficient) pairs in increasing plane order.
+    pub fn nonzero_digits(
+        self,
+        raw: u16,
+    ) -> Result<impl Iterator<Item = (usize, i8)>, NativeFpError> {
+        let pair = self.pair(raw)?;
+        Ok([(pair.index, pair.low), (pair.index + 1, pair.high)]
+            .into_iter()
+            .filter(|&(_, digit)| digit != 0))
+    }
+
     /// Write every digit, least significant first. Reject a nonfinite operand
     /// or a value outside this grid before modifying the output.
     pub fn digits(self, raw: u16, out: &mut [i8]) -> Result<(), NativeFpError> {

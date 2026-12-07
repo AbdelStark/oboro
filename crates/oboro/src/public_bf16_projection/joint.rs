@@ -104,40 +104,25 @@ fn fold_rows(weights: &[[u32; 16]], sums: &[i32], width: usize) -> Vec<F> {
     out
 }
 
-/// Add the public activation polynomial at the challenge into its input coordinates.
+/// Each coordinate receives at most two signed radix-128 digits per position.
 fn add_activation(
-    input: &mut [F],
+    input: &mut [[i64; 16]],
     words: &[u16],
     grid: Bf16DigitGrid,
-    powers: &[F],
-    digits: &mut [i8],
+    powers: &[[i32; 16]],
 ) -> Result<(), OboroError> {
-    // All digits lie in -127..=127. Short rows cost less to scale directly.
-    let tables: Vec<_> = if words.len() >= 255 * grid.len() {
-        powers
-            .iter()
-            .map(|&power| {
-                let mut multiples = [F::ZERO; 255];
-                for i in 1..=127 {
-                    let v = multiples[127 + i - 1] + power;
-                    multiples[127 + i] = v;
-                    multiples[127 - i] = -v;
-                }
-                multiples
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
+    const _: () = assert!(
+        MAX_REPLY_COHORTS as i128
+            * MAX_POSITIONS as i128
+            * 2
+            * 127
+            * (oboro_core::M31_PRIME - 1) as i128
+            <= i64::MAX as i128
+    );
     for (dst, &word) in input.iter_mut().zip(words) {
-        grid.digits(word, digits)?;
-        for (i, &digit) in digits.iter().enumerate() {
-            if digit != 0 {
-                *dst += if tables.is_empty() {
-                    powers[i].scale_m31(M31::from_i64(i64::from(digit)))
-                } else {
-                    tables[i][(127 + i16::from(digit)) as usize]
-                };
+        for (i, digit) in grid.nonzero_digits(word)? {
+            for (limb, &power) in dst.iter_mut().zip(&powers[i]) {
+                *limb += i64::from(power) * i64::from(digit);
             }
         }
     }
@@ -338,8 +323,7 @@ impl Bf16ProjectionAnchor {
             .flat_map(|&w| hi.iter().map(move |&h| w * h))
             .collect();
         rows.resize(dw.next_power_of_two() * hi.len(), F::ZERO);
-        let mut input = vec![F::ZERO; self.k.next_power_of_two()];
-        let mut digits = vec![0i8; dx_max];
+        let mut input = vec![[0i64; 16]; self.k];
         let mut value = F::ZERO;
         // Every extension product is hoisted out of the coordinate and row loops,
         // which then cost base-field scalings only. The sums are the same field elements.
@@ -356,11 +340,11 @@ impl Bf16ProjectionAnchor {
             } else {
                 tr.squeeze_ext(ChallengePhase::Sumcheck, b"position-coefficient")?
             };
-            let scaled: Vec<F> = z_powers[..grid.len()]
+            let scaled: Vec<_> = z_powers[..grid.len()]
                 .iter()
-                .map(|&power| lambda * power)
+                .map(|&power| (lambda * power).to_m31_limbs().map(|w| w.value() as i32))
                 .collect();
-            add_activation(&mut input, x, grid, &scaled, &mut digits[..grid.len()])?;
+            add_activation(&mut input, x, grid, &scaled)?;
             let by_diagonal = fold_rows(&row_weights, sums, dw + grid.len() - 1);
             let at_position = by_diagonal
                 .iter()
@@ -368,6 +352,11 @@ impl Bf16ProjectionAnchor {
                 .fold(F::ZERO, |s, (&sum, &power)| s + sum * power);
             value += lambda * at_position;
         }
+        let mut input: Vec<_> = input
+            .into_iter()
+            .map(|limbs| F::from_m31_limbs(limbs.map(M31::from_i64)))
+            .collect();
+        input.resize(self.k.next_power_of_two(), F::ZERO);
         let columns = lo
             .iter()
             .flat_map(|&l| input.iter().map(move |&v| l * v))
@@ -765,7 +754,7 @@ mod tests {
     }
 
     #[test]
-    fn public_digit_multiples_equal_direct_signed_scaling() {
+    fn public_activation_accumulation_matches_direct_signed_scaling() {
         let words: Vec<_> = (0..=u16::MAX).filter(|w| w & 0x7f80 != 0x7f80).collect();
         let grid = Bf16DigitGrid::from_words(&words).unwrap();
         let powers: Vec<_> = (0..grid.len())
@@ -775,15 +764,40 @@ mod tests {
                 }))
             })
             .collect();
-        let mut got = vec![F::ONE; words.len()];
+        let mut got = vec![[0i64; 16]; words.len()];
+        let scaled: Vec<_> = powers
+            .iter()
+            .map(|p| p.to_m31_limbs().map(|w| w.value() as i32))
+            .collect();
         let mut digits = vec![0; grid.len()];
-        add_activation(&mut got, &words, grid, &powers, &mut digits).unwrap();
+        add_activation(&mut got, &words, grid, &scaled).unwrap();
         for (sum, word) in got.into_iter().zip(words) {
             grid.digits(word, &mut digits).unwrap();
-            let expected = digits.iter().zip(&powers).fold(F::ONE, |s, (&d, &p)| {
+            let expected = digits.iter().zip(&powers).fold(F::ZERO, |s, (&d, &p)| {
                 s + p.scale_m31(M31::from_i64(i64::from(d)))
             });
-            assert_eq!(sum, expected);
+            assert_eq!(F::from_m31_limbs(sum.map(M31::from_i64)), expected);
+        }
+    }
+
+    #[test]
+    fn signed_activation_powers_accumulate_the_full_reply() {
+        let words = [0x3fff, 0xbfff, 0, 0x8000, 1, 0x7f7f];
+        let grid = Bf16DigitGrid::from_words(&words).unwrap();
+        let limb = oboro_core::M31_PRIME - 1;
+        let powers = vec![[limb as i32; 16]; grid.len()];
+        let mut got = [[0i64; 16]; 6];
+        let count = MAX_REPLY_COHORTS * MAX_POSITIONS;
+        for _ in 0..count {
+            add_activation(&mut got, &words, grid, &powers).unwrap();
+        }
+        let mut digits = vec![0; grid.len()];
+        for (result, word) in got.iter().zip(words) {
+            grid.digits(word, &mut digits).unwrap();
+            let digit_sum: i128 = digits.iter().map(|&d| i128::from(d)).sum();
+            let exact = count as i128 * i128::from(limb) * digit_sum;
+            assert_eq!(i128::from(result[0]), exact);
+            assert!(result.iter().all(|&x| x == result[0]));
         }
     }
 
