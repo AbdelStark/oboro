@@ -1494,6 +1494,7 @@ fn nc14_public_fraction_layer_rejects_relabelled_branches_and_forged_cubics() {
     .unwrap();
     assert!(other.verify(&proof).is_err());
     assert!(begin(RegimeFlags::ZK_TV0, PublicFractionSide::Queries).is_err());
+    assert!(begin(RegimeFlags::B_SYNC, PublicFractionSide::Queries).is_err());
 }
 
 #[test]

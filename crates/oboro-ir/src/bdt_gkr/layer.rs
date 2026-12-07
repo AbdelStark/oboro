@@ -3,7 +3,7 @@
 
 use super::{check_public_lookup_epoch, tree, FractionRoot, PublicRangeCheck, PublicRangeRows};
 use crate::IrError;
-use oboro_core::{ChallengePhase, ExtensionField, Transcript512, M31};
+use oboro_core::{ChallengePhase, ExtensionField, RegimeFlags, Transcript512, M31};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PublicFractionSide {
@@ -268,6 +268,14 @@ impl<F: ExtensionField> PublicFractionTree<F> {
         selected: usize,
         side: PublicFractionSide,
     ) -> Result<Self, IrError> {
+        if tr
+            .regime_flags()
+            .is_some_and(|flags| flags.contains(RegimeFlags::B_SYNC))
+        {
+            return Err(invalid(
+                "one public fraction tree cannot supply a synchronized digit-claim batch",
+            ));
+        }
         let plan = *registered
             .get(selected)
             .ok_or_else(|| invalid("public fraction partition is outside the registered plan"))?;

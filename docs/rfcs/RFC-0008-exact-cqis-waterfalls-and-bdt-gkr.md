@@ -116,7 +116,7 @@ The two `ColData` layouts use four bytes per stored value. A narrow signed colum
 
 #### Public fraction-tree child claims
 
-`begin_public_range_fraction_tree` takes the external public CQIS statement, the complete registered epoch and either the query tree or the multiplicity tree of one partition. It reproduces the Q49 draws and the actual tree root from the ordered inputs. Up to the lowest three levels, it computes the eight-leaf symbolic groups described above, padding missing leaves with $0/1$. Above those groups the prover emits one clear GKR reduction per level. Full-width check ID, partition start and tree role enter the transcript before the first parent batch.
+`begin_public_range_fraction_tree` takes the external public CQIS statement, the complete registered epoch and either the query tree or the multiplicity tree of one partition. It reproduces the Q49 draws and the actual tree root from the ordered inputs. Up to the lowest three levels, it computes the eight-leaf symbolic groups described above, padding missing leaves with $0/1$. Above those groups the prover emits one clear GKR reduction per level. The full-width check ID, partition start and tree role enter the transcript before the first parent batch. This procedure consumes its initial typed RLC batch for the two tree components. A synchronized digit batch requires a different schedule.
 
 For parent MLEs $N(r),D(r)$, the verifier binds both before sampling $\eta$. With $a,b$ the adjacent children, the Boolean-cube sum for $N(r)+\eta D(r)$ has summand
 
