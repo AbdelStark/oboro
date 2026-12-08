@@ -149,4 +149,11 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
 
 - Publishing 129 of the 225 input members cut the receipt by 4.03 GB (132.24 to 128.21 GB) and prove by 5.5 s against iteration 10's job (149.56 to 144.08 s). The 4 s the bytes predict sit inside the node's 5 s noise between jobs.
 - After generation the disk floor held again: 95.21 GB at 1.001 GB/s is 95.1 s, and issuance took 94.28 s with 14.64 of 16 CPUs busy. The CPU floor is just behind it, so a cut in bytes alone buys only up to the CPU.
-- During generation 14.28 of 16 CPUs were busy (671.8 CPU-s) and the disk wrote 0.684 GB/s, with up to 16.8 GB dirty. The lanes make bytes faster than the disk writes them for part of generation, but not on average.
+- During generation 14.28 of 16 CPUs were busy (671.8 CPU-s) and the disk wrote 32.2 GB, with up to 16.8 GB dirty. Corrected in iteration 12: the disk ran saturated from about 17 s, and the average of 0.684 GB/s includes the 17 s before the first frame.
+
+## Blocking device synchronization (iteration 12, job 10263, commit 250c662)
+
+- Blocking sync beat spinning by 1.2 s of prove (0.25 GPU-s per reply), two arms each. The lanes put 1.4 to 4.3 GB more on the disk during generation, and the generator slowed by about 2 s. Neither moves the end while the disk is saturated.
+- In all five arms prove = 16.5 to 17.3 s + bytes / the disk rate after generation, within half a second. The disk runs saturated from the first frames to the end. Predict with that line, and check that the CPU stays under it.
+- The disk rate of one node moves between arms of one job: 0.989 to 1.035 GB/s here. On 127 GB that is 5.7 s, more than most single changes. Compare means of two arms or more.
+- Built for `x86-64-v4` (AVX-512), the issuer used 5% less CPU: the claims hash took 60 thread-s per reply against about 89, the openings 324 against about 366. One arm without gates. It is the build default from iteration 13, because the CPU must stay under the disk.
