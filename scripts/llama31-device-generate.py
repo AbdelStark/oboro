@@ -615,7 +615,7 @@ def main():
         single.write_json(
             out / "batch.json",
             {
-                "generation_batch": 1,
+                "generation_batch": len(prompts),
                 "gpu_attention_host_fallbacks": summary["host_attention_contexts"],
                 "setup_seconds": summary["setup_and_overlap_seconds"],
                 "prefill_seconds": summary["prefill_through_first_decision_seconds"],
