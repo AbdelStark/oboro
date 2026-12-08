@@ -245,6 +245,9 @@ def run(a, base, scratch):
     sampler.done.set()
     out["generation_node"] = sampler.span(t, generated)
     out["issuance_node"] = sampler.span(generated, proved)
+    # Every fifth one-second sample of the prove stage: GB written and CPU-s used since it began.
+    stage = [r for r in sampler.rows if t <= r[0] <= proved][::5]
+    out["prove_gb_cpu_s_by_5s"] = [[round((r[1] - stage[0][1]) / 1e9, 1), round(r[2] - stage[0][2])] for r in stage]
     (session / "samples.json").write_text(json.dumps(sampler.rows))
     for numeric in numerics:  # the gates read only the small records
         (numeric / "captures.bf16le").unlink()
