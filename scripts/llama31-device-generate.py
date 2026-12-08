@@ -741,9 +741,7 @@ def main():
         p.add_argument(key, type=Path)
     args = p.parse_args()
 
-    # shortcut: OBORO_CUDA_SPIN keeps spinning for one A/B; delete after.
-    if not os.environ.get("OBORO_CUDA_SPIN"):
-        sleep_while_waiting()
+    sleep_while_waiting()
     import torch
 
     if (
