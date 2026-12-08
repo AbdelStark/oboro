@@ -9,6 +9,8 @@ sess=/tmp/oboro198S-9454.eQNsyrB0
 rec=/tmp/oboro198-long-numeric-dZkPPk6u/output
 model=/tmp/oboro192-fidelity-nHiQuidq/model
 w=/tmp/oboro-claude-full; mkdir -p $w
+# As the hosted session does; GLIBC_TUNABLES= turns huge pages off.
+export GLIBC_TUNABLES=${GLIBC_TUNABLES-glibc.malloc.hugetlb=1}
 export RUSTUP_TOOLCHAIN=1.95.0 PATH=$HOME/.cargo/bin:$HOME/cuda-12.8/bin:$PATH CUDA_HOME=$HOME/cuda-12.8
 nproc; nvidia-smi --query-gpu=name,driver_version --format=csv,noheader
 shards=$(echo $model/*.safetensors)
@@ -41,7 +43,7 @@ for pos in range(1023):
 PY
   for pass in issue verify; do
     start=$(date +%s.%N)
-    tr ";" "\n" <<<"$ranges" | /usr/bin/time -f "$name $pass cpu user %U sys %S" xargs -P ${PARALLEL:-10} -L 1 bash -c 'OBORO_PACKED_CLAIMS=1 OBORO_TILE_WORKERS=$2 '"$iss reply $r/run $sess/reg/registration $rec/captures.bf16le $pin $rpin"' $0 $1 '"$shards"' > '"$r/logs/$pass"'-$0.json'
+    tr ";" "\n" <<<"$ranges" | /usr/bin/time -f "$name $pass cpu user %U sys %S minor faults %R" xargs -P ${PARALLEL:-10} -L 1 bash -c 'OBORO_PACKED_CLAIMS=1 OBORO_TILE_WORKERS=$2 '"$iss reply $r/run $sess/reg/registration $rec/captures.bf16le $pin $rpin"' $0 $1 '"$shards"' > '"$r/logs/$pass"'-$0.json'
     end=$(date +%s.%N)
     python3 - $name $pass $start $end $r/logs <<'PY'
 import json, sys, glob
