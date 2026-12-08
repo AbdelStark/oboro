@@ -1,12 +1,13 @@
 #!/bin/bash
 # Build the issuer, receiver and device library from SRC, lay out a fresh workspace
 # under WORK and run scripts/brr/e2e.py on the frozen slot-1 prompts.
+# COMMIT names the source revision (the synced tree has no .git).
 # Usage: e2e.sh SRC MODEL_DIR VENV_DIR PROMPTS_JSONL WORK
 set -euo pipefail
 src=$(realpath "$1") model=$(realpath "$2") venv=$(realpath "$3") prompts=$(realpath "$4") work=$5
 export RUSTUP_TOOLCHAIN=1.95.0 PATH=$HOME/.cargo/bin:$HOME/cuda-12.8/bin:$PATH CUDA_HOME=$HOME/cuda-12.8
 mkdir "$work"; base=$(realpath "$work")
-git -C "$src" rev-parse HEAD; nproc; nvidia-smi --query-gpu=name,driver_version --format=csv,noheader
+echo "commit ${COMMIT:-unknown}"; nproc; nvidia-smi --query-gpu=name,driver_version --format=csv,noheader
 (cd "$src" && RUSTFLAGS="-C target-cpu=x86-64-v3" OBORO_CUDA_ARCH=sm_90a CARGO_TARGET_DIR=/tmp/brr-target \
    cargo build -q --offline --locked --release -p oboro --features cuda,simd-sha512 --example prove_llama_singleton)
 (cd "$src" && CARGO_TARGET_DIR=/tmp/brr-target-verifier cargo build -q --offline --locked --release -p oboro \

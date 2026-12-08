@@ -60,7 +60,7 @@ def main():
     shards = sorted((base / "model").glob("model-*-of-00004.safetensors"))
     session = base / "session"
     session.mkdir()
-    out = {"commit": subprocess.run(["git", "-C", src, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()}
+    out = {"commit": os.environ.get("COMMIT", "unknown")}
 
     t = now()
     driver["setup"](base, session, shards)
