@@ -1369,3 +1369,90 @@ fn nc_session_opening_rejects_replies_it_did_not_absorb() {
         .verify_session_opening(&forged, 5, &full, &limits)
         .is_err());
 }
+
+/// A session group carries one input member per distinct projection input: Key and
+/// Value read the Query member and Up reads the Gate member. A Key tile claimed over
+/// any other input is bound to the shared member by its context and refused.
+#[test]
+#[cfg(feature = "proving")]
+fn nc_session_shared_input_member_binds_key_value_and_up() {
+    use oboro::public_bf16_model::{
+        activation_member, activation_member_slots, ACTIVATION_MEMBERS, PROJECTION_COUNT,
+    };
+    use oboro::public_bf16_projection::{PublicProjectionContext, ReplyClaims};
+    use oboro_ir::native_fp::Bf16ProjectionContractions;
+    for layer in 0..32 {
+        let q = 7 * layer;
+        let read: Vec<_> = (q..q + 7).map(|s| activation_member(s).unwrap()).collect();
+        assert_eq!(read, [q, q, q, q + 3, q + 4, q + 4, q + 6]);
+    }
+    assert_eq!(activation_member(PROJECTION_COUNT - 1).unwrap(), 224);
+    assert!(activation_member(PROJECTION_COUNT).is_err());
+    assert_eq!(
+        (activation_member_slots().count(), ACTIVATION_MEMBERS),
+        (129, 129)
+    );
+
+    let (w, packed, columns, tree, anchor) = identity_tile();
+    let limits = WireLimits::default();
+    let context = PublicProjectionContext {
+        registry_sha512: [5; 64],
+        request_sha512: [1; 64],
+        source_slot: 1,
+        output_row_offset: 4,
+    };
+    // The Query input of a 32-position group, and a Key input one word away from it.
+    let shared: Vec<Vec<u16>> = (0..32u16)
+        .map(|i| vec![0x3f80 + i, 0x8000, 0x4300 - i])
+        .collect();
+    let mut own = shared.clone();
+    own[7][1] = 0x3f80;
+    let diagonals = |x: &[Vec<u16>]| -> Vec<Vec<i32>> {
+        x.iter()
+            .map(|x| {
+                Bf16ProjectionContractions::from_operands(&w, x)
+                    .unwrap()
+                    .diagonals()
+                    .unwrap()
+            })
+            .collect()
+    };
+    fn one<'a>(
+        context: PublicProjectionContext,
+        activations: &'a [Vec<u16>],
+        diagonals: &'a [Vec<i32>],
+    ) -> [ReplyClaims<'a>; 1] {
+        [ReplyClaims {
+            context,
+            activations,
+            diagonals,
+        }]
+    }
+    let open = |x: &[Vec<u16>], d: &[Vec<i32>]| {
+        anchor
+            .prove_reply_opening(
+                &one(context, x, d),
+                &oboro_cuda::CpuReferenceGpuBackend,
+                packed.as_flattened(),
+                &tree,
+                &columns.as_slice(),
+                vec![vec![[20; 64]; 8]],
+                &limits,
+                || {},
+            )
+            .unwrap()
+            .1
+    };
+    let (claimed, honest) = (diagonals(&own), diagonals(&shared));
+    let forged = open(&own, &claimed);
+    let verify = |x: &[Vec<u16>], d: &[Vec<i32>], opening: &[u8]| {
+        anchor
+            .verify_reply_opening(&one(context, x, d), opening, &limits)
+            .is_ok()
+    };
+    assert!(verify(&own, &claimed, &forged));
+    // The receipt holds the shared member only: the verifier reads the Key claims over it.
+    assert!(!verify(&shared, &claimed, &forged));
+    assert!(!verify(&shared, &honest, &forged));
+    assert!(verify(&shared, &honest, &open(&shared, &honest)));
+}

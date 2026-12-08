@@ -200,7 +200,7 @@ pub(super) fn verify(
                 &indices.join(folder),
                 &proof.join(folder),
                 stem,
-                TILES + oboro::public_bf16_model::PROJECTION_COUNT + n,
+                TILES + oboro::public_bf16_model::ACTIVATION_MEMBERS + n,
             )?;
             for p in 0..n {
                 let buf = part.read(&format!("emb-{p}.bin"), 16 << 10)?;
