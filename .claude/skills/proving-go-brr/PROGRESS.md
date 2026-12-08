@@ -18,6 +18,12 @@ Done before this skill existed: full-reply issuance on the H100 went from 102.3 
 - Change: a session group part holds 129 input members. The verifier gives Key and Value the Query member and Up the Gate member; it already required those inputs to equal one graph value. Claims frames and openings are unchanged.
 - Predicted: receipt 128.2 GB. After generation the disk writes about 4 GB less at 1.0 GB/s, so prove is about 145.6 s, **about 29.1 GPU-s per reply (5.06x)**, between 28.3 and 30.1.
 
+**Iteration 12, measured in the same job: sleep instead of spinning while waiting for the device** (same branch, same format).
+- Why: the issuer creates its contexts with flags 0, and torch uses the primary context's default. With one context per process on a 224-thread node, the driver spins, so a thread waiting on the device keeps its CPU, and during generation 14.35 of 16 CPUs are busy. Iteration 5b tried blocking sync for the issuer alone, with the captures moved at the same time and issuance after generation, and saw no change.
+- Change: `CU_CTX_SCHED_BLOCKING_SYNC` on the issuer's contexts and the generator's primary context. `OBORO_CUDA_SPIN=1` keeps spinning for this A/B and is deleted after it.
+- Arms: 0 spinning with every gate (iteration 11's result), then blocking, spinning, blocking without gates, then blocking with the issuer built for `x86-64-v4` (AVX-512) as a probe.
+- Predicted: the generator's decode loop frees about one CPU for about 50 s, so the disk takes about 2 GB more during generation: prove about 2 s shorter than the spinning arms, **0.4 GPU-s per reply**, inside the noise of one pair. Keep blocking only if both blocking arms beat both spinning arms.
+
 ## Ranked bets (re-ranked after iteration 9, 2026-12-08)
 
 Per reply (job 10239): prove 29.9 GPU-s, of which generation 10.1 overlaps the lanes' prompt claims. The disk writes 131.5 GB at 1.007 GB/s from about 19 s to the end: the receipt holds claims frames of 116.6 GB, activations of 12.8 GB and openings of 2.7 GB. The node's CPUs are 13.4 busy on average (about 2,000 CPU-s), so the CPU is close behind the disk.
