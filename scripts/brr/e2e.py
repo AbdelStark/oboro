@@ -52,6 +52,10 @@ def main():
     p.add_argument("prompts", type=Path, help="five 512-token JSON prompt lines, slot 1 order")
     p.add_argument("--lanes", type=int, default=10)
     p.add_argument("--verify-parallel", type=int, default=2)
+    p.add_argument("--inflight", type=int, default=0,
+                   help="0: generate all, then issue serially (baseline); N: issue each request once its "
+                        "capture is published, N at a time, while generation and other requests continue")
+    p.add_argument("--no-verify", action="store_true", help="time only; the result does not count")
     a = p.parse_args()
     base = a.base.resolve()
     src = base / "src"
@@ -73,22 +77,36 @@ def main():
 
     t = now()
     gen = base / "gen"
-    subprocess.run([base / "venv/bin/python", "-Bu", src / "scripts/llama31-device-generate.py",
-                    base / "model", src / "crates/oboro/src/public_bf16_singleton/rope-positions-0-1023.bin",
-                    a.prompts, gen], check=True, stdout=(base / "gen.log").open("xb"),
-                   env=dict(os.environ, OBORO_BF16_FORWARD=str(base / "forward.so"),
-                            OMP_NUM_THREADS="2", OPENBLAS_NUM_THREADS="2", CUBLAS_WORKSPACE_CONFIG=":4096:8"))
-    out["generation_s"] = round(now() - t, 2)
-    rows = []
-    for i in range(5):
+    generator = subprocess.Popen(
+        [base / "venv/bin/python", "-Bu", src / "scripts/llama31-device-generate.py",
+         base / "model", src / "crates/oboro/src/public_bf16_singleton/rope-positions-0-1023.bin",
+         a.prompts, gen], stdout=(base / "gen.log").open("xb"),
+        env=dict(os.environ, OBORO_BF16_FORWARD=str(base / "forward.so"),
+                 OMP_NUM_THREADS="2", OPENBLAS_NUM_THREADS="2", CUBLAS_WORKSPACE_CONFIG=":4096:8"))
+    if a.inflight == 0 and generator.wait():
+        raise RuntimeError("generation failed")
+    encode = runpy.run_path(str(src / "scripts/h200/request.py"))["encode"]
+
+    def prove(i):
         numeric = gen / f"{i:02}"
+        # The generator writes summary.json last, after the capture is written and hashed.
+        while not (numeric / "summary.json").exists():
+            if generator.poll() is not None:
+                raise RuntimeError(f"generation ended without request {i}")
+            time.sleep(0.2)
         reply = json.loads((numeric / "reply.json").read_bytes())
-        (numeric / "request.bin").write_bytes(runpy.run_path(str(src / "scripts/h200/request.py"))["encode"](prompts[i], reply))
+        (numeric / "request.bin").write_bytes(encode(prompts[i], reply))
         request = session / f"{i:02}"
         request.mkdir()
         r = driver["issue"](base, session, request, numeric, shards, a.lanes)
         shutil.rmtree(request / "run")  # unpacked claims; the parts are the receipt
-        rows.append(r)
+        return r
+    with ThreadPoolExecutor(max(1, a.inflight)) as pool:
+        rows = list(pool.map(prove, range(5)))
+    if generator.wait():
+        raise RuntimeError("generation failed")
+    out["generation_s"] = json.loads((gen / "04/batch.json").read_bytes())["total_seconds"]
+    out["inflight"] = a.inflight
     out["prove_s"] = round(now() - t, 2)
     out["issue_s"] = [round(r["issuance_wall_seconds"], 2) for r in rows]
     out["pack_s"] = [round(r["packing_wall_seconds"], 2) for r in rows]
@@ -96,6 +114,9 @@ def main():
     out["proof_bytes"] = rows[0]["proof_bytes"]
     out["co9_gpu_s_per_reply"] = round(out["prove_s"] / 5, 2)
 
+    if a.no_verify:
+        print(json.dumps(out), flush=True)
+        return
     # Gates. Captures must match the published corpus; the receiver must accept
     # every receipt and reject a single changed output token.
     fidelity = []

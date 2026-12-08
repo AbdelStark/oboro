@@ -1,6 +1,7 @@
 #!/bin/bash
 # Slurm body for one end-to-end run on h100-sxm-8-0 from the synced checkout.
-# Usage (from the checkout on the cluster): COMMIT=<sha> bash scripts/brr/job.sh
+# Usage (from the checkout on the cluster): COMMIT=<sha> [ARMS="opts;opts"] bash scripts/brr/job.sh
+# Each ;-separated ARMS entry is one e2e.py run with those options, in order.
 set -euo pipefail
 fx=/tmp/oboro192-fidelity-nHiQuidq   # node-local model and pinned venv; rebuild with scripts/h200 if gone
 saved=$HOME/brr-fixtures; mkdir -p "$saved"
@@ -12,8 +13,12 @@ with open(sys.argv[1], "x") as f:
         f.write(json.dumps([r["input"] for r in json.load(open(d + "/positions.json"))[:512]], separators=(",", ":")) + "\n")
 PY
 fi
-work=/tmp/brr-e2e-${SLURM_JOB_ID:-manual}
 df -h /tmp | tail -1
-bash "$(dirname "$0")/e2e.sh" "$PWD" "$fx/model" "$fx/venv" "$saved/prompts-slot1.jsonl" "$work"
-# Keep the logs and records; drop the bulky receipts and captures.
-find "$work/session" -name '*.tar' -delete; rm -f "$work"/gen/*/captures.bf16le
+IFS=";" read -ra arms <<<"${ARMS:-}"; [[ ${#arms[@]} -gt 0 ]] || arms=("")
+for n in "${!arms[@]}"; do
+  work=/tmp/brr-e2e-${SLURM_JOB_ID:-manual}-$n
+  # shellcheck disable=SC2086
+  bash "$(dirname "$0")/e2e.sh" "$PWD" "$fx/model" "$fx/venv" "$saved/prompts-slot1.jsonl" "$work" ${arms[$n]}
+  # Keep the logs and records; drop the bulky receipts and captures.
+  find "$work/session" -name '*.tar' -delete; rm -f "$work"/gen/*/captures.bf16le
+done
