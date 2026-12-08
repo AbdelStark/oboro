@@ -6,7 +6,7 @@ use oboro::public_bf16_model::{
     BlockInputs, ReplyRequest, MAX_BLOCK_INPUT_BYTES, MAX_REPLY_REQUEST_BYTES,
     REPLY_GROUP_POSITIONS,
 };
-use oboro::public_bf16_projection::{Bf16ProjectionAnchor, PublicProjectionContext};
+use oboro::public_bf16_projection::{profile, Bf16ProjectionAnchor, PublicProjectionContext};
 use singleton_files::receipt_name;
 use singleton_issuer::{publish_receipt, IssuanceCounts, RegisteredSlot};
 use std::sync::Mutex;
@@ -273,10 +273,18 @@ impl RegisteredSlot<'_> {
             &self.directory.join(format!("{}.salts", tile.start)),
         )?;
         let (level, id) = (&anchor.levels[0], anchor.source_ids[0]);
-        let source = match planes {
-            Some(packed) => Bf16ResidentSource::from_planes(gpu, packed, level, id, salts)?,
-            None => Bf16ResidentSource::build(gpu, words, k, anchor.weight_grid, level, id, salts)?,
+        let packed = match planes {
+            Some(packed) => packed,
+            None => {
+                let started = profile::start();
+                let packed = Bf16ResidentSource::planes(words, k, anchor.weight_grid, level)?;
+                profile::add(profile::PLANES, started);
+                packed
+            }
         };
+        let started = profile::start();
+        let source = Bf16ResidentSource::from_planes(gpu, packed, level, id, salts)?;
+        profile::add(profile::SOURCE_TREE, started);
         if source.tree.root() != anchor.root {
             return Err("reconstructed BF16 source root differs from registry".into());
         }
@@ -342,6 +350,7 @@ fn ustar_header(name: &str, size: usize) -> Result<[u8; 512]> {
 /// the same archive, and an append-mode write lands whole at the end of the file.
 fn append_member(mut part: &File, name: &str, bytes: &[u8]) -> Result<()> {
     use std::io::IoSlice;
+    let started = profile::start();
     let header = ustar_header(name, bytes.len())?;
     let padding = &[0u8; 512][..bytes.len().next_multiple_of(512) - bytes.len()];
     let slices = [
@@ -353,6 +362,7 @@ fn append_member(mut part: &File, name: &str, bytes: &[u8]) -> Result<()> {
     if part.write_vectored(&slices)? != 512 + bytes.len() + padding.len() {
         return Err("short archive append".into());
     }
+    profile::add(profile::APPEND, started);
     Ok(())
 }
 
@@ -454,6 +464,7 @@ fn claim_early(
         let mut cell = cell.lock().expect("tile planes");
         if cell.is_none() {
             let start = Instant::now();
+            let started = profile::start();
             let words = &registered.weights[rows.start * k..rows.end * k];
             let level = &anchor.levels[0];
             *cell = Some(Bf16ResidentSource::planes(
@@ -462,6 +473,7 @@ fn claim_early(
                 anchor.weight_grid,
                 level,
             )?);
+            profile::add(profile::PLANES, started);
             counts.reconstruct += start.elapsed();
         }
         let name = receipt_name(*slot, u32::try_from(rows.start)?);
@@ -743,7 +755,7 @@ fn report(
     [worker, weight_read, capture_read, early, waited]: [Duration; 5],
 ) {
     println!(
-        r#"{{"schema_version":1,"kind":"{kind}","cohorts":{cohorts},"positions":{},"position_range":[{},{}],"slot_range":[{},{}],"base_source_builds":{},"receipts_generated":{},"receipts_published":{},"receipts_reused":{},"worker_us":{},"early_claims_wall_us":{},"request_wait_us":{},"weight_read_us":{},"capture_read_us":{},"base_reconstruction_us":{},"contractions_us":{},"openings_us":{},"encoding_us":{},"publication_us":{},"opening_parts_us":{{{}}}}}"#,
+        r#"{{"schema_version":1,"kind":"{kind}","cohorts":{cohorts},"positions":{},"position_range":[{},{}],"slot_range":[{},{}],"base_source_builds":{},"receipts_generated":{},"receipts_published":{},"receipts_reused":{},"worker_us":{},"early_claims_wall_us":{},"request_wait_us":{},"weight_read_us":{},"capture_read_us":{},"base_reconstruction_us":{},"contractions_us":{},"openings_us":{},"encoding_us":{},"publication_us":{},"opening_parts_us":{{{}}},"opening_parts_cpu_us":{{{}}}}}"#,
         positions.len(),
         positions.start,
         positions.end,
@@ -763,7 +775,10 @@ fn report(
         counts.tile_timings.openings.as_micros(),
         counts.tile_timings.encoding.as_micros(),
         counts.publish.as_micros(),
-        oboro::public_bf16_projection::profile::snapshot_us()
+        profile::snapshot_us()
+            .map(|(name, us)| format!(r#""{name}":{us}"#))
+            .join(","),
+        profile::snapshot_cpu_us()
             .map(|(name, us)| format!(r#""{name}":{us}"#))
             .join(","),
     );
