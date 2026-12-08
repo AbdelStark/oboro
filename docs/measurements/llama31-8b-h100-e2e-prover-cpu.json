@@ -1,0 +1,107 @@
+{
+ "schema_version": 1,
+ "kind": "llama31_8b_h100_e2e_session",
+ "evidence_class": "MeasuredHardware",
+ "date_utc": "2026-12-08",
+ "scope": "Frozen slot-1 session (requests 00-04, 512+512 tokens) end to end on one H100 SXM: one-time commit, then the prove stage (device generation of all five requests by three processes under MPS, then one issuance of the session, in which every registered tile is opened once for all five replies). CO-9 counts prove-stage wall x 1 bound GPU / 5 replies. Host-administered rehearsal, not the hosted H200 image.",
+ "method": "scripts/brr/job.sh with ARMS='--shm;--no-verify' -> scripts/brr/e2e.sh -> scripts/brr/e2e.py",
+ "format": "Unchanged from llama31-8b-h100-e2e-lean-receipt.json: RFC-0009 session opening (Regime B-Sync, OBPO v2), claims frames with the packed diagonals only under domain OBORO-OBPC-frame-v2.",
+ "change": "The session prover takes the opening's value from the weight side, rows^T W cols after its row-folding GEMV, instead of folding its own claims, and no longer re-rounds the diagonals against its capture. The verifier still folds the published claims and derives every served word (RFC-0009, 'Issuer').",
+ "hardware": {
+  "node": "h100-sxm-8-0",
+  "gpu": "NVIDIA H100 80GB HBM3, driver 580.173.02",
+  "allocated_cpus": 16,
+  "cpu": "Xeon Platinum 8480CL, 8 cores x 2 threads",
+  "bound_gpus": 1
+ },
+ "session": {
+  "slurm_job": 10194,
+  "arm": "0 of 2: captures in /dev/shm (--shm), every gate",
+  "source_commit": "02a06d4",
+  "env": "Three generator processes under MPS with the requests split 0,3 | 1,4 | 2; 10 issuer lanes, 2 tile workers each and 4 on the head lane, GLIBC_TUNABLES=glibc.malloc.hugetlb=1; issuer built for x86-64-v3; --mem 200G",
+  "commit_s": 159.29,
+  "generation_s_all_five": 51.35,
+  "prove_s": 185.86,
+  "issue_s": 132.9,
+  "durability_s": 1.01,
+  "proof_bytes_session": 132239564800,
+  "co9_gpu_s_per_reply": 37.17,
+  "speedup_vs_h100_baseline": 3.96,
+  "issuer_thread_s_per_reply": {
+   "openings": 242.6,
+   "contractions": 102.3,
+   "publication": 32.4,
+   "base_reconstruction": 34.2,
+   "weight_read": 10.5,
+   "capture_read": 6.0,
+   "encoding": 0.4
+  },
+  "opening_parts_thread_s_per_reply": {
+   "ligerito": 89.5,
+   "claims_encode": 44.8,
+   "claims_hash": 34.6,
+   "activation_fold": 29.1,
+   "weight_gemv": 4.7,
+   "rounding_check": 0.0,
+   "row_fold": 0.0
+  },
+  "contraction_parts_thread_s_per_reply": {
+   "device_sums": 38.4,
+   "digit_lanes": 29.3,
+   "sums_copy": 18.3
+  },
+  "generation_node": {
+   "disk_gb": 0.04,
+   "disk_gb_s": 0.001,
+   "cpu_s": 200.7,
+   "busy_cpus": 4.01,
+   "max_dirty_gb": 0.0
+  },
+  "issuance_node": {
+   "disk_gb": 131.87,
+   "disk_gb_s": 0.99,
+   "cpu_s": 1759.9,
+   "busy_cpus": 13.22,
+   "max_dirty_gb": 13.05
+  },
+  "node_note": "Issuance wrote 131.87 GB, the receipt alone, at 0.99 GB/s: 133.2 s of disk against 132.9 s of issuance and 1.0 s of durability. The cgroup used 1,760 CPU-s, 363 fewer than iteration 5 (2,123).",
+  "gates": {
+   "captures_match_published_corpus": "5/5",
+   "receiver_accepts_session": true,
+   "verify_native_s": 617.01,
+   "controls_rejected": {
+    "changed_output": "OBR-VRFY-011, 0.23 s",
+    "changed_registry": "OBR-WIRE-009, 7.61 s",
+    "flipped_embedding": "OBR-PCS-005, 0.18 s",
+    "flipped_activation": "OBR-WIRE-009, 7.54 s",
+    "flipped_claims": "OBR-PCS-005, 16.31 s",
+    "flipped_claims_last_reply": "OBR-WIRE-009, 8.37 s",
+    "flipped_opening": "OBR-PCS-005, 16.2 s"
+   },
+   "negative_controls_rs": "92 tests pass. The forged-diagonal controls of the joint vector now let the prover issue and assert that the verifier rejects, since the prover no longer folds its claims.",
+   "same_format": "Claims frames are encoded by the unchanged cohort_frame from the same diagonals; the pinned frame of the joint design vector is byte-identical. The session proof size moved by 0.17 MB (132,239,390,720 to 132,239,564,800 bytes), as it does between runs of one commit (arm 1: 132,239,155,200): the openings draw fresh salts and queries. Not compared frame by frame end to end.",
+   "gates_pass": true
+  }
+ },
+ "arm_disk_captures": {
+  "arm": "1 of 2: captures on the root disk, no gates (does not count)",
+  "commit_s": 160.07,
+  "generation_s_all_five": 50.74,
+  "prove_s": 185.26,
+  "issue_s": 129.01,
+  "durability_s": 4.86,
+  "co9_gpu_s_per_reply": 37.05,
+  "issuance_node": {
+   "disk_gb": 142.86,
+   "disk_gb_s": 1.073,
+   "cpu_s": 1762.0,
+   "busy_cpus": 13.23,
+   "max_dirty_gb": 14.75
+  },
+  "note": "The 10.6 GB of captures still flushing from generation cost nothing visible because the disk ran at 1.073 GB/s in this arm against 0.99 in arm 0: 142.86 GB / 1.073 = 133.1 s against 129.0 + 4.9 s. Both arms sit on the disk."
+ },
+ "notes": [
+  "Predicted before building: about 425 thread-s less per session, issuance about 132 s with the captures in /dev/shm, prove about 184 s, about 36.8 GPU-s per reply; about 38.8 with disk captures. Measured 37.17 and 37.05.",
+  "The baseline is job 10116 in llama31-8b-h100-e2e-baseline.json: 147.25 GPU-s per reply."
+ ]
+}

@@ -108,7 +108,13 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
 
 ## Lean receipt (job 10189, commit 162e97b)
 
-- Dropping the served words cut the session receipt by exactly 15.4 GB (147.6 to 132.2 GB) and CO-9 from 41.48 to 40.28. Issuance wall equals the bytes written during it over the disk rate: 143.3 GB / 0.954 GB/s = 150.2 s, measured 149.9 s. Use that formula to predict issuance while the disk binds.
+- Dropping the served words cut the session receipt by exactly 15.4 GB (147.6 to 132.2 GB) and CO-9 from 41.48 to 40.28. Issuance matched the bytes written during it over the disk rate (143.3 GB / 0.954 GB/s = 150.2 s, measured 149.9 s), but the CPU bound it as well: arm 1 of the same job kept the captures in `/dev/shm`, wrote 11 GB less and still took 150 s with 14 of 16 CPUs busy. Check both floors, the bytes over the disk rate and the cgroup CPU-seconds over about 14 CPUs, and predict with the larger one.
 - The disk rate moves between jobs on the same node: 1.03 GB/s in job 10188, 0.954 GB/s in job 10189. Predict with the lower one.
 - The cgroup CPU barely moved (2,123 CPU-s against 2,160): the bytes left, the per-output arithmetic did not. The CPU floor of this issuer is now 133 s on 16 CPUs, close to the disk floor of the receipt alone (132.2 GB / 0.954 = 139 s).
 - The verifier that derives the words took 614 s against 636 s when it read them.
+
+## Prover CPU (iteration 6, job 10194, commit 02a06d4)
+
+- Taking the opening's value from the weight side and dropping the prover's re-rounding cut the cgroup's issuance CPU from 2,123 to 1,760 CPU-s: 363 CPU-s for the predicted 425 thread-s, which overcount CPU by about 15%. Issuance then wrote the 131.9 GB receipt at 0.99 GB/s in 132.9 s plus 1.0 s of durability: on the disk floor, with 13.2 CPUs busy.
+- With the captures on disk, the 10.6 GB still flushing from generation should have cost 10 s, but the disk ran at 1.073 GB/s in that arm and issuance took 129.0 + 4.9 s. The disk rate of one node moves by 8% between arms of a job; repeat before trusting a difference of that size.
+- During generation with the captures in `/dev/shm` the root disk writes nothing and 12 of 16 CPUs idle for 51 s.
