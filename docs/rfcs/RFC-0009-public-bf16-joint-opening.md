@@ -262,11 +262,45 @@ For the stand-alone `verify_reply_opening` method the optional `parallel-reply` 
 The constructive controls for the opening are in one test: an opening whose challenges were fixed before the last group's claims existed, truncated, reordered and repeated groups, a forged pair of diagonals that equal position coefficients would cancel, a changed served word, an OBPR v2 body offered as a reply opening, a source that returns a changed, misplaced or missing column, and a served word the prover's own diagonals do not round to. The byte-lane accumulator bound has its own control beside the existing GEMV bound. [Reply control](../../crates/oboro/tests/support/joint_bf16_vector.rs) · [Accumulator bound](../../crates/oboro/tests/support/public_hardware_bounds.rs)
 
 ```sh
-prove_llama_singleton reply RUN REGISTRATION CAPTURE REGISTRY_SHA512 REQUEST_SHA512 FIRST END SHARDS...
-replay_llama_pair reply RUN REGISTRY_SHA512 REQUEST_SHA512
+prove_llama_singleton reply RUN REGISTRATION CAPTURES REGISTRY_SHA512 REQUEST_SHA512S FIRST END SHARDS...
+replay_llama_pair reply-parts WORK REGISTRY_SHA512 REQUEST_SHA512S PROOF
 ```
 
-`RUN/GG/public` holds each group's `registry.bin`, `request.bin` and `embeddings` before issuance. The issuer adds `activations` and the claims frames under `receipts`, and writes the openings to `RUN/openings`. Worker processes take disjoint slot ranges `FIRST END`. `OBORO_TILE_WORKERS=N` lets one process open up to `N` tiles of its slot range at once. It holds the weights of that whole range in memory, and each tile in flight needs device memory for its source and products.
+`CAPTURES` and `REQUEST_SHA512S` name one capture file and one request pin per reply, comma-separated. A single reply is a session of one. `RUN` holds `registry.bin`, each reply's `BB/request.bin`, and the USTAR parts the caller created with the embedding rows: `BB/group-GG.tar` for each group and one empty `openings.tar`. Worker processes take disjoint slot ranges `FIRST END` and append to those parts: each claims frame as member `SSS-OOOOOO.obpr` of its group's part, each slot's inputs as `SSS.bf16`, and each opening as `SSS-OOOOOO.obpr` of `openings.tar`. A member is one append-mode write of its canonical header, payload and zero padding, so members of different workers never interleave, and a short write fails the run. The caller ends each part with its trailer and synchronizes the parts once before it releases them. Nothing is staged per file and a failed session starts again from its captures. `OBORO_TILE_WORKERS=N` lets one process open up to `N` tiles of its slot range at once. It holds the weights of that whole range in memory, and each tile in flight needs device memory for its source and products.
+
+Members stand in the order the workers finished. The receiver requires canonical headers, zero padding, the exact member count of each kind and distinct names, and looks every member up by name. Nothing in the statement depends on the order: each frame is bound by its tile's transcript.
+
+### One opening per tile for a session of replies
+
+Replies issued together against one registry share each tile's opening. This is `Regime B-Sync`: the challenges of an opening are drawn once, after the claims of every reply. A session holds `1 ≤ B ≤ 5` replies and is one receipt. A session of one is the reply-wide form above, byte for byte.
+
+```text
+claims   as above, one frame per tile and group of each reply
+opening  ASCII "OBPO" || 02 00 00 00 || LE64(payload_bytes) || recursive_body      (B ≥ 2)
+```
+
+The claims frames do not change. `Hc` of a group is still taken under the group digest of its own reply's request, so a frame names its reply, group, slot and row offset. For `B ≥ 2` the transcript of one tile differs from the reply-wide transcript in two absorbed values, both before any claim:
+
+1. The component header carries regime flag `B_SYNC` (`0x02`). For one reply the flags stay zero.
+2. After `absorb_u64(b"reply-cohorts", G)`, where `G` now counts the groups of all replies, `absorb_u64(b"session-replies", B)`.
+
+The groups follow in reply order, each reply's groups in their own order, as `joint-context` and `joint-claims` digests. Then come the same challenges, with one `position-coefficient` for every position after the first across all replies. The verifier requires `B ≤ G ≤ 32·B`, at most 5,120 positions, version 2 exactly when `B ≥ 2`, and charges the session before it reads a frame.
+
+Soundness is the argument of the previous section over more positions. `P(r,z,λ) = Δ_0 + Σ_{p≥1} λ_p Δ_p` ranges over every position of every reply. The monomials `1, λ_1, …` are independent, so one wrong diagonal anywhere in the session makes `P` nonzero, and the total degree is the same `g` with the indicator set to one. A tile costs what it costs in one 32-position cohort, whatever `B` is. The session sums the 336 tile bounds once: 386.16 bits for five 512 + 512 replies together, against 383.84 bits for the same five replies as separate reply-wide receipts. The signed activation accumulator takes at most `160 × 32 × 2 × 127 × (p − 1) < 2^52` per coordinate, exact in `i64`; the row folds are per position and do not change.
+
+The flag and the count make the batch regime part of the statement. The same cohort list read as one reply, or as another number of replies, has another transcript and another frame version, so an opening cannot move between regimes. The contexts already fix which request and group each cohort belongs to, and the absorbed list fixes their order, so replies cannot be exchanged, dropped or extended after the challenges exist.
+
+A session is accepted or rejected as a whole. The verifier walks the tiles once for all replies, holding one tile's claims for the session (the payload budget of the parallel verifier is 1 GiB per reply), then replays each reply's graph from its own empty history. This form gives up two things. One reply of a session cannot be verified without the claims of the others, because the opening's challenges depend on all of them. And no reply is released before the last reply's claims exist. A deployment that needs either issues sessions of one.
+
+```text
+PROOF/openings.tar                 one opening per tile for the session
+PROOF/BB/group-GG.tar              reply BB, group GG: embeddings, inputs and claims   (B ≥ 2)
+PROOF/group-GG.tar                 the same for a single reply                         (B = 1)
+```
+
+The constructive control proves two replies together and then offers: the first reply's own opening, fixed before the second reply's claims existed, as the session's, under either frame version; the session's opening for either reply alone; the same six cohorts as one reply and as three; exchanged replies; a cohort moved across the reply boundary; a pair of diagonal changes in different replies that equal position coefficients would cancel; a changed served word in the second reply; and counts outside the bounds. It ends with the largest session, 5,115 positions in 160 cohorts, and a forged last position. [Session control](../../crates/oboro/tests/support/joint_bf16_vector.rs)
+
+This replaces, for whole replies: the issuer's staging file, hard link and `fsync` per frame, the resume of a partly issued reply, the `pack-linked` copy of every frame into its part, and the second synchronization of the copied parts.
 
 ### Lossless OBPC v2 claims
 

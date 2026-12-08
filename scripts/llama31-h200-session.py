@@ -14,6 +14,8 @@ from pathlib import Path
 import struct
 import stat
 import subprocess
+import tarfile
+import threading
 import time
 
 
@@ -74,72 +76,127 @@ def publish_parts(stage, destination, parts):
             os.fsync(fd)
         finally:
             os.close(fd)
+    for folder in sorted({path.parent for path in parts} - {stage}):
+        sync_directory(folder)
     sync_directory(stage)
     stage.rename(destination)
     sync_directory(destination.parent)
 
 
-def issue(base, session, request, numeric, shards, lanes, *, run_command=measured):
+def member(name, data):
+    """One canonical USTAR member: header, payload and zero padding to a block."""
+    info = tarfile.TarInfo(name)
+    info.size = len(data)
+    return info.tobuf(tarfile.USTAR_FORMAT) + data + bytes(-len(data) % tarfile.BLOCKSIZE)
+
+
+def write_back(parts, done):
+    """Keep writing out what the lanes have appended, so that the final
+    synchronization of the release waits only for the last few members."""
+    while not done.wait(1):
+        for path in parts:
+            fd = os.open(path, os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+
+
+def issue_session(base, session, release, numerics, shards, lanes, *, run_command=measured):
+    """Issue the replies captured in `numerics` together: every registered tile is
+    opened once for all of them. The lanes append claims, activations and openings
+    straight into the USTAR parts, released as `release/parts`: one reply keeps its
+    groups beside `openings.tar`, several keep theirs in one `BB` folder each."""
     issuer = base / "issuer"
     reg = session / "enrolled/public/registry.bin"
-    pin = read(session / "enroll.json")["registry_sha512"]
+    enroll = read(session / "enroll.json")
+    pin = enroll["registry_sha512"]
     if hashlib.sha512(reg.read_bytes()).hexdigest() != pin:
         raise ValueError("enrolled registry digest mismatch")
-    req = numeric / "request.bin"
-    data = req.read_bytes()
-    if data[:16] != b"OBRQ\x01\0\0\0" + struct.pack("<II", 512, 512) or len(data) != 4112:
-        raise ValueError("expected a 512 + 512 token request")
-    tokens = struct.unpack_from("<1024I", data, 16)
-    req_pin = hashlib.sha512(data).hexdigest()
-    directory = request / "embeddings"
-    run_command([issuer, "open-enrolled-embedding", session / "enrolled", pin,
-              read(session / "enroll.json")["private_index_sha512"], directory,
-              *map(str, tokens[:-1]), "--", *shards], request / "open.json")
-    run = request / "run"
-    for pos in range(1023):
-        group = run / f"{pos // 32:02}" / "public"
-        if pos % 32 == 0:
-            (group / "embeddings").mkdir(parents=True)
-            os.link(reg, group / "registry.bin")
-            os.link(req, group / "request.bin")
-        emb = group / "embeddings" / str(pos % 32)
-        emb.mkdir()
-        os.link(directory / str(pos) / "embedding.bin", emb / "embedding.bin")
+    many = len(numerics) > 1
+    stage = release / "staged"
+    stage.mkdir()
+    os.link(reg, stage / "registry.bin")
+
+    def prepare(b):
+        data = (numerics[b] / "request.bin").read_bytes()
+        if data[:16] != b"OBRQ\x01\0\0\0" + struct.pack("<II", 512, 512) or len(data) != 4112:
+            raise ValueError("expected a 512 + 512 token request")
+        tokens = struct.unpack_from("<1024I", data, 16)
+        suffix = f"-{b:02}" if many else ""
+        directory = release / f"embeddings{suffix}"
+        run_command([issuer, "open-enrolled-embedding", session / "enrolled", pin,
+                     enroll["private_index_sha512"], directory,
+                     *map(str, tokens[:-1]), "--", *shards], release / f"open{suffix}.json")
+        folder = stage / f"{b:02}"
+        folder.mkdir()
+        (folder / "request.bin").write_bytes(data)
+        # Each group's part starts with its embedding rows. The lanes append the rest.
+        for g in range(32):
+            with (folder / f"group-{g:02}.tar").open("xb") as part:
+                for pos in range(32 * g, min(1023, 32 * g + 32)):
+                    part.write(member(f"emb-{pos % 32}.bin",
+                                      (directory / str(pos) / "embedding.bin").read_bytes()))
+        return hashlib.sha512(data).hexdigest()
+    with ThreadPoolExecutor(len(numerics)) as pool:
+        req_pins = list(pool.map(prepare, range(len(numerics))))
+    (stage / "openings.tar").touch(exist_ok=False)
+    parts = [stage / f"{b:02}" / f"group-{g:02}.tar" for b in range(len(numerics)) for g in range(32)]
+    parts.append(stage / "openings.tar")
+    captures = [os.fspath(numeric / "captures.bf16le") for numeric in numerics]
+    if any("," in path for path in captures):
+        raise ValueError("capture paths are passed as one comma-separated argument")
     ranges = [(224, 225), *((i, i + 7) for i in range(0, 224, 7))]
     def worker(pair):
         first, end = pair
-        log = request / f"tiles-{first:03}.json"
-        run_command([issuer, "reply", run, session / "reg/registration", numeric / "captures.bf16le",
-                  pin, req_pin, str(first), str(end), *shards], log,
+        log = release / f"tiles-{first:03}.json"
+        run_command([issuer, "reply", stage, session / "reg/registration", ",".join(captures),
+                  pin, ",".join(req_pins), str(first), str(end), *shards], log,
                  # Huge pages for the large tile buffers cut page faults eightfold and issuance by 3.5%.
                  env=dict(os.environ, OBORO_TILE_WORKERS="4" if first == 224 else "2",
                           GLIBC_TUNABLES="glibc.malloc.hugetlb=1"))
         return read(log)
     start = time.monotonic_ns()
-    with ThreadPoolExecutor(lanes) as pool:
-        rows = list(pool.map(worker, ranges))
+    done = threading.Event()
+    writer = threading.Thread(target=write_back, args=(parts, done))
+    writer.start()
+    try:
+        with ThreadPoolExecutor(lanes) as pool:
+            rows = list(pool.map(worker, ranges))
+    finally:
+        done.set()
+        writer.join()
     kernel_wall = (time.monotonic_ns() - start) / 1e9
     if sum(r["receipts_published"] for r in rows) != 336 or any(r["receipts_reused"] for r in rows):
         raise ValueError("expected 336 fresh openings")
-    (run / ".receipt-staging").rmdir()
-    # Synchronize the staged package before exposing the release directory.
-    stage = request / "packed"
-    pack_started_ns = time.monotonic_ns()
-    pack_time = run_command(["python3", base / "src/scripts/inferenceproofs-verify.py", "pack-linked",
-                          run, stage], request / "pack.log")
-    pack_finished_ns = time.monotonic_ns()
-    parts = sorted(stage.iterdir())
-    if len(parts) != 33 or any(p.stat().st_size > 64 << 30 for p in parts):
-        raise ValueError("invalid part count or extent")
     sync_started_ns = time.monotonic_ns()
-    publish_parts(stage, request / "parts", parts)
+    for path in parts:
+        # Two zero blocks end an archive, padded to a full record.
+        with path.open("ab") as part:
+            part.write(bytes(1024 + -(part.tell() + 1024) % tarfile.RECORDSIZE))
+    (stage / "registry.bin").unlink()
+    for b in range(len(numerics)):
+        (stage / f"{b:02}" / "request.bin").unlink()
+    if not many:
+        for i, path in enumerate(parts[:-1]):
+            parts[i] = path.rename(stage / path.name)
+        (stage / "00").rmdir()
+    if any(p.stat().st_size > 64 << 30 for p in parts):
+        raise ValueError("invalid part extent")
+    # Synchronize the staged package before exposing the release directory.
+    publish_parts(stage, release / "parts", parts)
     sync_finished_ns = time.monotonic_ns()
-    return {"issuance_wall_seconds": kernel_wall, "packing_wall_seconds": pack_time,
-            "pack_started_mono_ns": pack_started_ns, "pack_finished_mono_ns": pack_finished_ns,
+    return {"issuance_wall_seconds": kernel_wall,
             "sync_started_mono_ns": sync_started_ns, "sync_finished_mono_ns": sync_finished_ns,
             "durability_wall_seconds": (sync_finished_ns - sync_started_ns) / 1e9,
-            "request_sha512": req_pin, "registry_sha512": pin, "parts": len(parts),
-            "proof_bytes": sum(p.stat().st_size for p in (request / "parts").iterdir())}
+            "request_sha512s": req_pins, "registry_sha512": pin, "parts": len(parts),
+            "proof_bytes": sum(p.stat().st_size for p in (release / "parts").rglob("*.tar"))}
+
+
+def issue(base, session, request, numeric, shards, lanes, *, run_command=measured):
+    """One reply on its own: a session of one."""
+    row = issue_session(base, session, request, [numeric], shards, lanes, run_command=run_command)
+    return dict(row, request_sha512=row["request_sha512s"][0])
 
 
 def main():

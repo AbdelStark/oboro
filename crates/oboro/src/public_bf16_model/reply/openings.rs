@@ -5,8 +5,9 @@ use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver, SyncSender};
 
 // Includes all retained activations, served words, unpacked diagonals and
-// opening bytes. One additional tile is assembled by the source reader. A
-// single larger wire-valid tile runs alone, under its existing per-cohort caps.
+// opening bytes, for each reply the openings cover. One additional tile is
+// assembled by the source reader. A single larger wire-valid tile runs alone,
+// under its existing per-cohort caps.
 const PAYLOAD_BUDGET: usize = 1 << 30;
 type Outcome = Result<(), OboroError>;
 type Check<'a> = Box<dyn FnOnce() -> Outcome + Send + 'a>;
@@ -63,6 +64,7 @@ impl<'a> OpeningJobs<'a> {
 
 pub(super) fn verify<'a, T>(
     parallelism: usize,
+    replies: usize,
     feed: impl FnOnce(&mut OpeningJobs<'a>) -> Result<T, OboroError>,
 ) -> Result<T, OboroError> {
     let workers = parallelism.clamp(1, 8) - 1; // Reserve one logical CPU for the ordered reader.
@@ -73,7 +75,7 @@ pub(super) fn verify<'a, T>(
             next: 0,
             pending: VecDeque::with_capacity(workers),
             bytes: 0,
-            budget: PAYLOAD_BUDGET,
+            budget: PAYLOAD_BUDGET.saturating_mul(replies),
         };
         for _ in 0..workers {
             let (work, incoming) = mpsc::sync_channel::<Check<'a>>(0);
@@ -112,7 +114,7 @@ mod tests {
     #[test]
     fn rejects_a_delayed_bad_opening_before_exposing_any_result() {
         let barrier = Arc::new(Barrier::new(2));
-        let result = verify(3, |pool| {
+        let result = verify(3, 1, |pool| {
             let other = Arc::clone(&barrier);
             pool.submit(1, move || {
                 other.wait();
@@ -135,7 +137,7 @@ mod tests {
     #[test]
     fn charged_payload_drains_before_accepting_a_large_opening() {
         for parallelism in [1, 2, 8] {
-            verify(parallelism, |pool| {
+            verify(parallelism, 1, |pool| {
                 pool.budget = 8;
                 pool.submit(5, || Ok(()))?;
                 pool.submit(5, || Ok(()))?;

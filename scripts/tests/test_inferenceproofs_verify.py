@@ -17,6 +17,19 @@ adapter = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(adapter)
 
 
+def pack_linked(run, proof):
+    """The parts of a linked reply from loose test files: one `group-GG.tar` per
+    `RUN/GG/public`, and `openings.tar` when `RUN/openings` exists."""
+    proof.mkdir()
+    for g in sorted(p.name for p in run.iterdir() if p.name.isdigit()):
+        adapter.write_cohort(run / g / "public", proof / f"group-{g}.tar", range(1, 33))
+    if (run / "openings").is_dir():
+        with tarfile.open(proof / "openings.tar", "x:", format=tarfile.USTAR_FORMAT) as archive:
+            for file in sorted((run / "openings").iterdir()):
+                with file.open("rb") as f:
+                    archive.addfile(adapter.cohort_member(file.name, file.stat().st_size), f)
+
+
 class VerifyJob(unittest.TestCase):
     def test_grouped_transport_roundtrip_and_bounds(self):
         names = ([f"000-{i:06}.obpr" for i in range(336)]
@@ -46,9 +59,14 @@ class VerifyJob(unittest.TestCase):
                     offset += 512 + size + (-size % 512)
             clean = archive.read_bytes()
             chunk = clean[:1024]
+            # Members stand in the order their issuers finished: distinct names in any order.
+            archive.write_bytes(clean[1024:2048] + chunk + clean[2048:])
+            adapter.unpack_cohort(archive, root / "swapped.idx", 8, index=True)
+            swapped = (root / "swapped.idx").read_bytes()
+            self.assertEqual(swapped, index[20:40] + index[:20] + index[40:])
             changes = {
                 "duplicate": chunk + clean,
-                "inverted order": clean[1024:2048] + chunk + clean[2048:],
+                "repeated later": clean[:2048] + chunk + clean[3072:],
                 "surplus trailer": clean + bytes(1),
                 "short trailer": clean[:-1],
                 "nonzero payload padding": clean[:1023] + b"!" + clean[1024:],
@@ -147,7 +165,7 @@ print(json.dumps(record))
                 io = root / case
                 (io / "verifier").mkdir(parents=True)
                 (io / "verifier/registry.bin").write_bytes(b"registry")
-                adapter.pack(root / "run", io / "proof", linked=True)
+                pack_linked(root / "run", io / "proof")
                 if drop:
                     (io / "proof" / drop).unlink()
                 os.environ.pop("REJECT_GROUP", None)
@@ -237,7 +255,7 @@ print(json.dumps(dict(kind="verified_public_llama31_reply", verified=True, regis
                 io = root / case
                 (io / "verifier").mkdir(parents=True)
                 (io / "verifier/registry.bin").write_bytes(b"registry")
-                adapter.pack(root / "run", io / "proof", linked=True)
+                pack_linked(root / "run", io / "proof")
                 change(io / "proof")
                 out = adapter.verify(io, job, str(binary))
                 commands = [json.loads(line) for line in (io / "commands.jsonl").read_text().splitlines()]
@@ -272,7 +290,7 @@ print(json.dumps(dict(kind="verified_public_llama31_reply", verified=True, regis
             with self.assertRaisesRegex(ValueError, "invalid cohort trailer"):
                 run("group-as-openings", lambda proof: shutil.copyfile(proof / "group-02.tar", proof / "openings.tar"))
             (root / "run/openings/000-000335.obpr").unlink()
-            with self.assertRaisesRegex(ValueError, "wrong number of openings"):
+            with self.assertRaises(tarfile.TarError):  # the trailer comes one member early
                 run("short")
 
     def test_proof_cannot_supply_trusted_inputs_or_symlink_them(self):

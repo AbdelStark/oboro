@@ -68,3 +68,23 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
 - Floor for the current code on `--cpus 16`: about 1350 issuer thread-seconds per reply / 16 ≈ 84 s per reply. Below that needs less CPU work, not better scheduling.
 - Node noise between arms of the same job is small: the inflight 0 arm reproduced the baseline job within 0.3%.
 - The harness's first `generation_s` read `gen/04/batch.json` `total_seconds`, which is one request's time; it now times the generator process.
+
+## One receipt for the session (iteration 3, job 10171)
+- 57.26 GPU-s per reply: generation 88.0 s, one issuance of 197.6 s, no fsync tail. Details in `docs/measurements/llama31-8b-h100-e2e-session.json`.
+- The session issuer spends 3,400 thread-seconds: claims hash 630, contractions 617, Ligerito 446, activation fold 346, encoding 275, rounding check 234, row fold 206, base reconstruction 175, publication 175. About 2,480 scale with positions and about 700 are fixed per tile.
+- A helper that calls `fsync` on every part once a second keeps the disk writing during issuance (0.75 GB/s on average), so the final synchronization took 0.02 s.
+- The session receipt is 147.6 GB: 161 parts. A job needs that plus one copied part per byte-flip control. The node's root disk had 290 to 460 GB free, so run one session job at a time.
+- The receiver verifies the session in 1,912 s: the opening pass uses every CPU for about 9 minutes, then the causal replay of the five replies runs on one CPU for about 23. Every control is rejected within 11 s.
+- The 16 allocated CPUs are 8 cores and their hyperthreads (affinity `1-8,113-120`) of a Xeon Platinum 8480CL. AVX-512 is present; the builds use `x86-64-v3`.
+- The node has 2 TB of RAM. Its second Samsung NVMe is unmounted and the eight Kioxia drives are Ceph OSDs, so `/tmp` on the root NVMe (0.95 GB/s) is the only large local scratch.
+- A running job's node-local `/tmp` is not visible from the login node. Inspect it with `srun --jobid ID --overlap bash -c '...'`.
+- The issuer example's tests build with `--features cuda` on a laptop and run against the CPU reference backend.
+
+## Generation on the H100 (jobs 10181, 10182)
+- One process, five requests, 89.7 s: setup 23.5 s (SHA-256 of the four shards 11.2 s, copy and upload 7.3 s, imports and CUDA start the rest), then 2.1 s of prefill and 10.2 s of decode per request. GPU utilization is 35% and one process holds 24.5 GB of device memory.
+- Hashing the four shards on four threads takes 3.7 s instead of 11.2 s.
+- Without MPS, concurrent generators time-slice the GPU: two processes take 78.6 s, three take 71.4 s, five run out of device memory.
+- With MPS (`nvidia-cuda-mps-control -d` starts as the job user), three processes with the requests split `0,3 | 1,4 | 2` take 58.7 s and two take 68.8 s. Every capture matched the corpus.
+
+## Process (continued)
+- Gate 5 used to pin a digest (`22ce329b…` for request 00) that `scripts/h200/issuer_full_reply.sh` computed over loose claims files. The session receipt removed that layout and the script, so the gate now states the property instead.

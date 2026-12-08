@@ -4,3 +4,4 @@
 *.obp
 *.obm
 .env
+__pycache__/

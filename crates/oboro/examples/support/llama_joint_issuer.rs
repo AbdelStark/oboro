@@ -204,13 +204,13 @@ impl RegisteredSlot<'_> {
         Ok(tiles)
     }
 
-    #[allow(clippy::too_many_arguments)]
+    /// Open one tile for every cohort of the session. Each cohort's claims frame
+    /// goes to that cohort's archive and the opening to the openings archive.
     fn prove_reply_tile(
         &self,
         gpu: &dyn GpuKernelBackend,
-        staging: &Path,
         cohorts: &[JointCohort],
-        openings: &Path,
+        session: &Session,
         anchor: &Bf16ProjectionAnchor,
         tile: std::ops::Range<usize>,
         counts: &mut IssuanceCounts,
@@ -220,35 +220,10 @@ impl RegisteredSlot<'_> {
         let (offset, end) = (tile.start, tile.end);
         let row_offset = u32::try_from(offset)?;
         let name = receipt_name(cohorts[0].context.source_slot, row_offset);
-        let dest = openings.join(&name);
         let expected: Vec<Vec<Vec<u16>>> = cohorts
             .iter()
             .map(|c| c.outputs.iter().map(|r| r[offset..end].to_vec()).collect())
             .collect();
-        let context = |c: &JointCohort| PublicProjectionContext {
-            output_row_offset: row_offset,
-            ..c.context
-        };
-        let verify_saved = || -> Result<()> {
-            let mut diagonals = Vec::with_capacity(cohorts.len());
-            for (c, expected) in cohorts.iter().zip(&expected) {
-                let bytes = read_bounded(&c.receipts.join(&name), limits.max_obp_bytes)?;
-                let (outputs, sums) =
-                    anchor.read_cohort_claims(&context(c), &c.activations, &bytes, &limits)?;
-                if outputs != *expected {
-                    return Err("existing reply claims conflict with capture".into());
-                }
-                diagonals.push(sums);
-            }
-            let opening = read_bounded(&dest, limits.max_obp_bytes)?;
-            let view = reply_view(cohorts, row_offset, &expected, &diagonals);
-            Ok(anchor.verify_reply_opening(&view, &opening, &limits)?)
-        };
-        if dest.try_exists()? {
-            verify_saved()?;
-            counts.receipts_reused += 1;
-            return Ok(());
-        }
         let start = Instant::now();
         // The backend keeps the codeword. Only its leaf hashes come back here,
         // and later the columns this tile's opening names.
@@ -289,6 +264,7 @@ impl RegisteredSlot<'_> {
         };
         let (frames, opening) = anchor.prove_reply_opening_with_encoding(
             &reply_view(cohorts, row_offset, &expected, &diagonals),
+            session.replies,
             gpu,
             &source.packed,
             &source.tree,
@@ -302,39 +278,78 @@ impl RegisteredSlot<'_> {
         counts.tile_timings.encoding += encoding_start.elapsed();
         counts.receipts_generated += 1;
         let start = Instant::now();
-        for (cohort, frame) in cohorts.iter().zip(&frames) {
-            let path = cohort.receipts.join(&name);
-            publish_receipt(staging, &path, frame, || {
-                if read_bounded(&path, limits.max_obp_bytes)? != *frame {
-                    return Err("existing reply claims conflict with capture".into());
-                }
-                Ok(())
-            })?;
+        for (part, frame) in session.parts.iter().zip(&frames) {
+            append_member(part, &name, frame)?;
         }
-        if publish_receipt(staging, &dest, &opening, verify_saved)? {
-            counts.receipts_published += 1;
-        } else {
-            counts.receipts_reused += 1;
-        }
+        append_member(&session.openings, &name, &opening)?;
+        counts.receipts_published += 1;
         counts.publish += start.elapsed();
         Ok(())
     }
 }
 
+/// The archives a session's workers append to, and how many replies it holds.
+struct Session {
+    /// One archive per cohort, in cohort order: every group of every reply.
+    parts: Vec<File>,
+    openings: File,
+    replies: usize,
+}
+
+/// The header Python's `tarfile.TarInfo(name).tobuf(USTAR_FORMAT)` gives a
+/// regular member of this size: mode 0644, owner 0, time 0.
+fn ustar_header(name: &str, size: usize) -> Result<[u8; 512]> {
+    if name.is_empty() || name.len() > 99 || !name.is_ascii() || size > 32 << 20 {
+        return Err("invalid archive member name or size".into());
+    }
+    let mut header = [0u8; 512];
+    header[..name.len()].copy_from_slice(name.as_bytes());
+    header[100..108].copy_from_slice(b"0000644\0");
+    header[108..116].copy_from_slice(b"0000000\0");
+    header[116..124].copy_from_slice(b"0000000\0");
+    header[124..136].copy_from_slice(format!("{size:011o}\0").as_bytes());
+    header[136..148].copy_from_slice(b"00000000000\0");
+    header[148..156].copy_from_slice(b"        ");
+    header[156] = b'0';
+    header[257..265].copy_from_slice(b"ustar\x0000");
+    let sum: u32 = header.iter().map(|&b| u32::from(b)).sum();
+    header[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+    Ok(header)
+}
+
+/// Append one member with a single write. Workers in other processes append to
+/// the same archive, and an append-mode write lands whole at the end of the file.
+fn append_member(mut part: &File, name: &str, bytes: &[u8]) -> Result<()> {
+    use std::io::IoSlice;
+    let header = ustar_header(name, bytes.len())?;
+    let padding = &[0u8; 512][..bytes.len().next_multiple_of(512) - bytes.len()];
+    let slices = [
+        IoSlice::new(&header),
+        IoSlice::new(bytes),
+        IoSlice::new(padding),
+    ];
+    // A short write leaves a torn member that no later append can repair.
+    if part.write_vectored(&slices)? != 512 + bytes.len() + padding.len() {
+        return Err("short archive append".into());
+    }
+    Ok(())
+}
+
 /// Issue one claims frame per cohort and a single opening for each registered
-/// tile of every given slot. An opening is published last: where it exists, every
-/// cohort's claims for that tile exist and verify with it. Tiles are independent,
-/// and `workers` threads each take the next one not yet started, across slots.
+/// tile of every given slot. Tiles are independent, and `workers` threads each
+/// take the next one not yet started, across slots.
 fn prove_reply(
     slots: &[(RegisteredSlot, &[JointCohort])],
     gpu: &(dyn GpuKernelBackend + Sync),
-    staging: &Path,
-    openings: &Path,
+    session: &Session,
     workers: usize,
     counts: &mut IssuanceCounts,
 ) -> Result<()> {
     let mut tiles = Vec::new();
     for (slot, cohorts) in slots {
+        if cohorts.len() != session.parts.len() {
+            return Err("expected one archive per cohort".into());
+        }
         for (anchor, offset, end) in slot.reply_tiles(cohorts)? {
             tiles.push((slot, *cohorts, anchor, offset..end));
         }
@@ -345,16 +360,8 @@ fn prove_reply(
         while let Some((slot, cohorts, anchor, tile)) =
             tiles.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
         {
-            slot.prove_reply_tile(
-                gpu,
-                staging,
-                cohorts,
-                openings,
-                anchor,
-                tile.clone(),
-                &mut counts,
-            )
-            .map_err(|e| e.to_string())?;
+            slot.prove_reply_tile(gpu, cohorts, session, anchor, tile.clone(), &mut counts)
+                .map_err(|e| e.to_string())?;
         }
         Ok::<_, String>(counts)
     };
@@ -414,10 +421,8 @@ pub(super) fn run(args: &[String], stage: &str) -> Result<()> {
     };
     // `generation` takes the requested reply length here. `reply-group` takes one
     // group index G with its package in RUN/public, or a half-open range G0:G1
-    // with one package per group in RUN/GG/public. `reply` takes every group, in
-    // RUN/GG/public, and opens each tile once for all of them in RUN/openings.
-    let whole = stage == "reply";
-    let (count, rest) = if stage == "block-joint" || whole {
+    // with one package per group in RUN/GG/public.
+    let (count, rest) = if stage == "block-joint" {
         (None, rest)
     } else {
         let (count, rest) = rest.split_first().ok_or("missing reply length or group")?;
@@ -433,7 +438,6 @@ pub(super) fn run(args: &[String], stage: &str) -> Result<()> {
             Some((a, b)) => (a.parse::<usize>()?..b.parse::<usize>()?, true),
             None => (text.parse::<usize>()?..text.parse::<usize>()? + 1, false),
         }),
-        None if whole => Some((0..usize::MAX, true)),
         None => None,
     };
     let public_of = |group: usize| match &groups {
@@ -459,29 +463,23 @@ pub(super) fn run(args: &[String], stage: &str) -> Result<()> {
                 &read_bounded(&public.join("request.bin"), MAX_REPLY_REQUEST_BYTES)?,
                 sha512_pin::parse_digest(input_pin)?,
             )?;
-            let range = if whole {
-                registry.reply_wide_interactive_bits(&r)?;
-                0..r.groups()
-            } else {
-                registry.reply_interactive_bits(&r)?;
-                range.clone()
-            };
+            registry.reply_interactive_bits(&r)?;
             if range.is_empty() || range.end > r.groups() {
                 return Err("reply group outside the request".into());
             }
             targets = range
+                .clone()
                 .map(|g| {
                     let first = g * REPLY_GROUP_POSITIONS;
                     let n = REPLY_GROUP_POSITIONS.min(r.inputs().len() - first);
                     (public_of(g), g, first, n)
                 })
                 .collect();
-            let kind = if whole {
-                "llama31_public_reply_issuance"
-            } else {
-                "llama31_public_reply_group_issuance"
-            };
-            (Cohort::Reply(r), PROJECTION_COUNT, kind)
+            (
+                Cohort::Reply(r),
+                PROJECTION_COUNT,
+                "llama31_public_reply_group_issuance",
+            )
         }
         (None, Some(count)) => {
             let r =
@@ -518,41 +516,12 @@ pub(super) fn run(args: &[String], stage: &str) -> Result<()> {
         fs::create_dir_all(public.join("activations"))?;
     }
     let receipt_dirs: Vec<_> = targets.iter().map(|t| t.0.join("receipts")).collect();
-    let openings = run.join("openings");
-    if whole {
-        fs::create_dir_all(&openings)?;
-    }
-    // A whole reply may open several tiles at once.
-    let workers = match std::env::var("OBORO_TILE_WORKERS") {
-        Ok(text) => text.parse()?,
-        Err(_) => 1,
-    };
     let gpu = CudaKernelBackend::open(0)?;
     let mut cp = Llama31Bf16Checkpoint::open(shards, 64 << 20)?;
     let mut counts = IssuanceCounts::default();
     let mut source_read = Duration::ZERO;
     let mut capture_read = Duration::ZERO;
     let started = Instant::now();
-    let publish_activations = |slot: usize, cohorts: &[JointCohort]| -> Result<()> {
-        for ((public, ..), cohort) in targets.iter().zip(cohorts) {
-            let path = public.join("activations").join(format!("{slot:03}.bf16"));
-            let bytes: Vec<_> = cohort
-                .activations
-                .iter()
-                .flatten()
-                .flat_map(|w| w.to_le_bytes())
-                .collect();
-            publish_receipt(&staging, &path, &bytes, || {
-                if read_exact_file(&path, bytes.len())? != bytes {
-                    return Err("existing public activation conflicts with the capture".into());
-                }
-                Ok(())
-            })?;
-        }
-        Ok(())
-    };
-    // A whole reply holds every slot of this worker and opens their tiles from one queue.
-    let mut held = Vec::new();
     for slot in slots.clone() {
         let role = projection_role(slot)?;
         let (rows, k) = projection_shape(role)?;
@@ -583,10 +552,6 @@ pub(super) fn run(args: &[String], stage: &str) -> Result<()> {
         }
         capture_read += t.elapsed();
         let directory = Path::new(private).join(format!("{slot:03}"));
-        if whole {
-            held.push((slot, directory, weights, logical_sha512, cohorts));
-            continue;
-        }
         let registered = RegisteredSlot {
             directory: &directory,
             anchors: registry.tiles(role)?,
@@ -595,42 +560,55 @@ pub(super) fn run(args: &[String], stage: &str) -> Result<()> {
         };
         registered.prove_joint(&gpu, &staging, &cohorts, &mut counts)?;
         let t = Instant::now();
-        publish_activations(slot, &cohorts)?;
-        counts.publish += t.elapsed();
-    }
-    if whole {
-        let registered = held
-            .iter()
-            .map(|(slot, directory, weights, logical_sha512, cohorts)| {
-                let slot = RegisteredSlot {
-                    directory,
-                    anchors: registry.tiles(projection_role(*slot)?)?,
-                    weights,
-                    logical_sha512: *logical_sha512,
-                };
-                Ok((slot, &cohorts[..]))
-            })
-            .collect::<Result<Vec<_>>>()?;
-        prove_reply(&registered, &gpu, &staging, &openings, workers, &mut counts)?;
-        let t = Instant::now();
-        for (slot, .., cohorts) in &held {
-            publish_activations(*slot, cohorts)?;
+        for ((public, ..), cohort) in targets.iter().zip(&cohorts) {
+            let path = public.join("activations").join(format!("{slot:03}.bf16"));
+            let bytes = activation_bytes(cohort);
+            publish_receipt(&staging, &path, &bytes, || {
+                if read_exact_file(&path, bytes.len())? != bytes {
+                    return Err("existing public activation conflicts with the capture".into());
+                }
+                Ok(())
+            })?;
         }
         counts.publish += t.elapsed();
     }
     let (first_position, end) = (targets[0].2, targets.last().map_or(0, |t| t.2 + t.3));
+    report(
+        kind,
+        (targets.len(), first_position..end),
+        &slots,
+        &counts,
+        [started.elapsed(), source_read, capture_read],
+    );
+    Ok(())
+}
+
+fn activation_bytes(cohort: &JointCohort) -> Vec<u8> {
+    let rows = cohort.activations.iter().flatten();
+    rows.flat_map(|w| w.to_le_bytes()).collect()
+}
+
+/// One JSON line: what a worker issued and where its time went.
+fn report(
+    kind: &str,
+    (cohorts, positions): (usize, std::ops::Range<usize>),
+    slots: &std::ops::Range<usize>,
+    counts: &IssuanceCounts,
+    [worker, weight_read, capture_read]: [Duration; 3],
+) {
     println!(
-        r#"{{"schema_version":1,"kind":"{kind}","cohorts":{},"positions":{},"position_range":[{first_position},{end}],"slot_range":[{},{}],"base_source_builds":{},"receipts_generated":{},"receipts_published":{},"receipts_reused":{},"worker_us":{},"weight_read_us":{},"capture_read_us":{},"base_reconstruction_us":{},"contractions_us":{},"openings_us":{},"encoding_us":{},"publication_us":{},"opening_parts_us":{{{}}}}}"#,
-        targets.len(),
-        end - first_position,
+        r#"{{"schema_version":1,"kind":"{kind}","cohorts":{cohorts},"positions":{},"position_range":[{},{}],"slot_range":[{},{}],"base_source_builds":{},"receipts_generated":{},"receipts_published":{},"receipts_reused":{},"worker_us":{},"weight_read_us":{},"capture_read_us":{},"base_reconstruction_us":{},"contractions_us":{},"openings_us":{},"encoding_us":{},"publication_us":{},"opening_parts_us":{{{}}}}}"#,
+        positions.len(),
+        positions.start,
+        positions.end,
         slots.start,
         slots.end,
         counts.base_source_builds,
         counts.receipts_generated,
         counts.receipts_published,
         counts.receipts_reused,
-        started.elapsed().as_micros(),
-        source_read.as_micros(),
+        worker.as_micros(),
+        weight_read.as_micros(),
         capture_read.as_micros(),
         counts.reconstruct.as_micros(),
         counts.tile_timings.contractions.as_micros(),
@@ -640,6 +618,132 @@ pub(super) fn run(args: &[String], stage: &str) -> Result<()> {
         oboro::public_bf16_projection::profile::snapshot_us()
             .map(|(name, us)| format!(r#""{name}":{us}"#))
             .join(","),
+    );
+}
+
+/// `reply RUN REGISTRATION CAPTURES REGISTRY_PIN REQUEST_PINS SLOT_FIRST SLOT_END SHARDS...`
+///
+/// Issue the given slots for every reply of a session and open each of their
+/// tiles once for all of them. CAPTURES and REQUEST_PINS name one capture file
+/// and one request pin per reply, comma-separated, in session order. RUN holds
+/// `registry.bin`, each reply's `BB/request.bin` and the archives this worker
+/// appends to: `BB/group-GG.tar` for every group of reply `BB`, and
+/// `openings.tar`. The caller creates them, with the embedding members, and
+/// writes their trailers once every worker has finished.
+pub(super) fn run_session(args: &[String]) -> Result<()> {
+    let [run, private, captures, registry_pin, pins, s0, s1, shards @ ..] = args else {
+        return Err(
+            "expected RUN REGISTRATION CAPTURES REGISTRY_PIN REQUEST_PINS SLOT_FIRST SLOT_END SHARDS..."
+                .into(),
+        );
+    };
+    let run = Path::new(run);
+    let registry = ModelRegistry::decode(
+        &read_bounded(&run.join("registry.bin"), MAX_REGISTRY_BYTES)?,
+        sha512_pin::parse_digest(registry_pin)?,
+    )?;
+    let captures: Vec<_> = captures.split(',').collect();
+    let pins: Vec<_> = pins.split(',').collect();
+    if captures.len() != pins.len() {
+        return Err("expected one capture and one request pin per reply".into());
+    }
+    let append = |path: PathBuf| fs::OpenOptions::new().append(true).open(path);
+    let mut requests = Vec::with_capacity(pins.len());
+    // Each target is one cohort: its reply, group, first position and length.
+    let mut targets = Vec::new();
+    let mut parts = Vec::new();
+    for (b, pin) in pins.iter().enumerate() {
+        let directory = run.join(format!("{b:02}"));
+        let r = ReplyRequest::decode(
+            &read_bounded(&directory.join("request.bin"), MAX_REPLY_REQUEST_BYTES)?,
+            sha512_pin::parse_digest(pin)?,
+        )?;
+        for g in 0..r.groups() {
+            let first = g * REPLY_GROUP_POSITIONS;
+            let n = REPLY_GROUP_POSITIONS.min(r.inputs().len() - first);
+            targets.push((b, g, first, n));
+            parts.push(append(directory.join(format!("group-{g:02}.tar")))?);
+        }
+        requests.push(r);
+    }
+    registry.session_interactive_bits(&requests.iter().collect::<Vec<_>>())?;
+    let session = Session {
+        parts,
+        openings: append(run.join("openings.tar"))?,
+        replies: requests.len(),
+    };
+    let mut streams = captures
+        .iter()
+        .map(File::open)
+        .collect::<std::io::Result<Vec<_>>>()?;
+    let slots = s0.parse::<usize>()?..s1.parse::<usize>()?;
+    if slots.is_empty() || slots.end > PROJECTION_COUNT {
+        return Err("joint worker slot outside the request's graph".into());
+    }
+    // Several tiles may be open at once.
+    let workers = match std::env::var("OBORO_TILE_WORKERS") {
+        Ok(text) => text.parse()?,
+        Err(_) => 1,
+    };
+    let gpu = CudaKernelBackend::open(0)?;
+    let mut cp = Llama31Bf16Checkpoint::open(shards, 64 << 20)?;
+    let mut counts = IssuanceCounts::default();
+    let mut source_read = Duration::ZERO;
+    let mut capture_read = Duration::ZERO;
+    let started = Instant::now();
+    // Hold every slot of this worker and open their tiles from one queue.
+    let mut held = Vec::new();
+    for slot in slots.clone() {
+        let role = projection_role(slot)?;
+        let (rows, k) = projection_shape(role)?;
+        let t = Instant::now();
+        let (weights, logical_sha512) = cp.read_bf16_words(&projection_name(role), rows * k)?;
+        source_read += t.elapsed();
+        let t = Instant::now();
+        let mut cohorts = Vec::with_capacity(targets.len());
+        for &(b, g, first, n) in &targets {
+            let (activations, outputs) = (0..n)
+                .map(|p| load_stream(&mut streams[b], first + p, slot))
+                .collect::<Result<Vec<_>>>()?
+                .into_iter()
+                .unzip();
+            cohorts.push(JointCohort {
+                receipts: run,
+                context: registry.reply_group_context(&requests[b], g, slot as u32, 0)?,
+                activations,
+                outputs,
+            });
+        }
+        capture_read += t.elapsed();
+        let directory = Path::new(private).join(format!("{slot:03}"));
+        held.push((slot, directory, weights, logical_sha512, cohorts));
+    }
+    let registered = held
+        .iter()
+        .map(|(slot, directory, weights, logical_sha512, cohorts)| {
+            let slot = RegisteredSlot {
+                directory,
+                anchors: registry.tiles(projection_role(*slot)?)?,
+                weights,
+                logical_sha512: *logical_sha512,
+            };
+            Ok((slot, &cohorts[..]))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    prove_reply(&registered, &gpu, &session, workers, &mut counts)?;
+    let t = Instant::now();
+    for (slot, .., cohorts) in &held {
+        for (part, cohort) in session.parts.iter().zip(cohorts) {
+            append_member(part, &format!("{slot:03}.bf16"), &activation_bytes(cohort))?;
+        }
+    }
+    counts.publish += t.elapsed();
+    report(
+        "llama31_public_reply_issuance",
+        (targets.len(), 0..targets.iter().map(|t| t.3).sum()),
+        &slots,
+        &counts,
+        [started.elapsed(), source_read, capture_read],
     );
     Ok(())
 }
@@ -671,6 +775,29 @@ mod tests {
         assert_eq!((x.len(), y.len(), x[0], y[0]), (4096, 1024, 7, 9));
         assert!(load_stream(&mut File::open(&path).unwrap(), 2, 0).is_err());
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn archive_member_headers_match_python_tarfile() {
+        // tarfile.TarInfo("003-000512.obpr") of size 33,554,431, tobuf(USTAR_FORMAT),
+        // with the non-device fields CPython has written since 3.9.
+        let header = ustar_header("003-000512.obpr", (32 << 20) - 1).unwrap();
+        assert_eq!(&header[..16], b"003-000512.obpr\0");
+        assert_eq!(
+            &header[100..157],
+            b"0000644\x000000000\x000000000\x0000177777777\x0000000000000\x00007737\x00 0"
+        );
+        assert_eq!(
+            oboro::core::sha512(&header)[..16],
+            [
+                0xa4, 0x88, 0x73, 0xaf, 0x9a, 0x69, 0x41, 0xd8, 0x3d, 0x7f, 0x49, 0x0b, 0xe0, 0xaf,
+                0x9c, 0x13
+            ]
+        );
+        for (name, size) in [("", 1), ("é", 1), ("a", (32 << 20) + 1)] {
+            assert!(ustar_header(name, size).is_err());
+        }
+        assert!(ustar_header(&"a".repeat(100), 1).is_err());
     }
 
     #[test]
@@ -781,45 +908,92 @@ mod tests {
             .prove_joint(&gpu, &staging, &crossed, &mut counts)
             .is_err());
 
-        // A whole reply: one claims frame per cohort and one opening for the tile.
+        // A session of two replies with one cohort each: a claims member in each
+        // cohort's archive and one opening of the tile for both.
         fs::rename(dir.join("offline-base"), dir.join("0.salts")).unwrap();
-        let (c, d, openings) = (dir.join("c"), dir.join("d"), dir.join("openings"));
-        for folder in [&c, &d, &openings] {
-            fs::create_dir(folder).unwrap();
-        }
-        let reply = [cohort(&c, ctx, &expected), cohort(&d, other_ctx, &expected)];
-        let mut counts = IssuanceCounts::default();
-        let open = |cohorts: &[JointCohort], workers, counts: &mut IssuanceCounts| {
-            prove_reply(
-                &[(slot, cohorts)],
-                &gpu,
-                &staging,
-                &openings,
-                workers,
-                counts,
-            )
+        let archive = |name: &str| {
+            File::create(dir.join(name)).unwrap();
+            let mut options = fs::OpenOptions::new();
+            options.append(true).open(dir.join(name)).unwrap()
         };
-        open(&reply, 2, &mut counts).unwrap();
+        let session = Session {
+            parts: vec![archive("c.tar"), archive("d.tar")],
+            openings: archive("openings.tar"),
+            replies: 2,
+        };
+        let reply = [
+            cohort(&dir, ctx, &expected),
+            cohort(&dir, other_ctx, &expected),
+        ];
+        let mut counts = IssuanceCounts::default();
+        prove_reply(&[(slot, &reply[..])], &gpu, &session, 2, &mut counts).unwrap();
         assert_eq!(
             (counts.base_source_builds, counts.receipts_published),
             (1, 1)
         );
+        append_member(&session.parts[0], "002.bf16", &activation_bytes(&reply[0])).unwrap();
+        // Every member is whole: canonical header, payload, zeros to the next block.
+        let members = |file: &str| {
+            let bytes = fs::read(dir.join(file)).unwrap();
+            let mut out = Vec::new();
+            let mut at = 0;
+            while at < bytes.len() {
+                let name = bytes[at..at + 100].split(|&b| b == 0).next().unwrap();
+                let name = String::from_utf8(name.to_vec()).unwrap();
+                let size = std::str::from_utf8(&bytes[at + 124..at + 135]).unwrap();
+                let size = usize::from_str_radix(size, 8).unwrap();
+                assert_eq!(bytes[at..at + 512], ustar_header(&name, size).unwrap());
+                let end = at + 512 + size;
+                at = end.next_multiple_of(512);
+                assert!(bytes[end..at].iter().all(|&b| b == 0));
+                out.push((name, bytes[end - size..end].to_vec()));
+            }
+            out
+        };
         let name = receipt_name(2, 0);
-        let frame = |folder: &Path| fs::read(folder.join(&name)).unwrap();
-        assert_eq!(&frame(&c)[..4], b"OBPC");
-        assert_eq!(&frame(&openings)[..4], b"OBPO");
-        assert_ne!(frame(&c), frame(&d));
-        // A retry replays the saved frames without the registered source.
-        fs::rename(dir.join("0.salts"), dir.join("offline-base")).unwrap();
-        open(&reply, 2, &mut counts).unwrap();
-        assert_eq!((counts.base_source_builds, counts.receipts_reused), (1, 1));
-        // The opening covers both cohorts in order and the captured outputs only.
-        let reordered = [cohort(&d, other_ctx, &expected), cohort(&c, ctx, &expected)];
-        let short = [cohort(&c, ctx, &expected)];
-        let changed = [cohort(&c, ctx, &expected), cohort(&d, other_ctx, &wrong)];
-        for other in [&reordered[..], &short, &changed] {
-            assert!(open(other, 1, &mut counts).is_err());
+        let (c, d, o) = (members("c.tar"), members("d.tar"), members("openings.tar"));
+        assert_eq!(
+            (c[0].0.as_str(), c[1].0.as_str()),
+            (name.as_str(), "002.bf16")
+        );
+        assert_eq!((c.len(), d.len(), o.len()), (2, 1, 1));
+        assert_eq!(
+            (&c[0].1[..4], &o[0].1[..5]),
+            (&b"OBPC"[..], &b"OBPO\x02"[..])
+        );
+        assert_eq!(c[1].1, activation_bytes(&reply[0]));
+        assert_ne!(c[0].1, d[0].1);
+        // The opening covers both replies' claims, in session order.
+        let limits = WireLimits::default();
+        let read = |context, frame: &[u8]| {
+            anchors[0]
+                .read_cohort_claims(&context, &x, frame, &limits)
+                .unwrap()
+        };
+        let claims = [
+            (ctx, read(ctx, &c[0].1)),
+            (other_ctx, read(other_ctx, &d[0].1)),
+        ];
+        let verify = |order: [usize; 2], replies| {
+            let view = order.map(|i| ReplyCohort {
+                context: claims[i].0,
+                activations: &x,
+                outputs: &claims[i].1 .0,
+                diagonals: &claims[i].1 .1,
+            });
+            anchors[0].verify_session_opening(&view, replies, &o[0].1, &limits)
+        };
+        verify([0, 1], 2).unwrap();
+        assert!(verify([1, 0], 2).is_err());
+        // Captured outputs only, and one archive per cohort.
+        let changed = [
+            cohort(&dir, ctx, &expected),
+            cohort(&dir, other_ctx, &wrong),
+        ];
+        for other in [&changed[..], &reply[..1]] {
+            assert!(prove_reply(&[(slot, other)], &gpu, &session, 1, &mut counts).is_err());
         }
+        assert_eq!(members("openings.tar").len(), 1);
         fs::remove_dir_all(dir).unwrap();
     }
 }

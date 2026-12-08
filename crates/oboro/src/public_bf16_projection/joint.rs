@@ -10,6 +10,9 @@ use oboro_pcs::{interlevel::composed_recursive_error, udr::require_policy3_secur
 const MAX_POSITIONS: usize = 32;
 /// 32 cohorts hold the 1,023 evaluated positions of a 512 + 512 reply.
 pub const MAX_REPLY_COHORTS: usize = 32;
+/// Replies that one lockstep (`Regime B-Sync`) opening of a tile may cover.
+pub const MAX_SESSION_REPLIES: usize = 5;
+const MAX_SESSION_COHORTS: usize = MAX_SESSION_REPLIES * MAX_REPLY_COHORTS;
 const CLAIMS: [u8; 4] = *b"OBPC";
 const OPENING: [u8; 4] = *b"OBPO";
 const MAX_FRAME: usize = 32 << 20;
@@ -114,7 +117,7 @@ fn add_activation(
     powers: &[[i32; 16]],
 ) -> Result<(), OboroError> {
     const _: () = assert!(
-        MAX_REPLY_COHORTS as i128
+        MAX_SESSION_COHORTS as i128
             * MAX_POSITIONS as i128
             * 2
             * 127
@@ -205,10 +208,11 @@ impl Bf16ProjectionAnchor {
         self.positions_error(positions)
     }
 
-    /// The same bound for one opening shared by every cohort of a reply. Each
-    /// position has its own coefficient, so the degree does not grow with the count.
+    /// The same bound for one opening shared by every cohort of a reply or of a
+    /// session of replies. Each position has its own coefficient, so the degree
+    /// does not grow with the count.
     pub fn reply_interactive_error(&self, positions: usize) -> Result<f64, OboroError> {
-        if !(1..=MAX_REPLY_COHORTS * MAX_POSITIONS).contains(&positions) {
+        if !(1..=MAX_SESSION_COHORTS * MAX_POSITIONS).contains(&positions) {
             return Err(invalid("invalid reply projection position count"));
         }
         self.positions_error(positions)
@@ -328,25 +332,31 @@ impl Bf16ProjectionAnchor {
     }
 
     /// Absorb every cohort's context and claims, in order, before any challenge.
-    /// A reply-wide statement has its own domain and also binds the cohort count.
+    /// A reply-wide statement (`replies > 0`) has its own domain and also binds the
+    /// cohort count. One opening for several replies is a lockstep batch: its header
+    /// selects `Regime B-Sync` and it binds how many replies it covers.
     fn prepare_joint(
         &self,
         cohorts: &[Bound],
-        reply: bool,
+        replies: usize,
         workers: usize,
     ) -> Result<Prepared, OboroError> {
-        let mut tr = Transcript512::new(if reply {
+        let mut tr = Transcript512::new(if replies > 0 {
             b"OBORO-public-bf16-reply-diagonal-ext16-v1"
         } else {
             b"OBORO-public-bf16-joint-diagonal-ext16-v1"
         });
-        let flags = RegimeFlags::from_bits_checked(0).expect("public digit projection");
+        let batch = if replies > 1 { RegimeFlags::B_SYNC } else { 0 };
+        let flags = RegimeFlags::from_bits_checked(batch).expect("public digit projection");
         tr.absorb_wire_header(
             &ObroHeader::new(ArithmeticProfile::ExactCqis16M31Td, flags, 0).encode(),
         )?;
         tr.absorb_phase1_root(b"registered-digit-codeword", &self.root)?;
-        if reply {
+        if replies > 0 {
             tr.absorb_u64(b"reply-cohorts", cohorts.len() as u64)?;
+        }
+        if replies > 1 {
+            tr.absorb_u64(b"session-replies", replies as u64)?;
         }
         // Workers only see immutable claims. The one transcript absorbs digests in wire order.
         let digests = ordered_chunks(cohorts, workers, |chunk| {
@@ -540,7 +550,7 @@ impl Bf16ProjectionAnchor {
             rows,
             columns,
             value,
-        } = self.prepare_joint(&[cohort], false, 1)?;
+        } = self.prepare_joint(&[cohort], 0, 1)?;
         self.claim(&rows, &columns, value)
             .verify_encoded(&mut transcript, body, &nested)?;
         Ok(outputs)
@@ -609,10 +619,13 @@ impl Bf16ProjectionAnchor {
     fn bind_reply<'a>(
         &self,
         cohorts: &'a [ReplyCohort<'a>],
+        replies: usize,
         limits: &WireLimits,
     ) -> Result<Vec<Bound<'a>>, OboroError> {
-        if !(1..=MAX_REPLY_COHORTS).contains(&cohorts.len()) {
-            return Err(invalid("invalid reply cohort count"));
+        if !(1..=MAX_SESSION_REPLIES).contains(&replies)
+            || !(replies..=replies * MAX_REPLY_COHORTS).contains(&cohorts.len())
+        {
+            return Err(invalid("invalid reply or cohort count"));
         }
         let positions = cohorts.iter().map(|c| c.activations.len()).sum();
         require_policy3_security(self.reply_interactive_error(positions)?)
@@ -634,22 +647,39 @@ impl Bf16ProjectionAnchor {
         opening: &[u8],
         limits: &WireLimits,
     ) -> Result<(), OboroError> {
+        self.verify_session_opening(cohorts, 1, opening, limits)
+    }
+
+    /// Verify one opening of this tile for the cohorts of `replies` replies, in
+    /// reply order. One reply takes OBPO v1. Several take OBPO v2, a lockstep
+    /// batch: every reply's claims are absorbed before the first challenge.
+    pub fn verify_session_opening(
+        &self,
+        cohorts: &[ReplyCohort],
+        replies: usize,
+        opening: &[u8],
+        limits: &WireLimits,
+    ) -> Result<(), OboroError> {
         let workers = if cfg!(feature = "parallel-reply") && cohorts.len() > 1 {
             std::thread::available_parallelism().map_or(1, |n| n.get().min(8))
         } else {
             1
         };
-        self.verify_reply_opening_with_workers(cohorts, opening, limits, workers)
+        self.verify_reply_opening_with_workers(cohorts, replies, opening, limits, workers)
     }
 
     pub(crate) fn verify_reply_opening_with_workers(
         &self,
         cohorts: &[ReplyCohort],
+        replies: usize,
         opening: &[u8],
         limits: &WireLimits,
         workers: usize,
     ) -> Result<(), OboroError> {
-        let mut cur = open_frame(opening, OPENING, 1, limits.max_obp_bytes.min(MAX_FRAME))?;
+        let bound = self.bind_reply(cohorts, replies, limits)?;
+        let version = 1 + u8::from(replies > 1);
+        let cap = limits.max_obp_bytes.min(MAX_FRAME);
+        let mut cur = open_frame(opening, OPENING, version, cap)?;
         let nested = WireLimits {
             max_obp_bytes: cur.remaining(),
             ..*limits
@@ -661,7 +691,7 @@ impl Bf16ProjectionAnchor {
             rows,
             columns,
             value,
-        } = self.prepare_joint(&self.bind_reply(cohorts, limits)?, true, workers)?;
+        } = self.prepare_joint(&bound, replies, workers)?;
         Ok(self
             .claim(&rows, &columns, value)
             .verify_encoded(&mut transcript, body, &nested)?)
@@ -693,7 +723,7 @@ impl Bf16ProjectionAnchor {
         };
         self.validate_portable(&nested)?;
         let cohort = [self.bind(context, layout, activations, outputs, diagonals)];
-        let proof = self.prepare_joint(&cohort, false, 1)?.open(
+        let proof = self.prepare_joint(&cohort, 0, 1)?.open(
             self,
             backend,
             packed_weights,
@@ -732,6 +762,7 @@ impl Bf16ProjectionAnchor {
     ) -> Result<(Vec<Vec<u8>>, Vec<u8>), OboroError> {
         self.prove_reply_opening_with_encoding(
             cohorts,
+            1,
             backend,
             packed_weights,
             tree,
@@ -744,13 +775,15 @@ impl Bf16ProjectionAnchor {
     }
 
     /// Issue one claims frame per cohort, in order, and the single opening of this
-    /// tile that covers them all. `source` supplies the opened columns once the
-    /// transcript has fixed them. The hook starts the encoding timer.
+    /// tile that covers them all: the cohorts of `replies` replies, in reply order.
+    /// `source` supplies the opened columns once the transcript has fixed them. The
+    /// hook starts the encoding timer.
     #[cfg(feature = "proving")]
     #[allow(clippy::too_many_arguments, clippy::type_complexity)]
     pub fn prove_reply_opening_with_encoding(
         &self,
         cohorts: &[ReplyCohort],
+        replies: usize,
         backend: &dyn GpuKernelBackend,
         packed_weights: &[i8],
         tree: &SaltedMerkleTree512,
@@ -760,14 +793,14 @@ impl Bf16ProjectionAnchor {
         encoding: ReplyClaimsEncoding,
         start_encoding: impl FnOnce(),
     ) -> Result<(Vec<Vec<u8>>, Vec<u8>), OboroError> {
-        let bound = self.bind_reply(cohorts, limits)?;
+        let bound = self.bind_reply(cohorts, replies, limits)?;
         let cap = limits.max_obp_bytes.min(MAX_FRAME);
         let nested = WireLimits {
             max_obp_bytes: cap - HEADER_BYTES,
             ..*limits
         };
         self.validate_portable(&nested)?;
-        let proof = self.prepare_joint(&bound, true, 1)?.open_selected(
+        let proof = self.prepare_joint(&bound, replies, 1)?.open_selected(
             self,
             backend,
             packed_weights,
@@ -777,7 +810,7 @@ impl Bf16ProjectionAnchor {
         )?;
         start_encoding();
         let body = proof.encode(&self.levels, &self.source_ids, SourceKind::M31, &nested)?;
-        let mut opening = begin_frame(OPENING, 1, body.len(), cap)?;
+        let mut opening = begin_frame(OPENING, 1 + u8::from(replies > 1), body.len(), cap)?;
         opening.extend(body);
         let mut claims = Vec::with_capacity(bound.len());
         for c in &bound {
@@ -914,7 +947,7 @@ mod tests {
         let limb = oboro_core::M31_PRIME - 1;
         let powers = vec![[limb as i32; 16]; grid.len()];
         let mut got = [[0i64; 16]; 6];
-        let count = MAX_REPLY_COHORTS * MAX_POSITIONS;
+        let count = MAX_SESSION_COHORTS * MAX_POSITIONS;
         for _ in 0..count {
             add_activation(&mut got, &words, grid, &powers).unwrap();
         }

@@ -322,11 +322,11 @@ fn main() -> Result<()> {
         if stage == "reply-preflight" {
             return generation::reply_preflight(rest);
         }
-        if matches!(
-            stage.as_str(),
-            "block-joint" | "generation" | "reply-group" | "reply"
-        ) {
+        if matches!(stage.as_str(), "block-joint" | "generation" | "reply-group") {
             return joint::run(rest, stage);
+        }
+        if stage == "reply" {
+            return joint::run_session(rest);
         }
         if stage == "block-arithmetic" {
             return arithmetic::run(rest);

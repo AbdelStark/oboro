@@ -708,4 +708,34 @@ fn linked_reply_groups(
     assert_eq!(wide(registry, &embeddings), (true, 3));
     assert_eq!(wide(registry, &embeddings[..68]), (false, 0));
     assert_eq!(wide(&weak, &embeddings), (false, 0));
+
+    // Replies issued together share one opening per tile, so five full replies
+    // cost what one cohort costs. A sixth is outside the opening's bound.
+    let session = registry.session_interactive_bits(&[&full; 5]).unwrap();
+    assert!((session - one).abs() < 1e-9);
+    assert!(registry.session_interactive_bits(&[&full; 6]).is_err());
+    assert!(registry.session_interactive_bits(&[]).is_err());
+    // Every group of every reply is opened, in session order, before a claim is
+    // read. A reply short of an embedding stops the session before that.
+    let other: Vec<_> = changed.inputs().iter().map(opening).collect();
+    let session = |second: &[(Vec<u16>, MerkleAuthPath512)]| {
+        let (mut opened, mut openings) = (Vec::new(), MissingTile(0));
+        let open = |b, g| {
+            opened.push((b, g));
+            Ok(MissingTile(0))
+        };
+        let replies = [(&request, &embeddings[..]), (&changed, second)];
+        let r = registry.verify_session(&replies, open, &mut openings, &limits);
+        assert_eq!(openings.0, 0);
+        let reached = matches!(
+            r.err(),
+            Some(OboroError::Verify(VerifyError::InvalidPolicy {
+                reason: "missing test projection receipt"
+            }))
+        );
+        (reached, opened)
+    };
+    let groups = vec![(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2)];
+    assert_eq!(session(&other), (true, groups));
+    assert_eq!(session(&other[..68]), (false, vec![]));
 }

@@ -776,6 +776,7 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
     let (compressed, shared_opening) = anchor
         .prove_reply_opening_with_encoding(
             &cohorts(&all, &context, &activations, &honest),
+            1,
             &oboro_cuda::CpuReferenceGpuBackend,
             packed.as_flattened(),
             &tree,
@@ -859,7 +860,7 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
     assert_eq!(anchor.reply_interactive_error(1023).unwrap(), {
         anchor.joint_interactive_error(32).unwrap()
     });
-    assert!(anchor.reply_interactive_error(1025).is_err());
+    assert!(anchor.reply_interactive_error(5 * 1024 + 1).is_err());
 
     // The verifier parses each cohort's frame under that cohort's own context.
     let read: Vec<Claims> = (0..32)
@@ -955,4 +956,213 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
         bad[at] ^= 1;
         assert!(verify(&all[..1], &honest, &bad).is_err());
     }
+}
+
+/// One opening of a tile for two replies issued together (`Regime B-Sync`). Both
+/// replies' contexts and claims precede its challenges, and its transcript and
+/// frame version name the batch.
+#[test]
+#[cfg(feature = "proving")]
+fn nc_session_opening_rejects_replies_it_did_not_absorb() {
+    use oboro::public_bf16_projection::{
+        PublicProjectionContext, ReplyClaimsEncoding, ReplyCohort, MAX_REPLY_COHORTS,
+        MAX_SESSION_REPLIES,
+    };
+    use oboro_ir::native_fp::Bf16ProjectionContractions;
+    let (w, packed, columns, tree, anchor) = identity_tile();
+    let limits = WireLimits::default();
+    // Cohorts 0..3 are the three groups of the first reply, 3..6 of the second.
+    let context = |i: usize| PublicProjectionContext {
+        registry_sha512: [5; 64],
+        request_sha512: [i as u8 + 1; 64],
+        source_slot: 0,
+        output_row_offset: 4,
+    };
+    let activations: Vec<Vec<Vec<u16>>> = (0..6u16)
+        .map(|g| {
+            (0..2u16)
+                .map(|i| vec![0x3f80 + i, 0x8000, 0x4300 - 32 * g - i])
+                .collect()
+        })
+        .collect();
+    type Claims = (Vec<Vec<u16>>, Vec<Vec<i32>>);
+    let honest: Vec<Claims> = activations
+        .iter()
+        .map(|cohort| {
+            cohort
+                .iter()
+                .map(|x| {
+                    let c = Bf16ProjectionContractions::from_operands(&w, x).unwrap();
+                    (c.output_bits.clone(), c.diagonals().unwrap())
+                })
+                .unzip()
+        })
+        .collect();
+    fn cohorts<'a>(
+        order: &[usize],
+        context: &dyn Fn(usize) -> PublicProjectionContext,
+        activations: &'a [Vec<Vec<u16>>],
+        claims: &'a [Claims],
+    ) -> Vec<ReplyCohort<'a>> {
+        order
+            .iter()
+            .map(|&g| ReplyCohort {
+                context: context(g),
+                activations: &activations[g],
+                outputs: &claims[g].0,
+                diagonals: &claims[g].1,
+            })
+            .collect()
+    }
+    let prove = |order: &[usize], replies: usize, claims: &[Claims]| {
+        anchor
+            .prove_reply_opening_with_encoding(
+                &cohorts(order, &context, &activations, claims),
+                replies,
+                &oboro_cuda::CpuReferenceGpuBackend,
+                packed.as_flattened(),
+                &tree,
+                &columns.as_slice(),
+                vec![vec![[20; 64]; 8]],
+                &limits,
+                ReplyClaimsEncoding::Raw,
+                || {},
+            )
+            .map(|(_, opening)| opening)
+            .map_err(Box::new)
+    };
+    let verify = |order: &[usize], replies: usize, claims: &[Claims], opening: &[u8]| {
+        anchor
+            .verify_session_opening(
+                &cohorts(order, &context, &activations, claims),
+                replies,
+                opening,
+                &limits,
+            )
+            .map_err(Box::new)
+    };
+    let all: Vec<usize> = (0..6).collect();
+    let session = prove(&all, 2, &honest).unwrap();
+    verify(&all, 2, &honest, &session).unwrap();
+    assert_eq!(&session[..8], b"OBPO\x02\0\0\0");
+
+    // Ordering violation: the challenges of the first reply's own opening were
+    // fixed before the second reply's claims existed.
+    let early = prove(&all[..3], 1, &honest).unwrap();
+    verify(&all[..3], 1, &honest, &early).unwrap();
+    assert_eq!(early[4], 1);
+    let mut relabelled = early.clone();
+    relabelled[4] = 2;
+    for opening in [&early, &relabelled] {
+        assert!(verify(&all, 2, &honest, opening).is_err());
+    }
+    assert!(verify(&all[..3], 1, &honest, &relabelled).is_err());
+
+    // The session opening opens neither reply alone, in either frame version.
+    let mut single = session.clone();
+    single[4] = 1;
+    for opening in [&session, &single] {
+        assert!(verify(&all[..3], 1, &honest, opening).is_err());
+        assert!(verify(&all[3..], 1, &honest, opening).is_err());
+    }
+    // The batch regime and the number of replies are bound, not only the cohorts:
+    // the same six cohorts as one reply or as three replies are other statements.
+    assert!(verify(&all, 1, &honest, &single).is_err());
+    assert!(verify(&all, 3, &honest, &session).is_err());
+    let one = prove(&all, 1, &honest).unwrap();
+    verify(&all, 1, &honest, &one).unwrap();
+    let mut two = one.clone();
+    two[4] = 2;
+    for opening in [&one, &two] {
+        assert!(verify(&all, 2, &honest, opening).is_err());
+    }
+    // Replies exchanged, each still complete and in its own order.
+    assert!(verify(&[3, 4, 5, 0, 1, 2], 2, &honest, &session).is_err());
+    // A cohort moved across the boundary between the replies.
+    assert!(verify(&[0, 1, 3, 2, 4, 5], 2, &honest, &session).is_err());
+
+    // Forged witness: move 128 from the first reply to the second and compensate
+    // in the next diagonal. Every served word still rounds correctly, and equal
+    // position coefficients across replies would cancel the two changes.
+    let mut moved = honest.clone();
+    moved[0].1[0][0] += 128;
+    moved[0].1[0][1] -= 1;
+    moved[5].1[1][0] -= 128;
+    moved[5].1[1][1] += 1;
+    assert!(verify(&all, 2, &moved, &session).is_err());
+    assert!(prove(&all, 2, &moved).is_err());
+    // A changed served word in the second reply.
+    let mut served = honest.clone();
+    served[4].0[1][2] ^= 1;
+    assert!(verify(&all, 2, &served, &session).is_err());
+
+    // Bounds: one to five replies, each with one to 32 cohorts.
+    assert_eq!((MAX_SESSION_REPLIES, MAX_REPLY_COHORTS), (5, 32));
+    assert!(prove(&all, 0, &honest).is_err());
+    assert!(prove(&all[..5], 6, &honest).is_err());
+    assert!(prove(&all[..1], 2, &honest).is_err());
+    assert!(prove(&[0; 33], 1, &honest).is_err());
+    assert!(verify(&[0; 65], 2, &honest, &session).is_err());
+    for at in [0, 4, 8, 16, session.len() - 1] {
+        let mut bad = session.clone();
+        bad[at] ^= 1;
+        assert!(verify(&all, 2, &honest, &bad).is_err());
+    }
+    // The session is charged each tile once, at the per-tile bound of one cohort.
+    assert_eq!(
+        anchor.reply_interactive_error(5 * 1023).unwrap(),
+        anchor.joint_interactive_error(32).unwrap()
+    );
+
+    // The largest session: five 512 + 512 replies, 5,115 positions in 160 cohorts.
+    let sizes: Vec<u16> = (0..160)
+        .map(|g| if g % 32 == 31 { 31 } else { 32 })
+        .collect();
+    let activations: Vec<Vec<Vec<u16>>> = sizes
+        .iter()
+        .enumerate()
+        .map(|(g, &n)| {
+            (0..n)
+                .map(|i| vec![0x3f80 + i, 0x8000 + g as u16, 0x4300 - i])
+                .collect()
+        })
+        .collect();
+    let mut honest: Vec<Claims> = activations
+        .iter()
+        .map(|cohort| {
+            cohort
+                .iter()
+                .map(|x| {
+                    let c = Bf16ProjectionContractions::from_operands(&w, x).unwrap();
+                    (c.output_bits.clone(), c.diagonals().unwrap())
+                })
+                .unzip()
+        })
+        .collect();
+    let all: Vec<usize> = (0..160).collect();
+    let view = cohorts(&all, &context, &activations, &honest);
+    let (_, full) = anchor
+        .prove_reply_opening_with_encoding(
+            &view,
+            5,
+            &oboro_cuda::CpuReferenceGpuBackend,
+            packed.as_flattened(),
+            &tree,
+            &columns.as_slice(),
+            vec![vec![[20; 64]; 8]],
+            &limits,
+            ReplyClaimsEncoding::Raw,
+            || {},
+        )
+        .unwrap();
+    anchor
+        .verify_session_opening(&view, 5, &full, &limits)
+        .unwrap();
+    // The last position of the last reply is bound like the first.
+    honest[159].1[30][0] += 128;
+    honest[159].1[30][1] -= 1;
+    let forged = cohorts(&all, &context, &activations, &honest);
+    assert!(anchor
+        .verify_session_opening(&forged, 5, &full, &limits)
+        .is_err());
 }
