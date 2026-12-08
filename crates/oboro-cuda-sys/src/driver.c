@@ -123,7 +123,10 @@ int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, ui
 
     CUcontext previous, context;
     if (s->current(&previous) != CUDA_SUCCESS) goto fail;
-    CUresult created = s->ctx_create(&context, 0, device);
+    // Sleep, not spin, while waiting for the device: many issuer processes share
+    // the CPUs. shortcut: OBORO_CUDA_SPIN restores spinning for one A/B; delete after.
+    unsigned flags = getenv("OBORO_CUDA_SPIN") ? 0 : CU_CTX_SCHED_BLOCKING_SYNC;
+    CUresult created = s->ctx_create(&context, flags, device);
     if (created != CUDA_SUCCESS) {
         result = created == CUDA_ERROR_OUT_OF_MEMORY ? ALLOCATION : UNAVAILABLE;
         CUcontext current;
