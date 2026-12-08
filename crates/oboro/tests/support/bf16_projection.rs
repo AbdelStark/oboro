@@ -97,16 +97,18 @@ fn altered_projection_and_compensating_digit_transfers_are_rejected() {
     };
     assert!(shifted_claim.verify(&proof).is_err());
     // Replay alone could reject solely because the transcript prefix changed.
-    // Reproving under the new prefix checks the actual digit-pair reduction.
-    assert!(shifted_claim
+    // Reproving under the new prefix opens the same weights, so only the
+    // verifier's reduction of the shifted digit pairs can refuse it.
+    let reproved = shifted_claim
         .prove(
             &CpuReferenceGpuBackend,
             &packed,
             &tree,
             &columns,
-            vec![vec![[32; 64]; 8]]
+            vec![vec![[32; 64]; 8]],
         )
-        .is_err());
+        .unwrap();
+    assert!(shifted_claim.verify(&reproved).is_err());
     let mut swapped_input = input;
     swapped_input.swap(0, 1);
     assert!(PublicBf16Projection {

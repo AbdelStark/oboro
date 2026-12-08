@@ -493,18 +493,16 @@ fn nc_joint_bf16_design_vector_and_diagonal_binding() {
         assert!(issue_k(&anchor, &authorization).is_err());
         // Transfer ±128 across positions and compensate in each next diagonal.
         // Both served rows still round correctly. Equal position coefficients
-        // would cancel the forged polynomials. Fresh honest-source opening fails.
+        // would cancel the forged polynomials. The prover opens the weights, not
+        // its claims, so it issues the forged receipt; the verifier's fold of the
+        // claims refuses it.
         let mut misplaced = diags.clone();
         misplaced[0][0] += 128;
         misplaced[0][1] -= 1;
         misplaced[1][0] -= 128;
         misplaced[1][1] += 1;
-        assert!(matches!(
-            prove(&misplaced, &outputs).err().as_deref(),
-            Some(oboro::OboroError::Verify(
-                oboro_pcs::wire::VerifyError::SumcheckRoundConsistencyFailed { round: 0 }
-            ))
-        ));
+        let forged = prove(&misplaced, &outputs).unwrap();
+        assert!(verify(&inputs, &forged).is_err());
         // The altered row-zero polynomial gains z at p0 and loses 1 at p1.
         // Its change is identically zero if the position coefficient reuses z.
         let mut shifted = diags.clone();
@@ -529,12 +527,8 @@ fn nc_joint_bf16_design_vector_and_diagonal_binding() {
         assert_eq!(altered.len(), body_at);
         altered.extend_from_slice(&frame[body_at..]);
         assert!(verify(&inputs, &altered).is_err());
-        assert!(matches!(
-            prove(&shifted, &served).err().as_deref(),
-            Some(oboro::OboroError::Verify(
-                oboro_pcs::wire::VerifyError::SumcheckRoundConsistencyFailed { round: 0 }
-            ))
-        ));
+        let forged = prove(&shifted, &served).unwrap();
+        assert!(verify(&inputs, &forged).is_err());
         let mut different_outputs = outputs.clone();
         different_outputs[1][1] ^= 1;
         assert!(prove(&diags, &different_outputs).is_err());
@@ -860,7 +854,7 @@ fn nc_joint_ragged_matrix_and_single_full_cohorts() {
 #[test]
 #[cfg(feature = "proving")]
 fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
-    use oboro::public_bf16_projection::{PublicProjectionContext, ReplyClaims, ReplyCohort};
+    use oboro::public_bf16_projection::{PublicProjectionContext, ReplyClaims};
     use oboro_ir::native_fp::Bf16ProjectionContractions;
     let (w, packed, columns, tree, anchor) = identity_tile();
     let limits = WireLimits::default();
@@ -894,23 +888,7 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
                 .unzip()
         })
         .collect();
-    fn cohorts<'a>(
-        order: &[usize],
-        context: &dyn Fn(usize) -> PublicProjectionContext,
-        activations: &'a [Vec<Vec<u16>>],
-        claims: &'a [Claims],
-    ) -> Vec<ReplyCohort<'a>> {
-        order
-            .iter()
-            .map(|&g| ReplyCohort {
-                context: context(g),
-                activations: &activations[g],
-                outputs: &claims[g].0,
-                diagonals: &claims[g].1,
-            })
-            .collect()
-    }
-    // The verifier's view: no served word, only diagonals.
+    // Both parties' view: no served word, only diagonals.
     fn opened<'a>(
         order: &[usize],
         context: &dyn Fn(usize) -> PublicProjectionContext,
@@ -930,9 +908,10 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
         |claims: &[Claims]| -> Vec<Vec<Vec<i32>>> { claims.iter().map(|c| c.1.clone()).collect() };
     let all: Vec<usize> = (0..32).collect();
     let prove = |order: &[usize], claims: &[Claims]| {
+        let claimed = diagonals(claims);
         anchor
             .prove_reply_opening(
-                &cohorts(order, &context, &activations, claims),
+                &opened(order, &context, &activations, &claimed),
                 &oboro_cuda::CpuReferenceGpuBackend,
                 packed.as_flattened(),
                 &tree,
@@ -1023,12 +1002,6 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
         assert!(decode(0, &frame).is_err());
     }
 
-    // The prover refuses a served word that its diagonals do not round to. The
-    // reply issuer relies on this check, which runs before any frame exists.
-    let mut unserved = honest.clone();
-    unserved[0].0[0][0] ^= 1;
-    assert!(prove(&all[..1], &unserved).is_err());
-
     // A source that hands back a changed, misplaced or missing column is refused:
     // the tree rehashes each against its registered leaf before releasing any.
     struct Wrong<'a>(&'a [Vec<M31>], u8);
@@ -1043,10 +1016,11 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
             Ok(out)
         }
     }
+    let truth_claims = diagonals(&honest);
     for fault in 0..3 {
         assert!(anchor
             .prove_reply_opening(
-                &cohorts(&all[..1], &context, &activations, &honest),
+                &opened(&all[..1], &context, &activations, &truth_claims),
                 &oboro_cuda::CpuReferenceGpuBackend,
                 packed.as_flattened(),
                 &tree,
@@ -1116,17 +1090,10 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
     moved[31].1[30][0] -= 128;
     moved[31].1[30][1] += 1;
     assert!(verify(&all, &diagonals(&moved), &opening).is_err());
-    assert!(matches!(
-        prove(&all, &moved).err().as_deref(),
-        Some(oboro::OboroError::Verify(
-            oboro_pcs::wire::VerifyError::SumcheckRoundConsistencyFailed { round: 0 }
-        ))
-    ));
-    // The prover refuses a changed served word in the last position of the last
-    // cohort; the verifier never reads one.
-    let mut served = honest.clone();
-    served[31].0[30][2] ^= 1;
-    assert!(prove(&all, &served).is_err());
+    // The prover opens the weights, not its claims, so it issues the honest opening
+    // for the forged claims too. The verifier folds the claims and refuses it.
+    let (_, forged) = prove(&all, &moved).unwrap();
+    assert!(verify(&all, &diagonals(&moved), &forged).is_err());
 
     // The opening of a one-cohort OBPR v2 is not a reply-wide opening of that cohort.
     let v2 = anchor
@@ -1165,7 +1132,7 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
 #[cfg(feature = "proving")]
 fn nc_session_opening_rejects_replies_it_did_not_absorb() {
     use oboro::public_bf16_projection::{
-        PublicProjectionContext, ReplyClaims, ReplyCohort, MAX_REPLY_COHORTS, MAX_SESSION_REPLIES,
+        PublicProjectionContext, ReplyClaims, MAX_REPLY_COHORTS, MAX_SESSION_REPLIES,
     };
     use oboro_ir::native_fp::Bf16ProjectionContractions;
     let (w, packed, columns, tree, anchor) = identity_tile();
@@ -1197,23 +1164,7 @@ fn nc_session_opening_rejects_replies_it_did_not_absorb() {
                 .unzip()
         })
         .collect();
-    fn cohorts<'a>(
-        order: &[usize],
-        context: &dyn Fn(usize) -> PublicProjectionContext,
-        activations: &'a [Vec<Vec<u16>>],
-        claims: &'a [Claims],
-    ) -> Vec<ReplyCohort<'a>> {
-        order
-            .iter()
-            .map(|&g| ReplyCohort {
-                context: context(g),
-                activations: &activations[g],
-                outputs: &claims[g].0,
-                diagonals: &claims[g].1,
-            })
-            .collect()
-    }
-    // The verifier's view: no served word, only diagonals.
+    // Both parties' view: no served word, only diagonals.
     fn opened<'a>(
         order: &[usize],
         context: &dyn Fn(usize) -> PublicProjectionContext,
@@ -1232,9 +1183,10 @@ fn nc_session_opening_rejects_replies_it_did_not_absorb() {
     let diagonals =
         |claims: &[Claims]| -> Vec<Vec<Vec<i32>>> { claims.iter().map(|c| c.1.clone()).collect() };
     let prove = |order: &[usize], replies: usize, claims: &[Claims]| {
+        let claimed = diagonals(claims);
         anchor
             .prove_session_opening(
-                &cohorts(order, &context, &activations, claims),
+                &opened(order, &context, &activations, &claimed),
                 replies,
                 &oboro_cuda::CpuReferenceGpuBackend,
                 packed.as_flattened(),
@@ -1307,11 +1259,10 @@ fn nc_session_opening_rejects_replies_it_did_not_absorb() {
     moved[5].1[1][0] -= 128;
     moved[5].1[1][1] += 1;
     assert!(verify(&all, 2, &moved, &session).is_err());
-    assert!(prove(&all, 2, &moved).is_err());
-    // The prover refuses a changed served word in the second reply.
-    let mut served = honest.clone();
-    served[4].0[1][2] ^= 1;
-    assert!(prove(&all, 2, &served).is_err());
+    // The prover's opening of the forged claims opens the weights, and the
+    // verifier's fold of those claims refuses it.
+    let forged = prove(&all, 2, &moved).unwrap();
+    assert!(verify(&all, 2, &moved, &forged).is_err());
 
     // Bounds: one to five replies, each with one to 32 cohorts.
     assert_eq!((MAX_SESSION_REPLIES, MAX_REPLY_COHORTS), (5, 32));
@@ -1357,9 +1308,10 @@ fn nc_session_opening_rejects_replies_it_did_not_absorb() {
         })
         .collect();
     let all: Vec<usize> = (0..160).collect();
+    let honest_claims = diagonals(&honest);
     let (_, full) = anchor
         .prove_session_opening(
-            &cohorts(&all, &context, &activations, &honest),
+            &opened(&all, &context, &activations, &honest_claims),
             5,
             &oboro_cuda::CpuReferenceGpuBackend,
             packed.as_flattened(),

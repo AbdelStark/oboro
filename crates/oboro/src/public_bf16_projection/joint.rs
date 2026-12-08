@@ -114,19 +114,10 @@ fn ordered_chunks<T: Sync, R: Send>(
     })
 }
 
-/// One ordered cohort of a reply-wide statement as its prover sees it: its own
-/// request context, the clear activations, the served words and the diagonals
-/// claimed for this tile. Only the diagonals travel; each served word is the
-/// single rounding of its own diagonals.
-pub struct ReplyCohort<'a> {
-    pub context: PublicProjectionContext,
-    pub activations: &'a [Vec<u16>],
-    pub outputs: &'a [Vec<u16>],
-    pub diagonals: &'a [Vec<i32>],
-}
-
-/// One ordered cohort as its verifier reads it: the served words are derived
-/// from the diagonals, so they are returned rather than supplied.
+/// One ordered cohort of a reply-wide statement: its own request context, the
+/// clear activations and the diagonals claimed for this tile. Only the diagonals
+/// travel. The verifier derives each served word as the single rounding of its
+/// own diagonals and returns them.
 pub struct ReplyClaims<'a> {
     pub context: PublicProjectionContext,
     pub activations: &'a [Vec<u16>],
@@ -372,7 +363,9 @@ impl Bf16ProjectionAnchor {
     }
 
     /// Absorb every cohort's context and the digest of its claims frame, in order,
-    /// before any challenge. A reply-wide statement (`replies > 0`) has its own
+    /// before any challenge. `fold_claims` computes the claimed value from the
+    /// diagonals, as the verifier must; a prover opens the weights and takes the
+    /// value from that side instead (`Prepared::open_selected`). A reply-wide statement (`replies > 0`) has its own
     /// domain and also binds the cohort count. One opening for several replies is a
     /// lockstep batch: its header selects `Regime B-Sync` and it binds how many
     /// replies it covers.
@@ -382,6 +375,7 @@ impl Bf16ProjectionAnchor {
         claims: &[[u8; 64]],
         replies: usize,
         workers: usize,
+        fold_claims: bool,
     ) -> Result<Prepared, OboroError> {
         if claims.len() != cohorts.len() {
             return Err(invalid("joint claims omit or add a cohort"));
@@ -455,6 +449,9 @@ impl Bf16ProjectionAnchor {
                 let started = std::time::Instant::now();
                 add_activation(&mut input, x, grid, &scaled)?;
                 profile::add(profile::ACTIVATION_FOLD, started);
+                if !fold_claims {
+                    continue;
+                }
                 let started = std::time::Instant::now();
                 let by_diagonal = fold_rows(&row_weights, sums, dw + grid.len() - 1);
                 profile::add(profile::ROW_FOLD, started);
@@ -570,7 +567,7 @@ impl Bf16ProjectionAnchor {
             rows,
             columns,
             value,
-        } = self.prepare_joint(&cohort, &claims, 0, 1)?;
+        } = self.prepare_joint(&cohort, &claims, 0, 1, true)?;
         self.claim(&rows, &columns, value)
             .verify_encoded(&mut transcript, body, &nested)?;
         Ok(outputs)
@@ -691,7 +688,7 @@ impl Bf16ProjectionAnchor {
             rows,
             columns,
             value,
-        } = self.prepare_joint(&bound, &claims, replies, workers)?;
+        } = self.prepare_joint(&bound, &claims, replies, workers, true)?;
         self.claim(&rows, &columns, value)
             .verify_encoded(&mut transcript, body, &nested)?;
         bound.iter().map(|c| self.served_words(c)).collect()
@@ -725,7 +722,7 @@ impl Bf16ProjectionAnchor {
         let cohort = [self.bind(context, layout, activations, diagonals)];
         self.check_served(&cohort[0], outputs)?;
         let (claims, _) = self.claims_frames(&cohort, 1, cap, false)?;
-        let proof = self.prepare_joint(&cohort, &claims, 0, 1)?.open(
+        let proof = self.prepare_joint(&cohort, &claims, 0, 1, false)?.open(
             self,
             backend,
             packed_weights,
@@ -752,7 +749,7 @@ impl Bf16ProjectionAnchor {
     #[allow(clippy::too_many_arguments, clippy::type_complexity)]
     pub fn prove_reply_opening(
         &self,
-        cohorts: &[ReplyCohort],
+        cohorts: &[ReplyClaims],
         backend: &dyn GpuKernelBackend,
         packed_weights: &[i8],
         tree: &SaltedMerkleTree512,
@@ -783,7 +780,7 @@ impl Bf16ProjectionAnchor {
     #[allow(clippy::too_many_arguments, clippy::type_complexity)]
     pub fn prove_session_opening(
         &self,
-        cohorts: &[ReplyCohort],
+        cohorts: &[ReplyClaims],
         replies: usize,
         backend: &dyn GpuKernelBackend,
         packed_weights: &[i8],
@@ -800,9 +797,6 @@ impl Bf16ProjectionAnchor {
             replies,
             limits,
         )?;
-        for (c, cohort) in bound.iter().zip(cohorts) {
-            self.check_served(c, cohort.outputs)?;
-        }
         let cap = limits.max_obp_bytes.min(MAX_FRAME);
         let nested = WireLimits {
             max_obp_bytes: cap - HEADER_BYTES,
@@ -811,7 +805,7 @@ impl Bf16ProjectionAnchor {
         self.validate_portable(&nested)?;
         let (claims, frames) = self.claims_frames(&bound, 1, cap, true)?;
         let proof = self
-            .prepare_joint(&bound, &claims, replies, 1)?
+            .prepare_joint(&bound, &claims, replies, 1, false)?
             .open_selected(self, backend, packed_weights, tree, source, successor_salts)?;
         start_encoding();
         let body = proof.encode(&self.levels, &self.source_ids, SourceKind::M31, &nested)?;
