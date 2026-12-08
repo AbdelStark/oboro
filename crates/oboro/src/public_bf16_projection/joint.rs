@@ -304,6 +304,7 @@ impl Bf16ProjectionAnchor {
 
     /// The prover's check that every served word is the single rounding of its
     /// diagonals. The verifier derives the words instead (`served_words`).
+    #[cfg(feature = "proving")]
     fn check_served(&self, c: &Bound, outputs: &[Vec<u16>]) -> Result<(), OboroError> {
         if outputs.len() != c.activations.len() || c.diagonals.len() != c.activations.len() {
             return Err(invalid("joint claims omit or add a position"));
