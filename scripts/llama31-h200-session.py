@@ -29,6 +29,8 @@ GROUPS = -(-POSITIONS // GROUP)
 EARLY = 512 // GROUP
 # The slots of each issuer lane. The head has sixteen tiles: it gets a lane of its own.
 LANES = [(224, 225), *((i, i + 7) for i in range(0, 224, 7))]
+# Key, Value and Up read the input member of the Query or Gate slot before them.
+SHARED = (1, 2, 5)
 # Bytes per captured position, and the byte offset and length of each slot's input.
 CAPTURE = (STRIDE, [(OFFSETS[s], 2 * k) for s, (_, k, _) in enumerate(SLOTS)])
 
@@ -124,7 +126,7 @@ def stage_parts(release, replies):
 
 class Activations(threading.Thread):
     """Append each group's projection inputs to its part, one `{slot:03}.bf16` member
-    per slot holding the group's input words of that slot, as soon as the reply's
+    per distinct input holding the group's input words of that slot, as soon as the reply's
     capture holds the group. Captures may still grow: set `generated` once they are
     complete. A capture that ends short of its reply then fails the writer."""
 
@@ -178,7 +180,8 @@ class Activations(threading.Thread):
         part = os.open(self.stage / f"{b:02}" / f"group-{g:02}.tar", os.O_WRONLY | os.O_APPEND)
         try:
             for slot, (offset, length) in enumerate(slots):
-                append(part, f"{slot:03}.bf16", [memoryview(r)[offset:offset + length] for r in rows])
+                if slot % 7 not in SHARED:
+                    append(part, f"{slot:03}.bf16", [memoryview(r)[offset:offset + length] for r in rows])
         finally:
             os.close(part)
 

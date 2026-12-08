@@ -17,12 +17,12 @@ adapter = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(adapter)
 
 
-def pack_linked(run, proof):
+def pack_linked(run, proof, shared=False):
     """The parts of a linked reply from loose test files: one `group-GG.tar` per
     `RUN/GG/public`, and `openings.tar` when `RUN/openings` exists."""
     proof.mkdir()
     for g in sorted(p.name for p in run.iterdir() if p.name.isdigit()):
-        adapter.write_cohort(run / g / "public", proof / f"group-{g}.tar", range(1, 33))
+        adapter.write_cohort(run / g / "public", proof / f"group-{g}.tar", range(1, 33), shared)
     if (run / "openings").is_dir():
         with tarfile.open(proof / "openings.tar", "x:", format=tarfile.USTAR_FORMAT) as archive:
             for file in sorted((run / "openings").iterdir()):
@@ -207,7 +207,7 @@ if indexed:
     proof = Path(extra[0])
     for g, name in enumerate(names):
         rows = list(struct.iter_unpack("<16sI", Path(name + ".idx").read_bytes()))
-        assert len(rows) == (336 if name == "openings" else 561 + min(inputs - 32*g, 32))
+        assert len(rows) == (336 if name == "openings" else 465 + min(inputs - 32*g, 32))
         offset = 0
         with (proof / (name + ".tar")).open("rb") as archive:
             for field, size in rows:
@@ -223,7 +223,7 @@ else:
     for g in range(groups):
         public = Path(f"{g:02}/public")
         n = sum(len(os.listdir(public / d)) for d in ("receipts", "activations", "embeddings"))
-        ok = ok and n == 336 + 225 + min(inputs, 32 * g + 32) - 32 * g and (public / "request.bin").read_bytes() == raw
+        ok = ok and n == 336 + 129 + min(inputs, 32 * g + 32) - 32 * g and (public / "request.bin").read_bytes() == raw
 if not ok or os.environ.get("REJECT_REPLY"):
     sys.exit('Error: OboroError("OBR-PCS-005")')
 print(json.dumps(dict(kind="verified_public_llama31_reply", verified=True, registry_sha512=pin,
@@ -242,7 +242,8 @@ print(json.dumps(dict(kind="verified_public_llama31_reply", verified=True, regis
             binary.chmod(0o700)
             for g, n in enumerate((32, 32, 5)):
                 names = ([f"000-{i:06}.obpr" for i in range(336)]
-                         + [f"{i:03}.bf16" for i in range(225)] + [f"emb-{i}.bin" for i in range(n)])
+                         + [f"{i:03}.bf16" for i in range(225) if i % 7 not in adapter.SHARED]
+                         + [f"emb-{i}.bin" for i in range(n)])
                 for name in names:
                     file = root / "run" / f"{g:02}" / "public" / adapter.part_path(name, n)[0]
                     file.parent.mkdir(parents=True, exist_ok=True)
@@ -255,7 +256,7 @@ print(json.dumps(dict(kind="verified_public_llama31_reply", verified=True, regis
                 io = root / case
                 (io / "verifier").mkdir(parents=True)
                 (io / "verifier/registry.bin").write_bytes(b"registry")
-                pack_linked(root / "run", io / "proof")
+                pack_linked(root / "run", io / "proof", shared=True)
                 change(io / "proof")
                 out = adapter.verify(io, job, str(binary))
                 commands = [json.loads(line) for line in (io / "commands.jsonl").read_text().splitlines()]
@@ -297,6 +298,13 @@ print(json.dumps(dict(kind="verified_public_llama31_reply", verified=True, regis
         for name in ("registry.bin", "request.bin", "emb-8.bin", "../registry.bin", "225.bf16"):
             with self.assertRaises(ValueError):
                 adapter.part_path(name, 8)
+        # A session group carries each distinct input once: no Key, Value or Up member.
+        for name in ("001.bf16", "002.bf16", "005.bf16", "222.bf16"):
+            with self.assertRaises(ValueError):
+                adapter.part_path(name, 8, shared=True)
+            adapter.part_path(name, 8)
+        for name in ("000.bf16", "003.bf16", "004.bf16", "006.bf16", "224.bf16"):
+            adapter.part_path(name, 8, shared=True)
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "original").write_bytes(b"regular")

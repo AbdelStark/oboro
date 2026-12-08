@@ -1,7 +1,8 @@
 //! Check a transferred layer-zero benchmark package against independent pins.
 use super::*;
 use oboro::public_bf16_model::{
-    BlockInputs, JointBlockFiles, JointTileBytes, SingletonReceipts, MAX_BLOCK_INPUT_BYTES,
+    activation_member_slots, BlockInputs, JointBlockFiles, JointTileBytes, SingletonReceipts,
+    MAX_BLOCK_INPUT_BYTES,
 };
 use oboro::OboroError;
 use std::io;
@@ -23,8 +24,13 @@ struct JointFiles {
 }
 
 impl JointFiles {
-    fn open(dir: &Path, slots: usize, limits: &WireLimits) -> Result<Self> {
-        let names = (0..slots)
+    fn open(
+        dir: &Path,
+        slots: impl IntoIterator<Item = usize>,
+        limits: &WireLimits,
+    ) -> Result<Self> {
+        let names = slots
+            .into_iter()
             .map(|i| format!("{i:03}.bf16"))
             .collect::<Vec<_>>();
         let entries = names
@@ -155,7 +161,7 @@ pub(super) fn run(args: &[String], format: Format) -> Result<()> {
                     ("receipts", true),
                 ],
             )?;
-            let mut files = JointFiles::open(dir, 7, &limits)?;
+            let mut files = JointFiles::open(dir, 0..7, &limits)?;
             let audits =
                 registry.verify_first_block_joint(&inputs, expected, &mut files, &limits)?;
             let frames = files.frame_bytes.iter().map(|f| format!(
@@ -240,7 +246,7 @@ pub(super) fn generation(args: &[String], export_prefixes: bool) -> Result<()> {
         .unzip();
     let embeddings = generation_embeddings(dir, n)?;
     let limits = WireLimits::default();
-    let mut files = JointFiles::open(dir, PROJECTION_COUNT, &limits)?;
+    let mut files = JointFiles::open(dir, 0..PROJECTION_COUNT, &limits)?;
     let checked = if let Some((session, dir, positions)) = export {
         let (checked, prefixes) = registry.verify_generation_prefixes(
             &request,
@@ -354,7 +360,7 @@ pub(super) fn reply_group(args: &[String]) -> Result<()> {
     let n = total.saturating_sub(start).min(32);
     let embeddings = generation_embeddings(dir, n)?;
     let limits = WireLimits::default();
-    let mut files = JointFiles::open(dir, PROJECTION_COUNT, &limits)?;
+    let mut files = JointFiles::open(dir, 0..PROJECTION_COUNT, &limits)?;
     let (checked, next) =
         registry.verify_reply_group(&request, prefix, &embeddings, &mut files, &limits)?;
     let end = next.position();
@@ -535,7 +541,7 @@ fn verify_directories(
         request,
         &embeddings,
         |g| {
-            let mut files = JointFiles::open(&public(g), PROJECTION_COUNT, &limits)
+            let mut files = JointFiles::open(&public(g), activation_member_slots(), &limits)
                 .map_err(|e| Box::new(io::Error::other(e.to_string()).into()))?;
             files.read = read.clone();
             Ok(files)
@@ -608,7 +614,7 @@ pub(super) fn greedy_reply(args: &[String]) -> Result<()> {
     let (registry, request) = generation_inputs(dir, registry_pin, count, input_pin)?;
     let embeddings = generation_embeddings(dir, request.inputs().len())?;
     let limits = WireLimits::default();
-    let mut files = JointFiles::open(dir, PROJECTION_COUNT, &limits)?;
+    let mut files = JointFiles::open(dir, 0..PROJECTION_COUNT, &limits)?;
     let results = registry.verify_greedy_reply(&request, &embeddings, &mut files, &limits)?;
     let reply: Vec<_> = results.iter().skip(1).map(|p| p.token_id).collect();
     println!(

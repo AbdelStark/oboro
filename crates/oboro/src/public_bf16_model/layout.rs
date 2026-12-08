@@ -5,6 +5,8 @@ use oboro_ir::native_fp::Bf16DigitGrid;
 use oboro_pcs::LigeritoLevelSpec;
 
 pub const PROJECTION_COUNT: usize = 225;
+/// Input members of one session group: one per distinct projection input.
+pub const ACTIVATION_MEMBERS: usize = 4 * (PROJECTION_COUNT - 1) / 7 + 1;
 pub const NORM_COUNT: usize = 65;
 pub const EMBEDDING_SOURCE_ID: u32 = 4;
 pub const EPSILON_BITS: u32 = 0x3727c5ac;
@@ -28,6 +30,22 @@ pub fn projection_role(slot: usize) -> Result<ProjectionRole, OboroError> {
         Up(layer),
         Down(layer),
     ][slot % 7])
+}
+
+/// The slot whose session member carries this slot's input. Key and Value take
+/// the Query input and Up the Gate input: each pair is one RMSNorm output.
+pub fn activation_member(slot: usize) -> Result<usize, OboroError> {
+    use ProjectionRole::*;
+    Ok(match projection_role(slot)? {
+        Key(_) | Up(_) => slot - 1,
+        Value(_) => slot - 2,
+        _ => slot,
+    })
+}
+
+/// The slots that carry a session input member, in slot order.
+pub fn activation_member_slots() -> impl Iterator<Item = usize> {
+    (0..PROJECTION_COUNT).filter(|&slot| activation_member(slot).is_ok_and(|m| m == slot))
 }
 
 pub fn projection_slot(role: ProjectionRole) -> Result<usize, OboroError> {

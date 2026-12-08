@@ -724,6 +724,16 @@ def finish(
     return summary
 
 
+def sleep_while_waiting():
+    """Make host threads sleep, not spin, while they wait for the device: the issuer
+    lanes need the CPUs. Set before torch creates the primary context."""
+    cuda, device = ctypes.CDLL("libcuda.so.1"), ctypes.c_int()
+    blocking_sync = 4  # CU_CTX_SCHED_BLOCKING_SYNC
+    if (cuda.cuInit(0) or cuda.cuDeviceGet(ctypes.byref(device), 0)
+            or cuda.cuDevicePrimaryCtxSetFlags_v2(device, blocking_sync)):
+        raise RuntimeError("cannot select blocking device synchronization")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--changed-k-control", action="store_true")
@@ -731,6 +741,7 @@ def main():
         p.add_argument(key, type=Path)
     args = p.parse_args()
 
+    sleep_while_waiting()
     import torch
 
     if (

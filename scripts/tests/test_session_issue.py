@@ -89,7 +89,7 @@ for b, request_pin in enumerate(pins):
     tokens = struct.unpack_from("<1024I", raw, 16)
     for g in range(32):
         n = min(1023 - 32 * g, 32)
-        found = members(Path(folder, f"group-{g:02}.idx"), proof / folder / f"group-{g:02}.tar", 561 + n)
+        found = members(Path(folder, f"group-{g:02}.idx"), proof / folder / f"group-{g:02}.tar", 465 + n)
         assert found["000-000001.obpr"] == f"claims {b} {g} 000-000001.obpr".encode()
         assert found[f"emb-{n - 1}.bin"] == f"row {tokens[32 * g + n - 1]}".encode()
     replies.append(dict(request_sha512=request_pin, groups=32, position_range=[0, 1023],
@@ -238,7 +238,8 @@ class SessionIssue(unittest.TestCase):
             self.assertTrue(all((release / "parts" / n).stat().st_size % 10240 == 0 for n in names))
             self.assertFalse((release / "staged").exists())
             found = members(release / "parts/01/group-31.tar")
-            self.assertEqual((len(found), found["224.bf16"]), (561 + 31, activation(1, 31, 224)))
+            self.assertEqual((len(found), found["224.bf16"]), (465 + 31, activation(1, 31, 224)))
+            self.assertNotIn("001.bf16", found)
             rows = [{"request": prompt, "claimed_output": reply} for prompt, reply in pairs]
             out = verify("two-honest", release / "parts", {"session": rows})
             self.assertEqual((out["verdict"], out["raw_exit_code"]), ("accept", 0))

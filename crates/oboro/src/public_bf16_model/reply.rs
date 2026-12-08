@@ -334,7 +334,8 @@ impl ModelRegistry {
     /// The first pass walks the tiles: it absorbs every group's claims over the
     /// provisional inputs, reply by reply, checks the tile's opening, derives
     /// the served words from the diagonals and records one digest of the inputs
-    /// per group and slot. The second pass walks each reply's groups: it reads
+    /// per group and input member. Key and Value read the Query member and Up
+    /// reads the Gate member. The second pass walks each reply's groups: it reads
     /// the same inputs back under those digests and replays the graph on the
     /// derived words, accepting an input only if it equals its own causal
     /// predecessor. With `parallel-reply` the replies replay side by side.
@@ -376,10 +377,10 @@ impl ModelRegistry {
             .map(|&(b, g, _)| open(b, g))
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| *e)?;
-        // One digest of the inputs per group and slot, and the served words the
+        // One digest of the inputs per group and member, and the served words the
         // openings derive, by group and slot, each position holding all its rows.
         let mut links: Vec<Vec<[u8; 64]>> = (0..groups.len())
-            .map(|_| Vec::with_capacity(PROJECTION_COUNT))
+            .map(|_| Vec::with_capacity(ACTIVATION_MEMBERS))
             .collect();
         let served: Vec<Vec<Mutex<Vec<Vec<u16>>>>> = groups
             .iter()
@@ -399,21 +400,25 @@ impl ModelRegistry {
         };
         let batch = replies.len();
         openings::verify(parallelism, batch, |jobs| {
+            let mut inputs = Arc::new(Vec::new());
             for slot in 0..PROJECTION_COUNT {
                 let role = projection_role(slot)?;
                 let (rows, width) = projection_shape(role)?;
                 let slot_index = slot;
-                let slot = slot as u32;
-                let mut inputs = Vec::with_capacity(groups.len());
-                for (source, (_, _, tokens)) in sources.iter_mut().zip(&groups) {
-                    let x = activations(source, slot, tokens.len(), width)?;
-                    let mut hash = Sha512::new();
-                    hash_words(&mut hash, &x);
-                    inputs.push(x);
-                    links[inputs.len() - 1].push(hash.finalize());
+                // Key, Value and Up keep the input their member's slot just read.
+                if activation_member(slot)? == slot {
+                    let mut read = Vec::with_capacity(groups.len());
+                    for (source, (_, _, tokens)) in sources.iter_mut().zip(&groups) {
+                        let x = activations(source, slot as u32, tokens.len(), width)?;
+                        let mut hash = Sha512::new();
+                        hash_words(&mut hash, &x);
+                        read.push(x);
+                        links[read.len() - 1].push(hash.finalize());
+                    }
+                    inputs = Arc::new(read);
                 }
+                let slot = slot as u32;
                 let input_bytes: usize = inputs.iter().flatten().map(|row| row.len() * 2).sum();
-                let inputs = Arc::new(inputs);
                 let mut offset = 0;
                 for tile in self.tiles(role)? {
                     let mut claims = Vec::with_capacity(groups.len());
@@ -485,16 +490,19 @@ impl ModelRegistry {
                 let mut positions: Vec<Vec<VerifiedProjection>> = (0..group.len())
                     .map(|_| Vec::with_capacity(PROJECTION_COUNT))
                     .collect();
-                for (slot, (link, outputs)) in links.iter().zip(served).enumerate() {
+                let (mut links, mut x) = (links.iter(), Vec::new());
+                for (slot, outputs) in served.into_iter().enumerate() {
                     let role = projection_role(slot)?;
-                    let width = projection_shape(role)?.1;
-                    let x = activations(&mut source, slot as u32, group.len(), width)?;
-                    let mut hash = Sha512::new();
-                    hash_words(&mut hash, &x);
-                    if hash.finalize() != *link {
-                        return Err(invalid("reply inputs differ from their opened claims"));
+                    if activation_member(slot)? == slot {
+                        let width = projection_shape(role)?.1;
+                        x = activations(&mut source, slot as u32, group.len(), width)?;
+                        let mut hash = Sha512::new();
+                        hash_words(&mut hash, &x);
+                        if links.next() != Some(&hash.finalize()) {
+                            return Err(invalid("reply inputs differ from their opened claims"));
+                        }
                     }
-                    for ((p, input), output) in positions.iter_mut().zip(x).zip(outputs) {
+                    for ((p, input), output) in positions.iter_mut().zip(x.clone()).zip(outputs) {
                         p.push(VerifiedProjection {
                             role,
                             input,
