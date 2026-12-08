@@ -108,9 +108,16 @@ def main():
         request.mkdir()
         r = driver["issue"](base, session, request, numeric, shards, a.lanes)
         shutil.rmtree(request / "run")  # unpacked claims; the parts are the receipt
-        return r
+        threads = {}  # thread-seconds by issuer phase, summed over the tile processes
+        for log in request.glob("tiles-*.json"):
+            tiles = json.loads(log.read_bytes())
+            parts = {k: v for k, v in tiles.items() if k.endswith("_us") and k != "worker_us"}
+            parts.update(parts.pop("opening_parts_us", {}))
+            for key, us in parts.items():
+                threads[key.removesuffix("_us")] = threads.get(key.removesuffix("_us"), 0) + us / 1e6
+        return r, threads
     with ThreadPoolExecutor(max(1, a.inflight)) as pool:
-        rows = list(pool.map(prove, range(5)))
+        rows, threads = zip(*pool.map(prove, range(5)))
     if generator.wait():
         raise RuntimeError("generation failed")
     gen_watch.join()
@@ -122,6 +129,7 @@ def main():
     out["durability_s"] = [round(r["durability_wall_seconds"], 2) for r in rows]
     out["proof_bytes"] = rows[0]["proof_bytes"]
     out["co9_gpu_s_per_reply"] = round(out["prove_s"] / 5, 2)
+    out["issuer_thread_s_per_reply"] = {k: round(sum(t.get(k, 0) for t in threads) / 5, 1) for k in threads[0]}
 
     if a.no_verify:
         print(json.dumps(out), flush=True)
