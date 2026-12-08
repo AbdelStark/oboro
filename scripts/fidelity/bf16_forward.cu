@@ -108,14 +108,18 @@ __global__ void row_words(const uint16_t *a, int lda, const uint16_t *b, int ldb
     out[size_t(t) * ldo + i] = word;
 }
 
-// Rows of [heads, 128] at consecutive positions. Position zero is the identity.
+// Rows of [heads, 128] at positions first + t * step: consecutive positions of one
+// request (step 1) or one position of several requests (step 0). Position zero is
+// the identity.
+// A non-null `at` holds the first position on the device instead.
 __global__ void rotate_rows(const uint16_t *x, int ldx, const uint16_t *rope, uint16_t *out,
-                            int ldo, int heads, int first, uint32_t *errors) {
+                            int ldo, int heads, int first, int step, const int *at,
+                            uint32_t *errors) {
     int t = blockIdx.y, j = threadIdx.x % 64, head = blockIdx.x * 4 + threadIdx.x / 64;
     if (head >= heads) return;
     const uint16_t *in = x + size_t(t) * ldx + head * 128;
     uint16_t *dst = out + size_t(t) * ldo + head * 128;
-    int p = first + t;
+    int p = (at ? *at : first) + t * step;
     uint16_t a = in[j], b = in[64 + j];
     if (!p) {
         dst[j] = a;
@@ -184,63 +188,80 @@ __global__ void enclosure_factors(const uint16_t *x, int ldx, int k, double *fac
 // gamma_d <= (d + 1) u while (d + 1) u < 1. The absolute sum is accumulated rounding
 // upwards, so it never underestimates. The quadratic factor of bf16_gemv.cu is kept
 // as a second valid bound: the smaller one is used.
-__global__ void dot_rows_factor(const uint16_t *weights, const uint16_t *input,
-                                const double *row_max, uint16_t *output, int k, int rows,
-                                const double *factor, int *pending) {
+//
+// T activation rows share each weight read. Each (input, row) pair keeps the products,
+// the reduction tree and the enclosure it has alone, so its sum and its word do not
+// depend on T or on the other inputs.
+template <int T>
+__global__ void dot_rows_factor(const uint16_t *weights, const uint16_t *input, int ldx,
+                                const double *row_max, uint16_t *output, int ldo, int k,
+                                int rows, const double *factor, int *pending) {
     constexpr int width = 128;
     int lane = threadIdx.x % width;
     int group = threadIdx.x / width;
     int row = blockIdx.x * 2 + group;
-    double sum = 0, magnitude = 0;
+    double sum[T], magnitude[T];
+#pragma unroll
+    for (int t = 0; t < T; ++t) sum[t] = magnitude[t] = 0;
     for (int j = lane; row < rows && j < k / 8; j += width) {
         uint4 w = reinterpret_cast<const uint4 *>(weights + size_t(row) * k)[j];
-        uint4 x = reinterpret_cast<const uint4 *>(input)[j];
         unsigned wc[4] = {w.x, w.y, w.z, w.w};
-        unsigned xc[4] = {x.x, x.y, x.z, x.w};
 #pragma unroll
-        for (int i = 0; i < 4; ++i) {
-            double a = __dmul_rn(widen(wc[i] & 0xffff), widen(xc[i] & 0xffff));
-            double b = __dmul_rn(widen(wc[i] >> 16), widen(xc[i] >> 16));
-            sum = __dadd_rn(__dadd_rn(sum, a), b);
-            magnitude = __dadd_ru(__dadd_ru(magnitude, fabs(a)), fabs(b));
+        for (int t = 0; t < T; ++t) {
+            uint4 x = reinterpret_cast<const uint4 *>(input + size_t(t) * ldx)[j];
+            unsigned xc[4] = {x.x, x.y, x.z, x.w};
+#pragma unroll
+            for (int i = 0; i < 4; ++i) {
+                double a = __dmul_rn(widen(wc[i] & 0xffff), widen(xc[i] & 0xffff));
+                double b = __dmul_rn(widen(wc[i] >> 16), widen(xc[i] >> 16));
+                sum[t] = __dadd_rn(__dadd_rn(sum[t], a), b);
+                magnitude[t] = __dadd_ru(__dadd_ru(magnitude[t], fabs(a)), fabs(b));
+            }
         }
     }
+    __shared__ double parts[T][2][4], sizes[T][2][4];
 #pragma unroll
-    for (int delta = 16; delta; delta /= 2) {
-        sum = __dadd_rn(sum, __shfl_down_sync(0xffffffff, sum, delta));
-        magnitude = __dadd_ru(magnitude, __shfl_down_sync(0xffffffff, magnitude, delta));
-    }
-    __shared__ double parts[2][4], sizes[2][4];
-    if ((lane & 31) == 0) {
-        parts[group][lane / 32] = sum;
-        sizes[group][lane / 32] = magnitude;
+    for (int t = 0; t < T; ++t) {
+#pragma unroll
+        for (int delta = 16; delta; delta /= 2) {
+            sum[t] = __dadd_rn(sum[t], __shfl_down_sync(0xffffffff, sum[t], delta));
+            magnitude[t] =
+                __dadd_ru(magnitude[t], __shfl_down_sync(0xffffffff, magnitude[t], delta));
+        }
+        if ((lane & 31) == 0) {
+            parts[t][group][lane / 32] = sum[t];
+            sizes[t][group][lane / 32] = magnitude[t];
+        }
     }
     __syncthreads();
-    if (row >= rows || lane != 0) return;
-    sum = __dadd_rn(__dadd_rn(parts[group][0], parts[group][1]),
-                    __dadd_rn(parts[group][2], parts[group][3]));
-    magnitude = __dadd_ru(__dadd_ru(sizes[group][0], sizes[group][1]),
-                          __dadd_ru(sizes[group][2], sizes[group][3]));
+    // Lane t of each row group finishes input t.
+    int t = lane;
+    if (row >= rows || t >= T) return;
+    double total = __dadd_rn(__dadd_rn(parts[t][group][0], parts[t][group][1]),
+                             __dadd_rn(parts[t][group][2], parts[t][group][3]));
+    double size = __dadd_ru(__dadd_ru(sizes[t][group][0], sizes[t][group][1]),
+                            __dadd_ru(sizes[t][group][2], sizes[t][group][3]));
     // Depth: k/128 sequential lane additions, five shuffles and two final levels.
     double depth = (k / 8 + 127) / 128 * 8 + 8;
-    double running = __dmul_ru(__dmul_ru(depth + 1, 0x1p-53), magnitude);
-    double quadratic = __dmul_ru(*factor, row_max[row]);
+    double running = __dmul_ru(__dmul_ru(depth + 1, 0x1p-53), size);
+    double quadratic = __dmul_ru(factor[t], row_max[row]);
     // fmin returns the other operand if one is NaN (an infinite factor times zero).
     double error = fmin(running, quadratic);
     // certify() multiplies its factor by the weight maximum; pass the error directly.
-    uint16_t word = certify(sum, error, 1.0);
-    output[row] = word;
-    if (word == unresolved_word) pending[1 + atomicAdd(pending, 1)] = row;
+    uint16_t word = certify(total, error, 1.0);
+    output[size_t(t) * ldo + row] = word;
+    if (word == unresolved_word) pending[1 + atomicAdd(pending, 1)] = t * rows + row;
 }
 
-// One warp per listed row of a single activation; pending[0] holds the count.
-__global__ void resolve_listed(const uint16_t *w, const uint16_t *x, uint16_t *out, int k,
-                               const int *pending, uint32_t *errors) {
+// One warp per listed (input, row) pair, entry t * rows + row; pending[0] holds the count.
+__global__ void resolve_listed(const uint16_t *w, const uint16_t *x, int ldx, uint16_t *out,
+                               int ldo, int k, int rows, const int *pending, uint32_t *errors) {
     int lane = threadIdx.x % 32, warps = gridDim.x * blockDim.x / 32;
     for (int i = (blockIdx.x * blockDim.x + threadIdx.x) / 32; i < pending[0]; i += warps) {
-        int r = pending[1 + i];
+        int t = pending[1 + i] / rows, r = pending[1 + i] % rows;
         int64_t bin[lattice::bins] = {};
-        for (int j = lane; j < k; j += 32) lattice::add(bin, w[size_t(r) * k + j], x[j]);
+        for (int j = lane; j < k; j += 32)
+            lattice::add(bin, w[size_t(r) * k + j], x[size_t(t) * ldx + j]);
         for (int b = 0; b < lattice::bins; ++b)
             for (int delta = 16; delta; delta /= 2)
                 bin[b] += __shfl_down_sync(0xffffffff, bin[b], delta);
@@ -250,7 +271,7 @@ __global__ void resolve_listed(const uint16_t *w, const uint16_t *x, uint16_t *o
             atomicAdd(errors, 1);
             word = 0;
         }
-        out[r] = word;
+        out[size_t(t) * ldo + r] = word;
     }
 }
 
@@ -258,8 +279,14 @@ __global__ void resolve_listed(const uint16_t *w, const uint16_t *x, uint16_t *o
 // recombine in any order: rounded() is exact or certifies for every reduction order.
 __global__ void attention_values_wide(const uint16_t *probs, const uint16_t *values,
                                       uint16_t *output, int n, int capacity,
-                                      uint32_t *unresolved) {
+                                      uint32_t *unresolved, Batch batch) {
     unsigned j = threadIdx.x % 128, part = threadIdx.x / 128, head = blockIdx.x;
+    n = keys_of(batch, n);
+    if (n < 2) return;
+    probs += blockIdx.z * batch.work;
+    values += blockIdx.z * batch.kv;
+    output += blockIdx.z * batch.output;
+    unresolved = flag_of(unresolved, batch);
     AttentionDot dot;
     for (int p = part; p < n; p += 8)
         dot.add(probs[head * capacity + p], values[((head / 4) * capacity + p) * 128 + j]);
@@ -359,13 +386,26 @@ extern "C" int oboro_bf16_rows(const uint16_t *a, int lda, const uint16_t *b, in
 }
 
 extern "C" int oboro_bf16_rotate(const uint16_t *x, int ldx, const uint16_t *rope, uint16_t *out,
-                                 int ldo, int heads, int first, int positions, uint32_t *errors,
-                                 cudaStream_t stream) {
+                                 int ldo, int heads, int first, int step, int positions,
+                                 uint32_t *errors, cudaStream_t stream) {
     if (!x || !rope || !out || !errors || heads < 1 || heads % 4 || first < 0 ||
-        positions < 1 || first + positions > 1024 || ldx < heads * 128 || ldo < heads * 128)
+        (step != 0 && step != 1) || positions < 1 || first + step * (positions - 1) >= 1024 ||
+        ldx < heads * 128 || ldo < heads * 128)
         return cudaErrorInvalidValue;
     rotate_rows<<<dim3(heads / 4, positions), 256, 0, stream>>>(x, ldx, rope, out, ldo, heads,
-                                                                first, errors);
+                                                                first, step, nullptr, errors);
+    return cudaGetLastError();
+}
+
+// oboro_bf16_rotate of `rows` rows at the one position *at the device holds (below 1024).
+extern "C" int oboro_bf16_rotate_at(const uint16_t *x, int ldx, const uint16_t *rope,
+                                    uint16_t *out, int ldo, int heads, const int *at, int rows,
+                                    uint32_t *errors, cudaStream_t stream) {
+    if (!x || !rope || !out || !at || !errors || heads < 1 || heads % 4 || rows < 1 ||
+        ldx < heads * 128 || ldo < heads * 128)
+        return cudaErrorInvalidValue;
+    rotate_rows<<<dim3(heads / 4, rows), 256, 0, stream>>>(x, ldx, rope, out, ldo, heads, 0, 0,
+                                                           at, errors);
     return cudaGetLastError();
 }
 
@@ -388,18 +428,37 @@ extern "C" int oboro_bf16_enclosure(const uint16_t *x, int ldx, int k, int posit
     return cudaGetLastError();
 }
 
-// Unresolved rows are listed in pending[1..], counted in pending[0], and resolved exactly.
-extern "C" int oboro_bf16_gemv_factor(const uint16_t *w, const uint16_t *x, const double *row_max,
-                                      uint16_t *out, int k, int rows, const double *factor,
-                                      int *pending, uint32_t *errors, cudaStream_t stream) {
+template <int T>
+static void launch_factor(const uint16_t *w, const uint16_t *x, int ldx, const double *row_max,
+                          uint16_t *out, int ldo, int k, int rows, const double *factor,
+                          int *pending, cudaStream_t stream) {
+    dot_rows_factor<T><<<(rows + 1) / 2, 256, 0, stream>>>(w, x, ldx, row_max, out, ldo, k, rows,
+                                                           factor, pending);
+}
+
+// Projects t <= 8 activation rows, ldx words apart, into output rows ldo words apart.
+// factor[i] bounds input i. pending needs 1 + t * rows entries: unresolved pairs are
+// listed in pending[1..] as i * rows + row, counted in pending[0], and resolved exactly.
+extern "C" int oboro_bf16_gemv_factor(const uint16_t *w, const uint16_t *x, int ldx,
+                                      const double *row_max, uint16_t *out, int ldo, int k,
+                                      int rows, int t, const double *factor, int *pending,
+                                      uint32_t *errors, cudaStream_t stream) {
     if (!w || !x || !row_max || !out || !factor || !pending || !errors || k < 8 || k % 8 ||
-        k > 16384 || rows < 1 ||
-        rows > 202048 || (reinterpret_cast<uintptr_t>(w) | reinterpret_cast<uintptr_t>(x)) % 16)
+        k > 16384 || rows < 1 || rows > 202048 || t < 1 || t > 8 || ldx < k || ldx % 8 ||
+        ldo < rows || (reinterpret_cast<uintptr_t>(w) | reinterpret_cast<uintptr_t>(x)) % 16)
         return cudaErrorInvalidValue;
-    dot_rows_factor<<<(rows + 1) / 2, 256, 0, stream>>>(w, x, row_max, out, k, rows, factor,
-                                                        pending);
+    switch (t) {
+        case 1: launch_factor<1>(w, x, ldx, row_max, out, ldo, k, rows, factor, pending, stream); break;
+        case 2: launch_factor<2>(w, x, ldx, row_max, out, ldo, k, rows, factor, pending, stream); break;
+        case 3: launch_factor<3>(w, x, ldx, row_max, out, ldo, k, rows, factor, pending, stream); break;
+        case 4: launch_factor<4>(w, x, ldx, row_max, out, ldo, k, rows, factor, pending, stream); break;
+        case 5: launch_factor<5>(w, x, ldx, row_max, out, ldo, k, rows, factor, pending, stream); break;
+        case 6: launch_factor<6>(w, x, ldx, row_max, out, ldo, k, rows, factor, pending, stream); break;
+        case 7: launch_factor<7>(w, x, ldx, row_max, out, ldo, k, rows, factor, pending, stream); break;
+        default: launch_factor<8>(w, x, ldx, row_max, out, ldo, k, rows, factor, pending, stream);
+    }
     if (auto rc = cudaGetLastError()) return rc;
-    resolve_listed<<<16, 256, 0, stream>>>(w, x, out, k, pending, errors);
+    resolve_listed<<<16, 256, 0, stream>>>(w, x, ldx, out, ldo, k, rows, pending, errors);
     return cudaGetLastError();
 }
 
@@ -412,15 +471,47 @@ extern "C" int oboro_bf16_attention_wide(const uint16_t *input, uint16_t *keys, 
         (reinterpret_cast<uintptr_t>(output) % 4) || n < 1 || n > capacity || capacity > 1024)
         return cudaErrorInvalidValue;
     auto unresolved = reinterpret_cast<uint32_t *>(output + 4096);
-    append_kv<<<8, 128, 0, stream>>>(input, keys, values, n - 1, capacity, unresolved);
+    append_kv<<<8, 128, 0, stream>>>(input, keys, values, n, capacity, unresolved, Batch{});
     if (auto rc = cudaGetLastError()) return rc;
     if (n == 1) return 0;
     attention_scores<<<dim3((n + 3) / 4, 32), 128, 0, stream>>>(input, keys, scale, work, n,
-                                                                capacity, unresolved);
+                                                                capacity, unresolved, Batch{});
     if (auto rc = cudaGetLastError()) return rc;
-    attention_probabilities<<<32, 128, 0, stream>>>(work, exp_table, n, capacity, unresolved);
+    attention_probabilities<<<32, 128, 0, stream>>>(work, exp_table, n, capacity, unresolved,
+                                                    Batch{});
     if (auto rc = cudaGetLastError()) return rc;
-    attention_values_wide<<<32, 1024, 0, stream>>>(work, values, output, n, capacity, unresolved);
+    attention_values_wide<<<32, 1024, 0, stream>>>(work, values, output, n, capacity, unresolved,
+                                                   Batch{});
+    return cudaGetLastError();
+}
+
+// oboro_bf16_attention_wide for the rows of one decode step, every one at the position
+// whose key count *n the device holds, so that one CUDA graph serves every position.
+// Row b reads input b * ldi words on, keys and values b * kv words on, uses work
+// b * 32 * capacity words on and writes output b * ldo words on. A row at position zero
+// leaves its output unset, as one row does.
+extern "C" int oboro_bf16_attention_rows(const uint16_t *input, int ldi, uint16_t *keys,
+                                         uint16_t *values, long kv, const uint16_t *scale,
+                                         const uint16_t *exp_table, uint16_t *work,
+                                         uint16_t *output, int ldo, const int *n, int capacity,
+                                         int rows, cudaStream_t stream) {
+    if (!input || !keys || !values || !scale || !exp_table || !work || !output || !n ||
+        (reinterpret_cast<uintptr_t>(output) % 4) || ldi < 6144 || ldo < 4098 || ldo % 2 ||
+        kv < 8L * capacity * 128 || rows < 1 || capacity < 1 || capacity > 1024)
+        return cudaErrorInvalidValue;
+    auto unresolved = reinterpret_cast<uint32_t *>(output + 4096);
+    Batch batch{ldi, kv, 32L * capacity, ldo, n};
+    append_kv<<<dim3(8, 1, rows), 128, 0, stream>>>(input, keys, values, 0, capacity, unresolved,
+                                                    batch);
+    if (auto rc = cudaGetLastError()) return rc;
+    attention_scores<<<dim3((capacity + 3) / 4, 32, rows), 128, 0, stream>>>(
+        input, keys, scale, work, 0, capacity, unresolved, batch);
+    if (auto rc = cudaGetLastError()) return rc;
+    attention_probabilities<<<dim3(32, 1, rows), 128, 0, stream>>>(work, exp_table, 0, capacity,
+                                                                   unresolved, batch);
+    if (auto rc = cudaGetLastError()) return rc;
+    attention_values_wide<<<dim3(32, 1, rows), 1024, 0, stream>>>(work, values, output, 0,
+                                                                  capacity, unresolved, batch);
     return cudaGetLastError();
 }
 

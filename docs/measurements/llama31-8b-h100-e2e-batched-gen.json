@@ -1,0 +1,108 @@
+{
+ "schema_version": 1,
+ "kind": "llama31_8b_h100_e2e_session",
+ "evidence_class": "MeasuredHardware",
+ "date_utc": "2026-12-08",
+ "scope": "Frozen slot-1 session (requests 00-04, 512+512 tokens) end to end on one H100 SXM: one-time commit, then the prove stage (device generation of all five requests by one batched process, then one issuance of the session, in which every registered tile is opened once for all five replies). CO-9 counts prove-stage wall x 1 bound GPU / 5 replies. Host-administered rehearsal, not the hosted H200 image.",
+ "method": "scripts/brr/job.sh with ARMS='--shm;--shm --no-verify' -> scripts/brr/e2e.sh -> scripts/brr/e2e.py",
+ "format": "Unchanged from llama31-8b-h100-e2e-prover-cpu.json: RFC-0009 session opening (Regime B-Sync, OBPO v2), claims frames with the packed diagonals only under domain OBORO-OBPC-frame-v2. The issuer is unchanged.",
+ "change": "Generator only, captures byte-identical: one process loads the checkpoint onto the device while it hashes the shards, prefills all five requests in one evaluation, then decodes them together; each decode step is one replayed CUDA graph that reads its position on the device and attends every request in one launch; each step's capture rows are copied into a ring of pinned host buffers. The device kernels are checked against their host oracles (scripts/fidelity/test_bf16_forward.py) before every timed stage.",
+ "hardware": {
+  "node": "h100-sxm-8-0",
+  "gpu": "NVIDIA H100 80GB HBM3, driver 580.173.02",
+  "allocated_cpus": 16,
+  "cpu": "Xeon Platinum 8480CL, 8 cores x 2 threads",
+  "bound_gpus": 1
+ },
+ "session": {
+  "slurm_job": 10235,
+  "arm": "0 of 2: captures in /dev/shm (--shm), every gate",
+  "source_commit": "0a716e5",
+  "env": "One generator process for requests 0-4 under MPS; 10 issuer lanes, 2 tile workers each and 4 on the head lane, GLIBC_TUNABLES=glibc.malloc.hugetlb=1; issuer built for x86-64-v3; --mem 200G",
+  "commit_s": 163.35,
+  "generation_s_all_five": 40.8,
+  "prove_s": 172.72,
+  "issue_s": 130.48,
+  "durability_s": 0.81,
+  "proof_bytes_session": 132239185920,
+  "co9_gpu_s_per_reply": 34.54,
+  "speedup_vs_h100_baseline": 4.26,
+  "issuer_thread_s_per_reply": {
+   "weight_read": 11.0,
+   "capture_read": 6.1,
+   "base_reconstruction": 35.5,
+   "contractions": 103.7,
+   "openings": 249.1,
+   "encoding": 0.4,
+   "publication": 33.5,
+   "rounding_check": 0.0,
+   "claims_hash": 36.0,
+   "activation_fold": 30.2,
+   "row_fold": 0.0,
+   "weight_gemv": 4.6,
+   "ligerito": 91.3,
+   "claims_encode": 45.9,
+   "digit_lanes": 29.8,
+   "device_sums": 38.6,
+   "sums_copy": 18.7
+  },
+  "generation_node": {
+   "disk_gb": 0.04,
+   "disk_gb_s": 0.001,
+   "cpu_s": 118.3,
+   "busy_cpus": 3.03,
+   "max_dirty_gb": 0.0
+  },
+  "issuance_node": {
+   "disk_gb": 131.2,
+   "disk_gb_s": 1.0,
+   "cpu_s": 1816.3,
+   "busy_cpus": 13.85,
+   "max_dirty_gb": 15.18
+  },
+  "gates": {
+   "captures_match_published_corpus": "5/5",
+   "receiver_accepts_session": true,
+   "verify_native_s": 616.86,
+   "controls_rejected": {
+    "changed_output": "OBR-VRFY-011, 0.35 s",
+    "changed_registry": "OBR-WIRE-009, 7.66 s",
+    "flipped_embedding": "OBR-PCS-005, 0.18 s",
+    "flipped_activation": "OBR-WIRE-009, 7.51 s",
+    "flipped_claims": "OBR-PCS-005, 16.17 s",
+    "flipped_claims_last_reply": "OBR-WIRE-009, 8.34 s",
+    "flipped_opening": "OBR-PCS-005, 16.16 s"
+   },
+   "negative_controls_rs": "No Rust changed against iteration 6 (commit 02a06d4), whose 92 tests passed; CI reruns the suite on the pull request.",
+   "same_format": "The issuer and the receipt format are unchanged; the captures, which fix every claim, matched the published corpus digests for all five requests. The session proof size moved by 0.38 MB against iteration 6 (132,239,564,800 to 132,239,185,920 bytes), within the run-to-run spread of the openings' fresh salts and queries.",
+   "gates_pass": true
+  }
+ },
+ "notes": [
+  "Predicted before measuring: generation about 37 s (36.2 s alone in job 10197), issuance about 133 s, prove about 171 s, about 34.2 GPU-s per reply. Measured 34.54: generation 4.6 s slower than alone, issuance 2.4 s faster than in iteration 6.",
+  "The baseline is job 10116 in llama31-8b-h100-e2e-baseline.json: 147.25 GPU-s per reply."
+ ],
+ "arm_repeat": {
+  "arm": "1 of 2: same configuration, no gates (does not count)",
+  "commit_s": 159.36,
+  "generation_s_all_five": 35.66,
+  "prove_s": 162.5,
+  "issue_s": 125.68,
+  "durability_s": 0.51,
+  "co9_gpu_s_per_reply": 32.5,
+  "generation_node": {
+   "disk_gb": 0.01,
+   "disk_gb_s": 0.0,
+   "cpu_s": 105.1,
+   "busy_cpus": 3.09,
+   "max_dirty_gb": 0.0
+  },
+  "issuance_node": {
+   "disk_gb": 131.66,
+   "disk_gb_s": 1.044,
+   "cpu_s": 1759.0,
+   "busy_cpus": 13.94,
+   "max_dirty_gb": 16.28
+  }
+ }
+}

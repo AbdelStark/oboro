@@ -21,6 +21,7 @@ import shutil
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -41,13 +42,15 @@ class Kernels:
         p, i, d = ctypes.c_void_p, ctypes.c_int, ctypes.c_double
         signatures = {
             "oboro_bf16_rows": [p, i, p, i, p, i, i, i, i, p, p, p],
-            "oboro_bf16_rotate": [p, i, p, p, i, i, i, i, p, p],
+            "oboro_bf16_rotate": [p, i, p, p, i, i, i, i, i, p, p],
+            "oboro_bf16_rotate_at": [p, i, p, p, i, i, p, i, p, p],
             "oboro_bf16_rmsnorm": [p, i, p, p, i, i, i, d, p, p],
             "oboro_bf16_enclosure": [p, i, i, i, p, p],
-            "oboro_bf16_gemv_factor": [p, p, p, p, i, i, p, p, p, p],
+            "oboro_bf16_gemv_factor": [p, p, i, p, p, i, i, i, i, p, p, p, p],
             "oboro_bf16_certify": [p, p, p, p, i, i, p],
             "oboro_bf16_resolve": [p, p, i, p, i, i, i, i, p, p],
             "oboro_bf16_attention_wide": [p, p, p, p, p, p, p, i, i, p],
+            "oboro_bf16_attention_rows": [p, i, p, p, ctypes.c_long, p, p, p, p, i, p, i, i, p],
             "oboro_bf16_digit_widths": [p, ctypes.c_long, p, p, p, p, p, i, i, p],
         }
         for name, args in signatures.items():
@@ -68,10 +71,52 @@ def ptr(t):
     return ctypes.c_void_p(t.data_ptr())
 
 
-class Graph:
-    """Device-resident weights and the causal K/V of one request."""
+class DeviceModel:
+    """The pinned checkpoint, each tensor uploaded as its shard is read. The shards
+    hash on other threads meanwhile; every digest is checked before this returns,
+    so no position is evaluated on an unpinned weight."""
 
-    def __init__(self, model, kernels):
+    def __init__(self, api, path, changed_k_control):
+        import torch
+        from safetensors import safe_open
+
+        proof = api.read_json(api.DOC / "llama31-8b-public-singleton-proof.json")
+        pair = api.read_json(api.DOC / "llama31-8b-public-pair-proof.json")
+        if (
+            api.file_hash(path / "tokenizer.json")
+            != pair["statement"]["tokenizer"]["sha256"]
+        ):
+            raise ValueError("unrecognized tokenizer")
+        specs = proof["checkpoint"]["shards"]
+        expected = [s["sha256"] for s in specs]
+        if changed_k_control:
+            # A P1 control changes exactly the first physical shard.
+            from llama31_l1_model_pins import CHANGED_SHARD, SHARD
+
+            expected = [CHANGED_SHARD if e == SHARD else e for e in expected]
+        self.raw = {}
+        with ThreadPoolExecutor(len(specs)) as pool:
+            digests = [pool.submit(api.file_hash, path / s["file"]) for s in specs]
+            for spec in specs:
+                shard = path / spec["file"]
+                if shard.stat().st_size != spec["bytes"]:
+                    raise ValueError("unexpected checkpoint shard")
+                with safe_open(shard, framework="pt", device="cpu") as f:
+                    for key in sorted(f.keys()):
+                        t = f.get_tensor(key)
+                        if key in self.raw or t.dtype != torch.bfloat16:
+                            raise ValueError("invalid or duplicate checkpoint tensor")
+                        self.raw[key] = t.view(torch.int16).to("cuda")
+            if [d.result() for d in digests] != expected:
+                raise ValueError("unexpected checkpoint shard")
+        if len(self.raw) != 291:
+            raise ValueError("incorrect checkpoint inventory")
+
+
+class Graph:
+    """Device-resident weights and the causal K/V of each request of one batch."""
+
+    def __init__(self, model, kernels, requests):
         import canonical_ops as ops
         import torch
 
@@ -89,21 +134,21 @@ class Graph:
         groups.append((len(SLOTS) - 1, (0,)))
         for first, group in groups:
             names = [SLOTS[first + i - group[0]][0] for i in group]
-            w = words(np.concatenate([model.raw[n] for n in names]))
+            w = torch.cat([model.raw.pop(n) for n in names])
             if bool(((w & 0x7F80) == 0x7F80).any()):
                 raise ValueError("nonfinite model weight")
             self.weights[first] = w
             self.row_max[first] = self.f64[(w & 0x7FFF).amax(dim=1).long()].contiguous()
         self.launches = len(groups)
+        # A decode step projects one row per request; each launch lists its own
+        # unresolved (request, row) pairs.
         self.pending = torch.zeros(
-            (self.launches, 1 + VOCAB), dtype=torch.int32, device=dev
+            (self.launches, 1 + requests * VOCAB), dtype=torch.int32, device=dev
         )
-        self.decode_out = torch.empty((1, VOCAB), dtype=torch.int16, device=dev)
-        self.embed = words(model.raw["model.embed_tokens.weight"])
+        self.decode_out = torch.empty((requests, VOCAB), dtype=torch.int16, device=dev)
+        self.embed = model.raw.pop("model.embed_tokens.weight")
         self.gamma = {
-            key: words(model.raw[key])
-            for key in model.raw
-            if key.endswith("norm.weight")
+            key: model.raw[key] for key in model.raw if key.endswith("norm.weight")
         }
         self.rope = words(model.rope)
         self.silu = words(ops._unaries()[1])
@@ -117,14 +162,22 @@ class Graph:
             [k for _, k, _ in SLOTS], dtype=torch.int32, device=dev
         )
         self.keys = torch.empty(
-            (32, 8, single.STEPS, 128), dtype=torch.int16, device=dev
+            (requests, 32, 8, single.STEPS, 128), dtype=torch.int16, device=dev
         )
         self.values = torch.empty_like(self.keys)
-        self.work = torch.empty((32, single.STEPS), dtype=torch.int16, device=dev)
+        self.work = torch.empty((requests, 32, single.STEPS), dtype=torch.int16, device=dev)
+        # The decode position and its key count, read on the device so that one CUDA
+        # graph, captured at the first decode step, replays every later one.
+        self.at = torch.zeros(2, dtype=torch.int32, device=dev)
+        self.decode_graph = None
         self.errors = torch.zeros(1, dtype=torch.int32, device=dev)
-        self.flags = torch.zeros((32, PREFILL, 2), dtype=torch.int16, device=dev)
-        self.factors = torch.empty(PREFILL, dtype=torch.float64, device=dev)
-        self.unbounded = torch.full((1,), float("inf"), dtype=torch.float64, device=dev)
+        self.flags = torch.zeros(
+            (32, requests * PREFILL, 2), dtype=torch.int16, device=dev
+        )
+        self.factors = torch.empty(requests * PREFILL, dtype=torch.float64, device=dev)
+        self.unbounded = torch.full(
+            (requests,), float("inf"), dtype=torch.float64, device=dev
+        )
         self.host_contexts = 0
 
     def x(self, cap, slot):
@@ -169,24 +222,28 @@ class Graph:
         )
         return out
 
-    def project(self, cap, first, count, launch):
-        """Project the shared input of slots first..first+count-1; return their outputs."""
+    def project(self, cap, first, count, launch, decode):
+        """Project the shared input of slots first..first+count-1; return their outputs.
+        A decode step holds one row per request and reads each weight once for all."""
         torch = self.torch
         _, k, _ = SLOTS[first]
         x = self.x(cap, first)
         t = len(x)
         w, row_max = self.weights[first], self.row_max[first]
         r = len(w)
-        if t == 1:
+        if decode:
             # The running-error bound alone is rigorous; +inf disables the quadratic one.
-            out = self.decode_out[:, :r]
+            out = self.decode_out[:t, :r]
             self.k.gemv_factor(
                 ptr(w),
                 ptr(x),
+                x.stride(0),
                 ptr(row_max),
                 ptr(out),
+                out.stride(0),
                 k,
                 r,
+                t,
                 ptr(self.unbounded),
                 ptr(self.pending[launch]),
                 ptr(self.errors),
@@ -228,10 +285,21 @@ class Graph:
             ys.append(y)
         return ys
 
-    def forward(self, tokens, start, cap, careful):
-        """Evaluate positions start..start+len(tokens)-1 into the capture rows."""
+    def forward(self, tokens, rows_at, cap, careful, decode):
+        """Evaluate into the capture rows; row i is position rows_at[i][1] of request
+        rows_at[i][0]. A decode step holds one row per request, all at one position;
+        a prefill holds each request's consecutive positions from zero."""
         torch = self.torch
         t = len(tokens)
+        # Rotation spans: (first row, rows, first position, position step). Decode rows
+        # take their position from the device instead.
+        spans = []
+        for i, (b, position) in enumerate([] if decode else rows_at):
+            if spans and rows_at[i - 1] == (b, position - 1):
+                first, n, at, _ = spans[-1]
+                spans[-1] = (first, n + 1, at, 1)
+            else:
+                spans.append((i, 1, position, 1))
         rows = self.embed.index_select(0, tokens)
         att_in = torch.empty((t, 6144), dtype=torch.int16, device=rows.device)
         att_out = torch.empty((t, 4098), dtype=torch.int16, device=rows.device)
@@ -244,68 +312,113 @@ class Graph:
             )
             self.x(cap, base + 1).copy_(self.x(cap, base))
             self.x(cap, base + 2).copy_(self.x(cap, base))
-            q, k, v = self.project(cap, base, 3, 4 * layer)
-            for src, heads, col in ((q, 32, 0), (k, 8, 4096)):
-                self.k.rotate(
-                    ptr(src),
-                    src.stride(0),
-                    ptr(self.rope),
-                    ptr(att_in[:, col:]),
-                    att_in.stride(0),
-                    heads,
-                    start,
-                    t,
-                    ptr(self.errors),
-                    self.stream,
-                )
-            att_in[:, 5120:].copy_(v)
-            for i in range(t):
-                self.k.attention_wide(
-                    ptr(att_in[i]),
-                    ptr(self.keys[layer]),
-                    ptr(self.values[layer]),
-                    ptr(self.scale),
-                    ptr(self.exp),
-                    ptr(self.work),
-                    ptr(att_out[i]),
-                    start + i + 1,
-                    single.STEPS,
-                    self.stream,
-                )
-            if start == 0:
-                att_out[0, :4096].view(8, 4, 128).copy_(
-                    v[0].view(8, 1, 128).expand(8, 4, 128)
-                )
+            q, k, v = self.project(cap, base, 3, 4 * layer, decode)
+            if decode:
+                self.attend_rows(layer, q, k, v, att_in, att_out)
+            else:
+                self.attend_spans(layer, spans, rows_at, q, k, v, att_in, att_out)
             self.flags[layer, :t] = att_out[:, 4096:]
             if careful:
-                self.resolve_contexts(layer, start, att_in, att_out)
+                self.resolve_contexts(layer, rows_at, att_in, att_out)
             self.x(cap, base + 3).copy_(att_out[:, :4096])
-            (o,) = self.project(cap, base + 3, 1, 4 * layer + 1)
+            (o,) = self.project(cap, base + 3, 1, 4 * layer + 1, decode)
             residual = self.rows(rows, o, torch.empty_like(rows), 0)
             post = self.x(cap, base + 4)
             self.norm(
                 residual, self.gamma[prefix + "post_attention_layernorm.weight"], post
             )
             self.x(cap, base + 5).copy_(post)
-            gate, up = self.project(cap, base + 4, 2, 4 * layer + 2)
+            gate, up = self.project(cap, base + 4, 2, 4 * layer + 2, decode)
             down_in = self.x(cap, base + 6)
             self.rows(gate, None, down_in, 2, self.silu)
             self.rows(down_in, up, down_in, 1)
-            (down,) = self.project(cap, base + 6, 1, 4 * layer + 3)
+            (down,) = self.project(cap, base + 6, 1, 4 * layer + 3, decode)
             rows = self.rows(residual, down, torch.empty_like(rows), 0)
         self.norm(rows, self.gamma["model.norm.weight"], self.x(cap, len(SLOTS) - 1))
-        (logits,) = self.project(cap, len(SLOTS) - 1, 1, 128)
+        (logits,) = self.project(cap, len(SLOTS) - 1, 1, 128, decode)
         # Every finite BF16 word is exact in binary32; argmax returns the first maximum.
         return ((logits.int() & 0xFFFF) << 16).view(torch.float32).argmax(dim=1)
 
-    def resolve_contexts(self, layer, start, att_in, att_out):
+    def attend_spans(self, layer, spans, rows_at, q, k, v, att_in, att_out):
+        """Rotate and attend rows at positions the host knows, one launch per row."""
+        for src, heads, col in ((q, 32, 0), (k, 8, 4096)):
+            for first, n, at, step in spans:
+                self.k.rotate(
+                    ptr(src[first:]),
+                    src.stride(0),
+                    ptr(self.rope),
+                    ptr(att_in[first:, col:]),
+                    att_in.stride(0),
+                    heads,
+                    at,
+                    step,
+                    n,
+                    ptr(self.errors),
+                    self.stream,
+                )
+        att_in[:, 5120:].copy_(v)
+        for i, (b, position) in enumerate(rows_at):
+            self.k.attention_wide(
+                ptr(att_in[i]),
+                ptr(self.keys[b, layer]),
+                ptr(self.values[b, layer]),
+                ptr(self.scale),
+                ptr(self.exp),
+                ptr(self.work),
+                ptr(att_out[i]),
+                position + 1,
+                single.STEPS,
+                self.stream,
+            )
+        for i, (_, position) in enumerate(rows_at):
+            if position == 0:
+                att_out[i, :4096].view(8, 4, 128).copy_(
+                    v[i].view(8, 1, 128).expand(8, 4, 128)
+                )
+
+    def attend_rows(self, layer, q, k, v, att_in, att_out):
+        """Rotate and attend one row per request, all at the position in self.at."""
+        t = len(q)
+        for src, heads, col in ((q, 32, 0), (k, 8, 4096)):
+            self.k.rotate_at(
+                ptr(src),
+                src.stride(0),
+                ptr(self.rope),
+                ptr(att_in[:, col:]),
+                att_in.stride(0),
+                heads,
+                ptr(self.at),
+                t,
+                ptr(self.errors),
+                self.stream,
+            )
+        att_in[:, 5120:].copy_(v)
+        self.k.attention_rows(
+            ptr(att_in),
+            att_in.stride(0),
+            ptr(self.keys[0, layer]),
+            ptr(self.values[0, layer]),
+            self.keys.stride(0),
+            ptr(self.scale),
+            ptr(self.exp),
+            ptr(self.work),
+            ptr(att_out),
+            att_out.stride(0),
+            ptr(self.at[1:]),
+            single.STEPS,
+            t,
+            self.stream,
+        )
+
+    def resolve_contexts(self, layer, rows_at, att_in, att_out):
         ops = self.ops
         flagged = (att_out[:, 4096:] != 0).any(dim=1).nonzero().flatten().tolist()
         for i in flagged:
-            n = start + i + 1
+            b, position = rows_at[i]
+            n = position + 1
             query = att_in[i, :4096].cpu().numpy().view(np.uint16).reshape(1, 8, 4, 128)
-            keys = self.keys[layer, :, :n].cpu().numpy().view(np.uint16)[None]
-            values = self.values[layer, :, :n].cpu().numpy().view(np.uint16)[None]
+            keys = self.keys[b, layer, :, :n].cpu().numpy().view(np.uint16)[None]
+            values = self.values[b, layer, :, :n].cpu().numpy().view(np.uint16)[None]
             dots = ops._matmul(query, keys.swapaxes(-1, -2))
             scores = (dots & ops.SIGN) | ops._score_scale()[dots & 0x7FFF]
             ctx = ops._matmul(ops._probabilities(scores), values)
@@ -315,17 +428,25 @@ class Graph:
             att_out[i, 4096:].zero_()
             self.host_contexts += 1
 
-    def step(self, tokens, start, cap):
-        """Optimistic evaluation, replayed with host contexts if any is uncertified."""
+    def step(self, tokens, rows_at, cap, decode):
+        """Optimistic evaluation, replayed with host contexts if any is uncertified.
+        Prefill resolves contexts layer by layer; a decode step replays only when
+        needed."""
         torch = self.torch
         self.errors.zero_()
         self.flags.zero_()
-        # Prefill resolves contexts layer by layer. A decode step replays only when needed.
-        careful = len(tokens) > 1
-        winners = self.forward(tokens, start, cap, careful)
-        if not careful and bool(self.flags.any()):
-            self.errors.zero_()
-            winners = self.forward(tokens, start, cap, careful=True)
+        if not decode:
+            winners = self.forward(tokens, rows_at, cap, True, False)
+        else:
+            # Row b is request b; every row is at one position, held on the device.
+            p = rows_at[0][1]
+            if rows_at != [(b, p) for b in range(len(rows_at))] or not 0 < p < single.STEPS:
+                raise ValueError("a decode step holds one row per request at one position")
+            self.at.copy_(torch.tensor([p, p + 1], dtype=torch.int32))
+            winners = self.replay(tokens, rows_at, cap)
+            if bool(self.flags.any()):
+                self.errors.zero_()
+                winners = self.forward(tokens, rows_at, cap, True, True)
         if int(self.errors.item()):
             raise ArithmeticError("a canonical result is nonfinite or saturated")
         widths = torch.empty(
@@ -344,6 +465,27 @@ class Graph:
             self.stream,
         )
         return winners, widths
+
+    def replay(self, tokens, rows_at, cap):
+        """The optimistic decode step as one CUDA graph: the same kernels on the same
+        buffers, launched together. Captured at the first decode step."""
+        torch = self.torch
+        if self.decode_graph is None:
+            self.decode_tokens, self.decode_cap = tokens.clone(), cap
+            graph = torch.cuda.CUDAGraph()
+            with torch.cuda.graph(graph):
+                # Every kernel launches on the capturing stream.
+                self.stream = torch.cuda.current_stream().cuda_stream
+                self.decode_winners = self.forward(
+                    self.decode_tokens, rows_at, cap, False, True
+                )
+            self.stream = torch.cuda.current_stream().cuda_stream
+            self.decode_graph = graph
+        if cap is not self.decode_cap or tokens.shape != self.decode_tokens.shape:
+            raise ValueError("a decode step reuses the buffers of the captured one")
+        self.decode_tokens.copy_(tokens)
+        self.decode_graph.replay()
+        return self.decode_winners
 
 
 class Sink:
@@ -398,54 +540,110 @@ class Sink:
             raise self.errors[0]
 
 
-def generate_one(graph, prompt, out, started):
+def profiled(torch, label, run):
+    """Under OBORO_GEN_PROFILE, print where the device and the host spend `run`."""
+    if not os.environ.get("OBORO_GEN_PROFILE"):
+        return run()
+    from torch.profiler import ProfilerActivity, profile
+
+    torch.cuda.synchronize()
+    begun = time.monotonic()
+    with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA]) as prof:
+        result = run()
+        torch.cuda.synchronize()
+    wall = time.monotonic() - begun
+    events = prof.key_averages()
+    device = sum(e.self_device_time_total for e in events) / 1e6
+    print(f"profile {label}: wall {wall:.3f} s, device kernels {device:.3f} s", file=sys.stderr)
+    print(events.table(sort_by="self_device_time_total", row_limit=12), file=sys.stderr)
+    print(events.table(sort_by="self_cpu_time_total", row_limit=12), file=sys.stderr)
+    return result
+
+
+def generate(graph, prompts, outs, started):
+    """Prefill each request, then decode all of them together, one position per step.
+    Returns one finalizer per request."""
     torch = graph.torch
-    sink = Sink(out / "captures.bf16le")
-    history = list(prompt)
-    winners, grids = [], []
+    sinks = [Sink(out / "captures.bf16le") for out in outs]
+    histories = [list(prompt) for prompt in prompts]
+    winners = [[] for _ in prompts]
+    grids = [[] for _ in prompts]
     stream_start = time.monotonic()
-    prefill_cap = torch.empty((PREFILL, WORDS), dtype=torch.int16, device="cuda")
-    tokens = torch.tensor(history[:PREFILL], dtype=torch.long, device="cuda")
-    chosen, widths = graph.step(tokens, 0, prefill_cap)
-    sink.put(prefill_cap.cpu().numpy().view(np.uint16))
+    # One prefill for every request: their prompts are rows of one evaluation.
+    prefill_cap = torch.empty(
+        (len(prompts) * PREFILL, WORDS), dtype=torch.int16, device="cuda"
+    )
+    tokens = torch.tensor(
+        [t for h in histories for t in h[:PREFILL]], dtype=torch.long, device="cuda"
+    )
+    rows_at = [(b, i) for b in range(len(prompts)) for i in range(PREFILL)]
+    chosen, widths = profiled(
+        torch, "prefill", lambda: graph.step(tokens, rows_at, prefill_cap, False)
+    )
+    rows = prefill_cap.cpu().numpy().view(np.uint16)
     del prefill_cap
-    winners += chosen.tolist()
-    grids.append(widths.cpu().numpy())
-    history.append(winners[-1])
-    prefill = time.monotonic() - stream_start
-    cap = torch.empty((1, WORDS), dtype=torch.int16, device="cuda")
+    widths, chosen = widths.cpu().numpy(), chosen.tolist()
+    for b, history in enumerate(histories):
+        block = slice(b * PREFILL, (b + 1) * PREFILL)
+        sinks[b].put(rows[block])
+        winners[b] += chosen[block]
+        grids[b].append(widths[block])
+        history.append(winners[b][-1])
+    prefilled = time.monotonic() - stream_start
+    prefills = [prefilled] * len(prompts)
+    decode_start = time.monotonic()
+    cap = torch.empty((len(prompts), WORDS), dtype=torch.int16, device="cuda")
+    # Pinned host copies of each step, reused once every sink is done with them: a sink
+    # holds at most five steps, four queued and one in hand.
+    ring = [torch.empty(cap.shape, dtype=cap.dtype, pin_memory=True) for _ in range(8)]
     for p in range(PREFILL, single.STEPS):
-        token = torch.tensor([history[p]], dtype=torch.long, device="cuda")
-        chosen, widths = graph.step(token, p, cap)
-        sink.put(cap.cpu().numpy().view(np.uint16))
-        winners.append(int(chosen.item()))
-        grids.append(widths.cpu().numpy())
-        history.append(winners[-1])
+        tokens = torch.tensor([h[p] for h in histories], dtype=torch.long, device="cuda")
+        rows_at = [(b, p) for b in range(len(prompts))]
+        if p == 700:
+            chosen, widths = profiled(
+                torch, "decode 700", lambda: graph.step(tokens, rows_at, cap, True)
+            )
+        else:
+            chosen, widths = graph.step(tokens, rows_at, cap, True)
+        host = ring[p % len(ring)]
+        host.copy_(cap)
+        rows = host.numpy().view(np.uint16)
+        widths = widths.cpu().numpy()
+        for b, word in enumerate(chosen.tolist()):
+            sinks[b].put(rows[b : b + 1])
+            winners[b].append(word)
+            grids[b].append(widths[b : b + 1])
+            histories[b].append(word)
         if (p + 1) % 64 == 0:
             print(f"captured {p + 1}/{single.STEPS} positions", flush=True)
-    generated = time.monotonic() - stream_start
-    # Take the final KV now: the next request overwrites it while this capture is hashed.
-    keys = graph.keys.cpu().numpy().view(np.uint16).swapaxes(1, 2)
-    values = graph.values.cpu().numpy().view(np.uint16).swapaxes(1, 2)
-    final_kv = kv.kv_digest(SimpleNamespace(keys=keys, values=values), single.STEPS)
+    generated = time.monotonic() - decode_start
     contexts, graph.host_contexts = graph.host_contexts, 0
     peak = torch.cuda.max_memory_allocated()
-    return lambda: finish(
-        sink,
-        out,
-        prompt,
-        history,
-        winners,
-        grids,
-        final_kv,
-        keys.nbytes * 2,
-        contexts,
-        peak,
-        stream_start - started,
-        prefill,
-        generated,
-        stream_start,
-    )
+    jobs = []
+    for b, (prompt, out) in enumerate(zip(prompts, outs, strict=True)):
+        keys = graph.keys[b].cpu().numpy().view(np.uint16).swapaxes(1, 2)
+        values = graph.values[b].cpu().numpy().view(np.uint16).swapaxes(1, 2)
+        final_kv = kv.kv_digest(SimpleNamespace(keys=keys, values=values), single.STEPS)
+        jobs.append(
+            lambda b=b, prompt=prompt, out=out, final_kv=final_kv, kv_bytes=keys.nbytes * 2: finish(
+                sinks[b],
+                out,
+                prompt,
+                histories[b],
+                winners[b],
+                grids[b],
+                final_kv,
+                kv_bytes,
+                # Host contexts are counted for the batch, against its first request.
+                contexts if b == 0 else 0,
+                peak,
+                stream_start - started,
+                prefills[b],
+                prefills[b] + generated,
+                stream_start,
+            )
+        )
+    return jobs
 
 
 def finish(
@@ -566,13 +764,10 @@ def main():
     )
     if rope[:8192] != short.read_bytes():
         raise ValueError("short and full RoPE coefficient tables disagree")
-    model = api.Model(
-        args.model, short, "canonical-bf16", changed_k_control=args.changed_k_control
-    )
+    model = DeviceModel(api, args.model, args.changed_k_control)
     model.rope = np.frombuffer(rope, dtype="<u2").reshape(1024, 128)
-    graph = Graph(model, Kernels(path))
+    graph = Graph(model, Kernels(path), len(prompts))
     del model
-    pending = None
 
     def publish(job):
         out, record, finalize, begun = job
@@ -582,7 +777,7 @@ def main():
         single.write_json(
             out / "batch.json",
             {
-                "generation_batch": 1,
+                "generation_batch": len(prompts),
                 "gpu_attention_host_fallbacks": summary["host_attention_contexts"],
                 "setup_seconds": summary["setup_and_overlap_seconds"],
                 "prefill_seconds": summary["prefill_through_first_decision_seconds"],
@@ -593,16 +788,12 @@ def main():
         )
         print(json.dumps(summary), flush=True)
 
-    # Each capture is hashed and checked while the next request runs on the device.
-    for i, (record, prompt) in enumerate(zip(records_in, prompts, strict=True)):
-        out = args.output / f"{i:02}"
+    outs = [args.output / f"{i:02}" for i in range(len(prompts))]
+    for out in outs:
         out.mkdir()
-        job = (out, record, generate_one(graph, prompt, out, started), started)
-        if pending:
-            publish(pending)
-        pending = job
-        started = time.monotonic()
-    publish(pending)
+    finals = generate(graph, prompts, outs, started)
+    for out, record, final in zip(outs, records_in, finals, strict=True):
+        publish((out, record, final, started))
 
 
 if __name__ == "__main__":

@@ -75,7 +75,7 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
 - The session receipt is 147.6 GB: 161 parts. A job needs that plus one copied part per byte-flip control. The node's root disk had 290 to 460 GB free, so run one session job at a time.
 - The receiver verifies the session in 1,912 s: the opening pass uses every CPU for about 9 minutes, then the causal replay of the five replies runs on one CPU for about 23. Every control is rejected within 11 s.
 - The 16 allocated CPUs are 8 cores and their hyperthreads (affinity `1-8,113-120`) of a Xeon Platinum 8480CL. AVX-512 is present; the builds use `x86-64-v3`.
-- The node has 2 TB of RAM. Its second Samsung NVMe is unmounted and the eight Kioxia drives are Ceph OSDs, so `/tmp` on the root NVMe (0.95 GB/s) is the only large local scratch.
+- The node has 2 TB of RAM. Its second Samsung NVMe is unmounted and the eight Kioxia drives are Ceph OSDs, so `/tmp` on the root NVMe (0.95 GB/s) is the only large local scratch. Direct I/O does not lift it: 0.92 to 0.98 GB/s buffered or `O_DIRECT`, from 1 to 8 streams (job 10159). The device is the floor; do not re-probe it.
 - A running job's node-local `/tmp` is not visible from the login node. Inspect it with `srun --jobid ID --overlap bash -c '...'`.
 - The issuer example's tests build with `--features cuda` on a laptop and run against the CPU reference backend.
 
@@ -118,3 +118,8 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
 - Taking the opening's value from the weight side and dropping the prover's re-rounding cut the cgroup's issuance CPU from 2,123 to 1,760 CPU-s: 363 CPU-s for the predicted 425 thread-s, which overcount CPU by about 15%. Issuance then wrote the 131.9 GB receipt at 0.99 GB/s in 132.9 s plus 1.0 s of durability: on the disk floor, with 13.2 CPUs busy.
 - With the captures on disk, the 10.6 GB still flushing from generation should have cost 10 s, but the disk ran at 1.073 GB/s in that arm and issuance took 129.0 + 4.9 s. The disk rate of one node moves by 8% between arms of a job; repeat before trusting a difference of that size.
 - During generation with the captures in `/dev/shm` the root disk writes nothing and 12 of 16 CPUs idle for 51 s.
+
+## Batched generator (iteration 7, job 10235, commit 0a716e5)
+
+- One generator process for all five requests, with each decode step one CUDA graph, took 40.8 s in the end-to-end run against 36.2 s alone (job 10197) and 51.4 s for three processes under MPS (job 10194). The repeat arm of the same job generated in 35.7 s: the generator moves by 5 s between arms, so compare generators within one arm or over repeats.
+- During that generation 3.0 CPUs were busy and the root disk wrote nothing. Issuance then wrote 131.2 GB at 1.00 GB/s in 130.5 s with 13.85 of 16 CPUs busy (1,816 CPU-s). The disk and the CPU still bind issuance together, so a change that only removes bytes from it buys at most what the CPU floor allows.
