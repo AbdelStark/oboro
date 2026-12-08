@@ -127,10 +127,11 @@ pub struct ReplyClaims<'a> {
 /// A cohort with its context digest and digit grids fixed.
 struct Bound<'a> {
     binding: [u8; 64],
-    /// Bytes of the raw frame: header, context digest and claims.
+    /// Bytes of the raw OBPR prefix: header, context digest and claims.
     prefix: usize,
     grids: Vec<Bf16DigitGrid>,
     activations: &'a [Vec<u16>],
+    /// Empty for a prover whose claims frames were issued before the opening.
     diagonals: &'a [Vec<i32>],
 }
 
@@ -142,25 +143,36 @@ impl Bound<'_> {
         }
     }
 
-    /// The cohort's OBPC frame: packed diagonals (v2) when that is shorter than
-    /// the raw frame (v1). Each cohort has exactly one such frame.
     fn frame(&self, rows: usize, cap: usize) -> Result<Vec<u8>, OboroError> {
-        let mut frame = begin_frame(CLAIMS, 2, 0, cap)?;
-        frame.reserve(self.prefix / 2);
-        frame.extend(self.binding);
-        let packed = self
-            .diagonals
-            .iter()
-            .all(|sums| packed::write(&mut frame, sums, sums.len() / rows, self.prefix));
-        if packed {
-            let payload = (frame.len() - HEADER_BYTES) as u64;
-            frame[8..16].copy_from_slice(&payload.to_le_bytes());
-            return Ok(frame);
-        }
-        let mut frame = begin_frame(CLAIMS, 1, self.prefix - HEADER_BYTES, cap)?;
-        self.write_claims(&mut frame);
-        Ok(frame)
+        claims_frame_bytes(self.diagonals, rows, self.prefix - TAG_BYTES, cap)
     }
+}
+
+/// A cohort's OBPC frame: its packed diagonals (v2) when that is shorter than
+/// the raw frame of `raw` bytes (v1). Each cohort has exactly one such frame. It
+/// carries no context: the transcript absorbs the context digest beside the
+/// frame's digest, so a frame exists as soon as the cohort's activations do.
+fn claims_frame_bytes(
+    diagonals: &[Vec<i32>],
+    rows: usize,
+    raw: usize,
+    cap: usize,
+) -> Result<Vec<u8>, OboroError> {
+    let mut frame = begin_frame(CLAIMS, 2, 0, cap)?;
+    frame.reserve(raw / 2);
+    let packed = diagonals
+        .iter()
+        .all(|sums| packed::write(&mut frame, sums, sums.len() / rows, raw));
+    if packed {
+        let payload = (frame.len() - HEADER_BYTES) as u64;
+        frame[8..16].copy_from_slice(&payload.to_le_bytes());
+        return Ok(frame);
+    }
+    let mut frame = begin_frame(CLAIMS, 1, raw - HEADER_BYTES, cap)?;
+    for n in diagonals.iter().flatten() {
+        frame.extend(n.to_le_bytes());
+    }
+    Ok(frame)
 }
 
 /// SHA-512 of a claims frame as a tree of one fixed shape: four runs of its bytes
@@ -172,7 +184,7 @@ fn frame_digest(frame: &[u8]) -> [u8; 64] {
     let (b, rest) = rest.split_at(quarter);
     let (c, d) = rest.split_at(quarter);
     let mut h = Sha512::new();
-    h.update(b"OBORO-OBPC-frame-v2");
+    h.update(b"OBORO-OBPC-frame-v3");
     h.update(&(frame.len() as u64).to_le_bytes());
     for part in oboro_core::sha512::sha512_four_with::<crate::PublicWordCompressor>([a, b, c, d]) {
         h.update(&part);
@@ -425,9 +437,21 @@ impl Bf16ProjectionAnchor {
             .map(|o| (lo[o % lo.len()] * hi[o / lo.len()]).to_m31_limbs())
             .map(|limbs| limbs.map(M31::value))
             .collect();
-        let positions = cohorts
-            .iter()
-            .flat_map(|c| c.activations.iter().zip(&c.grids).zip(c.diagonals));
+        if fold_claims
+            && cohorts
+                .iter()
+                .any(|c| c.diagonals.len() != c.activations.len())
+        {
+            return Err(invalid("joint claims omit or add a position"));
+        }
+        // A prover that issued its frames earlier holds no diagonals and folds none.
+        let positions = cohorts.iter().flat_map(|c| {
+            c.activations
+                .iter()
+                .zip(&c.grids)
+                .enumerate()
+                .map(|(p, x)| (x, c.diagonals.get(p).map_or(&[][..], Vec::as_slice)))
+        });
         let mut weighted = Vec::new();
         for (p, ((x, &grid), sums)) in positions.enumerate() {
             let lambda: F = if p == 0 {
@@ -435,7 +459,7 @@ impl Bf16ProjectionAnchor {
             } else {
                 tr.squeeze_ext(ChallengePhase::Sumcheck, b"position-coefficient")?
             };
-            weighted.push((lambda, x.as_slice(), grid, sums.as_slice()));
+            weighted.push((lambda, x.as_slice(), grid, sums));
         }
         let partials = ordered_chunks(&weighted, workers, |chunk| {
             let mut input = vec![[0i64; 16]; self.k];
@@ -508,19 +532,28 @@ impl Bf16ProjectionAnchor {
         }
     }
 
-    /// Read the context digest and the diagonals that start a joint frame.
+    /// Read the context digest and the diagonals that start an OBPR v2 receipt.
     fn read_claims(
         &self,
         cur: &mut oboro_core::WireCursor<'_>,
         context: &PublicProjectionContext,
         activations: &[Vec<u16>],
         layout: &Layout,
-        packed: bool,
     ) -> Result<Vec<Vec<i32>>, OboroError> {
         if cur.read_digest512()? != self.joint_context(context, activations, &layout.grids) {
             return Err(invalid("joint projection binding mismatch"));
         }
-        let mut diagonals = Vec::with_capacity(activations.len());
+        self.read_diagonals(cur, layout, false)
+    }
+
+    /// Read every position's diagonals, raw or packed, under the public layout.
+    fn read_diagonals(
+        &self,
+        cur: &mut oboro_core::WireCursor<'_>,
+        layout: &Layout,
+        packed: bool,
+    ) -> Result<Vec<Vec<i32>>, OboroError> {
+        let mut diagonals = Vec::with_capacity(layout.grids.len());
         for grid in &layout.grids {
             let width = self.weight_grid.len() + grid.len() - 1;
             diagonals.push(if packed {
@@ -556,7 +589,7 @@ impl Bf16ProjectionAnchor {
         // Prove the entire public prefix and mandatory recursive messages fit
         // before allocating rows/diagonals from the untrusted frame.
         self.validate_portable(&nested)?;
-        let diagonals = self.read_claims(&mut cur, context, activations, &layout, false)?;
+        let diagonals = self.read_claims(&mut cur, context, activations, &layout)?;
         let body = cur.read_exact(nested.max_obp_bytes)?;
         let cohort = [self.bind(context, layout, activations, &diagonals)];
         let outputs = self.served_words(&cohort[0])?;
@@ -573,11 +606,12 @@ impl Bf16ProjectionAnchor {
         Ok(outputs)
     }
 
-    /// Parse one cohort's OBPC claims for this tile. Nothing returned here is
-    /// authenticated until `verify_session_opening` accepts every cohort together.
+    /// Parse one cohort's OBPC claims for this tile. The frame names no context:
+    /// the opening absorbs the caller's context digest beside the frame's, so
+    /// nothing returned here is authenticated until `verify_session_opening`
+    /// accepts every cohort together.
     pub fn read_cohort_claims(
         &self,
-        context: &PublicProjectionContext,
         activations: &[Vec<u16>],
         bytes: &[u8],
         limits: &WireLimits,
@@ -585,12 +619,11 @@ impl Bf16ProjectionAnchor {
         let version = if bytes.get(4) == Some(&2) { 2 } else { 1 };
         let mut cur = open_frame(bytes, CLAIMS, version, limits.max_obp_bytes.min(MAX_FRAME))?;
         let layout = self.joint_layout(activations, limits)?;
-        if (version == 1 && bytes.len() != layout.prefix)
-            || (version == 2 && bytes.len() >= layout.prefix)
-        {
+        let raw = layout.prefix - TAG_BYTES;
+        if (version == 1 && bytes.len() != raw) || (version == 2 && bytes.len() >= raw) {
             return Err(invalid("wrong joint claims extent"));
         }
-        let diagonals = self.read_claims(&mut cur, context, activations, &layout, version == 2)?;
+        let diagonals = self.read_diagonals(&mut cur, &layout, version == 2)?;
         if cur.remaining() != 0 {
             return Err(invalid("trailing OBPC diagonal bytes"));
         }
@@ -790,10 +823,79 @@ impl Bf16ProjectionAnchor {
         limits: &WireLimits,
         start_encoding: impl FnOnce(),
     ) -> Result<(Vec<Vec<u8>>, Vec<u8>), OboroError> {
-        let bound = self.bind_reply(
-            cohorts
+        let (frames, claims): (Vec<_>, Vec<_>) = cohorts
+            .iter()
+            .map(|c| self.claims_frame(c.activations, c.diagonals, limits))
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .unzip();
+        let inputs: Vec<_> = cohorts.iter().map(|c| (c.context, c.activations)).collect();
+        let opening = self.prove_session_opening_from(
+            &inputs,
+            &claims,
+            replies,
+            backend,
+            packed_weights,
+            tree,
+            source,
+            successor_salts,
+            limits,
+            start_encoding,
+        )?;
+        Ok((frames, opening))
+    }
+
+    /// One cohort's claims frame for this tile and the digest an opening absorbs
+    /// for it. The frame is a function of the activations and diagonals only, so
+    /// an issuer may publish it before the reply that holds the cohort ends.
+    #[cfg(feature = "proving")]
+    pub fn claims_frame(
+        &self,
+        activations: &[Vec<u16>],
+        diagonals: &[Vec<i32>],
+        limits: &WireLimits,
+    ) -> Result<(Vec<u8>, [u8; 64]), OboroError> {
+        let layout = self.joint_layout(activations, limits)?;
+        let dw = self.weight_grid.len();
+        if diagonals.len() != activations.len()
+            || diagonals
                 .iter()
-                .map(|c| (&c.context, c.activations, c.diagonals)),
+                .zip(&layout.grids)
+                .any(|(sums, g)| sums.len() != self.rows * (dw + g.len() - 1))
+        {
+            return Err(invalid("joint claims omit or add a position or diagonal"));
+        }
+        let cap = limits.max_obp_bytes.min(MAX_FRAME);
+        let started = std::time::Instant::now();
+        let frame = claims_frame_bytes(diagonals, self.rows, layout.prefix - TAG_BYTES, cap)?;
+        profile::add(profile::CLAIMS_ENCODE, started);
+        let started = std::time::Instant::now();
+        let digest = frame_digest(&frame);
+        profile::add(profile::CLAIMS_HASH, started);
+        Ok((frame, digest))
+    }
+
+    /// The single opening of this tile for cohorts whose claims frames exist:
+    /// each cohort's context and activations, in order, and the digest
+    /// `claims_frame` returned for its frame. The opening is the one
+    /// `prove_session_opening` issues for the same claims.
+    #[cfg(feature = "proving")]
+    #[allow(clippy::too_many_arguments)]
+    pub fn prove_session_opening_from(
+        &self,
+        cohorts: &[(PublicProjectionContext, &[Vec<u16>])],
+        claims: &[[u8; 64]],
+        replies: usize,
+        backend: &dyn GpuKernelBackend,
+        packed_weights: &[i8],
+        tree: &SaltedMerkleTree512,
+        source: &dyn SourceColumns,
+        successor_salts: Vec<Vec<[u8; 64]>>,
+        limits: &WireLimits,
+        start_encoding: impl FnOnce(),
+    ) -> Result<Vec<u8>, OboroError> {
+        let bound = self.bind_reply(
+            cohorts.iter().map(|(context, x)| (context, *x, &[][..])),
             replies,
             limits,
         )?;
@@ -803,15 +905,14 @@ impl Bf16ProjectionAnchor {
             ..*limits
         };
         self.validate_portable(&nested)?;
-        let (claims, frames) = self.claims_frames(&bound, 1, cap, true)?;
         let proof = self
-            .prepare_joint(&bound, &claims, replies, 1, false)?
+            .prepare_joint(&bound, claims, replies, 1, false)?
             .open_selected(self, backend, packed_weights, tree, source, successor_salts)?;
         start_encoding();
         let body = proof.encode(&self.levels, &self.source_ids, SourceKind::M31, &nested)?;
         let mut opening = begin_frame(OPENING, 1 + u8::from(replies > 1), body.len(), cap)?;
         opening.extend(body);
-        Ok((frames, opening))
+        Ok(opening)
     }
 }
 

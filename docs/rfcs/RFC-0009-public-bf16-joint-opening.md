@@ -54,15 +54,15 @@ All integers below are fixed-width little-endian. Signed words use two's complem
 Hc = H64("OBORO-OBPR2-context" || registry_pin || LE64(0) || request_pin
          || LE32(role_slot) || LE32(output_row_offset) || H_anchor || LE32(T)
          || concat_p(LE32(p) || LE_i32(e_p) || u8(d_p) || H64(LE16(x_p))))
-F  = the cohort's canonical OBPC claims frame of n bytes (below): Hc, then each
+F  = the cohort's canonical OBPC claims frame of n bytes (below): each
      position's diagonals
-Hs = H64("OBORO-OBPC-frame-v2" || LE64(n) || H64(F[0..q)) || H64(F[q..2q))
+Hs = H64("OBORO-OBPC-frame-v3" || LE64(n) || H64(F[0..q)) || H64(F[q..2q))
          || H64(F[2q..3q)) || H64(F[3q..n)))                     q = floor(n / 4)
 ```
 
 The position order is strictly zero through `T−1` in `Hc` and in `F`. Each diagonal vector is output-major, in increasing tile-local output row, then increasing `s`.
 
-`F` is the OBPC v2 frame of the claims when that is shorter than their OBPC v1 frame, and the v1 frame otherwise (see "Lossless OBPC v2 claims"). The verifier builds `F` from the claims it parsed, so the transcript sees one frame per cohort whatever bytes carried the claims. `Hs` is a SHA-512 tree of one fixed shape: the length fixes where the four runs start, so two different frames with one `Hs` give a SHA-512 collision, either in a run or in the outer hash. A frame decodes to one set of claims under the cohort's public layout, and it carries `Hc`. So `Hs` binds the context and every diagonal, and through them every served word, which is a function of the diagonals and the public grids. The collision term of the budget is unchanged. Domain `OBORO-OBPC-frame-v2` names frames without served words; `-v1` frames carried them. The four runs let one core hash them side by side.
+`F` is the OBPC v2 frame of the claims when that is shorter than their OBPC v1 frame, and the v1 frame otherwise (see "Lossless OBPC v2 claims"). The verifier builds `F` from the claims it parsed, so the transcript sees one frame per cohort whatever bytes carried the claims. `Hs` is a SHA-512 tree of one fixed shape: the length fixes where the four runs start, so two different frames with one `Hs` give a SHA-512 collision, either in a run or in the outer hash. A frame decodes to one set of claims under the cohort's public layout. So `Hs` binds every diagonal, and through them every served word, which is a function of the diagonals and the public grids; `Hc`, absorbed beside it, binds the context. The collision term of the budget is unchanged. Domain `OBORO-OBPC-frame-v3` names frames without the context digest; `-v2` frames carried it, and `-v1` frames carried served words as well (see "Claims frames without the context digest"). The four runs let one core hash them side by side.
 
 Advance the same non-clonable `Transcript512` through the following events, in order.
 
@@ -229,11 +229,11 @@ Linked groups open every registered tile once per group. A 512 + 512 reply then 
 A tile's receipt is split into two frames with the header layout of OBPR:
 
 ```text
-claims   ASCII "OBPC" || 01 00 00 00 || LE64(payload_bytes) || Hc || concat_p(LE_i32(diagonals_p))
+claims   ASCII "OBPC" || 01 00 00 00 || LE64(payload_bytes) || concat_p(LE_i32(diagonals_p))
 opening  ASCII "OBPO" || 01 00 00 00 || LE64(payload_bytes) || recursive_body
 ```
 
-There is one claims frame per tile and group. It is the OBPR v2 frame of that group without its recursive body: `Hc` is the group's context digest over its own positions `0..T_g`, under the group digest of the previous section. There is one opening frame per tile. Each frame is at most the smaller of 32 MiB and `WireLimits.max_obp_bytes`. A reply has `1 ≤ G ≤ 32` groups of 1 to 32 positions.
+There is one claims frame per tile and group. It holds the group's diagonals over its own positions `0..T_g`. The group's context digest `Hc`, under the group digest of the previous section, is absorbed beside the frame's digest and travels in no frame. There is one opening frame per tile. Each frame is at most the smaller of 32 MiB and `WireLimits.max_obp_bytes`. A reply has `1 ≤ G ≤ 32` groups of 1 to 32 positions.
 
 The transcript of one tile starts as in OBPR v2, with its own domain and the group count:
 
@@ -285,7 +285,7 @@ claims   as above, one frame per tile and group of each reply
 opening  ASCII "OBPO" || 02 00 00 00 || LE64(payload_bytes) || recursive_body      (B ≥ 2)
 ```
 
-The claims frames do not change. `Hc` of a group is still taken under the group digest of its own reply's request, so a frame names its reply, group, slot and row offset. For `B ≥ 2` the transcript of one tile differs from the reply-wide transcript in two absorbed values, both before any claim:
+The claims frames do not change. `Hc` of a group is still taken under the group digest of its own reply's request, so the transcript names each frame's reply, group, slot and row offset. For `B ≥ 2` the transcript of one tile differs from the reply-wide transcript in two absorbed values, both before any claim:
 
 1. The component header carries regime flag `B_SYNC` (`0x02`). For one reply the flags stay zero.
 2. After `absorb_u64(b"reply-cohorts", G)`, where `G` now counts the groups of all replies, `absorb_u64(b"session-replies", B)`.
@@ -317,8 +317,18 @@ The claims frames carried each position's served BF16 words until December 2026:
 - **Issuer.** The session prover neither rounds the diagonals against its capture nor folds its own claims. It takes the value of the opening from the weight side, `rowsᵀ W cols`, the inner product of its row-folding GEMV with the column weights. Honest claims fold to the same field element, so the opening is unchanged byte for byte. Forged claims fold to another value, and the verifier, which folds the published claims, rejects the opening. A captured word that is not the rounding of its diagonals breaks the verifier's replay at the next input link or at the greedy token. The verifier always ran both checks; the prover's copies only failed earlier.
 - **Verifier.** The verifier rounds each row once, as before, but derives the word instead of comparing it. It keeps the derived words for the graph replay, so the second pass no longer reads them from the package.
 
+### Claims frames without the context digest
+
+Until December 2026 each claims frame began with its group's context digest `Hc`. `Hc` is the only part of a frame that needs the finished reply: it hashes the group digest, which binds the whole request, prompt and reply. The diagonals of a group are a function of the registered weights and the group's own inputs, which exist as soon as the reply's capture holds the group's positions. The frames now carry the diagonals only.
+
+- **Transcript.** The events are unchanged: for each group in order, `absorb_digest(b"joint-context", Hc_g)` then `absorb_digest(b"joint-claims", Hs_g)`, all before the first challenge. The verifier computes every `Hc_g` from the registry, the request, the slot, the row offset, the anchor and the group's inputs, as before. Only the preimage of `Hs_g` changes: the frame without `Hc_g`, under domain `OBORO-OBPC-frame-v3`.
+- **Soundness.** No term of the budget changes. The transcript state before the first challenge is still a function of every `(Hc_g, Hs_g)` in order. `Hs_g` binds the group's diagonals through the collision resistance of its SHA-512 tree, whose number and shape of hash evaluations are unchanged, and `Hc_g` binds the context, the inputs and their order. A receipt whose derived word for some position is wrong still has a reported diagonal that differs from the true integer: the event `P ≠ 0` the opening bounds, with the same degree `g`.
+- **What a frame no longer says.** A frame no longer names its group, so one moved to another group of the same layout parses there. The opening absorbs the moved diagonals beside the receiving group's own `Hc` and accepts them only if they are that group's true diagonals, in which case the claims are honest. The frame's own digest used to refuse a misplaced frame at parsing; the opening now refuses it under the same bound. The new domain keeps a frame of either earlier form from sharing a preimage with this one.
+- **Issuer.** A session prover may publish the claims frame of a group as soon as the group's inputs exist, and open each tile once every reply has ended: `claims_frame` returns a frame and the digest the opening absorbs, and `prove_session_opening_from` opens the tile from the contexts, the inputs and those digests. The opening is the one `prove_session_opening` issues for the same claims, byte for byte up to the fresh salts.
+- **Controls.** A frame moved to another group of the same layout parses and its opening is refused. A prover whose opening absorbed the digest of the frame that still carried its context, under domain `-v2`, is refused. [Reply control](../../crates/oboro/tests/support/joint_bf16_vector.rs)
+
 ### Lossless OBPC v2 claims
 
-The issuer emits OBPC v2 whenever it shortens a claims frame, and v1 otherwise. That choice is the canonical frame `F` of the cohort. The 16-byte header, 64-byte context digest and position order follow v1. For each position, v2 encodes the signed diagonal matrix in blocks of up to 128 consecutive output rows. For each block it traverses diagonals in increasing order and maps each i32 value to unsigned zigzag form. A one-byte width gives the bit length of the bitwise OR of that column's zigzag values. The values follow in row order, least significant bit first, padded with zero bits to the next byte. An all-zero column occupies one zero width byte.
+The issuer emits OBPC v2 whenever it shortens a claims frame, and v1 otherwise. That choice is the canonical frame `F` of the cohort. The 16-byte header and position order follow v1. For each position, v2 encodes the signed diagonal matrix in blocks of up to 128 consecutive output rows. For each block it traverses diagonals in increasing order and maps each i32 value to unsigned zigzag form. A one-byte width gives the bit length of the bitwise OR of that column's zigzag values. The values follow in row order, least significant bit first, padded with zero bits to the next byte. An all-zero column occupies one zero width byte.
 
 The reader derives row and diagonal counts from the registered tile and checked activation grid. It bounds both the expanded frame and its input, requires v2 to shorten the frame, and rejects oversized widths, nonminimal widths, nonzero padding, truncation and trailing data. The opening transcript absorbs `Hs`, the digest of the canonical frame. A cohort therefore has one opening transcript, and claims carried in the other encoding still verify, because the verifier re-encodes what it parsed.

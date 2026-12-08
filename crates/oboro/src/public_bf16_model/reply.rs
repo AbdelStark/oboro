@@ -422,7 +422,7 @@ impl ModelRegistry {
                         let context =
                             self.reply_group_context(requests[b], g, slot, offset as u32)?;
                         let bytes = source.next_tile(slot, offset as u32)?;
-                        let sums = tile.read_cohort_claims(&context, &inputs[i], &bytes, limits)?;
+                        let sums = tile.read_cohort_claims(&inputs[i], &bytes, limits)?;
                         retained += sums.iter().map(|row| row.len() * 4).sum::<usize>()
                             + inputs[i].len() * tile.rows * 2;
                         claims.push((context, sums));

@@ -945,18 +945,12 @@ mod tests {
             (&b"OBPC"[..], &b"OBPO\x02"[..])
         );
         assert_eq!(c[1].1, activation_bytes(&reply[0]));
-        assert_ne!(c[0].1, d[0].1);
+        // A frame names no context: equal inputs give equal claims frames.
+        assert_eq!(c[0].1, d[0].1);
         // The opening covers both replies' claims, in session order.
         let limits = WireLimits::default();
-        let read = |context, frame: &[u8]| {
-            anchors[0]
-                .read_cohort_claims(&context, &x, frame, &limits)
-                .unwrap()
-        };
-        let claims = [
-            (ctx, read(ctx, &c[0].1)),
-            (other_ctx, read(other_ctx, &d[0].1)),
-        ];
+        let read = |frame: &[u8]| anchors[0].read_cohort_claims(&x, frame, &limits).unwrap();
+        let claims = [(ctx, read(&c[0].1)), (other_ctx, read(&d[0].1))];
         let verify = |order: [usize; 2], replies| {
             let view = order.map(|i| ReplyClaims {
                 context: claims[i].0,
