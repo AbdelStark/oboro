@@ -212,6 +212,8 @@ def run(a, base, scratch):
         done.set()
     generated = now()
     out["generation_s"] = round(generated - t, 2)
+    batch = json.loads((gen / "00" / "batch.json").read_bytes())
+    out["generator_s"] = {k.removesuffix("_seconds"): round(v, 2) for k, v in batch.items() if k.endswith("_seconds")}
     encode = runpy.run_path(str(src / "scripts/h200/request.py"))["encode"]
     numerics = [gen / f"{i:02}" for i in range(5)]
     replies = []
