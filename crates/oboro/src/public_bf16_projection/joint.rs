@@ -15,6 +15,61 @@ const OPENING: [u8; 4] = *b"OBPO";
 const MAX_FRAME: usize = 32 << 20;
 const MAX_INPUT_DIGITS: u32 = 38;
 
+/// Wire representation of the public i32 diagonal claims. Both versions use the same opening.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ReplyClaimsEncoding {
+    Raw,
+    /// Use canonical packed blocks when they shorten the frame.
+    Packed,
+}
+
+/// Locations of the served BF16 rows in a structurally checked OBPC frame.
+/// The causal replay checks these words against the digest from the opening pass.
+pub struct ReplyWordLayout {
+    prefix: [u8; HEADER_BYTES + TAG_BYTES],
+    extent: usize,
+    row_bytes: usize,
+    offsets: Vec<usize>,
+}
+
+impl ReplyWordLayout {
+    pub(crate) fn served_bytes(&self) -> usize {
+        self.row_bytes * self.offsets.len()
+    }
+
+    /// Read only the served bytes from a file or from one bounded archive member.
+    pub fn read_from(
+        &self,
+        mut source: impl std::io::Read + std::io::Seek,
+        start: u64,
+        extent: u64,
+        output: &mut [u8],
+    ) -> Result<(), OboroError> {
+        use std::io::SeekFrom;
+        if extent != self.extent as u64
+            || start.checked_add(extent).is_none()
+            || output.len() != self.served_bytes()
+        {
+            return Err(invalid("OBPC replay extent changed"));
+        }
+        source.seek(SeekFrom::Start(start))?;
+        let mut prefix = [0; HEADER_BYTES + TAG_BYTES];
+        source.read_exact(&mut prefix)?;
+        if self.prefix != prefix {
+            return Err(invalid("OBPC replay header or binding changed"));
+        }
+        for (&offset, row) in self
+            .offsets
+            .iter()
+            .zip(output.chunks_exact_mut(self.row_bytes))
+        {
+            source.seek(SeekFrom::Start(start + offset as u64))?;
+            source.read_exact(row)?;
+        }
+        Ok(())
+    }
+}
+
 struct Layout {
     grids: Vec<Bf16DigitGrid>,
     prefix: usize,
@@ -23,37 +78,85 @@ struct Layout {
 /// The sum over rows of `weights[row] * sums[row][s]` for each of the `width`
 /// diagonals `s`. Exact for every `i32` sum.
 fn fold_rows(weights: &[[u32; 16]], sums: &[i32], width: usize) -> Vec<F> {
-    // A sum travels as the unsigned n + 2^31, split into 16-bit halves. A limb
-    // below 2^31 times a half is below 2^47, so 2^15 rows stay inside u64.
-    const ROWS: usize = 1 << 15;
     let mut out = vec![F::ZERO; width];
-    let mut halves = vec![[[0u64; 16]; 2]; width];
-    let mut total = [0u64; 16];
-    for (rows, weights) in sums.chunks(width * ROWS).zip(weights.chunks(ROWS)) {
+    let largest = sums.iter().map(|n| n.unsigned_abs()).max().unwrap_or(0);
+    if largest == 0 {
+        return out;
+    }
+    // Each signed product is at most (p - 1) * largest in magnitude.
+    // The chunk bound protects every partial sum, including runs of i32::MIN.
+    let product_bound = u64::from(oboro_core::M31_PRIME - 1) * u64::from(largest);
+    let chunk = ((i64::MAX as u64 / product_bound).min(weights.len() as u64)) as usize;
+    let mut accumulators = vec![[0i64; 16]; width];
+    for (rows, weights) in sums.chunks(width * chunk).zip(weights.chunks(chunk)) {
         for (row, weight) in rows.chunks_exact(width).zip(weights) {
-            for ([low, high], &n) in halves.iter_mut().zip(row) {
-                let n = n as u32 ^ 1 << 31;
-                let (l, h) = (u64::from(n & 0xffff), u64::from(n >> 16));
-                for ((low, high), &limb) in low.iter_mut().zip(high).zip(weight) {
-                    *low += u64::from(limb) * l;
-                    *high += u64::from(limb) * h;
+            for (acc, &n) in accumulators.iter_mut().zip(row) {
+                for (limb, &w) in acc.iter_mut().zip(weight) {
+                    // A canonical M31 limb is below 2^31, so the signed view is the
+                    // same value and the product lowers to one signed 32x32 multiply.
+                    *limb += i64::from(w as i32) * i64::from(n);
                 }
             }
-            for (sum, &limb) in total.iter_mut().zip(weight) {
-                *sum += u64::from(limb);
-            }
         }
-        // Remove 2^31 times the weights of these rows from every diagonal.
-        let bias = F::from_m31_limbs(total.map(M31::from_u64)).scale_m31(M31::from_u64(1 << 31));
-        for (sum, [low, high]) in out.iter_mut().zip(&mut halves) {
-            *sum += F::from_m31_limbs(std::array::from_fn(|i| {
-                M31::from_u64(low[i]) + M31::from_u64(high[i]) * M31::new(1 << 16)
-            })) - bias;
-            (*low, *high) = ([0; 16], [0; 16]);
+        for (sum, acc) in out.iter_mut().zip(&mut accumulators) {
+            *sum += F::from_m31_limbs(acc.map(M31::from_i64));
+            *acc = [0; 16];
         }
-        total = [0; 16];
     }
     out
+}
+
+/// Each coordinate receives at most two signed radix-128 digits per position.
+fn add_activation(
+    input: &mut [[i64; 16]],
+    words: &[u16],
+    grid: Bf16DigitGrid,
+    powers: &[[i32; 16]],
+) -> Result<(), OboroError> {
+    const _: () = assert!(
+        MAX_REPLY_COHORTS as i128
+            * MAX_POSITIONS as i128
+            * 2
+            * 127
+            * (oboro_core::M31_PRIME - 1) as i128
+            <= i64::MAX as i128
+    );
+    for (dst, &word) in input.iter_mut().zip(words) {
+        for (i, digit) in grid.nonzero_digits(word)? {
+            for (limb, &power) in dst.iter_mut().zip(&powers[i]) {
+                *limb += i64::from(power) * i64::from(digit);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Split public arithmetic into bounded, contiguous chunks; return results in the input order.
+fn ordered_chunks<T: Sync, R: Send>(
+    items: &[T],
+    workers: usize,
+    evaluate: impl Fn(&[T]) -> Result<R, OboroError> + Sync,
+) -> Result<Vec<R>, OboroError> {
+    if workers == 1 || items.len() <= 1 {
+        return Ok(vec![evaluate(items)?]);
+    }
+    let mut chunks = items.chunks(items.len().div_ceil(workers));
+    let first = chunks.next().expect("nonempty input");
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for chunk in chunks {
+            handles.push(std::thread::Builder::new().spawn_scoped(scope, || evaluate(chunk))?);
+        }
+        let mut out = vec![evaluate(first)?];
+        for handle in handles {
+            out.push(
+                handle
+                    .join()
+                    .unwrap_or_else(|e| std::panic::resume_unwind(e))?,
+            );
+        }
+        Ok(out)
+    })
 }
 
 /// One ordered cohort of a reply-wide statement: its own request context, the
@@ -180,18 +283,54 @@ impl Bf16ProjectionAnchor {
         h.update(&context.output_row_offset.to_le_bytes());
         h.update(&oboro_core::sha512(&self.canonical_payload()));
         h.update(&(activations.len() as u32).to_le_bytes());
-        for (p, (x, grid)) in activations.iter().zip(grids).enumerate() {
+        for (p, (input, grid)) in row_digests(activations, u16::to_le_bytes)
+            .iter()
+            .zip(grids)
+            .enumerate()
+        {
             h.update(&(p as u32).to_le_bytes());
             h.update(&grid.exponent().to_le_bytes());
             h.update(&[grid.len() as u8]);
-            h.update(&digest(x.iter().map(|w| w.to_le_bytes())));
+            h.update(input);
         }
         h.finalize()
     }
 
+    fn cohort_digest(&self, c: &Bound) -> Result<[u8; 64], OboroError> {
+        if c.outputs.len() != c.activations.len() || c.diagonals.len() != c.activations.len() {
+            return Err(invalid("joint claims omit or add a position"));
+        }
+        let mut h = Sha512::new();
+        h.update(b"OBORO-OBPR2-claims");
+        h.update(&c.binding);
+        for ((&grid, y), sums) in c.grids.iter().zip(c.outputs).zip(c.diagonals) {
+            Bf16ProjectionContractions::verify_diagonal_outputs(
+                self.weight_grid,
+                grid,
+                self.k,
+                self.rows,
+                sums,
+                y,
+            )?;
+        }
+        let output_hashes = row_digests(c.outputs, u16::to_le_bytes);
+        let diagonal_hashes = row_digests(c.diagonals, i32::to_le_bytes);
+        for (p, (outputs, sums)) in output_hashes.iter().zip(&diagonal_hashes).enumerate() {
+            h.update(&(p as u32).to_le_bytes());
+            h.update(outputs);
+            h.update(sums);
+        }
+        Ok(h.finalize())
+    }
+
     /// Absorb every cohort's context and claims, in order, before any challenge.
     /// A reply-wide statement has its own domain and also binds the cohort count.
-    fn prepare_joint(&self, cohorts: &[Bound], reply: bool) -> Result<Prepared, OboroError> {
+    fn prepare_joint(
+        &self,
+        cohorts: &[Bound],
+        reply: bool,
+        workers: usize,
+    ) -> Result<Prepared, OboroError> {
         let mut tr = Transcript512::new(if reply {
             b"OBORO-public-bf16-reply-diagonal-ext16-v1"
         } else {
@@ -205,30 +344,16 @@ impl Bf16ProjectionAnchor {
         if reply {
             tr.absorb_u64(b"reply-cohorts", cohorts.len() as u64)?;
         }
-        for c in cohorts {
-            if c.outputs.len() != c.activations.len() || c.diagonals.len() != c.activations.len() {
-                return Err(invalid("joint claims omit or add a position"));
-            }
-            let mut h = Sha512::new();
-            h.update(b"OBORO-OBPR2-claims");
-            h.update(&c.binding);
-            for (p, ((&grid, y), sums)) in
-                c.grids.iter().zip(c.outputs).zip(c.diagonals).enumerate()
-            {
-                Bf16ProjectionContractions::verify_diagonal_outputs(
-                    self.weight_grid,
-                    grid,
-                    self.k,
-                    self.rows,
-                    sums,
-                    y,
-                )?;
-                h.update(&(p as u32).to_le_bytes());
-                h.update(&digest(y.iter().map(|w| w.to_le_bytes())));
-                h.update(&digest(sums.iter().map(|w| w.to_le_bytes())));
-            }
+        // Workers only see immutable claims. The one transcript absorbs digests in wire order.
+        let digests = ordered_chunks(cohorts, workers, |chunk| {
+            chunk
+                .iter()
+                .map(|c| self.cohort_digest(c))
+                .collect::<Result<Vec<_>, _>>()
+        })?;
+        for (c, digest) in cohorts.iter().zip(digests.into_iter().flatten()) {
             tr.absorb_digest(b"joint-context", &c.binding)?;
-            tr.absorb_digest(b"joint-claims", &h.finalize())?;
+            tr.absorb_digest(b"joint-claims", &digest)?;
         }
         let lo = equality(&mut tr, self.low_output_bits, b"low-output-coordinate")?;
         let hi = equality(
@@ -250,11 +375,6 @@ impl Bf16ProjectionAnchor {
             .flat_map(|&w| hi.iter().map(move |&h| w * h))
             .collect();
         rows.resize(dw.next_power_of_two() * hi.len(), F::ZERO);
-        let mut input = vec![F::ZERO; self.k.next_power_of_two()];
-        let mut digits = vec![0i8; dx_max];
-        let mut value = F::ZERO;
-        // Every extension product is hoisted out of the coordinate and row loops,
-        // which then cost base-field scalings only. The sums are the same field elements.
         let row_weights: Vec<[u32; 16]> = (0..self.rows)
             .map(|o| (lo[o % lo.len()] * hi[o / lo.len()]).to_m31_limbs())
             .map(|limbs| limbs.map(M31::value))
@@ -262,32 +382,49 @@ impl Bf16ProjectionAnchor {
         let positions = cohorts
             .iter()
             .flat_map(|c| c.activations.iter().zip(&c.grids).zip(c.diagonals));
+        let mut weighted = Vec::new();
         for (p, ((x, &grid), sums)) in positions.enumerate() {
             let lambda: F = if p == 0 {
                 F::ONE
             } else {
                 tr.squeeze_ext(ChallengePhase::Sumcheck, b"position-coefficient")?
             };
-            let scaled: Vec<F> = z_powers[..grid.len()]
-                .iter()
-                .map(|&power| lambda * power)
-                .collect();
-            for (dst, &word) in input.iter_mut().zip(x) {
-                let digits = &mut digits[..grid.len()];
-                grid.digits(word, digits)?;
-                for (&digit, &power) in digits.iter().zip(&scaled) {
-                    if digit != 0 {
-                        *dst += power.scale_m31(M31::from_i64(i64::from(digit)));
-                    }
+            weighted.push((lambda, x.as_slice(), grid, sums.as_slice()));
+        }
+        let partials = ordered_chunks(&weighted, workers, |chunk| {
+            let mut input = vec![[0i64; 16]; self.k];
+            let mut value = F::ZERO;
+            for &(lambda, x, grid, sums) in chunk {
+                let scaled: Vec<_> = z_powers[..grid.len()]
+                    .iter()
+                    .map(|&power| (lambda * power).to_m31_limbs().map(|w| w.value() as i32))
+                    .collect();
+                add_activation(&mut input, x, grid, &scaled)?;
+                let by_diagonal = fold_rows(&row_weights, sums, dw + grid.len() - 1);
+                let at_position = by_diagonal
+                    .iter()
+                    .zip(&z_powers)
+                    .fold(F::ZERO, |s, (&sum, &power)| s + sum * power);
+                value += lambda * at_position;
+            }
+            Ok((input, value))
+        })?;
+        let mut partials = partials.into_iter();
+        let (mut input, mut value) = partials.next().expect("nonempty joint statement");
+        // The global add_activation bound also covers the sum of disjoint worker chunks.
+        for (partial, term) in partials {
+            value += term;
+            for (dst, src) in input.iter_mut().zip(partial) {
+                for (limb, addend) in dst.iter_mut().zip(src) {
+                    *limb += addend;
                 }
             }
-            let by_diagonal = fold_rows(&row_weights, sums, dw + grid.len() - 1);
-            let at_position = by_diagonal
-                .iter()
-                .zip(&z_powers)
-                .fold(F::ZERO, |s, (&sum, &power)| s + sum * power);
-            value += lambda * at_position;
         }
+        let mut input: Vec<_> = input
+            .into_iter()
+            .map(|limbs| F::from_m31_limbs(limbs.map(M31::from_i64)))
+            .collect();
+        input.resize(self.k.next_power_of_two(), F::ZERO);
         let columns = lo
             .iter()
             .flat_map(|&l| input.iter().map(move |&v| l * v))
@@ -328,28 +465,35 @@ impl Bf16ProjectionAnchor {
         context: &PublicProjectionContext,
         activations: &[Vec<u16>],
         layout: &Layout,
-    ) -> Result<(Vec<Vec<u16>>, Vec<Vec<i32>>), OboroError> {
+        encoding: ReplyClaimsEncoding,
+        frame_bytes: usize,
+    ) -> Result<(Vec<Vec<u16>>, Vec<Vec<i32>>, Vec<usize>), OboroError> {
         if cur.read_digest512()? != self.joint_context(context, activations, &layout.grids) {
             return Err(invalid("joint projection binding mismatch"));
         }
         let mut outputs = Vec::with_capacity(activations.len());
         let mut diagonals = Vec::with_capacity(activations.len());
+        let mut offsets = Vec::with_capacity(activations.len());
         for grid in &layout.grids {
+            offsets.push(frame_bytes - cur.remaining());
             let words = cur.read_exact(self.rows * 2)?;
-            let sums = cur.read_exact(self.rows * (self.weight_grid.len() + grid.len() - 1) * 4)?;
             outputs.push(
                 words
                     .chunks_exact(2)
                     .map(|w| u16::from_le_bytes([w[0], w[1]]))
                     .collect(),
             );
-            diagonals.push(
-                sums.chunks_exact(4)
+            let width = self.weight_grid.len() + grid.len() - 1;
+            diagonals.push(match encoding {
+                ReplyClaimsEncoding::Raw => cur
+                    .read_exact(self.rows * width * 4)?
+                    .chunks_exact(4)
                     .map(|w| i32::from_le_bytes(w.try_into().expect("four bytes")))
                     .collect(),
-            );
+                ReplyClaimsEncoding::Packed => packed::read(cur, self.rows, width)?,
+            });
         }
-        Ok((outputs, diagonals))
+        Ok((outputs, diagonals, offsets))
     }
 
     /// Verify the ordered outputs of one OBPR v2 tile. The caller authenticates
@@ -373,7 +517,14 @@ impl Bf16ProjectionAnchor {
         // Prove the entire public prefix and mandatory recursive messages fit
         // before allocating rows/diagonals from the untrusted frame.
         self.validate_portable(&nested)?;
-        let (outputs, diagonals) = self.read_claims(&mut cur, context, activations, &layout)?;
+        let (outputs, diagonals, _) = self.read_claims(
+            &mut cur,
+            context,
+            activations,
+            &layout,
+            ReplyClaimsEncoding::Raw,
+            bytes.len(),
+        )?;
         let body = cur.read_exact(nested.max_obp_bytes)?;
         let cohort = self.bind(context, layout, activations, &outputs, &diagonals);
         let Prepared {
@@ -381,13 +532,13 @@ impl Bf16ProjectionAnchor {
             rows,
             columns,
             value,
-        } = self.prepare_joint(&[cohort], false)?;
+        } = self.prepare_joint(&[cohort], false, 1)?;
         self.claim(&rows, &columns, value)
             .verify_encoded(&mut transcript, body, &nested)?;
         Ok(outputs)
     }
 
-    /// Parse one cohort's OBPC v1 claims for this tile. Nothing returned here is
+    /// Parse one cohort's OBPC claims for this tile. Nothing returned here is
     /// authenticated until `verify_reply_opening` accepts every cohort together.
     #[allow(clippy::type_complexity)]
     pub fn read_cohort_claims(
@@ -397,12 +548,54 @@ impl Bf16ProjectionAnchor {
         bytes: &[u8],
         limits: &WireLimits,
     ) -> Result<(Vec<Vec<u16>>, Vec<Vec<i32>>), OboroError> {
-        let mut cur = open_frame(bytes, CLAIMS, 1, limits.max_obp_bytes.min(MAX_FRAME))?;
+        let (outputs, diagonals, _) =
+            self.read_cohort_with_layout(context, activations, bytes, limits)?;
+        Ok((outputs, diagonals))
+    }
+
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn read_cohort_with_layout(
+        &self,
+        context: &PublicProjectionContext,
+        activations: &[Vec<u16>],
+        bytes: &[u8],
+        limits: &WireLimits,
+    ) -> Result<(Vec<Vec<u16>>, Vec<Vec<i32>>, ReplyWordLayout), OboroError> {
+        let (version, encoding) = if bytes.get(4) == Some(&2) {
+            (2, ReplyClaimsEncoding::Packed)
+        } else {
+            (1, ReplyClaimsEncoding::Raw)
+        };
+        let mut cur = open_frame(bytes, CLAIMS, version, limits.max_obp_bytes.min(MAX_FRAME))?;
         let layout = self.joint_layout(activations, limits)?;
-        if bytes.len() != layout.prefix {
+        if (version == 1 && bytes.len() != layout.prefix)
+            || (version == 2 && bytes.len() >= layout.prefix)
+        {
             return Err(invalid("wrong joint claims extent"));
         }
-        self.read_claims(&mut cur, context, activations, &layout)
+        let (outputs, diagonals, offsets) = self.read_claims(
+            &mut cur,
+            context,
+            activations,
+            &layout,
+            encoding,
+            bytes.len(),
+        )?;
+        if cur.remaining() != 0 {
+            return Err(invalid("trailing OBPC diagonal bytes"));
+        }
+        Ok((
+            outputs,
+            diagonals,
+            ReplyWordLayout {
+                prefix: bytes[..HEADER_BYTES + TAG_BYTES]
+                    .try_into()
+                    .expect("checked binding"),
+                extent: bytes.len(),
+                row_bytes: self.rows * 2,
+                offsets,
+            },
+        ))
     }
 
     fn bind_reply<'a>(
@@ -433,6 +626,21 @@ impl Bf16ProjectionAnchor {
         opening: &[u8],
         limits: &WireLimits,
     ) -> Result<(), OboroError> {
+        let workers = if cfg!(feature = "parallel-reply") && cohorts.len() > 1 {
+            std::thread::available_parallelism().map_or(1, |n| n.get().min(8))
+        } else {
+            1
+        };
+        self.verify_reply_opening_with_workers(cohorts, opening, limits, workers)
+    }
+
+    pub(crate) fn verify_reply_opening_with_workers(
+        &self,
+        cohorts: &[ReplyCohort],
+        opening: &[u8],
+        limits: &WireLimits,
+        workers: usize,
+    ) -> Result<(), OboroError> {
         let mut cur = open_frame(opening, OPENING, 1, limits.max_obp_bytes.min(MAX_FRAME))?;
         let nested = WireLimits {
             max_obp_bytes: cur.remaining(),
@@ -445,7 +653,7 @@ impl Bf16ProjectionAnchor {
             rows,
             columns,
             value,
-        } = self.prepare_joint(&self.bind_reply(cohorts, limits)?, true)?;
+        } = self.prepare_joint(&self.bind_reply(cohorts, limits)?, true, workers)?;
         Ok(self
             .claim(&rows, &columns, value)
             .verify_encoded(&mut transcript, body, &nested)?)
@@ -477,7 +685,7 @@ impl Bf16ProjectionAnchor {
         };
         self.validate_portable(&nested)?;
         let cohort = [self.bind(context, layout, activations, outputs, diagonals)];
-        let proof = self.prepare_joint(&cohort, false)?.open(
+        let proof = self.prepare_joint(&cohort, false, 1)?.open(
             self,
             backend,
             packed_weights,
@@ -514,6 +722,36 @@ impl Bf16ProjectionAnchor {
         limits: &WireLimits,
         start_encoding: impl FnOnce(),
     ) -> Result<(Vec<Vec<u8>>, Vec<u8>), OboroError> {
+        self.prove_reply_opening_with_encoding(
+            cohorts,
+            backend,
+            packed_weights,
+            tree,
+            source,
+            successor_salts,
+            limits,
+            ReplyClaimsEncoding::Raw,
+            start_encoding,
+        )
+    }
+
+    /// Issue one claims frame per cohort, in order, and the single opening of this
+    /// tile that covers them all. `source` supplies the opened columns once the
+    /// transcript has fixed them. The hook starts the encoding timer.
+    #[cfg(feature = "proving")]
+    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
+    pub fn prove_reply_opening_with_encoding(
+        &self,
+        cohorts: &[ReplyCohort],
+        backend: &dyn GpuKernelBackend,
+        packed_weights: &[i8],
+        tree: &SaltedMerkleTree512,
+        source: &dyn SourceColumns,
+        successor_salts: Vec<Vec<[u8; 64]>>,
+        limits: &WireLimits,
+        encoding: ReplyClaimsEncoding,
+        start_encoding: impl FnOnce(),
+    ) -> Result<(Vec<Vec<u8>>, Vec<u8>), OboroError> {
         let bound = self.bind_reply(cohorts, limits)?;
         let cap = limits.max_obp_bytes.min(MAX_FRAME);
         let nested = WireLimits {
@@ -521,7 +759,7 @@ impl Bf16ProjectionAnchor {
             ..*limits
         };
         self.validate_portable(&nested)?;
-        let proof = self.prepare_joint(&bound, true)?.open_selected(
+        let proof = self.prepare_joint(&bound, true, 1)?.open_selected(
             self,
             backend,
             packed_weights,
@@ -535,6 +773,26 @@ impl Bf16ProjectionAnchor {
         opening.extend(body);
         let mut claims = Vec::with_capacity(bound.len());
         for c in &bound {
+            if encoding == ReplyClaimsEncoding::Packed {
+                let mut frame = begin_frame(CLAIMS, 2, 0, cap)?;
+                frame.extend(c.binding);
+                let mut fits = true;
+                for (y, sums) in c.outputs.iter().zip(c.diagonals) {
+                    for w in y {
+                        frame.extend(w.to_le_bytes());
+                    }
+                    if !packed::write(&mut frame, sums, sums.len() / self.rows, c.prefix) {
+                        fits = false;
+                        break;
+                    }
+                }
+                if fits {
+                    let payload = (frame.len() - HEADER_BYTES) as u64;
+                    frame[8..16].copy_from_slice(&payload.to_le_bytes());
+                    claims.push(frame);
+                    continue;
+                }
+            }
             let mut frame = begin_frame(CLAIMS, 1, c.prefix - HEADER_BYTES, cap)?;
             c.write_claims(&mut frame);
             claims.push(frame);
@@ -546,6 +804,121 @@ impl Bf16ProjectionAnchor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chunk_results_keep_order_and_propagate_late_errors() {
+        let items: Vec<_> = (0..31).collect();
+        for workers in [1, 2, 5, 8] {
+            let parts = ordered_chunks(&items, workers, |chunk| Ok(chunk.to_vec())).unwrap();
+            assert_eq!(parts.concat(), items);
+            assert!(ordered_chunks(&items, workers, |chunk| {
+                if chunk.contains(&30) {
+                    return Err(invalid("invalid final position"));
+                }
+                Ok(())
+            })
+            .is_err());
+        }
+    }
+
+    #[test]
+    fn replay_reads_served_words_at_authenticated_offsets_in_an_archive() {
+        let mut frame = vec![17; HEADER_BYTES + TAG_BYTES];
+        frame.extend([1, 2, 3, 4]);
+        frame.extend([0xaa; 16]); // Four diagonal coefficients in the first position.
+        frame.extend([5, 6, 7, 8]);
+        frame.extend([0xbb; 24]);
+        let view = ReplyWordLayout {
+            prefix: frame[..80].try_into().unwrap(),
+            extent: frame.len(),
+            row_bytes: 4,
+            offsets: vec![80, 100],
+        };
+        let extent = frame.len() as u64;
+        let start = 13;
+        let mut archive = vec![0x42; start as usize];
+        archive.extend(&frame);
+        archive.extend([9; 32]);
+        let read = |archive: &[u8], extent, out: &mut [u8]| {
+            view.read_from(std::io::Cursor::new(archive), start, extent, out)
+        };
+        let mut out = [0; 8];
+        read(&archive, extent, &mut out).unwrap();
+        assert_eq!(out, [1, 2, 3, 4, 5, 6, 7, 8]);
+        assert!(read(&archive, extent + 1, &mut out).is_err());
+        assert!(read(&archive, extent, &mut out[..7]).is_err());
+        assert!(read(&archive[..start as usize + 100], extent, &mut out).is_err());
+        archive[start as usize + HEADER_BYTES] ^= 1;
+        assert!(read(&archive, extent, &mut out).is_err());
+    }
+
+    #[test]
+    fn row_fold_matches_field_arithmetic_at_extreme_limbs_and_sums() {
+        let top = oboro_core::M31_PRIME - 1;
+        let weights: Vec<[u32; 16]> = (0..37u32)
+            .map(|r| std::array::from_fn(|j| [top, 0, 1, top - r][(r as usize + j) % 4]))
+            .collect();
+        let width = 3;
+        let sums: Vec<i32> = (0..37 * width)
+            .map(|i| [i32::MIN, i32::MAX, -1, 0, 7][i % 5])
+            .collect();
+        let got = fold_rows(&weights, &sums, width);
+        for (s, &value) in got.iter().enumerate() {
+            let expected = weights.iter().enumerate().fold(F::ZERO, |acc, (r, w)| {
+                let w = F::from_m31_limbs(w.map(M31::new));
+                acc + w.scale_m31(M31::from_i64(i64::from(sums[r * width + s])))
+            });
+            assert_eq!(value, expected);
+        }
+    }
+
+    #[test]
+    fn public_activation_accumulation_matches_direct_signed_scaling() {
+        let words: Vec<_> = (0..=u16::MAX).filter(|w| w & 0x7f80 != 0x7f80).collect();
+        let grid = Bf16DigitGrid::from_words(&words).unwrap();
+        let powers: Vec<_> = (0..grid.len())
+            .map(|i| {
+                F::from_m31_limbs(std::array::from_fn(|j| {
+                    M31::new(oboro_core::M31_PRIME - 1 - (17 * i + j) as u32)
+                }))
+            })
+            .collect();
+        let mut got = vec![[0i64; 16]; words.len()];
+        let scaled: Vec<_> = powers
+            .iter()
+            .map(|p| p.to_m31_limbs().map(|w| w.value() as i32))
+            .collect();
+        let mut digits = vec![0; grid.len()];
+        add_activation(&mut got, &words, grid, &scaled).unwrap();
+        for (sum, word) in got.into_iter().zip(words) {
+            grid.digits(word, &mut digits).unwrap();
+            let expected = digits.iter().zip(&powers).fold(F::ZERO, |s, (&d, &p)| {
+                s + p.scale_m31(M31::from_i64(i64::from(d)))
+            });
+            assert_eq!(F::from_m31_limbs(sum.map(M31::from_i64)), expected);
+        }
+    }
+
+    #[test]
+    fn signed_activation_powers_accumulate_the_full_reply() {
+        let words = [0x3fff, 0xbfff, 0, 0x8000, 1, 0x7f7f];
+        let grid = Bf16DigitGrid::from_words(&words).unwrap();
+        let limb = oboro_core::M31_PRIME - 1;
+        let powers = vec![[limb as i32; 16]; grid.len()];
+        let mut got = [[0i64; 16]; 6];
+        let count = MAX_REPLY_COHORTS * MAX_POSITIONS;
+        for _ in 0..count {
+            add_activation(&mut got, &words, grid, &powers).unwrap();
+        }
+        let mut digits = vec![0; grid.len()];
+        for (result, word) in got.iter().zip(words) {
+            grid.digits(word, &mut digits).unwrap();
+            let digit_sum: i128 = digits.iter().map(|&d| i128::from(d)).sum();
+            let exact = count as i128 * i128::from(limb) * digit_sum;
+            assert_eq!(i128::from(result[0]), exact);
+            assert!(result.iter().all(|&x| x == result[0]));
+        }
+    }
 
     #[test]
     fn deferred_row_fold_equals_the_eager_field_sum_at_both_extremes() {
@@ -569,6 +942,25 @@ mod tests {
             .map(|w| w.to_m31_limbs().map(M31::value))
             .collect();
         assert_eq!(fold_rows(&limbs, &sums, 3), eager);
+        // A column of maximum limbs reaches the signed accumulator bound after
+        // exactly two extreme coefficients. Mixed signs can cancel only later.
+        let w = [oboro_core::M31_PRIME - 1; 16];
+        for values in [
+            [i32::MIN; 3],
+            [i32::MAX; 3],
+            [i32::MIN, i32::MIN, i32::MAX],
+            [0; 3],
+        ] {
+            let exact = values
+                .iter()
+                .map(|&v| i128::from(v) * i128::from(w[0]))
+                .sum::<i128>()
+                .rem_euclid(i128::from(oboro_core::M31_PRIME));
+            assert_eq!(
+                fold_rows(&[w; 3], &values, 1),
+                [F::from_m31_limbs([M31::new(exact as u32); 16])]
+            );
+        }
         let all_min = vec![i32::MIN; rows];
         let constant = fold_rows(&limbs, &all_min, 1)[0];
         let total = weights.iter().fold(F::ZERO, |s, &w| s + w);

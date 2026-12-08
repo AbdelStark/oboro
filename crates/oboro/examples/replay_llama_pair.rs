@@ -9,6 +9,8 @@ mod atomic_publish;
 mod block;
 #[path = "support/public_files.rs"]
 mod public_files;
+#[path = "support/reply_parts.rs"]
+mod reply_parts;
 #[path = "support/sha512_pin.rs"]
 mod sha512_pin;
 #[path = "support/singleton_files.rs"]
@@ -57,8 +59,8 @@ fn main() -> Result<()> {
         if command == "reply-group" {
             return block::reply_group(rest);
         }
-        if command == "reply" {
-            return block::reply(rest);
+        if command == "reply" || command == "reply-parts" {
+            return block::reply(rest, command == "reply-parts");
         }
         if command == "generation" {
             return block::generation(rest, false);

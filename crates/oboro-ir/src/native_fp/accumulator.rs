@@ -145,7 +145,7 @@ impl ExactDot {
         let leading = top * 64 + 63 - absolute[top].leading_zeros() as usize;
         // The normal significand has eight bits. All subnormals have step
         // 2^-133, i.e. 2^(GRID_BITS-133) integer units.
-        let mut shift = leading.saturating_sub(7).max(GRID_BITS - 133);
+        let shift = leading.saturating_sub(7).max(GRID_BITS - 133);
         let mut kept = 0u16;
         for i in 0..8 {
             kept |= u16::from(bit(&absolute, shift + i)) << i;
@@ -157,21 +157,50 @@ impl ExactDot {
         if half && (kept & 1 != 0 || sticky) {
             kept += 1;
         }
-        if kept < 128 {
-            return Ok((sign | kept, midpoint));
-        }
-        if kept == 256 {
-            kept = 128;
-            shift += 1;
-        }
-        // Value = kept × 2^(shift-GRID_BITS); for normal BF16 the
-        // significand's exponent is the biased exponent minus 134.
-        let biased = shift - (GRID_BITS - 134);
-        if biased >= 255 {
-            return Err(NativeFpError::Overflow);
-        }
-        Ok((sign | ((biased as u16) << 7) | (kept - 128), midpoint))
+        Ok((
+            pack_bf16(sign, kept, shift as i32 - GRID_BITS as i32)?,
+            midpoint,
+        ))
     }
+}
+
+/// Encode a rounded significand times 2^unit, including the carry into the next binade.
+fn pack_bf16(sign: u16, mut kept: u16, mut unit: i32) -> Result<u16, NativeFpError> {
+    if kept < 128 {
+        return Ok(sign | kept);
+    }
+    if kept == 256 {
+        kept = 128;
+        unit += 1;
+    }
+    let biased = unit + 134;
+    if biased >= 255 {
+        return Err(NativeFpError::Overflow);
+    }
+    Ok(sign | ((biased as u16) << 7) | (kept - 128))
+}
+
+/// Round one exact signed integer times a BF16 digit-grid unit.
+pub(super) fn round_dyadic(coefficient: i128, exponent: i32) -> Result<u16, NativeFpError> {
+    if coefficient == 0 {
+        return Ok(0);
+    }
+    let sign = if coefficient < 0 { 0x8000 } else { 0 };
+    let magnitude = coefficient.unsigned_abs();
+    let unit = (exponent + magnitude.ilog2() as i32 - 7).max(-133);
+    let shift = unit - exponent;
+    let kept = if shift <= 0 {
+        (magnitude << -shift) as u16
+    } else if shift >= 128 {
+        // Even i128::MIN is at most halfway to the smallest retained unit.
+        0
+    } else {
+        let high = (magnitude >> shift) as u16;
+        let half = 1u128 << (shift - 1);
+        let tail = magnitude & ((half << 1) - 1);
+        high + u16::from(tail > half || (tail == half && high & 1 != 0))
+    };
+    pack_bf16(sign, kept, unit)
 }
 
 fn bit(value: &Magnitude, index: usize) -> bool {
@@ -215,6 +244,33 @@ mod tests {
                 } else {
                     assert_eq!(result.unwrap(), nearest | sign);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn one_signed_dyadic_matches_the_wide_accumulator_at_every_bf16_boundary() {
+        for raw in 0..0x7f80u16 {
+            let frac = i128::from(raw & 127);
+            let biased = i32::from(raw >> 7);
+            let sig = if biased == 0 { frac } else { 128 + frac };
+            let exponent = biased.max(1) - 134;
+            for sign in [-1, 1] {
+                let middle = sign * (2 * sig + 1) * 2;
+                for coefficient in [middle - 1, middle, middle + 1] {
+                    assert_eq!(
+                        round_dyadic(coefficient, exponent - 2),
+                        rounded(&[(coefficient, exponent - 2)])
+                    );
+                }
+            }
+        }
+        for coefficient in [i128::MIN, i128::MIN + 1, -1, 0, 1, i128::MAX] {
+            for exponent in [-266, -262, -261, -260, -133, -7, 0, 128] {
+                assert_eq!(
+                    round_dyadic(coefficient, exponent),
+                    rounded(&[(coefficient, exponent)])
+                );
             }
         }
     }

@@ -192,6 +192,10 @@ The shipped `oboro bench --mode measured-gpu --hardware-promote --out-json asses
 
 One H100 NVL measured 0.863168 ms median for a resident 256 MiB weight matrix, 48 challenge byte lanes and a reduction length of 2,048. All 1,572,864 output words matched a signed integer reference. Logical weight bytes per second were 310.989 GB/s. The node's confidential-computing mode prevented collection of physical DRAM byte counters, leaving the bandwidth gate unassessed. The timing excludes transfers, allocation and proving. [Raw timings, source hashes and reproduction commands](../measurements/h100-nvl-split-gemv.json)
 
+On one H200, transposing the signed weights and challenge bytes in registers reduced the median for the same resident kernel from 0.743188 ms to 0.251558 ms. All 1,572,864 output words matched the signed integer reference. The candidate processed 1,067.09 GB/s of logical weights. Hardware counter access was restricted, so the physical HBM utilization gate remains unassessed. [All 84 samples, device checks and profiler result](../measurements/h200-resident-split-gemv.json)
+
+On a second H200, staging the same challenge once for all output blocks reduced the median from 0.251834 to 0.189198 ms, including the packing launch. It used 128 KiB of scratch for the same 256 MiB matrix. Both paths matched the signed oracle, and the checked driver passed Compute Sanitizer with both extension widths and a constrained allocation budget. The driver also retains the scratch-free path. [Paired timings and kernel resources](../measurements/h200-resident-split-gemv.json)
+
 ## 7. Open questions
 
 - `OPEN QUESTION (Owner: @AbdelStark, Target: v1.0 / RFC-0010)`: For `4x` vs `8x` H100/B200 `MoE-Private-ZK` nodes serving `Llama 4 Maverick`, what is the target minimum host DDR5 capacity (`2 TB` + NVMe RAID vs `4 TB` DDR5-only) for the canonical reference benchmark configuration?

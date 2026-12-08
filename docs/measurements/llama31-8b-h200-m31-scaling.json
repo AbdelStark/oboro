@@ -1,0 +1,177 @@
+{
+  "schema_version": 1,
+  "kind": "measured_exact_m31_scalar_product_and_ext16_scaling",
+  "profile_trigger": {
+    "cpu": "Apple M4 Max",
+    "receiver_commit": "107c2780313667575a65b4d640ca4176019dd524",
+    "phase": "10 s public first-pass tile opening snapshot",
+    "samples": 7636,
+    "scalar_scale_leaf_samples": 2753,
+    "interval_ms": 1
+  },
+  "arithmetic": {
+    "prime": 2147483647,
+    "maximum_product": 4611686009837453316,
+    "maximum_high_limb": 2147483644,
+    "maximum_one_fold_bound": 4294967291,
+    "independent_arithmetic": "Integer u64 remainder for every coefficient, canonical boundary products, schoolbook and flat Gaussian tower checks",
+    "negative_control": "ext16_rejects_modular_alias_in_challenge_encoding",
+    "workspace_tests_passed": 756,
+    "workspace_tests_ignored": 2,
+    "nightly_seeded_field_sweep_cases": 4096
+  },
+  "microbenchmark": {
+    "host": "Intel Xeon Platinum 8568Y+",
+    "logical_cpu": 174,
+    "toolchain": "rustc 1.89.0 llvm 20.1.7 x86_64-unknown-linux-gnu; baseline and optimized variants both -C opt-level=3",
+    "workload": "25,165,824 full-width Ext16M31 scale+add calls, 256-column loop from reduced_weights, seeded words and factors",
+    "execution_order": [
+      [
+        "baseline",
+        "product",
+        "layout",
+        "candidate"
+      ],
+      [
+        "layout",
+        "candidate",
+        "baseline",
+        "product"
+      ],
+      [
+        "product",
+        "layout",
+        "candidate",
+        "baseline"
+      ],
+      [
+        "candidate",
+        "baseline",
+        "product",
+        "layout"
+      ]
+    ],
+    "warmup_per_arm": 1,
+    "reference_sha512": "af37592548736600e07c3169525123c18ad6093bab7c99f6aecf51b41b266e3925d972c8f68308800b797e3cbb7666e383736dbcb0c958f4faa5d52a180fb501",
+    "arms": [
+      {
+        "arm": "baseline",
+        "seconds": [
+          0.788143054,
+          0.789898664,
+          0.78799404,
+          0.785232278
+        ],
+        "median_seconds": 0.788068547,
+        "compiled_benchmark_sha256": "edfab2d420f704958d979a816029ae4664a3f63a8a1afccd8755ee1a5eef8df7"
+      },
+      {
+        "arm": "product",
+        "seconds": [
+          0.405739058,
+          0.405653378,
+          0.40527397,
+          0.405168988
+        ],
+        "median_seconds": 0.405463674,
+        "compiled_benchmark_sha256": "089643b7eab156d95058c23fc778c1412ed170108090a7beaab60d43914123d8"
+      },
+      {
+        "arm": "layout",
+        "seconds": [
+          0.475856774,
+          0.475393727,
+          0.475707245,
+          0.475116084
+        ],
+        "median_seconds": 0.475550486,
+        "compiled_benchmark_sha256": "e1589965221f1e8dcf2009424da86fac617afd7b08e1f22d66646fe24c3d411d"
+      },
+      {
+        "arm": "candidate",
+        "seconds": [
+          0.321286363,
+          0.321314811,
+          0.321185085,
+          0.321177454
+        ],
+        "median_seconds": 0.321235724,
+        "compiled_benchmark_sha256": "1a8628b1fbe9a9e7ac92bd713a299f1f7803735338b9b02e5e03453a72d7d25b"
+      }
+    ],
+    "earlier_two_arm_median_seconds": {
+      "candidate": 0.3220833025,
+      "baseline": 0.7881598955
+    }
+  },
+  "full_replay": {
+    "workload": "Frozen Llama 3.1 8B, 512 prompt and 512 reply tokens, H200 slot 1 request 00",
+    "source_registry_sha512": "ab8976c8b689d2d2aa19b44bac35c5f890f7d66aa49d6edc9b3377a7241fdf941c0d055b1c849b54be65520c6c6310ef5d4b564faa96919c40ac52cd6f2920ec",
+    "request_sha512": "9c0b651f9d8a46908b33da335c83bd899b8c42a2ed02703acd6da7765c6a853dc8b4e4a57271bd01e8e2d94fb46365c96cafa18f5fd9afaaf793325ae18c2b17",
+    "parts": 33,
+    "source_bytes": 61301104640,
+    "source_manifest_sha256": "f1e1ebb04b5e6d7f4ada9dd25cb8f10ce74b70d923adce7ce54d85c73a7b1103",
+    "host": "Intel Xeon Platinum 8568Y+",
+    "linux": "Linux 6.8.0-142-generic x86_64",
+    "logical_cpu": 175,
+    "receiver_features": [
+      "verifier-only",
+      "simd-sha512"
+    ],
+    "same_compiler": "Rust 1.89.0, x86_64-unknown-linux-gnu",
+    "order": [
+      "baseline",
+      "candidate"
+    ],
+    "all_native_bytes_and_fields_equal": true,
+    "native_bytes": 10167554,
+    "native_sha256": "9ac8c165036dff80c0f6df211276cc74ae92e69d66742622e9063eb6e706936f",
+    "independent_physical_apple_cpu_result_equal": true,
+    "jobs_and_verdicts_pass_frozen_upstream_schemas": true,
+    "positions": 1023,
+    "block_digest_pairs": 32736,
+    "baseline": {
+      "commit": "dda753b277aed38af07327ce7694f5b9de7aac36",
+      "binary_sha256": "c0f046d84caf8fbeadb2e190ec88fb3aa782b5262f2fee01e496deaf86cb86f7",
+      "native_seconds": 1918.3850960680002,
+      "adapter_seconds": 1919.6863934993744,
+      "user_seconds": 1904.153213,
+      "sys_seconds": 15.355478,
+      "peak_resident_bytes": 612909056,
+      "start_unix": 1796643952.85558,
+      "end_unix": 1796645872.6752865,
+      "load_start": [
+        21.931640625,
+        24.376953125,
+        23.39697265625
+      ],
+      "load_end": [
+        20.86083984375,
+        18.5556640625,
+        19.34423828125
+      ]
+    },
+    "candidate": {
+      "commit": "8381811954c3365090e475ad9aa18bb8f68cf703",
+      "binary_sha256": "73ef46f6a7844008547474b3c377f1fbcc4485d121487d64a878f1272ee65c12",
+      "native_seconds": 1679.2490322400001,
+      "adapter_seconds": 1680.558479129104,
+      "user_seconds": 1666.768303,
+      "sys_seconds": 13.367109,
+      "peak_resident_bytes": 611553280,
+      "start_unix": 1796645877.4187737,
+      "end_unix": 1796647558.0426962,
+      "load_start": [
+        21.2724609375,
+        18.6796875,
+        19.38037109375
+      ],
+      "load_end": [
+        8.28369140625,
+        10.17626953125,
+        13.46630859375
+      ]
+    },
+    "conditions": "Original-v1 field baseline then candidate on same logical CPU175, no page cache control. Other verification jobs and off-host archival shared server/storage (archival began 11:52 UTC)."
+  }
+}

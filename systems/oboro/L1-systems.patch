@@ -1,0 +1,29 @@
+--- a/levels/L1-systems.yaml
++++ b/levels/L1-systems.yaml
+@@ -5,6 +5,8 @@
+ schema: "level-systems/1"
+ level: "L1"
+ workloads:
++  llama-3.1-8b:
++    oboro: "l1-l31-8b-p512-o512"
+   gpt-2:
+     zkvm-inference: "l1-gpt2-p512-o512"
+ systems:
+@@ -14,3 +16,17 @@
+       words: "No soundness level is stated at the pinned commit: \"Research code: two models proved end to end; no security claim yet.\" (README.md L8); SPEC-0001 §5 lists what a release would have to state, and none states it."
+       source: "https://github.com/darshankabariya/zkvm-inference/blob/b428baf966918c88d967ab99ba1d1b359343deef/README.md#L8"
+     model_change: "one F32 weight of h.0.attn.c_attn.weight, row 0 of block 0's integer attention matrix, moved toward zero by the fewest F32 steps that change its int8 code by one and not its row's scale, checked by upstream's converter: exactly one int8 of the committed integer weights file differs (systems/zkvm-inference/entrypoint, perturb)"
++  oboro:
++    security:
++      stated: false
++      words: >-
++        For the noninteractive portable receipt the publisher writes that its
++        "concrete PQ-QROM composition and confidential verification remain separate
++        obligations". The 386.16-bit bound covers interactive algebraic and PCS
++        errors for one reply, conditional on binding commitments.
++      source: "https://github.com/AbdelStark/oboro/blob/1ad3a34326139db9f945d2c61c17cc40c293e1e8/docs/rfcs/RFC-0009-public-bf16-joint-opening.md"
++    model_change: >-
++      The BF16 word at row zero, column zero of model.layers.0.self_attn.k_proj.weight
++      changes from 0xbdd6 to 0xbdd5. The changed shard SHA-256 is
++      27ae0fdf5ad98ba86441a60a8acc51b2d8da9db78c8e4a6aea2fd05f27f0e3e0
++      (scripts/llama31-changed-k.py at the Oboro pin).

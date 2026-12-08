@@ -100,6 +100,17 @@ impl Bf16DigitGrid {
         })
     }
 
+    /// Return the at most two nonzero (plane, coefficient) pairs in increasing plane order.
+    pub fn nonzero_digits(
+        self,
+        raw: u16,
+    ) -> Result<impl Iterator<Item = (usize, i8)>, NativeFpError> {
+        let pair = self.pair(raw)?;
+        Ok([(pair.index, pair.low), (pair.index + 1, pair.high)]
+            .into_iter()
+            .filter(|&(_, digit)| digit != 0))
+    }
+
     /// Write every digit, least significant first. Reject a nonfinite operand
     /// or a value outside this grid before modifying the output.
     pub fn digits(self, raw: u16, out: &mut [i8]) -> Result<(), NativeFpError> {
@@ -247,7 +258,7 @@ impl Bf16ProjectionContractions {
             if row.iter().any(|n| !(-bound..=bound).contains(n)) {
                 return Err(NativeFpError::Bound);
             }
-            if row_dot(row, weight.exponent() + input.exponent())?.round_bf16()? != word {
+            if round_diagonals(row, weight.exponent() + input.exponent())? != word {
                 return Err(NativeFpError::ClaimMismatch);
             }
         }
@@ -280,8 +291,7 @@ impl Bf16ProjectionContractions {
 
 /// The exact value of one row of diagonals: diagonal `s` weighs
 /// `2^(exponent + DIGIT_BITS * s)`.
-fn row_dot(row: &[i32], exponent: i32) -> Result<ExactDot, NativeFpError> {
-    let mut dot = ExactDot::default();
+fn round_diagonals(row: &[i32], exponent: i32) -> Result<u16, NativeFpError> {
     // Below 2^(32 + 7 (width - 1)) in magnitude, a row of at most 14 diagonals
     // is one i128 and is added once. Its lowest unit is that of diagonal zero.
     if row.len() <= 14 {
@@ -289,13 +299,13 @@ fn row_dot(row: &[i32], exponent: i32) -> Result<ExactDot, NativeFpError> {
             .iter()
             .rev()
             .fold(0i128, |t, &n| (t << DIGIT_BITS) + i128::from(n));
-        dot.add(total, exponent)?;
-    } else {
-        for (s, &n) in row.iter().enumerate() {
-            dot.add(i128::from(n), exponent + DIGIT_BITS * s as i32)?;
-        }
+        return super::accumulator::round_dyadic(total, exponent);
     }
-    Ok(dot)
+    let mut dot = ExactDot::default();
+    for (s, &n) in row.iter().enumerate() {
+        dot.add(i128::from(n), exponent + DIGIT_BITS * s as i32)?;
+    }
+    dot.round_bf16()
 }
 
 fn contraction_bound(k: usize) -> Result<i32, NativeFpError> {

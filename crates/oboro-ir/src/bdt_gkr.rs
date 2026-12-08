@@ -3,11 +3,13 @@
 //! specified reduction to authenticated masked source openings.
 mod columns;
 mod epoch;
+mod layer;
 mod selector;
 mod tree;
 
 pub use columns::*;
 pub use epoch::*;
+pub use layer::*;
 pub use selector::*;
 pub use tree::*;
 

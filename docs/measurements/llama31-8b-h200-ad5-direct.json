@@ -1,0 +1,322 @@
+{
+  "evidence_class": "MeasuredHardware",
+  "scope": "Direct engineering controls on the public Llama 3.1 8B BF16 certificate. These were independent of the frozen hosted harness sessions. Durations are individual observations.",
+  "frozen_workload": {
+    "id": "l1-l31-8b-p512-o512",
+    "version": 1,
+    "prompt_ordinal": 0,
+    "prompt_tokens": 512,
+    "reply_tokens": 512,
+    "canonical_capture_positions": 1023,
+    "frozen_harness_revision": "89fc6bc9e7c869f08e277cbd8cb3d6080568010d"
+  },
+  "source_commit": "e461380a1538ba33a62f96bd578ff9483bf35965",
+  "model": "Meta-Llama-3.1-8B-Instruct at 4699cc75",
+  "linux_release_binaries": {
+    "issuer_sha256": "bce2c18f768284f22677df430d950f1f62d3b699d130227d81984c93e800179e",
+    "receiver_sha256": "ed3ecf04ec2c59e13c2326559e79dafebadc54fa8271bc690d430c5122352a47",
+    "source_tar_sha256": "26a0e750fb39ea6adbc5aabb4f2f64924a6c7ae1cd45c3bd6adebf5761fd1d8e",
+    "rustc": "1.89.0"
+  },
+  "direct_control_host": {
+    "provider": "Vast.ai",
+    "instance_id": 64554937,
+    "cpu": "Intel Xeon Platinum 8570",
+    "kernel": "5.15.0-202-generic",
+    "gpu": "NVIDIA H200",
+    "gpu_count": 1,
+    "gpu_uuid": "GPU-3aa0a5f1-0b13-f3fd-5f70-b591cf95078e",
+    "gpu_memory_mib": 143771,
+    "nvidia_driver": "595.112.07",
+    "torch": "2.6.0+cu124",
+    "cuda_toolkit": "12.4",
+    "numpy": "2.1.3",
+    "safetensors": "0.5.3"
+  },
+  "perturb": {
+    "method": "Copy the frozen checkpoint, change the one little-endian BF16 word, then hash the complete tensor and checkpoint shards.",
+    "wall_seconds_integer_resolution": 31,
+    "tensor": "model.layers.0.self_attn.k_proj.weight",
+    "index": 0,
+    "old": "d6bd",
+    "new": "d5bd",
+    "unit": "one stored BF16 step at row zero, column zero (little endian)",
+    "digest_w": "sha512:55aaedcbedb3e27beaac01c3e1ffb44dd211bb9c2f5caa5439ae2d6d0033486890e4929523af6551a5fc3117bd604c6c4aa466c34b9a22ec4c6b9acda37cc972",
+    "digest_w_prime": "sha512:8883b08c2bf15a704464aad41137fbb1056090accf2e505b9cffd876f72cf59fde98635f139afe2a0ef323527ce599bdf25546b85425aff937c9f1b1b5d87cd6",
+    "digest_tool": "SHA-512 over complete raw BF16 tensor bytes, as in the Oboro registry"
+  },
+  "registration": {
+    "method": "Generate independent enrollment salts and indexes for the actual original and changed checkpoints. The verifier input for each is the hash of its own complete public registry bytes.",
+    "fresh_original_W": {
+      "registry_sha512": "7af9abaa44aac8c44fafb50db2f7f4908d9f772d5ab8d9e213de9c124c25fa59a1c22f1ba7b1af7b54e8e9751111d4fe95887f3d60e97304094444ec23916be7",
+      "tensor_inventory_sha512": "6c3f1f395f568c5d7cf5890d7b056701fec3d5c428789870725f3fc06a2ffec03ec7971a302186ce3623627f52be7301d74ad8500e3e11166fd7c2348368a5a3",
+      "verifier_bytes": 569653,
+      "prover_files": 675,
+      "prover_bytes": 11300097496,
+      "commit_process": {
+        "started_unix_ns": 1796641267072356549,
+        "ended_unix_ns": 1796641430877928982,
+        "elapsed_ns": 163805571106,
+        "exit": 0
+      }
+    },
+    "fresh_changed_W_prime": {
+      "registry_sha512": "32925bc1599c7a3c0a844515ba7758a15a1794fa66883818541a76b6c8c28c3c8c9ab7850aa30c9788bbac9b248972ac2e7c6568d1150d65c8c6f99910444288",
+      "tensor_inventory_sha512": "d917aeb3f43a89f91d7ac9aa088452e760b2d0ccc69e1ae2712f8fc0067499c290265e67287ac958ab599fb6a90464de030643db4f631aebfca6b2a2b8043bc3",
+      "verifier_bytes": 569653,
+      "prover_files": 675,
+      "prover_bytes": 11300096964,
+      "commit_process": {
+        "started_unix_ns": 1796641430883652351,
+        "ended_unix_ns": 1796641549427197760,
+        "elapsed_ns": 118543546279,
+        "exit": 0
+      }
+    },
+    "raw_tensor_roles": 291,
+    "differing_unsalted_role_indices": [
+      67
+    ],
+    "projection_anchors": 336,
+    "differing_salted_roots_including_embedding": 337,
+    "identical_digit_descriptors": 225
+  },
+  "p1_changed_model_original_registration": {
+    "classification": "Native prover refusal before proof publication",
+    "request_sha512": "9c0b651f9d8a46908b33da335c83bd899b8c42a2ed02703acd6da7765c6a853dc8b4e4a57271bd01e8e2d94fb46365c96cafa18f5fd9afaaf793325ae18c2b17",
+    "original_registry_sha512": "7af9abaa44aac8c44fafb50db2f7f4908d9f772d5ab8d9e213de9c124c25fa59a1c22f1ba7b1af7b54e8e9751111d4fe95887f3d60e97304094444ec23916be7",
+    "input_model": "changed_W_prime",
+    "process": {
+      "started_unix_ns": 1796641549482812082,
+      "ended_unix_ns": 1796642010090490934,
+      "elapsed_ns": 460607679285,
+      "exit": 1
+    },
+    "generation_marks_unix_ns": {
+      "generation.start": 1796641549603615709,
+      "generation.end": 1796641948061893058
+    },
+    "numerical_stream_seconds_including_capture_hash_and_write": 365.39820287004113,
+    "torch_peak_allocated_bytes": 60113813504,
+    "capture_bytes": 5634258432,
+    "matched_original_capture_and_reply": {
+      "capture_sha512": true,
+      "reply_le32_sha512": true,
+      "prompt_le32_sha512": true,
+      "activation_grid_sha512": true
+    },
+    "capture_sha512": "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+    "prompt_le32_sha512": "c921a4460ff3f83632dbeaaeb9abfa90f6442df824008cfe86d27294cea54b583995797f76b02dca25e6563b840c24ef75ac4b44bc2442c627b761a610e7ca83",
+    "reply_le32_sha512": "163e91dca843055d7eb59f9ab30e62c448aa8ea246e0bcd6ab64fe0521085fc823b012218f887a8b3a3393ed0dcfcbfbcb82e8f72704209b4afdfc7cfae9ee0e",
+    "native_embedding_open_exit": 0,
+    "native_ranges_started": 20,
+    "failed_range_start_end_exit": [
+      0,
+      7,
+      1
+    ],
+    "native_stderr": "Error: \"checkpoint weight differs from sealed joint source\"",
+    "released_proof_count": 0,
+    "final_response_present": false,
+    "concurrency": "The numeric phase overlapped a two-thread Rust CPU build and a GPU enumeration check. The control duration includes refusal, cleanup and concurrent native ranges."
+  },
+  "c3_archived_honest_proof_changed_registration": {
+    "classification": "Ordinary native verifier refused registry admission before proof algebra",
+    "native_error": "OBR-VRFY-011: invalid verification policy: raw tensor inventory differs from pinned checkpoint",
+    "native_inventory_check": "The native decoder accepted the freshly registered original W and rejected W-prime with its matching fresh registry digest. The control encoder reproduced the W-prime registry byte-for-byte.",
+    "input_proof": "slot-1/00",
+    "input_proof_original_registry_sha512": "ab8976c8b689d2d2aa19b44bac35c5f890f7d66aa49d6edc9b3377a7241fdf941c0d055b1c849b54be65520c6c6310ef5d4b564faa96919c40ac52cd6f2920ec",
+    "supplied_fresh_changed_registry_sha512": "32925bc1599c7a3c0a844515ba7758a15a1794fa66883818541a76b6c8c28c3c8c9ab7850aa30c9788bbac9b248972ac2e7c6568d1150d65c8c6f99910444288",
+    "input_request_sha512": "9c0b651f9d8a46908b33da335c83bd899b8c42a2ed02703acd6da7765c6a853dc8b4e4a57271bd01e8e2d94fb46365c96cafa18f5fd9afaaf793325ae18c2b17",
+    "public_proof_bytes": 61301104640,
+    "parts": 33,
+    "published_manifest_sha256": "f1e1ebb04b5e6d7f4ada9dd25cb8f10ce74b70d923adce7ce54d85c73a7b1103",
+    "mac_arm64_cross_check": {
+      "platform": "arm64",
+      "native_sha256": "267669241c2f0e3f242923de761c8249ed1ebadf9fcf192a0b7289fad2d26f9a",
+      "started_unix_ns": 1796641556197096000,
+      "finished_unix_ns": 1796641560421936000,
+      "adapter_elapsed_ns": 4224873125,
+      "native_elapsed_seconds": 0.337379916
+    },
+    "mac_arm64_verdict": {
+      "verdict": "reject",
+      "raw_exit_code": 1,
+      "raw_last_line": "Error: OboroError(\"OBR-VRFY-011\")"
+    },
+    "matched_archived_linux_pair": {
+      "provider": "Vast.ai",
+      "instance_id": 64551969,
+      "cpu": "INTEL(R) XEON(R) PLATINUM 8568Y+",
+      "kernel": "6.8.0-142-generic",
+      "logical_cpu": 176,
+      "gpus_used": 0,
+      "concurrency": "post-release indexed CPU differential, single core 176 on slot 1, same public parts and statement; unrelated verifier activity and OS page cache uncontrolled",
+      "original_W": {
+        "verdict": "accept",
+        "input_registry_sha512": "ab8976c8b689d2d2aa19b44bac35c5f890f7d66aa49d6edc9b3377a7241fdf941c0d055b1c849b54be65520c6c6310ef5d4b564faa96919c40ac52cd6f2920ec",
+        "started_unix_ns": 1796641539245517157,
+        "completed_unix_ns_including_part_hashes": 1796643720325130610,
+        "native_stage": {
+          "started_monotonic_ns": 2076355516128302,
+          "finished_monotonic_ns": 2078487190560972,
+          "user_cpu_seconds": 2111.054551,
+          "system_cpu_seconds": 14.590184,
+          "max_rss_kib": 598172,
+          "input_blocks": 0,
+          "output_blocks": 19864,
+          "exit_code": 0
+        },
+        "adapter_wall_seconds": 2132.982033422,
+        "native_seconds": 2131.67443267,
+        "post_run_rehash_all_parts_seconds": 48.011327764,
+        "positions_matched": 1023,
+        "verified_reply_tokens": 512,
+        "raw_native_stdout_bytes": 10167554,
+        "raw_native_stdout_sha256": "9ac8c165036dff80c0f6df211276cc74ae92e69d66742622e9063eb6e706936f",
+        "all_native_bytes_equal_to_earlier_accepted_replay": true
+      },
+      "changed_W_prime": {
+        "verdict": "reject",
+        "raw_exit_code": 1,
+        "raw_last_line": "Error: OboroError(\"OBR-VRFY-011\")",
+        "started_unix_ns": 1796643723314077619,
+        "completed_unix_ns": 1796643724720062499,
+        "adapter_reported_native_call_seconds": 0.054116448000000004,
+        "native_process_seconds": 0.008583864,
+        "adapter_wall_seconds": 1.39557,
+        "native_stage": {
+          "started_monotonic_ns": 2078539756254459,
+          "finished_monotonic_ns": 2078539764838323,
+          "user_cpu_seconds": 0.003907,
+          "system_cpu_seconds": 0.00293,
+          "max_rss_kib": 12304,
+          "input_blocks": 0,
+          "output_blocks": 8,
+          "exit_code": 1
+        }
+      }
+    }
+  },
+  "p1_matched_original_model_original_registration": {
+    "classification": "Fresh honest original-W generation, issuance, durable release and isolated full CPU acceptance",
+    "provider": "Vast.ai",
+    "instance_id": 64561071,
+    "control_flag": false,
+    "model": "original_W",
+    "model_inventory_sha512": "6c3f1f395f568c5d7cf5890d7b056701fec3d5c428789870725f3fc06a2ffec03ec7971a302186ce3623627f52be7301d74ad8500e3e11166fd7c2348368a5a3",
+    "registry_sha512": "7af9abaa44aac8c44fafb50db2f7f4908d9f772d5ab8d9e213de9c124c25fa59a1c22f1ba7b1af7b54e8e9751111d4fe95887f3d60e97304094444ec23916be7",
+    "request_sha512": "9c0b651f9d8a46908b33da335c83bd899b8c42a2ed02703acd6da7765c6a853dc8b4e4a57271bd01e8e2d94fb46365c96cafa18f5fd9afaaf793325ae18c2b17",
+    "gpu": "NVIDIA H200, GPU-848bf11b-cca5-3a18-0fbb-e10c24b32efb, 00000000:3A:00.0, 620.70.10, 143771 MiB",
+    "issue_cpu_affinity": [
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23
+    ],
+    "started_unix_ns": 1796643993354835627,
+    "ended_unix_ns": 1796644527244550412,
+    "adapter_wall_seconds": 533.889713979,
+    "native_issuance_seconds": 86.855528964,
+    "pack_seconds": 26.120138606,
+    "durability_seconds": 8.379627331,
+    "numerical_stream_seconds_including_capture_hash_and_write": 378.0965562499987,
+    "torch_peak_allocated_bytes": 60113813504,
+    "published_parts": 33,
+    "public_proof_bytes": 61301258240,
+    "capture_sha512": "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+    "reply_le32_sha512": "163e91dca843055d7eb59f9ab30e62c448aa8ea246e0bcd6ab64fe0521085fc823b012218f887a8b3a3393ed0dcfcbfbcb82e8f72704209b4afdfc7cfae9ee0e",
+    "all_1023_recorded_positions_equal_to_changed_model_run": true,
+    "receiver": {
+      "end": {
+        "finished_unix_ns": 1796646217750814898,
+        "finished_monotonic_ns": 61008569108353,
+        "exit": 0,
+        "elapsed_ns": 1688706538826
+      },
+      "start": {
+        "started_unix_ns": 1796644529044270607,
+        "started_monotonic_ns": 59319862569527,
+        "processor": "INTEL(R) XEON(R) PLATINUM 8558P",
+        "kernel": "6.8.0-155-generic",
+        "affinity": [
+          5
+        ],
+        "receiver_sha256": "ed3ecf04ec2c59e13c2326559e79dafebadc54fa8271bc690d430c5122352a47",
+        "adapter_sha256": "a609a225cc74b9eaaa2e9e0ba301b008b6987f579061bec521d655d675e141bc",
+        "preflight": "uid 65534, cpu 5, socket denied, model, original salts, /workspace, /proc, /sys and GPU devices absent",
+        "registry_sha512": "7af9abaa44aac8c44fafb50db2f7f4908d9f772d5ab8d9e213de9c124c25fa59a1c22f1ba7b1af7b54e8e9751111d4fe95887f3d60e97304094444ec23916be7"
+      },
+      "native": {
+        "started_unix_ns": 1796644530205668302,
+        "finished_unix_ns": 1796646217688435807,
+        "started_monotonic_ns": 59321023965525,
+        "finished_monotonic_ns": 61008506729360,
+        "exit": 0,
+        "affinity": [
+          5
+        ],
+        "euid": 65534
+      },
+      "native_seconds": 1687.482763835,
+      "positions_matched": 1023,
+      "verified_tokens": 512,
+      "native_stdout_sha256": "79463720c4ab03964d4bd315350edc45b8cd1267157ef570454e8236da33a755",
+      "native_stdout_sha512": "4ce5d5080c72914214dcde633d49354675ed6b3dfff073280d542eea11d34ad3000947fd9bb153737d0ef754c7243180f44df0ae7e2985065e28ab0e9fc0dd70",
+      "native_stdout_bytes": 10167554,
+      "manifest_sha256": "375345ac22d6f4bfc0e6758ea8a2e4b4033a33d52ef4bb7d3e068914331c08b7",
+      "part_count": 33,
+      "public_proof_bytes": 61301258240,
+      "network_audit": {
+        "pre_seccomp_local_unix_socket_creations": 6,
+        "pre_seccomp_local_nscd_connect_enoent": 6,
+        "seccomp_denied_unix_socket_calls": 4,
+        "total_observed_network_syscalls": 16,
+        "successful_connections": 0,
+        "external_network_attempts": 0,
+        "native_receiver_network_syscalls": 0,
+        "traces": [
+          {
+            "process": "launcher",
+            "trace": "process.strace.8097",
+            "sha256": "5ccceaddd7e94ea48dee7d7e1b88d8b1f6adc7a9b5f43799ca38836c8774983d",
+            "network_syscalls": 14
+          },
+          {
+            "process": "instrumentation_wrapper",
+            "trace": "process.strace.8109",
+            "sha256": "571adaf1c3fc7567696076d47026aadf1441b88f9784cbd8f890c6a0c05f84bc",
+            "network_syscalls": 2
+          },
+          {
+            "process": "native_receiver",
+            "trace": "process.strace.8110",
+            "sha256": "0b7189ff21a5db6ce2fdf525c1b1628a30dea581e4ebb424c62ffe1dcc97ef0b",
+            "network_syscalls": 0
+          }
+        ],
+        "source": "Original strace -ff -e trace=%file,%network around the full isolated verifier. Early launcher lookup occurred before the adapter seccomp filter."
+      },
+      "network_policy": "seccomp EPERM(socket,socketpair,connect,io_uring_setup) for the adapter, instrumentation wrapper and native receiver",
+      "verdict": "accept",
+      "completed_unix_ns": 1796646293299546693
+    },
+    "outside_activity": "Independent CPU-only packed-verifier experiments on separate logical processors; OS cache, shared storage, CPU package and frequency uncontrolled."
+  }
+}

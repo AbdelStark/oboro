@@ -104,6 +104,14 @@ pub trait Sha512Compress: Send + Sync {
     /// Apply each consecutive, already padded or intermediate block to the supplied state.
     fn compress_blocks(state: &mut [u64; 8], blocks: &[[u8; 128]]);
 
+    /// Advance one hash chain through consecutive complete blocks in wire order.
+    fn compress_consecutive(state: &mut [u64; 8], bytes: &[u8; 512]) {
+        for block in bytes.chunks_exact(128) {
+            let block = block.try_into().expect("complete SHA-512 block");
+            Self::compress_blocks(state, core::slice::from_ref(block));
+        }
+    }
+
     /// Advance each of four independent hash states by its corresponding block.
     /// The caller supplies complete 128-byte blocks, including any required padding.
     fn compress_four_blocks(states: &mut [[u64; 8]; 4], blocks: &[[u8; 128]; 4]) {
@@ -165,6 +173,32 @@ pub fn sha512_merkle_pair<C: Sha512Compress + ?Sized>(
     digest
 }
 
+/// SHA-512 of four independent messages. Compress their shared full-block prefix in parallel,
+/// then finish each message with its own length, remaining bytes and standard padding.
+pub fn sha512_four_with<C: Sha512Compress>(messages: [&[u8]; 4]) -> [[u8; 64]; 4] {
+    let prefix = messages.iter().map(|data| data.len() / 128).min().unwrap() * 128;
+    let mut states = [SHA512_INITIAL_STATE; 4];
+    let mut blocks = [[0u8; 128]; 4];
+    for offset in (0..prefix).step_by(128) {
+        for (block, data) in blocks.iter_mut().zip(messages) {
+            block.copy_from_slice(&data[offset..offset + 128]);
+        }
+        C::compress_four_blocks(&mut states, &blocks);
+    }
+    let digests = core::array::from_fn(|i| {
+        let mut hash = Sha512::new();
+        hash.state = states[i];
+        hash.total_bytes = prefix as u128;
+        hash.update_with::<C>(&messages[i][prefix..]);
+        hash.finalize()
+    });
+    for (state, block) in states.iter_mut().zip(&mut blocks) {
+        zeroize_with(state, 0);
+        zeroize_bytes(block);
+    }
+    digests
+}
+
 /// Streaming FIPS 180-4 `SHA-512` state.
 #[derive(Clone)]
 pub struct Sha512 {
@@ -203,7 +237,13 @@ impl Sha512 {
         }
     }
 
-    pub fn update(&mut self, mut data: &[u8]) {
+    pub fn update(&mut self, data: &[u8]) {
+        self.update_with::<ScalarSha512>(data);
+    }
+
+    /// Append bytes using a FIPS 180-4 compressor for complete blocks.
+    /// Padding and partial-block state are shared with the scalar implementation.
+    pub fn update_with<C: Sha512Compress>(&mut self, mut data: &[u8]) {
         self.total_bytes = self.total_bytes.saturating_add(data.len() as u128);
 
         if self.buf_len > 0 {
@@ -214,14 +254,21 @@ impl Sha512 {
                 return;
             }
             self.buf[self.buf_len..128].copy_from_slice(&data[..need]);
-            compress_block(&mut self.state, &self.buf);
+            C::compress_blocks(&mut self.state, core::slice::from_ref(&self.buf));
             self.buf_len = 0;
             data = &data[need..];
         }
 
+        while data.len() >= 512 {
+            let bytes = data[..512]
+                .try_into()
+                .expect("four complete SHA-512 blocks");
+            C::compress_consecutive(&mut self.state, bytes);
+            data = &data[512..];
+        }
         while data.len() >= 128 {
             let block = data[..128].try_into().expect("exact SHA-512 block");
-            compress_block(&mut self.state, block);
+            C::compress_blocks(&mut self.state, core::slice::from_ref(block));
             data = &data[128..];
         }
 

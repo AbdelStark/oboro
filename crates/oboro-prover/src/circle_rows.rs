@@ -12,6 +12,17 @@ pub fn encode_circle_extension_rows<F: ExtensionField>(
     width: usize,
     folded: &[F],
 ) -> Result<Vec<Vec<M31>>, ProverError> {
+    // Keep staging near 64 MiB: every row of a level-0 tile takes one transform call.
+    encode_staged(backend, log_domain, width, folded, 1 << 24)
+}
+
+fn encode_staged<F: ExtensionField>(
+    backend: &dyn GpuKernelBackend,
+    log_domain: u32,
+    width: usize,
+    folded: &[F],
+    staging_words: usize,
+) -> Result<Vec<Vec<M31>>, ProverError> {
     let invalid = || ProverError::InvalidGeometry {
         reason: "invalid extension matrix for batched Circle encoding",
     };
@@ -32,13 +43,16 @@ pub fn encode_circle_extension_rows<F: ExtensionField>(
     }
     let mut columns = reserved(n)?;
     for _ in 0..n {
-        columns.push(reserved(physical_rows)?);
+        let mut column = reserved(physical_rows)?;
+        column.resize(physical_rows, M31::ZERO);
+        columns.push(column);
     }
 
-    // Keep staging near 4 MiB, allowing one complete tower row on wide domains.
+    // Stage whole tower rows, at least one per transform call.
     let row_words = n.checked_mul(F::DEGREE).ok_or_else(invalid)?;
-    let batch_rows = ((1 << 20) / row_words).max(1).min(rows);
+    let batch_rows = (staging_words / row_words).max(1).min(rows);
     let mut work = reserved(batch_rows * row_words)?;
+    let mut first = 0;
     for batch in folded.chunks(batch_rows * width) {
         let used = batch.len() / width * row_words;
         work.clear();
@@ -55,11 +69,18 @@ pub fn encode_circle_extension_rows<F: ExtensionField>(
             }
         }
         backend.circle_fft_batch_m31(&mut work, n, FftDirection::Forward)?;
-        for physical_row in work.chunks_exact(n) {
-            for (col, &value) in columns.iter_mut().zip(physical_row) {
-                col.push(value);
+        // Transpose in blocks of columns: each block's cells stay in cache.
+        let physical: Vec<_> = work.chunks_exact(n).collect();
+        for (block, targets) in columns.chunks_mut(64).enumerate() {
+            let offset = block * 64;
+            for (j, physical_row) in physical.iter().enumerate() {
+                let cells = &physical_row[offset..offset + targets.len()];
+                for (column, &value) in targets.iter_mut().zip(cells) {
+                    column[first + j] = value;
+                }
             }
         }
+        first += physical.len();
     }
     Ok(columns)
 }
@@ -92,6 +113,13 @@ mod tests {
             }
         }
         assert_eq!(columns, expected);
+        // One and three tower rows per transform call fill the same columns.
+        for staging in [1, 3 * 32 * F::DEGREE] {
+            assert_eq!(
+                encode_staged(&CpuReferenceGpuBackend, 5, width, &input, staging).unwrap(),
+                expected
+            );
+        }
     }
 
     #[test]

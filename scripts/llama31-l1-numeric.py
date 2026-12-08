@@ -73,7 +73,12 @@ def generate(args):
         raise ValueError("need a fresh directory with room for the complete capture")
     out.mkdir(mode=0o700)
     started = time.perf_counter()
-    model = api.Model(args.model, short, "canonical-bf16")
+    model = api.Model(
+        args.model,
+        short,
+        "canonical-bf16",
+        changed_k_control=args.action == "run-changed-k-control",
+    )
     # Independent scheduling/attention path over the same released operands. This
     # pass also initializes every FP64 matrix on the H100 before streaming timings.
     reference = model.forward(
@@ -168,7 +173,7 @@ def main():
     subs = parser.add_subparsers(dest="action", required=True)
     rope = subs.add_parser("rope")
     rope.add_argument("output", type=Path)
-    stream = subs.add_parser("run")
+    stream = subs.add_parser("run", aliases=["run-changed-k-control"])
     for name in ("model", "rope", "prompt", "output"):
         stream.add_argument(name, type=Path)
     args = parser.parse_args()

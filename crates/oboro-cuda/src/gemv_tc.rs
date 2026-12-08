@@ -144,6 +144,67 @@ pub trait GpuKernelBackend {
         Ok(out)
     }
 
+    /// Signed digit diagonals of `planes` weight digit planes of `rows` rows of
+    /// `k` bytes, plane `d` starting at `d * plane` in `weights`. Position `p`
+    /// owns `digits[p]` consecutive lanes carrying digit + 128, and a final lane of
+    /// ones follows. The result concatenates, per position, `[rows][planes +
+    /// digits[p] - 1]` exact sums, with lane `j` of plane `d` on diagonal `d + j`.
+    #[allow(clippy::too_many_arguments)]
+    fn int8_diagonals(
+        &self,
+        weights: &[i8],
+        plane: usize,
+        planes: usize,
+        rows: usize,
+        lanes: &[u8],
+        k: usize,
+        digits: &[usize],
+    ) -> Result<Vec<i32>, CudaError> {
+        let shape = || CudaError::InvalidKernelShape {
+            reason: "inconsistent digit planes, lanes or positions",
+        };
+        let span = rows.checked_mul(k).ok_or_else(shape)?;
+        if planes == 0
+            || (planes - 1)
+                .checked_mul(plane)
+                .and_then(|n| n.checked_add(span))
+                != Some(weights.len())
+            || digits.contains(&0)
+            || lanes.len() != (digits.iter().sum::<usize>() + 1) * k
+        {
+            return Err(shape());
+        }
+        let mut cells = Vec::new();
+        let mut offsets = Vec::with_capacity(digits.len());
+        for &g in digits {
+            offsets.push(cells.len());
+            cells.resize(cells.len() + rows * (planes + g - 1), 0i64);
+        }
+        for d in 0..planes {
+            let raw = self.int8_gemm(&weights[d * plane..d * plane + span], lanes, k)?;
+            let (raw, ones) = raw.split_at(raw.len() - rows);
+            let mut lane = raw.chunks_exact(rows);
+            for (&g, &offset) in digits.iter().zip(&offsets) {
+                let pitch = planes + g - 1;
+                for j in 0..g {
+                    let sums = lane.next().ok_or_else(shape)?;
+                    for (row, (&sum, &one)) in sums.iter().zip(ones).enumerate() {
+                        cells[offset + row * pitch + d + j] +=
+                            i64::from(sum) - 128 * i64::from(one);
+                    }
+                }
+            }
+        }
+        cells
+            .into_iter()
+            .map(|c| {
+                i32::try_from(c).map_err(|_| CudaError::KernelLaunchFailed {
+                    reason: "a digit diagonal exceeds its accumulator",
+                })
+            })
+            .collect()
+    }
+
     /// Transform each complete row on the canonical Circle coset, in natural
     /// order. Row widths are powers of two from 2 through 2^23 inclusive.
     fn circle_fft_batch_m31(

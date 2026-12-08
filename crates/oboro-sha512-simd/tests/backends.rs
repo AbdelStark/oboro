@@ -41,6 +41,43 @@ fn hex(s: &str) -> Vec<u8> {
 }
 
 #[test]
+fn four_independent_messages_keep_their_own_lengths_and_slots() {
+    use oboro_core::sha512::sha512_four_with;
+
+    let cases: Vec<_> = include_str!("nist-sha512.txt")
+        .trim()
+        .split("\n\n")
+        .map(|case| {
+            let mut lines = case.lines().skip(1);
+            (hex(lines.next().unwrap()), hex(lines.next().unwrap()))
+        })
+        .collect();
+    for i in 0..cases.len() {
+        let group = core::array::from_fn(|lane| &cases[(i + lane) % cases.len()]);
+        let got = sha512_four_with::<RuntimeSha512>(group.map(|(m, _)| m.as_slice()));
+        for (hash, (_, expected)) in got.iter().zip(group) {
+            assert_eq!(hash.as_slice(), expected);
+        }
+    }
+    for lengths in [
+        [0, 111, 112, 127],
+        [128, 239, 240, 255],
+        [256, 511, 4096, 16385],
+    ] {
+        let rows: [Vec<u8>; 4] = core::array::from_fn(|lane| {
+            (0..lengths[lane])
+                .map(|i| (i * 13 + 19 * lane) as u8)
+                .collect()
+        });
+        let messages = rows.each_ref().map(Vec::as_slice);
+        assert_eq!(
+            sha512_four_with::<RuntimeSha512>(messages),
+            messages.map(sha512)
+        );
+    }
+}
+
+#[test]
 fn nist_cavp_short_and_long_messages() {
     for case in include_str!("nist-sha512.txt").trim().split("\n\n") {
         let mut lines = case.lines();
@@ -54,6 +91,21 @@ fn nist_cavp_short_and_long_messages() {
             expected,
             "{name}"
         );
+        for width in [1, 111, 112, 127, 128, 129, 257] {
+            let mut stream = oboro_core::Sha512::new();
+            for (i, chunk) in message.chunks(width).enumerate() {
+                if i % 2 == 0 {
+                    stream.update_with::<RuntimeSha512>(chunk);
+                } else {
+                    stream.update(chunk);
+                }
+            }
+            assert_eq!(
+                stream.finalize().as_slice(),
+                expected,
+                "{name} width {width}"
+            );
+        }
     }
 }
 
@@ -261,4 +313,60 @@ fn dispatch_matches_the_available_instructions() {
         return;
     }
     assert_eq!(actual, Sha512Backend::Scalar);
+}
+
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "one million bytes; smaller non-IV vectors run under Miri"
+)]
+fn consecutive_schedules_match_the_million_a_sha512_vector() {
+    // NIST SHA-512 example, one million repetitions of the ASCII letter a.
+    let mut hash = oboro_core::Sha512::new();
+    let chunk = [b'a'; 1000];
+    for _ in 0..1000 {
+        hash.update_with::<RuntimeSha512>(&chunk);
+    }
+    let pin = hex(concat!(
+        "e718483d0ce769644e2e42c7bc15b4638e1f98b13b2044285632a803afa973eb",
+        "de0ff244877ea60a4cb0432ce577c31beb009c5c2c49aa2e4eadb217ad8cc09b",
+    ));
+    assert_eq!(hash.finalize().as_slice(), pin);
+}
+
+#[test]
+fn consecutive_schedules_preserve_block_order_and_partial_updates() {
+    let input = OffsetBuffer {
+        prefix: 0,
+        data: std::array::from_fn::<_, 2051, _>(sample_byte),
+    };
+    assert_eq!(input.data.as_ptr() as usize % 64, 1);
+    let mut actual = SHA512_INITIAL_STATE.map(|word| !word);
+    let mut expected = actual;
+    for batch in input.data.chunks_exact(512) {
+        for block in batch.chunks_exact(128) {
+            ScalarSha512::compress_blocks(
+                &mut expected,
+                std::slice::from_ref(block.try_into().unwrap()),
+            );
+        }
+        RuntimeSha512::compress_consecutive(&mut actual, batch.try_into().unwrap());
+        assert_eq!(actual, expected);
+    }
+    let mut shuffled = input.data;
+    let (a, b) = shuffled.split_at_mut(128);
+    a.swap_with_slice(&mut b[..128]);
+    let mut reordered = SHA512_INITIAL_STATE.map(|word| !word);
+    for batch in shuffled.chunks_exact(512) {
+        RuntimeSha512::compress_consecutive(&mut reordered, batch.try_into().unwrap());
+    }
+    assert_ne!(reordered, expected);
+
+    let pin = oboro_core::sha512(&input.data);
+    for split in [0, 1, 127, 128, 129, 511, 512, 513, 1024, 2049] {
+        let mut hash = oboro_core::Sha512::new();
+        hash.update_with::<RuntimeSha512>(&input.data[..split]);
+        hash.update_with::<RuntimeSha512>(&input.data[split..]);
+        assert_eq!(hash.finalize(), pin, "split at {split}");
+    }
 }

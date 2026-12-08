@@ -286,3 +286,17 @@ fn rounds_signed_zeros_subnormal_midpoints_and_residuals() {
     )
     .is_err());
 }
+
+#[test]
+fn streamed_word_hash_preserves_unaligned_prefixed_rows() {
+    let words: Vec<_> = (0..4097).map(|i| (i * 193) as u16).collect();
+    for n in [0, 1, 63, 64, 65, 1023, 1024, 1025, words.len()] {
+        let row = &words[..n];
+        let mut h = Sha512::new();
+        h.update(b"trace");
+        write_words(&mut h, row);
+        let mut expected = b"trace".to_vec();
+        expected.extend(row.iter().flat_map(|w| w.to_le_bytes()));
+        assert_eq!(h.finalize(), sha512(&expected));
+    }
+}

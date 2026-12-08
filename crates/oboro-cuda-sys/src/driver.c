@@ -13,9 +13,9 @@ struct session {
     void *lib;
     CUcontext context;
     CUmodule module;
-    CUfunction gemv, dot, leaves, parents;
+    CUfunction gemv, pack_challenge, gemv_packed, dot, leaves, parents;
     CUfunction circle_local, circle_stage, circle_reverse;
-    CUfunction lift, gather, gemm;
+    CUfunction lift, gather, gemm, diagonal_add, diagonal_narrow;
     __typeof__(&cuInit) init;
     __typeof__(&cuDeviceGet) device;
     __typeof__(&cuDeviceGetAttribute) attr;
@@ -134,6 +134,8 @@ int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, ui
     result = IMAGE;
     if (s->load(&s->module, image) == CUDA_SUCCESS
         && checked_function(s, &s->gemv, "oboro_gemv_sm90")
+        && checked_function(s, &s->pack_challenge, "oboro_pack_challenge_sm90")
+        && checked_function(s, &s->gemv_packed, "oboro_gemv_packed_sm90")
         && checked_function(s, &s->dot, "oboro_dot_m31_sm90")
         && checked_function(s, &s->leaves, "oboro_sha512_leaves_sm90")
         && checked_function(s, &s->parents, "oboro_sha512_parents_sm90")
@@ -142,7 +144,9 @@ int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, ui
         && checked_function(s, &s->circle_reverse, "oboro_circle_reverse_sm90")
         && checked_function(s, &s->lift, "oboro_source_lift_sm90")
         && checked_function(s, &s->gather, "oboro_source_gather_sm90")
-        && checked_function(s, &s->gemm, "oboro_gemm_sm90")) result = OK;
+        && checked_function(s, &s->gemm, "oboro_gemm_sm90")
+        && checked_function(s, &s->diagonal_add, "oboro_diagonal_add_sm90")
+        && checked_function(s, &s->diagonal_narrow, "oboro_diagonal_narrow_sm90")) result = OK;
     int restored = restore(s, previous);
     if (restored != OK) result = restored;
     if (result != OK) goto fail;
@@ -154,7 +158,7 @@ fail:
     return result;
 }
 
-enum kernel { GEMV, DOT, LEAVES, PARENTS, CIRCLE, SOURCE_LEAVES, SOURCE_COLUMNS, GEMM };
+enum kernel { GEMV, DOT, LEAVES, PARENTS, CIRCLE, SOURCE_LEAVES, SOURCE_COLUMNS, GEMM, DIAGONALS };
 
 static unsigned grid(uint64_t blocks) {
     // All Circle kernels use grid strides, including the block-per-tile ones.
@@ -200,26 +204,69 @@ static CUresult circle(struct session *s, CUdeviceptr data, CUdeviceptr tw,
     return CUDA_SUCCESS;
 }
 
+// lanes[z][stride] times weights[rows][stride] into out[z][rows], by byte products.
+static CUresult gemm(struct session *s, CUdeviceptr lanes_base, CUdeviceptr weights,
+                     CUdeviceptr out_base, uint32_t k, uint32_t rows, uint32_t lanes, uint64_t stride) {
+    // A CTA owns a 64-row by 64-lane tile. Batch both dimensions, splitting
+    // launches only at the CUDA grid-y limit.
+    const uint32_t max_width = 65535u * 64;
+    for (uint64_t g = 0; g < lanes; g += max_width) {
+        CUdeviceptr lane_ptr = lanes_base + g * stride;
+        CUdeviceptr out = out_base + g * rows * sizeof(int32_t);
+        uint32_t width = lanes - g < max_width ? (uint32_t)(lanes - g) : max_width;
+        void *args[] = { &lane_ptr, &weights, &out, &k, &rows, &width, &stride };
+        CUresult rc = s->launch(s->gemm, 1 + (rows - 1) / 64, 1 + (width - 1) / 64, 1,
+                                128, 1, 1, 0, NULL, args, NULL);
+        if (rc != CUDA_SUCCESS) return rc;
+    }
+    return CUDA_SUCCESS;
+}
+
 // The count of arguments, byte layout and kernel agree with the checked Rust
 // callers. x/y/z are the scalar fields named in the corresponding kernel ABI.
 // b holds the two inputs, the output, a third input and device-only scratch.
-static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5],
+static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const size_t sizes[5],
                          uint32_t x, uint32_t y, uint32_t z, uint64_t first_index) {
     switch (op) {
-    case GEMM: {
+    case DIAGONALS: {
+        // x = K, y = weight rows per plane, z = lanes including the final ones lane.
+        // first_index holds the K stride (bits 0-31), the plane count (32-39) and
+        // log2 of the rows between planes (40-47): plane d starts d * stride << that
+        // many bytes into b[1]. b[3] holds z - 1 cell bases, then z - 1 pitches.
+        // b[4] = raw products [z][y], then i64 cells. b[2] = i32 cells and one
+        // trailing count of cells outside i32.
+        const uint64_t stride = first_index & 0xffffffffu, planes = (first_index >> 32) & 0xff;
+        const uint64_t padded = 1ull << ((first_index >> 40) & 0xff);
+        const uint64_t count = sizes[2] / sizeof(int32_t) - 1;
+        const uint64_t raw_bytes = ((uint64_t)z * y * sizeof(int32_t) + 7) / 8 * 8;
+        CUdeviceptr raw = b[4], cells = b[4] + raw_bytes;
+        CUdeviceptr base = b[3], pitch = b[3] + (uint64_t)(z - 1) * sizeof(uint64_t);
+        CUresult rc = s->clear(cells, 0, count * sizeof(int64_t));
+        if (rc == CUDA_SUCCESS) rc = s->clear(b[2], 0, sizes[2]);
+        for (uint32_t d = 0; rc == CUDA_SUCCESS && d < planes; ++d) {
+            rc = gemm(s, b[0], b[1] + d * stride * padded, raw, x, y, z, stride);
+            if (rc != CUDA_SUCCESS) break;
+            void *add[] = { &raw, &base, &pitch, &cells, &y, &z, &d };
+            rc = launch(s, s->diagonal_add, grid(((uint64_t)(z - 1) * y + 255) / 256), 256, add);
+        }
+        if (rc != CUDA_SUCCESS) return rc;
+        uint64_t n = count;
+        void *narrow[] = { &cells, &b[2], &n };
+        return launch(s, s->diagonal_narrow, grid((n + 255) / 256), 256, narrow);
+    }
+    case GEMM:
         // x = K, y = weight rows, z = lanes; first_index is the K stride of both
         // b[0] = lanes[z][stride] and b[1] = weights[y][stride]. b[2] = out[z][y].
-        for (uint32_t g = 0; g < z; g += 64) {
-            CUdeviceptr lanes = b[0] + (uint64_t)g * first_index;
-            CUdeviceptr out = b[2] + (uint64_t)g * y * sizeof(int32_t);
-            uint32_t width = z - g < 64 ? z - g : 64;
-            void *args[] = { &lanes, &b[1], &out, &x, &y, &width, &first_index };
-            CUresult rc = launch(s, s->gemm, 1 + (y - 1) / 64, 128, args);
-            if (rc != CUDA_SUCCESS) return rc;
-        }
-        return CUDA_SUCCESS;
-    }
+        return gemm(s, b[0], b[1], b[2], x, y, z, first_index);
     case GEMV:
+        if (b[4]) {
+            void *pack[] = { &b[0], &b[4], &x, &z };
+            CUresult rc = launch(s, s->pack_challenge, 1 + (x - 1) / 32, 128, pack);
+            if (rc != CUDA_SUCCESS) return rc;
+            void *args[] = { &b[4], &b[1], &b[2], &x, &y, &z };
+            return launch(s, s->gemv_packed, 1 + (y - 1) / 64, 128, args);
+        }
+        // fall through
     case DOT: {
         void *args[] = { &b[0], &b[1], &b[2], &x, &y, &z };
         return launch(s, op == GEMV ? s->gemv : s->dot, op == GEMV ? 1 + (y - 1) / 64 : 1, 128, args);
@@ -311,7 +358,7 @@ int oboro_hopper_run(void *handle, uint32_t op, const void *a, size_t a_bytes,
         || (b_bytes && s->h2d(buffers[1], b, b_bytes) != CUDA_SUCCESS)
         || (c_bytes && s->h2d(buffers[3], c, c_bytes) != CUDA_SUCCESS)) goto cleanup;
 
-    if (dispatch(s, op, buffers, x, y, z, first_index) != CUDA_SUCCESS
+    if (dispatch(s, op, buffers, sizes, x, y, z, first_index) != CUDA_SUCCESS
         || s->sync() != CUDA_SUCCESS
         || s->d2h(out, buffers[op == CIRCLE ? 0 : 2], out_bytes) != CUDA_SUCCESS) goto cleanup;
     result = OK;

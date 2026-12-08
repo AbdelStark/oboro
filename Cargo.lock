@@ -12,6 +12,7 @@ dependencies = [
  "oboro-moe",
  "oboro-pcs",
  "oboro-prover",
+ "oboro-sha512-simd",
  "oboro-verifier",
 ]
 

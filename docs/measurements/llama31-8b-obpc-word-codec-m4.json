@@ -1,0 +1,265 @@
+{
+  "schema_version": 1,
+  "kind": "public_obpc_v2_32bit_codec_m4_max",
+  "scope": "Sequential native CPU replays of the same public H200 receipt through the same adapter. The narrower fixture is an in-memory codec measurement.",
+  "evidence_class": "measured_cpu_component",
+  "host": {
+    "chip": "Apple M4 Max",
+    "physical_cores": 16,
+    "performance_cores": 12,
+    "efficiency_cores": 4,
+    "unified_memory_bytes": 51539607552,
+    "system": "macOS 26.6.2 (25G83), Darwin 25.6.0 arm64",
+    "rustc": "1.99.1 (58cf8f9c3 2026-10-13)",
+    "llvm": "23.1.1",
+    "execution": "Direct sequential command-line processes. No CPU affinity or exclusive reservation."
+  },
+  "versions": {
+    "base_commit": "46eaa3c5c994142b999165f836c557ef25a3d085",
+    "candidate_source_commit": "57c83171d15b072499ece5b38b38fae964cbc81e",
+    "changed_file": "crates/oboro/src/public_bf16_projection/packed.rs",
+    "baseline_packed_rs_git_blob": "2c69a37c29eaa1483a54b5730da36da717e71fbd",
+    "candidate_packed_rs_git_blob": "d5ad873573cb466b7fc7b9d967a5f283c7141fcd",
+    "candidate_recipe": "Only packed.rs from the candidate commit replaced the baseline file. All other inputs came from the baseline tree.",
+    "build": "cargo build --release --offline --locked -p oboro --no-default-features --features verifier-only,simd-sha512 --example replay_llama_pair",
+    "adapter_sha256": "fbfea606901c4323378ae964803aa0ee9c984232c97e9768229d2cecb39868a6"
+  },
+  "package": {
+    "source_bytes": 61301104640,
+    "packed_bytes": 31691294720,
+    "raw_diagonal_bytes": 52918806528,
+    "packed_diagonal_bytes": 23310995700,
+    "source_claims_bytes": 55997898240,
+    "packed_claims_bytes": 26390087412,
+    "source_manifest_sha256": "f1e1ebb04b5e6d7f4ada9dd25cb8f10ce74b70d923adce7ce54d85c73a7b1103",
+    "packed_manifest_sha256": "d5c7d94d07689dd961fa0e94e5c7703d6c025fddfd02c93ec326799ce6aa118b",
+    "encoded_v2_frames": 10752,
+    "v1_fallback_frames": 0,
+    "parts": 33,
+    "all_33_generated_sizes_and_sha256_match_independent_linux_repack": true,
+    "same_inode_all_arms": true,
+    "original_registry_sha512": "ab8976c8b689d2d2aa19b44bac35c5f890f7d66aa49d6edc9b3377a7241fdf941c0d055b1c849b54be65520c6c6310ef5d4b564faa96919c40ac52cd6f2920ec",
+    "original_request_sha512": "9c0b651f9d8a46908b33da335c83bd899b8c42a2ed02703acd6da7765c6a853dc8b4e4a57271bd01e8e2d94fb46365c96cafa18f5fd9afaaf793325ae18c2b17",
+    "original_job_json_sha256": "ff5d88cb27a6af6afe0733b793cada93589e1d71184ebd3c3984e11a033e8122"
+  },
+  "full_replay": {
+    "runs": [
+      {
+        "arm": "before",
+        "wall_seconds": 805.33,
+        "adapter_reported_seconds": 788.408093125,
+        "user_cpu_seconds": 385.91,
+        "system_cpu_seconds": 30.39,
+        "total_cpu_seconds": 416.3,
+        "max_rss_bytes_time_l": 712523776,
+        "verdict": "accept",
+        "binary_sha256": "c60a7daec76e0600a58e8722584693dfa0c5a9dc3962d4599cdfab0345576c02",
+        "native_sha256": "af9e0471597a7eb79002b04eadf75d75eb6f288456067da9254add5809b2d38d",
+        "native_bytes": 10167554,
+        "approx_start_utc": "2026-12-07T14:08:17.385Z",
+        "verdict_file_written_utc": "2026-12-07T14:21:42.715Z"
+      },
+      {
+        "arm": "after",
+        "wall_seconds": 814.64,
+        "adapter_reported_seconds": 795.4367932920001,
+        "user_cpu_seconds": 380.27,
+        "system_cpu_seconds": 26.24,
+        "total_cpu_seconds": 406.51,
+        "max_rss_bytes_time_l": 691978240,
+        "verdict": "accept",
+        "binary_sha256": "853bf47edffc8f0adc21865beb14774197577a49b6e7f4327804a52b7e5af4ca",
+        "native_sha256": "af9e0471597a7eb79002b04eadf75d75eb6f288456067da9254add5809b2d38d",
+        "native_bytes": 10167554,
+        "approx_start_utc": "2026-12-07T14:22:59.892Z",
+        "verdict_file_written_utc": "2026-12-07T14:36:34.532Z"
+      }
+    ],
+    "wall_time": {
+      "old_over_new": 0.9885716390061868,
+      "reduction_percent": -1.156047831323792
+    },
+    "user_cpu": {
+      "old_over_new": 1.0148315670444685,
+      "reduction_percent": 1.4614806561115357
+    },
+    "total_cpu": {
+      "old_over_new": 1.0240830483874936,
+      "reduction_percent": 2.3516694691328444
+    },
+    "results": {
+      "original_raw_native_sha256": "9ac8c165036dff80c0f6df211276cc74ae92e69d66742622e9063eb6e706936f",
+      "jobs_and_verdicts_pass_frozen_schemas": true,
+      "schema_harness_commit": "89fc6bc9e7c869f08e277cbd8cb3d6080568010d",
+      "packed_results_byte_identical": true,
+      "independent_linux_packed_native_sha256": "af9e0471597a7eb79002b04eadf75d75eb6f288456067da9254add5809b2d38d",
+      "complete_native_field_difference_for_packed_vs_raw": [
+        "claims_bytes"
+      ],
+      "full_vocabulary_digests_and_winners_checked": 1023,
+      "h100_positions_oracle_sha256": "c27088b1fbaa91b3a0a34522760cacf5bd6b413800e84ad0b95888e8119e60bb",
+      "block_state_and_trace_sha512_pairs": 32736,
+      "complete_continuation_checked": 512,
+      "registered_tiles": 336,
+      "groups": 32,
+      "opening_bytes": 2722397520,
+      "activation_bytes": 2556026880
+    }
+  },
+  "microbenchmark": {
+    "group_00_sha256": "34b2e1871466301524e35cb7428ff378064bbe3bb052e535aeed79fc8705ba8d",
+    "measured_driver_sha256": "176a16472b4073aeed10ec7307cdbec186df3fea009cb51cd46b1d4b26739368",
+    "corrected_run_log_sha256": "2ae0d0b301c9e30bd8e503f14989ac56bcb7fac7b7a9609af5bdf5068dcfad48",
+    "initial_build_failure_log_sha256": "f82f2d006f4cb08cd69190a40816d808cf083d2ddcf8c0d442f1d34c12a57378",
+    "fixture_sha256": "4743f87f022cd4623a4dec10aa19b54ce714469082bfe8e5206fcf0ffe728263",
+    "fixture_bytes": 21292032,
+    "signed_i32_words": 5322752,
+    "matrices": 128,
+    "diagonal_columns_per_matrix_histogram": {
+      "8": 14,
+      "9": 75,
+      "10": 32,
+      "11": 7
+    },
+    "slot_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      224
+    ],
+    "positions": [
+      0,
+      2,
+      4,
+      6,
+      8,
+      10,
+      12,
+      14,
+      16,
+      18,
+      20,
+      22,
+      24,
+      26,
+      28,
+      30
+    ],
+    "passes_per_timing": 20,
+    "arm_order": [
+      "baseline",
+      "candidate",
+      "candidate",
+      "baseline"
+    ],
+    "seconds": {
+      "baseline_decode": [
+        0.189596541,
+        0.185631708
+      ],
+      "baseline_encode": [
+        0.175989458,
+        0.176064667
+      ],
+      "candidate_decode": [
+        0.066765625,
+        0.067101209
+      ],
+      "candidate_encode": [
+        0.087597459,
+        0.090859208
+      ]
+    },
+    "mean_seconds": {
+      "baseline_decode": 0.1876141245,
+      "baseline_encode": 0.1760270625,
+      "candidate_decode": 0.066933417,
+      "candidate_encode": 0.0892283335
+    },
+    "decode_old_over_new": 2.8029963642824334,
+    "encode_old_over_new": 1.972770930435454,
+    "timing_scope": "Preloaded input and preflight public parity. Allocation and each codec call are inside the timed loop.",
+    "reproduction_driver_verified_from_archived_group": true
+  },
+  "coverage": {
+    "zigzag_bit_widths": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32
+    ],
+    "independent_bitwise_oracle_nonzero_widths": 32,
+    "row_counts_for_independent_bitwise_oracle": [
+      1,
+      7,
+      31,
+      127,
+      128
+    ],
+    "partial_final_block_fixture_rows": 131,
+    "invalid_padding_truncation_nonminimal_width_rejected": true
+  },
+  "measurement_conditions": {
+    "time_source": "/usr/bin/time -l around the Python adapter, including native child. CPU total is user plus system. Approximate UTC start uses verdict file timestamp minus measured elapsed time.",
+    "cache_policy": "Baseline then candidate with no forced cache eviction. Source archives share the same inodes.",
+    "concurrent_activity": "Shared workstation with independent workloads. Workspace cargo clippy/test/CLI verification used an external target on the same laptop filesystem from about 14:21:15 to 14:24:04 UTC, overlapping the end of the baseline and beginning of the candidate.",
+    "other_local_diagnostics": "Concurrent metadata and report checks inspected the local filesystem, including one roughly 10-second temporary-tree filename scan during the candidate. The provenance checks used the saved per-part hashes and inode identities without a second full archive hash pass.",
+    "candidate_iostat_snapshot": {
+      "started_utc": "2026-12-07T14:26:26Z",
+      "sample_period_seconds": 2,
+      "disk": "disk0",
+      "system_wide_MB_per_second": [
+        2154.22,
+        1880.69
+      ],
+      "system_wide_transfers_per_second": [
+        61799,
+        50220
+      ],
+      "host_load_averages_before_samples": [
+        7.39,
+        8.43,
+        8.94
+      ],
+      "attribution": "System-wide counters. No per-process attribution or matched baseline sample."
+    }
+  },
+  "discarded_attempts": [
+    "The initial microbenchmark failed to build because the driver called a nonexistent WireCursor method. The corrected run produced the eight timings.",
+    "The first full-replay wrapper changed working directory, invalidating relative inputs. The adapter returned no_verdict; no timing from that invocation is used.",
+    "The accepted baseline passed the native verifier, then its first comparison helper incorrectly expected the packed byte-count field to equal the raw v1 value and stopped before the candidate. The final paired check reused that accepted baseline and compared both arms against the prior independent Linux packed result and raw original."
+  ]
+}

@@ -1,0 +1,240 @@
+{
+  "evidence_class": "MeasuredHardware",
+  "date_utc": "2026-12-07",
+  "scope": "Public numerical generation for slot 1 request 00 with 512 prompt tokens, 512 greedy decisions and an empty initial KV cache. Each arm ran once per checkpoint on the same board. Issuance and verification have separate timings.",
+  "hardware": {
+    "gpu": "NVIDIA H200",
+    "gpu_count": 1,
+    "vram_mib": 143771,
+    "driver": "595.112.07",
+    "power_limit_w": 700,
+    "linux": "5.15.0-202-generic"
+  },
+  "runtime": {
+    "torch": "2.6.0+cu124",
+    "numpy": "2.1.3",
+    "cublas_workspace_config": ":4096:8",
+    "tf32": false,
+    "OMP_NUM_THREADS": 2,
+    "OPENBLAS_NUM_THREADS": 2,
+    "MKL_NUM_THREADS": 2
+  },
+  "method": "Setup includes coefficient and overlap checks. Streaming includes capture hashing and writing through close. CUDA caches and CPU load were uncontrolled. The baseline uses blocked FP64 matrix multiplication. The decoder candidate loads BF16 weights and inputs, widens exactly, accumulates in binary64 and checks outward BF16 endpoints. The final candidate also certifies FP64 prefill estimates on the GPU. An ambiguous result requires the exact integer dot product.",
+  "changed_tensor": {
+    "tensor": "model.layers.0.self_attn.k_proj.weight",
+    "index": 0,
+    "old": "d6bd",
+    "new": "d5bd",
+    "unit": "one stored BF16 step at row zero, column zero (little endian)",
+    "digest_w": "sha512:55aaedcbedb3e27beaac01c3e1ffb44dd211bb9c2f5caa5439ae2d6d0033486890e4929523af6551a5fc3117bd604c6c4aa466c34b9a22ec4c6b9acda37cc972",
+    "digest_w_prime": "sha512:8883b08c2bf15a704464aad41137fbb1056090accf2e505b9cffd876f72cf59fde98635f139afe2a0ef323527ce599bdf25546b85425aff937c9f1b1b5d87cd6",
+    "digest_tool": "SHA-512 over complete raw BF16 tensor bytes, as in the Oboro registry"
+  },
+  "kernel_sources": {
+    "certified_decode": {
+      "revision": "2739c061bbdb9be0f3fd58b7d9234c989da9b830",
+      "device_build_sha256": {
+        "certified.so": "7f7c08095f44ad86b39681f55ff733be7fdc42f862bdf45293340973c6086766",
+        "bf16_gemv.cu": "f3d5bb76910894ed6d16e07ec11b9237b598441a53bc7e1e73bfdee17d92df09",
+        "canonical_linear.py": "bf9733e30fa6f70d9e6c28c04b8446eb1b37ae88295e633c809af62a1d2286a9"
+      }
+    },
+    "certified_prefill_and_decode": {
+      "revision": "ddef9183527d8d9c12adabbc776222a0edb9f130",
+      "device_build_sha256": {
+        "certified.so": "0f99cb1117da5090633aff98cd7ad829a1a6869ed7699eef9bd4b2df8dc6b5af",
+        "bf16_gemv.cu": "8d9a9b6cfbc5a4257bdeef5c2a1ee5d9795f8cad54039cc04bb8b492bc63ca25",
+        "canonical_linear.py": "d265e28a278e2e10714a3cb60be8270bdd379f6eacaa0870c162433c7fba7ad0"
+      }
+    },
+    "native_exact_bins": {
+      "revision": "74456374b5143ec1c6165da6845026b058bfa725",
+      "device_build_sha256": {
+        "bins.so": "77bf8554db17087b1a262bd4d9bfb879f459b802ebb41b36aa9082cfa58555bb",
+        "bf16_gemv.cu": "b9790d28d15da69f39e881c020e7645b714514b4f1dc7361c0eccfa3b26f9047",
+        "canonical_linear.py": "0a065ff92381df731380c95690e54ea4892e29406d8bf8a3ce97edf1fd48e822"
+      }
+    }
+  },
+  "device_tests": {
+    "final_passed": 5,
+    "boundary_coverage": "For each sign, all 32,639 adjacent finite magnitude pairs were tested at the midpoint and with opposite signed minimum-product sticky terms. Tests also cover exact cancellation, signed zero, finite overflow handling, distinct row and position bounds and returning to blocked prefill after decoding."
+  },
+  "checks_by_checkpoint": {
+    "original": {
+      "identical_outputs": {
+        "physical_bytes": 5634258432,
+        "capture_sha512": "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+        "final_kv_sha512": "3cca8346b50a332130c20f7ec4ea44b30cbb2ca8aaae7da9fd7819b41f1a019599f7c9dd903ee20689073c7a043d66a5ad4dcc39fa484d2c3c506b026fcd8801",
+        "positions_sha512": "b75a2cec86af34a3a505001243dfabd1d8c96ca0b0c72b9d416db407fd3b7df31494e5d035f77b58685c6dc613f4b9da2dd9dd6e525a12fde29f7b10db8671fd",
+        "reply_sha512": "163e91dca843055d7eb59f9ab30e62c448aa8ea246e0bcd6ab64fe0521085fc823b012218f887a8b3a3393ed0dcfcbfbcb82e8f72704209b4afdfc7cfae9ee0e",
+        "grids_sha512": "92a6f64feef2ef29c7f44ef1d7987717cb5451b4bc9ca131551c41ed74e13cf85ac051380fc6cadcbdc3d07b83715928adf55a5508c36b826c235e0f812e0ca2"
+      },
+      "steps": 1023,
+      "decisions": 512,
+      "roles_per_step": 225,
+      "timings": {
+        "blocked_fp64": {
+          "setup_and_overlap_seconds": 28.65651467209682,
+          "prefill_through_first_decision_seconds": 79.483051255811,
+          "remaining_511_steps_seconds": 147.45583458431065,
+          "stream_seconds_including_capture_hash_and_write": 226.93888584012166,
+          "torch_peak_allocated_bytes": 60113813504,
+          "revision": "de1ffa44f75fa480357d0bc3a202ee8d0b0d2f90",
+          "setup_plus_stream_seconds": 255.59540051221848
+        },
+        "certified_decode": {
+          "setup_and_overlap_seconds": 30.55181459384039,
+          "prefill_through_first_decision_seconds": 79.42864885088056,
+          "remaining_511_steps_seconds": 106.48783958796412,
+          "stream_seconds_including_capture_hash_and_write": 185.91648843884468,
+          "torch_peak_allocated_bytes": 60113813504,
+          "revision": "2739c061bbdb9be0f3fd58b7d9234c989da9b830",
+          "setup_plus_stream_seconds": 216.46830303268507
+        },
+        "certified_prefill_and_decode": {
+          "setup_and_overlap_seconds": 33.25022335210815,
+          "prefill_through_first_decision_seconds": 57.66875043604523,
+          "remaining_511_steps_seconds": 106.96282739378512,
+          "stream_seconds_including_capture_hash_and_write": 164.63157782983035,
+          "torch_peak_allocated_bytes": 60125669888,
+          "revision": "ddef9183527d8d9c12adabbc776222a0edb9f130",
+          "setup_plus_stream_seconds": 197.8818011819385
+        },
+        "native_exact_bins": {
+          "setup_and_overlap_seconds": 27.622012171894312,
+          "prefill_through_first_decision_seconds": 54.87569301528856,
+          "remaining_511_steps_seconds": 111.986976348795,
+          "stream_seconds_including_capture_hash_and_write": 166.86266936408356,
+          "torch_peak_allocated_bytes": 60125669888,
+          "revision": "74456374b5143ec1c6165da6845026b058bfa725",
+          "setup_plus_stream_seconds": 194.48468153597787
+        }
+      }
+    },
+    "changed": {
+      "identical_outputs": {
+        "physical_bytes": 5634258432,
+        "capture_sha512": "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+        "final_kv_sha512": "3cca8346b50a332130c20f7ec4ea44b30cbb2ca8aaae7da9fd7819b41f1a019599f7c9dd903ee20689073c7a043d66a5ad4dcc39fa484d2c3c506b026fcd8801",
+        "positions_sha512": "b75a2cec86af34a3a505001243dfabd1d8c96ca0b0c72b9d416db407fd3b7df31494e5d035f77b58685c6dc613f4b9da2dd9dd6e525a12fde29f7b10db8671fd",
+        "reply_sha512": "163e91dca843055d7eb59f9ab30e62c448aa8ea246e0bcd6ab64fe0521085fc823b012218f887a8b3a3393ed0dcfcbfbcb82e8f72704209b4afdfc7cfae9ee0e",
+        "grids_sha512": "92a6f64feef2ef29c7f44ef1d7987717cb5451b4bc9ca131551c41ed74e13cf85ac051380fc6cadcbdc3d07b83715928adf55a5508c36b826c235e0f812e0ca2"
+      },
+      "steps": 1023,
+      "decisions": 512,
+      "roles_per_step": 225,
+      "timings": {
+        "blocked_fp64": {
+          "setup_and_overlap_seconds": 33.22035990515724,
+          "prefill_through_first_decision_seconds": 111.04965237015858,
+          "remaining_511_steps_seconds": 148.83725206693634,
+          "stream_seconds_including_capture_hash_and_write": 259.8869044370949,
+          "torch_peak_allocated_bytes": 60113813504,
+          "revision": "de1ffa44f75fa480357d0bc3a202ee8d0b0d2f90",
+          "setup_plus_stream_seconds": 293.10726434225217
+        },
+        "certified_decode": {
+          "setup_and_overlap_seconds": 33.797286008019,
+          "prefill_through_first_decision_seconds": 82.203731931746,
+          "remaining_511_steps_seconds": 106.66681660944596,
+          "stream_seconds_including_capture_hash_and_write": 188.87054854119197,
+          "torch_peak_allocated_bytes": 60113813504,
+          "revision": "2739c061bbdb9be0f3fd58b7d9234c989da9b830",
+          "setup_plus_stream_seconds": 222.66783454921097
+        },
+        "certified_prefill_and_decode": {
+          "setup_and_overlap_seconds": 33.32720946799964,
+          "prefill_through_first_decision_seconds": 74.41496500419453,
+          "remaining_511_steps_seconds": 108.28407545387745,
+          "stream_seconds_including_capture_hash_and_write": 182.69904045807198,
+          "torch_peak_allocated_bytes": 60125669888,
+          "revision": "ddef9183527d8d9c12adabbc776222a0edb9f130",
+          "setup_plus_stream_seconds": 216.0262499260716
+        },
+        "native_exact_bins": {
+          "setup_and_overlap_seconds": 30.27032957226038,
+          "prefill_through_first_decision_seconds": 42.40394106460735,
+          "remaining_511_steps_seconds": 93.77152516227216,
+          "stream_seconds_including_capture_hash_and_write": 136.1754662268795,
+          "torch_peak_allocated_bytes": 60125669888,
+          "revision": "74456374b5143ec1c6165da6845026b058bfa725",
+          "setup_plus_stream_seconds": 166.4457957991399
+        }
+      }
+    }
+  },
+  "reproduce": [
+    "Compile scripts/fidelity/bf16_gemv.cu with nvcc -arch=sm_90 -std=c++17 -O3 --ftz=false -Xcompiler -fPIC --shared and set OBORO_BF16_GEMV to the library path for the CUDA arms.",
+    "Run scripts/fidelity/test_canonical_linear.py on the device.",
+    "Use scripts/llama31-l1-batch.py --single-request with the pinned checkpoint, registered rope-1024.bin and frozen slot 1 prompt 00. Repeat with --changed-k-control and the prepared changed checkpoint. Use the thread counts and workspace configuration above.",
+    "Hash the complete capture and compare every position, reply token, activation grid and final KV digest to the corresponding blocked FP64 run."
+  ],
+  "host_fallback": {
+    "method": "The native fallback splits exact, signed BF16 products into nineteen int64 bins in units of 2^-266. Arbitrary-precision integer rounding still resolves each ambiguous row. The timings include setup, overlap checks, prefill, autoregressive generation and capture close.",
+    "device_tests_passed": 6,
+    "observations": "One full original and one full changed-checkpoint run of this source. Both matched all 1,023 position records and every capture byte. The original decode took longer in this observation. CPU load and cache state varied."
+  },
+  "host_rounding_on_second_h200": {
+    "hardware": {
+      "gpu": "NVIDIA H200",
+      "gpu_count": 1,
+      "linux": "6.8.0-155-generic",
+      "driver": "620.70.10",
+      "power_limit_w": 700,
+      "cpu_affinity": [
+        170,
+        171
+      ]
+    },
+    "method": "One baseline-first paired run on a second shared machine. Both arms process slot 1 request 00 with native exact bins. The candidate rounds host binary64 arrays in a single integer pass. CPU verification and storage traffic overlapped parts of the experiment. Cache state was uncontrolled.",
+    "arms": {
+      "before": {
+        "revision": "74456374b5143ec1c6165da6845026b058bfa725",
+        "sha256": {
+          "ops.so": "4e8c493d5d4abe915085313089a5d64261a36905c18907e56d07fe44b69b4e96",
+          "bf16_gemv.cu": "b9790d28d15da69f39e881c020e7645b714514b4f1dc7361c0eccfa3b26f9047",
+          "canonical_ops.py": "683624b80971fbb1287ea0ceb86215c6eda41c9639dece47baaae1ed7a90ecdf",
+          "canonical_linear.py": "0a065ff92381df731380c95690e54ea4892e29406d8bf8a3ce97edf1fd48e822"
+        },
+        "generation_batch": 1,
+        "setup_seconds": 29.23187576300552,
+        "prefill_seconds": 44.08433783899818,
+        "decode_and_finalize_seconds": 94.17361587499909,
+        "total_seconds": 167.48982976299885,
+        "peak_tensor_bytes": 60125669888,
+        "remaining_511_steps_seconds": 93.83277951199852
+      },
+      "after": {
+        "revision": "558a1cdd76678f5fa5523cc61a0db1aa8930f274",
+        "sha256": {
+          "ops.so": "17780b1d8e2109567019e8e10634975104843751ceafd3ea895c07e8bc60331a",
+          "bf16_gemv.cu": "1b59fa8a32a2b2dc70656d36aaa6f923fe307fe99e307d6e20fb0391cf7a3a62",
+          "canonical_ops.py": "9fb7cc5dac4df865f2bd1c9ee6894804adfcaa97749ea0c5c01f8041dd62a2a4",
+          "canonical_linear.py": "0a065ff92381df731380c95690e54ea4892e29406d8bf8a3ce97edf1fd48e822"
+        },
+        "generation_batch": 1,
+        "setup_seconds": 34.181179107996286,
+        "prefill_seconds": 46.092575007998676,
+        "decode_and_finalize_seconds": 82.34608321700216,
+        "total_seconds": 162.6198378609988,
+        "peak_tensor_bytes": 60125669888,
+        "remaining_511_steps_seconds": 82.00966904000234
+      }
+    },
+    "tests": {
+      "candidate_passed": 7,
+      "host_rounding": "Both signs of every finite adjacent BF16 midpoint, the overflow threshold, signed zeros, and the next binary64 values on both sides. A fixed-seed random finite binary64 sample, scalar, strided and empty inputs also matched the independent NumPy implementation."
+    },
+    "equality": {
+      "physical_capture_bytes": 5634258432,
+      "physical_capture_sha512": "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+      "final_kv_sha512": "3cca8346b50a332130c20f7ec4ea44b30cbb2ca8aaae7da9fd7819b41f1a019599f7c9dd903ee20689073c7a043d66a5ad4dcc39fa484d2c3c506b026fcd8801",
+      "equal_files": [
+        "positions.json",
+        "reply.json",
+        "activation-grid-widths.u8"
+      ]
+    }
+  }
+}

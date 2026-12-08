@@ -214,3 +214,124 @@ fn strict_statement_admission_and_confidential_verification_remain_separate() {
         Err(oboro::VerifyError::ConfidentialProfileUnavailable)
     );
 }
+
+#[test]
+fn escrow_token_rows_rebuild_the_client_root_and_bind_it_to_v2() {
+    use oboro::core::wire::{PrivateInferenceInputV2, PrivateTokenSourceV2};
+    use oboro::core::{Redacted, Vocabulary, M31};
+    use oboro::pcs::wire::begin_private_inference_v2;
+    use oboro::pcs::{
+        eval_circle_coeff_row, mask_prefix::MaskPrefixLayout, CirclePoint, SaltedMerkleTree512,
+    };
+    use oboro::prover::{PrivateOutputChecks, PrivateTokenOpening, PrivateTokenPlan};
+    use oboro::verifier::bind_private_inference_prefix_v2;
+    let witness = PzkIoWitness::new(SESSION, 0, vec![1, 0, 45, 17]).unwrap();
+    let plan = PrivateTokenPlan {
+        source_id: 73,
+        request_index: 0,
+        vocabulary: Vocabulary::Llama3_8B,
+        checked_capacity: 16,
+        layout: MaskPrefixLayout::new(16, 5, 6, 1, 1, 1).unwrap(),
+    };
+    let opening = PrivateTokenOpening {
+        masks: Redacted::new(std::array::from_fn(|r| {
+            [1, 2, 3].map(|i| M31::new(3 * r as u32 + i)).to_vec()
+        })),
+        salts: Redacted::new((0..64).map(|i| [i; 64]).collect()),
+    };
+    let root = witness
+        .token_source_root(&plan, 2, PrivateOutputChecks::Subset(&[1]), &opening)
+        .unwrap();
+    // Independently enumerate the masked polynomial at *every* coset point.
+    let values = [[1, 1, 1, 1], [0, 0, 1, 1], [0, 0, 0, 1], [1, 0, 45, 17]];
+    let columns = CirclePoint::standard_coset_domain(6)
+        .unwrap()
+        .into_iter()
+        .map(|p| {
+            values
+                .iter()
+                .enumerate()
+                .map(|(r, v)| {
+                    let mut rows = vec![M31::ZERO; 32];
+                    rows[..3].copy_from_slice(&opening.masks.expose_secret()[r]);
+                    rows[3..7].copy_from_slice(&v.map(M31::new));
+                    eval_circle_coeff_row(&rows, 5, p)
+                })
+                .collect()
+        })
+        .collect::<Vec<_>>();
+    let independent =
+        SaltedMerkleTree512::build(73, &columns, opening.salts.expose_secret().clone()).unwrap();
+    assert_eq!(independent.root(), root);
+    for (boundary, selection) in [
+        (1, PrivateOutputChecks::Subset(&[2])),
+        (2, PrivateOutputChecks::FullCompletion),
+    ] {
+        assert_ne!(
+            witness
+                .token_source_root(&plan, boundary, selection, &opening)
+                .unwrap(),
+            root
+        );
+    }
+    let wrong_slot = PrivateTokenPlan {
+        request_index: 1,
+        ..plan
+    };
+    assert!(witness
+        .token_source_root(
+            &wrong_slot,
+            2,
+            PrivateOutputChecks::FullCompletion,
+            &opening
+        )
+        .is_err());
+    let one_check = PrivateTokenPlan {
+        checked_capacity: 1,
+        ..plan
+    };
+    assert!(witness
+        .token_source_root(&one_check, 2, PrivateOutputChecks::FullCompletion, &opening)
+        .is_err());
+    let high_token = PzkIoWitness::new(SESSION, 0, vec![1, 128_256]).unwrap();
+    assert!(high_token
+        .token_source_root(&plan, 1, PrivateOutputChecks::FullCompletion, &opening)
+        .is_err());
+    assert!(witness
+        .token_source_root(&plan, 4, PrivateOutputChecks::FullCompletion, &opening)
+        .is_err());
+    for positions in [&[][..], &[2], &[0, 0]] {
+        assert!(witness
+            .token_source_root(&plan, 2, PrivateOutputChecks::Subset(positions), &opening)
+            .is_err());
+    }
+    let fresh = PrivateTokenOpening::fresh(&plan.layout).unwrap();
+    let fresh_root = witness
+        .token_source_root(&plan, 2, PrivateOutputChecks::Subset(&[1]), &fresh)
+        .unwrap();
+    assert_ne!(fresh_root, root);
+    let mut artifact = inference_container(&[witness]);
+    let ProofStatement::Inference(ref mut statement) = artifact.statement else {
+        unreachable!()
+    };
+    statement.t_new = 16;
+    statement.t_chk = 16;
+    let mut authorized = PrivateInferenceInputV2 {
+        profile: PROFILE,
+        flags: artifact.flags,
+        statement: (**statement).clone(),
+        token_sources: vec![PrivateTokenSourceV2 {
+            root,
+            output_rule: CheckedOutputRule::GreedyArgmaxLowestIndex,
+        }],
+    };
+    let limits = WireLimits::default();
+    let (body, _) = begin_private_inference_v2(&authorized, &limits).unwrap();
+    let mut bytes = authorized.header((8 + body.len()) as u64).encode().to_vec();
+    bytes.extend([0; 4]);
+    bytes.extend((body.len() as u32).to_le_bytes());
+    bytes.extend(body);
+    bind_private_inference_prefix_v2(&authorized, &bytes, &limits).unwrap();
+    authorized.token_sources[0].root = fresh_root;
+    assert!(bind_private_inference_prefix_v2(&authorized, &bytes, &limits).is_err());
+}

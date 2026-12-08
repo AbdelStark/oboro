@@ -1,5 +1,8 @@
 //! Public selector endpoints and Q51 scalar arithmetic.
 
+mod weights;
+pub use weights::*;
+
 use crate::IrError;
 use oboro_core::{Ext12M31, ExtensionField};
 
@@ -132,6 +135,16 @@ struct Member<'a> {
     selector: Option<SelectorRead<'a>>,
 }
 
+fn block_weight<F: ExtensionField>(block: usize, high_msb: &[F]) -> F {
+    high_msb
+        .iter()
+        .rev()
+        .enumerate()
+        .fold(F::ONE, |w, (i, &r)| {
+            w * if (block >> i) & 1 == 1 { r } else { F::ONE - r }
+        })
+}
+
 /// An independently prescribed, ordered map of disjoint selector members.
 /// Gaps in the check domain contribute zero.
 pub struct PublicSelectorPlan<'a> {
@@ -188,18 +201,11 @@ impl<'a> PublicSelectorPlan<'a> {
         let mut sum = F::ZERO;
         for member in &self.members {
             let (high, low) = point_msb.split_at(member.high_bits);
-            let block_weight = high.iter().rev().enumerate().fold(F::ONE, |w, (i, &r)| {
-                w * if (member.block >> i) & 1 == 1 {
-                    r
-                } else {
-                    F::ONE - r
-                }
-            });
             let local = member
                 .selector
                 .as_ref()
                 .map_or(F::ONE, |read| read.evaluate(low));
-            sum += block_weight * local;
+            sum += block_weight(member.block, high) * local;
         }
         Ok(sum)
     }

@@ -85,3 +85,48 @@ fn both_runtime_variants_implement_the_field_contract() {
         }
     }
 }
+
+fn sample(i: usize) -> Ext16M31 {
+    // Include 0, 1 and p - 1 limbs among scattered values.
+    Ext16M31::from_m31_limbs(std::array::from_fn(|j| {
+        let x = (i * 16 + j) as u64;
+        M31::new(match x % 7 {
+            0 => 0,
+            1 => 1,
+            2 => M31_PRIME - 1,
+            _ => (x.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 33) as u32 % M31_PRIME,
+        })
+    }))
+}
+
+#[test]
+fn deferred_interpolation_dot_equals_summed_products() {
+    for len in [0, 1, 2, 7, 64, 1000] {
+        let a: Vec<_> = (0..len).map(sample).collect();
+        let b: Vec<_> = (0..len).map(|i| sample(3 * i + 11)).collect();
+        let expected = a
+            .iter()
+            .zip(&b)
+            .fold(Ext16M31::ZERO, |s, (&x, &y)| s + x.mul_schoolbook(y));
+        assert_eq!(Ext16M31::dot(&a, &b), expected, "length {len}");
+    }
+}
+
+#[test]
+#[ignore = "timing only: cargo test --release -p oboro-core --test ext16 dot_timing -- --ignored --nocapture"]
+fn dot_timing() {
+    let n = 1 << 18;
+    let a: Vec<_> = (0..n).map(sample).collect();
+    let b: Vec<_> = (0..n).map(|i| sample(i + 5)).collect();
+    let t = std::time::Instant::now();
+    let folded = a
+        .iter()
+        .zip(&b)
+        .fold(Ext16M31::ZERO, |s, (&x, &y)| s + x * y);
+    let fold_time = t.elapsed();
+    let t = std::time::Instant::now();
+    let dot = Ext16M31::dot(&a, &b);
+    let dot_time = t.elapsed();
+    assert_eq!(dot, folded);
+    println!("{n} products: fold {fold_time:?}, deferred dot {dot_time:?}");
+}

@@ -102,6 +102,19 @@ impl Sha512Compress for RuntimeSha512 {
         }
     }
 
+    #[cfg(all(feature = "simd-sha512", target_arch = "x86_64"))]
+    fn compress_consecutive(state: &mut [u64; 8], bytes: &[u8; 512]) {
+        if Self::backend() == Sha512Backend::Avx2 {
+            // SAFETY: backend() detected AVX2. All four blocks belong to one chain.
+            unsafe { x86::compress_consecutive(state, bytes) }
+        } else {
+            for block in bytes.chunks_exact(128) {
+                let block = block.try_into().expect("complete SHA-512 block");
+                Self::compress_blocks(state, core::slice::from_ref(block));
+            }
+        }
+    }
+
     fn compress_four_blocks(states: &mut [[u64; 8]; 4], blocks: &[[u8; 128]; 4]) {
         match Self::backend() {
             #[cfg(all(feature = "simd-sha512", target_arch = "x86_64"))]

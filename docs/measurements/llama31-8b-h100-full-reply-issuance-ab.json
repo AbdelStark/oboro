@@ -1,0 +1,184 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_h100_full_reply_issuance_ab",
+  "evidence": "measured on one H100 SXM node; host-bound CPU phases, not hosted H200 wall time",
+  "job": {
+    "slurm_job": 10075,
+    "node": "h100-sxm-8-0",
+    "gpu": "NVIDIA H100 80GB HBM3, driver 580.173.02",
+    "cpus": 16,
+    "toolchain": "rust 1.95.0",
+    "base_commit": "5dd4996"
+  },
+  "input": "recorded frozen slot 1 request 00 (1023 positions, 32 cohorts) against node-local registration oboro198S-9454",
+  "layout": "hosted session layout: 10 concurrent lanes, head lane 224 with 4 tile workers, 32 lanes of 7 slots with 2",
+  "changes": [
+    "fold_rows multiplies each canonical M31 limb as i32, so the product is one signed 32x32 multiply",
+    "level encoder stages up to 64 MiB per Circle FFT call and transposes columns in blocks of 64",
+    "issuer and receiver built with -C target-cpu=x86-64-v3"
+  ],
+  "results": {
+    "base": {
+      "issue_wall_s": 102.33,
+      "verify_wall_s": 52.08,
+      "openings_thread_s": 1028.5,
+      "contractions_thread_s": 286.3,
+      "base_reconstruction_thread_s": 174.6
+    },
+    "optimized": {
+      "issue_wall_s": 91.27,
+      "verify_wall_s": 41.97,
+      "openings_thread_s": 834.0,
+      "contractions_thread_s": 299.6,
+      "base_reconstruction_thread_s": 178.8
+    }
+  },
+  "equivalence": {
+    "claims_digest_base": "22ce329bdda778914f12f2ed9ba63edd",
+    "claims_digest_optimized": "22ce329bdda778914f12f2ed9ba63edd",
+    "openings": "fresh successor salts make opening bytes differ per run; a second pass verified all 336 saved openings of each build against its claims before reuse"
+  },
+  "single_tile_profile_ms": {
+    "note": "slot 0 tile (4096 rows), one worker, x86-64-v3, before the encoder change unless noted",
+    "base_reconstruction": 230,
+    "contractions": 600,
+    "of_which_int8_gemm_calls": 250,
+    "claims_digest": 315,
+    "row_fold_before": 327,
+    "row_fold_after": 177,
+    "ext16_gemv": 63,
+    "level0_encode_before": 347,
+    "level0_encode_after": 259,
+    "level0_tree": 94,
+    "level0_column_open": 87,
+    "level0_reduce": 308,
+    "later_levels": 60
+  },
+  "limits": [
+    "11% on issuance. The remaining cost is spread over about ten CPU phases of 0.1 to 0.6 s per tile; no single phase dominates",
+    "contractions now return only diagonals; the remaining cost is the Ligerito opening (835 thread-s), base reconstruction (197) and claims hashing",
+    "one reply's claims are 30 GB on disk here; writing and hashing them bounds proving regardless of compute"
+  ],
+  "fused_contraction": {
+    "job": {
+      "slurm_job": 10078,
+      "node": "h100-sxm-8-0",
+      "cpus": 16
+    },
+    "change": "one driver call per tile chunk uploads the lanes and every weight digit plane once, runs the byte GEMM per plane and adds each lane to its diagonals on the device, and returns only the i32 diagonals with an out-of-range count",
+    "prev": {
+      "issue_wall_s": 91.37,
+      "verify_wall_s": 42.56,
+      "contractions_thread_s": 299.0,
+      "openings_thread_s": 839.5
+    },
+    "fused": {
+      "issue_wall_s": 83.25,
+      "verify_wall_s": 41.19,
+      "contractions_thread_s": 138.8,
+      "openings_thread_s": 835.3
+    },
+    "claims_digest_prev": "22ce329bdda778914f12f2ed9ba63edd",
+    "claims_digest_fused": "22ce329bdda778914f12f2ed9ba63edd",
+    "device_parity": "h100_kernel_parity passed, including device diagonals against the CPU reference on four shapes and the i32 overflow boundary"
+  },
+  "deferred_interpolation_dot": {
+    "job": {
+      "slurm_job": 10080,
+      "node": "h100-sxm-8-0",
+      "cpus": 16
+    },
+    "change": "each Ext16 inner product of a Ligerito row round sums the seven Toom-4 pointwise QM31 products and interpolates once (744219d)",
+    "prev": {
+      "issue_wall_s": 83.77,
+      "verify_wall_s": 42.18,
+      "cpu_user_s": 953.06,
+      "cpu_sys_s": 190.46
+    },
+    "dot": {
+      "issue_wall_s": 80.98,
+      "verify_wall_s": 41.19,
+      "cpu_user_s": 921.34,
+      "cpu_sys_s": 187.2
+    },
+    "claims_digest_prev": "22ce329bdda778914f12f2ed9ba63edd",
+    "claims_digest_dot": "22ce329bdda778914f12f2ed9ba63edd"
+  },
+  "lane_sweep": {
+    "job": {
+      "slurm_job": 10080
+    },
+    "note": "issue wall time of the dot build; parallel lanes, tile workers per lane, head-lane workers",
+    "rows": [
+      {
+        "parallel": 10,
+        "workers": 2,
+        "head": 4,
+        "issue_wall_s": 80.98
+      },
+      {
+        "parallel": 16,
+        "workers": 1,
+        "head": 2,
+        "issue_wall_s": 94.55
+      },
+      {
+        "parallel": 16,
+        "workers": 2,
+        "head": 4,
+        "issue_wall_s": 85.94
+      },
+      {
+        "parallel": 6,
+        "workers": 4,
+        "head": 8,
+        "issue_wall_s": 83.16
+      },
+      {
+        "parallel": 24,
+        "workers": 1,
+        "head": 2,
+        "issue_wall_s": 84.55
+      }
+    ],
+    "finding": "the hosted layout is already the fastest tried; about 14 of 16 CPUs stay busy, so issuance is CPU-bound",
+    "claims_digest": "22ce329bdda778914f12f2ed9ba63edd"
+  },
+  "base_reconstruction_profile": {
+    "job": {
+      "slurm_job": 10081
+    },
+    "note": "summed over the 336 tiles of one reply in thread-seconds",
+    "total_s": 188.2,
+    "pack_digits_s": 110.2,
+    "leaf_hashes_s": 39.3,
+    "merkle_parents_s": 32.0,
+    "packed_gb": 62.0
+  },
+  "malloc_huge_pages": {
+    "job": {
+      "slurm_job": 10110,
+      "node": "h100-sxm-8-0",
+      "cpus": 16,
+      "glibc": "2.39",
+      "thp": "enabled madvise, defrag madvise"
+    },
+    "change": "issuer lanes run with GLIBC_TUNABLES=glibc.malloc.hugetlb=1, so malloc advises transparent huge pages for the large tile buffers",
+    "off": {
+      "issue_wall_s": 82.43,
+      "verify_wall_s": 40.7,
+      "cpu_user_s": 928.43,
+      "cpu_sys_s": 187.05,
+      "minor_faults": 75905804
+    },
+    "on": {
+      "issue_wall_s": 79.53,
+      "verify_wall_s": 40.4,
+      "cpu_user_s": 946.03,
+      "cpu_sys_s": 124.84,
+      "minor_faults": 8950439
+    },
+    "claims_digest_off": "22ce329bdda778914f12f2ed9ba63edd",
+    "claims_digest_on": "22ce329bdda778914f12f2ed9ba63edd"
+  }
+}

@@ -59,6 +59,7 @@ unsafe extern "C" fn account_change(
 }
 
 // Keep these discriminants aligned with enum kernel in driver.c.
+#[derive(Clone, Copy)]
 #[repr(u32)]
 enum Kernel {
     Gemv = 0,
@@ -69,6 +70,7 @@ enum Kernel {
     SourceLeaves = 5,
     SourceColumns = 6,
     Gemm = 7,
+    Diagonals = 8,
 }
 
 struct Session {
@@ -166,7 +168,16 @@ impl Driver {
         cols: u32,
         degree: u32,
     ) -> Result<(), DeviceError> {
-        self.run(a, b, out, (Kernel::Gemv, [k, cols, degree], 0), valid_words)
+        let launch = (Kernel::Gemv, [k, cols, degree], 0);
+        if k >= 512 && cols >= 16_384 {
+            let scratch = k.div_ceil(32) as usize * 2048;
+            match self.run_with(a, b, out, launch, valid_words, &[] as &[u8], scratch) {
+                // Both allocation failures leave the original scratch-free path available.
+                Err(DeviceError::HbmBudgetExceeded { .. } | DeviceError::Allocation) => {}
+                result => return result,
+            }
+        }
+        self.run(a, b, out, launch, valid_words)
     }
 
     /// `lanes` and `weights` hold rows of `stride` bytes, `out` the `shape[1]`
@@ -180,6 +191,30 @@ impl Driver {
         stride: u64,
     ) -> Result<(), DeviceError> {
         self.run(lanes, weights, out, (Kernel::Gemm, shape, stride), |_| true)
+    }
+
+    /// Lanes and digit planes in, diagonal cells and a trailing overflow count
+    /// out. `table` holds every lane's first cell, then every lane's pitch.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn diagonals(
+        &self,
+        lanes: &[u8],
+        weights: &[i8],
+        table: &[u64],
+        out: &mut [i32],
+        shape: [u32; 3],
+        packed: u64,
+        work_bytes: usize,
+    ) -> Result<(), DeviceError> {
+        self.run_with(
+            lanes,
+            weights,
+            out,
+            (Kernel::Diagonals, shape, packed),
+            |_| true,
+            table,
+            work_bytes,
+        )
     }
 
     pub(super) fn dot(&self, a: &[u32], b: &[u32]) -> Result<u32, DeviceError> {

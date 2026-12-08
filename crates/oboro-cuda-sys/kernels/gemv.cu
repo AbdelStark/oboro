@@ -18,6 +18,20 @@ __device__ __forceinline__ unsigned tile_offset(unsigned row, unsigned k) {
     return (row / 8) * 256 + (k / 16) * 128 + (row % 8) * 16 + k % 16;
 }
 
+// Transpose four adjacent bytes from each of four K rows to one aligned
+// shared-memory word per column. Each selector below chooses byte j of both inputs.
+__device__ __forceinline__ void store_transposed(uint8_t *tile, unsigned column, unsigned krow,
+                                                 uint32_t v0, uint32_t v1,
+                                                 uint32_t v2, uint32_t v3) {
+    #pragma unroll
+    for (unsigned j = 0; j < 4; ++j) {
+        const auto pair01 = __byte_perm(v0, v1, 0x40 + 0x11 * j);
+        const auto pair23 = __byte_perm(v2, v3, 0x40 + 0x11 * j);
+        *reinterpret_cast<uint32_t *>(tile + tile_offset(column + j, krow)) =
+            __byte_perm(pair01, pair23, 0x5410);
+    }
+}
+
 __device__ __forceinline__ uint64_t descriptor(const void* tile) {
     const uint64_t address = __cvta_generic_to_shared(tile);
     // Bits [13:0], [29:16], [45:32] count 16-byte units. No swizzle.
@@ -64,14 +78,25 @@ __device__ __forceinline__ uint32_t recombine(int32_t d0, int32_t d1, int32_t d2
     return total < 0 && value != 0 ? p - value : value;
 }
 
-} // namespace
+__device__ __forceinline__ void store_challenge_tile(const uint32_t* challenge, uint8_t* tile,
+                                                     unsigned base, unsigned k, unsigned degree) {
+    const unsigned coord = threadIdx.x % 16;
+    const unsigned krow = (threadIdx.x / 16) * 4;
+    uint32_t limbs[4];
+    #pragma unroll
+    for (unsigned i = 0; i < 4; ++i) {
+        const unsigned row = base + krow + i;
+        limbs[i] = row < k && coord < degree ? challenge[size_t{row} * degree + coord] : 0;
+    }
+    store_transposed(tile, 4 * coord, krow, limbs[0], limbs[1], limbs[2], limbs[3]);
+}
 
 // One 128-thread warpgroup per CTA, one CTA per 64 columns, zero dynamic SMEM.
 // challenge[k][degree], weights[k][cols], out[cols][degree]. The checked host
 // bounds k <= 65793 and degree to 12 or 16 before this entry can run.
-extern "C" __global__ __launch_bounds__(128)
-void oboro_gemv_sm90(const uint32_t* challenge, const int8_t* weights, uint32_t* out,
-                     uint32_t k, uint32_t cols, uint32_t degree) {
+template<bool Packed>
+__device__ __forceinline__ void gemv(const uint32_t* challenge, const int8_t* weights,
+                                    uint32_t* out, uint32_t k, uint32_t cols, uint32_t degree) {
     // The host gives typed prelaunch errors. Enforce the arithmetic and
     // warpgroup contracts here as well, uniformly before touching either tile.
     const unsigned blocks = cols / 64 + (cols % 64 != 0);
@@ -90,22 +115,34 @@ void oboro_gemv_sm90(const uint32_t* challenge, const int8_t* weights, uint32_t*
     int32_t accum[32] = {};
 
     for (unsigned base = 0; base < k; base += 32) {
-        // Adjacent lanes read adjacent signed weights from the row-major matrix.
-        for (unsigned i = tid; i < 32 * 64; i += 128) {
-            const unsigned row = i / 64;
-            const unsigned col = col_base + i % 64;
-            a[tile_offset(i % 64, row)] = base + row < k && col < cols
-                ? weights[size_t{base + row} * cols + col] : 0;
-        }
-        for (unsigned i = tid; i < 32 * 16; i += 128) {
-            const unsigned row = i / 16;
-            const unsigned coord = i % 16;
-            const uint32_t word = base + row < k && coord < degree
-                ? challenge[size_t{base + row} * degree + coord] : 0;
+        const unsigned coord = tid % 16;
+        const unsigned column = 4 * coord;
+        const unsigned krow = (tid / 16) * 4;
+        if (cols % 4 == 0) {
+            uint32_t words[4];
             #pragma unroll
-            for (unsigned byte = 0; byte < 4; ++byte) {
-                b[tile_offset(4 * coord + byte, row)] = static_cast<uint8_t>(word >> (8 * byte));
+            for (unsigned i = 0; i < 4; ++i) {
+                const unsigned row = base + krow + i;
+                words[i] = row < k && col_base + column < cols
+                    ? *reinterpret_cast<const uint32_t *>(weights + size_t{row} * cols + col_base + column)
+                    : 0;
             }
+            store_transposed(reinterpret_cast<uint8_t *>(a), column, krow,
+                             words[0], words[1], words[2], words[3]);
+        } else {
+            // Adjacent lanes read adjacent signed weights from the row-major matrix.
+            for (unsigned i = tid; i < 32 * 64; i += 128) {
+                const unsigned row = i / 64;
+                const unsigned col = col_base + i % 64;
+                a[tile_offset(i % 64, row)] = base + row < k && col < cols
+                    ? weights[size_t{base + row} * cols + col] : 0;
+            }
+        }
+        if (Packed) {
+            reinterpret_cast<uint4 *>(b)[tid] =
+                reinterpret_cast<const uint4 *>(challenge)[(base / 32) * 128 + tid];
+        } else {
+            store_challenge_tile(challenge, b, base, k, degree);
         }
         // Publish this thread's ordinary shared writes to the async proxy,
         // then rendezvous before any lane issues WGMMA against the complete tile.
@@ -136,6 +173,32 @@ void oboro_gemv_sm90(const uint32_t* challenge, const int8_t* weights, uint32_t*
     }
 }
 
+} // namespace
+
+// Every output CTA uses the same challenge. A separate launch transposes each K tile once.
+extern "C" __global__ __launch_bounds__(128)
+void oboro_pack_challenge_sm90(const uint32_t* challenge, uint8_t* tiles, uint32_t k, uint32_t degree) {
+    if (k == 0 || k > 65793 || (degree != 12 && degree != 16) ||
+        blockDim.x != 128 || blockDim.y != 1 || blockDim.z != 1 ||
+        gridDim.x != (k + 31) / 32 || gridDim.y != 1 || gridDim.z != 1) {
+        asm volatile("trap;");
+        return;
+    }
+    store_challenge_tile(challenge, tiles + blockIdx.x * 2048, blockIdx.x * 32, k, degree);
+}
+
+extern "C" __global__ __launch_bounds__(128)
+void oboro_gemv_sm90(const uint32_t* challenge, const int8_t* weights, uint32_t* out,
+                     uint32_t k, uint32_t cols, uint32_t degree) {
+    gemv<false>(challenge, weights, out, k, cols, degree);
+}
+
+extern "C" __global__ __launch_bounds__(128)
+void oboro_gemv_packed_sm90(const uint32_t* tiles, const int8_t* weights, uint32_t* out,
+                            uint32_t k, uint32_t cols, uint32_t degree) {
+    gemv<true>(tiles, weights, out, k, cols, degree);
+}
+
 namespace {
 
 struct alignas(16) Piece { uint64_t lo, hi; };
@@ -159,26 +222,26 @@ extern "C" __global__ __launch_bounds__(128)
 void oboro_gemm_sm90(const uint8_t* lanes, const int8_t* weights, int32_t* out,
                      uint32_t k, uint32_t rows, uint32_t width, uint64_t stride) {
     const unsigned blocks = rows / 64 + (rows % 64 != 0);
-    if (k > 65793 || stride < k || stride % 16 != 0 || width == 0 || width > 64 ||
+    if (k > 65793 || stride < k || stride % 16 != 0 || width == 0 ||
         blockDim.x != 128 || blockDim.y != 1 || blockDim.z != 1 ||
-        gridDim.x != blocks || gridDim.y != 1 || gridDim.z != 1) {
+        gridDim.x != blocks || gridDim.y != 1 + (width - 1) / 64 || gridDim.z != 1) {
         asm volatile("trap;");
         return;
     }
     __shared__ __align__(16) int8_t a[64 * 32];
     __shared__ __align__(16) uint8_t b[64 * 32];
     const unsigned tid = threadIdx.x;
-    const unsigned row_base = 64 * blockIdx.x;
+    const unsigned row_base = 64 * blockIdx.x, lane_base = 64 * blockIdx.y;
     const uint64_t desc_a = descriptor(a);
     const uint64_t desc_b = descriptor(b);
     int32_t accum[32] = {};
 
     // Thread t owns K bytes [16h, 16h + 16) of tile row t / 2, with h = t % 2.
     const unsigned piece = tid / 2, half = 16 * (tid % 2);
-    const bool live_a = row_base + piece < rows, live_b = piece < width;
+    const bool live_a = row_base + piece < rows, live_b = lane_base + piece < width;
     const Piece* src_a = reinterpret_cast<const Piece*>(
         weights + size_t{row_base + piece} * stride + half);
-    const Piece* src_b = reinterpret_cast<const Piece*>(lanes + size_t{piece} * stride + half);
+    const Piece* src_b = reinterpret_cast<const Piece*>(lanes + size_t{lane_base + piece} * stride + half);
     Piece* dst_a = reinterpret_cast<Piece*>(a + tile_offset(piece, half));
     Piece* dst_b = reinterpret_cast<Piece*>(b + tile_offset(piece, half));
     for (unsigned base = 0; base < k; base += 32) {
@@ -198,7 +261,35 @@ void oboro_gemm_sm90(const uint8_t* lanes, const int8_t* weights, int32_t* out,
     #pragma unroll
     for (unsigned index = 0; index < 32; ++index) {
         const unsigned row = row_base + (tid / 32) * 16 + lane / 4 + 8 * ((index / 2) % 2);
-        const unsigned col = 8 * (index / 4) + 2 * (lane % 4) + index % 2;
+        const unsigned col = lane_base + 8 * (index / 4) + 2 * (lane % 4) + index % 2;
         if (row < rows && col < width) out[size_t{col} * rows + row] = accum[index];
+    }
+}
+
+// Signed digit diagonals from one weight plane's raw byte products out[lanes][rows].
+// The last lane carries ones, so it holds each row's weight sum. Lane l < lanes - 1
+// carried digit + 128, and its exact signed product joins cell
+// base[l] + row * pitch[l] + d. Lanes of one plane meet distinct cells.
+extern "C" __global__ __launch_bounds__(256)
+void oboro_diagonal_add_sm90(const int32_t* raw, const uint64_t* base, const uint64_t* pitch,
+                             int64_t* cells, uint32_t rows, uint32_t lanes, uint32_t d) {
+    const uint64_t count = uint64_t{lanes - 1} * rows;
+    const int32_t* ones = raw + uint64_t{lanes - 1} * rows;
+    for (uint64_t i = blockIdx.x * uint64_t{blockDim.x} + threadIdx.x; i < count;
+         i += uint64_t{gridDim.x} * blockDim.x) {
+        const uint32_t lane = (uint32_t)(i / rows), row = (uint32_t)(i % rows);
+        cells[base[lane] + uint64_t{row} * pitch[lane] + d] +=
+            int64_t{raw[i]} - 128 * int64_t{ones[row]};
+    }
+}
+
+// Narrow every diagonal to i32. out[count] counts the cells outside i32.
+extern "C" __global__ __launch_bounds__(256)
+void oboro_diagonal_narrow_sm90(const int64_t* cells, int32_t* out, uint64_t count) {
+    for (uint64_t i = blockIdx.x * uint64_t{blockDim.x} + threadIdx.x; i < count;
+         i += uint64_t{gridDim.x} * blockDim.x) {
+        const int64_t v = cells[i];
+        if (v < INT32_MIN || v > INT32_MAX) atomicAdd(reinterpret_cast<unsigned*>(out + count), 1u);
+        out[i] = (int32_t)v;
     }
 }

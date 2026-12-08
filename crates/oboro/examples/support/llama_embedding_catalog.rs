@@ -65,6 +65,45 @@ pub(super) fn enroll(args: &[String]) -> Result<()> {
         &mut OsCsprng::new()?,
     )?;
     let registry = ModelRegistry::seal(index.raw_sha512(), index.root(), norms, projections)?;
+    persist_index(directory, &index, &registry.encode()?)?;
+    println!(
+        r#"{{"kind":"registered_llama31_embedding_table","prior_registry_sha512":"{prior_pin}","registry_sha512":"{}","embedding_root":"{}","embedding_raw_sha512":"{}","private_index_bytes":{LLAMA31_EMBEDDING_INDEX_BYTES},"private_index_sha512":"{}","projection_roles":{PROJECTION_COUNT},"norm_rows":{NORM_COUNT}}}"#,
+        hex(&registry.digest()),
+        hex(&index.root()),
+        hex(&index.raw_sha512()),
+        hex(&index.digest())
+    );
+    Ok(())
+}
+
+pub(super) fn enroll_changed_k(args: &[String]) -> Result<()> {
+    let [directory, registration, shards @ ..] = args else {
+        return Err("expected NEW_REGDIR CHANGED_TILE_REGISTRATION SHARDS...".into());
+    };
+    let tiles = registered_tiles(Path::new(registration))?;
+    let mut cp = Llama31Bf16Checkpoint::open(shards, 64 << 20)?;
+    let index = cp.register_public_embedding_table(
+        EMBEDDING_SOURCE_ID,
+        tiles.embedding_raw,
+        &CudaKernelBackend::open(0)?,
+        &mut OsCsprng::new()?,
+    )?;
+    let bytes = ModelRegistry::encode_changed_k_control(
+        index.raw_sha512(),
+        index.root(),
+        tiles.norms,
+        tiles.projections,
+    )?;
+    persist_index(directory, &index, &bytes)?;
+    println!(
+        r#"{{"kind":"registered_changed_k_control","registry_sha512":"{}","private_index_sha512":"{}"}}"#,
+        hex(&sha512(&bytes)),
+        hex(&index.digest())
+    );
+    Ok(())
+}
+
+fn persist_index(directory: &str, index: &Llama31EmbeddingIndex, registry: &[u8]) -> Result<()> {
     fresh_dir(Path::new(directory), |stage| {
         fs::create_dir(stage.join("public"))?;
         fs::create_dir(stage.join("private"))?;
@@ -79,17 +118,9 @@ pub(super) fn enroll(args: &[String]) -> Result<()> {
         index.write(&mut out)?;
         out.flush()?;
         out.get_ref().sync_all()?;
-        fs::write(stage.join("public/registry.bin"), registry.encode()?)?;
+        fs::write(stage.join("public/registry.bin"), registry)?;
         Ok(())
-    })?;
-    println!(
-        r#"{{"kind":"registered_llama31_embedding_table","prior_registry_sha512":"{prior_pin}","registry_sha512":"{}","embedding_root":"{}","embedding_raw_sha512":"{}","private_index_bytes":{LLAMA31_EMBEDDING_INDEX_BYTES},"private_index_sha512":"{}","projection_roles":{PROJECTION_COUNT},"norm_rows":{NORM_COUNT}}}"#,
-        hex(&registry.digest()),
-        hex(&index.root()),
-        hex(&index.raw_sha512()),
-        hex(&index.digest())
-    );
-    Ok(())
+    })
 }
 
 pub(super) fn open(args: &[String]) -> Result<()> {

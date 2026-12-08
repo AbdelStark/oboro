@@ -124,7 +124,14 @@ fn register(
     Ok(())
 }
 
-fn seal(dir: &Path) -> Result<()> {
+struct RegisteredTiles {
+    embedding_raw: [u8; 64],
+    embedding_root: [u8; 64],
+    norms: Vec<Vec<u16>>,
+    projections: Vec<Vec<oboro::public_bf16_projection::Bf16ProjectionAnchor>>,
+}
+
+fn registered_tiles(dir: &Path) -> Result<RegisteredTiles> {
     let aux = slot_dir(dir, 0);
     let embedding = read_exact_file(&aux.join("embedding-root.bin"), 128)?;
     let width = llama3_1_8b().d_model;
@@ -137,16 +144,26 @@ fn seal(dir: &Path) -> Result<()> {
         let anchors = registered_anchors(&d, |grid, sha| Ok(tile_templates(role, grid, sha)?))?;
         projections.push(anchors);
     }
-    let registry = ModelRegistry::seal(
-        embedding[..64].try_into()?,
-        embedding[64..].try_into()?,
+    Ok(RegisteredTiles {
+        embedding_raw: embedding[..64].try_into()?,
+        embedding_root: embedding[64..].try_into()?,
         norms,
         projections,
-    )?;
+    })
+}
+
+fn seal(dir: &Path) -> Result<()> {
+    let RegisteredTiles {
+        embedding_raw,
+        embedding_root,
+        norms,
+        projections,
+    } = registered_tiles(dir)?;
+    let registry = ModelRegistry::seal(embedding_raw, embedding_root, norms, projections)?;
     let bytes = registry.encode()?;
     let public = dir.join("public");
     fs::create_dir_all(public.join("receipts"))?;
-    let opening = read_bounded(&aux.join("embedding.bin"), 16 << 10)?;
+    let opening = read_bounded(&slot_dir(dir, 0).join("embedding.bin"), 16 << 10)?;
     publish(&public.join("embedding.bin"), &opening)?;
     publish(&public.join("registry.bin"), &bytes)?;
     println!(
@@ -289,6 +306,9 @@ fn main() -> Result<()> {
         }
         if stage == "enroll-full-embedding" {
             return embedding_catalog::enroll(rest);
+        }
+        if stage == "enroll-changed-k-control" {
+            return embedding_catalog::enroll_changed_k(rest);
         }
         if stage == "open-enrolled-embedding" {
             return embedding_catalog::open(rest);

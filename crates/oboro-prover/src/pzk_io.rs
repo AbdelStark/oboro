@@ -1,5 +1,17 @@
 //! Private opening of an RFC-0004 §6 escrow commitment.
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod draw_journal;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub use draw_journal::{
+    PrivateApprovedProjection, PrivateApprovedSingletonModel, PrivateMatrixReference,
+    PrivateSingletonModelGeneration, PrivateSingletonModelRegistration,
+    PrivateTokenAwaitingModelOpening, PrivateTokenDrawJournal, PrivateTokenDrawReservation,
+    PrivateTokenOpeningGeneration, PrivateTokenPscBurn, PrivateTokenPscGeneration,
+};
+mod token_source;
+pub use token_source::{PrivateOutputChecks, PrivateTokenOpening, PrivateTokenPlan};
+
 use crate::ProverError;
 use core::fmt;
 use oboro_core::secret::{EntropyError, EntropySource, OsCsprng};

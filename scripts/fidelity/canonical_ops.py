@@ -5,8 +5,10 @@ complete equal-length prefixes. Its rotary table is the registered 128-word
 row for each position (64 cosines followed by 64 sines).
 """
 
+import ctypes
 import functools
 import hashlib
+import os
 import struct
 from pathlib import Path
 
@@ -27,16 +29,42 @@ def _words(x):
     return x
 
 
+@functools.lru_cache(maxsize=1)
+def _host_rounder(path):
+    if path:
+        kernel = getattr(ctypes.CDLL(path), "oboro_bf16_round_f64", None)
+        if kernel is not None:
+            kernel.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
+            return kernel
+    return None
+
+
 def _round_bits(x):
+    native = _host_rounder(os.environ.get("OBORO_BF16_GEMV"))
+    if native is None:
+        return _numpy_round_bits(x)
+    values = np.asarray(x, dtype=np.float64)
+    contiguous = np.ascontiguousarray(values)
+    out = np.empty(values.shape, dtype=np.uint16)
+    if native(contiguous.ctypes.data, out.ctypes.data, values.size):
+        raise ArithmeticError("invalid native BF16 rounding input")
+    return out[()] if values.ndim == 0 else out
+
+
+def _numpy_round_bits(x):
     """Direct binary64 to BF16 RNE, returning infinity on a rounding overflow."""
-    a = np.abs(x)
-    _, exp = np.frexp(a)
-    shift = np.maximum(exp - 8, -133)
-    m = np.rint(np.ldexp(a, -shift)).astype(np.int32)
-    raw = np.where(m < 128, m, (shift + 134) * 128 + m - 128)
-    return (np.minimum(raw, 0x7F80) | (np.signbit(x).astype(np.int32) << 15)).astype(
-        np.uint16
+    x = np.asarray(x, dtype=np.float64)
+    with np.errstate(over="ignore", under="ignore"):
+        approx = x.astype(np.float32)
+    bits = approx.view(np.uint32)
+    base = (bits >> 16).astype(np.uint16)
+    tail = bits & 0xFFFF
+    # Every BF16 midpoint is exactly representable in binary32. Only a
+    # midpoint needs the original binary64 value to avoid double rounding.
+    above_midpoint = np.where(
+        x == approx, (base & 1) != 0, np.signbit(x) ^ (x > approx)
     )
+    return base + ((tail > 0x8000) | ((tail == 0x8000) & above_midpoint))
 
 
 def _finite_result(raw):
@@ -163,9 +191,14 @@ def _span(a, axis):
     )
 
 
-def _matmul(a, b):
+def _matmul(a, b, *, cached_right=None):
     """Round each exact dot once. Shapes are [batch, KV head, row, inner/col]."""
-    fa, fb = F64[a], F64[b]
+    fa = F64[a]
+    if cached_right is None:
+        fb = F64[b]
+        max_b = np.max(np.abs(fb), axis=-2, keepdims=True)
+    else:
+        fb, max_b, span_b = cached_right
     n = a.shape[-1]
     # Some BLAS implementations set speculative floating-point flags in tail
     # lanes. Every actual finite BF16 dot here fits the binary64 exponent range.
@@ -177,9 +210,7 @@ def _matmul(a, b):
     # at most gamma_n * sum(abs(products)), gamma_n < 2*n*2^-53. Bound this sum
     # by n*max(abs(a))*max(abs(b)); extra slack covers the endpoint arithmetic.
     err = (
-        (8 * n * n * UNIT_ROUNDOFF)
-        * np.max(np.abs(fa), axis=-1, keepdims=True)
-        * np.max(np.abs(fb), axis=-2, keepdims=True)
+        (8 * n * n * UNIT_ROUNDOFF) * np.max(np.abs(fa), axis=-1, keepdims=True) * max_b
     )
     out = _round_bits(np.nextafter(estimates - err, -np.inf))
     uncertain = out != _round_bits(np.nextafter(estimates + err, np.inf))
@@ -187,7 +218,9 @@ def _matmul(a, b):
         # If every possible partial sum fits 53 bits on a common dyadic lattice,
         # the estimate is exact, even at a rounding midpoint or cancellation.
         bits = 16 + (n - 1).bit_length()
-        exact = _span(a, -1)[..., :, None] + _span(b, -2)[..., None, :] + bits <= 53
+        if cached_right is None:
+            span_b = _span(b, -2)
+        exact = _span(a, -1)[..., :, None] + span_b[..., None, :] + bits <= 53
         out[uncertain & exact] = _round_bits(estimates[uncertain & exact] + 0.0)
         for batch, head, r, c in np.argwhere(uncertain & ~exact):
             out[batch, head, r, c] = _exact_dot(a[batch, head, r], b[batch, head, :, c])

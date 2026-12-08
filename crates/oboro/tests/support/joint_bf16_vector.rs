@@ -748,6 +748,79 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
             .map_err(Box::new)
     };
     let (frames, opening) = prove(&all, &honest).unwrap();
+    // Exchange two complete positions inside a four-message hashing group. The
+    // arithmetic of both rows remains genuine, but their ordered opening changes.
+    let mut permuted_inputs = activations.clone();
+    let mut permuted_claims = honest.clone();
+    permuted_inputs[0].swap(1, 2);
+    permuted_claims[0].0.swap(1, 2);
+    permuted_claims[0].1.swap(1, 2);
+    let permuted = cohorts(&all, &context, &permuted_inputs, &permuted_claims);
+    assert!(anchor
+        .verify_reply_opening(&permuted, &opening, &limits)
+        .is_err());
+
+    // Two otherwise identical pending tile jobs still have distinct transcript contexts.
+    // Delivering this genuine result to the next slot or row tile must fail in both cases.
+    for (source_slot, output_row_offset) in [(7, 4), (0, 8)] {
+        let wrong_tile = |g| PublicProjectionContext {
+            source_slot,
+            output_row_offset,
+            ..context(g)
+        };
+        let claims = cohorts(&all, &wrong_tile, &activations, &honest);
+        assert!(anchor
+            .verify_reply_opening(&claims, &opening, &limits)
+            .is_err());
+    }
+    let (compressed, shared_opening) = anchor
+        .prove_reply_opening_with_encoding(
+            &cohorts(&all, &context, &activations, &honest),
+            &oboro_cuda::CpuReferenceGpuBackend,
+            packed.as_flattened(),
+            &tree,
+            &columns.as_slice(),
+            vec![vec![[20; 64]; 8]],
+            &limits,
+            oboro::public_bf16_projection::ReplyClaimsEncoding::Packed,
+            || {},
+        )
+        .unwrap();
+    assert_eq!(shared_opening, opening);
+    let decode = |g: usize, bytes: &[u8]| {
+        anchor
+            .read_cohort_claims(&context(g), &activations[g], bytes, &limits)
+            .map_err(Box::new)
+    };
+    let mut decoded: Vec<_> = compressed
+        .iter()
+        .enumerate()
+        .map(|(g, f)| decode(g, f).unwrap())
+        .collect();
+    assert_eq!(decoded, honest);
+    assert!(compressed
+        .iter()
+        .zip(&frames)
+        .all(|(c, f)| c[4] == 2 && c.len() < f.len()));
+    verify(&all, &decoded, &opening).unwrap();
+    let mut forged = compressed[0].clone();
+    forged[80] ^= 1; // Change one served word while retaining canonical diagonal blocks.
+    decoded[0] = decode(0, &forged).unwrap();
+    assert!(verify(&all, &decoded, &opening).is_err());
+    let first_width = 80 + 2 * anchor.rows;
+    for (offset, value) in [(first_width, 33), (4, 3), (7, 1)] {
+        let mut frame = compressed[0].clone();
+        frame[offset] = value;
+        assert!(decode(0, &frame).is_err());
+    }
+    for mut frame in [
+        compressed[0][..compressed[0].len() - 1].to_vec(),
+        [compressed[0].as_slice(), &[0]].concat(),
+    ] {
+        let length = (frame.len() - 16) as u64;
+        frame[8..16].copy_from_slice(&length.to_le_bytes());
+        assert!(decode(0, &frame).is_err());
+    }
 
     // The prover refuses a served word that its diagonals do not round to. The
     // reply issuer relies on this check, which runs before any frame exists.
@@ -822,6 +895,11 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
     let mut swapped = all.clone();
     swapped.swap(3, 4);
     assert!(verify(&swapped, &honest, &opening).is_err());
+    // Each half still contains its own complete cohorts and valid local digests.
+    // The global transcript binds which half occurs first.
+    let mut reversed_halves = all.clone();
+    reversed_halves.rotate_left(16);
+    assert!(verify(&reversed_halves, &honest, &opening).is_err());
     let mut repeated = all.clone();
     repeated[31] = 30;
     assert!(verify(&repeated, &honest, &opening).is_err());

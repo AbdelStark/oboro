@@ -8,6 +8,9 @@
 mod epoch_persistence;
 #[path = "support/mask_prefix.rs"]
 mod mask_prefix;
+#[cfg(all(feature = "proving", any(target_os = "linux", target_os = "macos")))]
+#[path = "support/private_cut_openings.rs"]
+mod private_cut_openings;
 #[path = "support/public_decoder_limits.rs"]
 mod public_decoder_limits;
 #[cfg(feature = "proving")]
@@ -30,6 +33,121 @@ use oboro::pcs::{
     MaskSlotId, PcsQuerySchedule, TailError,
 };
 use oboro::{ArithmeticProfile, Ext12M31, ObroHeader, RegimeFlags, Transcript512, M31};
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc12_bf16_rejects_products_swapped_across_lane_tiles() {
+    use oboro::cuda::{CpuReferenceGpuBackend, GpuKernelBackend};
+    use oboro::ir::native_fp::{Bf16DigitGrid, Bf16ProjectionContractions};
+
+    // Weight +1 times 65 signed inputs. The first lane of tile 1 carries -1.
+    let mut biased = [129; 65];
+    biased[64] = 127;
+    let products = CpuReferenceGpuBackend.int8_gemm(&[1], &biased, 1).unwrap();
+    let grid = Bf16DigitGrid::from_words(&[0x3f80, 0xbf80]).unwrap();
+    let check = |lane: usize, served| {
+        Bf16ProjectionContractions::verify_diagonal_outputs(
+            grid,
+            grid,
+            1,
+            1,
+            &[products[lane] - 128],
+            &[served],
+        )
+    };
+    check(0, 0x3f80).unwrap();
+    check(64, 0xbf80).unwrap();
+    assert!(check(64, 0x3f80).is_err());
+    assert!(check(0, 0xbf80).is_err());
+}
+
+#[path = "support/private_digit.rs"]
+mod private_digit;
+#[path = "support/private_token_q44.rs"]
+mod private_token_q44;
+#[path = "../../../tests/support/private_v2.rs"]
+mod private_v2;
+#[path = "support/private_witness_masks.rs"]
+mod private_witness_masks;
+
+#[test]
+fn nc_private_v2_replay_rejects_replaced_client_roots_and_missing_pushforwards() {
+    use oboro::pcs::wire::{
+        begin_private_lookup_roots_v2,
+        sections::{Phase1Roots, Phase2Roots},
+    };
+    use oboro::verifier::{
+        bind_private_lookup_roots_v2, PrivateLookupCountsV2, PrivateLookupPlanV2,
+    };
+    let (input, manifest) = private_v2::manifest_inputs();
+    let limits = oboro::core::WireLimits::default();
+    let counts = PrivateLookupCountsV2 {
+        kv_delta: 0,
+        vocab_pushforward: 1,
+        moe_pushforward: 0,
+    };
+    let plan = PrivateLookupPlanV2::from_verifier_manifest(
+        manifest,
+        input.statement.ir_static_digest,
+        counts,
+        &limits,
+    )
+    .unwrap();
+    let witnesses = Phase1Roots {
+        wit_roots: vec![[31; 64], [32; 64]],
+        ..Default::default()
+    };
+    let lookups = Phase2Roots {
+        mu_stack_roots: vec![[33; 64]],
+        vocab_pushforward_roots: vec![[34; 64]],
+        ..Default::default()
+    };
+    let (sections, _) =
+        begin_private_lookup_roots_v2(&input, &plan, &witnesses, &lookups, &limits).unwrap();
+    // Replace a registered source in a second structurally valid OBRM. The
+    // genuine caller input anchors the original manifest, even with identical IR.
+    let mut other = oboro::pcs::wire::ObmCertificate::from_obm_bytes(
+        manifest,
+        oboro::pcs::wire::ObmDecodeMode::VerifierOnly,
+    )
+    .unwrap();
+    other.sources[0].root[0] ^= 1;
+    let substituted = PrivateLookupPlanV2::from_verifier_manifest(
+        &other.to_verifier_obm_bytes().unwrap(),
+        input.statement.ir_static_digest,
+        counts,
+        &limits,
+    )
+    .unwrap();
+    let artifact = |sections: &[Vec<u8>; 3]| {
+        let len = 24 + sections.iter().map(Vec::len).sum::<usize>();
+        let mut bytes = input.header(len as u64).encode().to_vec();
+        for (id, body) in sections.iter().enumerate() {
+            bytes.extend([id as u8, 0, 0, 0]);
+            bytes.extend((body.len() as u32).to_le_bytes());
+            bytes.extend(body);
+        }
+        bytes
+    };
+    let proof = artifact(&sections);
+    assert!(bind_private_lookup_roots_v2(&input, &plan, &proof, &limits).is_ok());
+
+    assert!(bind_private_lookup_roots_v2(&input, &substituted, &proof, &limits).is_err());
+    let mut changed = input.clone();
+    changed.token_sources.swap(0, 1);
+    assert!(matches!(
+        bind_private_lookup_roots_v2(&changed, &plan, &proof, &limits),
+        Err(oboro::verifier::VerifyError::HeaderMismatchWithStatement)
+    ));
+    // Valid wire for zero pushforwards, rebuilt by an adversary attempting an early draw.
+    let mut truncated = sections;
+    truncated[2].truncate(4 + 64);
+    truncated[2].extend([0; 8]);
+    assert!(matches!(
+        bind_private_lookup_roots_v2(&input, &plan, &artifact(&truncated), &limits),
+        Err(oboro::verifier::VerifyError::InvalidPolicy { .. })
+    ));
+}
 
 fn test_transcript(domain: &[u8], flags: u8) -> Transcript512 {
     let header = ObroHeader::new(
@@ -606,6 +724,15 @@ fn ext16_rejects_modular_alias_in_challenge_encoding() {
     let mut bytes = Ext16M31::ONE.to_le_bytes();
     bytes[60..64].copy_from_slice(&M31_PRIME.to_le_bytes());
     assert_eq!(Ext16M31::read_le_bytes(&bytes), None);
+
+    // (-1)^2 folds once to p + 1. Omitting the final subtraction would
+    // give a noncanonical encoding of the same residue as 1.
+    let minus_one = -M31::ONE;
+    let scaled = Ext16M31::from_m31(minus_one).scale_m31(minus_one);
+    assert_eq!(scaled, Ext16M31::ONE);
+    let mut forged = scaled.to_le_bytes();
+    forged[..4].copy_from_slice(&(M31_PRIME + 1).to_le_bytes());
+    assert_eq!(Ext16M31::read_le_bytes(&forged), None);
 }
 
 #[test]
@@ -1275,6 +1402,159 @@ fn nc_1342_both_public_selector_points_and_values_are_required() {
 }
 
 #[test]
+fn nc14_public_fraction_layer_rejects_relabelled_branches_and_forged_cubics() {
+    use oboro::ir::bdt_gkr::{
+        CheckInstanceId, ColData, PublicFractionSide, PublicFractionTree, PublicRangeCheck,
+        PublicRangeRows,
+    };
+    let mut ids: Vec<i32> = (0..41).map(|i| i / 8 + i % 2).collect();
+    let mut counts = [M31::ZERO; 41];
+    for &value in &ids {
+        counts[value as usize] += M31::ONE;
+    }
+    let input = ColData::Narrow(ids.clone());
+    let id = CheckInstanceId((1 << 32) + 7);
+    let plan = [PublicRangeCheck {
+        id,
+        start: 0,
+        positions: 41,
+        table_len: 41,
+    }];
+    let rows = [PublicRangeRows {
+        id,
+        start: 0,
+        queries: &input,
+        counts: &counts,
+    }];
+    let begin = |flags, side| {
+        PublicFractionTree::<Ext12M31>::begin(
+            test_transcript(b"nc14/fractions", flags),
+            42,
+            &plan,
+            &rows,
+            0,
+            side,
+        )
+    };
+    let regular = || begin(0, PublicFractionSide::Queries).unwrap();
+    let (proof, end) = regular().prove().unwrap();
+    assert_eq!(
+        proof.iter().map(|p| p.rounds.len()).collect::<Vec<_>>(),
+        [0, 1, 2]
+    );
+    assert_eq!(regular().verify(&proof).unwrap().claim, end.claim);
+    // Swapping children preserves both parent gate identities. The authorized
+    // clear source fixes the two endpoints individually, including their order.
+    let mut swapped = proof.clone();
+    swapped[0].children.swap(0, 1);
+    assert!(matches!(
+        regular().verify(&swapped),
+        Err(IrError::InvalidLookup { .. })
+    ));
+    // Reciprocal scaling preserves the numerator and denominator of the join.
+    let mut scaled = proof.clone();
+    let pair = &mut scaled[2].children;
+    pair[0].numerator += pair[0].numerator;
+    pair[0].denominator += pair[0].denominator;
+    pair[1].numerator = pair[1].numerator.halve();
+    pair[1].denominator = pair[1].denominator.halve();
+    assert!(matches!(
+        regular().verify(&scaled),
+        Err(IrError::InvalidLookup { .. })
+    ));
+    let mut changed = proof.clone();
+    let cubic = &mut changed[1].rounds[0];
+    cubic[0] += Ext12M31::ONE;
+    cubic[1] -= Ext12M31::ONE;
+    assert!(matches!(
+        regular().verify(&changed),
+        Err(IrError::InvalidLookup { .. })
+    ));
+    assert!(regular().verify(&proof[..2]).is_err());
+    assert!(begin(0, PublicFractionSide::Multiplicities)
+        .unwrap()
+        .verify(&proof)
+        .is_err());
+    // Within an eight-leaf group this permutation preserves its rational
+    // function at every alpha. The original epoch fixes the ordered rows
+    // before alpha is sampled, so a proof from the previous order must fail.
+    ids.swap(0, 1);
+    let reordered = ColData::Narrow(ids);
+    let other_rows = [PublicRangeRows {
+        id,
+        start: 0,
+        queries: &reordered,
+        counts: &counts,
+    }];
+    let other = PublicFractionTree::<Ext12M31>::begin(
+        test_transcript(b"nc14/fractions", 0),
+        42,
+        &plan,
+        &other_rows,
+        0,
+        PublicFractionSide::Queries,
+    )
+    .unwrap();
+    assert!(other.verify(&proof).is_err());
+    assert!(begin(RegimeFlags::ZK_TV0, PublicFractionSide::Queries).is_err());
+    assert!(begin(RegimeFlags::B_SYNC, PublicFractionSide::Queries).is_err());
+}
+
+#[test]
+fn nc14_bare_quadratic_mask_product_distinguishes_equal_product_children() {
+    use oboro::core::Ext16M31;
+    use oboro::core::{wire::WireCursor, ExtensionField, WireError};
+    use oboro::pcs::wire::{ObpProof, VerifyError};
+
+    fn view<F: ExtensionField>(gamma: F, alpha: F) -> [F; 3] {
+        let [a, b, other_a, other_b] = [2, 3, 1, 6].map(F::from_i64);
+        assert_eq!(a * b, other_a * other_b);
+        let matches =
+            |a: F, b: F, [x, y, product]: [F; 3]| (x - a) * (y - b) == gamma * gamma * product;
+        let observe = |beta| [a + gamma * alpha, b + gamma * beta, alpha * beta];
+        // At fixed gamma and alpha exactly one beta passes both candidate tests.
+        let collision = F::from_i64(3) * (alpha + gamma.inv().unwrap());
+        assert!(matches(other_a, other_b, observe(collision)));
+        let observations = observe(collision + F::ONE);
+        assert!(matches(a, b, observations));
+        assert!(!matches(other_a, other_b, observations));
+        observations
+    }
+
+    let values = view(Ext12M31::W, Ext12M31::W + Ext12M31::ONE);
+    view(Ext16M31::Z, Ext16M31::Z + Ext16M31::ONE);
+    let mut proof =
+        include_bytes!("../../../fuzz/corpus/fuzz_obp_decode/compact-structure").to_vec();
+    ObpProof::from_obp_bytes(&proof, true).unwrap();
+    let (header, payload) = ObroHeader::decode_prefix(&proof, true).unwrap();
+    let mut reader = WireCursor::new(payload);
+    for id in 0..3 {
+        reader.read_section_allowing_flags(id, 1).unwrap();
+    }
+    let section = proof.len() - reader.remaining();
+    let (_, body) = reader.read_section(3).unwrap();
+    let original_len = body.remaining();
+    let count = section + 8 + original_len - 12;
+    let mut record = Vec::new();
+    for x in values {
+        x.write_le_bytes(&mut record);
+    }
+    proof[count..count + 4].copy_from_slice(&1u32.to_le_bytes());
+    let new_len = original_len + record.len();
+    proof[section + 4..section + 8].copy_from_slice(&(new_len as u32).to_le_bytes());
+    proof.splice(count + 4..count + 4, record);
+    let payload_len = (proof.len() - 16) as u64;
+    proof[..16]
+        .copy_from_slice(&ObroHeader::new(header.profile, header.flags, payload_len).encode());
+    assert!(matches!(
+        ObpProof::from_obp_bytes(&proof, true),
+        Err(VerifyError::Wire(WireError::InvalidRegimeCombination {
+            reason: "nonempty BDT-GKR transcript is unsupported"
+        }))
+    ));
+}
+
+#[test]
 fn nc_g4e_public_residual_stitch_binds_every_source_row_and_its_context() {
     use oboro::ir::cqis::{CarriedResidual2Limb, ResidualBoundary, ResidualPacking};
     let packing = ResidualPacking::Low16High8;
@@ -1784,4 +2064,352 @@ fn nc_linked_reply_rejects_substituted_state_skipped_group_and_changed_boundary_
             assert!(r.group_sha512(model, r.groups()).is_err());
         }
     }
+}
+
+#[cfg(all(feature = "proving", any(target_os = "linux", target_os = "macos")))]
+#[test]
+fn nc_private_token_draws_charge_raw_retries_and_survive_process_exit() {
+    use oboro::core::wire::IoDescriptors;
+    use oboro::core::{Vocabulary, WireLimits};
+    use oboro::pcs::mask_prefix::MaskPrefixLayout;
+    use oboro::prover::{
+        EpochError, EpochStorePolicy, FsWalEpochStore, PrivateOutputChecks,
+        PrivateTokenDrawJournal, PrivateTokenPlan, ProverError, PzkIoWitness,
+    };
+    use std::{env, fs, process};
+    const CHILD: &str = "OBORO_NC_PRIVATE_TOKEN_DRAW_JOURNAL";
+    let (mut input, _) = private_v2::manifest_inputs();
+    let witness = PzkIoWitness::new(input.statement.session_id, 0, vec![1, 2, 3]).unwrap();
+    let IoDescriptors::PZk(requests) = &mut input.statement.io_descriptors else {
+        unreachable!()
+    };
+    requests[0] = witness.descriptor().clone();
+    let plan = PrivateTokenPlan {
+        request_index: 0,
+        source_id: 17,
+        vocabulary: Vocabulary::Llama3_8B,
+        checked_capacity: 16,
+        layout: MaskPrefixLayout::new(16, 5, 6, 0, 3, 2).unwrap(),
+    };
+    let create = |path: &std::path::Path, q, policy| {
+        PrivateTokenDrawJournal::create(
+            &witness,
+            plan,
+            1,
+            PrivateOutputChecks::FullCompletion,
+            q,
+            path,
+            policy,
+        )
+    };
+    let limits = WireLimits::default();
+    if let Some(path) = env::var_os(CHILD) {
+        let source = create(path.as_ref(), 2, EpochStorePolicy::AllowLocalEpochWal).unwrap();
+        input.token_sources[0].root = *source.root();
+        let _burned = source.reserve(&input, vec![5, 5], &limits).unwrap();
+        process::exit(42);
+    }
+    let dir = env::temp_dir().join(format!("oboro-private-token-draws-{}", process::id()));
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("generation.wal");
+    assert!(matches!(
+        create(&path, 2, EpochStorePolicy::default()),
+        Err(ProverError::Epoch(EpochError::LocalWalNotAllowed))
+    ));
+    assert!(create(&path, 0, EpochStorePolicy::AllowLocalEpochWal).is_err());
+    assert!(create(&path, 7, EpochStorePolicy::AllowLocalEpochWal).is_err());
+    assert!(!path.exists());
+    let source = create(&path, 2, EpochStorePolicy::AllowLocalEpochWal).unwrap();
+    input.token_sources[0].root = *source.root();
+    let mut swapped = input.clone();
+    swapped.token_sources.swap(0, 1);
+    assert!(source.reserve(&swapped, vec![5, 5], &limits).is_err());
+    assert!(source.reserve(&input, vec![5], &limits).is_err());
+    assert!(source.reserve(&input, vec![5, 5, 5], &limits).is_err());
+    assert!(source.reserve(&input, vec![5, 64], &limits).is_err());
+    assert!(source
+        .reserve(
+            &input,
+            vec![5, 5],
+            &WireLimits {
+                max_batch_size: 1,
+                ..limits
+            }
+        )
+        .is_err());
+    let mut slots = std::thread::scope(|s| {
+        let mut handles = Vec::new();
+        for _ in 0..8 {
+            handles.push(
+                s.spawn(|| match source.reserve(&input, vec![5, 5], &limits) {
+                    Ok(receipt) => {
+                        assert_eq!(receipt.raw_draws(), &[5, 5]);
+                        assert_eq!(receipt.root(), source.root());
+                        Some(receipt.attempt())
+                    }
+                    Err(ProverError::Epoch(EpochError::EpochBudgetExhausted { .. })) => None,
+                    Err(e) => panic!("unexpected token reservation error: {e}"),
+                }),
+            );
+        }
+        handles
+            .into_iter()
+            .filter_map(|h| h.join().unwrap())
+            .collect::<Vec<_>>()
+    });
+    slots.sort_unstable();
+    assert_eq!(slots, [0, 1, 2]);
+    let state = FsWalEpochStore::open(&path)
+        .unwrap()
+        .reservation_progress()
+        .unwrap();
+    assert_eq!((state.reserved(), state.remaining()), (3, 0));
+    assert!(create(&path, 2, EpochStorePolicy::AllowLocalEpochWal).is_err());
+    let larger = PrivateTokenPlan {
+        layout: MaskPrefixLayout::new(16, 7, 8, 0, 65, 1).unwrap(),
+        ..plan
+    };
+    let bounded_path = dir.join("bounded.wal");
+    let _bounded = PrivateTokenDrawJournal::create(
+        &witness,
+        larger,
+        1,
+        PrivateOutputChecks::FullCompletion,
+        1,
+        &bounded_path,
+        EpochStorePolicy::AllowLocalEpochWal,
+    )
+    .unwrap();
+    assert_eq!(
+        FsWalEpochStore::open(&bounded_path)
+            .unwrap()
+            .reservation_progress()
+            .unwrap()
+            .capacity(),
+        64
+    );
+    let child = dir.join("crashed.wal");
+    let status = process::Command::new(env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "nc_private_token_draws_charge_raw_retries_and_survive_process_exit",
+        ])
+        .env(CHILD, &child)
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(42));
+    let reopened = FsWalEpochStore::open(&child)
+        .unwrap()
+        .reservation_progress()
+        .unwrap();
+    assert_eq!((reopened.reserved(), reopened.remaining()), (1, 2));
+    assert_ne!(state.model_root(), reopened.model_root());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn nc14_f13_rejects_relabelled_source_rows_with_equal_counts_and_weight_sum() {
+    use oboro::ir::bdt_gkr::{
+        CheckInstanceId, CutPartition, CutWeightKernelClaim, CutWeightMember, PublicCutWeightPlan,
+        PublicSelectorMember, PublicSelectorRead,
+    };
+    let cut = CutPartition {
+        instance_id: CheckInstanceId((1 << 32) + 77),
+        start: 4,
+        end: 8,
+        weight_elements_read: 2,
+    };
+    let member = |block| CutWeightMember {
+        source_id: 17,
+        geometry: PublicSelectorMember {
+            offset: 0,
+            local_bits: 2,
+            source_bits: 3,
+            source_block: block,
+            selector: Some(PublicSelectorRead {
+                bit_sources: &[0],
+                entries: &[false, true],
+            }),
+        },
+    };
+    // Two disjoint source blocks have identical raw selected sums, despite different wiring.
+    let weights = [0, 1, 0, 4, 0, 2, 0, 3];
+    assert_eq!(weights[1] + weights[3], weights[5] + weights[7]);
+    let trusted = PublicCutWeightPlan::new(cut, &[member(1)]).unwrap();
+    let wrong = PublicCutWeightPlan::new(cut, &[member(0)]).unwrap();
+    let z = [Ext12M31::W, Ext12M31::W + Ext12M31::ONE];
+    let y = [Ext12M31::ONE, Ext12M31::ZERO, Ext12M31::ONE];
+    let honest = CutWeightKernelClaim {
+        cut,
+        source_id: 17,
+        coefficient: (Ext12M31::ONE - z[0]) * z[1],
+    };
+    let verify = |claim: &_| trusted.verify_source_kernel(17, &z, &y, claim);
+    verify(&honest).unwrap();
+    let forged = wrong.source_kernel(17, &z, &y).unwrap();
+    assert_eq!(forged, Ext12M31::ZERO);
+    for claim in [
+        CutWeightKernelClaim {
+            coefficient: forged,
+            ..honest
+        },
+        CutWeightKernelClaim {
+            cut: CutPartition {
+                instance_id: CheckInstanceId(77),
+                ..cut
+            },
+            ..honest
+        },
+        CutWeightKernelClaim {
+            cut: CutPartition {
+                start: 14,
+                end: 18,
+                ..cut
+            },
+            ..honest
+        },
+        CutWeightKernelClaim {
+            source_id: 18,
+            ..honest
+        },
+    ] {
+        assert_eq!(verify(&claim), Err(IrError::F13CutWeightAccountMismatch));
+    }
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc14_private_weight_sumcheck_rejects_forged_rounds_and_retains_joint_openings() {
+    use oboro::ir::bdt_gkr::{
+        CheckInstanceId, CutPartition, CutWeightMember, PublicCutWeightPlan, PublicSelectorMember,
+        PublicSelectorRead,
+    };
+    use oboro::private_cut_weights::{CutWeightStatement, PrivateCutMasks};
+    let plan = PublicCutWeightPlan::new(
+        CutPartition {
+            instance_id: CheckInstanceId(1 << 50),
+            start: 19,
+            end: 23,
+            weight_elements_read: 2,
+        },
+        &[CutWeightMember {
+            source_id: 9,
+            geometry: PublicSelectorMember {
+                offset: 0,
+                local_bits: 2,
+                source_bits: 3,
+                source_block: 1,
+                selector: Some(PublicSelectorRead {
+                    bit_sources: &[0],
+                    entries: &[false, true],
+                }),
+            },
+        }],
+    )
+    .unwrap();
+    let z = [Ext12M31::W, Ext12M31::ONE];
+    let statement = CutWeightStatement {
+        plan: &plan,
+        source_id: 9,
+        source_root: [51; 64],
+        check_point_msb: &z,
+    };
+    let header = ObroHeader::new(
+        ArithmeticProfile::ExactCqis12M31WorldB,
+        RegimeFlags::default_zk_cached(),
+        0,
+    );
+    let weights = [0, 5, -4, 9, 1, 7, 3, -8];
+    let masks = PrivateCutMasks::prepare(3, 77, 0).unwrap();
+    let root = masks.commitment();
+    let messages = masks.prove(&header, &statement, &weights).unwrap();
+    let verified = statement
+        .replay(&header, &root, messages.masked_aggregate, &messages)
+        .unwrap();
+    let kernel = verified.claims().kernel;
+    assert_eq!(verified.claims().source_root, [51; 64]);
+    assert_eq!(verified.claims().schedule_digest, plan.schedule_digest());
+    let check = |m: &_| {
+        statement
+            .replay(&header, &root, messages.masked_aggregate, m)
+            .ok()
+    };
+    let mut changed = messages.clone();
+    changed.rounds[1][0] += Ext12M31::ONE;
+    assert!(check(&changed).is_none());
+    changed = messages.clone();
+    changed.rounds.pop();
+    assert!(check(&changed).is_none());
+    changed = messages.clone();
+    changed.mask_correction += Ext12M31::ONE;
+    assert!(check(&changed).is_none());
+    assert!(statement
+        .replay(
+            &header,
+            &root,
+            messages.masked_aggregate + Ext12M31::ONE,
+            &messages
+        )
+        .is_err());
+    // This two-endpoint forgery preserves the complete masked terminal equality.
+    // The returned state still requires the source and mask openings.
+    changed = messages.clone();
+    changed.masked_weight += Ext12M31::ONE;
+    changed.mask_correction -= kernel;
+    let pending = check(&changed).unwrap();
+    assert_ne!(
+        verified.claims().masked_weight,
+        pending.claims().masked_weight
+    );
+
+    for invalid in [
+        ObroHeader {
+            profile: ArithmeticProfile::NativeBf16Ziv,
+            ..header
+        },
+        ObroHeader {
+            version: 90,
+            ..header
+        },
+        ObroHeader {
+            payload_len: 1,
+            ..header
+        },
+        ObroHeader {
+            flags: RegimeFlags::from_bits_checked(0).unwrap(),
+            ..header
+        },
+        ObroHeader {
+            flags: RegimeFlags::from_bits_checked(header.flags.bits() | RegimeFlags::B_SYNC)
+                .unwrap(),
+            ..header
+        },
+    ] {
+        assert!(statement
+            .replay(&invalid, &root, messages.masked_aggregate, &messages)
+            .is_err());
+    }
+}
+
+#[cfg(feature = "simd-sha512")]
+#[test]
+fn public_reply_request_pin_rejects_reordered_complete_sha512_blocks() {
+    use oboro::public_bf16_model::ReplyRequest;
+    use oboro_core::Sha512;
+    use oboro_sha512_simd::RuntimeSha512;
+
+    let prompt: Vec<u32> = (0..256).collect();
+    let encoded = ReplyRequest::new(&prompt, &[42]).unwrap().encode();
+    let pin = |bytes: &[u8]| {
+        let mut hash = Sha512::new();
+        hash.update_with::<RuntimeSha512>(bytes);
+        hash.finalize()
+    };
+    let expected = pin(&encoded);
+    ReplyRequest::decode(&encoded, expected).unwrap();
+    let mut swapped = encoded;
+    let (before, after) = swapped.split_at_mut(256);
+    before[128..256].swap_with_slice(&mut after[..128]);
+    ReplyRequest::decode(&swapped, pin(&swapped)).unwrap();
+    assert!(ReplyRequest::decode(&swapped, expected).is_err());
 }

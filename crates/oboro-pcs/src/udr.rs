@@ -253,6 +253,17 @@ pub fn compute_policy3_udr_pcs_error(
     level_error::<Ext12M31>(c_cols, n_domain, log_total_rows, q_open)
 }
 
+/// Policy 3 numerical schedule for the registered challenge field. The caller
+/// accounts for all commitments and the hypotheses of its actual fold.
+pub fn compute_policy3_udr_pcs_error_for<F: ExtensionField>(
+    c_cols: usize,
+    n_domain: usize,
+    log_total_rows: u32,
+    q_open: usize,
+) -> Result<f64, UdrError> {
+    level_error::<F>(c_cols, n_domain, log_total_rows, q_open)
+}
+
 pub(crate) fn level_error<F: ExtensionField>(
     c_cols: usize,
     n_domain: usize,

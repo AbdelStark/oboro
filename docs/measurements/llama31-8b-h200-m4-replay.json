@@ -1,0 +1,457 @@
+{
+  "schema_version": 1,
+  "kind": "h200_public_reply_independent_physical_mac_cpu_replay",
+  "evidence_class": "measured H200-issued public BF16 package verified on a physically separate Apple CPU",
+  "scope": "Internal single-request public replay of frozen session 1 request 00.",
+  "workload": {
+    "id": "l1-l31-8b-p512-o512",
+    "inferenceproofs_commit": "89fc6bc9e7c869f08e277cbd8cb3d6080568010d",
+    "prompt_tokens": 512,
+    "reply_tokens": 512,
+    "positions": 1023,
+    "groups": 32
+  },
+  "mac_host": {
+    "chip": "Apple M4 Max",
+    "physical_cores": 16,
+    "performance_cores": 12,
+    "efficiency_cores": 4,
+    "unified_memory_bytes": 51539607552,
+    "system": "macOS 26.6.2 (25G83), Darwin 25.6.0 arm64",
+    "rustc": "1.99.1 (58cf8f9c3 2026-10-13)",
+    "llvm": "23.1.1",
+    "execution": "direct processes on a shared workstation, sequential runs; verifier-only,simd-sha512 release build"
+  },
+  "archive": {
+    "registry_sha512": "ab8976c8b689d2d2aa19b44bac35c5f890f7d66aa49d6edc9b3377a7241fdf941c0d055b1c849b54be65520c6c6310ef5d4b564faa96919c40ac52cd6f2920ec",
+    "request_sha512": "9c0b651f9d8a46908b33da335c83bd899b8c42a2ed02703acd6da7765c6a853dc8b4e4a57271bd01e8e2d94fb46365c96cafa18f5fd9afaaf793325ae18c2b17",
+    "independently_committed_registry_bytes": 569653,
+    "verifier_job_sha256": "ff5d88cb27a6af6afe0733b793cada93589e1d71184ebd3c3984e11a033e8122",
+    "source_manifest_sha256": "f1e1ebb04b5e6d7f4ada9dd25cb8f10ce74b70d923adce7ce54d85c73a7b1103",
+    "local_manifest_sha256": "9cc8f41b00f2898b40c90ccafb994ce4fce25b95a252b8ecc31c5185bbd98bb7",
+    "sha256_and_lengths_reconciled": true,
+    "transfer_seconds": 2090.820567165967,
+    "proof_bytes": 61301104640,
+    "part_count": 33,
+    "parts": [
+      {
+        "name": "group-00.tar",
+        "bytes": 1850613760,
+        "sha256": "34b2e1871466301524e35cb7428ff378064bbe3bb052e535aeed79fc8705ba8d"
+      },
+      {
+        "name": "group-01.tar",
+        "bytes": 1846005760,
+        "sha256": "492486fc39717739d1496da65dc79775084922c657c13c03d050418b928e1809"
+      },
+      {
+        "name": "group-02.tar",
+        "bytes": 1840005120,
+        "sha256": "3e6f9019a9d215c4417695d16bb57c5478ce1a75a576f54de2cd7c0801cffa84"
+      },
+      {
+        "name": "group-03.tar",
+        "bytes": 1845626880,
+        "sha256": "3ccd74c07785b7ca54e91160b9e69f662f5fad8eac4dadf5da30ec947b1d6547"
+      },
+      {
+        "name": "group-04.tar",
+        "bytes": 1842380800,
+        "sha256": "ab2952097b45acfc3f5dc915e19924bca3cab59a7b9292f96a9578c79e4fd03d"
+      },
+      {
+        "name": "group-05.tar",
+        "bytes": 1836062720,
+        "sha256": "94b1fe19269202bc0dd7bca9c20895267415fb22f9ca8d198e004e336b015aec"
+      },
+      {
+        "name": "group-06.tar",
+        "bytes": 1848432640,
+        "sha256": "a21945ca906a5eda117f24a9a3a4c12b70865b980b2ae7fea430cf554578e5e1"
+      },
+      {
+        "name": "group-07.tar",
+        "bytes": 1851883520,
+        "sha256": "f707398e232ecf05d3dca15e2ea89b0ec48d4cc0590df7e758f3cd6e5387362f"
+      },
+      {
+        "name": "group-08.tar",
+        "bytes": 1827440640,
+        "sha256": "7c4029066704d62742304470b7688b5fb778cf38954933d7d3cd3e3f7fc30725"
+      },
+      {
+        "name": "group-09.tar",
+        "bytes": 1829038080,
+        "sha256": "613de164c3e856a1cb3b8537e9520269a6bb575e9c9892f21d7d3928b35cda8a"
+      },
+      {
+        "name": "group-10.tar",
+        "bytes": 1818152960,
+        "sha256": "321aaaa6f000520cbf4ec4672d16dfe75eafa6f3f97bade086fe2574cb603f16"
+      },
+      {
+        "name": "group-11.tar",
+        "bytes": 1824163840,
+        "sha256": "cdf147d004df10b35e4e0e7f27b8316b4d43ba92c78777e39b54f9cab9b98f2e"
+      },
+      {
+        "name": "group-12.tar",
+        "bytes": 1823866880,
+        "sha256": "3803bbb22e1ebf18458fe99ce81d3f88f950c74a05756195276416e14edf0367"
+      },
+      {
+        "name": "group-13.tar",
+        "bytes": 1823252480,
+        "sha256": "33f7b5d474371ebcec3d268b73a2e61f66cf4fc823ffbc78d728d66fedac2a41"
+      },
+      {
+        "name": "group-14.tar",
+        "bytes": 1824378880,
+        "sha256": "c159319962ed15bfed7b1e6bf3f0f3611b60d8df2a2c6cb879a3123be34875a2"
+      },
+      {
+        "name": "group-15.tar",
+        "bytes": 1822894080,
+        "sha256": "7ab73036eb4d2f4f77da345df2329aee53ad8172afdda9eca2c0544385c729f5"
+      },
+      {
+        "name": "group-16.tar",
+        "bytes": 1822986240,
+        "sha256": "e809b2f58327a80ecf1dd80def0e1f226629c84c2b21b2480b297c8db86afba8"
+      },
+      {
+        "name": "group-17.tar",
+        "bytes": 1821235200,
+        "sha256": "447adf81a88eb55b7bd4735e3923980ead382981f2a49de2b34e4970a9d65827"
+      },
+      {
+        "name": "group-18.tar",
+        "bytes": 1817579520,
+        "sha256": "b28b0771efdbbd2e94d3abebe3b3ed0f961b6a9b36333f3760215f1e171066a3"
+      },
+      {
+        "name": "group-19.tar",
+        "bytes": 1823631360,
+        "sha256": "1d34eb87fea42409473a380176f8643160abbbbf8cbc71fc86d30e645a482bec"
+      },
+      {
+        "name": "group-20.tar",
+        "bytes": 1825607680,
+        "sha256": "b899cf8678959790150f0a68f8dceb29fa0434bd07447c683f1385dee9fdf268"
+      },
+      {
+        "name": "group-21.tar",
+        "bytes": 1821614080,
+        "sha256": "a493c1f9aa7454fbb813cdc2e0110b4066d91507a5eea4d0a29514ef4950b561"
+      },
+      {
+        "name": "group-22.tar",
+        "bytes": 1831075840,
+        "sha256": "eae92ef4c5d8b1dc7c8dd0f444ef8be7a0aacea808f8f5089045289cd72daa15"
+      },
+      {
+        "name": "group-23.tar",
+        "bytes": 1834608640,
+        "sha256": "e2e9227f996489115bf8e790f54d46ea711f0d0d5fcd2b808137504ed87eb9bb"
+      },
+      {
+        "name": "group-24.tar",
+        "bytes": 1833881600,
+        "sha256": "e318ccd537ce49d652093f03ae51238826a2995c5cea928d1d400ffdae20a024"
+      },
+      {
+        "name": "group-25.tar",
+        "bytes": 1837209600,
+        "sha256": "8b003f4be7b08384e0a891b57de1585e42074e2d9d9e0cf4a23268182b978f7b"
+      },
+      {
+        "name": "group-26.tar",
+        "bytes": 1833953280,
+        "sha256": "c9bde5fbf85ac5291d7527a1142e661f9834d57bc86dff0c82d45239794b9bbb"
+      },
+      {
+        "name": "group-27.tar",
+        "bytes": 1830942720,
+        "sha256": "b122e10a0d96ddc3dda29f42bcfb91274469ff593b01e695d29b09a60735dcff"
+      },
+      {
+        "name": "group-28.tar",
+        "bytes": 1835888640,
+        "sha256": "c09c2acc361b0a71ed6e1788e2b3eac45d72436f05d213ec655308e8d91c2261"
+      },
+      {
+        "name": "group-29.tar",
+        "bytes": 1839370240,
+        "sha256": "c17f7e496b3d0671c67dea21891ad6333bc8742a908ffd0978bf33f586bd2dec"
+      },
+      {
+        "name": "group-30.tar",
+        "bytes": 1837731840,
+        "sha256": "4093a09fc22f76d4a3769c7edd19e6a0d0fc8e90cef7976735d7a422f9ea2773"
+      },
+      {
+        "name": "group-31.tar",
+        "bytes": 1776916480,
+        "sha256": "0954e7f86491ccc0aa5e228472d68725320dc77ae1c16b2ed1a927984ed931d5"
+      },
+      {
+        "name": "openings.tar",
+        "bytes": 2722672640,
+        "sha256": "9917338c1a59368daa52b22ece71bbe2df504828353413a76c3b9a70bd26707f"
+      }
+    ]
+  },
+  "results": {
+    "verified_tiles": 336,
+    "opening_bytes": 2722397520,
+    "claims_bytes": 55997898240,
+    "activation_bytes": 2556026880,
+    "positions_matching_numerical_winners_and_full_vocabulary_digests": 1023,
+    "independent_numerical_positions_sha256": "c27088b1fbaa91b3a0a34522760cacf5bd6b413800e84ad0b95888e8119e60bb",
+    "cross_platform_block_state_and_trace_digest_pairs": 32736,
+    "complete_native_json_equal_across_linux_and_four_mac_replays": true,
+    "native_stdout_bytes": 10167554,
+    "native_stdout_sha256": "9ac8c165036dff80c0f6df211276cc74ae92e69d66742622e9063eb6e706936f",
+    "native_stdout_sha512": "ef228628b231e964f63150d35519f4bea2f521fc916ea09fea3b036b00395fcb2aace3723f0e8738e13a374b41c35293316e5a4e61363a566ef28c87c33f80a8",
+    "linux_native_seconds": 2484.759112535,
+    "jobs_and_verdicts_pass_frozen_upstream_schemas": true
+  },
+  "mac_runs": [
+    {
+      "adapter_wall_seconds": 1708.31,
+      "adapter_user_seconds": 1535.8,
+      "adapter_system_seconds": 51.54,
+      "maximum_resident_bytes": 1489092608,
+      "start_utc": "2026-12-07T10:40:01+00:00",
+      "end_utc": "2026-12-07T11:08:30+00:00",
+      "name": "pinned_extracted",
+      "commit": "9aa3a5b017416254ef5f5ab1345482d013e61318",
+      "binary_sha256": "99a653e7fa3b4f1ee961c70df9fd98ba08b5ee4431e3beaa7e63566c14828056",
+      "verdict": "accept",
+      "native_seconds": 1629.734661375,
+      "host_load_1min": {
+        "samples": 57,
+        "median": 7.37451171875,
+        "minimum": 5.25732421875,
+        "maximum": 15.32275390625
+      }
+    },
+    {
+      "adapter_wall_seconds": 1344.63,
+      "adapter_user_seconds": 1188.64,
+      "adapter_system_seconds": 35.38,
+      "maximum_resident_bytes": 1482571776,
+      "start_utc": "2026-12-07T11:08:43+00:00",
+      "end_utc": "2026-12-07T11:31:08+00:00",
+      "name": "current_extracted",
+      "commit": "7b760a6942571c7997176a4392d594f27c564cb5",
+      "binary_sha256": "2277b8bc902a65a5d7cd8d559ac28884c4f669f0a77746ba51fde7c01034e34d",
+      "verdict": "accept",
+      "native_seconds": 1287.20080525,
+      "host_load_1min": {
+        "samples": 44,
+        "median": 5.880859375,
+        "minimum": 2.384765625,
+        "maximum": 15.8486328125
+      }
+    },
+    {
+      "adapter_wall_seconds": 1250.58,
+      "adapter_user_seconds": 1187.37,
+      "adapter_system_seconds": 15.76,
+      "maximum_resident_bytes": 1221066752,
+      "start_utc": "2026-12-07T11:31:10+00:00",
+      "end_utc": "2026-12-07T11:52:00+00:00",
+      "name": "current_indexed",
+      "commit": "7b760a6942571c7997176a4392d594f27c564cb5",
+      "binary_sha256": "2277b8bc902a65a5d7cd8d559ac28884c4f669f0a77746ba51fde7c01034e34d",
+      "verdict": "accept",
+      "native_seconds": 1247.8333292080001,
+      "host_load_1min": {
+        "samples": 125,
+        "median": 4.23876953125,
+        "minimum": 1.4873046875,
+        "maximum": 7.19140625
+      }
+    },
+    {
+      "adapter_wall_seconds": 603.31,
+      "adapter_user_seconds": 551.8,
+      "adapter_system_seconds": 11.78,
+      "maximum_resident_bytes": 1199161344,
+      "start_utc": "2026-12-07T11:52:25+00:00",
+      "end_utc": "2026-12-07T12:02:29+00:00",
+      "name": "exact_attention_and_indexed_unary",
+      "commit": "107c2780313667575a65b4d640ca4176019dd524",
+      "binary_sha256": "d1965b72cad80de7cbb321770b2358292b1e9b41c129b3feaed8300e87bf1949",
+      "verdict": "accept",
+      "native_seconds": 601.208958917,
+      "host_load_1min": {
+        "samples": 61,
+        "median": 6.01123046875,
+        "minimum": 3.43408203125,
+        "maximum": 12.32275390625
+      }
+    }
+  ],
+  "extracted_scratch": {
+    "logical_file_bytes": 61304246124,
+    "file_allocated_bytes_reported_by_stat": 61351198720,
+    "regular_files": 19375,
+    "directories": 1185,
+    "observed_unix": 1796640901.216304,
+    "metadata_scan_seconds": 0.2656867504119873
+  },
+  "indexed_scratch": {
+    "index_bytes": 386220,
+    "largest_observed_staging_bytes": 959985,
+    "archived_proof_bytes": 61301104640
+  },
+  "indexed_control": {
+    "verdict": "reject",
+    "raw_exit_code": 1,
+    "reason": "Error: OboroError(\"OBR-WIRE-009\")",
+    "seconds": 0.316799375,
+    "adapter_wall_seconds": 2.4454169273376465,
+    "source_part": "group-00.tar",
+    "offset": 528,
+    "source_sha256": "34b2e1871466301524e35cb7428ff378064bbe3bb052e535aeed79fc8705ba8d",
+    "byte_before": 197,
+    "byte_after": 196
+  },
+  "profiling": {
+    "pinned_run_one_second_stack_samples": 2,
+    "indexed_run_ten_second_stack_samples": 1,
+    "exact_attention_stack_sample_durations": [
+      10
+    ],
+    "indexed_mid_causal": {
+      "duration_seconds": 10,
+      "interval_ms": 1,
+      "start_utc": "2026-12-07T11:43:43+00:00",
+      "samples": 7700,
+      "public_leaf_functions": [
+        {
+          "function": "oboro_ir::native_fp::bf16::bf16_dot",
+          "samples": 4921
+        },
+        {
+          "function": "<oboro_sha512_simd::RuntimeSha512 as oboro_core::sha512::Sha512Compress>::compress_blocks",
+          "samples": 510
+        },
+        {
+          "function": "<core::iter::adapters::chain::Chain<core::slice::iter::Iter<oboro::public_bf16_singleton::pair::KeyValue>, core::iter::sources::once::Once<&oboro::public_bf16_singleton::pair::KeyValue>> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::adapters::map::map_fold<&oboro::public_bf16_singleton::pair::KeyValue, u16, (), oboro::public_bf16_singleton::pair::causal_attention::{closure#1}, core::iter::traits::iterator::Iterator::for_each::call<u16, <alloc::vec::Vec<u16>>::extend_trusted<core::iter::adapters::map::Map<core::iter::adapters::chain::Chain<core::slice::iter::Iter<oboro::public_bf16_singleton::pair::KeyValue>, core::iter::sources::once::Once<&oboro::public_bf16_singleton::pair::KeyValue>>, oboro::public_bf16_singleton::pair::causal_attention::{closure#1}>>::{closure#0}>::{closure#0}>::{closure#0}>",
+          "samples": 493
+        },
+        {
+          "function": "<oboro::public_bf16_singleton::pair::Position>::attend",
+          "samples": 420
+        },
+        {
+          "function": "<oboro_ir::native_fp::unary::Table>::lookup",
+          "samples": 153
+        },
+        {
+          "function": "<oboro_ir::native_fp::accumulator::ExactDot>::round_bf16_detail::<false>",
+          "samples": 91
+        }
+      ],
+      "largest_individual_public_call_branches": [
+        {
+          "function": "<oboro::public_bf16_model::registry::ModelRegistry>::verify_reply::<replay_llama_pair::reply_parts::Source, replay_llama_pair::reply_parts::verify::{closure#2}, replay_llama_pair::reply_parts::Source>",
+          "samples": 6770
+        },
+        {
+          "function": "<oboro::public_bf16_model::registry::ModelRegistry>::append_verified::<<oboro::public_bf16_model::registry::ModelRegistry>::verify_reply<replay_llama_pair::reply_parts::Source, replay_llama_pair::reply_parts::verify::{closure#2}, replay_llama_pair::reply_parts::Source>::{closure#8}>",
+          "samples": 6770
+        },
+        {
+          "function": "<oboro::public_bf16_singleton::pair::CausalSequence>::append::<oboro::public_bf16_model::block_joint::PositionReplay>",
+          "samples": 6770
+        },
+        {
+          "function": "oboro::public_bf16_singleton::execute::<oboro::public_bf16_model::block_joint::PositionReplay>",
+          "samples": 6770
+        },
+        {
+          "function": "oboro::public_bf16_singleton::block::<oboro::public_bf16_model::block_joint::PositionReplay>",
+          "samples": 6522
+        },
+        {
+          "function": "<oboro::public_bf16_singleton::pair::Position>::attend",
+          "samples": 2565
+        }
+      ]
+    },
+    "exact_attention_first_opening_pass": {
+      "duration_seconds": 10,
+      "interval_ms": 1,
+      "start_utc": "2026-12-07T11:53:14+00:00",
+      "samples": 7636,
+      "public_leaf_functions": [
+        {
+          "function": "<&mut core::array::drain::Drain<oboro_core::field::QM31, <core::ops::try_trait::NeverShortCircuit<oboro_core::field::QM31>>::wrap_mut_1<oboro_core::field::QM31, <oboro_core::field::ext16::Ext16M31>::scale_m31::{closure#0}>::{closure#0}> as core::ops::function::FnMut<(usize,)>>::call_mut",
+          "samples": 2066
+        },
+        {
+          "function": "<oboro_sha512_simd::RuntimeSha512 as oboro_core::sha512::Sha512Compress>::compress_blocks",
+          "samples": 873
+        },
+        {
+          "function": "<oboro_core::field::ext16::Ext16M31 as oboro_core::field::ExtensionField>::scale_m31",
+          "samples": 687
+        },
+        {
+          "function": "oboro::public_bf16_projection::joint::fold_rows",
+          "samples": 676
+        },
+        {
+          "function": "<oboro_ir::native_fp::accumulator::ExactDot>::round_bf16_detail::<false>",
+          "samples": 672
+        },
+        {
+          "function": "<oboro_ir::native_fp::digit_grid::Bf16ProjectionContractions>::verify_diagonal_outputs",
+          "samples": 430
+        }
+      ],
+      "largest_individual_public_call_branches": [
+        {
+          "function": "<oboro::public_bf16_model::registry::ModelRegistry>::verify_reply::<replay_llama_pair::reply_parts::Source, replay_llama_pair::reply_parts::verify::{closure#2}, replay_llama_pair::reply_parts::Source>",
+          "samples": 7099
+        },
+        {
+          "function": "<oboro::public_bf16_projection::Bf16ProjectionAnchor>::verify_reply_opening",
+          "samples": 3693
+        },
+        {
+          "function": "<oboro_pcs::interlevel::PublicRecursiveClaim<oboro_core::field::ext16::Ext16M31>>::verify_encoded",
+          "samples": 3693
+        },
+        {
+          "function": "<oboro_pcs::interlevel::PublicRecursiveClaim<oboro_core::field::ext16::Ext16M31>>::replay",
+          "samples": 3213
+        },
+        {
+          "function": "oboro_pcs::interlevel::algebra::reduced_weights::<oboro_core::field::ext16::Ext16M31>",
+          "samples": 2408
+        },
+        {
+          "function": "<oboro::public_bf16_projection::Bf16ProjectionAnchor>::prepare_joint",
+          "samples": 1162
+        }
+      ]
+    }
+  },
+  "cache_policy": "Sequential real runs with normal OS caching and eviction on a shared workstation. No cache flush, fixed warm-up, or repeated steady-state trials.",
+  "official_harness_admission": null,
+  "concurrent_local_io": {
+    "workload": "Independent Maverick public proof transfer and received-file SHA-256 pass during third run",
+    "transfer_started_utc": "2026-12-07T11:33:11Z",
+    "transfer_completed_utc": "2026-12-07T11:43:55Z",
+    "hash_pass_completed_utc": "2026-12-07T11:44:00.606Z",
+    "transferred_bytes": 7863934331,
+    "receipt_files": 914,
+    "concurrent_maverick_proof_replay": false,
+    "later_receipt_cpu_replay_start_utc": "2026-12-07T12:02:46Z"
+  }
+}

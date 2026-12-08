@@ -93,6 +93,68 @@ pub(super) unsafe fn compress_blocks(state: &mut [u64; 8], blocks: &[[u8; 128]])
     zeroize_with(&mut w, 0);
 }
 
+/// Expand the four independent message schedules together, then advance the
+/// single dependent hash chain in block order. Each vector lane is one block.
+#[target_feature(enable = "avx2")]
+pub(super) unsafe fn compress_consecutive(state: &mut [u64; 8], bytes: &[u8; 512]) {
+    // SAFETY: the caller checked AVX2. Each local row holds four u64 lanes.
+    unsafe {
+        let zero = _mm256_setzero_si256();
+        let mut ring = [zero; 16];
+        let mut expanded = [[0u64; 4]; 80];
+        for (t, (&k, row)) in SHA512_ROUND_CONSTANTS.iter().zip(&mut expanded).enumerate() {
+            let i = t % 16;
+            if t < 16 {
+                let words = [0, 128, 256, 384].map(|start| {
+                    let offset = start + 8 * i;
+                    i64::from_be_bytes(bytes[offset..offset + 8].try_into().expect("SHA-512 word"))
+                });
+                ring[i] = _mm256_set_epi64x(words[3], words[2], words[1], words[0]);
+            } else {
+                let s0 = small_sigma0!(ring[(t - 15) % 16]);
+                let s1 = small_sigma1!(ring[(t - 2) % 16]);
+                ring[i] = _mm256_add_epi64(
+                    _mm256_add_epi64(ring[i], ring[(t - 7) % 16]),
+                    _mm256_add_epi64(s0, s1),
+                );
+            }
+            let wk = _mm256_add_epi64(ring[i], _mm256_set1_epi64x(k as i64));
+            _mm256_storeu_si256(row.as_mut_ptr().cast(), wk);
+        }
+        for lane in 0..4 {
+            let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = *state;
+            // Assign the two changed words in place, rotating their registers
+            // through eight rounds before advancing to the next schedule row.
+            macro_rules! round {
+                ($a:ident, $b:ident, $c:ident, $d:ident, $e:ident, $f:ident, $g:ident, $h:ident, $wk:expr) => {{
+                    let big1 = $e.rotate_right(14) ^ $e.rotate_right(18) ^ $e.rotate_right(41);
+                    let ch = $g ^ ($e & ($f ^ $g));
+                    let t1 = $h.wrapping_add(big1).wrapping_add(ch).wrapping_add($wk);
+                    let big0 = $a.rotate_right(28) ^ $a.rotate_right(34) ^ $a.rotate_right(39);
+                    let maj = ($a & $b) | ($c & ($a | $b));
+                    $d = $d.wrapping_add(t1);
+                    $h = t1.wrapping_add(big0).wrapping_add(maj);
+                }};
+            }
+            for rounds in expanded.chunks_exact(8) {
+                round!(a, b, c, d, e, f, g, h, rounds[0][lane]);
+                round!(h, a, b, c, d, e, f, g, rounds[1][lane]);
+                round!(g, h, a, b, c, d, e, f, rounds[2][lane]);
+                round!(f, g, h, a, b, c, d, e, rounds[3][lane]);
+                round!(e, f, g, h, a, b, c, d, rounds[4][lane]);
+                round!(d, e, f, g, h, a, b, c, rounds[5][lane]);
+                round!(c, d, e, f, g, h, a, b, rounds[6][lane]);
+                round!(b, c, d, e, f, g, h, a, rounds[7][lane]);
+            }
+            for (s, v) in state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
+                *s = s.wrapping_add(v);
+            }
+        }
+        zeroize_with(&mut ring, zero);
+        zeroize_with(&mut expanded, [0; 4]);
+    }
+}
+
 /// The caller must detect both AVX2 and SHA512. Intel's SHA512RNDS2 treats
 /// its state vectors from high to low as (A,B,E,F) and (C,D,G,H).
 /// See Intel Architecture Instruction Set Extensions Programming Reference,

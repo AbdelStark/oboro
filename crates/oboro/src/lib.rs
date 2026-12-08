@@ -46,8 +46,13 @@
 #![forbid(unsafe_code)]
 
 mod error;
+#[cfg(not(feature = "simd-sha512"))]
+use oboro_core::sha512::ScalarSha512 as PublicWordCompressor;
+#[cfg(feature = "simd-sha512")]
+use oboro_sha512_simd::RuntimeSha512 as PublicWordCompressor;
 #[cfg(feature = "proving")]
 pub mod hardware_promotion;
+pub mod private_cut_weights;
 pub mod public_bf16_maverick;
 pub mod public_bf16_maverick_model;
 pub mod public_bf16_model;

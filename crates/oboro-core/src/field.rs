@@ -82,10 +82,16 @@ pub trait ExtensionField:
     fn write_le_bytes(self, out: &mut Vec<u8>);
     /// Decode exactly one scalar, rejecting noncanonical limbs and incorrect lengths.
     fn read_le_bytes(bytes: &[u8]) -> Option<Self>;
+    /// `sum a[i] * b[i]` over equal-length slices. A field may defer linear work
+    /// across the terms; the value is always the sum of the products.
+    fn dot(a: &[Self], b: &[Self]) -> Self {
+        assert_eq!(a.len(), b.len(), "dot product of unequal lengths");
+        a.iter().zip(b).fold(Self::ZERO, |s, (&x, &y)| s + x * y)
+    }
 }
 
 macro_rules! impl_extension_field {
-    ($field:ty, $degree:expr) => {
+    ($field:ty, $degree:expr $(, $dot:ident)?) => {
         impl ExtensionField for $field {
             const DEGREE: usize = $degree;
             const WIRE_BYTES: usize = 4 * Self::DEGREE;
@@ -98,6 +104,7 @@ macro_rules! impl_extension_field {
             fn from_i64(x: i64) -> Self {
                 Self::from_i64(x)
             }
+            #[inline]
             fn scale_m31(self, s: M31) -> Self {
                 self.scale_m31(s)
             }
@@ -116,12 +123,15 @@ macro_rules! impl_extension_field {
             fn read_le_bytes(bytes: &[u8]) -> Option<Self> {
                 Self::from_le_bytes(bytes.try_into().ok()?)
             }
+            $(fn dot(a: &[Self], b: &[Self]) -> Self {
+                Self::$dot(a, b)
+            })?
         }
     };
 }
 
 impl_extension_field!(Ext12M31, 12);
-impl_extension_field!(Ext16M31, 16);
+impl_extension_field!(Ext16M31, 16, dot);
 
 /// A challenge scalar whose field is selected at runtime by the arithmetic profile.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -270,8 +280,15 @@ impl M31 {
 
     #[inline]
     pub const fn mul_const(self, rhs: Self) -> Self {
-        let prod = (self.0 as u64) * (rhs.0 as u64);
-        Self::from_u64(prod)
+        let product = (self.0 as u64) * (rhs.0 as u64);
+        // Both factors are canonical, so product <= (p - 1)^2. Its high
+        // 31-bit quotient is at most p - 3 and the low part is at most p.
+        let folded = (product as u32 & M31_PRIME) + (product >> 31) as u32;
+        Self(if folded >= M31_PRIME {
+            folded - M31_PRIME
+        } else {
+            folded
+        })
     }
 
     /// Exponentiation by squaring.

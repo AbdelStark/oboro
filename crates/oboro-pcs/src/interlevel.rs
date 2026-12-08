@@ -3,6 +3,7 @@
 //! obtains the expected running claim independently of the opening. The
 //! successor matrix reshapes the folded coefficients in row-major order.
 mod algebra;
+pub use algebra::row_equality;
 mod codec;
 pub use codec::validate_recursive_geometry;
 use codec::{segment_geometries, ProofBody};

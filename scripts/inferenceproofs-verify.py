@@ -99,7 +99,7 @@ def short_files(public, shapes=(8, 32)):
 
 
 def write_cohort(public, archive_path, shapes=(8, 32)):
-    with tarfile.open(archive_path, "x:", format=tarfile.USTAR_FORMAT) as archive:
+    with tarfile.open(archive_path, "x:", format=tarfile.USTAR_FORMAT, copybufsize=1 << 20) as archive:
         for name, source in short_files(public, shapes):
             with source.open("rb") as f:
                 archive.addfile(cohort_member(name, os.fstat(f.fileno()).st_size), f)
@@ -122,7 +122,7 @@ def pack(public, destination, grouped=False, linked=False):
                 names = sorted(bounded_names(public / "openings", 336))
                 if len(names) != 336:
                     raise ValueError("wrong number of openings")
-                with tarfile.open(stage / "openings.tar", "x:", format=tarfile.USTAR_FORMAT) as archive:
+                with tarfile.open(stage / "openings.tar", "x:", format=tarfile.USTAR_FORMAT, copybufsize=1 << 20) as archive:
                     for name in names:
                         public_file(public / "openings" / name, part_path(name, 0)[1])
                         with (public / "openings" / name).open("rb") as f:
@@ -141,8 +141,9 @@ def cohort_member(name, size):
     return member
 
 
-def unpack_cohort(archive, public, positions, openings=False):
-    """`openings` reads the 336 openings of a whole reply into `public` itself."""
+def unpack_cohort(archive, public, positions, openings=False, *, index=False):
+    """Validate canonical USTAR and either extract members or index their extents."""
+    entries = bytearray()
     public_file(archive, 64 << 30)
     last_name = ""
     remaining_members = {"receipts": 336, "activations": 225 * (not openings), "embeddings": positions}
@@ -161,16 +162,21 @@ def unpack_cohort(archive, public, positions, openings=False):
                     and header == cohort_member(member.name, member.size).tobuf(tarfile.USTAR_FORMAT)):
                 raise ValueError("invalid cohort member, extent or order")
             last_name = member.name
-            destination = public / relative
-            destination.parent.mkdir(exist_ok=True, parents=True)
-            with destination.open("xb") as target:
-                remaining = member.size
-                while remaining:
-                    chunk = source.read(min(remaining, 1 << 20))
-                    if not chunk:
-                        raise ValueError("truncated cohort member")
-                    target.write(chunk)
-                    remaining -= len(chunk)
+            if index:
+                # The native reader derives contiguous aligned offsets from these lengths.
+                entries.extend(struct.pack("<16sI", member.name.encode("ascii"), member.size))
+                source.seek(member.size, os.SEEK_CUR)
+            else:
+                destination = public / relative
+                destination.parent.mkdir(exist_ok=True, parents=True)
+                with destination.open("xb") as target:
+                    remaining = member.size
+                    while remaining:
+                        chunk = source.read(min(remaining, 1 << 20))
+                        if not chunk:
+                            raise ValueError("truncated cohort member")
+                        target.write(chunk)
+                        remaining -= len(chunk)
             padding = -member.size % tarfile.BLOCKSIZE
             if source.read(padding) != bytes(padding):
                 raise ValueError("invalid cohort padding")
@@ -178,6 +184,9 @@ def unpack_cohort(archive, public, positions, openings=False):
         end += -(source.tell() + end) % tarfile.RECORDSIZE
         if source.read(end + 1) != bytes(end):
             raise ValueError("invalid cohort trailer")
+    if index:
+        with public.open("xb") as target:
+            target.write(entries)
 
 
 def run_native(io, public, argv):
@@ -196,14 +205,25 @@ def verify_whole(io, work, proof, registry, request, prompt, reply, pin, request
     at once and accepts nothing before the end."""
     inputs = len(prompt) + len(reply) - 1
     groups = -(-inputs // 32)
-    for g in range(groups):
-        public = work / f"{g:02}" / "public"
-        public.mkdir(parents=True)
-        shutil.copyfile(registry, public / "registry.bin")
-        (public / "request.bin").write_bytes(request)
-        unpack_cohort(proof / f"group-{g:02}.tar", public, min(inputs, 32 * g + 32) - 32 * g)
-    unpack_cohort(proof / "openings.tar", work / "openings", 0, openings=True)
-    code, last, seconds = run_native(io, work, [binary, "reply", ".", pin, request_pin])
+    indexed = os.environ.get("OBORO_REPLAY_ARCHIVES") == "1"
+    if indexed:
+        shutil.copyfile(registry, work / "registry.bin")
+        (work / "request.bin").write_bytes(request)
+        for g in range(groups):
+            part = f"group-{g:02}"
+            unpack_cohort(proof / f"{part}.tar", work / f"{part}.idx", min(inputs - 32 * g, 32), index=True)
+        unpack_cohort(proof / "openings.tar", work / "openings.idx", 0, openings=True, index=True)
+        argv = [binary, "reply-parts", ".", pin, request_pin, os.path.relpath(proof, work)]
+    else:
+        for g in range(groups):
+            public = work / f"{g:02}" / "public"
+            public.mkdir(parents=True)
+            shutil.copyfile(registry, public / "registry.bin")
+            (public / "request.bin").write_bytes(request)
+            unpack_cohort(proof / f"group-{g:02}.tar", public, min(inputs, 32 * g + 32) - 32 * g)
+        unpack_cohort(proof / "openings.tar", work / "openings", 0, openings=True)
+        argv = [binary, "reply", ".", pin, request_pin]
+    code, last, seconds = run_native(io, work, argv)
     if code:
         return code, last, seconds, False
     r = json.loads(last)

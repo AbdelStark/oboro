@@ -93,33 +93,50 @@ pub fn normalize_bf16_exp_terms(terms: &mut [u16]) -> Result<(), NativeFpError> 
     if !terms.contains(&0x3f80) || terms.iter().any(|&w| w > 0x3f80) {
         return Err(NativeFpError::InvalidEncoding);
     }
-    let mut denominator = ExactDot::default();
+    // D = (high + low / 2^101) / 2^32; BF16's finest unit is 2^-133.
+    // 1 <= D <= 1024. Before carrying, low < 1024 * 256 * 2^100.
+    const LOW_BITS: u32 = 101;
+    const LOW_MASK: u128 = (1 << LOW_BITS) - 1;
+    let mut high = 0u64;
+    let mut low = 0u128;
     for &word in terms.iter() {
-        let (m, e) = decode(word)?;
-        denominator.add(i128::from(m), i32::from(e) - 134)?;
-    }
-    for term in terms {
-        let (n, en) = decode(*term)?;
-        let mut lo = 0u16;
-        let mut hi = *term; // denominator >= 1
-        while lo < hi {
-            let lower = lo + (hi - lo) / 2;
-            let (m, em) = decode(lower)?;
-            // The adjacent midpoint is (2m+1)*2^(em-135), also across a
-            // power of two and in the subnormal range. Compare D * midpoint
-            // with the exact numerator n*2^(en-134) on the accumulator grid.
-            let cmp = denominator.cmp_scaled_nonnegative(
-                (2 * m + 1) as u64,
-                n as u64,
-                i32::from(en) - i32::from(em) + 1,
-            )?;
-            if cmp.is_lt() || (cmp.is_eq() && lower & 1 != 0) {
-                lo = lower + 1;
-            } else {
-                hi = lower;
-            }
+        let (mantissa, exponent) = decode(word)?;
+        if exponent >= 102 {
+            high += (mantissa as u64) << (exponent - 102);
+        } else {
+            low += (mantissa as u128) << (exponent - 1);
         }
-        *term = lo;
+    }
+    high += (low >> LOW_BITS) as u64;
+    low &= LOW_MASK;
+    let denominator_log = high.ilog2() as u16 - 32;
+
+    for term in terms {
+        let (mantissa, exponent) = decode(*term)?;
+        let mut out_exp = exponent.saturating_sub(denominator_log + 1).max(1);
+        let mut numerator = (mantissa as u64) << (32 + exponent - out_exp);
+        let mut lower = numerator / high;
+        // The provisional quotient is at most 510. Move to the next normal
+        // binade if needed; subnormal significands share exponent 1.
+        if lower >= 256 {
+            numerator >>= 1;
+            lower >>= 1;
+            out_exp += 1;
+        }
+        // Omitting the fractional part of high overestimates the significand
+        // by < 510/2^32. Even if it crosses an integer or binade boundary,
+        // nearest rounding still selects lower or lower+1 (the preceding
+        // half-step is at least 1/4 of this binade's significand unit).
+        // Compare with their midpoint using the *complete* denominator.
+        let odd = 2 * lower + 1;
+        let product_low = u128::from(odd) * low;
+        let midpoint = (
+            odd * high + (product_low >> LOW_BITS) as u64,
+            product_low & LOW_MASK,
+        );
+        let cmp = (2 * numerator, 0).cmp(&midpoint);
+        let round_up = cmp.is_gt() || (cmp.is_eq() && lower & 1 != 0);
+        *term = ((out_exp - 1) << 7) + lower as u16 + u16::from(round_up);
     }
     Ok(())
 }

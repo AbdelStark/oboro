@@ -64,7 +64,7 @@ impl Bf16Unary {
         start + usize::from(input >> 15)
     }
 
-    fn check_pair(self, table: &Table<'_>, input: u16, served: u16) -> Result<(), NativeFpError> {
+    fn check_pair(self, table: &Table, input: u16, served: u16) -> Result<(), NativeFpError> {
         let x = finite_magnitude(input)?;
         let y = finite_magnitude(served)?;
         let negative = self == Self::Silu && input >> 15 != 0;
@@ -125,21 +125,20 @@ impl Run {
     }
 }
 
-struct Table<'a> {
-    records: &'a [u8],
-    offsets: [usize; GROUPS + 1],
+struct Table {
+    ranges: Vec<(u16, u16)>,
 }
 
-fn table() -> Result<&'static Table<'static>, NativeFpError> {
-    static TABLE: OnceLock<Result<Table<'static>, NativeFpError>> = OnceLock::new();
+fn table() -> Result<&'static Table, NativeFpError> {
+    static TABLE: OnceLock<Result<Table, NativeFpError>> = OnceLock::new();
     TABLE
         .get_or_init(|| Table::parse(BYTES))
         .as_ref()
         .map_err(|error| *error)
 }
 
-impl<'a> Table<'a> {
-    fn parse(bytes: &'a [u8]) -> Result<Self, NativeFpError> {
+impl Table {
+    fn parse(bytes: &[u8]) -> Result<Self, NativeFpError> {
         let data = bytes
             .strip_prefix(DOMAIN)
             .ok_or(NativeFpError::InvalidEncoding)?;
@@ -163,51 +162,35 @@ impl<'a> Table<'a> {
         {
             return Err(NativeFpError::InvalidEncoding);
         }
-        let table = Self { records, offsets };
+        // Expand the registered runs once. All six finite domains occupy 765 KiB.
+        let mut ranges = Vec::with_capacity(GROUPS * usize::from(FINITE_END));
         for group in offsets.windows(2) {
             let mut start = 0;
-            for index in group[0]..group[1] {
-                let run = table.run(index);
+            for b in
+                records[group[0] * RECORD_BYTES..group[1] * RECORD_BYTES].chunks_exact(RECORD_BYTES)
+            {
+                let run = Run {
+                    end: u16::from_le_bytes([b[0], b[1]]),
+                    low: u16::from_le_bytes([b[2], b[3]]),
+                    high: u16::from_le_bytes([b[4], b[5]]),
+                    stride: b[6] as i8,
+                };
                 if !run.validate(start) {
                     return Err(NativeFpError::InvalidEncoding);
                 }
+                ranges.extend((0..run.end - start).map(|d| run.at(d).unwrap_or((EMPTY, EMPTY))));
                 start = run.end;
             }
             if start != FINITE_END {
                 return Err(NativeFpError::InvalidEncoding);
             }
         }
-        Ok(table)
-    }
-
-    fn run(&self, index: usize) -> Run {
-        let start = index * RECORD_BYTES;
-        let b = &self.records[start..start + RECORD_BYTES];
-        Run {
-            end: u16::from_le_bytes([b[0], b[1]]),
-            low: u16::from_le_bytes([b[2], b[3]]),
-            high: u16::from_le_bytes([b[4], b[5]]),
-            stride: b[6] as i8,
-        }
+        Ok(Self { ranges })
     }
 
     fn lookup(&self, group: usize, magnitude: u16) -> Option<(u16, u16)> {
-        let mut lo = self.offsets[group];
-        let mut hi = self.offsets[group + 1];
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            if self.run(mid).end <= magnitude {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-        let start = if lo == self.offsets[group] {
-            0
-        } else {
-            self.run(lo - 1).end
-        };
-        self.run(lo).at(magnitude - start)
+        let range = self.ranges[group * usize::from(FINITE_END) + usize::from(magnitude)];
+        (range.0 != EMPTY).then_some(range)
     }
 }
 
