@@ -6,13 +6,12 @@
 mod openings;
 
 use super::append::KV_BYTES_PER_POSITION;
-use super::block_joint::VerifiedProjection;
 use super::*;
-use crate::public_bf16_projection::ReplyClaims;
+use crate::public_bf16_projection::{ClaimsReader, ReplyClaims};
 use crate::public_bf16_singleton::CausalSequence;
 use oboro_core::{sha512, transcript::round_error_up, WireCursor};
 use oboro_pcs::udr::require_policy3_security;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 const REQUEST_HEADER: &[u8; 8] = b"OBRQ\x01\0\0\0";
 const PREFIX_HEADER: &[u8; 8] = b"OBRK\x01\0\0\0";
@@ -267,25 +266,6 @@ impl ModelRegistry {
     }
 }
 
-fn hash_words(hash: &mut Sha512, rows: &[Vec<u16>]) {
-    for row in rows {
-        crate::public_bf16_singleton::write_words(hash, row);
-    }
-}
-
-fn activations(
-    source: &mut impl JointBlockFiles,
-    slot: u32,
-    positions: usize,
-    width: usize,
-) -> Result<Vec<Vec<u16>>, OboroError> {
-    let rows = source.activations(slot, positions, width)?;
-    if rows.len() != positions || rows.iter().any(|a| a.len() != width) {
-        return Err(invalid("wrong joint activation rows or width"));
-    }
-    Ok(rows)
-}
-
 /// One reply of a session: its request and the embedding row of every input.
 pub type SessionReply<'a> = (&'a ReplyRequest, &'a [(Vec<u16>, MerkleAuthPath512)]);
 
@@ -326,20 +306,20 @@ impl ModelRegistry {
     }
 
     /// Verify replies issued together, in which each registered tile is opened
-    /// once for every position of every reply. `open(b, g)` reads group `g` of
-    /// reply `b`: its activations and claims frames. It is called once per pass.
-    /// Its error is boxed to keep a caller's closure small. `openings` holds one
-    /// opening per tile and nothing else. No reply is accepted unless all are.
+    /// once for every position of every reply. `open(b, g)` reads the claims
+    /// frames of group `g` of reply `b`. It is called once per pass. Its error is
+    /// boxed to keep a caller's closure small. `openings` holds one opening per
+    /// tile and nothing else. No reply is accepted unless all are.
     ///
-    /// The first pass walks the tiles: it absorbs every group's claims over the
-    /// provisional inputs, reply by reply, checks the tile's opening, derives
-    /// the served words from the diagonals and records one digest of the inputs
-    /// per group and input member. Key and Value read the Query member and Up
-    /// reads the Gate member. The second pass walks each reply's groups: it reads
-    /// the same inputs back under those digests and replays the graph on the
-    /// derived words, accepting an input only if it equals its own causal
-    /// predecessor. With `parallel-reply` the replies replay side by side.
-    pub fn verify_session<S: JointBlockFiles + Send>(
+    /// The receipt carries no projection inputs. The first pass replays each
+    /// reply's graph, group by group: at every projection the graph's own input,
+    /// computed from the embeddings and the words served before it, reads that
+    /// position's diagonals from each tile's frame, and their single roundings are
+    /// the words served. The second pass walks the tiles: it absorbs every group's
+    /// claims over those same inputs, reply by reply, and checks the tile's
+    /// opening. Key and Value take the Query input and Up the Gate input. With
+    /// `parallel-reply` the replies replay side by side.
+    pub fn verify_session<S: SingletonReceipts + Send>(
         &self,
         replies: &[SessionReply],
         mut open: impl FnMut(usize, usize) -> Result<S, Box<OboroError>>,
@@ -371,52 +351,67 @@ impl ModelRegistry {
                     .map(move |(g, tokens)| (b, g, tokens))
             })
             .collect();
+        let parallelism = if cfg!(feature = "parallel-reply") && groups.len() > 1 {
+            std::thread::available_parallelism().map_or(1, |n| n.get())
+        } else {
+            1
+        };
+
+        // Each reply replays its own graph from its own empty history, so the
+        // replies are independent here and take one thread each.
+        let mut work: Vec<Vec<_>> = replies.iter().map(|_| Vec::new()).collect();
+        for &(b, g, tokens) in &groups {
+            work[b].push((g, tokens, open(b, g).map_err(|e| *e)?));
+        }
+        let replay = |b: usize, groups| self.replay_reply(&shape, replies[b], groups, limits);
+        let replayed: Vec<_> = if parallelism == 1 || work.len() == 1 {
+            work.into_iter()
+                .enumerate()
+                .map(|(b, groups)| replay(b, groups))
+                .collect::<Result<_, _>>()?
+        } else {
+            std::thread::scope(|scope| {
+                let replay = &replay;
+                let running = work
+                    .into_iter()
+                    .enumerate()
+                    .map(|(b, groups)| {
+                        std::thread::Builder::new().spawn_scoped(scope, move || replay(b, groups))
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                // Every reply finishes before the session answers, and none is accepted alone.
+                let done: Vec<_> = running
+                    .into_iter()
+                    .map(|r| r.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+                    .collect();
+                done.into_iter().collect::<Result<Vec<_>, OboroError>>()
+            })?
+        };
+        let (results, inputs): (Vec<_>, Vec<_>) = replayed.into_iter().unzip();
+        // By group in absorption order, then by slot: the input of every position.
+        let mut inputs: Vec<Vec<Vec<Vec<u16>>>> = inputs.into_iter().flatten().collect();
 
         let mut sources = groups
             .iter()
             .map(|&(b, g, _)| open(b, g))
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| *e)?;
-        // One digest of the inputs per group and member, and the served words the
-        // openings derive, by group and slot, each position holding all its rows.
-        let mut links: Vec<Vec<[u8; 64]>> = (0..groups.len())
-            .map(|_| Vec::with_capacity(ACTIVATION_MEMBERS))
-            .collect();
-        let served: Vec<Vec<Mutex<Vec<Vec<u16>>>>> = groups
-            .iter()
-            .map(|&(_, _, tokens)| {
-                (0..PROJECTION_COUNT)
-                    .map(|slot| {
-                        let rows = projection_shape(projection_role(slot)?)?.0;
-                        Ok(Mutex::new(vec![vec![0; rows]; tokens.len()]))
-                    })
-                    .collect::<Result<_, OboroError>>()
-            })
-            .collect::<Result<_, _>>()?;
-        let parallelism = if cfg!(feature = "parallel-reply") && groups.len() > 1 {
-            std::thread::available_parallelism().map_or(1, |n| n.get())
-        } else {
-            1
-        };
         let batch = replies.len();
         openings::verify(parallelism, batch, |jobs| {
-            let mut inputs = Arc::new(Vec::new());
+            let mut shared = Arc::new(Vec::new());
             for slot in 0..PROJECTION_COUNT {
                 let role = projection_role(slot)?;
-                let (rows, width) = projection_shape(role)?;
-                let slot_index = slot;
-                // Key, Value and Up keep the input their member's slot just read.
+                let rows = projection_shape(role)?.0;
+                // Key, Value and Up keep the inputs their member's slot took.
                 if activation_member(slot)? == slot {
-                    let mut read = Vec::with_capacity(groups.len());
-                    for (source, (_, _, tokens)) in sources.iter_mut().zip(&groups) {
-                        let x = activations(source, slot as u32, tokens.len(), width)?;
-                        let mut hash = Sha512::new();
-                        hash_words(&mut hash, &x);
-                        read.push(x);
-                        links[read.len() - 1].push(hash.finalize());
-                    }
-                    inputs = Arc::new(read);
+                    shared = Arc::new(
+                        inputs
+                            .iter_mut()
+                            .map(|g| std::mem::take(&mut g[slot]))
+                            .collect(),
+                    );
                 }
+                let inputs: &Arc<Vec<Vec<Vec<u16>>>> = &shared;
                 let slot = slot as u32;
                 let input_bytes: usize = inputs.iter().flatten().map(|row| row.len() * 2).sum();
                 let mut offset = 0;
@@ -428,14 +423,11 @@ impl ModelRegistry {
                             self.reply_group_context(requests[b], g, slot, offset as u32)?;
                         let bytes = source.next_tile(slot, offset as u32)?;
                         let sums = tile.read_cohort_claims(&inputs[i], &bytes, limits)?;
-                        retained += sums.iter().map(|row| row.len() * 4).sum::<usize>()
-                            + inputs[i].len() * tile.rows * 2;
+                        retained += sums.iter().map(|row| row.len() * 4).sum::<usize>();
                         claims.push((context, sums));
                     }
                     let opening = openings.next_tile(slot, offset as u32)?;
-                    let tile_inputs = Arc::clone(&inputs);
-                    let served = &served;
-                    let rows_here = offset..offset + tile.rows;
+                    let tile_inputs = Arc::clone(inputs);
                     jobs.submit(retained + opening.len(), move || {
                         let cohorts: Vec<_> = claims
                             .iter()
@@ -446,15 +438,10 @@ impl ModelRegistry {
                                 diagonals: sums,
                             })
                             .collect();
-                        let words = tile.verify_reply_opening_with_workers(
-                            &cohorts, batch, &opening, limits, 1,
+                        // The replay derived the served words from these claims and inputs.
+                        tile.verify_reply_opening_with_workers(
+                            &cohorts, batch, &opening, limits, 1, false,
                         )?;
-                        for (group, words) in served.iter().zip(words) {
-                            let mut cell = group[slot_index].lock().expect("served words");
-                            for (row, words) in cell.iter_mut().zip(words) {
-                                row[rows_here.clone()].copy_from_slice(&words);
-                            }
-                        }
                         Ok(())
                     })?;
                     offset += tile.rows;
@@ -469,83 +456,124 @@ impl ModelRegistry {
         for source in &mut sources {
             source.finish()?;
         }
-        drop(sources);
+        Ok(results)
+    }
 
-        // Each reply replays its own graph from its own empty history, so the
-        // replies are independent here and take one thread each.
-        let mut work: Vec<Vec<_>> = replies.iter().map(|_| Vec::new()).collect();
-        for ((&(b, g, group), links), served) in groups.iter().zip(&links).zip(served) {
-            let served: Vec<_> = served
-                .into_iter()
-                .map(|cell| cell.into_inner().expect("served words"))
-                .collect();
-            work[b].push((g, group, links, served, open(b, g).map_err(|e| *e)?));
-        }
-        type Group<'g, S> = (usize, &'g [u32], &'g Vec<[u8; 64]>, Vec<Vec<Vec<u16>>>, S);
-        let replay = |b: usize, groups: Vec<Group<'_, S>>| {
-            let (request, embeddings) = replies[b];
-            let mut results = Vec::with_capacity(embeddings.len());
-            let mut graph = CausalSequence::new(&shape, EPSILON_BITS)?;
-            for (g, group, links, served, mut source) in groups {
-                let mut positions: Vec<Vec<VerifiedProjection>> = (0..group.len())
-                    .map(|_| Vec::with_capacity(PROJECTION_COUNT))
-                    .collect();
-                let (mut links, mut x) = (links.iter(), Vec::new());
-                for (slot, outputs) in served.into_iter().enumerate() {
-                    let role = projection_role(slot)?;
-                    if activation_member(slot)? == slot {
-                        let width = projection_shape(role)?.1;
-                        x = activations(&mut source, slot as u32, group.len(), width)?;
-                        let mut hash = Sha512::new();
-                        hash_words(&mut hash, &x);
-                        if links.next() != Some(&hash.finalize()) {
-                            return Err(invalid("reply inputs differ from their opened claims"));
-                        }
-                    }
-                    for ((p, input), output) in positions.iter_mut().zip(x.clone()).zip(outputs) {
-                        p.push(VerifiedProjection {
-                            role,
-                            input,
-                            output,
-                        });
-                    }
+    /// Replay one reply's groups in order on its own empty history. Every
+    /// projection serves the single roundings of the diagonals its tiles' frames
+    /// claim for that position over the graph's own input. Returns the reply's
+    /// results and, by group and slot, the input every position took; Key, Value
+    /// and Up record none, as they must take their member's.
+    #[allow(clippy::type_complexity)]
+    fn replay_reply<S: SingletonReceipts>(
+        &self,
+        shape: &SingletonShape,
+        (request, embeddings): SessionReply,
+        groups: Vec<(usize, &[u32], S)>,
+        limits: &WireLimits,
+    ) -> Result<(Vec<SingletonResult>, Vec<Vec<Vec<Vec<u16>>>>), OboroError> {
+        let mut graph = CausalSequence::new(shape, EPSILON_BITS)?;
+        let mut results = Vec::with_capacity(embeddings.len());
+        let mut inputs = Vec::with_capacity(groups.len());
+        for (g, tokens, mut source) in groups {
+            let mut frames = Vec::with_capacity(PROJECTION_COUNT);
+            for slot in 0..PROJECTION_COUNT {
+                let (mut offset, mut tiles) = (0, Vec::new());
+                for tile in self.tiles(projection_role(slot)?)? {
+                    tiles.push((tile, source.next_tile(slot as u32, offset as u32)?));
+                    offset += tile.rows;
                 }
-                // The opening pass already required every frame of this group once.
-                drop(source);
-                let start = g * REPLY_GROUP_POSITIONS;
-                results.extend(self.append_verified(
-                    &mut graph,
-                    group,
-                    &embeddings[start..start + group.len()],
-                    positions,
-                    |p, result| request.check_feedback(start + p, result.token_id),
-                )?);
+                frames.push(tiles);
             }
-            Ok::<_, OboroError>(results)
-        };
-        if parallelism == 1 || work.len() == 1 {
-            return work
-                .into_iter()
-                .enumerate()
-                .map(|(b, groups)| replay(b, groups))
-                .collect();
-        }
-        std::thread::scope(|scope| {
-            let replay = &replay;
-            let running = work
-                .into_iter()
-                .enumerate()
-                .map(|(b, groups)| {
-                    std::thread::Builder::new().spawn_scoped(scope, move || replay(b, groups))
+            source.finish()?;
+            let mut readers = frames
+                .iter()
+                .map(|tiles| {
+                    tiles
+                        .iter()
+                        .map(|(tile, bytes)| tile.claims_reader(bytes, limits))
+                        .collect::<Result<Vec<_>, _>>()
                 })
                 .collect::<Result<Vec<_>, _>>()?;
-            // Every reply finishes before the session answers, and none is accepted alone.
-            let done: Vec<_> = running
-                .into_iter()
-                .map(|r| r.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
-                .collect();
-            done.into_iter().collect()
-        })
+            let mut taken = vec![Vec::new(); PROJECTION_COUNT];
+            let start = g * REPLY_GROUP_POSITIONS;
+            for (p, &token) in tokens.iter().enumerate() {
+                let mut replay = DerivedReplay {
+                    registry: self,
+                    embedding: (token, &embeddings[start + p].0),
+                    frames: &frames,
+                    readers: &mut readers,
+                    inputs: &mut taken,
+                    slot: 0,
+                    limits,
+                };
+                let result = graph.append(token, &mut replay)?;
+                if replay.slot != PROJECTION_COUNT {
+                    return Err(invalid("unconsumed generation projection"));
+                }
+                request.check_feedback(start + p, result.token_id)?;
+                results.push(result);
+            }
+            for (tiles, readers) in frames.iter().zip(readers) {
+                for ((tile, _), reader) in tiles.iter().zip(readers) {
+                    tile.finish_claims(reader)?;
+                }
+            }
+            inputs.push(taken);
+        }
+        Ok((results, inputs))
+    }
+}
+
+/// One position's projections, served from its group's claims frames over the
+/// inputs the graph computes. Each slot reads the position's diagonals once.
+struct DerivedReplay<'a, 'b, 'c> {
+    registry: &'a ModelRegistry,
+    embedding: (u32, &'a [u16]),
+    frames: &'b [Vec<(&'a Bf16ProjectionAnchor, Vec<u8>)>],
+    readers: &'c mut [Vec<ClaimsReader<'b>>],
+    inputs: &'c mut [Vec<Vec<u16>>],
+    slot: usize,
+    limits: &'a WireLimits,
+}
+
+impl SingletonSource for DerivedReplay<'_, '_, '_> {
+    type Error = OboroError;
+
+    fn embedding(&mut self, token: u32) -> Result<Vec<u16>, Self::Error> {
+        match self.embedding {
+            (expected, words) if token == expected => Ok(words.to_vec()),
+            _ => Err(invalid("unexpected token at a replayed position")),
+        }
+    }
+    fn norm(&mut self, role: NormRole) -> Result<Vec<u16>, Self::Error> {
+        Ok(self.registry.gamma(role)?.to_vec())
+    }
+    fn project(
+        &mut self,
+        role: ProjectionRole,
+        input: &[u16],
+        outputs: usize,
+    ) -> Result<Vec<u16>, Self::Error> {
+        let slot = self.slot;
+        if slot == PROJECTION_COUNT || projection_role(slot)? != role {
+            return Err(invalid("replayed projection out of slot order"));
+        }
+        self.slot += 1;
+        let member = activation_member(slot)?;
+        if member == slot {
+            self.inputs[slot].push(input.to_vec());
+        } else if self.inputs[member].last().map(Vec::as_slice) != Some(input) {
+            return Err(invalid("shared projection input differs from its member"));
+        }
+        let mut words = Vec::with_capacity(outputs);
+        for ((tile, _), reader) in self.frames[slot].iter().zip(self.readers[slot].iter_mut()) {
+            words.extend(tile.read_position(reader, input, self.limits)?);
+        }
+        if words.len() != outputs {
+            return Err(invalid("wrong joint output extent"));
+        }
+        Ok(words)
     }
 }
 

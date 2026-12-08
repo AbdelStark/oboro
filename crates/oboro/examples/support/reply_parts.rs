@@ -3,7 +3,7 @@
 //! never filenames to open, verdicts, trusted pins, or prover-selected offsets.
 use super::{block::ReplyResult, check_directory, public_files, singleton_files, Result};
 use oboro::core::WireLimits;
-use oboro::public_bf16_model::{JointBlockFiles, ModelRegistry, ReplyRequest, SingletonReceipts};
+use oboro::public_bf16_model::{ModelRegistry, ReplyRequest, SingletonReceipts};
 use oboro::OboroError;
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -12,8 +12,8 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::Mutex;
 
-/// Claims bytes and activation bytes read, shared by sources on any thread.
-type ReadBytes = [AtomicU64; 2];
+/// Claims bytes read, shared by sources on any thread.
+type ReadBytes = AtomicU64;
 
 const TILES: usize = 336;
 const ROW_BYTES: usize = 20;
@@ -124,7 +124,7 @@ impl SingletonReceipts for Source<'_> {
         let buf = self
             .part
             .read(&singleton_files::receipt_name(slot, offset), self.cap)?;
-        self.read[0].fetch_add(buf.len() as u64, Relaxed);
+        self.read.fetch_add(buf.len() as u64, Relaxed);
         self.tiles += 1;
         Ok(buf)
     }
@@ -134,21 +134,6 @@ impl SingletonReceipts for Source<'_> {
             return Err(invalid().into());
         }
         Ok(())
-    }
-}
-
-impl JointBlockFiles for Source<'_> {
-    fn activations(
-        &mut self,
-        slot: u32,
-        positions: usize,
-        width: usize,
-    ) -> std::result::Result<Vec<Vec<u16>>, OboroError> {
-        let size = 2 * positions * width;
-        let buf = self.part.read(&format!("{slot:03}.bf16"), size)?;
-        let rows = super::block::decode_activation_rows(&buf, positions, width)?;
-        self.read[1].fetch_add(size as u64, Relaxed);
-        Ok(rows)
     }
 }
 
@@ -196,12 +181,7 @@ pub(super) fn verify(
         let mut parts = Vec::with_capacity(stems.len());
         for (g, stem) in stems.iter().enumerate() {
             let n = (total - 32 * g).min(32);
-            let part = Part::open(
-                &indices.join(folder),
-                &proof.join(folder),
-                stem,
-                TILES + oboro::public_bf16_model::ACTIVATION_MEMBERS + n,
-            )?;
+            let part = Part::open(&indices.join(folder), &proof.join(folder), stem, TILES + n)?;
             for p in 0..n {
                 let buf = part.read(&format!("emb-{p}.bin"), 16 << 10)?;
                 rows.push(singleton_files::decode_embedding(
@@ -235,8 +215,8 @@ pub(super) fn verify(
     Ok(ReplyResult {
         checked,
         tiles: openings.tiles,
-        opening_bytes: openings.read[0].load(Relaxed),
-        read: read.map(AtomicU64::into_inner),
+        opening_bytes: openings.read.load(Relaxed),
+        claims_bytes: read.into_inner(),
     })
 }
 
@@ -255,7 +235,7 @@ mod tests {
         let mut records = Vec::new();
         // Issuance order, not name order.
         for (i, (name, payload)) in [
-            ("000.bf16", [5, 0, 7, 0].as_slice()),
+            ("emb-0.bin", [5, 0, 7, 0].as_slice()),
             ("000-000000.obpr", b"claims"),
         ]
         .into_iter()
@@ -277,12 +257,12 @@ mod tests {
         let part = open().unwrap();
         let read = ReadBytes::default();
         let mut source = Source::new(&part, 6, &read);
-        assert_eq!(source.activations(0, 1, 2).unwrap(), [vec![5, 7]]);
+        assert_eq!(part.read("emb-0.bin", 4).unwrap(), [5, 0, 7, 0]);
+        assert!(part.read("emb-0.bin", 3).is_err());
         assert_eq!(source.next_tile(0, 0).unwrap(), b"claims");
         assert!(source.next_tile(0, 1).is_err());
-        assert!(source.activations(0, 2, 2).is_err());
         assert!(part.read("000-000000.obpr", 5).is_err());
-        assert_eq!([read[0].load(Relaxed), read[1].load(Relaxed)], [6, 4]);
+        assert_eq!(read.load(Relaxed), 6);
         assert!(source.finish().is_err());
         drop(part);
 

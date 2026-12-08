@@ -4,8 +4,7 @@
 BASE holds issuer, receiver, forward.so, model/ and src/ (the checkout).
 Stages: commit (one-time, timed apart), prove (device generation of all five
 requests by one process that decodes them together, its captures in /dev/shm,
-while a writer appends each group's activations to its part and the issuer
-lanes claim every reply's prompt groups; then the rest of one issuance of the
+while the issuer lanes claim every reply's prompt groups; then the rest of one issuance of the
 session: every tile is opened once for all five replies and the lanes append
 straight into the released parts; CO-9 counts this wall per reply on one GPU),
 then verification of the session by
@@ -110,7 +109,7 @@ def generate(base, src, prompts, gen, scratch, chunk):
     if any([process.wait() for process in running]):  # wait for all before failing
         raise RuntimeError("a generator process failed")
     gen.mkdir(exist_ok=True)  # it links to /dev/shm
-    for n, requests in enumerate(GENERATORS):  # links, so the activation writer's paths stay valid
+    for n, requests in enumerate(GENERATORS):  # links, so the lanes' capture paths stay valid
         for j, i in enumerate(requests):
             (gen / f"{i:02}").symlink_to(scratch / f"gen-{n}" / "out" / f"{j:02}")
 
@@ -194,22 +193,17 @@ def run(a, base, scratch):
     gen.symlink_to(scratch / "gen")
     release = session / "release"
     release.mkdir()
-    # Each group's activations go into its part as soon as its capture holds the group,
-    # and the lanes claim the prompt groups as soon as the captures hold them.
-    done = threading.Event()
+    # The lanes claim the prompt groups as soon as the captures hold them.
     paths = {i: scratch / f"gen-{n}/out/{j:02}/captures.bf16le"
              for n, requests in enumerate(GENERATORS) for j, i in enumerate(requests)}
     captures = [paths[i] for i in range(5)]
-    activations = driver["Activations"](driver["stage_parts"](release, 5), captures, done)
-    activations.start()
+    driver["stage_parts"](release, 5)
     running = driver["Lanes"](base, session, release, captures, shards)
     try:
         generate(base, src, a.prompts, gen, scratch, a.prefill_chunk)
     except BaseException:
         running.stop()
         raise
-    finally:
-        done.set()
     generated = now()
     out["generation_s"] = round(generated - t, 2)
     batch = json.loads((gen / "00" / "batch.json").read_bytes())
@@ -221,8 +215,7 @@ def run(a, base, scratch):
         reply = json.loads((numeric / "reply.json").read_bytes())
         (numeric / "request.bin").write_bytes(encode(prompt, reply))
         replies.append((prompt, reply))
-    row = driver["issue_session"](base, session, release, numerics, shards, a.lanes,
-                                  activations=activations, running=running)
+    row = driver["issue_session"](base, session, release, numerics, shards, a.lanes, running=running)
     proved = now()
     out["prove_s"] = round(proved - t, 2)
     out["issue_s"] = round(row["issuance_wall_seconds"], 2)
@@ -270,7 +263,6 @@ def run(a, base, scratch):
     controls = {"changed_output": verify(base, session, "changed-output", changed, pin),
                 "changed_registry": verify(base, session, "changed-registry", replies, pin, registry_flip=True)}
     for label, flip in (("embedding", ("00/group-00.tar", "emb-0.bin")),
-                        ("activation", ("00/group-00.tar", "000.bf16")),
                         ("claims", ("00/group-00.tar", "000-000000.obpr")),
                         ("claims_last_reply", ("04/group-31.tar", "000-000000.obpr")),
                         ("opening", ("openings.tar", "000-000000.obpr"))):

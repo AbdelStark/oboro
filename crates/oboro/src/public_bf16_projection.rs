@@ -33,7 +33,7 @@ mod joint;
 mod packed;
 pub mod profile;
 mod wire;
-pub use joint::{ReplyClaims, MAX_REPLY_COHORTS, MAX_SESSION_REPLIES};
+pub use joint::{ClaimsReader, ReplyClaims, MAX_REPLY_COHORTS, MAX_SESSION_REPLIES};
 pub use wire::PublicProjectionContext;
 
 /// Supplied independently by the verifier's checkpoint registry. Source rows
