@@ -32,8 +32,9 @@ single = importlib.import_module("llama31-l1-numeric")
 kv = single.load_kv()
 WORDS = STRIDE // 2
 PREFILL = 512
-# Prompt positions per prefill evaluation: four groups of 32.
-CHUNK = 128
+# Prompt positions per prefill evaluation: four groups of 32 unless measured otherwise.
+CHUNK = int(os.environ.get("OBORO_PREFILL_CHUNK", "128"))
+assert CHUNK > 0 and PREFILL % CHUNK == 0
 # Projections of one layer that share an input run as one fused matrix.
 GROUPS = ((0, 1, 2), (3,), (4, 5), (6,))
 
