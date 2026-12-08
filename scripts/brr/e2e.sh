@@ -16,6 +16,8 @@ echo "issuer target-cpu $cpu"
    --no-default-features --features verifier-only,simd-sha512,parallel-reply --example replay_llama_pair)
 nvcc -arch=sm_90 -std=c++17 -O3 --ftz=false -Xcompiler -fPIC --shared \
    "$src/scripts/fidelity/bf16_forward.cu" -o "$base/forward.so"
+# The device kernels against their host oracles before any timed stage.
+(cd "$src/scripts/fidelity" && OBORO_BF16_FORWARD=$base/forward.so "$venv/bin/python" -B test_bf16_forward.py 2>&1 | tail -3)
 cp "$target/release/examples/prove_llama_singleton" "$base/issuer"
 cp /tmp/brr-target-verifier/release/examples/replay_llama_pair "$base/receiver"
 ln -s "$src" "$base/src"; ln -s "$model" "$base/model"; ln -s "$venv" "$base/venv"

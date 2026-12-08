@@ -163,7 +163,9 @@ class DeviceTests(unittest.TestCase):
         rope = self.words((1024, 128), 1)
         x = self.words((4, 32 * 128))
         dx, dr, out = self.dev(x), self.dev(rope), self.dev(np.zeros_like(x))
-        for first in (0, 700):
+        # Step 1: consecutive positions of one request. Step 0: one decode position
+        # shared by several requests.
+        for first, step in ((0, 1), (700, 1), (0, 0), (700, 0)):
             self.k.rotate(
                 p(dx),
                 4096,
@@ -172,13 +174,15 @@ class DeviceTests(unittest.TestCase):
                 4096,
                 32,
                 first,
+                step,
                 4,
                 p(self.errors),
                 self.stream,
             )
             for t in range(4):
                 row = x[t].reshape(32, 128)
-                want = row if first + t == 0 else kv.rotate(ops, row, rope[first + t])
+                at = first + t * step
+                want = row if at == 0 else kv.rotate(ops, row, rope[at])
                 np.testing.assert_array_equal(self.host(out)[t], want.reshape(-1))
 
     def test_resolve_matches_exact_dot_for_every_row(self):
@@ -203,37 +207,46 @@ class DeviceTests(unittest.TestCase):
         import canonical_linear as linear
 
         p, torch = self.gen.ptr, self.torch
-        w, x = self.words((512, 4096), 4), self.words((1, 4096), 4)
-        # Rows 0..255 have an exact dot on a BF16 midpoint, so no enclosure certifies
-        # them: they must be listed and resolved on the lattice, both tie directions.
-        x[0, :2] = (0x3F80, 0x3B80)
+        w, x = self.words((512, 4096), 4), self.words((5, 4096), 4)
+        # Rows 0..255 have an exact dot on a BF16 midpoint for inputs 0 and 3, so no
+        # enclosure certifies them: they must be listed and resolved on the lattice,
+        # both tie directions, at the right input.
+        x[[0, 3], :2] = (0x3F80, 0x3B80)
         w[:256] = 0
         w[:256, 0] = np.where(np.arange(256) % 2, 0x3F81, 0x3F80)
         w[:256, 1] = 0x3F80
-        dw, dx = self.dev(w), self.dev(x)
+        dw = self.dev(w)
         row_max = torch.from_numpy(ops.F64[(w & 0x7FFF).max(axis=1)]).cuda()
-        factor = torch.empty(1, dtype=torch.float64, device="cuda")
-        est = ops.F64[x] @ ops.F64[w].T
-        want = linear.certify(est, w, x, ops.F64[(w & 0x7FFF).max(axis=1)])
-        pending = torch.zeros(513, dtype=torch.int32, device="cuda")
-        out = self.dev(np.zeros((1, 512), dtype=np.uint16))
-        self.k.enclosure(p(dx), 4096, 4096, 1, p(factor), self.stream)
-        self.k.gemv_factor(
-            p(dw),
-            p(dx),
-            p(row_max),
-            p(out),
-            4096,
-            512,
-            p(factor),
-            p(pending),
-            p(self.errors),
-            self.stream,
-        )
-        np.testing.assert_array_equal(self.host(out), want)
+        want = linear.certify(ops.F64[x] @ ops.F64[w].T, w, x, ops.F64[(w & 0x7FFF).max(axis=1)])
         self.assertEqual(sorted(want[0, :2]), [0x3F80, 0x3F82])
-        self.assertGreaterEqual(int(pending[0]), 256)
-        self.assertEqual(int(self.errors.item()), 0)
+        # One input alone, then all five sharing each weight read, then three of them
+        # in rows 4,104 words apart with outputs 600 words apart: same words.
+        for t, ldx, ldo in ((1, 4096, 512), (5, 4096, 512), (3, 4104, 600)):
+            rows = np.zeros((t, ldx), dtype=np.uint16)
+            rows[:, :4096] = x[:t]
+            dx = self.dev(rows)
+            factor = torch.empty(t, dtype=torch.float64, device="cuda")
+            self.k.enclosure(p(dx), ldx, 4096, t, p(factor), self.stream)
+            pending = torch.zeros(1 + t * 512, dtype=torch.int32, device="cuda")
+            out = self.dev(np.zeros((t, ldo), dtype=np.uint16))
+            self.k.gemv_factor(
+                p(dw),
+                p(dx),
+                ldx,
+                p(row_max),
+                p(out),
+                ldo,
+                4096,
+                512,
+                t,
+                p(factor),
+                p(pending),
+                p(self.errors),
+                self.stream,
+            )
+            np.testing.assert_array_equal(self.host(out)[:, :512], want[:t])
+            self.assertGreaterEqual(int(pending[0]), 256 * (1 + (t > 3)))
+            self.assertEqual(int(self.errors.item()), 0)
 
     def test_digit_widths(self):
         from llama31_l1_capture import digit_count

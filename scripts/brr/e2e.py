@@ -3,7 +3,7 @@
 
 BASE holds issuer, receiver, forward.so, model/ and src/ (the checkout).
 Stages: commit (one-time, timed apart), prove (device generation of all five
-requests by three processes that share the GPU through MPS, then one issuance
+requests by one process that decodes them together, then one issuance
 of the session: every tile is opened once for all five replies and the lanes
 append straight into the released parts; CO-9 counts this wall per reply on
 one GPU), then verification of the session by
@@ -81,9 +81,9 @@ def payload(path, name):
             part.seek(offset)
 
 
-# One generator holds 24.5 GB of the device, so three fit on an H100. Each takes
-# its requests in order, which gives the first two processes two requests each.
-GENERATORS = ((0, 3), (1, 4), (2,))
+# One generator prefills each request, then decodes all five together: every decode
+# step reads each weight once for the five rows.
+GENERATORS = ((0, 1, 2, 3, 4),)
 
 
 def generate(base, src, prompts, gen, scratch):
@@ -225,17 +225,17 @@ def run(a, base, scratch):
     if a.shm:  # the gates read only the small records
         for numeric in numerics:
             (numeric / "captures.bf16le").unlink()
-    if a.no_verify:
-        print(json.dumps(out), flush=True)
-        return
-
-    # Gates. Captures must match the published corpus; the receiver must accept
-    # the session and reject every control.
+    # Captures must match the published corpus, checked in every arm.
     fidelity = []
     for numeric, c in zip(numerics, corpus["requests"]):
         s = json.loads((numeric / "summary.json").read_bytes())
         fidelity.append(all(s[k] == c[k] for k in ("capture_sha512", "prompt_le32_sha512", "reply_le32_sha512")))
     out["fidelity_all_match"] = all(fidelity)
+    if a.no_verify:
+        print(json.dumps(out), flush=True)
+        return
+
+    # Gates. The receiver must accept the session and reject every control.
     out["verify"] = verify(base, session, "honest", replies, pin)
     changed = [(prompt, list(reply)) for prompt, reply in replies]
     changed[0][1][255] = (changed[0][1][255] + 1) % 128256
