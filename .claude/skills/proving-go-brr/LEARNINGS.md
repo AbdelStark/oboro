@@ -8,6 +8,15 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
 - One reply's packed proof is 31.7 GB in 33 parts. Claims are 26.4 GB of it, openings 2.7 GB and activations 2.6 GB. Issuance took 83 s, packing 14.5 s and durability 7 s. Source: `llama31-8b-h200-packed-issuance.json`.
 - A single batch-1 H200 generation with device attention took 88.5 s: setup 24, prefill 25, decode 39. It fell back to the host 16 times. Source: `llama31-8b-h200-device-attention.json`.
 
+## End-to-end on the H100 (jobs 10115, 10116)
+
+- Baseline: 147.25 GPU-s per reply. Details in `docs/measurements/llama31-8b-h100-e2e-baseline.json`.
+- Device generation of all five requests takes 87 s, which is 12% of the cost. The H200 split, where generation was 64%, no longer applies.
+- The harness must match the hosted environment, `OBORO_PACKED_CLAIMS=1 OBORO_REPLAY_ARCHIVES=1` (as in `systems/oboro/Dockerfile`):
+  - without packed claims, receipts are 61 GB and the run costs 185 GPU-s per reply;
+  - without indexed replay, each verify extracts about 58 GB and fills the node's `/tmp`.
+- A receipt needs 31.7 GB on disk; a full session needs about 280 GB of node `/tmp`. Verifying each receipt takes about 735 s on one CPU. The changed-output control is rejected in 0.14 s.
+
 ## Issuance on the H100 (jobs 10075–10110, `h100-sxm-8-0`, 16 CPUs)
 
 - Issuance is CPU-bound: about 14 of 16 CPUs stay busy. Ten lanes with 2 workers each, and 4 on the head lane, is the fastest layout tried. Using 16 or 24 lanes is slower.
