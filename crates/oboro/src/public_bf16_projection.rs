@@ -31,6 +31,7 @@ use oboro_prover::{encode_circle_extension_rows, native_projection::Bf16Resident
 
 mod joint;
 mod packed;
+pub mod profile;
 mod wire;
 pub use joint::{ReplyClaimsEncoding, ReplyCohort, ReplyWordLayout, MAX_REPLY_COHORTS};
 pub use wire::PublicProjectionContext;
@@ -458,8 +459,11 @@ impl Prepared {
             }
             .into());
         }
+        let started = std::time::Instant::now();
         let folded = backend.tensor_core_split_gemv_ext16(&rows, packed_weights, weights.len())?;
-        anchor
+        profile::add(profile::WEIGHT_GEMV, started);
+        let started = std::time::Instant::now();
+        let proof = anchor
             .claim(&rows, &weights, value)
             .open_selected_with_encoder(
                 &mut transcript,
@@ -468,7 +472,9 @@ impl Prepared {
                 |indices| source.select(indices),
                 successor_salts,
                 |log, width, row| Ok(encode_circle_extension_rows(backend, log, width, row)?),
-            )
+            );
+        profile::add(profile::LIGERITO, started);
+        proof
     }
 }
 

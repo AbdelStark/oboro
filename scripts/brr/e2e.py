@@ -16,6 +16,7 @@ from pathlib import Path
 import runpy
 import shutil
 import subprocess
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -52,10 +53,17 @@ def main():
     p.add_argument("prompts", type=Path, help="five 512-token JSON prompt lines, slot 1 order")
     p.add_argument("--lanes", type=int, default=10)
     p.add_argument("--verify-parallel", type=int, default=2)
+    p.add_argument("--inflight", type=int, default=0,
+                   help="0: generate all, then issue serially (baseline); N: issue each request once its "
+                        "capture is published, N at a time, while generation and other requests continue")
+    p.add_argument("--no-verify", action="store_true", help="time only; the result does not count")
     a = p.parse_args()
     base = a.base.resolve()
     src = base / "src"
     driver = runpy.run_path(str(src / "scripts/llama31-h200-session.py"))
+    # As systems/oboro/Dockerfile: packed claims (31.7 GB receipts) and indexed
+    # replay, which reads archive members in place instead of extracting them.
+    os.environ.update(OBORO_PACKED_CLAIMS="1", OBORO_REPLAY_ARCHIVES="1")
     corpus = json.loads((src / "docs/measurements/llama31-8b-public-512-generation-15.json").read_bytes())
     shards = sorted((base / "model").glob("model-*-of-00004.safetensors"))
     session = base / "session"
@@ -70,29 +78,62 @@ def main():
 
     t = now()
     gen = base / "gen"
-    subprocess.run([base / "venv/bin/python", "-Bu", src / "scripts/llama31-device-generate.py",
-                    base / "model", src / "crates/oboro/src/public_bf16_singleton/rope-positions-0-1023.bin",
-                    a.prompts, gen], check=True, stdout=(base / "gen.log").open("xb"),
-                   env=dict(os.environ, OBORO_BF16_FORWARD=str(base / "forward.so"),
-                            OMP_NUM_THREADS="2", OPENBLAS_NUM_THREADS="2", CUBLAS_WORKSPACE_CONFIG=":4096:8"))
-    out["generation_s"] = round(now() - t, 2)
-    rows = []
-    for i in range(5):
+    generator = subprocess.Popen(
+        [base / "venv/bin/python", "-Bu", src / "scripts/llama31-device-generate.py",
+         base / "model", src / "crates/oboro/src/public_bf16_singleton/rope-positions-0-1023.bin",
+         a.prompts, gen], stdout=(base / "gen.log").open("xb"),
+        env=dict(os.environ, OBORO_BF16_FORWARD=str(base / "forward.so"),
+                 OMP_NUM_THREADS="2", OPENBLAS_NUM_THREADS="2", CUBLAS_WORKSPACE_CONFIG=":4096:8"))
+    gen_s = []  # wall time of the whole generation, measured even when proving overlaps it
+
+    def watch():
+        generator.wait()
+        gen_s.append(now() - t)
+    gen_watch = threading.Thread(target=watch)
+    gen_watch.start()
+    if a.inflight == 0 and generator.wait():
+        raise RuntimeError("generation failed")
+    encode = runpy.run_path(str(src / "scripts/h200/request.py"))["encode"]
+
+    def prove(i):
         numeric = gen / f"{i:02}"
+        # The generator writes summary.json last, after the capture is written and hashed.
+        while not (numeric / "summary.json").exists():
+            if generator.poll() is not None:
+                raise RuntimeError(f"generation ended without request {i}")
+            time.sleep(0.2)
         reply = json.loads((numeric / "reply.json").read_bytes())
-        (numeric / "request.bin").write_bytes(runpy.run_path(str(src / "scripts/h200/request.py"))["encode"](prompts[i], reply))
+        (numeric / "request.bin").write_bytes(encode(prompts[i], reply))
         request = session / f"{i:02}"
         request.mkdir()
         r = driver["issue"](base, session, request, numeric, shards, a.lanes)
         shutil.rmtree(request / "run")  # unpacked claims; the parts are the receipt
-        rows.append(r)
+        threads = {}  # thread-seconds by issuer phase, summed over the tile processes
+        for log in request.glob("tiles-*.json"):
+            tiles = json.loads(log.read_bytes())
+            parts = {k: v for k, v in tiles.items() if k.endswith("_us") and k != "worker_us"}
+            parts.update(parts.pop("opening_parts_us", {}))
+            for key, us in parts.items():
+                threads[key.removesuffix("_us")] = threads.get(key.removesuffix("_us"), 0) + us / 1e6
+        return r, threads
+    with ThreadPoolExecutor(max(1, a.inflight)) as pool:
+        rows, threads = zip(*pool.map(prove, range(5)))
+    if generator.wait():
+        raise RuntimeError("generation failed")
+    gen_watch.join()
+    out["generation_s"] = round(gen_s[0], 2)
+    out["inflight"] = a.inflight
     out["prove_s"] = round(now() - t, 2)
     out["issue_s"] = [round(r["issuance_wall_seconds"], 2) for r in rows]
     out["pack_s"] = [round(r["packing_wall_seconds"], 2) for r in rows]
     out["durability_s"] = [round(r["durability_wall_seconds"], 2) for r in rows]
     out["proof_bytes"] = rows[0]["proof_bytes"]
     out["co9_gpu_s_per_reply"] = round(out["prove_s"] / 5, 2)
+    out["issuer_thread_s_per_reply"] = {k: round(sum(t.get(k, 0) for t in threads) / 5, 1) for k in threads[0]}
 
+    if a.no_verify:
+        print(json.dumps(out), flush=True)
+        return
     # Gates. Captures must match the published corpus; the receiver must accept
     # every receipt and reject a single changed output token.
     fidelity = []

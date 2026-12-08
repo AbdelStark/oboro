@@ -2,7 +2,7 @@
 # Build the issuer, receiver and device library from SRC, lay out a fresh workspace
 # under WORK and run scripts/brr/e2e.py on the frozen slot-1 prompts.
 # COMMIT names the source revision (the synced tree has no .git).
-# Usage: e2e.sh SRC MODEL_DIR VENV_DIR PROMPTS_JSONL WORK
+# Usage: e2e.sh SRC MODEL_DIR VENV_DIR PROMPTS_JSONL WORK [e2e.py options]
 set -euo pipefail
 src=$(realpath "$1") model=$(realpath "$2") venv=$(realpath "$3") prompts=$(realpath "$4") work=$5
 export RUSTUP_TOOLCHAIN=1.95.0 PATH=$HOME/.cargo/bin:$HOME/cuda-12.8/bin:$PATH CUDA_HOME=$HOME/cuda-12.8
@@ -17,4 +17,4 @@ nvcc -arch=sm_90 -std=c++17 -O3 --ftz=false -Xcompiler -fPIC --shared \
 cp /tmp/brr-target/release/examples/prove_llama_singleton "$base/issuer"
 cp /tmp/brr-target-verifier/release/examples/replay_llama_pair "$base/receiver"
 ln -s "$src" "$base/src"; ln -s "$model" "$base/model"; ln -s "$venv" "$base/venv"
-"$venv/bin/python" -Bu "$src/scripts/brr/e2e.py" "$base" "$prompts"
+"$venv/bin/python" -Bu "$src/scripts/brr/e2e.py" "$base" "$prompts" "${@:6}"

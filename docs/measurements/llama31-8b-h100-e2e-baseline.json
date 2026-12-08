@@ -1,0 +1,28 @@
+{
+ "schema_version": 1,
+ "kind": "llama31_8b_h100_e2e_session",
+ "evidence_class": "MeasuredHardware",
+ "date_utc": "2026-12-08",
+ "scope": "Frozen slot-1 session (requests 00-04, 512+512 tokens) end to end on one H100 SXM: one-time commit, then the prove stage (device generation of all five requests, then per request issuance, packing and durability, serially). CO-9 counts prove-stage wall x 1 bound GPU / 5 replies. Host-administered rehearsal, not the hosted H200 image.",
+ "method": "scripts/brr/job.sh -> scripts/brr/e2e.sh -> scripts/brr/e2e.py",
+ "hardware": {"node": "h100-sxm-8-0", "gpu": "NVIDIA H100 80GB HBM3, driver 580.173.02", "allocated_cpus": 16, "bound_gpus": 1},
+ "baseline": {
+  "slurm_job": 10116, "source_commit": "0614976",
+  "env": "OBORO_PACKED_CLAIMS=1 OBORO_REPLAY_ARCHIVES=1, as systems/oboro/Dockerfile; issuer lanes GLIBC_TUNABLES=glibc.malloc.hugetlb=1",
+  "commit_s": 163.87, "generation_s_all_five": 87.34, "prove_s": 736.27,
+  "issue_s": [88.17, 80.0, 80.24, 80.4, 81.39],
+  "pack_s": [18.57, 18.14, 18.72, 18.2, 21.16],
+  "durability_s": [24.95, 25.28, 24.63, 25.18, 22.16],
+  "proof_bytes_per_reply": 31691479040,
+  "co9_gpu_s_per_reply": 147.25,
+  "issuer_thread_s_request_00": {"openings": 761.2, "publication": 311.8, "base_reconstruction": 162.8, "contractions": 114.4, "weight_read": 50.8, "encoding": 41.7, "capture_read": 6.4},
+  "gates": {"captures_match_published_corpus": "5/5", "receiver_accepts": "5/5", "changed_output_token_rejected": true},
+  "verify_native_s_one_cpu": [731.4, 731.48, 731.17, 730.46, 752.2]
+ },
+ "raw_claims_run": {
+  "slurm_job": 10115, "source_commit": "788ec86",
+  "note": "same harness without OBORO_PACKED_CLAIMS or indexed replay; receipts 61.3 GB",
+  "prove_s": 926.24, "co9_gpu_s_per_reply": 185.25, "gates_pass": true
+ },
+ "context": "H200 hosted V4 pooled 313.8 GPU-s/reply (llama31-8b-h200-hosted-v4-rfc0018.json); that ran the frozen CPU-heavy numerical runner, not the device graph, so the boards and generators differ."
+}

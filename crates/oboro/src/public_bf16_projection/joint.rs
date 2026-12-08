@@ -303,6 +303,7 @@ impl Bf16ProjectionAnchor {
         let mut h = Sha512::new();
         h.update(b"OBORO-OBPR2-claims");
         h.update(&c.binding);
+        let started = std::time::Instant::now();
         for ((&grid, y), sums) in c.grids.iter().zip(c.outputs).zip(c.diagonals) {
             Bf16ProjectionContractions::verify_diagonal_outputs(
                 self.weight_grid,
@@ -313,6 +314,8 @@ impl Bf16ProjectionAnchor {
                 y,
             )?;
         }
+        profile::add(profile::ROUNDING_CHECK, started);
+        let started = std::time::Instant::now();
         let output_hashes = row_digests(c.outputs, u16::to_le_bytes);
         let diagonal_hashes = row_digests(c.diagonals, i32::to_le_bytes);
         for (p, (outputs, sums)) in output_hashes.iter().zip(&diagonal_hashes).enumerate() {
@@ -320,6 +323,7 @@ impl Bf16ProjectionAnchor {
             h.update(outputs);
             h.update(sums);
         }
+        profile::add(profile::CLAIMS_HASH, started);
         Ok(h.finalize())
     }
 
@@ -399,8 +403,12 @@ impl Bf16ProjectionAnchor {
                     .iter()
                     .map(|&power| (lambda * power).to_m31_limbs().map(|w| w.value() as i32))
                     .collect();
+                let started = std::time::Instant::now();
                 add_activation(&mut input, x, grid, &scaled)?;
+                profile::add(profile::ACTIVATION_FOLD, started);
+                let started = std::time::Instant::now();
                 let by_diagonal = fold_rows(&row_weights, sums, dw + grid.len() - 1);
+                profile::add(profile::ROW_FOLD, started);
                 let at_position = by_diagonal
                     .iter()
                     .zip(&z_powers)

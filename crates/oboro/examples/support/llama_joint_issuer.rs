@@ -620,7 +620,7 @@ pub(super) fn run(args: &[String], stage: &str) -> Result<()> {
     }
     let (first_position, end) = (targets[0].2, targets.last().map_or(0, |t| t.2 + t.3));
     println!(
-        r#"{{"schema_version":1,"kind":"{kind}","cohorts":{},"positions":{},"position_range":[{first_position},{end}],"slot_range":[{},{}],"base_source_builds":{},"receipts_generated":{},"receipts_published":{},"receipts_reused":{},"worker_us":{},"weight_read_us":{},"capture_read_us":{},"base_reconstruction_us":{},"contractions_us":{},"openings_us":{},"encoding_us":{},"publication_us":{}}}"#,
+        r#"{{"schema_version":1,"kind":"{kind}","cohorts":{},"positions":{},"position_range":[{first_position},{end}],"slot_range":[{},{}],"base_source_builds":{},"receipts_generated":{},"receipts_published":{},"receipts_reused":{},"worker_us":{},"weight_read_us":{},"capture_read_us":{},"base_reconstruction_us":{},"contractions_us":{},"openings_us":{},"encoding_us":{},"publication_us":{},"opening_parts_us":{{{}}}}}"#,
         targets.len(),
         end - first_position,
         slots.start,
@@ -637,6 +637,9 @@ pub(super) fn run(args: &[String], stage: &str) -> Result<()> {
         counts.tile_timings.openings.as_micros(),
         counts.tile_timings.encoding.as_micros(),
         counts.publish.as_micros(),
+        oboro::public_bf16_projection::profile::snapshot_us()
+            .map(|(name, us)| format!(r#""{name}":{us}"#))
+            .join(","),
     );
     Ok(())
 }
