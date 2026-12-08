@@ -6,7 +6,7 @@ use oboro::public_bf16_model::{
     BlockInputs, ReplyRequest, MAX_BLOCK_INPUT_BYTES, MAX_REPLY_REQUEST_BYTES,
     REPLY_GROUP_POSITIONS,
 };
-use oboro::public_bf16_projection::{Bf16ProjectionAnchor, PublicProjectionContext, ReplyCohort};
+use oboro::public_bf16_projection::{Bf16ProjectionAnchor, PublicProjectionContext, ReplyClaims};
 use singleton_files::receipt_name;
 use singleton_issuer::{publish_receipt, IssuanceCounts, RegisteredSlot};
 use std::time::{Duration, Instant};
@@ -125,20 +125,17 @@ impl RegisteredSlot<'_> {
 fn reply_view<'a>(
     cohorts: &'a [JointCohort<'a>],
     row_offset: u32,
-    outputs: &'a [Vec<Vec<u16>>],
     diagonals: &'a [Vec<Vec<i32>>],
-) -> Vec<ReplyCohort<'a>> {
+) -> Vec<ReplyClaims<'a>> {
     cohorts
         .iter()
-        .zip(outputs)
         .zip(diagonals)
-        .map(|((c, outputs), diagonals)| ReplyCohort {
+        .map(|(c, diagonals)| ReplyClaims {
             context: PublicProjectionContext {
                 output_row_offset: row_offset,
                 ..c.context
             },
             activations: &c.activations,
-            outputs,
             diagonals,
         })
         .collect()
@@ -256,7 +253,7 @@ impl RegisteredSlot<'_> {
         let start = Instant::now();
         let mut encoding_start = start;
         let (frames, opening) = anchor.prove_session_opening(
-            &reply_view(cohorts, row_offset, &expected, &diagonals),
+            &reply_view(cohorts, row_offset, &diagonals),
             session.replies,
             gpu,
             &source.packed,
@@ -976,14 +973,8 @@ mod tests {
         };
         verify([0, 1], 2).unwrap();
         assert!(verify([1, 0], 2).is_err());
-        // Captured outputs only, and one archive per cohort.
-        let changed = [
-            cohort(&dir, ctx, &expected),
-            cohort(&dir, other_ctx, &wrong),
-        ];
-        for other in [&changed[..], &reply[..1]] {
-            assert!(prove_reply(&[(slot, other)], &gpu, &session, 1, &mut counts).is_err());
-        }
+        // One archive per cohort.
+        assert!(prove_reply(&[(slot, &reply[..1])], &gpu, &session, 1, &mut counts).is_err());
         assert_eq!(members("openings.tar").len(), 1);
         fs::remove_dir_all(dir).unwrap();
     }

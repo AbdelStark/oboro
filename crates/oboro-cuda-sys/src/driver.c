@@ -123,10 +123,7 @@ int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, ui
 
     CUcontext previous, context;
     if (s->current(&previous) != CUDA_SUCCESS) goto fail;
-    // Experiment (iteration 5 A/B): 0x04 is CU_CTX_SCHED_BLOCKING_SYNC, so a thread
-    // that waits on the device sleeps instead of spinning on its hyperthread.
-    unsigned flags = getenv("OBORO_CUDA_BLOCKING_SYNC") ? 0x04 : 0;
-    CUresult created = s->ctx_create(&context, flags, device);
+    CUresult created = s->ctx_create(&context, 0, device);
     if (created != CUDA_SUCCESS) {
         result = created == CUDA_ERROR_OUT_OF_MEMORY ? ALLOCATION : UNAVAILABLE;
         CUcontext current;

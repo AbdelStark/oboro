@@ -13,11 +13,11 @@ Done before this skill existed: full-reply issuance on the H100 went from 102.3 
 
 ## Next step
 
-**Iteration 5: drop the served words from the claims frames.**
-- Why: profile job 10188 (arm 0, commit 7e599e6, no gates) took 41.04 GPU-s per reply with issuance 153.9 s. During issuance the disk wrote 158.2 GB at 1.03 GB/s, the 147.6 GB receipt plus about 10.5 GB of captures still flushing from generation. The cgroup used 2,160 CPU-s, 14.1 of 16 CPUs busy. Both are near their limits, so cut bytes and CPU together. Its shm and blocking-sync arms died on a harness bug (fixed).
-- Change: each served word is the single rounding of its own diagonals, which the frame digest binds already. The frames now carry only diagonals (RFC-0009, "Served words derived from the diagonals"; no new soundness term). The verifier derives the words after each opening and keeps them for the replay. The prover keeps its rounding check.
-- Predicted: the receipt falls by 15.4 GB to 132.2 GB. The claims hash, encode and publication shed about 10 thread-s per reply. Issuance about 145 s (disk floor 139 s), prove about 196 s, **about 39.2 GPU-s per reply (3.76x)**. The same job's second arm, ungated, adds shm captures and blocking sync: about 10 s more if the captures were taking the disk from the receipt.
-- Then: batched generation in one process (bet 7, about 20 s of the 50 s), and the activations (12.8 GB, bet 4) if the disk still binds.
+**Iteration 6: stop the prover from folding and re-rounding its own claims.**
+- Why: job 10189's arm 1 kept the captures in `/dev/shm` and wrote 11 GB less during issuance, yet issuance took the same 150 s (the disk simply ran at 0.876 GB/s). The CPU, at 14 of 16 busy, binds issuance, not the disk. Blocking sync changed nothing and is deleted.
+- Change, same format: the session prover takes the opening's value from the weight side (`rowsᵀ W cols` after its row-folding GEMV) instead of folding its claims (row fold, 39 thread-s per reply), and no longer re-rounds the diagonals against its capture (45 thread-s per reply). The verifier still does both. The pinned frame of the joint vector stays byte-identical. RFC-0009, "Issuer".
+- Predicted: about 425 thread-s less per session, so issuance CPU about 1,700 CPU-s, about 120 s at 14 busy CPUs. Then the disk binds again: with the captures in `/dev/shm` about 132 GB at 1.0 GB/s, so issuance about 132 s, prove about 184 s, **about 36.8 GPU-s per reply (4.0x)**; without shm about 143 s and 38.8. Arm 0 runs shm with every gate, arm 1 the disk captures without.
+- Measured on the side (job 10193): one generator process decoding all five requests together matches every recorded digest but takes 52.9 s against 50.2 s for three processes (setup 14.7 s and five serial prefills of 2 s; decode 23.9 s for all five). Not merged until setup and prefill overlap.
 
 ## Ranked bets (re-ranked after the session measurement, 2026-12-08)
 

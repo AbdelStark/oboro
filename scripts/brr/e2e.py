@@ -160,11 +160,7 @@ def main():
     p.add_argument("--lanes", type=int, default=10)
     p.add_argument("--no-verify", action="store_true", help="time only; the result does not count")
     p.add_argument("--shm", action="store_true", help="experiment: keep the captures in /dev/shm")
-    p.add_argument("--blocking-sync", action="store_true",
-                   help="experiment: device waits sleep instead of spinning")
     a = p.parse_args()
-    if a.blocking_sync:
-        os.environ["OBORO_CUDA_BLOCKING_SYNC"] = "1"
     base = a.base.resolve()
     scratch = Path("/dev/shm", base.name) if a.shm else base
     try:
@@ -181,8 +177,7 @@ def run(a, base, scratch):
     shards = sorted((base / "model").glob("model-*-of-00004.safetensors"))
     session = base / "session"
     session.mkdir()
-    out = {"commit": os.environ.get("COMMIT", "unknown"), "shm": a.shm,
-           "blocking_sync": "OBORO_CUDA_BLOCKING_SYNC" in os.environ}
+    out = {"commit": os.environ.get("COMMIT", "unknown"), "shm": a.shm}
     sampler = Sampler(base)
 
     t = now()
