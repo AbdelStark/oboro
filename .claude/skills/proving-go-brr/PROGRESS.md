@@ -13,6 +13,37 @@ Done before this skill existed: full-reply issuance on the H100 went from 102.3 
 
 ## Next step
 
+**Handoff (2026-12-08, 18:50 UTC). Resume here.**
+
+- **State.**
+  - `main` holds iterations 0 to 12. The best gated result is 28.82 GPU-s per reply, 5.11x, rung 5x.
+  - Draft PR #240, branch `brr/derived-inputs` at `dff955c`, holds iterations 13 and 14 below. It carries `brr/kept-planes`' commits, rebased, so that branch is superseded.
+  - Its local gates pass: fmt, clippy `-D warnings` (workspace and the CUDA example), workspace tests, the 93 tests of `negative_controls.rs` (new: `nc_derived_inputs_refuse_claims_issued_over_another_input`) and `cargo +1.80.0 check --all-targets --all-features`.
+  - It has not yet verified a real 8B receipt.
+- **In flight: job 10277** on h100-sxm-8-0. It was submitted at 18:43 UTC with `--time 3:00:00` and takes about 80 minutes. It runs the arms listed below.
+  - Arms 0, 2, 3 and 5 build `~/work/oboro-brr8` at `dff955c`.
+  - Arms 1 and 4 build `~/work/oboro-brr6` at `90dca9b`, which is iteration 12's code. Each of those arms names that checkout with `SRC=<absolute path> COMMIT=90dca9b --no-verify`; `job.sh` does not expand `~`.
+- **Finish iterations 13 and 14.**
+  1. Read the arms with `ssh lucid-cluster 'grep "^{" ~/.lucid-gpu/logs/10277.out'`, which prints one JSON record per finished arm, in arm order. Arm 0 counts only if every gate passed:
+     - `gates_pass` is true;
+     - fidelity is 5/5;
+     - `verify.verdict` is `accept` (record `verify.wall_s` against 612 s);
+     - every entry in `controls` is rejected.
+
+     If the verifier rejects arm 0's honest receipt, the verifier that replays first has a bug. Count nothing. Start from `replay_reply` and `DerivedReplay` in `crates/oboro/src/public_bf16_model/reply.rs`, then the receiver in `crates/oboro/examples/support/llama_block_receiver.rs`.
+  2. Record the results:
+     - **Comparisons.** For kept planes (iteration 13), compare arms 2 and 5 against arms 0 and 3. For derived inputs (iteration 14), compare arms 1 and 4 against arms 2 and 5.
+     - **Rows and measurement file.** Write rows 13 and 14, and write `docs/measurements/llama31-8b-h100-e2e-derived-inputs.json` in the shape of `llama31-8b-h100-e2e-blocking-sync-ab.json`, with each arm's commit.
+     - **LEARNINGS.** Two new fields answer bet 3: `generator_s` gives the generator's setup, prefill and decode seconds, and `prove_gb_cpu_s_by_5s` samples disk and CPU every five seconds, so it shows when the disk starts. Put what they show in LEARNINGS.
+  3. Delete the `OBORO_REBUILD_PLANES` toggle, the `shortcut:` line in `run_session` of `crates/oboro/examples/support/llama_joint_issuer.rs`.
+  4. Merge `main` into `brr/derived-inputs`; do not rebase, so the measured `dff955c` stays reachable. Push, mark #240 ready, and merge it on green CI if arm 0 passed every gate.
+- **Then** take the ranked bets below in order. Bet 5 waits for the user's decision.
+- **Limits.**
+  - h100-sxm-8-0 enters the `beta1-shutdown` reservation at **2026-12-09 17:00 UTC**. Every job must end before then, so size `--time` to fit. After that, only local CPU work remains.
+  - Run one session job at a time, and never sync a checkout while a job runs from it.
+  - The cluster home is at 94 of 100 GB. Stop and ask above 95.
+- **The goal.** The `/goal` asks for at most 1.47 GPU-s per reply, gated. The bets below derive a ceiling of about 6x for this argument on this node; that ceiling is derived, not measured. Past it, the only route is bet 6 together with a generator about twelve times faster. Record each rung honestly, and never count a result that skips a gate.
+
 **Iterations 13 and 14, measured in one job: kept planes and derived inputs** (branch `brr/derived-inputs`, new format, RFC-0009 "Inputs derived by the verifier"; it carries `brr/kept-planes`).
 - Why: in job 10263 prove was the disk's start plus the bytes over about 1.0 GB/s, with the CPU 1 to 4 s behind. Derived inputs remove 8.76 GB of the 128.2 GB receipt, but then the CPU binds: about 2,000 CPU-s on 14.5 busy CPUs is 138 s. Kept planes build each lane's digit planes once, not in every prompt pass and again in the opening, and the issuer is built for `x86-64-v4`.
 - Change: the verifier replays each reply first and reads each position's diagonals under the input its graph computes. The group parts hold only claims frames and embedding rows (`336 + n` members). The transcript, frames and openings do not change. A negative control issues claims over another input and has them refused.
