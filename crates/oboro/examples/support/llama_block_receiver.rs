@@ -60,24 +60,6 @@ impl SingletonReceipts for JointFiles {
 }
 
 impl JointBlockFiles for JointFiles {
-    fn reread_reply_words(
-        &mut self,
-        slot: u32,
-        offset: u32,
-        layout: &oboro::public_bf16_projection::ReplyWordLayout,
-        output: &mut [u8],
-    ) -> std::result::Result<(), OboroError> {
-        let path = self
-            .receipts
-            .dir
-            .join(singleton_files::receipt_name(slot, offset));
-        let f = public_files::open_bounded(&path, self.receipts.cap)?;
-        let extent = f.metadata()?.len();
-        layout.read_from(f, 0, extent, output)?;
-        self.receipts.tiles += 1;
-        Ok(())
-    }
-
     fn verified_frame(&mut self, bytes: JointTileBytes) {
         self.frame_bytes.push(bytes);
     }
@@ -177,8 +159,8 @@ pub(super) fn run(args: &[String], format: Format) -> Result<()> {
             let audits =
                 registry.verify_first_block_joint(&inputs, expected, &mut files, &limits)?;
             let frames = files.frame_bytes.iter().map(|f| format!(
-                r#"{{"slot":{},"offset":{},"header":16,"context":64,"served":{},"diagonals":{},"recursive_body":{},"openings":1}}"#,
-                f.slot, f.row_offset, f.served, f.diagonals, f.recursive_body
+                r#"{{"slot":{},"offset":{},"header":16,"context":64,"diagonals":{},"recursive_body":{},"openings":1}}"#,
+                f.slot, f.row_offset, f.diagonals, f.recursive_body
             )).collect::<Vec<_>>().join(",");
             let registry_bytes = std::fs::metadata(dir.join("registry.bin"))?.len();
             let input_bytes = std::fs::metadata(dir.join("input.bin"))?.len();

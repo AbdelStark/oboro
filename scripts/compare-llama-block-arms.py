@@ -183,7 +183,7 @@ def package(d, arm, n, oracle, seen):
             and len(v["frame_bytes"]) == v["recursive_openings"] == 10,
             "joint frame inventory mismatch",
         )
-        sections = ("header", "context", "served", "diagonals", "recursive_body")
+        sections = ("header", "context", "diagonals", "recursive_body")
         for name, f in frames.items():
             require(
                 f["header"] == 16

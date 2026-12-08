@@ -187,7 +187,29 @@ fn diagonals_round_midpoints_sticky_and_signed_subnormals_once() {
             &[expected ^ 1]
         )
         .is_err());
+        assert_eq!(
+            Bf16ProjectionContractions::diagonal_outputs(
+                claim.weight_grid,
+                claim.input_grid,
+                3,
+                1,
+                &diagonals
+            ),
+            Ok(vec![expected])
+        );
     }
+    // Derivation keeps the bounds and shapes of the check.
+    let one = Bf16DigitGrid::from_words(&[0x3f80]).unwrap();
+    let derive = |k, rows, diagonals: &[i32]| {
+        Bf16ProjectionContractions::diagonal_outputs(one, one, k, rows, diagonals)
+    };
+    assert_eq!(
+        derive(1, 1, &[2 * 127 * 127 + 1]),
+        Err(NativeFpError::Bound)
+    );
+    assert_eq!(derive(1, 2, &[1]), Err(NativeFpError::Shape));
+    assert_eq!(derive(0, 1, &[1]), Err(NativeFpError::Shape));
+    assert_eq!(derive(1, 2, &[1, -1]), Ok(vec![0x3f80, 0xbf80]));
     let tiny = Bf16ProjectionContractions::from_operands(&[0x8001], &[0x3f00]).unwrap();
     assert_eq!(tiny.output_bits, [0x8000]);
     let check = |n, word| {

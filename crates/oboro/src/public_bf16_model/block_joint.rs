@@ -12,7 +12,6 @@ use oboro_pcs::udr::require_policy3_security;
 pub struct JointTileBytes {
     pub slot: u32,
     pub row_offset: u32,
-    pub served: usize,
     pub diagonals: usize,
     pub recursive_body: usize,
 }
@@ -30,19 +29,6 @@ pub trait JointBlockFiles: SingletonReceipts {
 
     /// A tile can verify before its provisional input is accepted by the graph.
     fn verified_frame(&mut self, _bytes: JointTileBytes) {}
-
-    /// Fill a fixed-size buffer with the served words during causal replay.
-    /// The verifier binds the result to the earlier, fully opened claims.
-    fn reread_reply_words(
-        &mut self,
-        slot: u32,
-        offset: u32,
-        layout: &crate::public_bf16_projection::ReplyWordLayout,
-        output: &mut [u8],
-    ) -> Result<(), OboroError> {
-        let bytes = self.next_tile(slot, offset)?;
-        layout.read_from(std::io::Cursor::new(&bytes), 0, bytes.len() as u64, output)
-    }
 }
 
 pub(super) struct VerifiedProjection {
@@ -362,9 +348,8 @@ impl ModelRegistry {
                     return Err(invalid("wrong joint output extent"));
                 }
                 let prefix = tile.joint_receipt_prefix_bytes(&activations)?;
-                let served = tile.rows * positions * 2;
                 let diagonals = prefix
-                    .checked_sub(80 + served)
+                    .checked_sub(80)
                     .ok_or_else(|| invalid("invalid joint numerical extent"))?;
                 let recursive_body = bytes
                     .len()
@@ -373,7 +358,6 @@ impl ModelRegistry {
                 source.verified_frame(JointTileBytes {
                     slot,
                     row_offset: offset as u32,
-                    served,
                     diagonals,
                     recursive_body,
                 });

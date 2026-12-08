@@ -746,7 +746,7 @@ mod tests {
     use oboro::cuda::CpuReferenceGpuBackend;
     use oboro::ir::native_fp::Bf16ProjectionContractions;
     use oboro::pcs::LigeritoLevelSpec;
-    use oboro::public_bf16_projection::Bf16ProjectionAnchor;
+    use oboro::public_bf16_projection::{Bf16ProjectionAnchor, ReplyClaims};
 
     #[test]
     fn stream_capture_layout_matches_the_numerical_generator() {
@@ -967,11 +967,10 @@ mod tests {
             (other_ctx, read(other_ctx, &d[0].1)),
         ];
         let verify = |order: [usize; 2], replies| {
-            let view = order.map(|i| ReplyCohort {
+            let view = order.map(|i| ReplyClaims {
                 context: claims[i].0,
                 activations: &x,
-                outputs: &claims[i].1 .0,
-                diagonals: &claims[i].1 .1,
+                diagonals: &claims[i].1,
             });
             anchors[0].verify_session_opening(&view, replies, &o[0].1, &limits)
         };

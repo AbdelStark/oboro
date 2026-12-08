@@ -107,7 +107,7 @@ def generate(base, src, prompts, gen, scratch):
                          OMP_NUM_THREADS="2", OPENBLAS_NUM_THREADS="2", CUBLAS_WORKSPACE_CONFIG=":4096:8")))
     if any([process.wait() for process in running]):  # wait for all before failing
         raise RuntimeError("a generator process failed")
-    gen.mkdir()
+    gen.mkdir(exist_ok=True)  # under --shm it links to /dev/shm
     for n, requests in enumerate(GENERATORS):
         for j, i in enumerate(requests):
             (scratch / f"gen-{n}" / "out" / f"{j:02}").rename(gen / f"{i:02}")
@@ -194,7 +194,7 @@ def run(a, base, scratch):
     t = now()
     gen = base / "gen"
     if a.shm:
-        scratch.mkdir()
+        (scratch / "gen").mkdir(parents=True)
         gen.symlink_to(scratch / "gen")
     generate(base, src, a.prompts, gen, scratch)
     generated = now()
