@@ -129,3 +129,10 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
 - Appending is not writing. The writer appended 12.8 GB of activations during generation and the disk wrote 0.41 GB: the pages stay dirty until the dirty threshold or their 30 s age, and this node's threshold is far above 13 GB. The driver's fsync loop drives the disk. Start it with the first write of anything meant to overlap.
 - Taking the activation appends off the lanes saved 79 CPU-s (1,816 to 1,737) and 4 s of issuance. Issuance stayed at both floors: 130.6 GB at 1.035 GB/s and 13.8 of 16 CPUs busy.
 - Generation took 36.3 and 35.9 s in the two arms (40.8 and 35.7 s in iteration 7). Treat a 5 s swing in it as noise.
+
+## Claims during generation (iteration 9, job 10239, commit f8c32bf)
+
+- With the lanes running beside it, the generator took 50.7 and 51.1 s against about 36 s alone. The lanes run at nice 10 and the generator frees its prefill buffer, but the decode still shares the device (MPS) and the physical cores. That costs nothing while the disk sets the end.
+- The disk ran saturated from about 19 s to the end: 32.7 GB during generation and 98.8 GB after it at 1.007 GB/s. Prove = the disk's start + bytes / 1.007 GB/s, within a second. Count every new idea against that line.
+- Issuer thread-seconds stop meaning CPU once 66 lane threads share 16 CPUs: contractions read 235 thread-s per reply against 101 in iteration 8. Use the node sampler's CPU-s (about 2,000 for the session here: 590 during generation, 1,402 after it).
+- Repeat arms differed by 1 GPU-s per reply (29.92 and 30.89). A change worth less than that needs an A/B in one job.

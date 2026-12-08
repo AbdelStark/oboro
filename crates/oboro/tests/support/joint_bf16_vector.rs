@@ -47,13 +47,14 @@ fn context(anchor: &Bf16ProjectionAnchor) -> [u8; 64] {
 }
 
 /// Both OBPC frames of the cohort's claims, written out bit by bit: the packed v2
-/// and the raw v1. After the context, each position holds, per diagonal, the
+/// and the raw v1. After the header, each position holds, per diagonal, the
 /// width of the widest zigzag value and every row's value at that width, least
-/// significant bit first (v2), or the 32-bit sums (v1). No served word travels:
-/// the verifier derives each one from its diagonals.
-fn frames(ctx: &[u8; 64], diags: [&[i32]; 2]) -> [Vec<u8>; 2] {
+/// significant bit first (v2), or the 32-bit sums (v1). No served word and no
+/// context travel: the verifier derives each word from its diagonals, and the
+/// opening absorbs the context beside the frame's digest.
+fn frames(diags: [&[i32]; 2]) -> [Vec<u8>; 2] {
     let rows = Y[0].len();
-    let (mut packed, mut raw) = (ctx.to_vec(), ctx.to_vec());
+    let (mut packed, mut raw) = (Vec::new(), Vec::new());
     for d in diags {
         raw.extend(signed(d));
         let width = d.len() / rows;
@@ -84,8 +85,8 @@ fn frames(ctx: &[u8; 64], diags: [&[i32]; 2]) -> [Vec<u8>; 2] {
 }
 
 /// The cohort's one canonical frame: v2 when that is shorter than v1, else v1.
-fn frame(ctx: &[u8; 64], diags: [&[i32]; 2]) -> Vec<u8> {
-    let [packed, raw] = frames(ctx, diags);
+fn frame(diags: [&[i32]; 2]) -> Vec<u8> {
+    let [packed, raw] = frames(diags);
     if packed.len() < raw.len() {
         packed
     } else {
@@ -96,7 +97,7 @@ fn frame(ctx: &[u8; 64], diags: [&[i32]; 2]) -> Vec<u8> {
 /// SHA-512 over a length and the SHA-512 of each of four runs of bytes.
 fn run_tree(length: u64, runs: [&[u8]; 4]) -> [u8; 64] {
     let mut h = Sha512::new();
-    h.update(b"OBORO-OBPC-frame-v2");
+    h.update(b"OBORO-OBPC-frame-v3");
     h.update(&length.to_le_bytes());
     for run in runs {
         h.update(&sha512(run));
@@ -118,8 +119,8 @@ fn frame_digest(frame: &[u8]) -> [u8; 64] {
     run_tree(frame.len() as u64, runs(frame, frame.len() / 4))
 }
 
-fn claims(ctx: &[u8; 64], diags: [&[i32]; 2]) -> [u8; 64] {
-    frame_digest(&frame(ctx, diags))
+fn claims(diags: [&[i32]; 2]) -> [u8; 64] {
+    frame_digest(&frame(diags))
 }
 
 fn registered_transcript(root: &[u8; 64]) -> Transcript512 {
@@ -209,7 +210,7 @@ fn nc_joint_bf16_design_vector_and_diagonal_binding() {
     let (anchor, tree, columns, packed) = design_tile();
     require_composed_recursive_budget::<F>(&anchor.levels, 4).unwrap();
     let ctx = context(&anchor);
-    let st = claims(&ctx, [&D0, &D1]);
+    let st = claims([&D0, &D1]);
     let (mut transcript, r, z, lambda) = challenges(&tree.root(), &ctx, &st);
     let eq = [F::ONE - r, r];
     let row_weights = [F::ONE, z];
@@ -283,11 +284,11 @@ fn nc_joint_bf16_design_vector_and_diagonal_binding() {
     // Frozen design vector, including both recursive PCS levels and all query draws.
     assert_eq!(frame.len(), 3374);
     assert_eq!(hex(&ctx), "6720e7e561ce7b66d7d4bc75fb8859cc47f6580535c657478b390bf1bf9821136c156b67c58feeef11709ccee5f17c9cac92b806000a0cd46227c365408c549b");
-    assert_eq!(hex(&st), "50f0717a0a516345953038482b6f424aba3974f003acb18e5e0fba7d9a5e55d2d4967205e51f5373c62e1a348711e29582a610a8e5ba7562483314a11421a429");
-    assert_eq!(hex(&r.to_le_bytes()), "a5c7f8085809e5715b307b745fda244089f1eb12db9716514ce64e354cddad7f3147fe63b3554157a094081c6628a03148fed93efce0d23a23770a0c2f0d8c0b");
-    assert_eq!(hex(&z.to_le_bytes()), "1825776b3d613449f91c975ab2ee89540285fb65bfe4055d2c56737c58776d6f48e8ca11c02f715eebf5d83da0e1116862fd840f5c94160870bfc73948832724");
-    assert_eq!(hex(&lambda.to_le_bytes()), "1b4ec22a1484ff502b29c2749aad751ee3a742350e4c38505558a757458ff42a4ca581399251a800071a790b321a4778c56dc649beeba56df9becf42b7f83804");
-    assert_eq!(hex(&sha512(&frame)), "459d500346ec1d443726cb13fc32f97e360bd1ed1a48491969d661589bec8cab5fe9d251148765c9f787934b3ba9eec9f9e8ffdd83c1b74da2fe1721f4dc0564");
+    assert_eq!(hex(&st), "18c30fa143e7b6dc962656287dfcbac2530abe3553c4135edf7e411ae3e106725526a963f838bf5a337b7cb5f67462740b4a67841b628407f10ce19f8a25739e");
+    assert_eq!(hex(&r.to_le_bytes()), "b40ca60eb85d246d1198b470b83b422ce5d8115eca59a25b1cdb4d298d11933d467e8f2a36877d66830d5723443f9f5f02f7273c68fc417ac0ba984a054da245");
+    assert_eq!(hex(&z.to_le_bytes()), "72402f0d5cf6424e6a63305b3bc1cf33cf320f32725c771eb1eef139ae3fd71ba00ea856f924ef0f2615064d64b33d7993aa3c26de8588679d63056a900a5936");
+    assert_eq!(hex(&lambda.to_le_bytes()), "142cf873376a1a7ef1c1be35ea03bb631cf2d140438c4f673e3403512d41992b68c9a179c2d38c551fd63a410fbe4a7da9ae7a6c7e04f0367fcdd83d6696a164");
+    assert_eq!(hex(&sha512(&frame)), "0b9fb9c8d38bbde4641b783ce4cc32156d504bf7ff3628ca9709cd9069a38dbf6b9e8093a05f1cb1973d1c57bf5821c8774998ac65e7a883988dfed164e78610");
 
     // Replay the independently constructed frame at the actual verifier-only entry.
     let authorization = oboro::public_bf16_projection::PublicProjectionContext {
@@ -564,7 +565,7 @@ fn nc_joint_bf16_design_vector_and_diagonal_binding() {
     // diagonal polynomials differ at the post-claim challenge.
     let changed = [133, 0, 1, 0];
     assert_ne!(direct, value(&changed, &D1));
-    let changed_st = claims(&ctx, [&changed, &D1]);
+    let changed_st = claims([&changed, &D1]);
     assert_ne!(changed_st, st);
     let (mut changed_replay, _, _, _) = challenges(&anchor.root, &ctx, &changed_st);
     assert!(claim.verify(&mut changed_replay, &proof).is_err());
@@ -645,8 +646,8 @@ fn nc_joint_claims_digest_fixes_the_frame_its_runs_and_its_length() {
             .map_err(Box::new)
     };
 
-    let [canonical, raw] = frames(&ctx, [&D0, &D1]);
-    assert!(canonical.len() < raw.len() && canonical == frame(&ctx, [&D0, &D1]));
+    let [canonical, raw] = frames([&D0, &D1]);
+    assert!(canonical.len() < raw.len() && canonical == frame([&D0, &D1]));
     let honest = frame_digest(&canonical);
     assert_eq!(verify(&issue(&honest)).unwrap(), Y.map(Vec::from));
 
@@ -661,7 +662,23 @@ fn nc_joint_claims_digest_fixes_the_frame_its_runs_and_its_length() {
         logical.update(&sha512(&words(y)));
         logical.update(&sha512(&signed(diag)));
     }
+    // The rule this digest replaced: the frame carried the context digest ahead
+    // of the diagonals, under domain v2.
+    let with_context = {
+        let mut f = canonical[..16].to_vec();
+        f[8..16].copy_from_slice(&((canonical.len() - 16 + 64) as u64).to_le_bytes());
+        f.extend(ctx);
+        f.extend(&canonical[16..]);
+        let mut h = Sha512::new();
+        h.update(b"OBORO-OBPC-frame-v2");
+        h.update(&(f.len() as u64).to_le_bytes());
+        for run in runs(&f, f.len() / 4) {
+            h.update(&sha512(run));
+        }
+        h.finalize()
+    };
     let forged = [
+        ("the frame that carried its context", with_context),
         ("the raw encoding of the same claims", frame_digest(&raw)),
         ("the hash of the logical words", logical.finalize()),
         ("one hash of the whole frame", sha512(&canonical)),
@@ -964,7 +981,7 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
     let compressed = &frames;
     let decode = |g: usize, bytes: &[u8]| {
         anchor
-            .read_cohort_claims(&context(g), &activations[g], bytes, &limits)
+            .read_cohort_claims(&activations[g], bytes, &limits)
             .map_err(Box::new)
     };
     let mut decoded: Vec<_> = compressed
@@ -979,7 +996,7 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
         .all(|(c, x)| { c[4] == 2 && c.len() < anchor.joint_receipt_prefix_bytes(x).unwrap() }));
     verify(&all, &decoded, &opening).unwrap();
     // Any changed value bit in a diagonal block fails decoding or the opening.
-    for at in 81..compressed[0].len() {
+    for at in 17..compressed[0].len() {
         let mut forged = compressed[0].clone();
         forged[at] ^= 1;
         if let Ok(changed) = decode(0, &forged) {
@@ -987,7 +1004,7 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
             assert!(verify(&all, &decoded, &opening).is_err(), "byte {at}");
         }
     }
-    let first_width = 80;
+    let first_width = 16;
     for (offset, value) in [(first_width, 33), (4, 3), (7, 1)] {
         let mut frame = compressed[0].clone();
         frame[offset] = value;
@@ -1036,28 +1053,41 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
     });
     assert!(anchor.reply_interactive_error(5 * 1024 + 1).is_err());
 
-    // The verifier parses each cohort's frame under that cohort's own context.
+    // The verifier parses each cohort's frame under that cohort's own layout.
     let read: Vec<_> = (0..32)
         .map(|g| {
             anchor
-                .read_cohort_claims(&context(g), &activations[g], &frames[g], &limits)
+                .read_cohort_claims(&activations[g], &frames[g], &limits)
                 .unwrap()
         })
         .collect();
     assert_eq!(read, truth);
     verify(&all, &read, &opening).unwrap();
-    assert!(anchor
-        .read_cohort_claims(&context(4), &activations[3], &frames[3], &limits)
-        .is_err());
-    assert!(anchor
-        .read_cohort_claims(&context(3), &activations[4], &frames[3], &limits)
-        .is_err());
+    // A frame names no context. Moved to another cohort of the same layout it
+    // parses, and the opening, which absorbed each cohort's own context and
+    // frame, refuses the claims it then carries.
+    let mut moved = 0;
+    for (g, h) in (0..32).flat_map(|g| (0..32).map(move |h| (g, h))) {
+        if g == h || frames[g] == frames[h] {
+            continue;
+        }
+        if moved == 4 {
+            break;
+        }
+        if let Ok(claims) = anchor.read_cohort_claims(&activations[h], &frames[g], &limits) {
+            let mut forged = read.clone();
+            forged[h] = claims;
+            assert!(verify(&all, &forged, &opening).is_err(), "frame {g} as {h}");
+            moved += 1;
+        }
+    }
+    assert!(moved > 0, "no two cohorts share a layout");
     let mut long = frames[3].clone();
     long.push(0);
     let size = (long.len() - 16) as u64;
     long[8..16].copy_from_slice(&size.to_le_bytes());
     assert!(anchor
-        .read_cohort_claims(&context(3), &activations[3], &long, &limits)
+        .read_cohort_claims(&activations[3], &long, &limits)
         .is_err());
 
     // Ordering violation: the challenges of an opening over the first 31 cohorts

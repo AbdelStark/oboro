@@ -6,7 +6,7 @@ numeric runner. Keep released USTAR parts for CPU replay. Every session uses
 a fresh registration and fresh generation. A failed session retains its files.
 """
 import argparse
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import hashlib
 import json
 import os
@@ -25,6 +25,10 @@ from llama31_capture_layout import OFFSETS, SLOTS, STRIDE  # noqa: E402
 # A 512 + 512 reply feeds 1023 positions to the graph, in groups of 32.
 POSITIONS, GROUP = 1023, 32
 GROUPS = -(-POSITIONS // GROUP)
+# The groups the prompt alone fixes: the lanes claim them while the reply generates.
+EARLY = 512 // GROUP
+# The slots of each issuer lane. The head has sixteen tiles: it gets a lane of its own.
+LANES = [(224, 225), *((i, i + 7) for i in range(0, 224, 7))]
 # Bytes per captured position, and the byte offset and length of each slot's input.
 CAPTURE = (STRIDE, [(OFFSETS[s], 2 * k) for s, (_, k, _) in enumerate(SLOTS)])
 
@@ -179,6 +183,76 @@ class Activations(threading.Thread):
             os.close(part)
 
 
+class Lanes:
+    """The issuer lanes of a session, started on its stage before its requests exist.
+    Each lane claims the first EARLY groups of every reply once the captures hold them,
+    below the generator's priority, then waits for its go file, which holds the request
+    pins, to claim the rest and open its tiles. An empty go file stops a lane."""
+
+    def __init__(self, base, session, release, captures, shards, *, run_command=measured):
+        stage, reg = release / "staged", session / "enrolled/public/registry.bin"
+        self.pin = read(session / "enroll.json")["registry_sha512"]
+        if hashlib.sha512(reg.read_bytes()).hexdigest() != self.pin:
+            raise ValueError("enrolled registry digest mismatch")
+        captures = [os.fspath(path) for path in captures]
+        if any("," in path for path in captures):
+            raise ValueError("capture paths are passed as one comma-separated argument")
+        os.link(reg, stage / "registry.bin")
+        self.release, self.released = release, set()
+        # Every part a reply's lanes and writers append to, flushed from the start.
+        self.parts = [stage / f"{b:02}" / f"group-{g:02}.tar" for b in range(len(captures)) for g in range(GROUPS)]
+        self.parts.append(stage / "openings.tar")
+        self.flushed = threading.Event()
+        self.flusher = threading.Thread(target=write_back, args=(self.parts, self.flushed))
+        self.flusher.start()
+        self.pool = ThreadPoolExecutor(len(LANES))
+        self.running = [self.pool.submit(
+            run_command, ["nice", "-n", "10", base / "issuer", "reply", stage, session / "reg/registration",
+                          ",".join(captures), self.pin, f"@{self.go(first)}", str(first), str(end), *shards],
+            release / f"tiles-{first:03}.json",
+            # Huge pages for the large tile buffers cut page faults eightfold and issuance by 3.5%.
+            env=dict(os.environ, OBORO_EARLY_GROUPS=str(EARLY), OBORO_TILE_WORKERS="4" if first == 224 else "2",
+                     GLIBC_TUNABLES="glibc.malloc.hugetlb=1")) for first, end in LANES]
+
+    def go(self, first):
+        return self.release / f"go-{first:03}"
+
+    def let_go(self, i, pins):
+        if i not in self.released:
+            self.released.add(i)
+            path = self.go(LANES[i][0])
+            path.with_name(path.name + ".tmp").write_text(",".join(pins))
+            path.with_name(path.name + ".tmp").rename(path)
+
+    def finish(self, pins, lanes):
+        """Release the lanes `lanes` at a time, since an open tile holds its codeword on
+        the device, and return their rows."""
+        try:
+            order = iter(range(len(LANES)))
+            waiting = set()
+            for i in [*zip(range(lanes), order)]:
+                self.let_go(i[1], pins)
+                waiting.add(self.running[i[1]])
+            while waiting:
+                finished, waiting = wait(waiting, return_when=FIRST_COMPLETED)
+                for lane in finished:
+                    lane.result()
+                    if (i := next(order, None)) is not None:
+                        self.let_go(i, pins)
+                        waiting.add(self.running[i])
+            return [read(self.release / f"tiles-{first:03}.json") for first, _ in LANES]
+        finally:
+            self.stop()
+
+    def stop(self):
+        """Stop the lanes not yet released and wait for every lane."""
+        for i in range(len(LANES)):
+            self.let_go(i, [])
+        self.pool.shutdown()
+        self.flushed.set()
+        self.flusher.join()
+
+
 def write_back(parts, done):
     """Keep writing out what the lanes have appended, so that the final
     synchronization of the release waits only for the last few members."""
@@ -192,19 +266,16 @@ def write_back(parts, done):
 
 
 def issue_session(base, session, release, numerics, shards, lanes, *, run_command=measured,
-                  activations=None):
+                  activations=None, running=None):
     """Issue the replies captured in `numerics` together: every registered tile is
     opened once for all of them. The lanes append claims and openings straight into
     the USTAR parts, released as `release/parts`: one reply keeps its groups beside
     `openings.tar`, several keep theirs in one `BB` folder each. `activations` is the
-    writer started on `stage_parts(release, ...)` while the replies were generated;
-    without one, a writer appends the activations beside the lanes."""
+    writer started on `stage_parts(release, ...)` while the replies were generated,
+    and `running` the `Lanes` started on that stage; without them, a writer appends
+    the activations beside lanes started here. At most `lanes` lanes open tiles."""
     issuer = base / "issuer"
-    reg = session / "enrolled/public/registry.bin"
     enroll = read(session / "enroll.json")
-    pin = enroll["registry_sha512"]
-    if hashlib.sha512(reg.read_bytes()).hexdigest() != pin:
-        raise ValueError("enrolled registry digest mismatch")
     many = len(numerics) > 1
     if activations is None:
         generated = threading.Event()
@@ -213,7 +284,10 @@ def issue_session(base, session, release, numerics, shards, lanes, *, run_comman
                                   [numeric / "captures.bf16le" for numeric in numerics], generated)
         activations.start()
     stage = release / "staged"
-    os.link(reg, stage / "registry.bin")
+    if running is None:
+        running = Lanes(base, session, release, [numeric / "captures.bf16le" for numeric in numerics],
+                        shards, run_command=run_command)
+    pin, parts = running.pin, running.parts
 
     def prepare(b):
         data = (numerics[b] / "request.bin").read_bytes()
@@ -236,34 +310,14 @@ def issue_session(base, session, release, numerics, shards, lanes, *, run_comman
             finally:
                 os.close(part)
         return hashlib.sha512(data).hexdigest()
-    with ThreadPoolExecutor(len(numerics)) as pool:
-        req_pins = list(pool.map(prepare, range(len(numerics))))
-    parts = [stage / f"{b:02}" / f"group-{g:02}.tar" for b in range(len(numerics)) for g in range(GROUPS)]
-    parts.append(stage / "openings.tar")
-    captures = [os.fspath(numeric / "captures.bf16le") for numeric in numerics]
-    if any("," in path for path in captures):
-        raise ValueError("capture paths are passed as one comma-separated argument")
-    ranges = [(224, 225), *((i, i + 7) for i in range(0, 224, 7))]
-    def worker(pair):
-        first, end = pair
-        log = release / f"tiles-{first:03}.json"
-        run_command([issuer, "reply", stage, session / "reg/registration", ",".join(captures),
-                  pin, ",".join(req_pins), str(first), str(end), *shards], log,
-                 # Huge pages for the large tile buffers cut page faults eightfold and issuance by 3.5%.
-                 env=dict(os.environ, OBORO_TILE_WORKERS="4" if first == 224 else "2",
-                          GLIBC_TUNABLES="glibc.malloc.hugetlb=1"))
-        return read(log)
-    start = time.monotonic_ns()
-    done = threading.Event()
-    writer = threading.Thread(target=write_back, args=(parts, done))
-    writer.start()
     try:
-        with ThreadPoolExecutor(lanes) as pool:
-            rows = list(pool.map(worker, ranges))
+        with ThreadPoolExecutor(len(numerics)) as pool:
+            req_pins = list(pool.map(prepare, range(len(numerics))))
+        start = time.monotonic_ns()
+        rows = running.finish(req_pins, lanes)
         activations.finish()
     finally:
-        done.set()
-        writer.join()
+        running.stop()
     kernel_wall = (time.monotonic_ns() - start) / 1e9
     if sum(r["receipts_published"] for r in rows) != 336 or any(r["receipts_reused"] for r in rows):
         raise ValueError("expected 336 fresh openings")

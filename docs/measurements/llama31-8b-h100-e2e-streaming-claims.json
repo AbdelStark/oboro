@@ -1,0 +1,111 @@
+{
+ "schema_version": 1,
+ "kind": "llama31_8b_h100_e2e_session",
+ "evidence_class": "MeasuredHardware",
+ "date_utc": "2026-12-08",
+ "scope": "Frozen slot-1 session (requests 00-04, 512+512 tokens) end to end on one H100 SXM: one-time commit, then the prove stage (device generation of all five requests by one batched process, then one issuance of the session, in which every registered tile is opened once for all five replies). CO-9 counts prove-stage wall x 1 bound GPU / 5 replies. Host-administered rehearsal, not the hosted H200 image.",
+ "method": "scripts/brr/job.sh with ARMS=';--no-verify' -> scripts/brr/e2e.sh -> scripts/brr/e2e.py (captures always in /dev/shm)",
+ "format": "Changed: RFC-0009 session opening (Regime B-Sync, OBPO v2) unchanged; a claims frame now carries the packed diagonals only, without the 64-byte context digest, under domain OBORO-OBPC-frame-v3 (RFC-0009, 'Claims frames without the context digest'). The transcript absorbs each cohort's context digest beside its frame digest before any challenge, as before.",
+ "change": "The 33 issuer lanes start with generation, at nice 10. Each claims groups 0 to 15 of every reply from its tiles' digit planes as soon as the captures hold the prompt and appends the frames, then waits for its go file (the request pins) to claim the decoded groups and open its tiles, ten lanes at a time. The parts are flushed every second from the start. The generator returns its 14 GB prefill buffer to the device after prefill (captures byte-identical).",
+ "hardware": {
+  "node": "h100-sxm-8-0",
+  "gpu": "NVIDIA H100 80GB HBM3, driver 580.173.02",
+  "allocated_cpus": 16,
+  "cpu": "Xeon Platinum 8480CL, 8 cores x 2 threads",
+  "bound_gpus": 1
+ },
+ "session": {
+  "slurm_job": 10239,
+  "arm": "0 of 2: every gate",
+  "source_commit": "f8c32bf",
+  "env": "One generator process for requests 0-4 under MPS; 10 issuer lanes, 2 tile workers each and 4 on the head lane, GLIBC_TUNABLES=glibc.malloc.hugetlb=1; issuer built for x86-64-v3; --mem 200G",
+  "commit_s": 157.08,
+  "generation_s_all_five": 50.74,
+  "prove_s": 149.58,
+  "issue_s": 97.54,
+  "durability_s": 0.05,
+  "proof_bytes_session": 132236288000,
+  "co9_gpu_s_per_reply": 29.92,
+  "early_claims_done_s": 62.22,
+  "speedup_vs_h100_baseline": 4.92,
+  "issuer_thread_s_per_reply": {
+   "weight_read": 24.2,
+   "capture_read": 17.1,
+   "base_reconstruction": 88.9,
+   "contractions": 235.2,
+   "openings": 358.2,
+   "encoding": 0.4,
+   "publication": 137.6,
+   "rounding_check": 0.0,
+   "claims_hash": 84.9,
+   "activation_fold": 29.2,
+   "row_fold": 0.0,
+   "weight_gemv": 4.4,
+   "ligerito": 84.5,
+   "claims_encode": 101.4,
+   "digit_lanes": 54.1,
+   "device_sums": 89.3,
+   "sums_copy": 44.8
+  },
+  "generation_node": {
+   "disk_gb": 32.68,
+   "disk_gb_s": 0.653,
+   "cpu_s": 590.4,
+   "busy_cpus": 11.79,
+   "max_dirty_gb": 16.44
+  },
+  "issuance_node": {
+   "disk_gb": 98.78,
+   "disk_gb_s": 1.007,
+   "cpu_s": 1401.7,
+   "busy_cpus": 14.29,
+   "max_dirty_gb": 22.4
+  },
+  "gates": {
+   "captures_match_published_corpus": "5/5",
+   "receiver_accepts_session": true,
+   "verify_native_s": 612.1,
+   "controls_rejected": {
+    "changed_output": "OBR-VRFY-011, 0.32 s",
+    "changed_registry": "OBR-PCS-005, 14.36 s",
+    "flipped_embedding": "OBR-PCS-005, 0.19 s",
+    "flipped_activation": "OBR-PCS-005, 15.63 s",
+    "flipped_claims": "OBR-PCS-005, 15.43 s",
+    "flipped_claims_last_reply": "OBR-PCS-005, 15.51 s",
+    "flipped_opening": "OBR-PCS-005, 15.36 s"
+   },
+   "negative_controls_rs": "Workspace tests at f8c32bf: 827 passed, 0 failed, including the 92 tests of negative_controls.rs. The format change brings its controls: a claims frame moved to another cohort is rejected by the opening, and a frame under the old rule, which carried its context, is rejected.",
+   "format_change": "New claims frame (v3): RFC-0009 records the transcript and soundness argument. A frame moved to another cohort is rejected by the opening (test joint_bf16_vector moved-frame control); a frame under the old rule that carried its context is rejected (nc_joint_claims_digest_fixes_the_frame_its_runs_and_its_length).",
+   "gates_pass": true
+  }
+ },
+ "notes": [
+  "Predicted before measuring: prove about 147 s, about 29.4 GPU-s per reply (5.0x), between 28.6 and 31.4.",
+  "Measured 29.92 (repeat arm 30.89). Generation took 50.7 s against 36.3 s in iteration 8: the lanes contend for the device and the CPUs. It no longer sets the end. The disk ran saturated from about 19 s to the end (32.7 GB during generation, 98.8 GB after it at 1.007 GB/s), so prove is about the disk's start plus 131.5 GB at its rate. The last lane finished its prompt claims at 62 s.",
+  "The baseline is job 10116 in llama31-8b-h100-e2e-baseline.json: 147.25 GPU-s per reply."
+ ],
+ "arm_repeat": {
+  "arm": "1 of 2: same configuration, no gates (does not count)",
+  "commit_s": 158.41,
+  "generation_s_all_five": 51.07,
+  "prove_s": 154.44,
+  "issue_s": 99.19,
+  "durability_s": 0.03,
+  "co9_gpu_s_per_reply": 30.89,
+  "early_claims_done_s": 67.19,
+  "generation_node": {
+   "disk_gb": 27.65,
+   "disk_gb_s": 0.552,
+   "cpu_s": 597.3,
+   "busy_cpus": 11.93,
+   "max_dirty_gb": 21.22
+  },
+  "issuance_node": {
+   "disk_gb": 103.73,
+   "disk_gb_s": 1.016,
+   "cpu_s": 1392.8,
+   "busy_cpus": 13.64,
+   "max_dirty_gb": 23.14
+  }
+ }
+}

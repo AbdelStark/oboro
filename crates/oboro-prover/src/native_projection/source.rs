@@ -53,6 +53,22 @@ impl Bf16ResidentSource {
         })
     }
 
+    /// The digit planes `build` holds, without the tree: what a contraction of
+    /// the tile needs before the tile is opened.
+    pub fn planes(
+        words: &[u16],
+        k: usize,
+        grid: Bf16DigitGrid,
+        level: &LigeritoLevelSpec,
+    ) -> Result<Vec<i8>, ProverError> {
+        let leaves = level
+            .log_cols
+            .checked_add(level.blowup_bits)
+            .and_then(|log_n| 1usize.checked_shl(log_n))
+            .ok_or(NativeFpError::Shape)?;
+        Ok(pack(words, k, grid, level, leaves)?.0)
+    }
+
     /// The codeword columns at `indices`, in that order.
     pub fn columns(
         &self,

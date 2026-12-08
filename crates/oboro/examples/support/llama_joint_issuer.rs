@@ -6,15 +6,16 @@ use oboro::public_bf16_model::{
     BlockInputs, ReplyRequest, MAX_BLOCK_INPUT_BYTES, MAX_REPLY_REQUEST_BYTES,
     REPLY_GROUP_POSITIONS,
 };
-use oboro::public_bf16_projection::{Bf16ProjectionAnchor, PublicProjectionContext, ReplyClaims};
+use oboro::public_bf16_projection::{Bf16ProjectionAnchor, PublicProjectionContext};
 use singleton_files::receipt_name;
 use singleton_issuer::{publish_receipt, IssuanceCounts, RegisteredSlot};
 use std::time::{Duration, Instant};
 
 /// One cohort's rows for a single projection slot, and where its receipts go.
+/// A session issuer claims some cohorts before their request, so their context.
 struct JointCohort<'a> {
     receipts: &'a Path,
-    context: PublicProjectionContext,
+    context: Option<PublicProjectionContext>,
     activations: Vec<Vec<u16>>,
     outputs: Vec<Vec<u16>>,
 }
@@ -41,7 +42,7 @@ impl RegisteredSlot<'_> {
                 anchor.joint_receipt_prefix_bytes(activations)?;
                 let context = PublicProjectionContext {
                     output_row_offset: u32::try_from(offset)?,
-                    ..cohort.context
+                    ..cohort.context.ok_or("joint cohort without its request")?
                 };
                 let dest = cohort
                     .receipts
@@ -121,26 +122,6 @@ impl RegisteredSlot<'_> {
     }
 }
 
-/// Every cohort's statement for the tile that starts at `row_offset`.
-fn reply_view<'a>(
-    cohorts: &'a [JointCohort<'a>],
-    row_offset: u32,
-    diagonals: &'a [Vec<Vec<i32>>],
-) -> Vec<ReplyClaims<'a>> {
-    cohorts
-        .iter()
-        .zip(diagonals)
-        .map(|(c, diagonals)| ReplyClaims {
-            context: PublicProjectionContext {
-                output_row_offset: row_offset,
-                ..c.context
-            },
-            activations: &c.activations,
-            diagonals,
-        })
-        .collect()
-}
-
 impl RegisteredSlot<'_> {
     /// Output rows and input width shared by every cohort of this slot.
     fn joint_shape(&self, cohorts: &[JointCohort]) -> Result<(usize, usize)> {
@@ -199,34 +180,95 @@ impl RegisteredSlot<'_> {
         Ok(tiles)
     }
 
-    /// Open one tile for every cohort of the session. Each cohort's claims frame
-    /// goes to that cohort's archive and the opening to the openings archive.
+    /// Append the claims frame of every cohort that `issued` holds no digest for,
+    /// contracted against the tile's digit planes, to that cohort's archive.
+    /// Returns every cohort's frame digest, in cohort order.
+    #[allow(clippy::too_many_arguments)]
+    fn claim_tile(
+        &self,
+        gpu: &dyn GpuKernelBackend,
+        cohorts: &[JointCohort],
+        issued: &[Option<[u8; 64]>],
+        parts: &[File],
+        (name, anchor, planes): (&str, &Bf16ProjectionAnchor, &[i8]),
+        tile: std::ops::Range<usize>,
+        counts: &mut IssuanceCounts,
+    ) -> Result<Vec<[u8; 64]>> {
+        if parts.len() != cohorts.len() {
+            return Err("expected one archive per cohort".into());
+        }
+        let limits = WireLimits::default();
+        let mut claims: Vec<_> = (0..cohorts.len())
+            .map(|i| issued.get(i).copied().flatten())
+            .collect();
+        let pending: Vec<_> = (0..cohorts.len())
+            .filter(|&i| claims[i].is_none())
+            .collect();
+        let expected: Vec<Vec<Vec<u16>>> = pending
+            .iter()
+            .map(|&i| {
+                let rows = cohorts[i].outputs.iter();
+                rows.map(|r| r[tile.clone()].to_vec()).collect()
+            })
+            .collect();
+        let pairs: Vec<_> = pending
+            .iter()
+            .zip(&expected)
+            .map(|(&i, expected)| (&cohorts[i].activations[..], &expected[..]))
+            .collect();
+        let start = Instant::now();
+        let diagonals = joint_contractions::check_cohorts(gpu, anchor, planes, &pairs)?;
+        counts.tile_timings.contractions += start.elapsed();
+        for (&i, diagonals) in pending.iter().zip(&diagonals) {
+            let start = Instant::now();
+            let (frame, digest) =
+                anchor.claims_frame(&cohorts[i].activations, diagonals, &limits)?;
+            counts.tile_timings.openings += start.elapsed();
+            let start = Instant::now();
+            append_member(&parts[i], name, &frame)?;
+            counts.publish += start.elapsed();
+            claims[i] = Some(digest);
+        }
+        Ok(claims.into_iter().flatten().collect())
+    }
+
+    /// Open one tile for every cohort of the session, after claiming each cohort
+    /// that `issued` holds no frame digest for. Frames go to the cohorts' archives
+    /// and the opening to the openings archive.
+    #[allow(clippy::too_many_arguments)]
     fn prove_reply_tile(
         &self,
         gpu: &dyn GpuKernelBackend,
         cohorts: &[JointCohort],
+        issued: &[Option<[u8; 64]>],
         session: &Session,
-        anchor: &Bf16ProjectionAnchor,
+        (slot, anchor): (u32, &Bf16ProjectionAnchor),
         tile: std::ops::Range<usize>,
         counts: &mut IssuanceCounts,
     ) -> Result<()> {
         let limits = WireLimits::default();
         let (_, k) = self.joint_shape(cohorts)?;
-        let (offset, end) = (tile.start, tile.end);
-        let row_offset = u32::try_from(offset)?;
-        let name = receipt_name(cohorts[0].context.source_slot, row_offset);
-        let expected: Vec<Vec<Vec<u16>>> = cohorts
+        let row_offset = u32::try_from(tile.start)?;
+        let name = receipt_name(slot, row_offset);
+        let inputs = cohorts
             .iter()
-            .map(|c| c.outputs.iter().map(|r| r[offset..end].to_vec()).collect())
-            .collect();
+            .map(|c| {
+                let context = c.context.ok_or("joint cohort opened before its request")?;
+                let context = PublicProjectionContext {
+                    output_row_offset: row_offset,
+                    ..context
+                };
+                Ok((context, &c.activations[..]))
+            })
+            .collect::<Result<Vec<_>>>()?;
         let start = Instant::now();
         // The backend keeps the codeword. Only its leaf hashes come back here,
         // and later the columns this tile's opening names.
-        let words = &self.weights[offset * k..end * k];
+        let words = &self.weights[tile.start * k..tile.end * k];
         let salts = singleton_tiles::tile_salts(
             anchor,
             words,
-            &self.directory.join(format!("{offset}.salts")),
+            &self.directory.join(format!("{}.salts", tile.start)),
         )?;
         let source = Bf16ResidentSource::build(
             gpu,
@@ -242,18 +284,13 @@ impl RegisteredSlot<'_> {
         }
         counts.reconstruct += start.elapsed();
         counts.base_source_builds += 1;
-        let start = Instant::now();
-        let pairs: Vec<_> = cohorts
-            .iter()
-            .zip(&expected)
-            .map(|(c, expected)| (&c.activations[..], &expected[..]))
-            .collect();
-        let diagonals = joint_contractions::check_cohorts(gpu, anchor, &source.packed, &pairs)?;
-        counts.tile_timings.contractions += start.elapsed();
+        let planes = (name.as_str(), anchor, &source.packed[..]);
+        let claims = self.claim_tile(gpu, cohorts, issued, &session.parts, planes, tile, counts)?;
         let start = Instant::now();
         let mut encoding_start = start;
-        let (frames, opening) = anchor.prove_session_opening(
-            &reply_view(cohorts, row_offset, &diagonals),
+        let opening = anchor.prove_session_opening_from(
+            &inputs,
+            &claims,
             session.replies,
             gpu,
             &source.packed,
@@ -267,9 +304,6 @@ impl RegisteredSlot<'_> {
         counts.tile_timings.encoding += encoding_start.elapsed();
         counts.receipts_generated += 1;
         let start = Instant::now();
-        for (part, frame) in session.parts.iter().zip(&frames) {
-            append_member(part, &name, frame)?;
-        }
         append_member(&session.openings, &name, &opening)?;
         counts.receipts_published += 1;
         counts.publish += start.elapsed();
@@ -324,56 +358,128 @@ fn append_member(mut part: &File, name: &str, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// Issue one claims frame per cohort and a single opening for each registered
-/// tile of every given slot. Tiles are independent, and `workers` threads each
-/// take the next one not yet started, across slots.
-fn prove_reply(
-    slots: &[(RegisteredSlot, &[JointCohort])],
-    gpu: &(dyn GpuKernelBackend + Sync),
-    session: &Session,
+/// One registered slot of a session lane: its index, its tiles and its cohorts.
+type LaneSlot<'a> = (u32, RegisteredSlot<'a>, &'a [JointCohort<'a>]);
+
+// Here rather than beside the type: only the joint issuer's examples merge workers.
+impl IssuanceCounts {
+    /// Add the counts of another worker.
+    fn absorb(&mut self, other: Self) {
+        self.reconstruct += other.reconstruct;
+        self.publish += other.publish;
+        self.tile_timings.contractions += other.tile_timings.contractions;
+        self.tile_timings.openings += other.tile_timings.openings;
+        self.tile_timings.encoding += other.tile_timings.encoding;
+        self.base_source_builds += other.base_source_builds;
+        self.receipts_generated += other.receipts_generated;
+        self.receipts_published += other.receipts_published;
+        self.receipts_reused += other.receipts_reused;
+    }
+}
+
+/// Run `job` on every item with `workers` threads, each taking the next item not
+/// yet started. Results come back in item order.
+fn each_item<T: Sync, R: Send>(
+    items: &[T],
     workers: usize,
     counts: &mut IssuanceCounts,
-) -> Result<()> {
-    let mut tiles = Vec::new();
-    for (slot, cohorts) in slots {
-        if cohorts.len() != session.parts.len() {
-            return Err("expected one archive per cohort".into());
-        }
-        for (anchor, offset, end) in slot.reply_tiles(cohorts)? {
-            tiles.push((slot, *cohorts, anchor, offset..end));
-        }
-    }
-    let next = std::sync::atomic::AtomicUsize::new(0);
+    job: impl Fn(&T, &mut IssuanceCounts) -> Result<R> + Sync,
+) -> Result<Vec<R>> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let next = AtomicUsize::new(0);
     let work = || {
         let mut counts = IssuanceCounts::default();
-        while let Some((slot, cohorts, anchor, tile)) =
-            tiles.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
-        {
-            slot.prove_reply_tile(gpu, cohorts, session, anchor, tile.clone(), &mut counts)
-                .map_err(|e| e.to_string())?;
+        let mut done = Vec::new();
+        loop {
+            let i = next.fetch_add(1, Ordering::Relaxed);
+            let Some(item) = items.get(i) else { break };
+            done.push((i, job(item, &mut counts).map_err(|e| e.to_string())?));
         }
-        Ok::<_, String>(counts)
+        Ok::<_, String>((counts, done))
     };
     let parts = std::thread::scope(|scope| {
-        let spawned: Vec<_> = (1..workers.min(tiles.len()))
+        let spawned: Vec<_> = (1..workers.min(items.len()))
             .map(|_| scope.spawn(work))
             .collect();
         let mut parts = vec![work()];
         parts.extend(spawned.into_iter().map(|w| w.join().expect("tile worker")));
         parts
     });
+    let mut results: Vec<Option<R>> = items.iter().map(|_| None).collect();
     for part in parts {
-        let part = part?;
-        counts.reconstruct += part.reconstruct;
-        counts.publish += part.publish;
-        counts.tile_timings.contractions += part.tile_timings.contractions;
-        counts.tile_timings.openings += part.tile_timings.openings;
-        counts.tile_timings.encoding += part.tile_timings.encoding;
-        counts.base_source_builds += part.base_source_builds;
-        counts.receipts_generated += part.receipts_generated;
-        counts.receipts_published += part.receipts_published;
-        counts.receipts_reused += part.receipts_reused;
+        let (part, done) = part?;
+        counts.absorb(part);
+        for (i, r) in done {
+            results[i] = Some(r);
+        }
     }
+    Ok(results.into_iter().flatten().collect())
+}
+
+/// Claim the given cohorts of every registered tile of every given slot before
+/// their requests exist, from the tiles' digit planes alone. Returns each tile's
+/// frame digests, by slot and then tile.
+fn claim_early(
+    slots: &[LaneSlot],
+    gpu: &(dyn GpuKernelBackend + Sync),
+    parts: &[File],
+    workers: usize,
+    counts: &mut IssuanceCounts,
+) -> Result<Vec<Vec<Vec<[u8; 64]>>>> {
+    let mut tiles = Vec::new();
+    for (i, (slot, registered, cohorts)) in slots.iter().enumerate() {
+        let (_, k) = registered.joint_shape(cohorts)?;
+        for (anchor, offset, end) in registered.reply_tiles(cohorts)? {
+            tiles.push((i, *slot, registered, *cohorts, anchor, k, offset..end));
+        }
+    }
+    let claims = each_item(&tiles, workers, counts, |tile, counts| {
+        let (_, slot, registered, cohorts, anchor, k, rows) = tile;
+        let start = Instant::now();
+        let words = &registered.weights[rows.start * k..rows.end * k];
+        let planes = Bf16ResidentSource::planes(words, *k, anchor.weight_grid, &anchor.levels[0])?;
+        counts.reconstruct += start.elapsed();
+        let name = receipt_name(*slot, u32::try_from(rows.start)?);
+        let tile = (name.as_str(), *anchor, &planes[..]);
+        registered.claim_tile(gpu, cohorts, &[], parts, tile, rows.clone(), counts)
+    })?;
+    let mut out = vec![Vec::new(); slots.len()];
+    for (tile, claims) in tiles.iter().zip(claims) {
+        out[tile.0].push(claims);
+    }
+    Ok(out)
+}
+
+/// Issue one claims frame per cohort and a single opening for each registered
+/// tile of every given slot. `issued` holds, by slot, tile and cohort, the
+/// digests of frames already published. Tiles are independent, and `workers`
+/// threads each take the next one not yet started, across slots.
+fn prove_reply(
+    slots: &[LaneSlot],
+    issued: &[Vec<Vec<Option<[u8; 64]>>>],
+    gpu: &(dyn GpuKernelBackend + Sync),
+    session: &Session,
+    workers: usize,
+    counts: &mut IssuanceCounts,
+) -> Result<()> {
+    let mut tiles = Vec::new();
+    for (i, (slot, registered, cohorts)) in slots.iter().enumerate() {
+        if cohorts.len() != session.parts.len() {
+            return Err("expected one archive per cohort".into());
+        }
+        for (t, (anchor, offset, end)) in registered.reply_tiles(cohorts)?.into_iter().enumerate() {
+            let issued = issued
+                .get(i)
+                .and_then(|s| s.get(t))
+                .map_or(&[][..], Vec::as_slice);
+            tiles.push((*slot, registered, *cohorts, issued, anchor, offset..end));
+        }
+    }
+    each_item(&tiles, workers, counts, |tile, counts| {
+        let (slot, registered, cohorts, issued, anchor, rows) = tile;
+        let at = (*slot, *anchor);
+        registered.prove_reply_tile(gpu, cohorts, issued, session, at, rows.clone(), counts)
+    })?;
     Ok(())
 }
 
@@ -530,11 +636,11 @@ pub(super) fn run(args: &[String], stage: &str) -> Result<()> {
                 .unzip();
             cohorts.push(JointCohort {
                 receipts,
-                context: match &request {
+                context: Some(match &request {
                     Cohort::Block(r) => r.joint_context(&registry, slot as u32, 0)?,
                     Cohort::Generation(r) => registry.generation_context(r, slot as u32, 0)?,
                     Cohort::Reply(r) => registry.reply_group_context(r, *group, slot as u32, 0)?,
-                },
+                }),
                 activations,
                 outputs,
             });
@@ -567,7 +673,13 @@ pub(super) fn run(args: &[String], stage: &str) -> Result<()> {
         (targets.len(), first_position..end),
         &slots,
         &counts,
-        [started.elapsed(), source_read, capture_read],
+        [
+            started.elapsed(),
+            source_read,
+            capture_read,
+            Duration::ZERO,
+            Duration::ZERO,
+        ],
     );
     Ok(())
 }
@@ -583,10 +695,10 @@ fn report(
     (cohorts, positions): (usize, std::ops::Range<usize>),
     slots: &std::ops::Range<usize>,
     counts: &IssuanceCounts,
-    [worker, weight_read, capture_read]: [Duration; 3],
+    [worker, weight_read, capture_read, early, waited]: [Duration; 5],
 ) {
     println!(
-        r#"{{"schema_version":1,"kind":"{kind}","cohorts":{cohorts},"positions":{},"position_range":[{},{}],"slot_range":[{},{}],"base_source_builds":{},"receipts_generated":{},"receipts_published":{},"receipts_reused":{},"worker_us":{},"weight_read_us":{},"capture_read_us":{},"base_reconstruction_us":{},"contractions_us":{},"openings_us":{},"encoding_us":{},"publication_us":{},"opening_parts_us":{{{}}}}}"#,
+        r#"{{"schema_version":1,"kind":"{kind}","cohorts":{cohorts},"positions":{},"position_range":[{},{}],"slot_range":[{},{}],"base_source_builds":{},"receipts_generated":{},"receipts_published":{},"receipts_reused":{},"worker_us":{},"early_claims_wall_us":{},"request_wait_us":{},"weight_read_us":{},"capture_read_us":{},"base_reconstruction_us":{},"contractions_us":{},"openings_us":{},"encoding_us":{},"publication_us":{},"opening_parts_us":{{{}}}}}"#,
         positions.len(),
         positions.start,
         positions.end,
@@ -597,6 +709,8 @@ fn report(
         counts.receipts_published,
         counts.receipts_reused,
         worker.as_micros(),
+        early.as_micros(),
+        waited.as_micros(),
         weight_read.as_micros(),
         capture_read.as_micros(),
         counts.reconstruct.as_micros(),
@@ -610,15 +724,32 @@ fn report(
     );
 }
 
+/// Poll `ready` until it holds. The session driver stops a worker it no longer
+/// needs; half an hour bounds one it could not.
+fn wait_for(mut ready: impl FnMut() -> bool) -> Result<()> {
+    let start = Instant::now();
+    while !ready() {
+        if start.elapsed() > Duration::from_secs(1800) {
+            return Err("timed out waiting for the session driver".into());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    Ok(())
+}
+
 /// `reply RUN REGISTRATION CAPTURES REGISTRY_PIN REQUEST_PINS SLOT_FIRST SLOT_END SHARDS...`
 ///
 /// Issue the given slots for every reply of a session and open each of their
 /// tiles once for all of them. CAPTURES and REQUEST_PINS name one capture file
-/// and one request pin per reply, comma-separated, in session order. RUN holds
-/// `registry.bin`, each reply's `BB/request.bin` and the archives this worker
-/// appends to: `BB/group-GG.tar` for every group of reply `BB`, and
-/// `openings.tar`. The caller creates them, with the embedding members, and
-/// writes their trailers once every worker has finished.
+/// and one request pin per reply, comma-separated, in session order; `@PATH`
+/// in place of the pins waits for the file PATH that holds them. With
+/// `OBORO_EARLY_GROUPS=E` the worker first claims groups 0 to E - 1 of every
+/// reply, as soon as the captures hold them and before any request exists: a
+/// claims frame depends on the rows alone. RUN holds `registry.bin`, each
+/// reply's `BB/request.bin` and the archives this worker appends to:
+/// `BB/group-GG.tar` for every group of reply `BB`, and `openings.tar`. The
+/// caller creates them, with the embedding members, and writes their trailers
+/// once every worker has finished.
 pub(super) fn run_session(args: &[String]) -> Result<()> {
     let [run, private, captures, registry_pin, pins, s0, s1, shards @ ..] = args else {
         return Err(
@@ -632,11 +763,115 @@ pub(super) fn run_session(args: &[String]) -> Result<()> {
         sha512_pin::parse_digest(registry_pin)?,
     )?;
     let captures: Vec<_> = captures.split(',').collect();
-    let pins: Vec<_> = pins.split(',').collect();
+    let slots = s0.parse::<usize>()?..s1.parse::<usize>()?;
+    if slots.is_empty() || slots.end > PROJECTION_COUNT {
+        return Err("joint worker slot outside the request's graph".into());
+    }
+    let env = |name: &str, default: usize| match std::env::var(name) {
+        Ok(text) => text.parse::<usize>(),
+        Err(_) => Ok(default),
+    };
+    // Several tiles may be open at once.
+    let workers = env("OBORO_TILE_WORKERS", 1)?;
+    let early = env("OBORO_EARLY_GROUPS", 0)?;
+    let append = |path: PathBuf| fs::OpenOptions::new().append(true).open(path);
+    let gpu = CudaKernelBackend::open(0)?;
+    let mut cp = Llama31Bf16Checkpoint::open(shards, 64 << 20)?;
+    let mut counts = IssuanceCounts::default();
+    let mut source_read = Duration::ZERO;
+    let mut capture_read = Duration::ZERO;
+    let started = Instant::now();
+    let mut weights = Vec::with_capacity(slots.len());
+    for slot in slots.clone() {
+        let role = projection_role(slot)?;
+        let (rows, k) = projection_shape(role)?;
+        let t = Instant::now();
+        weights.push(cp.read_bf16_words(&projection_name(role), rows * k)?);
+        source_read += t.elapsed();
+    }
+    let directories: Vec<_> = slots
+        .clone()
+        .map(|slot| Path::new(private).join(format!("{slot:03}")))
+        .collect();
+    let registered = |slot: usize, i: usize| -> Result<RegisteredSlot> {
+        Ok(RegisteredSlot {
+            directory: &directories[i],
+            anchors: registry.tiles(projection_role(slot)?)?,
+            weights: &weights[i].0,
+            logical_sha512: weights[i].1,
+        })
+    };
+
+    // The early groups of every reply, claimed while the replies may still grow.
+    // The pins file also ends this wait: the driver stops a lane with an empty one.
+    let positions = early * REPLY_GROUP_POSITIONS;
+    let held = positions as u64 * stream_offset(PROJECTION_COUNT)?;
+    let go = pins.strip_prefix('@').map(Path::new);
+    let ready = || {
+        let len = |path| fs::metadata(path).map_or(0, |m| m.len());
+        captures.iter().all(|path| len(path) >= held)
+    };
+    wait_for(|| ready() || go.is_some_and(Path::exists))?;
+    if !ready() {
+        return Err("stopped before the captures held the early groups".into());
+    }
+    let mut streams = captures
+        .iter()
+        .map(File::open)
+        .collect::<std::io::Result<Vec<_>>>()?;
+    let t = Instant::now();
+    let mut cohorts = Vec::with_capacity(slots.len());
+    for slot in slots.clone() {
+        let mut early_cohorts = Vec::with_capacity(captures.len() * early);
+        for stream in &mut streams {
+            for g in 0..early {
+                let first = g * REPLY_GROUP_POSITIONS;
+                let (activations, outputs) = (first..first + REPLY_GROUP_POSITIONS)
+                    .map(|p| load_stream(stream, p, slot))
+                    .collect::<Result<Vec<_>>>()?
+                    .into_iter()
+                    .unzip();
+                early_cohorts.push(JointCohort {
+                    receipts: run,
+                    context: None,
+                    activations,
+                    outputs,
+                });
+            }
+        }
+        cohorts.push(early_cohorts);
+    }
+    capture_read += t.elapsed();
+    let mut claimed = Vec::new();
+    if early > 0 {
+        let parts = (0..captures.len())
+            .flat_map(|b| (0..early).map(move |g| format!("{b:02}/group-{g:02}.tar")))
+            .map(|part| append(run.join(part)))
+            .collect::<std::io::Result<Vec<_>>>()?;
+        let lane = slots
+            .clone()
+            .enumerate()
+            .zip(&cohorts)
+            .map(|((i, slot), c)| Ok((u32::try_from(slot)?, registered(slot, i)?, &c[..])))
+            .collect::<Result<Vec<_>>>()?;
+        claimed = claim_early(&lane, &gpu, &parts, workers, &mut counts)?;
+    }
+    let early_wall = started.elapsed();
+
+    // The rest once the requests exist.
+    let t = Instant::now();
+    let pins = match go {
+        Some(path) => {
+            wait_for(|| path.exists())?;
+            fs::read_to_string(path)?
+        }
+        None => pins.clone(),
+    };
+    let waited = t.elapsed();
+    let pins: Vec<_> = pins.trim().split(',').collect();
     if captures.len() != pins.len() {
         return Err("expected one capture and one request pin per reply".into());
     }
-    let append = |path: PathBuf| fs::OpenOptions::new().append(true).open(path);
     let mut requests = Vec::with_capacity(pins.len());
     // Each target is one cohort: its reply, group, first position and length.
     let mut targets = Vec::new();
@@ -647,6 +882,9 @@ pub(super) fn run_session(args: &[String]) -> Result<()> {
             &read_bounded(&directory.join("request.bin"), MAX_REPLY_REQUEST_BYTES)?,
             sha512_pin::parse_digest(pin)?,
         )?;
+        if r.inputs().len() < positions {
+            return Err("a reply is shorter than the groups claimed before it".into());
+        }
         for g in 0..r.groups() {
             let first = g * REPLY_GROUP_POSITIONS;
             let n = REPLY_GROUP_POSITIONS.min(r.inputs().len() - first);
@@ -661,36 +899,17 @@ pub(super) fn run_session(args: &[String]) -> Result<()> {
         openings: append(run.join("openings.tar"))?,
         replies: requests.len(),
     };
-    let mut streams = captures
-        .iter()
-        .map(File::open)
-        .collect::<std::io::Result<Vec<_>>>()?;
-    let slots = s0.parse::<usize>()?..s1.parse::<usize>()?;
-    if slots.is_empty() || slots.end > PROJECTION_COUNT {
-        return Err("joint worker slot outside the request's graph".into());
-    }
-    // Several tiles may be open at once.
-    let workers = match std::env::var("OBORO_TILE_WORKERS") {
-        Ok(text) => text.parse()?,
-        Err(_) => 1,
-    };
-    let gpu = CudaKernelBackend::open(0)?;
-    let mut cp = Llama31Bf16Checkpoint::open(shards, 64 << 20)?;
-    let mut counts = IssuanceCounts::default();
-    let mut source_read = Duration::ZERO;
-    let mut capture_read = Duration::ZERO;
-    let started = Instant::now();
-    // Hold every slot of this worker and open their tiles from one queue.
-    let mut held = Vec::new();
-    for slot in slots.clone() {
-        let role = projection_role(slot)?;
-        let (rows, k) = projection_shape(role)?;
-        let t = Instant::now();
-        let (weights, logical_sha512) = cp.read_bf16_words(&projection_name(role), rows * k)?;
-        source_read += t.elapsed();
-        let t = Instant::now();
-        let mut cohorts = Vec::with_capacity(targets.len());
+    let t = Instant::now();
+    for (slot, cohorts) in slots.clone().zip(&mut cohorts) {
+        let mut early_cohorts = std::mem::take(cohorts).into_iter();
         for &(b, g, first, n) in &targets {
+            let context = Some(registry.reply_group_context(&requests[b], g, slot as u32, 0)?);
+            if g < early {
+                let mut cohort = early_cohorts.next().ok_or("missing early cohort")?;
+                cohort.context = context;
+                cohorts.push(cohort);
+                continue;
+            }
             let (activations, outputs) = (0..n)
                 .map(|p| load_stream(&mut streams[b], first + p, slot))
                 .collect::<Result<Vec<_>>>()?
@@ -698,35 +917,45 @@ pub(super) fn run_session(args: &[String]) -> Result<()> {
                 .unzip();
             cohorts.push(JointCohort {
                 receipts: run,
-                context: registry.reply_group_context(&requests[b], g, slot as u32, 0)?,
+                context,
                 activations,
                 outputs,
             });
         }
-        capture_read += t.elapsed();
-        let directory = Path::new(private).join(format!("{slot:03}"));
-        held.push((slot, directory, weights, logical_sha512, cohorts));
     }
-    let registered = held
+    capture_read += t.elapsed();
+    // Each tile's digests by cohort, in session order: an early group's is known.
+    let issued: Vec<Vec<Vec<_>>> = claimed
         .iter()
-        .map(|(slot, directory, weights, logical_sha512, cohorts)| {
-            let slot = RegisteredSlot {
-                directory,
-                anchors: registry.tiles(projection_role(*slot)?)?,
-                weights,
-                logical_sha512: *logical_sha512,
-            };
-            Ok((slot, &cohorts[..]))
+        .map(|tiles| {
+            let tiles = tiles.iter().map(|claims| {
+                let mut claims = claims.iter();
+                let mut each = |g| (g < early).then(|| claims.next().copied()).flatten();
+                targets.iter().map(|t| each(t.1)).collect()
+            });
+            tiles.collect()
         })
+        .collect();
+    let lane = slots
+        .clone()
+        .enumerate()
+        .zip(&cohorts)
+        .map(|((i, slot), c)| Ok((u32::try_from(slot)?, registered(slot, i)?, &c[..])))
         .collect::<Result<Vec<_>>>()?;
     // The session driver appends each group's activations, while the replies generate.
-    prove_reply(&registered, &gpu, &session, workers, &mut counts)?;
+    prove_reply(&lane, &issued, &gpu, &session, workers, &mut counts)?;
     report(
         "llama31_public_reply_issuance",
         (targets.len(), 0..targets.iter().map(|t| t.3).sum()),
         &slots,
         &counts,
-        [started.elapsed(), source_read, capture_read],
+        [
+            started.elapsed(),
+            source_read,
+            capture_read,
+            early_wall,
+            waited,
+        ],
     );
     Ok(())
 }
@@ -842,7 +1071,7 @@ mod tests {
         let mut counts = IssuanceCounts::default();
         let cohort = |receipts, context, outputs: &Vec<Vec<u16>>| JointCohort {
             receipts,
-            context,
+            context: Some(context),
             activations: x.clone(),
             outputs: outputs.clone(),
         };
@@ -909,7 +1138,15 @@ mod tests {
             cohort(&dir, other_ctx, &expected),
         ];
         let mut counts = IssuanceCounts::default();
-        prove_reply(&[(slot, &reply[..])], &gpu, &session, 2, &mut counts).unwrap();
+        prove_reply(
+            &[(2, slot, &reply[..])],
+            &[],
+            &gpu,
+            &session,
+            2,
+            &mut counts,
+        )
+        .unwrap();
         assert_eq!(
             (counts.base_source_builds, counts.receipts_published),
             (1, 1)
@@ -945,18 +1182,12 @@ mod tests {
             (&b"OBPC"[..], &b"OBPO\x02"[..])
         );
         assert_eq!(c[1].1, activation_bytes(&reply[0]));
-        assert_ne!(c[0].1, d[0].1);
+        // A frame names no context: equal inputs give equal claims frames.
+        assert_eq!(c[0].1, d[0].1);
         // The opening covers both replies' claims, in session order.
         let limits = WireLimits::default();
-        let read = |context, frame: &[u8]| {
-            anchors[0]
-                .read_cohort_claims(&context, &x, frame, &limits)
-                .unwrap()
-        };
-        let claims = [
-            (ctx, read(ctx, &c[0].1)),
-            (other_ctx, read(other_ctx, &d[0].1)),
-        ];
+        let read = |frame: &[u8]| anchors[0].read_cohort_claims(&x, frame, &limits).unwrap();
+        let claims = [(ctx, read(&c[0].1)), (other_ctx, read(&d[0].1))];
         let verify = |order: [usize; 2], replies| {
             let view = order.map(|i| ReplyClaims {
                 context: claims[i].0,
@@ -968,8 +1199,82 @@ mod tests {
         verify([0, 1], 2).unwrap();
         assert!(verify([1, 0], 2).is_err());
         // One archive per cohort.
-        assert!(prove_reply(&[(slot, &reply[..1])], &gpu, &session, 1, &mut counts).is_err());
+        assert!(prove_reply(
+            &[(2, slot, &reply[..1])],
+            &[],
+            &gpu,
+            &session,
+            1,
+            &mut counts
+        )
+        .is_err());
         assert_eq!(members("openings.tar").len(), 1);
+
+        // The first reply's cohort claimed before either request exists: the same
+        // frames, and an opening that covers both replies' claims.
+        let session = Session {
+            parts: vec![archive("e.tar"), archive("f.tar")],
+            openings: archive("later.tar"),
+            replies: 2,
+        };
+        let unbound = [JointCohort {
+            context: None,
+            ..cohort(&dir, ctx, &expected)
+        }];
+        let lane = [(2, slot, &unbound[..])];
+        let early = claim_early(&lane, &gpu, &session.parts[..1], 2, &mut counts).unwrap();
+        assert_eq!(early.len(), 1);
+        assert_eq!(members("e.tar"), c[..1]);
+        // No cohort is opened before its request.
+        let unbound_session = Session {
+            parts: vec![archive("u.tar")],
+            openings: archive("unbound.tar"),
+            replies: 1,
+        };
+        assert!(prove_reply(&lane, &[], &gpu, &unbound_session, 1, &mut counts).is_err());
+        assert!(members("u.tar").is_empty() && members("unbound.tar").is_empty());
+        let issued = vec![vec![vec![Some(early[0][0][0]), None]]];
+        let mut counts = IssuanceCounts::default();
+        prove_reply(
+            &[(2, slot, &reply[..])],
+            &issued,
+            &gpu,
+            &session,
+            2,
+            &mut counts,
+        )
+        .unwrap();
+        assert_eq!((members("e.tar"), members("f.tar")), (c[..1].to_vec(), d));
+        let later = members("later.tar");
+        let view = |i: usize| ReplyClaims {
+            context: claims[i].0,
+            activations: &x,
+            diagonals: &claims[i].1,
+        };
+        anchors[0]
+            .verify_session_opening(&[view(0), view(1)], 2, &later[0].1, &limits)
+            .unwrap();
+        // A digest the frames do not carry fails the opening.
+        let mut wrong = issued.clone();
+        wrong[0][0][0] = Some([0; 64]);
+        let session = Session {
+            parts: vec![archive("g.tar"), archive("h.tar")],
+            openings: archive("wrong.tar"),
+            replies: 2,
+        };
+        prove_reply(
+            &[(2, slot, &reply[..])],
+            &wrong,
+            &gpu,
+            &session,
+            2,
+            &mut counts,
+        )
+        .unwrap();
+        let wrong = members("wrong.tar");
+        assert!(anchors[0]
+            .verify_session_opening(&[view(0), view(1)], 2, &wrong[0].1, &limits)
+            .is_err());
         fs::remove_dir_all(dir).unwrap();
     }
 }
