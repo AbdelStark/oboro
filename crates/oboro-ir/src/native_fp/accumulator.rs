@@ -203,6 +203,29 @@ pub(super) fn round_dyadic(coefficient: i128, exponent: i32) -> Result<u16, Nati
     pack_bf16(sign, kept, unit)
 }
 
+/// `round_dyadic` for a coefficient that fits in an `i64`, in 64-bit arithmetic.
+pub(super) fn round_dyadic64(coefficient: i64, exponent: i32) -> Result<u16, NativeFpError> {
+    if coefficient == 0 {
+        return Ok(0);
+    }
+    let sign = if coefficient < 0 { 0x8000 } else { 0 };
+    let magnitude = coefficient.unsigned_abs();
+    let unit = (exponent + magnitude.ilog2() as i32 - 7).max(-133);
+    let shift = unit - exponent;
+    let kept = if shift <= 0 {
+        (magnitude << -shift) as u16
+    } else if shift >= 64 {
+        // Even i64::MIN is at most halfway to the smallest retained unit.
+        0
+    } else {
+        let high = (magnitude >> shift) as u16;
+        let half = 1u64 << (shift - 1);
+        let tail = magnitude & ((half << 1) - 1);
+        high + u16::from(tail > half || (tail == half && high & 1 != 0))
+    };
+    pack_bf16(sign, kept, unit)
+}
+
 fn bit(value: &Magnitude, index: usize) -> bool {
     value[index / 64] & (1u64 << (index % 64)) != 0
 }
@@ -263,6 +286,31 @@ mod tests {
                         rounded(&[(coefficient, exponent - 2)])
                     );
                 }
+            }
+        }
+        for raw in 0..0x7f80u16 {
+            let sig = i64::from(raw & 127) + if raw >> 7 == 0 { 0 } else { 128 };
+            for exponent in [-300, -266, -141, -20, 0, 60] {
+                for c in [
+                    2 * sig - 1,
+                    2 * sig,
+                    2 * sig + 1,
+                    (2 * sig + 1) << 40,
+                    -(sig << 50) - 1,
+                ] {
+                    assert_eq!(
+                        round_dyadic64(c, exponent),
+                        round_dyadic(c.into(), exponent)
+                    );
+                }
+            }
+        }
+        for c in [i64::MIN, i64::MIN + 1, -1, 1, i64::MAX] {
+            for exponent in [-330, -329, -266, -197, -133, 0, 60] {
+                assert_eq!(
+                    round_dyadic64(c, exponent),
+                    round_dyadic(c.into(), exponent)
+                );
             }
         }
         for coefficient in [i128::MIN, i128::MIN + 1, -1, 0, 1, i128::MAX] {

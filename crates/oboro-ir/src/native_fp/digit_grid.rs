@@ -299,6 +299,14 @@ impl Bf16ProjectionContractions {
 /// The exact value of one row of diagonals: diagonal `s` weighs
 /// `2^(exponent + DIGIT_BITS * s)`.
 fn round_diagonals(row: &[i32], exponent: i32) -> Result<u16, NativeFpError> {
+    // Five diagonals of any i32 stay below 2^60 together, so they fold in i64.
+    if row.len() <= 5 {
+        let total = row
+            .iter()
+            .rev()
+            .fold(0i64, |t, &n| (t << DIGIT_BITS) + i64::from(n));
+        return super::accumulator::round_dyadic64(total, exponent);
+    }
     // Below 2^(32 + 7 (width - 1)) in magnitude, a row of at most 14 diagonals
     // is one i128 and is added once. Its lowest unit is that of diagonal zero.
     if row.len() <= 14 {
