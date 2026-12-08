@@ -136,6 +136,7 @@ struct Bound<'a> {
 }
 
 impl Bound<'_> {
+    #[cfg(feature = "proving")]
     fn write_claims(&self, frame: &mut Vec<u8>) {
         frame.extend(self.binding);
         for n in self.diagonals.iter().flatten() {
