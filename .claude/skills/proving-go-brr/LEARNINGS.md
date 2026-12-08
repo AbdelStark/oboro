@@ -144,3 +144,9 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
 - Claiming the prompt groups in four passes rebuilt each tile's digit planes four times: base reconstruction went from 89 to 176 thread-s per reply. Keep the planes of a lane's tiles across passes (about 1 GB per lane).
 - Node speed moves by about 1 GPU-s per reply between jobs on h100-sxm-8-0: the one-chunk arm took 31.30 here and 29.92 in job 10239. Compare arms of one job only.
 - A cargo target directory shared by two checkouts can hand one checkout the other's binary: cargo names artifacts and records sources relative to the package, so the checkout whose files are older looks fresh. Here `cargo test` in brr5 ran brr6's tests. Use one target directory per checkout, locally and in `scripts/brr/e2e.sh`.
+
+## One input member per RMSNorm output (iteration 11, job 10263, commit 250c662)
+
+- Publishing 129 of the 225 input members cut the receipt by 4.03 GB (132.24 to 128.21 GB) and prove by 5.5 s against iteration 10's job (149.56 to 144.08 s). The 4 s the bytes predict sit inside the node's 5 s noise between jobs.
+- After generation the disk floor held again: 95.21 GB at 1.001 GB/s is 95.1 s, and issuance took 94.28 s with 14.64 of 16 CPUs busy. The CPU floor is just behind it, so a cut in bytes alone buys only up to the CPU.
+- During generation 14.28 of 16 CPUs were busy (671.8 CPU-s) and the disk wrote 0.684 GB/s, with up to 16.8 GB dirty. The lanes make bytes faster than the disk writes them for part of generation, but not on average.

@@ -1,0 +1,89 @@
+{
+ "schema_version": 1,
+ "kind": "llama31_8b_h100_e2e_session",
+ "evidence_class": "MeasuredHardware",
+ "date_utc": "2026-12-08",
+ "scope": "Frozen slot-1 session (requests 00-04, 512+512 tokens) end to end on one H100 SXM: one-time commit, then the prove stage (device generation of all five requests by one batched process, with the issuer lanes claiming the prompt groups meanwhile, then the rest of one issuance in which every registered tile is opened once for all five replies). CO-9 counts prove-stage wall x 1 bound GPU / 5 replies. Host-administered rehearsal, not the hosted H200 image.",
+ "method": "scripts/brr/job.sh with ARMS='OBORO_CUDA_SPIN=1;--no-verify;OBORO_CUDA_SPIN=1 --no-verify;--no-verify;TARGET_CPU=x86-64-v4 --no-verify' -> scripts/brr/e2e.sh -> scripts/brr/e2e.py (captures always in /dev/shm). Arm 0 spins (OBORO_CUDA_SPIN=1) and runs every gate; arms 1 to 4 are iteration 12's A/B (llama31-8b-h100-e2e-blocking-sync-ab.json).",
+ "format": "Changed: a session group part holds 129 input members, one per distinct projection input, instead of 225. Key and Value read the Query member and Up reads the Gate member (RFC-0009, 'One input member per RMSNorm output'). Claims frames (OBORO-OBPC-frame-v3) and openings (OBPO v2, Regime B-Sync) are unchanged.",
+ "change": "The session driver's writer appends 129 input members per group; the issuer, the receiver and inferenceproofs-verify.py read Key, Value and Up inputs from their member's slot. The receipt shrinks by 4.02 GB.",
+ "hardware": {
+  "node": "h100-sxm-8-0",
+  "gpu": "NVIDIA H100 80GB HBM3, driver 580.173.02",
+  "allocated_cpus": 16,
+  "cpu": "Xeon Platinum 8480CL, 8 cores x 2 threads",
+  "bound_gpus": 1
+ },
+ "session": {
+  "slurm_job": 10263,
+  "arm": "0 of 5: every gate, CUDA contexts spinning as before",
+  "source_commit": "250c662",
+  "env": "One generator process for requests 0-4 under MPS; 33 issuer lanes at nice 10, 10 opening at a time, 2 tile workers each and 4 on the head lane, GLIBC_TUNABLES=glibc.malloc.hugetlb=1; issuer built for x86-64-v3; OBORO_CUDA_SPIN=1; --mem 200G",
+  "prefill_chunk": 128,
+  "commit_s": 158.21,
+  "generation_s_all_five": 48.73,
+  "prove_s": 144.08,
+  "issue_s": 94.28,
+  "durability_s": 0.08,
+  "proof_bytes_session": 128205455360,
+  "co9_gpu_s_per_reply": 28.82,
+  "early_claims_done_s": 56.96,
+  "speedup_vs_h100_baseline": 5.11,
+  "issuer_thread_s_per_reply": {
+   "weight_read": 22.1,
+   "capture_read": 16.0,
+   "base_reconstruction": 168.8,
+   "contractions": 243.0,
+   "openings": 370.8,
+   "encoding": 0.4,
+   "publication": 84.8,
+   "rounding_check": 0.0,
+   "claims_hash": 92.1,
+   "activation_fold": 28.8,
+   "row_fold": 0.0,
+   "weight_gemv": 4.6,
+   "ligerito": 82.7,
+   "claims_encode": 109.4,
+   "digit_lanes": 58.8,
+   "device_sums": 97.0,
+   "sums_copy": 42.8
+  },
+  "generation_node": {
+   "disk_gb": 32.2,
+   "disk_gb_s": 0.684,
+   "cpu_s": 671.8,
+   "busy_cpus": 14.28,
+   "max_dirty_gb": 16.84
+  },
+  "issuance_node": {
+   "disk_gb": 95.21,
+   "disk_gb_s": 1.001,
+   "cpu_s": 1392.2,
+   "busy_cpus": 14.64,
+   "max_dirty_gb": 23.15
+  },
+  "gates": {
+   "captures_match_published_corpus": "5/5",
+   "receiver_accepts_session": true,
+   "verify_native_s": 611.58,
+   "controls_rejected": {
+    "changed_output": "OBR-VRFY-011, 0.2 s",
+    "changed_registry": "OBR-PCS-005, 13.96 s",
+    "flipped_embedding": "OBR-PCS-005, 0.15 s",
+    "flipped_activation": "OBR-PCS-005, 15.04 s",
+    "flipped_claims": "OBR-PCS-005, 14.91 s",
+    "flipped_claims_last_reply": "OBR-PCS-005, 15.16 s",
+    "flipped_opening": "OBR-PCS-005, 14.99 s"
+   },
+   "negative_controls_rs": "93 passed at 250c662 (cargo test -p oboro --test negative_controls, own target directory)",
+   "format_change": "RFC-0009 'One input member per RMSNorm output' gives the soundness argument: the verifier already required the Key, Value and Query inputs (and the Up and Gate inputs) to equal one graph value, so reading one member for them accepts exactly the receipts it accepted before, minus the copies. nc_session_shared_input_member_binds_key_value_and_up (in negative_controls.rs through tests/support/joint_bf16_vector.rs) forges a Key opening over its own input and shows it refused against the shared member.",
+   "gates_pass": true
+  }
+ },
+ "notes": [
+  "Predicted before measuring: receipt 128.2 GB, prove about 145.6 s, about 29.1 GPU-s per reply (5.06x), between 28.3 and 30.1.",
+  "Measured: receipt 128,205,455,360 bytes (4.03 GB less), prove 144.08 s, 28.82 GPU-s per reply (5.11x): inside the range, 0.3 below its centre. The 5x rung (29.45) is passed with every gate.",
+  "During generation the disk wrote 32.2 GB at 0.684 GB/s with 14.28 of 16 CPUs busy; after it 95.21 GB at 1.001 GB/s with 14.64 busy, on the disk floor to the second (95.21 / 1.001 = 95.1 s against issuance 94.28 s). 2,064 CPU-s in all (2,073 in iteration 10).",
+  "The baseline is job 10116 in llama31-8b-h100-e2e-baseline.json: 147.25 GPU-s per reply."
+ ]
+}
