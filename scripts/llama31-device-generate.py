@@ -593,6 +593,9 @@ def generate(graph, prompts, outs, started):
     prefills = [prefilled] * len(prompts)
     decode_start = time.monotonic()
     cap = torch.empty((len(prompts), WORDS), dtype=torch.int16, device="cuda")
+    # Pinned host copies of each step, reused once every sink is done with them: a sink
+    # holds at most five steps, four queued and one in hand.
+    ring = [torch.empty(cap.shape, dtype=cap.dtype, pin_memory=True) for _ in range(8)]
     for p in range(PREFILL, single.STEPS):
         tokens = torch.tensor([h[p] for h in histories], dtype=torch.long, device="cuda")
         rows_at = [(b, p) for b in range(len(prompts))]
@@ -602,7 +605,9 @@ def generate(graph, prompts, outs, started):
             )
         else:
             chosen, widths = graph.step(tokens, rows_at, cap, True)
-        rows = cap.cpu().numpy().view(np.uint16)
+        host = ring[p % len(ring)]
+        host.copy_(cap)
+        rows = host.numpy().view(np.uint16)
         widths = widths.cpu().numpy()
         for b, word in enumerate(chosen.tolist()):
             sinks[b].put(rows[b : b + 1])
