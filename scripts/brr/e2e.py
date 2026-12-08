@@ -19,11 +19,53 @@ from pathlib import Path
 import runpy
 import shutil
 import subprocess
+import threading
 import time
 
 
 def now():
     return time.monotonic_ns() / 1e9
+
+
+class Sampler:
+    """Once a second: the time, bytes written to the device holding `base`, CPU time
+    of this job's cgroup and dirty page-cache bytes. Missing counters read as zero."""
+
+    def __init__(self, base):
+        st = os.stat(base)
+        self.disk = Path(f"/sys/dev/block/{os.major(st.st_dev)}:{os.minor(st.st_dev)}/stat")
+        try:
+            group = Path("/proc/self/cgroup").read_text().splitlines()[0].split(":", 2)[2]
+        except (OSError, IndexError):
+            group = "missing"
+        self.cpu = Path("/sys/fs/cgroup", group.lstrip("/"), "cpu.stat")
+        self.rows, self.done = [], threading.Event()
+        threading.Thread(target=self.run, daemon=True).start()
+
+    def sample(self):
+        def read(path, pick):
+            try:
+                return pick(path.read_text())
+            except (OSError, ValueError, IndexError, KeyError):
+                return 0
+        written = read(self.disk, lambda t: int(t.split()[6]) * 512)
+        usage = read(self.cpu, lambda t: int(t.split()[1]) / 1e6)  # usage_usec comes first
+        dirty = read(Path("/proc/meminfo"), lambda t: int(t.split("Dirty:")[1].split()[0]) * 1024)
+        return now(), written, usage, dirty
+
+    def run(self):
+        while not self.done.wait(1.0):
+            self.rows.append(self.sample())
+
+    def span(self, start, end):
+        """Disk GB written, its rate, CPU-seconds and mean busy CPUs between two times."""
+        inside = [r for r in self.rows if start <= r[0] <= end]
+        if len(inside) < 2:
+            return {}
+        (t0, w0, c0, _), (t1, w1, c1, _) = inside[0], inside[-1]
+        return {"disk_gb": round((w1 - w0) / 1e9, 2), "disk_gb_s": round((w1 - w0) / 1e9 / (t1 - t0), 3),
+                "cpu_s": round(c1 - c0, 1), "busy_cpus": round((c1 - c0) / (t1 - t0), 2),
+                "max_dirty_gb": round(max(r[3] for r in inside) / 1e9, 2)}
 
 
 def payload(path, name):
@@ -44,15 +86,16 @@ def payload(path, name):
 GENERATORS = ((0, 3), (1, 4), (2,))
 
 
-def generate(base, src, prompts, gen):
+def generate(base, src, prompts, gen, scratch):
     """Generate the five requests fresh, each by greedy decoding, in concurrent
-    processes. `gen/NN` receives request NN whichever process produced it."""
+    processes working in `scratch`. `gen/NN` receives request NN whichever process
+    produced it."""
     lines = prompts.read_bytes().splitlines()
     if len(lines) != 5:
         raise ValueError("expected five prompts")
     running = []
     for n, requests in enumerate(GENERATORS):
-        work = base / f"gen-{n}"
+        work = scratch / f"gen-{n}"
         work.mkdir()
         (work / "prompts.jsonl").write_bytes(b"".join(lines[i] + b"\n" for i in requests))
         with (work / "log").open("xb") as log:
@@ -64,10 +107,10 @@ def generate(base, src, prompts, gen):
                          OMP_NUM_THREADS="2", OPENBLAS_NUM_THREADS="2", CUBLAS_WORKSPACE_CONFIG=":4096:8")))
     if any([process.wait() for process in running]):  # wait for all before failing
         raise RuntimeError("a generator process failed")
-    gen.mkdir()
+    gen.mkdir(exist_ok=True)  # under --shm it links to /dev/shm
     for n, requests in enumerate(GENERATORS):
         for j, i in enumerate(requests):
-            (base / f"gen-{n}" / "out" / f"{j:02}").rename(gen / f"{i:02}")
+            (scratch / f"gen-{n}" / "out" / f"{j:02}").rename(gen / f"{i:02}")
 
 
 def verify(base, session, label, replies, pin, *, flip=None, registry_flip=False):
@@ -116,15 +159,31 @@ def main():
     p.add_argument("prompts", type=Path, help="five 512-token JSON prompt lines, slot 1 order")
     p.add_argument("--lanes", type=int, default=10)
     p.add_argument("--no-verify", action="store_true", help="time only; the result does not count")
+    p.add_argument("--shm", action="store_true", help="experiment: keep the captures in /dev/shm")
+    p.add_argument("--blocking-sync", action="store_true",
+                   help="experiment: device waits sleep instead of spinning")
     a = p.parse_args()
+    if a.blocking_sync:
+        os.environ["OBORO_CUDA_BLOCKING_SYNC"] = "1"
     base = a.base.resolve()
+    scratch = Path("/dev/shm", base.name) if a.shm else base
+    try:
+        run(a, base, scratch)
+    finally:
+        if a.shm:
+            shutil.rmtree(scratch, ignore_errors=True)
+
+
+def run(a, base, scratch):
     src = base / "src"
     driver = runpy.run_path(str(src / "scripts/llama31-h200-session.py"))
     corpus = json.loads((src / "docs/measurements/llama31-8b-public-512-generation-15.json").read_bytes())
     shards = sorted((base / "model").glob("model-*-of-00004.safetensors"))
     session = base / "session"
     session.mkdir()
-    out = {"commit": os.environ.get("COMMIT", "unknown")}
+    out = {"commit": os.environ.get("COMMIT", "unknown"), "shm": a.shm,
+           "blocking_sync": "OBORO_CUDA_BLOCKING_SYNC" in os.environ}
+    sampler = Sampler(base)
 
     t = now()
     driver["setup"](base, session, shards)
@@ -134,8 +193,12 @@ def main():
 
     t = now()
     gen = base / "gen"
-    generate(base, src, a.prompts, gen)
-    out["generation_s"] = round(now() - t, 2)
+    if a.shm:
+        (scratch / "gen").mkdir(parents=True)
+        gen.symlink_to(scratch / "gen")
+    generate(base, src, a.prompts, gen, scratch)
+    generated = now()
+    out["generation_s"] = round(generated - t, 2)
     encode = runpy.run_path(str(src / "scripts/h200/request.py"))["encode"]
     numerics = [gen / f"{i:02}" for i in range(5)]
     replies = []
@@ -146,7 +209,8 @@ def main():
     release = session / "release"
     release.mkdir()
     row = driver["issue_session"](base, session, release, numerics, shards, a.lanes)
-    out["prove_s"] = round(now() - t, 2)
+    proved = now()
+    out["prove_s"] = round(proved - t, 2)
     out["issue_s"] = round(row["issuance_wall_seconds"], 2)
     out["durability_s"] = round(row["durability_wall_seconds"], 2)
     out["proof_bytes"] = row["proof_bytes"]
@@ -159,6 +223,13 @@ def main():
         for key, us in parts.items():
             threads[key.removesuffix("_us")] = threads.get(key.removesuffix("_us"), 0) + us / 1e6
     out["issuer_thread_s_per_reply"] = {k: round(v / 5, 1) for k, v in threads.items()}
+    sampler.done.set()
+    out["generation_node"] = sampler.span(t, generated)
+    out["issuance_node"] = sampler.span(generated, proved)
+    (session / "samples.json").write_text(json.dumps(sampler.rows))
+    if a.shm:  # the gates read only the small records
+        for numeric in numerics:
+            (numeric / "captures.bf16le").unlink()
     if a.no_verify:
         print(json.dumps(out), flush=True)
         return

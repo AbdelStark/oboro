@@ -8,11 +8,11 @@ mod openings;
 use super::append::KV_BYTES_PER_POSITION;
 use super::block_joint::VerifiedProjection;
 use super::*;
-use crate::public_bf16_projection::{ReplyCohort, ReplyWordLayout};
+use crate::public_bf16_projection::ReplyClaims;
 use crate::public_bf16_singleton::CausalSequence;
 use oboro_core::{sha512, transcript::round_error_up, WireCursor};
 use oboro_pcs::udr::require_policy3_security;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 const REQUEST_HEADER: &[u8; 8] = b"OBRQ\x01\0\0\0";
 const PREFIX_HEADER: &[u8; 8] = b"OBRK\x01\0\0\0";
@@ -332,12 +332,12 @@ impl ModelRegistry {
     /// opening per tile and nothing else. No reply is accepted unless all are.
     ///
     /// The first pass walks the tiles: it absorbs every group's claims over the
-    /// provisional inputs, reply by reply, checks the tile's opening, and records
-    /// one digest of the inputs and served words per group and slot. The second
-    /// pass walks each reply's groups: it reads the same words back under those
-    /// digests and replays the graph, which accepts an input only if it equals
-    /// its own causal predecessor. With `parallel-reply` the replies replay side
-    /// by side.
+    /// provisional inputs, reply by reply, checks the tile's opening, derives
+    /// the served words from the diagonals and records one digest of the inputs
+    /// per group and slot. The second pass walks each reply's groups: it reads
+    /// the same inputs back under those digests and replays the graph on the
+    /// derived words, accepting an input only if it equals its own causal
+    /// predecessor. With `parallel-reply` the replies replay side by side.
     pub fn verify_session<S: JointBlockFiles + Send>(
         &self,
         replies: &[SessionReply],
@@ -376,9 +376,22 @@ impl ModelRegistry {
             .map(|&(b, g, _)| open(b, g))
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| *e)?;
-        let mut links: Vec<_> = (0..groups.len())
+        // One digest of the inputs per group and slot, and the served words the
+        // openings derive, by group and slot, each position holding all its rows.
+        let mut links: Vec<Vec<[u8; 64]>> = (0..groups.len())
             .map(|_| Vec::with_capacity(PROJECTION_COUNT))
             .collect();
+        let served: Vec<Vec<Mutex<Vec<Vec<u16>>>>> = groups
+            .iter()
+            .map(|&(_, _, tokens)| {
+                (0..PROJECTION_COUNT)
+                    .map(|slot| {
+                        let rows = projection_shape(projection_role(slot)?)?.0;
+                        Ok(Mutex::new(vec![vec![0; rows]; tokens.len()]))
+                    })
+                    .collect::<Result<_, OboroError>>()
+            })
+            .collect::<Result<_, _>>()?;
         let parallelism = if cfg!(feature = "parallel-reply") && groups.len() > 1 {
             std::thread::available_parallelism().map_or(1, |n| n.get())
         } else {
@@ -389,17 +402,15 @@ impl ModelRegistry {
             for slot in 0..PROJECTION_COUNT {
                 let role = projection_role(slot)?;
                 let (rows, width) = projection_shape(role)?;
+                let slot_index = slot;
                 let slot = slot as u32;
                 let mut inputs = Vec::with_capacity(groups.len());
-                let mut hashes = Vec::with_capacity(groups.len());
-                let mut layouts: Vec<Vec<ReplyWordLayout>> =
-                    (0..groups.len()).map(|_| Vec::new()).collect();
                 for (source, (_, _, tokens)) in sources.iter_mut().zip(&groups) {
                     let x = activations(source, slot, tokens.len(), width)?;
                     let mut hash = Sha512::new();
                     hash_words(&mut hash, &x);
-                    hashes.push(hash);
                     inputs.push(x);
+                    links[inputs.len() - 1].push(hash.finalize());
                 }
                 let input_bytes: usize = inputs.iter().flatten().map(|row| row.len() * 2).sum();
                 let inputs = Arc::new(inputs);
@@ -411,36 +422,40 @@ impl ModelRegistry {
                         let context =
                             self.reply_group_context(requests[b], g, slot, offset as u32)?;
                         let bytes = source.next_tile(slot, offset as u32)?;
-                        let (y, sums, layout) =
-                            tile.read_cohort_with_layout(&context, &inputs[i], &bytes, limits)?;
-                        retained += y.iter().map(|row| row.len() * 2).sum::<usize>()
-                            + sums.iter().map(|row| row.len() * 4).sum::<usize>();
-                        layouts[i].push(layout);
-                        hash_words(&mut hashes[i], &y);
-                        claims.push((context, y, sums));
+                        let sums = tile.read_cohort_claims(&context, &inputs[i], &bytes, limits)?;
+                        retained += sums.iter().map(|row| row.len() * 4).sum::<usize>()
+                            + inputs[i].len() * tile.rows * 2;
+                        claims.push((context, sums));
                     }
                     let opening = openings.next_tile(slot, offset as u32)?;
                     let tile_inputs = Arc::clone(&inputs);
+                    let served = &served;
+                    let rows_here = offset..offset + tile.rows;
                     jobs.submit(retained + opening.len(), move || {
                         let cohorts: Vec<_> = claims
                             .iter()
                             .zip(tile_inputs.iter())
-                            .map(|((context, y, sums), x)| ReplyCohort {
+                            .map(|((context, sums), x)| ReplyClaims {
                                 context: *context,
                                 activations: x,
-                                outputs: y,
                                 diagonals: sums,
                             })
                             .collect();
-                        tile.verify_reply_opening_with_workers(&cohorts, batch, &opening, limits, 1)
+                        let words = tile.verify_reply_opening_with_workers(
+                            &cohorts, batch, &opening, limits, 1,
+                        )?;
+                        for (group, words) in served.iter().zip(words) {
+                            let mut cell = group[slot_index].lock().expect("served words");
+                            for (row, words) in cell.iter_mut().zip(words) {
+                                row[rows_here.clone()].copy_from_slice(&words);
+                            }
+                        }
+                        Ok(())
                     })?;
                     offset += tile.rows;
                 }
                 if offset != rows {
                     return Err(invalid("incomplete joint tile coverage"));
-                }
-                for ((link, hash), layouts) in links.iter_mut().zip(hashes).zip(layouts) {
-                    link.push((hash.finalize(), layouts));
                 }
             }
             Ok(())
@@ -454,45 +469,30 @@ impl ModelRegistry {
         // Each reply replays its own graph from its own empty history, so the
         // replies are independent here and take one thread each.
         let mut work: Vec<Vec<_>> = replies.iter().map(|_| Vec::new()).collect();
-        for (&(b, g, group), links) in groups.iter().zip(&links) {
-            work[b].push((g, group, links, open(b, g).map_err(|e| *e)?));
+        for ((&(b, g, group), links), served) in groups.iter().zip(&links).zip(served) {
+            let served: Vec<_> = served
+                .into_iter()
+                .map(|cell| cell.into_inner().expect("served words"))
+                .collect();
+            work[b].push((g, group, links, served, open(b, g).map_err(|e| *e)?));
         }
-        type Links = Vec<([u8; 64], Vec<ReplyWordLayout>)>;
-        let replay = |b: usize, groups: Vec<(usize, &[u32], &Links, S)>| {
+        type Group<'g, S> = (usize, &'g [u32], &'g Vec<[u8; 64]>, Vec<Vec<Vec<u16>>>, S);
+        let replay = |b: usize, groups: Vec<Group<'_, S>>| {
             let (request, embeddings) = replies[b];
             let mut results = Vec::with_capacity(embeddings.len());
             let mut graph = CausalSequence::new(&shape, EPSILON_BITS)?;
-            for (g, group, links, mut source) in groups {
+            for (g, group, links, served, mut source) in groups {
                 let mut positions: Vec<Vec<VerifiedProjection>> = (0..group.len())
                     .map(|_| Vec::with_capacity(PROJECTION_COUNT))
                     .collect();
-                for (slot, (link, layouts)) in links.iter().enumerate() {
+                for (slot, (link, outputs)) in links.iter().zip(served).enumerate() {
                     let role = projection_role(slot)?;
-                    let (rows, width) = projection_shape(role)?;
-                    let slot = slot as u32;
-                    let x = activations(&mut source, slot, group.len(), width)?;
+                    let width = projection_shape(role)?.1;
+                    let x = activations(&mut source, slot as u32, group.len(), width)?;
                     let mut hash = Sha512::new();
                     hash_words(&mut hash, &x);
-                    let mut outputs: Vec<Vec<u16>> =
-                        (0..group.len()).map(|_| Vec::with_capacity(rows)).collect();
-                    let mut offset = 0;
-                    for (tile, layout) in self.tiles(role)?.iter().zip(layouts) {
-                        let mut served = vec![0; layout.served_bytes()];
-                        source.reread_reply_words(slot, offset as u32, layout, &mut served)?;
-                        hash.update_with::<crate::PublicWordCompressor>(&served);
-                        for (row, words) in
-                            outputs.iter_mut().zip(served.chunks_exact(2 * tile.rows))
-                        {
-                            row.extend(
-                                words
-                                    .chunks_exact(2)
-                                    .map(|w| u16::from_le_bytes([w[0], w[1]])),
-                            );
-                        }
-                        offset += tile.rows;
-                    }
                     if hash.finalize() != *link {
-                        return Err(invalid("reply words differ from their opened claims"));
+                        return Err(invalid("reply inputs differ from their opened claims"));
                     }
                     for ((p, input), output) in positions.iter_mut().zip(x).zip(outputs) {
                         p.push(VerifiedProjection {
@@ -502,7 +502,8 @@ impl ModelRegistry {
                         });
                     }
                 }
-                source.finish()?;
+                // The opening pass already required every frame of this group once.
+                drop(source);
                 let start = g * REPLY_GROUP_POSITIONS;
                 results.extend(self.append_verified(
                     &mut graph,

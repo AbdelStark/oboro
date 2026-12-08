@@ -249,27 +249,34 @@ impl Bf16ProjectionContractions {
         diagonals: &[i32],
         outputs: &[u16],
     ) -> Result<(), NativeFpError> {
-        if !(1..=MAX_NATIVE_DOT_LEN).contains(&k) {
+        if outputs.len() != rows {
             return Err(NativeFpError::Shape);
         }
-        // A BF16 operand occupies at most two digit planes. Thus at most two
-        // products per k contribute to one diagonal. Either diagonal may be
-        // negative, hence the further factor of two for their difference.
-        let bound = 2 * k as i32 * DIGIT_MAX * DIGIT_MAX;
-        check_integer_span(2 * i128::from(bound)).map_err(|_| NativeFpError::Bound)?;
-        let width = weight.len() + input.len() - 1;
-        if rows == 0 || outputs.len() != rows || rows.checked_mul(width) != Some(diagonals.len()) {
-            return Err(NativeFpError::Shape);
-        }
-        for (&word, row) in outputs.iter().zip(diagonals.chunks_exact(width)) {
-            if row.iter().any(|n| !(-bound..=bound).contains(n)) {
-                return Err(NativeFpError::Bound);
+        let mut words = outputs.iter();
+        diagonal_rows(weight, input, k, rows, diagonals, |word| {
+            if words.next() == Some(&word) {
+                Ok(())
+            } else {
+                Err(NativeFpError::ClaimMismatch)
             }
-            if round_diagonals(row, weight.exponent() + input.exponent())? != word {
-                return Err(NativeFpError::ClaimMismatch);
-            }
-        }
-        Ok(())
+        })
+    }
+
+    /// The served words that `verify_diagonal_outputs` accepts for these
+    /// diagonals: each row's single BF16 rounding, under the same bounds.
+    pub fn diagonal_outputs(
+        weight: Bf16DigitGrid,
+        input: Bf16DigitGrid,
+        k: usize,
+        rows: usize,
+        diagonals: &[i32],
+    ) -> Result<Vec<u16>, NativeFpError> {
+        let mut words = Vec::with_capacity(rows);
+        diagonal_rows(weight, input, k, rows, diagonals, |word| {
+            words.push(word);
+            Ok(())
+        })?;
+        Ok(words)
     }
 
     /// Check bounds and single-round each output from the supplied integer claims.
@@ -299,6 +306,14 @@ impl Bf16ProjectionContractions {
 /// The exact value of one row of diagonals: diagonal `s` weighs
 /// `2^(exponent + DIGIT_BITS * s)`.
 fn round_diagonals(row: &[i32], exponent: i32) -> Result<u16, NativeFpError> {
+    // Five diagonals of any i32 stay below 2^60 together, so they fold in i64.
+    if row.len() <= 5 {
+        let total = row
+            .iter()
+            .rev()
+            .fold(0i64, |t, &n| (t << DIGIT_BITS) + i64::from(n));
+        return super::accumulator::round_dyadic64(total, exponent);
+    }
     // Below 2^(32 + 7 (width - 1)) in magnitude, a row of at most 14 diagonals
     // is one i128 and is added once. Its lowest unit is that of diagonal zero.
     if row.len() <= 14 {
@@ -313,6 +328,38 @@ fn round_diagonals(row: &[i32], exponent: i32) -> Result<u16, NativeFpError> {
         dot.add(i128::from(n), exponent + DIGIT_BITS * s as i32)?;
     }
     dot.round_bf16()
+}
+
+/// Check the shape and every diagonal's bound, then pass each row's single
+/// BF16 rounding to `each`, in row order.
+fn diagonal_rows(
+    weight: Bf16DigitGrid,
+    input: Bf16DigitGrid,
+    k: usize,
+    rows: usize,
+    diagonals: &[i32],
+    mut each: impl FnMut(u16) -> Result<(), NativeFpError>,
+) -> Result<(), NativeFpError> {
+    if !(1..=MAX_NATIVE_DOT_LEN).contains(&k) {
+        return Err(NativeFpError::Shape);
+    }
+    // A BF16 operand occupies at most two digit planes. Thus at most two
+    // products per k contribute to one diagonal. Either diagonal may be
+    // negative, hence the further factor of two for their difference.
+    let bound = 2 * k as i32 * DIGIT_MAX * DIGIT_MAX;
+    check_integer_span(2 * i128::from(bound)).map_err(|_| NativeFpError::Bound)?;
+    let width = weight.len() + input.len() - 1;
+    if rows == 0 || rows.checked_mul(width) != Some(diagonals.len()) {
+        return Err(NativeFpError::Shape);
+    }
+    let exponent = weight.exponent() + input.exponent();
+    for row in diagonals.chunks_exact(width) {
+        if row.iter().any(|n| !(-bound..=bound).contains(n)) {
+            return Err(NativeFpError::Bound);
+        }
+        each(round_diagonals(row, exponent)?)?;
+    }
+    Ok(())
 }
 
 fn contraction_bound(k: usize) -> Result<i32, NativeFpError> {

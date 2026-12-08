@@ -47,15 +47,14 @@ fn context(anchor: &Bf16ProjectionAnchor) -> [u8; 64] {
 }
 
 /// Both OBPC frames of the cohort's claims, written out bit by bit: the packed v2
-/// and the raw v1. After the context, each position holds its served words and
-/// then, per diagonal, the width of the widest zigzag value and every row's value
-/// at that width, least significant bit first (v2), or the 32-bit sums (v1).
+/// and the raw v1. After the context, each position holds, per diagonal, the
+/// width of the widest zigzag value and every row's value at that width, least
+/// significant bit first (v2), or the 32-bit sums (v1). No served word travels:
+/// the verifier derives each one from its diagonals.
 fn frames(ctx: &[u8; 64], diags: [&[i32]; 2]) -> [Vec<u8>; 2] {
     let rows = Y[0].len();
     let (mut packed, mut raw) = (ctx.to_vec(), ctx.to_vec());
-    for (p, d) in diags.iter().enumerate() {
-        packed.extend(words(&Y[p]));
-        raw.extend(words(&Y[p]));
+    for d in diags {
         raw.extend(signed(d));
         let width = d.len() / rows;
         for column in 0..width {
@@ -97,7 +96,7 @@ fn frame(ctx: &[u8; 64], diags: [&[i32]; 2]) -> Vec<u8> {
 /// SHA-512 over a length and the SHA-512 of each of four runs of bytes.
 fn run_tree(length: u64, runs: [&[u8]; 4]) -> [u8; 64] {
     let mut h = Sha512::new();
-    h.update(b"OBORO-OBPC-frame-v1");
+    h.update(b"OBORO-OBPC-frame-v2");
     h.update(&length.to_le_bytes());
     for run in runs {
         h.update(&sha512(run));
@@ -259,8 +258,7 @@ fn nc_joint_bf16_design_vector_and_diagonal_binding() {
     let (mut replay, _, _, _) = challenges(&anchor.root, &ctx, &st);
     claim.verify(&mut replay, &proof).unwrap();
     let mut payload = ctx.to_vec();
-    for (out, diag) in Y.iter().zip([D0.as_slice(), D1.as_slice()]) {
-        payload.extend(words(out));
+    for diag in [D0.as_slice(), D1.as_slice()] {
         payload.extend(signed(diag));
     }
     let body_at = 16 + payload.len();
@@ -283,13 +281,13 @@ fn nc_joint_bf16_design_vector_and_diagonal_binding() {
         .unwrap();
     let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
     // Frozen design vector, including both recursive PCS levels and all query draws.
-    assert_eq!(frame.len(), 3382);
+    assert_eq!(frame.len(), 3374);
     assert_eq!(hex(&ctx), "6720e7e561ce7b66d7d4bc75fb8859cc47f6580535c657478b390bf1bf9821136c156b67c58feeef11709ccee5f17c9cac92b806000a0cd46227c365408c549b");
-    assert_eq!(hex(&st), "2d6c86e8b56ca92ae06faaf7e60a34d58ca608c577de4e2e62a60697d953ea75c198ac36fb913959ee700f7ff18db091a427786c651079bdd27913b35a12f82b");
-    assert_eq!(hex(&r.to_le_bytes()), "f728aa5c36875a39bb1a2323135f601ce404356f68a62e0937915965da02cc08b565d559372a9c16703adb193bbe636cdea9ce023cf3c85f4f4ee102fc6e5136");
-    assert_eq!(hex(&z.to_le_bytes()), "fe360642c312b92afbc05a51bc01c1493a72395585486f79f2da1b21ef401864db498d315b3b8d7deae4ec7f80864c2c47a24b0f0544ae5d474dcc17136c531f");
-    assert_eq!(hex(&lambda.to_le_bytes()), "a58add01aac28323968b4271a4d14f015d29cc426e2c4a6fc73a5000f5ad967c74adf135dcb45039f70c433527ba995a3db506403ae52019cb2c9c409140ca53");
-    assert_eq!(hex(&sha512(&frame)), "e19e1899c3eaa9a5a36e9004742ac82fd85a697f2bd0aaf0a44c631a16e4380ac69c2b50c9e64c96835ac196cbe3a25c9c9248e2ffa734d178c0973948638283");
+    assert_eq!(hex(&st), "50f0717a0a516345953038482b6f424aba3974f003acb18e5e0fba7d9a5e55d2d4967205e51f5373c62e1a348711e29582a610a8e5ba7562483314a11421a429");
+    assert_eq!(hex(&r.to_le_bytes()), "a5c7f8085809e5715b307b745fda244089f1eb12db9716514ce64e354cddad7f3147fe63b3554157a094081c6628a03148fed93efce0d23a23770a0c2f0d8c0b");
+    assert_eq!(hex(&z.to_le_bytes()), "1825776b3d613449f91c975ab2ee89540285fb65bfe4055d2c56737c58776d6f48e8ca11c02f715eebf5d83da0e1116862fd840f5c94160870bfc73948832724");
+    assert_eq!(hex(&lambda.to_le_bytes()), "1b4ec22a1484ff502b29c2749aad751ee3a742350e4c38505558a757458ff42a4ca581399251a800071a790b321a4778c56dc649beeba56df9becf42b7f83804");
+    assert_eq!(hex(&sha512(&frame)), "459d500346ec1d443726cb13fc32f97e360bd1ed1a48491969d661589bec8cab5fe9d251148765c9f787934b3ba9eec9f9e8ffdd83c1b74da2fe1721f4dc0564");
 
     // Replay the independently constructed frame at the actual verifier-only entry.
     let authorization = oboro::public_bf16_projection::PublicProjectionContext {
@@ -352,7 +350,7 @@ fn nc_joint_bf16_design_vector_and_diagonal_binding() {
         5,
         8,
         16,
-        80 + 4 + 16,
+        80 + 16,
         body_at - 1,
         body_at,
         frame.len() - 1,
@@ -526,7 +524,6 @@ fn nc_joint_bf16_design_vector_and_diagonal_binding() {
                 words_out,
             )
             .unwrap();
-            altered.extend(words(words_out));
             altered.extend(signed(sums));
         }
         assert_eq!(altered.len(), body_at);
@@ -622,8 +619,7 @@ fn nc_joint_claims_digest_fixes_the_frame_its_runs_and_its_length() {
             )
             .unwrap();
         let mut payload = ctx.to_vec();
-        for (out, diag) in Y.iter().zip([D0.as_slice(), D1.as_slice()]) {
-            payload.extend(words(out));
+        for diag in [D0.as_slice(), D1.as_slice()] {
             payload.extend(signed(diag));
         }
         let limits = WireLimits::default();
@@ -852,7 +848,7 @@ fn nc_joint_ragged_matrix_and_single_full_cohorts() {
         wide.joint_receipt_prefix_bytes(&cohort),
         Err(oboro::OboroError::Wire(
             oboro_core::WireError::PayloadExceedsMaxSize {
-                declared: 46_661_712,
+                declared: 46_137_424,
                 ..
             }
         ))
@@ -864,7 +860,7 @@ fn nc_joint_ragged_matrix_and_single_full_cohorts() {
 #[test]
 #[cfg(feature = "proving")]
 fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
-    use oboro::public_bf16_projection::{PublicProjectionContext, ReplyCohort};
+    use oboro::public_bf16_projection::{PublicProjectionContext, ReplyClaims, ReplyCohort};
     use oboro_ir::native_fp::Bf16ProjectionContractions;
     let (w, packed, columns, tree, anchor) = identity_tile();
     let limits = WireLimits::default();
@@ -914,6 +910,24 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
             })
             .collect()
     }
+    // The verifier's view: no served word, only diagonals.
+    fn opened<'a>(
+        order: &[usize],
+        context: &dyn Fn(usize) -> PublicProjectionContext,
+        activations: &'a [Vec<Vec<u16>>],
+        diagonals: &'a [Vec<Vec<i32>>],
+    ) -> Vec<ReplyClaims<'a>> {
+        order
+            .iter()
+            .map(|&g| ReplyClaims {
+                context: context(g),
+                activations: &activations[g],
+                diagonals: &diagonals[g],
+            })
+            .collect()
+    }
+    let diagonals =
+        |claims: &[Claims]| -> Vec<Vec<Vec<i32>>> { claims.iter().map(|c| c.1.clone()).collect() };
     let all: Vec<usize> = (0..32).collect();
     let prove = |order: &[usize], claims: &[Claims]| {
         anchor
@@ -929,24 +943,27 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
             )
             .map_err(Box::new)
     };
-    let verify = |order: &[usize], claims: &[Claims], opening: &[u8]| {
+    let verify = |order: &[usize], diagonals: &[Vec<Vec<i32>>], opening: &[u8]| {
         anchor
             .verify_reply_opening(
-                &cohorts(order, &context, &activations, claims),
+                &opened(order, &context, &activations, diagonals),
                 opening,
                 &limits,
             )
             .map_err(Box::new)
     };
     let (frames, opening) = prove(&all, &honest).unwrap();
+    let truth = diagonals(&honest);
+    // The verifier derives every served word from the opened diagonals.
+    let served: Vec<_> = honest.iter().map(|c| c.0.clone()).collect();
+    assert_eq!(verify(&all, &truth, &opening).unwrap(), served);
     // Exchange two complete positions inside a four-message hashing group. The
     // arithmetic of both rows remains genuine, but their ordered opening changes.
     let mut permuted_inputs = activations.clone();
-    let mut permuted_claims = honest.clone();
+    let mut permuted_claims = truth.clone();
     permuted_inputs[0].swap(1, 2);
-    permuted_claims[0].0.swap(1, 2);
-    permuted_claims[0].1.swap(1, 2);
-    let permuted = cohorts(&all, &context, &permuted_inputs, &permuted_claims);
+    permuted_claims[0].swap(1, 2);
+    let permuted = opened(&all, &context, &permuted_inputs, &permuted_claims);
     assert!(anchor
         .verify_reply_opening(&permuted, &opening, &limits)
         .is_err());
@@ -959,7 +976,7 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
             output_row_offset,
             ..context(g)
         };
-        let claims = cohorts(&all, &wrong_tile, &activations, &honest);
+        let claims = opened(&all, &wrong_tile, &activations, &truth);
         assert!(anchor
             .verify_reply_opening(&claims, &opening, &limits)
             .is_err());
@@ -976,17 +993,22 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
         .enumerate()
         .map(|(g, f)| decode(g, f).unwrap())
         .collect();
-    assert_eq!(decoded, honest);
+    assert_eq!(decoded, truth);
     assert!(compressed
         .iter()
         .zip(&activations)
         .all(|(c, x)| { c[4] == 2 && c.len() < anchor.joint_receipt_prefix_bytes(x).unwrap() }));
     verify(&all, &decoded, &opening).unwrap();
-    let mut forged = compressed[0].clone();
-    forged[80] ^= 1; // Change one served word while retaining canonical diagonal blocks.
-    decoded[0] = decode(0, &forged).unwrap();
-    assert!(verify(&all, &decoded, &opening).is_err());
-    let first_width = 80 + 2 * anchor.rows;
+    // Any changed value bit in a diagonal block fails decoding or the opening.
+    for at in 81..compressed[0].len() {
+        let mut forged = compressed[0].clone();
+        forged[at] ^= 1;
+        if let Ok(changed) = decode(0, &forged) {
+            decoded[0] = changed;
+            assert!(verify(&all, &decoded, &opening).is_err(), "byte {at}");
+        }
+    }
+    let first_width = 80;
     for (offset, value) in [(first_width, 33), (4, 3), (7, 1)] {
         let mut frame = compressed[0].clone();
         frame[offset] = value;
@@ -1041,14 +1063,14 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
     assert!(anchor.reply_interactive_error(5 * 1024 + 1).is_err());
 
     // The verifier parses each cohort's frame under that cohort's own context.
-    let read: Vec<Claims> = (0..32)
+    let read: Vec<_> = (0..32)
         .map(|g| {
             anchor
                 .read_cohort_claims(&context(g), &activations[g], &frames[g], &limits)
                 .unwrap()
         })
         .collect();
-    assert_eq!(read, honest);
+    assert_eq!(read, truth);
     verify(&all, &read, &opening).unwrap();
     assert!(anchor
         .read_cohort_claims(&context(4), &activations[3], &frames[3], &limits)
@@ -1067,43 +1089,43 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
     // Ordering violation: the challenges of an opening over the first 31 cohorts
     // were fixed before the last cohort's claims existed.
     let (_, early) = prove(&all[..31], &honest).unwrap();
-    verify(&all[..31], &honest, &early).unwrap();
-    assert!(verify(&all, &honest, &early).is_err());
+    verify(&all[..31], &truth, &early).unwrap();
+    assert!(verify(&all, &truth, &early).is_err());
     // Truncation, reordering and repetition of the absorbed cohorts.
-    assert!(verify(&all[..31], &honest, &opening).is_err());
+    assert!(verify(&all[..31], &truth, &opening).is_err());
     let mut swapped = all.clone();
     swapped.swap(3, 4);
-    assert!(verify(&swapped, &honest, &opening).is_err());
+    assert!(verify(&swapped, &truth, &opening).is_err());
     // Each half still contains its own complete cohorts and valid local digests.
     // The global transcript binds which half occurs first.
     let mut reversed_halves = all.clone();
     reversed_halves.rotate_left(16);
-    assert!(verify(&reversed_halves, &honest, &opening).is_err());
+    assert!(verify(&reversed_halves, &truth, &opening).is_err());
     let mut repeated = all.clone();
     repeated[31] = 30;
-    assert!(verify(&repeated, &honest, &opening).is_err());
-    assert!(verify(&[], &honest, &opening).is_err());
-    assert!(verify(&[all.clone(), vec![0]].concat(), &honest, &opening).is_err());
+    assert!(verify(&repeated, &truth, &opening).is_err());
+    assert!(verify(&[], &truth, &opening).is_err());
+    assert!(verify(&[all.clone(), vec![0]].concat(), &truth, &opening).is_err());
 
     // Forged witness: move 128 between the first and the last cohort and compensate
-    // in the next diagonal. Every served word still rounds correctly, and equal
-    // position coefficients would cancel the two changes.
+    // in the next diagonal. Every derived word is unchanged, and equal position
+    // coefficients would cancel the two changes.
     let mut moved = honest.clone();
     moved[0].1[0][0] += 128;
     moved[0].1[0][1] -= 1;
     moved[31].1[30][0] -= 128;
     moved[31].1[30][1] += 1;
-    assert!(verify(&all, &moved, &opening).is_err());
+    assert!(verify(&all, &diagonals(&moved), &opening).is_err());
     assert!(matches!(
         prove(&all, &moved).err().as_deref(),
         Some(oboro::OboroError::Verify(
             oboro_pcs::wire::VerifyError::SumcheckRoundConsistencyFailed { round: 0 }
         ))
     ));
-    // A changed served word in the last position of the last cohort.
+    // The prover refuses a changed served word in the last position of the last
+    // cohort; the verifier never reads one.
     let mut served = honest.clone();
     served[31].0[30][2] ^= 1;
-    assert!(verify(&all, &served, &opening).is_err());
     assert!(prove(&all, &served).is_err());
 
     // The opening of a one-cohort OBPR v2 is not a reply-wide opening of that cohort.
@@ -1126,13 +1148,13 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
     let mut spliced = b"OBPO\x01\0\0\0".to_vec();
     spliced.extend((body.len() as u64).to_le_bytes());
     spliced.extend(body);
-    assert!(verify(&all[..1], &honest, &spliced).is_err());
+    assert!(verify(&all[..1], &truth, &spliced).is_err());
     let (_, one) = prove(&all[..1], &honest).unwrap();
-    verify(&all[..1], &honest, &one).unwrap();
+    verify(&all[..1], &truth, &one).unwrap();
     for at in [0, 4, 8, 16, one.len() - 1] {
         let mut bad = one.clone();
         bad[at] ^= 1;
-        assert!(verify(&all[..1], &honest, &bad).is_err());
+        assert!(verify(&all[..1], &truth, &bad).is_err());
     }
 }
 
@@ -1143,7 +1165,7 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
 #[cfg(feature = "proving")]
 fn nc_session_opening_rejects_replies_it_did_not_absorb() {
     use oboro::public_bf16_projection::{
-        PublicProjectionContext, ReplyCohort, MAX_REPLY_COHORTS, MAX_SESSION_REPLIES,
+        PublicProjectionContext, ReplyClaims, ReplyCohort, MAX_REPLY_COHORTS, MAX_SESSION_REPLIES,
     };
     use oboro_ir::native_fp::Bf16ProjectionContractions;
     let (w, packed, columns, tree, anchor) = identity_tile();
@@ -1191,6 +1213,24 @@ fn nc_session_opening_rejects_replies_it_did_not_absorb() {
             })
             .collect()
     }
+    // The verifier's view: no served word, only diagonals.
+    fn opened<'a>(
+        order: &[usize],
+        context: &dyn Fn(usize) -> PublicProjectionContext,
+        activations: &'a [Vec<Vec<u16>>],
+        diagonals: &'a [Vec<Vec<i32>>],
+    ) -> Vec<ReplyClaims<'a>> {
+        order
+            .iter()
+            .map(|&g| ReplyClaims {
+                context: context(g),
+                activations: &activations[g],
+                diagonals: &diagonals[g],
+            })
+            .collect()
+    }
+    let diagonals =
+        |claims: &[Claims]| -> Vec<Vec<Vec<i32>>> { claims.iter().map(|c| c.1.clone()).collect() };
     let prove = |order: &[usize], replies: usize, claims: &[Claims]| {
         anchor
             .prove_session_opening(
@@ -1210,7 +1250,7 @@ fn nc_session_opening_rejects_replies_it_did_not_absorb() {
     let verify = |order: &[usize], replies: usize, claims: &[Claims], opening: &[u8]| {
         anchor
             .verify_session_opening(
-                &cohorts(order, &context, &activations, claims),
+                &opened(order, &context, &activations, &diagonals(claims)),
                 replies,
                 opening,
                 &limits,
@@ -1219,7 +1259,8 @@ fn nc_session_opening_rejects_replies_it_did_not_absorb() {
     };
     let all: Vec<usize> = (0..6).collect();
     let session = prove(&all, 2, &honest).unwrap();
-    verify(&all, 2, &honest, &session).unwrap();
+    let served: Vec<_> = honest.iter().map(|c| c.0.clone()).collect();
+    assert_eq!(verify(&all, 2, &honest, &session).unwrap(), served);
     assert_eq!(&session[..8], b"OBPO\x02\0\0\0");
 
     // Ordering violation: the challenges of the first reply's own opening were
@@ -1267,10 +1308,10 @@ fn nc_session_opening_rejects_replies_it_did_not_absorb() {
     moved[5].1[1][1] += 1;
     assert!(verify(&all, 2, &moved, &session).is_err());
     assert!(prove(&all, 2, &moved).is_err());
-    // A changed served word in the second reply.
+    // The prover refuses a changed served word in the second reply.
     let mut served = honest.clone();
     served[4].0[1][2] ^= 1;
-    assert!(verify(&all, 2, &served, &session).is_err());
+    assert!(prove(&all, 2, &served).is_err());
 
     // Bounds: one to five replies, each with one to 32 cohorts.
     assert_eq!((MAX_SESSION_REPLIES, MAX_REPLY_COHORTS), (5, 32));
@@ -1303,7 +1344,7 @@ fn nc_session_opening_rejects_replies_it_did_not_absorb() {
                 .collect()
         })
         .collect();
-    let mut honest: Vec<Claims> = activations
+    let honest: Vec<Claims> = activations
         .iter()
         .map(|cohort| {
             cohort
@@ -1316,10 +1357,9 @@ fn nc_session_opening_rejects_replies_it_did_not_absorb() {
         })
         .collect();
     let all: Vec<usize> = (0..160).collect();
-    let view = cohorts(&all, &context, &activations, &honest);
     let (_, full) = anchor
         .prove_session_opening(
-            &view,
+            &cohorts(&all, &context, &activations, &honest),
             5,
             &oboro_cuda::CpuReferenceGpuBackend,
             packed.as_flattened(),
@@ -1330,13 +1370,19 @@ fn nc_session_opening_rejects_replies_it_did_not_absorb() {
             || {},
         )
         .unwrap();
+    let mut truth = diagonals(&honest);
     anchor
-        .verify_session_opening(&view, 5, &full, &limits)
+        .verify_session_opening(
+            &opened(&all, &context, &activations, &truth),
+            5,
+            &full,
+            &limits,
+        )
         .unwrap();
     // The last position of the last reply is bound like the first.
-    honest[159].1[30][0] += 128;
-    honest[159].1[30][1] -= 1;
-    let forged = cohorts(&all, &context, &activations, &honest);
+    truth[159][30][0] += 128;
+    truth[159][30][1] -= 1;
+    let forged = opened(&all, &context, &activations, &truth);
     assert!(anchor
         .verify_session_opening(&forged, 5, &full, &limits)
         .is_err());

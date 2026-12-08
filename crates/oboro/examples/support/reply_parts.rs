@@ -4,7 +4,6 @@
 use super::{block::ReplyResult, check_directory, public_files, singleton_files, Result};
 use oboro::core::WireLimits;
 use oboro::public_bf16_model::{JointBlockFiles, ModelRegistry, ReplyRequest, SingletonReceipts};
-use oboro::public_bf16_projection::ReplyWordLayout;
 use oboro::OboroError;
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -150,26 +149,6 @@ impl JointBlockFiles for Source<'_> {
         let rows = super::block::decode_activation_rows(&buf, positions, width)?;
         self.read[1].fetch_add(size as u64, Relaxed);
         Ok(rows)
-    }
-
-    fn reread_reply_words(
-        &mut self,
-        slot: u32,
-        offset: u32,
-        layout: &ReplyWordLayout,
-        output: &mut [u8],
-    ) -> std::result::Result<(), OboroError> {
-        let (start, size) = self
-            .part
-            .extent(&singleton_files::receipt_name(slot, offset), self.cap)?;
-        layout.read_from(
-            &mut *self.part.file.lock().expect("archive reader"),
-            start,
-            size as u64,
-            output,
-        )?;
-        self.tiles += 1;
-        Ok(())
     }
 }
 

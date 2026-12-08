@@ -16,53 +16,6 @@ const OPENING: [u8; 4] = *b"OBPO";
 const MAX_FRAME: usize = 32 << 20;
 const MAX_INPUT_DIGITS: u32 = 38;
 
-/// Locations of the served BF16 rows in a structurally checked OBPC frame.
-/// The causal replay checks these words against the digest from the opening pass.
-pub struct ReplyWordLayout {
-    prefix: [u8; HEADER_BYTES + TAG_BYTES],
-    extent: usize,
-    row_bytes: usize,
-    offsets: Vec<usize>,
-}
-
-impl ReplyWordLayout {
-    pub(crate) fn served_bytes(&self) -> usize {
-        self.row_bytes * self.offsets.len()
-    }
-
-    /// Read only the served bytes from a file or from one bounded archive member.
-    pub fn read_from(
-        &self,
-        mut source: impl std::io::Read + std::io::Seek,
-        start: u64,
-        extent: u64,
-        output: &mut [u8],
-    ) -> Result<(), OboroError> {
-        use std::io::SeekFrom;
-        if extent != self.extent as u64
-            || start.checked_add(extent).is_none()
-            || output.len() != self.served_bytes()
-        {
-            return Err(invalid("OBPC replay extent changed"));
-        }
-        source.seek(SeekFrom::Start(start))?;
-        let mut prefix = [0; HEADER_BYTES + TAG_BYTES];
-        source.read_exact(&mut prefix)?;
-        if self.prefix != prefix {
-            return Err(invalid("OBPC replay header or binding changed"));
-        }
-        for (&offset, row) in self
-            .offsets
-            .iter()
-            .zip(output.chunks_exact_mut(self.row_bytes))
-        {
-            source.seek(SeekFrom::Start(start + offset as u64))?;
-            source.read_exact(row)?;
-        }
-        Ok(())
-    }
-}
-
 struct Layout {
     grids: Vec<Bf16DigitGrid>,
     prefix: usize,
@@ -161,12 +114,22 @@ fn ordered_chunks<T: Sync, R: Send>(
     })
 }
 
-/// One ordered cohort of a reply-wide statement: its own request context, the
-/// clear activations, and the served words and diagonals claimed for this tile.
+/// One ordered cohort of a reply-wide statement as its prover sees it: its own
+/// request context, the clear activations, the served words and the diagonals
+/// claimed for this tile. Only the diagonals travel; each served word is the
+/// single rounding of its own diagonals.
 pub struct ReplyCohort<'a> {
     pub context: PublicProjectionContext,
     pub activations: &'a [Vec<u16>],
     pub outputs: &'a [Vec<u16>],
+    pub diagonals: &'a [Vec<i32>],
+}
+
+/// One ordered cohort as its verifier reads it: the served words are derived
+/// from the diagonals, so they are returned rather than supplied.
+pub struct ReplyClaims<'a> {
+    pub context: PublicProjectionContext,
+    pub activations: &'a [Vec<u16>],
     pub diagonals: &'a [Vec<i32>],
 }
 
@@ -177,20 +140,14 @@ struct Bound<'a> {
     prefix: usize,
     grids: Vec<Bf16DigitGrid>,
     activations: &'a [Vec<u16>],
-    outputs: &'a [Vec<u16>],
     diagonals: &'a [Vec<i32>],
 }
 
 impl Bound<'_> {
     fn write_claims(&self, frame: &mut Vec<u8>) {
         frame.extend(self.binding);
-        for (y, sums) in self.outputs.iter().zip(self.diagonals) {
-            for w in y {
-                frame.extend(w.to_le_bytes());
-            }
-            for n in sums {
-                frame.extend(n.to_le_bytes());
-            }
+        for n in self.diagonals.iter().flatten() {
+            frame.extend(n.to_le_bytes());
         }
     }
 
@@ -200,12 +157,10 @@ impl Bound<'_> {
         let mut frame = begin_frame(CLAIMS, 2, 0, cap)?;
         frame.reserve(self.prefix / 2);
         frame.extend(self.binding);
-        let packed = self.outputs.iter().zip(self.diagonals).all(|(y, sums)| {
-            for w in y {
-                frame.extend(w.to_le_bytes());
-            }
-            packed::write(&mut frame, sums, sums.len() / rows, self.prefix)
-        });
+        let packed = self
+            .diagonals
+            .iter()
+            .all(|sums| packed::write(&mut frame, sums, sums.len() / rows, self.prefix));
         if packed {
             let payload = (frame.len() - HEADER_BYTES) as u64;
             frame[8..16].copy_from_slice(&payload.to_le_bytes());
@@ -226,7 +181,7 @@ fn frame_digest(frame: &[u8]) -> [u8; 64] {
     let (b, rest) = rest.split_at(quarter);
     let (c, d) = rest.split_at(quarter);
     let mut h = Sha512::new();
-    h.update(b"OBORO-OBPC-frame-v1");
+    h.update(b"OBORO-OBPC-frame-v2");
     h.update(&(frame.len() as u64).to_le_bytes());
     for part in oboro_core::sha512::sha512_four_with::<crate::PublicWordCompressor>([a, b, c, d]) {
         h.update(&part);
@@ -286,7 +241,7 @@ impl Bf16ProjectionAnchor {
                 return Err(invalid("joint activation width differs from source"));
             }
             let grid = Bf16DigitGrid::from_words(x)?;
-            let stride = 2 + 4 * (self.weight_grid.len() + grid.len() - 1);
+            let stride = 4 * (self.weight_grid.len() + grid.len() - 1);
             prefix = self
                 .rows
                 .checked_mul(stride)
@@ -298,7 +253,7 @@ impl Bf16ProjectionAnchor {
         Ok(Layout { grids, prefix })
     }
 
-    /// Bytes occupied by the v2 header, context, serving words and diagonals.
+    /// Bytes occupied by the v2 header, context and diagonals.
     pub fn joint_receipt_prefix_bytes(
         &self,
         activations: &[Vec<u16>],
@@ -336,14 +291,26 @@ impl Bf16ProjectionAnchor {
         h.finalize()
     }
 
-    /// Check that every served word is the single rounding of its diagonals, then
-    /// encode the cohort's frame. An opening absorbs the digest of these bytes.
+    /// Encode the cohort's frame. An opening absorbs the digest of these bytes.
     fn cohort_frame(&self, c: &Bound, cap: usize) -> Result<Vec<u8>, OboroError> {
-        if c.outputs.len() != c.activations.len() || c.diagonals.len() != c.activations.len() {
+        if c.diagonals.len() != c.activations.len() {
             return Err(invalid("joint claims omit or add a position"));
         }
         let started = std::time::Instant::now();
-        for ((&grid, y), sums) in c.grids.iter().zip(c.outputs).zip(c.diagonals) {
+        let frame = c.frame(self.rows, cap);
+        profile::add(profile::CLAIMS_ENCODE, started);
+        frame
+    }
+
+    /// The prover's check that every served word is the single rounding of its
+    /// diagonals. The verifier derives the words instead (`served_words`).
+    #[cfg(feature = "proving")]
+    fn check_served(&self, c: &Bound, outputs: &[Vec<u16>]) -> Result<(), OboroError> {
+        if outputs.len() != c.activations.len() || c.diagonals.len() != c.activations.len() {
+            return Err(invalid("joint claims omit or add a position"));
+        }
+        let started = std::time::Instant::now();
+        for ((&grid, y), sums) in c.grids.iter().zip(outputs).zip(c.diagonals) {
             Bf16ProjectionContractions::verify_diagonal_outputs(
                 self.weight_grid,
                 grid,
@@ -354,10 +321,29 @@ impl Bf16ProjectionAnchor {
             )?;
         }
         profile::add(profile::ROUNDING_CHECK, started);
+        Ok(())
+    }
+
+    /// The served words of one cohort: each row's single rounding of its
+    /// diagonals, under the same bounds the prover's check applies.
+    fn served_words(&self, c: &Bound) -> Result<Vec<Vec<u16>>, OboroError> {
         let started = std::time::Instant::now();
-        let frame = c.frame(self.rows, cap);
-        profile::add(profile::CLAIMS_ENCODE, started);
-        frame
+        let words = c
+            .grids
+            .iter()
+            .zip(c.diagonals)
+            .map(|(&grid, sums)| {
+                Bf16ProjectionContractions::diagonal_outputs(
+                    self.weight_grid,
+                    grid,
+                    self.k,
+                    self.rows,
+                    sums,
+                )
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        profile::add(profile::ROUNDING_CHECK, started);
+        Ok(words)
     }
 
     /// Every cohort's frame digest, in order, and the frames themselves when
@@ -514,7 +500,6 @@ impl Bf16ProjectionAnchor {
         context: &PublicProjectionContext,
         layout: Layout,
         activations: &'a [Vec<u16>],
-        outputs: &'a [Vec<u16>],
         diagonals: &'a [Vec<i32>],
     ) -> Bound<'a> {
         Bound {
@@ -522,13 +507,11 @@ impl Bf16ProjectionAnchor {
             prefix: layout.prefix,
             grids: layout.grids,
             activations,
-            outputs,
             diagonals,
         }
     }
 
-    /// Read the context digest, served words and diagonals that start a joint frame.
-    #[allow(clippy::type_complexity)]
+    /// Read the context digest and the diagonals that start a joint frame.
     fn read_claims(
         &self,
         cur: &mut oboro_core::WireCursor<'_>,
@@ -536,23 +519,12 @@ impl Bf16ProjectionAnchor {
         activations: &[Vec<u16>],
         layout: &Layout,
         packed: bool,
-        frame_bytes: usize,
-    ) -> Result<(Vec<Vec<u16>>, Vec<Vec<i32>>, Vec<usize>), OboroError> {
+    ) -> Result<Vec<Vec<i32>>, OboroError> {
         if cur.read_digest512()? != self.joint_context(context, activations, &layout.grids) {
             return Err(invalid("joint projection binding mismatch"));
         }
-        let mut outputs = Vec::with_capacity(activations.len());
         let mut diagonals = Vec::with_capacity(activations.len());
-        let mut offsets = Vec::with_capacity(activations.len());
         for grid in &layout.grids {
-            offsets.push(frame_bytes - cur.remaining());
-            let words = cur.read_exact(self.rows * 2)?;
-            outputs.push(
-                words
-                    .chunks_exact(2)
-                    .map(|w| u16::from_le_bytes([w[0], w[1]]))
-                    .collect(),
-            );
             let width = self.weight_grid.len() + grid.len() - 1;
             diagonals.push(if packed {
                 packed::read(cur, self.rows, width)?
@@ -563,7 +535,7 @@ impl Bf16ProjectionAnchor {
                     .collect()
             });
         }
-        Ok((outputs, diagonals, offsets))
+        Ok(diagonals)
     }
 
     /// Verify the ordered outputs of one OBPR v2 tile. The caller authenticates
@@ -587,10 +559,10 @@ impl Bf16ProjectionAnchor {
         // Prove the entire public prefix and mandatory recursive messages fit
         // before allocating rows/diagonals from the untrusted frame.
         self.validate_portable(&nested)?;
-        let (outputs, diagonals, _) =
-            self.read_claims(&mut cur, context, activations, &layout, false, bytes.len())?;
+        let diagonals = self.read_claims(&mut cur, context, activations, &layout, false)?;
         let body = cur.read_exact(nested.max_obp_bytes)?;
-        let cohort = [self.bind(context, layout, activations, &outputs, &diagonals)];
+        let cohort = [self.bind(context, layout, activations, &diagonals)];
+        let outputs = self.served_words(&cohort[0])?;
         let cap = limits.max_obp_bytes.min(MAX_FRAME);
         let (claims, _) = self.claims_frames(&cohort, 1, cap, false)?;
         let Prepared {
@@ -605,28 +577,14 @@ impl Bf16ProjectionAnchor {
     }
 
     /// Parse one cohort's OBPC claims for this tile. Nothing returned here is
-    /// authenticated until `verify_reply_opening` accepts every cohort together.
-    #[allow(clippy::type_complexity)]
+    /// authenticated until `verify_session_opening` accepts every cohort together.
     pub fn read_cohort_claims(
         &self,
         context: &PublicProjectionContext,
         activations: &[Vec<u16>],
         bytes: &[u8],
         limits: &WireLimits,
-    ) -> Result<(Vec<Vec<u16>>, Vec<Vec<i32>>), OboroError> {
-        let (outputs, diagonals, _) =
-            self.read_cohort_with_layout(context, activations, bytes, limits)?;
-        Ok((outputs, diagonals))
-    }
-
-    #[allow(clippy::type_complexity)]
-    pub(crate) fn read_cohort_with_layout(
-        &self,
-        context: &PublicProjectionContext,
-        activations: &[Vec<u16>],
-        bytes: &[u8],
-        limits: &WireLimits,
-    ) -> Result<(Vec<Vec<u16>>, Vec<Vec<i32>>, ReplyWordLayout), OboroError> {
+    ) -> Result<Vec<Vec<i32>>, OboroError> {
         let version = if bytes.get(4) == Some(&2) { 2 } else { 1 };
         let mut cur = open_frame(bytes, CLAIMS, version, limits.max_obp_bytes.min(MAX_FRAME))?;
         let layout = self.joint_layout(activations, limits)?;
@@ -635,34 +593,18 @@ impl Bf16ProjectionAnchor {
         {
             return Err(invalid("wrong joint claims extent"));
         }
-        let (outputs, diagonals, offsets) = self.read_claims(
-            &mut cur,
-            context,
-            activations,
-            &layout,
-            version == 2,
-            bytes.len(),
-        )?;
+        let diagonals = self.read_claims(&mut cur, context, activations, &layout, version == 2)?;
         if cur.remaining() != 0 {
             return Err(invalid("trailing OBPC diagonal bytes"));
         }
-        Ok((
-            outputs,
-            diagonals,
-            ReplyWordLayout {
-                prefix: bytes[..HEADER_BYTES + TAG_BYTES]
-                    .try_into()
-                    .expect("checked binding"),
-                extent: bytes.len(),
-                row_bytes: self.rows * 2,
-                offsets,
-            },
-        ))
+        Ok(diagonals)
     }
 
     fn bind_reply<'a>(
         &self,
-        cohorts: &'a [ReplyCohort<'a>],
+        cohorts: impl ExactSizeIterator<
+            Item = (&'a PublicProjectionContext, &'a [Vec<u16>], &'a [Vec<i32>]),
+        >,
         replies: usize,
         limits: &WireLimits,
     ) -> Result<Vec<Bound<'a>>, OboroError> {
@@ -671,39 +613,45 @@ impl Bf16ProjectionAnchor {
         {
             return Err(invalid("invalid reply or cohort count"));
         }
-        let positions = cohorts.iter().map(|c| c.activations.len()).sum();
+        let cohorts: Vec<_> = cohorts.collect();
+        let positions = cohorts.iter().map(|c| c.1.len()).sum();
         require_policy3_security(self.reply_interactive_error(positions)?)
             .map_err(VerifyError::from)?;
         cohorts
-            .iter()
-            .map(|c| {
-                let layout = self.joint_layout(c.activations, limits)?;
-                Ok(self.bind(&c.context, layout, c.activations, c.outputs, c.diagonals))
+            .into_iter()
+            .map(|(context, activations, diagonals)| {
+                let layout = self.joint_layout(activations, limits)?;
+                Ok(self.bind(context, layout, activations, diagonals))
             })
             .collect()
     }
 
     /// Verify one OBPO v1 opening of this tile for every position of every
     /// cohort. All contexts and claims are absorbed before the first challenge.
+    /// Returns each cohort's served words, by position.
+    #[allow(clippy::type_complexity)]
     pub fn verify_reply_opening(
         &self,
-        cohorts: &[ReplyCohort],
+        cohorts: &[ReplyClaims],
         opening: &[u8],
         limits: &WireLimits,
-    ) -> Result<(), OboroError> {
+    ) -> Result<Vec<Vec<Vec<u16>>>, OboroError> {
         self.verify_session_opening(cohorts, 1, opening, limits)
     }
 
     /// Verify one opening of this tile for the cohorts of `replies` replies, in
     /// reply order. One reply takes OBPO v1. Several take OBPO v2, a lockstep
     /// batch: every reply's claims are absorbed before the first challenge.
+    /// Returns each cohort's served words, by position: the single rounding of
+    /// each row's diagonals.
+    #[allow(clippy::type_complexity)]
     pub fn verify_session_opening(
         &self,
-        cohorts: &[ReplyCohort],
+        cohorts: &[ReplyClaims],
         replies: usize,
         opening: &[u8],
         limits: &WireLimits,
-    ) -> Result<(), OboroError> {
+    ) -> Result<Vec<Vec<Vec<u16>>>, OboroError> {
         let workers = if cfg!(feature = "parallel-reply") && cohorts.len() > 1 {
             std::thread::available_parallelism().map_or(1, |n| n.get().min(8))
         } else {
@@ -712,15 +660,22 @@ impl Bf16ProjectionAnchor {
         self.verify_reply_opening_with_workers(cohorts, replies, opening, limits, workers)
     }
 
+    #[allow(clippy::type_complexity)]
     pub(crate) fn verify_reply_opening_with_workers(
         &self,
-        cohorts: &[ReplyCohort],
+        cohorts: &[ReplyClaims],
         replies: usize,
         opening: &[u8],
         limits: &WireLimits,
         workers: usize,
-    ) -> Result<(), OboroError> {
-        let bound = self.bind_reply(cohorts, replies, limits)?;
+    ) -> Result<Vec<Vec<Vec<u16>>>, OboroError> {
+        let bound = self.bind_reply(
+            cohorts
+                .iter()
+                .map(|c| (&c.context, c.activations, c.diagonals)),
+            replies,
+            limits,
+        )?;
         let version = 1 + u8::from(replies > 1);
         let cap = limits.max_obp_bytes.min(MAX_FRAME);
         let mut cur = open_frame(opening, OPENING, version, cap)?;
@@ -737,9 +692,9 @@ impl Bf16ProjectionAnchor {
             columns,
             value,
         } = self.prepare_joint(&bound, &claims, replies, workers)?;
-        Ok(self
-            .claim(&rows, &columns, value)
-            .verify_encoded(&mut transcript, body, &nested)?)
+        self.claim(&rows, &columns, value)
+            .verify_encoded(&mut transcript, body, &nested)?;
+        bound.iter().map(|c| self.served_words(c)).collect()
     }
 
     /// Issue a public joint receipt using one authenticated base and independent
@@ -767,7 +722,8 @@ impl Bf16ProjectionAnchor {
             ..*limits
         };
         self.validate_portable(&nested)?;
-        let cohort = [self.bind(context, layout, activations, outputs, diagonals)];
+        let cohort = [self.bind(context, layout, activations, diagonals)];
+        self.check_served(&cohort[0], outputs)?;
         let (claims, _) = self.claims_frames(&cohort, 1, cap, false)?;
         let proof = self.prepare_joint(&cohort, &claims, 0, 1)?.open(
             self,
@@ -837,7 +793,16 @@ impl Bf16ProjectionAnchor {
         limits: &WireLimits,
         start_encoding: impl FnOnce(),
     ) -> Result<(Vec<Vec<u8>>, Vec<u8>), OboroError> {
-        let bound = self.bind_reply(cohorts, replies, limits)?;
+        let bound = self.bind_reply(
+            cohorts
+                .iter()
+                .map(|c| (&c.context, c.activations, c.diagonals)),
+            replies,
+            limits,
+        )?;
+        for (c, cohort) in bound.iter().zip(cohorts) {
+            self.check_served(c, cohort.outputs)?;
+        }
         let cap = limits.max_obp_bytes.min(MAX_FRAME);
         let nested = WireLimits {
             max_obp_bytes: cap - HEADER_BYTES,
@@ -874,37 +839,6 @@ mod tests {
             })
             .is_err());
         }
-    }
-
-    #[test]
-    fn replay_reads_served_words_at_authenticated_offsets_in_an_archive() {
-        let mut frame = vec![17; HEADER_BYTES + TAG_BYTES];
-        frame.extend([1, 2, 3, 4]);
-        frame.extend([0xaa; 16]); // Four diagonal coefficients in the first position.
-        frame.extend([5, 6, 7, 8]);
-        frame.extend([0xbb; 24]);
-        let view = ReplyWordLayout {
-            prefix: frame[..80].try_into().unwrap(),
-            extent: frame.len(),
-            row_bytes: 4,
-            offsets: vec![80, 100],
-        };
-        let extent = frame.len() as u64;
-        let start = 13;
-        let mut archive = vec![0x42; start as usize];
-        archive.extend(&frame);
-        archive.extend([9; 32]);
-        let read = |archive: &[u8], extent, out: &mut [u8]| {
-            view.read_from(std::io::Cursor::new(archive), start, extent, out)
-        };
-        let mut out = [0; 8];
-        read(&archive, extent, &mut out).unwrap();
-        assert_eq!(out, [1, 2, 3, 4, 5, 6, 7, 8]);
-        assert!(read(&archive, extent + 1, &mut out).is_err());
-        assert!(read(&archive, extent, &mut out[..7]).is_err());
-        assert!(read(&archive[..start as usize + 100], extent, &mut out).is_err());
-        archive[start as usize + HEADER_BYTES] ^= 1;
-        assert!(read(&archive, extent, &mut out).is_err());
     }
 
     #[test]
