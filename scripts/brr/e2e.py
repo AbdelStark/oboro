@@ -56,8 +56,9 @@ def main():
     base = a.base.resolve()
     src = base / "src"
     driver = runpy.run_path(str(src / "scripts/llama31-h200-session.py"))
-    # The hosted image packs claims (31.7 GB receipts); the session driver inherits this.
-    os.environ["OBORO_PACKED_CLAIMS"] = "1"
+    # As systems/oboro/Dockerfile: packed claims (31.7 GB receipts) and indexed
+    # replay, which reads archive members in place instead of extracting them.
+    os.environ.update(OBORO_PACKED_CLAIMS="1", OBORO_REPLAY_ARCHIVES="1")
     corpus = json.loads((src / "docs/measurements/llama31-8b-public-512-generation-15.json").read_bytes())
     shards = sorted((base / "model").glob("model-*-of-00004.safetensors"))
     session = base / "session"
