@@ -11,7 +11,7 @@ echo "commit ${COMMIT:-unknown}"; nproc; nvidia-smi --query-gpu=name,driver_vers
 (cd "$src" && RUSTFLAGS="-C target-cpu=x86-64-v3" OBORO_CUDA_ARCH=sm_90a CARGO_TARGET_DIR=/tmp/brr-target \
    cargo build -q --offline --locked --release -p oboro --features cuda,simd-sha512 --example prove_llama_singleton)
 (cd "$src" && CARGO_TARGET_DIR=/tmp/brr-target-verifier cargo build -q --offline --locked --release -p oboro \
-   --no-default-features --features verifier-only,simd-sha512 --example replay_llama_pair)
+   --no-default-features --features verifier-only,simd-sha512,parallel-reply --example replay_llama_pair)
 nvcc -arch=sm_90 -std=c++17 -O3 --ftz=false -Xcompiler -fPIC --shared \
    "$src/scripts/fidelity/bf16_forward.cu" -o "$base/forward.so"
 cp /tmp/brr-target/release/examples/prove_llama_singleton "$base/issuer"

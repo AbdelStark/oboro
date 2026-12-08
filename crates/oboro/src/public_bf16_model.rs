@@ -28,7 +28,7 @@ pub use pair::pair_request_sha512;
 pub(crate) use registry::charge_registered_tiles;
 pub use registry::{ModelRegistry, MAX_REGISTRY_BYTES};
 pub use reply::{
-    ReplyPrefix, ReplyRequest, MAX_REPLY_PREFIX_BYTES, MAX_REPLY_REQUEST_BYTES,
+    ReplyPrefix, ReplyRequest, SessionReply, MAX_REPLY_PREFIX_BYTES, MAX_REPLY_REQUEST_BYTES,
     REPLY_GROUP_POSITIONS,
 };
 

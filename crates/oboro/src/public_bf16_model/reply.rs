@@ -286,11 +286,20 @@ fn activations(
     Ok(rows)
 }
 
+/// One reply of a session: its request and the embedding row of every input.
+pub type SessionReply<'a> = (&'a ReplyRequest, &'a [(Vec<u16>, MerkleAuthPath512)]);
+
 impl ModelRegistry {
     /// Upward-rounded union bound with one opening per registered tile for the
     /// whole request, reserving all 38 possible BF16 activation digits per tile.
     pub fn reply_wide_interactive_bits(&self, request: &ReplyRequest) -> Result<f64, OboroError> {
-        let positions = request.inputs().len();
+        self.session_interactive_bits(&[request])
+    }
+
+    /// The same bound for replies issued together. Each tile is opened once for
+    /// every position of every reply, so the session is charged the 336 tiles once.
+    pub fn session_interactive_bits(&self, requests: &[&ReplyRequest]) -> Result<f64, OboroError> {
+        let positions = requests.iter().map(|r| r.inputs().len()).sum();
         let mut error = 0.0;
         for slot in 0..PROJECTION_COUNT {
             for tile in self.tiles(projection_role(slot)?)? {
@@ -302,15 +311,7 @@ impl ModelRegistry {
     }
 
     /// Verify a complete reply in which each registered tile is opened once for
-    /// every position. `open(g)` reads group `g`'s activations and claims frames
-    /// and is called once per pass. Its error is boxed to keep a caller's closure
-    /// small. `openings` holds one opening per tile and nothing else.
-    ///
-    /// The first pass walks the tiles: it absorbs every group's claims over the
-    /// provisional inputs, checks the tile's opening, and records one digest of the
-    /// inputs and served words per group and slot. The second pass walks the groups:
-    /// it reads the same words back under those digests and replays the graph, which
-    /// accepts an input only if it equals its own causal predecessor.
+    /// every position. A session of one reply.
     pub fn verify_reply<S: JointBlockFiles>(
         &self,
         request: &ReplyRequest,
@@ -319,21 +320,59 @@ impl ModelRegistry {
         openings: &mut impl SingletonReceipts,
         limits: &WireLimits,
     ) -> Result<Vec<SingletonResult>, OboroError> {
-        let tokens = request.inputs();
-        if embeddings.len() != tokens.len()
+        let mut results =
+            self.verify_session(&[(request, embeddings)], |_, g| open(g), openings, limits)?;
+        Ok(results.pop().expect("one reply"))
+    }
+
+    /// Verify replies issued together, in which each registered tile is opened
+    /// once for every position of every reply. `open(b, g)` reads group `g` of
+    /// reply `b`: its activations and claims frames. It is called once per pass.
+    /// Its error is boxed to keep a caller's closure small. `openings` holds one
+    /// opening per tile and nothing else. No reply is accepted unless all are.
+    ///
+    /// The first pass walks the tiles: it absorbs every group's claims over the
+    /// provisional inputs, reply by reply, checks the tile's opening, and records
+    /// one digest of the inputs and served words per group and slot. The second
+    /// pass walks each reply's groups: it reads the same words back under those
+    /// digests and replays the graph, which accepts an input only if it equals
+    /// its own causal predecessor.
+    pub fn verify_session<S: JointBlockFiles>(
+        &self,
+        replies: &[SessionReply],
+        mut open: impl FnMut(usize, usize) -> Result<S, Box<OboroError>>,
+        openings: &mut impl SingletonReceipts,
+        limits: &WireLimits,
+    ) -> Result<Vec<Vec<SingletonResult>>, OboroError> {
+        let requests: Vec<_> = replies.iter().map(|r| r.0).collect();
+        if requests.is_empty()
+            || replies.iter().any(|(r, e)| e.len() != r.inputs().len())
             || REPLY_GROUP_POSITIONS > usize::from(limits.max_batch_size)
         {
             return Err(invalid("incomplete reply embedding set or batch limit"));
         }
-        self.reply_wide_interactive_bits(request)?;
+        self.session_interactive_bits(&requests)?;
         let shape = model_shape()?;
-        for (&token, (embedding, path)) in tokens.iter().zip(embeddings) {
-            self.check_embedding(&shape, token, embedding, path)?;
+        for (request, embeddings) in replies {
+            for (&token, (embedding, path)) in request.inputs().iter().zip(*embeddings) {
+                self.check_embedding(&shape, token, embedding, path)?;
+            }
         }
-        let groups: Vec<_> = tokens.chunks(REPLY_GROUP_POSITIONS).collect();
+        // Every group of every reply, in the order the openings absorb them.
+        let groups: Vec<(usize, usize, &[u32])> = requests
+            .iter()
+            .enumerate()
+            .flat_map(|(b, r)| {
+                r.inputs()
+                    .chunks(REPLY_GROUP_POSITIONS)
+                    .enumerate()
+                    .map(move |(g, tokens)| (b, g, tokens))
+            })
+            .collect();
 
-        let mut sources = (0..groups.len())
-            .map(&mut open)
+        let mut sources = groups
+            .iter()
+            .map(|&(b, g, _)| open(b, g))
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| *e)?;
         let mut links: Vec<_> = (0..groups.len())
@@ -344,7 +383,8 @@ impl ModelRegistry {
         } else {
             1
         };
-        openings::verify(parallelism, |jobs| {
+        let batch = replies.len();
+        openings::verify(parallelism, batch, |jobs| {
             for slot in 0..PROJECTION_COUNT {
                 let role = projection_role(slot)?;
                 let (rows, width) = projection_shape(role)?;
@@ -353,8 +393,8 @@ impl ModelRegistry {
                 let mut hashes = Vec::with_capacity(groups.len());
                 let mut layouts: Vec<Vec<ReplyWordLayout>> =
                     (0..groups.len()).map(|_| Vec::new()).collect();
-                for (source, group) in sources.iter_mut().zip(&groups) {
-                    let x = activations(source, slot, group.len(), width)?;
+                for (source, (_, _, tokens)) in sources.iter_mut().zip(&groups) {
+                    let x = activations(source, slot, tokens.len(), width)?;
                     let mut hash = Sha512::new();
                     hash_words(&mut hash, &x);
                     hashes.push(hash);
@@ -366,15 +406,16 @@ impl ModelRegistry {
                 for tile in self.tiles(role)? {
                     let mut claims = Vec::with_capacity(groups.len());
                     let mut retained = input_bytes;
-                    for (g, source) in sources.iter_mut().enumerate() {
-                        let context = self.reply_group_context(request, g, slot, offset as u32)?;
+                    for (i, (source, &(b, g, _))) in sources.iter_mut().zip(&groups).enumerate() {
+                        let context =
+                            self.reply_group_context(requests[b], g, slot, offset as u32)?;
                         let bytes = source.next_tile(slot, offset as u32)?;
                         let (y, sums, layout) =
-                            tile.read_cohort_with_layout(&context, &inputs[g], &bytes, limits)?;
+                            tile.read_cohort_with_layout(&context, &inputs[i], &bytes, limits)?;
                         retained += y.iter().map(|row| row.len() * 2).sum::<usize>()
                             + sums.iter().map(|row| row.len() * 4).sum::<usize>();
-                        layouts[g].push(layout);
-                        hash_words(&mut hashes[g], &y);
+                        layouts[i].push(layout);
+                        hash_words(&mut hashes[i], &y);
                         claims.push((context, y, sums));
                     }
                     let opening = openings.next_tile(slot, offset as u32)?;
@@ -390,7 +431,7 @@ impl ModelRegistry {
                                 diagonals: sums,
                             })
                             .collect();
-                        tile.verify_reply_opening_with_workers(&cohorts, &opening, limits, 1)
+                        tile.verify_reply_opening_with_workers(&cohorts, batch, &opening, limits, 1)
                     })?;
                     offset += tile.rows;
                 }
@@ -409,14 +450,22 @@ impl ModelRegistry {
         }
         drop(sources);
 
+        let mut results: Vec<Vec<SingletonResult>> = replies
+            .iter()
+            .map(|(_, e)| Vec::with_capacity(e.len()))
+            .collect();
         let mut graph = CausalSequence::new(&shape, EPSILON_BITS)?;
-        let mut results = Vec::with_capacity(tokens.len());
-        for (g, group) in groups.iter().enumerate() {
-            let mut source = open(g).map_err(|e| *e)?;
+        for (&(b, g, group), links) in groups.iter().zip(&links) {
+            if g == 0 && b > 0 {
+                // Each reply starts from its own empty history.
+                graph = CausalSequence::new(&shape, EPSILON_BITS)?;
+            }
+            let (request, embeddings) = replies[b];
+            let mut source = open(b, g).map_err(|e| *e)?;
             let mut positions: Vec<Vec<VerifiedProjection>> = (0..group.len())
                 .map(|_| Vec::with_capacity(PROJECTION_COUNT))
                 .collect();
-            for (slot, (link, layouts)) in links[g].iter().enumerate() {
+            for (slot, (link, layouts)) in links.iter().enumerate() {
                 let role = projection_role(slot)?;
                 let (rows, width) = projection_shape(role)?;
                 let slot = slot as u32;
@@ -452,7 +501,7 @@ impl ModelRegistry {
             }
             source.finish()?;
             let start = g * REPLY_GROUP_POSITIONS;
-            results.extend(self.append_verified(
+            results[b].extend(self.append_verified(
                 &mut graph,
                 group,
                 &embeddings[start..start + group.len()],

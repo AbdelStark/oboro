@@ -45,13 +45,7 @@ impl Part {
             let end = row[..16].iter().position(|&b| b == 0).ok_or_else(invalid)?;
             let name = std::str::from_utf8(&row[..end]).map_err(|_| invalid())?;
             let size = u32::from_le_bytes(row[16..].try_into().expect("fixed size field")) as usize;
-            if end == 0
-                || row[end..16].iter().any(|&b| b != 0)
-                || !(1..=32 << 20).contains(&size)
-                || members
-                    .last_key_value()
-                    .is_some_and(|(key, _)| key.as_str() >= name)
-            {
+            if end == 0 || row[end..16].iter().any(|&b| b != 0) || !(1..=32 << 20).contains(&size) {
                 return Err(invalid());
             }
             // Cross-check each private index entry against the public archive. Its
@@ -68,7 +62,10 @@ impl Part {
                 return Err(invalid());
             }
             offset += 512;
-            members.insert(name.to_owned(), (offset, size));
+            // Members stand in the order their issuers finished. A name occurs once.
+            if members.insert(name.to_owned(), (offset, size)).is_some() {
+                return Err(invalid());
+            }
             offset += (size as u64).next_multiple_of(512);
             if offset > length {
                 return Err(invalid());
@@ -174,39 +171,68 @@ impl JointBlockFiles for Source<'_> {
     }
 }
 
+/// Verify the replies of one session from their archives. A single reply keeps
+/// its `group-GG.tar` parts beside `openings.tar`. Several replies keep theirs in
+/// one `BB` folder each, and `indices` mirrors that layout.
 pub(super) fn verify(
     indices: &Path,
     proof: &Path,
     registry: &ModelRegistry,
-    request: &ReplyRequest,
+    requests: &[ReplyRequest],
 ) -> Result<ReplyResult> {
-    let names: Vec<_> = (0..request.groups())
-        .map(|g| format!("group-{g:02}.tar"))
+    let folders: Vec<_> = match requests.len() {
+        1 => vec![String::new()],
+        n => (0..n).map(|b| format!("{b:02}")).collect(),
+    };
+    let stems: Vec<Vec<String>> = requests
+        .iter()
+        .map(|r| (0..r.groups()).map(|g| format!("group-{g:02}")).collect())
         .collect();
-    let mut entries: Vec<_> = names.iter().map(|name| (name.as_str(), false)).collect();
-    entries.push(("openings.tar", false));
-    check_directory(proof, &entries)?;
-    let total = request.inputs().len();
-    let shape = oboro::llama3_1_8b();
-    let mut embeddings = Vec::with_capacity(total);
-    let mut groups = Vec::with_capacity(names.len());
-    for (g, name) in names.iter().enumerate() {
-        let n = (total - 32 * g).min(32);
-        let part = Part::open(
-            indices,
-            proof,
-            name.trim_end_matches(".tar"),
-            TILES + oboro::public_bf16_model::PROJECTION_COUNT + n,
-        )?;
-        for p in 0..n {
-            let buf = part.read(&format!("emb-{p}.bin"), 16 << 10)?;
-            embeddings.push(singleton_files::decode_embedding(
-                &buf,
-                shape.d_model,
-                shape.vocab_size,
-            )?);
+    let files: Vec<Vec<String>> = stems
+        .iter()
+        .map(|s| s.iter().map(|stem| format!("{stem}.tar")).collect())
+        .collect();
+    fn listed(names: &[String], dirs: bool) -> impl Iterator<Item = (&str, bool)> {
+        names.iter().map(move |n| (n.as_str(), dirs))
+    }
+    let mut top = vec![("openings.tar", false)];
+    if requests.len() == 1 {
+        top.extend(listed(&files[0], false));
+    } else {
+        top.extend(listed(&folders, true));
+        for (folder, files) in folders.iter().zip(&files) {
+            let entries: Vec<_> = listed(files, false).collect();
+            check_directory(&proof.join(folder), &entries)?;
         }
-        groups.push(part);
+    }
+    check_directory(proof, &top)?;
+    let shape = oboro::llama3_1_8b();
+    let mut embeddings = Vec::with_capacity(requests.len());
+    let mut groups = Vec::with_capacity(requests.len());
+    for ((request, folder), stems) in requests.iter().zip(&folders).zip(&stems) {
+        let total = request.inputs().len();
+        let mut rows = Vec::with_capacity(total);
+        let mut parts = Vec::with_capacity(stems.len());
+        for (g, stem) in stems.iter().enumerate() {
+            let n = (total - 32 * g).min(32);
+            let part = Part::open(
+                &indices.join(folder),
+                &proof.join(folder),
+                stem,
+                TILES + oboro::public_bf16_model::PROJECTION_COUNT + n,
+            )?;
+            for p in 0..n {
+                let buf = part.read(&format!("emb-{p}.bin"), 16 << 10)?;
+                rows.push(singleton_files::decode_embedding(
+                    &buf,
+                    shape.d_model,
+                    shape.vocab_size,
+                )?);
+            }
+            parts.push(part);
+        }
+        embeddings.push(rows);
+        groups.push(parts);
     }
     let limits = WireLimits::default();
     let cap = limits.max_obp_bytes.min(32 << 20);
@@ -214,10 +240,14 @@ pub(super) fn verify(
     let opening_read = Cell::new([0; 2]);
     let mut openings = Source::new(&part, cap, &opening_read);
     let read = Cell::new([0; 2]);
-    let checked = registry.verify_reply(
-        request,
-        &embeddings,
-        |g| Ok(Source::new(&groups[g], cap, &read)),
+    let replies: Vec<_> = requests
+        .iter()
+        .zip(&embeddings)
+        .map(|(request, rows)| (request, rows.as_slice()))
+        .collect();
+    let checked = registry.verify_session(
+        &replies,
+        |b, g| Ok(Source::new(&groups[b][g], cap, &read)),
         &mut openings,
         &limits,
     )?;
@@ -242,9 +272,10 @@ mod tests {
         let archive = path.join("part.tar");
         let mut tar = vec![0u8; 10240];
         let mut records = Vec::new();
+        // Issuance order, not name order.
         for (i, (name, payload)) in [
-            ("000-000000.obpr", b"claims".as_slice()),
-            ("000.bf16", &[5, 0, 7, 0]),
+            ("000.bf16", [5, 0, 7, 0].as_slice()),
+            ("000-000000.obpr", b"claims"),
         ]
         .into_iter()
         .enumerate()
@@ -287,6 +318,13 @@ mod tests {
         fs::write(&indices, &records).unwrap();
         fs::write(&archive, &tar[..1024]).unwrap();
         assert!(open().is_err());
+        // The same name twice, each time with a matching header.
+        let mut repeated = tar.clone();
+        repeated.copy_within(..1024, 1024);
+        fs::write(&archive, &repeated).unwrap();
+        fs::write(&indices, [&records[..20], &records[..20]].concat()).unwrap();
+        assert!(open().is_err());
+        fs::write(&indices, &records).unwrap();
         tar[156] = b'2';
         fs::write(&archive, &tar).unwrap();
         assert!(open().is_err());

@@ -46,9 +46,14 @@ class VerifyJob(unittest.TestCase):
                     offset += 512 + size + (-size % 512)
             clean = archive.read_bytes()
             chunk = clean[:1024]
+            # Members stand in the order their issuers finished: distinct names in any order.
+            archive.write_bytes(clean[1024:2048] + chunk + clean[2048:])
+            adapter.unpack_cohort(archive, root / "swapped.idx", 8, index=True)
+            swapped = (root / "swapped.idx").read_bytes()
+            self.assertEqual(swapped, index[20:40] + index[:20] + index[40:])
             changes = {
                 "duplicate": chunk + clean,
-                "inverted order": clean[1024:2048] + chunk + clean[2048:],
+                "repeated later": clean[:2048] + chunk + clean[3072:],
                 "surplus trailer": clean + bytes(1),
                 "short trailer": clean[:-1],
                 "nonzero payload padding": clean[:1023] + b"!" + clean[1024:],

@@ -3,7 +3,9 @@
 
 A BOS + Hello prompt with 7 or 31 reply tokens is one cohort. Any other shape of up to
 512 + 512 tokens is a linked reply with one USTAR part per 32-position group. A package
-that also holds `openings.tar` opens each registered tile once for the whole reply."""
+that also holds `openings.tar` opens each registered tile once for the whole reply. A
+job with a `session` list verifies two to five replies issued together: each reply's
+parts are in `BB/`, and the one `openings.tar` opens each tile once for all of them."""
 import hashlib
 import json
 import os
@@ -145,7 +147,7 @@ def unpack_cohort(archive, public, positions, openings=False, *, index=False):
     """Validate canonical USTAR and either extract members or index their extents."""
     entries = bytearray()
     public_file(archive, 64 << 30)
-    last_name = ""
+    seen = set()  # members stand in the order their issuers finished
     remaining_members = {"receipts": 336, "activations": 225 * (not openings), "embeddings": positions}
     # Read a single plain USTAR header before any payload or metadata allocation.
     with archive.open("rb") as source:
@@ -157,11 +159,11 @@ def unpack_cohort(archive, public, positions, openings=False, *, index=False):
             remaining_members[kind] -= 1
             if openings:
                 relative = Path(relative.name)
-            if not (last_name < member.name and 0 < member.size <= cap
+            if not (member.name not in seen and 0 < member.size <= cap
                     and remaining_members[kind] >= 0
                     and header == cohort_member(member.name, member.size).tobuf(tarfile.USTAR_FORMAT)):
-                raise ValueError("invalid cohort member, extent or order")
-            last_name = member.name
+                raise ValueError("invalid or repeated cohort member or extent")
+            seen.add(member.name)
             if index:
                 # The native reader derives contiguous aligned offsets from these lengths.
                 entries.extend(struct.pack("<16sI", member.name.encode("ascii"), member.size))
@@ -200,38 +202,49 @@ def run_native(io, public, argv):
     return proc.returncode, lines[-1] if lines else "", seconds
 
 
-def verify_whole(io, work, proof, registry, request, prompt, reply, pin, request_pin, binary):
-    """One opening per tile for the whole reply. The native verifier takes every group
-    at once and accepts nothing before the end."""
-    inputs = len(prompt) + len(reply) - 1
-    groups = -(-inputs // 32)
-    indexed = os.environ.get("OBORO_REPLAY_ARCHIVES") == "1"
-    if indexed:
+def verify_whole(io, work, proof, registry, replies, pin, binary):
+    """One opening per tile for every reply in `replies`: (request bytes, prompt, reply)
+    in session order. One reply keeps its parts beside `openings.tar`; several keep theirs
+    in one `BB` folder each. The native verifier takes every group of every reply at once
+    and accepts nothing before the end."""
+    pins = [hashlib.sha512(request).hexdigest() for request, _, _ in replies]
+    shapes = [len(prompt) + len(reply) - 1 for _, prompt, reply in replies]
+    if os.environ.get("OBORO_REPLAY_ARCHIVES") == "1" or len(replies) > 1:
         shutil.copyfile(registry, work / "registry.bin")
-        (work / "request.bin").write_bytes(request)
-        for g in range(groups):
-            part = f"group-{g:02}"
-            unpack_cohort(proof / f"{part}.tar", work / f"{part}.idx", min(inputs - 32 * g, 32), index=True)
+        for b, ((request, _, _), inputs) in enumerate(zip(replies, shapes)):
+            folder = f"{b:02}" if len(replies) > 1 else "."
+            (work / folder).mkdir(exist_ok=True)
+            (work / folder / "request.bin").write_bytes(request)
+            for g in range(-(-inputs // 32)):
+                part = f"group-{g:02}"
+                unpack_cohort(proof / folder / f"{part}.tar", work / folder / f"{part}.idx",
+                              min(inputs - 32 * g, 32), index=True)
         unpack_cohort(proof / "openings.tar", work / "openings.idx", 0, openings=True, index=True)
-        argv = [binary, "reply-parts", ".", pin, request_pin, os.path.relpath(proof, work)]
+        argv = [binary, "reply-parts", ".", pin, ",".join(pins), os.path.relpath(proof, work)]
     else:
-        for g in range(groups):
+        request, inputs = replies[0][0], shapes[0]
+        for g in range(-(-inputs // 32)):
             public = work / f"{g:02}" / "public"
             public.mkdir(parents=True)
             shutil.copyfile(registry, public / "registry.bin")
             (public / "request.bin").write_bytes(request)
             unpack_cohort(proof / f"group-{g:02}.tar", public, min(inputs, 32 * g + 32) - 32 * g)
         unpack_cohort(proof / "openings.tar", work / "openings", 0, openings=True)
-        argv = [binary, "reply", ".", pin, request_pin]
+        argv = [binary, "reply", ".", pin, pins[0]]
     code, last, seconds = run_native(io, work, argv)
     if code:
         return code, last, seconds, False
     r = json.loads(last)
-    if (r.get("kind"), r.get("verified"), r.get("registry_sha512"), r.get("request_sha512"),
-        r.get("groups"), r.get("position_range"), r.get("reply_complete"), r.get("tiles")) != (
-            "verified_public_llama31_reply", True, pin, request_pin, groups, [0, inputs], True, 336):
+    kind, rows = "verified_public_llama31_reply", [r]
+    if len(replies) > 1:
+        kind, rows = "verified_public_llama31_session", r.get("replies")
+    if (r.get("kind"), r.get("verified"), r.get("registry_sha512"), r.get("reply_complete"), r.get("tiles"),
+        [(x.get("request_sha512"), x.get("groups"), x.get("position_range")) for x in rows]) != (
+            kind, True, pin, True, 336, [(p, -(-n // 32), [0, n]) for p, n in zip(pins, shapes)]):
         raise ValueError("unexpected native verifier success record")
-    return 0, last, seconds, [x["winner"] for x in r["results"]][len(prompt) - 1:] == reply
+    return 0, last, seconds, all(
+        [x["winner"] for x in row["results"]][len(prompt) - 1:] == reply
+        for row, (_, prompt, reply) in zip(rows, replies))
 
 
 def verify_linked(io, work, proof, registry, request, prompt, reply, pin, request_pin, binary):
@@ -242,7 +255,7 @@ def verify_linked(io, work, proof, registry, request, prompt, reply, pin, reques
     parts = [f"group-{g:02}.tar" for g in range(groups)]
     names = sorted(bounded_names(proof, groups + 1))
     if names == [*parts, "openings.tar"]:
-        return verify_whole(io, work, proof, registry, request, prompt, reply, pin, request_pin, binary)
+        return verify_whole(io, work, proof, registry, [(request, prompt, reply)], pin, binary)
     if names != parts:
         raise ValueError("wrong linked proof parts")
     (work / "states").mkdir()
@@ -282,11 +295,22 @@ def verify(io, job, binary):
     pin = job["commitment_id"]
     if not re.fullmatch("[0-9a-f]{128}", pin):
         raise ValueError("invalid registered SHA-512")
-    reply = job["claimed_output"]
-    request = request_bytes(job["request"], reply)
-    if (job["shape"]["prompt_tokens"], job["shape"]["output_tokens"]) != (len(job["request"]), len(reply)):
-        raise ValueError("the harness workload shape differs from its token arrays")
+    session = job.get("session")
+    if session is None:
+        rows = [(job["request"], job["claimed_output"])]
+    elif "request" in job or "claimed_output" in job or not isinstance(session, list) or not 2 <= len(session) <= 5:
+        raise ValueError("a session job lists two to five replies and nothing else")
+    else:
+        rows = [(row["request"], row["claimed_output"]) for row in session]
+    replies = []
+    for prompt, reply in rows:
+        if (job["shape"]["prompt_tokens"], job["shape"]["output_tokens"]) != (len(prompt), len(reply)):
+            raise ValueError("the harness workload shape differs from its token arrays")
+        replies.append((request_bytes(prompt, reply), prompt, reply))
+    request, _, reply = replies[0]
     linked = request[:4] == b"OBRQ"
+    if session is not None and not linked:
+        raise ValueError("a session holds linked replies")
     n = len(reply) + 1
     request_pin = hashlib.sha512(request).hexdigest()
     proof = io / "proof"
@@ -297,7 +321,13 @@ def verify(io, job, binary):
     public_file(registry, 2 << 20)
     with tempfile.TemporaryDirectory(dir=io, prefix="oboro-verify-") as directory:
         public = Path(directory)
-        if linked:
+        if session is not None:
+            # Replies issued together are one receipt and are accepted or rejected together.
+            folders = [f"{b:02}" for b in range(len(replies))]
+            if sorted(bounded_names(proof, len(replies) + 1)) != [*folders, "openings.tar"]:
+                raise ValueError("wrong session proof parts")
+            code, last, seconds, accepted = verify_whole(io, public, proof, registry, replies, pin, binary)
+        elif linked:
             code, last, seconds, accepted = verify_linked(
                 io, public, proof, registry, request, job["request"], reply, pin, request_pin, binary)
         else:
