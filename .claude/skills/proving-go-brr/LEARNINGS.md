@@ -85,5 +85,15 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
 - Without MPS, concurrent generators time-slice the GPU: two processes take 78.6 s, three take 71.4 s, five run out of device memory.
 - With MPS (`nvidia-cuda-mps-control -d` starts as the job user), three processes with the requests split `0,3 | 1,4 | 2` take 58.7 s and two take 68.8 s. Every capture matched the corpus.
 
+## Issuer CPU and three generators (iteration 4, jobs 10186, 10187)
+- 41.48 GPU-s per reply: generation 52.0 s, issuance 153.4 s. Details in `docs/measurements/llama31-8b-h100-e2e-issuer-cpu.json`.
+- One MPS daemon started by the job user (`nvidia-cuda-mps-control -d`, pipe and log folders under the work dir, `quit` on exit) serves the registration lanes, the three generators and the issuer lanes.
+- Each generator spends 15.6 s in setup, then about 17 s per request: decode runs at 28.7 ms per step with three processes against 20 ms alone.
+- The receipt is 147.6 GB: claims frames 132.0 GB, served words 15.4 GB of it; activations 12.8 GB; openings 2.7 GB. The packed diagonals take about 15 bytes per output.
+- Hashing the canonical frame as four runs costs 39.6 thread-s per reply against 126 for the logical words.
+- Issuance of the same issuer code took 153.4 s and 166.8 s in two jobs. Repeat a run before trusting a difference under 10%.
+- The receiver takes 636 s with one replay thread per reply. In its opening pass one reader thread unpacks every frame, so that pass uses about 4.5 CPUs.
+- The root disk is a Samsung PM9A3 M.2 (`MZ1L21T9HCLS`) behind LVM. The second, identical drive is unmounted.
+
 ## Process (continued)
 - Gate 5 used to pin a digest (`22ce329b…` for request 00) that `scripts/h200/issuer_full_reply.sh` computed over loose claims files. The session receipt removed that layout and the script, so the gate now states the property instead.
