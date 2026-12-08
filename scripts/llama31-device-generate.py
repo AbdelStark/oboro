@@ -32,6 +32,8 @@ single = importlib.import_module("llama31-l1-numeric")
 kv = single.load_kv()
 WORDS = STRIDE // 2
 PREFILL = 512
+# Prompt positions per prefill evaluation: four groups of 32.
+CHUNK = 128
 # Projections of one layer that share an input run as one fused matrix.
 GROUPS = ((0, 1, 2), (3,), (4, 5), (6,))
 
@@ -569,28 +571,32 @@ def generate(graph, prompts, outs, started):
     winners = [[] for _ in prompts]
     grids = [[] for _ in prompts]
     stream_start = time.monotonic()
-    # One prefill for every request: their prompts are rows of one evaluation.
-    prefill_cap = torch.empty(
-        (len(prompts) * PREFILL, WORDS), dtype=torch.int16, device="cuda"
-    )
-    tokens = torch.tensor(
-        [t for h in histories for t in h[:PREFILL]], dtype=torch.long, device="cuda"
-    )
-    rows_at = [(b, i) for b in range(len(prompts)) for i in range(PREFILL)]
-    chosen, widths = profiled(
-        torch, "prefill", lambda: graph.step(tokens, rows_at, prefill_cap, False)
-    )
-    rows = prefill_cap.cpu().numpy().view(np.uint16)
-    # Return its 14 GB to the device: the issuer lanes run beside the decode.
-    del prefill_cap
-    torch.cuda.empty_cache()
-    widths, chosen = widths.cpu().numpy(), chosen.tolist()
+    # The prefill of every request in chunks of positions, each one evaluation over all
+    # requests: the issuer lanes claim a chunk's groups while the next one runs. A row
+    # attends the keys of earlier chunks, so the captures do not depend on the chunks.
+    for first in range(0, PREFILL, CHUNK):
+        rows_at = [(b, i) for b in range(len(prompts)) for i in range(first, first + CHUNK)]
+        tokens = torch.tensor(
+            [histories[b][i] for b, i in rows_at], dtype=torch.long, device="cuda"
+        )
+        chunk_cap = torch.empty((len(rows_at), WORDS), dtype=torch.int16, device="cuda")
+        chosen, widths = profiled(
+            torch,
+            f"prefill {first}",
+            lambda: graph.step(tokens, rows_at, chunk_cap, False),
+        )
+        rows = chunk_cap.cpu().numpy().view(np.uint16)
+        del chunk_cap
+        widths, chosen = widths.cpu().numpy(), chosen.tolist()
+        for b in range(len(prompts)):
+            block = slice(b * CHUNK, (b + 1) * CHUNK)
+            sinks[b].put(rows[block])
+            winners[b] += chosen[block]
+            grids[b].append(widths[block])
     for b, history in enumerate(histories):
-        block = slice(b * PREFILL, (b + 1) * PREFILL)
-        sinks[b].put(rows[block])
-        winners[b] += chosen[block]
-        grids[b].append(widths[block])
         history.append(winners[b][-1])
+    # Return the chunk buffers to the device: the issuer lanes run beside the decode.
+    torch.cuda.empty_cache()
     prefilled = time.monotonic() - stream_start
     prefills = [prefilled] * len(prompts)
     decode_start = time.monotonic()
