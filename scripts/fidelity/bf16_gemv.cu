@@ -169,21 +169,44 @@ struct AttentionDot {
     }
 };
 
+// The requests of one decode step, one per blockIdx.z, each `stride` words further on in
+// its buffer. A non-null n holds the key count on the device, so that one captured CUDA
+// graph serves every decode position. One request leaves every stride zero.
+struct Batch {
+    long input = 0, kv = 0, work = 0, output = 0;
+    const int* n = nullptr;
+};
+
+__device__ inline int keys_of(const Batch& batch, int n) { return batch.n ? *batch.n : n; }
+
+__device__ inline uint32_t* flag_of(uint32_t* unresolved, const Batch& batch) {
+    return reinterpret_cast<uint32_t*>(reinterpret_cast<uint16_t*>(unresolved) +
+                                       blockIdx.z * batch.output);
+}
+
 __global__ void append_kv(const uint16_t* input, uint16_t* keys, uint16_t* values,
-                          int position, int capacity, uint32_t* unresolved) {
+                          int n, int capacity, uint32_t* unresolved, Batch batch) {
     unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
-    unsigned index = ((i / 128) * capacity + position) * 128 + i % 128;
-    keys[index] = input[4096 + i];
-    values[index] = input[5120 + i];
-    if (i == 0) *unresolved = 0;
+    unsigned index = ((i / 128) * capacity + keys_of(batch, n) - 1) * 128 + i % 128;
+    input += blockIdx.z * batch.input;
+    keys[blockIdx.z * batch.kv + index] = input[4096 + i];
+    values[blockIdx.z * batch.kv + index] = input[5120 + i];
+    if (i == 0) *flag_of(unresolved, batch) = 0;
 }
 
 // Four warps per CTA each score one causal key against one query head.
 __global__ void attention_scores(const uint16_t* q, const uint16_t* keys, const uint16_t* scale,
-                                 uint16_t* scores, int n, int capacity, uint32_t* unresolved) {
+                                 uint16_t* scores, int n, int capacity, uint32_t* unresolved,
+                                 Batch batch) {
     unsigned lane = threadIdx.x % 32, pos = blockIdx.x * 4 + threadIdx.x / 32;
     unsigned head = blockIdx.y;
-    if (pos >= n) return;
+    n = keys_of(batch, n);
+    // A single key needs no score: the caller takes the value itself.
+    if (n < 2 || pos >= n) return;
+    q += blockIdx.z * batch.input;
+    keys += blockIdx.z * batch.kv;
+    scores += blockIdx.z * batch.work;
+    unresolved = flag_of(unresolved, batch);
     AttentionDot dot;
     for (unsigned j = lane; j < 128; j += 32)
         dot.add(q[head * 128 + j], keys[((head / 4) * capacity + pos) * 128 + j]);
@@ -200,9 +223,12 @@ __global__ void attention_scores(const uint16_t* q, const uint16_t* keys, const 
 }
 
 __global__ void attention_probabilities(uint16_t* words, const uint16_t* exp_table, int n,
-                                        int capacity, uint32_t* unresolved) {
+                                        int capacity, uint32_t* unresolved, Batch batch) {
     unsigned t = threadIdx.x;
-    uint16_t* row = words + blockIdx.x * capacity;
+    n = keys_of(batch, n);
+    if (n < 2) return;
+    unresolved = flag_of(unresolved, batch);
+    uint16_t* row = words + blockIdx.z * batch.work + blockIdx.x * capacity;
     __shared__ double scratch[128];
     double peak = -CUDART_INF;
     for (int j = t; j < n; j += 128) peak = fmax(peak, widen(row[j]));
@@ -260,12 +286,12 @@ extern "C" int oboro_bf16_attention(const uint16_t* input, uint16_t* keys, uint1
         (reinterpret_cast<uintptr_t>(output) % 4) || n < 1 || n > capacity || capacity > 1024)
         return cudaErrorInvalidValue;
     auto unresolved = reinterpret_cast<uint32_t*>(output + 4096);
-    append_kv<<<8, 128, 0, stream>>>(input, keys, values, n - 1, capacity, unresolved);
+    append_kv<<<8, 128, 0, stream>>>(input, keys, values, n, capacity, unresolved, Batch{});
     if (auto rc = cudaGetLastError()) return rc;
     if (n == 1) return 0;
-    attention_scores<<<dim3((n + 3) / 4, 32), 128, 0, stream>>>(input, keys, scale, work, n, capacity, unresolved);
+    attention_scores<<<dim3((n + 3) / 4, 32), 128, 0, stream>>>(input, keys, scale, work, n, capacity, unresolved, Batch{});
     if (auto rc = cudaGetLastError()) return rc;
-    attention_probabilities<<<32, 128, 0, stream>>>(work, exp_table, n, capacity, unresolved);
+    attention_probabilities<<<32, 128, 0, stream>>>(work, exp_table, n, capacity, unresolved, Batch{});
     if (auto rc = cudaGetLastError()) return rc;
     attention_values<<<32, 128, 0, stream>>>(work, values, output, n, capacity, unresolved);
     return cudaGetLastError();

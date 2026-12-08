@@ -111,13 +111,15 @@ __global__ void row_words(const uint16_t *a, int lda, const uint16_t *b, int ldb
 // Rows of [heads, 128] at positions first + t * step: consecutive positions of one
 // request (step 1) or one position of several requests (step 0). Position zero is
 // the identity.
+// A non-null `at` holds the first position on the device instead.
 __global__ void rotate_rows(const uint16_t *x, int ldx, const uint16_t *rope, uint16_t *out,
-                            int ldo, int heads, int first, int step, uint32_t *errors) {
+                            int ldo, int heads, int first, int step, const int *at,
+                            uint32_t *errors) {
     int t = blockIdx.y, j = threadIdx.x % 64, head = blockIdx.x * 4 + threadIdx.x / 64;
     if (head >= heads) return;
     const uint16_t *in = x + size_t(t) * ldx + head * 128;
     uint16_t *dst = out + size_t(t) * ldo + head * 128;
-    int p = first + t * step;
+    int p = (at ? *at : first) + t * step;
     uint16_t a = in[j], b = in[64 + j];
     if (!p) {
         dst[j] = a;
@@ -277,8 +279,14 @@ __global__ void resolve_listed(const uint16_t *w, const uint16_t *x, int ldx, ui
 // recombine in any order: rounded() is exact or certifies for every reduction order.
 __global__ void attention_values_wide(const uint16_t *probs, const uint16_t *values,
                                       uint16_t *output, int n, int capacity,
-                                      uint32_t *unresolved) {
+                                      uint32_t *unresolved, Batch batch) {
     unsigned j = threadIdx.x % 128, part = threadIdx.x / 128, head = blockIdx.x;
+    n = keys_of(batch, n);
+    if (n < 2) return;
+    probs += blockIdx.z * batch.work;
+    values += blockIdx.z * batch.kv;
+    output += blockIdx.z * batch.output;
+    unresolved = flag_of(unresolved, batch);
     AttentionDot dot;
     for (int p = part; p < n; p += 8)
         dot.add(probs[head * capacity + p], values[((head / 4) * capacity + p) * 128 + j]);
@@ -385,7 +393,19 @@ extern "C" int oboro_bf16_rotate(const uint16_t *x, int ldx, const uint16_t *rop
         ldx < heads * 128 || ldo < heads * 128)
         return cudaErrorInvalidValue;
     rotate_rows<<<dim3(heads / 4, positions), 256, 0, stream>>>(x, ldx, rope, out, ldo, heads,
-                                                                first, step, errors);
+                                                                first, step, nullptr, errors);
+    return cudaGetLastError();
+}
+
+// oboro_bf16_rotate of `rows` rows at the one position *at the device holds (below 1024).
+extern "C" int oboro_bf16_rotate_at(const uint16_t *x, int ldx, const uint16_t *rope,
+                                    uint16_t *out, int ldo, int heads, const int *at, int rows,
+                                    uint32_t *errors, cudaStream_t stream) {
+    if (!x || !rope || !out || !at || !errors || heads < 1 || heads % 4 || rows < 1 ||
+        ldx < heads * 128 || ldo < heads * 128)
+        return cudaErrorInvalidValue;
+    rotate_rows<<<dim3(heads / 4, rows), 256, 0, stream>>>(x, ldx, rope, out, ldo, heads, 0, 0,
+                                                           at, errors);
     return cudaGetLastError();
 }
 
@@ -451,15 +471,47 @@ extern "C" int oboro_bf16_attention_wide(const uint16_t *input, uint16_t *keys, 
         (reinterpret_cast<uintptr_t>(output) % 4) || n < 1 || n > capacity || capacity > 1024)
         return cudaErrorInvalidValue;
     auto unresolved = reinterpret_cast<uint32_t *>(output + 4096);
-    append_kv<<<8, 128, 0, stream>>>(input, keys, values, n - 1, capacity, unresolved);
+    append_kv<<<8, 128, 0, stream>>>(input, keys, values, n, capacity, unresolved, Batch{});
     if (auto rc = cudaGetLastError()) return rc;
     if (n == 1) return 0;
     attention_scores<<<dim3((n + 3) / 4, 32), 128, 0, stream>>>(input, keys, scale, work, n,
-                                                                capacity, unresolved);
+                                                                capacity, unresolved, Batch{});
     if (auto rc = cudaGetLastError()) return rc;
-    attention_probabilities<<<32, 128, 0, stream>>>(work, exp_table, n, capacity, unresolved);
+    attention_probabilities<<<32, 128, 0, stream>>>(work, exp_table, n, capacity, unresolved,
+                                                    Batch{});
     if (auto rc = cudaGetLastError()) return rc;
-    attention_values_wide<<<32, 1024, 0, stream>>>(work, values, output, n, capacity, unresolved);
+    attention_values_wide<<<32, 1024, 0, stream>>>(work, values, output, n, capacity, unresolved,
+                                                   Batch{});
+    return cudaGetLastError();
+}
+
+// oboro_bf16_attention_wide for the rows of one decode step, every one at the position
+// whose key count *n the device holds, so that one CUDA graph serves every position.
+// Row b reads input b * ldi words on, keys and values b * kv words on, uses work
+// b * 32 * capacity words on and writes output b * ldo words on. A row at position zero
+// leaves its output unset, as one row does.
+extern "C" int oboro_bf16_attention_rows(const uint16_t *input, int ldi, uint16_t *keys,
+                                         uint16_t *values, long kv, const uint16_t *scale,
+                                         const uint16_t *exp_table, uint16_t *work,
+                                         uint16_t *output, int ldo, const int *n, int capacity,
+                                         int rows, cudaStream_t stream) {
+    if (!input || !keys || !values || !scale || !exp_table || !work || !output || !n ||
+        (reinterpret_cast<uintptr_t>(output) % 4) || ldi < 6144 || ldo < 4098 || ldo % 2 ||
+        kv < 8L * capacity * 128 || rows < 1 || capacity < 1 || capacity > 1024)
+        return cudaErrorInvalidValue;
+    auto unresolved = reinterpret_cast<uint32_t *>(output + 4096);
+    Batch batch{ldi, kv, 32L * capacity, ldo, n};
+    append_kv<<<dim3(8, 1, rows), 128, 0, stream>>>(input, keys, values, 0, capacity, unresolved,
+                                                    batch);
+    if (auto rc = cudaGetLastError()) return rc;
+    attention_scores<<<dim3((capacity + 3) / 4, 32, rows), 128, 0, stream>>>(
+        input, keys, scale, work, 0, capacity, unresolved, batch);
+    if (auto rc = cudaGetLastError()) return rc;
+    attention_probabilities<<<dim3(32, 1, rows), 128, 0, stream>>>(work, exp_table, 0, capacity,
+                                                                   unresolved, batch);
+    if (auto rc = cudaGetLastError()) return rc;
+    attention_values_wide<<<dim3(32, 1, rows), 1024, 0, stream>>>(work, values, output, 0,
+                                                                  capacity, unresolved, batch);
     return cudaGetLastError();
 }
 

@@ -43,12 +43,14 @@ class Kernels:
         signatures = {
             "oboro_bf16_rows": [p, i, p, i, p, i, i, i, i, p, p, p],
             "oboro_bf16_rotate": [p, i, p, p, i, i, i, i, i, p, p],
+            "oboro_bf16_rotate_at": [p, i, p, p, i, i, p, i, p, p],
             "oboro_bf16_rmsnorm": [p, i, p, p, i, i, i, d, p, p],
             "oboro_bf16_enclosure": [p, i, i, i, p, p],
             "oboro_bf16_gemv_factor": [p, p, i, p, p, i, i, i, i, p, p, p, p],
             "oboro_bf16_certify": [p, p, p, p, i, i, p],
             "oboro_bf16_resolve": [p, p, i, p, i, i, i, i, p, p],
             "oboro_bf16_attention_wide": [p, p, p, p, p, p, p, i, i, p],
+            "oboro_bf16_attention_rows": [p, i, p, p, ctypes.c_long, p, p, p, p, i, p, i, i, p],
             "oboro_bf16_digit_widths": [p, ctypes.c_long, p, p, p, p, p, i, i, p],
         }
         for name, args in signatures.items():
@@ -163,7 +165,11 @@ class Graph:
             (requests, 32, 8, single.STEPS, 128), dtype=torch.int16, device=dev
         )
         self.values = torch.empty_like(self.keys)
-        self.work = torch.empty((32, single.STEPS), dtype=torch.int16, device=dev)
+        self.work = torch.empty((requests, 32, single.STEPS), dtype=torch.int16, device=dev)
+        # The decode position and its key count, read on the device so that one CUDA
+        # graph, captured at the first decode step, replays every later one.
+        self.at = torch.zeros(2, dtype=torch.int32, device=dev)
+        self.decode_graph = None
         self.errors = torch.zeros(1, dtype=torch.int32, device=dev)
         self.flags = torch.zeros(
             (32, requests * PREFILL, 2), dtype=torch.int16, device=dev
@@ -285,17 +291,15 @@ class Graph:
         a prefill holds each request's consecutive positions from zero."""
         torch = self.torch
         t = len(tokens)
-        # Rotation spans: (first row, rows, first position, position step).
-        if decode:
-            spans = [(0, t, rows_at[0][1], 0)]
-        else:
-            spans = []
-            for i, (b, position) in enumerate(rows_at):
-                if spans and rows_at[i - 1] == (b, position - 1):
-                    first, n, at, _ = spans[-1]
-                    spans[-1] = (first, n + 1, at, 1)
-                else:
-                    spans.append((i, 1, position, 1))
+        # Rotation spans: (first row, rows, first position, position step). Decode rows
+        # take their position from the device instead.
+        spans = []
+        for i, (b, position) in enumerate([] if decode else rows_at):
+            if spans and rows_at[i - 1] == (b, position - 1):
+                first, n, at, _ = spans[-1]
+                spans[-1] = (first, n + 1, at, 1)
+            else:
+                spans.append((i, 1, position, 1))
         rows = self.embed.index_select(0, tokens)
         att_in = torch.empty((t, 6144), dtype=torch.int16, device=rows.device)
         att_out = torch.empty((t, 4098), dtype=torch.int16, device=rows.device)
@@ -309,40 +313,10 @@ class Graph:
             self.x(cap, base + 1).copy_(self.x(cap, base))
             self.x(cap, base + 2).copy_(self.x(cap, base))
             q, k, v = self.project(cap, base, 3, 4 * layer, decode)
-            for src, heads, col in ((q, 32, 0), (k, 8, 4096)):
-                for first, n, at, step in spans:
-                    self.k.rotate(
-                        ptr(src[first:]),
-                        src.stride(0),
-                        ptr(self.rope),
-                        ptr(att_in[first:, col:]),
-                        att_in.stride(0),
-                        heads,
-                        at,
-                        step,
-                        n,
-                        ptr(self.errors),
-                        self.stream,
-                    )
-            att_in[:, 5120:].copy_(v)
-            for i, (b, position) in enumerate(rows_at):
-                self.k.attention_wide(
-                    ptr(att_in[i]),
-                    ptr(self.keys[b, layer]),
-                    ptr(self.values[b, layer]),
-                    ptr(self.scale),
-                    ptr(self.exp),
-                    ptr(self.work),
-                    ptr(att_out[i]),
-                    position + 1,
-                    single.STEPS,
-                    self.stream,
-                )
-            for i, (_, position) in enumerate(rows_at):
-                if position == 0:
-                    att_out[i, :4096].view(8, 4, 128).copy_(
-                        v[i].view(8, 1, 128).expand(8, 4, 128)
-                    )
+            if decode:
+                self.attend_rows(layer, q, k, v, att_in, att_out)
+            else:
+                self.attend_spans(layer, spans, rows_at, q, k, v, att_in, att_out)
             self.flags[layer, :t] = att_out[:, 4096:]
             if careful:
                 self.resolve_contexts(layer, rows_at, att_in, att_out)
@@ -364,6 +338,77 @@ class Graph:
         (logits,) = self.project(cap, len(SLOTS) - 1, 1, 128, decode)
         # Every finite BF16 word is exact in binary32; argmax returns the first maximum.
         return ((logits.int() & 0xFFFF) << 16).view(torch.float32).argmax(dim=1)
+
+    def attend_spans(self, layer, spans, rows_at, q, k, v, att_in, att_out):
+        """Rotate and attend rows at positions the host knows, one launch per row."""
+        for src, heads, col in ((q, 32, 0), (k, 8, 4096)):
+            for first, n, at, step in spans:
+                self.k.rotate(
+                    ptr(src[first:]),
+                    src.stride(0),
+                    ptr(self.rope),
+                    ptr(att_in[first:, col:]),
+                    att_in.stride(0),
+                    heads,
+                    at,
+                    step,
+                    n,
+                    ptr(self.errors),
+                    self.stream,
+                )
+        att_in[:, 5120:].copy_(v)
+        for i, (b, position) in enumerate(rows_at):
+            self.k.attention_wide(
+                ptr(att_in[i]),
+                ptr(self.keys[b, layer]),
+                ptr(self.values[b, layer]),
+                ptr(self.scale),
+                ptr(self.exp),
+                ptr(self.work),
+                ptr(att_out[i]),
+                position + 1,
+                single.STEPS,
+                self.stream,
+            )
+        for i, (_, position) in enumerate(rows_at):
+            if position == 0:
+                att_out[i, :4096].view(8, 4, 128).copy_(
+                    v[i].view(8, 1, 128).expand(8, 4, 128)
+                )
+
+    def attend_rows(self, layer, q, k, v, att_in, att_out):
+        """Rotate and attend one row per request, all at the position in self.at."""
+        t = len(q)
+        for src, heads, col in ((q, 32, 0), (k, 8, 4096)):
+            self.k.rotate_at(
+                ptr(src),
+                src.stride(0),
+                ptr(self.rope),
+                ptr(att_in[:, col:]),
+                att_in.stride(0),
+                heads,
+                ptr(self.at),
+                t,
+                ptr(self.errors),
+                self.stream,
+            )
+        att_in[:, 5120:].copy_(v)
+        self.k.attention_rows(
+            ptr(att_in),
+            att_in.stride(0),
+            ptr(self.keys[0, layer]),
+            ptr(self.values[0, layer]),
+            self.keys.stride(0),
+            ptr(self.scale),
+            ptr(self.exp),
+            ptr(self.work),
+            ptr(att_out),
+            att_out.stride(0),
+            ptr(self.at[1:]),
+            single.STEPS,
+            t,
+            self.stream,
+        )
 
     def resolve_contexts(self, layer, rows_at, att_in, att_out):
         ops = self.ops
@@ -390,11 +435,18 @@ class Graph:
         torch = self.torch
         self.errors.zero_()
         self.flags.zero_()
-        careful = not decode
-        winners = self.forward(tokens, rows_at, cap, careful, decode)
-        if not careful and bool(self.flags.any()):
-            self.errors.zero_()
-            winners = self.forward(tokens, rows_at, cap, True, decode)
+        if not decode:
+            winners = self.forward(tokens, rows_at, cap, True, False)
+        else:
+            # Row b is request b; every row is at one position, held on the device.
+            p = rows_at[0][1]
+            if rows_at != [(b, p) for b in range(len(rows_at))] or not 0 < p < single.STEPS:
+                raise ValueError("a decode step holds one row per request at one position")
+            self.at.copy_(torch.tensor([p, p + 1], dtype=torch.int32))
+            winners = self.replay(tokens, rows_at, cap)
+            if bool(self.flags.any()):
+                self.errors.zero_()
+                winners = self.forward(tokens, rows_at, cap, True, True)
         if int(self.errors.item()):
             raise ArithmeticError("a canonical result is nonfinite or saturated")
         widths = torch.empty(
@@ -413,6 +465,27 @@ class Graph:
             self.stream,
         )
         return winners, widths
+
+    def replay(self, tokens, rows_at, cap):
+        """The optimistic decode step as one CUDA graph: the same kernels on the same
+        buffers, launched together. Captured at the first decode step."""
+        torch = self.torch
+        if self.decode_graph is None:
+            self.decode_tokens, self.decode_cap = tokens.clone(), cap
+            graph = torch.cuda.CUDAGraph()
+            with torch.cuda.graph(graph):
+                # Every kernel launches on the capturing stream.
+                self.stream = torch.cuda.current_stream().cuda_stream
+                self.decode_winners = self.forward(
+                    self.decode_tokens, rows_at, cap, False, True
+                )
+            self.stream = torch.cuda.current_stream().cuda_stream
+            self.decode_graph = graph
+        if cap is not self.decode_cap or tokens.shape != self.decode_tokens.shape:
+            raise ValueError("a decode step reuses the buffers of the captured one")
+        self.decode_tokens.copy_(tokens)
+        self.decode_graph.replay()
+        return self.decode_winners
 
 
 class Sink:

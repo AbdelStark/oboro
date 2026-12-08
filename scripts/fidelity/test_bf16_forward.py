@@ -184,6 +184,50 @@ class DeviceTests(unittest.TestCase):
                 at = first + t * step
                 want = row if at == 0 else kv.rotate(ops, row, rope[at])
                 np.testing.assert_array_equal(self.host(out)[t], want.reshape(-1))
+        # The position read on the device: one captured graph replayed at two positions.
+        torch = self.torch
+        at = torch.zeros(1, dtype=torch.int32, device="cuda")
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph):
+            stream = torch.cuda.current_stream().cuda_stream
+            self.k.rotate_at(
+                p(dx), 4096, p(dr), p(out), 4096, 32, p(at), 4, p(self.errors), stream
+            )
+        for position in (700, 0, 3):
+            at.fill_(position)
+            graph.replay()
+            for t in range(4):
+                row = x[t].reshape(32, 128)
+                want = row if position == 0 else kv.rotate(ops, row, rope[position])
+                np.testing.assert_array_equal(self.host(out)[t], want.reshape(-1))
+
+    def test_attention_rows_match_one_row_at_a_time(self):
+        p, torch = self.gen.ptr, self.torch
+        rows, capacity = 3, 1024
+        # Two layers per request, so that the rows of one layer are a layer apart.
+        shape = (rows, 2, 8, capacity, 128)
+        keys, values = self.dev(self.words(shape, 2)), self.dev(self.words(shape, 2))
+        att_in = self.dev(self.words((rows, 6144), 2))
+        scale, exp = self.dev(ops._score_scale()), self.dev(ops._unaries()[0])
+        work = torch.empty((rows, 32, capacity), dtype=torch.int16, device="cuda")
+        at = torch.zeros(2, dtype=torch.int32, device="cuda")
+        for n in (1, 2, 701, capacity):
+            k1, v1 = keys.clone(), values.clone()
+            want = torch.full((rows, 4098), 7, dtype=torch.int16, device="cuda")
+            for b in range(rows):
+                self.k.attention_wide(
+                    p(att_in[b]), p(k1[b, 1]), p(v1[b, 1]), p(scale), p(exp), p(work),
+                    p(want[b]), n, capacity, self.stream,
+                )
+            at.copy_(torch.tensor([n - 1, n], dtype=torch.int32))
+            got = torch.full_like(want, 7)
+            self.k.attention_rows(
+                p(att_in), 6144, p(keys[0, 1]), p(values[0, 1]), keys.stride(0), p(scale),
+                p(exp), p(work), p(got), 4098, p(at[1:]), capacity, rows, self.stream,
+            )
+            np.testing.assert_array_equal(self.host(got), self.host(want), n)
+            np.testing.assert_array_equal(self.host(keys), self.host(k1), n)
+            np.testing.assert_array_equal(self.host(values), self.host(v1), n)
 
     def test_resolve_matches_exact_dot_for_every_row(self):
         p = self.gen.ptr
