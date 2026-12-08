@@ -26,7 +26,7 @@ expected = {
     "oboro-verifier": {"oboro-core", "oboro-pcs"},
     "oboro": {
         "oboro-core", "oboro-pcs", "oboro-ir", "oboro-moe",
-        "oboro-cuda", "oboro-prover", "oboro-verifier",
+        "oboro-cuda", "oboro-prover", "oboro-sha512-simd", "oboro-verifier",
     },
     "oboro-cli": {"oboro"},
 }
