@@ -165,8 +165,10 @@ class Graph:
         self.values = torch.empty_like(self.keys)
         self.work = torch.empty((32, single.STEPS), dtype=torch.int16, device=dev)
         self.errors = torch.zeros(1, dtype=torch.int32, device=dev)
-        self.flags = torch.zeros((32, PREFILL, 2), dtype=torch.int16, device=dev)
-        self.factors = torch.empty(PREFILL, dtype=torch.float64, device=dev)
+        self.flags = torch.zeros(
+            (32, requests * PREFILL, 2), dtype=torch.int16, device=dev
+        )
+        self.factors = torch.empty(requests * PREFILL, dtype=torch.float64, device=dev)
         self.unbounded = torch.full(
             (requests,), float("inf"), dtype=torch.float64, device=dev
         )
@@ -277,17 +279,23 @@ class Graph:
             ys.append(y)
         return ys
 
-    def forward(self, tokens, start, cap, careful, request):
-        """Evaluate into the capture rows. With a request index the rows are positions
-        start..start+len(tokens)-1 of that request (prefill); with None, row b is
-        position `start` of request b (one decode step of the batch)."""
+    def forward(self, tokens, rows_at, cap, careful, decode):
+        """Evaluate into the capture rows; row i is position rows_at[i][1] of request
+        rows_at[i][0]. A decode step holds one row per request, all at one position;
+        a prefill holds each request's consecutive positions from zero."""
         torch = self.torch
         t = len(tokens)
-        decode = request is None
-        # (request, position) of each row.
-        rows_at = [(b, start) for b in range(t)] if decode else [
-            (request, start + i) for i in range(t)
-        ]
+        # Rotation spans: (first row, rows, first position, position step).
+        if decode:
+            spans = [(0, t, rows_at[0][1], 0)]
+        else:
+            spans = []
+            for i, (b, position) in enumerate(rows_at):
+                if spans and rows_at[i - 1] == (b, position - 1):
+                    first, n, at, _ = spans[-1]
+                    spans[-1] = (first, n + 1, at, 1)
+                else:
+                    spans.append((i, 1, position, 1))
         rows = self.embed.index_select(0, tokens)
         att_in = torch.empty((t, 6144), dtype=torch.int16, device=rows.device)
         att_out = torch.empty((t, 4098), dtype=torch.int16, device=rows.device)
@@ -302,19 +310,20 @@ class Graph:
             self.x(cap, base + 2).copy_(self.x(cap, base))
             q, k, v = self.project(cap, base, 3, 4 * layer, decode)
             for src, heads, col in ((q, 32, 0), (k, 8, 4096)):
-                self.k.rotate(
-                    ptr(src),
-                    src.stride(0),
-                    ptr(self.rope),
-                    ptr(att_in[:, col:]),
-                    att_in.stride(0),
-                    heads,
-                    start,
-                    0 if decode else 1,
-                    t,
-                    ptr(self.errors),
-                    self.stream,
-                )
+                for first, n, at, step in spans:
+                    self.k.rotate(
+                        ptr(src[first:]),
+                        src.stride(0),
+                        ptr(self.rope),
+                        ptr(att_in[first:, col:]),
+                        att_in.stride(0),
+                        heads,
+                        at,
+                        step,
+                        n,
+                        ptr(self.errors),
+                        self.stream,
+                    )
             att_in[:, 5120:].copy_(v)
             for i, (b, position) in enumerate(rows_at):
                 self.k.attention_wide(
@@ -329,10 +338,11 @@ class Graph:
                     single.STEPS,
                     self.stream,
                 )
-            if start == 0:
-                att_out[0, :4096].view(8, 4, 128).copy_(
-                    v[0].view(8, 1, 128).expand(8, 4, 128)
-                )
+            for i, (_, position) in enumerate(rows_at):
+                if position == 0:
+                    att_out[i, :4096].view(8, 4, 128).copy_(
+                        v[i].view(8, 1, 128).expand(8, 4, 128)
+                    )
             self.flags[layer, :t] = att_out[:, 4096:]
             if careful:
                 self.resolve_contexts(layer, rows_at, att_in, att_out)
@@ -373,19 +383,18 @@ class Graph:
             att_out[i, 4096:].zero_()
             self.host_contexts += 1
 
-    def step(self, tokens, start, cap, request=None):
+    def step(self, tokens, rows_at, cap, decode):
         """Optimistic evaluation, replayed with host contexts if any is uncertified.
-        A request index makes this the prefill of that request; None, a decode step
-        of every request at position `start`."""
+        Prefill resolves contexts layer by layer; a decode step replays only when
+        needed."""
         torch = self.torch
         self.errors.zero_()
         self.flags.zero_()
-        # Prefill resolves contexts layer by layer. A decode step replays only when needed.
-        careful = request is not None
-        winners = self.forward(tokens, start, cap, careful, request)
+        careful = not decode
+        winners = self.forward(tokens, rows_at, cap, careful, decode)
         if not careful and bool(self.flags.any()):
             self.errors.zero_()
-            winners = self.forward(tokens, start, cap, True, request)
+            winners = self.forward(tokens, rows_at, cap, True, decode)
         if int(self.errors.item()):
             raise ArithmeticError("a canonical result is nonfinite or saturated")
         widths = torch.empty(
@@ -486,29 +495,40 @@ def generate(graph, prompts, outs, started):
     histories = [list(prompt) for prompt in prompts]
     winners = [[] for _ in prompts]
     grids = [[] for _ in prompts]
-    prefills = []
     stream_start = time.monotonic()
+    # One prefill for every request: their prompts are rows of one evaluation.
+    prefill_cap = torch.empty(
+        (len(prompts) * PREFILL, WORDS), dtype=torch.int16, device="cuda"
+    )
+    tokens = torch.tensor(
+        [t for h in histories for t in h[:PREFILL]], dtype=torch.long, device="cuda"
+    )
+    rows_at = [(b, i) for b in range(len(prompts)) for i in range(PREFILL)]
+    chosen, widths = profiled(
+        torch, "prefill", lambda: graph.step(tokens, rows_at, prefill_cap, False)
+    )
+    rows = prefill_cap.cpu().numpy().view(np.uint16)
+    del prefill_cap
+    widths, chosen = widths.cpu().numpy(), chosen.tolist()
     for b, history in enumerate(histories):
-        begun = time.monotonic()
-        prefill_cap = torch.empty((PREFILL, WORDS), dtype=torch.int16, device="cuda")
-        tokens = torch.tensor(history[:PREFILL], dtype=torch.long, device="cuda")
-        chosen, widths = profiled(
-            torch, f"prefill {b}", lambda: graph.step(tokens, 0, prefill_cap, request=b)
-        ) if b == 1 else graph.step(tokens, 0, prefill_cap, request=b)
-        sinks[b].put(prefill_cap.cpu().numpy().view(np.uint16))
-        del prefill_cap
-        winners[b] += chosen.tolist()
-        grids[b].append(widths.cpu().numpy())
+        block = slice(b * PREFILL, (b + 1) * PREFILL)
+        sinks[b].put(rows[block])
+        winners[b] += chosen[block]
+        grids[b].append(widths[block])
         history.append(winners[b][-1])
-        prefills.append(time.monotonic() - begun)
+    prefilled = time.monotonic() - stream_start
+    prefills = [prefilled] * len(prompts)
     decode_start = time.monotonic()
     cap = torch.empty((len(prompts), WORDS), dtype=torch.int16, device="cuda")
     for p in range(PREFILL, single.STEPS):
         tokens = torch.tensor([h[p] for h in histories], dtype=torch.long, device="cuda")
+        rows_at = [(b, p) for b in range(len(prompts))]
         if p == 700:
-            chosen, widths = profiled(torch, "decode 700", lambda: graph.step(tokens, p, cap))
+            chosen, widths = profiled(
+                torch, "decode 700", lambda: graph.step(tokens, rows_at, cap, True)
+            )
         else:
-            chosen, widths = graph.step(tokens, p, cap)
+            chosen, widths = graph.step(tokens, rows_at, cap, True)
         rows = cap.cpu().numpy().view(np.uint16)
         widths = widths.cpu().numpy()
         for b, word in enumerate(chosen.tolist()):
