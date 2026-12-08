@@ -2,7 +2,8 @@
 # Slurm body for one end-to-end run on h100-sxm-8-0 from the synced checkout.
 # Usage (from the checkout on the cluster): COMMIT=<sha> [ARMS="opts;opts"] bash scripts/brr/job.sh
 # Each ;-separated ARMS entry is one e2e.py run with those options, in order. Leading
-# NAME=value words of an entry set that arm's environment, e.g. "TARGET_CPU=x86-64-v4 --no-verify".
+# NAME=value words of an entry set that arm's environment, e.g. "TARGET_CPU=x86-64-v3 --no-verify",
+# or "SRC=/abs/other-checkout COMMIT=<sha> --no-verify" for an arm built from another checkout.
 set -euo pipefail
 fx=/tmp/oboro192-fidelity-nHiQuidq   # node-local model and pinned venv; rebuild with scripts/h200 if gone
 saved=$HOME/brr-fixtures; mkdir -p "$saved"

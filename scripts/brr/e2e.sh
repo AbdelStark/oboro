@@ -1,16 +1,17 @@
 #!/bin/bash
 # Build the issuer, receiver and device library from SRC, lay out a fresh workspace
 # under WORK and run scripts/brr/e2e.py on the frozen slot-1 prompts.
-# COMMIT names the source revision (the synced tree has no .git).
+# COMMIT names the source revision (the synced tree has no .git). SRC in the environment
+# replaces the SRC argument, so one job can run arms of two checkouts.
 # Usage: e2e.sh SRC MODEL_DIR VENV_DIR PROMPTS_JSONL WORK [e2e.py options]
 set -euo pipefail
-src=$(realpath "$1") model=$(realpath "$2") venv=$(realpath "$3") prompts=$(realpath "$4") work=$5
+src=$(realpath "${SRC:-$1}") model=$(realpath "$2") venv=$(realpath "$3") prompts=$(realpath "$4") work=$5
 export RUSTUP_TOOLCHAIN=1.95.0 PATH=$HOME/.cargo/bin:$HOME/cuda-12.8/bin:$PATH CUDA_HOME=$HOME/cuda-12.8
 mkdir "$work"; base=$(realpath "$work")
 echo "commit ${COMMIT:-unknown}"; nproc; nvidia-smi --query-gpu=name,driver_version --format=csv,noheader
 # One target directory per checkout and CPU: cargo names artifacts and records sources
 # relative to the package, so a checkout older than the last build would look fresh.
-cpu=${TARGET_CPU:-x86-64-v3}; target=/tmp/brr-target-$(basename "$src")-$cpu
+cpu=${TARGET_CPU:-x86-64-v4}; target=/tmp/brr-target-$(basename "$src")-$cpu
 echo "issuer target-cpu $cpu"
 (cd "$src" && RUSTFLAGS="-C target-cpu=$cpu" OBORO_CUDA_ARCH=sm_90a CARGO_TARGET_DIR=$target \
    cargo build -q --offline --locked --release -p oboro --features cuda,simd-sha512 --example prove_llama_singleton)
