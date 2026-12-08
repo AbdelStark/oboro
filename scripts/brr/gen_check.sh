@@ -6,7 +6,11 @@ set -euo pipefail
 export PATH=$HOME/cuda-12.8/bin:$PATH CUDA_HOME=$HOME/cuda-12.8
 fx=/tmp/oboro192-fidelity-nHiQuidq
 echo "commit ${COMMIT:-unknown}"; nproc
-bash "$(dirname "$0")/../h200/device_generation_check.sh" "$PWD" "$fx/model" "$fx/venv/bin/python" \
-  "/tmp/brr-gen-${SLURM_JOB_ID:-manual}" \
-  /tmp/oboro198-long-numeric-{dZkPPk6u,01-i0hqxZMD,02-kd4TNVsK,03-TTwkoFSi,04-BS0zQ1nE}/output
-rm -rf "/tmp/brr-gen-${SLURM_JOB_ID:-manual}/out"/*/captures.bf16le
+work=/tmp/brr-gen-${SLURM_JOB_ID:-manual}
+# PROFILE=1 also prints where one prefill and one decode step spend their time.
+[[ -n ${PROFILE:-} ]] && export OBORO_GEN_PROFILE=1
+bash "$(dirname "$0")/../h200/device_generation_check.sh" "$PWD" "$fx/model" "$fx/venv/bin/python" "$work" \
+  /tmp/oboro198-long-numeric-{dZkPPk6u,01-i0hqxZMD,02-kd4TNVsK,03-TTwkoFSi,04-BS0zQ1nE}/output || status=$?
+[[ -n ${PROFILE:-} ]] && grep -A40 "^profile" "$work/time.txt" | cut -c1-200
+rm -rf "$work/out"/*/captures.bf16le
+exit "${status:-0}"

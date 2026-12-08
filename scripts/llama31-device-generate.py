@@ -21,6 +21,7 @@ import shutil
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -68,6 +69,48 @@ def ptr(t):
     return ctypes.c_void_p(t.data_ptr())
 
 
+class DeviceModel:
+    """The pinned checkpoint, each tensor uploaded as its shard is read. The shards
+    hash on other threads meanwhile; every digest is checked before this returns,
+    so no position is evaluated on an unpinned weight."""
+
+    def __init__(self, api, path, changed_k_control):
+        import torch
+        from safetensors import safe_open
+
+        proof = api.read_json(api.DOC / "llama31-8b-public-singleton-proof.json")
+        pair = api.read_json(api.DOC / "llama31-8b-public-pair-proof.json")
+        if (
+            api.file_hash(path / "tokenizer.json")
+            != pair["statement"]["tokenizer"]["sha256"]
+        ):
+            raise ValueError("unrecognized tokenizer")
+        specs = proof["checkpoint"]["shards"]
+        expected = [s["sha256"] for s in specs]
+        if changed_k_control:
+            # A P1 control changes exactly the first physical shard.
+            from llama31_l1_model_pins import CHANGED_SHARD, SHARD
+
+            expected = [CHANGED_SHARD if e == SHARD else e for e in expected]
+        self.raw = {}
+        with ThreadPoolExecutor(len(specs)) as pool:
+            digests = [pool.submit(api.file_hash, path / s["file"]) for s in specs]
+            for spec in specs:
+                shard = path / spec["file"]
+                if shard.stat().st_size != spec["bytes"]:
+                    raise ValueError("unexpected checkpoint shard")
+                with safe_open(shard, framework="pt", device="cpu") as f:
+                    for key in sorted(f.keys()):
+                        t = f.get_tensor(key)
+                        if key in self.raw or t.dtype != torch.bfloat16:
+                            raise ValueError("invalid or duplicate checkpoint tensor")
+                        self.raw[key] = t.view(torch.int16).to("cuda")
+            if [d.result() for d in digests] != expected:
+                raise ValueError("unexpected checkpoint shard")
+        if len(self.raw) != 291:
+            raise ValueError("incorrect checkpoint inventory")
+
+
 class Graph:
     """Device-resident weights and the causal K/V of each request of one batch."""
 
@@ -89,7 +132,7 @@ class Graph:
         groups.append((len(SLOTS) - 1, (0,)))
         for first, group in groups:
             names = [SLOTS[first + i - group[0]][0] for i in group]
-            w = words(np.concatenate([model.raw[n] for n in names]))
+            w = torch.cat([model.raw.pop(n) for n in names])
             if bool(((w & 0x7F80) == 0x7F80).any()):
                 raise ValueError("nonfinite model weight")
             self.weights[first] = w
@@ -101,11 +144,9 @@ class Graph:
             (self.launches, 1 + requests * VOCAB), dtype=torch.int32, device=dev
         )
         self.decode_out = torch.empty((requests, VOCAB), dtype=torch.int16, device=dev)
-        self.embed = words(model.raw["model.embed_tokens.weight"])
+        self.embed = model.raw.pop("model.embed_tokens.weight")
         self.gamma = {
-            key: words(model.raw[key])
-            for key in model.raw
-            if key.endswith("norm.weight")
+            key: model.raw[key] for key in model.raw if key.endswith("norm.weight")
         }
         self.rope = words(model.rope)
         self.silu = words(ops._unaries()[1])
@@ -417,6 +458,26 @@ class Sink:
             raise self.errors[0]
 
 
+def profiled(torch, label, run):
+    """Under OBORO_GEN_PROFILE, print where the device and the host spend `run`."""
+    if not os.environ.get("OBORO_GEN_PROFILE"):
+        return run()
+    from torch.profiler import ProfilerActivity, profile
+
+    torch.cuda.synchronize()
+    begun = time.monotonic()
+    with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA]) as prof:
+        result = run()
+        torch.cuda.synchronize()
+    wall = time.monotonic() - begun
+    events = prof.key_averages()
+    device = sum(e.self_device_time_total for e in events) / 1e6
+    print(f"profile {label}: wall {wall:.3f} s, device kernels {device:.3f} s", file=sys.stderr)
+    print(events.table(sort_by="self_device_time_total", row_limit=12), file=sys.stderr)
+    print(events.table(sort_by="self_cpu_time_total", row_limit=12), file=sys.stderr)
+    return result
+
+
 def generate(graph, prompts, outs, started):
     """Prefill each request, then decode all of them together, one position per step.
     Returns one finalizer per request."""
@@ -431,7 +492,9 @@ def generate(graph, prompts, outs, started):
         begun = time.monotonic()
         prefill_cap = torch.empty((PREFILL, WORDS), dtype=torch.int16, device="cuda")
         tokens = torch.tensor(history[:PREFILL], dtype=torch.long, device="cuda")
-        chosen, widths = graph.step(tokens, 0, prefill_cap, request=b)
+        chosen, widths = profiled(
+            torch, f"prefill {b}", lambda: graph.step(tokens, 0, prefill_cap, request=b)
+        ) if b == 1 else graph.step(tokens, 0, prefill_cap, request=b)
         sinks[b].put(prefill_cap.cpu().numpy().view(np.uint16))
         del prefill_cap
         winners[b] += chosen.tolist()
@@ -442,7 +505,10 @@ def generate(graph, prompts, outs, started):
     cap = torch.empty((len(prompts), WORDS), dtype=torch.int16, device="cuda")
     for p in range(PREFILL, single.STEPS):
         tokens = torch.tensor([h[p] for h in histories], dtype=torch.long, device="cuda")
-        chosen, widths = graph.step(tokens, p, cap)
+        if p == 700:
+            chosen, widths = profiled(torch, "decode 700", lambda: graph.step(tokens, p, cap))
+        else:
+            chosen, widths = graph.step(tokens, p, cap)
         rows = cap.cpu().numpy().view(np.uint16)
         widths = widths.cpu().numpy()
         for b, word in enumerate(chosen.tolist()):
@@ -600,9 +666,7 @@ def main():
     )
     if rope[:8192] != short.read_bytes():
         raise ValueError("short and full RoPE coefficient tables disagree")
-    model = api.Model(
-        args.model, short, "canonical-bf16", changed_k_control=args.changed_k_control
-    )
+    model = DeviceModel(api, args.model, args.changed_k_control)
     model.rope = np.frombuffer(rope, dtype="<u2").reshape(1024, 128)
     graph = Graph(model, Kernels(path), len(prompts))
     del model
