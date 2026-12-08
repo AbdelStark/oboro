@@ -218,21 +218,6 @@ pub(super) struct IssuanceCounts {
     pub receipts_reused: usize,
 }
 
-impl IssuanceCounts {
-    /// Add the counts of another worker.
-    pub(super) fn absorb(&mut self, other: Self) {
-        self.reconstruct += other.reconstruct;
-        self.publish += other.publish;
-        self.tile_timings.contractions += other.tile_timings.contractions;
-        self.tile_timings.openings += other.tile_timings.openings;
-        self.tile_timings.encoding += other.tile_timings.encoding;
-        self.base_source_builds += other.base_source_builds;
-        self.receipts_generated += other.receipts_generated;
-        self.receipts_published += other.receipts_published;
-        self.receipts_reused += other.receipts_reused;
-    }
-}
-
 #[derive(Clone, Copy)]
 pub(super) struct RegisteredSlot<'a> {
     pub directory: &'a Path,

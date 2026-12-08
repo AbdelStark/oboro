@@ -361,6 +361,22 @@ fn append_member(mut part: &File, name: &str, bytes: &[u8]) -> Result<()> {
 /// One registered slot of a session lane: its index, its tiles and its cohorts.
 type LaneSlot<'a> = (u32, RegisteredSlot<'a>, &'a [JointCohort<'a>]);
 
+// Here rather than beside the type: only the joint issuer's examples merge workers.
+impl IssuanceCounts {
+    /// Add the counts of another worker.
+    fn absorb(&mut self, other: Self) {
+        self.reconstruct += other.reconstruct;
+        self.publish += other.publish;
+        self.tile_timings.contractions += other.tile_timings.contractions;
+        self.tile_timings.openings += other.tile_timings.openings;
+        self.tile_timings.encoding += other.tile_timings.encoding;
+        self.base_source_builds += other.base_source_builds;
+        self.receipts_generated += other.receipts_generated;
+        self.receipts_published += other.receipts_published;
+        self.receipts_reused += other.receipts_reused;
+    }
+}
+
 /// Run `job` on every item with `workers` threads, each taking the next item not
 /// yet started. Results come back in item order.
 fn each_item<T: Sync, R: Send>(
