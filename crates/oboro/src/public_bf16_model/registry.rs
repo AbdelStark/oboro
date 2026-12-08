@@ -51,7 +51,7 @@ impl ModelRegistry {
 
     /// Encode the RFC-0018 AD-5 single-weight negative control. The digest below
     /// covers the same 291 ordered raw tensor digests as PINNED_INVENTORY, with
-    /// only layer zero K[0,0] changed from 0xbdd6 to 0xbdd5. Return bytes only.
+    /// only layer zero `K[0,0]` changed from 0xbdd6 to 0xbdd5. Return bytes only.
     /// The public decoder and all verification entry points retain their usual pin.
     #[cfg(feature = "proving")]
     pub fn encode_changed_k_control(
