@@ -9,6 +9,7 @@ use oboro::public_bf16_model::{
 use oboro::public_bf16_projection::{Bf16ProjectionAnchor, PublicProjectionContext};
 use singleton_files::receipt_name;
 use singleton_issuer::{publish_receipt, IssuanceCounts, RegisteredSlot};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// One cohort's rows for a single projection slot, and where its receipts go.
@@ -244,6 +245,7 @@ impl RegisteredSlot<'_> {
         session: &Session,
         (slot, anchor): (u32, &Bf16ProjectionAnchor),
         tile: std::ops::Range<usize>,
+        planes: Option<Vec<i8>>,
         counts: &mut IssuanceCounts,
     ) -> Result<()> {
         let limits = WireLimits::default();
@@ -270,15 +272,11 @@ impl RegisteredSlot<'_> {
             words,
             &self.directory.join(format!("{}.salts", tile.start)),
         )?;
-        let source = Bf16ResidentSource::build(
-            gpu,
-            words,
-            k,
-            anchor.weight_grid,
-            &anchor.levels[0],
-            anchor.source_ids[0],
-            salts,
-        )?;
+        let (level, id) = (&anchor.levels[0], anchor.source_ids[0]);
+        let source = match planes {
+            Some(packed) => Bf16ResidentSource::from_planes(gpu, packed, level, id, salts)?,
+            None => Bf16ResidentSource::build(gpu, words, k, anchor.weight_grid, level, id, salts)?,
+        };
         if source.tree.root() != anchor.root {
             return Err("reconstructed BF16 source root differs from registry".into());
         }
@@ -361,6 +359,19 @@ fn append_member(mut part: &File, name: &str, bytes: &[u8]) -> Result<()> {
 /// One registered slot of a session lane: its index, its tiles and its cohorts.
 type LaneSlot<'a> = (u32, RegisteredSlot<'a>, &'a [JointCohort<'a>]);
 
+/// A lane's digit planes by slot and tile: built by the first pass that claims
+/// the tile, reused by the later passes and taken by the tile's opening.
+type Planes = Vec<Vec<Mutex<Option<Vec<i8>>>>>;
+
+/// One empty plane cell per tile of each slot of a lane.
+fn plane_cells(slots: &[LaneSlot]) -> Planes {
+    let cells = |r: &RegisteredSlot| r.anchors.iter().map(|_| Mutex::new(None)).collect();
+    slots
+        .iter()
+        .map(|(_, registered, _)| cells(registered))
+        .collect()
+}
+
 // Here rather than beside the type: only the joint issuer's examples merge workers.
 impl IssuanceCounts {
     /// Add the counts of another worker.
@@ -421,6 +432,7 @@ fn each_item<T: Sync, R: Send>(
 /// frame digests, by slot and then tile.
 fn claim_early(
     slots: &[LaneSlot],
+    planes: &[Vec<Mutex<Option<Vec<i8>>>>],
     gpu: &(dyn GpuKernelBackend + Sync),
     parts: &[File],
     workers: usize,
@@ -429,18 +441,31 @@ fn claim_early(
     let mut tiles = Vec::new();
     for (i, (slot, registered, cohorts)) in slots.iter().enumerate() {
         let (_, k) = registered.joint_shape(cohorts)?;
-        for (anchor, offset, end) in registered.reply_tiles(cohorts)? {
-            tiles.push((i, *slot, registered, *cohorts, anchor, k, offset..end));
+        for (t, (anchor, offset, end)) in registered.reply_tiles(cohorts)?.into_iter().enumerate() {
+            let cell = planes
+                .get(i)
+                .and_then(|s| s.get(t))
+                .ok_or("no plane cell")?;
+            tiles.push((i, *slot, registered, *cohorts, anchor, k, offset..end, cell));
         }
     }
     let claims = each_item(&tiles, workers, counts, |tile, counts| {
-        let (_, slot, registered, cohorts, anchor, k, rows) = tile;
-        let start = Instant::now();
-        let words = &registered.weights[rows.start * k..rows.end * k];
-        let planes = Bf16ResidentSource::planes(words, *k, anchor.weight_grid, &anchor.levels[0])?;
-        counts.reconstruct += start.elapsed();
+        let (_, slot, registered, cohorts, anchor, k, rows, cell) = tile;
+        let mut cell = cell.lock().expect("tile planes");
+        if cell.is_none() {
+            let start = Instant::now();
+            let words = &registered.weights[rows.start * k..rows.end * k];
+            let level = &anchor.levels[0];
+            *cell = Some(Bf16ResidentSource::planes(
+                words,
+                *k,
+                anchor.weight_grid,
+                level,
+            )?);
+            counts.reconstruct += start.elapsed();
+        }
         let name = receipt_name(*slot, u32::try_from(rows.start)?);
-        let tile = (name.as_str(), *anchor, &planes[..]);
+        let tile = (name.as_str(), *anchor, cell.as_deref().unwrap_or_default());
         registered.claim_tile(gpu, cohorts, &[], parts, tile, rows.clone(), counts)
     })?;
     let mut out = vec![Vec::new(); slots.len()];
@@ -457,6 +482,7 @@ fn claim_early(
 fn prove_reply(
     slots: &[LaneSlot],
     issued: &[Vec<Vec<Option<[u8; 64]>>>],
+    planes: &[Vec<Mutex<Option<Vec<i8>>>>],
     gpu: &(dyn GpuKernelBackend + Sync),
     session: &Session,
     workers: usize,
@@ -472,13 +498,32 @@ fn prove_reply(
                 .get(i)
                 .and_then(|s| s.get(t))
                 .map_or(&[][..], Vec::as_slice);
-            tiles.push((*slot, registered, *cohorts, issued, anchor, offset..end));
+            let cell = planes.get(i).and_then(|s| s.get(t));
+            tiles.push((
+                *slot,
+                registered,
+                *cohorts,
+                issued,
+                anchor,
+                offset..end,
+                cell,
+            ));
         }
     }
     each_item(&tiles, workers, counts, |tile, counts| {
-        let (slot, registered, cohorts, issued, anchor, rows) = tile;
+        let (slot, registered, cohorts, issued, anchor, rows, cell) = tile;
+        let planes = cell.and_then(|c| c.lock().expect("tile planes").take());
         let at = (*slot, *anchor);
-        registered.prove_reply_tile(gpu, cohorts, issued, session, at, rows.clone(), counts)
+        registered.prove_reply_tile(
+            gpu,
+            cohorts,
+            issued,
+            session,
+            at,
+            rows.clone(),
+            planes,
+            counts,
+        )
     })?;
     Ok(())
 }
@@ -826,6 +871,7 @@ pub(super) fn run_session(args: &[String]) -> Result<()> {
         .map(|_| (0..replies * early).map(|_| None).collect())
         .collect();
     let mut claimed = vec![Vec::new(); slots.len()];
+    let mut planes = None;
     let mut done = 0;
     while done < early {
         wait_for(|| groups() >= early.min(done + 4) || go.is_some_and(Path::exists))?;
@@ -870,7 +916,8 @@ pub(super) fn run_session(args: &[String]) -> Result<()> {
             .zip(&pass)
             .map(|((i, slot), c)| Ok((u32::try_from(slot)?, registered(slot, i)?, &c[..])))
             .collect::<Result<Vec<_>>>()?;
-        let digests = claim_early(&lane, &gpu, &parts, workers, &mut counts)?;
+        let planes = planes.get_or_insert_with(|| plane_cells(&lane));
+        let digests = claim_early(&lane, planes, &gpu, &parts, workers, &mut counts)?;
         drop(lane);
         for (s, (tiles, rows)) in digests.into_iter().zip(pass).enumerate() {
             claimed[s].resize(tiles.len(), vec![None; replies * early]);
@@ -979,7 +1026,8 @@ pub(super) fn run_session(args: &[String]) -> Result<()> {
         .map(|((i, slot), c)| Ok((u32::try_from(slot)?, registered(slot, i)?, &c[..])))
         .collect::<Result<Vec<_>>>()?;
     // The session driver appends each group's activations, while the replies generate.
-    prove_reply(&lane, &issued, &gpu, &session, workers, &mut counts)?;
+    let planes = planes.as_deref().unwrap_or_default();
+    prove_reply(&lane, &issued, planes, &gpu, &session, workers, &mut counts)?;
     report(
         "llama31_public_reply_issuance",
         (targets.len(), 0..targets.iter().map(|t| t.3).sum()),
@@ -1177,6 +1225,7 @@ mod tests {
         prove_reply(
             &[(2, slot, &reply[..])],
             &[],
+            &[],
             &gpu,
             &session,
             2,
@@ -1238,6 +1287,7 @@ mod tests {
         assert!(prove_reply(
             &[(2, slot, &reply[..1])],
             &[],
+            &[],
             &gpu,
             &session,
             1,
@@ -1258,28 +1308,33 @@ mod tests {
             ..cohort(&dir, ctx, &expected)
         }];
         let lane = [(2, slot, &unbound[..])];
-        let early = claim_early(&lane, &gpu, &session.parts[..1], 2, &mut counts).unwrap();
+        let planes = plane_cells(&lane);
+        let early = claim_early(&lane, &planes, &gpu, &session.parts[..1], 2, &mut counts).unwrap();
         assert_eq!(early.len(), 1);
         assert_eq!(members("e.tar"), c[..1]);
+        assert!(planes[0][0].lock().unwrap().is_some());
         // No cohort is opened before its request.
         let unbound_session = Session {
             parts: vec![archive("u.tar")],
             openings: archive("unbound.tar"),
             replies: 1,
         };
-        assert!(prove_reply(&lane, &[], &gpu, &unbound_session, 1, &mut counts).is_err());
+        assert!(prove_reply(&lane, &[], &[], &gpu, &unbound_session, 1, &mut counts).is_err());
         assert!(members("u.tar").is_empty() && members("unbound.tar").is_empty());
         let issued = vec![vec![vec![Some(early[0][0][0]), None]]];
         let mut counts = IssuanceCounts::default();
+        // The opening takes the planes the early claims built.
         prove_reply(
             &[(2, slot, &reply[..])],
             &issued,
+            &planes,
             &gpu,
             &session,
             2,
             &mut counts,
         )
         .unwrap();
+        assert!(planes[0][0].lock().unwrap().is_none());
         assert_eq!((members("e.tar"), members("f.tar")), (c[..1].to_vec(), d));
         let later = members("later.tar");
         let view = |i: usize| ReplyClaims {
@@ -1301,6 +1356,7 @@ mod tests {
         prove_reply(
             &[(2, slot, &reply[..])],
             &wrong,
+            &[],
             &gpu,
             &session,
             2,

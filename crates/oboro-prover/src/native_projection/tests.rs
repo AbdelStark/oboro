@@ -43,9 +43,27 @@ fn check_digit_source(backend: &dyn GpuKernelBackend) {
     assert_eq!(source.tree.root(), reference.root());
     // The resident form has the same digits and tree, and reads back any columns
     // in the order asked, repeats included.
-    let resident = Bf16ResidentSource::build(backend, &raw, 3, grid, &spec, 42, salts).unwrap();
+    let resident =
+        Bf16ResidentSource::build(backend, &raw, 3, grid, &spec, 42, salts.clone()).unwrap();
     assert_eq!(resident.packed, expected);
     assert_eq!(resident.tree.root(), reference.root());
+    // Kept planes give the same source; planes of another shape or another leaf
+    // count are refused.
+    let planes = Bf16ResidentSource::planes(&raw, 3, grid, &spec).unwrap();
+    assert_eq!(planes, expected);
+    let kept = Bf16ResidentSource::from_planes(backend, planes, &spec, 42, salts.clone()).unwrap();
+    assert_eq!(kept.tree.root(), reference.root());
+    assert!(
+        Bf16ResidentSource::from_planes(backend, vec![0; 63], &spec, 42, salts.clone()).is_err()
+    );
+    assert!(Bf16ResidentSource::from_planes(
+        backend,
+        expected.clone(),
+        &spec,
+        42,
+        salts[1..].to_vec()
+    )
+    .is_err());
     let asked = [15, 0, 7, 7, 8];
     assert_eq!(
         resident.columns(backend, &asked).unwrap(),
