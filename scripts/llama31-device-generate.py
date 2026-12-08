@@ -581,7 +581,9 @@ def generate(graph, prompts, outs, started):
         torch, "prefill", lambda: graph.step(tokens, rows_at, prefill_cap, False)
     )
     rows = prefill_cap.cpu().numpy().view(np.uint16)
+    # Return its 14 GB to the device: the issuer lanes run beside the decode.
     del prefill_cap
+    torch.cuda.empty_cache()
     widths, chosen = widths.cpu().numpy(), chosen.tolist()
     for b, history in enumerate(histories):
         block = slice(b * PREFILL, (b + 1) * PREFILL)

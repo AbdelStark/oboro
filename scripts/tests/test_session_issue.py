@@ -24,7 +24,7 @@ adapter = load("oboro_session_verify", "inferenceproofs-verify.py")
 # Appends what a lane appends: one claims member per tile to every group part of every
 # reply, then each tile's opening. 111 slots hold two tiles.
 ISSUER = """#!/usr/bin/env python3
-import json, os, sys, tarfile
+import json, os, sys, tarfile, time
 from pathlib import Path
 def member(name, data):
     info = tarfile.TarInfo(name)
@@ -41,8 +41,13 @@ if sys.argv[1] == "open-enrolled-embedding":
         (directory / str(pos) / "embedding.bin").write_bytes(f"row {token}".encode())
     print("{}")
     sys.exit()
-_, stage, run, registration, captures, pin, pins, first, end, *shards = sys.argv
+_, stage, run, registration, captures, pin, go, first, end, *shards = sys.argv
 assert stage == "reply" and Path(run, "registry.bin").is_file() and os.environ["OBORO_TILE_WORKERS"] in "24"
+assert go.startswith("@") and os.environ["OBORO_EARLY_GROUPS"] == "16"
+while not os.path.exists(go[1:]):
+    time.sleep(0.01)
+pins = Path(go[1:]).read_text()
+assert pins, "stopped"
 run, replies, tiles = Path(run), len(pins.split(",")), 0
 assert len(captures.split(",")) == replies
 for b in range(replies):
@@ -144,6 +149,21 @@ class SessionIssue(unittest.TestCase):
             # Every complete group was appended before the writer stopped.
             self.assertEqual(members(base / "staged/00/group-30.tar")["224.bf16"], activation(0, 30, 224))
             self.assertEqual(members(base / "staged/00/group-31.tar"), {})
+
+    def test_stopped_lanes_end_without_their_requests(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            (base / "issuer").write_text(ISSUER)
+            (base / "issuer").chmod(0o700)
+            (base / "session/enrolled/public").mkdir(parents=True)
+            (base / "session/enrolled/public/registry.bin").write_bytes(b"registry")
+            (base / "session/enroll.json").write_text(json.dumps(
+                {"registry_sha512": hashlib.sha512(b"registry").hexdigest()}))
+            driver.stage_parts(base, 1)
+            lanes = driver.Lanes(base, base / "session", base, [base / "capture"], [])
+            lanes.stop()
+            self.assertTrue(all(f.exception() is not None for f in lanes.running))
+            self.assertEqual({lanes.go(first).read_text() for first, _ in driver.LANES}, {""})
 
     def test_lanes_append_into_released_parts_that_the_adapter_verifies(self):
         with tempfile.TemporaryDirectory() as tmp:

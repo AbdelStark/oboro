@@ -4,10 +4,11 @@
 BASE holds issuer, receiver, forward.so, model/ and src/ (the checkout).
 Stages: commit (one-time, timed apart), prove (device generation of all five
 requests by one process that decodes them together, its captures in /dev/shm,
-while a writer appends each group's activations to its part; then one issuance
-of the session: every tile is opened once for all five replies and the lanes
-append straight into the released parts; CO-9 counts this wall per reply on
-one GPU), then verification of the session by
+while a writer appends each group's activations to its part and the issuer
+lanes claim every reply's prompt groups; then the rest of one issuance of the
+session: every tile is opened once for all five replies and the lanes append
+straight into the released parts; CO-9 counts this wall per reply on one GPU),
+then verification of the session by
 the independent receiver, the controls it must reject (a changed output token,
 another registry, one changed byte in each kind of receipt member) and the
 published corpus digests of every capture. Prints one JSON line.
@@ -192,14 +193,20 @@ def run(a, base, scratch):
     gen.symlink_to(scratch / "gen")
     release = session / "release"
     release.mkdir()
-    # Each group's activations go into its part as soon as its capture holds the group.
+    # Each group's activations go into its part as soon as its capture holds the group,
+    # and the lanes claim the prompt groups as soon as the captures hold them.
     done = threading.Event()
     paths = {i: scratch / f"gen-{n}/out/{j:02}/captures.bf16le"
              for n, requests in enumerate(GENERATORS) for j, i in enumerate(requests)}
-    activations = driver["Activations"](driver["stage_parts"](release, 5), [paths[i] for i in range(5)], done)
+    captures = [paths[i] for i in range(5)]
+    activations = driver["Activations"](driver["stage_parts"](release, 5), captures, done)
     activations.start()
+    running = driver["Lanes"](base, session, release, captures, shards)
     try:
         generate(base, src, a.prompts, gen, scratch)
+    except BaseException:
+        running.stop()
+        raise
     finally:
         done.set()
     generated = now()
@@ -211,7 +218,8 @@ def run(a, base, scratch):
         reply = json.loads((numeric / "reply.json").read_bytes())
         (numeric / "request.bin").write_bytes(encode(prompt, reply))
         replies.append((prompt, reply))
-    row = driver["issue_session"](base, session, release, numerics, shards, a.lanes, activations=activations)
+    row = driver["issue_session"](base, session, release, numerics, shards, a.lanes,
+                                  activations=activations, running=running)
     proved = now()
     out["prove_s"] = round(proved - t, 2)
     out["issue_s"] = round(row["issuance_wall_seconds"], 2)
@@ -219,9 +227,12 @@ def run(a, base, scratch):
     out["proof_bytes"] = row["proof_bytes"]
     out["co9_gpu_s_per_reply"] = round(out["prove_s"] / 5, 2)
     threads = {}  # thread-seconds by issuer phase, summed over the lanes
-    for log in release.glob("tiles-*.json"):
-        tiles = json.loads(log.read_bytes())
-        parts = {k: v for k, v in tiles.items() if k.endswith("_us") and k != "worker_us"}
+    walls = ("worker_us", "early_claims_wall_us", "request_wait_us")
+    lanes = [json.loads(log.read_bytes()) for log in release.glob("tiles-*.json")]
+    # Seconds from the lanes' start, with generation, until the last one claimed its prompt groups.
+    out["early_claims_done_s"] = round(max(x["early_claims_wall_us"] for x in lanes) / 1e6, 2)
+    for tiles in lanes:
+        parts = {k: v for k, v in tiles.items() if k.endswith("_us") and k not in walls}
         parts.update(parts.pop("opening_parts_us", {}))
         for key, us in parts.items():
             threads[key.removesuffix("_us")] = threads.get(key.removesuffix("_us"), 0) + us / 1e6
