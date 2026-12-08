@@ -91,10 +91,6 @@ bash scripts/h200/device_generation_check.sh . MODEL PYTHON WORK RECORDED_OUTPUT
 
 The check regenerates each recorded request in one process and compares its capture, activation grid, final KV, reply and position records. On one H100 all five frozen slot-1 requests matched their recorded runs, at about 12 s per request after a 22 s model load. [Measurement](../../docs/measurements/llama31-8b-h100-device-graph-generation.json)
 
-## Compare issuer builds on one full reply
-
-`scripts/h200/issuer_full_reply.sh` issues every tile of one recorded reply with the hosted lane layout for each `NAME=SOURCE=RUSTFLAGS` build given. It then runs a second pass, which verifies every saved opening before reusing it. For each pass it prints wall time and summed phase times, and it prints each build's claims digest. Successor salts are fresh, so opening bytes differ between runs but claims must not. On one H100 with 16 CPUs, the faster row fold and level encoder with an x86-64-v3 build cut issuance from 102.3 s to 91.3 s. Accumulating digit diagonals on the device then brought it to 83.3 s. The claims were identical in every build. [Measurement](../../docs/measurements/llama31-8b-h100-full-reply-issuance-ab.json)
-
 ## Reduce the completed hosted sessions
 
 Keep each slot's original `io/prompts.jsonl` before the runner clears its staging directory. Pass each tape alongside its completed run directory. The reducer checks the token order and the manifest's tape digest. It identifies the session by its manifest slot, which lets three independently allocated result roots reuse a run ID. It uses the frozen harness's recorded monotonic release timestamps, generation marks and bound GPU count.

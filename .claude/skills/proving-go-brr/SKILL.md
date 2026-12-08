@@ -30,7 +30,7 @@ Milestone ladder: 2x, 5x, 10x, 20x, 50x, 100x. Every rung is a full-session meas
 2. **Verification.** The independent verifier accepts every receipt. Record its wall time. A faster prover must not move cost onto a verifier the benchmark charges for.
 3. **Rejection.** The changed-model control, a byte flip in each receipt section and the full `negative_controls.rs` suite are all rejected. Every new reduction, batching or compression step adds a deterministic negative control there that forges its specific weakness.
 4. **Security budget.** 128-bit post-quantum soundness, SHA-512 for every Fiat-Shamir and Merkle hash, Policy 3 unique decoding, TV = 0 wherever the old path had it, and causal absorb-before-squeeze. When the format changes, write the soundness arithmetic down in the RFC.
-5. **Same-format changes** keep the claims digest identical (currently `22ce329bdda778914f12f2ed9ba63edd` for request 00). Openings use fresh salts, so a second pass must verify them instead.
+5. **Same-format changes** keep every claims frame byte-identical: a frame depends only on the weights and the captures. Openings use fresh salts, so a second pass must verify them instead.
 
 A result that skips a gate is not a result. Record it as `unverified` and do not count it.
 

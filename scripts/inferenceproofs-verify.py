@@ -107,29 +107,13 @@ def write_cohort(public, archive_path, shapes=(8, 32)):
                 archive.addfile(cohort_member(name, os.fstat(f.fileno()).st_size), f)
 
 
-def pack(public, destination, grouped=False, linked=False):
+def pack(public, destination, grouped=False):
     if destination.exists() or destination.is_symlink():
         raise FileExistsError(destination)
     with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
         stage = Path(temp) / "parts"
         stage.mkdir()
-        if linked:
-            # `public` is the issuer's run directory: one GG/public package per group.
-            groups = sorted(n for n in bounded_names(public, 64) if re.fullmatch("[0-9]{2}", n))
-            if not groups or groups != [f"{g:02}" for g in range(len(groups))]:
-                raise ValueError("expected consecutive group directories from 00")
-            for g in groups:
-                write_cohort(public / g / "public", stage / f"group-{g}.tar", range(1, 33))
-            if (public / "openings").is_dir():  # one opening per tile for the whole reply
-                names = sorted(bounded_names(public / "openings", 336))
-                if len(names) != 336:
-                    raise ValueError("wrong number of openings")
-                with tarfile.open(stage / "openings.tar", "x:", format=tarfile.USTAR_FORMAT, copybufsize=1 << 20) as archive:
-                    for name in names:
-                        public_file(public / "openings" / name, part_path(name, 0)[1])
-                        with (public / "openings" / name).open("rb") as f:
-                            archive.addfile(cohort_member(name, os.fstat(f.fileno()).st_size), f)
-        elif grouped:
+        if grouped:
             write_cohort(public, stage / "cohort.tar")
         else:
             for name, source in short_files(public):
@@ -365,13 +349,11 @@ def verify(io, job, binary):
 
 
 def main():
-    if len(sys.argv) == 4 and sys.argv[1] in ("pack-short", "pack-short-cohort", "pack-linked"):
-        pack(Path(sys.argv[2]), Path(sys.argv[3]), grouped=sys.argv[1] == "pack-short-cohort",
-             linked=sys.argv[1] == "pack-linked")
+    if len(sys.argv) == 4 and sys.argv[1] in ("pack-short", "pack-short-cohort"):
+        pack(Path(sys.argv[2]), Path(sys.argv[3]), grouped=sys.argv[1] == "pack-short-cohort")
         return
     if sys.argv[1:] != ["verify", "/io/job.json", "/io/out.json"]:
-        raise SystemExit("expected verify /io/job.json /io/out.json, pack-short[-cohort] PUBLIC NEW_DIRECTORY "
-                         "or pack-linked RUN NEW_DIRECTORY")
+        raise SystemExit("expected verify /io/job.json /io/out.json or pack-short[-cohort] PUBLIC NEW_DIRECTORY")
     io = Path(os.environ.get("IPROOFS_IO", "/io"))
     job = io / "job.json"
     public_file(job, 128 << 10)

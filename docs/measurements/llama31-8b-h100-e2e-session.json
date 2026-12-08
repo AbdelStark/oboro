@@ -1,0 +1,43 @@
+{
+ "schema_version": 1,
+ "kind": "llama31_8b_h100_e2e_session",
+ "evidence_class": "MeasuredHardware",
+ "date_utc": "2026-12-08",
+ "scope": "Frozen slot-1 session (requests 00-04, 512+512 tokens) end to end on one H100 SXM: one-time commit, then the prove stage (device generation of all five requests, then one issuance of the session, in which every registered tile is opened once for all five replies and the lanes append claims, inputs and openings straight into the released USTAR parts). CO-9 counts prove-stage wall x 1 bound GPU / 5 replies. Host-administered rehearsal, not the hosted H200 image.",
+ "method": "scripts/brr/job.sh -> scripts/brr/e2e.sh -> scripts/brr/e2e.py",
+ "format": "RFC-0009 session opening: Regime B-Sync, OBPO v2, one receipt for the five replies. The session is accepted or rejected as a whole.",
+ "hardware": {"node": "h100-sxm-8-0", "gpu": "NVIDIA H100 80GB HBM3, driver 580.173.02", "allocated_cpus": 16, "cpu": "Xeon Platinum 8480CL, 8 cores x 2 threads (affinity 1-8,113-120)", "bound_gpus": 1},
+ "session": {
+  "slurm_job": 10171, "source_commit": "4b657e3",
+  "env": "OBORO_PACKED_CLAIMS=1; 10 issuer lanes, 2 tile workers each and 4 on the head lane, GLIBC_TUNABLES=glibc.malloc.hugetlb=1",
+  "commit_s": 162.28, "generation_s_all_five": 88.02, "prove_s": 286.3,
+  "issue_s": 197.6, "durability_s": 0.02,
+  "durability_note": "A helper synchronizes every part once a second during issuance, so the final synchronization of the 161 parts and their directories found nothing left to write.",
+  "proof_bytes_session": 147630786560,
+  "co9_gpu_s_per_reply": 57.26,
+  "speedup_vs_h100_baseline": 2.57,
+  "issuer_thread_s_per_reply": {"openings": 413.8, "contractions": 123.4, "encoding": 54.9, "base_reconstruction": 35.1, "publication": 35.0, "weight_read": 11.3, "capture_read": 6.6},
+  "opening_parts_thread_s_per_reply": {"claims_hash": 125.9, "ligerito": 89.3, "activation_fold": 69.2, "rounding_check": 46.8, "row_fold": 41.2, "weight_gemv": 4.2},
+  "gates": {
+   "captures_match_published_corpus": "5/5",
+   "receiver_accepts_session": true,
+   "verify_native_s": 1911.55,
+   "verify_note": "One receiver process for the five replies. The opening pass ran on the 16 allocated CPUs; the causal replay of the five replies ran on one.",
+   "controls_rejected": {
+    "changed_output": "OBR-VRFY-011, 0.34 s",
+    "changed_registry": "OBR-WIRE-009, 0.78 s",
+    "flipped_embedding": "OBR-PCS-005, 0.19 s",
+    "flipped_activation": "OBR-WIRE-009, 0.58 s",
+    "flipped_claims": "OBR-IR-010, 10.91 s",
+    "flipped_claims_last_reply": "OBR-PCS-005, 10.54 s",
+    "flipped_opening": "OBR-PCS-005, 10.45 s"
+   },
+   "gates_pass": true
+  }
+ },
+ "notes": [
+  "Gate 5 (unchanged claims digest) does not apply: the claims frames are byte-identical in form, but the receipt is a new format with one opening per tile for the session.",
+  "Jobs 10181 and 10182 (generation probes) ran on another GPU of this node while this job was verifying. The prove stage had finished before they started.",
+  "The baseline is job 10116 in llama31-8b-h100-e2e-baseline.json: 147.25 GPU-s per reply, five receipts of 31.69 GB."
+ ]
+}
