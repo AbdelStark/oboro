@@ -228,16 +228,20 @@ def run(a, base, scratch):
     out["proof_bytes"] = row["proof_bytes"]
     out["co9_gpu_s_per_reply"] = round(out["prove_s"] / 5, 2)
     threads = {}  # thread-seconds by issuer phase, summed over the lanes
+    cpu = {}  # on-CPU seconds by opening part, summed over the lanes
     walls = ("worker_us", "early_claims_wall_us", "request_wait_us")
     lanes = [json.loads(log.read_bytes()) for log in release.glob("tiles-*.json")]
     # Seconds from the lanes' start, with generation, until the last one claimed its prompt groups.
     out["early_claims_done_s"] = round(max(x["early_claims_wall_us"] for x in lanes) / 1e6, 2)
     for tiles in lanes:
         parts = {k: v for k, v in tiles.items() if k.endswith("_us") and k not in walls}
+        for key, us in parts.pop("opening_parts_cpu_us", {}).items():
+            cpu[key] = cpu.get(key, 0) + us / 1e6
         parts.update(parts.pop("opening_parts_us", {}))
         for key, us in parts.items():
             threads[key.removesuffix("_us")] = threads.get(key.removesuffix("_us"), 0) + us / 1e6
     out["issuer_thread_s_per_reply"] = {k: round(v / 5, 1) for k, v in threads.items()}
+    out["issuer_cpu_s_per_reply"] = {k: round(v / 5, 1) for k, v in cpu.items()}
     sampler.done.set()
     out["generation_node"] = sampler.span(t, generated)
     out["issuance_node"] = sampler.span(generated, proved)

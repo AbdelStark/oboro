@@ -300,7 +300,7 @@ impl Bf16ProjectionAnchor {
         if c.diagonals.len() != c.activations.len() {
             return Err(invalid("joint claims omit or add a position"));
         }
-        let started = std::time::Instant::now();
+        let started = profile::start();
         let frame = c.frame(self.rows, cap);
         profile::add(profile::CLAIMS_ENCODE, started);
         frame
@@ -313,7 +313,7 @@ impl Bf16ProjectionAnchor {
         if outputs.len() != c.activations.len() || c.diagonals.len() != c.activations.len() {
             return Err(invalid("joint claims omit or add a position"));
         }
-        let started = std::time::Instant::now();
+        let started = profile::start();
         for ((&grid, y), sums) in c.grids.iter().zip(outputs).zip(c.diagonals) {
             Bf16ProjectionContractions::verify_diagonal_outputs(
                 self.weight_grid,
@@ -331,7 +331,7 @@ impl Bf16ProjectionAnchor {
     /// The served words of one cohort: each row's single rounding of its
     /// diagonals, under the same bounds the prover's check applies.
     fn served_words(&self, c: &Bound) -> Result<Vec<Vec<u16>>, OboroError> {
-        let started = std::time::Instant::now();
+        let started = profile::start();
         let words = c
             .grids
             .iter()
@@ -365,7 +365,7 @@ impl Bf16ProjectionAnchor {
                 .iter()
                 .map(|c| {
                     let frame = self.cohort_frame(c, cap)?;
-                    let started = std::time::Instant::now();
+                    let started = profile::start();
                     let digest = frame_digest(&frame);
                     profile::add(profile::CLAIMS_HASH, started);
                     Ok((digest, if keep { frame } else { Vec::new() }))
@@ -471,13 +471,13 @@ impl Bf16ProjectionAnchor {
                     .map(|&power| (lambda * power).to_m31_limbs().map(|w| w.value() as i32))
                     .chain([[0; 16]])
                     .collect();
-                let started = std::time::Instant::now();
+                let started = profile::start();
                 add_activation(&mut input, x, grid, &scaled)?;
                 profile::add(profile::ACTIVATION_FOLD, started);
                 if !fold_claims {
                     continue;
                 }
-                let started = std::time::Instant::now();
+                let started = profile::start();
                 let by_diagonal = fold_rows(&row_weights, sums, dw + grid.len() - 1);
                 profile::add(profile::ROW_FOLD, started);
                 let at_position = by_diagonal
@@ -867,10 +867,10 @@ impl Bf16ProjectionAnchor {
             return Err(invalid("joint claims omit or add a position or diagonal"));
         }
         let cap = limits.max_obp_bytes.min(MAX_FRAME);
-        let started = std::time::Instant::now();
+        let started = profile::start();
         let frame = claims_frame_bytes(diagonals, self.rows, layout.prefix - TAG_BYTES, cap)?;
         profile::add(profile::CLAIMS_ENCODE, started);
-        let started = std::time::Instant::now();
+        let started = profile::start();
         let digest = frame_digest(&frame);
         profile::add(profile::CLAIMS_HASH, started);
         Ok((frame, digest))
