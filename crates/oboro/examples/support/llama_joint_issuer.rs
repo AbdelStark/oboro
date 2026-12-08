@@ -719,14 +719,8 @@ pub(super) fn run_session(args: &[String]) -> Result<()> {
             Ok((slot, &cohorts[..]))
         })
         .collect::<Result<Vec<_>>>()?;
+    // The session driver appends each group's activations, while the replies generate.
     prove_reply(&registered, &gpu, &session, workers, &mut counts)?;
-    let t = Instant::now();
-    for (slot, .., cohorts) in &held {
-        for (part, cohort) in session.parts.iter().zip(cohorts) {
-            append_member(part, &format!("{slot:03}.bf16"), &activation_bytes(cohort))?;
-        }
-    }
-    counts.publish += t.elapsed();
     report(
         "llama31_public_reply_issuance",
         (targets.len(), 0..targets.iter().map(|t| t.3).sum()),

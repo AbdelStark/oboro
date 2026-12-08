@@ -3,7 +3,8 @@
 
 BASE holds issuer, receiver, forward.so, model/ and src/ (the checkout).
 Stages: commit (one-time, timed apart), prove (device generation of all five
-requests by one process that decodes them together, then one issuance
+requests by one process that decodes them together, its captures in /dev/shm,
+while a writer appends each group's activations to its part; then one issuance
 of the session: every tile is opened once for all five replies and the lanes
 append straight into the released parts; CO-9 counts this wall per reply on
 one GPU), then verification of the session by
@@ -107,10 +108,10 @@ def generate(base, src, prompts, gen, scratch):
                          OMP_NUM_THREADS="2", OPENBLAS_NUM_THREADS="2", CUBLAS_WORKSPACE_CONFIG=":4096:8")))
     if any([process.wait() for process in running]):  # wait for all before failing
         raise RuntimeError("a generator process failed")
-    gen.mkdir(exist_ok=True)  # under --shm it links to /dev/shm
-    for n, requests in enumerate(GENERATORS):
+    gen.mkdir(exist_ok=True)  # it links to /dev/shm
+    for n, requests in enumerate(GENERATORS):  # links, so the activation writer's paths stay valid
         for j, i in enumerate(requests):
-            (scratch / f"gen-{n}" / "out" / f"{j:02}").rename(gen / f"{i:02}")
+            (gen / f"{i:02}").symlink_to(scratch / f"gen-{n}" / "out" / f"{j:02}")
 
 
 def verify(base, session, label, replies, pin, *, flip=None, registry_flip=False):
@@ -159,15 +160,14 @@ def main():
     p.add_argument("prompts", type=Path, help="five 512-token JSON prompt lines, slot 1 order")
     p.add_argument("--lanes", type=int, default=10)
     p.add_argument("--no-verify", action="store_true", help="time only; the result does not count")
-    p.add_argument("--shm", action="store_true", help="experiment: keep the captures in /dev/shm")
     a = p.parse_args()
     base = a.base.resolve()
-    scratch = Path("/dev/shm", base.name) if a.shm else base
+    # The captures, 28 GB, stay in memory and count against the job's --mem.
+    scratch = Path("/dev/shm", base.name)
     try:
         run(a, base, scratch)
     finally:
-        if a.shm:
-            shutil.rmtree(scratch, ignore_errors=True)
+        shutil.rmtree(scratch, ignore_errors=True)
 
 
 def run(a, base, scratch):
@@ -177,7 +177,7 @@ def run(a, base, scratch):
     shards = sorted((base / "model").glob("model-*-of-00004.safetensors"))
     session = base / "session"
     session.mkdir()
-    out = {"commit": os.environ.get("COMMIT", "unknown"), "shm": a.shm}
+    out = {"commit": os.environ.get("COMMIT", "unknown")}
     sampler = Sampler(base)
 
     t = now()
@@ -188,10 +188,20 @@ def run(a, base, scratch):
 
     t = now()
     gen = base / "gen"
-    if a.shm:
-        (scratch / "gen").mkdir(parents=True)
-        gen.symlink_to(scratch / "gen")
-    generate(base, src, a.prompts, gen, scratch)
+    (scratch / "gen").mkdir(parents=True)
+    gen.symlink_to(scratch / "gen")
+    release = session / "release"
+    release.mkdir()
+    # Each group's activations go into its part as soon as its capture holds the group.
+    done = threading.Event()
+    paths = {i: scratch / f"gen-{n}/out/{j:02}/captures.bf16le"
+             for n, requests in enumerate(GENERATORS) for j, i in enumerate(requests)}
+    activations = driver["Activations"](driver["stage_parts"](release, 5), [paths[i] for i in range(5)], done)
+    activations.start()
+    try:
+        generate(base, src, a.prompts, gen, scratch)
+    finally:
+        done.set()
     generated = now()
     out["generation_s"] = round(generated - t, 2)
     encode = runpy.run_path(str(src / "scripts/h200/request.py"))["encode"]
@@ -201,9 +211,7 @@ def run(a, base, scratch):
         reply = json.loads((numeric / "reply.json").read_bytes())
         (numeric / "request.bin").write_bytes(encode(prompt, reply))
         replies.append((prompt, reply))
-    release = session / "release"
-    release.mkdir()
-    row = driver["issue_session"](base, session, release, numerics, shards, a.lanes)
+    row = driver["issue_session"](base, session, release, numerics, shards, a.lanes, activations=activations)
     proved = now()
     out["prove_s"] = round(proved - t, 2)
     out["issue_s"] = round(row["issuance_wall_seconds"], 2)
@@ -222,9 +230,8 @@ def run(a, base, scratch):
     out["generation_node"] = sampler.span(t, generated)
     out["issuance_node"] = sampler.span(generated, proved)
     (session / "samples.json").write_text(json.dumps(sampler.rows))
-    if a.shm:  # the gates read only the small records
-        for numeric in numerics:
-            (numeric / "captures.bf16le").unlink()
+    for numeric in numerics:  # the gates read only the small records
+        (numeric / "captures.bf16le").unlink()
     # Captures must match the published corpus, checked in every arm.
     fidelity = []
     for numeric, c in zip(numerics, corpus["requests"]):

@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 import struct
 import tempfile
+import threading
+import time
 import unittest
 
 
@@ -20,7 +22,7 @@ driver = load("oboro_session_driver", "llama31-h200-session.py")
 adapter = load("oboro_session_verify", "inferenceproofs-verify.py")
 
 # Appends what a lane appends: one claims member per tile to every group part of every
-# reply, each tile's opening, then one activation member per slot. 111 slots hold two tiles.
+# reply, then each tile's opening. 111 slots hold two tiles.
 ISSUER = """#!/usr/bin/env python3
 import json, os, sys, tarfile
 from pathlib import Path
@@ -53,9 +55,6 @@ for slot in range(int(first), int(end)):
                 append(run / f"{b:02}" / f"group-{g:02}.tar", name, f"claims {b} {g} {name}".encode())
         append(run / "openings.tar", name, f"opening {name}".encode())
         tiles += 1
-    for b in range(replies):
-        for g in range(32):
-            append(run / f"{b:02}" / f"group-{g:02}.tar", f"{slot:03}.bf16", bytes(2))
 print(json.dumps(dict(receipts_published=tiles, receipts_reused=0)))
 """
 
@@ -101,7 +100,51 @@ else:
 """
 
 
+# A capture of one input and one output word per slot; slot s of position p of reply b
+# takes input word b + p + s.
+TINY = (900, [(4 * s, 2) for s in range(225)])
+
+
+def capture(b):
+    return b"".join(struct.pack("<HH", (b + p + s) % 65536, 0) for p in range(1023) for s in range(225))
+
+
+def activation(b, g, slot):
+    return b"".join(struct.pack("<H", (b + p + slot) % 65536) for p in range(32 * g, min(1023, 32 * g + 32)))
+
+
+def members(path):
+    """Every member of a USTAR part, by name."""
+    data, found, at = path.read_bytes(), {}, 0
+    while data[at:at + 512].strip(bytes(1)):
+        name, size = data[at:at + 100].rstrip(bytes(1)).decode(), int(data[at + 124:at + 135], 8)
+        found[name] = data[at + 512:at + 512 + size]
+        at += 512 + size + -size % 512
+    return found
+
+
 class SessionIssue(unittest.TestCase):
+    def setUp(self):
+        self.real_capture = driver.CAPTURE
+        driver.CAPTURE = TINY
+
+    def tearDown(self):
+        driver.CAPTURE = self.real_capture
+
+    def test_activations_fail_on_a_capture_short_of_its_reply(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            (base / "capture").write_bytes(capture(0)[:-900])
+            generated = threading.Event()
+            generated.set()
+            writer = driver.Activations(driver.stage_parts(base, 1), [base / "capture"], generated)
+            writer.start()
+            with self.assertRaisesRegex(ValueError, "ends before its reply"):
+                writer.finish()
+            # Every complete group was appended before the writer stopped.
+            self.assertEqual(members(base / "staged/00/group-30.tar")["224.bf16"], activation(0, 30, 224))
+            self.assertEqual(members(base / "staged/00/group-31.tar"), {})
+
     def test_lanes_append_into_released_parts_that_the_adapter_verifies(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
@@ -122,14 +165,29 @@ class SessionIssue(unittest.TestCase):
                 numeric = base / "gen" / f"{b:02}"
                 numeric.mkdir(parents=True)
                 (numeric / "request.bin").write_bytes(adapter.request_bytes(prompt, reply))
+                (numeric / "captures.bf16le").write_bytes(capture(b))
                 pairs.append((prompt, reply))
                 numerics.append(numeric)
 
             def issue(label, count):
                 release = base / label
                 release.mkdir()
-                row = driver.issue(base, session, release, numerics[0], [], 4) if count == 1 else \
-                    driver.issue_session(base, session, release, numerics[:count], [], 4)
+                if count == 1:
+                    row = driver.issue(base, session, release, numerics[0], [], 4)
+                else:
+                    # The activations are written while the captures still grow.
+                    generated, paths = threading.Event(), [base / f"growing-{b}" for b in range(count)]
+                    writer = driver.Activations(driver.stage_parts(release, count), paths, generated)
+                    writer.start()
+                    for b, path in enumerate(paths):
+                        with path.open("xb", buffering=0) as stream:
+                            data = capture(b)
+                            stream.write(data[:len(data) // 2])
+                            time.sleep(0.2)
+                            stream.write(data[len(data) // 2:])
+                    generated.set()
+                    row = driver.issue_session(base, session, release, numerics[:count], [], 4,
+                                               activations=writer)
                 names = sorted(p.relative_to(release / "parts").as_posix()
                                for p in (release / "parts").rglob("*") if p.is_file())
                 return release, row, names
@@ -159,6 +217,8 @@ class SessionIssue(unittest.TestCase):
             self.assertEqual(row["proof_bytes"], sum((release / "parts" / n).stat().st_size for n in names))
             self.assertTrue(all((release / "parts" / n).stat().st_size % 10240 == 0 for n in names))
             self.assertFalse((release / "staged").exists())
+            found = members(release / "parts/01/group-31.tar")
+            self.assertEqual((len(found), found["224.bf16"]), (561 + 31, activation(1, 31, 224)))
             rows = [{"request": prompt, "claimed_output": reply} for prompt, reply in pairs]
             out = verify("two-honest", release / "parts", {"session": rows})
             self.assertEqual((out["verdict"], out["raw_exit_code"]), ("accept", 0))
@@ -176,6 +236,7 @@ class SessionIssue(unittest.TestCase):
             # One reply on its own keeps the flat layout of the adapter contract.
             release, row, names = issue("one", 1)
             self.assertEqual(names, [*groups, "openings.tar"])
+            self.assertEqual(members(release / "parts/group-00.tar")["007.bf16"], activation(0, 0, 7))
             self.assertEqual((row["parts"], row["request_sha512"]), (33, row["request_sha512s"][0]))
             out = verify("one-honest", release / "parts", rows[0], OBORO_REPLAY_ARCHIVES="1")
             self.assertEqual(out["verdict"], "accept")

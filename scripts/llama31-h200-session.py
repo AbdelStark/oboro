@@ -14,9 +14,19 @@ from pathlib import Path
 import struct
 import stat
 import subprocess
+import sys
 import tarfile
 import threading
 import time
+
+sys.path.insert(0, os.fspath(Path(__file__).resolve().parent))
+from llama31_capture_layout import OFFSETS, SLOTS, STRIDE  # noqa: E402
+
+# A 512 + 512 reply feeds 1023 positions to the graph, in groups of 32.
+POSITIONS, GROUP = 1023, 32
+GROUPS = -(-POSITIONS // GROUP)
+# Bytes per captured position, and the byte offset and length of each slot's input.
+CAPTURE = (STRIDE, [(OFFSETS[s], 2 * k) for s, (_, k, _) in enumerate(SLOTS)])
 
 
 def record(path, value):
@@ -83,11 +93,90 @@ def publish_parts(stage, destination, parts):
     sync_directory(destination.parent)
 
 
-def member(name, data):
-    """One canonical USTAR member: header, payload and zero padding to a block."""
+def append(part, name, chunks):
+    """Append one canonical USTAR member, header, payload and zeros to a block, in a
+    single write: other writers append to the same part, and an append-mode write
+    lands whole at its end. A short write would tear the member, so it fails."""
+    size = sum(len(c) for c in chunks)
     info = tarfile.TarInfo(name)
-    info.size = len(data)
-    return info.tobuf(tarfile.USTAR_FORMAT) + data + bytes(-len(data) % tarfile.BLOCKSIZE)
+    info.size = size
+    header, pad = info.tobuf(tarfile.USTAR_FORMAT), bytes(-size % tarfile.BLOCKSIZE)
+    if os.writev(part, [header, *chunks, pad]) != len(header) + size + len(pad):
+        raise OSError("short archive append")
+
+
+def stage_parts(release, replies):
+    """The staged release: an empty part for every group of every reply, and one for
+    the openings. Writers append members to them in any order."""
+    stage = release / "staged"
+    stage.mkdir()
+    for b in range(replies):
+        (stage / f"{b:02}").mkdir()
+        for g in range(GROUPS):
+            (stage / f"{b:02}" / f"group-{g:02}.tar").touch(exist_ok=False)
+    (stage / "openings.tar").touch(exist_ok=False)
+    return stage
+
+
+class Activations(threading.Thread):
+    """Append each group's projection inputs to its part, one `{slot:03}.bf16` member
+    per slot holding the group's input words of that slot, as soon as the reply's
+    capture holds the group. Captures may still grow: set `generated` once they are
+    complete. A capture that ends short of its reply then fails the writer."""
+
+    def __init__(self, stage, captures, generated, layout=None):
+        super().__init__(daemon=True)
+        self.stage, self.captures, self.generated = stage, captures, generated
+        self.layout, self.error = layout or CAPTURE, None
+
+    def run(self):
+        try:
+            self.write()
+        except BaseException as error:  # noqa: BLE001 - finish() re-raises it
+            self.error = error
+
+    def finish(self):
+        self.join()
+        if self.error is not None:
+            raise self.error
+
+    def write(self):
+        stride, slots = self.layout
+        files, done = [None] * len(self.captures), [0] * len(self.captures)
+        try:
+            while min(done) < GROUPS:
+                finished, moved = self.generated.is_set(), False
+                for b, path in enumerate(self.captures):
+                    if files[b] is None:
+                        try:
+                            files[b] = os.open(path, os.O_RDONLY)
+                        except FileNotFoundError:
+                            continue
+                    held = os.fstat(files[b]).st_size // stride
+                    while done[b] < GROUPS and held >= min(POSITIONS, GROUP * (done[b] + 1)):
+                        self.group(b, done[b], files[b], stride, slots)
+                        done[b], moved = done[b] + 1, True
+                if not moved:
+                    if finished:
+                        raise ValueError("a capture ends before its reply")
+                    time.sleep(0.05)
+        finally:
+            for fd in files:
+                if fd is not None:
+                    os.close(fd)
+
+    def group(self, b, g, capture, stride, slots):
+        first = GROUP * g
+        rows = [os.pread(capture, stride, (first + p) * stride)
+                for p in range(min(GROUP, POSITIONS - first))]
+        if any(len(row) != stride for row in rows):
+            raise ValueError("truncated capture row")
+        part = os.open(self.stage / f"{b:02}" / f"group-{g:02}.tar", os.O_WRONLY | os.O_APPEND)
+        try:
+            for slot, (offset, length) in enumerate(slots):
+                append(part, f"{slot:03}.bf16", [memoryview(r)[offset:offset + length] for r in rows])
+        finally:
+            os.close(part)
 
 
 def write_back(parts, done):
@@ -102,11 +191,14 @@ def write_back(parts, done):
                 os.close(fd)
 
 
-def issue_session(base, session, release, numerics, shards, lanes, *, run_command=measured):
+def issue_session(base, session, release, numerics, shards, lanes, *, run_command=measured,
+                  activations=None):
     """Issue the replies captured in `numerics` together: every registered tile is
-    opened once for all of them. The lanes append claims, activations and openings
-    straight into the USTAR parts, released as `release/parts`: one reply keeps its
-    groups beside `openings.tar`, several keep theirs in one `BB` folder each."""
+    opened once for all of them. The lanes append claims and openings straight into
+    the USTAR parts, released as `release/parts`: one reply keeps its groups beside
+    `openings.tar`, several keep theirs in one `BB` folder each. `activations` is the
+    writer started on `stage_parts(release, ...)` while the replies were generated;
+    without one, a writer appends the activations beside the lanes."""
     issuer = base / "issuer"
     reg = session / "enrolled/public/registry.bin"
     enroll = read(session / "enroll.json")
@@ -114,8 +206,13 @@ def issue_session(base, session, release, numerics, shards, lanes, *, run_comman
     if hashlib.sha512(reg.read_bytes()).hexdigest() != pin:
         raise ValueError("enrolled registry digest mismatch")
     many = len(numerics) > 1
+    if activations is None:
+        generated = threading.Event()
+        generated.set()
+        activations = Activations(stage_parts(release, len(numerics)),
+                                  [numeric / "captures.bf16le" for numeric in numerics], generated)
+        activations.start()
     stage = release / "staged"
-    stage.mkdir()
     os.link(reg, stage / "registry.bin")
 
     def prepare(b):
@@ -129,19 +226,19 @@ def issue_session(base, session, release, numerics, shards, lanes, *, run_comman
                      enroll["private_index_sha512"], directory,
                      *map(str, tokens[:-1]), "--", *shards], release / f"open{suffix}.json")
         folder = stage / f"{b:02}"
-        folder.mkdir()
         (folder / "request.bin").write_bytes(data)
-        # Each group's part starts with its embedding rows. The lanes append the rest.
-        for g in range(32):
-            with (folder / f"group-{g:02}.tar").open("xb") as part:
-                for pos in range(32 * g, min(1023, 32 * g + 32)):
-                    part.write(member(f"emb-{pos % 32}.bin",
-                                      (directory / str(pos) / "embedding.bin").read_bytes()))
+        for g in range(GROUPS):
+            part = os.open(folder / f"group-{g:02}.tar", os.O_WRONLY | os.O_APPEND)
+            try:
+                for pos in range(GROUP * g, min(POSITIONS, GROUP * (g + 1))):
+                    append(part, f"emb-{pos % GROUP}.bin",
+                           [(directory / str(pos) / "embedding.bin").read_bytes()])
+            finally:
+                os.close(part)
         return hashlib.sha512(data).hexdigest()
     with ThreadPoolExecutor(len(numerics)) as pool:
         req_pins = list(pool.map(prepare, range(len(numerics))))
-    (stage / "openings.tar").touch(exist_ok=False)
-    parts = [stage / f"{b:02}" / f"group-{g:02}.tar" for b in range(len(numerics)) for g in range(32)]
+    parts = [stage / f"{b:02}" / f"group-{g:02}.tar" for b in range(len(numerics)) for g in range(GROUPS)]
     parts.append(stage / "openings.tar")
     captures = [os.fspath(numeric / "captures.bf16le") for numeric in numerics]
     if any("," in path for path in captures):
@@ -163,6 +260,7 @@ def issue_session(base, session, release, numerics, shards, lanes, *, run_comman
     try:
         with ThreadPoolExecutor(lanes) as pool:
             rows = list(pool.map(worker, ranges))
+        activations.finish()
     finally:
         done.set()
         writer.join()
