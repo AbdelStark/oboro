@@ -1,0 +1,97 @@
+{
+ "schema_version": 1,
+ "kind": "llama31_8b_h100_e2e_session",
+ "evidence_class": "MeasuredHardware",
+ "date_utc": "2026-12-08",
+ "scope": "Frozen slot-1 session (requests 00-04, 512+512 tokens) end to end on one H100 SXM: one-time commit, then the prove stage (device generation of all five requests by three processes under MPS, then one issuance of the session, in which every registered tile is opened once for all five replies). CO-9 counts prove-stage wall x 1 bound GPU / 5 replies. Host-administered rehearsal, not the hosted H200 image.",
+ "method": "scripts/brr/job.sh -> scripts/brr/e2e.sh -> scripts/brr/e2e.py",
+ "format": "RFC-0009 session opening (Regime B-Sync, OBPO v2). Claims frames carry the packed diagonals only; the verifier derives each served word as the single BF16 rounding of its row of diagonals (RFC-0009, 'Served words derived from the diagonals'). Each opening absorbs Hs over the frame under domain OBORO-OBPC-frame-v2.",
+ "hardware": {
+  "node": "h100-sxm-8-0",
+  "gpu": "NVIDIA H100 80GB HBM3, driver 580.173.02",
+  "allocated_cpus": 16,
+  "cpu": "Xeon Platinum 8480CL, 8 cores x 2 threads",
+  "bound_gpus": 1
+ },
+ "session": {
+  "slurm_job": 10189,
+  "source_commit": "162e97b",
+  "source_commit_note": "094cd1e, on the same branch, only compiles the prover's rounding check behind the proving feature to silence a dead-code warning in the verifier build; the issuer is unchanged.",
+  "env": "Three generator processes under MPS with the requests split 0,3 | 1,4 | 2; 10 issuer lanes, 2 tile workers each and 4 on the head lane, GLIBC_TUNABLES=glibc.malloc.hugetlb=1; issuer built for x86-64-v3; --mem 200G",
+  "commit_s": 158.34,
+  "generation_s_all_five": 50.21,
+  "prove_s": 201.41,
+  "issue_s": 149.85,
+  "durability_s": 0.71,
+  "proof_bytes_session": 132239390720,
+  "co9_gpu_s_per_reply": 40.28,
+  "speedup_vs_h100_baseline": 3.66,
+  "issuer_thread_s_per_reply": {
+   "openings": 328.8,
+   "contractions": 99.6,
+   "publication": 33.4,
+   "base_reconstruction": 34.8,
+   "weight_read": 10.6,
+   "capture_read": 6.1,
+   "encoding": 0.4
+  },
+  "opening_parts_thread_s_per_reply": {
+   "ligerito": 88.8,
+   "claims_encode": 45.0,
+   "rounding_check": 47.4,
+   "row_fold": 41.3,
+   "claims_hash": 35.7,
+   "activation_fold": 29.7,
+   "weight_gemv": 4.2
+  },
+  "contraction_parts_thread_s_per_reply": {
+   "device_sums": 37.0,
+   "digit_lanes": 28.5,
+   "sums_copy": 18.1
+  },
+  "generation_node": {
+   "disk_gb": 16.92,
+   "disk_gb_s": 0.345,
+   "cpu_s": 201.0,
+   "busy_cpus": 4.1,
+   "max_dirty_gb": 11.27
+  },
+  "issuance_node": {
+   "disk_gb": 143.3,
+   "disk_gb_s": 0.954,
+   "cpu_s": 2123.0,
+   "busy_cpus": 14.14,
+   "max_dirty_gb": 17.25
+  },
+  "node_note": "Disk is bytes written by the job's processes during the stage (receipt plus captures still flushing from generation), CPU is the cgroup's CPU-seconds. Issuance wrote 143.3 GB at 0.954 GB/s: it sits on the disk floor.",
+  "receipt_bytes": {
+   "total": 132239390720,
+   "claims_frames_derived": 116600000000,
+   "activations": 12780000000,
+   "openings": 2722000000,
+   "derivation": "Activations, openings and embeddings are unchanged from job 10187 (same members); the claims frames are the rest, 15.4 GB smaller than job 10187's 132.0 GB, the served words they no longer carry."
+  },
+  "gates": {
+   "captures_match_published_corpus": "5/5",
+   "receiver_accepts_session": true,
+   "verify_native_s": 613.65,
+   "verify_note": "One receiver process for the five replies; it derives every served word from the diagonals while it checks the openings and keeps them for the causal replay (636 s in job 10187, which read them from the frames).",
+   "controls_rejected": {
+    "changed_output": "OBR-VRFY-011, 0.22 s",
+    "changed_registry": "OBR-WIRE-009, 6.7 s",
+    "flipped_embedding": "OBR-PCS-005, 0.18 s",
+    "flipped_activation": "OBR-WIRE-009, 6.67 s",
+    "flipped_claims": "OBR-PCS-005, 15.23 s",
+    "flipped_claims_last_reply": "OBR-WIRE-009, 7.44 s",
+    "flipped_opening": "OBR-PCS-005, 15.13 s"
+   },
+   "negative_controls_rs": "92 tests pass, among them the joint vector whose every packed-diagonal bit flip is rejected now that the verifier derives the served words",
+   "gates_pass": true
+  }
+ },
+ "notes": [
+  "Gate 5 (byte-identical claims) does not apply: the frames change format (RFC-0009) and the transcript absorbs a new digest under the -v2 frame domain.",
+  "Predicted before building: receipt 132.2 GB, issuance about 145 s, prove about 196 s, about 39.2 GPU-s per reply. Measured: receipt 132.2 GB, issuance 149.9 s, prove 201.4 s, 40.28.",
+  "The baseline is job 10116 in llama31-8b-h100-e2e-baseline.json: 147.25 GPU-s per reply."
+ ]
+}

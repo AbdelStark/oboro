@@ -105,3 +105,10 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
 - Rounding rows of up to five diagonals in i64 instead of i128 left the rounding check unchanged (44.4 against 44.5 thread-s per reply). Do not expect a gain from narrower integers there; measure where a row's 29 ns go first.
 - `sacct` reports job 10187 at 128 GB requested and a 68.4 GB peak RSS in the batch step. `lucid-gpu submit --mem` raises the request; captures in `/dev/shm` (28 GB) count against it.
 - Under `--shm`, `base/gen` is a symlink into `/dev/shm`, so the harness must create the target before linking and `mkdir(exist_ok=True)` the link.
+
+## Lean receipt (job 10189, commit 162e97b)
+
+- Dropping the served words cut the session receipt by exactly 15.4 GB (147.6 to 132.2 GB) and CO-9 from 41.48 to 40.28. Issuance wall equals the bytes written during it over the disk rate: 143.3 GB / 0.954 GB/s = 150.2 s, measured 149.9 s. Use that formula to predict issuance while the disk binds.
+- The disk rate moves between jobs on the same node: 1.03 GB/s in job 10188, 0.954 GB/s in job 10189. Predict with the lower one.
+- The cgroup CPU barely moved (2,123 CPU-s against 2,160): the bytes left, the per-output arithmetic did not. The CPU floor of this issuer is now 133 s on 16 CPUs, close to the disk floor of the receipt alone (132.2 GB / 0.954 = 139 s).
+- The verifier that derives the words took 614 s against 636 s when it read them.
