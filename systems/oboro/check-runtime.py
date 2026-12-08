@@ -47,7 +47,6 @@ check(
     "unexpected numerical runtime",
 )
 check(os.environ.get("OBORO_REPLAY_ARCHIVES") == "1", "expected indexed native replay")
-check(os.environ.get("OBORO_PACKED_CLAIMS") == "1", "expected packed OBPC issuance")
 gemv = base / "bf16_gemv.so"
 check(
     os.environ.get("OBORO_BF16_GEMV") == str(gemv),

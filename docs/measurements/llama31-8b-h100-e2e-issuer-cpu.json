@@ -1,0 +1,57 @@
+{
+ "schema_version": 1,
+ "kind": "llama31_8b_h100_e2e_session",
+ "evidence_class": "MeasuredHardware",
+ "date_utc": "2026-12-08",
+ "scope": "Frozen slot-1 session (requests 00-04, 512+512 tokens) end to end on one H100 SXM: one-time commit, then the prove stage (device generation of all five requests by three processes under MPS, then one issuance of the session, in which every registered tile is opened once for all five replies and the lanes append claims, inputs and openings straight into the released USTAR parts). CO-9 counts prove-stage wall x 1 bound GPU / 5 replies. Host-administered rehearsal, not the hosted H200 image.",
+ "method": "scripts/brr/job.sh -> scripts/brr/e2e.sh -> scripts/brr/e2e.py",
+ "format": "RFC-0009 session opening (Regime B-Sync, OBPO v2). Each opening absorbs Hs, a SHA-512 tree of fixed shape over the cohort's canonical OBPC frame, under the -v2 transcript domains. Packed claims are the only encoding.",
+ "hardware": {"node": "h100-sxm-8-0", "gpu": "NVIDIA H100 80GB HBM3, driver 580.173.02", "allocated_cpus": 16, "cpu": "Xeon Platinum 8480CL, 8 cores x 2 threads (affinity 1-8,113-120)", "bound_gpus": 1},
+ "session": {
+  "slurm_job": 10187, "source_commit": "8fc34ea",
+  "env": "Three generator processes under MPS with the requests split 0,3 | 1,4 | 2; 10 issuer lanes, 2 tile workers each and 4 on the head lane, GLIBC_TUNABLES=glibc.malloc.hugetlb=1; issuer built for x86-64-v3",
+  "commit_s": 160.92, "generation_s_all_five": 51.99, "prove_s": 207.4,
+  "issue_s": 153.41, "durability_s": 1.41,
+  "proof_bytes_session": 147630428160,
+  "co9_gpu_s_per_reply": 41.48,
+  "speedup_vs_h100_baseline": 3.55,
+  "issuer_thread_s_per_reply": {"openings": 330.3, "contractions": 99.8, "publication": 38.8, "base_reconstruction": 35.8, "weight_read": 10.8, "capture_read": 6.6, "encoding": 0.4},
+  "opening_parts_thread_s_per_reply": {"ligerito": 90.1, "claims_encode": 46.7, "rounding_check": 44.5, "row_fold": 40.4, "claims_hash": 39.6, "activation_fold": 29.1, "weight_gemv": 4.4},
+  "contraction_parts_thread_s_per_reply": {"device_sums": 37.4, "digit_lanes": 28.6, "sums_copy": 17.7},
+  "receipt_bytes": {
+   "claims_frames": 132015000000, "claims_frame_members": 53760,
+   "served_words_in_claims_frames": 15391157760,
+   "served_words_note": "1,504,512 served words of 2 bytes at each of 5,115 positions, derived from the shapes; the rest of the frames are the packed diagonals and per-frame headers.",
+   "activations": 12780000000, "activation_members": 36000,
+   "openings": 2722000000, "opening_members": 336,
+   "embeddings_and_requests": 48000000,
+   "measured_by": "member sizes summed over the 161 released parts of this job, rounded to MB"
+  },
+  "gates": {
+   "captures_match_published_corpus": "5/5",
+   "receiver_accepts_session": true,
+   "verify_native_s": 635.87,
+   "verify_note": "One receiver process for the five replies. The opening pass ran on the 16 allocated CPUs; the causal replays of the five replies ran side by side, one thread each (1,911.55 s with one replay thread in job 10171).",
+   "controls_rejected": {
+    "changed_output": "OBR-VRFY-011, 0.23 s",
+    "changed_registry": "OBR-WIRE-009, 0.58 s",
+    "flipped_embedding": "OBR-PCS-005, 0.18 s",
+    "flipped_activation": "OBR-WIRE-009, 0.58 s",
+    "flipped_claims": "OBR-IR-010, 9.38 s",
+    "flipped_claims_last_reply": "OBR-PCS-005, 9.47 s",
+    "flipped_opening": "OBR-PCS-005, 9.71 s"
+   },
+   "negative_controls_rs": "92 tests pass, among them the new control that forges the frame encoding, its length, its cuts and the order of its runs",
+   "gates_pass": true
+  }
+ },
+ "profile_run": {
+  "slurm_job": 10186, "source_commit": "b575fd5",
+  "note": "Same issuer and generator code without the receiver's threaded replay, no gates: generation 50.44 s, issuance 166.8 s, prove 218.1 s, 43.62 GPU-s per reply. Issuance varied by 13 s between the two runs."
+ },
+ "notes": [
+  "Gate 5 (byte-identical claims) does not apply: the transcript absorbs a new claims digest under new domains (RFC-0009, format change).",
+  "Predicted before building: about 209 s for the prove stage and 42 GPU-s per reply.",
+  "The baseline is job 10116 in llama31-8b-h100-e2e-baseline.json: 147.25 GPU-s per reply."
+ ]
+}

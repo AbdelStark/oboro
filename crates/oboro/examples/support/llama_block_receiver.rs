@@ -6,6 +6,7 @@ use oboro::public_bf16_model::{
 use oboro::OboroError;
 use std::io;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 pub(super) enum Format {
     Scalar,
@@ -18,7 +19,7 @@ struct JointFiles {
     frame_bytes: Vec<JointTileBytes>,
     receipts: ReceiptFiles,
     /// Claims and activation bytes read by every source that shares this cell.
-    read: std::rc::Rc<std::cell::Cell<[u64; 2]>>,
+    read: std::sync::Arc<[AtomicU64; 2]>,
 }
 
 impl JointFiles {
@@ -50,8 +51,7 @@ impl JointFiles {
 impl SingletonReceipts for JointFiles {
     fn next_tile(&mut self, slot: u32, offset: u32) -> std::result::Result<Vec<u8>, OboroError> {
         let bytes = self.receipts.next_tile(slot, offset)?;
-        let [claims, activations] = self.read.get();
-        self.read.set([claims + bytes.len() as u64, activations]);
+        self.read[0].fetch_add(bytes.len() as u64, Relaxed);
         Ok(bytes)
     }
     fn finish(&mut self) -> std::result::Result<(), OboroError> {
@@ -93,8 +93,7 @@ impl JointBlockFiles for JointFiles {
         let data = read_bounded(&path, size)?;
         let rows = decode_activation_rows(&data, positions, width)?;
         self.activation_bytes += size;
-        let [claims, activations] = self.read.get();
-        self.read.set([claims, activations + size as u64]);
+        self.read[1].fetch_add(size as u64, Relaxed);
         Ok(rows)
     }
 }
@@ -549,7 +548,7 @@ fn verify_directories(
         bytes: 0,
         cap: limits.max_obp_bytes.min(32 << 20),
     };
-    let read = std::rc::Rc::new(std::cell::Cell::new([0u64; 2]));
+    let read = std::sync::Arc::new([AtomicU64::new(0), AtomicU64::new(0)]);
     let checked = registry.verify_reply(
         request,
         &embeddings,
@@ -566,7 +565,7 @@ fn verify_directories(
         checked: vec![checked],
         tiles: openings.tiles,
         opening_bytes: openings.bytes,
-        read: read.get(),
+        read: [read[0].load(Relaxed), read[1].load(Relaxed)],
     })
 }
 

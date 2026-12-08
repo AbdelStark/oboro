@@ -12,9 +12,8 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
 
 - Baseline: 147.25 GPU-s per reply. Details in `docs/measurements/llama31-8b-h100-e2e-baseline.json`.
 - Device generation of all five requests takes 87 s, which is 12% of the cost. The H200 split, where generation was 64%, no longer applies.
-- The harness must match the hosted environment, `OBORO_PACKED_CLAIMS=1 OBORO_REPLAY_ARCHIVES=1` (as in `systems/oboro/Dockerfile`):
-  - without packed claims, receipts are 61 GB and the run costs 185 GPU-s per reply;
-  - without indexed replay, each verify extracts about 58 GB and fills the node's `/tmp`.
+- Raw claims made receipts of 61 GB and cost 185 GPU-s per reply (job 10115). Packed claims are the only encoding since iteration 4.
+- A single reply needs indexed replay, `OBORO_REPLAY_ARCHIVES=1` (as in `systems/oboro/Dockerfile`): without it each verify extracts about 58 GB and fills the node's `/tmp`. A session always reads its parts in place.
 - A receipt needs 31.7 GB on disk; a full session needs about 280 GB of node `/tmp`. Verifying each receipt takes about 735 s on one CPU. The changed-output control is rejected in 0.14 s.
 
 ## Issuance on the H100 (jobs 10075–10110, `h100-sxm-8-0`, 16 CPUs)
@@ -85,6 +84,16 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
 - Hashing the four shards on four threads takes 3.7 s instead of 11.2 s.
 - Without MPS, concurrent generators time-slice the GPU: two processes take 78.6 s, three take 71.4 s, five run out of device memory.
 - With MPS (`nvidia-cuda-mps-control -d` starts as the job user), three processes with the requests split `0,3 | 1,4 | 2` take 58.7 s and two take 68.8 s. Every capture matched the corpus.
+
+## Issuer CPU and three generators (iteration 4, jobs 10186, 10187)
+- 41.48 GPU-s per reply: generation 52.0 s, issuance 153.4 s. Details in `docs/measurements/llama31-8b-h100-e2e-issuer-cpu.json`.
+- One MPS daemon started by the job user (`nvidia-cuda-mps-control -d`, pipe and log folders under the work dir, `quit` on exit) serves the registration lanes, the three generators and the issuer lanes.
+- Each generator spends 15.6 s in setup, then about 17 s per request: decode runs at 28.7 ms per step with three processes against 20 ms alone.
+- The receipt is 147.6 GB: claims frames 132.0 GB, served words 15.4 GB of it; activations 12.8 GB; openings 2.7 GB. The packed diagonals take about 15 bytes per output.
+- Hashing the canonical frame as four runs costs 39.6 thread-s per reply against 126 for the logical words.
+- Issuance of the same issuer code took 153.4 s and 166.8 s in two jobs. Repeat a run before trusting a difference under 10%.
+- The receiver takes 636 s with one replay thread per reply. In its opening pass one reader thread unpacks every frame, so that pass uses about 4.5 CPUs.
+- The root disk is a Samsung PM9A3 M.2 (`MZ1L21T9HCLS`) behind LVM. The second, identical drive is unmounted.
 
 ## Process (continued)
 - Gate 5 used to pin a digest (`22ce329b…` for request 00) that `scripts/h200/issuer_full_reply.sh` computed over loose claims files. The session receipt removed that layout and the script, so the gate now states the property instead.

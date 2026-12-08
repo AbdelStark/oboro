@@ -54,13 +54,19 @@ All integers below are fixed-width little-endian. Signed words use two's complem
 Hc = H64("OBORO-OBPR2-context" || registry_pin || LE64(0) || request_pin
          || LE32(role_slot) || LE32(output_row_offset) || H_anchor || LE32(T)
          || concat_p(LE32(p) || LE_i32(e_p) || u8(d_p) || H64(LE16(x_p))))
-Hs = H64("OBORO-OBPR2-claims" || Hc
-         || concat_p(LE32(p) || H64(LE16(outputs_p)) || H64(LE_i32(diagonals_p))))
+F  = the cohort's canonical OBPC claims frame of n bytes (below): Hc, then each
+     position's served words and diagonals
+Hs = H64("OBORO-OBPC-frame-v1" || LE64(n) || H64(F[0..q)) || H64(F[q..2q))
+         || H64(F[2q..3q)) || H64(F[3q..n)))                     q = floor(n / 4)
 ```
 
-The position order is strictly zero through `T−1` in both hashes. Each output vector follows increasing tile-local output row. Each diagonal vector is output-major, then increasing `s`. Advance the same non-clonable `Transcript512` through the following events, in order.
+The position order is strictly zero through `T−1` in `Hc` and in `F`. Each output vector follows increasing tile-local output row. Each diagonal vector is output-major, then increasing `s`.
 
-1. Initialize with ASCII domain `OBORO-public-bf16-joint-diagonal-ext16-v1`. Call `absorb_wire_header` with `ObroHeader::new(ExactCqis16M31Td, flags=0, payload_len=0).encode()` as the component transcript header. The OBPR transport length is determined independently below.
+`F` is the OBPC v2 frame of the claims when that is shorter than their OBPC v1 frame, and the v1 frame otherwise (see "Lossless OBPC v2 claims"). The verifier builds `F` from the claims it parsed, so the transcript sees one frame per cohort whatever bytes carried the claims. `Hs` is a SHA-512 tree of one fixed shape: the length fixes where the four runs start, so two different frames with one `Hs` give a SHA-512 collision, either in a run or in the outer hash. A frame decodes to one set of claims under the cohort's public layout, and it carries `Hc`. So `Hs` binds the context, every served word and every diagonal, as the earlier hash of the logical words did, and the collision term of the budget is unchanged. The four runs let one core hash them side by side.
+
+Advance the same non-clonable `Transcript512` through the following events, in order.
+
+1. Initialize with ASCII domain `OBORO-public-bf16-joint-diagonal-ext16-v2`. Call `absorb_wire_header` with `ObroHeader::new(ExactCqis16M31Td, flags=0, payload_len=0).encode()` as the component transcript header. The OBPR transport length is determined independently below.
 2. `absorb_phase1_root(b"registered-digit-codeword", anchor.root)`, then `absorb_digest(b"joint-context", Hc)`, then `absorb_digest(b"joint-claims", Hs)`. This profile has exactly one initial source root. The ordered hashes bind all activation rows, serving words and accumulators before any of their combining challenges.
 3. Call `squeeze_ext::<Ext16M31>(ChallengePhase::Sumcheck, label)` once per coordinate. In order, draw `low_output_bits` times with label `low-output-coordinate`, `log2(R*)−low_output_bits` times with `high-output-coordinate`, once with `joint-digit-point`, then `T−1` times with `position-coefficient`. Empty groups consume no events. Use the full uniform field, including zero. Each call advances the linear transcript. No counters or extra absorption are inserted between calls.
 4. Continue with the existing recursive opening transcript. Each successor root is necessarily computed after its predecessor fold. It precedes the predecessor's PCS query draws. Authenticate the predecessor's queried symbols before the interlevel batch and quadratic sumcheck. At the terminal level absorb all coefficients before the final query draws. Retain the root/query barriers, single-use round order and zero grinding on every algebraic challenge. [Recursive transcript](../../crates/oboro-pcs/src/interlevel.rs) · [Linear transcript](../../crates/oboro-core/src/transcript.rs)
@@ -123,7 +129,7 @@ The complete fixed-salt vector uses `R=2,K=4,low_output_bits=1`, rows `W=[[1,128
 | 0 | [1,1,+0,1] | (0,1) | [5,1], [1,0] | [133,1] |
 | 1 | [128,0,0.5,−1] | (−1,2) | [−5,2,0], [0,−3,0] | [125.5,−192] |
 
-Registry and request digests repeat bytes 5 and 7 respectively, role slot is 2, offset and epoch zero. Level `(log_rows,log_cols,blowup_bits)` is `(1,3,1)` then `(1,2,1)`, with source IDs 19/20, cap depth two and 1,800 draws per level. Leaf salts repeat bytes 19 and 20 in this fixture. The executable pins `Hc,Hs,r,z,λ_1`, checks coefficient folding independently, opens the registered tree and replays its recursive proof. Its **3,382-byte** OBPR v2 frame has SHA-512 `e691c28b5326a4126f2755563bef3b66e15384ad4f199c25dd9abe5dfee312895710a4d550163e0be345e0231e186b746f47100ac749346460758b1fb3b2e853`. The fixed salts and toy geometry apply only to this conformance vector. [Complete vector and challenges](../../crates/oboro/tests/support/joint_bf16_vector.rs)
+Registry and request digests repeat bytes 5 and 7 respectively, role slot is 2, offset and epoch zero. Level `(log_rows,log_cols,blowup_bits)` is `(1,3,1)` then `(1,2,1)`, with source IDs 19/20, cap depth two and 1,800 draws per level. Leaf salts repeat bytes 19 and 20 in this fixture. The executable pins `Hc,Hs,r,z,λ_1`, checks coefficient folding independently, opens the registered tree and replays its recursive proof. Its **3,382-byte** OBPR v2 frame has SHA-512 `e19e1899c3eaa9a5a36e9004742ac82fd85a697f2bd0aaf0a44c631a16e4380ac69c2b50c9e64c96835ac196cbe3a25c9c9248e2ffa734d178c0973948638283`. The fixed salts and toy geometry apply only to this conformance vector. [Complete vector and challenges](../../crates/oboro/tests/support/joint_bf16_vector.rs)
 
 The following constructive checks are implementation acceptance criteria. For a wrong numerical relation, exercise fresh issuance against the correct source as well as replay of an old receipt.
 
@@ -231,7 +237,7 @@ There is one claims frame per tile and group. It is the OBPR v2 frame of that gr
 
 The transcript of one tile starts as in OBPR v2, with its own domain and the group count:
 
-1. Initialize with ASCII domain `OBORO-public-bf16-reply-diagonal-ext16-v1` and absorb the same component header.
+1. Initialize with ASCII domain `OBORO-public-bf16-reply-diagonal-ext16-v2` and absorb the same component header.
 2. `absorb_phase1_root(b"registered-digit-codeword", anchor.root)`, then `absorb_u64(b"reply-cohorts", G)`.
 3. For each group in order, `absorb_digest(b"joint-context", Hc_g)` then `absorb_digest(b"joint-claims", Hs_g)`. Every group's inputs, served words and diagonals are fixed here, before any challenge.
 4. Draw the output coordinates and the digit point as before, then one `position-coefficient` for every position after the first, across all groups in order.
@@ -304,6 +310,6 @@ This replaces, for whole replies: the issuer's staging file, hard link and `fsyn
 
 ### Lossless OBPC v2 claims
 
-The public reply issuer accepts `OBORO_PACKED_CLAIMS=1` to emit OBPC v2 whenever it shortens a claims frame. The default emits v1. The 16-byte header, 64-byte context digest, position order and served BF16 words follow v1. After each position's served words, v2 encodes the signed diagonal matrix in blocks of up to 128 consecutive output rows. For each block it traverses diagonals in increasing order and maps each i32 value to unsigned zigzag form. A one-byte width gives the bit length of the bitwise OR of that column's zigzag values. The values follow in row order, least significant bit first, padded with zero bits to the next byte. An all-zero column occupies one zero width byte.
+The issuer emits OBPC v2 whenever it shortens a claims frame, and v1 otherwise. That choice is the canonical frame `F` of the cohort. The 16-byte header, 64-byte context digest, position order and served BF16 words follow v1. After each position's served words, v2 encodes the signed diagonal matrix in blocks of up to 128 consecutive output rows. For each block it traverses diagonals in increasing order and maps each i32 value to unsigned zigzag form. A one-byte width gives the bit length of the bitwise OR of that column's zigzag values. The values follow in row order, least significant bit first, padded with zero bits to the next byte. An all-zero column occupies one zero width byte.
 
-The reader derives row and diagonal counts from the registered tile and checked activation grid. It bounds both the expanded frame and its input, requires v2 to shorten the frame, and rejects oversized widths, nonminimal widths, nonzero padding, truncation and trailing data. The opening transcript hashes the original logical i32 claims in their original order. Both encodings verify with the same OBPO opening.
+The reader derives row and diagonal counts from the registered tile and checked activation grid. It bounds both the expanded frame and its input, requires v2 to shorten the frame, and rejects oversized widths, nonminimal widths, nonzero padding, truncation and trailing data. The opening transcript absorbs `Hs`, the digest of the canonical frame. A cohort therefore has one opening transcript, and claims carried in the other encoding still verify, because the verifier re-encodes what it parsed.

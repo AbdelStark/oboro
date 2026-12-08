@@ -3,9 +3,10 @@
 
 BASE holds issuer, receiver, forward.so, model/ and src/ (the checkout).
 Stages: commit (one-time, timed apart), prove (device generation of all five
-requests, then one issuance of the session: every tile is opened once for all
-five replies and the lanes append straight into the released parts; CO-9
-counts this wall per reply on one GPU), then verification of the session by
+requests by three processes that share the GPU through MPS, then one issuance
+of the session: every tile is opened once for all five replies and the lanes
+append straight into the released parts; CO-9 counts this wall per reply on
+one GPU), then verification of the session by
 the independent receiver, the controls it must reject (a changed output token,
 another registry, one changed byte in each kind of receipt member) and the
 published corpus digests of every capture. Prints one JSON line.
@@ -36,6 +37,37 @@ def payload(path, name):
                 return offset + 512, size
             offset += 512 + size + (-size % 512)
             part.seek(offset)
+
+
+# One generator holds 24.5 GB of the device, so three fit on an H100. Each takes
+# its requests in order, which gives the first two processes two requests each.
+GENERATORS = ((0, 3), (1, 4), (2,))
+
+
+def generate(base, src, prompts, gen):
+    """Generate the five requests fresh, each by greedy decoding, in concurrent
+    processes. `gen/NN` receives request NN whichever process produced it."""
+    lines = prompts.read_bytes().splitlines()
+    if len(lines) != 5:
+        raise ValueError("expected five prompts")
+    running = []
+    for n, requests in enumerate(GENERATORS):
+        work = base / f"gen-{n}"
+        work.mkdir()
+        (work / "prompts.jsonl").write_bytes(b"".join(lines[i] + b"\n" for i in requests))
+        with (work / "log").open("xb") as log:
+            running.append(subprocess.Popen(
+                [base / "venv/bin/python", "-Bu", src / "scripts/llama31-device-generate.py",
+                 base / "model", src / "crates/oboro/src/public_bf16_singleton/rope-positions-0-1023.bin",
+                 work / "prompts.jsonl", work / "out"], stdout=log,
+                env=dict(os.environ, OBORO_BF16_FORWARD=str(base / "forward.so"),
+                         OMP_NUM_THREADS="2", OPENBLAS_NUM_THREADS="2", CUBLAS_WORKSPACE_CONFIG=":4096:8")))
+    if any([process.wait() for process in running]):  # wait for all before failing
+        raise RuntimeError("a generator process failed")
+    gen.mkdir()
+    for n, requests in enumerate(GENERATORS):
+        for j, i in enumerate(requests):
+            (base / f"gen-{n}" / "out" / f"{j:02}").rename(gen / f"{i:02}")
 
 
 def verify(base, session, label, replies, pin, *, flip=None, registry_flip=False):
@@ -88,7 +120,6 @@ def main():
     base = a.base.resolve()
     src = base / "src"
     driver = runpy.run_path(str(src / "scripts/llama31-h200-session.py"))
-    os.environ.update(OBORO_PACKED_CLAIMS="1")  # as systems/oboro/Dockerfile
     corpus = json.loads((src / "docs/measurements/llama31-8b-public-512-generation-15.json").read_bytes())
     shards = sorted((base / "model").glob("model-*-of-00004.safetensors"))
     session = base / "session"
@@ -103,13 +134,7 @@ def main():
 
     t = now()
     gen = base / "gen"
-    with (base / "gen.log").open("xb") as log:
-        subprocess.run(
-            [base / "venv/bin/python", "-Bu", src / "scripts/llama31-device-generate.py",
-             base / "model", src / "crates/oboro/src/public_bf16_singleton/rope-positions-0-1023.bin",
-             a.prompts, gen], stdout=log, check=True,
-            env=dict(os.environ, OBORO_BF16_FORWARD=str(base / "forward.so"),
-                     OMP_NUM_THREADS="2", OPENBLAS_NUM_THREADS="2", CUBLAS_WORKSPACE_CONFIG=":4096:8"))
+    generate(base, src, a.prompts, gen)
     out["generation_s"] = round(now() - t, 2)
     encode = runpy.run_path(str(src / "scripts/h200/request.py"))["encode"]
     numerics = [gen / f"{i:02}" for i in range(5)]
