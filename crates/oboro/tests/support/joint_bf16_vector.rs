@@ -46,20 +46,85 @@ fn context(anchor: &Bf16ProjectionAnchor) -> [u8; 64] {
     h.finalize()
 }
 
-fn claims(ctx: &[u8; 64], diags: [&[i32]; 2]) -> [u8; 64] {
-    let mut h = Sha512::new();
-    h.update(b"OBORO-OBPR2-claims");
-    h.update(ctx);
+/// Both OBPC frames of the cohort's claims, written out bit by bit: the packed v2
+/// and the raw v1. After the context, each position holds its served words and
+/// then, per diagonal, the width of the widest zigzag value and every row's value
+/// at that width, least significant bit first (v2), or the 32-bit sums (v1).
+fn frames(ctx: &[u8; 64], diags: [&[i32]; 2]) -> [Vec<u8>; 2] {
+    let rows = Y[0].len();
+    let (mut packed, mut raw) = (ctx.to_vec(), ctx.to_vec());
     for (p, d) in diags.iter().enumerate() {
-        h.update(&(p as u32).to_le_bytes());
-        h.update(&sha512(&words(&Y[p])));
-        h.update(&sha512(&signed(d)));
+        packed.extend(words(&Y[p]));
+        raw.extend(words(&Y[p]));
+        raw.extend(signed(d));
+        let width = d.len() / rows;
+        for column in 0..width {
+            let zigzag: Vec<u32> = (0..rows)
+                .map(|r| d[r * width + column])
+                .map(|n| ((n as u32) << 1) ^ ((n >> 31) as u32))
+                .collect();
+            let bits = zigzag.iter().map(|v| 32 - v.leading_zeros()).max().unwrap() as usize;
+            let mut block = vec![0u8; (rows * bits).div_ceil(8)];
+            for (r, value) in zigzag.iter().enumerate() {
+                for bit in 0..bits {
+                    block[(r * bits + bit) / 8] |=
+                        (((value >> bit) & 1) as u8) << ((r * bits + bit) % 8);
+                }
+            }
+            packed.push(bits as u8);
+            packed.extend(block);
+        }
+    }
+    [(2, packed), (1, raw)].map(|(version, payload)| {
+        let mut frame = b"OBPC".to_vec();
+        frame.extend([version, 0, 0, 0]);
+        frame.extend((payload.len() as u64).to_le_bytes());
+        frame.extend(payload);
+        frame
+    })
+}
+
+/// The cohort's one canonical frame: v2 when that is shorter than v1, else v1.
+fn frame(ctx: &[u8; 64], diags: [&[i32]; 2]) -> Vec<u8> {
+    let [packed, raw] = frames(ctx, diags);
+    if packed.len() < raw.len() {
+        packed
+    } else {
+        raw
+    }
+}
+
+/// SHA-512 over a length and the SHA-512 of each of four runs of bytes.
+fn run_tree(length: u64, runs: [&[u8]; 4]) -> [u8; 64] {
+    let mut h = Sha512::new();
+    h.update(b"OBORO-OBPC-frame-v1");
+    h.update(&length.to_le_bytes());
+    for run in runs {
+        h.update(&sha512(run));
     }
     h.finalize()
 }
 
+/// A frame cut into four runs, the first three of `quarter` bytes.
+fn runs(frame: &[u8], quarter: usize) -> [&[u8]; 4] {
+    let (a, rest) = frame.split_at(quarter);
+    let (b, rest) = rest.split_at(quarter);
+    let (c, d) = rest.split_at(quarter);
+    [a, b, c, d]
+}
+
+/// The digest an opening absorbs for a claims frame: its length and the SHA-512
+/// of each quarter of the frame, the last quarter taking the remainder.
+fn frame_digest(frame: &[u8]) -> [u8; 64] {
+    run_tree(frame.len() as u64, runs(frame, frame.len() / 4))
+}
+
+fn claims(ctx: &[u8; 64], diags: [&[i32]; 2]) -> [u8; 64] {
+    frame_digest(&frame(ctx, diags))
+}
+
 fn registered_transcript(root: &[u8; 64]) -> Transcript512 {
-    let mut tr = Transcript512::new(b"OBORO-public-bf16-joint-diagonal-ext16-v1");
+    let mut tr = Transcript512::new(b"OBORO-public-bf16-joint-diagonal-ext16-v2");
     let flags = RegimeFlags::from_bits_checked(0).unwrap();
     tr.absorb_wire_header(&ObroHeader::new(ArithmeticProfile::ExactCqis16M31Td, flags, 0).encode())
         .unwrap();
@@ -86,19 +151,15 @@ fn evaluate(values: &[i32], z: F) -> F {
         .fold(F::ZERO, |s, &v| s * z + F::from_i64(i64::from(v)))
 }
 
-#[test]
-fn nc_joint_bf16_design_vector_and_diagonal_binding() {
-    // At every k, at most two digit pairs contribute to a fixed diagonal.
-    // The true and reported diagonals can have opposite signs.
-    check_integer_span(4 * 127i128.pow(2) * 16_384).unwrap();
-    let grid = Bf16DigitGrid::from_words(&W).unwrap();
-    assert_eq!((grid.exponent(), grid.len()), (0, 2));
-    for (p, x) in X.iter().enumerate() {
-        for (row, w) in W.chunks_exact(4).enumerate() {
-            assert_eq!(bf16_dot(w, x).unwrap().bits, Y[p][row]);
-        }
-    }
-
+/// The design vector's registered tile: its anchor, tree, codeword columns and
+/// the two digit rows of eight coefficients.
+#[allow(clippy::type_complexity)]
+fn design_tile() -> (
+    Bf16ProjectionAnchor,
+    SaltedMerkleTree512,
+    Vec<Vec<M31>>,
+    [[i64; 8]; 2],
+) {
     // Two rows of eight coefficients (digit plane, then output and input).
     let packed = [[1, 0, 3, 4, -1, 2, 0, 0], [0, 1, 0, 0, 0, 0, -1, 0]];
     let fft = CircleFftPlan::new(4).unwrap();
@@ -123,13 +184,30 @@ fn nc_joint_bf16_design_vector_and_diagonal_binding() {
     let anchor = Bf16ProjectionAnchor {
         root: tree.root(),
         raw_sha512: sha512(&words(&W)),
-        weight_grid: grid,
+        weight_grid: Bf16DigitGrid::from_words(&W).unwrap(),
         rows: 2,
         k: 4,
         low_output_bits: 1,
         levels: vec![level(0, 3), level(1, 2)],
         source_ids: vec![19, 20],
     };
+    (anchor, tree, columns, packed)
+}
+
+#[test]
+fn nc_joint_bf16_design_vector_and_diagonal_binding() {
+    // At every k, at most two digit pairs contribute to a fixed diagonal.
+    // The true and reported diagonals can have opposite signs.
+    check_integer_span(4 * 127i128.pow(2) * 16_384).unwrap();
+    let grid = Bf16DigitGrid::from_words(&W).unwrap();
+    assert_eq!((grid.exponent(), grid.len()), (0, 2));
+    for (p, x) in X.iter().enumerate() {
+        for (row, w) in W.chunks_exact(4).enumerate() {
+            assert_eq!(bf16_dot(w, x).unwrap().bits, Y[p][row]);
+        }
+    }
+
+    let (anchor, tree, columns, packed) = design_tile();
     require_composed_recursive_budget::<F>(&anchor.levels, 4).unwrap();
     let ctx = context(&anchor);
     let st = claims(&ctx, [&D0, &D1]);
@@ -207,11 +285,11 @@ fn nc_joint_bf16_design_vector_and_diagonal_binding() {
     // Frozen design vector, including both recursive PCS levels and all query draws.
     assert_eq!(frame.len(), 3382);
     assert_eq!(hex(&ctx), "6720e7e561ce7b66d7d4bc75fb8859cc47f6580535c657478b390bf1bf9821136c156b67c58feeef11709ccee5f17c9cac92b806000a0cd46227c365408c549b");
-    assert_eq!(hex(&st), "aa171573aec2aa30bfc85019841a02577b0466c8d1b6c5a979651eb32472581d71a9318311da1ed8c46b4db57967eef81d8bbda54d18ff39c6fad8a0190b25b8");
-    assert_eq!(hex(&r.to_le_bytes()), "41f9d8546c65936afbc1cd77d387312d7542852891d4ee28bf574d5128c9f57eea12942efa09fe17bc14cb117fa108033aab612067a6bf269dd5514fe0c60f57");
-    assert_eq!(hex(&z.to_le_bytes()), "c5315609422b54226ac0bc64a38e760941b1282527a1060a23890d39f8fe8f059fd77c695b4d5844590b4b3094e1222e93a9c13a22d31e4edf857218144d2452");
-    assert_eq!(hex(&lambda.to_le_bytes()), "8d53b55b87e8c42e90b823056d11d26b02eafc35f8828d7892c2f14044a7432f7d11e03b45e10c56926ea51f15555a20df0d1e24f33a493ad41c9777c0d03145");
-    assert_eq!(hex(&sha512(&frame)), "e691c28b5326a4126f2755563bef3b66e15384ad4f199c25dd9abe5dfee312895710a4d550163e0be345e0231e186b746f47100ac749346460758b1fb3b2e853");
+    assert_eq!(hex(&st), "2d6c86e8b56ca92ae06faaf7e60a34d58ca608c577de4e2e62a60697d953ea75c198ac36fb913959ee700f7ff18db091a427786c651079bdd27913b35a12f82b");
+    assert_eq!(hex(&r.to_le_bytes()), "f728aa5c36875a39bb1a2323135f601ce404356f68a62e0937915965da02cc08b565d559372a9c16703adb193bbe636cdea9ce023cf3c85f4f4ee102fc6e5136");
+    assert_eq!(hex(&z.to_le_bytes()), "fe360642c312b92afbc05a51bc01c1493a72395585486f79f2da1b21ef401864db498d315b3b8d7deae4ec7f80864c2c47a24b0f0544ae5d474dcc17136c531f");
+    assert_eq!(hex(&lambda.to_le_bytes()), "a58add01aac28323968b4271a4d14f015d29cc426e2c4a6fc73a5000f5ad967c74adf135dcb45039f70c433527ba995a3db506403ae52019cb2c9c409140ca53");
+    assert_eq!(hex(&sha512(&frame)), "e19e1899c3eaa9a5a36e9004742ac82fd85a697f2bd0aaf0a44c631a16e4380ac69c2b50c9e64c96835ac196cbe3a25c9c9248e2ffa734d178c0973948638283");
 
     // Replay the independently constructed frame at the actual verifier-only entry.
     let authorization = oboro::public_bf16_projection::PublicProjectionContext {
@@ -501,6 +579,119 @@ fn nc_joint_bf16_design_vector_and_diagonal_binding() {
     assert!(claim.verify(&mut changed_replay, &proof).is_err());
 }
 
+/// An opening absorbs one digest of the cohort's canonical claims frame. A prover
+/// that binds the same true claims by any other rule draws other challenges, so
+/// its opening, consistent in every other respect, is rejected.
+#[test]
+fn nc_joint_claims_digest_fixes_the_frame_its_runs_and_its_length() {
+    let (anchor, tree, columns, packed) = design_tile();
+    let ctx = context(&anchor);
+    // The true claims in an OBPR v2 frame whose opening absorbed `statement`.
+    let issue = |statement: &[u8; 64]| {
+        let (mut transcript, r, z, lambda) = challenges(&tree.root(), &ctx, statement);
+        let eq = [F::ONE - r, r];
+        let x = [
+            F::ONE + lambda * F::from_i64(2) * z,
+            F::ONE,
+            lambda,
+            F::ONE - F::from_i64(2) * lambda,
+        ];
+        let col_weights: Vec<F> = eq
+            .iter()
+            .flat_map(|&e| x.iter().map(move |&v| e * v))
+            .collect();
+        let folded: [F; 8] =
+            std::array::from_fn(|i| F::from_i64(packed[0][i]) + z * F::from_i64(packed[1][i]));
+        let claim = PublicRecursiveClaim {
+            levels: &anchor.levels,
+            source_ids: &anchor.source_ids,
+            source_kind: oboro_pcs::interlevel::SourceKind::M31,
+            root: anchor.root,
+            row_weights: &[F::ONE, z],
+            running_weights: &col_weights,
+            value: eq[0] * (evaluate(&D0[..2], z) + lambda * evaluate(&D1[..3], z))
+                + eq[1] * (evaluate(&D0[2..], z) + lambda * evaluate(&D1[3..], z)),
+        };
+        let proof = claim
+            .open(
+                &mut transcript,
+                &folded,
+                &tree,
+                &columns,
+                vec![vec![[20; 64]; 8]],
+            )
+            .unwrap();
+        let mut payload = ctx.to_vec();
+        for (out, diag) in Y.iter().zip([D0.as_slice(), D1.as_slice()]) {
+            payload.extend(words(out));
+            payload.extend(signed(diag));
+        }
+        let limits = WireLimits::default();
+        payload.extend(
+            proof
+                .encode(
+                    &anchor.levels,
+                    &anchor.source_ids,
+                    claim.source_kind,
+                    &limits,
+                )
+                .unwrap(),
+        );
+        let mut receipt = b"OBPR\x02\x00\x00\x00".to_vec();
+        receipt.extend((payload.len() as u64).to_le_bytes());
+        receipt.extend(payload);
+        receipt
+    };
+    let authorization = oboro::public_bf16_projection::PublicProjectionContext {
+        registry_sha512: [5; 64],
+        request_sha512: [7; 64],
+        source_slot: 2,
+        output_row_offset: 0,
+    };
+    let inputs = X.map(Vec::from);
+    let verify = |receipt: &[u8]| {
+        anchor
+            .verify_joint_receipt(&authorization, &inputs, receipt, &WireLimits::default())
+            .map_err(Box::new)
+    };
+
+    let [canonical, raw] = frames(&ctx, [&D0, &D1]);
+    assert!(canonical.len() < raw.len() && canonical == frame(&ctx, [&D0, &D1]));
+    let honest = frame_digest(&canonical);
+    assert_eq!(verify(&issue(&honest)).unwrap(), Y.map(Vec::from));
+
+    let (n, q) = (canonical.len() as u64, canonical.len() / 4);
+    let [a, b, c, d] = runs(&canonical, q);
+    // The rule that hashed the logical words, which this digest replaced.
+    let mut logical = Sha512::new();
+    logical.update(b"OBORO-OBPR2-claims");
+    logical.update(&ctx);
+    for (p, (y, diag)) in Y.iter().zip([D0.as_slice(), D1.as_slice()]).enumerate() {
+        logical.update(&(p as u32).to_le_bytes());
+        logical.update(&sha512(&words(y)));
+        logical.update(&sha512(&signed(diag)));
+    }
+    let forged = [
+        ("the raw encoding of the same claims", frame_digest(&raw)),
+        ("the hash of the logical words", logical.finalize()),
+        ("one hash of the whole frame", sha512(&canonical)),
+        (
+            "a longer frame with these runs",
+            run_tree(n + 1, [a, b, c, d]),
+        ),
+        (
+            "the same bytes cut one byte later",
+            run_tree(n, runs(&canonical, q + 1)),
+        ),
+        ("two runs exchanged", run_tree(n, [b, a, c, d])),
+        ("a run moved to the end", run_tree(n, [a, b, d, c])),
+    ];
+    for (rule, statement) in forged {
+        assert_ne!(statement, honest, "{rule}");
+        assert!(verify(&issue(&statement)).is_err(), "{rule}");
+    }
+}
+
 #[test]
 fn nc_joint_budget_charges_each_distinct_tile_opening() {
     use oboro_core::transcript::round_error_up;
@@ -773,21 +964,8 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
             .verify_reply_opening(&claims, &opening, &limits)
             .is_err());
     }
-    let (compressed, shared_opening) = anchor
-        .prove_reply_opening_with_encoding(
-            &cohorts(&all, &context, &activations, &honest),
-            1,
-            &oboro_cuda::CpuReferenceGpuBackend,
-            packed.as_flattened(),
-            &tree,
-            &columns.as_slice(),
-            vec![vec![[20; 64]; 8]],
-            &limits,
-            oboro::public_bf16_projection::ReplyClaimsEncoding::Packed,
-            || {},
-        )
-        .unwrap();
-    assert_eq!(shared_opening, opening);
+    // Every frame is the packed one here: it is shorter than the raw frame.
+    let compressed = &frames;
     let decode = |g: usize, bytes: &[u8]| {
         anchor
             .read_cohort_claims(&context(g), &activations[g], bytes, &limits)
@@ -801,8 +979,8 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
     assert_eq!(decoded, honest);
     assert!(compressed
         .iter()
-        .zip(&frames)
-        .all(|(c, f)| c[4] == 2 && c.len() < f.len()));
+        .zip(&activations)
+        .all(|(c, x)| { c[4] == 2 && c.len() < anchor.joint_receipt_prefix_bytes(x).unwrap() }));
     verify(&all, &decoded, &opening).unwrap();
     let mut forged = compressed[0].clone();
     forged[80] ^= 1; // Change one served word while retaining canonical diagonal blocks.
@@ -965,8 +1143,7 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
 #[cfg(feature = "proving")]
 fn nc_session_opening_rejects_replies_it_did_not_absorb() {
     use oboro::public_bf16_projection::{
-        PublicProjectionContext, ReplyClaimsEncoding, ReplyCohort, MAX_REPLY_COHORTS,
-        MAX_SESSION_REPLIES,
+        PublicProjectionContext, ReplyCohort, MAX_REPLY_COHORTS, MAX_SESSION_REPLIES,
     };
     use oboro_ir::native_fp::Bf16ProjectionContractions;
     let (w, packed, columns, tree, anchor) = identity_tile();
@@ -1016,7 +1193,7 @@ fn nc_session_opening_rejects_replies_it_did_not_absorb() {
     }
     let prove = |order: &[usize], replies: usize, claims: &[Claims]| {
         anchor
-            .prove_reply_opening_with_encoding(
+            .prove_session_opening(
                 &cohorts(order, &context, &activations, claims),
                 replies,
                 &oboro_cuda::CpuReferenceGpuBackend,
@@ -1025,7 +1202,6 @@ fn nc_session_opening_rejects_replies_it_did_not_absorb() {
                 &columns.as_slice(),
                 vec![vec![[20; 64]; 8]],
                 &limits,
-                ReplyClaimsEncoding::Raw,
                 || {},
             )
             .map(|(_, opening)| opening)
@@ -1142,7 +1318,7 @@ fn nc_session_opening_rejects_replies_it_did_not_absorb() {
     let all: Vec<usize> = (0..160).collect();
     let view = cohorts(&all, &context, &activations, &honest);
     let (_, full) = anchor
-        .prove_reply_opening_with_encoding(
+        .prove_session_opening(
             &view,
             5,
             &oboro_cuda::CpuReferenceGpuBackend,
@@ -1151,7 +1327,6 @@ fn nc_session_opening_rejects_replies_it_did_not_absorb() {
             &columns.as_slice(),
             vec![vec![[20; 64]; 8]],
             &limits,
-            ReplyClaimsEncoding::Raw,
             || {},
         )
         .unwrap();

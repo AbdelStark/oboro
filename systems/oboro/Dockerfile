@@ -25,7 +25,7 @@ COPY --from=compiler /opt/oboro/src/crates/oboro/src/public_bf16_singleton/rope-
 COPY --from=compiler /opt/oboro/src/crates/oboro/src/public_bf16_singleton/rope-positions-0-1023.bin ./src/crates/oboro/src/public_bf16_singleton/
 COPY inputs /opt/oboro/inputs
 COPY build-info.json ./
-ENV OBORO_BF16_GEMV=/opt/oboro/bf16_gemv.so OBORO_BF16_FORWARD=/opt/oboro/bf16_gemv.so OBORO_REPLAY_ARCHIVES=1 OBORO_PACKED_CLAIMS=1 PYTHONPATH=/opt/oboro/deps PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 HOME=/tmp
+ENV OBORO_BF16_GEMV=/opt/oboro/bf16_gemv.so OBORO_BF16_FORWARD=/opt/oboro/bf16_gemv.so OBORO_REPLAY_ARCHIVES=1 PYTHONPATH=/opt/oboro/deps PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 HOME=/tmp
 RUN dpkg-deb -x inputs/libunwind8_*.deb /opt/oboro/trace && \
     dpkg-deb -x inputs/strace_*.deb /opt/oboro/trace && \
     printf '%s\n' '#!/bin/sh' 'exec /lib64/ld-linux-x86-64.so.2 --library-path /opt/oboro/trace/usr/lib/x86_64-linux-gnu /opt/oboro/trace/usr/bin/strace "$@"' > /usr/local/bin/strace && \

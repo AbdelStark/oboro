@@ -2,6 +2,7 @@
 """Evaluate the four preregistered 8B arithmetic treatments on identical token IDs."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -69,15 +70,16 @@ class Model:
         # model loads and all other shards retain the published checkpoint pins.
         if changed_k_control:
             from llama31_l1_model_pins import SHARD, CHANGED_SHARD
-        for spec in proof["checkpoint"]["shards"]:
+        specs = proof["checkpoint"]["shards"]
+        # hashlib releases the interpreter lock, so the shards hash side by side.
+        with ThreadPoolExecutor(len(specs)) as pool:
+            digests = list(pool.map(file_hash, (path / s["file"] for s in specs)))
+        for spec, digest in zip(specs, digests):
             expected = spec["sha256"]
             if changed_k_control and expected == SHARD:
                 expected = CHANGED_SHARD
             shard = path / spec["file"]
-            if (
-                shard.stat().st_size != spec["bytes"]
-                or file_hash(shard) != expected
-            ):
+            if shard.stat().st_size != spec["bytes"] or digest != expected:
                 raise ValueError("unexpected checkpoint shard")
             with safe_open(shard, framework="pt", device="cpu") as f:
                 for key in sorted(f.keys()):

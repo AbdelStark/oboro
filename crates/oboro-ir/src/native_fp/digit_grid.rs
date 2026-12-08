@@ -100,6 +100,13 @@ impl Bf16DigitGrid {
         })
     }
 
+    /// The plane of an operand's low digit, then its low and high digits. The high
+    /// digit belongs to the next plane and is zero when that plane does not exist.
+    pub fn digit_pair(self, raw: u16) -> Result<(usize, i8, i8), NativeFpError> {
+        let pair = self.pair(raw)?;
+        Ok((pair.index, pair.low, pair.high))
+    }
+
     /// Return the at most two nonzero (plane, coefficient) pairs in increasing plane order.
     pub fn nonzero_digits(
         self,

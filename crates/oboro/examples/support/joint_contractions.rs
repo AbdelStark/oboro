@@ -1,8 +1,9 @@
 //! Compute exact contractions for an ordered cohort sharing one authenticated weight tile.
 use oboro::cuda::GpuKernelBackend;
 use oboro::ir::native_fp::{Bf16DigitGrid, Bf16ProjectionContractions};
-use oboro::public_bf16_projection::Bf16ProjectionAnchor;
+use oboro::public_bf16_projection::{profile, Bf16ProjectionAnchor};
 use std::error::Error;
+use std::time::Instant;
 
 // Bounds one uploaded weight slice together with its returned sums. A whole
 // reply has about 4,000 digit lanes, so a smaller slice would re-send them often.
@@ -94,11 +95,14 @@ fn check_chunks(
         .iter()
         .map(|x| Bf16DigitGrid::from_words(x))
         .collect::<std::result::Result<Vec<_>, _>>()?;
+    let started = Instant::now();
     let lanes = pack_lanes(activations, &grids, k, padded_k)?;
+    profile::add(profile::DIGIT_LANES, started);
     let width = lanes.len() / padded_k;
+    // Row chunks arrive in order, so every position's sums are appended once.
     let mut result: Vec<_> = grids
         .iter()
-        .map(|x| vec![0i32; rows * (dw + x.len() - 1)])
+        .map(|x| Vec::with_capacity(rows * (dw + x.len() - 1)))
         .collect();
 
     // Limit one weight slice together with its returned sums.
@@ -109,19 +113,23 @@ fn check_chunks(
         let start = first * padded_k;
         let weights = &packed[start..(dw - 1) * plane + start + count * padded_k];
         let digits: Vec<_> = grids.iter().map(|g| g.len()).collect();
+        let started = Instant::now();
         let sums = backend.int8_diagonals(weights, plane, dw, count, &lanes, padded_k, &digits)?;
+        profile::add(profile::DEVICE_SUMS, started);
+        let started = Instant::now();
         let mut sums = sums.as_slice();
         for (diagonals, grid) in result.iter_mut().zip(&grids) {
             let pitch = dw + grid.len() - 1;
             let (chunk, rest) = sums
                 .split_at_checked(count * pitch)
                 .ok_or("incorrect joint diagonal extent")?;
-            diagonals[first * pitch..][..count * pitch].copy_from_slice(chunk);
+            diagonals.extend_from_slice(chunk);
             sums = rest;
         }
         if !sums.is_empty() {
             return Err("incorrect joint diagonal extent".into());
         }
+        profile::add(profile::SUMS_COPY, started);
     }
     Ok(result)
 }
@@ -138,15 +146,18 @@ fn pack_lanes(
     let mut out = vec![0u8; (planes + 1) * stride];
     let (mut rest, ones) = out.split_at_mut(planes * stride);
     ones[..k].fill(1);
-    let mut digits = [0i8; 38];
     for (x, &grid) in activations.iter().zip(grids) {
         let (block, tail) = rest.split_at_mut(grid.len() * stride);
         rest = tail;
-        let ds = &mut digits[..grid.len()];
+        // Every digit starts as zero. A word then sets its one or two digits.
+        for lane in block.chunks_exact_mut(stride) {
+            lane[..k].fill(128);
+        }
         for (i, &word) in x[..k].iter().enumerate() {
-            grid.digits(word, ds)?;
-            for (lane, &d) in block.chunks_exact_mut(stride).zip(&*ds) {
-                lane[i] = (d as u8).wrapping_add(128);
+            let (plane, low, high) = grid.digit_pair(word)?;
+            block[plane * stride + i] = (low as u8).wrapping_add(128);
+            if high != 0 {
+                block[(plane + 1) * stride + i] = (high as u8).wrapping_add(128);
             }
         }
     }

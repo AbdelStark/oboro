@@ -5,33 +5,36 @@ use oboro_core::WireCursor;
 const BLOCK_ROWS: usize = 128;
 
 /// Append at most one block past the raw frame budget before choosing v1.
-#[cfg(feature = "proving")]
 pub(super) fn write(dst: &mut Vec<u8>, sums: &[i32], width: usize, budget: usize) -> bool {
+    // One column of a block: its width byte, then at most 128 values of 32 bits.
+    // The eight spare bytes take the last whole-word store of a full column.
+    let mut packed = [0u8; 1 + 4 * BLOCK_ROWS + 8];
     for block in sums.chunks(BLOCK_ROWS * width) {
+        let rows = block.len() / width;
         for column in 0..width {
             let mut values = [0u32; BLOCK_ROWS];
             let mut union = 0;
-            let rows = block.len() / width;
-            for (dst, row) in values.iter_mut().zip(block.chunks_exact(width)) {
+            for (value, row) in values.iter_mut().zip(block.chunks_exact(width)) {
                 let n = row[column];
-                *dst = ((n as u32) << 1) ^ ((n >> 31) as u32);
-                union |= *dst;
+                *value = ((n as u32) << 1) ^ ((n >> 31) as u32);
+                union |= *value;
             }
             let bits = u32::BITS - union.leading_zeros();
-            dst.push(bits as u8);
-            if bits != 0 {
-                let (mut buffer, mut used) = (0u64, 0);
-                for &value in &values[..rows] {
-                    buffer |= u64::from(value) << used;
-                    used += bits;
-                    if used >= 32 {
-                        dst.extend_from_slice(&(buffer as u32).to_le_bytes());
-                        buffer >>= 32;
-                        used -= 32;
-                    }
-                }
-                dst.extend_from_slice(&(buffer as u32).to_le_bytes()[..used.div_ceil(8) as usize]);
+            packed[0] = bits as u8;
+            // Fewer than eight bits wait between values, so each value joins them
+            // in one word, and the bytes it completes are final once stored.
+            let (mut pending, mut used, mut at) = (0u64, 0u32, 1usize);
+            for &value in &values[..if bits == 0 { 0 } else { rows }] {
+                pending |= u64::from(value) << used;
+                used += bits;
+                packed[at..at + 8].copy_from_slice(&pending.to_le_bytes());
+                let whole = used / 8;
+                at += whole as usize;
+                pending >>= 8 * whole;
+                used %= 8;
             }
+            let end = at + usize::from(used != 0);
+            dst.extend_from_slice(&packed[..end]);
             if dst.len() >= budget {
                 return false;
             }
@@ -85,7 +88,7 @@ pub(super) fn read(
     Ok(sums)
 }
 
-#[cfg(all(test, feature = "proving"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 

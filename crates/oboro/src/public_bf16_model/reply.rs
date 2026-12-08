@@ -312,7 +312,7 @@ impl ModelRegistry {
 
     /// Verify a complete reply in which each registered tile is opened once for
     /// every position. A session of one reply.
-    pub fn verify_reply<S: JointBlockFiles>(
+    pub fn verify_reply<S: JointBlockFiles + Send>(
         &self,
         request: &ReplyRequest,
         embeddings: &[(Vec<u16>, MerkleAuthPath512)],
@@ -336,8 +336,9 @@ impl ModelRegistry {
     /// one digest of the inputs and served words per group and slot. The second
     /// pass walks each reply's groups: it reads the same words back under those
     /// digests and replays the graph, which accepts an input only if it equals
-    /// its own causal predecessor.
-    pub fn verify_session<S: JointBlockFiles>(
+    /// its own causal predecessor. With `parallel-reply` the replies replay side
+    /// by side.
+    pub fn verify_session<S: JointBlockFiles + Send>(
         &self,
         replies: &[SessionReply],
         mut open: impl FnMut(usize, usize) -> Result<S, Box<OboroError>>,
@@ -450,66 +451,92 @@ impl ModelRegistry {
         }
         drop(sources);
 
-        let mut results: Vec<Vec<SingletonResult>> = replies
-            .iter()
-            .map(|(_, e)| Vec::with_capacity(e.len()))
-            .collect();
-        let mut graph = CausalSequence::new(&shape, EPSILON_BITS)?;
+        // Each reply replays its own graph from its own empty history, so the
+        // replies are independent here and take one thread each.
+        let mut work: Vec<Vec<_>> = replies.iter().map(|_| Vec::new()).collect();
         for (&(b, g, group), links) in groups.iter().zip(&links) {
-            if g == 0 && b > 0 {
-                // Each reply starts from its own empty history.
-                graph = CausalSequence::new(&shape, EPSILON_BITS)?;
-            }
-            let (request, embeddings) = replies[b];
-            let mut source = open(b, g).map_err(|e| *e)?;
-            let mut positions: Vec<Vec<VerifiedProjection>> = (0..group.len())
-                .map(|_| Vec::with_capacity(PROJECTION_COUNT))
-                .collect();
-            for (slot, (link, layouts)) in links.iter().enumerate() {
-                let role = projection_role(slot)?;
-                let (rows, width) = projection_shape(role)?;
-                let slot = slot as u32;
-                let x = activations(&mut source, slot, group.len(), width)?;
-                let mut hash = Sha512::new();
-                hash_words(&mut hash, &x);
-                let mut outputs: Vec<Vec<u16>> =
-                    (0..group.len()).map(|_| Vec::with_capacity(rows)).collect();
-                let mut offset = 0;
-                for (tile, layout) in self.tiles(role)?.iter().zip(layouts) {
-                    let mut served = vec![0; layout.served_bytes()];
-                    source.reread_reply_words(slot, offset as u32, layout, &mut served)?;
-                    hash.update_with::<crate::PublicWordCompressor>(&served);
-                    for (row, words) in outputs.iter_mut().zip(served.chunks_exact(2 * tile.rows)) {
-                        row.extend(
-                            words
-                                .chunks_exact(2)
-                                .map(|w| u16::from_le_bytes([w[0], w[1]])),
-                        );
-                    }
-                    offset += tile.rows;
-                }
-                if hash.finalize() != *link {
-                    return Err(invalid("reply words differ from their opened claims"));
-                }
-                for ((p, input), output) in positions.iter_mut().zip(x).zip(outputs) {
-                    p.push(VerifiedProjection {
-                        role,
-                        input,
-                        output,
-                    });
-                }
-            }
-            source.finish()?;
-            let start = g * REPLY_GROUP_POSITIONS;
-            results[b].extend(self.append_verified(
-                &mut graph,
-                group,
-                &embeddings[start..start + group.len()],
-                positions,
-                |p, result| request.check_feedback(start + p, result.token_id),
-            )?);
+            work[b].push((g, group, links, open(b, g).map_err(|e| *e)?));
         }
-        Ok(results)
+        type Links = Vec<([u8; 64], Vec<ReplyWordLayout>)>;
+        let replay = |b: usize, groups: Vec<(usize, &[u32], &Links, S)>| {
+            let (request, embeddings) = replies[b];
+            let mut results = Vec::with_capacity(embeddings.len());
+            let mut graph = CausalSequence::new(&shape, EPSILON_BITS)?;
+            for (g, group, links, mut source) in groups {
+                let mut positions: Vec<Vec<VerifiedProjection>> = (0..group.len())
+                    .map(|_| Vec::with_capacity(PROJECTION_COUNT))
+                    .collect();
+                for (slot, (link, layouts)) in links.iter().enumerate() {
+                    let role = projection_role(slot)?;
+                    let (rows, width) = projection_shape(role)?;
+                    let slot = slot as u32;
+                    let x = activations(&mut source, slot, group.len(), width)?;
+                    let mut hash = Sha512::new();
+                    hash_words(&mut hash, &x);
+                    let mut outputs: Vec<Vec<u16>> =
+                        (0..group.len()).map(|_| Vec::with_capacity(rows)).collect();
+                    let mut offset = 0;
+                    for (tile, layout) in self.tiles(role)?.iter().zip(layouts) {
+                        let mut served = vec![0; layout.served_bytes()];
+                        source.reread_reply_words(slot, offset as u32, layout, &mut served)?;
+                        hash.update_with::<crate::PublicWordCompressor>(&served);
+                        for (row, words) in
+                            outputs.iter_mut().zip(served.chunks_exact(2 * tile.rows))
+                        {
+                            row.extend(
+                                words
+                                    .chunks_exact(2)
+                                    .map(|w| u16::from_le_bytes([w[0], w[1]])),
+                            );
+                        }
+                        offset += tile.rows;
+                    }
+                    if hash.finalize() != *link {
+                        return Err(invalid("reply words differ from their opened claims"));
+                    }
+                    for ((p, input), output) in positions.iter_mut().zip(x).zip(outputs) {
+                        p.push(VerifiedProjection {
+                            role,
+                            input,
+                            output,
+                        });
+                    }
+                }
+                source.finish()?;
+                let start = g * REPLY_GROUP_POSITIONS;
+                results.extend(self.append_verified(
+                    &mut graph,
+                    group,
+                    &embeddings[start..start + group.len()],
+                    positions,
+                    |p, result| request.check_feedback(start + p, result.token_id),
+                )?);
+            }
+            Ok::<_, OboroError>(results)
+        };
+        if parallelism == 1 || work.len() == 1 {
+            return work
+                .into_iter()
+                .enumerate()
+                .map(|(b, groups)| replay(b, groups))
+                .collect();
+        }
+        std::thread::scope(|scope| {
+            let replay = &replay;
+            let running = work
+                .into_iter()
+                .enumerate()
+                .map(|(b, groups)| {
+                    std::thread::Builder::new().spawn_scoped(scope, move || replay(b, groups))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            // Every reply finishes before the session answers, and none is accepted alone.
+            let done: Vec<_> = running
+                .into_iter()
+                .map(|r| r.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+                .collect();
+            done.into_iter().collect()
+        })
     }
 }
 

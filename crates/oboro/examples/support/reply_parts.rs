@@ -6,11 +6,15 @@ use oboro::core::WireLimits;
 use oboro::public_bf16_model::{JointBlockFiles, ModelRegistry, ReplyRequest, SingletonReceipts};
 use oboro::public_bf16_projection::ReplyWordLayout;
 use oboro::OboroError;
-use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::Mutex;
+
+/// Claims bytes and activation bytes read, shared by sources on any thread.
+type ReadBytes = [AtomicU64; 2];
 
 const TILES: usize = 336;
 const ROW_BYTES: usize = 20;
@@ -23,7 +27,7 @@ fn invalid() -> io::Error {
 }
 
 struct Part {
-    file: RefCell<File>,
+    file: Mutex<File>,
     members: BTreeMap<String, (u64, usize)>,
 }
 
@@ -75,7 +79,7 @@ impl Part {
             return Err(invalid());
         }
         Ok(Self {
-            file: RefCell::new(file),
+            file: Mutex::new(file),
             members,
         })
     }
@@ -90,7 +94,7 @@ impl Part {
 
     fn read(&self, name: &str, cap: usize) -> io::Result<Vec<u8>> {
         let (start, size) = self.extent(name, cap)?;
-        let mut file = self.file.borrow_mut();
+        let mut file = self.file.lock().expect("archive reader");
         file.seek(SeekFrom::Start(start))?;
         let mut bytes = vec![0; size];
         file.read_exact(&mut bytes)?;
@@ -102,11 +106,11 @@ struct Source<'a> {
     part: &'a Part,
     cap: usize,
     tiles: usize,
-    read: &'a Cell<[u64; 2]>,
+    read: &'a ReadBytes,
 }
 
 impl<'a> Source<'a> {
-    fn new(part: &'a Part, cap: usize, read: &'a Cell<[u64; 2]>) -> Self {
+    fn new(part: &'a Part, cap: usize, read: &'a ReadBytes) -> Self {
         Self {
             part,
             cap,
@@ -121,8 +125,7 @@ impl SingletonReceipts for Source<'_> {
         let buf = self
             .part
             .read(&singleton_files::receipt_name(slot, offset), self.cap)?;
-        let [claims, activations] = self.read.get();
-        self.read.set([claims + buf.len() as u64, activations]);
+        self.read[0].fetch_add(buf.len() as u64, Relaxed);
         self.tiles += 1;
         Ok(buf)
     }
@@ -145,8 +148,7 @@ impl JointBlockFiles for Source<'_> {
         let size = 2 * positions * width;
         let buf = self.part.read(&format!("{slot:03}.bf16"), size)?;
         let rows = super::block::decode_activation_rows(&buf, positions, width)?;
-        let [claims, activations] = self.read.get();
-        self.read.set([claims, activations + size as u64]);
+        self.read[1].fetch_add(size as u64, Relaxed);
         Ok(rows)
     }
 
@@ -161,7 +163,7 @@ impl JointBlockFiles for Source<'_> {
             .part
             .extent(&singleton_files::receipt_name(slot, offset), self.cap)?;
         layout.read_from(
-            &mut *self.part.file.borrow_mut(),
+            &mut *self.part.file.lock().expect("archive reader"),
             start,
             size as u64,
             output,
@@ -237,9 +239,9 @@ pub(super) fn verify(
     let limits = WireLimits::default();
     let cap = limits.max_obp_bytes.min(32 << 20);
     let part = Part::open(indices, proof, "openings", TILES)?;
-    let opening_read = Cell::new([0; 2]);
+    let opening_read = ReadBytes::default();
     let mut openings = Source::new(&part, cap, &opening_read);
-    let read = Cell::new([0; 2]);
+    let read = ReadBytes::default();
     let replies: Vec<_> = requests
         .iter()
         .zip(&embeddings)
@@ -254,8 +256,8 @@ pub(super) fn verify(
     Ok(ReplyResult {
         checked,
         tiles: openings.tiles,
-        opening_bytes: openings.read.get()[0],
-        read: read.get(),
+        opening_bytes: openings.read[0].load(Relaxed),
+        read: read.map(AtomicU64::into_inner),
     })
 }
 
@@ -294,14 +296,14 @@ mod tests {
         fs::write(&indices, &records).unwrap();
         let open = || Part::open(&path, &path, "part", 2);
         let part = open().unwrap();
-        let read = Cell::new([0; 2]);
+        let read = ReadBytes::default();
         let mut source = Source::new(&part, 6, &read);
         assert_eq!(source.activations(0, 1, 2).unwrap(), [vec![5, 7]]);
         assert_eq!(source.next_tile(0, 0).unwrap(), b"claims");
         assert!(source.next_tile(0, 1).is_err());
         assert!(source.activations(0, 2, 2).is_err());
         assert!(part.read("000-000000.obpr", 5).is_err());
-        assert_eq!(read.get(), [6, 4]);
+        assert_eq!([read[0].load(Relaxed), read[1].load(Relaxed)], [6, 4]);
         assert!(source.finish().is_err());
         drop(part);
 

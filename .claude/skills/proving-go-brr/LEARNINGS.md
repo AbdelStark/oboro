@@ -12,9 +12,8 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
 
 - Baseline: 147.25 GPU-s per reply. Details in `docs/measurements/llama31-8b-h100-e2e-baseline.json`.
 - Device generation of all five requests takes 87 s, which is 12% of the cost. The H200 split, where generation was 64%, no longer applies.
-- The harness must match the hosted environment, `OBORO_PACKED_CLAIMS=1 OBORO_REPLAY_ARCHIVES=1` (as in `systems/oboro/Dockerfile`):
-  - without packed claims, receipts are 61 GB and the run costs 185 GPU-s per reply;
-  - without indexed replay, each verify extracts about 58 GB and fills the node's `/tmp`.
+- Raw claims made receipts of 61 GB and cost 185 GPU-s per reply (job 10115). Packed claims are the only encoding since iteration 4.
+- A single reply needs indexed replay, `OBORO_REPLAY_ARCHIVES=1` (as in `systems/oboro/Dockerfile`): without it each verify extracts about 58 GB and fills the node's `/tmp`. A session always reads its parts in place.
 - A receipt needs 31.7 GB on disk; a full session needs about 280 GB of node `/tmp`. Verifying each receipt takes about 735 s on one CPU. The changed-output control is rejected in 0.14 s.
 
 ## Issuance on the H100 (jobs 10075–10110, `h100-sxm-8-0`, 16 CPUs)
