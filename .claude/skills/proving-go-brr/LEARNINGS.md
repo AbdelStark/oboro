@@ -123,3 +123,9 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
 
 - One generator process for all five requests, with each decode step one CUDA graph, took 40.8 s in the end-to-end run against 36.2 s alone (job 10197) and 51.4 s for three processes under MPS (job 10194). The repeat arm of the same job generated in 35.7 s: the generator moves by 5 s between arms, so compare generators within one arm or over repeats.
 - During that generation 3.0 CPUs were busy and the root disk wrote nothing. Issuance then wrote 131.2 GB at 1.00 GB/s in 130.5 s with 13.85 of 16 CPUs busy (1,816 CPU-s). The disk and the CPU still bind issuance together, so a change that only removes bytes from it buys at most what the CPU floor allows.
+
+## Activations during generation (iteration 8, job 10238, commit 2854b36)
+
+- Appending is not writing. The writer appended 12.8 GB of activations during generation and the disk wrote 0.41 GB: the pages stay dirty until the dirty threshold or their 30 s age, and this node's threshold is far above 13 GB. The driver's fsync loop drives the disk. Start it with the first write of anything meant to overlap.
+- Taking the activation appends off the lanes saved 79 CPU-s (1,816 to 1,737) and 4 s of issuance. Issuance stayed at both floors: 130.6 GB at 1.035 GB/s and 13.8 of 16 CPUs busy.
+- Generation took 36.3 and 35.9 s in the two arms (40.8 and 35.7 s in iteration 7). Treat a 5 s swing in it as noise.
