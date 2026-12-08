@@ -234,6 +234,12 @@ fn a_short_row_added_once_rounds_like_its_separate_diagonals() {
         }
         rows.push(row);
     }
+    // The i64 fold of five diagonals holds even at the i32 extremes.
+    rows.extend([
+        vec![i32::MIN; 5],
+        vec![i32::MAX; 5],
+        vec![i32::MIN, i32::MAX, 0, i32::MIN, 1],
+    ]);
     for row in &rows {
         for exponent in [-266, -141, -7, 60] {
             let mut separate = ExactDot::default();
