@@ -36,3 +36,4 @@ Assume each phase can be made nearly free. The estimates below compare that best
 
 | # | Date | Branch | Hypothesis (predicted) | Result (measured) | Gates | Verdict | Reflection |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | 2026-12-08 | brr/e2e-baseline | Harness + H100 baseline. Predicted: generation ~90 s for 5 requests (device graph, job 10029 measured 86.7 s), issue+pack+durability ~105 s each, so ~120 GPU-s/reply; proving now ~85% of it | job 10115 running | | | |
