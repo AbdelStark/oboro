@@ -88,7 +88,7 @@ def payload(path, name):
 GENERATORS = ((0, 1, 2, 3, 4),)
 
 
-def generate(base, src, prompts, gen, scratch):
+def generate(base, src, prompts, gen, scratch, chunk):
     """Generate the five requests fresh, each by greedy decoding, in concurrent
     processes working in `scratch`. `gen/NN` receives request NN whichever process
     produced it."""
@@ -105,7 +105,7 @@ def generate(base, src, prompts, gen, scratch):
                 [base / "venv/bin/python", "-Bu", src / "scripts/llama31-device-generate.py",
                  base / "model", src / "crates/oboro/src/public_bf16_singleton/rope-positions-0-1023.bin",
                  work / "prompts.jsonl", work / "out"], stdout=log,
-                env=dict(os.environ, OBORO_BF16_FORWARD=str(base / "forward.so"),
+                env=dict(os.environ, OBORO_BF16_FORWARD=str(base / "forward.so"), OBORO_PREFILL_CHUNK=str(chunk),
                          OMP_NUM_THREADS="2", OPENBLAS_NUM_THREADS="2", CUBLAS_WORKSPACE_CONFIG=":4096:8")))
     if any([process.wait() for process in running]):  # wait for all before failing
         raise RuntimeError("a generator process failed")
@@ -161,6 +161,7 @@ def main():
     p.add_argument("prompts", type=Path, help="five 512-token JSON prompt lines, slot 1 order")
     p.add_argument("--lanes", type=int, default=10)
     p.add_argument("--no-verify", action="store_true", help="time only; the result does not count")
+    p.add_argument("--prefill-chunk", type=int, default=128, help="prompt positions per prefill evaluation")
     a = p.parse_args()
     base = a.base.resolve()
     # The captures, 28 GB, stay in memory and count against the job's --mem.
@@ -178,7 +179,7 @@ def run(a, base, scratch):
     shards = sorted((base / "model").glob("model-*-of-00004.safetensors"))
     session = base / "session"
     session.mkdir()
-    out = {"commit": os.environ.get("COMMIT", "unknown")}
+    out = {"commit": os.environ.get("COMMIT", "unknown"), "prefill_chunk": a.prefill_chunk}
     sampler = Sampler(base)
 
     t = now()
@@ -203,7 +204,7 @@ def run(a, base, scratch):
     activations.start()
     running = driver["Lanes"](base, session, release, captures, shards)
     try:
-        generate(base, src, a.prompts, gen, scratch)
+        generate(base, src, a.prompts, gen, scratch, a.prefill_chunk)
     except BaseException:
         running.stop()
         raise

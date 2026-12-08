@@ -136,3 +136,11 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
 - The disk ran saturated from about 19 s to the end: 32.7 GB during generation and 98.8 GB after it at 1.007 GB/s. Prove = the disk's start + bytes / 1.007 GB/s, within a second. Count every new idea against that line.
 - Issuer thread-seconds stop meaning CPU once 66 lane threads share 16 CPUs: contractions read 235 thread-s per reply against 101 in iteration 8. Use the node sampler's CPU-s (about 2,000 for the session here: 590 during generation, 1,402 after it).
 - Repeat arms differed by 1 GPU-s per reply (29.92 and 30.89). A change worth less than that needs an A/B in one job.
+
+## Prefill in chunks (iteration 10, job 10248, commit af8d4e2)
+
+- Chunks of 128 prompt positions beat one chunk of 512 by 1.5 GPU-s per reply in the same job (29.91 and 29.56 against 31.30). During generation the disk wrote 33.4 to 35.5 GB (0.70 GB/s) against 25.7 GB (0.52 GB/s).
+- With the lanes claiming from the first chunk, the CPU binds during generation: 14.35 of 16 CPUs busy, 690 to 716 CPU-s in about 50 s. Bytes reach the disk only as fast as the lanes' CPU makes them, so an earlier disk start needs less CPU per byte.
+- Claiming the prompt groups in four passes rebuilt each tile's digit planes four times: base reconstruction went from 89 to 176 thread-s per reply. Keep the planes of a lane's tiles across passes (about 1 GB per lane).
+- Node speed moves by about 1 GPU-s per reply between jobs on h100-sxm-8-0: the one-chunk arm took 31.30 here and 29.92 in job 10239. Compare arms of one job only.
+- A cargo target directory shared by two checkouts can hand one checkout the other's binary: cargo names artifacts and records sources relative to the package, so the checkout whose files are older looks fresh. Here `cargo test` in brr5 ran brr6's tests. Use one target directory per checkout, locally and in `scripts/brr/e2e.sh`.

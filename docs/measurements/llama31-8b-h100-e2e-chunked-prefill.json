@@ -1,0 +1,177 @@
+{
+ "schema_version": 1,
+ "kind": "llama31_8b_h100_e2e_session",
+ "evidence_class": "MeasuredHardware",
+ "date_utc": "2026-12-08",
+ "scope": "Frozen slot-1 session (requests 00-04, 512+512 tokens) end to end on one H100 SXM: one-time commit, then the prove stage (device generation of all five requests by one batched process, with the issuer lanes claiming the prompt groups meanwhile, then the rest of one issuance in which every registered tile is opened once for all five replies). CO-9 counts prove-stage wall x 1 bound GPU / 5 replies. Host-administered rehearsal, not the hosted H200 image.",
+ "method": "scripts/brr/job.sh with ARMS=';--no-verify --prefill-chunk 512;--no-verify' -> scripts/brr/e2e.sh -> scripts/brr/e2e.py (captures always in /dev/shm)",
+ "format": "Unchanged from iteration 9: RFC-0009 session opening (Regime B-Sync, OBPO v2), claims frames under OBORO-OBPC-frame-v3.",
+ "change": "The generator evaluates the prompts 128 positions at a time (OBORO_PREFILL_CHUNK, default 128); a row attends the keys the earlier chunks appended, so the captures are unchanged (fidelity 5/5). Each issuer lane claims the prompt groups every capture holds, four or more at a time, instead of waiting for all sixteen.",
+ "hardware": {
+  "node": "h100-sxm-8-0",
+  "gpu": "NVIDIA H100 80GB HBM3, driver 580.173.02",
+  "allocated_cpus": 16,
+  "cpu": "Xeon Platinum 8480CL, 8 cores x 2 threads",
+  "bound_gpus": 1
+ },
+ "session": {
+  "slurm_job": 10248,
+  "arm": "0 of 3: every gate",
+  "source_commit": "af8d4e2",
+  "env": "One generator process for requests 0-4 under MPS; 33 issuer lanes at nice 10, 10 opening at a time, 2 tile workers each and 4 on the head lane, GLIBC_TUNABLES=glibc.malloc.hugetlb=1; issuer built for x86-64-v3; --mem 200G",
+  "prefill_chunk": 128,
+  "commit_s": 159.18,
+  "generation_s_all_five": 49.28,
+  "prove_s": 149.56,
+  "issue_s": 97.7,
+  "durability_s": 0.07,
+  "proof_bytes_session": 132235550720,
+  "co9_gpu_s_per_reply": 29.91,
+  "early_claims_done_s": 60.81,
+  "speedup_vs_h100_baseline": 4.92,
+  "issuer_thread_s_per_reply": {
+   "weight_read": 22.6,
+   "capture_read": 17.0,
+   "base_reconstruction": 176.0,
+   "contractions": 242.6,
+   "openings": 348.7,
+   "encoding": 0.4,
+   "publication": 172.5,
+   "rounding_check": 0.0,
+   "claims_hash": 81.8,
+   "activation_fold": 28.6,
+   "row_fold": 0.0,
+   "weight_gemv": 4.3,
+   "ligerito": 84.2,
+   "claims_encode": 97.7,
+   "digit_lanes": 58.6,
+   "device_sums": 97.2,
+   "sums_copy": 41.6
+  },
+  "generation_node": {
+   "disk_gb": 33.4,
+   "disk_gb_s": 0.695,
+   "cpu_s": 689.7,
+   "busy_cpus": 14.35,
+   "max_dirty_gb": 19.35
+  },
+  "issuance_node": {
+   "disk_gb": 98.03,
+   "disk_gb_s": 0.989,
+   "cpu_s": 1383.5,
+   "busy_cpus": 13.96,
+   "max_dirty_gb": 21.8
+  },
+  "gates": {
+   "captures_match_published_corpus": "5/5",
+   "receiver_accepts_session": true,
+   "verify_native_s": 607.95,
+   "controls_rejected": {
+    "changed_output": "OBR-VRFY-011, 0.22 s",
+    "changed_registry": "OBR-PCS-005, 14.2 s",
+    "flipped_embedding": "OBR-PCS-005, 0.18 s",
+    "flipped_activation": "OBR-PCS-005, 15.44 s",
+    "flipped_claims": "OBR-PCS-005, 15.22 s",
+    "flipped_claims_last_reply": "OBR-PCS-005, 15.26 s",
+    "flipped_opening": "OBR-PCS-005, 15.26 s"
+   },
+   "negative_controls_rs": "92 passed at af8d4e2 (cargo test -p oboro --test negative_controls, own target directory)",
+   "format_change": "none",
+   "gates_pass": true
+  }
+ },
+ "control_one_chunk": {
+  "arm": "1 of 3: one 512-position prefill chunk (iteration 9's behaviour), no gates (does not count)",
+  "prefill_chunk": 512,
+  "commit_s": 158.37,
+  "generation_s_all_five": 50.56,
+  "prove_s": 156.49,
+  "issue_s": 104.71,
+  "durability_s": 0.07,
+  "co9_gpu_s_per_reply": 31.3,
+  "early_claims_done_s": 68.23,
+  "issuer_thread_s_per_reply": {
+   "weight_read": 24.2,
+   "capture_read": 18.5,
+   "base_reconstruction": 171.9,
+   "contractions": 231.6,
+   "openings": 352.2,
+   "encoding": 0.4,
+   "publication": 158.4,
+   "rounding_check": 0.0,
+   "claims_hash": 83.4,
+   "activation_fold": 28.8,
+   "row_fold": 0.0,
+   "weight_gemv": 4.0,
+   "ligerito": 83.0,
+   "claims_encode": 100.0,
+   "digit_lanes": 56.6,
+   "device_sums": 92.0,
+   "sums_copy": 39.2
+  },
+  "generation_node": {
+   "disk_gb": 25.65,
+   "disk_gb_s": 0.523,
+   "cpu_s": 586.5,
+   "busy_cpus": 11.95,
+   "max_dirty_gb": 14.11
+  },
+  "issuance_node": {
+   "disk_gb": 105.78,
+   "disk_gb_s": 1.007,
+   "cpu_s": 1486.1,
+   "busy_cpus": 14.14,
+   "max_dirty_gb": 23.12
+  }
+ },
+ "arm_repeat": {
+  "arm": "2 of 3: 128-position chunks again, no gates (does not count)",
+  "prefill_chunk": 128,
+  "commit_s": 159.7,
+  "generation_s_all_five": 50.58,
+  "prove_s": 147.8,
+  "issue_s": 96.31,
+  "durability_s": 0.04,
+  "co9_gpu_s_per_reply": 29.56,
+  "early_claims_done_s": 60.28,
+  "issuer_thread_s_per_reply": {
+   "weight_read": 23.8,
+   "capture_read": 16.3,
+   "base_reconstruction": 173.9,
+   "contractions": 239.6,
+   "openings": 363.9,
+   "encoding": 0.4,
+   "publication": 136.5,
+   "rounding_check": 0.0,
+   "claims_hash": 87.8,
+   "activation_fold": 28.6,
+   "row_fold": 0.0,
+   "weight_gemv": 4.4,
+   "ligerito": 85.4,
+   "claims_encode": 104.3,
+   "digit_lanes": 55.9,
+   "device_sums": 97.1,
+   "sums_copy": 42.7
+  },
+  "generation_node": {
+   "disk_gb": 35.49,
+   "disk_gb_s": 0.709,
+   "cpu_s": 716.0,
+   "busy_cpus": 14.3,
+   "max_dirty_gb": 20.39
+  },
+  "issuance_node": {
+   "disk_gb": 95.85,
+   "disk_gb_s": 0.998,
+   "cpu_s": 1369.6,
+   "busy_cpus": 14.26,
+   "max_dirty_gb": 22.95
+  }
+ },
+ "notes": [
+  "Predicted before measuring: prove about 142 s, about 28.4 GPU-s per reply (5.2x), between 27.8 and 30.4.",
+  "Measured: 29.91 gated and 29.56 ungated with 128-position chunks against 31.30 with one chunk in the same job, 1.5 GPU-s per reply. During generation 14.35 of 16 CPUs were busy and the disk wrote 0.70 GB/s (0.52 with one chunk): the CPU binds before the disk can start sooner.",
+  "Each pass rebuilds the digit planes of its tiles: base reconstruction 176 thread-s per reply against 89 in iteration 9.",
+  "The baseline is job 10116 in llama31-8b-h100-e2e-baseline.json: 147.25 GPU-s per reply."
+ ]
+}

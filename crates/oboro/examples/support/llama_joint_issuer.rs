@@ -802,59 +802,88 @@ pub(super) fn run_session(args: &[String]) -> Result<()> {
         })
     };
 
-    // The early groups of every reply, claimed while the replies may still grow.
-    // The pins file also ends this wait: the driver stops a lane with an empty one.
-    let positions = early * REPLY_GROUP_POSITIONS;
-    let held = positions as u64 * stream_offset(PROJECTION_COUNT)?;
+    // The early groups of every reply, claimed in passes while the replies grow.
+    // Each pass waits for four more groups in every capture, or for the pins file,
+    // with which the driver also stops a lane: an empty one.
+    let stride = stream_offset(PROJECTION_COUNT)?;
     let go = pins.strip_prefix('@').map(Path::new);
-    let ready = || {
+    let groups = || {
         let len = |path| fs::metadata(path).map_or(0, |m| m.len());
-        captures.iter().all(|path| len(path) >= held)
+        let held = captures.iter().map(|path| len(path) / stride).min();
+        early.min(held.unwrap_or(0) as usize / REPLY_GROUP_POSITIONS)
     };
-    wait_for(|| ready() || go.is_some_and(Path::exists))?;
-    if !ready() {
-        return Err("stopped before the captures held the early groups".into());
-    }
-    let mut streams = captures
-        .iter()
-        .map(File::open)
-        .collect::<std::io::Result<Vec<_>>>()?;
-    let t = Instant::now();
-    let mut cohorts = Vec::with_capacity(slots.len());
-    for slot in slots.clone() {
-        let mut early_cohorts = Vec::with_capacity(captures.len() * early);
-        for stream in &mut streams {
-            for g in 0..early {
+    let replies = captures.len();
+    let open = || {
+        captures
+            .iter()
+            .map(File::open)
+            .collect::<std::io::Result<Vec<_>>>()
+    };
+    let mut streams = Vec::new();
+    // Each slot's early cohorts, and their digests by tile, at index b * early + g.
+    let mut cohorts: Vec<Vec<Option<JointCohort>>> = slots
+        .clone()
+        .map(|_| (0..replies * early).map(|_| None).collect())
+        .collect();
+    let mut claimed = vec![Vec::new(); slots.len()];
+    let mut done = 0;
+    while done < early {
+        wait_for(|| groups() >= early.min(done + 4) || go.is_some_and(Path::exists))?;
+        let upto = groups();
+        if upto <= done {
+            return Err("stopped before the captures held the early groups".into());
+        }
+        if streams.is_empty() {
+            streams = open()?;
+        }
+        let index: Vec<_> = (0..replies)
+            .flat_map(|b| (done..upto).map(move |g| (b, g)))
+            .collect();
+        let t = Instant::now();
+        let mut pass = Vec::with_capacity(slots.len());
+        for slot in slots.clone() {
+            let mut rows = Vec::with_capacity(index.len());
+            for &(b, g) in &index {
                 let first = g * REPLY_GROUP_POSITIONS;
                 let (activations, outputs) = (first..first + REPLY_GROUP_POSITIONS)
-                    .map(|p| load_stream(stream, p, slot))
+                    .map(|p| load_stream(&mut streams[b], p, slot))
                     .collect::<Result<Vec<_>>>()?
                     .into_iter()
                     .unzip();
-                early_cohorts.push(JointCohort {
+                rows.push(JointCohort {
                     receipts: run,
                     context: None,
                     activations,
                     outputs,
                 });
             }
+            pass.push(rows);
         }
-        cohorts.push(early_cohorts);
-    }
-    capture_read += t.elapsed();
-    let mut claimed = Vec::new();
-    if early > 0 {
-        let parts = (0..captures.len())
-            .flat_map(|b| (0..early).map(move |g| format!("{b:02}/group-{g:02}.tar")))
-            .map(|part| append(run.join(part)))
+        capture_read += t.elapsed();
+        let parts = index
+            .iter()
+            .map(|(b, g)| append(run.join(format!("{b:02}/group-{g:02}.tar"))))
             .collect::<std::io::Result<Vec<_>>>()?;
         let lane = slots
             .clone()
             .enumerate()
-            .zip(&cohorts)
+            .zip(&pass)
             .map(|((i, slot), c)| Ok((u32::try_from(slot)?, registered(slot, i)?, &c[..])))
             .collect::<Result<Vec<_>>>()?;
-        claimed = claim_early(&lane, &gpu, &parts, workers, &mut counts)?;
+        let digests = claim_early(&lane, &gpu, &parts, workers, &mut counts)?;
+        drop(lane);
+        for (s, (tiles, rows)) in digests.into_iter().zip(pass).enumerate() {
+            claimed[s].resize(tiles.len(), vec![None; replies * early]);
+            for (t, digests) in tiles.into_iter().enumerate() {
+                for (&(b, g), digest) in index.iter().zip(digests) {
+                    claimed[s][t][b * early + g] = Some(digest);
+                }
+            }
+            for (&(b, g), cohort) in index.iter().zip(rows) {
+                cohorts[s][b * early + g] = Some(cohort);
+            }
+        }
+        done = upto;
     }
     let early_wall = started.elapsed();
 
@@ -882,7 +911,7 @@ pub(super) fn run_session(args: &[String]) -> Result<()> {
             &read_bounded(&directory.join("request.bin"), MAX_REPLY_REQUEST_BYTES)?,
             sha512_pin::parse_digest(pin)?,
         )?;
-        if r.inputs().len() < positions {
+        if r.inputs().len() < early * REPLY_GROUP_POSITIONS {
             return Err("a reply is shorter than the groups claimed before it".into());
         }
         for g in 0..r.groups() {
@@ -899,15 +928,20 @@ pub(super) fn run_session(args: &[String]) -> Result<()> {
         openings: append(run.join("openings.tar"))?,
         replies: requests.len(),
     };
+    if streams.is_empty() {
+        streams = open()?;
+    }
     let t = Instant::now();
-    for (slot, cohorts) in slots.clone().zip(&mut cohorts) {
-        let mut early_cohorts = std::mem::take(cohorts).into_iter();
+    let mut session_cohorts = Vec::with_capacity(slots.len());
+    for (slot, early_cohorts) in slots.clone().zip(&mut cohorts) {
+        let mut all = Vec::with_capacity(targets.len());
         for &(b, g, first, n) in &targets {
             let context = Some(registry.reply_group_context(&requests[b], g, slot as u32, 0)?);
             if g < early {
-                let mut cohort = early_cohorts.next().ok_or("missing early cohort")?;
+                let early_cohort = early_cohorts[b * early + g].take();
+                let mut cohort = early_cohort.ok_or("missing early cohort")?;
                 cohort.context = context;
-                cohorts.push(cohort);
+                all.push(cohort);
                 continue;
             }
             let (activations, outputs) = (0..n)
@@ -915,23 +949,25 @@ pub(super) fn run_session(args: &[String]) -> Result<()> {
                 .collect::<Result<Vec<_>>>()?
                 .into_iter()
                 .unzip();
-            cohorts.push(JointCohort {
+            all.push(JointCohort {
                 receipts: run,
                 context,
                 activations,
                 outputs,
             });
         }
+        session_cohorts.push(all);
     }
     capture_read += t.elapsed();
     // Each tile's digests by cohort, in session order: an early group's is known.
     let issued: Vec<Vec<Vec<_>>> = claimed
         .iter()
         .map(|tiles| {
-            let tiles = tiles.iter().map(|claims| {
-                let mut claims = claims.iter();
-                let mut each = |g| (g < early).then(|| claims.next().copied()).flatten();
-                targets.iter().map(|t| each(t.1)).collect()
+            let tiles = tiles.iter().map(|claims: &Vec<Option<[u8; 64]>>| {
+                let each = |&(b, g, ..): &(usize, usize, usize, usize)| {
+                    (g < early).then(|| claims[b * early + g]).flatten()
+                };
+                targets.iter().map(each).collect()
             });
             tiles.collect()
         })
@@ -939,7 +975,7 @@ pub(super) fn run_session(args: &[String]) -> Result<()> {
     let lane = slots
         .clone()
         .enumerate()
-        .zip(&cohorts)
+        .zip(&session_cohorts)
         .map(|((i, slot), c)| Ok((u32::try_from(slot)?, registered(slot, i)?, &c[..])))
         .collect::<Result<Vec<_>>>()?;
     // The session driver appends each group's activations, while the replies generate.
