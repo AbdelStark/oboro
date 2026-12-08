@@ -1,0 +1,166 @@
+{
+ "schema": "oboro.brr.e2e-ab.v1",
+ "job": 10121,
+ "node": "h100-sxm-8-0",
+ "gpu": "1x H100 SXM 80GB",
+ "cpus": 16,
+ "commit": "483c85a",
+ "workload": "frozen slot-1 session, requests 00-04, 512+512 tokens",
+ "env": {
+  "OBORO_PACKED_CLAIMS": "1",
+  "OBORO_REPLAY_ARCHIVES": "1"
+ },
+ "note": "Arms ran sequentially in one allocation. generation_s omitted: the harness read one request's batch time (fixed after this job). Only the inflight=2 arm ran the gates.",
+ "arms": [
+  {
+   "commit": "483c85a",
+   "commit_s": 163.4,
+   "inflight": 0,
+   "prove_s": 738.22,
+   "issue_s": [
+    89.66,
+    80.26,
+    81.22,
+    81.26,
+    80.66
+   ],
+   "pack_s": [
+    17.92,
+    17.75,
+    18.12,
+    18.13,
+    20.36
+   ],
+   "durability_s": [
+    25.32,
+    25.8,
+    24.82,
+    24.64,
+    22.22
+   ],
+   "proof_bytes": 31691182080,
+   "co9_gpu_s_per_reply": 147.64
+  },
+  {
+   "commit": "483c85a",
+   "commit_s": 163.04,
+   "inflight": 1,
+   "prove_s": 706.84,
+   "issue_s": [
+    96.62,
+    80.5,
+    81.19,
+    80.13,
+    81.01
+   ],
+   "pack_s": [
+    17.89,
+    18.04,
+    17.87,
+    19.29,
+    19.8
+   ],
+   "durability_s": [
+    26.16,
+    25.36,
+    24.74,
+    23.78,
+    23.17
+   ],
+   "proof_bytes": 31691448320,
+   "co9_gpu_s_per_reply": 141.37
+  },
+  {
+   "commit": "483c85a",
+   "commit_s": 160.74,
+   "inflight": 3,
+   "prove_s": 563.83,
+   "issue_s": [
+    207.02,
+    199.18,
+    206.88,
+    161.31,
+    142.02
+   ],
+   "pack_s": [
+    38.15,
+    36.26,
+    30.77,
+    26.18,
+    31.54
+   ],
+   "durability_s": [
+    28.42,
+    35.33,
+    47.75,
+    37.01,
+    34.85
+   ],
+   "proof_bytes": 31691591680,
+   "co9_gpu_s_per_reply": 112.77
+  },
+  {
+   "commit": "483c85a",
+   "commit_s": 161.97,
+   "inflight": 2,
+   "prove_s": 600.61,
+   "issue_s": [
+    150.52,
+    136.72,
+    145.47,
+    146.93,
+    96.42
+   ],
+   "pack_s": [
+    19.32,
+    27.65,
+    24.18,
+    21.86,
+    17.45
+   ],
+   "durability_s": [
+    34.76,
+    36.94,
+    21.84,
+    34.58,
+    27.42
+   ],
+   "proof_bytes": 31691642880,
+   "co9_gpu_s_per_reply": 120.12,
+   "fidelity_all_match": true,
+   "verify": [
+    {
+     "verdict": "accept",
+     "native_s": 765.51,
+     "wall_s": 767.69
+    },
+    {
+     "verdict": "accept",
+     "native_s": 742.72,
+     "wall_s": 743.95
+    },
+    {
+     "verdict": "accept",
+     "native_s": 743.74,
+     "wall_s": 744.52
+    },
+    {
+     "verdict": "accept",
+     "native_s": 733.64,
+     "wall_s": 734.5
+    },
+    {
+     "verdict": "accept",
+     "native_s": 726.3,
+     "wall_s": 727.01
+    }
+   ],
+   "control_changed_output": {
+    "verdict": "reject",
+    "native_s": 0.15,
+    "wall_s": 0.85
+   },
+   "gates_pass": true
+  }
+ ]
+}

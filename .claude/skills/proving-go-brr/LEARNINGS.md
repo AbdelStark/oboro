@@ -62,3 +62,9 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
 
 - CI runs only on PRs that target `main`. Merging before CI is green has broken `main` before: the DAG check, rustdoc links and release feature normalization all failed. Always wait for green.
 - `scripts/package_release.py` refuses to write its output inside the checkout.
+
+## Pipelining (iteration 1, job 10121)
+- The issuer saturates 16 CPUs. Two concurrent issuers each run about 1.8x slower, so overlapping issuance with issuance buys little; overlapping it with generation, packing and durability is what paid.
+- Floor for the current code on `--cpus 16`: about 1350 issuer thread-seconds per reply / 16 ≈ 84 s per reply. Below that needs less CPU work, not better scheduling.
+- Node noise between arms of the same job is small: the inflight 0 arm reproduced the baseline job within 0.3%.
+- The harness's first `generation_s` read `gen/04/batch.json` `total_seconds`, which is one request's time; it now times the generator process.

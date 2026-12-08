@@ -16,6 +16,7 @@ from pathlib import Path
 import runpy
 import shutil
 import subprocess
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -83,6 +84,13 @@ def main():
          a.prompts, gen], stdout=(base / "gen.log").open("xb"),
         env=dict(os.environ, OBORO_BF16_FORWARD=str(base / "forward.so"),
                  OMP_NUM_THREADS="2", OPENBLAS_NUM_THREADS="2", CUBLAS_WORKSPACE_CONFIG=":4096:8"))
+    gen_s = []  # wall time of the whole generation, measured even when proving overlaps it
+
+    def watch():
+        generator.wait()
+        gen_s.append(now() - t)
+    gen_watch = threading.Thread(target=watch)
+    gen_watch.start()
     if a.inflight == 0 and generator.wait():
         raise RuntimeError("generation failed")
     encode = runpy.run_path(str(src / "scripts/h200/request.py"))["encode"]
@@ -105,7 +113,8 @@ def main():
         rows = list(pool.map(prove, range(5)))
     if generator.wait():
         raise RuntimeError("generation failed")
-    out["generation_s"] = json.loads((gen / "04/batch.json").read_bytes())["total_seconds"]
+    gen_watch.join()
+    out["generation_s"] = round(gen_s[0], 2)
     out["inflight"] = a.inflight
     out["prove_s"] = round(now() - t, 2)
     out["issue_s"] = [round(r["issuance_wall_seconds"], 2) for r in rows]
