@@ -97,3 +97,11 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
 
 ## Process (continued)
 - Gate 5 used to pin a digest (`22ce329b…` for request 00) that `scripts/h200/issuer_full_reply.sh` computed over loose claims files. The session receipt removed that layout and the script, so the gate now states the property instead.
+
+## Node profile (job 10188, commit 7e599e6)
+
+- During issuance the root NVMe wrote 158.2 GB at 1.03 GB/s: the 147.6 GB receipt plus about 10.5 GB of captures still in the page cache when generation ended (11.3 GB dirty). The cgroup used 2,160 CPU-s in 153.9 s, 14.1 of 16 CPUs. The issuer's own thread-seconds (about 2,600 per session) overcount CPU by about 20%: device waits and reads count as busy threads.
+- During generation the node is idle: 4.1 CPUs busy and 0.34 GB/s of disk for 50 s.
+- Rounding rows of up to five diagonals in i64 instead of i128 left the rounding check unchanged (44.4 against 44.5 thread-s per reply). Do not expect a gain from narrower integers there; measure where a row's 29 ns go first.
+- `sacct` reports job 10187 at 128 GB requested and a 68.4 GB peak RSS in the batch step. `lucid-gpu submit --mem` raises the request; captures in `/dev/shm` (28 GB) count against it.
+- Under `--shm`, `base/gen` is a symlink into `/dev/shm`, so the harness must create the target before linking and `mkdir(exist_ok=True)` the link.
