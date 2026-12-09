@@ -13,11 +13,22 @@ Done before this skill existed: full-reply issuance on the H100 went from 102.3 
 
 ## Next step
 
-**Handoff (2026-12-09, 05:00 UTC). Resume here.**
+**Handoff (2026-12-09, 11:30 UTC). Resume here.**
 
 - **State.**
-  - `main` holds iterations 0 to 14. The best gated result is **27.65 GPU-s per reply, 5.33x** (job 10277, rung 5x).
+  - `main` holds iterations 0 to 14 and CI is green. The best gated result is **27.65 GPU-s per reply, 5.33x** (job 10277, rung 5x).
+  - #241 fixed a release-build flake in `profile.rs`'s test after #240.
   - No job is running, and no `brr/*` branch holds unmerged work. `brr/kept-planes` was merged through `brr/derived-inputs`.
+- **Cluster.**
+  - The cluster has been unreachable since about 05:00 UTC on 2026-12-09: ssh to the login node times out, and at times its name does not resolve.
+  - The skill says to stop and ask after an hour without the cluster. The user has not decided yet.
+- **First actions on resume.**
+  1. Run `lucid-gpu check`.
+  2. If the cluster answers before 17:00 UTC on 2026-12-09, run one job and size its `--time` to end before 17:00. Good candidates: the measurement for bet 4 (keep one group part) together with bet 3's smaller first prefill chunk.
+  3. If it does not answer, only local work remains:
+     - an RFC for bet 4 or bet 6;
+     - CPU oracles and tests.
+     Nothing local counts as a rung.
 - **Where the time goes** (job 10277, gated arm):
   - **Prove** is 138.2 s. The first receipt bytes reach the disk between 10 and 15 s. From then on the disk writes about 1.0 GB/s to the end.
   - **Receipt.** 119.4 GB, of which the claims frames are about 116.6 GB, 97%.
