@@ -124,6 +124,16 @@ pub struct ReplyClaims<'a> {
     pub diagonals: &'a [Vec<i32>],
 }
 
+/// A cohort's claims frame part-way through `read_position`.
+pub struct ClaimsReader<'a> {
+    cur: oboro_core::WireCursor<'a>,
+    packed: bool,
+    length: usize,
+    /// Bytes of the raw (v1) frame of the positions read so far.
+    raw: usize,
+    positions: usize,
+}
+
 /// A cohort with its context digest and digit grids fixed.
 struct Bound<'a> {
     binding: [u8; 64],
@@ -300,7 +310,7 @@ impl Bf16ProjectionAnchor {
         if c.diagonals.len() != c.activations.len() {
             return Err(invalid("joint claims omit or add a position"));
         }
-        let started = std::time::Instant::now();
+        let started = profile::start();
         let frame = c.frame(self.rows, cap);
         profile::add(profile::CLAIMS_ENCODE, started);
         frame
@@ -313,7 +323,7 @@ impl Bf16ProjectionAnchor {
         if outputs.len() != c.activations.len() || c.diagonals.len() != c.activations.len() {
             return Err(invalid("joint claims omit or add a position"));
         }
-        let started = std::time::Instant::now();
+        let started = profile::start();
         for ((&grid, y), sums) in c.grids.iter().zip(outputs).zip(c.diagonals) {
             Bf16ProjectionContractions::verify_diagonal_outputs(
                 self.weight_grid,
@@ -331,7 +341,7 @@ impl Bf16ProjectionAnchor {
     /// The served words of one cohort: each row's single rounding of its
     /// diagonals, under the same bounds the prover's check applies.
     fn served_words(&self, c: &Bound) -> Result<Vec<Vec<u16>>, OboroError> {
-        let started = std::time::Instant::now();
+        let started = profile::start();
         let words = c
             .grids
             .iter()
@@ -365,7 +375,7 @@ impl Bf16ProjectionAnchor {
                 .iter()
                 .map(|c| {
                     let frame = self.cohort_frame(c, cap)?;
-                    let started = std::time::Instant::now();
+                    let started = profile::start();
                     let digest = frame_digest(&frame);
                     profile::add(profile::CLAIMS_HASH, started);
                     Ok((digest, if keep { frame } else { Vec::new() }))
@@ -471,13 +481,13 @@ impl Bf16ProjectionAnchor {
                     .map(|&power| (lambda * power).to_m31_limbs().map(|w| w.value() as i32))
                     .chain([[0; 16]])
                     .collect();
-                let started = std::time::Instant::now();
+                let started = profile::start();
                 add_activation(&mut input, x, grid, &scaled)?;
                 profile::add(profile::ACTIVATION_FOLD, started);
                 if !fold_claims {
                     continue;
                 }
-                let started = std::time::Instant::now();
+                let started = profile::start();
                 let by_diagonal = fold_rows(&row_weights, sums, dw + grid.len() - 1);
                 profile::add(profile::ROW_FOLD, started);
                 let at_position = by_diagonal
@@ -607,6 +617,83 @@ impl Bf16ProjectionAnchor {
         Ok(outputs)
     }
 
+    /// Start reading one cohort's OBPC claims a position at a time, each under its
+    /// own input: a verifier that derives the inputs learns each one only from the
+    /// served words of the positions and slots before it.
+    pub fn claims_reader<'a>(
+        &self,
+        bytes: &'a [u8],
+        limits: &WireLimits,
+    ) -> Result<ClaimsReader<'a>, OboroError> {
+        self.validate_portable(limits)?;
+        let version = if bytes.get(4) == Some(&2) { 2 } else { 1 };
+        Ok(ClaimsReader {
+            cur: open_frame(bytes, CLAIMS, version, limits.max_obp_bytes.min(MAX_FRAME))?,
+            packed: version == 2,
+            length: bytes.len(),
+            raw: HEADER_BYTES,
+            positions: 0,
+        })
+    }
+
+    /// The served words of the reader's next position: each row's single rounding
+    /// of its diagonals. Nothing is authenticated until the tile's opening accepts
+    /// the cohort over the same inputs.
+    pub fn read_position(
+        &self,
+        reader: &mut ClaimsReader,
+        input: &[u16],
+        limits: &WireLimits,
+    ) -> Result<Vec<u16>, OboroError> {
+        if input.len() != self.k || reader.positions == MAX_POSITIONS {
+            return Err(invalid("joint input width or position count differs"));
+        }
+        let grid = Bf16DigitGrid::from_words(input)?;
+        let width = self.weight_grid.len() + grid.len() - 1;
+        // The bound joint_layout puts on the whole frame, before this allocation.
+        reader.raw = self
+            .rows
+            .checked_mul(4 * width)
+            .and_then(|n| reader.raw.checked_add(n))
+            .ok_or_else(|| invalid("joint projection prefix overflow"))?;
+        check_size(reader.raw + TAG_BYTES, limits.max_obp_bytes.min(MAX_FRAME))?;
+        let sums = if reader.packed {
+            packed::read(&mut reader.cur, self.rows, width)?
+        } else {
+            reader
+                .cur
+                .read_exact(self.rows * width * 4)?
+                .chunks_exact(4)
+                .map(|w| i32::from_le_bytes(w.try_into().expect("four bytes")))
+                .collect()
+        };
+        reader.positions += 1;
+        let started = profile::start();
+        let words = Bf16ProjectionContractions::diagonal_outputs(
+            self.weight_grid,
+            grid,
+            self.k,
+            self.rows,
+            &sums,
+        )?;
+        profile::add(profile::ROUNDING_CHECK, started);
+        Ok(words)
+    }
+
+    /// Require the frame to hold exactly the positions read, under the extent
+    /// rule of `read_cohort_claims`.
+    pub fn finish_claims(&self, reader: ClaimsReader) -> Result<(), OboroError> {
+        if reader.cur.remaining() != 0 {
+            return Err(invalid("trailing OBPC diagonal bytes"));
+        }
+        if (!reader.packed && reader.length != reader.raw)
+            || (reader.packed && reader.length >= reader.raw)
+        {
+            return Err(invalid("wrong joint claims extent"));
+        }
+        Ok(())
+    }
+
     /// Parse one cohort's OBPC claims for this tile. The frame names no context:
     /// the opening absorbs the caller's context digest beside the frame's, so
     /// nothing returned here is authenticated until `verify_session_opening`
@@ -688,9 +775,11 @@ impl Bf16ProjectionAnchor {
         } else {
             1
         };
-        self.verify_reply_opening_with_workers(cohorts, replies, opening, limits, workers)
+        self.verify_reply_opening_with_workers(cohorts, replies, opening, limits, workers, true)
     }
 
+    /// The same check with `workers` threads. Without `served`, it returns no
+    /// words: for a caller that derived them from the same claims and inputs.
     #[allow(clippy::type_complexity)]
     pub(crate) fn verify_reply_opening_with_workers(
         &self,
@@ -699,6 +788,7 @@ impl Bf16ProjectionAnchor {
         opening: &[u8],
         limits: &WireLimits,
         workers: usize,
+        served: bool,
     ) -> Result<Vec<Vec<Vec<u16>>>, OboroError> {
         let bound = self.bind_reply(
             cohorts
@@ -725,6 +815,9 @@ impl Bf16ProjectionAnchor {
         } = self.prepare_joint(&bound, &claims, replies, workers, true)?;
         self.claim(&rows, &columns, value)
             .verify_encoded(&mut transcript, body, &nested)?;
+        if !served {
+            return Ok(Vec::new());
+        }
         bound.iter().map(|c| self.served_words(c)).collect()
     }
 
@@ -867,10 +960,10 @@ impl Bf16ProjectionAnchor {
             return Err(invalid("joint claims omit or add a position or diagonal"));
         }
         let cap = limits.max_obp_bytes.min(MAX_FRAME);
-        let started = std::time::Instant::now();
+        let started = profile::start();
         let frame = claims_frame_bytes(diagonals, self.rows, layout.prefix - TAG_BYTES, cap)?;
         profile::add(profile::CLAIMS_ENCODE, started);
-        let started = std::time::Instant::now();
+        let started = profile::start();
         let digest = frame_digest(&frame);
         profile::add(profile::CLAIMS_HASH, started);
         Ok((frame, digest))

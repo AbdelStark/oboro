@@ -35,7 +35,29 @@ impl Bf16ResidentSource {
         source_id: u32,
         salts: Vec<[u8; 64]>,
     ) -> Result<Self, ProverError> {
-        let (packed, width) = pack(words, k, grid, level, salts.len())?;
+        let (packed, _) = pack(words, k, grid, level, salts.len())?;
+        Self::from_planes(backend, packed, level, source_id, salts)
+    }
+
+    /// As `build`, from the planes [`Self::planes`] gave for the same tile. The
+    /// caller checks the tree's root against the registered one.
+    pub fn from_planes(
+        backend: &dyn GpuKernelBackend,
+        packed: Vec<i8>,
+        level: &LigeritoLevelSpec,
+        source_id: u32,
+        salts: Vec<[u8; 64]>,
+    ) -> Result<Self, ProverError> {
+        let width = 1usize
+            .checked_shl(level.log_cols)
+            .ok_or(NativeFpError::Shape)?;
+        let leaves = level
+            .log_cols
+            .checked_add(level.blowup_bits)
+            .and_then(|log_n| 1usize.checked_shl(log_n));
+        if packed.is_empty() || packed.len() % width != 0 || leaves != Some(salts.len()) {
+            return Err(NativeFpError::Shape.into());
+        }
         let tree = SaltedMerkleTree512::build_from_leaves::<ProverError>(
             source_id,
             salts.len(),

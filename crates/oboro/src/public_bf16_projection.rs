@@ -33,7 +33,7 @@ mod joint;
 mod packed;
 pub mod profile;
 mod wire;
-pub use joint::{ReplyClaims, MAX_REPLY_COHORTS, MAX_SESSION_REPLIES};
+pub use joint::{ClaimsReader, ReplyClaims, MAX_REPLY_COHORTS, MAX_SESSION_REPLIES};
 pub use wire::PublicProjectionContext;
 
 /// Supplied independently by the verifier's checkpoint registry. Source rows
@@ -459,7 +459,7 @@ impl Prepared {
             }
             .into());
         }
-        let started = std::time::Instant::now();
+        let started = profile::start();
         let folded = backend.tensor_core_split_gemv_ext16(&rows, packed_weights, weights.len())?;
         profile::add(profile::WEIGHT_GEMV, started);
         // The claimed value is what the weights open to, rows^T W columns. The
@@ -469,7 +469,7 @@ impl Prepared {
             .iter()
             .zip(&weights)
             .fold(F::ZERO, |sum, (&f, &w)| sum + f * w);
-        let started = std::time::Instant::now();
+        let started = profile::start();
         let proof = anchor
             .claim(&rows, &weights, value)
             .open_selected_with_encoder(

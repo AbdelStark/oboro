@@ -3,7 +3,6 @@ use oboro::cuda::GpuKernelBackend;
 use oboro::ir::native_fp::{Bf16DigitGrid, Bf16ProjectionContractions};
 use oboro::public_bf16_projection::{profile, Bf16ProjectionAnchor};
 use std::error::Error;
-use std::time::Instant;
 
 // Bounds one uploaded weight slice together with its returned sums. A whole
 // reply has about 4,000 digit lanes, so a smaller slice would re-send them often.
@@ -95,7 +94,7 @@ fn check_chunks(
         .iter()
         .map(|x| Bf16DigitGrid::from_words(x))
         .collect::<std::result::Result<Vec<_>, _>>()?;
-    let started = Instant::now();
+    let started = profile::start();
     let lanes = pack_lanes(activations, &grids, k, padded_k)?;
     profile::add(profile::DIGIT_LANES, started);
     let width = lanes.len() / padded_k;
@@ -113,10 +112,10 @@ fn check_chunks(
         let start = first * padded_k;
         let weights = &packed[start..(dw - 1) * plane + start + count * padded_k];
         let digits: Vec<_> = grids.iter().map(|g| g.len()).collect();
-        let started = Instant::now();
+        let started = profile::start();
         let sums = backend.int8_diagonals(weights, plane, dw, count, &lanes, padded_k, &digits)?;
         profile::add(profile::DEVICE_SUMS, started);
-        let started = Instant::now();
+        let started = profile::start();
         let mut sums = sums.as_slice();
         for (diagonals, grid) in result.iter_mut().zip(&grids) {
             let pitch = dw + grid.len() - 1;

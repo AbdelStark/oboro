@@ -14,13 +14,9 @@ from pathlib import Path
 import struct
 import stat
 import subprocess
-import sys
 import tarfile
 import threading
 import time
-
-sys.path.insert(0, os.fspath(Path(__file__).resolve().parent))
-from llama31_capture_layout import OFFSETS, SLOTS, STRIDE  # noqa: E402
 
 # A 512 + 512 reply feeds 1023 positions to the graph, in groups of 32.
 POSITIONS, GROUP = 1023, 32
@@ -29,10 +25,6 @@ GROUPS = -(-POSITIONS // GROUP)
 EARLY = 512 // GROUP
 # The slots of each issuer lane. The head has sixteen tiles: it gets a lane of its own.
 LANES = [(224, 225), *((i, i + 7) for i in range(0, 224, 7))]
-# Key, Value and Up read the input member of the Query or Gate slot before them.
-SHARED = (1, 2, 5)
-# Bytes per captured position, and the byte offset and length of each slot's input.
-CAPTURE = (STRIDE, [(OFFSETS[s], 2 * k) for s, (_, k, _) in enumerate(SLOTS)])
 
 
 def record(path, value):
@@ -124,68 +116,6 @@ def stage_parts(release, replies):
     return stage
 
 
-class Activations(threading.Thread):
-    """Append each group's projection inputs to its part, one `{slot:03}.bf16` member
-    per distinct input holding the group's input words of that slot, as soon as the reply's
-    capture holds the group. Captures may still grow: set `generated` once they are
-    complete. A capture that ends short of its reply then fails the writer."""
-
-    def __init__(self, stage, captures, generated, layout=None):
-        super().__init__(daemon=True)
-        self.stage, self.captures, self.generated = stage, captures, generated
-        self.layout, self.error = layout or CAPTURE, None
-
-    def run(self):
-        try:
-            self.write()
-        except BaseException as error:  # noqa: BLE001 - finish() re-raises it
-            self.error = error
-
-    def finish(self):
-        self.join()
-        if self.error is not None:
-            raise self.error
-
-    def write(self):
-        stride, slots = self.layout
-        files, done = [None] * len(self.captures), [0] * len(self.captures)
-        try:
-            while min(done) < GROUPS:
-                finished, moved = self.generated.is_set(), False
-                for b, path in enumerate(self.captures):
-                    if files[b] is None:
-                        try:
-                            files[b] = os.open(path, os.O_RDONLY)
-                        except FileNotFoundError:
-                            continue
-                    held = os.fstat(files[b]).st_size // stride
-                    while done[b] < GROUPS and held >= min(POSITIONS, GROUP * (done[b] + 1)):
-                        self.group(b, done[b], files[b], stride, slots)
-                        done[b], moved = done[b] + 1, True
-                if not moved:
-                    if finished:
-                        raise ValueError("a capture ends before its reply")
-                    time.sleep(0.05)
-        finally:
-            for fd in files:
-                if fd is not None:
-                    os.close(fd)
-
-    def group(self, b, g, capture, stride, slots):
-        first = GROUP * g
-        rows = [os.pread(capture, stride, (first + p) * stride)
-                for p in range(min(GROUP, POSITIONS - first))]
-        if any(len(row) != stride for row in rows):
-            raise ValueError("truncated capture row")
-        part = os.open(self.stage / f"{b:02}" / f"group-{g:02}.tar", os.O_WRONLY | os.O_APPEND)
-        try:
-            for slot, (offset, length) in enumerate(slots):
-                if slot % 7 not in SHARED:
-                    append(part, f"{slot:03}.bf16", [memoryview(r)[offset:offset + length] for r in rows])
-        finally:
-            os.close(part)
-
-
 class Lanes:
     """The issuer lanes of a session, started on its stage before its requests exist.
     Each lane claims the first EARLY groups of every reply once the captures hold them,
@@ -269,25 +199,20 @@ def write_back(parts, done):
 
 
 def issue_session(base, session, release, numerics, shards, lanes, *, run_command=measured,
-                  activations=None, running=None):
+                  running=None):
     """Issue the replies captured in `numerics` together: every registered tile is
     opened once for all of them. The lanes append claims and openings straight into
     the USTAR parts, released as `release/parts`: one reply keeps its groups beside
-    `openings.tar`, several keep theirs in one `BB` folder each. `activations` is the
-    writer started on `stage_parts(release, ...)` while the replies were generated,
-    and `running` the `Lanes` started on that stage; without them, a writer appends
-    the activations beside lanes started here. At most `lanes` lanes open tiles."""
+    `openings.tar`, several keep theirs in one `BB` folder each. The parts carry no
+    projection inputs: the verifier derives them. `running` is the `Lanes` started on
+    `stage_parts(release, ...)` while the replies were generated; without it, lanes
+    start here. At most `lanes` lanes open tiles."""
     issuer = base / "issuer"
     enroll = read(session / "enroll.json")
     many = len(numerics) > 1
-    if activations is None:
-        generated = threading.Event()
-        generated.set()
-        activations = Activations(stage_parts(release, len(numerics)),
-                                  [numeric / "captures.bf16le" for numeric in numerics], generated)
-        activations.start()
     stage = release / "staged"
     if running is None:
+        stage_parts(release, len(numerics))
         running = Lanes(base, session, release, [numeric / "captures.bf16le" for numeric in numerics],
                         shards, run_command=run_command)
     pin, parts = running.pin, running.parts
@@ -318,7 +243,6 @@ def issue_session(base, session, release, numerics, shards, lanes, *, run_comman
             req_pins = list(pool.map(prepare, range(len(numerics))))
         start = time.monotonic_ns()
         rows = running.finish(req_pins, lanes)
-        activations.finish()
     finally:
         running.stop()
     kernel_wall = (time.monotonic_ns() - start) / 1e9

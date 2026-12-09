@@ -1,8 +1,7 @@
 //! Check a transferred layer-zero benchmark package against independent pins.
 use super::*;
 use oboro::public_bf16_model::{
-    activation_member_slots, BlockInputs, JointBlockFiles, JointTileBytes, SingletonReceipts,
-    MAX_BLOCK_INPUT_BYTES,
+    BlockInputs, JointBlockFiles, JointTileBytes, SingletonReceipts, MAX_BLOCK_INPUT_BYTES,
 };
 use oboro::OboroError;
 use std::io;
@@ -38,7 +37,10 @@ impl JointFiles {
             .map(|s| (s.as_str(), false))
             .collect::<Vec<_>>();
         let activations = dir.join("activations");
-        check_directory(&activations, &entries)?;
+        // A reply group carries no inputs: the verifier derives them by replay.
+        if !entries.is_empty() {
+            check_directory(&activations, &entries)?;
+        }
         Ok(Self {
             activations,
             activation_bytes: 0,
@@ -473,13 +475,10 @@ pub(super) fn reply(args: &[String], indexed: bool) -> Result<()> {
             )
         })
         .collect();
-    // Full claims frames enter the opening pass. Both passes read the activations.
+    // Both passes read every claims frame; the receipt carries no projection inputs.
     let totals = format!(
-        r#""reply_complete":true,"tiles":{},"opening_bytes":{},"claims_bytes":{},"activation_bytes":{}"#,
-        result.tiles,
-        result.opening_bytes,
-        result.read[0],
-        result.read[1] / 2,
+        r#""reply_complete":true,"tiles":{},"opening_bytes":{},"claims_bytes":{}"#,
+        result.tiles, result.opening_bytes, result.claims_bytes,
     );
     let bits = registry.session_interactive_bits(&requests.iter().collect::<Vec<_>>())?;
     if let [reply] = &replies[..] {
@@ -500,7 +499,7 @@ pub(super) struct ReplyResult {
     pub checked: Vec<Vec<oboro::public_bf16_singleton::SingletonResult>>,
     pub tiles: usize,
     pub opening_bytes: u64,
-    pub read: [u64; 2],
+    pub claims_bytes: u64,
 }
 
 fn verify_directories(
@@ -521,7 +520,7 @@ fn verify_directories(
     for (g, name) in names.iter().enumerate() {
         check_directory(&run.join(name), &[("public", true)])?;
         let dir = public(g);
-        check_directory(&dir, GENERATION_PACKAGE)?;
+        check_directory(&dir, REPLY_PACKAGE)?;
         if read_bounded(&dir.join("registry.bin"), MAX_REGISTRY_BYTES)? != registry_bytes
             || read_bounded(&dir.join("request.bin"), MAX_REPLY_REQUEST_BYTES)? != request_bytes
         {
@@ -541,7 +540,7 @@ fn verify_directories(
         request,
         &embeddings,
         |g| {
-            let mut files = JointFiles::open(&public(g), activation_member_slots(), &limits)
+            let mut files = JointFiles::open(&public(g), [], &limits)
                 .map_err(|e| Box::new(io::Error::other(e.to_string()).into()))?;
             files.read = read.clone();
             Ok(files)
@@ -553,9 +552,17 @@ fn verify_directories(
         checked: vec![checked],
         tiles: openings.tiles,
         opening_bytes: openings.bytes,
-        read: [read[0].load(Relaxed), read[1].load(Relaxed)],
+        claims_bytes: read[0].load(Relaxed),
     })
 }
+
+/// A group of a whole-reply receipt: no projection inputs.
+const REPLY_PACKAGE: &[(&str, bool)] = &[
+    ("registry.bin", false),
+    ("request.bin", false),
+    ("embeddings", true),
+    ("receipts", true),
+];
 
 const GENERATION_PACKAGE: &[(&str, bool)] = &[
     ("registry.bin", false),

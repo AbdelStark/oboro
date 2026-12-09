@@ -1370,15 +1370,14 @@ fn nc_session_opening_rejects_replies_it_did_not_absorb() {
         .is_err());
 }
 
-/// A session group carries one input member per distinct projection input: Key and
-/// Value read the Query member and Up reads the Gate member. A Key tile claimed over
-/// any other input is bound to the shared member by its context and refused.
+/// A whole-reply receipt carries no projection inputs. The verifier derives each
+/// position's input by replay, reads that position's diagonals under it, and binds it
+/// in the opening; Key and Value take the Query input and Up the Gate input. Claims
+/// issued over any other input are refused, by the frame's extent or by the opening.
 #[test]
 #[cfg(feature = "proving")]
-fn nc_session_shared_input_member_binds_key_value_and_up() {
-    use oboro::public_bf16_model::{
-        activation_member, activation_member_slots, ACTIVATION_MEMBERS, PROJECTION_COUNT,
-    };
+fn nc_derived_inputs_refuse_claims_issued_over_another_input() {
+    use oboro::public_bf16_model::{activation_member, PROJECTION_COUNT};
     use oboro::public_bf16_projection::{PublicProjectionContext, ReplyClaims};
     use oboro_ir::native_fp::Bf16ProjectionContractions;
     for layer in 0..32 {
@@ -1388,10 +1387,6 @@ fn nc_session_shared_input_member_binds_key_value_and_up() {
     }
     assert_eq!(activation_member(PROJECTION_COUNT - 1).unwrap(), 224);
     assert!(activation_member(PROJECTION_COUNT).is_err());
-    assert_eq!(
-        (activation_member_slots().count(), ACTIVATION_MEMBERS),
-        (129, 129)
-    );
 
     let (w, packed, columns, tree, anchor) = identity_tile();
     let limits = WireLimits::default();
@@ -1401,12 +1396,15 @@ fn nc_session_shared_input_member_binds_key_value_and_up() {
         source_slot: 1,
         output_row_offset: 4,
     };
-    // The Query input of a 32-position group, and a Key input one word away from it.
-    let shared: Vec<Vec<u16>> = (0..32u16)
+    // The derived input of a 32-position group, and another one word away from it.
+    let derived: Vec<Vec<u16>> = (0..32u16)
         .map(|i| vec![0x3f80 + i, 0x8000, 0x4300 - i])
         .collect();
-    let mut own = shared.clone();
-    own[7][1] = 0x3f80;
+    let mut other = derived.clone();
+    other[7][1] = 0x3f80;
+    // A wider digit grid at one position: its frame cannot share the derived extent.
+    let mut wider = derived.clone();
+    wider[3][1] = 0x0081;
     let diagonals = |x: &[Vec<u16>]| -> Vec<Vec<i32>> {
         x.iter()
             .map(|x| {
@@ -1443,16 +1441,46 @@ fn nc_session_shared_input_member_binds_key_value_and_up() {
             .unwrap()
             .1
     };
-    let (claimed, honest) = (diagonals(&own), diagonals(&shared));
-    let forged = open(&own, &claimed);
     let verify = |x: &[Vec<u16>], d: &[Vec<i32>], opening: &[u8]| {
         anchor
             .verify_reply_opening(&one(context, x, d), opening, &limits)
-            .is_ok()
+            .ok()
     };
-    assert!(verify(&own, &claimed, &forged));
-    // The receipt holds the shared member only: the verifier reads the Key claims over it.
-    assert!(!verify(&shared, &claimed, &forged));
-    assert!(!verify(&shared, &honest, &forged));
-    assert!(verify(&shared, &honest, &open(&shared, &honest)));
+    // The verifier's replay: each position under its own derived input, in order.
+    let replay = |frame: &[u8], x: &[Vec<u16>]| -> Option<Vec<Vec<u16>>> {
+        let mut reader = anchor.claims_reader(frame, &limits).ok()?;
+        let words = x
+            .iter()
+            .map(|x| anchor.read_position(&mut reader, x, &limits).ok())
+            .collect::<Option<Vec<_>>>()?;
+        anchor.finish_claims(reader).ok()?;
+        Some(words)
+    };
+    let frame = |x: &[Vec<u16>], d: &[Vec<i32>]| anchor.claims_frame(x, d, &limits).unwrap().0;
+
+    let honest = diagonals(&derived);
+    let served = verify(&derived, &honest, &open(&derived, &honest)).unwrap();
+    assert_eq!(
+        replay(&frame(&derived, &honest), &derived).unwrap(),
+        served[0]
+    );
+    // A position short or one too many.
+    assert!(replay(&frame(&derived, &honest), &derived[..31]).is_none());
+    let longer = [derived.as_slice(), &derived[..1]].concat();
+    assert!(replay(&frame(&derived, &honest), &longer).is_none());
+
+    // Claims over another input of the same extent read, but its opening is refused.
+    let claimed = diagonals(&other);
+    let forged = open(&other, &claimed);
+    assert!(verify(&other, &claimed, &forged).is_some());
+    assert!(replay(&frame(&other, &claimed), &derived).is_some());
+    let read = anchor
+        .read_cohort_claims(&derived, &frame(&other, &claimed), &limits)
+        .unwrap();
+    assert!(verify(&derived, &read, &forged).is_none());
+    assert!(verify(&derived, &honest, &forged).is_none());
+    // Claims over a wider grid do not even fit the derived input's frame.
+    let wide = diagonals(&wider);
+    assert!(replay(&frame(&wider, &wide), &derived).is_none());
+    assert!(verify(&derived, &honest, &open(&wider, &wide)).is_none());
 }

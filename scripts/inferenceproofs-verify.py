@@ -54,15 +54,13 @@ def public_file(path, cap):
         raise ValueError(f"invalid artifact {path.name}")
 
 
-# Key, Value and Up take the input member of the Query or Gate slot before them.
-SHARED = (1, 2, 5)
-
-
-def part_path(name, positions, shared=False):
+def part_path(name, positions, derived=False):
+    """A group of a whole-reply receipt (`derived`) carries no projection inputs:
+    the verifier derives them by replay."""
     if re.fullmatch(r"[0-9]{3}-[0-9]{6}\.obpr", name):
         return Path("receipts", name), 32 << 20
     slot = int(name[:3]) if re.fullmatch(r"[0-9]{3}\.bf16", name) else 225
-    if slot < 225 and not (shared and slot % 7 in SHARED):
+    if slot < 225 and not derived:
         return Path("activations", name), positions * 14336 * 2
     match = re.fullmatch(r"emb-(0|[1-9][0-9]?)\.bin", name)
     if match and int(match[1]) < positions:
@@ -84,31 +82,32 @@ def request_bytes(prompt, reply):
     )
 
 
-def short_files(public, shapes=(8, 32), shared=False):
-    roots = [public / n for n in ("embeddings", "activations", "receipts")]
-    if any(not stat.S_ISDIR(p.lstat().st_mode) for p in roots):
+def short_files(public, shapes=(8, 32), derived=False):
+    kinds = ("embeddings", "receipts") if derived else ("embeddings", "activations", "receipts")
+    roots = {kind: public / kind for kind in kinds}
+    if any(not stat.S_ISDIR(p.lstat().st_mode) for p in roots.values()):
         raise ValueError("invalid source directories")
-    positions = sum(1 for _ in bounded_names(roots[0], 32))
+    positions = sum(1 for _ in bounded_names(roots["embeddings"], 32))
     if positions not in shapes:
         raise ValueError("unsupported source shape")
-    if any(not stat.S_ISDIR((roots[0] / str(i)).lstat().st_mode) for i in range(positions)):
+    if any(not stat.S_ISDIR((roots["embeddings"] / str(i)).lstat().st_mode) for i in range(positions)):
         raise ValueError("invalid embedding directories")
-    inputs = 129 if shared else 225
-    names = list(bounded_names(roots[1], inputs))
-    names.extend(bounded_names(roots[2], 336))
+    inputs = 0 if derived else 225
+    names = [] if derived else list(bounded_names(roots["activations"], inputs))
+    names.extend(bounded_names(roots["receipts"], 336))
     names.extend(f"emb-{i}.bin" for i in range(positions))
     if len(set(names)) != 336 + inputs + positions or len(names) != len(set(names)):
         raise ValueError("wrong number of source files")
     for name in sorted(names):
-        relative, cap = part_path(name, positions, shared)
+        relative, cap = part_path(name, positions, derived)
         source = public / relative
         public_file(source, cap)
         yield name, source
 
 
-def write_cohort(public, archive_path, shapes=(8, 32), shared=False):
+def write_cohort(public, archive_path, shapes=(8, 32), derived=False):
     with tarfile.open(archive_path, "x:", format=tarfile.USTAR_FORMAT, copybufsize=1 << 20) as archive:
-        for name, source in short_files(public, shapes, shared):
+        for name, source in short_files(public, shapes, derived):
             with source.open("rb") as f:
                 archive.addfile(cohort_member(name, os.fstat(f.fileno()).st_size), f)
 
@@ -133,20 +132,20 @@ def cohort_member(name, size):
     return member
 
 
-def unpack_cohort(archive, public, positions, openings=False, *, index=False, shared=False):
+def unpack_cohort(archive, public, positions, openings=False, *, index=False, derived=False):
     """Validate canonical USTAR and either extract members or index their extents.
-    A session group (`shared`) holds one input member per distinct projection input."""
+    A group of a whole-reply receipt (`derived`) holds no input members."""
     entries = bytearray()
     public_file(archive, 64 << 30)
     seen = set()  # members stand in the order their issuers finished
-    inputs = 129 if shared else 225
+    inputs = 0 if derived else 225
     remaining_members = {"receipts": 336, "activations": inputs * (not openings), "embeddings": positions}
     # Read a single plain USTAR header before any payload or metadata allocation.
     with archive.open("rb") as source:
         for _ in range(sum(remaining_members.values())):
             header = source.read(tarfile.BLOCKSIZE)
             member = tarfile.TarInfo.frombuf(header, "ascii", "strict")
-            relative, cap = part_path(member.name, positions, shared)
+            relative, cap = part_path(member.name, positions, derived)
             kind = relative.parts[0]
             remaining_members[kind] -= 1
             if openings:
@@ -210,7 +209,7 @@ def verify_whole(io, work, proof, registry, replies, pin, binary):
             for g in range(-(-inputs // 32)):
                 part = f"group-{g:02}"
                 unpack_cohort(proof / folder / f"{part}.tar", work / folder / f"{part}.idx",
-                              min(inputs - 32 * g, 32), index=True, shared=True)
+                              min(inputs - 32 * g, 32), index=True, derived=True)
         unpack_cohort(proof / "openings.tar", work / "openings.idx", 0, openings=True, index=True)
         argv = [binary, "reply-parts", ".", pin, ",".join(pins), os.path.relpath(proof, work)]
     else:
@@ -220,7 +219,7 @@ def verify_whole(io, work, proof, registry, replies, pin, binary):
             public.mkdir(parents=True)
             shutil.copyfile(registry, public / "registry.bin")
             (public / "request.bin").write_bytes(request)
-            unpack_cohort(proof / f"group-{g:02}.tar", public, min(inputs, 32 * g + 32) - 32 * g, shared=True)
+            unpack_cohort(proof / f"group-{g:02}.tar", public, min(inputs, 32 * g + 32) - 32 * g, derived=True)
         unpack_cohort(proof / "openings.tar", work / "openings", 0, openings=True)
         argv = [binary, "reply", ".", pin, pins[0]]
     code, last, seconds = run_native(io, work, argv)
