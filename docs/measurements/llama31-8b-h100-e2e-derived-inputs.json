@@ -1,0 +1,904 @@
+{
+ "schema_version": 1,
+ "kind": "llama31_8b_h100_e2e_session_ab",
+ "evidence_class": "MeasuredHardware",
+ "date_utc": "2026-12-08",
+ "scope": "Iterations 13 and 14 in one job on the frozen slot-1 session: each issuer lane keeps its digit planes from its first prompt pass to the opening (kept planes), and the verifier derives every projection input in its graph replay, so the session receipt carries no input members (derived inputs, RFC-0009). CO-9 counts prove-stage wall x 1 bound GPU / 5 replies.",
+ "method": "scripts/brr/job.sh from the brr/derived-inputs checkout with COMMIT=dff955c and ARMS=';SRC=<cluster home>/work/oboro-brr6 COMMIT=90dca9b --no-verify;OBORO_REBUILD_PLANES=1 --no-verify;--no-verify;SRC=<cluster home>/work/oboro-brr6 COMMIT=90dca9b --no-verify;OBORO_REBUILD_PLANES=1 --no-verify'. Every arm's issuer is built for x86-64-v4. Arms 1 and 4 build the brr/shared-inputs checkout (90dca9b, iteration 12's code). OBORO_REBUILD_PLANES was deleted after this job.",
+ "env": "One generator process for requests 0-4 under MPS with 128-position prefill chunks; 33 issuer lanes at nice 10, 10 opening at a time, 2 tile workers each and 4 on the head lane, GLIBC_TUNABLES=glibc.malloc.hugetlb=1; blocking device synchronization; issuer built for x86-64-v4; --mem 200G",
+ "hardware": {
+  "node": "h100-sxm-8-0",
+  "gpu": "NVIDIA H100 80GB HBM3, driver 580.173.02",
+  "allocated_cpus": 16,
+  "cpu": "Xeon Platinum 8480CL, 8 cores x 2 threads",
+  "bound_gpus": 1
+ },
+ "slurm_job": 10277,
+ "slurm_elapsed": "01:07:28",
+ "arms": [
+  {
+   "arm": 0,
+   "build": "derived inputs, kept planes, every gate",
+   "commit": "dff955c",
+   "gates": "every gate",
+   "co9_gpu_s_per_reply": 27.65,
+   "prove_s": 138.23,
+   "generation_s_all_five": 48.54,
+   "issue_s": 84.06,
+   "durability_s": 0.06,
+   "proof_bytes_session": 119437465600,
+   "early_claims_done_s": 58.87,
+   "fidelity_all_match": true,
+   "implied_disk_start_s": 17.3,
+   "generation_node": {
+    "disk_gb": 32.15,
+    "disk_gb_s": 0.669,
+    "cpu_s": 591.5,
+    "busy_cpus": 12.31,
+    "max_dirty_gb": 11.43
+   },
+   "issuance_node": {
+    "disk_gb": 86.33,
+    "disk_gb_s": 0.98,
+    "cpu_s": 1203.3,
+    "busy_cpus": 13.66,
+    "max_dirty_gb": 14.51
+   },
+   "issuer_thread_s_per_reply": {
+    "weight_read": 23.0,
+    "capture_read": 13.9,
+    "base_reconstruction": 100.1,
+    "contractions": 201.9,
+    "openings": 266.1,
+    "encoding": 0.4,
+    "publication": 309.9,
+    "rounding_check": 0.0,
+    "claims_hash": 44.4,
+    "activation_fold": 27.1,
+    "row_fold": 0.0,
+    "weight_gemv": 4.7,
+    "ligerito": 80.5,
+    "claims_encode": 60.1,
+    "digit_lanes": 47.1,
+    "device_sums": 83.2,
+    "sums_copy": 34.6,
+    "planes": 75.1,
+    "source_tree": 19.6,
+    "append": 309.1
+   },
+   "issuer_cpu_s_per_reply": {
+    "rounding_check": 0.0,
+    "claims_hash": 19.7,
+    "activation_fold": 27.3,
+    "row_fold": 0.0,
+    "weight_gemv": 3.3,
+    "ligerito": 67.2,
+    "claims_encode": 25.5,
+    "digit_lanes": 22.2,
+    "device_sums": 30.8,
+    "sums_copy": 15.1,
+    "planes": 14.8,
+    "source_tree": 8.6,
+    "append": 16.1
+   },
+   "generator_s": {
+    "setup": 5.41,
+    "prefill": 14.07,
+    "decode_and_finalize": 22.18,
+    "total": 44.07
+   },
+   "prove_gb_cpu_s_by_5s": [
+    [
+     0.0,
+     0
+    ],
+    [
+     0.0,
+     53
+    ],
+    [
+     0.0,
+     107
+    ],
+    [
+     1.4,
+     163
+    ],
+    [
+     4.6,
+     243
+    ],
+    [
+     9.5,
+     323
+    ],
+    [
+     14.2,
+     403
+    ],
+    [
+     18.2,
+     483
+    ],
+    [
+     23.6,
+     541
+    ],
+    [
+     29.0,
+     574
+    ],
+    [
+     34.3,
+     602
+    ],
+    [
+     39.5,
+     643
+    ],
+    [
+     44.6,
+     694
+    ],
+    [
+     49.7,
+     771
+    ],
+    [
+     54.8,
+     849
+    ],
+    [
+     59.9,
+     923
+    ],
+    [
+     64.9,
+     1002
+    ],
+    [
+     70.1,
+     1080
+    ],
+    [
+     74.3,
+     1159
+    ],
+    [
+     79.4,
+     1237
+    ],
+    [
+     84.5,
+     1315
+    ],
+    [
+     89.8,
+     1394
+    ],
+    [
+     95.1,
+     1472
+    ],
+    [
+     100.3,
+     1552
+    ],
+    [
+     105.6,
+     1631
+    ],
+    [
+     109.7,
+     1710
+    ],
+    [
+     114.6,
+     1762
+    ],
+    [
+     118.2,
+     1791
+    ]
+   ],
+   "verify": {
+    "verdict": "accept",
+    "native_s": 587.15,
+    "wall_s": 589.53,
+    "last": ""
+   },
+   "controls": {
+    "changed_output": {
+     "verdict": "reject",
+     "native_s": 0.18,
+     "wall_s": 2.08,
+     "last": "Error: OboroError(\"OBR-VRFY-011\")"
+    },
+    "changed_registry": {
+     "verdict": "reject",
+     "native_s": 368.52,
+     "wall_s": 370.41,
+     "last": "Error: OboroError(\"OBR-PCS-005\")"
+    },
+    "flipped_embedding": {
+     "verdict": "reject",
+     "native_s": 0.13,
+     "wall_s": 2.11,
+     "last": "Error: OboroError(\"OBR-PCS-005\")"
+    },
+    "flipped_claims": {
+     "verdict": "reject",
+     "native_s": 375.2,
+     "wall_s": 377.17,
+     "last": "Error: OboroError(\"OBR-PCS-005\")"
+    },
+    "flipped_claims_last_reply": {
+     "verdict": "reject",
+     "native_s": 368.25,
+     "wall_s": 370.26,
+     "last": "Error: OboroError(\"OBR-PCS-005\")"
+    },
+    "flipped_opening": {
+     "verdict": "reject",
+     "native_s": 375.56,
+     "wall_s": 377.74,
+     "last": "Error: OboroError(\"OBR-PCS-005\")"
+    }
+   }
+  },
+  {
+   "arm": 1,
+   "build": "shared input members (iteration 12's build)",
+   "commit": "90dca9b",
+   "gates": "none (does not count)",
+   "co9_gpu_s_per_reply": 27.78,
+   "prove_s": 138.9,
+   "generation_s_all_five": 51.6,
+   "issue_s": 85.66,
+   "durability_s": 0.08,
+   "proof_bytes_session": 128205701120,
+   "early_claims_done_s": 55.21,
+   "fidelity_all_match": true,
+   "implied_disk_start_s": 17.6,
+   "generation_node": {
+    "disk_gb": 35.96,
+    "disk_gb_s": 0.718,
+    "cpu_s": 721.3,
+    "busy_cpus": 14.4,
+    "max_dirty_gb": 20.36
+   },
+   "issuance_node": {
+    "disk_gb": 91.39,
+    "disk_gb_s": 1.05,
+    "cpu_s": 1249.2,
+    "busy_cpus": 14.35,
+    "max_dirty_gb": 23.8
+   },
+   "issuer_thread_s_per_reply": {
+    "weight_read": 22.8,
+    "capture_read": 17.0,
+    "base_reconstruction": 175.4,
+    "contractions": 240.5,
+    "openings": 329.9,
+    "encoding": 0.4,
+    "publication": 91.0,
+    "rounding_check": 0.0,
+    "claims_hash": 61.5,
+    "activation_fold": 27.4,
+    "row_fold": 0.0,
+    "weight_gemv": 4.8,
+    "ligerito": 81.2,
+    "claims_encode": 106.9,
+    "digit_lanes": 57.1,
+    "device_sums": 97.5,
+    "sums_copy": 42.2
+   }
+  },
+  {
+   "arm": 2,
+   "build": "derived inputs, planes rebuilt each pass (OBORO_REBUILD_PLANES=1)",
+   "commit": "dff955c",
+   "gates": "none (does not count)",
+   "co9_gpu_s_per_reply": 27.27,
+   "prove_s": 136.36,
+   "generation_s_all_five": 53.3,
+   "issue_s": 82.06,
+   "durability_s": 0.09,
+   "proof_bytes_session": 119437568000,
+   "early_claims_done_s": 50.33,
+   "fidelity_all_match": true,
+   "implied_disk_start_s": 16.8,
+   "generation_node": {
+    "disk_gb": 37.25,
+    "disk_gb_s": 0.702,
+    "cpu_s": 769.2,
+    "busy_cpus": 14.5,
+    "max_dirty_gb": 19.22
+   },
+   "issuance_node": {
+    "disk_gb": 81.38,
+    "disk_gb_s": 0.992,
+    "cpu_s": 1175.1,
+    "busy_cpus": 14.32,
+    "max_dirty_gb": 20.18
+   },
+   "issuer_thread_s_per_reply": {
+    "weight_read": 21.8,
+    "capture_read": 14.7,
+    "base_reconstruction": 179.0,
+    "contractions": 245.3,
+    "openings": 306.6,
+    "encoding": 0.4,
+    "publication": 65.6,
+    "rounding_check": 0.0,
+    "claims_hash": 58.8,
+    "activation_fold": 27.5,
+    "row_fold": 0.0,
+    "weight_gemv": 5.0,
+    "ligerito": 84.4,
+    "claims_encode": 78.0,
+    "digit_lanes": 58.4,
+    "device_sums": 99.2,
+    "sums_copy": 42.4,
+    "planes": 159.6,
+    "source_tree": 18.0,
+    "append": 64.8
+   },
+   "issuer_cpu_s_per_reply": {
+    "rounding_check": 0.0,
+    "claims_hash": 20.3,
+    "activation_fold": 27.1,
+    "row_fold": 0.0,
+    "weight_gemv": 3.3,
+    "ligerito": 67.6,
+    "claims_encode": 25.8,
+    "digit_lanes": 23.0,
+    "device_sums": 31.5,
+    "sums_copy": 14.9,
+    "planes": 43.5,
+    "source_tree": 8.7,
+    "append": 15.3
+   },
+   "generator_s": {
+    "setup": 5.13,
+    "prefill": 14.08,
+    "decode_and_finalize": 25.89,
+    "total": 48.55
+   },
+   "prove_gb_cpu_s_by_5s": [
+    [
+     0.0,
+     0
+    ],
+    [
+     0.0,
+     51
+    ],
+    [
+     0.0,
+     106
+    ],
+    [
+     1.2,
+     162
+    ],
+    [
+     4.3,
+     242
+    ],
+    [
+     9.7,
+     322
+    ],
+    [
+     14.0,
+     402
+    ],
+    [
+     18.2,
+     482
+    ],
+    [
+     23.5,
+     562
+    ],
+    [
+     28.9,
+     641
+    ],
+    [
+     34.3,
+     721
+    ],
+    [
+     39.3,
+     794
+    ],
+    [
+     44.2,
+     873
+    ],
+    [
+     49.2,
+     952
+    ],
+    [
+     54.1,
+     1031
+    ],
+    [
+     59.1,
+     1110
+    ],
+    [
+     64.0,
+     1189
+    ],
+    [
+     69.3,
+     1269
+    ],
+    [
+     74.7,
+     1349
+    ],
+    [
+     80.3,
+     1428
+    ],
+    [
+     85.8,
+     1507
+    ],
+    [
+     91.3,
+     1583
+    ],
+    [
+     96.8,
+     1663
+    ],
+    [
+     104.5,
+     1742
+    ],
+    [
+     109.3,
+     1822
+    ],
+    [
+     114.2,
+     1892
+    ],
+    [
+     116.5,
+     1924
+    ],
+    [
+     119.4,
+     1953
+    ]
+   ]
+  },
+  {
+   "arm": 3,
+   "build": "derived inputs, kept planes",
+   "commit": "dff955c",
+   "gates": "none (does not count)",
+   "co9_gpu_s_per_reply": 27.07,
+   "prove_s": 135.34,
+   "generation_s_all_five": 51.38,
+   "issue_s": 82.08,
+   "durability_s": 0.05,
+   "proof_bytes_session": 119437701120,
+   "early_claims_done_s": 54.35,
+   "fidelity_all_match": true,
+   "implied_disk_start_s": 17.6,
+   "generation_node": {
+    "disk_gb": 34.87,
+    "disk_gb_s": 0.697,
+    "cpu_s": 668.7,
+    "busy_cpus": 13.36,
+    "max_dirty_gb": 17.82
+   },
+   "issuance_node": {
+    "disk_gb": 83.54,
+    "disk_gb_s": 1.006,
+    "cpu_s": 1128.9,
+    "busy_cpus": 13.59,
+    "max_dirty_gb": 17.81
+   },
+   "issuer_thread_s_per_reply": {
+    "weight_read": 22.3,
+    "capture_read": 14.2,
+    "base_reconstruction": 97.4,
+    "contractions": 231.3,
+    "openings": 278.5,
+    "encoding": 0.4,
+    "publication": 194.8,
+    "rounding_check": 0.0,
+    "claims_hash": 51.5,
+    "activation_fold": 26.5,
+    "row_fold": 0.0,
+    "weight_gemv": 4.5,
+    "ligerito": 78.6,
+    "claims_encode": 68.8,
+    "digit_lanes": 52.1,
+    "device_sums": 97.4,
+    "sums_copy": 39.4,
+    "planes": 73.9,
+    "source_tree": 18.1,
+    "append": 193.8
+   },
+   "issuer_cpu_s_per_reply": {
+    "rounding_check": 0.0,
+    "claims_hash": 19.8,
+    "activation_fold": 26.8,
+    "row_fold": 0.0,
+    "weight_gemv": 3.2,
+    "ligerito": 66.5,
+    "claims_encode": 25.5,
+    "digit_lanes": 22.3,
+    "device_sums": 32.5,
+    "sums_copy": 15.2,
+    "planes": 14.8,
+    "source_tree": 8.4,
+    "append": 17.3
+   },
+   "generator_s": {
+    "setup": 5.58,
+    "prefill": 14.43,
+    "decode_and_finalize": 24.45,
+    "total": 46.77
+   },
+   "prove_gb_cpu_s_by_5s": [
+    [
+     0.0,
+     0
+    ],
+    [
+     0.0,
+     57
+    ],
+    [
+     0.0,
+     106
+    ],
+    [
+     0.8,
+     162
+    ],
+    [
+     4.8,
+     242
+    ],
+    [
+     9.0,
+     322
+    ],
+    [
+     14.1,
+     402
+    ],
+    [
+     19.1,
+     482
+    ],
+    [
+     24.3,
+     562
+    ],
+    [
+     29.6,
+     635
+    ],
+    [
+     34.9,
+     669
+    ],
+    [
+     40.1,
+     709
+    ],
+    [
+     45.2,
+     777
+    ],
+    [
+     50.3,
+     856
+    ],
+    [
+     55.4,
+     912
+    ],
+    [
+     60.6,
+     976
+    ],
+    [
+     65.9,
+     1056
+    ],
+    [
+     71.1,
+     1135
+    ],
+    [
+     76.3,
+     1214
+    ],
+    [
+     81.6,
+     1293
+    ],
+    [
+     86.9,
+     1372
+    ],
+    [
+     91.3,
+     1451
+    ],
+    [
+     96.5,
+     1530
+    ],
+    [
+     102.0,
+     1610
+    ],
+    [
+     106.7,
+     1689
+    ],
+    [
+     112.1,
+     1753
+    ],
+    [
+     116.4,
+     1782
+    ]
+   ]
+  },
+  {
+   "arm": 4,
+   "build": "shared input members (iteration 12's build)",
+   "commit": "90dca9b",
+   "gates": "none (does not count)",
+   "co9_gpu_s_per_reply": 28.25,
+   "prove_s": 141.27,
+   "generation_s_all_five": 51.44,
+   "issue_s": 86.69,
+   "durability_s": 0.06,
+   "proof_bytes_session": 128206213120,
+   "early_claims_done_s": 57.73,
+   "fidelity_all_match": true,
+   "implied_disk_start_s": 18.9,
+   "generation_node": {
+    "disk_gb": 34.67,
+    "disk_gb_s": 0.693,
+    "cpu_s": 724.3,
+    "busy_cpus": 14.47,
+    "max_dirty_gb": 20.62
+   },
+   "issuance_node": {
+    "disk_gb": 92.73,
+    "disk_gb_s": 1.041,
+    "cpu_s": 1252.5,
+    "busy_cpus": 14.06,
+    "max_dirty_gb": 22.84
+   },
+   "issuer_thread_s_per_reply": {
+    "weight_read": 22.8,
+    "capture_read": 18.7,
+    "base_reconstruction": 175.6,
+    "contractions": 234.3,
+    "openings": 317.4,
+    "encoding": 0.4,
+    "publication": 140.6,
+    "rounding_check": 0.0,
+    "claims_hash": 57.6,
+    "activation_fold": 27.3,
+    "row_fold": 0.0,
+    "weight_gemv": 5.1,
+    "ligerito": 80.3,
+    "claims_encode": 100.0,
+    "digit_lanes": 54.6,
+    "device_sums": 94.9,
+    "sums_copy": 41.8
+   }
+  },
+  {
+   "arm": 5,
+   "build": "derived inputs, planes rebuilt each pass (OBORO_REBUILD_PLANES=1)",
+   "commit": "dff955c",
+   "gates": "none (does not count)",
+   "co9_gpu_s_per_reply": 27.07,
+   "prove_s": 135.36,
+   "generation_s_all_five": 52.28,
+   "issue_s": 82.1,
+   "durability_s": 0.1,
+   "proof_bytes_session": 119437383680,
+   "early_claims_done_s": 52.76,
+   "fidelity_all_match": true,
+   "implied_disk_start_s": 19.6,
+   "generation_node": {
+    "disk_gb": 34.36,
+    "disk_gb_s": 0.673,
+    "cpu_s": 736.7,
+    "busy_cpus": 14.43,
+    "max_dirty_gb": 19.19
+   },
+   "issuance_node": {
+    "disk_gb": 83.81,
+    "disk_gb_s": 1.021,
+    "cpu_s": 1196.5,
+    "busy_cpus": 14.58,
+    "max_dirty_gb": 20.59
+   },
+   "issuer_thread_s_per_reply": {
+    "weight_read": 22.4,
+    "capture_read": 14.0,
+    "base_reconstruction": 178.8,
+    "contractions": 247.8,
+    "openings": 307.1,
+    "encoding": 0.4,
+    "publication": 68.8,
+    "rounding_check": 0.0,
+    "claims_hash": 59.9,
+    "activation_fold": 27.7,
+    "row_fold": 0.0,
+    "weight_gemv": 4.8,
+    "ligerito": 83.0,
+    "claims_encode": 78.5,
+    "digit_lanes": 59.0,
+    "device_sums": 100.9,
+    "sums_copy": 42.0,
+    "planes": 159.5,
+    "source_tree": 17.9,
+    "append": 68.0
+   },
+   "issuer_cpu_s_per_reply": {
+    "rounding_check": 0.0,
+    "claims_hash": 20.4,
+    "activation_fold": 27.3,
+    "row_fold": 0.0,
+    "weight_gemv": 3.2,
+    "ligerito": 67.3,
+    "claims_encode": 25.9,
+    "digit_lanes": 23.2,
+    "device_sums": 31.4,
+    "sums_copy": 14.9,
+    "planes": 42.8,
+    "source_tree": 8.6,
+    "append": 15.7
+   },
+   "generator_s": {
+    "setup": 5.33,
+    "prefill": 14.12,
+    "decode_and_finalize": 24.41,
+    "total": 47.34
+   },
+   "prove_gb_cpu_s_by_5s": [
+    [
+     0.0,
+     0
+    ],
+    [
+     0.0,
+     53
+    ],
+    [
+     0.0,
+     107
+    ],
+    [
+     1.3,
+     161
+    ],
+    [
+     4.3,
+     241
+    ],
+    [
+     9.5,
+     321
+    ],
+    [
+     13.6,
+     401
+    ],
+    [
+     17.6,
+     481
+    ],
+    [
+     22.7,
+     561
+    ],
+    [
+     28.0,
+     641
+    ],
+    [
+     33.3,
+     721
+    ],
+    [
+     38.5,
+     800
+    ],
+    [
+     43.8,
+     879
+    ],
+    [
+     49.4,
+     958
+    ],
+    [
+     54.9,
+     1037
+    ],
+    [
+     60.4,
+     1117
+    ],
+    [
+     65.9,
+     1194
+    ],
+    [
+     71.3,
+     1274
+    ],
+    [
+     76.8,
+     1353
+    ],
+    [
+     82.2,
+     1432
+    ],
+    [
+     87.7,
+     1511
+    ],
+    [
+     93.1,
+     1589
+    ],
+    [
+     97.2,
+     1669
+    ],
+    [
+     102.3,
+     1748
+    ],
+    [
+     107.3,
+     1828
+    ],
+    [
+     112.1,
+     1895
+    ],
+    [
+     116.3,
+     1925
+    ]
+   ]
+  }
+ ],
+ "negative_controls_rs": "93 tests pass at dff955c, among them nc_derived_inputs_refuse_claims_issued_over_another_input",
+ "notes": [
+  "Predicted before measuring: receipt 119.4 GB; arm 0 prove about 135.6 s, 27.1 GPU-s per reply (5.43x), between 26.3 and 27.6; arm 1 about 141 s; arm 2 about 137 s if the CPU binds without kept planes; verifier wall within 15% of 612 s.",
+  "Arm 0 (every gate): 27.65 GPU-s per reply, 5.33x the baseline, 0.05 above the predicted range. Its disk wrote 0.98 GB/s after generation, the slowest of the six arms; arm 3, the same build without gates, took 27.07. The receipt is 119.44 GB, 8.77 GB less than arm 1's. The receiver accepts in 589.5 s (612 s before) and the six controls are rejected.",
+  "Derived inputs: arms 2 and 5 (27.27, 27.07; prove 136.36, 135.36 s) against arms 1 and 4 (27.78, 28.25; prove 138.90, 141.27 s), 4.2 s of prove for 8.77 GB. The old-format arms drew the faster disk after generation (1.050 and 1.041 GB/s against 0.992 and 1.021); at one disk rate the bytes are worth 8.6 s.",
+  "Kept planes: arms 0 and 3 (27.65, 27.07) against arms 2 and 5 (27.27, 27.07), no difference in wall time. The cgroup used 1,795 and 1,798 CPU-s against 1,944 and 1,933, 140 CPU-s (7%) less, matching the on-CPU planes time (14.8 against 43 CPU-s per reply). The disk bound both builds.",
+  "The 5-second timeline shows the first receipt bytes on the disk between 10 and 15 s (1.4 GB at 15 s). The generator's setup took 5.1 to 5.6 s and its four prefill chunks 14.1 to 14.4 s. Between about 40 and 50 s the lanes, done with every prompt group, wait for generation to end and the CPU drops to 6 to 8 busy CPUs while the disk drains its backlog."
+ ]
+}

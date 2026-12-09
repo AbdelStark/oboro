@@ -5,7 +5,7 @@
 | | GPU-s/reply | x vs H100 baseline | Source |
 | --- | ---: | ---: | --- |
 | H100 baseline | **147.25** (per reply: issue 82, durability 24.5, pack 18.8, generation 17.5) | 1.0 | job 10116, `docs/measurements/llama31-8b-h100-e2e-baseline.json` |
-| Best gated | **28.82** (generation 9.7, issuance after it 18.9, durability 0.0) | 5.11 | job 10263, `docs/measurements/llama31-8b-h100-e2e-shared-inputs.json` |
+| Best gated | **27.65** (generation 9.7, issuance after it 16.8, durability 0.0) | 5.33 | job 10277, `docs/measurements/llama31-8b-h100-e2e-derived-inputs.json` |
 | Target | **1.47** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
 
@@ -13,42 +13,32 @@ Done before this skill existed: full-reply issuance on the H100 went from 102.3 
 
 ## Next step
 
-**Handoff (2026-12-08, 18:50 UTC). Resume here.**
+**Handoff (2026-12-09, 05:00 UTC). Resume here.**
 
 - **State.**
-  - `main` holds iterations 0 to 12. The best gated result is 28.82 GPU-s per reply, 5.11x, rung 5x.
-  - Draft PR #240, branch `brr/derived-inputs` at `dff955c`, holds iterations 13 and 14 below. It carries `brr/kept-planes`' commits, rebased, so that branch is superseded.
-  - Its local gates pass: fmt, clippy `-D warnings` (workspace and the CUDA example), workspace tests, the 93 tests of `negative_controls.rs` (new: `nc_derived_inputs_refuse_claims_issued_over_another_input`) and `cargo +1.80.0 check --all-targets --all-features`.
-  - It has not yet verified a real 8B receipt.
-- **In flight: job 10277** on h100-sxm-8-0. It was submitted at 18:43 UTC with `--time 3:00:00` and takes about 80 minutes. It runs the arms listed below.
-  - Arms 0, 2, 3 and 5 build `~/work/oboro-brr8` at `dff955c`.
-  - Arms 1 and 4 build `~/work/oboro-brr6` at `90dca9b`, which is iteration 12's code. Each of those arms names that checkout with `SRC=<absolute path> COMMIT=90dca9b --no-verify`; `job.sh` does not expand `~`.
-- **Finish iterations 13 and 14.**
-  1. Read the arms with `ssh lucid-cluster 'grep "^{" ~/.lucid-gpu/logs/10277.out'`, which prints one JSON record per finished arm, in arm order. Arm 0 counts only if every gate passed:
-     - `gates_pass` is true;
-     - fidelity is 5/5;
-     - `verify.verdict` is `accept` (record `verify.wall_s` against 612 s);
-     - every entry in `controls` is rejected.
-
-     If the verifier rejects arm 0's honest receipt, the verifier that replays first has a bug. Count nothing. Start from `replay_reply` and `DerivedReplay` in `crates/oboro/src/public_bf16_model/reply.rs`, then the receiver in `crates/oboro/examples/support/llama_block_receiver.rs`.
-  2. Record the results:
-     - **Comparisons.** For kept planes (iteration 13), compare arms 2 and 5 against arms 0 and 3. For derived inputs (iteration 14), compare arms 1 and 4 against arms 2 and 5.
-     - **Rows and measurement file.** Write rows 13 and 14, and write `docs/measurements/llama31-8b-h100-e2e-derived-inputs.json` in the shape of `llama31-8b-h100-e2e-blocking-sync-ab.json`, with each arm's commit.
-     - **LEARNINGS.** Two new fields answer bet 3: `generator_s` gives the generator's setup, prefill and decode seconds, and `prove_gb_cpu_s_by_5s` samples disk and CPU every five seconds, so it shows when the disk starts. Put what they show in LEARNINGS.
-  3. Delete the `OBORO_REBUILD_PLANES` toggle, the `shortcut:` line in `run_session` of `crates/oboro/examples/support/llama_joint_issuer.rs`.
-  4. Merge `main` into `brr/derived-inputs`; do not rebase, so the measured `dff955c` stays reachable. Push, mark #240 ready, and merge it on green CI if arm 0 passed every gate.
-- **Then** take the ranked bets below in order. Bet 5 waits for the user's decision.
+  - `main` holds iterations 0 to 14. The best gated result is **27.65 GPU-s per reply, 5.33x** (job 10277, rung 5x).
+  - No job is running, and no `brr/*` branch holds unmerged work. `brr/kept-planes` was merged through `brr/derived-inputs`.
+- **Where the time goes** (job 10277, gated arm):
+  - **Prove** is 138.2 s. The first receipt bytes reach the disk between 10 and 15 s. From then on the disk writes about 1.0 GB/s to the end.
+  - **Receipt.** 119.4 GB, of which the claims frames are about 116.6 GB, 97%.
+  - **CPU.** 13 of 16 busy (1,795 CPU-s), so a byte cut that costs some CPU now fits.
+  - **Generator.** Setup takes 5.4 s and its four prefill chunks 14.1 s.
+- **Next iteration, by Amdahl.** Each 1% of the claims frames is 1.2 s of prove, 0.23 GPU-s per reply.
+  1. **Entropy-coded claims** (bet 4; new format, so it needs an RFC first). Measure before building:
+     - Keep one group part of a job's receipt: `job.sh` deletes the tars after each arm, so skip that for one part.
+     - Compare each diagonal's empirical entropy, by position and diagonal index, with the widths of the packed v2 format (`crates/oboro/src/public_bf16_projection/packed.rs`).
+     - Build only if the gain is above about 3%, 3.5 GB.
+  2. **An earlier disk start** (bet 3). With a first prefill chunk of 32 positions, the lanes would start about 2.6 s sooner: at most 0.5 GPU-s per reply. It is small, so measure it in the same job as another change.
+  3. **Dead tiles** (bet 5) need the user's decision first.
 - **Limits.**
-  - h100-sxm-8-0 enters the `beta1-shutdown` reservation at **2026-12-09 17:00 UTC**. Every job must end before then, so size `--time` to fit. After that, only local CPU work remains.
+  - h100-sxm-8-0 enters the `beta1-shutdown` maintenance reservation at **2026-12-09 17:00 UTC**, and the reservation lasts a year. Every job must end before then, so size `--time` to fit.
+  - After that, this node cannot measure anything. Only local CPU work remains (RFCs, CPU oracles, tests), until another H100 is available and a new baseline is recorded on it.
   - Run one session job at a time, and never sync a checkout while a job runs from it.
   - The cluster home is at 94 of 100 GB. Stop and ask above 95.
-- **The goal.** The `/goal` asks for at most 1.47 GPU-s per reply, gated. The bets below derive a ceiling of about 6x for this argument on this node; that ceiling is derived, not measured. Past it, the only route is bet 6 together with a generator about twelve times faster. Record each rung honestly, and never count a result that skips a gate.
-
-**Iterations 13 and 14, measured in one job: kept planes and derived inputs** (branch `brr/derived-inputs`, new format, RFC-0009 "Inputs derived by the verifier"; it carries `brr/kept-planes`).
-- Why: in job 10263 prove was the disk's start plus the bytes over about 1.0 GB/s, with the CPU 1 to 4 s behind. Derived inputs remove 8.76 GB of the 128.2 GB receipt, but then the CPU binds: about 2,000 CPU-s on 14.5 busy CPUs is 138 s. Kept planes build each lane's digit planes once, not in every prompt pass and again in the opening, and the issuer is built for `x86-64-v4`.
-- Change: the verifier replays each reply first and reads each position's diagonals under the input its graph computes. The group parts hold only claims frames and embedding rows (`336 + n` members). The transcript, frames and openings do not change. A negative control issues claims over another input and has them refused.
-- Arms: 0 derived inputs with kept planes and every gate; 1 `brr/shared-inputs` (iteration 12's build); 2 derived inputs with `OBORO_REBUILD_PLANES=1`; 3 to 5 repeat 0 to 2 without gates. All built for `x86-64-v4`.
-- Predicted: receipt 119.4 GB. Arm 0 prove = 17 s + 118.6 GB / 1.0 GB/s, about 135.6 s, **27.1 GPU-s per reply (5.43x)**, between 26.3 and 27.6. Arm 1 about 141 s (28.2). Arm 2 about 137 s, between them, if the CPU binds without kept planes. The verifier parses each claims frame twice: its wall time within 15% of 612 s.
+- **The goal.** The `/goal` asks for at most 1.47 GPU-s per reply, gated.
+  - The bets below derive a ceiling of about 6x for this argument on this node. That ceiling is derived, not measured.
+  - Past it, the only route is bet 6 together with a generator about twelve times faster.
+  - Record each rung honestly, and never count a result that skips a gate.
 
 ## Ranked bets (re-ranked after iteration 12, 2026-12-08)
 
@@ -58,8 +48,8 @@ Per reply (job 10263, five arms): prove 28.1 to 29.1 GPU-s. In every arm, prove 
 
 **100x is out of reach of this statement on this node.** The target is 1.47 GPU-s per reply. Generation alone is 7 to 10, and the published sums need 23 s of disk per reply. Reaching the target needs two things: a succinct argument for 1.47 billion rounding relations per reply, and a generator twelve times faster. Both must keep 128-bit post-quantum soundness and fit in under a second and a half of one H100. No design here or in the cited provers does that. The loop keeps climbing the rungs that exist and records this limit as derived, not measured.
 
-1. **Derived inputs** (built, `brr/derived-inputs`, new format). The verifier computes every projection input in its replay, so the receipt drops 8.76 GB, about 8.7 s of disk. The CPU must stay under the disk for it to pay in full.
-2. **Kept planes and an AVX-512 build** (built, `brr/kept-planes`). Each lane builds its digit planes once: an estimated 200 to 280 CPU-s less. The `x86-64-v4` probe used 77 CPU-s less. Together they put the CPU floor well under the disk.
+1. **Derived inputs**: measured in iteration 14. The receipt dropped 8.77 GB, and the result was 27.65 GPU-s per reply gated.
+2. **Kept planes and an AVX-512 build**: measured in iteration 13. They used 140 CPU-s less per session and saved no wall time, because the disk bound every arm.
 3. **An earlier disk start.** Nothing reaches the disk for 16.5 to 17.3 s: the generator's setup, its shard hashing and the first prefill chunk come before the first frame. Each second is 0.2 GPU-s per reply. Iteration 13's job reports the generator's setup and prefill seconds.
 4. **Entropy-coded claims** (new format). About 5% of the claims frames, 6 GB, if the CPU has room.
 5. **Dead tiles** (statement change). At prompt positions 0 to 479, the head and layer 31's Query, attention-output, Gate, Up and Down tiles feed no checked output: 6.1 GB. Dropping them narrows what the receipt attests (the logits of those positions), so it waits for the user's decision.
@@ -85,3 +75,5 @@ Per reply (job 10263, five arms): prove 28.1 to 29.1 GPU-s. In every arm, prove 
 | 10 | 2026-12-08 | brr/chunked-prefill | The generator evaluates the prompts 128 positions at a time; each lane claims the prompt groups every capture holds, four or more at a time. Same format. Predicted: prove about 142 s, 28.4 GPU-s/reply (5.2x), between 27.8 and 30.4 | Job 10248 arm 0: **29.91 GPU-s/reply**. Prove 149.6 s: generation 49.3, issuance after it 97.7, durability 0.07. During generation the disk wrote 33.4 GB (0.70 GB/s) with 14.35 of 16 CPUs busy; 2,073 CPU-s in all. Same job, no gates: one 512-position chunk 31.30 (prove 156.5 s; 25.7 GB at 0.52 GB/s during generation), 128-position chunks again 29.56 | fidelity 5/5, receiver accepts in 608 s, seven controls rejected, the 92 of `negative_controls.rs` pass | **win in the job, 4.92x**: 1.5 GPU-s per reply under one chunk in the same job; the best gated moves from 29.92 to 29.91 | Inside the predicted range, above its centre. The disk did start sooner, but the CPU then bound during generation: 14.35 of 16 busy. Each pass rebuilds its tiles' digit planes, so reconstruction doubled (89 to 176 thread-s per reply). This node ran about 1 GPU-s per reply slower than in job 10239, so only same-job arms compare |
 | 11 | 2026-12-08 | brr/shared-inputs | One input member per RMSNorm output: a session group part holds 129 input members, and Key and Value read the Query member and Up the Gate member (new format, RFC-0009). Predicted: receipt 128.2 GB, prove about 145.6 s, 29.1 GPU-s/reply (5.06x), between 28.3 and 30.1 | Job 10263 arm 0: **28.82 GPU-s/reply**. Prove 144.08 s: generation 48.7, issuance after it 94.3, durability 0.08. Receipt 128.2 GB (4.03 GB less). During generation the disk wrote 32.2 GB (0.68 GB/s) with 14.28 of 16 CPUs busy; after it 95.2 GB at 1.001 GB/s with 14.64 busy; 2,064 CPU-s in all | fidelity 5/5, receiver accepts in 612 s, seven controls rejected, the 93 of `negative_controls.rs` pass, among them a Key opening forged over its own input and refused against the shared member | **win, 5.11x**, rung 5x | Inside the predicted range, 0.3 below its centre. Prove fell 5.5 s for 4 GB, within the 1 GPU-s/reply node noise of 4 s. After generation the disk floor held to the second (95.2 GB / 1.001 GB/s = 95.1 s); during it the CPU still binds. Both floors move together now: the next cuts are CPU during generation and bytes |
 | 12 | 2026-12-08 | brr/shared-inputs | Sleep instead of spinning while waiting for the device: `CU_CTX_SCHED_BLOCKING_SYNC` on the issuer's contexts and the generator's primary context. Same format. Predicted: prove about 2 s shorter than spinning, 0.4 GPU-s/reply; keep blocking only if both blocking arms beat both spinning arms | Job 10263: blocking **28.78** and **28.59** (prove 143.92 and 142.97 s) against spinning 28.82 (the gated arm 0) and 29.05 (prove 144.08 and 145.27 s): 0.25 GPU-s per reply in favour of blocking. The lanes put 1.4 to 4.3 GB more on the disk during generation, and the generator took 51.4 to 52.6 s against 48.7 to 50.7. Probe, blocking with the issuer built for `x86-64-v4`: 28.06 (prove 140.32 s; issuance 1,241 CPU-s against 1,306 to 1,392; the disk at 1.035 GB/s) | the blocking arms ran no gates; arm 0 is iteration 11's gated result | **unverified win, not counted**: both blocking arms beat both spinning arms, so blocking stays and its toggle is deleted. Best gated stays 28.82 | Smaller than predicted (1.2 s against 2 s). The freed CPU went into bytes during generation, but the disk had been saturated since about 17 s, so the extra bytes only moved the queue. Deep reflection (twelfth iteration): in all five arms prove = disk start + bytes / rate within half a second, so only fewer bytes or an earlier start move it, and the CPU must only stay under the disk. Re-ranked above. The `x86-64-v4` build cut issuer CPU by 5%, and it is the default from iteration 13 |
+| 13 | 2026-12-08 | brr/derived-inputs (from brr/kept-planes) | Each lane keeps its tiles' digit planes from its first prompt pass to the opening instead of rebuilding them in every pass. The issuer is built for `x86-64-v4`. Same format. Predicted: about 2 s of prove beside derived inputs, if the CPU would otherwise bind | Job 10277: kept planes 27.65 (arm 0, gated) and 27.07 (arm 3) against rebuilt planes 27.27 and 27.07 (arms 2 and 5), no difference in wall time. The cgroup used 1,795 and 1,798 CPU-s against 1,944 and 1,933. That is 140 CPU-s (7%) less, the on-CPU planes time (14.8 against 43 CPU-s per reply) | arm 0 passed every gate, together with iteration 14 | **CPU win, no time win**; kept, and its toggle deleted | The CPU did not bind even with the planes rebuilt. Derived inputs took 35 CPU-s off the session and the `x86-64-v4` build 77, so the disk bound every arm. The 140 CPU-s are headroom for a byte cut that costs CPU, such as entropy coding |
+| 14 | 2026-12-08 | brr/derived-inputs | The verifier derives every projection input in its graph replay, and the session receipt carries no input members (new format, RFC-0009). Predicted: receipt 119.4 GB; arm 0 prove about 135.6 s, 27.1 GPU-s/reply (5.43x), between 26.3 and 27.6 | Job 10277 arm 0: **27.65 GPU-s/reply**. Prove 138.23 s: generation 48.5, issuance after it 84.1, durability 0.06. Receipt 119.44 GB, 8.77 GB less. Same job, without gates: derived inputs 27.27 and 27.07 (prove 136.36 and 135.36 s) against shared input members 27.78 and 28.25 (prove 138.90 and 141.27 s) | fidelity 5/5; the receiver accepts in 589.5 s (612 s before); six controls rejected (changed output, changed registry, and a flipped byte in an embedding, a claims frame of the first and of the last reply, and an opening); the 93 of `negative_controls.rs` pass, among them claims issued over another input and refused | **win, 5.33x** | 0.05 above the predicted range, because arm 0's disk ran at 0.98 GB/s after generation, the slowest of six arms (arm 3, the same build, took 27.07). The A/B gave 4.2 s for 8.77 GB because the old-format arms drew the faster disk; at one disk rate the bytes are worth 8.6 s. The disk still sets the end. The claims frames are now 97% of the receipt, so the next cut must shrink them |

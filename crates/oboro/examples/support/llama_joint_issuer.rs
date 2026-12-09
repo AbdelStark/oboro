@@ -934,10 +934,6 @@ pub(super) fn run_session(args: &[String]) -> Result<()> {
         let kept = planes.get_or_insert_with(|| plane_cells(&lane));
         let digests = claim_early(&lane, kept, &gpu, &parts, workers, &mut counts)?;
         drop(lane);
-        // shortcut: OBORO_REBUILD_PLANES restores a rebuild per pass for one A/B; delete after.
-        if std::env::var_os("OBORO_REBUILD_PLANES").is_some() {
-            planes = None;
-        }
         for (s, (tiles, rows)) in digests.into_iter().zip(pass).enumerate() {
             claimed[s].resize(tiles.len(), vec![None; replies * early]);
             for (t, digests) in tiles.into_iter().enumerate() {

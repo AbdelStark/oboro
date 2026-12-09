@@ -157,3 +157,13 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
 - In all five arms prove = 16.5 to 17.3 s + bytes / the disk rate after generation, within half a second. The disk runs saturated from the first frames to the end. Predict with that line, and check that the CPU stays under it.
 - The disk rate of one node moves between arms of one job: 0.989 to 1.035 GB/s here. On 127 GB that is 5.7 s, more than most single changes. Compare means of two arms or more.
 - Built for `x86-64-v4` (AVX-512), the issuer used 5% less CPU: the claims hash took 60 thread-s per reply against about 89, the openings 324 against about 366. One arm without gates. It is the build default from iteration 13, because the CPU must stay under the disk.
+
+## Derived inputs and kept planes (iterations 13 and 14, job 10277, commit dff955c)
+
+- The receipt with derived inputs is 119.44 GB, 8.77 GB less. The verifier accepts it in 589.5 s against 612 s: reading each claims frame twice costs less than the input members it no longer reads.
+- In the same-job A/B, derived inputs saved 4.2 s of prove for 8.77 GB, because the old-format arms drew the faster disk (1.04 to 1.05 GB/s against 0.99 to 1.02). At one disk rate the bytes are worth 8.6 s. When the rates differ, compare arms with start + bytes / rate, not with raw prove.
+- Kept planes cut 140 CPU-s per session (7%) and no wall time: the disk bound every arm.
+- The 5-second timeline puts the first receipt bytes on the disk between 10 and 15 s. Before them come the generator's setup (5.1 to 5.6 s), its first 128-position prefill chunk (the four chunks take 14.1 to 14.4 s) and the lanes' first claims.
+- Between about 40 and 50 s the lanes have claimed every prompt group and wait for generation to end. Only 6 to 8 CPUs are busy, while the disk drains 11 to 20 GB of dirty pages.
+- The gated arm draws a slow disk as often as any other arm: 0.98 GB/s here against 0.99 to 1.05. Its time carries that noise; only its gates make it count.
+- h100-sxm-8-0 is in the `beta1-shutdown` maintenance reservation from 2026-12-09 17:00 UTC for a year.
