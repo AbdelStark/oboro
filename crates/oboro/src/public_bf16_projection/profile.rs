@@ -82,11 +82,11 @@ mod tests {
     #[test]
     fn a_part_counts_its_wall_and_no_more_cpu_than_wall() {
         let started = super::start();
+        // Spin for 5 ms: a fixed loop takes under a microsecond in release builds.
         let mut x = 0u64;
-        for i in 0..2_000_000u64 {
-            x = x.wrapping_mul(31).wrapping_add(i);
+        while started.wall.elapsed() < std::time::Duration::from_millis(5) {
+            x = std::hint::black_box(x.wrapping_mul(31).wrapping_add(1));
         }
-        std::hint::black_box(x);
         super::add(super::APPEND, started);
         let wall = super::snapshot_us()[super::APPEND].1;
         let cpu = super::snapshot_cpu_us()[super::APPEND].1;
