@@ -25,9 +25,10 @@ __device__ uint16_t round_bf16(double value) {
 
 __device__ uint16_t certify(double sum, double bound_factor, double weight_max) {
     // BF16 products are exact in binary64. Each product sees at most K
-    // rounded additions; 8*K*K*u*max|x|*max|w| covers any reduction order.
+    // rounded additions; 8*K*K*u*max|x|*max|w| (or the tighter Cauchy-Schwarz
+    // L2 enclosure) covers any reduction order. Negated `<` fails closed on NaN.
     double error = __dmul_ru(bound_factor, weight_max);
-    if (__dadd_ru(fabs(sum), error) >= widen(0x7f7f)) {
+    if (!(__dadd_ru(fabs(sum), error) < widen(0x7f7f))) {
         return ambiguous;
     }
     // Move one further binary64 value outwards. A zero interval then also

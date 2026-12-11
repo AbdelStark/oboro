@@ -327,7 +327,119 @@ class DeviceTests(unittest.TestCase):
             ]
             for r in rows
         ]
+        self.assertEqual(int(self.errors.item()), 0)
         np.testing.assert_array_equal(out.cpu().numpy(), want)
+
+    def test_row_l2_gemv_l2_and_certify_listed_against_host_oracle(self):
+        import canonical_linear as linear
+
+        p, torch = self.gen.ptr, self.torch
+        w, x = self.words((512, 4096), 4), self.words((5, 4096), 4)
+        x[[0, 3], :2] = (0x3F80, 0x3B80)
+        w[:256] = 0
+        w[:256, 0] = np.where(np.arange(256) % 2, 0x3F81, 0x3F80)
+        w[:256, 1] = 0x3F80
+        dw = self.dev(w)
+        row_l2 = torch.empty(512, dtype=torch.float64, device="cuda")
+        self.k.row_l2(p(dw), 4096, 4096, 512, 1.0, p(row_l2), self.stream)
+        exact_l2 = np.sqrt((ops.F64[w] ** 2).sum(axis=1))
+        self.assertTrue(np.all(row_l2.cpu().numpy() >= exact_l2))
+        want = linear.certify(ops.F64[x] @ ops.F64[w].T, w, x, ops.F64[(w & 0x7FFF).max(axis=1)])
+        for t, ldx, ldo in ((1, 4096, 512), (5, 4096, 512), (3, 4104, 600)):
+            rows = np.zeros((t, ldx), dtype=np.uint16)
+            rows[:, :4096] = x[:t]
+            dx = self.dev(rows)
+            x_l2 = torch.empty(t, dtype=torch.float64, device="cuda")
+            self.k.row_l2(p(dx), ldx, 4096, t, 1.0, p(x_l2), self.stream)
+            pending_cap = t * 512
+            pending = torch.zeros(1 + pending_cap, dtype=torch.int32, device="cuda")
+            out = self.dev(np.zeros((t, ldo), dtype=np.uint16))
+            self.k.gemv_l2(
+                p(dw), p(dx), ldx, p(row_l2), p(x_l2), p(out), ldo, 4096, 512, t,
+                p(pending), pending_cap, p(self.errors), self.stream,
+            )
+            np.testing.assert_array_equal(self.host(out)[:, :512], want[:t])
+            self.assertGreaterEqual(int(pending[0]), 256 * (1 + (t > 3)))
+            self.assertEqual(int(self.errors.item()), 0)
+
+        # Prefill certify_listed + resolve_listed_bounded on tiled slabs.
+        dx5 = self.dev(x)
+        factors_l2 = torch.empty(5, dtype=torch.float64, device="cuda")
+        self.k.row_l2(p(dx5), 4096, 4096, 5, 4.0 * 4096 * (2.0**-53), p(factors_l2), self.stream)
+        out5 = self.dev(np.zeros((5, 512), dtype=np.uint16))
+        x_f64 = dx5.view(torch.bfloat16).double()
+        for row0 in (0, 256):
+            slab = dw[row0 : row0 + 256]
+            est = x_f64 @ slab.view(torch.bfloat16).double().T
+            pending = torch.zeros(1 + 5 * 256, dtype=torch.int32, device="cuda")
+            out_slab = out5[:, row0 : row0 + 256]
+            self.k.certify_listed(
+                p(est), p(factors_l2), p(row_l2[row0:]), p(out_slab), out5.stride(0),
+                5, 256, p(pending), 5 * 256, p(self.errors), self.stream,
+            )
+            self.k.resolve_listed_bounded(
+                p(slab), p(dx5), 4096, p(out_slab), out5.stride(0), 4096, 256,
+                p(pending), 5 * 256, p(self.errors), self.stream,
+            )
+        np.testing.assert_array_equal(self.host(out5), want)
+        self.assertEqual(int(self.errors.item()), 0)
+
+        # Fail-closed pending_cap overflow check (G3).
+        overflow_err = torch.zeros(1, dtype=torch.int32, device="cuda")
+        tiny_pending = torch.zeros(2, dtype=torch.int32, device="cuda")
+        x_l2 = torch.empty(5, dtype=torch.float64, device="cuda")
+        self.k.row_l2(p(dx5), 4096, 4096, 5, 1.0, p(x_l2), self.stream)
+        self.k.gemv_l2(
+            p(dw), p(dx5), 4096, p(row_l2), p(x_l2), p(out5), 512, 4096, 512, 5,
+            p(tiny_pending), 1, p(overflow_err), self.stream,
+        )
+        self.assertGreater(int(overflow_err.item()), 0)
+
+    def test_attention_prefill_matches_attention_wide_and_position_zero(self):
+        p, torch = self.gen.ptr, self.torch
+        requests, capacity, work_cap = 3, 1024, 512
+        shape = (requests, 2, 8, capacity, 128)
+        keys, values = self.dev(self.words(shape, 2)), self.dev(self.words(shape, 2))
+        rows_at = [(b, pos) for b in range(requests) for pos in range(4)]
+        t = len(rows_at)
+        att_in = self.dev(self.words((t, 6144), 2))
+        scale, exp = self.dev(ops._score_scale()), self.dev(ops._unaries()[0])
+        work_ref = torch.empty((32, capacity), dtype=torch.int16, device="cuda")
+        work_batched = torch.empty((t, 32, work_cap), dtype=torch.int16, device="cuda")
+        k1, v1 = keys.clone(), values.clone()
+        want = torch.full((t, 4098), 7, dtype=torch.int16, device="cuda")
+        for i, (b, pos) in enumerate(rows_at):
+            self.k.attention_wide(
+                p(att_in[i]), p(k1[b, 1]), p(v1[b, 1]), p(scale), p(exp), p(work_ref),
+                p(want[i]), pos + 1, capacity, self.stream,
+            )
+            if pos == 0:
+                want[i, :4096].view(8, 4, 128).copy_(
+                    att_in[i, 5120:].view(8, 1, 128).expand(8, 4, 128)
+                )
+        got = torch.full_like(want, 7)
+        req_ids = torch.tensor([b for b, _ in rows_at], dtype=torch.int32, device="cuda")
+        key_counts = torch.tensor([pos + 1 for _, pos in rows_at], dtype=torch.int32, device="cuda")
+        self.k.attention_prefill(
+            p(att_in), 6144, p(keys[0, 1]), p(values[0, 1]), keys.stride(0), p(scale),
+            p(exp), p(work_batched), work_cap, p(got), 4098, p(req_ids), p(key_counts),
+            4, capacity, t, self.stream,
+        )
+        np.testing.assert_array_equal(self.host(got), self.host(want))
+        np.testing.assert_array_equal(self.host(keys), self.host(k1))
+        np.testing.assert_array_equal(self.host(values), self.host(v1))
+
+    def test_pack_decode_status(self):
+        p, torch = self.gen.ptr, self.torch
+        err = torch.tensor([3], dtype=torch.int32, device="cuda")
+        flags = torch.zeros((32, 5, 2), dtype=torch.int16, device="cuda")
+        chosen = torch.tensor([11, 22, 33, 44, 55], dtype=torch.long, device="cuda")
+        status = torch.empty(7, dtype=torch.int32, device="cuda")
+        self.k.pack_decode_status(p(err), p(flags), flags.numel(), p(chosen), 5, p(status), self.stream)
+        self.assertEqual(status.cpu().tolist(), [3, 0, 11, 22, 33, 44, 55])
+        flags[17, 3, 0] = 1
+        self.k.pack_decode_status(p(err), p(flags), flags.numel(), p(chosen), 5, p(status), self.stream)
+        self.assertEqual(status.cpu().tolist(), [3, 1, 11, 22, 33, 44, 55])
 
 
 if __name__ == "__main__":
