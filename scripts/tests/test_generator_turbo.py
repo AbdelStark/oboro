@@ -414,6 +414,8 @@ using std::nextafter;
 #define __global__
 #define __device__
 #define __host__
+#define __forceinline__ inline
+#define __noinline__
 #define __shared__ static
 struct uint3 { unsigned x, y, z; };
 struct uint4 { unsigned x, y, z, w; };
@@ -441,12 +443,15 @@ double __dsqrt_ru(double);
 double __fma_rn(double, double, double);
 int __clz(int);
 int __ffs(int);
+uint64_t __cvta_generic_to_shared(const void *);
 unsigned __ballot_sync(unsigned, int);
 int __any_sync(unsigned, int);
+template <typename T> T __shfl_sync(unsigned, T, int);
 template <typename T> T __shfl_down_sync(unsigned, T, int);
 template <typename T, typename U> T atomicAdd(T *, U);
 template <typename T, typename U> T atomicExch(T *, U);
 template <typename... Args> inline void _oboro_check_launch(Args &&...) {}
+template <typename... Args> inline void _oboro_use(Args &&...) {}
 inline void __syncthreads() {}
 """,
                 encoding="utf-8",
@@ -459,50 +464,70 @@ inline void __syncthreads() {}
             launch_re = re.compile(
                 r"(\b[A-Za-z_][A-Za-z0-9_]*(?:<[^>]+>)?)\s*<<<([^;>]+)>>>\s*\("
             )
+            asm_re = re.compile(r"\basm\s+volatile\s*\((.*?)\)\s*;", re.DOTALL)
+            asm_op_re = re.compile(r'"[^"]*"\s*\(')
+
+            def rewrite_asm(match):
+                body = match.group(1)
+                ops = []
+                for m in asm_op_re.finditer(body):
+                    depth = 1
+                    idx = m.end()
+                    while idx < len(body) and depth > 0:
+                        if body[idx] == "(":
+                            depth += 1
+                        elif body[idx] == ")":
+                            depth -= 1
+                        idx += 1
+                    ops.append(body[m.end() : idx - 1].strip())
+                return f"_oboro_use({', '.join(ops)});" if ops else "(void)0;"
 
             def rewrite_launches(src: str) -> str:
-                # Replace `extern __shared__ double squares[];` (CUDA dynamic shmem)
+                # Replace `extern __shared__ double squares[];` (CUDA dynamic shmem),
+                # PTX `asm volatile(...)` (typechecking all operand expressions),
                 # and `fn<<<g, b, s, st>>>(args)` with strict C++ syntax checking
                 # both launch arguments and kernel call arguments.
                 src = src.replace(
                     "extern __shared__ double squares[];",
                     "double *squares = nullptr;",
                 )
+                src = asm_re.sub(rewrite_asm, src)
                 return launch_re.sub(r"_oboro_check_launch(\2), \1(", src)
 
             for name in ("bf16_gemv.cu", "bf16_forward.cu"):
                 raw = (REPO_ROOT / "scripts/fidelity" / name).read_text(encoding="utf-8")
                 (td / name).write_text(rewrite_launches(raw), encoding="utf-8")
 
-            res = subprocess.run(
-                [
-                    compiler,
-                    "-x",
-                    "c++",
-                    "-std=c++17",
-                    "-O2",
-                    "-Wall",
-                    "-Wextra",
-                    "-Werror",
-                    "-Wno-unused-function",
-                    "-Wno-unknown-pragmas",
-                    "-Wno-sign-compare",
-                    "-D__CUDACC__",
-                    "-D__CUDA_ARCH__=900",
-                    "-I",
-                    str(td),
-                    "-fsyntax-only",
-                    str(td / "bf16_forward.cu"),
-                ],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertEqual(
-                res.returncode,
-                0,
-                f"CUDA device kernel C++17 type-check failed:\n{res.stderr}",
-            )
+            for cuda_arch in ("750", "800", "900", "1000", "1200"):
+                res = subprocess.run(
+                    [
+                        compiler,
+                        "-x",
+                        "c++",
+                        "-std=c++17",
+                        "-O2",
+                        "-Wall",
+                        "-Wextra",
+                        "-Werror",
+                        "-Wno-unused-function",
+                        "-Wno-unknown-pragmas",
+                        "-Wno-sign-compare",
+                        "-D__CUDACC__",
+                        f"-D__CUDA_ARCH__={cuda_arch}",
+                        "-I",
+                        str(td),
+                        "-fsyntax-only",
+                        str(td / "bf16_forward.cu"),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(
+                    res.returncode,
+                    0,
+                    f"CUDA device kernel C++17 type-check failed (sm_{cuda_arch}):\n{res.stderr}",
+                )
 
     def test_python_kernel_signatures_match_cuda_extern_c_abi(self):
         """Verify every ctypes signature in llama31-device-generate.py Kernels
