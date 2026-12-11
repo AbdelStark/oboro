@@ -35,7 +35,7 @@ mod packed;
 pub mod profile;
 pub mod succinct;
 mod wire;
-pub(crate) use joint::{raw_claims_frame_digest, CLAIMS_PACKED_VERSION};
+pub(crate) use joint::{raw_claims_frame_digest, SharedCohortActivations, CLAIMS_PACKED_VERSION};
 pub use joint::{ClaimsReader, ReplyClaims, MAX_REPLY_COHORTS, MAX_SESSION_REPLIES};
 pub use obry_packed::{
     decode_obry_v2, decode_obry_v2_into, encode_obry_v2, encode_obry_v2_into, obry_v2_frame_digest,

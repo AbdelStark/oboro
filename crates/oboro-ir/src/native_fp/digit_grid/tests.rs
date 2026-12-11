@@ -335,3 +335,82 @@ fn diagonal_rows_bounds_check_handles_all_i32_extremes_and_width_tiers() {
         }
     }
 }
+
+#[test]
+fn from_words_fast_path_matches_reference_decode_across_all_edge_cases() {
+    fn ref_from_words(words: &[u16]) -> Result<Bf16DigitGrid, NativeFpError> {
+        if words.is_empty() {
+            return Err(NativeFpError::Shape);
+        }
+        let mut lowest = i32::MAX;
+        let mut highest = i32::MIN;
+        for &raw in words {
+            let (significand, biased) = decode(raw)?;
+            let magnitude = significand.unsigned_abs() as u32;
+            if magnitude != 0 {
+                let unit = i32::from(biased) - 134;
+                lowest = lowest.min(unit + magnitude.trailing_zeros() as i32);
+                highest = highest.max(unit + magnitude.ilog2() as i32);
+            }
+        }
+        if lowest == i32::MAX {
+            return Bf16DigitGrid::from_descriptor(0, 1);
+        }
+        Bf16DigitGrid::from_descriptor(lowest, (1 + (highest - lowest) / DIGIT_BITS) as usize)
+    }
+
+    assert_eq!(Bf16DigitGrid::from_words(&[]), Err(NativeFpError::Shape));
+    // Every single one of the 65,536 u16 bit patterns individually.
+    for raw in 0..=u16::MAX {
+        assert_eq!(
+            Bf16DigitGrid::from_words(&[raw]),
+            ref_from_words(&[raw]),
+            "raw={raw:#06x}"
+        );
+    }
+    // Critical subnormal/normal cross-boundary and high-exponent pairs.
+    let edge_cases: &[&[u16]] = &[
+        &[0x0000, 0x8000],
+        &[0x0002, 0x0081],
+        &[0x0040, 0x0081],
+        &[0x0040, 0x0101],
+        &[0x0001, 0x7f7f],
+        &[0x7f00, 0x7f7f],
+        &[0x7f00, 0x7e81],
+        &[0x3f80, 0x4001],
+        &[0xbf80, 0x4301, 0x8000],
+        &[0x0080, 0x0381],
+        &[0x0000, 0x7f80, 0x3f80],
+        &[0x3f80, 0xffff],
+    ];
+    for &case in edge_cases {
+        assert_eq!(
+            Bf16DigitGrid::from_words(case),
+            ref_from_words(case),
+            "case={case:x?}"
+        );
+    }
+    // Every nonfinite word mixed with valid words must fail with NonFinite.
+    for nonfin in (0x7f80u16..=0x7fff).chain(0xff80u16..=0xffff) {
+        assert_eq!(
+            Bf16DigitGrid::from_words(&[0x3f80, nonfin, 0x0001]),
+            Err(NativeFpError::NonFinite)
+        );
+    }
+    // Seeded random vectors across varied lengths and exponent spans.
+    let mut state = 0x517c_c1b7_2722_0a95u64;
+    for len in 1..=128usize {
+        let mut row = Vec::with_capacity(len);
+        for _ in 0..len {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            let mut w = (state >> 48) as u16;
+            if (w & 0x7f80) == 0x7f80 {
+                w &= !0x0080;
+            }
+            row.push(w);
+        }
+        assert_eq!(Bf16DigitGrid::from_words(&row), ref_from_words(&row));
+    }
+}

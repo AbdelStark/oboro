@@ -455,3 +455,112 @@ fn restoring_both_prefix_lengths_preserves_two_appends_at_all_layers() {
         assert_eq!(computed, expected);
     }
 }
+
+#[test]
+fn cached_gqa4_sequence_matches_direct_causal_attention_and_trace() {
+    // 4 query heads sharing 1 KV head exercises the specialized `group == 4`
+    // fast path, zero-probability skip, pre-encoded trace bytes, and prefix restore.
+    let gqa4 = SingletonShape {
+        layers: 1,
+        width: 4 * HEAD,
+        ffn_width: HEAD,
+        query_heads: 4,
+        kv_heads: 1,
+        head_width: HEAD,
+        vocabulary_size: 8,
+    };
+    let tokens: Vec<u32> = (0..10).map(|p| (p % 5) as u32).collect();
+    let residuals: Vec<Vec<u16>> = (0..tokens.len())
+        .map(|p| {
+            (0..gqa4.width)
+                .map(|j| {
+                    let sign = if (p + j) % 3 == 0 { 0x8000 } else { 0 };
+                    sign | (0x3e80 + (((p * 19 + j * 7) % 160) as u16))
+                })
+                .collect()
+        })
+        .collect();
+
+    struct GqaSource<'a> {
+        residuals: &'a [Vec<u16>],
+        pos: usize,
+    }
+    impl SingletonSource for GqaSource<'_> {
+        type Error = NativeFpError;
+        fn embedding(&mut self, _token: u32) -> Result<Vec<u16>, Self::Error> {
+            Ok(self.residuals[self.pos].clone())
+        }
+        fn norm(&mut self, _role: NormRole) -> Result<Vec<u16>, Self::Error> {
+            Ok(vec![0x3f80; 4 * HEAD])
+        }
+        fn project(
+            &mut self,
+            role: ProjectionRole,
+            x: &[u16],
+            outputs: usize,
+        ) -> Result<Vec<u16>, Self::Error> {
+            let p = self.pos;
+            let shift = match role {
+                ProjectionRole::Query(_) => 3,
+                ProjectionRole::Key(_) => 17,
+                ProjectionRole::Value(_) => 41,
+                ProjectionRole::AttentionOutput(_) => 5,
+                ProjectionRole::Gate(_) => 11,
+                ProjectionRole::Up(_) => 23,
+                ProjectionRole::Down(_) => 29,
+                ProjectionRole::Head => 7,
+            };
+            Ok((0..outputs)
+                .map(|i| {
+                    // Produce large scores on alternating positions so some softmax terms hit 0.
+                    let w = x[(i + shift + p * 5) % x.len()];
+                    if matches!(role, ProjectionRole::Query(_) | ProjectionRole::Key(_))
+                        && (p % 4 == 0)
+                    {
+                        (w & 0x8000) | 0x4180
+                    } else {
+                        w
+                    }
+                })
+                .collect())
+        }
+    }
+
+    // `execute_first_block` uses the uncached `KeyValue` + `trace_row` + `causal_attention` path.
+    let direct = execute_first_block(&gqa4, &tokens, EPS, &residuals, |pos| {
+        Ok(GqaSource {
+            residuals: &residuals,
+            pos,
+        })
+    })
+    .unwrap();
+
+    let mut seq = CausalSequence::new(&gqa4, EPS).unwrap();
+    for (pos, &tok) in tokens.iter().enumerate() {
+        let mut src = GqaSource {
+            residuals: &residuals,
+            pos,
+        };
+        let res = seq.append(tok, &mut src).unwrap();
+        assert_eq!(res.blocks.len(), 1);
+        assert_eq!(
+            res.blocks[0], direct[pos].1,
+            "cached GQA4 trace/state diverged at position {pos}"
+        );
+    }
+
+    // Verify prefix + encode_kv + from_prefix roundtrip on the same GQA4 sequence.
+    let saved = seq.prefix(6).unwrap();
+    let mut kv_bytes = Vec::new();
+    saved.encode_kv(&mut kv_bytes);
+    let mut resumed =
+        CausalSequence::from_prefix(&gqa4, EPS, tokens[..6].to_vec(), &kv_bytes).unwrap();
+    for (pos, &tok) in tokens.iter().enumerate().skip(6) {
+        let mut src = GqaSource {
+            residuals: &residuals,
+            pos,
+        };
+        let res = resumed.append(tok, &mut src).unwrap();
+        assert_eq!(res.blocks[0], direct[pos].1, "resumed pos {pos}");
+    }
+}

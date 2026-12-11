@@ -27,41 +27,109 @@ struct Layout {
     prefix: usize,
 }
 
+/// Precomputed per-cohort activation metadata shared across every tile and
+/// member slot (`Q`/`K`/`V`, `Gate`/`Up`, multi-tile `lm_head`) of a session pass.
+pub(crate) struct SharedCohortActivations {
+    pub(crate) activations: Vec<Vec<Vec<u16>>>,
+    pub(crate) grids: Vec<Vec<Bf16DigitGrid>>,
+    pub(crate) row_digests: Vec<Vec<[u8; 64]>>,
+}
+
+impl SharedCohortActivations {
+    pub(crate) fn new(activations: Vec<Vec<Vec<u16>>>) -> Result<Self, OboroError> {
+        let mut grids = Vec::with_capacity(activations.len());
+        let mut digests = Vec::with_capacity(activations.len());
+        for cohort in &activations {
+            let mut cohort_grids = Vec::with_capacity(cohort.len());
+            for row in cohort {
+                cohort_grids.push(Bf16DigitGrid::from_words(row)?);
+            }
+            digests.push(row_digests(cohort, u16::to_le_bytes));
+            grids.push(cohort_grids);
+        }
+        Ok(Self {
+            activations,
+            grids,
+            row_digests: digests,
+        })
+    }
+}
+
 /// The sum over rows of `weights[row] * sums[row][s]` for each of the `width`
-/// diagonals `s`. Exact for every `i32` sum.
-fn fold_rows(weights: &[[u32; 16]], sums: &[i32], width: usize) -> Vec<F> {
+/// diagonals `s`, paired with `max(|sums|)`. Exact for every `i32` sum.
+fn fold_rows_with_max(weights: &[[u32; 16]], sums: &[i32], width: usize) -> (Vec<F>, u32) {
     let mut out = vec![F::ZERO; width];
     let largest = sums.iter().map(|n| n.unsigned_abs()).max().unwrap_or(0);
     if largest == 0 {
-        return out;
+        return (out, 0);
     }
     // Each signed product is at most (p - 1) * largest in magnitude.
     // The chunk bound protects every partial sum, including runs of i32::MIN.
     let product_bound = u64::from(oboro_core::M31_PRIME - 1) * u64::from(largest);
     let chunk = ((i64::MAX as u64 / product_bound).min(weights.len() as u64)) as usize;
-    let mut accumulators = vec![[0i64; 16]; width];
+    const STACK_WIDTH: usize = 24;
+    let mut stack_acc = [[0i64; 16]; STACK_WIDTH];
+    let mut heap_acc = if width > STACK_WIDTH {
+        vec![[0i64; 16]; width]
+    } else {
+        Vec::new()
+    };
+    let accumulators: &mut [[i64; 16]] = if width <= STACK_WIDTH {
+        &mut stack_acc[..width]
+    } else {
+        &mut heap_acc
+    };
     for (rows, weights) in sums.chunks(width * chunk).zip(weights.chunks(chunk)) {
         for (row, weight) in rows.chunks_exact(width).zip(weights) {
+            let w64 = weight.map(|w| i64::from(w as i32));
             for (acc, &n) in accumulators.iter_mut().zip(row) {
-                for (limb, &w) in acc.iter_mut().zip(weight) {
+                let n64 = i64::from(n);
+                for j in 0..16 {
                     // A canonical M31 limb is below 2^31, so the signed view is the
-                    // same value and the product lowers to one signed 32x32 multiply.
-                    *limb += i64::from(w as i32) * i64::from(n);
+                    // same value and the product lowers to AVX2 vpmuldq directly.
+                    acc[j] += i64::from(w64[j] as i32) * n64;
                 }
             }
         }
-        for (sum, acc) in out.iter_mut().zip(&mut accumulators) {
+        for (sum, acc) in out.iter_mut().zip(accumulators.iter_mut()) {
             *sum += F::from_m31_limbs(acc.map(M31::from_i64));
             *acc = [0; 16];
         }
     }
-    out
+    (out, largest)
+}
+
+#[cfg(test)]
+fn fold_rows(weights: &[[u32; 16]], sums: &[i32], width: usize) -> Vec<F> {
+    fold_rows_with_max(weights, sums, width).0
+}
+
+/// Build a 256-entry fast exponent LUT for normal BF16 words in `grid`:
+/// whenever `1 <= biased <= 254`, `offset = biased - 134 - grid.exponent() >= 0`,
+/// and `plane + 1 < grid.len()`, any normal BF16 word with exponent `biased`
+/// decomposes into `(plane, low, high)` with zero divisions by 7.
+#[inline]
+fn build_grid_lut(grid: Bf16DigitGrid) -> [(u8, u8); 256] {
+    let mut lut = [(u8::MAX, 0u8); 256];
+    let base_exp = grid.exponent();
+    let grid_len = grid.len();
+    for (biased, slot) in lut.iter_mut().enumerate().take(255).skip(1) {
+        let offset = biased as i32 - 134 - base_exp;
+        if offset >= 0 {
+            let plane = (offset / 7) as usize;
+            if plane + 1 < grid_len {
+                *slot = (plane as u8, (offset % 7) as u8);
+            }
+        }
+    }
+    lut
 }
 
 /// Each coordinate receives at most two signed radix-128 digits per position:
 /// the word's low digit times its plane's power and its high digit times the
 /// next. `powers` holds one row per plane and a final row of zeros, which a
 /// word in the last plane meets with its zero high digit.
+#[cfg(test)]
 fn add_activation(
     input: &mut [[i64; 16]],
     words: &[u16],
@@ -81,14 +149,102 @@ fn add_activation(
         grid.len() + 1,
         "one row per plane and a zero row"
     );
+    let lut = build_grid_lut(grid);
+    let powers64: Vec<[i64; 16]> = powers.iter().map(|row| row.map(i64::from)).collect();
+    add_activation_lut64(input, words, grid, &lut, &powers64)
+}
+
+#[inline]
+fn add_activation_lut64(
+    input: &mut [[i64; 16]],
+    words: &[u16],
+    grid: Bf16DigitGrid,
+    lut: &[(u8, u8); 256],
+    powers: &[[i64; 16]],
+) -> Result<(), OboroError> {
+    const _: () = assert!(
+        MAX_SESSION_COHORTS as i128
+            * MAX_POSITIONS as i128
+            * 2
+            * 127
+            * (oboro_core::M31_PRIME - 1) as i128
+            <= i64::MAX as i128
+    );
+    debug_assert_eq!(powers.len(), grid.len() + 1);
     for (dst, &word) in input.iter_mut().zip(words) {
-        let (plane, low, high) = grid.digit_pair(word)?;
+        let (p, rem) = lut[usize::from((word >> 7) & 0xff)];
+        let (plane, low, high) = if p != u8::MAX {
+            let shifted = (u32::from(word & 0x7f) | 0x80) << rem;
+            let neg = -i32::from(word >> 15);
+            let low_m = (shifted & 0x7f) as i32;
+            let high_m = (shifted >> 7) as i32;
+            (usize::from(p), (low_m ^ neg) - neg, (high_m ^ neg) - neg)
+        } else if (word & 0x7fff) == 0 {
+            continue;
+        } else {
+            let (plane, l, h) = grid.digit_pair(word)?;
+            (plane, i32::from(l), i32::from(h))
+        };
         let (low, high) = (i64::from(low), i64::from(high));
         let (first, second) = (&powers[plane], &powers[plane + 1]);
-        for ((limb, &a), &b) in dst.iter_mut().zip(first).zip(second) {
-            *limb += i64::from(a) * low + i64::from(b) * high;
+        for j in 0..16 {
+            dst[j] += i64::from(first[j] as i32) * low + i64::from(second[j] as i32) * high;
         }
     }
+    Ok(())
+}
+
+struct ActivationBatchItem<'a> {
+    words: &'a [u16],
+    grid: Bf16DigitGrid,
+    lut: [(u8, u8); 256],
+    scaled: Vec<[i64; 16]>,
+}
+
+/// L1-tiled multi-position activation fold: blocks coordinates in 16 KiB chunks
+/// (`128 * 128 B`) across up to 8 positions so `input` stays L1-resident even
+/// for wide Llama `down_proj` layers (`k = 14,336`, `1.84 MiB`), while storing
+/// pre-widened `[i64; 16]` powers and a 256-entry exponent LUT per position so
+/// AVX2 folds `vpmuldq` directly from memory.
+fn fold_activations_tiled(
+    input: &mut [[i64; 16]],
+    positions: &[(F, &[u16], Bf16DigitGrid)],
+    z_powers: &[F],
+) -> Result<(), OboroError> {
+    const POS_BATCH: usize = 8;
+    const K_TILE: usize = 128;
+    let k = input.len();
+    let started = profile::start();
+    let mut batch: Vec<ActivationBatchItem<'_>> = Vec::with_capacity(POS_BATCH);
+    for group in positions.chunks(POS_BATCH) {
+        batch.clear();
+        for &(lambda, words, grid) in group {
+            let lut = build_grid_lut(grid);
+            let scaled: Vec<[i64; 16]> = z_powers[..grid.len()]
+                .iter()
+                .map(|&power| {
+                    (lambda * power)
+                        .to_m31_limbs()
+                        .map(|w| i64::from(w.value()))
+                })
+                .chain([[0; 16]])
+                .collect();
+            batch.push(ActivationBatchItem {
+                words,
+                grid,
+                lut,
+                scaled,
+            });
+        }
+        for k0 in (0..k).step_by(K_TILE) {
+            let k1 = (k0 + K_TILE).min(k);
+            let dst = &mut input[k0..k1];
+            for item in &batch {
+                add_activation_lut64(dst, &item.words[k0..k1], item.grid, &item.lut, &item.scaled)?;
+            }
+        }
+    }
+    profile::add(profile::ACTIVATION_FOLD, started);
     Ok(())
 }
 
@@ -307,10 +463,47 @@ impl Bf16ProjectionAnchor {
             .prefix)
     }
 
-    fn joint_context(
+    fn joint_layout_from_grids(
+        &self,
+        activations: &[Vec<u16>],
+        grids: &[Bf16DigitGrid],
+        limits: &WireLimits,
+    ) -> Result<usize, OboroError> {
+        self.validate_portable(limits)?;
+        let error = self.joint_interactive_error(activations.len())?;
+        require_policy3_security(error).map_err(VerifyError::from)?;
+        if activations.len() != grids.len()
+            || activations.len() > usize::from(limits.max_batch_size)
+            || self
+                .source_ids
+                .windows(2)
+                .any(|s| s[0].checked_add(1) != Some(s[1]))
+        {
+            return Err(invalid(
+                "invalid joint projection source IDs or cohort limit",
+            ));
+        }
+        let mut prefix = HEADER_BYTES + TAG_BYTES;
+        for (x, &grid) in activations.iter().zip(grids) {
+            if x.len() != self.k {
+                return Err(invalid("joint activation width differs from source"));
+            }
+            let stride = 4 * (self.weight_grid.len() + grid.len() - 1);
+            prefix = self
+                .rows
+                .checked_mul(stride)
+                .and_then(|n| prefix.checked_add(n))
+                .ok_or_else(|| invalid("joint projection prefix overflow"))?;
+        }
+        check_size(prefix, limits.max_obp_bytes.min(MAX_FRAME))?;
+        Ok(prefix)
+    }
+
+    fn joint_context_with_digests(
         &self,
         context: &PublicProjectionContext,
-        activations: &[Vec<u16>],
+        anchor_digest: &[u8; 64],
+        input_digests: &[[u8; 64]],
         grids: &[Bf16DigitGrid],
     ) -> [u8; 64] {
         let mut h = Sha512::new();
@@ -320,19 +513,26 @@ impl Bf16ProjectionAnchor {
         h.update(&context.request_sha512);
         h.update(&context.source_slot.to_le_bytes());
         h.update(&context.output_row_offset.to_le_bytes());
-        h.update(&oboro_core::sha512(&self.canonical_payload()));
-        h.update(&(activations.len() as u32).to_le_bytes());
-        for (p, (input, grid)) in row_digests(activations, u16::to_le_bytes)
-            .iter()
-            .zip(grids)
-            .enumerate()
-        {
+        h.update(anchor_digest);
+        h.update(&(input_digests.len() as u32).to_le_bytes());
+        for (p, (input, grid)) in input_digests.iter().zip(grids).enumerate() {
             h.update(&(p as u32).to_le_bytes());
             h.update(&grid.exponent().to_le_bytes());
             h.update(&[grid.len() as u8]);
             h.update(input);
         }
         h.finalize()
+    }
+
+    fn joint_context(
+        &self,
+        context: &PublicProjectionContext,
+        activations: &[Vec<u16>],
+        grids: &[Bf16DigitGrid],
+    ) -> [u8; 64] {
+        let anchor_digest = oboro_core::sha512(&self.canonical_payload());
+        let digests = row_digests(activations, u16::to_le_bytes);
+        self.joint_context_with_digests(context, &anchor_digest, &digests, grids)
     }
 
     /// Encode the cohort's canonical frame into a reusable scratch buffer.
@@ -567,27 +767,24 @@ impl Bf16ProjectionAnchor {
         }
         let partials = ordered_chunks(&weighted, workers, |chunk| {
             let mut input = vec![[0i64; 16]; self.k];
+            let act_positions: Vec<(F, &[u16], Bf16DigitGrid)> = chunk
+                .iter()
+                .map(|&(lambda, x, grid, _)| (lambda, x, grid))
+                .collect();
+            fold_activations_tiled(&mut input, &act_positions, &z_powers)?;
             let mut value = F::ZERO;
-            for &(lambda, x, grid, sums) in chunk {
-                let scaled: Vec<_> = z_powers[..grid.len()]
-                    .iter()
-                    .map(|&power| (lambda * power).to_m31_limbs().map(|w| w.value() as i32))
-                    .chain([[0; 16]])
-                    .collect();
-                let started = profile::start();
-                add_activation(&mut input, x, grid, &scaled)?;
-                profile::add(profile::ACTIVATION_FOLD, started);
-                if !fold_claims {
-                    continue;
+            if fold_claims {
+                for &(lambda, _, grid, sums) in chunk {
+                    let started = profile::start();
+                    let (by_diagonal, _) =
+                        fold_rows_with_max(&row_weights, sums, dw + grid.len() - 1);
+                    profile::add(profile::ROW_FOLD, started);
+                    let at_position = by_diagonal
+                        .iter()
+                        .zip(&z_powers)
+                        .fold(F::ZERO, |s, (&sum, &power)| s + sum * power);
+                    value += lambda * at_position;
                 }
-                let started = profile::start();
-                let by_diagonal = fold_rows(&row_weights, sums, dw + grid.len() - 1);
-                profile::add(profile::ROW_FOLD, started);
-                let at_position = by_diagonal
-                    .iter()
-                    .zip(&z_powers)
-                    .fold(F::ZERO, |s, (&sum, &power)| s + sum * power);
-                value += lambda * at_position;
             }
             Ok((input, value))
         })?;
@@ -757,6 +954,20 @@ impl Bf16ProjectionAnchor {
             return Err(invalid("joint input width or position count differs"));
         }
         let grid = Bf16DigitGrid::from_words(input)?;
+        self.read_position_with_grid(reader, input, grid, limits)
+    }
+
+    pub(crate) fn read_position_with_grid(
+        &self,
+        reader: &mut ClaimsReader,
+        input: &[u16],
+        grid: Bf16DigitGrid,
+        limits: &WireLimits,
+    ) -> Result<Vec<u16>, OboroError> {
+        let max_positions = MAX_POSITIONS.min(usize::from(limits.max_batch_size));
+        if input.len() != self.k || reader.positions >= max_positions {
+            return Err(invalid("joint input width or position count differs"));
+        }
         let width = self.weight_grid.len() + grid.len() - 1;
         // The bound joint_layout puts on the whole frame, before this allocation.
         reader.raw = self
@@ -858,11 +1069,25 @@ impl Bf16ProjectionAnchor {
         let positions = cohorts.iter().map(|c| c.1.len()).sum();
         require_policy3_security(self.reply_interactive_error(positions)?)
             .map_err(VerifyError::from)?;
+        let anchor_digest = oboro_core::sha512(&self.canonical_payload());
         cohorts
             .into_iter()
             .map(|(context, activations, diagonals)| {
                 let layout = self.joint_layout(activations, limits)?;
-                Ok(self.bind(context, layout, activations, diagonals))
+                let digests = row_digests(activations, u16::to_le_bytes);
+                let binding = self.joint_context_with_digests(
+                    context,
+                    &anchor_digest,
+                    &digests,
+                    &layout.grids,
+                );
+                Ok(Bound {
+                    binding,
+                    prefix: layout.prefix,
+                    grids: layout.grids,
+                    activations,
+                    diagonals,
+                })
             })
             .collect()
     }
@@ -953,6 +1178,244 @@ impl Bf16ProjectionAnchor {
             return Ok(Vec::new());
         }
         bound.iter().map(|c| self.served_words(c)).collect()
+    }
+
+    /// Pass-2 streaming verifier for `ModelRegistry::verify_session`: checks
+    /// TOCTOU frame digests in parallel on worker threads, streams canonical
+    /// OBPC v3 frames position-by-position through one L2-resident scratch
+    /// buffer (zero full-tile unpacked `i32` allocation, single-pass diagonal
+    /// fold + M31 integer-faithfulness bound check), and reuses precomputed
+    /// `SharedCohortActivations` across every tile and member slot.
+    pub(crate) fn verify_reply_opening_from_frames(
+        &self,
+        shared: &SharedCohortActivations,
+        frames: &[(PublicProjectionContext, Vec<u8>, [u8; 64])],
+        replies: usize,
+        opening: &[u8],
+        limits: &WireLimits,
+        digests_verified: bool,
+    ) -> Result<(), OboroError> {
+        if shared.activations.len() != frames.len() {
+            return Err(invalid("joint claims omit or add a cohort"));
+        }
+        if !digests_verified {
+            for (_, bytes, expected_digest) in frames {
+                if raw_claims_frame_digest(bytes) != *expected_digest {
+                    return Err(VerifyError::InvalidPolicy {
+                        reason: "claims frame changed between replay and opening",
+                    }
+                    .into());
+                }
+            }
+        }
+        let all_v3 = frames
+            .iter()
+            .all(|(_, bytes, _)| bytes.get(4) == Some(&CLAIMS_PACKED_VERSION));
+        if !all_v3 {
+            let mut decoded = Vec::with_capacity(frames.len());
+            let mut canonical_digests = Vec::with_capacity(frames.len());
+            for (i, (context, bytes, digest)) in frames.iter().enumerate() {
+                let sums = self.read_cohort_claims(&shared.activations[i], bytes, limits)?;
+                decoded.push((*context, sums));
+                canonical_digests
+                    .push((bytes.get(4) == Some(&CLAIMS_PACKED_VERSION)).then_some(*digest));
+            }
+            let cohorts: Vec<_> = decoded
+                .iter()
+                .zip(shared.activations.iter())
+                .map(|((context, sums), x)| ReplyClaims {
+                    context: *context,
+                    activations: x,
+                    diagonals: sums,
+                })
+                .collect();
+            self.verify_reply_opening_with_workers(
+                &cohorts,
+                replies,
+                opening,
+                limits,
+                1,
+                false,
+                Some(&canonical_digests),
+            )?;
+            return Ok(());
+        }
+
+        if !(1..=MAX_SESSION_REPLIES).contains(&replies)
+            || !(replies..=replies * MAX_REPLY_COHORTS).contains(&frames.len())
+        {
+            return Err(invalid("invalid reply or cohort count"));
+        }
+        let total_positions: usize = shared.activations.iter().map(Vec::len).sum();
+        require_policy3_security(self.reply_interactive_error(total_positions)?)
+            .map_err(VerifyError::from)?;
+
+        let cap = limits.max_obp_bytes.min(MAX_FRAME);
+        let anchor_digest = oboro_core::sha512(&self.canonical_payload());
+        let mut bindings = Vec::with_capacity(frames.len());
+        let mut prefixes = Vec::with_capacity(frames.len());
+        for (i, (context, _, _)) in frames.iter().enumerate() {
+            let prefix =
+                self.joint_layout_from_grids(&shared.activations[i], &shared.grids[i], limits)?;
+            let binding = self.joint_context_with_digests(
+                context,
+                &anchor_digest,
+                &shared.row_digests[i],
+                &shared.grids[i],
+            );
+            bindings.push(binding);
+            prefixes.push(prefix);
+        }
+
+        let version = OPENING_COMPACT_SINGLE_VERSION + u8::from(replies > 1);
+        let mut cur = open_frame(opening, OPENING, version, cap)?;
+        let nested = WireLimits {
+            max_obp_bytes: cur.remaining(),
+            ..*limits
+        };
+        let l0_layout = self.validate_portable_compact(&nested)?;
+        let body = cur.read_exact(nested.max_obp_bytes)?;
+
+        // Enforce M31 integer-faithfulness bound once up front before streaming diagonals.
+        let bound = 2 * self.k as i32 * 127 * 127;
+        oboro_core::check_integer_span(2 * i128::from(bound))
+            .map_err(|_| oboro_ir::native_fp::NativeFpError::Bound)?;
+        let bound_u32 = bound as u32;
+
+        let mut tr = Transcript512::new(b"OBORO-public-bf16-reply-diagonal-ext16-v2");
+        let batch_flag = if replies > 1 { RegimeFlags::B_SYNC } else { 0 };
+        let flags = RegimeFlags::from_bits_checked(batch_flag).expect("public digit projection");
+        tr.absorb_wire_header(
+            &ObroHeader::new(ArithmeticProfile::ExactCqis16M31Td, flags, 0).encode(),
+        )?;
+        tr.absorb_phase1_root(b"registered-digit-codeword", &self.root)?;
+        tr.absorb_u64(b"reply-cohorts", frames.len() as u64)?;
+        if replies > 1 {
+            tr.absorb_u64(b"session-replies", replies as u64)?;
+        }
+        for (binding, (_, _, digest)) in bindings.iter().zip(frames) {
+            tr.absorb_digest(b"joint-context", binding)?;
+            tr.absorb_digest(b"joint-claims", digest)?;
+        }
+        let lo = equality(&mut tr, self.low_output_bits, b"low-output-coordinate")?;
+        let hi = equality(
+            &mut tr,
+            self.row_bits()? - self.low_output_bits,
+            b"high-output-coordinate",
+        )?;
+        let z: F = tr.squeeze_ext(ChallengePhase::Sumcheck, b"joint-digit-point")?;
+        let dw = self.weight_grid.len();
+        let dx_max = shared
+            .grids
+            .iter()
+            .flatten()
+            .map(|g| g.len())
+            .max()
+            .ok_or_else(|| invalid("empty joint statement"))?;
+        let z_powers = powers(z, dw + dx_max - 1);
+        let mut rows: Vec<_> = z_powers[..dw]
+            .iter()
+            .flat_map(|&w| hi.iter().map(move |&h| w * h))
+            .collect();
+        rows.resize(dw.next_power_of_two() * hi.len(), F::ZERO);
+        let row_weights: Vec<[u32; 16]> = (0..self.rows)
+            .map(|o| (lo[o % lo.len()] * hi[o / lo.len()]).to_m31_limbs())
+            .map(|limbs| limbs.map(M31::value))
+            .collect();
+
+        let mut act_positions = Vec::with_capacity(total_positions);
+        let mut lambdas = Vec::with_capacity(total_positions);
+        for (cohort_acts, cohort_grids) in shared.activations.iter().zip(&shared.grids) {
+            for (x, &grid) in cohort_acts.iter().zip(cohort_grids) {
+                let lambda: F = if lambdas.is_empty() {
+                    F::ONE
+                } else {
+                    tr.squeeze_ext(ChallengePhase::Sumcheck, b"position-coefficient")?
+                };
+                lambdas.push(lambda);
+                act_positions.push((lambda, x.as_slice(), grid));
+            }
+        }
+        let mut input_acc = vec![[0i64; 16]; self.k];
+        fold_activations_tiled(&mut input_acc, &act_positions, &z_powers)?;
+        let mut input: Vec<_> = input_acc
+            .into_iter()
+            .map(|limbs| F::from_m31_limbs(limbs.map(M31::from_i64)))
+            .collect();
+        input.resize(self.k.next_power_of_two(), F::ZERO);
+        let columns: Vec<_> = lo
+            .iter()
+            .flat_map(|&l| input.iter().map(move |&v| l * v))
+            .collect();
+
+        // Stream each OBPC v3 frame position-by-position through a single
+        // L2-resident scratch buffer, folding rows and enforcing bounds on the fly.
+        let mut value = F::ZERO;
+        let mut pos_idx = 0usize;
+        let mut scratch = Vec::new();
+        for (c, (_, bytes, expected_digest)) in frames.iter().enumerate() {
+            let mut reader = self.claims_reader(bytes, limits)?;
+            std::mem::swap(&mut reader.scratch, &mut scratch);
+            #[cfg(debug_assertions)]
+            let mut debug_diags: Vec<Vec<i32>> = Vec::with_capacity(shared.grids[c].len());
+            for &grid in &shared.grids[c] {
+                let width = dw + grid.len() - 1;
+                reader.raw = self
+                    .rows
+                    .checked_mul(4 * width)
+                    .and_then(|n| reader.raw.checked_add(n))
+                    .ok_or_else(|| invalid("joint projection prefix overflow"))?;
+                let with_tag = reader
+                    .raw
+                    .checked_add(TAG_BYTES)
+                    .ok_or_else(|| invalid("joint projection prefix overflow"))?;
+                check_size(with_tag, cap)?;
+                packed::read_into(&mut reader.cur, self.rows, width, &mut reader.scratch)?;
+                reader.positions += 1;
+                #[cfg(debug_assertions)]
+                debug_diags.push(reader.scratch.clone());
+                let started = profile::start();
+                let (by_diagonal, largest) =
+                    fold_rows_with_max(&row_weights, &reader.scratch, width);
+                profile::add(profile::ROW_FOLD, started);
+                if largest > bound_u32 {
+                    return Err(oboro_ir::native_fp::NativeFpError::Bound.into());
+                }
+                let at_position = by_diagonal
+                    .iter()
+                    .zip(&z_powers)
+                    .fold(F::ZERO, |s, (&sum, &power)| s + sum * power);
+                value += lambdas[pos_idx] * at_position;
+                pos_idx += 1;
+            }
+            std::mem::swap(&mut reader.scratch, &mut scratch);
+            self.finish_claims(reader)?;
+            #[cfg(debug_assertions)]
+            {
+                let mut check_frame = Vec::new();
+                write_claims_frame(
+                    &mut check_frame,
+                    &debug_diags,
+                    self.rows,
+                    prefixes[c] - TAG_BYTES,
+                    cap,
+                )?;
+                debug_assert_eq!(
+                    frame_digest(&check_frame),
+                    *expected_digest,
+                    "verified OBPC v3 frame digest diverged from canonical re-encoding"
+                );
+            }
+            let _ = (&prefixes[c], expected_digest);
+        }
+
+        self.claim(&rows, &columns, value).verify_encoded_compact(
+            &mut tr,
+            body,
+            Some(l0_layout),
+            &nested,
+        )?;
+        Ok(())
     }
 
     /// Issue a public joint receipt using one authenticated base and independent
@@ -1415,6 +1878,315 @@ mod tests {
         // Even with served = false, the verifier must reject the out-of-range M31 alias.
         let err = anchor
             .verify_reply_opening_with_workers(&cohort, 1, &opening, &limits, 1, false, None)
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            OboroError::NativeFp(oboro_ir::native_fp::NativeFpError::Bound)
+        ));
+
+        // Streaming Pass-2 verifier (`verify_reply_opening_from_frames`) must enforce the
+        // exact same bound and TOCTOU frame-digest check on both OBPC v3 and v1 frames.
+        let mut frame = Vec::new();
+        write_claims_frame(
+            &mut frame,
+            &aliased,
+            anchor.rows,
+            bound[0].prefix - TAG_BYTES,
+            cap,
+        )
+        .unwrap();
+        let digest = raw_claims_frame_digest(&frame);
+        let shared = SharedCohortActivations::new(vec![activations.to_vec()]).unwrap();
+        let err = anchor
+            .verify_reply_opening_from_frames(
+                &shared,
+                &[(context, frame.clone(), digest)],
+                1,
+                &opening,
+                &limits,
+                false,
+            )
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            OboroError::NativeFp(oboro_ir::native_fp::NativeFpError::Bound)
+        ));
+
+        // Mutating even one byte of the frame must fail closed with TOCTOU error.
+        let mut tampered = frame;
+        *tampered.last_mut().unwrap() ^= 1;
+        let toctou = anchor
+            .verify_reply_opening_from_frames(
+                &shared,
+                &[(context, tampered, digest)],
+                1,
+                &opening,
+                &limits,
+                false,
+            )
+            .unwrap_err();
+        assert!(matches!(
+            toctou,
+            OboroError::Verify(VerifyError::InvalidPolicy {
+                reason: "claims frame changed between replay and opening"
+            })
+        ));
+    }
+
+    #[test]
+    fn tiled_lut_activation_fold_matches_direct_across_non_tile_aligned_shapes() {
+        let mut state = 0x1357_9bdf_2468_ace0u64;
+        for (k, n_pos) in [(1usize, 1usize), (127, 9), (128, 8), (257, 17)] {
+            let acts: Vec<Vec<u16>> = (0..n_pos)
+                .map(|p| {
+                    (0..k)
+                        .map(|j| {
+                            state = state
+                                .wrapping_mul(6_364_136_223_846_793_005)
+                                .wrapping_add(1);
+                            if (p + j) % 11 == 0 {
+                                if p % 2 == 0 {
+                                    0
+                                } else {
+                                    0x8000
+                                }
+                            } else {
+                                let mut w = (state >> 48) as u16;
+                                if w & 0x7f80 == 0x7f80 {
+                                    w &= !0x0080;
+                                }
+                                w
+                            }
+                        })
+                        .collect()
+                })
+                .collect();
+            let grids: Vec<Bf16DigitGrid> = acts
+                .iter()
+                .map(|x| Bf16DigitGrid::from_words(x).unwrap())
+                .collect();
+            let dx_max = grids.iter().map(|g| g.len()).max().unwrap();
+            let z = F::from_m31_limbs(std::array::from_fn(|j| M31::new(17 + 3 * j as u32)));
+            let z_powers = powers(z, dx_max + 2);
+            let positions: Vec<(F, &[u16], Bf16DigitGrid)> = acts
+                .iter()
+                .zip(&grids)
+                .enumerate()
+                .map(|(p, (x, &g))| {
+                    let lambda = F::from_m31_limbs(std::array::from_fn(|j| {
+                        M31::new(101 + (p * 19 + j * 7) as u32)
+                    }));
+                    (lambda, x.as_slice(), g)
+                })
+                .collect();
+            let mut got = vec![[0i64; 16]; k];
+            fold_activations_tiled(&mut got, &positions, &z_powers).unwrap();
+
+            let mut expected = vec![F::ZERO; k];
+            for &(lambda, x, grid) in &positions {
+                let mut digits = vec![0i8; grid.len()];
+                for (coord, &word) in x.iter().enumerate() {
+                    grid.digits(word, &mut digits).unwrap();
+                    let term = digits
+                        .iter()
+                        .zip(&z_powers)
+                        .fold(F::ZERO, |acc, (&d, &zp)| {
+                            acc + zp.scale_m31(M31::from_i64(i64::from(d)))
+                        });
+                    expected[coord] += lambda * term;
+                }
+            }
+            for (limbs, exp) in got.into_iter().zip(expected) {
+                assert_eq!(F::from_m31_limbs(limbs.map(M31::from_i64)), exp);
+            }
+        }
+        // Reject nonfinite words cleanly.
+        let grid = Bf16DigitGrid::from_descriptor(0, 2).unwrap();
+        let z_powers = powers(F::ONE, 3);
+        let mut acc = vec![[0i64; 16]; 2];
+        assert!(
+            fold_activations_tiled(&mut acc, &[(F::ONE, &[0x3f80, 0x7f80], grid)], &z_powers)
+                .is_err()
+        );
+    }
+
+    #[cfg(feature = "proving")]
+    #[test]
+    fn streaming_obpc_v3_verify_from_frames_accepts_honest_and_rejects_tamper_and_alias() {
+        use oboro_core::{sha512, M31_PRIME};
+        use oboro_pcs::{CircleFftPlan, SaltedMerkleTree512};
+
+        // 32 rows guarantees canonical OBPC v3 is strictly shorter than raw v1,
+        // exercising the streaming single-scratch OBPC v3 path end-to-end.
+        let rows = 32usize;
+        let k = 4usize;
+        let w = vec![0x3f80u16; rows * k];
+        let x = [0x3f80u16, 0x3f80, 0, 0x3f80];
+        let weight_grid = Bf16DigitGrid::from_words(&w).unwrap();
+        assert_eq!(weight_grid.len(), 1);
+        let plan = CircleFftPlan::new(3).unwrap();
+        let row = [M31::new(1); 4];
+        let mut enc = vec![M31::ZERO; 8];
+        plan.forward_eval_m31(&row, &mut enc).unwrap();
+        let columns: Vec<Vec<M31>> = enc.into_iter().map(|v| vec![v; rows]).collect();
+        let tree = SaltedMerkleTree512::build(21, &columns, vec![[21; 64]; 8]).unwrap();
+        let anchor = Bf16ProjectionAnchor {
+            root: tree.root(),
+            raw_sha512: sha512(&w.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>()),
+            weight_grid,
+            rows,
+            k,
+            low_output_bits: 0,
+            levels: vec![
+                LigeritoLevelSpec {
+                    level: 0,
+                    log_rows: 5,
+                    log_cols: 2,
+                    blowup_bits: 1,
+                    cap_depth: 2,
+                    q_queries: 1800,
+                },
+                LigeritoLevelSpec {
+                    level: 1,
+                    log_rows: 1,
+                    log_cols: 1,
+                    blowup_bits: 1,
+                    cap_depth: 2,
+                    q_queries: 1800,
+                },
+            ],
+            source_ids: vec![21, 22],
+        };
+        let context = PublicProjectionContext {
+            registry_sha512: [9; 64],
+            request_sha512: [11; 64],
+            source_slot: 0,
+            output_row_offset: 0,
+        };
+        let limits = WireLimits::default();
+        let activations = vec![x.to_vec(), x.to_vec()];
+        let honest_diags = vec![vec![3i32; rows], vec![3i32; rows]];
+        let cohort = [ReplyClaims {
+            context,
+            activations: &activations,
+            diagonals: &honest_diags,
+        }];
+        let backend = oboro_cuda::CpuReferenceGpuBackend;
+        let packed_w = vec![1i8; rows * k];
+        let (frames, opening) = anchor
+            .prove_reply_opening(
+                &cohort,
+                &backend,
+                &packed_w,
+                &tree,
+                &columns.as_slice(),
+                vec![vec![[22; 64]; 4]],
+                &limits,
+                || {},
+            )
+            .unwrap();
+        assert_eq!(frames[0][4], CLAIMS_PACKED_VERSION);
+        let digest = raw_claims_frame_digest(&frames[0]);
+        let shared = SharedCohortActivations::new(vec![activations.clone()]).unwrap();
+
+        // Honest OBPC v3 streaming verification succeeds.
+        anchor
+            .verify_reply_opening_from_frames(
+                &shared,
+                &[(context, frames[0].clone(), digest)],
+                1,
+                &opening,
+                &limits,
+                false,
+            )
+            .unwrap();
+
+        // Tampered opening fails closed.
+        let mut bad_opening = opening.clone();
+        *bad_opening.last_mut().unwrap() ^= 1;
+        assert!(anchor
+            .verify_reply_opening_from_frames(
+                &shared,
+                &[(context, frames[0].clone(), digest)],
+                1,
+                &bad_opening,
+                &limits,
+                false,
+            )
+            .is_err());
+
+        // M31-aliased diagonal in canonical OBPC v3 frame is rejected by streaming bound check.
+        let mut aliased_diags = honest_diags;
+        aliased_diags[0][0] = 3 - M31_PRIME as i32;
+        let aliased_cohort = [ReplyClaims {
+            context,
+            activations: &activations,
+            diagonals: &aliased_diags,
+        }];
+        let aliased_bound = anchor
+            .bind_reply(
+                aliased_cohort
+                    .iter()
+                    .map(|c| (&c.context, c.activations, c.diagonals)),
+                1,
+                &limits,
+            )
+            .unwrap();
+        let cap = limits.max_obp_bytes.min(MAX_FRAME);
+        let mut aliased_frame = Vec::new();
+        write_claims_frame(
+            &mut aliased_frame,
+            &aliased_diags,
+            rows,
+            aliased_bound[0].prefix - TAG_BYTES,
+            cap,
+        )
+        .unwrap();
+        assert_eq!(aliased_frame[4], CLAIMS_PACKED_VERSION);
+        let aliased_digest = raw_claims_frame_digest(&aliased_frame);
+        let Prepared {
+            mut transcript,
+            rows: row_w,
+            columns: col_w,
+            value,
+        } = anchor
+            .prepare_joint(&aliased_bound, &[aliased_digest], 1, 1, true)
+            .unwrap();
+        let folded: Vec<F> = (0..k)
+            .map(|_| row_w.iter().copied().fold(F::ZERO, |a, b| a + b))
+            .collect();
+        let aliased_proof = anchor
+            .claim(&row_w, &col_w, value)
+            .open(
+                &mut transcript,
+                &folded,
+                &tree,
+                &columns,
+                vec![vec![[22; 64]; 4]],
+            )
+            .unwrap();
+        let l0_layout = anchor.compact_l0_layout().unwrap();
+        let body = aliased_proof
+            .encode_compact(
+                &anchor.levels,
+                &anchor.source_ids,
+                SourceKind::M31,
+                Some(l0_layout),
+                &limits,
+            )
+            .unwrap();
+        let mut aliased_opening = b"OBPO\x04\0\0\0".to_vec();
+        aliased_opening.extend((body.len() as u64).to_le_bytes());
+        aliased_opening.extend(body);
+        let err = anchor
+            .verify_reply_opening_from_frames(
+                &shared,
+                &[(context, aliased_frame, aliased_digest)],
+                1,
+                &aliased_opening,
+                &limits,
+                false,
+            )
             .unwrap_err();
         assert!(matches!(
             err,

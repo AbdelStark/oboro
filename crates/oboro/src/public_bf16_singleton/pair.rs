@@ -1,6 +1,8 @@
 //! Public causal attention with Llama 3.1 8B rotary coefficients.
 
-use super::arithmetic::{attention, nearest, product, scaled_score, widened};
+#[cfg(test)]
+use super::arithmetic::product;
+use super::arithmetic::{attention, nearest, scaled_score, widened};
 use super::{
     block, execute, finite_row, trace_row, BlockAudit, SingletonResult, SingletonShape,
     SingletonSource,
@@ -24,6 +26,83 @@ pub(super) struct KeyValue {
     value: Vec<u16>,
 }
 
+fn append_trace_row_bytes(out: &mut Vec<u8>, role: &[u8], words: &[u16]) {
+    out.extend_from_slice(&(role.len() as u64).to_le_bytes());
+    out.extend_from_slice(role);
+    out.extend_from_slice(&(words.len() as u64).to_le_bytes());
+    out.reserve(words.len() * 2);
+    for &word in words {
+        out.extend_from_slice(&word.to_le_bytes());
+    }
+}
+
+/// Per-layer authenticated K/V history stored head-major for contiguous GQA
+/// attention scans, paired with exact pre-widened `f32` copies and the
+/// pre-encoded `prior-key`/`prior-value` trace byte stream.
+#[derive(Clone)]
+pub(super) struct LayerKv {
+    keys: Vec<Vec<u16>>,
+    values: Vec<Vec<u16>>,
+    keys_f32: Vec<Vec<f32>>,
+    values_f32: Vec<Vec<f32>>,
+    trace_bytes: Vec<u8>,
+    len: usize,
+}
+
+impl LayerKv {
+    fn new(kv_heads: usize) -> Self {
+        Self {
+            keys: vec![Vec::new(); kv_heads],
+            values: vec![Vec::new(); kv_heads],
+            keys_f32: vec![Vec::new(); kv_heads],
+            values_f32: vec![Vec::new(); kv_heads],
+            trace_bytes: Vec::new(),
+            len: 0,
+        }
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.len
+    }
+
+    fn push(&mut self, kv: &KeyValue) {
+        let kv_heads = self.keys.len();
+        debug_assert_eq!(kv.key.len(), kv_heads * HEAD);
+        debug_assert_eq!(kv.value.len(), kv_heads * HEAD);
+        for h in 0..kv_heads {
+            let ks = &kv.key[h * HEAD..(h + 1) * HEAD];
+            let vs = &kv.value[h * HEAD..(h + 1) * HEAD];
+            self.keys[h].extend_from_slice(ks);
+            self.values[h].extend_from_slice(vs);
+            self.keys_f32[h].extend(ks.iter().map(|&w| f32::from_bits(u32::from(w) << 16)));
+            self.values_f32[h].extend(vs.iter().map(|&w| f32::from_bits(u32::from(w) << 16)));
+        }
+        append_trace_row_bytes(&mut self.trace_bytes, b"prior-key", &kv.key);
+        append_trace_row_bytes(&mut self.trace_bytes, b"prior-value", &kv.value);
+        self.len += 1;
+    }
+
+    fn prefix(&self, len: usize) -> Self {
+        let words = len * HEAD;
+        let kv_width = self.keys.len() * HEAD;
+        let trace_per_pos = (8 + b"prior-key".len() + 8 + 2 * kv_width)
+            + (8 + b"prior-value".len() + 8 + 2 * kv_width);
+        Self {
+            keys: self.keys.iter().map(|k| k[..words].to_vec()).collect(),
+            values: self.values.iter().map(|v| v[..words].to_vec()).collect(),
+            keys_f32: self.keys_f32.iter().map(|k| k[..words].to_vec()).collect(),
+            values_f32: self
+                .values_f32
+                .iter()
+                .map(|v| v[..words].to_vec())
+                .collect(),
+            trace_bytes: self.trace_bytes[..len * trace_per_pos].to_vec(),
+            len,
+        }
+    }
+}
+
 pub(super) enum Position<'a> {
     Singleton,
     FirstBlock {
@@ -37,7 +116,7 @@ pub(super) enum Position<'a> {
     },
     Sequence {
         prior_tokens: &'a [u32],
-        history: &'a [Vec<KeyValue>],
+        history: &'a [LayerKv],
         pending: &'a mut Vec<KeyValue>,
     },
 }
@@ -79,39 +158,57 @@ impl Position<'_> {
         trace_row(trace, b"query", query);
         trace_row(trace, b"key", &key);
         trace_row(trace, b"value", &value);
-        let prior: &[KeyValue] = match self {
-            Self::Second { prefix, .. } => std::slice::from_ref(&prefix[layer]),
-            Self::FirstBlock { history, .. } => history,
-            Self::Sequence { history, .. } => &history[layer],
-            _ => &[],
-        };
-        let (context, current) = if prior.is_empty() {
-            let (scores, context) = attention(
-                shape.query_heads,
-                shape.kv_heads,
-                shape.head_width,
-                query,
-                &key,
-                &value,
-            )?;
-            trace_row(trace, b"scaled-score", &scores);
-            (context, KeyValue { key, value })
-        } else {
-            for earlier in prior {
-                trace_row(trace, b"prior-key", &earlier.key);
-                trace_row(trace, b"prior-value", &earlier.value);
+        let (context, current) = match self {
+            Self::Sequence { history, .. } if history[layer].len > 0 => {
+                let prior = &history[layer];
+                trace.update_with::<crate::PublicWordCompressor>(&prior.trace_bytes);
+                let rotated_query = rotate(query, prior.len)?;
+                let current = KeyValue {
+                    key: rotate(&key, prior.len)?,
+                    value,
+                };
+                trace_row(trace, b"rotated-query", &rotated_query);
+                trace_row(trace, b"rotated-key", &current.key);
+                let result = causal_attention_cached(shape, &rotated_query, prior, &current)?;
+                trace_row(trace, b"scaled-score", &result.scores);
+                trace_row(trace, b"attention-probability", &result.probabilities);
+                (result.context, current)
             }
-            let rotated_query = rotate(query, prior.len())?;
-            let current = KeyValue {
-                key: rotate(&key, prior.len())?,
-                value,
-            };
-            trace_row(trace, b"rotated-query", &rotated_query);
-            trace_row(trace, b"rotated-key", &current.key);
-            let result = causal_attention(shape, &rotated_query, prior, &current)?;
-            trace_row(trace, b"scaled-score", &result.scores);
-            trace_row(trace, b"attention-probability", &result.probabilities);
-            (result.context, current)
+            _ => {
+                let prior: &[KeyValue] = match self {
+                    Self::Second { prefix, .. } => std::slice::from_ref(&prefix[layer]),
+                    Self::FirstBlock { history, .. } => history,
+                    _ => &[],
+                };
+                if prior.is_empty() {
+                    let (scores, context) = attention(
+                        shape.query_heads,
+                        shape.kv_heads,
+                        shape.head_width,
+                        query,
+                        &key,
+                        &value,
+                    )?;
+                    trace_row(trace, b"scaled-score", &scores);
+                    (context, KeyValue { key, value })
+                } else {
+                    for earlier in prior {
+                        trace_row(trace, b"prior-key", &earlier.key);
+                        trace_row(trace, b"prior-value", &earlier.value);
+                    }
+                    let rotated_query = rotate(query, prior.len())?;
+                    let current = KeyValue {
+                        key: rotate(&key, prior.len())?,
+                        value,
+                    };
+                    trace_row(trace, b"rotated-query", &rotated_query);
+                    trace_row(trace, b"rotated-key", &current.key);
+                    let result = causal_attention(shape, &rotated_query, prior, &current)?;
+                    trace_row(trace, b"scaled-score", &result.scores);
+                    trace_row(trace, b"attention-probability", &result.probabilities);
+                    (result.context, current)
+                }
+            }
         };
         match self {
             Self::Prefix(cache) | Self::FirstBlock { history: cache, .. } => cache.push(current),
@@ -130,7 +227,7 @@ pub struct CausalSequence {
     shape: SingletonShape,
     epsilon_bits: u32,
     tokens: Vec<u32>,
-    history: Vec<Vec<KeyValue>>,
+    history: Vec<LayerKv>,
 }
 
 impl CausalSequence {
@@ -147,7 +244,9 @@ impl CausalSequence {
             shape: *shape,
             epsilon_bits,
             tokens: Vec::new(),
-            history: (0..shape.layers).map(|_| Vec::new()).collect(),
+            history: (0..shape.layers)
+                .map(|_| LayerKv::new(shape.kv_heads))
+                .collect(),
         })
     }
 
@@ -159,11 +258,7 @@ impl CausalSequence {
             shape: self.shape,
             epsilon_bits: self.epsilon_bits,
             tokens: self.tokens[..len].to_vec(),
-            history: self
-                .history
-                .iter()
-                .map(|layer| layer[..len].to_vec())
-                .collect(),
+            history: self.history.iter().map(|layer| layer.prefix(len)).collect(),
         })
     }
 
@@ -174,9 +269,18 @@ impl CausalSequence {
     /// Layer-major, then position, then rotated key followed by unrotated value.
     pub(crate) fn encode_kv(&self, bytes: &mut Vec<u8>) {
         for layer in &self.history {
-            for kv in layer {
-                for &word in kv.key.iter().chain(&kv.value) {
-                    bytes.extend(word.to_le_bytes());
+            for t in 0..layer.len {
+                let start = t * HEAD;
+                let end = start + HEAD;
+                for head_k in &layer.keys {
+                    for &word in &head_k[start..end] {
+                        bytes.extend(word.to_le_bytes());
+                    }
+                }
+                for head_v in &layer.values {
+                    for &word in &head_v[start..end] {
+                        bytes.extend(word.to_le_bytes());
+                    }
                 }
             }
         }
@@ -212,10 +316,11 @@ impl CausalSequence {
         };
         for layer in &mut sequence.history {
             for _ in 0..positions {
-                layer.push(KeyValue {
+                let kv = KeyValue {
                     key: next()?,
                     value: next()?,
-                });
+                };
+                layer.push(&kv);
             }
         }
         sequence.tokens = tokens;
@@ -247,7 +352,7 @@ impl CausalSequence {
         if pending.len() != self.history.len() {
             return Err(NativeFpError::Shape.into());
         }
-        for (history, current) in self.history.iter_mut().zip(pending) {
+        for (history, current) in self.history.iter_mut().zip(&pending) {
             history.push(current);
         }
         self.tokens.push(token);
@@ -350,14 +455,21 @@ fn coefficient(position: usize, lane: usize) -> u16 {
 /// The half-split rotation applies four rounded products and two rounded
 /// sums independently per pair, matching unfused BF16 elementwise operations.
 fn rotate(words: &[u16], position: usize) -> Result<Vec<u16>, NativeFpError> {
+    let mut cos_f = [0.0f64; HALF];
+    let mut sin_f = [0.0f64; HALF];
+    for i in 0..HALF {
+        cos_f[i] = widened(coefficient(position, i));
+        sin_f[i] = widened(coefficient(position, i + HALF));
+    }
     let mut rotated = Vec::with_capacity(words.len());
     for head in words.chunks_exact(HEAD) {
         let mut y = [0; HEAD];
         for i in 0..HALF {
             let (a, b) = (head[i], head[i + HALF]);
-            let (cos, sin) = (coefficient(position, i), coefficient(position, i + HALF));
-            y[i] = nearest(widened(product(a, cos)?) + widened(product(b ^ 0x8000, sin)?))?;
-            y[i + HALF] = nearest(widened(product(b, cos)?) + widened(product(a, sin)?))?;
+            let (af, bf, neg_bf) = (widened(a), widened(b), widened(b ^ 0x8000));
+            let (c, s) = (cos_f[i], sin_f[i]);
+            y[i] = nearest(widened(nearest(af * c)?) + widened(nearest(neg_bf * s)?))?;
+            y[i + HALF] = nearest(widened(nearest(bf * c)?) + widened(nearest(af * s)?))?;
         }
         rotated.extend_from_slice(&y);
     }
@@ -397,10 +509,17 @@ struct CausalAttention {
     context: Vec<u16>,
 }
 
+#[inline]
+fn scaled_table() -> &'static [u16] {
+    static SCALED: std::sync::OnceLock<Vec<u16>> = std::sync::OnceLock::new();
+    SCALED.get_or_init(|| (0..=0x7f7f).map(|w| scaled_score(w, HEAD)).collect())
+}
+
 // BF16 products are exact in binary64, even for subnormals. For n <= 1024
 // additions the usual forward error is at most gamma_n * sum(abs(products)),
 // gamma_n = n*u/(1-n*u), u = 2^-53. Four times n*EPSILON also covers
 // rounding the mass and the two endpoints. Midpoints can use the integer dot.
+#[inline]
 fn certified_word(sum: f64, mass: f64, terms: usize) -> Option<u16> {
     if mass == 0.0 {
         return Some(0);
@@ -428,6 +547,268 @@ fn score_dot(query: &[u16], key: &[u16]) -> Result<u16, NativeFpError> {
         .map_or_else(|| bf16_dot(query, key).map(|d| d.bits), Ok)
 }
 
+/// Evaluate 4 GQA query heads against one 128-lane key vector simultaneously,
+/// keeping all 8 SIMD accumulators live in registers with one pass over `k`.
+#[inline]
+fn dot4_f64_f32(q: &[[f64; HEAD]; 4], q_abs: &[[f64; HEAD]; 4], k: &[f32]) -> ([f64; 4], [f64; 4]) {
+    let mut s0 = [0.0f64; 4];
+    let mut m0 = [0.0f64; 4];
+    let mut s1 = [0.0f64; 4];
+    let mut m1 = [0.0f64; 4];
+    let mut s2 = [0.0f64; 4];
+    let mut m2 = [0.0f64; 4];
+    let mut s3 = [0.0f64; 4];
+    let mut m3 = [0.0f64; 4];
+    let (q0, q1, q2, q3) = (&q[0], &q[1], &q[2], &q[3]);
+    let (a0, a1, a2, a3) = (&q_abs[0], &q_abs[1], &q_abs[2], &q_abs[3]);
+    for j in (0..HEAD).step_by(4) {
+        let kv = [
+            f64::from(k[j]),
+            f64::from(k[j + 1]),
+            f64::from(k[j + 2]),
+            f64::from(k[j + 3]),
+        ];
+        let ka = [kv[0].abs(), kv[1].abs(), kv[2].abs(), kv[3].abs()];
+        for lane in 0..4 {
+            let idx = j + lane;
+            s0[lane] += q0[idx] * kv[lane];
+            m0[lane] += a0[idx] * ka[lane];
+            s1[lane] += q1[idx] * kv[lane];
+            m1[lane] += a1[idx] * ka[lane];
+            s2[lane] += q2[idx] * kv[lane];
+            m2[lane] += a2[idx] * ka[lane];
+            s3[lane] += q3[idx] * kv[lane];
+            m3[lane] += a3[idx] * ka[lane];
+        }
+    }
+    (
+        [
+            (s0[0] + s0[1]) + (s0[2] + s0[3]),
+            (s1[0] + s1[1]) + (s1[2] + s1[3]),
+            (s2[0] + s2[1]) + (s2[2] + s2[3]),
+            (s3[0] + s3[1]) + (s3[2] + s3[3]),
+        ],
+        [
+            (m0[0] + m0[1]) + (m0[2] + m0[3]),
+            (m1[0] + m1[1]) + (m1[2] + m1[3]),
+            (m2[0] + m2[1]) + (m2[2] + m2[3]),
+            (m3[0] + m3[1]) + (m3[2] + m3[3]),
+        ],
+    )
+}
+
+#[inline]
+fn dot1_f64_f32(q: &[f64; HEAD], q_abs: &[f64; HEAD], k: &[f32]) -> (f64, f64) {
+    let mut s = [0.0f64; 4];
+    let mut m = [0.0f64; 4];
+    for j in (0..HEAD).step_by(4) {
+        for lane in 0..4 {
+            let idx = j + lane;
+            let kv = f64::from(k[idx]);
+            s[lane] += q[idx] * kv;
+            m[lane] += q_abs[idx] * kv.abs();
+        }
+    }
+    ((s[0] + s[1]) + (s[2] + s[3]), (m[0] + m[1]) + (m[2] + m[3]))
+}
+
+fn causal_attention_cached(
+    shape: &SingletonShape,
+    query: &[u16],
+    prior: &LayerKv,
+    current: &KeyValue,
+) -> Result<CausalAttention, NativeFpError> {
+    let prior_len = prior.len;
+    let n = prior_len + 1;
+    let mut scores = Vec::with_capacity(n * shape.query_heads);
+    let mut probabilities = Vec::with_capacity(n * shape.query_heads);
+    let mut context = Vec::with_capacity(shape.width);
+    let group = shape.query_heads / shape.kv_heads;
+    let scaled = scaled_table();
+    let mut values = Vec::with_capacity(n);
+
+    for kv_head in 0..shape.kv_heads {
+        let k_prior_f32 = &prior.keys_f32[kv_head];
+        let v_prior_f32 = &prior.values_f32[kv_head];
+        let k_prior_u16 = &prior.keys[kv_head];
+        let v_prior_u16 = &prior.values[kv_head];
+        let cur_k_u16 = &current.key[kv_head * HEAD..(kv_head + 1) * HEAD];
+        let cur_v_u16 = &current.value[kv_head * HEAD..(kv_head + 1) * HEAD];
+        let cur_k_f32: [f32; HEAD] =
+            std::array::from_fn(|j| f32::from_bits(u32::from(cur_k_u16[j]) << 16));
+        let cur_v_f64: [f64; HEAD] = std::array::from_fn(|j| widened(cur_v_u16[j]));
+        let cur_v_abs: [f64; HEAD] = std::array::from_fn(|j| cur_v_f64[j].abs());
+        let q_base = kv_head * group;
+
+        if group == 4 {
+            let q_u16: [&[u16]; 4] = std::array::from_fn(|g| {
+                let start = (q_base + g) * HEAD;
+                &query[start..start + HEAD]
+            });
+            let q_f64: [[f64; HEAD]; 4] =
+                std::array::from_fn(|g| std::array::from_fn(|j| widened(q_u16[g][j])));
+            let q_abs: [[f64; HEAD]; 4] =
+                std::array::from_fn(|g| std::array::from_fn(|j| q_f64[g][j].abs()));
+
+            let mut head_scores: [Vec<u16>; 4] = std::array::from_fn(|_| Vec::with_capacity(n));
+            for (t, k_chunk) in k_prior_f32.chunks_exact(HEAD).enumerate() {
+                let (sums, masses) = dot4_f64_f32(&q_f64, &q_abs, k_chunk);
+                for g in 0..4 {
+                    let dot = match certified_word(sums[g], masses[g], HEAD) {
+                        Some(w) => w,
+                        None => bf16_dot(q_u16[g], &k_prior_u16[t * HEAD..(t + 1) * HEAD])?.bits,
+                    };
+                    head_scores[g].push((dot & 0x8000) | scaled[usize::from(dot & 0x7fff)]);
+                }
+            }
+            let (sums, masses) = dot4_f64_f32(&q_f64, &q_abs, &cur_k_f32);
+            for g in 0..4 {
+                let dot = match certified_word(sums[g], masses[g], HEAD) {
+                    Some(w) => w,
+                    None => bf16_dot(q_u16[g], cur_k_u16)?.bits,
+                };
+                head_scores[g].push((dot & 0x8000) | scaled[usize::from(dot & 0x7fff)]);
+            }
+
+            let head_probs = [
+                softmax(&head_scores[0])?,
+                softmax(&head_scores[1])?,
+                softmax(&head_scores[2])?,
+                softmax(&head_scores[3])?,
+            ];
+
+            let mut sums = [[0.0f64; HEAD]; 4];
+            let mut masses = [[0.0f64; HEAD]; 4];
+            let mut v_f64 = [0.0f64; HEAD];
+            let mut v_abs = [0.0f64; HEAD];
+            for (t, v_chunk) in v_prior_f32.chunks_exact(HEAD).enumerate() {
+                let p0 = head_probs[0][t];
+                let p1 = head_probs[1][t];
+                let p2 = head_probs[2][t];
+                let p3 = head_probs[3][t];
+                if (p0 | p1 | p2 | p3) == 0 {
+                    continue;
+                }
+                for lane in 0..HEAD {
+                    let v = f64::from(v_chunk[lane]);
+                    v_f64[lane] = v;
+                    v_abs[lane] = v.abs();
+                }
+                for (g, &prob) in [p0, p1, p2, p3].iter().enumerate() {
+                    if prob != 0 {
+                        let w = widened(prob);
+                        let wa = w.abs();
+                        let s_row = &mut sums[g];
+                        let m_row = &mut masses[g];
+                        for lane in 0..HEAD {
+                            s_row[lane] += w * v_f64[lane];
+                            m_row[lane] += wa * v_abs[lane];
+                        }
+                    }
+                }
+            }
+            for g in 0..4 {
+                let prob = head_probs[g][prior_len];
+                if prob != 0 {
+                    let w = widened(prob);
+                    let wa = w.abs();
+                    let s_row = &mut sums[g];
+                    let m_row = &mut masses[g];
+                    for lane in 0..HEAD {
+                        s_row[lane] += w * cur_v_f64[lane];
+                        m_row[lane] += wa * cur_v_abs[lane];
+                    }
+                }
+            }
+
+            for g in 0..4 {
+                scores.extend_from_slice(&head_scores[g]);
+                probabilities.extend_from_slice(&head_probs[g]);
+                for lane in 0..HEAD {
+                    let word = match certified_word(sums[g][lane], masses[g][lane], n) {
+                        Some(w) => w,
+                        None => {
+                            values.clear();
+                            for t in 0..prior_len {
+                                values.push(v_prior_u16[t * HEAD + lane]);
+                            }
+                            values.push(cur_v_u16[lane]);
+                            bf16_dot(&head_probs[g], &values)?.bits
+                        }
+                    };
+                    context.push(word);
+                }
+            }
+        } else {
+            for g in 0..group {
+                let start = (q_base + g) * HEAD;
+                let q_u16 = &query[start..start + HEAD];
+                let q_f64: [f64; HEAD] = std::array::from_fn(|j| widened(q_u16[j]));
+                let q_abs: [f64; HEAD] = std::array::from_fn(|j| q_f64[j].abs());
+                let score_start = scores.len();
+                for (t, k_chunk) in k_prior_f32.chunks_exact(HEAD).enumerate() {
+                    let (sum, mass) = dot1_f64_f32(&q_f64, &q_abs, k_chunk);
+                    let dot = match certified_word(sum, mass, HEAD) {
+                        Some(w) => w,
+                        None => bf16_dot(q_u16, &k_prior_u16[t * HEAD..(t + 1) * HEAD])?.bits,
+                    };
+                    scores.push((dot & 0x8000) | scaled[usize::from(dot & 0x7fff)]);
+                }
+                let (sum, mass) = dot1_f64_f32(&q_f64, &q_abs, &cur_k_f32);
+                let dot = match certified_word(sum, mass, HEAD) {
+                    Some(w) => w,
+                    None => bf16_dot(q_u16, cur_k_u16)?.bits,
+                };
+                scores.push((dot & 0x8000) | scaled[usize::from(dot & 0x7fff)]);
+
+                let p = softmax(&scores[score_start..])?;
+                let mut sums = [0.0f64; HEAD];
+                let mut masses = [0.0f64; HEAD];
+                for (&prob, v_chunk) in p[..prior_len].iter().zip(v_prior_f32.chunks_exact(HEAD)) {
+                    if prob == 0 {
+                        continue;
+                    }
+                    let w = widened(prob);
+                    let wa = w.abs();
+                    for lane in 0..HEAD {
+                        let v = f64::from(v_chunk[lane]);
+                        sums[lane] += w * v;
+                        masses[lane] += wa * v.abs();
+                    }
+                }
+                if p[prior_len] != 0 {
+                    let w = widened(p[prior_len]);
+                    let wa = w.abs();
+                    for lane in 0..HEAD {
+                        sums[lane] += w * cur_v_f64[lane];
+                        masses[lane] += wa * cur_v_abs[lane];
+                    }
+                }
+                for lane in 0..HEAD {
+                    let word = match certified_word(sums[lane], masses[lane], n) {
+                        Some(w) => w,
+                        None => {
+                            values.clear();
+                            for t in 0..prior_len {
+                                values.push(v_prior_u16[t * HEAD + lane]);
+                            }
+                            values.push(cur_v_u16[lane]);
+                            bf16_dot(&p, &values)?.bits
+                        }
+                    };
+                    context.push(word);
+                }
+                probabilities.extend_from_slice(&p);
+            }
+        }
+    }
+    Ok(CausalAttention {
+        scores,
+        probabilities,
+        context,
+    })
+}
+
 fn causal_attention(
     shape: &SingletonShape,
     query: &[u16],
@@ -441,8 +822,7 @@ fn causal_attention(
     let group = shape.query_heads / shape.kv_heads;
     let history = || prior.iter().chain(std::iter::once(current));
     let mut values = Vec::new();
-    static SCALED: std::sync::OnceLock<Vec<u16>> = std::sync::OnceLock::new();
-    let scaled = SCALED.get_or_init(|| (0..=0x7f7f).map(|w| scaled_score(w, HEAD)).collect());
+    let scaled = scaled_table();
     for (head, q) in query.chunks_exact(HEAD).enumerate() {
         let i = (head / group) * HEAD;
         for kv in history() {

@@ -8,10 +8,12 @@ mod openings;
 use super::append::KV_BYTES_PER_POSITION;
 use super::*;
 use crate::public_bf16_projection::{
-    raw_claims_frame_digest, ClaimsReader, ReplyClaims, CLAIMS_PACKED_VERSION, MAX_SESSION_REPLIES,
+    raw_claims_frame_digest, ClaimsReader, SharedCohortActivations, CLAIMS_PACKED_VERSION,
+    MAX_SESSION_REPLIES,
 };
 use crate::public_bf16_singleton::CausalSequence;
 use oboro_core::{sha512, transcript::round_error_up, WireCursor};
+use oboro_ir::native_fp::Bf16DigitGrid;
 use oboro_pcs::udr::require_policy3_security;
 use std::sync::Arc;
 
@@ -408,70 +410,103 @@ impl ModelRegistry {
             .map(|&(b, g, _)| open(b, g))
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| *e)?;
+        let registry_digest = self.digest();
+        let group_digests: Vec<[u8; 64]> = groups
+            .iter()
+            .map(|&(b, g, _)| requests[b].group_sha512(registry_digest, g))
+            .collect::<Result<Vec<_>, _>>()?;
         let batch = replies.len();
         openings::verify(parallelism, batch, |jobs| {
-            let mut shared = Arc::new(Vec::new());
+            let mut shared: Option<Arc<SharedCohortActivations>> = None;
             for slot in 0..PROJECTION_COUNT {
                 let role = projection_role(slot)?;
                 let rows = projection_shape(role)?.0;
-                // Key, Value and Up keep the inputs their member's slot took.
+                // Key, Value and Up keep the inputs, digit grids, and row digests
+                // their member's slot computed once.
                 if activation_member(slot)? == slot {
-                    shared = Arc::new(
-                        inputs
-                            .iter_mut()
-                            .map(|g| std::mem::take(&mut g[slot]))
-                            .collect(),
-                    );
+                    let slot_inputs: Vec<Vec<Vec<u16>>> = inputs
+                        .iter_mut()
+                        .map(|g| std::mem::take(&mut g[slot]))
+                        .collect();
+                    shared = Some(Arc::new(SharedCohortActivations::new(slot_inputs)?));
                 }
-                let inputs: &Arc<Vec<Vec<Vec<u16>>>> = &shared;
+                let shared_acts = shared.as_ref().expect("member slot precedes dependents");
                 let slot_index = slot;
                 let slot = slot as u32;
-                let input_bytes: usize = inputs.iter().flatten().map(|row| row.len() * 2).sum();
+                let input_bytes: usize = shared_acts
+                    .activations
+                    .iter()
+                    .flatten()
+                    .map(|row| row.len() * 2)
+                    .sum();
+                let max_dx = shared_acts
+                    .grids
+                    .iter()
+                    .flatten()
+                    .map(|g| g.len())
+                    .max()
+                    .unwrap_or(1);
                 let mut offset = 0;
                 for (tile_index, tile) in self.tiles(role)?.iter().enumerate() {
-                    let mut claims = Vec::with_capacity(groups.len());
-                    let mut canonical_digests = Vec::with_capacity(groups.len());
-                    let mut retained = input_bytes;
-                    for (i, (source, &(b, g, _))) in sources.iter_mut().zip(&groups).enumerate() {
+                    let mut frames = Vec::with_capacity(groups.len());
+                    let mut packed_bytes = 0usize;
+                    let mut all_v3 = true;
+                    let check_inline = parallelism == 1;
+                    for (i, (source, &group_sha512)) in
+                        sources.iter_mut().zip(&group_digests).enumerate()
+                    {
                         let context =
-                            self.reply_group_context(requests[b], g, slot, offset as u32)?;
+                            self.registered_tile_context(group_sha512, slot, offset as u32)?;
                         let bytes = source.next_tile(slot, offset as u32)?;
                         let digest = frame_digests[i][slot_index][tile_index];
-                        if raw_claims_frame_digest(&bytes) != digest {
+                        if check_inline && raw_claims_frame_digest(&bytes) != digest {
                             return Err(invalid("claims frame changed between replay and opening"));
                         }
-                        let sums = tile.read_cohort_claims(&inputs[i], &bytes, limits)?;
-                        retained += sums.iter().map(|row| row.len() * 4).sum::<usize>();
-                        claims.push((context, sums));
-                        // A verified OBPC v3 frame is strictly canonical and shorter than v1, so
-                        // its wire bytes equal the canonical frame F bit-for-bit. An OBPC v1 frame
-                        // may be non-canonical when v3 shortens it, so pass None to re-encode.
-                        canonical_digests
-                            .push((bytes.get(4) == Some(&CLAIMS_PACKED_VERSION)).then_some(digest));
+                        packed_bytes += bytes.len();
+                        all_v3 &= bytes.get(4) == Some(&CLAIMS_PACKED_VERSION);
+                        frames.push((context, bytes, digest));
                     }
-                    let opening = openings.next_tile(slot, offset as u32)?;
-                    let tile_inputs = Arc::clone(inputs);
-                    jobs.submit(retained + opening.len(), move || {
-                        let cohorts: Vec<_> = claims
+                    let opening = match openings.next_tile(slot, offset as u32) {
+                        Ok(opening) => opening,
+                        Err(open_err) => {
+                            if !check_inline {
+                                for (_, bytes, digest) in &frames {
+                                    if raw_claims_frame_digest(bytes) != *digest {
+                                        return Err(invalid(
+                                            "claims frame changed between replay and opening",
+                                        ));
+                                    }
+                                }
+                            }
+                            return Err(open_err);
+                        }
+                    };
+                    let dw = tile.weight_grid.len();
+                    let decode_bytes = if all_v3 {
+                        // Streaming OBPC v3 decodes one position at a time into one scratch buffer.
+                        4 * tile.rows * (dw + max_dx - 1)
+                    } else {
+                        shared_acts
+                            .grids
                             .iter()
-                            .zip(tile_inputs.iter())
-                            .map(|((context, sums), x)| ReplyClaims {
-                                context: *context,
-                                activations: x,
-                                diagonals: sums,
-                            })
-                            .collect();
-                        // The replay derived the served words from these claims and inputs.
-                        tile.verify_reply_opening_with_workers(
-                            &cohorts,
+                            .flatten()
+                            .map(|g| 4 * tile.rows * (dw + g.len() - 1))
+                            .sum()
+                    };
+                    let retained = input_bytes + packed_bytes + decode_bytes + opening.len();
+                    let tile_shared = Arc::clone(shared_acts);
+                    jobs.submit(retained, move || {
+                        // The replay derived the served words from these claims and inputs;
+                        // worker verifies TOCTOU digests (when parallel), decodes frames,
+                        // checks bounds, and verifies the recursive opening concurrently.
+                        tile.verify_reply_opening_from_frames(
+                            &tile_shared,
+                            &frames,
                             batch,
                             &opening,
                             limits,
-                            1,
-                            false,
-                            Some(&canonical_digests),
-                        )?;
-                        Ok(())
+                            check_inline,
+                        )
                     })?;
                     offset += tile.rows;
                 }
@@ -546,6 +581,7 @@ impl ModelRegistry {
                     readers: &mut readers,
                     inputs: &mut taken,
                     slot: 0,
+                    cached_grid: None,
                     limits,
                 };
                 let result = graph.append(token, &mut replay)?;
@@ -576,6 +612,7 @@ struct DerivedReplay<'a, 'b, 'c> {
     readers: &'c mut [Vec<ClaimsReader<'b>>],
     inputs: &'c mut [Vec<Vec<u16>>],
     slot: usize,
+    cached_grid: Option<(usize, Bf16DigitGrid)>,
     limits: &'a WireLimits,
 }
 
@@ -608,9 +645,17 @@ impl SingletonSource for DerivedReplay<'_, '_, '_> {
         } else if self.inputs[member].last().map(Vec::as_slice) != Some(input) {
             return Err(invalid("shared projection input differs from its member"));
         }
+        let grid = match self.cached_grid {
+            Some((cached_member, grid)) if cached_member == member => grid,
+            _ => {
+                let grid = Bf16DigitGrid::from_words(input)?;
+                self.cached_grid = Some((member, grid));
+                grid
+            }
+        };
         let mut words = Vec::with_capacity(outputs);
         for ((tile, _), reader) in self.frames[slot].iter().zip(self.readers[slot].iter_mut()) {
-            words.extend(tile.read_position(reader, input, self.limits)?);
+            words.extend(tile.read_position_with_grid(reader, input, grid, self.limits)?);
         }
         if words.len() != outputs {
             return Err(invalid("wrong joint output extent"));
