@@ -542,6 +542,192 @@ extern "C" int oboro_bf16_ozaki_gemm_certify_host(
     delete[] x_i8;
     return rc;
 }
+
+inline uint16_t host_bf_add(uint16_t a, uint16_t b, uint32_t *errors) {
+    uint16_t word = host_exact::round_bf16(host_exact::widen(a) + host_exact::widen(b));
+    if ((word & 0x7fffu) > 0x7f7fu) *errors += 1;
+    return word;
+}
+
+inline uint16_t host_bf_mul(uint16_t a, uint16_t b, uint32_t *errors) {
+    uint16_t word = host_exact::round_bf16(host_exact::widen(a) * host_exact::widen(b));
+    if ((word & 0x7fffu) > 0x7f7fu) *errors += 1;
+    return word;
+}
+
+// Host mirror of oboro_bf16_residual_rmsnorm_l2: optional residual add + exact ascending-order
+// binary64 RMSNorm + 1..3-slot capture fanout + upward-rounded L2 norm of the BF16 output.
+extern "C" int oboro_bf16_residual_rmsnorm_l2_host(
+    const uint16_t *a, int lda, const uint16_t *b, int ldb, uint16_t *res_out, int ldres,
+    const uint16_t *gamma, uint16_t *out0, int ldo0, uint16_t *out1, int ldo1, uint16_t *out2,
+    int ldo2, double *l2_out, int h, int positions, double epsilon, uint32_t *errors) {
+    if (!a || !gamma || !out0 || !errors || h < 1 || h > 4096 || positions < 1 || lda < h ||
+        ldo0 < h || (b && ldb < h) || (res_out && (!b || ldres < h)) || (out1 && ldo1 < h) ||
+        (out2 && ldo2 < h))
+        return 1;
+    double limit = host_exact::widen(0x7f7f);
+    uint16_t row_w[4096];
+    double squares[4096];
+    for (int p = 0; p < positions; ++p) {
+        const uint16_t *ar = a + size_t(p) * size_t(lda);
+        const uint16_t *br = b ? b + size_t(p) * size_t(ldb) : nullptr;
+        uint16_t *rr = res_out ? res_out + size_t(p) * size_t(ldres) : nullptr;
+        bool row_err = false;
+        for (int i = 0; i < h; ++i) {
+            uint16_t w = ar[i];
+            if (br) {
+                w = host_bf_add(w, br[i], errors);
+                if ((w & 0x7fffu) > 0x7f7fu) row_err = true;
+                if (rr) rr[i] = w;
+            } else if ((w & 0x7f80u) == 0x7f80u) {
+                row_err = true;
+            }
+            row_w[i] = w;
+            double f = host_exact::widen(w);
+            squares[i] = f * f;
+        }
+        // Strictly ascending lane order matching rms_rows and canonical_ops.py::norm.
+        double sum = 0.0;
+        for (int i = 0; i < h; ++i) sum += squares[i];
+        double divisor = std::sqrt((sum / double(h)) + epsilon);
+        double sq_out = 0.0;
+        uint16_t *o0 = out0 + size_t(p) * size_t(ldo0);
+        uint16_t *o1 = out1 ? out1 + size_t(p) * size_t(ldo1) : nullptr;
+        uint16_t *o2 = out2 ? out2 + size_t(p) * size_t(ldo2) : nullptr;
+        for (int i = 0; i < h; ++i) {
+            double y = (host_exact::widen(row_w[i]) * host_exact::widen(gamma[i])) / divisor;
+            if (!(std::fabs(y) < limit)) {
+                *errors += 1;
+                row_err = true;
+                y = 0.0;
+            }
+            uint16_t ow = host_exact::round_bf16(y);
+            o0[i] = ow;
+            if (o1) o1[i] = ow;
+            if (o2) o2[i] = ow;
+            if (l2_out) {
+                double ov = host_exact::widen(ow);
+                sq_out = host_exact::dadd_ru(sq_out, host_exact::dmul_ru(ov, ov));
+            }
+        }
+        if (l2_out) {
+            l2_out[p] = row_err ? std::numeric_limits<double>::infinity()
+                                : host_exact::dsqrt_ru(sq_out);
+        }
+    }
+    return 0;
+}
+
+inline uint16_t host_dot_l2_inline(const uint16_t *w_row, const uint16_t *x_row, int k,
+                                   double w_l2, double x_l2, uint32_t *errors,
+                                   int *unresolved_counter) {
+    double lanes[32] = {};
+    int vecs = k / 8;
+    int num_tiles = (vecs + 31) / 32;
+    for (int tile = 0; tile < num_tiles; ++tile) {
+        for (int lane = 0; lane < 32; ++lane) {
+            int j = tile * 32 + lane;
+            if (j >= vecs) continue;
+            int base = j * 8;
+            double acc = lanes[lane];
+            for (int i = 0; i < 8; ++i) {
+                acc = std::fma(host_exact::widen(w_row[base + i]),
+                               host_exact::widen(x_row[base + i]), acc);
+            }
+            lanes[lane] = acc;
+        }
+    }
+    for (int delta = 16; delta; delta /= 2) {
+        for (int lane = 0; lane < delta; ++lane) {
+            lanes[lane] = lanes[lane] + lanes[lane + delta];
+        }
+    }
+    double depth = static_cast<double>(((vecs + 31) / 32) * 8 + 5);
+    double gamma_bound = host_exact::dmul_ru(depth + 1.0, 0x1p-53);
+    double error = host_exact::dmul_ru(gamma_bound, host_exact::dmul_ru(x_l2, w_l2));
+    uint16_t word = host_exact::certify(lanes[0], error, 1.0);
+    if (word == host_exact::ambiguous) {
+        if (unresolved_counter) *unresolved_counter += 1;
+        bool nonfinite = false;
+        for (int j = 0; j < k; ++j) {
+            if ((w_row[j] & 0x7f80u) == 0x7f80u || (x_row[j] & 0x7f80u) == 0x7f80u) {
+                nonfinite = true;
+                break;
+            }
+        }
+        word = nonfinite ? 0xffffu : oboro_bf16_lattice_dot(w_row, x_row, k);
+        if (word == 0xffffu) {
+            *errors += 1;
+            word = 0;
+        }
+    }
+    return word;
+}
+
+// Host mirror of oboro_bf16_gemv_scatter_l2 (fused QKV or 1-slot direct scatter with
+// 2-stage tile reduction, L2 enclosure, and inline exact 2^-266 lattice fallback).
+extern "C" int oboro_bf16_gemv_scatter_l2_host(
+    const uint16_t *w, const uint16_t *x, int ldx, const double *row_l2, const double *x_l2,
+    uint16_t *out0, int ldo0, int n0, uint16_t *out1, int ldo1, int n1, uint16_t *out2, int ldo2,
+    int n2, int k, int t, int *unresolved_count, uint32_t *errors) {
+    if (!w || !x || !row_l2 || !x_l2 || !out0 || !errors || k < 8 || k % 8 || k > 16384 ||
+        t < 1 || t > 8 || ldx < k || ldx % 8 || n0 < 1 || n1 < 0 || n2 < 0 || ldo0 < n0 ||
+        (n1 > 0 && (!out1 || ldo1 < n1)) || (n2 > 0 && (!out2 || ldo2 < n2)) ||
+        long(n0) + n1 + n2 > 202048)
+        return 1;
+    int total_rows = n0 + n1 + n2;
+    int unres = 0;
+    for (int row = 0; row < total_rows; ++row) {
+        const uint16_t *w_row = w + size_t(row) * size_t(k);
+        double w_norm = row_l2[row];
+        for (int ti = 0; ti < t; ++ti) {
+            const uint16_t *x_row = x + size_t(ti) * size_t(ldx);
+            uint16_t word = host_dot_l2_inline(w_row, x_row, k, w_norm, x_l2[ti], errors, &unres);
+            if (row < n0) {
+                out0[size_t(ti) * size_t(ldo0) + size_t(row)] = word;
+            } else if (row < n0 + n1) {
+                out1[size_t(ti) * size_t(ldo1) + size_t(row - n0)] = word;
+            } else {
+                out2[size_t(ti) * size_t(ldo2) + size_t(row - n0 - n1)] = word;
+            }
+        }
+    }
+    if (unresolved_count) *unresolved_count = unres;
+    return 0;
+}
+
+// Host mirror of oboro_bf16_gemv_swiglu_l2 (fused Gate + Up + inline lattice + SiLU * Up).
+extern "C" int oboro_bf16_gemv_swiglu_l2_host(
+    const uint16_t *w_gate, const uint16_t *w_up, const uint16_t *x, int ldx,
+    const double *row_l2_gate, const double *row_l2_up, const double *x_l2,
+    const uint16_t *silu_table, uint16_t *out_gate, int ldg, uint16_t *out_up, int ldu,
+    uint16_t *out_down, int ldd, int k, int rows, int t, int *unresolved_count, uint32_t *errors) {
+    if (!w_gate || !w_up || !x || !row_l2_gate || !row_l2_up || !x_l2 || !silu_table ||
+        !out_gate || !out_up || !out_down || !errors || k < 8 || k % 8 || k > 16384 || rows < 1 ||
+        rows > 202048 || t < 1 || t > 8 || ldx < k || ldx % 8 || ldg < rows || ldu < rows ||
+        ldd < rows)
+        return 1;
+    int unres = 0;
+    for (int row = 0; row < rows; ++row) {
+        const uint16_t *wg_row = w_gate + size_t(row) * size_t(k);
+        const uint16_t *wu_row = w_up + size_t(row) * size_t(k);
+        double ng = row_l2_gate[row];
+        double nu = row_l2_up[row];
+        for (int ti = 0; ti < t; ++ti) {
+            const uint16_t *x_row = x + size_t(ti) * size_t(ldx);
+            uint16_t gw = host_dot_l2_inline(wg_row, x_row, k, ng, x_l2[ti], errors, &unres);
+            uint16_t uw = host_dot_l2_inline(wu_row, x_row, k, nu, x_l2[ti], errors, &unres);
+            out_gate[size_t(ti) * size_t(ldg) + size_t(row)] = gw;
+            out_up[size_t(ti) * size_t(ldu) + size_t(row)] = uw;
+            uint16_t sw = silu_table[gw];
+            if ((sw & 0x7fffu) > 0x7f7fu) *errors += 1;
+            uint16_t prod = host_bf_mul(sw, uw, errors);
+            out_down[size_t(ti) * size_t(ldd) + size_t(row)] = prod;
+        }
+    }
+    if (unresolved_count) *unresolved_count = unres;
+    return 0;
+}
 #endif
 
 #ifdef __CUDACC__
@@ -599,6 +785,107 @@ __global__ void rotate_rows(const uint16_t *x, int ldx, const uint16_t *rope, ui
     uint16_t c = rope[p * 128 + j], s = rope[p * 128 + 64 + j];
     dst[j] = bf_add(bf_mul(a, c, errors), bf_mul(b ^ 0x8000, s, errors), errors);
     dst[64 + j] = bf_add(bf_mul(b, c, errors), bf_mul(a, s, errors), errors);
+}
+
+// Fused SiLU(gate) * up -> out in one HBM pass (bit-identical to row_words op=2 then op=1).
+__global__ void swiglu_rows(const uint16_t *gate, int ldg, const uint16_t *up, int ldu,
+                            uint16_t *out, int ldo, int n, const uint16_t *silu_table,
+                            uint32_t *errors) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x, t = blockIdx.y;
+    if (i >= n) return;
+    uint16_t gw = gate[size_t(t) * size_t(ldg) + size_t(i)];
+    uint16_t uw = up[size_t(t) * size_t(ldu) + size_t(i)];
+    uint16_t sw = silu_table[gw];
+    if ((sw & 0x7fffu) > 0x7f7fu) atomicAdd(errors, 1);
+    out[size_t(t) * size_t(ldo) + size_t(i)] = bf_mul(sw, uw, errors);
+}
+
+// Fused optional residual-add + exact ascending-order RMSNorm + 1..3-slot capture fanout
+// + optional upward-rounded L2 norm of the BF16 normalized output.
+// Preserves exact ascending binary64 sum order of rms_rows / canonical_ops.py::norm.
+// Uses negated `<` on `!(fabs(y) < limit)` so NaN/Inf/saturation all fail closed.
+__global__ void residual_rms_l2_rows(const uint16_t *a, int lda, const uint16_t *b, int ldb,
+                                     uint16_t *res_out, int ldres, const uint16_t *gamma,
+                                     uint16_t *out0, int ldo0, uint16_t *out1, int ldo1,
+                                     uint16_t *out2, int ldo2, double *l2_out, int h,
+                                     double epsilon, uint32_t *errors) {
+    extern __shared__ double squares[];
+    __shared__ uint16_t smem_w[4096];
+    __shared__ double divisor;
+    __shared__ unsigned row_err_flag;
+    int p = blockIdx.x;
+    const uint16_t *ar = a + size_t(p) * size_t(lda);
+    const uint16_t *br = b ? b + size_t(p) * size_t(ldb) : nullptr;
+    uint16_t *rr = res_out ? res_out + size_t(p) * size_t(ldres) : nullptr;
+    if (threadIdx.x == 0) row_err_flag = 0u;
+    __syncthreads();
+    unsigned local_err = 0u;
+    for (int i = threadIdx.x; i < h; i += blockDim.x) {
+        uint16_t w = ar[i];
+        if (br) {
+            w = bf_add(w, br[i], errors);
+            if ((w & 0x7fffu) > 0x7f7fu) local_err = 1u;
+            if (rr) rr[i] = w;
+        } else if ((w & 0x7f80u) == 0x7f80u) {
+            local_err = 1u;
+        }
+        smem_w[i] = w;
+        double f = widen(w);
+        squares[i] = __dmul_rn(f, f);
+    }
+    if (local_err) atomicExch(&row_err_flag, 1u);
+    __syncthreads();
+    if (threadIdx.x == 0) {
+        double sum = 0.0;
+        int i = 0;
+        for (; i + 8 <= h; i += 8) {
+            double s[8];
+#pragma unroll
+            for (int u = 0; u < 8; ++u) s[u] = squares[i + u];
+#pragma unroll
+            for (int u = 0; u < 8; ++u) sum = __dadd_rn(sum, s[u]);  // strictly ascending order
+        }
+        for (; i < h; ++i) sum = __dadd_rn(sum, squares[i]);
+        divisor = __dsqrt_rn(__dadd_rn(__ddiv_rn(sum, double(h)), epsilon));
+    }
+    __syncthreads();
+    double limit = widen(0x7f7f);
+    double sq_out = 0.0;
+    unsigned pass2_err = 0u;
+    uint16_t *o0 = out0 + size_t(p) * size_t(ldo0);
+    uint16_t *o1 = out1 ? out1 + size_t(p) * size_t(ldo1) : nullptr;
+    uint16_t *o2 = out2 ? out2 + size_t(p) * size_t(ldo2) : nullptr;
+    for (int i = threadIdx.x; i < h; i += blockDim.x) {
+        double y = __ddiv_rn(__dmul_rn(widen(smem_w[i]), widen(gamma[i])), divisor);
+        if (!(fabs(y) < limit)) {
+            atomicAdd(errors, 1);
+            pass2_err = 1u;
+            y = 0.0;
+        }
+        uint16_t ow = round_bf16(y);
+        o0[i] = ow;
+        if (o1) o1[i] = ow;
+        if (o2) o2[i] = ow;
+        if (l2_out) {
+            double ov = widen(ow);
+            sq_out = __dadd_ru(sq_out, __dmul_ru(ov, ov));
+        }
+    }
+    if (!l2_out) return;
+    if (pass2_err) atomicExch(&row_err_flag, 1u);
+    for (int delta = 16; delta; delta /= 2)
+        sq_out = __dadd_ru(sq_out, __shfl_down_sync(0xffffffffu, sq_out, delta));
+    __shared__ double parts[32];
+    if ((threadIdx.x & 31) == 0) parts[threadIdx.x >> 5] = sq_out;
+    __syncthreads();
+    if (threadIdx.x != 0) return;
+    if (row_err_flag) {
+        l2_out[p] = CUDART_INF;
+        return;
+    }
+    double total = parts[0];
+    for (int i = 1; i < blockDim.x / 32; ++i) total = __dadd_ru(total, parts[i]);
+    l2_out[p] = __dsqrt_ru(total);
 }
 
 // One row per block. The registered candidate sums the squares in ascending lane order.
@@ -866,7 +1153,98 @@ __global__ void certify_ozaki_i8_kernel(const int32_t *c_i32, int ldc, int t_str
     }
 }
 
-// One warp (32 lanes) per output row, 8 rows per 256-thread CTA, zero __syncthreads.
+// 16-byte asynchronous global->shared copy primitives (sm_80+ cp.async, synchronous fallback
+// on older architectures). Predicated off-bounds slots zero SMEM without touching gmem_ptr.
+__device__ __forceinline__ void cp_async_ca_16(void *smem_ptr, const void *gmem_ptr, bool pred) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+    if (pred) {
+        unsigned smem_addr = static_cast<unsigned>(__cvta_generic_to_shared(smem_ptr));
+        asm volatile("cp.async.ca.shared.global [%0], [%1], 16;\n"
+                     :
+                     : "r"(smem_addr), "l"(gmem_ptr)
+                     : "memory");
+    } else {
+        uint4 *dst = reinterpret_cast<uint4 *>(smem_ptr);
+        dst->x = dst->y = dst->z = dst->w = 0u;
+    }
+#else
+    uint4 *dst = reinterpret_cast<uint4 *>(smem_ptr);
+    if (pred) {
+        *dst = *reinterpret_cast<const uint4 *>(gmem_ptr);
+    } else {
+        dst->x = dst->y = dst->z = dst->w = 0u;
+    }
+#endif
+}
+
+__device__ __forceinline__ void cp_async_cg_16(void *smem_ptr, const void *gmem_ptr, bool pred) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+    if (pred) {
+        unsigned smem_addr = static_cast<unsigned>(__cvta_generic_to_shared(smem_ptr));
+        asm volatile("cp.async.cg.shared.global [%0], [%1], 16;\n"
+                     :
+                     : "r"(smem_addr), "l"(gmem_ptr)
+                     : "memory");
+    } else {
+        uint4 *dst = reinterpret_cast<uint4 *>(smem_ptr);
+        dst->x = dst->y = dst->z = dst->w = 0u;
+    }
+#else
+    uint4 *dst = reinterpret_cast<uint4 *>(smem_ptr);
+    if (pred) {
+        *dst = *reinterpret_cast<const uint4 *>(gmem_ptr);
+    } else {
+        dst->x = dst->y = dst->z = dst->w = 0u;
+    }
+#endif
+}
+
+__device__ __forceinline__ void cp_async_commit() {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+    asm volatile("cp.async.commit_group;\n" ::: "memory");
+#endif
+}
+
+template <int N>
+__device__ __forceinline__ void cp_async_wait() {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+    asm volatile("cp.async.wait_group %0;\n" :: "n"(N) : "memory");
+#endif
+}
+
+// Cold-path warp-cooperative exact 2^-266 lattice dot product with fail-closed non-finite &
+// finite-range checks. Marked __noinline__ so int64_t bin[19] stays off hot GEMV registers.
+__device__ __noinline__ uint16_t warp_lattice_dot_checked(const uint16_t *w_row,
+                                                          const uint16_t *x_row, int k, int lane,
+                                                          uint32_t *errors) {
+    int64_t bin[lattice::bins] = {};
+    unsigned nonfinite = 0u;
+    for (int j = lane; j < k; j += 32) {
+        uint16_t a = w_row[j], b = x_row[j];
+        if ((a & 0x7f80u) == 0x7f80u || (b & 0x7f80u) == 0x7f80u) {
+            nonfinite = 1u;
+        } else {
+            lattice::add(bin, a, b);
+        }
+    }
+    nonfinite = __any_sync(0xffffffffu, nonfinite != 0u) ? 1u : 0u;
+    for (int b = 0; b < lattice::bins; ++b)
+        for (int delta = 16; delta; delta /= 2)
+            bin[b] += __shfl_down_sync(0xffffffffu, bin[b], delta);
+    uint16_t word = 0u;
+    if (lane == 0) {
+        word = nonfinite ? 0xffffu : lattice::round(bin);
+        if (word == 0xffffu) {
+            atomicAdd(errors, 1);
+            word = 0u;
+        }
+    }
+    return word;
+}
+
+// One warp (32 lanes) per output row, 8 rows per 256-thread CTA, 2-stage cp.async SMEM
+// double-buffering (sharing x across all 8 warps and bypassing L1 via cp.async.cg for w).
+// Zero thread divergence around __syncthreads(): all 256 threads execute every barrier.
 // Uses exact-product __fma_rn(w, x, sum) and rigorous upward-rounded Cauchy-Schwarz
 // L2 enclosure (depth + 1) * 2^-53 * ||x||_2_hi * ||w||_2_hi, with fail-closed
 // pending capacity bounds and exact 2^-266 lattice resolution via resolve_listed_bounded.
@@ -874,38 +1252,77 @@ template <int T>
 __global__ void dot_rows_l2(const uint16_t *weights, const uint16_t *input, int ldx,
                             const double *row_l2, const double *x_l2, uint16_t *output, int ldo,
                             int k, int rows, int *pending, int pending_cap, uint32_t *errors) {
+    __shared__ uint4 smem_w[2][8][32];
+    __shared__ uint4 smem_x[2][T][32];
     int lane = threadIdx.x & 31;
     int warp = threadIdx.x >> 5;
     int row = blockIdx.x * 8 + warp;
-    if (row >= rows) return;
+    bool live_row = row < rows;
     double sum[T];
 #pragma unroll
     for (int t = 0; t < T; ++t) sum[t] = 0.0;
-    const uint4 *w_row = reinterpret_cast<const uint4 *>(weights + size_t(row) * k);
+    const uint4 *w_row =
+        live_row ? reinterpret_cast<const uint4 *>(weights + size_t(row) * size_t(k)) : nullptr;
     int vecs = k / 8;
-    for (int j = lane; j < vecs; j += 32) {
-        uint4 w = w_row[j];
-        unsigned wc[4] = {w.x, w.y, w.z, w.w};
+    int num_tiles = (vecs + 31) / 32;
+    if (num_tiles > 0) {
+        bool in_k0 = lane < vecs;
+        if (warp < T) {
+            cp_async_ca_16(&smem_x[0][warp][lane],
+                           reinterpret_cast<const uint4 *>(input + size_t(warp) * size_t(ldx)) +
+                               lane,
+                           in_k0);
+        }
+        cp_async_cg_16(&smem_w[0][warp][lane], live_row ? (w_row + lane) : nullptr,
+                       live_row && in_k0);
+        cp_async_commit();
+    }
+    for (int tile = 0; tile < num_tiles; ++tile) {
+        int cur = tile & 1;
+        int nxt = cur ^ 1;
+        if (tile + 1 < num_tiles) {
+            int jn = (tile + 1) * 32 + lane;
+            bool in_kn = jn < vecs;
+            if (warp < T) {
+                cp_async_ca_16(
+                    &smem_x[nxt][warp][lane],
+                    reinterpret_cast<const uint4 *>(input + size_t(warp) * size_t(ldx)) + jn,
+                    in_kn);
+            }
+            cp_async_cg_16(&smem_w[nxt][warp][lane], live_row ? (w_row + jn) : nullptr,
+                           live_row && in_kn);
+            cp_async_commit();
+            cp_async_wait<1>();
+        } else {
+            cp_async_wait<0>();
+        }
+        __syncthreads();
+        int j = tile * 32 + lane;
+        if (live_row && j < vecs) {
+            uint4 w = smem_w[cur][warp][lane];
+            unsigned wc[4] = {w.x, w.y, w.z, w.w};
 #pragma unroll
-        for (int t = 0; t < T; ++t) {
-            uint4 x = reinterpret_cast<const uint4 *>(input + size_t(t) * ldx)[j];
-            unsigned xc[4] = {x.x, x.y, x.z, x.w};
+            for (int t = 0; t < T; ++t) {
+                uint4 x = smem_x[cur][t][lane];
+                unsigned xc[4] = {x.x, x.y, x.z, x.w};
 #pragma unroll
-            for (int i = 0; i < 4; ++i) {
-                sum[t] = __fma_rn(widen(wc[i] & 0xffff), widen(xc[i] & 0xffff), sum[t]);
-                sum[t] = __fma_rn(widen(wc[i] >> 16), widen(xc[i] >> 16), sum[t]);
+                for (int i = 0; i < 4; ++i) {
+                    sum[t] = __fma_rn(widen(wc[i] & 0xffffu), widen(xc[i] & 0xffffu), sum[t]);
+                    sum[t] = __fma_rn(widen(wc[i] >> 16), widen(xc[i] >> 16), sum[t]);
+                }
             }
         }
+        __syncthreads();
     }
+    if (!live_row) return;
 #pragma unroll
     for (int t = 0; t < T; ++t) {
 #pragma unroll
         for (int delta = 16; delta; delta /= 2) {
-            sum[t] = __dadd_rn(sum[t], __shfl_down_sync(0xffffffff, sum[t], delta));
+            sum[t] = __dadd_rn(sum[t], __shfl_down_sync(0xffffffffu, sum[t], delta));
         }
     }
     if (lane != 0) return;
-    // Exact 1-warp reduction tree depth: ((k / 8 + 31) / 32) * 8 lane FMAs + 5 shuffles.
     double depth = double(((vecs + 31) / 32) * 8 + 5);
     double gamma_bound = __dmul_ru(depth + 1.0, 0x1p-53);
     double w_norm = row_l2[row];
@@ -913,7 +1330,7 @@ __global__ void dot_rows_l2(const uint16_t *weights, const uint16_t *input, int 
     for (int t = 0; t < T; ++t) {
         double error = __dmul_ru(gamma_bound, __dmul_ru(x_l2[t], w_norm));
         uint16_t word = certify(sum[t], error, 1.0);
-        output[size_t(t) * ldo + row] = word;
+        output[size_t(t) * size_t(ldo) + size_t(row)] = word;
         if (word == unresolved_word) {
             int slot = atomicAdd(pending, 1);
             if (slot < pending_cap) {
@@ -921,6 +1338,255 @@ __global__ void dot_rows_l2(const uint16_t *weights, const uint16_t *input, int 
             } else {
                 atomicAdd(errors, 1);
             }
+        }
+    }
+}
+
+// Fused Q+K+V (or 1-slot direct O/Down/lm_head) decode GEMV with 2-stage cp.async SMEM
+// double-buffering, inline warp-cooperative exact 2^-266 lattice fallback (zero pending/resolve
+// launch!), and direct scatter into up to 3 non-contiguous capture slots (zero .copy_()!).
+template <int T>
+__global__ void dot_rows_scatter_l2(const uint16_t *weights, const uint16_t *input, int ldx,
+                                    const double *row_l2, const double *x_l2, uint16_t *out0,
+                                    int ldo0, int n0, uint16_t *out1, int ldo1, int n1,
+                                    uint16_t *out2, int ldo2, int total_rows, int k,
+                                    uint32_t *errors) {
+    __shared__ uint4 smem_w[2][8][32];
+    __shared__ uint4 smem_x[2][T][32];
+    int lane = threadIdx.x & 31;
+    int warp = threadIdx.x >> 5;
+    int row = blockIdx.x * 8 + warp;
+    bool live_row = row < total_rows;
+    double sum[T];
+#pragma unroll
+    for (int t = 0; t < T; ++t) sum[t] = 0.0;
+    const uint16_t *w_raw = live_row ? (weights + size_t(row) * size_t(k)) : nullptr;
+    const uint4 *w_row = reinterpret_cast<const uint4 *>(w_raw);
+    int vecs = k / 8;
+    int num_tiles = (vecs + 31) / 32;
+    if (num_tiles > 0) {
+        bool in_k0 = lane < vecs;
+        if (warp < T) {
+            cp_async_ca_16(&smem_x[0][warp][lane],
+                           reinterpret_cast<const uint4 *>(input + size_t(warp) * size_t(ldx)) +
+                               lane,
+                           in_k0);
+        }
+        cp_async_cg_16(&smem_w[0][warp][lane], live_row ? (w_row + lane) : nullptr,
+                       live_row && in_k0);
+        cp_async_commit();
+    }
+    for (int tile = 0; tile < num_tiles; ++tile) {
+        int cur = tile & 1;
+        int nxt = cur ^ 1;
+        if (tile + 1 < num_tiles) {
+            int jn = (tile + 1) * 32 + lane;
+            bool in_kn = jn < vecs;
+            if (warp < T) {
+                cp_async_ca_16(
+                    &smem_x[nxt][warp][lane],
+                    reinterpret_cast<const uint4 *>(input + size_t(warp) * size_t(ldx)) + jn,
+                    in_kn);
+            }
+            cp_async_cg_16(&smem_w[nxt][warp][lane], live_row ? (w_row + jn) : nullptr,
+                           live_row && in_kn);
+            cp_async_commit();
+            cp_async_wait<1>();
+        } else {
+            cp_async_wait<0>();
+        }
+        __syncthreads();
+        int j = tile * 32 + lane;
+        if (live_row && j < vecs) {
+            uint4 w = smem_w[cur][warp][lane];
+            unsigned wc[4] = {w.x, w.y, w.z, w.w};
+#pragma unroll
+            for (int t = 0; t < T; ++t) {
+                uint4 x = smem_x[cur][t][lane];
+                unsigned xc[4] = {x.x, x.y, x.z, x.w};
+#pragma unroll
+                for (int i = 0; i < 4; ++i) {
+                    sum[t] = __fma_rn(widen(wc[i] & 0xffffu), widen(xc[i] & 0xffffu), sum[t]);
+                    sum[t] = __fma_rn(widen(wc[i] >> 16), widen(xc[i] >> 16), sum[t]);
+                }
+            }
+        }
+        __syncthreads();
+    }
+    if (!live_row) return;
+#pragma unroll
+    for (int t = 0; t < T; ++t) {
+#pragma unroll
+        for (int delta = 16; delta; delta /= 2) {
+            sum[t] = __dadd_rn(sum[t], __shfl_down_sync(0xffffffffu, sum[t], delta));
+        }
+    }
+    double depth = double(((vecs + 31) / 32) * 8 + 5);
+    double gamma_bound = __dmul_ru(depth + 1.0, 0x1p-53);
+    double w_norm = row_l2[row];
+    uint16_t *dst_base;
+    int dst_ld;
+    int dst_col;
+    if (row < n0) {
+        dst_base = out0;
+        dst_ld = ldo0;
+        dst_col = row;
+    } else if (row < n0 + n1) {
+        dst_base = out1;
+        dst_ld = ldo1;
+        dst_col = row - n0;
+    } else {
+        dst_base = out2;
+        dst_ld = ldo2;
+        dst_col = row - n0 - n1;
+    }
+#pragma unroll
+    for (int t = 0; t < T; ++t) {
+        uint16_t word = 0u;
+        unsigned need = 0u;
+        if (lane == 0) {
+            double error = __dmul_ru(gamma_bound, __dmul_ru(x_l2[t], w_norm));
+            word = certify(sum[t], error, 1.0);
+            need = (word == unresolved_word) ? 1u : 0u;
+        }
+        need = __shfl_sync(0xffffffffu, need, 0);
+        if (need) {
+            word = warp_lattice_dot_checked(w_raw, input + size_t(t) * size_t(ldx), k, lane,
+                                            errors);
+        }
+        if (lane == 0) {
+            dst_base[size_t(t) * size_t(dst_ld) + size_t(dst_col)] = word;
+        }
+    }
+}
+
+// Fused Gate + Up + SiLU*Up decode GEMV: shares SMEM-cached x across both Gate & Up and all 8
+// warps, uses 2-stage cp.async double-buffering for w_gate & w_up, resolves any ambiguous Gate/Up
+// inline on the exact 2^-266 lattice before applying the registered SiLU table & exact bf_mul,
+// and writes bit-identical Gate, Up, and Down-input capture slots directly (zero .copy_()!).
+template <int T>
+__global__ void dot_rows_swiglu_l2(const uint16_t *w_gate, const uint16_t *w_up,
+                                   const uint16_t *input, int ldx, const double *row_l2_gate,
+                                   const double *row_l2_up, const double *x_l2,
+                                   const uint16_t *silu_table, uint16_t *out_gate, int ldg,
+                                   uint16_t *out_up, int ldu, uint16_t *out_down, int ldd, int k,
+                                   int rows, uint32_t *errors) {
+    __shared__ uint4 smem_wg[2][8][32];
+    __shared__ uint4 smem_wu[2][8][32];
+    __shared__ uint4 smem_x[2][T][32];
+    int lane = threadIdx.x & 31;
+    int warp = threadIdx.x >> 5;
+    int row = blockIdx.x * 8 + warp;
+    bool live_row = row < rows;
+    double sum_g[T], sum_u[T];
+#pragma unroll
+    for (int t = 0; t < T; ++t) {
+        sum_g[t] = 0.0;
+        sum_u[t] = 0.0;
+    }
+    const uint16_t *wg_raw = live_row ? (w_gate + size_t(row) * size_t(k)) : nullptr;
+    const uint16_t *wu_raw = live_row ? (w_up + size_t(row) * size_t(k)) : nullptr;
+    const uint4 *wg_row = reinterpret_cast<const uint4 *>(wg_raw);
+    const uint4 *wu_row = reinterpret_cast<const uint4 *>(wu_raw);
+    int vecs = k / 8;
+    int num_tiles = (vecs + 31) / 32;
+    if (num_tiles > 0) {
+        bool in_k0 = lane < vecs;
+        if (warp < T) {
+            cp_async_ca_16(&smem_x[0][warp][lane],
+                           reinterpret_cast<const uint4 *>(input + size_t(warp) * size_t(ldx)) +
+                               lane,
+                           in_k0);
+        }
+        cp_async_cg_16(&smem_wg[0][warp][lane], live_row ? (wg_row + lane) : nullptr,
+                       live_row && in_k0);
+        cp_async_cg_16(&smem_wu[0][warp][lane], live_row ? (wu_row + lane) : nullptr,
+                       live_row && in_k0);
+        cp_async_commit();
+    }
+    for (int tile = 0; tile < num_tiles; ++tile) {
+        int cur = tile & 1;
+        int nxt = cur ^ 1;
+        if (tile + 1 < num_tiles) {
+            int jn = (tile + 1) * 32 + lane;
+            bool in_kn = jn < vecs;
+            if (warp < T) {
+                cp_async_ca_16(
+                    &smem_x[nxt][warp][lane],
+                    reinterpret_cast<const uint4 *>(input + size_t(warp) * size_t(ldx)) + jn,
+                    in_kn);
+            }
+            cp_async_cg_16(&smem_wg[nxt][warp][lane], live_row ? (wg_row + jn) : nullptr,
+                           live_row && in_kn);
+            cp_async_cg_16(&smem_wu[nxt][warp][lane], live_row ? (wu_row + jn) : nullptr,
+                           live_row && in_kn);
+            cp_async_commit();
+            cp_async_wait<1>();
+        } else {
+            cp_async_wait<0>();
+        }
+        __syncthreads();
+        int j = tile * 32 + lane;
+        if (live_row && j < vecs) {
+            uint4 wg = smem_wg[cur][warp][lane];
+            uint4 wu = smem_wu[cur][warp][lane];
+            unsigned gc[4] = {wg.x, wg.y, wg.z, wg.w};
+            unsigned uc[4] = {wu.x, wu.y, wu.z, wu.w};
+#pragma unroll
+            for (int t = 0; t < T; ++t) {
+                uint4 x = smem_x[cur][t][lane];
+                unsigned xc[4] = {x.x, x.y, x.z, x.w};
+#pragma unroll
+                for (int i = 0; i < 4; ++i) {
+                    double x_lo = widen(xc[i] & 0xffffu);
+                    double x_hi = widen(xc[i] >> 16);
+                    sum_g[t] = __fma_rn(widen(gc[i] & 0xffffu), x_lo, sum_g[t]);
+                    sum_g[t] = __fma_rn(widen(gc[i] >> 16), x_hi, sum_g[t]);
+                    sum_u[t] = __fma_rn(widen(uc[i] & 0xffffu), x_lo, sum_u[t]);
+                    sum_u[t] = __fma_rn(widen(uc[i] >> 16), x_hi, sum_u[t]);
+                }
+            }
+        }
+        __syncthreads();
+    }
+    if (!live_row) return;
+#pragma unroll
+    for (int t = 0; t < T; ++t) {
+#pragma unroll
+        for (int delta = 16; delta; delta /= 2) {
+            sum_g[t] = __dadd_rn(sum_g[t], __shfl_down_sync(0xffffffffu, sum_g[t], delta));
+            sum_u[t] = __dadd_rn(sum_u[t], __shfl_down_sync(0xffffffffu, sum_u[t], delta));
+        }
+    }
+    double depth = double(((vecs + 31) / 32) * 8 + 5);
+    double gamma_bound = __dmul_ru(depth + 1.0, 0x1p-53);
+    double ng = row_l2_gate[row];
+    double nu = row_l2_up[row];
+#pragma unroll
+    for (int t = 0; t < T; ++t) {
+        uint16_t gw = 0u, uw = 0u;
+        unsigned need_g = 0u, need_u = 0u;
+        if (lane == 0) {
+            double xl = x_l2[t];
+            gw = certify(sum_g[t], __dmul_ru(gamma_bound, __dmul_ru(xl, ng)), 1.0);
+            uw = certify(sum_u[t], __dmul_ru(gamma_bound, __dmul_ru(xl, nu)), 1.0);
+            need_g = (gw == unresolved_word) ? 1u : 0u;
+            need_u = (uw == unresolved_word) ? 1u : 0u;
+        }
+        need_g = __shfl_sync(0xffffffffu, need_g, 0);
+        if (need_g) {
+            gw = warp_lattice_dot_checked(wg_raw, input + size_t(t) * size_t(ldx), k, lane, errors);
+        }
+        need_u = __shfl_sync(0xffffffffu, need_u, 0);
+        if (need_u) {
+            uw = warp_lattice_dot_checked(wu_raw, input + size_t(t) * size_t(ldx), k, lane, errors);
+        }
+        if (lane == 0) {
+            out_gate[size_t(t) * size_t(ldg) + size_t(row)] = gw;
+            out_up[size_t(t) * size_t(ldu) + size_t(row)] = uw;
+            uint16_t sw = silu_table[gw];
+            if ((sw & 0x7fffu) > 0x7f7fu) atomicAdd(errors, 1);
+            out_down[size_t(t) * size_t(ldd) + size_t(row)] = bf_mul(sw, uw, errors);
         }
     }
 }
@@ -1365,6 +2031,34 @@ extern "C" int oboro_bf16_rmsnorm(const uint16_t *x, int ldx, const uint16_t *ga
     return cudaGetLastError();
 }
 
+extern "C" int oboro_bf16_swiglu(const uint16_t *gate, int ldg, const uint16_t *up, int ldu,
+                                 uint16_t *out, int ldo, int n, int positions,
+                                 const uint16_t *silu_table, uint32_t *errors,
+                                 cudaStream_t stream) {
+    if (!gate || !up || !out || !silu_table || !errors || n < 1 || positions < 1 || ldg < n ||
+        ldu < n || ldo < n)
+        return cudaErrorInvalidValue;
+    swiglu_rows<<<dim3((n + 255) / 256, positions), 256, 0, stream>>>(gate, ldg, up, ldu, out, ldo,
+                                                                      n, silu_table, errors);
+    return cudaGetLastError();
+}
+
+extern "C" int oboro_bf16_residual_rmsnorm_l2(const uint16_t *a, int lda, const uint16_t *b,
+                                              int ldb, uint16_t *res_out, int ldres,
+                                              const uint16_t *gamma, uint16_t *out0, int ldo0,
+                                              uint16_t *out1, int ldo1, uint16_t *out2, int ldo2,
+                                              double *l2_out, int h, int positions, double epsilon,
+                                              uint32_t *errors, cudaStream_t stream) {
+    if (!a || !gamma || !out0 || !errors || h < 1 || h > 4096 || positions < 1 || lda < h ||
+        ldo0 < h || (b && ldb < h) || (res_out && (!b || ldres < h)) || (out1 && ldo1 < h) ||
+        (out2 && ldo2 < h))
+        return cudaErrorInvalidValue;
+    residual_rms_l2_rows<<<positions, 256, h * sizeof(double), stream>>>(
+        a, lda, b, ldb, res_out, ldres, gamma, out0, ldo0, out1, ldo1, out2, ldo2, l2_out, h,
+        epsilon, errors);
+    return cudaGetLastError();
+}
+
 extern "C" int oboro_bf16_enclosure(const uint16_t *x, int ldx, int k, int positions,
                                     double *factors, cudaStream_t stream) {
     if (!x || !factors || k < 1 || k > 16384 || ldx < k || positions < 1)
@@ -1472,6 +2166,80 @@ extern "C" int oboro_bf16_gemv_l2(const uint16_t *w, const uint16_t *x, int ldx,
     if (auto rc = cudaGetLastError()) return rc;
     resolve_listed_bounded<<<16, 256, 0, stream>>>(w, x, ldx, out, ldo, k, rows, pending,
                                                    pending_cap, errors);
+    return cudaGetLastError();
+}
+
+template <int T>
+static void launch_scatter_l2(const uint16_t *w, const uint16_t *x, int ldx, const double *row_l2,
+                              const double *x_l2, uint16_t *out0, int ldo0, int n0, uint16_t *out1,
+                              int ldo1, int n1, uint16_t *out2, int ldo2, int total_rows, int k,
+                              uint32_t *errors, cudaStream_t stream) {
+    dot_rows_scatter_l2<T><<<(total_rows + 7) / 8, 256, 0, stream>>>(
+        w, x, ldx, row_l2, x_l2, out0, ldo0, n0, out1, ldo1, n1, out2, ldo2, total_rows, k,
+        errors);
+}
+
+extern "C" int oboro_bf16_gemv_scatter_l2(const uint16_t *w, const uint16_t *x, int ldx,
+                                          const double *row_l2, const double *x_l2, uint16_t *out0,
+                                          int ldo0, int n0, uint16_t *out1, int ldo1, int n1,
+                                          uint16_t *out2, int ldo2, int n2, int k, int t,
+                                          uint32_t *errors, cudaStream_t stream) {
+    if (!w || !x || !row_l2 || !x_l2 || !out0 || !errors || k < 8 || k % 8 || k > 16384 ||
+        t < 1 || t > 8 || ldx < k || ldx % 8 || n0 < 1 || n1 < 0 || n2 < 0 || ldo0 < n0 ||
+        (n1 > 0 && (!out1 || ldo1 < n1)) || (n2 > 0 && (!out2 || ldo2 < n2)) ||
+        long(n0) + n1 + n2 > 202048 ||
+        (reinterpret_cast<uintptr_t>(w) | reinterpret_cast<uintptr_t>(x)) % 16)
+        return cudaErrorInvalidValue;
+    int total_rows = n0 + n1 + n2;
+    switch (t) {
+        case 1: launch_scatter_l2<1>(w, x, ldx, row_l2, x_l2, out0, ldo0, n0, out1, ldo1, n1, out2, ldo2, total_rows, k, errors, stream); break;
+        case 2: launch_scatter_l2<2>(w, x, ldx, row_l2, x_l2, out0, ldo0, n0, out1, ldo1, n1, out2, ldo2, total_rows, k, errors, stream); break;
+        case 3: launch_scatter_l2<3>(w, x, ldx, row_l2, x_l2, out0, ldo0, n0, out1, ldo1, n1, out2, ldo2, total_rows, k, errors, stream); break;
+        case 4: launch_scatter_l2<4>(w, x, ldx, row_l2, x_l2, out0, ldo0, n0, out1, ldo1, n1, out2, ldo2, total_rows, k, errors, stream); break;
+        case 5: launch_scatter_l2<5>(w, x, ldx, row_l2, x_l2, out0, ldo0, n0, out1, ldo1, n1, out2, ldo2, total_rows, k, errors, stream); break;
+        case 6: launch_scatter_l2<6>(w, x, ldx, row_l2, x_l2, out0, ldo0, n0, out1, ldo1, n1, out2, ldo2, total_rows, k, errors, stream); break;
+        case 7: launch_scatter_l2<7>(w, x, ldx, row_l2, x_l2, out0, ldo0, n0, out1, ldo1, n1, out2, ldo2, total_rows, k, errors, stream); break;
+        default: launch_scatter_l2<8>(w, x, ldx, row_l2, x_l2, out0, ldo0, n0, out1, ldo1, n1, out2, ldo2, total_rows, k, errors, stream);
+    }
+    return cudaGetLastError();
+}
+
+template <int T>
+static void launch_swiglu_l2(const uint16_t *w_gate, const uint16_t *w_up, const uint16_t *x,
+                             int ldx, const double *row_l2_gate, const double *row_l2_up,
+                             const double *x_l2, const uint16_t *silu_table, uint16_t *out_gate,
+                             int ldg, uint16_t *out_up, int ldu, uint16_t *out_down, int ldd, int k,
+                             int rows, uint32_t *errors, cudaStream_t stream) {
+    dot_rows_swiglu_l2<T><<<(rows + 7) / 8, 256, 0, stream>>>(
+        w_gate, w_up, x, ldx, row_l2_gate, row_l2_up, x_l2, silu_table, out_gate, ldg, out_up, ldu,
+        out_down, ldd, k, rows, errors);
+}
+
+extern "C" int oboro_bf16_gemv_swiglu_l2(const uint16_t *w_gate, const uint16_t *w_up,
+                                         const uint16_t *x, int ldx, const double *row_l2_gate,
+                                         const double *row_l2_up, const double *x_l2,
+                                         const uint16_t *silu_table, uint16_t *out_gate, int ldg,
+                                         uint16_t *out_up, int ldu, uint16_t *out_down, int ldd,
+                                         int k, int rows, int t, uint32_t *errors,
+                                         cudaStream_t stream) {
+    if (!w_gate || !w_up || !x || !row_l2_gate || !row_l2_up || !x_l2 || !silu_table ||
+        !out_gate || !out_up || !out_down || !errors || k < 8 || k % 8 || k > 16384 || rows < 1 ||
+        rows > 202048 || t < 1 || t > 8 || ldx < k || ldx % 8 || ldg < rows || ldu < rows ||
+        ldd < rows ||
+        (reinterpret_cast<uintptr_t>(w_gate) | reinterpret_cast<uintptr_t>(w_up) |
+         reinterpret_cast<uintptr_t>(x)) %
+            16)
+        return cudaErrorInvalidValue;
+    switch (t) {
+        case 1: launch_swiglu_l2<1>(w_gate, w_up, x, ldx, row_l2_gate, row_l2_up, x_l2, silu_table, out_gate, ldg, out_up, ldu, out_down, ldd, k, rows, errors, stream); break;
+        case 2: launch_swiglu_l2<2>(w_gate, w_up, x, ldx, row_l2_gate, row_l2_up, x_l2, silu_table, out_gate, ldg, out_up, ldu, out_down, ldd, k, rows, errors, stream); break;
+        case 3: launch_swiglu_l2<3>(w_gate, w_up, x, ldx, row_l2_gate, row_l2_up, x_l2, silu_table, out_gate, ldg, out_up, ldu, out_down, ldd, k, rows, errors, stream); break;
+        case 4: launch_swiglu_l2<4>(w_gate, w_up, x, ldx, row_l2_gate, row_l2_up, x_l2, silu_table, out_gate, ldg, out_up, ldu, out_down, ldd, k, rows, errors, stream); break;
+        case 5: launch_swiglu_l2<5>(w_gate, w_up, x, ldx, row_l2_gate, row_l2_up, x_l2, silu_table, out_gate, ldg, out_up, ldu, out_down, ldd, k, rows, errors, stream); break;
+        case 6: launch_swiglu_l2<6>(w_gate, w_up, x, ldx, row_l2_gate, row_l2_up, x_l2, silu_table, out_gate, ldg, out_up, ldu, out_down, ldd, k, rows, errors, stream); break;
+        case 7: launch_swiglu_l2<7>(w_gate, w_up, x, ldx, row_l2_gate, row_l2_up, x_l2, silu_table, out_gate, ldg, out_up, ldu, out_down, ldd, k, rows, errors, stream); break;
+        default: launch_swiglu_l2<8>(w_gate, w_up, x, ldx, row_l2_gate, row_l2_up, x_l2, silu_table, out_gate, ldg, out_up, ldu, out_down, ldd, k, rows, errors, stream);
+    }
     return cudaGetLastError();
 }
 

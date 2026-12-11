@@ -59,13 +59,23 @@ class Kernels:
         p, i, d = ctypes.c_void_p, ctypes.c_int, ctypes.c_double
         signatures = {
             "oboro_bf16_rows": [p, i, p, i, p, i, i, i, i, p, p, p],
+            "oboro_bf16_swiglu": [p, i, p, i, p, i, i, i, p, p, p],
             "oboro_bf16_rotate": [p, i, p, p, i, i, i, i, i, p, p],
             "oboro_bf16_rotate_at": [p, i, p, p, i, i, p, i, p, p],
             "oboro_bf16_rmsnorm": [p, i, p, p, i, i, i, d, p, p],
+            "oboro_bf16_residual_rmsnorm_l2": [
+                p, i, p, i, p, i, p, p, i, p, i, p, i, p, i, i, d, p, p
+            ],
             "oboro_bf16_enclosure": [p, i, i, i, p, p],
             "oboro_bf16_row_l2": [p, i, i, i, d, p, p],
             "oboro_bf16_gemv_factor": [p, p, i, p, p, i, i, i, i, p, p, p, p],
             "oboro_bf16_gemv_l2": [p, p, i, p, p, p, i, i, i, i, p, i, p, p],
+            "oboro_bf16_gemv_scatter_l2": [
+                p, p, i, p, p, p, i, i, p, i, i, p, i, i, i, i, p, p
+            ],
+            "oboro_bf16_gemv_swiglu_l2": [
+                p, p, p, i, p, p, p, p, p, i, p, i, p, i, i, i, i, p, p
+            ],
             "oboro_bf16_certify": [p, p, p, p, i, i, p],
             "oboro_bf16_certify_listed": [p, p, p, p, i, i, i, p, i, p, p],
             "oboro_bf16_ozaki_split_i8": [p, i, i, i, p, i, i, p, p, p, p, p],
@@ -194,12 +204,6 @@ class Graph:
         if bool(nonfinite.item()):
             raise ValueError("nonfinite model weight")
         self.launches = len(groups)
-        # A decode step projects one row per request; each launch lists its own
-        # unresolved (request, row) pairs.
-        self.decode_pending_cap = requests * VOCAB
-        self.pending = torch.zeros(
-            (self.launches, 1 + self.decode_pending_cap), dtype=torch.int32, device=dev
-        )
         self.prefill_slab_rows = 1024
         self.prefill_pending_cap = requests * PREFILL * self.prefill_slab_rows
         self.prefill_pending = torch.zeros(
@@ -210,7 +214,6 @@ class Graph:
             raise ValueError(f"unsupported OBORO_PREFILL_MODE: {prefill_mode!r}")
         self.prefill_mode = prefill_mode
         self.prefill_ozaki = None
-        self.decode_out = torch.empty((requests, VOCAB), dtype=torch.int16, device=dev)
         self.embed = model.raw.pop("model.embed_tokens.weight")
         self.gamma = {
             key: model.raw[key] for key in model.raw if key.endswith("norm.weight")
@@ -291,7 +294,70 @@ class Graph:
         )
         return out
 
-    def project(self, cap, first, count, launch, decode):
+    def residual_norm(self, a, b, res_out, gamma, out0, out1=None, out2=None, l2_out=None):
+        """Fused optional residual add + exact ascending RMSNorm + 1..3-slot capture fanout + L2."""
+        t, h = a.shape
+        self.k.residual_rmsnorm_l2(
+            ptr(a),
+            a.stride(0),
+            ptr(b) if b is not None else None,
+            b.stride(0) if b is not None else 0,
+            ptr(res_out) if res_out is not None else None,
+            res_out.stride(0) if res_out is not None else 0,
+            ptr(gamma),
+            ptr(out0),
+            out0.stride(0),
+            ptr(out1) if out1 is not None else None,
+            out1.stride(0) if out1 is not None else 0,
+            ptr(out2) if out2 is not None else None,
+            out2.stride(0) if out2 is not None else 0,
+            ptr(l2_out) if l2_out is not None else None,
+            h,
+            t,
+            self.ops.EPSILON,
+            ptr(self.errors),
+            self.stream,
+        )
+        return out0
+
+    def project_swiglu_decode(self, cap, base, x_l2_ready=False):
+        """Fused Gate + Up + SiLU*Up decode GEMV with 2-stage cp.async SMEM, inline exact lattice
+        fallback, and direct capture writes to Gate, Up, and Down-input slots."""
+        first = base + 4
+        _, k, r_half = SLOTS[first]
+        x = self.x(cap, first)
+        t = len(x)
+        w_all, l2_all = self.weights[first], self.row_l2[first]
+        w_gate, w_up = w_all[:r_half], w_all[r_half:]
+        l2_gate, l2_up = l2_all[:r_half], l2_all[r_half:]
+        y_gate, y_up = self.y(cap, base + 4), self.y(cap, base + 5)
+        down_in = self.x(cap, base + 6)
+        if not x_l2_ready:
+            self.k.row_l2(ptr(x), x.stride(0), k, t, 1.0, ptr(self.x_l2), self.stream)
+        self.k.gemv_swiglu_l2(
+            ptr(w_gate),
+            ptr(w_up),
+            ptr(x),
+            x.stride(0),
+            ptr(l2_gate),
+            ptr(l2_up),
+            ptr(self.x_l2),
+            ptr(self.silu),
+            ptr(y_gate),
+            y_gate.stride(0),
+            ptr(y_up),
+            y_up.stride(0),
+            ptr(down_in),
+            down_in.stride(0),
+            k,
+            r_half,
+            t,
+            ptr(self.errors),
+            self.stream,
+        )
+        return down_in
+
+    def project(self, cap, first, count, launch, decode, x_l2_ready=False):
         """Project the shared input of slots first..first+count-1; return their outputs.
         A decode step holds one row per request and reads each weight once for all."""
         torch = self.torch
@@ -300,37 +366,44 @@ class Graph:
         t = len(x)
         w, row_l2 = self.weights[first], self.row_l2[first]
         r = len(w)
+        ys = [self.y(cap, slot) for slot in range(first, first + count)]
         if decode:
-            # 1-warp FMA GEMV with upward-rounded Cauchy-Schwarz L2 enclosure.
-            out = self.decode_out[:t, :r]
-            self.k.row_l2(ptr(x), x.stride(0), k, t, 1.0, ptr(self.x_l2), self.stream)
-            self.k.gemv_l2(
+            # 2-stage cp.async SMEM decode GEMV with upward-rounded L2 enclosure,
+            # inline exact 2^-266 lattice fallback, and direct 1..3-slot capture scatter.
+            if not x_l2_ready:
+                self.k.row_l2(ptr(x), x.stride(0), k, t, 1.0, ptr(self.x_l2), self.stream)
+            self.k.gemv_scatter_l2(
                 ptr(w),
                 ptr(x),
                 x.stride(0),
                 ptr(row_l2),
                 ptr(self.x_l2),
-                ptr(out),
-                out.stride(0),
+                ptr(ys[0]),
+                ys[0].stride(0),
+                ys[0].shape[1],
+                ptr(ys[1]) if count > 1 else None,
+                ys[1].stride(0) if count > 1 else 0,
+                ys[1].shape[1] if count > 1 else 0,
+                ptr(ys[2]) if count > 2 else None,
+                ys[2].stride(0) if count > 2 else 0,
+                ys[2].shape[1] if count > 2 else 0,
                 k,
-                r,
                 t,
-                ptr(self.pending[launch]),
-                self.decode_pending_cap,
                 ptr(self.errors),
                 self.stream,
             )
+            return ys
+        # Prefill: write directly into capture when count == 1 (eliminates 164 MB lm_head copy).
+        out_dst = ys[0] if count == 1 else None
+        if self.prefill_mode == "ozaki_i8" and k % 8 == 0 and hasattr(torch, "_int_mm"):
+            out = self._project_prefill_ozaki_i8(x, w, k, r, t, out_dst=out_dst)
         else:
-            if self.prefill_mode == "ozaki_i8" and k % 8 == 0 and hasattr(torch, "_int_mm"):
-                out = self._project_prefill_ozaki_i8(x, w, k, r, t)
-            else:
-                out = self._project_prefill_fp64(x, w, row_l2, k, r, t)
-        ys, offset = [], 0
-        for slot in range(first, first + count):
-            y = self.y(cap, slot)
-            y.copy_(out[:, offset : offset + y.shape[1]])
-            offset += y.shape[1]
-            ys.append(y)
+            out = self._project_prefill_fp64(x, w, row_l2, k, r, t, out_dst=out_dst)
+        if count > 1:
+            offset = 0
+            for y in ys:
+                y.copy_(out[:, offset : offset + y.shape[1]])
+                offset += y.shape[1]
         return ys
 
     def _ensure_ozaki_scratch(self, t_stride, r_stride, k, device):
@@ -357,12 +430,12 @@ class Graph:
             sc["w_rem"] = torch.empty(r_stride, dtype=torch.float64, device=device)
         return sc
 
-    def _project_prefill_ozaki_i8(self, x, w, k, r, t):
+    def _project_prefill_ozaki_i8(self, x, w, k, r, t, out_dst=None):
         """Exact-integer Base-256 3-slice INT8 Ozaki prefill via torch._int_mm
         (H100 1,979 TOPS INT8 Tensor Cores -> exact int32 -> exact int64 recombination ->
         rigorous upward-rounded Cauchy-Schwarz residual certify + exact 2^-266 lattice fallback)."""
         torch = self.torch
-        out = torch.empty((t, r), dtype=torch.int16, device=x.device)
+        out = out_dst if out_dst is not None else torch.empty((t, r), dtype=torch.int16, device=x.device)
         slab_rows = self.prefill_slab_rows
         t_stride = _ozaki_row_stride(t, min_total=24)
         max_r_stride = _ozaki_row_stride(min(slab_rows, r), min_total=8)
@@ -442,13 +515,13 @@ class Graph:
             )
         return out
 
-    def _project_prefill_fp64(self, x, w, row_l2, k, r, t):
+    def _project_prefill_fp64(self, x, w, row_l2, k, r, t, out_dst=None):
         """Fallback R-slabbed FP64 DMMA with Cauchy-Schwarz L2 enclosure
         (4 * K * u * ||x||_2_hi * ||w||_2_hi) and listed exact lattice fallback."""
         torch = self.torch
         scale = 4.0 * k * (2.0**-53)
         self.k.row_l2(ptr(x), x.stride(0), k, t, scale, ptr(self.x_l2), self.stream)
-        out = torch.empty((t, r), dtype=torch.int16, device=x.device)
+        out = out_dst if out_dst is not None else torch.empty((t, r), dtype=torch.int16, device=x.device)
         x_f64 = x.view(torch.bfloat16).double()
         slab_rows = self.prefill_slab_rows if k <= 4096 else min(self.prefill_slab_rows, 512)
         for row0 in range(0, r, slab_rows):
@@ -510,18 +583,24 @@ class Graph:
             )
             max_n = max(position + 1 for _, position in rows_at)
         rows = self.embed.index_select(0, tokens)
+        residual = torch.empty_like(rows)
         att_in = torch.empty((t, 6144), dtype=torch.int16, device=rows.device)
         att_out = torch.empty((t, 4098), dtype=torch.int16, device=rows.device)
-        self.pending[:, 0].zero_()
+        l2_dst = self.x_l2 if decode else None
+        self.residual_norm(
+            rows,
+            None,
+            None,
+            self.gamma["model.layers.0.input_layernorm.weight"],
+            self.x(cap, 0),
+            self.x(cap, 1),
+            self.x(cap, 2),
+            l2_dst,
+        )
         for layer in range(32):
             base = 7 * layer
             prefix = f"model.layers.{layer}."
-            self.norm(
-                rows, self.gamma[prefix + "input_layernorm.weight"], self.x(cap, base)
-            )
-            self.x(cap, base + 1).copy_(self.x(cap, base))
-            self.x(cap, base + 2).copy_(self.x(cap, base))
-            q, k, v = self.project(cap, base, 3, 4 * layer, decode)
+            q, k, v = self.project(cap, base, 3, 4 * layer, decode, x_l2_ready=decode)
             if decode:
                 self.attend_rows(layer, q, k, v, att_in, att_out)
                 self.decode_flags[layer, :t] = att_out[:, 4096:]
@@ -533,21 +612,60 @@ class Graph:
             if careful:
                 self.resolve_contexts(layer, rows_at, att_in, att_out)
             self.x(cap, base + 3).copy_(att_out[:, :4096])
-            (o,) = self.project(cap, base + 3, 1, 4 * layer + 1, decode)
-            residual = self.rows(rows, o, torch.empty_like(rows), 0)
-            post = self.x(cap, base + 4)
-            self.norm(
-                residual, self.gamma[prefix + "post_attention_layernorm.weight"], post
+            (o,) = self.project(cap, base + 3, 1, 4 * layer + 1, decode, x_l2_ready=False)
+            self.residual_norm(
+                rows,
+                o,
+                residual,
+                self.gamma[prefix + "post_attention_layernorm.weight"],
+                self.x(cap, base + 4),
+                self.x(cap, base + 5),
+                None,
+                l2_dst,
             )
-            self.x(cap, base + 5).copy_(post)
-            gate, up = self.project(cap, base + 4, 2, 4 * layer + 2, decode)
-            down_in = self.x(cap, base + 6)
-            self.rows(gate, None, down_in, 2, self.silu)
-            self.rows(down_in, up, down_in, 1)
-            (down,) = self.project(cap, base + 6, 1, 4 * layer + 3, decode)
-            rows = self.rows(residual, down, torch.empty_like(rows), 0)
-        self.norm(rows, self.gamma["model.norm.weight"], self.x(cap, len(SLOTS) - 1))
-        (logits,) = self.project(cap, len(SLOTS) - 1, 1, 128, decode)
+            if decode:
+                self.project_swiglu_decode(cap, base, x_l2_ready=True)
+            else:
+                gate, up = self.project(cap, base + 4, 2, 4 * layer + 2, False)
+                down_in = self.x(cap, base + 6)
+                self.k.swiglu(
+                    ptr(gate),
+                    gate.stride(0),
+                    ptr(up),
+                    up.stride(0),
+                    ptr(down_in),
+                    down_in.stride(0),
+                    down_in.shape[1],
+                    t,
+                    ptr(self.silu),
+                    ptr(self.errors),
+                    self.stream,
+                )
+            (down,) = self.project(cap, base + 6, 1, 4 * layer + 3, decode, x_l2_ready=False)
+            if layer + 1 < 32:
+                next_base = 7 * (layer + 1)
+                self.residual_norm(
+                    residual,
+                    down,
+                    rows,
+                    self.gamma[f"model.layers.{layer + 1}.input_layernorm.weight"],
+                    self.x(cap, next_base),
+                    self.x(cap, next_base + 1),
+                    self.x(cap, next_base + 2),
+                    l2_dst,
+                )
+            else:
+                self.residual_norm(
+                    residual,
+                    down,
+                    None,
+                    self.gamma["model.norm.weight"],
+                    self.x(cap, len(SLOTS) - 1),
+                    None,
+                    None,
+                    l2_dst,
+                )
+        (logits,) = self.project(cap, len(SLOTS) - 1, 1, 128, decode, x_l2_ready=decode)
         # Every finite BF16 word is exact in binary32; argmax returns the first maximum.
         return ((logits.int() & 0xFFFF) << 16).view(torch.float32).argmax(dim=1)
 

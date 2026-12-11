@@ -565,6 +565,107 @@ class DeviceTests(unittest.TestCase):
         run_ozaki(w_mid, x_mid, pending_cap=1, err_tensor=err_cap)
         self.assertGreater(int(err_cap.item()), 0)
 
+    def test_residual_rmsnorm_l2_and_swiglu_match_host_oracle(self):
+        p, torch = self.gen.ptr, self.torch
+        a, b = self.words((5, 4096), 12), self.words((5, 4096), 12)
+        gamma = self.words(4096, 3)
+        da, db, dg = self.dev(a), self.dev(b), self.dev(gamma)
+        res = self.dev(np.zeros_like(a))
+        o0 = self.dev(np.zeros((5, 4104), dtype=np.uint16))
+        o1 = self.dev(np.zeros((5, 4104), dtype=np.uint16))
+        o2 = self.dev(np.zeros((5, 4104), dtype=np.uint16))
+        l2_out = torch.empty(5, dtype=torch.float64, device="cuda")
+        self.k.residual_rmsnorm_l2(
+            p(da), 4096, p(db), 4096, p(res), 4096, p(dg),
+            p(o0), 4104, p(o1), 4104, p(o2), 4104, p(l2_out),
+            4096, 5, ops.EPSILON, p(self.errors), self.stream,
+        )
+        want_res = ops.add(a, b)
+        want_norm = ops.norm(want_res[None], gamma)[0]
+        np.testing.assert_array_equal(self.host(res), want_res)
+        for out_t in (o0, o1, o2):
+            np.testing.assert_array_equal(self.host(out_t)[:, :4096], want_norm)
+        ref_l2 = torch.empty(5, dtype=torch.float64, device="cuda")
+        self.k.row_l2(p(o0), 4104, 4096, 5, 1.0, p(ref_l2), self.stream)
+        np.testing.assert_array_equal(l2_out.cpu().numpy(), ref_l2.cpu().numpy())
+
+        # Standalone fused swiglu(gate, up) matches ops.multiply(ops.silu(gate), up).
+        gate, up = self.words((3, 14336), 4), self.words((3, 14336), 4)
+        dg_t, du_t = self.dev(gate), self.dev(up)
+        out_sw = self.dev(np.zeros_like(gate))
+        table = self.dev(ops._unaries()[1])
+        self.k.swiglu(
+            p(dg_t), 14336, p(du_t), 14336, p(out_sw), 14336,
+            14336, 3, p(table), p(self.errors), self.stream,
+        )
+        np.testing.assert_array_equal(self.host(out_sw), ops.multiply(ops.silu(gate), up))
+        self.assertEqual(int(self.errors.item()), 0)
+
+    def test_fused_qkv_scatter_and_swiglu_decode_gemv_match_host_oracle(self):
+        import canonical_linear as linear
+
+        p, torch = self.gen.ptr, self.torch
+        # Fused QKV scatter (3 non-contiguous slots + razor midpoints resolved inline).
+        w_qkv = self.words((768, 4096), 4)
+        x = self.words((5, 4096), 4)
+        x[[0, 3], :2] = (0x3F80, 0x3B80)
+        for idx, val in ((0, 0x3F80), (512, 0x3F81), (640, 0x3F80)):
+            w_qkv[idx] = 0
+            w_qkv[idx, :2] = (val, 0x3F80)
+        dw = self.dev(w_qkv)
+        w_l2 = torch.empty(768, dtype=torch.float64, device="cuda")
+        self.k.row_l2(p(dw), 4096, 4096, 768, 1.0, p(w_l2), self.stream)
+        want = linear.certify(
+            ops.F64[x] @ ops.F64[w_qkv].T, w_qkv, x, ops.F64[(w_qkv & 0x7FFF).max(axis=1)]
+        )
+        rows = np.zeros((5, 4104), dtype=np.uint16)
+        rows[:, :4096] = x
+        dx = self.dev(rows)
+        x_l2 = torch.empty(5, dtype=torch.float64, device="cuda")
+        self.k.row_l2(p(dx), 4104, 4096, 5, 1.0, p(x_l2), self.stream)
+        q_out = self.dev(np.zeros((5, 520), dtype=np.uint16))
+        k_out = self.dev(np.zeros((5, 136), dtype=np.uint16))
+        v_out = self.dev(np.zeros((5, 136), dtype=np.uint16))
+        self.k.gemv_scatter_l2(
+            p(dw), p(dx), 4104, p(w_l2), p(x_l2),
+            p(q_out), 520, 512, p(k_out), 136, 128, p(v_out), 136, 128,
+            4096, 5, p(self.errors), self.stream,
+        )
+        np.testing.assert_array_equal(self.host(q_out)[:, :512], want[:, :512])
+        np.testing.assert_array_equal(self.host(k_out)[:, :128], want[:, 512:640])
+        np.testing.assert_array_equal(self.host(v_out)[:, :128], want[:, 640:768])
+
+        # Fused Gate + Up + SiLU*Up decode GEMV with inline exact lattice resolution.
+        w_gate, w_up = self.words((256, 4096), 4), self.words((256, 4096), 4)
+        w_gate[0] = 0
+        w_gate[0, :2] = (0x3F81, 0x3F80)  # odd midpoint tie resolved before SiLU!
+        w_up[0] = 0
+        w_up[0, :2] = (0x3F80, 0x3F80)  # even midpoint tie resolved before mul!
+        dwg, dwu = self.dev(w_gate), self.dev(w_up)
+        l2_g = torch.empty(256, dtype=torch.float64, device="cuda")
+        l2_u = torch.empty(256, dtype=torch.float64, device="cuda")
+        self.k.row_l2(p(dwg), 4096, 4096, 256, 1.0, p(l2_g), self.stream)
+        self.k.row_l2(p(dwu), 4096, 4096, 256, 1.0, p(l2_u), self.stream)
+        table = self.dev(ops._unaries()[1])
+        og = self.dev(np.zeros((5, 264), dtype=np.uint16))
+        ou = self.dev(np.zeros((5, 264), dtype=np.uint16))
+        od = self.dev(np.zeros((5, 264), dtype=np.uint16))
+        self.k.gemv_swiglu_l2(
+            p(dwg), p(dwu), p(dx), 4104, p(l2_g), p(l2_u), p(x_l2), p(table),
+            p(og), 264, p(ou), 264, p(od), 264, 4096, 256, 5, p(self.errors), self.stream,
+        )
+        want_g = linear.certify(
+            ops.F64[x] @ ops.F64[w_gate].T, w_gate, x, ops.F64[(w_gate & 0x7FFF).max(axis=1)]
+        )
+        want_u = linear.certify(
+            ops.F64[x] @ ops.F64[w_up].T, w_up, x, ops.F64[(w_up & 0x7FFF).max(axis=1)]
+        )
+        want_d = ops.multiply(ops.silu(want_g), want_u)
+        np.testing.assert_array_equal(self.host(og)[:, :256], want_g)
+        np.testing.assert_array_equal(self.host(ou)[:, :256], want_u)
+        np.testing.assert_array_equal(self.host(od)[:, :256], want_d)
+        self.assertEqual(int(self.errors.item()), 0)
+
 
 if __name__ == "__main__":
     unittest.main()
