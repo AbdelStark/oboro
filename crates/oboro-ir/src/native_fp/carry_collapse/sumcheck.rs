@@ -265,7 +265,7 @@ pub struct FractionPair {
 
 impl FractionPair {
     #[inline]
-    fn join(self, right: Self) -> Self {
+    pub(super) fn join(self, right: Self) -> Self {
         Self {
             num: self.num * right.den + right.num * self.den,
             den: self.den * right.den,
@@ -273,7 +273,7 @@ impl FractionPair {
     }
 
     #[inline]
-    fn mix(self, right: Self, r: F) -> Self {
+    pub(super) fn mix(self, right: Self, r: F) -> Self {
         Self {
             num: self.num + (right.num - self.num) * r,
             den: self.den + (right.den - self.den) * r,
@@ -281,7 +281,7 @@ impl FractionPair {
     }
 
     #[inline]
-    fn combine(self, eta: F) -> F {
+    pub(super) fn combine(self, eta: F) -> F {
         self.num + eta * self.den
     }
 }
@@ -359,14 +359,14 @@ pub fn hash_mu_stack(mu_16: &[M31], mu_14: &[M31]) -> [u8; 64] {
     h.finalize()
 }
 
-fn encode_sparse_mu(mu: &[M31]) -> Vec<(u16, u32)> {
+pub(super) fn encode_sparse_mu(mu: &[M31]) -> Vec<(u16, u32)> {
     mu.iter()
         .enumerate()
         .filter_map(|(i, &c)| (c.value() != 0).then_some((i as u16, c.value())))
         .collect()
 }
 
-fn decode_sparse_mu(
+pub(super) fn decode_sparse_mu(
     sparse: &[(u16, u32)],
     table_len: usize,
     expected_total: usize,
@@ -413,7 +413,7 @@ pub fn reject_table_pole(alpha: F, table_len: usize) -> Result<(), IrError> {
 }
 
 /// Computes `sum_{v: count > 0} count / (alpha - v)` using Montgomery batch inversion.
-fn eval_table_fraction_sum(
+pub(super) fn eval_table_fraction_sum(
     alpha: F,
     sparse: &[(u16, u32)],
     table_len: usize,
@@ -485,7 +485,7 @@ pub fn powers(base: F, count: usize) -> Vec<F> {
 }
 
 #[inline]
-fn eval_quad([y0, y1, y2]: [F; 3], x: F) -> F {
+pub(super) fn eval_quad([y0, y1, y2]: [F; 3], x: F) -> F {
     let d1 = y1 - y0;
     let d2 = y2 - y1 - d1;
     let choose2 = (x * (x - F::ONE)).halve();
@@ -493,7 +493,7 @@ fn eval_quad([y0, y1, y2]: [F; 3], x: F) -> F {
 }
 
 #[inline]
-fn eval_cubic([y0, y1, y2, y3]: [F; 4], x: F) -> F {
+pub(super) fn eval_cubic([y0, y1, y2, y3]: [F; 4], x: F) -> F {
     let d1 = y1 - y0;
     let d2 = (y2 - y1) - d1;
     let d3 = (y3 - y2) - (y2 - y1) - d2;
@@ -503,11 +503,11 @@ fn eval_cubic([y0, y1, y2, y3]: [F; 4], x: F) -> F {
 }
 
 #[inline]
-fn eq_bit(a: F, b: F) -> F {
+pub(super) fn eq_bit(a: F, b: F) -> F {
     a * b + (F::ONE - a) * (F::ONE - b)
 }
 
-fn scalars_bytes(values: impl IntoIterator<Item = F>) -> Vec<u8> {
+pub(super) fn scalars_bytes(values: impl IntoIterator<Item = F>) -> Vec<u8> {
     let mut bytes = Vec::new();
     for v in values {
         v.write_le_bytes(&mut bytes);
@@ -515,7 +515,7 @@ fn scalars_bytes(values: impl IntoIterator<Item = F>) -> Vec<u8> {
     bytes
 }
 
-fn fold_ext_lsb(table: &mut Vec<F>, r: F) {
+pub(super) fn fold_ext_lsb(table: &mut Vec<F>, r: F) {
     let half = table.len() / 2;
     for j in 0..half {
         let a = table[2 * j];
@@ -526,26 +526,26 @@ fn fold_ext_lsb(table: &mut Vec<F>, r: F) {
 }
 
 #[inline]
-fn interp023(a: F, b: F) -> [F; 3] {
+pub(super) fn interp023(a: F, b: F) -> [F; 3] {
     let d = b - a;
     let t2 = b + d;
     [a, t2, t2 + d]
 }
 
 #[inline]
-fn interp023_m31(a: M31, b: M31) -> [M31; 3] {
+pub(super) fn interp023_m31(a: M31, b: M31) -> [M31; 3] {
     let d = b - a;
     let t2 = b + d;
     [a, t2, t2 + d]
 }
 
 #[inline]
-fn interp02(a: F, b: F) -> [F; 2] {
+pub(super) fn interp02(a: F, b: F) -> [F; 2] {
     [a, b + b - a]
 }
 
 /// Evaluates an `M31` vector against a precomputed `eq` table (`sum_i eq[i] * values[i]`).
-fn eval_mle_with_eq(values: &[M31], eq: &[F]) -> F {
+pub(super) fn eval_mle_with_eq(values: &[M31], eq: &[F]) -> F {
     debug_assert_eq!(values.len(), eq.len());
     let mut acc = F::ZERO;
     for (&v, &w) in values.iter().zip(eq) {
@@ -557,7 +557,7 @@ fn eval_mle_with_eq(values: &[M31], eq: &[F]) -> F {
 }
 
 /// Computes `K_bias(z) = (128 - z) * bias * sum_{s=0}^{num_carries - 1} z^s`.
-fn carry_bias_constant(regime: CarryRegime, z: F, num_carries: usize) -> F {
+pub(super) fn carry_bias_constant(regime: CarryRegime, z: F, num_carries: usize) -> F {
     let z_sum = powers(z, num_carries)
         .into_iter()
         .fold(F::ZERO, |acc, p| acc + p);
@@ -567,7 +567,7 @@ fn carry_bias_constant(regime: CarryRegime, z: F, num_carries: usize) -> F {
 
 /// Evaluates the terminal unified sumcheck identity `G(s*)` from claimed column MLEs and oracle evals.
 #[allow(clippy::too_many_arguments)]
-fn evaluate_unified_terminal(
+pub(super) fn evaluate_unified_terminal(
     regime: CarryRegime,
     u_limbs: usize,
     num_carries: usize,
@@ -649,7 +649,7 @@ fn evaluate_unified_terminal(
 /// Produces bit-exact identical proofs to the schoolbook implementation while eliminating
 /// `Ext16 * Ext16` multiplications at the leaf level (`num == 1`, `alpha - q` in `M31`),
 /// pre-folding `r_comb = r.num + eta * r.den`, and deriving `msg[1] = claim - msg[0]`.
-fn prove_fraction_tree(
+pub(super) fn prove_fraction_tree(
     tr: &mut Transcript512,
     label: &[u8],
     queries: &[M31],
@@ -912,7 +912,7 @@ fn prove_fraction_tree(
 
 /// Verifies a binary fraction-tree GKR proof against `table_sum` and returns
 /// `(leaf_point_lsb, leaf_pair)` for leaf MLE verification.
-fn verify_fraction_tree(
+pub(super) fn verify_fraction_tree(
     tr: &mut Transcript512,
     label: &[u8],
     query_len: usize,
@@ -991,7 +991,7 @@ fn verify_fraction_tree(
     Ok((point_lsb, parent))
 }
 
-fn eval_range16_leaf_mle(
+pub(super) fn eval_range16_leaf_mle(
     u_limbs: usize,
     num_carries: usize,
     r_col: &[F],
@@ -1012,7 +1012,7 @@ fn eval_range16_leaf_mle(
     acc
 }
 
-fn eval_range14_leaf_mle(
+pub(super) fn eval_range14_leaf_mle(
     regime: CarryRegime,
     u_limbs: usize,
     num_carries: usize,
@@ -1731,7 +1731,7 @@ pub fn verify_succinct_bf16_rounding(
     })
 }
 
-fn absorb_rounding_geometry(
+pub(super) fn absorb_rounding_geometry(
     tr: &mut Transcript512,
     live_rows: usize,
     k_width: usize,

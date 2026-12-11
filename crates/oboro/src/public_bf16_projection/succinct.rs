@@ -162,7 +162,7 @@ pub fn succinct_projection_interactive_error(
     Ok(total)
 }
 
-fn joint_context_digest(
+pub(super) fn joint_context_digest(
     anchor: &Bf16ProjectionAnchor,
     context: &PublicProjectionContext,
     activations: &[Vec<u16>],
@@ -244,7 +244,7 @@ fn init_obpo3_transcript(
 }
 
 /// Builds the weight opening's `(rows, cols)` vectors from multilinear `(r_idx, z)`.
-fn build_weight_opening_vectors(
+pub(super) fn build_weight_opening_vectors(
     anchor: &Bf16ProjectionAnchor,
     activations: &[Vec<u16>],
     grids: &[Bf16DigitGrid],
@@ -373,7 +373,7 @@ pub fn witness_compact_l0_layout(
 
 /// Validates witness PCS geometry against `(num_cols, padded_rows)` and returns
 /// `(row_weights, col_weights)` for `PublicRecursiveClaim<F>`.
-fn witness_pcs_weights(
+pub(super) fn witness_pcs_weights(
     num_cols: usize,
     padded_rows: usize,
     r_pcs: &[F],
@@ -499,17 +499,17 @@ pub fn commit_witness_matrix(
 }
 
 #[cfg(feature = "proving")]
-fn write_f(out: &mut Vec<u8>, v: F) {
+pub(super) fn write_f(out: &mut Vec<u8>, v: F) {
     v.write_le_bytes(out);
 }
 
-fn read_f(cur: &mut WireCursor<'_>) -> Result<F, OboroError> {
+pub(super) fn read_f(cur: &mut WireCursor<'_>) -> Result<F, OboroError> {
     let bytes = cur.read_exact(F::WIRE_BYTES)?;
     F::read_le_bytes(bytes).ok_or_else(|| invalid("noncanonical Ext16M31 scalar in OBRS"))
 }
 
 #[cfg(feature = "proving")]
-fn write_gkr(out: &mut Vec<u8>, proof: &RangeLookupGkrProof) {
+pub(super) fn write_gkr(out: &mut Vec<u8>, proof: &RangeLookupGkrProof) {
     write_f(out, proof.root.num);
     write_f(out, proof.root.den);
     out.extend_from_slice(&(proof.layers.len() as u32).to_le_bytes());
@@ -527,7 +527,7 @@ fn write_gkr(out: &mut Vec<u8>, proof: &RangeLookupGkrProof) {
     }
 }
 
-fn read_gkr(cur: &mut WireCursor<'_>) -> Result<RangeLookupGkrProof, OboroError> {
+pub(super) fn read_gkr(cur: &mut WireCursor<'_>) -> Result<RangeLookupGkrProof, OboroError> {
     let root = FractionPair {
         num: read_f(cur)?,
         den: read_f(cur)?,

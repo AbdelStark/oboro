@@ -13,6 +13,7 @@ use oboro::ir::native_fp::carry_collapse::build_carry_collapse_witness;
 use oboro::ir::native_fp::{Bf16DigitGrid, Bf16ProjectionContractions};
 use oboro::pcs::LigeritoLevelSpec;
 use oboro::prover::native_projection::Bf16DigitSource;
+use oboro::public_bf16_projection::stage_b::decode_obrb_v1;
 use oboro::public_bf16_projection::succinct::{
     default_witness_pcs_schedule, obry_frame_digest, SuccinctSessionCohort, SuccinctVerifyCohort,
 };
@@ -364,8 +365,55 @@ fn main() -> Result<(), Box<dyn Error>> {
     let stage_a_verify_ms = stage_a_verify_start.elapsed().as_secs_f64() * 1e3;
 
     let obry_bytes: usize = receipt.obry_frames.iter().map(Vec::len).sum();
+
+    // RFC-0015 Stage B committed-output proof: ZERO OBRY bytes + compact OBRB v1 + compact OBPO v3!
+    let (sb_wit_levels, sb_wit_source_ids) = default_witness_pcs_schedule(
+        preview.committed_column_count() + 1,
+        preview.padded_rows,
+        600,
+    );
+    let sb_wit_base_salts: Vec<[u8; 64]> = (0..(1usize
+        << (sb_wit_levels[0].log_cols + sb_wit_levels[0].blowup_bits)))
+        .map(|i| deterministic_salt(sb_wit_source_ids[0], i))
+        .collect();
+    let stage_b_prove_start = Instant::now();
+    let sb_receipt = anchor.prove_stage_b_committed_projection(
+        &context,
+        &activations,
+        &expected_outputs,
+        &diagonals,
+        &backend,
+        &source.packed,
+        &source.tree,
+        &source.columns.as_slice(),
+        make_salts(&anchor.levels, &anchor.source_ids),
+        &sb_wit_levels,
+        &sb_wit_source_ids,
+        sb_wit_base_salts,
+        make_salts(&sb_wit_levels, &sb_wit_source_ids),
+        false,
+        &limits,
+    )?;
+    let stage_b_prove_ms = stage_b_prove_start.elapsed().as_secs_f64() * 1e3;
+
+    let stage_b_verify_start = Instant::now();
+    let sb_verified = anchor.verify_stage_b_committed_projection(
+        &context,
+        &activations,
+        &sb_receipt,
+        &sb_wit_levels,
+        &sb_wit_source_ids,
+        &limits,
+    )?;
+    let stage_b_verify_ms = stage_b_verify_start.elapsed().as_secs_f64() * 1e3;
+    let (_, _, sb_decoded, sb_pcs_body) = decode_obrb_v1(&sb_receipt.obrb, &limits)?;
+    let sb_active_keys = sb_decoded.pushforwards.len();
+    let sb_pushforward_bytes = sb_active_keys * (4 + 4 * 64);
+    let sb_wit_pcs_bytes = sb_pcs_body.len();
+    let sb_total_bytes = sb_receipt.obrb.len() + sb_receipt.obpo.len();
     let total_outputs = positions * ROWS;
     let claims_cut_ratio = obpc_bytes as f64 / obry_bytes as f64;
+    let stage_b_total_cut_ratio = (obpc_bytes + obpo_v2_bytes) as f64 / sb_total_bytes as f64;
     // Exact Llama 3.1 8B 5-reply session geometry (AGENTS.md §6 / RFC-0015):
     // 5 replies * 1,023 positions = 5,115 positions; 1,504,512 outputs/pos = 7,695,578,880 outputs.
     const LLAMA31_SESSION_OUTPUTS: f64 = 7_695_578_880.0;
@@ -374,11 +422,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     let derived_obpc_session_gb = (obpc_b_per_out * LLAMA31_SESSION_OUTPUTS) / 1e9;
     let derived_obry_session_gb = (obry_b_per_out * LLAMA31_SESSION_OUTPUTS) / 1e9;
     println!(
-        "{{\n  \"evidence_class\": \"cpu_host_surrogate\",\n  \"fixture\": {{\"rows\": {ROWS}, \"k\": {K}, \"positions\": {positions}, \"replies\": {replies}, \"total_outputs\": {total_outputs}, \"regime\": \"{:?}\", \"carry_depth\": {}, \"u_limbs\": {}, \"committed_cols\": {}}},\n  \"baseline_obpc_v3_compact_obpo\": {{\n    \"claims_bytes\": {obpc_bytes},\n    \"claims_bytes_per_output\": {:.4},\n    \"obpo_bytes\": {obpo_v2_bytes},\n    \"total_bytes\": {},\n    \"prove_wall_ms\": {:.3},\n    \"verify_wall_ms\": {:.3}\n  }},\n  \"rfc0015_stage_a_compact\": {{\n    \"obry_v1_bytes\": {obry_bytes},\n    \"obry_bytes_per_output\": {:.4},\n    \"claims_frame_cut_ratio\": {:.4},\n    \"obrs_v1_bytes\": {},\n    \"obpo_v3_bytes\": {},\n    \"total_bytes\": {},\n    \"prove_wall_ms\": {:.3},\n    \"verify_wall_ms\": {:.3}\n  }},\n  \"derived_roofline\": {{\n    \"evidence_class\": \"DerivedRoofline\",\n    \"measured_hardware_claims_permitted\": false,\n    \"llama31_8b_5reply_outputs\": 7695578880,\n    \"projected_obpc_v3_claims_gb\": {:.2},\n    \"projected_obry_v1_served_gb\": {:.2},\n    \"projected_claims_savings_gb\": {:.2}\n  }}\n}}",
+        "{{\n  \"evidence_class\": \"cpu_host_surrogate\",\n  \"fixture\": {{\"rows\": {ROWS}, \"k\": {K}, \"positions\": {positions}, \"replies\": {replies}, \"total_outputs\": {total_outputs}, \"regime\": \"{:?}\", \"carry_depth\": {}, \"u_limbs\": {}, \"committed_cols_stage_a\": {}, \"committed_cols_stage_b\": {}}},\n  \"baseline_obpc_v3_compact_obpo\": {{\n    \"claims_bytes\": {obpc_bytes},\n    \"claims_bytes_per_output\": {:.4},\n    \"obpo_bytes\": {obpo_v2_bytes},\n    \"total_bytes\": {},\n    \"prove_wall_ms\": {:.3},\n    \"verify_wall_ms\": {:.3}\n  }},\n  \"rfc0015_stage_a_compact\": {{\n    \"obry_v1_bytes\": {obry_bytes},\n    \"obry_bytes_per_output\": {:.4},\n    \"claims_frame_cut_ratio\": {:.4},\n    \"obrs_v1_bytes\": {},\n    \"obpo_v3_bytes\": {},\n    \"total_bytes\": {},\n    \"prove_wall_ms\": {:.3},\n    \"verify_wall_ms\": {:.3}\n  }},\n  \"rfc0015_stage_b_committed_y\": {{\n    \"obry_bytes\": 0,\n    \"y_col_index\": {},\n    \"active_bf16_keys\": {sb_active_keys},\n    \"pushforwards_bytes\": {sb_pushforward_bytes},\n    \"wit_pcs_bytes\": {sb_wit_pcs_bytes},\n    \"obrb_v1_bytes\": {},\n    \"obpo_v3_bytes\": {},\n    \"total_bytes\": {sb_total_bytes},\n    \"total_cut_vs_baseline\": {:.4},\n    \"prove_wall_ms\": {:.3},\n    \"verify_wall_ms\": {:.3}\n  }},\n  \"derived_roofline\": {{\n    \"evidence_class\": \"DerivedRoofline\",\n    \"measured_hardware_claims_permitted\": false,\n    \"llama31_8b_5reply_outputs\": 7695578880,\n    \"projected_obpc_v3_claims_gb\": {:.2},\n    \"projected_obry_v1_served_gb\": {:.2},\n    \"projected_stage_b_served_gb\": 0.00,\n    \"projected_stage_a_claims_savings_gb\": {:.2},\n    \"projected_stage_b_claims_savings_gb\": {:.2}\n  }}\n}}",
         preview.regime,
         preview.carry_depth,
         preview.u_limbs,
         preview.committed_column_count(),
+        preview.committed_column_count() + 1,
         obpc_b_per_out,
         obpc_bytes + obpo_v2_bytes,
         base_prove_ms,
@@ -390,9 +439,16 @@ fn main() -> Result<(), Box<dyn Error>> {
         obry_bytes + receipt.obrs.len() + receipt.obpo.len(),
         stage_a_prove_ms,
         stage_a_verify_ms,
+        sb_verified.y_col_index,
+        sb_receipt.obrb.len(),
+        sb_receipt.obpo.len(),
+        stage_b_total_cut_ratio,
+        stage_b_prove_ms,
+        stage_b_verify_ms,
         derived_obpc_session_gb,
         derived_obry_session_gb,
         derived_obpc_session_gb - derived_obry_session_gb,
+        derived_obpc_session_gb,
     );
     Ok(())
 }

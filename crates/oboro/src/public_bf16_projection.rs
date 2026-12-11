@@ -33,6 +33,7 @@ mod joint;
 pub mod obry_packed;
 mod packed;
 pub mod profile;
+pub mod stage_b;
 pub mod succinct;
 mod wire;
 pub(crate) use joint::{raw_claims_frame_digest, SharedCohortActivations, CLAIMS_PACKED_VERSION};
