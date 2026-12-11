@@ -111,9 +111,11 @@ step_fmt() {
 }
 
 step_dag_and_formal() {
-    python3 scripts/check-workspace-dag.py
+    export PYTHONDONTWRITEBYTECODE=1
+    python3 -B scripts/check-workspace-dag.py
     python3 -B formal/check.py
     python3 -B -m unittest discover -s formal
+    python3 -B -m unittest discover -s scripts/tests
 }
 
 step_unused_deps() {
@@ -188,7 +190,7 @@ for name in ("models", "comparison", "demo", "inspect", "verification"):
     assert report["schema_version"] == 1, name
 PYTHON
 
-    python3 scripts/generate-bf16-unary.py --check
+    python3 -B scripts/generate-bf16-unary.py --check
 
     if [[ "$mode" == "full" ]]; then
         cargo build --workspace --release --locked --offline

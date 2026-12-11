@@ -9,9 +9,16 @@ import struct
 import unittest
 from pathlib import Path
 
-import numpy as np
+try:
+    import numpy as np
+except ImportError:
+    np = None
 
-repack = runpy.run_path(str(Path(__file__).resolve().parents[1] / "h200/repack.py"))
+repack = (
+    runpy.run_path(str(Path(__file__).resolve().parents[1] / "h200/repack.py"))
+    if np is not None
+    else None
+)
 
 
 def reference(values):
@@ -26,6 +33,7 @@ def reference(values):
     return out
 
 
+@unittest.skipIf(np is None, "requires numpy")
 class Diagonals(unittest.TestCase):
     def test_signed_extremes_odd_tail_all_widths_and_malformed_padding(self):
         random = np.random.default_rng(42)
@@ -61,6 +69,7 @@ class Diagonals(unittest.TestCase):
                 self.assertEqual(packed, raw)
 
 
+@unittest.skipIf(np is None, "requires numpy")
 class Publication(unittest.TestCase):
     def test_interrupted_part_resumes_and_publishes_only_canonical_part_names(self):
         names = [f"group-{g:02}.tar" for g in range(32)] + ["openings.tar"]
