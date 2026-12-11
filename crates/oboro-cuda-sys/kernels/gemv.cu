@@ -11,6 +11,7 @@
 #include "carry_collapse.cuh"
 #include "dot.cuh"
 #include "circle.cuh"
+#include "ext16_pcs.cuh"
 #include "sha512.cuh"
 #include "source.cuh"
 

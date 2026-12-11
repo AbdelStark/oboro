@@ -84,15 +84,273 @@ __device__ __forceinline__ uint32_t swap32(uint32_t x) {
     return __byte_perm(x, 0, 0x0123);
 }
 
+constexpr uint32_t m31_prime = 2147483647u;
+
+// Non-eliminable volatile zeroization for shared memory (prevents CWE-14 dead-store
+// elimination under nvcc/cicc -O3, emitting st.volatile.shared.u32 with zero spill).
+template <unsigned Count>
+__device__ __forceinline__ void volatile_zero_u32(uint32_t *dst) {
+    volatile uint32_t *v = dst;
+    #pragma unroll
+    for (unsigned w = 0u; w < Count; ++w) {
+        v[w] = 0u;
+    }
+}
+
+__device__ __forceinline__ uint64_t be64_from_words(const uint32_t *row, unsigned k) {
+    return (static_cast<uint64_t>(swap32(row[2u * k])) << 32) | swap32(row[2u * k + 1u]);
+}
+
+// Hash one RFC-0003 internal Merkle parent node from two 64-byte child digests
+// stored as 16 little-endian u32 words each in left[0..15] and right[0..15].
+__device__ __forceinline__ void hash_merkle_pair_words(
+    const uint32_t *left, const uint32_t *right, uint64_t (&state)[8]) {
+    const auto word64 = [&](unsigned k) -> uint64_t {
+        return k < 8u ? be64_from_words(left, k) : be64_from_words(right, k - 8u);
+    };
+    begin(state);
+    compress(state, [&](unsigned i) -> uint64_t {
+        const uint64_t hi = (i == 0u) ? 0x01ull : (word64(i - 1u) & 0xffull);
+        return (hi << 56) | (word64(i) >> 8);
+    });
+    const uint64_t last_byte = word64(15u) & 0xffull;
+    compress(state, [&](unsigned i) -> uint64_t {
+        if (i == 0u) return (last_byte << 56) | (0x80ull << 48);
+        return i == 15u ? 129ull * 8ull : 0ull;
+    });
+}
+
+// Hash the 128-byte RFC-0003 VZP leaf header using 16 little-endian u32 salt words
+// staged in SMEM (salt_words[0..15]), avoiding uncoalesced byte reads.
+__device__ __forceinline__ void compress_vzp_header_words(
+    uint64_t (&state)[8], uint32_t source, uint32_t rows, uint64_t index,
+    const uint32_t *salt_words) {
+    const uint32_t src_be = swap32(source);
+    const uint32_t rows_be = swap32(rows);
+    const uint32_t idx_lo_be = swap32(static_cast<uint32_t>(index));
+    const uint32_t idx_hi_be = swap32(static_cast<uint32_t>(index >> 32));
+    compress(state, [&](unsigned i) -> uint64_t {
+        if (i == 0u) return 0x4f424f524f2d565aull;  // "OBORO-VZ"
+        if (i == 1u) {
+            return (0x5031ull << 48) | (static_cast<uint64_t>(src_be) << 16) |
+                   static_cast<uint64_t>(rows_be >> 16);
+        }
+        if (i == 2u) {
+            return (static_cast<uint64_t>(rows_be & 0xffffu) << 48) |
+                   (static_cast<uint64_t>(idx_lo_be) << 16) |
+                   static_cast<uint64_t>(idx_hi_be >> 16);
+        }
+        if (i == 3u) {
+            return (static_cast<uint64_t>(idx_hi_be & 0xffffu) << 48) |
+                   (be64_from_words(salt_words, 0u) >> 16);
+        }
+        if (i <= 10u) {
+            return ((be64_from_words(salt_words, i - 4u) & 0xffffull) << 48) |
+                   (be64_from_words(salt_words, i - 3u) >> 16);
+        }
+        if (i == 11u) {
+            return (be64_from_words(salt_words, 7u) & 0xffffull) << 48;
+        }
+        return 0ull;
+    });
+}
+
 } // namespace oboro_sha512
 
 // Cell (column c, row r) is columns[c * col_stride + r * row_stride]: (rows, 1)
 // for flattened columns, (1, n) for a row-major codeword of width n.
-extern "C" __global__ void oboro_sha512_leaves_sm90(
+// Fast path (blockDim.x == 128, 16-byte aligned salts/out): coalesced uint4 SMEM
+// salt staging (immediately wiped after header compression), warp-level coalesced
+// uint4 column loading & bank-conflict-free transpose for flattened column-major
+// layouts (row_stride == 1 && col_stride == rows), and coalesced uint4 digest stores.
+extern "C" __global__ __launch_bounds__(128) void oboro_sha512_leaves_sm90(
     const uint32_t *columns, const uint8_t *salts, uint8_t *out, uint32_t source,
     uint32_t rows, uint64_t first_index, uint32_t count,
     uint64_t col_stride, uint64_t row_stride) {
     using namespace oboro_sha512;
+    const bool coalesced = blockDim.x == 128u && blockDim.y == 1u && blockDim.z == 1u &&
+        (((reinterpret_cast<uintptr_t>(salts) | reinterpret_cast<uintptr_t>(out)) & 15u) == 0u);
+    if (coalesced) {
+        // 16.5 KB padded per-warp SMEM (stride 33 u32 => zero bank conflicts):
+        // reused for coalesced uint4 salt load, warp column transpose, and uint4 output store.
+        __shared__ uint32_t smem[4][32][33];
+        const uint64_t block_base = static_cast<uint64_t>(blockIdx.x) * 128u;
+        if (block_base >= count) return;  // uniform across CTA
+        const uint32_t rem = static_cast<uint32_t>(count - block_base);
+        const uint32_t block_count = rem < 128u ? rem : 128u;
+        const unsigned tid = threadIdx.x;
+        const unsigned warp = tid >> 5;
+        const unsigned lane = tid & 31u;
+
+        // 1. Coalesced uint4 load of per-leaf 64-byte secret salts into SMEM.
+        const uint4 *salt4 = reinterpret_cast<const uint4 *>(salts + 64ull * block_base);
+        const uint32_t salt_vecs = block_count * 4u;
+        for (uint32_t q = tid; q < salt_vecs; q += 128u) {
+            const uint4 v = salt4[q];
+            const uint32_t c = q >> 2;
+            const uint32_t w = (q & 3u) << 2;
+            uint32_t *dst_row = smem[c >> 5][c & 31u];
+            dst_row[w + 0u] = v.x;
+            dst_row[w + 1u] = v.y;
+            dst_row[w + 2u] = v.z;
+            dst_row[w + 3u] = v.w;
+        }
+        __syncthreads();
+
+        uint64_t state[8];
+        if (tid < block_count) {
+            begin(state);
+            compress_vzp_header_words(state, source, rows, first_index + block_base + tid,
+                                      smem[warp][lane]);
+        }
+        __syncthreads();
+
+        // Unconditionally wipe all secret salt words from SMEM immediately after header block.
+        volatile_zero_u32<16u>(smem[warp][lane]);
+        __syncthreads();
+
+        const uint32_t full_blocks = rows / 32u;
+        const unsigned tail = rows % 32u;
+        const uint64_t bits = 1024ull + 32ull * rows;
+
+        // 2. Hash column bodies (branch condition is uniform across the entire CTA).
+        if (row_stride == 1ull && col_stride == rows) {
+            const uint32_t warp_start = warp * 32u;
+            const uint32_t warp_count = block_count > warp_start
+                ? ((block_count - warp_start) < 32u ? (block_count - warp_start) : 32u)
+                : 0u;
+            const uint64_t warp_col_base = block_base + warp_start;
+            const bool col_uint4_ok =
+                ((reinterpret_cast<uintptr_t>(columns) & 15u) == 0u) && ((rows & 3u) == 0u);
+
+            for (uint32_t blk = 0u; blk < full_blocks; ++blk) {
+                if (col_uint4_ok) {
+                    const unsigned vec = lane & 7u;
+                    const unsigned sub_c = lane >> 3;  // 0..3
+                    for (unsigned base_c = 0u; base_c < warp_count; base_c += 4u) {
+                        const unsigned c = base_c + sub_c;
+                        if (c < warp_count) {
+                            const uint4 *col4 = reinterpret_cast<const uint4 *>(
+                                columns + (warp_col_base + c) * rows + 32ull * blk);
+                            const uint4 v = col4[vec];
+                            if (v.x >= m31_prime || v.y >= m31_prime ||
+                                v.z >= m31_prime || v.w >= m31_prime) {
+                                asm volatile("trap;");
+                            }
+                            uint32_t *dst_row = smem[warp][c];
+                            dst_row[vec * 4u + 0u] = v.x;
+                            dst_row[vec * 4u + 1u] = v.y;
+                            dst_row[vec * 4u + 2u] = v.z;
+                            dst_row[vec * 4u + 3u] = v.w;
+                        }
+                    }
+                } else {
+                    for (unsigned c = 0u; c < warp_count; ++c) {
+                        const uint32_t v = columns[(warp_col_base + c) * rows + 32ull * blk + lane];
+                        if (v >= m31_prime) asm volatile("trap;");
+                        smem[warp][c][lane] = v;
+                    }
+                }
+                __syncwarp();
+                if (lane < warp_count) {
+                    const uint32_t *my_row = smem[warp][lane];
+                    compress(state, [&](unsigned i) -> uint64_t {
+                        return be64_from_words(my_row, i);
+                    });
+                }
+                __syncwarp();
+            }
+
+            const uint64_t tail_off = rows - tail;
+            for (unsigned c = 0u; c < warp_count; ++c) {
+                if (lane < tail) {
+                    const uint32_t v = columns[(warp_col_base + c) * rows + tail_off + lane];
+                    if (v >= m31_prime) asm volatile("trap;");
+                    smem[warp][c][lane] = v;
+                }
+            }
+            __syncwarp();
+            if (lane < warp_count) {
+                const uint32_t *my_row = smem[warp][lane];
+                compress(state, [&](unsigned i) -> uint64_t {
+                    if (i == 15u && tail <= 27u) return bits;
+                    const unsigned at = 2u * i;
+                    const auto half = [&](unsigned j) -> uint32_t {
+                        if (j < tail) return swap32(my_row[j]);
+                        return j == tail ? 0x80000000u : 0u;
+                    };
+                    return (static_cast<uint64_t>(half(at)) << 32) | half(at + 1u);
+                });
+                if (tail > 27u) {
+                    compress(state, [&](unsigned i) -> uint64_t { return i == 15u ? bits : 0ull; });
+                }
+            }
+        } else {
+            // Row-major (col_stride == 1, row_stride == N) is already 128-byte coalesced across warps.
+            if (tid < block_count) {
+                const uint64_t base = (block_base + tid) * col_stride;
+                for (uint32_t blk = 0u; blk < full_blocks; ++blk) {
+                    compress(state, [&](unsigned i) -> uint64_t {
+                        const uint64_t pos = base + (32ull * blk + 2u * i) * row_stride;
+                        const uint32_t w0 = columns[pos];
+                        const uint32_t w1 = columns[pos + row_stride];
+                        if (w0 >= m31_prime || w1 >= m31_prime) asm volatile("trap;");
+                        return (static_cast<uint64_t>(swap32(w0)) << 32) | swap32(w1);
+                    });
+                }
+                const uint64_t tail_start = base + (rows - tail) * row_stride;
+                compress(state, [&](unsigned i) -> uint64_t {
+                    if (i == 15u && tail <= 27u) return bits;
+                    const unsigned at = 2u * i;
+                    const auto half = [&](unsigned j) -> uint32_t {
+                        if (j < tail) {
+                            const uint32_t w = columns[tail_start + j * row_stride];
+                            if (w >= m31_prime) asm volatile("trap;");
+                            return swap32(w);
+                        }
+                        return j == tail ? 0x80000000u : 0u;
+                    };
+                    return (static_cast<uint64_t>(half(at)) << 32) | half(at + 1u);
+                });
+                if (tail > 27u) {
+                    compress(state, [&](unsigned i) -> uint64_t { return i == 15u ? bits : 0ull; });
+                }
+            }
+        }
+        __syncthreads();
+
+        // 3. Coalesced uint4 store of 64-byte leaf digests via SMEM.
+        if (tid < block_count) {
+            uint32_t *dst_row = smem[warp][lane];
+            #pragma unroll
+            for (unsigned k = 0u; k < 8u; ++k) {
+                dst_row[2u * k + 0u] = swap32(static_cast<uint32_t>(state[k] >> 32));
+                dst_row[2u * k + 1u] = swap32(static_cast<uint32_t>(state[k]));
+            }
+        }
+        __syncthreads();
+
+        uint4 *dst4 = reinterpret_cast<uint4 *>(out + 64ull * block_base);
+        const uint32_t out_vecs = block_count * 4u;
+        for (uint32_t q = tid; q < out_vecs; q += 128u) {
+            const uint32_t c = q >> 2;
+            const uint32_t w = (q & 3u) << 2;
+            const uint32_t *src_row = smem[c >> 5][c & 31u];
+            uint4 v;
+            v.x = src_row[w + 0u];
+            v.y = src_row[w + 1u];
+            v.z = src_row[w + 2u];
+            v.w = src_row[w + 3u];
+            dst4[q] = v;
+        }
+        __syncthreads();
+
+        // Wipe SMEM witness/digest residue before CTA exit.
+        volatile_zero_u32<32u>(smem[warp][lane]);
+        __syncthreads();
+        return;
+    }
+
     const uint64_t col = static_cast<uint64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
     if (col >= count) return;
     const uint64_t index = first_index + col;
@@ -112,8 +370,10 @@ extern "C" __global__ void oboro_sha512_leaves_sm90(
     for (uint32_t block = 0; block < rows / 32; ++block) {
         compress(state, [&](unsigned i) {
             const uint64_t pos = base + (32ull * block + 2 * i) * row_stride;
-            return (static_cast<uint64_t>(swap32(columns[pos])) << 32)
-                 | swap32(columns[pos + row_stride]);
+            const uint32_t w0 = columns[pos];
+            const uint32_t w1 = columns[pos + row_stride];
+            if (w0 >= m31_prime || w1 >= m31_prime) asm volatile("trap;");
+            return (static_cast<uint64_t>(swap32(w0)) << 32) | swap32(w1);
         });
     }
     const unsigned tail = rows % 32;
@@ -124,7 +384,11 @@ extern "C" __global__ void oboro_sha512_leaves_sm90(
         if (i == 15 && tail <= 27) return bits;
         const unsigned at = 2 * i;
         const auto half = [&](unsigned j) -> uint32_t {
-            if (j < tail) return swap32(columns[tail_start + j * row_stride]);
+            if (j < tail) {
+                const uint32_t w = columns[tail_start + j * row_stride];
+                if (w >= m31_prime) asm volatile("trap;");
+                return swap32(w);
+            }
             return j == tail ? 0x80000000u : 0u;
         };
         return (static_cast<uint64_t>(half(at)) << 32) | half(at + 1);
@@ -133,6 +397,102 @@ extern "C" __global__ void oboro_sha512_leaves_sm90(
         compress(state, [&](unsigned i) -> uint64_t { return i == 15 ? bits : 0; });
     }
     finish(state, out + 64 * col);
+}
+
+// Fused multi-level SMEM subtree Merkle builder:
+// Collapses `levels` in 1..=6 Merkle tree levels (`2..64` child digests -> `1` parent
+// digest per subtree) inside 17 KB bank-conflict-free SMEM (`smem[256][17]`), processing
+// up to `256 >> levels` subtrees per CTA for 100% initial warp occupancy.
+// - emit_all_levels == 0: writes only the `num_subtrees` top parent digests (`out`).
+// - emit_all_levels == 1: writes every computed level `s = 0..levels-1` contiguously at
+//   node offset `total_in - (total_in >> s)` for Q44 authentication path openings, while
+//   eliminating all intermediate HBM reads and cutting kernel launches 4x-6x.
+// Zero thread divergence around __syncthreads(); SMEM wiped before CTA exit.
+extern "C" __global__ __launch_bounds__(128) void oboro_sha512_subtree_sm90(
+    const uint8_t *in_nodes, uint8_t *out, uint32_t num_subtrees,
+    uint32_t levels, uint32_t emit_all_levels) {
+    using namespace oboro_sha512;
+    if (levels < 1u || levels > 6u || emit_all_levels > 1u || num_subtrees == 0u ||
+        blockDim.x != 128u || blockDim.y != 1u || blockDim.z != 1u ||
+        gridDim.y != 1u || gridDim.z != 1u ||
+        (((reinterpret_cast<uintptr_t>(in_nodes) | reinterpret_cast<uintptr_t>(out)) & 15u) != 0u)) {
+        asm volatile("trap;");
+        return;
+    }
+    __shared__ uint32_t smem[256][17];
+    const uint32_t max_subtrees = 256u >> levels;
+    const uint64_t total_in = static_cast<uint64_t>(num_subtrees) << levels;
+    const unsigned tid = threadIdx.x;
+
+    for (uint64_t block_base = static_cast<uint64_t>(blockIdx.x) * max_subtrees;
+         block_base < num_subtrees;
+         block_base += static_cast<uint64_t>(gridDim.x) * max_subtrees) {
+        const uint32_t rem = static_cast<uint32_t>(num_subtrees - block_base);
+        const uint32_t block_subtrees = rem < max_subtrees ? rem : max_subtrees;
+        const uint32_t block_nodes = block_subtrees << levels;
+
+        const uint4 *src4 = reinterpret_cast<const uint4 *>(
+            in_nodes + ((block_base << levels) * 64ull));
+        const uint32_t in_vecs = block_nodes * 4u;
+        for (uint32_t q = tid; q < in_vecs; q += 128u) {
+            const uint4 v = src4[q];
+            const uint32_t n = q >> 2;
+            const uint32_t w = (q & 3u) << 2;
+            smem[n][w + 0u] = v.x;
+            smem[n][w + 1u] = v.y;
+            smem[n][w + 2u] = v.z;
+            smem[n][w + 3u] = v.w;
+        }
+        __syncthreads();
+
+        for (uint32_t s = 0u; s < levels; ++s) {
+            const uint32_t active_pairs = block_nodes >> (s + 1u);
+            uint64_t state[8];
+            if (tid < active_pairs) {
+                hash_merkle_pair_words(smem[2u * tid], smem[2u * tid + 1u], state);
+            }
+            __syncthreads();
+
+            if (tid < active_pairs) {
+                uint32_t *dst_row = smem[tid];
+                #pragma unroll
+                for (unsigned k = 0u; k < 8u; ++k) {
+                    dst_row[2u * k + 0u] = swap32(static_cast<uint32_t>(state[k] >> 32));
+                    dst_row[2u * k + 1u] = swap32(static_cast<uint32_t>(state[k]));
+                }
+            }
+            __syncthreads();
+
+            if (emit_all_levels != 0u || (s + 1u) == levels) {
+                uint8_t *dst_ptr;
+                if (emit_all_levels != 0u) {
+                    const uint64_t level_offset = total_in - (total_in >> s);
+                    const uint64_t cta_offset = block_base << (levels - 1u - s);
+                    dst_ptr = out + (level_offset + cta_offset) * 64ull;
+                } else {
+                    dst_ptr = out + block_base * 64ull;
+                }
+                uint4 *dst4 = reinterpret_cast<uint4 *>(dst_ptr);
+                const uint32_t out_vecs = active_pairs * 4u;
+                for (uint32_t q = tid; q < out_vecs; q += 128u) {
+                    const uint32_t n = q >> 2;
+                    const uint32_t w = (q & 3u) << 2;
+                    uint4 v;
+                    v.x = smem[n][w + 0u];
+                    v.y = smem[n][w + 1u];
+                    v.z = smem[n][w + 2u];
+                    v.w = smem[n][w + 3u];
+                    dst4[q] = v;
+                }
+            }
+        }
+        __syncthreads();
+
+        for (uint32_t n = tid; n < 256u; n += 128u) {
+            volatile_zero_u32<16u>(smem[n]);
+        }
+        __syncthreads();
+    }
 }
 
 extern "C" __global__ __launch_bounds__(128) void oboro_sha512_parents_sm90(

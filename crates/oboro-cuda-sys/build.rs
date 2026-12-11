@@ -42,6 +42,7 @@ fn main() {
         "kernels/carry_collapse.cuh",
         "kernels/dot.cuh",
         "kernels/circle.cuh",
+        "kernels/ext16_pcs.cuh",
         "kernels/sha512.cuh",
         "kernels/source.cuh",
     ] {

@@ -256,6 +256,145 @@ impl GpuKernelBackend for CudaKernelBackend {
             .map_err(device_error)
     }
 
+    fn sha512_merkle_subtree(
+        &self,
+        children: &[[u8; 64]],
+        levels: u32,
+        emit_all_levels: bool,
+        out: &mut [[u8; 64]],
+    ) -> Result<(), CudaError> {
+        circle_merkle::check_subtree(children.len(), levels, emit_all_levels, out.len())?;
+        self.device
+            .sha512_merkle_subtree(children, levels, emit_all_levels, out)
+            .map_err(device_error)
+    }
+
+    fn circle_fft_batch_ext16(
+        &self,
+        rows: &mut [Ext16M31],
+        row_len: usize,
+        direction: FftDirection,
+    ) -> Result<(), CudaError> {
+        let log = circle_merkle::circle_ext16_log(rows.len(), row_len)?;
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let plan = CircleFftPlan::cached(log).map_err(circle_merkle::circle_error)?;
+        let twiddles = match direction {
+            FftDirection::Forward => plan.forward_twiddles(),
+            FftDirection::Inverse => plan.inverse_twiddles(),
+        };
+        let mut table = reserved_vec(twiddles.len())?;
+        table.extend(twiddles.iter().map(|t| t.value()));
+        let mut words = ext16_to_words(rows)?;
+        let mode = u32::from(direction == FftDirection::Inverse);
+        self.device
+            .circle_fft_ext16(words.expose_secret_mut(), row_len, mode, &table)
+            .map_err(device_error)?;
+        words_into_ext16(words.expose_secret(), rows)
+    }
+
+    fn ext16_fold_rows(
+        &self,
+        table: &[Ext16M31],
+        width: usize,
+        challenge: Ext16M31,
+    ) -> Result<Vec<Ext16M31>, CudaError> {
+        if width == 0 || table.len() % (2 * width) != 0 {
+            return Err(CudaError::InvalidKernelShape {
+                reason: "Ext16 fold_rows requires nonzero width and even row pairs",
+            });
+        }
+        let half = table.len() / 2;
+        if half == 0 {
+            return Ok(Vec::new());
+        }
+        let src = ext16_to_words(table)?;
+        let ch: [u32; 16] = challenge.to_m31_limbs().map(M31::value);
+        let mut out_words = Redacted::new(reserved_vec(half * 16)?);
+        out_words.expose_secret_mut().resize(half * 16, 0u32);
+        self.device
+            .ext16_fold_rows(
+                src.expose_secret(),
+                &ch,
+                width,
+                out_words.expose_secret_mut(),
+            )
+            .map_err(device_error)?;
+        let mut out = reserved_vec(half)?;
+        out.resize(half, Ext16M31::ZERO);
+        words_into_ext16(out_words.expose_secret(), &mut out)?;
+        Ok(out)
+    }
+
+    fn ext16_row_round(
+        &self,
+        data: &[Ext16M31],
+        weights: &[Ext16M31],
+        width: usize,
+    ) -> Result<[Ext16M31; 3], CudaError> {
+        if width == 0 || data.len() != weights.len() || data.len() % (2 * width) != 0 {
+            return Err(CudaError::InvalidKernelShape {
+                reason: "Ext16 row_round requires equal-length even row pairs and nonzero width",
+            });
+        }
+        if data.is_empty() {
+            return Ok([Ext16M31::ZERO; 3]);
+        }
+        let d_words = ext16_to_words(data)?;
+        let w_words = ext16_to_words(weights)?;
+        let raw = self
+            .device
+            .ext16_row_round(d_words.expose_secret(), w_words.expose_secret(), width)
+            .map_err(device_error)?;
+        let mut out = [Ext16M31::ZERO; 3];
+        words_into_ext16(&raw, &mut out)?;
+        Ok(out)
+    }
+
+    fn ext16_batched_weights(
+        &self,
+        log_domain: u32,
+        running: &[Ext16M31],
+        indices: &[usize],
+        betas: &[Ext16M31],
+    ) -> Result<Vec<Ext16M31>, CudaError> {
+        if !(1..=20).contains(&log_domain) || indices.len() != betas.len() {
+            return Err(CudaError::InvalidKernelShape {
+                reason: "invalid Ext16 batched_weights geometry",
+            });
+        }
+        let n = 1usize << log_domain;
+        let idx_u32 = indices
+            .iter()
+            .map(|&i| u32::try_from(i))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| CudaError::InvalidKernelShape {
+                reason: "query index exceeds u32",
+            })?;
+        let r_words = ext16_to_words(running)?;
+        let b_words = ext16_to_words(betas)?;
+        let twiddles = forward_table(n)?;
+        let mut out_words = Redacted::new(reserved_vec(running.len() * 16)?);
+        out_words
+            .expose_secret_mut()
+            .resize(running.len() * 16, 0u32);
+        self.device
+            .ext16_batched_weights(
+                log_domain,
+                r_words.expose_secret(),
+                &idx_u32,
+                b_words.expose_secret(),
+                &twiddles,
+                out_words.expose_secret_mut(),
+            )
+            .map_err(device_error)?;
+        let mut out = reserved_vec(running.len())?;
+        out.resize(running.len(), Ext16M31::ZERO);
+        words_into_ext16(out_words.expose_secret(), &mut out)?;
+        Ok(out)
+    }
+
     fn sha512_salted_leaves(
         &self,
         source_id: u32,
@@ -620,6 +759,31 @@ fn canonical_words(values: &[M31]) -> Result<Redacted<Vec<u32>>, CudaError> {
     out.expose_secret_mut()
         .extend(values.iter().map(|v| v.value()));
     Ok(out)
+}
+
+fn ext16_to_words(values: &[Ext16M31]) -> Result<Redacted<Vec<u32>>, CudaError> {
+    let words = values
+        .len()
+        .checked_mul(16)
+        .ok_or(CudaError::AllocationFailed)?;
+    let mut out = Redacted::new(reserved_vec(words)?);
+    for &v in values {
+        out.expose_secret_mut()
+            .extend(v.to_m31_limbs().map(M31::value));
+    }
+    Ok(out)
+}
+
+fn words_into_ext16(words: &[u32], dst: &mut [Ext16M31]) -> Result<(), CudaError> {
+    if words.len() != dst.len() * 16 || words.iter().any(|&v| v >= M31_PRIME) {
+        return Err(CudaError::KernelLaunchFailed {
+            reason: "noncanonical Ext16M31 output or length mismatch",
+        });
+    }
+    for (slot, chunk) in dst.iter_mut().zip(words.chunks_exact(16)) {
+        *slot = Ext16M31::from_m31_limbs(std::array::from_fn(|i| M31::new(chunk[i])));
+    }
+    Ok(())
 }
 
 fn resolve_probe_geometry(

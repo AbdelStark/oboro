@@ -382,6 +382,343 @@ impl CudaDevice {
             Err(DeviceError::Unavailable)
         }
     }
+
+    /// Collapse `levels` (`1..=6`) Merkle tree levels in a single SMEM subtree
+    /// kernel launch (`2..=64` children -> `1` parent per subtree).
+    /// When `emit_all_levels` is `false`, `out` receives `children.len() >> levels`
+    /// subtree roots; when `true`, `out` receives every intermediate layer
+    /// contiguously (`children.len() - (children.len() >> levels)` digests).
+    pub fn sha512_merkle_subtree(
+        &self,
+        children: &[[u8; 64]],
+        levels: u32,
+        emit_all_levels: bool,
+        out: &mut [[u8; 64]],
+    ) -> Result<(), DeviceError> {
+        let num_subtrees = subtree_shape(
+            children.len(),
+            levels,
+            emit_all_levels,
+            out.len(),
+            self.arena.cap_bytes(),
+        )?;
+        if num_subtrees == 0 {
+            return Ok(());
+        }
+        #[cfg(oboro_hopper_image)]
+        {
+            let mut staged = initialized(out.len(), [0; 64])?;
+            self.driver.sha512_subtree(
+                children,
+                &mut staged,
+                num_subtrees,
+                levels,
+                emit_all_levels,
+            )?;
+            out.copy_from_slice(&staged);
+            staged.zeroize_in_place();
+            Ok(())
+        }
+        #[cfg(not(oboro_hopper_image))]
+        {
+            let _ = (levels, emit_all_levels);
+            Err(DeviceError::Unavailable)
+        }
+    }
+
+    /// Transform complete contiguous `Ext16M31` rows (16 canonical `M31` words
+    /// per element) on the standard odd Circle coset.
+    /// `mode`: `0` = Forward, `1` = Inverse, `2` = Transpose (`G^T`).
+    pub fn circle_fft_ext16(
+        &self,
+        words: &mut [u32],
+        row_len: usize,
+        mode: u32,
+        twiddles: &[u32],
+    ) -> Result<(), DeviceError> {
+        if mode > 2 {
+            return Err(DeviceError::Shape);
+        }
+        let rows = circle_ext16_shape(words.len(), row_len, self.arena.cap_bytes())?;
+        if rows == 0 && twiddles.is_empty() {
+            return Ok(());
+        }
+        if twiddles.len() != row_len - 1 || twiddles.contains(&0) {
+            return Err(DeviceError::Shape);
+        }
+        canonical(twiddles)?;
+        canonical(words)?;
+        if rows == 0 {
+            return Ok(());
+        }
+        #[cfg(oboro_hopper_image)]
+        {
+            let mut output = initialized(words.len(), 0)?;
+            self.driver
+                .fft_ext16(words, twiddles, &mut output, row_len.ilog2(), rows, mode)?;
+            words.copy_from_slice(&output);
+            output.zeroize_in_place();
+            Ok(())
+        }
+        #[cfg(not(oboro_hopper_image))]
+        {
+            let _ = mode;
+            Err(DeviceError::Unavailable)
+        }
+    }
+
+    /// Fold pairs of `Ext16M31` rows: `out[p * width + b] = a + challenge * (b - a)`.
+    pub fn ext16_fold_rows(
+        &self,
+        src: &[u32],
+        challenge: &[u32; 16],
+        width: usize,
+        out: &mut [u32],
+    ) -> Result<(), DeviceError> {
+        let (pairs, width_u32) =
+            ext16_fold_shape(src.len(), out.len(), width, self.arena.cap_bytes())?;
+        canonical(src)?;
+        canonical(challenge)?;
+        if pairs == 0 {
+            return Ok(());
+        }
+        #[cfg(oboro_hopper_image)]
+        {
+            let mut staged = initialized(out.len(), 0)?;
+            self.driver
+                .ext16_fold_rows(src, challenge, &mut staged, pairs, width_u32)?;
+            out.copy_from_slice(&staged);
+            staged.zeroize_in_place();
+            Ok(())
+        }
+        #[cfg(not(oboro_hopper_image))]
+        {
+            let _ = width_u32;
+            Err(DeviceError::Unavailable)
+        }
+    }
+
+    /// Evaluate `[dot(a, u), dot(b, v), dot(2b - a, 2v - u)]` over `Ext16M31`
+    /// row pairs in a single fused GPU pass using 4-product `u64` + `Acc96`.
+    pub fn ext16_row_round(
+        &self,
+        data: &[u32],
+        weights: &[u32],
+        width: usize,
+    ) -> Result<[u32; 48], DeviceError> {
+        let (pairs, width_u32) =
+            ext16_row_round_shape(data.len(), weights.len(), width, self.arena.cap_bytes())?;
+        canonical(data)?;
+        canonical(weights)?;
+        if pairs == 0 {
+            return Ok([0u32; 48]);
+        }
+        #[cfg(oboro_hopper_image)]
+        {
+            let mut out = [0u32; 48];
+            self.driver
+                .ext16_row_round(data, weights, &mut out, pairs, width_u32)?;
+            Ok(out)
+        }
+        #[cfg(not(oboro_hopper_image))]
+        {
+            let _ = width_u32;
+            Err(DeviceError::Unavailable)
+        }
+    }
+
+    /// Compute `out = running + (G^T * sparse(indices, betas))[..running.len()]`
+    /// entirely inside device HBM.
+    pub fn ext16_batched_weights(
+        &self,
+        log_domain: u32,
+        running: &[u32],
+        indices: &[u32],
+        betas: &[u32],
+        twiddles: &[u32],
+        out: &mut [u32],
+    ) -> Result<(), DeviceError> {
+        let (prefix_len, betas_offset, aux_bytes, work_bytes) = ext16_batched_weights_shape(
+            log_domain,
+            running.len(),
+            indices,
+            betas.len(),
+            twiddles,
+            out.len(),
+            self.arena.cap_bytes(),
+        )?;
+        canonical(running)?;
+        canonical(betas)?;
+        canonical(twiddles)?;
+        #[cfg(oboro_hopper_image)]
+        {
+            let mut aux = initialized(aux_bytes, 0u8)?;
+            for (i, &idx) in indices.iter().enumerate() {
+                aux[4 * i..4 * i + 4].copy_from_slice(&idx.to_le_bytes());
+            }
+            for (i, &w) in betas.iter().enumerate() {
+                let off = betas_offset + 4 * i;
+                aux[off..off + 4].copy_from_slice(&w.to_le_bytes());
+            }
+            let mut staged = initialized(out.len(), 0u32)?;
+            let res = self.driver.ext16_batched_weights(
+                running,
+                twiddles,
+                &aux,
+                &mut staged,
+                log_domain,
+                prefix_len,
+                indices.len() as u32,
+                betas_offset as u64,
+                work_bytes,
+            );
+            aux.zeroize_in_place();
+            res?;
+            out.copy_from_slice(&staged);
+            staged.zeroize_in_place();
+            Ok(())
+        }
+        #[cfg(not(oboro_hopper_image))]
+        {
+            let _ = (prefix_len, betas_offset, aux_bytes, work_bytes);
+            Err(DeviceError::Unavailable)
+        }
+    }
+}
+
+fn subtree_shape(
+    children: usize,
+    levels: u32,
+    emit_all_levels: bool,
+    out_len: usize,
+    limit: u64,
+) -> Result<u32, DeviceError> {
+    if !(1..=6).contains(&levels) {
+        return Err(DeviceError::Shape);
+    }
+    let factor = 1usize << levels;
+    if children % factor != 0 {
+        return Err(DeviceError::Shape);
+    }
+    let num_subtrees = children >> levels;
+    let num_u32 = u32::try_from(num_subtrees).map_err(|_| DeviceError::Shape)?;
+    let expected_out = if emit_all_levels {
+        children - num_subtrees
+    } else {
+        num_subtrees
+    };
+    if out_len != expected_out {
+        return Err(DeviceError::Shape);
+    }
+    if num_subtrees != 0 {
+        check_bytes([children, out_len], [64, 64], limit)?;
+    }
+    Ok(num_u32)
+}
+
+fn circle_ext16_shape(words: usize, width: usize, limit: u64) -> Result<u32, DeviceError> {
+    if !width.is_power_of_two() || !(2..=1 << 20).contains(&width) {
+        return Err(DeviceError::Shape);
+    }
+    let row_words = width.checked_mul(16).ok_or(DeviceError::Shape)?;
+    if words % row_words != 0 {
+        return Err(DeviceError::Shape);
+    }
+    let rows = u32::try_from(words / row_words).map_err(|_| DeviceError::Shape)?;
+    if rows != 0 {
+        check_bytes([words, width - 1, 0], [4, 4, 0], limit)?;
+    }
+    Ok(rows)
+}
+
+fn ext16_fold_shape(
+    src_words: usize,
+    out_words: usize,
+    width: usize,
+    limit: u64,
+) -> Result<(u32, u32), DeviceError> {
+    if width == 0 {
+        return Err(DeviceError::Shape);
+    }
+    let width_u32 = u32::try_from(width).map_err(|_| DeviceError::Shape)?;
+    let pair_words = width.checked_mul(32).ok_or(DeviceError::Shape)?;
+    if src_words % pair_words != 0 || out_words != src_words / 2 {
+        return Err(DeviceError::Shape);
+    }
+    let pairs = u32::try_from(src_words / pair_words).map_err(|_| DeviceError::Shape)?;
+    if pairs != 0 {
+        check_bytes([src_words, 16, out_words], [4, 4, 4], limit)?;
+    }
+    Ok((pairs, width_u32))
+}
+
+fn ext16_row_round_shape(
+    data_words: usize,
+    weight_words: usize,
+    width: usize,
+    limit: u64,
+) -> Result<(u32, u32), DeviceError> {
+    if width == 0 || data_words != weight_words {
+        return Err(DeviceError::Shape);
+    }
+    let width_u32 = u32::try_from(width).map_err(|_| DeviceError::Shape)?;
+    let pair_words = width.checked_mul(32).ok_or(DeviceError::Shape)?;
+    if data_words % pair_words != 0 {
+        return Err(DeviceError::Shape);
+    }
+    let pairs = u32::try_from(data_words / pair_words).map_err(|_| DeviceError::Shape)?;
+    if u64::from(pairs).saturating_mul(u64::from(width_u32)) > u64::from(u32::MAX) {
+        return Err(DeviceError::Shape);
+    }
+    if pairs != 0 {
+        check_bytes([data_words, weight_words, 48], [4, 4, 4], limit)?;
+    }
+    Ok((pairs, width_u32))
+}
+
+fn ext16_batched_weights_shape(
+    log_domain: u32,
+    running_words: usize,
+    indices: &[u32],
+    betas_words: usize,
+    twiddles: &[u32],
+    out_words: usize,
+    limit: u64,
+) -> Result<(u32, usize, usize, usize), DeviceError> {
+    if !(1..=20).contains(&log_domain) {
+        return Err(DeviceError::Shape);
+    }
+    let n = 1usize << log_domain;
+    if twiddles.len() != n - 1 || twiddles.contains(&0) {
+        return Err(DeviceError::Shape);
+    }
+    if running_words == 0 || running_words % 16 != 0 || out_words != running_words {
+        return Err(DeviceError::Shape);
+    }
+    let prefix_len = running_words / 16;
+    if !prefix_len.is_power_of_two() || prefix_len > n {
+        return Err(DeviceError::Shape);
+    }
+    let q_count = indices.len();
+    if u32::try_from(q_count).is_err()
+        || betas_words != q_count.checked_mul(16).ok_or(DeviceError::Shape)?
+        || indices.iter().any(|&i| i as usize >= n)
+    {
+        return Err(DeviceError::Shape);
+    }
+    let idx_bytes = q_count.checked_mul(4).ok_or(DeviceError::Shape)?;
+    let betas_offset = idx_bytes.next_multiple_of(16);
+    let betas_bytes = betas_words.checked_mul(4).ok_or(DeviceError::Shape)?;
+    let aux_bytes = betas_offset
+        .checked_add(betas_bytes)
+        .ok_or(DeviceError::Shape)?;
+    let work_bytes = n.checked_mul(64).ok_or(DeviceError::Shape)?;
+    check_bytes(
+        [running_words, n - 1, out_words, aux_bytes, work_bytes],
+        [4, 4, 4, 1, 1],
+        limit,
+    )?;
+    Ok((prefix_len as u32, betas_offset, aux_bytes, work_bytes))
 }
 
 fn circle_shape(words: usize, width: usize, limit: u64) -> Result<u32, DeviceError> {
@@ -468,5 +805,55 @@ mod tests {
         );
         assert_eq!(canonical(&[0, super::super::PRIME - 1]), Ok(()));
         assert_eq!(canonical(&[super::super::PRIME]), Err(DeviceError::Shape));
+
+        // Subtree Merkle shape checks (levels 1..=6, root-only and emit_all_levels).
+        assert_eq!(subtree_shape(64, 6, false, 1, 65 * 64), Ok(1));
+        assert_eq!(subtree_shape(64, 6, true, 63, 127 * 64), Ok(1));
+        assert_eq!(
+            subtree_shape(64, 6, true, 63, 127 * 64 - 1),
+            Err(DeviceError::HbmBudgetExceeded {
+                requested_bytes: 127 * 64,
+                limit_bytes: 127 * 64 - 1,
+            })
+        );
+        assert_eq!(
+            subtree_shape(64, 0, false, 64, u64::MAX),
+            Err(DeviceError::Shape)
+        );
+        assert_eq!(
+            subtree_shape(128, 7, false, 1, u64::MAX),
+            Err(DeviceError::Shape)
+        );
+        assert_eq!(
+            subtree_shape(65, 6, false, 1, u64::MAX),
+            Err(DeviceError::Shape)
+        );
+
+        // Ext16M31 Circle FFT, fold_rows, row_round, and batched_weights shape checks.
+        assert_eq!(circle_ext16_shape(16 * 512 * 2, 512, u64::MAX), Ok(2));
+        assert_eq!(
+            circle_ext16_shape(16 * (1 << 21), 1 << 21, u64::MAX),
+            Err(DeviceError::Shape)
+        );
+        assert_eq!(
+            ext16_fold_shape(2 * 4 * 16, 4 * 16, 4, u64::MAX),
+            Ok((1, 4))
+        );
+        assert_eq!(
+            ext16_fold_shape(2 * 4 * 16, 3 * 16, 4, u64::MAX),
+            Err(DeviceError::Shape)
+        );
+        assert_eq!(
+            ext16_row_round_shape(4 * 8 * 16, 4 * 8 * 16, 8, u64::MAX),
+            Ok((2, 8))
+        );
+        assert_eq!(
+            ext16_batched_weights_shape(3, 4 * 16, &[0, 7], 2 * 16, &tw, 4 * 16, u64::MAX),
+            Ok((4, 16, 16 + 2 * 64, 8 * 64))
+        );
+        assert_eq!(
+            ext16_batched_weights_shape(3, 4 * 16, &[8], 16, &tw, 4 * 16, u64::MAX),
+            Err(DeviceError::Shape)
+        );
     }
 }

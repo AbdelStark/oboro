@@ -151,8 +151,10 @@ template <typename T> T __shfl_xor_sync(unsigned, T, int);
 template <typename T, typename U> T atomicAdd(T *, U);
 template <typename T, typename U> T atomicMax(T *, U);
 template <typename T, typename U> T atomicOr(T *, U);
+template <typename T> T atomicCAS(T *, T, T);
 template <typename... Args> inline void _oboro_use(Args &&...) {}
 inline void __syncthreads() {}
+inline void __syncwarp(unsigned = 0xffffffffu) {}
 """
             (td / "cuda_stub.h").write_text(stub, encoding="utf-8")
             for p in kernels_dir.iterdir():
@@ -190,6 +192,40 @@ inline void __syncthreads() {}
                     0,
                     f"gemv.cu typecheck failed for __CUDA_ARCH__={cuda_arch}:\n{res.stderr}",
                 )
+
+    def test_ptxas_entries_driver_checked_functions_and_kernel_globals_bijection(self):
+        kernels_dir = REPO_ROOT / "crates/oboro-cuda-sys/kernels"
+        ptxas_rs = (REPO_ROOT / "crates/oboro-cuda-sys/src/ptxas.rs").read_text(encoding="utf-8")
+        driver_c = (REPO_ROOT / "crates/oboro-cuda-sys/src/driver.c").read_text(encoding="utf-8")
+
+        ptxas_block = re.search(r"const ENTRIES:.*?=\s*\[(.*?)\];", ptxas_rs, re.DOTALL)
+        self.assertIsNotNone(ptxas_block)
+        ptxas_entries = set(re.findall(r'"(oboro_[a-z0-9_]+)"', ptxas_block.group(1)))
+
+        driver_entries = set(
+            re.findall(r'checked_function\([^,]+,\s*&[^,]+,\s*"(oboro_[a-z0-9_]+)"\)', driver_c)
+        )
+
+        kernel_entries = set()
+        global_re = re.compile(
+            r'extern\s+"C"\s+__global__(?:\s+__launch_bounds__\([^)]*\))?\s+void\s+(oboro_[a-z0-9_]+)\s*\(',
+            re.DOTALL,
+        )
+        for p in kernels_dir.iterdir():
+            if p.suffix in (".cu", ".cuh"):
+                kernel_entries.update(global_re.findall(p.read_text(encoding="utf-8")))
+
+        self.assertEqual(
+            ptxas_entries,
+            kernel_entries,
+            f"ptxas::ENTRIES != kernel __global__ entrypoints: diff={ptxas_entries ^ kernel_entries}",
+        )
+        self.assertEqual(
+            driver_entries,
+            kernel_entries,
+            f"driver.c checked_function != kernel __global__ entrypoints: diff={driver_entries ^ kernel_entries}",
+        )
+        self.assertGreaterEqual(len(ptxas_entries), 25)
 
 
 class CpuBenchCompareTests(unittest.TestCase):
