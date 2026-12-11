@@ -570,6 +570,26 @@ impl Q44SegmentGeometry {
         )?)
     }
 
+    /// Exact compact wire byte length for `transmitted_rows` using an already-built plan.
+    pub(crate) fn compact_bytes_for_plan(
+        self,
+        plan: &Q44VerificationPlan,
+        transmitted_rows: usize,
+        limits: &WireLimits,
+        remaining: Option<usize>,
+    ) -> Result<usize, VerifyError> {
+        self.checked_bitmap_len(limits)?;
+        let leaves = plan.0.indices().len();
+        let siblings = plan.0.sibling_count();
+        check_count(leaves, limits.max_q44_unique_leaves)?;
+        check_count(siblings, limits.max_q44_siblings)?;
+        Ok(check_bytes(
+            Self::compact_wire_bytes(siblings, leaves, transmitted_rows),
+            limits,
+            remaining,
+        )?)
+    }
+
     pub(crate) fn compact_layout(
         self,
         queries: &[usize],
@@ -862,6 +882,109 @@ impl Q44OpeningBundle {
             opened_columns,
         };
         Ok((bundle, Q44VerificationPlan(plan)))
+    }
+
+    /// Encode one compact lossless segment (zero Q44 metadata/frontier overhead, 31-bit
+    /// canonical `M31` cell packing, optional known-zero L0 row omission) directly into `out`.
+    pub fn encode_segment_compact_into(
+        &self,
+        expected: Q44SegmentGeometry,
+        query_indices: &[usize],
+        l0_layout: Option<CompactL0Layout>,
+        limits: &WireLimits,
+        out: &mut Vec<u8>,
+    ) -> Result<(), VerifyError> {
+        expected.check_expected(Q44SegmentGeometry::from_bundle(self))?;
+        let transmitted_rows = match l0_layout {
+            Some(layout) => layout.validate(expected.active_rows)?,
+            None => expected.active_rows as usize,
+        };
+        let (plan, bytes) =
+            expected.compact_layout(query_indices, transmitted_rows, limits, None)?;
+        plan.validate_bundle(self)?;
+        let structural = self.compact_structural_bytes(l0_layout, limits)?;
+        debug_assert_eq!(structural, bytes);
+        let start = out.len();
+        out.reserve(bytes);
+        self.write_segment_compact(l0_layout, out);
+        debug_assert_eq!(out.len() - start, bytes);
+        Ok(())
+    }
+
+    /// Decode one compact lossless segment using transcript-derived `query_indices`.
+    pub fn decode_segment_compact_planned(
+        cursor: &mut WireCursor<'_>,
+        expected: Q44SegmentGeometry,
+        query_indices: &[usize],
+        l0_layout: Option<CompactL0Layout>,
+        limits: &WireLimits,
+    ) -> Result<(Self, Q44VerificationPlan), VerifyError> {
+        Self::decode_planned_compact(cursor, expected, query_indices, l0_layout, limits)
+    }
+
+    /// Decode a compact lossless segment from an exact pre-sliced buffer using a shared plan.
+    pub(crate) fn decode_slice_with_plan_compact(
+        slice: &[u8],
+        expected: Q44SegmentGeometry,
+        plan: &Q44VerificationPlan,
+        l0_layout: Option<CompactL0Layout>,
+        limits: &WireLimits,
+    ) -> Result<Self, VerifyError> {
+        let transmitted_rows = match l0_layout {
+            Some(layout) => layout.validate(expected.active_rows)?,
+            None => expected.active_rows as usize,
+        };
+        let bytes =
+            expected.compact_bytes_for_plan(plan, transmitted_rows, limits, Some(slice.len()))?;
+        if slice.len() != bytes {
+            return Err(WireError::UnexpectedEof {
+                needed: bytes,
+                remaining: slice.len(),
+            }
+            .into());
+        }
+        let mut body = WireCursor::new(slice);
+        let siblings = plan.0.sibling_count();
+        let leaves = plan.0.indices().len();
+        let sibling_payload = body.read_exact(siblings * DIGEST_BYTES)?;
+        let salt_payload = body.read_exact(leaves * LEAF_SALT_BYTES)?;
+        let total_cells = leaves * transmitted_rows;
+        let cell_bytes = packed_m31_bytes(total_cells as u64) as usize;
+        let cell_payload = body.read_exact(cell_bytes)?;
+        body.ensure_empty(Some(5))?;
+
+        let mut unpacker = M31Unpacker31::new(cell_payload, total_cells)?;
+        let mut opened_columns = Vec::with_capacity(leaves);
+        if let Some(layout) = l0_layout {
+            for _ in 0..leaves {
+                let mut col = vec![M31::ZERO; expected.active_rows as usize];
+                for d in 0..layout.logical_digits {
+                    let base = d * layout.high_stride;
+                    unpacker.unpack_slice(&mut col[base..base + layout.occupied_high])?;
+                }
+                opened_columns.push(col);
+            }
+        } else {
+            let rows = expected.active_rows as usize;
+            for _ in 0..leaves {
+                let mut col = vec![M31::ZERO; rows];
+                unpacker.unpack_slice(&mut col)?;
+                opened_columns.push(col);
+            }
+        }
+        unpacker.finish()?;
+
+        Ok(Self {
+            source_id: expected.source_id,
+            active_rows: expected.active_rows,
+            tree_depth: expected.tree_depth,
+            cap_depth: expected.cap_depth,
+            frontier_bitmap: plan.0.build_frontier_bitmap(),
+            frontier_root_count: plan.0.frontier_root_count(),
+            dedup_siblings: decode_digests(sibling_payload),
+            leaf_salts: decode_digests(salt_payload),
+            opened_columns,
+        })
     }
 
     // Called after the bundle's dimensions and budget have been checked.

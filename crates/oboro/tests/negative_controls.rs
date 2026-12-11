@@ -3,6 +3,8 @@
 //! Every reduction and protocol guard is paired with an explicit adversarial forgery attempt
 //! that MUST fail deterministically (`AGENTS.md` §5).
 
+#[path = "support/batched_obpo.rs"]
+mod batched_obpo;
 #[cfg(all(feature = "proving", any(target_os = "linux", target_os = "macos")))]
 #[path = "support/epoch_persistence.rs"]
 mod epoch_persistence;

@@ -5,13 +5,54 @@ use core::fmt;
 use oboro_core::{ErrorCode, Ext12M31, ExtensionField, OboroErrorCode};
 
 mod schedule;
-pub use schedule::{LigeritoLevelSpec, RecursivePcsSchedule};
+pub use schedule::{optimal_recursive_tail_schedule, LigeritoLevelSpec, RecursivePcsSchedule};
 
 use oboro_core::transcript::{binary64_power_of_two, round_error_up};
 
 pub const WITNESS_L0_LOG_DOMAIN: u32 = 23;
 pub const WITNESS_RATE_3_4_QC: usize = 2_868;
 pub const WITNESS_RATE_3_4_Q0: usize = 1_369;
+
+/// Explicit proximity premise for Level 0 of a Circle-Ligerito schedule.
+///
+/// - [`Uncertified`](Self::Uncertified) (the default) MUST be used for all online witness
+///   commitments (`W_wit`) and ALL recursive successor levels `L1..L_k`. It charges
+///   `max(far_ratio, near_ratio)^q + 2 * log_rows * (e + 1) / |F|` under unconditional
+///   Policy 3 (`e = floor((D - 1) / 3) < D / 3`).
+/// - [`RegisteredExactCodeword`](Self::RegisteredExactCodeword) is strictly opt-in for
+///   verifier-pinned, registrar-authenticated model bases (`M_0^{reg}`, RFC-0009 §1/§3)
+///   whose base rows are exact Circle codewords. It conservatively charges the unconditional
+///   Policy 3 UDR near-code bound `((C_0 + e_0) / N_0)^q` (`e_0 = floor((D_0 - 1) / 3) < D_0 / 3`,
+///   matching [`PcsQuerySchedule::certified_model_m18`] and RFC-0003 §3 — never `C_0 / N_0`
+///   and never Johnson/capacity MCA).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[repr(u8)]
+pub enum L0CodewordMode {
+    #[default]
+    Uncertified = 0x00,
+    RegisteredExactCodeword = 0x01,
+}
+
+impl L0CodewordMode {
+    pub const fn from_u8(raw: u8) -> Option<Self> {
+        match raw {
+            0x00 => Some(Self::Uncertified),
+            0x01 => Some(Self::RegisteredExactCodeword),
+            _ => None,
+        }
+    }
+}
+
+/// Optimal Q44 subtree cap depth minimizing non-compact frontier bitmap overhead while
+/// unconditionally respecting the depth-23 `d_cap* = 11` wire profile (`<= 512 B` bitmap
+/// for all `tree_depth <= 23`).
+pub const fn optimal_q44_cap_depth(tree_depth: u32) -> u32 {
+    if tree_depth < crate::merkle_q44::D_CAP_STAR {
+        tree_depth
+    } else {
+        crate::merkle_q44::D_CAP_STAR
+    }
+}
 
 /// Soundness regime selector; only `UnconditionalPolicy3Udr` is permitted inside Oboro's TCB.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -129,7 +170,8 @@ impl PcsQuerySchedule {
     }
 
     /// Canonical `CertifiedModelSource` schedule at uniform `m_0 = 18` (`C_0 = 262,144`), `360`-bit PCS target,
-    /// blowup `b in {1, 2}` (`q_open = 616` at `b = 1` Rate `1/2`; `q_open = 360` at `b = 2` Rate `1/4`).
+    /// blowup `b in {1, 2, 3, 4}` (`q_open = 616` at `b = 1` Rate `1/2`; `q_open = 360` at `b = 2` Rate `1/4`;
+    /// `q_open = 286` at `b = 3` Rate `1/8`).
     pub fn certified_model_m18(blowup_bits: u32) -> Result<Self, UdrError> {
         let c_cols = 1usize << 18;
         let n_domain = 18u32
@@ -145,6 +187,27 @@ impl PcsQuerySchedule {
             n_domain,
             360,
         )
+    }
+
+    /// Returns the exact unconditional Policy 3 (`e < D/3`) query count meeting `target_bits >= 360`
+    /// for `(c_cols, n_domain)` under `mode` (`q_cert` for [`L0CodewordMode::Uncertified`],
+    /// `q_open` for [`L0CodewordMode::RegisteredExactCodeword`]).
+    pub fn policy3_queries_for_mode(
+        c_cols: usize,
+        n_domain: usize,
+        target_bits: u32,
+        mode: L0CodewordMode,
+    ) -> Result<usize, UdrError> {
+        let sched = Self::compute(
+            PcsSoundnessRegime::UnconditionalPolicy3Udr,
+            c_cols,
+            n_domain,
+            target_bits,
+        )?;
+        Ok(match mode {
+            L0CodewordMode::Uncertified => sched.q_cert,
+            L0CodewordMode::RegisteredExactCodeword => sched.q_open,
+        })
     }
 
     /// Canonical witness Level-0 Rate `3/4` (`N_0 = 2^23`, `C_0 = 3 * 2^21`) schedule at `360`-bit PCS target.
@@ -230,6 +293,26 @@ impl CodeGeometry {
         let proximity = field_error::<F>(numerator);
         Ok(round_error_up(sample + proximity))
     }
+
+    /// Conservative Policy 3 UDR near-code sampling bound `((C + e) / N)^q` (`e = floor((D - 1)/3)`)
+    /// strictly for a registrar-authenticated exact Circle codeword base (`M_0^{reg}`).
+    /// Never permitted for uncertified online witness commitments or recursive successor levels `L1..L_k`.
+    fn certified_l0_error(self, queries: usize) -> Result<f64, UdrError> {
+        if queries == 0 {
+            return Err(UdrError::ZeroOpeningQueries);
+        }
+        Ok(UpperPower::of(self.near_ratio(), queries).as_f64())
+    }
+}
+
+/// Conservative Policy 3 UDR near-code bound `((C + e) / N)^{q_open}` (`e = floor((D - 1)/3) < D/3`)
+/// for a verifier-pinned, registrar-authenticated exact Circle codeword base (`M_0^{reg}`).
+pub fn compute_policy3_certified_l0_error(
+    c_cols: usize,
+    n_domain: usize,
+    q_open: usize,
+) -> Result<f64, UdrError> {
+    CodeGeometry::new(c_cols, n_domain)?.certified_l0_error(q_open)
 }
 
 /// Round up numerator / |F| using Bernoulli's lower bound on (2^31 - 1)^degree.
@@ -423,6 +506,54 @@ mod tests {
 
         let m18_b2 = PcsQuerySchedule::certified_model_m18(2).unwrap();
         assert_eq!((m18_b2.q_cert, m18_b2.q_open), (868, 360));
+
+        let m18_b3 = PcsQuerySchedule::certified_model_m18(3).unwrap();
+        assert_eq!((m18_b3.q_cert, m18_b3.q_open), (724, 286));
+
+        // 372-bit union-safe query counts (336 * 2^-372 < 2^-363.6 << 2^-360):
+        assert_eq!(
+            PcsQuerySchedule::policy3_queries_for_mode(
+                1 << 18,
+                1 << 20,
+                372,
+                L0CodewordMode::RegisteredExactCodeword,
+            )
+            .unwrap(),
+            372
+        );
+        assert_eq!(
+            PcsQuerySchedule::policy3_queries_for_mode(
+                1 << 18,
+                1 << 21,
+                372,
+                L0CodewordMode::RegisteredExactCodeword,
+            )
+            .unwrap(),
+            295
+        );
+        assert_eq!(
+            PcsQuerySchedule::policy3_queries_for_mode(
+                1 << 18,
+                1 << 20,
+                372,
+                L0CodewordMode::Uncertified,
+            )
+            .unwrap(),
+            897
+        );
+        assert_eq!(
+            PcsQuerySchedule::policy3_queries_for_mode(
+                1 << 18,
+                1 << 21,
+                372,
+                L0CodewordMode::Uncertified,
+            )
+            .unwrap(),
+            748
+        );
+        assert_eq!(optimal_q44_cap_depth(23), 11);
+        assert_eq!(optimal_q44_cap_depth(21), 11);
+        assert_eq!(optimal_q44_cap_depth(8), 8);
 
         let wit_r34 = PcsQuerySchedule::witness_level0_rate_3_4().unwrap();
         assert_eq!(wit_r34.q_cert, WITNESS_RATE_3_4_QC); // 2,868

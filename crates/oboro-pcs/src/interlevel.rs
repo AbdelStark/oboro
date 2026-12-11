@@ -5,6 +5,11 @@
 mod algebra;
 pub use algebra::row_equality;
 mod codec;
+pub use codec::batched::{
+    batched_recursive_error, packed_ext_wire_bytes, require_batched_recursive_budget,
+    validate_batched_recursive_geometry_compact, BatchedL0RecursiveClaim, BatchedL0RecursiveProof,
+    BatchedL0TileClaim, RunningWeights, MAX_BATCHED_L0_TILES,
+};
 use codec::{segment_geometries, ProofBody};
 pub use codec::{validate_recursive_geometry, validate_recursive_geometry_compact};
 #[cfg(test)]
