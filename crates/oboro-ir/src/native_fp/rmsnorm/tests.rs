@@ -179,3 +179,132 @@ fn compares_mixed_rows_to_an_independent_small_integer_oracle() {
         }
     }
 }
+
+fn exact_rmsnorm_reference(
+    x: &[u16],
+    gamma: &[u16],
+    epsilon_bits: u32,
+    served: &[u16],
+) -> Result<(), NativeFpError> {
+    let d = x.len();
+    if !(1..=MAX_NATIVE_DOT_LEN).contains(&d) || gamma.len() != d || served.len() != d {
+        return Err(Shape);
+    }
+    let (epsilon, epsilon_exp) = binary32_scale(epsilon_bits)?;
+    if epsilon <= 0 {
+        return Err(InvalidEncoding);
+    }
+    let mut denominator = ExactDot::default();
+    denominator.add(epsilon * d as i128, epsilon_exp)?;
+    for &word in x {
+        let (m, e) = decode(word)?;
+        denominator.add(i128::from(m * m), 2 * (i32::from(e) - 134))?;
+    }
+    for ((&word, &gain), &candidate) in x.iter().zip(gamma).zip(served) {
+        let (mx, ex) = decode(word)?;
+        let (mg, eg) = decode(gain)?;
+        let (my, ey) = decode(candidate)?;
+        let numerator = mx * mg;
+        let exponent = 2 * (i32::from(ex) + i32::from(eg) - i32::from(ey) - 134);
+        let square = numerator.unsigned_abs().pow(2) * d as u64;
+        let compare_endpoint = |endpoint: i64| -> Result<Ordering, NativeFpError> {
+            let signs = endpoint.signum().cmp(&numerator.signum());
+            if signs != Ordering::Equal || endpoint == 0 {
+                return Ok(signs);
+            }
+            let magnitudes = denominator.cmp_scaled_nonnegative(
+                endpoint.unsigned_abs().pow(2),
+                square,
+                exponent,
+            )?;
+            Ok(if endpoint < 0 {
+                magnitudes.reverse()
+            } else {
+                magnitudes
+            })
+        };
+        if compare_endpoint(my - 1)?.is_gt() || compare_endpoint(my + 1)?.is_lt() {
+            return Err(EnclosureMismatch);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn certified_fast_path_matches_exact_dot_oracle_at_llama_width_and_boundaries() {
+    let mut seed = 0x51a7_9b3c_d4e5_f601u64;
+    let mut draw = || {
+        seed = seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut x = seed;
+        x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        x ^ (x >> 31)
+    };
+    let d = 4096usize;
+    let eps = 1e-5f32.to_bits();
+    let x: Vec<u16> = (0..d)
+        .map(|_| {
+            let s = ((draw() & 1) as u16) << 15;
+            let exp = (118 + (draw() % 18) as u16) << 7;
+            let frac = (draw() & 0x7f) as u16;
+            s | exp | frac
+        })
+        .collect();
+    let gamma: Vec<u16> = (0..d)
+        .map(|_| {
+            let s = ((draw() & 1) as u16) << 15;
+            let exp = (122 + (draw() % 10) as u16) << 7;
+            let frac = (draw() & 0x7f) as u16;
+            s | exp | frac
+        })
+        .collect();
+    let mean_sq: f64 = x
+        .iter()
+        .map(|&w| {
+            let v = f64::from(f32::from_bits(u32::from(w) << 16));
+            v * v
+        })
+        .sum::<f64>()
+        / (d as f64)
+        + f64::from(f32::from_bits(eps));
+    let inv_rms = 1.0 / mean_sq.sqrt();
+    let served: Vec<u16> = x
+        .iter()
+        .zip(&gamma)
+        .map(|(&xw, &gw)| {
+            let xf = f64::from(f32::from_bits(u32::from(xw) << 16));
+            let gf = f64::from(f32::from_bits(u32::from(gw) << 16));
+            let y = (xf * gf * inv_rms) as f32;
+            (y.to_bits() >> 16) as u16
+        })
+        .collect();
+    assert_eq!(
+        verify_public_bf16_rmsnorm(&x, &gamma, eps, &served),
+        exact_rmsnorm_reference(&x, &gamma, eps, &served)
+    );
+    assert_eq!(verify_public_bf16_rmsnorm(&x, &gamma, eps, &served), Ok(()));
+
+    // Perturb individual lanes across +/-1, +/-2 ULPs and check exact parity with ExactDot.
+    let mut trial = served.clone();
+    for idx in [0usize, 1, 7, 1023, 2048, 4095] {
+        for delta in [-2i32, -1, 1, 2] {
+            trial[idx] = (i32::from(served[idx]) + delta) as u16;
+            assert_eq!(
+                verify_public_bf16_rmsnorm(&x, &gamma, eps, &trial),
+                exact_rmsnorm_reference(&x, &gamma, eps, &trial),
+                "idx={idx} delta={delta}"
+            );
+        }
+        trial[idx] = served[idx];
+    }
+
+    // NonFinite in x[d - 1] must still take precedence over an EnclosureMismatch at lane 0.
+    let mut bad_x = x.clone();
+    bad_x[d - 1] = 0x7f80;
+    let mut bad_y = served.clone();
+    bad_y[0] ^= 0x8000;
+    assert_eq!(
+        verify_public_bf16_rmsnorm(&bad_x, &gamma, eps, &bad_y),
+        Err(NonFinite)
+    );
+}

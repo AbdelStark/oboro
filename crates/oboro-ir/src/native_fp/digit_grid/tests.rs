@@ -256,11 +256,43 @@ fn a_short_row_added_once_rounds_like_its_separate_diagonals() {
         }
         rows.push(row);
     }
-    // The i64 fold of five diagonals holds even at the i32 extremes.
+    // Exercise the 192-bit (15..=23) and ExactDot (>=24) paths including exact cancellation,
+    // lowest-diagonal sticky bits, and i32::MIN/MAX extremes.
+    for w in [15usize, 16, 19, 22, 23, 24] {
+        rows.push(vec![bound; w]);
+        rows.push(vec![-bound; w]);
+        rows.push(vec![0; w]);
+        let mut sticky_pos = vec![0; w];
+        sticky_pos[0] = 1;
+        sticky_pos[w - 1] = 192;
+        rows.push(sticky_pos);
+        let mut sticky_neg = vec![0; w];
+        sticky_neg[0] = -1;
+        sticky_neg[w - 1] = 192;
+        rows.push(sticky_neg);
+        let mut cancel = vec![0; w];
+        cancel[12] = -128;
+        cancel[13] = 1;
+        rows.push(cancel);
+        for _ in 0..40 {
+            let mut row = vec![0; w];
+            for n in &mut row {
+                state = state
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1);
+                let span = if state >> 60 == 0 { bound } else { 3 };
+                *n = ((state >> 20) as i32).rem_euclid(2 * span + 1) - span;
+            }
+            rows.push(row);
+        }
+    }
+    // The i64 (5) and 192-bit (23) folds hold even at the i32 extremes.
     rows.extend([
         vec![i32::MIN; 5],
         vec![i32::MAX; 5],
         vec![i32::MIN, i32::MAX, 0, i32::MIN, 1],
+        vec![i32::MIN; 23],
+        vec![i32::MAX; 23],
     ]);
     for row in &rows {
         for exponent in [-266, -141, -7, 60] {
@@ -274,6 +306,31 @@ fn a_short_row_added_once_rounds_like_its_separate_diagonals() {
                 round_diagonals(row, exponent),
                 separate.round_bf16(),
                 "{row:?} at 2^{exponent}"
+            );
+        }
+    }
+}
+
+#[test]
+fn diagonal_rows_bounds_check_handles_all_i32_extremes_and_width_tiers() {
+    for (dw, dx) in [(3usize, 3usize), (5, 5), (8, 8), (12, 12), (13, 13)] {
+        let wg = Bf16DigitGrid::from_descriptor(-64, dw).unwrap();
+        let xg = Bf16DigitGrid::from_descriptor(-64, dx).unwrap();
+        let k = 16_384usize;
+        let bound = 2 * k as i32 * DIGIT_MAX * DIGIT_MAX;
+        let width = dw + dx - 1;
+        let mut valid = vec![0i32; width];
+        valid[0] = bound;
+        valid[width - 1] = -bound;
+        let out = Bf16ProjectionContractions::diagonal_outputs(wg, xg, k, 1, &valid).unwrap();
+        Bf16ProjectionContractions::verify_diagonal_outputs(wg, xg, k, 1, &valid, &out).unwrap();
+        for bad in [i32::MIN, -bound - 1, bound + 1, i32::MAX] {
+            let mut row = valid.clone();
+            row[width / 2] = bad;
+            assert_eq!(
+                Bf16ProjectionContractions::diagonal_outputs(wg, xg, k, 1, &row),
+                Err(NativeFpError::Bound),
+                "width={width} bad={bad}"
             );
         }
     }
