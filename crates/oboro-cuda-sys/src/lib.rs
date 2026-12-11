@@ -55,6 +55,7 @@ pub struct CudaDevice {
     driver: driver::Driver,
     arena: HbmArena,
     sm: u32,
+    sm_count: u32,
     name: String,
 }
 
@@ -64,11 +65,12 @@ impl CudaDevice {
     pub fn open(ordinal: u32) -> Result<Self, DeviceError> {
         #[cfg(oboro_hopper_image)]
         {
-            let (driver, arena, sm, name) = driver::Driver::open(ordinal)?;
+            let (driver, arena, sm, sm_count, name) = driver::Driver::open(ordinal)?;
             Ok(Self {
                 driver,
                 arena,
                 sm,
+                sm_count,
                 name,
             })
         }
@@ -90,9 +92,57 @@ impl CudaDevice {
         self.sm
     }
 
+    /// Number of streaming multiprocessors reported by
+    /// `CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT` (e.g. `132` on H100, `160` on B200).
+    pub fn sm_count(&self) -> u32 {
+        self.sm_count
+    }
+
     /// Model name reported by the selected CUDA device.
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// Pre-allocate a persistent 256-byte-aligned GPU HBM scratch slab charged
+    /// against [`Self::hbm_arena`] so subsequent kernel launches that fit inside
+    /// the slab execute with zero `cuMemAlloc`/`cuMemFree` driver calls while
+    /// still unconditionally zeroizing every touched byte before returning.
+    pub fn enable_scratch_arena(&self, min_bytes: usize) -> Result<usize, DeviceError> {
+        #[cfg(oboro_hopper_image)]
+        {
+            self.driver.enable_scratch_arena(min_bytes)
+        }
+        #[cfg(not(oboro_hopper_image))]
+        {
+            if min_bytes == 0 {
+                return Err(DeviceError::Shape);
+            }
+            Err(DeviceError::Unavailable)
+        }
+    }
+
+    /// Unconditionally zeroize and release any persistent HBM scratch arena.
+    pub fn release_scratch_arena(&self) -> Result<(), DeviceError> {
+        #[cfg(oboro_hopper_image)]
+        {
+            self.driver.release_scratch_arena()
+        }
+        #[cfg(not(oboro_hopper_image))]
+        {
+            Ok(())
+        }
+    }
+
+    /// Current byte capacity of the persistent HBM scratch arena (`0` when disabled).
+    pub fn scratch_arena_bytes(&self) -> usize {
+        #[cfg(oboro_hopper_image)]
+        {
+            self.driver.scratch_arena_bytes()
+        }
+        #[cfg(not(oboro_hopper_image))]
+        {
+            0
+        }
     }
 
     /// Exact row-major matrix contraction on canonical M31 coordinates. The
@@ -295,6 +345,33 @@ impl CudaDevice {
     }
 }
 
+/// Wave-quantized Split-K factor for `oboro_gemv_splitk*_sm90`.
+///
+/// Small-column GEMVs (e.g. GQA K/V tiles with `cols = 1024`, `16` column CTAs)
+/// underutilize wide GPUs (`132` SMs on H100, `160` SMs on B200). Splitting `K`
+/// into `floor(sm_count / col_blocks)` slices fills one SM wave with zero tail
+/// wave while preserving at least `4` `32`-row K-tiles (`128` rows) per slice.
+pub fn choose_split_k(sm_count: u32, k: u32, cols: u32) -> u32 {
+    const MAX_SPLIT_K: u32 = 32;
+    const MIN_TILES_PER_SLICE: u32 = 4;
+    if sm_count <= 1 || k == 0 || cols == 0 {
+        return 1;
+    }
+    let col_blocks = cols.div_ceil(64);
+    let k_tiles = k.div_ceil(32);
+    if col_blocks >= sm_count || k_tiles < 2 * MIN_TILES_PER_SLICE {
+        return 1;
+    }
+    let wave_target = sm_count / col_blocks;
+    let k_cap = k_tiles / MIN_TILES_PER_SLICE;
+    wave_target.min(k_cap).clamp(1, MAX_SPLIT_K)
+}
+
+#[cfg(any(oboro_hopper_image, test))]
+pub(crate) fn align256(bytes: usize) -> Option<usize> {
+    bytes.checked_add(255).map(|v| v & !255)
+}
+
 fn gemv_shape(
     words: usize,
     weights: usize,
@@ -437,5 +514,38 @@ mod tests {
     #[test]
     fn absent_image_is_unavailable() {
         assert!(matches!(CudaDevice::open(0), Err(DeviceError::Unavailable)));
+    }
+
+    #[test]
+    fn wave_quantized_split_k_eliminates_tail_waves() {
+        // H100 (132 SMs): K/V (1024 cols => 16 CTAs) -> split_k = 8 (128 CTAs, 1 wave, 97% SM util)
+        assert_eq!(choose_split_k(132, 4096, 1024), 8);
+        // H100 GQA narrow K/V (512 cols => 8 CTAs) -> split_k = 16 (128 CTAs, 1 wave)
+        assert_eq!(choose_split_k(132, 4096, 512), 16);
+        // H100 Q/O (4096 cols => 64 CTAs) -> split_k = 2 (128 CTAs, 1 wave)
+        assert_eq!(choose_split_k(132, 4096, 4096), 2);
+        // H100 Down / Maverick wide projection -> already fills >= 1 wave -> unsplit
+        assert_eq!(choose_split_k(132, 4096, 8192), 1);
+        assert_eq!(choose_split_k(132, 4096, 14336), 1);
+        // B200 (160 SMs): K/V (1024 cols => 16 CTAs) -> split_k = 10 (160 CTAs, 100% SM util!)
+        assert_eq!(choose_split_k(160, 4096, 1024), 10);
+        // B200 Maverick (5120 cols => 80 CTAs) -> split_k = 2 (160 CTAs, 100% SM util!)
+        assert_eq!(choose_split_k(160, 5120, 5120), 2);
+        // Tiny cols capped at MAX_SPLIT_K = 32
+        assert_eq!(choose_split_k(132, 4096, 64), 32);
+        // Short K (< 8 tiles = 256 rows) stays unsplit; moderate K respects MIN_TILES_PER_SLICE = 4
+        assert_eq!(choose_split_k(132, 224, 1024), 1);
+        assert_eq!(choose_split_k(132, 512, 1024), 4);
+        // Degenerate shapes stay 1
+        assert_eq!(choose_split_k(0, 4096, 1024), 1);
+        assert_eq!(choose_split_k(1, 4096, 1024), 1);
+        assert_eq!(choose_split_k(132, 0, 1024), 1);
+        assert_eq!(choose_split_k(132, 4096, 0), 1);
+
+        assert_eq!(align256(0), Some(0));
+        assert_eq!(align256(1), Some(256));
+        assert_eq!(align256(256), Some(256));
+        assert_eq!(align256(257), Some(512));
+        assert_eq!(align256(usize::MAX), None);
     }
 }

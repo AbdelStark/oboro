@@ -18,10 +18,22 @@ extern "C" {
         handle: *mut *mut c_void,
         total: *mut u64,
         sm_out: *mut u32,
+        sm_count_out: *mut u32,
         name: *mut u8,
         pci: *mut u8,
     ) -> c_int;
     fn oboro_hopper_close(handle: *mut c_void) -> c_int;
+    fn oboro_hopper_arena_reserve(
+        handle: *mut c_void,
+        bytes: usize,
+        ticket: *mut c_void,
+        account: AccountChange,
+    ) -> c_int;
+    fn oboro_hopper_arena_release(
+        handle: *mut c_void,
+        ticket: *mut c_void,
+        account: AccountChange,
+    ) -> c_int;
     fn oboro_hopper_run(
         handle: *mut c_void,
         op: u32,
@@ -86,21 +98,46 @@ enum Kernel {
 struct Session {
     raw: NonNull<c_void>,
     failed: bool,
-    unconfirmed: Option<HbmBudgetGuard>,
+    unconfirmed: Vec<HbmBudgetGuard>,
+    scratch_arena: Option<(usize, HbmBudgetGuard)>,
 }
 // SAFETY: the C shim pops its private CUDA context before returning and pushes
 // it on the calling thread for each operation. The Mutex prevents overlapping
 // use. The driver library and module stay live for the lifetime of the handle.
 unsafe impl Send for Session {}
 
+impl Session {
+    fn release_arena_locked(&mut self) -> Result<(), DeviceError> {
+        let Some((_, mut ticket)) = self.scratch_arena.take() else {
+            return Ok(());
+        };
+        // SAFETY: `self.raw` is a live session handle serialized by the mutex,
+        // and `ticket` owns the exact persistent slab reservation.
+        let code = unsafe {
+            oboro_hopper_arena_release(
+                self.raw.as_ptr(),
+                (&mut ticket as *mut HbmBudgetGuard).cast(),
+                account_change,
+            )
+        };
+        if let Some(retained) = ticket.after_cleanup() {
+            self.unconfirmed.push(retained);
+        }
+        let result = status(code);
+        if result.is_err() {
+            self.failed = true;
+        }
+        result
+    }
+}
+
 impl Drop for Session {
     fn drop(&mut self) {
+        let _ = self.release_arena_locked();
         // SAFETY: open transferred unique ownership, and no call can overlap Drop.
-        let close = || unsafe { oboro_hopper_close(self.raw.as_ptr()) == 0 };
-        if let Some(ticket) = self.unconfirmed.take() {
-            ticket.destroy_context(close);
-        } else {
-            close();
+        let closed = unsafe { oboro_hopper_close(self.raw.as_ptr()) == 0 };
+        for ticket in self.unconfirmed.drain(..) {
+            ticket.destroy_context(|| closed);
         }
     }
 }
@@ -108,6 +145,7 @@ impl Drop for Session {
 pub(super) struct Driver {
     session: Mutex<Session>,
     arena: HbmArena,
+    sm_count: u32,
 }
 
 fn status(value: c_int) -> Result<(), DeviceError> {
@@ -123,12 +161,13 @@ fn status(value: c_int) -> Result<(), DeviceError> {
 }
 
 impl Driver {
-    pub(super) fn open(ordinal: u32) -> Result<(Self, HbmArena, u32, String), DeviceError> {
+    pub(super) fn open(ordinal: u32) -> Result<(Self, HbmArena, u32, u32, String), DeviceError> {
         super::verify_image(&IMAGE.0, HASH)?;
         let ordinal = c_int::try_from(ordinal).map_err(|_| DeviceError::Shape)?;
         let mut raw = std::ptr::null_mut();
         let mut total = 0;
         let mut sm = 0u32;
+        let mut sm_count = 0u32;
         let mut name = [0u8; 256];
         let mut pci = [0u8; 32];
         // SAFETY: IMAGE is an intact, build-verified, static NVIDIA fatbin.
@@ -140,6 +179,7 @@ impl Driver {
                 &mut raw,
                 &mut total,
                 &mut sm,
+                &mut sm_count,
                 name.as_mut_ptr(),
                 pci.as_mut_ptr(),
             )
@@ -147,7 +187,8 @@ impl Driver {
         let session = Session {
             raw: NonNull::new(raw).ok_or(DeviceError::Launch)?,
             failed: false,
-            unconfirmed: None,
+            unconfirmed: Vec::new(),
+            scratch_arena: None,
         };
         let end = name
             .iter()
@@ -161,15 +202,81 @@ impl Driver {
             .ok_or(DeviceError::Unavailable)?;
         pci[end..].fill(0);
         let arena = HbmArena::for_device(pci, total)?;
+        let sm_count = sm_count.max(1);
         Ok((
             Self {
                 session: Mutex::new(session),
                 arena: arena.clone(),
+                sm_count,
             },
             arena,
             sm,
+            sm_count,
             model.to_owned(),
         ))
+    }
+
+    /// Pre-allocate a 256-byte-aligned persistent GPU HBM scratch slab charged
+    /// through the shared physical-device [`HbmArena`]. Reuses the existing slab
+    /// if its capacity already matches; otherwise zeroizes and replaces it.
+    pub(super) fn enable_scratch_arena(&self, min_bytes: usize) -> Result<usize, DeviceError> {
+        if min_bytes == 0 {
+            return Err(DeviceError::Shape);
+        }
+        let aligned = super::align256(min_bytes).ok_or(DeviceError::Shape)?;
+        let mut session = self.session.lock().map_err(|_| DeviceError::Launch)?;
+        if session.failed {
+            return Err(DeviceError::Launch);
+        }
+        if session
+            .scratch_arena
+            .as_ref()
+            .is_some_and(|(cap, _)| *cap == aligned)
+        {
+            return Ok(aligned);
+        }
+        session.release_arena_locked()?;
+        let mut ticket = self.arena.reserve(aligned as u64)?;
+        // SAFETY: `session.raw` is exclusively locked, `aligned` is nonzero and
+        // 256-byte aligned, and `ticket` holds the matching HbmArena reservation.
+        let code = unsafe {
+            oboro_hopper_arena_reserve(
+                session.raw.as_ptr(),
+                aligned,
+                (&mut ticket as *mut HbmBudgetGuard).cast(),
+                account_change,
+            )
+        };
+        match status(code) {
+            Ok(()) => {
+                session.scratch_arena = Some((aligned, ticket));
+                Ok(aligned)
+            }
+            Err(error) => {
+                if let Some(retained) = ticket.after_cleanup() {
+                    session.unconfirmed.push(retained);
+                }
+                if error != DeviceError::Allocation {
+                    session.failed = true;
+                }
+                Err(error)
+            }
+        }
+    }
+
+    /// Unconditionally zeroize and release the persistent HBM scratch arena.
+    pub(super) fn release_scratch_arena(&self) -> Result<(), DeviceError> {
+        let mut session = self.session.lock().map_err(|_| DeviceError::Launch)?;
+        session.release_arena_locked()
+    }
+
+    /// Current capacity in bytes of the persistent HBM scratch arena (`0` when disabled).
+    pub(super) fn scratch_arena_bytes(&self) -> usize {
+        self.session
+            .lock()
+            .ok()
+            .and_then(|s| s.scratch_arena.as_ref().map(|(cap, _)| *cap))
+            .unwrap_or(0)
     }
 
     pub(super) fn gemv(
@@ -181,15 +288,35 @@ impl Driver {
         cols: u32,
         degree: u32,
     ) -> Result<(), DeviceError> {
-        let launch = (Kernel::Gemv, [k, cols, degree], 0);
-        if k >= 512 && cols >= 16_384 {
-            let scratch = k.div_ceil(32) as usize * 2048;
+        let split_k = super::choose_split_k(self.sm_count, k, cols);
+        let use_packed = k >= 512 && cols >= 16_384;
+        if split_k > 1 || use_packed {
+            let pack_bytes = if use_packed {
+                super::align256(k.div_ceil(32) as usize * 2048).ok_or(DeviceError::Shape)?
+            } else {
+                0
+            };
+            let partials_bytes = if split_k > 1 {
+                (split_k as usize)
+                    .checked_mul(cols as usize)
+                    .and_then(|n| n.checked_mul(degree as usize))
+                    .and_then(|n| n.checked_mul(std::mem::size_of::<u32>()))
+                    .ok_or(DeviceError::Shape)?
+            } else {
+                0
+            };
+            let scratch = pack_bytes
+                .checked_add(partials_bytes)
+                .ok_or(DeviceError::Shape)?;
+            let flags = u64::from(split_k) | (u64::from(use_packed) << 8);
+            let launch = (Kernel::Gemv, [k, cols, degree], flags);
             match self.run_with(a, b, out, launch, valid_words, &[] as &[u8], scratch) {
                 // Both allocation failures leave the original scratch-free path available.
                 Err(DeviceError::HbmBudgetExceeded { .. } | DeviceError::Allocation) => {}
                 result => return result,
             }
         }
+        let launch = (Kernel::Gemv, [k, cols, degree], 1);
         self.run(a, b, out, launch, valid_words)
     }
 
@@ -551,13 +678,25 @@ impl Driver {
             out_bytes
         };
         let c_bytes = std::mem::size_of_val(c);
-        let bytes = a_bytes
-            .checked_add(b_bytes)
-            .and_then(|v| v.checked_add(output_allocation))
-            .and_then(|v| v.checked_add(c_bytes))
-            .and_then(|v| v.checked_add(work_bytes))
+        let sizes = [a_bytes, b_bytes, output_allocation, c_bytes, work_bytes];
+        let bytes = sizes
+            .into_iter()
+            .try_fold(0usize, usize::checked_add)
             .ok_or(DeviceError::Shape)?;
-        let mut ticket = self.arena.reserve(bytes as u64)?;
+        let aligned_total = sizes.into_iter().try_fold(0usize, |acc, s| {
+            if s == 0 {
+                Some(acc)
+            } else {
+                acc.checked_add(super::align256(s)?)
+            }
+        });
+        let fits_arena = session
+            .scratch_arena
+            .as_ref()
+            .zip(aligned_total)
+            .is_some_and(|((cap, _), need)| need <= *cap);
+        let reserve_bytes = if fits_arena { 0u64 } else { bytes as u64 };
+        let mut ticket = self.arena.reserve(reserve_bytes)?;
         // SAFETY: private callers have checked the shape and element types for
         // this kernel. Slice sizes describe all allocations exactly. cuMemcpy*
         // is synchronous here; the shim never retains the host pointers.
@@ -582,7 +721,9 @@ impl Driver {
                 account_change,
             )
         };
-        session.unconfirmed = ticket.after_cleanup();
+        if let Some(retained) = ticket.after_cleanup() {
+            session.unconfirmed.push(retained);
+        }
         let result = status(code).and_then(|_| {
             if valid(out) {
                 Ok(())
