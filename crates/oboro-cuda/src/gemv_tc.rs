@@ -266,10 +266,7 @@ pub trait GpuKernelBackend {
         let n = salts.len();
         let codeword = circle_merkle::source_codeword(self, digits, width, n)?;
         let rows = u32::try_from(codeword.len() / n).map_err(|_| CudaError::AllocationFailed)?;
-        let mut columns = reserved_vec(codeword.len())?;
-        for col in 0..n {
-            columns.extend(codeword.chunks_exact(n).map(|row| row[col]));
-        }
+        let columns = circle_merkle::transpose_codeword_flat(&codeword, n)?;
         self.sha512_salted_leaves(source_id, rows, 0, &columns, salts, out)
     }
 
@@ -309,10 +306,7 @@ pub trait GpuKernelBackend {
         let n = salts.len();
         let codeword = circle_merkle::m31_source_codeword(self, values, width, n)?;
         let rows = u32::try_from(codeword.len() / n).map_err(|_| CudaError::AllocationFailed)?;
-        let mut columns = reserved_vec(codeword.len())?;
-        for col in 0..n {
-            columns.extend(codeword.chunks_exact(n).map(|row| row[col]));
-        }
+        let columns = circle_merkle::transpose_codeword_flat(&codeword, n)?;
         self.sha512_salted_leaves(source_id, rows, 0, &columns, salts, out)
     }
 
@@ -541,9 +535,7 @@ impl GpuKernelBackend for CpuReferenceGpuBackend {
         out: &mut [[u8; 64]],
     ) -> Result<(), CudaError> {
         circle_merkle::check_parents(children.len(), out.len())?;
-        for (pair, result) in children.chunks_exact(2).zip(out) {
-            *result = oboro_pcs::merkle_q44::hash_internal_node(&pair[0], &pair[1]);
-        }
+        oboro_pcs::merkle_q44::hash_merkle_layer(children, out);
         Ok(())
     }
 
@@ -563,17 +555,14 @@ impl GpuKernelBackend for CpuReferenceGpuBackend {
             salts.len(),
             out.len(),
         )?;
-        let rows = active_rows as usize;
-        for (col, (salt, result)) in salts.iter().zip(out).enumerate() {
-            let start = col * rows;
-            *result = oboro_pcs::merkle_q44::hash_salted_leaf(
-                source_id,
-                active_rows,
-                first_col + col as u64,
-                salt,
-                &columns[start..start + rows],
-            );
-        }
+        oboro_pcs::merkle_q44::hash_salted_leaves_flat(
+            source_id,
+            active_rows,
+            first_col,
+            columns,
+            salts,
+            out,
+        );
         Ok(())
     }
 
@@ -651,32 +640,114 @@ fn split_gemv<F: ExtensionField, const D: usize>(
         out.resize(cols, F::ZERO);
         return Ok(out);
     }
-    let mut digits = Redacted::new(reserved_vec(challenges.len())?);
+    let rows_k = challenges.len();
+    let mut digits = Redacted::new(reserved_vec::<[[i32; 4]; D]>(rows_k)?);
     digits.expose_secret_mut().extend(
         challenges
             .iter()
-            .map(|&x| to_limbs(x).map(split_m31_to_u8_limbs)),
+            .map(|&x| to_limbs(x).map(|m| split_m31_to_u8_limbs(m).map(i32::from))),
     );
-    for col in 0..cols {
-        let mut sums = [[0i32; 4]; D];
-        for (k, coordinates) in digits.expose_secret().iter().enumerate() {
-            let w = i32::from(weights[k * cols + col]);
-            for (acc, limbs) in sums.iter_mut().zip(coordinates) {
-                for (sum, &v) in acc.iter_mut().zip(limbs) {
-                    // Every prefix has at most MAX_SAFE_INT32_K signed products.
-                    *sum += w * i32::from(v);
+    out.resize(cols, F::ZERO);
+    let digit_rows = digits.expose_secret();
+
+    // Process 64 contiguous columns x 16 rows in a 1 KiB L1-resident transposed
+    // weight tile so each column's `[i32; 4 * D]` accumulators stay live in
+    // registers across all 16 rows, strictly branchless on `weights`.
+    let run_range = |col_start: usize, dst: &mut [F]| {
+        const COL_BLOCK: usize = 64;
+        const K_BLOCK: usize = 16;
+        let mut w_tile_buf = Redacted::new([[0i8; K_BLOCK]; COL_BLOCK]);
+        let w_tile = w_tile_buf.expose_secret_mut();
+        let mut sums_buf = Redacted::new([[[0i32; 4]; D]; COL_BLOCK]);
+        let sums = sums_buf.expose_secret_mut();
+        for (block_idx, out_chunk) in dst.chunks_mut(COL_BLOCK).enumerate() {
+            let c0 = col_start + block_idx * COL_BLOCK;
+            let len = out_chunk.len();
+            if rows_k <= K_BLOCK {
+                for k in 0..rows_k {
+                    let w_row = &weights[k * cols + c0..k * cols + c0 + len];
+                    for (t_col, &wb) in w_tile[..len].iter_mut().zip(w_row) {
+                        t_col[k] = wb;
+                    }
+                }
+                for (slot, t_col) in out_chunk.iter_mut().zip(&w_tile[..len]) {
+                    let mut acc_col = Redacted::new([[0i32; 4]; D]);
+                    let acc_mut = acc_col.expose_secret_mut();
+                    for (k, coordinates) in digit_rows.iter().enumerate() {
+                        let w = i32::from(t_col[k]);
+                        for (acc, limbs) in acc_mut.iter_mut().zip(coordinates) {
+                            for (sum, &v) in acc.iter_mut().zip(limbs) {
+                                // Every prefix has at most MAX_SAFE_INT32_K signed products.
+                                *sum += w * v;
+                            }
+                        }
+                    }
+                    let coordinates = acc_col.expose_secret().map(|[b0, b1, b2, b3]| {
+                        M31::from_i64(
+                            i64::from(b0)
+                                + (i64::from(b1) << 8)
+                                + (i64::from(b2) << 16)
+                                + (i64::from(b3) << 24),
+                        )
+                    });
+                    *slot = from_limbs(coordinates);
+                }
+            } else {
+                sums[..len].fill([[0i32; 4]; D]);
+                for (k_off, d_chunk) in digit_rows.chunks(K_BLOCK).enumerate() {
+                    let k0 = k_off * K_BLOCK;
+                    for (dk, _) in d_chunk.iter().enumerate() {
+                        let w_row = &weights[(k0 + dk) * cols + c0..(k0 + dk) * cols + c0 + len];
+                        for (t_col, &wb) in w_tile[..len].iter_mut().zip(w_row) {
+                            t_col[dk] = wb;
+                        }
+                    }
+                    for (acc_col, t_col) in sums[..len].iter_mut().zip(&w_tile[..len]) {
+                        let mut local = *acc_col;
+                        for (dk, coordinates) in d_chunk.iter().enumerate() {
+                            let w = i32::from(t_col[dk]);
+                            for (acc, limbs) in local.iter_mut().zip(coordinates) {
+                                for (sum, &v) in acc.iter_mut().zip(limbs) {
+                                    *sum += w * v;
+                                }
+                            }
+                        }
+                        *acc_col = local;
+                    }
+                }
+                for (slot, acc_col) in out_chunk.iter_mut().zip(&sums[..len]) {
+                    let coordinates = acc_col.map(|[b0, b1, b2, b3]| {
+                        M31::from_i64(
+                            i64::from(b0)
+                                + (i64::from(b1) << 8)
+                                + (i64::from(b2) << 16)
+                                + (i64::from(b3) << 24),
+                        )
+                    });
+                    *slot = from_limbs(coordinates);
                 }
             }
         }
-        let coordinates = sums.map(|[b0, b1, b2, b3]| {
-            M31::from_i64(
-                i64::from(b0)
-                    + (i64::from(b1) << 8)
-                    + (i64::from(b2) << 16)
-                    + (i64::from(b3) << 24),
-            )
+    };
+
+    let workers = if cfg!(miri) || cols.saturating_mul(rows_k) < 1 << 17 || cols < 512 {
+        1
+    } else {
+        std::thread::available_parallelism()
+            .map_or(1, |n| n.get())
+            .min(16)
+            .min((cols / 256).max(1))
+    };
+    if workers <= 1 {
+        run_range(0, &mut out);
+    } else {
+        let cols_per_worker = cols.div_ceil(workers).div_ceil(64) * 64;
+        std::thread::scope(|scope| {
+            for (chunk_idx, dst) in out.chunks_mut(cols_per_worker).enumerate() {
+                let col_start = chunk_idx * cols_per_worker;
+                scope.spawn(move || run_range(col_start, dst));
+            }
         });
-        out.push(from_limbs(coordinates));
     }
     Ok(out)
 }
@@ -735,6 +806,116 @@ mod tests {
                     challenges[r].scale_m31(M31::from_i64(i64::from(weights[r * cols + col])));
             }
             assert_eq!(tc_out[col], expected);
+        }
+    }
+
+    #[test]
+    fn parallel_tiled_split_gemv_matches_direct_across_shapes() {
+        let backend = CpuReferenceGpuBackend;
+        for &(rows, cols) in &[(1usize, 1usize), (15, 63), (16, 64), (17, 65), (33, 600)] {
+            let weights: Vec<i8> = (0..rows * cols)
+                .map(|i| ((i as i32 * 53 - 700).rem_euclid(256) - 128) as i8)
+                .collect();
+            let ch12: Vec<Ext12M31> = (0..rows)
+                .map(|r| {
+                    Ext12M31::from_m31_limbs(std::array::from_fn(|c| {
+                        M31::from_u64(((r * 19 + c * 73 + 3) as u64) * 98_765_431)
+                    }))
+                })
+                .collect();
+            let got12 = backend
+                .tensor_core_split_gemv_ext12(&ch12, &weights, cols)
+                .unwrap();
+            for (col, &actual) in got12.iter().enumerate() {
+                let mut expected = Ext12M31::ZERO;
+                for (r, &ch) in ch12.iter().enumerate() {
+                    expected += ch.scale_m31(M31::from_i64(i64::from(weights[r * cols + col])));
+                }
+                assert_eq!(actual, expected, "ext12 rows={rows} cols={cols} col={col}");
+            }
+
+            let ch16: Vec<Ext16M31> = (0..rows)
+                .map(|r| {
+                    Ext16M31::from_m31_limbs(std::array::from_fn(|c| {
+                        M31::from_u64(((r * 29 + c * 61 + 5) as u64) * 111_111_119)
+                    }))
+                })
+                .collect();
+            let got16 = backend
+                .tensor_core_split_gemv_ext16(&ch16, &weights, cols)
+                .unwrap();
+            for (col, &actual) in got16.iter().enumerate() {
+                let mut expected = Ext16M31::ZERO;
+                for (r, &ch) in ch16.iter().enumerate() {
+                    expected += ch.scale_m31(M31::from_i64(i64::from(weights[r * cols + col])));
+                }
+                assert_eq!(actual, expected, "ext16 rows={rows} cols={cols} col={col}");
+            }
+        }
+    }
+
+    #[test]
+    fn parallel_circle_source_leaves_and_inverse_fft_match_scalar() {
+        let backend = CpuReferenceGpuBackend;
+        // `16 rows x 16,384 domain = 262,144 cells >= 1 << 17` exercises both
+        // parallel per-row forward/inverse Circle FFT and parallel 8x64 flat transpose.
+        let rows = 16usize;
+        let width = 4096usize;
+        let n = 16_384usize;
+        let digits: Vec<i8> = (0..rows * width)
+            .map(|i| ((i as i32 * 41 - 300).rem_euclid(256) - 128) as i8)
+            .collect();
+        let m31_vals: Vec<M31> = digits
+            .iter()
+            .map(|&d| M31::from_i64(i64::from(d)))
+            .collect();
+        let salts: Vec<[u8; 64]> = (0..n)
+            .map(|i| {
+                let mut s = [0u8; 64];
+                s[..8].copy_from_slice(&(i as u64).to_le_bytes());
+                s[63] = (i & 0xff) as u8;
+                s
+            })
+            .collect();
+
+        let mut digit_leaves = vec![[0u8; 64]; n];
+        backend
+            .circle_source_leaves(7, &digits, width, &salts, &mut digit_leaves)
+            .unwrap();
+        let mut m31_leaves = vec![[0u8; 64]; n];
+        backend
+            .circle_m31_source_leaves(7, &m31_vals, width, &salts, &mut m31_leaves)
+            .unwrap();
+        assert_eq!(digit_leaves, m31_leaves);
+
+        let plan = oboro_pcs::circle::CircleFftPlan::cached(14).unwrap();
+        let mut ref_rows = vec![M31::ZERO; rows * n];
+        for (src, dst) in m31_vals
+            .chunks_exact(width)
+            .zip(ref_rows.chunks_exact_mut(n))
+        {
+            plan.forward_eval_m31(src, dst).unwrap();
+        }
+        for col in [0usize, 1, 63, 64, 127, 4095, n - 1] {
+            let col_vals: Vec<M31> = ref_rows.chunks_exact(n).map(|r| r[col]).collect();
+            let expected = oboro_pcs::merkle_q44::hash_salted_leaf(
+                7,
+                rows as u32,
+                col as u64,
+                &salts[col],
+                &col_vals,
+            );
+            assert_eq!(digit_leaves[col], expected, "leaf mismatch at col={col}");
+        }
+
+        // Parallel inverse FFT round-trips back to zero-padded input coefficients.
+        let mut roundtrip = ref_rows;
+        backend
+            .circle_fft_batch_m31(&mut roundtrip, n, FftDirection::Inverse)
+            .unwrap();
+        for (src, got) in m31_vals.chunks_exact(width).zip(roundtrip.chunks_exact(n)) {
+            assert_eq!(&got[..width], src);
+            assert!(got[width..].iter().all(|&c| c == M31::ZERO));
         }
     }
 }

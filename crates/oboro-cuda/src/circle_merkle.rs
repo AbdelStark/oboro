@@ -43,10 +43,99 @@ pub(crate) fn cpu_circle(
     }
     let plan = CircleFftPlan::cached(log).map_err(circle_error)?;
     if direction == FftDirection::Forward {
+        let num_rows = rows.len() / row_len;
+        let avail = if cfg!(miri) {
+            1
+        } else {
+            std::thread::available_parallelism()
+                .map_or(1, |n| n.get())
+                .min(16)
+        };
         let batch_words = 8 * row_len;
         let full = rows.len() / batch_words * batch_words;
-        for group in rows[..full].chunks_exact_mut(batch_words) {
-            plan.forward_eval_m31_batch8(group).map_err(circle_error)?;
+        let groups = full / batch_words;
+        // When there are too few 8-row batches to keep half the cores busy (e.g.
+        // 16 level-0 digit rows on 16 cores), parallelize per-row `forward_eval_m31`
+        // across all cores instead of starving cores on 2 batches.
+        if avail >= 4 && num_rows >= 4 && rows.len() >= 1 << 17 && groups * 2 < avail {
+            let workers = avail.min(num_rows);
+            let rows_per_worker = num_rows.div_ceil(workers);
+            let plan_ref = &plan;
+            std::thread::scope(|scope| {
+                let handles: Vec<_> = rows
+                    .chunks_mut(rows_per_worker * row_len)
+                    .map(|chunk| {
+                        scope.spawn(move || -> Result<(), CudaError> {
+                            let mut scratch = Redacted::new(reserved_vec(row_len)?);
+                            scratch.expose_secret_mut().resize(row_len, M31::ZERO);
+                            for row in chunk.chunks_exact_mut(row_len) {
+                                // Only inspect public power-of-two blowup zero tails
+                                // (n/4 or n/2) so secret coefficient prefixes are never
+                                // branched on.
+                                let active = if row_len >= 4
+                                    && row[row_len / 4..].iter().all(|&c| c == M31::ZERO)
+                                {
+                                    row_len / 4
+                                } else if row_len >= 2
+                                    && row[row_len / 2..].iter().all(|&c| c == M31::ZERO)
+                                {
+                                    row_len / 2
+                                } else {
+                                    row_len
+                                };
+                                let out = scratch.expose_secret_mut();
+                                plan_ref
+                                    .forward_eval_m31(&row[..active], out)
+                                    .map_err(circle_error)?;
+                                row.copy_from_slice(out);
+                            }
+                            Ok(())
+                        })
+                    })
+                    .collect();
+                for handle in handles {
+                    handle
+                        .join()
+                        .unwrap_or_else(|e| std::panic::resume_unwind(e))?;
+                }
+                Ok::<(), CudaError>(())
+            })?;
+            return Ok(());
+        }
+        let workers = if cfg!(miri) || groups < 2 || full < 1 << 17 {
+            1
+        } else {
+            avail.min(groups)
+        };
+        if workers <= 1 {
+            for group in rows[..full].chunks_exact_mut(batch_words) {
+                plan.forward_eval_m31_batch8(group).map_err(circle_error)?;
+            }
+        } else {
+            let groups_per_worker = groups.div_ceil(workers);
+            let chunk_words = groups_per_worker * batch_words;
+            let plan_ref = &plan;
+            std::thread::scope(|scope| {
+                let handles: Vec<_> = rows[..full]
+                    .chunks_mut(chunk_words)
+                    .map(|chunk| {
+                        scope.spawn(move || -> Result<(), CudaError> {
+                            for group in chunk.chunks_exact_mut(batch_words) {
+                                plan_ref
+                                    .forward_eval_m31_batch8(group)
+                                    .map_err(circle_error)?;
+                            }
+                            Ok(())
+                        })
+                    })
+                    .collect();
+                for handle in handles {
+                    handle
+                        .join()
+                        .unwrap_or_else(|e| std::panic::resume_unwind(e))?;
+                }
+                Ok::<(), CudaError>(())
+            })?;
         }
         if full < rows.len() {
             let mut scratch = Redacted::new(reserved_vec(row_len)?);
@@ -59,12 +148,49 @@ pub(crate) fn cpu_circle(
         }
         return Ok(());
     }
-    let mut scratch = Redacted::new(reserved_vec(row_len)?);
-    scratch.expose_secret_mut().resize(row_len, M31::ZERO);
-    for row in rows.chunks_exact_mut(row_len) {
-        let out = scratch.expose_secret_mut();
-        plan.inverse_coeff_m31(row, out).map_err(circle_error)?;
-        row.copy_from_slice(out);
+    let num_rows = rows.len() / row_len;
+    let inv_workers = if cfg!(miri) || num_rows < 2 || rows.len() < 1 << 17 {
+        1
+    } else {
+        std::thread::available_parallelism()
+            .map_or(1, |n| n.get())
+            .min(16)
+            .min(num_rows)
+    };
+    if inv_workers <= 1 {
+        let mut scratch = Redacted::new(reserved_vec(row_len)?);
+        scratch.expose_secret_mut().resize(row_len, M31::ZERO);
+        for row in rows.chunks_exact_mut(row_len) {
+            let out = scratch.expose_secret_mut();
+            plan.inverse_coeff_m31(row, out).map_err(circle_error)?;
+            row.copy_from_slice(out);
+        }
+    } else {
+        let rows_per_worker = num_rows.div_ceil(inv_workers);
+        let plan_ref = &plan;
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = rows
+                .chunks_mut(rows_per_worker * row_len)
+                .map(|chunk| {
+                    scope.spawn(move || -> Result<(), CudaError> {
+                        let mut scratch = Redacted::new(reserved_vec(row_len)?);
+                        scratch.expose_secret_mut().resize(row_len, M31::ZERO);
+                        for row in chunk.chunks_exact_mut(row_len) {
+                            let out = scratch.expose_secret_mut();
+                            plan_ref.inverse_coeff_m31(row, out).map_err(circle_error)?;
+                            row.copy_from_slice(out);
+                        }
+                        Ok(())
+                    })
+                })
+                .collect();
+            for handle in handles {
+                handle
+                    .join()
+                    .unwrap_or_else(|e| std::panic::resume_unwind(e))?;
+            }
+            Ok::<(), CudaError>(())
+        })?;
     }
     Ok(())
 }
@@ -82,13 +208,40 @@ pub(crate) fn source_codeword<B: crate::GpuKernelBackend + ?Sized>(
             reason: "digit rows must be whole, nonempty and no wider than the codeword",
         });
     }
-    let words = (digits.len() / width)
-        .checked_mul(n)
-        .ok_or(CudaError::AllocationFailed)?;
-    let mut work = reserved_vec(words)?;
-    for row in digits.chunks_exact(width) {
-        work.extend(row.iter().map(|&d| M31::from_i64(i64::from(d))));
-        work.resize(work.len() + n - width, M31::ZERO);
+    let num_rows = digits.len() / width;
+    let words = num_rows.checked_mul(n).ok_or(CudaError::AllocationFailed)?;
+    let mut work = vec![M31::ZERO; words];
+    let lift: [M31; 256] = std::array::from_fn(|b| M31::from_i64(i64::from(b as i8)));
+    let workers = if cfg!(miri) || num_rows < 2 || words < 1 << 17 {
+        1
+    } else {
+        std::thread::available_parallelism()
+            .map_or(1, |t| t.get())
+            .min(16)
+            .min(num_rows)
+    };
+    if workers <= 1 {
+        for (src, dst) in digits.chunks_exact(width).zip(work.chunks_exact_mut(n)) {
+            for (slot, &d) in dst[..width].iter_mut().zip(src) {
+                *slot = lift[d as u8 as usize];
+            }
+        }
+    } else {
+        let per = num_rows.div_ceil(workers);
+        std::thread::scope(|scope| {
+            for (src_chunk, dst_chunk) in digits.chunks(per * width).zip(work.chunks_mut(per * n)) {
+                scope.spawn(move || {
+                    for (src, dst) in src_chunk
+                        .chunks_exact(width)
+                        .zip(dst_chunk.chunks_exact_mut(n))
+                    {
+                        for (slot, &d) in dst[..width].iter_mut().zip(src) {
+                            *slot = lift[d as u8 as usize];
+                        }
+                    }
+                });
+            }
+        });
     }
     backend.circle_fft_batch_m31(&mut work, n, FftDirection::Forward)?;
     Ok(work)
@@ -107,16 +260,98 @@ pub(crate) fn m31_source_codeword<B: crate::GpuKernelBackend + ?Sized>(
             reason: "witness rows must be whole, nonempty and no wider than the codeword",
         });
     }
-    let words = (values.len() / width)
-        .checked_mul(n)
-        .ok_or(CudaError::AllocationFailed)?;
-    let mut work = reserved_vec(words)?;
-    for row in values.chunks_exact(width) {
-        work.extend_from_slice(row);
-        work.resize(work.len() + n - width, M31::ZERO);
+    let num_rows = values.len() / width;
+    let words = num_rows.checked_mul(n).ok_or(CudaError::AllocationFailed)?;
+    let mut work = vec![M31::ZERO; words];
+    let workers = if cfg!(miri) || num_rows < 2 || words < 1 << 17 {
+        1
+    } else {
+        std::thread::available_parallelism()
+            .map_or(1, |t| t.get())
+            .min(16)
+            .min(num_rows)
+    };
+    if workers <= 1 {
+        for (src, dst) in values.chunks_exact(width).zip(work.chunks_exact_mut(n)) {
+            dst[..width].copy_from_slice(src);
+        }
+    } else {
+        let per = num_rows.div_ceil(workers);
+        std::thread::scope(|scope| {
+            for (src_chunk, dst_chunk) in values.chunks(per * width).zip(work.chunks_mut(per * n)) {
+                scope.spawn(move || {
+                    for (src, dst) in src_chunk
+                        .chunks_exact(width)
+                        .zip(dst_chunk.chunks_exact_mut(n))
+                    {
+                        dst[..width].copy_from_slice(src);
+                    }
+                });
+            }
+        });
     }
     backend.circle_fft_batch_m31(&mut work, n, FftDirection::Forward)?;
     Ok(work)
+}
+
+/// Transpose a row-major `rows x n` codeword into a flat column-major `n x rows`
+/// buffer using an 8x64 L1-resident tile parallelized across column blocks.
+pub(crate) fn transpose_codeword_flat(codeword: &[M31], n: usize) -> Result<Vec<M31>, CudaError> {
+    if n == 0 || codeword.len() % n != 0 {
+        return Err(CudaError::InvalidKernelShape {
+            reason: "codeword length must be a multiple of domain width",
+        });
+    }
+    let rows = codeword.len() / n;
+    let mut out = vec![M31::ZERO; codeword.len()];
+    if codeword.is_empty() {
+        return Ok(out);
+    }
+    const COL_BLOCK: usize = 64;
+    const ROW_BLOCK: usize = 8;
+    let physical: Vec<&[M31]> = codeword.chunks_exact(n).collect();
+    let transpose_range = |col_start: usize, dst_flat: &mut [M31], phys: &[&[M31]]| {
+        let mut tile = [[M31::ZERO; ROW_BLOCK]; COL_BLOCK];
+        for (block_idx, dst_block) in dst_flat.chunks_mut(COL_BLOCK * rows).enumerate() {
+            let offset = col_start + block_idx * COL_BLOCK;
+            let cols = dst_block.len() / rows;
+            for (rg_idx, row_group) in phys.chunks(ROW_BLOCK).enumerate() {
+                let row_off = rg_idx * ROW_BLOCK;
+                let r_cnt = row_group.len();
+                for (r, phys_row) in row_group.iter().enumerate() {
+                    let cells = &phys_row[offset..offset + cols];
+                    for (dst, &cell) in tile[..cols].iter_mut().zip(cells) {
+                        dst[r] = cell;
+                    }
+                }
+                for (c, src) in tile[..cols].iter().enumerate() {
+                    let base = c * rows + row_off;
+                    dst_block[base..base + r_cnt].copy_from_slice(&src[..r_cnt]);
+                }
+            }
+        }
+    };
+    let workers = if cfg!(miri) || n < 1024 || codeword.len() < 1 << 17 {
+        1
+    } else {
+        std::thread::available_parallelism()
+            .map_or(1, |t| t.get())
+            .min(16)
+            .min((n / COL_BLOCK).max(1))
+    };
+    if workers <= 1 {
+        transpose_range(0, &mut out, &physical);
+    } else {
+        let cols_per_worker = n.div_ceil(workers).div_ceil(COL_BLOCK) * COL_BLOCK;
+        let phys_ref = &physical;
+        std::thread::scope(|scope| {
+            for (chunk_idx, dst_chunk) in out.chunks_mut(cols_per_worker * rows).enumerate() {
+                let col_start = chunk_idx * cols_per_worker;
+                scope.spawn(move || transpose_range(col_start, dst_chunk, phys_ref));
+            }
+        });
+    }
+    Ok(out)
 }
 
 pub(crate) fn check_parents(children: usize, parents: usize) -> Result<(), CudaError> {

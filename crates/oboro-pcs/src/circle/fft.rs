@@ -409,6 +409,28 @@ impl CircleFftPlan {
         values: &[F],
         out: &mut [F],
     ) -> Result<(), CircleError> {
+        self.add_transpose_ext_prefix_inner(indices, values, out, false)
+    }
+
+    /// Prover-only parallel variant of [`Self::add_transpose_ext_prefix`].
+    /// Parallelizes the independent L2-chunk / cache-block butterfly stages across
+    /// worker threads without altering verifier single-threaded replay paths.
+    pub(crate) fn add_transpose_ext_prefix_parallel<F: ExtensionField>(
+        &self,
+        indices: &[usize],
+        values: &[F],
+        out: &mut [F],
+    ) -> Result<(), CircleError> {
+        self.add_transpose_ext_prefix_inner(indices, values, out, true)
+    }
+
+    fn add_transpose_ext_prefix_inner<F: ExtensionField>(
+        &self,
+        indices: &[usize],
+        values: &[F],
+        out: &mut [F],
+        parallel: bool,
+    ) -> Result<(), CircleError> {
         let n = self.domain_size();
         let prefix_len = out.len();
         if indices.len() != values.len()
@@ -537,11 +559,12 @@ impl CircleFftPlan {
 
         let butterfly = |u: F, v: F, t: M31| (u + v, (u - v).scale_m31(t));
         // When remaining stages fit inside `l2_chunk`, process each independent chunk
-        // sequentially in one reusable L2-resident buffer (zero 32 MiB allocation!).
+        // in an L2-resident buffer (zero 32 MiB allocation!). Prover paths parallelize
+        // across disjoint L2 chunks when enough chunks are active.
         if 2 * half <= l2_chunk {
             let chunk_mask = l2_chunk - 1;
             let l1_block = EXT_CACHE_BLOCK.min(l2_chunk).max(2 * group_size);
-            let mut buf = vec![F::ZERO; l2_chunk];
+            let mut spans: Vec<(usize, usize, usize)> = Vec::new();
             let mut cursor = 0;
             while cursor < entries.len() {
                 let base = entries[cursor].0 & !chunk_mask;
@@ -549,39 +572,117 @@ impl CircleFftPlan {
                 while end < entries.len() && (entries[end].0 & !chunk_mask) == base {
                     end += 1;
                 }
-                buf.fill(F::ZERO);
-                for &(idx, val) in &entries[cursor..end] {
-                    buf[idx & chunk_mask] = val;
-                }
-                let mut h = half;
-                while h >= l1_block {
-                    let twiddles = &self.twiddles[h - 1..2 * h - 1];
-                    reverse_stage(&mut buf, h, twiddles, &butterfly);
-                    h /= 2;
-                }
-                if h >= group_size {
-                    let start_h = h;
-                    for sub in buf.chunks_exact_mut(l1_block) {
-                        let mut sh = start_h;
-                        while sh >= group_size {
-                            let twiddles = &self.twiddles[sh - 1..2 * sh - 1];
-                            reverse_stage(sub, sh, twiddles, &butterfly);
-                            sh /= 2;
+                spans.push((base, cursor, end));
+                cursor = end;
+            }
+            let workers = if !parallel || cfg!(miri) || spans.len() < 4 || l2_chunk < 512 {
+                1
+            } else {
+                std::thread::available_parallelism()
+                    .map_or(1, |t| t.get())
+                    .min(16)
+                    .min(spans.len() / 2)
+                    .max(1)
+            };
+            if workers <= 1 {
+                let mut buf = vec![F::ZERO; l2_chunk];
+                for &(base, start, end) in &spans {
+                    buf.fill(F::ZERO);
+                    for &(idx, val) in &entries[start..end] {
+                        buf[idx & chunk_mask] = val;
+                    }
+                    let mut h = half;
+                    while h >= l1_block {
+                        let twiddles = &self.twiddles[h - 1..2 * h - 1];
+                        reverse_stage(&mut buf, h, twiddles, &butterfly);
+                        h /= 2;
+                    }
+                    if h >= group_size {
+                        let start_h = h;
+                        for sub in buf.chunks_exact_mut(l1_block) {
+                            let mut sh = start_h;
+                            while sh >= group_size {
+                                let twiddles = &self.twiddles[sh - 1..2 * sh - 1];
+                                reverse_stage(sub, sh, twiddles, &butterfly);
+                                sh /= 2;
+                            }
+                        }
+                    }
+                    let base_g = base / group_size;
+                    if group_size == 1 {
+                        for (local_g, &val) in buf.iter().enumerate() {
+                            out[rev_prefix(base_g + local_g)] += val;
+                        }
+                    } else {
+                        for (local_g, chunk) in buf.chunks_exact(group_size).enumerate() {
+                            let sum = chunk.iter().fold(F::ZERO, |acc, &v| acc + v);
+                            out[rev_prefix(base_g + local_g)] += sum;
                         }
                     }
                 }
-                let base_g = base / group_size;
-                if group_size == 1 {
-                    for (local_g, &val) in buf.iter().enumerate() {
-                        out[rev_prefix(base_g + local_g)] += val;
-                    }
-                } else {
-                    for (local_g, chunk) in buf.chunks_exact(group_size).enumerate() {
-                        let sum = chunk.iter().fold(F::ZERO, |acc, &v| acc + v);
-                        out[rev_prefix(base_g + local_g)] += sum;
+            } else {
+                let entries_ref = &entries;
+                let twiddles_all = &self.twiddles;
+                let chunk_g = l2_chunk / group_size;
+                let spans_per_worker = spans.len().div_ceil(workers);
+                let worker_results: Vec<Vec<(usize, Vec<F>)>> = std::thread::scope(|scope| {
+                    let handles: Vec<_> = spans
+                        .chunks(spans_per_worker)
+                        .map(|span_slice| {
+                            scope.spawn(move || {
+                                let mut buf = vec![F::ZERO; l2_chunk];
+                                let mut local = Vec::with_capacity(span_slice.len());
+                                for &(base, start, end) in span_slice {
+                                    buf.fill(F::ZERO);
+                                    for &(idx, val) in &entries_ref[start..end] {
+                                        buf[idx & chunk_mask] = val;
+                                    }
+                                    let mut h = half;
+                                    while h >= l1_block {
+                                        let twiddles = &twiddles_all[h - 1..2 * h - 1];
+                                        reverse_stage(&mut buf, h, twiddles, &butterfly);
+                                        h /= 2;
+                                    }
+                                    if h >= group_size {
+                                        let start_h = h;
+                                        for sub in buf.chunks_exact_mut(l1_block) {
+                                            let mut sh = start_h;
+                                            while sh >= group_size {
+                                                let twiddles = &twiddles_all[sh - 1..2 * sh - 1];
+                                                reverse_stage(sub, sh, twiddles, &butterfly);
+                                                sh /= 2;
+                                            }
+                                        }
+                                    }
+                                    let reduced = if group_size == 1 {
+                                        buf.clone()
+                                    } else {
+                                        let mut sums = Vec::with_capacity(chunk_g);
+                                        for chunk in buf.chunks_exact(group_size) {
+                                            sums.push(
+                                                chunk.iter().fold(F::ZERO, |acc, &v| acc + v),
+                                            );
+                                        }
+                                        sums
+                                    };
+                                    local.push((base / group_size, reduced));
+                                }
+                                local
+                            })
+                        })
+                        .collect();
+                    handles
+                        .into_iter()
+                        .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+                        .collect()
+                });
+                for batch in worker_results {
+                    for (base_g, reduced) in batch {
+                        for (local_g, val) in reduced.into_iter().enumerate() {
+                            out[rev_prefix(base_g + local_g)] += val;
+                        }
                     }
                 }
-                cursor = end;
             }
             return Ok(());
         }
@@ -591,19 +692,58 @@ impl CircleFftPlan {
             dense[idx] = val;
         }
         let block = EXT_CACHE_BLOCK.min(n).max(2 * group_size);
+        let dense_workers = if !parallel || cfg!(miri) || n < 8_192 {
+            1
+        } else {
+            std::thread::available_parallelism()
+                .map_or(1, |t| t.get())
+                .min(16)
+        };
         while half >= block {
             let twiddles = &self.twiddles[half - 1..2 * half - 1];
-            reverse_stage(&mut dense, half, twiddles, &butterfly);
+            let groups = n / (2 * half);
+            if dense_workers > 1 && groups >= 2 {
+                let w = dense_workers.min(groups);
+                let g_per = groups.div_ceil(w);
+                std::thread::scope(|scope| {
+                    for sub in dense.chunks_mut(g_per * 2 * half) {
+                        scope.spawn(move || reverse_stage(sub, half, twiddles, &butterfly));
+                    }
+                });
+            } else {
+                reverse_stage(&mut dense, half, twiddles, &butterfly);
+            }
             half /= 2;
         }
         if half >= group_size {
             let start_half = half;
-            for chunk in dense.chunks_exact_mut(block) {
-                let mut h = start_half;
-                while h >= group_size {
-                    let twiddles = &self.twiddles[h - 1..2 * h - 1];
-                    reverse_stage(chunk, h, twiddles, &butterfly);
-                    h /= 2;
+            let num_blocks = n / block;
+            if dense_workers > 1 && num_blocks >= 4 {
+                let w = dense_workers.min(num_blocks / 2).max(1);
+                let b_per = num_blocks.div_ceil(w);
+                let twiddles_all = &self.twiddles;
+                std::thread::scope(|scope| {
+                    for sub in dense.chunks_mut(b_per * block) {
+                        scope.spawn(move || {
+                            for chunk in sub.chunks_exact_mut(block) {
+                                let mut h = start_half;
+                                while h >= group_size {
+                                    let twiddles = &twiddles_all[h - 1..2 * h - 1];
+                                    reverse_stage(chunk, h, twiddles, &butterfly);
+                                    h /= 2;
+                                }
+                            }
+                        });
+                    }
+                });
+            } else {
+                for chunk in dense.chunks_exact_mut(block) {
+                    let mut h = start_half;
+                    while h >= group_size {
+                        let twiddles = &self.twiddles[h - 1..2 * h - 1];
+                        reverse_stage(chunk, h, twiddles, &butterfly);
+                        h /= 2;
+                    }
                 }
             }
         }
@@ -1123,5 +1263,42 @@ mod tests {
     fn transpose_prefix_matches_full_transpose_in_both_fields() {
         check_transpose_prefix(Ext12M31::W);
         check_transpose_prefix(Ext16M31::from_m31_limbs([M31::TWO; 16]));
+    }
+
+    fn check_transpose_prefix_parallel<F: ExtensionField>(theta: F) {
+        // Exercise both the parallel L2-chunk path (`q = 64`) and the parallel
+        // dense fallback path (`q = 4096`) on `n = 16,384`.
+        let log = 14u32;
+        let plan = CircleFftPlan::new(log).unwrap();
+        let n = 1usize << log;
+        for (query_count, prefix_len) in [(64usize, n / 2), (64, n / 4), (4096, n / 2)] {
+            let mut indices = Vec::with_capacity(query_count);
+            let mut values = Vec::with_capacity(query_count);
+            let mut cur = theta + F::ONE;
+            for q in 0..query_count {
+                indices.push((q * 251 + 17) & (n - 1));
+                values.push(cur);
+                cur = cur * theta + F::from_i64(3);
+            }
+            let base: Vec<_> = (0..prefix_len)
+                .map(|i| F::from_i64((i as i64) - 11))
+                .collect();
+            let mut serial = base.clone();
+            let mut parallel = base;
+            plan.add_transpose_ext_prefix(&indices, &values, &mut serial)
+                .unwrap();
+            plan.add_transpose_ext_prefix_parallel(&indices, &values, &mut parallel)
+                .unwrap();
+            assert_eq!(
+                parallel, serial,
+                "parallel transpose prefix mismatch q={query_count} prefix={prefix_len}"
+            );
+        }
+    }
+
+    #[test]
+    fn transpose_prefix_parallel_matches_serial_in_both_fields() {
+        check_transpose_prefix_parallel(Ext12M31::W);
+        check_transpose_prefix_parallel(Ext16M31::from_m31_limbs([M31::TWO; 16]));
     }
 }

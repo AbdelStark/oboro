@@ -55,6 +55,8 @@ mod sealed {
 pub trait ExtensionField:
     sealed::ChallengeField
     + ZeroizeOnDrop
+    + Send
+    + Sync
     + Copy
     + Eq
     + Default
@@ -117,6 +119,28 @@ pub trait ExtensionField:
         }
         [s0, s1, s2]
     }
+    /// Write the row-major outer product `out[r * rhs.len() + c] = lhs[r] * rhs[c]`.
+    fn outer_product_into(lhs: &[Self], rhs: &[Self], out: &mut [Self]) {
+        assert_eq!(out.len(), lhs.len() * rhs.len());
+        for (dst_row, &l) in out.chunks_exact_mut(rhs.len()).zip(lhs) {
+            for (slot, &r) in dst_row.iter_mut().zip(rhs) {
+                *slot = l * r;
+            }
+        }
+    }
+    /// Allocate and return the row-major outer product `lhs ⊗ rhs`.
+    fn outer_product(lhs: &[Self], rhs: &[Self]) -> Vec<Self> {
+        let mut out = vec![Self::ZERO; lhs.len() * rhs.len()];
+        Self::outer_product_into(lhs, rhs, &mut out);
+        out
+    }
+    /// In-place fold `lo[b] = lo[b] + challenge * (hi[b] - lo[b])` for one row pair slice.
+    fn fold_slice_pair(lo: &mut [Self], hi: &[Self], challenge: Self) {
+        debug_assert_eq!(lo.len(), hi.len());
+        for (a, &b) in lo.iter_mut().zip(hi) {
+            *a += (b - *a) * challenge;
+        }
+    }
     /// In-place row fold `table[row*width + b] = a + challenge * (b - a)` for all pairs.
     fn fold_row_pairs(table: &mut [Self], width: usize, challenge: Self) {
         let half_len = table.len() / 2;
@@ -140,7 +164,7 @@ pub trait ExtensionField:
 }
 
 macro_rules! impl_extension_field {
-    ($field:ty, $degree:expr $(, $dot:ident, $scale_dot:ident, $row_round:ident, $fold_pairs:ident, $fold_by_weights:ident)?) => {
+    ($field:ty, $degree:expr $(, $dot:ident, $scale_dot:ident, $row_round:ident, $outer_into:ident, $fold_slice:ident, $fold_pairs:ident, $fold_by_weights:ident)?) => {
         impl ExtensionField for $field {
             const DEGREE: usize = $degree;
             const WIRE_BYTES: usize = 4 * Self::DEGREE;
@@ -200,6 +224,14 @@ macro_rules! impl_extension_field {
                     Self::$row_round(a, b, u, v)
                 }
                 #[inline]
+                fn outer_product_into(lhs: &[Self], rhs: &[Self], out: &mut [Self]) {
+                    Self::$outer_into(lhs, rhs, out)
+                }
+                #[inline]
+                fn fold_slice_pair(lo: &mut [Self], hi: &[Self], challenge: Self) {
+                    Self::$fold_slice(lo, hi, challenge)
+                }
+                #[inline]
                 fn fold_row_pairs(table: &mut [Self], width: usize, challenge: Self) {
                     Self::$fold_pairs(table, width, challenge)
                 }
@@ -219,6 +251,8 @@ impl_extension_field!(
     dot,
     scale_dot_m31,
     row_round_pair,
+    outer_product_into,
+    fold_slice_pair,
     fold_row_pairs,
     fold_rows_by_weights
 );
@@ -1158,6 +1192,42 @@ mod tests {
                             );
                         }
                     }
+                    let (src_lo, src_hi) = running.split_at(width);
+                    let mut got_slice = src_lo.to_vec();
+                    Ext16M31::fold_slice_pair(&mut got_slice, &src_hi[..width], ch);
+                    for col in 0..width {
+                        assert_eq!(
+                            got_slice[col],
+                            src_lo[col] + ch.mul_schoolbook(src_hi[col] - src_lo[col]),
+                            "fold_slice_pair width={width} col={col}"
+                        );
+                    }
+                }
+            }
+        }
+
+        // Test outer_product across empty, tail, and multi-strip widths (> 64).
+        for (rows, cols) in [
+            (0usize, 5usize),
+            (5, 0),
+            (1, 1),
+            (3, 7),
+            (4, 8),
+            (5, 9),
+            (7, 65),
+            (9, 137),
+        ] {
+            let lhs: Vec<_> = (0..rows).map(|_| rand_ext(&mut seed)).collect();
+            let rhs: Vec<_> = (0..cols).map(|_| rand_ext(&mut seed)).collect();
+            let got = Ext16M31::outer_product(&lhs, &rhs);
+            assert_eq!(got.len(), rows * cols);
+            for (r, &l) in lhs.iter().enumerate() {
+                for (c, &rv) in rhs.iter().enumerate() {
+                    assert_eq!(
+                        got[r * cols + c],
+                        l.mul_schoolbook(rv),
+                        "outer_product rows={rows} cols={cols} r={r} c={c}"
+                    );
                 }
             }
         }

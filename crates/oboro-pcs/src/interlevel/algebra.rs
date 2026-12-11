@@ -34,7 +34,7 @@ pub(super) fn batched_weights<F: ExtensionField>(
     domain_size(log_domain, running, indices, betas)?;
     let plan = CircleFftPlan::cached(log_domain)?;
     let mut weights = running.to_vec();
-    plan.add_transpose_ext_prefix(indices, betas, &mut weights)?;
+    plan.add_transpose_ext_prefix_parallel(indices, betas, &mut weights)?;
     Ok(weights)
 }
 
@@ -127,21 +127,105 @@ pub(super) fn reduced_weights<F: ExtensionField>(
     Ok(weights)
 }
 
+#[inline]
+fn prover_worker_count(elems: usize, min_per_worker: usize) -> usize {
+    if cfg!(miri) || elems < 2 * min_per_worker {
+        return 1;
+    }
+    let avail = std::thread::available_parallelism().map_or(1, |n| n.get());
+    avail.min(16).min(elems / min_per_worker).max(1)
+}
+
 /// Sum the product of the two row interpolants at 0, 1, and 2.
 pub(super) fn row_round<F: ExtensionField>(data: &[F], weights: &[F], width: usize) -> [F; 3] {
     debug_assert_eq!(data.len(), weights.len());
     debug_assert_eq!(data.len() % (2 * width), 0);
+    let pairs = data.len() / (2 * width);
+    let workers = prover_worker_count(data.len(), 8_192);
+    if workers <= 1 {
+        let mut sums = [F::ZERO; 3];
+        for (pair, w_pair) in data
+            .chunks_exact(2 * width)
+            .zip(weights.chunks_exact(2 * width))
+        {
+            let (a, b) = pair.split_at(width);
+            let (u, v) = w_pair.split_at(width);
+            let part = F::row_round_pair(a, b, u, v);
+            sums[0] += part[0];
+            sums[1] += part[1];
+            sums[2] += part[2];
+        }
+        return sums;
+    }
+    // When few row pairs remain (e.g. final L0 sumcheck rounds with wide rows),
+    // parallelize horizontally across `width` chunks as well.
+    if pairs < workers && width >= 2048 {
+        let col_workers = (workers / pairs.max(1)).max(2).min(width / 1024);
+        let col_chunk = width.div_ceil(col_workers);
+        let partials: Vec<[F; 3]> = std::thread::scope(|scope| {
+            let mut handles = Vec::new();
+            for (pair, w_pair) in data
+                .chunks_exact(2 * width)
+                .zip(weights.chunks_exact(2 * width))
+            {
+                let (a, b) = pair.split_at(width);
+                let (u, v) = w_pair.split_at(width);
+                for (((ac, bc), uc), vc) in a
+                    .chunks(col_chunk)
+                    .zip(b.chunks(col_chunk))
+                    .zip(u.chunks(col_chunk))
+                    .zip(v.chunks(col_chunk))
+                {
+                    handles.push(scope.spawn(move || F::row_round_pair(ac, bc, uc, vc)));
+                }
+            }
+            handles
+                .into_iter()
+                .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+                .collect()
+        });
+        let mut sums = [F::ZERO; 3];
+        for p in partials {
+            sums[0] += p[0];
+            sums[1] += p[1];
+            sums[2] += p[2];
+        }
+        return sums;
+    }
+    let pairs_per_worker = pairs.div_ceil(workers);
+    let chunk_elems = pairs_per_worker * 2 * width;
+    let partials: Vec<[F; 3]> = std::thread::scope(|scope| {
+        let handles: Vec<_> = data
+            .chunks(chunk_elems)
+            .zip(weights.chunks(chunk_elems))
+            .map(|(d_chunk, w_chunk)| {
+                scope.spawn(move || {
+                    let mut sums = [F::ZERO; 3];
+                    for (pair, w_pair) in d_chunk
+                        .chunks_exact(2 * width)
+                        .zip(w_chunk.chunks_exact(2 * width))
+                    {
+                        let (a, b) = pair.split_at(width);
+                        let (u, v) = w_pair.split_at(width);
+                        let part = F::row_round_pair(a, b, u, v);
+                        sums[0] += part[0];
+                        sums[1] += part[1];
+                        sums[2] += part[2];
+                    }
+                    sums
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .collect()
+    });
     let mut sums = [F::ZERO; 3];
-    for (pair, w_pair) in data
-        .chunks_exact(2 * width)
-        .zip(weights.chunks_exact(2 * width))
-    {
-        let (a, b) = pair.split_at(width);
-        let (u, v) = w_pair.split_at(width);
-        let part = F::row_round_pair(a, b, u, v);
-        sums[0] += part[0];
-        sums[1] += part[1];
-        sums[2] += part[2];
+    for p in partials {
+        sums[0] += p[0];
+        sums[1] += p[1];
+        sums[2] += p[2];
     }
     sums
 }
@@ -149,7 +233,50 @@ pub(super) fn row_round<F: ExtensionField>(data: &[F], weights: &[F], width: usi
 pub(super) fn fold_rows<F: ExtensionField>(table: &mut Vec<F>, width: usize, challenge: F) {
     debug_assert_eq!(table.len() % (2 * width), 0);
     let half_len = table.len() / 2;
-    F::fold_row_pairs(table, width, challenge);
+    let pairs = table.len() / (2 * width);
+    let workers = prover_worker_count(table.len(), 8_192);
+    if workers <= 1 {
+        F::fold_row_pairs(table, width, challenge);
+        table.truncate(half_len);
+        return;
+    }
+    if pairs < workers && width >= 2048 {
+        let col_workers = (workers / pairs.max(1)).max(2).min(width / 1024);
+        let col_chunk = width.div_ceil(col_workers);
+        std::thread::scope(|scope| {
+            for pair in table.chunks_exact_mut(2 * width) {
+                let (a, b) = pair.split_at_mut(width);
+                for (ac, bc) in a.chunks_mut(col_chunk).zip(b.chunks(col_chunk)) {
+                    scope.spawn(move || {
+                        F::fold_slice_pair(ac, bc, challenge);
+                    });
+                }
+            }
+        });
+        for p in 1..pairs {
+            table.copy_within(2 * p * width..2 * p * width + width, p * width);
+        }
+        table.truncate(half_len);
+        return;
+    }
+    let pairs_per_worker = pairs.div_ceil(workers);
+    let chunk_elems = pairs_per_worker * 2 * width;
+    std::thread::scope(|scope| {
+        for chunk in table.chunks_mut(chunk_elems) {
+            scope.spawn(move || {
+                F::fold_row_pairs(chunk, width, challenge);
+            });
+        }
+    });
+    // Compact each worker's folded front half contiguously into table[..half_len].
+    let mut dst = chunk_elems / 2;
+    let mut src = chunk_elems;
+    while src < table.len() {
+        let len = (table.len() - src).min(chunk_elems) / 2;
+        table.copy_within(src..src + len, dst);
+        dst += len;
+        src += chunk_elems;
+    }
     table.truncate(half_len);
 }
 
@@ -272,5 +399,61 @@ mod tests {
     fn reduced_weights_fft_prefix_path_matches_folded_batched_weights() {
         check_reduced_weights_fft_path(Ext12M31::W);
         check_reduced_weights_fft_path(Ext16M31::from_m31_limbs([M31::TWO; 16]));
+    }
+
+    fn check_parallel_row_round_and_fold<F: ExtensionField>(theta: F) {
+        // Cover both horizontal parallelism (`pairs < workers && width >= 2048`)
+        // and vertical parallelism (`pairs >= workers`) with compaction.
+        for (pairs, width) in [(1usize, 4096usize), (2, 4096), (32, 512)] {
+            let total = pairs * 2 * width;
+            let mut cur = theta + F::ONE;
+            let data: Vec<F> = (0..total)
+                .map(|_| {
+                    cur = cur * theta + F::from_i64(5);
+                    cur
+                })
+                .collect();
+            let weights: Vec<F> = (0..total)
+                .map(|_| {
+                    cur = cur * theta - F::from_i64(3);
+                    cur
+                })
+                .collect();
+            let got_round = row_round(&data, &weights, width);
+            let mut expected_round = [F::ZERO; 3];
+            for (pair, w_pair) in data
+                .chunks_exact(2 * width)
+                .zip(weights.chunks_exact(2 * width))
+            {
+                let (a, b) = pair.split_at(width);
+                let (u, v) = w_pair.split_at(width);
+                let part = F::row_round_pair(a, b, u, v);
+                expected_round[0] += part[0];
+                expected_round[1] += part[1];
+                expected_round[2] += part[2];
+            }
+            assert_eq!(
+                got_round, expected_round,
+                "row_round mismatch pairs={pairs} width={width}"
+            );
+
+            let challenge = theta.pow(7) + F::ONE;
+            let mut got_fold = data.clone();
+            fold_rows(&mut got_fold, width, challenge);
+            let mut expected_fold = data;
+            let half = expected_fold.len() / 2;
+            F::fold_row_pairs(&mut expected_fold, width, challenge);
+            expected_fold.truncate(half);
+            assert_eq!(
+                got_fold, expected_fold,
+                "fold_rows mismatch pairs={pairs} width={width}"
+            );
+        }
+    }
+
+    #[test]
+    fn parallel_row_round_and_fold_rows_match_scalar_modes() {
+        check_parallel_row_round_and_fold(Ext12M31::W);
+        check_parallel_row_round_and_fold(Ext16M31::from_m31_limbs([M31::TWO; 16]));
     }
 }

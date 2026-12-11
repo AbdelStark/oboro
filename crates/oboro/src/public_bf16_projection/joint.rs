@@ -733,10 +733,16 @@ impl Bf16ProjectionAnchor {
             .flat_map(|&w| hi.iter().map(move |&h| w * h))
             .collect();
         rows.resize(dw.next_power_of_two() * hi.len(), F::ZERO);
-        let row_weights: Vec<[u32; 16]> = (0..self.rows)
-            .map(|o| (lo[o % lo.len()] * hi[o / lo.len()]).to_m31_limbs())
-            .map(|limbs| limbs.map(M31::value))
-            .collect();
+        let row_weights: Vec<[u32; 16]> = if fold_claims {
+            let mut weights = F::outer_product(&hi, &lo);
+            weights.truncate(self.rows);
+            weights
+                .into_iter()
+                .map(|w| w.to_m31_limbs().map(M31::value))
+                .collect()
+        } else {
+            Vec::new()
+        };
         if fold_claims
             && cohorts.iter().any(|c| {
                 c.diagonals.len() != c.activations.len()
@@ -804,10 +810,36 @@ impl Bf16ProjectionAnchor {
             .map(|limbs| F::from_m31_limbs(limbs.map(M31::from_i64)))
             .collect();
         input.resize(self.k.next_power_of_two(), F::ZERO);
-        let columns = lo
-            .iter()
-            .flat_map(|&l| input.iter().map(move |&v| l * v))
-            .collect();
+        let columns = if !fold_claims
+            && !cfg!(miri)
+            && lo.len() >= 4
+            && lo.len().saturating_mul(input.len()) >= 1 << 15
+        {
+            let avail = std::thread::available_parallelism()
+                .map_or(1, |n| n.get())
+                .min(16)
+                .min(lo.len());
+            if avail <= 1 {
+                F::outer_product(&lo, &input)
+            } else {
+                let mut out = vec![F::ZERO; lo.len() * input.len()];
+                let rows_per = lo.len().div_ceil(avail);
+                let in_ref = &input;
+                std::thread::scope(|scope| {
+                    for (lo_chunk, out_chunk) in lo
+                        .chunks(rows_per)
+                        .zip(out.chunks_mut(rows_per * in_ref.len()))
+                    {
+                        scope.spawn(move || {
+                            F::outer_product_into(lo_chunk, in_ref, out_chunk);
+                        });
+                    }
+                });
+                out
+            }
+        } else {
+            F::outer_product(&lo, &input)
+        };
         Ok(Prepared {
             transcript: tr,
             rows,
@@ -1318,9 +1350,11 @@ impl Bf16ProjectionAnchor {
             .flat_map(|&w| hi.iter().map(move |&h| w * h))
             .collect();
         rows.resize(dw.next_power_of_two() * hi.len(), F::ZERO);
-        let row_weights: Vec<[u32; 16]> = (0..self.rows)
-            .map(|o| (lo[o % lo.len()] * hi[o / lo.len()]).to_m31_limbs())
-            .map(|limbs| limbs.map(M31::value))
+        let mut row_weights_ext = F::outer_product(&hi, &lo);
+        row_weights_ext.truncate(self.rows);
+        let row_weights: Vec<[u32; 16]> = row_weights_ext
+            .into_iter()
+            .map(|w| w.to_m31_limbs().map(M31::value))
             .collect();
 
         let mut act_positions = Vec::with_capacity(total_positions);
@@ -1343,10 +1377,7 @@ impl Bf16ProjectionAnchor {
             .map(|limbs| F::from_m31_limbs(limbs.map(M31::from_i64)))
             .collect();
         input.resize(self.k.next_power_of_two(), F::ZERO);
-        let columns: Vec<_> = lo
-            .iter()
-            .flat_map(|&l| input.iter().map(move |&v| l * v))
-            .collect();
+        let columns = F::outer_product(&lo, &input);
 
         // Stream each OBPC v3 frame position-by-position through a single
         // L2-resident scratch buffer, folding rows and enforcing bounds on the fly.
