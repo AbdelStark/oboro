@@ -14,8 +14,14 @@ pub const INV45_M31: u32 = 811_271_600;
 /// `u` down to M31 is 5, a nonsquare. Thus `u` is a nonsquare in QM31,
 /// whose field order is 1 modulo 4. The binomial irreducibility criterion
 /// then gives degree four over QM31.
+#[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Ext16M31(pub [QM31; 4]);
+
+const _: () = {
+    assert!(core::mem::size_of::<Ext16M31>() == 64);
+    assert!(core::mem::align_of::<Ext16M31>() == 4);
+};
 
 impl Ext16M31 {
     pub const ZERO: Self = Self([QM31::ZERO; 4]);
@@ -910,42 +916,69 @@ impl Ext16M31 {
         if rows == 0 || cols == 0 {
             return;
         }
-        let lhs_evals: Vec<[M31; 63]> = lhs
+        let lhs_evals: Vec<[u32; 63]> = lhs
             .iter()
             .map(|&l| {
                 let e = eval64(l);
-                core::array::from_fn(|j| M31::new(e[j]))
+                core::array::from_fn(|j| M31::new(e[j]).value() << 1)
             })
             .collect();
+        let workers = if cfg!(miri) || rows < 4 || out.len() < 32_768 {
+            1
+        } else {
+            std::thread::available_parallelism()
+                .map_or(1, |n| n.get())
+                .min(16)
+                .min(rows / 2)
+                .max(1)
+        };
         // Process strips of 64 columns (8 x8 SoA blocks = ~16 KiB evals, L1d-resident)
         // so `eval63_x8` runs once per `rhs` block and each output row streams contiguously.
-        const STRIP_BLOCKS: usize = 8;
-        let full8 = cols / 8 * 8;
-        let mut strip_evals = vec![[M31x8::ZERO; 63]; STRIP_BLOCKS];
-        let mut c0 = 0usize;
-        while c0 < full8 {
-            let blocks = ((full8 - c0) / 8).min(STRIP_BLOCKS);
-            for (b, dst) in strip_evals[..blocks].iter_mut().enumerate() {
-                let off = c0 + b * 8;
-                *dst = eval63_x8(load_ext16_x8(&rhs[off..off + 8]));
+        let compute_rows = |row_lhs: &[Self], row_evals: &[[u32; 63]], row_out: &mut [Self]| {
+            const STRIP_BLOCKS: usize = 8;
+            let full8 = cols / 8 * 8;
+            let mut strip_evals = [[M31x8::ZERO; 63]; STRIP_BLOCKS];
+            let mut c0 = 0usize;
+            while c0 < full8 {
+                let blocks = ((full8 - c0) / 8).min(STRIP_BLOCKS);
+                for (b, dst) in strip_evals[..blocks].iter_mut().enumerate() {
+                    let off = c0 + b * 8;
+                    *dst = eval63_x8(load_ext16_x8(&rhs[off..off + 8]));
+                }
+                for (r, ec2) in row_evals.iter().enumerate() {
+                    let row_base = r * cols + c0;
+                    for (b, ev_in) in strip_evals[..blocks].iter().enumerate() {
+                        let off = row_base + b * 8;
+                        store_ext16_x8(
+                            scale_and_interp63_x8(ev_in, ec2),
+                            &mut row_out[off..off + 8],
+                        );
+                    }
+                }
+                c0 += blocks * 8;
             }
-            for (r, ec) in lhs_evals.iter().enumerate() {
-                let row_base = r * cols + c0;
-                for (b, ev_in) in strip_evals[..blocks].iter().enumerate() {
-                    let prod: [M31x8; 63] = core::array::from_fn(|j| ev_in[j].scale(ec[j]));
-                    let off = row_base + b * 8;
-                    store_ext16_x8(interp63_x8(&prod), &mut out[off..off + 8]);
+            if full8 < cols {
+                for (r, &l) in row_lhs.iter().enumerate() {
+                    let row_base = r * cols;
+                    for c in full8..cols {
+                        row_out[row_base + c] = l * rhs[c];
+                    }
                 }
             }
-            c0 += blocks * 8;
-        }
-        if full8 < cols {
-            for (r, &l) in lhs.iter().enumerate() {
-                let row_base = r * cols;
-                for c in full8..cols {
-                    out[row_base + c] = l * rhs[c];
+        };
+        if workers <= 1 {
+            compute_rows(lhs, &lhs_evals, out);
+        } else {
+            let rows_per_worker = rows.div_ceil(workers);
+            std::thread::scope(|scope| {
+                for ((lhs_chunk, eval_chunk), out_chunk) in lhs
+                    .chunks(rows_per_worker)
+                    .zip(lhs_evals.chunks(rows_per_worker))
+                    .zip(out.chunks_mut(rows_per_worker * cols))
+                {
+                    scope.spawn(move || compute_rows(lhs_chunk, eval_chunk, out_chunk));
                 }
-            }
+            });
         }
     }
 
@@ -958,14 +991,16 @@ impl Ext16M31 {
             return;
         }
         let ec_raw = eval64(challenge);
-        let ec: [M31; 63] = core::array::from_fn(|j| M31::new(ec_raw[j]));
+        let ec2: [u32; 63] = core::array::from_fn(|j| M31::new(ec_raw[j]).value() << 1);
         let full8 = width / 8 * 8;
         for b in (0..full8).step_by(8) {
             let va = load_ext16_x8(&lo[b..b + 8]);
             let vb = load_ext16_x8(&hi[b..b + 8]);
             let ed = eval63_x8(sub_ext16_x8(vb, va));
-            let prod: [M31x8; 63] = core::array::from_fn(|j| ed[j].scale(ec[j]));
-            store_ext16_x8(add_ext16_x8(va, interp63_x8(&prod)), &mut lo[b..b + 8]);
+            store_ext16_x8(
+                add_ext16_x8(va, scale_and_interp63_x8(&ed, &ec2)),
+                &mut lo[b..b + 8],
+            );
         }
         for b in full8..width {
             let a = lo[b];
@@ -1044,15 +1079,20 @@ impl Ext16M31 {
                 locals.fill([0u64; 8]);
                 for k in 0..4 {
                     let eq = &eq_evals[row_base + k];
-                    let ev = eval63_x8(load_ext16_x8(
+                    let pts = toom_points_x8(load_ext16_x8(
                         &running[(row_base + k) * width + col_base..][..8],
                     ));
-                    for j in 0..63 {
-                        let eq_j = u64::from(eq[j]);
-                        let ev_j = ev[j].0;
-                        let loc = &mut locals[j];
-                        for l in 0..8 {
-                            loc[l] += eq_j * u64::from(ev_j[l].value());
+                    for (t, &q) in pts.iter().enumerate() {
+                        let nine = eval_qm31_9_x8(q);
+                        let base = 9 * t;
+                        for (o, &ev_item) in nine.iter().enumerate() {
+                            let j = base + o;
+                            let eq_j = u64::from(eq[j]);
+                            let ev_j = ev_item.0;
+                            let loc = &mut locals[j];
+                            for l in 0..8 {
+                                loc[l] += eq_j * u64::from(ev_j[l].value());
+                            }
                         }
                     }
                 }
@@ -1385,37 +1425,96 @@ struct M31x8([M31; 8]);
 impl M31x8 {
     const ZERO: Self = Self([M31::ZERO; 8]);
 
-    #[inline]
+    #[inline(always)]
     fn add(self, rhs: Self) -> Self {
-        Self(core::array::from_fn(|i| self.0[i] + rhs.0[i]))
+        Self([
+            self.0[0] + rhs.0[0],
+            self.0[1] + rhs.0[1],
+            self.0[2] + rhs.0[2],
+            self.0[3] + rhs.0[3],
+            self.0[4] + rhs.0[4],
+            self.0[5] + rhs.0[5],
+            self.0[6] + rhs.0[6],
+            self.0[7] + rhs.0[7],
+        ])
     }
 
-    #[inline]
+    #[inline(always)]
     fn sub(self, rhs: Self) -> Self {
-        Self(core::array::from_fn(|i| self.0[i] - rhs.0[i]))
+        Self([
+            self.0[0] - rhs.0[0],
+            self.0[1] - rhs.0[1],
+            self.0[2] - rhs.0[2],
+            self.0[3] - rhs.0[3],
+            self.0[4] - rhs.0[4],
+            self.0[5] - rhs.0[5],
+            self.0[6] - rhs.0[6],
+            self.0[7] - rhs.0[7],
+        ])
     }
 
-    #[inline]
+    #[inline(always)]
     fn double(self) -> Self {
-        Self(core::array::from_fn(|i| self.0[i].double()))
+        Self([
+            self.0[0].double(),
+            self.0[1].double(),
+            self.0[2].double(),
+            self.0[3].double(),
+            self.0[4].double(),
+            self.0[5].double(),
+            self.0[6].double(),
+            self.0[7].double(),
+        ])
     }
 
-    #[inline]
+    #[inline(always)]
     fn mul(self, rhs: Self) -> Self {
-        Self(core::array::from_fn(|i| self.0[i] * rhs.0[i]))
+        Self([
+            self.0[0] * rhs.0[0],
+            self.0[1] * rhs.0[1],
+            self.0[2] * rhs.0[2],
+            self.0[3] * rhs.0[3],
+            self.0[4] * rhs.0[4],
+            self.0[5] * rhs.0[5],
+            self.0[6] * rhs.0[6],
+            self.0[7] * rhs.0[7],
+        ])
     }
 
-    #[inline]
+    #[inline(always)]
     fn halve(self) -> Self {
-        Self(core::array::from_fn(|i| self.0[i].halve()))
+        Self([
+            self.0[0].halve(),
+            self.0[1].halve(),
+            self.0[2].halve(),
+            self.0[3].halve(),
+            self.0[4].halve(),
+            self.0[5].halve(),
+            self.0[6].halve(),
+            self.0[7].halve(),
+        ])
     }
 
-    #[inline]
+    #[inline(always)]
     fn scale(self, s: M31) -> Self {
-        Self(core::array::from_fn(|i| self.0[i] * s))
+        self.scale_2s(s.value() << 1)
     }
 
-    #[inline]
+    #[inline(always)]
+    fn scale_2s(self, s2: u32) -> Self {
+        Self([
+            self.0[0].mul_doubled_const(s2),
+            self.0[1].mul_doubled_const(s2),
+            self.0[2].mul_doubled_const(s2),
+            self.0[3].mul_doubled_const(s2),
+            self.0[4].mul_doubled_const(s2),
+            self.0[5].mul_doubled_const(s2),
+            self.0[6].mul_doubled_const(s2),
+            self.0[7].mul_doubled_const(s2),
+        ])
+    }
+
+    #[inline(always)]
     fn double_sub(self, other: Self) -> Self {
         self.double().sub(other)
     }
@@ -1428,12 +1527,7 @@ struct CM31x8 {
 }
 
 impl CM31x8 {
-    const ZERO: Self = Self {
-        re: M31x8::ZERO,
-        im: M31x8::ZERO,
-    };
-
-    #[inline]
+    #[inline(always)]
     fn add(self, rhs: Self) -> Self {
         Self {
             re: self.re.add(rhs.re),
@@ -1441,7 +1535,7 @@ impl CM31x8 {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn sub(self, rhs: Self) -> Self {
         Self {
             re: self.re.sub(rhs.re),
@@ -1449,7 +1543,7 @@ impl CM31x8 {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn double(self) -> Self {
         Self {
             re: self.re.double(),
@@ -1457,7 +1551,7 @@ impl CM31x8 {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn halve(self) -> Self {
         Self {
             re: self.re.halve(),
@@ -1465,7 +1559,7 @@ impl CM31x8 {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn scale(self, s: M31) -> Self {
         Self {
             re: self.re.scale(s),
@@ -1473,7 +1567,7 @@ impl CM31x8 {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn mul_by_2_plus_i(self) -> Self {
         Self {
             re: self.re.double().sub(self.im),
@@ -1489,12 +1583,7 @@ struct QM31x8 {
 }
 
 impl QM31x8 {
-    const ZERO: Self = Self {
-        c0: CM31x8::ZERO,
-        c1: CM31x8::ZERO,
-    };
-
-    #[inline]
+    #[inline(always)]
     fn add(self, rhs: Self) -> Self {
         Self {
             c0: self.c0.add(rhs.c0),
@@ -1502,7 +1591,7 @@ impl QM31x8 {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn sub(self, rhs: Self) -> Self {
         Self {
             c0: self.c0.sub(rhs.c0),
@@ -1510,7 +1599,7 @@ impl QM31x8 {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn double(self) -> Self {
         Self {
             c0: self.c0.double(),
@@ -1518,12 +1607,12 @@ impl QM31x8 {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn times_four(self) -> Self {
         self.double().double()
     }
 
-    #[inline]
+    #[inline(always)]
     fn halve(self) -> Self {
         Self {
             c0: self.c0.halve(),
@@ -1531,7 +1620,7 @@ impl QM31x8 {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn scale(self, s: M31) -> Self {
         Self {
             c0: self.c0.scale(s),
@@ -1539,7 +1628,7 @@ impl QM31x8 {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn mul_by_u(self) -> Self {
         Self {
             c0: self.c1.mul_by_2_plus_i(),
@@ -1548,39 +1637,117 @@ impl QM31x8 {
     }
 }
 
-#[inline]
-fn load_ext16_x8(xs: &[Ext16M31]) -> [QM31x8; 4] {
-    debug_assert_eq!(xs.len(), 8);
-    core::array::from_fn(|k| QM31x8 {
+#[inline(always)]
+fn load_qm31_x8(xs: &[Ext16M31; 8], k: usize) -> QM31x8 {
+    QM31x8 {
         c0: CM31x8 {
-            re: M31x8(core::array::from_fn(|i| xs[i].0[k].c0.re)),
-            im: M31x8(core::array::from_fn(|i| xs[i].0[k].c0.im)),
+            re: M31x8([
+                xs[0].0[k].c0.re,
+                xs[1].0[k].c0.re,
+                xs[2].0[k].c0.re,
+                xs[3].0[k].c0.re,
+                xs[4].0[k].c0.re,
+                xs[5].0[k].c0.re,
+                xs[6].0[k].c0.re,
+                xs[7].0[k].c0.re,
+            ]),
+            im: M31x8([
+                xs[0].0[k].c0.im,
+                xs[1].0[k].c0.im,
+                xs[2].0[k].c0.im,
+                xs[3].0[k].c0.im,
+                xs[4].0[k].c0.im,
+                xs[5].0[k].c0.im,
+                xs[6].0[k].c0.im,
+                xs[7].0[k].c0.im,
+            ]),
         },
         c1: CM31x8 {
-            re: M31x8(core::array::from_fn(|i| xs[i].0[k].c1.re)),
-            im: M31x8(core::array::from_fn(|i| xs[i].0[k].c1.im)),
+            re: M31x8([
+                xs[0].0[k].c1.re,
+                xs[1].0[k].c1.re,
+                xs[2].0[k].c1.re,
+                xs[3].0[k].c1.re,
+                xs[4].0[k].c1.re,
+                xs[5].0[k].c1.re,
+                xs[6].0[k].c1.re,
+                xs[7].0[k].c1.re,
+            ]),
+            im: M31x8([
+                xs[0].0[k].c1.im,
+                xs[1].0[k].c1.im,
+                xs[2].0[k].c1.im,
+                xs[3].0[k].c1.im,
+                xs[4].0[k].c1.im,
+                xs[5].0[k].c1.im,
+                xs[6].0[k].c1.im,
+                xs[7].0[k].c1.im,
+            ]),
         },
-    })
-}
-
-#[inline]
-fn store_ext16_x8(v: [QM31x8; 4], out: &mut [Ext16M31]) {
-    debug_assert_eq!(out.len(), 8);
-    for i in 0..8 {
-        out[i] = Ext16M31(core::array::from_fn(|k| QM31 {
-            c0: CM31 {
-                re: v[k].c0.re.0[i],
-                im: v[k].c0.im.0[i],
-            },
-            c1: CM31 {
-                re: v[k].c1.re.0[i],
-                im: v[k].c1.im.0[i],
-            },
-        }));
     }
 }
 
-#[inline]
+#[inline(always)]
+fn load_ext16_x8(xs: &[Ext16M31]) -> [QM31x8; 4] {
+    let arr: &[Ext16M31; 8] = xs.try_into().expect("8 Ext16M31 elements");
+    [
+        load_qm31_x8(arr, 0),
+        load_qm31_x8(arr, 1),
+        load_qm31_x8(arr, 2),
+        load_qm31_x8(arr, 3),
+    ]
+}
+
+#[inline(always)]
+fn store_ext16_x8(v: [QM31x8; 4], out: &mut [Ext16M31]) {
+    let dst: &mut [Ext16M31; 8] = out.try_into().expect("8 Ext16M31 elements");
+    for (i, slot) in dst.iter_mut().enumerate() {
+        *slot = Ext16M31([
+            QM31 {
+                c0: CM31 {
+                    re: v[0].c0.re.0[i],
+                    im: v[0].c0.im.0[i],
+                },
+                c1: CM31 {
+                    re: v[0].c1.re.0[i],
+                    im: v[0].c1.im.0[i],
+                },
+            },
+            QM31 {
+                c0: CM31 {
+                    re: v[1].c0.re.0[i],
+                    im: v[1].c0.im.0[i],
+                },
+                c1: CM31 {
+                    re: v[1].c1.re.0[i],
+                    im: v[1].c1.im.0[i],
+                },
+            },
+            QM31 {
+                c0: CM31 {
+                    re: v[2].c0.re.0[i],
+                    im: v[2].c0.im.0[i],
+                },
+                c1: CM31 {
+                    re: v[2].c1.re.0[i],
+                    im: v[2].c1.im.0[i],
+                },
+            },
+            QM31 {
+                c0: CM31 {
+                    re: v[3].c0.re.0[i],
+                    im: v[3].c0.im.0[i],
+                },
+                c1: CM31 {
+                    re: v[3].c1.re.0[i],
+                    im: v[3].c1.im.0[i],
+                },
+            },
+        ]);
+    }
+}
+
+#[inline(always)]
 fn add_ext16_x8(a: [QM31x8; 4], b: [QM31x8; 4]) -> [QM31x8; 4] {
     [
         a[0].add(b[0]),
@@ -1590,7 +1757,7 @@ fn add_ext16_x8(a: [QM31x8; 4], b: [QM31x8; 4]) -> [QM31x8; 4] {
     ]
 }
 
-#[inline]
+#[inline(always)]
 fn sub_ext16_x8(a: [QM31x8; 4], b: [QM31x8; 4]) -> [QM31x8; 4] {
     [
         a[0].sub(b[0]),
@@ -1600,7 +1767,7 @@ fn sub_ext16_x8(a: [QM31x8; 4], b: [QM31x8; 4]) -> [QM31x8; 4] {
     ]
 }
 
-#[inline]
+#[inline(always)]
 fn toom_points_x8([a, b, c, d]: [QM31x8; 4]) -> [QM31x8; 7] {
     let even1 = a.add(c);
     let odd1 = b.add(d);
@@ -1618,54 +1785,38 @@ fn toom_points_x8([a, b, c, d]: [QM31x8; 4]) -> [QM31x8; 7] {
     ]
 }
 
-#[inline]
-fn eval63_x8(x: [QM31x8; 4]) -> [M31x8; 63] {
-    let pts = toom_points_x8(x);
-    let mut out = [M31x8::ZERO; 63];
-    for (t, &q) in pts.iter().enumerate() {
-        let r0 = q.c0.re;
-        let i0 = q.c0.im;
-        let r1 = q.c1.re;
-        let i1 = q.c1.im;
-        let sr = r0.add(r1);
-        let si = i0.add(i1);
-        let base = 9 * t;
-        out[base] = r0;
-        out[base + 1] = i0;
-        out[base + 2] = r0.add(i0);
-        out[base + 3] = r1;
-        out[base + 4] = i1;
-        out[base + 5] = r1.add(i1);
-        out[base + 6] = sr;
-        out[base + 7] = si;
-        out[base + 8] = sr.add(si);
-    }
-    out
+#[inline(always)]
+fn eval_qm31_9_x8(q: QM31x8) -> [M31x8; 9] {
+    let r0 = q.c0.re;
+    let i0 = q.c0.im;
+    let r1 = q.c1.re;
+    let i1 = q.c1.im;
+    let sr = r0.add(r1);
+    let si = i0.add(i1);
+    [r0, i0, r0.add(i0), r1, i1, r1.add(i1), sr, si, sr.add(si)]
 }
 
 #[inline]
-fn interp63_x8(p: &[M31x8; 63]) -> [QM31x8; 4] {
-    let mut pts = [QM31x8::ZERO; 7];
-    for (t, pt) in pts.iter_mut().enumerate() {
-        let b = 9 * t;
-        let v0 = CM31x8 {
-            re: p[b].sub(p[b + 1]),
-            im: p[b + 2].sub(p[b]).sub(p[b + 1]),
-        };
-        let v1 = CM31x8 {
-            re: p[b + 3].sub(p[b + 4]),
-            im: p[b + 5].sub(p[b + 3]).sub(p[b + 4]),
-        };
-        let v2 = CM31x8 {
-            re: p[b + 6].sub(p[b + 7]),
-            im: p[b + 8].sub(p[b + 6]).sub(p[b + 7]),
-        };
-        *pt = QM31x8 {
-            c0: v0.add(v1.mul_by_2_plus_i()),
-            c1: v2.sub(v0).sub(v1),
-        };
-    }
-    let [c0, p1, m1, p2, m2, half, c6] = pts;
+fn eval63_x8(x: [QM31x8; 4]) -> [M31x8; 63] {
+    let [p0, p1, p2, p3, p4, p5, p6] = toom_points_x8(x);
+    let q0 = eval_qm31_9_x8(p0);
+    let q1 = eval_qm31_9_x8(p1);
+    let q2 = eval_qm31_9_x8(p2);
+    let q3 = eval_qm31_9_x8(p3);
+    let q4 = eval_qm31_9_x8(p4);
+    let q5 = eval_qm31_9_x8(p5);
+    let q6 = eval_qm31_9_x8(p6);
+    [
+        q0[0], q0[1], q0[2], q0[3], q0[4], q0[5], q0[6], q0[7], q0[8], q1[0], q1[1], q1[2], q1[3],
+        q1[4], q1[5], q1[6], q1[7], q1[8], q2[0], q2[1], q2[2], q2[3], q2[4], q2[5], q2[6], q2[7],
+        q2[8], q3[0], q3[1], q3[2], q3[3], q3[4], q3[5], q3[6], q3[7], q3[8], q4[0], q4[1], q4[2],
+        q4[3], q4[4], q4[5], q4[6], q4[7], q4[8], q5[0], q5[1], q5[2], q5[3], q5[4], q5[5], q5[6],
+        q5[7], q5[8], q6[0], q6[1], q6[2], q6[3], q6[4], q6[5], q6[6], q6[7], q6[8],
+    ]
+}
+
+#[inline(always)]
+fn interp_7_toom_x8([c0, p1, m1, p2, m2, half, c6]: [QM31x8; 7]) -> [QM31x8; 4] {
     let even1 = p1.add(m1).halve().sub(c0).sub(c6);
     let even2 = p2
         .add(m2)
@@ -1701,23 +1852,101 @@ fn interp63_x8(p: &[M31x8; 63]) -> [QM31x8; 4] {
     ]
 }
 
-#[inline]
-fn load_interleaved_x8(slice: &[Ext16M31]) -> ([QM31x8; 4], [QM31x8; 4]) {
-    let evens: [Ext16M31; 8] = core::array::from_fn(|i| slice[2 * i]);
-    let odds: [Ext16M31; 8] = core::array::from_fn(|i| slice[2 * i + 1]);
-    (load_ext16_x8(&evens), load_ext16_x8(&odds))
+#[inline(always)]
+fn interp_qm31_9_x8(p: &[M31x8; 63], t: usize) -> QM31x8 {
+    let b = 9 * t;
+    let v0 = CM31x8 {
+        re: p[b].sub(p[b + 1]),
+        im: p[b + 2].sub(p[b]).sub(p[b + 1]),
+    };
+    let v1 = CM31x8 {
+        re: p[b + 3].sub(p[b + 4]),
+        im: p[b + 5].sub(p[b + 3]).sub(p[b + 4]),
+    };
+    let v2 = CM31x8 {
+        re: p[b + 6].sub(p[b + 7]),
+        im: p[b + 8].sub(p[b + 6]).sub(p[b + 7]),
+    };
+    QM31x8 {
+        c0: v0.add(v1.mul_by_2_plus_i()),
+        c1: v2.sub(v0).sub(v1),
+    }
 }
 
 #[inline]
-fn eval_interp023_x8(e0: &[M31x8; 63], e1: &[M31x8; 63]) -> ([M31x8; 63], [M31x8; 63]) {
-    let mut e2 = [M31x8::ZERO; 63];
-    let mut e3 = [M31x8::ZERO; 63];
-    for j in 0..63 {
-        let d = e1[j].sub(e0[j]);
-        let v2 = e1[j].add(d);
-        e2[j] = v2;
-        e3[j] = v2.add(d);
+fn interp63_x8(p: &[M31x8; 63]) -> [QM31x8; 4] {
+    let pts = [
+        interp_qm31_9_x8(p, 0),
+        interp_qm31_9_x8(p, 1),
+        interp_qm31_9_x8(p, 2),
+        interp_qm31_9_x8(p, 3),
+        interp_qm31_9_x8(p, 4),
+        interp_qm31_9_x8(p, 5),
+        interp_qm31_9_x8(p, 6),
+    ];
+    interp_7_toom_x8(pts)
+}
+
+/// Fused scale-by-pre-doubled-eval + Toom-4/Karatsuba interpolation without
+/// materializing `[M31x8; 63]` on the stack and with compact L1i footprint.
+#[inline(never)]
+fn scale_and_interp63_x8(ev_in: &[M31x8; 63], ec2: &[u32; 63]) -> [QM31x8; 4] {
+    let mut pts = [QM31x8 {
+        c0: CM31x8 {
+            re: M31x8::ZERO,
+            im: M31x8::ZERO,
+        },
+        c1: CM31x8 {
+            re: M31x8::ZERO,
+            im: M31x8::ZERO,
+        },
+    }; 7];
+    for (t, pt) in pts.iter_mut().enumerate() {
+        let b = 9 * t;
+        let p0 = ev_in[b].scale_2s(ec2[b]);
+        let p1 = ev_in[b + 1].scale_2s(ec2[b + 1]);
+        let p2 = ev_in[b + 2].scale_2s(ec2[b + 2]);
+        let p3 = ev_in[b + 3].scale_2s(ec2[b + 3]);
+        let p4 = ev_in[b + 4].scale_2s(ec2[b + 4]);
+        let p5 = ev_in[b + 5].scale_2s(ec2[b + 5]);
+        let p6 = ev_in[b + 6].scale_2s(ec2[b + 6]);
+        let p7 = ev_in[b + 7].scale_2s(ec2[b + 7]);
+        let p8 = ev_in[b + 8].scale_2s(ec2[b + 8]);
+        let v0 = CM31x8 {
+            re: p0.sub(p1),
+            im: p2.sub(p0).sub(p1),
+        };
+        let v1 = CM31x8 {
+            re: p3.sub(p4),
+            im: p5.sub(p3).sub(p4),
+        };
+        let v2 = CM31x8 {
+            re: p6.sub(p7),
+            im: p8.sub(p6).sub(p7),
+        };
+        *pt = QM31x8 {
+            c0: v0.add(v1.mul_by_2_plus_i()),
+            c1: v2.sub(v0).sub(v1),
+        };
     }
+    interp_7_toom_x8(pts)
+}
+
+#[inline(always)]
+fn load_interleaved_x8(slice: &[Ext16M31]) -> ([QM31x8; 4], [QM31x8; 4]) {
+    let evens = [
+        slice[0], slice[2], slice[4], slice[6], slice[8], slice[10], slice[12], slice[14],
+    ];
+    let odds = [
+        slice[1], slice[3], slice[5], slice[7], slice[9], slice[11], slice[13], slice[15],
+    ];
+    (load_ext16_x8(&evens), load_ext16_x8(&odds))
+}
+
+#[inline(always)]
+fn eval_interp023_x8(e0: &[M31x8; 63], e1: &[M31x8; 63]) -> ([M31x8; 63], [M31x8; 63]) {
+    let e2 = core::array::from_fn(|j| e1[j].double_sub(e0[j]));
+    let e3 = core::array::from_fn(|j| e2[j].add(e1[j].sub(e0[j])));
     (e2, e3)
 }
 
