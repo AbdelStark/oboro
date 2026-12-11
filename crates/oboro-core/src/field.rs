@@ -444,6 +444,16 @@ impl M31 {
         Self(min_u32(folded, folded.wrapping_sub(M31_PRIME)))
     }
 
+    /// Fused 2-product `u64` Mersenne sum `(a * b + c * d) mod (2^31 - 1)`.
+    /// Strictly 2 canonical `M31` products per `u64` (`2 * (p - 1)^2 < 2^63 < 2^64`).
+    #[inline(always)]
+    pub(crate) const fn mul_add_mul_const(a: Self, b: Self, c: Self, d: Self) -> Self {
+        let s = (a.0 as u64) * (b.0 as u64) + (c.0 as u64) * (d.0 as u64);
+        let t = ((s as u32) & M31_PRIME) + (((s >> 31) as u32) & M31_PRIME) + (s >> 62) as u32;
+        let folded = (t & M31_PRIME) + (t >> 31);
+        Self(min_u32(folded, folded.wrapping_sub(M31_PRIME)))
+    }
+
     /// Multiplies canonical `self` by `rhs` given `rhs_doubled = 2 * rhs.value()` (`<= 2 * (p - 1)`).
     /// Since `2 * (a * b) = hi * 2^32 + 2 * lo` with `2 * lo < 2^32`, `(product as u32) >> 1`
     /// recovers `lo` and `product >> 32` recovers `hi` with zero bit-31 mask or 64-bit shift.
@@ -1417,6 +1427,116 @@ mod tests {
             assert_eq!(got_int, exp_int, "gkr_cubic_internal half={half}");
             assert_eq!(got_leaf, exp_leaf, "gkr_cubic_leaf half={half}");
 
+            // expand_eq_interleaved_into
+            let mut eq_inter = vec![Ext16M31::ZERO; 2 * len];
+            Ext16M31::expand_eq_interleaved_into(&a, &mut eq_inter, r);
+            for i in 0..len {
+                let hi = a[i].mul_schoolbook(r);
+                let lo = a[i] - hi;
+                assert_eq!(eq_inter[2 * i], lo, "expand_eq_inter lo len={len} i={i}");
+                assert_eq!(
+                    eq_inter[2 * i + 1],
+                    hi,
+                    "expand_eq_inter hi len={len} i={i}"
+                );
+            }
+
+            // scale_slice_pair_into
+            let s0 = rand_ext(&mut seed);
+            let s1 = rand_ext(&mut seed);
+            let mut sp0 = vec![Ext16M31::ZERO; len];
+            let mut sp1 = vec![Ext16M31::ZERO; len];
+            Ext16M31::scale_slice_pair_into(&a, s0, s1, &mut sp0, &mut sp1);
+            for i in 0..len {
+                assert_eq!(
+                    sp0[i],
+                    a[i].mul_schoolbook(s0),
+                    "scale_pair0 len={len} i={i}"
+                );
+                assert_eq!(
+                    sp1[i],
+                    a[i].mul_schoolbook(s1),
+                    "scale_pair1 len={len} i={i}"
+                );
+            }
+
+            // gkr_cubic_internal_gruen_0_inf & gkr_cubic_leaf_gruen_0_inf
+            let eq_half = &a[..half];
+            let eta = rand_ext(&mut seed);
+            let got_ig = Ext16M31::gkr_cubic_internal_gruen_0_inf(eq_half, &st4);
+            let st2: Vec<[Ext16M31; 2]> = st4.iter().map(|s| [s[0], s[1]]).collect();
+            let got_lg = Ext16M31::gkr_cubic_leaf_gruen_0_inf(eq_half, &st2, eta);
+            let mut exp_ig = [Ext16M31::ZERO; 2];
+            let mut exp_lg = [Ext16M31::ZERO; 2];
+            for j in 0..half {
+                let s0 = st4[2 * j];
+                let s1 = st4[2 * j + 1];
+                let e = eq_half[j];
+                exp_ig[0] +=
+                    e.mul_schoolbook(s0[0].mul_schoolbook(s0[2]) + s0[1].mul_schoolbook(s0[3]));
+                exp_ig[1] += e.mul_schoolbook(
+                    (s1[0] - s0[0]).mul_schoolbook(s1[2] - s0[2])
+                        + (s1[1] - s0[1]).mul_schoolbook(s1[3] - s0[3]),
+                );
+                exp_lg[0] += e.mul_schoolbook(
+                    s0[0] + s0[1] + eta.mul_schoolbook(s0[0].mul_schoolbook(s0[1])),
+                );
+                exp_lg[1] += e.mul_schoolbook(
+                    eta.mul_schoolbook((s1[0] - s0[0]).mul_schoolbook(s1[1] - s0[1])),
+                );
+            }
+            assert_eq!(got_ig, exp_ig, "gkr_cubic_internal_gruen_0_inf half={half}");
+            assert_eq!(got_lg, exp_lg, "gkr_cubic_leaf_gruen_0_inf half={half}");
+
+            // gkr_internal_r0_gruen_0_inf & fold_children_to_gkr_state_into
+            let children_4: Vec<(Ext16M31, Ext16M31)> = (0..2 * len)
+                .map(|_| (rand_ext(&mut seed), rand_ext(&mut seed)))
+                .collect();
+            let mut parents_2 = vec![(Ext16M31::ZERO, Ext16M31::ZERO); len];
+            Ext16M31::fraction_join_pairs_into(&children_4, &mut parents_2);
+            let got_r0 =
+                Ext16M31::gkr_internal_r0_gruen_0_inf(eq_half, &parents_2, &children_4, eta);
+            let mut exp_r0 = [Ext16M31::ZERO; 2];
+            for j in 0..half {
+                let l0 = children_4[4 * j];
+                let r0_c = children_4[4 * j + 1];
+                let l1 = children_4[4 * j + 2];
+                let r1_c = children_4[4 * j + 3];
+                let e = eq_half[j];
+                let j0 = (
+                    l0.0.mul_schoolbook(r0_c.1) + r0_c.0.mul_schoolbook(l0.1),
+                    l0.1.mul_schoolbook(r0_c.1),
+                );
+                exp_r0[0] += e.mul_schoolbook(j0.0 + eta.mul_schoolbook(j0.1));
+                let dln = l1.0 - l0.0;
+                let dld = l1.1 - l0.1;
+                let drn = r1_c.0 - r0_c.0;
+                let drd = r1_c.1 - r0_c.1;
+                exp_r0[1] += e.mul_schoolbook(
+                    dln.mul_schoolbook(drd) + dld.mul_schoolbook(drn + eta.mul_schoolbook(drd)),
+                );
+            }
+            assert_eq!(got_r0, exp_r0, "gkr_internal_r0_gruen_0_inf half={half}");
+            let got_c_r0 = Ext16M31::gkr_children_r0_gruen_0_inf(eq_half, &children_4, eta);
+            assert_eq!(got_c_r0, exp_r0, "gkr_children_r0_gruen_0_inf half={half}");
+            let mut folded_r0 = vec![[Ext16M31::ZERO; 4]; half];
+            Ext16M31::fold_children_to_gkr_state_into(&children_4, &mut folded_r0, r, eta);
+            for j in 0..half {
+                let l0 = children_4[4 * j];
+                let r0_c = children_4[4 * j + 1];
+                let l1 = children_4[4 * j + 2];
+                let r1_c = children_4[4 * j + 3];
+                let ln = l0.0 + (l1.0 - l0.0).mul_schoolbook(r);
+                let ld = l0.1 + (l1.1 - l0.1).mul_schoolbook(r);
+                let rn = r0_c.0 + (r1_c.0 - r0_c.0).mul_schoolbook(r);
+                let rd = r0_c.1 + (r1_c.1 - r0_c.1).mul_schoolbook(r);
+                assert_eq!(
+                    folded_r0[j],
+                    [ln, ld, rd, rn + eta.mul_schoolbook(rd)],
+                    "fold_children_to_gkr_state half={half} j={j}"
+                );
+            }
+
             // unified_cubic_cc_oo_sum
             let h_cc: Vec<_> = (0..len).map(|_| rand_ext(&mut seed)).collect();
             let h_oo: Vec<_> = (0..len).map(|_| rand_ext(&mut seed)).collect();
@@ -1463,6 +1583,99 @@ mod tests {
             }
             assert_eq!(got_cc, exp_cc, "unified_cubic_cc half={half}");
             assert_eq!(got_oo, exp_oo, "unified_cubic_oo half={half}");
+
+            // expand_eq_interleaved_into
+            let mut interleaved = vec![Ext16M31::ZERO; len];
+            Ext16M31::expand_eq_interleaved_into(eq_half, &mut interleaved, r);
+            let one_m_r = Ext16M31::ONE - r;
+            for j in 0..half {
+                assert_eq!(interleaved[2 * j], eq_half[j].mul_schoolbook(one_m_r));
+                assert_eq!(interleaved[2 * j + 1], eq_half[j].mul_schoolbook(r));
+            }
         }
+
+        // lincomb_m31_{2,3,4}, add_ext16_quad, add_scaled_m31_quad, finalize_lazy_u64,
+        // and worst-case canonical (p - 1) saturation (<= 4 products per u64 chunk).
+        let max_m31 = M31::new(M31_PRIME - 1);
+        let max_ext = Ext16M31::from_m31_limbs([max_m31; 16]);
+        assert_eq!(
+            Ext16M31::lincomb_m31_2(max_ext, max_ext, max_m31, max_ext, max_m31, max_m31),
+            max_ext
+                + max_ext.scale_m31(max_m31)
+                + max_ext.scale_m31(max_m31)
+                + Ext16M31::from_m31(max_m31)
+        );
+        assert_eq!(
+            Ext16M31::lincomb_m31_3(
+                max_ext, max_ext, max_m31, max_ext, max_m31, max_ext, max_m31, max_m31
+            ),
+            max_ext
+                + max_ext.scale_m31(max_m31)
+                + max_ext.scale_m31(max_m31)
+                + max_ext.scale_m31(max_m31)
+                + Ext16M31::from_m31(max_m31)
+        );
+        assert_eq!(
+            Ext16M31::lincomb_m31_4(
+                max_ext, max_ext, max_m31, max_ext, max_m31, max_ext, max_m31, max_ext, max_m31
+            ),
+            max_ext
+                + max_ext.scale_m31(max_m31)
+                + max_ext.scale_m31(max_m31)
+                + max_ext.scale_m31(max_m31)
+                + max_ext.scale_m31(max_m31)
+        );
+        let mut acc_sum = [0u64; 16];
+        let mut acc_wt = [0u64; 16];
+        let mut exp_sum = Ext16M31::ZERO;
+        let mut exp_wt = Ext16M31::ZERO;
+        let max_quad = [max_ext; 4];
+        let max_w = [max_m31; 4];
+        Ext16M31::add_ext16_quad(&mut acc_sum, &max_quad);
+        Ext16M31::add_scaled_m31_quad(&mut acc_wt, &max_quad, max_w);
+        for k in 0..4 {
+            exp_sum += max_quad[k];
+            exp_wt += max_quad[k].scale_m31(max_w[k]);
+        }
+        for _ in 0..17 {
+            let eq4 = [
+                rand_ext(&mut seed),
+                rand_ext(&mut seed),
+                rand_ext(&mut seed),
+                rand_ext(&mut seed),
+            ];
+            let w_limbs = rand_ext(&mut seed).to_m31_limbs();
+            let w4 = [w_limbs[0], w_limbs[1], w_limbs[2], w_limbs[3]];
+            Ext16M31::add_ext16_quad(&mut acc_sum, &eq4);
+            Ext16M31::add_scaled_m31_quad(&mut acc_wt, &eq4, w4);
+            for k in 0..4 {
+                exp_sum += eq4[k];
+                exp_wt += eq4[k].scale_m31(w4[k]);
+            }
+            let b = rand_ext(&mut seed);
+            let lane0 = w_limbs[4];
+            assert_eq!(
+                Ext16M31::lincomb_m31_2(b, eq4[0], w4[0], eq4[1], w4[1], lane0),
+                b + eq4[0].scale_m31(w4[0]) + eq4[1].scale_m31(w4[1]) + Ext16M31::from_m31(lane0)
+            );
+            assert_eq!(
+                Ext16M31::lincomb_m31_3(b, eq4[0], w4[0], eq4[1], w4[1], eq4[2], w4[2], lane0),
+                b + eq4[0].scale_m31(w4[0])
+                    + eq4[1].scale_m31(w4[1])
+                    + eq4[2].scale_m31(w4[2])
+                    + Ext16M31::from_m31(lane0)
+            );
+            assert_eq!(
+                Ext16M31::lincomb_m31_4(
+                    b, eq4[0], w4[0], eq4[1], w4[1], eq4[2], w4[2], eq4[3], w4[3]
+                ),
+                b + eq4[0].scale_m31(w4[0])
+                    + eq4[1].scale_m31(w4[1])
+                    + eq4[2].scale_m31(w4[2])
+                    + eq4[3].scale_m31(w4[3])
+            );
+        }
+        assert_eq!(Ext16M31::finalize_lazy_u64(acc_sum), exp_sum);
+        assert_eq!(Ext16M31::finalize_lazy_u64(acc_wt), exp_wt);
     }
 }

@@ -340,6 +340,19 @@ impl I640 {
     fn sub(self, rhs: Self) -> Result<Self, IrError> {
         self.add(rhs.neg())
     }
+
+    #[inline]
+    fn to_i128_checked(self) -> Option<i128> {
+        if self.mag.0[2..].iter().any(|&w| w != 0) {
+            return None;
+        }
+        let mag128 = u128::from(self.mag.0[0]) | (u128::from(self.mag.0[1]) << 64);
+        if mag128 >= (1u128 << 126) {
+            return None;
+        }
+        let signed = mag128 as i128;
+        Some(if self.neg { -signed } else { signed })
+    }
 }
 
 /// Computes `I_max(K, S_p) = B * (128^{S_p} - 1) / 127 = (2 * K * 127) * (128^{S_p} - 1)`.
@@ -842,84 +855,134 @@ pub fn build_carry_collapse_witness(
     let u_limbs = max_u_top;
     let mut num_carries = carry_depth - 1;
 
-    // Pass 2: exact 640-bit residual + carry extraction (parallelized with stack row_d).
+    // Pass 2: exact residual + carry extraction writing directly into disjoint column chunks
+    // (zero secondary `ChunkWitness` allocations and zero single-thread merge copies;
+    // fast `i128` path for `s_p <= 12` & `u_top <= 7` with exact `I640` fallback).
     const MAX_STACK_U: usize = MAX_CARRY_DEPTH / 2 + 1;
     debug_assert!(u_limbs <= MAX_STACK_U);
 
-    struct ChunkWitness {
-        d_limbs: Vec<Vec<M31>>,
-        d_top: Vec<M31>,
-        aux: Vec<M31>,
-        raw_carries: Vec<Vec<i32>>,
-        needs_wide23: bool,
-    }
-
-    let extract_chunk = |diags_c: &[Vec<i32>],
-                         res_c: &[ResolvedCell]|
-     -> Result<ChunkWitness, IrError> {
-        let len = diags_c.len();
-        let mut d_limbs = vec![vec![M31::ZERO; len]; u_limbs];
-        let mut d_top = vec![M31::ZERO; len];
-        let mut aux = vec![M31::ZERO; len];
-        let mut raw_carries = vec![vec![0i32; len]; num_carries];
+    let extract_into_chunk = |diags_c: &[Vec<i32>],
+                              res_c: &[ResolvedCell],
+                              d_limbs_c: &mut [&mut [M31]],
+                              d_top_c: &mut [M31],
+                              aux_c: &mut [M31],
+                              raw_carries_c: &mut [&mut [i32]]|
+     -> Result<bool, IrError> {
         let mut needs_w23 = force_wide23;
         let mut row_d = [0u32; MAX_STACK_U];
 
         for (row_idx, (row, res)) in diags_c.iter().zip(res_c).enumerate() {
-            // Compute exact signed integer I = sum_s C[s] * 128^s in I640.
-            let mut exact_i = I640::ZERO;
-            for (s, &c) in row.iter().enumerate() {
-                if c != 0 {
-                    let term = I640::from_shifted_i64(i64::from(c), (7 * s) as u32)?;
-                    exact_i = exact_i.add(term)?;
-                }
-            }
-            if exact_i.cmp_signed(&res.l_int).is_lt() || exact_i.cmp_signed(&res.u_int).is_gt() {
-                return Err(invalid(
-                    "served BF16 word disagrees with exact single-rounding of diagonals",
-                ));
-            }
-            let delta = exact_i.sub(res.l_base)?;
-            if delta.neg {
-                return Err(invalid("negative rounding offset Delta"));
-            }
-            let mut rem_d = delta.mag;
             let cell = &res.cell;
             row_d[..u_limbs].fill(0);
             let mut row_d_top = 0u32;
 
-            // Check exact ClosedClosed upper midpoint Delta == M_top * 16_384^{u_top}.
-            let w_raw = U640::from_u64(u64::from(cell.m_top)).shl((14 * cell.u_top) as u32)?;
-            let row_aux = if cell.mode == CellBoundaryMode::ClosedClosed && rem_d == w_raw {
-                M31::ONE
+            let fast_bounds = if row.len() <= 12 && cell.u_top <= 7 {
+                res.l_int
+                    .to_i128_checked()
+                    .zip(res.u_int.to_i128_checked())
+                    .zip(res.l_base.to_i128_checked())
             } else {
-                for limb in row_d[..u_limbs].iter_mut().take(cell.u_top) {
-                    *limb = rem_d.low_u32() & (RESIDUAL_RADIX - 1);
-                    rem_d = rem_d.shr(14);
+                None
+            };
+
+            let row_aux = if let Some(((l_int_i, u_int_i), l_base_i)) = fast_bounds {
+                let mut exact_i = 0i128;
+                for (s, &c) in row.iter().enumerate() {
+                    if c != 0 {
+                        exact_i += i128::from(c) << (7 * s);
+                    }
                 }
-                if rem_d.0[1..].iter().any(|&w| w != 0) || rem_d.0[0] >= u64::from(cell.m_top) {
-                    return Err(invalid("top residual limb exceeds M_top - 1"));
+                if exact_i < l_int_i || exact_i > u_int_i {
+                    return Err(invalid(
+                        "served BF16 word disagrees with exact single-rounding of diagonals",
+                    ));
                 }
-                row_d_top = rem_d.low_u32();
-                let s_low: u32 = row_d_top + row_d[..u_limbs].iter().copied().sum::<u32>();
-                match cell.mode {
-                    CellBoundaryMode::ClosedClosed | CellBoundaryMode::ClosedOpen => M31::ZERO,
-                    CellBoundaryMode::OpenOpen => {
-                        if s_low == 0 || s_low >= M31_PRIME {
-                            return Err(invalid("OpenOpen cell requires strictly positive Delta"));
+                let delta_i = exact_i - l_base_i;
+                if delta_i < 0 {
+                    return Err(invalid("negative rounding offset Delta"));
+                }
+                let mut rem_d = delta_i as u128;
+                let w_raw = u128::from(cell.m_top) << (14 * cell.u_top);
+                if cell.mode == CellBoundaryMode::ClosedClosed && rem_d == w_raw {
+                    M31::ONE
+                } else {
+                    for limb in row_d[..u_limbs].iter_mut().take(cell.u_top) {
+                        *limb = (rem_d as u32) & (RESIDUAL_RADIX - 1);
+                        rem_d >>= 14;
+                    }
+                    if rem_d >= u128::from(cell.m_top) {
+                        return Err(invalid("top residual limb exceeds M_top - 1"));
+                    }
+                    row_d_top = rem_d as u32;
+                    let s_low: u32 = row_d_top + row_d[..u_limbs].iter().copied().sum::<u32>();
+                    match cell.mode {
+                        CellBoundaryMode::ClosedClosed | CellBoundaryMode::ClosedOpen => M31::ZERO,
+                        CellBoundaryMode::OpenOpen => {
+                            if s_low == 0 || s_low >= M31_PRIME {
+                                return Err(invalid(
+                                    "OpenOpen cell requires strictly positive Delta",
+                                ));
+                            }
+                            M31::new(s_low)
+                                .inv()
+                                .ok_or_else(|| invalid("OpenOpen S_low lacks M31 inverse"))?
                         }
-                        M31::new(s_low)
-                            .inv()
-                            .ok_or_else(|| invalid("OpenOpen S_low lacks M31 inverse"))?
+                    }
+                }
+            } else {
+                // Exact 640-bit fallback for wide diagonals (`s_p > 12`) or large exponent grids.
+                let mut exact_i = I640::ZERO;
+                for (s, &c) in row.iter().enumerate() {
+                    if c != 0 {
+                        let term = I640::from_shifted_i64(i64::from(c), (7 * s) as u32)?;
+                        exact_i = exact_i.add(term)?;
+                    }
+                }
+                if exact_i.cmp_signed(&res.l_int).is_lt() || exact_i.cmp_signed(&res.u_int).is_gt()
+                {
+                    return Err(invalid(
+                        "served BF16 word disagrees with exact single-rounding of diagonals",
+                    ));
+                }
+                let delta = exact_i.sub(res.l_base)?;
+                if delta.neg {
+                    return Err(invalid("negative rounding offset Delta"));
+                }
+                let mut rem_d = delta.mag;
+                let w_raw = U640::from_u64(u64::from(cell.m_top)).shl((14 * cell.u_top) as u32)?;
+                if cell.mode == CellBoundaryMode::ClosedClosed && rem_d == w_raw {
+                    M31::ONE
+                } else {
+                    for limb in row_d[..u_limbs].iter_mut().take(cell.u_top) {
+                        *limb = rem_d.low_u32() & (RESIDUAL_RADIX - 1);
+                        rem_d = rem_d.shr(14);
+                    }
+                    if rem_d.0[1..].iter().any(|&w| w != 0) || rem_d.0[0] >= u64::from(cell.m_top) {
+                        return Err(invalid("top residual limb exceeds M_top - 1"));
+                    }
+                    row_d_top = rem_d.low_u32();
+                    let s_low: u32 = row_d_top + row_d[..u_limbs].iter().copied().sum::<u32>();
+                    match cell.mode {
+                        CellBoundaryMode::ClosedClosed | CellBoundaryMode::ClosedOpen => M31::ZERO,
+                        CellBoundaryMode::OpenOpen => {
+                            if s_low == 0 || s_low >= M31_PRIME {
+                                return Err(invalid(
+                                    "OpenOpen cell requires strictly positive Delta",
+                                ));
+                            }
+                            M31::new(s_low)
+                                .inv()
+                                .ok_or_else(|| invalid("OpenOpen S_low lacks M31 inverse"))?
+                        }
                     }
                 }
             };
 
             for (u, &val) in row_d[..u_limbs].iter().enumerate() {
-                d_limbs[u][row_idx] = M31::new(val);
+                d_limbs_c[u][row_idx] = M31::new(val);
             }
-            d_top[row_idx] = M31::new(row_d_top);
-            aux[row_idx] = row_aux;
+            d_top_c[row_idx] = M31::new(row_d_top);
+            aux_c[row_idx] = row_aux;
 
             // Extract exact carries q_s from C_s - l_s - digit_val_s + q_{s-1} == 128 * q_s.
             let step_carry = |s: usize, q_prev: i64| -> Result<i64, IrError> {
@@ -948,7 +1011,7 @@ pub fn build_carry_collapse_witness(
                 Ok(rhs / CARRY_RADIX)
             };
             let mut q_prev = 0i64;
-            for (s, carry_col) in raw_carries.iter_mut().enumerate() {
+            for (s, carry_col) in raw_carries_c.iter_mut().enumerate() {
                 let q_cur = step_carry(s, q_prev)?;
                 if !(-i64::from(WIDE23_BIAS)..i64::from(WIDE23_BIAS)).contains(&q_cur) {
                     return Err(invalid("carry exceeds Wide23 [-2^22, 2^22 - 1] bound"));
@@ -963,13 +1026,7 @@ pub fn build_carry_collapse_witness(
                 return Err(invalid("nonzero terminal carry q_{M-1}"));
             }
         }
-        Ok(ChunkWitness {
-            d_limbs,
-            d_top,
-            aux,
-            raw_carries,
-            needs_wide23: needs_w23,
-        })
+        Ok(needs_w23)
     };
 
     let mut d_limbs = vec![vec![M31::ZERO; padded_rows]; u_limbs];
@@ -979,42 +1036,60 @@ pub fn build_carry_collapse_witness(
     let mut needs_wide23 = force_wide23;
 
     if workers <= 1 {
-        let cw = extract_chunk(diagonals, &resolved)?;
-        needs_wide23 |= cw.needs_wide23;
-        for (dst, src) in d_limbs.iter_mut().zip(cw.d_limbs) {
-            dst[..live_rows].copy_from_slice(&src);
-        }
-        d_top[..live_rows].copy_from_slice(&cw.d_top);
-        aux[..live_rows].copy_from_slice(&cw.aux);
-        for (dst, src) in raw_carries.iter_mut().zip(cw.raw_carries) {
-            dst[..live_rows].copy_from_slice(&src);
-        }
+        let mut dl_refs: Vec<&mut [M31]> = d_limbs
+            .iter_mut()
+            .map(|col| &mut col[..live_rows])
+            .collect();
+        let mut rc_refs: Vec<&mut [i32]> = raw_carries
+            .iter_mut()
+            .map(|col| &mut col[..live_rows])
+            .collect();
+        needs_wide23 |= extract_into_chunk(
+            diagonals,
+            &resolved,
+            &mut dl_refs,
+            &mut d_top[..live_rows],
+            &mut aux[..live_rows],
+            &mut rc_refs,
+        )?;
     } else {
         let chunk = live_rows.div_ceil(workers);
-        let parts: Vec<ChunkWitness> = std::thread::scope(|scope| {
+        let num_chunks = live_rows.div_ceil(chunk);
+        let mut dl_by_chunk: Vec<Vec<&mut [M31]>> = (0..num_chunks)
+            .map(|_| Vec::with_capacity(u_limbs))
+            .collect();
+        for col in &mut d_limbs {
+            for (ci, slice) in col[..live_rows].chunks_mut(chunk).enumerate() {
+                dl_by_chunk[ci].push(slice);
+            }
+        }
+        let mut rc_by_chunk: Vec<Vec<&mut [i32]>> = (0..num_chunks)
+            .map(|_| Vec::with_capacity(num_carries))
+            .collect();
+        for col in &mut raw_carries {
+            for (ci, slice) in col[..live_rows].chunks_mut(chunk).enumerate() {
+                rc_by_chunk[ci].push(slice);
+            }
+        }
+        let flags: Vec<bool> = std::thread::scope(|scope| {
             let handles: Vec<_> = diagonals
                 .chunks(chunk)
                 .zip(resolved.chunks(chunk))
-                .map(|(dc, rc)| scope.spawn(move || extract_chunk(dc, rc)))
+                .zip(dl_by_chunk)
+                .zip(d_top[..live_rows].chunks_mut(chunk))
+                .zip(aux[..live_rows].chunks_mut(chunk))
+                .zip(rc_by_chunk)
+                .map(|(((((dc, rc), mut dlc), dtc), axc), mut rcc)| {
+                    scope.spawn(move || extract_into_chunk(dc, rc, &mut dlc, dtc, axc, &mut rcc))
+                })
                 .collect();
             handles
                 .into_iter()
                 .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
                 .collect::<Result<Vec<_>, _>>()
         })?;
-        let mut offset = 0usize;
-        for cw in parts {
-            let len = cw.d_top.len();
-            needs_wide23 |= cw.needs_wide23;
-            for (dst, src) in d_limbs.iter_mut().zip(cw.d_limbs) {
-                dst[offset..offset + len].copy_from_slice(&src);
-            }
-            d_top[offset..offset + len].copy_from_slice(&cw.d_top);
-            aux[offset..offset + len].copy_from_slice(&cw.aux);
-            for (dst, src) in raw_carries.iter_mut().zip(cw.raw_carries) {
-                dst[offset..offset + len].copy_from_slice(&src);
-            }
-            offset += len;
+        for f in flags {
+            needs_wide23 |= f;
         }
     }
 
@@ -1124,10 +1199,22 @@ pub fn build_carry_collapse_witness(
         mu_14: Vec::new(),
     };
 
-    // Populate exact histograms directly from witness columns without materializing
-    // temporary multi-megabyte query tables.
-    witness.mu_16 = build_direct_mu_16(&witness)?;
-    witness.mu_14 = build_direct_mu_14(&witness)?;
+    // Populate exact histograms in parallel directly from witness columns without
+    // materializing temporary multi-megabyte query tables.
+    let (mu_16, mu_14) = if !cfg!(miri) && padded_rows >= 4_096 {
+        let w_ref = &witness;
+        let (r16, r14) = std::thread::scope(|scope| {
+            let h16 = scope.spawn(move || build_direct_mu_16(w_ref));
+            let r14 = build_direct_mu_14(w_ref);
+            let r16 = h16.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
+            (r16, r14)
+        });
+        (r16?, r14?)
+    } else {
+        (build_direct_mu_16(&witness)?, build_direct_mu_14(&witness)?)
+    };
+    witness.mu_16 = mu_16;
+    witness.mu_14 = mu_14;
 
     Ok(witness)
 }
