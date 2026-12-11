@@ -86,6 +86,17 @@ __device__ __forceinline__ uint32_t swap32(uint32_t x) {
 
 constexpr uint32_t m31_prime = 2147483647u;
 
+// Non-eliminable volatile zeroization for shared memory (prevents CWE-14 dead-store
+// elimination under nvcc/cicc -O3, emitting st.volatile.shared.u32 with zero spill).
+template <unsigned Count>
+__device__ __forceinline__ void volatile_zero_u32(uint32_t *dst) {
+    volatile uint32_t *v = dst;
+    #pragma unroll
+    for (unsigned w = 0u; w < Count; ++w) {
+        v[w] = 0u;
+    }
+}
+
 __device__ __forceinline__ uint64_t be64_from_words(const uint32_t *row, unsigned k) {
     return (static_cast<uint64_t>(swap32(row[2u * k])) << 32) | swap32(row[2u * k + 1u]);
 }
@@ -195,10 +206,7 @@ extern "C" __global__ __launch_bounds__(128) void oboro_sha512_leaves_sm90(
         __syncthreads();
 
         // Unconditionally wipe all secret salt words from SMEM immediately after header block.
-        #pragma unroll
-        for (unsigned w = 0u; w < 16u; ++w) {
-            smem[warp][lane][w] = 0u;
-        }
+        volatile_zero_u32<16u>(smem[warp][lane]);
         __syncthreads();
 
         const uint32_t full_blocks = rows / 32u;
@@ -338,10 +346,7 @@ extern "C" __global__ __launch_bounds__(128) void oboro_sha512_leaves_sm90(
         __syncthreads();
 
         // Wipe SMEM witness/digest residue before CTA exit.
-        #pragma unroll
-        for (unsigned w = 0u; w < 32u; ++w) {
-            smem[warp][lane][w] = 0u;
-        }
+        volatile_zero_u32<32u>(smem[warp][lane]);
         __syncthreads();
         return;
     }
@@ -484,10 +489,7 @@ extern "C" __global__ __launch_bounds__(128) void oboro_sha512_subtree_sm90(
         __syncthreads();
 
         for (uint32_t n = tid; n < 256u; n += 128u) {
-            #pragma unroll
-            for (unsigned w = 0u; w < 16u; ++w) {
-                smem[n][w] = 0u;
-            }
+            volatile_zero_u32<16u>(smem[n]);
         }
         __syncthreads();
     }

@@ -1124,14 +1124,17 @@ class GpuFusedFftMerkleExecutableTests(unittest.TestCase):
         sha_src = (REPO_ROOT / "crates/oboro-cuda-sys/kernels/sha512.cuh").read_text(encoding="utf-8")
         ext16_src = (REPO_ROOT / "crates/oboro-cuda-sys/kernels/ext16_pcs.cuh").read_text(encoding="utf-8")
 
-        # 1. Secret salt SMEM wipe immediately after header compression AND before CTA exit.
+        # 1. CWE-14 resistant volatile SMEM wipe helper + secret salt wipe right after
+        # header compression AND before CTA exit.
+        self.assertIn("void volatile_zero_u32(", sha_src)
+        self.assertIn("volatile uint32_t *v = dst;", sha_src)
         leaves_fn = sha_src[sha_src.index("void oboro_sha512_leaves_sm90"):sha_src.index("void oboro_sha512_subtree_sm90")]
-        self.assertIn("smem[warp][lane][w] = 0u;", leaves_fn)
-        self.assertGreaterEqual(leaves_fn.count("smem[warp][lane][w] = 0u;"), 2)
+        self.assertIn("volatile_zero_u32<16u>(smem[warp][lane]);", leaves_fn)
+        self.assertIn("volatile_zero_u32<32u>(smem[warp][lane]);", leaves_fn)
 
-        # 2. Subtree kernel wipes SMEM before exit and has zero thread-id early returns inside level loop.
+        # 2. Subtree kernel volatile-wipes SMEM before exit and has zero thread-id early returns inside level loop.
         subtree_fn = sha_src[sha_src.index("void oboro_sha512_subtree_sm90"):sha_src.index("void oboro_sha512_parents_sm90")]
-        self.assertIn("smem[n][w] = 0u;", subtree_fn)
+        self.assertIn("volatile_zero_u32<16u>(smem[n]);", subtree_fn)
         level_loop = subtree_fn[subtree_fn.index("for (uint32_t s = 0u; s < levels; ++s)"):]
         self.assertNotIn("return;", level_loop)
 
