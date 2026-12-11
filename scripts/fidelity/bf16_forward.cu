@@ -942,6 +942,140 @@ extern "C" int oboro_bf16_flash_attention_host(
     }
     return 0;
 }
+
+// Host mirror of oboro_bf16_residual_rmsnorm_ozaki_x: fused optional residual add + exact
+// ascending-order binary64 RMSNorm + 1..3-slot capture fanout + Base-256 3-slice exact INT8
+// Ozaki activation split with deterministic zero-padding for rows in [positions, slice_stride_rows)
+// and columns in [h, ldo_i8).
+extern "C" int oboro_bf16_residual_rmsnorm_ozaki_x_host(
+    const uint16_t *a, int lda, const uint16_t *b, int ldb, uint16_t *res_out, int ldres,
+    const uint16_t *gamma, uint16_t *out0, int ldo0, uint16_t *out1, int ldo1, uint16_t *out2,
+    int ldo2, int8_t *slices_out, int slice_stride_rows, int ldo_i8, int *shifts_out,
+    double *norm_hi_out, double *hat_norm_hi_out, double *rem_norm_hi_out, int h, int positions,
+    double epsilon, uint32_t *errors) {
+    if (!a || !gamma || !out0 || !slices_out || !shifts_out || !norm_hi_out || !hat_norm_hi_out ||
+        !rem_norm_hi_out || !errors || h < 1 || h > 4096 || positions < 1 ||
+        slice_stride_rows < positions || ldo_i8 < h || lda < h || ldo0 < h || (b && ldb < h) ||
+        (res_out && (!b || ldres < h)) || (out1 && ldo1 < h) || (out2 && ldo2 < h))
+        return 1;
+    size_t slice_plane = size_t(slice_stride_rows) * size_t(ldo_i8);
+    double limit = host_exact::widen(0x7f7fu);
+    uint16_t raw[4096];
+    for (int row = 0; row < slice_stride_rows; ++row) {
+        int8_t *s0 = slices_out + size_t(row) * size_t(ldo_i8);
+        int8_t *s1 = s0 + slice_plane;
+        int8_t *s2 = s1 + slice_plane;
+        if (row >= positions) {
+            for (int j = 0; j < ldo_i8; ++j) s0[j] = s1[j] = s2[j] = 0;
+            continue;
+        }
+        const uint16_t *ra = a + size_t(row) * size_t(lda);
+        const uint16_t *rb = b ? (b + size_t(row) * size_t(ldb)) : nullptr;
+        uint16_t *rr = res_out ? (res_out + size_t(row) * size_t(ldres)) : nullptr;
+        bool row_bad = false;
+        double sum = 0.0;
+        for (int i = 0; i < h; ++i) {
+            uint16_t val = rb ? host_bf_add(ra[i], rb[i], errors) : ra[i];
+            if ((val & 0x7f80u) == 0x7f80u) row_bad = true;
+            if (rr) rr[i] = val;
+            raw[i] = val;
+            double f = host_exact::widen(val);
+            sum += f * f;
+        }
+        double divisor = std::sqrt(sum / double(h) + epsilon);
+        uint16_t *d0_out = out0 + size_t(row) * size_t(ldo0);
+        uint16_t *d1_out = out1 ? (out1 + size_t(row) * size_t(ldo1)) : nullptr;
+        uint16_t *d2_out = out2 ? (out2 + size_t(row) * size_t(ldo2)) : nullptr;
+        unsigned max_mag = 0u;
+        for (int i = 0; i < h; ++i) {
+            double y = (host_exact::widen(raw[i]) * host_exact::widen(gamma[i])) / divisor;
+            if (!(std::fabs(y) < limit)) {
+                *errors += 1;
+                row_bad = true;
+                y = 0.0;
+            }
+            uint16_t word = host_exact::round_bf16(y);
+            if ((word & 0x7f80u) == 0x7f80u) {
+                *errors += 1;
+                row_bad = true;
+                word = 0u;
+            }
+            d0_out[i] = word;
+            if (d1_out) d1_out[i] = word;
+            if (d2_out) d2_out[i] = word;
+            raw[i] = word;
+            unsigned mag = word & 0x7fffu;
+            if (mag > max_mag) max_mag = mag;
+        }
+        if (row_bad) {
+            for (int j = 0; j < ldo_i8; ++j) s0[j] = s1[j] = s2[j] = 0;
+            shifts_out[row] = 0;
+            norm_hi_out[row] = std::numeric_limits<double>::infinity();
+            hat_norm_hi_out[row] = std::numeric_limits<double>::infinity();
+            rem_norm_hi_out[row] = std::numeric_limits<double>::infinity();
+            continue;
+        }
+        int sh0 = max_mag ? ozaki::sh0_from_max_mag(max_mag) : 0;
+        double inv_scale = std::ldexp(1.0, -(sh0 - 16));
+        double scale_unit = std::ldexp(1.0, sh0 - 16);
+        double sq = 0.0, hsq = 0.0, rsq = 0.0;
+        for (int j = 0; j < ldo_i8; ++j) {
+            if (j >= h || (raw[j] & 0x7fffu) == 0u) {
+                s0[j] = s1[j] = s2[j] = 0;
+                continue;
+            }
+            double v = host_exact::widen(raw[j]);
+            int32_t z = host_double2i32_rn(v * inv_scale);
+            int8_t b0, b1, b2;
+            ozaki::encode_balanced_base256(z, b0, b1, b2);
+            s0[j] = b0;
+            s1[j] = b1;
+            s2[j] = b2;
+            double v_hat = static_cast<double>(z) * scale_unit;
+            double rem = v - v_hat;
+            sq = host_exact::dadd_ru(sq, host_exact::dmul_ru(v, v));
+            hsq = host_exact::dadd_ru(hsq, host_exact::dmul_ru(v_hat, v_hat));
+            rsq = host_exact::dadd_ru(rsq, host_exact::dmul_ru(rem, rem));
+        }
+        shifts_out[row] = sh0;
+        norm_hi_out[row] = host_exact::dsqrt_ru(sq);
+        hat_norm_hi_out[row] = host_exact::dsqrt_ru(hsq);
+        rem_norm_hi_out[row] = host_exact::dsqrt_ru(rsq);
+    }
+    return 0;
+}
+
+// Host mirror of oboro_bf16_argmax: exact first-maximum BF16 argmax with fail-closed NaN/Inf trap.
+extern "C" int oboro_bf16_argmax_host(const uint16_t *logits, int ld, int cols, int rows,
+                                      int64_t *out_idx, uint32_t *errors) {
+    if (!logits || !out_idx || !errors || cols < 1 || ld < cols || rows < 1) return 1;
+    for (int row = 0; row < rows; ++row) {
+        const uint16_t *src = logits + size_t(row) * size_t(ld);
+        float best_val = 0.0f;
+        int best_idx = cols;
+        bool bad = false;
+        for (int j = 0; j < cols; ++j) {
+            uint16_t w = src[j];
+            if ((w & 0x7f80u) == 0x7f80u) {
+                bad = true;
+                continue;
+            }
+            uint32_t bits = static_cast<uint32_t>(w) << 16;
+            float v;
+            std::memcpy(&v, &bits, sizeof(v));
+            if (best_idx == cols || v > best_val || (v == best_val && j < best_idx)) {
+                best_val = v;
+                best_idx = j;
+            }
+        }
+        if (bad || best_idx >= cols) {
+            *errors += 1;
+            best_idx = 0;
+        }
+        out_idx[row] = static_cast<int64_t>(best_idx);
+    }
+    return 0;
+}
 #endif
 
 #ifdef __CUDACC__
@@ -2270,6 +2404,242 @@ __global__ void pack_decode_status(const uint32_t *errors, const uint16_t *flags
     }
 }
 
+// Fused prefill Residual-Add + exact ascending binary64 RMSNorm + 1..3-slot capture fanout +
+// Base-256 3-slice exact INT8 Ozaki activation split (reads raw_vals from SMEM, zero HBM re-read).
+// Grid: slice_stride_rows blocks, Block: 256 threads, Static SMEM: 41,232 B (< 48 KB limit).
+__global__ void residual_rmsnorm_ozaki_x_kernel(
+    const uint16_t *a, int lda, const uint16_t *b, int ldb, uint16_t *res_out, int ldres,
+    const uint16_t *gamma, uint16_t *out0, int ldo0, uint16_t *out1, int ldo1, uint16_t *out2,
+    int ldo2, int8_t *slices_out, int slice_stride_rows, int ldo_i8, int *shifts_out,
+    double *norm_hi_out, double *hat_norm_hi_out, double *rem_norm_hi_out, int h, int positions,
+    double epsilon, uint32_t *errors) {
+    __shared__ double squares[4096];
+    __shared__ uint16_t raw_vals[4096];
+    __shared__ double divisor;
+    __shared__ unsigned smem_u[16];
+    __shared__ double smem_d[24];
+    __shared__ int sh0_shared;
+    __shared__ unsigned row_bad_shared;
+
+    int row = blockIdx.x;
+    size_t slice_plane = size_t(slice_stride_rows) * size_t(ldo_i8);
+    int8_t *s0 = slices_out + size_t(row) * size_t(ldo_i8);
+    int8_t *s1 = s0 + slice_plane;
+    int8_t *s2 = s1 + slice_plane;
+
+    if (row >= positions) {
+        for (int j = threadIdx.x; j < ldo_i8; j += blockDim.x) {
+            s0[j] = 0;
+            s1[j] = 0;
+            s2[j] = 0;
+        }
+        return;
+    }
+
+    const uint16_t *row_a = a + size_t(row) * size_t(lda);
+    const uint16_t *row_b = b ? (b + size_t(row) * size_t(ldb)) : nullptr;
+    uint16_t *row_res = res_out ? (res_out + size_t(row) * size_t(ldres)) : nullptr;
+    unsigned row_bad = 0u;
+    for (int i = threadIdx.x; i < h; i += blockDim.x) {
+        uint16_t val = row_b ? bf_add(row_a[i], row_b[i], errors) : row_a[i];
+        if ((val & 0x7f80u) == 0x7f80u) row_bad = 1u;
+        if (row_res) row_res[i] = val;
+        raw_vals[i] = val;
+        double f = widen(val);
+        squares[i] = __dmul_rn(f, f);
+    }
+    __syncthreads();
+    if (threadIdx.x == 0) {
+        double sum = 0.0;
+        int i = 0;
+        for (; i + 8 <= h; i += 8) {
+            double s[8];
+#pragma unroll
+            for (int u = 0; u < 8; ++u) s[u] = squares[i + u];
+#pragma unroll
+            for (int u = 0; u < 8; ++u) sum = __dadd_rn(sum, s[u]);  // exact ascending order
+        }
+        for (; i < h; ++i) sum = __dadd_rn(sum, squares[i]);
+        divisor = __dsqrt_rn(__dadd_rn(__ddiv_rn(sum, double(h)), epsilon));
+    }
+    __syncthreads();
+
+    double div = divisor;
+    double limit = widen(0x7f7f);
+    uint16_t *dst0 = out0 + size_t(row) * size_t(ldo0);
+    uint16_t *dst1 = out1 ? (out1 + size_t(row) * size_t(ldo1)) : nullptr;
+    uint16_t *dst2 = out2 ? (out2 + size_t(row) * size_t(ldo2)) : nullptr;
+    unsigned max_mag = 0u;
+    for (int i = threadIdx.x; i < h; i += blockDim.x) {
+        double y = __ddiv_rn(__dmul_rn(widen(raw_vals[i]), widen(gamma[i])), div);
+        if (!(fabs(y) < limit)) {
+            atomicAdd(errors, 1);
+            row_bad = 1u;
+            y = 0.0;
+        }
+        uint16_t word = round_bf16(y);
+        if ((word & 0x7f80u) == 0x7f80u) {
+            atomicAdd(errors, 1);
+            row_bad = 1u;
+            word = 0u;
+        }
+        dst0[i] = word;
+        if (dst1) dst1[i] = word;
+        if (dst2) dst2[i] = word;
+        raw_vals[i] = word;
+        unsigned mag = word & 0x7fffu;
+        if (mag > max_mag) max_mag = mag;
+    }
+    for (int delta = 16; delta; delta /= 2) {
+        max_mag = max(max_mag, __shfl_down_sync(0xffffffffu, max_mag, delta));
+        row_bad |= __shfl_down_sync(0xffffffffu, row_bad, delta);
+    }
+    int warp = threadIdx.x >> 5;
+    int lane = threadIdx.x & 31;
+    if (lane == 0) {
+        smem_u[warp] = max_mag;
+        smem_u[8 + warp] = row_bad;
+    }
+    __syncthreads();
+    if (threadIdx.x == 0) {
+        unsigned m = smem_u[0], bad = smem_u[8];
+        for (int w = 1; w < 8; ++w) {
+            if (smem_u[w] > m) m = smem_u[w];
+            bad |= smem_u[8 + w];
+        }
+        row_bad_shared = bad;
+        sh0_shared = (!bad && m != 0u) ? ozaki::sh0_from_max_mag(m) : 0;
+    }
+    __syncthreads();
+
+    unsigned bad_final = row_bad_shared;
+    int sh0 = sh0_shared;
+    double inv_scale = ldexp(1.0, -(sh0 - 16));
+    double scale_unit = ldexp(1.0, sh0 - 16);
+    double sq = 0.0, hsq = 0.0, rsq = 0.0;
+    for (int j = threadIdx.x; j < ldo_i8; j += blockDim.x) {
+        if (j >= h || bad_final) {
+            s0[j] = 0;
+            s1[j] = 0;
+            s2[j] = 0;
+            continue;
+        }
+        uint16_t word = raw_vals[j];
+        if ((word & 0x7fffu) == 0u) {
+            s0[j] = 0;
+            s1[j] = 0;
+            s2[j] = 0;
+            continue;
+        }
+        double v = widen(word);
+        double scaled = __dmul_rn(v, inv_scale);
+        int32_t z = int32_t(__double2ll_rn(scaled));
+        int8_t d0, d1, d2;
+        ozaki::encode_balanced_base256(z, d0, d1, d2);
+        s0[j] = d0;
+        s1[j] = d1;
+        s2[j] = d2;
+        double v_hat = __dmul_rn(double(z), scale_unit);
+        double r = __dadd_rn(v, -v_hat);
+        sq = __dadd_ru(sq, __dmul_ru(v, v));
+        hsq = __dadd_ru(hsq, __dmul_ru(v_hat, v_hat));
+        rsq = __dadd_ru(rsq, __dmul_ru(r, r));
+    }
+    for (int delta = 16; delta; delta /= 2) {
+        sq = __dadd_ru(sq, __shfl_down_sync(0xffffffffu, sq, delta));
+        hsq = __dadd_ru(hsq, __shfl_down_sync(0xffffffffu, hsq, delta));
+        rsq = __dadd_ru(rsq, __shfl_down_sync(0xffffffffu, rsq, delta));
+    }
+    if (lane == 0) {
+        smem_d[warp] = sq;
+        smem_d[8 + warp] = hsq;
+        smem_d[16 + warp] = rsq;
+    }
+    __syncthreads();
+    if (threadIdx.x == 0) {
+        if (bad_final) {
+            shifts_out[row] = 0;
+            norm_hi_out[row] = CUDART_INF;
+            hat_norm_hi_out[row] = CUDART_INF;
+            rem_norm_hi_out[row] = CUDART_INF;
+        } else {
+            double t_sq = smem_d[0], t_hsq = smem_d[8], t_rsq = smem_d[16];
+            for (int w = 1; w < 8; ++w) {
+                t_sq = __dadd_ru(t_sq, smem_d[w]);
+                t_hsq = __dadd_ru(t_hsq, smem_d[8 + w]);
+                t_rsq = __dadd_ru(t_rsq, smem_d[16 + w]);
+            }
+            shifts_out[row] = sh0;
+            norm_hi_out[row] = __dsqrt_ru(t_sq);
+            hat_norm_hi_out[row] = __dsqrt_ru(t_hsq);
+            rem_norm_hi_out[row] = __dsqrt_ru(t_rsq);
+        }
+    }
+}
+
+// Exact single-launch BF16 first-index argmax (replaces multi-launch int32 cast/mask/shift/argmax
+// temporaries in both decode CUDA graph and prefill) with fail-closed NaN/Inf trap.
+__global__ void bf16_argmax_kernel(const uint16_t *logits, int ld, int cols, int64_t *out_idx,
+                                   uint32_t *errors) {
+    int row = blockIdx.x;
+    int tid = threadIdx.x;
+    const uint16_t *src = logits + size_t(row) * size_t(ld);
+    float best_val = 0.0f;
+    int best_idx = cols;
+    unsigned nf = 0u;
+    for (int j = tid; j < cols; j += blockDim.x) {
+        uint16_t w = src[j];
+        if ((w & 0x7f80u) == 0x7f80u) {
+            nf = 1u;
+            continue;
+        }
+        float v = __uint_as_float(uint32_t(w) << 16);
+        if (best_idx == cols || v > best_val || (v == best_val && j < best_idx)) {
+            best_val = v;
+            best_idx = j;
+        }
+    }
+    for (int delta = 16; delta; delta /= 2) {
+        float ov = __shfl_down_sync(0xffffffffu, best_val, delta);
+        int oi = __shfl_down_sync(0xffffffffu, best_idx, delta);
+        nf |= __shfl_down_sync(0xffffffffu, nf, delta);
+        if (oi < cols && (best_idx == cols || ov > best_val || (ov == best_val && oi < best_idx))) {
+            best_val = ov;
+            best_idx = oi;
+        }
+    }
+    __shared__ float smem_val[8];
+    __shared__ int smem_idx[8];
+    __shared__ unsigned smem_nf[8];
+    int warp = tid >> 5;
+    int lane = tid & 31;
+    if (lane == 0) {
+        smem_val[warp] = best_val;
+        smem_idx[warp] = best_idx;
+        smem_nf[warp] = nf;
+    }
+    __syncthreads();
+    if (tid == 0) {
+        float bv = smem_val[0];
+        int bi = smem_idx[0];
+        unsigned bad = smem_nf[0];
+        for (int w = 1; w < 8; ++w) {
+            bad |= smem_nf[w];
+            int oi = smem_idx[w];
+            float ov = smem_val[w];
+            if (oi < cols && (bi == cols || ov > bv || (ov == bv && oi < bi))) {
+                bv = ov;
+                bi = oi;
+            }
+        }
+        if (bad || bi >= cols) {
+            atomicAdd(errors, 1);
+            bi = 0;
+        }
+        out_idx[row] = int64_t(bi);
+    }
+}
+
 // The enclosure factor 8*K*K*u*max|x| of canonical_linear.py for each activation row.
 __global__ void enclosure_factors(const uint16_t *x, int ldx, int k, double *factors) {
     const uint16_t *row = x + size_t(blockIdx.x) * ldx;
@@ -2806,11 +3176,37 @@ extern "C" int oboro_bf16_flash_attention(const uint16_t *q_rot, int ldq, const 
 extern "C" int oboro_bf16_pack_decode_status(const uint32_t *errors, const uint16_t *flags,
                                              int flag_words, const int64_t *chosen, int requests,
                                              int32_t *status_out, cudaStream_t stream) {
-    if (!errors || !flags || !chosen || !status_out || flag_words < 0 || requests < 1 ||
-        requests > 64)
+    if (!errors || !flags || (requests > 0 && !chosen) || !status_out || flag_words < 0 ||
+        requests < 0 || requests > 64)
         return cudaErrorInvalidValue;
     pack_decode_status<<<1, 256, 0, stream>>>(errors, flags, flag_words, chosen, requests,
                                               status_out);
+    return cudaGetLastError();
+}
+
+extern "C" int oboro_bf16_residual_rmsnorm_ozaki_x(
+    const uint16_t *a, int lda, const uint16_t *b, int ldb, uint16_t *res_out, int ldres,
+    const uint16_t *gamma, uint16_t *out0, int ldo0, uint16_t *out1, int ldo1, uint16_t *out2,
+    int ldo2, int8_t *slices_out, int slice_stride_rows, int ldo_i8, int *shifts_out,
+    double *norm_hi_out, double *hat_norm_hi_out, double *rem_norm_hi_out, int h, int positions,
+    double epsilon, uint32_t *errors, cudaStream_t stream) {
+    if (!a || !gamma || !out0 || !slices_out || !shifts_out || !norm_hi_out || !hat_norm_hi_out ||
+        !rem_norm_hi_out || !errors || h < 1 || h > 4096 || positions < 1 ||
+        slice_stride_rows < positions || ldo_i8 < h || lda < h || ldo0 < h || (b && ldb < h) ||
+        (res_out && (!b || ldres < h)) || (out1 && ldo1 < h) || (out2 && ldo2 < h))
+        return cudaErrorInvalidValue;
+    residual_rmsnorm_ozaki_x_kernel<<<slice_stride_rows, 256, 0, stream>>>(
+        a, lda, b, ldb, res_out, ldres, gamma, out0, ldo0, out1, ldo1, out2, ldo2, slices_out,
+        slice_stride_rows, ldo_i8, shifts_out, norm_hi_out, hat_norm_hi_out, rem_norm_hi_out, h,
+        positions, epsilon, errors);
+    return cudaGetLastError();
+}
+
+extern "C" int oboro_bf16_argmax(const uint16_t *logits, int ld, int cols, int rows,
+                                 int64_t *out_idx, uint32_t *errors, cudaStream_t stream) {
+    if (!logits || !out_idx || !errors || cols < 1 || ld < cols || rows < 1)
+        return cudaErrorInvalidValue;
+    bf16_argmax_kernel<<<rows, 256, 0, stream>>>(logits, ld, cols, out_idx, errors);
     return cudaGetLastError();
 }
 

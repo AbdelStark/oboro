@@ -15,6 +15,7 @@ import ctypes
 import hashlib
 import importlib
 import json
+import math
 import os
 import queue
 import shutil
@@ -66,6 +67,10 @@ class Kernels:
             "oboro_bf16_residual_rmsnorm_l2": [
                 p, i, p, i, p, i, p, p, i, p, i, p, i, p, i, i, d, p, p
             ],
+            "oboro_bf16_residual_rmsnorm_ozaki_x": [
+                p, i, p, i, p, i, p, p, i, p, i, p, i, p, i, i, p, p, p, p, i, i, d, p, p
+            ],
+            "oboro_bf16_argmax": [p, i, i, i, p, p, p],
             "oboro_bf16_enclosure": [p, i, i, i, p, p],
             "oboro_bf16_row_l2": [p, i, i, i, d, p, p],
             "oboro_bf16_gemv_factor": [p, p, i, p, p, i, i, i, i, p, p, p, p],
@@ -123,6 +128,16 @@ def _ozaki_row_stride(n, min_total=24):
     while 3 * stride < min_total:
         stride += 8
     return stride
+
+
+def _ozaki_session_slab_rows(max_t, k, target_c_bytes=256 * 1024 * 1024):
+    """Choose a fixed session-wide multiple-of-8 Ozaki weight slab height so cache keys
+    match across heterogeneous prefill chunks while keeping c_i32 <= target_c_bytes."""
+    t_stride = _ozaki_row_stride(max(1, max_t), min_total=24)
+    cap_r = 8192 if k <= 4096 else 4096
+    max_r = target_c_bytes // (36 * t_stride)
+    slab = min(cap_r, max(1024, (max_r // 1024) * 1024))
+    return (slab // 8) * 8
 
 
 class DeviceModel:
@@ -210,7 +225,9 @@ class Graph:
         if bool(nonfinite.item()):
             raise ValueError("nonfinite model weight")
         self.launches = len(groups)
+        self.requests = requests
         self.prefill_slab_rows = 1024
+        self.ozaki_max_t = requests * PREFILL
         self.prefill_pending_cap = requests * PREFILL * self.prefill_slab_rows
         self.prefill_pending = torch.zeros(
             1 + self.prefill_pending_cap, dtype=torch.int32, device=dev
@@ -220,6 +237,10 @@ class Graph:
             raise ValueError(f"unsupported OBORO_PREFILL_MODE: {prefill_mode!r}")
         self.prefill_mode = prefill_mode
         self.prefill_ozaki = None
+        self.ozaki_w_cache = {}
+        self.ozaki_w_cache_bytes = 0
+        self.ozaki_w_cache_budget = None
+        self.ozaki_cache_enabled = False
         self.embed = model.raw.pop("model.embed_tokens.weight")
         self.gamma = {
             key: model.raw[key] for key in model.raw if key.endswith("norm.weight")
@@ -240,14 +261,21 @@ class Graph:
         )
         self.values = torch.empty_like(self.keys)
         # The decode position and its key count, read on the device so that one CUDA
-        # graph, captured at the first decode step, replays every later one.
+        # graph per capture buffer, captured once, replays every later decode step.
         self.at = torch.zeros(2, dtype=torch.int32, device=dev)
         self.decode_positions = torch.tensor(
             [[p, p + 1] for p in range(single.STEPS)], dtype=torch.int32, pin_memory=True
         )
         self.decode_graph = None
+        self.decode_graphs = {}
+        self.decode_tokens = None
+        self.decode_cap = None
+        self.decode_winners = None
+        self.decode_winners_buf = torch.empty(requests, dtype=torch.int64, device=dev)
         self.errors = torch.zeros(1, dtype=torch.int32, device=dev)
         self.flags = torch.zeros((32, requests * PREFILL), dtype=torch.int32, device=dev)
+        self.prefill_status = torch.empty(2, dtype=torch.int32, device=dev)
+        self.prefill_status_pinned = torch.empty(2, dtype=torch.int32, pin_memory=True)
         self.decode_flags = torch.zeros((32, requests), dtype=torch.int32, device=dev)
         self.decode_status = torch.empty(2 + requests, dtype=torch.int32, device=dev)
         self.decode_widths = torch.empty((requests, len(SLOTS)), dtype=torch.uint8, device=dev)
@@ -359,7 +387,83 @@ class Graph:
         )
         return down_in
 
-    def project(self, cap, first, count, launch, decode, x_l2_ready=False):
+    def residual_norm_ozaki_x(self, a, b, res_out, gamma, out0, out1, out2, t_stride):
+        """Fused prefill optional residual add + exact ascending RMSNorm + 1..3-slot capture
+        fanout + Base-256 3-slice INT8 Ozaki activation split directly from SMEM."""
+        t, h = a.shape
+        sc = self._ensure_ozaki_scratch(t_stride, 8, h, a.device)
+        x_i8 = sc["x_i8"].narrow(0, 0, 3 * t_stride * h)
+        self.k.residual_rmsnorm_ozaki_x(
+            ptr(a),
+            a.stride(0),
+            ptr(b) if b is not None else None,
+            b.stride(0) if b is not None else 0,
+            ptr(res_out) if res_out is not None else None,
+            res_out.stride(0) if res_out is not None else 0,
+            ptr(gamma),
+            ptr(out0),
+            out0.stride(0),
+            ptr(out1) if out1 is not None else None,
+            out1.stride(0) if out1 is not None else 0,
+            ptr(out2) if out2 is not None else None,
+            out2.stride(0) if out2 is not None else 0,
+            ptr(x_i8),
+            t_stride,
+            h,
+            ptr(sc["x_sh"]),
+            ptr(sc["x_norm"]),
+            ptr(sc["x_hat"]),
+            ptr(sc["x_rem"]),
+            h,
+            t,
+            self.ops.EPSILON,
+            ptr(self.errors),
+            self.stream,
+        )
+        return out0
+
+    def configure_prefill_ozaki(self, chunks, requests):
+        """Fix session-wide Ozaki slab height and enable HBM weight-split caching when
+        prefill runs across multiple chunks (freed immediately after prefill finishes)."""
+        self.ozaki_max_t = requests * max(chunks)
+        self.ozaki_cache_enabled = len(chunks) > 1
+        self.ozaki_w_cache.clear()
+        self.ozaki_w_cache_bytes = 0
+        self.ozaki_w_cache_budget = None
+
+    def release_prefill_cache(self):
+        """Release all prefill-only Ozaki scratch and cached int8 weight splits before decode."""
+        self.ozaki_w_cache.clear()
+        self.ozaki_w_cache_bytes = 0
+        self.ozaki_w_cache_budget = None
+        self.ozaki_cache_enabled = False
+        self.prefill_ozaki = None
+        self.torch.cuda.empty_cache()
+
+    def _resolve_ozaki_cache_budget(self):
+        if not self.ozaki_cache_enabled:
+            return 0
+        if self.ozaki_w_cache_budget is None:
+            override = os.environ.get("OBORO_OZAKI_WEIGHT_CACHE_GB")
+            if override is not None:
+                gb = float(override)
+                if not math.isfinite(gb) or gb < 0.0:
+                    raise ValueError(f"invalid OBORO_OZAKI_WEIGHT_CACHE_GB: {override!r}")
+                self.ozaki_w_cache_budget = int(gb * (1 << 30))
+            else:
+                # Leave 16 GiB headroom for chunk_cap, c_i32, and PyTorch allocator pools.
+                free_bytes, _ = self.torch.cuda.mem_get_info()
+                self.ozaki_w_cache_budget = max(0, free_bytes - 16 * (1 << 30))
+        return self.ozaki_w_cache_budget
+
+    def _ensure_prefill_pending(self, need_cap, device):
+        if need_cap > self.prefill_pending_cap:
+            self.prefill_pending_cap = need_cap
+            self.prefill_pending = self.torch.zeros(
+                1 + need_cap, dtype=self.torch.int32, device=device
+            )
+
+    def project(self, cap, first, count, launch, decode, x_l2_ready=False, ozaki_x_ready=False):
         """Project the shared input of slots first..first+count-1; return their outputs.
         A decode step holds one row per request and reads each weight once for all."""
         torch = self.torch
@@ -395,12 +499,13 @@ class Graph:
                 self.stream,
             )
             return ys
-        # Prefill: write directly into capture when count == 1 (eliminates 164 MB lm_head copy).
-        out_dst = ys[0] if count == 1 else None
         if self.prefill_mode == "ozaki_i8" and k % 8 == 0 and hasattr(torch, "_int_mm"):
-            out = self._project_prefill_ozaki_i8(x, w, k, r, t, out_dst=out_dst)
-        else:
-            out = self._project_prefill_fp64(x, w, row_l2, k, r, t, out_dst=out_dst)
+            self._project_prefill_ozaki_i8(
+                first, x, w, k, t, ys, ozaki_x_ready=ozaki_x_ready
+            )
+            return ys
+        out_dst = ys[0] if count == 1 else None
+        out = self._project_prefill_fp64(x, w, row_l2, k, r, t, out_dst=out_dst)
         if count > 1:
             offset = 0
             for y in ys:
@@ -432,90 +537,127 @@ class Graph:
             sc["w_rem"] = torch.empty(r_stride, dtype=torch.float64, device=device)
         return sc
 
-    def _project_prefill_ozaki_i8(self, x, w, k, r, t, out_dst=None):
-        """Exact-integer Base-256 3-slice INT8 Ozaki prefill via torch._int_mm
-        (H100 1,979 TOPS INT8 Tensor Cores -> exact int32 -> exact int64 recombination ->
-        rigorous upward-rounded Cauchy-Schwarz residual certify + exact 2^-266 lattice fallback)."""
+    def _project_prefill_ozaki_i8(self, first, x, w, k, t, ys, ozaki_x_ready=False):
+        """Exact-integer Base-256 3-slice INT8 Ozaki prefill via torch._int_mm writing directly
+        into capture slices `ys` (zero temporary `out` buffer or `.copy_()`), optionally reusing
+        fused SMEM-split `x_i8` and HBM-cached `w_i8` slabs across prefill chunks."""
         torch = self.torch
-        out = out_dst if out_dst is not None else torch.empty((t, r), dtype=torch.int16, device=x.device)
-        slab_rows = self.prefill_slab_rows
+        slab_rows = _ozaki_session_slab_rows(max(self.ozaki_max_t, t), k)
+        max_slot_r = max(y.shape[1] for y in ys)
         t_stride = _ozaki_row_stride(t, min_total=24)
-        max_r_stride = _ozaki_row_stride(min(slab_rows, r), min_total=8)
+        max_slab_r = min(slab_rows, max_slot_r)
+        max_r_stride = _ozaki_row_stride(max_slab_r, min_total=8)
         sc = self._ensure_ozaki_scratch(t_stride, max_r_stride, k, x.device)
+        self._ensure_prefill_pending(t * max_slab_r, x.device)
         x_i8 = sc["x_i8"].narrow(0, 0, 3 * t_stride * k).view(3 * t_stride, k)
-        self.k.ozaki_split_i8(
-            ptr(x),
-            x.stride(0),
-            k,
-            t,
-            ptr(x_i8),
-            t_stride,
-            k,
-            ptr(sc["x_sh"]),
-            ptr(sc["x_norm"]),
-            ptr(sc["x_hat"]),
-            ptr(sc["x_rem"]),
-            self.stream,
-        )
-        for row0 in range(0, r, slab_rows):
-            slab_r = min(slab_rows, r - row0)
-            r_stride = _ozaki_row_stride(slab_r, min_total=8)
-            w_slab = w[row0 : row0 + slab_r]
-            w_i8 = sc["w_i8"].narrow(0, 0, 3 * r_stride * k).view(3 * r_stride, k)
+        if not ozaki_x_ready:
             self.k.ozaki_split_i8(
-                ptr(w_slab),
-                w_slab.stride(0),
-                k,
-                slab_r,
-                ptr(w_i8),
-                r_stride,
-                k,
-                ptr(sc["w_sh"]),
-                ptr(sc["w_norm"]),
-                ptr(sc["w_hat"]),
-                ptr(sc["w_rem"]),
-                self.stream,
-            )
-            c_i32 = torch._int_mm(x_i8, w_i8.t())
-            if not c_i32.is_contiguous():
-                c_i32 = c_i32.contiguous()
-            self.prefill_pending[:1].zero_()
-            out_slab = out[:, row0 : row0 + slab_r]
-            self.k.certify_ozaki_i8(
-                ptr(c_i32),
-                c_i32.stride(0),
-                t_stride,
-                r_stride,
-                ptr(sc["x_sh"]),
-                ptr(sc["x_norm"]),
-                ptr(sc["x_rem"]),
-                ptr(sc["w_sh"]),
-                ptr(sc["w_hat"]),
-                ptr(sc["w_rem"]),
-                ptr(out_slab),
-                out.stride(0),
-                t,
-                slab_r,
-                ptr(self.prefill_pending),
-                self.prefill_pending_cap,
-                ptr(self.errors),
-                self.stream,
-            )
-            del c_i32
-            self.k.resolve_listed_bounded(
-                ptr(w_slab),
                 ptr(x),
                 x.stride(0),
-                ptr(out_slab),
-                out.stride(0),
                 k,
-                slab_r,
-                ptr(self.prefill_pending),
-                self.prefill_pending_cap,
-                ptr(self.errors),
+                t,
+                ptr(x_i8),
+                t_stride,
+                k,
+                ptr(sc["x_sh"]),
+                ptr(sc["x_norm"]),
+                ptr(sc["x_hat"]),
+                ptr(sc["x_rem"]),
                 self.stream,
             )
-        return out
+        cache_budget = self._resolve_ozaki_cache_budget()
+        w_offset = 0
+        for y_dst in ys:
+            slot_r = y_dst.shape[1]
+            for s0 in range(0, slot_r, slab_rows):
+                slab_r = min(slab_rows, slot_r - s0)
+                r_stride = _ozaki_row_stride(slab_r, min_total=8)
+                w_slab = w[w_offset + s0 : w_offset + s0 + slab_r]
+                cache_key = (first, w_offset + s0, slab_r, k)
+                cached = self.ozaki_w_cache.get(cache_key)
+                if cached is not None:
+                    w_i8, w_sh, w_hat, w_rem = cached
+                else:
+                    entry_bytes = 3 * r_stride * k + r_stride * 28
+                    if cache_budget and self.ozaki_w_cache_bytes + entry_bytes <= cache_budget:
+                        w_i8 = torch.empty((3 * r_stride, k), dtype=torch.int8, device=x.device)
+                        w_sh = torch.empty(r_stride, dtype=torch.int32, device=x.device)
+                        w_norm = sc["w_norm"]
+                        w_hat = torch.empty(r_stride, dtype=torch.float64, device=x.device)
+                        w_rem = torch.empty(r_stride, dtype=torch.float64, device=x.device)
+                        self.k.ozaki_split_i8(
+                            ptr(w_slab),
+                            w_slab.stride(0),
+                            k,
+                            slab_r,
+                            ptr(w_i8),
+                            r_stride,
+                            k,
+                            ptr(w_sh),
+                            ptr(w_norm),
+                            ptr(w_hat),
+                            ptr(w_rem),
+                            self.stream,
+                        )
+                        self.ozaki_w_cache[cache_key] = (w_i8, w_sh, w_hat, w_rem)
+                        self.ozaki_w_cache_bytes += entry_bytes
+                    else:
+                        w_i8 = sc["w_i8"].narrow(0, 0, 3 * r_stride * k).view(3 * r_stride, k)
+                        w_sh, w_hat, w_rem = sc["w_sh"], sc["w_hat"], sc["w_rem"]
+                        self.k.ozaki_split_i8(
+                            ptr(w_slab),
+                            w_slab.stride(0),
+                            k,
+                            slab_r,
+                            ptr(w_i8),
+                            r_stride,
+                            k,
+                            ptr(w_sh),
+                            ptr(sc["w_norm"]),
+                            ptr(w_hat),
+                            ptr(w_rem),
+                            self.stream,
+                        )
+                c_i32 = torch._int_mm(x_i8, w_i8.t())
+                if not c_i32.is_contiguous():
+                    c_i32 = c_i32.contiguous()
+                self.prefill_pending[:1].zero_()
+                out_slab = y_dst[:, s0 : s0 + slab_r]
+                self.k.certify_ozaki_i8(
+                    ptr(c_i32),
+                    c_i32.stride(0),
+                    t_stride,
+                    r_stride,
+                    ptr(sc["x_sh"]),
+                    ptr(sc["x_norm"]),
+                    ptr(sc["x_rem"]),
+                    ptr(w_sh),
+                    ptr(w_hat),
+                    ptr(w_rem),
+                    ptr(out_slab),
+                    y_dst.stride(0),
+                    t,
+                    slab_r,
+                    ptr(self.prefill_pending),
+                    self.prefill_pending_cap,
+                    ptr(self.errors),
+                    self.stream,
+                )
+                del c_i32
+                self.k.resolve_listed_bounded(
+                    ptr(w_slab),
+                    ptr(x),
+                    x.stride(0),
+                    ptr(out_slab),
+                    y_dst.stride(0),
+                    k,
+                    slab_r,
+                    ptr(self.prefill_pending),
+                    self.prefill_pending_cap,
+                    ptr(self.errors),
+                    self.stream,
+                )
+            w_offset += slot_r
 
     def _project_prefill_fp64(self, x, w, row_l2, k, r, t, out_dst=None):
         """Fallback R-slabbed FP64 DMMA with Cauchy-Schwarz L2 enclosure
@@ -577,20 +719,42 @@ class Graph:
         residual = torch.empty_like(rows)
         q_rot = torch.empty((t, 4096), dtype=torch.int16, device=rows.device)
         l2_dst = self.x_l2 if decode else None
-        self.residual_norm(
+        use_fused_ozaki_x = (
+            (not decode) and self.prefill_mode == "ozaki_i8" and hasattr(torch, "_int_mm")
+        )
+        t_stride = _ozaki_row_stride(t, min_total=24) if use_fused_ozaki_x else 0
+
+        def apply_norm(a, b, res_out, gamma_key, out0, out1, out2):
+            if use_fused_ozaki_x:
+                self.residual_norm_ozaki_x(
+                    a, b, res_out, self.gamma[gamma_key], out0, out1, out2, t_stride
+                )
+            else:
+                self.residual_norm(
+                    a, b, res_out, self.gamma[gamma_key], out0, out1, out2, l2_dst
+                )
+
+        apply_norm(
             rows,
             None,
             None,
-            self.gamma["model.layers.0.input_layernorm.weight"],
+            "model.layers.0.input_layernorm.weight",
             self.x(cap, 0),
             self.x(cap, 1),
             self.x(cap, 2),
-            l2_dst,
         )
         for layer in range(32):
             base = 7 * layer
             prefix = f"model.layers.{layer}."
-            q, k, v = self.project(cap, base, 3, 4 * layer, decode, x_l2_ready=decode)
+            q, k, v = self.project(
+                cap,
+                base,
+                3,
+                4 * layer,
+                decode,
+                x_l2_ready=decode,
+                ozaki_x_ready=use_fused_ozaki_x,
+            )
             o_in = self.x(cap, base + 3)
             flags_layer = self.decode_flags[layer] if decode else self.flags[layer]
             if decode:
@@ -602,20 +766,26 @@ class Graph:
             if careful:
                 self.resolve_contexts(layer, rows_at, q_rot, o_in, flags_layer)
             (o,) = self.project(cap, base + 3, 1, 4 * layer + 1, decode, x_l2_ready=False)
-            self.residual_norm(
+            apply_norm(
                 rows,
                 o,
                 residual,
-                self.gamma[prefix + "post_attention_layernorm.weight"],
+                prefix + "post_attention_layernorm.weight",
                 self.x(cap, base + 4),
                 self.x(cap, base + 5),
                 None,
-                l2_dst,
             )
             if decode:
                 self.project_swiglu_decode(cap, base, x_l2_ready=True)
             else:
-                gate, up = self.project(cap, base + 4, 2, 4 * layer + 2, False)
+                gate, up = self.project(
+                    cap,
+                    base + 4,
+                    2,
+                    4 * layer + 2,
+                    False,
+                    ozaki_x_ready=use_fused_ozaki_x,
+                )
                 down_in = self.x(cap, base + 6)
                 self.k.swiglu(
                     ptr(gate),
@@ -633,30 +803,50 @@ class Graph:
             (down,) = self.project(cap, base + 6, 1, 4 * layer + 3, decode, x_l2_ready=False)
             if layer + 1 < 32:
                 next_base = 7 * (layer + 1)
-                self.residual_norm(
+                apply_norm(
                     residual,
                     down,
                     rows,
-                    self.gamma[f"model.layers.{layer + 1}.input_layernorm.weight"],
+                    f"model.layers.{layer + 1}.input_layernorm.weight",
                     self.x(cap, next_base),
                     self.x(cap, next_base + 1),
                     self.x(cap, next_base + 2),
-                    l2_dst,
                 )
             else:
-                self.residual_norm(
+                apply_norm(
                     residual,
                     down,
                     None,
-                    self.gamma["model.norm.weight"],
+                    "model.norm.weight",
                     self.x(cap, len(SLOTS) - 1),
                     None,
                     None,
-                    l2_dst,
                 )
-        (logits,) = self.project(cap, len(SLOTS) - 1, 1, 128, decode, x_l2_ready=decode)
-        # Every finite BF16 word is exact in binary32; argmax returns the first maximum.
-        return ((logits.int() & 0xFFFF) << 16).view(torch.float32).argmax(dim=1)
+        (logits,) = self.project(
+            cap,
+            len(SLOTS) - 1,
+            1,
+            128,
+            decode,
+            x_l2_ready=decode,
+            ozaki_x_ready=use_fused_ozaki_x,
+        )
+        # Single-launch exact BF16 first-index argmax (zero int32 temporaries, fail-closed NaN/Inf).
+        winners = (
+            self.decode_winners_buf[:t]
+            if decode
+            else torch.empty(t, dtype=torch.int64, device=cap.device)
+        )
+        self.k.argmax(
+            ptr(logits),
+            logits.stride(0),
+            logits.shape[1],
+            t,
+            ptr(winners),
+            ptr(self.errors),
+            self.stream,
+        )
+        return winners
 
     def attend_flash_prefill(self, layer, q, k, v, q_rot, o_in, flags_layer, req_ids, key_counts):
         """Fused RoPE(Q,K)+KV append and SMEM GQA-4 exact-certified attention in 2 launches
@@ -771,15 +961,33 @@ class Graph:
             self.host_contexts += 1
 
     def step(self, tokens, rows_at, cap, decode):
-        """Optimistic evaluation, replayed with host contexts if any is uncertified.
-        Prefill resolves contexts layer by layer; a decode step replays only when
-        needed."""
+        """Optimistic evaluation for both prefill and decode: runs all 32 layers with zero
+        per-layer syncs, packs [errors, any_flag] in one 8-byte status check, and replays
+        with host attention contexts only when an uncertified context is flagged."""
         torch = self.torch
         if not decode:
             self.errors.zero_()
             self.flags.zero_()
-            winners = self.forward(tokens, rows_at, cap, True, False)
-            if int(self.errors.item()):
+            winners = self.forward(tokens, rows_at, cap, False, False)
+            self.k.pack_decode_status(
+                ptr(self.errors),
+                ptr(self.flags),
+                self.flags.numel() * 2,
+                None,
+                0,
+                ptr(self.prefill_status),
+                self.stream,
+            )
+            self.prefill_status_pinned.copy_(self.prefill_status, non_blocking=True)
+            torch.cuda.current_stream().synchronize()
+            err, any_flag = self.prefill_status_pinned.tolist()
+            if any_flag:
+                self.errors.zero_()
+                self.flags.zero_()
+                winners = self.forward(tokens, rows_at, cap, True, False)
+                if int(self.errors.item()):
+                    raise ArithmeticError("a canonical result is nonfinite or saturated")
+            elif err:
                 raise ArithmeticError("a canonical result is nonfinite or saturated")
             widths = torch.empty(
                 (len(tokens), len(SLOTS)), dtype=torch.uint8, device=cap.device
@@ -802,31 +1010,42 @@ class Graph:
         if rows_at != [(b, p) for b in range(len(rows_at))] or not 0 < p < single.STEPS:
             raise ValueError("a decode step holds one row per request at one position")
         self.at.copy_(self.decode_positions[p], non_blocking=True)
-        self.replay(tokens, rows_at, cap)
+        winners_dev, widths_dev = self.replay(tokens, rows_at, cap)
         t = len(rows_at)
         status = self.decode_status[: 2 + t].cpu().tolist()
         if status[1]:
-            self.errors.zero_()
-            self.decode_flags.zero_()
-            winners = self.forward(self.decode_tokens, rows_at, cap, True, True)
-            if int(self.errors.item()):
-                raise ArithmeticError("a canonical result is nonfinite or saturated")
-            self.k.digit_widths(
-                ptr(cap),
-                cap.stride(0),
-                ptr(self.x_offsets),
-                ptr(self.x_lengths),
-                ptr(self.low),
-                ptr(self.high),
-                ptr(self.decode_widths),
-                len(SLOTS),
-                t,
-                self.stream,
-            )
-            return winners, self.decode_widths[:t]
+            winners = self.resolve_decode_fallback(rows_at, cap, widths_dev)
+            return winners, widths_dev[:t]
         if status[0]:
             raise ArithmeticError("a canonical result is nonfinite or saturated")
-        return self.decode_winners, self.decode_widths[:t]
+        return winners_dev, widths_dev[:t]
+
+    def resolve_decode_fallback(self, rows_at, cap, widths_dst, host_cap=None, host_widths=None):
+        """Re-evaluate a decode step with host exact-attention fallback when any context
+        was uncertified, optionally copying the resolved capture & widths back to host."""
+        t = len(rows_at)
+        self.errors.zero_()
+        self.decode_flags.zero_()
+        winners = self.forward(self.decode_tokens, rows_at, cap, True, True)
+        if int(self.errors.item()):
+            raise ArithmeticError("a canonical result is nonfinite or saturated")
+        self.k.digit_widths(
+            ptr(cap),
+            cap.stride(0),
+            ptr(self.x_offsets),
+            ptr(self.x_lengths),
+            ptr(self.low),
+            ptr(self.high),
+            ptr(widths_dst),
+            len(SLOTS),
+            t,
+            self.stream,
+        )
+        if host_cap is not None:
+            host_cap.copy_(cap)
+        if host_widths is not None:
+            host_widths.copy_(widths_dst[:t])
+        return winners
 
     def step_decode_async(self, tokens_pinned, rows_at, cap, host_cap, host_widths, host_status):
         """Launch one captured decode graph + async pinned D2H copies with a single sync."""
@@ -836,54 +1055,49 @@ class Graph:
         if rows_at != [(b, p) for b in range(t)] or not 0 < p < single.STEPS:
             raise ValueError("a decode step holds one row per request at one position")
         self.at.copy_(self.decode_positions[p], non_blocking=True)
-        self.replay(tokens_pinned, rows_at, cap)
+        _, widths_dev = self.replay(tokens_pinned, rows_at, cap)
         host_cap.copy_(cap, non_blocking=True)
-        host_widths.copy_(self.decode_widths[:t], non_blocking=True)
+        host_widths.copy_(widths_dev[:t], non_blocking=True)
         host_status.copy_(self.decode_status[: 2 + t], non_blocking=True)
         torch.cuda.current_stream().synchronize()
         status = host_status.tolist()
         if status[1]:
-            self.errors.zero_()
-            self.decode_flags.zero_()
-            winners = self.forward(self.decode_tokens, rows_at, cap, True, True)
-            if int(self.errors.item()):
-                raise ArithmeticError("a canonical result is nonfinite or saturated")
-            self.k.digit_widths(
-                ptr(cap),
-                cap.stride(0),
-                ptr(self.x_offsets),
-                ptr(self.x_lengths),
-                ptr(self.low),
-                ptr(self.high),
-                ptr(self.decode_widths),
-                len(SLOTS),
-                t,
-                self.stream,
+            winners = self.resolve_decode_fallback(
+                rows_at, cap, widths_dev, host_cap=host_cap, host_widths=host_widths
             )
-            host_cap.copy_(cap)
-            host_widths.copy_(self.decode_widths[:t])
             return winners.tolist()
         if status[0]:
             raise ArithmeticError("a canonical result is nonfinite or saturated")
         return status[2:]
 
-    def replay(self, tokens, rows_at, cap):
-        """The optimistic decode step as one CUDA graph: forward, digit widths, and
-        packed status captured together at the first decode step."""
+    def replay(self, tokens, rows_at, cap, widths_dst=None):
+        """The optimistic decode step as one CUDA graph per capture buffer: full 32-layer
+        forward + lm_head + exact BF16 argmax + digit widths + packed status captured once
+        (sharing one private graph memory pool across double-buffered capture slots)."""
         torch = self.torch
-        if self.decode_graph is None:
-            self.decode_tokens = torch.empty(len(rows_at), dtype=torch.long, device=cap.device)
+        t = len(rows_at)
+        key = (cap.data_ptr(), t)
+        entry = self.decode_graphs.get(key)
+        if entry is None:
+            if self.decode_tokens is None:
+                self.decode_tokens = torch.empty(t, dtype=torch.long, device=cap.device)
+            elif self.decode_tokens.shape != (t,):
+                raise ValueError("a decode step reuses the batch shape of the captured one")
             self.decode_tokens.copy_(tokens, non_blocking=True)
-            self.decode_cap = cap
+            widths = widths_dst if widths_dst is not None else self.decode_widths
             graph = torch.cuda.CUDAGraph()
-            with torch.cuda.graph(graph):
+            pool = getattr(self, "decode_graph_pool", None)
+            ctx = (
+                torch.cuda.graph(graph, pool=pool)
+                if pool is not None
+                else torch.cuda.graph(graph)
+            )
+            with ctx:
                 # Every kernel launches on the capturing stream.
                 self.stream = torch.cuda.current_stream().cuda_stream
                 self.errors.zero_()
                 self.decode_flags.zero_()
-                self.decode_winners = self.forward(
-                    self.decode_tokens, rows_at, cap, False, True
-                )
+                winners = self.forward(self.decode_tokens, rows_at, cap, False, True)
                 self.k.digit_widths(
                     ptr(cap),
                     cap.stride(0),
@@ -891,27 +1105,35 @@ class Graph:
                     ptr(self.x_lengths),
                     ptr(self.low),
                     ptr(self.high),
-                    ptr(self.decode_widths),
+                    ptr(widths),
                     len(SLOTS),
-                    len(rows_at),
+                    t,
                     self.stream,
                 )
                 self.k.pack_decode_status(
                     ptr(self.errors),
                     ptr(self.decode_flags),
                     self.decode_flags.numel() * 2,
-                    ptr(self.decode_winners),
-                    len(rows_at),
+                    ptr(winners),
+                    t,
                     ptr(self.decode_status),
                     self.stream,
                 )
             self.stream = torch.cuda.current_stream().cuda_stream
+            if pool is None:
+                self.decode_graph_pool = graph.pool()
+            entry = (graph, cap, widths, winners)
+            self.decode_graphs[key] = entry
             self.decode_graph = graph
-        if cap is not self.decode_cap or tokens.shape != self.decode_tokens.shape:
+            self.decode_cap = cap
+            self.decode_winners = winners
+        graph, cap_ref, widths, winners = entry
+        if cap is not cap_ref or tokens.shape != self.decode_tokens.shape:
             raise ValueError("a decode step reuses the buffers of the captured one")
         self.decode_tokens.copy_(tokens, non_blocking=True)
-        self.decode_graph.replay()
-        return self.decode_winners
+        graph.replay()
+        self.decode_winners = winners
+        return winners, widths
 
 
 class Sink:
@@ -1001,6 +1223,7 @@ def generate(graph, prompts, outs, started, chunks=None):
     # The prefill of every request in chunks of positions, each one evaluation over all
     # requests: the issuer lanes claim a chunk's groups while the next one runs. A row
     # attends the keys of earlier chunks, so the captures do not depend on the chunks.
+    graph.configure_prefill_ozaki(chunks, len(prompts))
     offset = 0
     for size in chunks:
         rows_at = [
@@ -1028,51 +1251,122 @@ def generate(graph, prompts, outs, started, chunks=None):
         offset += size
     for b, history in enumerate(histories):
         history.append(winners[b][-1])
-    # Return the chunk buffers and prefill Ozaki scratch to the device:
+    # Return the chunk buffers, cached Ozaki int8 weight splits, and scratch to the device:
     # the issuer lanes run beside the decode.
-    graph.prefill_ozaki = None
-    torch.cuda.empty_cache()
+    graph.release_prefill_cache()
     prefilled = time.monotonic() - stream_start
     prefills = [prefilled] * len(prompts)
     decode_start = time.monotonic()
-    cap = torch.empty((len(prompts), WORDS), dtype=torch.int16, device="cuda")
-    # Pinned host copies of each step, reused once every sink is done with them: a sink
-    # holds at most five steps, four queued and one in hand.
-    ring = [torch.empty(cap.shape, dtype=cap.dtype, pin_memory=True) for _ in range(8)]
+    # Double-buffered device captures + dedicated copy_stream overlap each step's ~55 MB
+    # D2H capture copy with the next step's captured CUDA-graph compute.
+    cap_pair = [
+        torch.empty((len(prompts), WORDS), dtype=torch.int16, device="cuda")
+        for _ in range(2)
+    ]
+    widths_pair = [
+        torch.empty((len(prompts), len(SLOTS)), dtype=torch.uint8, device="cuda")
+        for _ in range(2)
+    ]
+    # Pinned host ring: Sink holds at most 5 steps + 1 in-flight D2H + 1 pending handoff.
+    ring = [
+        torch.empty(cap_pair[0].shape, dtype=cap_pair[0].dtype, pin_memory=True)
+        for _ in range(10)
+    ]
     widths_ring = [
         torch.empty((len(prompts), len(SLOTS)), dtype=torch.uint8, pin_memory=True)
-        for _ in range(8)
+        for _ in range(10)
     ]
     status_pinned = torch.empty(2 + len(prompts), dtype=torch.int32, pin_memory=True)
     tokens_pinned = torch.empty(len(prompts), dtype=torch.long, pin_memory=True)
+    copy_stream = torch.cuda.Stream()
+    compute_done = [torch.cuda.Event() for _ in range(2)]
+    copy_done = [torch.cuda.Event() for _ in range(2)]
+    copy_in_flight = [False, False]
+    pending_handoff = None
+
+    def flush_handoff(handoff):
+        prev_parity, prev_host, prev_w = handoff
+        copy_done[prev_parity].synchronize()
+        copy_in_flight[prev_parity] = False
+        rows_prev = prev_host.numpy().view(np.uint16)
+        widths_prev = prev_w.numpy()
+        for b in range(len(prompts)):
+            sinks[b].put(rows_prev[b : b + 1])
+            grids[b].append(widths_prev[b : b + 1].copy())
+
     for p in range(PREFILL, single.STEPS):
         for b, h in enumerate(histories):
             tokens_pinned[b] = h[p]
         rows_at = [(b, p) for b in range(len(prompts))]
+        parity = p & 1
         slot_idx = p % len(ring)
         host = ring[slot_idx]
         host_w = widths_ring[slot_idx]
-        if p == 700:
+        if p == 700 and os.environ.get("OBORO_GEN_PROFILE"):
+            if pending_handoff is not None:
+                flush_handoff(pending_handoff)
+                pending_handoff = None
             chosen_list = profiled(
                 torch,
                 "decode 700",
                 lambda: graph.step_decode_async(
-                    tokens_pinned, rows_at, cap, host, host_w, status_pinned
+                    tokens_pinned, rows_at, cap_pair[parity], host, host_w, status_pinned
                 ),
             )
+            rows_now = host.numpy().view(np.uint16)
+            widths_now = host_w.numpy()
+            for b, word in enumerate(chosen_list):
+                sinks[b].put(rows_now[b : b + 1])
+                winners[b].append(word)
+                grids[b].append(widths_now[b : b + 1].copy())
+                histories[b].append(word)
         else:
-            chosen_list = graph.step_decode_async(
-                tokens_pinned, rows_at, cap, host, host_w, status_pinned
+            compute_stream = torch.cuda.current_stream()
+            if copy_in_flight[parity]:
+                compute_stream.wait_event(copy_done[parity])
+            graph.at.copy_(graph.decode_positions[p], non_blocking=True)
+            _, widths_dev = graph.replay(
+                tokens_pinned, rows_at, cap_pair[parity], widths_dst=widths_pair[parity]
             )
-        rows = host.numpy().view(np.uint16)
-        widths = host_w.numpy()
-        for b, word in enumerate(chosen_list):
-            sinks[b].put(rows[b : b + 1])
-            winners[b].append(word)
-            grids[b].append(widths[b : b + 1].copy())
-            histories[b].append(word)
+            status_pinned.copy_(graph.decode_status[: 2 + len(prompts)], non_blocking=True)
+            compute_done[parity].record(compute_stream)
+            copy_stream.wait_event(compute_done[parity])
+            with torch.cuda.stream(copy_stream):
+                host.copy_(cap_pair[parity], non_blocking=True)
+                host_w.copy_(widths_dev[: len(prompts)], non_blocking=True)
+                copy_done[parity].record(copy_stream)
+            copy_in_flight[parity] = True
+            # Overlap step p-1 D2H completion & Sink handoff with step p's GPU graph replay.
+            if pending_handoff is not None:
+                flush_handoff(pending_handoff)
+                pending_handoff = None
+            # Sync only step p's 28-byte status_pinned (never waiting on step p's 55 MB D2H).
+            compute_done[parity].synchronize()
+            status = status_pinned.tolist()
+            if status[1]:
+                copy_done[parity].synchronize()
+                copy_in_flight[parity] = False
+                chosen_list = graph.resolve_decode_fallback(
+                    rows_at, cap_pair[parity], widths_dev, host_cap=host, host_widths=host_w
+                ).tolist()
+                rows_now = host.numpy().view(np.uint16)
+                widths_now = host_w.numpy()
+                for b in range(len(prompts)):
+                    sinks[b].put(rows_now[b : b + 1])
+                    grids[b].append(widths_now[b : b + 1].copy())
+            else:
+                if status[0]:
+                    raise ArithmeticError("a canonical result is nonfinite or saturated")
+                chosen_list = status[2:]
+                pending_handoff = (parity, host, host_w)
+            for b, word in enumerate(chosen_list):
+                winners[b].append(word)
+                histories[b].append(word)
         if (p + 1) % 64 == 0:
             print(f"captured {p + 1}/{single.STEPS} positions", flush=True)
+    if pending_handoff is not None:
+        flush_handoff(pending_handoff)
+        pending_handoff = None
     generated = time.monotonic() - decode_start
     contexts, graph.host_contexts = graph.host_contexts, 0
     peak = torch.cuda.max_memory_allocated()
