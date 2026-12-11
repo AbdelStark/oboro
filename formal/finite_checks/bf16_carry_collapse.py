@@ -666,6 +666,122 @@ def check_stage_b_and_multitile():
     }
 
 
+def check_stage_b_chain_and_unary():
+    """Verify RFC-0015 Stage B multi-layer chaining (OBRL v1) & unary links (OBRU v1)."""
+    q = 257
+
+    def eq_tbl(pt):
+        tbl = [1]
+        for r in pt:
+            one_m = (1 - r) % q
+            tbl = [(v * one_m) % q for v in tbl] + [(v * r) % q for v in tbl]
+        return tbl
+
+    # 1. Exact O(n) eval_prefix_eq1 (MLE(is_live)) verification across n = 0..4.
+    def prefix_eq1(live, r):
+        n = len(r)
+        if live == 0:
+            return 0
+        if n == 0 or live >= (1 << n):
+            return 1
+        tot, hi = 0, 1
+        for k in range(n - 1, -1, -1):
+            if (live >> k) & 1:
+                tot = (tot + hi * (1 - r[k])) % q
+                hi = (hi * r[k]) % q
+            else:
+                hi = (hi * (1 - r[k])) % q
+        return tot
+
+    eq1_cases = 0
+    for n in range(5):
+        r = [(17 + 29 * i) % q for i in range(n)]
+        eq = eq_tbl(r)
+        for live in range((1 << n) + 1):
+            naive = sum(eq[:live]) % q
+            require(prefix_eq1(live, r) == naive, f"prefix_eq1 mismatch n={n} live={live}")
+            eq1_cases += 1
+
+    # 2. OBRL v1 bilinear contraction identity on ragged rows_prev=k=3 (k_pow2=4), rows=4, P=3.
+    r_row = [13, 37]
+    r_pos = [53, 79]
+    r_k = [97, 113]
+    eq_row = eq_tbl(r_row)
+    eq_pos = eq_tbl(r_pos)
+    eq_k = eq_tbl(r_k)
+    w_z = [[(3 + 7 * o + 11 * k) % q if k < 3 else 0 for k in range(4)] for o in range(4)]
+    x_z = [[(5 + 13 * p + 17 * k) % q if k < 3 else 0 for k in range(4)] for p in range(3)]
+    v_w_direct = 0
+    for p in range(3):
+        for o in range(4):
+            dot_po = sum(w_z[o][k] * x_z[p][k] for k in range(3)) % q
+            v_w_direct = (v_w_direct + eq_pos[p] * eq_row[o] * dot_po) % q
+    u_w = [sum(eq_row[o] * w_z[o][k] for o in range(4)) % q for k in range(4)]
+    u_x = [sum(eq_pos[p] * x_z[p][k] for p in range(3)) % q for k in range(4)]
+    v_w_bil = sum(u_w[k] * u_x[k] for k in range(4)) % q
+    require(v_w_direct == v_w_bil, "OBRL bilinear contraction mismatch")
+    eval_u_w = sum(eq_k[k] * u_w[k] for k in range(4)) % q
+    eval_u_w_mat = sum(eq_row[o] * eq_k[k] * w_z[o][k] for o in range(4) for k in range(4)) % q
+    require(eval_u_w == eval_u_w_mat, "OBRL rank-1 weight opening mismatch")
+
+    # 3. OBRU v1 gamma_u^2 * is_live padded-row separation over GF(257) when op(0) != 0 (Exp/Sigmoid).
+    #    live = 3, padded = 4; honest (x, y) pairs = [(0, 1), (2, 7), (0, 1)], padded row 3 = (0, 0).
+    gamma_u, alpha_u = 31, 223
+    g2 = (gamma_u * gamma_u) % q
+    live_u, pad_u = 3, 4
+    xs = [0, 2, 0, 0]
+    ys_honest = [1, 7, 1, 0]
+    pair_mu = {(0, 1): 2, (2, 7): 1}
+    rhs_u = pow(alpha_u, -1, q)  # 1 padded row at (0, 0, is_live=0)
+    for (xv, yv), cnt in pair_mu.items():
+        rhs_u = (rhs_u + cnt * pow((alpha_u - (xv + gamma_u * yv + g2)) % q, -1, q)) % q
+
+    def eval_unary_lhs(y_vec):
+        acc = 0
+        for i in range(pad_u):
+            tag = g2 if i < live_u else 0
+            acc = (acc + pow((alpha_u - (xs[i] + gamma_u * y_vec[i] + tag)) % q, -1, q)) % q
+        return acc
+
+    require(eval_unary_lhs(ys_honest) == rhs_u, "OBRU honest padded-row identity failed")
+    require(eval_unary_lhs([1, 7, 1, 1]) != rhs_u, "OBRU padded-row smuggling not caught")
+    require(eval_unary_lhs([2, 7, 1, 0]) != rhs_u, "OBRU forged live unary output not caught")
+
+    # 4. Exact Policy 3 (<= 2^-360) & GR-4 World B Ext16M31 (>= 128b) for OBRL v1 & OBRU v1.
+    f16 = M31_PRIME ** 16
+    w_levels = [(8, 18, 1, 1500), (4, 14, 2, 1000), (4, 10, 2, 1000), (4, 6, 2, 1000)]
+    wit_c22 = [(9, 22, 1, 1500), (4, 18, 2, 1000), (4, 14, 2, 1000), (4, 10, 2, 1000), (4, 6, 2, 1000)]
+    out1_c22 = [(5, 22, 1, 1500), (4, 18, 2, 1000), (4, 14, 2, 1000), (4, 10, 2, 1000), (4, 6, 2, 1000)]
+    max_part = 1 << 27
+    max_unary_pairs = 196_608
+    err_w_chain = recursive_error(w_levels, 14 + 13 + 78 + 28, f16)
+    err_wit_next = recursive_error(wit_c22, 3 * max_part + 16 * 65_536 + 5_000, f16)
+    err_wit_prev = recursive_error(wit_c22, max_part + 16 * 65_536 + 1_200, f16)
+    eps_obrl = err_w_chain + err_wit_next + err_wit_prev
+
+    err_u_in = recursive_error(wit_c22, 1_161 + max_part + max_unary_pairs + 2, f16)
+    err_u_out = recursive_error(out1_c22, 4, f16)
+    err_u_tuple = Fraction(2 * max_part * max_unary_pairs, f16)
+    eps_obru = err_u_in + err_u_out + err_u_tuple
+
+    # Full 32-layer Llama 3.1 8B nonlinear MLP + linear chain budget (64 OBRL + 32 OBRU):
+    eps_chain_session = 64 * eps_obrl + 32 * eps_obru
+    policy3_limit = Fraction(1, 1 << 360)
+    require(eps_chain_session <= policy3_limit, "OBRL+OBRU session exceeds Policy 3 2^-360")
+    queries, sessions, lift = 1 << 100, 1 << 20, 8
+    mult = lift * sessions * (2 * queries + 1) ** 2
+    wb_chain = mult * eps_chain_session
+    require(wb_chain <= Fraction(1, 1 << 128), "OBRL+OBRU World B Ext16 fails 128-bit target")
+
+    return {
+        "prefix_eq1_cases_verified": eq1_cases,
+        "obrl_bilinear_and_weight_factorization_verified": True,
+        "obru_is_live_padded_separation_verified": True,
+        "obrl_obru_session_pcs_centibits_floor": exact_centibits_floor(eps_chain_session),
+        "obrl_obru_session_world_b_ext16_centibits_floor": exact_centibits_floor(wb_chain),
+    }
+
+
 def run():
     return {
         "bf16_cells": check_all_bf16_cells(),
@@ -673,6 +789,7 @@ def run():
         "adversarial_vectors": check_adversarial_vectors(),
         "soundness_and_sizes": check_soundness_and_sizes(),
         "stage_b_and_multitile": check_stage_b_and_multitile(),
+        "stage_b_chain_and_unary": check_stage_b_chain_and_unary(),
     }
 
 
