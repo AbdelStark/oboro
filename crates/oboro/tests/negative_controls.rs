@@ -32,6 +32,8 @@ mod stage_b_committed_y;
 mod stage_b_swiglu;
 #[path = "support/stage_b_unary.rs"]
 mod stage_b_unary;
+#[path = "support/stage_b_v3.rs"]
+mod stage_b_v3;
 #[path = "support/succinct_bf16_rounding.rs"]
 mod succinct_bf16_rounding;
 #[path = "support/terminal_fold.rs"]

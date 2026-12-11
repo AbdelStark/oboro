@@ -706,7 +706,7 @@ fn eval_pushforward_fraction_sum(
 /// Builds level `depth - 1` directly from `(weights, keys)` without materializing a `len`-element
 /// leaf `Vec<FractionPair>` and initializes the bottom GKR layer directly with zero `Ext16*Ext16`
 /// muls per leaf.
-fn prove_weighted_fraction_tree(
+pub(super) fn prove_weighted_fraction_tree(
     tr: &mut Transcript512,
     label: &[u8],
     weights: &[F],
@@ -895,7 +895,7 @@ fn prove_weighted_fraction_tree(
     Ok((RangeLookupGkrProof { root, layers }, point_lsb))
 }
 
-fn absorb_stage_b_claims_and_squeeze_rlcs(
+pub(super) fn absorb_stage_b_claims_and_squeeze_rlcs(
     tr: &mut Transcript512,
     at_s: &[F],
     at_lut16: &[F],

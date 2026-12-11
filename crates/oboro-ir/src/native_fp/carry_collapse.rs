@@ -10,6 +10,7 @@
 
 mod cell;
 mod stage_b;
+mod stage_b_v3;
 mod sumcheck;
 
 pub use cell::{
@@ -22,6 +23,12 @@ pub use stage_b::{
     eval_prefix_eq2, eval_prefix_eq3, hash_stage_b_pushforwards, prove_stage_b_committed_rounding,
     verify_stage_b_committed_rounding, StageBCommittedRoundingProof, StageBGridSchedule,
     StageBOpeningClaim, StageBPushforwardEntry, StageBWitness, MAX_STAGE_B_UNIQUE_GRIDS,
+};
+pub use stage_b_v3::{
+    hash_stage_b_compact_pushforwards, prove_stage_b_compact_rounding,
+    verify_stage_b_compact_rounding, CompactGkrLayerProof, CompactGkrProof,
+    StageBCompactPushforwardEntry, StageBCompactRoundingProof, StageBCompactWitness,
+    G_TOP_RELATION_MAX_SPAN,
 };
 pub use sumcheck::{
     build_eq_table_lsb, eval_eq_point, eval_mle_m31_lsb, hash_mu_stack, powers,
