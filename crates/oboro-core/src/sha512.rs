@@ -112,11 +112,56 @@ pub trait Sha512Compress: Send + Sync {
         }
     }
 
+    /// Advance one hash chain through all complete 128-byte blocks at the start
+    /// of `data`, returning the number of consumed bytes (`data.len() / 128 * 128`).
+    fn compress_bytes(state: &mut [u64; 8], mut data: &[u8]) -> usize {
+        let total = data.len() / 128 * 128;
+        while data.len() >= 512 {
+            let bytes = data[..512]
+                .try_into()
+                .expect("four complete SHA-512 blocks");
+            Self::compress_consecutive(state, bytes);
+            data = &data[512..];
+        }
+        while data.len() >= 128 {
+            let block = data[..128].try_into().expect("exact SHA-512 block");
+            Self::compress_blocks(state, core::slice::from_ref(block));
+            data = &data[128..];
+        }
+        total
+    }
+
     /// Advance each of four independent hash states by its corresponding block.
     /// The caller supplies complete 128-byte blocks, including any required padding.
     fn compress_four_blocks(states: &mut [[u64; 8]; 4], blocks: &[[u8; 128]; 4]) {
         for (state, block) in states.iter_mut().zip(blocks) {
             Self::compress_blocks(state, core::slice::from_ref(block));
+        }
+    }
+
+    /// Advance each of four independent hash states across `blocks` consecutive
+    /// 128-byte blocks read from `messages`, keeping SIMD state transposed across
+    /// the entire shared prefix.
+    ///
+    /// # Panics
+    /// Every message slice must contain at least `blocks * 128` bytes.
+    fn compress_four_streams(states: &mut [[u64; 8]; 4], messages: [&[u8]; 4], blocks: usize) {
+        let byte_len = blocks
+            .checked_mul(128)
+            .expect("SHA-512 four-stream byte length overflow");
+        assert!(
+            messages.iter().all(|m| m.len() >= byte_len),
+            "every message must cover the requested block prefix"
+        );
+        let mut block_buf = [[0u8; 128]; 4];
+        for offset in (0..byte_len).step_by(128) {
+            for (dst, data) in block_buf.iter_mut().zip(messages) {
+                dst.copy_from_slice(&data[offset..offset + 128]);
+            }
+            Self::compress_four_blocks(states, &block_buf);
+        }
+        for block in &mut block_buf {
+            zeroize_bytes(block);
         }
     }
 
@@ -176,14 +221,11 @@ pub fn sha512_merkle_pair<C: Sha512Compress + ?Sized>(
 /// SHA-512 of four independent messages. Compress their shared full-block prefix in parallel,
 /// then finish each message with its own length, remaining bytes and standard padding.
 pub fn sha512_four_with<C: Sha512Compress>(messages: [&[u8]; 4]) -> [[u8; 64]; 4] {
-    let prefix = messages.iter().map(|data| data.len() / 128).min().unwrap() * 128;
+    let blocks = messages.iter().map(|data| data.len() / 128).min().unwrap();
+    let prefix = blocks * 128;
     let mut states = [SHA512_INITIAL_STATE; 4];
-    let mut blocks = [[0u8; 128]; 4];
-    for offset in (0..prefix).step_by(128) {
-        for (block, data) in blocks.iter_mut().zip(messages) {
-            block.copy_from_slice(&data[offset..offset + 128]);
-        }
-        C::compress_four_blocks(&mut states, &blocks);
+    if blocks > 0 {
+        C::compress_four_streams(&mut states, messages, blocks);
     }
     let digests = core::array::from_fn(|i| {
         let mut hash = Sha512::new();
@@ -192,9 +234,8 @@ pub fn sha512_four_with<C: Sha512Compress>(messages: [&[u8]; 4]) -> [[u8; 64]; 4
         hash.update_with::<C>(&messages[i][prefix..]);
         hash.finalize()
     });
-    for (state, block) in states.iter_mut().zip(&mut blocks) {
+    for state in &mut states {
         zeroize_with(state, 0);
-        zeroize_bytes(block);
     }
     digests
 }
@@ -259,17 +300,9 @@ impl Sha512 {
             data = &data[need..];
         }
 
-        while data.len() >= 512 {
-            let bytes = data[..512]
-                .try_into()
-                .expect("four complete SHA-512 blocks");
-            C::compress_consecutive(&mut self.state, bytes);
-            data = &data[512..];
-        }
-        while data.len() >= 128 {
-            let block = data[..128].try_into().expect("exact SHA-512 block");
-            C::compress_blocks(&mut self.state, core::slice::from_ref(block));
-            data = &data[128..];
+        if data.len() >= 128 {
+            let consumed = C::compress_bytes(&mut self.state, data);
+            data = &data[consumed..];
         }
 
         if !data.is_empty() {
@@ -315,12 +348,8 @@ pub fn sha512(data: &[u8]) -> [u8; 64] {
 
 fn compress_block(state: &mut [u64; 8], block: &[u8; 128]) {
     let mut w = [0u64; 80];
-    for (i, slot) in w.iter_mut().take(16).enumerate() {
-        *slot = u64::from_be_bytes(
-            block[i * 8..(i + 1) * 8]
-                .try_into()
-                .expect("one SHA-512 word"),
-        );
+    for (slot, chunk) in w.iter_mut().take(16).zip(block.chunks_exact(8)) {
+        *slot = u64::from_be_bytes(chunk.try_into().expect("one SHA-512 word"));
     }
     for i in 16..80 {
         let s0 = w[i - 15].rotate_right(1) ^ w[i - 15].rotate_right(8) ^ (w[i - 15] >> 7);
@@ -332,27 +361,31 @@ fn compress_block(state: &mut [u64; 8], block: &[u8; 128]) {
     }
 
     let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = *state;
-
-    for i in 0..80 {
-        let big_s1 = e.rotate_right(14) ^ e.rotate_right(18) ^ e.rotate_right(41);
-        let ch = (e & f) ^ ((!e) & g);
-        let temp1 = h
-            .wrapping_add(big_s1)
-            .wrapping_add(ch)
-            .wrapping_add(SHA512_ROUND_CONSTANTS[i])
-            .wrapping_add(w[i]);
-        let big_s0 = a.rotate_right(28) ^ a.rotate_right(34) ^ a.rotate_right(39);
-        let maj = (a & b) ^ (a & c) ^ (b & c);
-        let temp2 = big_s0.wrapping_add(maj);
-
-        h = g;
-        g = f;
-        f = e;
-        e = d.wrapping_add(temp1);
-        d = c;
-        c = b;
-        b = a;
-        a = temp1.wrapping_add(temp2);
+    macro_rules! round {
+        ($a:ident, $b:ident, $c:ident, $d:ident, $e:ident, $f:ident, $g:ident, $h:ident, $w:expr, $k:expr) => {{
+            let hw = $h.wrapping_add($k.wrapping_add($w));
+            let ch = $g ^ ($e & ($f ^ $g));
+            let big1 = $e.rotate_right(14) ^ $e.rotate_right(18) ^ $e.rotate_right(41);
+            let t1 = hw.wrapping_add(ch).wrapping_add(big1);
+            let big0 = $a.rotate_right(28) ^ $a.rotate_right(34) ^ $a.rotate_right(39);
+            let maj = ($a & $b) | ($c & ($a | $b));
+            let t2 = big0.wrapping_add(maj);
+            $d = $d.wrapping_add(t1);
+            $h = t1.wrapping_add(t2);
+        }};
+    }
+    for (ws, ks) in w
+        .chunks_exact(8)
+        .zip(SHA512_ROUND_CONSTANTS.chunks_exact(8))
+    {
+        round!(a, b, c, d, e, f, g, h, ws[0], ks[0]);
+        round!(h, a, b, c, d, e, f, g, ws[1], ks[1]);
+        round!(g, h, a, b, c, d, e, f, ws[2], ks[2]);
+        round!(f, g, h, a, b, c, d, e, ws[3], ks[3]);
+        round!(e, f, g, h, a, b, c, d, ws[4], ks[4]);
+        round!(d, e, f, g, h, a, b, c, ws[5], ks[5]);
+        round!(c, d, e, f, g, h, a, b, ws[6], ks[6]);
+        round!(b, c, d, e, f, g, h, a, ws[7], ks[7]);
     }
 
     // The expanded schedule includes the original secret block words.

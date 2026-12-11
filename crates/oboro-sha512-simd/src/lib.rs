@@ -103,6 +103,21 @@ impl Sha512Compress for RuntimeSha512 {
     }
 
     #[cfg(all(feature = "simd-sha512", target_arch = "x86_64"))]
+    fn compress_bytes(state: &mut [u64; 8], data: &[u8]) -> usize {
+        if Self::backend() == Sha512Backend::Avx2 {
+            // SAFETY: backend() detected AVX2.
+            unsafe { x86::compress_bytes(state, data) }
+        } else {
+            let total = data.len() / 128 * 128;
+            for block in data[..total].chunks_exact(128) {
+                let block = block.try_into().expect("complete SHA-512 block");
+                Self::compress_blocks(state, core::slice::from_ref(block));
+            }
+            total
+        }
+    }
+
+    #[cfg(all(feature = "simd-sha512", target_arch = "x86_64"))]
     fn compress_consecutive(state: &mut [u64; 8], bytes: &[u8; 512]) {
         if Self::backend() == Sha512Backend::Avx2 {
             // SAFETY: backend() detected AVX2. All four blocks belong to one chain.
@@ -143,6 +158,35 @@ impl Sha512Compress for RuntimeSha512 {
     }
 
     #[cfg(all(feature = "simd-sha512", target_arch = "x86_64"))]
+    fn compress_four_streams(states: &mut [[u64; 8]; 4], messages: [&[u8]; 4], blocks: usize) {
+        let byte_len = blocks
+            .checked_mul(128)
+            .expect("SHA-512 four-stream byte length overflow");
+        assert!(
+            messages.iter().all(|m| m.len() >= byte_len),
+            "every message must cover the requested block prefix"
+        );
+        if blocks == 0 {
+            return;
+        }
+        if Self::backend() == Sha512Backend::Avx2 {
+            // SAFETY: backend() detected AVX2 and all four slices cover `blocks * 128` bytes.
+            unsafe { x86::compress_four_streams(states, messages, blocks) }
+        } else {
+            let mut block_buf = [[0u8; 128]; 4];
+            for offset in (0..byte_len).step_by(128) {
+                for (dst, data) in block_buf.iter_mut().zip(messages) {
+                    dst.copy_from_slice(&data[offset..offset + 128]);
+                }
+                Self::compress_four_blocks(states, &block_buf);
+            }
+            for block in &mut block_buf {
+                oboro_zeroize::zeroize_bytes(block);
+            }
+        }
+    }
+
+    #[cfg(all(feature = "simd-sha512", target_arch = "x86_64"))]
     fn compress_merkle_pairs(pairs: &[([u8; 64], [u8; 64])], out: &mut [[u8; 64]]) {
         assert_eq!(
             pairs.len(),
@@ -156,11 +200,9 @@ impl Sha512Compress for RuntimeSha512 {
         };
         let (groups, rest) = pairs.split_at(batched);
         let (results, tail) = out.split_at_mut(batched);
-        for (group, result) in groups.chunks_exact(4).zip(results.chunks_exact_mut(4)) {
-            // SAFETY: the selected backend requires AVX2. Each slice holds four pairs.
-            unsafe {
-                x86::compress_merkle_quads(group.try_into().unwrap(), result.try_into().unwrap())
-            }
+        if !groups.is_empty() {
+            // SAFETY: the selected backend requires AVX2, and `groups.len() == results.len()` is a multiple of 4.
+            unsafe { x86::compress_merkle_pairs_avx2(groups, results) }
         }
         for ((left, right), result) in rest.iter().zip(tail) {
             *result = oboro_core::sha512::sha512_merkle_pair::<Self>(left, right);

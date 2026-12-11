@@ -370,3 +370,49 @@ fn consecutive_schedules_preserve_block_order_and_partial_updates() {
         assert_eq!(hash.finalize(), pin, "split at {split}");
     }
 }
+
+#[test]
+fn compress_bytes_and_four_streams_match_scalar_on_unaligned_inputs() {
+    let input = OffsetBuffer {
+        prefix: 0,
+        data: std::array::from_fn::<_, 2307, _>(sample_byte),
+    };
+    assert_eq!(input.data.as_ptr() as usize % 64, 1);
+    let init = SHA512_INITIAL_STATE.map(|w| w.rotate_left(13) ^ 0xa5a5_5a5a_0f0f_f0f0);
+    for len in [
+        0usize, 1, 127, 128, 129, 255, 256, 384, 511, 512, 513, 640, 1024, 1535, 1536, 2307,
+    ] {
+        let mut expected = init;
+        let mut actual = init;
+        let exp_n = ScalarSha512::compress_bytes(&mut expected, &input.data[..len]);
+        let act_n = RuntimeSha512::compress_bytes(&mut actual, &input.data[..len]);
+        assert_eq!(act_n, len / 128 * 128);
+        assert_eq!(act_n, exp_n);
+        assert_eq!(actual, expected, "compress_bytes len={len}");
+    }
+
+    let streams: [OffsetBuffer<[u8; 2179]>; 4] = core::array::from_fn(|lane| OffsetBuffer {
+        prefix: lane as u8,
+        data: std::array::from_fn(|i| sample_byte(i * 5 + lane * 97)),
+    });
+    let init4: [[u64; 8]; 4] = core::array::from_fn(|lane| {
+        core::array::from_fn(|w| init[w].wrapping_add((lane * 17 + w * 3) as u64))
+    });
+    for blocks in [0usize, 1, 2, 3, 4, 5, 8, 9, 17] {
+        let mut expected = init4;
+        let mut actual = init4;
+        let refs: [&[u8]; 4] = core::array::from_fn(|lane| &streams[lane].data[..]);
+        ScalarSha512::compress_four_streams(&mut expected, refs, blocks);
+        RuntimeSha512::compress_four_streams(&mut actual, refs, blocks);
+        assert_eq!(actual, expected, "compress_four_streams blocks={blocks}");
+    }
+}
+
+#[test]
+#[should_panic(expected = "every message must cover the requested block prefix")]
+fn compress_four_streams_rejects_short_lane() {
+    let mut states = [SHA512_INITIAL_STATE; 4];
+    let full = [0u8; 256];
+    let short = [0u8; 255];
+    RuntimeSha512::compress_four_streams(&mut states, [&full, &full, &short, &full], 2);
+}
