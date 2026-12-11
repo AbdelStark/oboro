@@ -1,15 +1,18 @@
 //! Multi-tile `r_tile` batching for RFC-0015 Stage B committed-output succinct BF16 rounding
-//! (`OBRC` v1 + `T` compact `OBPO` v3 weight openings).
+//! (`OBRC` v2 + `T` compact `OBPO` v3 weight openings).
 //!
 //! Batches `T` registered weight tiles (`1 <= T <= 32`) sharing `P` positions into **ONE**
 //! committed witness matrix `W_wit`, **ONE** merged active-BF16 pushforward table, and **ONE**
-//! compact `OBRB` v1 rounding proof (`0 B` `OBRY`, `0 B` `OBPC`), authenticating
+//! canonical compact `OBRB` v2 rounding proof (`0 B` `OBRY`, `0 B` `OBPC`), authenticating
 //! `V_W_chunk = sum_{t < T} eq(r_tile, t) * pad_scale_t * V_W[t]` against each tile's
 //! registered `Bf16ProjectionAnchor` via domain-separated compact `OBPO` v3 openings.
 
-use super::stage_b::decode_obrb_v1;
 #[cfg(feature = "proving")]
-use super::stage_b::{commit_stage_b_witness_matrix, encode_obrb_v1};
+use super::obrs_packed::write_ext16_packed31;
+use super::obrs_packed::{read_ext16_packed31, EXT16_PACKED_BYTES};
+use super::stage_b::decode_obrb_v2;
+#[cfg(feature = "proving")]
+use super::stage_b::{commit_stage_b_witness_matrix, encode_obrb_v2};
 #[cfg(feature = "proving")]
 use super::succinct::write_f;
 use super::succinct::{
@@ -63,9 +66,9 @@ pub struct StageBChunkTileVerifier<'a> {
     pub activations: &'a [Vec<u16>],
 }
 
-/// Complete multi-tile Stage B chunk receipt: ONE `OBRC` v1 frame (wrapping `v_w_tiles[0..T]`
-/// and ONE compact `OBRB` v1 rounding + witness opening) plus `T` compact `OBPO` v3 weight
-/// openings — ZERO `OBRY` bytes and ZERO `OBPC` bytes on disk.
+/// Complete multi-tile Stage B chunk receipt: ONE `OBRC` v2 frame (wrapping 31-bit packed
+/// `v_w_tiles[0..T]` and ONE canonical compact `OBRB` v2 rounding + witness opening) plus `T`
+/// compact `OBPO` v3 weight openings — ZERO `OBRY` bytes and ZERO `OBPC` bytes on disk.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StageBChunkReceipt {
     pub obrc: Vec<u8>,
@@ -270,6 +273,61 @@ pub fn decode_obrc_v1<'a>(
     Ok((v_w_tiles, obrb))
 }
 
+/// Encodes `OBRC` v2 canonical compact wire envelope containing `tile_count: u8`, 31-bit packed
+/// `v_w_tiles[0..T]` (`62 B/scalar`), and the batched compact `OBRB` v2 rounding + witness frame.
+#[cfg(feature = "proving")]
+pub fn encode_obrc_v2(
+    v_w_tiles: &[F],
+    obrb: &[u8],
+    limits: &WireLimits,
+) -> Result<Vec<u8>, OboroError> {
+    if !(1..=MAX_STAGE_B_BATCH_TILES).contains(&v_w_tiles.len()) || obrb.is_empty() {
+        return Err(invalid("invalid OBRC v2 tile count or empty OBRB v2 body"));
+    }
+    let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
+    let payload_len = 1 + v_w_tiles.len() * EXT16_PACKED_BYTES + 4 + obrb.len();
+    check_size(HEADER_BYTES + payload_len, cap)?;
+    let mut frame = begin_frame(OBRC_MAGIC, 2, payload_len, cap)?;
+    frame.push(v_w_tiles.len() as u8);
+    for &v in v_w_tiles {
+        write_ext16_packed31(v, &mut frame);
+    }
+    frame.extend_from_slice(&(obrb.len() as u32).to_le_bytes());
+    frame.extend_from_slice(obrb);
+    Ok(frame)
+}
+
+/// Decodes a canonical `OBRC` v2 frame fail-closed into `(v_w_tiles, obrb_v2_bytes)`.
+pub fn decode_obrc_v2<'a>(
+    bytes: &'a [u8],
+    limits: &WireLimits,
+) -> Result<(Vec<F>, &'a [u8]), OboroError> {
+    let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
+    let mut cur = open_frame(bytes, OBRC_MAGIC, 2, cap)?;
+    let tile_count = usize::from(cur.read_u8()?);
+    if !(1..=MAX_STAGE_B_BATCH_TILES).contains(&tile_count) {
+        return Err(invalid("OBRC v2 tile_count outside 1..=32"));
+    }
+    if cur.remaining() < tile_count * EXT16_PACKED_BYTES + 4 {
+        return Err(invalid(
+            "OBRC v2 truncated before v_w_tiles or obrb v2 length",
+        ));
+    }
+    let mut v_w_tiles = Vec::with_capacity(tile_count);
+    for _ in 0..tile_count {
+        v_w_tiles.push(read_ext16_packed31(&mut cur)?);
+    }
+    let obrb_len = cur.read_u32()? as usize;
+    if obrb_len == 0 || obrb_len != cur.remaining() {
+        return Err(invalid(
+            "OBRC v2 embedded OBRB v2 length mismatch or trailing bytes",
+        ));
+    }
+    let obrb = cur.read_exact(obrb_len)?;
+    cur.ensure_empty(None)?;
+    Ok((v_w_tiles, obrb))
+}
+
 fn compute_tile_r_and_scale(
     r_idx: &[F],
     row_bits: usize,
@@ -289,7 +347,8 @@ fn compute_tile_r_and_scale(
 }
 
 /// Proves a multi-tile Stage B committed-output chunk (`1 <= T <= 32` registered tiles sharing
-/// `P` positions) under **ONE** `OBRB` v1 witness opening + `T` compact `OBPO` v3 weight openings.
+/// `P` positions) under **ONE** compact `OBRC` v2 (`OBRB` v2) witness opening + `T` compact
+/// `OBPO` v3 weight openings.
 ///
 /// Row index layout: `idx = (p * T_pow2 + t) * R_tile + o`, keeping `[0..live_rows)` strictly
 /// contiguous even for ragged `P`, ragged `T`, and heterogeneous `rows_t` across tiles.
@@ -520,7 +579,7 @@ pub fn prove_stage_b_chunk(
         &wit_commit.encoded_columns,
         wit_successor_salts,
     )?;
-    let obrb = encode_obrb_v1(
+    let obrb = encode_obrb_v2(
         &sb_proof,
         v_w_chunk,
         flags,
@@ -531,7 +590,7 @@ pub fn prove_stage_b_chunk(
         limits,
     )?;
     let v_w_tiles: Vec<F> = tile_openings.iter().map(|o| o.v_w).collect();
-    let obrc = encode_obrc_v1(&v_w_tiles, &obrb, limits)?;
+    let obrc = encode_obrc_v2(&v_w_tiles, &obrb, limits)?;
 
     let batch_digest = batch_tiles_digest(&anchors, &hcs, positions, max_row_bits);
     let mut obpo_per_tile = Vec::with_capacity(tiles.len());
@@ -581,7 +640,7 @@ pub fn prove_stage_b_chunk(
     })
 }
 
-/// Verifies a multi-tile Stage B committed-output chunk (`OBRC` v1 + `T` compact `OBPO` v3)
+/// Verifies a multi-tile Stage B committed-output chunk (`OBRC` v2 + `T` compact `OBPO` v3)
 /// WITHOUT reading weights, diagonals, or served `OBRY` outputs, enforcing Policy 3 `<= 2^-360`
 /// and `V_W_chunk == sum_{t < T} eq(r_tile, t) * pad_scale_t * V_W[t]` fail-closed.
 pub fn verify_stage_b_chunk(
@@ -671,11 +730,13 @@ pub fn verify_stage_b_chunk(
     }
     let schedule = StageBGridSchedule::from_position_grids(&pos_tile_grids, max_row_bits)?;
 
-    let (v_w_tiles, obrb_bytes) = decode_obrc_v1(&receipt.obrc, limits)?;
+    let (v_w_tiles, obrb_bytes) = decode_obrc_v2(&receipt.obrc, limits)?;
     if v_w_tiles.len() != tiles.len() {
-        return Err(invalid("OBRC v_w_tiles length disagrees with tile count"));
+        return Err(invalid(
+            "OBRC v2 v_w_tiles length disagrees with tile count",
+        ));
     }
-    let (flags, v_w_chunk, sb_proof, wit_pcs_body) = decode_obrb_v1(obrb_bytes, limits)?;
+    let (flags, v_w_chunk, sb_proof, wit_pcs_body) = decode_obrb_v2(obrb_bytes, limits)?;
     let expected_live = schedule.live_rows()?;
     if sb_proof.live_rows != expected_live || sb_proof.k_width != chunk_k {
         return Err(invalid(

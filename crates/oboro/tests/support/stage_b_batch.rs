@@ -1,11 +1,14 @@
-//! Mandatory constructive negative controls (`nc19_1`..`nc19_4`) for multi-tile `r_tile`
-//! RFC-0015 Stage B chunk batching (`OBRC` v1 + `T` compact `OBPO` v3, `0 B` `OBRY`/`OBPC`).
+//! Mandatory constructive negative controls (`nc19_1`..`nc19_5`) for multi-tile `r_tile`
+//! RFC-0015 Stage B chunk batching (`OBRC` v2 + `T` compact `OBPO` v3, `0 B` `OBRY`/`OBPC`).
 
 #[cfg(feature = "proving")]
 use oboro::core::{sha512, M31};
 use oboro::core::{Ext16M31 as F, ExtensionField, RegimeFlags, WireLimits, M31_PRIME};
-use oboro::public_bf16_projection::stage_b::decode_obrb_v1;
-use oboro::public_bf16_projection::stage_b_batch::{decode_obrc_v1, MAX_STAGE_B_BATCH_TILES};
+use oboro::public_bf16_projection::obrs_packed::EXT16_PACKED_BYTES;
+use oboro::public_bf16_projection::stage_b::{decode_obrb_v1, decode_obrb_v2};
+use oboro::public_bf16_projection::stage_b_batch::{
+    decode_obrc_v1, decode_obrc_v2, MAX_STAGE_B_BATCH_TILES,
+};
 use oboro::{OboroError, VerifyError};
 
 #[cfg(feature = "proving")]
@@ -294,7 +297,7 @@ fn build_3tile_heterogeneous_fixture() -> Vec<TestBatchTile> {
 #[test]
 fn nc19_1_heterogeneous_ragged_3tile_stage_b_chunk_roundtrip_and_v_w_tamper_rejected() {
     use oboro::public_bf16_projection::stage_b_batch::{
-        encode_obrc_v1, verify_stage_b_chunk, StageBChunkReceipt, StageBChunkTileVerifier,
+        encode_obrc_v2, verify_stage_b_chunk, StageBChunkReceipt, StageBChunkTileVerifier,
     };
 
     let tiles = build_3tile_heterogeneous_fixture();
@@ -336,10 +339,10 @@ fn nc19_1_heterogeneous_ragged_3tile_stage_b_chunk_roundtrip_and_v_w_tamper_reje
     .unwrap();
 
     // 2. Single-tile v_w_tiles[0] tamper rejected (breaks V_W_chunk == sum eq(r_tile)*pad*V_W[t]).
-    let (mut forged_vws, obrb_bytes) = decode_obrc_v1(&receipt.obrc, &limits).unwrap();
+    let (mut forged_vws, obrb_bytes) = decode_obrc_v2(&receipt.obrc, &limits).unwrap();
     forged_vws[0] += F::ONE;
     let bad_single = StageBChunkReceipt {
-        obrc: encode_obrc_v1(&forged_vws, obrb_bytes, &limits).unwrap(),
+        obrc: encode_obrc_v2(&forged_vws, obrb_bytes, &limits).unwrap(),
         obpo_per_tile: receipt.obpo_per_tile.clone(),
     };
     assert!(verify_stage_b_chunk(
@@ -358,7 +361,7 @@ fn nc19_1_heterogeneous_ragged_3tile_stage_b_chunk_roundtrip_and_v_w_tamper_reje
     use oboro::ir::native_fp::carry_collapse::build_eq_table_lsb;
     let eq_tile = build_eq_table_lsb(&verified.r_idx[2..4]);
     let pad_scale_1 = F::ONE - verified.r_idx[1];
-    let (v_w_orig, obrb_bytes) = decode_obrc_v1(&receipt.obrc, &limits).unwrap();
+    let (v_w_orig, obrb_bytes) = decode_obrc_v2(&receipt.obrc, &limits).unwrap();
     let mut shifted_vws = v_w_orig.clone();
     shifted_vws[0] += F::ONE;
     shifted_vws[2] -= eq_tile[0] * eq_tile[2].inv().unwrap();
@@ -367,7 +370,7 @@ fn nc19_1_heterogeneous_ragged_3tile_stage_b_chunk_roundtrip_and_v_w_tamper_reje
         + eq_tile[2] * shifted_vws[2];
     assert_eq!(conserved, verified.v_w_chunk);
     let bad_shift = StageBChunkReceipt {
-        obrc: encode_obrc_v1(&shifted_vws, obrb_bytes, &limits).unwrap(),
+        obrc: encode_obrc_v2(&shifted_vws, obrb_bytes, &limits).unwrap(),
         obpo_per_tile: receipt.obpo_per_tile.clone(),
     };
     assert!(verify_stage_b_chunk(
@@ -588,4 +591,125 @@ fn nc19_4_single_tile_and_4tile_batch_witness_amortization_sanity() {
     assert_eq!(r4.obpo_per_tile.len(), 4);
     // 4-tile OBRC is strictly smaller than 4 separate single-tile OBRCs (witness PCS + pushforwards amortized!).
     assert!(r4.obrc.len() < 2 * r1.obrc.len());
+}
+
+#[test]
+fn nc19_5_obrc_v2_version_separation_and_packed31_guards_rejected() {
+    let limits = WireLimits::default();
+
+    let make_frame = |magic: [u8; 4], version: u16, reserved: [u8; 2], payload: &[u8]| -> Vec<u8> {
+        let mut out = Vec::with_capacity(16 + payload.len());
+        out.extend_from_slice(&magic);
+        out.extend_from_slice(&version.to_le_bytes());
+        out.extend_from_slice(&reserved);
+        out.extend_from_slice(&(payload.len() as u64).to_le_bytes());
+        out.extend_from_slice(payload);
+        out
+    };
+
+    // Synthetic embedded OBRB v2 header carrying ZK_TV0 flag.
+    let mut zk_obrb_v2_payload = vec![1u8, 4, 1, RegimeFlags::ZK_TV0];
+    zk_obrb_v2_payload.extend_from_slice(&2u32.to_le_bytes());
+    zk_obrb_v2_payload.extend_from_slice(&4u32.to_le_bytes());
+    zk_obrb_v2_payload.extend_from_slice(&[0u8; 64 * 3 + EXT16_PACKED_BYTES + 8]);
+    let zk_obrb_v2 = make_frame(*b"OBRB", 2, [0, 0], &zk_obrb_v2_payload);
+
+    let mut payload = vec![1u8]; // tile_count = 1
+    payload.extend_from_slice(&[0u8; EXT16_PACKED_BYTES]); // v_w_tiles[0] (zero, 31-bit packed)
+    payload.extend_from_slice(&(zk_obrb_v2.len() as u32).to_le_bytes());
+    payload.extend_from_slice(&zk_obrb_v2);
+    let valid_obrc_v2 = make_frame(*b"OBRC", 2, [0, 0], &payload);
+
+    // 1. Strict magic & version separation (v1/v3 rejected by decode_obrc_v2, v2 rejected by decode_obrc_v1).
+    assert!(decode_obrc_v1(&valid_obrc_v2, &limits).is_err());
+    assert!(decode_obrc_v2(&make_frame(*b"OBRB", 2, [0, 0], &payload), &limits).is_err());
+    assert!(decode_obrc_v2(&make_frame(*b"OBRC", 1, [0, 0], &payload), &limits).is_err());
+    assert!(decode_obrc_v2(&make_frame(*b"OBRC", 3, [0, 0], &payload), &limits).is_err());
+    assert!(decode_obrc_v2(&make_frame(*b"OBRC", 2, [0, 1], &payload), &limits).is_err());
+
+    // 2. tile_count == 0 and tile_count > MAX_STAGE_B_BATCH_TILES rejected.
+    let mut tc0 = payload.clone();
+    tc0[0] = 0;
+    assert!(decode_obrc_v2(&make_frame(*b"OBRC", 2, [0, 0], &tc0), &limits).is_err());
+    let mut tc_big = payload.clone();
+    tc_big[0] = (MAX_STAGE_B_BATCH_TILES + 1) as u8;
+    assert!(decode_obrc_v2(&make_frame(*b"OBRC", 2, [0, 0], &tc_big), &limits).is_err());
+
+    // 3. Noncanonical M31_PRIME in packed 31-bit v_w_tiles[0] rejected (first 31 bits all 1s).
+    let mut bad_limb = payload.clone();
+    bad_limb[1] = 0xff;
+    bad_limb[2] = 0xff;
+    bad_limb[3] = 0xff;
+    bad_limb[4] = 0x7f;
+    assert!(decode_obrc_v2(&make_frame(*b"OBRC", 2, [0, 0], &bad_limb), &limits).is_err());
+
+    // 4. Trailing byte & empty embedded OBRB rejected.
+    let mut trailing = payload.clone();
+    trailing.push(0x00);
+    assert!(decode_obrc_v2(&make_frame(*b"OBRC", 2, [0, 0], &trailing), &limits).is_err());
+    let mut zero_obrb = vec![1u8];
+    zero_obrb.extend_from_slice(&[0u8; EXT16_PACKED_BYTES]);
+    zero_obrb.extend_from_slice(&0u32.to_le_bytes());
+    assert!(decode_obrc_v2(&make_frame(*b"OBRC", 2, [0, 0], &zero_obrb), &limits).is_err());
+
+    // 5. Embedded OBRB v2 with ZK_TV0 -> ConfidentialProfileUnavailable.
+    let (vws, inner_obrb) = decode_obrc_v2(&valid_obrc_v2, &limits).unwrap();
+    assert_eq!(vws.len(), 1);
+    let err = decode_obrb_v2(inner_obrb, &limits).unwrap_err();
+    assert!(matches!(
+        err,
+        OboroError::Verify(VerifyError::ConfidentialProfileUnavailable)
+    ));
+
+    // 6. End-to-end version downgrade checks under `proving`.
+    #[cfg(feature = "proving")]
+    {
+        use oboro::public_bf16_projection::stage_b_batch::{
+            encode_obrc_v1, encode_obrc_v2, verify_stage_b_chunk, StageBChunkReceipt,
+            StageBChunkTileVerifier,
+        };
+        let tiles = build_3tile_heterogeneous_fixture();
+        let verifier_tiles: Vec<StageBChunkTileVerifier<'_>> = tiles
+            .iter()
+            .map(|t| StageBChunkTileVerifier {
+                anchor: &t.anchor,
+                context: t.context,
+                activations: &t.activations,
+            })
+            .collect();
+        let (receipt, wit_levels, wit_source_ids) = prove_test_chunk(&tiles, false);
+        assert_eq!(u16::from_le_bytes([receipt.obrc[4], receipt.obrc[5]]), 2);
+        let (v_w_tiles, inner_obrb_v2) = decode_obrc_v2(&receipt.obrc, &limits).unwrap();
+        assert_eq!(u16::from_le_bytes([inner_obrb_v2[4], inner_obrb_v2[5]]), 2);
+
+        // Wrapping the valid inner OBRB v2 inside OBRC v1 MUST reject!
+        let downgraded_obrc = StageBChunkReceipt {
+            obrc: encode_obrc_v1(&v_w_tiles, inner_obrb_v2, &limits).unwrap(),
+            obpo_per_tile: receipt.obpo_per_tile.clone(),
+        };
+        assert!(verify_stage_b_chunk(
+            &verifier_tiles,
+            &downgraded_obrc,
+            &wit_levels,
+            &wit_source_ids,
+            &limits,
+        )
+        .is_err());
+
+        // Downgrading the embedded OBRB v2 version header to v1 inside OBRC v2 MUST reject!
+        let mut bad_inner = inner_obrb_v2.to_vec();
+        bad_inner[4..6].copy_from_slice(&1u16.to_le_bytes());
+        let downgraded_inner = StageBChunkReceipt {
+            obrc: encode_obrc_v2(&v_w_tiles, &bad_inner, &limits).unwrap(),
+            obpo_per_tile: receipt.obpo_per_tile.clone(),
+        };
+        assert!(verify_stage_b_chunk(
+            &verifier_tiles,
+            &downgraded_inner,
+            &wit_levels,
+            &wit_source_ids,
+            &limits,
+        )
+        .is_err());
+    }
 }
