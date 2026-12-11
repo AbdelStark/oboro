@@ -1,18 +1,19 @@
-//! Stage A two-pass succinct session verifier for Llama 3.1 8B (`OBRY` v1 + `OBRS` v1 +
+//! Stage A two-pass succinct session verifier for Llama 3.1 8B (`OBRY` v2 + `OBRS` v2 +
 //! `OBPO` v3, RFC-0015), eliminating per-output `OBPC` diagonal frames from session receipts.
 //!
-//! - **Pass 1 (Causal graph replay)**: Streams `OBRY` v1 served BF16 outputs per `(reply, group,
-//!   slot, tile)` with zero diagonal decoding, pins each frame's 4-run SHA-512 digest
-//!   (`obry_frame_digest`), checks embeddings, shared projection inputs, and greedy token feedback
-//!   across every group boundary.
+//! - **Pass 1 (Causal graph replay)**: Streams canonical `OBRY` v2 served BF16 outputs per
+//!   `(reply, group, slot, tile)` with zero diagonal decoding, pins each frame's 4-run SHA-512
+//!   digest (`obry_v2_frame_digest`), checks embeddings, shared projection inputs, and greedy
+//!   token feedback across every group boundary.
 //! - **Pass 2 (Succinct tile authentication)**: Walks all registered projection tiles, verifies
-//!   every cohort's `OBRY` v1 digest against Pass-1 pins (blocking TOCTOU frame swaps), enforces
+//!   every cohort's `OBRY` v2 digest against Pass-1 pins (blocking TOCTOU frame swaps), enforces
 //!   the session-wide Policy 3 (`<= 2^-360`) union bound across all tiles, and verifies each
-//!   tile's compact `(OBRS v1, OBPO v3)` opening.
+//!   tile's compact `(OBRS v2, OBPO v3)` opening.
 
 use super::*;
+use crate::public_bf16_projection::obry_packed::{decode_obry_v2, obry_v2_frame_digest};
 use crate::public_bf16_projection::succinct::{
-    decode_obry_v1, obry_frame_digest, succinct_projection_interactive_error, SuccinctVerifyCohort,
+    succinct_projection_interactive_error, SuccinctVerifyCohort,
 };
 use crate::public_bf16_projection::MAX_SESSION_REPLIES;
 use crate::public_bf16_singleton::CausalSequence;
@@ -20,7 +21,7 @@ use oboro_core::transcript::round_error_up;
 use oboro_pcs::udr::require_policy3_security;
 use oboro_pcs::LigeritoLevelSpec;
 
-/// One registered tile's succinct Stage A opening pair (`OBRS` v1 + `OBPO` v3) and witness PCS
+/// One registered tile's succinct Stage A opening pair (`OBRS` v2 + `OBPO` v3) and witness PCS
 /// geometry for an entire session.
 #[derive(Clone, Debug)]
 pub struct SuccinctTileOpening {
@@ -30,7 +31,7 @@ pub struct SuccinctTileOpening {
     pub wit_source_ids: Vec<u32>,
 }
 
-/// Sequential source of Stage A per-tile succinct openings (`OBRS` v1 + `OBPO` v3).
+/// Sequential source of Stage A per-tile succinct openings (`OBRS` v2 + `OBPO` v3).
 pub trait SuccinctTileOpenings {
     fn next_tile_opening(
         &mut self,
@@ -87,14 +88,14 @@ impl ModelRegistry {
         Ok(-error.log2())
     }
 
-    /// Two-pass RFC-0015 Stage A session verifier (`OBRY` v1 + `OBRS` v1 + `OBPO` v3).
+    /// Two-pass RFC-0015 Stage A session verifier (`OBRY` v2 + `OBRS` v2 + `OBPO` v3).
     ///
-    /// `open_obry(reply_idx, group_idx)` opens the `OBRY` v1 served-output frames for one
+    /// `open_obry(reply_idx, group_idx)` opens the canonical `OBRY` v2 served-output frames for one
     /// `<= 32`-position group and is called once per pass. `openings` yields one
     /// [`SuccinctTileOpening`] per registered projection tile across the entire session.
-    /// No reply result escapes unless Pass 1, every Pass-1/Pass-2 `OBRY` digest pin, the
-    /// session-wide Policy 3 union bound (`<= 2^-360`), and every tile's `(OBRS v1, OBPO v3)`
-    /// opening verify cleanly.
+    /// No reply result escapes unless Pass 1, every Pass-1/Pass-2 `OBRY` v2 digest pin
+    /// (`OBORO-OBRY-frame-v2`), the session-wide Policy 3 union bound (`<= 2^-360`), and every
+    /// tile's `(OBRS v2, OBPO v3)` opening verify cleanly.
     pub fn verify_session_succinct<S: SingletonReceipts>(
         &self,
         replies: &[SessionReply],
@@ -127,7 +128,7 @@ impl ModelRegistry {
             .collect();
         let total_positions: usize = requests.iter().map(|r| r.inputs().len()).sum();
 
-        // Pass 1: replay every reply strictly from OBRY v1 served outputs, pinning each frame's
+        // Pass 1: replay every reply strictly from OBRY v2 served outputs, pinning each frame's
         // 4-run SHA-512 digest to prevent Pass-1/Pass-2 TOCTOU frame substitution.
         let mut results = Vec::with_capacity(replies.len());
         let mut inputs: Vec<Vec<Vec<Vec<u16>>>> = Vec::with_capacity(groups.len());
@@ -152,8 +153,8 @@ impl ModelRegistry {
                     let mut slot_digests = Vec::new();
                     for tile in self.tiles(projection_role(slot)?)? {
                         let bytes = source.next_tile(slot as u32, offset as u32)?;
-                        slot_digests.push(obry_frame_digest(&bytes));
-                        let served = decode_obry_v1(&bytes, tokens.len(), tile.rows, cap)?;
+                        slot_digests.push(obry_v2_frame_digest(&bytes));
+                        let served = decode_obry_v2(&bytes, tokens.len(), tile.rows, cap)?;
                         slot_tiles.push(served);
                         offset += tile.rows;
                     }
@@ -186,8 +187,8 @@ impl ModelRegistry {
             results.push(reply_results);
         }
 
-        // Pass 2: re-stream OBRY v1 frames per tile, verify Pass-1 pinned digests, enforce
-        // session-wide Policy 3 (<= 2^-360), and verify each tile's (OBRS v1, OBPO v3).
+        // Pass 2: re-stream OBRY v2 frames per tile, verify Pass-1 pinned digests, enforce
+        // session-wide Policy 3 (<= 2^-360), and verify each tile's (OBRS v2, OBPO v3).
         let mut sources = groups
             .iter()
             .map(|&(b, g, _)| open_obry(b, g))
@@ -213,8 +214,8 @@ impl ModelRegistry {
                     let context =
                         self.reply_group_context(requests[b], g, slot_u32, offset as u32)?;
                     let bytes = source.next_tile(slot_u32, offset as u32)?;
-                    if obry_frame_digest(&bytes) != pinned_digests[i][slot][tile_index] {
-                        return Err(invalid("OBRY v1 frame changed between Pass 1 and Pass 2"));
+                    if obry_v2_frame_digest(&bytes) != pinned_digests[i][slot][tile_index] {
+                        return Err(invalid("OBRY v2 frame changed between Pass 1 and Pass 2"));
                     }
                     contexts.push(context);
                     obry_frames.push(bytes);

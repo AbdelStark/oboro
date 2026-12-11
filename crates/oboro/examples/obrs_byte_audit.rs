@@ -24,10 +24,10 @@ use oboro::public_bf16_projection::obrs_packed::{
     read_ext16_packed31, write_ext16_packed31, CompactCubicRound, CompactQuadRound,
     CompactRangeLookupGkrProof,
 };
-use oboro::public_bf16_projection::obry_packed::encode_obry_v2;
+use oboro::public_bf16_projection::obry_packed::{encode_obry_v2, obry_v2_frame_digest};
 use oboro::public_bf16_projection::succinct::{
-    decode_obrs_v1, default_witness_pcs_schedule, obry_frame_digest,
-    succinct_projection_interactive_error, SuccinctSessionCohort, SuccinctVerifyCohort,
+    decode_obrs_v2, encode_obry_v1, succinct_projection_interactive_error, SuccinctSessionCohort,
+    SuccinctVerifyCohort,
 };
 use oboro::public_bf16_projection::{Bf16ProjectionAnchor, PublicProjectionContext};
 use std::error::Error;
@@ -109,6 +109,53 @@ struct AuditRow {
     dp_verify_ms: f64,
     dp_security_bits: f64,
     obpo_v3_bytes: usize,
+}
+
+fn legacy_witness_pcs_schedule(
+    num_cols: usize,
+    padded_rows: usize,
+    base_source_id: u32,
+) -> (Vec<LigeritoLevelSpec>, Vec<u32>) {
+    let n = padded_rows.max(1).next_power_of_two().ilog2();
+    let col_bits = num_cols.max(1).next_power_of_two().ilog2();
+    let extra_hi = 7u32.saturating_sub(col_bits).min(n.saturating_sub(6));
+    let low_bits = n.saturating_sub(extra_hi).clamp(3, 20);
+    let high_bits = n.saturating_sub(low_bits);
+    let mut levels = vec![LigeritoLevelSpec {
+        level: 0,
+        log_rows: col_bits + high_bits,
+        log_cols: low_bits,
+        blowup_bits: 2,
+        cap_depth: 6.min(low_bits + 1),
+        q_queries: 900,
+    }];
+    let mut cur_cols = low_bits;
+    let mut lvl = 1u8;
+    while cur_cols > 6 || lvl == 1 {
+        let next_rows = if cur_cols <= 6 {
+            cur_cols - 2
+        } else {
+            (cur_cols - 6).min(3)
+        };
+        let next_cols = cur_cols - next_rows;
+        levels.push(LigeritoLevelSpec {
+            level: lvl,
+            log_rows: next_rows,
+            log_cols: next_cols,
+            blowup_bits: 2,
+            cap_depth: 6.min(next_cols + 1),
+            q_queries: 900,
+        });
+        cur_cols = next_cols;
+        lvl += 1;
+        if cur_cols <= 6 {
+            break;
+        }
+    }
+    let source_ids = (0..levels.len())
+        .map(|i| base_source_id.wrapping_add(i as u32))
+        .collect();
+    (levels, source_ids)
 }
 
 fn audit_positions(
@@ -232,9 +279,9 @@ fn audit_positions(
         })
         .collect();
 
-    // A) Baseline default_witness_pcs_schedule
+    // A) Baseline legacy 3-bit heuristic witness PCS schedule
     let (def_levels, def_ids) =
-        default_witness_pcs_schedule(preview.committed_column_count(), preview.padded_rows, 500);
+        legacy_witness_pcs_schedule(preview.committed_column_count(), preview.padded_rows, 500);
     let def_base_salts: Vec<[u8; 64]> = (0..(1usize
         << (def_levels[0].log_cols + def_levels[0].blowup_bits)))
         .map(|i| det_salt(def_ids[0], i))
@@ -260,7 +307,7 @@ fn audit_positions(
     let def_pins: Vec<[u8; 64]> = def_receipt
         .obry_frames
         .iter()
-        .map(|f| obry_frame_digest(f))
+        .map(|f| obry_v2_frame_digest(f))
         .collect();
     let def_vcohorts: Vec<SuccinctVerifyCohort<'_>> = cohort_chunks
         .iter()
@@ -326,7 +373,7 @@ fn audit_positions(
     let dp_pins: Vec<[u8; 64]> = dp_receipt
         .obry_frames
         .iter()
-        .map(|f| obry_frame_digest(f))
+        .map(|f| obry_v2_frame_digest(f))
         .collect();
     let dp_vcohorts: Vec<SuccinctVerifyCohort<'_>> = cohort_chunks
         .iter()
@@ -352,8 +399,8 @@ fn audit_positions(
     let dp_verify_ms = t3.elapsed().as_secs_f64() * 1e3;
 
     // Measure live round-tripped savings of obrs_packed codecs on the real proof!
-    let (_, _, def_proof, def_pcs) = decode_obrs_v1(&def_receipt.obrs, &limits)?;
-    let (_, v_w, dp_proof, dp_pcs) = decode_obrs_v1(&dp_receipt.obrs, &limits)?;
+    let (_, _, def_proof, def_pcs) = decode_obrs_v2(&def_receipt.obrs, &limits)?;
+    let (_, v_w, dp_proof, dp_pcs) = decode_obrs_v2(&dp_receipt.obrs, &limits)?;
 
     let max_tot = MAX_LOOKUP_PARTITION_SIZE as u64;
     let cap = limits.max_obp_bytes;
@@ -483,7 +530,10 @@ fn audit_positions(
         + 4
         + dp_proof.fold_rounds.len() * 3 * F::WIRE_BYTES;
 
-    let obry_v1_bytes: usize = def_receipt.obry_frames.iter().map(Vec::len).sum();
+    let obry_v1_bytes: usize = cohort_chunks
+        .iter()
+        .map(|(_, y, _)| encode_obry_v1(y, ROWS, cap).unwrap().len())
+        .sum();
     let obry_v2_bytes: usize = cohort_chunks
         .iter()
         .map(|(_, y, _)| encode_obry_v2(y, ROWS, cap).unwrap().len())
@@ -491,6 +541,7 @@ fn audit_positions(
 
     // Fixed framing overhead in OBRS (16 header + 4 flags/meta + 8 rows/k + 128 roots + 4 pcs_len = 160 B).
     let fixed_obrs_meta = 16 + 4 + 8 + 128 + 4;
+    let obrs_v1_raw_bytes = fixed_obrs_meta + mu16_raw + mu14_raw + alg_f_raw_bytes + def_pcs.len();
     let obrs_compact_bytes =
         fixed_obrs_meta + mu16_c.len() + mu14_c.len() + alg_buf.len() + dp_pcs.len();
 
@@ -501,7 +552,7 @@ fn audit_positions(
         outputs: positions * ROWS,
         obry_v1_bytes,
         obry_v2_bytes,
-        obrs_v1_bytes: def_receipt.obrs.len(),
+        obrs_v1_bytes: obrs_v1_raw_bytes,
         obrs_compact_bytes,
         mu_raw_bytes: mu16_raw + mu14_raw,
         mu_compact_bytes: mu16_c.len() + mu14_c.len(),
