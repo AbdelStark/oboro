@@ -362,6 +362,85 @@ impl Ext16M31 {
         [interp64(&t0), interp64(&t1), interp64(&t2)]
     }
 
+    /// Allocate and return the row-major outer product `lhs ⊗ rhs` using 8-wide SoA evaluation.
+    pub fn outer_product(lhs: &[Self], rhs: &[Self]) -> Vec<Self> {
+        let mut out = vec![Self::ZERO; lhs.len() * rhs.len()];
+        Self::outer_product_into(lhs, rhs, &mut out);
+        out
+    }
+
+    /// Compute the row-major outer product `out[r * rhs.len() + c] = lhs[r] * rhs[c]`
+    /// using 8-wide SoA Toom-4/Karatsuba with hoisted evaluations on both axes.
+    pub fn outer_product_into(lhs: &[Self], rhs: &[Self], out: &mut [Self]) {
+        let rows = lhs.len();
+        let cols = rhs.len();
+        assert_eq!(out.len(), rows * cols);
+        if rows == 0 || cols == 0 {
+            return;
+        }
+        let lhs_evals: Vec<[M31; 63]> = lhs
+            .iter()
+            .map(|&l| {
+                let e = eval64(l);
+                core::array::from_fn(|j| M31::new(e[j]))
+            })
+            .collect();
+        // Process strips of 64 columns (8 x8 SoA blocks = ~16 KiB evals, L1d-resident)
+        // so `eval63_x8` runs once per `rhs` block and each output row streams contiguously.
+        const STRIP_BLOCKS: usize = 8;
+        let full8 = cols / 8 * 8;
+        let mut strip_evals = vec![[M31x8::ZERO; 63]; STRIP_BLOCKS];
+        let mut c0 = 0usize;
+        while c0 < full8 {
+            let blocks = ((full8 - c0) / 8).min(STRIP_BLOCKS);
+            for (b, dst) in strip_evals[..blocks].iter_mut().enumerate() {
+                let off = c0 + b * 8;
+                *dst = eval63_x8(load_ext16_x8(&rhs[off..off + 8]));
+            }
+            for (r, ec) in lhs_evals.iter().enumerate() {
+                let row_base = r * cols + c0;
+                for (b, ev_in) in strip_evals[..blocks].iter().enumerate() {
+                    let prod: [M31x8; 63] = core::array::from_fn(|j| ev_in[j].scale(ec[j]));
+                    let off = row_base + b * 8;
+                    store_ext16_x8(interp63_x8(&prod), &mut out[off..off + 8]);
+                }
+            }
+            c0 += blocks * 8;
+        }
+        if full8 < cols {
+            for (r, &l) in lhs.iter().enumerate() {
+                let row_base = r * cols;
+                for c in full8..cols {
+                    out[row_base + c] = l * rhs[c];
+                }
+            }
+        }
+    }
+
+    /// In-place fold `lo[b] = lo[b] + challenge * (hi[b] - lo[b])` using
+    /// 8-wide SoA Toom-4/Karatsuba with hoisted `challenge` evaluations.
+    pub fn fold_slice_pair(lo: &mut [Self], hi: &[Self], challenge: Self) {
+        debug_assert_eq!(lo.len(), hi.len());
+        let width = lo.len();
+        if width == 0 {
+            return;
+        }
+        let ec_raw = eval64(challenge);
+        let ec: [M31; 63] = core::array::from_fn(|j| M31::new(ec_raw[j]));
+        let full8 = width / 8 * 8;
+        for b in (0..full8).step_by(8) {
+            let va = load_ext16_x8(&lo[b..b + 8]);
+            let vb = load_ext16_x8(&hi[b..b + 8]);
+            let ed = eval63_x8(sub_ext16_x8(vb, va));
+            let prod: [M31x8; 63] = core::array::from_fn(|j| ed[j].scale(ec[j]));
+            store_ext16_x8(add_ext16_x8(va, interp63_x8(&prod)), &mut lo[b..b + 8]);
+        }
+        for b in full8..width {
+            let a = lo[b];
+            lo[b] = a + challenge * (hi[b] - a);
+        }
+    }
+
     /// In-place fold `table[row*width + b] = a + challenge * (b - a)` using
     /// 8-wide SoA Toom-4/Karatsuba with hoisted `challenge` evaluations.
     pub fn fold_row_pairs(table: &mut [Self], width: usize, challenge: Self) {

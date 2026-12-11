@@ -213,17 +213,11 @@ impl SaltedMerkleTree512 {
             columns,
             salts,
             |id, rows, columns, salts, leaves| {
-                hash_leaf_run::<MerkleCompressor>(id, rows, salts, columns, leaves, |i| i as u64);
+                hash_leaf_run_parallel::<MerkleCompressor>(id, rows, salts, columns, leaves);
                 Ok(())
             },
             |prev, next| {
-                for (children, parents) in prev.chunks(8).zip(next.chunks_mut(4)) {
-                    let mut pairs = [([0; 64], [0; 64]); 4];
-                    for (pair, children) in pairs.iter_mut().zip(children.chunks_exact(2)) {
-                        *pair = (children[0], children[1]);
-                    }
-                    MerkleCompressor::compress_merkle_pairs(&pairs[..parents.len()], parents);
-                }
+                hash_merkle_layer(prev, next);
                 Ok(())
             },
         )
@@ -615,6 +609,165 @@ fn hash_leaf_run<C: Sha512Compress>(
     }
 }
 
+#[inline]
+fn merkle_worker_count(work_units: usize, min_per_worker: usize) -> usize {
+    if cfg!(miri) || work_units < 2 * min_per_worker {
+        return 1;
+    }
+    let avail = std::thread::available_parallelism().map_or(1, |n| n.get());
+    avail.min(16).min(work_units / min_per_worker).max(1)
+}
+
+fn hash_merkle_layer_chunk<C: Sha512Compress>(children: &[[u8; 64]], out: &mut [[u8; 64]]) {
+    for (chunk, parents) in children.chunks(8).zip(out.chunks_mut(4)) {
+        let mut pairs = [([0; 64], [0; 64]); 4];
+        for (pair, pair_children) in pairs.iter_mut().zip(chunk.chunks_exact(2)) {
+            *pair = (pair_children[0], pair_children[1]);
+        }
+        C::compress_merkle_pairs(&pairs[..parents.len()], parents);
+    }
+}
+
+/// Hash a complete Merkle layer (`children.len() == 2 * out.len()`) using
+/// 4-way batched SHA-512 compression, parallelized across CPU cores on large layers.
+pub fn hash_merkle_layer(children: &[[u8; 64]], out: &mut [[u8; 64]]) {
+    assert_eq!(children.len(), out.len() * 2);
+    let workers = merkle_worker_count(out.len(), 512);
+    if workers == 1 {
+        hash_merkle_layer_chunk::<MerkleCompressor>(children, out);
+        return;
+    }
+    let parents_per_worker = out.len().div_ceil(workers).div_ceil(4) * 4;
+    std::thread::scope(|scope| {
+        for (child_chunk, parent_chunk) in children
+            .chunks(parents_per_worker * 2)
+            .zip(out.chunks_mut(parents_per_worker))
+        {
+            scope.spawn(move || {
+                hash_merkle_layer_chunk::<MerkleCompressor>(child_chunk, parent_chunk);
+            });
+        }
+    });
+}
+
+fn hash_salted_leaves_flat_chunk<C: Sha512Compress>(
+    source_id: u32,
+    active_rows: u32,
+    first_col: u64,
+    columns: &[M31],
+    salts: &[[u8; 64]],
+    out: &mut [[u8; 64]],
+) {
+    let rows = active_rows as usize;
+    let leaf_at = |i: usize| Leaf {
+        index: first_col + i as u64,
+        salt: &salts[i],
+        cells: &columns[i * rows..(i + 1) * rows],
+    };
+    let batched = out.len() / 4 * 4;
+    let (main, tail) = out.split_at_mut(batched);
+    for (i, digests) in main.chunks_exact_mut(4).enumerate() {
+        let leaves = core::array::from_fn(|lane| leaf_at(i * 4 + lane));
+        hash_leaf_group(
+            source_id,
+            active_rows,
+            leaves,
+            digests.try_into().expect("four leaves"),
+            C::compress_four_blocks,
+        );
+    }
+    for (lane, dst) in tail.iter_mut().enumerate() {
+        hash_one::<C>(source_id, active_rows, leaf_at(batched + lane), dst);
+    }
+}
+
+/// Hash a contiguous column-major slice of salted VZP leaves (`columns.len() == out.len() * active_rows`)
+/// using 4-way batched SHA-512 compression, parallelized across CPU cores on large batches.
+pub fn hash_salted_leaves_flat(
+    source_id: u32,
+    active_rows: u32,
+    first_col: u64,
+    columns: &[M31],
+    salts: &[[u8; 64]],
+    out: &mut [[u8; 64]],
+) {
+    let rows = active_rows as usize;
+    assert_eq!(salts.len(), out.len());
+    assert_eq!(columns.len(), out.len() * rows);
+    let blocks_per_leaf = 2 + rows / 32;
+    let workers = merkle_worker_count(out.len() * blocks_per_leaf, 2048);
+    if workers == 1 || out.len() < 16 {
+        hash_salted_leaves_flat_chunk::<MerkleCompressor>(
+            source_id,
+            active_rows,
+            first_col,
+            columns,
+            salts,
+            out,
+        );
+        return;
+    }
+    let cols_per_worker = out.len().div_ceil(workers).div_ceil(4) * 4;
+    std::thread::scope(|scope| {
+        for (chunk_idx, ((col_chunk, salt_chunk), out_chunk)) in columns
+            .chunks(cols_per_worker * rows)
+            .zip(salts.chunks(cols_per_worker))
+            .zip(out.chunks_mut(cols_per_worker))
+            .enumerate()
+        {
+            let chunk_first = first_col + (chunk_idx * cols_per_worker) as u64;
+            scope.spawn(move || {
+                hash_salted_leaves_flat_chunk::<MerkleCompressor>(
+                    source_id,
+                    active_rows,
+                    chunk_first,
+                    col_chunk,
+                    salt_chunk,
+                    out_chunk,
+                );
+            });
+        }
+    });
+}
+
+fn hash_leaf_run_parallel<C: Sha512Compress>(
+    source_id: u32,
+    active_rows: u32,
+    salts: &[[u8; 64]],
+    columns: &[Vec<M31>],
+    out: &mut [[u8; 64]],
+) {
+    assert_eq!(salts.len(), out.len());
+    assert_eq!(columns.len(), out.len());
+    let blocks_per_leaf = 2 + active_rows as usize / 32;
+    let workers = merkle_worker_count(out.len() * blocks_per_leaf, 2048);
+    if workers == 1 || out.len() < 16 {
+        hash_leaf_run::<C>(source_id, active_rows, salts, columns, out, |i| i as u64);
+        return;
+    }
+    let cols_per_worker = out.len().div_ceil(workers).div_ceil(4) * 4;
+    std::thread::scope(|scope| {
+        for (chunk_idx, ((col_chunk, salt_chunk), out_chunk)) in columns
+            .chunks(cols_per_worker)
+            .zip(salts.chunks(cols_per_worker))
+            .zip(out.chunks_mut(cols_per_worker))
+            .enumerate()
+        {
+            let base = (chunk_idx * cols_per_worker) as u64;
+            scope.spawn(move || {
+                hash_leaf_run::<C>(
+                    source_id,
+                    active_rows,
+                    salt_chunk,
+                    col_chunk,
+                    out_chunk,
+                    |i| base + i as u64,
+                );
+            });
+        }
+    });
+}
+
 pub fn hash_internal_node(left: &[u8; 64], right: &[u8; 64]) -> [u8; 64] {
     sha512_merkle_pair::<MerkleCompressor>(left, right)
 }
@@ -778,5 +931,62 @@ mod tests {
             SaltedMerkleTree512::verify_opening(&tree.root(), 42, 2, 4, &bad_col, &path),
             Err(MerkleError::RootMismatch)
         );
+    }
+
+    #[test]
+    fn parallel_merkle_layer_and_salted_leaves_match_scalar_across_thresholds() {
+        for parents_len in [1usize, 3, 4, 7, 15, 16, 65, 256, 513] {
+            let children: Vec<[u8; 64]> = (0..2 * parents_len)
+                .map(|i| {
+                    let mut node = [0u8; 64];
+                    node[..8].copy_from_slice(&(i as u64).to_le_bytes());
+                    node[63] = (i & 0xff) as u8;
+                    node
+                })
+                .collect();
+            let mut got = vec![[0u8; 64]; parents_len];
+            hash_merkle_layer(&children, &mut got);
+            for (idx, (pair, actual)) in children.chunks_exact(2).zip(&got).enumerate() {
+                assert_eq!(
+                    *actual,
+                    hash_internal_node(&pair[0], &pair[1]),
+                    "hash_merkle_layer mismatch parents_len={parents_len} idx={idx}"
+                );
+            }
+        }
+
+        for &(leaves, rows, first_col) in &[
+            (1usize, 1u32, 0u64),
+            (3, 3, 7),
+            (4, 16, 13),
+            (15, 16, 137),
+            (16, 33, 5),
+            (65, 16, 99),
+            (513, 16, 1024),
+        ] {
+            let r = rows as usize;
+            let flat: Vec<M31> = (0..leaves * r)
+                .map(|i| M31::from_u64((i as u64).wrapping_mul(2654435761) + 1))
+                .collect();
+            let salts: Vec<[u8; 64]> = (0..leaves)
+                .map(|i| {
+                    let mut s = [0u8; 64];
+                    s[..8].copy_from_slice(&((i as u64) + first_col).to_le_bytes());
+                    s[63] = (i.wrapping_mul(31) & 0xff) as u8;
+                    s
+                })
+                .collect();
+            let mut got = vec![[0u8; 64]; leaves];
+            hash_salted_leaves_flat(17, rows, first_col, &flat, &salts, &mut got);
+            for (idx, ((col, salt), actual)) in
+                flat.chunks_exact(r).zip(&salts).zip(&got).enumerate()
+            {
+                assert_eq!(
+                    *actual,
+                    hash_salted_leaf(17, rows, first_col + idx as u64, salt, col),
+                    "hash_salted_leaves_flat mismatch leaves={leaves} rows={rows} idx={idx}"
+                );
+            }
+        }
     }
 }

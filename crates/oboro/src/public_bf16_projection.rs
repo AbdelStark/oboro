@@ -481,10 +481,32 @@ impl Prepared {
         // The claimed value is what the weights open to, rows^T W columns. The
         // verifier computes it from the published claims and rejects any difference,
         // so the prover need not fold its own claims.
-        let value = folded
-            .iter()
-            .zip(&weights)
-            .fold(F::ZERO, |sum, (&f, &w)| sum + f * w);
+        let value = if !cfg!(miri) && folded.len() >= 16_384 {
+            let workers = std::thread::available_parallelism()
+                .map_or(1, |n| n.get())
+                .min(16)
+                .min(folded.len() / 8_192)
+                .max(1);
+            if workers <= 1 {
+                F::dot(&folded, &weights)
+            } else {
+                let chunk = folded.len().div_ceil(workers);
+                let partials: Vec<F> = std::thread::scope(|scope| {
+                    let handles: Vec<_> = folded
+                        .chunks(chunk)
+                        .zip(weights.chunks(chunk))
+                        .map(|(fc, wc)| scope.spawn(move || F::dot(fc, wc)))
+                        .collect();
+                    handles
+                        .into_iter()
+                        .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+                        .collect()
+                });
+                partials.into_iter().fold(F::ZERO, |sum, p| sum + p)
+            }
+        } else {
+            F::dot(&folded, &weights)
+        };
         let started = profile::start();
         let proof = anchor
             .claim(&rows, &weights, value)
