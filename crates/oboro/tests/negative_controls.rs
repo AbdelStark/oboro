@@ -26,6 +26,8 @@ mod stage_b_batch;
 mod stage_b_chain;
 #[path = "support/stage_b_committed_y.rs"]
 mod stage_b_committed_y;
+#[path = "support/stage_b_unary.rs"]
+mod stage_b_unary;
 #[path = "support/succinct_bf16_rounding.rs"]
 mod succinct_bf16_rounding;
 #[path = "support/terminal_fold.rs"]
