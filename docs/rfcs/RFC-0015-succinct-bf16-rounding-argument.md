@@ -16,7 +16,7 @@ The design defines two seamlessly composable stages sharing one algebraic core (
 1. **Stage A (Public Served Outputs `OBRY` v1 + Succinct Rounding `OBRS` v1)**: Deletes all `116.6 GB` of `OBPC` v2 diagonal frames, transmitting only raw served BF16 outputs `Y[p, o]` (`15.391 GB` for 5 replies) plus succinct witness openings (`0.924 GB` deterministic upper bound under the default `log_cols = 20` portable geometry matching `MAX_U1_LOG_COLS = 20`, or `0.481 GB` under the opt-in `log_cols = 22` wide-witness profile) and existing weight openings (`2.70 GB`) — projecting an **~19.12 GB** (`c20`) / **~18.68 GB** (`c22`) session receipt (**6.25x–6.39x** total receipt reduction, **~7.6x** claims reduction; `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`).
 2. **Stage B (Committed `Y` Roadmap + RFC-0008/RFC-0009 Nonlinearities)**: Moves `Y[p, o]` into the committed layer witness (`+1` `M31` cell/output) with a single static `65,280`-entry `bf16_cell_lut` (`Q49-1r`) and `MaskLedger` (`G1..G4`, `Stele-U(X)`, `PSC(Y)`, odd `r_rand`, `64 B` leaf salts) for `TV = 0` confidential inference — projecting an **~3.36 GB** session receipt (**~35.5x** reduction vs `119.44 GB`; `DerivedRoofline`).
 
-All security invariants in [AGENTS.md](../../AGENTS.md) hold unconditionally: `385.91` bits of Policy 3 UDR PCS security (`<= 2^-360`), `160.91` bits of conservative `GR-4` World B PQ-QROM security over `Ext16M31` (`Q_RO = 2^100`, `Q_sess = 2^20`, `C_lift = 8`, `grind_bits == 0`, algebraic numerator `149,624 <= 520,191` with exact `FO-QROM-2` pole adjustment clearing `129.77` bits even at `12-M31`), `SHA-512` exclusively, non-`Clone` linear `Transcript512`, wrap-free `M31` spans (`<= HALF_M31 = 1,073,741,823`), exact IEEE-754 `R_CR` semantics (midpoints, sticky bits, subnormals, `+0` vs `-0`, power-of-two half-step binades, overflow rejection), and **zero data-dependent aborts**.
+All security invariants in [AGENTS.md](../../AGENTS.md) hold unconditionally: `385.91` bits of Policy 3 UDR PCS security (`<= 2^-360`), `160.91` bits of conservative `GR-4` World B PQ-QROM security over `Ext16M31` (`Q_RO = 2^100`, `Q_sess = 2^20`, `C_lift = 8`, `grind_bits == 0`, algebraic numerator `295,661 <= 520,191` explicitly budgeting all 128 per-chunk GKR trees and exact `FO-QROM-2` pole adjustment, clearing `128.80` bits even at `12-M31`), `SHA-512` exclusively, non-`Clone` linear `Transcript512`, wrap-free `M31` spans (`<= HALF_M31 = 1,073,741,823`), exact IEEE-754 `R_CR` semantics (midpoints, sticky bits, subnormals, `+0` vs `-0`, power-of-two half-step binades, overflow rejection), and **zero data-dependent aborts**.
 
 ## Motivation
 
@@ -85,12 +85,12 @@ Non-finite encodings (`E == 255`: `±Inf`, `NaN`) are rejected fail-closed befor
    If `L_int > U_int`, `y` is unreachable on `2^{e_0}` and rejected fail-closed immediately. Otherwise set `(L_base, u_top, M_top, mode) = (L_int, 0, U_int - L_int + 1, CO)` (`M_top in [1, 4]`, strictly `>= 1` so `M_top - 1` never underflows). Explicit `±0` edge cases on coarse grids:
    - **`y = -0` (`0x8000`) with `e_0 >= -133`**: `[-2^{-134}, 0) intersect 2^{e_0} Z = empty` (`L_int = 0 > U_int = -1`) -> **MUST be rejected infeasible** (never clamped to allow `0` or `-1`). At `e_0 = -134`, `[-2^{-134}, 0) intersect 2^{-134} Z = {-1}` -> singleton `(-1, 0, 1, CO)`.
    - **`y = +0` (`0x0000`) with `e_0 >= -133`**: `[0, 2^{-134}] intersect 2^{e_0} Z = {0}` -> singleton `(0, 0, 1, CO)` (`M_top = 1`, never `0`).
-3. **Reachability check & strictly-shrinking `±0` clamping**: Reject immediately if `U_int < -I_max(K, S_p)` or `L_int > +I_max(K, S_p)`. Let `u_cap` be the smallest positive integer with `16,384^{u_cap} > I_max(K, S_p)` (`cap = 16,384^{u_cap}`). Clamping takes the strict intersection `min(true_bound, cap - 1)` / `max(true_bound, -cap)` — it **never expands** `[0, 2^{-134}]` or `[-2^{-134}, 0)` on intermediate `e_0`:
-   - For `y = +0` ONLY when `U_int >= cap`: clamp to `(0, u_cap, 1, CO)` (`[0, cap - 1] subset [0, U_int]`).
-   - For `y = -0` ONLY when `L_int < -cap`: clamp to `(-cap, u_cap, 1, CO)` (`[-cap, -1] subset [L_int, -1]`).
-   Because every honest dot product satisfies `|I| <= I_max < cap`, this intersection is 100% equivalent on all reachable contractions while preventing `S_p = 1, e_0 = -266` subnormal zero rows from inflating `u_top` to `9` (`19` digits).
+3. **Reachability check & strictly-shrinking power-of-2 `±0` clamping**: Reject immediately if `U_int < -I_max(K, S_p)` or `L_int > +I_max(K, S_p)`. Let `k_cap = bit_length(I_max(K, S_p))`, so `cap = 2^{k_cap}` is the smallest **power of 2** strictly greater than `I_max(K, S_p)`, with `u_cap = k_cap / 14` and `m_cap = 2^{k_cap mod 14} in {1, 2, 4, ..., 8192} <= MAX_M_TOP`. Because `I_max < 2 * 128^{S_p + 3}`, we have `cap <= 2 * I_max < 4 * 128^{S_p + 3} << 128^{S_p + 4}` unconditionally, guaranteeing `|L_base| < 128^{S_p + 4}`, `2 * u_cap <= S_p + 3 < M = S_p + 4`, and `q_{M-1} == 0` at exact carry depth `M = S_p + 4` across all `S_p in [1, 75]` and `e_0 in [-266, 254]` (blocking any un-clamped gap such as `S_p = 1, e_0 = -175, Y = -0`). Clamping takes the strict intersection `min(true_bound, cap - 1)` / `max(true_bound, -cap)` — it **never expands** `[0, 2^{-134}]` or `[-2^{-134}, 0)` on intermediate `e_0`:
+   - For `y = +0` ONLY when `U_int >= cap`: clamp to `(0, u_cap, m_cap, CO)` (`[0, cap - 1] subset [0, U_int]`).
+   - For `y = -0` ONLY when `L_int < -cap`: clamp to `(-cap, u_cap, m_cap, CO)` (`[-cap, -1] subset [L_int, -1]`).
+   Because every honest dot product satisfies `|I| <= I_max < cap`, this intersection is 100% equivalent on all reachable contractions while preventing subnormal zero rows from exceeding `M = S_p + 4`.
 
-**Sparsity of `L_base`**: Because `|L_num| <= 1,022 < 2^{10}`, shifting by `g - e_0 = 7 * s_l + r_l` (`r_l in [0, 6]`) yields `|L_num| << r_l <= 65,408 < 128^3`. Hence the signed base-128 expansion `L_base = sum_{s=0}^{M-1} l[s] * 128^s` (`l[s] in [-127, 127]`, matching the sign of `L_base`) has **at most 3 nonzero adjacent digits** `(s_l, s_l + 1, s_l + 2)` (at most 1 digit in the clamped `±0` case).
+**Sparsity of `L_base`**: Because `|L_num| <= 1,022 < 2^{10}`, shifting by `g - e_0 = 7 * s_l + r_l` (`r_l in [0, 6]`) yields `|L_num| << r_l <= 65,408 < 128^3`. Hence the signed base-128 expansion `L_base = sum_{s=0}^{M-1} l[s] * 128^s` (`l[s] in [-127, 127]`, matching the sign of `L_base`) has **at most 3 nonzero adjacent digits** `(s_l, s_l + 1, s_l + 2)` (and exactly 1 nonzero digit `-(1 << (k_cap mod 7))` at `s = k_cap / 7` in the clamped `-0` case).
 
 Exhaustive verification of all `65,280` finite BF16 words (`552,187` `(y, e_0)` boundary triples checking `L_int`, `U_int`, `L_int - 1`, `U_int + 1`, plus all `256` non-finite words rejected) is mechanized in [formal/finite_checks/bf16_carry_collapse.py](../../formal/finite_checks/bf16_carry_collapse.py).
 
@@ -147,7 +147,7 @@ cols[l * K* + k] = eq_lo(l) * sum_{p=0}^{P-1} eq(r_p, p) * sum_j z^j x[p,k,j]  (
 V_W              = rows^T * A * cols = sum_{p,o} eq((r_p, r_o), (p, o)) * C_{p,o}(z)
 ```
 
-The prover computes `V_W` from the weight side and absorbs `V_W` into `Transcript512` **strictly before** squeezing `(tau, rho)` and starting the sumchecks.
+The prover computes `V_W[t]` for each tile `t in 0..tile_count` covered by a witness chunk from the weight side and absorbs all `V_W[t]` into `Transcript512` **strictly before** squeezing `(tau, rho)` and starting the sumchecks. When a witness chunk packs `tile_count > 1` tiles (`tile_count <= 64`, padded to `T* = tile_count.next_power_of_two()`), the transcript also squeezes `r_tile in F^{log2(T*)}` (`log2(T*) <= 6` bits, charged in §5.2) alongside `(r_p, r_o, z)` before absorbing `V_W[0..tile_count]`, and the chunk's unified sumcheck target folds all covered tiles as `V_W_chunk = sum_{t=0}^{tile_count - 1} eq(r_tile, t) * V_W[t]` (with `eq((r_tile, r_p, r_o), idx)` addressing `(t, p, o)` across the chunk).
 
 #### 3.2 Unified Rounding Sumcheck (Stage A Degree 3 / Stage B Degree 4)
 
@@ -157,7 +157,7 @@ With uniform `tau in F^n` and batching challenge `rho in F` (using distinct powe
 aux * S_low - is_oo == 0,    where S_low := d_top + sum_{u < u_top} d_u
 ```
 
-unifies all three boundary modes: on `CC` (`is_oo = 0`) it forces `S_low = 0` whenever `aux = 1`; on `OO` (`is_oo = 1`) it enforces `S_low * aux = 1` (so `Delta >= 1`); and on `CO` (`is_oo = 0`, with `aux = 0` enforced by `H_co * aux = 0`) it holds trivially. Crucially, `H_{>=u}` enforces `d_u = 0` for all `u >= u_top`, AND `S_low` explicitly masks to `u < u_top`, blocking an adversarial prover from setting an unused `d_u = 1` (`u >= u_top`) to satisfy `aux * S_low = 1` on a forged `OpenOpen` exact lower midpoint (`Delta = 0`).
+unifies all three boundary modes: on `CC` (`is_oo = 0`) it forces `S_low = 0` whenever `aux = 1`; on `OO` (`is_oo = 1`) it enforces `S_low * aux = 1` (so `Delta >= 1`); and on `CO` (`is_oo = 0`, with `aux = 0` enforced by `H_co * aux = 0`) it holds trivially. Crucially, `H_{>=u}` enforces `sum_{u >= u_top} d_u == 0`, AND `S_low` explicitly masks to `u < u_top`, blocking an adversarial prover from setting an unused `d_u = 1` (`u >= u_top`) to satisfy `aux * S_low = 1` on a forged `OpenOpen` exact lower midpoint (`Delta = 0`). Notice that `sum_{u >= u_top} d_u == 0` requires **no** separate per-`u` powers of `rho`: because every `d_u in [0, 16,383]` is enforced non-negative via `range_14` and `U <= 39`, we have `0 <= sum_{u >= u_top} d_u <= 39 * 16,383 = 638,937 < p = 2^31 - 1`, so the sum vanishes modulo `p` **if and only if** `d_u == 0` in `Z` for every `u >= u_top` (zero inter-limb cancellation is possible).
 
 Define the Stage A public multilinear extensions (each degree `1` in every bit of `x in {0, 1}^n` because the public indicator is multiplied into `eq` on `{0, 1}^n` before multilinear extension):
 
@@ -237,8 +237,8 @@ All frames enforce fail-closed 16-byte headers (`magic || version || 0x00 0x00 0
 6. `absorb_phase1_root(b"rounding-witness-root", &wit_root_c)` for **every** witness chunk `c in 0..C` in canonical order.
 7. `begin_lookup_phase(&mu_stack_root, 0)` binding the combined `mu_stack` commitment across **all** `M_part` partitions strictly BEFORE any lookup or algebraic challenge (`Q49-1r` `GUARDRAIL-2`).
 8. Squeeze the session-shared lookup triplet `beta, alpha, gamma` (`ChallengePhase::Sz`, reject poles `alpha in [0, 65,535]` without resampling).
-9. Squeeze `r_p`, `r_lo`, `r_hi`, `z` (`ChallengePhase::Sumcheck`).
-10. Absorb `V_W` for each tile strictly BEFORE squeezing `tau, rho`.
+9. Squeeze `r_tile` (if `tile_count > 1`, `log2(T*) <= 6` bits), `r_p`, `r_lo`, `r_hi`, `z` (`ChallengePhase::Sumcheck`).
+10. Absorb `V_W[0..tile_count]` for every covered tile strictly BEFORE squeezing `tau, rho`, and form `V_W_chunk = sum_t eq(r_tile, t) * V_W[t]`.
 11. Squeeze `tau, rho`, execute the unified degree-3 sumcheck, and absorb all `s*` column claims (`begin_typed_claim_batch` + `absorb_virtual_claim`).
 12. Execute `BDT-GKR` fraction-tree sumchecks and absorb all `r_lut` column claims.
 13. Squeeze `eta_col, eta_pt` (`ChallengePhase::Rlc`), execute multi-point folding sumcheck (`r_pcs`).
@@ -266,16 +266,18 @@ Using the exact conservative RBR master bound from [docs/spec/03-pq-qrom-securit
 | Round component (5-reply `Llama 3.1 8B` session) | Formula | Exact numerator |
 | :--- | :--- | ---: |
 | Weight carry-collapse polynomial identities (`336` tiles, multilinear `r_p`) | `336 * (log2(P*=8192)=13 + log2(R*=8192)=13 + M_max-1=78)` | `34,944` |
-| Unified rounding sumchecks (`64` chunks, conservative Stage B deg-4 budget, `n <= 25`, `M <= 79`, `rho^4`) | `64 * (25 + 78 + 25 + 4 + 4 * 25)` | `14,848` |
+| Unified rounding sumchecks (`64` chunks, conservative Stage B deg-4 + `r_tile <= 6`, `n <= 25`, `M <= 79`, `rho^4`) | `64 * (25 + 78 + 25 + 4 + 4 * 25 + 6)` | `15,232` |
 | Multi-point evaluation folding sumchecks (`64` chunks, `n <= 25`, deg 2 + denom + col RLC) | `64 * (2 * 25 + 4)` | `3,456` |
-| `Q49-1r` `BDT-GKR` shared-epoch lookups (`range_16` + `range_14`, `M_part = 1,024`, GKR + `NC-1342` dual-point selector) | `65,535 + 16,383 + 1,023 + 2,059` | `85,000` |
+| `Q49-1r` shared-epoch table degrees & RLC (`range_16` + `range_14`, `M_part = 1,024`) | `65,535 + 16,383 + (1,024 - 1)` | `82,941` |
+| Per-chunk binary fraction-tree GKR proofs (`64` chunks × `2` tables = `128` trees of depth `<= 27`, matching §4 `bdt_gkr_proofs`) | `128 * (1 + sum_{d=1}^{26} (3*d + 2)) = 128 * 1,106` | `141,568` |
+| `NC-1342` dual-point selector reserve (`128` trees × `2 * 24`) | `128 * 48` | `6,144` |
 | Recursive PCS interlevel charges (`336` weight `4`-lvl + `64` witness `5`-lvl) | `336 * 27 + 64 * 36` | `11,376` |
-| **Total algebraic numerator `N_alg`** | Sum of all rounds | **`149,624`** (`<= 520,191`, `28.76%` used) |
+| **Total algebraic numerator `N_alg`** | Sum of all rounds | **`295,661`** (`<= 520,191`, `56.84%` used) |
 
 Evaluating `eps_WorldB = 8 * 2^20 * (2 * 2^100 + 1)^2 * (d_16 / (|F| - 65,536) + d_14 / (|F| - 16,384) + (N_alg - d_16 - d_14) / |F| + eps_PCS)`:
 
 - Over **`Ext16M31`** (`|F| = p^16`, `eps_PCS <= 2^{-385.91}`): **`160.91` bits** (`>= 128.00` bits, `+32.91` bits margin).
-- Even if `N_alg = 149,624` (with exact pole-adjusted denominators) is tested against the `12-M31` Zero-PoW numerator cap `520,191` (`eps_PCS = 2^{-360}`): **`129.77` bits** (`>= 128.00` bits, `370,567` numerator headroom).
+- Even if `N_alg = 295,661` (with exact pole-adjusted denominators and all `128` per-chunk GKR trees budgeted individually) is tested against the `12-M31` Zero-PoW numerator cap `520,191` (`eps_PCS = 2^{-360}`): **`128.80` bits** (`>= 128.00` bits, `224,530` numerator headroom).
 
 ### 6. Comparative Analysis: Carry-Collapse (`OBRS` v1) vs Per-Output Ziv-Window + Kulisch Fallback
 
@@ -288,7 +290,7 @@ Evaluating `eps_WorldB = 8 * 2^20 * (2 * 2^100 + 1)^2 * (d_16 / (|F| - 65,536) +
 | Stage A receipt bytes (`DerivedRoofline`) | `119.44 GB` (measured) | N/A (blocked by weight-mask blowup) | **`~18.68 GB`** (`15.39 GB Y + 2.70 GB OBPO + 0.48 GB OBRS + 0.11 GB`) |
 | Stage B receipt bytes (`DerivedRoofline`) | N/A | N/A | **`~3.3 GB`** (committed `Y` + `65,280`-entry `bf16_cell_lut`) |
 | Verifier work per output (Stage A) | Unpack `~10` diags x 2 + `29 ns` round | High (per-anchor bounds + Kulisch) | **`~2` Ext16 muls + `3` adds/out (bucket trick, `O(1)` in `M, U`)** |
-| Policy 3 & World B PQ-QROM | `386.16b` PCS (public) | Requires large `Native-FP` round delta | **`385.91b` PCS, `160.91b` World B (`N_alg = 149,624 <= 520,191`)** |
+| Policy 3 & World B PQ-QROM | `386.16b` PCS (public) | Requires large `Native-FP` round delta | **`385.91b` PCS, `160.91b` World B (`N_alg = 295,661 <= 520,191`)** |
 
 ### 7. Stage A -> Stage B Algebraic Composition (`RoundingOutputOracle<F>`)
 
@@ -421,7 +423,7 @@ pub fn verify_succinct_bf16_rounding(
 2. **Position-level Ziv diagonal truncation (`s >= s_cut(p)`)**: Rejected because the registered weight matrix `A` couples `i` and `j` into `s = i + j` inside `rows^T A cols`; dropping `s < s_cut` breaks rank-1 factorization in `(i, j)` and requires `d_w ~ 6` weight openings per tile (`16.2 GB` vs `2.70 GB`).
 3. **Unpacked base-128 residual digits (`d_s in [0, 127]` at every `s`)**: Rejected because folding pairs of base-128 digits into radix-`128^2 = 16,384` limbs (`D_even(z) = sum d_u z^{2u}`) cuts residual witness cells and lookups by `2x` while keeping the `Wide23` carry span (`1,069,604,991`) strictly below `HALF_M31` (`1,073,741,823`).
 4. **Skipping odd carries via `16,384 * q` (`(128^2 - z^2)`)**: Rejected because eliminating `q_{2u}` multiplies `C_{2u+1}` (`<= 528.5M`) by `128`, producing `~2^{36} >> HALF_M31` and breaking `M31` integer faithfulness (`AGENTS.md §3.1`).
-5. **Running PCS witness commitments over `Ext12M31`**: Rejected because Policy 3 proximity error `2 * log_rows * (e + 1) / p^{12}` exceeds `2^{-360}` at `log_cols >= 18` ([formal/obligations.json](../../formal/obligations.json) `FO-PCS-3`). Running over `Ext16M31` clears `385.91 >= 360` bits unconditionally while keeping the conservative `GR-4` World B numerator (`150,088 <= 520,191`) inside even the `12-M31` budget.
+5. **Running PCS witness commitments over `Ext12M31`**: Rejected because Policy 3 proximity error `2 * log_rows * (e + 1) / p^{12}` exceeds `2^{-360}` at `log_cols >= 18` ([formal/obligations.json](../../formal/obligations.json) `FO-PCS-3`). Running over `Ext16M31` clears `385.91 >= 360` bits unconditionally while keeping the conservative `GR-4` World B numerator (`295,661 <= 520,191`) inside even the `12-M31` budget.
 6. **Entropy coding `OBPC` v2 diagonals alone (Bet 4)**: Complementary for legacy `OBPC`, but bounded by Shannon entropy of `7.7B x 9.35` diagonals (`~85–105 GB` floor), incapable of breaking `6x` on `1 GB/s` NVMe.
 
 ## Drawbacks
@@ -439,7 +441,7 @@ pub fn verify_succinct_bf16_rounding(
 
 ## Testing Strategy
 
-1. **Reproducible Python finite check (`formal/finite_checks/bf16_carry_collapse.py`)**: Runs in CI under `python3 -B formal/check.py`, checking all `65,280` finite BF16 words, `256` non-finite words, `HALF_M31` spans, `10` adversarial rounding vectors, Policy 3 (`385.91b >= 360b`), World B (`160.91b >= 128b`), and deterministic Q44 opening bounds.
+1. **Reproducible Python finite check (`formal/finite_checks/bf16_carry_collapse.py`)**: Runs in CI under `python3 -B formal/check.py`, checking all `65,280` finite BF16 words, `256` non-finite words, `HALF_M31` spans, `24` adversarial rounding and `±0` clamping vectors (including `S_p = 1, e_0 = -175, Y = -0` at exact `M = S_p + 4`), Policy 3 (`385.91b >= 360b`), World B (`160.91b >= 128b`, `N_alg = 295,661 <= 520,191`), and deterministic Q44 opening bounds.
 2. **Exhaustive Rust oracle & differential tests (`crates/oboro-ir`)**:
    - Exhaustive test of `bf16_rounding_cell` across all `65,536` `u16` patterns against `ExactDot::round_bf16`.
    - `100,000`-row randomized + adversarial differential suite up to `K = 16,384` covering exact midpoints, `2^{-266}` sticky bits, 536-bit cancellations, `Narrow16` and forced `Wide23` escalation, `S_p = 1` subnormal `±0` clamping, and coarse grids `e_0 > g`.

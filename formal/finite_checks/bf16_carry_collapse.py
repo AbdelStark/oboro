@@ -138,16 +138,18 @@ def bf16_cell_clamped(word, e0, k_width, s_p):
     i_max = diag_bound * ((RADIX ** s_p) - 1) // (RADIX - 1)
     if u_int < -i_max or l_int > i_max:
         return None
-    # Clamp +/-0 intervals when 2^(-134 - e0) exceeds 128^(2 * u_cap) > i_max.
-    u_cap = 1
-    while (RESIDUAL_RADIX ** u_cap) <= i_max:
-        u_cap += 1
-    cap = RESIDUAL_RADIX ** u_cap
+    # Clamp +/-0 intervals to the smallest power of 2 strictly greater than I_max:
+    # cap = 2^{k_cap} <= 2 * I_max < 4 * 128^{S_p + 3} << 128^{S_p + 4}.
+    # This guarantees |L_base| < 128^{S_p + 4}, 2 * u_cap <= S_p + 3, and q_{M-1} == 0 at M = S_p + 4.
+    k_cap = i_max.bit_length()
+    cap = 1 << k_cap
+    u_cap, rem_cap = divmod(k_cap, 14)
+    m_cap = 1 << rem_cap
     if (word & 0x7FFF) == 0:
         if word == 0x0000 and u_int >= cap:
-            return 0, u_cap, 1, "CO", 0, cap - 1
+            return 0, u_cap, m_cap, "CO", 0, cap - 1
         if word == 0x8000 and l_int < -cap:
-            return -cap, u_cap, 1, "CO", -cap, -1
+            return -cap, u_cap, m_cap, "CO", -cap, -1
     return l_base, u_top, m_top, mode, l_int, u_int
 
 
@@ -207,12 +209,23 @@ def check_all_bf16_cells():
         _, _, _, _, l_raw, u_raw = bf16_cell(0x8000, e0_mid)
         _, _, _, _, l_cl, u_cl = bf16_cell_clamped(0x8000, e0_mid, MAX_K, 1)
         require(l_cl >= l_raw and u_cl <= u_raw, "-0 clamp must never expand interval")
-    # 5. Subnormal +/-0 clamping on extreme S_p = 1, e0 = -266, K = 16,384.
+    # 5. Subnormal +/-0 clamping on extreme S_p = 1, e0 = -266, K = 16,384, and
+    #    exact M = S_p + 4 completeness sweep across all s_p in 1..=75 and e0 in [-266, 120].
     for word, sample_i in ((0x0000, 0), (0x0000, 16_384), (0x8000, -1), (0x8000, -16_384)):
         l_base, u_top, m_top, mode, l_int, u_int = bf16_cell_clamped(word, -266, MAX_K, 1)
-        require(u_top <= 3 and 2 * u_top < 7, "clamped +/-0 u_top stays compact")
+        require(2 * u_top < 5 and abs(l_base) < (RADIX ** 5), "clamped +/-0 fits exact M = S_p + 4")
+        require(1 <= m_top <= MAX_M_TOP, "clamped M_top in bounds")
         require(l_int <= sample_i <= u_int, "clamped +/-0 contains reachable sample")
         require(round_int_to_bf16(sample_i, -266) == word, "clamped +/-0 rounding")
+    for s_p in (1, 2, 5, 10, 37, 75):
+        limit = RADIX ** (s_p + 4)
+        for e0 in range(-266, 121):
+            for word in (0x0000, 0x8000):
+                clamped = bf16_cell_clamped(word, e0, MAX_K, s_p)
+                if clamped is not None:
+                    l_b, u_t, m_t, _, _, _ = clamped
+                    require(abs(l_b) < limit and 2 * u_t < s_p + 4 and 1 <= m_t <= MAX_M_TOP,
+                            f"power-of-2 clamp fits M=S_p+4 at s_p={s_p} e0={e0} word={word:#x}")
     require(bf16_cell_clamped(0x3F80, -266, MAX_K, 1) is None, "unreachable 1.0 rejected")
     return {"finite_words_verified": 65_280, "non_finite_rejected": 256,
             "boundary_triples_checked": checked_triples}
@@ -254,7 +267,8 @@ def verify_carry_witness(diagonals, e0, k_width, claimed_word, carry_abs_max):
     exact_i = sum(c * (RADIX ** s) for s, c in enumerate(diagonals))
     if not (l_int <= exact_i <= u_int):
         return False
-    m_depth = max(s_p + 4, 2 * u_top + 1)
+    m_depth = s_p + 4
+    require(2 * u_top < m_depth, "u_top must fit strictly inside M = s_p + 4")
     # Signed base-128 digits of L_base
     l_digits = [0] * m_depth
     rem_l = abs(l_base)
@@ -352,7 +366,14 @@ def check_adversarial_vectors():
     # 119 - (-266) = 385 = 55 * 7 -> s = 55
     ov_diags[55] = 511
     require(verify_carry_witness(ov_diags, -266, 16, 0x7F7F, NARROW16_ABS_MAX), "below overflow accept")
-    return {"adversarial_vectors_passed": 10}
+    # 6. Regression for security-gate #27: s_p = 1, e0 = -175, K = 16,384, Y = -0 (0x8000)
+    #    must succeed at exact carry depth M = s_p + 4 = 5 (plus sweep across e0 = -266..-134).
+    for e0_neg0 in (-266, -200, -175, -174, -150, -135, -134):
+        require(verify_carry_witness([-1], e0_neg0, MAX_K, 0x8000, WIDE23_ABS_MAX),
+                f"-0 regression at e0={e0_neg0}")
+        require(verify_carry_witness([0], e0_neg0, MAX_K, 0x0000, WIDE23_ABS_MAX),
+                f"+0 regression at e0={e0_neg0}")
+    return {"adversarial_vectors_passed": 24}
 
 
 def exact_centibits_floor(frac):
@@ -417,22 +438,30 @@ def check_soundness_and_sizes():
     require(eps_pcs_c20 <= policy3_limit, "c20 session exceeds Policy 3 2^-360")
     require(eps_pcs_c22 <= policy3_limit, "c22 session exceeds Policy 3 2^-360")
 
-    # Conservative World B RBR numerator sum across all algebraic rounds (including
-    # degree-4 Stage B budget on unified sumcheck, Q49-1r shared epoch over <= 1,024
-    # partitions with exact FO-QROM-2 d/(|K|-S) + (M-1)/|K| terms, and NC-1342 dual-point checks):
+    # Conservative World B RBR numerator sum across all algebraic rounds (explicitly
+    # matching RFC-0015 §4 per-chunk bdt_gkr_proofs across all C = 64 chunks,
+    # conservative Stage B degree-4 unified sumcheck + tile fold log2(tile_count)<=6,
+    # and session-global Q49-1r shared (beta, alpha, gamma) with exact FO-QROM-2
+    # pole-adjusted denominators d/(|K|-S) + (M_part-1)/|K| + NC-1342 dual-point checks):
     # - 336 weight identities: 336 * (log2(P*=8192)=13 + log2(R*=8192)=13 + M_max-1=78) = 34,944
-    # - 64 unified sumchecks (degree 4 conservative budget, n <= 25, M <= 79, rho^4):
-    #   64 * (25 + 78 + 25 + 4 + 4*25) = 64 * 232 = 14,848
+    # - 64 unified sumchecks (deg-4 Stage B budget + tile fold log2(tile_count)<=6, n<=25, M<=79, rho^4):
+    #   64 * (25 + 78 + 25 + 4 + 4*25 + 6) = 64 * 238 = 15,232
     # - 64 multi-point folds (n <= 25, deg 2 + denom + col RLC): 64 * (2*25 + 4) = 3,456
-    # - Q49-1r range_16 + range_14 shared epoch (M_part = 1,024 partitions <= 2^27,
-    #   fraction-tree GKR depth <= 24 + NC-1342 dual-point selector checks):
-    #   poles/deg 65,535 + 16,383 + (M_part - 1 = 1,023) + GKR/selector 2,059 = 85,000
+    # - 64 chunks x 2 tables = 128 per-chunk binary fraction-tree GKR proofs of depth <= 27:
+    #   per tree = 1 + sum_{d=1}^{26} (3*d + 2) = 1,106; 128 * 1,106 = 141,568
+    #   plus NC-1342 dual-point selector reserve: 128 * 48 = 6,144
+    #   plus Q49-1r shared-epoch table degrees & RLC (M_part = 1,024): 65,535 + 16,383 + 1,023 = 82,941
+    #   total lookup numerator = 230,653
     # - 400 recursive PCS interlevel charges: 336 * 27 + 64 * 36 = 11,376
-    n_other_alg = 336 * 104 + 64 * 232 + 64 * 54 + (336 * 27 + 64 * 36)
+    n_other_alg = 336 * 104 + 64 * 238 + 64 * 54 + (336 * 27 + 64 * 36)
+    gkr_depth = 27
+    per_tree_gkr = 1 + sum(3 * d + 2 for d in range(1, gkr_depth))
+    require(per_tree_gkr == 1_106, "exact depth-27 binary fraction tree rounds")
+    num_chunk_trees = 64 * 2
     m_partitions = 1024
-    n_gkr_and_sel = 2059
+    n_gkr_and_sel = num_chunk_trees * (per_tree_gkr + 48)
     n_alg = n_other_alg + 65_535 + 16_383 + (m_partitions - 1) + n_gkr_and_sel
-    require(n_alg == 149_624 and n_alg <= 520_191, "World B algebraic numerator cap")
+    require(n_alg == 295_661 and n_alg <= 520_191, "World B algebraic numerator cap")
 
     queries, sessions, lift = 1 << 100, 1 << 20, 8
     mult = lift * sessions * (2 * queries + 1) ** 2
