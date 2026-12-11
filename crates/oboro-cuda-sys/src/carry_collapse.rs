@@ -10,6 +10,10 @@ use oboro_core::ZeroizeOnDrop;
 pub const CC_REGIME_NARROW16: u8 = 0x01;
 /// `Wide23` carry regime byte (`q_s in [-2^22, 2^22 - 1]`, 2 M31 cells/carry).
 pub const CC_REGIME_WIDE23: u8 = 0x02;
+/// Stage B bit OR'd into the regime byte (`packed_cfg[31]`): appends the
+/// committed `y_words` column at `y_col_index = inner_cols` (`0` on padded rows)
+/// and folds `y_words` into `range_16` (`mu_16`).
+pub const CC_REGIME_FLAG_COMMIT_Y_COL: u8 = 0x80;
 
 /// Status bit in `CarryCollapseMeta::status_flags`: at least one honest carry
 /// exceeded `Narrow16` (`[-32_768, 32_767]`) and requires `Wide23` escalation.
@@ -77,6 +81,17 @@ pub struct CarryCollapseLeavesOutput {
     pub leaves: Vec<[u8; 64]>,
 }
 
+/// Output of [`CudaDevice::stage_b_carry_collapse_witness_leaves`] (Stage B hidden
+/// layers: zero `W_wit` AND zero `Y[p,o]` PCIe D2H — only 32 B metadata, histograms,
+/// and salted Merkle leaves cross PCIe).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StageBCommittedLeavesOutput {
+    pub meta: CarryCollapseMeta,
+    pub mu_16: Vec<u32>,
+    pub mu_14: Vec<u32>,
+    pub leaves: Vec<[u8; 64]>,
+}
+
 fn check_common_inputs(
     diagonals: &[i32],
     e0_per_row: &[i32],
@@ -106,6 +121,7 @@ fn check_emit_geometry(
     u_limbs: usize,
     carry_depth: usize,
     regime: u8,
+    commit_y_col: bool,
 ) -> Result<usize, DeviceError> {
     if !(2..=MAX_CARRY_DEPTH).contains(&carry_depth)
         || 2 * u_limbs >= carry_depth
@@ -114,7 +130,7 @@ fn check_emit_geometry(
         return Err(DeviceError::Shape);
     }
     let num_carries = carry_depth - 1;
-    let cols_16 = num_carries + 2;
+    let cols_16 = num_carries + if commit_y_col { 3 } else { 2 };
     let padded_cols_16 = cols_16.next_power_of_two();
     let cols_14 = if regime == CC_REGIME_WIDE23 {
         u_limbs + 2 * num_carries
@@ -140,7 +156,7 @@ fn check_emit_geometry(
     } else {
         num_carries
     };
-    Ok(u_limbs + 2 + carry_cols)
+    Ok(u_limbs + 2 + carry_cols + usize::from(commit_y_col))
 }
 
 #[cfg(any(oboro_hopper_image, test))]
@@ -217,7 +233,7 @@ impl CudaDevice {
                 live_rows as u32,
                 k_width as u32,
                 packed_cfg,
-                padded_rows as u32,
+                u64::from(padded_rows as u32),
             )?;
             let meta = CarryCollapseMeta::from_words(&raw[..META_U32_LEN]);
             let served_words = unpack_served_words_from_u32(
@@ -229,7 +245,56 @@ impl CudaDevice {
         }
         #[cfg(not(oboro_hopper_image))]
         {
-            let _ = padded_rows;
+            let _ = (live_rows, padded_rows);
+            Err(DeviceError::Unavailable)
+        }
+    }
+
+    /// 32-byte metadata-only probe for Stage B hidden layers (`served_words_out == NULL`,
+    /// zero `Y[p,o]` D2H transfer).
+    pub fn carry_collapse_probe_meta_only(
+        &self,
+        diagonals: &[i32],
+        e0_per_row: &[i32],
+        served_words_in: Option<&[u16]>,
+        k_width: usize,
+        s_p: usize,
+    ) -> Result<CarryCollapseMeta, DeviceError> {
+        let (live_rows, padded_rows) =
+            check_common_inputs(diagonals, e0_per_row, served_words_in, k_width, s_p)?;
+        let served_in = served_words_in.unwrap_or(&[]);
+        check_bytes(
+            [
+                diagonals.len(),
+                e0_per_row.len(),
+                META_U32_LEN,
+                served_in.len(),
+            ],
+            [4, 4, 4, 2],
+            self.arena.cap_bytes(),
+        )?;
+        #[cfg(oboro_hopper_image)]
+        {
+            let mut raw = vec![0u32; META_U32_LEN];
+            let packed_cfg = (s_p as u32) | (u32::from(CC_REGIME_WIDE23) << 24);
+            let packed_index = u64::from(padded_rows as u32) | (1u64 << 32);
+            self.driver.carry_collapse(
+                diagonals,
+                e0_per_row,
+                served_in,
+                &mut raw,
+                live_rows as u32,
+                k_width as u32,
+                packed_cfg,
+                packed_index,
+            )?;
+            let meta = CarryCollapseMeta::from_words(&raw[..META_U32_LEN]);
+            raw.zeroize_in_place();
+            Ok(meta)
+        }
+        #[cfg(not(oboro_hopper_image))]
+        {
+            let _ = (live_rows, padded_rows);
             Err(DeviceError::Unavailable)
         }
     }
@@ -248,9 +313,64 @@ impl CudaDevice {
         carry_depth: usize,
         regime: u8,
     ) -> Result<CarryCollapseOutput, DeviceError> {
+        self.carry_collapse_witness_inner(
+            diagonals,
+            e0_per_row,
+            served_words_in,
+            k_width,
+            s_p,
+            u_limbs,
+            carry_depth,
+            regime,
+            false,
+        )
+    }
+
+    /// Build the RFC-0015 Stage B committed-`Y` Carry-Collapse witness matrix
+    /// (`[inner_cols..., y_words]` with `y_words == 0` on padded rows) and combined
+    /// Stage B `mu_16` / `mu_14` histograms on the GPU.
+    #[allow(clippy::too_many_arguments)]
+    pub fn stage_b_carry_collapse_witness(
+        &self,
+        diagonals: &[i32],
+        e0_per_row: &[i32],
+        served_words_in: Option<&[u16]>,
+        k_width: usize,
+        s_p: usize,
+        u_limbs: usize,
+        carry_depth: usize,
+        regime: u8,
+    ) -> Result<CarryCollapseOutput, DeviceError> {
+        self.carry_collapse_witness_inner(
+            diagonals,
+            e0_per_row,
+            served_words_in,
+            k_width,
+            s_p,
+            u_limbs,
+            carry_depth,
+            regime,
+            true,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn carry_collapse_witness_inner(
+        &self,
+        diagonals: &[i32],
+        e0_per_row: &[i32],
+        served_words_in: Option<&[u16]>,
+        k_width: usize,
+        s_p: usize,
+        u_limbs: usize,
+        carry_depth: usize,
+        regime: u8,
+        commit_y_col: bool,
+    ) -> Result<CarryCollapseOutput, DeviceError> {
         let (live_rows, padded_rows) =
             check_common_inputs(diagonals, e0_per_row, served_words_in, k_width, s_p)?;
-        let num_cols = check_emit_geometry(padded_rows, u_limbs, carry_depth, regime)?;
+        let num_cols =
+            check_emit_geometry(padded_rows, u_limbs, carry_depth, regime, commit_y_col)?;
         let y_u32_words = live_rows.div_ceil(2);
         let wit_words = num_cols
             .checked_mul(padded_rows)
@@ -277,10 +397,16 @@ impl CudaDevice {
             raw.try_reserve_exact(out_u32_words)
                 .map_err(|_| DeviceError::Allocation)?;
             raw.resize(out_u32_words, 0u32);
+            let regime_byte = regime
+                | if commit_y_col {
+                    CC_REGIME_FLAG_COMMIT_Y_COL
+                } else {
+                    0
+                };
             let packed_cfg = (s_p as u32)
                 | ((u_limbs as u32) << 8)
                 | ((carry_depth as u32) << 16)
-                | (u32::from(regime) << 24);
+                | (u32::from(regime_byte) << 24);
             self.driver.carry_collapse(
                 diagonals,
                 e0_per_row,
@@ -289,7 +415,7 @@ impl CudaDevice {
                 live_rows as u32,
                 k_width as u32,
                 packed_cfg,
-                padded_rows as u32,
+                u64::from(padded_rows as u32),
             )?;
             let meta = CarryCollapseMeta::from_words(&raw[..META_U32_LEN]);
             let y_end = META_U32_LEN + y_u32_words;
@@ -332,9 +458,86 @@ impl CudaDevice {
         twiddles: &[u32],
         salts: &[[u8; 64]],
     ) -> Result<CarryCollapseLeavesOutput, DeviceError> {
+        self.carry_collapse_witness_leaves_inner(
+            source_id,
+            diagonals,
+            e0_per_row,
+            served_words_in,
+            k_width,
+            s_p,
+            u_limbs,
+            carry_depth,
+            regime,
+            false,
+            false,
+            twiddles,
+            salts,
+        )
+    }
+
+    /// Fused Stage B hidden-layer HBM Carry-Collapse (with committed `y_words`
+    /// column + `range_16` inclusion) -> `M31` witness lift -> forward Circle FFT ->
+    /// salted SHA-512 Merkle leaves. Neither `W_wit`, its Circle codeword, nor
+    /// `Y[p,o]` ever leaves device HBM.
+    #[allow(clippy::too_many_arguments)]
+    pub fn stage_b_carry_collapse_witness_leaves(
+        &self,
+        source_id: u32,
+        diagonals: &[i32],
+        e0_per_row: &[i32],
+        served_words_in: Option<&[u16]>,
+        k_width: usize,
+        s_p: usize,
+        u_limbs: usize,
+        carry_depth: usize,
+        regime: u8,
+        twiddles: &[u32],
+        salts: &[[u8; 64]],
+    ) -> Result<StageBCommittedLeavesOutput, DeviceError> {
+        let out = self.carry_collapse_witness_leaves_inner(
+            source_id,
+            diagonals,
+            e0_per_row,
+            served_words_in,
+            k_width,
+            s_p,
+            u_limbs,
+            carry_depth,
+            regime,
+            true,
+            true,
+            twiddles,
+            salts,
+        )?;
+        Ok(StageBCommittedLeavesOutput {
+            meta: out.meta,
+            mu_16: out.mu_16,
+            mu_14: out.mu_14,
+            leaves: out.leaves,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn carry_collapse_witness_leaves_inner(
+        &self,
+        source_id: u32,
+        diagonals: &[i32],
+        e0_per_row: &[i32],
+        served_words_in: Option<&[u16]>,
+        k_width: usize,
+        s_p: usize,
+        u_limbs: usize,
+        carry_depth: usize,
+        regime: u8,
+        commit_y_col: bool,
+        omit_served_out: bool,
+        twiddles: &[u32],
+        salts: &[[u8; 64]],
+    ) -> Result<CarryCollapseLeavesOutput, DeviceError> {
         let (live_rows, padded_rows) =
             check_common_inputs(diagonals, e0_per_row, served_words_in, k_width, s_p)?;
-        let num_cols = check_emit_geometry(padded_rows, u_limbs, carry_depth, regime)?;
+        let num_cols =
+            check_emit_geometry(padded_rows, u_limbs, carry_depth, regime, commit_y_col)?;
         let n = salts.len();
         if n < 2
             || !n.is_power_of_two()
@@ -360,11 +563,15 @@ impl CudaDevice {
             .and_then(|v| v.checked_add(served_in_bytes))
             .ok_or(DeviceError::Shape)?;
 
-        let hdr_bytes = live_rows
-            .checked_mul(2)
-            .and_then(|v| v.checked_add(32))
-            .and_then(|v| v.checked_next_multiple_of(64))
-            .ok_or(DeviceError::Shape)?;
+        let hdr_bytes = if omit_served_out {
+            64
+        } else {
+            live_rows
+                .checked_mul(2)
+                .and_then(|v| v.checked_add(32))
+                .and_then(|v| v.checked_next_multiple_of(64))
+                .ok_or(DeviceError::Shape)?
+        };
         let mu_bytes = (RANGE16_TABLE_LEN + RANGE14_TABLE_LEN) * 4;
         let out_bytes = hdr_bytes
             .checked_add(mu_bytes)
@@ -428,14 +635,21 @@ impl CudaDevice {
                 .map_err(|_| DeviceError::Allocation)?;
             raw.resize(out_bytes, 0u8);
 
+            let regime_byte = regime
+                | if commit_y_col {
+                    CC_REGIME_FLAG_COMMIT_Y_COL
+                } else {
+                    0
+                };
             let packed_cfg = (s_p as u32)
                 | ((u_limbs as u32) << 8)
                 | ((carry_depth as u32) << 16)
-                | (u32::from(regime) << 24);
+                | (u32::from(regime_byte) << 24);
             let packed_index = u64::from(source_id)
                 | (u64::from(n.ilog2()) << 32)
                 | (u64::from(padded_rows.ilog2()) << 40)
-                | (u64::from(u8::from(served_words_in.is_some())) << 48);
+                | (u64::from(u8::from(served_words_in.is_some())) << 48)
+                | (u64::from(u8::from(omit_served_out)) << 49);
 
             let launch_res = self.driver.carry_collapse_leaves(
                 diagonals,
@@ -453,7 +667,11 @@ impl CudaDevice {
 
             let meta_words = read_u32_le_slice(&raw[..32]);
             let meta = CarryCollapseMeta::from_words(&meta_words);
-            let served_words = read_u16_le_slice(&raw[32..], live_rows);
+            let served_words = if omit_served_out {
+                Vec::new()
+            } else {
+                read_u16_le_slice(&raw[32..], live_rows)
+            };
             let mu16_end = hdr_bytes + RANGE16_TABLE_LEN * 4;
             let mu14_end = mu16_end + RANGE14_TABLE_LEN * 4;
             let mu_16 = read_u32_le_slice(&raw[hdr_bytes..mu16_end]);
@@ -512,18 +730,40 @@ mod tests {
             Err(DeviceError::Shape)
         );
 
-        assert_eq!(check_emit_geometry(4, 2, 5, CC_REGIME_NARROW16), Ok(8));
-        assert_eq!(check_emit_geometry(4, 2, 5, CC_REGIME_WIDE23), Ok(12));
+        assert_eq!(
+            check_emit_geometry(4, 2, 5, CC_REGIME_NARROW16, false),
+            Ok(8)
+        );
+        assert_eq!(
+            check_emit_geometry(4, 2, 5, CC_REGIME_WIDE23, false),
+            Ok(12)
+        );
+        assert_eq!(
+            check_emit_geometry(4, 2, 5, CC_REGIME_NARROW16, true),
+            Ok(9)
+        );
+        assert_eq!(check_emit_geometry(4, 2, 5, CC_REGIME_WIDE23, true), Ok(13));
         // 2 * u_limbs must be strictly less than carry_depth.
         assert_eq!(
-            check_emit_geometry(4, 2, 4, CC_REGIME_NARROW16),
+            check_emit_geometry(4, 2, 4, CC_REGIME_NARROW16, false),
             Err(DeviceError::Shape)
         );
         // Unknown regime byte rejected.
-        assert_eq!(check_emit_geometry(4, 0, 2, 0x03), Err(DeviceError::Shape));
-        // Partition cap 2^27 enforced.
         assert_eq!(
-            check_emit_geometry(1 << 25, 0, 5, CC_REGIME_NARROW16),
+            check_emit_geometry(4, 0, 2, 0x03, false),
+            Err(DeviceError::Shape)
+        );
+        // Partition cap 2^27 enforced (and Stage B extra range_16 column hits cap at boundary).
+        assert_eq!(
+            check_emit_geometry(1 << 25, 0, 5, CC_REGIME_NARROW16, false),
+            Err(DeviceError::Shape)
+        );
+        assert_eq!(
+            check_emit_geometry(1 << 25, 0, 3, CC_REGIME_NARROW16, false),
+            Ok(4)
+        );
+        assert_eq!(
+            check_emit_geometry(1 << 25, 0, 3, CC_REGIME_NARROW16, true),
             Err(DeviceError::Shape)
         );
 

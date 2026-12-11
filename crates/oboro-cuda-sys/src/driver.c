@@ -345,19 +345,21 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const
     case CIRCLE:
         return circle(s, b[0], b[1], x, y, z, 0, 0);
     case CARRY_COLLAPSE: {
-        // x = live_rows, y = k_width, z = s_p | (u_limbs << 8) | (carry_depth << 16) | (regime << 24).
-        // first_index = padded_rows.
+        // x = live_rows, y = k_width,
+        // z = s_p | (u_limbs << 8) | (carry_depth << 16) | ((regime | commit_y_flag) << 24).
+        // first_index = padded_rows[0..31] | omit_served_out[32].
         // b[0] = diagonals, b[1] = e0_per_row, b[3] = optional served_words_in.
-        // b[2] = meta[8] || served_words_out[live_rows] (u32-padded) || [mu_16 || mu_14 || witness_out].
-        uint32_t padded_rows = (uint32_t)first_index;
+        // b[2] = meta[8] || optional served_words_out[live_rows] (u32-padded) || [mu_16 || mu_14 || witness_out].
+        uint32_t padded_rows = (uint32_t)(first_index & 0xffffffffull);
+        const int omit_served_out = (int)((first_index >> 32) & 1u);
         const uint32_t carry_depth = (z >> 16) & 0xffu;
         const int emit = carry_depth != 0u;
-        const uint64_t y_words = ((uint64_t)x + 1ull) / 2ull;
+        const uint64_t y_words = omit_served_out ? 0ull : (((uint64_t)x + 1ull) / 2ull);
         CUresult rc = s->clear(b[2], 0, sizes[2]);
         if (rc != CUDA_SUCCESS) return rc;
         CUdeviceptr served_in = sizes[3] ? b[3] : 0;
         CUdeviceptr meta = b[2];
-        CUdeviceptr served_out = b[2] + 8ull * sizeof(uint32_t);
+        CUdeviceptr served_out = omit_served_out ? 0 : (b[2] + 8ull * sizeof(uint32_t));
         CUdeviceptr mu16 = emit ? (b[2] + (8ull + y_words) * sizeof(uint32_t)) : 0;
         CUdeviceptr mu14 = emit ? (mu16 + 65536ull * sizeof(uint32_t)) : 0;
         CUdeviceptr wit = emit ? (mu14 + 16384ull * sizeof(uint32_t)) : 0;
@@ -369,31 +371,36 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const
         return launch(s, s->carry_collapse, grid((limit + 127ull) / 128ull), 128, args);
     }
     case CARRY_COLLAPSE_LEAVES: {
-        // Fused zero-PCIe-round-trip HBM pipeline:
+        // Fused zero-PCIe-round-trip HBM pipeline (Stage A and Stage B committed-Y):
         //   oboro_carry_collapse_sm90 -> oboro_source_lift_m31_sm90 -> Circle FFT -> oboro_sha512_leaves_sm90.
-        // W_wit and codeword remain strictly in device scratch b[4].
+        // W_wit (including Stage B y_words) and codeword remain strictly in device scratch b[4].
+        // When omit_served_out (bit 49) is set (Stage B hidden layers), Y[p,o] is never copied D2H either!
         // x = live_rows, y = k_width, z = packed_cfg.
-        // first_index = source_id[0..31] | log_n[32..39] | log_padded_rows[40..47] | has_served_in[48].
+        // first_index = source_id[0..31] | log_n[32..39] | log_padded_rows[40..47] | has_served_in[48] | omit_served_out[49].
         uint32_t source_id = (uint32_t)(first_index & 0xffffffffull);
         uint32_t log_n = (uint32_t)((first_index >> 32) & 0xffu);
         uint32_t log_pr = (uint32_t)((first_index >> 40) & 0xffu);
         const int has_served_in = (int)((first_index >> 48) & 1u);
+        const int omit_served_out = (int)((first_index >> 49) & 1u);
         uint32_t padded_rows = 1u << log_pr;
         const uint32_t u_limbs = (z >> 8) & 0xffu;
         const uint32_t carry_depth = (z >> 16) & 0xffu;
-        const uint32_t regime = (z >> 24) & 0xffu;
+        const uint32_t regime_raw = (z >> 24) & 0xffu;
+        const uint32_t regime = regime_raw & 0x7fu;
+        const uint32_t commit_y = (regime_raw & 0x80u) != 0u ? 1u : 0u;
         const uint32_t num_carries = carry_depth - 1u;
-        uint32_t num_cols = u_limbs + 2u + (regime == 2u ? 2u * num_carries : num_carries);
+        uint32_t num_cols = u_limbs + 2u + (regime == 2u ? 2u * num_carries : num_carries) + commit_y;
         const uint64_t e0_aligned = ((uint64_t)x * sizeof(int32_t) + 63ull) & ~63ull;
         const uint64_t salts_bytes = (1ull << log_n) * 64ull;
         CUdeviceptr e0 = b[3];
         CUdeviceptr salts = b[3] + e0_aligned;
         CUdeviceptr served_in = has_served_in ? (salts + salts_bytes) : 0;
 
-        const uint64_t hdr_bytes = (32ull + (uint64_t)x * sizeof(uint16_t) + 63ull) & ~63ull;
+        const uint64_t hdr_bytes =
+            omit_served_out ? 64ull : ((32ull + (uint64_t)x * sizeof(uint16_t) + 63ull) & ~63ull);
         const uint64_t mu_end = hdr_bytes + (65536ull + 16384ull) * sizeof(uint32_t);
         CUdeviceptr meta = b[2];
-        CUdeviceptr served_out = b[2] + 32ull;
+        CUdeviceptr served_out = omit_served_out ? 0 : (b[2] + 32ull);
         CUdeviceptr mu16 = b[2] + hdr_bytes;
         CUdeviceptr mu14 = mu16 + 65536ull * sizeof(uint32_t);
         CUdeviceptr leaves = b[2] + mu_end;

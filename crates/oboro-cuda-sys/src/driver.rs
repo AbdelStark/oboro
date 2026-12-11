@@ -350,7 +350,8 @@ impl Driver {
     }
 
     /// Run in-HBM Carry-Collapse witness construction (or 32-byte probe when
-    /// `carry_depth == 0` in `packed_cfg`).
+    /// `carry_depth == 0` in `packed_cfg`). `packed_index` holds `padded_rows`
+    /// in bits 0..31 and `omit_served_out` in bit 32.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn carry_collapse(
         &self,
@@ -361,7 +362,7 @@ impl Driver {
         live_rows: u32,
         k_width: u32,
         packed_cfg: u32,
-        padded_rows: u32,
+        packed_index: u64,
     ) -> Result<(), DeviceError> {
         self.run_with(
             diagonals,
@@ -370,7 +371,7 @@ impl Driver {
             (
                 Kernel::CarryCollapse,
                 [live_rows, k_width, packed_cfg],
-                u64::from(padded_rows),
+                packed_index,
             ),
             |_| true,
             served_in,

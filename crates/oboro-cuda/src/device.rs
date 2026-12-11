@@ -2,6 +2,7 @@
 
 use crate::carry_collapse::{
     CarryCollapseCommittedBatch, CarryCollapseRegime, CarryCollapseWitnessBatch,
+    StageBCommittedBatch, StageBWitnessBatch,
 };
 use crate::gemv_tc::{check_dot_lengths, check_shape, gemm_shape, reserved_vec};
 use crate::{circle_merkle, CudaError, FftDirection, GpuKernelBackend};
@@ -468,6 +469,117 @@ impl GpuKernelBackend for CudaKernelBackend {
             num_cols: u_limbs + 2 + carry_cols,
             regime,
             served_words: out.served_words,
+            mu_16: checked_m31_vec(out.mu_16)?,
+            mu_14: checked_m31_vec(out.mu_14)?,
+            leaves: out.leaves,
+        })
+    }
+
+    fn stage_b_carry_collapse_witness(
+        &self,
+        diagonals: &[i32],
+        e0_per_row: &[i32],
+        served_words_in: Option<&[u16]>,
+        k_width: usize,
+        s_p: usize,
+        force_wide23: bool,
+    ) -> Result<StageBWitnessBatch, CudaError> {
+        let (meta, probed_words) = self
+            .device
+            .carry_collapse_probe(diagonals, e0_per_row, served_words_in, k_width, s_p)
+            .map_err(device_error)?;
+        let (u_limbs, carry_depth, regime) = resolve_probe_geometry(meta, force_wide23)?;
+        regime.check_span(k_width)?;
+        let out = self
+            .device
+            .stage_b_carry_collapse_witness(
+                diagonals,
+                e0_per_row,
+                Some(&probed_words),
+                k_width,
+                s_p,
+                u_limbs,
+                carry_depth,
+                regime.as_byte(),
+            )
+            .map_err(device_error)?;
+        check_emit_meta(out.meta, regime)?;
+        let live_rows = e0_per_row.len();
+        let padded_rows = live_rows.next_power_of_two();
+        let num_carries = carry_depth - 1;
+        let carry_cols = match regime {
+            CarryCollapseRegime::Narrow16 => num_carries,
+            CarryCollapseRegime::Wide23 => 2 * num_carries,
+        };
+        Ok(StageBWitnessBatch {
+            live_rows,
+            padded_rows,
+            k_width,
+            s_p,
+            u_limbs,
+            carry_depth,
+            y_col_index: u_limbs + 2 + carry_cols,
+            regime,
+            served_words: out.served_words,
+            witness_cols: checked_m31_vec(out.witness_cols)?,
+            mu_16: checked_m31_vec(out.mu_16)?,
+            mu_14: checked_m31_vec(out.mu_14)?,
+        })
+    }
+
+    fn stage_b_carry_collapse_witness_leaves(
+        &self,
+        source_id: u32,
+        diagonals: &[i32],
+        e0_per_row: &[i32],
+        served_words_in: Option<&[u16]>,
+        k_width: usize,
+        s_p: usize,
+        force_wide23: bool,
+        salts: &[[u8; 64]],
+    ) -> Result<StageBCommittedBatch, CudaError> {
+        // 32-byte metadata-only probe: zero Y[p,o] D2H transfer!
+        let meta = self
+            .device
+            .carry_collapse_probe_meta_only(diagonals, e0_per_row, served_words_in, k_width, s_p)
+            .map_err(device_error)?;
+        let (u_limbs, carry_depth, regime) = resolve_probe_geometry(meta, force_wide23)?;
+        regime.check_span(k_width)?;
+        let out = self
+            .device
+            .stage_b_carry_collapse_witness_leaves(
+                source_id,
+                diagonals,
+                e0_per_row,
+                served_words_in,
+                k_width,
+                s_p,
+                u_limbs,
+                carry_depth,
+                regime.as_byte(),
+                &forward_table(salts.len())?,
+                salts,
+            )
+            .map_err(device_error)?;
+        check_emit_meta(out.meta, regime)?;
+        let live_rows = e0_per_row.len();
+        let padded_rows = live_rows.next_power_of_two();
+        let num_carries = carry_depth - 1;
+        let carry_cols = match regime {
+            CarryCollapseRegime::Narrow16 => num_carries,
+            CarryCollapseRegime::Wide23 => 2 * num_carries,
+        };
+        let y_col_index = u_limbs + 2 + carry_cols;
+        Ok(StageBCommittedBatch {
+            live_rows,
+            padded_rows,
+            k_width,
+            s_p,
+            u_limbs,
+            carry_depth,
+            y_col_index,
+            num_cols: y_col_index + 1,
+            regime,
             mu_16: checked_m31_vec(out.mu_16)?,
             mu_14: checked_m31_vec(out.mu_14)?,
             leaves: out.leaves,
