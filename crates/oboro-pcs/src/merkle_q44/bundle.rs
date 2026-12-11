@@ -1,7 +1,7 @@
 //! Canonical bottom-up traversal for a Q44 opening segment.
 
 use super::{
-    hash_salted_leaf, MerkleCompressor, MerkleError, SaltedMerkleTree512, D_CAP_STAR,
+    hash_salted_leaf_slices_with, MerkleCompressor, MerkleError, SaltedMerkleTree512, D_CAP_STAR,
     LEAF_SALT_BYTES,
 };
 use oboro_core::sha512::Sha512Compress;
@@ -278,13 +278,24 @@ impl SaltedMerkleTree512 {
             });
         }
         // Validate every requested column before copying any salt out of the tree.
-        for (rank, &idx) in plan.indices().iter().enumerate() {
+        let indices = plan.indices();
+        let mut columns = Vec::with_capacity(indices.len());
+        for (rank, &idx) in indices.iter().enumerate() {
             let column = column_at(rank, idx);
             check_column_rows(column, self.active_rows)?;
-            let salt = &self.salts[idx];
-            if hash_salted_leaf(self.source_id, self.active_rows, idx as u64, salt, column)
-                != self.layers[0][idx]
-            {
+            columns.push(column);
+        }
+        let mut digests = vec![[0u8; 64]; indices.len()];
+        hash_salted_leaf_slices_with::<MerkleCompressor>(
+            self.source_id,
+            self.active_rows,
+            indices,
+            &self.salts,
+            &columns,
+            &mut digests,
+        );
+        for (&idx, digest) in indices.iter().zip(&digests) {
+            if *digest != self.layers[0][idx] {
                 return Err(MerkleError::RootMismatch);
             }
         }
@@ -308,13 +319,8 @@ impl SaltedMerkleTree512 {
             frontier_bitmap,
             frontier_root_count: plan.frontier_root_count(),
             dedup_siblings,
-            leaf_salts: plan.indices().iter().map(|&idx| self.salts[idx]).collect(),
-            opened_columns: plan
-                .indices()
-                .iter()
-                .enumerate()
-                .map(|(rank, &idx)| column_at(rank, idx).to_vec())
-                .collect(),
+            leaf_salts: indices.iter().map(|&idx| self.salts[idx]).collect(),
+            opened_columns: columns.into_iter().map(<[M31]>::to_vec).collect(),
         })
     }
 
@@ -453,5 +459,31 @@ mod tests {
             0
         );
         assert!(Q44QueryPlan::new(4, 4, &[]).is_err());
+    }
+
+    #[test]
+    fn batched_q44_opening_rejects_tampered_column_in_every_lane_and_tail() {
+        let columns: Vec<_> = (0..16u32)
+            .map(|i| vec![M31::new(i + 1), M31::new(i * 3 + 5), M31::new(i * 7 + 2)])
+            .collect();
+        let salts = (0..16u8)
+            .map(|i| [i.wrapping_mul(17); LEAF_SALT_BYTES])
+            .collect();
+        let tree = SaltedMerkleTree512::build(11, &columns, salts).unwrap();
+        // 6 distinct sorted queries exercise one full 4-way batch (lanes 0..3) and a 2-leaf tail (lanes 4..5).
+        let queries = [1, 3, 5, 8, 11, 14];
+        let valid: Vec<_> = queries.iter().map(|&idx| columns[idx].clone()).collect();
+        let bundle = tree.open_q44_selected(2, &queries, &valid).unwrap();
+        assert_eq!(bundle, tree.open_q44(2, &queries, &columns).unwrap());
+
+        for lane in 0..valid.len() {
+            let mut tampered = valid.clone();
+            tampered[lane][1] += M31::ONE;
+            assert_eq!(
+                tree.open_q44_selected(2, &queries, &tampered),
+                Err(MerkleError::RootMismatch),
+                "expected RootMismatch when tampering lane {lane}"
+            );
+        }
     }
 }

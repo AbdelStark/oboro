@@ -41,16 +41,29 @@ pub(crate) fn cpu_circle(
     if rows.is_empty() {
         return Ok(());
     }
-    let plan = CircleFftPlan::new(log).map_err(circle_error)?;
+    let plan = CircleFftPlan::cached(log).map_err(circle_error)?;
+    if direction == FftDirection::Forward {
+        let batch_words = 8 * row_len;
+        let full = rows.len() / batch_words * batch_words;
+        for group in rows[..full].chunks_exact_mut(batch_words) {
+            plan.forward_eval_m31_batch8(group).map_err(circle_error)?;
+        }
+        if full < rows.len() {
+            let mut scratch = Redacted::new(reserved_vec(row_len)?);
+            scratch.expose_secret_mut().resize(row_len, M31::ZERO);
+            for row in rows[full..].chunks_exact_mut(row_len) {
+                let out = scratch.expose_secret_mut();
+                plan.forward_eval_m31(row, out).map_err(circle_error)?;
+                row.copy_from_slice(out);
+            }
+        }
+        return Ok(());
+    }
     let mut scratch = Redacted::new(reserved_vec(row_len)?);
     scratch.expose_secret_mut().resize(row_len, M31::ZERO);
     for row in rows.chunks_exact_mut(row_len) {
         let out = scratch.expose_secret_mut();
-        match direction {
-            FftDirection::Forward => plan.forward_eval_m31(row, out),
-            FftDirection::Inverse => plan.inverse_coeff_m31(row, out),
-        }
-        .map_err(circle_error)?;
+        plan.inverse_coeff_m31(row, out).map_err(circle_error)?;
         row.copy_from_slice(out);
     }
     Ok(())

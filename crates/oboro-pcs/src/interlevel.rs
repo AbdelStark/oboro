@@ -11,7 +11,7 @@ use codec::{segment_geometries, ProofBody};
 mod budget_tests;
 
 use crate::merkle_q44::Q44VerificationScratch;
-use crate::terminal::{append_scalar, fold_column, TerminalClaim};
+use crate::terminal::{fold_column, TerminalClaim};
 use crate::udr::{require_policy3_security, PcsSoundnessRegime};
 use crate::wire::{VerifyError, MAX_OPENINGS};
 use crate::{
@@ -141,12 +141,9 @@ impl<F: ExtensionField> RunningClaim<'_, F> {
             .iter()
             .map(|column| {
                 let symbol = match kind {
-                    SourceKind::M31 if column.len() == self.rows.len() => Some(
-                        self.rows
-                            .iter()
-                            .zip(column)
-                            .fold(F::ZERO, |s, (&w, &v)| s + w.scale_m31(v)),
-                    ),
+                    SourceKind::M31 if column.len() == self.rows.len() => {
+                        Some(F::scale_dot_m31(&self.rows, column))
+                    }
                     SourceKind::M31 => None,
                     SourceKind::Extension => fold_column(column, &self.rows),
                 };
@@ -242,16 +239,21 @@ impl<F: ExtensionField> PublicRecursiveClaim<'_, F> {
         }
         h.update(&state.root);
         h.update(successor_root);
-        let mut bytes = Vec::with_capacity(F::WIRE_BYTES);
+        let mut buf = Vec::with_capacity(4096);
         for &v in state
             .rows
             .iter()
             .chain(state.weights.iter())
             .chain([&state.value])
         {
-            bytes.clear();
-            v.write_le_bytes(&mut bytes);
-            h.update(&bytes);
+            if buf.len() + F::WIRE_BYTES > 4096 {
+                h.update_with::<crate::merkle_q44::MerkleCompressor>(&buf);
+                buf.clear();
+            }
+            v.write_le_bytes(&mut buf);
+        }
+        if !buf.is_empty() {
+            h.update_with::<crate::merkle_q44::MerkleCompressor>(&buf);
         }
         let level = self.levels[i].level;
         tr.absorb_pcs_level_root(level, b"interlevel-successor", &h.finalize())?;
@@ -546,16 +548,28 @@ fn encode_rows<F: ExtensionField>(
     width: usize,
     data: &[F],
 ) -> Result<Vec<Vec<M31>>, VerifyError> {
-    let fft = CircleFftPlan::new(log_domain)?;
+    let fft = CircleFftPlan::cached(log_domain)?;
     let n = fft.domain_size();
-    let physical_rows = data.len() / width * F::DEGREE;
+    let num_rows = data.len() / width;
+    let physical_rows = num_rows * F::DEGREE;
     let mut columns: Vec<_> = (0..n).map(|_| Vec::with_capacity(physical_rows)).collect();
-    let mut bytes = Vec::with_capacity(F::WIRE_BYTES);
-    let mut evals = vec![F::ZERO; n];
-    for row in data.chunks_exact(width) {
-        fft.forward_eval_ext(row, &mut evals)?;
-        for (&v, col) in evals.iter().zip(&mut columns) {
-            append_scalar(col, v, &mut bytes);
+    // Batch up to 4 rows (~16 MiB at n = 65,536, L3-resident) so each column
+    // receives 4 * DEGREE contiguous M31 limbs per pass instead of 16 passes over DRAM.
+    let max_batch = (16 * 1024 * 1024 / (n * F::WIRE_BYTES).max(1)).clamp(1, 8);
+    let batch_rows = num_rows.min(max_batch);
+    let mut evals = vec![F::ZERO; batch_rows * n];
+    let mut limbs = [M31::ZERO; 16];
+    let degree = F::DEGREE;
+    for chunk in data.chunks(batch_rows * width) {
+        let rows_in_batch = chunk.len() / width;
+        for (r, row) in chunk.chunks_exact(width).enumerate() {
+            fft.forward_eval_ext(row, &mut evals[r * n..(r + 1) * n])?;
+        }
+        for (col_idx, col) in columns.iter_mut().enumerate() {
+            for r in 0..rows_in_batch {
+                evals[r * n + col_idx].write_m31_limbs(&mut limbs[..degree]);
+                col.extend_from_slice(&limbs[..degree]);
+            }
         }
     }
     Ok(columns)

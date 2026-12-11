@@ -1,7 +1,6 @@
 use crate::ProverError;
 use oboro_core::{ExtensionField, WireLimits, M31};
 use oboro_cuda::{CudaError, FftDirection, GpuKernelBackend};
-use oboro_pcs::terminal::encode_terminal_column;
 
 /// Encode a public row-major dyadic matrix over the challenge field into Q44
 /// columns. Each physical row is one canonical tower limb. Circle twiddles
@@ -57,26 +56,40 @@ fn encode_staged<F: ExtensionField>(
         let used = batch.len() / width * row_words;
         work.clear();
         work.resize(used, M31::ZERO);
+        let mut limbs = vec![M31::ZERO; F::DEGREE];
         for (row, staging) in batch
             .chunks_exact(width)
             .zip(work.chunks_exact_mut(row_words))
         {
-            let cells = encode_terminal_column(row);
-            for (b, cell) in cells.chunks_exact(F::DEGREE).enumerate() {
-                for (limb, &value) in cell.iter().enumerate() {
-                    staging[limb * n + b] = value;
+            for (b, &value) in row.iter().enumerate() {
+                value.write_m31_limbs(&mut limbs);
+                for (limb, &cell) in limbs.iter().enumerate() {
+                    staging[limb * n + b] = cell;
                 }
             }
         }
         backend.circle_fft_batch_m31(&mut work, n, FftDirection::Forward)?;
-        // Transpose in blocks of columns: each block's cells stay in cache.
+        // Transpose 8 rows x 64 columns in an L1-resident stack tile so power-of-two
+        // row strides do not thrash 8-way L1d associativity and each target column
+        // receives contiguous slice copies.
+        const COL_BLOCK: usize = 64;
+        const ROW_BLOCK: usize = 8;
         let physical: Vec<_> = work.chunks_exact(n).collect();
-        for (block, targets) in columns.chunks_mut(64).enumerate() {
-            let offset = block * 64;
-            for (j, physical_row) in physical.iter().enumerate() {
-                let cells = &physical_row[offset..offset + targets.len()];
-                for (column, &value) in targets.iter_mut().zip(cells) {
-                    column[first + j] = value;
+        let mut tile = [[M31::ZERO; ROW_BLOCK]; COL_BLOCK];
+        for (block, targets) in columns.chunks_mut(COL_BLOCK).enumerate() {
+            let offset = block * COL_BLOCK;
+            let cols = targets.len();
+            for (rg_idx, row_group) in physical.chunks(ROW_BLOCK).enumerate() {
+                let row_off = first + rg_idx * ROW_BLOCK;
+                let rows_in_grp = row_group.len();
+                for (r, physical_row) in row_group.iter().enumerate() {
+                    let cells = &physical_row[offset..offset + cols];
+                    for (dst, &cell) in tile[..cols].iter_mut().zip(cells) {
+                        dst[r] = cell;
+                    }
+                }
+                for (column, src) in targets.iter_mut().zip(&tile[..cols]) {
+                    column[row_off..row_off + rows_in_grp].copy_from_slice(&src[..rows_in_grp]);
                 }
             }
         }
@@ -97,6 +110,7 @@ mod tests {
     use super::*;
     use oboro_core::{Ext12M31, Ext16M31};
     use oboro_cuda::CpuReferenceGpuBackend;
+    use oboro_pcs::terminal::encode_terminal_column;
     use oboro_pcs::CircleFftPlan;
 
     fn check<F: ExtensionField>(input: Vec<F>) {
