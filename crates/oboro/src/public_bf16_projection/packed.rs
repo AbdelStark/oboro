@@ -1,39 +1,503 @@
-//! Lossless OBPC v2 representation of the public signed diagonal matrix.
+//! Lossless OBPC v3 hybrid representation of the public signed diagonal matrix.
+//!
+//! Each position's signed diagonal matrix is partitioned into row blocks of at
+//! most `BLOCK_ROWS = 256` consecutive output rows, traversed column-major by
+//! increasing diagonal index `s`. Each `i32` sum is mapped to unsigned zigzag
+//! form `z = ((x as u32) << 1) ^ ((x >> 31) as u32)` and encoded with the
+//! unique canonical mode chosen by `select_block_mode`:
+//!
+//! - `tag == 0`: All-zero column block (`1` byte; valid iff all `z_i == 0`).
+//! - `tag in 1..=32`: Raw fixed-width bit-packing (`bits = tag`; minimal width).
+//! - `tag in 33..=64`: Patched-Index PFOR (`low = tag - 33`; `exc_count + 2 <= ceil(n/8)`).
+//! - `tag in 65..=96`: Patched-Bitmap PFOR (`low = tag - 65`; `exc_count + 1 >= ceil(n/8)`).
+//! - `tag in 97..=128`: Split-Stream Escaped Rice (`k = tag - 97`, `Q_ESC = 8`).
+//! - `tag >= 129`: Reserved and rejected fail-closed.
+//!
+//! Tie-breaking is deterministic and total (`Raw < PFOR(smallest low) <
+//! EscapedRice(k0 < k1)`), and the decoder checks every structural invariant
+//! plus `wire_tag == select_block_mode(decoded).tag()`, guaranteeing an exact
+//! bijection between canonical OBPC v3 frames and decoded diagonal matrices.
+
 use super::{wire::invalid, OboroError};
 use oboro_core::WireCursor;
 
-const BLOCK_ROWS: usize = 128;
+pub(super) const BLOCK_ROWS: usize = 256;
+const RICE_Q_ESC: u32 = 8;
+const TAG_PFOR_IDX_BASE: u8 = 33;
+const TAG_PFOR_BMP_BASE: u8 = 65;
+const TAG_RICE_BASE: u8 = 97;
 
-/// Append at most one block past the raw frame budget before choosing v1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BlockMode {
+    Zero,
+    Raw { bits: u8 },
+    PforIndex { low: u8, high_bits: u8 },
+    PforBitmap { low: u8, high_bits: u8 },
+    EscapedRice { k: u8, esc_bits: u8, n_esc: u16 },
+}
+
+impl BlockMode {
+    #[inline]
+    const fn tag(self) -> u8 {
+        match self {
+            Self::Zero => 0,
+            Self::Raw { bits } => bits,
+            Self::PforIndex { low, .. } => TAG_PFOR_IDX_BASE + low,
+            Self::PforBitmap { low, .. } => TAG_PFOR_BMP_BASE + low,
+            Self::EscapedRice { k, .. } => TAG_RICE_BASE + k,
+        }
+    }
+}
+
+#[inline]
+const fn zigzag(x: i32) -> u32 {
+    ((x as u32) << 1) ^ ((x >> 31) as u32)
+}
+
+#[inline]
+const fn unzigzag(z: u32) -> i32 {
+    ((z >> 1) as i32) ^ -((z & 1) as i32)
+}
+
+#[inline]
+const fn bit_width(v: u32) -> u32 {
+    u32::BITS - v.leading_zeros()
+}
+
+#[inline]
+fn eval_rice_single(vals: &[u32], k: u32) -> (usize, usize) {
+    let (mut ub, mut n_esc) = (0u32, 0u32);
+    for &v in vals {
+        let q = v >> k;
+        ub += q.min(RICE_Q_ESC - 1) + 1;
+        n_esc += u32::from(q >= RICE_Q_ESC);
+    }
+    (ub as usize, n_esc as usize)
+}
+
+#[inline]
+fn eval_rice_pair(vals: &[u32], k0: u32) -> ((usize, usize), (usize, usize)) {
+    let (mut ub0, mut n_esc0) = (0u32, 0u32);
+    let (mut ub1, mut n_esc1) = (0u32, 0u32);
+    for &v in vals {
+        let q0 = v >> k0;
+        ub0 += q0.min(RICE_Q_ESC - 1) + 1;
+        n_esc0 += u32::from(q0 >= RICE_Q_ESC);
+        let q1 = q0 >> 1;
+        ub1 += q1.min(RICE_Q_ESC - 1) + 1;
+        n_esc1 += u32::from(q1 >= RICE_Q_ESC);
+    }
+    (
+        (ub0 as usize, n_esc0 as usize),
+        (ub1 as usize, n_esc1 as usize),
+    )
+}
+
+/// Deterministic canonical mode selector shared by encoder and decoder.
+///
+/// Exact byte-length tie-breaking order:
+/// 1. `Raw` beats `PFOR` and `EscapedRice` on equal byte length.
+/// 2. Within `PFOR`, smaller `low` wins ties; Index vs Bitmap is disjoint by
+///    `exc_count + 1 >= ceil(n / 8)` (Bitmap) vs `exc_count + 2 <= ceil(n / 8)` (Index).
+/// 3. `PFOR` beats `EscapedRice` on equal byte length.
+/// 4. Within `EscapedRice`, `k0` beats `k1` on equal byte length.
+fn select_block_mode(vals: &[u32], max_val: u32, sum: u64, hist: &[u16; 33]) -> (BlockMode, usize) {
+    let n = vals.len();
+    let max_bits = bit_width(max_val);
+    if max_bits == 0 {
+        return (BlockMode::Zero, 1);
+    }
+    let mut best = BlockMode::Raw {
+        bits: max_bits as u8,
+    };
+    let mut best_bytes = 1 + (n * max_bits as usize).div_ceil(8);
+
+    // PFOR sweep over ascending low in 0..max_bits so smaller `low` wins ties.
+    let bitmap_bytes = n.div_ceil(8);
+    let mut exc_count = n;
+    for low in 0..max_bits {
+        exc_count -= usize::from(hist[low as usize]);
+        if exc_count == 0 || exc_count >= n {
+            continue;
+        }
+        let high_bits = bit_width((max_val >> low) - 1) as usize;
+        let low_bytes = (n * low as usize).div_ceil(8);
+        let high_bytes = (exc_count * high_bits).div_ceil(8);
+        let (mode, bytes) = if exc_count + 1 >= bitmap_bytes {
+            (
+                BlockMode::PforBitmap {
+                    low: low as u8,
+                    high_bits: high_bits as u8,
+                },
+                2 + low_bytes + bitmap_bytes + high_bytes,
+            )
+        } else {
+            (
+                BlockMode::PforIndex {
+                    low: low as u8,
+                    high_bits: high_bits as u8,
+                },
+                3 + low_bytes + exc_count + high_bytes,
+            )
+        };
+        if bytes < best_bytes {
+            best_bytes = bytes;
+            best = mode;
+        }
+    }
+
+    // Split-Stream Escaped Rice (Q_ESC = 8), evaluating deterministic (k0, k1).
+    let mean = (sum / n as u64) as u32;
+    let k0 = bit_width(((u64::from(mean) * 177) / 256) as u32)
+        .saturating_sub(1)
+        .min(max_bits - 1);
+    let k1 = (k0 + 1).min(max_bits - 1);
+    // Sound lower bound for k0 (and k1 >= k0): 1 tag + low_bytes + >= n unary bits.
+    let rice_lb = 1 + (n * k0 as usize).div_ceil(8) + bitmap_bytes;
+    if rice_lb < best_bytes {
+        if k0 == k1 {
+            let (ub, n_esc) = eval_rice_single(vals, k0);
+            let (esc_bits, esc_bytes) = if n_esc == 0 {
+                (0u8, 0usize)
+            } else {
+                let eb = bit_width((max_val >> k0) - RICE_Q_ESC) as u8;
+                (eb, 1 + (n_esc * usize::from(eb)).div_ceil(8))
+            };
+            let bytes = 1 + (n * k0 as usize).div_ceil(8) + ub.div_ceil(8) + esc_bytes;
+            if bytes < best_bytes {
+                best_bytes = bytes;
+                best = BlockMode::EscapedRice {
+                    k: k0 as u8,
+                    esc_bits,
+                    n_esc: n_esc as u16,
+                };
+            }
+        } else {
+            let ((ub0, n_esc0), (ub1, n_esc1)) = eval_rice_pair(vals, k0);
+            let (eb0, eb0_bytes) = if n_esc0 == 0 {
+                (0u8, 0usize)
+            } else {
+                let eb = bit_width((max_val >> k0) - RICE_Q_ESC) as u8;
+                (eb, 1 + (n_esc0 * usize::from(eb)).div_ceil(8))
+            };
+            let bytes0 = 1 + (n * k0 as usize).div_ceil(8) + ub0.div_ceil(8) + eb0_bytes;
+            if bytes0 < best_bytes {
+                best_bytes = bytes0;
+                best = BlockMode::EscapedRice {
+                    k: k0 as u8,
+                    esc_bits: eb0,
+                    n_esc: n_esc0 as u16,
+                };
+            }
+            let (eb1, eb1_bytes) = if n_esc1 == 0 {
+                (0u8, 0usize)
+            } else {
+                let eb = bit_width((max_val >> k1) - RICE_Q_ESC) as u8;
+                (eb, 1 + (n_esc1 * usize::from(eb)).div_ceil(8))
+            };
+            let bytes1 = 1 + (n * k1 as usize).div_ceil(8) + ub1.div_ceil(8) + eb1_bytes;
+            if bytes1 < best_bytes {
+                best_bytes = bytes1;
+                best = BlockMode::EscapedRice {
+                    k: k1 as u8,
+                    esc_bits: eb1,
+                    n_esc: n_esc1 as u16,
+                };
+            }
+        }
+    }
+
+    (best, best_bytes)
+}
+
+#[inline]
+fn select_mode_from_vals(vals: &[u32]) -> BlockMode {
+    let mut max_val = 0u32;
+    let mut sum = 0u64;
+    let mut h0 = [0u16; 33];
+    let mut h1 = [0u16; 33];
+    let mut pairs = vals.chunks_exact(2);
+    for pair in &mut pairs {
+        let (a, b) = (pair[0], pair[1]);
+        max_val = max_val.max(a).max(b);
+        sum += u64::from(a) + u64::from(b);
+        h0[bit_width(a) as usize] += 1;
+        h1[bit_width(b) as usize] += 1;
+    }
+    for &v in pairs.remainder() {
+        max_val = max_val.max(v);
+        sum += u64::from(v);
+        h0[bit_width(v) as usize] += 1;
+    }
+    for i in 0..33 {
+        h0[i] += h1[i];
+    }
+    select_block_mode(vals, max_val, sum, &h0).0
+}
+
+#[inline]
+fn pack_fixed_into(packed: &mut [u8], mut at: usize, values: &[u32], bits: u32) -> usize {
+    if bits == 0 || values.is_empty() {
+        return at;
+    }
+    // Fewer than eight bits wait between values, so each chunk joins them in one
+    // 64-bit word and every byte it completes is final once stored. Unused high
+    // bits of the final partial byte are implicitly zeroed from `pending`.
+    let (mut pending, mut used) = (0u64, 0u32);
+    if bits <= 14 {
+        let b2 = 2 * bits;
+        let b3 = 3 * bits;
+        let b4 = 4 * bits;
+        let mut quads = values.chunks_exact(4);
+        for q in &mut quads {
+            let chunk = u64::from(q[0])
+                | (u64::from(q[1]) << bits)
+                | (u64::from(q[2]) << b2)
+                | (u64::from(q[3]) << b3);
+            pending |= chunk << used;
+            used += b4;
+            packed[at..at + 8].copy_from_slice(&pending.to_le_bytes());
+            let whole = used >> 3;
+            at += whole as usize;
+            pending >>= whole << 3;
+            used &= 7;
+        }
+        for &value in quads.remainder() {
+            pending |= u64::from(value) << used;
+            used += bits;
+            packed[at..at + 8].copy_from_slice(&pending.to_le_bytes());
+            let whole = used >> 3;
+            at += whole as usize;
+            pending >>= whole << 3;
+            used &= 7;
+        }
+    } else {
+        for &value in values {
+            pending |= u64::from(value) << used;
+            used += bits;
+            packed[at..at + 8].copy_from_slice(&pending.to_le_bytes());
+            let whole = used >> 3;
+            at += whole as usize;
+            pending >>= whole << 3;
+            used &= 7;
+        }
+    }
+    at + usize::from(used != 0)
+}
+
+#[inline]
+fn pack_low_bits_into(packed: &mut [u8], mut at: usize, values: &[u32], bits: u32) -> usize {
+    if bits == 0 || values.is_empty() {
+        return at;
+    }
+    let mask = (1u32 << bits) - 1;
+    let (mut pending, mut used) = (0u64, 0u32);
+    if bits <= 14 {
+        let b2 = 2 * bits;
+        let b3 = 3 * bits;
+        let b4 = 4 * bits;
+        let mut quads = values.chunks_exact(4);
+        for q in &mut quads {
+            let chunk = u64::from(q[0] & mask)
+                | (u64::from(q[1] & mask) << bits)
+                | (u64::from(q[2] & mask) << b2)
+                | (u64::from(q[3] & mask) << b3);
+            pending |= chunk << used;
+            used += b4;
+            packed[at..at + 8].copy_from_slice(&pending.to_le_bytes());
+            let whole = used >> 3;
+            at += whole as usize;
+            pending >>= whole << 3;
+            used &= 7;
+        }
+        for &value in quads.remainder() {
+            pending |= u64::from(value & mask) << used;
+            used += bits;
+            packed[at..at + 8].copy_from_slice(&pending.to_le_bytes());
+            let whole = used >> 3;
+            at += whole as usize;
+            pending >>= whole << 3;
+            used &= 7;
+        }
+    } else {
+        for &value in values {
+            pending |= u64::from(value & mask) << used;
+            used += bits;
+            packed[at..at + 8].copy_from_slice(&pending.to_le_bytes());
+            let whole = used >> 3;
+            at += whole as usize;
+            pending >>= whole << 3;
+            used &= 7;
+        }
+    }
+    at + usize::from(used != 0)
+}
+
+fn unpack_fixed(cur: &mut WireCursor<'_>, dst: &mut [u32], bits: u32) -> Result<u32, OboroError> {
+    if bits == 0 {
+        dst.fill(0);
+        return Ok(0);
+    }
+    let payload = cur.read_exact((dst.len() * bits as usize).div_ceil(8))?;
+    let mut words = payload.chunks_exact(4);
+    let mut tail = [0u8; 4];
+    tail[..words.remainder().len()].copy_from_slice(words.remainder());
+    let mut tail_consumed = false;
+    let mask = (1u64 << bits) - 1;
+    let (mut buffer, mut used, mut union) = (0u64, 0u32, 0u32);
+    for out in dst.iter_mut() {
+        if used < bits {
+            let word = if let Some(chunk) = words.next() {
+                u32::from_le_bytes(chunk.try_into().expect("four-byte chunk"))
+            } else {
+                debug_assert!(!tail_consumed);
+                tail_consumed = true;
+                u32::from_le_bytes(tail)
+            };
+            buffer |= u64::from(word) << used;
+            used += 32;
+        }
+        let value = (buffer & mask) as u32;
+        *out = value;
+        union |= value;
+        buffer >>= bits;
+        used -= bits;
+    }
+    if buffer != 0 {
+        return Err(invalid("nonzero OBPC bit-packed padding"));
+    }
+    Ok(union)
+}
+
+/// Append OBPC v3 encoded blocks for one position's diagonal matrix.
+/// Returns `false` early if appending exceeds `budget`, letting the caller emit v1.
 pub(super) fn write(dst: &mut Vec<u8>, sums: &[i32], width: usize, budget: usize) -> bool {
-    // One column of a block: its width byte, then at most 128 values of 32 bits.
-    // The eight spare bytes take the last whole-word store of a full column.
-    let mut packed = [0u8; 1 + 4 * BLOCK_ROWS + 8];
+    // Max canonical block is Raw 32-bit: 1 + 4 * 256 = 1025 B, plus 8-byte store slack.
+    let mut packed = [0u8; 1 + 4 * BLOCK_ROWS + 16];
+    let mut values = [0u32; BLOCK_ROWS];
+    let mut scratch_vals = [0u32; BLOCK_ROWS];
+    let mut scratch_idx = [0u8; BLOCK_ROWS];
+
     for block in sums.chunks(BLOCK_ROWS * width) {
         let rows = block.len() / width;
+        let vals = &mut values[..rows];
         for column in 0..width {
-            let mut values = [0u32; BLOCK_ROWS];
-            let mut union = 0;
-            for (value, row) in values.iter_mut().zip(block.chunks_exact(width)) {
-                let n = row[column];
-                *value = ((n as u32) << 1) ^ ((n >> 31) as u32);
-                union |= *value;
+            let mut max_val = 0u32;
+            let mut sum = 0u64;
+            let mut h0 = [0u16; 33];
+            let mut h1 = [0u16; 33];
+            let mut row_pairs = block.chunks_exact(2 * width);
+            let mut dst_pairs = vals.chunks_exact_mut(2);
+            for (dst_p, row_p) in (&mut dst_pairs).zip(&mut row_pairs) {
+                let a = zigzag(row_p[column]);
+                let b = zigzag(row_p[width + column]);
+                dst_p[0] = a;
+                dst_p[1] = b;
+                max_val = max_val.max(a).max(b);
+                sum += u64::from(a) + u64::from(b);
+                h0[bit_width(a) as usize] += 1;
+                h1[bit_width(b) as usize] += 1;
             }
-            let bits = u32::BITS - union.leading_zeros();
-            packed[0] = bits as u8;
-            // Fewer than eight bits wait between values, so each value joins them
-            // in one word, and the bytes it completes are final once stored.
-            let (mut pending, mut used, mut at) = (0u64, 0u32, 1usize);
-            for &value in &values[..if bits == 0 { 0 } else { rows }] {
-                pending |= u64::from(value) << used;
-                used += bits;
-                packed[at..at + 8].copy_from_slice(&pending.to_le_bytes());
-                let whole = used / 8;
-                at += whole as usize;
-                pending >>= 8 * whole;
-                used %= 8;
+            if let Some(dst_rem) = dst_pairs.into_remainder().first_mut() {
+                let z = zigzag(row_pairs.remainder()[column]);
+                *dst_rem = z;
+                max_val = max_val.max(z);
+                sum += u64::from(z);
+                h0[bit_width(z) as usize] += 1;
             }
-            let end = at + usize::from(used != 0);
+            for i in 0..33 {
+                h0[i] += h1[i];
+            }
+            let (mode, expected_bytes) = select_block_mode(vals, max_val, sum, &h0);
+            let end = match mode {
+                BlockMode::Zero => {
+                    packed[0] = 0;
+                    1
+                }
+                BlockMode::Raw { bits } => {
+                    packed[0] = bits;
+                    pack_fixed_into(&mut packed, 1, vals, u32::from(bits))
+                }
+                BlockMode::PforIndex { low, high_bits } => {
+                    let low_u32 = u32::from(low);
+                    let mut exc = 0usize;
+                    for (r, &v) in vals.iter().enumerate() {
+                        let q = v >> low_u32;
+                        if q != 0 {
+                            scratch_idx[exc] = r as u8;
+                            scratch_vals[exc] = q - 1;
+                            exc += 1;
+                        }
+                    }
+                    packed[0] = mode.tag();
+                    packed[1] = exc as u8;
+                    packed[2] = high_bits;
+                    let mut at = pack_low_bits_into(&mut packed, 3, vals, low_u32);
+                    packed[at..at + exc].copy_from_slice(&scratch_idx[..exc]);
+                    at += exc;
+                    pack_fixed_into(&mut packed, at, &scratch_vals[..exc], u32::from(high_bits))
+                }
+                BlockMode::PforBitmap { low, high_bits } => {
+                    let low_u32 = u32::from(low);
+                    let bitmap_bytes = rows.div_ceil(8);
+                    packed[0] = mode.tag();
+                    packed[1] = high_bits;
+                    let bmp_start = pack_low_bits_into(&mut packed, 2, vals, low_u32);
+                    packed[bmp_start..bmp_start + bitmap_bytes].fill(0);
+                    let mut exc = 0usize;
+                    for (r, &v) in vals.iter().enumerate() {
+                        let q = v >> low_u32;
+                        if q != 0 {
+                            packed[bmp_start + (r >> 3)] |= 1u8 << (r & 7);
+                            scratch_vals[exc] = q - 1;
+                            exc += 1;
+                        }
+                    }
+                    let at = bmp_start + bitmap_bytes;
+                    pack_fixed_into(&mut packed, at, &scratch_vals[..exc], u32::from(high_bits))
+                }
+                BlockMode::EscapedRice { k, esc_bits, n_esc } => {
+                    let k_u32 = u32::from(k);
+                    packed[0] = mode.tag();
+                    let mut at = pack_low_bits_into(&mut packed, 1, vals, k_u32);
+                    let (mut pending, mut used) = (0u64, 0u32);
+                    let mut esc_written = 0usize;
+                    for &v in vals.iter() {
+                        let q = v >> k_u32;
+                        if q < RICE_Q_ESC {
+                            pending |= 1u64 << (used + q);
+                            used += q + 1;
+                        } else {
+                            used += RICE_Q_ESC;
+                            scratch_vals[esc_written] = q - RICE_Q_ESC;
+                            esc_written += 1;
+                        }
+                        if used >= 56 {
+                            packed[at..at + 8].copy_from_slice(&pending.to_le_bytes());
+                            at += 7;
+                            pending >>= 56;
+                            used -= 56;
+                        }
+                    }
+                    if used > 0 {
+                        packed[at..at + 8].copy_from_slice(&pending.to_le_bytes());
+                        at += (used as usize).div_ceil(8);
+                    }
+                    debug_assert_eq!(esc_written, usize::from(n_esc));
+                    if esc_written > 0 {
+                        packed[at] = esc_bits;
+                        at += 1;
+                        at = pack_fixed_into(
+                            &mut packed,
+                            at,
+                            &scratch_vals[..esc_written],
+                            u32::from(esc_bits),
+                        );
+                    }
+                    at
+                }
+            };
+            debug_assert_eq!(end, expected_bytes);
             dst.extend_from_slice(&packed[..end]);
             if dst.len() >= budget {
                 return false;
@@ -43,48 +507,215 @@ pub(super) fn write(dst: &mut Vec<u8>, sums: &[i32], width: usize, budget: usize
     true
 }
 
+/// Decode one OBPC v3 position diagonal matrix into a reusable caller buffer,
+/// enforcing all structural invariants and canonical mode selection.
+pub(super) fn read_into(
+    cur: &mut WireCursor<'_>,
+    rows: usize,
+    width: usize,
+    dst: &mut Vec<i32>,
+) -> Result<(), OboroError> {
+    let total = rows
+        .checked_mul(width)
+        .ok_or_else(|| invalid("OBPC diagonal dimension overflow"))?;
+    dst.resize(total, 0);
+    if total == 0 {
+        return Ok(());
+    }
+    let mut vals = [0u32; BLOCK_ROWS];
+    let mut aux_vals = [0u32; BLOCK_ROWS];
+    let mut aux_idx = [0u8; BLOCK_ROWS];
+
+    for block in dst.chunks_mut(BLOCK_ROWS * width) {
+        let n = block.len() / width;
+        let bitmap_bytes = n.div_ceil(8);
+        let z = &mut vals[..n];
+        for column in 0..width {
+            let tag = cur.read_u8()?;
+            if tag == 0 {
+                for row in block.chunks_exact_mut(width) {
+                    row[column] = 0;
+                }
+                continue;
+            }
+            if tag <= 32 {
+                let bits = u32::from(tag);
+                let union = unpack_fixed(cur, z, bits)?;
+                if bit_width(union) != bits {
+                    return Err(invalid("noncanonical OBPC raw block width"));
+                }
+            } else if tag < TAG_PFOR_BMP_BASE {
+                let low = u32::from(tag - TAG_PFOR_IDX_BASE);
+                let exc_count = usize::from(cur.read_u8()?);
+                let high_bits = u32::from(cur.read_u8()?);
+                if exc_count == 0
+                    || exc_count >= n
+                    || exc_count + 2 > bitmap_bytes
+                    || high_bits > 32 - low
+                {
+                    return Err(invalid("invalid OBPC PFOR-Index header"));
+                }
+                unpack_fixed(cur, z, low)?;
+                let indices = cur.read_exact(exc_count)?;
+                let mut prev: Option<usize> = None;
+                for &idx_byte in indices {
+                    let idx = usize::from(idx_byte);
+                    if idx >= n || prev.is_some_and(|p| idx <= p) {
+                        return Err(invalid("noncanonical OBPC PFOR-Index positions"));
+                    }
+                    prev = Some(idx);
+                }
+                let highs = &mut aux_vals[..exc_count];
+                let high_union = unpack_fixed(cur, highs, high_bits)?;
+                if bit_width(high_union) != high_bits {
+                    return Err(invalid("noncanonical OBPC PFOR-Index high width"));
+                }
+                for (&idx_byte, &h) in indices.iter().zip(highs.iter()) {
+                    let shifted = (u64::from(h) + 1) << low;
+                    if shifted > u64::from(u32::MAX) {
+                        return Err(invalid("OBPC PFOR-Index value overflows u32"));
+                    }
+                    z[usize::from(idx_byte)] |= shifted as u32;
+                }
+            } else if tag < TAG_RICE_BASE {
+                let low = u32::from(tag - TAG_PFOR_BMP_BASE);
+                let high_bits = u32::from(cur.read_u8()?);
+                if high_bits > 32 - low {
+                    return Err(invalid("invalid OBPC PFOR-Bitmap header"));
+                }
+                unpack_fixed(cur, z, low)?;
+                let bitmap = cur.read_exact(bitmap_bytes)?;
+                let rem_bits = n & 7;
+                if rem_bits != 0 && (bitmap[bitmap_bytes - 1] >> rem_bits) != 0 {
+                    return Err(invalid("nonzero OBPC PFOR-Bitmap padding"));
+                }
+                let mut exc_count = 0usize;
+                for (byte_i, &b) in bitmap.iter().enumerate() {
+                    let mut m = b;
+                    while m != 0 {
+                        let bit = m.trailing_zeros() as usize;
+                        aux_idx[exc_count] = ((byte_i << 3) + bit) as u8;
+                        exc_count += 1;
+                        m &= m - 1;
+                    }
+                }
+                if exc_count == 0 || exc_count >= n || exc_count + 1 < bitmap_bytes {
+                    return Err(invalid("noncanonical OBPC PFOR-Bitmap exception count"));
+                }
+                let highs = &mut aux_vals[..exc_count];
+                let high_union = unpack_fixed(cur, highs, high_bits)?;
+                if bit_width(high_union) != high_bits {
+                    return Err(invalid("noncanonical OBPC PFOR-Bitmap high width"));
+                }
+                for (&idx_byte, &h) in aux_idx[..exc_count].iter().zip(highs.iter()) {
+                    let shifted = (u64::from(h) + 1) << low;
+                    if shifted > u64::from(u32::MAX) {
+                        return Err(invalid("OBPC PFOR-Bitmap value overflows u32"));
+                    }
+                    z[usize::from(idx_byte)] |= shifted as u32;
+                }
+            } else if tag <= TAG_RICE_BASE + 31 {
+                let k = u32::from(tag - TAG_RICE_BASE);
+                unpack_fixed(cur, z, k)?;
+                let rem = cur.remaining_bytes();
+                let mut byte_idx = 0usize;
+                let mut buf = 0u64;
+                let mut avail = 0u32;
+                let mut bits_consumed = 0usize;
+                let mut n_esc = 0usize;
+                for (r, slot) in z.iter_mut().enumerate() {
+                    if avail < RICE_Q_ESC {
+                        if byte_idx + 4 <= rem.len() {
+                            let word = u32::from_le_bytes(
+                                rem[byte_idx..byte_idx + 4]
+                                    .try_into()
+                                    .expect("four-byte chunk"),
+                            );
+                            buf |= u64::from(word) << avail;
+                            byte_idx += 4;
+                            avail += 32;
+                        } else {
+                            while avail < RICE_Q_ESC && byte_idx < rem.len() {
+                                buf |= u64::from(rem[byte_idx]) << avail;
+                                byte_idx += 1;
+                                avail += 8;
+                            }
+                        }
+                    }
+                    if avail == 0 {
+                        return Err(invalid("truncated OBPC Rice unary stream"));
+                    }
+                    let tz = buf.trailing_zeros();
+                    if tz >= RICE_Q_ESC {
+                        if avail < RICE_Q_ESC {
+                            return Err(invalid("truncated OBPC Rice unary escape"));
+                        }
+                        buf >>= RICE_Q_ESC;
+                        avail -= RICE_Q_ESC;
+                        bits_consumed += RICE_Q_ESC as usize;
+                        aux_idx[n_esc] = r as u8;
+                        n_esc += 1;
+                    } else {
+                        let take = tz + 1;
+                        if avail < take {
+                            return Err(invalid("truncated OBPC Rice unary code"));
+                        }
+                        let shifted = u64::from(tz) << k;
+                        if shifted > u64::from(u32::MAX) {
+                            return Err(invalid("OBPC Rice quotient overflows u32"));
+                        }
+                        *slot |= shifted as u32;
+                        buf >>= take;
+                        avail -= take;
+                        bits_consumed += take as usize;
+                    }
+                }
+                let unary_bytes = bits_consumed.div_ceil(8);
+                let rem_bits = bits_consumed & 7;
+                if rem_bits != 0 && (rem[unary_bytes - 1] >> rem_bits) != 0 {
+                    return Err(invalid("nonzero OBPC Rice unary padding"));
+                }
+                cur.read_exact(unary_bytes)?;
+                if n_esc > 0 {
+                    let esc_bits = u32::from(cur.read_u8()?);
+                    if esc_bits > 32 - k {
+                        return Err(invalid("invalid OBPC Rice escape width"));
+                    }
+                    let escs = &mut aux_vals[..n_esc];
+                    let esc_union = unpack_fixed(cur, escs, esc_bits)?;
+                    if bit_width(esc_union) != esc_bits {
+                        return Err(invalid("noncanonical OBPC Rice escape width"));
+                    }
+                    for (&idx_byte, &e) in aux_idx[..n_esc].iter().zip(escs.iter()) {
+                        let shifted = (u64::from(e) + u64::from(RICE_Q_ESC)) << k;
+                        if shifted > u64::from(u32::MAX) {
+                            return Err(invalid("OBPC Rice escape overflows u32"));
+                        }
+                        z[usize::from(idx_byte)] |= shifted as u32;
+                    }
+                }
+            } else {
+                return Err(invalid("reserved OBPC diagonal block tag"));
+            }
+
+            if select_mode_from_vals(z).tag() != tag {
+                return Err(invalid("noncanonical OBPC diagonal block mode"));
+            }
+            for (row, &val) in block.chunks_exact_mut(width).zip(z.iter()) {
+                row[column] = unzigzag(val);
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn read(
     cur: &mut WireCursor<'_>,
     rows: usize,
     width: usize,
 ) -> Result<Vec<i32>, OboroError> {
-    // joint_layout already bounded the entire expanded frame before this allocation.
-    let mut sums = vec![0; rows * width];
-    for block in sums.chunks_mut(BLOCK_ROWS * width) {
-        let rows = block.len() / width;
-        for column in 0..width {
-            let bits = usize::from(cur.read_u8()?);
-            if bits > 32 {
-                return Err(invalid("invalid OBPC diagonal bit width"));
-            }
-            if bits == 0 {
-                continue;
-            }
-            let payload = cur.read_exact((rows * bits).div_ceil(8))?;
-            let words = payload.chunks_exact(4);
-            let mut tail = [0; 4];
-            tail[..words.remainder().len()].copy_from_slice(words.remainder());
-            let mut words = words
-                .map(|w| u32::from_le_bytes(w.try_into().expect("four-byte chunk")))
-                .chain(std::iter::once(u32::from_le_bytes(tail)));
-            let mask = (1u64 << bits) - 1;
-            let (mut buffer, mut used, mut union) = (0u64, 0usize, 0u32);
-            for row in block.chunks_exact_mut(width) {
-                if used < bits {
-                    buffer |= u64::from(words.next().expect("checked block length")) << used;
-                    used += 32;
-                }
-                let value = (buffer & mask) as u32;
-                row[column] = ((value >> 1) as i32) ^ -((value & 1) as i32);
-                union |= value;
-                buffer >>= bits;
-                used -= bits;
-            }
-            if buffer != 0 || (u32::BITS - union.leading_zeros()) as usize != bits {
-                return Err(invalid("noncanonical OBPC diagonal block"));
-            }
-        }
-    }
+    let mut sums = Vec::new();
+    read_into(cur, rows, width, &mut sums)?;
     Ok(sums)
 }
 
@@ -92,64 +723,420 @@ pub(super) fn read(
 mod tests {
     use super::*;
 
+    fn roundtrip_and_check_bijection(sums: &[i32], rows: usize, width: usize) -> Vec<u8> {
+        let mut encoded = Vec::new();
+        assert!(write(&mut encoded, sums, width, usize::MAX));
+        let mut cur = WireCursor::new(&encoded);
+        let decoded = read(&mut cur, rows, width).unwrap();
+        assert_eq!(cur.remaining(), 0);
+        assert_eq!(decoded, sums);
+
+        // Verify read_into overwrites stale non-zero scratch (including all-zero columns).
+        let mut dirty = vec![0x5a5a_5a5a; rows * width + 7];
+        let mut cur2 = WireCursor::new(&encoded);
+        read_into(&mut cur2, rows, width, &mut dirty).unwrap();
+        assert_eq!(cur2.remaining(), 0);
+        assert_eq!(dirty, sums);
+
+        encoded
+    }
+
     #[test]
-    fn packed_bytes_match_bitwise_reference() {
+    fn raw_packed_bytes_match_bitwise_reference() {
+        // Uniform full-width data where Raw is strictly canonical.
         for bits in 1..=32u32 {
             let mask = u32::MAX >> (32 - bits);
-            for rows in [1usize, 7, 31, 127, 128] {
-                let mut expected = vec![0; 1 + (rows * bits as usize).div_ceil(8)];
-                expected[0] = bits as u8;
-                let mut sums = vec![];
+            for rows in [1usize, 2, 7, 16, 31, 127, 128, 255, 256] {
+                let mut sums = Vec::with_capacity(rows);
                 for row in 0..rows {
-                    let value = mask & 0x9e37_79b9u32.wrapping_mul(row as u32)
-                        | u32::from(row == 0) << (bits - 1);
-                    sums.push(((value >> 1) as i32) ^ -((value & 1) as i32));
-                    for bit in 0..bits as usize {
-                        let j = row * bits as usize + bit;
-                        expected[1 + j / 8] |= (((value >> bit) & 1) as u8) << (j % 8);
-                    }
+                    // Alternate high-bit values so Raw always beats PFOR and Rice.
+                    let value = if row % 2 == 0 {
+                        mask
+                    } else {
+                        mask & ((1u32 << (bits - 1)) | (row as u32 & mask))
+                    };
+                    sums.push(unzigzag(value));
                 }
-                let mut actual = vec![];
-                assert!(write(&mut actual, &sums, 1, usize::MAX));
-                assert_eq!(actual, expected);
-                assert_eq!(
-                    read(&mut WireCursor::new(&expected), rows, 1).unwrap(),
-                    sums
-                );
-                let last = expected.len() - 1;
-                assert!(read(&mut WireCursor::new(&expected[..last]), rows, 1).is_err());
-                if (rows * bits as usize) % 8 != 0 {
-                    expected[last] |= 0x80;
-                    assert!(read(&mut WireCursor::new(&expected), rows, 1).is_err());
+                let encoded = roundtrip_and_check_bijection(&sums, rows, 1);
+                if encoded[0] == bits as u8 {
+                    let mut expected = vec![0; 1 + (rows * bits as usize).div_ceil(8)];
+                    expected[0] = bits as u8;
+                    for (row, &s) in sums.iter().enumerate() {
+                        let value = zigzag(s);
+                        for bit in 0..bits as usize {
+                            let j = row * bits as usize + bit;
+                            expected[1 + j / 8] |= (((value >> bit) & 1) as u8) << (j % 8);
+                        }
+                    }
+                    assert_eq!(encoded, expected, "bits={bits} rows={rows}");
+                    let last = expected.len() - 1;
+                    assert!(read(&mut WireCursor::new(&expected[..last]), rows, 1).is_err());
+                    if (rows * bits as usize) % 8 != 0 {
+                        expected[last] |= 0x80;
+                        assert!(read(&mut WireCursor::new(&expected), rows, 1).is_err());
+                    }
                 }
             }
         }
     }
 
     #[test]
-    fn exact_all_widths_and_partial_block() {
+    fn all_five_modes_selected_and_roundtripped_across_ragged_heights() {
+        // 1. All-zero
+        let enc = roundtrip_and_check_bijection(&vec![0i32; 256], 256, 1);
+        assert_eq!(enc, [0]);
+
+        // 2. Raw (uniform 16-bit full range)
+        let raw_vals: Vec<i32> = (0..256u32)
+            .map(|r| unzigzag(0x8000 | (r.wrapping_mul(257) & 0x7fff)))
+            .collect();
+        let enc = roundtrip_and_check_bijection(&raw_vals, 256, 1);
+        assert_eq!(enc[0], 16);
+
+        // 3. PFOR-Index (2 outliers in 256 rows -> low=0, exc_count=2 <= 30)
+        let mut idx_vals = vec![0i32; 256];
+        idx_vals[17] = 100_000;
+        idx_vals[200] = -50_000;
+        let enc = roundtrip_and_check_bijection(&idx_vals, 256, 1);
+        assert!((TAG_PFOR_IDX_BASE..TAG_PFOR_BMP_BASE).contains(&enc[0]));
+
+        // Also test 1-bit sparse column (max_bits == 1, low == 0, high_bits == 0).
+        let mut one_bit_sparse = vec![0i32; 256];
+        one_bit_sparse[42] = -1; // zigzag = 1
+        let enc = roundtrip_and_check_bijection(&one_bit_sparse, 256, 1);
+        assert_eq!(enc, [TAG_PFOR_IDX_BASE, 1, 0, 42]);
+
+        // 4. PFOR-Bitmap (40 large outliers out of 256 -> exc_count + 1 = 41 >= 32)
+        let mut bmp_vals = vec![0i32; 256];
+        for r in 0..40 {
+            bmp_vals[r * 6] = 1_000_000 + r as i32;
+        }
+        let enc = roundtrip_and_check_bijection(&bmp_vals, 256, 1);
+        assert!((TAG_PFOR_BMP_BASE..TAG_RICE_BASE).contains(&enc[0]));
+
+        // 5. Escaped-Rice without escapes (smooth small Laplace-like values, q < 8)
+        let mut rice_vals = Vec::with_capacity(256);
+        for r in 0..256 {
+            let z = match r % 8 {
+                0..=3 => (r % 16) as u32,
+                4..=5 => 16 + (r % 16) as u32,
+                6 => 32 + (r % 16) as u32,
+                _ => 48 + (r % 16) as u32,
+            };
+            rice_vals.push(unzigzag(z));
+        }
+        let enc = roundtrip_and_check_bijection(&rice_vals, 256, 1);
+        assert!(enc[0] >= TAG_RICE_BASE && enc[0] <= TAG_RICE_BASE + 31);
+
+        // 6. Escaped-Rice with escapes (smooth body + tail q >= 8)
+        let mut rice_esc = rice_vals.clone();
+        rice_esc[5] = unzigzag(500);
+        rice_esc[200] = unzigzag(1200);
+        let enc = roundtrip_and_check_bijection(&rice_esc, 256, 1);
+        assert!(enc[0] >= TAG_RICE_BASE && enc[0] <= TAG_RICE_BASE + 31);
+
+        // 7. Escaped-Rice with escapes where every escaped value has q == 8 (esc_bits == 0)
+        let mut rice_esc0 = rice_vals.clone();
+        let k = u32::from(enc[0] - TAG_RICE_BASE);
+        rice_esc0[10] = unzigzag(RICE_Q_ESC << k);
+        let enc0 = roundtrip_and_check_bijection(&rice_esc0, 256, 1);
+        assert_eq!(enc0[0], TAG_RICE_BASE + k as u8);
+
+        // 8. Ragged block heights and multi-block + multi-column matrices
+        for rows in [
+            1usize, 2, 3, 7, 8, 9, 15, 16, 17, 31, 32, 64, 127, 128, 255, 256, 257, 513,
+        ] {
+            let mut matrix = Vec::with_capacity(rows * 5);
+            for r in 0..rows {
+                matrix.push(0); // col 0: zero
+                matrix.push(if r == rows / 2 { 50_000 } else { 0 }); // col 1: sparse
+                matrix.push(if r % 3 == 0 {
+                    (r as i32) * 1000
+                } else {
+                    (r as i32) & 3
+                }); // col 2: bimodal
+                matrix.push(unzigzag((r as u32 * 37) % 100)); // col 3: smooth
+                matrix.push(if r % 2 == 0 { i32::MIN } else { i32::MAX }); // col 4: extreme
+            }
+            roundtrip_and_check_bijection(&matrix, rows, 5);
+        }
+    }
+
+    #[test]
+    fn deterministic_tie_breaking_and_noncanonical_mode_rejection() {
+        // 1. Exact four-way 6-byte tie (Raw == PFOR-Bitmap(low=2) == Rice(k0=2) == Rice(k1=3)):
+        //    n = 8, z = [16, 15, 15, 3, 3, 3, 3, 3] (max_bits = 5):
+        //    - Raw(bits=5): 1 + ceil(40/8) = 6 B
+        //    - PFOR-Bitmap(low=2, exc=3, h=[3,2,2], high_bits=2): 2 + 2 + 1 + 1 = 6 B
+        //    - Rice(k0=2): q=[4,3,3,0,0,0,0,0], unary=18b=3B -> 1 + 2 + 3 = 6 B
+        //    - Rice(k1=3): q=[2,1,1,0,0,0,0,0], unary=12b=2B -> 1 + 3 + 2 = 6 B
+        //    Raw MUST win, and valid-structure encodings under every tied mode MUST fail!
+        let tie_z = [16u32, 15, 15, 3, 3, 3, 3, 3];
+        let tie_sums: Vec<i32> = tie_z.iter().map(|&v| unzigzag(v)).collect();
+        let enc = roundtrip_and_check_bijection(&tie_sums, 8, 1);
+        assert_eq!(enc.len(), 6);
+        assert_eq!(enc[0], 5, "Raw must beat PFOR and Rice on exact 6-byte tie");
+        // Valid-structure PFOR-Bitmap(low=2, high_bits=2) for tie_z:
+        // low2 = [0,3,3,3,3,3,3,3] -> 0xfc, 0xff; bmp = 0x07; highs = [3,2,2] (2b each) -> 0x2b.
+        let noncanon_pfor = [TAG_PFOR_BMP_BASE + 2, 2, 0xfc, 0xff, 0x07, 0x2b];
+        assert_eq!(noncanon_pfor.len(), 6);
+        assert!(read(&mut WireCursor::new(&noncanon_pfor), 8, 1).is_err());
+        // Valid-structure Rice(k=2) for tie_z:
+        // low2 = 0xfc, 0xff; unary q=[4(00001),3(0001),3(0001),0(1),0(1),0(1),0(1),0(1)]
+        // bits (LSB-first): 00001_0001_0001_11111 = 0b11_11110001_00010000 -> [0x10, 0xf1, 0x03].
+        let noncanon_rice0 = [TAG_RICE_BASE + 2, 0xfc, 0xff, 0x10, 0xf1, 0x03];
+        assert_eq!(noncanon_rice0.len(), 6);
+        assert!(read(&mut WireCursor::new(&noncanon_rice0), 8, 1).is_err());
+        // Valid-structure Rice(k=3) for tie_z:
+        // low3 = [0,7,7,3,3,3,3,3] -> 24 bits: 0 | (7<<3) | (7<<6) | (3<<9) | (3<<12) | (3<<15) | (3<<18) | (3<<21)
+        let low3: u32 =
+            (7 << 3) | (7 << 6) | (3 << 9) | (3 << 12) | (3 << 15) | (3 << 18) | (3 << 21);
+        let low3_b = low3.to_le_bytes();
+        // unary q=[2(001),1(01),1(01),0(1),0(1),0(1),0(1),0(1)] = 0b1111_1101_0100 (12b) -> [0xd4, 0x0f]? Wait:
+        // bit0..2=001 (0x4), bit3..4=01 (0x10), bit5..6=01 (0x40), bit7..11=11111 (0x0f80) -> 0x0fd4 -> [0xd4, 0x0f] -> check:
+        // bits: 0:0, 1:0, 2:1, 3:0, 4:1, 5:0, 6:1, 7:1 -> 0b1101_0100 = 0xd4; bits 8..11: 1111 -> 0x0f.
+        let noncanon_rice1 = [
+            TAG_RICE_BASE + 3,
+            low3_b[0],
+            low3_b[1],
+            low3_b[2],
+            0xd4,
+            0x0f,
+        ];
+        assert_eq!(noncanon_rice1.len(), 6);
+        assert!(read(&mut WireCursor::new(&noncanon_rice1), 8, 1).is_err());
+
+        // 2. PFOR-Index vs PFOR-Bitmap disjoint boundary at n = 256 (bitmap_bytes = 32):
+        //    exc_count = 30 -> 30 + 2 == 32 -> Index (3 + 30 + high);
+        //    exc_count = 31 -> 31 + 1 == 32 -> Bitmap (2 + 32 + high).
+        let mut bound_30 = vec![0i32; 256];
+        bound_30[..30].fill(1_000_000);
+        let enc30 = roundtrip_and_check_bijection(&bound_30, 256, 1);
+        assert_eq!(enc30[0], TAG_PFOR_IDX_BASE);
+        let mut bound_31 = bound_30.clone();
+        bound_31[30] = 1_000_000;
+        let enc31 = roundtrip_and_check_bijection(&bound_31, 256, 1);
+        assert_eq!(enc31[0], TAG_PFOR_BMP_BASE);
+
+        // 3. Valid-structure Raw encoding of a sparse PFOR block MUST be rejected.
+        let mut sparse = vec![0i32; 256];
+        sparse[0] = unzigzag(1);
+        let canon = roundtrip_and_check_bijection(&sparse, 256, 1);
+        assert_eq!(canon[0], TAG_PFOR_IDX_BASE);
+        let mut raw_sparse = vec![0u8; 33];
+        raw_sparse[0] = 1; // Raw 1-bit
+        raw_sparse[1] = 1; // row 0 = 1
+        assert!(read(&mut WireCursor::new(&raw_sparse), 256, 1).is_err());
+
+        // 4. Deterministic tie between two PFOR `low` values: smaller `low` MUST win.
+        //    n = 256, 1 value z = 255 (8 bits), 255 values z = 0:
+        //    low = 0: exc = 1, high = 254 (8 bits) -> 3 + 0 + 1 + 1 = 5 B (strictly smallest).
+        //    Construct 24 values z = 1 (1 bit), 1 value z = 1024 (11 bits), 231 values z = 0:
+        //    low = 0: exc = 25, high = 1023 (10 bits) -> 3 + 0 + 25 + ceil(250/8)=32 = 60 B
+        //    low = 1: exc = 1, high = 511 (9 bits) -> 3 + 32 + 1 + 2 = 38 B
+        //    Check tie case: n = 16 (bitmap_bytes = 2), 14 zeros, 1 val = 1, 1 val = 16 (5 bits):
+        //    low = 0: exc = 2 (Bitmap: 2+1>=2), high = 15 (4 bits) -> 2 + 0 + 2 + 1 = 5 B
+        //    low = 1: exc = 1 (Bitmap: 1+1>=2), high = 7 (3 bits) -> 2 + 2 + 2 + 1 = 7 B
+        //    Find an exact low0 vs low1 PFOR tie by brute check on n = 8:
+        let mut tie_low_found = false;
+        for a in 1..=3u32 {
+            for b in 4..=63u32 {
+                let mut z = [0u32; 8];
+                z[0] = b;
+                z[1] = a;
+                let max_bits = bit_width(b);
+                let raw_b = 1 + (8 * max_bits as usize).div_ceil(8);
+                let mut per_low = Vec::new();
+                for low in 0..max_bits {
+                    let exc = z.iter().filter(|&&v| (v >> low) != 0).count();
+                    if exc == 0 || exc >= 8 {
+                        continue;
+                    }
+                    let hb = bit_width((b >> low) - 1) as usize;
+                    let bytes = 2 + low as usize + 1 + (exc * hb).div_ceil(8);
+                    per_low.push((low, hb, bytes));
+                }
+                if let Some(&(_, _, min_b)) = per_low.iter().min_by_key(|x| x.2) {
+                    let tied: Vec<_> = per_low.iter().filter(|x| x.2 == min_b).collect();
+                    if min_b < raw_b && tied.len() >= 2 {
+                        let sums: Vec<i32> = z.iter().map(|&v| unzigzag(v)).collect();
+                        let canon = roundtrip_and_check_bijection(&sums, 8, 1);
+                        if canon[0] == TAG_PFOR_BMP_BASE + tied[0].0 as u8 {
+                            // Encode with the tied larger low `tied[1]` and verify rejection!
+                            let (low2, hb2, _) = *tied[1];
+                            let mut forged = [0u8; 64];
+                            forged[0] = TAG_PFOR_BMP_BASE + low2 as u8;
+                            forged[1] = hb2 as u8;
+                            let mut at = pack_low_bits_into(&mut forged, 2, &z, low2);
+                            let mut bmp = 0u8;
+                            let mut hs = Vec::new();
+                            for (i, &v) in z.iter().enumerate() {
+                                if (v >> low2) != 0 {
+                                    bmp |= 1 << i;
+                                    hs.push((v >> low2) - 1);
+                                }
+                            }
+                            forged[at] = bmp;
+                            at += 1;
+                            let end = pack_fixed_into(&mut forged, at, &hs, hb2 as u32);
+                            assert_eq!(end, canon.len());
+                            assert!(read(&mut WireCursor::new(&forged[..end]), 8, 1).is_err());
+                            tie_low_found = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if tie_low_found {
+                break;
+            }
+        }
+        assert!(tie_low_found, "expected a PFOR low tie test vector");
+
+        // 5. Randomized multi-distribution stress check (500 blocks, all ragged lengths).
+        let mut seed = 0x517c_c1b7_2722_0a95u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for case in 0..500usize {
+            let rows = match case % 7 {
+                0 => 256,
+                1 => 128,
+                2 => 64,
+                3 => 32,
+                4 => 17,
+                5 => (next() as usize % 255) + 1,
+                _ => 256 + (next() as usize % 37),
+            };
+            let width = (case % 3) + 1;
+            let mut sums = Vec::with_capacity(rows * width);
+            for _ in 0..rows {
+                for c in 0..width {
+                    let r = next();
+                    let val = match (case + c) % 6 {
+                        0 => 0,
+                        1 => {
+                            if (r & 31) == 0 {
+                                (r >> 32) as i32
+                            } else {
+                                0
+                            }
+                        }
+                        2 => {
+                            if (r & 7) == 0 {
+                                ((r >> 16) & 0x3ffff) as i32 - 0x20000
+                            } else {
+                                ((r & 15) as i32) - 8
+                            }
+                        }
+                        3 => {
+                            let g = ((r & 0x7f) as i32)
+                                + (((r >> 8) & 0x7f) as i32)
+                                + (((r >> 16) & 0x7f) as i32)
+                                - 192;
+                            g * 4
+                        }
+                        4 => (r as i32) >> 10,
+                        _ => (r as i32) & 0x7fff_ffff,
+                    };
+                    sums.push(val);
+                }
+            }
+            roundtrip_and_check_bijection(&sums, rows, width);
+        }
+    }
+
+    #[test]
+    fn exact_all_widths_extreme_and_malformed_blocks_rejected() {
         let mut sums = Vec::new();
-        for r in 0..131 {
+        for r in 0..261 {
             for bits in 0..=32 {
                 let unsigned = match (bits, r % 3) {
                     (0, _) | (_, 0) => 0u32,
                     (n, 1) => 1 << (n - 1),
                     (n, _) => u32::MAX >> (32 - n),
                 };
-                sums.push(((unsigned >> 1) as i32) ^ -((unsigned & 1) as i32));
+                sums.push(unzigzag(unsigned));
             }
         }
-        let mut out = vec![];
-        assert!(write(&mut out, &sums, 33, usize::MAX));
-        let mut cursor = WireCursor::new(&out);
-        assert_eq!(read(&mut cursor, 131, 33).unwrap(), sums);
-        assert_eq!(cursor.remaining(), 0);
+        roundtrip_and_check_bijection(&sums, 261, 33);
         assert!(!write(&mut vec![], &sums, 33, 1));
-        for malformed in [&[33][..], &[1], &[1, 0x80], &[2, 1], &[1, 0]] {
-            assert!(read(&mut WireCursor::new(malformed), 1, 1).is_err());
-        }
+
         let mut extreme = vec![];
         assert!(write(&mut extreme, &[i32::MIN, i32::MAX], 1, usize::MAX));
         assert_eq!(extreme, [32, 255, 255, 255, 255, 254, 255, 255, 255]);
+
+        // Reserved tags 129..=255 rejected.
+        for tag in [129u8, 130, 200, 255] {
+            assert!(read(&mut WireCursor::new(&[tag]), 1, 1).is_err());
+        }
+
+        // Non-minimal Raw width and bad pad bits rejected.
+        for malformed in [&[1u8][..], &[1, 0x80], &[2, 1], &[1, 0]] {
+            assert!(read(&mut WireCursor::new(malformed), 1, 1).is_err());
+        }
+
+        // PFOR-Index: reject exc_count == 0, exc_count + 2 > bitmap_bytes, out-of-order/dup/OOB indices, u32 overflow, non-minimal high_bits.
+        // For n=256 (bitmap_bytes=32):
+        assert!(read(&mut WireCursor::new(&[TAG_PFOR_IDX_BASE, 0, 0]), 256, 1).is_err());
+        // exc_count = 31 -> 31 + 2 = 33 > 32 (must use Bitmap instead!)
+        let mut too_many_idx = vec![TAG_PFOR_IDX_BASE, 31, 0];
+        too_many_idx.extend(0..31u8);
+        assert!(read(&mut WireCursor::new(&too_many_idx), 256, 1).is_err());
+        // Duplicate index [5, 5]
+        assert!(read(
+            &mut WireCursor::new(&[TAG_PFOR_IDX_BASE, 2, 0, 5, 5]),
+            256,
+            1
+        )
+        .is_err());
+        // Descending index [6, 5]
+        assert!(read(
+            &mut WireCursor::new(&[TAG_PFOR_IDX_BASE, 2, 0, 6, 5]),
+            256,
+            1
+        )
+        .is_err());
+        // OOB index 19 for n=19 (bitmap_bytes=3, exc_count=1 -> 1+2<=3 legal count, OOB idx)
+        assert!(read(&mut WireCursor::new(&[TAG_PFOR_IDX_BASE, 1, 0, 19]), 19, 1).is_err());
+        // PFOR-Index impossible for n <= 16 (bitmap_bytes <= 2)
+        assert!(read(&mut WireCursor::new(&[TAG_PFOR_IDX_BASE, 1, 0, 0]), 16, 1).is_err());
+        // PFOR-Index u32 overflow: low=31, exc_count=1, high_bits=1, low_payload=32*31=992 B, idx=0, h=1 -> (1+1)<<31 overflows u32!
+        let mut idx_overflow = vec![TAG_PFOR_IDX_BASE + 31, 1, 1];
+        idx_overflow.extend(vec![0u8; (256 * 31usize).div_ceil(8)]);
+        idx_overflow.push(0); // idx 0
+        idx_overflow.push(1); // h = 1 -> shifted = 2 << 31 = 2^32
+        assert!(read(&mut WireCursor::new(&idx_overflow), 256, 1).is_err());
+
+        // PFOR-Bitmap: reject exc_count == 0, exc_count == n, exc_count + 1 < bitmap_bytes, nonzero unused bitmap bits, u32 overflow.
+        let mut bmp_zero = vec![TAG_PFOR_BMP_BASE, 0];
+        bmp_zero.extend([0u8; 32]);
+        assert!(read(&mut WireCursor::new(&bmp_zero), 256, 1).is_err());
+        // For n=256, exc_count=1 -> 1 + 1 = 2 < 32 (must use Index instead!)
+        let mut bmp_too_few = vec![TAG_PFOR_BMP_BASE, 0];
+        let mut bm = [0u8; 32];
+        bm[0] = 1;
+        bmp_too_few.extend(bm);
+        assert!(read(&mut WireCursor::new(&bmp_too_few), 256, 1).is_err());
+        // For n=9 (bitmap_bytes=2), unused bit 1 of byte 1 (bit 9) set -> rejected!
+        let bmp_bad_pad = [TAG_PFOR_BMP_BASE, 0, 0x01, 0x02];
+        assert!(read(&mut WireCursor::new(&bmp_bad_pad), 9, 1).is_err());
+        // For n=8, exc_count == 8 == n -> rejected!
+        let bmp_all_exc = [TAG_PFOR_BMP_BASE, 0, 0xff];
+        assert!(read(&mut WireCursor::new(&bmp_all_exc), 8, 1).is_err());
+
+        // Escaped-Rice: reject nonzero unary pad bits, quotient u32 overflow (k=31, q=2), escape u32 overflow (k=29, q=8), non-minimal esc_bits.
+        // k=31, n=1: low_payload = 4 bytes (31 bits -> top bit 0), unary = 0b0000_0100 (q=2 -> 2<<31 overflows u32!)
+        let rice_q_overflow = [TAG_RICE_BASE + 31, 0, 0, 0, 0, 0b0000_0100];
+        assert!(read(&mut WireCursor::new(&rice_q_overflow), 1, 1).is_err());
+        // k=29, n=1: low_payload = 4 bytes, unary = 0x00 (escaped -> q>=8, 8<<29 = 2^32 overflows u32!), esc_bits=0
+        let rice_esc_overflow = [TAG_RICE_BASE + 29, 0, 0, 0, 0, 0x00, 0];
+        assert!(read(&mut WireCursor::new(&rice_esc_overflow), 1, 1).is_err());
+        // k=0, n=2: unary = 0b1000_0011 (two q=0 codes in bits 0..2, plus stray nonzero pad bit 7!)
+        let rice_bad_unary_pad = [TAG_RICE_BASE, 0b1000_0011];
+        assert!(read(&mut WireCursor::new(&rice_bad_unary_pad), 2, 1).is_err());
     }
 }

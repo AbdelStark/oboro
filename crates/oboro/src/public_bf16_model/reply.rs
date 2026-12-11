@@ -8,7 +8,7 @@ mod openings;
 use super::append::KV_BYTES_PER_POSITION;
 use super::*;
 use crate::public_bf16_projection::{
-    raw_claims_frame_digest, ClaimsReader, ReplyClaims, MAX_SESSION_REPLIES,
+    raw_claims_frame_digest, ClaimsReader, ReplyClaims, CLAIMS_PACKED_VERSION, MAX_SESSION_REPLIES,
 };
 use crate::public_bf16_singleton::CausalSequence;
 use oboro_core::{sha512, transcript::round_error_up, WireCursor};
@@ -430,19 +430,24 @@ impl ModelRegistry {
                 let mut offset = 0;
                 for (tile_index, tile) in self.tiles(role)?.iter().enumerate() {
                     let mut claims = Vec::with_capacity(groups.len());
+                    let mut canonical_digests = Vec::with_capacity(groups.len());
                     let mut retained = input_bytes;
                     for (i, (source, &(b, g, _))) in sources.iter_mut().zip(&groups).enumerate() {
                         let context =
                             self.reply_group_context(requests[b], g, slot, offset as u32)?;
                         let bytes = source.next_tile(slot, offset as u32)?;
-                        if raw_claims_frame_digest(&bytes)
-                            != frame_digests[i][slot_index][tile_index]
-                        {
+                        let digest = frame_digests[i][slot_index][tile_index];
+                        if raw_claims_frame_digest(&bytes) != digest {
                             return Err(invalid("claims frame changed between replay and opening"));
                         }
                         let sums = tile.read_cohort_claims(&inputs[i], &bytes, limits)?;
                         retained += sums.iter().map(|row| row.len() * 4).sum::<usize>();
                         claims.push((context, sums));
+                        // A verified OBPC v3 frame is strictly canonical and shorter than v1, so
+                        // its wire bytes equal the canonical frame F bit-for-bit. An OBPC v1 frame
+                        // may be non-canonical when v3 shortens it, so pass None to re-encode.
+                        canonical_digests
+                            .push((bytes.get(4) == Some(&CLAIMS_PACKED_VERSION)).then_some(digest));
                     }
                     let opening = openings.next_tile(slot, offset as u32)?;
                     let tile_inputs = Arc::clone(inputs);
@@ -458,7 +463,13 @@ impl ModelRegistry {
                             .collect();
                         // The replay derived the served words from these claims and inputs.
                         tile.verify_reply_opening_with_workers(
-                            &cohorts, batch, &opening, limits, 1, false,
+                            &cohorts,
+                            batch,
+                            &opening,
+                            limits,
+                            1,
+                            false,
+                            Some(&canonical_digests),
                         )?;
                         Ok(())
                     })?;

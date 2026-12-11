@@ -776,6 +776,8 @@ fn verify_session_rejects_claims_frame_swapped_between_replay_and_opening() {
     #[derive(Clone, Copy)]
     enum Pass2Mode {
         Identical,
+        IdenticalV1,
+        LegacyV2,
         SwappedDiagonal,
         SwappedEncodingV1,
     }
@@ -798,22 +800,37 @@ fn verify_session_rejects_claims_frame_swapped_between_replay_and_opening() {
                     (here == offset as usize).then_some(tile.rows)
                 })
                 .ok_or_else(|| invalid("missing test tile"))?;
-            let blocks = rows.div_ceil(128);
+            let blocks = rows.div_ceil(256);
+            if matches!(self.mode, Pass2Mode::LegacyV2) {
+                let v2_blocks = rows.div_ceil(128);
+                let mut frame = b"OBPC\x02\0\0\0".to_vec();
+                frame.extend((v2_blocks as u64).to_le_bytes());
+                frame.resize(16 + v2_blocks, 0);
+                return Ok(frame);
+            }
+            if matches!(self.mode, Pass2Mode::IdenticalV1) {
+                let payload_len = rows * 4;
+                let mut frame = b"OBPC\x01\0\0\0".to_vec();
+                frame.extend((payload_len as u64).to_le_bytes());
+                frame.resize(16 + payload_len, 0);
+                return Ok(frame);
+            }
             if self.pass == 2 && slot == 0 && offset == 0 {
                 match self.mode {
-                    Pass2Mode::Identical => {}
+                    Pass2Mode::Identical | Pass2Mode::IdenticalV1 | Pass2Mode::LegacyV2 => {}
                     Pass2Mode::SwappedDiagonal => {
-                        // Valid OBPC v2 frame with row 0 diagonal changed from 0 to +1.
-                        let mut payload = vec![0u8; 1 + 16 + (blocks - 1)];
-                        payload[0] = 1; // width = 1 bit for block 0 (128 rows -> 16 bytes)
-                        payload[1] = 0x01; // zigzag 1 -> -1 on row 0
-                        let mut frame = b"OBPC\x02\0\0\0".to_vec();
+                        // Valid canonical OBPC v3 frame with row 0 diagonal changed from 0 to -1
+                        // (zigzag 1 -> PFOR-Index: tag=33 (low=0), exc_count=1, high_bits=0, idx=0).
+                        let mut payload = Vec::with_capacity(4 + (blocks - 1));
+                        payload.extend_from_slice(&[33, 1, 0, 0]);
+                        payload.resize(4 + (blocks - 1), 0);
+                        let mut frame = b"OBPC\x03\0\0\0".to_vec();
                         frame.extend((payload.len() as u64).to_le_bytes());
                         frame.extend(payload);
                         return Ok(frame);
                     }
                     Pass2Mode::SwappedEncodingV1 => {
-                        // Same logical zeros but encoded as raw OBPC v1 instead of v2.
+                        // Same logical zeros but encoded as raw OBPC v1 instead of v3.
                         let payload_len = rows * 4;
                         let mut frame = b"OBPC\x01\0\0\0".to_vec();
                         frame.extend((payload_len as u64).to_le_bytes());
@@ -822,8 +839,8 @@ fn verify_session_rejects_claims_frame_swapped_between_replay_and_opening() {
                     }
                 }
             }
-            // Canonical all-zero OBPC v2 frame: one zero width byte per 128-row block.
-            let mut frame = b"OBPC\x02\0\0\0".to_vec();
+            // Canonical all-zero OBPC v3 frame: one zero tag byte per 256-row block.
+            let mut frame = b"OBPC\x03\0\0\0".to_vec();
             frame.extend((blocks as u64).to_le_bytes());
             frame.resize(16 + blocks, 0);
             Ok(frame)
@@ -836,6 +853,8 @@ fn verify_session_rejects_claims_frame_swapped_between_replay_and_opening() {
 
     for mode in [
         Pass2Mode::Identical,
+        Pass2Mode::IdenticalV1,
+        Pass2Mode::LegacyV2,
         Pass2Mode::SwappedDiagonal,
         Pass2Mode::SwappedEncodingV1,
     ] {
@@ -854,9 +873,9 @@ fn verify_session_rejects_claims_frame_swapped_between_replay_and_opening() {
             &mut openings,
             &limits,
         );
-        assert_eq!(opens, 2);
         match mode {
-            Pass2Mode::Identical => {
+            Pass2Mode::Identical | Pass2Mode::IdenticalV1 => {
+                assert_eq!(opens, 2);
                 assert!(matches!(
                     result.err(),
                     Some(OboroError::Verify(VerifyError::InvalidPolicy {
@@ -865,7 +884,18 @@ fn verify_session_rejects_claims_frame_swapped_between_replay_and_opening() {
                 ));
                 assert_eq!(openings.0, 1);
             }
+            Pass2Mode::LegacyV2 => {
+                assert_eq!(opens, 1);
+                assert!(matches!(
+                    result.err(),
+                    Some(OboroError::Wire(
+                        oboro_core::WireError::UnsupportedVersion { version: 2 }
+                    ))
+                ));
+                assert_eq!(openings.0, 0);
+            }
             Pass2Mode::SwappedDiagonal | Pass2Mode::SwappedEncodingV1 => {
+                assert_eq!(opens, 2);
                 assert!(matches!(
                     result.err(),
                     Some(OboroError::Verify(VerifyError::InvalidPolicy {

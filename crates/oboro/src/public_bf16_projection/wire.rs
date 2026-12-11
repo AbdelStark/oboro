@@ -110,8 +110,7 @@ impl Bf16ProjectionAnchor {
     }
 
     // Called after geometry validation, which bounds all compact integer fields.
-    pub(super) fn canonical_payload(&self) -> Vec<u8> {
-        let mut p = Vec::with_capacity(154 + LEVEL_BYTES * self.levels.len());
+    fn write_canonical_payload(&self, p: &mut Vec<u8>) {
         p.extend(self.root);
         p.extend(self.raw_sha512);
         p.extend((self.rows as u64).to_le_bytes());
@@ -131,15 +130,20 @@ impl Bf16ProjectionAnchor {
             ]);
             p.extend((l.q_queries as u16).to_le_bytes());
         }
+    }
+
+    pub(super) fn canonical_payload(&self) -> Vec<u8> {
+        let mut p = Vec::with_capacity(154 + LEVEL_BYTES * self.levels.len());
+        self.write_canonical_payload(&mut p);
         p
     }
 
     /// Encode a public source descriptor under the complete manifest byte limit.
     pub fn encode(&self, limits: &WireLimits) -> Result<Vec<u8>, OboroError> {
         self.validate_portable(limits)?;
-        let payload = self.canonical_payload();
-        let mut out = begin_frame(ANCHOR, 1, payload.len(), limits.max_obm_bytes)?;
-        out.extend(payload);
+        let payload_len = 154 + LEVEL_BYTES * self.levels.len();
+        let mut out = begin_frame(ANCHOR, 1, payload_len, limits.max_obm_bytes)?;
+        self.write_canonical_payload(&mut out);
         Ok(out)
     }
 

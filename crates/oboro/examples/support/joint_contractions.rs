@@ -9,7 +9,7 @@ use std::error::Error;
 const CHUNK_BYTES: usize = 256 << 20;
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 /// One cohort's activations and the outputs expected for them, by position.
-pub(super) type Cohort<'a> = (&'a [Vec<u16>], &'a [Vec<u16>]);
+pub(super) type Cohort<'a, O = Vec<u16>> = (&'a [Vec<u16>], &'a [O]);
 
 /// The caller checks the root before exposing `Bf16DigitSource::packed`.
 /// Each returned vector is ordered by output row and then convolution diagonal.
@@ -40,11 +40,11 @@ pub(super) fn check_cohort(
 /// backend once per output chunk for all positions of all cohorts. The outputs fix
 /// the extents only: the opening that absorbs the diagonals checks them against
 /// the outputs before its first challenge, and `check_cohort` checks them here.
-pub(super) fn check_cohorts(
+pub(super) fn check_cohorts<O: AsRef<[u16]>>(
     backend: &dyn GpuKernelBackend,
     anchor: &Bf16ProjectionAnchor,
     packed: &[i8],
-    cohorts: &[Cohort],
+    cohorts: &[Cohort<'_, O>],
 ) -> Result<Vec<Vec<Vec<i32>>>> {
     for (activations, expected) in cohorts {
         // The portable statement checks the entire prefix budget, T, K, and each
@@ -55,7 +55,10 @@ pub(super) fn check_cohorts(
         }
     }
     let activations: Vec<_> = cohorts.iter().flat_map(|c| c.0).collect();
-    let expected: Vec<_> = cohorts.iter().flat_map(|c| c.1).collect();
+    let expected: Vec<&[u16]> = cohorts
+        .iter()
+        .flat_map(|c| c.1.iter().map(AsRef::as_ref))
+        .collect();
     let mut flat = check_chunks(
         backend,
         anchor,
@@ -76,7 +79,7 @@ fn check_chunks(
     anchor: &Bf16ProjectionAnchor,
     packed: &[i8],
     activations: &[&Vec<u16>],
-    expected: &[&Vec<u16>],
+    expected: &[&[u16]],
     chunk_bytes: usize,
 ) -> Result<Vec<Vec<i32>>> {
     if expected.iter().any(|out| out.len() != anchor.rows) {
@@ -224,7 +227,8 @@ mod tests {
         // Force two output chunks (2 real rows, then 1).
         let cells: usize = reference.iter().map(|c| c.input_grid.len()).sum();
         let bytes = 2 * (8 + size_of::<i32>() * (cells + 1));
-        let (x_refs, y_refs): (Vec<_>, Vec<_>) = (xs.iter().collect(), ys.iter().collect());
+        let (x_refs, y_refs): (Vec<_>, Vec<&[u16]>) =
+            (xs.iter().collect(), ys.iter().map(Vec::as_slice).collect());
         assert_eq!(
             check_chunks(&backend, &anchor, &packed, &x_refs, &y_refs, bytes).unwrap(),
             ds
