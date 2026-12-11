@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "kind": "obpc_entropy_and_codec_cpu_surrogate_bench",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "host": "agent-dev-01 (16-core AMD EPYC-Milan, AVX2, single-core release timing)",
+  "method": "Exact lossless round-trip verified over real Llama 3.1 8B layer-0 BF16 activation fixtures (docs/measurements/llama31-8b-layer0-q/) and realistic Gaussian/heavy-tailed BF16 weights covering Q/K/V/O/Gate/Up/Down/Head roles and grids; best of 21 release iterations.",
+  "h200_reference_locator": "docs/measurements/llama31-8b-zstd-transport.json (413,119,360 real Llama 3.1 8B diagonal words: v2=14.1066 b/w, subblocks32=-4.990%, rice=-8.599%, patched=-9.600%, patched_or_rice=-11.250%)",
+  "total_words": 132096,
+  "total_raw_v1_bytes": 528384,
+  "total_v2_bytes": 240040,
+  "mean_h_msb2_bits_per_word": 12.1440,
+  "entropy_ceiling_pct_vs_v2": 16.463,
+  "datasets": [
+    {"name": "RealL0-Q-GaussW", "rows": 2048, "k": 4096, "dw": 5, "dx": 5, "width": 9, "llama8b_role_weight": 0.0000, "v2_bytes": 34944, "v2_bits_per_word": 15.1667, "adj_diag_mi_bits": 0.0501},
+    {"name": "RealL0-Q-HeavyW", "rows": 2048, "k": 4096, "dw": 6, "dx": 5, "width": 10, "llama8b_role_weight": 0.0871, "v2_bytes": 35920, "v2_bits_per_word": 14.0312, "adj_diag_mi_bits": 0.0449},
+    {"name": "RealL0-KV-HeavyW", "rows": 1024, "k": 4096, "dw": 6, "dx": 5, "width": 10, "llama8b_role_weight": 0.0436, "v2_bytes": 18800, "v2_bits_per_word": 14.6875, "adj_diag_mi_bits": 0.0625},
+    {"name": "Llama-O-proj", "rows": 2048, "k": 4096, "dw": 6, "dx": 4, "width": 9, "llama8b_role_weight": 0.0871, "v2_bytes": 30336, "v2_bits_per_word": 13.1667, "adj_diag_mi_bits": 0.0585},
+    {"name": "RealL0-GateUp", "rows": 4096, "k": 4096, "dw": 6, "dx": 5, "width": 10, "llama8b_role_weight": 0.6098, "v2_bytes": 72560, "v2_bits_per_word": 14.1719, "adj_diag_mi_bits": 0.0331},
+    {"name": "Llama-Down-14k", "rows": 1024, "k": 14336, "dw": 6, "dx": 4, "width": 9, "llama8b_role_weight": 0.0871, "v2_bytes": 17016, "v2_bits_per_word": 14.7708, "adj_diag_mi_bits": 0.0711},
+    {"name": "RealL0-Head", "rows": 2048, "k": 4096, "dw": 5, "dx": 3, "width": 7, "llama8b_role_weight": 0.0853, "v2_bytes": 30464, "v2_bits_per_word": 17.0000, "adj_diag_mi_bits": 0.0688}
+  ],
+  "codecs": [
+    {"name": "v2_blk128", "bytes": 240040, "bits_per_word": 14.5373, "reduction_pct_vs_v2": 0.000, "llama8b_weighted_reduction_pct": 0.000, "encode_raw_mb_s": 3624.2, "decode_raw_mb_s": 2661.0, "encode_vs_v2": 1.000, "decode_vs_v2": 1.000},
+    {"name": "v2_blk256", "bytes": 244900, "bits_per_word": 14.8316, "reduction_pct_vs_v2": -2.025, "llama8b_weighted_reduction_pct": -1.685, "encode_raw_mb_s": 3594.6, "decode_raw_mb_s": 2670.0, "encode_vs_v2": 1.008, "decode_vs_v2": 0.997},
+    {"name": "v2_blk64", "bytes": 233616, "bits_per_word": 14.1483, "reduction_pct_vs_v2": 2.676, "llama8b_weighted_reduction_pct": 2.854, "encode_raw_mb_s": 3596.6, "decode_raw_mb_s": 2761.4, "encode_vs_v2": 1.008, "decode_vs_v2": 0.964},
+    {"name": "v2_blk32", "bytes": 229208, "bits_per_word": 13.8813, "reduction_pct_vs_v2": 4.513, "llama8b_weighted_reduction_pct": 4.814, "encode_raw_mb_s": 3471.7, "decode_raw_mb_s": 2613.1, "encode_vs_v2": 1.044, "decode_vs_v2": 1.018},
+    {"name": "pfor_blk128_fast", "bytes": 207811, "bits_per_word": 12.5855, "reduction_pct_vs_v2": 13.427, "llama8b_weighted_reduction_pct": 13.244, "encode_raw_mb_s": 1034.5, "decode_raw_mb_s": 2540.0, "encode_vs_v2": 3.503, "decode_vs_v2": 1.048},
+    {"name": "pfor_blk256_fast", "bytes": 207200, "bits_per_word": 12.5484, "reduction_pct_vs_v2": 13.681, "llama8b_weighted_reduction_pct": 13.496, "encode_raw_mb_s": 1339.3, "decode_raw_mb_s": 2744.6, "encode_vs_v2": 2.706, "decode_vs_v2": 0.970},
+    {"name": "hybrid_128_r1", "bytes": 205163, "bits_per_word": 12.4251, "reduction_pct_vs_v2": 14.530, "llama8b_weighted_reduction_pct": 14.436, "encode_raw_mb_s": 1156.9, "decode_raw_mb_s": 1767.7, "encode_vs_v2": 3.133, "decode_vs_v2": 1.505},
+    {"name": "hybrid_128_r2", "bytes": 204153, "bits_per_word": 12.3639, "reduction_pct_vs_v2": 14.950, "llama8b_weighted_reduction_pct": 14.798, "encode_raw_mb_s": 1202.2, "decode_raw_mb_s": 1701.8, "encode_vs_v2": 3.015, "decode_vs_v2": 1.564},
+    {"name": "hybrid_128_r4", "bytes": 204146, "bits_per_word": 12.3635, "reduction_pct_vs_v2": 14.953, "llama8b_weighted_reduction_pct": 14.799, "encode_raw_mb_s": 769.7, "decode_raw_mb_s": 1719.7, "encode_vs_v2": 4.709, "decode_vs_v2": 1.547},
+    {"name": "hybrid_256_r2", "bytes": 203407, "bits_per_word": 12.3187, "reduction_pct_vs_v2": 15.261, "llama8b_weighted_reduction_pct": 15.129, "encode_raw_mb_s": 1335.8, "decode_raw_mb_s": 1558.8, "encode_vs_v2": 2.713, "decode_vs_v2": 1.707},
+    {"name": "hybrid_256_r2_canon", "bytes": 203407, "bits_per_word": 12.3187, "reduction_pct_vs_v2": 15.261, "llama8b_weighted_reduction_pct": 15.129, "encode_raw_mb_s": 1347.2, "decode_raw_mb_s": 1052.2, "encode_vs_v2": 2.690, "decode_vs_v2": 2.529},
+    {"name": "col_rans_msb2", "bytes": 203856, "bits_per_word": 12.3459, "reduction_pct_vs_v2": 15.074, "llama8b_weighted_reduction_pct": 15.232, "encode_raw_mb_s": 523.1, "decode_raw_mb_s": 558.5, "encode_vs_v2": 6.928, "decode_vs_v2": 4.765}
+  ],
+  "mode_counts_hybrid_128_r2": {"zero": 153, "raw": 1, "pfor_index": 124, "pfor_bitmap": 36, "escaped_rice": 718},
+  "mode_counts_hybrid_256_r2": {"zero": 64, "raw": 0, "pfor_index": 75, "pfor_bitmap": 13, "escaped_rice": 364}
+}
