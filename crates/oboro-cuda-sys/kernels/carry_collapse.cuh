@@ -30,6 +30,9 @@ constexpr int64_t NARROW16_BIAS = 32768LL;
 constexpr int64_t WIDE23_BIAS = 4194304LL;
 constexpr uint32_t REGIME_NARROW16 = 1u;
 constexpr uint32_t REGIME_WIDE23 = 2u;
+// Stage B bit (bit 7 of top byte of packed_cfg): appends committed y_words
+// column at index inner_cols (0 on padded rows) and folds y_words into range_16.
+constexpr uint32_t REGIME_FLAG_COMMIT_Y_COL = 0x80u;
 constexpr uint32_t MODE_CLOSED_CLOSED = 1u;
 constexpr uint32_t MODE_OPEN_OPEN = 2u;
 constexpr uint32_t MODE_CLOSED_OPEN = 3u;
@@ -605,7 +608,9 @@ void oboro_carry_collapse_sm90(const int32_t* diagonals,
     const uint32_t s_p = packed_cfg & 0xFFu;
     const uint32_t u_limbs = (packed_cfg >> 8) & 0xFFu;
     const uint32_t carry_depth = (packed_cfg >> 16) & 0xFFu;
-    const uint32_t regime = (packed_cfg >> 24) & 0xFFu;
+    const uint32_t regime_raw = (packed_cfg >> 24) & 0xFFu;
+    const uint32_t regime = regime_raw & 0x7Fu;
+    const bool commit_y_col = (regime_raw & REGIME_FLAG_COMMIT_Y_COL) != 0u;
     const bool emit = (witness_out != nullptr);
 
     // Block-uniform geometry validation (fail-closed before any sync or memory write).
@@ -615,7 +620,7 @@ void oboro_carry_collapse_sm90(const int32_t* diagonals,
                    (regime == REGIME_NARROW16 || regime == REGIME_WIDE23);
     if (emit && geom_ok) {
         const uint32_t num_carries = (carry_depth >= 2u) ? (carry_depth - 1u) : 0u;
-        const uint32_t cols_16 = num_carries + 2u;
+        const uint32_t cols_16 = num_carries + (commit_y_col ? 3u : 2u);
         const uint32_t padded_cols_16 = next_pow2_u32(cols_16);
         const uint32_t cols_14 =
             (regime == REGIME_WIDE23) ? (u_limbs + 2u * num_carries) : u_limbs;
@@ -648,13 +653,15 @@ void oboro_carry_collapse_sm90(const int32_t* diagonals,
 
     // Add padded-row and padded-column lookup histogram totals once on thread (0, 0).
     const uint32_t num_carries = emit ? (carry_depth - 1u) : 0u;
-    const uint32_t num_cols =
+    const uint32_t inner_cols =
         emit ? (u_limbs + 2u + ((regime == REGIME_WIDE23) ? (2u * num_carries) : num_carries)) : 0u;
+    const uint32_t num_cols = emit ? (inner_cols + (commit_y_col ? 1u : 0u)) : 0u;
     if (emit && blockIdx.x == 0u && threadIdx.x == 0u) {
         const uint32_t pad_rows = padded_rows - live_rows;
-        const uint32_t cols_16 = num_carries + 2u;
+        const uint32_t zero_cols_16 = commit_y_col ? 3u : 2u;
+        const uint32_t cols_16 = num_carries + zero_cols_16;
         const uint32_t padded_cols_16 = next_pow2_u32(cols_16);
-        uint32_t add_mu16_zero = (padded_cols_16 - cols_16) * padded_rows + 2u * pad_rows;
+        uint32_t add_mu16_zero = (padded_cols_16 - cols_16) * padded_rows + zero_cols_16 * pad_rows;
         if (regime == REGIME_WIDE23) {
             add_mu16_zero += num_carries * pad_rows;
         } else if (pad_rows > 0u) {
@@ -705,6 +712,10 @@ void oboro_carry_collapse_sm90(const int32_t* diagonals,
                     witness_out[(size_t)(u_limbs + 2u + s) * padded_rows + r] = 0u;
                     witness_out[(size_t)(u_limbs + 2u + num_carries + s) * padded_rows + r] = 64u;
                 }
+            }
+            if (commit_y_col) {
+                // Stage B degree-4 padding invariant: y_words[r] == 0 on all padded rows.
+                witness_out[(size_t)inner_cols * padded_rows + r] = 0u;
             }
             continue;
         }
@@ -926,11 +937,15 @@ void oboro_carry_collapse_sm90(const int32_t* diagonals,
             }
         }
 
-        // Write trailing zero d_u columns if a hard error interrupted the loop in emit mode.
+        // Write Stage B committed y_words column + range_16 histogram bin on valid live rows,
+        // or sanitize all columns to canonical M31::ZERO if a hard error interrupted the loop.
         if ((row_flags & ~FLAG_NEEDS_WIDE23) != 0u && emit) {
             for (uint32_t c = 0u; c < num_cols; ++c) {
                 witness_out[(size_t)c * padded_rows + r] = 0u;
             }
+        } else if (emit && commit_y_col) {
+            witness_out[(size_t)inner_cols * padded_rows + r] = (uint32_t)word;
+            atomicAdd(mu_16 + (uint32_t)word, 1u);
         }
         if (row_max_tight > 0u) {
             atomicMax(meta_out + 2, row_max_tight);

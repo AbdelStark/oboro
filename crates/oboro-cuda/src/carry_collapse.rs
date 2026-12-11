@@ -130,6 +130,63 @@ pub struct CarryCollapseCommittedBatch {
     pub leaves: Vec<[u8; 64]>,
 }
 
+/// Complete RFC-0015 Stage B committed-`Y` column-major `M31` witness batch
+/// produced by `stage_b_carry_collapse_witness`: appends `y_words` (`0` on
+/// padded rows) at column index [`Self::y_col_index`] and folds `y_words` into
+/// `range_16` (`mu_16`).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StageBWitnessBatch {
+    pub live_rows: usize,
+    pub padded_rows: usize,
+    pub k_width: usize,
+    pub s_p: usize,
+    pub u_limbs: usize,
+    pub carry_depth: usize,
+    pub y_col_index: usize,
+    pub regime: CarryCollapseRegime,
+    pub served_words: Vec<u16>,
+    /// Canonical column-major `M31` witness columns `[inner_cols..., y_words]`.
+    pub witness_cols: Vec<M31>,
+    /// Combined Stage B `range_16` histogram covering `q_lo`, `d_top`, `g_top`, `y_words`,
+    /// and power-of-two column padding.
+    pub mu_16: Vec<M31>,
+    pub mu_14: Vec<M31>,
+}
+
+impl StageBWitnessBatch {
+    pub fn num_cols(&self) -> usize {
+        self.y_col_index + 1
+    }
+
+    pub fn column(&self, col_idx: usize) -> &[M31] {
+        let start = col_idx * self.padded_rows;
+        &self.witness_cols[start..start + self.padded_rows]
+    }
+
+    pub fn y_words_col(&self) -> &[M31] {
+        self.column(self.y_col_index)
+    }
+}
+
+/// Output of the fused Stage B hidden-layer `stage_b_carry_collapse_witness_leaves`
+/// pipeline: neither `W_wit` (including `y_words`), its Circle codeword, nor
+/// `Y[p,o]` ever crosses PCIe.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StageBCommittedBatch {
+    pub live_rows: usize,
+    pub padded_rows: usize,
+    pub k_width: usize,
+    pub s_p: usize,
+    pub u_limbs: usize,
+    pub carry_depth: usize,
+    pub y_col_index: usize,
+    pub num_cols: usize,
+    pub regime: CarryCollapseRegime,
+    pub mu_16: Vec<M31>,
+    pub mu_14: Vec<M31>,
+    pub leaves: Vec<[u8; 64]>,
+}
+
 /// Analytical PCIe transfer model comparing host-round-trip Carry-Collapse
 /// (`C[p,o,s]` D2H + `W_wit` H2D) against in-HBM fused `oboro_carry_collapse_sm90`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -164,6 +221,30 @@ impl CarryCollapsePcieRoofline {
             witness_h2d_bytes_unfused: witness_h2d,
             total_unfused_pcie_bytes: diagonals_d2h.saturating_add(witness_h2d),
             fused_hbm_pcie_bytes: served_y_bytes.saturating_add(root_and_hist_bytes),
+        }
+    }
+
+    /// Derived PCIe byte comparison for Stage B hidden layers where `y_words` is
+    /// committed directly inside `W_wit` in HBM and neither `W_wit` nor `Y[p,o]`
+    /// crosses PCIe (only `root_and_hist_bytes` of metadata/histograms/leaves).
+    pub const fn estimate_stage_b(
+        total_outputs: u64,
+        avg_s_p: u64,
+        avg_witness_cols: u64,
+        root_and_hist_bytes: u64,
+    ) -> Self {
+        let diagonals_d2h = total_outputs.saturating_mul(avg_s_p).saturating_mul(4);
+        let witness_h2d = total_outputs
+            .saturating_mul(avg_witness_cols)
+            .saturating_mul(4);
+        Self {
+            evidence: EvidenceClass::DerivedRoofline {
+                measured_hardware_claims_permitted: false,
+            },
+            diagonals_d2h_bytes_unfused: diagonals_d2h,
+            witness_h2d_bytes_unfused: witness_h2d,
+            total_unfused_pcie_bytes: diagonals_d2h.saturating_add(witness_h2d),
+            fused_hbm_pcie_bytes: root_and_hist_bytes,
         }
     }
 }
@@ -1055,6 +1136,81 @@ pub fn cpu_carry_collapse_witness(
     })
 }
 
+/// Deterministic CPU reference for RFC-0015 Stage B committed-`Y` Carry-Collapse
+/// (`[inner_cols..., y_words]` with `y_words == 0` on padded rows and `y_words`
+/// included in `range_16` `mu_16`), matching `oboro_carry_collapse_sm90` with
+/// `REGIME_FLAG_COMMIT_Y_COL` and `oboro_ir::native_fp::carry_collapse::StageBWitness`.
+pub fn cpu_stage_b_carry_collapse_witness(
+    diagonals: &[i32],
+    e0_per_row: &[i32],
+    served_words_in: Option<&[u16]>,
+    k_width: usize,
+    s_p: usize,
+    force_wide23: bool,
+) -> Result<StageBWitnessBatch, CudaError> {
+    let inner = cpu_carry_collapse_witness(
+        diagonals,
+        e0_per_row,
+        served_words_in,
+        k_width,
+        s_p,
+        force_wide23,
+    )?;
+    let num_carries = inner.num_carries();
+    let inner_cols_16 = num_carries + 2;
+    let sb_cols_16 = num_carries + 3;
+    let inner_pow2 = inner_cols_16.next_power_of_two();
+    let sb_pow2 = sb_cols_16.next_power_of_two();
+    if sb_pow2
+        .checked_mul(inner.padded_rows)
+        .map_or(true, |n| n > CARRY_COLLAPSE_MAX_PARTITION)
+    {
+        return Err(CudaError::InvalidKernelShape {
+            reason: "Stage B range_16 lookup query partition exceeds 2^27 cap",
+        });
+    }
+
+    let y_col_index = inner.num_cols();
+    let mut witness_cols = reserved_vec((y_col_index + 1) * inner.padded_rows)?;
+    witness_cols.extend_from_slice(&inner.witness_cols);
+    for &w in &inner.served_words {
+        witness_cols.push(M31::new(u32::from(w)));
+    }
+    witness_cols.resize((y_col_index + 1) * inner.padded_rows, M31::ZERO);
+
+    let mut mu_16 = inner.mu_16;
+    let old_pad = ((inner_pow2 - inner_cols_16) * inner.padded_rows) as u32;
+    let new_pad = ((sb_pow2 - sb_cols_16) * inner.padded_rows) as u32;
+    let pad_rows = (inner.padded_rows - inner.live_rows) as u32;
+    let adj_zero = mu_16[0]
+        .value()
+        .checked_sub(old_pad)
+        .and_then(|v| v.checked_add(new_pad))
+        .and_then(|v| v.checked_add(pad_rows))
+        .ok_or(CudaError::InvalidKernelShape {
+            reason: "Stage B mu_16 padding adjustment overflow",
+        })?;
+    mu_16[0] = M31::new(adj_zero);
+    for &w in &inner.served_words {
+        mu_16[usize::from(w)] = M31::new(mu_16[usize::from(w)].value() + 1);
+    }
+
+    Ok(StageBWitnessBatch {
+        live_rows: inner.live_rows,
+        padded_rows: inner.padded_rows,
+        k_width: inner.k_width,
+        s_p: inner.s_p,
+        u_limbs: inner.u_limbs,
+        carry_depth: inner.carry_depth,
+        y_col_index,
+        regime: inner.regime,
+        served_words: inner.served_words,
+        witness_cols,
+        mu_16,
+        mu_14: inner.mu_14,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1070,6 +1226,15 @@ mod tests {
             }
         );
         assert!(r.total_unfused_pcie_bytes > 40 * r.fused_hbm_pcie_bytes);
+
+        let sb = CarryCollapsePcieRoofline::estimate_stage_b(7_695_578_880, 9, 15, 1_000_000_000);
+        assert_eq!(
+            sb.evidence,
+            EvidenceClass::DerivedRoofline {
+                measured_hardware_claims_permitted: false
+            }
+        );
+        assert!(sb.total_unfused_pcie_bytes > 700 * sb.fused_hbm_pcie_bytes);
     }
 
     #[test]

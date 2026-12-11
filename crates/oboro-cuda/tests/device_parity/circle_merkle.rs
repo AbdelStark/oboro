@@ -439,5 +439,45 @@ pub(super) fn check_hopper(device: &oboro_cuda::CudaKernelBackend) {
             dev_comm, ref_comm,
             "carry_collapse_witness_leaves GPU/CPU mismatch"
         );
+
+        let ref_sb = CpuReferenceGpuBackend
+            .stage_b_carry_collapse_witness(&diags, &e0s, None, k_width, s_p, force_wide23)
+            .unwrap();
+        let dev_sb = device
+            .stage_b_carry_collapse_witness(&diags, &e0s, None, k_width, s_p, force_wide23)
+            .unwrap();
+        assert_eq!(
+            dev_sb, ref_sb,
+            "stage_b_carry_collapse_witness GPU/CPU mismatch"
+        );
+
+        let ref_sb_comm = CpuReferenceGpuBackend
+            .stage_b_carry_collapse_witness_leaves(
+                0xCC16,
+                &diags,
+                &e0s,
+                None,
+                k_width,
+                s_p,
+                force_wide23,
+                &leaf_salts,
+            )
+            .unwrap();
+        let dev_sb_comm = device
+            .stage_b_carry_collapse_witness_leaves(
+                0xCC16,
+                &diags,
+                &e0s,
+                None,
+                k_width,
+                s_p,
+                force_wide23,
+                &leaf_salts,
+            )
+            .unwrap();
+        assert_eq!(
+            dev_sb_comm, ref_sb_comm,
+            "stage_b_carry_collapse_witness_leaves GPU/CPU mismatch"
+        );
     }
 }

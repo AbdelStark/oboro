@@ -38,6 +38,7 @@ NARROW16_BIAS = 1 << 15
 WIDE23_BIAS = 1 << 22
 REGIME_NARROW16 = 1
 REGIME_WIDE23 = 2
+REGIME_FLAG_COMMIT_Y_COL = 0x80
 MODE_CC = 1
 MODE_OO = 2
 MODE_CO = 3
@@ -718,6 +719,109 @@ class GpuCarryCollapseHostTests(unittest.TestCase):
                 {"0", "9", "i", "i + 1"},
                 f"non-constant/unrolled U640.w index '{idx}' risks ptxas lmem spill!",
             )
+
+    def test_stage_b_commit_y_col_and_null_served_out_exact_parity(self):
+        # Directly execute oboro_carry_collapse_sm90 with REGIME_FLAG_COMMIT_Y_COL
+        # and served_words_out == nullptr (Stage B hidden-layer zero-Y PCIe mode)
+        # across ragged multi-grid rows in both Narrow16 and Wide23 FixedComplete.
+        rows = [
+            [1028, 0, 0],     # 1.0 CC upper midpoint
+            [1031, 0, 0],     # 1.0 + 1 ulp OO
+            [0, 0, 0],        # +0.0 clamped
+            [-5, 0, 0],       # -0.0 clamped
+            [-1, 0, 0],       # -0.0 singleton at e0=-134
+            [1, 0, 0],        # coarse grid
+            [-128, 42, -7],   # multi-diagonal signed cancellation
+        ]
+        e0s = [-10, -10, -200, -200, -134, 0, -40]
+        live_rows = len(rows)
+        padded_rows = next_pow2(live_rows)  # 8 (1 padded row: r = 7)
+        flat = [c for row in rows for c in row]
+        diags_c = (ctypes.c_int32 * len(flat))(*flat)
+        e0_c = (ctypes.c_int32 * live_rows)(*e0s)
+        null_u16 = ctypes.POINTER(ctypes.c_uint16)()
+        null_u32 = ctypes.POINTER(ctypes.c_uint32)()
+
+        # 32-byte metadata-only probe (served_words_out == nullptr).
+        meta_probe = (ctypes.c_uint32 * 8)()
+        self.launch(
+            diags_c,
+            e0_c,
+            null_u16,
+            null_u16,
+            null_u32,
+            null_u32,
+            null_u32,
+            meta_probe,
+            live_rows,
+            padded_rows,
+            64,
+            3 | (REGIME_WIDE23 << 24),
+            2,
+        )
+        self.assertEqual(meta_probe[3] & ~FLAG_NEEDS_WIDE23, 0)
+
+        for force_wide23 in (False, True):
+            ref = py_build_witness(rows, e0s, 64, 3, force_wide23=force_wide23)
+            u_limbs = ref["u_limbs"]
+            carry_depth = ref["carry_depth"]
+            regime = ref["regime"]
+            num_carries = carry_depth - 1
+            inner_cols = ref["num_cols"]
+            sb_cols = inner_cols + 1
+
+            # Build expected Stage B witness matrix & mu_16 oracle.
+            expected_y_col = ref["words"] + [0] * (padded_rows - live_rows)
+            expected_sb_wit = ref["wit"] + expected_y_col
+            expected_mu16 = list(ref["mu_16"])
+            old_pad = (next_pow2(num_carries + 2) - (num_carries + 2)) * padded_rows
+            new_pad = (next_pow2(num_carries + 3) - (num_carries + 3)) * padded_rows
+            expected_mu16[0] = expected_mu16[0] - old_pad + new_pad
+            for w in expected_y_col:
+                expected_mu16[w] += 1
+
+            wit_c = (ctypes.c_uint32 * (sb_cols * padded_rows))()
+            mu16_c = (ctypes.c_uint32 * RANGE16_LEN)()
+            mu14_c = (ctypes.c_uint32 * RANGE14_LEN)()
+            meta_emit = (ctypes.c_uint32 * 8)()
+            cfg = (
+                3
+                | (u_limbs << 8)
+                | (carry_depth << 16)
+                | ((regime | REGIME_FLAG_COMMIT_Y_COL) << 24)
+            )
+            self.launch(
+                diags_c,
+                e0_c,
+                null_u16,
+                null_u16,
+                wit_c,
+                mu16_c,
+                mu14_c,
+                meta_emit,
+                live_rows,
+                padded_rows,
+                64,
+                cfg,
+                2,
+            )
+            self.assertEqual(meta_emit[3] & ~FLAG_NEEDS_WIDE23, 0)
+            self.assertEqual(list(wit_c), expected_sb_wit)
+            self.assertEqual(list(mu16_c), expected_mu16)
+            self.assertEqual(list(mu14_c), ref["mu_14"])
+
+        # Negative control: failed row under REGIME_FLAG_COMMIT_Y_COL must also zero-sanitize y_words col.
+        d_bad = (ctypes.c_int32 * 1)(1028)
+        e_bad = (ctypes.c_int32 * 1)(-10)
+        y_bad = (ctypes.c_uint16 * 1)(0x3F81)  # true word is 0x3F80
+        wit_bad = (ctypes.c_uint32 * 7)(*([0xFFFFFFFF] * 7))  # 6 inner + 1 y_words
+        mu16_bad = (ctypes.c_uint32 * RANGE16_LEN)()
+        mu14_bad = (ctypes.c_uint32 * RANGE14_LEN)()
+        meta_bad = (ctypes.c_uint32 * 8)()
+        cfg_bad = 1 | (0 << 8) | (5 << 16) | ((REGIME_NARROW16 | REGIME_FLAG_COMMIT_Y_COL) << 24)
+        self.launch(d_bad, e_bad, y_bad, null_u16, wit_bad, mu16_bad, mu14_bad, meta_bad, 1, 1, 16, cfg_bad, 1)
+        self.assertNotEqual(meta_bad[3] & ERR_CELL_MISMATCH, 0)
+        self.assertEqual(list(wit_bad), [0] * 7)
 
 
 if __name__ == "__main__":

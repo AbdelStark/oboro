@@ -11,7 +11,8 @@ use oboro_core::{ErrorCode, OboroErrorCode};
 use oboro_core::{Ext12M31, Ext16M31, ExtensionField, Redacted, M31};
 
 use crate::carry_collapse::{
-    cpu_carry_collapse_witness, CarryCollapseCommittedBatch, CarryCollapseWitnessBatch,
+    cpu_carry_collapse_witness, cpu_stage_b_carry_collapse_witness, CarryCollapseCommittedBatch,
+    CarryCollapseWitnessBatch, StageBCommittedBatch, StageBWitnessBatch,
 };
 use crate::lazy_m31::dot_product_lazy_acc96;
 use crate::{circle_merkle, FftDirection};
@@ -401,6 +402,77 @@ pub trait GpuKernelBackend {
             num_cols,
             regime: batch.regime,
             served_words: batch.served_words,
+            mu_16: batch.mu_16,
+            mu_14: batch.mu_14,
+            leaves,
+        })
+    }
+
+    /// Build the RFC-0015 Stage B committed-`Y` Carry-Collapse witness matrix
+    /// (`[inner_cols..., y_words]` with `y_words == 0` on padded rows) and combined
+    /// Stage B `mu_16` / `mu_14` histograms.
+    fn stage_b_carry_collapse_witness(
+        &self,
+        diagonals: &[i32],
+        e0_per_row: &[i32],
+        served_words_in: Option<&[u16]>,
+        k_width: usize,
+        s_p: usize,
+        force_wide23: bool,
+    ) -> Result<StageBWitnessBatch, CudaError> {
+        cpu_stage_b_carry_collapse_witness(
+            diagonals,
+            e0_per_row,
+            served_words_in,
+            k_width,
+            s_p,
+            force_wide23,
+        )
+    }
+
+    /// Fused Stage B hidden-layer HBM Carry-Collapse (appending `y_words` at
+    /// `y_col_index = inner_cols` and folding `y_words` into `range_16`) -> `M31`
+    /// witness lift -> forward Circle FFT -> salted SHA-512 Merkle leaves.
+    /// On CUDA devices, neither `W_wit`, its codeword, nor `Y[p,o]` crosses PCIe.
+    #[allow(clippy::too_many_arguments)]
+    fn stage_b_carry_collapse_witness_leaves(
+        &self,
+        source_id: u32,
+        diagonals: &[i32],
+        e0_per_row: &[i32],
+        served_words_in: Option<&[u16]>,
+        k_width: usize,
+        s_p: usize,
+        force_wide23: bool,
+        salts: &[[u8; 64]],
+    ) -> Result<StageBCommittedBatch, CudaError> {
+        let batch = self.stage_b_carry_collapse_witness(
+            diagonals,
+            e0_per_row,
+            served_words_in,
+            k_width,
+            s_p,
+            force_wide23,
+        )?;
+        let mut leaves = vec![[0u8; 64]; salts.len()];
+        self.circle_m31_source_leaves(
+            source_id,
+            &batch.witness_cols,
+            batch.padded_rows,
+            salts,
+            &mut leaves,
+        )?;
+        let num_cols = batch.num_cols();
+        Ok(StageBCommittedBatch {
+            live_rows: batch.live_rows,
+            padded_rows: batch.padded_rows,
+            k_width: batch.k_width,
+            s_p: batch.s_p,
+            u_limbs: batch.u_limbs,
+            carry_depth: batch.carry_depth,
+            y_col_index: batch.y_col_index,
+            num_cols,
+            regime: batch.regime,
             mu_16: batch.mu_16,
             mu_14: batch.mu_14,
             leaves,

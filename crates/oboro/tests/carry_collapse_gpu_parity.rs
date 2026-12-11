@@ -9,8 +9,9 @@ use oboro_cuda::{
 };
 use oboro_ir::native_fp::carry_collapse::{
     build_carry_collapse_witness, build_eq_table_lsb, eval_mle_m31_lsb, powers,
-    prove_succinct_bf16_rounding, verify_succinct_bf16_rounding, CarryCollapseWitness, CarryRegime,
-    PublicServedOutputOracle,
+    prove_stage_b_committed_rounding, prove_succinct_bf16_rounding,
+    verify_stage_b_committed_rounding, verify_succinct_bf16_rounding, CarryCollapseWitness,
+    CarryRegime, PublicServedOutputOracle, StageBGridSchedule, StageBWitness,
 };
 use oboro_ir::native_fp::Bf16ProjectionContractions;
 
@@ -252,4 +253,142 @@ fn gpu_carry_collapse_rejects_forged_outputs_nonfinite_and_out_of_bound_diagonal
     assert!(CpuReferenceGpuBackend
         .carry_collapse_witness(&[256], &[120], None, 16, 1, false)
         .is_err());
+}
+
+#[test]
+fn gpu_stage_b_carry_collapse_matches_ir_stage_b_witness_and_verifies_end_to_end() {
+    // Multi-grid, non-power-of-two position count (3 positions x 8 outputs = 24 live -> 32 padded)
+    // with 3 distinct e0 exponents across positions, exercising Narrow16 and Stage B Wide23 FixedComplete.
+    let row_bits = 3u32; // R* = 8 outputs per position
+    let r_pow2 = 1usize << row_bits;
+    let positions = 3usize;
+    let live_rows = positions * r_pow2;
+    let k_width = 64usize;
+    let s_p = 4usize;
+    let pos_e0s = [-10i32, -40, -134];
+    let pos_grids: Vec<(i32, usize)> = pos_e0s.iter().map(|&e0| (e0, s_p)).collect();
+    let schedule = StageBGridSchedule::from_position_grids(&pos_grids, row_bits).unwrap();
+
+    let mut flat_diags = Vec::with_capacity(live_rows * s_p);
+    let mut e0s = Vec::with_capacity(live_rows);
+    for (p, &e0) in pos_e0s.iter().enumerate() {
+        for o in 0..r_pow2 {
+            e0s.push(e0);
+            if p == 0 && o == 0 {
+                // Exact CC upper midpoint (1.0 = 0x3F80)
+                flat_diags.extend_from_slice(&[1028, 0, 0, 0]);
+            } else if p == 0 && o == 1 {
+                // Exact OO cell (1.0 + 1 ulp = 0x3F81)
+                flat_diags.extend_from_slice(&[1031, 0, 0, 0]);
+            } else if p == 2 && o == 0 {
+                // Exact singleton -0.0 at e0 = -134
+                flat_diags.extend_from_slice(&[-1, 0, 0, 0]);
+            } else if p == 2 && o == 1 {
+                // +0.0
+                flat_diags.extend_from_slice(&[0, 0, 0, 0]);
+            } else {
+                for s in 0..s_p {
+                    let v = (((p * 17 + o * 31 + s * 13) as i32) - 90) * 11;
+                    flat_diags.push(v);
+                }
+            }
+        }
+    }
+    let nested_diags: Vec<Vec<i32>> = flat_diags.chunks_exact(s_p).map(|c| c.to_vec()).collect();
+
+    for force_wide23 in [false, true] {
+        let gpu_sb = CpuReferenceGpuBackend
+            .stage_b_carry_collapse_witness(&flat_diags, &e0s, None, k_width, s_p, force_wide23)
+            .unwrap();
+        let ir_inner = build_carry_collapse_witness(
+            &nested_diags,
+            &e0s,
+            k_width,
+            &gpu_sb.served_words,
+            force_wide23,
+        )
+        .unwrap();
+        let ir_sb = StageBWitness::new(ir_inner, &gpu_sb.served_words, &schedule).unwrap();
+
+        // Bit-for-bit parity on every committed column (including y_words at y_col_index),
+        // padded y_words == 0 invariant, Stage B mu_16 (with y_words), and mu_14.
+        assert_eq!(gpu_sb.y_col_index, ir_sb.y_col_index());
+        assert_eq!(gpu_sb.num_cols(), ir_sb.committed_column_count());
+        for (col_idx, ir_col) in ir_sb.committed_columns().iter().enumerate() {
+            assert_eq!(
+                gpu_sb.column(col_idx),
+                *ir_col,
+                "Stage B witness column {col_idx} diverged (force_wide23={force_wide23})"
+            );
+        }
+        assert!(gpu_sb.y_words_col()[live_rows..]
+            .iter()
+            .all(|&v| v == M31::ZERO));
+        assert_eq!(gpu_sb.mu_16, ir_sb.mu_16, "Stage B mu_16 diverged");
+        assert_eq!(gpu_sb.mu_14, ir_sb.inner.mu_14, "Stage B mu_14 diverged");
+
+        // Fused zero-Y, zero-W_wit PCIe leaves must match direct Circle M31 commitment of StageBWitness.
+        let n = ir_sb.inner.padded_rows * 4;
+        let salts: Vec<[u8; 64]> = (0..n)
+            .map(|i| {
+                let mut s = [0x5Au8; 64];
+                s[..8].copy_from_slice(&(i as u64).to_le_bytes());
+                s
+            })
+            .collect();
+        let gpu_comm = CpuReferenceGpuBackend
+            .stage_b_carry_collapse_witness_leaves(
+                0x57B1,
+                &flat_diags,
+                &e0s,
+                None,
+                k_width,
+                s_p,
+                force_wide23,
+                &salts,
+            )
+            .unwrap();
+        assert_eq!(gpu_comm.y_col_index, ir_sb.y_col_index());
+        assert_eq!(gpu_comm.num_cols, ir_sb.committed_column_count());
+        assert_eq!(gpu_comm.mu_16, ir_sb.mu_16);
+        assert_eq!(gpu_comm.mu_14, ir_sb.inner.mu_14);
+
+        let mut flat_ir_cols =
+            Vec::with_capacity(ir_sb.committed_column_count() * ir_sb.inner.padded_rows);
+        for col in ir_sb.committed_columns() {
+            flat_ir_cols.extend_from_slice(col);
+        }
+        let mut expected_leaves = vec![[0u8; 64]; n];
+        CpuReferenceGpuBackend
+            .circle_m31_source_leaves(
+                0x57B1,
+                &flat_ir_cols,
+                ir_sb.inner.padded_rows,
+                &salts,
+                &mut expected_leaves,
+            )
+            .unwrap();
+        assert_eq!(gpu_comm.leaves, expected_leaves);
+
+        // End-to-end Stage B committed-Y prove & verify with batched opening claim checked directly
+        // against the GPU witness matrix W_wit || y_words.
+        let mut p_tr = fresh_transcript();
+        let (v_w, proof, p_open) = prove_stage_b_committed_rounding(
+            &mut p_tr,
+            &ir_sb,
+            &schedule,
+            gpu_comm.leaves[0],
+            |r_idx, z| Ok(eval_diagonals_vw(&nested_diags, r_idx, z)),
+        )
+        .unwrap();
+        let mut v_tr = fresh_transcript();
+        let v_open = verify_stage_b_committed_rounding(&mut v_tr, &proof, &schedule, v_w).unwrap();
+        assert_eq!(p_open, v_open);
+
+        let cp = powers(v_open.eta_col, gpu_sb.num_cols());
+        let eval = (0..gpu_sb.num_cols()).fold(F::ZERO, |acc, idx| {
+            acc + cp[idx] * eval_mle_m31_lsb(gpu_sb.column(idx), &v_open.r_pcs)
+        });
+        assert_eq!(eval, v_open.value);
+    }
 }
