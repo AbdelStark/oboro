@@ -19,6 +19,7 @@ import os
 from pathlib import Path
 import runpy
 import shutil
+import socket
 import subprocess
 import threading
 import time
@@ -26,6 +27,22 @@ import time
 
 def now():
     return time.monotonic_ns() / 1e9
+
+
+def gpu_metadata():
+    """Query active GPU name, compute capability and driver version, best effort."""
+    try:
+        line = subprocess.check_output(
+            ["nvidia-smi", "--query-gpu=name,compute_cap,driver_version", "--format=csv,noheader"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).splitlines()[0]
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) >= 3:
+            return {"name": parts[0], "compute_cap": parts[1], "driver_version": parts[2]}
+    except (OSError, IndexError, subprocess.SubprocessError):
+        pass
+    return {}
 
 
 class Sampler:
@@ -164,7 +181,9 @@ def main():
     a = p.parse_args()
     base = a.base.resolve()
     # The captures, 28 GB, stay in memory and count against the job's --mem.
-    scratch = Path("/dev/shm", base.name)
+    # Override OBORO_SCRATCH_ROOT when running on a node with a small /dev/shm.
+    scratch_root = Path(os.environ.get("OBORO_SCRATCH_ROOT", "/dev/shm"))
+    scratch = scratch_root / base.name
     try:
         run(a, base, scratch)
     finally:
@@ -174,11 +193,31 @@ def main():
 def run(a, base, scratch):
     src = base / "src"
     driver = runpy.run_path(str(src / "scripts/llama31-h200-session.py"))
-    corpus = json.loads((src / "docs/measurements/llama31-8b-public-512-generation-15.json").read_bytes())
+    corpus_path = Path(
+        os.environ.get(
+            "OBORO_CORPUS_JSON",
+            str(src / "docs/measurements/llama31-8b-public-512-generation-15.json"),
+        )
+    )
+    corpus = json.loads(corpus_path.read_bytes())
     shards = sorted((base / "model").glob("model-*-of-00004.safetensors"))
     session = base / "session"
     session.mkdir()
-    out = {"commit": os.environ.get("COMMIT", "unknown"), "prefill_chunk": a.prefill_chunk}
+    out = {
+        "commit": os.environ.get("COMMIT", "unknown"),
+        "prefill_chunk": a.prefill_chunk,
+        "host": {
+            "hostname": socket.gethostname(),
+            "logical_cpus": os.cpu_count() or 1,
+            "target_cpu": os.environ.get("TARGET_CPU", "unknown"),
+            "verifier_target_cpu": os.environ.get(
+                "VERIFIER_TARGET_CPU", os.environ.get("TARGET_CPU", "unknown")
+            ),
+            "cuda_arch": os.environ.get("OBORO_CUDA_ARCH", "unknown"),
+            "nvcc_arch": os.environ.get("OBORO_NVCC_ARCH", "unknown"),
+            "gpu": gpu_metadata(),
+        },
+    }
     sampler = Sampler(base)
 
     t = now()

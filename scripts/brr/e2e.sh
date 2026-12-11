@@ -1,32 +1,83 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Build the issuer, receiver and device library from SRC, lay out a fresh workspace
 # under WORK and run scripts/brr/e2e.py on the frozen slot-1 prompts.
+#
 # COMMIT names the source revision (the synced tree has no .git). SRC in the environment
 # replaces the SRC argument, so one job can run arms of two checkouts.
+#
 # Usage: e2e.sh SRC MODEL_DIR VENV_DIR PROMPTS_JSONL WORK [e2e.py options]
+#
+# Environment overrides (auto-detected via scripts/brr/detect-env.sh when unset):
+#   OBORO_CUDA_ARCH    CUDA target for oboro-cuda-sys (e.g. sm_90a, sm_100a, sm_120)
+#   OBORO_NVCC_ARCH    nvcc -arch for bf16_forward.cu (e.g. sm_90, sm_100, sm_120)
+#   CUDA_HOME          CUDA toolkit root containing bin/nvcc
+#   RUSTUP_TOOLCHAIN   Rust toolchain override (e.g. 1.95.0)
+#   TARGET_CPU         rustc -C target-cpu (auto: x86-64-v4 on AVX-512, x86-64-v3 on AVX2)
+#   VERIFIER_TARGET_CPU Optional override for replay_llama_pair (defaults to TARGET_CPU)
+#   OBORO_TARGET_ROOT  Base dir for per-checkout Cargo target dirs (default: /tmp)
+#   OBORO_DISABLE_MPS  Set to 1 to skip launching nvidia-cuda-mps-control
 set -euo pipefail
-src=$(realpath "${SRC:-$1}") model=$(realpath "$2") venv=$(realpath "$3") prompts=$(realpath "$4") work=$5
-export RUSTUP_TOOLCHAIN=1.95.0 PATH=$HOME/.cargo/bin:$HOME/cuda-12.8/bin:$PATH CUDA_HOME=$HOME/cuda-12.8
-mkdir "$work"; base=$(realpath "$work")
-echo "commit ${COMMIT:-unknown}"; nproc; nvidia-smi --query-gpu=name,driver_version --format=csv,noheader
-# One target directory per checkout and CPU: cargo names artifacts and records sources
-# relative to the package, so a checkout older than the last build would look fresh.
-cpu=${TARGET_CPU:-x86-64-v4}; target=/tmp/brr-target-$(basename "$src")-$cpu
-echo "issuer target-cpu $cpu"
-(cd "$src" && RUSTFLAGS="-C target-cpu=$cpu" OBORO_CUDA_ARCH=sm_90a CARGO_TARGET_DIR=$target \
-   cargo build -q --offline --locked --release -p oboro --features cuda,simd-sha512 --example prove_llama_singleton)
-(cd "$src" && CARGO_TARGET_DIR=$target-verifier cargo build -q --offline --locked --release -p oboro \
-   --no-default-features --features verifier-only,simd-sha512,parallel-reply --example replay_llama_pair)
-nvcc -arch=sm_90 -std=c++17 -O3 --ftz=false -Xcompiler -fPIC --shared \
-   "$src/scripts/fidelity/bf16_forward.cu" -o "$base/forward.so"
+
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=scripts/brr/detect-env.sh
+source "$script_dir/detect-env.sh"
+oboro_setup_env
+
+src=$(realpath "${SRC:-$1}")
+model=$(realpath "$2")
+venv=$(realpath "$3")
+prompts=$(realpath "$4")
+work=$5
+
+mkdir "$work"
+base=$(realpath "$work")
+cpu="$TARGET_CPU"
+verifier_cpu="${VERIFIER_TARGET_CPU:-$cpu}"
+target_root="${OBORO_TARGET_ROOT:-/tmp}"
+
+echo "commit ${COMMIT:-unknown}"
+echo "host $(hostname) cpus $(nproc)"
+nvidia-smi --query-gpu=name,compute_cap,driver_version --format=csv,noheader
+echo "env target-cpu=${cpu} verifier-target-cpu=${verifier_cpu} cuda-arch=${OBORO_CUDA_ARCH} nvcc-arch=${OBORO_NVCC_ARCH} cuda-home=${CUDA_HOME:-unset} toolchain=${RUSTUP_TOOLCHAIN:-default}"
+
+# One target directory per checkout, CPU and CUDA arch: cargo names artifacts and
+# records sources relative to the package, so a checkout older than the last build
+# would look fresh.
+src_slug=$(basename "$src")-$(printf '%s' "$src" | sha256sum | cut -c1-8)
+target="${target_root}/brr-target-${src_slug}-${cpu}-${OBORO_CUDA_ARCH}"
+verifier_target="${target_root}/brr-target-${src_slug}-${verifier_cpu}-verifier"
+
+(cd "$src" && RUSTFLAGS="-C target-cpu=$cpu" OBORO_CUDA_ARCH="$OBORO_CUDA_ARCH" \
+    CARGO_TARGET_DIR="$target" \
+    cargo build -q --offline --locked --release -p oboro \
+    --features cuda,simd-sha512 --example prove_llama_singleton)
+
+(cd "$src" && RUSTFLAGS="-C target-cpu=$verifier_cpu" \
+    CARGO_TARGET_DIR="$verifier_target" \
+    cargo build -q --offline --locked --release -p oboro \
+    --no-default-features --features verifier-only,simd-sha512,parallel-reply \
+    --example replay_llama_pair)
+
+nvcc -arch="$OBORO_NVCC_ARCH" -std=c++17 -O3 --ftz=false -Xcompiler -fPIC --shared \
+    "$src/scripts/fidelity/bf16_forward.cu" -o "$base/forward.so"
+
 # The device kernels against their host oracles before any timed stage.
-(cd "$src/scripts/fidelity" && OBORO_BF16_FORWARD=$base/forward.so "$venv/bin/python" -B test_bf16_forward.py 2>&1 | tail -3)
+(cd "$src/scripts/fidelity" && OBORO_BF16_FORWARD="$base/forward.so" \
+    "$venv/bin/python" -B test_bf16_forward.py 2>&1 | tail -3)
+
 cp "$target/release/examples/prove_llama_singleton" "$base/issuer"
-cp "$target-verifier/release/examples/replay_llama_pair" "$base/receiver"
-ln -s "$src" "$base/src"; ln -s "$model" "$base/model"; ln -s "$venv" "$base/venv"
+cp "$verifier_target/release/examples/replay_llama_pair" "$base/receiver"
+ln -s "$src" "$base/src"
+ln -s "$model" "$base/model"
+ln -s "$venv" "$base/venv"
+
 # The generators and the issuer lanes share the one GPU through MPS instead of time slices.
-export CUDA_MPS_PIPE_DIRECTORY=$base/mps CUDA_MPS_LOG_DIRECTORY=$base/mps-log
-mkdir "$CUDA_MPS_PIPE_DIRECTORY" "$CUDA_MPS_LOG_DIRECTORY"
-nvidia-cuda-mps-control -d
-trap 'echo quit | nvidia-cuda-mps-control' EXIT
+if [[ "${OBORO_DISABLE_MPS:-0}" != "1" ]]; then
+    export CUDA_MPS_PIPE_DIRECTORY="$base/mps"
+    export CUDA_MPS_LOG_DIRECTORY="$base/mps-log"
+    mkdir "$CUDA_MPS_PIPE_DIRECTORY" "$CUDA_MPS_LOG_DIRECTORY"
+    nvidia-cuda-mps-control -d
+    trap 'echo quit | nvidia-cuda-mps-control' EXIT
+fi
+
 "$venv/bin/python" -Bu "$src/scripts/brr/e2e.py" "$base" "$prompts" "${@:6}"

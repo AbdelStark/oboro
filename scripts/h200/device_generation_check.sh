@@ -6,8 +6,14 @@ set -euo pipefail
 src=$(realpath "$1") model=$(realpath "$2") python=$3 work=$4
 shift 4
 mkdir -p "$work"
-nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv
-nvcc -arch=sm_90 -std=c++17 -O3 --ftz=false -Xcompiler -fPIC --shared \
+nvidia-smi --query-gpu=name,compute_cap,driver_version,memory.total --format=csv
+nvcc_arch=${OBORO_NVCC_ARCH:-}
+if [[ -z "$nvcc_arch" ]]; then
+    cap=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -n 1 | tr -d '[:space:]' || true)
+    nvcc_arch=${cap:+sm_${cap/./}}
+    nvcc_arch=${nvcc_arch:-sm_90}
+fi
+nvcc -arch="$nvcc_arch" -std=c++17 -O3 --ftz=false -Xcompiler -fPIC --shared \
     "$src/scripts/fidelity/bf16_forward.cu" -o "$work/forward.so"
 export OBORO_BF16_FORWARD=$work/forward.so OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2
 (cd "$src/scripts/fidelity" && "$python" test_bf16_forward.py -v)

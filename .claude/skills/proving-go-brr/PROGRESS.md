@@ -13,43 +13,36 @@ Done before this skill existed: full-reply issuance on the H100 went from 102.3 
 
 ## Next step
 
-**Handoff (2026-12-09, 11:30 UTC). Resume here.**
+**Offline CPU-surrogate swarm phase (2026-12-11). Resume here.**
 
 - **State.**
-  - `main` holds iterations 0 to 14 and CI is green. The best gated result is **27.65 GPU-s per reply, 5.33x** (job 10277, rung 5x).
-  - #241 fixed a release-build flake in `profile.rs`'s test after #240.
-  - No job is running, and no `brr/*` branch holds unmerged work. `brr/kept-planes` was merged through `brr/derived-inputs`.
-- **Cluster.**
-  - The cluster has been unreachable since about 05:00 UTC on 2026-12-09: ssh to the login node times out, and at times its name does not resolve.
-  - The skill says to stop and ask after an hour without the cluster. The user has not decided yet.
-- **First actions on resume.**
-  1. Run `lucid-gpu check`.
-  2. If the cluster answers before 17:00 UTC on 2026-12-09, run one job and size its `--time` to end before 17:00. Good candidates: the measurement for bet 4 (keep one group part) together with bet 3's smaller first prefill chunk.
-  3. If it does not answer, only local work remains:
-     - an RFC for bet 4 or bet 6;
-     - CPU oracles and tests.
-     Nothing local counts as a rung.
-- **Where the time goes** (job 10277, gated arm):
+  - Best gated GPU rung remains **27.65 GPU-s per reply, 5.33x** (job 10277, commit `970dc15`, iteration 14, rung 5x).
+  - `h100-sxm-8-0` entered the year-long `beta1-shutdown` maintenance reservation on 2026-12-09 17:00 UTC. No GPU node is currently available for end-to-end hardware rungs.
+- **Active offline CPU-surrogate work (on `agent-dev-01`, 16-core AMD EPYC-Milan, AVX2+SHA-NI; nothing local counts as a GPU rung):**
+  1. **Tooling & portability:** `scripts/brr/ci-local.sh` (one-command 11-step local CI gate), `scripts/brr/cpu-bench.sh` (deterministic `cpu_host_surrogate` benchmark), and GPU-node portable `scripts/brr/{detect-env.sh,job.sh,e2e.sh,e2e.py,gen_check.sh}` with `KEEP_SAMPLE_PART=1`.
+  2. **Security & negative controls:** adversarial audit and fail-closed hardening of dual-pass session verification, diagonal bounds, and `ClaimsReader` edge cases.
+  3. **Bet 6 (RFC-0015 — Succinct BF16 Single-Rounding Argument):** design and CPU implementation of a succinct rounding proof replacing the 116.6 GB of OBPC diagonal frames (the only route past the ~6x disk ceiling).
+  4. **Bet 4 (Compact OBPC v3 + OBPO diet):** empirical lossless entropy analysis and canonical compact diagonal/opening coding on CPU-host surrogates; ready to validate on a real group `.tar` (`KEEP_SAMPLE_PART=1`) once a GPU node returns.
+  5. **Prover & verifier CPU turbo:** Circle FFT / `Ext16` / `reduced_weights`, 4-way AVX2 SHA-512, rounding/RMSNorm fast paths, and multi-threaded verifier replay (targeting the 589.5 s H100 host verify time and issuer CPU).
+  6. **Bet 3 prep:** configurable smaller first prefill chunk (`32`, then `128`) and setup overlap in `scripts/llama31-device-generate.py` and `scripts/brr/e2e.py`.
+- **When a GPU node returns (fresh H100/H100 NVL/H200, or Blackwell B300/RTX Pro 6000):**
+  1. Run `bash scripts/brr/detect-env.sh` on the node to verify `CUDA_HOME`, `RUSTUP_TOOLCHAIN`, `TARGET_CPU`, `OBORO_CUDA_ARCH`, and `OBORO_NVCC_ARCH`.
+  2. For non-Hopper GPUs (`sm_100a`/`sm_120`), port and ptxas-gate `crates/oboro-cuda-sys` (`build.rs`, `ptxas.rs`, `driver.c`) and verify bit-exact captures via `scripts/brr/gen_check.sh`.
+  3. Record a fresh hardware baseline on the new node, then measure stacked wins (Bet 4 / Bet 3 / CPU turbo / Bet 6) end-to-end with every gate.
+- **Where the time goes on `h100-sxm-8-0`** (job 10277, gated arm, commit `dff955c`/`970dc15`):
   - **Prove** is 138.2 s. The first receipt bytes reach the disk between 10 and 15 s. From then on the disk writes about 1.0 GB/s to the end.
   - **Receipt.** 119.4 GB, of which the claims frames are about 116.6 GB, 97%.
   - **CPU.** 13 of 16 busy (1,795 CPU-s), so a byte cut that costs some CPU now fits.
   - **Generator.** Setup takes 5.4 s and its four prefill chunks 14.1 s.
-- **Next iteration, by Amdahl.** Each 1% of the claims frames is 1.2 s of prove, 0.23 GPU-s per reply.
-  1. **Entropy-coded claims** (bet 4; new format, so it needs an RFC first). Measure before building:
-     - Keep one group part of a job's receipt: `job.sh` deletes the tars after each arm, so skip that for one part.
-     - Compare each diagonal's empirical entropy, by position and diagonal index, with the widths of the packed v2 format (`crates/oboro/src/public_bf16_projection/packed.rs`).
-     - Build only if the gain is above about 3%, 3.5 GB.
-  2. **An earlier disk start** (bet 3). With a first prefill chunk of 32 positions, the lanes would start about 2.6 s sooner: at most 0.5 GPU-s per reply. It is small, so measure it in the same job as another change.
-  3. **Dead tiles** (bet 5) need the user's decision first.
+  - **Verifier.** 589.5 s on the H100 host (`replay_llama_pair`).
 - **Limits.**
-  - h100-sxm-8-0 enters the `beta1-shutdown` maintenance reservation at **2026-12-09 17:00 UTC**, and the reservation lasts a year. Every job must end before then, so size `--time` to fit.
-  - After that, this node cannot measure anything. Only local CPU work remains (RFCs, CPU oracles, tests), until another H100 is available and a new baseline is recorded on it.
-  - Run one session job at a time, and never sync a checkout while a job runs from it.
-  - The cluster home is at 94 of 100 GB. Stop and ask above 95.
+  - Run one session job at a time on a GPU node, and never sync a checkout while a job runs from it.
+  - Keep `CARGO_TARGET_DIR` isolated per worktree under `/tmp` (never shared across checkouts, never inside the repo).
+  - The cluster home quota is 100 GB (was 94 GB on `h100-sxm-8-0` before shutdown). Stop and ask above 95 GB.
 - **The goal.** The `/goal` asks for at most 1.47 GPU-s per reply, gated.
-  - The bets below derive a ceiling of about 6x for this argument on this node. That ceiling is derived, not measured.
+  - The bets below derive a ceiling of about 6x for the published-diagonals argument on the 1 GB/s NVMe H100 node. That ceiling is derived (`DerivedRoofline`), not measured.
   - Past it, the only route is bet 6 together with a generator about twelve times faster.
-  - Record each rung honestly, and never count a result that skips a gate.
+  - Record each rung honestly, and never count a result that skips a gate or runs only on a CPU surrogate.
 
 ## Ranked bets (re-ranked after iteration 12, 2026-12-08)
 
