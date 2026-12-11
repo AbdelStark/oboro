@@ -20,6 +20,8 @@ mod public_decoder_limits;
 #[cfg(feature = "proving")]
 #[path = "support/public_hardware_bounds.rs"]
 mod public_hardware_bounds;
+#[path = "support/stage_b_batch.rs"]
+mod stage_b_batch;
 #[path = "support/stage_b_committed_y.rs"]
 mod stage_b_committed_y;
 #[path = "support/succinct_bf16_rounding.rs"]

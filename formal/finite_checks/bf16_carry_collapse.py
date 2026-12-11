@@ -499,12 +499,180 @@ def check_soundness_and_sizes():
     }
 
 
+def check_stage_b_and_multitile():
+    """Verify RFC-0015 Stage B (OBRB v1) & Multi-Tile r_tile (OBRC v1) formal invariants."""
+    max_grids = 16
+    range16_len = 65_536
+    max_key = (max_grids - 1) * range16_len + (range16_len - 1)
+    require(max_key == 1_048_575, "Stage B max composite key mismatch")
+    require(max_key <= HALF_M31, "Stage B composite key exceeds HALF_M31")
+    # Demonstrate why range_16 inclusion of y_words is necessary & sufficient:
+    # without y_word < 65_536, y_forged = M31_PRIME - 65_536 + w satisfies
+    # (y_forged + 65_536 * 1) % M31_PRIME == w (cross-grid impersonation!).
+    forged_y = M31_PRIME - range16_len + 0x3F80
+    require((forged_y + range16_len * 1) % M31_PRIME == 0x3F80, "cross-grid wrap witness")
+    require(forged_y >= range16_len, "range_16 blocks cross-grid wrap forgery")
+
+    # 2. Exhaustive O(n) binary-prefix eval_prefix_eq2 & eval_prefix_eq3 verification over GF(257).
+    q = 257
+
+    def eq_tbl(pt):
+        tbl = [1]
+        for r in pt:
+            one_m = (1 - r) % q
+            tbl = [(v * one_m) % q for v in tbl] + [(v * r) % q for v in tbl]
+        return tbl
+
+    def prefix_prod(live, f0, f1):
+        n = len(f0)
+        if live == 0:
+            return 0
+        if n == 0:
+            return 1
+        if live >= (1 << n):
+            out = 1
+            for a, b in zip(f0, f1):
+                out = (out * (a + b)) % q
+            return out
+        low = [1]
+        for a, b in zip(f0, f1):
+            low.append((low[-1] * (a + b)) % q)
+        tot, hi = 0, 1
+        for k in range(n - 1, -1, -1):
+            if (live >> k) & 1:
+                tot = (tot + hi * f0[k] * low[k]) % q
+                hi = (hi * f1[k]) % q
+            else:
+                hi = (hi * f0[k]) % q
+        return tot
+
+    prefix_cases = 0
+    for n in range(5):
+        a = [(11 + 19 * i) % q for i in range(n)]
+        b = [(37 + 23 * i) % q for i in range(n)]
+        c = [(71 + 29 * i) % q for i in range(n)]
+        ea, eb, ec = eq_tbl(a), eq_tbl(b), eq_tbl(c)
+        f0_2 = [((1 - x) * (1 - z)) % q for x, z in zip(a, c)]
+        f1_2 = [(x * z) % q for x, z in zip(a, c)]
+        f0_3 = [((1 - x) * (1 - y) * (1 - z)) % q for x, y, z in zip(a, b, c)]
+        f1_3 = [(x * y * z) % q for x, y, z in zip(a, b, c)]
+        for live in range((1 << n) + 1):
+            naive2 = sum(ea[i] * ec[i] for i in range(live)) % q
+            naive3 = sum(ea[i] * eb[i] * ec[i] for i in range(live)) % q
+            require(prefix_prod(live, f0_2, f1_2) == naive2, f"prefix_eq2 mismatch n={n} live={live}")
+            require(prefix_prod(live, f0_3, f1_3) == naive3, f"prefix_eq3 mismatch n={n} live={live}")
+            prefix_cases += 1
+
+    # 3. Degree-4 lambda_w^4 padded-row zero-binding check over GF(257):
+    #    ragged live=3, padded=4; honest key[3]=0 matches RHS; forged key[3]=5 fails!
+    live_r, pad_r = 3, 4
+    er = eq_tbl([13, 29])
+    es = eq_tbl([41, 59])
+    et = eq_tbl([73, 89])
+    e16 = eq_tbl([101, 107])
+    keys_honest = [7, 19, 7, 0]
+    lam, alpha = 17, 211
+    pf = {}
+    for i in range(live_r):
+        k = keys_honest[i]
+        cur = pf.get(k, [0, 0, 0, 0])
+        cur[0] = (cur[0] + er[i]) % q
+        cur[1] = (cur[1] + er[i] * es[i]) % q
+        cur[2] = (cur[2] + et[i] * es[i]) % q
+        cur[3] = (cur[3] + e16[i]) % q
+        pf[k] = cur
+    pad_wt = (et[3] * es[3]) % q
+    rhs = (pow(lam, 4, q) * pad_wt * pow(alpha, -1, q)) % q
+    for k, (pr, prs, pts, plut) in pf.items():
+        num = (pr + lam * prs + lam * lam * pts + pow(lam, 3, q) * plut) % q
+        rhs = (rhs + num * pow((alpha - k) % q, -1, q)) % q
+
+    def eval_lhs(keys):
+        acc = 0
+        for i in range(pad_r):
+            if i < live_r:
+                w = (er[i] + lam * er[i] * es[i] + lam * lam * et[i] * es[i] + pow(lam, 3, q) * e16[i]) % q
+            else:
+                w = (pow(lam, 4, q) * et[i] * es[i]) % q
+            acc = (acc + w * pow((alpha - keys[i]) % q, -1, q)) % q
+        return acc
+
+    require(eval_lhs(keys_honest) == rhs, "Stage B honest padded-row identity failed")
+    require(eval_lhs([7, 19, 7, 5]) != rhs, "Stage B padded-row smuggling not caught")
+
+    # 4. Multi-tile r_tile layout & pad_scale_t factorization over GF(257):
+    #    3 heterogeneous ragged tiles (rows = [3, 2, 4], R_tile = 4, T_pow2 = 4) x P = 3 ragged pos.
+    tile_rows = [3, 2, 4]
+    row_bits, tile_bits, pos_bits = 2, 2, 2
+    r_idx = [19, 31, 47, 61, 83, 97]  # [r_row(2), r_tile(2), r_pos(2)]
+    eq_all = eq_tbl(r_idx)
+    eq_tile = eq_tbl(r_idx[row_bits:row_bits + tile_bits])
+    chunk_vals = [0] * 64
+    tile_vals = {}
+    for p in range(3):
+        for t, r_t in enumerate(tile_rows):
+            for o in range(r_t):
+                v = (1 + 7 * p + 13 * t + 23 * o) % q
+                chunk_vals[(p * 4 + t) * 4 + o] = v
+                tile_vals[(t, p, o)] = v
+    direct_sum = sum(eq_all[i] * chunk_vals[i] for i in range(48)) % q
+    factored_sum = 0
+    for t, r_t in enumerate(tile_rows):
+        rb_t = (r_t - 1).bit_length()
+        pad_scale = 1
+        for b in range(rb_t, row_bits):
+            pad_scale = (pad_scale * (1 - r_idx[b])) % q
+        r_idx_t = r_idx[:rb_t] + r_idx[row_bits + tile_bits:]
+        eq_t = eq_tbl(r_idx_t)
+        v_w_t = 0
+        for p in range(3):
+            for o in range(r_t):
+                v_w_t = (v_w_t + eq_t[p * (1 << rb_t) + o] * tile_vals[(t, p, o)]) % q
+        factored_sum = (factored_sum + eq_tile[t] * pad_scale * v_w_t) % q
+    require(direct_sum == factored_sum, "multi-tile r_tile pad_scale factorization mismatch")
+
+    # 5. Exact Stage B + Multi-Tile Policy 3 (<= 2^-360) & GR-4 World B (Ext16M31 >= 128b) bounds
+    #    for 64 Stage B chunks covering all 336 Llama 3.1 8B weight tiles (0 B OBRY / 0 B OBPC).
+    f16 = M31_PRIME ** 16
+    w_levels = [(8, 18, 1, 1500), (4, 14, 2, 1000), (4, 10, 2, 1000), (4, 6, 2, 1000)]
+    wit_c22 = [(9, 22, 1, 1500), (4, 18, 2, 1000), (4, 14, 2, 1000), (4, 10, 2, 1000), (4, 6, 2, 1000)]
+    stage_b_wit_deg = (
+        5 * 25 + MAX_CARRY_DEPTH + 4 + 2 * 25 + 36 + 4 + 4 + 5
+        + 65_536 + 16_384 + 3 * 1_161 + 3 * (1 << 27) + max_grids * range16_len
+    )
+    err_w = recursive_error(w_levels, 104, f16)
+    err_wit_sb = recursive_error(wit_c22, stage_b_wit_deg, f16)
+    eps_pcs_sb = 336 * err_w + 64 * err_wit_sb
+    policy3_limit = Fraction(1, 1 << 360)
+    require(eps_pcs_sb <= policy3_limit, "Stage B 64-chunk session exceeds Policy 3 2^-360")
+
+    queries, sessions, lift = 1 << 100, 1 << 20, 8
+    mult = lift * sessions * (2 * queries + 1) ** 2
+    wb_sb_ext16 = mult * eps_pcs_sb
+    require(wb_sb_ext16 <= Fraction(1, 1 << 128), "Stage B World B Ext16 fails 128-bit target")
+
+    # DerivedRoofline 64-chunk Stage B upper bound (0 B OBRY, 0 B OBPC, ~3,500 active BF16 keys/chunk):
+    obrc_64_chunks_upper_bytes = 64 * (opening_bound_bytes(wit_c22, True) + 3_500 * (4 + 4 * 64))
+    return {
+        "max_composite_key": max_key,
+        "key_half_m31_margin": HALF_M31 - max_key,
+        "prefix_eq_cases_verified": prefix_cases,
+        "padded_row_degree4_separation_verified": True,
+        "multitile_r_tile_factorization_verified": True,
+        "stage_b_64chunk_pcs_centibits_floor": exact_centibits_floor(eps_pcs_sb),
+        "stage_b_64chunk_world_b_ext16_centibits_floor": exact_centibits_floor(wb_sb_ext16),
+        "stage_b_served_obry_bytes": 0,
+        "stage_b_64chunk_obrc_upper_bytes": obrc_64_chunks_upper_bytes,
+    }
+
+
 def run():
     return {
         "bf16_cells": check_all_bf16_cells(),
         "integer_spans": check_integer_spans(),
         "adversarial_vectors": check_adversarial_vectors(),
         "soundness_and_sizes": check_soundness_and_sizes(),
+        "stage_b_and_multitile": check_stage_b_and_multitile(),
     }
 
 
