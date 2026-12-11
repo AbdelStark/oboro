@@ -305,8 +305,8 @@ impl Bf16ProjectionContractions {
 
 /// The exact value of one row of diagonals: diagonal `s` weighs
 /// `2^(exponent + DIGIT_BITS * s)`.
+#[cfg(test)]
 fn round_diagonals(row: &[i32], exponent: i32) -> Result<u16, NativeFpError> {
-    // Five diagonals of any i32 stay below 2^60 together, so they fold in i64.
     if row.len() <= 5 {
         let total = row
             .iter()
@@ -314,8 +314,6 @@ fn round_diagonals(row: &[i32], exponent: i32) -> Result<u16, NativeFpError> {
             .fold(0i64, |t, &n| (t << DIGIT_BITS) + i64::from(n));
         return super::accumulator::round_dyadic64(total, exponent);
     }
-    // Below 2^(32 + 7 (width - 1)) in magnitude, a row of at most 14 diagonals
-    // is one i128 and is added once. Its lowest unit is that of diagonal zero.
     if row.len() <= 14 {
         let total = row
             .iter()
@@ -323,11 +321,33 @@ fn round_diagonals(row: &[i32], exponent: i32) -> Result<u16, NativeFpError> {
             .fold(0i128, |t, &n| (t << DIGIT_BITS) + i128::from(n));
         return super::accumulator::round_dyadic(total, exponent);
     }
+    if row.len() <= 23 {
+        let lo = row[..13]
+            .iter()
+            .rev()
+            .fold(0i128, |t, &n| (t << DIGIT_BITS) + i128::from(n));
+        let hi = row[13..]
+            .iter()
+            .rev()
+            .fold(0i128, |t, &n| (t << DIGIT_BITS) + i128::from(n));
+        return super::accumulator::round_dyadic192(lo, hi, exponent);
+    }
     let mut dot = ExactDot::default();
     for (s, &n) in row.iter().enumerate() {
         dot.add(i128::from(n), exponent + DIGIT_BITS * s as i32)?;
     }
     dot.round_bf16()
+}
+
+/// Check that every diagonal in `row` lies in `[-bound, bound]` (`0 <= bound < 2^30`).
+#[inline]
+fn row_within_bound(row: &[i32], bound: i32) -> bool {
+    let limit = (2 * bound) as u32;
+    let mut bad = false;
+    for &n in row {
+        bad |= (n.wrapping_add(bound) as u32) > limit;
+    }
+    !bad
 }
 
 /// Check the shape and every diagonal's bound, then pass each row's single
@@ -353,11 +373,57 @@ fn diagonal_rows(
         return Err(NativeFpError::Shape);
     }
     let exponent = weight.exponent() + input.exponent();
-    for row in diagonals.chunks_exact(width) {
-        if row.iter().any(|n| !(-bound..=bound).contains(n)) {
-            return Err(NativeFpError::Bound);
+    // Hoist width dispatch outside the row loop so the fast folds specialize cleanly.
+    if width <= 5 {
+        for row in diagonals.chunks_exact(width) {
+            if !row_within_bound(row, bound) {
+                return Err(NativeFpError::Bound);
+            }
+            let total = row
+                .iter()
+                .rev()
+                .fold(0i64, |t, &n| (t << DIGIT_BITS) + i64::from(n));
+            each(super::accumulator::round_dyadic64(total, exponent)?)?;
         }
-        each(round_diagonals(row, exponent)?)?;
+    } else if width <= 14 {
+        for row in diagonals.chunks_exact(width) {
+            if !row_within_bound(row, bound) {
+                return Err(NativeFpError::Bound);
+            }
+            let total = row
+                .iter()
+                .rev()
+                .fold(0i128, |t, &n| (t << DIGIT_BITS) + i128::from(n));
+            each(super::accumulator::round_dyadic(total, exponent)?)?;
+        }
+    } else if width <= 23 {
+        // Low 13 diagonals fit in `|lo| < 2^115`, high `<= 10` diagonals fit in `|hi| < 2^94`,
+        // and `lo + hi * 2^91` fits in signed 192-bit arithmetic (`< 2^185`).
+        for row in diagonals.chunks_exact(width) {
+            if !row_within_bound(row, bound) {
+                return Err(NativeFpError::Bound);
+            }
+            let lo = row[..13]
+                .iter()
+                .rev()
+                .fold(0i128, |t, &n| (t << DIGIT_BITS) + i128::from(n));
+            let hi = row[13..]
+                .iter()
+                .rev()
+                .fold(0i128, |t, &n| (t << DIGIT_BITS) + i128::from(n));
+            each(super::accumulator::round_dyadic192(lo, hi, exponent)?)?;
+        }
+    } else {
+        for row in diagonals.chunks_exact(width) {
+            if !row_within_bound(row, bound) {
+                return Err(NativeFpError::Bound);
+            }
+            let mut dot = ExactDot::default();
+            for (s, &n) in row.iter().enumerate() {
+                dot.add(i128::from(n), exponent + DIGIT_BITS * s as i32)?;
+            }
+            each(dot.round_bf16()?)?;
+        }
     }
     Ok(())
 }

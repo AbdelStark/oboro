@@ -204,6 +204,7 @@ pub(super) fn round_dyadic(coefficient: i128, exponent: i32) -> Result<u16, Nati
 }
 
 /// `round_dyadic` for a coefficient that fits in an `i64`, in 64-bit arithmetic.
+#[inline]
 pub(super) fn round_dyadic64(coefficient: i64, exponent: i32) -> Result<u16, NativeFpError> {
     if coefficient == 0 {
         return Ok(0);
@@ -222,6 +223,75 @@ pub(super) fn round_dyadic64(coefficient: i64, exponent: i32) -> Result<u16, Nat
         let half = 1u64 << (shift - 1);
         let tail = magnitude & ((half << 1) - 1);
         high + u16::from(tail > half || (tail == half && high & 1 != 0))
+    };
+    pack_bf16(sign, kept, unit)
+}
+
+/// Exact single BF16 rounding of `lo + hi * 2^91` times `2^exponent`, where
+/// `|lo| < 2^126` and `|hi| < 2^99` (covering `15..=23` radix-128 diagonals
+/// without falling back to the 10-limb `ExactDot` accumulator).
+#[inline]
+pub(super) fn round_dyadic192(lo: i128, hi: i128, exponent: i32) -> Result<u16, NativeFpError> {
+    // Combine lo + (hi << 91) in signed 192-bit two's complement (`91 = 64 + 27`).
+    let a0 = lo as u64;
+    let a1 = (lo >> 64) as u64;
+    let a2 = (lo >> 127) as u64;
+
+    let h0 = hi as u64;
+    let h1 = (hi >> 64) as u64;
+    let b1 = h0 << 27;
+    let b2 = (h0 >> 37) | (h1 << 27);
+
+    let w0 = a0;
+    let (w1, c1) = a1.overflowing_add(b1);
+    let w2 = a2.wrapping_add(b2).wrapping_add(u64::from(c1));
+
+    let (sign, mag) = if (w2 as i64) < 0 {
+        let (m0, c0) = (!w0).overflowing_add(1);
+        let (m1, c1) = (!w1).overflowing_add(u64::from(c0));
+        let m2 = (!w2).wrapping_add(u64::from(c1));
+        (0x8000u16, [m0, m1, m2])
+    } else {
+        (0u16, [w0, w1, w2])
+    };
+    if (mag[0] | mag[1] | mag[2]) == 0 {
+        return Ok(0);
+    }
+    let leading = if mag[2] != 0 {
+        128 + (63 - mag[2].leading_zeros()) as i32
+    } else if mag[1] != 0 {
+        64 + (63 - mag[1].leading_zeros()) as i32
+    } else {
+        (63 - mag[0].leading_zeros()) as i32
+    };
+    let unit = (exponent + leading - 7).max(-133);
+    let shift = unit - exponent;
+    let kept = if shift <= 0 {
+        (mag[0] << -shift) as u16
+    } else if shift >= 192 {
+        // Magnitude is strictly less than 2^191, so strictly below 2^(shift - 1).
+        0
+    } else {
+        let s = shift as usize;
+        let w_idx = s / 64;
+        let bit_off = s % 64;
+        let high_u64 = if bit_off == 0 {
+            mag[w_idx]
+        } else if w_idx + 1 < 3 {
+            (mag[w_idx] >> bit_off) | (mag[w_idx + 1] << (64 - bit_off))
+        } else {
+            mag[w_idx] >> bit_off
+        };
+        let high = high_u64 as u16;
+        let guard = s - 1;
+        let g_word = guard / 64;
+        let g_bit = guard % 64;
+        let half = (mag[g_word] >> g_bit) & 1 != 0;
+        let low_mask = (1u64 << g_bit) - 1;
+        let sticky = (mag[g_word] & low_mask) != 0
+            || (g_word >= 1 && mag[0] != 0)
+            || (g_word == 2 && mag[1] != 0);
+        high + u16::from(half && (sticky || (high & 1) != 0))
     };
     pack_bf16(sign, kept, unit)
 }
@@ -394,5 +464,51 @@ mod tests {
         assert!(matches!(dot.add(1, top), Err(NativeFpError::Bound)));
         dot.add(-1, top).unwrap();
         assert_eq!(dot.round_bf16().unwrap(), 0x3f80);
+    }
+
+    #[test]
+    fn round_dyadic192_matches_exact_dot_across_shifts_midpoints_and_signs() {
+        // Test every leading bit position 0..=189 with exact midpoint, midpoint - 1,
+        // midpoint + 1, and low-word sticky bits while high word carries the value.
+        for raw in (0u16..0x7f80).step_by(17) {
+            let sig = i128::from(raw & 127) + if raw >> 7 == 0 { 0 } else { 128 };
+            for sign in [-1i128, 1] {
+                let mid = sign * (2 * sig + 1);
+                for shift_hi in [0u32, 1, 20, 36, 37, 63, 64, 80, 88] {
+                    let hi = mid << shift_hi;
+                    for lo in [
+                        -1i128,
+                        0,
+                        1,
+                        -(1i128 << 91),
+                        1i128 << 91,
+                        (1i128 << 115) - 1,
+                        -(1i128 << 115) + 1,
+                    ] {
+                        for exponent in [-266, -180, -91, 0, 20] {
+                            let expected = rounded(&[(lo, exponent), (hi, exponent + 91)]);
+                            assert_eq!(
+                                round_dyadic192(lo, hi, exponent),
+                                expected,
+                                "lo={lo} hi={hi} exp={exponent}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        // Exact cancellation of lo + hi * 2^91 == 0 and +/-1 residual across limb boundaries.
+        for hi in [-7i128, -1, 0, 1, 7] {
+            for residual in [-1i128, 0, 1] {
+                let lo = -(hi << 91) + residual;
+                for exponent in [-266, -134, -133, 0, 120] {
+                    assert_eq!(
+                        round_dyadic192(lo, hi, exponent),
+                        rounded(&[(lo, exponent), (hi, exponent + 91)]),
+                        "cancel hi={hi} res={residual} exp={exponent}"
+                    );
+                }
+            }
+        }
     }
 }
