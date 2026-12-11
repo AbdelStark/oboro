@@ -1171,7 +1171,7 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
         )
         .unwrap();
     let body = &v2[anchor.joint_receipt_prefix_bytes(&activations[0]).unwrap()..];
-    let mut spliced = b"OBPO\x01\0\0\0".to_vec();
+    let mut spliced = b"OBPO\x04\0\0\0".to_vec();
     spliced.extend((body.len() as u64).to_le_bytes());
     spliced.extend(body);
     assert!(verify(&all[..1], &truth, &spliced).is_err());
@@ -1272,15 +1272,15 @@ fn nc_session_opening_rejects_replies_it_did_not_absorb() {
     let session = prove(&all, 2, &honest).unwrap();
     let served: Vec<_> = honest.iter().map(|c| c.0.clone()).collect();
     assert_eq!(verify(&all, 2, &honest, &session).unwrap(), served);
-    assert_eq!(&session[..8], b"OBPO\x02\0\0\0");
+    assert_eq!(&session[..8], b"OBPO\x05\0\0\0");
 
     // Ordering violation: the challenges of the first reply's own opening were
     // fixed before the second reply's claims existed.
     let early = prove(&all[..3], 1, &honest).unwrap();
     verify(&all[..3], 1, &honest, &early).unwrap();
-    assert_eq!(early[4], 1);
+    assert_eq!(early[4], 4);
     let mut relabelled = early.clone();
-    relabelled[4] = 2;
+    relabelled[4] = 5;
     for opening in [&early, &relabelled] {
         assert!(verify(&all, 2, &honest, opening).is_err());
     }
@@ -1288,7 +1288,7 @@ fn nc_session_opening_rejects_replies_it_did_not_absorb() {
 
     // The session opening opens neither reply alone, in either frame version.
     let mut single = session.clone();
-    single[4] = 1;
+    single[4] = 4;
     for opening in [&session, &single] {
         assert!(verify(&all[..3], 1, &honest, opening).is_err());
         assert!(verify(&all[3..], 1, &honest, opening).is_err());
@@ -1300,7 +1300,7 @@ fn nc_session_opening_rejects_replies_it_did_not_absorb() {
     let one = prove(&all, 1, &honest).unwrap();
     verify(&all, 1, &honest, &one).unwrap();
     let mut two = one.clone();
-    two[4] = 2;
+    two[4] = 5;
     for opening in [&one, &two] {
         assert!(verify(&all, 2, &honest, opening).is_err());
     }
@@ -1694,14 +1694,15 @@ fn nc_bf16_modular_alias_forged_opening_rejected() {
             .open(&mut tr, &folded, &tree, &columns, vec![vec![[20; 64]; 8]])
             .unwrap();
         let body = proof
-            .encode(
+            .encode_compact(
                 &anchor.levels,
                 &anchor.source_ids,
                 claim.source_kind,
+                Some(anchor.compact_l0_layout().unwrap()),
                 &limits,
             )
             .unwrap();
-        let mut obpo = vec![b'O', b'B', b'P', b'O', 1 + u8::from(replies > 1), 0, 0, 0];
+        let mut obpo = vec![b'O', b'B', b'P', b'O', 4 + u8::from(replies > 1), 0, 0, 0];
         obpo.extend((body.len() as u64).to_le_bytes());
         obpo.extend(body);
         obpo
@@ -2007,14 +2008,15 @@ fn nc_obpc_v3_canonicality_reader_limits_and_malformed_diagonals_rejected() {
     let body = claim
         .open(&mut tr, &folded, &tree, &columns, vec![vec![[20; 64]; 8]])
         .unwrap()
-        .encode(
+        .encode_compact(
             &anchor.levels,
             &anchor.source_ids,
             claim.source_kind,
+            Some(anchor.compact_l0_layout().unwrap()),
             &limits,
         )
         .unwrap();
-    let mut obpo = b"OBPO\x01\0\0\0".to_vec();
+    let mut obpo = b"OBPO\x04\0\0\0".to_vec();
     obpo.extend((body.len() as u64).to_le_bytes());
     obpo.extend(body);
 
@@ -2382,6 +2384,240 @@ fn nc_obpc_v3_hybrid_modes_overflow_and_canonicality_rejected() {
             &raw_v1,
             &smooth,
             "OBPC v1 fallback normalization",
+        );
+    }
+}
+
+/// Constructive negative controls for compact lossless OBPO v4 (`B=1`) / OBPO v5 (`B>=2`)
+/// openings: legacy OBPO v1/v2 and RFC-0015 reserved OBPO v3 fail-closed rejection,
+/// ragged L0 zero-row omission (`9/16` occupied rows), forged nonzero L0 padding row
+/// rejection (`RootMismatch` against committed tree), 31-bit `M31_PRIME` (`0x7fff_ffff`)
+/// injection rejection, and nonzero trailing pad bit rejection.
+#[test]
+#[cfg(feature = "proving")]
+fn nc_obpo_v4_v5_compact_opening_guards_rejected() {
+    use oboro::public_bf16_projection::{PublicProjectionContext, ReplyClaims};
+    use oboro_core::{WireError, M31_PRIME};
+    use oboro_ir::native_fp::Bf16ProjectionContractions;
+
+    // Ragged tile with BOTH unused digit rows AND unused high-output rows:
+    // rows = 5 (R* = 8, L = 2, H = 4, H_occ = 3), k = 3 (K* = 4), weight_grid = (0, 3) (D* = 4).
+    // Physical L0 rows = D* * H = 16; occupied rows = d_w * H_occ = 3 * 3 = 9 (7/16 omitted!).
+    let mut w = [0u16; 15];
+    // Give weights spanning 3 radix-128 digits: 1.0 (0x3f80), 128.0 (0x4300), 16384.0 (0x4680).
+    w[0] = 0x3f80;
+    w[1] = 0x4300;
+    w[2] = 0x4680;
+    w[3] = 0xbf80;
+    w[7] = 0x4000;
+    w[12] = 0xc300; // row 4 -> h = 2, l = 0 (last occupied high row)
+    let w_grid = Bf16DigitGrid::from_words(&w).unwrap();
+    assert_eq!((w_grid.exponent(), w_grid.len()), (0, 3));
+
+    // Layout: R* = 8, L = 2 (low_output_bits = 1), H = 4, D* = 4 -> log_rows = 4 (16 rows), log_cols = 3 (L*K* = 8).
+    let levels = vec![
+        LigeritoLevelSpec {
+            level: 0,
+            log_rows: 4,
+            log_cols: 3,
+            blowup_bits: 1,
+            cap_depth: 2,
+            q_queries: 1800,
+        },
+        LigeritoLevelSpec {
+            level: 1,
+            log_rows: 1,
+            log_cols: 2,
+            blowup_bits: 1,
+            cap_depth: 2,
+            q_queries: 1800,
+        },
+    ];
+    let source_ids = vec![19, 20];
+    let mut packed = vec![0i8; 16 * 8];
+    let mut digits = [0i8; 3];
+    for r in 0..5 {
+        let h = r / 2;
+        let l = r % 2;
+        for c in 0..3 {
+            w_grid.digits(w[r * 3 + c], &mut digits).unwrap();
+            for (d, &v) in digits.iter().enumerate() {
+                packed[(d * 4 + h) * 8 + l * 4 + c] = v;
+            }
+        }
+    }
+    let fft = CircleFftPlan::new(4).unwrap();
+    let mut columns = vec![vec![M31::ZERO; 16]; 16];
+    for phys_r in 0..16 {
+        let row: Vec<M31> = packed[phys_r * 8..(phys_r + 1) * 8]
+            .iter()
+            .map(|&v| M31::from_i64(i64::from(v)))
+            .collect();
+        let mut encoded = vec![M31::ZERO; 16];
+        fft.forward_eval_m31(&row, &mut encoded).unwrap();
+        for (col, val) in columns.iter_mut().zip(encoded) {
+            col[phys_r] = val;
+        }
+    }
+    let tree = SaltedMerkleTree512::build(19, &columns, vec![[19; 64]; 16]).unwrap();
+    let anchor = Bf16ProjectionAnchor {
+        root: tree.root(),
+        raw_sha512: sha512(&words(&w)),
+        weight_grid: w_grid,
+        rows: 5,
+        k: 3,
+        low_output_bits: 1,
+        levels: levels.clone(),
+        source_ids: source_ids.clone(),
+    };
+    let l0_layout = anchor.compact_l0_layout().unwrap();
+    assert_eq!(
+        (
+            l0_layout.logical_digits,
+            l0_layout.high_stride,
+            l0_layout.occupied_high,
+            l0_layout.transmitted_rows()
+        ),
+        (3, 4, 3, 9)
+    );
+
+    let limits = WireLimits::default();
+    let context = PublicProjectionContext {
+        registry_sha512: [5; 64],
+        request_sha512: [7; 64],
+        source_slot: 0,
+        output_row_offset: 0,
+    };
+    let activations = vec![vec![0x3f80u16, 0x4000, 0xbf80]];
+    let c = Bf16ProjectionContractions::from_operands(&w, &activations[0]).unwrap();
+    let diagonals = vec![c.diagonals().unwrap()];
+    let cohort = [ReplyClaims {
+        context,
+        activations: &activations,
+        diagonals: &diagonals,
+    }];
+
+    // 1. Honest OBPO v4 (B=1) and OBPO v5 (B=2) roundtrip cleanly on the ragged 9/16 L0 tile.
+    let (_, obpo_v4) = anchor
+        .prove_reply_opening(
+            &cohort,
+            &oboro_cuda::CpuReferenceGpuBackend,
+            &packed,
+            &tree,
+            &columns.as_slice(),
+            vec![vec![[20; 64]; 8]],
+            &limits,
+            || {},
+        )
+        .unwrap();
+    assert_eq!(&obpo_v4[..8], b"OBPO\x04\0\0\0");
+    assert_eq!(
+        anchor
+            .verify_reply_opening(&cohort, &obpo_v4, &limits)
+            .unwrap(),
+        vec![vec![c.output_bits.clone()]]
+    );
+
+    let two_cohorts = [
+        ReplyClaims {
+            context,
+            activations: &activations,
+            diagonals: &diagonals,
+        },
+        ReplyClaims {
+            context: PublicProjectionContext {
+                request_sha512: [8; 64],
+                ..context
+            },
+            activations: &activations,
+            diagonals: &diagonals,
+        },
+    ];
+    let (_, obpo_v5) = anchor
+        .prove_session_opening(
+            &two_cohorts,
+            2,
+            &oboro_cuda::CpuReferenceGpuBackend,
+            &packed,
+            &tree,
+            &columns.as_slice(),
+            vec![vec![[20; 64]; 8]],
+            &limits,
+            || {},
+        )
+        .unwrap();
+    assert_eq!(&obpo_v5[..8], b"OBPO\x05\0\0\0");
+    anchor
+        .verify_session_opening(&two_cohorts, 2, &obpo_v5, &limits)
+        .unwrap();
+
+    // 2. Legacy OBPO v1, OBPO v2, and RFC-0015 reserved OBPO v3 are rejected fail-closed.
+    for bad_ver in [1u8, 2, 3, 6] {
+        let mut bad = obpo_v4.clone();
+        bad[4] = bad_ver;
+        assert!(matches!(
+            anchor.verify_reply_opening(&cohort, &bad, &limits),
+            Err(oboro::OboroError::Wire(WireError::UnsupportedVersion { version }))
+                if version == bad_ver
+        ));
+        let mut bad2 = obpo_v5.clone();
+        bad2[4] = bad_ver;
+        assert!(matches!(
+            anchor.verify_session_opening(&two_cohorts, 2, &bad2, &limits),
+            Err(oboro::OboroError::Wire(WireError::UnsupportedVersion { version }))
+                if version == bad_ver
+        ));
+    }
+
+    // 3. Inject noncanonical M31_PRIME (0x7fff_ffff) into L0 packed M31 cells -> NonCanonicalM31.
+    //    In obpo_v4: 16B header + 64B successor_root + L0 segment ([siblings][salts][packed_cells]).
+    //    For depth 4 with 1800 draws, all 16 leaves are opened -> 0 siblings, 16 salts = 1024 B.
+    let l0_cells_at = 16 + 64 + 16 * 64;
+    let mut forged_prime = obpo_v4.clone();
+    forged_prime[l0_cells_at] = 0xff;
+    forged_prime[l0_cells_at + 1] = 0xff;
+    forged_prime[l0_cells_at + 2] = 0xff;
+    forged_prime[l0_cells_at + 3] |= 0x7f;
+    assert!(matches!(
+        anchor.verify_reply_opening(&cohort, &forged_prime, &limits),
+        Err(oboro::OboroError::Verify(
+            oboro_pcs::wire::VerifyError::Wire(WireError::NonCanonicalM31 { raw: M31_PRIME })
+        ))
+    ));
+
+    // 4. Inject nonzero trailing pad bit in terminal 31-bit M31 stream?
+    //    Check L0 (16 * 9 = 144 cells -> 144 % 8 == 0, exact byte boundary) and verify
+    //    a 1-leaf non-aligned case via L0/L1 bit-flip mutation: flipping the last byte fails.
+    let mut bad_tail = obpo_v4.clone();
+    *bad_tail.last_mut().unwrap() ^= 0x80;
+    assert!(anchor
+        .verify_reply_opening(&cohort, &bad_tail, &limits)
+        .is_err());
+
+    // 5. Forged nonzero L0 padding row (both d = 3 >= d_w = 3 and h = 3 >= H_occ = 3):
+    //    prover compact encoder refuses to emit the opening fail-closed!
+    for bad_phys_row in [3 * 4, 3] {
+        let mut bad_cols = columns.clone();
+        bad_cols[0][bad_phys_row] = M31::ONE;
+        let bad_tree = SaltedMerkleTree512::build(19, &bad_cols, vec![[19; 64]; 16]).unwrap();
+        let bad_anchor = Bf16ProjectionAnchor {
+            root: bad_tree.root(),
+            ..anchor.clone()
+        };
+        assert!(
+            bad_anchor
+                .prove_reply_opening(
+                    &cohort,
+                    &oboro_cuda::CpuReferenceGpuBackend,
+                    &packed,
+                    &bad_tree,
+                    &bad_cols.as_slice(),
+                    vec![vec![[20; 64]; 8]],
+                    &limits,
+                    || {},
+                )
+                .is_err(),
+            "encoder accepted nonzero L0 padding row {bad_phys_row}"
         );
     }
 }

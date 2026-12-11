@@ -4,10 +4,313 @@
 
 use super::{MerkleError, Q44OpeningBundle, Q44QueryPlan, LEAF_SALT_BYTES};
 use crate::wire::{VerifyError, MAX_OPENINGS};
-use oboro_core::{WireCursor, WireError, WireLimits};
+use oboro_core::{WireCursor, WireError, WireLimits, M31, M31_PRIME};
 
 const GEOMETRY_BYTES: usize = 4 + 4 + 1 + 1;
 const DIGEST_BYTES: usize = 64;
+const MASK31: u64 = 0x7fff_ffff;
+
+/// Public, non-blinded level-zero physical row occupancy for `SourceKind::M31` (`ZK_TV0 == 0`).
+///
+/// Physical row `d * high_stride + h` (`0 <= d < logical_digits.next_power_of_two()`,
+/// `0 <= h < high_stride`) is transmitted iff `d < logical_digits && h < occupied_high`.
+/// Every omitted physical row is known zero padding and is reinserted as `M31::ZERO`
+/// prior to `SaltedMerkleTree512` leaf hashing against the unchanged registered root.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CompactL0Layout {
+    pub logical_digits: usize,
+    pub high_stride: usize,
+    pub occupied_high: usize,
+}
+
+impl CompactL0Layout {
+    /// Validate layout consistency with `active_rows` and return the number of
+    /// transmitted occupied physical rows per opened column.
+    pub fn validate(self, active_rows: u32) -> Result<usize, VerifyError> {
+        if self.logical_digits == 0
+            || self.high_stride == 0
+            || !self.high_stride.is_power_of_two()
+            || self.occupied_high == 0
+            || self.occupied_high > self.high_stride
+            || self
+                .logical_digits
+                .checked_next_power_of_two()
+                .and_then(|d| d.checked_mul(self.high_stride))
+                != Some(active_rows as usize)
+        {
+            return Err(MerkleError::InvalidQ44Geometry {
+                reason: "invalid compact L0 row occupancy layout",
+            }
+            .into());
+        }
+        Ok(self.logical_digits * self.occupied_high)
+    }
+
+    /// Number of occupied rows transmitted per column when valid.
+    pub const fn transmitted_rows(self) -> usize {
+        self.logical_digits * self.occupied_high
+    }
+}
+
+#[inline]
+const fn packed_m31_bytes(count: u64) -> u64 {
+    (count * 31).div_ceil(8)
+}
+
+/// Zero-allocation 31-bit canonical `M31` bit-packer (8 cells <-> 31 bytes fast path).
+struct M31Packer31 {
+    buf: [u32; 8],
+    len: usize,
+}
+
+impl M31Packer31 {
+    const fn new() -> Self {
+        Self {
+            buf: [0; 8],
+            len: 0,
+        }
+    }
+
+    #[inline]
+    fn push(&mut self, value: M31, out: &mut Vec<u8>) {
+        self.buf[self.len] = value.value();
+        self.len += 1;
+        if self.len == 8 {
+            Self::flush_eight(&self.buf, out);
+            self.len = 0;
+        }
+    }
+
+    #[inline]
+    fn push_slice(&mut self, values: &[M31], out: &mut Vec<u8>) {
+        if self.len == 0 {
+            let mut chunks = values.chunks_exact(8);
+            for c in &mut chunks {
+                let raw = [
+                    c[0].value(),
+                    c[1].value(),
+                    c[2].value(),
+                    c[3].value(),
+                    c[4].value(),
+                    c[5].value(),
+                    c[6].value(),
+                    c[7].value(),
+                ];
+                Self::flush_eight(&raw, out);
+            }
+            for &v in chunks.remainder() {
+                self.push(v, out);
+            }
+        } else {
+            for &v in values {
+                self.push(v, out);
+            }
+        }
+    }
+
+    #[inline]
+    fn flush_eight(v: &[u32; 8], out: &mut Vec<u8>) {
+        let (v0, v1, v2, v3) = (
+            u64::from(v[0]),
+            u64::from(v[1]),
+            u64::from(v[2]),
+            u64::from(v[3]),
+        );
+        let (v4, v5, v6, v7) = (
+            u64::from(v[4]),
+            u64::from(v[5]),
+            u64::from(v[6]),
+            u64::from(v[7]),
+        );
+        let w0 = v0 | (v1 << 31) | (v2 << 62);
+        let w1 = (v2 >> 2) | (v3 << 29) | (v4 << 60);
+        let w2 = (v4 >> 4) | (v5 << 27) | (v6 << 58);
+        let w3 = (v6 >> 6) | (v7 << 25);
+        out.extend_from_slice(&w0.to_le_bytes());
+        out.extend_from_slice(&w1.to_le_bytes());
+        out.extend_from_slice(&w2.to_le_bytes());
+        out.extend_from_slice(&w3.to_le_bytes()[..7]);
+    }
+
+    fn finish(self, out: &mut Vec<u8>) {
+        let (mut pending, mut used) = (0u64, 0u32);
+        for &v in &self.buf[..self.len] {
+            pending |= u64::from(v) << used;
+            used += 31;
+            while used >= 8 {
+                out.push(pending as u8);
+                pending >>= 8;
+                used -= 8;
+            }
+        }
+        if used > 0 {
+            out.push(pending as u8);
+        }
+    }
+}
+
+/// Streaming 31-bit canonical `M31` unpacker rejecting `M31_PRIME` (`0x7fff_ffff`)
+/// and any nonzero trailing padding bits.
+struct M31Unpacker31<'a> {
+    chunks: std::slice::ChunksExact<'a, u8>,
+    tail: &'a [u8],
+    full_chunks_remaining: usize,
+    tail_count: usize,
+    buf: [M31; 8],
+    pos: usize,
+    len: usize,
+    tail_done: bool,
+}
+
+impl<'a> M31Unpacker31<'a> {
+    fn new(bytes: &'a [u8], count: usize) -> Result<Self, VerifyError> {
+        let expected = packed_m31_bytes(count as u64) as usize;
+        if bytes.len() != expected {
+            return Err(WireError::UnexpectedEof {
+                needed: expected,
+                remaining: bytes.len(),
+            }
+            .into());
+        }
+        let full_chunks = count / 8;
+        let split = full_chunks * 31;
+        let (head, tail) = bytes.split_at(split);
+        Ok(Self {
+            chunks: head.chunks_exact(31),
+            tail,
+            full_chunks_remaining: full_chunks,
+            tail_count: count % 8,
+            buf: [M31::ZERO; 8],
+            pos: 0,
+            len: 0,
+            tail_done: false,
+        })
+    }
+
+    #[inline]
+    fn unpack_chunk(chunk: &[u8], dst: &mut [M31]) -> Result<(), VerifyError> {
+        let w0 = u64::from_le_bytes(chunk[0..8].try_into().expect("8 bytes"));
+        let w1 = u64::from_le_bytes(chunk[8..16].try_into().expect("8 bytes"));
+        let w2 = u64::from_le_bytes(chunk[16..24].try_into().expect("8 bytes"));
+        let mut last = [0u8; 8];
+        last[..7].copy_from_slice(&chunk[24..31]);
+        let w3 = u64::from_le_bytes(last);
+        let raw = [
+            (w0 & MASK31) as u32,
+            ((w0 >> 31) & MASK31) as u32,
+            (((w0 >> 62) | (w1 << 2)) & MASK31) as u32,
+            ((w1 >> 29) & MASK31) as u32,
+            (((w1 >> 60) | (w2 << 4)) & MASK31) as u32,
+            ((w2 >> 27) & MASK31) as u32,
+            (((w2 >> 58) | (w3 << 6)) & MASK31) as u32,
+            ((w3 >> 25) & MASK31) as u32,
+        ];
+        if (raw[0] == M31_PRIME)
+            | (raw[1] == M31_PRIME)
+            | (raw[2] == M31_PRIME)
+            | (raw[3] == M31_PRIME)
+            | (raw[4] == M31_PRIME)
+            | (raw[5] == M31_PRIME)
+            | (raw[6] == M31_PRIME)
+            | (raw[7] == M31_PRIME)
+        {
+            return Err(WireError::NonCanonicalM31 { raw: M31_PRIME }.into());
+        }
+        for (out, r) in dst.iter_mut().zip(raw) {
+            *out = M31::new(r);
+        }
+        Ok(())
+    }
+
+    fn refill(&mut self) -> Result<(), VerifyError> {
+        if self.full_chunks_remaining > 0 {
+            let chunk = self.chunks.next().expect("checked 31-byte chunk");
+            self.full_chunks_remaining -= 1;
+            Self::unpack_chunk(chunk, &mut self.buf)?;
+            self.pos = 0;
+            self.len = 8;
+            return Ok(());
+        }
+        if !self.tail_done {
+            self.tail_done = true;
+            let (mut acc, mut avail, mut at) = (0u64, 0u32, 0usize);
+            for dst in self.buf.iter_mut().take(self.tail_count) {
+                while avail < 31 {
+                    acc |= u64::from(self.tail[at]) << avail;
+                    at += 1;
+                    avail += 8;
+                }
+                let raw = (acc & MASK31) as u32;
+                *dst =
+                    M31::from_canonical_checked(raw).ok_or(WireError::NonCanonicalM31 { raw })?;
+                acc >>= 31;
+                avail -= 31;
+            }
+            debug_assert_eq!(at, self.tail.len());
+            if acc != 0 {
+                return Err(VerifyError::MalformedPayload {
+                    reason: "nonzero compact M31 padding",
+                });
+            }
+            self.pos = 0;
+            self.len = self.tail_count;
+            return Ok(());
+        }
+        Err(WireError::UnexpectedEof {
+            needed: 1,
+            remaining: 0,
+        }
+        .into())
+    }
+
+    #[inline]
+    fn next_m31(&mut self) -> Result<M31, VerifyError> {
+        if self.pos == self.len {
+            self.refill()?;
+        }
+        let v = self.buf[self.pos];
+        self.pos += 1;
+        Ok(v)
+    }
+
+    #[inline]
+    fn unpack_slice(&mut self, dst: &mut [M31]) -> Result<(), VerifyError> {
+        if self.pos == self.len {
+            let mut out_chunks = dst.chunks_exact_mut(8);
+            for out_chunk in &mut out_chunks {
+                if self.full_chunks_remaining > 0 {
+                    let chunk = self.chunks.next().expect("checked 31-byte chunk");
+                    self.full_chunks_remaining -= 1;
+                    Self::unpack_chunk(chunk, out_chunk)?;
+                } else {
+                    for slot in out_chunk {
+                        *slot = self.next_m31()?;
+                    }
+                }
+            }
+            for slot in out_chunks.into_remainder() {
+                *slot = self.next_m31()?;
+            }
+        } else {
+            for slot in dst {
+                *slot = self.next_m31()?;
+            }
+        }
+        Ok(())
+    }
+
+    fn finish(mut self) -> Result<(), VerifyError> {
+        if self.pos == self.len && self.full_chunks_remaining == 0 && !self.tail_done {
+            self.refill()?;
+        }
+        if self.pos != self.len || self.full_chunks_remaining != 0 || !self.tail_done {
+            return Err(VerifyError::MalformedPayload {
+                reason: "unconsumed compact M31 elements",
+            });
+        }
+        Ok(())
+    }
+}
 
 /// Authenticated model or witness geometry expected for one Section 5 segment.
 /// Query indices come separately from the transcript after its PCS root barrier.
@@ -141,6 +444,12 @@ impl Q44SegmentGeometry {
             + leaves as u64 * (LEAF_SALT_BYTES as u64 + u64::from(self.active_rows) * 4)
     }
 
+    fn compact_wire_bytes(siblings: usize, leaves: usize, transmitted_rows: usize) -> u64 {
+        siblings as u64 * DIGEST_BYTES as u64
+            + leaves as u64 * LEAF_SALT_BYTES as u64
+            + packed_m31_bytes(leaves as u64 * transmitted_rows as u64)
+    }
+
     fn checked_bitmap_len(self, limits: &WireLimits) -> Result<usize, VerifyError> {
         if self.active_rows == 0 {
             return Err(MerkleError::InvalidQ44Geometry {
@@ -242,6 +551,52 @@ impl Q44SegmentGeometry {
             limits,
             None,
         )?)
+    }
+
+    pub(crate) fn compact_minimum_extent(
+        self,
+        l0_layout: Option<CompactL0Layout>,
+        limits: &WireLimits,
+    ) -> Result<usize, VerifyError> {
+        self.checked_bitmap_len(limits)?;
+        let transmitted_rows = match l0_layout {
+            Some(layout) => layout.validate(self.active_rows)?,
+            None => self.active_rows as usize,
+        };
+        Ok(check_bytes(
+            Self::compact_wire_bytes(usize::from(self.tree_depth), 1, transmitted_rows),
+            limits,
+            None,
+        )?)
+    }
+
+    pub(crate) fn compact_layout(
+        self,
+        queries: &[usize],
+        transmitted_rows: usize,
+        limits: &WireLimits,
+        remaining: Option<usize>,
+    ) -> Result<(Q44QueryPlan, usize), VerifyError> {
+        check_count(queries.len(), MAX_OPENINGS)?;
+        let depth = u32::from(self.tree_depth);
+        let cap = u32::from(self.cap_depth);
+        self.checked_bitmap_len(limits)?;
+        check_bytes(
+            Self::compact_wire_bytes(0, 1, transmitted_rows),
+            limits,
+            remaining,
+        )?;
+        let plan = Q44QueryPlan::new(depth, cap, queries)?;
+        let leaves = plan.indices().len();
+        let siblings = plan.sibling_count();
+        check_count(leaves, limits.max_q44_unique_leaves)?;
+        check_count(siblings, limits.max_q44_siblings)?;
+        let bytes = check_bytes(
+            Self::compact_wire_bytes(siblings, leaves, transmitted_rows),
+            limits,
+            remaining,
+        )?;
+        Ok((plan, bytes))
     }
 
     pub(crate) fn layout(
@@ -362,6 +717,151 @@ impl Q44OpeningBundle {
             }
         }
         Ok(bytes)
+    }
+
+    pub(crate) fn compact_structural_bytes(
+        &self,
+        l0_layout: Option<CompactL0Layout>,
+        limits: &WireLimits,
+    ) -> Result<usize, VerifyError> {
+        let geometry = Q44SegmentGeometry::from_bundle(self);
+        let transmitted_rows = match l0_layout {
+            Some(layout) => layout.validate(geometry.active_rows)?,
+            None => geometry.active_rows as usize,
+        };
+        let bitmap_len = geometry.checked_bitmap_len(limits)?;
+        let leaves = self.leaf_salts.len();
+        let siblings = self.dedup_siblings.len();
+        if self.frontier_bitmap.len() != bitmap_len {
+            return Err(MerkleError::Q44FrontierMalformed.into());
+        }
+        let top_siblings =
+            geometry.frontier_siblings(&self.frontier_bitmap, self.frontier_root_count, limits)?;
+        geometry.check_counts(
+            leaves,
+            siblings,
+            self.frontier_root_count,
+            top_siblings,
+            limits,
+        )?;
+        let bytes = check_bytes(
+            Q44SegmentGeometry::compact_wire_bytes(siblings, leaves, transmitted_rows),
+            limits,
+            None,
+        )?;
+        if self.opened_columns.len() != leaves {
+            return Err(MerkleError::SaltCountMismatch {
+                leaves: self.opened_columns.len(),
+                salts: leaves,
+            }
+            .into());
+        }
+        for column in &self.opened_columns {
+            if column.len() != self.active_rows as usize {
+                return Err(MerkleError::InvalidActiveRowCount {
+                    expected: self.active_rows as usize,
+                    actual: column.len(),
+                }
+                .into());
+            }
+            if let Some(layout) = l0_layout {
+                for (row_idx, &cell) in column.iter().enumerate() {
+                    let digit = row_idx / layout.high_stride;
+                    let high = row_idx % layout.high_stride;
+                    if (digit >= layout.logical_digits || high >= layout.occupied_high)
+                        && cell != M31::ZERO
+                    {
+                        return Err(VerifyError::MalformedPayload {
+                            reason: "nonzero padding row in compact L0 opening",
+                        });
+                    }
+                }
+            }
+        }
+        Ok(bytes)
+    }
+
+    // Called after `compact_structural_bytes` validated dimensions, zero padding, and budget.
+    pub(crate) fn write_segment_compact(
+        &self,
+        l0_layout: Option<CompactL0Layout>,
+        out: &mut Vec<u8>,
+    ) {
+        out.extend_from_slice(self.dedup_siblings.as_flattened());
+        out.extend_from_slice(self.leaf_salts.as_flattened());
+        let mut packer = M31Packer31::new();
+        if let Some(layout) = l0_layout {
+            for column in &self.opened_columns {
+                for d in 0..layout.logical_digits {
+                    let base = d * layout.high_stride;
+                    packer.push_slice(&column[base..base + layout.occupied_high], out);
+                }
+            }
+        } else {
+            for column in &self.opened_columns {
+                packer.push_slice(column, out);
+            }
+        }
+        packer.finish(out);
+    }
+
+    pub(crate) fn decode_planned_compact(
+        cursor: &mut WireCursor<'_>,
+        expected: Q44SegmentGeometry,
+        query_indices: &[usize],
+        l0_layout: Option<CompactL0Layout>,
+        limits: &WireLimits,
+    ) -> Result<(Self, Q44VerificationPlan), VerifyError> {
+        let transmitted_rows = match l0_layout {
+            Some(layout) => layout.validate(expected.active_rows)?,
+            None => expected.active_rows as usize,
+        };
+        let remaining = cursor.remaining();
+        let (plan, bytes) =
+            expected.compact_layout(query_indices, transmitted_rows, limits, Some(remaining))?;
+        let mut body = WireCursor::new(cursor.read_exact(bytes)?);
+        let siblings = plan.sibling_count();
+        let leaves = plan.indices().len();
+        let sibling_payload = body.read_exact(siblings * DIGEST_BYTES)?;
+        let salt_payload = body.read_exact(leaves * LEAF_SALT_BYTES)?;
+        let total_cells = leaves * transmitted_rows;
+        let cell_bytes = packed_m31_bytes(total_cells as u64) as usize;
+        let cell_payload = body.read_exact(cell_bytes)?;
+        body.ensure_empty(Some(5))?;
+
+        let mut unpacker = M31Unpacker31::new(cell_payload, total_cells)?;
+        let mut opened_columns = Vec::with_capacity(leaves);
+        if let Some(layout) = l0_layout {
+            for _ in 0..leaves {
+                let mut col = vec![M31::ZERO; expected.active_rows as usize];
+                for d in 0..layout.logical_digits {
+                    let base = d * layout.high_stride;
+                    unpacker.unpack_slice(&mut col[base..base + layout.occupied_high])?;
+                }
+                opened_columns.push(col);
+            }
+        } else {
+            let rows = expected.active_rows as usize;
+            for _ in 0..leaves {
+                let mut col = vec![M31::ZERO; rows];
+                unpacker.unpack_slice(&mut col)?;
+                opened_columns.push(col);
+            }
+        }
+        unpacker.finish()?;
+
+        let bundle = Self {
+            source_id: expected.source_id,
+            active_rows: expected.active_rows,
+            tree_depth: expected.tree_depth,
+            cap_depth: expected.cap_depth,
+            frontier_bitmap: plan.build_frontier_bitmap(),
+            frontier_root_count: plan.frontier_root_count(),
+            dedup_siblings: decode_digests(sibling_payload),
+            leaf_salts: decode_digests(salt_payload),
+            opened_columns,
+        };
+        Ok((bundle, Q44VerificationPlan(plan)))
     }
 
     // Called after the bundle's dimensions and budget have been checked.
@@ -822,6 +1322,201 @@ mod tests {
         assert!(matches!(
             Q44OpeningBundle::decode_segment(&mut WireCursor::new(&prefix), huge, &[0], &limits),
             Err(VerifyError::Wire(WireError::PayloadExceedsMaxSize { .. }))
+        ));
+    }
+
+    #[test]
+    fn compact_31bit_m31_packer_matches_bitwise_reference_and_rejects_prime_and_pad() {
+        for count in 0..=67usize {
+            let values: Vec<M31> = (0..count)
+                .map(|i| match i % 5 {
+                    0 => M31::ZERO,
+                    1 => M31::ONE,
+                    2 => M31::new(M31_PRIME - 1),
+                    3 => M31::new(0x5555_5555),
+                    _ => M31::new((0x2a1b_3c4du32.wrapping_mul(i as u32 + 1)) % M31_PRIME),
+                })
+                .collect();
+            let mut packed = Vec::new();
+            let mut p = M31Packer31::new();
+            for &v in &values {
+                p.push(v, &mut packed);
+            }
+            p.finish(&mut packed);
+            assert_eq!(packed.len(), packed_m31_bytes(count as u64) as usize);
+
+            // Bit-by-bit reference check.
+            let mut expected = vec![0u8; (count * 31).div_ceil(8)];
+            for (idx, &v) in values.iter().enumerate() {
+                for bit in 0..31 {
+                    let pos = idx * 31 + bit;
+                    expected[pos / 8] |= (((v.value() >> bit) & 1) as u8) << (pos % 8);
+                }
+            }
+            assert_eq!(packed, expected, "count={count}");
+
+            // Roundtrip decode check.
+            let mut u = M31Unpacker31::new(&packed, count).unwrap();
+            let mut decoded = Vec::with_capacity(count);
+            for _ in 0..count {
+                decoded.push(u.next_m31().unwrap());
+            }
+            u.finish().unwrap();
+            assert_eq!(decoded, values);
+
+            // Nonzero trailing pad bit check whenever count % 8 != 0.
+            let rem_bits = (count * 31) % 8;
+            if rem_bits != 0 {
+                let mut bad_pad = packed.clone();
+                *bad_pad.last_mut().unwrap() |= 1u8 << rem_bits;
+                let mut u = M31Unpacker31::new(&bad_pad, count).unwrap();
+                let res: Result<(), VerifyError> = (|| {
+                    for _ in 0..count {
+                        u.next_m31()?;
+                    }
+                    u.finish()
+                })();
+                assert!(res.is_err(), "accepted nonzero pad bit for count={count}");
+            }
+        }
+
+        // Reject M31_PRIME (0x7fff_ffff) at every lane 0..=7 and in a 3-element tail.
+        for count in [8usize, 11] {
+            for bad_pos in 0..count {
+                let mut forged = vec![0u8; (count * 31).div_ceil(8)];
+                for bit in 0..31 {
+                    let pos = bad_pos * 31 + bit;
+                    forged[pos / 8] |= 1u8 << (pos % 8);
+                }
+                let mut u = M31Unpacker31::new(&forged, count).unwrap();
+                let res: Result<(), VerifyError> = (|| {
+                    for _ in 0..count {
+                        u.next_m31()?;
+                    }
+                    u.finish()
+                })();
+                assert!(
+                    matches!(
+                        res,
+                        Err(VerifyError::Wire(WireError::NonCanonicalM31 {
+                            raw: M31_PRIME
+                        }))
+                    ),
+                    "accepted M31_PRIME at bad_pos={bad_pos} in count={count}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn compact_segment_omits_l0_zero_rows_preserves_root_and_rejects_nonzero_padding() {
+        use crate::SaltedMerkleTree512;
+
+        // d_w = 5 (D* = 8), high_stride = 4, occupied_high = 3 -> 15 occupied of 32 active rows!
+        let layout = CompactL0Layout {
+            logical_digits: 5,
+            high_stride: 4,
+            occupied_high: 3,
+        };
+        assert_eq!(layout.validate(32).unwrap(), 15);
+        for bad in [
+            CompactL0Layout {
+                logical_digits: 0,
+                high_stride: 4,
+                occupied_high: 3,
+            },
+            CompactL0Layout {
+                logical_digits: 5,
+                high_stride: 3,
+                occupied_high: 2,
+            },
+            CompactL0Layout {
+                logical_digits: 5,
+                high_stride: 4,
+                occupied_high: 5,
+            },
+            CompactL0Layout {
+                logical_digits: 5,
+                high_stride: 4,
+                occupied_high: 0,
+            },
+        ] {
+            assert!(bad.validate(32).is_err());
+        }
+        assert!(layout.validate(16).is_err());
+
+        let mut columns = vec![vec![M31::ZERO; 32]; 8];
+        for (c, col) in columns.iter_mut().enumerate() {
+            for d in 0..layout.logical_digits {
+                for h in 0..layout.occupied_high {
+                    col[d * layout.high_stride + h] =
+                        M31::new(((c * 97 + d * 13 + h * 7 + 1) as u32) % M31_PRIME);
+                }
+            }
+        }
+        let salts: Vec<[u8; 64]> = (0..8).map(|i| [i + 1; 64]).collect();
+        let tree = SaltedMerkleTree512::build(SOURCE, &columns, salts.clone()).unwrap();
+        let queries = [7, 0, 3, 7];
+        let bundle = tree.open_q44(2, &queries, &columns).unwrap();
+        let geometry = Q44SegmentGeometry::from_bundle(&bundle);
+        let limits = WireLimits::default();
+
+        let std_bytes = bundle.encode_segment(geometry, &queries, &limits).unwrap();
+        let compact_len = bundle
+            .compact_structural_bytes(Some(layout), &limits)
+            .unwrap();
+        let mut compact = Vec::with_capacity(compact_len);
+        bundle.write_segment_compact(Some(layout), &mut compact);
+        assert_eq!(compact.len(), compact_len);
+        assert!(compact.len() < std_bytes.len());
+
+        let mut cur = WireCursor::new(&compact);
+        let (decoded, plan) = Q44OpeningBundle::decode_planned_compact(
+            &mut cur,
+            geometry,
+            &queries,
+            Some(layout),
+            &limits,
+        )
+        .unwrap();
+        assert_eq!(cur.remaining(), 0);
+        assert_eq!(decoded, bundle);
+        let mut scratch = Q44VerificationScratch::default();
+        plan.verify_segment(&decoded, geometry, &tree.root(), &limits, &mut scratch)
+            .unwrap();
+
+        // Nonzero cell in an omitted L0 padding row:
+        // 1) Compact encoder rejects it fail-closed.
+        let mut forged_cols = columns.clone();
+        forged_cols[0][5 * layout.high_stride] = M31::ONE; // d = 5 >= logical_digits = 5
+        let forged_tree = SaltedMerkleTree512::build(SOURCE, &forged_cols, salts).unwrap();
+        let forged_bundle = forged_tree.open_q44(2, &queries, &forged_cols).unwrap();
+        assert!(forged_bundle
+            .compact_structural_bytes(Some(layout), &limits)
+            .is_err());
+
+        // 2) Even if someone forcibly serializes the occupied rows with the forged tree's
+        //    siblings/salts, decoding reinserts M31::ZERO at row 20 -> RootMismatch against forged_tree.root()!
+        let mut raw_forged = Vec::new();
+        forged_bundle.write_segment_compact(Some(layout), &mut raw_forged);
+        let mut cur2 = WireCursor::new(&raw_forged);
+        let (rebuilt, plan2) = Q44OpeningBundle::decode_planned_compact(
+            &mut cur2,
+            geometry,
+            &queries,
+            Some(layout),
+            &limits,
+        )
+        .unwrap();
+        assert!(matches!(
+            plan2.verify_segment(
+                &rebuilt,
+                geometry,
+                &forged_tree.root(),
+                &limits,
+                &mut scratch
+            ),
+            Err(VerifyError::Merkle(MerkleError::RootMismatch))
         ));
     }
 }

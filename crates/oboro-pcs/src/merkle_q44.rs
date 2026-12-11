@@ -6,7 +6,7 @@ mod codec;
 
 pub use bundle::Q44OpeningBundle;
 pub(crate) use bundle::Q44QueryPlan;
-pub use codec::{Q44SegmentGeometry, Q44VerificationPlan, Q44VerificationScratch};
+pub use codec::{CompactL0Layout, Q44SegmentGeometry, Q44VerificationPlan, Q44VerificationScratch};
 
 use core::fmt;
 use oboro_core::{ErrorCode, OboroErrorCode};

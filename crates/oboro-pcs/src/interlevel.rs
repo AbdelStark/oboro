@@ -5,12 +5,12 @@
 mod algebra;
 pub use algebra::row_equality;
 mod codec;
-pub use codec::validate_recursive_geometry;
 use codec::{segment_geometries, ProofBody};
+pub use codec::{validate_recursive_geometry, validate_recursive_geometry_compact};
 #[cfg(test)]
 mod budget_tests;
 
-use crate::merkle_q44::Q44VerificationScratch;
+use crate::merkle_q44::{CompactL0Layout, Q44VerificationScratch};
 use crate::terminal::{fold_column, TerminalClaim};
 use crate::udr::{require_policy3_security, PcsSoundnessRegime};
 use crate::wire::{VerifyError, MAX_OPENINGS};
@@ -487,6 +487,33 @@ impl<F: ExtensionField> PublicRecursiveClaim<'_, F> {
             terminal_opening,
         };
         self.replay(tr, source, &WireLimits::default())
+    }
+
+    /// Authenticate a compact lossless recursive proof body against this claim.
+    ///
+    /// `l0_layout` may be supplied only for public `SourceKind::M31` sources;
+    /// `ZK_TV0` transcripts are rejected fail-closed before decoding.
+    pub fn verify_encoded_compact(
+        &self,
+        tr: &mut Transcript512,
+        bytes: &[u8],
+        l0_layout: Option<CompactL0Layout>,
+        limits: &WireLimits,
+    ) -> Result<(), VerifyError> {
+        if l0_layout.is_some() && self.source_kind != SourceKind::M31 {
+            return Err(invalid(
+                "compact L0 zero-row omission requires public M31 source",
+            ));
+        }
+        codec::check_size(bytes.len() as u64, limits)?;
+        self.replay(
+            tr,
+            ProofBody::EncodedCompact {
+                cur: oboro_core::wire::WireCursor::new(bytes),
+                l0_layout,
+            },
+            limits,
+        )
     }
 
     /// Authenticate a complete recursive proof body against this claim. The

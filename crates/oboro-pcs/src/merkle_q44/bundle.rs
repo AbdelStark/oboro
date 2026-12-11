@@ -167,6 +167,14 @@ impl Q44QueryPlan {
         self.sibling_count
     }
 
+    pub(crate) fn build_frontier_bitmap(&self) -> Vec<u8> {
+        let mut bitmap = vec![0u8; self.bitmap_len];
+        for &b in &self.occupied_frontier {
+            bitmap[b / 8] |= 1 << (b % 8);
+        }
+        bitmap
+    }
+
     pub(crate) fn matches_frontier(&self, bitmap: &[u8]) -> bool {
         // Requiring all expected bits and the exact population excludes extra
         // occupied subtrees and any nonzero unused bit in the last byte.
