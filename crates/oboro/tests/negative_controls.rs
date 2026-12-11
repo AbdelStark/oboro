@@ -16,6 +16,8 @@ mod public_decoder_limits;
 #[cfg(feature = "proving")]
 #[path = "support/public_hardware_bounds.rs"]
 mod public_hardware_bounds;
+#[path = "support/succinct_bf16_rounding.rs"]
+mod succinct_bf16_rounding;
 #[path = "support/terminal_fold.rs"]
 mod terminal_fold;
 
