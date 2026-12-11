@@ -21,8 +21,12 @@ import runpy
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from prefill_schedule import early_group_steps, resolve_prefill_schedule  # noqa: E402
 
 
 def now():
@@ -104,13 +108,16 @@ def payload(path, name):
 GENERATORS = ((0, 1, 2, 3, 4),)
 
 
-def generate(base, src, prompts, gen, scratch, chunk):
+def generate(base, src, prompts, gen, scratch, chunk, chunks=None):
     """Generate the five requests fresh, each by greedy decoding, in concurrent
     processes working in `scratch`. `gen/NN` receives request NN whichever process
     produced it."""
     lines = prompts.read_bytes().splitlines()
     if len(lines) != 5:
         raise ValueError("expected five prompts")
+    extra_prefill = {"OBORO_PREFILL_CHUNK": str(chunk)}
+    if chunks is not None:
+        extra_prefill["OBORO_PREFILL_SCHEDULE"] = ",".join(str(size) for size in chunks)
     running = []
     for n, requests in enumerate(GENERATORS):
         work = scratch / f"gen-{n}"
@@ -121,8 +128,9 @@ def generate(base, src, prompts, gen, scratch, chunk):
                 [base / "venv/bin/python", "-Bu", src / "scripts/llama31-device-generate.py",
                  base / "model", src / "crates/oboro/src/public_bf16_singleton/rope-positions-0-1023.bin",
                  work / "prompts.jsonl", work / "out"], stdout=log,
-                env=dict(os.environ, OBORO_BF16_FORWARD=str(base / "forward.so"), OBORO_PREFILL_CHUNK=str(chunk),
-                         OMP_NUM_THREADS="2", OPENBLAS_NUM_THREADS="2", CUBLAS_WORKSPACE_CONFIG=":4096:8")))
+                env=dict(os.environ, OBORO_BF16_FORWARD=str(base / "forward.so"),
+                         OMP_NUM_THREADS="2", OPENBLAS_NUM_THREADS="2",
+                         CUBLAS_WORKSPACE_CONFIG=":4096:8", **extra_prefill)))
     if any([process.wait() for process in running]):  # wait for all before failing
         raise RuntimeError("a generator process failed")
     gen.mkdir(exist_ok=True)  # it links to /dev/shm
@@ -178,6 +186,18 @@ def main():
     p.add_argument("--lanes", type=int, default=10)
     p.add_argument("--no-verify", action="store_true", help="time only; the result does not count")
     p.add_argument("--prefill-chunk", type=int, default=128, help="prompt positions per prefill evaluation")
+    p.add_argument(
+        "--prefill-first-chunk",
+        type=int,
+        default=None,
+        help="prompt positions in the first prefill chunk (e.g. 32 starts disk writes earlier)",
+    )
+    p.add_argument(
+        "--prefill-schedule",
+        type=str,
+        default=None,
+        help="explicit comma-separated prefill chunk sizes summing to 512 (e.g. 32,128,128,128,96)",
+    )
     a = p.parse_args()
     base = a.base.resolve()
     # The captures, 28 GB, stay in memory and count against the job's --mem.
@@ -203,9 +223,17 @@ def run(a, base, scratch):
     shards = sorted((base / "model").glob("model-*-of-00004.safetensors"))
     session = base / "session"
     session.mkdir()
+    chunks = resolve_prefill_schedule(
+        chunk=a.prefill_chunk,
+        first_chunk=a.prefill_first_chunk,
+        schedule=a.prefill_schedule,
+    )
+    early_first, early_batch = early_group_steps(chunks)
     out = {
         "commit": os.environ.get("COMMIT", "unknown"),
         "prefill_chunk": a.prefill_chunk,
+        "prefill_schedule": list(chunks),
+        "early_group_steps": [early_first, early_batch],
         "host": {
             "hostname": socket.gethostname(),
             "logical_cpus": os.cpu_count() or 1,
@@ -237,9 +265,17 @@ def run(a, base, scratch):
              for n, requests in enumerate(GENERATORS) for j, i in enumerate(requests)}
     captures = [paths[i] for i in range(5)]
     driver["stage_parts"](release, 5)
-    running = driver["Lanes"](base, session, release, captures, shards)
+    running = driver["Lanes"](
+        base,
+        session,
+        release,
+        captures,
+        shards,
+        early_first_groups=early_first,
+        early_batch_groups=early_batch,
+    )
     try:
-        generate(base, src, a.prompts, gen, scratch, a.prefill_chunk)
+        generate(base, src, a.prompts, gen, scratch, a.prefill_chunk, chunks=chunks)
     except BaseException:
         running.stop()
         raise

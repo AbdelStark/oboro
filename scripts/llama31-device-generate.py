@@ -21,20 +21,34 @@ import shutil
 import sys
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 from llama31_l1_capture import HIGH, LOW, OFFSETS, SLOTS, STRIDE, VOCAB, check_feedback
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "brr"))
+from prefill_schedule import DeferredPinVerifier, resolve_prefill_schedule  # noqa: E402
+
 single = importlib.import_module("llama31-l1-numeric")
 kv = single.load_kv()
 WORDS = STRIDE // 2
 PREFILL = 512
-# Prompt positions per prefill evaluation: four groups of 32 unless measured otherwise.
-CHUNK = int(os.environ.get("OBORO_PREFILL_CHUNK", "128"))
-assert CHUNK > 0 and PREFILL % CHUNK == 0
+
+
+def configured_prefill_chunks():
+    """Resolve prefill chunk schedule from env vars (default: 4 x 128 positions)."""
+    schedule = os.environ.get("OBORO_PREFILL_SCHEDULE")
+    first = os.environ.get("OBORO_PREFILL_FIRST_CHUNK")
+    chunk = int(os.environ.get("OBORO_PREFILL_CHUNK", "128"))
+    return resolve_prefill_schedule(
+        total=PREFILL,
+        chunk=chunk,
+        first_chunk=int(first) if first else None,
+        schedule=schedule,
+    )
+
+
 # Projections of one layer that share an input run as one fused matrix.
 GROUPS = ((0, 1, 2), (3,), (4, 5), (6,))
 
@@ -75,21 +89,17 @@ def ptr(t):
 
 
 class DeviceModel:
-    """The pinned checkpoint, each tensor uploaded as its shard is read. The shards
-    hash on other threads meanwhile; every digest is checked before this returns,
-    so no position is evaluated on an unpinned weight."""
+    """The pinned checkpoint, each tensor uploaded as its shard is read. The
+    tokenizer and shards hash concurrently on background threads; when
+    `defer_pin_check=True`, callers may overlap `Graph.__init__` with hashing
+    and MUST call `verify_pins()` before evaluating any position."""
 
-    def __init__(self, api, path, changed_k_control):
+    def __init__(self, api, path, changed_k_control, *, defer_pin_check=False):
         import torch
         from safetensors import safe_open
 
         proof = api.read_json(api.DOC / "llama31-8b-public-singleton-proof.json")
         pair = api.read_json(api.DOC / "llama31-8b-public-pair-proof.json")
-        if (
-            api.file_hash(path / "tokenizer.json")
-            != pair["statement"]["tokenizer"]["sha256"]
-        ):
-            raise ValueError("unrecognized tokenizer")
         specs = proof["checkpoint"]["shards"]
         expected = [s["sha256"] for s in specs]
         if changed_k_control:
@@ -97,9 +107,16 @@ class DeviceModel:
             from llama31_l1_model_pins import CHANGED_SHARD, SHARD
 
             expected = [CHANGED_SHARD if e == SHARD else e for e in expected]
+        pin_items = [
+            ("tokenizer", path / "tokenizer.json", pair["statement"]["tokenizer"]["sha256"]),
+            *[
+                ("checkpoint shard", path / spec["file"], digest)
+                for spec, digest in zip(specs, expected, strict=True)
+            ],
+        ]
+        self._pins = DeferredPinVerifier(api.file_hash, pin_items)
         self.raw = {}
-        with ThreadPoolExecutor(len(specs)) as pool:
-            digests = [pool.submit(api.file_hash, path / s["file"]) for s in specs]
+        try:
             for spec in specs:
                 shard = path / spec["file"]
                 if shard.stat().st_size != spec["bytes"]:
@@ -110,10 +127,19 @@ class DeviceModel:
                         if key in self.raw or t.dtype != torch.bfloat16:
                             raise ValueError("invalid or duplicate checkpoint tensor")
                         self.raw[key] = t.view(torch.int16).to("cuda")
-            if [d.result() for d in digests] != expected:
-                raise ValueError("unexpected checkpoint shard")
-        if len(self.raw) != 291:
-            raise ValueError("incorrect checkpoint inventory")
+            if len(self.raw) != 291:
+                raise ValueError("incorrect checkpoint inventory")
+            if not defer_pin_check:
+                self.verify_pins()
+        except BaseException:
+            self.close()
+            raise
+
+    def verify_pins(self):
+        self._pins.verify()
+
+    def close(self):
+        self._pins.close()
 
 
 class Graph:
@@ -135,13 +161,15 @@ class Graph:
         self.weights, self.row_max = {}, {}
         groups = [(7 * layer + g[0], g) for layer in range(32) for g in GROUPS]
         groups.append((len(SLOTS) - 1, (0,)))
+        nonfinite = torch.zeros((), dtype=torch.bool, device=dev)
         for first, group in groups:
             names = [SLOTS[first + i - group[0]][0] for i in group]
             w = torch.cat([model.raw.pop(n) for n in names])
-            if bool(((w & 0x7F80) == 0x7F80).any()):
-                raise ValueError("nonfinite model weight")
+            nonfinite |= ((w & 0x7F80) == 0x7F80).any()
             self.weights[first] = w
             self.row_max[first] = self.f64[(w & 0x7FFF).amax(dim=1).long()].contiguous()
+        if bool(nonfinite.item()):
+            raise ValueError("nonfinite model weight")
         self.launches = len(groups)
         # A decode step projects one row per request; each launch lists its own
         # unresolved (request, row) pairs.
@@ -563,37 +591,46 @@ def profiled(torch, label, run):
     return result
 
 
-def generate(graph, prompts, outs, started):
+def generate(graph, prompts, outs, started, chunks=None):
     """Prefill each request, then decode all of them together, one position per step.
     Returns one finalizer per request."""
     torch = graph.torch
+    if chunks is None:
+        chunks = configured_prefill_chunks()
     sinks = [Sink(out / "captures.bf16le") for out in outs]
     histories = [list(prompt) for prompt in prompts]
     winners = [[] for _ in prompts]
     grids = [[] for _ in prompts]
     stream_start = time.monotonic()
+    first_chunk_seconds = None
     # The prefill of every request in chunks of positions, each one evaluation over all
     # requests: the issuer lanes claim a chunk's groups while the next one runs. A row
     # attends the keys of earlier chunks, so the captures do not depend on the chunks.
-    for first in range(0, PREFILL, CHUNK):
-        rows_at = [(b, i) for b in range(len(prompts)) for i in range(first, first + CHUNK)]
+    offset = 0
+    for size in chunks:
+        rows_at = [
+            (b, i) for b in range(len(prompts)) for i in range(offset, offset + size)
+        ]
         tokens = torch.tensor(
             [histories[b][i] for b, i in rows_at], dtype=torch.long, device="cuda"
         )
         chunk_cap = torch.empty((len(rows_at), WORDS), dtype=torch.int16, device="cuda")
         chosen, widths = profiled(
             torch,
-            f"prefill {first}",
+            f"prefill {offset}+{size}",
             lambda: graph.step(tokens, rows_at, chunk_cap, False),
         )
         rows = chunk_cap.cpu().numpy().view(np.uint16)
         del chunk_cap
         widths, chosen = widths.cpu().numpy(), chosen.tolist()
         for b in range(len(prompts)):
-            block = slice(b * CHUNK, (b + 1) * CHUNK)
+            block = slice(b * size, (b + 1) * size)
             sinks[b].put(rows[block])
             winners[b] += chosen[block]
             grids[b].append(widths[block])
+        if first_chunk_seconds is None:
+            first_chunk_seconds = time.monotonic() - stream_start
+        offset += size
     for b, history in enumerate(histories):
         history.append(winners[b][-1])
     # Return the chunk buffers to the device: the issuer lanes run beside the decode.
@@ -650,6 +687,7 @@ def generate(graph, prompts, outs, started):
                 prefills[b],
                 prefills[b] + generated,
                 stream_start,
+                first_chunk_seconds,
             )
         )
     return jobs
@@ -670,6 +708,7 @@ def finish(
     prefill,
     generated,
     stream_start,
+    first_chunk_seconds,
 ):
     """Wait for the capture to be written and hashed, check it, then write the records."""
     sink.finish()
@@ -714,6 +753,7 @@ def finish(
         "kv_payload_bytes": kv_bytes,
         "host_attention_contexts": contexts,
         "setup_and_overlap_seconds": setup,
+        "first_prefill_chunk_seconds": first_chunk_seconds,
         "prefill_through_first_decision_seconds": prefill,
         "remaining_511_steps_seconds": generated - prefill,
         "device_stream_seconds": generated,
@@ -784,9 +824,15 @@ def main():
     )
     if rope[:8192] != short.read_bytes():
         raise ValueError("short and full RoPE coefficient tables disagree")
-    model = DeviceModel(api, args.model, args.changed_k_control)
-    model.rope = np.frombuffer(rope, dtype="<u2").reshape(1024, 128)
-    graph = Graph(model, Kernels(path), len(prompts))
+    chunks = configured_prefill_chunks()
+    model = DeviceModel(api, args.model, args.changed_k_control, defer_pin_check=True)
+    try:
+        model.rope = np.frombuffer(rope, dtype="<u2").reshape(1024, 128)
+        graph = Graph(model, Kernels(path), len(prompts))
+        # All five SHA-256 pins (tokenizer + 4 shards) must verify before position 0.
+        model.verify_pins()
+    finally:
+        model.close()
     del model
 
     def publish(job):
@@ -798,8 +844,10 @@ def main():
             out / "batch.json",
             {
                 "generation_batch": len(prompts),
+                "prefill_schedule": list(chunks),
                 "gpu_attention_host_fallbacks": summary["host_attention_contexts"],
                 "setup_seconds": summary["setup_and_overlap_seconds"],
+                "first_prefill_chunk_seconds": summary["first_prefill_chunk_seconds"],
                 "prefill_seconds": summary["prefill_through_first_decision_seconds"],
                 "decode_and_finalize_seconds": summary["remaining_511_steps_seconds"],
                 "total_seconds": time.monotonic() - begun,
@@ -811,7 +859,7 @@ def main():
     outs = [args.output / f"{i:02}" for i in range(len(prompts))]
     for out in outs:
         out.mkdir()
-    finals = generate(graph, prompts, outs, started)
+    finals = generate(graph, prompts, outs, started, chunks=chunks)
     for out, record, final in zip(outs, records_in, finals, strict=True):
         publish((out, record, final, started))
 
