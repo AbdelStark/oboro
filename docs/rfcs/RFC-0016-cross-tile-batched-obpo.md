@@ -116,14 +116,16 @@ All entries below were measured live on the local CPU host (`evidence_class: "cp
 
 ### 3. Full 32-Layer Llama 3.1 8B Session Projection (`DerivedRoofline`)
 
-> **Epistemic classification**: `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`. Synthesized analytically from the `cpu_host_surrogate` measurements above and exact Policy 3 query geometry (`336` weight tiles, `P = 256` tokens, union bound `<= 2^-362 << 2^-360` verified in `formal/finite_checks/test_obrp_v2.py`):
+> **Epistemic classification**: `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`. Synthesized analytically from the `cpu_host_surrogate` measurements above and exact Policy 3 query geometry (`336` weight tiles; union bound `<= 2^-362 << 2^-360` verified in `formal/finite_checks/test_obrp_v2.py`). Re-measured on `8700be5` in [swarm-round2-proof-size-cpu-surrogate.md](../measurements/swarm-round2-proof-size-cpu-surrogate.md) with bit-identical byte counts.
 
-| Llama 3.1 8B Scope (`336` tiles, `32` layers) | Stage B v2 Baseline | Combined Shrunk Stack (`OBPB` v1 + `OBRC` v3 + `OBRP` v2) | Shrink vs Stage B v2 | Shrink vs Legacy `OBPC` v2 (`119.44 GB`) |
-| :--- | ---: | ---: | ---: | ---: |
-| 336-tile Linear (`128x4096` surrogate scaling) | `1,431.48 MB` (`290.68` `OBRC` v2 + `1,140.80` `OBPO` v3) | **`167.45 MB`** (`66.94` `OBRC` v3 + `100.52` `OBPB` v1 `b0=3`) | **`8.55x`** | **`713x`** |
-| 336-tile Linear (Full-height `m_0=18`, `log_rows=8..9`, `T=32`..`336`) | `2,494.68 MB` (`290.68` `OBRC` v2 + `2,204.00` `OBPO` v3) | **`352.94–371.94 MB`** (`66.94` `OBRC` v3 + `286–305` `OBPB` v1 `b0=3`) | **`6.71x–7.07x`** | **`321x–338x`** |
-| 32-layer SwiGLU (`4-tok` `57,344` rows/layer) | `126.80 MB` (`32x OBRP` v1) | **`74.96 MB`** (`32x OBRP` v2) | **`1.69x`** | — |
-| Combined Full-Height 336-tile Linear + 32x SwiGLU | `2,621.48 MB` | **`427.90–446.90 MB`** | **`5.87x–6.13x`** | **`267x–279x`** |
+| Llama 3.1 8B Scope (`336` tiles, `32` layers) | Stage B v2 Baseline | Shrunk Stack (`OBPB` v1 + `OBRC` v3 / `OBRP` v2) | Shrink vs Stage B v2 |
+| :--- | ---: | ---: | ---: |
+| 336-tile Linear, `P = 256` (`128x4096` surrogate scaling) | `1,431.48 MB` (`290.68` `OBRC` v2 + `1,140.80` `OBPO` v3) | **`167.45 MB`** (`66.94` `OBRC` v3 + `100.52` `OBPB` v1 `b0=3`) | **`8.55x`** |
+| 336-tile Linear, `P = 256` (Full-height `m_0=18`, `log_rows=8..9`, `T=32`..`336`) | `2,494.68 MB` (`290.68` `OBRC` v2 + `2,204.00` `OBPO` v3) | **`352.94–371.94 MB`** (`66.94` `OBRC` v3 + `286–305` `OBPB` v1 `b0=3`) | **`6.71x–7.07x`** |
+| 32-layer SwiGLU, 4 tokens (`57,344` rows/layer) | `126.80 MB` (`32x OBRP` v1) | **`74.96 MB`** (`32x OBRP` v2) | **`1.69x`** |
+
+> [!WARNING]
+> **Correction (2026-12-11, `brr/round2-final-bench-and-docs`)**: An earlier revision of this table added the `P = 256` linear rows to the 4-token SwiGLU row and divided the measured `119.44 GB` H100 session receipt (job 10277: 5 replies x 1,024 positions, all tiles including attention, RMSNorm and `lm_head`) by that sum, reporting `267x–279x`. Both steps mixed scopes (different `P`, different operator coverage, different reply counts), so that ratio is withdrawn. No end-to-end session receipt has been measured with Stage B v3 + `OBPB` v1 + `OBRP` v2.
 
 ## References
 

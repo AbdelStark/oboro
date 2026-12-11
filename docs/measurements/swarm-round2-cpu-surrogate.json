@@ -1,0 +1,508 @@
+{
+  "schema_version": 1,
+  "kind": "oboro_swarm_unified_bench",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "commit_sha": "8700be5a31578a8809662c2c1446570cfac1f08e",
+  "commit_short": "8700be5",
+  "timestamp_utc": "2026-12-11T15:49:02Z",
+  "mode": "full",
+  "host": {
+    "cpu_model": "AMD EPYC-Milan Processor",
+    "target_cpu": "native",
+    "sha512_backend": "simd-sha512",
+    "logical_cpus": 16
+  },
+  "benchmarks": {
+    "cpu_bench": {
+      "schema_version": 1,
+      "kind": "oboro_cpu_surrogate_bench",
+      "evidence_class": "cpu_host_surrogate",
+      "date_utc": "2026-12-11T15:49:03Z",
+      "commit_sha": "8700be5a31578a8809662c2c1446570cfac1f08e",
+      "commit_short": "8700be5",
+      "git_dirty": false,
+      "host": {
+        "hostname": "agent-dev-01",
+        "cpu_model": "AMD EPYC-Milan Processor",
+        "logical_cpus": 16,
+        "os_arch": "Linux x86_64",
+        "target_cpu": "native",
+        "features": "proving,simd-sha512",
+        "sha512_backend": "avx2",
+        "rustc_version": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+      },
+      "fixture": {
+        "name": "llama31_8b_layer0_q_shaped_tile",
+        "rows": 128,
+        "k": 4096,
+        "positions": 32,
+        "weight_digits": 5,
+        "activation_digits": 5,
+        "diagonal_width": 9,
+        "activation_source": "docs/measurements/llama31-8b-layer0-q/input.bf16",
+        "levels": [
+          {
+            "level": 0,
+            "log_rows": 4,
+            "log_cols": 18,
+            "blowup_bits": 1,
+            "q_queries": 1500,
+            "cap_depth": 6
+          },
+          {
+            "level": 1,
+            "log_rows": 4,
+            "log_cols": 14,
+            "blowup_bits": 2,
+            "q_queries": 1000,
+            "cap_depth": 6
+          },
+          {
+            "level": 2,
+            "log_rows": 4,
+            "log_cols": 10,
+            "blowup_bits": 2,
+            "q_queries": 1000,
+            "cap_depth": 6
+          },
+          {
+            "level": 3,
+            "log_rows": 4,
+            "log_cols": 6,
+            "blowup_bits": 2,
+            "q_queries": 1000,
+            "cap_depth": 6
+          }
+        ]
+      },
+      "receipt_bytes": {
+        "obpc_version": 3,
+        "raw_claims_bytes": 147472,
+        "claims_frame_bytes": 61895,
+        "claims_compression_ratio": 2.3826,
+        "claims_bytes_per_output": 15.1111,
+        "opening_bytes": 3558608,
+        "total_bytes": 3620503
+      },
+      "prover": {
+        "tile_prove_wall_ms": 198.247,
+        "tile_prove_cpu_ms": 115.319,
+        "opening_encode_wall_ms": 2.195,
+        "source_build_wall_ms": 129.948,
+        "contractions_prep_wall_ms": 118.663,
+        "profile_wall_ms": {
+          "claims_encode": 0.171,
+          "claims_hash": 0.053,
+          "activation_fold": 0.792,
+          "weight_gemv": 12.948,
+          "ligerito": 166.046
+        },
+        "profile_cpu_ms": {
+          "claims_encode": 0.0,
+          "claims_hash": 0.0,
+          "activation_fold": 1.0,
+          "weight_gemv": 9.327,
+          "ligerito": 88.42
+        }
+      },
+      "verifier": {
+        "replay_wall_ms": 53.059,
+        "replay_cpu_ms": 49.937,
+        "claims_decode_wall_ms": 0.162,
+        "verified_outputs_match": true,
+        "profile_wall_ms": {
+          "claims_encode": 0.127,
+          "claims_hash": 0.048,
+          "activation_fold": 0.438,
+          "row_fold": 0.07,
+          "rounding_check": 0.066
+        },
+        "profile_cpu_ms": {
+          "claims_encode": 0.907,
+          "claims_hash": 0.0,
+          "activation_fold": 0.0,
+          "row_fold": 0.0,
+          "rounding_check": 0.0
+        }
+      },
+      "micro_kernels": {
+        "claims_frame_avg_64x": {
+          "total_ms": 0.1842,
+          "encode_ms": 0.0949,
+          "hash_ms": 0.0483,
+          "decode_ms": 0.1273,
+          "encode_mb_s": 622.16,
+          "decode_mb_s": 463.79
+        },
+        "circle_fft_m31_log19": {
+          "domain_size": 524288,
+          "wall_ms": 1.51,
+          "m_elements_per_s": 347.146
+        },
+        "circle_fft_ext16_log16": {
+          "domain_size": 65536,
+          "wall_ms": 1.694,
+          "m_elements_per_s": 38.679
+        },
+        "circle_fft_ext16_log19": {
+          "domain_size": 524288,
+          "wall_ms": 5.036,
+          "m_elements_per_s": 104.099
+        },
+        "fold_rows": {
+          "rows": 4096,
+          "diagonal_width": 9,
+          "positions": 32,
+          "total_diagonals": 1179648,
+          "wall_ms": 4.419,
+          "m_diagonals_per_s": 266.967
+        },
+        "sha512": {
+          "backend": "avx2",
+          "stream_1way_mb_s": 702.4,
+          "parallel_4way_mb_s": 1280.9,
+          "merkle_pairs_mpairs_s": 5.142,
+          "merkle_pairs_mb_s": 632.65
+        }
+      },
+      "derived_roofline": {
+        "evidence_class": "DerivedRoofline",
+        "measured_hardware_claims_permitted": false,
+        "note": "Analytical scaling from CPU-host surrogate fixture to Llama 3.1 8B 5-reply session (1,504,512 outputs/step x 1,023 positions x 5 replies; 336 tiles). Not a measured GPU wall-clock result.",
+        "estimated_session_claims_bytes": 116288538764,
+        "estimated_session_openings_bytes_lower_bound": 1195692288,
+        "estimated_issuer_cpu_s_per_reply_claims": 53.8,
+        "estimated_issuer_cpu_s_per_reply_openings_lb": 13.31,
+        "estimated_issuer_cpu_s_per_reply_surrogate": 67.11
+      }
+    },
+    "succinct_rounding": [
+      {
+        "evidence_class": "cpu_host_surrogate",
+        "fixture": {
+          "rows": 128,
+          "k": 4096,
+          "positions": 256,
+          "replies": 1,
+          "total_outputs": 32768,
+          "regime": "Narrow16",
+          "carry_depth": 10,
+          "u_limbs": 4,
+          "committed_cols_stage_a": 15,
+          "committed_cols_stage_b": 16
+        },
+        "baseline_obpc_v3_compact_obpo": {
+          "claims_bytes": 495038,
+          "claims_bytes_per_output": 15.1074,
+          "obpo_bytes": 3585469,
+          "total_bytes": 4080507,
+          "prove_wall_ms": 229.732,
+          "verify_wall_ms": 66.533
+        },
+        "rfc0015_stage_a_compact": {
+          "obry_v2_bytes": 44496,
+          "obry_bytes_per_output": 1.3579,
+          "claims_frame_cut_ratio": 11.1254,
+          "obrs_v2_bytes": 1252129,
+          "obpo_v3_bytes": 3567120,
+          "total_bytes": 4863745,
+          "prove_wall_ms": 351.557,
+          "verify_wall_ms": 65.292
+        },
+        "rfc0015_stage_b_committed_y": {
+          "obry_bytes": 0,
+          "y_col_index": 15,
+          "active_bf16_keys": 2222,
+          "pushforwards_bytes": 553282,
+          "wit_pcs_bytes": 1159248,
+          "obrb_v2_bytes": 1868617,
+          "obpo_v3_bytes": 3555549,
+          "total_bytes": 5424166,
+          "total_cut_vs_baseline": 0.7523,
+          "prove_wall_ms": 350.887,
+          "verify_wall_ms": 62.657
+        },
+        "derived_roofline": {
+          "evidence_class": "DerivedRoofline",
+          "measured_hardware_claims_permitted": false,
+          "llama31_8b_5reply_outputs": 7695578880,
+          "projected_obpc_v3_claims_gb": 116.26,
+          "projected_obry_v2_served_gb": 10.45,
+          "projected_stage_b_served_gb": 0.0,
+          "projected_stage_a_claims_savings_gb": 105.81,
+          "projected_stage_b_claims_savings_gb": 116.26
+        }
+      },
+      {
+        "evidence_class": "cpu_host_surrogate",
+        "fixture": {
+          "rows": 128,
+          "k": 4096,
+          "positions": 2048,
+          "replies": 2,
+          "total_outputs": 262144,
+          "regime": "Narrow16",
+          "carry_depth": 10,
+          "u_limbs": 4,
+          "committed_cols_stage_a": 15,
+          "committed_cols_stage_b": 16
+        },
+        "baseline_obpc_v3_compact_obpo": {
+          "claims_bytes": 3960791,
+          "claims_bytes_per_output": 15.1092,
+          "obpo_bytes": 3561129,
+          "total_bytes": 7521920,
+          "prove_wall_ms": 298.326,
+          "verify_wall_ms": 187.442
+        },
+        "rfc0015_stage_a_compact": {
+          "obry_v2_bytes": 355986,
+          "obry_bytes_per_output": 1.358,
+          "claims_frame_cut_ratio": 11.1263,
+          "obrs_v2_bytes": 2182109,
+          "obpo_v3_bytes": 3555184,
+          "total_bytes": 6093279,
+          "prove_wall_ms": 1417.336,
+          "verify_wall_ms": 112.425
+        },
+        "rfc0015_stage_b_committed_y": {
+          "obry_bytes": 0,
+          "y_col_index": 15,
+          "active_bf16_keys": 3085,
+          "pushforwards_bytes": 768170,
+          "wit_pcs_bytes": 2031840,
+          "obrb_v2_bytes": 3015085,
+          "obpo_v3_bytes": 3565865,
+          "total_bytes": 6580950,
+          "total_cut_vs_baseline": 1.143,
+          "prove_wall_ms": 1552.863,
+          "verify_wall_ms": 92.537
+        },
+        "derived_roofline": {
+          "evidence_class": "DerivedRoofline",
+          "measured_hardware_claims_permitted": false,
+          "llama31_8b_5reply_outputs": 7695578880,
+          "projected_obpc_v3_claims_gb": 116.27,
+          "projected_obry_v2_served_gb": 10.45,
+          "projected_stage_b_served_gb": 0.0,
+          "projected_stage_a_claims_savings_gb": 105.82,
+          "projected_stage_b_claims_savings_gb": 116.27
+        }
+      }
+    ],
+    "stage_b_chunk": {
+      "evidence_class": "cpu_host_surrogate",
+      "measured_hardware_claims_permitted": false,
+      "fixture": {
+        "tiles": 4,
+        "rows_per_tile": 128,
+        "k": 4096,
+        "positions": 256,
+        "total_outputs": 131072
+      },
+      "separate_stage_b_obrb_sum": {
+        "obrb_bytes": 7343786,
+        "pushforwards_bytes": 2230314,
+        "wit_pcs_bytes": 4514674,
+        "prove_wall_ms": 1348.205,
+        "verify_wall_ms": 256.668
+      },
+      "batched_stage_b_obrc_v2": {
+        "obrc_bytes": 3606441,
+        "active_bf16_keys": 6981,
+        "pushforwards_bytes": 1738288,
+        "wit_pcs_bytes": 1678816,
+        "obrc_cut_vs_separate_ratio": 2.0363,
+        "pushforward_cut_ratio": 1.2831,
+        "wit_pcs_cut_ratio": 2.6892,
+        "prove_wall_ms": 1175.048,
+        "verify_wall_ms": 103.529
+      }
+    },
+    "obrs_audit": {
+      "schema_version": 1,
+      "kind": "obrs_compact_audit_and_policy3_dp_cpu_surrogate_bench",
+      "evidence_class": "cpu_host_surrogate",
+      "measured_hardware_claims_permitted": false,
+      "host": "agent-dev-01 (16-core AMD EPYC-Milan, AVX2+SHA-NI, release proving,simd-sha512)",
+      "fixture": "docs/measurements/llama31-8b-layer0-q/input.bf16 (ROWS=128, K=4096)",
+      "results": [
+        {
+          "positions": 32,
+          "outputs": 4096,
+          "obry_v1_bytes": 8208,
+          "obry_v2_bytes": 5542,
+          "obry_save_pct": 32.48,
+          "obrs_v1_bytes": 726656,
+          "obrs_compact_bytes": 537570,
+          "obrs_save_pct": 26.02,
+          "mu_raw_bytes": 83780,
+          "mu_compact_bytes": 17250,
+          "mu_save_pct": 79.41,
+          "mu_enc_us": 263.7,
+          "mu_dec_us": 237.4,
+          "alg_f_raw_bytes": 70421,
+          "alg_f_compact_bytes": 53576,
+          "alg_f_save_pct": 23.92,
+          "wit_pcs_default_bytes": 572295,
+          "wit_pcs_dp_bytes": 466584,
+          "wit_pcs_save_pct": 18.47,
+          "default_levels": 2,
+          "dp_levels": 2,
+          "default_prove_ms": 275.85,
+          "dp_prove_ms": 206.1,
+          "default_verify_ms": 55.29,
+          "dp_verify_ms": 55.05,
+          "dp_policy3_security_bits": 375.13,
+          "obpo_v3_bytes": 3558839
+        },
+        {
+          "positions": 256,
+          "outputs": 32768,
+          "obry_v1_bytes": 65664,
+          "obry_v2_bytes": 44496,
+          "obry_save_pct": 32.24,
+          "obrs_v1_bytes": 1551888,
+          "obrs_compact_bytes": 1231297,
+          "obrs_save_pct": 20.66,
+          "mu_raw_bytes": 195110,
+          "mu_compact_bytes": 28427,
+          "mu_save_pct": 85.43,
+          "mu_enc_us": 232.3,
+          "mu_dec_us": 193.0,
+          "alg_f_raw_bytes": 97901,
+          "alg_f_compact_bytes": 73850,
+          "alg_f_save_pct": 24.57,
+          "wit_pcs_default_bytes": 1258717,
+          "wit_pcs_dp_bytes": 1128860,
+          "wit_pcs_save_pct": 10.32,
+          "default_levels": 3,
+          "dp_levels": 3,
+          "default_prove_ms": 362.76,
+          "dp_prove_ms": 301.91,
+          "default_verify_ms": 65.13,
+          "dp_verify_ms": 64.75,
+          "dp_policy3_security_bits": 374.51,
+          "obpo_v3_bytes": 3567120
+        },
+        {
+          "positions": 1024,
+          "outputs": 131072,
+          "obry_v1_bytes": 262656,
+          "obry_v2_bytes": 177999,
+          "obry_save_pct": 32.23,
+          "obrs_v1_bytes": 2173673,
+          "obrs_compact_bytes": 1790990,
+          "obrs_save_pct": 17.61,
+          "mu_raw_bytes": 222008,
+          "mu_compact_bytes": 37168,
+          "mu_save_pct": 83.26,
+          "mu_enc_us": 215.1,
+          "mu_dec_us": 178.3,
+          "alg_f_raw_bytes": 118781,
+          "alg_f_compact_bytes": 89226,
+          "alg_f_save_pct": 24.88,
+          "wit_pcs_default_bytes": 1832724,
+          "wit_pcs_dp_bytes": 1664436,
+          "wit_pcs_save_pct": 9.18,
+          "default_levels": 4,
+          "dp_levels": 3,
+          "default_prove_ms": 803.61,
+          "dp_prove_ms": 694.78,
+          "default_verify_ms": 87.06,
+          "dp_verify_ms": 87.49,
+          "dp_policy3_security_bits": 374.44,
+          "obpo_v3_bytes": 3562525
+        }
+      ]
+    }
+  },
+  "comparison": {
+    "baseline_commit": "8504887",
+    "candidate_commit": "8700be5",
+    "metrics": [
+      {
+        "metric": "cpu_bench.claims_bytes",
+        "unit": "B",
+        "direction": "lower",
+        "baseline": 61895,
+        "candidate": 61895,
+        "delta_pct": 0.0,
+        "improvement_factor": 1.0
+      },
+      {
+        "metric": "cpu_bench.opening_bytes",
+        "unit": "B",
+        "direction": "lower",
+        "baseline": 3558608,
+        "candidate": 3558608,
+        "delta_pct": 0.0,
+        "improvement_factor": 1.0
+      },
+      {
+        "metric": "cpu_bench.tile_prove",
+        "unit": "ms",
+        "direction": "lower",
+        "baseline": 220.382,
+        "candidate": 198.247,
+        "delta_pct": -10.04,
+        "improvement_factor": 1.112
+      },
+      {
+        "metric": "cpu_bench.opening_encode",
+        "unit": "ms",
+        "direction": "lower",
+        "baseline": 1.885,
+        "candidate": 2.195,
+        "delta_pct": 16.45,
+        "improvement_factor": 0.859
+      },
+      {
+        "metric": "cpu_bench.verifier_replay",
+        "unit": "ms",
+        "direction": "lower",
+        "baseline": 98.515,
+        "candidate": 53.059,
+        "delta_pct": -46.14,
+        "improvement_factor": 1.857
+      },
+      {
+        "metric": "cpu_bench.claims_decode",
+        "unit": "ms",
+        "direction": "lower",
+        "baseline": 0.16,
+        "candidate": 0.162,
+        "delta_pct": 1.25,
+        "improvement_factor": 0.988
+      },
+      {
+        "metric": "stage_b_chunk.obrc_bytes",
+        "unit": "B",
+        "direction": "lower",
+        "baseline": 3627177,
+        "candidate": 3606441,
+        "delta_pct": -0.57,
+        "improvement_factor": 1.006
+      },
+      {
+        "metric": "stage_b_chunk.prove_ms",
+        "unit": "ms",
+        "direction": "lower",
+        "baseline": 2170.813,
+        "candidate": 1175.048,
+        "delta_pct": -45.87,
+        "improvement_factor": 1.847
+      },
+      {
+        "metric": "stage_b_chunk.verify_ms",
+        "unit": "ms",
+        "direction": "lower",
+        "baseline": 137.404,
+        "candidate": 103.529,
+        "delta_pct": -24.65,
+        "improvement_factor": 1.327
+      }
+    ]
+  }
+}
