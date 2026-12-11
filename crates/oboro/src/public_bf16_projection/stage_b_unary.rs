@@ -1,13 +1,14 @@
-//! RFC-0015 Stage B committed BF16 unary operator link (`OBRU` v1: `Exp`, `Sigmoid`, `SiLU`).
+//! RFC-0015 Stage B committed BF16 unary operator link (`OBRU` v2: `Exp`, `Sigmoid`, `SiLU`).
 //!
 //! Authenticates `Y[i] in Encl_op(X[i])` (`|Y[i] - op(X[i])| <= 0.5 ULP(Y[i])`) against
 //! Oboro's certified 65,280-entry half-ULP unary enclosure table (`oboro_ir::native_fp::Bf16Unary`)
 //! directly between committed `wit_root_in` (`y_col_index_in`) and newly committed 1-column
 //! `wit_root_out` (`y_col_index = 0`), with **ZERO hidden-layer `OBRY` frames on disk**!
 //!
-//! - Uses a single `LogUp` binary fraction-tree GKR proof over `(x_i + gamma * y_i + gamma^2 * is_live_i)`:
+//! - Uses a single `LogUp` binary fraction-tree GKR proof (packed via `g(1)`-omitted 31-bit
+//!   `CompactRangeLookupGkrProof` in `OBRU` v2) over `(x_i + gamma * y_i + gamma^2 * is_live_i)`:
 //!   - Live rows (`i < live_rows`, `is_live = 1`) MUST match certified `(x_k, y_k)` pairs checked
-//!     fail-closed via `op.check(x_k, y_k)`.
+//!     fail-closed via `op.check(x_k, y_k)` (encoded with canonical delta-ULEB128 keys & `count-1`).
 //!   - Padded rows (`i >= live_rows`, `is_live = 0`) MUST match `(0, 0, 0)`, proving `y_words[i] == 0`
 //!     on every padded row even when `op(0) != 0` (`Exp(0) = 1.0`, `Sigmoid(0) = 0.5`)!
 //! - Returns a standard [`StageBVerifiedCommitment`] (`wit_root_out`, `y_col_index = 0`, proven
@@ -15,6 +16,9 @@
 //!   [`super::stage_b_chain::prove_stage_b_chained_layer`] / `verify_stage_b_chained_layer`
 //!   for full nonlinear multi-layer neural network chains (`W_0 -> SiLU -> W_1`)!
 
+use super::obrs_packed::{read_ext16_packed31, read_uleb128_canon, CompactRangeLookupGkrProof};
+#[cfg(feature = "proving")]
+use super::obrs_packed::{write_ext16_packed31, write_uleb128};
 use super::stage_b::StageBVerifiedCommitment;
 #[cfg(feature = "proving")]
 use super::stage_b_chain::StageBCommittedLayerState;
@@ -46,13 +50,13 @@ const MAX_FRAME_BYTES: usize = 32 << 20;
 /// (`65,280` finite inputs × at most `3` valid finite encodings incl. `±0`).
 pub const MAX_UNARY_ACTIVE_PAIRS: usize = 196_608;
 
-/// Complete Stage B committed unary-link receipt (`OBRU` v1): ZERO hidden `OBRY` bytes on disk!
+/// Complete Stage B committed unary-link receipt (`OBRU` v2): ZERO hidden `OBRY` bytes on disk!
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StageBUnaryReceipt {
     pub obru: Vec<u8>,
 }
 
-/// Decoded `OBRU` v1 frame components (exposed for wire testing and inspection).
+/// Decoded `OBRU` v1 frame components (retained for backward-compat wire controls).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DecodedObruV1<'a> {
     pub op: Bf16Unary,
@@ -62,6 +66,22 @@ pub struct DecodedObruV1<'a> {
     pub pair_mu_root: [u8; 64],
     pub pair_mu: Vec<(u32, u32)>,
     pub unary_lut_gkr: RangeLookupGkrProof,
+    pub x_at_r_lut: F,
+    pub y_at_r_lut: F,
+    pub in_pcs_body: &'a [u8],
+    pub out_pcs_body: &'a [u8],
+}
+
+/// Decoded canonical compact `OBRU` v2 frame components.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DecodedObruV2<'a> {
+    pub op: Bf16Unary,
+    pub flags: RegimeFlags,
+    pub live_rows: usize,
+    pub wit_root_out: [u8; 64],
+    pub pair_mu_root: [u8; 64],
+    pub pair_mu: Vec<(u32, u32)>,
+    pub unary_lut_gkr: CompactRangeLookupGkrProof,
     pub x_at_r_lut: F,
     pub y_at_r_lut: F,
     pub in_pcs_body: &'a [u8],
@@ -335,12 +355,12 @@ fn prove_unit_fraction_tree(
     Ok((RangeLookupGkrProof { root, layers }, point_lsb))
 }
 
-fn verify_unit_fraction_tree(
+fn verify_unit_fraction_tree_compact(
     tr: &mut Transcript512,
     label: &[u8],
     len: usize,
     expected_sum: F,
-    proof: &RangeLookupGkrProof,
+    proof: &CompactRangeLookupGkrProof,
 ) -> Result<(Vec<F>, FractionPair), OboroError> {
     if len == 0 || !len.is_power_of_two() {
         return Err(invalid("unary fraction tree length must be a power of two"));
@@ -382,10 +402,8 @@ fn verify_unit_fraction_tree(
             let eta: F = tr.squeeze_ext(ChallengePhase::Sumcheck, b"unary-gkr-eta")?;
             let mut claim = combine_pair(parent, eta);
             let mut next_pt = Vec::with_capacity(d);
-            for &msg in &layer.rounds {
-                if msg[0] + msg[1] != claim {
-                    return Err(invalid("unary fraction GKR cubic round mismatch"));
-                }
+            for &round in &layer.rounds {
+                let msg = round.to_full(claim);
                 tr.absorb_bytes(b"unary-gkr-cubic", &scalars_bytes(msg))?;
                 let r: F = tr.squeeze_ext(ChallengePhase::Sumcheck, b"unary-gkr-coord")?;
                 claim = eval_cubic(msg, r);
@@ -786,11 +804,207 @@ pub fn decode_obru_v1<'a>(
     })
 }
 
+/// Encodes canonical compact `OBRU` v2 fail-closed wire envelope:
+/// - Strictly ascending canonical delta-ULEB128 `pair_mu` keys + canonical ULEB128 `count - 1`
+///   (`~4 B` vs `8 B` per active pair, `-50%`),
+/// - `g(1)`-omitted 31-bit `CompactRangeLookupGkrProof` (`186 B` vs `256 B` per cubic round,
+///   `-27.34%`),
+/// - Canonical 31-bit packed `x_at_r_lut` and `y_at_r_lut` (`62 B/scalar`, `M31_PRIME` rejected),
+/// - Compact single-column input and output witness PCS openings.
+#[cfg(feature = "proving")]
+#[allow(clippy::too_many_arguments)]
+pub fn encode_obru_v2(
+    op: Bf16Unary,
+    flags: RegimeFlags,
+    live_rows: usize,
+    wit_root_out: &[u8; 64],
+    pair_mu_root: &[u8; 64],
+    pair_mu: &[(u32, u32)],
+    unary_lut_gkr: &CompactRangeLookupGkrProof,
+    x_at_r_lut: F,
+    y_at_r_lut: F,
+    in_wit_levels: &[LigeritoLevelSpec],
+    in_wit_source_ids: &[u32],
+    in_wit_l0_layout: CompactL0Layout,
+    in_pcs: &PublicRecursiveProof<F>,
+    out_wit_levels: &[LigeritoLevelSpec],
+    out_wit_source_ids: &[u32],
+    out_wit_l0_layout: CompactL0Layout,
+    out_pcs: &PublicRecursiveProof<F>,
+    limits: &WireLimits,
+) -> Result<Vec<u8>, OboroError> {
+    if flags.contains(RegimeFlags::ZK_TV0) {
+        return Err(VerifyError::ConfidentialProfileUnavailable.into());
+    }
+    if live_rows == 0
+        || live_rows > MAX_LOOKUP_PARTITION_SIZE
+        || pair_mu.is_empty()
+        || pair_mu.len() > MAX_UNARY_ACTIVE_PAIRS
+    {
+        return Err(invalid("invalid OBRU v2 live_rows or pair_mu count"));
+    }
+    let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
+    let mut payload = vec![op_to_u8(op), flags.bits(), 0, 0];
+    payload.extend_from_slice(&(live_rows as u32).to_le_bytes());
+    payload.extend_from_slice(wit_root_out);
+    payload.extend_from_slice(pair_mu_root);
+    payload.extend_from_slice(&(pair_mu.len() as u32).to_le_bytes());
+    let mut prev_key: Option<u32> = None;
+    for &(key, count) in pair_mu {
+        if count == 0 || count > MAX_LOOKUP_PARTITION_SIZE as u32 {
+            return Err(invalid("OBRU v2 pair_mu count out of bounds"));
+        }
+        let gap = match prev_key {
+            None => key,
+            Some(prev) => {
+                if key <= prev {
+                    return Err(invalid("OBRU v2 pair_mu keys must be strictly ascending"));
+                }
+                key - prev - 1
+            }
+        };
+        prev_key = Some(key);
+        write_uleb128(gap, &mut payload);
+        write_uleb128(count - 1, &mut payload);
+    }
+    unary_lut_gkr.write_packed31(&mut payload)?;
+    write_ext16_packed31(x_at_r_lut, &mut payload);
+    write_ext16_packed31(y_at_r_lut, &mut payload);
+
+    check_size(HEADER_BYTES + payload.len() + 8, cap)?;
+    let in_len_at = payload.len();
+    payload.extend_from_slice(&0u32.to_le_bytes());
+    let in_start = payload.len();
+    let in_nested = WireLimits {
+        max_obp_bytes: cap - HEADER_BYTES - payload.len(),
+        ..*limits
+    };
+    in_pcs.encode_compact_into(
+        in_wit_levels,
+        in_wit_source_ids,
+        SourceKind::M31,
+        Some(in_wit_l0_layout),
+        &in_nested,
+        &mut payload,
+    )?;
+    let in_pcs_len = payload.len() - in_start;
+    payload[in_len_at..in_len_at + 4].copy_from_slice(&(in_pcs_len as u32).to_le_bytes());
+
+    check_size(HEADER_BYTES + payload.len() + 4, cap)?;
+    let out_len_at = payload.len();
+    payload.extend_from_slice(&0u32.to_le_bytes());
+    let out_start = payload.len();
+    let out_nested = WireLimits {
+        max_obp_bytes: cap - HEADER_BYTES - payload.len(),
+        ..*limits
+    };
+    out_pcs.encode_compact_into(
+        out_wit_levels,
+        out_wit_source_ids,
+        SourceKind::M31,
+        Some(out_wit_l0_layout),
+        &out_nested,
+        &mut payload,
+    )?;
+    let out_pcs_len = payload.len() - out_start;
+    payload[out_len_at..out_len_at + 4].copy_from_slice(&(out_pcs_len as u32).to_le_bytes());
+
+    let mut frame = begin_frame(OBRU_MAGIC, 2, payload.len(), cap)?;
+    frame.extend_from_slice(&payload);
+    Ok(frame)
+}
+
+/// Decodes a canonical compact `OBRU` v2 frame fail-closed.
+pub fn decode_obru_v2<'a>(
+    bytes: &'a [u8],
+    limits: &WireLimits,
+) -> Result<DecodedObruV2<'a>, OboroError> {
+    let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
+    let mut cur = open_frame(bytes, OBRU_MAGIC, 2, cap)?;
+    let op = op_from_u8(cur.read_u8()?).ok_or_else(|| invalid("unknown OBRU v2 unary operator"))?;
+    let raw_flags = cur.read_u8()?;
+    let flags = RegimeFlags::from_bits_checked(raw_flags)
+        .ok_or(oboro_core::WireError::InvalidRegimeFlags { flags: raw_flags })?;
+    if flags.contains(RegimeFlags::ZK_TV0) {
+        return Err(VerifyError::ConfidentialProfileUnavailable.into());
+    }
+    let pad0 = cur.read_u8()?;
+    let pad1 = cur.read_u8()?;
+    if pad0 != 0 || pad1 != 0 {
+        return Err(invalid("OBRU v2 reserved body padding bytes must be zero"));
+    }
+    let live_rows = cur.read_u32()? as usize;
+    if live_rows == 0 || live_rows > MAX_LOOKUP_PARTITION_SIZE {
+        return Err(invalid("OBRU v2 live_rows out of range"));
+    }
+    let wit_root_out = cur.read_digest512()?;
+    let pair_mu_root = cur.read_digest512()?;
+    let mu_len = cur.read_u32()? as usize;
+    if mu_len == 0 || mu_len > MAX_UNARY_ACTIVE_PAIRS || cur.remaining() < mu_len.saturating_mul(2)
+    {
+        return Err(invalid(
+            "OBRU v2 pair_mu count exceeds limit or remaining bytes",
+        ));
+    }
+    let mut pair_mu = Vec::with_capacity(mu_len);
+    let mut prev_key: Option<u32> = None;
+    let max_cnt = MAX_LOOKUP_PARTITION_SIZE as u32;
+    for _ in 0..mu_len {
+        let gap = read_uleb128_canon(&mut cur)?;
+        let key = match prev_key {
+            None => gap,
+            Some(prev) => prev
+                .checked_add(1)
+                .and_then(|v| v.checked_add(gap))
+                .ok_or_else(|| invalid("OBRU v2 pair_mu key overflow"))?,
+        };
+        prev_key = Some(key);
+        let cnt_m1 = read_uleb128_canon(&mut cur)?;
+        let cnt = cnt_m1
+            .checked_add(1)
+            .filter(|&c| c <= max_cnt)
+            .ok_or_else(|| invalid("OBRU v2 pair_mu count out of bounds"))?;
+        pair_mu.push((key, cnt));
+    }
+    let unary_lut_gkr = CompactRangeLookupGkrProof::read_packed31(&mut cur)?;
+    let x_at_r_lut = read_ext16_packed31(&mut cur)?;
+    let y_at_r_lut = read_ext16_packed31(&mut cur)?;
+
+    let in_pcs_len = cur.read_u32()? as usize;
+    if in_pcs_len == 0 || in_pcs_len > cur.remaining() {
+        return Err(invalid("OBRU v2 input PCS opening length out of bounds"));
+    }
+    let in_pcs_body = cur.read_exact(in_pcs_len)?;
+
+    let out_pcs_len = cur.read_u32()? as usize;
+    if out_pcs_len == 0 || out_pcs_len != cur.remaining() {
+        return Err(invalid(
+            "OBRU v2 output PCS opening length mismatch or trailing bytes",
+        ));
+    }
+    let out_pcs_body = cur.read_exact(out_pcs_len)?;
+    cur.ensure_empty(None)?;
+
+    Ok(DecodedObruV2 {
+        op,
+        flags,
+        live_rows,
+        wit_root_out,
+        pair_mu_root,
+        pair_mu,
+        unary_lut_gkr,
+        x_at_r_lut,
+        y_at_r_lut,
+        in_pcs_body,
+        out_pcs_body,
+    })
+}
+
 /// Proves a Stage B committed BF16 unary transition (`op in {Exp, Sigmoid, Silu}`) directly
 /// from `in_state`'s committed `y_words` column (`in_state.commitment.wit_root`) to a newly
-/// committed 1-column witness `wit_root_out`, returning both the `OBRU` v1 receipt and the new
-/// [`StageBCommittedLayerState`] so downstream linear layers (`prove_stage_b_chained_layer`) can
-/// consume `wit_root_out` directly with ZERO hidden `OBRY` frames!
+/// committed 1-column witness `wit_root_out`, returning both the canonical `OBRU` v2 receipt and
+/// the new [`StageBCommittedLayerState`] so downstream linear layers (`prove_stage_b_chained_layer`)
+/// can consume `wit_root_out` directly with ZERO hidden `OBRY` frames!
 #[cfg(feature = "proving")]
 #[allow(clippy::too_many_arguments)]
 pub fn prove_stage_b_unary_link(
@@ -997,14 +1211,15 @@ pub fn prove_stage_b_unary_link(
         out_wit_successor_salts,
     )?;
 
-    let obru = encode_obru_v1(
+    let compact_unary_gkr = CompactRangeLookupGkrProof::from_full(&unary_lut_gkr)?;
+    let obru = encode_obru_v2(
         op,
         flags,
         live_rows,
         &wit_root_out,
         &pair_mu_root,
         &pair_mu,
-        &unary_lut_gkr,
+        &compact_unary_gkr,
         x_at_r_lut,
         y_at_r_lut,
         &in_state.wit_levels,
@@ -1037,7 +1252,7 @@ pub fn prove_stage_b_unary_link(
     Ok((StageBUnaryReceipt { obru }, out_state))
 }
 
-/// Verifies a Stage B committed BF16 unary transition (`OBRU` v1) directly against `in_commit`
+/// Verifies a Stage B committed BF16 unary transition (`OBRU` v2) directly against `in_commit`
 /// WITHOUT reading any hidden activations or outputs (`0 B` `OBRY`), returning the authenticated
 /// [`StageBVerifiedCommitment`] (`wit_root_out`, `y_col_index = 0`) ready for the next layer!
 #[allow(clippy::too_many_arguments)]
@@ -1051,7 +1266,7 @@ pub fn verify_stage_b_unary_link(
     out_wit_source_ids: &[u32],
     limits: &WireLimits,
 ) -> Result<StageBVerifiedCommitment, OboroError> {
-    let dec = decode_obru_v1(&receipt.obru, limits)?;
+    let dec = decode_obru_v2(&receipt.obru, limits)?;
     if dec.op != expected_op {
         return Err(invalid("OBRU unary operator disagrees with expected op"));
     }
@@ -1086,7 +1301,7 @@ pub fn verify_stage_b_unary_link(
         gamma_u,
         alpha_u,
     )?;
-    let (r_lut, leaf) = verify_unit_fraction_tree(
+    let (r_lut, leaf) = verify_unit_fraction_tree_compact(
         &mut tr,
         b"unary-lut-root",
         padded_rows,
