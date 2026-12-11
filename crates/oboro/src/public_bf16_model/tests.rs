@@ -2,6 +2,10 @@ use super::*;
 use oboro_pcs::merkle_q44::{hash_internal_node, hash_salted_leaf};
 
 fn fixture(root: [u8; 64]) -> (ModelRegistry, [u8; 64]) {
+    fixture_with_grid(root, Bf16DigitGrid::from_descriptor(-133, 38).unwrap())
+}
+
+fn fixture_with_grid(root: [u8; 64], grid: Bf16DigitGrid) -> (ModelRegistry, [u8; 64]) {
     let raw = [5; 64];
     let mut list = INVENTORY_DOMAIN.to_vec();
     list.extend(raw);
@@ -12,7 +16,6 @@ fn fixture(root: [u8; 64]) -> (ModelRegistry, [u8; 64]) {
         let bytes: Vec<_> = row.iter().flat_map(|w| w.to_le_bytes()).collect();
         list.extend(sha512(&bytes));
     }
-    let grid = Bf16DigitGrid::from_descriptor(-133, 38).unwrap();
     let mut roles = Vec::new();
     for slot in 0..PROJECTION_COUNT {
         let role = projection_role(slot).unwrap();
@@ -714,6 +717,9 @@ fn linked_reply_groups(
     let session = registry.session_interactive_bits(&[&full; 5]).unwrap();
     assert!((session - one).abs() < 1e-9);
     assert!(registry.session_interactive_bits(&[&full; 6]).is_err());
+    // Six short replies stay well under 5,120 total positions but still exceed MAX_SESSION_REPLIES.
+    let short = ReplyRequest::new(&[7; 4], &[7; 4]).unwrap();
+    assert!(registry.session_interactive_bits(&[&short; 6]).is_err());
     assert!(registry.session_interactive_bits(&[]).is_err());
     // Every group of every reply is opened, in session order, before a claim is
     // read. A reply short of an embedding stops the session before that.
@@ -738,4 +744,136 @@ fn linked_reply_groups(
     let groups = vec![(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2)];
     assert_eq!(session(&other), (true, groups));
     assert_eq!(session(&other[..68]), (false, vec![]));
+}
+
+#[test]
+fn verify_session_rejects_claims_frame_swapped_between_replay_and_opening() {
+    let token = 0u32;
+    let embedding = vec![0u16; 4096];
+    let cells = vec![M31::ZERO; 4096];
+    let path = MerkleAuthPath512 {
+        leaf_index: token as usize,
+        salt: [9; 64],
+        siblings: (0..17).map(|d| [d + 1; 64]).collect(),
+    };
+    let mut root = hash_salted_leaf(
+        EMBEDDING_SOURCE_ID,
+        4096,
+        u64::from(token),
+        &path.salt,
+        &cells,
+    );
+    for sibling in &path.siblings {
+        root = hash_internal_node(&root, sibling);
+    }
+    let grid = Bf16DigitGrid::from_descriptor(0, 1).unwrap();
+    let (registry, _) = fixture_with_grid(root, grid);
+    // One evaluated position with all-zero logits -> lowest-index argmax is token 0.
+    let request = ReplyRequest::new(&[token], &[token]).unwrap();
+    let embeddings = [(embedding, path)];
+    let limits = WireLimits::default();
+
+    #[derive(Clone, Copy)]
+    enum Pass2Mode {
+        Identical,
+        SwappedDiagonal,
+        SwappedEncodingV1,
+    }
+
+    struct DualPassSource<'a> {
+        registry: &'a ModelRegistry,
+        pass: usize,
+        mode: Pass2Mode,
+    }
+
+    impl SingletonReceipts for DualPassSource<'_> {
+        fn next_tile(&mut self, slot: u32, offset: u32) -> Result<Vec<u8>, OboroError> {
+            let tiles = self.registry.tiles(projection_role(slot as usize)?)?;
+            let mut start = 0usize;
+            let rows = tiles
+                .iter()
+                .find_map(|tile| {
+                    let here = start;
+                    start += tile.rows;
+                    (here == offset as usize).then_some(tile.rows)
+                })
+                .ok_or_else(|| invalid("missing test tile"))?;
+            let blocks = rows.div_ceil(128);
+            if self.pass == 2 && slot == 0 && offset == 0 {
+                match self.mode {
+                    Pass2Mode::Identical => {}
+                    Pass2Mode::SwappedDiagonal => {
+                        // Valid OBPC v2 frame with row 0 diagonal changed from 0 to +1.
+                        let mut payload = vec![0u8; 1 + 16 + (blocks - 1)];
+                        payload[0] = 1; // width = 1 bit for block 0 (128 rows -> 16 bytes)
+                        payload[1] = 0x01; // zigzag 1 -> -1 on row 0
+                        let mut frame = b"OBPC\x02\0\0\0".to_vec();
+                        frame.extend((payload.len() as u64).to_le_bytes());
+                        frame.extend(payload);
+                        return Ok(frame);
+                    }
+                    Pass2Mode::SwappedEncodingV1 => {
+                        // Same logical zeros but encoded as raw OBPC v1 instead of v2.
+                        let payload_len = rows * 4;
+                        let mut frame = b"OBPC\x01\0\0\0".to_vec();
+                        frame.extend((payload_len as u64).to_le_bytes());
+                        frame.resize(16 + payload_len, 0);
+                        return Ok(frame);
+                    }
+                }
+            }
+            // Canonical all-zero OBPC v2 frame: one zero width byte per 128-row block.
+            let mut frame = b"OBPC\x02\0\0\0".to_vec();
+            frame.extend((blocks as u64).to_le_bytes());
+            frame.resize(16 + blocks, 0);
+            Ok(frame)
+        }
+
+        fn finish(&mut self) -> Result<(), OboroError> {
+            Ok(())
+        }
+    }
+
+    for mode in [
+        Pass2Mode::Identical,
+        Pass2Mode::SwappedDiagonal,
+        Pass2Mode::SwappedEncodingV1,
+    ] {
+        let mut opens = 0usize;
+        let mut openings = MissingTile(0);
+        let result = registry.verify_session(
+            &[(&request, &embeddings[..])],
+            |_, _| {
+                opens += 1;
+                Ok(DualPassSource {
+                    registry: &registry,
+                    pass: opens,
+                    mode,
+                })
+            },
+            &mut openings,
+            &limits,
+        );
+        assert_eq!(opens, 2);
+        match mode {
+            Pass2Mode::Identical => {
+                assert!(matches!(
+                    result.err(),
+                    Some(OboroError::Verify(VerifyError::InvalidPolicy {
+                        reason: "missing test projection receipt"
+                    }))
+                ));
+                assert_eq!(openings.0, 1);
+            }
+            Pass2Mode::SwappedDiagonal | Pass2Mode::SwappedEncodingV1 => {
+                assert!(matches!(
+                    result.err(),
+                    Some(OboroError::Verify(VerifyError::InvalidPolicy {
+                        reason: "claims frame changed between replay and opening"
+                    }))
+                ));
+                assert_eq!(openings.0, 0);
+            }
+        }
+    }
 }
