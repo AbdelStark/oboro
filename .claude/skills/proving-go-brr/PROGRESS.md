@@ -9,6 +9,25 @@
 | Target | **1.47** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
 
+### CPU-Host Surrogate Scoreboard (`agent-dev-01`, NOT a GPU rung)
+
+*`evidence_class: "cpu_host_surrogate"`, `DerivedRoofline { measured_hardware_claims_permitted: false }`. Measured on `agent-dev-01` (16 logical CPUs, AMD EPYC-Milan, AVX2+SHA-NI, `target-cpu=native`, `features=proving,simd-sha512`) via `scripts/brr/cpu-bench.sh --compare` on the fixed Llama 3.1 8B layer-0-shaped tile (`128x4096x32`, 4-level Policy 3). Best gated GPU rung remains **27.65 GPU-s/reply (5.33x)** until measured end-to-end on a GPU node.*
+
+| Metric | Baseline (`92e9179`, PR #243) | Main (`a8df784`, PR #243–#254) | Delta / Speedup | Source |
+| --- | ---: | ---: | ---: | --- |
+| `claims_frame_bytes` (OBPC v2 -> v3) | 71,712 B | **61,895 B** | **-13.69%** (1.16x) | PR #250 |
+| `opening_bytes` (16-row-L0 surrogate; `-19.15%` analytical on 336 Llama 8B tiles) | 3,672,449 B | **3,558,608 B** | **-3.10%** (1.03x) | PR #254 |
+| `total_receipt_bytes` (surrogate) | 3,744,161 B | **3,620,503 B** | **-3.30%** (1.03x) | PR #250 + #254 |
+| `prover.source_build_wall_ms` | 998.10 ms | **624.28 ms** | **1.60x** (-37.5%) | PR #249 + #252 |
+| `prover.tile_prove_wall_ms` | 896.82 ms | **508.13 ms** | **1.76x** (-43.3%) | PR #249 + #250 + #252 + #254 |
+| `prover.opening_encode_wall_ms` | 2.143 ms | **0.440 ms** | **4.87x** (-79.5%) | PR #249 + #254 |
+| `prover.ligerito` (wall ms) | 748.44 ms | **393.12 ms** | **1.90x** (-47.5%) | PR #249 + #252 |
+| `verifier.replay_wall_ms` | 265.86 ms | **105.09 ms** | **2.53x** (-60.5%) | PR #249 + #250 + #252 + #254 |
+| `circle_fft_ext16_log19` | 9.31 Melem/s | **19.93 Melem/s** | **2.14x** | PR #249 |
+| `sha512.merkle_pairs` | 3.802 Mp/s | **5.393 Mp/s** | **1.42x** | PR #252 |
+| `sha512.parallel_4way` | 1,142.88 MB/s | **1,340.34 MB/s** | **1.17x** | PR #252 |
+| `sha512.stream_1way` | 643.36 MB/s | **728.42 MB/s** | **1.13x** | PR #252 |
+
 Done before this skill existed: full-reply issuance on the H100 went from 102.3 s to 79.5 s (1.29x on that phase alone). The claims digest stayed unchanged. See `docs/measurements/llama31-8b-h100-full-reply-issuance-ab.json`. That work is already in the baseline.
 
 ## Next step
@@ -18,17 +37,18 @@ Done before this skill existed: full-reply issuance on the H100 went from 102.3 
 - **State.**
   - Best gated GPU rung remains **27.65 GPU-s per reply, 5.33x** (job 10277, commit `970dc15`, iteration 14, rung 5x).
   - `h100-sxm-8-0` entered the year-long `beta1-shutdown` maintenance reservation on 2026-12-09 17:00 UTC. No GPU node is currently available for end-to-end hardware rungs.
-- **Active offline CPU-surrogate work (on `agent-dev-01`, 16-core AMD EPYC-Milan, AVX2+SHA-NI; nothing local counts as a GPU rung):**
-  1. **Tooling & portability:** `scripts/brr/ci-local.sh` (one-command 11-step local CI gate), `scripts/brr/cpu-bench.sh` (deterministic `cpu_host_surrogate` benchmark), and GPU-node portable `scripts/brr/{detect-env.sh,job.sh,e2e.sh,e2e.py,gen_check.sh}` with `KEEP_SAMPLE_PART=1`.
-  2. **Security & negative controls:** adversarial audit and fail-closed hardening of dual-pass session verification, diagonal bounds, and `ClaimsReader` edge cases.
-  3. **Bet 6 (RFC-0015 — Succinct BF16 Single-Rounding Argument):** design and CPU implementation of a succinct rounding proof replacing the 116.6 GB of OBPC diagonal frames (the only route past the ~6x disk ceiling).
-  4. **Bet 4 (Compact OBPC v3 + OBPO diet):** empirical lossless entropy analysis and canonical compact diagonal/opening coding on CPU-host surrogates; ready to validate on a real group `.tar` (`KEEP_SAMPLE_PART=1`) once a GPU node returns.
-  5. **Prover & verifier CPU turbo:** Circle FFT / `Ext16` / `reduced_weights`, 4-way AVX2 SHA-512, rounding/RMSNorm fast paths, and multi-threaded verifier replay (targeting the 589.5 s H100 host verify time and issuer CPU).
-  6. **Bet 3 prep:** configurable smaller first prefill chunk (`32`, then `128`) and setup overlap in `scripts/llama31-device-generate.py` and `scripts/brr/e2e.py`.
-- **When a GPU node returns (fresh H100/H100 NVL/H200, or Blackwell B300/RTX Pro 6000):**
+- **Landed during offline CPU-surrogate swarm (PR #243–#254 on `main` `a8df784`, plus in-flight PRs):**
+  1. **Tooling & portability (PR #243, #246, plus multi-arch CUDA PR):** `scripts/brr/ci-local.sh` (one-command 11-step local CI mirror), `scripts/brr/cpu-bench.sh` (deterministic `cpu_host_surrogate` benchmark + `--compare` diffing), GPU-node portable `scripts/brr/{detect-env.sh,job.sh,e2e.sh,e2e.py,gen_check.sh}` (`KEEP_SAMPLE_PART=1`), and multi-arch `crates/oboro-cuda-sys` (`sm_90a` WGMMA + `sm_100a`/`sm_120`/`sm_120a` `mma.sync.aligned.m16n8k32`).
+  2. **Security & negative controls (PR #244, #253, #254):** hardened dual-pass binding, reader bounds, and `109+` constructive negative controls (`nc1..nc17_12`, `OBPO v4/v5` guards).
+  3. **Bet 6 (PR #247 RFC-0015 + PR #253 `OBRS` v1 Core):** mechanized 65,280-word Carry-Collapse finite check + `#![forbid(unsafe_code)]` Stage A prover/verifier (`OBRY` v1, `OBRS` v1, `OBPO` v3, `Q49-1r` GKR, `nc17_1..12`); session integration + layer-0 receipt benchmark in progress.
+  4. **Bet 4 (PR #245, #250 OBPC v3, PR #254 OBPO v4/v5, plus in-flight OBRY diet):** lossless 5-mode OBPC v3 (`-13.69%` surrogate / `-15.13%` 256+ row tiles) + Pass-2 zero-repack canonical digest reuse + `-15.39 GB` dead-clone removal; lossless OBPO v4/v5 (`-19.15%` / `-521.26 MB` analytical on 336 Llama 8B tiles, `4.87x` cumulative opening encode speedup); lossless `OBRY` BF16 served-output codec in progress.
+  5. **Prover & verifier CPU turbo (PR #249, #252, plus in-flight RMSNorm/rounding & verifier pipeline):** Circle FFT (`2.14x` Ext16), `Ext16` 4-prod algebra, 4-way Q44 opening, and AVX2 4-way/Merkle SHA-512 (`1.42x` Merkle pairs) -> `2.53x` verifier replay and `1.76x` tile prove on CPU surrogate.
+  6. **Bet 3 & Generator turbo (PR #248, #251):** configurable smaller first prefill chunk (`32`, then `128`), concurrent setup/pin hashing, batched prefill attention (`640x` fewer launches), 1-warp `__fma_rn` decode GEMV + upward-rounded Cauchy-Schwarz L2 enclosure, L2-resident `R`-slabbed prefill GEMM + listed lattice fallback, and single-sync CUDA-graph decode (`5 -> 1` sync/step) — bit-identical captures, ready for GPU timing.
+- **When a GPU node returns (fresh H100/H100 NVL/H200, or Blackwell B200/B300/RTX Pro 6000):**
   1. Run `bash scripts/brr/detect-env.sh` on the node to verify `CUDA_HOME`, `RUSTUP_TOOLCHAIN`, `TARGET_CPU`, `OBORO_CUDA_ARCH`, and `OBORO_NVCC_ARCH`.
-  2. For non-Hopper GPUs (`sm_100a`/`sm_120`), port and ptxas-gate `crates/oboro-cuda-sys` (`build.rs`, `ptxas.rs`, `driver.c`) and verify bit-exact captures via `scripts/brr/gen_check.sh`.
-  3. Record a fresh hardware baseline on the new node, then measure stacked wins (Bet 4 / Bet 3 / CPU turbo / Bet 6) end-to-end with every gate.
+  2. Build and run hardware parity: `OBORO_CUDA_ARCH=<arch> cargo test --locked --offline --release -p oboro-cuda --features cuda --test device_parity cuda_device_kernel_parity -- --ignored --exact` (verifies zero-spill `ptxas` report and exact kernel parity on Hopper or Blackwell).
+  3. Verify bit-exact captures and generator speedup via `scripts/brr/gen_check.sh` and `scripts/fidelity/test_bf16_forward.py`.
+  4. Record a fresh hardware baseline on the new node, then measure stacked wins (Bet 4 / Bet 3 / Generator turbo / CPU turbo / Bet 6) end-to-end with every gate.
 - **Where the time goes on `h100-sxm-8-0`** (job 10277, gated arm, commit `dff955c`/`970dc15`):
   - **Prove** is 138.2 s. The first receipt bytes reach the disk between 10 and 15 s. From then on the disk writes about 1.0 GB/s to the end.
   - **Receipt.** 119.4 GB, of which the claims frames are about 116.6 GB, 97%.

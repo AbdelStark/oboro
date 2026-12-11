@@ -17,6 +17,7 @@ extern "C" {
         image: *const u8,
         handle: *mut *mut c_void,
         total: *mut u64,
+        sm_out: *mut u32,
         name: *mut u8,
         pci: *mut u8,
     ) -> c_int;
@@ -113,11 +114,12 @@ fn status(value: c_int) -> Result<(), DeviceError> {
 }
 
 impl Driver {
-    pub(super) fn open(ordinal: u32) -> Result<(Self, HbmArena, String), DeviceError> {
+    pub(super) fn open(ordinal: u32) -> Result<(Self, HbmArena, u32, String), DeviceError> {
         super::verify_image(&IMAGE.0, HASH)?;
         let ordinal = c_int::try_from(ordinal).map_err(|_| DeviceError::Shape)?;
         let mut raw = std::ptr::null_mut();
         let mut total = 0;
+        let mut sm = 0u32;
         let mut name = [0u8; 256];
         let mut pci = [0u8; 32];
         // SAFETY: IMAGE is an intact, build-verified, static NVIDIA fatbin.
@@ -128,6 +130,7 @@ impl Driver {
                 IMAGE.0.as_ptr(),
                 &mut raw,
                 &mut total,
+                &mut sm,
                 name.as_mut_ptr(),
                 pci.as_mut_ptr(),
             )
@@ -155,6 +158,7 @@ impl Driver {
                 arena: arena.clone(),
             },
             arena,
+            sm,
             model.to_owned(),
         ))
     }

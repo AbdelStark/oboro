@@ -1,6 +1,9 @@
-// Hopper WGMMA computes A[64 output columns,32 K] * B[32 K,64 byte limbs].
+// Hopper WGMMA (sm_90a) or warp-level MMA m16n8k32 (Blackwell sm_100a / sm_120 / sm_120a)
+// computes A[64 output columns,32 K] * B[32 K,64 byte limbs].
 // PTX ISA 8.4+, "Asynchronous Warpgroup Level Matrix Instructions", describes
-// the K-major shared-memory descriptor and the m64nNk32 accumulator fragments.
+// the K-major shared-memory descriptor and the m64nNk32 accumulator fragments;
+// non-Hopper targets use mma.sync.aligned.m16n8k32.row.col.s32.s8.u8.s32 over
+// the identical tile_offset SMEM layout and identical d[32] register layout.
 // Each CTA stages its tiles with ordinary cooperative loads and stores.
 #include <stddef.h>
 #include <stdint.h>
@@ -32,6 +35,7 @@ __device__ __forceinline__ void store_transposed(uint8_t *tile, unsigned column,
     }
 }
 
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 900
 __device__ __forceinline__ uint64_t descriptor(const void* tile) {
     const uint64_t address = __cvta_generic_to_shared(tile);
     // Bits [13:0], [29:16], [45:32] count 16-byte units. No swizzle.
@@ -65,6 +69,40 @@ __device__ __forceinline__ void accumulate_tile(int32_t (&d)[32], uint64_t a, ui
         : "l"(a), "l"(b)
         : "memory");
 }
+#else
+// Portable warp-level Tensor Core path (sm_100a, sm_120, sm_120a, sm_80+):
+// Four warps each own 16 rows of A and sweep 8 N-groups of 8 columns of B
+// with mma.sync.aligned.m16n8k32.row.col.s32.s8.u8.s32, producing the exact
+// same d[4*g + 2*h + j] accumulator fragment layout as Hopper WGMMA.
+__device__ __forceinline__ void accumulate_tile_mma(int32_t (&d)[32],
+                                                    const int8_t* a,
+                                                    const uint8_t* b) {
+    const unsigned tid = threadIdx.x;
+    const unsigned warp_row = (tid / 32) * 16;
+    const unsigned lane = tid % 32;
+    const unsigned group_id = lane / 4;
+    const unsigned k_off = (lane % 4) * 4;
+    const uint32_t a0 =
+        *reinterpret_cast<const uint32_t*>(a + tile_offset(warp_row + group_id, k_off));
+    const uint32_t a1 =
+        *reinterpret_cast<const uint32_t*>(a + tile_offset(warp_row + group_id + 8, k_off));
+    const uint32_t a2 =
+        *reinterpret_cast<const uint32_t*>(a + tile_offset(warp_row + group_id, k_off + 16));
+    const uint32_t a3 =
+        *reinterpret_cast<const uint32_t*>(a + tile_offset(warp_row + group_id + 8, k_off + 16));
+    #pragma unroll
+    for (unsigned g = 0; g < 8; ++g) {
+        const unsigned col = 8 * g + group_id;
+        const uint32_t b0 = *reinterpret_cast<const uint32_t*>(b + tile_offset(col, k_off));
+        const uint32_t b1 = *reinterpret_cast<const uint32_t*>(b + tile_offset(col, k_off + 16));
+        asm volatile(
+            "mma.sync.aligned.m16n8k32.row.col.s32.s8.u8.s32 "
+            "{%0, %1, %2, %3}, {%4, %5, %6, %7}, {%8, %9}, {%0, %1, %2, %3};\n"
+            : "+r"(d[4 * g + 0]), "+r"(d[4 * g + 1]), "+r"(d[4 * g + 2]), "+r"(d[4 * g + 3])
+            : "r"(a0), "r"(a1), "r"(a2), "r"(a3), "r"(b0), "r"(b1));
+    }
+}
+#endif
 
 __device__ __forceinline__ uint32_t recombine(int32_t d0, int32_t d1, int32_t d2, int32_t d3) {
     const int64_t total = int64_t{d0} + int64_t{d1} * 256
@@ -110,8 +148,10 @@ __device__ __forceinline__ void gemv(const uint32_t* challenge, const int8_t* we
     __shared__ __align__(16) uint8_t b[64 * 32];
     const unsigned tid = threadIdx.x;
     const unsigned col_base = 64 * blockIdx.x;
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 900
     const uint64_t desc_a = descriptor(a);
     const uint64_t desc_b = descriptor(b);
+#endif
     int32_t accum[32] = {};
 
     for (unsigned base = 0; base < k; base += 32) {
@@ -144,11 +184,16 @@ __device__ __forceinline__ void gemv(const uint32_t* challenge, const int8_t* we
         } else {
             store_challenge_tile(challenge, b, base, k, degree);
         }
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 900
         // Publish this thread's ordinary shared writes to the async proxy,
         // then rendezvous before any lane issues WGMMA against the complete tile.
         asm volatile("fence.proxy.async.shared::cta;" ::: "memory");
         __syncthreads();
         accumulate_tile(accum, desc_a, desc_b);
+#else
+        __syncthreads();
+        accumulate_tile_mma(accum, a, b);
+#endif
         __syncthreads();
     }
 
@@ -232,8 +277,10 @@ void oboro_gemm_sm90(const uint8_t* lanes, const int8_t* weights, int32_t* out,
     __shared__ __align__(16) uint8_t b[64 * 32];
     const unsigned tid = threadIdx.x;
     const unsigned row_base = 64 * blockIdx.x, lane_base = 64 * blockIdx.y;
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 900
     const uint64_t desc_a = descriptor(a);
     const uint64_t desc_b = descriptor(b);
+#endif
     int32_t accum[32] = {};
 
     // Thread t owns K bytes [16h, 16h + 16) of tile row t / 2, with h = t % 2.
@@ -249,9 +296,14 @@ void oboro_gemm_sm90(const uint8_t* lanes, const int8_t* weights, int32_t* out,
         const unsigned keep = first < k ? k - first : 0;
         *dst_a = live_a && keep ? k_prefix(src_a[base / 16], keep) : Piece{0, 0};
         *dst_b = live_b && keep ? k_prefix(src_b[base / 16], keep) : Piece{0, 0};
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 900
         asm volatile("fence.proxy.async.shared::cta;" ::: "memory");
         __syncthreads();
         accumulate_tile(accum, desc_a, desc_b);
+#else
+        __syncthreads();
+        accumulate_tile_mma(accum, a, b);
+#endif
         __syncthreads();
     }
 
