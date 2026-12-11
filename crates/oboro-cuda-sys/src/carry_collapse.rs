@@ -28,6 +28,15 @@ const MAX_LOOKUP_PARTITION_SIZE: usize = 1 << 27;
 const RANGE16_TABLE_LEN: usize = 1 << 16;
 const RANGE14_TABLE_LEN: usize = 1 << 14;
 const META_U32_LEN: usize = 8;
+/// Architectural CUDA `gridDim.y` ceiling across Hopper (`sm_90a`) and Blackwell (`sm_100a`/`sm_120`).
+const MAX_GRID_DIM_Y: usize = u16::MAX as usize;
+
+fn check_grid_dim_y(count: usize) -> Result<(), DeviceError> {
+    if count == 0 || count > MAX_GRID_DIM_Y {
+        return Err(DeviceError::Shape);
+    }
+    Ok(())
+}
 
 /// Metadata and fail-closed status flags returned by `oboro_carry_collapse_sm90`.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -700,6 +709,511 @@ impl CudaDevice {
             Err(DeviceError::Unavailable)
         }
     }
+
+    /// Expand an LSB-first `Ext16M31` multilinear equality table `eq(point, .)`
+    /// of length `2^n` (`16 * 2^n` canonical `M31` words) directly in device HBM.
+    pub fn cc_expand_eq(&self, point_words: &[u32], out_eq: &mut [u32]) -> Result<(), DeviceError> {
+        if point_words.len() % 16 != 0 {
+            return Err(DeviceError::Shape);
+        }
+        let n = point_words.len() / 16;
+        if !(1..=24).contains(&n) || out_eq.len() != (1usize << n) * 16 {
+            return Err(DeviceError::Shape);
+        }
+        canonical(point_words)?;
+        check_bytes(
+            [point_words.len(), out_eq.len()],
+            [4, 4],
+            self.arena.cap_bytes(),
+        )?;
+        #[cfg(oboro_hopper_image)]
+        {
+            self.driver.cc_expand_eq(point_words, out_eq, n as u32)
+        }
+        #[cfg(not(oboro_hopper_image))]
+        {
+            Err(DeviceError::Unavailable)
+        }
+    }
+
+    /// Evaluate all `num_cols` canonical `M31` columns of `W_wit[num_cols][padded_rows]`
+    /// against HBM `eq_words[padded_rows * 16]` in one fused GPU pass (`<= 4` products/`u64`
+    /// into PTX `Acc96`).
+    pub fn cc_eval_m31_cols(
+        &self,
+        w_cols: &[u32],
+        eq_words: &[u32],
+        num_cols: usize,
+        padded_rows: usize,
+        out_evals: &mut [u32],
+    ) -> Result<(), DeviceError> {
+        check_grid_dim_y(num_cols)?;
+        if padded_rows == 0
+            || u32::try_from(padded_rows).is_err()
+            || w_cols.len()
+                != num_cols
+                    .checked_mul(padded_rows)
+                    .ok_or(DeviceError::Shape)?
+            || eq_words.len() != padded_rows.checked_mul(16).ok_or(DeviceError::Shape)?
+            || out_evals.len() != num_cols.checked_mul(16).ok_or(DeviceError::Shape)?
+        {
+            return Err(DeviceError::Shape);
+        }
+        canonical(w_cols)?;
+        canonical(eq_words)?;
+        check_bytes(
+            [w_cols.len(), eq_words.len(), out_evals.len()],
+            [4, 4, 4],
+            self.arena.cap_bytes(),
+        )?;
+        #[cfg(oboro_hopper_image)]
+        {
+            self.driver.cc_eval_m31_cols(
+                w_cols,
+                eq_words,
+                out_evals,
+                num_cols as u32,
+                padded_rows as u32,
+            )
+        }
+        #[cfg(not(oboro_hopper_image))]
+        {
+            Err(DeviceError::Unavailable)
+        }
+    }
+
+    /// Fold `num_tables` interleaved `Ext16M31` tables (`lanes` elements per item,
+    /// `2 * half` items per table) by challenge `r_words` in one GPU launch.
+    pub fn cc_fold_ext16(
+        &self,
+        src: &[u32],
+        r_words: &[u32; 16],
+        num_tables: usize,
+        half: usize,
+        lanes: usize,
+        dst: &mut [u32],
+    ) -> Result<(), DeviceError> {
+        check_grid_dim_y(num_tables)?;
+        let dst_elems = num_tables
+            .checked_mul(half)
+            .and_then(|v| v.checked_mul(lanes))
+            .ok_or(DeviceError::Shape)?;
+        let dst_words = dst_elems.checked_mul(16).ok_or(DeviceError::Shape)?;
+        let src_words = dst_words.checked_mul(2).ok_or(DeviceError::Shape)?;
+        if half == 0
+            || !(1..=8).contains(&lanes)
+            || u32::try_from(half).is_err()
+            || src.len() != src_words
+            || dst.len() != dst_words
+        {
+            return Err(DeviceError::Shape);
+        }
+        canonical(src)?;
+        canonical(r_words)?;
+        check_bytes(
+            [src.len(), 16, dst.len()],
+            [4, 4, 4],
+            self.arena.cap_bytes(),
+        )?;
+        #[cfg(oboro_hopper_image)]
+        {
+            self.driver.cc_fold_ext16(
+                src,
+                r_words,
+                dst,
+                num_tables as u32,
+                half as u32,
+                lanes as u32,
+            )
+        }
+        #[cfg(not(oboro_hopper_image))]
+        {
+            Err(DeviceError::Unavailable)
+        }
+    }
+
+    /// Round-0 LSB fold of `num_tables` canonical `M31` witness columns into `Ext16M31`.
+    pub fn cc_fold_m31_to_ext16(
+        &self,
+        src_m31: &[u32],
+        r_words: &[u32; 16],
+        num_tables: usize,
+        half: usize,
+        dst_ext16: &mut [u32],
+    ) -> Result<(), DeviceError> {
+        check_grid_dim_y(num_tables)?;
+        let dst_elems = num_tables.checked_mul(half).ok_or(DeviceError::Shape)?;
+        let src_words = dst_elems.checked_mul(2).ok_or(DeviceError::Shape)?;
+        let dst_words = dst_elems.checked_mul(16).ok_or(DeviceError::Shape)?;
+        if half == 0
+            || u32::try_from(half).is_err()
+            || src_m31.len() != src_words
+            || dst_ext16.len() != dst_words
+        {
+            return Err(DeviceError::Shape);
+        }
+        canonical(src_m31)?;
+        canonical(r_words)?;
+        check_bytes(
+            [src_m31.len(), 16, dst_ext16.len()],
+            [4, 4, 4],
+            self.arena.cap_bytes(),
+        )?;
+        #[cfg(oboro_hopper_image)]
+        {
+            self.driver.cc_fold_m31_to_ext16(
+                src_m31,
+                r_words,
+                dst_ext16,
+                num_tables as u32,
+                half as u32,
+            )
+        }
+        #[cfg(not(oboro_hopper_image))]
+        {
+            Err(DeviceError::Unavailable)
+        }
+    }
+
+    /// Unified degree-3 Carry-Collapse rounding sumcheck round evaluator returning
+    /// `[acc_base, acc_ge, acc_co, acc_cc, acc_oo]` at `t in {0, 2, 3}` (`15 * 16 = 240` words).
+    pub fn cc_unified_cubic(
+        &self,
+        ext_tables: &[u32],
+        wit_tables: &[u32],
+        half: usize,
+        u_limbs: usize,
+        is_round0: bool,
+    ) -> Result<[u32; 240], DeviceError> {
+        if half == 0 || u_limbs > 40 || u32::try_from(half).is_err() {
+            return Err(DeviceError::Shape);
+        }
+        let rows = half.checked_mul(2).ok_or(DeviceError::Shape)?;
+        let ext_expected = (8 + 2 * u_limbs)
+            .checked_mul(rows)
+            .and_then(|v| v.checked_mul(16))
+            .ok_or(DeviceError::Shape)?;
+        let wit_elem_words = if is_round0 { 1 } else { 16 };
+        let wit_expected = (2 + u_limbs)
+            .checked_mul(rows)
+            .and_then(|v| v.checked_mul(wit_elem_words))
+            .ok_or(DeviceError::Shape)?;
+        if ext_tables.len() != ext_expected || wit_tables.len() != wit_expected {
+            return Err(DeviceError::Shape);
+        }
+        canonical(ext_tables)?;
+        canonical(wit_tables)?;
+        check_bytes(
+            [ext_tables.len(), wit_tables.len(), 240],
+            [4, 4, 4],
+            self.arena.cap_bytes(),
+        )?;
+        #[cfg(oboro_hopper_image)]
+        {
+            let mut out = [0u32; 240];
+            if let Err(err) = self.driver.cc_unified_cubic(
+                ext_tables,
+                wit_tables,
+                &mut out,
+                half as u32,
+                u_limbs as u32,
+                u32::from(is_round0),
+            ) {
+                out.zeroize_in_place();
+                return Err(err);
+            }
+            Ok(out)
+        }
+        #[cfg(not(oboro_hopper_image))]
+        {
+            Err(DeviceError::Unavailable)
+        }
+    }
+
+    /// Unified degree-3 Stage B v3 (`p_rs`-only) Carry-Collapse rounding sumcheck round
+    /// evaluator returning `[acc_base, acc_ge, acc_co, acc_cc, acc_oo, acc_gtop]` at
+    /// `t in {0, 2, 3}` (`18 * 16 = 288` canonical `M31` words).
+    pub fn cc_unified_cubic_v3(
+        &self,
+        ext_tables: &[u32],
+        wit_tables: &[u32],
+        half: usize,
+        u_limbs: usize,
+        is_round0: bool,
+    ) -> Result<[u32; 288], DeviceError> {
+        if half == 0 || u_limbs > 40 || u32::try_from(half).is_err() {
+            return Err(DeviceError::Shape);
+        }
+        let rows = half.checked_mul(2).ok_or(DeviceError::Shape)?;
+        let ext_expected = (8 + 2 * u_limbs)
+            .checked_mul(rows)
+            .and_then(|v| v.checked_mul(16))
+            .ok_or(DeviceError::Shape)?;
+        let wit_elem_words = if is_round0 { 1 } else { 16 };
+        let wit_expected = (3 + u_limbs)
+            .checked_mul(rows)
+            .and_then(|v| v.checked_mul(wit_elem_words))
+            .ok_or(DeviceError::Shape)?;
+        if ext_tables.len() != ext_expected || wit_tables.len() != wit_expected {
+            return Err(DeviceError::Shape);
+        }
+        canonical(ext_tables)?;
+        canonical(wit_tables)?;
+        check_bytes(
+            [ext_tables.len(), wit_tables.len(), 288],
+            [4, 4, 4],
+            self.arena.cap_bytes(),
+        )?;
+        #[cfg(oboro_hopper_image)]
+        {
+            let mut out = [0u32; 288];
+            if let Err(err) = self.driver.cc_unified_cubic(
+                ext_tables,
+                wit_tables,
+                &mut out,
+                half as u32,
+                u_limbs as u32,
+                u32::from(is_round0) | 2u32,
+            ) {
+                out.zeroize_in_place();
+                return Err(err);
+            }
+            Ok(out)
+        }
+        #[cfg(not(oboro_hopper_image))]
+        {
+            Err(DeviceError::Unavailable)
+        }
+    }
+
+    /// Build level `depth - 1` (or the entire internal binary fraction tree when
+    /// `build_full_tree == true`) from HBM `M31` queries (`weights_ext16 = None` for
+    /// Stage A/B range lookups, `Some` for Stage B weighted cell lookup).
+    pub fn cc_gkr_build_tree(
+        &self,
+        queries_m31: &[u32],
+        weights_ext16: Option<&[u32]>,
+        alpha_pair: &[u32; 32],
+        build_full_tree: bool,
+        out_pairs: &mut [u32],
+    ) -> Result<(), DeviceError> {
+        if queries_m31.len() < 2 || queries_m31.len() % 2 != 0 {
+            return Err(DeviceError::Shape);
+        }
+        let leaf_pairs = queries_m31.len() / 2;
+        if u32::try_from(leaf_pairs).is_err() || (build_full_tree && !leaf_pairs.is_power_of_two())
+        {
+            return Err(DeviceError::Shape);
+        }
+        if let Some(w) = weights_ext16 {
+            if w.len()
+                != queries_m31
+                    .len()
+                    .checked_mul(16)
+                    .ok_or(DeviceError::Shape)?
+            {
+                return Err(DeviceError::Shape);
+            }
+            canonical(w)?;
+        }
+        let expected_pairs = if build_full_tree {
+            2 * leaf_pairs - 1
+        } else {
+            leaf_pairs
+        };
+        if out_pairs.len() != expected_pairs.checked_mul(32).ok_or(DeviceError::Shape)? {
+            return Err(DeviceError::Shape);
+        }
+        canonical(queries_m31)?;
+        canonical(alpha_pair)?;
+        let w_slice = weights_ext16.unwrap_or(&[]);
+        check_bytes(
+            [queries_m31.len(), 32, out_pairs.len(), w_slice.len()],
+            [4, 4, 4, 4],
+            self.arena.cap_bytes(),
+        )?;
+        #[cfg(oboro_hopper_image)]
+        {
+            self.driver.cc_gkr_leaf_join(
+                queries_m31,
+                alpha_pair,
+                w_slice,
+                out_pairs,
+                leaf_pairs as u32,
+                build_full_tree,
+            )
+        }
+        #[cfg(not(oboro_hopper_image))]
+        {
+            Err(DeviceError::Unavailable)
+        }
+    }
+
+    /// Join one internal binary fraction-tree level (`eta_words = None`) OR initialize
+    /// internal GKR layer state `[l.num, l.den, r.den, r.num + eta*r.den]` (`eta_words = Some`).
+    pub fn cc_gkr_layer_join(
+        &self,
+        src_pairs: &[u32],
+        eta_words: Option<&[u32; 16]>,
+        dst: &mut [u32],
+    ) -> Result<(), DeviceError> {
+        if src_pairs.is_empty() || src_pairs.len() % 64 != 0 {
+            return Err(DeviceError::Shape);
+        }
+        let pairs = src_pairs.len() / 64;
+        if u32::try_from(pairs).is_err() {
+            return Err(DeviceError::Shape);
+        }
+        let dst_expected = pairs
+            .checked_mul(if eta_words.is_some() { 64 } else { 32 })
+            .ok_or(DeviceError::Shape)?;
+        if dst.len() != dst_expected {
+            return Err(DeviceError::Shape);
+        }
+        canonical(src_pairs)?;
+        let eta_slice = match eta_words {
+            Some(e) => {
+                canonical(e)?;
+                e.as_slice()
+            }
+            None => &[],
+        };
+        check_bytes(
+            [src_pairs.len(), eta_slice.len(), dst.len()],
+            [4, 4, 4],
+            self.arena.cap_bytes(),
+        )?;
+        #[cfg(oboro_hopper_image)]
+        {
+            self.driver
+                .cc_gkr_layer_join(src_pairs, eta_slice, dst, pairs as u32)
+        }
+        #[cfg(not(oboro_hopper_image))]
+        {
+            Err(DeviceError::Unavailable)
+        }
+    }
+
+    /// Evaluate one GKR binary fraction-tree cubic sumcheck round:
+    /// - `mode = 0`: internal `state[2*half][4]` -> `out_acc[48]`
+    /// - `mode = 1`: leaf `leaf_state[2*half][3]` -> `out_acc[48]`
+    /// - `mode = 2`: leaf round 0 `queries[4*half]` -> `out_acc[144]` (`acc0..2` x `t in {0,2,3}`)
+    pub fn cc_gkr_cubic(
+        &self,
+        eq_tbl: &[u32],
+        state_or_queries: &[u32],
+        half: usize,
+        mode: u32,
+        out_acc: &mut [u32],
+    ) -> Result<(), DeviceError> {
+        if half == 0 || mode > 2 || u32::try_from(half).is_err() {
+            return Err(DeviceError::Shape);
+        }
+        let eq_expected = half.checked_mul(32).ok_or(DeviceError::Shape)?;
+        let (st_expected, out_expected) = match mode {
+            0 => (half.checked_mul(128).ok_or(DeviceError::Shape)?, 48),
+            1 => (half.checked_mul(96).ok_or(DeviceError::Shape)?, 48),
+            _ => (half.checked_mul(4).ok_or(DeviceError::Shape)?, 144),
+        };
+        if eq_tbl.len() != eq_expected
+            || state_or_queries.len() != st_expected
+            || out_acc.len() != out_expected
+        {
+            return Err(DeviceError::Shape);
+        }
+        canonical(eq_tbl)?;
+        canonical(state_or_queries)?;
+        check_bytes(
+            [eq_tbl.len(), state_or_queries.len(), out_acc.len()],
+            [4, 4, 4],
+            self.arena.cap_bytes(),
+        )?;
+        #[cfg(oboro_hopper_image)]
+        {
+            self.driver
+                .cc_gkr_cubic(eq_tbl, state_or_queries, out_acc, half as u32, mode)
+        }
+        #[cfg(not(oboro_hopper_image))]
+        {
+            Err(DeviceError::Unavailable)
+        }
+    }
+
+    /// Fold `M31` `queries[4*quads]` into `leaf_state[quads][3]` (`[ld, rd, rc]`)
+    /// after GKR leaf round 0 with zero `Ext16*Ext16` multiplications.
+    pub fn cc_gkr_leaf_fold0(
+        &self,
+        queries_m31: &[u32],
+        params: &[u32; 80],
+        dst_leaf_state: &mut [u32],
+    ) -> Result<(), DeviceError> {
+        if queries_m31.is_empty() || queries_m31.len() % 4 != 0 {
+            return Err(DeviceError::Shape);
+        }
+        let quads = queries_m31.len() / 4;
+        if u32::try_from(quads).is_err()
+            || dst_leaf_state.len() != quads.checked_mul(48).ok_or(DeviceError::Shape)?
+        {
+            return Err(DeviceError::Shape);
+        }
+        canonical(queries_m31)?;
+        canonical(params)?;
+        check_bytes(
+            [queries_m31.len(), 80, dst_leaf_state.len()],
+            [4, 4, 4],
+            self.arena.cap_bytes(),
+        )?;
+        #[cfg(oboro_hopper_image)]
+        {
+            self.driver
+                .cc_gkr_leaf_fold0(queries_m31, params, dst_leaf_state, quads as u32)
+        }
+        #[cfg(not(oboro_hopper_image))]
+        {
+            Err(DeviceError::Unavailable)
+        }
+    }
+
+    /// Evaluate one degree-2 multi-point folding sumcheck round returning `[m(0), m(2)]`
+    /// (`32` canonical `M31` words).
+    pub fn cc_quad_round(
+        &self,
+        eq_comb: &[u32],
+        w_batched: &[u32],
+        half: usize,
+    ) -> Result<[u32; 32], DeviceError> {
+        let expected = half.checked_mul(32).ok_or(DeviceError::Shape)?;
+        if half == 0
+            || u32::try_from(half).is_err()
+            || eq_comb.len() != expected
+            || w_batched.len() != expected
+        {
+            return Err(DeviceError::Shape);
+        }
+        canonical(eq_comb)?;
+        canonical(w_batched)?;
+        check_bytes(
+            [eq_comb.len(), w_batched.len(), 32],
+            [4, 4, 4],
+            self.arena.cap_bytes(),
+        )?;
+        #[cfg(oboro_hopper_image)]
+        {
+            let mut out = [0u32; 32];
+            if let Err(err) = self
+                .driver
+                .cc_quad_round(eq_comb, w_batched, &mut out, half as u32)
+            {
+                out.zeroize_in_place();
+                return Err(err);
+            }
+            Ok(out)
+        }
+        #[cfg(not(oboro_hopper_image))]
+        {
+            Err(DeviceError::Unavailable)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -782,6 +1296,14 @@ mod tests {
         assert_eq!(
             read_u16_le_slice(&[0x80, 0x3F, 0x80, 0xBF, 0x00, 0x80], 3),
             vec![0x3F80, 0xBF80, 0x8000]
+        );
+        // CUDA architectural gridDim.y cap (<= 65,535) for cc_eval_m31_cols & cc_fold_*.
+        assert_eq!(check_grid_dim_y(0), Err(DeviceError::Shape));
+        assert_eq!(check_grid_dim_y(1), Ok(()));
+        assert_eq!(check_grid_dim_y(MAX_GRID_DIM_Y), Ok(()));
+        assert_eq!(
+            check_grid_dim_y(MAX_GRID_DIM_Y + 1),
+            Err(DeviceError::Shape)
         );
     }
 }

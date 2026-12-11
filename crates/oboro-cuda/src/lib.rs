@@ -40,6 +40,7 @@ pub use oboro_cuda_sys::{HbmBudgetGuard, HbmUsage};
 mod circle_merkle;
 pub use circle_merkle::FftDirection;
 pub mod carry_collapse;
+pub mod carry_collapse_sumcheck;
 pub mod gemv_tc;
 pub mod lazy_m31;
 pub mod promotion;
@@ -52,6 +53,13 @@ pub use carry_collapse::{
     StageBCommittedBatch, StageBWitnessBatch, CARRY_COLLAPSE_MAX_DEPTH,
     CARRY_COLLAPSE_MAX_DIAGONALS, CARRY_COLLAPSE_MAX_K, CARRY_COLLAPSE_MAX_PARTITION,
     CARRY_COLLAPSE_RANGE14_LEN, CARRY_COLLAPSE_RANGE16_LEN,
+};
+pub use carry_collapse_sumcheck::{
+    cpu_cc_eval_m31_cols, cpu_cc_expand_eq, cpu_cc_fold_ext16, cpu_cc_fold_m31_to_ext16,
+    cpu_cc_gkr_build_tree, cpu_cc_gkr_init_internal_state, cpu_cc_gkr_internal_cubic,
+    cpu_cc_gkr_layer_join, cpu_cc_gkr_leaf_cubic, cpu_cc_gkr_leaf_fold0, cpu_cc_gkr_leaf_round0,
+    cpu_cc_quad_round, cpu_cc_unified_cubic_round0, cpu_cc_unified_cubic_round_n,
+    cpu_cc_unified_cubic_v3_round0, cpu_cc_unified_cubic_v3_round_n, CarryCollapseSumcheckRoofline,
 };
 
 pub use gemv_tc::{

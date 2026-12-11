@@ -750,6 +750,439 @@ impl GpuKernelBackend for CudaKernelBackend {
         })
     }
 
+    fn carry_collapse_expand_eq(&self, point_lsb: &[Ext16M31]) -> Result<Vec<Ext16M31>, CudaError> {
+        if point_lsb.is_empty() {
+            return Ok(vec![Ext16M31::ONE]);
+        }
+        if point_lsb.len() > 24 {
+            return Err(CudaError::InvalidKernelShape {
+                reason: "eq expansion dimension exceeds 24",
+            });
+        }
+        let len = 1usize << point_lsb.len();
+        let pt_words = ext16_to_words(point_lsb)?;
+        let mut out_words = Redacted::new(reserved_vec(len * 16)?);
+        out_words.expose_secret_mut().resize(len * 16, 0u32);
+        self.device
+            .cc_expand_eq(pt_words.expose_secret(), out_words.expose_secret_mut())
+            .map_err(device_error)?;
+        let mut out = reserved_vec(len)?;
+        out.resize(len, Ext16M31::ZERO);
+        words_into_ext16(out_words.expose_secret(), &mut out)?;
+        Ok(out)
+    }
+
+    fn carry_collapse_eval_m31_cols(
+        &self,
+        w_cols: &[M31],
+        eq: &[Ext16M31],
+        num_cols: usize,
+        padded_rows: usize,
+    ) -> Result<Vec<Ext16M31>, CudaError> {
+        let w_words = canonical_words(w_cols)?;
+        let eq_words = ext16_to_words(eq)?;
+        let mut out_words = Redacted::new(reserved_vec(num_cols * 16)?);
+        out_words.expose_secret_mut().resize(num_cols * 16, 0u32);
+        self.device
+            .cc_eval_m31_cols(
+                w_words.expose_secret(),
+                eq_words.expose_secret(),
+                num_cols,
+                padded_rows,
+                out_words.expose_secret_mut(),
+            )
+            .map_err(device_error)?;
+        let mut out = reserved_vec(num_cols)?;
+        out.resize(num_cols, Ext16M31::ZERO);
+        words_into_ext16(out_words.expose_secret(), &mut out)?;
+        Ok(out)
+    }
+
+    fn carry_collapse_fold_ext16(
+        &self,
+        src: &[Ext16M31],
+        r: Ext16M31,
+        num_tables: usize,
+        half: usize,
+        lanes: usize,
+    ) -> Result<Vec<Ext16M31>, CudaError> {
+        let dst_len = num_tables
+            .checked_mul(half)
+            .and_then(|v| v.checked_mul(lanes))
+            .ok_or(CudaError::AllocationFailed)?;
+        let src_words = ext16_to_words(src)?;
+        let r_words = Redacted::new(r.to_m31_limbs().map(M31::value));
+        let mut out_words = Redacted::new(reserved_vec(dst_len * 16)?);
+        out_words.expose_secret_mut().resize(dst_len * 16, 0u32);
+        self.device
+            .cc_fold_ext16(
+                src_words.expose_secret(),
+                r_words.expose_secret(),
+                num_tables,
+                half,
+                lanes,
+                out_words.expose_secret_mut(),
+            )
+            .map_err(device_error)?;
+        let mut out = reserved_vec(dst_len)?;
+        out.resize(dst_len, Ext16M31::ZERO);
+        words_into_ext16(out_words.expose_secret(), &mut out)?;
+        Ok(out)
+    }
+
+    fn carry_collapse_fold_m31_to_ext16(
+        &self,
+        src_m31: &[M31],
+        r: Ext16M31,
+        num_tables: usize,
+        half: usize,
+    ) -> Result<Vec<Ext16M31>, CudaError> {
+        let dst_len = num_tables
+            .checked_mul(half)
+            .ok_or(CudaError::AllocationFailed)?;
+        let src_words = canonical_words(src_m31)?;
+        let r_words = Redacted::new(r.to_m31_limbs().map(M31::value));
+        let mut out_words = Redacted::new(reserved_vec(dst_len * 16)?);
+        out_words.expose_secret_mut().resize(dst_len * 16, 0u32);
+        self.device
+            .cc_fold_m31_to_ext16(
+                src_words.expose_secret(),
+                r_words.expose_secret(),
+                num_tables,
+                half,
+                out_words.expose_secret_mut(),
+            )
+            .map_err(device_error)?;
+        let mut out = reserved_vec(dst_len)?;
+        out.resize(dst_len, Ext16M31::ZERO);
+        words_into_ext16(out_words.expose_secret(), &mut out)?;
+        Ok(out)
+    }
+
+    fn carry_collapse_unified_cubic_round0(
+        &self,
+        ext_tables: &[Ext16M31],
+        wit_m31: &[M31],
+        half: usize,
+        u_limbs: usize,
+    ) -> Result<[[Ext16M31; 3]; 5], CudaError> {
+        let ext_words = ext16_to_words(ext_tables)?;
+        let wit_words = canonical_words(wit_m31)?;
+        let raw = Redacted::new(
+            self.device
+                .cc_unified_cubic(
+                    ext_words.expose_secret(),
+                    wit_words.expose_secret(),
+                    half,
+                    u_limbs,
+                    true,
+                )
+                .map_err(device_error)?,
+        );
+        words_to_ext16_matrix::<5, 3>(raw.expose_secret())
+    }
+
+    fn carry_collapse_unified_cubic_round_n(
+        &self,
+        ext_tables: &[Ext16M31],
+        wit_ext: &[Ext16M31],
+        half: usize,
+        u_limbs: usize,
+    ) -> Result<[[Ext16M31; 3]; 5], CudaError> {
+        let ext_words = ext16_to_words(ext_tables)?;
+        let wit_words = ext16_to_words(wit_ext)?;
+        let raw = Redacted::new(
+            self.device
+                .cc_unified_cubic(
+                    ext_words.expose_secret(),
+                    wit_words.expose_secret(),
+                    half,
+                    u_limbs,
+                    false,
+                )
+                .map_err(device_error)?,
+        );
+        words_to_ext16_matrix::<5, 3>(raw.expose_secret())
+    }
+
+    fn carry_collapse_unified_cubic_v3_round0(
+        &self,
+        ext_tables: &[Ext16M31],
+        wit_m31: &[M31],
+        half: usize,
+        u_limbs: usize,
+    ) -> Result<[[Ext16M31; 3]; 6], CudaError> {
+        let ext_words = ext16_to_words(ext_tables)?;
+        let wit_words = canonical_words(wit_m31)?;
+        let raw = Redacted::new(
+            self.device
+                .cc_unified_cubic_v3(
+                    ext_words.expose_secret(),
+                    wit_words.expose_secret(),
+                    half,
+                    u_limbs,
+                    true,
+                )
+                .map_err(device_error)?,
+        );
+        words_to_ext16_matrix::<6, 3>(raw.expose_secret())
+    }
+
+    fn carry_collapse_unified_cubic_v3_round_n(
+        &self,
+        ext_tables: &[Ext16M31],
+        wit_ext: &[Ext16M31],
+        half: usize,
+        u_limbs: usize,
+    ) -> Result<[[Ext16M31; 3]; 6], CudaError> {
+        let ext_words = ext16_to_words(ext_tables)?;
+        let wit_words = ext16_to_words(wit_ext)?;
+        let raw = Redacted::new(
+            self.device
+                .cc_unified_cubic_v3(
+                    ext_words.expose_secret(),
+                    wit_words.expose_secret(),
+                    half,
+                    u_limbs,
+                    false,
+                )
+                .map_err(device_error)?,
+        );
+        words_to_ext16_matrix::<6, 3>(raw.expose_secret())
+    }
+
+    fn carry_collapse_gkr_build_tree(
+        &self,
+        queries: &[M31],
+        weights: Option<&[Ext16M31]>,
+        alpha: Ext16M31,
+        build_full_tree: bool,
+    ) -> Result<Vec<(Ext16M31, Ext16M31)>, CudaError> {
+        if queries.len() < 2 || queries.len() % 2 != 0 {
+            return Err(CudaError::InvalidKernelShape {
+                reason: "fraction tree queries must have even length >= 2",
+            });
+        }
+        let leaf_pairs = queries.len() / 2;
+        let out_pairs = if build_full_tree {
+            2 * leaf_pairs - 1
+        } else {
+            leaf_pairs
+        };
+        let q_words = canonical_words(queries)?;
+        let w_words = match weights {
+            Some(w) => Some(ext16_to_words(w)?),
+            None => None,
+        };
+        let alpha_sq = alpha * alpha;
+        let mut alpha_pair = Redacted::new([0u32; 32]);
+        for (i, v) in alpha.to_m31_limbs().into_iter().enumerate() {
+            alpha_pair.expose_secret_mut()[i] = v.value();
+        }
+        for (i, v) in alpha_sq.to_m31_limbs().into_iter().enumerate() {
+            alpha_pair.expose_secret_mut()[16 + i] = v.value();
+        }
+        let mut out_words = Redacted::new(reserved_vec(out_pairs * 32)?);
+        out_words.expose_secret_mut().resize(out_pairs * 32, 0u32);
+        self.device
+            .cc_gkr_build_tree(
+                q_words.expose_secret(),
+                w_words.as_ref().map(|w| w.expose_secret().as_slice()),
+                alpha_pair.expose_secret(),
+                build_full_tree,
+                out_words.expose_secret_mut(),
+            )
+            .map_err(device_error)?;
+        words_to_ext16_pairs(out_words.expose_secret())
+    }
+
+    fn carry_collapse_gkr_layer_join(
+        &self,
+        src_pairs: &[(Ext16M31, Ext16M31)],
+    ) -> Result<Vec<(Ext16M31, Ext16M31)>, CudaError> {
+        if src_pairs.len() < 2 || src_pairs.len() % 2 != 0 {
+            return Err(CudaError::InvalidKernelShape {
+                reason: "fraction layer join requires even length >= 2",
+            });
+        }
+        let pairs = src_pairs.len() / 2;
+        let src_words = ext16_pairs_to_words(src_pairs)?;
+        let mut dst_words = Redacted::new(reserved_vec(pairs * 32)?);
+        dst_words.expose_secret_mut().resize(pairs * 32, 0u32);
+        self.device
+            .cc_gkr_layer_join(
+                src_words.expose_secret(),
+                None,
+                dst_words.expose_secret_mut(),
+            )
+            .map_err(device_error)?;
+        words_to_ext16_pairs(dst_words.expose_secret())
+    }
+
+    fn carry_collapse_gkr_init_internal_state(
+        &self,
+        src_pairs: &[(Ext16M31, Ext16M31)],
+        eta: Ext16M31,
+    ) -> Result<Vec<[Ext16M31; 4]>, CudaError> {
+        if src_pairs.len() < 2 || src_pairs.len() % 2 != 0 {
+            return Err(CudaError::InvalidKernelShape {
+                reason: "internal GKR state init requires even length >= 2",
+            });
+        }
+        let pairs = src_pairs.len() / 2;
+        let src_words = ext16_pairs_to_words(src_pairs)?;
+        let eta_words = Redacted::new(eta.to_m31_limbs().map(M31::value));
+        let mut dst_words = Redacted::new(reserved_vec(pairs * 64)?);
+        dst_words.expose_secret_mut().resize(pairs * 64, 0u32);
+        self.device
+            .cc_gkr_layer_join(
+                src_words.expose_secret(),
+                Some(eta_words.expose_secret()),
+                dst_words.expose_secret_mut(),
+            )
+            .map_err(device_error)?;
+        words_to_ext16_arrays::<4>(dst_words.expose_secret())
+    }
+
+    fn carry_collapse_gkr_internal_cubic(
+        &self,
+        eq_tbl: &[Ext16M31],
+        state: &[[Ext16M31; 4]],
+    ) -> Result<[Ext16M31; 3], CudaError> {
+        if eq_tbl.len() < 2 || eq_tbl.len() % 2 != 0 || eq_tbl.len() != state.len() {
+            return Err(CudaError::InvalidKernelShape {
+                reason: "internal GKR cubic shape mismatch",
+            });
+        }
+        let eq_words = ext16_to_words(eq_tbl)?;
+        let st_words = ext16_arrays_to_words(state)?;
+        let mut out_words = Redacted::new([0u32; 48]);
+        self.device
+            .cc_gkr_cubic(
+                eq_words.expose_secret(),
+                st_words.expose_secret(),
+                eq_tbl.len() / 2,
+                0,
+                out_words.expose_secret_mut(),
+            )
+            .map_err(device_error)?;
+        let mut out = [Ext16M31::ZERO; 3];
+        words_into_ext16(out_words.expose_secret(), &mut out)?;
+        Ok(out)
+    }
+
+    fn carry_collapse_gkr_leaf_round0(
+        &self,
+        eq_tbl: &[Ext16M31],
+        queries: &[M31],
+    ) -> Result<[[Ext16M31; 3]; 3], CudaError> {
+        if eq_tbl.len() < 2 || eq_tbl.len() % 2 != 0 || queries.len() != eq_tbl.len() * 2 {
+            return Err(CudaError::InvalidKernelShape {
+                reason: "leaf GKR round0 shape mismatch",
+            });
+        }
+        let eq_words = ext16_to_words(eq_tbl)?;
+        let q_words = canonical_words(queries)?;
+        let mut out_words = Redacted::new([0u32; 144]);
+        self.device
+            .cc_gkr_cubic(
+                eq_words.expose_secret(),
+                q_words.expose_secret(),
+                eq_tbl.len() / 2,
+                2,
+                out_words.expose_secret_mut(),
+            )
+            .map_err(device_error)?;
+        words_to_ext16_matrix::<3, 3>(out_words.expose_secret())
+    }
+
+    fn carry_collapse_gkr_leaf_fold0(
+        &self,
+        queries: &[M31],
+        alpha: Ext16M31,
+        r0: Ext16M31,
+        eta: Ext16M31,
+    ) -> Result<Vec<[Ext16M31; 3]>, CudaError> {
+        if queries.len() < 4 || queries.len() % 4 != 0 {
+            return Err(CudaError::InvalidKernelShape {
+                reason: "leaf GKR fold0 requires length divisible by 4",
+            });
+        }
+        let quads = queries.len() / 4;
+        let q_words = canonical_words(queries)?;
+        let opea = Ext16M31::ONE + eta * alpha;
+        let er0 = eta * r0;
+        let mut params = Redacted::new([0u32; 80]);
+        for (slot, val) in [alpha, r0, eta, opea, er0].into_iter().enumerate() {
+            for (i, limb) in val.to_m31_limbs().into_iter().enumerate() {
+                params.expose_secret_mut()[slot * 16 + i] = limb.value();
+            }
+        }
+        let mut dst_words = Redacted::new(reserved_vec(quads * 48)?);
+        dst_words.expose_secret_mut().resize(quads * 48, 0u32);
+        self.device
+            .cc_gkr_leaf_fold0(
+                q_words.expose_secret(),
+                params.expose_secret(),
+                dst_words.expose_secret_mut(),
+            )
+            .map_err(device_error)?;
+        words_to_ext16_arrays::<3>(dst_words.expose_secret())
+    }
+
+    fn carry_collapse_gkr_leaf_cubic(
+        &self,
+        eq_tbl: &[Ext16M31],
+        leaf_state: &[[Ext16M31; 3]],
+    ) -> Result<[Ext16M31; 3], CudaError> {
+        if eq_tbl.len() < 2 || eq_tbl.len() % 2 != 0 || eq_tbl.len() != leaf_state.len() {
+            return Err(CudaError::InvalidKernelShape {
+                reason: "leaf GKR cubic shape mismatch",
+            });
+        }
+        let eq_words = ext16_to_words(eq_tbl)?;
+        let st_words = ext16_arrays_to_words(leaf_state)?;
+        let mut out_words = Redacted::new([0u32; 48]);
+        self.device
+            .cc_gkr_cubic(
+                eq_words.expose_secret(),
+                st_words.expose_secret(),
+                eq_tbl.len() / 2,
+                1,
+                out_words.expose_secret_mut(),
+            )
+            .map_err(device_error)?;
+        let mut out = [Ext16M31::ZERO; 3];
+        words_into_ext16(out_words.expose_secret(), &mut out)?;
+        Ok(out)
+    }
+
+    fn carry_collapse_quad_round(
+        &self,
+        eq_comb: &[Ext16M31],
+        w_batched: &[Ext16M31],
+    ) -> Result<[Ext16M31; 2], CudaError> {
+        if eq_comb.len() < 2 || eq_comb.len() % 2 != 0 || eq_comb.len() != w_batched.len() {
+            return Err(CudaError::InvalidKernelShape {
+                reason: "multi-point fold quad round shape mismatch",
+            });
+        }
+        let eq_words = ext16_to_words(eq_comb)?;
+        let w_words = ext16_to_words(w_batched)?;
+        let raw = Redacted::new(
+            self.device
+                .cc_quad_round(
+                    eq_words.expose_secret(),
+                    w_words.expose_secret(),
+                    eq_comb.len() / 2,
+                )
+                .map_err(device_error)?,
+        );
+        let mut out = [Ext16M31::ZERO; 2];
+        words_into_ext16(raw.expose_secret(), &mut out)?;
+        Ok(out)
+    }
+
     fn try_lazy_dot_m31(&self, a: &[M31], b: &[M31]) -> Result<M31, CudaError> {
         check_dot_lengths(a.len(), b.len())?;
         // Apply the selected GPU's actual three-buffer limit before copying
@@ -799,6 +1232,39 @@ fn ext16_to_words(values: &[Ext16M31]) -> Result<Redacted<Vec<u32>>, CudaError> 
     Ok(out)
 }
 
+fn ext16_pairs_to_words(pairs: &[(Ext16M31, Ext16M31)]) -> Result<Redacted<Vec<u32>>, CudaError> {
+    let words = pairs
+        .len()
+        .checked_mul(32)
+        .ok_or(CudaError::AllocationFailed)?;
+    let mut out = Redacted::new(reserved_vec(words)?);
+    for &(a, b) in pairs {
+        out.expose_secret_mut()
+            .extend(a.to_m31_limbs().map(M31::value));
+        out.expose_secret_mut()
+            .extend(b.to_m31_limbs().map(M31::value));
+    }
+    Ok(out)
+}
+
+fn ext16_arrays_to_words<const N: usize>(
+    rows: &[[Ext16M31; N]],
+) -> Result<Redacted<Vec<u32>>, CudaError> {
+    let words = rows
+        .len()
+        .checked_mul(N)
+        .and_then(|v| v.checked_mul(16))
+        .ok_or(CudaError::AllocationFailed)?;
+    let mut out = Redacted::new(reserved_vec(words)?);
+    for row in rows {
+        for &v in row {
+            out.expose_secret_mut()
+                .extend(v.to_m31_limbs().map(M31::value));
+        }
+    }
+    Ok(out)
+}
+
 fn words_into_ext16(words: &[u32], dst: &mut [Ext16M31]) -> Result<(), CudaError> {
     if words.len() != dst.len() * 16 || words.iter().any(|&v| v >= M31_PRIME) {
         return Err(CudaError::KernelLaunchFailed {
@@ -809,6 +1275,54 @@ fn words_into_ext16(words: &[u32], dst: &mut [Ext16M31]) -> Result<(), CudaError
         *slot = Ext16M31::from_m31_limbs(std::array::from_fn(|i| M31::new(chunk[i])));
     }
     Ok(())
+}
+
+fn words_to_ext16_pairs(words: &[u32]) -> Result<Vec<(Ext16M31, Ext16M31)>, CudaError> {
+    if words.len() % 32 != 0 || words.iter().any(|&v| v >= M31_PRIME) {
+        return Err(CudaError::KernelLaunchFailed {
+            reason: "noncanonical Ext16M31 pair output or length mismatch",
+        });
+    }
+    let mut out = reserved_vec(words.len() / 32)?;
+    for chunk in words.chunks_exact(32) {
+        let a = Ext16M31::from_m31_limbs(std::array::from_fn(|i| M31::new(chunk[i])));
+        let b = Ext16M31::from_m31_limbs(std::array::from_fn(|i| M31::new(chunk[16 + i])));
+        out.push((a, b));
+    }
+    Ok(out)
+}
+
+fn words_to_ext16_arrays<const N: usize>(words: &[u32]) -> Result<Vec<[Ext16M31; N]>, CudaError> {
+    let row_words = N.checked_mul(16).ok_or(CudaError::AllocationFailed)?;
+    if row_words == 0 || words.len() % row_words != 0 || words.iter().any(|&v| v >= M31_PRIME) {
+        return Err(CudaError::KernelLaunchFailed {
+            reason: "noncanonical Ext16M31 array output or length mismatch",
+        });
+    }
+    let mut out = reserved_vec(words.len() / row_words)?;
+    for chunk in words.chunks_exact(row_words) {
+        out.push(std::array::from_fn(|lane| {
+            let base = lane * 16;
+            Ext16M31::from_m31_limbs(std::array::from_fn(|i| M31::new(chunk[base + i])))
+        }));
+    }
+    Ok(out)
+}
+
+fn words_to_ext16_matrix<const R: usize, const C: usize>(
+    words: &[u32],
+) -> Result<[[Ext16M31; C]; R], CudaError> {
+    if words.len() != R * C * 16 || words.iter().any(|&v| v >= M31_PRIME) {
+        return Err(CudaError::KernelLaunchFailed {
+            reason: "noncanonical Ext16M31 matrix output or length mismatch",
+        });
+    }
+    Ok(std::array::from_fn(|r| {
+        std::array::from_fn(|c| {
+            let base = (r * C + c) * 16;
+            Ext16M31::from_m31_limbs(std::array::from_fn(|i| M31::new(words[base + i])))
+        })
+    }))
 }
 
 fn resolve_probe_geometry(

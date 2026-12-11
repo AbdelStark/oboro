@@ -1,0 +1,1196 @@
+#pragma once
+#include <stddef.h>
+#include <stdint.h>
+
+#include "ext16_pcs.cuh"
+
+// GPU HBM kernels for RFC-0015 Carry-Collapse Stage A & Stage B:
+//   1. oboro_cc_expand_eq_sm90         - LSB-first Ext16M31 multilinear eq(r, .) expansion
+//   2. oboro_cc_eval_m31_cols_sm90     - Batched M31 witness column MLE eval (Acc96 <= 4 prod/u64)
+//   3. oboro_cc_fold_ext16_sm90        - Multi-table / multi-lane Ext16M31 LSB pair folding
+//   4. oboro_cc_fold_m31_to_ext16_sm90 - Round-0 M31 witness -> Ext16M31 LSB pair folding
+//   5. oboro_cc_unified_cubic_sm90     - Unified degree-3 rounding sumcheck (Round 0 & Round >= 1)
+//   6. oboro_cc_gkr_leaf_join_sm90     - LogUp binary fraction-tree leaf join (unweighted & Stage B weighted)
+//   7. oboro_cc_gkr_layer_join_sm90    - LogUp internal level join & GKR internal-state init
+//   8. oboro_cc_gkr_cubic_sm90         - LogUp GKR cubic sumcheck rounds (internal, leaf r>=1, leaf r0)
+//   9. oboro_cc_gkr_leaf_fold0_sm90    - LogUp GKR leaf round-0 M31 -> [ld, rd, rc] fold
+//  10. oboro_cc_quad_round_sm90        - Multi-point evaluation folding degree-2 sumcheck round
+//
+// Invariants enforced across all 10 entrypoints:
+// - Strictly <= 4 canonical M31 products per u64 chunk before Acc96 accumulation (AGENTS.md §3.3).
+// - Strict canonical (< M31_PRIME) traps on every M31 / Ext16M31 input word.
+// - CWE-14 resistant volatile SMEM wipes on CTA exit for all secret witness / state staging.
+// - Zero thread divergence around __syncthreads() (uniform block loops across all CTAs).
+// - Zero dynamic local-array indexing -> guaranteed 0 bytes spill / lmem / stack across
+//   sm_90a, sm_100a, sm_120, and sm_120a.
+namespace oboro_cc_sc_detail {
+
+using namespace oboro_ext16_detail;
+
+template <unsigned Words>
+__device__ __forceinline__ void cc_volatile_zero_u32(void* dst) {
+    volatile uint32_t* v = reinterpret_cast<volatile uint32_t*>(dst);
+    for (unsigned i = threadIdx.x; i < Words; i += blockDim.x) {
+        v[i] = 0u;
+    }
+}
+
+__device__ __forceinline__ void check_canonical(uint32_t v) {
+    if (v >= prime) asm volatile("trap;");
+}
+
+// Compute 7 Toom-4 evaluation points of an Ext16 scalar in SMEM (thread 0 only,
+// caller must synchronize with __syncthreads()).
+__device__ __forceinline__ void precompute_toom7_smem(const uint32_t* scalar16,
+                                                      uint32_t out_toom[7][4]) {
+    if (threadIdx.x == 0u) {
+        for (unsigned i = 0u; i < 16u; ++i) check_canonical(scalar16[i]);
+        const Ext16 r = load_ext16(scalar16);
+        const QM31 e1 = qm31_add(r.c0, r.c2);
+        const QM31 o1 = qm31_add(r.c1, r.c3);
+        const QM31 e2 = qm31_add(r.c0, qm31_times4(r.c2));
+        const QM31 o2 = qm31_dbl(qm31_add(r.c1, qm31_times4(r.c3)));
+        const QM31 half = qm31_add(
+            r.c0, qm31_halve(qm31_add(r.c1, qm31_halve(qm31_add(r.c2, qm31_halve(r.c3))))));
+        store_qm31(out_toom[0], r.c0);
+        store_qm31(out_toom[1], qm31_add(e1, o1));
+        store_qm31(out_toom[2], qm31_sub(e1, o1));
+        store_qm31(out_toom[3], qm31_add(e2, o2));
+        store_qm31(out_toom[4], qm31_sub(e2, o2));
+        store_qm31(out_toom[5], half);
+        store_qm31(out_toom[6], r.c3);
+    }
+}
+
+__device__ __forceinline__ void interp023_scalar(uint32_t a, uint32_t b,
+                                                 uint32_t& v0, uint32_t& v2, uint32_t& v3) {
+    const uint32_t d = sub(b, a);
+    v0 = a;
+    v2 = add(b, d);
+    v3 = add(v2, d);
+}
+
+// Evaluate eval63_coord(Ext16::ONE, t_toom, k_kara).
+__device__ __forceinline__ uint32_t eval63_one(unsigned t_toom, unsigned k_kara) {
+    return (t_toom < 6u &&
+            (k_kara == 0u || k_kara == 2u || k_kara == 6u || k_kara == 8u))
+               ? 1u
+               : 0u;
+}
+
+// Add a u64 chunk (holding strictly <= 4 canonical M31 products) into a SMEM Acc96 lane.
+__device__ __forceinline__ void sm_acc_add_u64(uint32_t& lo, uint32_t& mid, uint32_t& hi,
+                                               uint64_t group) {
+    Acc96 a{lo, mid, hi};
+    a.add_u64(group);
+    lo = a.low;
+    mid = a.middle;
+    hi = a.high;
+}
+
+__device__ __forceinline__ uint32_t sm_acc_reduce(uint32_t lo, uint32_t mid, uint32_t hi) {
+    const Acc96 a{lo, mid, hi};
+    return a.reduce();
+}
+
+// Cooperatively load two consecutive Ext16 elements (32 u32 words = 128 B) into sm[32]
+// using threads 0..31 of a 64-thread CTA, validating canonical < prime.
+// Leading __syncthreads() eliminates any WAR hazard when reusing sm across consecutive loads.
+__device__ __forceinline__ void load_pair32(const uint32_t* base_ptr, uint32_t sm[32]) {
+    __syncthreads();
+    const unsigned tid = threadIdx.x;
+    if (tid < 32u) {
+        const uint32_t v = base_ptr[tid];
+        check_canonical(v);
+        sm[tid] = v;
+    }
+    __syncthreads();
+}
+
+// Cooperatively evaluate eval63_coord at t in {0, 2, 3} for a pair already staged in sm[32].
+__device__ __forceinline__ void eval63_pair_023(const uint32_t sm[32], unsigned t_toom,
+                                                unsigned k_kara, uint32_t& v0,
+                                                uint32_t& v2, uint32_t& v3) {
+    if (threadIdx.x < 63u) {
+        const uint32_t a = eval63_coord(sm + 0u, t_toom, k_kara);
+        const uint32_t b = eval63_coord(sm + 16u, t_toom, k_kara);
+        interp023_scalar(a, b, v0, v2, v3);
+    } else {
+        v0 = 0u;
+        v2 = 0u;
+        v3 = 0u;
+    }
+}
+
+// Given 63 Toom-4+Karatsuba product coordinates in sm63[64], interpolate on thread 0
+// into sm16[16], synchronized for all 64 threads.
+__device__ __forceinline__ void interp63_to_smem16(const uint32_t sm63[64], uint32_t sm16[16]) {
+    __syncthreads();
+    if (threadIdx.x == 0u) {
+        store_ext16(sm16, interp63_from_smem(sm63));
+    }
+    __syncthreads();
+}
+
+// Explicit scalar helpers for each evaluation point t in {0, 2, 3} across __syncthreads()
+// barriers: passing scalar registers avoids any local-array indexing across barriers so
+// nvcc/ptxas is guaranteed to keep all values in registers (0 B lmem / 0 B spill).
+__device__ __forceinline__ void accumulate_inner_aux_pt(
+    const uint32_t sm_inner_pt[64], uint32_t sm_prod[16],
+    uint32_t acc_lo_pt[64], uint32_t acc_mid_pt[64], uint32_t acc_hi_pt[64],
+    unsigned tid, unsigned t_toom, unsigned k_kara, uint32_t ax_v) {
+    interp63_to_smem16(sm_inner_pt, sm_prod);
+    if (tid < 63u) {
+        const uint32_t inner_c = eval63_coord(sm_prod, t_toom, k_kara);
+        sm_acc_add_u64(acc_lo_pt[tid], acc_mid_pt[tid], acc_hi_pt[tid],
+                       uint64_t{ax_v} * inner_c);
+    }
+    __syncthreads();
+}
+
+__device__ __forceinline__ void accumulate_cc_pt(
+    uint32_t sm_tmp63[64], uint32_t sm_prod[16],
+    uint32_t acc_lo_pt[64], uint32_t acc_mid_pt[64], uint32_t acc_hi_pt[64],
+    unsigned tid, unsigned t_toom, unsigned k_kara,
+    uint32_t ax_v, uint32_t one63, uint32_t hc_v) {
+    if (tid < 63u) {
+        sm_tmp63[tid] = mul(ax_v, sub(ax_v, one63));
+    }
+    interp63_to_smem16(sm_tmp63, sm_prod);
+    if (tid < 63u) {
+        const uint32_t pcc = eval63_coord(sm_prod, t_toom, k_kara);
+        sm_acc_add_u64(acc_lo_pt[tid], acc_mid_pt[tid], acc_hi_pt[tid],
+                       uint64_t{hc_v} * pcc);
+    }
+    __syncthreads();
+}
+
+__device__ __forceinline__ void accumulate_gkr_internal_pt(
+    uint32_t sm_tmp63[64], uint32_t sm_prod[16],
+    uint32_t acc_lo_pt[64], uint32_t acc_mid_pt[64], uint32_t acc_hi_pt[64],
+    unsigned tid, unsigned t_toom, unsigned k_kara,
+    uint32_t eq_v, uint32_t ln_v, uint32_t ld_v, uint32_t rd_v, uint32_t rc_v) {
+    if (tid < 63u) {
+        sm_tmp63[tid] = add(mul(ln_v, rd_v), mul(ld_v, rc_v));
+    }
+    interp63_to_smem16(sm_tmp63, sm_prod);
+    if (tid < 63u) {
+        const uint32_t joined_c = eval63_coord(sm_prod, t_toom, k_kara);
+        sm_acc_add_u64(acc_lo_pt[tid], acc_mid_pt[tid], acc_hi_pt[tid],
+                       uint64_t{eq_v} * joined_c);
+    }
+    __syncthreads();
+}
+
+__device__ __forceinline__ void accumulate_gkr_leaf_pt(
+    uint32_t sm_tmp63[64], uint32_t sm_prod[16],
+    uint32_t acc_lo_pt[64], uint32_t acc_mid_pt[64], uint32_t acc_hi_pt[64],
+    unsigned tid, unsigned t_toom, unsigned k_kara,
+    uint32_t eq_v, uint32_t ld_v, uint32_t rd_v, uint32_t rc_v) {
+    if (tid < 63u) {
+        sm_tmp63[tid] = mul(ld_v, rc_v);
+    }
+    interp63_to_smem16(sm_tmp63, sm_prod);
+    if (tid < 63u) {
+        const uint32_t prod_c = eval63_coord(sm_prod, t_toom, k_kara);
+        const uint32_t comb_c = add(rd_v, prod_c);
+        sm_acc_add_u64(acc_lo_pt[tid], acc_mid_pt[tid], acc_hi_pt[tid],
+                       uint64_t{eq_v} * comb_c);
+    }
+    __syncthreads();
+}
+
+} // namespace oboro_cc_sc_detail
+
+// 1. LSB-first multilinear eq(r, .) expansion stage in HBM.
+// When stride == 0 (first coordinate r0), initializes eq[0] = 1 - r0 and eq[1] = r0.
+// When stride > 0, expands eq[0..stride) -> eq[0..2*stride) via
+//   hi = eq[i] * r, lo = eq[i] - hi (1 Ext16*Ext16 mul per element).
+extern "C" __global__ __launch_bounds__(128)
+void oboro_cc_expand_eq_sm90(uint32_t* eq_words, const uint32_t* r_words, uint32_t stride) {
+    using namespace oboro_cc_sc_detail;
+    if (blockDim.x != 128u || blockDim.y != 1u || blockDim.z != 1u ||
+        gridDim.y != 1u || gridDim.z != 1u) {
+        asm volatile("trap;");
+        return;
+    }
+    __shared__ uint32_t ch_toom[7][4];
+    if (stride == 0u) {
+        if (blockIdx.x == 0u && threadIdx.x < 16u) {
+            const uint32_t rv = r_words[threadIdx.x];
+            check_canonical(rv);
+            const uint32_t lo = (threadIdx.x == 0u) ? sub(1u, rv) : sub(0u, rv);
+            eq_words[threadIdx.x] = lo;
+            eq_words[16u + threadIdx.x] = rv;
+        }
+        return;
+    }
+    precompute_toom7_smem(r_words, ch_toom);
+    __syncthreads();
+
+    const uint64_t total = stride;
+    for (uint64_t idx = uint64_t{blockIdx.x} * 128u + threadIdx.x; idx < total;
+         idx += uint64_t{gridDim.x} * 128u) {
+        uint32_t* p_lo = eq_words + idx * 16u;
+        for (unsigned k = 0u; k < 16u; ++k) check_canonical(p_lo[k]);
+        const Ext16 e = load_ext16(p_lo);
+        const Ext16 hi = ext16_mul_pre_toom(e, ch_toom);
+        const Ext16 lo = ext16_sub(e, hi);
+        store_ext16(p_lo, lo);
+        store_ext16(eq_words + (idx + stride) * 16u, hi);
+    }
+    __syncthreads();
+    cc_volatile_zero_u32<7u * 4u>(ch_toom);
+    __syncthreads();
+}
+
+// 2. Batched M31 witness column MLE evaluation against HBM eq_words[padded_rows]:
+//    out_evals[c] = sum_{i=0}^{padded_rows-1} eq_words[i] * w_cols[c * padded_rows + i].
+// Enforces strictly <= 4 canonical M31 products per u64 chunk into PTX Acc96.
+extern "C" __global__ __launch_bounds__(256)
+void oboro_cc_eval_m31_cols_sm90(const uint32_t* w_cols, const uint32_t* eq_words,
+                                 uint32_t* out_evals, uint32_t num_cols, uint32_t padded_rows) {
+    using namespace oboro_cc_sc_detail;
+    if (num_cols == 0u || padded_rows == 0u ||
+        blockDim.x != 256u || blockDim.y != 1u || blockDim.z != 1u ||
+        gridDim.y != num_cols || gridDim.z != 1u) {
+        asm volatile("trap;");
+        return;
+    }
+    const unsigned tid = threadIdx.x;
+    const unsigned limb = tid & 15u;
+    const unsigned lane_row = tid >> 4; // 0..15
+    const uint32_t col = blockIdx.y;
+    const uint32_t* col_ptr = w_cols + size_t{col} * padded_rows;
+
+    Acc96 acc{0u, 0u, 0u};
+    const uint64_t step = uint64_t{gridDim.x} * 16u;
+    uint64_t base = uint64_t{blockIdx.x} * 16u + lane_row;
+    while (base < padded_rows) {
+        uint64_t chunk = 0ull;
+        #pragma unroll
+        for (unsigned u = 0u; u < 4u; ++u) {
+            if (base < padded_rows) {
+                const uint32_t wv = col_ptr[base];
+                const uint32_t ev = eq_words[base * 16u + limb];
+                check_canonical(wv);
+                check_canonical(ev);
+                chunk += uint64_t{wv} * ev;
+                base += step;
+            }
+        }
+        acc.add_u64(chunk);
+    }
+
+    __shared__ uint32_t sm_red[16][16];
+    sm_red[lane_row][limb] = acc.reduce();
+    __syncthreads();
+    if (lane_row == 0u) {
+        uint32_t sum = 0u;
+        #pragma unroll
+        for (unsigned r = 0u; r < 16u; ++r) {
+            sum = add(sum, sm_red[r][limb]);
+        }
+        atomic_add_m31(out_evals + size_t{col} * 16u + limb, sum);
+    }
+    __syncthreads();
+    cc_volatile_zero_u32<16u * 16u>(sm_red);
+    __syncthreads();
+}
+
+// 3. Multi-table / multi-lane Ext16M31 LSB pair fold:
+//    For table t in 0..num_tables, item i in 0..half, lane l in 0..lanes:
+//      dst[t][i][l] = src[t][2*i][l] + (src[t][2*i+1][l] - src[t][2*i][l]) * r.
+extern "C" __global__ __launch_bounds__(128)
+void oboro_cc_fold_ext16_sm90(const uint32_t* src, const uint32_t* r_words, uint32_t* dst,
+                              uint32_t num_tables, uint32_t half, uint32_t lanes) {
+    using namespace oboro_cc_sc_detail;
+    if (num_tables == 0u || half == 0u || lanes == 0u || lanes > 8u ||
+        blockDim.x != 128u || blockDim.y != 1u || blockDim.z != 1u ||
+        gridDim.y != num_tables || gridDim.z != 1u) {
+        asm volatile("trap;");
+        return;
+    }
+    __shared__ uint32_t ch_toom[7][4];
+    precompute_toom7_smem(r_words, ch_toom);
+    __syncthreads();
+
+    const uint32_t tbl = blockIdx.y;
+    const uint64_t total = uint64_t{half} * lanes;
+    const uint32_t* s_tbl = src + size_t{tbl} * (2ull * total) * 16u;
+    uint32_t* d_tbl = dst + size_t{tbl} * total * 16u;
+
+    for (uint64_t idx = uint64_t{blockIdx.x} * 128u + threadIdx.x; idx < total;
+         idx += uint64_t{gridDim.x} * 128u) {
+        const uint64_t item = idx / lanes;
+        const uint64_t lane = idx % lanes;
+        const uint32_t* p0 = s_tbl + ((2ull * item) * lanes + lane) * 16u;
+        const uint32_t* p1 = s_tbl + ((2ull * item + 1ull) * lanes + lane) * 16u;
+        for (unsigned k = 0u; k < 16u; ++k) {
+            check_canonical(p0[k]);
+            check_canonical(p1[k]);
+        }
+        const Ext16 a = load_ext16(p0);
+        const Ext16 b = load_ext16(p1);
+        const Ext16 res = ext16_add(a, ext16_mul_pre_toom(ext16_sub(b, a), ch_toom));
+        store_ext16(d_tbl + idx * 16u, res);
+    }
+    __syncthreads();
+    cc_volatile_zero_u32<7u * 4u>(ch_toom);
+    __syncthreads();
+}
+
+// 4. Round-0 M31 witness -> Ext16M31 LSB pair fold (zero Ext16*Ext16 muls):
+//    dst[t][i] = M31(src[t][2*i]) + r * M31(src[t][2*i+1] - src[t][2*i]).
+extern "C" __global__ __launch_bounds__(256)
+void oboro_cc_fold_m31_to_ext16_sm90(const uint32_t* src_m31, const uint32_t* r_words,
+                                     uint32_t* dst_ext16, uint32_t num_tables, uint32_t half) {
+    using namespace oboro_cc_sc_detail;
+    if (num_tables == 0u || half == 0u ||
+        blockDim.x != 256u || blockDim.y != 1u || blockDim.z != 1u ||
+        gridDim.y != num_tables || gridDim.z != 1u) {
+        asm volatile("trap;");
+        return;
+    }
+    const unsigned tid = threadIdx.x;
+    const unsigned limb = tid & 15u;
+    const unsigned elem = tid >> 4; // 0..15
+    const uint32_t r_limb = r_words[limb];
+    check_canonical(r_limb);
+
+    const uint32_t tbl = blockIdx.y;
+    const uint32_t* s_tbl = src_m31 + size_t{tbl} * (2ull * half);
+    uint32_t* d_tbl = dst_ext16 + size_t{tbl} * half * 16u;
+
+    for (uint64_t i = uint64_t{blockIdx.x} * 16u + elem; i < half;
+         i += uint64_t{gridDim.x} * 16u) {
+        const uint32_t v0 = s_tbl[2ull * i];
+        const uint32_t v1 = s_tbl[2ull * i + 1ull];
+        check_canonical(v0);
+        check_canonical(v1);
+        uint32_t out_v = mul(r_limb, sub(v1, v0));
+        if (limb == 0u) out_v = add(out_v, v0);
+        d_tbl[i * 16u + limb] = out_v;
+    }
+}
+
+// 5. Unified degree-3 Carry-Collapse rounding sumcheck round evaluator (Stage A, Stage B v1, & Stage B v3 p_rs-only).
+//    flags bit 0 = is_round0 (1 = M31 witness, 0 = Ext16 witness).
+//    flags bit 1 = is_v3     (0 = Stage A/B v1: 15 outputs [acc_base..acc_oo], slot 6 = h_oo subtracted from acc_oo;
+//                             1 = Stage B v3:   18 outputs [acc_base..acc_gtop], slot 6 = h_const added to acc_base,
+//                                               wit_tables[2+u_limbs] = g_top + d_top -> acc_gtop = eq_tau*(g_top+d_top)).
+//    ext_tables holds (8 + 2*u_limbs) Ext16 tables of length 2*half:
+//      [0] eq_live, [1] w_lin, [2] h_dtop, [3] h_aux, [4] h_co, [5] h_cc, [6] h_oo/h_const, [7] eq_tau,
+//      [8..8+u_limbs) h_ge_u[u], [8+u_limbs..8+2*u_limbs) h_lt_u[u].
+//    wit_tables holds (2 + u_limbs + is_v3) tables of length 2*half:
+//      [0] d_top, [1] aux, [2..2+u_limbs) d_limbs[u], (if is_v3: [2+u_limbs] g_plus_d).
+extern "C" __global__ __launch_bounds__(64)
+void oboro_cc_unified_cubic_sm90(const uint32_t* ext_tables, const uint32_t* wit_tables,
+                                 uint32_t* out_acc, uint32_t half, uint32_t u_limbs,
+                                 uint32_t flags) {
+    using namespace oboro_cc_sc_detail;
+    if (half == 0u || u_limbs > 40u || flags > 3u ||
+        blockDim.x != 64u || blockDim.y != 1u || blockDim.z != 1u ||
+        gridDim.y != 1u || gridDim.z != 1u) {
+        asm volatile("trap;");
+        return;
+    }
+    const uint32_t is_round0 = flags & 1u;
+    const uint32_t is_v3 = (flags >> 1) & 1u;
+    const unsigned tid = threadIdx.x;
+    const unsigned t_toom = tid / 9u;
+    const unsigned k_kara = tid % 9u;
+    const uint32_t one63 = eval63_one(t_toom, k_kara);
+
+    // Up to 18 streams x 64 lanes Acc96 in SMEM (13.82 KB) -> zero register spills!
+    __shared__ uint32_t acc_lo[18][64];
+    __shared__ uint32_t acc_mid[18][64];
+    __shared__ uint32_t acc_hi[18][64];
+    __shared__ uint32_t lin_slot6[3][16];
+    __shared__ uint32_t sm_a[32];
+    __shared__ uint32_t sm_b[32];
+    __shared__ uint32_t sm_aux[32];
+    __shared__ uint32_t sm_tmp63[64];
+    __shared__ uint32_t sm_prod[16];
+    __shared__ uint32_t sm_inner[3][64];
+
+    const unsigned num_streams = is_v3 ? 18u : 15u;
+    for (unsigned s = 0u; s < num_streams; ++s) {
+        acc_lo[s][tid] = 0u;
+        acc_mid[s][tid] = 0u;
+        acc_hi[s][tid] = 0u;
+    }
+    if (tid < 48u) {
+        lin_slot6[tid / 16u][tid % 16u] = 0u;
+    }
+    __syncthreads();
+
+    const size_t ext_stride = size_t{2u} * half * 16u;
+    const size_t wit_stride_m31 = size_t{2u} * half;
+    const size_t wit_stride_ext = size_t{2u} * half * 16u;
+
+    for (uint32_t j = blockIdx.x; j < half; j += gridDim.x) {
+        const size_t off_ext = size_t{2u} * j * 16u;
+
+        // 1) eq_live * w_lin -> acc_base (streams 0, 1, 2)
+        load_pair32(ext_tables + 0u * ext_stride + off_ext, sm_a);
+        load_pair32(ext_tables + 1u * ext_stride + off_ext, sm_b);
+        if (tid < 63u) {
+            uint32_t e0, e2, e3, w0, w2, w3;
+            eval63_pair_023(sm_a, t_toom, k_kara, e0, e2, e3);
+            eval63_pair_023(sm_b, t_toom, k_kara, w0, w2, w3);
+            sm_acc_add_u64(acc_lo[0][tid], acc_mid[0][tid], acc_hi[0][tid], uint64_t{e0} * w0);
+            sm_acc_add_u64(acc_lo[1][tid], acc_mid[1][tid], acc_hi[1][tid], uint64_t{e2} * w2);
+            sm_acc_add_u64(acc_lo[2][tid], acc_mid[2][tid], acc_hi[2][tid], uint64_t{e3} * w3);
+        }
+
+        // 2) slot 6 linear tracker (h_oo subtracted from acc_oo when !is_v3; h_const added to acc_base when is_v3)
+        load_pair32(ext_tables + 6u * ext_stride + off_ext, sm_a);
+        if (tid < 16u) {
+            uint32_t h0, h2, h3;
+            interp023_scalar(sm_a[tid], sm_a[16u + tid], h0, h2, h3);
+            lin_slot6[0][tid] = add(lin_slot6[0][tid], h0);
+            lin_slot6[1][tid] = add(lin_slot6[1][tid], h2);
+            lin_slot6[2][tid] = add(lin_slot6[2][tid], h3);
+        }
+
+        if (is_round0 == 1u) {
+            const size_t off_m31 = size_t{2u} * j;
+            const uint32_t dt_a = wit_tables[0u * wit_stride_m31 + off_m31];
+            const uint32_t dt_b = wit_tables[0u * wit_stride_m31 + off_m31 + 1u];
+            const uint32_t ax_a = wit_tables[1u * wit_stride_m31 + off_m31];
+            const uint32_t ax_b = wit_tables[1u * wit_stride_m31 + off_m31 + 1u];
+            check_canonical(dt_a); check_canonical(dt_b);
+            check_canonical(ax_a); check_canonical(ax_b);
+            uint32_t dt[3], ax[3];
+            interp023_scalar(dt_a, dt_b, dt[0], dt[1], dt[2]);
+            interp023_scalar(ax_a, ax_b, ax[0], ax[1], ax[2]);
+            // eval63(Ext16::from_m31(s)) == one63 ? s : 0u on the 63 Toom-4+Karatsuba lanes.
+            const uint32_t dt_c[3] = {one63 ? dt[0] : 0u, one63 ? dt[1] : 0u, one63 ? dt[2] : 0u};
+            const uint32_t ax_c[3] = {one63 ? ax[0] : 0u, one63 ? ax[1] : 0u, one63 ? ax[2] : 0u};
+
+            // h_dtop * d_top -> acc_base
+            load_pair32(ext_tables + 2u * ext_stride + off_ext, sm_a);
+            if (tid < 63u) {
+                uint32_t h0, h2, h3;
+                eval63_pair_023(sm_a, t_toom, k_kara, h0, h2, h3);
+                sm_acc_add_u64(acc_lo[0][tid], acc_mid[0][tid], acc_hi[0][tid], uint64_t{h0} * dt_c[0]);
+                sm_acc_add_u64(acc_lo[1][tid], acc_mid[1][tid], acc_hi[1][tid], uint64_t{h2} * dt_c[1]);
+                sm_acc_add_u64(acc_lo[2][tid], acc_mid[2][tid], acc_hi[2][tid], uint64_t{h3} * dt_c[2]);
+            }
+            // h_aux * aux -> acc_base
+            load_pair32(ext_tables + 3u * ext_stride + off_ext, sm_a);
+            if (tid < 63u) {
+                uint32_t h0, h2, h3;
+                eval63_pair_023(sm_a, t_toom, k_kara, h0, h2, h3);
+                sm_acc_add_u64(acc_lo[0][tid], acc_mid[0][tid], acc_hi[0][tid], uint64_t{h0} * ax_c[0]);
+                sm_acc_add_u64(acc_lo[1][tid], acc_mid[1][tid], acc_hi[1][tid], uint64_t{h2} * ax_c[1]);
+                sm_acc_add_u64(acc_lo[2][tid], acc_mid[2][tid], acc_hi[2][tid], uint64_t{h3} * ax_c[2]);
+            }
+            // h_co * aux -> acc_co (streams 6, 7, 8)
+            load_pair32(ext_tables + 4u * ext_stride + off_ext, sm_a);
+            if (tid < 63u) {
+                uint32_t h0, h2, h3;
+                eval63_pair_023(sm_a, t_toom, k_kara, h0, h2, h3);
+                sm_acc_add_u64(acc_lo[6][tid], acc_mid[6][tid], acc_hi[6][tid], uint64_t{h0} * ax_c[0]);
+                sm_acc_add_u64(acc_lo[7][tid], acc_mid[7][tid], acc_hi[7][tid], uint64_t{h2} * ax_c[1]);
+                sm_acc_add_u64(acc_lo[8][tid], acc_mid[8][tid], acc_hi[8][tid], uint64_t{h3} * ax_c[2]);
+            }
+            // h_cc * (aux * (aux - 1)) -> acc_cc (streams 9, 10, 11)
+            load_pair32(ext_tables + 5u * ext_stride + off_ext, sm_a);
+            if (tid < 63u) {
+                uint32_t h0, h2, h3;
+                eval63_pair_023(sm_a, t_toom, k_kara, h0, h2, h3);
+                const uint32_t c0 = one63 ? mul(ax[0], sub(ax[0], 1u)) : 0u;
+                const uint32_t c1 = one63 ? mul(ax[1], sub(ax[1], 1u)) : 0u;
+                const uint32_t c2 = one63 ? mul(ax[2], sub(ax[2], 1u)) : 0u;
+                sm_acc_add_u64(acc_lo[9][tid], acc_mid[9][tid], acc_hi[9][tid], uint64_t{h0} * c0);
+                sm_acc_add_u64(acc_lo[10][tid], acc_mid[10][tid], acc_hi[10][tid], uint64_t{h2} * c1);
+                sm_acc_add_u64(acc_lo[11][tid], acc_mid[11][tid], acc_hi[11][tid], uint64_t{h3} * c2);
+            }
+            // inner = eq_tau * d_top + sum_u h_lt_u[u] * d_u[u]; h_ge_u[u] * d_u[u] -> acc_ge
+            // When is_v3: also accumulate eq_tau * g_plus_d -> acc_gtop (streams 15, 16, 17).
+            load_pair32(ext_tables + 7u * ext_stride + off_ext, sm_a);
+            Acc96 in0{0u, 0u, 0u}, in1{0u, 0u, 0u}, in2{0u, 0u, 0u};
+            if (tid < 63u) {
+                uint32_t q0, q2, q3;
+                eval63_pair_023(sm_a, t_toom, k_kara, q0, q2, q3);
+                in0.add_u64(uint64_t{q0} * dt_c[0]);
+                in1.add_u64(uint64_t{q2} * dt_c[1]);
+                in2.add_u64(uint64_t{q3} * dt_c[2]);
+                if (is_v3) {
+                    const uint32_t gd_a = wit_tables[(2u + u_limbs) * wit_stride_m31 + off_m31];
+                    const uint32_t gd_b = wit_tables[(2u + u_limbs) * wit_stride_m31 + off_m31 + 1u];
+                    check_canonical(gd_a);
+                    check_canonical(gd_b);
+                    uint32_t gd[3];
+                    interp023_scalar(gd_a, gd_b, gd[0], gd[1], gd[2]);
+                    const uint32_t gd0 = one63 ? gd[0] : 0u;
+                    const uint32_t gd1 = one63 ? gd[1] : 0u;
+                    const uint32_t gd2 = one63 ? gd[2] : 0u;
+                    sm_acc_add_u64(acc_lo[15][tid], acc_mid[15][tid], acc_hi[15][tid], uint64_t{q0} * gd0);
+                    sm_acc_add_u64(acc_lo[16][tid], acc_mid[16][tid], acc_hi[16][tid], uint64_t{q2} * gd1);
+                    sm_acc_add_u64(acc_lo[17][tid], acc_mid[17][tid], acc_hi[17][tid], uint64_t{q3} * gd2);
+                }
+            }
+            for (uint32_t u = 0u; u < u_limbs; ++u) {
+                const uint32_t du_a = wit_tables[(2u + u) * wit_stride_m31 + off_m31];
+                const uint32_t du_b = wit_tables[(2u + u) * wit_stride_m31 + off_m31 + 1u];
+                check_canonical(du_a); check_canonical(du_b);
+                uint32_t du[3];
+                interp023_scalar(du_a, du_b, du[0], du[1], du[2]);
+                const uint32_t du_c[3] = {
+                    one63 ? du[0] : 0u, one63 ? du[1] : 0u, one63 ? du[2] : 0u
+                };
+                load_pair32(ext_tables + (8u + u) * ext_stride + off_ext, sm_a);
+                load_pair32(ext_tables + (8u + u_limbs + u) * ext_stride + off_ext, sm_b);
+                if (tid < 63u) {
+                    uint32_t g0, g2, g3, l0, l2, l3;
+                    eval63_pair_023(sm_a, t_toom, k_kara, g0, g2, g3);
+                    eval63_pair_023(sm_b, t_toom, k_kara, l0, l2, l3);
+                    sm_acc_add_u64(acc_lo[3][tid], acc_mid[3][tid], acc_hi[3][tid], uint64_t{g0} * du_c[0]);
+                    sm_acc_add_u64(acc_lo[4][tid], acc_mid[4][tid], acc_hi[4][tid], uint64_t{g2} * du_c[1]);
+                    sm_acc_add_u64(acc_lo[5][tid], acc_mid[5][tid], acc_hi[5][tid], uint64_t{g3} * du_c[2]);
+                    in0.add_u64(uint64_t{l0} * du_c[0]);
+                    in1.add_u64(uint64_t{l2} * du_c[1]);
+                    in2.add_u64(uint64_t{l3} * du_c[2]);
+                }
+            }
+            if (tid < 63u) {
+                // Round 0: in0..2 already carry the one63 product mask, so multiplying by
+                // scalar ax[p] preserves one63*one63 == one63 -> exact interp63(inner * aux)!
+                sm_acc_add_u64(acc_lo[12][tid], acc_mid[12][tid], acc_hi[12][tid],
+                               uint64_t{in0.reduce()} * ax[0]);
+                sm_acc_add_u64(acc_lo[13][tid], acc_mid[13][tid], acc_hi[13][tid],
+                               uint64_t{in1.reduce()} * ax[1]);
+                sm_acc_add_u64(acc_lo[14][tid], acc_mid[14][tid], acc_hi[14][tid],
+                               uint64_t{in2.reduce()} * ax[2]);
+            }
+        } else {
+            // Round >= 1: d_top, aux, d_limbs[u] are folded Ext16M31 tables.
+            // Stage aux pair in sm_aux[32] across this j iteration.
+            load_pair32(wit_tables + 1u * wit_stride_ext + off_ext, sm_aux);
+            uint32_t ax0 = 0u, ax2 = 0u, ax3 = 0u;
+            eval63_pair_023(sm_aux, t_toom, k_kara, ax0, ax2, ax3);
+
+            // h_dtop * d_top -> acc_base, and eq_tau * d_top -> start of inner
+            load_pair32(wit_tables + 0u * wit_stride_ext + off_ext, sm_b); // d_top
+            load_pair32(ext_tables + 2u * ext_stride + off_ext, sm_a);     // h_dtop
+            if (tid < 63u) {
+                uint32_t h0, h2, h3, d0, d2, d3;
+                eval63_pair_023(sm_a, t_toom, k_kara, h0, h2, h3);
+                eval63_pair_023(sm_b, t_toom, k_kara, d0, d2, d3);
+                sm_acc_add_u64(acc_lo[0][tid], acc_mid[0][tid], acc_hi[0][tid], uint64_t{h0} * d0);
+                sm_acc_add_u64(acc_lo[1][tid], acc_mid[1][tid], acc_hi[1][tid], uint64_t{h2} * d2);
+                sm_acc_add_u64(acc_lo[2][tid], acc_mid[2][tid], acc_hi[2][tid], uint64_t{h3} * d3);
+            }
+            load_pair32(ext_tables + 7u * ext_stride + off_ext, sm_a); // eq_tau
+            Acc96 in0{0u, 0u, 0u}, in1{0u, 0u, 0u}, in2{0u, 0u, 0u};
+            if (tid < 63u) {
+                uint32_t q0, q2, q3, d0, d2, d3;
+                eval63_pair_023(sm_a, t_toom, k_kara, q0, q2, q3);
+                eval63_pair_023(sm_b, t_toom, k_kara, d0, d2, d3);
+                in0.add_u64(uint64_t{q0} * d0);
+                in1.add_u64(uint64_t{q2} * d2);
+                in2.add_u64(uint64_t{q3} * d3);
+            }
+            if (is_v3) {
+                // Stage B v3: eq_tau (still in sm_a) * g_plus_d -> acc_gtop (streams 15, 16, 17).
+                load_pair32(wit_tables + (2u + u_limbs) * wit_stride_ext + off_ext, sm_b);
+                if (tid < 63u) {
+                    uint32_t q0, q2, q3, gd0, gd2, gd3;
+                    eval63_pair_023(sm_a, t_toom, k_kara, q0, q2, q3);
+                    eval63_pair_023(sm_b, t_toom, k_kara, gd0, gd2, gd3);
+                    sm_acc_add_u64(acc_lo[15][tid], acc_mid[15][tid], acc_hi[15][tid], uint64_t{q0} * gd0);
+                    sm_acc_add_u64(acc_lo[16][tid], acc_mid[16][tid], acc_hi[16][tid], uint64_t{q2} * gd2);
+                    sm_acc_add_u64(acc_lo[17][tid], acc_mid[17][tid], acc_hi[17][tid], uint64_t{q3} * gd3);
+                }
+            }
+
+            // h_aux * aux -> acc_base
+            load_pair32(ext_tables + 3u * ext_stride + off_ext, sm_a);
+            if (tid < 63u) {
+                uint32_t h0, h2, h3;
+                eval63_pair_023(sm_a, t_toom, k_kara, h0, h2, h3);
+                sm_acc_add_u64(acc_lo[0][tid], acc_mid[0][tid], acc_hi[0][tid], uint64_t{h0} * ax0);
+                sm_acc_add_u64(acc_lo[1][tid], acc_mid[1][tid], acc_hi[1][tid], uint64_t{h2} * ax2);
+                sm_acc_add_u64(acc_lo[2][tid], acc_mid[2][tid], acc_hi[2][tid], uint64_t{h3} * ax3);
+            }
+
+            // h_co * aux -> acc_co
+            load_pair32(ext_tables + 4u * ext_stride + off_ext, sm_a);
+            if (tid < 63u) {
+                uint32_t h0, h2, h3;
+                eval63_pair_023(sm_a, t_toom, k_kara, h0, h2, h3);
+                sm_acc_add_u64(acc_lo[6][tid], acc_mid[6][tid], acc_hi[6][tid], uint64_t{h0} * ax0);
+                sm_acc_add_u64(acc_lo[7][tid], acc_mid[7][tid], acc_hi[7][tid], uint64_t{h2} * ax2);
+                sm_acc_add_u64(acc_lo[8][tid], acc_mid[8][tid], acc_hi[8][tid], uint64_t{h3} * ax3);
+            }
+
+            // u_limbs loop: h_ge_u[u] * d_u -> acc_ge, h_lt_u[u] * d_u -> inner
+            for (uint32_t u = 0u; u < u_limbs; ++u) {
+                load_pair32(wit_tables + (2u + u) * wit_stride_ext + off_ext, sm_b);
+                load_pair32(ext_tables + (8u + u) * ext_stride + off_ext, sm_a);
+                if (tid < 63u) {
+                    uint32_t g0, g2, g3, d0, d2, d3;
+                    eval63_pair_023(sm_a, t_toom, k_kara, g0, g2, g3);
+                    eval63_pair_023(sm_b, t_toom, k_kara, d0, d2, d3);
+                    sm_acc_add_u64(acc_lo[3][tid], acc_mid[3][tid], acc_hi[3][tid], uint64_t{g0} * d0);
+                    sm_acc_add_u64(acc_lo[4][tid], acc_mid[4][tid], acc_hi[4][tid], uint64_t{g2} * d2);
+                    sm_acc_add_u64(acc_lo[5][tid], acc_mid[5][tid], acc_hi[5][tid], uint64_t{g3} * d3);
+                }
+                load_pair32(ext_tables + (8u + u_limbs + u) * ext_stride + off_ext, sm_a);
+                if (tid < 63u) {
+                    uint32_t l0, l2, l3, d0, d2, d3;
+                    eval63_pair_023(sm_a, t_toom, k_kara, l0, l2, l3);
+                    eval63_pair_023(sm_b, t_toom, k_kara, d0, d2, d3);
+                    in0.add_u64(uint64_t{l0} * d0);
+                    in1.add_u64(uint64_t{l2} * d2);
+                    in2.add_u64(uint64_t{l3} * d3);
+                }
+            }
+
+            // Store reduced inner[0..2] coordinates into SMEM, then interpolate & multiply by aux.
+            if (tid < 63u) {
+                sm_inner[0][tid] = in0.reduce();
+                sm_inner[1][tid] = in1.reduce();
+                sm_inner[2][tid] = in2.reduce();
+            }
+            accumulate_inner_aux_pt(sm_inner[0], sm_prod, acc_lo[12], acc_mid[12], acc_hi[12],
+                                    tid, t_toom, k_kara, ax0);
+            accumulate_inner_aux_pt(sm_inner[1], sm_prod, acc_lo[13], acc_mid[13], acc_hi[13],
+                                    tid, t_toom, k_kara, ax2);
+            accumulate_inner_aux_pt(sm_inner[2], sm_prod, acc_lo[14], acc_mid[14], acc_hi[14],
+                                    tid, t_toom, k_kara, ax3);
+
+            // Cubic h_cc * (aux * (aux - 1)) -> acc_cc (streams 9, 10, 11)
+            load_pair32(ext_tables + 5u * ext_stride + off_ext, sm_a);
+            uint32_t hc0 = 0u, hc2 = 0u, hc3 = 0u;
+            eval63_pair_023(sm_a, t_toom, k_kara, hc0, hc2, hc3);
+            accumulate_cc_pt(sm_tmp63, sm_prod, acc_lo[9], acc_mid[9], acc_hi[9],
+                             tid, t_toom, k_kara, ax0, one63, hc0);
+            accumulate_cc_pt(sm_tmp63, sm_prod, acc_lo[10], acc_mid[10], acc_hi[10],
+                             tid, t_toom, k_kara, ax2, one63, hc2);
+            accumulate_cc_pt(sm_tmp63, sm_prod, acc_lo[11], acc_mid[11], acc_hi[11],
+                             tid, t_toom, k_kara, ax3, one63, hc3);
+        }
+    }
+
+    // Interpolate all active streams (15 for Stage A/v1, 18 for Stage B v3) once per CTA
+    // and atomically accumulate into out_acc.
+    __syncthreads();
+    for (unsigned s = 0u; s < num_streams; ++s) {
+        if (tid < 63u) {
+            sm_tmp63[tid] = sm_acc_reduce(acc_lo[s][tid], acc_mid[s][tid], acc_hi[s][tid]);
+        }
+        interp63_to_smem16(sm_tmp63, sm_prod);
+        if (tid < 16u) {
+            uint32_t val = sm_prod[tid];
+            if (!is_v3 && s >= 12u && s < 15u) {
+                val = sub(val, lin_slot6[s - 12u][tid]);
+            } else if (is_v3 && s < 3u) {
+                val = add(val, lin_slot6[s][tid]);
+            }
+            atomic_add_m31(out_acc + s * 16u + tid, val);
+        }
+        __syncthreads();
+    }
+
+    // CWE-14 resistant SMEM wipe before exit.
+    cc_volatile_zero_u32<18u * 64u>(acc_lo);
+    cc_volatile_zero_u32<18u * 64u>(acc_mid);
+    cc_volatile_zero_u32<18u * 64u>(acc_hi);
+    cc_volatile_zero_u32<3u * 16u>(lin_slot6);
+    cc_volatile_zero_u32<32u>(sm_a);
+    cc_volatile_zero_u32<32u>(sm_b);
+    cc_volatile_zero_u32<32u>(sm_aux);
+    cc_volatile_zero_u32<64u>(sm_tmp63);
+    cc_volatile_zero_u32<16u>(sm_prod);
+    cc_volatile_zero_u32<3u * 64u>(sm_inner);
+    __syncthreads();
+}
+
+// 6. LogUp binary fraction-tree leaf join directly from HBM M31 queries[2*leaf_pairs]:
+//    alpha_pair = [alpha (16 u32), alpha^2 (16 u32)].
+//    Unweighted (weights_ext16 == nullptr):
+//      num = 2*alpha - (q0 + q1), den = alpha^2 - alpha*(q0 + q1) + q0*q1 (0 Ext16*Ext16 muls).
+//    Weighted (weights_ext16 != nullptr, Stage B cell_lut_gkr):
+//      num = (w0 + w1)*alpha - w0*q1 - w1*q0, den = alpha^2 - alpha*(q0 + q1) + q0*q1.
+extern "C" __global__ __launch_bounds__(128)
+void oboro_cc_gkr_leaf_join_sm90(const uint32_t* queries_m31, const uint32_t* weights_ext16,
+                                 const uint32_t* alpha_pair, uint32_t* dst_pairs,
+                                 uint32_t leaf_pairs) {
+    using namespace oboro_cc_sc_detail;
+    if (leaf_pairs == 0u || blockDim.x != 128u || blockDim.y != 1u || blockDim.z != 1u ||
+        gridDim.y != 1u || gridDim.z != 1u) {
+        asm volatile("trap;");
+        return;
+    }
+    __shared__ uint32_t sm_alpha[16];
+    __shared__ uint32_t sm_alpha_sq[16];
+    __shared__ uint32_t alpha_toom[7][4];
+    if (threadIdx.x < 16u) {
+        const uint32_t a = alpha_pair[threadIdx.x];
+        const uint32_t a2 = alpha_pair[16u + threadIdx.x];
+        check_canonical(a);
+        check_canonical(a2);
+        sm_alpha[threadIdx.x] = a;
+        sm_alpha_sq[threadIdx.x] = a2;
+    }
+    if (weights_ext16 != nullptr) {
+        precompute_toom7_smem(alpha_pair, alpha_toom);
+    }
+    __syncthreads();
+
+    if (weights_ext16 == nullptr) {
+        const unsigned limb = threadIdx.x & 15u;
+        const unsigned elem = threadIdx.x >> 4; // 0..7
+        const uint32_t a_l = sm_alpha[limb];
+        const uint32_t two_a_l = dbl(a_l);
+        const uint32_t a2_l = sm_alpha_sq[limb];
+        for (uint64_t i = uint64_t{blockIdx.x} * 8u + elem; i < leaf_pairs;
+             i += uint64_t{gridDim.x} * 8u) {
+            const uint32_t q0 = queries_m31[2ull * i];
+            const uint32_t q1 = queries_m31[2ull * i + 1ull];
+            check_canonical(q0);
+            check_canonical(q1);
+            const uint32_t s = add(q0, q1);
+            const uint32_t p = mul(q0, q1);
+            uint32_t num_v = two_a_l;
+            uint32_t den_v = sub(a2_l, mul(a_l, s));
+            if (limb == 0u) {
+                num_v = sub(num_v, s);
+                den_v = add(den_v, p);
+            }
+            dst_pairs[i * 32u + limb] = num_v;
+            dst_pairs[i * 32u + 16u + limb] = den_v;
+        }
+    } else {
+        for (uint64_t i = uint64_t{blockIdx.x} * 128u + threadIdx.x; i < leaf_pairs;
+             i += uint64_t{gridDim.x} * 128u) {
+            const uint32_t q0 = queries_m31[2ull * i];
+            const uint32_t q1 = queries_m31[2ull * i + 1ull];
+            check_canonical(q0);
+            check_canonical(q1);
+            const uint32_t* p_w0 = weights_ext16 + (2ull * i) * 16u;
+            const uint32_t* p_w1 = weights_ext16 + (2ull * i + 1ull) * 16u;
+            for (unsigned k = 0u; k < 16u; ++k) {
+                check_canonical(p_w0[k]);
+                check_canonical(p_w1[k]);
+            }
+            const Ext16 sum_w = ext16_add(load_ext16(p_w0), load_ext16(p_w1));
+            const Ext16 prod = ext16_mul_pre_toom(sum_w, alpha_toom);
+            const uint32_t s = add(q0, q1);
+            const uint32_t p = mul(q0, q1);
+            uint32_t* out_num = dst_pairs + i * 32u;
+            uint32_t* out_den = out_num + 16u;
+            store_ext16(out_num, prod);
+            for (unsigned k = 0u; k < 16u; ++k) {
+                const uint32_t term = add(mul(p_w0[k], q1), mul(p_w1[k], q0));
+                out_num[k] = sub(out_num[k], term);
+                uint32_t dv = sub(sm_alpha_sq[k], mul(sm_alpha[k], s));
+                if (k == 0u) dv = add(dv, p);
+                out_den[k] = dv;
+            }
+        }
+    }
+    __syncthreads();
+    cc_volatile_zero_u32<16u>(sm_alpha);
+    cc_volatile_zero_u32<16u>(sm_alpha_sq);
+    cc_volatile_zero_u32<7u * 4u>(alpha_toom);
+    __syncthreads();
+}
+
+// 7. LogUp binary fraction-tree internal level join (eta_words == nullptr) OR
+//    GKR internal layer state initialization (eta_words != nullptr):
+//    - eta_words == nullptr: dst[i] = (l.num*r.den + r.num*l.den, l.den*r.den) (32 u32/pair).
+//    - eta_words != nullptr: dst[i] = [l.num, l.den, r.den, r.num + eta*r.den] (64 u32/pair).
+extern "C" __global__ __launch_bounds__(64)
+void oboro_cc_gkr_layer_join_sm90(const uint32_t* src_pairs, const uint32_t* eta_words,
+                                  uint32_t* dst, uint32_t pairs) {
+    using namespace oboro_cc_sc_detail;
+    if (pairs == 0u || blockDim.x != 64u || blockDim.y != 1u || blockDim.z != 1u ||
+        gridDim.y != 1u || gridDim.z != 1u) {
+        asm volatile("trap;");
+        return;
+    }
+    const unsigned tid = threadIdx.x;
+    const unsigned t_toom = tid / 9u;
+    const unsigned k_kara = tid % 9u;
+
+    __shared__ uint32_t sm_pair[64]; // [l.num(16), l.den(16), r.num(16), r.den(16)]
+    __shared__ uint32_t sm_eta[16];
+    __shared__ uint32_t sm_p0[64];
+    __shared__ uint32_t sm_p1[64];
+    __shared__ uint32_t sm_out[32];
+
+    uint32_t eta_c = 0u;
+    if (eta_words != nullptr) {
+        if (tid < 16u) {
+            const uint32_t ev = eta_words[tid];
+            check_canonical(ev);
+            sm_eta[tid] = ev;
+        }
+        __syncthreads();
+        if (tid < 63u) {
+            eta_c = eval63_coord(sm_eta, t_toom, k_kara);
+        }
+    }
+
+    for (uint32_t i = blockIdx.x; i < pairs; i += gridDim.x) {
+        // 100% coalesced 256-byte load of (l.num, l.den, r.num, r.den)
+        const uint32_t v = src_pairs[size_t{i} * 64u + tid];
+        check_canonical(v);
+        sm_pair[tid] = v;
+        __syncthreads();
+
+        if (eta_words == nullptr) {
+            if (tid < 63u) {
+                const uint32_t ln = eval63_coord(sm_pair + 0u, t_toom, k_kara);
+                const uint32_t ld = eval63_coord(sm_pair + 16u, t_toom, k_kara);
+                const uint32_t rn = eval63_coord(sm_pair + 32u, t_toom, k_kara);
+                const uint32_t rd = eval63_coord(sm_pair + 48u, t_toom, k_kara);
+                sm_p0[tid] = add(mul(ln, rd), mul(rn, ld));
+                sm_p1[tid] = mul(ld, rd);
+            }
+            __syncthreads();
+            if (tid == 0u) {
+                store_ext16(sm_out + 0u, interp63_from_smem(sm_p0));
+                store_ext16(sm_out + 16u, interp63_from_smem(sm_p1));
+            }
+            __syncthreads();
+            if (tid < 32u) {
+                dst[size_t{i} * 32u + tid] = sm_out[tid];
+            }
+        } else {
+            // dst[i] = [l.num, l.den, r.den, r.num + eta * r.den]
+            if (tid < 63u) {
+                const uint32_t rd = eval63_coord(sm_pair + 48u, t_toom, k_kara);
+                sm_p0[tid] = mul(rd, eta_c);
+            }
+            __syncthreads();
+            if (tid == 0u) {
+                store_ext16(sm_out, interp63_from_smem(sm_p0));
+            }
+            __syncthreads();
+            uint32_t out_w;
+            if (tid < 32u) {
+                out_w = sm_pair[tid];               // l.num (0..15), l.den (16..31)
+            } else if (tid < 48u) {
+                out_w = sm_pair[tid + 16u];         // r.den (32..47 <- 48..63)
+            } else {
+                const unsigned k = tid - 48u;
+                out_w = add(sm_pair[32u + k], sm_out[k]); // r.num + eta*r.den
+            }
+            dst[size_t{i} * 64u + tid] = out_w;
+        }
+        __syncthreads();
+    }
+
+    cc_volatile_zero_u32<64u>(sm_pair);
+    cc_volatile_zero_u32<16u>(sm_eta);
+    cc_volatile_zero_u32<64u>(sm_p0);
+    cc_volatile_zero_u32<64u>(sm_p1);
+    cc_volatile_zero_u32<32u>(sm_out);
+    __syncthreads();
+}
+
+// 8. LogUp GKR binary fraction-tree cubic sumcheck round evaluator:
+//    mode == 0 (internal state[2*half][4] = [ln, ld, rd, rc]):
+//      out[3][16] = sum_j eq(t) * (ln(t)*rd(t) + ld(t)*rc(t)) at t in {0, 2, 3}.
+//    mode == 1 (leaf state[2*half][3] = [ld, rd, rc]):
+//      out[3][16] = sum_j eq(t) * (rd(t) + ld(t)*rc(t)) at t in {0, 2, 3}.
+//    mode == 2 (leaf round 0 directly over M31 queries[4*half], zero Ext16*Ext16 muls):
+//      out[9][16] = [acc0[0..2], acc1[0..2], acc2[0..2]] at t in {0, 2, 3}.
+extern "C" __global__ __launch_bounds__(64)
+void oboro_cc_gkr_cubic_sm90(const uint32_t* eq_tbl, const uint32_t* state_or_queries,
+                             uint32_t* out_acc, uint32_t half, uint32_t mode) {
+    using namespace oboro_cc_sc_detail;
+    if (half == 0u || mode > 2u || blockDim.x != 64u || blockDim.y != 1u || blockDim.z != 1u ||
+        gridDim.y != 1u || gridDim.z != 1u) {
+        asm volatile("trap;");
+        return;
+    }
+    const unsigned tid = threadIdx.x;
+    const unsigned t_toom = tid / 9u;
+    const unsigned k_kara = tid % 9u;
+
+    __shared__ uint32_t acc_lo[9][64];
+    __shared__ uint32_t acc_mid[9][64];
+    __shared__ uint32_t acc_hi[9][64];
+    __shared__ uint32_t sm_eq[32];
+    __shared__ uint32_t sm_s0[64];
+    __shared__ uint32_t sm_s1[64];
+    __shared__ uint32_t sm_tmp63[64];
+    __shared__ uint32_t sm_prod[16];
+
+    for (unsigned s = 0u; s < 9u; ++s) {
+        acc_lo[s][tid] = 0u;
+        acc_mid[s][tid] = 0u;
+        acc_hi[s][tid] = 0u;
+    }
+    __syncthreads();
+
+    if (mode == 2u) {
+        // Leaf round 0 directly over base-field M31 queries[4*half] (0 Ext16*Ext16 muls).
+        const unsigned grp = tid >> 4;   // 0..3 (4 quads per step)
+        const unsigned limb = tid & 15u; // 0..15
+        for (uint64_t j = uint64_t{blockIdx.x} * 4u + grp; j < half;
+             j += uint64_t{gridDim.x} * 4u) {
+            const uint32_t e0_l = eq_tbl[(2ull * j) * 16u + limb];
+            const uint32_t e1_l = eq_tbl[(2ull * j + 1ull) * 16u + limb];
+            const uint32_t q0 = state_or_queries[4ull * j + 0u];
+            const uint32_t q1 = state_or_queries[4ull * j + 1u];
+            const uint32_t q2 = state_or_queries[4ull * j + 2u];
+            const uint32_t q3 = state_or_queries[4ull * j + 3u];
+            check_canonical(e0_l); check_canonical(e1_l);
+            check_canonical(q0); check_canonical(q1);
+            check_canonical(q2); check_canonical(q3);
+
+            uint32_t ev[3], ql[3], qr[3];
+            interp023_scalar(e0_l, e1_l, ev[0], ev[1], ev[2]);
+            interp023_scalar(q0, q2, ql[0], ql[1], ql[2]);
+            interp023_scalar(q1, q3, qr[0], qr[1], qr[2]);
+            #pragma unroll
+            for (unsigned pt = 0u; pt < 3u; ++pt) {
+                const uint32_t s = add(ql[pt], qr[pt]);
+                const uint32_t p = mul(ql[pt], qr[pt]);
+                sm_acc_add_u64(acc_lo[pt][tid], acc_mid[pt][tid], acc_hi[pt][tid], uint64_t{ev[pt]});
+                sm_acc_add_u64(acc_lo[3u + pt][tid], acc_mid[3u + pt][tid], acc_hi[3u + pt][tid],
+                               uint64_t{ev[pt]} * s);
+                sm_acc_add_u64(acc_lo[6u + pt][tid], acc_mid[6u + pt][tid], acc_hi[6u + pt][tid],
+                               uint64_t{ev[pt]} * p);
+            }
+        }
+        __syncthreads();
+        if (grp == 0u) {
+            for (unsigned s = 0u; s < 9u; ++s) {
+                uint32_t sum = 0u;
+                #pragma unroll
+                for (unsigned g = 0u; g < 4u; ++g) {
+                    const unsigned slot = g * 16u + limb;
+                    sum = add(sum, sm_acc_reduce(acc_lo[s][slot], acc_mid[s][slot], acc_hi[s][slot]));
+                }
+                atomic_add_m31(out_acc + s * 16u + limb, sum);
+            }
+        }
+    } else if (mode == 0u) {
+        // Internal GKR layer: state[2*j] = [ln, ld, rd, rc] (64 u32), state[2*j+1] (64 u32).
+        for (uint32_t j = blockIdx.x; j < half; j += gridDim.x) {
+            load_pair32(eq_tbl + size_t{2u} * j * 16u, sm_eq);
+            const uint32_t v0 = state_or_queries[size_t{2u} * j * 64u + tid];
+            const uint32_t v1 = state_or_queries[(size_t{2u} * j + 1u) * 64u + tid];
+            check_canonical(v0);
+            check_canonical(v1);
+            sm_s0[tid] = v0;
+            sm_s1[tid] = v1;
+            __syncthreads();
+
+            uint32_t eq0 = 0u, eq2 = 0u, eq3 = 0u;
+            uint32_t ln0 = 0u, ln2 = 0u, ln3 = 0u;
+            uint32_t ld0 = 0u, ld2 = 0u, ld3 = 0u;
+            uint32_t rd0 = 0u, rd2 = 0u, rd3 = 0u;
+            uint32_t rc0 = 0u, rc2 = 0u, rc3 = 0u;
+            if (tid < 63u) {
+                eval63_pair_023(sm_eq, t_toom, k_kara, eq0, eq2, eq3);
+                interp023_scalar(eval63_coord(sm_s0 + 0u, t_toom, k_kara),
+                                 eval63_coord(sm_s1 + 0u, t_toom, k_kara),
+                                 ln0, ln2, ln3);
+                interp023_scalar(eval63_coord(sm_s0 + 16u, t_toom, k_kara),
+                                 eval63_coord(sm_s1 + 16u, t_toom, k_kara),
+                                 ld0, ld2, ld3);
+                interp023_scalar(eval63_coord(sm_s0 + 32u, t_toom, k_kara),
+                                 eval63_coord(sm_s1 + 32u, t_toom, k_kara),
+                                 rd0, rd2, rd3);
+                interp023_scalar(eval63_coord(sm_s0 + 48u, t_toom, k_kara),
+                                 eval63_coord(sm_s1 + 48u, t_toom, k_kara),
+                                 rc0, rc2, rc3);
+            }
+            accumulate_gkr_internal_pt(sm_tmp63, sm_prod, acc_lo[0], acc_mid[0], acc_hi[0],
+                                       tid, t_toom, k_kara, eq0, ln0, ld0, rd0, rc0);
+            accumulate_gkr_internal_pt(sm_tmp63, sm_prod, acc_lo[1], acc_mid[1], acc_hi[1],
+                                       tid, t_toom, k_kara, eq2, ln2, ld2, rd2, rc2);
+            accumulate_gkr_internal_pt(sm_tmp63, sm_prod, acc_lo[2], acc_mid[2], acc_hi[2],
+                                       tid, t_toom, k_kara, eq3, ln3, ld3, rd3, rc3);
+        }
+        for (unsigned pt = 0u; pt < 3u; ++pt) {
+            if (tid < 63u) {
+                sm_tmp63[tid] = sm_acc_reduce(acc_lo[pt][tid], acc_mid[pt][tid], acc_hi[pt][tid]);
+            }
+            interp63_to_smem16(sm_tmp63, sm_prod);
+            if (tid < 16u) {
+                atomic_add_m31(out_acc + pt * 16u + tid, sm_prod[tid]);
+            }
+            __syncthreads();
+        }
+    } else {
+        // Leaf GKR layer rounds 1..d: leaf_state[2*j] = [ld, rd, rc] (48 u32).
+        for (uint32_t j = blockIdx.x; j < half; j += gridDim.x) {
+            load_pair32(eq_tbl + size_t{2u} * j * 16u, sm_eq);
+            if (tid < 48u) {
+                const uint32_t v0 = state_or_queries[size_t{2u} * j * 48u + tid];
+                const uint32_t v1 = state_or_queries[(size_t{2u} * j + 1u) * 48u + tid];
+                check_canonical(v0);
+                check_canonical(v1);
+                sm_s0[tid] = v0;
+                sm_s1[tid] = v1;
+            }
+            __syncthreads();
+
+            uint32_t eq0 = 0u, eq2 = 0u, eq3 = 0u;
+            uint32_t ld0 = 0u, ld2 = 0u, ld3 = 0u;
+            uint32_t rd0 = 0u, rd2 = 0u, rd3 = 0u;
+            uint32_t rc0 = 0u, rc2 = 0u, rc3 = 0u;
+            if (tid < 63u) {
+                eval63_pair_023(sm_eq, t_toom, k_kara, eq0, eq2, eq3);
+                interp023_scalar(eval63_coord(sm_s0 + 0u, t_toom, k_kara),
+                                 eval63_coord(sm_s1 + 0u, t_toom, k_kara),
+                                 ld0, ld2, ld3);
+                interp023_scalar(eval63_coord(sm_s0 + 16u, t_toom, k_kara),
+                                 eval63_coord(sm_s1 + 16u, t_toom, k_kara),
+                                 rd0, rd2, rd3);
+                interp023_scalar(eval63_coord(sm_s0 + 32u, t_toom, k_kara),
+                                 eval63_coord(sm_s1 + 32u, t_toom, k_kara),
+                                 rc0, rc2, rc3);
+            }
+            accumulate_gkr_leaf_pt(sm_tmp63, sm_prod, acc_lo[0], acc_mid[0], acc_hi[0],
+                                   tid, t_toom, k_kara, eq0, ld0, rd0, rc0);
+            accumulate_gkr_leaf_pt(sm_tmp63, sm_prod, acc_lo[1], acc_mid[1], acc_hi[1],
+                                   tid, t_toom, k_kara, eq2, ld2, rd2, rc2);
+            accumulate_gkr_leaf_pt(sm_tmp63, sm_prod, acc_lo[2], acc_mid[2], acc_hi[2],
+                                   tid, t_toom, k_kara, eq3, ld3, rd3, rc3);
+        }
+        for (unsigned pt = 0u; pt < 3u; ++pt) {
+            if (tid < 63u) {
+                sm_tmp63[tid] = sm_acc_reduce(acc_lo[pt][tid], acc_mid[pt][tid], acc_hi[pt][tid]);
+            }
+            interp63_to_smem16(sm_tmp63, sm_prod);
+            if (tid < 16u) {
+                atomic_add_m31(out_acc + pt * 16u + tid, sm_prod[tid]);
+            }
+            __syncthreads();
+        }
+    }
+
+    __syncthreads();
+    cc_volatile_zero_u32<9u * 64u>(acc_lo);
+    cc_volatile_zero_u32<9u * 64u>(acc_mid);
+    cc_volatile_zero_u32<9u * 64u>(acc_hi);
+    cc_volatile_zero_u32<32u>(sm_eq);
+    cc_volatile_zero_u32<64u>(sm_s0);
+    cc_volatile_zero_u32<64u>(sm_s1);
+    cc_volatile_zero_u32<64u>(sm_tmp63);
+    cc_volatile_zero_u32<16u>(sm_prod);
+    __syncthreads();
+}
+
+// 9. LogUp GKR leaf round-0 fold directly from M31 queries[4*quads] -> leaf_state[quads][3]:
+//    params[5][16] = [alpha, r0, eta, one_plus_eta_alpha, eta_r0] (80 u32).
+//    ld = (alpha - q0) - r0*(q2 - q0)
+//    rd = (alpha - q1) - r0*(q3 - q1)
+//    rc = one_plus_eta_alpha - eta*q1 - eta_r0*(q3 - q1)
+//    Zero Ext16*Ext16 muls!
+extern "C" __global__ __launch_bounds__(256)
+void oboro_cc_gkr_leaf_fold0_sm90(const uint32_t* queries_m31, const uint32_t* params,
+                                  uint32_t* leaf_state, uint32_t quads) {
+    using namespace oboro_cc_sc_detail;
+    if (quads == 0u || blockDim.x != 256u || blockDim.y != 1u || blockDim.z != 1u ||
+        gridDim.y != 1u || gridDim.z != 1u) {
+        asm volatile("trap;");
+        return;
+    }
+    const unsigned tid = threadIdx.x;
+    const unsigned limb = tid & 15u;
+    const unsigned elem = tid >> 4; // 0..15
+
+    const uint32_t alpha_l = params[0u * 16u + limb];
+    const uint32_t r0_l = params[1u * 16u + limb];
+    const uint32_t eta_l = params[2u * 16u + limb];
+    const uint32_t opea_l = params[3u * 16u + limb];
+    const uint32_t er0_l = params[4u * 16u + limb];
+    check_canonical(alpha_l);
+    check_canonical(r0_l);
+    check_canonical(eta_l);
+    check_canonical(opea_l);
+    check_canonical(er0_l);
+
+    for (uint64_t i = uint64_t{blockIdx.x} * 16u + elem; i < quads;
+         i += uint64_t{gridDim.x} * 16u) {
+        const uint32_t q0 = queries_m31[4ull * i + 0u];
+        const uint32_t q1 = queries_m31[4ull * i + 1u];
+        const uint32_t q2 = queries_m31[4ull * i + 2u];
+        const uint32_t q3 = queries_m31[4ull * i + 3u];
+        check_canonical(q0); check_canonical(q1);
+        check_canonical(q2); check_canonical(q3);
+
+        const uint32_t d_l = sub(q2, q0);
+        const uint32_t d_r = sub(q3, q1);
+        uint32_t ld_v = sub(alpha_l, mul(r0_l, d_l));
+        uint32_t rd_v = sub(alpha_l, mul(r0_l, d_r));
+        if (limb == 0u) {
+            ld_v = sub(ld_v, q0);
+            rd_v = sub(rd_v, q1);
+        }
+        const uint32_t rc_v = sub(sub(opea_l, mul(eta_l, q1)), mul(er0_l, d_r));
+        uint32_t* dst = leaf_state + i * 48u;
+        dst[0u + limb] = ld_v;
+        dst[16u + limb] = rd_v;
+        dst[32u + limb] = rc_v;
+    }
+}
+
+// 10. Multi-point evaluation folding degree-2 sumcheck round evaluator:
+//     out_m02[2][16] = [sum_j eq[2j]*w[2j], sum_j (2*eq[2j+1]-eq[2j])*(2*w[2j+1]-w[2j])].
+extern "C" __global__ __launch_bounds__(64)
+void oboro_cc_quad_round_sm90(const uint32_t* eq_comb, const uint32_t* w_batched,
+                              uint32_t* out_m02, uint32_t half) {
+    using namespace oboro_cc_sc_detail;
+    if (half == 0u || blockDim.x != 64u || blockDim.y != 1u || blockDim.z != 1u ||
+        gridDim.y != 1u || gridDim.z != 1u) {
+        asm volatile("trap;");
+        return;
+    }
+    const unsigned tid = threadIdx.x;
+    const unsigned t_toom = tid / 9u;
+    const unsigned k_kara = tid % 9u;
+
+    __shared__ uint32_t sm_a[32];
+    __shared__ uint32_t sm_b[32];
+    __shared__ uint32_t sm_tmp63[64];
+    __shared__ uint32_t sm_prod[16];
+
+    Acc96 acc0{0u, 0u, 0u};
+    Acc96 acc2{0u, 0u, 0u};
+
+    for (uint32_t j = blockIdx.x; j < half; j += gridDim.x) {
+        load_pair32(eq_comb + size_t{2u} * j * 16u, sm_a);
+        load_pair32(w_batched + size_t{2u} * j * 16u, sm_b);
+        if (tid < 63u) {
+            const uint32_t e0 = eval63_coord(sm_a + 0u, t_toom, k_kara);
+            const uint32_t e1 = eval63_coord(sm_a + 16u, t_toom, k_kara);
+            const uint32_t w0 = eval63_coord(sm_b + 0u, t_toom, k_kara);
+            const uint32_t w1 = eval63_coord(sm_b + 16u, t_toom, k_kara);
+            const uint32_t e2 = double_sub(e1, e0);
+            const uint32_t w2 = double_sub(w1, w0);
+            acc0.add_u64(uint64_t{e0} * w0);
+            acc2.add_u64(uint64_t{e2} * w2);
+        }
+        __syncthreads();
+    }
+
+    if (tid < 63u) sm_tmp63[tid] = acc0.reduce();
+    interp63_to_smem16(sm_tmp63, sm_prod);
+    if (tid < 16u) atomic_add_m31(out_m02 + 0u + tid, sm_prod[tid]);
+    __syncthreads();
+
+    if (tid < 63u) sm_tmp63[tid] = acc2.reduce();
+    interp63_to_smem16(sm_tmp63, sm_prod);
+    if (tid < 16u) atomic_add_m31(out_m02 + 16u + tid, sm_prod[tid]);
+    __syncthreads();
+
+    cc_volatile_zero_u32<32u>(sm_a);
+    cc_volatile_zero_u32<32u>(sm_b);
+    cc_volatile_zero_u32<64u>(sm_tmp63);
+    cc_volatile_zero_u32<16u>(sm_prod);
+    __syncthreads();
+}
