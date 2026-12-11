@@ -1,11 +1,12 @@
-//! Mandatory constructive negative controls (`nc21_1`..`nc21_4`) for RFC-0015 Stage B
-//! committed BF16 unary operator links (`OBRU` v1: `Exp`, `Sigmoid`, `SiLU`) and end-to-end
+//! Mandatory constructive negative controls (`nc21_1`..`nc21_5`) for RFC-0015 Stage B
+//! committed BF16 unary operator links (`OBRU` v2: `Exp`, `Sigmoid`, `SiLU`) and end-to-end
 //! nonlinear MLP chaining (`W_0 -> SiLU -> W_1` with ZERO hidden `OBRY` frames on disk!).
 
 #[cfg(feature = "proving")]
 use oboro::core::{sha512, M31};
 use oboro::core::{Ext16M31 as F, ExtensionField, RegimeFlags, WireError, WireLimits, M31_PRIME};
-use oboro::public_bf16_projection::stage_b_unary::decode_obru_v1;
+use oboro::public_bf16_projection::obrs_packed::EXT16_PACKED_BYTES;
+use oboro::public_bf16_projection::stage_b_unary::{decode_obru_v1, decode_obru_v2};
 use oboro::{OboroError, VerifyError};
 
 #[cfg(feature = "proving")]
@@ -751,4 +752,245 @@ fn nc21_4_obru_wire_header_zk_flag_noncanonical_and_trailing_bytes_rejected() {
     let mut trailing = payload.clone();
     trailing.push(0x00);
     assert!(decode_obru_v1(&make_frame(*b"OBRU", 1, [0, 0], &trailing), &limits).is_err());
+}
+
+#[test]
+fn nc21_5_obru_v2_version_separation_compact_gkr_and_pair_mu_guards_rejected() {
+    let limits = WireLimits::default();
+    let make_frame = |magic: [u8; 4], version: u16, reserved: [u8; 2], payload: &[u8]| -> Vec<u8> {
+        let mut out = Vec::with_capacity(16 + payload.len());
+        out.extend_from_slice(&magic);
+        out.extend_from_slice(&version.to_le_bytes());
+        out.extend_from_slice(&reserved);
+        out.extend_from_slice(&(payload.len() as u64).to_le_bytes());
+        out.extend_from_slice(payload);
+        out
+    };
+
+    let build_payload = |mu_len: u32, mu_bytes: &[u8]| -> Vec<u8> {
+        let mut p = vec![3u8, 0, 0, 0]; // Silu, flags=0, pad=[0, 0]
+        p.extend_from_slice(&1u32.to_le_bytes()); // live_rows = 1
+        p.extend_from_slice(&[0u8; 64 * 2]); // wit_root_out, pair_mu_root
+        p.extend_from_slice(&mu_len.to_le_bytes());
+        p.extend_from_slice(mu_bytes);
+        // depth-0 CompactRangeLookupGkrProof: root (2 * 62 B) + layers_len (0u8)
+        p.extend_from_slice(&[0u8; EXT16_PACKED_BYTES * 2]);
+        p.push(0u8);
+        p.extend_from_slice(&[0u8; EXT16_PACKED_BYTES * 2]); // x_at_r_lut, y_at_r_lut
+        p.extend_from_slice(&1u32.to_le_bytes()); // in_pcs_len = 1
+        p.push(0xAA);
+        p.extend_from_slice(&1u32.to_le_bytes()); // out_pcs_len = 1
+        p.push(0xBB);
+        p
+    };
+
+    // Valid synthetic OBRU v2: 1 pair (key=0 -> 0x00, count=1 -> count-1=0 -> 0x00).
+    let payload = build_payload(1, &[0x00, 0x00]);
+    let valid_obru_v2 = make_frame(*b"OBRU", 2, [0, 0], &payload);
+    let dec = decode_obru_v2(&valid_obru_v2, &limits).unwrap();
+    assert_eq!(dec.pair_mu, vec![(0, 1)]);
+
+    // 1. Strict magic & version separation.
+    assert!(decode_obru_v1(&valid_obru_v2, &limits).is_err());
+    assert!(decode_obru_v2(&make_frame(*b"OBRL", 2, [0, 0], &payload), &limits).is_err());
+    assert!(decode_obru_v2(&make_frame(*b"OBRU", 1, [0, 0], &payload), &limits).is_err());
+    assert!(decode_obru_v2(&make_frame(*b"OBRU", 3, [0, 0], &payload), &limits).is_err());
+    assert!(decode_obru_v2(&make_frame(*b"OBRU", 2, [0, 1], &payload), &limits).is_err());
+
+    // 2. Unknown op, ZK_TV0, unknown flag, non-zero body pad, live_rows == 0.
+    for bad_op in [0u8, 4] {
+        let mut p = payload.clone();
+        p[0] = bad_op;
+        assert!(decode_obru_v2(&make_frame(*b"OBRU", 2, [0, 0], &p), &limits).is_err());
+    }
+    let mut zk_p = payload.clone();
+    zk_p[1] = RegimeFlags::ZK_TV0;
+    assert!(matches!(
+        decode_obru_v2(&make_frame(*b"OBRU", 2, [0, 0], &zk_p), &limits).unwrap_err(),
+        OboroError::Verify(VerifyError::ConfidentialProfileUnavailable)
+    ));
+    let mut flag_p = payload.clone();
+    flag_p[1] = 0x80;
+    assert!(matches!(
+        decode_obru_v2(&make_frame(*b"OBRU", 2, [0, 0], &flag_p), &limits).unwrap_err(),
+        OboroError::Wire(WireError::InvalidRegimeFlags { flags: 0x80 })
+    ));
+    let mut pad_p = payload.clone();
+    pad_p[2] = 1;
+    assert!(decode_obru_v2(&make_frame(*b"OBRU", 2, [0, 0], &pad_p), &limits).is_err());
+    let mut zero_live = payload.clone();
+    zero_live[4..8].copy_from_slice(&0u32.to_le_bytes());
+    assert!(decode_obru_v2(&make_frame(*b"OBRU", 2, [0, 0], &zero_live), &limits).is_err());
+
+    // 3. pair_mu guards: mu_len == 0, overlong ULEB128 gap/cnt, key overflow, count > 2^27.
+    assert!(decode_obru_v2(
+        &make_frame(*b"OBRU", 2, [0, 0], &build_payload(0, &[])),
+        &limits
+    )
+    .is_err());
+    assert!(decode_obru_v2(
+        &make_frame(*b"OBRU", 2, [0, 0], &build_payload(1, &[0x80, 0x00, 0x00])),
+        &limits
+    )
+    .is_err());
+    assert!(decode_obru_v2(
+        &make_frame(*b"OBRU", 2, [0, 0], &build_payload(1, &[0x00, 0x80, 0x00])),
+        &limits
+    )
+    .is_err());
+    // Key overflow: first key = u32::MAX ([0xff, 0xff, 0xff, 0xff, 0x0f]), second entry -> prev + 1 overflows u32!
+    assert!(decode_obru_v2(
+        &make_frame(
+            *b"OBRU",
+            2,
+            [0, 0],
+            &build_payload(2, &[0xff, 0xff, 0xff, 0xff, 0x0f, 0x00, 0x00, 0x00]),
+        ),
+        &limits,
+    )
+    .is_err());
+    // Count > MAX_LOOKUP_PARTITION_SIZE (2^27): cnt_m1 = 2^27 -> [0x80, 0x80, 0x80, 0x40] -> cnt = 2^27 + 1 rejected!
+    assert!(decode_obru_v2(
+        &make_frame(
+            *b"OBRU",
+            2,
+            [0, 0],
+            &build_payload(1, &[0x00, 0x80, 0x80, 0x80, 0x40]),
+        ),
+        &limits,
+    )
+    .is_err());
+
+    // 4. Noncanonical M31_PRIME in packed 31-bit x_at_r_lut & trailing byte rejected.
+    let x_off = 4 + 4 + 128 + 4 + 2 + 2 * EXT16_PACKED_BYTES + 1;
+    let mut bad_x = payload.clone();
+    bad_x[x_off] = 0xff;
+    bad_x[x_off + 1] = 0xff;
+    bad_x[x_off + 2] = 0xff;
+    bad_x[x_off + 3] = 0x7f;
+    assert!(decode_obru_v2(&make_frame(*b"OBRU", 2, [0, 0], &bad_x), &limits).is_err());
+    let mut trailing = valid_obru_v2.clone();
+    trailing.push(0x00);
+    assert!(decode_obru_v2(&trailing, &limits).is_err());
+
+    // 5. End-to-end version downgrade & strict byte-reduction check under `proving`.
+    #[cfg(feature = "proving")]
+    {
+        use oboro::cuda::CpuReferenceGpuBackend;
+        use oboro::ir::native_fp::Bf16Unary;
+        use oboro::public_bf16_projection::stage_b_chain::prove_stage_b_anchor_layer;
+        use oboro::public_bf16_projection::stage_b_unary::{
+            prove_stage_b_unary_link, verify_stage_b_unary_link,
+        };
+        use oboro::public_bf16_projection::succinct::default_witness_pcs_schedule;
+
+        let layer = build_layer(
+            8,
+            4,
+            2,
+            vec![0x3f80u16, 0xbf80, 0x4000, 0x3f00]
+                .into_iter()
+                .cycle()
+                .take(32)
+                .collect(),
+            155,
+            0,
+        );
+        let x0: Vec<Vec<u16>> = (0..16)
+            .map(|p| {
+                if p % 2 == 0 {
+                    vec![0x3f80, 0x4000, 0xbf80, 0x3f00]
+                } else {
+                    vec![0xbf80, 0x3f80, 0x4040, 0x0000]
+                }
+            })
+            .collect();
+        let (y0, d0, wl0, ws0) = forward_linear(&layer, &x0, 810);
+        let (b0, s0) = salts_for(&wl0, 0x82);
+        let (rec0, state0) = prove_stage_b_anchor_layer(
+            &layer.anchor,
+            &layer.context,
+            &x0,
+            &y0,
+            &d0,
+            &CpuReferenceGpuBackend,
+            &layer.packed_weights,
+            &layer.weight_tree,
+            &layer.columns.as_slice(),
+            layer.w_succ_salts.clone(),
+            &wl0,
+            &ws0,
+            b0,
+            s0,
+            false,
+            &limits,
+        )
+        .unwrap();
+        let commit0 = layer
+            .anchor
+            .verify_stage_b_committed_projection(&layer.context, &x0, &rec0, &wl0, &ws0, &limits)
+            .unwrap();
+        let out_words: Vec<Vec<u16>> = y0
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .map(|&w| canonical_unary_output(Bf16Unary::Silu, w))
+                    .collect()
+            })
+            .collect();
+        let (wl_u, ws_u) = default_witness_pcs_schedule(1, commit0.padded_rows, 860);
+        let (bu, su) = salts_for(&wl_u, 0x86);
+        let (_, in_su) = salts_for(&wl0, 0x8a);
+        let (rec_u, _) = prove_stage_b_unary_link(
+            Bf16Unary::Silu,
+            &state0,
+            &out_words,
+            in_su,
+            &wl_u,
+            &ws_u,
+            bu,
+            su,
+            &limits,
+        )
+        .unwrap();
+
+        assert_eq!(u16::from_le_bytes([rec_u.obru[4], rec_u.obru[5]]), 2);
+        let dec_u = decode_obru_v2(&rec_u.obru, &limits).unwrap();
+        let v1_non_pcs = 16
+            + 4
+            + 4
+            + 128
+            + 4
+            + dec_u.pair_mu.len() * 8
+            + 2 * F::WIRE_BYTES
+            + 4
+            + dec_u
+                .unary_lut_gkr
+                .layers
+                .iter()
+                .map(|l| 4 + l.rounds.len() * 4 * F::WIRE_BYTES + 4 * F::WIRE_BYTES)
+                .sum::<usize>()
+            + 2 * F::WIRE_BYTES;
+        let v2_non_pcs =
+            rec_u.obru.len() - (4 + dec_u.in_pcs_body.len() + 4 + dec_u.out_pcs_body.len());
+        assert!(
+            v2_non_pcs < v1_non_pcs,
+            "OBRU v2 non-PCS ({v2_non_pcs} B) must beat OBRU v1 ({v1_non_pcs} B)"
+        );
+
+        // Downgrading OBRU v2 version header to v1 MUST fail-closed!
+        let mut bad_v1 = rec_u.clone();
+        bad_v1.obru[4..6].copy_from_slice(&1u16.to_le_bytes());
+        assert!(verify_stage_b_unary_link(
+            Bf16Unary::Silu,
+            &commit0,
+            &wl0,
+            &ws0,
+            &bad_v1,
+            &wl_u,
+            &ws_u,
+            &limits,
+        )
+        .is_err());
+    }
 }
