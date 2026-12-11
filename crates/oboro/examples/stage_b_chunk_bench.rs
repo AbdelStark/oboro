@@ -11,7 +11,8 @@ use oboro::ir::native_fp::carry_collapse::build_carry_collapse_witness;
 use oboro::ir::native_fp::{Bf16DigitGrid, Bf16ProjectionContractions};
 use oboro::pcs::LigeritoLevelSpec;
 use oboro::prover::native_projection::Bf16DigitSource;
-use oboro::public_bf16_projection::stage_b::decode_obrb_v1;
+use oboro::public_bf16_projection::obrs_packed::EXT16_PACKED_BYTES;
+use oboro::public_bf16_projection::stage_b::{decode_obrb_v1, decode_obrb_v2};
 use oboro::public_bf16_projection::stage_b_batch::{
     decode_obrc_v1, prove_stage_b_chunk, verify_stage_b_chunk, StageBChunkTileProver,
     StageBChunkTileVerifier,
@@ -300,9 +301,25 @@ fn main() -> Result<(), Box<dyn Error>> {
             &limits,
         )?;
         single_verify_ms += v0.elapsed().as_secs_f64() * 1e3;
-        let (_, _, dec, pcs) = decode_obrb_v1(&rec.obrb, &limits)?;
+        let (_, _, dec, pcs) = decode_obrb_v2(&rec.obrb, &limits)?;
         single_obrb_sum += rec.obrb.len();
-        single_pf_sum += dec.pushforwards.len() * (4 + 4 * 64);
+        let mut pf_key_bytes = 0usize;
+        let mut prev_k: Option<u32> = None;
+        for e in &dec.pushforwards {
+            let mut gap = match prev_k {
+                None => e.key,
+                Some(prev) => e.key - prev - 1,
+            };
+            prev_k = Some(e.key);
+            loop {
+                pf_key_bytes += 1;
+                gap >>= 7;
+                if gap == 0 {
+                    break;
+                }
+            }
+        }
+        single_pf_sum += pf_key_bytes + dec.pushforwards.len() * (4 * EXT16_PACKED_BYTES);
         single_pcs_sum += pcs.len();
     }
 

@@ -1,11 +1,19 @@
 //! End-to-end RFC-0015 Stage B committed-output succinct BF16 single-rounding proofs
-//! (`OBRB` v1 + compact `OBPO` v3), requiring ZERO `OBRY` served-output bytes and ZERO
+//! (`OBRB` v2 + compact `OBPO` v3), requiring ZERO `OBRY` served-output bytes and ZERO
 //! `OBPC` diagonal bytes on disk.
 //!
 //! Hidden-layer BF16 outputs `Y[p, o]` stay committed inside the `W_wit` Circle-Ligerito
 //! matrix (`wit_root`, column `y_col_index`) and are authenticated via a batched weighted
 //! `LogUp-Star` binary fraction-tree GKR lookup over the finite BF16 cell table.
 
+#[cfg(feature = "proving")]
+use super::obrs_packed::{
+    encode_mu_sparse_compact_into, write_ext16_packed31, write_gkr_packed31, write_uleb128,
+};
+use super::obrs_packed::{
+    read_ext16_packed31, read_gkr_packed31, read_mu_sparse_compact, read_uleb128_canon,
+    EXT16_PACKED_BYTES,
+};
 use super::succinct::{
     build_weight_opening_vectors, joint_context_digest, read_f, read_gkr,
     witness_compact_l0_layout, witness_pcs_weights,
@@ -44,7 +52,7 @@ const MAX_STAGE_B_POSITIONS: usize = MAX_SESSION_REPLIES * MAX_REPLY_COHORTS * 3
 /// ZERO `OBRY` bytes and ZERO `OBPC` diagonal bytes!
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StageBCommittedReceipt {
-    /// `OBRB` v1 committed-output rounding proof + compact witness Circle-Ligerito opening.
+    /// `OBRB` v2 committed-output rounding proof + compact witness Circle-Ligerito opening.
     pub obrb: Vec<u8>,
     /// `OBPO` v3 compact registered weight-tile opening bound to `(Hc, wit_root, pf_root, V_W)`.
     pub obpo: Vec<u8>,
@@ -505,8 +513,331 @@ pub fn decode_obrb_v1<'a>(
     ))
 }
 
+/// Encodes `OBRB` v2 canonical compact wire envelope for Stage B committed-output rounding:
+/// - Bijective compact lookup multiplicities (`mu_16`, `mu_14`),
+/// - Strictly ascending canonical delta-ULEB128 pushforward keys + 31-bit packed `Ext16M31`
+///   (`248 B` vs `256 B` per entry + `~2.8 B` saved per key),
+/// - Canonical 31-bit packed `Ext16M31` (`62 B/scalar`) and compact `u8` depth/GKR framing,
+/// - Compact 31-bit Circle-Ligerito witness PCS opening (`CompactL0Layout`).
+#[cfg(feature = "proving")]
+#[allow(clippy::too_many_arguments)]
+pub fn encode_obrb_v2(
+    proof: &StageBCommittedRoundingProof,
+    v_w: F,
+    flags: RegimeFlags,
+    wit_levels: &[LigeritoLevelSpec],
+    wit_source_ids: &[u32],
+    wit_l0_layout: CompactL0Layout,
+    wit_pcs: &PublicRecursiveProof<F>,
+    limits: &WireLimits,
+) -> Result<Vec<u8>, OboroError> {
+    if flags.contains(RegimeFlags::ZK_TV0) {
+        return Err(VerifyError::ConfidentialProfileUnavailable.into());
+    }
+    let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
+    let max_cols = 2 * MAX_CARRY_DEPTH + 5;
+    let max_pf_key = (MAX_STAGE_B_UNIQUE_GRIDS * RANGE16_TABLE_LEN) as u32;
+    if proof.pushforwards.is_empty()
+        || proof.pushforwards.len() > MAX_STAGE_B_UNIQUE_GRIDS * RANGE16_TABLE_LEN
+        || proof.unified_rounds.len() > 30
+        || proof.fold_rounds.len() > 30
+        || proof.col_evals_at_s.len() > max_cols
+        || proof.col_evals_at_lut16.len() > max_cols
+        || proof.col_evals_at_cell.len() > max_cols
+        || proof.col_evals_at_lut14.len() > max_cols
+    {
+        return Err(invalid("OBRB v2 algebraic vector count exceeds wire bound"));
+    }
+    let mut payload = vec![
+        proof.regime as u8,
+        proof.carry_depth as u8,
+        proof.u_limbs as u8,
+        flags.bits(),
+    ];
+    payload.extend_from_slice(&(proof.live_rows as u32).to_le_bytes());
+    payload.extend_from_slice(&(proof.k_width as u32).to_le_bytes());
+    payload.extend_from_slice(&proof.wit_root);
+    payload.extend_from_slice(&proof.mu_stack_root);
+    payload.extend_from_slice(&proof.pushforward_root);
+    write_ext16_packed31(v_w, &mut payload);
+
+    let max_tot = MAX_LOOKUP_PARTITION_SIZE as u64;
+    encode_mu_sparse_compact_into(
+        &proof.mu_16_sparse,
+        RANGE16_TABLE_LEN,
+        max_tot,
+        cap,
+        &mut payload,
+    )?;
+    encode_mu_sparse_compact_into(
+        &proof.mu_14_sparse,
+        RANGE14_TABLE_LEN,
+        max_tot,
+        cap,
+        &mut payload,
+    )?;
+
+    payload.extend_from_slice(&(proof.pushforwards.len() as u32).to_le_bytes());
+    let mut prev_key: Option<u32> = None;
+    for e in &proof.pushforwards {
+        if e.key >= max_pf_key {
+            return Err(invalid("OBRB v2 pushforward key out of range"));
+        }
+        let gap = match prev_key {
+            None => e.key,
+            Some(prev) => {
+                if e.key <= prev {
+                    return Err(invalid(
+                        "OBRB v2 pushforward keys must be strictly ascending",
+                    ));
+                }
+                e.key - prev - 1
+            }
+        };
+        prev_key = Some(e.key);
+        write_uleb128(gap, &mut payload);
+        write_ext16_packed31(e.p_r, &mut payload);
+        write_ext16_packed31(e.p_rs, &mut payload);
+        write_ext16_packed31(e.p_ts, &mut payload);
+        write_ext16_packed31(e.p_lut, &mut payload);
+    }
+
+    payload.push(proof.unified_rounds.len() as u8);
+    for round in &proof.unified_rounds {
+        for &v in round {
+            write_ext16_packed31(v, &mut payload);
+        }
+    }
+    payload.push(proof.col_evals_at_s.len() as u8);
+    for &v in &proof.col_evals_at_s {
+        write_ext16_packed31(v, &mut payload);
+    }
+    write_gkr_packed31(&proof.range16_gkr, &mut payload)?;
+    payload.push(proof.col_evals_at_lut16.len() as u8);
+    for &v in &proof.col_evals_at_lut16 {
+        write_ext16_packed31(v, &mut payload);
+    }
+    write_gkr_packed31(&proof.cell_lut_gkr, &mut payload)?;
+    payload.push(proof.col_evals_at_cell.len() as u8);
+    for &v in &proof.col_evals_at_cell {
+        write_ext16_packed31(v, &mut payload);
+    }
+    match &proof.range14_gkr {
+        Some(gkr14) => {
+            payload.push(1);
+            write_gkr_packed31(gkr14, &mut payload)?;
+        }
+        None => payload.push(0),
+    }
+    payload.push(proof.col_evals_at_lut14.len() as u8);
+    for &v in &proof.col_evals_at_lut14 {
+        write_ext16_packed31(v, &mut payload);
+    }
+    payload.push(proof.fold_rounds.len() as u8);
+    for round in &proof.fold_rounds {
+        for &v in round {
+            write_ext16_packed31(v, &mut payload);
+        }
+    }
+
+    check_size(HEADER_BYTES + payload.len() + 4, cap)?;
+    let nested = WireLimits {
+        max_obp_bytes: cap - HEADER_BYTES - payload.len() - 4,
+        ..*limits
+    };
+    let len_at = payload.len();
+    payload.extend_from_slice(&0u32.to_le_bytes());
+    let body_start = payload.len();
+    wit_pcs.encode_compact_into(
+        wit_levels,
+        wit_source_ids,
+        SourceKind::M31,
+        Some(wit_l0_layout),
+        &nested,
+        &mut payload,
+    )?;
+    let pcs_len = payload.len() - body_start;
+    payload[len_at..len_at + 4].copy_from_slice(&(pcs_len as u32).to_le_bytes());
+
+    let mut frame = begin_frame(OBRB_MAGIC, 2, payload.len(), cap)?;
+    frame.extend_from_slice(&payload);
+    Ok(frame)
+}
+
+/// Decodes a canonical `OBRB` v2 frame fail-closed into `(flags, v_w, StageBCommittedRoundingProof, pcs_body)`.
+pub fn decode_obrb_v2<'a>(
+    bytes: &'a [u8],
+    limits: &WireLimits,
+) -> Result<(RegimeFlags, F, StageBCommittedRoundingProof, &'a [u8]), OboroError> {
+    let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
+    let mut cur = open_frame(bytes, OBRB_MAGIC, 2, cap)?;
+    let regime = CarryRegime::from_u8(cur.read_u8()?)
+        .ok_or_else(|| invalid("unknown OBRB v2 carry regime byte"))?;
+    let carry_depth = usize::from(cur.read_u8()?);
+    let u_limbs = usize::from(cur.read_u8()?);
+    let raw_flags = cur.read_u8()?;
+    let flags = RegimeFlags::from_bits_checked(raw_flags)
+        .ok_or(oboro_core::WireError::InvalidRegimeFlags { flags: raw_flags })?;
+    if flags.contains(RegimeFlags::ZK_TV0) {
+        return Err(VerifyError::ConfidentialProfileUnavailable.into());
+    }
+    if !(2..=MAX_CARRY_DEPTH).contains(&carry_depth) || u_limbs > (carry_depth - 1) / 2 {
+        return Err(invalid("OBRB v2 carry_depth or u_limbs out of range"));
+    }
+    let live_rows = cur.read_u32()? as usize;
+    let k_width = cur.read_u32()? as usize;
+    if live_rows == 0 || live_rows > MAX_LOOKUP_PARTITION_SIZE {
+        return Err(invalid("OBRB v2 live_rows out of range"));
+    }
+    if !(1..=MAX_NATIVE_DOT_LEN).contains(&k_width) {
+        return Err(invalid("OBRB v2 k_width outside 1..=16384"));
+    }
+    let wit_root = cur.read_digest512()?;
+    let mu_stack_root = cur.read_digest512()?;
+    let pushforward_root = cur.read_digest512()?;
+    let v_w = read_ext16_packed31(&mut cur)?;
+
+    let max_tot = MAX_LOOKUP_PARTITION_SIZE as u64;
+    let mu_16_sparse = read_mu_sparse_compact(&mut cur, RANGE16_TABLE_LEN, max_tot)?;
+    let mu_14_sparse = read_mu_sparse_compact(&mut cur, RANGE14_TABLE_LEN, max_tot)?;
+
+    let pf_len = cur.read_u32()? as usize;
+    let max_pf_entries = MAX_STAGE_B_UNIQUE_GRIDS * RANGE16_TABLE_LEN;
+    let min_pf_entry_bytes = 1 + 4 * EXT16_PACKED_BYTES;
+    if pf_len == 0
+        || pf_len > max_pf_entries
+        || cur.remaining() < pf_len.saturating_mul(min_pf_entry_bytes)
+    {
+        return Err(invalid(
+            "OBRB v2 pushforward count exceeds limit or remaining bytes",
+        ));
+    }
+    let max_pf_key = max_pf_entries as u32;
+    let mut pushforwards = Vec::with_capacity(pf_len);
+    let mut prev_key: Option<u32> = None;
+    for _ in 0..pf_len {
+        let gap = read_uleb128_canon(&mut cur)?;
+        let key = match prev_key {
+            None => gap,
+            Some(prev) => prev
+                .checked_add(1)
+                .and_then(|v| v.checked_add(gap))
+                .ok_or_else(|| invalid("OBRB v2 pushforward key overflow"))?,
+        };
+        if key >= max_pf_key {
+            return Err(invalid("OBRB v2 pushforward key out of range"));
+        }
+        prev_key = Some(key);
+        let p_r = read_ext16_packed31(&mut cur)?;
+        let p_rs = read_ext16_packed31(&mut cur)?;
+        let p_ts = read_ext16_packed31(&mut cur)?;
+        let p_lut = read_ext16_packed31(&mut cur)?;
+        pushforwards.push(StageBPushforwardEntry {
+            key,
+            p_r,
+            p_rs,
+            p_ts,
+            p_lut,
+        });
+    }
+
+    let unified_len = usize::from(cur.read_u8()?);
+    if unified_len > 30 || cur.remaining() < unified_len.saturating_mul(4 * EXT16_PACKED_BYTES) {
+        return Err(invalid(
+            "OBRB v2 unified sumcheck depth exceeds 30 or remaining bytes",
+        ));
+    }
+    let mut unified_rounds = Vec::with_capacity(unified_len);
+    for _ in 0..unified_len {
+        unified_rounds.push([
+            read_ext16_packed31(&mut cur)?,
+            read_ext16_packed31(&mut cur)?,
+            read_ext16_packed31(&mut cur)?,
+            read_ext16_packed31(&mut cur)?,
+        ]);
+    }
+    let read_vec_f31 = |cur: &mut WireCursor<'_>, max_len: usize| -> Result<Vec<F>, OboroError> {
+        let len = usize::from(cur.read_u8()?);
+        if len > max_len || cur.remaining() < len.saturating_mul(EXT16_PACKED_BYTES) {
+            return Err(invalid(
+                "OBRB v2 scalar vector exceeds bound or remaining bytes",
+            ));
+        }
+        let mut out = Vec::with_capacity(len);
+        for _ in 0..len {
+            out.push(read_ext16_packed31(cur)?);
+        }
+        Ok(out)
+    };
+    let max_cols = 2 * MAX_CARRY_DEPTH + 5;
+    let col_evals_at_s = read_vec_f31(&mut cur, max_cols)?;
+    let range16_gkr = read_gkr_packed31(&mut cur)?;
+    let col_evals_at_lut16 = read_vec_f31(&mut cur, max_cols)?;
+    let cell_lut_gkr = read_gkr_packed31(&mut cur)?;
+    let col_evals_at_cell = read_vec_f31(&mut cur, max_cols)?;
+    let has_r14 = cur.read_u8()?;
+    let range14_gkr = match has_r14 {
+        0 => None,
+        1 => Some(read_gkr_packed31(&mut cur)?),
+        _ => return Err(invalid("invalid OBRB v2 range14 presence tag")),
+    };
+    let col_evals_at_lut14 = read_vec_f31(&mut cur, max_cols)?;
+
+    let fold_len = usize::from(cur.read_u8()?);
+    if fold_len > 30 || cur.remaining() < fold_len.saturating_mul(3 * EXT16_PACKED_BYTES) {
+        return Err(invalid(
+            "OBRB v2 fold sumcheck depth exceeds 30 or remaining bytes",
+        ));
+    }
+    let mut fold_rounds = Vec::with_capacity(fold_len);
+    for _ in 0..fold_len {
+        fold_rounds.push([
+            read_ext16_packed31(&mut cur)?,
+            read_ext16_packed31(&mut cur)?,
+            read_ext16_packed31(&mut cur)?,
+        ]);
+    }
+
+    let pcs_len = cur.read_u32()? as usize;
+    if pcs_len == 0 || pcs_len != cur.remaining() {
+        return Err(invalid(
+            "OBRB v2 witness PCS body length mismatch or trailing bytes",
+        ));
+    }
+    let pcs_body = cur.read_exact(pcs_len)?;
+    cur.ensure_empty(None)?;
+
+    Ok((
+        flags,
+        v_w,
+        StageBCommittedRoundingProof {
+            live_rows,
+            k_width,
+            regime,
+            carry_depth,
+            u_limbs,
+            wit_root,
+            mu_stack_root,
+            pushforward_root,
+            mu_16_sparse,
+            mu_14_sparse,
+            pushforwards,
+            unified_rounds,
+            col_evals_at_s,
+            range16_gkr,
+            col_evals_at_lut16,
+            cell_lut_gkr,
+            col_evals_at_cell,
+            range14_gkr,
+            col_evals_at_lut14,
+            fold_rounds,
+        },
+        pcs_body,
+    ))
+}
+
 impl Bf16ProjectionAnchor {
-    /// Issues a Stage B committed-output succinct BF16 projection receipt (`OBRB` v1 + compact
+    /// Issues a Stage B committed-output succinct BF16 projection receipt (`OBRB` v2 + compact
     /// `OBPO` v3). ZERO `OBRY` served-output bytes and ZERO `OBPC` diagonal bytes are emitted;
     /// `Y[p, o]` stays committed inside `wit_root` at column `y_col_index`.
     #[cfg(feature = "proving")]
@@ -675,7 +1006,7 @@ impl Bf16ProjectionAnchor {
             &wit_commit.encoded_columns,
             wit_successor_salts,
         )?;
-        let obrb = encode_obrb_v1(
+        let obrb = encode_obrb_v2(
             &sb_proof,
             v_w,
             flags,
@@ -723,7 +1054,7 @@ impl Bf16ProjectionAnchor {
         Ok(StageBCommittedReceipt { obrb, obpo })
     }
 
-    /// Verifies a Stage B committed-output receipt (`OBRB` v1 + compact `OBPO` v3) WITHOUT reading
+    /// Verifies a Stage B committed-output receipt (`OBRB` v2 + compact `OBPO` v3) WITHOUT reading
     /// weights, diagonals, or served `OBRY` outputs, returning the authenticated [`StageBVerifiedCommitment`].
     #[allow(clippy::too_many_arguments)]
     pub fn verify_stage_b_committed_projection(
@@ -766,7 +1097,7 @@ impl Bf16ProjectionAnchor {
         let row_bits = self.row_bits()?;
         let schedule = StageBGridSchedule::from_position_grids(&pos_grids, row_bits)?;
 
-        let (flags, v_w, sb_proof, wit_pcs_body) = decode_obrb_v1(&receipt.obrb, limits)?;
+        let (flags, v_w, sb_proof, wit_pcs_body) = decode_obrb_v2(&receipt.obrb, limits)?;
         let expected_live = schedule.live_rows()?;
         if sb_proof.live_rows != expected_live || sb_proof.k_width != self.k {
             return Err(invalid(

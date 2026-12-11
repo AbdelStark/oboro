@@ -857,8 +857,9 @@ mod end_to_end_nc {
     use oboro::cuda::CpuReferenceGpuBackend;
     use oboro::ir::native_fp::{bf16_dot, Bf16DigitGrid};
     use oboro::pcs::{CircleFftPlan, LigeritoLevelSpec, SaltedMerkleTree512};
+    use oboro::public_bf16_projection::obry_packed::{encode_obry_v2, obry_v2_frame_digest};
     use oboro::public_bf16_projection::succinct::{
-        default_witness_pcs_schedule, obry_frame_digest, SuccinctProjectionReceipt,
+        default_witness_pcs_schedule, SuccinctProjectionReceipt,
     };
     use oboro::public_bf16_projection::{Bf16ProjectionAnchor, PublicProjectionContext};
 
@@ -1003,7 +1004,7 @@ mod end_to_end_nc {
     fn nc17_11_dual_pass_obry_toctou_swap_rejected() {
         let fx = build_valid_receipt();
         let limits = WireLimits::default();
-        let pass1_hy = obry_frame_digest(&fx.receipt.obry);
+        let pass1_hy = obry_v2_frame_digest(&fx.receipt.obry);
         assert_eq!(
             fx.anchor
                 .verify_succinct_projection(
@@ -1022,7 +1023,7 @@ mod end_to_end_nc {
         // Swap OBRY in Pass 2 with a different valid finite OBRY frame!
         let mut swapped_served = fx.served.clone();
         swapped_served[0][0] ^= 0x0001;
-        let swapped_obry = encode_obry_v1(&swapped_served, 2, 1024).unwrap();
+        let swapped_obry = encode_obry_v2(&swapped_served, 2, 1024).unwrap();
         let swapped_receipt = SuccinctProjectionReceipt {
             obry: swapped_obry,
             obrs: fx.receipt.obrs.clone(),
@@ -1060,7 +1061,7 @@ mod end_to_end_nc {
     fn nc17_12_end_to_end_obrs_obpo_tamper_and_zk_flag_rejected() {
         let fx = build_valid_receipt();
         let limits = WireLimits::default();
-        let pass1_hy = obry_frame_digest(&fx.receipt.obry);
+        let pass1_hy = obry_v2_frame_digest(&fx.receipt.obry);
 
         // 1. Non-zero reserved header bytes in OBRS and OBPO v3 rejected.
         for idx in [5usize, 6, 7] {
@@ -1336,7 +1337,7 @@ mod end_to_end_nc {
         let pins: Vec<[u8; 64]> = receipt
             .obry_frames
             .iter()
-            .map(|f| obry_frame_digest(f))
+            .map(|f| obry_v2_frame_digest(f))
             .collect();
         let verify_cohorts: Vec<SuccinctVerifyCohort<'_>> = (0..3)
             .map(|g| SuccinctVerifyCohort {

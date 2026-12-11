@@ -21,7 +21,7 @@
 use super::wire::{check_size, invalid};
 use crate::OboroError;
 use oboro_core::{Ext16M31 as F, WireCursor, WireError, WireLimits, M31, M31_PRIME};
-use oboro_ir::native_fp::carry_collapse::{FractionPair, RangeLookupGkrProof};
+use oboro_ir::native_fp::carry_collapse::{FractionLayerProof, FractionPair, RangeLookupGkrProof};
 use oboro_pcs::udr::{
     LigeritoLevelSpec, PcsQuerySchedule, PcsSoundnessRegime, RecursivePcsSchedule,
 };
@@ -64,7 +64,7 @@ const fn uleb128_len(mut v: u32) -> usize {
 }
 
 #[inline]
-fn write_uleb128(mut v: u32, out: &mut Vec<u8>) {
+pub(super) fn write_uleb128(mut v: u32, out: &mut Vec<u8>) {
     while v >= 0x80 {
         out.push((v as u8) | 0x80);
         v >>= 7;
@@ -75,7 +75,7 @@ fn write_uleb128(mut v: u32, out: &mut Vec<u8>) {
 /// Read a strictly canonical ULEB128-encoded `u32` (rejects overlong encodings with a trailing
 /// zero continuation byte and rejects `u32` overflow on the 5th byte).
 #[inline]
-fn read_uleb128_canon(cur: &mut WireCursor<'_>) -> Result<u32, OboroError> {
+pub(super) fn read_uleb128_canon(cur: &mut WireCursor<'_>) -> Result<u32, OboroError> {
     let mut val = 0u32;
     let mut shift = 0u32;
     for byte_idx in 0..5 {
@@ -586,6 +586,78 @@ pub fn read_ext16_packed31(cur: &mut WireCursor<'_>) -> Result<F, OboroError> {
     all[0..8].copy_from_slice(&lo);
     all[8..16].copy_from_slice(&hi);
     Ok(F::from_m31_limbs(all))
+}
+
+/// Serialize a full `RangeLookupGkrProof` using canonical 31-bit packed `Ext16M31` (`62 B/scalar`),
+/// `u8` layer depth (`<= 30`), and omitted per-layer round counts (enforcing `layers[d].rounds.len() == d`).
+pub fn write_gkr_packed31(
+    proof: &RangeLookupGkrProof,
+    out: &mut Vec<u8>,
+) -> Result<(), OboroError> {
+    if proof.layers.len() > MAX_GKR_DEPTH {
+        return Err(invalid("packed GKR layer depth exceeds 30"));
+    }
+    write_ext16_packed31(proof.root.num, out);
+    write_ext16_packed31(proof.root.den, out);
+    out.push(proof.layers.len() as u8);
+    for (d, layer) in proof.layers.iter().enumerate() {
+        if layer.rounds.len() != d {
+            return Err(invalid("packed GKR layer round count differs from depth"));
+        }
+        for round in &layer.rounds {
+            for &v in round {
+                write_ext16_packed31(v, out);
+            }
+        }
+        write_ext16_packed31(layer.children[0].num, out);
+        write_ext16_packed31(layer.children[0].den, out);
+        write_ext16_packed31(layer.children[1].num, out);
+        write_ext16_packed31(layer.children[1].den, out);
+    }
+    Ok(())
+}
+
+/// Parse a 31-bit packed `RangeLookupGkrProof` fail-closed (enforcing `layer_count <= 30`, exact
+/// `d` rounds per layer, pre-allocation remaining-bytes check, and canonical `M31` limbs).
+pub fn read_gkr_packed31(cur: &mut WireCursor<'_>) -> Result<RangeLookupGkrProof, OboroError> {
+    let root = FractionPair {
+        num: read_ext16_packed31(cur)?,
+        den: read_ext16_packed31(cur)?,
+    };
+    let layer_count = usize::from(cur.read_u8()?);
+    if layer_count > MAX_GKR_DEPTH {
+        return Err(invalid("packed GKR layer depth exceeds 30"));
+    }
+    let total_rounds = layer_count * layer_count.saturating_sub(1) / 2;
+    let expected_rem = total_rounds * 4 * EXT16_PACKED_BYTES + layer_count * 4 * EXT16_PACKED_BYTES;
+    if cur.remaining() < expected_rem {
+        return Err(invalid("truncated packed GKR payload"));
+    }
+    let mut layers = Vec::with_capacity(layer_count);
+    for d in 0..layer_count {
+        let mut rounds = Vec::with_capacity(d);
+        for _ in 0..d {
+            rounds.push([
+                read_ext16_packed31(cur)?,
+                read_ext16_packed31(cur)?,
+                read_ext16_packed31(cur)?,
+                read_ext16_packed31(cur)?,
+            ]);
+        }
+        let c0 = FractionPair {
+            num: read_ext16_packed31(cur)?,
+            den: read_ext16_packed31(cur)?,
+        };
+        let c1 = FractionPair {
+            num: read_ext16_packed31(cur)?,
+            den: read_ext16_packed31(cur)?,
+        };
+        layers.push(FractionLayerProof {
+            rounds,
+            children: [c0, c1],
+        });
+    }
+    Ok(RangeLookupGkrProof { root, layers })
 }
 
 /// Compact degree-3 sumcheck round storing `[g(0), g(2), g(3)]` (`186` B packed vs `256` B raw,

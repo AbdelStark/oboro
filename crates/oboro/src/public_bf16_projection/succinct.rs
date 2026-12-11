@@ -1,7 +1,17 @@
-//! End-to-end Stage A succinct BF16 single-rounding proofs (`OBRY` v1 + `OBRS` v1 + `OBPO` v3,
-//! RFC-0015), replacing `OBPC` v2 per-output diagonal frames with Circle-Ligerito witness
-//! commitments, unified rounding sumcheck, and `Q49-1r` binary fraction-tree GKR range proofs.
+//! End-to-end Stage A succinct BF16 single-rounding proofs (`OBRY` v2 + `OBRS` v2 + `OBPO` v3,
+//! RFC-0015), replacing `OBPC` v2 per-output diagonal frames with canonical bitplane-packed
+//! served outputs, compact Circle-Ligerito witness commitments, unified rounding sumcheck, and
+//! `Q49-1r` binary fraction-tree GKR range proofs.
 
+#[cfg(feature = "proving")]
+use super::obrs_packed::{encode_mu_sparse_compact_into, write_ext16_packed31, write_gkr_packed31};
+use super::obrs_packed::{
+    optimal_witness_pcs_schedule, read_ext16_packed31, read_gkr_packed31, read_mu_sparse_compact,
+    EXT16_PACKED_BYTES,
+};
+#[cfg(feature = "proving")]
+use super::obry_packed::encode_obry_v2;
+use super::obry_packed::{decode_obry_v2, obry_v2_frame_digest};
 #[cfg(feature = "proving")]
 use super::wire::check_size;
 use super::wire::{begin_frame, invalid, open_frame, HEADER_BYTES};
@@ -296,15 +306,26 @@ pub(super) fn build_weight_opening_vectors(
 /// Builds a default Policy-3 (`<= 2^-360`) Circle-Ligerito witness PCS schedule for
 /// `(num_cols, padded_rows)` with rate `1/4` (`blowup_bits = 2`, `q_queries = 900`,
 /// balanced `L0` target `log_rows <= 7`, `cap_depth <= 6`, terminal `log_cols <= 6`).
+/// Builds a deterministic, minimum-expected-byte witness Circle-Ligerito PCS schedule
+/// satisfying unconditional Policy 3 (`D/3`, `<= 2^-372` per tile so all 336 Llama 3.1 8B tiles
+/// union to `<= 2^-363.6 << 2^-360`, bounded at `max_l0_log_cols = 20`, `max_hi_blowup_bits = 2`).
 pub fn default_witness_pcs_schedule(
     num_cols: usize,
     padded_rows: usize,
     base_source_id: u32,
 ) -> (Vec<LigeritoLevelSpec>, Vec<u32>) {
+    if let Ok(opt) = optimal_witness_pcs_schedule(
+        num_cols.max(1),
+        padded_rows.max(1),
+        base_source_id,
+        20,
+        2,
+        372,
+    ) {
+        return opt;
+    }
     let n = padded_rows.max(1).next_power_of_two().ilog2();
     let col_bits = num_cols.max(1).next_power_of_two().ilog2();
-    // Balance L0 M31 row count (~128 M31 rows = 512 B/col) against L1+ Ext16 rows (8 Ext16 = 512 B/col)
-    // to shrink the L0 Merkle tree and eliminate redundant recursive levels while staying <= MAX_U1_LOG_COLS.
     let extra_hi = 7u32.saturating_sub(col_bits).min(n.saturating_sub(6));
     let low_bits = n.saturating_sub(extra_hi).clamp(3, 20);
     let high_bits = n.saturating_sub(low_bits);
@@ -794,6 +815,243 @@ pub fn decode_obrs_v1<'a>(
     ))
 }
 
+/// Encodes `OBRS` v2 canonical compact wire envelope:
+/// - Bijective compact lookup multiplicities (`mu_16`, `mu_14`, `-79%` to `-85%`),
+/// - Canonical 31-bit packed `Ext16M31` (`62 B/scalar`) and compact `u8` depth/GKR framing,
+/// - Compact 31-bit Circle-Ligerito witness PCS opening (`CompactL0Layout`, public Stage A).
+#[cfg(feature = "proving")]
+#[allow(clippy::too_many_arguments)]
+pub fn encode_obrs_v2(
+    proof: &SuccinctRoundingProof,
+    v_w: F,
+    flags: RegimeFlags,
+    wit_levels: &[LigeritoLevelSpec],
+    wit_source_ids: &[u32],
+    wit_l0_layout: CompactL0Layout,
+    wit_pcs: &PublicRecursiveProof<F>,
+    limits: &WireLimits,
+) -> Result<Vec<u8>, OboroError> {
+    if flags.contains(RegimeFlags::ZK_TV0) {
+        return Err(VerifyError::ConfidentialProfileUnavailable.into());
+    }
+    let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
+    let max_cols = 2 * MAX_CARRY_DEPTH + 4;
+    if proof.unified_rounds.len() > 30
+        || proof.fold_rounds.len() > 30
+        || proof.col_evals_at_s.len() > max_cols
+        || proof.col_evals_at_lut16.len() > max_cols
+        || proof.col_evals_at_lut14.len() > max_cols
+    {
+        return Err(invalid("OBRS v2 algebraic vector count exceeds wire bound"));
+    }
+    let mut payload = vec![
+        proof.regime as u8,
+        proof.carry_depth as u8,
+        proof.u_limbs as u8,
+        flags.bits(),
+    ];
+    payload.extend_from_slice(&(proof.live_rows as u32).to_le_bytes());
+    payload.extend_from_slice(&(proof.k_width as u32).to_le_bytes());
+    payload.extend_from_slice(&proof.wit_root);
+    payload.extend_from_slice(&proof.mu_stack_root);
+    write_ext16_packed31(v_w, &mut payload);
+
+    let max_tot = MAX_LOOKUP_PARTITION_SIZE as u64;
+    encode_mu_sparse_compact_into(
+        &proof.mu_16_sparse,
+        RANGE16_TABLE_LEN,
+        max_tot,
+        cap,
+        &mut payload,
+    )?;
+    encode_mu_sparse_compact_into(
+        &proof.mu_14_sparse,
+        RANGE14_TABLE_LEN,
+        max_tot,
+        cap,
+        &mut payload,
+    )?;
+
+    payload.push(proof.unified_rounds.len() as u8);
+    for round in &proof.unified_rounds {
+        for &v in round {
+            write_ext16_packed31(v, &mut payload);
+        }
+    }
+    for vec_f in [&proof.col_evals_at_s, &proof.col_evals_at_lut16] {
+        payload.push(vec_f.len() as u8);
+        for &v in vec_f {
+            write_ext16_packed31(v, &mut payload);
+        }
+    }
+    write_gkr_packed31(&proof.range16_gkr, &mut payload)?;
+    match &proof.range14_gkr {
+        Some(gkr14) => {
+            payload.push(1);
+            write_gkr_packed31(gkr14, &mut payload)?;
+        }
+        None => payload.push(0),
+    }
+    payload.push(proof.col_evals_at_lut14.len() as u8);
+    for &v in &proof.col_evals_at_lut14 {
+        write_ext16_packed31(v, &mut payload);
+    }
+    payload.push(proof.fold_rounds.len() as u8);
+    for round in &proof.fold_rounds {
+        for &v in round {
+            write_ext16_packed31(v, &mut payload);
+        }
+    }
+
+    check_size(HEADER_BYTES + payload.len() + 4, cap)?;
+    let nested = WireLimits {
+        max_obp_bytes: cap - HEADER_BYTES - payload.len() - 4,
+        ..*limits
+    };
+    let len_at = payload.len();
+    payload.extend_from_slice(&0u32.to_le_bytes());
+    let body_start = payload.len();
+    wit_pcs.encode_compact_into(
+        wit_levels,
+        wit_source_ids,
+        SourceKind::M31,
+        Some(wit_l0_layout),
+        &nested,
+        &mut payload,
+    )?;
+    let pcs_len = payload.len() - body_start;
+    payload[len_at..len_at + 4].copy_from_slice(&(pcs_len as u32).to_le_bytes());
+
+    let mut frame = begin_frame(OBRS_MAGIC, 2, payload.len(), cap)?;
+    frame.extend_from_slice(&payload);
+    Ok(frame)
+}
+
+/// Decodes a canonical `OBRS` v2 frame fail-closed into `(flags, v_w, SuccinctRoundingProof, pcs_body)`.
+pub fn decode_obrs_v2<'a>(
+    bytes: &'a [u8],
+    limits: &WireLimits,
+) -> Result<(RegimeFlags, F, SuccinctRoundingProof, &'a [u8]), OboroError> {
+    let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
+    let mut cur = open_frame(bytes, OBRS_MAGIC, 2, cap)?;
+    let regime = CarryRegime::from_u8(cur.read_u8()?)
+        .ok_or_else(|| invalid("unknown OBRS v2 carry regime byte"))?;
+    let carry_depth = usize::from(cur.read_u8()?);
+    let u_limbs = usize::from(cur.read_u8()?);
+    let raw_flags = cur.read_u8()?;
+    let flags = RegimeFlags::from_bits_checked(raw_flags)
+        .ok_or(oboro_core::WireError::InvalidRegimeFlags { flags: raw_flags })?;
+    if flags.contains(RegimeFlags::ZK_TV0) {
+        return Err(VerifyError::ConfidentialProfileUnavailable.into());
+    }
+    if !(2..=MAX_CARRY_DEPTH).contains(&carry_depth) || u_limbs > (carry_depth - 1) / 2 {
+        return Err(invalid("OBRS v2 carry_depth or u_limbs out of range"));
+    }
+    let live_rows = cur.read_u32()? as usize;
+    let k_width = cur.read_u32()? as usize;
+    if live_rows == 0 || live_rows > MAX_LOOKUP_PARTITION_SIZE {
+        return Err(invalid("OBRS v2 live_rows out of range"));
+    }
+    if !(1..=MAX_NATIVE_DOT_LEN).contains(&k_width) {
+        return Err(invalid("OBRS v2 k_width outside 1..=16384"));
+    }
+    let wit_root = cur.read_digest512()?;
+    let mu_stack_root = cur.read_digest512()?;
+    let v_w = read_ext16_packed31(&mut cur)?;
+
+    let max_tot = MAX_LOOKUP_PARTITION_SIZE as u64;
+    let mu_16_sparse = read_mu_sparse_compact(&mut cur, RANGE16_TABLE_LEN, max_tot)?;
+    let mu_14_sparse = read_mu_sparse_compact(&mut cur, RANGE14_TABLE_LEN, max_tot)?;
+
+    let unified_len = usize::from(cur.read_u8()?);
+    if unified_len > 30 || cur.remaining() < unified_len.saturating_mul(4 * EXT16_PACKED_BYTES) {
+        return Err(invalid(
+            "OBRS v2 unified sumcheck depth exceeds 30 or remaining bytes",
+        ));
+    }
+    let mut unified_rounds = Vec::with_capacity(unified_len);
+    for _ in 0..unified_len {
+        unified_rounds.push([
+            read_ext16_packed31(&mut cur)?,
+            read_ext16_packed31(&mut cur)?,
+            read_ext16_packed31(&mut cur)?,
+            read_ext16_packed31(&mut cur)?,
+        ]);
+    }
+    let read_vec_f31 = |cur: &mut WireCursor<'_>, max_len: usize| -> Result<Vec<F>, OboroError> {
+        let len = usize::from(cur.read_u8()?);
+        if len > max_len || cur.remaining() < len.saturating_mul(EXT16_PACKED_BYTES) {
+            return Err(invalid(
+                "OBRS v2 scalar vector exceeds bound or remaining bytes",
+            ));
+        }
+        let mut out = Vec::with_capacity(len);
+        for _ in 0..len {
+            out.push(read_ext16_packed31(cur)?);
+        }
+        Ok(out)
+    };
+    let max_cols = 2 * MAX_CARRY_DEPTH + 4;
+    let col_evals_at_s = read_vec_f31(&mut cur, max_cols)?;
+    let col_evals_at_lut16 = read_vec_f31(&mut cur, max_cols)?;
+    let range16_gkr = read_gkr_packed31(&mut cur)?;
+    let has_r14 = cur.read_u8()?;
+    let range14_gkr = match has_r14 {
+        0 => None,
+        1 => Some(read_gkr_packed31(&mut cur)?),
+        _ => return Err(invalid("invalid OBRS v2 range14 presence tag")),
+    };
+    let col_evals_at_lut14 = read_vec_f31(&mut cur, max_cols)?;
+
+    let fold_len = usize::from(cur.read_u8()?);
+    if fold_len > 30 || cur.remaining() < fold_len.saturating_mul(3 * EXT16_PACKED_BYTES) {
+        return Err(invalid(
+            "OBRS v2 fold sumcheck depth exceeds 30 or remaining bytes",
+        ));
+    }
+    let mut fold_rounds = Vec::with_capacity(fold_len);
+    for _ in 0..fold_len {
+        fold_rounds.push([
+            read_ext16_packed31(&mut cur)?,
+            read_ext16_packed31(&mut cur)?,
+            read_ext16_packed31(&mut cur)?,
+        ]);
+    }
+
+    let pcs_len = cur.read_u32()? as usize;
+    if pcs_len == 0 || pcs_len != cur.remaining() {
+        return Err(invalid(
+            "OBRS v2 witness PCS body length mismatch or trailing bytes",
+        ));
+    }
+    let pcs_body = cur.read_exact(pcs_len)?;
+    cur.ensure_empty(None)?;
+
+    Ok((
+        flags,
+        v_w,
+        SuccinctRoundingProof {
+            live_rows,
+            k_width,
+            regime,
+            carry_depth,
+            u_limbs,
+            wit_root,
+            mu_stack_root,
+            mu_16_sparse,
+            mu_14_sparse,
+            unified_rounds,
+            col_evals_at_s,
+            range16_gkr,
+            col_evals_at_lut16,
+            range14_gkr,
+            col_evals_at_lut14,
+            fold_rounds,
+        },
+        pcs_body,
+    ))
+}
+
 /// Expands `(P, R)` served BF16 rows into contiguous `P * R*` rows (padding `o in R..R*` with
 /// canonical zero `+0`, matching zero-padded rows in the registered weight matrix `A`).
 fn expand_served_for_tile(
@@ -834,7 +1092,7 @@ pub struct SuccinctVerifyCohort<'a> {
     pub pinned_obry_digest: [u8; 64],
 }
 
-/// Multi-cohort Stage A tile receipt: one `OBRY` v1 frame per cohort + ONE shared `OBRS` v1
+/// Multi-cohort Stage A tile receipt: one canonical `OBRY` v2 frame per cohort + ONE shared `OBRS` v2
 /// rounding proof + ONE shared compact `OBPO` v3 registered weight opening covering all cohorts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SuccinctSessionTileReceipt {
@@ -877,7 +1135,7 @@ fn session_context_digest(
     h.finalize()
 }
 
-/// Domain-separated session output digest across ordered per-cohort `OBRY` v1 digests.
+/// Domain-separated session output digest across ordered per-cohort `OBRY` v2 digests.
 pub fn session_obry_digest(cohort_digests: &[[u8; 64]]) -> [u8; 64] {
     let mut h = Sha512::new();
     h.update(b"OBORO-OBRS-session-outputs-v1");
@@ -1022,7 +1280,7 @@ impl Bf16ProjectionAnchor {
             &wit_commit.encoded_columns,
             wit_successor_salts,
         )?;
-        let obrs = encode_obrs_v1(
+        let obrs = encode_obrs_v2(
             &rounding_proof,
             v_w,
             flags,
@@ -1086,7 +1344,7 @@ impl Bf16ProjectionAnchor {
     ) -> Result<(), OboroError> {
         let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
         let w_l0_layout = self.validate_portable_compact(limits)?;
-        let (flags, v_w, rounding_proof, wit_pcs_body) = decode_obrs_v1(obrs, limits)?;
+        let (flags, v_w, rounding_proof, wit_pcs_body) = decode_obrs_v2(obrs, limits)?;
         let r_pow2 = self.rows.next_power_of_two();
         let expected_live = activations.len() * r_pow2;
         if rounding_proof.live_rows != expected_live || rounding_proof.k_width != self.k {
@@ -1189,9 +1447,9 @@ impl Bf16ProjectionAnchor {
         Ok(())
     }
 
-    /// Issues ONE Stage A succinct rounding proof (`OBRS` v1) and ONE compact weight opening
+    /// Issues ONE Stage A succinct rounding proof (`OBRS` v2) and ONE compact weight opening
     /// (`OBPO` v3) covering ALL cohorts of one registered tile across `replies` session replies,
-    /// paired with one `OBRY` v1 served-output frame per cohort (zero diagonals on disk).
+    /// paired with one canonical `OBRY` v2 served-output frame per cohort (zero diagonals on disk).
     #[cfg(feature = "proving")]
     #[allow(clippy::too_many_arguments)]
     pub fn prove_session_succinct_tile(
@@ -1242,8 +1500,8 @@ impl Bf16ProjectionAnchor {
                 }
                 c_grids.push(Bf16DigitGrid::from_words(x)?);
             }
-            let obry = encode_obry_v1(cohort.served_outputs, self.rows, cap)?;
-            obry_digests.push(obry_frame_digest(&obry));
+            let obry = encode_obry_v2(cohort.served_outputs, self.rows, cap)?;
+            obry_digests.push(obry_v2_frame_digest(&obry));
             obry_frames.push(obry);
             all_activations.extend(cohort.activations.iter().cloned());
             all_served.extend(cohort.served_outputs.iter().cloned());
@@ -1289,7 +1547,7 @@ impl Bf16ProjectionAnchor {
         })
     }
 
-    /// Verifies ONE shared `(OBRS v1, OBPO v3)` opening covering ALL cohorts of this tile
+    /// Verifies ONE shared `(OBRS v2, OBPO v3)` opening covering ALL cohorts of this tile
     /// across `replies` session replies, enforcing every cohort's Pass-1 pinned `OBRY` digest.
     #[allow(clippy::too_many_arguments)]
     pub fn verify_session_succinct_tile(
@@ -1320,14 +1578,14 @@ impl Bf16ProjectionAnchor {
             if cohort.activations.is_empty() {
                 return Err(invalid("empty succinct session cohort"));
             }
-            let actual_digest = obry_frame_digest(cohort.obry);
+            let actual_digest = obry_v2_frame_digest(cohort.obry);
             if actual_digest != cohort.pinned_obry_digest {
                 return Err(invalid(
-                    "OBRY v1 frame changed between Pass-1 replay and Pass-2 opening",
+                    "OBRY v2 frame changed between Pass-1 replay and Pass-2 opening",
                 ));
             }
             obry_digests.push(actual_digest);
-            let served = decode_obry_v1(cohort.obry, cohort.activations.len(), self.rows, cap)?;
+            let served = decode_obry_v2(cohort.obry, cohort.activations.len(), self.rows, cap)?;
             let mut c_grids = Vec::with_capacity(cohort.activations.len());
             for x in cohort.activations {
                 if x.len() != self.k {
@@ -1368,7 +1626,7 @@ impl Bf16ProjectionAnchor {
         )
     }
 
-    /// Issues a complete Stage A succinct BF16 projection receipt (`OBRY` v1 + `OBRS` v1 +
+    /// Issues a complete Stage A succinct BF16 projection receipt (`OBRY` v2 + `OBRS` v2 +
     /// `OBPO` v3) for `activations` against this registered weight tile. Zero diagonals are
     /// written to the receipt.
     #[cfg(feature = "proving")]
@@ -1412,8 +1670,8 @@ impl Bf16ProjectionAnchor {
         }
 
         let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
-        let obry = encode_obry_v1(served_outputs, self.rows, cap)?;
-        let hy = obry_frame_digest(&obry);
+        let obry = encode_obry_v2(served_outputs, self.rows, cap)?;
+        let hy = obry_v2_frame_digest(&obry);
         let hc = joint_context_digest(self, context, activations, &grids);
 
         let (obrs, obpo) = self.prove_succinct_inner(
@@ -1438,7 +1696,7 @@ impl Bf16ProjectionAnchor {
         Ok(SuccinctProjectionReceipt { obry, obrs, obpo })
     }
 
-    /// Verifies a Stage A succinct BF16 projection receipt (`OBRY` v1 + `OBRS` v1 + `OBPO` v3)
+    /// Verifies a Stage A succinct BF16 projection receipt (`OBRY` v2 + `OBRS` v2 + `OBPO` v3)
     /// without weights and without diagonals, returning the authenticated served BF16 outputs.
     ///
     /// Pass `pinned_obry_digest = Some(&pass1_hy)` when replaying in two passes to block
@@ -1462,13 +1720,13 @@ impl Bf16ProjectionAnchor {
         validate_recursive_geometry::<F>(wit_levels, wit_source_ids, SourceKind::M31, limits)?;
 
         let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
-        let hy = obry_frame_digest(&receipt.obry);
+        let hy = obry_v2_frame_digest(&receipt.obry);
         if let Some(expected) = pinned_obry_digest {
             if &hy != expected {
-                return Err(invalid("OBRY v1 digest differs from Pass-1 pinned digest"));
+                return Err(invalid("OBRY v2 digest differs from Pass-1 pinned digest"));
             }
         }
-        let served_outputs = decode_obry_v1(&receipt.obry, activations.len(), self.rows, cap)?;
+        let served_outputs = decode_obry_v2(&receipt.obry, activations.len(), self.rows, cap)?;
 
         let mut grids = Vec::with_capacity(activations.len());
         for x in activations {
@@ -1731,7 +1989,7 @@ mod tests {
             )
             .unwrap();
 
-        let pinned_hy = obry_frame_digest(&receipt.obry);
+        let pinned_hy = obry_v2_frame_digest(&receipt.obry);
         let verified = tile
             .anchor
             .verify_succinct_projection(
@@ -1760,8 +2018,8 @@ mod tests {
         ];
         let r_n16 = run_roundtrip(&tile, &activations, false);
         let r_w23 = run_roundtrip(&tile, &activations, true);
-        assert_eq!(r_n16.obry.len(), HEADER_BYTES + 2 * 2 * 2);
-        assert_eq!(r_w23.obry.len(), HEADER_BYTES + 2 * 2 * 2);
+        assert!(r_n16.obry.len() <= HEADER_BYTES + 2 * 2 * 2);
+        assert!(r_w23.obry.len() <= HEADER_BYTES + 2 * 2 * 2);
     }
 
     #[test]
@@ -1825,8 +2083,14 @@ mod tests {
             .map(|_| (0..64).map(|_| next_bf16()).collect())
             .collect();
         let receipt = run_roundtrip(&tile, &activations, false);
-        assert_eq!(receipt.obry.len(), HEADER_BYTES + 8 * 32 * 2);
-        assert!(!receipt.obrs.is_empty());
+        assert_eq!(u16::from_le_bytes([receipt.obry[4], receipt.obry[5]]), 2);
+        assert!(
+            receipt.obry.len() < HEADER_BYTES + 8 * 32 * 2,
+            "OBRY v2 ({}) should strictly beat raw OBRY v1 ({})",
+            receipt.obry.len(),
+            HEADER_BYTES + 8 * 32 * 2
+        );
+        assert_eq!(u16::from_le_bytes([receipt.obrs[4], receipt.obrs[5]]), 2);
         assert!(!receipt.obpo.is_empty());
     }
 }
