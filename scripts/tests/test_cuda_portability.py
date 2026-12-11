@@ -41,6 +41,7 @@ enum {
     CUDA_ERROR_OUT_OF_MEMORY = 2
 };
 enum {
+    CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT = 16,
     CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR = 75,
     CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR = 76
 };
@@ -225,7 +226,7 @@ inline void __syncwarp(unsigned = 0xffffffffu) {}
             kernel_entries,
             f"driver.c checked_function != kernel __global__ entrypoints: diff={driver_entries ^ kernel_entries}",
         )
-        self.assertGreaterEqual(len(ptxas_entries), 25)
+        self.assertGreaterEqual(len(ptxas_entries), 28)
 
 
 class CpuBenchCompareTests(unittest.TestCase):

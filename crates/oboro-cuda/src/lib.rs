@@ -61,7 +61,7 @@ pub use lazy_m31::{dot_product_lazy_acc96, fold_u64_4prod, Acc96, MAX_U64_UNREDU
 pub use promotion::{GateAssessment, GateInputs, GateStatus, PromotionGateChecker};
 pub use roofline::{
     check_rfc0014_hbm_budget, EvidenceClass, FusedCircleFftRoofline, FusedMerkleSubtreeRoofline,
-    GpuArchSpec, RooflineWeightPassEstimate, RFC0014_4GPU_ASYNC_HBM_BYTES,
+    GpuArchSpec, RooflineWeightPassEstimate, SplitKGemvRoofline, RFC0014_4GPU_ASYNC_HBM_BYTES,
     RFC0014_STRICT_80GB_40PCT_CAP_BYTES,
 };
 pub use sharding::{

@@ -93,9 +93,34 @@ impl CudaKernelBackend {
         self.device.sm()
     }
 
+    /// Number of streaming multiprocessors reported by the CUDA driver.
+    pub fn sm_count(&self) -> u32 {
+        self.device.sm_count()
+    }
+
     /// Device model as reported by cuDeviceGetName.
     pub fn name(&self) -> &str {
         self.device.name()
+    }
+
+    /// Pre-allocate a persistent 256-byte-aligned GPU HBM scratch arena charged
+    /// against [`Self::hbm_arena`] so calls fitting within the arena avoid
+    /// per-call `cuMemAlloc`/`cuMemFree` driver stalls while still zeroizing
+    /// every touched byte on return.
+    pub fn enable_scratch_arena(&self, min_bytes: usize) -> Result<usize, CudaError> {
+        self.device
+            .enable_scratch_arena(min_bytes)
+            .map_err(device_error)
+    }
+
+    /// Unconditionally zeroize and release the persistent HBM scratch arena.
+    pub fn release_scratch_arena(&self) -> Result<(), CudaError> {
+        self.device.release_scratch_arena().map_err(device_error)
+    }
+
+    /// Current byte capacity of the persistent HBM scratch arena (`0` when disabled).
+    pub fn scratch_arena_bytes(&self) -> usize {
+        self.device.scratch_arena_bytes()
     }
 
     fn gemv<F: ExtensionField, const D: usize>(

@@ -13,7 +13,11 @@ struct session {
     void *lib;
     CUcontext context;
     CUmodule module;
-    CUfunction gemv, pack_challenge, gemv_packed, dot, leaves, parents, sha512_subtree;
+    uint32_t sm_count;
+    CUdeviceptr scratch_base;
+    size_t scratch_capacity;
+    CUfunction gemv, pack_challenge, gemv_packed, gemv_splitk, gemv_splitk_packed, gemv_splitk_reduce;
+    CUfunction dot, leaves, parents, sha512_subtree;
     CUfunction circle_local, circle_upper, circle_stage, circle_reverse;
     CUfunction circle_ext16_fft, circle_ext16_upper, circle_ext16_reverse;
     CUfunction ext16_fold_rows, ext16_row_round, ext16_scatter, ext16_add_prefix;
@@ -49,10 +53,26 @@ enum { OK, UNAVAILABLE, ARCH, IMAGE, ALLOCATION, LAUNCH, CONTEXT_UNCERTAIN, DIRE
 int oboro_hopper_close(void *handle) {
     struct session *s = handle;
     if (s == NULL) return OK;
+    int wipe_ok = 1;
+    if (s->context != NULL && s->scratch_base != 0) {
+        CUcontext previous = NULL;
+        int pushed = (s->current(&previous) == CUDA_SUCCESS && s->push(s->context) == CUDA_SUCCESS);
+        if (pushed) {
+            if (s->clear(s->scratch_base, 0, s->scratch_capacity) != CUDA_SUCCESS) wipe_ok = 0;
+            if (s->sync() != CUDA_SUCCESS) wipe_ok = 0;
+            if (s->release(s->scratch_base) != CUDA_SUCCESS) wipe_ok = 0;
+            CUcontext popped = NULL;
+            (void)s->pop(&popped);
+        } else {
+            wipe_ok = 0;
+        }
+        s->scratch_base = 0;
+        s->scratch_capacity = 0;
+    }
     const int confirmed = s->context == NULL || s->destroy(s->context) == CUDA_SUCCESS;
     if (s->lib != NULL) dlclose(s->lib);
     free(s);
-    return confirmed ? OK : LAUNCH;
+    return (confirmed && wipe_ok) ? OK : LAUNCH;
 }
 
 static int resolve(struct session *s) {
@@ -114,22 +134,24 @@ static int restore(struct session *s, CUcontext previous) {
 #define OBORO_TARGET_SM_MINOR 0
 #endif
 
-int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, uint64_t *total, uint32_t *sm_out, unsigned char *name, unsigned char *pci) {
+int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, uint64_t *total, uint32_t *sm_out, uint32_t *sm_count_out, unsigned char *name, unsigned char *pci) {
     struct session *s = calloc(1, sizeof(*s));
     if (s == NULL) return ALLOCATION;
     int result = UNAVAILABLE;
     s->lib = dlopen("libcuda.so.1", RTLD_LOCAL | RTLD_NOW);
     if (!s->lib || resolve(s) != OK || s->init(0) != CUDA_SUCCESS) goto fail;
     CUdevice device;
-    int major, minor;
+    int major, minor, sms = 0;
     size_t bytes;
     if (s->device(&device, ordinal) != CUDA_SUCCESS
         || s->attr(&major, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR, device) != CUDA_SUCCESS
         || s->attr(&minor, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR, device) != CUDA_SUCCESS
+        || s->attr(&sms, CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT, device) != CUDA_SUCCESS
         || s->pci((char *)pci, 32, device) != CUDA_SUCCESS
         || s->total(&bytes, device) != CUDA_SUCCESS
         || s->name((char *)name, 256, device) != CUDA_SUCCESS) goto fail;
     if (major != OBORO_TARGET_SM_MAJOR || minor != OBORO_TARGET_SM_MINOR) { result = ARCH; goto fail; }
+    s->sm_count = sms > 0 ? (uint32_t)sms : 1u;
 
     CUcontext previous, context;
     if (s->current(&previous) != CUDA_SUCCESS) goto fail;
@@ -148,6 +170,9 @@ int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, ui
         && checked_function(s, &s->gemv, "oboro_gemv_sm90")
         && checked_function(s, &s->pack_challenge, "oboro_pack_challenge_sm90")
         && checked_function(s, &s->gemv_packed, "oboro_gemv_packed_sm90")
+        && checked_function(s, &s->gemv_splitk, "oboro_gemv_splitk_sm90")
+        && checked_function(s, &s->gemv_splitk_packed, "oboro_gemv_splitk_packed_sm90")
+        && checked_function(s, &s->gemv_splitk_reduce, "oboro_gemv_splitk_reduce_sm90")
         && checked_function(s, &s->dot, "oboro_dot_m31_sm90")
         && checked_function(s, &s->leaves, "oboro_sha512_leaves_sm90")
         && checked_function(s, &s->parents, "oboro_sha512_parents_sm90")
@@ -176,6 +201,7 @@ int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, ui
     *handle = s;
     *total = bytes;
     *sm_out = (uint32_t)(major * 10 + minor);
+    if (sm_count_out != NULL) *sm_count_out = s->sm_count;
     return OK;
 fail:
     oboro_hopper_close(s);
@@ -375,18 +401,54 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const
         // x = K, y = weight rows, z = lanes; first_index is the K stride of both
         // b[0] = lanes[z][stride] and b[1] = weights[y][stride]. b[2] = out[z][y].
         return gemm(s, b[0], b[1], b[2], x, y, z, first_index);
-    case GEMV:
-        if (b[4]) {
-            void *pack[] = { &b[0], &b[4], &x, &z };
-            CUresult rc = launch(s, s->pack_challenge, 1 + (x - 1) / 32, 128, pack);
-            if (rc != CUDA_SUCCESS) return rc;
-            void *args[] = { &b[4], &b[1], &b[2], &x, &y, &z };
-            return launch(s, s->gemv_packed, 1 + (y - 1) / 64, 128, args);
+    case GEMV: {
+        // first_index bits [0..7] = split_k (0 or 1 => unsplit; 2..=32 => Split-K),
+        // bit 8 = use_packed challenge tiles.
+        // Scratch layout in b[4]: [packed_challenge (256B-aligned)] || [split_k partials].
+        uint32_t split_k = (uint32_t)(first_index & 0xffu);
+        if (split_k == 0u) split_k = 1u;
+        if (split_k > 32u) return CUDA_ERROR_INVALID_VALUE;
+        const int use_packed = (int)((first_index >> 8) & 1u);
+        const size_t pack_bytes = use_packed
+            ? ((((size_t)((x + 31u) / 32u) * 2048u) + 255u) & ~(size_t)255u)
+            : 0u;
+        const uint64_t elems = (uint64_t)y * (uint64_t)z;
+        if (split_k > 1u && elems > SIZE_MAX / (sizeof(uint32_t) * (size_t)split_k)) {
+            return CUDA_ERROR_INVALID_VALUE;
         }
-        // fall through
+        const size_t partials_bytes = split_k > 1u
+            ? (size_t)split_k * (size_t)elems * sizeof(uint32_t)
+            : 0u;
+        if (pack_bytes > sizes[4] || partials_bytes > sizes[4] - pack_bytes) {
+            return CUDA_ERROR_INVALID_VALUE;
+        }
+        if ((use_packed || split_k > 1u) && b[4] == 0) {
+            return CUDA_ERROR_INVALID_VALUE;
+        }
+        CUdeviceptr ch_ptr = b[0];
+        if (use_packed) {
+            void *pack[] = { &b[0], &b[4], &x, &z };
+            CUresult rc = launch(s, s->pack_challenge, 1u + (x - 1u) / 32u, 128, pack);
+            if (rc != CUDA_SUCCESS) return rc;
+            ch_ptr = b[4];
+        }
+        const unsigned col_blocks = 1u + (y - 1u) / 64u;
+        if (split_k > 1u) {
+            CUdeviceptr partials = b[4] + pack_bytes;
+            void *args[] = { &ch_ptr, &b[1], &partials, &x, &y, &z };
+            CUfunction fn = use_packed ? s->gemv_splitk_packed : s->gemv_splitk;
+            CUresult rc = s->launch(fn, col_blocks, split_k, 1, 128, 1, 1, 0, NULL, args, NULL);
+            if (rc != CUDA_SUCCESS) return rc;
+            uint64_t count = elems;
+            void *red[] = { &partials, &b[2], &count, &split_k };
+            return launch(s, s->gemv_splitk_reduce, grid((elems + 255ull) / 256ull), 256, red);
+        }
+        void *args[] = { &ch_ptr, &b[1], &b[2], &x, &y, &z };
+        return launch(s, use_packed ? s->gemv_packed : s->gemv, col_blocks, 128, args);
+    }
     case DOT: {
         void *args[] = { &b[0], &b[1], &b[2], &x, &y, &z };
-        return launch(s, op == GEMV ? s->gemv : s->dot, op == GEMV ? 1 + (y - 1) / 64 : 1, 128, args);
+        return launch(s, s->dot, 1, 128, args);
     }
     case LEAVES: {
         uint64_t col_stride = y, row_stride = 1;
@@ -590,6 +652,77 @@ static int free_buffer(void *arg) {
 }
 typedef int (*account_change)(void *, size_t, int, int (*)(void *), void *);
 
+static int align256_checked(size_t n, size_t *out) {
+    if (n > (SIZE_MAX - 255u)) return 0;
+    *out = (n + 255u) & ~(size_t)255u;
+    return 1;
+}
+
+// Pre-allocate one contiguous 256-byte-aligned persistent GPU HBM scratch slab
+// accounted through the process-wide HbmArena. Eliminates per-call cuMemAlloc /
+// cuMemFree driver stalls while preserving unconditional secret zeroization.
+int oboro_hopper_arena_reserve(void *handle, size_t bytes, void *ticket, account_change account) {
+    struct session *s = handle;
+    if (s == NULL || bytes == 0 || (bytes & 255u) != 0 || s->scratch_base != 0) return LAUNCH;
+    CUcontext previous;
+    if (s->current(&previous) != CUDA_SUCCESS) return LAUNCH;
+    if (s->push(s->context) != CUDA_SUCCESS) {
+        CUcontext current;
+        if (s->current(&current) != CUDA_SUCCESS) return CONTEXT_UNCERTAIN;
+        if (current == previous) return LAUNCH;
+        if (current != s->context) return CONTEXT_UNCERTAIN;
+        return restore(s, previous) == CONTEXT_UNCERTAIN ? CONTEXT_UNCERTAIN : LAUNCH;
+    }
+    CUdeviceptr slab = 0;
+    struct buffer_change change = { s, &slab, bytes };
+    int result = LAUNCH;
+    CUresult allocated = account(ticket, bytes, 0, allocate_buffer, &change);
+    if (allocated != CUDA_SUCCESS) {
+        result = allocated == CUDA_ERROR_OUT_OF_MEMORY ? ALLOCATION : LAUNCH;
+        goto out;
+    }
+    if (s->clear(slab, 0, bytes) != CUDA_SUCCESS || s->sync() != CUDA_SUCCESS) {
+        struct buffer_change rel = { s, &slab, bytes };
+        (void)account(ticket, bytes, 1, free_buffer, &rel);
+        goto out;
+    }
+    s->scratch_base = slab;
+    s->scratch_capacity = bytes;
+    result = OK;
+out: {
+    int restored = restore(s, previous);
+    if (restored != OK) result = restored;
+    return result;
+}
+}
+
+// Unconditionally zeroize and release the persistent HBM scratch slab.
+int oboro_hopper_arena_release(void *handle, void *ticket, account_change account) {
+    struct session *s = handle;
+    if (s == NULL || s->scratch_base == 0) return OK;
+    CUcontext previous;
+    if (s->current(&previous) != CUDA_SUCCESS) return LAUNCH;
+    if (s->push(s->context) != CUDA_SUCCESS) {
+        CUcontext current;
+        if (s->current(&current) != CUDA_SUCCESS) return CONTEXT_UNCERTAIN;
+        if (current == previous) return LAUNCH;
+        if (current != s->context) return CONTEXT_UNCERTAIN;
+        return restore(s, previous) == CONTEXT_UNCERTAIN ? CONTEXT_UNCERTAIN : LAUNCH;
+    }
+    int result = OK;
+    CUdeviceptr slab = s->scratch_base;
+    size_t cap = s->scratch_capacity;
+    if (s->clear(slab, 0, cap) != CUDA_SUCCESS) result = LAUNCH;
+    if (s->sync() != CUDA_SUCCESS) result = LAUNCH;
+    struct buffer_change rel = { s, &slab, cap };
+    if (account(ticket, cap, 1, free_buffer, &rel) != CUDA_SUCCESS) result = LAUNCH;
+    s->scratch_base = 0;
+    s->scratch_capacity = 0;
+    int restored = restore(s, previous);
+    if (restored != OK) result = restored;
+    return result;
+}
+
 int oboro_hopper_run(void *handle, uint32_t op, const void *a, size_t a_bytes,
                      const void *b, size_t b_bytes, void *out, size_t out_bytes,
                      uint32_t x, uint32_t y, uint32_t z, uint64_t first_index,
@@ -609,16 +742,44 @@ int oboro_hopper_run(void *handle, uint32_t op, const void *a, size_t a_bytes,
     const size_t sizes[] = { a_bytes, b_bytes, inplace ? 0 : out_bytes, c_bytes, work_bytes };
     CUdeviceptr buffers[] = { 0, 0, 0, 0, 0 };
     int result = LAUNCH;
-    for (unsigned i = 0; i < 5; ++i) {
-        if (sizes[i] == 0) continue;
-        CUdeviceptr buffer;
-        struct buffer_change change = { s, &buffer, sizes[i] };
-        CUresult allocated = account(ticket, sizes[i], 0, allocate_buffer, &change);
-        if (allocated != CUDA_SUCCESS) {
-            result = allocated == CUDA_ERROR_OUT_OF_MEMORY ? ALLOCATION : LAUNCH;
-            goto cleanup;
+
+    // Slice from the persistent pre-allocated HBM scratch arena when it fits,
+    // eliminating per-call cuMemAlloc/cuMemFree stalls while zeroizing on exit.
+    size_t arena_used = 0;
+    int fits_arena = s->scratch_base != 0;
+    if (fits_arena) {
+        for (unsigned i = 0; i < 5; ++i) {
+            if (sizes[i] == 0) continue;
+            size_t aligned = 0;
+            if (!align256_checked(sizes[i], &aligned) || aligned > s->scratch_capacity - arena_used) {
+                fits_arena = 0;
+                break;
+            }
+            arena_used += aligned;
         }
-        buffers[i] = buffer;
+    }
+
+    if (fits_arena) {
+        size_t offset = 0;
+        for (unsigned i = 0; i < 5; ++i) {
+            if (sizes[i] == 0) continue;
+            size_t aligned = 0;
+            (void)align256_checked(sizes[i], &aligned);
+            buffers[i] = s->scratch_base + offset;
+            offset += aligned;
+        }
+    } else {
+        for (unsigned i = 0; i < 5; ++i) {
+            if (sizes[i] == 0) continue;
+            CUdeviceptr buffer;
+            struct buffer_change change = { s, &buffer, sizes[i] };
+            CUresult allocated = account(ticket, sizes[i], 0, allocate_buffer, &change);
+            if (allocated != CUDA_SUCCESS) {
+                result = allocated == CUDA_ERROR_OUT_OF_MEMORY ? ALLOCATION : LAUNCH;
+                goto cleanup;
+            }
+            buffers[i] = buffer;
+        }
     }
     if ((a_bytes && s->h2d(buffers[0], a, a_bytes) != CUDA_SUCCESS)
         || (b_bytes && s->h2d(buffers[1], b, b_bytes) != CUDA_SUCCESS)
@@ -626,18 +787,25 @@ int oboro_hopper_run(void *handle, uint32_t op, const void *a, size_t a_bytes,
 
     if (dispatch(s, op, buffers, sizes, x, y, z, first_index) != CUDA_SUCCESS
         || s->sync() != CUDA_SUCCESS
-        || s->d2h(out, buffers[inplace ? 0 : 2], out_bytes) != CUDA_SUCCESS) goto cleanup;
+        || (out_bytes && s->d2h(out, buffers[inplace ? 0 : 2], out_bytes) != CUDA_SUCCESS)) goto cleanup;
     result = OK;
 cleanup:
-    // The Rust result is released only after all live temporary buffers
-    // are erased and freed. A hard device error retires this handle.
-    for (unsigned i = 0; i < 5; ++i) {
-        if (buffers[i] && s->clear(buffers[i], 0, sizes[i]) != CUDA_SUCCESS) result = LAUNCH;
-    }
-    if (s->sync() != CUDA_SUCCESS) result = LAUNCH;
-    for (unsigned i = 0; i < 5; ++i) {
-        struct buffer_change change = { s, &buffers[i], sizes[i] };
-        if (buffers[i] && account(ticket, sizes[i], 1, free_buffer, &change) != CUDA_SUCCESS) result = LAUNCH;
+    // Unconditionally zeroize all live/touched device buffers (including secret
+    // salts, witnesses, and challenges) before returning or freeing.
+    if (fits_arena) {
+        if (arena_used > 0 && s->clear(s->scratch_base, 0, arena_used) != CUDA_SUCCESS) {
+            result = LAUNCH;
+        }
+        if (s->sync() != CUDA_SUCCESS) result = LAUNCH;
+    } else {
+        for (unsigned i = 0; i < 5; ++i) {
+            if (buffers[i] && s->clear(buffers[i], 0, sizes[i]) != CUDA_SUCCESS) result = LAUNCH;
+        }
+        if (s->sync() != CUDA_SUCCESS) result = LAUNCH;
+        for (unsigned i = 0; i < 5; ++i) {
+            struct buffer_change change = { s, &buffers[i], sizes[i] };
+            if (buffers[i] && account(ticket, sizes[i], 1, free_buffer, &change) != CUDA_SUCCESS) result = LAUNCH;
+        }
     }
     int restored = restore(s, previous);
     if (restored != OK) result = restored;
