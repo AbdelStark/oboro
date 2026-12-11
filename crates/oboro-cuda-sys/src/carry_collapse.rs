@@ -28,6 +28,15 @@ const MAX_LOOKUP_PARTITION_SIZE: usize = 1 << 27;
 const RANGE16_TABLE_LEN: usize = 1 << 16;
 const RANGE14_TABLE_LEN: usize = 1 << 14;
 const META_U32_LEN: usize = 8;
+/// Architectural CUDA `gridDim.y` ceiling across Hopper (`sm_90a`) and Blackwell (`sm_100a`/`sm_120`).
+const MAX_GRID_DIM_Y: usize = u16::MAX as usize;
+
+fn check_grid_dim_y(count: usize) -> Result<(), DeviceError> {
+    if count == 0 || count > MAX_GRID_DIM_Y {
+        return Err(DeviceError::Shape);
+    }
+    Ok(())
+}
 
 /// Metadata and fail-closed status flags returned by `oboro_carry_collapse_sm90`.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -738,9 +747,8 @@ impl CudaDevice {
         padded_rows: usize,
         out_evals: &mut [u32],
     ) -> Result<(), DeviceError> {
-        if num_cols == 0
-            || padded_rows == 0
-            || u32::try_from(num_cols).is_err()
+        check_grid_dim_y(num_cols)?;
+        if padded_rows == 0
             || u32::try_from(padded_rows).is_err()
             || w_cols.len()
                 != num_cols
@@ -785,16 +793,15 @@ impl CudaDevice {
         lanes: usize,
         dst: &mut [u32],
     ) -> Result<(), DeviceError> {
+        check_grid_dim_y(num_tables)?;
         let dst_elems = num_tables
             .checked_mul(half)
             .and_then(|v| v.checked_mul(lanes))
             .ok_or(DeviceError::Shape)?;
         let dst_words = dst_elems.checked_mul(16).ok_or(DeviceError::Shape)?;
         let src_words = dst_words.checked_mul(2).ok_or(DeviceError::Shape)?;
-        if num_tables == 0
-            || half == 0
+        if half == 0
             || !(1..=8).contains(&lanes)
-            || u32::try_from(num_tables).is_err()
             || u32::try_from(half).is_err()
             || src.len() != src_words
             || dst.len() != dst_words
@@ -834,12 +841,11 @@ impl CudaDevice {
         half: usize,
         dst_ext16: &mut [u32],
     ) -> Result<(), DeviceError> {
+        check_grid_dim_y(num_tables)?;
         let dst_elems = num_tables.checked_mul(half).ok_or(DeviceError::Shape)?;
         let src_words = dst_elems.checked_mul(2).ok_or(DeviceError::Shape)?;
         let dst_words = dst_elems.checked_mul(16).ok_or(DeviceError::Shape)?;
-        if num_tables == 0
-            || half == 0
-            || u32::try_from(num_tables).is_err()
+        if half == 0
             || u32::try_from(half).is_err()
             || src_m31.len() != src_words
             || dst_ext16.len() != dst_words
@@ -905,14 +911,17 @@ impl CudaDevice {
         #[cfg(oboro_hopper_image)]
         {
             let mut out = [0u32; 240];
-            self.driver.cc_unified_cubic(
+            if let Err(err) = self.driver.cc_unified_cubic(
                 ext_tables,
                 wit_tables,
                 &mut out,
                 half as u32,
                 u_limbs as u32,
                 u32::from(is_round0),
-            )?;
+            ) {
+                out.zeroize_in_place();
+                return Err(err);
+            }
             Ok(out)
         }
         #[cfg(not(oboro_hopper_image))]
@@ -958,14 +967,17 @@ impl CudaDevice {
         #[cfg(oboro_hopper_image)]
         {
             let mut out = [0u32; 288];
-            self.driver.cc_unified_cubic(
+            if let Err(err) = self.driver.cc_unified_cubic(
                 ext_tables,
                 wit_tables,
                 &mut out,
                 half as u32,
                 u_limbs as u32,
                 u32::from(is_round0) | 2u32,
-            )?;
+            ) {
+                out.zeroize_in_place();
+                return Err(err);
+            }
             Ok(out)
         }
         #[cfg(not(oboro_hopper_image))]
@@ -1188,8 +1200,13 @@ impl CudaDevice {
         #[cfg(oboro_hopper_image)]
         {
             let mut out = [0u32; 32];
-            self.driver
-                .cc_quad_round(eq_comb, w_batched, &mut out, half as u32)?;
+            if let Err(err) = self
+                .driver
+                .cc_quad_round(eq_comb, w_batched, &mut out, half as u32)
+            {
+                out.zeroize_in_place();
+                return Err(err);
+            }
             Ok(out)
         }
         #[cfg(not(oboro_hopper_image))]
@@ -1279,6 +1296,14 @@ mod tests {
         assert_eq!(
             read_u16_le_slice(&[0x80, 0x3F, 0x80, 0xBF, 0x00, 0x80], 3),
             vec![0x3F80, 0xBF80, 0x8000]
+        );
+        // CUDA architectural gridDim.y cap (<= 65,535) for cc_eval_m31_cols & cc_fold_*.
+        assert_eq!(check_grid_dim_y(0), Err(DeviceError::Shape));
+        assert_eq!(check_grid_dim_y(1), Ok(()));
+        assert_eq!(check_grid_dim_y(MAX_GRID_DIM_Y), Ok(()));
+        assert_eq!(
+            check_grid_dim_y(MAX_GRID_DIM_Y + 1),
+            Err(DeviceError::Shape)
         );
     }
 }

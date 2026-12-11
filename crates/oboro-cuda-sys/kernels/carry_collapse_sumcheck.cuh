@@ -132,6 +132,74 @@ __device__ __forceinline__ void interp63_to_smem16(const uint32_t sm63[64], uint
     __syncthreads();
 }
 
+// Explicit scalar helpers for each evaluation point t in {0, 2, 3} across __syncthreads()
+// barriers: passing scalar registers avoids any local-array indexing across barriers so
+// nvcc/ptxas is guaranteed to keep all values in registers (0 B lmem / 0 B spill).
+__device__ __forceinline__ void accumulate_inner_aux_pt(
+    const uint32_t sm_inner_pt[64], uint32_t sm_prod[16],
+    uint32_t acc_lo_pt[64], uint32_t acc_mid_pt[64], uint32_t acc_hi_pt[64],
+    unsigned tid, unsigned t_toom, unsigned k_kara, uint32_t ax_v) {
+    interp63_to_smem16(sm_inner_pt, sm_prod);
+    if (tid < 63u) {
+        const uint32_t inner_c = eval63_coord(sm_prod, t_toom, k_kara);
+        sm_acc_add_u64(acc_lo_pt[tid], acc_mid_pt[tid], acc_hi_pt[tid],
+                       uint64_t{ax_v} * inner_c);
+    }
+    __syncthreads();
+}
+
+__device__ __forceinline__ void accumulate_cc_pt(
+    uint32_t sm_tmp63[64], uint32_t sm_prod[16],
+    uint32_t acc_lo_pt[64], uint32_t acc_mid_pt[64], uint32_t acc_hi_pt[64],
+    unsigned tid, unsigned t_toom, unsigned k_kara,
+    uint32_t ax_v, uint32_t one63, uint32_t hc_v) {
+    if (tid < 63u) {
+        sm_tmp63[tid] = mul(ax_v, sub(ax_v, one63));
+    }
+    interp63_to_smem16(sm_tmp63, sm_prod);
+    if (tid < 63u) {
+        const uint32_t pcc = eval63_coord(sm_prod, t_toom, k_kara);
+        sm_acc_add_u64(acc_lo_pt[tid], acc_mid_pt[tid], acc_hi_pt[tid],
+                       uint64_t{hc_v} * pcc);
+    }
+    __syncthreads();
+}
+
+__device__ __forceinline__ void accumulate_gkr_internal_pt(
+    uint32_t sm_tmp63[64], uint32_t sm_prod[16],
+    uint32_t acc_lo_pt[64], uint32_t acc_mid_pt[64], uint32_t acc_hi_pt[64],
+    unsigned tid, unsigned t_toom, unsigned k_kara,
+    uint32_t eq_v, uint32_t ln_v, uint32_t ld_v, uint32_t rd_v, uint32_t rc_v) {
+    if (tid < 63u) {
+        sm_tmp63[tid] = add(mul(ln_v, rd_v), mul(ld_v, rc_v));
+    }
+    interp63_to_smem16(sm_tmp63, sm_prod);
+    if (tid < 63u) {
+        const uint32_t joined_c = eval63_coord(sm_prod, t_toom, k_kara);
+        sm_acc_add_u64(acc_lo_pt[tid], acc_mid_pt[tid], acc_hi_pt[tid],
+                       uint64_t{eq_v} * joined_c);
+    }
+    __syncthreads();
+}
+
+__device__ __forceinline__ void accumulate_gkr_leaf_pt(
+    uint32_t sm_tmp63[64], uint32_t sm_prod[16],
+    uint32_t acc_lo_pt[64], uint32_t acc_mid_pt[64], uint32_t acc_hi_pt[64],
+    unsigned tid, unsigned t_toom, unsigned k_kara,
+    uint32_t eq_v, uint32_t ld_v, uint32_t rd_v, uint32_t rc_v) {
+    if (tid < 63u) {
+        sm_tmp63[tid] = mul(ld_v, rc_v);
+    }
+    interp63_to_smem16(sm_tmp63, sm_prod);
+    if (tid < 63u) {
+        const uint32_t prod_c = eval63_coord(sm_prod, t_toom, k_kara);
+        const uint32_t comb_c = add(rd_v, prod_c);
+        sm_acc_add_u64(acc_lo_pt[tid], acc_mid_pt[tid], acc_hi_pt[tid],
+                       uint64_t{eq_v} * comb_c);
+    }
+    __syncthreads();
+}
+
 } // namespace oboro_cc_sc_detail
 
 // 1. LSB-first multilinear eq(r, .) expansion stage in HBM.
@@ -588,33 +656,23 @@ void oboro_cc_unified_cubic_sm90(const uint32_t* ext_tables, const uint32_t* wit
                 sm_inner[1][tid] = in1.reduce();
                 sm_inner[2][tid] = in2.reduce();
             }
-            const uint32_t ax_pts[3] = {ax0, ax2, ax3};
-            for (unsigned pt = 0u; pt < 3u; ++pt) {
-                interp63_to_smem16(sm_inner[pt], sm_prod);
-                if (tid < 63u) {
-                    const uint32_t inner_c = eval63_coord(sm_prod, t_toom, k_kara);
-                    sm_acc_add_u64(acc_lo[12u + pt][tid], acc_mid[12u + pt][tid],
-                                   acc_hi[12u + pt][tid], uint64_t{ax_pts[pt]} * inner_c);
-                }
-                __syncthreads();
-            }
+            accumulate_inner_aux_pt(sm_inner[0], sm_prod, acc_lo[12], acc_mid[12], acc_hi[12],
+                                    tid, t_toom, k_kara, ax0);
+            accumulate_inner_aux_pt(sm_inner[1], sm_prod, acc_lo[13], acc_mid[13], acc_hi[13],
+                                    tid, t_toom, k_kara, ax2);
+            accumulate_inner_aux_pt(sm_inner[2], sm_prod, acc_lo[14], acc_mid[14], acc_hi[14],
+                                    tid, t_toom, k_kara, ax3);
 
             // Cubic h_cc * (aux * (aux - 1)) -> acc_cc (streams 9, 10, 11)
             load_pair32(ext_tables + 5u * ext_stride + off_ext, sm_a);
-            uint32_t hc_pts[3] = {0u, 0u, 0u};
-            eval63_pair_023(sm_a, t_toom, k_kara, hc_pts[0], hc_pts[1], hc_pts[2]);
-            for (unsigned pt = 0u; pt < 3u; ++pt) {
-                if (tid < 63u) {
-                    sm_tmp63[tid] = mul(ax_pts[pt], sub(ax_pts[pt], one63));
-                }
-                interp63_to_smem16(sm_tmp63, sm_prod);
-                if (tid < 63u) {
-                    const uint32_t pcc = eval63_coord(sm_prod, t_toom, k_kara);
-                    sm_acc_add_u64(acc_lo[9u + pt][tid], acc_mid[9u + pt][tid],
-                                   acc_hi[9u + pt][tid], uint64_t{hc_pts[pt]} * pcc);
-                }
-                __syncthreads();
-            }
+            uint32_t hc0 = 0u, hc2 = 0u, hc3 = 0u;
+            eval63_pair_023(sm_a, t_toom, k_kara, hc0, hc2, hc3);
+            accumulate_cc_pt(sm_tmp63, sm_prod, acc_lo[9], acc_mid[9], acc_hi[9],
+                             tid, t_toom, k_kara, ax0, one63, hc0);
+            accumulate_cc_pt(sm_tmp63, sm_prod, acc_lo[10], acc_mid[10], acc_hi[10],
+                             tid, t_toom, k_kara, ax2, one63, hc2);
+            accumulate_cc_pt(sm_tmp63, sm_prod, acc_lo[11], acc_mid[11], acc_hi[11],
+                             tid, t_toom, k_kara, ax3, one63, hc3);
         }
     }
 
@@ -928,36 +986,32 @@ void oboro_cc_gkr_cubic_sm90(const uint32_t* eq_tbl, const uint32_t* state_or_qu
             sm_s1[tid] = v1;
             __syncthreads();
 
-            uint32_t eq_p[3] = {0u, 0u, 0u};
-            uint32_t ln_p[3] = {0u, 0u, 0u}, ld_p[3] = {0u, 0u, 0u};
-            uint32_t rd_p[3] = {0u, 0u, 0u}, rc_p[3] = {0u, 0u, 0u};
+            uint32_t eq0 = 0u, eq2 = 0u, eq3 = 0u;
+            uint32_t ln0 = 0u, ln2 = 0u, ln3 = 0u;
+            uint32_t ld0 = 0u, ld2 = 0u, ld3 = 0u;
+            uint32_t rd0 = 0u, rd2 = 0u, rd3 = 0u;
+            uint32_t rc0 = 0u, rc2 = 0u, rc3 = 0u;
             if (tid < 63u) {
-                eval63_pair_023(sm_eq, t_toom, k_kara, eq_p[0], eq_p[1], eq_p[2]);
+                eval63_pair_023(sm_eq, t_toom, k_kara, eq0, eq2, eq3);
                 interp023_scalar(eval63_coord(sm_s0 + 0u, t_toom, k_kara),
                                  eval63_coord(sm_s1 + 0u, t_toom, k_kara),
-                                 ln_p[0], ln_p[1], ln_p[2]);
+                                 ln0, ln2, ln3);
                 interp023_scalar(eval63_coord(sm_s0 + 16u, t_toom, k_kara),
                                  eval63_coord(sm_s1 + 16u, t_toom, k_kara),
-                                 ld_p[0], ld_p[1], ld_p[2]);
+                                 ld0, ld2, ld3);
                 interp023_scalar(eval63_coord(sm_s0 + 32u, t_toom, k_kara),
                                  eval63_coord(sm_s1 + 32u, t_toom, k_kara),
-                                 rd_p[0], rd_p[1], rd_p[2]);
+                                 rd0, rd2, rd3);
                 interp023_scalar(eval63_coord(sm_s0 + 48u, t_toom, k_kara),
                                  eval63_coord(sm_s1 + 48u, t_toom, k_kara),
-                                 rc_p[0], rc_p[1], rc_p[2]);
+                                 rc0, rc2, rc3);
             }
-            for (unsigned pt = 0u; pt < 3u; ++pt) {
-                if (tid < 63u) {
-                    sm_tmp63[tid] = add(mul(ln_p[pt], rd_p[pt]), mul(ld_p[pt], rc_p[pt]));
-                }
-                interp63_to_smem16(sm_tmp63, sm_prod);
-                if (tid < 63u) {
-                    const uint32_t joined_c = eval63_coord(sm_prod, t_toom, k_kara);
-                    sm_acc_add_u64(acc_lo[pt][tid], acc_mid[pt][tid], acc_hi[pt][tid],
-                                   uint64_t{eq_p[pt]} * joined_c);
-                }
-                __syncthreads();
-            }
+            accumulate_gkr_internal_pt(sm_tmp63, sm_prod, acc_lo[0], acc_mid[0], acc_hi[0],
+                                       tid, t_toom, k_kara, eq0, ln0, ld0, rd0, rc0);
+            accumulate_gkr_internal_pt(sm_tmp63, sm_prod, acc_lo[1], acc_mid[1], acc_hi[1],
+                                       tid, t_toom, k_kara, eq2, ln2, ld2, rd2, rc2);
+            accumulate_gkr_internal_pt(sm_tmp63, sm_prod, acc_lo[2], acc_mid[2], acc_hi[2],
+                                       tid, t_toom, k_kara, eq3, ln3, ld3, rd3, rc3);
         }
         for (unsigned pt = 0u; pt < 3u; ++pt) {
             if (tid < 63u) {
@@ -983,33 +1037,28 @@ void oboro_cc_gkr_cubic_sm90(const uint32_t* eq_tbl, const uint32_t* state_or_qu
             }
             __syncthreads();
 
-            uint32_t eq_p[3] = {0u, 0u, 0u};
-            uint32_t ld_p[3] = {0u, 0u, 0u}, rd_p[3] = {0u, 0u, 0u}, rc_p[3] = {0u, 0u, 0u};
+            uint32_t eq0 = 0u, eq2 = 0u, eq3 = 0u;
+            uint32_t ld0 = 0u, ld2 = 0u, ld3 = 0u;
+            uint32_t rd0 = 0u, rd2 = 0u, rd3 = 0u;
+            uint32_t rc0 = 0u, rc2 = 0u, rc3 = 0u;
             if (tid < 63u) {
-                eval63_pair_023(sm_eq, t_toom, k_kara, eq_p[0], eq_p[1], eq_p[2]);
+                eval63_pair_023(sm_eq, t_toom, k_kara, eq0, eq2, eq3);
                 interp023_scalar(eval63_coord(sm_s0 + 0u, t_toom, k_kara),
                                  eval63_coord(sm_s1 + 0u, t_toom, k_kara),
-                                 ld_p[0], ld_p[1], ld_p[2]);
+                                 ld0, ld2, ld3);
                 interp023_scalar(eval63_coord(sm_s0 + 16u, t_toom, k_kara),
                                  eval63_coord(sm_s1 + 16u, t_toom, k_kara),
-                                 rd_p[0], rd_p[1], rd_p[2]);
+                                 rd0, rd2, rd3);
                 interp023_scalar(eval63_coord(sm_s0 + 32u, t_toom, k_kara),
                                  eval63_coord(sm_s1 + 32u, t_toom, k_kara),
-                                 rc_p[0], rc_p[1], rc_p[2]);
+                                 rc0, rc2, rc3);
             }
-            for (unsigned pt = 0u; pt < 3u; ++pt) {
-                if (tid < 63u) {
-                    sm_tmp63[tid] = mul(ld_p[pt], rc_p[pt]);
-                }
-                interp63_to_smem16(sm_tmp63, sm_prod);
-                if (tid < 63u) {
-                    const uint32_t prod_c = eval63_coord(sm_prod, t_toom, k_kara);
-                    const uint32_t comb_c = add(rd_p[pt], prod_c);
-                    sm_acc_add_u64(acc_lo[pt][tid], acc_mid[pt][tid], acc_hi[pt][tid],
-                                   uint64_t{eq_p[pt]} * comb_c);
-                }
-                __syncthreads();
-            }
+            accumulate_gkr_leaf_pt(sm_tmp63, sm_prod, acc_lo[0], acc_mid[0], acc_hi[0],
+                                   tid, t_toom, k_kara, eq0, ld0, rd0, rc0);
+            accumulate_gkr_leaf_pt(sm_tmp63, sm_prod, acc_lo[1], acc_mid[1], acc_hi[1],
+                                   tid, t_toom, k_kara, eq2, ld2, rd2, rc2);
+            accumulate_gkr_leaf_pt(sm_tmp63, sm_prod, acc_lo[2], acc_mid[2], acc_hi[2],
+                                   tid, t_toom, k_kara, eq3, ld3, rd3, rc3);
         }
         for (unsigned pt = 0u; pt < 3u; ++pt) {
             if (tid < 63u) {

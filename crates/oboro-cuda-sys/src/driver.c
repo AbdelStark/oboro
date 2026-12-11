@@ -667,8 +667,9 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const
         return CUDA_SUCCESS;
     }
     case CC_EVAL_M31_COLS: {
-        // x = num_cols, y = padded_rows; b[0] = w_cols, b[1] = eq_words, b[2] = out_evals[x][16].
-        if (x == 0u || y == 0u) return CUDA_ERROR_INVALID_VALUE;
+        // x = num_cols (<= 65535 for CUDA gridDim.y), y = padded_rows;
+        // b[0] = w_cols, b[1] = eq_words, b[2] = out_evals[x][16].
+        if (x == 0u || x > 65535u || y == 0u) return CUDA_ERROR_INVALID_VALUE;
         CUresult rc = s->clear(b[2], 0, sizes[2]);
         if (rc != CUDA_SUCCESS) return rc;
         uint64_t tiles = ((uint64_t)y + 63ull) / 64ull;
@@ -678,15 +679,17 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const
         return s->launch(s->cc_eval_m31_cols, bx, x, 1, 256, 1, 1, 0, NULL, args, NULL);
     }
     case CC_FOLD_EXT16: {
-        // x = num_tables, y = half, z = lanes; b[0] = src, b[1] = r_words[16], b[2] = dst.
-        if (x == 0u || y == 0u || z == 0u || z > 8u) return CUDA_ERROR_INVALID_VALUE;
+        // x = num_tables (<= 65535 for CUDA gridDim.y), y = half, z = lanes;
+        // b[0] = src, b[1] = r_words[16], b[2] = dst.
+        if (x == 0u || x > 65535u || y == 0u || z == 0u || z > 8u) return CUDA_ERROR_INVALID_VALUE;
         unsigned bx = grid(((uint64_t)y * z + 127ull) / 128ull);
         void *args[] = { &b[0], &b[1], &b[2], &x, &y, &z };
         return s->launch(s->cc_fold_ext16, bx, x, 1, 128, 1, 1, 0, NULL, args, NULL);
     }
     case CC_FOLD_M31_TO_EXT16: {
-        // x = num_tables, y = half; b[0] = src_m31, b[1] = r_words[16], b[2] = dst_ext16.
-        if (x == 0u || y == 0u) return CUDA_ERROR_INVALID_VALUE;
+        // x = num_tables (<= 65535 for CUDA gridDim.y), y = half;
+        // b[0] = src_m31, b[1] = r_words[16], b[2] = dst_ext16.
+        if (x == 0u || x > 65535u || y == 0u) return CUDA_ERROR_INVALID_VALUE;
         unsigned bx = grid(((uint64_t)y + 15ull) / 16ull);
         void *args[] = { &b[0], &b[1], &b[2], &x, &y };
         return s->launch(s->cc_fold_m31_to_ext16, bx, x, 1, 256, 1, 1, 0, NULL, args, NULL);

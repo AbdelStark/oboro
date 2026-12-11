@@ -973,12 +973,24 @@ class GpuCarryCollapseSumcheckTests(unittest.TestCase):
         q_out = (ctypes.c_uint32 * 32)()
         self.assertNotEqual(self._lib.run_quad_round(bad_eq, ok_eq, q_out, 1, 1), 0)
 
-        # 2. Static security invariants: CWE-14 volatile SMEM wipes + Acc96 4-product guard.
+        # 2. Static security invariants: CWE-14 volatile SMEM wipes, Acc96 4-product guard,
+        #    zero local-array indexing across barriers (ptxas 0 B lmem/spill), and gridDim.y cap.
         src = (KERNELS_DIR / "carry_collapse_sumcheck.cuh").read_text(encoding="utf-8")
         self.assertIn("volatile uint32_t* v = reinterpret_cast<volatile uint32_t*>(dst);", src)
         self.assertGreaterEqual(src.count("cc_volatile_zero_u32<"), 20)
         self.assertIn("for (unsigned u = 0u; u < 4u; ++u)", src)
         self.assertIn("acc.add_u64(chunk);", src)
+        for forbidden in ("ax_pts[", "hc_pts[", "eq_p[", "ln_p[", "ld_p[", "rd_p[", "rc_p["):
+            self.assertNotIn(forbidden, src)
+        for helper in (
+            "accumulate_inner_aux_pt(",
+            "accumulate_cc_pt(",
+            "accumulate_gkr_internal_pt(",
+            "accumulate_gkr_leaf_pt(",
+        ):
+            self.assertGreaterEqual(src.count(helper), 4)
+        driver_src = (REPO_ROOT / "crates/oboro-cuda-sys/src/driver.c").read_text(encoding="utf-8")
+        self.assertGreaterEqual(driver_src.count("x > 65535u"), 3)
 
 
 if __name__ == "__main__":
