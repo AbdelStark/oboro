@@ -1231,5 +1231,176 @@ mod tests {
                 }
             }
         }
+
+        // Test 8-wide SoA carry-collapse / GKR / sumcheck helpers across tail and multi-flush lengths.
+        let r = rand_ext(&mut seed);
+        for half in [0usize, 1, 7, 8, 9, 32, 37] {
+            let len = 2 * half;
+            let a: Vec<_> = (0..len).map(|_| rand_ext(&mut seed)).collect();
+            let b: Vec<_> = (0..len).map(|_| rand_ext(&mut seed)).collect();
+
+            // expand_eq_layer
+            let mut lo = a[..half].to_vec();
+            let mut hi = vec![Ext16M31::ZERO; half];
+            Ext16M31::expand_eq_layer(&mut lo, &mut hi, r);
+            for i in 0..half {
+                let exp_hi = a[i].mul_schoolbook(r);
+                assert_eq!(hi[i], exp_hi, "expand_eq_layer hi half={half} i={i}");
+                assert_eq!(lo[i], a[i] - exp_hi, "expand_eq_layer lo half={half} i={i}");
+            }
+
+            // fold_interleaved_pairs_into & in_place
+            let mut dst = vec![Ext16M31::ZERO; half];
+            Ext16M31::fold_interleaved_pairs_into(&a, &mut dst, r);
+            let mut in_place = a.clone();
+            Ext16M31::fold_interleaved_pairs_in_place(&mut in_place, r);
+            in_place.truncate(half);
+            assert_eq!(dst, in_place, "fold_interleaved in_place half={half}");
+            for j in 0..half {
+                let exp = a[2 * j] + (a[2 * j + 1] - a[2 * j]).mul_schoolbook(r);
+                assert_eq!(dst[j], exp, "fold_interleaved half={half} j={j}");
+            }
+
+            // mul_slices_into & add_scaled_slice
+            let mut prod = vec![Ext16M31::ZERO; len];
+            Ext16M31::mul_slices_into(&a, &b, &mut prod);
+            let mut mac = a.clone();
+            Ext16M31::add_scaled_slice(&mut mac, &b, r);
+            for i in 0..len {
+                assert_eq!(
+                    prod[i],
+                    a[i].mul_schoolbook(b[i]),
+                    "mul_slices len={len} i={i}"
+                );
+                assert_eq!(
+                    mac[i],
+                    a[i] + r.mul_schoolbook(b[i]),
+                    "add_scaled len={len} i={i}"
+                );
+            }
+
+            // fraction_join_pairs_into
+            let pairs_in: Vec<(Ext16M31, Ext16M31)> =
+                a.iter().copied().zip(b.iter().copied()).collect();
+            let mut pairs_out = vec![(Ext16M31::ZERO, Ext16M31::ZERO); half];
+            Ext16M31::fraction_join_pairs_into(&pairs_in, &mut pairs_out);
+            for j in 0..half {
+                let (ln, ld) = pairs_in[2 * j];
+                let (rn, rd) = pairs_in[2 * j + 1];
+                assert_eq!(
+                    pairs_out[j],
+                    (
+                        ln.mul_schoolbook(rd) + rn.mul_schoolbook(ld),
+                        ld.mul_schoolbook(rd)
+                    ),
+                    "fraction_join half={half} j={j}"
+                );
+            }
+
+            // quad_round_interleaved_sum & cubic_pair_dot3
+            let got_q = Ext16M31::quad_round_interleaved_sum(&a, &b);
+            let mut exp_q = [Ext16M31::ZERO; 2];
+            let got_c = Ext16M31::cubic_pair_dot3(&a, &b);
+            let mut exp_c = [Ext16M31::ZERO; 3];
+            for j in 0..half {
+                let (a0, a1) = (a[2 * j], a[2 * j + 1]);
+                let (b0, b1) = (b[2 * j], b[2 * j + 1]);
+                let (a2, b2) = (a1 + a1 - a0, b1 + b1 - b0);
+                let (a3, b3) = (a2 + a1 - a0, b2 + b1 - b0);
+                exp_q[0] += a0.mul_schoolbook(b0);
+                exp_q[1] += a2.mul_schoolbook(b2);
+                exp_c[0] += a0.mul_schoolbook(b0);
+                exp_c[1] += a2.mul_schoolbook(b2);
+                exp_c[2] += a3.mul_schoolbook(b3);
+            }
+            assert_eq!(got_q, exp_q, "quad_round_interleaved half={half}");
+            assert_eq!(got_c, exp_c, "cubic_pair_dot3 half={half}");
+
+            // gkr_cubic_internal_sum, gkr_cubic_leaf_sum, fold_interleaved_array_into
+            let st4: Vec<[Ext16M31; 4]> = (0..len)
+                .map(|_| core::array::from_fn(|_| rand_ext(&mut seed)))
+                .collect();
+            let mut folded4 = vec![[Ext16M31::ZERO; 4]; half];
+            Ext16M31::fold_interleaved_array_into(&st4, &mut folded4, r);
+            for j in 0..half {
+                for c in 0..4 {
+                    assert_eq!(
+                        folded4[j][c],
+                        st4[2 * j][c] + (st4[2 * j + 1][c] - st4[2 * j][c]).mul_schoolbook(r)
+                    );
+                }
+            }
+            let got_int = Ext16M31::gkr_cubic_internal_sum(&a, &st4);
+            let st3: Vec<[Ext16M31; 3]> = st4.iter().map(|s| [s[0], s[1], s[2]]).collect();
+            let got_leaf = Ext16M31::gkr_cubic_leaf_sum(&a, &st3);
+            let mut exp_int = [Ext16M31::ZERO; 3];
+            let mut exp_leaf = [Ext16M31::ZERO; 3];
+            for j in 0..half {
+                let interp = |x: Ext16M31, y: Ext16M31| {
+                    let d = y - x;
+                    let t2 = y + d;
+                    [x, t2, t2 + d]
+                };
+                let eq = interp(a[2 * j], a[2 * j + 1]);
+                let c0 = interp(st4[2 * j][0], st4[2 * j + 1][0]);
+                let c1 = interp(st4[2 * j][1], st4[2 * j + 1][1]);
+                let c2 = interp(st4[2 * j][2], st4[2 * j + 1][2]);
+                let c3 = interp(st4[2 * j][3], st4[2 * j + 1][3]);
+                for t in 0..3 {
+                    exp_int[t] += eq[t]
+                        .mul_schoolbook(c0[t].mul_schoolbook(c2[t]) + c1[t].mul_schoolbook(c3[t]));
+                    exp_leaf[t] += eq[t].mul_schoolbook(c1[t] + c0[t].mul_schoolbook(c2[t]));
+                }
+            }
+            assert_eq!(got_int, exp_int, "gkr_cubic_internal half={half}");
+            assert_eq!(got_leaf, exp_leaf, "gkr_cubic_leaf half={half}");
+
+            // unified_cubic_cc_oo_sum
+            let h_cc: Vec<_> = (0..len).map(|_| rand_ext(&mut seed)).collect();
+            let h_oo: Vec<_> = (0..len).map(|_| rand_ext(&mut seed)).collect();
+            let eq_tau: Vec<_> = (0..len).map(|_| rand_ext(&mut seed)).collect();
+            let d_top: Vec<_> = (0..len).map(|_| rand_ext(&mut seed)).collect();
+            let aux: Vec<_> = (0..len).map(|_| rand_ext(&mut seed)).collect();
+            let h_lt0: Vec<_> = (0..len).map(|_| rand_ext(&mut seed)).collect();
+            let h_lt1: Vec<_> = (0..len).map(|_| rand_ext(&mut seed)).collect();
+            let du0: Vec<_> = (0..len).map(|_| rand_ext(&mut seed)).collect();
+            let du1: Vec<_> = (0..len).map(|_| rand_ext(&mut seed)).collect();
+            let (got_cc, got_oo) = Ext16M31::unified_cubic_cc_oo_sum(
+                &h_cc,
+                &h_oo,
+                &eq_tau,
+                &d_top,
+                &aux,
+                &[&h_lt0, &h_lt1],
+                &[&du0, &du1],
+            );
+            let mut exp_cc = [Ext16M31::ZERO; 3];
+            let mut exp_oo = [Ext16M31::ZERO; 3];
+            for j in 0..half {
+                let interp = |x: Ext16M31, y: Ext16M31| {
+                    let d = y - x;
+                    let t2 = y + d;
+                    [x, t2, t2 + d]
+                };
+                let hc = interp(h_cc[2 * j], h_cc[2 * j + 1]);
+                let ho = interp(h_oo[2 * j], h_oo[2 * j + 1]);
+                let et = interp(eq_tau[2 * j], eq_tau[2 * j + 1]);
+                let dt = interp(d_top[2 * j], d_top[2 * j + 1]);
+                let ax = interp(aux[2 * j], aux[2 * j + 1]);
+                let l0 = interp(h_lt0[2 * j], h_lt0[2 * j + 1]);
+                let l1 = interp(h_lt1[2 * j], h_lt1[2 * j + 1]);
+                let u0 = interp(du0[2 * j], du0[2 * j + 1]);
+                let u1 = interp(du1[2 * j], du1[2 * j + 1]);
+                for t in 0..3 {
+                    exp_cc[t] += hc[t].mul_schoolbook(ax[t].mul_schoolbook(ax[t] - Ext16M31::ONE));
+                    let inner = et[t].mul_schoolbook(dt[t])
+                        + l0[t].mul_schoolbook(u0[t])
+                        + l1[t].mul_schoolbook(u1[t]);
+                    exp_oo[t] += ax[t].mul_schoolbook(inner) - ho[t];
+                }
+            }
+            assert_eq!(got_cc, exp_cc, "unified_cubic_cc half={half}");
+            assert_eq!(got_oo, exp_oo, "unified_cubic_oo half={half}");
+        }
     }
 }

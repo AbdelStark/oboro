@@ -579,25 +579,87 @@ fn encode_rows<F: ExtensionField>(
     let n = fft.domain_size();
     let num_rows = data.len() / width;
     let physical_rows = num_rows * F::DEGREE;
-    let mut columns: Vec<_> = (0..n).map(|_| Vec::with_capacity(physical_rows)).collect();
-    // Batch up to 4 rows (~16 MiB at n = 65,536, L3-resident) so each column
-    // receives 4 * DEGREE contiguous M31 limbs per pass instead of 16 passes over DRAM.
-    let max_batch = (16 * 1024 * 1024 / (n * F::WIRE_BYTES).max(1)).clamp(1, 8);
-    let batch_rows = num_rows.min(max_batch);
-    let mut evals = vec![F::ZERO; batch_rows * n];
-    let mut limbs = [M31::ZERO; 16];
     let degree = F::DEGREE;
-    for chunk in data.chunks(batch_rows * width) {
-        let rows_in_batch = chunk.len() / width;
-        for (r, row) in chunk.chunks_exact(width).enumerate() {
-            fft.forward_eval_ext(row, &mut evals[r * n..(r + 1) * n])?;
-        }
-        for (col_idx, col) in columns.iter_mut().enumerate() {
-            for r in 0..rows_in_batch {
-                evals[r * n + col_idx].write_m31_limbs(&mut limbs[..degree]);
-                col.extend_from_slice(&limbs[..degree]);
+    let workers = if cfg!(miri) || n < 256 {
+        1
+    } else {
+        std::thread::available_parallelism()
+            .map_or(1, |w| w.get())
+            .min(16)
+    };
+    if workers <= 1 || num_rows < 2 {
+        let mut columns: Vec<_> = (0..n).map(|_| Vec::with_capacity(physical_rows)).collect();
+        let max_batch = (16 * 1024 * 1024 / (n * F::WIRE_BYTES).max(1)).clamp(1, 8);
+        let batch_rows = num_rows.min(max_batch);
+        let mut evals = vec![F::ZERO; batch_rows * n];
+        let mut limbs = [M31::ZERO; 16];
+        for chunk in data.chunks(batch_rows * width) {
+            let rows_in_batch = chunk.len() / width;
+            for (r, row) in chunk.chunks_exact(width).enumerate() {
+                fft.forward_eval_ext(row, &mut evals[r * n..(r + 1) * n])?;
+            }
+            for (col_idx, col) in columns.iter_mut().enumerate() {
+                for r in 0..rows_in_batch {
+                    evals[r * n + col_idx].write_m31_limbs(&mut limbs[..degree]);
+                    col.extend_from_slice(&limbs[..degree]);
+                }
             }
         }
+        return Ok(columns);
+    }
+
+    let mut columns: Vec<_> = (0..n).map(|_| Vec::with_capacity(physical_rows)).collect();
+    let max_batch = (64 * 1024 * 1024 / (n * F::WIRE_BYTES).max(1)).clamp(1, 32);
+    let batch_rows = num_rows.min(max_batch);
+    let mut evals = vec![F::ZERO; batch_rows * n];
+    for chunk in data.chunks(batch_rows * width) {
+        let rows_in_batch = chunk.len() / width;
+        let eval_slice = &mut evals[..rows_in_batch * n];
+        let fft_workers = workers.min(rows_in_batch);
+        if fft_workers <= 1 {
+            for (r, row) in chunk.chunks_exact(width).enumerate() {
+                fft.forward_eval_ext(row, &mut eval_slice[r * n..(r + 1) * n])?;
+            }
+        } else {
+            let rpw = rows_in_batch.div_ceil(fft_workers);
+            let fft_ref = &fft;
+            std::thread::scope(|scope| {
+                let handles: Vec<_> = chunk
+                    .chunks(rpw * width)
+                    .zip(eval_slice.chunks_mut(rpw * n))
+                    .map(|(in_c, out_c)| {
+                        scope.spawn(move || -> Result<(), VerifyError> {
+                            for (r, row) in in_c.chunks_exact(width).enumerate() {
+                                fft_ref.forward_eval_ext(row, &mut out_c[r * n..(r + 1) * n])?;
+                            }
+                            Ok(())
+                        })
+                    })
+                    .collect();
+                for h in handles {
+                    h.join().unwrap_or_else(|e| std::panic::resume_unwind(e))?;
+                }
+                Ok::<(), VerifyError>(())
+            })?;
+        }
+        let col_workers = workers.min((n / 256).max(1));
+        let cpw = n.div_ceil(col_workers);
+        let eval_ref: &[F] = eval_slice;
+        std::thread::scope(|scope| {
+            for (ci, col_chunk) in columns.chunks_mut(cpw).enumerate() {
+                let c0 = ci * cpw;
+                scope.spawn(move || {
+                    let mut limbs = [M31::ZERO; 16];
+                    for (off, col) in col_chunk.iter_mut().enumerate() {
+                        let col_idx = c0 + off;
+                        for r in 0..rows_in_batch {
+                            eval_ref[r * n + col_idx].write_m31_limbs(&mut limbs[..degree]);
+                            col.extend_from_slice(&limbs[..degree]);
+                        }
+                    }
+                });
+            }
+        });
     }
     Ok(columns)
 }

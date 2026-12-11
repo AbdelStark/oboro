@@ -19,7 +19,9 @@ use super::succinct::{
     witness_compact_l0_layout, witness_pcs_weights,
 };
 #[cfg(feature = "proving")]
-use super::succinct::{write_f, write_gkr, WitnessCommitment};
+use super::succinct::{
+    commit_m31_columns_matrix, fold_witness_coeff_rows, write_f, write_gkr, WitnessCommitment,
+};
 #[cfg(feature = "proving")]
 use super::wire::{begin_frame, check_size};
 use super::wire::{invalid, open_frame, HEADER_BYTES};
@@ -38,8 +40,6 @@ use oboro_pcs::interlevel::{
     composed_recursive_error, validate_recursive_geometry, validate_recursive_geometry_compact,
 };
 use oboro_pcs::udr::require_policy3_security;
-#[cfg(feature = "proving")]
-use oboro_pcs::CircleFftPlan;
 #[cfg(feature = "proving")]
 use oboro_pcs::CompactL0Layout;
 
@@ -156,7 +156,7 @@ fn init_stage_b_obpo3_transcript(
 }
 
 /// Packs Stage B committed witness columns (including `y_words` as the final column) into an
-/// `M31` matrix, encodes active rows via `forward_eval_m31_batch8`, and commits with
+/// `M31` matrix, encodes active rows in parallel via `forward_eval_m31_batch8`, and commits with
 /// `SaltedMerkleTree512`.
 #[cfg(feature = "proving")]
 pub fn commit_stage_b_witness_matrix(
@@ -165,71 +165,13 @@ pub fn commit_stage_b_witness_matrix(
     wit_source_id: u32,
     base_salts: Vec<[u8; 64]>,
 ) -> Result<WitnessCommitment, OboroError> {
-    let cols = witness.committed_columns();
-    let num_cols = cols.len();
-    let padded_rows = witness.inner.padded_rows;
-    let n = padded_rows.ilog2() as usize;
-    let low_bits = wit_levels[0].log_cols as usize;
-    let high_bits = n.saturating_sub(low_bits);
-    let col_bits = num_cols.next_power_of_two().ilog2() as usize;
-    if wit_levels[0].log_rows as usize != col_bits + high_bits {
-        return Err(invalid(
-            "Stage B witness PCS log_rows disagrees with witness geometry",
-        ));
-    }
-    let h_len = 1usize << high_bits;
-    let phys_rows = (1usize << col_bits) * h_len;
-    let phys_cols = 1usize << low_bits;
-    let mut coeff_rows = vec![vec![M31::ZERO; phys_cols]; phys_rows];
-    for (c, col) in cols.iter().enumerate() {
-        for h in 0..h_len {
-            let dst = &mut coeff_rows[c * h_len + h];
-            let base = h << low_bits;
-            let take = padded_rows.saturating_sub(base).min(phys_cols);
-            dst[..take].copy_from_slice(&col[base..base + take]);
-        }
-    }
-    let depth = wit_levels[0].log_cols + wit_levels[0].blowup_bits;
-    let fft = CircleFftPlan::new(depth).map_err(VerifyError::from)?;
-    let domain = fft.domain_size();
-    let mut encoded_columns: Vec<Vec<M31>> =
-        (0..domain).map(|_| vec![M31::ZERO; phys_rows]).collect();
-    let active_rows = num_cols * h_len;
-    let mut row_idx = 0usize;
-    if active_rows >= 8 {
-        let mut batch = vec![M31::ZERO; 8 * domain];
-        while row_idx + 8 <= active_rows {
-            batch.fill(M31::ZERO);
-            for lane in 0..8 {
-                let src = &coeff_rows[row_idx + lane];
-                batch[lane * domain..lane * domain + src.len()].copy_from_slice(src);
-            }
-            fft.forward_eval_m31_batch8(&mut batch)
-                .map_err(VerifyError::from)?;
-            for (d, col) in encoded_columns.iter_mut().enumerate() {
-                for lane in 0..8 {
-                    col[row_idx + lane] = batch[lane * domain + d];
-                }
-            }
-            row_idx += 8;
-        }
-    }
-    let mut evals = vec![M31::ZERO; domain];
-    while row_idx < active_rows {
-        fft.forward_eval_m31(&coeff_rows[row_idx], &mut evals)
-            .map_err(VerifyError::from)?;
-        for (&v, col) in evals.iter().zip(&mut encoded_columns) {
-            col[row_idx] = v;
-        }
-        row_idx += 1;
-    }
-    let tree = SaltedMerkleTree512::build(wit_source_id, &encoded_columns, base_salts)
-        .map_err(VerifyError::from)?;
-    Ok(WitnessCommitment {
-        coeff_rows,
-        tree,
-        encoded_columns,
-    })
+    commit_m31_columns_matrix(
+        &witness.committed_columns(),
+        witness.inner.padded_rows,
+        wit_levels,
+        wit_source_id,
+        base_salts,
+    )
 }
 
 /// Encodes `OBRB` v1 fail-closed wire envelope containing the Stage B committed-output rounding
@@ -979,17 +921,8 @@ impl Bf16ProjectionAnchor {
             limits,
         )?;
         let phys_cols = 1usize << wit_levels[0].log_cols;
-        let mut wit_folded = vec![F::ZERO; phys_cols];
-        for (row, &rw) in wit_commit.coeff_rows.iter().zip(&wit_row_weights) {
-            if rw == F::ZERO {
-                continue;
-            }
-            for (dst, &cell) in wit_folded.iter_mut().zip(row.iter()) {
-                if cell != M31::ZERO {
-                    *dst += rw.scale_m31(cell);
-                }
-            }
-        }
+        let wit_folded =
+            fold_witness_coeff_rows(&wit_commit.coeff_rows, &wit_row_weights, phys_cols);
         let wit_claim = PublicRecursiveClaim {
             levels: wit_levels,
             source_ids: wit_source_ids,
@@ -1143,37 +1076,63 @@ impl Bf16ProjectionAnchor {
             running_weights: &wit_col_weights,
             value: open_claim.value,
         };
-        wit_claim.verify_encoded_compact(&mut tr, wit_pcs_body, Some(wit_l0_layout), &nested)?;
-
-        let mut obpo_cur = open_frame(&receipt.obpo, OBPO_MAGIC, 3, cap)?;
-        let obpo_body = obpo_cur.read_exact(obpo_cur.remaining())?;
-        if obpo_body.is_empty() {
-            return Err(invalid("empty Stage B OBPO v3 weight opening body"));
+        let verify_obpo = || -> Result<(), OboroError> {
+            let mut obpo_cur = open_frame(&receipt.obpo, OBPO_MAGIC, 3, cap)?;
+            let obpo_body = obpo_cur.read_exact(obpo_cur.remaining())?;
+            if obpo_body.is_empty() {
+                return Err(invalid("empty Stage B OBPO v3 weight opening body"));
+            }
+            let (w_rows, w_cols) = build_weight_opening_vectors(
+                self,
+                activations,
+                &grids,
+                &open_claim.r_idx,
+                open_claim.z,
+            )?;
+            let mut obpo_tr = init_stage_b_obpo3_transcript(
+                self,
+                &hc,
+                &sb_proof.wit_root,
+                &sb_proof.mu_stack_root,
+                &open_claim.pushforward_root,
+                &open_claim.r_idx,
+                open_claim.z,
+                v_w,
+                flags,
+            )?;
+            self.claim(&w_rows, &w_cols, v_w).verify_encoded_compact(
+                &mut obpo_tr,
+                obpo_body,
+                Some(w_l0_layout),
+                &nested,
+            )?;
+            Ok(())
+        };
+        if cfg!(miri) {
+            wit_claim.verify_encoded_compact(
+                &mut tr,
+                wit_pcs_body,
+                Some(wit_l0_layout),
+                &nested,
+            )?;
+            verify_obpo()?;
+        } else {
+            let (wit_res, obpo_res) = std::thread::scope(|scope| {
+                let h = scope.spawn(move || {
+                    wit_claim.verify_encoded_compact(
+                        &mut tr,
+                        wit_pcs_body,
+                        Some(wit_l0_layout),
+                        &nested,
+                    )
+                });
+                let obpo_r = verify_obpo();
+                let wit_r = h.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
+                (wit_r, obpo_r)
+            });
+            wit_res?;
+            obpo_res?;
         }
-        let (w_rows, w_cols) = build_weight_opening_vectors(
-            self,
-            activations,
-            &grids,
-            &open_claim.r_idx,
-            open_claim.z,
-        )?;
-        let mut obpo_tr = init_stage_b_obpo3_transcript(
-            self,
-            &hc,
-            &sb_proof.wit_root,
-            &sb_proof.mu_stack_root,
-            &open_claim.pushforward_root,
-            &open_claim.r_idx,
-            open_claim.z,
-            v_w,
-            flags,
-        )?;
-        self.claim(&w_rows, &w_cols, v_w).verify_encoded_compact(
-            &mut obpo_tr,
-            obpo_body,
-            Some(w_l0_layout),
-            &nested,
-        )?;
 
         Ok(StageBVerifiedCommitment {
             wit_root: open_claim.wit_root,

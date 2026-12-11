@@ -206,7 +206,7 @@ struct ActivationBatchItem<'a> {
 /// for wide Llama `down_proj` layers (`k = 14,336`, `1.84 MiB`), while storing
 /// pre-widened `[i64; 16]` powers and a 256-entry exponent LUT per position so
 /// AVX2 folds `vpmuldq` directly from memory.
-fn fold_activations_tiled(
+pub(super) fn fold_activations_tiled(
     input: &mut [[i64; 16]],
     positions: &[(F, &[u16], Bf16DigitGrid)],
     z_powers: &[F],

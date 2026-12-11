@@ -254,6 +254,9 @@ fn init_obpo3_transcript(
 }
 
 /// Builds the weight opening's `(rows, cols)` vectors from multilinear `(r_idx, z)`.
+///
+/// Uses L1-tiled `fold_activations_tiled` (256-entry exponent LUT + pre-widened `[i64; 16]`
+/// accumulation, zero `Ext16*Ext16` muls per activation word) and 8-wide SoA `Ext16M31::outer_product_into`.
 pub(super) fn build_weight_opening_vectors(
     anchor: &Bf16ProjectionAnchor,
     activations: &[Vec<u16>],
@@ -261,6 +264,11 @@ pub(super) fn build_weight_opening_vectors(
     r_idx: &[F],
     z: F,
 ) -> Result<(Vec<F>, Vec<F>), OboroError> {
+    const MAX_I64_FOLD_POSITIONS: usize = 1_000_000;
+    const _: () = assert!(
+        MAX_I64_FOLD_POSITIONS as i128 * 2 * 127 * (oboro_core::M31_PRIME - 1) as i128
+            <= i64::MAX as i128
+    );
     let row_bits = anchor.row_bits()? as usize;
     let lo_bits = anchor.low_output_bits as usize;
     let pos_bits = activations.len().next_power_of_two().ilog2() as usize;
@@ -276,30 +284,96 @@ pub(super) fn build_weight_opening_vectors(
     let dw = anchor.weight_grid.len();
     let dx_max = grids.iter().map(|g| g.len()).max().unwrap_or(1);
     let z_pows = powers(z, dw + dx_max);
-    let mut rows: Vec<F> = z_pows[..dw]
-        .iter()
-        .flat_map(|&w| hi.iter().map(move |&h| w * h))
-        .collect();
-    rows.resize(dw.next_power_of_two() * hi.len(), F::ZERO);
+    let mut rows = vec![F::ZERO; dw.next_power_of_two() * hi.len()];
+    F::outer_product_into(&z_pows[..dw], &hi, &mut rows[..dw * hi.len()]);
 
-    let mut input = vec![F::ZERO; anchor.k.next_power_of_two()];
-    for ((x, &grid), &peq) in activations.iter().zip(grids).zip(&pos_eq) {
-        let mut digits = vec![0i8; grid.len()];
-        for (dst, &word) in input.iter_mut().zip(x.iter()) {
-            grid.digits(word, &mut digits)?;
-            let mut acc = F::ZERO;
-            for (&d, &zp) in digits.iter().zip(&z_pows) {
-                if d != 0 {
-                    acc += zp.scale_m31(M31::from_i64(i64::from(d)));
+    let k = anchor.k;
+    let k_pow2 = k.next_power_of_two();
+    let mut input = vec![F::ZERO; k_pow2];
+    let pos_items: Vec<(F, &[u16], Bf16DigitGrid)> = pos_eq
+        .iter()
+        .zip(activations)
+        .zip(grids)
+        .map(|((&peq, x), &grid)| (peq, x.as_slice(), grid))
+        .collect();
+    if pos_items.len() <= MAX_I64_FOLD_POSITIONS {
+        let workers = if cfg!(miri) || pos_items.len() < 16 {
+            1
+        } else {
+            std::thread::available_parallelism()
+                .map_or(1, |n| n.get())
+                .min(16)
+                .min(pos_items.len() / 8)
+                .max(1)
+        };
+        let acc: Vec<[i64; 16]> = if workers <= 1 {
+            let mut local = vec![[0i64; 16]; k];
+            super::joint::fold_activations_tiled(&mut local, &pos_items, &z_pows)?;
+            local
+        } else {
+            let chunk = pos_items.len().div_ceil(workers);
+            let z_ref = &z_pows;
+            let parts: Vec<Vec<[i64; 16]>> = std::thread::scope(|scope| {
+                let handles: Vec<_> = pos_items
+                    .chunks(chunk)
+                    .map(|slice| {
+                        scope.spawn(move || -> Result<Vec<[i64; 16]>, OboroError> {
+                            let mut local = vec![[0i64; 16]; k];
+                            super::joint::fold_activations_tiled(&mut local, slice, z_ref)?;
+                            Ok(local)
+                        })
+                    })
+                    .collect();
+                handles
+                    .into_iter()
+                    .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+                    .collect::<Result<Vec<_>, _>>()
+            })?;
+            let mut iter = parts.into_iter();
+            let mut merged = iter.next().unwrap_or_else(|| vec![[0i64; 16]; k]);
+            for part in iter {
+                for (dst, src) in merged.iter_mut().zip(part) {
+                    for j in 0..16 {
+                        dst[j] += src[j];
+                    }
                 }
             }
-            *dst += peq * acc;
+            merged
+        };
+        for (dst, limbs) in input[..k].iter_mut().zip(acc) {
+            *dst = F::from_m31_limbs(limbs.map(M31::from_i64));
+        }
+    } else {
+        for chunk in pos_items.chunks(MAX_I64_FOLD_POSITIONS) {
+            let mut local = vec![[0i64; 16]; k];
+            super::joint::fold_activations_tiled(&mut local, chunk, &z_pows)?;
+            for (dst, limbs) in input[..k].iter_mut().zip(local) {
+                *dst += F::from_m31_limbs(limbs.map(M31::from_i64));
+            }
         }
     }
-    let cols = lo
-        .iter()
-        .flat_map(|&l| input.iter().map(move |&v| l * v))
-        .collect();
+
+    let mut cols = vec![F::ZERO; lo.len() * k_pow2];
+    let op_workers = if cfg!(miri) || lo.len() < 4 || cols.len() < 8_192 {
+        1
+    } else {
+        std::thread::available_parallelism()
+            .map_or(1, |n| n.get())
+            .min(16)
+            .min(lo.len() / 2)
+            .max(1)
+    };
+    if op_workers <= 1 {
+        F::outer_product_into(&lo, &input, &mut cols);
+    } else {
+        let rows_per = lo.len().div_ceil(op_workers);
+        let input_ref = &input;
+        std::thread::scope(|scope| {
+            for (lo_c, out_c) in lo.chunks(rows_per).zip(cols.chunks_mut(rows_per * k_pow2)) {
+                scope.spawn(move || F::outer_product_into(lo_c, input_ref, out_c));
+            }
+        });
+    }
     Ok((rows, cols))
 }
 
@@ -444,18 +518,22 @@ pub struct WitnessCommitment {
     pub encoded_columns: Vec<Vec<M31>>,
 }
 
-/// Packs committed witness columns into an `M31` matrix, Circle-FFT encodes it, and commits
-/// with `SaltedMerkleTree512` using caller-supplied fresh 64-byte leaf salts.
+/// Shared parallel `M31` witness matrix commitment:
+/// 1. Packs logical columns into physical `coeff_rows`.
+/// 2. Runs parallel `forward_eval_m31_batch8` into a flat row-major codeword buffer.
+/// 3. Runs L1-tiled parallel 8×64 transpose into flat column-major leaves and commits with
+///    `SaltedMerkleTree512::build_from_leaves` (`hash_salted_leaves_flat` + `hash_merkle_layer`).
+/// 4. Materializes `encoded_columns` in parallel chunks from the flat column buffer.
 #[cfg(feature = "proving")]
-pub fn commit_witness_matrix(
-    witness: &CarryCollapseWitness,
+pub(super) fn commit_m31_columns_matrix(
+    cols: &[&[M31]],
+    padded_rows: usize,
     wit_levels: &[LigeritoLevelSpec],
     wit_source_id: u32,
     base_salts: Vec<[u8; 64]>,
 ) -> Result<WitnessCommitment, OboroError> {
-    let cols = witness.committed_columns();
     let num_cols = cols.len();
-    let n = witness.padded_rows.ilog2() as usize;
+    let n = padded_rows.ilog2() as usize;
     let low_bits = wit_levels[0].log_cols as usize;
     let high_bits = n.saturating_sub(low_bits);
     let col_bits = num_cols.next_power_of_two().ilog2() as usize;
@@ -472,51 +550,287 @@ pub fn commit_witness_matrix(
         for h in 0..h_len {
             let dst = &mut coeff_rows[c * h_len + h];
             let base = h << low_bits;
-            let take = witness.padded_rows.saturating_sub(base).min(phys_cols);
+            let take = padded_rows.saturating_sub(base).min(phys_cols);
             dst[..take].copy_from_slice(&col[base..base + take]);
         }
     }
     let depth = wit_levels[0].log_cols + wit_levels[0].blowup_bits;
-    let fft = CircleFftPlan::new(depth).map_err(VerifyError::from)?;
+    let fft = CircleFftPlan::cached(depth).map_err(VerifyError::from)?;
     let domain = fft.domain_size();
-    let mut encoded_columns: Vec<Vec<M31>> =
-        (0..domain).map(|_| vec![M31::ZERO; phys_rows]).collect();
     let active_rows = num_cols * h_len;
-    let mut row_idx = 0usize;
-    if active_rows >= 8 {
-        let mut batch = vec![M31::ZERO; 8 * domain];
-        while row_idx + 8 <= active_rows {
-            batch.fill(M31::ZERO);
-            for lane in 0..8 {
-                let src = &coeff_rows[row_idx + lane];
-                batch[lane * domain..lane * domain + src.len()].copy_from_slice(src);
-            }
-            fft.forward_eval_m31_batch8(&mut batch)
-                .map_err(VerifyError::from)?;
-            for (d, col) in encoded_columns.iter_mut().enumerate() {
+
+    let workers = if cfg!(miri) || domain < 256 {
+        1
+    } else {
+        std::thread::available_parallelism()
+            .map_or(1, |w| w.get())
+            .min(16)
+    };
+
+    // 1. Parallel batch-8 Circle FFT encoding into flat row-major `row_evals[active_rows * domain]`.
+    let mut row_evals = vec![M31::ZERO; active_rows * domain];
+    let encode_row_chunk = |start_row: usize, dst_rows: &mut [M31]| -> Result<(), VerifyError> {
+        let count = dst_rows.len() / domain;
+        let mut r = 0usize;
+        if count >= 8 {
+            let mut batch = vec![M31::ZERO; 8 * domain];
+            while r + 8 <= count {
+                batch.fill(M31::ZERO);
                 for lane in 0..8 {
-                    col[row_idx + lane] = batch[lane * domain + d];
+                    let src = &coeff_rows[start_row + r + lane];
+                    batch[lane * domain..lane * domain + src.len()].copy_from_slice(src);
                 }
+                fft.forward_eval_m31_batch8(&mut batch)?;
+                dst_rows[r * domain..(r + 8) * domain].copy_from_slice(&batch);
+                r += 8;
             }
-            row_idx += 8;
         }
-    }
-    let mut evals = vec![M31::ZERO; domain];
-    while row_idx < active_rows {
-        fft.forward_eval_m31(&coeff_rows[row_idx], &mut evals)
-            .map_err(VerifyError::from)?;
-        for (&v, col) in evals.iter().zip(&mut encoded_columns) {
-            col[row_idx] = v;
+        while r < count {
+            fft.forward_eval_m31(
+                &coeff_rows[start_row + r],
+                &mut dst_rows[r * domain..(r + 1) * domain],
+            )?;
+            r += 1;
         }
-        row_idx += 1;
+        Ok(())
+    };
+
+    let fft_workers = workers.min(active_rows.div_ceil(8).max(1));
+    if fft_workers <= 1 {
+        encode_row_chunk(0, &mut row_evals)?;
+    } else {
+        let rows_per = active_rows.div_ceil(fft_workers).div_ceil(8) * 8;
+        let coeff_ref = &coeff_rows;
+        let fft_ref = &fft;
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = row_evals
+                .chunks_mut(rows_per * domain)
+                .enumerate()
+                .map(|(ci, dst_rows)| {
+                    let start_row = ci * rows_per;
+                    scope.spawn(move || -> Result<(), VerifyError> {
+                        let count = dst_rows.len() / domain;
+                        let mut r = 0usize;
+                        if count >= 8 {
+                            let mut batch = vec![M31::ZERO; 8 * domain];
+                            while r + 8 <= count {
+                                batch.fill(M31::ZERO);
+                                for lane in 0..8 {
+                                    let src = &coeff_ref[start_row + r + lane];
+                                    batch[lane * domain..lane * domain + src.len()]
+                                        .copy_from_slice(src);
+                                }
+                                fft_ref.forward_eval_m31_batch8(&mut batch)?;
+                                dst_rows[r * domain..(r + 8) * domain].copy_from_slice(&batch);
+                                r += 8;
+                            }
+                        }
+                        while r < count {
+                            fft_ref.forward_eval_m31(
+                                &coeff_ref[start_row + r],
+                                &mut dst_rows[r * domain..(r + 1) * domain],
+                            )?;
+                            r += 1;
+                        }
+                        Ok(())
+                    })
+                })
+                .collect();
+            for h in handles {
+                h.join().unwrap_or_else(|e| std::panic::resume_unwind(e))?;
+            }
+            Ok::<(), VerifyError>(())
+        })
+        .map_err(OboroError::from)?;
     }
-    let tree = SaltedMerkleTree512::build(wit_source_id, &encoded_columns, base_salts)
-        .map_err(VerifyError::from)?;
+
+    // 2. L1-tiled parallel transpose into flat column-major `flat_cols[domain * phys_rows]`.
+    let mut flat_cols = vec![M31::ZERO; domain * phys_rows];
+    let transpose_cols = |col_start: usize, dst_flat: &mut [M31]| {
+        let col_count = dst_flat.len() / phys_rows;
+        let mut r0 = 0usize;
+        while r0 < active_rows {
+            let r_end = (r0 + 8).min(active_rows);
+            let mut c0 = 0usize;
+            while c0 < col_count {
+                let c_end = (c0 + 64).min(col_count);
+                for r in r0..r_end {
+                    let src_row = &row_evals[r * domain + col_start..];
+                    for c in c0..c_end {
+                        dst_flat[c * phys_rows + r] = src_row[c];
+                    }
+                }
+                c0 = c_end;
+            }
+            r0 = r_end;
+        }
+    };
+    let tr_workers = workers.min((domain / 256).max(1));
+    if tr_workers <= 1 {
+        transpose_cols(0, &mut flat_cols);
+    } else {
+        let cols_per = domain.div_ceil(tr_workers);
+        std::thread::scope(|scope| {
+            for (ci, dst_flat) in flat_cols.chunks_mut(cols_per * phys_rows).enumerate() {
+                let col_start = ci * cols_per;
+                scope.spawn(move || transpose_cols(col_start, dst_flat));
+            }
+        });
+    }
+    drop(row_evals);
+
+    // 3. Flat 4-way AVX2 multi-threaded Merkle tree commitment (zero Vec<Vec> pointer chasing).
+    let tree = SaltedMerkleTree512::build_from_leaves(
+        wit_source_id,
+        domain,
+        phys_rows,
+        base_salts,
+        |id, rows, salts, leaves| {
+            oboro_pcs::merkle_q44::hash_salted_leaves_flat(id, rows, 0, &flat_cols, salts, leaves);
+            Ok::<(), oboro_pcs::MerkleError>(())
+        },
+        |prev, next| {
+            oboro_pcs::merkle_q44::hash_merkle_layer(prev, next);
+            Ok::<(), oboro_pcs::MerkleError>(())
+        },
+    )
+    .map_err(VerifyError::from)?;
+
+    // 4. Materialize `encoded_columns` in parallel chunks from contiguous `flat_cols`.
+    let encoded_columns: Vec<Vec<M31>> = if tr_workers <= 1 {
+        flat_cols
+            .chunks_exact(phys_rows)
+            .map(|c| c.to_vec())
+            .collect()
+    } else {
+        let cols_per = domain.div_ceil(tr_workers);
+        let chunks: Vec<Vec<Vec<M31>>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = flat_cols
+                .chunks(cols_per * phys_rows)
+                .map(|flat_chunk| {
+                    scope.spawn(move || {
+                        flat_chunk
+                            .chunks_exact(phys_rows)
+                            .map(|c| c.to_vec())
+                            .collect::<Vec<Vec<M31>>>()
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+                .collect()
+        });
+        let mut out = Vec::with_capacity(domain);
+        for part in chunks {
+            out.extend(part);
+        }
+        out
+    };
+
     Ok(WitnessCommitment {
         coeff_rows,
         tree,
         encoded_columns,
     })
+}
+
+/// Folds `coeff_rows` against `row_weights` in parallel across column tiles using wrap-free
+/// 4-product `u64` Mersenne accumulation (`4 * (p-1)^2 < 2^64`).
+#[cfg(feature = "proving")]
+pub(super) fn fold_witness_coeff_rows(
+    coeff_rows: &[Vec<M31>],
+    row_weights: &[F],
+    phys_cols: usize,
+) -> Vec<F> {
+    let active: Vec<(&[M31], [u32; 16])> = coeff_rows
+        .iter()
+        .zip(row_weights)
+        .filter(|(_, &rw)| rw != F::ZERO)
+        .map(|(row, &rw)| (row.as_slice(), rw.to_m31_limbs().map(M31::value)))
+        .collect();
+    if active.is_empty() || phys_cols == 0 {
+        return vec![F::ZERO; phys_cols];
+    }
+    let fold_range = |c0: usize, dst: &mut [F]| {
+        let mask = u64::from(oboro_core::M31_PRIME);
+        for (off, out) in dst.iter_mut().enumerate() {
+            let c = c0 + off;
+            let mut total = [0u64; 16];
+            let mut rows_iter = active.chunks_exact(4);
+            for grp in &mut rows_iter {
+                let mut local = [0u64; 16];
+                for &(row, w) in grp {
+                    let v = u64::from(row[c].value());
+                    if v != 0 {
+                        for k in 0..16 {
+                            local[k] += v * u64::from(w[k]);
+                        }
+                    }
+                }
+                for k in 0..16 {
+                    let s = local[k];
+                    total[k] += (s & mask) + ((s >> 31) & mask) + (s >> 62);
+                }
+            }
+            let rem = rows_iter.remainder();
+            if !rem.is_empty() {
+                let mut local = [0u64; 16];
+                for &(row, w) in rem {
+                    let v = u64::from(row[c].value());
+                    if v != 0 {
+                        for k in 0..16 {
+                            local[k] += v * u64::from(w[k]);
+                        }
+                    }
+                }
+                for k in 0..16 {
+                    let s = local[k];
+                    total[k] += (s & mask) + ((s >> 31) & mask) + (s >> 62);
+                }
+            }
+            *out = F::from_m31_limbs(total.map(M31::from_u64));
+        }
+    };
+    let mut wit_folded = vec![F::ZERO; phys_cols];
+    let workers = if cfg!(miri) || phys_cols < 2_048 {
+        1
+    } else {
+        std::thread::available_parallelism()
+            .map_or(1, |n| n.get())
+            .min(16)
+            .min((phys_cols / 1_024).max(1))
+    };
+    if workers <= 1 {
+        fold_range(0, &mut wit_folded);
+    } else {
+        let chunk = phys_cols.div_ceil(workers);
+        std::thread::scope(|scope| {
+            for (ci, dst) in wit_folded.chunks_mut(chunk).enumerate() {
+                let c0 = ci * chunk;
+                scope.spawn(move || fold_range(c0, dst));
+            }
+        });
+    }
+    wit_folded
+}
+
+/// Packs committed witness columns into an `M31` matrix, Circle-FFT encodes it, and commits
+/// with `SaltedMerkleTree512` using caller-supplied fresh 64-byte leaf salts.
+#[cfg(feature = "proving")]
+pub fn commit_witness_matrix(
+    witness: &CarryCollapseWitness,
+    wit_levels: &[LigeritoLevelSpec],
+    wit_source_id: u32,
+    base_salts: Vec<[u8; 64]>,
+) -> Result<WitnessCommitment, OboroError> {
+    commit_m31_columns_matrix(
+        &witness.committed_columns(),
+        witness.padded_rows,
+        wit_levels,
+        wit_source_id,
+        base_salts,
+    )
 }
 
 #[cfg(feature = "proving")]
@@ -1253,17 +1567,8 @@ impl Bf16ProjectionAnchor {
             limits,
         )?;
         let phys_cols = 1usize << wit_levels[0].log_cols;
-        let mut wit_folded = vec![F::ZERO; phys_cols];
-        for (row, &rw) in wit_commit.coeff_rows.iter().zip(&wit_row_weights) {
-            if rw == F::ZERO {
-                continue;
-            }
-            for (dst, &cell) in wit_folded.iter_mut().zip(row.iter()) {
-                if cell != M31::ZERO {
-                    *dst += rw.scale_m31(cell);
-                }
-            }
-        }
+        let wit_folded =
+            fold_witness_coeff_rows(&wit_commit.coeff_rows, &wit_row_weights, phys_cols);
         let wit_claim = PublicRecursiveClaim {
             levels: wit_levels,
             source_ids: wit_source_ids,
@@ -1404,46 +1709,63 @@ impl Bf16ProjectionAnchor {
             max_obp_bytes: cap - HEADER_BYTES,
             ..*limits
         };
-        wit_claim.verify_encoded_compact(
-            &mut tr,
-            wit_pcs_body,
-            Some(wit_l0_layout),
-            &wit_nested,
-        )?;
-
-        let mut obpo_cur = open_frame(obpo, OBPO_MAGIC, 3, cap)?;
-        let obpo_body = obpo_cur.read_exact(obpo_cur.remaining())?;
-        if obpo_body.is_empty() {
-            return Err(invalid("empty OBPO v3 weight opening body"));
-        }
-        let (w_rows, w_cols) = build_weight_opening_vectors(
-            self,
-            activations,
-            grids,
-            &open_claim.r_idx,
-            open_claim.z,
-        )?;
-        let mut obpo_tr = init_obpo3_transcript(
-            self,
-            &hc,
-            &hy,
-            &rounding_proof.wit_root,
-            &rounding_proof.mu_stack_root,
-            &open_claim.r_idx,
-            open_claim.z,
-            v_w,
-            flags,
-        )?;
-        let obpo_nested = WireLimits {
-            max_obp_bytes: cap - HEADER_BYTES,
-            ..*limits
+        let verify_obpo = || -> Result<(), OboroError> {
+            let mut obpo_cur = open_frame(obpo, OBPO_MAGIC, 3, cap)?;
+            let obpo_body = obpo_cur.read_exact(obpo_cur.remaining())?;
+            if obpo_body.is_empty() {
+                return Err(invalid("empty OBPO v3 weight opening body"));
+            }
+            let (w_rows, w_cols) = build_weight_opening_vectors(
+                self,
+                activations,
+                grids,
+                &open_claim.r_idx,
+                open_claim.z,
+            )?;
+            let mut obpo_tr = init_obpo3_transcript(
+                self,
+                &hc,
+                &hy,
+                &rounding_proof.wit_root,
+                &rounding_proof.mu_stack_root,
+                &open_claim.r_idx,
+                open_claim.z,
+                v_w,
+                flags,
+            )?;
+            self.claim(&w_rows, &w_cols, v_w).verify_encoded_compact(
+                &mut obpo_tr,
+                obpo_body,
+                Some(w_l0_layout),
+                &wit_nested,
+            )?;
+            Ok(())
         };
-        self.claim(&w_rows, &w_cols, v_w).verify_encoded_compact(
-            &mut obpo_tr,
-            obpo_body,
-            Some(w_l0_layout),
-            &obpo_nested,
-        )?;
+        if cfg!(miri) {
+            wit_claim.verify_encoded_compact(
+                &mut tr,
+                wit_pcs_body,
+                Some(wit_l0_layout),
+                &wit_nested,
+            )?;
+            verify_obpo()?;
+        } else {
+            let (wit_res, obpo_res) = std::thread::scope(|scope| {
+                let h = scope.spawn(move || {
+                    wit_claim.verify_encoded_compact(
+                        &mut tr,
+                        wit_pcs_body,
+                        Some(wit_l0_layout),
+                        &wit_nested,
+                    )
+                });
+                let obpo_r = verify_obpo();
+                let wit_r = h.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
+                (wit_r, obpo_r)
+            });
+            wit_res?;
+            obpo_res?;
+        }
         Ok(())
     }
 
@@ -2092,5 +2414,120 @@ mod tests {
         );
         assert_eq!(u16::from_le_bytes([receipt.obrs[4], receipt.obrs[5]]), 2);
         assert!(!receipt.obpo.is_empty());
+    }
+
+    #[test]
+    fn parallel_weight_opening_vectors_and_witness_fold_match_schoolbook() {
+        // P = 32, R = 16 (lo_bits = 3 -> lo.len() = 8), K = 16 -> exercises parallel
+        // fold_activations_tiled, parallel 8-wide SoA outer_product_into, and parallel
+        // 4-product u64 fold_witness_coeff_rows.
+        let mut state = 0x1234_5678_9ABC_DEF0u64;
+        let mut next_bf16 = || -> u16 {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            if (state & 0x1f) == 0 {
+                return if (state >> 63) != 0 { 0x8000 } else { 0x0000 };
+            }
+            let sign = ((state >> 63) as u16) << 15;
+            let exp = (116 + ((state >> 56) % 24)) as u16;
+            let mant = ((state >> 48) & 0x7f) as u16;
+            sign | (exp << 7) | mant
+        };
+        let rows = 16usize;
+        let k = 16usize;
+        let positions = 32usize;
+        let w: Vec<u16> = (0..rows * k).map(|_| next_bf16()).collect();
+        let tile = build_registered_tile(rows, k, 3, w);
+        let activations: Vec<Vec<u16>> = (0..positions)
+            .map(|_| (0..k).map(|_| next_bf16()).collect())
+            .collect();
+        let grids: Vec<Bf16DigitGrid> = activations
+            .iter()
+            .map(|x| Bf16DigitGrid::from_words(x).unwrap())
+            .collect();
+        let make_ext = |seed: u32| -> F {
+            F::from_m31_limbs(core::array::from_fn(|j| {
+                M31::new(1 + seed.wrapping_mul(97).wrapping_add(j as u32 * 31) % 1_000_000_007)
+            }))
+        };
+        let row_bits = tile.anchor.row_bits().unwrap() as usize;
+        let pos_bits = positions.ilog2() as usize;
+        let r_idx: Vec<F> = (0..row_bits + pos_bits)
+            .map(|i| make_ext(10 + i as u32))
+            .collect();
+        let z = make_ext(99);
+
+        let (fast_rows, fast_cols) =
+            build_weight_opening_vectors(&tile.anchor, &activations, &grids, &r_idx, z).unwrap();
+
+        // Schoolbook reference for build_weight_opening_vectors.
+        let lo_bits = tile.anchor.low_output_bits as usize;
+        let lo = build_eq_table_lsb(&r_idx[..lo_bits]);
+        let hi = build_eq_table_lsb(&r_idx[lo_bits..row_bits]);
+        let pos_eq = build_eq_table_lsb(&r_idx[row_bits..]);
+        let dw = tile.anchor.weight_grid.len();
+        let dx_max = grids.iter().map(|g| g.len()).max().unwrap_or(1);
+        let z_pows = powers(z, dw + dx_max);
+        let mut ref_rows: Vec<F> = z_pows[..dw]
+            .iter()
+            .flat_map(|&wv| hi.iter().map(move |&h| wv * h))
+            .collect();
+        ref_rows.resize(dw.next_power_of_two() * hi.len(), F::ZERO);
+        let mut ref_input = vec![F::ZERO; k.next_power_of_two()];
+        for ((x, &grid), &peq) in activations.iter().zip(&grids).zip(&pos_eq) {
+            let mut digits = vec![0i8; grid.len()];
+            for (dst, &word) in ref_input.iter_mut().zip(x.iter()) {
+                grid.digits(word, &mut digits).unwrap();
+                let mut acc = F::ZERO;
+                for (&d, &zp) in digits.iter().zip(&z_pows) {
+                    if d != 0 {
+                        acc += zp.scale_m31(M31::from_i64(i64::from(d)));
+                    }
+                }
+                *dst += peq * acc;
+            }
+        }
+        let ref_cols: Vec<F> = lo
+            .iter()
+            .flat_map(|&l| ref_input.iter().map(move |&v| l * v))
+            .collect();
+        assert_eq!(fast_rows, ref_rows);
+        assert_eq!(fast_cols, ref_cols);
+
+        // Verify fold_witness_coeff_rows at phys_cols = 4096 (above parallel threshold) with max M31 limbs.
+        let phys_cols = 4096usize;
+        let coeff_rows: Vec<Vec<M31>> = (0..11)
+            .map(|r| {
+                (0..phys_cols)
+                    .map(|c| {
+                        if (r + c) % 13 == 0 {
+                            M31::new(oboro_core::M31_PRIME - 1)
+                        } else {
+                            M31::new(((r * 131 + c * 17) % 997) as u32)
+                        }
+                    })
+                    .collect()
+            })
+            .collect();
+        let row_weights: Vec<F> = (0..11)
+            .map(|r| {
+                if r == 3 {
+                    F::ZERO
+                } else if r == 7 {
+                    F::from_m31_limbs([M31::new(oboro_core::M31_PRIME - 1); 16])
+                } else {
+                    make_ext(200 + r as u32)
+                }
+            })
+            .collect();
+        let fast_folded = fold_witness_coeff_rows(&coeff_rows, &row_weights, phys_cols);
+        let mut ref_folded = vec![F::ZERO; phys_cols];
+        for (row, &rw) in coeff_rows.iter().zip(&row_weights) {
+            for (dst, &cell) in ref_folded.iter_mut().zip(row) {
+                *dst += rw.scale_m31(cell);
+            }
+        }
+        assert_eq!(fast_folded, ref_folded);
     }
 }

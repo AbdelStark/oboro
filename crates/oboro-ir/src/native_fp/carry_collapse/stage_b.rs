@@ -16,16 +16,17 @@ use oboro_core::{ChallengePhase, Ext16M31 as F, ExtensionField, Sha512, Transcri
 use std::collections::BTreeMap;
 
 use super::cell::{
-    bf16_rounding_cell, invalid, CarryCollapseWitness, CarryRegime, CellBoundaryMode,
+    bf16_rounding_cell, cc_workers, invalid, CarryCollapseWitness, CarryRegime, CellBoundaryMode,
     MAX_CARRY_DEPTH, MAX_LOOKUP_PARTITION_SIZE, RANGE14_TABLE_LEN, RANGE16_TABLE_LEN,
 };
 use super::sumcheck::{
-    absorb_rounding_geometry, build_eq_table_lsb, carry_bias_constant, decode_sparse_mu,
-    encode_sparse_mu, eval_cubic, eval_eq_point, eval_mle_with_eq, eval_quad,
+    absorb_rounding_geometry, build_eq_table_lsb, build_fraction_tree_levels, decode_sparse_mu,
+    encode_sparse_mu, eval_committed_cols_with_eq, eval_cubic, eval_eq_point, eval_quad,
     eval_range14_leaf_mle, eval_range16_leaf_mle, eval_table_fraction_sum,
-    evaluate_unified_terminal, fold_ext_lsb, hash_mu_stack, interp02, interp023, interp023_m31,
-    powers, prove_fraction_tree, reject_table_pole, scalars_bytes, verify_fraction_tree,
-    CellMleEvals, FractionLayerProof, FractionPair, RangeLookupGkrProof,
+    evaluate_unified_terminal, hash_mu_stack, powers, prove_fraction_tree, reject_table_pole,
+    run_gkr_internal_layer, run_gkr_state_rounds, run_multipoint_fold_sumcheck,
+    run_unified_rounding_sumcheck, scalars_bytes, verify_fraction_tree, CellMleEvals, FoldPoint,
+    FractionLayerProof, FractionPair, RangeLookupGkrProof,
 };
 
 /// Maximum distinct `(e0, s_p)` grids permitted in a single Stage B committed rounding batch
@@ -403,14 +404,19 @@ pub fn hash_stage_b_pushforwards(
         h.update(&(s_p as u32).to_le_bytes());
     }
     h.update(&(entries.len() as u32).to_le_bytes());
-    let mut buf = Vec::with_capacity(4 * F::WIRE_BYTES);
+    let mut buf = Vec::with_capacity(4096);
     for e in entries {
-        h.update(&e.key.to_le_bytes());
-        buf.clear();
+        if buf.len() + 4 + 4 * F::WIRE_BYTES > 4096 {
+            h.update(&buf);
+            buf.clear();
+        }
+        buf.extend_from_slice(&e.key.to_le_bytes());
         e.p_r.write_le_bytes(&mut buf);
         e.p_rs.write_le_bytes(&mut buf);
         e.p_ts.write_le_bytes(&mut buf);
         e.p_lut.write_le_bytes(&mut buf);
+    }
+    if !buf.is_empty() {
         h.update(&buf);
     }
     h.finalize()
@@ -433,16 +439,7 @@ fn eval_cell_mles_from_pushforwards(
     if entries.is_empty() {
         return Err(invalid("empty Stage B pushforward table"));
     }
-    let mut bucket_l = vec![F::ZERO; carry_depth];
-    let mut bucket_dtop = vec![F::ZERO; u_limbs + 1];
-    let mut bucket_aux = vec![F::ZERO; u_limbs + 1];
-    let mut bucket_utop = vec![F::ZERO; u_limbs + 1];
-    let mut eq_live = F::ZERO;
-    let mut h_co = F::ZERO;
-    let mut h_cc = F::ZERO;
-    let mut h_oo = F::ZERO;
-    let mut m_top_minus_one_at_lut16 = F::ZERO;
-
+    // Fail-closed key ordering & finite-word validation before parallel cell decoding.
     let mut prev_key: Option<u32> = None;
     for e in entries {
         if prev_key.is_some_and(|p| e.key <= p) {
@@ -456,40 +453,131 @@ fn eval_cell_mles_from_pushforwards(
                 reason: "non-finite BF16 or out-of-range grid key in Stage B pushforward",
             });
         }
-        let (e0, s_p) = unique_grids[grid_id];
-        let cell = bf16_rounding_cell(word, e0, k_width, s_p)?;
-        if cell.u_top > u_limbs
-            || cell.m_top == 0
-            || cell.l_max_index() >= carry_depth
-            || 2 * cell.u_top >= carry_depth
-        {
-            return Err(invalid(
-                "Stage B BF16 cell exceeds declared carry or residual depth",
-            ));
-        }
-        eq_live += e.p_rs;
-        bucket_dtop[cell.u_top] += e.p_rs;
-        bucket_utop[cell.u_top] += e.p_ts;
-        m_top_minus_one_at_lut16 += e.p_lut.scale_m31(M31::new(cell.m_top - 1));
-        for off in 0..3 {
-            let digit = cell.l_digits[off];
-            if digit != 0 {
-                bucket_l[cell.l_start + off] += e.p_r.scale_m31(M31::from_i64(i64::from(digit)));
-            }
-        }
-        match cell.mode {
-            CellBoundaryMode::ClosedClosed => {
-                h_cc += e.p_ts;
-                bucket_aux[cell.u_top] += e.p_rs.scale_m31(M31::new(cell.m_top));
-            }
-            CellBoundaryMode::OpenOpen => {
-                h_oo += e.p_ts;
-            }
-            CellBoundaryMode::ClosedOpen => {
-                h_co += e.p_ts;
-            }
-        }
     }
+
+    struct PfBucketAcc {
+        bucket_l: Vec<F>,
+        bucket_dtop: Vec<F>,
+        bucket_aux: Vec<F>,
+        bucket_utop: Vec<F>,
+        eq_live: F,
+        h_co: F,
+        h_cc: F,
+        h_oo: F,
+        m_top_minus_one_at_lut16: F,
+    }
+    let eval_chunk = |slice: &[StageBPushforwardEntry]| -> Result<PfBucketAcc, IrError> {
+        let mut acc = PfBucketAcc {
+            bucket_l: vec![F::ZERO; carry_depth],
+            bucket_dtop: vec![F::ZERO; u_limbs + 1],
+            bucket_aux: vec![F::ZERO; u_limbs + 1],
+            bucket_utop: vec![F::ZERO; u_limbs + 1],
+            eq_live: F::ZERO,
+            h_co: F::ZERO,
+            h_cc: F::ZERO,
+            h_oo: F::ZERO,
+            m_top_minus_one_at_lut16: F::ZERO,
+        };
+        for e in slice {
+            let grid_id = (e.key >> 16) as usize;
+            let word = (e.key & 0xFFFF) as u16;
+            let (e0, s_p) = unique_grids[grid_id];
+            let cell = bf16_rounding_cell(word, e0, k_width, s_p)?;
+            if cell.u_top > u_limbs
+                || cell.m_top == 0
+                || cell.l_max_index() >= carry_depth
+                || 2 * cell.u_top >= carry_depth
+            {
+                return Err(invalid(
+                    "Stage B BF16 cell exceeds declared carry or residual depth",
+                ));
+            }
+            acc.eq_live += e.p_rs;
+            acc.bucket_dtop[cell.u_top] += e.p_rs;
+            acc.bucket_utop[cell.u_top] += e.p_ts;
+            if cell.m_top > 1 {
+                acc.m_top_minus_one_at_lut16 += e.p_lut.scale_m31(M31::new(cell.m_top - 1));
+            }
+            for off in 0..3 {
+                let digit = cell.l_digits[off];
+                if digit != 0 {
+                    acc.bucket_l[cell.l_start + off] +=
+                        e.p_r.scale_m31(M31::from_i64(i64::from(digit)));
+                }
+            }
+            match cell.mode {
+                CellBoundaryMode::ClosedClosed => {
+                    acc.h_cc += e.p_ts;
+                    acc.bucket_aux[cell.u_top] += e.p_rs.scale_m31(M31::new(cell.m_top));
+                }
+                CellBoundaryMode::OpenOpen => {
+                    acc.h_oo += e.p_ts;
+                }
+                CellBoundaryMode::ClosedOpen => {
+                    acc.h_co += e.p_ts;
+                }
+            }
+        }
+        Ok(acc)
+    };
+
+    let workers = cc_workers(entries.len(), 512);
+    let PfBucketAcc {
+        bucket_l,
+        bucket_dtop,
+        bucket_aux,
+        mut bucket_utop,
+        eq_live,
+        mut h_co,
+        h_cc,
+        h_oo,
+        m_top_minus_one_at_lut16,
+    } = if workers <= 1 {
+        eval_chunk(entries)?
+    } else {
+        let chunk = entries.len().div_ceil(workers);
+        let parts: Vec<PfBucketAcc> = std::thread::scope(|scope| {
+            let handles: Vec<_> = entries
+                .chunks(chunk)
+                .map(|c| scope.spawn(move || eval_chunk(c)))
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+                .collect::<Result<Vec<_>, _>>()
+        })?;
+        let mut merged = PfBucketAcc {
+            bucket_l: vec![F::ZERO; carry_depth],
+            bucket_dtop: vec![F::ZERO; u_limbs + 1],
+            bucket_aux: vec![F::ZERO; u_limbs + 1],
+            bucket_utop: vec![F::ZERO; u_limbs + 1],
+            eq_live: F::ZERO,
+            h_co: F::ZERO,
+            h_cc: F::ZERO,
+            h_oo: F::ZERO,
+            m_top_minus_one_at_lut16: F::ZERO,
+        };
+        for p in parts {
+            for (d, s) in merged.bucket_l.iter_mut().zip(p.bucket_l) {
+                *d += s;
+            }
+            for (d, s) in merged.bucket_dtop.iter_mut().zip(p.bucket_dtop) {
+                *d += s;
+            }
+            for (d, s) in merged.bucket_aux.iter_mut().zip(p.bucket_aux) {
+                *d += s;
+            }
+            for (d, s) in merged.bucket_utop.iter_mut().zip(p.bucket_utop) {
+                *d += s;
+            }
+            merged.eq_live += p.eq_live;
+            merged.h_co += p.h_co;
+            merged.h_cc += p.h_cc;
+            merged.h_oo += p.h_oo;
+            merged.m_top_minus_one_at_lut16 += p.m_top_minus_one_at_lut16;
+        }
+        merged
+    };
 
     // Add padded-row contribution (idx in live_rows..padded_rows: CO, u_top = 0, m_top = 1).
     let padded_wt = eval_eq_point(tau, s_star) - eval_prefix_eq2(live_rows, tau, s_star);
@@ -550,30 +638,74 @@ fn eval_pushforward_fraction_sum(
     }
     let l2 = lambda_w * lambda_w;
     let l3 = l2 * lambda_w;
-    let denoms: Vec<F> = entries
-        .iter()
-        .map(|e| alpha - F::from_m31(M31::new(e.key)))
-        .collect();
-    let mut prefixes = Vec::with_capacity(denoms.len());
-    let mut acc = F::ONE;
-    for &d in &denoms {
-        prefixes.push(acc);
-        acc *= d;
+    let eval_chunk = |slice: &[StageBPushforwardEntry]| -> Result<F, IrError> {
+        let denoms: Vec<F> = slice
+            .iter()
+            .map(|e| alpha - F::from_m31(M31::new(e.key)))
+            .collect();
+        let mut prefixes = Vec::with_capacity(denoms.len());
+        let mut acc = F::ONE;
+        for &d in &denoms {
+            prefixes.push(acc);
+            acc *= d;
+        }
+        let mut inv_all = acc.inv().ok_or(IrError::InvalidLookup {
+            reason: "Stage B cell lookup challenge hit a table pole",
+        })?;
+        // Compute inverse denominators and batch numerator linear combinations via 8-wide SoA.
+        let n = slice.len();
+        let mut invs = vec![F::ZERO; n];
+        for i in (0..n).rev() {
+            invs[i] = inv_all * prefixes[i];
+            inv_all *= denoms[i];
+        }
+        let mut total = F::ZERO;
+        let mut nums = [F::ZERO; 64];
+        let mut tmp = [F::ZERO; 64];
+        let mut off = 0usize;
+        while off < n {
+            let m = 64.min(n - off);
+            for i in 0..m {
+                nums[i] = slice[off + i].p_r;
+                tmp[i] = slice[off + i].p_rs;
+            }
+            F::add_scaled_slice(&mut nums[..m], &tmp[..m], lambda_w);
+            for i in 0..m {
+                tmp[i] = slice[off + i].p_ts;
+            }
+            F::add_scaled_slice(&mut nums[..m], &tmp[..m], l2);
+            for i in 0..m {
+                tmp[i] = slice[off + i].p_lut;
+            }
+            F::add_scaled_slice(&mut nums[..m], &tmp[..m], l3);
+            total += F::dot(&nums[..m], &invs[off..off + m]);
+            off += m;
+        }
+        Ok(total)
+    };
+    let workers = cc_workers(entries.len(), 512);
+    if workers <= 1 {
+        return eval_chunk(entries);
     }
-    let mut inv_all = acc.inv().ok_or(IrError::InvalidLookup {
-        reason: "Stage B cell lookup challenge hit a table pole",
+    let chunk = entries.len().div_ceil(workers);
+    let partials: Vec<F> = std::thread::scope(|scope| {
+        let handles: Vec<_> = entries
+            .chunks(chunk)
+            .map(|c| scope.spawn(move || eval_chunk(c)))
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .collect::<Result<Vec<_>, _>>()
     })?;
-    let mut total = F::ZERO;
-    for ((e, &d), &pref) in entries.iter().zip(&denoms).zip(&prefixes).rev() {
-        let inv_d = inv_all * pref;
-        inv_all *= d;
-        let num = e.p_r + lambda_w * e.p_rs + l2 * e.p_ts + l3 * e.p_lut;
-        total += num * inv_d;
-    }
-    Ok(total)
+    Ok(partials.into_iter().fold(F::ZERO, |a, b| a + b))
 }
 
 /// Proves a weighted binary fraction-tree GKR reduction over `(w[i], alpha - key[i])`.
+///
+/// Builds level `depth - 1` directly from `(weights, keys)` without materializing a `len`-element
+/// leaf `Vec<FractionPair>` and initializes the bottom GKR layer directly with zero `Ext16*Ext16`
+/// muls per leaf.
 fn prove_weighted_fraction_tree(
     tr: &mut Transcript512,
     label: &[u8],
@@ -588,16 +720,11 @@ fn prove_weighted_fraction_tree(
         ));
     }
     let depth = len.ilog2() as usize;
-    let leaves: Vec<FractionPair> = weights
-        .iter()
-        .zip(keys)
-        .map(|(&w, &k)| FractionPair {
-            num: w,
-            den: alpha - F::from_m31(k),
-        })
-        .collect();
     if depth == 0 {
-        let root = leaves[0];
+        let root = FractionPair {
+            num: weights[0],
+            den: alpha - F::from_m31(keys[0]),
+        };
         tr.absorb_bytes(label, &scalars_bytes([root.num, root.den]))?;
         return Ok((
             RangeLookupGkrProof {
@@ -608,18 +735,60 @@ fn prove_weighted_fraction_tree(
         ));
     }
 
-    let mut levels: Vec<Vec<FractionPair>> = Vec::with_capacity(depth + 1);
-    levels.push(leaves);
-    while levels.last().expect("nonempty").len() > 1 {
-        let prev = levels.last().expect("nonempty");
-        let next: Vec<FractionPair> = prev
-            .chunks_exact(2)
-            .map(|pair| pair[0].join(pair[1]))
-            .collect();
-        levels.push(next);
+    // Build level_above_leaves directly:
+    //   num = (w0 + w1)*alpha - w0*k1 - w1*k0
+    //   den = alpha^2 - alpha*(k0 + k1) + k0*k1
+    // Only ONE hoisted 8-wide SoA `alpha` scaling per pair (vs 3 scalar Ext16*Ext16 muls).
+    let alpha_sq = alpha * alpha;
+    let leaf_pairs = len / 2;
+    let fill_above = |dst_c: &mut [(F, F)], w_c: &[F], k_c: &[M31]| {
+        let mut sums = [F::ZERO; 64];
+        let mut nums = [F::ZERO; 64];
+        let mut off = 0usize;
+        while off < dst_c.len() {
+            let m = 64.min(dst_c.len() - off);
+            for i in 0..m {
+                let p = 2 * (off + i);
+                let w0 = w_c[p];
+                let w1 = w_c[p + 1];
+                let k0 = k_c[p];
+                let k1 = k_c[p + 1];
+                sums[i] = w0 + w1;
+                nums[i] = -(w0.scale_m31(k1) + w1.scale_m31(k0));
+            }
+            F::add_scaled_slice(&mut nums[..m], &sums[..m], alpha);
+            for i in 0..m {
+                let p = 2 * (off + i);
+                let k0 = k_c[p];
+                let k1 = k_c[p + 1];
+                let den = alpha_sq - alpha.scale_m31(k0 + k1) + F::from_m31(k0 * k1);
+                dst_c[off + i] = (nums[i], den);
+            }
+            off += m;
+        }
+    };
+    let mut level_above_leaves = vec![(F::ZERO, F::ZERO); leaf_pairs];
+    let leaf_workers = cc_workers(leaf_pairs, 2_048);
+    if leaf_workers <= 1 {
+        fill_above(&mut level_above_leaves, weights, keys);
+    } else {
+        let per = leaf_pairs.div_ceil(leaf_workers);
+        std::thread::scope(|scope| {
+            for ((dst_c, w_c), k_c) in level_above_leaves
+                .chunks_mut(per)
+                .zip(weights.chunks(2 * per))
+                .zip(keys.chunks(2 * per))
+            {
+                scope.spawn(move || fill_above(dst_c, w_c, k_c));
+            }
+        });
     }
-    levels.reverse();
-    let root = levels[0][0];
+
+    let levels = build_fraction_tree_levels(level_above_leaves);
+    let root = FractionPair {
+        num: levels[0][0].0,
+        den: levels[0][0].1,
+    };
     tr.absorb_bytes(label, &scalars_bytes([root.num, root.den]))?;
 
     let mut point_lsb: Vec<F> = Vec::with_capacity(depth);
@@ -627,76 +796,79 @@ fn prove_weighted_fraction_tree(
     let mut parent = root;
 
     for d in 0..depth {
-        let children_level = &levels[d + 1];
         let (rounds, end_children, next_point) = if d == 0 {
-            let pair = [children_level[0], children_level[1]];
+            let pair = if depth == 1 {
+                [
+                    FractionPair {
+                        num: weights[0],
+                        den: alpha - F::from_m31(keys[0]),
+                    },
+                    FractionPair {
+                        num: weights[1],
+                        den: alpha - F::from_m31(keys[1]),
+                    },
+                ]
+            } else {
+                [
+                    FractionPair {
+                        num: levels[1][0].0,
+                        den: levels[1][0].1,
+                    },
+                    FractionPair {
+                        num: levels[1][1].0,
+                        den: levels[1][1].1,
+                    },
+                ]
+            };
             if pair[0].join(pair[1]) != parent {
                 return Err(invalid("weighted fraction tree root join mismatch"));
             }
             (Vec::new(), pair, Vec::new())
-        } else {
+        } else if d + 1 == depth {
+            // Bottom leaf layer directly from (weights, keys): rc = w1 + eta*alpha - eta*k1
+            // uses ZERO Ext16*Ext16 muls during state initialization.
             tr.absorb_bytes(
                 b"rfc0015-gkr-parent",
                 &scalars_bytes([parent.num, parent.den]),
             )?;
             let eta: F = tr.squeeze_ext(ChallengePhase::Sumcheck, b"rfc0015-gkr-eta")?;
-            let mut eq_tbl = build_eq_table_lsb(&point_lsb);
-            let mut claim = parent.combine(eta);
-            let mut layer_rounds = Vec::with_capacity(d);
-            let mut next_pt = Vec::with_capacity(d);
-
-            let mut state: Vec<[F; 4]> = children_level
-                .chunks_exact(2)
-                .map(|c| [c[0].num, c[0].den, c[1].den, c[1].num + eta * c[1].den])
-                .collect();
-
-            for _ in 0..d {
-                let mut m023 = [F::ZERO; 3];
-                for (eq_pair, cp) in eq_tbl.chunks_exact(2).zip(state.chunks_exact(2)) {
-                    let eq_v = interp023(eq_pair[0], eq_pair[1]);
-                    let ln = interp023(cp[0][0], cp[1][0]);
-                    let ld = interp023(cp[0][1], cp[1][1]);
-                    let rd = interp023(cp[0][2], cp[1][2]);
-                    let rc = interp023(cp[0][3], cp[1][3]);
-                    for t in 0..3 {
-                        m023[t] += eq_v[t] * (ln[t] * rd[t] + ld[t] * rc[t]);
+            let eta_alpha = eta * alpha;
+            let mut state = vec![[F::ZERO; 4]; leaf_pairs];
+            if leaf_workers <= 1 {
+                for (dst, (w2, k2)) in state
+                    .iter_mut()
+                    .zip(weights.chunks_exact(2).zip(keys.chunks_exact(2)))
+                {
+                    let d0 = alpha - F::from_m31(k2[0]);
+                    let d1 = alpha - F::from_m31(k2[1]);
+                    let rc = w2[1] + eta_alpha - eta.scale_m31(k2[1]);
+                    *dst = [w2[0], d0, d1, rc];
+                }
+            } else {
+                let per = leaf_pairs.div_ceil(leaf_workers);
+                std::thread::scope(|scope| {
+                    for ((dst_c, w_c), k_c) in state
+                        .chunks_mut(per)
+                        .zip(weights.chunks(2 * per))
+                        .zip(keys.chunks(2 * per))
+                    {
+                        scope.spawn(move || {
+                            for (dst, (w2, k2)) in dst_c
+                                .iter_mut()
+                                .zip(w_c.chunks_exact(2).zip(k_c.chunks_exact(2)))
+                            {
+                                let d0 = alpha - F::from_m31(k2[0]);
+                                let d1 = alpha - F::from_m31(k2[1]);
+                                let rc = w2[1] + eta_alpha - eta.scale_m31(k2[1]);
+                                *dst = [w2[0], d0, d1, rc];
+                            }
+                        });
                     }
-                }
-                let msg = [m023[0], claim - m023[0], m023[1], m023[2]];
-                tr.absorb_bytes(b"rfc0015-gkr-cubic", &scalars_bytes(msg))?;
-                let r: F = tr.squeeze_ext(ChallengePhase::Sumcheck, b"rfc0015-gkr-coord")?;
-                claim = eval_cubic(msg, r);
-                layer_rounds.push(msg);
-                next_pt.push(r);
-                fold_ext_lsb(&mut eq_tbl, r);
-                let half = state.len() / 2;
-                for j in 0..half {
-                    let a = state[2 * j];
-                    let b = state[2 * j + 1];
-                    state[j] = [
-                        a[0] + (b[0] - a[0]) * r,
-                        a[1] + (b[1] - a[1]) * r,
-                        a[2] + (b[2] - a[2]) * r,
-                        a[3] + (b[3] - a[3]) * r,
-                    ];
-                }
-                state.truncate(half);
+                });
             }
-            let s = state[0];
-            let end_pair = [
-                FractionPair {
-                    num: s[0],
-                    den: s[1],
-                },
-                FractionPair {
-                    num: s[3] - eta * s[2],
-                    den: s[2],
-                },
-            ];
-            if eq_tbl[0] * end_pair[0].join(end_pair[1]).combine(eta) != claim {
-                return Err(invalid("weighted fraction GKR terminal gate mismatch"));
-            }
-            (layer_rounds, end_pair, next_pt)
+            run_gkr_state_rounds(tr, parent, eta, &point_lsb, d, state)?
+        } else {
+            run_gkr_internal_layer(tr, parent, &point_lsb, d, &levels[d + 1])?
         };
 
         tr.absorb_bytes(
@@ -812,232 +984,16 @@ pub fn prove_stage_b_committed_rounding(
     let rho: F = transcript.squeeze_ext(ChallengePhase::Sumcheck, b"rfc0015-constraint-rho")?;
 
     // 5. Unified degree-3 rounding sumcheck over n variables.
-    let eq_r = build_eq_table_lsb(&r_idx);
-    let eq_tau_orig = build_eq_table_lsb(&tau);
-    let z_pows = powers(z, inner.carry_depth);
-    let z2_pows = powers(z * z, inner.u_limbs + 1);
-    let factor_128_z = F::from_i64(128) - z;
-    let k_bias = carry_bias_constant(inner.regime, z, num_carries);
-
-    let mut v_l = F::ZERO;
-    let mut eq_live = vec![F::ZERO; inner.padded_rows];
-    let mut h_dtop = vec![F::ZERO; inner.padded_rows];
-    let mut h_aux = vec![F::ZERO; inner.padded_rows];
-    let mut h_co = vec![F::ZERO; inner.padded_rows];
-    let mut h_cc = vec![F::ZERO; inner.padded_rows];
-    let mut h_oo = vec![F::ZERO; inner.padded_rows];
-    let mut h_ge_u = vec![vec![F::ZERO; inner.padded_rows]; inner.u_limbs];
-    let mut h_lt_u = vec![vec![F::ZERO; inner.padded_rows]; inner.u_limbs];
-    let mut w_lin = vec![F::ZERO; inner.padded_rows];
-
-    for idx in 0..inner.padded_rows {
-        let cell = &inner.cells[idx];
-        for u in 0..inner.u_limbs {
-            if u >= cell.u_top {
-                h_ge_u[u][idx] = eq_tau_orig[idx];
-            } else {
-                h_lt_u[u][idx] = eq_tau_orig[idx];
-            }
-        }
-        let mut d_sum = F::ZERO;
-        for u in 0..inner.u_limbs {
-            d_sum += z2_pows[u].scale_m31(inner.d_limbs[u][idx]);
-        }
-        let mut q_sum = F::ZERO;
-        for s in 0..num_carries {
-            q_sum += z_pows[s].scale_m31(inner.q_lo[s][idx]);
-        }
-        if inner.regime == CarryRegime::Wide23 {
-            let mut hi_sum = F::ZERO;
-            for s in 0..num_carries {
-                hi_sum += z_pows[s].scale_m31(inner.q_hi[s][idx]);
-            }
-            q_sum += hi_sum.scale_m31(M31::new(65_536));
-        }
-        w_lin[idx] = d_sum + factor_128_z * q_sum - k_bias;
-
-        if idx < inner.live_rows {
-            eq_live[idx] = eq_r[idx];
-            h_dtop[idx] = eq_r[idx] * z2_pows[cell.u_top];
-            for off in 0..3 {
-                let digit = cell.l_digits[off];
-                if digit != 0 {
-                    v_l += eq_r[idx]
-                        * z_pows[cell.l_start + off].scale_m31(M31::from_i64(i64::from(digit)));
-                }
-            }
-            match cell.mode {
-                CellBoundaryMode::ClosedClosed => {
-                    h_cc[idx] = eq_tau_orig[idx];
-                    h_aux[idx] = h_dtop[idx].scale_m31(M31::new(cell.m_top));
-                }
-                CellBoundaryMode::OpenOpen => {
-                    h_oo[idx] = eq_tau_orig[idx];
-                }
-                CellBoundaryMode::ClosedOpen => {
-                    h_co[idx] = eq_tau_orig[idx];
-                }
-            }
-        } else {
-            h_co[idx] = eq_tau_orig[idx];
-        }
-    }
-
-    let mut eq_tau = eq_tau_orig.clone();
-    let mut d_u_tbl: Vec<Vec<F>> = Vec::new();
-    let mut d_top_tbl: Vec<F> = Vec::new();
-    let mut aux_tbl: Vec<F> = Vec::new();
-
-    let rho2 = rho * rho;
-    let rho3 = rho2 * rho;
-    let rho4 = rho3 * rho;
-
-    let mut claim = v_w - v_l;
-    let mut unified_rounds = Vec::with_capacity(n);
-    let mut s_star = Vec::with_capacity(n);
-
-    for round_idx in 0..n {
-        let half = eq_live.len() / 2;
-        let mut acc_base = [F::ZERO; 3];
-        let mut acc_ge = [F::ZERO; 3];
-        let mut acc_co = [F::ZERO; 3];
-        let mut acc_cc = [F::ZERO; 3];
-        let mut acc_oo = [F::ZERO; 3];
-
-        if round_idx == 0 {
-            for j in 0..half {
-                let i0 = 2 * j;
-                let i1 = i0 + 1;
-                let eql = interp023(eq_live[i0], eq_live[i1]);
-                let wl = interp023(w_lin[i0], w_lin[i1]);
-                let hdt = interp023(h_dtop[i0], h_dtop[i1]);
-                let dt = interp023_m31(inner.d_top[i0], inner.d_top[i1]);
-                let hax = interp023(h_aux[i0], h_aux[i1]);
-                let ax = interp023_m31(inner.aux[i0], inner.aux[i1]);
-                let hco = interp023(h_co[i0], h_co[i1]);
-                let hcc = interp023(h_cc[i0], h_cc[i1]);
-                let hoo = interp023(h_oo[i0], h_oo[i1]);
-                let eqt = interp023(eq_tau[i0], eq_tau[i1]);
-
-                let mut sum_lt = [F::ZERO; 3];
-                for u in 0..inner.u_limbs {
-                    let du0 = inner.d_limbs[u][i0];
-                    let du1 = inner.d_limbs[u][i1];
-                    if du0 == M31::ZERO && du1 == M31::ZERO {
-                        continue;
-                    }
-                    let du = interp023_m31(du0, du1);
-                    let hge = interp023(h_ge_u[u][i0], h_ge_u[u][i1]);
-                    let hlt = interp023(h_lt_u[u][i0], h_lt_u[u][i1]);
-                    for t in 0..3 {
-                        if du[t] != M31::ZERO {
-                            acc_ge[t] += hge[t].scale_m31(du[t]);
-                            sum_lt[t] += hlt[t].scale_m31(du[t]);
-                        }
-                    }
-                }
-                for t in 0..3 {
-                    let mut b = eql[t] * wl[t];
-                    if dt[t] != M31::ZERO {
-                        b += hdt[t].scale_m31(dt[t]);
-                    }
-                    if ax[t] != M31::ZERO {
-                        b += hax[t].scale_m31(ax[t]);
-                        acc_co[t] += hco[t].scale_m31(ax[t]);
-                        let ax_m1 = ax[t] - M31::ONE;
-                        if ax_m1 != M31::ZERO {
-                            acc_cc[t] += hcc[t].scale_m31(ax[t] * ax_m1);
-                        }
-                        let mut inner_t = sum_lt[t];
-                        if dt[t] != M31::ZERO {
-                            inner_t += eqt[t].scale_m31(dt[t]);
-                        }
-                        acc_oo[t] += inner_t.scale_m31(ax[t]);
-                    }
-                    acc_base[t] += b;
-                    acc_oo[t] -= hoo[t];
-                }
-            }
-        } else {
-            for j in 0..half {
-                let i0 = 2 * j;
-                let i1 = i0 + 1;
-                let eql = interp023(eq_live[i0], eq_live[i1]);
-                let wl = interp023(w_lin[i0], w_lin[i1]);
-                let hdt = interp023(h_dtop[i0], h_dtop[i1]);
-                let dt = interp023(d_top_tbl[i0], d_top_tbl[i1]);
-                let hax = interp023(h_aux[i0], h_aux[i1]);
-                let ax = interp023(aux_tbl[i0], aux_tbl[i1]);
-                let hco = interp023(h_co[i0], h_co[i1]);
-                let hcc = interp023(h_cc[i0], h_cc[i1]);
-                let hoo = interp023(h_oo[i0], h_oo[i1]);
-                let eqt = interp023(eq_tau[i0], eq_tau[i1]);
-
-                let mut sum_lt = [F::ZERO; 3];
-                for u in 0..inner.u_limbs {
-                    let du = interp023(d_u_tbl[u][i0], d_u_tbl[u][i1]);
-                    let hge = interp023(h_ge_u[u][i0], h_ge_u[u][i1]);
-                    let hlt = interp023(h_lt_u[u][i0], h_lt_u[u][i1]);
-                    for t in 0..3 {
-                        acc_ge[t] += hge[t] * du[t];
-                        sum_lt[t] += hlt[t] * du[t];
-                    }
-                }
-                for t in 0..3 {
-                    acc_base[t] += eql[t] * wl[t] + hdt[t] * dt[t] + hax[t] * ax[t];
-                    acc_co[t] += hco[t] * ax[t];
-                    acc_cc[t] += hcc[t] * (ax[t] * (ax[t] - F::ONE));
-                    acc_oo[t] += ax[t] * (eqt[t] * dt[t] + sum_lt[t]) - hoo[t];
-                }
-            }
-        }
-        let combine = |t: usize| {
-            acc_base[t] + rho * acc_ge[t] + rho2 * acc_co[t] + rho3 * acc_cc[t] + rho4 * acc_oo[t]
-        };
-        let m0 = combine(0);
-        let msg = [m0, claim - m0, combine(1), combine(2)];
-        transcript.absorb_bytes(b"rfc0015-unified-cubic", &scalars_bytes(msg))?;
-        let r: F = transcript.squeeze_ext(ChallengePhase::Sumcheck, b"rfc0015-unified-coord")?;
-        claim = eval_cubic(msg, r);
-        unified_rounds.push(msg);
-        s_star.push(r);
-
-        fold_ext_lsb(&mut eq_live, r);
-        fold_ext_lsb(&mut w_lin, r);
-        fold_ext_lsb(&mut h_dtop, r);
-        fold_ext_lsb(&mut h_aux, r);
-        fold_ext_lsb(&mut h_co, r);
-        fold_ext_lsb(&mut h_cc, r);
-        fold_ext_lsb(&mut h_oo, r);
-        fold_ext_lsb(&mut eq_tau, r);
-        for u in 0..inner.u_limbs {
-            fold_ext_lsb(&mut h_ge_u[u], r);
-            fold_ext_lsb(&mut h_lt_u[u], r);
-        }
-        if round_idx == 0 {
-            let fold_m31 = |src: &[M31]| -> Vec<F> {
-                src.chunks_exact(2)
-                    .map(|p| F::from_m31(p[0]) + r.scale_m31(p[1] - p[0]))
-                    .collect()
-            };
-            d_top_tbl = fold_m31(&inner.d_top);
-            aux_tbl = fold_m31(&inner.aux);
-            d_u_tbl = inner.d_limbs.iter().map(|c| fold_m31(c)).collect();
-        } else {
-            fold_ext_lsb(&mut d_top_tbl, r);
-            fold_ext_lsb(&mut aux_tbl, r);
-            for col in &mut d_u_tbl {
-                fold_ext_lsb(col, r);
-            }
-        }
-    }
+    let unified =
+        run_unified_rounding_sumcheck(transcript, inner, &r_idx, z, v_w, &tau, rho, true)?;
+    let eq_r = unified.eq_r;
+    let eq_tau_orig = unified.eq_tau_orig;
+    let unified_rounds = unified.unified_rounds;
+    let s_star = unified.s_star;
 
     let committed_cols = witness.committed_columns();
     let eq_s = build_eq_table_lsb(&s_star);
-    let col_evals_at_s: Vec<F> = committed_cols
-        .iter()
-        .map(|col| eval_mle_with_eq(col, &eq_s))
-        .collect();
+    let col_evals_at_s = eval_committed_cols_with_eq(&committed_cols, &eq_s);
 
     // 6. range_16 binary fraction-tree GKR (including y_words in [0, 65_535]) -> r_lut_16_row.
     let q16 = witness.build_range16_queries()?;
@@ -1045,38 +1001,115 @@ pub fn prove_stage_b_committed_rounding(
         prove_fraction_tree(transcript, b"rfc0015-range16-root", &q16, alpha_16)?;
     let r_lut_16_row = &r_lut_16[..n];
     let eq_16 = build_eq_table_lsb(r_lut_16_row);
-    let col_evals_at_lut16: Vec<F> = committed_cols
-        .iter()
-        .map(|col| eval_mle_with_eq(col, &eq_16))
-        .collect();
+    let col_evals_at_lut16 = eval_committed_cols_with_eq(&committed_cols, &eq_16);
 
     // 7. Build sparse Stage B weighted pushforwards over active finite (grid_id, y_word) keys
     // and absorb pushforward_root strictly BEFORE squeezing (lambda_w, alpha_cell).
-    let mut map: BTreeMap<u32, [F; 4]> = BTreeMap::new();
+    let pf_workers = cc_workers(inner.padded_rows, 2_048);
     let mut keys_m31 = vec![M31::ZERO; inner.padded_rows];
-    for idx in 0..inner.padded_rows {
-        let gid = u32::from(witness.grid_ids[idx]);
-        let key_m31 = witness.y_words[idx] + M31::new(gid << 16);
-        keys_m31[idx] = key_m31;
-        if idx < inner.live_rows {
-            let key = key_m31.value();
-            let entry = map.entry(key).or_insert([F::ZERO; 4]);
-            entry[0] += eq_r[idx];
-            entry[1] += eq_r[idx] * eq_s[idx];
-            entry[2] += eq_tau_orig[idx] * eq_s[idx];
-            entry[3] += eq_16[idx];
+    let mut eq_rs_prod = vec![F::ZERO; inner.padded_rows];
+    let mut eq_ts_prod = vec![F::ZERO; inner.padded_rows];
+    let pushforwards: Vec<StageBPushforwardEntry> = if pf_workers <= 1 {
+        F::mul_slices_into(&eq_tau_orig, &eq_s, &mut eq_ts_prod);
+        F::mul_slices_into(
+            &eq_r[..inner.live_rows],
+            &eq_s[..inner.live_rows],
+            &mut eq_rs_prod[..inner.live_rows],
+        );
+        let mut map: BTreeMap<u32, [F; 4]> = BTreeMap::new();
+        for idx in 0..inner.padded_rows {
+            let gid = u32::from(witness.grid_ids[idx]);
+            let key_m31 = witness.y_words[idx] + M31::new(gid << 16);
+            keys_m31[idx] = key_m31;
+            if idx < inner.live_rows {
+                let entry = map.entry(key_m31.value()).or_insert([F::ZERO; 4]);
+                entry[0] += eq_r[idx];
+                entry[1] += eq_rs_prod[idx];
+                entry[2] += eq_ts_prod[idx];
+                entry[3] += eq_16[idx];
+            }
         }
-    }
-    let pushforwards: Vec<StageBPushforwardEntry> = map
-        .into_iter()
-        .map(|(key, [p_r, p_rs, p_ts, p_lut])| StageBPushforwardEntry {
-            key,
-            p_r,
-            p_rs,
-            p_ts,
-            p_lut,
-        })
-        .collect();
+        map.into_iter()
+            .map(|(key, [p_r, p_rs, p_ts, p_lut])| StageBPushforwardEntry {
+                key,
+                p_r,
+                p_rs,
+                p_ts,
+                p_lut,
+            })
+            .collect()
+    } else {
+        let chunk = inner.padded_rows.div_ceil(pf_workers);
+        let live_rows = inner.live_rows;
+        let eq_r_ref = &eq_r;
+        let eq_tau_ref = &eq_tau_orig;
+        let eq_s_ref = &eq_s;
+        let eq_16_ref = &eq_16;
+        let gids_ref = &witness.grid_ids;
+        let y_ref = &witness.y_words;
+        let local_maps: Vec<BTreeMap<u32, [F; 4]>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = keys_m31
+                .chunks_mut(chunk)
+                .zip(eq_rs_prod.chunks_mut(chunk))
+                .zip(eq_ts_prod.chunks_mut(chunk))
+                .enumerate()
+                .map(|(ci, ((kc, rsc), tsc))| {
+                    let start = ci * chunk;
+                    let end = start + kc.len();
+                    scope.spawn(move || {
+                        F::mul_slices_into(&eq_tau_ref[start..end], &eq_s_ref[start..end], tsc);
+                        let live_len = live_rows.saturating_sub(start).min(kc.len());
+                        if live_len > 0 {
+                            F::mul_slices_into(
+                                &eq_r_ref[start..start + live_len],
+                                &eq_s_ref[start..start + live_len],
+                                &mut rsc[..live_len],
+                            );
+                        }
+                        let mut map: BTreeMap<u32, [F; 4]> = BTreeMap::new();
+                        for local in 0..kc.len() {
+                            let idx = start + local;
+                            let gid = u32::from(gids_ref[idx]);
+                            let key_m31 = y_ref[idx] + M31::new(gid << 16);
+                            kc[local] = key_m31;
+                            if local < live_len {
+                                let entry = map.entry(key_m31.value()).or_insert([F::ZERO; 4]);
+                                entry[0] += eq_r_ref[idx];
+                                entry[1] += rsc[local];
+                                entry[2] += tsc[local];
+                                entry[3] += eq_16_ref[idx];
+                            }
+                        }
+                        map
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+                .collect()
+        });
+        let mut merged: BTreeMap<u32, [F; 4]> = BTreeMap::new();
+        for m in local_maps {
+            for (k, v) in m {
+                let e = merged.entry(k).or_insert([F::ZERO; 4]);
+                e[0] += v[0];
+                e[1] += v[1];
+                e[2] += v[2];
+                e[3] += v[3];
+            }
+        }
+        merged
+            .into_iter()
+            .map(|(key, [p_r, p_rs, p_ts, p_lut])| StageBPushforwardEntry {
+                key,
+                p_r,
+                p_rs,
+                p_ts,
+                p_lut,
+            })
+            .collect()
+    };
     let pushforward_root = hash_stage_b_pushforwards(&schedule.unique_grids, &pushforwards);
     transcript.absorb_digest(b"rfc0015-stage-b-pushforward-root", &pushforward_root)?;
 
@@ -1089,15 +1122,50 @@ pub fn prove_stage_b_committed_rounding(
     let l3 = l2 * lambda_w;
     let l4 = l3 * lambda_w;
     let mut w_comb = vec![F::ZERO; inner.padded_rows];
-    for idx in 0..inner.live_rows {
-        w_comb[idx] = eq_r[idx]
-            + lambda_w * (eq_r[idx] * eq_s[idx])
-            + l2 * (eq_tau_orig[idx] * eq_s[idx])
-            + l3 * eq_16[idx];
-    }
-    // Bind padded rows idx >= live_rows to key == 0 (y_words == 0) via degree-4 lambda_w^4 weight.
-    for idx in inner.live_rows..inner.padded_rows {
-        w_comb[idx] = l4 * (eq_tau_orig[idx] * eq_s[idx]);
+    // Reuse precomputed eq_rs_prod and eq_ts_prod with hoisted 8-wide SoA scaling.
+    if pf_workers <= 1 {
+        let live = inner.live_rows;
+        w_comb[..live].copy_from_slice(&eq_r[..live]);
+        F::add_scaled_slice(&mut w_comb[..live], &eq_rs_prod[..live], lambda_w);
+        F::add_scaled_slice(&mut w_comb[..live], &eq_ts_prod[..live], l2);
+        F::add_scaled_slice(&mut w_comb[..live], &eq_16[..live], l3);
+        if live < inner.padded_rows {
+            F::add_scaled_slice(&mut w_comb[live..], &eq_ts_prod[live..], l4);
+        }
+    } else {
+        let chunk = inner.padded_rows.div_ceil(pf_workers);
+        let live_rows = inner.live_rows;
+        let eq_r_ref = &eq_r;
+        let eq_rs_ref = &eq_rs_prod;
+        let eq_ts_ref = &eq_ts_prod;
+        let eq_16_ref = &eq_16;
+        std::thread::scope(|scope| {
+            for (ci, wc) in w_comb.chunks_mut(chunk).enumerate() {
+                let start = ci * chunk;
+                let end = start + wc.len();
+                scope.spawn(move || {
+                    let live_len = live_rows.saturating_sub(start).min(wc.len());
+                    if live_len > 0 {
+                        let live_end = start + live_len;
+                        wc[..live_len].copy_from_slice(&eq_r_ref[start..live_end]);
+                        F::add_scaled_slice(
+                            &mut wc[..live_len],
+                            &eq_rs_ref[start..live_end],
+                            lambda_w,
+                        );
+                        F::add_scaled_slice(&mut wc[..live_len], &eq_ts_ref[start..live_end], l2);
+                        F::add_scaled_slice(&mut wc[..live_len], &eq_16_ref[start..live_end], l3);
+                    }
+                    if live_len < wc.len() {
+                        F::add_scaled_slice(
+                            &mut wc[live_len..],
+                            &eq_ts_ref[start + live_len..end],
+                            l4,
+                        );
+                    }
+                });
+            }
+        });
     }
 
     // 8. Weighted LogUp-Star GKR tree (depth n) binding pushforwards to committed y_words.
@@ -1109,24 +1177,9 @@ pub fn prove_stage_b_committed_rounding(
         alpha_cell,
     )?;
     let eq_cell = build_eq_table_lsb(&r_cell);
-    let col_evals_at_cell: Vec<F> = committed_cols
-        .iter()
-        .map(|col| eval_mle_with_eq(col, &eq_cell))
-        .collect();
+    let col_evals_at_cell = eval_committed_cols_with_eq(&committed_cols, &eq_cell);
 
     // Terminal unified check against the already-folded prover tables.
-    let folded_oracle = CellMleEvals {
-        v_l,
-        eq_live: eq_live[0],
-        h_dtop: h_dtop[0],
-        h_aux: h_aux[0],
-        h_co: h_co[0],
-        h_cc: h_cc[0],
-        h_oo: h_oo[0],
-        h_ge_u: h_ge_u.iter().map(|v| v[0]).collect(),
-        h_lt_u: h_lt_u.iter().map(|v| v[0]).collect(),
-        m_top_minus_one_at_lut16: F::ZERO,
-    };
     let inner_cols = inner.committed_column_count();
     let terminal_g = evaluate_unified_terminal(
         inner.regime,
@@ -1137,9 +1190,9 @@ pub fn prove_stage_b_committed_rounding(
         &s_star,
         rho,
         &col_evals_at_s[..inner_cols],
-        &folded_oracle,
+        &unified.folded_oracle,
     )?;
-    if terminal_g != claim {
+    if terminal_g != unified.terminal_claim {
         return Err(invalid(
             "Stage B unified rounding sumcheck terminal evaluation mismatch",
         ));
@@ -1154,10 +1207,7 @@ pub fn prove_stage_b_committed_rounding(
             prove_fraction_tree(transcript, b"rfc0015-range14-root", &q14, alpha_14)?;
         let row_pt = r_lut_14[..n].to_vec();
         let eq14 = build_eq_table_lsb(&row_pt);
-        let evals14: Vec<F> = committed_cols
-            .iter()
-            .map(|col| eval_mle_with_eq(col, &eq14))
-            .collect();
+        let evals14 = eval_committed_cols_with_eq(&committed_cols, &eq14);
         (Some(proof14), Some(row_pt), Some(eq14), evals14)
     };
 
@@ -1171,67 +1221,36 @@ pub fn prove_stage_b_committed_rounding(
     )?;
 
     // 11. Multi-point evaluation folding sumcheck -> single witness PCS point r_pcs.
-    let col_pows = powers(eta_col, committed_cols.len());
-    let mut w_batched = vec![F::ZERO; inner.padded_rows];
-    for (col, &cp) in committed_cols.iter().zip(&col_pows) {
-        for (dst, &v) in w_batched.iter_mut().zip(col.iter()) {
-            if v != M31::ZERO {
-                *dst += cp.scale_m31(v);
-            }
-        }
+    let mut fold_points = vec![
+        FoldPoint {
+            weight: F::ONE,
+            point: &s_star,
+            eq_table: &eq_s,
+            col_evals: &col_evals_at_s,
+        },
+        FoldPoint {
+            weight: eta_16,
+            point: r_lut_16_row,
+            eq_table: &eq_16,
+            col_evals: &col_evals_at_lut16,
+        },
+        FoldPoint {
+            weight: eta_cell,
+            point: &r_cell,
+            eq_table: &eq_cell,
+            col_evals: &col_evals_at_cell,
+        },
+    ];
+    if let (Some(e14), Some(p14), Some(t14)) = (eta_14, r_lut_14_row.as_deref(), eq_14.as_deref()) {
+        fold_points.push(FoldPoint {
+            weight: e14,
+            point: p14,
+            eq_table: t14,
+            col_evals: &col_evals_at_lut14,
+        });
     }
-    let mut eq_comb: Vec<F> = (0..inner.padded_rows)
-        .map(|i| {
-            let mut v = eq_s[i] + eta_16 * eq_16[i] + eta_cell * eq_cell[i];
-            if let (Some(e14), Some(t14)) = (eta_14, eq_14.as_ref()) {
-                v += e14 * t14[i];
-            }
-            v
-        })
-        .collect();
-
-    let v_s = F::dot(&col_evals_at_s, &col_pows);
-    let v_16 = F::dot(&col_evals_at_lut16, &col_pows);
-    let v_cell = F::dot(&col_evals_at_cell, &col_pows);
-    let mut fold_claim = v_s + eta_16 * v_16 + eta_cell * v_cell;
-    if let Some(e14) = eta_14 {
-        fold_claim += e14 * F::dot(&col_evals_at_lut14, &col_pows);
-    }
-
-    let mut fold_rounds = Vec::with_capacity(n);
-    let mut r_pcs = Vec::with_capacity(n);
-    for _ in 0..n {
-        let half = w_batched.len() / 2;
-        let mut m02 = [F::ZERO; 2];
-        for j in 0..half {
-            let a = interp02(eq_comb[2 * j], eq_comb[2 * j + 1]);
-            let b = interp02(w_batched[2 * j], w_batched[2 * j + 1]);
-            m02[0] += a[0] * b[0];
-            m02[1] += a[1] * b[1];
-        }
-        let msg = [m02[0], fold_claim - m02[0], m02[1]];
-        transcript.absorb_bytes(b"rfc0015-fold-quad", &scalars_bytes(msg))?;
-        let r: F = transcript.squeeze_ext(ChallengePhase::Sumcheck, b"rfc0015-fold-coord")?;
-        fold_claim = eval_quad(msg, r);
-        fold_rounds.push(msg);
-        r_pcs.push(r);
-        fold_ext_lsb(&mut eq_comb, r);
-        fold_ext_lsb(&mut w_batched, r);
-    }
-
-    let mut denom = eval_eq_point(&s_star, &r_pcs)
-        + eta_16 * eval_eq_point(r_lut_16_row, &r_pcs)
-        + eta_cell * eval_eq_point(&r_cell, &r_pcs);
-    if let (Some(e14), Some(p14)) = (eta_14, r_lut_14_row.as_deref()) {
-        denom += e14 * eval_eq_point(p14, &r_pcs);
-    }
-    let inv_denom = denom
-        .inv()
-        .ok_or_else(|| invalid("Stage B multi-point folding denominator vanished"))?;
-    let w_at_r_pcs = fold_claim * inv_denom;
-    if w_at_r_pcs != w_batched[0] {
-        return Err(invalid("Stage B multi-point folding terminal mismatch"));
-    }
+    let (fold_rounds, r_pcs, w_at_r_pcs) =
+        run_multipoint_fold_sumcheck(transcript, &committed_cols, eta_col, &fold_points, n)?;
 
     let proof = StageBCommittedRoundingProof {
         live_rows: inner.live_rows,
