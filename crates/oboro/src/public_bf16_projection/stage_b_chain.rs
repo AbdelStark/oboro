@@ -1,28 +1,36 @@
-//! End-to-end RFC-0015 Stage B multi-layer activation chaining (`OBRL` v1 + compact `OBPO` v3).
+//! End-to-end RFC-0015 Stage B multi-layer activation chaining (`OBRL` v2 + compact `OBPO` v3).
 //!
 //! Authenticates Layer `L+1`'s BF16 projection `Y_{L+1} = R_CR(W_{L+1} * Y_L)` directly
 //! against Layer `L`'s already-verified [`StageBVerifiedCommitment`] (`wit_root_L`,
 //! `y_col_index_L`) with **ZERO hidden-layer `OBRY` served-output bytes and ZERO `OBPC`
 //! diagonal bytes transmitted between layers**:
 //!
-//! 1. **Layer `L+1` Stage B Carry-Collapse (`OBRB` v1)**: commits `Y_{L+1}` inside
+//! 1. **Layer `L+1` Stage B Carry-Collapse (`OBRB` v2)**: commits `Y_{L+1}` inside
 //!    `wit_root_{L+1}` and reduces rounding correctness to the single contraction claim
 //!    `V_W = sum_{p, o} eq(r_idx, (p, o)) * sum_s C[p, o, s] z^s`.
-//! 2. **Bilinear Contraction Sumcheck (`k_bits` rounds, degree 2)**: splits
+//! 2. **Bilinear Contraction Sumcheck (`k_bits` compact `g(1)`-omitted quadratic rounds)**: splits
 //!    `V_W = sum_{k < K*} u_W[k] * u_X[k]` at random `r_k in F^{k_bits}` into:
 //!    - `eval_u_w = u_W(r_k)` — opened against registered `W_{L+1}` via **ONE** compact
 //!      `OBPO` v3 opening that NEVER reads `X_{L+1}`!
 //!    - `eval_u_x = u_X(r_k)` — authenticated directly against `wit_root_L`!
 //! 3. **Committed Activation Authentication (`act_lut_gkr` + compact `wit_root_L` opening)**:
-//!    uses only the public per-position digit-grid descriptors `x_grids[0..P]` (~2 bytes/pos),
-//!    binds sparse activation pushforwards `(key = (act_gid << 16) | y_word, p_act)` before
-//!    squeezing `alpha_act` (`C4` Zero-PoW, fail-closed pole guard), verifies exact `Bf16DigitGrid`
-//!    membership and `eval_u_x = sum p_act * D_g(word, z)` in `O(|active_keys|)`, and opens
-//!    ONLY column `prev_commit.y_col_index` of `prev_commit.wit_root` at `r_act`!
+//!    uses only the public per-position digit-grid descriptors `x_grids[0..P]` (3 bytes/pos),
+//!    binds sparse activation pushforwards `(key = (act_gid << 16) | y_word, p_act)` (canonically
+//!    delta-ULEB128 + 31-bit packed `Ext16M31` in `OBRL` v2) before squeezing `alpha_act`
+//!    (`C4` Zero-PoW, fail-closed pole guard), verifies exact `Bf16DigitGrid` membership and
+//!    `eval_u_x = sum p_act * D_g(word, z)` in `O(|active_keys|)`, proves membership via compact
+//!    `g(1)`-omitted `act_lut_gkr`, and opens ONLY column `prev_commit.y_col_index` of
+//!    `prev_commit.wit_root` at `r_act`!
 
+use super::obrs_packed::{
+    read_ext16_packed31, read_uleb128_canon, CompactQuadRound, CompactRangeLookupGkrProof,
+    EXT16_PACKED_BYTES,
+};
 #[cfg(feature = "proving")]
-use super::stage_b::{commit_stage_b_witness_matrix, encode_obrb_v1, StageBCommittedReceipt};
-use super::stage_b::{decode_obrb_v1, StageBVerifiedCommitment};
+use super::obrs_packed::{write_ext16_packed31, write_uleb128};
+#[cfg(feature = "proving")]
+use super::stage_b::{commit_stage_b_witness_matrix, encode_obrb_v2, StageBCommittedReceipt};
+use super::stage_b::{decode_obrb_v2, StageBVerifiedCommitment};
 use super::succinct::{read_f, read_gkr, witness_compact_l0_layout, witness_pcs_weights};
 #[cfg(feature = "proving")]
 use super::succinct::{write_f, write_gkr, WitnessCommitment};
@@ -65,20 +73,21 @@ pub struct StageBCommittedLayerState {
     pub wit_source_ids: Vec<u32>,
 }
 
-/// Complete chained Stage B receipt for Layer `L+1` (`OBRL` v1 + compact `OBPO` v3):
+/// Complete chained Stage B receipt for Layer `L+1` (`OBRL` v2 + compact `OBPO` v3):
 /// ZERO hidden-layer `OBRY` words and ZERO `OBPC` diagonals on disk!
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StageBChainedLayerReceipt {
-    /// `OBRL` v1 frame containing public per-position `x_grids`, embedded `OBRB` v1 for Layer `L+1`,
-    /// bilinear contraction sumcheck, activation pushforwards, `act_lut_gkr`, and compact opening
-    /// of column `y_col_index_L` inside `wit_root_L`.
+    /// `OBRL` v2 canonical compact frame containing public per-position `x_grids`, embedded
+    /// `OBRB` v2 for Layer `L+1`, `g(1)`-omitted 31-bit bilinear rounds, delta-ULEB128/31-bit
+    /// activation pushforwards, compact `g(1)`-omitted `act_lut_gkr`, and compact opening of
+    /// column `y_col_index_L` inside `wit_root_L`.
     pub obrl: Vec<u8>,
     /// `OBPO` v3 compact registered weight-tile opening on `W_{L+1}` proving `eval_u_w` WITHOUT
     /// reading any hidden activations `X_{L+1}`.
     pub obpo: Vec<u8>,
 }
 
-/// Decoded `OBRL` v1 components (exposed for wire testing and inspection).
+/// Decoded `OBRL` v1 components (retained for backward-compat wire controls).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DecodedObrlV1<'a> {
     pub x_grids: Vec<Bf16DigitGrid>,
@@ -89,6 +98,21 @@ pub struct DecodedObrlV1<'a> {
     pub act_pf_root: [u8; 64],
     pub act_pushforwards: Vec<(u32, F)>,
     pub act_lut_gkr: RangeLookupGkrProof,
+    pub y_prev_at_r_act: F,
+    pub prev_y_pcs_body: &'a [u8],
+}
+
+/// Decoded canonical compact `OBRL` v2 components.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DecodedObrlV2<'a> {
+    pub x_grids: Vec<Bf16DigitGrid>,
+    pub obrb_bytes: &'a [u8],
+    pub bilinear_rounds: Vec<CompactQuadRound>,
+    pub eval_u_w: F,
+    pub eval_u_x: F,
+    pub act_pf_root: [u8; 64],
+    pub act_pushforwards: Vec<(u32, F)>,
+    pub act_lut_gkr: CompactRangeLookupGkrProof,
     pub y_prev_at_r_act: F,
     pub prev_y_pcs_body: &'a [u8],
 }
@@ -358,12 +382,12 @@ fn prove_chain_fraction_tree(
     Ok((RangeLookupGkrProof { root, layers }, point_lsb))
 }
 
-fn verify_chain_fraction_tree(
+fn verify_chain_fraction_tree_compact(
     tr: &mut Transcript512,
     label: &[u8],
     len: usize,
     expected_sum: F,
-    proof: &RangeLookupGkrProof,
+    proof: &CompactRangeLookupGkrProof,
 ) -> Result<(Vec<F>, FractionPair), OboroError> {
     if len == 0 || !len.is_power_of_two() {
         return Err(invalid("chain fraction tree length must be a power of two"));
@@ -405,10 +429,8 @@ fn verify_chain_fraction_tree(
             let eta: F = tr.squeeze_ext(ChallengePhase::Sumcheck, b"chain-gkr-eta")?;
             let mut claim = combine_pair(parent, eta);
             let mut next_pt = Vec::with_capacity(d);
-            for &msg in &layer.rounds {
-                if msg[0] + msg[1] != claim {
-                    return Err(invalid("chain fraction GKR cubic round mismatch"));
-                }
+            for &round in &layer.rounds {
+                let msg = round.to_full(claim);
                 tr.absorb_bytes(b"chain-gkr-cubic", &scalars_bytes(msg))?;
                 let r: F = tr.squeeze_ext(ChallengePhase::Sumcheck, b"chain-gkr-coord")?;
                 claim = eval_cubic(msg, r);
@@ -906,6 +928,206 @@ pub fn decode_obrl_v1<'a>(
     })
 }
 
+/// Encodes canonical compact `OBRL` v2 wire envelope for a chained Stage B layer:
+/// - Embedded canonical `OBRB` v2,
+/// - `u8` bilinear depth + `g(1)`-omitted 31-bit `CompactQuadRound` (`124 B/round`, `-35.4%`),
+/// - Strictly ascending canonical delta-ULEB128 activation pushforward keys (`< 16 * 65_536`)
+///   + 31-bit packed `Ext16M31` (`62 B/scalar`),
+/// - `g(1)`-omitted 31-bit `CompactRangeLookupGkrProof` (`186 B/cubic round`, `-27.3%`),
+/// - 31-bit packed `eval_u_w`, `eval_u_x`, `y_prev_at_r_act` (`62 B/scalar`),
+/// - Compact single-column opening of `y_col_index_L` inside `wit_root_L`.
+#[cfg(feature = "proving")]
+#[allow(clippy::too_many_arguments)]
+pub fn encode_obrl_v2(
+    x_grids: &[Bf16DigitGrid],
+    obrb: &[u8],
+    bilinear_rounds: &[CompactQuadRound],
+    eval_u_w: F,
+    eval_u_x: F,
+    act_pf_root: &[u8; 64],
+    act_pushforwards: &[(u32, F)],
+    act_lut_gkr: &CompactRangeLookupGkrProof,
+    y_prev_at_r_act: F,
+    prev_wit_levels: &[LigeritoLevelSpec],
+    prev_wit_source_ids: &[u32],
+    prev_wit_l0_layout: oboro_pcs::CompactL0Layout,
+    prev_y_pcs: &PublicRecursiveProof<F>,
+    limits: &WireLimits,
+) -> Result<Vec<u8>, OboroError> {
+    let max_pf_entries = MAX_STAGE_B_UNIQUE_GRIDS * RANGE16_TABLE_LEN;
+    if x_grids.is_empty()
+        || x_grids.len() > MAX_STAGE_B_POSITIONS
+        || obrb.is_empty()
+        || bilinear_rounds.len() > 20
+        || act_pushforwards.is_empty()
+        || act_pushforwards.len() > max_pf_entries
+    {
+        return Err(invalid("invalid OBRL v2 header counts or empty OBRB v2"));
+    }
+    let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
+    let mut payload = Vec::new();
+    payload.extend_from_slice(&(x_grids.len() as u32).to_le_bytes());
+    for g in x_grids {
+        payload.extend_from_slice(&(g.exponent() as i16).to_le_bytes());
+        payload.push(g.len() as u8);
+    }
+    payload.extend_from_slice(&(obrb.len() as u32).to_le_bytes());
+    payload.extend_from_slice(obrb);
+
+    payload.push(bilinear_rounds.len() as u8);
+    for &r in bilinear_rounds {
+        r.write_packed31(&mut payload);
+    }
+    write_ext16_packed31(eval_u_w, &mut payload);
+    write_ext16_packed31(eval_u_x, &mut payload);
+    payload.extend_from_slice(act_pf_root);
+
+    let max_pf_key = max_pf_entries as u32;
+    payload.extend_from_slice(&(act_pushforwards.len() as u32).to_le_bytes());
+    let mut prev_key: Option<u32> = None;
+    for &(key, val) in act_pushforwards {
+        if key >= max_pf_key {
+            return Err(invalid("OBRL v2 activation pushforward key out of range"));
+        }
+        let gap = match prev_key {
+            None => key,
+            Some(prev) => {
+                if key <= prev {
+                    return Err(invalid(
+                        "OBRL v2 activation pushforward keys must be strictly ascending",
+                    ));
+                }
+                key - prev - 1
+            }
+        };
+        prev_key = Some(key);
+        write_uleb128(gap, &mut payload);
+        write_ext16_packed31(val, &mut payload);
+    }
+    act_lut_gkr.write_packed31(&mut payload)?;
+    write_ext16_packed31(y_prev_at_r_act, &mut payload);
+
+    check_size(HEADER_BYTES + payload.len() + 4, cap)?;
+    let nested = WireLimits {
+        max_obp_bytes: cap - HEADER_BYTES - payload.len() - 4,
+        ..*limits
+    };
+    let len_at = payload.len();
+    payload.extend_from_slice(&0u32.to_le_bytes());
+    let body_start = payload.len();
+    prev_y_pcs.encode_compact_into(
+        prev_wit_levels,
+        prev_wit_source_ids,
+        SourceKind::M31,
+        Some(prev_wit_l0_layout),
+        &nested,
+        &mut payload,
+    )?;
+    let pcs_len = payload.len() - body_start;
+    payload[len_at..len_at + 4].copy_from_slice(&(pcs_len as u32).to_le_bytes());
+
+    let mut frame = begin_frame(OBRL_MAGIC, 2, payload.len(), cap)?;
+    frame.extend_from_slice(&payload);
+    Ok(frame)
+}
+
+/// Decodes a canonical compact `OBRL` v2 frame fail-closed.
+pub fn decode_obrl_v2<'a>(
+    bytes: &'a [u8],
+    limits: &WireLimits,
+) -> Result<DecodedObrlV2<'a>, OboroError> {
+    let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
+    let mut cur = open_frame(bytes, OBRL_MAGIC, 2, cap)?;
+
+    let grid_len = cur.read_u32()? as usize;
+    if !(1..=MAX_STAGE_B_POSITIONS).contains(&grid_len)
+        || cur.remaining() < grid_len.saturating_mul(3)
+    {
+        return Err(invalid("OBRL v2 x_grid count out of range or truncated"));
+    }
+    let mut x_grids = Vec::with_capacity(grid_len);
+    for _ in 0..grid_len {
+        let exp = i16::from_le_bytes(cur.read_exact(2)?.try_into().expect("two bytes"));
+        let cnt = usize::from(cur.read_u8()?);
+        x_grids.push(Bf16DigitGrid::from_descriptor(i32::from(exp), cnt)?);
+    }
+
+    let obrb_len = cur.read_u32()? as usize;
+    if obrb_len == 0 || obrb_len > cur.remaining() {
+        return Err(invalid("OBRL v2 embedded OBRB v2 length out of bounds"));
+    }
+    let obrb_bytes = cur.read_exact(obrb_len)?;
+
+    let bil_len = usize::from(cur.read_u8()?);
+    if bil_len > 20 || cur.remaining() < bil_len.saturating_mul(CompactQuadRound::PACKED_BYTES) {
+        return Err(invalid(
+            "OBRL v2 bilinear sumcheck depth exceeds 20 or truncated",
+        ));
+    }
+    let mut bilinear_rounds = Vec::with_capacity(bil_len);
+    for _ in 0..bil_len {
+        bilinear_rounds.push(CompactQuadRound::read_packed31(&mut cur)?);
+    }
+    let eval_u_w = read_ext16_packed31(&mut cur)?;
+    let eval_u_x = read_ext16_packed31(&mut cur)?;
+    let act_pf_root = cur.read_digest512()?;
+
+    let pf_len = cur.read_u32()? as usize;
+    let max_pf_entries = MAX_STAGE_B_UNIQUE_GRIDS * RANGE16_TABLE_LEN;
+    let min_entry_bytes = 1 + EXT16_PACKED_BYTES;
+    if pf_len == 0
+        || pf_len > max_pf_entries
+        || cur.remaining() < pf_len.saturating_mul(min_entry_bytes)
+    {
+        return Err(invalid(
+            "OBRL v2 activation pushforward count out of range or truncated",
+        ));
+    }
+    let max_pf_key = max_pf_entries as u32;
+    let mut act_pushforwards = Vec::with_capacity(pf_len);
+    let mut prev_key: Option<u32> = None;
+    for _ in 0..pf_len {
+        let gap = read_uleb128_canon(&mut cur)?;
+        let key = match prev_key {
+            None => gap,
+            Some(prev) => prev
+                .checked_add(1)
+                .and_then(|v| v.checked_add(gap))
+                .ok_or_else(|| invalid("OBRL v2 activation pushforward key overflow"))?,
+        };
+        if key >= max_pf_key {
+            return Err(invalid("OBRL v2 activation pushforward key out of range"));
+        }
+        prev_key = Some(key);
+        let val = read_ext16_packed31(&mut cur)?;
+        act_pushforwards.push((key, val));
+    }
+    let act_lut_gkr = CompactRangeLookupGkrProof::read_packed31(&mut cur)?;
+    let y_prev_at_r_act = read_ext16_packed31(&mut cur)?;
+
+    let pcs_len = cur.read_u32()? as usize;
+    if pcs_len == 0 || pcs_len != cur.remaining() {
+        return Err(invalid(
+            "OBRL v2 prev_y PCS length mismatch or trailing bytes",
+        ));
+    }
+    let prev_y_pcs_body = cur.read_exact(pcs_len)?;
+    cur.ensure_empty(None)?;
+
+    Ok(DecodedObrlV2 {
+        x_grids,
+        obrb_bytes,
+        bilinear_rounds,
+        eval_u_w,
+        eval_u_x,
+        act_pf_root,
+        act_pushforwards,
+        act_lut_gkr,
+        y_prev_at_r_act,
+        prev_y_pcs_body,
+    })
+}
+
 /// Proves Layer 0 (anchor layer taking public input activations) as a Stage B committed layer
 /// and retains the prover-side `StageBCommittedLayerState` needed to chain Layer 1 directly
 /// against `wit_root_0` with ZERO hidden `OBRY` bytes.
@@ -1207,7 +1429,7 @@ pub fn prove_stage_b_chained_layer(
             Ok(v_w)
         })?;
 
-    // Open Layer L+1 Stage B witness matrix inside OBRB v1.
+    // Open Layer L+1 Stage B witness matrix inside OBRB v2.
     let (wit_row_weights, wit_col_weights) = witness_pcs_weights(
         sb_witness.committed_column_count(),
         sb_witness.inner.padded_rows,
@@ -1245,7 +1467,7 @@ pub fn prove_stage_b_chained_layer(
         &wit_commit.encoded_columns,
         wit_successor_salts,
     )?;
-    let obrb = encode_obrb_v1(
+    let obrb = encode_obrb_v2(
         &sb_proof,
         v_w,
         flags,
@@ -1287,10 +1509,11 @@ pub fn prove_stage_b_chained_layer(
             m2 += (a1 + a1 - a0) * (b1 + b1 - b0);
         }
         let msg = [m0, claim - m0, m2];
+        let compact_round = CompactQuadRound::from_full_checked(msg, claim)?;
         link_tr.absorb_bytes(b"chain-bilinear-quad", &scalars_bytes(msg))?;
         let r: F = link_tr.squeeze_ext(ChallengePhase::Sumcheck, b"chain-bilinear-coord")?;
         claim = eval_quad(msg, r);
-        bilinear_rounds.push(msg);
+        bilinear_rounds.push(compact_round);
         r_k.push(r);
         fold_ext_lsb(&mut uw, r);
         fold_ext_lsb(&mut ux, r);
@@ -1433,7 +1656,8 @@ pub fn prove_stage_b_chained_layer(
         &prev_state.wit_commit.encoded_columns,
         prev_wit_successor_salts,
     )?;
-    let obrl = encode_obrl_v1(
+    let compact_act_lut_gkr = CompactRangeLookupGkrProof::from_full(&act_lut_gkr)?;
+    let obrl = encode_obrl_v2(
         &x_grids,
         &obrb,
         &bilinear_rounds,
@@ -1441,7 +1665,7 @@ pub fn prove_stage_b_chained_layer(
         eval_u_x,
         &act_pf_root,
         &act_pushforwards,
-        &act_lut_gkr,
+        &compact_act_lut_gkr,
         y_prev_at_r_act,
         &prev_state.wit_levels,
         &prev_state.wit_source_ids,
@@ -1508,7 +1732,7 @@ pub fn prove_stage_b_chained_layer(
     Ok((StageBChainedLayerReceipt { obrl, obpo }, next_state))
 }
 
-/// Verifies a chained Stage B Layer `L+1` receipt (`OBRL` v1 + compact `OBPO` v3) directly
+/// Verifies a chained Stage B Layer `L+1` receipt (`OBRL` v2 + compact `OBPO` v3) directly
 /// against Layer `L`'s [`StageBVerifiedCommitment`] WITHOUT reading weights, diagonals,
 /// Layer `L` outputs, OR Layer `L+1` outputs (`0 B` hidden `OBRY`, `0 B` `OBPC`)!
 #[allow(clippy::too_many_arguments)]
@@ -1524,7 +1748,7 @@ pub fn verify_stage_b_chained_layer(
     limits: &WireLimits,
 ) -> Result<StageBVerifiedCommitment, OboroError> {
     anchor.validate_portable(limits)?;
-    let decoded = decode_obrl_v1(&receipt.obrl, limits)?;
+    let decoded = decode_obrl_v2(&receipt.obrl, limits)?;
     let positions = decoded.x_grids.len();
     stage_b_chain_interactive_error(anchor, positions, wit_levels, prev_wit_levels)?;
     validate_recursive_geometry::<F>(wit_levels, wit_source_ids, SourceKind::M31, limits)?;
@@ -1565,7 +1789,7 @@ pub fn verify_stage_b_chained_layer(
         .collect();
     let schedule = StageBGridSchedule::from_position_grids(&pos_grids, row_bits)?;
 
-    let (flags, v_w, sb_proof, wit_pcs_body) = decode_obrb_v1(decoded.obrb_bytes, limits)?;
+    let (flags, v_w, sb_proof, wit_pcs_body) = decode_obrb_v2(decoded.obrb_bytes, limits)?;
     let expected_live = schedule.live_rows()?;
     if sb_proof.live_rows != expected_live || sb_proof.k_width != anchor.k {
         return Err(invalid(
@@ -1636,10 +1860,8 @@ pub fn verify_stage_b_chained_layer(
     )?;
     let mut running = v_w;
     let mut r_k = Vec::with_capacity(k_bits as usize);
-    for &msg in &decoded.bilinear_rounds {
-        if msg[0] + msg[1] != running {
-            return Err(invalid("Stage B chain bilinear sumcheck round mismatch"));
-        }
+    for &round in &decoded.bilinear_rounds {
+        let msg = round.to_full(running);
         link_tr.absorb_bytes(b"chain-bilinear-quad", &scalars_bytes(msg))?;
         let r: F = link_tr.squeeze_ext(ChallengePhase::Sumcheck, b"chain-bilinear-coord")?;
         running = eval_quad(msg, r);
@@ -1695,7 +1917,7 @@ pub fn verify_stage_b_chained_layer(
         ));
     }
 
-    let (r_act, leaf_act) = verify_chain_fraction_tree(
+    let (r_act, leaf_act) = verify_chain_fraction_tree_compact(
         &mut act_tr,
         b"chain-act-lut-root",
         prev_commit.padded_rows,
