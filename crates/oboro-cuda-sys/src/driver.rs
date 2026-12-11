@@ -74,6 +74,8 @@ enum Kernel {
     Diagonals = 8,
     WitnessLeaves = 9,
     WitnessColumns = 10,
+    CarryCollapse = 11,
+    CarryCollapseLeaves = 12,
 }
 
 struct Session {
@@ -343,6 +345,65 @@ impl Driver {
             (kernel, shape, first_index),
             |_| true,
             aux,
+            work_bytes,
+        )
+    }
+
+    /// Run in-HBM Carry-Collapse witness construction (or 32-byte probe when
+    /// `carry_depth == 0` in `packed_cfg`).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn carry_collapse(
+        &self,
+        diagonals: &[i32],
+        e0_per_row: &[i32],
+        served_in: &[u16],
+        out: &mut [u32],
+        live_rows: u32,
+        k_width: u32,
+        packed_cfg: u32,
+        padded_rows: u32,
+    ) -> Result<(), DeviceError> {
+        self.run_with(
+            diagonals,
+            e0_per_row,
+            out,
+            (
+                Kernel::CarryCollapse,
+                [live_rows, k_width, packed_cfg],
+                u64::from(padded_rows),
+            ),
+            |_| true,
+            served_in,
+            0,
+        )
+    }
+
+    /// Run fused zero-PCIe-round-trip Carry-Collapse -> witness lift -> Circle FFT ->
+    /// salted SHA-512 leaves entirely inside HBM scratch `work_bytes`.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn carry_collapse_leaves(
+        &self,
+        diagonals: &[i32],
+        twiddles: &[u32],
+        packed_aux: &[u8],
+        out: &mut [u8],
+        live_rows: u32,
+        k_width: u32,
+        packed_cfg: u32,
+        packed_index: u64,
+        work_bytes: usize,
+    ) -> Result<(), DeviceError> {
+        self.run_with(
+            diagonals,
+            twiddles,
+            out,
+            (
+                Kernel::CarryCollapseLeaves,
+                [live_rows, k_width, packed_cfg],
+                packed_index,
+            ),
+            |_| true,
+            packed_aux,
             work_bytes,
         )
     }

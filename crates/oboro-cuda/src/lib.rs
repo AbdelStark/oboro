@@ -39,11 +39,19 @@ pub use device::{CudaKernelBackend, HbmArena};
 pub use oboro_cuda_sys::{HbmBudgetGuard, HbmUsage};
 mod circle_merkle;
 pub use circle_merkle::FftDirection;
+pub mod carry_collapse;
 pub mod gemv_tc;
 pub mod lazy_m31;
 pub mod promotion;
 pub mod roofline;
 pub mod sharding;
+
+pub use carry_collapse::{
+    cpu_carry_collapse_witness, CarryCollapseCommittedBatch, CarryCollapsePcieRoofline,
+    CarryCollapseRegime, CarryCollapseWitnessBatch, CARRY_COLLAPSE_MAX_DEPTH,
+    CARRY_COLLAPSE_MAX_DIAGONALS, CARRY_COLLAPSE_MAX_K, CARRY_COLLAPSE_MAX_PARTITION,
+    CARRY_COLLAPSE_RANGE14_LEN, CARRY_COLLAPSE_RANGE16_LEN,
+};
 
 pub use gemv_tc::{
     split_m31_to_u8_limbs, CpuReferenceGpuBackend, CudaError, GpuKernelBackend, MAX_SAFE_INT32_K,

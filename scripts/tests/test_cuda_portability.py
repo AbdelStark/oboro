@@ -145,9 +145,12 @@ struct uint4 { unsigned x, y, z, w; };
 extern uint3 blockIdx, blockDim, threadIdx, gridDim;
 unsigned __byte_perm(unsigned, unsigned, unsigned);
 unsigned __brev(unsigned);
+int __clzll(long long);
 uint64_t __cvta_generic_to_shared(const void *);
 template <typename T> T __shfl_xor_sync(unsigned, T, int);
 template <typename T, typename U> T atomicAdd(T *, U);
+template <typename T, typename U> T atomicMax(T *, U);
+template <typename T, typename U> T atomicOr(T *, U);
 template <typename... Args> inline void _oboro_use(Args &&...) {}
 inline void __syncthreads() {}
 """
