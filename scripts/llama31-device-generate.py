@@ -68,6 +68,10 @@ class Kernels:
             "oboro_bf16_gemv_l2": [p, p, i, p, p, p, i, i, i, i, p, i, p, p],
             "oboro_bf16_certify": [p, p, p, p, i, i, p],
             "oboro_bf16_certify_listed": [p, p, p, p, i, i, i, p, i, p, p],
+            "oboro_bf16_ozaki_split_i8": [p, i, i, i, p, i, i, p, p, p, p, p],
+            "oboro_bf16_certify_ozaki_i8": [
+                p, i, i, i, p, p, p, p, p, p, p, i, i, i, p, i, p, p
+            ],
             "oboro_bf16_resolve": [p, p, i, p, i, i, i, i, p, p],
             "oboro_bf16_resolve_listed_bounded": [p, p, i, p, i, i, i, p, i, p, p],
             "oboro_bf16_attention_wide": [p, p, p, p, p, p, p, i, i, p],
@@ -94,6 +98,15 @@ class Kernels:
 
 def ptr(t):
     return ctypes.c_void_p(t.data_ptr())
+
+
+def _ozaki_row_stride(n, min_total=24):
+    """Row stride per Base-256 Ozaki slice so 3*stride satisfies torch._int_mm alignment
+    (M > 16 when min_total=24, and (3*stride) % 8 == 0 since gcd(3, 8) == 1)."""
+    stride = ((n + 7) // 8) * 8
+    while 3 * stride < min_total:
+        stride += 8
+    return stride
 
 
 class DeviceModel:
@@ -192,6 +205,11 @@ class Graph:
         self.prefill_pending = torch.zeros(
             1 + self.prefill_pending_cap, dtype=torch.int32, device=dev
         )
+        prefill_mode = os.environ.get("OBORO_PREFILL_MODE", "ozaki_i8")
+        if prefill_mode not in ("ozaki_i8", "fp64"):
+            raise ValueError(f"unsupported OBORO_PREFILL_MODE: {prefill_mode!r}")
+        self.prefill_mode = prefill_mode
+        self.prefill_ozaki = None
         self.decode_out = torch.empty((requests, VOCAB), dtype=torch.int16, device=dev)
         self.embed = model.raw.pop("model.embed_tokens.weight")
         self.gamma = {
@@ -303,46 +321,10 @@ class Graph:
                 self.stream,
             )
         else:
-            # L2-resident R-slabbed FP64 DMMA with Cauchy-Schwarz L2 enclosure
-            # (4 * K * u * ||x||_2_hi * ||w||_2_hi) and listed exact lattice fallback.
-            scale = 4.0 * k * (2.0**-53)
-            self.k.row_l2(ptr(x), x.stride(0), k, t, scale, ptr(self.x_l2), self.stream)
-            out = torch.empty((t, r), dtype=torch.int16, device=x.device)
-            x_f64 = x.view(torch.bfloat16).double()
-            slab_rows = self.prefill_slab_rows if k <= 4096 else min(self.prefill_slab_rows, 512)
-            for row0 in range(0, r, slab_rows):
-                slab_r = min(slab_rows, r - row0)
-                w_slab = w[row0 : row0 + slab_r]
-                estimates = x_f64 @ w_slab.view(torch.bfloat16).double().T
-                self.prefill_pending[:1].zero_()
-                out_slab = out[:, row0 : row0 + slab_r]
-                self.k.certify_listed(
-                    ptr(estimates),
-                    ptr(self.x_l2),
-                    ptr(row_l2[row0:]),
-                    ptr(out_slab),
-                    out.stride(0),
-                    t,
-                    slab_r,
-                    ptr(self.prefill_pending),
-                    self.prefill_pending_cap,
-                    ptr(self.errors),
-                    self.stream,
-                )
-                del estimates
-                self.k.resolve_listed_bounded(
-                    ptr(w_slab),
-                    ptr(x),
-                    x.stride(0),
-                    ptr(out_slab),
-                    out.stride(0),
-                    k,
-                    slab_r,
-                    ptr(self.prefill_pending),
-                    self.prefill_pending_cap,
-                    ptr(self.errors),
-                    self.stream,
-                )
+            if self.prefill_mode == "ozaki_i8" and k % 8 == 0 and hasattr(torch, "_int_mm"):
+                out = self._project_prefill_ozaki_i8(x, w, k, r, t)
+            else:
+                out = self._project_prefill_fp64(x, w, row_l2, k, r, t)
         ys, offset = [], 0
         for slot in range(first, first + count):
             y = self.y(cap, slot)
@@ -350,6 +332,159 @@ class Graph:
             offset += y.shape[1]
             ys.append(y)
         return ys
+
+    def _ensure_ozaki_scratch(self, t_stride, r_stride, k, device):
+        torch = self.torch
+        x_bytes = 3 * t_stride * k
+        w_bytes = 3 * r_stride * k
+        sc = self.prefill_ozaki
+        if sc is None:
+            sc = {}
+            self.prefill_ozaki = sc
+        if sc.get("x_i8") is None or sc["x_i8"].numel() < x_bytes:
+            sc["x_i8"] = torch.empty(x_bytes, dtype=torch.int8, device=device)
+        if sc.get("w_i8") is None or sc["w_i8"].numel() < w_bytes:
+            sc["w_i8"] = torch.empty(w_bytes, dtype=torch.int8, device=device)
+        if sc.get("x_sh") is None or sc["x_sh"].numel() < t_stride:
+            sc["x_sh"] = torch.empty(t_stride, dtype=torch.int32, device=device)
+            sc["x_norm"] = torch.empty(t_stride, dtype=torch.float64, device=device)
+            sc["x_hat"] = torch.empty(t_stride, dtype=torch.float64, device=device)
+            sc["x_rem"] = torch.empty(t_stride, dtype=torch.float64, device=device)
+        if sc.get("w_sh") is None or sc["w_sh"].numel() < r_stride:
+            sc["w_sh"] = torch.empty(r_stride, dtype=torch.int32, device=device)
+            sc["w_norm"] = torch.empty(r_stride, dtype=torch.float64, device=device)
+            sc["w_hat"] = torch.empty(r_stride, dtype=torch.float64, device=device)
+            sc["w_rem"] = torch.empty(r_stride, dtype=torch.float64, device=device)
+        return sc
+
+    def _project_prefill_ozaki_i8(self, x, w, k, r, t):
+        """Exact-integer Base-256 3-slice INT8 Ozaki prefill via torch._int_mm
+        (H100 1,979 TOPS INT8 Tensor Cores -> exact int32 -> exact int64 recombination ->
+        rigorous upward-rounded Cauchy-Schwarz residual certify + exact 2^-266 lattice fallback)."""
+        torch = self.torch
+        out = torch.empty((t, r), dtype=torch.int16, device=x.device)
+        slab_rows = self.prefill_slab_rows
+        t_stride = _ozaki_row_stride(t, min_total=24)
+        max_r_stride = _ozaki_row_stride(min(slab_rows, r), min_total=8)
+        sc = self._ensure_ozaki_scratch(t_stride, max_r_stride, k, x.device)
+        x_i8 = sc["x_i8"].narrow(0, 0, 3 * t_stride * k).view(3 * t_stride, k)
+        self.k.ozaki_split_i8(
+            ptr(x),
+            x.stride(0),
+            k,
+            t,
+            ptr(x_i8),
+            t_stride,
+            k,
+            ptr(sc["x_sh"]),
+            ptr(sc["x_norm"]),
+            ptr(sc["x_hat"]),
+            ptr(sc["x_rem"]),
+            self.stream,
+        )
+        for row0 in range(0, r, slab_rows):
+            slab_r = min(slab_rows, r - row0)
+            r_stride = _ozaki_row_stride(slab_r, min_total=8)
+            w_slab = w[row0 : row0 + slab_r]
+            w_i8 = sc["w_i8"].narrow(0, 0, 3 * r_stride * k).view(3 * r_stride, k)
+            self.k.ozaki_split_i8(
+                ptr(w_slab),
+                w_slab.stride(0),
+                k,
+                slab_r,
+                ptr(w_i8),
+                r_stride,
+                k,
+                ptr(sc["w_sh"]),
+                ptr(sc["w_norm"]),
+                ptr(sc["w_hat"]),
+                ptr(sc["w_rem"]),
+                self.stream,
+            )
+            c_i32 = torch._int_mm(x_i8, w_i8.t())
+            if not c_i32.is_contiguous():
+                c_i32 = c_i32.contiguous()
+            self.prefill_pending[:1].zero_()
+            out_slab = out[:, row0 : row0 + slab_r]
+            self.k.certify_ozaki_i8(
+                ptr(c_i32),
+                c_i32.stride(0),
+                t_stride,
+                r_stride,
+                ptr(sc["x_sh"]),
+                ptr(sc["x_norm"]),
+                ptr(sc["x_rem"]),
+                ptr(sc["w_sh"]),
+                ptr(sc["w_hat"]),
+                ptr(sc["w_rem"]),
+                ptr(out_slab),
+                out.stride(0),
+                t,
+                slab_r,
+                ptr(self.prefill_pending),
+                self.prefill_pending_cap,
+                ptr(self.errors),
+                self.stream,
+            )
+            del c_i32
+            self.k.resolve_listed_bounded(
+                ptr(w_slab),
+                ptr(x),
+                x.stride(0),
+                ptr(out_slab),
+                out.stride(0),
+                k,
+                slab_r,
+                ptr(self.prefill_pending),
+                self.prefill_pending_cap,
+                ptr(self.errors),
+                self.stream,
+            )
+        return out
+
+    def _project_prefill_fp64(self, x, w, row_l2, k, r, t):
+        """Fallback R-slabbed FP64 DMMA with Cauchy-Schwarz L2 enclosure
+        (4 * K * u * ||x||_2_hi * ||w||_2_hi) and listed exact lattice fallback."""
+        torch = self.torch
+        scale = 4.0 * k * (2.0**-53)
+        self.k.row_l2(ptr(x), x.stride(0), k, t, scale, ptr(self.x_l2), self.stream)
+        out = torch.empty((t, r), dtype=torch.int16, device=x.device)
+        x_f64 = x.view(torch.bfloat16).double()
+        slab_rows = self.prefill_slab_rows if k <= 4096 else min(self.prefill_slab_rows, 512)
+        for row0 in range(0, r, slab_rows):
+            slab_r = min(slab_rows, r - row0)
+            w_slab = w[row0 : row0 + slab_r]
+            estimates = x_f64 @ w_slab.view(torch.bfloat16).double().T
+            self.prefill_pending[:1].zero_()
+            out_slab = out[:, row0 : row0 + slab_r]
+            self.k.certify_listed(
+                ptr(estimates),
+                ptr(self.x_l2),
+                ptr(row_l2[row0:]),
+                ptr(out_slab),
+                out.stride(0),
+                t,
+                slab_r,
+                ptr(self.prefill_pending),
+                self.prefill_pending_cap,
+                ptr(self.errors),
+                self.stream,
+            )
+            del estimates
+            self.k.resolve_listed_bounded(
+                ptr(w_slab),
+                ptr(x),
+                x.stride(0),
+                ptr(out_slab),
+                out.stride(0),
+                k,
+                slab_r,
+                ptr(self.prefill_pending),
+                self.prefill_pending_cap,
+                ptr(self.errors),
+                self.stream,
+            )
+        return out
 
     def forward(self, tokens, rows_at, cap, careful, decode):
         """Evaluate into the capture rows; row i is position rows_at[i][1] of request
@@ -777,9 +912,10 @@ def generate(graph, prompts, outs, started, chunks=None):
         offset += size
     for b, history in enumerate(histories):
         history.append(winners[b][-1])
-    # Return the chunk buffers and prefill attention scratch to the device:
+    # Return the chunk buffers and prefill scratch (attention + Ozaki) to the device:
     # the issuer lanes run beside the decode.
     graph.prefill_work = None
+    graph.prefill_ozaki = None
     torch.cuda.empty_cache()
     prefilled = time.monotonic() - stream_start
     prefills = [prefilled] * len(prompts)

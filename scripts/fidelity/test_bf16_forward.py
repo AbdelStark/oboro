@@ -441,6 +441,130 @@ class DeviceTests(unittest.TestCase):
         self.k.pack_decode_status(p(err), p(flags), flags.numel(), p(chosen), 5, p(status), self.stream)
         self.assertEqual(status.cpu().tolist(), [3, 1, 11, 22, 33, 44, 55])
 
+    def test_ozaki_i8_prefill_matches_host_oracle_and_adversarial_edges(self):
+        import canonical_linear as linear
+
+        p, torch = self.gen.ptr, self.torch
+        if not hasattr(torch, "_int_mm"):
+            self.skipTest("requires torch._int_mm")
+
+        def run_ozaki(w_np, x_np, ldx=None, pending_cap=None, err_tensor=None):
+            t, k = x_np.shape
+            r = w_np.shape[0]
+            if ldx is None:
+                ldx = k
+            rows = np.zeros((t, ldx), dtype=np.uint16)
+            rows[:, :k] = x_np
+            dw = self.dev(w_np)
+            dx = self.dev(rows)
+            t_stride = self.gen._ozaki_row_stride(t, min_total=24)
+            r_stride = self.gen._ozaki_row_stride(r, min_total=8)
+            x_i8 = torch.empty((3 * t_stride, k), dtype=torch.int8, device="cuda")
+            w_i8 = torch.empty((3 * r_stride, k), dtype=torch.int8, device="cuda")
+            x_sh = torch.empty(t, dtype=torch.int32, device="cuda")
+            w_sh = torch.empty(r, dtype=torch.int32, device="cuda")
+            x_norm = torch.empty(t, dtype=torch.float64, device="cuda")
+            x_hat = torch.empty(t, dtype=torch.float64, device="cuda")
+            x_rem = torch.empty(t, dtype=torch.float64, device="cuda")
+            w_norm = torch.empty(r, dtype=torch.float64, device="cuda")
+            w_hat = torch.empty(r, dtype=torch.float64, device="cuda")
+            w_rem = torch.empty(r, dtype=torch.float64, device="cuda")
+            self.k.ozaki_split_i8(
+                p(dx), ldx, k, t, p(x_i8), t_stride, k,
+                p(x_sh), p(x_norm), p(x_hat), p(x_rem), self.stream,
+            )
+            self.k.ozaki_split_i8(
+                p(dw), k, k, r, p(w_i8), r_stride, k,
+                p(w_sh), p(w_norm), p(w_hat), p(w_rem), self.stream,
+            )
+            c_i32 = torch._int_mm(x_i8, w_i8.t())
+            if not c_i32.is_contiguous():
+                c_i32 = c_i32.contiguous()
+            cap = t * r if pending_cap is None else pending_cap
+            pending = torch.zeros(1 + cap, dtype=torch.int32, device="cuda")
+            out = self.dev(np.zeros((t, r), dtype=np.uint16))
+            err = self.errors if err_tensor is None else err_tensor
+            self.k.certify_ozaki_i8(
+                p(c_i32), c_i32.stride(0), t_stride, r_stride,
+                p(x_sh), p(x_norm), p(x_rem), p(w_sh), p(w_hat), p(w_rem),
+                p(out), r, t, r, p(pending), cap, p(err), self.stream,
+            )
+            self.k.resolve_listed_bounded(
+                p(dw), p(dx), ldx, p(out), r, k, r, p(pending), cap, p(err), self.stream,
+            )
+            return self.host(out), int(pending[0].item())
+
+        # Case 1: T=5 (<= 5 padding path!), K=4096, R=512 with midpoints, exact powers of two,
+        # subnormals, cancellation, and -0.0.
+        w = self.words((512, 4096), 4)
+        x = self.words((5, 4096), 4)
+        x[0, :2] = (0x3F80, 0x3B80)  # razor midpoint
+        w[0, :] = 0
+        w[0, :2] = (0x3F80, 0x3F80)  # even tie
+        w[1, :] = 0
+        w[1, :2] = (0x3F81, 0x3F80)  # odd tie
+        # Exact power-of-two +0.5*2^sh boundary test (+128 int8 wrap trap)
+        x[1, :] = 0
+        x[1, 0] = 0x4300  # 128.0 -> sh0 = 1 -> 0.5*2^sh0 = 1.0 (0x3f80), 0.5*2^(sh0-8) = 2^-7 (0x3c00)
+        x[1, 1] = 0x3F80
+        x[1, 2] = 0x3C00
+        w[2, :] = 0
+        w[2, :3] = (0x3F80, 0x3F80, 0x3F80)
+        # Subnormal 2^-133 * (-2^-133) -> -0.0, and FTZ product 2^-63 * 2^-64 = 2^-127
+        x[2, :] = 0
+        x[2, 0] = 0x0001
+        w[3, :] = 0
+        w[3, 0] = 0x8001
+        x[3, :] = 0
+        x[3, 0] = 0x2200  # 2^-59
+        x[3, 1:2049] = 0x1F80  # 2^-64
+        w[4, :] = 0
+        w[4, 0] = 0x2200  # 2^-59
+        w[4, 1:2049] = 0x2000  # 2^-63
+        # Exact cancellation & all negative zeros
+        x[4, :] = 0x8000
+        w[5, :] = 0x3F80
+
+        want = linear.certify(ops.F64[x] @ ops.F64[w].T, w, x, ops.F64[(w & 0x7FFF).max(axis=1)])
+        got, _ = run_ozaki(w, x, ldx=4104)
+        np.testing.assert_array_equal(got, want)
+        self.assertEqual(got[2, 3], 0x8000)  # -2^-266 rounds to -0.0
+        self.assertEqual(got[3, 4], 0x05A0)  # 5 * 2^-118, defeats FTZ flush of 2^-127 products
+        self.assertEqual(got[4, 5], 0x0000)  # all -0.0 gives +0.0
+        self.assertEqual(int(self.errors.item()), 0)
+
+        # Case 2: K=14336 (Llama 3.1 down_proj dimension) with 20x outlier channel.
+        w_dn = self.words((64, 14336), 3)
+        x_dn = self.words((3, 14336), 3)
+        x_dn[:, 0] = 0x4348  # 200.0 outlier
+        want_dn = linear.certify(
+            ops.F64[x_dn] @ ops.F64[w_dn].T, w_dn, x_dn, ops.F64[(w_dn & 0x7FFF).max(axis=1)]
+        )
+        got_dn, _ = run_ozaki(w_dn, x_dn)
+        np.testing.assert_array_equal(got_dn, want_dn)
+        self.assertEqual(int(self.errors.item()), 0)
+
+        # Case 3: Non-finite (NaN/Inf) paired with all-zero row MUST fail closed (errors > 0).
+        for bad_w, bad_x in (
+            (np.full((8, 16), 0x7FC0, dtype=np.uint16), np.zeros((2, 16), dtype=np.uint16)),
+            (np.zeros((8, 16), dtype=np.uint16), np.full((2, 16), 0x7F80, dtype=np.uint16)),
+            (np.full((8, 16), 0x7F7F, dtype=np.uint16), np.full((2, 16), 0x3F80, dtype=np.uint16)),
+        ):
+            err = torch.zeros(1, dtype=torch.int32, device="cuda")
+            run_ozaki(bad_w, bad_x, err_tensor=err)
+            self.assertGreater(int(err.item()), 0)
+
+        # Case 4: Fail-closed pending_cap overflow check.
+        err_cap = torch.zeros(1, dtype=torch.int32, device="cuda")
+        w_mid = np.zeros((16, 16), dtype=np.uint16)
+        w_mid[:, 0] = 0x3F80
+        w_mid[:, 1] = 0x3F80
+        x_mid = np.zeros((2, 16), dtype=np.uint16)
+        x_mid[:, 0] = 0x3F80
+        x_mid[:, 1] = 0x3B80
+        run_ozaki(w_mid, x_mid, pending_cap=1, err_tensor=err_cap)
+        self.assertGreater(int(err_cap.item()), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

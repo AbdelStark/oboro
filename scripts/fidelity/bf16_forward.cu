@@ -77,6 +77,45 @@ extern "C" uint16_t oboro_bf16_lattice_dot(const uint16_t *w, const uint16_t *x,
     return lattice::round(bin);
 }
 
+namespace ozaki {
+// Choose sh0 in [-133, +122] so widen(max_mag) <= 126.0 * 2^sh0 for every finite nonzero BF16.
+// Guarantees |z| <= 126 * 2^16 = 8,257,536, d0 in [-126, +126], d1,d2 in [-128, +127].
+OBORO_HD inline int sh0_from_max_mag(unsigned max_mag) {
+    unsigned e = (max_mag >> 7) & 0xffu;
+    unsigned f = max_mag & 0x7fu;
+    if (e == 0u) return f <= 126u ? -133 : -132;
+    return f <= 124u ? (int(e) - 133) : (int(e) - 132);
+}
+
+// Balanced base-256 decomposition of z in [-126*65536, +126*65536] into exact signed int8 digits:
+//   z == d0 * 65536 + d1 * 256 + d2, with d0 in [-126, 126], d1,d2 in [-128, 127].
+// Uses unsigned masking and exact-multiple division (zero signed-shift UB in C++17).
+OBORO_HD inline void encode_balanced_base256(int32_t z, int8_t &d0, int8_t &d1, int8_t &d2) {
+    int32_t v2 = static_cast<int32_t>(static_cast<uint32_t>(z + 128) & 255u) - 128;
+    int32_t c1 = (z - v2) / 256;
+    int32_t v1 = static_cast<int32_t>(static_cast<uint32_t>(c1 + 128) & 255u) - 128;
+    int32_t v0 = (c1 - v1) / 256;
+    d0 = static_cast<int8_t>(v0);
+    d1 = static_cast<int8_t>(v1);
+    d2 = static_cast<int8_t>(v2);
+}
+
+// Exact int64 recombination of all 9 exact int32 slice-pair dot products C_{a,b} (|C_{a,b}| <= 2^28):
+//   T_full = sum_{a,b in 0..2} C_{a,b} * 2^(32 - 8*(a + b)), |T_full| < 2^61 << 2^63 - 1.
+// Uses multiplication by positive power-of-two constants (zero negative-shift UB in C++17).
+OBORO_HD inline int64_t recombine_exact_i64(int32_t c00, int32_t c01, int32_t c02, int32_t c10,
+                                            int32_t c11, int32_t c12, int32_t c20, int32_t c21,
+                                            int32_t c22) {
+    int64_t t0 = int64_t(c00);
+    int64_t t1 = int64_t(c01) + int64_t(c10);
+    int64_t t2 = int64_t(c02) + int64_t(c11) + int64_t(c20);
+    int64_t t3 = int64_t(c12) + int64_t(c21);
+    int64_t t4 = int64_t(c22);
+    return t0 * (INT64_C(1) << 32) + t1 * (INT64_C(1) << 24) + t2 * (INT64_C(1) << 16) +
+           t3 * (INT64_C(1) << 8) + t4;
+}
+}  // namespace ozaki
+
 #ifndef __CUDACC__
 namespace host_exact {
 constexpr uint16_t ambiguous = 0x7fff;
@@ -316,6 +355,193 @@ extern "C" int oboro_bf16_attention_prefill_host(
     }
     return 0;
 }
+
+// FENV-independent round-to-nearest-even to int32 for |x| <= 2^23, matching __double2ll_rn.
+inline int32_t host_double2i32_rn(double x) {
+    double f = std::floor(x);
+    double diff = x - f;
+    int64_t lo = static_cast<int64_t>(f);
+    if (diff > 0.5 || (diff == 0.5 && (lo & 1) != 0)) ++lo;
+    return static_cast<int32_t>(lo);
+}
+
+// Host mirror of oboro_bf16_ozaki_split_i8 for exact CPU-side verification.
+extern "C" int oboro_bf16_ozaki_split_i8_host(const uint16_t *src, int lds, int k, int rows,
+                                              int8_t *slices_out, int slice_stride_rows, int ldo,
+                                              int *shifts_out, double *norm_hi_out,
+                                              double *hat_norm_hi_out, double *rem_norm_hi_out) {
+    if (!src || !slices_out || !shifts_out || !norm_hi_out || !hat_norm_hi_out ||
+        !rem_norm_hi_out || k < 1 || k > 16384 || rows < 1 || lds < k ||
+        slice_stride_rows < rows || ldo < k)
+        return 1;
+    size_t slice_plane = size_t(slice_stride_rows) * size_t(ldo);
+    for (int row = 0; row < slice_stride_rows; ++row) {
+        int8_t *s0 = slices_out + size_t(row) * size_t(ldo);
+        int8_t *s1 = s0 + slice_plane;
+        int8_t *s2 = s1 + slice_plane;
+        if (row >= rows) {
+            for (int j = 0; j < ldo; ++j) s0[j] = s1[j] = s2[j] = 0;
+            continue;
+        }
+        const uint16_t *in = src + size_t(row) * size_t(lds);
+        unsigned max_mag = 0u;
+        bool nonfinite = false;
+        for (int j = 0; j < k; ++j) {
+            unsigned w = in[j];
+            if ((w & 0x7f80u) == 0x7f80u) {
+                nonfinite = true;
+            } else {
+                unsigned mag = w & 0x7fffu;
+                if (mag > max_mag) max_mag = mag;
+            }
+        }
+        if (nonfinite || max_mag == 0u) {
+            for (int j = 0; j < ldo; ++j) s0[j] = s1[j] = s2[j] = 0;
+            double val = nonfinite ? std::numeric_limits<double>::infinity() : 0.0;
+            shifts_out[row] = 0;
+            norm_hi_out[row] = val;
+            hat_norm_hi_out[row] = val;
+            rem_norm_hi_out[row] = val;
+            continue;
+        }
+        int sh0 = ozaki::sh0_from_max_mag(max_mag);
+        int unit_exp = sh0 - 16;
+        double unit = std::ldexp(1.0, unit_exp);
+        double inv_unit = std::ldexp(1.0, -unit_exp);
+        double sq_v = 0.0, sq_hat = 0.0, sq_rem = 0.0;
+        for (int j = 0; j < k; ++j) {
+            double v = host_exact::widen(in[j]);
+            int32_t z = host_double2i32_rn(v * inv_unit);
+            int8_t d0 = 0, d1 = 0, d2 = 0;
+            ozaki::encode_balanced_base256(z, d0, d1, d2);
+            s0[j] = d0;
+            s1[j] = d1;
+            s2[j] = d2;
+            double v_hat = static_cast<double>(z) * unit;
+            double rem = v - v_hat;
+            sq_v = host_exact::dadd_ru(sq_v, host_exact::dmul_ru(v, v));
+            sq_hat = host_exact::dadd_ru(sq_hat, host_exact::dmul_ru(v_hat, v_hat));
+            sq_rem = host_exact::dadd_ru(sq_rem, host_exact::dmul_ru(rem, rem));
+        }
+        for (int j = k; j < ldo; ++j) s0[j] = s1[j] = s2[j] = 0;
+        shifts_out[row] = sh0;
+        norm_hi_out[row] = host_exact::dsqrt_ru(sq_v);
+        hat_norm_hi_out[row] = host_exact::dsqrt_ru(sq_hat);
+        rem_norm_hi_out[row] = host_exact::dsqrt_ru(sq_rem);
+    }
+    return 0;
+}
+
+// Host mirror of the complete Base-256 3-slice INT8 Ozaki prefill GEMM pipeline:
+// split W & X -> exact int32 slice-pair dot products -> exact int64 recombination ->
+// upward-rounded Cauchy-Schwarz residual certify() -> bounded exact 2^-266 lattice fallback.
+extern "C" int oboro_bf16_ozaki_gemm_certify_host(
+    const uint16_t *w, const uint16_t *x, int ldx, uint16_t *out, int ldo, int t, int rows, int k,
+    int pending_cap, int *unresolved_count, uint32_t *errors) {
+    if (!w || !x || !out || !errors || k < 1 || k > 16384 || t < 1 || rows < 1 || ldx < k ||
+        ldo < rows || pending_cap < 0 || long(t) * rows > 2147483647L)
+        return 1;
+    // Stack/heap-free small allocations via new[] with RAII-free deterministic cleanup.
+    size_t x_plane = size_t(t) * size_t(k);
+    size_t w_plane = size_t(rows) * size_t(k);
+    int8_t *x_i8 = new int8_t[3 * x_plane];
+    int8_t *w_i8 = new int8_t[3 * w_plane];
+    int *x_sh = new int[size_t(t)];
+    int *w_sh = new int[size_t(rows)];
+    double *x_norm = new double[size_t(t)];
+    double *x_hat = new double[size_t(t)];
+    double *x_rem = new double[size_t(t)];
+    double *w_norm = new double[size_t(rows)];
+    double *w_hat = new double[size_t(rows)];
+    double *w_rem = new double[size_t(rows)];
+    int *pending = new int[size_t(1 + pending_cap)];
+    pending[0] = 0;
+
+    int rc = oboro_bf16_ozaki_split_i8_host(x, ldx, k, t, x_i8, t, k, x_sh, x_norm, x_hat, x_rem);
+    if (!rc) {
+        rc = oboro_bf16_ozaki_split_i8_host(w, k, k, rows, w_i8, rows, k, w_sh, w_norm, w_hat,
+                                            w_rem);
+    }
+    if (!rc) {
+        for (int ti = 0; ti < t; ++ti) {
+            for (int r = 0; r < rows; ++r) {
+                int32_t c[3][3];
+                for (int a = 0; a < 3; ++a) {
+                    const int8_t *xr = x_i8 + (size_t(a) * size_t(t) + size_t(ti)) * size_t(k);
+                    for (int b = 0; b < 3; ++b) {
+                        const int8_t *wr =
+                            w_i8 + (size_t(b) * size_t(rows) + size_t(r)) * size_t(k);
+                        int64_t acc = 0;
+                        for (int j = 0; j < k; ++j) acc += int64_t(xr[j]) * int64_t(wr[j]);
+                        // Assert exact int32 range (|acc| <= 16384 * 128^2 = 2^28 << INT32_MAX).
+                        if (acc < -2147483647LL || acc > 2147483647LL) {
+                            *errors += 1;
+                            rc = 2;
+                        }
+                        c[a][b] = static_cast<int32_t>(acc);
+                    }
+                }
+                int64_t t_full = ozaki::recombine_exact_i64(c[0][0], c[0][1], c[0][2], c[1][0],
+                                                            c[1][1], c[1][2], c[2][0], c[2][1],
+                                                            c[2][2]);
+                int base_exp = x_sh[ti] + w_sh[r] - 32;
+                double est = std::ldexp(static_cast<double>(t_full), base_exp);
+                double err_rw = host_exact::dmul_ru(w_rem[r], x_norm[ti]);
+                double err_rx = host_exact::dmul_ru(w_hat[r], x_rem[ti]);
+                double err_conv = host_exact::dmul_ru(0x1p-52, std::fabs(est));
+                double error = host_exact::dadd_ru(host_exact::dadd_ru(err_rw, err_rx), err_conv);
+                uint16_t word = host_exact::certify(est, error, 1.0);
+                out[size_t(ti) * size_t(ldo) + size_t(r)] = word;
+                if (word == host_exact::ambiguous) {
+                    int slot = pending[0]++;
+                    if (slot < pending_cap) {
+                        pending[1 + slot] = ti * rows + r;
+                    } else {
+                        *errors += 1;
+                    }
+                }
+            }
+        }
+        int count = pending[0];
+        if (unresolved_count) *unresolved_count = count;
+        if (count > pending_cap) {
+            *errors += 1;
+            count = pending_cap;
+        }
+        for (int i = 0; i < count; ++i) {
+            int ti = pending[1 + i] / rows;
+            int r = pending[1 + i] % rows;
+            const uint16_t *wr = w + size_t(r) * size_t(k);
+            const uint16_t *xr = x + size_t(ti) * size_t(ldx);
+            bool nonfinite = false;
+            for (int j = 0; j < k; ++j) {
+                if ((wr[j] & 0x7f80u) == 0x7f80u || (xr[j] & 0x7f80u) == 0x7f80u) {
+                    nonfinite = true;
+                    break;
+                }
+            }
+            uint16_t word = nonfinite ? 0xffffu : oboro_bf16_lattice_dot(wr, xr, k);
+            if (word == 0xffffu) {
+                *errors += 1;
+                word = 0;
+            }
+            out[size_t(ti) * size_t(ldo) + size_t(r)] = word;
+        }
+    }
+
+    delete[] pending;
+    delete[] w_rem;
+    delete[] w_hat;
+    delete[] w_norm;
+    delete[] x_rem;
+    delete[] x_hat;
+    delete[] x_norm;
+    delete[] w_sh;
+    delete[] x_sh;
+    delete[] w_i8;
+    delete[] x_i8;
+    return rc;
+}
 #endif
 
 #ifdef __CUDACC__
@@ -445,6 +671,191 @@ __global__ void certify_listed_rows(const double *estimates, const double *facto
     int r = int(idx % rows);
     uint16_t word = certify(estimates[idx], factors_l2[ti], row_l2[r]);
     out[size_t(ti) * ldo + r] = word;
+    if (word == unresolved_word) {
+        int slot = atomicAdd(pending, 1);
+        if (slot < pending_cap) {
+            pending[1 + slot] = int(idx);
+        } else {
+            atomicAdd(errors, 1);
+        }
+    }
+}
+
+// Decompose each finite BF16 row into 3 balanced base-256 signed int8 slices:
+//   v_j = 2^sh0 * d0_j + 2^(sh0 - 8) * d1_j + 2^(sh0 - 16) * d2_j + r_j
+// where d0 in [-126, 126], d1, d2 in [-128, 127], and r_j = v_j - v_hat_j is exact in binary64.
+// Also computes exact upward-rounded ||v||_2_hi, ||v_hat||_2_hi, ||r||_2_hi in one pass.
+// Any non-finite BF16 input zeroes its slices and poisons all three norms to +Inf (fail-closed).
+// Rows in [rows, slice_stride_rows) and columns in [k, ldo) are deterministically zero-padded.
+__global__ void ozaki_split_i8_kernel(const uint16_t *src, int lds, int k, int rows,
+                                      int8_t *slices_out, int slice_stride_rows, int ldo,
+                                      int *shifts_out, double *norm_hi_out,
+                                      double *hat_norm_hi_out, double *rem_norm_hi_out) {
+    int row = blockIdx.x;
+    size_t slice_plane = size_t(slice_stride_rows) * size_t(ldo);
+    int8_t *s0 = slices_out + size_t(row) * size_t(ldo);
+    int8_t *s1 = s0 + slice_plane;
+    int8_t *s2 = s1 + slice_plane;
+
+    if (row >= rows) {
+        for (int j = threadIdx.x; j < ldo; j += blockDim.x) {
+            s0[j] = 0;
+            s1[j] = 0;
+            s2[j] = 0;
+        }
+        return;
+    }
+
+    const uint16_t *in = src + size_t(row) * size_t(lds);
+    unsigned max_mag = 0u;
+    unsigned nonfinite = 0u;
+    for (int j = threadIdx.x; j < k; j += blockDim.x) {
+        unsigned w = in[j];
+        if ((w & 0x7f80u) == 0x7f80u) {
+            nonfinite = 1u;
+        } else {
+            unsigned mag = w & 0x7fffu;
+            if (mag > max_mag) max_mag = mag;
+        }
+    }
+    for (int delta = 16; delta; delta /= 2) {
+        unsigned om = __shfl_down_sync(0xffffffffu, max_mag, delta);
+        if (om > max_mag) max_mag = om;
+        nonfinite |= __shfl_down_sync(0xffffffffu, nonfinite, delta);
+    }
+    __shared__ unsigned sh_max[32];
+    __shared__ unsigned sh_nf[32];
+    __shared__ int sh_sh0;
+    __shared__ unsigned sh_state;  // 0 = normal, 1 = all-zero, 2 = nonfinite
+    if ((threadIdx.x & 31) == 0) {
+        sh_max[threadIdx.x >> 5] = max_mag;
+        sh_nf[threadIdx.x >> 5] = nonfinite;
+    }
+    __syncthreads();
+    if (threadIdx.x == 0) {
+        unsigned m = sh_max[0];
+        unsigned nf = sh_nf[0];
+        for (int w = 1; w < blockDim.x / 32; ++w) {
+            if (sh_max[w] > m) m = sh_max[w];
+            nf |= sh_nf[w];
+        }
+        if (nf) {
+            sh_sh0 = 0;
+            sh_state = 2u;
+        } else if (m == 0u) {
+            sh_sh0 = 0;
+            sh_state = 1u;
+        } else {
+            sh_sh0 = ozaki::sh0_from_max_mag(m);
+            sh_state = 0u;
+        }
+    }
+    __syncthreads();
+
+    unsigned state = sh_state;
+    if (state != 0u) {
+        for (int j = threadIdx.x; j < ldo; j += blockDim.x) {
+            s0[j] = 0;
+            s1[j] = 0;
+            s2[j] = 0;
+        }
+        if (threadIdx.x == 0) {
+            double val = (state == 2u) ? CUDART_INF : 0.0;
+            shifts_out[row] = 0;
+            norm_hi_out[row] = val;
+            hat_norm_hi_out[row] = val;
+            rem_norm_hi_out[row] = val;
+        }
+        return;
+    }
+
+    int sh0 = sh_sh0;
+    int unit_exp = sh0 - 16;
+    double unit = ldexp(1.0, unit_exp);
+    double inv_unit = ldexp(1.0, -unit_exp);
+    double sq_v = 0.0;
+    double sq_hat = 0.0;
+    double sq_rem = 0.0;
+    for (int j = threadIdx.x; j < k; j += blockDim.x) {
+        double v = widen(in[j]);
+        double scaled = __dmul_rn(v, inv_unit);
+        int32_t z = static_cast<int32_t>(__double2ll_rn(scaled));
+        int8_t d0 = 0, d1 = 0, d2 = 0;
+        ozaki::encode_balanced_base256(z, d0, d1, d2);
+        s0[j] = d0;
+        s1[j] = d1;
+        s2[j] = d2;
+        double v_hat = __dmul_rn(static_cast<double>(z), unit);
+        double rem = __dsub_rn(v, v_hat);
+        sq_v = __dadd_ru(sq_v, __dmul_ru(v, v));
+        sq_hat = __dadd_ru(sq_hat, __dmul_ru(v_hat, v_hat));
+        sq_rem = __dadd_ru(sq_rem, __dmul_ru(rem, rem));
+    }
+    for (int j = k + threadIdx.x; j < ldo; j += blockDim.x) {
+        s0[j] = 0;
+        s1[j] = 0;
+        s2[j] = 0;
+    }
+    for (int delta = 16; delta; delta /= 2) {
+        sq_v = __dadd_ru(sq_v, __shfl_down_sync(0xffffffffu, sq_v, delta));
+        sq_hat = __dadd_ru(sq_hat, __shfl_down_sync(0xffffffffu, sq_hat, delta));
+        sq_rem = __dadd_ru(sq_rem, __shfl_down_sync(0xffffffffu, sq_rem, delta));
+    }
+    __shared__ double sh_sq_v[32], sh_sq_hat[32], sh_sq_rem[32];
+    if ((threadIdx.x & 31) == 0) {
+        int warp = threadIdx.x >> 5;
+        sh_sq_v[warp] = sq_v;
+        sh_sq_hat[warp] = sq_hat;
+        sh_sq_rem[warp] = sq_rem;
+    }
+    __syncthreads();
+    if (threadIdx.x != 0) return;
+    double tot_v = sh_sq_v[0], tot_hat = sh_sq_hat[0], tot_rem = sh_sq_rem[0];
+    for (int w = 1; w < blockDim.x / 32; ++w) {
+        tot_v = __dadd_ru(tot_v, sh_sq_v[w]);
+        tot_hat = __dadd_ru(tot_hat, sh_sq_hat[w]);
+        tot_rem = __dadd_ru(tot_rem, sh_sq_rem[w]);
+    }
+    shifts_out[row] = sh0;
+    norm_hi_out[row] = __dsqrt_ru(tot_v);
+    hat_norm_hi_out[row] = __dsqrt_ru(tot_hat);
+    rem_norm_hi_out[row] = __dsqrt_ru(tot_rem);
+}
+
+// Recombine all 9 exact int32 slice-pair dot products from torch._int_mm(X_3T, W_3R.T)
+// in exact int64, scale by exact ldexp(double(T_full), sh_x + sh_w - 32), certify with
+// upward-rounded residual bound ||r_w||_hi*||x||_hi + ||w_hat||_hi*||r_x||_hi + 2^-52*|est|,
+// and list any ambiguous (t, r) pairs into pending[1..] with fail-closed bounds checking.
+__global__ void certify_ozaki_i8_kernel(const int32_t *c_i32, int ldc, int t_stride, int r_stride,
+                                        const int *x_shifts, const double *x_norm_hi,
+                                        const double *x_rem_hi, const int *w_shifts,
+                                        const double *w_hat_hi, const double *w_rem_hi,
+                                        uint16_t *out, int ldo, int t, int rows, int *pending,
+                                        int pending_cap, uint32_t *errors) {
+    long idx = long(blockIdx.x) * blockDim.x + threadIdx.x;
+    long total = long(t) * rows;
+    if (idx >= total) return;
+    int ti = int(idx / rows);
+    int r = int(idx % rows);
+    size_t s_ldc = size_t(ldc);
+    size_t row0 = size_t(ti) * s_ldc;
+    size_t row1 = (size_t(t_stride) + size_t(ti)) * s_ldc;
+    size_t row2 = (size_t(2) * size_t(t_stride) + size_t(ti)) * s_ldc;
+    size_t col0 = size_t(r);
+    size_t col1 = size_t(r_stride) + size_t(r);
+    size_t col2 = size_t(2) * size_t(r_stride) + size_t(r);
+    int64_t t_full = ozaki::recombine_exact_i64(
+        c_i32[row0 + col0], c_i32[row0 + col1], c_i32[row0 + col2],
+        c_i32[row1 + col0], c_i32[row1 + col1], c_i32[row1 + col2],
+        c_i32[row2 + col0], c_i32[row2 + col1], c_i32[row2 + col2]);
+    int base_exp = x_shifts[ti] + w_shifts[r] - 32;
+    double est = ldexp(static_cast<double>(t_full), base_exp);
+    double err_rw = __dmul_ru(w_rem_hi[r], x_norm_hi[ti]);
+    double err_rx = __dmul_ru(w_hat_hi[r], x_rem_hi[ti]);
+    double err_conv = __dmul_ru(0x1p-52, fabs(est));
+    double error = __dadd_ru(__dadd_ru(err_rw, err_rx), err_conv);
+    uint16_t word = certify(est, error, 1.0);
+    out[size_t(ti) * size_t(ldo) + size_t(r)] = word;
     if (word == unresolved_word) {
         int slot = atomicAdd(pending, 1);
         if (slot < pending_cap) {
@@ -984,6 +1395,41 @@ extern "C" int oboro_bf16_certify_listed(const double *estimates, const double *
     return cudaGetLastError();
 }
 
+extern "C" int oboro_bf16_ozaki_split_i8(const uint16_t *src, int lds, int k, int rows,
+                                         int8_t *slices_out, int slice_stride_rows, int ldo,
+                                         int *shifts_out, double *norm_hi_out,
+                                         double *hat_norm_hi_out, double *rem_norm_hi_out,
+                                         cudaStream_t stream) {
+    if (!src || !slices_out || !shifts_out || !norm_hi_out || !hat_norm_hi_out ||
+        !rem_norm_hi_out || k < 1 || k > 16384 || rows < 1 || lds < k ||
+        slice_stride_rows < rows || ldo < k)
+        return cudaErrorInvalidValue;
+    ozaki_split_i8_kernel<<<slice_stride_rows, 256, 0, stream>>>(
+        src, lds, k, rows, slices_out, slice_stride_rows, ldo, shifts_out, norm_hi_out,
+        hat_norm_hi_out, rem_norm_hi_out);
+    return cudaGetLastError();
+}
+
+extern "C" int oboro_bf16_certify_ozaki_i8(const int32_t *c_i32, int ldc, int t_stride,
+                                           int r_stride, const int *x_shifts,
+                                           const double *x_norm_hi, const double *x_rem_hi,
+                                           const int *w_shifts, const double *w_hat_hi,
+                                           const double *w_rem_hi, uint16_t *out, int ldo, int t,
+                                           int rows, int *pending, int pending_cap,
+                                           uint32_t *errors, cudaStream_t stream) {
+    if (!c_i32 || !x_shifts || !x_norm_hi || !x_rem_hi || !w_shifts || !w_hat_hi || !w_rem_hi ||
+        !out || !pending || !errors || t < 1 || rows < 1 || t_stride < t || r_stride < rows ||
+        long(t_stride) > 700000000L || long(r_stride) > 700000000L || ldc < 3 * r_stride ||
+        ldo < rows || pending_cap < 0 || long(t) * rows > 2147483647L)
+        return cudaErrorInvalidValue;
+    long total = long(t) * rows;
+    int blocks = int((total + 255) / 256);
+    certify_ozaki_i8_kernel<<<blocks, 256, 0, stream>>>(
+        c_i32, ldc, t_stride, r_stride, x_shifts, x_norm_hi, x_rem_hi, w_shifts, w_hat_hi,
+        w_rem_hi, out, ldo, t, rows, pending, pending_cap, errors);
+    return cudaGetLastError();
+}
+
 extern "C" int oboro_bf16_resolve_listed_bounded(const uint16_t *w, const uint16_t *x, int ldx,
                                                  uint16_t *out, int ldo, int k, int rows,
                                                  const int *pending, int pending_cap,
@@ -991,8 +1437,8 @@ extern "C" int oboro_bf16_resolve_listed_bounded(const uint16_t *w, const uint16
     if (!w || !x || !out || !pending || !errors || k < 1 || k > 16384 || rows < 1 || ldx < k ||
         ldo < rows || pending_cap < 0)
         return cudaErrorInvalidValue;
-    resolve_listed_bounded<<<16, 256, 0, stream>>>(w, x, ldx, out, ldo, k, rows, pending,
-                                                   pending_cap, errors);
+    resolve_listed_bounded<<<128, 256, 0, stream>>>(w, x, ldx, out, ldo, k, rows, pending,
+                                                    pending_cap, errors);
     return cudaGetLastError();
 }
 
