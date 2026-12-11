@@ -189,6 +189,10 @@ fn claims_frame_bytes(
 /// SHA-512 of a claims frame as a tree of one fixed shape: four runs of its bytes
 /// (the last takes the remainder) are hashed side by side, then their digests
 /// with the length. Two frames with one digest give a SHA-512 collision.
+pub(crate) fn raw_claims_frame_digest(frame: &[u8]) -> [u8; 64] {
+    frame_digest(frame)
+}
+
 fn frame_digest(frame: &[u8]) -> [u8; 64] {
     let quarter = frame.len() / 4;
     let (a, rest) = frame.split_at(quarter);
@@ -307,13 +311,43 @@ impl Bf16ProjectionAnchor {
 
     /// Encode the cohort's frame. An opening absorbs the digest of these bytes.
     fn cohort_frame(&self, c: &Bound, cap: usize) -> Result<Vec<u8>, OboroError> {
-        if c.diagonals.len() != c.activations.len() {
-            return Err(invalid("joint claims omit or add a position"));
+        let dw = self.weight_grid.len();
+        if c.diagonals.len() != c.activations.len()
+            || c.diagonals
+                .iter()
+                .zip(&c.grids)
+                .any(|(sums, g)| sums.len() != self.rows * (dw + g.len() - 1))
+        {
+            return Err(invalid("joint claims omit or add a position or diagonal"));
         }
         let started = profile::start();
         let frame = c.frame(self.rows, cap);
         profile::add(profile::CLAIMS_ENCODE, started);
         frame
+    }
+
+    /// Enforce exact M31 integer-faithfulness bounds on every reported diagonal
+    /// even when the caller already derived served words in an earlier pass.
+    fn check_diagonal_bounds(&self, cohorts: &[Bound]) -> Result<(), OboroError> {
+        let bound = 2 * self.k as i32 * 127 * 127;
+        oboro_core::check_integer_span(2 * i128::from(bound))
+            .map_err(|_| oboro_ir::native_fp::NativeFpError::Bound)?;
+        let dw = self.weight_grid.len();
+        for c in cohorts {
+            if c.diagonals.len() != c.activations.len() {
+                return Err(invalid("joint claims omit or add a position"));
+            }
+            for (sums, &grid) in c.diagonals.iter().zip(&c.grids) {
+                let width = dw + grid.len() - 1;
+                if sums.len() != self.rows * width {
+                    return Err(invalid("joint claims omit or add a position or diagonal"));
+                }
+                if sums.iter().any(|n| !(-bound..=bound).contains(n)) {
+                    return Err(oboro_ir::native_fp::NativeFpError::Bound.into());
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The prover's check that every served word is the single rounding of its
@@ -449,11 +483,15 @@ impl Bf16ProjectionAnchor {
             .map(|limbs| limbs.map(M31::value))
             .collect();
         if fold_claims
-            && cohorts
-                .iter()
-                .any(|c| c.diagonals.len() != c.activations.len())
+            && cohorts.iter().any(|c| {
+                c.diagonals.len() != c.activations.len()
+                    || c.diagonals
+                        .iter()
+                        .zip(&c.grids)
+                        .any(|(sums, g)| sums.len() != self.rows * (dw + g.len() - 1))
+            })
         {
-            return Err(invalid("joint claims omit or add a position"));
+            return Err(invalid("joint claims omit or add a position or diagonal"));
         }
         // A prover that issued its frames earlier holds no diagonals and folds none.
         let positions = cohorts.iter().flat_map(|c| {
@@ -626,6 +664,15 @@ impl Bf16ProjectionAnchor {
         limits: &WireLimits,
     ) -> Result<ClaimsReader<'a>, OboroError> {
         self.validate_portable(limits)?;
+        if self
+            .source_ids
+            .windows(2)
+            .any(|s| s[0].checked_add(1) != Some(s[1]))
+        {
+            return Err(invalid(
+                "invalid joint projection source IDs or cohort limit",
+            ));
+        }
         let version = if bytes.get(4) == Some(&2) { 2 } else { 1 };
         Ok(ClaimsReader {
             cur: open_frame(bytes, CLAIMS, version, limits.max_obp_bytes.min(MAX_FRAME))?,
@@ -645,7 +692,8 @@ impl Bf16ProjectionAnchor {
         input: &[u16],
         limits: &WireLimits,
     ) -> Result<Vec<u16>, OboroError> {
-        if input.len() != self.k || reader.positions == MAX_POSITIONS {
+        let max_positions = MAX_POSITIONS.min(usize::from(limits.max_batch_size));
+        if input.len() != self.k || reader.positions >= max_positions {
             return Err(invalid("joint input width or position count differs"));
         }
         let grid = Bf16DigitGrid::from_words(input)?;
@@ -656,7 +704,11 @@ impl Bf16ProjectionAnchor {
             .checked_mul(4 * width)
             .and_then(|n| reader.raw.checked_add(n))
             .ok_or_else(|| invalid("joint projection prefix overflow"))?;
-        check_size(reader.raw + TAG_BYTES, limits.max_obp_bytes.min(MAX_FRAME))?;
+        let with_tag = reader
+            .raw
+            .checked_add(TAG_BYTES)
+            .ok_or_else(|| invalid("joint projection prefix overflow"))?;
+        check_size(with_tag, limits.max_obp_bytes.min(MAX_FRAME))?;
         let sums = if reader.packed {
             packed::read(&mut reader.cur, self.rows, width)?
         } else {
@@ -683,6 +735,9 @@ impl Bf16ProjectionAnchor {
     /// Require the frame to hold exactly the positions read, under the extent
     /// rule of `read_cohort_claims`.
     pub fn finish_claims(&self, reader: ClaimsReader) -> Result<(), OboroError> {
+        if reader.positions == 0 {
+            return Err(invalid("empty OBPC claims frame"));
+        }
         if reader.cur.remaining() != 0 {
             return Err(invalid("trailing OBPC diagonal bytes"));
         }
@@ -816,6 +871,7 @@ impl Bf16ProjectionAnchor {
         self.claim(&rows, &columns, value)
             .verify_encoded(&mut transcript, body, &nested)?;
         if !served {
+            self.check_diagonal_bounds(&bound)?;
             return Ok(Vec::new());
         }
         bound.iter().map(|c| self.served_words(c)).collect()
@@ -1148,5 +1204,108 @@ mod tests {
             constant,
             total.scale_m31(M31::from_i64(i64::from(i32::MIN)))
         );
+    }
+
+    #[test]
+    fn verify_reply_opening_without_served_rejects_m31_aliased_diagonal() {
+        use oboro_core::{sha512, M31_PRIME};
+        use oboro_pcs::{CircleFftPlan, SaltedMerkleTree512};
+
+        let w = [0x3f80u16, 0xc000, 0x4040, 0x4080];
+        let w_i8 = [1i8, -2, 3, 4];
+        let x = [0x3f80u16, 0x3f80, 0, 0x3f80];
+        let row = w_i8.map(|v| M31::from_i64(i64::from(v)));
+        let mut encoded = vec![M31::ZERO; 8];
+        CircleFftPlan::new(3)
+            .unwrap()
+            .forward_eval_m31(&row, &mut encoded)
+            .unwrap();
+        let columns: Vec<_> = encoded.into_iter().map(|word| vec![word]).collect();
+        let tree = SaltedMerkleTree512::build(19, &columns, vec![[19; 64]; 8]).unwrap();
+        let anchor = Bf16ProjectionAnchor {
+            root: tree.root(),
+            raw_sha512: sha512(&w.map(u16::to_le_bytes).concat()),
+            weight_grid: Bf16DigitGrid::from_words(&w).unwrap(),
+            rows: 1,
+            k: 4,
+            low_output_bits: 0,
+            levels: vec![
+                LigeritoLevelSpec {
+                    level: 0,
+                    log_rows: 0,
+                    log_cols: 2,
+                    blowup_bits: 1,
+                    cap_depth: 2,
+                    q_queries: 1800,
+                },
+                LigeritoLevelSpec {
+                    level: 1,
+                    log_rows: 1,
+                    log_cols: 1,
+                    blowup_bits: 1,
+                    cap_depth: 2,
+                    q_queries: 1800,
+                },
+            ],
+            source_ids: vec![19, 20],
+        };
+        let context = PublicProjectionContext {
+            registry_sha512: [5; 64],
+            request_sha512: [7; 64],
+            source_slot: 0,
+            output_row_offset: 0,
+        };
+        let limits = WireLimits::default();
+        let activations = [x.to_vec()];
+        // Honest dot is 3; shift by -M31_PRIME so it collides in M31 while violating |C| <= B.
+        let aliased = [vec![3 - M31_PRIME as i32]];
+        let cohort = [ReplyClaims {
+            context,
+            activations: &activations,
+            diagonals: &aliased,
+        }];
+        let bound = anchor
+            .bind_reply(
+                cohort
+                    .iter()
+                    .map(|c| (&c.context, c.activations, c.diagonals)),
+                1,
+                &limits,
+            )
+            .unwrap();
+        let cap = limits.max_obp_bytes.min(MAX_FRAME);
+        let (claims, _) = anchor.claims_frames(&bound, 1, cap, false).unwrap();
+        let Prepared {
+            mut transcript,
+            rows,
+            columns: col_weights,
+            value,
+        } = anchor.prepare_joint(&bound, &claims, 1, 1, true).unwrap();
+        let folded = w_i8.map(|v| F::from_i64(i64::from(v)));
+        let proof = anchor
+            .claim(&rows, &col_weights, value)
+            .open(
+                &mut transcript,
+                &folded,
+                &tree,
+                &columns,
+                vec![vec![[20; 64]; 4]],
+            )
+            .unwrap();
+        let body = proof
+            .encode(&anchor.levels, &anchor.source_ids, SourceKind::M31, &limits)
+            .unwrap();
+        let mut opening = b"OBPO\x01\0\0\0".to_vec();
+        opening.extend((body.len() as u64).to_le_bytes());
+        opening.extend(body);
+
+        // Even with served = false, the verifier must reject the out-of-range M31 alias.
+        let err = anchor
+            .verify_reply_opening_with_workers(&cohort, 1, &opening, &limits, 1, false)
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            OboroError::NativeFp(oboro_ir::native_fp::NativeFpError::Bound)
+        ));
     }
 }

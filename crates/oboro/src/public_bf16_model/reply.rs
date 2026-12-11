@@ -7,7 +7,9 @@ mod openings;
 
 use super::append::KV_BYTES_PER_POSITION;
 use super::*;
-use crate::public_bf16_projection::{ClaimsReader, ReplyClaims};
+use crate::public_bf16_projection::{
+    raw_claims_frame_digest, ClaimsReader, ReplyClaims, MAX_SESSION_REPLIES,
+};
 use crate::public_bf16_singleton::CausalSequence;
 use oboro_core::{sha512, transcript::round_error_up, WireCursor};
 use oboro_pcs::udr::require_policy3_security;
@@ -279,6 +281,9 @@ impl ModelRegistry {
     /// The same bound for replies issued together. Each tile is opened once for
     /// every position of every reply, so the session is charged the 336 tiles once.
     pub fn session_interactive_bits(&self, requests: &[&ReplyRequest]) -> Result<f64, OboroError> {
+        if !(1..=MAX_SESSION_REPLIES).contains(&requests.len()) {
+            return Err(invalid("unsupported session reply count"));
+        }
         let positions = requests.iter().map(|r| r.inputs().len()).sum();
         let mut error = 0.0;
         for slot in 0..PROJECTION_COUNT {
@@ -387,9 +392,16 @@ impl ModelRegistry {
                 done.into_iter().collect::<Result<Vec<_>, OboroError>>()
             })?
         };
-        let (results, inputs): (Vec<_>, Vec<_>) = replayed.into_iter().unzip();
-        // By group in absorption order, then by slot: the input of every position.
-        let mut inputs: Vec<Vec<Vec<Vec<u16>>>> = inputs.into_iter().flatten().collect();
+        let mut results = Vec::with_capacity(replayed.len());
+        // By group in absorption order, then by slot: the input of every position,
+        // and by group, slot, tile: the SHA-512 frame digest checked in pass 1.
+        let mut inputs: Vec<Vec<Vec<Vec<u16>>>> = Vec::with_capacity(groups.len());
+        let mut frame_digests: Vec<Vec<Vec<[u8; 64]>>> = Vec::with_capacity(groups.len());
+        for (reply_results, reply_inputs, reply_digests) in replayed {
+            results.push(reply_results);
+            inputs.extend(reply_inputs);
+            frame_digests.extend(reply_digests);
+        }
 
         let mut sources = groups
             .iter()
@@ -412,16 +424,22 @@ impl ModelRegistry {
                     );
                 }
                 let inputs: &Arc<Vec<Vec<Vec<u16>>>> = &shared;
+                let slot_index = slot;
                 let slot = slot as u32;
                 let input_bytes: usize = inputs.iter().flatten().map(|row| row.len() * 2).sum();
                 let mut offset = 0;
-                for tile in self.tiles(role)? {
+                for (tile_index, tile) in self.tiles(role)?.iter().enumerate() {
                     let mut claims = Vec::with_capacity(groups.len());
                     let mut retained = input_bytes;
                     for (i, (source, &(b, g, _))) in sources.iter_mut().zip(&groups).enumerate() {
                         let context =
                             self.reply_group_context(requests[b], g, slot, offset as u32)?;
                         let bytes = source.next_tile(slot, offset as u32)?;
+                        if raw_claims_frame_digest(&bytes)
+                            != frame_digests[i][slot_index][tile_index]
+                        {
+                            return Err(invalid("claims frame changed between replay and opening"));
+                        }
                         let sums = tile.read_cohort_claims(&inputs[i], &bytes, limits)?;
                         retained += sums.iter().map(|row| row.len() * 4).sum::<usize>();
                         claims.push((context, sums));
@@ -471,19 +489,31 @@ impl ModelRegistry {
         (request, embeddings): SessionReply,
         groups: Vec<(usize, &[u32], S)>,
         limits: &WireLimits,
-    ) -> Result<(Vec<SingletonResult>, Vec<Vec<Vec<Vec<u16>>>>), OboroError> {
+    ) -> Result<
+        (
+            Vec<SingletonResult>,
+            Vec<Vec<Vec<Vec<u16>>>>,
+            Vec<Vec<Vec<[u8; 64]>>>,
+        ),
+        OboroError,
+    > {
         let mut graph = CausalSequence::new(shape, EPSILON_BITS)?;
         let mut results = Vec::with_capacity(embeddings.len());
         let mut inputs = Vec::with_capacity(groups.len());
+        let mut digests = Vec::with_capacity(groups.len());
         for (g, tokens, mut source) in groups {
             let mut frames = Vec::with_capacity(PROJECTION_COUNT);
+            let mut group_digests = Vec::with_capacity(PROJECTION_COUNT);
             for slot in 0..PROJECTION_COUNT {
-                let (mut offset, mut tiles) = (0, Vec::new());
+                let (mut offset, mut tiles, mut slot_digests) = (0, Vec::new(), Vec::new());
                 for tile in self.tiles(projection_role(slot)?)? {
-                    tiles.push((tile, source.next_tile(slot as u32, offset as u32)?));
+                    let bytes = source.next_tile(slot as u32, offset as u32)?;
+                    slot_digests.push(raw_claims_frame_digest(&bytes));
+                    tiles.push((tile, bytes));
                     offset += tile.rows;
                 }
                 frames.push(tiles);
+                group_digests.push(slot_digests);
             }
             source.finish()?;
             let mut readers = frames
@@ -520,8 +550,9 @@ impl ModelRegistry {
                 }
             }
             inputs.push(taken);
+            digests.push(group_digests);
         }
-        Ok((results, inputs))
+        Ok((results, inputs, digests))
     }
 }
 

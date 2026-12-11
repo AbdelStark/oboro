@@ -1484,3 +1484,511 @@ fn nc_derived_inputs_refuse_claims_issued_over_another_input() {
     assert!(replay(&frame(&wider, &wide), &derived).is_none());
     assert!(verify(&derived, &honest, &open(&wider, &wide)).is_none());
 }
+
+/// An adversary can shift a reported diagonal or pair sum by `M31_PRIME`,
+/// producing an `i32` with the exact same `M31` residue so the `Ext16M31`
+/// recursive PCS opening genuinely verifies against the real registered weights.
+/// Every public verifier entry point must reject the out-of-range alias.
+#[test]
+fn nc_bf16_modular_alias_forged_opening_rejected() {
+    use oboro::public_bf16_projection::{PublicProjectionContext, ReplyClaims};
+    use oboro_core::M31_PRIME;
+    use oboro_ir::native_fp::{Bf16ProjectionContractions, NativeFpError};
+
+    let (anchor, tree, columns, packed) = design_tile();
+    let limits = WireLimits::default();
+    let authorization = PublicProjectionContext {
+        registry_sha512: [5; 64],
+        request_sha512: [7; 64],
+        source_slot: 2,
+        output_row_offset: 0,
+    };
+    let inputs = X.map(Vec::from);
+    let ctx = context(&anchor);
+
+    // Exact diagonal span boundary for K = 4: B = 2 * 4 * 127^2 = 129,032.
+    let bound = 2 * anchor.k as i32 * 127 * 127;
+    let x0_grid = Bf16DigitGrid::from_words(&X[0]).unwrap();
+    for edge in [bound, -bound] {
+        assert!(Bf16ProjectionContractions::diagonal_outputs(
+            anchor.weight_grid,
+            x0_grid,
+            anchor.k,
+            anchor.rows,
+            &[edge, 0, 0, 0],
+        )
+        .is_ok());
+    }
+    for over in [bound + 1, -(bound + 1)] {
+        assert_eq!(
+            Bf16ProjectionContractions::diagonal_outputs(
+                anchor.weight_grid,
+                x0_grid,
+                anchor.k,
+                anchor.rows,
+                &[over, 0, 0, 0],
+            ),
+            Err(NativeFpError::Bound)
+        );
+    }
+
+    // Shift D0[0] = 5 by -M31_PRIME = -2,147,483,647 -> -2,147,483,642 (fits in i32,
+    // identical M31 residue!).
+    let mut aliased_d0 = D0;
+    aliased_d0[0] = D0[0] - M31_PRIME as i32;
+    assert_eq!(
+        M31::from_i64(i64::from(aliased_d0[0])),
+        M31::from_i64(i64::from(D0[0]))
+    );
+
+    // 1. Fresh valid-PCS OBPR v2 receipt carrying the aliased diagonal.
+    let st_alias = claims([&aliased_d0, &D1]);
+    let (mut tr, r, z, lambda) = challenges(&tree.root(), &ctx, &st_alias);
+    let eq = [F::ONE - r, r];
+    let x = [
+        F::ONE + lambda * F::from_i64(2) * z,
+        F::ONE,
+        lambda,
+        F::ONE - F::from_i64(2) * lambda,
+    ];
+    let col_weights: Vec<F> = eq
+        .iter()
+        .flat_map(|&e| x.iter().map(move |&v| e * v))
+        .collect();
+    let folded: [F; 8] =
+        std::array::from_fn(|i| F::from_i64(packed[0][i]) + z * F::from_i64(packed[1][i]));
+    let v_alias = eq[0] * (evaluate(&aliased_d0[..2], z) + lambda * evaluate(&D1[..3], z))
+        + eq[1] * (evaluate(&aliased_d0[2..], z) + lambda * evaluate(&D1[3..], z));
+    let direct = folded
+        .iter()
+        .zip(&col_weights)
+        .fold(F::ZERO, |s, (&f, &c)| s + f * c);
+    assert_eq!(direct, v_alias, "M31 alias preserves the Ext16M31 claim");
+    let claim = PublicRecursiveClaim {
+        levels: &anchor.levels,
+        source_ids: &anchor.source_ids,
+        source_kind: oboro_pcs::interlevel::SourceKind::M31,
+        root: anchor.root,
+        row_weights: &[F::ONE, z],
+        running_weights: &col_weights,
+        value: v_alias,
+    };
+    let proof = claim
+        .open(&mut tr, &folded, &tree, &columns, vec![vec![[20; 64]; 8]])
+        .unwrap();
+    // Prove the PCS opening itself is algebraically valid for the aliased claim.
+    let (mut pcs_replay, _, _, _) = challenges(&anchor.root, &ctx, &st_alias);
+    claim.verify(&mut pcs_replay, &proof).unwrap();
+
+    let mut payload = ctx.to_vec();
+    payload.extend(signed(&aliased_d0));
+    payload.extend(signed(&D1));
+    payload.extend(
+        proof
+            .encode(
+                &anchor.levels,
+                &anchor.source_ids,
+                claim.source_kind,
+                &limits,
+            )
+            .unwrap(),
+    );
+    let mut forged_obpr2 = b"OBPR\x02\x00\x00\x00".to_vec();
+    forged_obpr2.extend((payload.len() as u64).to_le_bytes());
+    forged_obpr2.extend(payload);
+    assert!(anchor
+        .verify_joint_receipt(&authorization, &inputs, &forged_obpr2, &limits)
+        .is_err());
+
+    // 2. Fresh valid-PCS OBPO v1 and OBPO v2 openings carrying the aliased diagonal.
+    let open_reply = |replies: usize| {
+        let mut tr = Transcript512::new(b"OBORO-public-bf16-reply-diagonal-ext16-v2");
+        let flags =
+            RegimeFlags::from_bits_checked(if replies > 1 { RegimeFlags::B_SYNC } else { 0 })
+                .unwrap();
+        tr.absorb_wire_header(
+            &ObroHeader::new(ArithmeticProfile::ExactCqis16M31Td, flags, 0).encode(),
+        )
+        .unwrap();
+        tr.absorb_phase1_root(b"registered-digit-codeword", &anchor.root)
+            .unwrap();
+        tr.absorb_u64(b"reply-cohorts", replies as u64).unwrap();
+        if replies > 1 {
+            tr.absorb_u64(b"session-replies", replies as u64).unwrap();
+        }
+        for _ in 0..replies {
+            tr.absorb_digest(b"joint-context", &ctx).unwrap();
+            tr.absorb_digest(b"joint-claims", &st_alias).unwrap();
+        }
+        let r: F = tr
+            .squeeze_ext(ChallengePhase::Sumcheck, b"low-output-coordinate")
+            .unwrap();
+        let z: F = tr
+            .squeeze_ext(ChallengePhase::Sumcheck, b"joint-digit-point")
+            .unwrap();
+        let mut lambdas = vec![F::ONE];
+        for _ in 1..2 * replies {
+            lambdas.push(
+                tr.squeeze_ext(ChallengePhase::Sumcheck, b"position-coefficient")
+                    .unwrap(),
+            );
+        }
+        let eq = [F::ONE - r, r];
+        let mut x_acc = [F::ZERO; 4];
+        let mut value = F::ZERO;
+        for c in 0..replies {
+            let l0 = lambdas[2 * c];
+            let l1 = lambdas[2 * c + 1];
+            x_acc[0] += l0 + l1 * F::from_i64(2) * z;
+            x_acc[1] += l0;
+            x_acc[2] += l1;
+            x_acc[3] += l0 - F::from_i64(2) * l1;
+            value += eq[0] * (l0 * evaluate(&aliased_d0[..2], z) + l1 * evaluate(&D1[..3], z))
+                + eq[1] * (l0 * evaluate(&aliased_d0[2..], z) + l1 * evaluate(&D1[3..], z));
+        }
+        let col_weights: Vec<F> = eq
+            .iter()
+            .flat_map(|&e| x_acc.iter().map(move |&v| e * v))
+            .collect();
+        let folded: [F; 8] =
+            std::array::from_fn(|i| F::from_i64(packed[0][i]) + z * F::from_i64(packed[1][i]));
+        let claim = PublicRecursiveClaim {
+            levels: &anchor.levels,
+            source_ids: &anchor.source_ids,
+            source_kind: oboro_pcs::interlevel::SourceKind::M31,
+            root: anchor.root,
+            row_weights: &[F::ONE, z],
+            running_weights: &col_weights,
+            value,
+        };
+        let proof = claim
+            .open(&mut tr, &folded, &tree, &columns, vec![vec![[20; 64]; 8]])
+            .unwrap();
+        let body = proof
+            .encode(
+                &anchor.levels,
+                &anchor.source_ids,
+                claim.source_kind,
+                &limits,
+            )
+            .unwrap();
+        let mut obpo = vec![b'O', b'B', b'P', b'O', 1 + u8::from(replies > 1), 0, 0, 0];
+        obpo.extend((body.len() as u64).to_le_bytes());
+        obpo.extend(body);
+        obpo
+    };
+    let alias_diags = [aliased_d0.to_vec(), D1.to_vec()];
+    let one = [ReplyClaims {
+        context: authorization,
+        activations: &inputs,
+        diagonals: &alias_diags,
+    }];
+    assert!(anchor
+        .verify_reply_opening(&one, &open_reply(1), &limits)
+        .is_err());
+    let two = [
+        ReplyClaims {
+            context: authorization,
+            activations: &inputs,
+            diagonals: &alias_diags,
+        },
+        ReplyClaims {
+            context: authorization,
+            activations: &inputs,
+            diagonals: &alias_diags,
+        },
+    ];
+    assert!(anchor
+        .verify_session_opening(&two, 2, &open_reply(2), &limits)
+        .is_err());
+
+    // ClaimsReader::read_position must also reject the aliased OBPC frame.
+    let alias_frame = frame([&aliased_d0, &D1]);
+    let mut reader = anchor.claims_reader(&alias_frame, &limits).unwrap();
+    assert!(anchor
+        .read_position(&mut reader, &inputs[0], &limits)
+        .is_err());
+
+    // 3. Fresh valid-PCS OBPR v1 receipt carrying an M31-aliased pair sum.
+    let descriptor = anchor.encode(&limits).unwrap();
+    let mut tag = Sha512::new();
+    tag.update(b"OBORO-public-projection-registry-request-v1");
+    tag.update(&authorization.registry_sha512);
+    tag.update(&authorization.request_sha512);
+    tag.update(&authorization.source_slot.to_le_bytes());
+    tag.update(&authorization.output_row_offset.to_le_bytes());
+    tag.update(&sha512(&descriptor[16..]));
+    tag.update(&sha512(&words(&X[0])));
+    let binding = tag.finalize();
+    let mut tr1 = Transcript512::new(b"OBORO-public-bf16-digit-projection-ext16-v2");
+    tr1.absorb_wire_header(
+        &ObroHeader::new(
+            ArithmeticProfile::ExactCqis16M31Td,
+            RegimeFlags::from_bits_checked(0).unwrap(),
+            0,
+        )
+        .encode(),
+    )
+    .unwrap();
+    tr1.absorb_digest(b"registered-projection-request", &binding)
+        .unwrap();
+    tr1.absorb_phase1_root(b"registered-digit-codeword", &anchor.root)
+        .unwrap();
+    tr1.absorb_digest(b"raw-bf16-checkpoint-tensor", &anchor.raw_sha512)
+        .unwrap();
+    tr1.absorb_u64(b"outputs", anchor.rows as u64).unwrap();
+    tr1.absorb_u64(b"input-width", anchor.k as u64).unwrap();
+    tr1.absorb_u64(b"low-output-bits", u64::from(anchor.low_output_bits))
+        .unwrap();
+    for grid in [anchor.weight_grid, x0_grid] {
+        tr1.absorb_bytes(b"grid-binary-exponent", &grid.exponent().to_le_bytes())
+            .unwrap();
+        tr1.absorb_u64(b"grid-radix-128-digits", grid.len() as u64)
+            .unwrap();
+    }
+    tr1.absorb_u64(b"pcs-level-count", anchor.levels.len() as u64)
+        .unwrap();
+    for (l, id) in anchor.levels.iter().zip(&anchor.source_ids) {
+        tr1.absorb_bytes(b"source-id", &id.to_le_bytes()).unwrap();
+        tr1.absorb_bytes(b"level", &[l.level]).unwrap();
+        tr1.absorb_u64(b"log-rows", u64::from(l.log_rows)).unwrap();
+        tr1.absorb_u64(b"log-cols", u64::from(l.log_cols)).unwrap();
+        tr1.absorb_u64(b"blowup-bits", u64::from(l.blowup_bits))
+            .unwrap();
+        tr1.absorb_u64(b"queries", l.q_queries as u64).unwrap();
+        tr1.absorb_u64(b"cap-depth", u64::from(l.cap_depth))
+            .unwrap();
+    }
+    tr1.absorb_digest(b"activation-bf16-le16", &sha512(&words(&X[0])))
+        .unwrap();
+    tr1.absorb_digest(b"output-bf16-le16", &sha512(&words(&Y[0])))
+        .unwrap();
+    tr1.absorb_digest(b"digit-pair-sums-le32", &sha512(&signed(&aliased_d0)))
+        .unwrap();
+    let r1: F = tr1
+        .squeeze_ext(ChallengePhase::Sumcheck, b"low-output-coordinate")
+        .unwrap();
+    let z1: F = tr1
+        .squeeze_ext(ChallengePhase::Sumcheck, b"weight-digit-point")
+        .unwrap();
+    let _t1: F = tr1
+        .squeeze_ext(ChallengePhase::Sumcheck, b"activation-digit-point")
+        .unwrap();
+    let eq1 = [F::ONE - r1, r1];
+    let x1_vec = [F::ONE, F::ONE, F::ZERO, F::ONE];
+    let cols1: Vec<F> = eq1
+        .iter()
+        .flat_map(|&e| x1_vec.iter().map(move |&v| e * v))
+        .collect();
+    let folded1: [F; 8] =
+        std::array::from_fn(|i| F::from_i64(packed[0][i]) + z1 * F::from_i64(packed[1][i]));
+    let v1 = eq1[0] * evaluate(&aliased_d0[..2], z1) + eq1[1] * evaluate(&aliased_d0[2..], z1);
+    let claim1 = PublicRecursiveClaim {
+        levels: &anchor.levels,
+        source_ids: &anchor.source_ids,
+        source_kind: oboro_pcs::interlevel::SourceKind::M31,
+        root: anchor.root,
+        row_weights: &[F::ONE, z1],
+        running_weights: &cols1,
+        value: v1,
+    };
+    let proof1 = claim1
+        .open(&mut tr1, &folded1, &tree, &columns, vec![vec![[20; 64]; 8]])
+        .unwrap();
+    let pcs1 = proof1
+        .encode(
+            &anchor.levels,
+            &anchor.source_ids,
+            claim1.source_kind,
+            &limits,
+        )
+        .unwrap();
+    let mut obpr1_payload = binding.to_vec();
+    obpr1_payload.extend(words(&Y[0]));
+    obpr1_payload.extend(signed(&aliased_d0));
+    obpr1_payload.extend(pcs1);
+    let mut forged_obpr1 = b"OBPR\x01\x00\x00\x00".to_vec();
+    forged_obpr1.extend((obpr1_payload.len() as u64).to_le_bytes());
+    forged_obpr1.extend(obpr1_payload);
+    assert!(anchor
+        .verify_receipt(&authorization, &X[0], &forged_obpr1, &limits)
+        .is_err());
+}
+
+/// OBPC v2 canonicality, `ClaimsReader` bounds, and malformed diagonal shapes.
+#[test]
+fn nc_obpc_v2_canonicality_reader_limits_and_malformed_diagonals_rejected() {
+    use oboro::public_bf16_projection::{PublicProjectionContext, ReplyClaims};
+
+    let (anchor, tree, columns, packed) = design_tile();
+    let limits = WireLimits::default();
+    let inputs = X.map(Vec::from);
+    let [canonical, raw] = frames([&D0, &D1]);
+    assert!(canonical.len() < raw.len());
+
+    let wrap = |version: u8, payload: &[u8]| -> Vec<u8> {
+        let mut out = vec![b'O', b'B', b'P', b'C', version, 0, 0, 0];
+        out.extend((payload.len() as u64).to_le_bytes());
+        out.extend_from_slice(payload);
+        out
+    };
+    let replay_reader =
+        |bytes: &[u8], xs: &[Vec<u16>], lim: &WireLimits| -> Result<(), Box<oboro::OboroError>> {
+            let mut reader = anchor.claims_reader(bytes, lim).map_err(Box::new)?;
+            for x in xs {
+                anchor
+                    .read_position(&mut reader, x, lim)
+                    .map_err(Box::new)?;
+            }
+            anchor.finish_claims(reader).map_err(Box::new)
+        };
+
+    // 1. Non-canonical OBPC v1 frame (when v2 is shorter) parses cleanly and its
+    //    decoded diagonals normalize to the canonical opening digest.
+    assert_eq!(
+        anchor.read_cohort_claims(&inputs, &raw, &limits).unwrap(),
+        vec![D0.to_vec(), D1.to_vec()]
+    );
+    replay_reader(&raw, &inputs, &limits).unwrap();
+
+    // 2. Non-minimal bit width on a nonzero column: D0 col 0 has zigzag [10, 2] (4 bits).
+    //    Encoding it with width = 5 (still strictly shorter than raw) must fail.
+    let mut nonminimal_payload = Vec::new();
+    // Position 0, col 0: width 5, zigzag [10, 2] -> 10 | (2 << 5) = 74 = 0x004a (2 bytes).
+    nonminimal_payload.extend([5, 0x4a, 0x00]);
+    // Position 0, col 1: exact (width 2, [2, 0] -> 0x02).
+    nonminimal_payload.extend([2, 0x02]);
+    // Position 1: copy exact encoded columns from canonical[20..].
+    nonminimal_payload.extend_from_slice(&canonical[20..]);
+    let nonminimal = wrap(2, &nonminimal_payload);
+    assert!(nonminimal.len() < raw.len());
+    assert!(anchor
+        .read_cohort_claims(&inputs, &nonminimal, &limits)
+        .is_err());
+    assert!(replay_reader(&nonminimal, &inputs, &limits).is_err());
+
+    // 3. Non-minimal bit width on an all-zero column: position 1, col 2 is [0, 0].
+    //    Encoding it as width = 1 with one zero byte instead of width = 0 must fail.
+    let mut zero_col_payload = canonical[16..].to_vec();
+    // In canonical: pos0 has col0 (1+1=2B), col1 (1+1=2B) -> 4B;
+    // pos1 has col0 (width 4 -> 1+1=2B), col1 (width 3 -> 1+1=2B), col2 (width 0 -> 1B).
+    assert_eq!(zero_col_payload[8], 0);
+    zero_col_payload[8] = 1;
+    zero_col_payload.push(0);
+    let nonminimal_zero = wrap(2, &zero_col_payload);
+    assert!(nonminimal_zero.len() < raw.len());
+    assert!(anchor
+        .read_cohort_claims(&inputs, &nonminimal_zero, &limits)
+        .is_err());
+    assert!(replay_reader(&nonminimal_zero, &inputs, &limits).is_err());
+
+    // 4. Non-zero trailing padding bit in a packed column whose bit length is not
+    //    a multiple of 8: pos0 col 1 has rows=2, bits=2 -> 4 bits used, top 4 bits must be 0.
+    let mut bad_pad = canonical.clone();
+    assert_eq!((bad_pad[18], bad_pad[19]), (2, 0x02));
+    bad_pad[19] |= 0x80;
+    assert!(anchor
+        .read_cohort_claims(&inputs, &bad_pad, &limits)
+        .is_err());
+    assert!(replay_reader(&bad_pad, &inputs, &limits).is_err());
+
+    // 5. Non-shortening OBPC v2 frame (v2.len() >= raw.len()): inflate all 5 columns
+    //    with huge values so v2 needs 1+8=9 bytes per column (45B > 40B raw), and
+    //    verify OBPC v2 is rejected even when every column is individually canonical!
+    let huge0 = [1 << 29, 1 << 29, 1 << 29, 1 << 29];
+    let huge1 = [1 << 29; 6];
+    let [huge_v2, huge_v1] = frames([&huge0, &huge1]);
+    assert!(huge_v2.len() >= huge_v1.len());
+    assert!(anchor
+        .read_cohort_claims(&inputs, &huge_v2, &limits)
+        .is_err());
+    assert!(replay_reader(&huge_v2, &inputs, &limits).is_err());
+
+    // 6. Empty 0-position OBPC v1 frame must be rejected by finish_claims.
+    let empty_v1 = wrap(1, &[]);
+    let reader = anchor.claims_reader(&empty_v1, &limits).unwrap();
+    assert!(anchor.finish_claims(reader).is_err());
+
+    // 7. ClaimsReader::read_position must enforce limits.max_batch_size.
+    let one_pos_limit = WireLimits {
+        max_batch_size: 1,
+        ..limits
+    };
+    let mut reader = anchor.claims_reader(&canonical, &one_pos_limit).unwrap();
+    anchor
+        .read_position(&mut reader, &inputs[0], &one_pos_limit)
+        .unwrap();
+    assert!(anchor
+        .read_position(&mut reader, &inputs[1], &one_pos_limit)
+        .is_err());
+
+    // 8. ClaimsReader must reject non-contiguous source_ids like read_cohort_claims.
+    let mut noncontiguous = anchor.clone();
+    noncontiguous.source_ids[1] += 1;
+    assert!(noncontiguous.claims_reader(&canonical, &limits).is_err());
+
+    // 9. Malformed/empty diagonal slices passed to verify_reply_opening /
+    //    verify_session_opening must return Err instead of panicking in packed::write.
+    let authorization = PublicProjectionContext {
+        registry_sha512: [5; 64],
+        request_sha512: [7; 64],
+        source_slot: 2,
+        output_row_offset: 0,
+    };
+    let ctx = context(&anchor);
+    let st = claims([&D0, &D1]);
+    let (mut tr, r, z, lambda) = challenges(&tree.root(), &ctx, &st);
+    let eq = [F::ONE - r, r];
+    let x = [
+        F::ONE + lambda * F::from_i64(2) * z,
+        F::ONE,
+        lambda,
+        F::ONE - F::from_i64(2) * lambda,
+    ];
+    let col_weights: Vec<F> = eq
+        .iter()
+        .flat_map(|&e| x.iter().map(move |&v| e * v))
+        .collect();
+    let folded: [F; 8] =
+        std::array::from_fn(|i| F::from_i64(packed[0][i]) + z * F::from_i64(packed[1][i]));
+    let value = eq[0] * (evaluate(&D0[..2], z) + lambda * evaluate(&D1[..3], z))
+        + eq[1] * (evaluate(&D0[2..], z) + lambda * evaluate(&D1[3..], z));
+    let claim = PublicRecursiveClaim {
+        levels: &anchor.levels,
+        source_ids: &anchor.source_ids,
+        source_kind: oboro_pcs::interlevel::SourceKind::M31,
+        root: anchor.root,
+        row_weights: &[F::ONE, z],
+        running_weights: &col_weights,
+        value,
+    };
+    let body = claim
+        .open(&mut tr, &folded, &tree, &columns, vec![vec![[20; 64]; 8]])
+        .unwrap()
+        .encode(
+            &anchor.levels,
+            &anchor.source_ids,
+            claim.source_kind,
+            &limits,
+        )
+        .unwrap();
+    let mut obpo = b"OBPO\x01\0\0\0".to_vec();
+    obpo.extend((body.len() as u64).to_le_bytes());
+    obpo.extend(body);
+
+    for bad_diags in [
+        vec![vec![], D1.to_vec()],
+        vec![vec![0], D1.to_vec()],
+        vec![vec![0; 3], D1.to_vec()],
+        vec![vec![0; 6], D1.to_vec()],
+    ] {
+        let cohorts = [ReplyClaims {
+            context: authorization,
+            activations: &inputs,
+            diagonals: &bad_diags,
+        }];
+        assert!(anchor
+            .verify_reply_opening(&cohorts, &obpo, &limits)
+            .is_err());
+    }
+}
