@@ -1,13 +1,16 @@
-//! Mandatory constructive negative controls (`nc20_1`..`nc20_4`) for end-to-end
-//! RFC-0015 Stage B multi-layer activation chaining (`OBRL` v1 + compact `OBPO` v3):
+//! Mandatory constructive negative controls (`nc20_1`..`nc20_5`) for end-to-end
+//! RFC-0015 Stage B multi-layer activation chaining (`OBRL` v2 + compact `OBPO` v3):
 //! verifies multi-layer `X_0 -> W_0 -> Y_0 (committed) -> W_1 -> Y_1 (committed) -> W_2 -> Y_2`
 //! with ZERO hidden-layer `OBRY` frames and ZERO `OBPC` diagonal frames!
 
 #[cfg(feature = "proving")]
 use oboro::core::{sha512, M31};
 use oboro::core::{Ext16M31 as F, ExtensionField, RegimeFlags, WireLimits, M31_PRIME};
-use oboro::public_bf16_projection::stage_b::decode_obrb_v1;
-use oboro::public_bf16_projection::stage_b_chain::decode_obrl_v1;
+#[cfg(feature = "proving")]
+use oboro::public_bf16_projection::obrs_packed::CompactQuadRound;
+use oboro::public_bf16_projection::obrs_packed::EXT16_PACKED_BYTES;
+use oboro::public_bf16_projection::stage_b::{decode_obrb_v1, decode_obrb_v2};
+use oboro::public_bf16_projection::stage_b_chain::{decode_obrl_v1, decode_obrl_v2};
 use oboro::{OboroError, VerifyError};
 
 #[cfg(feature = "proving")]
@@ -602,28 +605,29 @@ fn nc20_2_forged_hidden_activation_bilinear_eval_and_pushforward_tamper_rejected
     // Product-preserving bilinear forgery: scale eval_u_w * 2 and eval_u_x / 2 so
     // eval_u_w * eval_u_x == running STILL HOLDS — act_pushforwards + OBPO v3 MUST reject!
     {
-        use oboro::public_bf16_projection::stage_b_chain::decode_obrl_v1;
-        let dec = decode_obrl_v1(&rec1.obrl, &limits).unwrap();
+        use oboro::public_bf16_projection::obrs_packed::write_ext16_packed31;
+        let dec = decode_obrl_v2(&rec1.obrl, &limits).unwrap();
         let two = F::from_m31(M31::new(2));
         let inv2 = two.inv().unwrap();
         let bad_uw = dec.eval_u_w * two;
         let bad_ux = dec.eval_u_x * inv2;
         assert_eq!(bad_uw * bad_ux, dec.eval_u_w * dec.eval_u_x);
         let mut forged_obrl = rec1.obrl.clone();
-        // Locate eval_u_w right after header(16) + grid_len(4) + grids(3*P) + obrb_len(4) + obrb + bil_len(4) + bil_rounds.
+        // Locate eval_u_w right after header(16) + grid_len(4) + grids(3*P) + obrb_len(4) + obrb + bil_len(1) + compact bil_rounds.
         let off = 16
             + 4
             + 3 * dec.x_grids.len()
             + 4
             + dec.obrb_bytes.len()
-            + 4
-            + dec.bilinear_rounds.len() * 3 * F::WIRE_BYTES;
+            + 1
+            + dec.bilinear_rounds.len() * CompactQuadRound::PACKED_BYTES;
         let mut uw_bytes = Vec::new();
-        bad_uw.write_le_bytes(&mut uw_bytes);
+        write_ext16_packed31(bad_uw, &mut uw_bytes);
         let mut ux_bytes = Vec::new();
-        bad_ux.write_le_bytes(&mut ux_bytes);
-        forged_obrl[off..off + F::WIRE_BYTES].copy_from_slice(&uw_bytes);
-        forged_obrl[off + F::WIRE_BYTES..off + 2 * F::WIRE_BYTES].copy_from_slice(&ux_bytes);
+        write_ext16_packed31(bad_ux, &mut ux_bytes);
+        forged_obrl[off..off + EXT16_PACKED_BYTES].copy_from_slice(&uw_bytes);
+        forged_obrl[off + EXT16_PACKED_BYTES..off + 2 * EXT16_PACKED_BYTES]
+            .copy_from_slice(&ux_bytes);
         let forged_rec = oboro::public_bf16_projection::stage_b_chain::StageBChainedLayerReceipt {
             obrl: forged_obrl,
             obpo: rec1.obpo.clone(),
@@ -953,4 +957,269 @@ fn nc20_4_obrl_wire_header_zk_flag_noncanonical_and_trailing_bytes_rejected() {
         err,
         OboroError::Verify(VerifyError::ConfidentialProfileUnavailable)
     ));
+}
+
+#[test]
+fn nc20_5_obrl_v2_version_separation_compact_rounds_and_pushforward_guards_rejected() {
+    let limits = WireLimits::default();
+    let make_frame = |magic: [u8; 4], version: u16, reserved: [u8; 2], payload: &[u8]| -> Vec<u8> {
+        let mut out = Vec::with_capacity(16 + payload.len());
+        out.extend_from_slice(&magic);
+        out.extend_from_slice(&version.to_le_bytes());
+        out.extend_from_slice(&reserved);
+        out.extend_from_slice(&(payload.len() as u64).to_le_bytes());
+        out.extend_from_slice(payload);
+        out
+    };
+
+    // Synthetic embedded OBRB v2 carrying ZK_TV0 flag.
+    let mut zk_obrb_v2_payload = vec![1u8, 4, 1, RegimeFlags::ZK_TV0];
+    zk_obrb_v2_payload.extend_from_slice(&2u32.to_le_bytes());
+    zk_obrb_v2_payload.extend_from_slice(&4u32.to_le_bytes());
+    zk_obrb_v2_payload.extend_from_slice(&[0u8; 64 * 3 + EXT16_PACKED_BYTES + 8]);
+    let zk_obrb_v2 = make_frame(*b"OBRB", 2, [0, 0], &zk_obrb_v2_payload);
+
+    let build_payload = |pf_len: u32, pf_bytes: &[u8]| -> Vec<u8> {
+        let mut p = Vec::new();
+        p.extend_from_slice(&1u32.to_le_bytes()); // grid_len = 1
+        p.extend_from_slice(&0i16.to_le_bytes()); // exp = 0
+        p.push(1u8); // len = 1
+        p.extend_from_slice(&(zk_obrb_v2.len() as u32).to_le_bytes());
+        p.extend_from_slice(&zk_obrb_v2);
+        p.push(0u8); // bil_len = 0
+        p.extend_from_slice(&[0u8; EXT16_PACKED_BYTES * 2]); // eval_u_w, eval_u_x
+        p.extend_from_slice(&[0u8; 64]); // act_pf_root
+        p.extend_from_slice(&pf_len.to_le_bytes());
+        p.extend_from_slice(pf_bytes);
+        // depth-0 CompactRangeLookupGkrProof: root (2 * 62 B) + layers_len (0u8)
+        p.extend_from_slice(&[0u8; EXT16_PACKED_BYTES * 2]);
+        p.push(0u8);
+        p.extend_from_slice(&[0u8; EXT16_PACKED_BYTES]); // y_prev_at_r_act
+        p.extend_from_slice(&1u32.to_le_bytes()); // pcs_len = 1
+        p.push(0xAA);
+        p
+    };
+
+    let mut valid_pf = vec![0x00u8]; // key = 0 (canonical 1-byte ULEB128)
+    valid_pf.extend_from_slice(&[0u8; EXT16_PACKED_BYTES]);
+    let payload = build_payload(1, &valid_pf);
+    let valid_obrl_v2 = make_frame(*b"OBRL", 2, [0, 0], &payload);
+
+    // 1. Strict magic & version separation.
+    assert!(decode_obrl_v1(&valid_obrl_v2, &limits).is_err());
+    assert!(decode_obrl_v2(&make_frame(*b"OBRB", 2, [0, 0], &payload), &limits).is_err());
+    assert!(decode_obrl_v2(&make_frame(*b"OBRL", 1, [0, 0], &payload), &limits).is_err());
+    assert!(decode_obrl_v2(&make_frame(*b"OBRL", 3, [0, 0], &payload), &limits).is_err());
+    assert!(decode_obrl_v2(&make_frame(*b"OBRL", 2, [0, 1], &payload), &limits).is_err());
+
+    // 2. Grid bounds, bilinear depth > 20, noncanonical M31_PRIME in eval_u_w.
+    let mut bad_glen = payload.clone();
+    bad_glen[0..4].copy_from_slice(&0u32.to_le_bytes());
+    assert!(decode_obrl_v2(&make_frame(*b"OBRL", 2, [0, 0], &bad_glen), &limits).is_err());
+    let mut bad_exp = payload.clone();
+    bad_exp[4..6].copy_from_slice(&(-200i16).to_le_bytes());
+    assert!(decode_obrl_v2(&make_frame(*b"OBRL", 2, [0, 0], &bad_exp), &limits).is_err());
+    let bil_off = 4 + 3 + 4 + zk_obrb_v2.len();
+    let mut bad_bil = payload.clone();
+    bad_bil[bil_off] = 21;
+    assert!(decode_obrl_v2(&make_frame(*b"OBRL", 2, [0, 0], &bad_bil), &limits).is_err());
+    let eval_off = bil_off + 1;
+    let mut bad_eval = payload.clone();
+    bad_eval[eval_off] = 0xff;
+    bad_eval[eval_off + 1] = 0xff;
+    bad_eval[eval_off + 2] = 0xff;
+    bad_eval[eval_off + 3] = 0x7f;
+    assert!(decode_obrl_v2(&make_frame(*b"OBRL", 2, [0, 0], &bad_eval), &limits).is_err());
+
+    // 3. Activation pushforward guards: pf_len == 0, overlong ULEB128, OOR key (16 * 65_536), M31_PRIME.
+    assert!(decode_obrl_v2(
+        &make_frame(*b"OBRL", 2, [0, 0], &build_payload(0, &[])),
+        &limits
+    )
+    .is_err());
+    let mut overlong_pf = vec![0x80u8, 0x00u8];
+    overlong_pf.extend_from_slice(&[0u8; EXT16_PACKED_BYTES]);
+    assert!(decode_obrl_v2(
+        &make_frame(*b"OBRL", 2, [0, 0], &build_payload(1, &overlong_pf)),
+        &limits
+    )
+    .is_err());
+    let mut oor_pf = vec![0x80u8, 0x80u8, 0x40u8]; // 1_048_576 == 16 * 65_536
+    oor_pf.extend_from_slice(&[0u8; EXT16_PACKED_BYTES]);
+    assert!(decode_obrl_v2(
+        &make_frame(*b"OBRL", 2, [0, 0], &build_payload(1, &oor_pf)),
+        &limits
+    )
+    .is_err());
+    let mut bad_pf_val = valid_pf.clone();
+    bad_pf_val[1] = 0xff;
+    bad_pf_val[2] = 0xff;
+    bad_pf_val[3] = 0xff;
+    bad_pf_val[4] = 0x7f;
+    assert!(decode_obrl_v2(
+        &make_frame(*b"OBRL", 2, [0, 0], &build_payload(1, &bad_pf_val)),
+        &limits
+    )
+    .is_err());
+
+    // 4. Trailing byte rejected, and embedded OBRB v2 with ZK_TV0 -> ConfidentialProfileUnavailable.
+    let mut trailing = valid_obrl_v2.clone();
+    trailing.push(0x00);
+    assert!(decode_obrl_v2(&trailing, &limits).is_err());
+    let dec = decode_obrl_v2(&valid_obrl_v2, &limits).unwrap();
+    let err = decode_obrb_v2(dec.obrb_bytes, &limits).unwrap_err();
+    assert!(matches!(
+        err,
+        OboroError::Verify(VerifyError::ConfidentialProfileUnavailable)
+    ));
+
+    // 5. End-to-end version downgrade & compaction check under `proving`.
+    #[cfg(feature = "proving")]
+    {
+        use oboro::cuda::CpuReferenceGpuBackend;
+        use oboro::public_bf16_projection::stage_b_chain::{
+            prove_stage_b_anchor_layer, prove_stage_b_chained_layer, verify_stage_b_chained_layer,
+        };
+        let layer0 = build_chain_layer(
+            2,
+            4,
+            1,
+            vec![
+                0x3f80, 0xbf80, 0x4000, 0x3f00, 0x3f00, 0x3f80, 0xbf80, 0x0000,
+            ],
+            170,
+            0,
+        );
+        let layer1 = build_chain_layer(
+            4,
+            2,
+            2,
+            vec![
+                0x3f80, 0x3f00, 0xbf80, 0x3f80, 0x3f00, 0xbf00, 0x4000, 0x3f80,
+            ],
+            180,
+            1,
+        );
+        let x0 = vec![
+            vec![0x3f80u16, 0x4000, 0xbf80, 0x3f00],
+            vec![0xbf80, 0x3f80, 0x4040, 0x3f00],
+        ];
+        let (y0, d0, wl0, ws0) = forward_layer(&layer0, &x0, false, 620);
+        let (b0, s0) = salts_for(&wl0, 0x62);
+        let (rec0, state0) = prove_stage_b_anchor_layer(
+            &layer0.anchor,
+            &layer0.context,
+            &x0,
+            &y0,
+            &d0,
+            &CpuReferenceGpuBackend,
+            &layer0.packed_weights,
+            &layer0.weight_tree,
+            &layer0.columns.as_slice(),
+            layer0.w_succ_salts.clone(),
+            &wl0,
+            &ws0,
+            b0,
+            s0,
+            false,
+            &limits,
+        )
+        .unwrap();
+        let commit0 = layer0
+            .anchor
+            .verify_stage_b_committed_projection(&layer0.context, &x0, &rec0, &wl0, &ws0, &limits)
+            .unwrap();
+        let (y1, d1, wl1, ws1) = forward_layer(&layer1, &y0, false, 720);
+        let (b1, s1) = salts_for(&wl1, 0x72);
+        let (_, prev_s0) = salts_for(&wl0, 0x76);
+        let (rec1, _) = prove_stage_b_chained_layer(
+            &layer1.anchor,
+            &layer1.context,
+            &state0,
+            &y0,
+            &y1,
+            &d1,
+            &CpuReferenceGpuBackend,
+            &layer1.packed_weights,
+            &layer1.weight_tree,
+            &layer1.columns.as_slice(),
+            layer1.w_succ_salts.clone(),
+            prev_s0,
+            &wl1,
+            &ws1,
+            b1,
+            s1,
+            false,
+            &limits,
+        )
+        .unwrap();
+
+        assert_eq!(u16::from_le_bytes([rec1.obrl[4], rec1.obrl[5]]), 2);
+        let dec1 = decode_obrl_v2(&rec1.obrl, &limits).unwrap();
+        assert_eq!(
+            u16::from_le_bytes([dec1.obrb_bytes[4], dec1.obrb_bytes[5]]),
+            2
+        );
+        // Verify OBRL v2 is strictly shorter than equivalent OBRL v1 non-PCS framing on the same proof.
+        let v1_non_obrb_link_bytes = 4
+            + dec1.bilinear_rounds.len() * 3 * F::WIRE_BYTES
+            + 2 * F::WIRE_BYTES
+            + 64
+            + 4
+            + dec1.act_pushforwards.len() * (4 + F::WIRE_BYTES)
+            + 2 * F::WIRE_BYTES
+            + 4
+            + dec1
+                .act_lut_gkr
+                .layers
+                .iter()
+                .map(|l| 4 + l.rounds.len() * 4 * F::WIRE_BYTES + 4 * F::WIRE_BYTES)
+                .sum::<usize>()
+            + F::WIRE_BYTES;
+        let v2_non_obrb_link_bytes = rec1.obrl.len()
+            - (16
+                + 4
+                + 3 * dec1.x_grids.len()
+                + 4
+                + dec1.obrb_bytes.len()
+                + 4
+                + dec1.prev_y_pcs_body.len());
+        assert!(
+            v2_non_obrb_link_bytes < v1_non_obrb_link_bytes,
+            "OBRL v2 link section ({v2_non_obrb_link_bytes} B) must beat OBRL v1 ({v1_non_obrb_link_bytes} B)"
+        );
+
+        // Downgrading OBRL v2 header to v1 MUST fail-closed!
+        let mut bad_v1_obrl = rec1.clone();
+        bad_v1_obrl.obrl[4..6].copy_from_slice(&1u16.to_le_bytes());
+        assert!(verify_stage_b_chained_layer(
+            &layer1.anchor,
+            &layer1.context,
+            &commit0,
+            &wl0,
+            &ws0,
+            &bad_v1_obrl,
+            &wl1,
+            &ws1,
+            &limits,
+        )
+        .is_err());
+
+        // Downgrading embedded OBRB v2 header to v1 inside OBRL v2 MUST fail-closed!
+        let obrb_hdr_off = 16 + 4 + 3 * dec1.x_grids.len() + 4;
+        let mut bad_v1_inner = rec1.clone();
+        bad_v1_inner.obrl[obrb_hdr_off + 4..obrb_hdr_off + 6].copy_from_slice(&1u16.to_le_bytes());
+        assert!(verify_stage_b_chained_layer(
+            &layer1.anchor,
+            &layer1.context,
+            &commit0,
+            &wl0,
+            &ws0,
+            &bad_v1_inner,
+            &wl1,
+            &ws1,
+            &limits,
+        )
+        .is_err());
+    }
 }
