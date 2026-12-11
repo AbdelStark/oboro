@@ -89,16 +89,24 @@ __device__ __forceinline__ void mirrored_pair(uint32_t* group, const uint32_t* t
 
 // For N <= 8192, fuse all butterflies and initial/final bit reversal in SMEM.
 // For larger N, each contiguous 8192-word tile owns the low 13 stages.
+// When forward-evaluating zero-extended polynomials (width <= N/2 => zero_tail_log = 1,
+// width <= N/4 => zero_tail_log = 2), skip trivial zero-operand stage-1/2 butterflies
+// directly in bit-reversed order.
 extern "C" __global__ __launch_bounds__(256)
 void oboro_circle_local_sm90(uint32_t* data, const uint32_t* tw, uint32_t log_n,
-                             uint32_t rows, uint32_t inverse) {
+                             uint32_t rows, uint32_t inverse, uint32_t zero_tail_log) {
     using namespace oboro_circle_detail;
-    if (!shape_ok(log_n, rows) || inverse > 1) { asm volatile("trap;"); return; }
+    if (!shape_ok(log_n, rows) || inverse > 1 || zero_tail_log > 2 ||
+        (inverse && zero_tail_log != 0)) {
+        asm volatile("trap;");
+        return;
+    }
     __shared__ uint32_t work[1u << tile_log];
     const unsigned stages = log_n < tile_log ? log_n : tile_log;
     const unsigned size = 1u << stages;
     const size_t tiles = size_t{rows} << (log_n - stages);
     const bool whole_row = stages == log_n;
+    const unsigned zt = zero_tail_log < stages ? zero_tail_log : stages;
     for (size_t tile = blockIdx.x; tile < tiles; tile += gridDim.x) {
         uint32_t* global = data + tile * size;
         for (unsigned i = threadIdx.x; i < size; i += threads) {
@@ -110,12 +118,30 @@ void oboro_circle_local_sm90(uint32_t* data, const uint32_t* tw, uint32_t log_n,
             if (stages >= 2 && h <= 2) {
                 if (h == (inverse ? 1u : 2u)) continue; // already fused
                 for (unsigned q = threadIdx.x; q < size / 4; q += threads) {
-                    radix4(work + 4 * q, tw, inverse);
+                    uint32_t* row = work + 4 * q;
+                    if (!inverse && zt >= 2) {
+                        // Bits log_n-1 and log_n-2 are 0 => x1=x2=x3=0 after bit reversal.
+                        const uint32_t x0 = row[0];
+                        row[1] = x0;
+                        row[2] = x0;
+                        row[3] = x0;
+                    } else if (!inverse && zt == 1) {
+                        // Bit log_n-1 is 0 => x1=x3=0 after bit reversal; stage h=1 replicates.
+                        const uint32_t x0 = row[0], x2 = row[2];
+                        butterfly(x0, x2, tw[1], false, row[0], row[3]);
+                        butterfly(x0, x2, tw[2], false, row[1], row[2]);
+                    } else {
+                        radix4(row, tw, inverse);
+                    }
                 }
             } else if (h == 1) {
                 for (unsigned pair = threadIdx.x; pair < size / 2; pair += threads) {
                     const unsigned i = 2 * pair;
-                    butterfly(work[i], work[i + 1], tw[0], inverse, work[i], work[i + 1]);
+                    if (!inverse && zt >= 1) {
+                        work[i + 1] = work[i];
+                    } else {
+                        butterfly(work[i], work[i + 1], tw[0], inverse, work[i], work[i + 1]);
+                    }
                 }
             } else {
                 for (unsigned pair = threadIdx.x; pair < size / 4; pair += threads) {

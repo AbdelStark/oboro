@@ -135,9 +135,73 @@ extern "C" __global__ void oboro_sha512_leaves_sm90(
     finish(state, out + 64 * col);
 }
 
-extern "C" __global__ void oboro_sha512_parents_sm90(
+extern "C" __global__ __launch_bounds__(128) void oboro_sha512_parents_sm90(
     const uint8_t *children, uint8_t *out, uint32_t count) {
     using namespace oboro_sha512;
+    const bool coalesced = blockDim.x == 128 &&
+        (((reinterpret_cast<uintptr_t>(children) | reinterpret_cast<uintptr_t>(out)) & 15u) == 0);
+    if (coalesced) {
+        // 16.5 KB padded SMEM (stride 33 u32 => zero bank conflicts across 32-lane warps)
+        // turns 128-B-strided byte loads and 64-B-strided byte stores into 100% coalesced
+        // 16-byte (uint4) global transactions.
+        __shared__ uint32_t smem[128][33];
+        const uint64_t block_base = static_cast<uint64_t>(blockIdx.x) * 128u;
+        if (block_base >= count) return;
+        const uint32_t rem = static_cast<uint32_t>(count - block_base);
+        const uint32_t block_count = rem < 128u ? rem : 128u;
+
+        const uint4 *src4 = reinterpret_cast<const uint4 *>(children + 128ull * block_base);
+        const uint32_t in_vecs = block_count * 8u;
+        for (uint32_t q = threadIdx.x; q < in_vecs; q += 128u) {
+            const uint4 v = src4[q];
+            const uint32_t p = q >> 3;
+            const uint32_t w = (q & 7u) << 2;
+            smem[p][w + 0] = v.x;
+            smem[p][w + 1] = v.y;
+            smem[p][w + 2] = v.z;
+            smem[p][w + 3] = v.w;
+        }
+        __syncthreads();
+
+        if (threadIdx.x < block_count) {
+            const uint32_t *row = smem[threadIdx.x];
+            const auto be64 = [&](unsigned k) -> uint64_t {
+                return (static_cast<uint64_t>(swap32(row[2 * k])) << 32) | swap32(row[2 * k + 1]);
+            };
+            uint64_t state[8];
+            begin(state);
+            compress(state, [&](unsigned i) -> uint64_t {
+                const uint64_t hi = (i == 0) ? 0x01ull : (be64(i - 1) & 0xffull);
+                return (hi << 56) | (be64(i) >> 8);
+            });
+            const uint64_t last_byte = be64(15) & 0xffull;
+            compress(state, [&](unsigned i) -> uint64_t {
+                if (i == 0) return (last_byte << 56) | (0x80ull << 48);
+                return i == 15 ? 129ull * 8ull : 0ull;
+            });
+            #pragma unroll
+            for (unsigned k = 0; k < 8; ++k) {
+                smem[threadIdx.x][2 * k + 0] = swap32(static_cast<uint32_t>(state[k] >> 32));
+                smem[threadIdx.x][2 * k + 1] = swap32(static_cast<uint32_t>(state[k]));
+            }
+        }
+        __syncthreads();
+
+        uint4 *dst4 = reinterpret_cast<uint4 *>(out + 64ull * block_base);
+        const uint32_t out_vecs = block_count * 4u;
+        for (uint32_t q = threadIdx.x; q < out_vecs; q += 128u) {
+            const uint32_t p = q >> 2;
+            const uint32_t w = (q & 3u) << 2;
+            uint4 v;
+            v.x = smem[p][w + 0];
+            v.y = smem[p][w + 1];
+            v.z = smem[p][w + 2];
+            v.w = smem[p][w + 3];
+            dst4[q] = v;
+        }
+        return;
+    }
+
     const uint64_t index = static_cast<uint64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
     if (index >= count) return;
     const uint8_t *pair = children + 128 * index;

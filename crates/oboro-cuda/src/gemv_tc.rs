@@ -291,6 +291,49 @@ pub trait GpuKernelBackend {
         Ok(out)
     }
 
+    /// Salted leaf hashes of the Circle codeword of canonical `M31` witness rows
+    /// (RFC-0015 Carry-Collapse witness commitment). Each row of `width` cells is
+    /// zero-extended to `salts.len()` and evaluated on the canonical coset.
+    fn circle_m31_source_leaves(
+        &self,
+        source_id: u32,
+        values: &[M31],
+        width: usize,
+        salts: &[[u8; 64]],
+        out: &mut [[u8; 64]],
+    ) -> Result<(), CudaError> {
+        let n = salts.len();
+        let codeword = circle_merkle::m31_source_codeword(self, values, width, n)?;
+        let rows = u32::try_from(codeword.len() / n).map_err(|_| CudaError::AllocationFailed)?;
+        let mut columns = reserved_vec(codeword.len())?;
+        for col in 0..n {
+            columns.extend(codeword.chunks_exact(n).map(|row| row[col]));
+        }
+        self.sha512_salted_leaves(source_id, rows, 0, &columns, salts, out)
+    }
+
+    /// Requested evaluation columns of the Circle codeword of canonical `M31`
+    /// witness rows, flattened in request order.
+    fn circle_m31_source_columns(
+        &self,
+        values: &[M31],
+        width: usize,
+        n: usize,
+        indices: &[usize],
+    ) -> Result<Vec<M31>, CudaError> {
+        let codeword = circle_merkle::m31_source_codeword(self, values, width, n)?;
+        if indices.iter().any(|&i| i >= n) {
+            return Err(CudaError::InvalidKernelShape {
+                reason: "requested source column lies outside the codeword",
+            });
+        }
+        let mut out = reserved_vec(indices.len() * (codeword.len() / n))?;
+        for &i in indices {
+            out.extend(codeword.chunks_exact(n).map(|row| row[i]));
+        }
+        Ok(out)
+    }
+
     /// Fallible dot product for callers that must handle device failure.
     fn try_lazy_dot_m31(&self, a: &[M31], b: &[M31]) -> Result<M31, CudaError> {
         check_dot_lengths(a.len(), b.len())?;

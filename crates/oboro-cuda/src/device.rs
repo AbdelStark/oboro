@@ -325,6 +325,49 @@ impl GpuKernelBackend for CudaKernelBackend {
         Ok(words.into_iter().map(M31::new).collect())
     }
 
+    fn circle_m31_source_leaves(
+        &self,
+        source_id: u32,
+        values: &[M31],
+        width: usize,
+        salts: &[[u8; 64]],
+        out: &mut [[u8; 64]],
+    ) -> Result<(), CudaError> {
+        let words = canonical_words(values)?;
+        self.device
+            .witness_source_leaves(
+                source_id,
+                words.expose_secret(),
+                width,
+                &forward_table(salts.len())?,
+                salts,
+                out,
+            )
+            .map_err(device_error)
+    }
+
+    fn circle_m31_source_columns(
+        &self,
+        values: &[M31],
+        width: usize,
+        n: usize,
+        indices: &[usize],
+    ) -> Result<Vec<M31>, CudaError> {
+        let indices = indices
+            .iter()
+            .map(|&i| u32::try_from(i))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| CudaError::InvalidKernelShape {
+                reason: "requested source column lies outside the codeword",
+            })?;
+        let words = canonical_words(values)?;
+        let out = self
+            .device
+            .witness_source_columns(words.expose_secret(), width, &forward_table(n)?, &indices)
+            .map_err(device_error)?;
+        Ok(out.into_iter().map(M31::new).collect())
+    }
+
     fn try_lazy_dot_m31(&self, a: &[M31], b: &[M31]) -> Result<M31, CudaError> {
         check_dot_lengths(a.len(), b.len())?;
         // Apply the selected GPU's actual three-buffer limit before copying
