@@ -167,3 +167,11 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
 - Between about 40 and 50 s the lanes have claimed every prompt group and wait for generation to end. Only 6 to 8 CPUs are busy, while the disk drains 11 to 20 GB of dirty pages.
 - The gated arm draws a slow disk as often as any other arm: 0.98 GB/s here against 0.99 to 1.05. Its time carries that noise; only its gates make it count.
 - h100-sxm-8-0 is in the `beta1-shutdown` maintenance reservation from 2026-12-09 17:00 UTC for a year.
+
+## Portability, offline CPU surrogate, and swarm workflow (2026-12-11)
+
+- `agent-dev-01` is a 16-logical-CPU (8 cores x 2 threads) AMD EPYC-Milan host with AVX2 and SHA-NI and no AVX-512. Hardcoding `TARGET_CPU=x86-64-v4` breaks AVX2-only hosts, so `scripts/brr/detect-env.sh` selects `x86-64-v4` only when `/proc/cpuinfo` advertises AVX-512 (`avx512f/bw/vl/dq`) and falls back to `x86-64-v3` on AVX2+BMI2+FMA hosts.
+- Previously `scripts/brr/e2e.sh` passed `-C target-cpu=$cpu` only to `prove_llama_singleton` and compiled `replay_llama_pair` for portable `x86-64`, costing 2.3x–3.7x on verifier kernels (`verify_encoded` and `verify_session_opening` prepare measured on `agent-dev-01` at `970dc15`). `e2e.sh` now builds both issuer and receiver with `TARGET_CPU` (with optional `VERIFIER_TARGET_CPU` override).
+- `scripts/brr/detect-env.sh` auto-detects `OBORO_CUDA_ARCH`, `OBORO_NVCC_ARCH`, `CUDA_HOME`, and `RUSTUP_TOOLCHAIN` for Hopper (`9.0` -> `sm_90a`/`sm_90`), Blackwell (`10.0` -> `sm_100a`/`sm_100`, `12.0` -> `sm_120`/`sm_120`), and other NVIDIA GPUs. Note that `crates/oboro-cuda-sys` (`build.rs`, `src/ptxas.rs`, `src/driver.c`) and `scripts/llama31-device-generate.py` still enforce Hopper `sm_90a` / `(9, 0)` until a non-Hopper GPU is available to verify zero-spill `ptxas` reports and bit-exact capture digests.
+- `scripts/brr/ci-local.sh` defaults `CARGO_TARGET_DIR` to a per-worktree path under `/tmp/oboro-target-<worktree>-<hash>` and fails closed if `CARGO_TARGET_DIR` points inside the checkout, eliminating cross-worktree cache poisoning (iteration 10).
+- `SKILL.md` edit: added offline CPU-surrogate loop, multi-agent worktree isolation, and GPU-node portability notes after `h100-sxm-8-0` entered `beta1-shutdown`.

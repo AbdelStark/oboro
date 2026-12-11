@@ -18,7 +18,7 @@ Read these three files before doing anything else. They are your memory between 
 **Headline:** GPU-seconds per reply as counted by CO-9. Take the wall time of the prove stage (generation, issuance, packing and durability), multiply by the bound GPUs and divide by the replies. The one-time registration and commit stage is tracked separately and does not count.
 
 - **Workload.** Frozen slot 1 is five 512+512-token requests in the frozen order. Each one is generated fresh by greedy decoding.
-- **Hardware.** One H100 SXM on `h100-sxm-8-0`, one bound GPU, `--cpus 16`. Use 15 prover CPUs to match the hosted affinity. If a design uses more GPUs, the metric charges for all of them.
+- **Hardware.** One bound GPU with `--cpus 16` (historically `h100-sxm-8-0`, 15 prover CPUs for hosted affinity). If a design uses more GPUs, the metric charges for all of them. Moving to a new GPU node (`h100nvl`, `h200`, `b300`, `rtxpro6000`, or a fresh `h100`) requires recording a fresh hardware baseline on that node.
 - **Baseline.** The baseline is the H100 run recorded in `PROGRESS.md`. **Target = baseline / 100.** For context, the H200 hosted V4 sessions pooled 313.8 GPU-s per reply (generation 200.5, proving 113.3; `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json`). Serving takes 0.043.
 - **Fast loop.** Phase-level timings on request 00 are fine for an iteration. A new rung on the ladder needs a full five-request session.
 
@@ -46,10 +46,10 @@ Run one iteration at a time:
    - Below 10x, 2% tweaks don't move the ladder. Look for changes that delete a phase or change its complexity class.
    - Write the hypothesis and the predicted number in `PROGRESS.md` *before* you build it.
 4. **Build small.**
-   - Work in a worktree on a `brr/<topic>` branch off `main`. Never work in the user's checkout.
+   - Work in an isolated git worktree on a `brr/<topic>` branch off fresh `origin/main`. Never work in the user's checkout.
    - Format changes need an RFC first (`docs/rfcs/RFC-00NN-*.md`, one or two pages): the statement, the soundness argument with numbers, and what it deletes.
-   - Run `fmt`, `clippy -D warnings` and the affected tests locally with `CARGO_TARGET_DIR=/tmp/oboro-target`.
-5. **Measure on the H100.** Submit a pinned job. Print the commit, `nvidia-smi` and `nproc` first. Run A/B in the same job so node noise cancels. Use at least two repeats when the difference is under 10%.
+   - Run `scripts/brr/ci-local.sh` (`--fast` during iteration, `--full` before opening a PR) with a dedicated per-worktree `CARGO_TARGET_DIR=/tmp/oboro-target-<worktree>` outside the repo.
+5. **Measure on the GPU node.** Submit a pinned job (`scripts/brr/job.sh`). Print the commit, `nvidia-smi`, `nproc`, and resolved arch/CPU flags first. Run A/B in the same job so node noise cancels. Use at least two repeats when the difference is under 10%. Use `KEEP_SAMPLE_PART=1` when an experiment needs one real group `.tar` without keeping 119 GB.
 6. **Gate.** Run every gate above.
 7. **Record.**
    - Append a row to the `PROGRESS.md` table, whether the result is a win, a loss or unverified.
@@ -78,6 +78,15 @@ Answer in two or three lines in `PROGRESS.md`:
 - Keep diffs reviewable. Do large designs as a sequence of gated PRs, each of which runs end to end.
 - Benchmarks are adversarial. No caching across requests that the workload forbids, no precomputation that depends on the prompt, and no skipped captures that the statement needs.
 
+## Offline CPU-surrogate loop & multi-agent swarm workflow
+
+When the GPU cluster is unavailable (e.g., `h100-sxm-8-0` in `beta1-shutdown`), keep compounding progress locally on CPU hosts (such as `agent-dev-01`, 16-core AMD EPYC-Milan, AVX2+SHA-NI, no AVX-512):
+
+- **Repeatable CPU surrogate.** Run `scripts/brr/cpu-bench.sh` before and after CPU/codec/opening changes. It measures receipt bytes, tile prove/verify wall+CPU ms, Circle FFT, `fold_rows`, and SHA-512 throughput on a fixed Llama 3.1 8B layer-0-shaped BF16 fixture (`128x4096x32`, 4-level Policy 3 `log_cols = 18 -> 14 -> 10 -> 6`).
+- **Strict epistemic separation (`AGENTS.md` section 6).** Label all local measurements `evidence_class: "cpu_host_surrogate"` and all analytical session/GPU projections `DerivedRoofline { measured_hardware_claims_permitted: false }`. **Nothing local counts as a rung on the GPU milestone ladder** until measured end-to-end on a GPU node with every gate passing.
+- **Per-worktree `CARGO_TARGET_DIR` isolation.** In a multi-agent swarm, every agent works in its own git worktree with its own `CARGO_TARGET_DIR=/tmp/oboro-target-<agent>` (never shared across checkouts, never inside the repo; enforced by `scripts/brr/ci-local.sh`).
+- **Conflict-free parallel slices & independent gatekeeping.** Partition parallel workers by disjoint file ownership (architecture/RFCs, codecs/framing, CPU kernels, tooling/portability) and serialize PRs touching shared hot files (`joint.rs`, `reply.rs`, `packed.rs`). Route every RFC and PR through independent adversarial security review (`AGENTS.md` sections 1–6) and green GitHub CI before merging to `main`.
+
 ## Autonomy
 
 Go ahead without asking for any of these: branches, worktrees, commits, pushes, PRs, merges to `main` on green CI, RFCs, format changes, deleting legacy code, and cluster jobs up to 8 h on `h100-sxm-8-0`.
@@ -92,7 +101,10 @@ Go ahead without asking for any of these: branches, worktrees, commits, pushes, 
 
 When blocked on the cluster, do local CPU work in the meantime: RFCs, kernels against CPU oracles, tests.
 
-Cluster rules: `-cc` nodes take at most 4 GPU processes. Keep large files in node-local `/tmp`, which can vanish, so rebuild fixtures with a script instead of relying on them. `RUSTUP_TOOLCHAIN=1.95.0`. CUDA is at `$HOME/cuda-12.8`.
+Cluster & portability rules:
+- `-cc` nodes take at most 4 GPU processes. Keep large files in node-local `/tmp`, which can vanish, so rebuild fixtures with a script instead of relying on them.
+- `scripts/brr/detect-env.sh` (sourced by `e2e.sh`, `job.sh`, and `gen_check.sh`) auto-detects or honors overrides for `OBORO_CUDA_ARCH`, `OBORO_NVCC_ARCH`, `CUDA_HOME`, `RUSTUP_TOOLCHAIN`, `TARGET_CPU` (`x86-64-v4` on AVX-512 Xeon, `x86-64-v3` on AVX2-only EPYC-Milan), and fixture paths (`OBORO_FIXTURE_DIR`, `OBORO_MODEL_DIR`, `OBORO_VENV_DIR`, `OBORO_SCRATCH_ROOT`, `KEEP_SAMPLE_PART`).
+- `crates/oboro-cuda-sys` (`build.rs`, `ptxas.rs`, `driver.c`) and `scripts/llama31-device-generate.py` currently enforce Hopper `sm_90a` / compute capability `(9, 0)` until a Blackwell (`sm_100a` B300 / `sm_120` RTX Pro 6000) or other GPU node is available to verify zero-spill ptxas and exact capture digests.
 
 ## Goal prompt
 
