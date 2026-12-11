@@ -11,44 +11,60 @@
 
 ### CPU-Host Surrogate Scoreboard (`agent-dev-01`, NOT a GPU rung)
 
-*`evidence_class: "cpu_host_surrogate"`, `DerivedRoofline { measured_hardware_claims_permitted: false }`. Measured on `agent-dev-01` (16 logical CPUs, AMD EPYC-Milan, AVX2+SHA-NI, `target-cpu=native`, `features=proving,simd-sha512`) via `scripts/brr/cpu-bench.sh --compare` on the fixed Llama 3.1 8B layer-0-shaped tile (`128x4096x32`, 4-level Policy 3). Best gated GPU rung remains **27.65 GPU-s/reply (5.33x)** until measured end-to-end on a GPU node.*
+*`evidence_class: "cpu_host_surrogate"`, `DerivedRoofline { measured_hardware_claims_permitted: false }`. Measured on `agent-dev-01` (16 logical CPUs, AMD EPYC-Milan, AVX2+SHA-NI, `target-cpu=native`, `features=proving,simd-sha512`) via `scripts/brr/swarm-bench.sh --full` (`docs/measurements/swarm-final-cpu-surrogate.json`) on clean `main` (`8504887`, 34 merged swarm PRs #243–#276). Best gated GPU rung remains **27.65 GPU-s/reply (5.33x)** until measured end-to-end on a GPU node.*
 
-| Metric | Baseline (`92e9179`, PR #243) | Main (`a8df784`, PR #243–#254) | Delta / Speedup | Source |
+#### 1. Core Projection & Micro-Kernel Surrogate (`128x4096x32`, 4-level Policy 3 `cpu-bench.sh`)
+
+| Metric | Baseline (`92e9179`, PR #243) | Main (`8504887`, PR #243–#276) | Delta / Speedup | Source |
 | --- | ---: | ---: | ---: | --- |
 | `claims_frame_bytes` (OBPC v2 -> v3) | 71,712 B | **61,895 B** | **-13.69%** (1.16x) | PR #250 |
-| `opening_bytes` (16-row-L0 surrogate; `-19.15%` analytical on 336 Llama 8B tiles) | 3,672,449 B | **3,558,608 B** | **-3.10%** (1.03x) | PR #254 |
+| `opening_bytes` (16-row-L0 surrogate; `-19.15%` / `-521.26 MB` analytical on 336 Llama 8B tiles) | 3,672,449 B | **3,558,608 B** | **-3.10%** (1.03x) | PR #254 |
 | `total_receipt_bytes` (surrogate) | 3,744,161 B | **3,620,503 B** | **-3.30%** (1.03x) | PR #250 + #254 |
-| `prover.source_build_wall_ms` | 998.10 ms | **624.28 ms** | **1.60x** (-37.5%) | PR #249 + #252 |
-| `prover.tile_prove_wall_ms` | 896.82 ms | **508.13 ms** | **1.76x** (-43.3%) | PR #249 + #250 + #252 + #254 |
-| `prover.opening_encode_wall_ms` | 2.143 ms | **0.440 ms** | **4.87x** (-79.5%) | PR #249 + #254 |
-| `prover.ligerito` (wall ms) | 748.44 ms | **393.12 ms** | **1.90x** (-47.5%) | PR #249 + #252 |
-| `verifier.replay_wall_ms` | 265.86 ms | **105.09 ms** | **2.53x** (-60.5%) | PR #249 + #250 + #252 + #254 |
-| `circle_fft_ext16_log19` | 9.31 Melem/s | **19.93 Melem/s** | **2.14x** | PR #249 |
-| `sha512.merkle_pairs` | 3.802 Mp/s | **5.393 Mp/s** | **1.42x** | PR #252 |
-| `sha512.parallel_4way` | 1,142.88 MB/s | **1,340.34 MB/s** | **1.17x** | PR #252 |
-| `sha512.stream_1way` | 643.36 MB/s | **728.42 MB/s** | **1.13x** | PR #252 |
+| `prover.source_build_wall_ms` | 998.10 ms | **162.32 ms** | **6.15x** (-83.7%) | PR #249 + #252 + #266 |
+| `prover.tile_prove_wall_ms` | 896.82 ms | **220.38 ms** | **4.07x** (-75.4%) | PR #249 + #250 + #252 + #254 + #266 + #275 |
+| `prover.ligerito` (wall ms) | 748.44 ms | **191.13 ms** | **3.92x** (-74.5%) | PR #249 + #252 + #266 |
+| `prover.opening_encode_wall_ms` | 2.143 ms | **1.885 ms** | **1.14x** (-12.0%) | PR #249 + #254 |
+| `verifier.replay_wall_ms` | 265.86 ms | **98.52 ms** | **2.70x** (-62.9%) | PR #249 + #250 + #252 + #254 + #260 + #275 |
+| `circle_fft_ext16_log19` | 9.31 Melem/s | **19.74 Melem/s** | **2.12x** | PR #249 + #266 |
+| `sha512.merkle_pairs` | 3.802 Mp/s | **5.421 Mp/s** | **1.43x** | PR #252 |
+| `sha512.parallel_4way` | 1,142.88 MB/s | **1,349.77 MB/s** | **1.18x** | PR #252 |
+| `sha512.stream_1way` | 643.36 MB/s | **737.08 MB/s** | **1.15x** | PR #252 |
+
+#### 2. RFC-0015 Bet 6 Rounding Crossover, Stage B `OBRC v2` Batching & Policy-3 DP PCS (`8504887`)
+
+| Benchmark (`cpu_host_surrogate`, `8504887`) | Baseline / Separate | RFC-0015 Compact (`v2` + DP PCS) | Ratio / Speedup | Notes |
+| --- | ---: | ---: | ---: | --- |
+| `succinct_rounding` `P=256` (32,768 out) — Stage A (`OBRY v2 + OBRS v2 + OBPO v3`) | 4,080,507 B (114.7 ms vrf) | **4,879,109 B** (**82.7 ms** vrf) | `0.84x` total / **`11.13x` claims** / **`1.39x` vrf** | `OBRY v2` = `44,496 B` (`1.36 B/out` vs `15.11 B/out` `OBPC v3`) |
+| `succinct_rounding` `P=256` (32,768 out) — Stage B (`OBRB v2 + OBPO v3`, `0 B OBRY`) | 4,080,507 B (114.7 ms vrf) | **5,423,534 B** (**78.2 ms** vrf) | `0.75x` total / **`0 B OBRY`** / **`1.47x` vrf** | `wit_pcs` `1,158,616 B`, `obrb_v2` `1,867,985 B` |
+| `succinct_rounding` `P=2048` (262,144 out) — Stage A (`OBRY v2 + OBRS v2 + OBPO v3`) | 7,521,920 B (224.4 ms vrf) | **6,096,150 B** (**135.8 ms** vrf) | **`1.23x` total** / **`11.13x` claims** / **`1.65x` vrf** | Live single-tile crossover (`OBRY v2` `355,986 B`) |
+| `succinct_rounding` `P=2048` (262,144 out) — Stage B (`OBRB v2 + OBPO v3`, `0 B OBRY`) | 7,521,920 B (224.4 ms vrf) | **6,598,526 B** (**112.6 ms** vrf) | **`1.14x` total** / **`0 B OBRY`** / **`1.99x` vrf** | `DerivedRoofline` 5-reply 8B: `116.27 -> 0.00 GB` served (`10.45 GB` Stage A) |
+| `stage_b_chunk` (`4 × 256` = 131,072 out) — Batched `OBRC v2` vs `4 × OBRB v2` | 7,315,996 B (2,251.8 ms prv / 325.0 ms vrf) | **3,627,177 B** (**2,170.8 ms** prv / **137.4 ms** vrf) | **`2.02x` bytes** (`2.64x` `wit_pcs`) / **`2.37x` vrf** | `2.36x` smaller than `4 × OBRB v1`; `15.36x` faster verify than initial `OBRC v1` (`2,110 ms`) |
+| `obrs_byte_audit` (`P = 32 / 256 / 1024`) — Policy-3 DP PCS + `OBRS` / `OBRY v2` | `OBRS v1` 727 KB / 1.55 MB / 2.17 MB | **534 KB / 1.25 MB / 1.79 MB** (`375.13 / 374.51 / 374.44 b >= 360 b`) | **`-26.5% / -19.7% / -17.6%`** (`mu` `-79.4%..-85.4%`, `OBRY` `-32.2%`) | `wit_pcs` `-19.0% / -9.1% / -9.2%` (`4 -> 3` levels at `P=1024`), verify `104.2 / 89.5 / 107.0 ms` |
 
 Done before this skill existed: full-reply issuance on the H100 went from 102.3 s to 79.5 s (1.29x on that phase alone). The claims digest stayed unchanged. See `docs/measurements/llama31-8b-h100-full-reply-issuance-ab.json`. That work is already in the baseline.
 
 ## Next step
 
-**Offline CPU-surrogate swarm phase (2026-12-11). Resume here.**
+**Offline CPU-surrogate swarm phase complete (2026-12-11, `main` `8504887`, 34 merged PRs #243–#276). Resume on GPU node here.**
 
 - **State.**
   - Best gated GPU rung remains **27.65 GPU-s per reply, 5.33x** (job 10277, commit `970dc15`, iteration 14, rung 5x).
   - `h100-sxm-8-0` entered the year-long `beta1-shutdown` maintenance reservation on 2026-12-09 17:00 UTC. No GPU node is currently available for end-to-end hardware rungs.
-- **Landed during offline CPU-surrogate swarm (PR #243–#254 on `main` `a8df784`, plus in-flight PRs):**
-  1. **Tooling & portability (PR #243, #246, plus multi-arch CUDA PR):** `scripts/brr/ci-local.sh` (one-command 11-step local CI mirror), `scripts/brr/cpu-bench.sh` (deterministic `cpu_host_surrogate` benchmark + `--compare` diffing), GPU-node portable `scripts/brr/{detect-env.sh,job.sh,e2e.sh,e2e.py,gen_check.sh}` (`KEEP_SAMPLE_PART=1`), and multi-arch `crates/oboro-cuda-sys` (`sm_90a` WGMMA + `sm_100a`/`sm_120`/`sm_120a` `mma.sync.aligned.m16n8k32`).
-  2. **Security & negative controls (PR #244, #253, #254):** hardened dual-pass binding, reader bounds, and `109+` constructive negative controls (`nc1..nc17_12`, `OBPO v4/v5` guards).
-  3. **Bet 6 (PR #247 RFC-0015 + PR #253 `OBRS` v1 Core):** mechanized 65,280-word Carry-Collapse finite check + `#![forbid(unsafe_code)]` Stage A prover/verifier (`OBRY` v1, `OBRS` v1, `OBPO` v3, `Q49-1r` GKR, `nc17_1..12`); session integration + layer-0 receipt benchmark in progress.
-  4. **Bet 4 (PR #245, #250 OBPC v3, PR #254 OBPO v4/v5, plus in-flight OBRY diet):** lossless 5-mode OBPC v3 (`-13.69%` surrogate / `-15.13%` 256+ row tiles) + Pass-2 zero-repack canonical digest reuse + `-15.39 GB` dead-clone removal; lossless OBPO v4/v5 (`-19.15%` / `-521.26 MB` analytical on 336 Llama 8B tiles, `4.87x` cumulative opening encode speedup); lossless `OBRY` BF16 served-output codec in progress.
-  5. **Prover & verifier CPU turbo (PR #249, #252, plus in-flight RMSNorm/rounding & verifier pipeline):** Circle FFT (`2.14x` Ext16), `Ext16` 4-prod algebra, 4-way Q44 opening, and AVX2 4-way/Merkle SHA-512 (`1.42x` Merkle pairs) -> `2.53x` verifier replay and `1.76x` tile prove on CPU surrogate.
-  6. **Bet 3 & Generator turbo (PR #248, #251):** configurable smaller first prefill chunk (`32`, then `128`), concurrent setup/pin hashing, batched prefill attention (`640x` fewer launches), 1-warp `__fma_rn` decode GEMV + upward-rounded Cauchy-Schwarz L2 enclosure, L2-resident `R`-slabbed prefill GEMM + listed lattice fallback, and single-sync CUDA-graph decode (`5 -> 1` sync/step) — bit-identical captures, ready for GPU timing.
+  - All offline CPU-surrogate measurements are archived in `docs/measurements/swarm-final-cpu-surrogate.json` (`evidence_class: "cpu_host_surrogate"`, `measured_hardware_claims_permitted: false`, `git_dirty: false`).
+- **Landed during offline CPU-surrogate swarm (PR #243–#276 on `main` `8504887`):**
+  1. **Tooling, CI & multi-arch CUDA portability (PR #243, #246, #256, #268, #270):** `scripts/brr/ci-local.sh` (one-command 11-step CI mirror + `scripts/tests` unittest discovery + per-worktree `/tmp` `CARGO_TARGET_DIR` enforcement), `scripts/brr/cpu-bench.sh --compare`, `scripts/brr/swarm-bench.sh` (`--quick`/`--full`/`--baseline` fail-closed 4-suite runner), GPU-node portable `scripts/brr/{detect-env.sh,job.sh,e2e.sh,e2e.py,gen_check.sh}` (`KEEP_SAMPLE_PART=1`), and multi-arch `crates/oboro-cuda-sys` (`sm_90a` WGMMA + `sm_100a`/`sm_120`/`sm_120a` `mma.sync.aligned.m16n8k32`).
+  2. **Security hardening & constructive negative controls (PR #244 + all protocol/codec PRs):** hardened dual-pass binding and reader bounds; `negative_controls.rs` expanded to `144` default / `96` `verifier-only` guards (`nc1..nc22_4`) alongside `formal/check.py` mechanized verification of Carry-Collapse and 32-layer `OBRL`/`OBRU` session security (`386.55 b >= 360 b` Policy 3, `161.55 b >= 128 b` World B `Ext16M31`).
+  3. **Bet 6 — Full RFC-0015 Succinct BF16 Rounding & Complete SwiGLU MLP Block (PR #247, #253, #257, #261, #264, #269, #272, #276):** mechanized 65,280-word Carry-Collapse finite check, `#![forbid(unsafe_code)]` Stage A (`OBRY + OBRS + OBPO v3`, `11.13x` claims cut), Stage B committed-output `OBRB` (`0 B OBRY`, `1.14x` single-tile crossover at `P=2048` and `1.99x` faster verify), multi-tile `OBRC` chunk batching (`2.02x` smaller than `4 × OBRB v2`), multi-layer zero-`OBRY` activation chaining (`OBRL`), committed BF16 unary links (`OBRU`: `Exp`/`Sigmoid`/`SiLU`), and committed BF16 SwiGLU elementwise product links (`OBRP v1`, exact IEEE-754 `bf16_mul_exact`, `T_dec_mag`/`T_exp`/`range_16` `LogUp` GKR + degree-4 zerocheck + 4-point folding), closing the **complete Llama 3.1 8B / Llama 4 Maverick SwiGLU MLP block (`X -> {Gate, Up} [OBRB v2] -> SiLU [OBRU v2] -> SiLU * Up [OBRP v1] -> Down [OBRL v2]`) end-to-end with `0 B` hidden `OBRY` and `0 B` `OBPC`**.
+  4. **Bet 4 — Unified Compact v2 Wire Suite (PR #245, #250, #254, #258, #262, #267, #271, #273, #274):** lossless 5-mode `OBPC v3` (`-13.69%` surrogate / `-15.13%` 256+ row tiles, `-15.39 GB` dead-clone removal), lossless `OBPO v4/v5` (`-19.15%` / `-521.26 MB` analytical on 336 Llama 8B tiles), canonical bijective `OBRY v2` (`-32.2%`, `15.39 -> 10.45 GB` 5-reply Stage A `DerivedRoofline`), and full compact v2 unification across `OBRS/OBRB/OBRC/OBRL/OBRU v2` (`-79.4%..-85.4%` bijective `mu`, `-23.9%..-35.4%` `g(1)`-omitted 31-bit sumcheck/GKR/bilinear rounds, delta-ULEB128 pushforwards/`pair_mu`, and Policy-3 DP witness PCS `>= 374.4 b` cutting `wit_pcs` `-9.1%..-19.0%`).
+  5. **CPU Prover, Verifier & Carry-Collapse Turbo (PR #249, #252, #255, #260, #266, #275):** 8-wide SoA `Ext16M31` (`DotAcc63` wrap-free 4-prod `u64`), L1-blocked Circle FFT (`2.12x` Ext16), AVX2 4-way & Merkle SHA-512 (`1.43x` Merkle pairs), certified `f64`-interval RMSNorm (`13.62x`), exact 192-bit diagonal rounding (`6.88x`), parallel streaming `OBPC v3` & GQA-4 cached verifier, parallel PCS prover (`6.15x` `source_build`, `4.07x` `tile_prove`, `3.92x` `ligerito`, `2.70x` `verifier.replay`), and parallel 8-wide SoA Stage A/B Carry-Collapse (`7.59x` `OBRC` verify in PR #275 A/B, `4.06x` `OBRC` prove; Stage A `82.7 ms` & Stage B `78.2 ms` both verify faster than `OBPC v3` `114.7 ms`), all with `0 B` receipt diff.
+  6. **Bet 3, Generator Turbo & GPU Prover/Carry-Collapse Kernels (PR #248, #251, #259, #263, #265):** configurable smaller first prefill chunk (`32`, then `128`), concurrent setup/pin hashing, batched prefill attention (`640x` fewer launches), 1-warp `__fma_rn` decode GEMV + Cauchy-Schwarz L2 enclosure, L2-resident `R`-slabbed prefill GEMM, single-sync CUDA-graph decode (`5 -> 1` sync/step); 2-stage double-buffered SMEM `gemv.cu` (Hopper PTX ISA §9.7.15 `wgmma_wait` 32-reg operand fence + Blackwell `mma.sync`), coalesced `uint4` SMEM `sha512.cuh` parents, fused `32x33` lift+bitrev (`i8` & `u32 M31`), zero-tail Circle FFT skip, and in-HBM Stage A & Stage B `oboro_carry_collapse_sm90` (`16/16` zero-spill `ptxas::ENTRIES` + runtime `LOCAL_SIZE_BYTES == 0`, cutting hidden-layer PCIe `712.6 GB -> ~16.4 GB` Stage A `~43x` and `~1.0 GB` Stage B `>700x`, `DerivedRoofline`).
 - **When a GPU node returns (fresh H100/H100 NVL/H200, or Blackwell B200/B300/RTX Pro 6000):**
   1. Run `bash scripts/brr/detect-env.sh` on the node to verify `CUDA_HOME`, `RUSTUP_TOOLCHAIN`, `TARGET_CPU`, `OBORO_CUDA_ARCH`, and `OBORO_NVCC_ARCH`.
-  2. Build and run hardware parity: `OBORO_CUDA_ARCH=<arch> cargo test --locked --offline --release -p oboro-cuda --features cuda --test device_parity cuda_device_kernel_parity -- --ignored --exact` (verifies zero-spill `ptxas` report and exact kernel parity on Hopper or Blackwell).
+  2. Build and run hardware parity (zero-spill `ptxas` report + exact device parity on all 16 GPU kernels including Stage A/B `oboro_carry_collapse_sm90`):
+     `OBORO_CUDA_ARCH=<arch> cargo test --locked --offline --release -p oboro-cuda --features cuda --test device_parity cuda_device_kernel_parity -- --ignored --exact`
+     and `OBORO_CUDA_ARCH=<arch> cargo test --locked --offline --release -p oboro --features cuda --test carry_collapse_gpu_parity`.
   3. Verify bit-exact captures and generator speedup via `scripts/brr/gen_check.sh` and `scripts/fidelity/test_bf16_forward.py`.
-  4. Record a fresh hardware baseline on the new node, then measure stacked wins (Bet 4 / Bet 3 / Generator turbo / CPU turbo / Bet 6) end-to-end with every gate.
+  4. Record a fresh hardware baseline on the new node, then measure stacked wins (Bet 4 / Bet 3 / Generator turbo / CPU+GPU prover turbo / Bet 6 Stage A & Stage B) end-to-end with every gate.
 - **Where the time goes on `h100-sxm-8-0`** (job 10277, gated arm, commit `dff955c`/`970dc15`):
   - **Prove** is 138.2 s. The first receipt bytes reach the disk between 10 and 15 s. From then on the disk writes about 1.0 GB/s to the end.
   - **Receipt.** 119.4 GB, of which the claims frames are about 116.6 GB, 97%.
