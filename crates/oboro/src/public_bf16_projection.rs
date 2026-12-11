@@ -37,6 +37,7 @@ pub mod profile;
 pub mod stage_b;
 pub mod stage_b_batch;
 pub mod stage_b_chain;
+pub mod stage_b_swiglu;
 pub mod stage_b_unary;
 pub mod succinct;
 mod wire;
