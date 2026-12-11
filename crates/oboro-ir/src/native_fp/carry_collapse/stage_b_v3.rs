@@ -37,9 +37,10 @@ use super::stage_b::{
 use super::sumcheck::{
     absorb_rounding_geometry, build_eq_table_lsb, carry_bias_constant, decode_sparse_mu,
     encode_sparse_mu, eq_bit, eval_committed_cols_with_eq, eval_cubic, eval_eq_point,
-    eval_range14_leaf_mle, eval_table_fraction_sum, fold_ext_lsb, hash_mu_stack, interp023,
-    interp023_m31, powers, prove_fraction_tree, reject_table_pole, run_multipoint_fold_sumcheck,
-    scalars_bytes, FoldPoint, FractionPair, RangeLookupGkrProof,
+    eval_range14_leaf_mle, eval_table_fraction_sum, expand_eq_lsb_from_hi, hash_mu_stack,
+    interp023, interp023_m31, powers, prove_fraction_tree_padded, reject_table_pole,
+    run_multipoint_fold_sumcheck, scalars_bytes, scale_pair_parallel, FoldPoint, FractionPair,
+    RangeLookupGkrProof,
 };
 
 /// Worst-case integer magnitude of `g_top + d_top - (m_top - 1)` over enforced `range_16` bounds:
@@ -608,16 +609,6 @@ fn fold_ext_lsb_in_place(table: &mut Vec<F>, r: F) {
     table.truncate(half);
 }
 
-#[inline]
-fn fold_m31_lsb_slice(src: &[M31], r: F) -> Vec<F> {
-    let half = src.len() / 2;
-    let mut out = Vec::with_capacity(half);
-    for p in src.chunks_exact(2) {
-        out.push(F::from_m31(p[0]) + r.scale_m31(p[1] - p[0]));
-    }
-    out
-}
-
 /// Evaluates `G_v3(s*)` from claimed committed column MLEs (`[inner..., g_top, y_words]`) and
 /// single-scalar `p_rs`-reconstructed oracle evals.
 #[allow(clippy::too_many_arguments)]
@@ -713,7 +704,8 @@ struct UnifiedV3Result {
 /// - Starting claim `V_W` (with `H_L(x)` folded inside `G_v3`),
 /// - Unified `tau = r_idx`,
 /// - `rho^5 * (eq(r_idx, x) * (g_top + d_top) - H_mtopm1(x))` committed `g_top` relation,
-/// - Merges the three linear terms `H_L - rho^4 * H_oo - rho^5 * H_mtopm1` into one table.
+/// - Zero full-size table materialization before Round 0 and zero `Ext16 * Ext16` muls inside
+///   the Round-0 sweep, followed by shared `(vr10, vr01)` half-size table construction.
 fn run_unified_rounding_sumcheck_v3(
     transcript: &mut Transcript512,
     witness: &StageBCompactWitness,
@@ -727,8 +719,17 @@ fn run_unified_rounding_sumcheck_v3(
     let n = padded.ilog2() as usize;
     let num_carries = inner.num_carries();
     let u_limbs = inner.u_limbs;
+    let live_rows = inner.live_rows;
 
-    let eq_r = build_eq_table_lsb(r_idx);
+    if n == 0 {
+        return Ok(UnifiedV3Result {
+            eq_r: vec![F::ONE],
+            unified_rounds: Vec::new(),
+            s_star: Vec::new(),
+            terminal_claim: v_w,
+        });
+    }
+
     let z_pows = powers(z, inner.carry_depth);
     let z2_pows = powers(z * z, u_limbs + 1);
     let factor_128_z = F::from_i64(128) - z;
@@ -751,258 +752,836 @@ fn run_unified_rounding_sumcheck_v3(
     let rho4 = rho3 * rho;
     let rho5 = rho4 * rho;
 
-    struct SetupChunk {
-        eq_live: Vec<F>,
-        h_dtop: Vec<F>,
-        h_aux: Vec<F>,
-        h_co: Vec<F>,
-        h_cc: Vec<F>,
-        h_const: Vec<F>,
-        h_ge_u: Vec<Vec<F>>,
-        h_lt_u: Vec<Vec<F>>,
-        w_lin: Vec<F>,
+    let half = padded / 2;
+    let r0_c = F::ONE - r_idx[0];
+    let r1_c = r_idx[0];
+    let e_r1 = build_eq_table_lsb(&r_idx[1..]);
+
+    let num_w_cols = u_limbs
+        + if inner.regime == CarryRegime::Wide23 {
+            2 * num_carries
+        } else {
+            num_carries
+        };
+    let live_pairs = live_rows / 2;
+
+    struct R0V3Acc {
+        bucket_l_ev: Vec<F>,
+        bucket_l_od: Vec<F>,
+        mtop_ev: F,
+        mtop_od: F,
+        hoo_ev: F,
+        hoo_od: F,
+        sum_er: F,
+        col_ev: Vec<F>,
+        col_od: Vec<F>,
+        bd_ev: Vec<[F; 3]>,
+        bd_od: Vec<[F; 3]>,
+        ge_ev: [F; 3],
+        ge_od: [F; 3],
+        co_ev: [F; 3],
+        co_od: [F; 3],
+        cc_ev: [F; 3],
+        cc_od: [F; 3],
+        oo_ev: [F; 3],
+        oo_od: [F; 3],
+        gtop_ev: F,
+        gtop_od: F,
     }
 
-    let build_setup_chunk = |start: usize, len: usize| -> SetupChunk {
-        let mut eq_live = vec![F::ZERO; len];
-        let mut h_dtop = vec![F::ZERO; len];
-        let mut h_aux = vec![F::ZERO; len];
-        let mut h_co = vec![F::ZERO; len];
-        let mut h_cc = vec![F::ZERO; len];
-        let mut h_const = vec![F::ZERO; len];
-        let mut h_ge_u = vec![vec![F::ZERO; len]; u_limbs];
-        let mut h_lt_u = vec![vec![F::ZERO; len]; u_limbs];
-        let mut w_lin = vec![F::ZERO; len];
+    let eval_r0_chunk = |j_start: usize, j_end: usize| -> R0V3Acc {
+        let mut a = R0V3Acc {
+            bucket_l_ev: vec![F::ZERO; inner.carry_depth],
+            bucket_l_od: vec![F::ZERO; inner.carry_depth],
+            mtop_ev: F::ZERO,
+            mtop_od: F::ZERO,
+            hoo_ev: F::ZERO,
+            hoo_od: F::ZERO,
+            sum_er: F::ZERO,
+            col_ev: vec![F::ZERO; num_w_cols],
+            col_od: vec![F::ZERO; num_w_cols],
+            bd_ev: vec![[F::ZERO; 3]; u_limbs + 1],
+            bd_od: vec![[F::ZERO; 3]; u_limbs + 1],
+            ge_ev: [F::ZERO; 3],
+            ge_od: [F::ZERO; 3],
+            co_ev: [F::ZERO; 3],
+            co_od: [F::ZERO; 3],
+            cc_ev: [F::ZERO; 3],
+            cc_od: [F::ZERO; 3],
+            oo_ev: [F::ZERO; 3],
+            oo_od: [F::ZERO; 3],
+            gtop_ev: F::ZERO,
+            gtop_od: F::ZERO,
+        };
+        let mut du_buf = [[M31::ZERO; 3]; super::cell::MAX_CARRY_DEPTH / 2 + 1];
 
-        for local in 0..len {
-            let idx = start + local;
-            let cell = &inner.cells[idx];
-            let eqr = eq_r[idx];
+        for (j, &er) in e_r1.iter().enumerate().take(j_end).skip(j_start) {
+            let i0 = 2 * j;
+            let i1 = i0 + 1;
+            let c0 = &inner.cells[i0];
+            let c1 = &inner.cells[i1];
+            let u0 = c0.u_top;
+            let u1 = c1.u_top;
+
+            let gd0 = witness.g_top[i0] + inner.d_top[i0];
+            let gd1 = witness.g_top[i1] + inner.d_top[i1];
+            if gd0 != M31::ZERO {
+                a.gtop_ev += er.scale_m31(gd0);
+            }
+            if gd1 != M31::ZERO {
+                a.gtop_od += er.scale_m31(gd1);
+            }
+
+            let dt = interp023_m31(inner.d_top[i0], inner.d_top[i1]);
+            let ax = interp023_m31(inner.aux[i0], inner.aux[i1]);
+            let mut any_du = false;
             for u in 0..u_limbs {
-                if u >= cell.u_top {
-                    h_ge_u[u][local] = eqr;
+                let d0 = inner.d_limbs[u][i0];
+                let d1 = inner.d_limbs[u][i1];
+                if d0 != M31::ZERO || d1 != M31::ZERO {
+                    any_du = true;
+                    du_buf[u] = interp023_m31(d0, d1);
                 } else {
-                    h_lt_u[u][local] = eqr;
+                    du_buf[u] = [M31::ZERO; 3];
                 }
             }
-            let mut lin = -k_bias;
-            for u in 0..u_limbs {
-                let d_val = inner.d_limbs[u][idx];
-                if d_val != M31::ZERO {
-                    lin += z2_pows[u].scale_m31(d_val);
-                }
-            }
-            for s in 0..num_carries {
-                let q_val = inner.q_lo[s][idx];
-                if q_val != M31::ZERO {
-                    lin += fz_pows[s].scale_m31(q_val);
-                }
-            }
-            if inner.regime == CarryRegime::Wide23 {
-                for s in 0..num_carries {
-                    let qh = inner.q_hi[s][idx];
-                    if qh != M31::ZERO {
-                        lin += fz_hi_pows[s].scale_m31(qh);
+
+            if any_du {
+                for t in 0..3 {
+                    let mut s_ge0 = M31::ZERO;
+                    for du_u in &du_buf[u0..u_limbs] {
+                        s_ge0 += du_u[t];
+                    }
+                    if s_ge0 != M31::ZERO {
+                        a.ge_ev[t] += er.scale_m31(s_ge0);
+                    }
+                    if t > 0 {
+                        let mut s_ge1 = M31::ZERO;
+                        for du_u in &du_buf[u1..u_limbs] {
+                            s_ge1 += du_u[t];
+                        }
+                        if s_ge1 != M31::ZERO {
+                            a.ge_od[t] += er.scale_m31(s_ge1);
+                        }
                     }
                 }
             }
-            w_lin[local] = lin;
 
-            if idx < inner.live_rows {
-                eq_live[local] = eqr;
-                let hd = if cell.u_top == 0 {
-                    eqr
-                } else {
-                    eqr * z2_pows[cell.u_top]
-                };
-                h_dtop[local] = hd;
+            let live0 = i0 < live_rows;
+            let live1 = i1 < live_rows;
+            let co0 = !live0 || c0.mode == CellBoundaryMode::ClosedOpen;
+            let co1 = !live1 || c1.mode == CellBoundaryMode::ClosedOpen;
+            let cc0 = live0 && c0.mode == CellBoundaryMode::ClosedClosed;
+            let cc1 = live1 && c1.mode == CellBoundaryMode::ClosedClosed;
 
-                // Fold L_z(idx) * eqr directly into h_const!
-                let mut l_poly = F::ZERO;
+            if ax[0] != M31::ZERO || ax[1] != M31::ZERO || ax[2] != M31::ZERO {
+                for t in 0..3 {
+                    let axt = ax[t];
+                    if axt == M31::ZERO {
+                        continue;
+                    }
+                    if co0 {
+                        a.co_ev[t] += er.scale_m31(axt);
+                    }
+                    if t > 0 && co1 {
+                        a.co_od[t] += er.scale_m31(axt);
+                    }
+                    let ax_m1 = axt - M31::ONE;
+                    if ax_m1 != M31::ZERO && (cc0 || (t > 0 && cc1)) {
+                        let ax_sq = axt * ax_m1;
+                        if cc0 {
+                            a.cc_ev[t] += er.scale_m31(ax_sq);
+                        }
+                        if t > 0 && cc1 {
+                            a.cc_od[t] += er.scale_m31(ax_sq);
+                        }
+                    }
+                    let mut lt0 = dt[t];
+                    if any_du {
+                        for du_u in &du_buf[..u0.min(u_limbs)] {
+                            lt0 += du_u[t];
+                        }
+                    }
+                    if lt0 != M31::ZERO {
+                        a.oo_ev[t] += er.scale_m31(axt * lt0);
+                    }
+                    if t > 0 {
+                        let mut lt1 = dt[t];
+                        if any_du {
+                            for du_u in &du_buf[..u1.min(u_limbs)] {
+                                lt1 += du_u[t];
+                            }
+                        }
+                        if lt1 != M31::ZERO {
+                            a.oo_od[t] += er.scale_m31(axt * lt1);
+                        }
+                    }
+                }
+            }
+
+            if j < live_pairs {
+                a.sum_er += er;
                 for off in 0..3 {
-                    let digit = cell.l_digits[off];
-                    if digit != 0 {
-                        l_poly +=
-                            z_pows[cell.l_start + off].scale_m31(M31::from_i64(i64::from(digit)));
+                    let d0 = c0.l_digits[off];
+                    if d0 != 0 {
+                        a.bucket_l_ev[c0.l_start + off] +=
+                            er.scale_m31(M31::from_i64(i64::from(d0)));
+                    }
+                    let d1 = c1.l_digits[off];
+                    if d1 != 0 {
+                        a.bucket_l_od[c1.l_start + off] +=
+                            er.scale_m31(M31::from_i64(i64::from(d1)));
                     }
                 }
-                let mut c_val = eqr * l_poly;
-                if cell.m_top > 1 {
-                    c_val -= (rho5 * eqr).scale_m31(M31::new(cell.m_top - 1));
+                if c0.m_top > 1 {
+                    a.mtop_ev += er.scale_m31(M31::new(c0.m_top - 1));
                 }
-                match cell.mode {
-                    CellBoundaryMode::ClosedClosed => {
-                        h_cc[local] = eqr;
-                        h_aux[local] = hd.scale_m31(M31::new(cell.m_top));
+                if c1.m_top > 1 {
+                    a.mtop_od += er.scale_m31(M31::new(c1.m_top - 1));
+                }
+                if c0.mode == CellBoundaryMode::OpenOpen {
+                    a.hoo_ev += er;
+                }
+                if c1.mode == CellBoundaryMode::OpenOpen {
+                    a.hoo_od += er;
+                }
+                let mut col_i = 0usize;
+                for col in inner.d_limbs.iter().take(u_limbs) {
+                    let v0 = col[i0];
+                    let v1 = col[i1];
+                    if v0 != M31::ZERO {
+                        a.col_ev[col_i] += er.scale_m31(v0);
                     }
-                    CellBoundaryMode::OpenOpen => {
-                        c_val -= rho4 * eqr;
+                    if v1 != M31::ZERO {
+                        a.col_od[col_i] += er.scale_m31(v1);
                     }
-                    CellBoundaryMode::ClosedOpen => {
-                        h_co[local] = eqr;
+                    col_i += 1;
+                }
+                for col in inner.q_lo.iter().take(num_carries) {
+                    let v0 = col[i0];
+                    let v1 = col[i1];
+                    if v0 != M31::ZERO {
+                        a.col_ev[col_i] += er.scale_m31(v0);
+                    }
+                    if v1 != M31::ZERO {
+                        a.col_od[col_i] += er.scale_m31(v1);
+                    }
+                    col_i += 1;
+                }
+                if inner.regime == CarryRegime::Wide23 {
+                    for col in inner.q_hi.iter().take(num_carries) {
+                        let v0 = col[i0];
+                        let v1 = col[i1];
+                        if v0 != M31::ZERO {
+                            a.col_ev[col_i] += er.scale_m31(v0);
+                        }
+                        if v1 != M31::ZERO {
+                            a.col_od[col_i] += er.scale_m31(v1);
+                        }
+                        col_i += 1;
                     }
                 }
-                h_const[local] = c_val;
-            } else {
-                h_co[local] = eqr;
+                let m0 = if cc0 { M31::new(c0.m_top) } else { M31::ZERO };
+                let m1 = if cc1 { M31::new(c1.m_top) } else { M31::ZERO };
+                for t in 0..3 {
+                    let s0 = dt[t] + ax[t] * m0;
+                    if s0 != M31::ZERO {
+                        a.bd_ev[u0][t] += er.scale_m31(s0);
+                    }
+                    if t > 0 {
+                        let s1 = dt[t] + ax[t] * m1;
+                        if s1 != M31::ZERO {
+                            a.bd_od[u1][t] += er.scale_m31(s1);
+                        }
+                    }
+                }
             }
         }
-        SetupChunk {
-            eq_live,
-            h_dtop,
-            h_aux,
-            h_co,
-            h_cc,
-            h_const,
-            h_ge_u,
-            h_lt_u,
-            w_lin,
-        }
+        a
     };
 
-    let setup_workers = cc_workers(padded, 1_024);
-    let (
-        mut eq_live,
-        mut h_dtop,
-        mut h_aux,
-        mut h_co,
-        mut h_cc,
-        mut h_const,
-        mut h_ge_u,
-        mut h_lt_u,
-        mut w_lin,
-    ) = if setup_workers <= 1 {
-        let c = build_setup_chunk(0, padded);
-        (
-            c.eq_live, c.h_dtop, c.h_aux, c.h_co, c.h_cc, c.h_const, c.h_ge_u, c.h_lt_u, c.w_lin,
-        )
+    let r0_workers = cc_workers(half, 1_024);
+    let r0_acc = if r0_workers <= 1 {
+        eval_r0_chunk(0, half)
     } else {
-        let chunk = padded.div_ceil(setup_workers);
-        let parts: Vec<SetupChunk> = std::thread::scope(|scope| {
+        let per = half.div_ceil(r0_workers);
+        let parts: Vec<R0V3Acc> = std::thread::scope(|scope| {
             let mut handles = Vec::new();
-            let mut start = 0usize;
-            while start < padded {
-                let len = chunk.min(padded - start);
-                handles.push(scope.spawn(move || build_setup_chunk(start, len)));
-                start += len;
+            let mut j0 = 0usize;
+            while j0 < half {
+                let j1 = (j0 + per).min(half);
+                handles.push(scope.spawn(move || eval_r0_chunk(j0, j1)));
+                j0 = j1;
             }
             handles
                 .into_iter()
                 .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
                 .collect()
         });
-        let mut eq_live = Vec::with_capacity(padded);
-        let mut h_dtop = Vec::with_capacity(padded);
-        let mut h_aux = Vec::with_capacity(padded);
-        let mut h_co = Vec::with_capacity(padded);
-        let mut h_cc = Vec::with_capacity(padded);
-        let mut h_const = Vec::with_capacity(padded);
-        let mut h_ge_u = vec![Vec::with_capacity(padded); u_limbs];
-        let mut h_lt_u = vec![Vec::with_capacity(padded); u_limbs];
-        let mut w_lin = Vec::with_capacity(padded);
-        for p in parts {
-            eq_live.extend(p.eq_live);
-            h_dtop.extend(p.h_dtop);
-            h_aux.extend(p.h_aux);
-            h_co.extend(p.h_co);
-            h_cc.extend(p.h_cc);
-            h_const.extend(p.h_const);
-            for (dst, src) in h_ge_u.iter_mut().zip(p.h_ge_u) {
-                dst.extend(src);
+        let mut iter = parts.into_iter();
+        let mut merged = iter.next().expect("nonempty");
+        for p in iter {
+            for (d, s) in merged.bucket_l_ev.iter_mut().zip(p.bucket_l_ev) {
+                *d += s;
             }
-            for (dst, src) in h_lt_u.iter_mut().zip(p.h_lt_u) {
-                dst.extend(src);
+            for (d, s) in merged.bucket_l_od.iter_mut().zip(p.bucket_l_od) {
+                *d += s;
             }
-            w_lin.extend(p.w_lin);
+            merged.mtop_ev += p.mtop_ev;
+            merged.mtop_od += p.mtop_od;
+            merged.hoo_ev += p.hoo_ev;
+            merged.hoo_od += p.hoo_od;
+            merged.sum_er += p.sum_er;
+            for (d, s) in merged.col_ev.iter_mut().zip(p.col_ev) {
+                *d += s;
+            }
+            for (d, s) in merged.col_od.iter_mut().zip(p.col_od) {
+                *d += s;
+            }
+            for (d, s) in merged.bd_ev.iter_mut().zip(p.bd_ev) {
+                for t in 0..3 {
+                    d[t] += s[t];
+                }
+            }
+            for (d, s) in merged.bd_od.iter_mut().zip(p.bd_od) {
+                for t in 0..3 {
+                    d[t] += s[t];
+                }
+            }
+            for t in 0..3 {
+                merged.ge_ev[t] += p.ge_ev[t];
+                merged.ge_od[t] += p.ge_od[t];
+                merged.co_ev[t] += p.co_ev[t];
+                merged.co_od[t] += p.co_od[t];
+                merged.cc_ev[t] += p.cc_ev[t];
+                merged.cc_od[t] += p.cc_od[t];
+                merged.oo_ev[t] += p.oo_ev[t];
+                merged.oo_od[t] += p.oo_od[t];
+            }
+            merged.gtop_ev += p.gtop_ev;
+            merged.gtop_od += p.gtop_od;
         }
-        (
-            eq_live, h_dtop, h_aux, h_co, h_cc, h_const, h_ge_u, h_lt_u, w_lin,
-        )
+        merged
     };
 
-    let mut eq_r_fold = eq_r.clone();
-    let mut d_u_tbl: Vec<Vec<F>> = Vec::new();
-    let mut d_top_tbl: Vec<F> = Vec::new();
-    let mut aux_tbl: Vec<F> = Vec::new();
-    let mut g_plus_d_tbl: Vec<F> = Vec::new();
+    let mut acc_base = [F::ZERO; 3];
+    let mut w_ev = F::ZERO;
+    let mut w_od = F::ZERO;
+    {
+        let mut ci = 0usize;
+        for &zp in z2_pows.iter().take(u_limbs) {
+            w_ev += zp * r0_acc.col_ev[ci];
+            w_od += zp * r0_acc.col_od[ci];
+            ci += 1;
+        }
+        for &fzp in fz_pows.iter().take(num_carries) {
+            w_ev += fzp * r0_acc.col_ev[ci];
+            w_od += fzp * r0_acc.col_od[ci];
+            ci += 1;
+        }
+        if inner.regime == CarryRegime::Wide23 {
+            for &fzph in fz_hi_pows.iter().take(num_carries) {
+                w_ev += fzph * r0_acc.col_ev[ci];
+                w_od += fzph * r0_acc.col_od[ci];
+                ci += 1;
+            }
+        }
+    }
+    let kb_er = k_bias * r0_acc.sum_er;
+    let two_r1 = r1_c + r1_c;
+    let three_r1 = two_r1 + r1_c;
+    let two_r0 = r0_c + r0_c;
+    acc_base[0] = r0_c * (w_ev - kb_er);
+    acc_base[1] = (two_r1 - r0_c) * (w_od + w_od - w_ev - kb_er);
+    acc_base[2] = (three_r1 - two_r0) * (w_od + w_od + w_od - w_ev - w_ev - kb_er);
+
+    for u in 0..=u_limbs {
+        let z2u = z2_pows[u];
+        acc_base[0] += r0_c * (z2u * r0_acc.bd_ev[u][0]);
+        acc_base[1] += two_r1 * (z2u * r0_acc.bd_od[u][1]) - r0_c * (z2u * r0_acc.bd_ev[u][1]);
+        acc_base[2] += three_r1 * (z2u * r0_acc.bd_od[u][2]) - two_r0 * (z2u * r0_acc.bd_ev[u][2]);
+    }
+
+    let hl_ev = r0_acc
+        .bucket_l_ev
+        .iter()
+        .zip(&z_pows)
+        .fold(F::ZERO, |acc, (&b, &zp)| acc + b * zp);
+    let hl_od = r0_acc
+        .bucket_l_od
+        .iter()
+        .zip(&z_pows)
+        .fold(F::ZERO, |acc, (&b, &zp)| acc + b * zp);
+    let hcst_ev = hl_ev - rho5 * r0_acc.mtop_ev - rho4 * r0_acc.hoo_ev;
+    let hcst_od = hl_od - rho5 * r0_acc.mtop_od - rho4 * r0_acc.hoo_od;
+    acc_base[0] += r0_c * hcst_ev;
+    acc_base[1] += two_r1 * hcst_od - r0_c * hcst_ev;
+    acc_base[2] += three_r1 * hcst_od - two_r0 * hcst_ev;
+
+    if live_rows % 2 == 1 {
+        let j = live_pairs;
+        let i0 = 2 * j;
+        let i1 = i0 + 1;
+        let eqr0 = r0_c * e_r1[j];
+        let c0 = &inner.cells[i0];
+        let eval_wlin = |idx: usize| -> F {
+            let mut lin = -k_bias;
+            for u in 0..u_limbs {
+                let v = inner.d_limbs[u][idx];
+                if v != M31::ZERO {
+                    lin += z2_pows[u].scale_m31(v);
+                }
+            }
+            for s in 0..num_carries {
+                let v = inner.q_lo[s][idx];
+                if v != M31::ZERO {
+                    lin += fz_pows[s].scale_m31(v);
+                }
+            }
+            if inner.regime == CarryRegime::Wide23 {
+                for s in 0..num_carries {
+                    let v = inner.q_hi[s][idx];
+                    if v != M31::ZERO {
+                        lin += fz_hi_pows[s].scale_m31(v);
+                    }
+                }
+            }
+            lin
+        };
+        let eql = interp023(eqr0, F::ZERO);
+        let wl = interp023(eval_wlin(i0), eval_wlin(i1));
+        let hd0 = if c0.u_top == 0 {
+            eqr0
+        } else {
+            eqr0 * z2_pows[c0.u_top]
+        };
+        let hdt = interp023(hd0, F::ZERO);
+        let hax0 = if c0.mode == CellBoundaryMode::ClosedClosed {
+            hd0.scale_m31(M31::new(c0.m_top))
+        } else {
+            F::ZERO
+        };
+        let hax = interp023(hax0, F::ZERO);
+        let mut inner_c = F::ZERO;
+        for off in 0..3 {
+            let d0 = c0.l_digits[off];
+            if d0 != 0 {
+                inner_c += z_pows[c0.l_start + off].scale_m31(M31::from_i64(i64::from(d0)));
+            }
+        }
+        if c0.m_top > 1 {
+            inner_c -= rho5.scale_m31(M31::new(c0.m_top - 1));
+        }
+        if c0.mode == CellBoundaryMode::OpenOpen {
+            inner_c -= rho4;
+        }
+        let hcst = interp023(eqr0 * inner_c, F::ZERO);
+        let dt = interp023_m31(inner.d_top[i0], inner.d_top[i1]);
+        let ax = interp023_m31(inner.aux[i0], inner.aux[i1]);
+        for t in 0..3 {
+            acc_base[t] += eql[t] * wl[t] + hcst[t];
+            if dt[t] != M31::ZERO {
+                acc_base[t] += hdt[t].scale_m31(dt[t]);
+            }
+            if ax[t] != M31::ZERO {
+                acc_base[t] += hax[t].scale_m31(ax[t]);
+            }
+        }
+    }
+
+    let combine_r = |ev: [F; 3], od: [F; 3]| -> [F; 3] {
+        [
+            r0_c * ev[0],
+            two_r1 * od[1] - r0_c * ev[1],
+            three_r1 * od[2] - two_r0 * ev[2],
+        ]
+    };
+    let acc_ge = combine_r(r0_acc.ge_ev, r0_acc.ge_od);
+    let acc_co = combine_r(r0_acc.co_ev, r0_acc.co_od);
+    let acc_cc = combine_r(r0_acc.cc_ev, r0_acc.cc_od);
+    let acc_oo = combine_r(r0_acc.oo_ev, r0_acc.oo_od);
+    let acc_gtop = [
+        r0_c * r0_acc.gtop_ev,
+        (two_r1 - r0_c) * (r0_acc.gtop_od + r0_acc.gtop_od - r0_acc.gtop_ev),
+        (three_r1 - two_r0)
+            * (r0_acc.gtop_od + r0_acc.gtop_od + r0_acc.gtop_od - r0_acc.gtop_ev - r0_acc.gtop_ev),
+    ];
 
     let mut claim = v_w;
     let mut unified_rounds = Vec::with_capacity(n);
     let mut s_star = Vec::with_capacity(n);
 
-    for round_idx in 0..n {
-        let half = eq_live.len() / 2;
-        let workers = cc_workers(half, 512);
+    let combine0 = |t: usize| {
+        acc_base[t]
+            + rho * acc_ge[t]
+            + rho2 * acc_co[t]
+            + rho3 * acc_cc[t]
+            + rho4 * acc_oo[t]
+            + rho5 * acc_gtop[t]
+    };
+    let m0 = combine0(0);
+    let msg0 = [m0, claim - m0, combine0(1), combine0(2)];
+    transcript.absorb_bytes(b"rfc0015-unified-cubic-v3", &scalars_bytes(msg0))?;
+    let r0: F = transcript.squeeze_ext(ChallengePhase::Sumcheck, b"rfc0015-unified-coord-v3")?;
+    claim = eval_cubic(msg0, r0);
+    unified_rounds.push(msg0);
+    s_star.push(r0);
 
-        let eval_r0_range = |j_start: usize, j_end: usize| -> [[F; 3]; 6] {
-            let range = 2 * j_start..2 * j_end;
-            let mut acc_base = F::cubic_pair_dot3(&eq_live[range.clone()], &w_lin[range]);
-            let mut acc_ge = [F::ZERO; 3];
-            let mut acc_co = [F::ZERO; 3];
-            let mut acc_cc = [F::ZERO; 3];
-            let mut acc_oo = [F::ZERO; 3];
-            let mut acc_gtop = [F::ZERO; 3];
-            for j in j_start..j_end {
+    let eq_r = expand_eq_lsb_from_hi(&e_r1, r1_c);
+    if n == 1 {
+        return Ok(UnifiedV3Result {
+            eq_r,
+            unified_rounds,
+            s_star,
+            terminal_claim: claim,
+        });
+    }
+
+    // Build half-size Round-1 tables directly in parallel sharing ONE `(vr10, vr01)` pair.
+    // Algebraic table merges (exact over all remaining rounds 1..n):
+    //   - `h_aux` absorbs `+ rho2 * h_co` (both multiply `aux_tbl`).
+    //   - `h_dtop` absorbs `+ rho5 * eq_r_fold` (both multiply `d_top_tbl`).
+    //   - When `all_live` (`live_rows == padded`), `eq_live == eq_r_fold` identically, so
+    //     `w_lin` absorbs `+ rho5 * g_top` and both `eq_live` and `g_top_tbl` are elided!
+    let all_live = live_rows == inner.padded_rows;
+    let one_m_r0 = F::ONE - r0;
+    let (vr10, vr01) = scale_pair_parallel(&e_r1, r0_c * one_m_r0, r1_c * r0);
+    let r0_z2: Vec<F> = z2_pows[..u_limbs].iter().map(|&p| r0 * p).collect();
+    let r0_fz: Vec<F> = fz_pows.iter().map(|&p| r0 * p).collect();
+    let r0_fz_hi: Vec<F> = fz_hi_pows.iter().map(|&p| r0 * p).collect();
+    let r0_rho5 = r0 * rho5;
+
+    let mut eq_live = if all_live {
+        Vec::new()
+    } else {
+        vec![F::ZERO; half]
+    };
+    let mut w_lin = vec![F::ZERO; half];
+    let mut h_dtop = vec![F::ZERO; half];
+    let mut h_aux = vec![F::ZERO; half];
+    let mut h_cc = vec![F::ZERO; half];
+    let mut h_const = vec![F::ZERO; half];
+    let mut eq_r_fold = vec![F::ZERO; half];
+    let mut h_ge_u = vec![vec![F::ZERO; half]; u_limbs];
+    let mut h_lt_u = vec![vec![F::ZERO; half]; u_limbs];
+    let mut d_top_tbl = vec![F::ZERO; half];
+    let mut aux_tbl = vec![F::ZERO; half];
+    let mut g_top_tbl = if all_live {
+        Vec::new()
+    } else {
+        vec![F::ZERO; half]
+    };
+    let mut d_u_tbl = vec![vec![F::ZERO; half]; u_limbs];
+
+    let fill_folded_chunk = |j_start: usize,
+                             mut eq_live_c: &mut [F],
+                             w_lin_c: &mut [F],
+                             h_dtop_c: &mut [F],
+                             h_aux_c: &mut [F],
+                             h_cc_c: &mut [F],
+                             h_const_c: &mut [F],
+                             eq_rf_c: &mut [F],
+                             d_top_c: &mut [F],
+                             aux_c: &mut [F],
+                             mut gtop_c: &mut [F]| {
+        const BLK: usize = 64;
+        let len_c = w_lin_c.len();
+        let mut h_co_buf = [F::ZERO; BLK];
+        let mut mul_lhs = [F::ZERO; 2 * BLK];
+        let mut mul_rhs = [F::ZERO; 2 * BLK];
+        let mut mul_out = [F::ZERO; 2 * BLK];
+        let mut hc_lhs = [F::ZERO; 2 * BLK];
+        let mut hc_rhs = [F::ZERO; 2 * BLK];
+        let mut hc_out = [F::ZERO; 2 * BLK];
+        let mut off0 = 0usize;
+        while off0 < len_c {
+            let m = BLK.min(len_c - off0);
+            for b in 0..m {
+                let off = off0 + b;
+                let j = j_start + off;
                 let i0 = 2 * j;
                 let i1 = i0 + 1;
-                let hdt = interp023(h_dtop[i0], h_dtop[i1]);
-                let dt = interp023_m31(inner.d_top[i0], inner.d_top[i1]);
-                let hax = interp023(h_aux[i0], h_aux[i1]);
-                let ax = interp023_m31(inner.aux[i0], inner.aux[i1]);
-                let hco = interp023(h_co[i0], h_co[i1]);
-                let hcc = interp023(h_cc[i0], h_cc[i1]);
-                let hcst = interp023(h_const[i0], h_const[i1]);
-                let eqf = interp023(eq_r_fold[i0], eq_r_fold[i1]);
-                let gd0 = witness.g_top[i0] + inner.d_top[i0];
-                let gd1 = witness.g_top[i1] + inner.d_top[i1];
-                let gd = interp023_m31(gd0, gd1);
+                let c0 = &inner.cells[i0];
+                let c1 = &inner.cells[i1];
+                let live0 = i0 < live_rows;
+                let live1 = i1 < live_rows;
 
-                let mut sum_lt = [F::ZERO; 3];
+                let dt0 = inner.d_top[i0];
+                let dt1 = inner.d_top[i1];
+                d_top_c[off] = F::from_m31(dt0) + r0.scale_m31(dt1 - dt0);
+                let ax0 = inner.aux[i0];
+                let ax1 = inner.aux[i1];
+                aux_c[off] = F::from_m31(ax0) + r0.scale_m31(ax1 - ax0);
+
+                let g0 = witness.g_top[i0];
+                let g1 = witness.g_top[i1];
+                let mut lin = -k_bias;
+                if all_live {
+                    lin += rho5.scale_m31(g0) + r0_rho5.scale_m31(g1 - g0);
+                } else {
+                    gtop_c[off] = F::from_m31(g0) + r0.scale_m31(g1 - g0);
+                }
                 for u in 0..u_limbs {
-                    let du0 = inner.d_limbs[u][i0];
-                    let du1 = inner.d_limbs[u][i1];
-                    if du0 == M31::ZERO && du1 == M31::ZERO {
-                        continue;
+                    let a = inner.d_limbs[u][i0];
+                    let d = inner.d_limbs[u][i1] - a;
+                    if a != M31::ZERO {
+                        lin += z2_pows[u].scale_m31(a);
                     }
-                    let du = interp023_m31(du0, du1);
-                    let hge = interp023(h_ge_u[u][i0], h_ge_u[u][i1]);
-                    let hlt = interp023(h_lt_u[u][i0], h_lt_u[u][i1]);
-                    for t in 0..3 {
-                        if du[t] != M31::ZERO {
-                            acc_ge[t] += hge[t].scale_m31(du[t]);
-                            sum_lt[t] += hlt[t].scale_m31(du[t]);
+                    if d != M31::ZERO {
+                        lin += r0_z2[u].scale_m31(d);
+                    }
+                }
+                for s in 0..num_carries {
+                    let a = inner.q_lo[s][i0];
+                    let d = inner.q_lo[s][i1] - a;
+                    if a != M31::ZERO {
+                        lin += fz_pows[s].scale_m31(a);
+                    }
+                    if d != M31::ZERO {
+                        lin += r0_fz[s].scale_m31(d);
+                    }
+                }
+                if inner.regime == CarryRegime::Wide23 {
+                    for s in 0..num_carries {
+                        let a = inner.q_hi[s][i0];
+                        let d = inner.q_hi[s][i1] - a;
+                        if a != M31::ZERO {
+                            lin += fz_hi_pows[s].scale_m31(a);
+                        }
+                        if d != M31::ZERO {
+                            lin += r0_fz_hi[s].scale_m31(d);
                         }
                     }
                 }
-                for t in 0..3 {
-                    acc_base[t] += hcst[t];
-                    if dt[t] != M31::ZERO {
-                        acc_base[t] += hdt[t].scale_m31(dt[t]);
+                w_lin_c[off] = lin;
+
+                let a_r = vr10[j];
+                let b_r = vr01[j];
+                let eqrf = a_r + b_r;
+                eq_rf_c[off] = eqrf;
+                if !all_live {
+                    let mut eql = F::ZERO;
+                    if live0 {
+                        eql += a_r;
                     }
-                    if ax[t] != M31::ZERO {
-                        acc_base[t] += hax[t].scale_m31(ax[t]);
-                        acc_co[t] += hco[t].scale_m31(ax[t]);
-                        let ax_m1 = ax[t] - M31::ONE;
-                        if ax_m1 != M31::ZERO {
-                            acc_cc[t] += hcc[t].scale_m31(ax[t] * ax_m1);
+                    if live1 {
+                        eql += b_r;
+                    }
+                    eq_live_c[off] = eql;
+                }
+
+                let cc0 = live0 && c0.mode == CellBoundaryMode::ClosedClosed;
+                let cc1 = live1 && c1.mode == CellBoundaryMode::ClosedClosed;
+                let mut hco = F::ZERO;
+                if !live0 || c0.mode == CellBoundaryMode::ClosedOpen {
+                    hco += a_r;
+                }
+                if !live1 || c1.mode == CellBoundaryMode::ClosedOpen {
+                    hco += b_r;
+                }
+                h_co_buf[b] = hco;
+                let mut hcc = F::ZERO;
+                if cc0 {
+                    hcc += a_r;
+                }
+                if cc1 {
+                    hcc += b_r;
+                }
+                h_cc_c[off] = hcc;
+
+                // Queue 2-lane `hd0 = a_r * z2[u0]` and `hd1 = b_r * z2[u1]` for 8-wide SoA mul.
+                mul_lhs[2 * b] = if live0 { a_r } else { F::ZERO };
+                mul_rhs[2 * b] = if live0 { z2_pows[c0.u_top] } else { F::ZERO };
+                mul_lhs[2 * b + 1] = if live1 { b_r } else { F::ZERO };
+                mul_rhs[2 * b + 1] = if live1 { z2_pows[c1.u_top] } else { F::ZERO };
+
+                // Queue `c_in0` and `c_in1` for 8-wide SoA `a_r * c_in0 + b_r * c_in1`.
+                let mut c_in0 = F::ZERO;
+                if live0 {
+                    for off_l in 0..3 {
+                        let digit = c0.l_digits[off_l];
+                        if digit != 0 {
+                            c_in0 += z_pows[c0.l_start + off_l]
+                                .scale_m31(M31::from_i64(i64::from(digit)));
                         }
-                        let mut inner_oo = sum_lt[t];
-                        if dt[t] != M31::ZERO {
-                            inner_oo += eqf[t].scale_m31(dt[t]);
+                    }
+                    if c0.m_top > 1 {
+                        c_in0 -= rho5.scale_m31(M31::new(c0.m_top - 1));
+                    }
+                    if c0.mode == CellBoundaryMode::OpenOpen {
+                        c_in0 -= rho4;
+                    }
+                }
+                let mut c_in1 = F::ZERO;
+                if live1 {
+                    for off_l in 0..3 {
+                        let digit = c1.l_digits[off_l];
+                        if digit != 0 {
+                            c_in1 += z_pows[c1.l_start + off_l]
+                                .scale_m31(M31::from_i64(i64::from(digit)));
                         }
-                        acc_oo[t] += inner_oo.scale_m31(ax[t]);
                     }
-                    if gd[t] != M31::ZERO {
-                        acc_gtop[t] += eqf[t].scale_m31(gd[t]);
+                    if c1.m_top > 1 {
+                        c_in1 -= rho5.scale_m31(M31::new(c1.m_top - 1));
                     }
+                    if c1.mode == CellBoundaryMode::OpenOpen {
+                        c_in1 -= rho4;
+                    }
+                }
+                hc_lhs[2 * b] = a_r;
+                hc_rhs[2 * b] = c_in0;
+                hc_lhs[2 * b + 1] = b_r;
+                hc_rhs[2 * b + 1] = c_in1;
+            }
+            // 8-wide SoA Toom-4 multiplies for `hd0/hd1` and `h_const`!
+            F::mul_slices_into(&mul_lhs[..2 * m], &mul_rhs[..2 * m], &mut mul_out[..2 * m]);
+            F::mul_slices_into(&hc_lhs[..2 * m], &hc_rhs[..2 * m], &mut hc_out[..2 * m]);
+            for b in 0..m {
+                let off = off0 + b;
+                let j = j_start + off;
+                let i0 = 2 * j;
+                let i1 = i0 + 1;
+                let c0 = &inner.cells[i0];
+                let c1 = &inner.cells[i1];
+                let hd0 = mul_out[2 * b];
+                let hd1 = mul_out[2 * b + 1];
+                h_dtop_c[off] = hd0 + hd1;
+                let mut ha = F::ZERO;
+                if i0 < live_rows && c0.mode == CellBoundaryMode::ClosedClosed {
+                    ha += hd0.scale_m31(M31::new(c0.m_top));
+                }
+                if i1 < live_rows && c1.mode == CellBoundaryMode::ClosedClosed {
+                    ha += hd1.scale_m31(M31::new(c1.m_top));
+                }
+                h_aux_c[off] = ha;
+                h_const_c[off] = hc_out[2 * b] + hc_out[2 * b + 1];
+            }
+            // Fold `+ rho2 * h_co` into `h_aux_c` and `+ rho5 * eq_r_fold` into `h_dtop_c`.
+            F::add_scaled_slice(&mut h_aux_c[off0..off0 + m], &h_co_buf[..m], rho2);
+            F::add_scaled_slice(
+                &mut h_dtop_c[off0..off0 + m],
+                &eq_rf_c[off0..off0 + m],
+                rho5,
+            );
+            off0 += m;
+        }
+        let _ = (&mut eq_live_c, &mut gtop_c);
+    };
+
+    let fill_workers = cc_workers(half, 1_024);
+    if fill_workers <= 1 {
+        fill_folded_chunk(
+            0,
+            &mut eq_live,
+            &mut w_lin,
+            &mut h_dtop,
+            &mut h_aux,
+            &mut h_cc,
+            &mut h_const,
+            &mut eq_r_fold,
+            &mut d_top_tbl,
+            &mut aux_tbl,
+            &mut g_top_tbl,
+        );
+        for u in 0..u_limbs {
+            let src = &inner.d_limbs[u];
+            for j in 0..half {
+                let i0 = 2 * j;
+                let i1 = i0 + 1;
+                d_u_tbl[u][j] = F::from_m31(src[i0]) + r0.scale_m31(src[i1] - src[i0]);
+                if u >= inner.cells[i0].u_top {
+                    h_ge_u[u][j] += vr10[j];
+                } else {
+                    h_lt_u[u][j] += vr10[j];
+                }
+                if u >= inner.cells[i1].u_top {
+                    h_ge_u[u][j] += vr01[j];
+                } else {
+                    h_lt_u[u][j] += vr01[j];
                 }
             }
-            [acc_base, acc_ge, acc_co, acc_cc, acc_oo, acc_gtop]
-        };
+        }
+    } else {
+        let per = half.div_ceil(fill_workers);
+        let vr10_ref = &vr10;
+        let vr01_ref = &vr01;
+        std::thread::scope(|scope| {
+            let mut j0 = 0usize;
+            let mut eql_rem = eq_live.as_mut_slice();
+            let mut gtop_rem = g_top_tbl.as_mut_slice();
+            for (((((((c_wl, c_hdt), c_hax), c_hcc), c_hcst), c_eqrf), c_dt), c_ax) in w_lin
+                .chunks_mut(per)
+                .zip(h_dtop.chunks_mut(per))
+                .zip(h_aux.chunks_mut(per))
+                .zip(h_cc.chunks_mut(per))
+                .zip(h_const.chunks_mut(per))
+                .zip(eq_r_fold.chunks_mut(per))
+                .zip(d_top_tbl.chunks_mut(per))
+                .zip(aux_tbl.chunks_mut(per))
+            {
+                let clen = c_wl.len();
+                let (c_eql, rest_eql) = if all_live {
+                    (&mut [][..], eql_rem)
+                } else {
+                    eql_rem.split_at_mut(clen)
+                };
+                eql_rem = rest_eql;
+                let (c_gtop, rest_gtop) = if all_live {
+                    (&mut [][..], gtop_rem)
+                } else {
+                    gtop_rem.split_at_mut(clen)
+                };
+                gtop_rem = rest_gtop;
+                let start = j0;
+                j0 += clen;
+                let f = &fill_folded_chunk;
+                scope.spawn(move || {
+                    f(
+                        start, c_eql, c_wl, c_hdt, c_hax, c_hcc, c_hcst, c_eqrf, c_dt, c_ax, c_gtop,
+                    )
+                });
+            }
+            for (u, ((ge_u, lt_u), du_t)) in h_ge_u
+                .iter_mut()
+                .zip(h_lt_u.iter_mut())
+                .zip(d_u_tbl.iter_mut())
+                .enumerate()
+            {
+                let src = &inner.d_limbs[u];
+                scope.spawn(move || {
+                    for j in 0..half {
+                        let i0 = 2 * j;
+                        let i1 = i0 + 1;
+                        du_t[j] = F::from_m31(src[i0]) + r0.scale_m31(src[i1] - src[i0]);
+                        if u >= inner.cells[i0].u_top {
+                            ge_u[j] += vr10_ref[j];
+                        } else {
+                            lt_u[j] += vr10_ref[j];
+                        }
+                        if u >= inner.cells[i1].u_top {
+                            ge_u[j] += vr01_ref[j];
+                        } else {
+                            lt_u[j] += vr01_ref[j];
+                        }
+                    }
+                });
+            }
+        });
+    }
 
-        let eval_rn_range = |j_start: usize, j_end: usize| -> [[F; 3]; 6] {
+    for _round_idx in 1..n {
+        let half = w_lin.len() / 2;
+        let workers = cc_workers(half, 512);
+
+        let eval_rn_range = |j_start: usize, j_end: usize| -> [[F; 3]; 4] {
             let range = 2 * j_start..2 * j_end;
-            let mut acc_base = F::cubic_pair_dot3(&eq_live[range.clone()], &w_lin[range.clone()]);
+            let mut acc_base = if all_live {
+                F::cubic_pair_dot3(&eq_r_fold[range.clone()], &w_lin[range.clone()])
+            } else {
+                let a = F::cubic_pair_dot3(&eq_live[range.clone()], &w_lin[range.clone()]);
+                let g = F::cubic_pair_dot3(&eq_r_fold[range.clone()], &g_top_tbl[range.clone()]);
+                [a[0] + rho5 * g[0], a[1] + rho5 * g[1], a[2] + rho5 * g[2]]
+            };
             let b_dt = F::cubic_pair_dot3(&h_dtop[range.clone()], &d_top_tbl[range.clone()]);
             let b_ax = F::cubic_pair_dot3(&h_aux[range.clone()], &aux_tbl[range.clone()]);
             for t in 0..3 {
@@ -1021,44 +1600,31 @@ fn run_unified_rounding_sumcheck_v3(
                     acc_ge[t] += g[t];
                 }
             }
-            let acc_co = F::cubic_pair_dot3(&h_co[range.clone()], &aux_tbl[range.clone()]);
-            let acc_gtop =
-                F::cubic_pair_dot3(&eq_r_fold[range.clone()], &g_plus_d_tbl[range.clone()]);
             let hlt_slices: Vec<&[F]> = h_lt_u.iter().map(|v| &v[range.clone()]).collect();
             let du_slices: Vec<&[F]> = d_u_tbl.iter().map(|v| &v[range.clone()]).collect();
-            let zero_oo = vec![F::ZERO; 2 * (j_end - j_start)];
             let (acc_cc, acc_oo) = F::unified_cubic_cc_oo_sum(
                 &h_cc[range.clone()],
-                &zero_oo,
+                &[],
                 &eq_r_fold[range.clone()],
                 &d_top_tbl[range.clone()],
                 &aux_tbl[range],
                 &hlt_slices,
                 &du_slices,
             );
-            [acc_base, acc_ge, acc_co, acc_cc, acc_oo, acc_gtop]
+            [acc_base, acc_ge, acc_cc, acc_oo]
         };
 
-        let [acc_base, acc_ge, acc_co, acc_cc, acc_oo, acc_gtop] = if workers <= 1 {
-            if round_idx == 0 {
-                eval_r0_range(0, half)
-            } else {
-                eval_rn_range(0, half)
-            }
+        let [acc_base, acc_ge, acc_cc, acc_oo] = if workers <= 1 {
+            eval_rn_range(0, half)
         } else {
             let per = half.div_ceil(workers);
-            let parts: Vec<[[F; 3]; 6]> = std::thread::scope(|scope| {
+            let parts: Vec<[[F; 3]; 4]> = std::thread::scope(|scope| {
                 let mut handles = Vec::new();
                 let mut j0 = 0usize;
                 while j0 < half {
                     let j1 = (j0 + per).min(half);
-                    if round_idx == 0 {
-                        let f = &eval_r0_range;
-                        handles.push(scope.spawn(move || f(j0, j1)));
-                    } else {
-                        let f = &eval_rn_range;
-                        handles.push(scope.spawn(move || f(j0, j1)));
-                    }
+                    let f = &eval_rn_range;
+                    handles.push(scope.spawn(move || f(j0, j1)));
                     j0 = j1;
                 }
                 handles
@@ -1066,9 +1632,9 @@ fn run_unified_rounding_sumcheck_v3(
                     .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
                     .collect()
             });
-            let mut merged = [[F::ZERO; 3]; 6];
+            let mut merged = [[F::ZERO; 3]; 4];
             for p in parts {
-                for k in 0..6 {
+                for k in 0..4 {
                     for t in 0..3 {
                         merged[k][t] += p[k][t];
                     }
@@ -1077,14 +1643,8 @@ fn run_unified_rounding_sumcheck_v3(
             merged
         };
 
-        let combine = |t: usize| {
-            acc_base[t]
-                + rho * acc_ge[t]
-                + rho2 * acc_co[t]
-                + rho3 * acc_cc[t]
-                + rho4 * acc_oo[t]
-                + rho5 * acc_gtop[t]
-        };
+        let combine =
+            |t: usize| acc_base[t] + rho * acc_ge[t] + rho3 * acc_cc[t] + rho4 * acc_oo[t];
         let m0 = combine(0);
         let msg = [m0, claim - m0, combine(1), combine(2)];
         transcript.absorb_bytes(b"rfc0015-unified-cubic-v3", &scalars_bytes(msg))?;
@@ -1093,60 +1653,50 @@ fn run_unified_rounding_sumcheck_v3(
         unified_rounds.push(msg);
         s_star.push(r);
 
-        if round_idx == 0 {
-            d_u_tbl = inner
-                .d_limbs
-                .iter()
-                .map(|col| fold_m31_lsb_slice(col, r))
-                .collect();
-            d_top_tbl = fold_m31_lsb_slice(&inner.d_top, r);
-            aux_tbl = fold_m31_lsb_slice(&inner.aux, r);
-            let g_plus_d_m31: Vec<M31> = witness
-                .g_top
-                .iter()
-                .zip(&inner.d_top)
-                .map(|(&g, &d)| g + d)
-                .collect();
-            g_plus_d_tbl = fold_m31_lsb_slice(&g_plus_d_m31, r);
-        } else {
-            for tbl in &mut d_u_tbl {
-                fold_ext_lsb(tbl, r);
-            }
-            fold_ext_lsb(&mut d_top_tbl, r);
-            fold_ext_lsb(&mut aux_tbl, r);
-            fold_ext_lsb(&mut g_plus_d_tbl, r);
-        }
-
         if !cfg!(miri) && half >= 512 {
             std::thread::scope(|scope| {
-                scope.spawn(|| fold_ext_lsb_in_place(&mut eq_live, r));
+                if !all_live {
+                    scope.spawn(|| fold_ext_lsb_in_place(&mut eq_live, r));
+                    scope.spawn(|| fold_ext_lsb_in_place(&mut g_top_tbl, r));
+                }
                 scope.spawn(|| fold_ext_lsb_in_place(&mut w_lin, r));
                 scope.spawn(|| fold_ext_lsb_in_place(&mut h_dtop, r));
                 scope.spawn(|| fold_ext_lsb_in_place(&mut h_aux, r));
-                scope.spawn(|| fold_ext_lsb_in_place(&mut h_co, r));
                 scope.spawn(|| fold_ext_lsb_in_place(&mut h_cc, r));
                 scope.spawn(|| fold_ext_lsb_in_place(&mut h_const, r));
                 scope.spawn(|| fold_ext_lsb_in_place(&mut eq_r_fold, r));
+                scope.spawn(|| fold_ext_lsb_in_place(&mut d_top_tbl, r));
+                scope.spawn(|| fold_ext_lsb_in_place(&mut aux_tbl, r));
                 for tbl in &mut h_ge_u {
                     scope.spawn(move || fold_ext_lsb_in_place(tbl, r));
                 }
                 for tbl in &mut h_lt_u {
                     scope.spawn(move || fold_ext_lsb_in_place(tbl, r));
                 }
+                for tbl in &mut d_u_tbl {
+                    scope.spawn(move || fold_ext_lsb_in_place(tbl, r));
+                }
             });
         } else {
-            fold_ext_lsb_in_place(&mut eq_live, r);
+            if !all_live {
+                fold_ext_lsb_in_place(&mut eq_live, r);
+                fold_ext_lsb_in_place(&mut g_top_tbl, r);
+            }
             fold_ext_lsb_in_place(&mut w_lin, r);
             fold_ext_lsb_in_place(&mut h_dtop, r);
             fold_ext_lsb_in_place(&mut h_aux, r);
-            fold_ext_lsb_in_place(&mut h_co, r);
             fold_ext_lsb_in_place(&mut h_cc, r);
             fold_ext_lsb_in_place(&mut h_const, r);
             fold_ext_lsb_in_place(&mut eq_r_fold, r);
+            fold_ext_lsb_in_place(&mut d_top_tbl, r);
+            fold_ext_lsb_in_place(&mut aux_tbl, r);
             for tbl in &mut h_ge_u {
                 fold_ext_lsb_in_place(tbl, r);
             }
             for tbl in &mut h_lt_u {
+                fold_ext_lsb_in_place(tbl, r);
+            }
+            for tbl in &mut d_u_tbl {
                 fold_ext_lsb_in_place(tbl, r);
             }
         }
@@ -1255,8 +1805,9 @@ pub fn prove_stage_b_compact_rounding(
 
     // 6. range_16 GKR (including committed g_top and y_words) -> r_lut_16_row.
     let q16 = witness.build_range16_queries()?;
+    let live16 = (num_carries + 3) * inner.padded_rows;
     let (range16_gkr, r_lut_16) =
-        prove_fraction_tree(transcript, b"rfc0015-range16-root", &q16, alpha_16)?;
+        prove_fraction_tree_padded(transcript, b"rfc0015-range16-root", &q16, live16, alpha_16)?;
     let r_lut_16_row = &r_lut_16[..n];
     let eq_16 = build_eq_table_lsb(r_lut_16_row);
     let col_evals_at_lut16 = eval_committed_cols_with_eq(&committed_cols, &eq_16);
@@ -1389,8 +1940,14 @@ pub fn prove_stage_b_compact_rounding(
     let (range14_gkr, r_lut_14_row, eq_14, col_evals_at_lut14) = if q14.is_empty() {
         (None, None, None, Vec::new())
     } else {
-        let (proof14, r_lut_14) =
-            prove_fraction_tree(transcript, b"rfc0015-range14-root", &q14, alpha_14)?;
+        let live14 = inner.range14_column_count() * inner.padded_rows;
+        let (proof14, r_lut_14) = prove_fraction_tree_padded(
+            transcript,
+            b"rfc0015-range14-root",
+            &q14,
+            live14,
+            alpha_14,
+        )?;
         let row_pt = r_lut_14[..n].to_vec();
         let eq14 = build_eq_table_lsb(&row_pt);
         let evals14 = eval_committed_cols_with_eq(&committed_cols, &eq14);
