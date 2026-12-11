@@ -61,7 +61,8 @@ pub use odd_tail::{
 };
 pub use slack_packed::{slack_packed_fresh, SlackPackedFresh};
 pub use udr::{
-    compute_policy3_udr_pcs_error, LigeritoLevelSpec, PcsQuerySchedule, PcsSoundnessRegime,
-    RecursivePcsSchedule, UdrError, WITNESS_L0_LOG_DOMAIN, WITNESS_RATE_3_4_Q0,
+    compute_policy3_certified_l0_error, compute_policy3_udr_pcs_error, optimal_q44_cap_depth,
+    optimal_recursive_tail_schedule, L0CodewordMode, LigeritoLevelSpec, PcsQuerySchedule,
+    PcsSoundnessRegime, RecursivePcsSchedule, UdrError, WITNESS_L0_LOG_DOMAIN, WITNESS_RATE_3_4_Q0,
     WITNESS_RATE_3_4_QC,
 };

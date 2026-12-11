@@ -1,5 +1,6 @@
 //! The enclosing statement supplies the message counts, field and source
 //! geometry. A Q44 opening is parsed only after its challenge barrier.
+pub(super) mod batched;
 use super::*;
 use crate::merkle_q44::{CompactL0Layout, Q44VerificationPlan};
 use oboro_core::wire::{WireCursor, WireError};

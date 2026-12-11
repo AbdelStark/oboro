@@ -1,9 +1,13 @@
 //! Per-level accounting for the proposed dyadic recursive schedule.
 
-use super::{check_policy, CodeGeometry, PcsSoundnessRegime, UdrError};
+use super::{
+    check_policy, field_error, optimal_q44_cap_depth, CodeGeometry, L0CodewordMode,
+    PcsQuerySchedule, PcsSoundnessRegime, UdrError,
+};
 use crate::merkle_q44::Q44QueryPlan;
+use crate::wire::MAX_OPENINGS;
 use oboro_core::transcript::{binary64_power_of_two, round_error_up};
-use oboro_core::ExtensionField;
+use oboro_core::{ExtensionField, WireLimits};
 
 /// Dyadic matrix with R = 2^log_rows, C = 2^log_cols and N = C * 2^blowup_bits.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,11 +29,22 @@ pub struct RecursivePcsSchedule {
 }
 
 impl RecursivePcsSchedule {
-    /// Checks geometry and the aggregate folding and column-query budget in F.
+    /// Checks geometry and the aggregate folding and column-query budget in F for
+    /// uncertified commitments across ALL levels (`L0..L_k`).
     /// Additional interlevel claim reductions need their own protocol and budget
     /// before a verifier can use a recursive proof (RFC-0003 §2).
     pub fn validate<F: ExtensionField>(&self) -> Result<(), UdrError> {
-        let error = self.soundness_error::<F>()?;
+        self.validate_with_l0_mode::<F>(L0CodewordMode::Uncertified)
+    }
+
+    /// Checks geometry and the aggregate Policy 3 budget in `F` using explicit `l0_mode`
+    /// at Level 0 and unconditionally [`L0CodewordMode::Uncertified`] (`far_ratio` + proximity)
+    /// on EVERY successor level `L1..L_k`.
+    pub fn validate_with_l0_mode<F: ExtensionField>(
+        &self,
+        l0_mode: L0CodewordMode,
+    ) -> Result<(), UdrError> {
+        let error = self.soundness_error_with_l0_mode::<F>(l0_mode)?;
         let bits = i32::try_from(self.target_bits).unwrap_or(i32::MAX);
         if error > binary64_power_of_two(-bits) {
             return Err(UdrError::InsufficientPcsTargetBits {
@@ -42,6 +57,16 @@ impl RecursivePcsSchedule {
     /// Sums the per-level folding and sampling error bounds for uncertified
     /// commitments. Returns the sum even if it exceeds the requested budget.
     pub fn soundness_error<F: ExtensionField>(&self) -> Result<f64, UdrError> {
+        self.soundness_error_with_l0_mode::<F>(L0CodewordMode::Uncertified)
+    }
+
+    /// Sums per-level Policy 3 error bounds with explicit `l0_mode` at Level 0.
+    /// Every successor level `index >= 1` ALWAYS charges the full uncertified
+    /// `max(far_ratio, near_ratio)^q + proximity` bound.
+    pub fn soundness_error_with_l0_mode<F: ExtensionField>(
+        &self,
+        l0_mode: L0CodewordMode,
+    ) -> Result<f64, UdrError> {
         check_policy(self.regime, self.target_bits)?;
         let last = self
             .levels
@@ -93,7 +118,11 @@ impl RecursivePcsSchedule {
                 }
             })?;
             let geometry = CodeGeometry::new(1usize << level.log_cols, 1usize << depth)?;
-            let bound = geometry.level_error::<F>(level.log_rows, level.q_queries)?;
+            let bound = if index == 0 && l0_mode == L0CodewordMode::RegisteredExactCodeword {
+                geometry.certified_l0_error(level.q_queries)?
+            } else {
+                geometry.level_error::<F>(level.log_rows, level.q_queries)?
+            };
             total = if index == 0 {
                 bound
             } else {
@@ -102,6 +131,244 @@ impl RecursivePcsSchedule {
         }
         Ok(total)
     }
+}
+
+fn expected_distinct_leaves(depth: u32, q: usize) -> f64 {
+    let n = (1u64 << depth) as f64;
+    n * (1.0 - (1.0 - 1.0 / n).powi(q as i32))
+}
+
+fn expected_q44_siblings(depth: u32, q: usize) -> f64 {
+    let n = (1u64 << depth) as f64;
+    let mut total = 0.0;
+    for h in 0..depth {
+        let s = (1u64 << h) as f64;
+        let p0 = (1.0 - s / n).powi(q as i32);
+        let p00 = (1.0 - (2.0 * s) / n).powi(q as i32);
+        total += ((1u64 << (depth - h)) as f64) * (p0 - p00);
+    }
+    total
+}
+
+/// Deterministic dynamic program producing the minimum-expected-compact-byte **UNCERTIFIED**
+/// (`far_ratio` + proximity, unconditional Policy 3 `e < D/3`) recursive tail `L1..L_k` starting
+/// from Level-0 width `2^{l0_log_cols}` (`2 <= l0_log_cols <= 24`) down to a terminal vector of
+/// at most `2^8 = 256` coefficients (`1 <= tail.len() <= 8`).
+///
+/// Every returned level `tail[i]` has `level = (i + 1) as u8`, `cap_depth = optimal_q44_cap_depth`,
+/// and `q_queries` derived from `PcsQuerySchedule::compute(...).q_cert` (`far_ratio`). The
+/// aggregate uncertified error across all tail levels + interlevel reductions is verified
+/// fail-closed against `2^{-target_bits}` (`target_bits >= 360`).
+pub fn optimal_recursive_tail_schedule<F: ExtensionField>(
+    l0_log_cols: u32,
+    max_blowup_bits: u32,
+    target_bits: u32,
+) -> Result<Vec<LigeritoLevelSpec>, UdrError> {
+    check_policy(PcsSoundnessRegime::UnconditionalPolicy3Udr, target_bits)?;
+    if !(2..=24).contains(&l0_log_cols) || !(1..=4).contains(&max_blowup_bits) {
+        return Err(UdrError::InvalidRecursiveSchedule {
+            reason: "tail optimizer requires l0_log_cols in 2..=24 and max_blowup_bits in 1..=4",
+        });
+    }
+    let limits = WireLimits::default();
+    let max_active_rows = limits.max_active_rows as usize;
+    let packed_scalar_bytes = (F::DEGREE * 31).div_ceil(8);
+    // Reserve 4 bits of union slack across <= 8 recursive tail levels + reduction charges.
+    let level_target = target_bits.saturating_add(4);
+
+    let mut q_table = [[0usize; 5]; 25];
+    for (c, row) in q_table.iter_mut().enumerate().skip(1) {
+        for (b, slot) in row
+            .iter_mut()
+            .enumerate()
+            .take(max_blowup_bits as usize + 1)
+            .skip(1)
+        {
+            if c + b > 24 {
+                continue;
+            }
+            if let Ok(sched) = PcsQuerySchedule::compute(
+                PcsSoundnessRegime::UnconditionalPolicy3Udr,
+                1usize << c,
+                1usize << (c + b),
+                level_target,
+            ) {
+                if sched.q_cert <= MAX_OPENINGS {
+                    *slot = sched.q_cert;
+                }
+            }
+        }
+    }
+
+    type TailEntry = (f64, Vec<(u32, u32, u32, usize)>);
+    // dp[levels_left][prev_c] = min compact bytes to finish from width 2^{prev_c} in <= levels_left levels.
+    let mut dp: Vec<Vec<Option<TailEntry>>> = vec![vec![None; 25]; 9];
+    for (prev_c, slot) in dp[0].iter_mut().enumerate().take(9).skip(1) {
+        *slot = Some((
+            ((1usize << prev_c) * packed_scalar_bytes) as f64,
+            Vec::new(),
+        ));
+    }
+    for lvls_left in 1..=8 {
+        for prev_c in 2..=(l0_log_cols as usize) {
+            let mut best: Option<TailEntry> = if prev_c <= 8 {
+                Some((
+                    ((1usize << prev_c) * packed_scalar_bytes) as f64,
+                    Vec::new(),
+                ))
+            } else {
+                None
+            };
+            let max_r = (prev_c - 1).min(9);
+            for r in 1..=max_r {
+                if (1usize << r).saturating_mul(F::DEGREE) > max_active_rows
+                    || r > usize::from(limits.max_sumcheck_rounds)
+                {
+                    continue;
+                }
+                let nc = prev_c - r;
+                for (b, &q) in q_table[nc]
+                    .iter()
+                    .enumerate()
+                    .take(max_blowup_bits as usize + 1)
+                    .skip(1)
+                {
+                    if q == 0 {
+                        continue;
+                    }
+                    let Some((sub_cost, ref sub_path)) = dp[lvls_left - 1][nc] else {
+                        continue;
+                    };
+                    let depth = (nc + b) as u32;
+                    let leaves = expected_distinct_leaves(depth, q);
+                    let siblings = expected_q44_siblings(depth, q);
+                    let col_bytes = ((1usize << r) * F::DEGREE * 31).div_ceil(8);
+                    // 64 B successor root + r compact quadratic rounds (2 packed scalars/round)
+                    // + Q44 leaves/salts/siblings.
+                    let level_cost = leaves * (col_bytes + 64) as f64
+                        + siblings * 64.0
+                        + 64.0
+                        + (r * 2 * packed_scalar_bytes) as f64;
+                    let cost = level_cost + sub_cost;
+                    let is_better = match &best {
+                        None => true,
+                        Some((best_c, _)) => cost + 1e-6 < *best_c,
+                    };
+                    if is_better {
+                        let mut path = Vec::with_capacity(1 + sub_path.len());
+                        path.push((r as u32, nc as u32, b as u32, q));
+                        path.extend_from_slice(sub_path);
+                        best = Some((cost, path));
+                    }
+                }
+            }
+            dp[lvls_left][prev_c] = best;
+        }
+    }
+
+    // Require at least 1 tail level (`L1`) so the L0 fold is committed before terminal opening.
+    let mut best_tail: Option<TailEntry> = None;
+    let c0 = l0_log_cols as usize;
+    let max_r1 = (c0 - 1).min(9);
+    for r1 in 1..=max_r1 {
+        if (1usize << r1).saturating_mul(F::DEGREE) > max_active_rows
+            || r1 > usize::from(limits.max_sumcheck_rounds)
+        {
+            continue;
+        }
+        let c1 = c0 - r1;
+        for (b1, &q1) in q_table[c1]
+            .iter()
+            .enumerate()
+            .take(max_blowup_bits as usize + 1)
+            .skip(1)
+        {
+            if q1 == 0 {
+                continue;
+            }
+            let Some((sub_cost, ref sub_path)) = dp[7][c1] else {
+                continue;
+            };
+            let depth = (c1 + b1) as u32;
+            let leaves = expected_distinct_leaves(depth, q1);
+            let siblings = expected_q44_siblings(depth, q1);
+            let col_bytes = ((1usize << r1) * F::DEGREE * 31).div_ceil(8);
+            let l1_cost = leaves * (col_bytes + 64) as f64
+                + siblings * 64.0
+                + 64.0
+                + (r1 * 2 * packed_scalar_bytes) as f64;
+            let total_cost = l1_cost + sub_cost;
+            let is_better = match &best_tail {
+                None => true,
+                Some((best_c, _)) => total_cost + 1e-6 < *best_c,
+            };
+            if !is_better {
+                continue;
+            }
+            let mut candidate = Vec::with_capacity(1 + sub_path.len());
+            candidate.push((r1 as u32, c1 as u32, b1 as u32, q1));
+            candidate.extend_from_slice(sub_path);
+            let specs: Vec<LigeritoLevelSpec> = candidate
+                .iter()
+                .enumerate()
+                .map(|(i, &(r, c, b, q))| LigeritoLevelSpec {
+                    level: (i + 1) as u8,
+                    log_rows: r,
+                    log_cols: c,
+                    blowup_bits: b,
+                    q_queries: q,
+                    cap_depth: optimal_q44_cap_depth(c + b),
+                })
+                .collect();
+            // Fail-closed exact uncertified Policy 3 check over all tail levels + reductions.
+            let mut tail_err = 0.0f64;
+            let mut charges = 0u32;
+            let mut ok = true;
+            for l in &specs {
+                let geom = match CodeGeometry::new(
+                    1usize << l.log_cols,
+                    1usize << (l.log_cols + l.blowup_bits),
+                ) {
+                    Ok(g) => g,
+                    Err(_) => {
+                        ok = false;
+                        break;
+                    }
+                };
+                match geom.level_error::<F>(l.log_rows, l.q_queries) {
+                    Ok(e) => tail_err = round_error_up(tail_err + e),
+                    Err(_) => {
+                        ok = false;
+                        break;
+                    }
+                }
+                charges = charges.saturating_add(1 + 2 * l.log_rows);
+            }
+            if ok {
+                let total_err = round_error_up(tail_err + field_error::<F>(f64::from(charges)));
+                let bits = i32::try_from(target_bits).unwrap_or(i32::MAX);
+                if total_err <= binary64_power_of_two(-bits) {
+                    best_tail = Some((total_cost, candidate));
+                }
+            }
+        }
+    }
+
+    let (_, chosen) = best_tail.ok_or(UdrError::InvalidRecursiveSchedule {
+        reason: "no uncertified Policy 3 recursive tail meets target within wire limits",
+    })?;
+    Ok(chosen
+        .into_iter()
+        .enumerate()
+        .map(|(i, (r, c, b, q))| LigeritoLevelSpec {
+            level: (i + 1) as u8,
+            log_rows: r,
+            log_cols: c,
+            blowup_bits: b,
+            q_queries: q,
+            cap_depth: optimal_q44_cap_depth(c + b),
+        })
+        .collect())
 }
 
 #[cfg(test)]
@@ -245,5 +512,53 @@ mod tests {
                 Err(UdrError::NonTcbRegimeRejected { regime })
             );
         }
+    }
+
+    #[test]
+    fn registered_l0_mode_never_relaxes_successor_levels_and_dp_tail_is_uncertified() {
+        // L0 at b=2 with q=372 passes RegisteredExactCodeword (near_ratio=1/2)
+        // but fails Uncertified (far_ratio=3/4 requires >= 868).
+        let mut tail = optimal_recursive_tail_schedule::<Ext16M31>(18, 3, 366).unwrap();
+        assert!(!tail.is_empty() && tail.len() <= 8);
+        assert_eq!(tail[0].level, 1);
+        assert_eq!(tail[0].log_rows + tail[0].log_cols, 18);
+        assert!(tail.last().unwrap().log_cols <= 8);
+
+        let l0 = LigeritoLevelSpec {
+            level: 0,
+            log_rows: 10,
+            log_cols: 18,
+            blowup_bits: 2,
+            q_queries: 372,
+            cap_depth: optimal_q44_cap_depth(20),
+        };
+        let mut full = vec![l0];
+        full.extend(tail.clone());
+        let plan = schedule(full);
+        assert_eq!(
+            plan.validate_with_l0_mode::<Ext16M31>(L0CodewordMode::RegisteredExactCodeword),
+            Ok(())
+        );
+        assert!(matches!(
+            plan.validate::<Ext16M31>(),
+            Err(UdrError::InsufficientPcsTargetBits { target_bits: 360 })
+        ));
+
+        // Lowering L1 queries to the near_ratio count (372) MUST FAIL even under RegisteredExactCodeword!
+        tail[0].q_queries = 372;
+        let mut weakened = vec![LigeritoLevelSpec {
+            level: 0,
+            log_rows: 10,
+            log_cols: 18,
+            blowup_bits: 2,
+            q_queries: 372,
+            cap_depth: optimal_q44_cap_depth(20),
+        }];
+        weakened.extend(tail);
+        assert_eq!(
+            schedule(weakened)
+                .validate_with_l0_mode::<Ext16M31>(L0CodewordMode::RegisteredExactCodeword),
+            Err(UdrError::InsufficientPcsTargetBits { target_bits: 360 })
+        );
     }
 }

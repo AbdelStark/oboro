@@ -29,6 +29,7 @@ use oboro_pcs::{wire::VerifyError, LigeritoLevelSpec};
 #[cfg(feature = "proving")]
 use oboro_prover::{encode_circle_extension_rows, native_projection::Bf16ResidentSource};
 
+pub mod batched_obpo;
 mod joint;
 pub mod obrs_packed;
 pub mod obry_packed;
@@ -41,6 +42,13 @@ pub mod stage_b_swiglu;
 pub mod stage_b_unary;
 pub mod succinct;
 mod wire;
+pub use batched_obpo::{
+    batched_obpo_interactive_error, decode_obpb_v1, optimal_batched_weight_tail,
+    policy3_weight_anchor_levels, policy3_weight_l0_level, verify_batched_obpo,
+    BatchedObpoTileVerifier, BatchedObpoVerifiedSummary, OBPB_MAGIC, OBPB_VERSION,
+};
+#[cfg(feature = "proving")]
+pub use batched_obpo::{prove_batched_obpo, BatchedObpoTileProver};
 pub(crate) use joint::{raw_claims_frame_digest, SharedCohortActivations, CLAIMS_PACKED_VERSION};
 pub use joint::{ClaimsReader, ReplyClaims, MAX_REPLY_COHORTS, MAX_SESSION_REPLIES};
 pub use obrs_packed::{

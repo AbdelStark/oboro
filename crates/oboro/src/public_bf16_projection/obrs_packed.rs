@@ -23,7 +23,8 @@ use crate::OboroError;
 use oboro_core::{Ext16M31 as F, WireCursor, WireError, WireLimits, M31, M31_PRIME};
 use oboro_ir::native_fp::carry_collapse::{FractionLayerProof, FractionPair, RangeLookupGkrProof};
 use oboro_pcs::udr::{
-    LigeritoLevelSpec, PcsQuerySchedule, PcsSoundnessRegime, RecursivePcsSchedule,
+    optimal_q44_cap_depth, LigeritoLevelSpec, PcsQuerySchedule, PcsSoundnessRegime,
+    RecursivePcsSchedule,
 };
 use oboro_pcs::wire::MAX_OPENINGS;
 
@@ -1044,7 +1045,7 @@ pub fn optimal_witness_pcs_schedule(
                     if !is_better {
                         continue;
                     }
-                    let cap_for = |depth: u32| if depth == 23 { 11 } else { 6.min(depth) };
+                    let cap_for = optimal_q44_cap_depth;
                     let mut levels = Vec::with_capacity(2 + tail_path.len());
                     levels.push(LigeritoLevelSpec {
                         level: 0,
