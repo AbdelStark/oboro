@@ -300,8 +300,30 @@ fn h200_kernel_parity() {
 }
 
 #[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires a compiled device image (sm_90a/sm_100a/sm_120/sm_120a) and matching GPU at ordinal zero"]
+fn cuda_device_kernel_parity() {
+    let gpu = oboro_cuda::CudaKernelBackend::open(0)
+        .expect("a supported GPU and matching compiled device image are required");
+    assert!(
+        matches!(gpu.sm(), 90 | 100 | 120),
+        "unexpected compute capability sm_{} ({})",
+        gpu.sm(),
+        gpu.name()
+    );
+    check_device_kernels(&gpu);
+    check_backend(&gpu, 513, 16_385);
+    circle_merkle::check_hopper(&gpu);
+}
+
+#[cfg(feature = "cuda")]
 fn check_hopper_kernels(gpu: &oboro_cuda::CudaKernelBackend) {
     assert_eq!(gpu.sm(), 90);
+    check_device_kernels(gpu);
+}
+
+#[cfg(feature = "cuda")]
+fn check_device_kernels(gpu: &oboro_cuda::CudaKernelBackend) {
     check_diagonals(gpu);
     for (rows, cols) in [
         (0, 2),

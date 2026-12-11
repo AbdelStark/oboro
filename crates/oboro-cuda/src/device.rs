@@ -83,7 +83,8 @@ impl CudaKernelBackend {
             .map_err(direct_error)
     }
 
-    /// Compute capability of the device reported by the CUDA driver (90 for Hopper).
+    /// Compute capability of the device reported by the CUDA driver (e.g. 90 for
+    /// Hopper, 100 for Blackwell datacenter, 120 for Blackwell workstation).
     pub fn sm(&self) -> u32 {
         self.device.sm()
     }

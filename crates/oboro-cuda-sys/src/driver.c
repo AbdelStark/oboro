@@ -104,7 +104,14 @@ static int restore(struct session *s, CUcontext previous) {
     return LAUNCH;
 }
 
-int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, uint64_t *total, unsigned char *name, unsigned char *pci) {
+#ifndef OBORO_TARGET_SM_MAJOR
+#define OBORO_TARGET_SM_MAJOR 9
+#endif
+#ifndef OBORO_TARGET_SM_MINOR
+#define OBORO_TARGET_SM_MINOR 0
+#endif
+
+int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, uint64_t *total, uint32_t *sm_out, unsigned char *name, unsigned char *pci) {
     struct session *s = calloc(1, sizeof(*s));
     if (s == NULL) return ALLOCATION;
     int result = UNAVAILABLE;
@@ -119,7 +126,7 @@ int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, ui
         || s->pci((char *)pci, 32, device) != CUDA_SUCCESS
         || s->total(&bytes, device) != CUDA_SUCCESS
         || s->name((char *)name, 256, device) != CUDA_SUCCESS) goto fail;
-    if (major != 9 || minor != 0) { result = ARCH; goto fail; }
+    if (major != OBORO_TARGET_SM_MAJOR || minor != OBORO_TARGET_SM_MINOR) { result = ARCH; goto fail; }
 
     CUcontext previous, context;
     if (s->current(&previous) != CUDA_SUCCESS) goto fail;
@@ -154,6 +161,7 @@ int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, ui
     if (result != OK) goto fail;
     *handle = s;
     *total = bytes;
+    *sm_out = (uint32_t)(major * 10 + minor);
     return OK;
 fail:
     oboro_hopper_close(s);

@@ -1,8 +1,9 @@
 //! Safe slice-based operations on one private CUDA driver context.
-//! Set `OBORO_CUDA_ARCH=sm_90a` at build time to embed the Hopper device image.
-//! Without it, opening a device returns [`DeviceError::Unavailable`]. The
-//! loader checks the embedded fatbin against its SHA-512 digest from the same
-//! trusted build. Authenticating the release binary belongs to the deployer.
+//! Set `OBORO_CUDA_ARCH` (`sm_90a`, `sm_100a`, `sm_120`, or `sm_120a`) at build
+//! time to embed the compiled device image. Without it, opening a device returns
+//! [`DeviceError::Unavailable`]. The loader checks the embedded fatbin against
+//! its SHA-512 digest from the same trusted build. Authenticating the release
+//! binary belongs to the deployer.
 #![deny(unsafe_op_in_unsafe_fn)]
 
 #[cfg(oboro_hopper_image)]
@@ -57,11 +58,11 @@ impl CudaDevice {
     pub fn open(ordinal: u32) -> Result<Self, DeviceError> {
         #[cfg(oboro_hopper_image)]
         {
-            let (driver, arena, name) = driver::Driver::open(ordinal)?;
+            let (driver, arena, sm, name) = driver::Driver::open(ordinal)?;
             Ok(Self {
                 driver,
                 arena,
-                sm: 90,
+                sm,
                 name,
             })
         }
@@ -77,7 +78,8 @@ impl CudaDevice {
         &self.arena
     }
 
-    /// Numeric compute capability, such as 90 for Hopper.
+    /// Numeric compute capability reported by the CUDA driver (e.g. 90 for
+    /// Hopper, 100 for Blackwell datacenter, 120 for Blackwell workstation).
     pub fn sm(&self) -> u32 {
         self.sm
     }
