@@ -23,6 +23,9 @@ struct session {
     CUfunction ext16_fold_rows, ext16_row_round, ext16_scatter, ext16_add_prefix;
     CUfunction lift, lift_m31, gather, gemm, diagonal_add, diagonal_narrow;
     CUfunction carry_collapse;
+    CUfunction cc_expand_eq, cc_eval_m31_cols, cc_fold_ext16, cc_fold_m31_to_ext16;
+    CUfunction cc_unified_cubic, cc_gkr_leaf_join, cc_gkr_layer_join;
+    CUfunction cc_gkr_cubic, cc_gkr_leaf_fold0, cc_quad_round;
     __typeof__(&cuInit) init;
     __typeof__(&cuDeviceGet) device;
     __typeof__(&cuDeviceGetAttribute) attr;
@@ -194,7 +197,17 @@ int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, ui
         && checked_function(s, &s->gemm, "oboro_gemm_sm90")
         && checked_function(s, &s->diagonal_add, "oboro_diagonal_add_sm90")
         && checked_function(s, &s->diagonal_narrow, "oboro_diagonal_narrow_sm90")
-        && checked_function(s, &s->carry_collapse, "oboro_carry_collapse_sm90")) result = OK;
+        && checked_function(s, &s->carry_collapse, "oboro_carry_collapse_sm90")
+        && checked_function(s, &s->cc_expand_eq, "oboro_cc_expand_eq_sm90")
+        && checked_function(s, &s->cc_eval_m31_cols, "oboro_cc_eval_m31_cols_sm90")
+        && checked_function(s, &s->cc_fold_ext16, "oboro_cc_fold_ext16_sm90")
+        && checked_function(s, &s->cc_fold_m31_to_ext16, "oboro_cc_fold_m31_to_ext16_sm90")
+        && checked_function(s, &s->cc_unified_cubic, "oboro_cc_unified_cubic_sm90")
+        && checked_function(s, &s->cc_gkr_leaf_join, "oboro_cc_gkr_leaf_join_sm90")
+        && checked_function(s, &s->cc_gkr_layer_join, "oboro_cc_gkr_layer_join_sm90")
+        && checked_function(s, &s->cc_gkr_cubic, "oboro_cc_gkr_cubic_sm90")
+        && checked_function(s, &s->cc_gkr_leaf_fold0, "oboro_cc_gkr_leaf_fold0_sm90")
+        && checked_function(s, &s->cc_quad_round, "oboro_cc_quad_round_sm90")) result = OK;
     int restored = restore(s, previous);
     if (restored != OK) result = restored;
     if (result != OK) goto fail;
@@ -227,6 +240,16 @@ enum kernel {
     EXT16_FOLD_ROWS,
     EXT16_ROW_ROUND,
     EXT16_BATCHED_WEIGHTS,
+    CC_EXPAND_EQ,
+    CC_EVAL_M31_COLS,
+    CC_FOLD_EXT16,
+    CC_FOLD_M31_TO_EXT16,
+    CC_UNIFIED_CUBIC,
+    CC_GKR_LEAF_JOIN,
+    CC_GKR_LAYER_JOIN,
+    CC_GKR_CUBIC,
+    CC_GKR_LEAF_FOLD0,
+    CC_QUAD_ROUND,
 };
 
 static unsigned grid(uint64_t blocks) {
@@ -629,6 +652,115 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const
         }
         void *add_args[] = { &b[0], &b[4], &b[2], &y };
         return launch(s, s->ext16_add_prefix, grid(((uint64_t)y * 16ull + 255ull) / 256ull), 256, add_args);
+    }
+    case CC_EXPAND_EQ: {
+        // x = n (1..=24); b[0] = r_points[n][16], b[2] = eq_out[2^n][16].
+        if (x == 0u || x > 24u) return CUDA_ERROR_INVALID_VALUE;
+        for (uint32_t stage = 0u; stage < x; ++stage) {
+            CUdeviceptr r_ptr = b[0] + (uint64_t)stage * 16ull * sizeof(uint32_t);
+            uint32_t stride = stage == 0u ? 0u : (1u << stage);
+            unsigned blocks = stage == 0u ? 1u : grid(((uint64_t)stride + 127ull) / 128ull);
+            void *args[] = { &b[2], &r_ptr, &stride };
+            CUresult rc = launch(s, s->cc_expand_eq, blocks, 128, args);
+            if (rc != CUDA_SUCCESS) return rc;
+        }
+        return CUDA_SUCCESS;
+    }
+    case CC_EVAL_M31_COLS: {
+        // x = num_cols, y = padded_rows; b[0] = w_cols, b[1] = eq_words, b[2] = out_evals[x][16].
+        if (x == 0u || y == 0u) return CUDA_ERROR_INVALID_VALUE;
+        CUresult rc = s->clear(b[2], 0, sizes[2]);
+        if (rc != CUDA_SUCCESS) return rc;
+        uint64_t tiles = ((uint64_t)y + 63ull) / 64ull;
+        unsigned bx = tiles < 64ull ? (unsigned)tiles : 64u;
+        if (bx == 0u) bx = 1u;
+        void *args[] = { &b[0], &b[1], &b[2], &x, &y };
+        return s->launch(s->cc_eval_m31_cols, bx, x, 1, 256, 1, 1, 0, NULL, args, NULL);
+    }
+    case CC_FOLD_EXT16: {
+        // x = num_tables, y = half, z = lanes; b[0] = src, b[1] = r_words[16], b[2] = dst.
+        if (x == 0u || y == 0u || z == 0u || z > 8u) return CUDA_ERROR_INVALID_VALUE;
+        unsigned bx = grid(((uint64_t)y * z + 127ull) / 128ull);
+        void *args[] = { &b[0], &b[1], &b[2], &x, &y, &z };
+        return s->launch(s->cc_fold_ext16, bx, x, 1, 128, 1, 1, 0, NULL, args, NULL);
+    }
+    case CC_FOLD_M31_TO_EXT16: {
+        // x = num_tables, y = half; b[0] = src_m31, b[1] = r_words[16], b[2] = dst_ext16.
+        if (x == 0u || y == 0u) return CUDA_ERROR_INVALID_VALUE;
+        unsigned bx = grid(((uint64_t)y + 15ull) / 16ull);
+        void *args[] = { &b[0], &b[1], &b[2], &x, &y };
+        return s->launch(s->cc_fold_m31_to_ext16, bx, x, 1, 256, 1, 1, 0, NULL, args, NULL);
+    }
+    case CC_UNIFIED_CUBIC: {
+        // x = half, y = u_limbs, z = flags (bit0 = is_round0, bit1 = is_v3);
+        // b[0] = ext_tables, b[1] = wit_tables, b[2] = out[240 or 288].
+        if (x == 0u || y > 40u || z > 3u) return CUDA_ERROR_INVALID_VALUE;
+        CUresult rc = s->clear(b[2], 0, sizes[2]);
+        if (rc != CUDA_SUCCESS) return rc;
+        unsigned bx = x < 1024u ? x : 1024u;
+        void *args[] = { &b[0], &b[1], &b[2], &x, &y, &z };
+        return launch(s, s->cc_unified_cubic, bx, 64, args);
+    }
+    case CC_GKR_LEAF_JOIN: {
+        // x = leaf_pairs, y = build_full_tree (0 or 1);
+        // b[0] = queries_m31, b[1] = alpha_pair[32], b[2] = dst_pairs, b[3] = optional weights.
+        if (x == 0u || y > 1u) return CUDA_ERROR_INVALID_VALUE;
+        if (y == 1u && (x & (x - 1u)) != 0u) return CUDA_ERROR_INVALID_VALUE;
+        CUdeviceptr w_ptr = sizes[3] ? b[3] : 0;
+        unsigned bx = sizes[3]
+            ? grid(((uint64_t)x + 127ull) / 128ull)
+            : grid(((uint64_t)x + 7ull) / 8ull);
+        void *leaf_args[] = { &b[0], &w_ptr, &b[1], &b[2], &x };
+        CUresult rc = launch(s, s->cc_gkr_leaf_join, bx, 128, leaf_args);
+        if (rc != CUDA_SUCCESS || y == 0u) return rc;
+        // Build all internal levels bottom-up strictly inside HBM.
+        CUdeviceptr src_p = b[2];
+        CUdeviceptr dst_p = b[2] + (uint64_t)x * 32ull * sizeof(uint32_t);
+        CUdeviceptr null_eta = 0;
+        uint32_t cur_pairs = x >> 1;
+        while (cur_pairs > 0u) {
+            void *join_args[] = { &src_p, &null_eta, &dst_p, &cur_pairs };
+            rc = launch(s, s->cc_gkr_layer_join, grid(cur_pairs), 64, join_args);
+            if (rc != CUDA_SUCCESS) return rc;
+            src_p = dst_p;
+            dst_p += (uint64_t)cur_pairs * 32ull * sizeof(uint32_t);
+            cur_pairs >>= 1;
+        }
+        return CUDA_SUCCESS;
+    }
+    case CC_GKR_LAYER_JOIN: {
+        // x = pairs; b[0] = src_pairs, b[1] = optional eta_words[16], b[2] = dst.
+        if (x == 0u) return CUDA_ERROR_INVALID_VALUE;
+        CUdeviceptr eta_ptr = sizes[1] ? b[1] : 0;
+        void *args[] = { &b[0], &eta_ptr, &b[2], &x };
+        return launch(s, s->cc_gkr_layer_join, grid(x), 64, args);
+    }
+    case CC_GKR_CUBIC: {
+        // x = half, y = mode (0=internal, 1=leaf>=1, 2=leaf r0);
+        // b[0] = eq_tbl, b[1] = state_or_queries, b[2] = out_acc.
+        if (x == 0u || y > 2u) return CUDA_ERROR_INVALID_VALUE;
+        CUresult rc = s->clear(b[2], 0, sizes[2]);
+        if (rc != CUDA_SUCCESS) return rc;
+        uint64_t work = (y == 2u) ? (((uint64_t)x + 3ull) / 4ull) : (uint64_t)x;
+        unsigned bx = work < 1024ull ? (unsigned)work : 1024u;
+        if (bx == 0u) bx = 1u;
+        void *args[] = { &b[0], &b[1], &b[2], &x, &y };
+        return launch(s, s->cc_gkr_cubic, bx, 64, args);
+    }
+    case CC_GKR_LEAF_FOLD0: {
+        // x = quads; b[0] = queries_m31, b[1] = params[80], b[2] = leaf_state[quads*48].
+        if (x == 0u) return CUDA_ERROR_INVALID_VALUE;
+        void *args[] = { &b[0], &b[1], &b[2], &x };
+        return launch(s, s->cc_gkr_leaf_fold0, grid(((uint64_t)x + 15ull) / 16ull), 256, args);
+    }
+    case CC_QUAD_ROUND: {
+        // x = half; b[0] = eq_comb, b[1] = w_batched, b[2] = out_m02[32].
+        if (x == 0u) return CUDA_ERROR_INVALID_VALUE;
+        CUresult rc = s->clear(b[2], 0, sizes[2]);
+        if (rc != CUDA_SUCCESS) return rc;
+        unsigned bx = x < 1024u ? x : 1024u;
+        void *args[] = { &b[0], &b[1], &b[2], &x };
+        return launch(s, s->cc_quad_round, bx, 64, args);
     }
     default:
         return CUDA_ERROR_INVALID_VALUE;

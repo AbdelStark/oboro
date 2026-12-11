@@ -319,6 +319,179 @@ pub trait GpuKernelBackend {
         circle_merkle::cpu_ext16_batched_weights(log_domain, running, indices, betas)
     }
 
+    /// Expand an LSB-first `Ext16M31` multilinear equality table `eq(point_lsb, .)`.
+    fn carry_collapse_expand_eq(&self, point_lsb: &[Ext16M31]) -> Result<Vec<Ext16M31>, CudaError> {
+        crate::carry_collapse_sumcheck::cpu_cc_expand_eq(point_lsb)
+    }
+
+    /// Evaluate all `num_cols` canonical `M31` columns of `W_wit[num_cols][padded_rows]`
+    /// against `eq[padded_rows]` in one fused pass (`<= 4` products/`u64` into `Acc96`).
+    fn carry_collapse_eval_m31_cols(
+        &self,
+        w_cols: &[M31],
+        eq: &[Ext16M31],
+        num_cols: usize,
+        padded_rows: usize,
+    ) -> Result<Vec<Ext16M31>, CudaError> {
+        crate::carry_collapse_sumcheck::cpu_cc_eval_m31_cols(w_cols, eq, num_cols, padded_rows)
+    }
+
+    /// Fold `num_tables` interleaved `Ext16M31` tables (`lanes` elements per item, `2*half` items).
+    fn carry_collapse_fold_ext16(
+        &self,
+        src: &[Ext16M31],
+        r: Ext16M31,
+        num_tables: usize,
+        half: usize,
+        lanes: usize,
+    ) -> Result<Vec<Ext16M31>, CudaError> {
+        crate::carry_collapse_sumcheck::cpu_cc_fold_ext16(src, r, num_tables, half, lanes)
+    }
+
+    /// Round-0 LSB fold of `num_tables` canonical `M31` witness columns into `Ext16M31`.
+    fn carry_collapse_fold_m31_to_ext16(
+        &self,
+        src_m31: &[M31],
+        r: Ext16M31,
+        num_tables: usize,
+        half: usize,
+    ) -> Result<Vec<Ext16M31>, CudaError> {
+        crate::carry_collapse_sumcheck::cpu_cc_fold_m31_to_ext16(src_m31, r, num_tables, half)
+    }
+
+    /// Unified degree-3 Carry-Collapse rounding sumcheck round 0 (base-field `M31` witness).
+    fn carry_collapse_unified_cubic_round0(
+        &self,
+        ext_tables: &[Ext16M31],
+        wit_m31: &[M31],
+        half: usize,
+        u_limbs: usize,
+    ) -> Result<[[Ext16M31; 3]; 5], CudaError> {
+        crate::carry_collapse_sumcheck::cpu_cc_unified_cubic_round0(
+            ext_tables, wit_m31, half, u_limbs,
+        )
+    }
+
+    /// Unified degree-3 Carry-Collapse rounding sumcheck round `>= 1` (`Ext16M31` witness).
+    fn carry_collapse_unified_cubic_round_n(
+        &self,
+        ext_tables: &[Ext16M31],
+        wit_ext: &[Ext16M31],
+        half: usize,
+        u_limbs: usize,
+    ) -> Result<[[Ext16M31; 3]; 5], CudaError> {
+        crate::carry_collapse_sumcheck::cpu_cc_unified_cubic_round_n(
+            ext_tables, wit_ext, half, u_limbs,
+        )
+    }
+
+    /// Unified degree-3 Stage B v3 (`p_rs`-only) rounding sumcheck round 0 (`M31` witness
+    /// `[d_top, aux, d_limbs..., g_plus_d]`, slot 6 = `h_const`).
+    fn carry_collapse_unified_cubic_v3_round0(
+        &self,
+        ext_tables: &[Ext16M31],
+        wit_m31: &[M31],
+        half: usize,
+        u_limbs: usize,
+    ) -> Result<[[Ext16M31; 3]; 6], CudaError> {
+        crate::carry_collapse_sumcheck::cpu_cc_unified_cubic_v3_round0(
+            ext_tables, wit_m31, half, u_limbs,
+        )
+    }
+
+    /// Unified degree-3 Stage B v3 (`p_rs`-only) rounding sumcheck round `>= 1` (`Ext16M31` witness).
+    fn carry_collapse_unified_cubic_v3_round_n(
+        &self,
+        ext_tables: &[Ext16M31],
+        wit_ext: &[Ext16M31],
+        half: usize,
+        u_limbs: usize,
+    ) -> Result<[[Ext16M31; 3]; 6], CudaError> {
+        crate::carry_collapse_sumcheck::cpu_cc_unified_cubic_v3_round_n(
+            ext_tables, wit_ext, half, u_limbs,
+        )
+    }
+
+    /// Build `LogUp` binary fraction-tree level `depth - 1` (or full bottom-up tree).
+    fn carry_collapse_gkr_build_tree(
+        &self,
+        queries: &[M31],
+        weights: Option<&[Ext16M31]>,
+        alpha: Ext16M31,
+        build_full_tree: bool,
+    ) -> Result<Vec<(Ext16M31, Ext16M31)>, CudaError> {
+        crate::carry_collapse_sumcheck::cpu_cc_gkr_build_tree(
+            queries,
+            weights,
+            alpha,
+            build_full_tree,
+        )
+    }
+
+    /// Join one internal binary fraction-tree level `(l.num*r.den + r.num*l.den, l.den*r.den)`.
+    fn carry_collapse_gkr_layer_join(
+        &self,
+        src_pairs: &[(Ext16M31, Ext16M31)],
+    ) -> Result<Vec<(Ext16M31, Ext16M31)>, CudaError> {
+        crate::carry_collapse_sumcheck::cpu_cc_gkr_layer_join(src_pairs)
+    }
+
+    /// Initialize internal GKR layer state `[l.num, l.den, r.den, r.num + eta*r.den]`.
+    fn carry_collapse_gkr_init_internal_state(
+        &self,
+        src_pairs: &[(Ext16M31, Ext16M31)],
+        eta: Ext16M31,
+    ) -> Result<Vec<[Ext16M31; 4]>, CudaError> {
+        crate::carry_collapse_sumcheck::cpu_cc_gkr_init_internal_state(src_pairs, eta)
+    }
+
+    /// Internal GKR layer cubic round `[m(0), m(2), m(3)]`.
+    fn carry_collapse_gkr_internal_cubic(
+        &self,
+        eq_tbl: &[Ext16M31],
+        state: &[[Ext16M31; 4]],
+    ) -> Result<[Ext16M31; 3], CudaError> {
+        crate::carry_collapse_sumcheck::cpu_cc_gkr_internal_cubic(eq_tbl, state)
+    }
+
+    /// Leaf GKR layer round 0 `[acc0, acc1, acc2]` at `t in {0, 2, 3}` (base-field `M31`).
+    fn carry_collapse_gkr_leaf_round0(
+        &self,
+        eq_tbl: &[Ext16M31],
+        queries: &[M31],
+    ) -> Result<[[Ext16M31; 3]; 3], CudaError> {
+        crate::carry_collapse_sumcheck::cpu_cc_gkr_leaf_round0(eq_tbl, queries)
+    }
+
+    /// Leaf GKR round-0 fold `queries[4*quads] -> leaf_state[quads][3]`.
+    fn carry_collapse_gkr_leaf_fold0(
+        &self,
+        queries: &[M31],
+        alpha: Ext16M31,
+        r0: Ext16M31,
+        eta: Ext16M31,
+    ) -> Result<Vec<[Ext16M31; 3]>, CudaError> {
+        crate::carry_collapse_sumcheck::cpu_cc_gkr_leaf_fold0(queries, alpha, r0, eta)
+    }
+
+    /// Leaf GKR rounds `1..d` cubic round `[m(0), m(2), m(3)]`.
+    fn carry_collapse_gkr_leaf_cubic(
+        &self,
+        eq_tbl: &[Ext16M31],
+        leaf_state: &[[Ext16M31; 3]],
+    ) -> Result<[Ext16M31; 3], CudaError> {
+        crate::carry_collapse_sumcheck::cpu_cc_gkr_leaf_cubic(eq_tbl, leaf_state)
+    }
+
+    /// Multi-point evaluation folding degree-2 sumcheck round `[m(0), m(2)]`.
+    fn carry_collapse_quad_round(
+        &self,
+        eq_comb: &[Ext16M31],
+        w_batched: &[Ext16M31],
+    ) -> Result<[Ext16M31; 2], CudaError> {
+        crate::carry_collapse_sumcheck::cpu_cc_quad_round(eq_comb, w_batched)
+    }
+
     /// Hash VZP leaves for consecutive column indices, with one supplied 64-byte
     /// salt per output. Column cells are flattened in [column][active row] order.
     /// The caller supplies independent cryptographic salts when committing a tree.

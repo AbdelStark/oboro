@@ -93,6 +93,16 @@ enum Kernel {
     Ext16FoldRows = 15,
     Ext16RowRound = 16,
     Ext16BatchedWeights = 17,
+    CcExpandEq = 18,
+    CcEvalM31Cols = 19,
+    CcFoldExt16 = 20,
+    CcFoldM31ToExt16 = 21,
+    CcUnifiedCubic = 22,
+    CcGkrLeafJoin = 23,
+    CcGkrLayerJoin = 24,
+    CcGkrCubic = 25,
+    CcGkrLeafFold0 = 26,
+    CcQuadRound = 27,
 }
 
 struct Session {
@@ -639,6 +649,180 @@ impl Driver {
             |_| true,
             packed_aux,
             work_bytes,
+        )
+    }
+
+    pub(super) fn cc_expand_eq(
+        &self,
+        r_points: &[u32],
+        out_eq: &mut [u32],
+        n: u32,
+    ) -> Result<(), DeviceError> {
+        self.run(
+            r_points,
+            &[] as &[u8],
+            out_eq,
+            (Kernel::CcExpandEq, [n, 0, 0], 0),
+            valid_words,
+        )
+    }
+
+    pub(super) fn cc_eval_m31_cols(
+        &self,
+        w_cols: &[u32],
+        eq_words: &[u32],
+        out_evals: &mut [u32],
+        num_cols: u32,
+        padded_rows: u32,
+    ) -> Result<(), DeviceError> {
+        self.run(
+            w_cols,
+            eq_words,
+            out_evals,
+            (Kernel::CcEvalM31Cols, [num_cols, padded_rows, 0], 0),
+            valid_words,
+        )
+    }
+
+    pub(super) fn cc_fold_ext16(
+        &self,
+        src: &[u32],
+        r_words: &[u32; 16],
+        dst: &mut [u32],
+        num_tables: u32,
+        half: u32,
+        lanes: u32,
+    ) -> Result<(), DeviceError> {
+        self.run(
+            src,
+            r_words.as_slice(),
+            dst,
+            (Kernel::CcFoldExt16, [num_tables, half, lanes], 0),
+            valid_words,
+        )
+    }
+
+    pub(super) fn cc_fold_m31_to_ext16(
+        &self,
+        src_m31: &[u32],
+        r_words: &[u32; 16],
+        dst_ext16: &mut [u32],
+        num_tables: u32,
+        half: u32,
+    ) -> Result<(), DeviceError> {
+        self.run(
+            src_m31,
+            r_words.as_slice(),
+            dst_ext16,
+            (Kernel::CcFoldM31ToExt16, [num_tables, half, 0], 0),
+            valid_words,
+        )
+    }
+
+    pub(super) fn cc_unified_cubic(
+        &self,
+        ext_tables: &[u32],
+        wit_tables: &[u32],
+        out_acc: &mut [u32],
+        half: u32,
+        u_limbs: u32,
+        flags: u32,
+    ) -> Result<(), DeviceError> {
+        self.run(
+            ext_tables,
+            wit_tables,
+            out_acc,
+            (Kernel::CcUnifiedCubic, [half, u_limbs, flags], 0),
+            valid_words,
+        )
+    }
+
+    pub(super) fn cc_gkr_leaf_join(
+        &self,
+        queries_m31: &[u32],
+        alpha_pair: &[u32; 32],
+        weights_ext16: &[u32],
+        dst_pairs: &mut [u32],
+        leaf_pairs: u32,
+        build_full_tree: bool,
+    ) -> Result<(), DeviceError> {
+        self.run_with(
+            queries_m31,
+            alpha_pair.as_slice(),
+            dst_pairs,
+            (
+                Kernel::CcGkrLeafJoin,
+                [leaf_pairs, u32::from(build_full_tree), 0],
+                0,
+            ),
+            valid_words,
+            weights_ext16,
+            0,
+        )
+    }
+
+    pub(super) fn cc_gkr_layer_join(
+        &self,
+        src_pairs: &[u32],
+        eta_words: &[u32],
+        dst: &mut [u32],
+        pairs: u32,
+    ) -> Result<(), DeviceError> {
+        self.run(
+            src_pairs,
+            eta_words,
+            dst,
+            (Kernel::CcGkrLayerJoin, [pairs, 0, 0], 0),
+            valid_words,
+        )
+    }
+
+    pub(super) fn cc_gkr_cubic(
+        &self,
+        eq_tbl: &[u32],
+        state_or_queries: &[u32],
+        out_acc: &mut [u32],
+        half: u32,
+        mode: u32,
+    ) -> Result<(), DeviceError> {
+        self.run(
+            eq_tbl,
+            state_or_queries,
+            out_acc,
+            (Kernel::CcGkrCubic, [half, mode, 0], 0),
+            valid_words,
+        )
+    }
+
+    pub(super) fn cc_gkr_leaf_fold0(
+        &self,
+        queries_m31: &[u32],
+        params: &[u32; 80],
+        leaf_state: &mut [u32],
+        quads: u32,
+    ) -> Result<(), DeviceError> {
+        self.run(
+            queries_m31,
+            params.as_slice(),
+            leaf_state,
+            (Kernel::CcGkrLeafFold0, [quads, 0, 0], 0),
+            valid_words,
+        )
+    }
+
+    pub(super) fn cc_quad_round(
+        &self,
+        eq_comb: &[u32],
+        w_batched: &[u32],
+        out_m02: &mut [u32; 32],
+        half: u32,
+    ) -> Result<(), DeviceError> {
+        self.run(
+            eq_comb,
+            w_batched,
+            out_m02.as_mut_slice(),
+            (Kernel::CcQuadRound, [half, 0, 0], 0),
+            valid_words,
         )
     }
 

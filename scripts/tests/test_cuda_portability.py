@@ -226,7 +226,7 @@ inline void __syncwarp(unsigned = 0xffffffffu) {}
             kernel_entries,
             f"driver.c checked_function != kernel __global__ entrypoints: diff={driver_entries ^ kernel_entries}",
         )
-        self.assertGreaterEqual(len(ptxas_entries), 28)
+        self.assertGreaterEqual(len(ptxas_entries), 38)
 
 
 class CpuBenchCompareTests(unittest.TestCase):

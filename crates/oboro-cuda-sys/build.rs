@@ -40,6 +40,7 @@ fn main() {
         "src/direct_io.h",
         "kernels/gemv.cu",
         "kernels/carry_collapse.cuh",
+        "kernels/carry_collapse_sumcheck.cuh",
         "kernels/dot.cuh",
         "kernels/circle.cuh",
         "kernels/ext16_pcs.cuh",
