@@ -917,7 +917,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     // Measured cpu_host_surrogate per-tile/chunk anchors (128x4096 Llama 3.1 8B tiles, P=256):
     // - PR #280 (batched_obpo_bench):
-    //   OBPO v3 baseline: 3,476.71 KB/tile -> 336 tiles = 1,140.80 MB (or 2,204 MB at 6.56 MB dual-half / legacy)
+    //   OBPO v3 baseline: 3,476.71 KB/tile -> 336 tiles = 1,140.80 MB (RFC-0016 full-height m_0=18 model: 2,204 MB)
     //   OBPB v1 (b0=3, q=295, RegisteredExactCodeword L0 + Uncertified tail, T=32): 306.34 KB/tile -> 336 tiles = 100.52 MB!
     //   OBPB v1 (b0=2, q=372, RegisteredExactCodeword L0 + Uncertified tail, T=32): 337.20 KB/tile -> 336 tiles = 110.64 MB!
     // - PR #284 (stage_b_v3_bench):
@@ -989,15 +989,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         obrp_v2_32_4tok_mb,
         obrp_v1_32_4tok_mb / obrp_v2_32_4tok_mb
     );
-    println!("  Combined 336-tile Full-Height Linear + 32-layer SwiGLU (vs legacy OBPC v2 = 119,440 MB):");
-    let combined_base = full_m18_base_lin_mb + obrp_v1_32_4tok_mb;
-    let combined_shrunk = full_m18_shrunk_lin_t336_mb + obrp_v2_32_4tok_mb;
     println!(
-        "    Stage B v2 baseline: {:7.2} MB -> Shrunk Stack (PR1+PR2+PR3): {:7.2} MB ({:.2}x vs Stage B v2, {:.0}x vs legacy OBPC v2!)",
-        combined_base,
-        combined_shrunk,
-        combined_base / combined_shrunk,
-        119_440.0 / combined_shrunk
+        "  Scope: linear rows assume P = 256 positions; SwiGLU rows are at the stated token counts. The"
     );
+    println!(
+        "  rows use different P, cover no attention/RMSNorm/lm_head, and are NOT comparable to the"
+    );
+    println!("  measured 119.44 GB 5-reply x 1,024-position H100 session receipt (job 10277).");
     Ok(())
 }
