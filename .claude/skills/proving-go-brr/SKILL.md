@@ -48,7 +48,7 @@ Run one iteration at a time:
 4. **Build small.**
    - Work in an isolated git worktree on a `brr/<topic>` branch off fresh `origin/main`. Never work in the user's checkout.
    - Format changes need an RFC first (`docs/rfcs/RFC-00NN-*.md`, one or two pages): the statement, the soundness argument with numbers, and what it deletes.
-   - Run `scripts/brr/ci-local.sh` (`--fast` during iteration, `--full` before opening a PR) with a dedicated per-worktree `CARGO_TARGET_DIR=/tmp/oboro-target-<worktree>` outside the repo.
+   - Run `scripts/brr/ci-local.sh` (`--fast` during iteration, `--full` before opening a PR; includes `scripts/tests` unittest discovery) with a dedicated per-worktree `CARGO_TARGET_DIR=/tmp/oboro-target-<worktree>` outside the repo.
 5. **Measure on the GPU node.** Submit a pinned job (`scripts/brr/job.sh`). Print the commit, `nvidia-smi`, `nproc`, and resolved arch/CPU flags first. Run A/B in the same job so node noise cancels. Use at least two repeats when the difference is under 10%. Use `KEEP_SAMPLE_PART=1` when an experiment needs one real group `.tar` without keeping 119 GB.
 6. **Gate.** Run every gate above.
 7. **Record.**
@@ -82,7 +82,7 @@ Answer in two or three lines in `PROGRESS.md`:
 
 When the GPU cluster is unavailable (e.g., `h100-sxm-8-0` in `beta1-shutdown`), keep compounding progress locally on CPU hosts (such as `agent-dev-01`, 16-core AMD EPYC-Milan, AVX2+SHA-NI, no AVX-512):
 
-- **Repeatable CPU surrogate.** Run `scripts/brr/cpu-bench.sh` before and after CPU/codec/opening changes. It measures receipt bytes, tile prove/verify wall+CPU ms, Circle FFT, `fold_rows`, and SHA-512 throughput on a fixed Llama 3.1 8B layer-0-shaped BF16 fixture (`128x4096x32`, 4-level Policy 3 `log_cols = 18 -> 14 -> 10 -> 6`).
+- **Repeatable CPU surrogate.** Run `scripts/brr/cpu-bench.sh` (`--compare` for A/B) for single-tile projection micro-benchmarks (`128x4096x32`, 4-level Policy 3 `log_cols = 18 -> 14 -> 10 -> 6`), and `scripts/brr/swarm-bench.sh` (`--quick` / `--full` / `--baseline`) for the unified 4-suite benchmark (`cpu-bench.sh`, `succinct_rounding_bench`, `stage_b_chunk_bench`, `obrs_byte_audit`) with fail-closed epistemic and Policy-3 floor validation.
 - **Strict epistemic separation (`AGENTS.md` section 6).** Label all local measurements `evidence_class: "cpu_host_surrogate"` and all analytical session/GPU projections `DerivedRoofline { measured_hardware_claims_permitted: false }`. **Nothing local counts as a rung on the GPU milestone ladder** until measured end-to-end on a GPU node with every gate passing.
 - **Per-worktree `CARGO_TARGET_DIR` isolation.** In a multi-agent swarm, every agent works in its own git worktree with its own `CARGO_TARGET_DIR=/tmp/oboro-target-<agent>` (never shared across checkouts, never inside the repo; enforced by `scripts/brr/ci-local.sh`).
 - **Conflict-free parallel slices & independent gatekeeping.** Partition parallel workers by disjoint file ownership (architecture/RFCs, codecs/framing, CPU kernels, tooling/portability) and serialize PRs touching shared hot files (`joint.rs`, `reply.rs`, `packed.rs`). Route every RFC and PR through independent adversarial security review (`AGENTS.md` sections 1–6) and green GitHub CI before merging to `main`.
@@ -104,7 +104,7 @@ When blocked on the cluster, do local CPU work in the meantime: RFCs, kernels ag
 Cluster & portability rules:
 - `-cc` nodes take at most 4 GPU processes. Keep large files in node-local `/tmp`, which can vanish, so rebuild fixtures with a script instead of relying on them.
 - `scripts/brr/detect-env.sh` (sourced by `e2e.sh`, `job.sh`, and `gen_check.sh`) auto-detects or honors overrides for `OBORO_CUDA_ARCH`, `OBORO_NVCC_ARCH`, `CUDA_HOME`, `RUSTUP_TOOLCHAIN`, `TARGET_CPU` (`x86-64-v4` on AVX-512 Xeon, `x86-64-v3` on AVX2-only EPYC-Milan), and fixture paths (`OBORO_FIXTURE_DIR`, `OBORO_MODEL_DIR`, `OBORO_VENV_DIR`, `OBORO_SCRATCH_ROOT`, `KEEP_SAMPLE_PART`).
-- `crates/oboro-cuda-sys` (`build.rs`, `ptxas.rs`, `driver.c`) and `scripts/llama31-device-generate.py` currently enforce Hopper `sm_90a` / compute capability `(9, 0)` until a Blackwell (`sm_100a` B300 / `sm_120` RTX Pro 6000) or other GPU node is available to verify zero-spill ptxas and exact capture digests.
+- `crates/oboro-cuda-sys` (`build.rs`, `ptxas.rs`, `driver.c`, `kernels/gemv.cu`) supports `OBORO_CUDA_ARCH` in `{sm_90a, sm_100a, sm_120, sm_120a}` (Hopper WGMMA + Blackwell `mma.sync.aligned.m16n8k32`, `16/16` zero-spill `ptxas` entries); `scripts/llama31-device-generate.py` still pins Hopper `(9, 0)` until a Blackwell (`sm_100a` B300 / `sm_120` RTX Pro 6000) GPU node verifies zero-spill `ptxas` and exact capture digests on real hardware.
 
 ## Goal prompt
 
