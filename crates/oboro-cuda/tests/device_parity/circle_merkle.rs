@@ -383,4 +383,61 @@ pub(super) fn check_hopper(device: &oboro_cuda::CudaKernelBackend) {
         assert_eq!(actual[0], reference[0], "prefix tree root at depth {depth}");
         assert!(actual == reference, "Merkle node mismatch at depth {depth}");
     }
+
+    // Carry-Collapse witness & fused zero-PCIe-round-trip leaves parity (Narrow16 & Wide23).
+    for (force_wide23, k_width, s_p) in [(false, 64usize, 4usize), (true, 16_384, 3)] {
+        let live_rows = 19usize;
+        let padded_rows = live_rows.next_power_of_two();
+        let mut diags = Vec::with_capacity(live_rows * s_p);
+        let mut e0s = Vec::with_capacity(live_rows);
+        for r in 0..live_rows {
+            let e0 = -40 + (r as i32 % 5) * 2;
+            e0s.push(e0);
+            for s in 0..s_p {
+                let v = if k_width == 16_384 && r == 0 && s == 0 {
+                    2 * 16_384 * 127 * 127
+                } else {
+                    (((r * 37 + s * 13) as i32) - 250) * 19
+                };
+                diags.push(v);
+            }
+        }
+        let ref_wit = CpuReferenceGpuBackend
+            .carry_collapse_witness(&diags, &e0s, None, k_width, s_p, force_wide23)
+            .unwrap();
+        let dev_wit = device
+            .carry_collapse_witness(&diags, &e0s, None, k_width, s_p, force_wide23)
+            .unwrap();
+        assert_eq!(dev_wit, ref_wit, "carry_collapse_witness GPU/CPU mismatch");
+
+        let leaf_salts = salts(padded_rows * 4);
+        let ref_comm = CpuReferenceGpuBackend
+            .carry_collapse_witness_leaves(
+                0xCC15,
+                &diags,
+                &e0s,
+                None,
+                k_width,
+                s_p,
+                force_wide23,
+                &leaf_salts,
+            )
+            .unwrap();
+        let dev_comm = device
+            .carry_collapse_witness_leaves(
+                0xCC15,
+                &diags,
+                &e0s,
+                None,
+                k_width,
+                s_p,
+                force_wide23,
+                &leaf_salts,
+            )
+            .unwrap();
+        assert_eq!(
+            dev_comm, ref_comm,
+            "carry_collapse_witness_leaves GPU/CPU mismatch"
+        );
+    }
 }

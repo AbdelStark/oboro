@@ -10,6 +10,9 @@ use oboro_core::{ErrorCode, OboroErrorCode};
 
 use oboro_core::{Ext12M31, Ext16M31, ExtensionField, Redacted, M31};
 
+use crate::carry_collapse::{
+    cpu_carry_collapse_witness, CarryCollapseCommittedBatch, CarryCollapseWitnessBatch,
+};
 use crate::lazy_m31::dot_product_lazy_acc96;
 use crate::{circle_merkle, FftDirection};
 
@@ -332,6 +335,76 @@ pub trait GpuKernelBackend {
             out.extend(codeword.chunks_exact(n).map(|row| row[i]));
         }
         Ok(out)
+    }
+
+    /// Build the exact RFC-0015 BF16 Carry-Collapse witness columns, `mu_16`/`mu_14`
+    /// histograms, and single-rounded (or verified) BF16 outputs from signed radix-128
+    /// diagonals `C[r, s]` and per-row exponents `e0[r]`.
+    fn carry_collapse_witness(
+        &self,
+        diagonals: &[i32],
+        e0_per_row: &[i32],
+        served_words_in: Option<&[u16]>,
+        k_width: usize,
+        s_p: usize,
+        force_wide23: bool,
+    ) -> Result<CarryCollapseWitnessBatch, CudaError> {
+        cpu_carry_collapse_witness(
+            diagonals,
+            e0_per_row,
+            served_words_in,
+            k_width,
+            s_p,
+            force_wide23,
+        )
+    }
+
+    /// Fused zero-PCIe-round-trip Carry-Collapse witness construction + `M31` witness
+    /// lift + forward Circle FFT + salted SHA-512 leaf hashing. On CUDA devices, neither
+    /// `W_wit` nor its Circle codeword ever leaves device HBM.
+    #[allow(clippy::too_many_arguments)]
+    fn carry_collapse_witness_leaves(
+        &self,
+        source_id: u32,
+        diagonals: &[i32],
+        e0_per_row: &[i32],
+        served_words_in: Option<&[u16]>,
+        k_width: usize,
+        s_p: usize,
+        force_wide23: bool,
+        salts: &[[u8; 64]],
+    ) -> Result<CarryCollapseCommittedBatch, CudaError> {
+        let batch = self.carry_collapse_witness(
+            diagonals,
+            e0_per_row,
+            served_words_in,
+            k_width,
+            s_p,
+            force_wide23,
+        )?;
+        let mut leaves = vec![[0u8; 64]; salts.len()];
+        self.circle_m31_source_leaves(
+            source_id,
+            &batch.witness_cols,
+            batch.padded_rows,
+            salts,
+            &mut leaves,
+        )?;
+        let num_cols = batch.num_cols();
+        Ok(CarryCollapseCommittedBatch {
+            live_rows: batch.live_rows,
+            padded_rows: batch.padded_rows,
+            k_width: batch.k_width,
+            s_p: batch.s_p,
+            u_limbs: batch.u_limbs,
+            carry_depth: batch.carry_depth,
+            num_cols,
+            regime: batch.regime,
+            served_words: batch.served_words,
+            mu_16: batch.mu_16,
+            mu_14: batch.mu_14,
+            leaves,
+        })
     }
 
     /// Fallible dot product for callers that must handle device failure.

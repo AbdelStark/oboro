@@ -16,6 +16,7 @@ struct session {
     CUfunction gemv, pack_challenge, gemv_packed, dot, leaves, parents;
     CUfunction circle_local, circle_stage, circle_reverse;
     CUfunction lift, lift_m31, gather, gemm, diagonal_add, diagonal_narrow;
+    CUfunction carry_collapse;
     __typeof__(&cuInit) init;
     __typeof__(&cuDeviceGet) device;
     __typeof__(&cuDeviceGetAttribute) attr;
@@ -156,7 +157,8 @@ int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, ui
         && checked_function(s, &s->gather, "oboro_source_gather_sm90")
         && checked_function(s, &s->gemm, "oboro_gemm_sm90")
         && checked_function(s, &s->diagonal_add, "oboro_diagonal_add_sm90")
-        && checked_function(s, &s->diagonal_narrow, "oboro_diagonal_narrow_sm90")) result = OK;
+        && checked_function(s, &s->diagonal_narrow, "oboro_diagonal_narrow_sm90")
+        && checked_function(s, &s->carry_collapse, "oboro_carry_collapse_sm90")) result = OK;
     int restored = restore(s, previous);
     if (restored != OK) result = restored;
     if (result != OK) goto fail;
@@ -181,6 +183,8 @@ enum kernel {
     DIAGONALS,
     WITNESS_LEAVES,
     WITNESS_COLUMNS,
+    CARRY_COLLAPSE,
+    CARRY_COLLAPSE_LEAVES,
 };
 
 static unsigned grid(uint64_t blocks) {
@@ -340,6 +344,94 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const
     }
     case CIRCLE:
         return circle(s, b[0], b[1], x, y, z, 0, 0);
+    case CARRY_COLLAPSE: {
+        // x = live_rows, y = k_width, z = s_p | (u_limbs << 8) | (carry_depth << 16) | (regime << 24).
+        // first_index = padded_rows.
+        // b[0] = diagonals, b[1] = e0_per_row, b[3] = optional served_words_in.
+        // b[2] = meta[8] || served_words_out[live_rows] (u32-padded) || [mu_16 || mu_14 || witness_out].
+        uint32_t padded_rows = (uint32_t)first_index;
+        const uint32_t carry_depth = (z >> 16) & 0xffu;
+        const int emit = carry_depth != 0u;
+        const uint64_t y_words = ((uint64_t)x + 1ull) / 2ull;
+        CUresult rc = s->clear(b[2], 0, sizes[2]);
+        if (rc != CUDA_SUCCESS) return rc;
+        CUdeviceptr served_in = sizes[3] ? b[3] : 0;
+        CUdeviceptr meta = b[2];
+        CUdeviceptr served_out = b[2] + 8ull * sizeof(uint32_t);
+        CUdeviceptr mu16 = emit ? (b[2] + (8ull + y_words) * sizeof(uint32_t)) : 0;
+        CUdeviceptr mu14 = emit ? (mu16 + 65536ull * sizeof(uint32_t)) : 0;
+        CUdeviceptr wit = emit ? (mu14 + 16384ull * sizeof(uint32_t)) : 0;
+        void *args[] = {
+            &b[0], &b[1], &served_in, &served_out, &wit, &mu16, &mu14, &meta,
+            &x, &padded_rows, &y, &z
+        };
+        const uint64_t limit = emit ? (uint64_t)padded_rows : (uint64_t)x;
+        return launch(s, s->carry_collapse, grid((limit + 127ull) / 128ull), 128, args);
+    }
+    case CARRY_COLLAPSE_LEAVES: {
+        // Fused zero-PCIe-round-trip HBM pipeline:
+        //   oboro_carry_collapse_sm90 -> oboro_source_lift_m31_sm90 -> Circle FFT -> oboro_sha512_leaves_sm90.
+        // W_wit and codeword remain strictly in device scratch b[4].
+        // x = live_rows, y = k_width, z = packed_cfg.
+        // first_index = source_id[0..31] | log_n[32..39] | log_padded_rows[40..47] | has_served_in[48].
+        uint32_t source_id = (uint32_t)(first_index & 0xffffffffull);
+        uint32_t log_n = (uint32_t)((first_index >> 32) & 0xffu);
+        uint32_t log_pr = (uint32_t)((first_index >> 40) & 0xffu);
+        const int has_served_in = (int)((first_index >> 48) & 1u);
+        uint32_t padded_rows = 1u << log_pr;
+        const uint32_t u_limbs = (z >> 8) & 0xffu;
+        const uint32_t carry_depth = (z >> 16) & 0xffu;
+        const uint32_t regime = (z >> 24) & 0xffu;
+        const uint32_t num_carries = carry_depth - 1u;
+        uint32_t num_cols = u_limbs + 2u + (regime == 2u ? 2u * num_carries : num_carries);
+        const uint64_t e0_aligned = ((uint64_t)x * sizeof(int32_t) + 63ull) & ~63ull;
+        const uint64_t salts_bytes = (1ull << log_n) * 64ull;
+        CUdeviceptr e0 = b[3];
+        CUdeviceptr salts = b[3] + e0_aligned;
+        CUdeviceptr served_in = has_served_in ? (salts + salts_bytes) : 0;
+
+        const uint64_t hdr_bytes = (32ull + (uint64_t)x * sizeof(uint16_t) + 63ull) & ~63ull;
+        const uint64_t mu_end = hdr_bytes + (65536ull + 16384ull) * sizeof(uint32_t);
+        CUdeviceptr meta = b[2];
+        CUdeviceptr served_out = b[2] + 32ull;
+        CUdeviceptr mu16 = b[2] + hdr_bytes;
+        CUdeviceptr mu14 = mu16 + 65536ull * sizeof(uint32_t);
+        CUdeviceptr leaves = b[2] + mu_end;
+
+        const uint64_t wit_bytes = (uint64_t)num_cols * padded_rows * sizeof(uint32_t);
+        const uint64_t wit_aligned = (wit_bytes + 63ull) & ~63ull;
+        CUdeviceptr d_wit = b[4];
+        CUdeviceptr d_cw = b[4] + wit_aligned;
+
+        CUresult rc = s->clear(b[2], 0, mu_end);
+        if (rc != CUDA_SUCCESS) return rc;
+        void *cc_args[] = {
+            &b[0], &e0, &served_in, &served_out, &d_wit, &mu16, &mu14, &meta,
+            &x, &padded_rows, &y, &z
+        };
+        rc = launch(s, s->carry_collapse, grid(((uint64_t)padded_rows + 127ull) / 128ull), 128, cc_args);
+        if (rc != CUDA_SUCCESS) return rc;
+
+        const uint64_t words = (uint64_t)num_cols << log_n;
+        const unsigned lift_grid = log_n > 13u ? grid(words / 1024ull) : grid((words + 255ull) / 256ull);
+        void *lift_args[] = { &d_wit, &d_cw, &log_n, &padded_rows, &num_cols };
+        rc = launch(s, s->lift_m31, lift_grid, 256, lift_args);
+        if (rc != CUDA_SUCCESS) return rc;
+
+        const uint32_t n = 1u << log_n;
+        uint32_t zero_tail_log = 0u;
+        if (log_n >= 2u && padded_rows <= (n >> 2)) zero_tail_log = 2u;
+        else if (padded_rows <= (n >> 1)) zero_tail_log = 1u;
+        rc = circle(s, d_cw, b[1], log_n, num_cols, 0, log_n > 13u, zero_tail_log);
+        if (rc != CUDA_SUCCESS) return rc;
+
+        uint32_t count = 1u << log_n;
+        uint64_t first = 0, col_stride = 1, row_stride = 1ull << log_n;
+        void *leaf_args[] = {
+            &d_cw, &salts, &leaves, &source_id, &num_cols, &first, &count, &col_stride, &row_stride
+        };
+        return launch(s, s->leaves, 1 + (count - 1u) / 128u, 128, leaf_args);
+    }
     default:
         return CUDA_ERROR_INVALID_VALUE;
     }

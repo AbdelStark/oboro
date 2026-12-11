@@ -39,6 +39,7 @@ fn main() {
         "src/driver.c",
         "src/direct_io.h",
         "kernels/gemv.cu",
+        "kernels/carry_collapse.cuh",
         "kernels/dot.cuh",
         "kernels/circle.cuh",
         "kernels/sha512.cuh",

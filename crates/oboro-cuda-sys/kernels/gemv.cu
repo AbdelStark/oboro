@@ -8,6 +8,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "carry_collapse.cuh"
 #include "dot.cuh"
 #include "circle.cuh"
 #include "sha512.cuh"

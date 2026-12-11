@@ -1,9 +1,12 @@
 //! Safe synchronous dispatch to an authenticated device image.
 
+use crate::carry_collapse::{
+    CarryCollapseCommittedBatch, CarryCollapseRegime, CarryCollapseWitnessBatch,
+};
 use crate::gemv_tc::{check_dot_lengths, check_shape, gemm_shape, reserved_vec};
 use crate::{circle_merkle, CudaError, FftDirection, GpuKernelBackend};
 use oboro_core::{Ext12M31, Ext16M31, ExtensionField, Redacted, M31, M31_PRIME};
-use oboro_cuda_sys::{CudaDevice, DeviceError};
+use oboro_cuda_sys::{CarryCollapseMeta, CudaDevice, DeviceError};
 use oboro_pcs::circle::CircleFftPlan;
 
 /// A process-local reservation arena for explicit device-buffer payloads. Clones
@@ -368,6 +371,109 @@ impl GpuKernelBackend for CudaKernelBackend {
         Ok(out.into_iter().map(M31::new).collect())
     }
 
+    fn carry_collapse_witness(
+        &self,
+        diagonals: &[i32],
+        e0_per_row: &[i32],
+        served_words_in: Option<&[u16]>,
+        k_width: usize,
+        s_p: usize,
+        force_wide23: bool,
+    ) -> Result<CarryCollapseWitnessBatch, CudaError> {
+        let (meta, probed_words) = self
+            .device
+            .carry_collapse_probe(diagonals, e0_per_row, served_words_in, k_width, s_p)
+            .map_err(device_error)?;
+        let (u_limbs, carry_depth, regime) = resolve_probe_geometry(meta, force_wide23)?;
+        regime.check_span(k_width)?;
+        let out = self
+            .device
+            .carry_collapse_witness(
+                diagonals,
+                e0_per_row,
+                Some(&probed_words),
+                k_width,
+                s_p,
+                u_limbs,
+                carry_depth,
+                regime.as_byte(),
+            )
+            .map_err(device_error)?;
+        check_emit_meta(out.meta, regime)?;
+        let live_rows = e0_per_row.len();
+        let padded_rows = live_rows.next_power_of_two();
+        Ok(CarryCollapseWitnessBatch {
+            live_rows,
+            padded_rows,
+            k_width,
+            s_p,
+            u_limbs,
+            carry_depth,
+            regime,
+            served_words: out.served_words,
+            witness_cols: checked_m31_vec(out.witness_cols)?,
+            mu_16: checked_m31_vec(out.mu_16)?,
+            mu_14: checked_m31_vec(out.mu_14)?,
+        })
+    }
+
+    fn carry_collapse_witness_leaves(
+        &self,
+        source_id: u32,
+        diagonals: &[i32],
+        e0_per_row: &[i32],
+        served_words_in: Option<&[u16]>,
+        k_width: usize,
+        s_p: usize,
+        force_wide23: bool,
+        salts: &[[u8; 64]],
+    ) -> Result<CarryCollapseCommittedBatch, CudaError> {
+        let (meta, probed_words) = self
+            .device
+            .carry_collapse_probe(diagonals, e0_per_row, served_words_in, k_width, s_p)
+            .map_err(device_error)?;
+        let (u_limbs, carry_depth, regime) = resolve_probe_geometry(meta, force_wide23)?;
+        regime.check_span(k_width)?;
+        let out = self
+            .device
+            .carry_collapse_witness_leaves(
+                source_id,
+                diagonals,
+                e0_per_row,
+                Some(&probed_words),
+                k_width,
+                s_p,
+                u_limbs,
+                carry_depth,
+                regime.as_byte(),
+                &forward_table(salts.len())?,
+                salts,
+            )
+            .map_err(device_error)?;
+        check_emit_meta(out.meta, regime)?;
+        let live_rows = e0_per_row.len();
+        let padded_rows = live_rows.next_power_of_two();
+        let num_carries = carry_depth - 1;
+        let carry_cols = match regime {
+            CarryCollapseRegime::Narrow16 => num_carries,
+            CarryCollapseRegime::Wide23 => 2 * num_carries,
+        };
+        Ok(CarryCollapseCommittedBatch {
+            live_rows,
+            padded_rows,
+            k_width,
+            s_p,
+            u_limbs,
+            carry_depth,
+            num_cols: u_limbs + 2 + carry_cols,
+            regime,
+            served_words: out.served_words,
+            mu_16: checked_m31_vec(out.mu_16)?,
+            mu_14: checked_m31_vec(out.mu_14)?,
+            leaves: out.leaves,
+        })
+    }
+
     fn try_lazy_dot_m31(&self, a: &[M31], b: &[M31]) -> Result<M31, CudaError> {
         check_dot_lengths(a.len(), b.len())?;
         // Apply the selected GPU's actual three-buffer limit before copying
@@ -402,6 +508,54 @@ fn canonical_words(values: &[M31]) -> Result<Redacted<Vec<u32>>, CudaError> {
     out.expose_secret_mut()
         .extend(values.iter().map(|v| v.value()));
     Ok(out)
+}
+
+fn resolve_probe_geometry(
+    meta: CarryCollapseMeta,
+    force_wide23: bool,
+) -> Result<(usize, usize, CarryCollapseRegime), CudaError> {
+    if meta.has_hard_error() {
+        return Err(CudaError::KernelLaunchFailed {
+            reason: "CUDA Carry-Collapse probe rejected invalid diagonals or BF16 cell",
+        });
+    }
+    let u_limbs = meta.max_u_top as usize;
+    let fixed_depth = (meta.max_fixed_carry_depth as usize).max(2);
+    let carry_depth = if force_wide23 {
+        fixed_depth
+    } else {
+        let min_depth = 2usize.max(2 * u_limbs + 1).max(meta.max_l_idx as usize + 1);
+        fixed_depth.min(min_depth.max(meta.max_tight_carry_depth as usize))
+    };
+    let regime = if force_wide23 || meta.needs_wide23() {
+        CarryCollapseRegime::Wide23
+    } else {
+        CarryCollapseRegime::Narrow16
+    };
+    Ok((u_limbs, carry_depth, regime))
+}
+
+fn check_emit_meta(meta: CarryCollapseMeta, regime: CarryCollapseRegime) -> Result<(), CudaError> {
+    if meta.has_hard_error() {
+        return Err(CudaError::KernelLaunchFailed {
+            reason: "CUDA Carry-Collapse emit rejected invalid witness or carry invariant",
+        });
+    }
+    if regime == CarryCollapseRegime::Narrow16 && meta.needs_wide23() {
+        return Err(CudaError::KernelLaunchFailed {
+            reason: "CUDA Carry-Collapse Narrow16 carry exceeded 16-bit bound",
+        });
+    }
+    Ok(())
+}
+
+fn checked_m31_vec(words: Vec<u32>) -> Result<Vec<M31>, CudaError> {
+    if words.iter().any(|&v| v >= M31_PRIME) {
+        return Err(CudaError::KernelLaunchFailed {
+            reason: "noncanonical M31 value returned by CUDA Carry-Collapse kernel",
+        });
+    }
+    Ok(words.into_iter().map(M31::new).collect())
 }
 
 #[cfg(target_os = "linux")]

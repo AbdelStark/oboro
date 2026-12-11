@@ -14,6 +14,11 @@ pub use hbm::{HbmArena, HbmBudgetGuard, HbmUsage};
 mod direct;
 #[cfg(target_os = "linux")]
 pub use direct::DirectReadError;
+mod carry_collapse;
+pub use carry_collapse::{
+    CarryCollapseLeavesOutput, CarryCollapseMeta, CarryCollapseOutput, CC_ERR_MASK,
+    CC_FLAG_NEEDS_WIDE23, CC_REGIME_NARROW16, CC_REGIME_WIDE23,
+};
 mod pcs;
 #[cfg(test)]
 mod ptxas;
