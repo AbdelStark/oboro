@@ -693,9 +693,9 @@ pub fn hash_salted_leaves_flat(
 ) {
     let rows = active_rows as usize;
     assert_eq!(salts.len(), out.len());
-    assert_eq!(columns.len(), out.len() * rows);
+    assert_eq!(Some(columns.len()), out.len().checked_mul(rows));
     let blocks_per_leaf = 2 + rows / 32;
-    let workers = merkle_worker_count(out.len() * blocks_per_leaf, 2048);
+    let workers = merkle_worker_count(out.len().saturating_mul(blocks_per_leaf), 2048);
     if workers == 1 || out.len() < 16 {
         hash_salted_leaves_flat_chunk::<MerkleCompressor>(
             source_id,
@@ -709,13 +709,14 @@ pub fn hash_salted_leaves_flat(
     }
     let cols_per_worker = out.len().div_ceil(workers).div_ceil(4) * 4;
     std::thread::scope(|scope| {
-        for (chunk_idx, ((col_chunk, salt_chunk), out_chunk)) in columns
-            .chunks(cols_per_worker * rows)
-            .zip(salts.chunks(cols_per_worker))
+        for (chunk_idx, (salt_chunk, out_chunk)) in salts
+            .chunks(cols_per_worker)
             .zip(out.chunks_mut(cols_per_worker))
             .enumerate()
         {
-            let chunk_first = first_col + (chunk_idx * cols_per_worker) as u64;
+            let start = chunk_idx * cols_per_worker;
+            let col_chunk = &columns[start * rows..(start + out_chunk.len()) * rows];
+            let chunk_first = first_col + start as u64;
             scope.spawn(move || {
                 hash_salted_leaves_flat_chunk::<MerkleCompressor>(
                     source_id,
@@ -958,11 +959,13 @@ mod tests {
         for &(leaves, rows, first_col) in &[
             (1usize, 1u32, 0u64),
             (3, 3, 7),
+            (4, 0, 7),
             (4, 16, 13),
             (15, 16, 137),
             (16, 33, 5),
             (65, 16, 99),
             (513, 16, 1024),
+            (2048, 0, 0),
         ] {
             let r = rows as usize;
             let flat: Vec<M31> = (0..leaves * r)
@@ -978,9 +981,8 @@ mod tests {
                 .collect();
             let mut got = vec![[0u8; 64]; leaves];
             hash_salted_leaves_flat(17, rows, first_col, &flat, &salts, &mut got);
-            for (idx, ((col, salt), actual)) in
-                flat.chunks_exact(r).zip(&salts).zip(&got).enumerate()
-            {
+            for (idx, (salt, actual)) in salts.iter().zip(&got).enumerate() {
+                let col = &flat[idx * r..(idx + 1) * r];
                 assert_eq!(
                     *actual,
                     hash_salted_leaf(17, rows, first_col + idx as u64, salt, col),
