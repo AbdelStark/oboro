@@ -8,6 +8,8 @@
 mod epoch_persistence;
 #[path = "support/mask_prefix.rs"]
 mod mask_prefix;
+#[path = "support/obrs_compact_controls.rs"]
+mod obrs_compact_controls;
 #[path = "support/obry_compact_controls.rs"]
 mod obry_compact_controls;
 #[cfg(all(feature = "proving", any(target_os = "linux", target_os = "macos")))]

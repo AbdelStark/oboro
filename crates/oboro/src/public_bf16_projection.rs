@@ -30,6 +30,7 @@ use oboro_pcs::{wire::VerifyError, LigeritoLevelSpec};
 use oboro_prover::{encode_circle_extension_rows, native_projection::Bf16ResidentSource};
 
 mod joint;
+pub mod obrs_packed;
 pub mod obry_packed;
 mod packed;
 pub mod profile;
@@ -37,6 +38,12 @@ pub mod succinct;
 mod wire;
 pub(crate) use joint::{raw_claims_frame_digest, SharedCohortActivations, CLAIMS_PACKED_VERSION};
 pub use joint::{ClaimsReader, ReplyClaims, MAX_REPLY_COHORTS, MAX_SESSION_REPLIES};
+pub use obrs_packed::{
+    decode_mu_sparse_compact, encode_mu_sparse_compact, encode_mu_sparse_compact_into,
+    optimal_witness_pcs_schedule, read_ext16_packed31, read_mu_sparse_compact,
+    write_ext16_packed31, CompactCubicRound, CompactFractionLayerProof, CompactQuadRound,
+    CompactRangeLookupGkrProof, EXT16_PACKED_BYTES, MAX_MU_COUNT, MAX_MU_TABLE_LEN,
+};
 pub use obry_packed::{
     decode_obry_v2, decode_obry_v2_into, encode_obry_v2, encode_obry_v2_into, obry_v2_frame_digest,
     OBRY_PACKED_VERSION,

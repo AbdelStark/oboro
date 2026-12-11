@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "kind": "obrs_compact_audit_and_policy3_dp_cpu_surrogate_bench",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "host": "agent-dev-01 (16-core AMD EPYC-Milan, AVX2+SHA-NI, release proving,simd-sha512)",
+  "fixture": "docs/measurements/llama31-8b-layer0-q/input.bf16 (ROWS=128, K=4096)",
+  "results": [
+    {"positions": 32, "outputs": 4096, "obry_v1_bytes": 8208, "obry_v2_bytes": 5542, "obry_save_pct": 32.48, "obrs_v1_bytes": 741899, "obrs_compact_bytes": 532005, "obrs_save_pct": 28.29, "mu_raw_bytes": 83780, "mu_compact_bytes": 17250, "mu_save_pct": 79.41, "mu_enc_us": 258.2, "mu_dec_us": 241.8, "alg_f_raw_bytes": 70421, "alg_f_compact_bytes": 53576, "alg_f_save_pct": 23.92, "wit_pcs_default_bytes": 587538, "wit_pcs_dp_bytes": 461019, "wit_pcs_save_pct": 21.53, "default_levels": 2, "dp_levels": 2, "default_prove_ms": 738.58, "dp_prove_ms": 646.03, "default_verify_ms": 138.41, "dp_verify_ms": 139.27, "dp_policy3_security_bits": 375.13, "obpo_v3_bytes": 3557879},
+    {"positions": 256, "outputs": 32768, "obry_v1_bytes": 65664, "obry_v2_bytes": 44496, "obry_save_pct": 32.24, "obrs_v1_bytes": 1570915, "obrs_compact_bytes": 1247448, "obrs_save_pct": 20.59, "mu_raw_bytes": 195110, "mu_compact_bytes": 28427, "mu_save_pct": 85.43, "mu_enc_us": 227.3, "mu_dec_us": 189.7, "alg_f_raw_bytes": 97901, "alg_f_compact_bytes": 73850, "alg_f_save_pct": 24.57, "wit_pcs_default_bytes": 1277744, "wit_pcs_dp_bytes": 1145011, "wit_pcs_save_pct": 10.39, "default_levels": 3, "dp_levels": 3, "default_prove_ms": 3040.93, "dp_prove_ms": 2273.61, "default_verify_ms": 346.31, "dp_verify_ms": 342.46, "dp_policy3_security_bits": 374.51, "obpo_v3_bytes": 3559056},
+    {"positions": 1024, "outputs": 131072, "obry_v1_bytes": 262656, "obry_v2_bytes": 177999, "obry_save_pct": 32.23, "obrs_v1_bytes": 2184614, "obrs_compact_bytes": 1804445, "obrs_save_pct": 17.40, "mu_raw_bytes": 222008, "mu_compact_bytes": 37168, "mu_save_pct": 83.26, "mu_enc_us": 214.5, "mu_dec_us": 180.2, "alg_f_raw_bytes": 118781, "alg_f_compact_bytes": 89226, "alg_f_save_pct": 24.88, "wit_pcs_default_bytes": 1843665, "wit_pcs_dp_bytes": 1677891, "wit_pcs_save_pct": 8.99, "default_levels": 4, "dp_levels": 3, "default_prove_ms": 7939.51, "dp_prove_ms": 8100.73, "default_verify_ms": 959.54, "dp_verify_ms": 1011.68, "dp_policy3_security_bits": 374.44, "obpo_v3_bytes": 3543945}
+  ]
+}
