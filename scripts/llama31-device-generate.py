@@ -89,6 +89,12 @@ class Kernels:
             "oboro_bf16_attention_prefill": [
                 p, i, p, p, ctypes.c_long, p, p, p, i, p, i, p, p, i, i, i, p
             ],
+            "oboro_bf16_rope_append_kv": [
+                p, i, p, i, p, i, p, p, i, p, p, ctypes.c_long, p, p, p, p, i, i, p, p
+            ],
+            "oboro_bf16_flash_attention": [
+                p, i, p, p, ctypes.c_long, p, p, p, i, p, p, p, p, i, i, p
+            ],
             "oboro_bf16_digit_widths": [p, ctypes.c_long, p, p, p, p, p, i, i, p],
             "oboro_bf16_pack_decode_status": [p, p, i, p, i, p, p],
         }
@@ -233,8 +239,6 @@ class Graph:
             (requests, 32, 8, single.STEPS, 128), dtype=torch.int16, device=dev
         )
         self.values = torch.empty_like(self.keys)
-        self.work = torch.empty((requests, 32, single.STEPS), dtype=torch.int16, device=dev)
-        self.prefill_work = None
         # The decode position and its key count, read on the device so that one CUDA
         # graph, captured at the first decode step, replays every later one.
         self.at = torch.zeros(2, dtype=torch.int32, device=dev)
@@ -243,10 +247,8 @@ class Graph:
         )
         self.decode_graph = None
         self.errors = torch.zeros(1, dtype=torch.int32, device=dev)
-        self.flags = torch.zeros(
-            (32, requests * PREFILL, 2), dtype=torch.int16, device=dev
-        )
-        self.decode_flags = torch.zeros((32, requests, 2), dtype=torch.int16, device=dev)
+        self.flags = torch.zeros((32, requests * PREFILL), dtype=torch.int32, device=dev)
+        self.decode_flags = torch.zeros((32, requests), dtype=torch.int32, device=dev)
         self.decode_status = torch.empty(2 + requests, dtype=torch.int32, device=dev)
         self.decode_widths = torch.empty((requests, len(SLOTS)), dtype=torch.uint8, device=dev)
         self.x_l2 = torch.empty(requests * PREFILL, dtype=torch.float64, device=dev)
@@ -565,27 +567,15 @@ class Graph:
         a prefill holds each request's consecutive positions from zero."""
         torch = self.torch
         t = len(tokens)
-        # Rotation spans: (first row, rows, first position, position step). Decode rows
-        # take their position from the device instead.
-        spans = []
         req_ids = key_counts = None
-        max_n = 0
         if not decode:
-            for i, (b, position) in enumerate(rows_at):
-                if spans and rows_at[i - 1] == (b, position - 1):
-                    first, n, at, _ = spans[-1]
-                    spans[-1] = (first, n + 1, at, 1)
-                else:
-                    spans.append((i, 1, position, 1))
             req_ids = torch.tensor([b for b, _ in rows_at], dtype=torch.int32, device=cap.device)
             key_counts = torch.tensor(
                 [position + 1 for _, position in rows_at], dtype=torch.int32, device=cap.device
             )
-            max_n = max(position + 1 for _, position in rows_at)
         rows = self.embed.index_select(0, tokens)
         residual = torch.empty_like(rows)
-        att_in = torch.empty((t, 6144), dtype=torch.int16, device=rows.device)
-        att_out = torch.empty((t, 4098), dtype=torch.int16, device=rows.device)
+        q_rot = torch.empty((t, 4096), dtype=torch.int16, device=rows.device)
         l2_dst = self.x_l2 if decode else None
         self.residual_norm(
             rows,
@@ -601,17 +591,16 @@ class Graph:
             base = 7 * layer
             prefix = f"model.layers.{layer}."
             q, k, v = self.project(cap, base, 3, 4 * layer, decode, x_l2_ready=decode)
+            o_in = self.x(cap, base + 3)
+            flags_layer = self.decode_flags[layer] if decode else self.flags[layer]
             if decode:
-                self.attend_rows(layer, q, k, v, att_in, att_out)
-                self.decode_flags[layer, :t] = att_out[:, 4096:]
+                self.attend_flash_decode(layer, q, k, v, q_rot, o_in, flags_layer)
             else:
-                self.attend_spans(
-                    layer, spans, q, k, v, att_in, att_out, req_ids, key_counts, max_n
+                self.attend_flash_prefill(
+                    layer, q, k, v, q_rot, o_in, flags_layer, req_ids, key_counts
                 )
-                self.flags[layer, :t] = att_out[:, 4096:]
             if careful:
-                self.resolve_contexts(layer, rows_at, att_in, att_out)
-            self.x(cap, base + 3).copy_(att_out[:, :4096])
+                self.resolve_contexts(layer, rows_at, q_rot, o_in, flags_layer)
             (o,) = self.project(cap, base + 3, 1, 4 * layer + 1, decode, x_l2_ready=False)
             self.residual_norm(
                 rows,
@@ -669,107 +658,116 @@ class Graph:
         # Every finite BF16 word is exact in binary32; argmax returns the first maximum.
         return ((logits.int() & 0xFFFF) << 16).view(torch.float32).argmax(dim=1)
 
-    def attend_spans(self, layer, spans, q, k, v, att_in, att_out, req_ids, key_counts, max_n):
-        """Rotate and attend all rows of a prefill chunk in four batched kernel launches."""
-        torch = self.torch
+    def attend_flash_prefill(self, layer, q, k, v, q_rot, o_in, flags_layer, req_ids, key_counts):
+        """Fused RoPE(Q,K)+KV append and SMEM GQA-4 exact-certified attention in 2 launches
+        with zero score/prob HBM buffers and direct write into o_in = x(cap, base + 3)."""
         t = len(q)
-        for src, heads, col in ((q, 32, 0), (k, 8, 4096)):
-            for first, n, at, step in spans:
-                self.k.rotate(
-                    ptr(src[first:]),
-                    src.stride(0),
-                    ptr(self.rope),
-                    ptr(att_in[first:, col:]),
-                    att_in.stride(0),
-                    heads,
-                    at,
-                    step,
-                    n,
-                    ptr(self.errors),
-                    self.stream,
-                )
-        att_in[:, 5120:].copy_(v)
-        work_cap = max(PREFILL, max_n)
-        if (
-            self.prefill_work is None
-            or self.prefill_work.shape[0] < t
-            or self.prefill_work.shape[2] < work_cap
-        ):
-            self.prefill_work = torch.empty(
-                (t, 32, work_cap), dtype=torch.int16, device=att_in.device
-            )
-        else:
-            work_cap = self.prefill_work.shape[2]
-        self.k.attention_prefill(
-            ptr(att_in),
-            att_in.stride(0),
+        self.k.rope_append_kv(
+            ptr(q),
+            q.stride(0),
+            ptr(k),
+            k.stride(0),
+            ptr(v),
+            v.stride(0),
+            ptr(self.rope),
+            ptr(q_rot),
+            q_rot.stride(0),
+            ptr(self.keys[0, layer]),
+            ptr(self.values[0, layer]),
+            self.keys.stride(0),
+            ptr(flags_layer),
+            ptr(req_ids),
+            ptr(key_counts),
+            None,
+            single.STEPS,
+            t,
+            ptr(self.errors),
+            self.stream,
+        )
+        self.k.flash_attention(
+            ptr(q_rot),
+            q_rot.stride(0),
             ptr(self.keys[0, layer]),
             ptr(self.values[0, layer]),
             self.keys.stride(0),
             ptr(self.scale),
             ptr(self.exp),
-            ptr(self.prefill_work),
-            work_cap,
-            ptr(att_out),
-            att_out.stride(0),
+            ptr(o_in),
+            o_in.stride(0),
+            ptr(flags_layer),
             ptr(req_ids),
             ptr(key_counts),
-            max_n,
+            None,
             single.STEPS,
             t,
             self.stream,
         )
 
-    def attend_rows(self, layer, q, k, v, att_in, att_out):
-        """Rotate and attend one row per request, all at the position in self.at."""
+    def attend_flash_decode(self, layer, q, k, v, q_rot, o_in, flags_layer):
+        """Fused RoPE(Q,K)+KV append and SMEM GQA-4 exact-certified decode attention in 2
+        CUDA-graph-capturable launches, reading position/key-count from self.at."""
         t = len(q)
-        for src, heads, col in ((q, 32, 0), (k, 8, 4096)):
-            self.k.rotate_at(
-                ptr(src),
-                src.stride(0),
-                ptr(self.rope),
-                ptr(att_in[:, col:]),
-                att_in.stride(0),
-                heads,
-                ptr(self.at),
-                t,
-                ptr(self.errors),
-                self.stream,
-            )
-        att_in[:, 5120:].copy_(v)
-        self.k.attention_rows(
-            ptr(att_in),
-            att_in.stride(0),
+        self.k.rope_append_kv(
+            ptr(q),
+            q.stride(0),
+            ptr(k),
+            k.stride(0),
+            ptr(v),
+            v.stride(0),
+            ptr(self.rope),
+            ptr(q_rot),
+            q_rot.stride(0),
+            ptr(self.keys[0, layer]),
+            ptr(self.values[0, layer]),
+            self.keys.stride(0),
+            ptr(flags_layer),
+            None,
+            None,
+            ptr(self.at),
+            single.STEPS,
+            t,
+            ptr(self.errors),
+            self.stream,
+        )
+        self.k.flash_attention(
+            ptr(q_rot),
+            q_rot.stride(0),
             ptr(self.keys[0, layer]),
             ptr(self.values[0, layer]),
             self.keys.stride(0),
             ptr(self.scale),
             ptr(self.exp),
-            ptr(self.work),
-            ptr(att_out),
-            att_out.stride(0),
+            ptr(o_in),
+            o_in.stride(0),
+            ptr(flags_layer),
+            None,
+            None,
             ptr(self.at[1:]),
             single.STEPS,
             t,
             self.stream,
         )
 
-    def resolve_contexts(self, layer, rows_at, att_in, att_out):
+    def resolve_contexts(self, layer, rows_at, q_rot, o_in, flags_layer):
         ops = self.ops
-        flagged = (att_out[:, 4096:] != 0).any(dim=1).nonzero().flatten().tolist()
+        flagged = (flags_layer[: len(rows_at)] != 0).nonzero().flatten().tolist()
         for i in flagged:
             b, position = rows_at[i]
             n = position + 1
-            query = att_in[i, :4096].cpu().numpy().view(np.uint16).reshape(1, 8, 4, 128)
+            query = q_rot[i, :4096].cpu().numpy().view(np.uint16).reshape(1, 8, 4, 128)
             keys = self.keys[b, layer, :, :n].cpu().numpy().view(np.uint16)[None]
             values = self.values[b, layer, :, :n].cpu().numpy().view(np.uint16)[None]
             dots = ops._matmul(query, keys.swapaxes(-1, -2))
             scores = (dots & ops.SIGN) | ops._score_scale()[dots & 0x7FFF]
-            ctx = ops._matmul(ops._probabilities(scores), values)
-            att_out[i, :4096].copy_(
+            if n == 1:
+                v0 = ops._words(values[0, :, 0])
+                ctx = np.repeat(v0[:, None, :], 4, axis=1)
+            else:
+                ctx = ops._matmul(ops._probabilities(scores), values)
+            o_in[i, :4096].copy_(
                 self.torch.from_numpy(ctx.reshape(-1).view(np.int16))
             )
-            att_out[i, 4096:].zero_()
+            flags_layer[i] = 0
             self.host_contexts += 1
 
     def step(self, tokens, rows_at, cap, decode):
@@ -901,7 +899,7 @@ class Graph:
                 self.k.pack_decode_status(
                     ptr(self.errors),
                     ptr(self.decode_flags),
-                    self.decode_flags.numel(),
+                    self.decode_flags.numel() * 2,
                     ptr(self.decode_winners),
                     len(rows_at),
                     ptr(self.decode_status),
@@ -1030,9 +1028,8 @@ def generate(graph, prompts, outs, started, chunks=None):
         offset += size
     for b, history in enumerate(histories):
         history.append(winners[b][-1])
-    # Return the chunk buffers and prefill scratch (attention + Ozaki) to the device:
+    # Return the chunk buffers and prefill Ozaki scratch to the device:
     # the issuer lanes run beside the decode.
-    graph.prefill_work = None
     graph.prefill_ozaki = None
     torch.cuda.empty_cache()
     prefilled = time.monotonic() - stream_start
