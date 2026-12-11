@@ -30,12 +30,17 @@ use oboro_pcs::{wire::VerifyError, LigeritoLevelSpec};
 use oboro_prover::{encode_circle_extension_rows, native_projection::Bf16ResidentSource};
 
 mod joint;
+pub mod obry_packed;
 mod packed;
 pub mod profile;
 pub mod succinct;
 mod wire;
 pub(crate) use joint::{raw_claims_frame_digest, CLAIMS_PACKED_VERSION};
 pub use joint::{ClaimsReader, ReplyClaims, MAX_REPLY_COHORTS, MAX_SESSION_REPLIES};
+pub use obry_packed::{
+    decode_obry_v2, decode_obry_v2_into, encode_obry_v2, encode_obry_v2_into, obry_v2_frame_digest,
+    OBRY_PACKED_VERSION,
+};
 pub use wire::PublicProjectionContext;
 
 /// Supplied independently by the verifier's checkpoint registry. Source rows
