@@ -199,6 +199,35 @@ fn check_small_source(backend: &impl GpuKernelBackend) {
         assert!(backend
             .circle_source_columns(&packed, width, n, &[n])
             .is_err());
+
+        // Exercise canonical u32 M31 witness source (RFC-0015 Carry-Collapse rows)
+        // across blowup = 1 and blowup = 2 zero-tail widths.
+        let witness: Vec<M31> = (0..rows * width)
+            .map(|i| M31::from_u64((i as u64).wrapping_mul(1_048_583).wrapping_add(17)))
+            .collect();
+        let w_columns: Vec<Vec<M31>> = points
+            .iter()
+            .map(|&p| {
+                witness
+                    .chunks_exact(width)
+                    .map(|row| eval_circle_coeff_row(row, log, p))
+                    .collect()
+            })
+            .collect();
+        let mut w_hashes = vec![[0; 64]; n];
+        backend
+            .circle_m31_source_leaves(78, &witness, width, &salt, &mut w_hashes)
+            .unwrap();
+        for (i, hash) in w_hashes.iter().enumerate() {
+            assert_eq!(*hash, vzp_reference(78, i as u64, &salt[i], &w_columns[i]));
+        }
+        let w_flat = backend
+            .circle_m31_source_columns(&witness, width, n, &asked)
+            .unwrap();
+        assert_eq!(w_flat, asked.map(|i| w_columns[i].clone()).concat());
+        assert!(backend
+            .circle_m31_source_columns(&witness, width, n, &[n])
+            .is_err());
     }
     let mut out = [[0x55; 64]; 4];
     let salt = salts(4);
@@ -208,6 +237,16 @@ fn check_small_source(backend: &impl GpuKernelBackend) {
             .is_err());
         assert!(backend
             .circle_source_columns(packed, width, 4, &[0])
+            .is_err());
+        let w: Vec<M31> = packed
+            .iter()
+            .map(|&d| M31::from_i64(i64::from(d)))
+            .collect();
+        assert!(backend
+            .circle_m31_source_leaves(1, &w, width, &salt, &mut out)
+            .is_err());
+        assert!(backend
+            .circle_m31_source_columns(&w, width, 4, &[0])
             .is_err());
     }
     assert!(backend
@@ -233,8 +272,14 @@ pub(super) fn check_hopper(device: &oboro_cuda::CudaKernelBackend) {
     check_small_source(device);
 
     // The resident encoder against the host one: the shared-memory and global
-    // transform paths, a ragged hash tail, and columns from both ends.
-    for (log, width, rows) in [(13, 1 << 12, 33), (14, 1 << 13, 64), (17, 1 << 16, 5)] {
+    // transform paths (blowup = 1 and blowup = 2), a ragged hash tail, and columns from both ends.
+    for (log, width, rows) in [
+        (13, 1 << 12, 33),
+        (13, 1 << 11, 17),
+        (14, 1 << 13, 64),
+        (14, 1 << 12, 19),
+        (17, 1 << 16, 5),
+    ] {
         let n = 1 << log;
         let packed = digits(rows * width, 0x0b0c_0d0e + log);
         let salt = salts(n);
@@ -246,7 +291,10 @@ pub(super) fn check_hopper(device: &oboro_cuda::CudaKernelBackend) {
         device
             .circle_source_leaves(9, &packed, width, &salt, &mut actual)
             .unwrap();
-        assert!(actual == reference, "source leaves, log N = {log}");
+        assert!(
+            actual == reference,
+            "source leaves, log N = {log}, width = {width}"
+        );
         let asked: Vec<_> = (0..1500).map(|i| (i * 7919 + n - 1) % n).collect();
         assert!(
             device
@@ -255,7 +303,32 @@ pub(super) fn check_hopper(device: &oboro_cuda::CudaKernelBackend) {
                 == CpuReferenceGpuBackend
                     .circle_source_columns(&packed, width, n, &asked)
                     .unwrap(),
-            "source columns, log N = {log}"
+            "source columns, log N = {log}, width = {width}"
+        );
+
+        let witness: Vec<M31> = (0..rows * width)
+            .map(|i| M31::from_u64((i as u64).wrapping_mul(2_654_435_761) ^ u64::from(log)))
+            .collect();
+        let mut w_ref = vec![[0; 64]; n];
+        let mut w_act = vec![[0; 64]; n];
+        CpuReferenceGpuBackend
+            .circle_m31_source_leaves(11, &witness, width, &salt, &mut w_ref)
+            .unwrap();
+        device
+            .circle_m31_source_leaves(11, &witness, width, &salt, &mut w_act)
+            .unwrap();
+        assert!(
+            w_act == w_ref,
+            "witness leaves, log N = {log}, width = {width}"
+        );
+        assert!(
+            device
+                .circle_m31_source_columns(&witness, width, n, &asked)
+                .unwrap()
+                == CpuReferenceGpuBackend
+                    .circle_m31_source_columns(&witness, width, n, &asked)
+                    .unwrap(),
+            "witness columns, log N = {log}, width = {width}"
         );
     }
 

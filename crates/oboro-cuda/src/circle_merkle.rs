@@ -94,6 +94,31 @@ pub(crate) fn source_codeword<B: crate::GpuKernelBackend + ?Sized>(
     Ok(work)
 }
 
+/// Row-major codeword of canonical `M31` witness rows, each zero-extended from
+/// `width` coefficients to `n`. Backends without a resident encoder build it on the host.
+pub(crate) fn m31_source_codeword<B: crate::GpuKernelBackend + ?Sized>(
+    backend: &B,
+    values: &[M31],
+    width: usize,
+    n: usize,
+) -> Result<Vec<M31>, CudaError> {
+    if !(1..=n).contains(&width) || values.is_empty() || values.len() % width != 0 {
+        return Err(CudaError::InvalidKernelShape {
+            reason: "witness rows must be whole, nonempty and no wider than the codeword",
+        });
+    }
+    let words = (values.len() / width)
+        .checked_mul(n)
+        .ok_or(CudaError::AllocationFailed)?;
+    let mut work = reserved_vec(words)?;
+    for row in values.chunks_exact(width) {
+        work.extend_from_slice(row);
+        work.resize(work.len() + n - width, M31::ZERO);
+    }
+    backend.circle_fft_batch_m31(&mut work, n, FftDirection::Forward)?;
+    Ok(work)
+}
+
 pub(crate) fn check_parents(children: usize, parents: usize) -> Result<(), CudaError> {
     if parents.checked_mul(2) != Some(children) {
         return Err(CudaError::InvalidKernelShape {

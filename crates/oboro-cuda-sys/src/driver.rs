@@ -72,6 +72,8 @@ enum Kernel {
     SourceColumns = 6,
     Gemm = 7,
     Diagonals = 8,
+    WitnessLeaves = 9,
+    WitnessColumns = 10,
 }
 
 struct Session {
@@ -308,6 +310,34 @@ impl Driver {
         };
         self.run_with(
             packed,
+            twiddles,
+            out,
+            (kernel, shape, first_index),
+            |_| true,
+            aux,
+            work_bytes,
+        )
+    }
+
+    /// Encode `shape[1]` canonical M31 witness rows (`u32`) of `shape[2]`
+    /// coefficients at width `2^shape[0]` in `work_bytes` of device scratch.
+    pub(super) fn witness_source<C, O: ZeroizeOnDrop>(
+        &self,
+        words: &[u32],
+        twiddles: &[u32],
+        aux: &[C],
+        out: &mut [O],
+        launch: (bool, [u32; 3], u64),
+        work_bytes: usize,
+    ) -> Result<(), DeviceError> {
+        let (leaves, shape, first_index) = launch;
+        let kernel = if leaves {
+            Kernel::WitnessLeaves
+        } else {
+            Kernel::WitnessColumns
+        };
+        self.run_with(
+            words,
             twiddles,
             out,
             (kernel, shape, first_index),

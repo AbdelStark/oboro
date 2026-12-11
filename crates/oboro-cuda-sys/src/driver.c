@@ -15,7 +15,7 @@ struct session {
     CUmodule module;
     CUfunction gemv, pack_challenge, gemv_packed, dot, leaves, parents;
     CUfunction circle_local, circle_stage, circle_reverse;
-    CUfunction lift, gather, gemm, diagonal_add, diagonal_narrow;
+    CUfunction lift, lift_m31, gather, gemm, diagonal_add, diagonal_narrow;
     __typeof__(&cuInit) init;
     __typeof__(&cuDeviceGet) device;
     __typeof__(&cuDeviceGetAttribute) attr;
@@ -152,6 +152,7 @@ int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, ui
         && checked_function(s, &s->circle_stage, "oboro_circle_stage_sm90")
         && checked_function(s, &s->circle_reverse, "oboro_circle_reverse_sm90")
         && checked_function(s, &s->lift, "oboro_source_lift_sm90")
+        && checked_function(s, &s->lift_m31, "oboro_source_lift_m31_sm90")
         && checked_function(s, &s->gather, "oboro_source_gather_sm90")
         && checked_function(s, &s->gemm, "oboro_gemm_sm90")
         && checked_function(s, &s->diagonal_add, "oboro_diagonal_add_sm90")
@@ -168,7 +169,19 @@ fail:
     return result;
 }
 
-enum kernel { GEMV, DOT, LEAVES, PARENTS, CIRCLE, SOURCE_LEAVES, SOURCE_COLUMNS, GEMM, DIAGONALS };
+enum kernel {
+    GEMV,
+    DOT,
+    LEAVES,
+    PARENTS,
+    CIRCLE,
+    SOURCE_LEAVES,
+    SOURCE_COLUMNS,
+    GEMM,
+    DIAGONALS,
+    WITNESS_LEAVES,
+    WITNESS_COLUMNS,
+};
 
 static unsigned grid(uint64_t blocks) {
     // All Circle kernels use grid strides, including the block-per-tile ones.
@@ -181,10 +194,13 @@ static CUresult launch(struct session *s, CUfunction kernel, unsigned blocks, un
 
 // Work and twiddles stay resident. The context's single default stream orders
 // the coalesced reversal, SMEM tiles, and all dependent global stages.
+// When pre_reversed is nonzero (for forward source/witness lifts with log_n > 13),
+// data is already in bit-reversed order and oboro_circle_reverse_sm90 is skipped.
 static CUresult circle(struct session *s, CUdeviceptr data, CUdeviceptr tw,
-                       uint32_t log_n, uint32_t rows, uint32_t inverse) {
+                       uint32_t log_n, uint32_t rows, uint32_t inverse,
+                       int pre_reversed, uint32_t zero_tail_log) {
     const uint32_t n = 1u << log_n;
-    void *local[] = { &data, &tw, &log_n, &rows, &inverse };
+    void *local[] = { &data, &tw, &log_n, &rows, &inverse, &zero_tail_log };
     if (log_n <= 13) return launch(s, s->circle_local, grid(rows), 256, local);
     const uint64_t words = (uint64_t)rows * n;
     void *reverse[] = { &data, &log_n, &rows };
@@ -194,8 +210,10 @@ static CUresult circle(struct session *s, CUdeviceptr data, CUdeviceptr tw,
     const unsigned stage_grid = grid((words / 4 + 255) / 256);
     CUresult rc;
     if (!inverse) {
-        rc = launch(s, s->circle_reverse, transpose_grid, 256, reverse);
-        if (rc != CUDA_SUCCESS) return rc;
+        if (!pre_reversed) {
+            rc = launch(s, s->circle_reverse, transpose_grid, 256, reverse);
+            if (rc != CUDA_SUCCESS) return rc;
+        }
         rc = launch(s, s->circle_local, local_grid, 256, local);
         if (rc != CUDA_SUCCESS) return rc;
     }
@@ -287,16 +305,25 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const
         return launch(s, s->leaves, 1 + (z - 1) / 128, 128, args);
     }
     case SOURCE_LEAVES:
-    case SOURCE_COLUMNS: {
-        // x = log2 of the codeword width, y = rows, z = coefficients per digit row.
-        // b: digit rows, twiddles, output, salts or column indices, the codeword.
+    case SOURCE_COLUMNS:
+    case WITNESS_LEAVES:
+    case WITNESS_COLUMNS: {
+        // x = log2 of the codeword width, y = rows, z = coefficients per source row.
+        // b: i8 digit rows (or u32 M31 witness rows), twiddles, output, salts/indices, codeword.
         const uint64_t words = (uint64_t)y << x;
+        const int is_witness = (op == WITNESS_LEAVES || op == WITNESS_COLUMNS);
+        const int is_leaves = (op == SOURCE_LEAVES || op == WITNESS_LEAVES);
+        const unsigned lift_grid = x > 13 ? grid(words / 1024) : grid((words + 255) / 256);
         void *lift[] = { &b[0], &b[4], &x, &z, &y };
-        CUresult rc = launch(s, s->lift, grid((words + 255) / 256), 256, lift);
+        CUresult rc = launch(s, is_witness ? s->lift_m31 : s->lift, lift_grid, 256, lift);
         if (rc != CUDA_SUCCESS) return rc;
-        rc = circle(s, b[4], b[1], x, y, 0);
+        const uint32_t n = 1u << x;
+        uint32_t zero_tail_log = 0;
+        if (x >= 2 && z <= (n >> 2)) zero_tail_log = 2;
+        else if (z <= (n >> 1)) zero_tail_log = 1;
+        rc = circle(s, b[4], b[1], x, y, 0, x > 13, zero_tail_log);
         if (rc != CUDA_SUCCESS) return rc;
-        if (op == SOURCE_LEAVES) {
+        if (is_leaves) {
             // first_index carries the source id. Every leaf of the tree is hashed.
             uint32_t source = (uint32_t)first_index, count = 1u << x;
             uint64_t first = 0, col_stride = 1, row_stride = 1ull << x;
@@ -312,7 +339,7 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const
         return launch(s, s->parents, 1 + (x - 1) / 128, 128, args);
     }
     case CIRCLE:
-        return circle(s, b[0], b[1], x, y, z);
+        return circle(s, b[0], b[1], x, y, z, 0, 0);
     default:
         return CUDA_ERROR_INVALID_VALUE;
     }
