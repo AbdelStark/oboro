@@ -117,7 +117,7 @@ pub struct SingletonResult {
 }
 
 pub(crate) fn write_words(h: &mut Sha512, words: &[u16]) {
-    let mut buffer = [0; 2048];
+    let mut buffer = [0u8; 4096];
     for chunk in words.chunks(buffer.len() / 2) {
         for (pair, &word) in buffer.chunks_exact_mut(2).zip(chunk) {
             pair.copy_from_slice(&word.to_le_bytes());

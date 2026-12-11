@@ -339,31 +339,86 @@ fn unpack_fixed(cur: &mut WireCursor<'_>, dst: &mut [u32], bits: u32) -> Result<
         return Ok(0);
     }
     let payload = cur.read_exact((dst.len() * bits as usize).div_ceil(8))?;
-    let mut words = payload.chunks_exact(4);
-    let mut tail = [0u8; 4];
-    tail[..words.remainder().len()].copy_from_slice(words.remainder());
-    let mut tail_consumed = false;
     let mask = (1u64 << bits) - 1;
-    let (mut buffer, mut used, mut union) = (0u64, 0u32, 0u32);
-    for out in dst.iter_mut() {
-        if used < bits {
-            let word = if let Some(chunk) = words.next() {
-                u32::from_le_bytes(chunk.try_into().expect("four-byte chunk"))
-            } else {
-                debug_assert!(!tail_consumed);
-                tail_consumed = true;
-                u32::from_le_bytes(tail)
-            };
-            buffer |= u64::from(word) << used;
-            used += 32;
+    let mut union = 0u32;
+    let mut bit_pos = 0usize;
+    let mut i = 0usize;
+    let n = dst.len();
+    if bits <= 14 {
+        let b2 = 2 * bits;
+        let b3 = 3 * bits;
+        let b4 = (4 * bits) as usize;
+        while i + 4 <= n {
+            let byte_pos = bit_pos >> 3;
+            if byte_pos + 8 > payload.len() {
+                break;
+            }
+            let word = u64::from_le_bytes(
+                payload[byte_pos..byte_pos + 8]
+                    .try_into()
+                    .expect("eight bytes"),
+            ) >> (bit_pos & 7);
+            let v0 = (word & mask) as u32;
+            let v1 = ((word >> bits) & mask) as u32;
+            let v2 = ((word >> b2) & mask) as u32;
+            let v3 = ((word >> b3) & mask) as u32;
+            dst[i] = v0;
+            dst[i + 1] = v1;
+            dst[i + 2] = v2;
+            dst[i + 3] = v3;
+            union |= v0 | v1 | v2 | v3;
+            bit_pos += b4;
+            i += 4;
+        }
+    } else if bits <= 28 {
+        let b2 = (2 * bits) as usize;
+        while i + 2 <= n {
+            let byte_pos = bit_pos >> 3;
+            if byte_pos + 8 > payload.len() {
+                break;
+            }
+            let word = u64::from_le_bytes(
+                payload[byte_pos..byte_pos + 8]
+                    .try_into()
+                    .expect("eight bytes"),
+            ) >> (bit_pos & 7);
+            let v0 = (word & mask) as u32;
+            let v1 = ((word >> bits) & mask) as u32;
+            dst[i] = v0;
+            dst[i + 1] = v1;
+            union |= v0 | v1;
+            bit_pos += b2;
+            i += 2;
+        }
+    }
+    let mut byte_pos = bit_pos >> 3;
+    let bit_off = (bit_pos & 7) as u32;
+    let mut buffer = if byte_pos < payload.len() {
+        u64::from(payload[byte_pos]) >> bit_off
+    } else {
+        0
+    };
+    let mut used = if byte_pos < payload.len() {
+        byte_pos += 1;
+        8 - bit_off
+    } else {
+        0
+    };
+    while i < n {
+        while used < bits {
+            let byte = payload[byte_pos];
+            byte_pos += 1;
+            buffer |= u64::from(byte) << used;
+            used += 8;
         }
         let value = (buffer & mask) as u32;
-        *out = value;
+        dst[i] = value;
         union |= value;
         buffer >>= bits;
         used -= bits;
+        i += 1;
     }
-    if buffer != 0 {
+    if buffer != 0 || byte_pos != payload.len() {
         return Err(invalid("nonzero OBPC bit-packed padding"));
     }
     Ok(union)
@@ -625,7 +680,18 @@ pub(super) fn read_into(
                 let mut n_esc = 0usize;
                 for (r, slot) in z.iter_mut().enumerate() {
                     if avail < RICE_Q_ESC {
-                        if byte_idx + 4 <= rem.len() {
+                        let consumed_bytes = bits_consumed >> 3;
+                        if consumed_bytes + 8 <= rem.len() {
+                            let bit_off = bits_consumed & 7;
+                            let word = u64::from_le_bytes(
+                                rem[consumed_bytes..consumed_bytes + 8]
+                                    .try_into()
+                                    .expect("eight-byte chunk"),
+                            );
+                            buf = word >> bit_off;
+                            byte_idx = consumed_bytes + 8;
+                            avail = 64 - bit_off as u32;
+                        } else if byte_idx + 4 <= rem.len() {
                             let word = u32::from_le_bytes(
                                 rem[byte_idx..byte_idx + 4]
                                     .try_into()

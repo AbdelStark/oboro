@@ -44,19 +44,51 @@ impl Bf16DigitGrid {
         if words.is_empty() {
             return Err(NativeFpError::Shape);
         }
-        let mut lowest = i32::MAX;
-        let mut highest = i32::MIN;
+        // Single pass over unsigned magnitudes `m = raw & 0x7fff`:
+        // - Any nonfinite word has `m >= 0x7f80`, caught by `max_mag >= 0x7f80`.
+        // - Highest occupied bit is monotonically nondecreasing in `m`, so `max_mag`
+        //   uniquely determines `highest`.
+        // - `min_nz` gives an immediate upper bound on `lowest`; only words whose
+        //   minimum possible bit `(m >> 7).max(1) - 134` is below `lowest` can refine it.
+        let mut max_mag = 0u16;
+        let mut min_nz = u16::MAX;
         for &raw in words {
-            let (significand, biased) = decode(raw)?;
-            let magnitude = significand.unsigned_abs() as u32;
-            if magnitude != 0 {
-                let unit = i32::from(biased) - 134;
-                lowest = lowest.min(unit + magnitude.trailing_zeros() as i32);
-                highest = highest.max(unit + magnitude.ilog2() as i32);
+            let m = raw & 0x7fff;
+            max_mag = max_mag.max(m);
+            let nz = if m == 0 { u16::MAX } else { m };
+            min_nz = min_nz.min(nz);
+        }
+        if max_mag >= 0x7f80 {
+            return Err(NativeFpError::NonFinite);
+        }
+        if min_nz == u16::MAX {
+            return Self::from_descriptor(0, 1);
+        }
+        let highest = if max_mag >= 0x0080 {
+            i32::from(max_mag >> 7) - 127
+        } else {
+            -133 + max_mag.ilog2() as i32
+        };
+        #[inline]
+        fn lowest_bit_of_mag(m: u16) -> i32 {
+            if m >= 0x0080 {
+                let sig = u32::from((m & 0x7f) | 0x80);
+                i32::from(m >> 7) - 134 + sig.trailing_zeros() as i32
+            } else {
+                -133 + u32::from(m).trailing_zeros() as i32
             }
         }
-        if lowest == i32::MAX {
-            return Self::from_descriptor(0, 1);
+        let mut lowest = lowest_bit_of_mag(min_nz);
+        let limit_exp = lowest + 134;
+        let min_exp = i32::from((min_nz >> 7).max(1));
+        if limit_exp > min_exp {
+            let threshold = (limit_exp as u16) << 7;
+            for &raw in words {
+                let m = raw & 0x7fff;
+                if m != 0 && m < threshold {
+                    lowest = lowest.min(lowest_bit_of_mag(m));
+                }
+            }
         }
         Self::from_descriptor(lowest, (1 + (highest - lowest) / DIGIT_BITS) as usize)
     }

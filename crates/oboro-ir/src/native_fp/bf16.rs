@@ -112,7 +112,11 @@ pub fn normalize_bf16_exp_terms(terms: &mut [u16]) -> Result<(), NativeFpError> 
     let denominator_log = high.ilog2() as u16 - 32;
 
     for term in terms {
-        let (mantissa, exponent) = decode(*term)?;
+        let word = *term;
+        if word == 0 {
+            continue;
+        }
+        let (mantissa, exponent) = decode(word)?;
         let mut out_exp = exponent.saturating_sub(denominator_log + 1).max(1);
         let mut numerator = (mantissa as u64) << (32 + exponent - out_exp);
         let mut lower = numerator / high;

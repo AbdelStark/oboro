@@ -10,14 +10,36 @@ pub(crate) fn finite_row(row: &[u16], expected: usize) -> Result<(), NativeFpErr
     Ok(())
 }
 
+#[inline]
 pub(super) fn widened(word: u16) -> f64 {
     f64::from(f32::from_bits(u32::from(word) << 16))
 }
 
 /// Round directly to BF16, comparing the original binary64 value to an exact
-/// BF16 midpoint. The binary32 cast locates the interval and can cross its
-/// lower endpoint, so it is corrected before deciding either side or a tie.
+/// BF16 midpoint. For values in normal BF16 range (`2^-126 <= |value| < 2^128`),
+/// the top 7 binary64 mantissa bits give the floor BF16 encoding and the low 45
+/// bits give the exact sub-ULP fraction with midpoint `2^44`.
+#[inline]
 pub(super) fn nearest(value: f64) -> Result<u16, NativeFpError> {
+    let bits = value.to_bits();
+    let exp = ((bits >> 52) & 0x7ff) as u32;
+    if (897..=1150).contains(&exp) {
+        let sign = ((bits >> 48) & 0x8000) as u16;
+        let lo = (((exp - 896) as u16) << 7) | (((bits >> 45) & 0x7f) as u16);
+        let rem = bits & ((1u64 << 45) - 1);
+        const HALF: u64 = 1u64 << 44;
+        let up = rem > HALF || (rem == HALF && (lo & 1) != 0);
+        let mag = lo + u16::from(up);
+        if mag == 0x7f80 {
+            return Err(NativeFpError::Overflow);
+        }
+        return Ok(sign | mag);
+    }
+    nearest_slow(value)
+}
+
+#[cold]
+fn nearest_slow(value: f64) -> Result<u16, NativeFpError> {
     if !value.is_finite() {
         return Err(NativeFpError::NonFinite);
     }
@@ -151,10 +173,61 @@ pub(crate) fn attention(
 /// compare equal. Retaining the first winner implements the public tie rule.
 pub(crate) fn lowest_argmax(row: &[u16]) -> usize {
     let mut winner = 0;
-    for i in 1..row.len() {
-        if widened(row[i]) > widened(row[winner]) {
+    let mut best = f32::from_bits(u32::from(row[0]) << 16);
+    for (i, &word) in row.iter().enumerate().skip(1) {
+        let v = f32::from_bits(u32::from(word) << 16);
+        if v > best {
+            best = v;
             winner = i;
         }
     }
     winner
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nearest_bit_fast_path_matches_slow_reference_across_every_bf16_midpoint() {
+        for mag in 0u16..=0x7f7f {
+            let val = widened(mag);
+            for sign in [1.0f64, -1.0f64] {
+                let signed = sign * val;
+                assert_eq!(nearest(signed), nearest_slow(signed), "exact {mag:#06x}");
+            }
+            if mag < 0x7f7f {
+                let mid = (val + widened(mag + 1)) * 0.5;
+                for bits in [
+                    mid.to_bits().saturating_sub(1),
+                    mid.to_bits(),
+                    mid.to_bits().saturating_add(1),
+                ] {
+                    let pos = f64::from_bits(bits);
+                    assert_eq!(nearest(pos), nearest_slow(pos), "pos mid {mag:#06x}");
+                    assert_eq!(nearest(-pos), nearest_slow(-pos), "neg mid {mag:#06x}");
+                }
+            }
+        }
+        // Overflow boundary around max BF16 + half ULP, subnormal boundary, and special values.
+        let max = widened(0x7f7f);
+        let half_top = (max - widened(0x7f7e)) * 0.5;
+        let ovf = max + half_top;
+        for v in [
+            0.0,
+            -0.0,
+            f64::from_bits(widened(0x0080).to_bits() - 1),
+            widened(0x0080),
+            f64::from_bits(ovf.to_bits() - 1),
+            ovf,
+            f64::from_bits(ovf.to_bits() + 1),
+            -f64::from_bits(ovf.to_bits() - 1),
+            -ovf,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NAN,
+        ] {
+            assert_eq!(nearest(v), nearest_slow(v), "special {v:?}");
+        }
+    }
 }
