@@ -2,14 +2,17 @@
 
 use super::{CircleError, CirclePoint};
 use core::ops::{Add, Sub};
+#[cfg(feature = "simd-sha512")]
+use oboro_core::{ExtSlice, ExtSliceMut, ExtVecMut};
 use oboro_core::{ExtensionField, M31};
 use std::sync::{Arc, OnceLock};
 
 const MAX_CACHED_LOG_DOMAIN: usize = 23;
-const M31_CACHE_BLOCK: usize = 4096;
+const M31_L1_BLOCK: usize = 4096;
+const M31_L2_BLOCK: usize = 65536;
 const M31_X8_CACHE_BLOCK: usize = 1024;
-const EXT_CACHE_BLOCK: usize = 512;
-const EXT_L2_CHUNK: usize = 4096;
+const EXT_L1_BLOCK: usize = 256;
+const EXT_L2_CHUNK: usize = 8192;
 
 /// Reusable twiddles for `N = 2^log_domain` points in
 /// [`CirclePoint::standard_coset_domain`] order. Each transform takes
@@ -131,57 +134,77 @@ impl CircleFftPlan {
             .iter()
             .rposition(|&c| c != M31::ZERO)
             .map_or(0, |i| i + 1);
-        out_evals.fill(M31::ZERO);
         if active == 0 {
+            out_evals.fill(M31::ZERO);
             return Ok(());
         }
-        let start_half = if active <= n / 4 && n >= 4 {
-            // Every nonzero lands at 4*k; stages half=1 and half=2 replicate c to [c, c, c, c].
-            for (index, &c) in coeffs[..active].iter().enumerate() {
-                let dst = self.reverse_index(index);
-                out_evals[dst] = c;
-                out_evals[dst + 1] = c;
-                out_evals[dst + 2] = c;
-                out_evals[dst + 3] = c;
-            }
-            4
+        let (rep, log_rep, start_half) = if active <= n / 4 && n >= 4 {
+            (4usize, 2u32, 4usize)
         } else if active <= n / 2 && n >= 2 {
-            // Every nonzero lands at 2*k; stage half=1 replicates c to [c, c].
-            for (index, &c) in coeffs[..active].iter().enumerate() {
-                let dst = self.reverse_index(index);
-                out_evals[dst] = c;
-                out_evals[dst + 1] = c;
-            }
-            2
+            (2usize, 1u32, 2usize)
         } else {
-            for (index, &c) in coeffs[..active].iter().enumerate() {
-                out_evals[self.reverse_index(index)] = c;
-            }
-            1
+            (1usize, 0u32, 1usize)
         };
-
-        let block = M31_CACHE_BLOCK.min(n);
-        if start_half < block {
-            for chunk in out_evals.chunks_exact_mut(block) {
-                let mut half = start_half;
-                while half < block {
-                    let twiddles = &self.twiddles[half - 1..2 * half - 1];
-                    forward_stage_m31(chunk, half, twiddles);
-                    half *= 2;
+        let log_active = self.log_domain - log_rep;
+        if log_active >= 10 {
+            scatter_bitrev_rep::<32, 5, M31>(
+                &coeffs[..active],
+                out_evals,
+                M31::ZERO,
+                log_active,
+                rep,
+            );
+        } else {
+            if active < (1usize << log_active) {
+                out_evals.fill(M31::ZERO);
+            }
+            match rep {
+                4 => {
+                    for (index, &c) in coeffs[..active].iter().enumerate() {
+                        let dst = self.reverse_index(index);
+                        out_evals[dst] = c;
+                        out_evals[dst + 1] = c;
+                        out_evals[dst + 2] = c;
+                        out_evals[dst + 3] = c;
+                    }
+                }
+                2 => {
+                    for (index, &c) in coeffs[..active].iter().enumerate() {
+                        let dst = self.reverse_index(index);
+                        out_evals[dst] = c;
+                        out_evals[dst + 1] = c;
+                    }
+                }
+                _ => {
+                    for (index, &c) in coeffs[..active].iter().enumerate() {
+                        out_evals[self.reverse_index(index)] = c;
+                    }
                 }
             }
         }
-        let mut half = block.max(start_half);
-        while half < n {
-            let twiddles = &self.twiddles[half - 1..2 * half - 1];
-            forward_stage_m31(out_evals, half, twiddles);
-            half *= 2;
+
+        let l1 = M31_L1_BLOCK.min(n);
+        let l2 = M31_L2_BLOCK.min(n);
+        if start_half < l2 {
+            for l2_chunk in out_evals.chunks_exact_mut(l2) {
+                if start_half < l1 {
+                    for l1_chunk in l2_chunk.chunks_exact_mut(l1) {
+                        forward_stages_m31_range(l1_chunk, &self.twiddles, start_half, l1);
+                    }
+                }
+                if l1 < l2 {
+                    forward_stages_m31_range(l2_chunk, &self.twiddles, l1.max(start_half), l2);
+                }
+            }
+        }
+        if l2 < n {
+            forward_stages_m31_range(out_evals, &self.twiddles, l2.max(start_half), n);
         }
         Ok(())
     }
 
     /// Evaluate eight equal-length base-field rows in place using packed `[M31; 8]`
-    /// butterflies so every stage vectorizes across all eight lanes.
+    /// butterflies (or single-row L2-resident AVX2 butterflies when available).
     pub fn forward_eval_m31_batch8(&self, rows: &mut [M31]) -> Result<(), CircleError> {
         let n = self.domain_size();
         if rows.len() != 8 * n {
@@ -198,6 +221,19 @@ impl CircleFftPlan {
             }
         }
         if max_active == 0 {
+            return Ok(());
+        }
+        #[cfg(feature = "simd-sha512")]
+        if n >= 64 && oboro_sha512_simd::circle_simd::avx2_available() {
+            let mut scratch = vec![M31::ZERO; max_active];
+            for row in rows.chunks_exact_mut(n) {
+                let Some(last) = row[..max_active].iter().rposition(|&c| c != M31::ZERO) else {
+                    continue;
+                };
+                let active = last + 1;
+                scratch[..active].copy_from_slice(&row[..active]);
+                self.forward_eval_m31(&scratch[..active], row)?;
+            }
             return Ok(());
         }
         let mut packed = vec![[M31::ZERO; 8]; n];
@@ -263,78 +299,222 @@ impl CircleFftPlan {
         coeffs: &[F],
         out_evals: &mut [F],
     ) -> Result<(), CircleError> {
-        self.forward(coeffs, out_evals, F::ZERO, EXT_CACHE_BLOCK, F::scale_m31)
-    }
-
-    fn forward<T: Copy + Add<Output = T> + Sub<Output = T>>(
-        &self,
-        coeffs: &[T],
-        out: &mut [T],
-        zero: T,
-        cache_block: usize,
-        scale: impl Fn(T, M31) -> T,
-    ) -> Result<(), CircleError> {
         let n = self.domain_size();
-        if out.len() != n || coeffs.len() > n {
+        if out_evals.len() != n || coeffs.len() > n {
             return Err(CircleError::FftLengthMismatch {
                 domain_size: n,
                 input: coeffs.len(),
-                output: out.len(),
+                output: out_evals.len(),
             });
         }
-        // Bit reversal puts even and odd coefficient polynomials in contiguous halves.
-        // When `coeffs` occupies at most n/4 (or n/2) entries, stages half=1,2 (or
-        // half=1) only combine each coefficient with zero, reducing to replication.
         let active_len = coeffs.len();
-        let start_half = if active_len <= n / 4 && n >= 4 {
-            if active_len < n / 4 {
-                out.fill(zero);
-            }
-            for (index, &coefficient) in coeffs.iter().enumerate() {
-                let dst = self.reverse_index(index);
-                out[dst] = coefficient;
-                out[dst + 1] = coefficient;
-                out[dst + 2] = coefficient;
-                out[dst + 3] = coefficient;
-            }
-            4
+        let (rep, log_rep, start_half) = if active_len <= n / 4 && n >= 4 {
+            (4usize, 2u32, 4usize)
         } else if active_len <= n / 2 && n >= 2 {
-            if active_len < n / 2 {
-                out.fill(zero);
-            }
-            for (index, &coefficient) in coeffs.iter().enumerate() {
-                let dst = self.reverse_index(index);
-                out[dst] = coefficient;
-                out[dst + 1] = coefficient;
-            }
-            2
+            (2usize, 1u32, 2usize)
         } else {
-            if active_len < n {
-                out.fill(zero);
-            }
-            for (index, &coefficient) in coeffs.iter().enumerate() {
-                out[self.reverse_index(index)] = coefficient;
-            }
-            1
+            (1usize, 0u32, 1usize)
         };
-        let block = cache_block.min(n);
-        if start_half < block {
-            for chunk in out.chunks_exact_mut(block) {
-                let mut half = start_half;
-                while half < block {
-                    let twiddles = &self.twiddles[half - 1..2 * half - 1];
-                    forward_stage(chunk, half, twiddles, &scale);
-                    half *= 2;
+        if !cfg!(miri) && n >= 131_072 {
+            let avail = std::thread::available_parallelism()
+                .map_or(1, |t| t.get())
+                .min(16);
+            let mut num_blocks = 1usize << (usize::BITS - 1 - avail.leading_zeros());
+            while num_blocks > 1 && n / num_blocks < EXT_L2_CHUNK {
+                num_blocks /= 2;
+            }
+            if num_blocks >= 2 {
+                self.forward_eval_ext_parallel(
+                    coeffs, out_evals, rep, log_rep, start_half, num_blocks,
+                );
+                return Ok(());
+            }
+        }
+        let log_active = self.log_domain - log_rep;
+        if log_active >= 6 {
+            scatter_bitrev_rep::<8, 3, F>(coeffs, out_evals, F::ZERO, log_active, rep);
+        } else {
+            if active_len < (1usize << log_active) {
+                out_evals.fill(F::ZERO);
+            }
+            match rep {
+                4 => {
+                    for (index, &coefficient) in coeffs.iter().enumerate() {
+                        let dst = self.reverse_index(index);
+                        out_evals[dst] = coefficient;
+                        out_evals[dst + 1] = coefficient;
+                        out_evals[dst + 2] = coefficient;
+                        out_evals[dst + 3] = coefficient;
+                    }
+                }
+                2 => {
+                    for (index, &coefficient) in coeffs.iter().enumerate() {
+                        let dst = self.reverse_index(index);
+                        out_evals[dst] = coefficient;
+                        out_evals[dst + 1] = coefficient;
+                    }
+                }
+                _ => {
+                    for (index, &coefficient) in coeffs.iter().enumerate() {
+                        out_evals[self.reverse_index(index)] = coefficient;
+                    }
                 }
             }
         }
-        let mut half = block.max(start_half);
-        while half < n {
-            let twiddles = &self.twiddles[half - 1..2 * half - 1];
-            forward_stage(out, half, twiddles, &scale);
-            half *= 2;
+
+        let l1 = EXT_L1_BLOCK.min(n);
+        let l2 = EXT_L2_CHUNK.min(n);
+        if start_half < l2 {
+            for l2_chunk in out_evals.chunks_exact_mut(l2) {
+                if start_half < l1 {
+                    for l1_chunk in l2_chunk.chunks_exact_mut(l1) {
+                        forward_stages_ext_range(l1_chunk, &self.twiddles, start_half, l1);
+                    }
+                }
+                if l1 < l2 {
+                    forward_stages_ext_range(l2_chunk, &self.twiddles, l1.max(start_half), l2);
+                }
+            }
+        }
+        if l2 < n {
+            forward_stages_ext_range(out_evals, &self.twiddles, l2.max(start_half), n);
         }
         Ok(())
+    }
+
+    fn forward_eval_ext_parallel<F: ExtensionField>(
+        &self,
+        coeffs: &[F],
+        out_evals: &mut [F],
+        rep: usize,
+        log_rep: u32,
+        start_half: usize,
+        num_blocks: usize,
+    ) {
+        let n = self.domain_size();
+        let block_size = n / num_blocks;
+        let log_num_blocks = num_blocks.trailing_zeros();
+        let log_local_active = (self.log_domain - log_rep) - log_num_blocks;
+        let twiddles = &self.twiddles;
+        let l1 = EXT_L1_BLOCK.min(block_size);
+        let l2 = EXT_L2_CHUNK.min(block_size);
+
+        // Phase 1: independent bit-reversed scatter + L1/L2-blocked local stages per block.
+        std::thread::scope(|scope| {
+            for (b, chunk) in out_evals.chunks_exact_mut(block_size).enumerate() {
+                let lo_offset = bit_rev(b, log_num_blocks);
+                scope.spawn(move || {
+                    if log_local_active >= 6 {
+                        scatter_bitrev_rep_strided::<8, 3, F>(
+                            coeffs,
+                            chunk,
+                            F::ZERO,
+                            log_local_active,
+                            rep,
+                            log_num_blocks,
+                            lo_offset,
+                        );
+                    } else {
+                        let local_active = 1usize << log_local_active;
+                        for q in 0..local_active {
+                            let src_idx = (q << log_num_blocks) | lo_offset;
+                            let v = if src_idx < coeffs.len() {
+                                coeffs[src_idx]
+                            } else {
+                                F::ZERO
+                            };
+                            let dst = bit_rev(q, log_local_active) * rep;
+                            chunk[dst..dst + rep].fill(v);
+                        }
+                    }
+                    if start_half < l2 {
+                        for l2_chunk in chunk.chunks_exact_mut(l2) {
+                            if start_half < l1 {
+                                for l1_chunk in l2_chunk.chunks_exact_mut(l1) {
+                                    forward_stages_ext_range(l1_chunk, twiddles, start_half, l1);
+                                }
+                            }
+                            if l1 < l2 {
+                                forward_stages_ext_range(
+                                    l2_chunk,
+                                    twiddles,
+                                    l1.max(start_half),
+                                    l2,
+                                );
+                            }
+                        }
+                    }
+                    if l2 < block_size {
+                        forward_stages_ext_range(chunk, twiddles, l2.max(start_half), block_size);
+                    }
+                });
+            }
+        });
+
+        // Phase 2: fuse all remaining `log_num_blocks` top stages in a single RAM pass using
+        // closed mirror pairs `{j, block_size - 1 - j}` inside L1d-resident tiles.
+        let h = block_size / 2;
+        const TILE: usize = 8;
+        let workers = num_blocks.min((h / TILE).max(1));
+        let strip_len = (h / workers).max(TILE);
+        debug_assert_eq!(h % strip_len, 0);
+        let num_strips = h / strip_len;
+
+        let mut worker_lo: Vec<Vec<&mut [F]>> = (0..num_strips)
+            .map(|_| Vec::with_capacity(num_blocks))
+            .collect();
+        let mut worker_hi: Vec<Vec<&mut [F]>> = (0..num_strips)
+            .map(|_| Vec::with_capacity(num_blocks))
+            .collect();
+        for blk in out_evals.chunks_exact_mut(block_size) {
+            let (blk_lo, blk_hi) = blk.split_at_mut(h);
+            for (w, strip) in blk_lo.chunks_exact_mut(strip_len).enumerate() {
+                worker_lo[w].push(strip);
+            }
+            for (rev_w, strip) in blk_hi.chunks_exact_mut(strip_len).enumerate() {
+                let w = num_strips - 1 - rev_w;
+                worker_hi[w].push(strip);
+            }
+        }
+
+        std::thread::scope(|scope| {
+            for (w, (mut lo_slices, mut hi_slices)) in
+                worker_lo.into_iter().zip(worker_hi).enumerate()
+            {
+                let strip_j0 = w * strip_len;
+                scope.spawn(move || {
+                    let tile = TILE.min(strip_len);
+                    let mut buf = vec![F::ZERO; 2 * num_blocks * tile];
+                    let mut off = 0usize;
+                    while off < strip_len {
+                        let j0 = strip_j0 + off;
+                        let hi_off = strip_len - off - tile;
+                        for b in 0..num_blocks {
+                            let lo_dst = &mut buf[(2 * b) * tile..(2 * b + 1) * tile];
+                            lo_dst.copy_from_slice(&lo_slices[b][off..off + tile]);
+                            let hi_src = &hi_slices[b][hi_off..hi_off + tile];
+                            let hi_dst = &mut buf[(2 * b + 1) * tile..(2 * b + 2) * tile];
+                            for t in 0..tile {
+                                hi_dst[t] = hi_src[tile - 1 - t];
+                            }
+                        }
+                        forward_top_stages_tile_ext(
+                            &mut buf, num_blocks, tile, block_size, j0, twiddles,
+                        );
+                        for b in 0..num_blocks {
+                            let lo_src = &buf[(2 * b) * tile..(2 * b + 1) * tile];
+                            lo_slices[b][off..off + tile].copy_from_slice(lo_src);
+                            let hi_src = &buf[(2 * b + 1) * tile..(2 * b + 2) * tile];
+                            let hi_dst = &mut hi_slices[b][hi_off..hi_off + tile];
+                            for t in 0..tile {
+                                hi_dst[tile - 1 - t] = hi_src[t];
+                            }
+                        }
+                        off += tile;
+                    }
+                });
+            }
+        });
     }
 
     /// Recover all `N` coefficients from `N` base-field evaluations in canonical
@@ -353,21 +533,22 @@ impl CircleFftPlan {
             });
         }
         out_coeffs.copy_from_slice(evals);
-        let block = M31_CACHE_BLOCK.min(n);
-        let mut half = n / 2;
-        while half >= block {
-            let twiddles = &self.inverse_twiddles[half - 1..2 * half - 1];
-            inverse_stage_m31(out_coeffs, half, twiddles);
-            half /= 2;
+        let l1 = M31_L1_BLOCK.min(n);
+        let l2 = M31_L2_BLOCK.min(n);
+        if n > l2 {
+            inverse_stages_m31_range(out_coeffs, &self.inverse_twiddles, n / 2, l2 / 2);
         }
-        if half != 0 {
-            let start_half = half;
-            for chunk in out_coeffs.chunks_exact_mut(block) {
-                let mut h = start_half;
-                while h != 0 {
-                    let twiddles = &self.inverse_twiddles[h - 1..2 * h - 1];
-                    inverse_stage_m31(chunk, h, twiddles);
-                    h /= 2;
+        let l2_start = (n / 2).min(l2 / 2);
+        if l2_start > 0 {
+            for l2_chunk in out_coeffs.chunks_exact_mut(l2) {
+                if l2_start >= l1 {
+                    inverse_stages_m31_range(l2_chunk, &self.inverse_twiddles, l2_start, l1 / 2);
+                }
+                let l1_start = l2_start.min(l1 / 2);
+                if l1_start > 0 {
+                    for l1_chunk in l2_chunk.chunks_exact_mut(l1) {
+                        inverse_stages_m31_range(l1_chunk, &self.inverse_twiddles, l1_start, 0);
+                    }
                 }
             }
         }
@@ -394,15 +575,14 @@ impl CircleFftPlan {
                 output: values.len(),
             });
         }
-        self.reverse_stages(values, &self.twiddles, EXT_CACHE_BLOCK, |u, v, t| {
+        self.reverse_stages(values, &self.twiddles, EXT_L1_BLOCK, |u, v, t| {
             (u + v, (u - v).scale_m31(t))
         });
         Ok(())
     }
 
-    /// Add the first `prefix_len` entries of `G^T * sparse(indices, values)` into `out`.
-    /// Exploits sparsity in the top stages and skips the final `log(n / prefix_len)`
-    /// twiddle stages by summing each `n / prefix_len`-sized group directly.
+    /// Serial reference for [`Self::add_transpose_ext_prefix_parallel`], retained for differential tests.
+    #[cfg(test)]
     pub(crate) fn add_transpose_ext_prefix<F: ExtensionField>(
         &self,
         indices: &[usize],
@@ -412,9 +592,9 @@ impl CircleFftPlan {
         self.add_transpose_ext_prefix_inner(indices, values, out, false)
     }
 
-    /// Prover-only parallel variant of [`Self::add_transpose_ext_prefix`].
-    /// Parallelizes the independent L2-chunk / cache-block butterfly stages across
-    /// worker threads without altering verifier single-threaded replay paths.
+    /// Add the first `prefix_len` entries of `G^T * sparse(indices, values)` into `out`.
+    /// Exploits sparsity in the top stages, skips the final `log(n / prefix_len)` twiddle stages
+    /// by summing each `n / prefix_len`-sized group directly, and parallelizes independent subtrees.
     pub(crate) fn add_transpose_ext_prefix_parallel<F: ExtensionField>(
         &self,
         indices: &[usize],
@@ -472,158 +652,278 @@ impl CircleFftPlan {
         let group_size = n / prefix_len;
         let log_prefix = prefix_len.trailing_zeros();
         let l2_chunk = EXT_L2_CHUNK.min(n).max(2 * group_size);
+        let l1_block = EXT_L1_BLOCK.min(l2_chunk).max(2 * group_size);
+        let avail_workers = if !parallel || cfg!(miri) {
+            1
+        } else {
+            std::thread::available_parallelism()
+                .map_or(1, |t| t.get())
+                .min(16)
+        };
+
+        let mut idxs: Vec<usize> = Vec::with_capacity(entries.len());
+        let mut vals: Vec<F> = Vec::with_capacity(entries.len());
+        for (idx, val) in entries {
+            idxs.push(idx);
+            vals.push(val);
+        }
+
         let mut half = n / 2;
-        let mut next = Vec::new();
-        let mut right_buf = Vec::new();
+        let mut next_idxs = Vec::new();
+        let mut next_vals = Vec::new();
+        let mut right_idxs = Vec::new();
+        let mut right_vals = Vec::new();
 
-        // Keep top stages sparse until either the subproblems fit in one L2 chunk
-        // (`2 * half <= l2_chunk`) or occupancy exceeds 1/2 of the domain.
-        while half >= group_size && 2 * half > l2_chunk && entries.len().saturating_mul(2) < n {
-            let span = 2 * half;
-            let mask = span - 1;
-            let twiddles = &self.twiddles[half - 1..span - 1];
-            next.clear();
-            next.reserve(entries.len().saturating_mul(2).min(n));
-
-            let mut cursor = 0;
-            while cursor < entries.len() {
-                let base = entries[cursor].0 & !mask;
-                let mut end = cursor + 1;
-                while end < entries.len() && (entries[end].0 & !mask) == base {
-                    end += 1;
-                }
-                let group = &entries[cursor..end];
-                let split = group.partition_point(|&(idx, _)| (idx & mask) < half);
-                let (left_slice, right_slice) = group.split_at(split);
-                right_buf.clear();
-
-                let mut li = 0;
-                let mut ri = right_slice.len();
-                while li < left_slice.len() && ri > 0 {
-                    let lj = left_slice[li].0 & mask;
-                    let rj = mask ^ (right_slice[ri - 1].0 & mask);
-                    if lj < rj {
-                        let u = left_slice[li].1;
-                        next.push((base + lj, u));
-                        right_buf.push((base + half + lj, u.scale_m31(twiddles[lj])));
-                        li += 1;
-                    } else if rj < lj {
-                        let v = right_slice[ri - 1].1;
-                        next.push((base + rj, v));
-                        right_buf.push((base + half + rj, (-v).scale_m31(twiddles[rj])));
-                        ri -= 1;
-                    } else {
-                        let u = left_slice[li].1;
-                        let v = right_slice[ri - 1].1;
-                        next.push((base + lj, u + v));
-                        right_buf.push((base + half + lj, (u - v).scale_m31(twiddles[lj])));
-                        li += 1;
-                        ri -= 1;
-                    }
-                }
-                while li < left_slice.len() {
-                    let lj = left_slice[li].0 & mask;
-                    let u = left_slice[li].1;
-                    next.push((base + lj, u));
-                    right_buf.push((base + half + lj, u.scale_m31(twiddles[lj])));
-                    li += 1;
-                }
-                while ri > 0 {
-                    let rj = mask ^ (right_slice[ri - 1].0 & mask);
-                    let v = right_slice[ri - 1].1;
-                    next.push((base + rj, v));
-                    right_buf.push((base + half + rj, (-v).scale_m31(twiddles[rj])));
-                    ri -= 1;
-                }
-                next.extend_from_slice(&right_buf);
-                cursor = end;
+        // Keep top stages sparse until either subproblems fit in one L2 chunk,
+        // enough disjoint subtrees exist for parallel workers, or occupancy hits 1/2.
+        while half >= group_size && 2 * half > l2_chunk && idxs.len().saturating_mul(2) < n {
+            if avail_workers > 1 && n / (2 * half) >= avail_workers && idxs.len() >= 1024 {
+                break;
             }
-            core::mem::swap(&mut entries, &mut next);
+            sparse_reverse_stage_ext(
+                &idxs,
+                &vals,
+                half,
+                &self.twiddles[half - 1..2 * half - 1],
+                n,
+                &mut next_idxs,
+                &mut next_vals,
+                &mut right_idxs,
+                &mut right_vals,
+            );
+            core::mem::swap(&mut idxs, &mut next_idxs);
+            core::mem::swap(&mut vals, &mut next_vals);
             half /= 2;
         }
 
-        let rev_prefix = |g: usize| -> usize {
-            if log_prefix == 0 {
-                0
-            } else {
-                g.reverse_bits() >> (usize::BITS - log_prefix)
-            }
-        };
-
         if half < group_size {
-            for (idx, val) in entries {
-                out[rev_prefix(idx / group_size)] += val;
+            for (&idx, &val) in idxs.iter().zip(&vals) {
+                out[bit_rev(idx / group_size, log_prefix)] += val;
             }
             return Ok(());
         }
 
-        let butterfly = |u: F, v: F, t: M31| (u + v, (u - v).scale_m31(t));
-        // When remaining stages fit inside `l2_chunk`, process each independent chunk
-        // in an L2-resident buffer (zero 32 MiB allocation!). Prover paths parallelize
-        // across disjoint L2 chunks when enough chunks are active.
-        if 2 * half <= l2_chunk {
-            let chunk_mask = l2_chunk - 1;
-            let l1_block = EXT_CACHE_BLOCK.min(l2_chunk).max(2 * group_size);
-            let mut spans: Vec<(usize, usize, usize)> = Vec::new();
+        let chunk_g = l2_chunk / group_size;
+        let log_chunk_g = chunk_g.trailing_zeros();
+        let num_chunks = n / l2_chunk;
+        let log_num_chunks = num_chunks.trailing_zeros();
+
+        // Parallel subtree-split path: once `n / (2 * half) >= avail_workers`, each
+        // `2 * half`-aligned subtree runs its remaining sparse stages + L2-chunk Radix-4
+        // AVX2 butterflies + per-chunk bit-reversal independently across all cores.
+        if avail_workers > 1
+            && 2 * half > l2_chunk
+            && idxs.len().saturating_mul(2) < n
+            && n / (2 * half) >= avail_workers
+        {
+            let subtree_size = 2 * half;
+            let subtree_mask = subtree_size - 1;
+            let mut subtrees: Vec<(usize, usize, usize)> = Vec::new();
             let mut cursor = 0;
-            while cursor < entries.len() {
-                let base = entries[cursor].0 & !chunk_mask;
+            while cursor < idxs.len() {
+                let base = idxs[cursor] & !subtree_mask;
                 let mut end = cursor + 1;
-                while end < entries.len() && (entries[end].0 & !chunk_mask) == base {
+                while end < idxs.len() && (idxs[end] & !subtree_mask) == base {
                     end += 1;
                 }
-                spans.push((base, cursor, end));
+                subtrees.push((base, cursor, end));
                 cursor = end;
             }
-            let workers = if !parallel || cfg!(miri) || spans.len() < 4 || l2_chunk < 512 {
+            let workers = avail_workers.min(subtrees.len()).max(1);
+            let sub_per_worker = subtrees.len().div_ceil(workers);
+            let idxs_ref = &idxs;
+            let vals_ref = &vals;
+            let twiddles_all = &self.twiddles;
+            let worker_results: Vec<Vec<(usize, Vec<F>)>> = std::thread::scope(|scope| {
+                let handles: Vec<_> = subtrees
+                    .chunks(sub_per_worker)
+                    .map(|sub_slice| {
+                        scope.spawn(move || {
+                            let mut buf = vec![F::ZERO; l2_chunk];
+                            let mut cur_idxs = Vec::new();
+                            let mut cur_vals = Vec::new();
+                            let mut nxt_idxs = Vec::new();
+                            let mut nxt_vals = Vec::new();
+                            let mut r_idxs = Vec::new();
+                            let mut r_vals = Vec::new();
+                            let mut local = Vec::new();
+
+                            for &(sub_base, start, end) in sub_slice {
+                                sparse_reverse_stage_ext(
+                                    &idxs_ref[start..end],
+                                    &vals_ref[start..end],
+                                    half,
+                                    &twiddles_all[half - 1..2 * half - 1],
+                                    subtree_size,
+                                    &mut cur_idxs,
+                                    &mut cur_vals,
+                                    &mut r_idxs,
+                                    &mut r_vals,
+                                );
+                                let mut h = half / 2;
+                                while 2 * h > l2_chunk
+                                    && cur_idxs.len().saturating_mul(2) < subtree_size
+                                {
+                                    sparse_reverse_stage_ext(
+                                        &cur_idxs,
+                                        &cur_vals,
+                                        h,
+                                        &twiddles_all[h - 1..2 * h - 1],
+                                        subtree_size,
+                                        &mut nxt_idxs,
+                                        &mut nxt_vals,
+                                        &mut r_idxs,
+                                        &mut r_vals,
+                                    );
+                                    core::mem::swap(&mut cur_idxs, &mut nxt_idxs);
+                                    core::mem::swap(&mut cur_vals, &mut nxt_vals);
+                                    h /= 2;
+                                }
+                                if 2 * h <= l2_chunk {
+                                    let chunk_mask = l2_chunk - 1;
+                                    let mut c_cur = 0;
+                                    while c_cur < cur_idxs.len() {
+                                        let base = cur_idxs[c_cur] & !chunk_mask;
+                                        let mut c_end = c_cur + 1;
+                                        while c_end < cur_idxs.len()
+                                            && (cur_idxs[c_end] & !chunk_mask) == base
+                                        {
+                                            c_end += 1;
+                                        }
+                                        buf.fill(F::ZERO);
+                                        for (&idx, &val) in cur_idxs[c_cur..c_end]
+                                            .iter()
+                                            .zip(&cur_vals[c_cur..c_end])
+                                        {
+                                            buf[idx & chunk_mask] = val;
+                                        }
+                                        let mut reduced = vec![F::ZERO; chunk_g];
+                                        reduce_l2_chunk_ext(
+                                            &mut buf,
+                                            twiddles_all,
+                                            h,
+                                            group_size,
+                                            l1_block,
+                                            &mut reduced,
+                                        );
+                                        local.push((base / l2_chunk, reduced));
+                                        c_cur = c_end;
+                                    }
+                                } else {
+                                    let mut dense_sub = vec![F::ZERO; subtree_size];
+                                    for (&idx, &val) in cur_idxs.iter().zip(&cur_vals) {
+                                        dense_sub[idx - sub_base] = val;
+                                    }
+                                    reverse_stages_ext_range(
+                                        &mut dense_sub,
+                                        twiddles_all,
+                                        h,
+                                        l2_chunk / 2,
+                                    );
+                                    let base_chunk = sub_base / l2_chunk;
+                                    for (ci, chunk_slice) in
+                                        dense_sub.chunks_exact_mut(l2_chunk).enumerate()
+                                    {
+                                        let mut reduced = vec![F::ZERO; chunk_g];
+                                        reduce_l2_chunk_ext(
+                                            chunk_slice,
+                                            twiddles_all,
+                                            l2_chunk / 2,
+                                            group_size,
+                                            l1_block,
+                                            &mut reduced,
+                                        );
+                                        local.push((base_chunk + ci, reduced));
+                                    }
+                                }
+                            }
+                            local
+                        })
+                    })
+                    .collect();
+                handles
+                    .into_iter()
+                    .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+                    .collect()
+            });
+            let mut slots: Vec<Option<Vec<F>>> = (0..num_chunks).map(|_| None).collect();
+            for batch in worker_results {
+                for (chunk_id, reduced) in batch {
+                    slots[bit_rev(chunk_id, log_num_chunks)] = Some(reduced);
+                }
+            }
+            merge_chunk_slots_into_out(&slots, out, log_chunk_g, true);
+            return Ok(());
+        }
+
+        // L2-chunk path: process each active `l2_chunk` in an L2-resident buffer,
+        // fusing final `group_size` stage + group sum + tiled sequential write into `out`.
+        if 2 * half <= l2_chunk {
+            let chunk_mask = l2_chunk - 1;
+            let mut spans: Vec<(usize, usize, usize)> = Vec::new();
+            let mut cursor = 0;
+            while cursor < idxs.len() {
+                let base = idxs[cursor] & !chunk_mask;
+                let mut end = cursor + 1;
+                while end < idxs.len() && (idxs[end] & !chunk_mask) == base {
+                    end += 1;
+                }
+                spans.push((base / l2_chunk, cursor, end));
+                cursor = end;
+            }
+            let workers = if avail_workers <= 1 || spans.len() < 4 || l2_chunk < 512 {
                 1
             } else {
-                std::thread::available_parallelism()
-                    .map_or(1, |t| t.get())
-                    .min(16)
-                    .min(spans.len() / 2)
-                    .max(1)
+                avail_workers.min(spans.len() / 2).max(1)
             };
             if workers <= 1 {
+                spans.sort_unstable_by_key(|&(chunk_id, _, _)| bit_rev(chunk_id, log_num_chunks));
+                let batch_k = (32_768 / chunk_g).clamp(1, 16).min(num_chunks);
                 let mut buf = vec![F::ZERO; l2_chunk];
-                for &(base, start, end) in &spans {
-                    buf.fill(F::ZERO);
-                    for &(idx, val) in &entries[start..end] {
-                        buf[idx & chunk_mask] = val;
-                    }
-                    let mut h = half;
-                    while h >= l1_block {
-                        let twiddles = &self.twiddles[h - 1..2 * h - 1];
-                        reverse_stage(&mut buf, h, twiddles, &butterfly);
-                        h /= 2;
-                    }
-                    if h >= group_size {
-                        let start_h = h;
-                        for sub in buf.chunks_exact_mut(l1_block) {
-                            let mut sh = start_h;
-                            while sh >= group_size {
-                                let twiddles = &self.twiddles[sh - 1..2 * sh - 1];
-                                reverse_stage(sub, sh, twiddles, &butterfly);
-                                sh /= 2;
-                            }
+                let mut batch_reds: Vec<Vec<F>> =
+                    (0..batch_k).map(|_| vec![F::ZERO; chunk_g]).collect();
+                let mut s_idx = 0;
+                while s_idx < spans.len() {
+                    let first_rev = bit_rev(spans[s_idx].0, log_num_chunks);
+                    let bucket_start = (first_rev / batch_k) * batch_k;
+                    let bucket_end = (bucket_start + batch_k).min(num_chunks);
+                    let mut present_mask = 0u32;
+                    while s_idx < spans.len() {
+                        let (chunk_id, start, end) = spans[s_idx];
+                        let c_rev = bit_rev(chunk_id, log_num_chunks);
+                        if c_rev >= bucket_end {
+                            break;
                         }
-                    }
-                    let base_g = base / group_size;
-                    if group_size == 1 {
-                        for (local_g, &val) in buf.iter().enumerate() {
-                            out[rev_prefix(base_g + local_g)] += val;
+                        let local_c = c_rev - bucket_start;
+                        buf.fill(F::ZERO);
+                        for (&idx, &val) in idxs[start..end].iter().zip(&vals[start..end]) {
+                            buf[idx & chunk_mask] = val;
                         }
-                    } else {
-                        for (local_g, chunk) in buf.chunks_exact(group_size).enumerate() {
-                            let sum = chunk.iter().fold(F::ZERO, |acc, &v| acc + v);
-                            out[rev_prefix(base_g + local_g)] += sum;
-                        }
+                        reduce_l2_chunk_ext(
+                            &mut buf,
+                            &self.twiddles,
+                            half,
+                            group_size,
+                            l1_block,
+                            &mut batch_reds[local_c],
+                        );
+                        present_mask |= 1u32 << local_c;
+                        s_idx += 1;
                     }
+                    flush_c_bucket_into_out(
+                        &batch_reds,
+                        present_mask,
+                        bucket_start,
+                        bucket_end - bucket_start,
+                        num_chunks,
+                        chunk_g,
+                        out,
+                    );
                 }
             } else {
-                let entries_ref = &entries;
+                let idxs_ref = &idxs;
+                let vals_ref = &vals;
                 let twiddles_all = &self.twiddles;
-                let chunk_g = l2_chunk / group_size;
                 let spans_per_worker = spans.len().div_ceil(workers);
                 let worker_results: Vec<Vec<(usize, Vec<F>)>> = std::thread::scope(|scope| {
                     let handles: Vec<_> = spans
@@ -632,40 +932,23 @@ impl CircleFftPlan {
                             scope.spawn(move || {
                                 let mut buf = vec![F::ZERO; l2_chunk];
                                 let mut local = Vec::with_capacity(span_slice.len());
-                                for &(base, start, end) in span_slice {
+                                for &(chunk_id, start, end) in span_slice {
                                     buf.fill(F::ZERO);
-                                    for &(idx, val) in &entries_ref[start..end] {
+                                    for (&idx, &val) in
+                                        idxs_ref[start..end].iter().zip(&vals_ref[start..end])
+                                    {
                                         buf[idx & chunk_mask] = val;
                                     }
-                                    let mut h = half;
-                                    while h >= l1_block {
-                                        let twiddles = &twiddles_all[h - 1..2 * h - 1];
-                                        reverse_stage(&mut buf, h, twiddles, &butterfly);
-                                        h /= 2;
-                                    }
-                                    if h >= group_size {
-                                        let start_h = h;
-                                        for sub in buf.chunks_exact_mut(l1_block) {
-                                            let mut sh = start_h;
-                                            while sh >= group_size {
-                                                let twiddles = &twiddles_all[sh - 1..2 * sh - 1];
-                                                reverse_stage(sub, sh, twiddles, &butterfly);
-                                                sh /= 2;
-                                            }
-                                        }
-                                    }
-                                    let reduced = if group_size == 1 {
-                                        buf.clone()
-                                    } else {
-                                        let mut sums = Vec::with_capacity(chunk_g);
-                                        for chunk in buf.chunks_exact(group_size) {
-                                            sums.push(
-                                                chunk.iter().fold(F::ZERO, |acc, &v| acc + v),
-                                            );
-                                        }
-                                        sums
-                                    };
-                                    local.push((base / group_size, reduced));
+                                    let mut reduced = vec![F::ZERO; chunk_g];
+                                    reduce_l2_chunk_ext(
+                                        &mut buf,
+                                        twiddles_all,
+                                        half,
+                                        group_size,
+                                        l1_block,
+                                        &mut reduced,
+                                    );
+                                    local.push((chunk_id, reduced));
                                 }
                                 local
                             })
@@ -676,85 +959,126 @@ impl CircleFftPlan {
                         .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
                         .collect()
                 });
+                let mut slots: Vec<Option<Vec<F>>> = (0..num_chunks).map(|_| None).collect();
                 for batch in worker_results {
-                    for (base_g, reduced) in batch {
-                        for (local_g, val) in reduced.into_iter().enumerate() {
-                            out[rev_prefix(base_g + local_g)] += val;
-                        }
+                    for (chunk_id, reduced) in batch {
+                        slots[bit_rev(chunk_id, log_num_chunks)] = Some(reduced);
                     }
                 }
+                merge_chunk_slots_into_out(&slots, out, log_chunk_g, true);
             }
             return Ok(());
         }
 
+        // Dense fallback when occupancy reached 1/2 before subproblems fit in `l2_chunk`.
         let mut dense = vec![F::ZERO; n];
-        for (idx, val) in entries {
+        for (idx, val) in idxs.into_iter().zip(vals) {
             dense[idx] = val;
         }
-        let block = EXT_CACHE_BLOCK.min(n).max(2 * group_size);
-        let dense_workers = if !parallel || cfg!(miri) || n < 8_192 {
+        let dense_workers = if avail_workers <= 1 || n < 8_192 {
             1
         } else {
-            std::thread::available_parallelism()
-                .map_or(1, |t| t.get())
-                .min(16)
+            avail_workers
         };
-        while half >= block {
-            let twiddles = &self.twiddles[half - 1..2 * half - 1];
-            let groups = n / (2 * half);
+        let twiddles_all = &self.twiddles;
+        let mut h = half;
+        while h >= l2_chunk {
+            let step_stop = if h >= 2 * l2_chunk { h / 4 } else { h / 2 };
+            let groups = n / (2 * h);
             if dense_workers > 1 && groups >= 2 {
                 let w = dense_workers.min(groups);
                 let g_per = groups.div_ceil(w);
                 std::thread::scope(|scope| {
-                    for sub in dense.chunks_mut(g_per * 2 * half) {
-                        scope.spawn(move || reverse_stage(sub, half, twiddles, &butterfly));
-                    }
-                });
-            } else {
-                reverse_stage(&mut dense, half, twiddles, &butterfly);
-            }
-            half /= 2;
-        }
-        if half >= group_size {
-            let start_half = half;
-            let num_blocks = n / block;
-            if dense_workers > 1 && num_blocks >= 4 {
-                let w = dense_workers.min(num_blocks / 2).max(1);
-                let b_per = num_blocks.div_ceil(w);
-                let twiddles_all = &self.twiddles;
-                std::thread::scope(|scope| {
-                    for sub in dense.chunks_mut(b_per * block) {
+                    for sub in dense.chunks_mut(g_per * 2 * h) {
                         scope.spawn(move || {
-                            for chunk in sub.chunks_exact_mut(block) {
-                                let mut h = start_half;
-                                while h >= group_size {
-                                    let twiddles = &twiddles_all[h - 1..2 * h - 1];
-                                    reverse_stage(chunk, h, twiddles, &butterfly);
-                                    h /= 2;
-                                }
-                            }
+                            reverse_stages_ext_range(sub, twiddles_all, h, step_stop)
                         });
                     }
                 });
             } else {
-                for chunk in dense.chunks_exact_mut(block) {
-                    let mut h = start_half;
-                    while h >= group_size {
-                        let twiddles = &self.twiddles[h - 1..2 * h - 1];
-                        reverse_stage(chunk, h, twiddles, &butterfly);
-                        h /= 2;
-                    }
+                reverse_stages_ext_range(&mut dense, twiddles_all, h, step_stop);
+            }
+            h = step_stop;
+        }
+        if dense_workers > 1 && num_chunks >= 4 {
+            let w = dense_workers.min(num_chunks / 2).max(1);
+            let c_per = num_chunks.div_ceil(w);
+            let worker_results: Vec<Vec<(usize, Vec<F>)>> = std::thread::scope(|scope| {
+                let handles: Vec<_> = dense
+                    .chunks_mut(c_per * l2_chunk)
+                    .enumerate()
+                    .map(|(w_idx, sub)| {
+                        let base_chunk = w_idx * c_per;
+                        scope.spawn(move || {
+                            let mut local = Vec::with_capacity(sub.len() / l2_chunk);
+                            for (ci, chunk_slice) in sub.chunks_exact_mut(l2_chunk).enumerate() {
+                                let mut reduced = vec![F::ZERO; chunk_g];
+                                reduce_l2_chunk_ext(
+                                    chunk_slice,
+                                    twiddles_all,
+                                    l2_chunk / 2,
+                                    group_size,
+                                    l1_block,
+                                    &mut reduced,
+                                );
+                                local.push((base_chunk + ci, reduced));
+                            }
+                            local
+                        })
+                    })
+                    .collect();
+                handles
+                    .into_iter()
+                    .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+                    .collect()
+            });
+            let mut slots: Vec<Option<Vec<F>>> = (0..num_chunks).map(|_| None).collect();
+            for batch in worker_results {
+                for (chunk_id, reduced) in batch {
+                    slots[bit_rev(chunk_id, log_num_chunks)] = Some(reduced);
                 }
             }
-        }
-        if group_size == 1 {
-            for (g, &val) in dense.iter().enumerate() {
-                out[rev_prefix(g)] += val;
-            }
+            merge_chunk_slots_into_out(&slots, out, log_chunk_g, true);
         } else {
-            for (g, chunk) in dense.chunks_exact(group_size).enumerate() {
-                let sum = chunk.iter().fold(F::ZERO, |acc, &v| acc + v);
-                out[rev_prefix(g)] += sum;
+            let batch_k = (32_768 / chunk_g).clamp(1, 16).min(num_chunks);
+            let mut batch_reds: Vec<Vec<F>> =
+                (0..batch_k).map(|_| vec![F::ZERO; chunk_g]).collect();
+            let mut chunk_order: Vec<usize> = (0..num_chunks).collect();
+            chunk_order.sort_unstable_by_key(|&cid| bit_rev(cid, log_num_chunks));
+            let mut s_idx = 0;
+            while s_idx < chunk_order.len() {
+                let first_rev = bit_rev(chunk_order[s_idx], log_num_chunks);
+                let bucket_start = (first_rev / batch_k) * batch_k;
+                let bucket_end = (bucket_start + batch_k).min(num_chunks);
+                let mut present_mask = 0u32;
+                while s_idx < chunk_order.len() {
+                    let chunk_id = chunk_order[s_idx];
+                    let c_rev = bit_rev(chunk_id, log_num_chunks);
+                    if c_rev >= bucket_end {
+                        break;
+                    }
+                    let local_c = c_rev - bucket_start;
+                    let slice = &mut dense[chunk_id * l2_chunk..(chunk_id + 1) * l2_chunk];
+                    reduce_l2_chunk_ext(
+                        slice,
+                        twiddles_all,
+                        l2_chunk / 2,
+                        group_size,
+                        l1_block,
+                        &mut batch_reds[local_c],
+                    );
+                    present_mask |= 1u32 << local_c;
+                    s_idx += 1;
+                }
+                flush_c_bucket_into_out(
+                    &batch_reds,
+                    present_mask,
+                    bucket_start,
+                    bucket_end - bucket_start,
+                    num_chunks,
+                    chunk_g,
+                    out,
+                );
             }
         }
         Ok(())
@@ -799,6 +1123,670 @@ impl CircleFftPlan {
     fn reverse_index(&self, index: usize) -> usize {
         index.reverse_bits() >> (usize::BITS - self.log_domain)
     }
+}
+
+#[inline]
+fn bit_rev(x: usize, bits: u32) -> usize {
+    if bits == 0 {
+        0
+    } else {
+        x.reverse_bits() >> (usize::BITS - bits)
+    }
+}
+
+/// Cache-blocked bit-reversal scatter with replication `rep in {1, 2, 4}`:
+/// reads `T` consecutive inputs per row into a `T x T` L1 tile and writes
+/// `T * rep` consecutive outputs per burst, eliminating TLB thrashing and
+/// pre-zeroing of `out`.
+fn scatter_bitrev_rep_strided<const T: usize, const K: u32, P: Copy>(
+    coeffs: &[P],
+    out: &mut [P],
+    zero: P,
+    log_local_active: u32,
+    rep: usize,
+    log_stride: u32,
+    lo_offset: usize,
+) {
+    debug_assert_eq!(T, 1usize << K);
+    debug_assert!(log_local_active >= 2 * K);
+    debug_assert_eq!(out.len(), (1usize << log_local_active) * rep);
+    let active = coeffs.len();
+    let mid_bits = log_local_active - 2 * K;
+    let mid_count = 1usize << mid_bits;
+    let hi_shift = log_local_active - K;
+    let rev_t: [usize; T] = core::array::from_fn(|i| bit_rev(i, K));
+    let mut tile = [[zero; T]; T];
+
+    for mid in 0..mid_count {
+        let mid_in = mid << K;
+        let mid_out = bit_rev(mid, mid_bits) << K;
+        for (hi, row_buf) in tile.iter_mut().enumerate() {
+            let row_start = (hi << hi_shift) | mid_in;
+            for (c, slot) in row_buf.iter_mut().enumerate() {
+                let idx = ((row_start + c) << log_stride) | lo_offset;
+                *slot = if idx < active { coeffs[idx] } else { zero };
+            }
+        }
+        for (lo, &lo_rev) in rev_t.iter().enumerate() {
+            let dst_base = ((lo_rev << hi_shift) | mid_out) * rep;
+            let dst = &mut out[dst_base..dst_base + T * rep];
+            match rep {
+                1 => {
+                    for (hi_rev, &hi) in rev_t.iter().enumerate() {
+                        dst[hi_rev] = tile[hi][lo];
+                    }
+                }
+                2 => {
+                    for (hi_rev, &hi) in rev_t.iter().enumerate() {
+                        let v = tile[hi][lo];
+                        dst[2 * hi_rev] = v;
+                        dst[2 * hi_rev + 1] = v;
+                    }
+                }
+                4 => {
+                    for (hi_rev, &hi) in rev_t.iter().enumerate() {
+                        let v = tile[hi][lo];
+                        dst[4 * hi_rev] = v;
+                        dst[4 * hi_rev + 1] = v;
+                        dst[4 * hi_rev + 2] = v;
+                        dst[4 * hi_rev + 3] = v;
+                    }
+                }
+                _ => unreachable!("rep must be 1, 2, or 4"),
+            }
+        }
+    }
+}
+
+fn forward_top_stages_tile_ext<F: ExtensionField>(
+    buf: &mut [F],
+    num_blocks: usize,
+    tile: usize,
+    block_size: usize,
+    j0: usize,
+    twiddles: &[M31],
+) {
+    #[cfg(feature = "simd-sha512")]
+    if let ExtSliceMut::Ext16(ext16) = F::as_ext_slice_mut(buf) {
+        if oboro_sha512_simd::circle_simd::try_forward_top_stages_tile_ext16(
+            ext16, num_blocks, tile, block_size, j0, twiddles,
+        ) {
+            return;
+        }
+    }
+    let h = block_size / 2;
+    let total_hb = 2 * num_blocks;
+    let top_stages = num_blocks.trailing_zeros();
+    for d in 0..top_stages {
+        let orig_half = block_size << d;
+        let stage_tw = &twiddles[orig_half - 1..2 * orig_half - 1];
+        let q_hb = 1usize << d;
+        let h_hb = 2 * q_hb;
+        let step_hb = 4 * q_hb;
+        let mut gb = 0usize;
+        while gb < total_hb {
+            for r in 0..q_hb {
+                let m = q_hb - 1 - r;
+                let l_lo_base = (gb + r) * tile;
+                let l_hi_base = (gb + q_hb + m) * tile;
+                let r_lo_base = (gb + h_hb + r) * tile;
+                let r_hi_base = (gb + h_hb + q_hb + m) * tile;
+
+                let tw0_even = (r & 1) == 0;
+                let tw1_hb = q_hb + m;
+                let tw1_even = (tw1_hb & 1) == 0;
+                let tw0_base = r * h;
+                let tw1_base = tw1_hb * h;
+
+                for t in 0..tile {
+                    let tw0 = stage_tw[if tw0_even {
+                        tw0_base + j0 + t
+                    } else {
+                        tw0_base + (h - 1 - j0 - t)
+                    }];
+                    let tw1 = stage_tw[if tw1_even {
+                        tw1_base + j0 + t
+                    } else {
+                        tw1_base + (h - 1 - j0 - t)
+                    }];
+                    let a0 = buf[l_lo_base + t];
+                    let r0 = buf[r_lo_base + t].scale_m31(tw0);
+                    let a1 = buf[l_hi_base + t];
+                    let r1 = buf[r_hi_base + t].scale_m31(tw1);
+                    buf[l_lo_base + t] = a0 + r0;
+                    buf[l_hi_base + t] = a1 + r1;
+                    buf[r_lo_base + t] = a1 - r1;
+                    buf[r_hi_base + t] = a0 - r0;
+                }
+            }
+            gb += step_hb;
+        }
+    }
+}
+
+fn scatter_bitrev_rep<const T: usize, const K: u32, P: Copy>(
+    coeffs: &[P],
+    out: &mut [P],
+    zero: P,
+    log_active: u32,
+    rep: usize,
+) {
+    debug_assert_eq!(T, 1usize << K);
+    debug_assert!(log_active >= 2 * K);
+    debug_assert_eq!(out.len(), (1usize << log_active) * rep);
+    let active = coeffs.len();
+    let mid_bits = log_active - 2 * K;
+    let mid_count = 1usize << mid_bits;
+    let hi_shift = log_active - K;
+    let rev_t: [usize; T] = core::array::from_fn(|i| bit_rev(i, K));
+    let mut tile = [[zero; T]; T];
+
+    for mid in 0..mid_count {
+        let mid_in = mid << K;
+        let mid_out = bit_rev(mid, mid_bits) << K;
+        for (hi, row_buf) in tile.iter_mut().enumerate() {
+            let row_start = (hi << hi_shift) | mid_in;
+            if row_start >= active {
+                row_buf.fill(zero);
+            } else if row_start + T <= active {
+                row_buf.copy_from_slice(&coeffs[row_start..row_start + T]);
+            } else {
+                let take = active - row_start;
+                row_buf[..take].copy_from_slice(&coeffs[row_start..active]);
+                row_buf[take..].fill(zero);
+            }
+        }
+        for (lo, &lo_rev) in rev_t.iter().enumerate() {
+            let dst_base = ((lo_rev << hi_shift) | mid_out) * rep;
+            let dst = &mut out[dst_base..dst_base + T * rep];
+            match rep {
+                1 => {
+                    for (hi_rev, &hi) in rev_t.iter().enumerate() {
+                        dst[hi_rev] = tile[hi][lo];
+                    }
+                }
+                2 => {
+                    for (hi_rev, &hi) in rev_t.iter().enumerate() {
+                        let v = tile[hi][lo];
+                        dst[2 * hi_rev] = v;
+                        dst[2 * hi_rev + 1] = v;
+                    }
+                }
+                4 => {
+                    for (hi_rev, &hi) in rev_t.iter().enumerate() {
+                        let v = tile[hi][lo];
+                        let p = 4 * hi_rev;
+                        dst[p] = v;
+                        dst[p + 1] = v;
+                        dst[p + 2] = v;
+                        dst[p + 3] = v;
+                    }
+                }
+                _ => unreachable!(),
+            }
+        }
+    }
+}
+
+fn forward_stages_m31_range(
+    values: &mut [M31],
+    twiddles: &[M31],
+    start_half: usize,
+    end_half: usize,
+) {
+    let mut half = start_half;
+    #[cfg(feature = "simd-sha512")]
+    {
+        if half <= 4
+            && end_half >= 8
+            && oboro_sha512_simd::circle_simd::try_forward_small_stages_m31(values, twiddles, half)
+        {
+            half = 8;
+        }
+        while half < end_half {
+            if half >= 8
+                && 2 * half < end_half
+                && oboro_sha512_simd::circle_simd::try_forward_stage_radix4_m31(
+                    values,
+                    half,
+                    &twiddles[half - 1..2 * half - 1],
+                    &twiddles[2 * half - 1..4 * half - 1],
+                )
+            {
+                half *= 4;
+                continue;
+            }
+            if half >= 8
+                && oboro_sha512_simd::circle_simd::try_forward_stage_radix2_m31(
+                    values,
+                    half,
+                    &twiddles[half - 1..2 * half - 1],
+                )
+            {
+                half *= 2;
+                continue;
+            }
+            forward_stage_m31(values, half, &twiddles[half - 1..2 * half - 1]);
+            half *= 2;
+        }
+    }
+    #[cfg(not(feature = "simd-sha512"))]
+    {
+        while half < end_half {
+            forward_stage_m31(values, half, &twiddles[half - 1..2 * half - 1]);
+            half *= 2;
+        }
+    }
+}
+
+fn inverse_stages_m31_range(
+    values: &mut [M31],
+    inv_twiddles: &[M31],
+    start_half: usize,
+    stop_above_half: usize,
+) {
+    let mut half = start_half;
+    #[cfg(feature = "simd-sha512")]
+    {
+        while half > stop_above_half {
+            if half == 4
+                && stop_above_half == 0
+                && oboro_sha512_simd::circle_simd::try_inverse_small_stages_m31(
+                    values,
+                    inv_twiddles,
+                )
+            {
+                return;
+            }
+            if half >= 8
+                && oboro_sha512_simd::circle_simd::try_inverse_stage_radix2_m31(
+                    values,
+                    half,
+                    &inv_twiddles[half - 1..2 * half - 1],
+                )
+            {
+                half /= 2;
+                continue;
+            }
+            inverse_stage_m31(values, half, &inv_twiddles[half - 1..2 * half - 1]);
+            half /= 2;
+        }
+    }
+    #[cfg(not(feature = "simd-sha512"))]
+    {
+        while half > stop_above_half {
+            inverse_stage_m31(values, half, &inv_twiddles[half - 1..2 * half - 1]);
+            half /= 2;
+        }
+    }
+}
+
+fn forward_stages_ext_range<F: ExtensionField>(
+    values: &mut [F],
+    twiddles: &[M31],
+    start_half: usize,
+    end_half: usize,
+) {
+    let mut half = start_half;
+    #[cfg(feature = "simd-sha512")]
+    if let ExtSliceMut::Ext16(ext16) = F::as_ext_slice_mut(values) {
+        if oboro_sha512_simd::circle_simd::try_forward_stages_ext16(
+            ext16, twiddles, start_half, end_half,
+        ) {
+            return;
+        }
+    }
+    while half < end_half {
+        forward_stage(
+            values,
+            half,
+            &twiddles[half - 1..2 * half - 1],
+            &F::scale_m31,
+        );
+        half *= 2;
+    }
+}
+
+fn reverse_stages_ext_range<F: ExtensionField>(
+    values: &mut [F],
+    twiddles: &[M31],
+    start_half: usize,
+    stop_above_half: usize,
+) {
+    let mut half = start_half;
+    #[cfg(feature = "simd-sha512")]
+    if let ExtSliceMut::Ext16(ext16) = F::as_ext_slice_mut(values) {
+        if oboro_sha512_simd::circle_simd::try_reverse_stages_ext16(
+            ext16,
+            twiddles,
+            start_half,
+            stop_above_half,
+        ) {
+            return;
+        }
+    }
+    let butterfly = |u: F, v: F, t: M31| (u + v, (u - v).scale_m31(t));
+    while half > stop_above_half {
+        reverse_stage(values, half, &twiddles[half - 1..2 * half - 1], &butterfly);
+        half /= 2;
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn sparse_reverse_stage_ext<F: ExtensionField>(
+    idxs: &[usize],
+    vals: &[F],
+    half: usize,
+    twiddles: &[M31],
+    max_n: usize,
+    next_idxs: &mut Vec<usize>,
+    next_vals: &mut Vec<F>,
+    right_idxs: &mut Vec<usize>,
+    right_vals: &mut Vec<F>,
+) {
+    #[cfg(feature = "simd-sha512")]
+    if let (ExtSlice::Ext16(v_in), ExtVecMut::Ext16(v_next), ExtVecMut::Ext16(v_right)) = (
+        F::as_ext_slice(vals),
+        F::as_ext_vec_mut(next_vals),
+        F::as_ext_vec_mut(right_vals),
+    ) {
+        if oboro_sha512_simd::circle_simd::try_sparse_reverse_stage_ext16(
+            idxs, v_in, half, twiddles, max_n, next_idxs, v_next, right_idxs, v_right,
+        ) {
+            return;
+        }
+    }
+    let span = 2 * half;
+    let mask = span - 1;
+    let cap = idxs.len().saturating_mul(2).min(max_n);
+    next_idxs.clear();
+    next_vals.clear();
+    next_idxs.reserve(cap);
+    next_vals.reserve(cap);
+
+    let mut cursor = 0;
+    while cursor < idxs.len() {
+        let base = idxs[cursor] & !mask;
+        let mut end = cursor + 1;
+        while end < idxs.len() && (idxs[end] & !mask) == base {
+            end += 1;
+        }
+        let group_idxs = &idxs[cursor..end];
+        let group_vals = &vals[cursor..end];
+        let split = group_idxs.partition_point(|&idx| (idx & mask) < half);
+        let (left_idxs, right_src_idxs) = group_idxs.split_at(split);
+        let (left_vals, right_src_vals) = group_vals.split_at(split);
+        right_idxs.clear();
+        right_vals.clear();
+
+        let mut li = 0;
+        let mut ri = right_src_idxs.len();
+        while li < left_idxs.len() && ri > 0 {
+            let lj = left_idxs[li] & mask;
+            let rj = mask ^ (right_src_idxs[ri - 1] & mask);
+            if lj < rj {
+                let u = left_vals[li];
+                next_idxs.push(base + lj);
+                next_vals.push(u);
+                right_idxs.push(base + half + lj);
+                right_vals.push(u.scale_m31(twiddles[lj]));
+                li += 1;
+            } else if rj < lj {
+                let v = right_src_vals[ri - 1];
+                next_idxs.push(base + rj);
+                next_vals.push(v);
+                right_idxs.push(base + half + rj);
+                right_vals.push((-v).scale_m31(twiddles[rj]));
+                ri -= 1;
+            } else {
+                let u = left_vals[li];
+                let v = right_src_vals[ri - 1];
+                next_idxs.push(base + lj);
+                next_vals.push(u + v);
+                right_idxs.push(base + half + lj);
+                right_vals.push((u - v).scale_m31(twiddles[lj]));
+                li += 1;
+                ri -= 1;
+            }
+        }
+        while li < left_idxs.len() {
+            let lj = left_idxs[li] & mask;
+            let u = left_vals[li];
+            next_idxs.push(base + lj);
+            next_vals.push(u);
+            right_idxs.push(base + half + lj);
+            right_vals.push(u.scale_m31(twiddles[lj]));
+            li += 1;
+        }
+        while ri > 0 {
+            let rj = mask ^ (right_src_idxs[ri - 1] & mask);
+            let v = right_src_vals[ri - 1];
+            next_idxs.push(base + rj);
+            next_vals.push(v);
+            right_idxs.push(base + half + rj);
+            right_vals.push((-v).scale_m31(twiddles[rj]));
+            ri -= 1;
+        }
+        next_idxs.extend_from_slice(right_idxs);
+        next_vals.extend_from_slice(right_vals);
+        cursor = end;
+    }
+}
+
+/// Reduce one `l2_chunk`-sized buffer from stage `half` down to `group_size`,
+/// fusing the final stage + group sum and bit-reversing `out_reduced` in place.
+fn reduce_l2_chunk_ext<F: ExtensionField>(
+    buf: &mut [F],
+    twiddles: &[M31],
+    half: usize,
+    group_size: usize,
+    l1_block: usize,
+    out_reduced: &mut [F],
+) {
+    if half >= l1_block {
+        reverse_stages_ext_range(buf, twiddles, half, l1_block / 2);
+    }
+    let start_h = half.min(l1_block / 2);
+    let red_per_l1 = l1_block / group_size;
+    let final_tw = &twiddles[group_size - 1..2 * group_size - 1];
+    let butterfly = |u: F, v: F, t: M31| (u + v, (u - v).scale_m31(t));
+
+    for (sub, red_sub) in buf
+        .chunks_exact_mut(l1_block)
+        .zip(out_reduced.chunks_exact_mut(red_per_l1))
+    {
+        if start_h > group_size {
+            reverse_stages_ext_range(sub, twiddles, start_h, group_size);
+        }
+        #[allow(unused_mut)]
+        let mut fused = false;
+        #[cfg(feature = "simd-sha512")]
+        if let (ExtSlice::Ext16(s_in), ExtSliceMut::Ext16(r_out)) =
+            (F::as_ext_slice(sub), F::as_ext_slice_mut(red_sub))
+        {
+            fused = oboro_sha512_simd::circle_simd::try_reverse_stage_sum_ext16(
+                s_in, group_size, final_tw, r_out,
+            );
+        }
+        if !fused {
+            reverse_stage(sub, group_size, final_tw, &butterfly);
+            if group_size == 1 {
+                red_sub.copy_from_slice(sub);
+            } else {
+                for (dst, grp) in red_sub.iter_mut().zip(sub.chunks_exact(group_size)) {
+                    *dst = grp.iter().fold(F::ZERO, |acc, &v| acc + v);
+                }
+            }
+        }
+    }
+
+    let log_chunk_g = out_reduced.len().trailing_zeros();
+    for i in 0..out_reduced.len() {
+        let rev = bit_rev(i, log_chunk_g);
+        if i < rev {
+            out_reduced.swap(i, rev);
+        }
+    }
+}
+
+#[inline]
+fn add_assign_ext_slice<F: ExtensionField>(dst: &mut [F], src: &[F]) {
+    #[cfg(feature = "simd-sha512")]
+    if let (ExtSliceMut::Ext16(d), ExtSlice::Ext16(s)) =
+        (F::as_ext_slice_mut(dst), F::as_ext_slice(src))
+    {
+        if oboro_sha512_simd::circle_simd::try_add_assign_ext16_slice(d, s) {
+            return;
+        }
+    }
+    for (a, &b) in dst.iter_mut().zip(src) {
+        *a += b;
+    }
+}
+
+fn flush_c_bucket_into_out<F: ExtensionField>(
+    batch_reds: &[Vec<F>],
+    present_mask: u32,
+    bucket_start: usize,
+    cols: usize,
+    num_chunks: usize,
+    chunk_g: usize,
+    out: &mut [F],
+) {
+    if present_mask == 0 {
+        return;
+    }
+    if num_chunks == 1 {
+        add_assign_ext_slice(out, &batch_reds[0]);
+        return;
+    }
+    const B_TILE: usize = 8;
+    const C_TILE: usize = 16;
+    let full_mask = (1u32 << cols) - 1;
+    if present_mask == full_mask {
+        let mut tile = [[F::ZERO; C_TILE]; B_TILE];
+        let mut b0 = 0;
+        while b0 < chunk_g {
+            let rows = (chunk_g - b0).min(B_TILE);
+            for (dc, red) in batch_reds[..cols].iter().enumerate() {
+                for db in 0..rows {
+                    tile[db][dc] = red[b0 + db];
+                }
+            }
+            for (db, tile_row) in tile[..rows].iter().enumerate() {
+                let off = (b0 + db) * num_chunks + bucket_start;
+                add_assign_ext_slice(&mut out[off..off + cols], &tile_row[..cols]);
+            }
+            b0 += rows;
+        }
+    } else {
+        let mut b0 = 0;
+        while b0 < chunk_g {
+            let rows = (chunk_g - b0).min(B_TILE);
+            for (dc, red) in batch_reds[..cols].iter().enumerate() {
+                if ((present_mask >> dc) & 1) == 0 {
+                    continue;
+                }
+                for db in 0..rows {
+                    out[(b0 + db) * num_chunks + bucket_start + dc] += red[b0 + db];
+                }
+            }
+            b0 += rows;
+        }
+    }
+}
+
+fn merge_b_range_into_out<F: ExtensionField>(
+    slots: &[Option<Vec<F>>],
+    out_slice: &mut [F],
+    b_start: usize,
+    b_count: usize,
+    num_chunks: usize,
+) {
+    const B_TILE: usize = 8;
+    const C_TILE: usize = 16;
+    let mut tile = [[F::ZERO; C_TILE]; B_TILE];
+    let mut b_rel = 0;
+    while b_rel < b_count {
+        let rows = (b_count - b_rel).min(B_TILE);
+        let b0 = b_start + b_rel;
+        let mut c0 = 0;
+        while c0 < num_chunks {
+            let cols = (num_chunks - c0).min(C_TILE);
+            let mut present = 0u32;
+            for dc in 0..cols {
+                if slots[c0 + dc].is_some() {
+                    present |= 1u32 << dc;
+                }
+            }
+            if present == 0 {
+                c0 += cols;
+                continue;
+            }
+            if present == (1u32 << cols) - 1 {
+                for dc in 0..cols {
+                    let red = slots[c0 + dc].as_ref().expect("present slot");
+                    for db in 0..rows {
+                        tile[db][dc] = red[b0 + db];
+                    }
+                }
+                for (db, tile_row) in tile[..rows].iter().enumerate() {
+                    let off = (b_rel + db) * num_chunks + c0;
+                    add_assign_ext_slice(&mut out_slice[off..off + cols], &tile_row[..cols]);
+                }
+            } else {
+                for dc in 0..cols {
+                    if let Some(ref red) = slots[c0 + dc] {
+                        for db in 0..rows {
+                            out_slice[(b_rel + db) * num_chunks + c0 + dc] += red[b0 + db];
+                        }
+                    }
+                }
+            }
+            c0 += cols;
+        }
+        b_rel += rows;
+    }
+}
+
+fn merge_chunk_slots_into_out<F: ExtensionField>(
+    slots: &[Option<Vec<F>>],
+    out: &mut [F],
+    log_chunk_g: u32,
+    parallel: bool,
+) {
+    let num_chunks = slots.len();
+    let chunk_g = 1usize << log_chunk_g;
+    debug_assert_eq!(out.len(), chunk_g * num_chunks);
+    if num_chunks == 1 {
+        if let Some(ref red) = slots[0] {
+            add_assign_ext_slice(out, red);
+        }
+        return;
+    }
+    let workers = if !parallel || cfg!(miri) || chunk_g < 16 || out.len() < 8_192 {
+        1
+    } else {
+        std::thread::available_parallelism()
+            .map_or(1, |t| t.get())
+            .min(16)
+            .min(chunk_g / 8)
+            .max(1)
+    };
+    if workers <= 1 {
+        merge_b_range_into_out(slots, out, 0, chunk_g, num_chunks);
+        return;
+    }
+    let b_per = chunk_g.div_ceil(workers).div_ceil(8) * 8;
+    std::thread::scope(|scope| {
+        for (w_idx, out_chunk) in out.chunks_mut(b_per * num_chunks).enumerate() {
+            let b_start = w_idx * b_per;
+            let b_count = out_chunk.len() / num_chunks;
+            scope.spawn(move || {
+                merge_b_range_into_out(slots, out_chunk, b_start, b_count, num_chunks);
+            });
+        }
+    });
 }
 
 #[inline]
@@ -1300,5 +2288,49 @@ mod tests {
     fn transpose_prefix_parallel_matches_serial_in_both_fields() {
         check_transpose_prefix_parallel(Ext12M31::W);
         check_transpose_prefix_parallel(Ext16M31::from_m31_limbs([M31::TWO; 16]));
+    }
+
+    fn check_forward_eval_ext_parallel<F: ExtensionField>(seed: F) {
+        for log in [8u32, 9, 10] {
+            let plan = CircleFftPlan::new(log).unwrap();
+            let n = plan.domain_size();
+            for active in [0usize, 1, 7, n / 4 - 3, n / 4, n / 2 - 5, n / 2, n - 9, n] {
+                let mut cur = seed;
+                let coeffs: Vec<F> = (0..active)
+                    .map(|i| {
+                        cur = cur.scale_m31(M31::new(37)) + F::from_m31(M31::new(i as u32 + 1));
+                        cur
+                    })
+                    .collect();
+                let mut serial = vec![F::ZERO; n];
+                plan.forward_eval_ext(&coeffs, &mut serial).unwrap();
+                let (rep, log_rep, start_half) = if active <= n / 4 {
+                    (4usize, 2u32, 4usize)
+                } else if active <= n / 2 {
+                    (2usize, 1u32, 2usize)
+                } else {
+                    (1usize, 0u32, 1usize)
+                };
+                for num_blocks in [2usize, 4, 8, 16] {
+                    if n / num_blocks < 16 {
+                        continue;
+                    }
+                    let mut par = vec![F::ZERO; n];
+                    plan.forward_eval_ext_parallel(
+                        &coeffs, &mut par, rep, log_rep, start_half, num_blocks,
+                    );
+                    assert_eq!(
+                        par, serial,
+                        "forward_eval_ext_parallel mismatch log={log} active={active} num_blocks={num_blocks}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn forward_eval_ext_parallel_matches_serial_in_both_fields() {
+        check_forward_eval_ext_parallel(Ext12M31::W);
+        check_forward_eval_ext_parallel(Ext16M31::from_m31_limbs([M31::TWO; 16]));
     }
 }

@@ -161,10 +161,16 @@ pub trait ExtensionField:
         }
         weights
     }
+    /// View a borrowed slice of `Self` as a typed challenge-field slice.
+    fn as_ext_slice(slice: &[Self]) -> ExtSlice<'_>;
+    /// View a mutable borrowed slice of `Self` as a typed challenge-field slice.
+    fn as_ext_slice_mut(slice: &mut [Self]) -> ExtSliceMut<'_>;
+    /// View a `Vec<Self>` as a typed mutable challenge-field vector.
+    fn as_ext_vec_mut(vec: &mut Vec<Self>) -> ExtVecMut<'_>;
 }
 
 macro_rules! impl_extension_field {
-    ($field:ty, $degree:expr $(, $dot:ident, $scale_dot:ident, $row_round:ident, $outer_into:ident, $fold_slice:ident, $fold_pairs:ident, $fold_by_weights:ident)?) => {
+    ($field:ty, $variant:ident, $degree:expr $(, $dot:ident, $scale_dot:ident, $row_round:ident, $outer_into:ident, $fold_slice:ident, $fold_pairs:ident, $fold_by_weights:ident)?) => {
         impl ExtensionField for $field {
             const DEGREE: usize = $degree;
             const WIRE_BYTES: usize = 4 * Self::DEGREE;
@@ -240,13 +246,26 @@ macro_rules! impl_extension_field {
                     Self::$fold_by_weights(running, row_weights, width)
                 }
             )?
+            #[inline]
+            fn as_ext_slice(slice: &[Self]) -> ExtSlice<'_> {
+                ExtSlice::$variant(slice)
+            }
+            #[inline]
+            fn as_ext_slice_mut(slice: &mut [Self]) -> ExtSliceMut<'_> {
+                ExtSliceMut::$variant(slice)
+            }
+            #[inline]
+            fn as_ext_vec_mut(vec: &mut Vec<Self>) -> ExtVecMut<'_> {
+                ExtVecMut::$variant(vec)
+            }
         }
     };
 }
 
-impl_extension_field!(Ext12M31, 12);
+impl_extension_field!(Ext12M31, Ext12, 12);
 impl_extension_field!(
     Ext16M31,
+    Ext16,
     16,
     dot,
     scale_dot_m31,
@@ -262,6 +281,24 @@ impl_extension_field!(
 pub enum ExtScalar {
     Ext12(Ext12M31),
     Ext16(Ext16M31),
+}
+
+/// Borrowed slice of either Fiat–Shamir challenge field.
+pub enum ExtSlice<'a> {
+    Ext12(&'a [Ext12M31]),
+    Ext16(&'a [Ext16M31]),
+}
+
+/// Mutable borrowed slice of either Fiat–Shamir challenge field.
+pub enum ExtSliceMut<'a> {
+    Ext12(&'a mut [Ext12M31]),
+    Ext16(&'a mut [Ext16M31]),
+}
+
+/// Mutable borrowed vector of either Fiat–Shamir challenge field.
+pub enum ExtVecMut<'a> {
+    Ext12(&'a mut Vec<Ext12M31>),
+    Ext16(&'a mut Vec<Ext16M31>),
 }
 
 /// Error returned when an integer expression exceeds the wrap-free `M31` span `HALF_M31`.
@@ -291,6 +328,7 @@ pub fn check_integer_span(max_abs: i128) -> Result<(), SpanError> {
 }
 
 /// Element of the prime field `F_p` with `p = 2^31 - 1`, stored canonically in `0..p`.
+#[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct M31(u32);
 
@@ -406,6 +444,16 @@ impl M31 {
         Self(min_u32(folded, folded.wrapping_sub(M31_PRIME)))
     }
 
+    /// Multiplies canonical `self` by `rhs` given `rhs_doubled = 2 * rhs.value()` (`<= 2 * (p - 1)`).
+    /// Since `2 * (a * b) = hi * 2^32 + 2 * lo` with `2 * lo < 2^32`, `(product as u32) >> 1`
+    /// recovers `lo` and `product >> 32` recovers `hi` with zero bit-31 mask or 64-bit shift.
+    #[inline(always)]
+    pub(crate) const fn mul_doubled_const(self, rhs_doubled: u32) -> Self {
+        let product = (self.0 as u64) * (rhs_doubled as u64);
+        let folded = ((product as u32) >> 1) + (product >> 32) as u32;
+        Self(min_u32(folded, folded.wrapping_sub(M31_PRIME)))
+    }
+
     /// Exponentiation by squaring.
     pub fn pow(mut self, mut exp: u64) -> Self {
         let mut acc = Self::ONE;
@@ -487,6 +535,7 @@ impl MulAssign for M31 {
 }
 
 /// Complex quadratic extension `CM31 = F_p[i]/(i^2 + 1)` (`p == 3 mod 4`).
+#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub struct CM31 {
     pub re: M31,
@@ -614,6 +663,7 @@ impl Mul for CM31 {
 }
 
 /// Quartic extension `QM31 = CM31[u]/(u^2 - (2 + i))` of order `p^4 ~ 2^124`.
+#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub struct QM31 {
     pub c0: CM31,
@@ -755,8 +805,20 @@ impl Mul for QM31 {
 ///
 /// Basis: `c[0] + c[1] w + c[2] w^2` with `c[j] in QM31` and `w^3 = u`, `u^2 = 2 + i`,
 /// so `w^6 = 2 + i`.
+#[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub struct Ext12M31(pub [QM31; 3]);
+
+const _: () = {
+    assert!(core::mem::size_of::<M31>() == 4);
+    assert!(core::mem::align_of::<M31>() == 4);
+    assert!(core::mem::size_of::<CM31>() == 8);
+    assert!(core::mem::align_of::<CM31>() == 4);
+    assert!(core::mem::size_of::<QM31>() == 16);
+    assert!(core::mem::align_of::<QM31>() == 4);
+    assert!(core::mem::size_of::<Ext12M31>() == 48);
+    assert!(core::mem::align_of::<Ext12M31>() == 4);
+};
 
 impl Ext12M31 {
     pub const ZERO: Self = Self([QM31::ZERO, QM31::ZERO, QM31::ZERO]);

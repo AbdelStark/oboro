@@ -11,8 +11,9 @@ pub fn encode_circle_extension_rows<F: ExtensionField>(
     width: usize,
     folded: &[F],
 ) -> Result<Vec<Vec<M31>>, ProverError> {
-    // Keep staging near 64 MiB: every row of a level-0 tile takes one transform call.
-    encode_staged(backend, log_domain, width, folded, 1 << 24)
+    // Keep staging at 16 MiB (L3-resident, 64 physical rows = 8 batch8 groups at L1)
+    // so the scratch buffer fits in L3 and avoids 64 MiB cold page-fault stalls.
+    encode_staged(backend, log_domain, width, folded, 1 << 22)
 }
 
 fn encode_staged<F: ExtensionField>(
@@ -43,24 +44,45 @@ fn encode_staged<F: ExtensionField>(
     // Stage whole tower rows, at least one per transform call.
     let row_words = n.checked_mul(F::DEGREE).ok_or_else(invalid)?;
     let batch_rows = (staging_words / row_words).max(1).min(rows);
-    let single_batch = batch_rows == rows;
-    let mut columns = if single_batch {
-        Vec::new()
-    } else {
-        let mut cols = reserved(n)?;
-        for _ in 0..n {
-            let mut column = reserved(physical_rows)?;
-            column.resize(physical_rows, M31::ZERO);
-            cols.push(column);
-        }
-        cols
-    };
+    let mut columns: Vec<Vec<M31>> = Vec::new();
     let mut work = vec![M31::ZERO; batch_rows * row_words];
     let mut first = 0;
+
+    const SCATTER_TILE: usize = 64;
+    let scatter_rows = |src_chunk: &[F], dst_chunk: &mut [M31], zero_tail: bool| {
+        let mut limbs = [M31::ZERO; 16];
+        let mut tile = [[M31::ZERO; SCATTER_TILE]; 16];
+        let deg = F::DEGREE;
+        for (row, staging) in src_chunk
+            .chunks_exact(width)
+            .zip(dst_chunk.chunks_exact_mut(row_words))
+        {
+            if zero_tail {
+                for limb in 0..deg {
+                    staging[limb * n + width..(limb + 1) * n].fill(M31::ZERO);
+                }
+            }
+            for (blk_idx, blk) in row.chunks(SCATTER_TILE).enumerate() {
+                let b0 = blk_idx * SCATTER_TILE;
+                let len = blk.len();
+                for (k, &value) in blk.iter().enumerate() {
+                    value.write_m31_limbs(&mut limbs[..deg]);
+                    for limb in 0..deg {
+                        tile[limb][k] = limbs[limb];
+                    }
+                }
+                for (limb, src_lane) in tile[..deg].iter().enumerate() {
+                    staging[limb * n + b0..limb * n + b0 + len].copy_from_slice(&src_lane[..len]);
+                }
+            }
+        }
+    };
+
     for batch in folded.chunks(batch_rows * width) {
         let batch_count = batch.len() / width;
         let used = batch_count * row_words;
         let work_slice = &mut work[..used];
+        let zero_tail = first != 0;
         let scatter_workers = if cfg!(miri) || batch_count < 2 || used < 1 << 17 {
             1
         } else {
@@ -70,21 +92,7 @@ fn encode_staged<F: ExtensionField>(
                 .min(batch_count)
         };
         if scatter_workers <= 1 {
-            let mut limbs = vec![M31::ZERO; F::DEGREE];
-            for (row, staging) in batch
-                .chunks_exact(width)
-                .zip(work_slice.chunks_exact_mut(row_words))
-            {
-                for limb in 0..F::DEGREE {
-                    staging[limb * n + width..(limb + 1) * n].fill(M31::ZERO);
-                }
-                for (b, &value) in row.iter().enumerate() {
-                    value.write_m31_limbs(&mut limbs);
-                    for (limb, &cell) in limbs.iter().enumerate() {
-                        staging[limb * n + b] = cell;
-                    }
-                }
-            }
+            scatter_rows(batch, work_slice, zero_tail);
         } else {
             let rows_per_worker = batch_count.div_ceil(scatter_workers);
             std::thread::scope(|scope| {
@@ -92,56 +100,38 @@ fn encode_staged<F: ExtensionField>(
                     .chunks(rows_per_worker * width)
                     .zip(work_slice.chunks_mut(rows_per_worker * row_words))
                 {
-                    scope.spawn(move || {
-                        let mut limbs = vec![M31::ZERO; F::DEGREE];
-                        for (row, staging) in src_chunk
-                            .chunks_exact(width)
-                            .zip(dst_chunk.chunks_exact_mut(row_words))
-                        {
-                            for limb in 0..F::DEGREE {
-                                staging[limb * n + width..(limb + 1) * n].fill(M31::ZERO);
-                            }
-                            for (b, &value) in row.iter().enumerate() {
-                                value.write_m31_limbs(&mut limbs);
-                                for (limb, &cell) in limbs.iter().enumerate() {
-                                    staging[limb * n + b] = cell;
-                                }
-                            }
-                        }
-                    });
+                    scope.spawn(move || scatter_rows(src_chunk, dst_chunk, zero_tail));
                 }
             });
         }
         backend.circle_fft_batch_m31(work_slice, n, FftDirection::Forward)?;
         // Transpose 8 rows x 64 columns in an L1-resident stack tile, parallelized
         // across disjoint column blocks so power-of-two row strides never thrash
-        // 8-way L1d associativity. In the common single-batch case, allocate and
-        // fault column vectors inside the parallel workers.
+        // 8-way L1d associativity. On the first batch, allocate exact-capacity column
+        // vectors inside the parallel workers without pre-zeroing.
         const COL_BLOCK: usize = 64;
         const ROW_BLOCK: usize = 8;
         let physical: Vec<&[M31]> = work_slice.chunks_exact(n).collect();
-        let transpose_block = |col_start: usize,
-                               col_slice: &mut [Vec<M31>],
-                               physical: &[&[M31]]| {
-            let mut tile = [[M31::ZERO; ROW_BLOCK]; COL_BLOCK];
-            for (block, targets) in col_slice.chunks_mut(COL_BLOCK).enumerate() {
-                let offset = col_start + block * COL_BLOCK;
-                let cols = targets.len();
-                for (rg_idx, row_group) in physical.chunks(ROW_BLOCK).enumerate() {
-                    let row_off = first + rg_idx * ROW_BLOCK;
-                    let rows_in_grp = row_group.len();
-                    for (r, physical_row) in row_group.iter().enumerate() {
-                        let cells = &physical_row[offset..offset + cols];
-                        for (dst, &cell) in tile[..cols].iter_mut().zip(cells) {
-                            dst[r] = cell;
+        let transpose_append =
+            |col_start: usize, col_slice: &mut [Vec<M31>], physical: &[&[M31]]| {
+                let mut tile = [[M31::ZERO; ROW_BLOCK]; COL_BLOCK];
+                for (block, targets) in col_slice.chunks_mut(COL_BLOCK).enumerate() {
+                    let offset = col_start + block * COL_BLOCK;
+                    let cols = targets.len();
+                    for row_group in physical.chunks(ROW_BLOCK) {
+                        let rows_in_grp = row_group.len();
+                        for (r, physical_row) in row_group.iter().enumerate() {
+                            let cells = &physical_row[offset..offset + cols];
+                            for (dst, &cell) in tile[..cols].iter_mut().zip(cells) {
+                                dst[r] = cell;
+                            }
+                        }
+                        for (column, src) in targets.iter_mut().zip(&tile[..cols]) {
+                            column.extend_from_slice(&src[..rows_in_grp]);
                         }
                     }
-                    for (column, src) in targets.iter_mut().zip(&tile[..cols]) {
-                        column[row_off..row_off + rows_in_grp].copy_from_slice(&src[..rows_in_grp]);
-                    }
                 }
-            }
-        };
+            };
         let transpose_workers = if cfg!(miri) || n < 1024 || used < 1 << 17 {
             1
         } else {
@@ -150,17 +140,15 @@ fn encode_staged<F: ExtensionField>(
                 .min(16)
                 .min((n / COL_BLOCK).max(1))
         };
-        if single_batch {
+        if first == 0 {
             let cols_per_worker = n.div_ceil(transpose_workers).div_ceil(COL_BLOCK) * COL_BLOCK;
             let phys_ref = &physical;
             let parts: Vec<Vec<Vec<M31>>> = if transpose_workers <= 1 {
                 let mut cols = reserved(n)?;
                 for _ in 0..n {
-                    let mut column = reserved(physical_rows)?;
-                    column.resize(physical_rows, M31::ZERO);
-                    cols.push(column);
+                    cols.push(reserved(physical_rows)?);
                 }
-                transpose_block(0, &mut cols, phys_ref);
+                transpose_append(0, &mut cols, phys_ref);
                 vec![cols]
             } else {
                 std::thread::scope(|scope| {
@@ -171,11 +159,9 @@ fn encode_staged<F: ExtensionField>(
                         handles.push(scope.spawn(move || -> Result<Vec<Vec<M31>>, ProverError> {
                             let mut local = reserved(count)?;
                             for _ in 0..count {
-                                let mut column = reserved(physical_rows)?;
-                                column.resize(physical_rows, M31::ZERO);
-                                local.push(column);
+                                local.push(reserved(physical_rows)?);
                             }
-                            transpose_block(col_start, &mut local, phys_ref);
+                            transpose_append(col_start, &mut local, phys_ref);
                             Ok(local)
                         }));
                         col_start += count;
@@ -191,14 +177,14 @@ fn encode_staged<F: ExtensionField>(
                 columns.extend(part);
             }
         } else if transpose_workers <= 1 {
-            transpose_block(0, &mut columns, &physical);
+            transpose_append(0, &mut columns, &physical);
         } else {
             let cols_per_worker = n.div_ceil(transpose_workers).div_ceil(COL_BLOCK) * COL_BLOCK;
             let phys_ref = &physical;
             std::thread::scope(|scope| {
                 for (chunk_idx, col_chunk) in columns.chunks_mut(cols_per_worker).enumerate() {
                     let col_start = chunk_idx * cols_per_worker;
-                    scope.spawn(move || transpose_block(col_start, col_chunk, phys_ref));
+                    scope.spawn(move || transpose_append(col_start, col_chunk, phys_ref));
                 }
             });
         }

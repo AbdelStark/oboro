@@ -171,6 +171,60 @@ pub struct MerkleAuthPath512 {
     pub siblings: Vec<[u8; 64]>,
 }
 
+/// Internal storage for one Merkle tree level. Large trees store power-of-two
+/// subtrees in disjoint chunks so allocation and subtree hashing parallelize
+/// cleanly without copying into a single flat vector.
+#[derive(Clone)]
+enum MerkleLayer {
+    Flat(Vec<[u8; 64]>),
+    Chunked {
+        chunks: Vec<Vec<[u8; 64]>>,
+        shift: u32,
+        mask: usize,
+        len: usize,
+    },
+}
+
+impl MerkleLayer {
+    fn from_chunks(chunks: Vec<Vec<[u8; 64]>>) -> Self {
+        let chunk_len = chunks.first().map_or(0, Vec::len);
+        debug_assert!(chunk_len.is_power_of_two());
+        let len = chunks.len() * chunk_len;
+        let shift = chunk_len.trailing_zeros();
+        Self::Chunked {
+            chunks,
+            shift,
+            mask: chunk_len - 1,
+            len,
+        }
+    }
+
+    #[inline]
+    fn len(&self) -> usize {
+        match self {
+            Self::Flat(v) => v.len(),
+            Self::Chunked { len, .. } => *len,
+        }
+    }
+}
+
+impl core::ops::Index<usize> for MerkleLayer {
+    type Output = [u8; 64];
+
+    #[inline]
+    fn index(&self, idx: usize) -> &Self::Output {
+        match self {
+            Self::Flat(v) => &v[idx],
+            Self::Chunked {
+                chunks,
+                shift,
+                mask,
+                ..
+            } => &chunks[idx >> *shift][idx & *mask],
+        }
+    }
+}
+
 /// Domain-separated `SHA-512` Merkle tree with `64 B` explicit per-leaf salts and VZP active-row binding.
 #[derive(Clone)]
 pub struct SaltedMerkleTree512 {
@@ -178,7 +232,7 @@ pub struct SaltedMerkleTree512 {
     active_rows: u32,
     depth: u32,
     salts: Vec<[u8; LEAF_SALT_BYTES]>,
-    layers: Vec<Vec<[u8; 64]>>, // layers[0] = leaves, layers[depth] = [root]
+    layers: Vec<MerkleLayer>, // layers[0] = leaves, layers[depth] = [root]
 }
 
 impl fmt::Debug for SaltedMerkleTree512 {
@@ -208,6 +262,108 @@ impl SaltedMerkleTree512 {
         columns: &[Vec<M31>],
         salts: Vec<[u8; LEAF_SALT_BYTES]>,
     ) -> Result<Self, MerkleError> {
+        let n = columns.len();
+        if !cfg!(miri) && n >= 4096 && n.is_power_of_two() {
+            let avail = std::thread::available_parallelism()
+                .map_or(1, |t| t.get())
+                .min(16);
+            let mut num_chunks = 1usize << (usize::BITS - 1 - avail.leading_zeros());
+            while num_chunks > 1 && n / num_chunks < 256 {
+                num_chunks /= 2;
+            }
+            if num_chunks >= 2 {
+                let row_count = columns.first().map_or(0, Vec::len);
+                let depth = n.trailing_zeros();
+                // Take ownership before validating geometry so every return path erases salts.
+                let mut tree = Self {
+                    source_id,
+                    active_rows: 0,
+                    depth,
+                    salts,
+                    layers: Vec::new(),
+                };
+                if tree.salts.len() != n {
+                    return Err(MerkleError::SaltCountMismatch {
+                        leaves: n,
+                        salts: tree.salts.len(),
+                    });
+                }
+                let max_rows = WireLimits::default().max_active_rows as usize;
+                if !(1..=max_rows).contains(&row_count) {
+                    return Err(MerkleError::InvalidActiveRowCount {
+                        expected: row_count.clamp(1, max_rows),
+                        actual: row_count,
+                    });
+                }
+                for col in columns {
+                    if col.len() != row_count {
+                        return Err(MerkleError::InvalidActiveRowCount {
+                            expected: row_count,
+                            actual: col.len(),
+                        });
+                    }
+                }
+                tree.active_rows = row_count as u32;
+                let active_rows = tree.active_rows;
+                let chunk_leaves = n / num_chunks;
+                let sub_depth = chunk_leaves.trailing_zeros() as usize;
+                // Build all `num_chunks` independent subtrees in one parallel scope so
+                // allocation, VZP leaf hashing, and internal hashing stay L2-resident.
+                let mut subtrees: Vec<Vec<Vec<[u8; 64]>>> = std::thread::scope(|scope| {
+                    let handles: Vec<_> = columns
+                        .chunks_exact(chunk_leaves)
+                        .zip(tree.salts.chunks_exact(chunk_leaves))
+                        .enumerate()
+                        .map(|(c, (col_chunk, salt_chunk))| {
+                            let base = (c * chunk_leaves) as u64;
+                            scope.spawn(move || {
+                                let mut sub_layers = Vec::with_capacity(sub_depth + 1);
+                                let mut leaves = vec![[0u8; 64]; chunk_leaves];
+                                hash_leaf_run::<MerkleCompressor>(
+                                    source_id,
+                                    active_rows,
+                                    salt_chunk,
+                                    col_chunk,
+                                    &mut leaves,
+                                    |i| base + i as u64,
+                                );
+                                sub_layers.push(leaves);
+                                for d in 0..sub_depth {
+                                    let prev = &sub_layers[d];
+                                    let mut next = vec![[0u8; 64]; prev.len() / 2];
+                                    hash_merkle_layer_chunk::<MerkleCompressor>(prev, &mut next);
+                                    sub_layers.push(next);
+                                }
+                                sub_layers
+                            })
+                        })
+                        .collect();
+                    handles
+                        .into_iter()
+                        .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+                        .collect()
+                });
+                let mut layers = Vec::with_capacity(depth as usize + 1);
+                for d in 0..sub_depth {
+                    let mut chunks = Vec::with_capacity(num_chunks);
+                    for sub in &mut subtrees {
+                        chunks.push(core::mem::take(&mut sub[d]));
+                    }
+                    layers.push(MerkleLayer::from_chunks(chunks));
+                }
+                let mut top: Vec<[u8; 64]> =
+                    subtrees.into_iter().map(|sub| sub[sub_depth][0]).collect();
+                layers.push(MerkleLayer::Flat(top.clone()));
+                while top.len() > 1 {
+                    let mut next = vec![[0u8; 64]; top.len() / 2];
+                    hash_merkle_layer_chunk::<MerkleCompressor>(&top, &mut next);
+                    layers.push(MerkleLayer::Flat(next.clone()));
+                    top = next;
+                }
+                tree.layers = layers;
+                return Ok(tree);
+            }
+        }
         Self::build_with_hashers(
             source_id,
             columns,
@@ -301,14 +457,146 @@ impl SaltedMerkleTree512 {
         hash_leaves(source_id, tree.active_rows, &tree.salts, &mut leaves)?;
 
         let mut layers = Vec::with_capacity(depth as usize + 1);
-        layers.push(leaves);
+        layers.push(MerkleLayer::Flat(leaves));
         for d in 0..depth as usize {
-            let prev = &layers[d];
+            let MerkleLayer::Flat(prev) = &layers[d] else {
+                unreachable!("build_from_leaves uses flat layers");
+            };
             let mut next = vec![[0; 64]; prev.len() / 2];
             hash_parents(prev, &mut next)?;
-            layers.push(next);
+            layers.push(MerkleLayer::Flat(next));
         }
 
+        tree.layers = layers;
+        Ok(tree)
+    }
+
+    /// Chunked variant of [`Self::build_from_leaves`] that pre-allocates `chunk_count`
+    /// power-of-two subtree buffers in parallel and invokes `hash_leaf_chunk` + `hash_parents`
+    /// sequentially per subtree so both CPU (L3-resident) and GPU backends run cleanly.
+    pub fn build_chunked_from_leaves<E: From<MerkleError>>(
+        source_id: u32,
+        leaf_count: usize,
+        row_count: usize,
+        chunk_count: usize,
+        salts: Vec<[u8; LEAF_SALT_BYTES]>,
+        mut hash_leaf_chunk: impl FnMut(u32, u32, usize, &[[u8; 64]], &mut [[u8; 64]]) -> Result<(), E>,
+        mut hash_parents: impl FnMut(&[[u8; 64]], &mut [[u8; 64]]) -> Result<(), E>,
+    ) -> Result<Self, E> {
+        if cfg!(miri)
+            || chunk_count <= 1
+            || !chunk_count.is_power_of_two()
+            || !leaf_count.is_power_of_two()
+            || leaf_count < chunk_count * 4
+        {
+            return Self::build_from_leaves(
+                source_id,
+                leaf_count,
+                row_count,
+                salts,
+                |id, rows, salts, leaves| hash_leaf_chunk(id, rows, 0, salts, leaves),
+                hash_parents,
+            );
+        }
+        let n = leaf_count;
+        let depth = n.trailing_zeros();
+        let mut tree = Self {
+            source_id,
+            active_rows: 0,
+            depth,
+            salts,
+            layers: Vec::new(),
+        };
+        if tree.salts.len() != n {
+            return Err(MerkleError::SaltCountMismatch {
+                leaves: n,
+                salts: tree.salts.len(),
+            }
+            .into());
+        }
+        let max_rows = WireLimits::default().max_active_rows as usize;
+        if !(1..=max_rows).contains(&row_count) {
+            return Err(MerkleError::InvalidActiveRowCount {
+                expected: row_count.clamp(1, max_rows),
+                actual: row_count,
+            }
+            .into());
+        }
+        tree.active_rows = row_count as u32;
+        let chunk_leaves = n / chunk_count;
+        let sub_depth = chunk_leaves.trailing_zeros() as usize;
+
+        // Pre-allocate all leaf chunks and all internal subtree chunks in parallel
+        // (2 threads per chunk: one for leaves, one for internal nodes) to avoid
+        // single-threaded minor page faults across 64 MiB of `[u8; 64]` vectors.
+        type DigestVec = Vec<[u8; 64]>;
+        let (mut leaf_chunks, mut internal_chunks): (Vec<DigestVec>, Vec<Vec<DigestVec>>) =
+            std::thread::scope(|scope| {
+                let mut leaf_handles = Vec::with_capacity(chunk_count);
+                let mut int_handles = Vec::with_capacity(chunk_count);
+                for _ in 0..chunk_count {
+                    leaf_handles.push(scope.spawn(move || vec![[0u8; 64]; chunk_leaves]));
+                    int_handles.push(scope.spawn(move || {
+                        let mut subs = Vec::with_capacity(sub_depth);
+                        let mut len = chunk_leaves / 2;
+                        for _ in 0..sub_depth {
+                            subs.push(vec![[0u8; 64]; len]);
+                            len /= 2;
+                        }
+                        subs
+                    }));
+                }
+                let leaves = leaf_handles
+                    .into_iter()
+                    .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+                    .collect();
+                let internals = int_handles
+                    .into_iter()
+                    .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+                    .collect();
+                (leaves, internals)
+            });
+
+        let mut top = Vec::with_capacity(chunk_count);
+        for c in 0..chunk_count {
+            let start = c * chunk_leaves;
+            let leaves = &mut leaf_chunks[c];
+            hash_leaf_chunk(
+                source_id,
+                tree.active_rows,
+                start,
+                &tree.salts[start..start + chunk_leaves],
+                leaves,
+            )?;
+            let subs = &mut internal_chunks[c];
+            if sub_depth > 0 {
+                hash_parents(leaves, &mut subs[0])?;
+                for d in 1..sub_depth {
+                    let (head, tail) = subs.split_at_mut(d);
+                    hash_parents(&head[d - 1], &mut tail[0])?;
+                }
+                top.push(subs[sub_depth - 1][0]);
+            } else {
+                top.push(leaves[0]);
+            }
+        }
+
+        let mut layers = Vec::with_capacity(depth as usize + 1);
+        layers.push(MerkleLayer::from_chunks(leaf_chunks));
+        for d in 0..sub_depth.saturating_sub(1) {
+            let mut chunks = Vec::with_capacity(chunk_count);
+            for subs in &mut internal_chunks {
+                chunks.push(core::mem::take(&mut subs[d]));
+            }
+            layers.push(MerkleLayer::from_chunks(chunks));
+        }
+        layers.push(MerkleLayer::Flat(top.clone()));
+        while top.len() > 1 {
+            let mut next = vec![[0u8; 64]; top.len() / 2];
+            hash_parents(&top, &mut next)?;
+            layers.push(MerkleLayer::Flat(next.clone()));
+            top = next;
+        }
         tree.layers = layers;
         Ok(tree)
     }
@@ -562,15 +850,51 @@ pub(crate) fn hash_salted_leaf_slices_with<C: Sha512Compress>(
     };
     let batched = out.len() / 4 * 4;
     let (main, tail) = out.split_at_mut(batched);
-    for (i, digests) in main.chunks_exact_mut(4).enumerate() {
-        let leaves = core::array::from_fn(|lane| leaf_at(i * 4 + lane));
-        hash_leaf_group(
-            source_id,
-            active_rows,
-            leaves,
-            digests.try_into().expect("four leaves"),
-            C::compress_four_blocks,
-        );
+    #[allow(unused_mut)]
+    let mut handled = false;
+    #[cfg(feature = "simd-sha512")]
+    if batched > 0
+        && core::any::type_name::<C>() != core::any::type_name::<oboro_core::sha512::ScalarSha512>()
+        && columns.iter().all(|c| c.len() == active_rows as usize)
+    {
+        let mut idx_buf = [0u64; 64];
+        let mut salt_buf = [&all_salts[0]; 64];
+        let mut col_buf: [&[M31]; 64] = [&[]; 64];
+        handled = true;
+        let mut pos = 0usize;
+        while pos < batched {
+            let chunk = (batched - pos).min(64);
+            for k in 0..chunk {
+                let idx = indices[pos + k];
+                idx_buf[k] = idx as u64;
+                salt_buf[k] = &all_salts[idx];
+                col_buf[k] = columns[pos + k];
+            }
+            if !oboro_sha512_simd::circle_simd::try_hash_salted_vzp_leaf_slices(
+                source_id,
+                active_rows,
+                &idx_buf[..chunk],
+                &salt_buf[..chunk],
+                &col_buf[..chunk],
+                &mut main[pos..pos + chunk],
+            ) {
+                handled = false;
+                break;
+            }
+            pos += chunk;
+        }
+    }
+    if !handled {
+        for (i, digests) in main.chunks_exact_mut(4).enumerate() {
+            let leaves = core::array::from_fn(|lane| leaf_at(i * 4 + lane));
+            hash_leaf_group(
+                source_id,
+                active_rows,
+                leaves,
+                digests.try_into().expect("four leaves"),
+                C::compress_four_blocks,
+            );
+        }
     }
     for (lane, dst) in tail.iter_mut().enumerate() {
         hash_one::<C>(source_id, active_rows, leaf_at(batched + lane), dst);
@@ -594,15 +918,50 @@ fn hash_leaf_run<C: Sha512Compress>(
     };
     let batched = out.len() / 4 * 4;
     let (main, tail) = out.split_at_mut(batched);
-    for (i, digests) in main.chunks_exact_mut(4).enumerate() {
-        let leaves = core::array::from_fn(|lane| leaf_at(i * 4 + lane));
-        hash_leaf_group(
-            source_id,
-            active_rows,
-            leaves,
-            digests.try_into().expect("four leaves"),
-            C::compress_four_blocks,
-        );
+    #[allow(unused_mut)]
+    let mut handled = false;
+    #[cfg(feature = "simd-sha512")]
+    if batched > 0
+        && core::any::type_name::<C>() != core::any::type_name::<oboro_core::sha512::ScalarSha512>()
+        && columns.iter().all(|c| c.len() == active_rows as usize)
+    {
+        let mut idx_buf = [0u64; 64];
+        let mut salt_buf = [&salts[0]; 64];
+        let mut col_buf: [&[M31]; 64] = [&[]; 64];
+        handled = true;
+        let mut pos = 0usize;
+        while pos < batched {
+            let chunk = (batched - pos).min(64);
+            for k in 0..chunk {
+                idx_buf[k] = index_at(pos + k);
+                salt_buf[k] = &salts[pos + k];
+                col_buf[k] = &columns[pos + k];
+            }
+            if !oboro_sha512_simd::circle_simd::try_hash_salted_vzp_leaf_slices(
+                source_id,
+                active_rows,
+                &idx_buf[..chunk],
+                &salt_buf[..chunk],
+                &col_buf[..chunk],
+                &mut main[pos..pos + chunk],
+            ) {
+                handled = false;
+                break;
+            }
+            pos += chunk;
+        }
+    }
+    if !handled {
+        for (i, digests) in main.chunks_exact_mut(4).enumerate() {
+            let leaves = core::array::from_fn(|lane| leaf_at(i * 4 + lane));
+            hash_leaf_group(
+                source_id,
+                active_rows,
+                leaves,
+                digests.try_into().expect("four leaves"),
+                C::compress_four_blocks,
+            );
+        }
     }
     for (lane, dst) in tail.iter_mut().enumerate() {
         hash_one::<C>(source_id, active_rows, leaf_at(batched + lane), dst);
@@ -619,12 +978,40 @@ fn merkle_worker_count(work_units: usize, min_per_worker: usize) -> usize {
 }
 
 fn hash_merkle_layer_chunk<C: Sha512Compress>(children: &[[u8; 64]], out: &mut [[u8; 64]]) {
-    for (chunk, parents) in children.chunks(8).zip(out.chunks_mut(4)) {
+    let batched = out.len() / 4 * 4;
+    let (main_out, tail_out) = out.split_at_mut(batched);
+    #[allow(unused_mut)]
+    let mut handled = false;
+    #[cfg(feature = "simd-sha512")]
+    if batched > 0
+        && core::any::type_name::<C>() != core::any::type_name::<oboro_core::sha512::ScalarSha512>()
+    {
+        handled = oboro_sha512_simd::circle_simd::try_compress_merkle_layer(
+            &children[..batched * 2],
+            main_out,
+        );
+    }
+    if !handled {
+        for (chunk, parents) in children[..batched * 2]
+            .chunks_exact(8)
+            .zip(main_out.chunks_exact_mut(4))
+        {
+            let mut pairs = [([0; 64], [0; 64]); 4];
+            for (pair, pair_children) in pairs.iter_mut().zip(chunk.chunks_exact(2)) {
+                *pair = (pair_children[0], pair_children[1]);
+            }
+            C::compress_merkle_pairs(&pairs, parents);
+        }
+    }
+    if !tail_out.is_empty() {
         let mut pairs = [([0; 64], [0; 64]); 4];
-        for (pair, pair_children) in pairs.iter_mut().zip(chunk.chunks_exact(2)) {
+        for (pair, pair_children) in pairs
+            .iter_mut()
+            .zip(children[batched * 2..].chunks_exact(2))
+        {
             *pair = (pair_children[0], pair_children[1]);
         }
-        C::compress_merkle_pairs(&pairs[..parents.len()], parents);
+        C::compress_merkle_pairs(&pairs[..tail_out.len()], tail_out);
     }
 }
 
@@ -666,15 +1053,32 @@ fn hash_salted_leaves_flat_chunk<C: Sha512Compress>(
     };
     let batched = out.len() / 4 * 4;
     let (main, tail) = out.split_at_mut(batched);
-    for (i, digests) in main.chunks_exact_mut(4).enumerate() {
-        let leaves = core::array::from_fn(|lane| leaf_at(i * 4 + lane));
-        hash_leaf_group(
+    #[allow(unused_mut)]
+    let mut handled = false;
+    #[cfg(feature = "simd-sha512")]
+    if batched > 0
+        && core::any::type_name::<C>() != core::any::type_name::<oboro_core::sha512::ScalarSha512>()
+    {
+        handled = oboro_sha512_simd::circle_simd::try_hash_salted_vzp_leaves_flat(
             source_id,
             active_rows,
-            leaves,
-            digests.try_into().expect("four leaves"),
-            C::compress_four_blocks,
+            first_col,
+            &columns[..batched * rows],
+            &salts[..batched],
+            main,
         );
+    }
+    if !handled {
+        for (i, digests) in main.chunks_exact_mut(4).enumerate() {
+            let leaves = core::array::from_fn(|lane| leaf_at(i * 4 + lane));
+            hash_leaf_group(
+                source_id,
+                active_rows,
+                leaves,
+                digests.try_into().expect("four leaves"),
+                C::compress_four_blocks,
+            );
+        }
     }
     for (lane, dst) in tail.iter_mut().enumerate() {
         hash_one::<C>(source_id, active_rows, leaf_at(batched + lane), dst);
@@ -989,6 +1393,81 @@ mod tests {
                     "hash_salted_leaves_flat mismatch leaves={leaves} rows={rows} idx={idx}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn chunked_merkle_tree_matches_flat_root_and_openings() {
+        let n = if cfg!(miri) { 64usize } else { 4096usize };
+        let rows = 4usize;
+        let columns: Vec<Vec<M31>> = (0..n)
+            .map(|c| {
+                (0..rows)
+                    .map(|r| M31::from_u64((c as u64) * 131 + (r as u64) * 17 + 3))
+                    .collect()
+            })
+            .collect();
+        let salts: Vec<[u8; 64]> = (0..n)
+            .map(|i| {
+                let mut s = [0u8; 64];
+                s[..8].copy_from_slice(&(i as u64).to_le_bytes());
+                s[63] = (i & 0xff) as u8;
+                s
+            })
+            .collect();
+        let flat = SaltedMerkleTree512::build_with_hashers::<MerkleError>(
+            99,
+            &columns,
+            salts.clone(),
+            |id, r, cols, ss, out| {
+                hash_leaf_run_parallel::<MerkleCompressor>(id, r, ss, cols, out);
+                Ok(())
+            },
+            |prev, next| {
+                hash_merkle_layer(prev, next);
+                Ok(())
+            },
+        )
+        .unwrap();
+        let fast = SaltedMerkleTree512::build(99, &columns, salts.clone()).unwrap();
+        assert_eq!(fast.root(), flat.root());
+        let flat_cells: Vec<M31> = columns.iter().flat_map(|c| c.iter().copied()).collect();
+        for chunk_count in [1usize, 2, 4, 8, 16] {
+            let chunked = SaltedMerkleTree512::build_chunked_from_leaves::<MerkleError>(
+                99,
+                n,
+                rows,
+                chunk_count,
+                salts.clone(),
+                |id, r, col_start, ss, out| {
+                    let count = ss.len();
+                    hash_salted_leaves_flat(
+                        id,
+                        r,
+                        col_start as u64,
+                        &flat_cells[col_start * rows..(col_start + count) * rows],
+                        ss,
+                        out,
+                    );
+                    Ok(())
+                },
+                |prev, next| {
+                    hash_merkle_layer(prev, next);
+                    Ok(())
+                },
+            )
+            .unwrap();
+            assert_eq!(chunked.root(), flat.root(), "chunk_count={chunk_count}");
+            for idx in [0usize, 1, n / 3, n / 2 - 1, n / 2, n - 1] {
+                assert_eq!(fast.open(idx).unwrap(), flat.open(idx).unwrap());
+                assert_eq!(chunked.open(idx).unwrap(), flat.open(idx).unwrap());
+            }
+            let queried = [0usize, 3, n / 4 + 1, n / 2 + 5, n - 1];
+            let b_flat = flat.open_q44(2, &queried, &columns).unwrap();
+            let b_fast = fast.open_q44(2, &queried, &columns).unwrap();
+            let b_chunked = chunked.open_q44(2, &queried, &columns).unwrap();
+            assert_eq!(b_fast, b_flat);
+            assert_eq!(b_chunked, b_flat);
         }
     }
 }

@@ -5,7 +5,13 @@
 
 use core::arch::x86_64::*;
 use oboro_core::sha512::{SHA512_INITIAL_STATE, SHA512_ROUND_CONSTANTS};
+use oboro_core::M31;
 use oboro_zeroize::{zeroize_bytes, zeroize_with};
+
+const _: () = {
+    assert!(core::mem::size_of::<M31>() == 4);
+    assert!(core::mem::align_of::<M31>() == 4);
+};
 
 // AVX2 has constant shifts on each u64 lane. Each invocation uses a literal
 // rotation count so both shifts compile to immediate operands on Rust 1.80.
@@ -644,12 +650,14 @@ pub(super) unsafe fn compress_merkle_pairs_avx2(
         let iv = SHA512_INITIAL_STATE.map(|word| _mm256_set1_epi64x(word as i64));
         let len_word = _mm256_set1_epi64x((129i64) * 8);
         let mut block0 = [[0u8; 128]; 4];
+        for blk in &mut block0 {
+            blk[0] = 1;
+        }
         let mut w = [zero; 16];
         let mut state = iv;
         for (group, results) in pairs.chunks_exact(4).zip(out.chunks_exact_mut(4)) {
             state = iv;
             for (dst, (left, right)) in block0.iter_mut().zip(group) {
-                dst[0] = 1;
                 dst[1..65].copy_from_slice(left);
                 dst[65..128].copy_from_slice(&right[..63]);
             }
@@ -684,6 +692,402 @@ pub(super) unsafe fn compress_merkle_pairs_avx2(
         zeroize_with(&mut w, zero);
         zeroize_with(&mut state, zero);
         for blk in &mut block0 {
+            zeroize_bytes(blk);
+        }
+    }
+}
+
+/// Hash a contiguous slice of `8 * k` child digests into `4 * k` RFC-0003 Merkle parents
+/// directly in AVX2 without intermediate `([u8; 64], [u8; 64])` pair copies, scrubbing scratch
+/// once after the entire slice completes.
+///
+/// # Safety
+/// Caller must detect AVX2; `children.len() == out.len() * 2` and `out.len() % 4 == 0`.
+#[target_feature(enable = "avx2")]
+pub(super) unsafe fn compress_merkle_layer_avx2(children: &[[u8; 64]], out: &mut [[u8; 64]]) {
+    assert_eq!(children.len(), out.len() * 2);
+    assert_eq!(out.len() % 4, 0);
+    // SAFETY: caller detected AVX2; chunk lengths are 8 children -> 4 parents.
+    #[allow(unused_unsafe)]
+    unsafe {
+        let zero = _mm256_setzero_si256();
+        let bswap = bswap64_mask();
+        let ror8 = ror8_mask();
+        let iv = SHA512_INITIAL_STATE.map(|word| _mm256_set1_epi64x(word as i64));
+        let len_word = _mm256_set1_epi64x((129i64) * 8);
+        let mut block0 = [[0u8; 128]; 4];
+        for blk in &mut block0 {
+            blk[0] = 1;
+        }
+        let mut w = [zero; 16];
+        let mut state = iv;
+        let w0 = |b: u8| -> i64 { ((u64::from(b) << 56) | (0x80u64 << 48)) as i64 };
+        for (group, results) in children.chunks_exact(8).zip(out.chunks_exact_mut(4)) {
+            state = iv;
+            for lane in 0..4 {
+                block0[lane][1..65].copy_from_slice(&group[2 * lane]);
+                block0[lane][65..128].copy_from_slice(&group[2 * lane + 1][..63]);
+            }
+            load_quad_blocks_avx2(
+                &mut w,
+                [
+                    block0[0].as_ptr(),
+                    block0[1].as_ptr(),
+                    block0[2].as_ptr(),
+                    block0[3].as_ptr(),
+                ],
+                bswap,
+            );
+            quad_rounds_w(&mut state, &mut w, ror8);
+
+            w = [zero; 16];
+            w[0] = _mm256_set_epi64x(
+                w0(group[7][63]),
+                w0(group[5][63]),
+                w0(group[3][63]),
+                w0(group[1][63]),
+            );
+            w[15] = len_word;
+            quad_rounds_w(&mut state, &mut w, ror8);
+
+            let out_quad: &mut [[u8; 64]; 4] = results.try_into().expect("four Merkle outputs");
+            store_quad_digests(&state, out_quad, bswap);
+        }
+        zeroize_with(&mut w, zero);
+        zeroize_with(&mut state, zero);
+        for blk in &mut block0 {
+            zeroize_bytes(blk);
+        }
+    }
+}
+
+/// Compress four RFC-0003 salted VZP leaves with AVX2 state kept in registers across all blocks.
+///
+/// # Safety
+/// Caller must verify AVX2 support and little-endian byte order. All four `cols` slices must have
+/// exact length `active_rows as usize`. `block0` must have `..18` initialized with the VZP header
+/// (`OBORO-VZP1 || source_id || active_rows`) and `90..128` zeroed.
+#[target_feature(enable = "avx2")]
+#[inline]
+#[allow(clippy::too_many_arguments)]
+unsafe fn hash_vzp_quad_in_reg_avx2(
+    active_rows: usize,
+    indices: [u64; 4],
+    salts: [&[u8; 64]; 4],
+    cols: [&[M31]; 4],
+    out: &mut [[u8; 64]; 4],
+    iv: &[__m256i; 8],
+    bswap: __m256i,
+    ror8: __m256i,
+    zero: __m256i,
+    bits_hi: __m256i,
+    bits_lo: __m256i,
+    pad80: __m256i,
+    block0: &mut [[u8; 128]; 4],
+    tail_blk: &mut [[u8; 128]; 4],
+    w: &mut [__m256i; 16],
+    state: &mut [__m256i; 8],
+) {
+    #[allow(unused_unsafe)]
+    unsafe {
+        *state = *iv;
+        for lane in 0..4 {
+            block0[lane][18..26].copy_from_slice(&indices[lane].to_le_bytes());
+            block0[lane][26..90].copy_from_slice(salts[lane]);
+        }
+        load_quad_blocks_avx2(
+            w,
+            [
+                block0[0].as_ptr(),
+                block0[1].as_ptr(),
+                block0[2].as_ptr(),
+                block0[3].as_ptr(),
+            ],
+            bswap,
+        );
+        quad_rounds_w(state, w, ror8);
+
+        let tail = active_rows / 32 * 32;
+        let ptrs: [*const u8; 4] = [
+            cols[0].as_ptr().cast::<u8>(),
+            cols[1].as_ptr().cast::<u8>(),
+            cols[2].as_ptr().cast::<u8>(),
+            cols[3].as_ptr().cast::<u8>(),
+        ];
+        for start in (0..tail).step_by(32) {
+            let off = start * 4;
+            load_quad_blocks_avx2(
+                w,
+                [
+                    ptrs[0].add(off),
+                    ptrs[1].add(off),
+                    ptrs[2].add(off),
+                    ptrs[3].add(off),
+                ],
+                bswap,
+            );
+            quad_rounds_w(state, w, ror8);
+        }
+
+        let rem_cells = active_rows - tail;
+        let used = rem_cells * 4;
+        if used < 112 && used % 32 == 0 {
+            // Fast path for all power-of-two `active_rows >= 8` (used in {0, 32, 64, 96}):
+            // load complete 32-byte M31 chunks directly into `w` and synthesize FIPS padding in-reg.
+            let groups32 = used / 32;
+            let tail_off = tail * 4;
+            for g in 0..groups32 {
+                let off = tail_off + g * 32;
+                let m0 = _mm256_shuffle_epi8(_mm256_loadu_si256(ptrs[0].add(off).cast()), bswap);
+                let m1 = _mm256_shuffle_epi8(_mm256_loadu_si256(ptrs[1].add(off).cast()), bswap);
+                let m2 = _mm256_shuffle_epi8(_mm256_loadu_si256(ptrs[2].add(off).cast()), bswap);
+                let m3 = _mm256_shuffle_epi8(_mm256_loadu_si256(ptrs[3].add(off).cast()), bswap);
+                let [c0, c1, c2, c3] = transpose4x4_u64(m0, m1, m2, m3);
+                w[4 * g] = c0;
+                w[4 * g + 1] = c1;
+                w[4 * g + 2] = c2;
+                w[4 * g + 3] = c3;
+            }
+            let pad_idx = groups32 * 4;
+            w[pad_idx] = pad80;
+            for slot in &mut w[pad_idx + 1..14] {
+                *slot = zero;
+            }
+            w[14] = bits_hi;
+            w[15] = bits_lo;
+            quad_rounds_w(state, w, ror8);
+        } else {
+            let tail_off = tail * 4;
+            for lane in 0..4 {
+                if used > 0 {
+                    core::ptr::copy_nonoverlapping(
+                        ptrs[lane].add(tail_off),
+                        tail_blk[lane].as_mut_ptr(),
+                        used,
+                    );
+                }
+                tail_blk[lane][used..].fill(0);
+                tail_blk[lane][used] = 0x80;
+            }
+            if used >= 112 {
+                load_quad_blocks_avx2(
+                    w,
+                    [
+                        tail_blk[0].as_ptr(),
+                        tail_blk[1].as_ptr(),
+                        tail_blk[2].as_ptr(),
+                        tail_blk[3].as_ptr(),
+                    ],
+                    bswap,
+                );
+                quad_rounds_w(state, w, ror8);
+                *w = [zero; 16];
+                w[14] = bits_hi;
+                w[15] = bits_lo;
+                quad_rounds_w(state, w, ror8);
+            } else {
+                let bits = ((128 + 4 * active_rows as u128) * 8).to_be_bytes();
+                for blk in tail_blk.iter_mut() {
+                    blk[112..].copy_from_slice(&bits);
+                }
+                load_quad_blocks_avx2(
+                    w,
+                    [
+                        tail_blk[0].as_ptr(),
+                        tail_blk[1].as_ptr(),
+                        tail_blk[2].as_ptr(),
+                        tail_blk[3].as_ptr(),
+                    ],
+                    bswap,
+                );
+                quad_rounds_w(state, w, ror8);
+            }
+        }
+        store_quad_digests(state, out, bswap);
+    }
+}
+
+/// Hash `4 * k` contiguous column-major salted VZP leaves (`columns.len() == out.len() * active_rows`)
+/// keeping AVX2 chaining states in registers and scrubbing secret salt scratch once at exit.
+///
+/// # Safety
+/// Caller must verify AVX2 support. `out.len()` must be a multiple of 4, `salts.len() == out.len()`,
+/// and `columns.len() == out.len() * active_rows as usize`.
+#[target_feature(enable = "avx2")]
+pub(super) unsafe fn hash_salted_vzp_leaves_flat_avx2(
+    source_id: u32,
+    active_rows: u32,
+    first_col: u64,
+    columns: &[M31],
+    salts: &[[u8; 64]],
+    out: &mut [[u8; 64]],
+) {
+    let rows = active_rows as usize;
+    assert_eq!(out.len() % 4, 0);
+    assert_eq!(salts.len(), out.len());
+    assert_eq!(Some(columns.len()), out.len().checked_mul(rows));
+    #[allow(unused_unsafe)]
+    unsafe {
+        let zero = _mm256_setzero_si256();
+        let bswap = bswap64_mask();
+        let ror8 = ror8_mask();
+        let iv = SHA512_INITIAL_STATE.map(|word| _mm256_set1_epi64x(word as i64));
+        let bits = (128u128 + 4 * rows as u128) * 8;
+        let bits_hi = _mm256_set1_epi64x((bits >> 64) as u64 as i64);
+        let bits_lo = _mm256_set1_epi64x((bits as u64) as i64);
+        let pad80 = _mm256_set1_epi64x(i64::MIN);
+
+        let mut block0 = [[0u8; 128]; 4];
+        for blk in &mut block0 {
+            blk[..10].copy_from_slice(b"OBORO-VZP1");
+            blk[10..14].copy_from_slice(&source_id.to_le_bytes());
+            blk[14..18].copy_from_slice(&active_rows.to_le_bytes());
+        }
+        let mut tail_blk = [[0u8; 128]; 4];
+        let mut w = [zero; 16];
+        let mut state = iv;
+
+        for (quad_idx, digests) in out.chunks_exact_mut(4).enumerate() {
+            let base = quad_idx * 4;
+            let indices = [
+                first_col + base as u64,
+                first_col + (base + 1) as u64,
+                first_col + (base + 2) as u64,
+                first_col + (base + 3) as u64,
+            ];
+            let s4 = [
+                &salts[base],
+                &salts[base + 1],
+                &salts[base + 2],
+                &salts[base + 3],
+            ];
+            let c4 = [
+                &columns[base * rows..(base + 1) * rows],
+                &columns[(base + 1) * rows..(base + 2) * rows],
+                &columns[(base + 2) * rows..(base + 3) * rows],
+                &columns[(base + 3) * rows..(base + 4) * rows],
+            ];
+            let out_quad: &mut [[u8; 64]; 4] = digests.try_into().expect("four digests");
+            hash_vzp_quad_in_reg_avx2(
+                rows,
+                indices,
+                s4,
+                c4,
+                out_quad,
+                &iv,
+                bswap,
+                ror8,
+                zero,
+                bits_hi,
+                bits_lo,
+                pad80,
+                &mut block0,
+                &mut tail_blk,
+                &mut w,
+                &mut state,
+            );
+        }
+
+        zeroize_with(&mut w, zero);
+        zeroize_with(&mut state, zero);
+        for blk in &mut block0 {
+            zeroize_bytes(blk);
+        }
+        for blk in &mut tail_blk {
+            zeroize_bytes(blk);
+        }
+    }
+}
+
+/// Hash `4 * k` borrowed salted VZP leaf column slices (`columns[i].len() == active_rows`)
+/// with explicit per-leaf indices and salts.
+///
+/// # Safety
+/// Caller must verify AVX2 support. `out.len()` must be a multiple of 4, `indices.len() == out.len()`,
+/// `salts.len() == out.len()`, `columns.len() == out.len()`, and every column must have length `active_rows as usize`.
+#[target_feature(enable = "avx2")]
+pub(super) unsafe fn hash_salted_vzp_leaf_slices_avx2(
+    source_id: u32,
+    active_rows: u32,
+    indices: &[u64],
+    salts: &[&[u8; 64]],
+    columns: &[&[M31]],
+    out: &mut [[u8; 64]],
+) {
+    let rows = active_rows as usize;
+    assert_eq!(out.len() % 4, 0);
+    assert_eq!(indices.len(), out.len());
+    assert_eq!(salts.len(), out.len());
+    assert_eq!(columns.len(), out.len());
+    assert!(columns.iter().all(|c| c.len() == rows));
+    #[allow(unused_unsafe)]
+    unsafe {
+        let zero = _mm256_setzero_si256();
+        let bswap = bswap64_mask();
+        let ror8 = ror8_mask();
+        let iv = SHA512_INITIAL_STATE.map(|word| _mm256_set1_epi64x(word as i64));
+        let bits = (128u128 + 4 * rows as u128) * 8;
+        let bits_hi = _mm256_set1_epi64x((bits >> 64) as u64 as i64);
+        let bits_lo = _mm256_set1_epi64x((bits as u64) as i64);
+        let pad80 = _mm256_set1_epi64x(i64::MIN);
+
+        let mut block0 = [[0u8; 128]; 4];
+        for blk in &mut block0 {
+            blk[..10].copy_from_slice(b"OBORO-VZP1");
+            blk[10..14].copy_from_slice(&source_id.to_le_bytes());
+            blk[14..18].copy_from_slice(&active_rows.to_le_bytes());
+        }
+        let mut tail_blk = [[0u8; 128]; 4];
+        let mut w = [zero; 16];
+        let mut state = iv;
+
+        for (quad_idx, digests) in out.chunks_exact_mut(4).enumerate() {
+            let base = quad_idx * 4;
+            let idx4 = [
+                indices[base],
+                indices[base + 1],
+                indices[base + 2],
+                indices[base + 3],
+            ];
+            let s4 = [
+                salts[base],
+                salts[base + 1],
+                salts[base + 2],
+                salts[base + 3],
+            ];
+            let c4 = [
+                columns[base],
+                columns[base + 1],
+                columns[base + 2],
+                columns[base + 3],
+            ];
+            let out_quad: &mut [[u8; 64]; 4] = digests.try_into().expect("four digests");
+            hash_vzp_quad_in_reg_avx2(
+                rows,
+                idx4,
+                s4,
+                c4,
+                out_quad,
+                &iv,
+                bswap,
+                ror8,
+                zero,
+                bits_hi,
+                bits_lo,
+                pad80,
+                &mut block0,
+                &mut tail_blk,
+                &mut w,
+                &mut state,
+            );
+        }
+
+        zeroize_with(&mut w, zero);
+        zeroize_with(&mut state, zero);
+        for blk in &mut block0 {
+            zeroize_bytes(blk);
+        }
+        for blk in &mut tail_blk {
             zeroize_bytes(blk);
         }
     }
@@ -755,6 +1159,103 @@ mod tests {
         // SAFETY: this test checked AVX2 and `pairs.len()` is a multiple of 4.
         unsafe { compress_merkle_pairs_avx2(&pairs, &mut actual) };
         assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn avx2_salted_vzp_leaves_match_fips_across_all_padding_boundaries() {
+        if cfg!(miri) || !std::is_x86_feature_detected!("avx2") {
+            return;
+        }
+        use oboro_core::sha512::Sha512;
+        let source_id = 0x1357_9bdfu32;
+        let first_col = 4096u64;
+        let count = 8usize;
+        let salts: Vec<[u8; 64]> = (0..count)
+            .map(|i| core::array::from_fn(|j| (i * 53 + j * 19 + 7) as u8))
+            .collect();
+        for &rows in &[
+            0usize, 1, 7, 8, 15, 16, 24, 27, 28, 31, 32, 33, 40, 48, 56, 59, 60, 64, 128, 256,
+        ] {
+            let mut flat = Vec::with_capacity(count * rows);
+            let mut col_vecs = Vec::with_capacity(count);
+            let mut expected = vec![[0u8; 64]; count];
+            for i in 0..count {
+                let col: Vec<M31> = (0..rows)
+                    .map(|r| M31::from_i64((i as i64 + 13) * 65537 - (r as i64 + 3) * 1997))
+                    .collect();
+                let mut h = Sha512::new();
+                let mut hdr = [0u8; 128];
+                hdr[..10].copy_from_slice(b"OBORO-VZP1");
+                hdr[10..14].copy_from_slice(&source_id.to_le_bytes());
+                hdr[14..18].copy_from_slice(&(rows as u32).to_le_bytes());
+                hdr[18..26].copy_from_slice(&(first_col + i as u64).to_le_bytes());
+                hdr[26..90].copy_from_slice(&salts[i]);
+                h.update(&hdr);
+                for &cell in &col {
+                    h.update(&cell.value().to_le_bytes());
+                }
+                expected[i] = h.finalize();
+                flat.extend_from_slice(&col);
+                col_vecs.push(col);
+            }
+            let mut got_flat = vec![[0u8; 64]; count];
+            // SAFETY: AVX2 checked above; count=8 is a multiple of 4.
+            unsafe {
+                hash_salted_vzp_leaves_flat_avx2(
+                    source_id,
+                    rows as u32,
+                    first_col,
+                    &flat,
+                    &salts,
+                    &mut got_flat,
+                );
+            }
+            assert_eq!(got_flat, expected, "flat VZP mismatch rows={rows}");
+
+            let indices: Vec<u64> = (0..count).map(|i| first_col + i as u64).collect();
+            let salt_refs: Vec<&[u8; 64]> = salts.iter().collect();
+            let col_refs: Vec<&[M31]> = col_vecs.iter().map(Vec::as_slice).collect();
+            let mut got_slices = vec![[0u8; 64]; count];
+            // SAFETY: AVX2 checked above; count=8 is a multiple of 4.
+            unsafe {
+                hash_salted_vzp_leaf_slices_avx2(
+                    source_id,
+                    rows as u32,
+                    &indices,
+                    &salt_refs,
+                    &col_refs,
+                    &mut got_slices,
+                );
+            }
+            assert_eq!(got_slices, expected, "slices VZP mismatch rows={rows}");
+        }
+    }
+
+    #[test]
+    fn avx2_merkle_layer_matches_scalar_bit_exact() {
+        if !std::is_x86_feature_detected!("avx2") {
+            return;
+        }
+        let children: Vec<[u8; 64]> = (0..64)
+            .map(|i| core::array::from_fn(|j| ((i * 73 + j * 19 + 11) & 0xff) as u8))
+            .collect();
+        for parents in [0usize, 4, 8, 12, 32] {
+            let mut got = vec![[0u8; 64]; parents];
+            // SAFETY: AVX2 checked above; parents is a multiple of 4 and children slice is 2 * parents.
+            unsafe {
+                compress_merkle_layer_avx2(&children[..parents * 2], &mut got);
+            }
+            for p in 0..parents {
+                let expected = oboro_core::sha512::sha512_merkle_pair::<ScalarSha512>(
+                    &children[2 * p],
+                    &children[2 * p + 1],
+                );
+                assert_eq!(
+                    got[p], expected,
+                    "merkle layer mismatch parents={parents} idx={p}"
+                );
+            }
+        }
     }
 
     #[cfg(oboro_x86_sha512_intrinsics)]

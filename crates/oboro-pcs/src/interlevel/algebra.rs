@@ -1,5 +1,90 @@
 use crate::{wire::VerifyError, CircleFftPlan, CirclePoint};
+#[cfg(feature = "simd-sha512")]
+use oboro_core::{ExtSlice, ExtSliceMut};
 use oboro_core::{ExtensionField, M31};
+
+#[inline]
+fn fold_rows_by_weights_fast<F: ExtensionField>(
+    running: &[F],
+    row_weights: &[F],
+    width: usize,
+) -> Vec<F> {
+    #[cfg(feature = "simd-sha512")]
+    {
+        let mut out = vec![F::ZERO; width];
+        if let (ExtSlice::Ext16(r16), ExtSlice::Ext16(w16), ExtSliceMut::Ext16(o16)) = (
+            F::as_ext_slice(running),
+            F::as_ext_slice(row_weights),
+            F::as_ext_slice_mut(&mut out),
+        ) {
+            if oboro_sha512_simd::circle_simd::try_fold_rows_by_weights_ext16(r16, w16, width, o16)
+            {
+                return out;
+            }
+        }
+    }
+    F::fold_rows_by_weights(running, row_weights, width)
+}
+
+#[inline]
+fn row_round_pair_fast<F: ExtensionField>(a: &[F], b: &[F], u: &[F], v: &[F]) -> [F; 3] {
+    #[cfg(feature = "simd-sha512")]
+    {
+        let mut out = [F::ZERO; 3];
+        if let (
+            ExtSlice::Ext16(a16),
+            ExtSlice::Ext16(b16),
+            ExtSlice::Ext16(u16),
+            ExtSlice::Ext16(v16),
+            ExtSliceMut::Ext16(o16),
+        ) = (
+            F::as_ext_slice(a),
+            F::as_ext_slice(b),
+            F::as_ext_slice(u),
+            F::as_ext_slice(v),
+            F::as_ext_slice_mut(&mut out),
+        ) {
+            if oboro_sha512_simd::circle_simd::try_row_round_pair_ext16(a16, b16, u16, v16, o16) {
+                return out;
+            }
+        }
+    }
+    F::row_round_pair(a, b, u, v)
+}
+
+#[inline]
+fn fold_slice_pair_fast<F: ExtensionField>(lo: &mut [F], hi: &[F], challenge: F) {
+    #[cfg(feature = "simd-sha512")]
+    {
+        let ch = [challenge];
+        if let (ExtSliceMut::Ext16(l16), ExtSlice::Ext16(h16), ExtSlice::Ext16(c16)) = (
+            F::as_ext_slice_mut(lo),
+            F::as_ext_slice(hi),
+            F::as_ext_slice(&ch),
+        ) {
+            if oboro_sha512_simd::circle_simd::try_fold_slice_pair_ext16(l16, h16, c16[0]) {
+                return;
+            }
+        }
+    }
+    F::fold_slice_pair(lo, hi, challenge);
+}
+
+#[inline]
+fn fold_row_pairs_fast<F: ExtensionField>(table: &mut [F], width: usize, challenge: F) {
+    #[cfg(feature = "simd-sha512")]
+    {
+        let ch = [challenge];
+        if let (ExtSliceMut::Ext16(t16), ExtSlice::Ext16(c16)) =
+            (F::as_ext_slice_mut(table), F::as_ext_slice(&ch))
+        {
+            if oboro_sha512_simd::circle_simd::try_fold_row_pairs_ext16(t16, width, c16[0]) {
+                return;
+            }
+        }
+    }
+    F::fold_row_pairs(table, width, challenge);
+}
 
 fn domain_size<F: ExtensionField>(
     log_domain: u32,
@@ -72,7 +157,7 @@ pub(super) fn reduced_weights<F: ExtensionField>(
     let log_width = log_size - row_challenges.len();
     let width = 1 << log_width;
     let eq = row_equality(row_challenges);
-    let mut weights = F::fold_rows_by_weights(running, &eq, width);
+    let mut weights = fold_rows_by_weights_fast(running, &eq, width);
 
     let generator = CirclePoint::subgroup_generator(log_domain + 1)?;
     // When direct q * width expansion exceeds sparse-to-dense transpose work, fold
@@ -92,7 +177,7 @@ pub(super) fn reduced_weights<F: ExtensionField>(
             highs.push(high);
         }
         let plan = CircleFftPlan::cached(log_domain)?;
-        plan.add_transpose_ext_prefix(indices, &highs, &mut weights)?;
+        plan.add_transpose_ext_prefix_parallel(indices, &highs, &mut weights)?;
         return Ok(weights);
     }
 
@@ -150,7 +235,7 @@ pub(super) fn row_round<F: ExtensionField>(data: &[F], weights: &[F], width: usi
         {
             let (a, b) = pair.split_at(width);
             let (u, v) = w_pair.split_at(width);
-            let part = F::row_round_pair(a, b, u, v);
+            let part = row_round_pair_fast(a, b, u, v);
             sums[0] += part[0];
             sums[1] += part[1];
             sums[2] += part[2];
@@ -176,7 +261,7 @@ pub(super) fn row_round<F: ExtensionField>(data: &[F], weights: &[F], width: usi
                     .zip(u.chunks(col_chunk))
                     .zip(v.chunks(col_chunk))
                 {
-                    handles.push(scope.spawn(move || F::row_round_pair(ac, bc, uc, vc)));
+                    handles.push(scope.spawn(move || row_round_pair_fast(ac, bc, uc, vc)));
                 }
             }
             handles
@@ -207,7 +292,7 @@ pub(super) fn row_round<F: ExtensionField>(data: &[F], weights: &[F], width: usi
                     {
                         let (a, b) = pair.split_at(width);
                         let (u, v) = w_pair.split_at(width);
-                        let part = F::row_round_pair(a, b, u, v);
+                        let part = row_round_pair_fast(a, b, u, v);
                         sums[0] += part[0];
                         sums[1] += part[1];
                         sums[2] += part[2];
@@ -236,7 +321,7 @@ pub(super) fn fold_rows<F: ExtensionField>(table: &mut Vec<F>, width: usize, cha
     let pairs = table.len() / (2 * width);
     let workers = prover_worker_count(table.len(), 8_192);
     if workers <= 1 {
-        F::fold_row_pairs(table, width, challenge);
+        fold_row_pairs_fast(table, width, challenge);
         table.truncate(half_len);
         return;
     }
@@ -248,7 +333,7 @@ pub(super) fn fold_rows<F: ExtensionField>(table: &mut Vec<F>, width: usize, cha
                 let (a, b) = pair.split_at_mut(width);
                 for (ac, bc) in a.chunks_mut(col_chunk).zip(b.chunks(col_chunk)) {
                     scope.spawn(move || {
-                        F::fold_slice_pair(ac, bc, challenge);
+                        fold_slice_pair_fast(ac, bc, challenge);
                     });
                 }
             }
@@ -264,7 +349,7 @@ pub(super) fn fold_rows<F: ExtensionField>(table: &mut Vec<F>, width: usize, cha
     std::thread::scope(|scope| {
         for chunk in table.chunks_mut(chunk_elems) {
             scope.spawn(move || {
-                F::fold_row_pairs(chunk, width, challenge);
+                fold_row_pairs_fast(chunk, width, challenge);
             });
         }
     });
@@ -427,7 +512,7 @@ mod tests {
             {
                 let (a, b) = pair.split_at(width);
                 let (u, v) = w_pair.split_at(width);
-                let part = F::row_round_pair(a, b, u, v);
+                let part = row_round_pair_fast(a, b, u, v);
                 expected_round[0] += part[0];
                 expected_round[1] += part[1];
                 expected_round[2] += part[2];
