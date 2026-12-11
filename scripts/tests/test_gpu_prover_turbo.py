@@ -648,6 +648,20 @@ class GpuProverTurboHostTests(unittest.TestCase):
                     rc, 0, f"double-buffered gemv parity failed for k={k}, cols={cols}, deg={degree}"
                 )
 
+    def test_hopper_wgmma_wait_binds_all_32_accumulators(self):
+        # PTX ISA §9.7.15: wgmma_wait must bind all 32 "+r"(d[0..31]) accumulators
+        # so cicc cannot hoist register reads of accum[0..31] above wait_group.
+        src = (REPO_ROOT / "crates" / "oboro-cuda-sys" / "kernels" / "gemv.cu").read_text()
+        self.assertIn("void wgmma_wait(int32_t (&d)[32])", src)
+        self.assertNotIn("wgmma_wait()", src)
+        start = src.index("void wgmma_wait(int32_t (&d)[32])")
+        end = src.index("\n#else", start)
+        body = src[start:end]
+        self.assertIn("wgmma.wait_group.sync.aligned 0;", body)
+        for i in range(32):
+            self.assertIn(f'"+r"(d[{i}])', body)
+        self.assertEqual(src.count("wgmma_wait(accum);"), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

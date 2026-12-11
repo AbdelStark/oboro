@@ -45,7 +45,7 @@ __device__ __forceinline__ uint64_t descriptor(const void* tile) {
 
 __device__ __forceinline__ void wgmma_issue(int32_t (&d)[32], uint64_t a, uint64_t b) {
     // Issue asynchronous Hopper WGMMA without draining yet so the next SMEM
-    // stage can be loaded concurrently before wgmma_wait().
+    // stage can be loaded concurrently before wgmma_wait(accum).
     asm volatile(
         "{\n"
         "  .reg .pred accumulate;\n"
@@ -69,8 +69,21 @@ __device__ __forceinline__ void wgmma_issue(int32_t (&d)[32], uint64_t a, uint64
         : "memory");
 }
 
-__device__ __forceinline__ void wgmma_wait() {
-    asm volatile("wgmma.wait_group.sync.aligned 0;\n" ::: "memory");
+__device__ __forceinline__ void wgmma_wait(int32_t (&d)[32]) {
+    // Bind all 32 accumulator registers as "+r" operands (CUTLASS warpgroup_fence_operand
+    // discipline, PTX ISA §9.7.15) so cicc cannot hoist post-loop register reads of d[0..31]
+    // above wgmma.wait_group.sync.aligned 0.
+    asm volatile("wgmma.wait_group.sync.aligned 0;\n"
+                 : "+r"(d[0]), "+r"(d[1]), "+r"(d[2]), "+r"(d[3]),
+                   "+r"(d[4]), "+r"(d[5]), "+r"(d[6]), "+r"(d[7]),
+                   "+r"(d[8]), "+r"(d[9]), "+r"(d[10]), "+r"(d[11]),
+                   "+r"(d[12]), "+r"(d[13]), "+r"(d[14]), "+r"(d[15]),
+                   "+r"(d[16]), "+r"(d[17]), "+r"(d[18]), "+r"(d[19]),
+                   "+r"(d[20]), "+r"(d[21]), "+r"(d[22]), "+r"(d[23]),
+                   "+r"(d[24]), "+r"(d[25]), "+r"(d[26]), "+r"(d[27]),
+                   "+r"(d[28]), "+r"(d[29]), "+r"(d[30]), "+r"(d[31])
+                 :
+                 : "memory");
 }
 #else
 // Portable warp-level Tensor Core path (sm_100a, sm_120, sm_120a, sm_80+):
@@ -206,7 +219,7 @@ __device__ __forceinline__ void gemv(const uint32_t* challenge, const int8_t* we
             if (has_next) {
                 load_stage(base + 32, next);
             }
-            wgmma_wait();
+            wgmma_wait(accum);
             if (has_next) {
                 asm volatile("fence.proxy.async.shared::cta;" ::: "memory");
                 __syncthreads();
@@ -345,7 +358,7 @@ void oboro_gemm_sm90(const uint8_t* lanes, const int8_t* weights, int32_t* out,
             if (has_next) {
                 load_stage(base + 32, next);
             }
-            wgmma_wait();
+            wgmma_wait(accum);
             if (has_next) {
                 asm volatile("fence.proxy.async.shared::cta;" ::: "memory");
                 __syncthreads();
