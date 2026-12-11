@@ -10,6 +10,7 @@
 mod accumulator;
 mod bf16;
 mod blocks;
+pub mod carry_collapse;
 mod digit_grid;
 mod profiler;
 mod rmsnorm;
@@ -17,6 +18,12 @@ mod unary;
 
 pub use bf16::*;
 pub use blocks::*;
+pub use carry_collapse::{
+    bf16_rounding_cell, build_carry_collapse_witness, prove_succinct_bf16_rounding,
+    verify_succinct_bf16_rounding, Bf16RoundingCell, CarryCollapseWitness, CarryRegime,
+    CellBoundaryMode, CellMleEvals, PublicServedOutputOracle, RoundingOutputOracle,
+    SuccinctRoundingOpeningClaim, SuccinctRoundingProof,
+};
 pub use digit_grid::{Bf16DigitGrid, Bf16ProjectionContractions};
 pub use profiler::{profile_public_bf16_projection, PublicBf16ProjectionProfile};
 pub use rmsnorm::verify_public_bf16_rmsnorm;

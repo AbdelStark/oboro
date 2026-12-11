@@ -32,6 +32,7 @@ use oboro_prover::{encode_circle_extension_rows, native_projection::Bf16Resident
 mod joint;
 mod packed;
 pub mod profile;
+pub mod succinct;
 mod wire;
 pub(crate) use joint::{raw_claims_frame_digest, CLAIMS_PACKED_VERSION};
 pub use joint::{ClaimsReader, ReplyClaims, MAX_REPLY_COHORTS, MAX_SESSION_REPLIES};

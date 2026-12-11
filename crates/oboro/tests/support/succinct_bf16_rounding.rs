@@ -1,0 +1,1128 @@
+//! Mandatory constructive negative controls (`nc17_1`..`nc17_12`) for RFC-0015
+//! succinct BF16 single-rounding proofs (`OBRY` v1 + `OBRS` v1 + `OBPO` v3).
+//!
+//! Every test constructs an explicit adversarial witness, proof, transcript ordering,
+//! or wire forgery and asserts deterministic verifier rejection.
+
+use oboro::core::{
+    ArithmeticProfile, Ext16M31 as F, ObroHeader, RegimeFlags, Transcript512, WireError,
+    WireLimits, M31, M31_PRIME,
+};
+use oboro::ir::native_fp::carry_collapse::{
+    bf16_rounding_cell, build_carry_collapse_witness, build_eq_table_lsb, powers,
+    prove_succinct_bf16_rounding, reject_table_pole, verify_succinct_bf16_rounding,
+    CarryCollapseWitness, CarryRegime, CellBoundaryMode, PublicServedOutputOracle,
+    SuccinctRoundingProof, MAX_LOOKUP_PARTITION_SIZE, RANGE14_TABLE_LEN, RANGE16_TABLE_LEN,
+};
+use oboro::ir::IrError;
+use oboro::public_bf16_projection::succinct::{decode_obrs_v1, decode_obry_v1, encode_obry_v1};
+use oboro::{OboroError, VerifyError};
+
+fn make_transcript(tag: &[u8]) -> Transcript512 {
+    let mut tr = Transcript512::new(tag);
+    let flags = RegimeFlags::from_bits_checked(0).unwrap();
+    let header = ObroHeader::new(ArithmeticProfile::ExactCqis16M31Td, flags, 0).encode();
+    tr.absorb_wire_header(&header).unwrap();
+    tr
+}
+
+fn eval_diagonals_vw(diags: &[Vec<i32>], r_idx: &[F], z: F) -> F {
+    let eq = build_eq_table_lsb(r_idx);
+    let max_len = diags.iter().map(Vec::len).max().unwrap_or(1);
+    let zp = powers(z, max_len);
+    let mut total = F::ZERO;
+    for (i, row) in diags.iter().enumerate() {
+        let mut poly = F::ZERO;
+        for (&c, &zpow) in row.iter().zip(&zp) {
+            if c != 0 {
+                poly += zpow.scale_m31(M31::from_i64(i64::from(c)));
+            }
+        }
+        total += eq[i] * poly;
+    }
+    total
+}
+
+fn prove_and_verify_raw(
+    witness: &CarryCollapseWitness,
+    oracle: &PublicServedOutputOracle,
+    diags: &[Vec<i32>],
+    tag: &[u8],
+) -> Result<(F, SuccinctRoundingProof), IrError> {
+    let mut pt = make_transcript(tag);
+    let (v_w, proof, _) =
+        prove_succinct_bf16_rounding(&mut pt, witness, oracle, [0x42; 64], |r, z| {
+            Ok(eval_diagonals_vw(diags, r, z))
+        })?;
+    let mut vt = make_transcript(tag);
+    verify_succinct_bf16_rounding(&mut vt, &proof, oracle, v_w)?;
+    Ok((v_w, proof))
+}
+
+fn build_oracle(
+    served: &[u16],
+    e0s: &[i32],
+    k_width: usize,
+    s_ps: &[usize],
+    u_limbs: usize,
+    carry_depth: usize,
+) -> PublicServedOutputOracle {
+    PublicServedOutputOracle::from_served_words(served, e0s, k_width, s_ps, u_limbs, carry_depth)
+        .unwrap()
+}
+
+/// Forged prover that still computes a full `SuccinctRoundingProof` even when `witness`
+/// violates range bounds (used to test that the VERIFIER rejects out-of-range cells
+/// even when every algebraic carry equation holds modulo `M31`).
+fn prove_forged_witness_and_verify(
+    forged_witness: &CarryCollapseWitness,
+    oracle: &PublicServedOutputOracle,
+    diags: &[Vec<i32>],
+    tag: &[u8],
+) -> Result<(), IrError> {
+    let mut pt = make_transcript(tag);
+    let (v_w, proof, _) =
+        prove_succinct_bf16_rounding(&mut pt, forged_witness, oracle, [0x55; 64], |r, z| {
+            Ok(eval_diagonals_vw(diags, r, z))
+        })?;
+    let mut vt = make_transcript(tag);
+    verify_succinct_bf16_rounding(&mut vt, &proof, oracle, v_w).map(|_| ())
+}
+
+#[test]
+fn nc17_1_midpoint_tie_flip_rejected() {
+    // Grid e0 = -9, S_p = 2 -> exact value C = 514 * 2^-9 = 1 + 2^-8 (midpoint between 0x3f80 & 0x3f81).
+    // 514 = 2 + 4 * 128 -> diagonals [2, 4].
+    // At e0 = -9 (<= grid_exp = -9), 0x3f81 is strictly OpenOpen (514, 518) with m_top = 4, u_top = 0.
+    let diags_even_tie = vec![vec![2, 4], vec![0, 0]];
+    let e0s = vec![-9, -9];
+    let s_ps = vec![2, 2];
+
+    // Honest R_CR(1 + 2^-8) = 0x3f80 (ties-to-even -> ClosedClosed upper midpoint aux = 1).
+    let honest_served = vec![0x3f80u16, 0x0000];
+    let honest_wit =
+        build_carry_collapse_witness(&diags_even_tie, &e0s, 2, &honest_served, false).unwrap();
+    let honest_oracle = build_oracle(
+        &honest_served,
+        &e0s,
+        2,
+        &s_ps,
+        honest_wit.u_limbs,
+        honest_wit.carry_depth,
+    );
+    prove_and_verify_raw(
+        &honest_wit,
+        &honest_oracle,
+        &diags_even_tie,
+        b"nc17-1-honest",
+    )
+    .unwrap();
+
+    // Forgery A: Claim odd neighbor 0x3f81 (OpenOpen) on exact midpoint 1 + 2^-8 (Delta == 0).
+    let forged_served_a = vec![0x3f81u16, 0x0000];
+    assert!(
+        build_carry_collapse_witness(&diags_even_tie, &e0s, 2, &forged_served_a, false).is_err()
+    );
+    // Forge a witness manually with d_top = 0, d = 0, q = [0], aux = 1; algebraic OpenOpen
+    // constraint `aux * S_low - 1 == 0` cannot be satisfied when S_low == 0.
+    let mut forged_wit_a = honest_wit.clone();
+    let cell_a = bf16_rounding_cell(0x3f81, -9, 2, 2).unwrap();
+    assert_eq!(cell_a.mode, CellBoundaryMode::OpenOpen);
+    forged_wit_a.cells[0] = cell_a;
+    forged_wit_a.d_top[0] = M31::ZERO;
+    forged_wit_a.aux[0] = M31::ONE;
+    for col in &mut forged_wit_a.d_limbs {
+        col[0] = M31::ZERO;
+    }
+    for col in &mut forged_wit_a.q_lo {
+        col[0] = M31::new(32_768);
+    }
+    let oracle_a = build_oracle(
+        &forged_served_a,
+        &e0s,
+        2,
+        &s_ps,
+        forged_wit_a.u_limbs,
+        forged_wit_a.carry_depth,
+    );
+    assert!(prove_forged_witness_and_verify(
+        &forged_wit_a,
+        &oracle_a,
+        &diags_even_tie,
+        b"nc17-1-forge-a"
+    )
+    .is_err());
+
+    // Exact midpoint 1 + 3*2^-8 = 518 * 2^-9 -> diagonals [6, 4]. Honest R_CR = 0x3f82 (even).
+    let diags_odd_tie = vec![vec![6, 4], vec![0, 0]];
+    let honest_served_b = vec![0x3f82u16, 0x0000];
+    let honest_wit_b =
+        build_carry_collapse_witness(&diags_odd_tie, &e0s, 2, &honest_served_b, false).unwrap();
+    let honest_oracle_b = build_oracle(
+        &honest_served_b,
+        &e0s,
+        2,
+        &s_ps,
+        honest_wit_b.u_limbs,
+        honest_wit_b.carry_depth,
+    );
+    prove_and_verify_raw(
+        &honest_wit_b,
+        &honest_oracle_b,
+        &diags_odd_tie,
+        b"nc17-1-honest-b",
+    )
+    .unwrap();
+
+    // Forgery B: Claim odd neighbor 0x3f81 (OpenOpen) on upper midpoint 1 + 3*2^-8 (Delta = M_top = 4).
+    // Even if a forged witness sets d_top = 4 (= M_top) and aux = inv(4) so carry + OpenOpen
+    // identities pass the unified sumcheck, virtual g_top = (M_top - 1) - d_top = p - 1 fails range_16!
+    let forged_served_b = vec![0x3f81u16, 0x0000];
+    assert!(
+        build_carry_collapse_witness(&diags_odd_tie, &e0s, 2, &forged_served_b, false).is_err()
+    );
+    let mut forged_wit_b = honest_wit_b.clone();
+    forged_wit_b.cells[0] = cell_a; // 0x3f81: L_base = 514 = [2, 4], m_top = 4, u_top = 0, OpenOpen
+    forged_wit_b.d_top[0] = M31::new(cell_a.m_top); // d_top = 4 -> C - L - d_top = 518 - 514 - 4 = 0!
+    forged_wit_b.aux[0] = M31::new(cell_a.m_top).inv().unwrap(); // aux * d_top == 1!
+    for col in &mut forged_wit_b.q_lo {
+        col[0] = M31::new(32_768);
+    }
+    let oracle_b = build_oracle(
+        &forged_served_b,
+        &e0s,
+        2,
+        &s_ps,
+        forged_wit_b.u_limbs,
+        forged_wit_b.carry_depth,
+    );
+    // Unified sumcheck PASSES on forged_wit_b, proving that ONLY the verifier's range_16 GKR catches g_top = -1!
+    let err = prove_forged_witness_and_verify(
+        &forged_wit_b,
+        &oracle_b,
+        &diags_odd_tie,
+        b"nc17-1-forge-b",
+    )
+    .unwrap_err();
+    assert!(
+        matches!(err, IrError::InvalidLookup { .. }),
+        "expected InvalidLookup rejecting g_top = -1, got {err:?}"
+    );
+}
+
+#[test]
+fn nc17_2_sticky_bit_midpoint_forge_rejected() {
+    // e0 = -266: 1 + 2^-8 + 2^-266.
+    // 257 * 2^258 + 1 in base 128: 258 = 36*7 + 6 -> 257*64 = 16448 = 64 + 0*128 + 1*128^2 -> s=36:64, s=38:1.
+    // Plus sticky +1 at s=0!
+    let mut row_sticky = vec![0i32; 39];
+    row_sticky[0] = 1;
+    row_sticky[36] = 64;
+    row_sticky[38] = 1;
+    let diags = vec![row_sticky, vec![0i32; 39]];
+    let e0s = vec![-266, -266];
+    let s_ps = vec![39, 39];
+
+    // Honest R_CR(1 + 2^-8 + 2^-266) = 0x3f81.
+    let honest_served = vec![0x3f81u16, 0x0000];
+    let honest_wit = build_carry_collapse_witness(&diags, &e0s, 4, &honest_served, false).unwrap();
+    let honest_oracle = build_oracle(
+        &honest_served,
+        &e0s,
+        4,
+        &s_ps,
+        honest_wit.u_limbs,
+        honest_wit.carry_depth,
+    );
+    prove_and_verify_raw(&honest_wit, &honest_oracle, &diags, b"nc17-2-honest").unwrap();
+
+    // Forgery: Claim even neighbor 0x3f80 with aux = 1 and d_0 = 1 (trying to sneak the sticky bit
+    // alongside the upper-midpoint switch aux = 1 on ClosedClosed).
+    let forged_served = vec![0x3f80u16, 0x0000];
+    assert!(build_carry_collapse_witness(&diags, &e0s, 4, &forged_served, false).is_err());
+
+    let mut forged_wit = honest_wit.clone();
+    let cell_even = bf16_rounding_cell(0x3f80, -266, 4, 39).unwrap();
+    assert_eq!(cell_even.mode, CellBoundaryMode::ClosedClosed);
+    forged_wit.cells[0] = cell_even;
+    for col in &mut forged_wit.d_limbs {
+        col[0] = M31::ZERO;
+    }
+    forged_wit.d_limbs[0][0] = M31::ONE; // sneak sticky +1 into d_0
+    forged_wit.d_top[0] = M31::ZERO;
+    forged_wit.aux[0] = M31::ONE; // claim upper midpoint at the same time!
+    let oracle_forged = build_oracle(
+        &forged_served,
+        &e0s,
+        4,
+        &s_ps,
+        forged_wit.u_limbs,
+        forged_wit.carry_depth,
+    );
+    assert!(
+        prove_forged_witness_and_verify(&forged_wit, &oracle_forged, &diags, b"nc17-2-forge")
+            .is_err()
+    );
+}
+
+#[test]
+fn nc17_3_signed_zero_swap_rejected() {
+    // Case A: Exact 0 at e0 = -266 -> honest +0 (0x0000), forged -0 (0x8000) rejected.
+    let diags_zero = vec![vec![0i32; 2], vec![0i32; 2]];
+    let e0s = vec![-266, -266];
+    let wit_pos0 =
+        build_carry_collapse_witness(&diags_zero, &e0s, 2, &[0x0000, 0x0000], false).unwrap();
+    let oracle_pos0 = build_oracle(
+        &[0x0000, 0x0000],
+        &e0s,
+        2,
+        &[2, 2],
+        wit_pos0.u_limbs,
+        wit_pos0.carry_depth,
+    );
+    prove_and_verify_raw(&wit_pos0, &oracle_pos0, &diags_zero, b"nc17-3-pos0").unwrap();
+    assert!(build_carry_collapse_witness(&diags_zero, &e0s, 2, &[0x8000, 0x0000], false).is_err());
+
+    // Case B: Exact -2^-266 -> honest -0 (0x8000), forged +0 (0x0000) rejected.
+    let diags_neg = vec![vec![-1i32, 0], vec![0i32, 0]];
+    let wit_neg0 =
+        build_carry_collapse_witness(&diags_neg, &e0s, 2, &[0x8000, 0x0000], false).unwrap();
+    let oracle_neg0 = build_oracle(
+        &[0x8000, 0x0000],
+        &e0s,
+        2,
+        &[2, 2],
+        wit_neg0.u_limbs,
+        wit_neg0.carry_depth,
+    );
+    prove_and_verify_raw(&wit_neg0, &oracle_neg0, &diags_neg, b"nc17-3-neg0").unwrap();
+    assert!(build_carry_collapse_witness(&diags_neg, &e0s, 2, &[0x0000, 0x0000], false).is_err());
+
+    // Case C: Clamped S_p = 1 regression (e0 = -175, K = 16_384, S_p = 1).
+    let diags_clamp_neg = vec![vec![-1i32], vec![0i32]];
+    let e0s_clamp = vec![-175, -175];
+    let wit_clamp = build_carry_collapse_witness(
+        &diags_clamp_neg,
+        &e0s_clamp,
+        16_384,
+        &[0x8000, 0x0000],
+        false,
+    )
+    .unwrap();
+    let oracle_clamp = build_oracle(
+        &[0x8000, 0x0000],
+        &e0s_clamp,
+        16_384,
+        &[1, 1],
+        wit_clamp.u_limbs,
+        wit_clamp.carry_depth,
+    );
+    prove_and_verify_raw(&wit_clamp, &oracle_clamp, &diags_clamp_neg, b"nc17-3-clamp").unwrap();
+    assert!(build_carry_collapse_witness(
+        &[vec![0i32], vec![0i32]],
+        &e0s_clamp,
+        16_384,
+        &[0x8000, 0x0000],
+        false,
+    )
+    .is_err());
+    assert!(build_carry_collapse_witness(
+        &diags_clamp_neg,
+        &e0s_clamp,
+        16_384,
+        &[0x0000, 0x0000],
+        false,
+    )
+    .is_err());
+
+    // Case D: Coarse grid e0 = -133 where -0 is impossible (2^-133 > 2^-134).
+    assert!(bf16_rounding_cell(0x8000, -133, 2, 2).is_err());
+}
+
+#[test]
+fn nc17_4_overflow_boundary_and_nonfinite_rejected() {
+    // At e0 = 119: max finite 0x7f7f = 255*2^120 = 510*2^119.
+    // Rounding cell for 0x7f7f is ClosedOpen [509*2^119, 511*2^119):
+    // C = 510 (= 126 + 3*128) is valid; C = 511 (= 127 + 3*128) overflows to +Inf!
+    let diags_ok = vec![vec![126, 3], vec![0, 0]];
+    let diags_ovf = vec![vec![127, 3], vec![0, 0]];
+    let e0s = vec![119, 119];
+    let s_ps = vec![2, 2];
+
+    let wit_ok =
+        build_carry_collapse_witness(&diags_ok, &e0s, 2, &[0x7f7f, 0x0000], false).unwrap();
+    let oracle_ok = build_oracle(
+        &[0x7f7f, 0x0000],
+        &e0s,
+        2,
+        &s_ps,
+        wit_ok.u_limbs,
+        wit_ok.carry_depth,
+    );
+    prove_and_verify_raw(&wit_ok, &oracle_ok, &diags_ok, b"nc17-4-ok").unwrap();
+
+    // Overflow value 511*2^119 cannot be claimed as 0x7f7f!
+    assert!(build_carry_collapse_witness(&diags_ovf, &e0s, 2, &[0x7f7f, 0x0000], false).is_err());
+
+    // Forge witness at overflow: try setting d_top = M_top (= 2) on ClosedOpen cell 0x7f7f.
+    // Unified carry-collapse passes, ONLY verifier range_16 rejects g_top = -1!
+    let mut forged_wit = wit_ok.clone();
+    let cell_max = bf16_rounding_cell(0x7f7f, 119, 2, 2).unwrap();
+    assert_eq!(cell_max.mode, CellBoundaryMode::ClosedOpen);
+    forged_wit.d_top[0] = M31::new(cell_max.m_top);
+    let err =
+        prove_forged_witness_and_verify(&forged_wit, &oracle_ok, &diags_ovf, b"nc17-4-forge-dtop")
+            .unwrap_err();
+    assert!(matches!(err, IrError::InvalidLookup { .. }));
+
+    // Also try setting aux = 1 on ClosedOpen cell -> rejected by H_co * aux == 0!
+    let mut forged_wit_aux = wit_ok.clone();
+    forged_wit_aux.d_top[0] = M31::ZERO;
+    forged_wit_aux.aux[0] = M31::ONE;
+    assert!(prove_forged_witness_and_verify(
+        &forged_wit_aux,
+        &oracle_ok,
+        &diags_ovf,
+        b"nc17-4-forge-aux"
+    )
+    .is_err());
+
+    // Non-finite BF16 words (+Inf, -Inf, qNaN, sNaN) rejected everywhere.
+    for non_finite in [0x7f80u16, 0xff80, 0x7fc0, 0x7f81, 0xffff] {
+        assert!(bf16_rounding_cell(non_finite, 0, 2, 2).is_err());
+        assert!(encode_obry_v1(&[vec![non_finite]], 1, 1024).is_err());
+        let mut raw = b"OBRY".to_vec();
+        raw.extend([1, 0, 0, 0]);
+        raw.extend(2u64.to_le_bytes());
+        raw.extend(non_finite.to_le_bytes());
+        assert!(decode_obry_v1(&raw, 1, 1, 1024).is_err());
+    }
+}
+
+#[test]
+fn nc17_5_carry_plus_p_modular_alias_rejected() {
+    // R1 `+p` modular aliasing attack: over M31 (p = 2^31 - 1), `128 * 2^24 == 2^31 == 1 (mod p)`.
+    // Construct contractions C = [1, -16_777_216, 0] (not zero in Z!) and claim Y = +0 (L = 0).
+    // Setting q_0 = 2^24 = 16_777_216, q_1 = 0 satisfies EVERY carry-collapse identity mod p:
+    //   s = 0: C_0 - L_0 - d_0 - 128*q_0 = 1 - 2^31 == 0 (mod p)
+    //   s = 1: C_1 - L_1 + q_0 - 128*q_1 = -2^24 + 2^24 == 0 (mod p)
+    //   s = 2: C_2 - L_2 + q_1 = 0
+    // Test in BOTH Narrow16 and Wide23: unified sumcheck passes, ONLY verifier Q49-1r GKR rejects!
+    let q0_alias = 1u32 << 24; // 16_777_216
+    let forged_diags = vec![vec![1, -(q0_alias as i32), 0], vec![0, 0, 0]];
+    let e0s = vec![0, 0];
+    let s_ps = vec![3, 3];
+
+    // Narrow16 forgery: q_lo[0][0] = 2^24 + 32_768 (outside [0, 65_535]).
+    let base_n16 = build_carry_collapse_witness(
+        &[vec![0, 0, 0], vec![0, 0, 0]],
+        &e0s,
+        2,
+        &[0x0000, 0x0000],
+        false,
+    )
+    .unwrap();
+    let mut forged_n16 = base_n16.clone();
+    forged_n16.q_lo[0][0] = M31::new(q0_alias + 32_768);
+    let oracle_n16 = build_oracle(
+        &[0x0000, 0x0000],
+        &e0s,
+        2,
+        &s_ps,
+        forged_n16.u_limbs,
+        forged_n16.carry_depth,
+    );
+    let err_n16 = prove_forged_witness_and_verify(
+        &forged_n16,
+        &oracle_n16,
+        &forged_diags,
+        b"nc17-5-n16-alias",
+    )
+    .unwrap_err();
+    assert!(
+        matches!(err_n16, IrError::InvalidLookup { .. }),
+        "expected range_16 InvalidLookup for Narrow16 +p alias, got {err_n16:?}"
+    );
+
+    // Wide23 forgery: q_0 + 2^22 = 2^24 + 2^22 = 65_536 * (256 + 64) -> q_lo = 0, q_hi = 320!
+    // Notice q_lo = 0 IS in range_16, and q_hi = 320 IS in range_14, ONLY virtual `127 - q_hi = p - 193`
+    // is outside range_14!!
+    let base_w23 = build_carry_collapse_witness(
+        &[vec![0, 0, 0], vec![0, 0, 0]],
+        &e0s,
+        2,
+        &[0x0000, 0x0000],
+        true,
+    )
+    .unwrap();
+    assert_eq!(base_w23.regime, CarryRegime::Wide23);
+    let mut forged_w23 = base_w23.clone();
+    forged_w23.q_lo[0][0] = M31::ZERO;
+    forged_w23.q_hi[0][0] = M31::new(320);
+    let oracle_w23 = build_oracle(
+        &[0x0000, 0x0000],
+        &e0s,
+        2,
+        &s_ps,
+        forged_w23.u_limbs,
+        forged_w23.carry_depth,
+    );
+    let err_w23 = prove_forged_witness_and_verify(
+        &forged_w23,
+        &oracle_w23,
+        &forged_diags,
+        b"nc17-5-w23-alias",
+    )
+    .unwrap_err();
+    assert!(
+        matches!(err_w23, IrError::InvalidLookup { .. }),
+        "expected range_14 InvalidLookup for Wide23 +p alias, got {err_w23:?}"
+    );
+}
+
+#[test]
+fn nc17_6_d_top_overflow_and_unused_du_midpoint_forge_rejected() {
+    // Sub-attack B: Unused residual limb forgery (`d[u_top] = 1` with `aux = 1` on OpenOpen exact
+    // lower midpoint). Row 0 has u_top = 0 (OpenOpen 0x3f81 at e0 = -9, exact lower midpoint 1 + 2^-8),
+    // while Row 1 has u_top = 1 (0x4700 = 32768 = 2^15 at e0 = -9 -> sh = 15 -> u_top = 1, u_limbs = 1).
+    // If H_{>=u} zero-pinning were missing, setting d[0] = 1 (which is >= u_top = 0) would let
+    // aux = 1 satisfy `aux * (d_top + sum_u d_u) == 1` even though true Delta == 0!
+    // Row 0: 514 * 2^-9 = [2, 4, 0, 0, 0]; Row 1: 32768 * 2^9 = 2^24 = 8 * 128^3 -> [0, 0, 0, 8, 0].
+    let diags = vec![vec![2, 4, 0, 0, 0], vec![0, 0, 0, 8, 0]];
+    let e0s = vec![-9, -9];
+    let s_ps = vec![5, 5];
+
+    // Honest outputs: row 0 = 0x3f80 (even), row 1 = 0x4700 (32768).
+    let honest_wit =
+        build_carry_collapse_witness(&diags, &e0s, 4, &[0x3f80, 0x4700], false).unwrap();
+    assert!(honest_wit.u_limbs >= 1, "row 1 must force u_limbs >= 1");
+
+    // Forge row 0 as OpenOpen 0x3f81 (u_top = 0) with unused limb d_0 = 1 and aux = 1.
+    let cell_oo = bf16_rounding_cell(0x3f81, -9, 4, 5).unwrap();
+    assert_eq!(cell_oo.u_top, 0);
+    assert_eq!(cell_oo.mode, CellBoundaryMode::OpenOpen);
+    let mut forged_wit = honest_wit.clone();
+    forged_wit.cells[0] = cell_oo;
+    forged_wit.d_top[0] = M31::ZERO;
+    forged_wit.d_limbs[0][0] = M31::ONE; // unused limb u = 0 >= u_top = 0!
+    forged_wit.aux[0] = M31::ONE;
+    for col in &mut forged_wit.q_lo {
+        col[0] = M31::new(32_768);
+    }
+    let oracle_forged = build_oracle(
+        &[0x3f81, 0x4700],
+        &e0s,
+        4,
+        &s_ps,
+        forged_wit.u_limbs,
+        forged_wit.carry_depth,
+    );
+    assert!(prove_forged_witness_and_verify(
+        &forged_wit,
+        &oracle_forged,
+        &diags,
+        b"nc17-6-unused-du"
+    )
+    .is_err());
+
+    // Also verify that mutating unified_rounds[0] on a valid proof to spoof the initial sum
+    // is rejected deterministically by the verifier!
+    let honest_oracle = build_oracle(
+        &[0x3f80, 0x4700],
+        &e0s,
+        4,
+        &s_ps,
+        honest_wit.u_limbs,
+        honest_wit.carry_depth,
+    );
+    let (v_w, mut valid_proof) =
+        prove_and_verify_raw(&honest_wit, &honest_oracle, &diags, b"nc17-6-honest").unwrap();
+    valid_proof.unified_rounds[0][0] += F::ONE;
+    valid_proof.unified_rounds[0][1] -= F::ONE; // preserves round0 g(0)+g(1) == V_W - V_L!
+    let mut vt = make_transcript(b"nc17-6-honest");
+    assert!(verify_succinct_bf16_rounding(&mut vt, &valid_proof, &honest_oracle, v_w).is_err());
+}
+
+#[test]
+fn nc17_7_power_of_two_half_step_lower_boundary_rejected() {
+    // 1.0 (0x3f80) is a power of two: lower half-step is 2^-9, upper half-step is 2^-8,
+    // total width = 3 * 2^-9 -> at e0 = -23, W_raw = 3 * 2^14? No, at e0 = -22, W_raw = 3 * 2^13 = 24_576!
+    let cell_max_mtop = bf16_rounding_cell(0x3f80, -22, 4, 4).unwrap();
+    assert_eq!(cell_max_mtop.m_top, 24_576);
+    assert_eq!(cell_max_mtop.u_top, 0);
+    assert_eq!(cell_max_mtop.mode, CellBoundaryMode::ClosedClosed);
+
+    // At e0 = -9: 1 - 2^-9 = 511 * 2^-9 -> exact lower boundary of 0x3f80 ([127, 3]).
+    let diags_lo_exact = vec![vec![127, 3], vec![0, 0]];
+    let e0s = vec![-9, -9];
+    let s_ps = vec![2, 2];
+    let wit_ok =
+        build_carry_collapse_witness(&diags_lo_exact, &e0s, 2, &[0x3f80, 0x0000], false).unwrap();
+    let oracle_ok = build_oracle(
+        &[0x3f80, 0x0000],
+        &e0s,
+        2,
+        &s_ps,
+        wit_ok.u_limbs,
+        wit_ok.carry_depth,
+    );
+    prove_and_verify_raw(&wit_ok, &oracle_ok, &diags_lo_exact, b"nc17-7-lo-exact").unwrap();
+
+    // 1 - 2^-9 - 2^-9 = 510 * 2^-9 -> strictly below lower boundary (must round to 0x3f7f, NOT 0x3f80!).
+    let diags_lo_below = vec![vec![126, 3], vec![0, 0]];
+    assert!(
+        build_carry_collapse_witness(&diags_lo_below, &e0s, 2, &[0x3f80, 0x0000], false).is_err()
+    );
+
+    // Exact 1 - 2^-9 - 2^-266 (1 sticky ULP below lower boundary at e0 = -266 -> must round to 0x3f7f).
+    // 511 * 2^257 - 1 in base 128: 511*2^257 = (511 * 32) * 128^36 = 16352 * 128^36
+    // = (96 + 127*128) * 128^36. Subtracting 1 at s=0 gives [-1, 0.., 96 at s=36, 127 at s=37].
+    let mut row_below = vec![0i32; 38];
+    row_below[0] = -1;
+    row_below[36] = 96;
+    row_below[37] = 127;
+    let diags_sticky_below = vec![row_below, vec![0i32; 38]];
+    let e0s_fine = vec![-266, -266];
+    let s_ps_fine = vec![38, 38];
+    let wit_3f7f =
+        build_carry_collapse_witness(&diags_sticky_below, &e0s_fine, 4, &[0x3f7f, 0x0000], false)
+            .unwrap();
+    let oracle_3f7f = build_oracle(
+        &[0x3f7f, 0x0000],
+        &e0s_fine,
+        4,
+        &s_ps_fine,
+        wit_3f7f.u_limbs,
+        wit_3f7f.carry_depth,
+    );
+    prove_and_verify_raw(&wit_3f7f, &oracle_3f7f, &diags_sticky_below, b"nc17-7-3f7f").unwrap();
+    assert!(build_carry_collapse_witness(
+        &diags_sticky_below,
+        &e0s_fine,
+        4,
+        &[0x3f80, 0x0000],
+        false,
+    )
+    .is_err());
+}
+
+#[test]
+fn nc17_8_nonzero_final_carry_and_truncated_l_base_rejected() {
+    // Nonzero final carry q_{M-1}: shift top contraction by +128 while claiming Y = +0.
+    let diags_bad_top = vec![vec![0, 128], vec![0, 0]];
+    let e0s = vec![0, 0];
+    assert!(
+        build_carry_collapse_witness(&diags_bad_top, &e0s, 2, &[0x0000, 0x0000], false).is_err()
+    );
+
+    // Even if a forged witness keeps valid carries q_0 = 0, V_W differs from the witness sumcheck
+    // because q_{M-1} is fixed to 0!
+    let base_wit =
+        build_carry_collapse_witness(&[vec![0, 0], vec![0, 0]], &e0s, 2, &[0x0000, 0x0000], false)
+            .unwrap();
+    let oracle = build_oracle(
+        &[0x0000, 0x0000],
+        &e0s,
+        2,
+        &[2, 2],
+        base_wit.u_limbs,
+        base_wit.carry_depth,
+    );
+    assert!(prove_forged_witness_and_verify(
+        &base_wit,
+        &oracle,
+        &diags_bad_top,
+        b"nc17-8-nonzero-qtop"
+    )
+    .is_err());
+
+    // Truncated L_base / insufficient carry_depth rejected fail-closed by PublicServedOutputOracle.
+    // 0x4681 = 16_512 -> L_base = 16_448 = 64 + 0*128 + 1*128^2 at e0 = 0 -> touches s = 2!
+    assert!(PublicServedOutputOracle::from_served_words(&[0x4681], &[0], 2, &[3], 1, 2,).is_err());
+}
+
+#[test]
+fn nc17_9_pre_absorption_transcript_order_rejected() {
+    let diags = vec![vec![1, 2], vec![0, 0]];
+    let e0s = vec![-8, -8];
+    let s_ps = vec![2, 2];
+    let served = vec![0x3f80u16, 0x0000];
+    let wit = build_carry_collapse_witness(&diags, &e0s, 2, &served, false).unwrap();
+    let oracle = build_oracle(&served, &e0s, 2, &s_ps, wit.u_limbs, wit.carry_depth);
+    let (v_w, proof) = prove_and_verify_raw(&wit, &oracle, &diags, b"nc17-9-base").unwrap();
+
+    // (a) Transcript512 enforces begin_lookup_phase strictly before squeeze_lookup_challenge.
+    let mut bad_tr = make_transcript(b"nc17-9-pre-mu");
+    assert!(bad_tr
+        .squeeze_lookup_challenge::<F>(b"rfc0015-alpha-16")
+        .is_err());
+
+    // (b) Verifier with a different served-output / context absorption before rounding fails.
+    let mut shifted_tr = make_transcript(b"nc17-9-base");
+    shifted_tr
+        .absorb_digest(b"extra-tampered-hy", &[0x99; 64])
+        .unwrap();
+    assert!(verify_succinct_bf16_rounding(&mut shifted_tr, &proof, &oracle, v_w).is_err());
+
+    // (c) Mutating V_W shifts (tau, rho) and fails verification even if unified_rounds weren't touched.
+    let mut vt_vw = make_transcript(b"nc17-9-base");
+    assert!(verify_succinct_bf16_rounding(&mut vt_vw, &proof, &oracle, v_w + F::ONE).is_err());
+
+    // (d) Mutating wit_root in proof shifts all subsequent challenges -> fails verification.
+    let mut bad_root_proof = proof.clone();
+    bad_root_proof.wit_root[0] ^= 1;
+    let mut vt_root = make_transcript(b"nc17-9-base");
+    assert!(verify_succinct_bf16_rounding(&mut vt_root, &bad_root_proof, &oracle, v_w).is_err());
+}
+
+#[test]
+fn nc17_10_multiplicity_wrap_and_pole_collision_rejected() {
+    let diags = vec![vec![1, 2], vec![0, 0]];
+    let e0s = vec![-8, -8];
+    let s_ps = vec![2, 2];
+    let served = vec![0x3f80u16, 0x0000];
+    let wit = build_carry_collapse_witness(&diags, &e0s, 2, &served, false).unwrap();
+    let oracle = build_oracle(&served, &e0s, 2, &s_ps, wit.u_limbs, wit.carry_depth);
+    let (v_w, proof) = prove_and_verify_raw(&wit, &oracle, &diags, b"nc17-10-base").unwrap();
+
+    // (a) Sum-preserving +1/-1 multiplicity tamper rejected via mu_stack_root & fraction sum.
+    let mut bad_mu = proof.clone();
+    if bad_mu.mu_16_sparse.len() >= 2 {
+        bad_mu.mu_16_sparse[0].1 += 1;
+        bad_mu.mu_16_sparse[1].1 = bad_mu.mu_16_sparse[1].1.saturating_sub(1);
+    } else {
+        bad_mu.mu_16_sparse[0].1 += 1;
+    }
+    let mut vt = make_transcript(b"nc17-10-base");
+    assert!(verify_succinct_bf16_rounding(&mut vt, &bad_mu, &oracle, v_w).is_err());
+
+    // (b) Unsorted or duplicate sparse multiplicity key rejected fail-closed.
+    let mut dup_mu = proof.clone();
+    let key = dup_mu.mu_16_sparse[0].0;
+    dup_mu.mu_16_sparse[0].1 -= 1;
+    dup_mu.mu_16_sparse.push((key, 1));
+    let mut vt_dup = make_transcript(b"nc17-10-base");
+    assert!(verify_succinct_bf16_rounding(&mut vt_dup, &dup_mu, &oracle, v_w).is_err());
+
+    // (c) Explicit pole rejection (never resamples) for every boundary pole of range_16 and range_14.
+    assert!(reject_table_pole(F::from_m31(M31::ZERO), RANGE16_TABLE_LEN).is_err());
+    assert!(reject_table_pole(F::from_m31(M31::new(65_535)), RANGE16_TABLE_LEN).is_err());
+    assert!(reject_table_pole(F::from_m31(M31::new(65_536)), RANGE16_TABLE_LEN).is_ok());
+    assert!(reject_table_pole(F::from_m31(M31::new(16_383)), RANGE14_TABLE_LEN).is_err());
+    assert!(reject_table_pole(F::from_m31(M31::new(16_384)), RANGE14_TABLE_LEN).is_ok());
+
+    // (d) Partition cap MAX_LOOKUP_PARTITION_SIZE = 2^27 enforced fail-closed in wire decoder.
+    let mut fake_obrs = b"OBRS".to_vec();
+    fake_obrs.extend([1, 0, 0, 0]);
+    let mut payload = vec![0x01u8, 2, 0, 0]; // Narrow16, depth=2, u_limbs=0, flags=0
+    payload.extend(((MAX_LOOKUP_PARTITION_SIZE + 1) as u32).to_le_bytes()); // live_rows > 2^27
+    payload.extend(2u32.to_le_bytes());
+    fake_obrs.extend((payload.len() as u64).to_le_bytes());
+    fake_obrs.extend(&payload);
+    assert!(decode_obrs_v1(&fake_obrs, &WireLimits::default()).is_err());
+}
+
+#[test]
+fn nc17_12_wire_header_and_stage_a_zk_flag_rejected_verifier_only() {
+    let limits = WireLimits::default();
+    // Non-zero reserved bytes in OBRY header rejected with NonZeroReservedByte.
+    let valid_obry = encode_obry_v1(&[vec![0x3f80, 0x0000]], 2, 1024).unwrap();
+    assert_eq!(
+        decode_obry_v1(&valid_obry, 1, 2, 1024).unwrap(),
+        vec![vec![0x3f80, 0x0000]]
+    );
+    for byte_idx in [5usize, 6, 7] {
+        let mut bad = valid_obry.clone();
+        bad[byte_idx] = 0x01;
+        let err = decode_obry_v1(&bad, 1, 2, 1024).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                OboroError::Wire(WireError::NonZeroReservedByte { byte: 1 })
+                    | OboroError::Verify(VerifyError::Wire(WireError::NonZeroReservedByte {
+                        byte: 1
+                    }))
+            ),
+            "expected NonZeroReservedByte, got {err:?}"
+        );
+    }
+    // Trailing byte on OBRY rejected.
+    let mut trailing = valid_obry.clone();
+    trailing.push(0x00);
+    assert!(decode_obry_v1(&trailing, 1, 2, 1024).is_err());
+
+    // Stage A OBRS frame with RegimeFlags::ZK_TV0 set MUST return ConfidentialProfileUnavailable.
+    let mut obrs_zk = b"OBRS".to_vec();
+    obrs_zk.extend([1, 0, 0, 0]);
+    let mut payload = vec![0x01u8, 2, 0, RegimeFlags::ZK_TV0];
+    payload.extend(2u32.to_le_bytes());
+    payload.extend(2u32.to_le_bytes());
+    obrs_zk.extend((payload.len() as u64).to_le_bytes());
+    obrs_zk.extend(&payload);
+    let err_zk = decode_obrs_v1(&obrs_zk, &limits).unwrap_err();
+    assert!(
+        matches!(
+            err_zk,
+            OboroError::Verify(VerifyError::ConfidentialProfileUnavailable)
+        ),
+        "expected ConfidentialProfileUnavailable on Stage A ZK_TV0 flag, got {err_zk:?}"
+    );
+
+    // Unknown flag bit rejected with InvalidRegimeFlags.
+    let mut obrs_unknown = obrs_zk.clone();
+    obrs_unknown[16 + 3] = 0x80;
+    let err_unk = decode_obrs_v1(&obrs_unknown, &limits).unwrap_err();
+    assert!(
+        matches!(
+            err_unk,
+            OboroError::Wire(WireError::InvalidRegimeFlags { flags: 0x80 })
+                | OboroError::Verify(VerifyError::Wire(WireError::InvalidRegimeFlags {
+                    flags: 0x80
+                }))
+        ),
+        "expected InvalidRegimeFlags, got {err_unk:?}"
+    );
+
+    // Noncanonical Ext16M31 limb (>= M31_PRIME) in v_w rejected fail-closed.
+    let mut obrs_noncanon = b"OBRS".to_vec();
+    obrs_noncanon.extend([1, 0, 0, 0]);
+    let mut nc_payload = vec![0x01u8, 2, 0, 0];
+    nc_payload.extend(2u32.to_le_bytes());
+    nc_payload.extend(2u32.to_le_bytes());
+    nc_payload.extend([0u8; 64]); // wit_root
+    nc_payload.extend([0u8; 64]); // mu_stack_root
+    nc_payload.extend(M31_PRIME.to_le_bytes()); // noncanonical M31 limb 0 in v_w!
+    nc_payload.extend([0u8; 60]); // remaining 15 limbs of Ext16M31
+    obrs_noncanon.extend((nc_payload.len() as u64).to_le_bytes());
+    obrs_noncanon.extend(&nc_payload);
+    assert!(decode_obrs_v1(&obrs_noncanon, &limits).is_err());
+}
+
+#[cfg(feature = "proving")]
+mod end_to_end_nc {
+    use super::*;
+    use oboro::core::sha512;
+    use oboro::cuda::CpuReferenceGpuBackend;
+    use oboro::ir::native_fp::{bf16_dot, Bf16DigitGrid};
+    use oboro::pcs::{CircleFftPlan, LigeritoLevelSpec, SaltedMerkleTree512};
+    use oboro::public_bf16_projection::succinct::{
+        default_witness_pcs_schedule, obry_frame_digest, SuccinctProjectionReceipt,
+    };
+    use oboro::public_bf16_projection::{Bf16ProjectionAnchor, PublicProjectionContext};
+
+    struct Fixture {
+        anchor: Bf16ProjectionAnchor,
+        ctx: PublicProjectionContext,
+        activations: Vec<Vec<u16>>,
+        served: Vec<Vec<u16>>,
+        receipt: SuccinctProjectionReceipt,
+        wit_levels: Vec<LigeritoLevelSpec>,
+        wit_source_ids: Vec<u32>,
+    }
+
+    fn build_valid_receipt() -> Fixture {
+        let w = vec![
+            0x3f80u16, 0x4300, 0x4040, 0x4080, 0xbf80, 0x4000, 0xc300, 0x0000,
+        ];
+        let weight_grid = Bf16DigitGrid::from_words(&w).unwrap();
+        let packed_rows = [[1i8, 0, 3, 4, -1, 2, 0, 0], [0, 1, 0, 0, 0, 0, -1, 0]];
+        let packed_weights: Vec<i8> = packed_rows.iter().flatten().copied().collect();
+        let fft = CircleFftPlan::new(5).unwrap(); // log_cols=3, blowup=2 -> domain 32
+        let mut columns = vec![vec![M31::ZERO; 2]; 32];
+        let mut evals = vec![M31::ZERO; 32];
+        for (r, row) in packed_rows.iter().enumerate() {
+            let row_m31: Vec<M31> = row.iter().map(|&v| M31::from_i64(i64::from(v))).collect();
+            fft.forward_eval_m31(&row_m31, &mut evals).unwrap();
+            for (col, &ev) in columns.iter_mut().zip(&evals) {
+                col[r] = ev;
+            }
+        }
+        let tree = SaltedMerkleTree512::build(19, &columns, vec![[0x19; 64]; 32]).unwrap();
+        let levels = vec![
+            LigeritoLevelSpec {
+                level: 0,
+                log_rows: 1,
+                log_cols: 3,
+                blowup_bits: 2,
+                cap_depth: 2,
+                q_queries: 920,
+            },
+            LigeritoLevelSpec {
+                level: 1,
+                log_rows: 1,
+                log_cols: 2,
+                blowup_bits: 2,
+                cap_depth: 2,
+                q_queries: 920,
+            },
+        ];
+        let raw_bytes: Vec<u8> = w.iter().flat_map(|x| x.to_le_bytes()).collect();
+        let anchor = Bf16ProjectionAnchor {
+            root: tree.root(),
+            raw_sha512: sha512(&raw_bytes),
+            weight_grid,
+            rows: 2,
+            k: 4,
+            low_output_bits: 1,
+            levels,
+            source_ids: vec![19, 20],
+        };
+        let activations = vec![
+            vec![0x3f80, 0x3f80, 0x0000, 0x3f80],
+            vec![0x4300, 0x0000, 0x3f00, 0xbf80],
+        ];
+        let served: Vec<Vec<u16>> = activations
+            .iter()
+            .map(|x| {
+                vec![
+                    bf16_dot(&w[0..4], x).unwrap().bits,
+                    bf16_dot(&w[4..8], x).unwrap().bits,
+                ]
+            })
+            .collect();
+        let diags = vec![vec![5i32, 1, 1, 0], vec![-5i32, 2, 0, 0, -3, 0]];
+        let ctx = PublicProjectionContext {
+            registry_sha512: [0x05; 64],
+            request_sha512: [0x07; 64],
+            source_slot: 2,
+            output_row_offset: 0,
+        };
+        let grids: Vec<Bf16DigitGrid> = activations
+            .iter()
+            .map(|x| Bf16DigitGrid::from_words(x).unwrap())
+            .collect();
+        let flat_words: Vec<u16> = served.iter().flatten().copied().collect();
+        let mut e0s = Vec::new();
+        let mut flat_diags = Vec::new();
+        for (d, &g) in diags.iter().zip(&grids) {
+            let width = weight_grid.len() + g.len() - 1;
+            let e0 = weight_grid.exponent() + g.exponent();
+            for row in d.chunks_exact(width) {
+                flat_diags.push(row.to_vec());
+                e0s.push(e0);
+            }
+        }
+        let preview =
+            build_carry_collapse_witness(&flat_diags, &e0s, 4, &flat_words, false).unwrap();
+        let (wit_levels, wit_source_ids) = default_witness_pcs_schedule(
+            preview.committed_column_count(),
+            preview.padded_rows,
+            300,
+        );
+        let wit_base_salts =
+            vec![[0x31; 64]; 1usize << (wit_levels[0].log_cols + wit_levels[0].blowup_bits)];
+        let wit_succ_salts = wit_levels[1..]
+            .iter()
+            .map(|l| vec![[0x32; 64]; 1usize << (l.log_cols + l.blowup_bits)])
+            .collect();
+        let w_succ_salts = vec![vec![[0x20; 64]; 16]];
+        let limits = WireLimits::default();
+        let receipt = anchor
+            .prove_succinct_projection(
+                &ctx,
+                &activations,
+                &served,
+                &diags,
+                &CpuReferenceGpuBackend,
+                &packed_weights,
+                &tree,
+                &columns.as_slice(),
+                w_succ_salts,
+                &wit_levels,
+                &wit_source_ids,
+                wit_base_salts,
+                wit_succ_salts,
+                false,
+                &limits,
+            )
+            .unwrap();
+        Fixture {
+            anchor,
+            ctx,
+            activations,
+            served,
+            receipt,
+            wit_levels,
+            wit_source_ids,
+        }
+    }
+
+    #[test]
+    fn nc17_11_dual_pass_obry_toctou_swap_rejected() {
+        let fx = build_valid_receipt();
+        let limits = WireLimits::default();
+        let pass1_hy = obry_frame_digest(&fx.receipt.obry);
+        assert_eq!(
+            fx.anchor
+                .verify_succinct_projection(
+                    &fx.ctx,
+                    &fx.activations,
+                    &fx.receipt,
+                    Some(&pass1_hy),
+                    &fx.wit_levels,
+                    &fx.wit_source_ids,
+                    &limits,
+                )
+                .unwrap(),
+            fx.served
+        );
+
+        // Swap OBRY in Pass 2 with a different valid finite OBRY frame!
+        let mut swapped_served = fx.served.clone();
+        swapped_served[0][0] ^= 0x0001;
+        let swapped_obry = encode_obry_v1(&swapped_served, 2, 1024).unwrap();
+        let swapped_receipt = SuccinctProjectionReceipt {
+            obry: swapped_obry,
+            obrs: fx.receipt.obrs.clone(),
+            obpo: fx.receipt.obpo.clone(),
+        };
+
+        // Rejected with Pass-1 pinned digest AND rejected even without pinned digest (via Hy binding).
+        assert!(fx
+            .anchor
+            .verify_succinct_projection(
+                &fx.ctx,
+                &fx.activations,
+                &swapped_receipt,
+                Some(&pass1_hy),
+                &fx.wit_levels,
+                &fx.wit_source_ids,
+                &limits,
+            )
+            .is_err());
+        assert!(fx
+            .anchor
+            .verify_succinct_projection(
+                &fx.ctx,
+                &fx.activations,
+                &swapped_receipt,
+                None,
+                &fx.wit_levels,
+                &fx.wit_source_ids,
+                &limits,
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn nc17_12_end_to_end_obrs_obpo_tamper_and_zk_flag_rejected() {
+        let fx = build_valid_receipt();
+        let limits = WireLimits::default();
+        let pass1_hy = obry_frame_digest(&fx.receipt.obry);
+
+        // 1. Non-zero reserved header bytes in OBRS and OBPO v3 rejected.
+        for idx in [5usize, 6, 7] {
+            let mut bad_obrs = fx.receipt.clone();
+            bad_obrs.obrs[idx] = 0x01;
+            assert!(fx
+                .anchor
+                .verify_succinct_projection(
+                    &fx.ctx,
+                    &fx.activations,
+                    &bad_obrs,
+                    Some(&pass1_hy),
+                    &fx.wit_levels,
+                    &fx.wit_source_ids,
+                    &limits,
+                )
+                .is_err());
+
+            let mut bad_obpo = fx.receipt.clone();
+            bad_obpo.obpo[idx] = 0x01;
+            assert!(fx
+                .anchor
+                .verify_succinct_projection(
+                    &fx.ctx,
+                    &fx.activations,
+                    &bad_obpo,
+                    Some(&pass1_hy),
+                    &fx.wit_levels,
+                    &fx.wit_source_ids,
+                    &limits,
+                )
+                .is_err());
+        }
+
+        // 2. Setting RegimeFlags::ZK_TV0 on Stage A OBRS payload rejected with ConfidentialProfileUnavailable.
+        let mut zk_receipt = fx.receipt.clone();
+        zk_receipt.obrs[16 + 3] |= RegimeFlags::ZK_TV0;
+        let err_zk = fx
+            .anchor
+            .verify_succinct_projection(
+                &fx.ctx,
+                &fx.activations,
+                &zk_receipt,
+                Some(&pass1_hy),
+                &fx.wit_levels,
+                &fx.wit_source_ids,
+                &limits,
+            )
+            .unwrap_err();
+        assert!(matches!(
+            err_zk,
+            OboroError::Verify(VerifyError::ConfidentialProfileUnavailable)
+        ));
+
+        // 3. Bit-flip in OBRS proof body (sumcheck / GKR / witness Merkle proof) rejected.
+        for pos in [
+            16 + 20,
+            fx.receipt.obrs.len() / 2,
+            fx.receipt.obrs.len() - 1,
+        ] {
+            let mut tampered = fx.receipt.clone();
+            tampered.obrs[pos] ^= 0x01;
+            assert!(fx
+                .anchor
+                .verify_succinct_projection(
+                    &fx.ctx,
+                    &fx.activations,
+                    &tampered,
+                    Some(&pass1_hy),
+                    &fx.wit_levels,
+                    &fx.wit_source_ids,
+                    &limits,
+                )
+                .is_err());
+        }
+
+        // 4. Bit-flip in OBPO v3 weight PCS opening rejected.
+        for pos in [
+            16 + 10,
+            fx.receipt.obpo.len() / 2,
+            fx.receipt.obpo.len() - 1,
+        ] {
+            let mut tampered = fx.receipt.clone();
+            tampered.obpo[pos] ^= 0x01;
+            assert!(fx
+                .anchor
+                .verify_succinct_projection(
+                    &fx.ctx,
+                    &fx.activations,
+                    &tampered,
+                    Some(&pass1_hy),
+                    &fx.wit_levels,
+                    &fx.wit_source_ids,
+                    &limits,
+                )
+                .is_err());
+        }
+
+        // 5. Context tamper (source_slot swap) rejected even with valid OBRY/OBRS/OBPO.
+        let bad_ctx = PublicProjectionContext {
+            source_slot: fx.ctx.source_slot + 1,
+            ..fx.ctx
+        };
+        assert!(fx
+            .anchor
+            .verify_succinct_projection(
+                &bad_ctx,
+                &fx.activations,
+                &fx.receipt,
+                Some(&pass1_hy),
+                &fx.wit_levels,
+                &fx.wit_source_ids,
+                &limits,
+            )
+            .is_err());
+    }
+}

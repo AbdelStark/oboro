@@ -1,0 +1,307 @@
+//! Succinct BF16 single-rounding argument (`OBRS` v1, RFC-0015).
+//!
+//! Proves `Y[p, o] = R_CR(sum_k W[o, k] * X[p, k])` directly against the
+//! registered radix-128 weight opening (`C(z) - L(z) = D_even(z) + (128 - z) Q(z)`)
+//! with radix-`128^2` (`16,384`) residual limbs, wrap-free `M31` carries
+//! (`Narrow16` -> `Wide23` zero-abort deterministic escalation), unified degree-3
+//! rounding sumcheck, `Q49-1r` binary fraction-tree GKR range proofs (`range_16`
+//! and `range_14`), and multi-point evaluation folding into one Circle-Ligerito
+//! witness opening claim.
+
+mod cell;
+mod sumcheck;
+
+pub use cell::{
+    bf16_rounding_cell, build_carry_collapse_witness, Bf16RoundingCell, CarryCollapseWitness,
+    CarryRegime, CellBoundaryMode, CARRY_RADIX, MAX_CARRY_DEPTH, MAX_DIAGONALS,
+    MAX_LOOKUP_PARTITION_SIZE, MAX_M_TOP, NARROW16_BIAS, RANGE14_TABLE_LEN, RANGE16_TABLE_LEN,
+    RESIDUAL_RADIX, WIDE23_BIAS,
+};
+pub use sumcheck::{
+    build_eq_table_lsb, eval_eq_point, eval_mle_m31_lsb, hash_mu_stack, powers,
+    prove_succinct_bf16_rounding, reject_table_pole, verify_succinct_bf16_rounding, CellMleEvals,
+    FractionLayerProof, FractionPair, PublicServedOutputOracle, RangeLookupGkrProof,
+    RoundingOutputOracle, SuccinctRoundingOpeningClaim, SuccinctRoundingProof,
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::native_fp::{accumulator::ExactDot, Bf16ProjectionContractions};
+    use oboro_core::{
+        ArithmeticProfile, Ext16M31 as F, ObroHeader, RegimeFlags, Transcript512, M31,
+    };
+
+    fn fresh_transcript() -> Transcript512 {
+        let mut tr = Transcript512::new(b"OBORO-succinct-bf16-rounding-ext16-v1");
+        let flags = RegimeFlags::from_bits_checked(0).expect("public Stage A flags");
+        let header = ObroHeader::new(ArithmeticProfile::ExactCqis16M31Td, flags, 0).encode();
+        tr.absorb_wire_header(&header).unwrap();
+        tr.absorb_phase1_root(b"registered-digit-codeword", &[0x55; 64])
+            .unwrap();
+        tr
+    }
+
+    fn eval_diagonals_vw(diagonals: &[Vec<i32>], r_idx: &[F], z: F) -> F {
+        let eq = build_eq_table_lsb(r_idx);
+        let max_s = diagonals.iter().map(Vec::len).max().unwrap_or(0);
+        let z_pows = powers(z, max_s);
+        diagonals
+            .iter()
+            .enumerate()
+            .fold(F::ZERO, |acc, (row_idx, row)| {
+                let poly = row.iter().zip(&z_pows).fold(F::ZERO, |s, (&c, &zp)| {
+                    s + zp.scale_m31(M31::from_i64(i64::from(c)))
+                });
+                acc + eq[row_idx] * poly
+            })
+    }
+
+    fn eval_batched_witness(witness: &CarryCollapseWitness, r_pcs: &[F], eta_col: F) -> F {
+        let cols = witness.committed_columns();
+        let cp = powers(eta_col, cols.len());
+        cols.iter().zip(&cp).fold(F::ZERO, |acc, (col, &p)| {
+            acc + p * eval_mle_m31_lsb(col, r_pcs)
+        })
+    }
+
+    #[test]
+    fn exhaustive_bf16_cells_match_exact_dot_oracle_and_reject_nonfinite() {
+        for raw in 0x7F80u16..=0x7FFF {
+            assert!(bf16_rounding_cell(raw, -266, 16, 75).is_err());
+            assert!(bf16_rounding_cell(raw | 0x8000, -266, 16, 75).is_err());
+        }
+        // Check coarse-grid -0 infeasibility and +0 singleton with M_top = 1.
+        for e0 in [-133, -10, 0, 120] {
+            assert!(bf16_rounding_cell(0x8000, e0, 16_384, 1).is_err());
+            let pos0 = bf16_rounding_cell(0x0000, e0, 16_384, 1).unwrap();
+            assert_eq!(
+                (pos0.u_top, pos0.m_top, pos0.mode),
+                (0, 1, CellBoundaryMode::ClosedOpen)
+            );
+        }
+        // -0 at e0 = -134 is exact singleton {-1}.
+        let neg0_134 = bf16_rounding_cell(0x8000, -134, 16_384, 1).unwrap();
+        assert_eq!(neg0_134.l_digits, [-1, 0, 0]);
+        assert_eq!(neg0_134.m_top, 1);
+
+        // Exhaustively check all 65,280 finite BF16 words at representative grids.
+        for raw in 0u16..0x7F80 {
+            let exp = (raw >> 7) & 0xFF;
+            let unit = i32::from(exp.max(1)) - 134;
+            for sign in [0u16, 0x8000] {
+                let word = raw | sign;
+                for e0 in [unit - 2, unit - 1, unit] {
+                    if !(-266..=254).contains(&e0) {
+                        continue;
+                    }
+                    let cell = match bf16_rounding_cell(word, e0, 16_384, 75) {
+                        Ok(c) => c,
+                        Err(_) => continue,
+                    };
+                    assert!((1..=MAX_M_TOP).contains(&cell.m_top));
+                    // Reconstruct L_base in i128 (here sh <= 2, so exact in i128).
+                    let l_base: i128 = (0..3).fold(0i128, |acc, off| {
+                        acc + i128::from(cell.l_digits[off])
+                            * 128i128.pow((cell.l_start + off) as u32)
+                    });
+                    let w_raw = i128::from(cell.m_top) * 16_384i128.pow(cell.u_top as u32);
+                    let (l_int, u_int) = match cell.mode {
+                        CellBoundaryMode::ClosedClosed => (l_base, l_base + w_raw),
+                        CellBoundaryMode::OpenOpen => (l_base + 1, l_base + w_raw - 1),
+                        CellBoundaryMode::ClosedOpen => (l_base, l_base + w_raw - 1),
+                    };
+                    let round = |v: i128| {
+                        let mut dot = ExactDot::default();
+                        dot.add(v, e0).unwrap();
+                        dot.round_bf16()
+                    };
+                    assert_eq!(round(l_int).unwrap(), word);
+                    assert_eq!(round(u_int).unwrap(), word);
+                    assert_ne!(round(l_int - 1).ok(), Some(word));
+                    assert_ne!(round(u_int + 1).ok(), Some(word));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn power_of_two_clamp_regression_for_neg_zero_at_exact_carry_depth() {
+        // Regression from security-gate #27: s_p = 1, e_0 = -175, K = 16,384, Y = -0 (0x8000).
+        for e0 in [-266, -200, -175, -174, -150, -135, -134] {
+            let w_neg =
+                build_carry_collapse_witness(&[vec![-1]], &[e0], 16_384, &[0x8000], true).unwrap();
+            assert_eq!(w_neg.carry_depth, 5);
+            let w_pos =
+                build_carry_collapse_witness(&[vec![0]], &[e0], 16_384, &[0x0000], true).unwrap();
+            assert_eq!(w_pos.carry_depth, 5);
+        }
+    }
+
+    #[test]
+    fn end_to_end_prove_verify_narrow16_wide23_and_adversarial_boundaries() {
+        // Batch combining:
+        // 0: exact midpoint 1 + 2^-8 -> 0x3f80 (CC, aux=1)
+        // 1: midpoint + 2^-266 sticky bit -> 0x3f81 (OO, aux=inv)
+        // 2: exact 0 -> +0 (CC)
+        // 3: -2^-266 -> -0 (CO clamped)
+        // 4: power-of-two lower midpoint 1 - 2^-9 -> 0x3f80 (CC, M_top = 3 * 2^r)
+        // 5: 1 - 2^-9 - 2^-266 -> 0x3f7f (OO)
+        // 6: max finite below overflow 511*2^119 - 2^-266 -> 0x7f7f (OO)
+        let mut row1 = vec![0i32; 37];
+        row1[0] = 1;
+        row1[36] = 257 * 64; // 257 * 2^-8 + 2^-266 on e0 = -266
+
+        let mut row4 = vec![0i32; 37];
+        row4[36] = 511 * 32; // 511 * 2^-9 on e0 = -266
+
+        let mut row5 = vec![0i32; 37];
+        row5[0] = -1;
+        row5[36] = 511 * 32; // 511 * 2^-9 - 2^-266 on e0 = -266
+
+        let mut row6 = vec![0i32; 56];
+        row6[0] = -1;
+        row6[55] = 511; // 511 * 2^119 - 2^-266 on e0 = -266
+
+        let diags = vec![vec![257], row1, vec![0], vec![-1], row4, row5, row6];
+        let e0s = vec![-8, -266, -266, -266, -266, -266, -266];
+        let words = vec![0x3F80, 0x3F81, 0x0000, 0x8000, 0x3F80, 0x3F7F, 0x7F7F];
+        let s_ps: Vec<usize> = diags.iter().map(Vec::len).collect();
+
+        for force_wide23 in [false, true] {
+            let witness =
+                build_carry_collapse_witness(&diags, &e0s, 4_096, &words, force_wide23).unwrap();
+            assert_eq!(
+                witness.regime,
+                if force_wide23 {
+                    CarryRegime::Wide23
+                } else {
+                    CarryRegime::Narrow16
+                }
+            );
+            let oracle = PublicServedOutputOracle::from_served_words(
+                &words,
+                &e0s,
+                4_096,
+                &s_ps,
+                witness.u_limbs,
+                witness.carry_depth,
+            )
+            .unwrap();
+            let wit_root = [0xA5; 64];
+            let mut p_tr = fresh_transcript();
+            let (v_w, proof, p_open) =
+                prove_succinct_bf16_rounding(&mut p_tr, &witness, &oracle, wit_root, |r_idx, z| {
+                    Ok(eval_diagonals_vw(&diags, r_idx, z))
+                })
+                .unwrap();
+
+            let mut v_tr = fresh_transcript();
+            let v_open = verify_succinct_bf16_rounding(&mut v_tr, &proof, &oracle, v_w).unwrap();
+            assert_eq!(p_open, v_open);
+            assert_eq!(
+                eval_batched_witness(&witness, &v_open.r_pcs, v_open.eta_col),
+                v_open.value
+            );
+        }
+    }
+
+    #[test]
+    fn automatic_zero_abort_escalation_to_wide23_at_max_k_16384() {
+        // C_0 = 2 * 16_384 * 127^2 = 528_515_072 forces |q_0| > 4,129,000 >> 32,768.
+        let c0 = 2 * 16_384 * 127 * 127;
+        let mut dot = ExactDot::default();
+        dot.add(i128::from(c0), -40).unwrap();
+        let expected_y = dot.round_bf16().unwrap();
+
+        let diags = vec![vec![c0], vec![-c0]];
+        let expected_neg = expected_y ^ 0x8000;
+        let e0s = vec![-40, -40];
+        let words = vec![expected_y, expected_neg];
+        let s_ps = vec![1, 1];
+
+        let witness = build_carry_collapse_witness(&diags, &e0s, 16_384, &words, false).unwrap();
+        assert_eq!(witness.regime, CarryRegime::Wide23);
+        let oracle = PublicServedOutputOracle::from_served_words(
+            &words,
+            &e0s,
+            16_384,
+            &s_ps,
+            witness.u_limbs,
+            witness.carry_depth,
+        )
+        .unwrap();
+        let mut p_tr = fresh_transcript();
+        let (v_w, proof, p_open) =
+            prove_succinct_bf16_rounding(&mut p_tr, &witness, &oracle, [0x33; 64], |r_idx, z| {
+                Ok(eval_diagonals_vw(&diags, r_idx, z))
+            })
+            .unwrap();
+        let mut v_tr = fresh_transcript();
+        let v_open = verify_succinct_bf16_rounding(&mut v_tr, &proof, &oracle, v_w).unwrap();
+        assert_eq!(p_open, v_open);
+        assert_eq!(
+            eval_batched_witness(&witness, &v_open.r_pcs, v_open.eta_col),
+            v_open.value
+        );
+    }
+
+    #[test]
+    fn differential_against_bf16_projection_contractions_oracle() {
+        // Deterministic PRNG producing 64 rows x K=64 finite BF16 contractions.
+        let mut state = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next_bf16 = || {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            let raw = (state >> 48) as u16;
+            // Map exponent into [110, 134] (realistic LLM magnitudes) and occasional subnormals/zeros.
+            if raw & 0x1F == 0 {
+                return if raw & 0x8000 != 0 { 0x8000 } else { 0x0000 };
+            }
+            let sign = raw & 0x8000;
+            let exp = 110 + ((raw >> 7) % 25);
+            let frac = raw & 0x7F;
+            sign | (exp << 7) | frac
+        };
+
+        let k = 64;
+        let rows = 37; // deliberately non-power-of-two!
+        let weights: Vec<u16> = (0..rows * k).map(|_| next_bf16()).collect();
+        let input: Vec<u16> = (0..k).map(|_| next_bf16()).collect();
+        let contr = Bf16ProjectionContractions::from_operands(&weights, &input).unwrap();
+        let flat_diags = contr.diagonals().unwrap();
+        let width = contr.weight_grid.len() + contr.input_grid.len() - 1;
+        let diags: Vec<Vec<i32>> = flat_diags.chunks_exact(width).map(|c| c.to_vec()).collect();
+        let e0 = contr.weight_grid.exponent() + contr.input_grid.exponent();
+        let e0s = vec![e0; rows];
+        let s_ps = vec![width; rows];
+
+        let witness =
+            build_carry_collapse_witness(&diags, &e0s, k, &contr.output_bits, false).unwrap();
+        assert_eq!(witness.padded_rows, 64);
+        assert_eq!(witness.regime, CarryRegime::Narrow16);
+        let oracle = PublicServedOutputOracle::from_served_words(
+            &contr.output_bits,
+            &e0s,
+            k,
+            &s_ps,
+            witness.u_limbs,
+            witness.carry_depth,
+        )
+        .unwrap();
+        let mut p_tr = fresh_transcript();
+        let (v_w, proof, p_open) =
+            prove_succinct_bf16_rounding(&mut p_tr, &witness, &oracle, [0x77; 64], |r_idx, z| {
+                Ok(eval_diagonals_vw(&diags, r_idx, z))
+            })
+            .unwrap();
+        let mut v_tr = fresh_transcript();
+        let v_open = verify_succinct_bf16_rounding(&mut v_tr, &proof, &oracle, v_w).unwrap();
+        assert_eq!(p_open, v_open);
+        assert_eq!(
+            eval_batched_witness(&witness, &v_open.r_pcs, v_open.eta_col),
+            v_open.value
+        );
+    }
+}
