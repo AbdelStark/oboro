@@ -13,12 +13,12 @@ use super::obrs_packed::{read_ext16_packed31, EXT16_PACKED_BYTES};
 use super::stage_b::decode_obrb_v2;
 #[cfg(feature = "proving")]
 use super::stage_b::{commit_stage_b_witness_matrix, encode_obrb_v2};
-#[cfg(feature = "proving")]
-use super::succinct::write_f;
 use super::succinct::{
     build_weight_opening_vectors, joint_context_digest, read_f, witness_compact_l0_layout,
     witness_pcs_weights,
 };
+#[cfg(feature = "proving")]
+use super::succinct::{fold_witness_coeff_rows, write_f};
 #[cfg(feature = "proving")]
 use super::wire::{begin_frame, check_size};
 use super::wire::{invalid, open_frame, HEADER_BYTES};
@@ -552,17 +552,7 @@ pub fn prove_stage_b_chunk(
         limits,
     )?;
     let phys_cols = 1usize << wit_levels[0].log_cols;
-    let mut wit_folded = vec![F::ZERO; phys_cols];
-    for (row, &rw) in wit_commit.coeff_rows.iter().zip(&wit_row_weights) {
-        if rw == F::ZERO {
-            continue;
-        }
-        for (dst, &cell) in wit_folded.iter_mut().zip(row.iter()) {
-            if cell != M31::ZERO {
-                *dst += rw.scale_m31(cell);
-            }
-        }
-    }
+    let wit_folded = fold_witness_coeff_rows(&wit_commit.coeff_rows, &wit_row_weights, phys_cols);
     let wit_claim = PublicRecursiveClaim {
         levels: wit_levels,
         source_ids: wit_source_ids,
@@ -805,16 +795,12 @@ pub fn verify_stage_b_chunk(
         running_weights: &wit_col_weights,
         value: open_claim.value,
     };
-    wit_claim.verify_encoded_compact(&mut tr, wit_pcs_body, Some(wit_l0_layout), &nested)?;
-
-    // Verify all T compact OBPO v3 registered weight openings against (r_idx_t, z, v_w_tiles[t]).
     let batch_digest = batch_tiles_digest(&anchors, &hcs, positions, max_row_bits);
-    for (t, ((tile, obpo_bytes), (&v_w_t, r_idx_t))) in tiles
-        .iter()
-        .zip(&receipt.obpo_per_tile)
-        .zip(v_w_tiles.iter().zip(&tile_r_indices))
-        .enumerate()
-    {
+    let verify_tile_obpo = |t: usize| -> Result<(), OboroError> {
+        let tile = &tiles[t];
+        let obpo_bytes = &receipt.obpo_per_tile[t];
+        let v_w_t = v_w_tiles[t];
+        let r_idx_t = &tile_r_indices[t];
         let mut obpo_cur = open_frame(obpo_bytes, OBPO_MAGIC, 3, cap)?;
         let obpo_body = obpo_cur.read_exact(obpo_cur.remaining())?;
         if obpo_body.is_empty() {
@@ -844,6 +830,45 @@ pub fn verify_stage_b_chunk(
         tile.anchor
             .claim(&w_rows, &w_cols, v_w_t)
             .verify_encoded_compact(&mut obpo_tr, obpo_body, Some(w_l0_layouts[t]), &nested)?;
+        Ok(())
+    };
+
+    // Verify witness PCS and all T independent compact OBPO v3 weight openings in parallel,
+    // checking errors strictly in canonical order (witness first, then tiles 0..T).
+    if cfg!(miri) || tiles.is_empty() {
+        wit_claim.verify_encoded_compact(&mut tr, wit_pcs_body, Some(wit_l0_layout), &nested)?;
+        for t in 0..tiles.len() {
+            verify_tile_obpo(t)?;
+        }
+    } else {
+        let (wit_res, tile_results) = std::thread::scope(|scope| {
+            let wit_handle = scope.spawn(move || {
+                wit_claim.verify_encoded_compact(
+                    &mut tr,
+                    wit_pcs_body,
+                    Some(wit_l0_layout),
+                    &nested,
+                )
+            });
+            let tile_handles: Vec<_> = (0..tiles.len())
+                .map(|t| {
+                    let f = &verify_tile_obpo;
+                    scope.spawn(move || f(t))
+                })
+                .collect();
+            let wit_r = wit_handle
+                .join()
+                .unwrap_or_else(|e| std::panic::resume_unwind(e));
+            let tiles_r: Vec<Result<(), OboroError>> = tile_handles
+                .into_iter()
+                .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+                .collect();
+            (wit_r, tiles_r)
+        });
+        wit_res?;
+        for r in tile_results {
+            r?;
+        }
     }
 
     Ok(StageBChunkVerifiedCommitment {

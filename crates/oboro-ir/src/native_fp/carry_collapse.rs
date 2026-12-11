@@ -310,4 +310,116 @@ mod tests {
             v_open.value
         );
     }
+
+    #[test]
+    fn parallel_and_soa_stage_a_and_stage_b_large_batch_parity() {
+        // Ragged 3,000-row batch (padded = 4,096) crossing every parallel worker threshold
+        // and 8-wide SoA Ext16M31 block across both Narrow16/Wide23 Stage A and multi-grid Stage B.
+        let live_rows = 3_000usize; // 750 positions * 4 rows/pos (row_bits = 2)
+        let row_bits = 2u32;
+        let positions = live_rows / (1usize << row_bits);
+        let k = 64usize;
+        let mut pos_grids = Vec::with_capacity(positions);
+        let mut diags = Vec::with_capacity(live_rows);
+        let mut e0s = Vec::with_capacity(live_rows);
+        let mut words = Vec::with_capacity(live_rows);
+        let mut s_ps = Vec::with_capacity(live_rows);
+        let mut state = 0x517C_C1B7_2722_0A95u64;
+        for p in 0..positions {
+            let (e0, width) = if p % 2 == 0 { (-14, 3) } else { (-10, 4) };
+            pos_grids.push((e0, width));
+            for _ in 0..(1usize << row_bits) {
+                let mut row = Vec::with_capacity(width);
+                let mut exact = ExactDot::default();
+                for s in 0..width {
+                    state = state
+                        .wrapping_mul(6_364_136_223_846_793_005)
+                        .wrapping_add(1);
+                    let raw = ((state >> 48) as i32 % 401) - 200;
+                    row.push(raw);
+                    exact.add(i128::from(raw), e0 + 7 * (s as i32)).unwrap();
+                }
+                let y = exact.round_bf16().unwrap();
+                diags.push(row);
+                e0s.push(e0);
+                words.push(y);
+                s_ps.push(width);
+            }
+        }
+
+        // 1. Stage A Narrow16 (N=4,096) + Wide23 (N=2,048) parity + direct mu_16/mu_14 histogram match.
+        for (force_wide23, rows_n) in [(false, live_rows), (true, 1_100usize)] {
+            let witness = build_carry_collapse_witness(
+                &diags[..rows_n],
+                &e0s[..rows_n],
+                k,
+                &words[..rows_n],
+                force_wide23,
+            )
+            .unwrap();
+            assert_eq!(witness.padded_rows, rows_n.next_power_of_two());
+            let q16 = witness.build_range16_queries().unwrap();
+            let mut h16 = vec![0u32; RANGE16_TABLE_LEN];
+            for &v in &q16 {
+                h16[v.value() as usize] += 1;
+            }
+            for (a, &b) in h16.iter().zip(&witness.mu_16) {
+                assert_eq!(*a, b.value());
+            }
+            let q14 = witness.build_range14_queries().unwrap();
+            let mut h14 = vec![0u32; RANGE14_TABLE_LEN];
+            for &v in &q14 {
+                h14[v.value() as usize] += 1;
+            }
+            for (a, &b) in h14.iter().zip(&witness.mu_14) {
+                assert_eq!(*a, b.value());
+            }
+            let oracle = PublicServedOutputOracle::from_served_words(
+                &words[..rows_n],
+                &e0s[..rows_n],
+                k,
+                &s_ps[..rows_n],
+                witness.u_limbs,
+                witness.carry_depth,
+            )
+            .unwrap();
+            let mut p_tr = fresh_transcript();
+            let (v_w, proof, p_open) = prove_succinct_bf16_rounding(
+                &mut p_tr,
+                &witness,
+                &oracle,
+                [0x42; 64],
+                |r_idx, z| Ok(eval_diagonals_vw(&diags[..rows_n], r_idx, z)),
+            )
+            .unwrap();
+            let mut v_tr = fresh_transcript();
+            let v_open = verify_succinct_bf16_rounding(&mut v_tr, &proof, &oracle, v_w).unwrap();
+            assert_eq!(p_open, v_open);
+            assert_eq!(
+                eval_batched_witness(&witness, &v_open.r_pcs, v_open.eta_col),
+                v_open.value
+            );
+        }
+
+        // 2. Stage B multi-grid ragged committed-output parity.
+        let inner = build_carry_collapse_witness(&diags, &e0s, k, &words, false).unwrap();
+        let sched = StageBGridSchedule::from_position_grids(&pos_grids, row_bits).unwrap();
+        assert_eq!(sched.unique_grids.len(), 2);
+        let sb = StageBWitness::new(inner, &words, &sched).unwrap();
+        let mut p_tr = fresh_transcript();
+        let (v_w, sb_proof, p_open) =
+            prove_stage_b_committed_rounding(&mut p_tr, &sb, &sched, [0x99; 64], |r_idx, z| {
+                Ok(eval_diagonals_vw(&diags, r_idx, z))
+            })
+            .unwrap();
+        let mut v_tr = fresh_transcript();
+        let v_open = verify_stage_b_committed_rounding(&mut v_tr, &sb_proof, &sched, v_w).unwrap();
+        assert_eq!(p_open, v_open);
+        let cols = sb.committed_columns();
+        let cp = powers(v_open.eta_col, cols.len());
+        let expected_val = cols.iter().zip(&cp).fold(F::ZERO, |acc, (col, &p)| {
+            acc + p * eval_mle_m31_lsb(col, &v_open.r_pcs)
+        });
+        assert_eq!(expected_val, v_open.value);
+    }
 }

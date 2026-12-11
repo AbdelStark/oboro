@@ -362,6 +362,538 @@ impl Ext16M31 {
         [interp64(&t0), interp64(&t1), interp64(&t2)]
     }
 
+    /// Expand one LSB equality layer in-place: `hi[i] = lo[i] * r; lo[i] -= hi[i]`
+    /// using 8-wide SoA Toom-4/Karatsuba with hoisted `eval64(r)`.
+    pub fn expand_eq_layer(lo: &mut [Self], hi: &mut [Self], r: Self) {
+        assert_eq!(lo.len(), hi.len());
+        let len = lo.len();
+        if len == 0 {
+            return;
+        }
+        let ec_raw = eval64(r);
+        let ec: [M31; 63] = core::array::from_fn(|j| M31::new(ec_raw[j]));
+        let full8 = len / 8 * 8;
+        for b in (0..full8).step_by(8) {
+            let va = load_ext16_x8(&lo[b..b + 8]);
+            let ea = eval63_x8(va);
+            let prod: [M31x8; 63] = core::array::from_fn(|j| ea[j].scale(ec[j]));
+            let vb = interp63_x8(&prod);
+            store_ext16_x8(vb, &mut hi[b..b + 8]);
+            store_ext16_x8(sub_ext16_x8(va, vb), &mut lo[b..b + 8]);
+        }
+        for (a, b) in lo[full8..].iter_mut().zip(&mut hi[full8..]) {
+            *b = *a * r;
+            *a -= *b;
+        }
+    }
+
+    /// Fold LSB-interleaved pairs into `dst`: `dst[j] = src[2*j] + r * (src[2*j+1] - src[2*j])`
+    /// using 8-wide SoA evaluation with hoisted `eval64(r)`.
+    pub fn fold_interleaved_pairs_into(src: &[Self], dst: &mut [Self], r: Self) {
+        assert_eq!(src.len(), dst.len() * 2);
+        let half = dst.len();
+        if half == 0 {
+            return;
+        }
+        let ec_raw = eval64(r);
+        let ec: [M31; 63] = core::array::from_fn(|j| M31::new(ec_raw[j]));
+        let full8 = half / 8 * 8;
+        for j in (0..full8).step_by(8) {
+            let (va, vb) = load_interleaved_x8(&src[2 * j..2 * j + 16]);
+            let ed = eval63_x8(sub_ext16_x8(vb, va));
+            let prod: [M31x8; 63] = core::array::from_fn(|k| ed[k].scale(ec[k]));
+            store_ext16_x8(add_ext16_x8(va, interp63_x8(&prod)), &mut dst[j..j + 8]);
+        }
+        for j in full8..half {
+            let a = src[2 * j];
+            dst[j] = a + (src[2 * j + 1] - a) * r;
+        }
+    }
+
+    /// In-place fold of LSB-interleaved pairs `table[j] = table[2*j] + r * (table[2*j+1] - table[2*j])`
+    /// using 8-wide SoA evaluation with hoisted `eval64(r)`.
+    pub fn fold_interleaved_pairs_in_place(table: &mut [Self], r: Self) {
+        assert_eq!(table.len() % 2, 0);
+        let half = table.len() / 2;
+        if half == 0 {
+            return;
+        }
+        let ec_raw = eval64(r);
+        let ec: [M31; 63] = core::array::from_fn(|j| M31::new(ec_raw[j]));
+        let full8 = half / 8 * 8;
+        // Safe in-place: `j..j+8` always lies at or below `2*j..2*j+16` (strictly behind after j=0).
+        for j in (0..full8).step_by(8) {
+            let (va, vb) = load_interleaved_x8(&table[2 * j..2 * j + 16]);
+            let ed = eval63_x8(sub_ext16_x8(vb, va));
+            let prod: [M31x8; 63] = core::array::from_fn(|k| ed[k].scale(ec[k]));
+            store_ext16_x8(add_ext16_x8(va, interp63_x8(&prod)), &mut table[j..j + 8]);
+        }
+        for j in full8..half {
+            let a = table[2 * j];
+            table[j] = a + (table[2 * j + 1] - a) * r;
+        }
+    }
+
+    /// Fold LSB-interleaved fixed-width tuple rows `dst[j][c] = src[2*j][c] + r * (src[2*j+1][c] - src[2*j][c])`
+    /// using 8-wide SoA evaluation with hoisted `eval64(r)`.
+    pub fn fold_interleaved_array_into<const K: usize>(
+        src: &[[Self; K]],
+        dst: &mut [[Self; K]],
+        r: Self,
+    ) {
+        assert_eq!(src.len(), dst.len() * 2);
+        let half = dst.len();
+        if half == 0 {
+            return;
+        }
+        let ec_raw = eval64(r);
+        let ec: [M31; 63] = core::array::from_fn(|j| M31::new(ec_raw[j]));
+        let full8 = half / 8 * 8;
+        for j in (0..full8).step_by(8) {
+            let src_blk = &src[2 * j..2 * j + 16];
+            let dst_blk = &mut dst[j..j + 8];
+            for c in 0..K {
+                let evens: [Self; 8] = core::array::from_fn(|i| src_blk[2 * i][c]);
+                let odds: [Self; 8] = core::array::from_fn(|i| src_blk[2 * i + 1][c]);
+                let va = load_ext16_x8(&evens);
+                let vb = load_ext16_x8(&odds);
+                let ed = eval63_x8(sub_ext16_x8(vb, va));
+                let prod: [M31x8; 63] = core::array::from_fn(|k| ed[k].scale(ec[k]));
+                let mut out8 = [Self::ZERO; 8];
+                store_ext16_x8(add_ext16_x8(va, interp63_x8(&prod)), &mut out8);
+                for (slot, val) in dst_blk.iter_mut().zip(out8) {
+                    slot[c] = val;
+                }
+            }
+        }
+        for j in full8..half {
+            let a = src[2 * j];
+            let b = src[2 * j + 1];
+            dst[j] = core::array::from_fn(|c| a[c] + (b[c] - a[c]) * r);
+        }
+    }
+
+    /// Elementwise product `out[i] = a[i] * b[i]` using 8-wide SoA Toom-4/Karatsuba.
+    pub fn mul_slices_into(a: &[Self], b: &[Self], out: &mut [Self]) {
+        assert_eq!(a.len(), b.len());
+        assert_eq!(a.len(), out.len());
+        let full8 = a.len() / 8 * 8;
+        for i in (0..full8).step_by(8) {
+            let ea = eval63_x8(load_ext16_x8(&a[i..i + 8]));
+            let eb = eval63_x8(load_ext16_x8(&b[i..i + 8]));
+            let prod: [M31x8; 63] = core::array::from_fn(|j| ea[j].mul(eb[j]));
+            store_ext16_x8(interp63_x8(&prod), &mut out[i..i + 8]);
+        }
+        for ((dst, &x), &y) in out[full8..].iter_mut().zip(&a[full8..]).zip(&b[full8..]) {
+            *dst = x * y;
+        }
+    }
+
+    /// Fused multiply-accumulate `dst[i] += scalar * src[i]` using 8-wide SoA with hoisted `eval64(scalar)`.
+    pub fn add_scaled_slice(dst: &mut [Self], src: &[Self], scalar: Self) {
+        assert_eq!(dst.len(), src.len());
+        let len = dst.len();
+        if len == 0 {
+            return;
+        }
+        let ec_raw = eval64(scalar);
+        let ec: [M31; 63] = core::array::from_fn(|j| M31::new(ec_raw[j]));
+        let full8 = len / 8 * 8;
+        for i in (0..full8).step_by(8) {
+            let vd = load_ext16_x8(&dst[i..i + 8]);
+            let es = eval63_x8(load_ext16_x8(&src[i..i + 8]));
+            let prod: [M31x8; 63] = core::array::from_fn(|j| es[j].scale(ec[j]));
+            store_ext16_x8(add_ext16_x8(vd, interp63_x8(&prod)), &mut dst[i..i + 8]);
+        }
+        for (d, &s) in dst[full8..].iter_mut().zip(&src[full8..]) {
+            *d += scalar * s;
+        }
+    }
+
+    /// Join consecutive fraction pairs `dst[j] = (l.0 * r.1 + r.0 * l.1, l.1 * r.1)`
+    /// using 8-wide SoA evaluation (4 `eval63_x8` + 2 `interp63_x8` per 8 pairs).
+    pub fn fraction_join_pairs_into(src: &[(Self, Self)], dst: &mut [(Self, Self)]) {
+        assert_eq!(src.len(), dst.len() * 2);
+        let pairs = dst.len();
+        let full8 = pairs / 8 * 8;
+        for j in (0..full8).step_by(8) {
+            let blk = &src[2 * j..2 * j + 16];
+            let ln: [Self; 8] = core::array::from_fn(|i| blk[2 * i].0);
+            let ld: [Self; 8] = core::array::from_fn(|i| blk[2 * i].1);
+            let rn: [Self; 8] = core::array::from_fn(|i| blk[2 * i + 1].0);
+            let rd: [Self; 8] = core::array::from_fn(|i| blk[2 * i + 1].1);
+            let e_ln = eval63_x8(load_ext16_x8(&ln));
+            let e_ld = eval63_x8(load_ext16_x8(&ld));
+            let e_rn = eval63_x8(load_ext16_x8(&rn));
+            let e_rd = eval63_x8(load_ext16_x8(&rd));
+            let p_num: [M31x8; 63] =
+                core::array::from_fn(|k| e_ln[k].mul(e_rd[k]).add(e_rn[k].mul(e_ld[k])));
+            let p_den: [M31x8; 63] = core::array::from_fn(|k| e_ld[k].mul(e_rd[k]));
+            let mut out_num = [Self::ZERO; 8];
+            let mut out_den = [Self::ZERO; 8];
+            store_ext16_x8(interp63_x8(&p_num), &mut out_num);
+            store_ext16_x8(interp63_x8(&p_den), &mut out_den);
+            for i in 0..8 {
+                dst[j + i] = (out_num[i], out_den[i]);
+            }
+        }
+        for j in full8..pairs {
+            let (ln, ld) = src[2 * j];
+            let (rn, rd) = src[2 * j + 1];
+            dst[j] = (ln * rd + rn * ld, ld * rd);
+        }
+    }
+
+    /// Evaluate the GKR internal-layer cubic sum at `x in {0, 2, 3}`:
+    /// `sum_j eq_x * (ln_x * rd_x + ld_x * rc_x)` using 8-wide SoA linearity + wrap-free 4-product `u64` accumulation.
+    pub fn gkr_cubic_internal_sum(eq: &[Self], state: &[[Self; 4]]) -> [Self; 3] {
+        assert_eq!(eq.len(), state.len());
+        assert_eq!(eq.len() % 2, 0);
+        let half = eq.len() / 2;
+        let full8 = half / 8 * 8;
+        let mut acc0 = DotAcc63::new();
+        let mut acc2 = DotAcc63::new();
+        let mut acc3 = DotAcc63::new();
+        for j in (0..full8).step_by(8) {
+            let (eq_v0, eq_v1) = load_interleaved_x8(&eq[2 * j..2 * j + 16]);
+            let e_eq0 = eval63_x8(eq_v0);
+            let e_eq1 = eval63_x8(eq_v1);
+            let (e_eq2, e_eq3) = eval_interp023_x8(&e_eq0, &e_eq1);
+
+            let blk = &state[2 * j..2 * j + 16];
+            let load_col = |c: usize| -> ([M31x8; 63], [M31x8; 63], [M31x8; 63]) {
+                let evens: [Self; 8] = core::array::from_fn(|i| blk[2 * i][c]);
+                let odds: [Self; 8] = core::array::from_fn(|i| blk[2 * i + 1][c]);
+                let e0 = eval63_x8(load_ext16_x8(&evens));
+                let e1 = eval63_x8(load_ext16_x8(&odds));
+                let (e2, e3) = eval_interp023_x8(&e0, &e1);
+                (e0, e2, e3)
+            };
+            let (ln0, ln2, ln3) = load_col(0);
+            let (ld0, ld2, ld3) = load_col(1);
+            let (rd0, rd2, rd3) = load_col(2);
+            let (rc0, rc2, rc3) = load_col(3);
+
+            let inner0: [M31x8; 63] =
+                core::array::from_fn(|k| ln0[k].mul(rd0[k]).add(ld0[k].mul(rc0[k])));
+            let e_in0 = eval63_x8(interp63_x8(&inner0));
+            acc0.add_x8(&e_eq0, &e_in0);
+
+            let inner2: [M31x8; 63] =
+                core::array::from_fn(|k| ln2[k].mul(rd2[k]).add(ld2[k].mul(rc2[k])));
+            let e_in2 = eval63_x8(interp63_x8(&inner2));
+            acc2.add_x8(&e_eq2, &e_in2);
+
+            let inner3: [M31x8; 63] =
+                core::array::from_fn(|k| ln3[k].mul(rd3[k]).add(ld3[k].mul(rc3[k])));
+            let e_in3 = eval63_x8(interp63_x8(&inner3));
+            acc3.add_x8(&e_eq3, &e_in3);
+        }
+        let mut res = [acc0.finish(), acc2.finish(), acc3.finish()];
+        for j in full8..half {
+            let i0 = 2 * j;
+            let i1 = i0 + 1;
+            let interp = |a: Self, b: Self| {
+                let d = b - a;
+                let t2 = b + d;
+                [a, t2, t2 + d]
+            };
+            let eq_v = interp(eq[i0], eq[i1]);
+            let ln = interp(state[i0][0], state[i1][0]);
+            let ld = interp(state[i0][1], state[i1][1]);
+            let rd = interp(state[i0][2], state[i1][2]);
+            let rc = interp(state[i0][3], state[i1][3]);
+            for t in 0..3 {
+                res[t] += eq_v[t] * (ln[t] * rd[t] + ld[t] * rc[t]);
+            }
+        }
+        res
+    }
+
+    /// Evaluate the GKR leaf-layer cubic sum at `x in {0, 2, 3}`:
+    /// `sum_j eq_x * (rd_x + ld_x * rc_x)` using 8-wide SoA linearity + wrap-free 4-product `u64` accumulation.
+    pub fn gkr_cubic_leaf_sum(eq: &[Self], state: &[[Self; 3]]) -> [Self; 3] {
+        assert_eq!(eq.len(), state.len());
+        assert_eq!(eq.len() % 2, 0);
+        let half = eq.len() / 2;
+        let full8 = half / 8 * 8;
+        let mut acc0 = DotAcc63::new();
+        let mut acc2 = DotAcc63::new();
+        let mut acc3 = DotAcc63::new();
+        for j in (0..full8).step_by(8) {
+            let (eq_v0, eq_v1) = load_interleaved_x8(&eq[2 * j..2 * j + 16]);
+            let e_eq0 = eval63_x8(eq_v0);
+            let e_eq1 = eval63_x8(eq_v1);
+            let (e_eq2, e_eq3) = eval_interp023_x8(&e_eq0, &e_eq1);
+
+            let blk = &state[2 * j..2 * j + 16];
+            let load_eval = |c: usize| -> ([M31x8; 63], [M31x8; 63], [M31x8; 63]) {
+                let evens: [Self; 8] = core::array::from_fn(|i| blk[2 * i][c]);
+                let odds: [Self; 8] = core::array::from_fn(|i| blk[2 * i + 1][c]);
+                let e0 = eval63_x8(load_ext16_x8(&evens));
+                let e1 = eval63_x8(load_ext16_x8(&odds));
+                let (e2, e3) = eval_interp023_x8(&e0, &e1);
+                (e0, e2, e3)
+            };
+            let (ld0, ld2, ld3) = load_eval(0);
+            let (rc0, rc2, rc3) = load_eval(2);
+
+            let rd_evens: [Self; 8] = core::array::from_fn(|i| blk[2 * i][1]);
+            let rd_odds: [Self; 8] = core::array::from_fn(|i| blk[2 * i + 1][1]);
+            let rd_v0 = load_ext16_x8(&rd_evens);
+            let rd_v1 = load_ext16_x8(&rd_odds);
+            let rd_d = sub_ext16_x8(rd_v1, rd_v0);
+            let rd_v2 = add_ext16_x8(rd_v1, rd_d);
+            let rd_v3 = add_ext16_x8(rd_v2, rd_d);
+
+            let p0: [M31x8; 63] = core::array::from_fn(|k| ld0[k].mul(rc0[k]));
+            let e_in0 = eval63_x8(add_ext16_x8(rd_v0, interp63_x8(&p0)));
+            acc0.add_x8(&e_eq0, &e_in0);
+
+            let p2: [M31x8; 63] = core::array::from_fn(|k| ld2[k].mul(rc2[k]));
+            let e_in2 = eval63_x8(add_ext16_x8(rd_v2, interp63_x8(&p2)));
+            acc2.add_x8(&e_eq2, &e_in2);
+
+            let p3: [M31x8; 63] = core::array::from_fn(|k| ld3[k].mul(rc3[k]));
+            let e_in3 = eval63_x8(add_ext16_x8(rd_v3, interp63_x8(&p3)));
+            acc3.add_x8(&e_eq3, &e_in3);
+        }
+        let mut res = [acc0.finish(), acc2.finish(), acc3.finish()];
+        for j in full8..half {
+            let i0 = 2 * j;
+            let i1 = i0 + 1;
+            let interp = |a: Self, b: Self| {
+                let d = b - a;
+                let t2 = b + d;
+                [a, t2, t2 + d]
+            };
+            let eq_v = interp(eq[i0], eq[i1]);
+            let ld = interp(state[i0][0], state[i1][0]);
+            let rd = interp(state[i0][1], state[i1][1]);
+            let rc = interp(state[i0][2], state[i1][2]);
+            for t in 0..3 {
+                res[t] += eq_v[t] * (rd[t] + ld[t] * rc[t]);
+            }
+        }
+        res
+    }
+
+    /// Evaluate the interleaved quadratic sumcheck round `[sum_j a[2j]*b[2j], sum_j (2a[2j+1]-a[2j])*(2b[2j+1]-b[2j])]`
+    /// using 8-wide SoA linearity + wrap-free 4-product `u64` accumulation.
+    pub fn quad_round_interleaved_sum(a: &[Self], b: &[Self]) -> [Self; 2] {
+        assert_eq!(a.len(), b.len());
+        assert_eq!(a.len() % 2, 0);
+        let half = a.len() / 2;
+        let full8 = half / 8 * 8;
+        let mut acc0 = DotAcc63::new();
+        let mut acc2 = DotAcc63::new();
+        for j in (0..full8).step_by(8) {
+            let (a0, a1) = load_interleaved_x8(&a[2 * j..2 * j + 16]);
+            let (b0, b1) = load_interleaved_x8(&b[2 * j..2 * j + 16]);
+            let ea0 = eval63_x8(a0);
+            let ea1 = eval63_x8(a1);
+            let eb0 = eval63_x8(b0);
+            let eb1 = eval63_x8(b1);
+            acc0.add_x8(&ea0, &eb0);
+            let ea2: [M31x8; 63] = core::array::from_fn(|k| ea1[k].double().sub(ea0[k]));
+            let eb2: [M31x8; 63] = core::array::from_fn(|k| eb1[k].double().sub(eb0[k]));
+            acc2.add_x8(&ea2, &eb2);
+        }
+        let mut res = [acc0.finish(), acc2.finish()];
+        for j in full8..half {
+            let a0 = a[2 * j];
+            let a2 = a[2 * j + 1] + a[2 * j + 1] - a0;
+            let b0 = b[2 * j];
+            let b2 = b[2 * j + 1] + b[2 * j + 1] - b0;
+            res[0] += a0 * b0;
+            res[1] += a2 * b2;
+        }
+        res
+    }
+
+    /// Evaluate the interleaved 3-point product sum `[sum_j a_x * b_x]` for `x in {0, 2, 3}`
+    /// using 8-wide SoA linearity + wrap-free 4-product `u64` accumulation.
+    pub fn cubic_pair_dot3(a: &[Self], b: &[Self]) -> [Self; 3] {
+        assert_eq!(a.len(), b.len());
+        assert_eq!(a.len() % 2, 0);
+        let half = a.len() / 2;
+        let full8 = half / 8 * 8;
+        let mut acc0 = DotAcc63::new();
+        let mut acc2 = DotAcc63::new();
+        let mut acc3 = DotAcc63::new();
+        for j in (0..full8).step_by(8) {
+            let (a0, a1) = load_interleaved_x8(&a[2 * j..2 * j + 16]);
+            let (b0, b1) = load_interleaved_x8(&b[2 * j..2 * j + 16]);
+            let ea0 = eval63_x8(a0);
+            let ea1 = eval63_x8(a1);
+            let eb0 = eval63_x8(b0);
+            let eb1 = eval63_x8(b1);
+            let (ea2, ea3) = eval_interp023_x8(&ea0, &ea1);
+            let (eb2, eb3) = eval_interp023_x8(&eb0, &eb1);
+            acc0.add_x8(&ea0, &eb0);
+            acc2.add_x8(&ea2, &eb2);
+            acc3.add_x8(&ea3, &eb3);
+        }
+        let mut res = [acc0.finish(), acc2.finish(), acc3.finish()];
+        for j in full8..half {
+            let da = a[2 * j + 1] - a[2 * j];
+            let a2 = a[2 * j + 1] + da;
+            let a3 = a2 + da;
+            let db = b[2 * j + 1] - b[2 * j];
+            let b2 = b[2 * j + 1] + db;
+            let b3 = b2 + db;
+            res[0] += a[2 * j] * b[2 * j];
+            res[1] += a2 * b2;
+            res[2] += a3 * b3;
+        }
+        res
+    }
+
+    /// Evaluate the degree-3 `CC` and `OO` constraint sums at `x in {0, 2, 3}`:
+    /// - `acc_cc[t] = sum_j h_cc_t * (aux_t * (aux_t - 1))`
+    /// - `acc_oo[t] = sum_j (aux_t * (eq_tau_t * d_top_t + sum_u h_lt_u[u]_t * d_u[u]_t) - h_oo_t)`
+    ///
+    /// Uses 8-wide SoA linearity + wrap-free 4-product `u64` accumulation.
+    #[allow(clippy::too_many_arguments)]
+    pub fn unified_cubic_cc_oo_sum(
+        h_cc: &[Self],
+        h_oo: &[Self],
+        eq_tau: &[Self],
+        d_top: &[Self],
+        aux: &[Self],
+        h_lt_u: &[&[Self]],
+        d_u: &[&[Self]],
+    ) -> ([Self; 3], [Self; 3]) {
+        let len = h_cc.len();
+        assert_eq!(len % 2, 0);
+        assert_eq!(h_oo.len(), len);
+        assert_eq!(eq_tau.len(), len);
+        assert_eq!(d_top.len(), len);
+        assert_eq!(aux.len(), len);
+        assert_eq!(h_lt_u.len(), d_u.len());
+        let half = len / 2;
+        let full8 = half / 8 * 8;
+        let mut cc0 = DotAcc63::new();
+        let mut cc2 = DotAcc63::new();
+        let mut cc3 = DotAcc63::new();
+        let mut oo0 = DotAcc63::new();
+        let mut oo2 = DotAcc63::new();
+        let mut oo3 = DotAcc63::new();
+        let mut hoo_sub = [Self::ZERO; 3];
+        let e_one_raw = eval64(Self::ONE);
+        let one_x8: [M31x8; 63] = core::array::from_fn(|k| M31x8([M31::new(e_one_raw[k]); 8]));
+
+        for j in (0..full8).step_by(8) {
+            let range = 2 * j..2 * j + 16;
+            // Subtract h_oo at t = 0, 2, 3 directly.
+            for k in 0..8 {
+                let a = h_oo[2 * j + 2 * k];
+                let b = h_oo[2 * j + 2 * k + 1];
+                let d = b - a;
+                let t2 = b + d;
+                hoo_sub[0] += a;
+                hoo_sub[1] += t2;
+                hoo_sub[2] += t2 + d;
+            }
+            let (ax_v0, ax_v1) = load_interleaved_x8(&aux[range.clone()]);
+            let e_ax0 = eval63_x8(ax_v0);
+            let e_ax1 = eval63_x8(ax_v1);
+            let (e_ax2, e_ax3) = eval_interp023_x8(&e_ax0, &e_ax1);
+
+            // CC: h_cc * (ax * (ax - 1))
+            let (hcc_v0, hcc_v1) = load_interleaved_x8(&h_cc[range.clone()]);
+            let e_hcc0 = eval63_x8(hcc_v0);
+            let e_hcc1 = eval63_x8(hcc_v1);
+            let (e_hcc2, e_hcc3) = eval_interp023_x8(&e_hcc0, &e_hcc1);
+
+            let ax_sq0: [M31x8; 63] =
+                core::array::from_fn(|k| e_ax0[k].mul(e_ax0[k].sub(one_x8[k])));
+            let e_ax_sq0 = eval63_x8(interp63_x8(&ax_sq0));
+            cc0.add_x8(&e_hcc0, &e_ax_sq0);
+
+            let ax_sq2: [M31x8; 63] =
+                core::array::from_fn(|k| e_ax2[k].mul(e_ax2[k].sub(one_x8[k])));
+            let e_ax_sq2 = eval63_x8(interp63_x8(&ax_sq2));
+            cc2.add_x8(&e_hcc2, &e_ax_sq2);
+
+            let ax_sq3: [M31x8; 63] =
+                core::array::from_fn(|k| e_ax3[k].mul(e_ax3[k].sub(one_x8[k])));
+            let e_ax_sq3 = eval63_x8(interp63_x8(&ax_sq3));
+            cc3.add_x8(&e_hcc3, &e_ax_sq3);
+
+            // OO: ax * (eq_tau * d_top + sum_u h_lt_u[u] * d_u[u])
+            let (eqt_v0, eqt_v1) = load_interleaved_x8(&eq_tau[range.clone()]);
+            let e_eqt0 = eval63_x8(eqt_v0);
+            let e_eqt1 = eval63_x8(eqt_v1);
+            let (e_eqt2, e_eqt3) = eval_interp023_x8(&e_eqt0, &e_eqt1);
+
+            let (dt_v0, dt_v1) = load_interleaved_x8(&d_top[range.clone()]);
+            let e_dt0 = eval63_x8(dt_v0);
+            let e_dt1 = eval63_x8(dt_v1);
+            let (e_dt2, e_dt3) = eval_interp023_x8(&e_dt0, &e_dt1);
+
+            let mut sum0: [M31x8; 63] = core::array::from_fn(|k| e_eqt0[k].mul(e_dt0[k]));
+            let mut sum2: [M31x8; 63] = core::array::from_fn(|k| e_eqt2[k].mul(e_dt2[k]));
+            let mut sum3: [M31x8; 63] = core::array::from_fn(|k| e_eqt3[k].mul(e_dt3[k]));
+
+            for (hlt_col, du_col) in h_lt_u.iter().zip(d_u) {
+                let (h0, h1) = load_interleaved_x8(&hlt_col[range.clone()]);
+                let (d0, d1) = load_interleaved_x8(&du_col[range.clone()]);
+                let eh0 = eval63_x8(h0);
+                let eh1 = eval63_x8(h1);
+                let (eh2, eh3) = eval_interp023_x8(&eh0, &eh1);
+                let ed0 = eval63_x8(d0);
+                let ed1 = eval63_x8(d1);
+                let (ed2, ed3) = eval_interp023_x8(&ed0, &ed1);
+                for k in 0..63 {
+                    sum0[k] = sum0[k].add(eh0[k].mul(ed0[k]));
+                    sum2[k] = sum2[k].add(eh2[k].mul(ed2[k]));
+                    sum3[k] = sum3[k].add(eh3[k].mul(ed3[k]));
+                }
+            }
+            let e_in0 = eval63_x8(interp63_x8(&sum0));
+            oo0.add_x8(&e_ax0, &e_in0);
+            let e_in2 = eval63_x8(interp63_x8(&sum2));
+            oo2.add_x8(&e_ax2, &e_in2);
+            let e_in3 = eval63_x8(interp63_x8(&sum3));
+            oo3.add_x8(&e_ax3, &e_in3);
+        }
+
+        let mut acc_cc = [cc0.finish(), cc2.finish(), cc3.finish()];
+        let mut acc_oo = [
+            oo0.finish() - hoo_sub[0],
+            oo2.finish() - hoo_sub[1],
+            oo3.finish() - hoo_sub[2],
+        ];
+        for j in full8..half {
+            let i0 = 2 * j;
+            let i1 = i0 + 1;
+            let interp = |a: Self, b: Self| {
+                let d = b - a;
+                let t2 = b + d;
+                [a, t2, t2 + d]
+            };
+            let hcc = interp(h_cc[i0], h_cc[i1]);
+            let hoo = interp(h_oo[i0], h_oo[i1]);
+            let eqt = interp(eq_tau[i0], eq_tau[i1]);
+            let dt = interp(d_top[i0], d_top[i1]);
+            let ax = interp(aux[i0], aux[i1]);
+            let mut sum_lt = [Self::ZERO; 3];
+            for (hlt_col, du_col) in h_lt_u.iter().zip(d_u) {
+                let hlt = interp(hlt_col[i0], hlt_col[i1]);
+                let du = interp(du_col[i0], du_col[i1]);
+                for t in 0..3 {
+                    sum_lt[t] += hlt[t] * du[t];
+                }
+            }
+            for t in 0..3 {
+                acc_cc[t] += hcc[t] * (ax[t] * (ax[t] - Self::ONE));
+                acc_oo[t] += ax[t] * (eqt[t] * dt[t] + sum_lt[t]) - hoo[t];
+            }
+        }
+        (acc_cc, acc_oo)
+    }
+
     /// Allocate and return the row-major outer product `lhs ⊗ rhs` using 8-wide SoA evaluation.
     pub fn outer_product(lhs: &[Self], rhs: &[Self]) -> Vec<Self> {
         let mut out = vec![Self::ZERO; lhs.len() * rhs.len()];
@@ -869,6 +1401,11 @@ impl M31x8 {
     }
 
     #[inline]
+    fn mul(self, rhs: Self) -> Self {
+        Self(core::array::from_fn(|i| self.0[i] * rhs.0[i]))
+    }
+
+    #[inline]
     fn halve(self) -> Self {
         Self(core::array::from_fn(|i| self.0[i].halve()))
     }
@@ -1162,6 +1699,92 @@ fn interp63_x8(p: &[M31x8; 63]) -> [QM31x8; 4] {
         c2.add(c6.mul_by_u()),
         c3,
     ]
+}
+
+#[inline]
+fn load_interleaved_x8(slice: &[Ext16M31]) -> ([QM31x8; 4], [QM31x8; 4]) {
+    let evens: [Ext16M31; 8] = core::array::from_fn(|i| slice[2 * i]);
+    let odds: [Ext16M31; 8] = core::array::from_fn(|i| slice[2 * i + 1]);
+    (load_ext16_x8(&evens), load_ext16_x8(&odds))
+}
+
+#[inline]
+fn eval_interp023_x8(e0: &[M31x8; 63], e1: &[M31x8; 63]) -> ([M31x8; 63], [M31x8; 63]) {
+    let mut e2 = [M31x8::ZERO; 63];
+    let mut e3 = [M31x8::ZERO; 63];
+    for j in 0..63 {
+        let d = e1[j].sub(e0[j]);
+        let v2 = e1[j].add(d);
+        e2[j] = v2;
+        e3[j] = v2.add(d);
+    }
+    (e2, e3)
+}
+
+/// Deferred 4-product `u64` accumulator across 8 SoA lanes and 63 Toom-4 evaluation points.
+/// Enforces at most 4 canonical `M31` products per `u64` lane (`4 * (p - 1)^2 < 2^64`).
+struct DotAcc63 {
+    totals: [u64; 64],
+    locals: [[u64; 8]; 63],
+    pending: u32,
+    flushes: u32,
+}
+
+impl DotAcc63 {
+    #[inline]
+    fn new() -> Self {
+        Self {
+            totals: [0u64; 64],
+            locals: [[0u64; 8]; 63],
+            pending: 0,
+            flushes: 0,
+        }
+    }
+
+    #[inline]
+    fn add_x8(&mut self, a: &[M31x8; 63], b: &[M31x8; 63]) {
+        for j in 0..63 {
+            let av = a[j].0;
+            let bv = b[j].0;
+            let loc = &mut self.locals[j];
+            for l in 0..8 {
+                loc[l] += u64::from(av[l].value()) * u64::from(bv[l].value());
+            }
+        }
+        self.pending += 1;
+        if self.pending == 4 {
+            self.flush_locals();
+        }
+    }
+
+    #[inline]
+    fn flush_locals(&mut self) {
+        let mask = u64::from(M31_PRIME);
+        for j in 0..63 {
+            let mut sum = 0u64;
+            for &s in &self.locals[j] {
+                sum += (s & mask) + ((s >> 31) & mask) + (s >> 62);
+            }
+            self.totals[j] += sum;
+            self.locals[j] = [0u64; 8];
+        }
+        self.pending = 0;
+        self.flushes += 1;
+        if self.flushes == 1 << 16 {
+            for slot in &mut self.totals[..63] {
+                *slot = u64::from(M31::from_u64(*slot).value());
+            }
+            self.flushes = 0;
+        }
+    }
+
+    #[inline]
+    fn finish(mut self) -> Ext16M31 {
+        if self.pending > 0 {
+            self.flush_locals();
+        }
+        interp64(&self.totals)
+    }
 }
 
 #[inline]
