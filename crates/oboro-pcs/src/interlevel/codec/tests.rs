@@ -210,3 +210,176 @@ fn same_transcript_and_canonical_bounded_bytes_in_both_fields() {
     encoded_roundtrip::<Ext12M31>(SourceKind::Extension);
     encoded_roundtrip::<Ext16M31>(SourceKind::M31);
 }
+
+#[test]
+fn compact_recursive_body_omits_l0_padding_packs_31bit_and_enforces_guards() {
+    type F = Ext16M31;
+    // L0: log_rows = 3 -> 8 physical rows; d_w = 3 (D* = 4), H = 2, H_occ = 1 -> 3 of 8 rows occupied!
+    let layout = CompactL0Layout {
+        logical_digits: 3,
+        high_stride: 2,
+        occupied_high: 1,
+    };
+    let ids = [11, 12, 13];
+    let levels = vec![
+        LigeritoLevelSpec {
+            level: 0,
+            log_rows: 3,
+            log_cols: 3,
+            blowup_bits: 2,
+            q_queries: 1800,
+            cap_depth: 2,
+        },
+        LigeritoLevelSpec {
+            level: 1,
+            log_rows: 1,
+            log_cols: 2,
+            blowup_bits: 2,
+            q_queries: 1800,
+            cap_depth: 2,
+        },
+        LigeritoLevelSpec {
+            level: 2,
+            log_rows: 1,
+            log_cols: 1,
+            blowup_bits: 2,
+            q_queries: 1800,
+            cap_depth: 2,
+        },
+    ];
+    // Build 8 M31 rows of width 8 where only physical rows d*2+0 for d in 0..3 are nonzero.
+    let mut data = vec![F::ZERO; 8 * 8];
+    for d in 0..3 {
+        let phys = d * 2;
+        for c in 0..8 {
+            data[phys * 8 + c] = F::from_i64((d * 17 + c * 3 + 1) as i64);
+        }
+    }
+    let mut columns = encode_rows(5, 8, &data).unwrap();
+    for col in &mut columns {
+        *col = col.chunks_exact(F::DEGREE).map(|limbs| limbs[0]).collect();
+    }
+    let tree = SaltedMerkleTree512::build(ids[0], &columns, vec![[1; 64]; columns.len()]).unwrap();
+    let start = |zk: bool| {
+        let mut tr = Transcript512::new(b"compact-recursive-codec-test");
+        let flags =
+            RegimeFlags::from_bits_checked(if zk { RegimeFlags::ZK_TV0 } else { 0 }).unwrap();
+        tr.absorb_wire_header(&ObroHeader::new(profile::<F>(), flags, 0).encode())
+            .unwrap();
+        tr.absorb_phase1_root(b"registered", &tree.root()).unwrap();
+        let r0: F = tr.squeeze_ext(ChallengePhase::Sumcheck, b"r0").unwrap();
+        let r1: F = tr.squeeze_ext(ChallengePhase::Sumcheck, b"r1").unwrap();
+        let r2: F = tr.squeeze_ext(ChallengePhase::Sumcheck, b"r2").unwrap();
+        (tr, row_equality(&[r0, r1, r2]))
+    };
+    let (mut tr, rows) = start(false);
+    let mut folded = vec![F::ZERO; 8];
+    for (r, &rw) in rows.iter().enumerate() {
+        for c in 0..8 {
+            folded[c] += data[r * 8 + c] * rw;
+        }
+    }
+    let weights: Vec<_> = (1..=8).map(F::from_i64).collect();
+    let value = folded
+        .iter()
+        .zip(&weights)
+        .fold(F::ZERO, |s, (&x, &w)| s + x * w);
+    let claim = PublicRecursiveClaim {
+        levels: &levels,
+        source_ids: &ids,
+        source_kind: SourceKind::M31,
+        root: tree.root(),
+        row_weights: &rows,
+        running_weights: &weights,
+        value,
+    };
+    let proof = claim
+        .open(
+            &mut tr,
+            &folded,
+            &tree,
+            &columns,
+            vec![vec![[2; 64]; 16], vec![[3; 64]; 8]],
+        )
+        .unwrap();
+    let lim = WireLimits::default();
+    let std_bytes = proof.encode(&levels, &ids, SourceKind::M31, &lim).unwrap();
+    let compact = proof
+        .encode_compact(&levels, &ids, SourceKind::M31, Some(layout), &lim)
+        .unwrap();
+    assert!(compact.len() < std_bytes.len());
+
+    // Exact transcript equivalence between typed, standard wire, and compact wire.
+    let (mut t_std, _) = start(false);
+    let (mut t_cmp, _) = start(false);
+    claim.verify_encoded(&mut t_std, &std_bytes, &lim).unwrap();
+    claim
+        .verify_encoded_compact(&mut t_cmp, &compact, Some(layout), &lim)
+        .unwrap();
+    let after = |mut tr: Transcript512| {
+        tr.absorb_pcs_level_root(3, b"after", &[9; 64]).unwrap();
+        tr.squeeze_query_indices(3, b"check", 65536, 8).unwrap()
+    };
+    assert_eq!(after(t_std), after(t_cmp));
+
+    // Reject L0 zero-row omission on SourceKind::Extension and on ZK_TV0 transcripts.
+    assert!(validate_recursive_geometry_compact::<F>(
+        &levels,
+        &ids,
+        SourceKind::Extension,
+        Some(layout),
+        &lim
+    )
+    .is_err());
+    assert!(proof
+        .encode_compact(&levels, &ids, SourceKind::Extension, Some(layout), &lim)
+        .is_err());
+    let ext_claim = PublicRecursiveClaim {
+        source_kind: SourceKind::Extension,
+        ..claim
+    };
+    assert!(ext_claim
+        .verify_encoded_compact(&mut start(false).0, &compact, Some(layout), &lim)
+        .is_err());
+    assert!(matches!(
+        claim.verify_encoded_compact(&mut start(true).0, &compact, Some(layout), &lim),
+        Err(VerifyError::ConfidentialProfileUnavailable)
+    ));
+
+    // Reject truncation, trailing byte, and tight byte cap.
+    assert!(claim
+        .verify_encoded_compact(
+            &mut start(false).0,
+            &compact[..compact.len() - 1],
+            Some(layout),
+            &lim
+        )
+        .is_err());
+    let mut with_tail = compact.clone();
+    with_tail.push(0);
+    assert!(claim
+        .verify_encoded_compact(&mut start(false).0, &with_tail, Some(layout), &lim)
+        .is_err());
+    let short_lim = WireLimits {
+        max_obp_bytes: compact.len() - 1,
+        ..lim
+    };
+    assert!(claim
+        .verify_encoded_compact(&mut start(false).0, &compact, Some(layout), &short_lim)
+        .is_err());
+
+    // Inject noncanonical M31_PRIME (31 ones) into L0 packed cells -> NonCanonicalM31.
+    let seg0 = &proof.reductions[0].predecessor_opening;
+    let l0_cells_offset = 64 + (seg0.dedup_siblings.len() + seg0.leaf_salts.len()) * 64;
+    let mut prime_forged = compact.clone();
+    prime_forged[l0_cells_offset] = 0xff;
+    prime_forged[l0_cells_offset + 1] = 0xff;
+    prime_forged[l0_cells_offset + 2] = 0xff;
+    prime_forged[l0_cells_offset + 3] |= 0x7f;
+    assert!(matches!(
+        claim.verify_encoded_compact(&mut start(false).0, &prime_forged, Some(layout), &lim),
+        Err(VerifyError::Wire(WireError::NonCanonicalM31 {
+            raw: M31_PRIME
+        }))
+    ));
+}

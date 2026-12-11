@@ -1313,7 +1313,7 @@ mod tests {
         assert_eq!((c.len(), d.len(), o.len()), (2, 1, 1));
         assert_eq!(
             (&c[0].1[..4], &o[0].1[..5]),
-            (&b"OBPC"[..], &b"OBPO\x02"[..])
+            (&b"OBPC"[..], &b"OBPO\x05"[..])
         );
         assert_eq!(c[1].1, activation_bytes(&reply[0]));
         // A frame names no context: equal inputs give equal claims frames.

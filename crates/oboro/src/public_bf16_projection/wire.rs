@@ -6,8 +6,9 @@
 
 use super::*;
 use oboro_core::{WireCursor, WireError};
-use oboro_pcs::interlevel::validate_recursive_geometry;
+use oboro_pcs::interlevel::{validate_recursive_geometry, validate_recursive_geometry_compact};
 use oboro_pcs::wire::MAX_U1_LOG_COLS;
+use oboro_pcs::CompactL0Layout;
 
 const ANCHOR: [u8; 4] = *b"OBPA";
 pub(super) const RECEIPT: [u8; 4] = *b"OBPR";
@@ -93,6 +94,47 @@ pub(super) fn open_frame(
 }
 
 impl Bf16ProjectionAnchor {
+    /// Public, non-blinded L0 row occupancy derived solely from the authenticated
+    /// projection anchor dimensions `(rows, low_output_bits, weight_grid)`.
+    pub fn compact_l0_layout(&self) -> Result<CompactL0Layout, OboroError> {
+        let row_bits = self.row_bits()?;
+        let first = self
+            .levels
+            .first()
+            .ok_or_else(|| invalid("missing recursive projection levels"))?;
+        let active_rows = 1u32
+            .checked_shl(first.log_rows)
+            .ok_or_else(|| invalid("projection level-zero row count overflow"))?;
+        let high_stride = 1usize << (row_bits - self.low_output_bits);
+        let low_stride = 1usize << self.low_output_bits;
+        let occupied_high = self.rows.div_ceil(low_stride);
+        let layout = CompactL0Layout {
+            logical_digits: self.weight_grid.len(),
+            high_stride,
+            occupied_high,
+        };
+        layout.validate(active_rows)?;
+        Ok(layout)
+    }
+
+    pub(super) fn validate_portable_compact(
+        &self,
+        limits: &WireLimits,
+    ) -> Result<CompactL0Layout, OboroError> {
+        let layout = self.compact_l0_layout()?;
+        if self.levels[0].log_cols > u32::from(MAX_U1_LOG_COLS) {
+            return Err(invalid("portable projection exceeds verifier column limit"));
+        }
+        validate_recursive_geometry_compact::<F>(
+            &self.levels,
+            &self.source_ids,
+            SourceKind::M31,
+            Some(layout),
+            limits,
+        )?;
+        Ok(layout)
+    }
+
     /// Validate the shape before constructing any verification tables. With
     /// MAX_U1_LOG_COLS=20 the largest initial Ext16 weight vector is 64 MiB.
     /// The m=18 registration geometry uses 16 MiB for that vector.

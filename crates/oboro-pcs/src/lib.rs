@@ -52,8 +52,9 @@ pub use mask_ledger::{
     MaskPayload, MaskSlotId, RoundFunctional, SteleUMask, WitnessMaskSlots,
 };
 pub use merkle_q44::{
-    MerkleAuthPath512, MerkleError, Q44DedupStats, Q44OpeningBundle, Q44SegmentGeometry,
-    Q44SubtreeCap, SaltedMerkleTree512, D_CAP_STAR, LEAF_SALT_BYTES, Q44_WIRE_HEADER_BYTES,
+    CompactL0Layout, MerkleAuthPath512, MerkleError, Q44DedupStats, Q44OpeningBundle,
+    Q44SegmentGeometry, Q44SubtreeCap, SaltedMerkleTree512, D_CAP_STAR, LEAF_SALT_BYTES,
+    Q44_WIRE_HEADER_BYTES,
 };
 pub use odd_tail::{
     checked_odd_r_rand, compute_odd_r_rand, validate_circle_randomizer_tail, TailError,

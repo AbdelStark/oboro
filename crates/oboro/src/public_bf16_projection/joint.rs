@@ -17,6 +17,8 @@ const CLAIMS: [u8; 4] = *b"OBPC";
 /// Canonical packed OBPC claims frame version (hybrid 256-row block codec).
 pub(crate) const CLAIMS_PACKED_VERSION: u8 = 3;
 const OPENING: [u8; 4] = *b"OBPO";
+/// Compact OBPO single-reply version (`B == 1`). `v1`/`v2` are retired; `v3` is reserved by RFC-0015.
+const OPENING_COMPACT_SINGLE_VERSION: u8 = 4;
 const MAX_FRAME: usize = 32 << 20;
 const MAX_INPUT_DIGITS: u32 = 38;
 
@@ -865,7 +867,7 @@ impl Bf16ProjectionAnchor {
             .collect()
     }
 
-    /// Verify one OBPO v1 opening of this tile for every position of every
+    /// Verify one OBPO v4 compact opening of this tile for every position of every
     /// cohort. All contexts and claims are absorbed before the first challenge.
     /// Returns each cohort's served words, by position.
     #[allow(clippy::type_complexity)]
@@ -878,9 +880,10 @@ impl Bf16ProjectionAnchor {
         self.verify_session_opening(cohorts, 1, opening, limits)
     }
 
-    /// Verify one opening of this tile for the cohorts of `replies` replies, in
-    /// reply order. One reply takes OBPO v1. Several take OBPO v2, a lockstep
+    /// Verify one compact opening of this tile for the cohorts of `replies` replies, in
+    /// reply order. One reply takes OBPO v4. Several take OBPO v5, a lockstep
     /// batch: every reply's claims are absorbed before the first challenge.
+    /// Legacy OBPO v1/v2 and RFC-0015 reserved OBPO v3 are rejected fail-closed.
     /// Returns each cohort's served words, by position: the single rounding of
     /// each row's diagonals.
     #[allow(clippy::type_complexity)]
@@ -923,14 +926,14 @@ impl Bf16ProjectionAnchor {
             replies,
             limits,
         )?;
-        let version = 1 + u8::from(replies > 1);
+        let version = OPENING_COMPACT_SINGLE_VERSION + u8::from(replies > 1);
         let cap = limits.max_obp_bytes.min(MAX_FRAME);
         let mut cur = open_frame(opening, OPENING, version, cap)?;
         let nested = WireLimits {
             max_obp_bytes: cur.remaining(),
             ..*limits
         };
-        self.validate_portable(&nested)?;
+        let l0_layout = self.validate_portable_compact(&nested)?;
         let body = cur.read_exact(nested.max_obp_bytes)?;
         let claims = self.claims_digests(&bound, workers, cap, precomputed_claims)?;
         let Prepared {
@@ -939,8 +942,12 @@ impl Bf16ProjectionAnchor {
             columns,
             value,
         } = self.prepare_joint(&bound, &claims, replies, workers, true)?;
-        self.claim(&rows, &columns, value)
-            .verify_encoded(&mut transcript, body, &nested)?;
+        self.claim(&rows, &columns, value).verify_encoded_compact(
+            &mut transcript,
+            body,
+            Some(l0_layout),
+            &nested,
+        )?;
         if !served {
             self.check_diagonal_bounds(&bound)?;
             return Ok(Vec::new());
@@ -1140,14 +1147,27 @@ impl Bf16ProjectionAnchor {
             max_obp_bytes: cap - HEADER_BYTES,
             ..*limits
         };
-        self.validate_portable(&nested)?;
+        let l0_layout = self.validate_portable_compact(&nested)?;
         let proof = self
             .prepare_joint(&bound, claims, replies, 1, false)?
             .open_selected(self, backend, packed_weights, tree, source, successor_salts)?;
         start_encoding();
-        let body = proof.encode(&self.levels, &self.source_ids, SourceKind::M31, &nested)?;
-        let mut opening = begin_frame(OPENING, 1 + u8::from(replies > 1), body.len(), cap)?;
-        opening.extend(body);
+        let mut opening = begin_frame(
+            OPENING,
+            OPENING_COMPACT_SINGLE_VERSION + u8::from(replies > 1),
+            0,
+            cap,
+        )?;
+        proof.encode_compact_into(
+            &self.levels,
+            &self.source_ids,
+            SourceKind::M31,
+            Some(l0_layout),
+            &nested,
+            &mut opening,
+        )?;
+        let payload = (opening.len() - HEADER_BYTES) as u64;
+        opening[8..16].copy_from_slice(&payload.to_le_bytes());
         Ok(opening)
     }
 }
@@ -1378,10 +1398,17 @@ mod tests {
                 vec![vec![[20; 64]; 4]],
             )
             .unwrap();
+        let l0_layout = anchor.compact_l0_layout().unwrap();
         let body = proof
-            .encode(&anchor.levels, &anchor.source_ids, SourceKind::M31, &limits)
+            .encode_compact(
+                &anchor.levels,
+                &anchor.source_ids,
+                SourceKind::M31,
+                Some(l0_layout),
+                &limits,
+            )
             .unwrap();
-        let mut opening = b"OBPO\x01\0\0\0".to_vec();
+        let mut opening = b"OBPO\x04\0\0\0".to_vec();
         opening.extend((body.len() as u64).to_le_bytes());
         opening.extend(body);
 
