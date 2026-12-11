@@ -234,6 +234,91 @@ pub trait GpuKernelBackend {
         })
     }
 
+    /// Collapse `levels` (`1..=6`) Merkle tree levels in a fused SMEM subtree pass.
+    /// When `emit_all_levels` is `false`, `out` receives `children.len() >> levels`
+    /// subtree roots; when `true`, `out` receives all intermediate layers
+    /// contiguously (`children.len() - (children.len() >> levels)` digests).
+    fn sha512_merkle_subtree(
+        &self,
+        children: &[[u8; 64]],
+        levels: u32,
+        emit_all_levels: bool,
+        out: &mut [[u8; 64]],
+    ) -> Result<(), CudaError> {
+        let num_subtrees =
+            circle_merkle::check_subtree(children.len(), levels, emit_all_levels, out.len())?;
+        if num_subtrees == 0 {
+            return Ok(());
+        }
+        if emit_all_levels {
+            let mut offset = 0usize;
+            let mut width = children.len() / 2;
+            self.sha512_merkle_layer(children, &mut out[0..width])?;
+            for _ in 1..levels {
+                let next_width = width / 2;
+                let (prev_part, next_part) = out.split_at_mut(offset + width);
+                let prev = &prev_part[offset..offset + width];
+                self.sha512_merkle_layer(prev, &mut next_part[..next_width])?;
+                offset += width;
+                width = next_width;
+            }
+        } else {
+            let mut cur = reserved_vec(children.len() / 2)?;
+            cur.resize(children.len() / 2, [0u8; 64]);
+            self.sha512_merkle_layer(children, &mut cur)?;
+            for _ in 1..levels {
+                let mut next = reserved_vec(cur.len() / 2)?;
+                next.resize(cur.len() / 2, [0u8; 64]);
+                self.sha512_merkle_layer(&cur, &mut next)?;
+                cur = next;
+            }
+            out.copy_from_slice(&cur);
+        }
+        Ok(())
+    }
+
+    /// Transform complete contiguous `Ext16M31` rows on the canonical Circle coset
+    /// (`row_len` power of two in `2..=2^20`).
+    fn circle_fft_batch_ext16(
+        &self,
+        rows: &mut [Ext16M31],
+        row_len: usize,
+        direction: FftDirection,
+    ) -> Result<(), CudaError> {
+        circle_merkle::cpu_circle_ext16(rows, row_len, direction)
+    }
+
+    /// Fold `Ext16M31` row pairs: `out[p * width + b] = a + challenge * (b - a)`.
+    fn ext16_fold_rows(
+        &self,
+        table: &[Ext16M31],
+        width: usize,
+        challenge: Ext16M31,
+    ) -> Result<Vec<Ext16M31>, CudaError> {
+        circle_merkle::cpu_ext16_fold_rows(table, width, challenge)
+    }
+
+    /// Evaluate `[dot(a, u), dot(b, v), dot(2b - a, 2v - u)]` over `Ext16M31` row pairs.
+    fn ext16_row_round(
+        &self,
+        data: &[Ext16M31],
+        weights: &[Ext16M31],
+        width: usize,
+    ) -> Result<[Ext16M31; 3], CudaError> {
+        circle_merkle::cpu_ext16_row_round(data, weights, width)
+    }
+
+    /// Compute `running + (G^T * sparse(indices, betas))[..running.len()]` for L1..L3 Ligerito.
+    fn ext16_batched_weights(
+        &self,
+        log_domain: u32,
+        running: &[Ext16M31],
+        indices: &[usize],
+        betas: &[Ext16M31],
+    ) -> Result<Vec<Ext16M31>, CudaError> {
+        circle_merkle::cpu_ext16_batched_weights(log_domain, running, indices, betas)
+    }
+
     /// Hash VZP leaves for consecutive column indices, with one supplied 64-byte
     /// salt per output. Column cells are flattened in [column][active row] order.
     /// The caller supplies independent cryptographic salts when committing a tree.
@@ -916,6 +1001,135 @@ mod tests {
         for (src, got) in m31_vals.chunks_exact(width).zip(roundtrip.chunks_exact(n)) {
             assert_eq!(&got[..width], src);
             assert!(got[width..].iter().all(|&c| c == M31::ZERO));
+        }
+    }
+
+    #[test]
+    fn ext16_fft_fold_row_round_batched_weights_and_subtree_merkle_parity() {
+        let backend = CpuReferenceGpuBackend;
+        let gen_ext16 = |seed: usize| {
+            Ext16M31::from_m31_limbs(std::array::from_fn(|l| {
+                M31::from_u64(((seed * 37 + l * 131 + 7) as u64).wrapping_mul(2_654_435_761))
+            }))
+        };
+
+        // 1. Ext16M31 Circle FFT forward + inverse roundtrip across multiple rows.
+        for log_n in [1u32, 2, 4, 9, 10] {
+            let n = 1usize << log_n;
+            let rows = 2usize;
+            let orig: Vec<Ext16M31> = (0..rows * n).map(gen_ext16).collect();
+            let mut work = orig.clone();
+            backend
+                .circle_fft_batch_ext16(&mut work, n, FftDirection::Forward)
+                .unwrap();
+            let plan = oboro_pcs::circle::CircleFftPlan::cached(log_n).unwrap();
+            for r in 0..rows {
+                let mut expected = vec![Ext16M31::ZERO; n];
+                plan.forward_eval_ext(&orig[r * n..(r + 1) * n], &mut expected)
+                    .unwrap();
+                assert_eq!(
+                    &work[r * n..(r + 1) * n],
+                    expected.as_slice(),
+                    "ext16 forward mismatch log_n={log_n} row={r}"
+                );
+            }
+            backend
+                .circle_fft_batch_ext16(&mut work, n, FftDirection::Inverse)
+                .unwrap();
+            assert_eq!(work, orig, "ext16 inverse roundtrip mismatch log_n={log_n}");
+        }
+
+        // 2. Ext16M31 fold_rows + row_round exact sumcheck identity.
+        let pairs = 5usize;
+        let width = 13usize;
+        let data: Vec<Ext16M31> = (0..pairs * 2 * width).map(gen_ext16).collect();
+        let weights: Vec<Ext16M31> = (0..pairs * 2 * width).map(|i| gen_ext16(i + 500)).collect();
+        let ys = backend.ext16_row_round(&data, &weights, width).unwrap();
+        let full_dot = Ext16M31::dot(&data, &weights);
+        assert_eq!(ys[0] + ys[1], full_dot);
+        let challenge = gen_ext16(999);
+        let folded_data = backend.ext16_fold_rows(&data, width, challenge).unwrap();
+        let folded_weights = backend.ext16_fold_rows(&weights, width, challenge).unwrap();
+        let first = ys[1] - ys[0];
+        let second = (ys[2] - ys[1] - first).halve();
+        let eval_r = ys[0] + challenge * (first + (challenge - Ext16M31::ONE) * second);
+        assert_eq!(eval_r, Ext16M31::dot(&folded_data, &folded_weights));
+
+        // 3. Ext16M31 batched_weights transpose inner-product identity <G*c, sparse(I, b)> == <c, G^T*b>.
+        for (log_domain, prefix_len) in [(4u32, 8usize), (6, 32), (10, 256)] {
+            let n = 1usize << log_domain;
+            let running: Vec<Ext16M31> = (0..prefix_len).map(|i| gen_ext16(i + 100)).collect();
+            let indices = vec![0usize, 3, n - 1, 3, n / 2, n - 1];
+            let betas: Vec<Ext16M31> = vec![
+                gen_ext16(1),
+                gen_ext16(2),
+                gen_ext16(3),
+                gen_ext16(4),
+                gen_ext16(5),
+                -gen_ext16(3),
+            ];
+            let got = backend
+                .ext16_batched_weights(log_domain, &running, &indices, &betas)
+                .unwrap();
+            let coeffs: Vec<Ext16M31> = (0..prefix_len).map(|i| gen_ext16(i + 777)).collect();
+            let mut evals = vec![Ext16M31::ZERO; n];
+            oboro_pcs::circle::CircleFftPlan::cached(log_domain)
+                .unwrap()
+                .forward_eval_ext(&coeffs, &mut evals)
+                .unwrap();
+            let rhs = Ext16M31::dot(&coeffs, &running)
+                + indices
+                    .iter()
+                    .zip(&betas)
+                    .fold(Ext16M31::ZERO, |acc, (&j, &b)| acc + evals[j] * b);
+            assert_eq!(Ext16M31::dot(&coeffs, &got), rhs);
+        }
+
+        // 4. Fused multi-level Merkle subtree parity (levels 1..=6, root-only and emit_all_levels).
+        let leaves: Vec<[u8; 64]> = (0..256u32)
+            .map(|i| {
+                let mut d = [0u8; 64];
+                d[..4].copy_from_slice(&i.to_le_bytes());
+                d[63] = (i ^ 0x5a) as u8;
+                d
+            })
+            .collect();
+        let mut ref_layers = vec![leaves.clone()];
+        while ref_layers.last().unwrap().len() > 1 {
+            let prev = ref_layers.last().unwrap();
+            let mut next = vec![[0u8; 64]; prev.len() / 2];
+            oboro_pcs::merkle_q44::hash_merkle_layer(prev, &mut next);
+            ref_layers.push(next);
+        }
+        for levels in 1u32..=6 {
+            let num_subtrees = leaves.len() >> levels;
+            let mut roots_only = vec![[0u8; 64]; num_subtrees];
+            backend
+                .sha512_merkle_subtree(&leaves, levels, false, &mut roots_only)
+                .unwrap();
+            assert_eq!(
+                roots_only, ref_layers[levels as usize],
+                "subtree root-only mismatch levels={levels}"
+            );
+            let mut all_levels = vec![[0u8; 64]; leaves.len() - num_subtrees];
+            backend
+                .sha512_merkle_subtree(&leaves, levels, true, &mut all_levels)
+                .unwrap();
+            let mut off = 0usize;
+            for (s, layer) in ref_layers
+                .iter()
+                .enumerate()
+                .take(levels as usize + 1)
+                .skip(1)
+            {
+                let len = leaves.len() >> s;
+                assert_eq!(
+                    &all_levels[off..off + len],
+                    layer.as_slice(),
+                    "subtree emit_all_levels mismatch levels={levels} s={s}"
+                );
+                off += len;
+            }
         }
     }
 }

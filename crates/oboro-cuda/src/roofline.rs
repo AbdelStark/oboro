@@ -62,6 +62,40 @@ pub struct RooflineWeightPassEstimate {
     pub is_memory_bound: bool,
 }
 
+/// Analytical HBM roofline comparing single-stage upper Circle FFT launches
+/// against SMEM-fused multi-stage `oboro_circle_upper_sm90` / `oboro_circle_ext16_upper_sm90`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FusedCircleFftRoofline {
+    pub evidence: EvidenceClass,
+    pub log_n: u32,
+    pub rows: u32,
+    pub elem_bytes: u32,
+    pub baseline_hbm_passes: u32,
+    pub fused_hbm_passes: u32,
+    pub baseline_hbm_bytes: u64,
+    pub fused_hbm_bytes: u64,
+    pub hbm_traffic_reduction_x: f64,
+    pub baseline_hbm_ms: f64,
+    pub fused_hbm_ms: f64,
+}
+
+/// Analytical HBM and kernel-launch roofline comparing 1-level-per-launch Merkle
+/// parent hashing against `oboro_sha512_subtree_sm90` (`levels_per_launch in 1..=6`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FusedMerkleSubtreeRoofline {
+    pub evidence: EvidenceClass,
+    pub tree_depth: u32,
+    pub levels_per_launch: u32,
+    pub emit_all_levels: bool,
+    pub baseline_launches: u32,
+    pub fused_launches: u32,
+    pub baseline_hbm_bytes: u64,
+    pub fused_hbm_bytes: u64,
+    pub hbm_traffic_reduction_x: f64,
+    pub baseline_hbm_ms: f64,
+    pub fused_hbm_ms: f64,
+}
+
 impl GpuArchSpec {
     /// Analytical roofline pass time for `num_ext12_vectors` (`48` `u8` limbs each) contracted
     /// against `weight_bytes` systematic `s8` weights in `1.000x` pass.
@@ -85,6 +119,101 @@ impl GpuArchSpec {
             tensor_core_ms,
             bottleneck_ms,
             is_memory_bound: hbm_stream_ms >= tensor_core_ms,
+        }
+    }
+
+    /// Analytical HBM bandwidth roofline for fused multi-stage SMEM Circle FFT
+    /// (`is_ext16 = false`: M31 `tile_log = 13`, `upper <= 7`; `is_ext16 = true`:
+    /// Ext16M31 `tile_log = 9`, `upper <= 8`).
+    /// Each pass reads + writes the full codeword (`2 * rows * 2^log_n * elem_bytes`).
+    pub fn estimate_fused_circle_fft(
+        &self,
+        log_n: u32,
+        rows: u32,
+        is_ext16: bool,
+    ) -> FusedCircleFftRoofline {
+        let (tile_log, max_upper, elem_bytes) = if is_ext16 {
+            (9u32, 8u32, 64u32)
+        } else {
+            (13u32, 7u32, 4u32)
+        };
+        let rem = log_n.saturating_sub(tile_log);
+        let baseline_hbm_passes = 1 + rem;
+        let fused_hbm_passes = if rem == 0 {
+            1
+        } else {
+            1 + rem.div_ceil(max_upper)
+        };
+        let payload_bytes = (u64::from(rows) << log_n) * u64::from(elem_bytes);
+        // Each in-place pass performs 1 full HBM read + 1 full HBM write.
+        let baseline_hbm_bytes = payload_bytes * 2 * u64::from(baseline_hbm_passes);
+        let fused_hbm_bytes = payload_bytes * 2 * u64::from(fused_hbm_passes);
+        let baseline_hbm_ms = (baseline_hbm_bytes as f64 / self.hbm_bw_bytes_per_sec) * 1e3;
+        let fused_hbm_ms = (fused_hbm_bytes as f64 / self.hbm_bw_bytes_per_sec) * 1e3;
+        FusedCircleFftRoofline {
+            evidence: EvidenceClass::DerivedRoofline {
+                measured_hardware_claims_permitted: false,
+            },
+            log_n,
+            rows,
+            elem_bytes,
+            baseline_hbm_passes,
+            fused_hbm_passes,
+            baseline_hbm_bytes,
+            fused_hbm_bytes,
+            hbm_traffic_reduction_x: baseline_hbm_bytes as f64 / fused_hbm_bytes as f64,
+            baseline_hbm_ms,
+            fused_hbm_ms,
+        }
+    }
+
+    /// Analytical HBM bandwidth & launch-count roofline for `oboro_sha512_subtree_sm90`.
+    pub fn estimate_fused_merkle_subtree(
+        &self,
+        tree_depth: u32,
+        levels_per_launch: u32,
+        emit_all_levels: bool,
+    ) -> FusedMerkleSubtreeRoofline {
+        let k = levels_per_launch.clamp(1, 6);
+        let total_leaves = 1u64 << tree_depth;
+        // Baseline: each level d reads 2^(d) nodes and writes 2^(d-1) nodes =>
+        // total reads = 2 * (N - 1), total writes = N - 1, sum = 3 * (N - 1) digests.
+        let baseline_hbm_bytes = 3 * (total_leaves - 1) * 64;
+        let mut fused_reads = 0u64;
+        let mut fused_writes = 0u64;
+        let mut cur_nodes = total_leaves;
+        let mut rem_depth = tree_depth;
+        let mut fused_launches = 0u32;
+        while rem_depth > 0 {
+            let step = rem_depth.min(k);
+            let next_nodes = cur_nodes >> step;
+            fused_reads += cur_nodes;
+            fused_writes += if emit_all_levels {
+                cur_nodes - next_nodes
+            } else {
+                next_nodes
+            };
+            cur_nodes = next_nodes;
+            rem_depth -= step;
+            fused_launches += 1;
+        }
+        let fused_hbm_bytes = (fused_reads + fused_writes) * 64;
+        let baseline_hbm_ms = (baseline_hbm_bytes as f64 / self.hbm_bw_bytes_per_sec) * 1e3;
+        let fused_hbm_ms = (fused_hbm_bytes as f64 / self.hbm_bw_bytes_per_sec) * 1e3;
+        FusedMerkleSubtreeRoofline {
+            evidence: EvidenceClass::DerivedRoofline {
+                measured_hardware_claims_permitted: false,
+            },
+            tree_depth,
+            levels_per_launch: k,
+            emit_all_levels,
+            baseline_launches: tree_depth,
+            fused_launches,
+            baseline_hbm_bytes,
+            fused_hbm_bytes,
+            hbm_traffic_reduction_x: baseline_hbm_bytes as f64 / fused_hbm_bytes as f64,
+            baseline_hbm_ms,
+            fused_hbm_ms,
         }
     }
 }
@@ -124,5 +253,38 @@ mod tests {
         let gib = check_rfc0014_hbm_budget(RFC0014_4GPU_ASYNC_HBM_BYTES).unwrap();
         assert!((gib - 12.345).abs() < 0.01);
         assert!(check_rfc0014_hbm_budget(33_000_000_000).is_err());
+
+        // Fused Circle FFT roofline (log_n = 20 M31 => 8 -> 2 passes = 4.0x HBM reduction;
+        // log_n = 17 Ext16 => 9 -> 2 passes = 4.5x HBM reduction).
+        let fft_m31 = h100.estimate_fused_circle_fft(20, 16, false);
+        assert_eq!(fft_m31.baseline_hbm_passes, 8);
+        assert_eq!(fft_m31.fused_hbm_passes, 2);
+        assert!((fft_m31.hbm_traffic_reduction_x - 4.0).abs() < 1e-9);
+        assert_eq!(
+            fft_m31.evidence,
+            EvidenceClass::DerivedRoofline {
+                measured_hardware_claims_permitted: false
+            }
+        );
+
+        let fft_ext16 = h100.estimate_fused_circle_fft(17, 1, true);
+        assert_eq!(fft_ext16.baseline_hbm_passes, 9);
+        assert_eq!(fft_ext16.fused_hbm_passes, 2);
+        assert!((fft_ext16.hbm_traffic_reduction_x - 4.5).abs() < 1e-9);
+
+        // Fused Merkle subtree roofline (depth 20, k=5 => 20 -> 4 launches).
+        let merkle_root = h100.estimate_fused_merkle_subtree(20, 5, false);
+        assert_eq!(merkle_root.baseline_launches, 20);
+        assert_eq!(merkle_root.fused_launches, 4);
+        assert!(merkle_root.hbm_traffic_reduction_x > 2.8);
+        let merkle_all = h100.estimate_fused_merkle_subtree(20, 5, true);
+        assert_eq!(merkle_all.fused_launches, 4);
+        assert!(merkle_all.hbm_traffic_reduction_x > 1.45);
+        assert_eq!(
+            merkle_all.evidence,
+            EvidenceClass::DerivedRoofline {
+                measured_hardware_claims_permitted: false
+            }
+        );
     }
 }

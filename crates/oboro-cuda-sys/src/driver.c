@@ -13,8 +13,10 @@ struct session {
     void *lib;
     CUcontext context;
     CUmodule module;
-    CUfunction gemv, pack_challenge, gemv_packed, dot, leaves, parents;
-    CUfunction circle_local, circle_stage, circle_reverse;
+    CUfunction gemv, pack_challenge, gemv_packed, dot, leaves, parents, sha512_subtree;
+    CUfunction circle_local, circle_upper, circle_stage, circle_reverse;
+    CUfunction circle_ext16_fft, circle_ext16_upper, circle_ext16_reverse;
+    CUfunction ext16_fold_rows, ext16_row_round, ext16_scatter, ext16_add_prefix;
     CUfunction lift, lift_m31, gather, gemm, diagonal_add, diagonal_narrow;
     CUfunction carry_collapse;
     __typeof__(&cuInit) init;
@@ -149,9 +151,18 @@ int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, ui
         && checked_function(s, &s->dot, "oboro_dot_m31_sm90")
         && checked_function(s, &s->leaves, "oboro_sha512_leaves_sm90")
         && checked_function(s, &s->parents, "oboro_sha512_parents_sm90")
+        && checked_function(s, &s->sha512_subtree, "oboro_sha512_subtree_sm90")
         && checked_function(s, &s->circle_local, "oboro_circle_local_sm90")
+        && checked_function(s, &s->circle_upper, "oboro_circle_upper_sm90")
         && checked_function(s, &s->circle_stage, "oboro_circle_stage_sm90")
         && checked_function(s, &s->circle_reverse, "oboro_circle_reverse_sm90")
+        && checked_function(s, &s->circle_ext16_fft, "oboro_circle_ext16_fft_sm90")
+        && checked_function(s, &s->circle_ext16_upper, "oboro_circle_ext16_upper_sm90")
+        && checked_function(s, &s->circle_ext16_reverse, "oboro_circle_ext16_reverse_sm90")
+        && checked_function(s, &s->ext16_fold_rows, "oboro_ext16_fold_rows_sm90")
+        && checked_function(s, &s->ext16_row_round, "oboro_ext16_row_round_sm90")
+        && checked_function(s, &s->ext16_scatter, "oboro_ext16_batched_weights_scatter_sm90")
+        && checked_function(s, &s->ext16_add_prefix, "oboro_ext16_add_prefix_sm90")
         && checked_function(s, &s->lift, "oboro_source_lift_sm90")
         && checked_function(s, &s->lift_m31, "oboro_source_lift_m31_sm90")
         && checked_function(s, &s->gather, "oboro_source_gather_sm90")
@@ -185,6 +196,11 @@ enum kernel {
     WITNESS_COLUMNS,
     CARRY_COLLAPSE,
     CARRY_COLLAPSE_LEAVES,
+    SHA512_SUBTREE,
+    CIRCLE_EXT16,
+    EXT16_FOLD_ROWS,
+    EXT16_ROW_ROUND,
+    EXT16_BATCHED_WEIGHTS,
 };
 
 static unsigned grid(uint64_t blocks) {
@@ -196,8 +212,18 @@ static CUresult launch(struct session *s, CUfunction kernel, unsigned blocks, un
     return s->launch(kernel, blocks, 1, 1, threads, 1, 1, 0, NULL, args, NULL);
 }
 
+static CUresult launch_circle_upper(struct session *s, CUdeviceptr data, CUdeviceptr tw,
+                                    uint32_t log_n, uint32_t rows, uint32_t start_stage,
+                                    uint32_t k_stages, uint32_t inverse) {
+    const uint64_t tiles = (uint64_t)rows << (log_n - k_stages - 6u);
+    void *args[] = { &data, &tw, &log_n, &rows, &start_stage, &k_stages, &inverse };
+    return launch(s, s->circle_upper, grid(tiles), 256, args);
+}
+
 // Work and twiddles stay resident. The context's single default stream orders
-// the coalesced reversal, SMEM tiles, and all dependent global stages.
+// the coalesced reversal, SMEM tiles, and fused multi-stage upper SMEM passes.
+// For log_n <= 13: 1 HBM pass. For log_n = 14..20: 2 HBM passes (local + 1 upper).
+// For log_n = 21..23: 3 HBM passes (local + 2 balanced upper).
 // When pre_reversed is nonzero (for forward source/witness lifts with log_n > 13),
 // data is already in bit-reversed order and oboro_circle_reverse_sm90 is skipped.
 static CUresult circle(struct session *s, CUdeviceptr data, CUdeviceptr tw,
@@ -205,13 +231,12 @@ static CUresult circle(struct session *s, CUdeviceptr data, CUdeviceptr tw,
                        int pre_reversed, uint32_t zero_tail_log) {
     const uint32_t n = 1u << log_n;
     void *local[] = { &data, &tw, &log_n, &rows, &inverse, &zero_tail_log };
-    if (log_n <= 13) return launch(s, s->circle_local, grid(rows), 256, local);
+    if (log_n <= 13u) return launch(s, s->circle_local, grid(rows), 256, local);
     const uint64_t words = (uint64_t)rows * n;
     void *reverse[] = { &data, &log_n, &rows };
-    const unsigned transpose_grid = grid(words / 1024);
-    const unsigned local_grid = grid(words / 8192);
-    // Each lane in a large stage handles a pair of mirrored butterflies.
-    const unsigned stage_grid = grid((words / 4 + 255) / 256);
+    const unsigned transpose_grid = grid(words / 1024ull);
+    const unsigned local_grid = grid(words / 8192ull);
+    const uint32_t rem = log_n - 13u;
     CUresult rc;
     if (!inverse) {
         if (!pre_reversed) {
@@ -220,20 +245,80 @@ static CUresult circle(struct session *s, CUdeviceptr data, CUdeviceptr tw,
         }
         rc = launch(s, s->circle_local, local_grid, 256, local);
         if (rc != CUDA_SUCCESS) return rc;
-    }
-    uint32_t half = inverse ? n / 2 : 8192;
-    void *stage[] = { &data, &tw, &log_n, &rows, &half, &inverse };
-    while (half >= 8192 && half < n) {
-        rc = launch(s, s->circle_stage, stage_grid, 256, stage);
+        if (rem <= 7u) {
+            return launch_circle_upper(s, data, tw, log_n, rows, 13u, rem, 0u);
+        }
+        const uint32_t k1 = rem / 2u;
+        const uint32_t k2 = rem - k1;
+        rc = launch_circle_upper(s, data, tw, log_n, rows, 13u, k1, 0u);
         if (rc != CUDA_SUCCESS) return rc;
-        half = inverse ? half / 2 : half * 2;
+        return launch_circle_upper(s, data, tw, log_n, rows, 13u + k1, k2, 0u);
     }
-    if (inverse) {
-        rc = launch(s, s->circle_local, local_grid, 256, local);
+    if (rem <= 7u) {
+        rc = launch_circle_upper(s, data, tw, log_n, rows, 13u, rem, 1u);
+    } else {
+        const uint32_t k1 = rem / 2u;
+        const uint32_t k2 = rem - k1;
+        rc = launch_circle_upper(s, data, tw, log_n, rows, 13u + k1, k2, 1u);
+        if (rc == CUDA_SUCCESS) {
+            rc = launch_circle_upper(s, data, tw, log_n, rows, 13u, k1, 1u);
+        }
+    }
+    if (rc != CUDA_SUCCESS) return rc;
+    rc = launch(s, s->circle_local, local_grid, 256, local);
+    if (rc != CUDA_SUCCESS) return rc;
+    return launch(s, s->circle_reverse, transpose_grid, 256, reverse);
+}
+
+static CUresult launch_circle_ext16_upper(struct session *s, CUdeviceptr data, CUdeviceptr tw,
+                                          uint32_t log_n, uint32_t rows, uint32_t start_stage,
+                                          uint32_t k_stages, uint32_t mode) {
+    const uint64_t tiles = (uint64_t)rows << (log_n - k_stages - 1u);
+    void *args[] = { &data, &tw, &log_n, &rows, &start_stage, &k_stages, &mode };
+    return launch(s, s->circle_ext16_upper, grid(tiles), 256, args);
+}
+
+// Ext16M31 Circle FFT (mode 0 = Forward, 1 = Inverse, 2 = Transpose G^T).
+// log_n <= 9: 1 HBM pass; log_n = 10..17: 2 passes; log_n = 18..20: 3 passes.
+static CUresult circle_ext16(struct session *s, CUdeviceptr data, CUdeviceptr tw,
+                             uint32_t log_n, uint32_t rows, uint32_t mode,
+                             uint32_t zero_tail_log) {
+    void *local[] = { &data, &tw, &log_n, &rows, &mode, &zero_tail_log };
+    if (log_n <= 9u) return launch(s, s->circle_ext16_fft, grid(rows), 256, local);
+    const uint64_t elems = (uint64_t)rows << log_n;
+    const unsigned rev_grid = grid((elems + 15ull) / 16ull);
+    const unsigned local_grid = grid((uint64_t)rows << (log_n - 9u));
+    const uint32_t rem = log_n - 9u;
+    void *reverse[] = { &data, &log_n, &rows };
+    CUresult rc;
+    if (mode == 0u) {
+        rc = launch(s, s->circle_ext16_reverse, rev_grid, 256, reverse);
         if (rc != CUDA_SUCCESS) return rc;
-        return launch(s, s->circle_reverse, transpose_grid, 256, reverse);
+        rc = launch(s, s->circle_ext16_fft, local_grid, 256, local);
+        if (rc != CUDA_SUCCESS) return rc;
+        if (rem <= 8u) {
+            return launch_circle_ext16_upper(s, data, tw, log_n, rows, 9u, rem, 0u);
+        }
+        const uint32_t k1 = rem / 2u;
+        const uint32_t k2 = rem - k1;
+        rc = launch_circle_ext16_upper(s, data, tw, log_n, rows, 9u, k1, 0u);
+        if (rc != CUDA_SUCCESS) return rc;
+        return launch_circle_ext16_upper(s, data, tw, log_n, rows, 9u + k1, k2, 0u);
     }
-    return CUDA_SUCCESS;
+    if (rem <= 8u) {
+        rc = launch_circle_ext16_upper(s, data, tw, log_n, rows, 9u, rem, mode);
+    } else {
+        const uint32_t k1 = rem / 2u;
+        const uint32_t k2 = rem - k1;
+        rc = launch_circle_ext16_upper(s, data, tw, log_n, rows, 9u + k1, k2, mode);
+        if (rc == CUDA_SUCCESS) {
+            rc = launch_circle_ext16_upper(s, data, tw, log_n, rows, 9u, k1, mode);
+        }
+    }
+    if (rc != CUDA_SUCCESS) return rc;
+    rc = launch(s, s->circle_ext16_fft, local_grid, 256, local);
+    if (rc != CUDA_SUCCESS) return rc;
+    return launch(s, s->circle_ext16_reverse, rev_grid, 256, reverse);
 }
 
 // lanes[z][stride] times weights[rows][stride] into out[z][rows], by byte products.
@@ -439,6 +524,50 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const
         };
         return launch(s, s->leaves, 1 + (count - 1u) / 128u, 128, leaf_args);
     }
+    case SHA512_SUBTREE: {
+        // x = num_subtrees, y = levels (1..=6), z = emit_all_levels (0 or 1).
+        if (y < 1u || y > 6u || x == 0u) return CUDA_ERROR_INVALID_VALUE;
+        const uint32_t max_subtrees = 256u >> y;
+        const uint64_t blocks = ((uint64_t)x + max_subtrees - 1ull) / max_subtrees;
+        void *args[] = { &b[0], &b[2], &x, &y, &z };
+        return launch(s, s->sha512_subtree, grid(blocks), 128, args);
+    }
+    case CIRCLE_EXT16:
+        return circle_ext16(s, b[0], b[1], x, y, z, 0u);
+    case EXT16_FOLD_ROWS: {
+        // x = pairs, y = width; b[0] = src, b[1] = challenge[16], b[2] = dst.
+        const uint64_t total = (uint64_t)x * y;
+        void *args[] = { &b[0], &b[1], &b[2], &x, &y };
+        return launch(s, s->ext16_fold_rows, grid((total + 127ull) / 128ull), 128, args);
+    }
+    case EXT16_ROW_ROUND: {
+        // x = pairs, y = width; b[0] = data, b[1] = weights, b[2] = out[48].
+        CUresult rc = s->clear(b[2], 0, sizes[2]);
+        if (rc != CUDA_SUCCESS) return rc;
+        const uint64_t total = (uint64_t)x * y;
+        const uint64_t tiles = (total + 7ull) / 8ull;
+        const unsigned blocks = tiles < 1024ull ? (unsigned)tiles : 1024u;
+        void *args[] = { &b[0], &b[1], &b[2], &x, &y };
+        return launch(s, s->ext16_row_round, blocks, 128, args);
+    }
+    case EXT16_BATCHED_WEIGHTS: {
+        // x = log_domain, y = prefix_len, z = q_count, first_index = betas_offset in b[3].
+        // b[0] = running, b[1] = fwd_twiddles, b[2] = out, b[3] = indices || betas, b[4] = d_dense.
+        CUresult rc = s->clear(b[4], 0, sizes[4]);
+        if (rc != CUDA_SUCCESS) return rc;
+        if (z > 0u) {
+            CUdeviceptr idx_ptr = b[3];
+            CUdeviceptr beta_ptr = b[3] + first_index;
+            uint32_t domain_size = 1u << x;
+            void *scatter_args[] = { &idx_ptr, &beta_ptr, &b[4], &z, &domain_size };
+            rc = launch(s, s->ext16_scatter, grid(((uint64_t)z + 15ull) / 16ull), 256, scatter_args);
+            if (rc != CUDA_SUCCESS) return rc;
+            rc = circle_ext16(s, b[4], b[1], x, 1u, 2u, 0u);
+            if (rc != CUDA_SUCCESS) return rc;
+        }
+        void *add_args[] = { &b[0], &b[4], &b[2], &y };
+        return launch(s, s->ext16_add_prefix, grid(((uint64_t)y * 16ull + 255ull) / 256ull), 256, add_args);
+    }
     default:
         return CUDA_ERROR_INVALID_VALUE;
     }
@@ -476,7 +605,8 @@ int oboro_hopper_run(void *handle, uint32_t op, const void *a, size_t a_bytes,
         if (current != s->context) return CONTEXT_UNCERTAIN;
         return restore(s, previous) == CONTEXT_UNCERTAIN ? CONTEXT_UNCERTAIN : LAUNCH;
     }
-    const size_t sizes[] = { a_bytes, b_bytes, op == CIRCLE ? 0 : out_bytes, c_bytes, work_bytes };
+    const int inplace = (op == CIRCLE || op == CIRCLE_EXT16);
+    const size_t sizes[] = { a_bytes, b_bytes, inplace ? 0 : out_bytes, c_bytes, work_bytes };
     CUdeviceptr buffers[] = { 0, 0, 0, 0, 0 };
     int result = LAUNCH;
     for (unsigned i = 0; i < 5; ++i) {
@@ -496,7 +626,7 @@ int oboro_hopper_run(void *handle, uint32_t op, const void *a, size_t a_bytes,
 
     if (dispatch(s, op, buffers, sizes, x, y, z, first_index) != CUDA_SUCCESS
         || s->sync() != CUDA_SUCCESS
-        || s->d2h(out, buffers[op == CIRCLE ? 0 : 2], out_bytes) != CUDA_SUCCESS) goto cleanup;
+        || s->d2h(out, buffers[inplace ? 0 : 2], out_bytes) != CUDA_SUCCESS) goto cleanup;
     result = OK;
 cleanup:
     // The Rust result is released only after all live temporary buffers

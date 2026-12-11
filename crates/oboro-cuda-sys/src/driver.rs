@@ -76,6 +76,11 @@ enum Kernel {
     WitnessColumns = 10,
     CarryCollapse = 11,
     CarryCollapseLeaves = 12,
+    Sha512Subtree = 13,
+    CircleExt16 = 14,
+    Ext16FoldRows = 15,
+    Ext16RowRound = 16,
+    Ext16BatchedWeights = 17,
 }
 
 struct Session {
@@ -274,6 +279,107 @@ impl Driver {
         )
     }
 
+    pub(super) fn sha512_subtree(
+        &self,
+        children: &[[u8; 64]],
+        out: &mut [[u8; 64]],
+        num_subtrees: u32,
+        levels: u32,
+        emit_all_levels: bool,
+    ) -> Result<(), DeviceError> {
+        self.run(
+            children,
+            &[] as &[u8],
+            out,
+            (
+                Kernel::Sha512Subtree,
+                [num_subtrees, levels, u32::from(emit_all_levels)],
+                0,
+            ),
+            |_| true,
+        )
+    }
+
+    pub(super) fn fft_ext16(
+        &self,
+        words: &[u32],
+        twiddles: &[u32],
+        out: &mut [u32],
+        log_n: u32,
+        rows: u32,
+        mode: u32,
+    ) -> Result<(), DeviceError> {
+        self.run(
+            words,
+            twiddles,
+            out,
+            (Kernel::CircleExt16, [log_n, rows, mode], 0),
+            valid_words,
+        )
+    }
+
+    pub(super) fn ext16_fold_rows(
+        &self,
+        src: &[u32],
+        challenge: &[u32; 16],
+        out: &mut [u32],
+        pairs: u32,
+        width: u32,
+    ) -> Result<(), DeviceError> {
+        self.run(
+            src,
+            challenge.as_slice(),
+            out,
+            (Kernel::Ext16FoldRows, [pairs, width, 0], 0),
+            valid_words,
+        )
+    }
+
+    pub(super) fn ext16_row_round(
+        &self,
+        data: &[u32],
+        weights: &[u32],
+        out: &mut [u32; 48],
+        pairs: u32,
+        width: u32,
+    ) -> Result<(), DeviceError> {
+        self.run(
+            data,
+            weights,
+            out.as_mut_slice(),
+            (Kernel::Ext16RowRound, [pairs, width, 0], 0),
+            valid_words,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn ext16_batched_weights(
+        &self,
+        running: &[u32],
+        twiddles: &[u32],
+        aux: &[u8],
+        out: &mut [u32],
+        log_domain: u32,
+        prefix_len: u32,
+        q_count: u32,
+        betas_offset: u64,
+        work_bytes: usize,
+    ) -> Result<(), DeviceError> {
+        self.run_with(
+            running,
+            twiddles,
+            out,
+            (
+                Kernel::Ext16BatchedWeights,
+                [log_domain, prefix_len, q_count],
+                betas_offset,
+            ),
+            valid_words,
+            aux,
+            work_bytes,
+        )
+    }
+
     pub(super) fn fft(
         &self,
         words: &[u32],
@@ -439,7 +545,7 @@ impl Driver {
         let a_bytes = std::mem::size_of_val(a);
         let b_bytes = std::mem::size_of_val(b);
         let out_bytes = std::mem::size_of_val(out);
-        let output_allocation = if matches!(op, Kernel::Circle) {
+        let output_allocation = if matches!(op, Kernel::Circle | Kernel::CircleExt16) {
             0
         } else {
             out_bytes

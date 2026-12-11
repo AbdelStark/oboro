@@ -2,7 +2,7 @@
 
 use crate::gemv_tc::reserved_vec;
 use crate::CudaError;
-use oboro_core::{Redacted, M31};
+use oboro_core::{Ext16M31, Redacted, M31};
 use oboro_pcs::circle::{CircleError, CircleFftPlan};
 
 /// Direction of the base-field transform on a standard odd Circle coset.
@@ -386,4 +386,238 @@ pub(crate) fn check_leaves(
         });
     }
     Ok(())
+}
+
+pub(crate) fn check_subtree(
+    children: usize,
+    levels: u32,
+    emit_all_levels: bool,
+    out_len: usize,
+) -> Result<usize, CudaError> {
+    if !(1..=6).contains(&levels) {
+        return Err(CudaError::InvalidKernelShape {
+            reason: "Merkle subtree levels must lie in 1..=6",
+        });
+    }
+    let factor = 1usize << levels;
+    if children % factor != 0 {
+        return Err(CudaError::InvalidKernelShape {
+            reason: "Merkle subtree children count must be a multiple of 2^levels",
+        });
+    }
+    let num_subtrees = children >> levels;
+    let expected = if emit_all_levels {
+        children - num_subtrees
+    } else {
+        num_subtrees
+    };
+    if out_len != expected {
+        return Err(CudaError::InvalidKernelShape {
+            reason: "Merkle subtree output slice length mismatch",
+        });
+    }
+    Ok(num_subtrees)
+}
+
+pub(crate) fn circle_ext16_log(total: usize, row_len: usize) -> Result<u32, CudaError> {
+    if !row_len.is_power_of_two() || !(2..=1 << 20).contains(&row_len) || total % row_len != 0 {
+        return Err(CudaError::InvalidKernelShape {
+            reason: "Ext16 Circle rows must have power-of-two width 2..=2^20 and fill the batch",
+        });
+    }
+    Ok(row_len.trailing_zeros())
+}
+
+pub(crate) fn cpu_circle_ext16(
+    rows: &mut [Ext16M31],
+    row_len: usize,
+    direction: FftDirection,
+) -> Result<(), CudaError> {
+    let log = circle_ext16_log(rows.len(), row_len)?;
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let plan = CircleFftPlan::cached(log).map_err(circle_error)?;
+    match direction {
+        FftDirection::Forward => {
+            let mut scratch = Redacted::new(reserved_vec(row_len)?);
+            scratch.expose_secret_mut().resize(row_len, Ext16M31::ZERO);
+            for row in rows.chunks_exact_mut(row_len) {
+                let out = scratch.expose_secret_mut();
+                plan.forward_eval_ext(row, out).map_err(circle_error)?;
+                row.copy_from_slice(out);
+            }
+        }
+        FftDirection::Inverse => {
+            // Apply base-field inverse Circle transform independently per M31 limb.
+            let mut lane_in = Redacted::new(reserved_vec(row_len)?);
+            lane_in.expose_secret_mut().resize(row_len, M31::ZERO);
+            let mut lane_out = Redacted::new(reserved_vec(row_len)?);
+            lane_out.expose_secret_mut().resize(row_len, M31::ZERO);
+            let mut out_limbs = Redacted::new(reserved_vec::<[M31; 16]>(row_len)?);
+            out_limbs
+                .expose_secret_mut()
+                .resize(row_len, [M31::ZERO; 16]);
+            for row in rows.chunks_exact_mut(row_len) {
+                for limb in 0..16 {
+                    {
+                        let src = lane_in.expose_secret_mut();
+                        for (dst, val) in src.iter_mut().zip(row.iter()) {
+                            *dst = val.to_m31_limbs()[limb];
+                        }
+                    }
+                    plan.inverse_coeff_m31(lane_in.expose_secret(), lane_out.expose_secret_mut())
+                        .map_err(circle_error)?;
+                    for (dst, &val) in out_limbs
+                        .expose_secret_mut()
+                        .iter_mut()
+                        .zip(lane_out.expose_secret())
+                    {
+                        dst[limb] = val;
+                    }
+                }
+                for (dst, &limbs) in row.iter_mut().zip(out_limbs.expose_secret()) {
+                    *dst = Ext16M31::from_m31_limbs(limbs);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn cpu_ext16_fold_rows(
+    table: &[Ext16M31],
+    width: usize,
+    challenge: Ext16M31,
+) -> Result<Vec<Ext16M31>, CudaError> {
+    if width == 0 || table.len() % (2 * width) != 0 {
+        return Err(CudaError::InvalidKernelShape {
+            reason: "Ext16 fold_rows requires nonzero width and even row pairs",
+        });
+    }
+    let half = table.len() / 2;
+    let mut out = reserved_vec(half)?;
+    for pair in table.chunks_exact(2 * width) {
+        let (a, b) = pair.split_at(width);
+        for (&va, &vb) in a.iter().zip(b) {
+            out.push(va + challenge * (vb - va));
+        }
+    }
+    Ok(out)
+}
+
+pub(crate) fn cpu_ext16_row_round(
+    data: &[Ext16M31],
+    weights: &[Ext16M31],
+    width: usize,
+) -> Result<[Ext16M31; 3], CudaError> {
+    if width == 0 || data.len() != weights.len() || data.len() % (2 * width) != 0 {
+        return Err(CudaError::InvalidKernelShape {
+            reason: "Ext16 row_round requires equal-length even row pairs and nonzero width",
+        });
+    }
+    let pairs = data.len() / (2 * width);
+    if (pairs as u64).saturating_mul(width as u64) > u64::from(u32::MAX) {
+        return Err(CudaError::InvalidKernelShape {
+            reason: "Ext16 row_round item count exceeds u32::MAX",
+        });
+    }
+    let mut sums = [Ext16M31::ZERO; 3];
+    for (pair, w_pair) in data
+        .chunks_exact(2 * width)
+        .zip(weights.chunks_exact(2 * width))
+    {
+        let (a, b) = pair.split_at(width);
+        let (u, v) = w_pair.split_at(width);
+        let part = Ext16M31::row_round_pair(a, b, u, v);
+        sums[0] += part[0];
+        sums[1] += part[1];
+        sums[2] += part[2];
+    }
+    Ok(sums)
+}
+
+/// Apply the transpose of the forward Circle generator `G^T` to `values` in place.
+fn cpu_transpose_ext16_in_place(plan: &CircleFftPlan, values: &mut [Ext16M31]) {
+    let n = values.len();
+    let log_n = n.trailing_zeros();
+    let twiddles = plan.forward_twiddles();
+    let mut half = n / 2;
+    while half >= 1 {
+        let stage_tw = &twiddles[half - 1..2 * half - 1];
+        if half == 1 {
+            let t = stage_tw[0];
+            for pair in values.chunks_exact_mut(2) {
+                let u = pair[0];
+                let v = pair[1];
+                pair[0] = u + v;
+                pair[1] = (u - v).scale_m31(t);
+            }
+        } else {
+            let quarter = half / 2;
+            for group in values.chunks_exact_mut(2 * half) {
+                let (left, right) = group.split_at_mut(half);
+                let (left_lo, left_hi) = left.split_at_mut(quarter);
+                let (right_lo, right_hi) = right.split_at_mut(quarter);
+                let (tw_lo, tw_hi) = stage_tw.split_at(quarter);
+                for j in 0..quarter {
+                    let k = quarter - 1 - j;
+                    let l0 = left_lo[j];
+                    let l1 = left_hi[k];
+                    let r0 = right_lo[j];
+                    let r1 = right_hi[k];
+                    left_lo[j] = l0 + r1;
+                    right_lo[j] = (l0 - r1).scale_m31(tw_lo[j]);
+                    left_hi[k] = l1 + r0;
+                    right_hi[k] = (l1 - r0).scale_m31(tw_hi[k]);
+                }
+            }
+        }
+        half /= 2;
+    }
+    for i in 0..n {
+        let rev = i.reverse_bits() >> (usize::BITS - log_n);
+        if i < rev {
+            values.swap(i, rev);
+        }
+    }
+}
+
+pub(crate) fn cpu_ext16_batched_weights(
+    log_domain: u32,
+    running: &[Ext16M31],
+    indices: &[usize],
+    betas: &[Ext16M31],
+) -> Result<Vec<Ext16M31>, CudaError> {
+    if !(1..=20).contains(&log_domain) {
+        return Err(CudaError::InvalidKernelShape {
+            reason: "Ext16 batched_weights log_domain must lie in 1..=20",
+        });
+    }
+    let n = 1usize << log_domain;
+    if running.is_empty()
+        || !running.len().is_power_of_two()
+        || running.len() > n
+        || indices.len() != betas.len()
+        || indices.iter().any(|&i| i >= n)
+    {
+        return Err(CudaError::InvalidKernelShape {
+            reason: "invalid Ext16 batched_weights geometry or query index",
+        });
+    }
+    if indices.is_empty() {
+        return Ok(running.to_vec());
+    }
+    let plan = CircleFftPlan::cached(log_domain).map_err(circle_error)?;
+    let mut dense = Redacted::new(reserved_vec(n)?);
+    dense.expose_secret_mut().resize(n, Ext16M31::ZERO);
+    for (&idx, &beta) in indices.iter().zip(betas) {
+        dense.expose_secret_mut()[idx] += beta;
+    }
+    cpu_transpose_ext16_in_place(&plan, dense.expose_secret_mut());
+    let mut out = reserved_vec(running.len())?;
+    for (&r, &g) in running.iter().zip(&dense.expose_secret()[..running.len()]) {
+        out.push(r + g);
+    }
+    Ok(out)
 }

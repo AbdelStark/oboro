@@ -480,4 +480,76 @@ pub(super) fn check_hopper(device: &oboro_cuda::CudaKernelBackend) {
             "stage_b_carry_collapse_witness_leaves GPU/CPU mismatch"
         );
     }
+
+    // Fused multi-level SMEM Merkle subtree parity (levels 1..=6, both modes).
+    let sub_leaves = salts(256);
+    for levels in 1u32..=6 {
+        let num_subtrees = sub_leaves.len() >> levels;
+        for emit_all in [false, true] {
+            let out_len = if emit_all {
+                sub_leaves.len() - num_subtrees
+            } else {
+                num_subtrees
+            };
+            let mut ref_out = vec![[0u8; 64]; out_len];
+            let mut dev_out = vec![[0u8; 64]; out_len];
+            CpuReferenceGpuBackend
+                .sha512_merkle_subtree(&sub_leaves, levels, emit_all, &mut ref_out)
+                .unwrap();
+            device
+                .sha512_merkle_subtree(&sub_leaves, levels, emit_all, &mut dev_out)
+                .unwrap();
+            assert_eq!(
+                dev_out, ref_out,
+                "sha512_merkle_subtree GPU/CPU mismatch levels={levels} emit_all={emit_all}"
+            );
+        }
+    }
+
+    // Ext16M31 Circle FFT, fold_rows, row_round, and batched_weights GPU/CPU parity.
+    use oboro_core::Ext16M31;
+    let gen_ext16 = |seed: usize| {
+        Ext16M31::from_m31_limbs(std::array::from_fn(|l| {
+            M31::from_u64(((seed * 41 + l * 97 + 13) as u64).wrapping_mul(2_654_435_761))
+        }))
+    };
+    for log_n in [1u32, 4, 9, 10, 14, 18] {
+        let n = 1usize << log_n;
+        let orig: Vec<Ext16M31> = (0..n).map(gen_ext16).collect();
+        for dir in [FftDirection::Forward, FftDirection::Inverse] {
+            let mut ref_v = orig.clone();
+            let mut dev_v = orig.clone();
+            CpuReferenceGpuBackend
+                .circle_fft_batch_ext16(&mut ref_v, n, dir)
+                .unwrap();
+            device.circle_fft_batch_ext16(&mut dev_v, n, dir).unwrap();
+            assert_eq!(dev_v, ref_v, "ext16 circle {dir:?} mismatch log_n={log_n}");
+        }
+    }
+    let data: Vec<Ext16M31> = (0..6 * 13).map(gen_ext16).collect();
+    let wts: Vec<Ext16M31> = (0..6 * 13).map(|i| gen_ext16(i + 200)).collect();
+    let ch = gen_ext16(900);
+    assert_eq!(
+        device.ext16_fold_rows(&data, 13, ch).unwrap(),
+        CpuReferenceGpuBackend
+            .ext16_fold_rows(&data, 13, ch)
+            .unwrap()
+    );
+    assert_eq!(
+        device.ext16_row_round(&data, &wts, 13).unwrap(),
+        CpuReferenceGpuBackend
+            .ext16_row_round(&data, &wts, 13)
+            .unwrap()
+    );
+    let running: Vec<Ext16M31> = (0..256).map(gen_ext16).collect();
+    let q_idx = [0usize, 7, 1023, 7, 512];
+    let q_betas: Vec<Ext16M31> = (0..q_idx.len()).map(|i| gen_ext16(i + 400)).collect();
+    assert_eq!(
+        device
+            .ext16_batched_weights(10, &running, &q_idx, &q_betas)
+            .unwrap(),
+        CpuReferenceGpuBackend
+            .ext16_batched_weights(10, &running, &q_idx, &q_betas)
+            .unwrap()
+    );
 }
