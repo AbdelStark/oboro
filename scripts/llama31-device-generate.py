@@ -63,12 +63,20 @@ class Kernels:
             "oboro_bf16_rotate_at": [p, i, p, p, i, i, p, i, p, p],
             "oboro_bf16_rmsnorm": [p, i, p, p, i, i, i, d, p, p],
             "oboro_bf16_enclosure": [p, i, i, i, p, p],
+            "oboro_bf16_row_l2": [p, i, i, i, d, p, p],
             "oboro_bf16_gemv_factor": [p, p, i, p, p, i, i, i, i, p, p, p, p],
+            "oboro_bf16_gemv_l2": [p, p, i, p, p, p, i, i, i, i, p, i, p, p],
             "oboro_bf16_certify": [p, p, p, p, i, i, p],
+            "oboro_bf16_certify_listed": [p, p, p, p, i, i, i, p, i, p, p],
             "oboro_bf16_resolve": [p, p, i, p, i, i, i, i, p, p],
+            "oboro_bf16_resolve_listed_bounded": [p, p, i, p, i, i, i, p, i, p, p],
             "oboro_bf16_attention_wide": [p, p, p, p, p, p, p, i, i, p],
             "oboro_bf16_attention_rows": [p, i, p, p, ctypes.c_long, p, p, p, p, i, p, i, i, p],
+            "oboro_bf16_attention_prefill": [
+                p, i, p, p, ctypes.c_long, p, p, p, i, p, i, p, p, i, i, i, p
+            ],
             "oboro_bf16_digit_widths": [p, ctypes.c_long, p, p, p, p, p, i, i, p],
+            "oboro_bf16_pack_decode_status": [p, p, i, p, i, p, p],
         }
         for name, args in signatures.items():
             fn = getattr(lib, name)
@@ -156,9 +164,8 @@ class Graph:
         def words(a):
             return torch.from_numpy(np.array(a, dtype=np.uint16).view(np.int16)).to(dev)
 
-        self.f64 = torch.from_numpy(ops.F64.copy()).to(dev)
         # Keyed by the first slot of each group; rows follow slot order.
-        self.weights, self.row_max = {}, {}
+        self.weights, self.row_l2 = {}, {}
         groups = [(7 * layer + g[0], g) for layer in range(32) for g in GROUPS]
         groups.append((len(SLOTS) - 1, (0,)))
         nonfinite = torch.zeros((), dtype=torch.bool, device=dev)
@@ -167,14 +174,23 @@ class Graph:
             w = torch.cat([model.raw.pop(n) for n in names])
             nonfinite |= ((w & 0x7F80) == 0x7F80).any()
             self.weights[first] = w
-            self.row_max[first] = self.f64[(w & 0x7FFF).amax(dim=1).long()].contiguous()
+            # Upward-rounded L2 norm via explicit __dadd_ru + __dsqrt_ru GPU kernel (never RN).
+            l2 = torch.empty(len(w), dtype=torch.float64, device=dev)
+            self.k.row_l2(ptr(w), w.shape[1], w.shape[1], len(w), 1.0, ptr(l2), self.stream)
+            self.row_l2[first] = l2
         if bool(nonfinite.item()):
             raise ValueError("nonfinite model weight")
         self.launches = len(groups)
         # A decode step projects one row per request; each launch lists its own
         # unresolved (request, row) pairs.
+        self.decode_pending_cap = requests * VOCAB
         self.pending = torch.zeros(
-            (self.launches, 1 + requests * VOCAB), dtype=torch.int32, device=dev
+            (self.launches, 1 + self.decode_pending_cap), dtype=torch.int32, device=dev
+        )
+        self.prefill_slab_rows = 1024
+        self.prefill_pending_cap = requests * PREFILL * self.prefill_slab_rows
+        self.prefill_pending = torch.zeros(
+            1 + self.prefill_pending_cap, dtype=torch.int32, device=dev
         )
         self.decode_out = torch.empty((requests, VOCAB), dtype=torch.int16, device=dev)
         self.embed = model.raw.pop("model.embed_tokens.weight")
@@ -197,18 +213,22 @@ class Graph:
         )
         self.values = torch.empty_like(self.keys)
         self.work = torch.empty((requests, 32, single.STEPS), dtype=torch.int16, device=dev)
+        self.prefill_work = None
         # The decode position and its key count, read on the device so that one CUDA
         # graph, captured at the first decode step, replays every later one.
         self.at = torch.zeros(2, dtype=torch.int32, device=dev)
+        self.decode_positions = torch.tensor(
+            [[p, p + 1] for p in range(single.STEPS)], dtype=torch.int32, pin_memory=True
+        )
         self.decode_graph = None
         self.errors = torch.zeros(1, dtype=torch.int32, device=dev)
         self.flags = torch.zeros(
             (32, requests * PREFILL, 2), dtype=torch.int16, device=dev
         )
-        self.factors = torch.empty(requests * PREFILL, dtype=torch.float64, device=dev)
-        self.unbounded = torch.full(
-            (requests,), float("inf"), dtype=torch.float64, device=dev
-        )
+        self.decode_flags = torch.zeros((32, requests, 2), dtype=torch.int16, device=dev)
+        self.decode_status = torch.empty(2 + requests, dtype=torch.int32, device=dev)
+        self.decode_widths = torch.empty((requests, len(SLOTS)), dtype=torch.uint8, device=dev)
+        self.x_l2 = torch.empty(requests * PREFILL, dtype=torch.float64, device=dev)
         self.host_contexts = 0
 
     def x(self, cap, slot):
@@ -260,54 +280,69 @@ class Graph:
         _, k, _ = SLOTS[first]
         x = self.x(cap, first)
         t = len(x)
-        w, row_max = self.weights[first], self.row_max[first]
+        w, row_l2 = self.weights[first], self.row_l2[first]
         r = len(w)
         if decode:
-            # The running-error bound alone is rigorous; +inf disables the quadratic one.
+            # 1-warp FMA GEMV with upward-rounded Cauchy-Schwarz L2 enclosure.
             out = self.decode_out[:t, :r]
-            self.k.gemv_factor(
+            self.k.row_l2(ptr(x), x.stride(0), k, t, 1.0, ptr(self.x_l2), self.stream)
+            self.k.gemv_l2(
                 ptr(w),
                 ptr(x),
                 x.stride(0),
-                ptr(row_max),
+                ptr(row_l2),
+                ptr(self.x_l2),
                 ptr(out),
                 out.stride(0),
                 k,
                 r,
                 t,
-                ptr(self.unbounded),
                 ptr(self.pending[launch]),
+                self.decode_pending_cap,
                 ptr(self.errors),
                 self.stream,
             )
         else:
-            self.k.enclosure(ptr(x), x.stride(0), k, t, ptr(self.factors), self.stream)
+            # L2-resident R-slabbed FP64 DMMA with Cauchy-Schwarz L2 enclosure
+            # (4 * K * u * ||x||_2_hi * ||w||_2_hi) and listed exact lattice fallback.
+            scale = 4.0 * k * (2.0**-53)
+            self.k.row_l2(ptr(x), x.stride(0), k, t, scale, ptr(self.x_l2), self.stream)
             out = torch.empty((t, r), dtype=torch.int16, device=x.device)
-            estimates = (
-                x.view(torch.bfloat16).double() @ w.view(torch.bfloat16).double().T
-            )
-            self.k.certify(
-                ptr(estimates),
-                ptr(self.factors),
-                ptr(row_max),
-                ptr(out),
-                r,
-                estimates.numel(),
-                self.stream,
-            )
-            del estimates
-            self.k.resolve(
-                ptr(w),
-                ptr(x),
-                x.stride(0),
-                ptr(out),
-                out.stride(0),
-                t,
-                r,
-                k,
-                ptr(self.errors),
-                self.stream,
-            )
+            x_f64 = x.view(torch.bfloat16).double()
+            slab_rows = self.prefill_slab_rows if k <= 4096 else min(self.prefill_slab_rows, 512)
+            for row0 in range(0, r, slab_rows):
+                slab_r = min(slab_rows, r - row0)
+                w_slab = w[row0 : row0 + slab_r]
+                estimates = x_f64 @ w_slab.view(torch.bfloat16).double().T
+                self.prefill_pending[:1].zero_()
+                out_slab = out[:, row0 : row0 + slab_r]
+                self.k.certify_listed(
+                    ptr(estimates),
+                    ptr(self.x_l2),
+                    ptr(row_l2[row0:]),
+                    ptr(out_slab),
+                    out.stride(0),
+                    t,
+                    slab_r,
+                    ptr(self.prefill_pending),
+                    self.prefill_pending_cap,
+                    ptr(self.errors),
+                    self.stream,
+                )
+                del estimates
+                self.k.resolve_listed_bounded(
+                    ptr(w_slab),
+                    ptr(x),
+                    x.stride(0),
+                    ptr(out_slab),
+                    out.stride(0),
+                    k,
+                    slab_r,
+                    ptr(self.prefill_pending),
+                    self.prefill_pending_cap,
+                    ptr(self.errors),
+                    self.stream,
+                )
         ys, offset = [], 0
         for slot in range(first, first + count):
             y = self.y(cap, slot)
@@ -325,12 +360,20 @@ class Graph:
         # Rotation spans: (first row, rows, first position, position step). Decode rows
         # take their position from the device instead.
         spans = []
-        for i, (b, position) in enumerate([] if decode else rows_at):
-            if spans and rows_at[i - 1] == (b, position - 1):
-                first, n, at, _ = spans[-1]
-                spans[-1] = (first, n + 1, at, 1)
-            else:
-                spans.append((i, 1, position, 1))
+        req_ids = key_counts = None
+        max_n = 0
+        if not decode:
+            for i, (b, position) in enumerate(rows_at):
+                if spans and rows_at[i - 1] == (b, position - 1):
+                    first, n, at, _ = spans[-1]
+                    spans[-1] = (first, n + 1, at, 1)
+                else:
+                    spans.append((i, 1, position, 1))
+            req_ids = torch.tensor([b for b, _ in rows_at], dtype=torch.int32, device=cap.device)
+            key_counts = torch.tensor(
+                [position + 1 for _, position in rows_at], dtype=torch.int32, device=cap.device
+            )
+            max_n = max(position + 1 for _, position in rows_at)
         rows = self.embed.index_select(0, tokens)
         att_in = torch.empty((t, 6144), dtype=torch.int16, device=rows.device)
         att_out = torch.empty((t, 4098), dtype=torch.int16, device=rows.device)
@@ -346,9 +389,12 @@ class Graph:
             q, k, v = self.project(cap, base, 3, 4 * layer, decode)
             if decode:
                 self.attend_rows(layer, q, k, v, att_in, att_out)
+                self.decode_flags[layer, :t] = att_out[:, 4096:]
             else:
-                self.attend_spans(layer, spans, rows_at, q, k, v, att_in, att_out)
-            self.flags[layer, :t] = att_out[:, 4096:]
+                self.attend_spans(
+                    layer, spans, q, k, v, att_in, att_out, req_ids, key_counts, max_n
+                )
+                self.flags[layer, :t] = att_out[:, 4096:]
             if careful:
                 self.resolve_contexts(layer, rows_at, att_in, att_out)
             self.x(cap, base + 3).copy_(att_out[:, :4096])
@@ -370,8 +416,10 @@ class Graph:
         # Every finite BF16 word is exact in binary32; argmax returns the first maximum.
         return ((logits.int() & 0xFFFF) << 16).view(torch.float32).argmax(dim=1)
 
-    def attend_spans(self, layer, spans, rows_at, q, k, v, att_in, att_out):
-        """Rotate and attend rows at positions the host knows, one launch per row."""
+    def attend_spans(self, layer, spans, q, k, v, att_in, att_out, req_ids, key_counts, max_n):
+        """Rotate and attend all rows of a prefill chunk in four batched kernel launches."""
+        torch = self.torch
+        t = len(q)
         for src, heads, col in ((q, 32, 0), (k, 8, 4096)):
             for first, n, at, step in spans:
                 self.k.rotate(
@@ -388,24 +436,36 @@ class Graph:
                     self.stream,
                 )
         att_in[:, 5120:].copy_(v)
-        for i, (b, position) in enumerate(rows_at):
-            self.k.attention_wide(
-                ptr(att_in[i]),
-                ptr(self.keys[b, layer]),
-                ptr(self.values[b, layer]),
-                ptr(self.scale),
-                ptr(self.exp),
-                ptr(self.work),
-                ptr(att_out[i]),
-                position + 1,
-                single.STEPS,
-                self.stream,
+        work_cap = max(PREFILL, max_n)
+        if (
+            self.prefill_work is None
+            or self.prefill_work.shape[0] < t
+            or self.prefill_work.shape[2] < work_cap
+        ):
+            self.prefill_work = torch.empty(
+                (t, 32, work_cap), dtype=torch.int16, device=att_in.device
             )
-        for i, (_, position) in enumerate(rows_at):
-            if position == 0:
-                att_out[i, :4096].view(8, 4, 128).copy_(
-                    v[i].view(8, 1, 128).expand(8, 4, 128)
-                )
+        else:
+            work_cap = self.prefill_work.shape[2]
+        self.k.attention_prefill(
+            ptr(att_in),
+            att_in.stride(0),
+            ptr(self.keys[0, layer]),
+            ptr(self.values[0, layer]),
+            self.keys.stride(0),
+            ptr(self.scale),
+            ptr(self.exp),
+            ptr(self.prefill_work),
+            work_cap,
+            ptr(att_out),
+            att_out.stride(0),
+            ptr(req_ids),
+            ptr(key_counts),
+            max_n,
+            single.STEPS,
+            t,
+            self.stream,
+        )
 
     def attend_rows(self, layer, q, k, v, att_in, att_out):
         """Rotate and attend one row per request, all at the position in self.at."""
@@ -464,57 +524,141 @@ class Graph:
         Prefill resolves contexts layer by layer; a decode step replays only when
         needed."""
         torch = self.torch
-        self.errors.zero_()
-        self.flags.zero_()
         if not decode:
+            self.errors.zero_()
+            self.flags.zero_()
             winners = self.forward(tokens, rows_at, cap, True, False)
-        else:
-            # Row b is request b; every row is at one position, held on the device.
-            p = rows_at[0][1]
-            if rows_at != [(b, p) for b in range(len(rows_at))] or not 0 < p < single.STEPS:
-                raise ValueError("a decode step holds one row per request at one position")
-            self.at.copy_(torch.tensor([p, p + 1], dtype=torch.int32))
-            winners = self.replay(tokens, rows_at, cap)
-            if bool(self.flags.any()):
-                self.errors.zero_()
-                winners = self.forward(tokens, rows_at, cap, True, True)
-        if int(self.errors.item()):
+            if int(self.errors.item()):
+                raise ArithmeticError("a canonical result is nonfinite or saturated")
+            widths = torch.empty(
+                (len(tokens), len(SLOTS)), dtype=torch.uint8, device=cap.device
+            )
+            self.k.digit_widths(
+                ptr(cap),
+                cap.stride(0),
+                ptr(self.x_offsets),
+                ptr(self.x_lengths),
+                ptr(self.low),
+                ptr(self.high),
+                ptr(widths),
+                len(SLOTS),
+                len(tokens),
+                self.stream,
+            )
+            return winners, widths
+        # Row b is request b; every row is at one position, held on the device.
+        p = rows_at[0][1]
+        if rows_at != [(b, p) for b in range(len(rows_at))] or not 0 < p < single.STEPS:
+            raise ValueError("a decode step holds one row per request at one position")
+        self.at.copy_(self.decode_positions[p], non_blocking=True)
+        self.replay(tokens, rows_at, cap)
+        t = len(rows_at)
+        status = self.decode_status[: 2 + t].cpu().tolist()
+        if status[1]:
+            self.errors.zero_()
+            self.decode_flags.zero_()
+            winners = self.forward(self.decode_tokens, rows_at, cap, True, True)
+            if int(self.errors.item()):
+                raise ArithmeticError("a canonical result is nonfinite or saturated")
+            self.k.digit_widths(
+                ptr(cap),
+                cap.stride(0),
+                ptr(self.x_offsets),
+                ptr(self.x_lengths),
+                ptr(self.low),
+                ptr(self.high),
+                ptr(self.decode_widths),
+                len(SLOTS),
+                t,
+                self.stream,
+            )
+            return winners, self.decode_widths[:t]
+        if status[0]:
             raise ArithmeticError("a canonical result is nonfinite or saturated")
-        widths = torch.empty(
-            (len(tokens), len(SLOTS)), dtype=torch.uint8, device=cap.device
-        )
-        self.k.digit_widths(
-            ptr(cap),
-            cap.stride(0),
-            ptr(self.x_offsets),
-            ptr(self.x_lengths),
-            ptr(self.low),
-            ptr(self.high),
-            ptr(widths),
-            len(SLOTS),
-            len(tokens),
-            self.stream,
-        )
-        return winners, widths
+        return self.decode_winners, self.decode_widths[:t]
+
+    def step_decode_async(self, tokens_pinned, rows_at, cap, host_cap, host_widths, host_status):
+        """Launch one captured decode graph + async pinned D2H copies with a single sync."""
+        torch = self.torch
+        t = len(rows_at)
+        p = rows_at[0][1]
+        if rows_at != [(b, p) for b in range(t)] or not 0 < p < single.STEPS:
+            raise ValueError("a decode step holds one row per request at one position")
+        self.at.copy_(self.decode_positions[p], non_blocking=True)
+        self.replay(tokens_pinned, rows_at, cap)
+        host_cap.copy_(cap, non_blocking=True)
+        host_widths.copy_(self.decode_widths[:t], non_blocking=True)
+        host_status.copy_(self.decode_status[: 2 + t], non_blocking=True)
+        torch.cuda.current_stream().synchronize()
+        status = host_status.tolist()
+        if status[1]:
+            self.errors.zero_()
+            self.decode_flags.zero_()
+            winners = self.forward(self.decode_tokens, rows_at, cap, True, True)
+            if int(self.errors.item()):
+                raise ArithmeticError("a canonical result is nonfinite or saturated")
+            self.k.digit_widths(
+                ptr(cap),
+                cap.stride(0),
+                ptr(self.x_offsets),
+                ptr(self.x_lengths),
+                ptr(self.low),
+                ptr(self.high),
+                ptr(self.decode_widths),
+                len(SLOTS),
+                t,
+                self.stream,
+            )
+            host_cap.copy_(cap)
+            host_widths.copy_(self.decode_widths[:t])
+            return winners.tolist()
+        if status[0]:
+            raise ArithmeticError("a canonical result is nonfinite or saturated")
+        return status[2:]
 
     def replay(self, tokens, rows_at, cap):
-        """The optimistic decode step as one CUDA graph: the same kernels on the same
-        buffers, launched together. Captured at the first decode step."""
+        """The optimistic decode step as one CUDA graph: forward, digit widths, and
+        packed status captured together at the first decode step."""
         torch = self.torch
         if self.decode_graph is None:
-            self.decode_tokens, self.decode_cap = tokens.clone(), cap
+            self.decode_tokens = torch.empty(len(rows_at), dtype=torch.long, device=cap.device)
+            self.decode_tokens.copy_(tokens, non_blocking=True)
+            self.decode_cap = cap
             graph = torch.cuda.CUDAGraph()
             with torch.cuda.graph(graph):
                 # Every kernel launches on the capturing stream.
                 self.stream = torch.cuda.current_stream().cuda_stream
+                self.errors.zero_()
+                self.decode_flags.zero_()
                 self.decode_winners = self.forward(
                     self.decode_tokens, rows_at, cap, False, True
+                )
+                self.k.digit_widths(
+                    ptr(cap),
+                    cap.stride(0),
+                    ptr(self.x_offsets),
+                    ptr(self.x_lengths),
+                    ptr(self.low),
+                    ptr(self.high),
+                    ptr(self.decode_widths),
+                    len(SLOTS),
+                    len(rows_at),
+                    self.stream,
+                )
+                self.k.pack_decode_status(
+                    ptr(self.errors),
+                    ptr(self.decode_flags),
+                    self.decode_flags.numel(),
+                    ptr(self.decode_winners),
+                    len(rows_at),
+                    ptr(self.decode_status),
+                    self.stream,
                 )
             self.stream = torch.cuda.current_stream().cuda_stream
             self.decode_graph = graph
         if cap is not self.decode_cap or tokens.shape != self.decode_tokens.shape:
             raise ValueError("a decode step reuses the buffers of the captured one")
-        self.decode_tokens.copy_(tokens)
+        self.decode_tokens.copy_(tokens, non_blocking=True)
         self.decode_graph.replay()
         return self.decode_winners
 
@@ -633,7 +777,9 @@ def generate(graph, prompts, outs, started, chunks=None):
         offset += size
     for b, history in enumerate(histories):
         history.append(winners[b][-1])
-    # Return the chunk buffers to the device: the issuer lanes run beside the decode.
+    # Return the chunk buffers and prefill attention scratch to the device:
+    # the issuer lanes run beside the decode.
+    graph.prefill_work = None
     torch.cuda.empty_cache()
     prefilled = time.monotonic() - stream_start
     prefills = [prefilled] * len(prompts)
@@ -642,23 +788,37 @@ def generate(graph, prompts, outs, started, chunks=None):
     # Pinned host copies of each step, reused once every sink is done with them: a sink
     # holds at most five steps, four queued and one in hand.
     ring = [torch.empty(cap.shape, dtype=cap.dtype, pin_memory=True) for _ in range(8)]
+    widths_ring = [
+        torch.empty((len(prompts), len(SLOTS)), dtype=torch.uint8, pin_memory=True)
+        for _ in range(8)
+    ]
+    status_pinned = torch.empty(2 + len(prompts), dtype=torch.int32, pin_memory=True)
+    tokens_pinned = torch.empty(len(prompts), dtype=torch.long, pin_memory=True)
     for p in range(PREFILL, single.STEPS):
-        tokens = torch.tensor([h[p] for h in histories], dtype=torch.long, device="cuda")
+        for b, h in enumerate(histories):
+            tokens_pinned[b] = h[p]
         rows_at = [(b, p) for b in range(len(prompts))]
+        slot_idx = p % len(ring)
+        host = ring[slot_idx]
+        host_w = widths_ring[slot_idx]
         if p == 700:
-            chosen, widths = profiled(
-                torch, "decode 700", lambda: graph.step(tokens, rows_at, cap, True)
+            chosen_list = profiled(
+                torch,
+                "decode 700",
+                lambda: graph.step_decode_async(
+                    tokens_pinned, rows_at, cap, host, host_w, status_pinned
+                ),
             )
         else:
-            chosen, widths = graph.step(tokens, rows_at, cap, True)
-        host = ring[p % len(ring)]
-        host.copy_(cap)
+            chosen_list = graph.step_decode_async(
+                tokens_pinned, rows_at, cap, host, host_w, status_pinned
+            )
         rows = host.numpy().view(np.uint16)
-        widths = widths.cpu().numpy()
-        for b, word in enumerate(chosen.tolist()):
+        widths = host_w.numpy()
+        for b, word in enumerate(chosen_list):
             sinks[b].put(rows[b : b + 1])
             winners[b].append(word)
-            grids[b].append(widths[b : b + 1])
+            grids[b].append(widths[b : b + 1].copy())
             histories[b].append(word)
         if (p + 1) % 64 == 0:
             print(f"captured {p + 1}/{single.STEPS} positions", flush=True)

@@ -5,7 +5,10 @@
 #include "bf16_gemv.cu"
 #define OBORO_HD __host__ __device__
 #else
+#include <cmath>
 #include <cstdint>
+#include <cstring>
+#include <limits>
 #define OBORO_HD
 #endif
 #ifdef __CUDA_ARCH__
@@ -73,6 +76,247 @@ extern "C" uint16_t oboro_bf16_lattice_dot(const uint16_t *w, const uint16_t *x,
     for (int j = 0; j < k; ++j) lattice::add(bin, w[j], x[j]);
     return lattice::round(bin);
 }
+
+#ifndef __CUDACC__
+namespace host_exact {
+constexpr uint16_t ambiguous = 0x7fff;
+
+inline double widen(unsigned value) {
+    uint32_t bits = static_cast<uint32_t>(value) << 16;
+    float f;
+    std::memcpy(&f, &bits, sizeof(f));
+    return static_cast<double>(f);
+}
+
+inline uint16_t round_bf16(double value) {
+    float approx = static_cast<float>(value);
+    uint32_t bits;
+    std::memcpy(&bits, &approx, sizeof(bits));
+    unsigned word = bits >> 16;
+    unsigned tail = bits & 0xffffu;
+    bool above = value == static_cast<double>(approx)
+                     ? ((word & 1u) != 0)
+                     : (((word >> 15) != 0) != (value > static_cast<double>(approx)));
+    return static_cast<uint16_t>(word + (tail > 0x8000u || (tail == 0x8000u && above)));
+}
+
+// Exact IEEE-754 upward rounding for nonnegative finite binary64 operands
+// using Knuth TwoSum and std::fma residuals (independent of compiler FENV mode).
+inline double dadd_ru(double a, double b) {
+    double s = a + b;
+    if (!std::isfinite(s)) return s;
+    double v = s - a;
+    double e = (a - (s - v)) + (b - v);
+    return e > 0.0 ? std::nextafter(s, std::numeric_limits<double>::infinity()) : s;
+}
+
+inline double dsub_rd(double a, double b) {
+    double s = a - b;
+    if (!std::isfinite(s)) return s;
+    double v = s - a;
+    double e = (a - (s - v)) - (b + v);
+    return e < 0.0 ? std::nextafter(s, -std::numeric_limits<double>::infinity()) : s;
+}
+
+inline double dmul_ru(double a, double b) {
+    double p = a * b;
+    if (!std::isfinite(p)) return p;
+    double e = std::fma(a, b, -p);
+    return e > 0.0 ? std::nextafter(p, std::numeric_limits<double>::infinity()) : p;
+}
+
+inline double dsqrt_ru(double a) {
+    if (a <= 0.0) return 0.0;
+    double r = std::sqrt(a);
+    double diff = std::fma(r, r, -a);
+    return diff < 0.0 ? std::nextafter(r, std::numeric_limits<double>::infinity()) : r;
+}
+
+inline uint16_t certify(double sum, double bound_factor, double weight_norm) {
+    double error = dmul_ru(bound_factor, weight_norm);
+    if (!(dadd_ru(std::fabs(sum), error) < widen(0x7f7f))) {
+        return ambiguous;
+    }
+    uint16_t lo = round_bf16(
+        std::nextafter(dsub_rd(sum, error), -std::numeric_limits<double>::infinity()));
+    uint16_t hi = round_bf16(
+        std::nextafter(dadd_ru(sum, error), std::numeric_limits<double>::infinity()));
+    return lo == hi ? lo : ambiguous;
+}
+
+struct AttentionDotHost {
+    double sum = 0.0;
+    int least = 512, greatest = -1;
+
+    void add(uint16_t a, uint16_t b) {
+        if ((a & 0x7fffu) && (b & 0x7fffu)) {
+            int ea = (a >> 7) & 255;
+            int eb = (b >> 7) & 255;
+            int e = (ea > 1 ? ea : 1) + (eb > 1 ? eb : 1);
+            if (e < least) least = e;
+            if (e > greatest) greatest = e;
+            sum += widen(a) * widen(b);
+        }
+    }
+
+    uint16_t rounded(int n) const {
+        if (greatest < 0) return 0;
+        if (greatest - least + 16 + (32 - OBORO_CLZ(static_cast<unsigned>(n - 1))) <= 53)
+            return round_bf16(sum == 0.0 ? 0.0 : sum);
+        return certify(sum, 8.0 * n * n * 0x1p-53, std::ldexp(1.0, greatest - 252));
+    }
+};
+}  // namespace host_exact
+
+// Host exact-rounding entry points mirroring the GPU L2-enclosure, FMA, and prefill attention kernels.
+extern "C" double oboro_bf16_row_l2_host(const uint16_t *row, int k, double scale) {
+    double sq = 0.0;
+    for (int i = 0; i < k; ++i) {
+        double f = host_exact::widen(row[i]);
+        sq = host_exact::dadd_ru(sq, host_exact::dmul_ru(f, f));
+    }
+    double norm_hi = host_exact::dsqrt_ru(sq);
+    return scale == 1.0 ? norm_hi : host_exact::dmul_ru(scale, norm_hi);
+}
+
+extern "C" uint16_t oboro_bf16_certify_host(double sum, double bound_factor, double weight_norm) {
+    return host_exact::certify(sum, bound_factor, weight_norm);
+}
+
+// Simulates the exact 1-warp (32-lane) FMA reduction tree + Cauchy-Schwarz L2 enclosure
+// of dot_rows_l2, falling back to the exact 2^-266 lattice on ambiguity.
+extern "C" uint16_t oboro_bf16_fma_dot_l2_host(const uint16_t *w, const uint16_t *x, int k,
+                                               int *was_unresolved) {
+    double lanes[32] = {};
+    int vecs = k / 8;
+    for (int lane = 0; lane < 32; ++lane) {
+        double acc = 0.0;
+        for (int j = lane; j < vecs; j += 32) {
+            int base = j * 8;
+            for (int i = 0; i < 8; ++i) {
+                acc = std::fma(host_exact::widen(w[base + i]), host_exact::widen(x[base + i]), acc);
+            }
+        }
+        lanes[lane] = acc;
+    }
+    for (int delta = 16; delta; delta /= 2) {
+        for (int lane = 0; lane < delta; ++lane) {
+            lanes[lane] = lanes[lane] + lanes[lane + delta];
+        }
+    }
+    double depth = static_cast<double>(((vecs + 31) / 32) * 8 + 5);
+    double gamma_bound = host_exact::dmul_ru(depth + 1.0, 0x1p-53);
+    double w_l2 = oboro_bf16_row_l2_host(w, k, 1.0);
+    double x_l2 = oboro_bf16_row_l2_host(x, k, 1.0);
+    double error = host_exact::dmul_ru(gamma_bound, host_exact::dmul_ru(x_l2, w_l2));
+    uint16_t word = host_exact::certify(lanes[0], error, 1.0);
+    if (word == host_exact::ambiguous) {
+        if (was_unresolved) *was_unresolved = 1;
+        for (int i = 0; i < k; ++i) {
+            if ((w[i] & 0x7f80u) == 0x7f80u || (x[i] & 0x7f80u) == 0x7f80u) return 0xffffu;
+        }
+        return oboro_bf16_lattice_dot(w, x, k);
+    }
+    if (was_unresolved) *was_unresolved = 0;
+    return word;
+}
+
+// Host mirror of oboro_bf16_attention_prefill for deterministic causal-prefix and
+// unresolved-flag verification without a GPU.
+extern "C" int oboro_bf16_attention_prefill_host(
+    const uint16_t *input, int ldi, uint16_t *keys, uint16_t *values, long kv,
+    const uint16_t *scale, const uint16_t *exp_table, uint16_t *work, int work_cap,
+    uint16_t *output, int ldo, const int *req_ids, const int *key_counts, int max_n, int capacity,
+    int rows) {
+    if (!input || !keys || !values || !scale || !exp_table || !work || !output || !req_ids ||
+        !key_counts || ldi < 6144 || ldo < 4098 || ldo % 2 || kv < 8L * capacity * 128 ||
+        rows < 1 || capacity < 1 || capacity > 1024 || max_n < 1 || max_n > capacity ||
+        work_cap < max_n || work_cap > capacity)
+        return 1;
+    // Stage 1: append all K/V rows in the chunk and clear unresolved flags.
+    for (int row = 0; row < rows; ++row) {
+        int b = req_ids[row];
+        int n = key_counts[row];
+        if (b < 0 || n < 1 || n > max_n) return 1;
+        const uint16_t *src = input + size_t(row) * ldi;
+        for (int i = 0; i < 1024; ++i) {
+            size_t index = (size_t(i / 128) * capacity + size_t(n - 1)) * 128 + size_t(i % 128);
+            keys[size_t(b) * kv + index] = src[4096 + i];
+            values[size_t(b) * kv + index] = src[5120 + i];
+        }
+        uint32_t zero = 0;
+        std::memcpy(output + size_t(row) * ldo + 4096, &zero, sizeof(zero));
+    }
+    // Stage 2..4: causal scores, probabilities, and values (including n == 1 copy).
+    for (int row = 0; row < rows; ++row) {
+        int b = req_ids[row];
+        int n = key_counts[row];
+        const uint16_t *q = input + size_t(row) * ldi;
+        const uint16_t *k_req = keys + size_t(b) * kv;
+        const uint16_t *v_req = values + size_t(b) * kv;
+        uint16_t *dst = output + size_t(row) * ldo;
+        uint32_t unresolved = 0;
+        if (n == 1) {
+            for (int head = 0; head < 32; ++head) {
+                for (int j = 0; j < 128; ++j) {
+                    dst[head * 128 + j] = v_req[((head / 4) * capacity + 0) * 128 + j];
+                }
+            }
+            continue;
+        }
+        uint16_t *scores_all = work + size_t(row) * (32L * work_cap);
+        for (int head = 0; head < 32; ++head) {
+            uint16_t *scores = scores_all + head * work_cap;
+            for (int pos = 0; pos < n; ++pos) {
+                host_exact::AttentionDotHost dot;
+                for (int j = 0; j < 128; ++j) {
+                    dot.add(q[head * 128 + j], k_req[((head / 4) * capacity + pos) * 128 + j]);
+                }
+                uint16_t word = dot.rounded(128);
+                if ((word & 0x7fffu) > 0x7f7fu) {
+                    unresolved = 1;
+                    word = 0;
+                }
+                scores[pos] = static_cast<uint16_t>((word & 0x8000u) | scale[word & 0x7fffu]);
+            }
+            double peak = -std::numeric_limits<double>::infinity();
+            for (int j = 0; j < n; ++j) peak = std::fmax(peak, host_exact::widen(scores[j]));
+            double total = 0.0;
+            for (int j = 0; j < n; ++j) {
+                double shift = host_exact::widen(scores[j]) - peak;
+                uint16_t e = shift == 0.0
+                                 ? 0x3f80u
+                                 : (shift <= -128.0 ? 0u : exp_table[host_exact::round_bf16(shift)]);
+                if (e > 0x3f80u) {
+                    unresolved = 1;
+                    e = 0;
+                }
+                scores[j] = e;
+                total += host_exact::widen(e);
+            }
+            for (int j = 0; j < n; ++j) {
+                double ratio = host_exact::widen(scores[j]) / total;
+                double margin = host_exact::dmul_ru(8.0 * (n + 2) * 0x1p-53, ratio);
+                uint16_t lo = host_exact::round_bf16(std::fmax(0.0, host_exact::dsub_rd(ratio, margin)));
+                uint16_t hi = host_exact::round_bf16(host_exact::dadd_ru(ratio, margin));
+                if (lo != hi) unresolved = 1;
+                scores[j] = lo;
+            }
+            for (int j = 0; j < 128; ++j) {
+                host_exact::AttentionDotHost dot;
+                for (int p = 0; p < n; ++p) {
+                    dot.add(scores[p], v_req[((head / 4) * capacity + p) * 128 + j]);
+                }
+                uint16_t word = dot.rounded(n);
+                if ((word & 0x7fffu) > 0x7f7fu) unresolved = 1;
+                dst[head * 128 + j] = word;
+            }
+        }
+        std::memcpy(dst + 4096, &unresolved, sizeof(unresolved));
+    }
+    return 0;
+}
+#endif
 
 #ifdef __CUDACC__
 namespace {
@@ -165,6 +409,296 @@ __global__ void rms_rows(const uint16_t *x, int ldx, const uint16_t *gamma, uint
             y = 0;
         }
         out[size_t(blockIdx.x) * ldo + i] = round_bf16(y);
+    }
+}
+
+// Upward-rounded L2 norm per BF16 row: scale * sqrt_ru(sum_ru(v_i^2)).
+// Every finite BF16 square is exact in binary64 and <= 2^256, so sum <= 2^270 << DBL_MAX.
+__global__ void row_l2_norms(const uint16_t *x, int ldx, int k, double scale, double *out) {
+    const uint16_t *row = x + size_t(blockIdx.x) * ldx;
+    double sq = 0.0;
+    for (int i = threadIdx.x; i < k; i += blockDim.x) {
+        double f = widen(row[i]);
+        sq = __dadd_ru(sq, __dmul_ru(f, f));
+    }
+    for (int delta = 16; delta; delta /= 2)
+        sq = __dadd_ru(sq, __shfl_down_sync(0xffffffff, sq, delta));
+    __shared__ double parts[32];
+    if ((threadIdx.x & 31) == 0) parts[threadIdx.x >> 5] = sq;
+    __syncthreads();
+    if (threadIdx.x) return;
+    double total = parts[0];
+    for (int i = 1; i < blockDim.x / 32; ++i) total = __dadd_ru(total, parts[i]);
+    double norm_hi = __dsqrt_ru(total);
+    out[blockIdx.x] = scale == 1.0 ? norm_hi : __dmul_ru(scale, norm_hi);
+}
+
+// Certify a (t x rows) prefill estimate slab with the Cauchy-Schwarz L2 enclosure
+// and list any ambiguous (t, r) pairs into pending[1..] with fail-closed bounds checking.
+__global__ void certify_listed_rows(const double *estimates, const double *factors_l2,
+                                    const double *row_l2, uint16_t *out, int ldo, int t, int rows,
+                                    int *pending, int pending_cap, uint32_t *errors) {
+    long idx = long(blockIdx.x) * blockDim.x + threadIdx.x;
+    long total = long(t) * rows;
+    if (idx >= total) return;
+    int ti = int(idx / rows);
+    int r = int(idx % rows);
+    uint16_t word = certify(estimates[idx], factors_l2[ti], row_l2[r]);
+    out[size_t(ti) * ldo + r] = word;
+    if (word == unresolved_word) {
+        int slot = atomicAdd(pending, 1);
+        if (slot < pending_cap) {
+            pending[1 + slot] = int(idx);
+        } else {
+            atomicAdd(errors, 1);
+        }
+    }
+}
+
+// One warp (32 lanes) per output row, 8 rows per 256-thread CTA, zero __syncthreads.
+// Uses exact-product __fma_rn(w, x, sum) and rigorous upward-rounded Cauchy-Schwarz
+// L2 enclosure (depth + 1) * 2^-53 * ||x||_2_hi * ||w||_2_hi, with fail-closed
+// pending capacity bounds and exact 2^-266 lattice resolution via resolve_listed_bounded.
+template <int T>
+__global__ void dot_rows_l2(const uint16_t *weights, const uint16_t *input, int ldx,
+                            const double *row_l2, const double *x_l2, uint16_t *output, int ldo,
+                            int k, int rows, int *pending, int pending_cap, uint32_t *errors) {
+    int lane = threadIdx.x & 31;
+    int warp = threadIdx.x >> 5;
+    int row = blockIdx.x * 8 + warp;
+    if (row >= rows) return;
+    double sum[T];
+#pragma unroll
+    for (int t = 0; t < T; ++t) sum[t] = 0.0;
+    const uint4 *w_row = reinterpret_cast<const uint4 *>(weights + size_t(row) * k);
+    int vecs = k / 8;
+    for (int j = lane; j < vecs; j += 32) {
+        uint4 w = w_row[j];
+        unsigned wc[4] = {w.x, w.y, w.z, w.w};
+#pragma unroll
+        for (int t = 0; t < T; ++t) {
+            uint4 x = reinterpret_cast<const uint4 *>(input + size_t(t) * ldx)[j];
+            unsigned xc[4] = {x.x, x.y, x.z, x.w};
+#pragma unroll
+            for (int i = 0; i < 4; ++i) {
+                sum[t] = __fma_rn(widen(wc[i] & 0xffff), widen(xc[i] & 0xffff), sum[t]);
+                sum[t] = __fma_rn(widen(wc[i] >> 16), widen(xc[i] >> 16), sum[t]);
+            }
+        }
+    }
+#pragma unroll
+    for (int t = 0; t < T; ++t) {
+#pragma unroll
+        for (int delta = 16; delta; delta /= 2) {
+            sum[t] = __dadd_rn(sum[t], __shfl_down_sync(0xffffffff, sum[t], delta));
+        }
+    }
+    if (lane != 0) return;
+    // Exact 1-warp reduction tree depth: ((k / 8 + 31) / 32) * 8 lane FMAs + 5 shuffles.
+    double depth = double(((vecs + 31) / 32) * 8 + 5);
+    double gamma_bound = __dmul_ru(depth + 1.0, 0x1p-53);
+    double w_norm = row_l2[row];
+#pragma unroll
+    for (int t = 0; t < T; ++t) {
+        double error = __dmul_ru(gamma_bound, __dmul_ru(x_l2[t], w_norm));
+        uint16_t word = certify(sum[t], error, 1.0);
+        output[size_t(t) * ldo + row] = word;
+        if (word == unresolved_word) {
+            int slot = atomicAdd(pending, 1);
+            if (slot < pending_cap) {
+                pending[1 + slot] = t * rows + row;
+            } else {
+                atomicAdd(errors, 1);
+            }
+        }
+    }
+}
+
+// Bounded exact lattice resolution over pending[1..min(pending[0], pending_cap)].
+__global__ void resolve_listed_bounded(const uint16_t *w, const uint16_t *x, int ldx, uint16_t *out,
+                                       int ldo, int k, int rows, const int *pending,
+                                       int pending_cap, uint32_t *errors) {
+    int lane = threadIdx.x % 32, warps = gridDim.x * blockDim.x / 32;
+    int count = pending[0];
+    if (count > pending_cap) {
+        if (blockIdx.x == 0 && threadIdx.x == 0) atomicAdd(errors, 1);
+        count = pending_cap;
+    }
+    for (int i = (blockIdx.x * blockDim.x + threadIdx.x) / 32; i < count; i += warps) {
+        int t = pending[1 + i] / rows, r = pending[1 + i] % rows;
+        int64_t bin[lattice::bins] = {};
+        unsigned nonfinite = 0;
+        for (int j = lane; j < k; j += 32) {
+            uint16_t a = w[size_t(r) * k + j], b = x[size_t(t) * ldx + j];
+            if ((a & 0x7f80u) == 0x7f80u || (b & 0x7f80u) == 0x7f80u) {
+                nonfinite = 1;
+            } else {
+                lattice::add(bin, a, b);
+            }
+        }
+        nonfinite = __any_sync(0xffffffff, nonfinite != 0) ? 1u : 0u;
+        for (int b = 0; b < lattice::bins; ++b)
+            for (int delta = 16; delta; delta /= 2)
+                bin[b] += __shfl_down_sync(0xffffffff, bin[b], delta);
+        if (lane) continue;
+        uint16_t word = nonfinite ? 0xffffu : lattice::round(bin);
+        if (word == 0xffffu) {
+            atomicAdd(errors, 1);
+            word = 0;
+        }
+        out[size_t(t) * ldo + r] = word;
+    }
+}
+
+// Batched prefill attention over arbitrary (request, causal_keys) rows in four launches.
+__global__ void append_kv_prefill(const uint16_t *input, int ldi, uint16_t *keys, uint16_t *values,
+                                  long kv, uint16_t *output, int ldo, const int *req_ids,
+                                  const int *key_counts, int capacity) {
+    int row = blockIdx.y;
+    unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
+    int b = req_ids[row];
+    int n = key_counts[row];
+    unsigned index = ((i / 128) * capacity + (n - 1)) * 128 + i % 128;
+    const uint16_t *src = input + size_t(row) * ldi;
+    keys[size_t(b) * kv + index] = src[4096 + i];
+    values[size_t(b) * kv + index] = src[5120 + i];
+    if (i == 0) *reinterpret_cast<uint32_t *>(output + size_t(row) * ldo + 4096) = 0;
+}
+
+__global__ void attention_scores_prefill(const uint16_t *input, int ldi, const uint16_t *keys,
+                                         long kv, const uint16_t *scale, uint16_t *work,
+                                         int work_cap, uint16_t *output, int ldo,
+                                         const int *req_ids, const int *key_counts, int capacity) {
+    unsigned lane = threadIdx.x % 32, pos = blockIdx.x * 4 + threadIdx.x / 32;
+    unsigned head = blockIdx.y;
+    int row = blockIdx.z;
+    int n = key_counts[row];
+    if (n < 2 || int(pos) >= n) return;
+    int b = req_ids[row];
+    const uint16_t *q = input + size_t(row) * ldi;
+    const uint16_t *k_req = keys + size_t(b) * kv;
+    uint16_t *scores = work + size_t(row) * (32L * work_cap);
+    uint32_t *unresolved = reinterpret_cast<uint32_t *>(output + size_t(row) * ldo + 4096);
+    AttentionDot dot;
+    for (unsigned j = lane; j < 128; j += 32)
+        dot.add(q[head * 128 + j], k_req[((head / 4) * capacity + pos) * 128 + j]);
+    for (int step = 16; step; step /= 2) {
+        dot.sum += __shfl_down_sync(0xffffffff, dot.sum, step);
+        dot.least = min(dot.least, __shfl_down_sync(0xffffffff, dot.least, step));
+        dot.greatest = max(dot.greatest, __shfl_down_sync(0xffffffff, dot.greatest, step));
+    }
+    if (lane == 0) {
+        uint16_t word = dot.rounded(128);
+        if ((word & 0x7fff) > 0x7f7f) {
+            atomicExch(unresolved, 1);
+            word = 0;
+        }
+        scores[head * work_cap + pos] = (word & 0x8000) | scale[word & 0x7fff];
+    }
+}
+
+__global__ void attention_probabilities_prefill(uint16_t *work, int work_cap,
+                                                const uint16_t *exp_table, uint16_t *output,
+                                                int ldo, const int *key_counts) {
+    unsigned t = threadIdx.x;
+    unsigned head = blockIdx.x;
+    int row = blockIdx.y;
+    int n = key_counts[row];
+    if (n < 2) return;
+    uint32_t *unresolved = reinterpret_cast<uint32_t *>(output + size_t(row) * ldo + 4096);
+    uint16_t *scores = work + size_t(row) * (32L * work_cap) + head * work_cap;
+    __shared__ double scratch[128];
+    double peak = -CUDART_INF;
+    for (int j = t; j < n; j += 128) peak = fmax(peak, widen(scores[j]));
+    scratch[t] = peak;
+    __syncthreads();
+    for (unsigned stride = 64; stride; stride /= 2) {
+        if (t < stride) scratch[t] = fmax(scratch[t], scratch[t + stride]);
+        __syncthreads();
+    }
+    peak = scratch[0];
+    __syncthreads();
+    double total = 0.0;
+    for (int j = t; j < n; j += 128) {
+        double shift = widen(scores[j]) - peak;
+        uint16_t e = shift == 0 ? 0x3f80 : shift <= -128 ? 0 : exp_table[round_bf16(shift)];
+        if (e > 0x3f80) {
+            atomicExch(unresolved, 1);
+            e = 0;
+        }
+        scores[j] = e;
+        total += widen(e);
+    }
+    scratch[t] = total;
+    __syncthreads();
+    for (unsigned stride = 64; stride; stride /= 2) {
+        if (t < stride) scratch[t] += scratch[t + stride];
+        __syncthreads();
+    }
+    total = scratch[0];
+    for (int j = t; j < n; j += 128) {
+        double ratio = __ddiv_rn(widen(scores[j]), total);
+        double margin = __dmul_ru(8.0 * (n + 2) * 0x1p-53, ratio);
+        uint16_t lo = round_bf16(fmax(0.0, __dsub_rd(ratio, margin)));
+        uint16_t hi = round_bf16(__dadd_ru(ratio, margin));
+        if (lo != hi) atomicExch(unresolved, 1);
+        scores[j] = lo;
+    }
+}
+
+__global__ void attention_values_prefill(const uint16_t *work, int work_cap, const uint16_t *values,
+                                         long kv, uint16_t *output, int ldo, const int *req_ids,
+                                         const int *key_counts, int capacity) {
+    unsigned j = threadIdx.x % 128, part = threadIdx.x / 128, head = blockIdx.x;
+    int row = blockIdx.y;
+    int n = key_counts[row];
+    int b = req_ids[row];
+    const uint16_t *v_req = values + size_t(b) * kv;
+    uint16_t *dst = output + size_t(row) * ldo;
+    if (n == 1) {
+        if (part == 0) dst[head * 128 + j] = v_req[((head / 4) * capacity + 0) * 128 + j];
+        return;
+    }
+    const uint16_t *probs = work + size_t(row) * (32L * work_cap);
+    uint32_t *unresolved = reinterpret_cast<uint32_t *>(dst + 4096);
+    AttentionDot dot;
+    for (int p = part; p < n; p += 8)
+        dot.add(probs[head * work_cap + p], v_req[((head / 4) * capacity + p) * 128 + j]);
+    __shared__ double sums[8][128];
+    __shared__ int least[8][128], greatest[8][128];
+    sums[part][j] = dot.sum;
+    least[part][j] = dot.least;
+    greatest[part][j] = dot.greatest;
+    __syncthreads();
+    if (part) return;
+    for (int i = 1; i < 8; ++i) {
+        dot.sum += sums[i][j];
+        dot.least = min(dot.least, least[i][j]);
+        dot.greatest = max(dot.greatest, greatest[i][j]);
+    }
+    uint16_t word = dot.rounded(n);
+    if ((word & 0x7fff) > 0x7f7f) atomicExch(unresolved, 1);
+    dst[head * 128 + j] = word;
+}
+
+// Pack [errors[0], any_flag_nonzero, chosen[0..requests-1]] into one small int32 buffer
+// so a decode step performs a single D2H synchronization instead of five.
+__global__ void pack_decode_status(const uint32_t *errors, const uint16_t *flags, int flag_words,
+                                   const int64_t *chosen, int requests, int32_t *status_out) {
+    unsigned any_flag = 0;
+    for (int i = threadIdx.x; i < flag_words; i += blockDim.x) {
+        if (flags[i] != 0) any_flag = 1;
+    }
+    any_flag = __any_sync(0xffffffff, any_flag != 0) ? 1u : 0u;
+    __shared__ unsigned warp_flags[8];
+    if ((threadIdx.x & 31) == 0) warp_flags[threadIdx.x >> 5] = any_flag;
+    __syncthreads();
+    if (threadIdx.x == 0) {
+        unsigned combined = 0;
+        for (int w = 0; w < blockDim.x / 32; ++w) combined |= warp_flags[w];
+        status_out[0] = int32_t(*errors);
+        status_out[1] = int32_t(combined);
+        for (int b = 0; b < requests; ++b) status_out[2 + b] = int32_t(chosen[b]);
     }
 }
 
@@ -425,6 +959,113 @@ extern "C" int oboro_bf16_enclosure(const uint16_t *x, int ldx, int k, int posit
     if (!x || !factors || k < 1 || k > 16384 || ldx < k || positions < 1)
         return cudaErrorInvalidValue;
     enclosure_factors<<<positions, 256, 0, stream>>>(x, ldx, k, factors);
+    return cudaGetLastError();
+}
+
+extern "C" int oboro_bf16_row_l2(const uint16_t *x, int ldx, int k, int rows, double scale,
+                                 double *out, cudaStream_t stream) {
+    if (!x || !out || k < 1 || k > 16384 || ldx < k || rows < 1 || !(scale >= 0.0))
+        return cudaErrorInvalidValue;
+    row_l2_norms<<<rows, 256, 0, stream>>>(x, ldx, k, scale, out);
+    return cudaGetLastError();
+}
+
+extern "C" int oboro_bf16_certify_listed(const double *estimates, const double *factors_l2,
+                                         const double *row_l2, uint16_t *out, int ldo, int t,
+                                         int rows, int *pending, int pending_cap, uint32_t *errors,
+                                         cudaStream_t stream) {
+    if (!estimates || !factors_l2 || !row_l2 || !out || !pending || !errors || t < 1 || rows < 1 ||
+        ldo < rows || pending_cap < 0 || long(t) * rows > 2147483647L)
+        return cudaErrorInvalidValue;
+    long total = long(t) * rows;
+    int blocks = int((total + 255) / 256);
+    certify_listed_rows<<<blocks, 256, 0, stream>>>(estimates, factors_l2, row_l2, out, ldo, t,
+                                                    rows, pending, pending_cap, errors);
+    return cudaGetLastError();
+}
+
+extern "C" int oboro_bf16_resolve_listed_bounded(const uint16_t *w, const uint16_t *x, int ldx,
+                                                 uint16_t *out, int ldo, int k, int rows,
+                                                 const int *pending, int pending_cap,
+                                                 uint32_t *errors, cudaStream_t stream) {
+    if (!w || !x || !out || !pending || !errors || k < 1 || k > 16384 || rows < 1 || ldx < k ||
+        ldo < rows || pending_cap < 0)
+        return cudaErrorInvalidValue;
+    resolve_listed_bounded<<<16, 256, 0, stream>>>(w, x, ldx, out, ldo, k, rows, pending,
+                                                   pending_cap, errors);
+    return cudaGetLastError();
+}
+
+template <int T>
+static void launch_l2(const uint16_t *w, const uint16_t *x, int ldx, const double *row_l2,
+                      const double *x_l2, uint16_t *out, int ldo, int k, int rows, int *pending,
+                      int pending_cap, uint32_t *errors, cudaStream_t stream) {
+    dot_rows_l2<T><<<(rows + 7) / 8, 256, 0, stream>>>(w, x, ldx, row_l2, x_l2, out, ldo, k, rows,
+                                                       pending, pending_cap, errors);
+}
+
+extern "C" int oboro_bf16_gemv_l2(const uint16_t *w, const uint16_t *x, int ldx,
+                                  const double *row_l2, const double *x_l2, uint16_t *out, int ldo,
+                                  int k, int rows, int t, int *pending, int pending_cap,
+                                  uint32_t *errors, cudaStream_t stream) {
+    if (!w || !x || !row_l2 || !x_l2 || !out || !pending || !errors || k < 8 || k % 8 ||
+        k > 16384 || rows < 1 || rows > 202048 || t < 1 || t > 8 || ldx < k || ldx % 8 ||
+        ldo < rows || pending_cap < 0 ||
+        (reinterpret_cast<uintptr_t>(w) | reinterpret_cast<uintptr_t>(x)) % 16)
+        return cudaErrorInvalidValue;
+    switch (t) {
+        case 1: launch_l2<1>(w, x, ldx, row_l2, x_l2, out, ldo, k, rows, pending, pending_cap, errors, stream); break;
+        case 2: launch_l2<2>(w, x, ldx, row_l2, x_l2, out, ldo, k, rows, pending, pending_cap, errors, stream); break;
+        case 3: launch_l2<3>(w, x, ldx, row_l2, x_l2, out, ldo, k, rows, pending, pending_cap, errors, stream); break;
+        case 4: launch_l2<4>(w, x, ldx, row_l2, x_l2, out, ldo, k, rows, pending, pending_cap, errors, stream); break;
+        case 5: launch_l2<5>(w, x, ldx, row_l2, x_l2, out, ldo, k, rows, pending, pending_cap, errors, stream); break;
+        case 6: launch_l2<6>(w, x, ldx, row_l2, x_l2, out, ldo, k, rows, pending, pending_cap, errors, stream); break;
+        case 7: launch_l2<7>(w, x, ldx, row_l2, x_l2, out, ldo, k, rows, pending, pending_cap, errors, stream); break;
+        default: launch_l2<8>(w, x, ldx, row_l2, x_l2, out, ldo, k, rows, pending, pending_cap, errors, stream);
+    }
+    if (auto rc = cudaGetLastError()) return rc;
+    resolve_listed_bounded<<<16, 256, 0, stream>>>(w, x, ldx, out, ldo, k, rows, pending,
+                                                   pending_cap, errors);
+    return cudaGetLastError();
+}
+
+extern "C" int oboro_bf16_attention_prefill(const uint16_t *input, int ldi, uint16_t *keys,
+                                            uint16_t *values, long kv, const uint16_t *scale,
+                                            const uint16_t *exp_table, uint16_t *work,
+                                            int work_cap, uint16_t *output, int ldo,
+                                            const int *req_ids, const int *key_counts, int max_n,
+                                            int capacity, int rows, cudaStream_t stream) {
+    if (!input || !keys || !values || !scale || !exp_table || !work || !output || !req_ids ||
+        !key_counts || (reinterpret_cast<uintptr_t>(output) % 4) || ldi < 6144 || ldo < 4098 ||
+        ldo % 2 || kv < 8L * capacity * 128 || rows < 1 || rows > 65535 || capacity < 1 ||
+        capacity > 1024 || max_n < 1 || max_n > capacity || work_cap < max_n ||
+        work_cap > capacity)
+        return cudaErrorInvalidValue;
+    append_kv_prefill<<<dim3(8, rows), 128, 0, stream>>>(input, ldi, keys, values, kv, output, ldo,
+                                                         req_ids, key_counts, capacity);
+    if (auto rc = cudaGetLastError()) return rc;
+    if (max_n >= 2) {
+        attention_scores_prefill<<<dim3((max_n + 3) / 4, 32, rows), 128, 0, stream>>>(
+            input, ldi, keys, kv, scale, work, work_cap, output, ldo, req_ids, key_counts,
+            capacity);
+        if (auto rc = cudaGetLastError()) return rc;
+        attention_probabilities_prefill<<<dim3(32, rows), 128, 0, stream>>>(
+            work, work_cap, exp_table, output, ldo, key_counts);
+        if (auto rc = cudaGetLastError()) return rc;
+    }
+    attention_values_prefill<<<dim3(32, rows), 1024, 0, stream>>>(
+        work, work_cap, values, kv, output, ldo, req_ids, key_counts, capacity);
+    return cudaGetLastError();
+}
+
+extern "C" int oboro_bf16_pack_decode_status(const uint32_t *errors, const uint16_t *flags,
+                                             int flag_words, const int64_t *chosen, int requests,
+                                             int32_t *status_out, cudaStream_t stream) {
+    if (!errors || !flags || !chosen || !status_out || flag_words < 0 || requests < 1 ||
+        requests > 64)
+        return cudaErrorInvalidValue;
+    pack_decode_status<<<1, 256, 0, stream>>>(errors, flags, flag_words, chosen, requests,
+                                              status_out);
     return cudaGetLastError();
 }
 
