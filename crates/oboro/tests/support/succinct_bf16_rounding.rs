@@ -783,6 +783,16 @@ fn nc17_12_wire_header_and_stage_a_zk_flag_rejected_verifier_only() {
         "expected InvalidRegimeFlags, got {err_unk:?}"
     );
 
+    // Tight u_limbs guard: u_limbs > (carry_depth - 1) / 2 rejected fail-closed.
+    let mut obrs_bad_u = b"OBRS".to_vec();
+    obrs_bad_u.extend([1, 0, 0, 0]);
+    let mut bad_u_payload = vec![0x01u8, 4, 2, 0]; // carry_depth=4 -> max u_limbs is (4-1)/2 = 1; 2 rejected!
+    bad_u_payload.extend(2u32.to_le_bytes());
+    bad_u_payload.extend(2u32.to_le_bytes());
+    obrs_bad_u.extend((bad_u_payload.len() as u64).to_le_bytes());
+    obrs_bad_u.extend(&bad_u_payload);
+    assert!(decode_obrs_v1(&obrs_bad_u, &limits).is_err());
+
     // Noncanonical Ext16M31 limb (>= M31_PRIME) in v_w rejected fail-closed.
     let mut obrs_noncanon = b"OBRS".to_vec();
     obrs_noncanon.extend([1, 0, 0, 0]);
@@ -796,6 +806,48 @@ fn nc17_12_wire_header_and_stage_a_zk_flag_rejected_verifier_only() {
     obrs_noncanon.extend((nc_payload.len() as u64).to_le_bytes());
     obrs_noncanon.extend(&nc_payload);
     assert!(decode_obrs_v1(&obrs_noncanon, &limits).is_err());
+}
+
+#[test]
+fn nc17_14_stage_b_force_wide23_preserves_data_independent_depth() {
+    // Public Stage A (!force_wide23) may drop trailing zero carries for speed/size,
+    // whereas fixed-complete Stage B (force_wide23 = true) MUST keep data-independent
+    // carry_depth = max(S_p + 4, ...) so carry magnitude cannot leak in TV = 0 mode.
+    let diags_small = vec![vec![1, 0, 0, 0, 0], vec![0, 0, 0, 0, 0]]; // S_p = 5, all carries zero!
+    let diags_large = vec![vec![127, 127, 127, 127, 127], vec![0, 0, 0, 0, 0]];
+    let e0s = vec![0, 0];
+    let s_ps = vec![5, 5];
+
+    let wit_stage_a =
+        build_carry_collapse_witness(&diags_small, &e0s, 4, &[0x3f80, 0x0000], false).unwrap();
+    let wit_stage_b_small =
+        build_carry_collapse_witness(&diags_small, &e0s, 4, &[0x3f80, 0x0000], true).unwrap();
+    // 127 * (1 + 128 + 128^2 + 128^3 + 128^4) = 128^5 - 1 = 2^35 - 1 -> R_CR = 2^35 = 0x5100.
+    let wit_stage_b_large =
+        build_carry_collapse_witness(&diags_large, &e0s, 4, &[0x5100, 0x0000], true).unwrap();
+
+    assert!(wit_stage_a.carry_depth < wit_stage_b_small.carry_depth);
+    assert_eq!(wit_stage_b_small.carry_depth, 9); // S_p + 4 = 5 + 4 = 9
+    assert_eq!(wit_stage_b_small.carry_depth, wit_stage_b_large.carry_depth);
+    assert_eq!(wit_stage_b_small.regime, CarryRegime::Wide23);
+    let oracle_a = build_oracle(
+        &[0x3f80, 0x0000],
+        &e0s,
+        4,
+        &s_ps,
+        wit_stage_a.u_limbs,
+        wit_stage_a.carry_depth,
+    );
+    prove_and_verify_raw(&wit_stage_a, &oracle_a, &diags_small, b"nc17-14-a").unwrap();
+    let oracle_b = build_oracle(
+        &[0x3f80, 0x0000],
+        &e0s,
+        4,
+        &s_ps,
+        wit_stage_b_small.u_limbs,
+        wit_stage_b_small.carry_depth,
+    );
+    prove_and_verify_raw(&wit_stage_b_small, &oracle_b, &diags_small, b"nc17-14-b").unwrap();
 }
 
 #[cfg(feature = "proving")]
@@ -1121,6 +1173,276 @@ mod end_to_end_nc {
                 Some(&pass1_hy),
                 &fx.wit_levels,
                 &fx.wit_source_ids,
+                &limits,
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn nc17_13_session_multi_cohort_toctou_and_reorder_rejected() {
+        use oboro::public_bf16_projection::succinct::{
+            SuccinctSessionCohort, SuccinctVerifyCohort,
+        };
+
+        let w = vec![
+            0x3f80u16, 0x4300, 0x4040, 0x4080, 0xbf80, 0x4000, 0xc300, 0x0000,
+        ];
+        let weight_grid = Bf16DigitGrid::from_words(&w).unwrap();
+        let packed_rows = [[1i8, 0, 3, 4, -1, 2, 0, 0], [0, 1, 0, 0, 0, 0, -1, 0]];
+        let packed_weights: Vec<i8> = packed_rows.iter().flatten().copied().collect();
+        let fft = CircleFftPlan::new(5).unwrap();
+        let mut columns = vec![vec![M31::ZERO; 2]; 32];
+        let mut evals = vec![M31::ZERO; 32];
+        for (r, row) in packed_rows.iter().enumerate() {
+            let row_m31: Vec<M31> = row.iter().map(|&v| M31::from_i64(i64::from(v))).collect();
+            fft.forward_eval_m31(&row_m31, &mut evals).unwrap();
+            for (col, &ev) in columns.iter_mut().zip(&evals) {
+                col[r] = ev;
+            }
+        }
+        let tree = SaltedMerkleTree512::build(19, &columns, vec![[0x19; 64]; 32]).unwrap();
+        let levels = vec![
+            LigeritoLevelSpec {
+                level: 0,
+                log_rows: 1,
+                log_cols: 3,
+                blowup_bits: 2,
+                cap_depth: 2,
+                q_queries: 920,
+            },
+            LigeritoLevelSpec {
+                level: 1,
+                log_rows: 1,
+                log_cols: 2,
+                blowup_bits: 2,
+                cap_depth: 2,
+                q_queries: 920,
+            },
+        ];
+        let raw_bytes: Vec<u8> = w.iter().flat_map(|x| x.to_le_bytes()).collect();
+        let anchor = Bf16ProjectionAnchor {
+            root: tree.root(),
+            raw_sha512: sha512(&raw_bytes),
+            weight_grid,
+            rows: 2,
+            k: 4,
+            low_output_bits: 1,
+            levels,
+            source_ids: vec![19, 20],
+        };
+
+        // 3 ragged cohorts across 2 replies: sizes [2, 1, 2] -> 5 positions total (10 live rows -> 16 padded).
+        let cohort_acts = [
+            vec![
+                vec![0x3f80, 0x3f80, 0x0000, 0x3f80],
+                vec![0x4300, 0x0000, 0x3f00, 0xbf80],
+            ],
+            vec![vec![0x3f80, 0xbf80, 0x3f80, 0x0000]],
+            vec![
+                vec![0x0000, 0x3f80, 0xbf80, 0x3f80],
+                vec![0x3f80, 0x3f80, 0x3f80, 0x3f80],
+            ],
+        ];
+        let mut cohort_served = Vec::new();
+        let mut cohort_diags = Vec::new();
+        let mut flat_words = Vec::new();
+        let mut flat_diags = Vec::new();
+        let mut flat_e0s = Vec::new();
+        let dw = weight_grid.len();
+        for acts in &cohort_acts {
+            let mut s_vec = Vec::new();
+            let mut d_vec = Vec::new();
+            for x in acts {
+                let xg = Bf16DigitGrid::from_words(x).unwrap();
+                let dx = xg.len();
+                let width = dw + dx - 1;
+                let e0 = weight_grid.exponent() + xg.exponent();
+                let y = vec![
+                    bf16_dot(&w[0..4], x).unwrap().bits,
+                    bf16_dot(&w[4..8], x).unwrap().bits,
+                ];
+                let mut pos_d = vec![0i32; 2 * width];
+                let mut wd = vec![0i8; dw];
+                let mut xd = vec![0i8; dx];
+                for o in 0..2 {
+                    for j in 0..4 {
+                        weight_grid.digits(w[o * 4 + j], &mut wd).unwrap();
+                        xg.digits(x[j], &mut xd).unwrap();
+                        for a in 0..dw {
+                            for b in 0..dx {
+                                pos_d[o * width + a + b] += i32::from(wd[a]) * i32::from(xd[b]);
+                            }
+                        }
+                    }
+                    flat_diags.push(pos_d[o * width..(o + 1) * width].to_vec());
+                    flat_e0s.push(e0);
+                }
+                flat_words.extend_from_slice(&y);
+                s_vec.push(y);
+                d_vec.push(pos_d);
+            }
+            cohort_served.push(s_vec);
+            cohort_diags.push(d_vec);
+        }
+
+        let ctxs: Vec<PublicProjectionContext> = (0..3)
+            .map(|g| PublicProjectionContext {
+                registry_sha512: [0x05; 64],
+                request_sha512: [0x10 + g as u8; 64],
+                source_slot: 2,
+                output_row_offset: 0,
+            })
+            .collect();
+        let session_cohorts: Vec<SuccinctSessionCohort<'_>> = (0..3)
+            .map(|g| SuccinctSessionCohort {
+                context: ctxs[g],
+                activations: &cohort_acts[g],
+                served_outputs: &cohort_served[g],
+                diagonals: &cohort_diags[g],
+            })
+            .collect();
+        let preview =
+            build_carry_collapse_witness(&flat_diags, &flat_e0s, 4, &flat_words, false).unwrap();
+        let (wit_levels, wit_source_ids) = default_witness_pcs_schedule(
+            preview.committed_column_count(),
+            preview.padded_rows,
+            400,
+        );
+        let wit_base_salts =
+            vec![[0x41; 64]; 1usize << (wit_levels[0].log_cols + wit_levels[0].blowup_bits)];
+        let wit_succ_salts = wit_levels[1..]
+            .iter()
+            .map(|l| vec![[0x42; 64]; 1usize << (l.log_cols + l.blowup_bits)])
+            .collect();
+        let limits = WireLimits::default();
+        let receipt = anchor
+            .prove_session_succinct_tile(
+                &session_cohorts,
+                2,
+                &CpuReferenceGpuBackend,
+                &packed_weights,
+                &tree,
+                &columns.as_slice(),
+                vec![vec![[0x20; 64]; 16]],
+                &wit_levels,
+                &wit_source_ids,
+                wit_base_salts,
+                wit_succ_salts,
+                false,
+                &limits,
+            )
+            .unwrap();
+
+        let pins: Vec<[u8; 64]> = receipt
+            .obry_frames
+            .iter()
+            .map(|f| obry_frame_digest(f))
+            .collect();
+        let verify_cohorts: Vec<SuccinctVerifyCohort<'_>> = (0..3)
+            .map(|g| SuccinctVerifyCohort {
+                context: ctxs[g],
+                activations: &cohort_acts[g],
+                obry: &receipt.obry_frames[g],
+                pinned_obry_digest: pins[g],
+            })
+            .collect();
+        anchor
+            .verify_session_succinct_tile(
+                &verify_cohorts,
+                2,
+                &receipt.obrs,
+                &receipt.obpo,
+                &wit_levels,
+                &wit_source_ids,
+                &limits,
+            )
+            .unwrap();
+
+        // (a) Pass-1/Pass-2 OBRY TOCTOU swap on cohort 1 rejected.
+        let mut swapped_obry = receipt.obry_frames[1].clone();
+        swapped_obry[16] ^= 0x01;
+        let bad_toctou = [
+            SuccinctVerifyCohort {
+                ..verify_cohorts[0]
+            },
+            SuccinctVerifyCohort {
+                obry: &swapped_obry,
+                ..verify_cohorts[1]
+            },
+            SuccinctVerifyCohort {
+                ..verify_cohorts[2]
+            },
+        ];
+        assert!(anchor
+            .verify_session_succinct_tile(
+                &bad_toctou,
+                2,
+                &receipt.obrs,
+                &receipt.obpo,
+                &wit_levels,
+                &wit_source_ids,
+                &limits,
+            )
+            .is_err());
+
+        // (b) Reordering cohorts 0 and 2 (even with matching pins!) rejected.
+        let reordered = [
+            SuccinctVerifyCohort {
+                ..verify_cohorts[2]
+            },
+            SuccinctVerifyCohort {
+                ..verify_cohorts[1]
+            },
+            SuccinctVerifyCohort {
+                ..verify_cohorts[0]
+            },
+        ];
+        assert!(anchor
+            .verify_session_succinct_tile(
+                &reordered,
+                2,
+                &receipt.obrs,
+                &receipt.obpo,
+                &wit_levels,
+                &wit_source_ids,
+                &limits,
+            )
+            .is_err());
+
+        // (c) Mutating replies count (2 -> 1) or group request_sha512 rejected.
+        assert!(anchor
+            .verify_session_succinct_tile(
+                &verify_cohorts,
+                1,
+                &receipt.obrs,
+                &receipt.obpo,
+                &wit_levels,
+                &wit_source_ids,
+                &limits,
+            )
+            .is_err());
+        let mut bad_ctx = ctxs[1];
+        bad_ctx.request_sha512[0] ^= 0x01;
+        let bad_ctx_cohorts = [
+            SuccinctVerifyCohort {
+                ..verify_cohorts[0]
+            },
+            SuccinctVerifyCohort {
+                context: bad_ctx,
+                ..verify_cohorts[1]
+            },
+            SuccinctVerifyCohort {
+                ..verify_cohorts[2]
+            },
+        ];
+        assert!(anchor
+            .verify_session_succinct_tile(
+                &bad_ctx_cohorts,
+                2,
+                &receipt.obrs,
+                &receipt.obpo,
+                &wit_levels,
+                &wit_source_ids,
                 &limits,
             )
             .is_err());
