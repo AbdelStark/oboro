@@ -30,6 +30,8 @@ mod stage_b_chain;
 mod stage_b_committed_y;
 #[path = "support/stage_b_swiglu.rs"]
 mod stage_b_swiglu;
+#[path = "support/stage_b_swiglu_v2.rs"]
+mod stage_b_swiglu_v2;
 #[path = "support/stage_b_unary.rs"]
 mod stage_b_unary;
 #[path = "support/stage_b_v3.rs"]
