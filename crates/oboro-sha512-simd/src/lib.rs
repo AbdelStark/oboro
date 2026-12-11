@@ -373,7 +373,9 @@ pub mod circle_simd {
             if !cfg!(miri)
                 && half >= 8
                 && half.is_power_of_two()
-                && values.len() % (2 * half) == 0
+                && half
+                    .checked_mul(2)
+                    .is_some_and(|step| values.len() % step == 0)
                 && twiddles.len() == half
                 && std::is_x86_feature_detected!("avx2")
             {
@@ -400,9 +402,11 @@ pub mod circle_simd {
             if !cfg!(miri)
                 && half >= 8
                 && half.is_power_of_two()
-                && values.len() % (4 * half) == 0
+                && half
+                    .checked_mul(4)
+                    .is_some_and(|step| values.len() % step == 0)
                 && tw_lo.len() == half
-                && tw_hi.len() == 2 * half
+                && half.checked_mul(2) == Some(tw_hi.len())
                 && std::is_x86_feature_detected!("avx2")
             {
                 // SAFETY: AVX2 and preconditions checked above.
@@ -427,7 +431,9 @@ pub mod circle_simd {
             if !cfg!(miri)
                 && half >= 8
                 && half.is_power_of_two()
-                && values.len() % (2 * half) == 0
+                && half
+                    .checked_mul(2)
+                    .is_some_and(|step| values.len() % step == 0)
                 && inv_twiddles.len() == half
                 && std::is_x86_feature_detected!("avx2")
             {
@@ -486,8 +492,9 @@ pub mod circle_simd {
             if !cfg!(miri)
                 && start_half > stop_above_half
                 && start_half.is_power_of_two()
-                && values.len() % (2 * start_half) == 0
-                && twiddles.len() >= 2 * start_half - 1
+                && start_half
+                    .checked_mul(2)
+                    .is_some_and(|step| values.len() % step == 0 && twiddles.len() >= step - 1)
                 && std::is_x86_feature_detected!("avx2")
             {
                 // SAFETY: AVX2 and preconditions checked above.
@@ -523,11 +530,13 @@ pub mod circle_simd {
                 && block_size >= 2
                 && block_size.is_power_of_two()
                 && tile >= 1
-                && buf.len() == 2 * num_blocks * tile
+                && num_blocks.checked_mul(2).and_then(|v| v.checked_mul(tile)) == Some(buf.len())
                 && j0
                     .checked_add(tile)
                     .is_some_and(|end| end <= block_size / 2)
-                && twiddles.len() >= num_blocks.saturating_mul(block_size).saturating_sub(1)
+                && num_blocks
+                    .checked_mul(block_size)
+                    .is_some_and(|n| twiddles.len() >= n - 1)
                 && std::is_x86_feature_detected!("avx2")
             {
                 // SAFETY: AVX2 and all bounds preconditions checked above.
@@ -554,7 +563,9 @@ pub mod circle_simd {
             if !cfg!(miri)
                 && half >= 1
                 && half.is_power_of_two()
-                && values.len() % (2 * half) == 0
+                && half
+                    .checked_mul(2)
+                    .is_some_and(|step| values.len() % step == 0)
                 && twiddles.len() == half
                 && std::is_x86_feature_detected!("avx2")
             {
@@ -580,7 +591,9 @@ pub mod circle_simd {
             if !cfg!(miri)
                 && half >= 1
                 && half.is_power_of_two()
-                && values.len() % (2 * half) == 0
+                && half
+                    .checked_mul(2)
+                    .is_some_and(|step| values.len() % step == 0)
                 && twiddles.len() == half
                 && std::is_x86_feature_detected!("avx2")
             {
@@ -606,7 +619,9 @@ pub mod circle_simd {
         {
             if !cfg!(miri)
                 && group_size >= 1
-                && values.len() % (2 * group_size) == 0
+                && group_size
+                    .checked_mul(2)
+                    .is_some_and(|step| values.len() % step == 0)
                 && twiddles.len() == group_size
                 && out_sums.len() == values.len() / group_size
                 && std::is_x86_feature_detected!("avx2")
@@ -689,7 +704,7 @@ pub mod circle_simd {
         {
             if !cfg!(miri)
                 && out.len() == width
-                && running.len() == row_weights.len().saturating_mul(width)
+                && row_weights.len().checked_mul(width) == Some(running.len())
                 && std::is_x86_feature_detected!("avx2")
             {
                 // SAFETY: AVX2 and slice dimensions checked above.
@@ -764,7 +779,10 @@ pub mod circle_simd {
         #[cfg(all(feature = "simd-sha512", target_arch = "x86_64"))]
         {
             if !cfg!(miri)
-                && (width == 0 || table.len() % (2 * width) == 0)
+                && (width == 0
+                    || width
+                        .checked_mul(2)
+                        .is_some_and(|span| table.len() % span == 0))
                 && std::is_x86_feature_detected!("avx2")
             {
                 // SAFETY: AVX2 and divisibility checked above.

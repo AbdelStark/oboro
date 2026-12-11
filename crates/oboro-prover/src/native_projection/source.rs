@@ -127,7 +127,7 @@ impl Bf16DigitSource {
         let single_batch = active.saturating_mul(n) <= BATCH_CELLS;
         if single_batch {
             let work = encode_single_batch_rows(backend, &packed, width, n, active)?;
-            let chunk_count = if n >= 65_536 && n.is_power_of_two() {
+            let chunk_count = if !cfg!(miri) && n >= 65_536 && n.is_power_of_two() {
                 8usize
             } else {
                 1usize
