@@ -18,9 +18,12 @@ use super::batched_obpo::{
 #[cfg(feature = "proving")]
 use super::obrs_packed::write_ext16_packed31;
 use super::obrs_packed::{read_ext16_packed31, EXT16_PACKED_BYTES};
-use super::stage_b::decode_obrb_v2;
 #[cfg(feature = "proving")]
-use super::stage_b::{commit_stage_b_witness_matrix, encode_obrb_v2};
+use super::stage_b::{
+    commit_stage_b_compact_witness_matrix, commit_stage_b_witness_matrix, encode_obrb_v2,
+    encode_obrb_v3,
+};
+use super::stage_b::{decode_obrb_v2, decode_obrb_v3};
 use super::succinct::{
     build_weight_opening_vectors, joint_context_digest, read_f, witness_compact_l0_layout,
     witness_pcs_weights,
@@ -34,11 +37,13 @@ use super::*;
 use oboro_core::{transcript::round_error_up, ExtensionField, WireLimits};
 #[cfg(feature = "proving")]
 use oboro_ir::native_fp::carry_collapse::{
-    build_carry_collapse_witness, prove_stage_b_committed_rounding, StageBWitness,
+    build_carry_collapse_witness, prove_stage_b_committed_rounding, prove_stage_b_compact_rounding,
+    StageBCompactWitness, StageBWitness,
 };
 use oboro_ir::native_fp::carry_collapse::{
-    build_eq_table_lsb, verify_stage_b_committed_rounding, CarryRegime, StageBGridSchedule,
-    MAX_CARRY_DEPTH, MAX_LOOKUP_PARTITION_SIZE, MAX_STAGE_B_UNIQUE_GRIDS, RANGE16_TABLE_LEN,
+    build_eq_table_lsb, verify_stage_b_committed_rounding, verify_stage_b_compact_rounding,
+    CarryRegime, StageBGridSchedule, MAX_CARRY_DEPTH, MAX_LOOKUP_PARTITION_SIZE,
+    MAX_STAGE_B_UNIQUE_GRIDS, RANGE16_TABLE_LEN,
 };
 use oboro_pcs::interlevel::{
     composed_recursive_error, validate_recursive_geometry, validate_recursive_geometry_compact,
@@ -1413,6 +1418,1232 @@ pub fn verify_stage_b_chunk_batched(
             CarryRegime::Wide23 => 2 * num_carries,
         }
         + 1;
+    let wit_l0_layout = witness_compact_l0_layout(num_cols, padded_rows, wit_levels)?;
+    validate_recursive_geometry_compact::<F>(
+        wit_levels,
+        wit_source_ids,
+        SourceKind::M31,
+        Some(wit_l0_layout),
+        limits,
+    )?;
+    let (wit_row_weights, wit_col_weights) = witness_pcs_weights(
+        num_cols,
+        padded_rows,
+        &open_claim.r_pcs,
+        open_claim.eta_col,
+        wit_levels,
+        wit_source_ids,
+        limits,
+    )?;
+    let wit_claim = PublicRecursiveClaim {
+        levels: wit_levels,
+        source_ids: wit_source_ids,
+        source_kind: SourceKind::M31,
+        root: sb_proof.wit_root,
+        row_weights: &wit_row_weights,
+        running_weights: &wit_col_weights,
+        value: open_claim.value,
+    };
+
+    let batch_digest = batch_tiles_digest(&anchors, &hcs, positions, max_row_bits);
+    let batched_verifiers: Vec<BatchedObpoTileVerifier<'_>> = tiles
+        .iter()
+        .enumerate()
+        .map(|(t, tile)| BatchedObpoTileVerifier {
+            anchor: tile.anchor,
+            context: tile.context,
+            activations: tile.activations,
+            r_idx: &tile_r_indices[t],
+            z: open_claim.z,
+            binding_digest: stage_b_batch_binding_digest(
+                &batch_digest,
+                t,
+                &sb_proof.wit_root,
+                &sb_proof.mu_stack_root,
+                &open_claim.pushforward_root,
+                &open_claim.r_idx,
+                open_claim.z,
+                v_w_chunk,
+            ),
+            claimed_v_w: v_w_tiles[t],
+        })
+        .collect();
+
+    if cfg!(miri) {
+        wit_claim.verify_encoded_compact(&mut tr, wit_pcs_body, Some(wit_l0_layout), &nested)?;
+        verify_batched_obpo(
+            &batched_verifiers,
+            expected_weight_l0_mode,
+            &receipt.obpb,
+            limits,
+        )?;
+    } else {
+        let (wit_res, obpb_res) = std::thread::scope(|scope| {
+            let wit_handle = scope.spawn(move || {
+                wit_claim.verify_encoded_compact(
+                    &mut tr,
+                    wit_pcs_body,
+                    Some(wit_l0_layout),
+                    &nested,
+                )
+            });
+            let obpb_r = verify_batched_obpo(
+                &batched_verifiers,
+                expected_weight_l0_mode,
+                &receipt.obpb,
+                limits,
+            );
+            let wit_r = wit_handle
+                .join()
+                .unwrap_or_else(|e| std::panic::resume_unwind(e));
+            (wit_r, obpb_r)
+        });
+        wit_res?;
+        obpb_res?;
+    }
+
+    Ok(StageBChunkVerifiedCommitment {
+        wit_root: open_claim.wit_root,
+        pushforward_root: open_claim.pushforward_root,
+        y_col_index: open_claim.y_col_index,
+        tile_count: tiles.len(),
+        tile_bits: tile_bits as u32,
+        row_bits: max_row_bits,
+        positions,
+        live_rows: sb_proof.live_rows,
+        padded_rows,
+        v_w_chunk,
+        v_w_tiles,
+        r_idx: open_claim.r_idx,
+    })
+}
+
+/// Encodes `OBRC` v3 fail-closed envelope wrapping 31-bit packed `v_w_tiles` and an embedded
+/// `OBRB` v3 single-scalar (`p_rs`-only) committed-output rounding frame (`4x` smaller pushforwards).
+#[cfg(feature = "proving")]
+pub fn encode_obrc_v3(
+    v_w_tiles: &[F],
+    obrb_v3: &[u8],
+    limits: &WireLimits,
+) -> Result<Vec<u8>, OboroError> {
+    if !(1..=MAX_STAGE_B_BATCH_TILES).contains(&v_w_tiles.len()) {
+        return Err(invalid("OBRC v3 tile count outside 1..=32"));
+    }
+    if obrb_v3.is_empty() {
+        return Err(invalid("empty embedded OBRB v3 frame inside OBRC v3"));
+    }
+    let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
+    let mut payload = Vec::with_capacity(1 + v_w_tiles.len() * EXT16_PACKED_BYTES + obrb_v3.len());
+    payload.push(v_w_tiles.len() as u8);
+    for &v in v_w_tiles {
+        write_ext16_packed31(v, &mut payload);
+    }
+    payload.extend_from_slice(obrb_v3);
+    check_size(HEADER_BYTES + payload.len(), cap)?;
+    let mut frame = begin_frame(OBRC_MAGIC, 3, payload.len(), cap)?;
+    frame.extend_from_slice(&payload);
+    Ok(frame)
+}
+
+/// Decodes an `OBRC` v3 frame fail-closed into `(v_w_tiles, embedded_obrb_v3_bytes)`.
+pub fn decode_obrc_v3<'a>(
+    bytes: &'a [u8],
+    limits: &WireLimits,
+) -> Result<(Vec<F>, &'a [u8]), OboroError> {
+    let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
+    let mut cur = open_frame(bytes, OBRC_MAGIC, 3, cap)?;
+    let tile_count = usize::from(cur.read_u8()?);
+    if !(1..=MAX_STAGE_B_BATCH_TILES).contains(&tile_count) {
+        return Err(invalid("OBRC v3 tile count outside 1..=32"));
+    }
+    if cur.remaining() < tile_count * EXT16_PACKED_BYTES + HEADER_BYTES {
+        return Err(invalid("truncated OBRC v3 payload"));
+    }
+    let mut v_w_tiles = Vec::with_capacity(tile_count);
+    for _ in 0..tile_count {
+        v_w_tiles.push(read_ext16_packed31(&mut cur)?);
+    }
+    let obrb = cur.read_exact(cur.remaining())?;
+    cur.ensure_empty(None)?;
+    Ok((v_w_tiles, obrb))
+}
+
+/// Combined Policy 3 (`<= 2^-360`) interactive soundness error for a multi-tile Stage B v3 chunk
+/// (`OBRC` v3 + `T` `OBPO` v3 weight openings).
+pub fn stage_b_chunk_v3_interactive_error(
+    anchors: &[&Bf16ProjectionAnchor],
+    positions: usize,
+    wit_levels: &[LigeritoLevelSpec],
+) -> Result<f64, OboroError> {
+    if !(1..=MAX_STAGE_B_BATCH_TILES).contains(&anchors.len()) {
+        return Err(invalid("Stage B v3 chunk tile count outside 1..=32"));
+    }
+    if !(1..=MAX_STAGE_B_POSITIONS).contains(&positions) {
+        return Err(invalid("invalid Stage B v3 chunk position count"));
+    }
+    let pos_bits = positions.next_power_of_two().ilog2();
+    let tile_bits = anchors.len().next_power_of_two().ilog2();
+    let mut max_row_bits = 0u32;
+    let mut err_weights = 0.0f64;
+    for anchor in anchors {
+        let rb = anchor.row_bits()?;
+        max_row_bits = max_row_bits.max(rb);
+        let weight_deg = pos_bits + rb + (MAX_CARRY_DEPTH as u32 - 1);
+        err_weights = round_error_up(
+            err_weights + composed_recursive_error::<F>(&anchor.levels, weight_deg)?,
+        );
+    }
+    let n = pos_bits + tile_bits + max_row_bits;
+    let wit_deg = 5 * n
+        + (MAX_CARRY_DEPTH as u32)
+        + 5 // rho^5 g_top relation
+        + 2 * n
+        + 38 // col RLC (inner_cols + g_top + y_words)
+        + 4
+        + 1 // lambda_pad
+        + tile_bits
+        + 65_536
+        + 16_384
+        + 3 * 1_161
+        + 3 * (MAX_LOOKUP_PARTITION_SIZE as u32)
+        + (MAX_STAGE_B_UNIQUE_GRIDS * RANGE16_TABLE_LEN) as u32;
+    let err_wit = composed_recursive_error::<F>(wit_levels, wit_deg)?;
+    let total = round_error_up(err_weights + err_wit);
+    require_policy3_security(total).map_err(VerifyError::from)?;
+    Ok(total)
+}
+
+/// Combined Policy 3 (`<= 2^-360`) interactive soundness error for a multi-tile Stage B v3 chunk
+/// backed by **ONE** cross-tile batched `OBPB` v1 weight opening (`OBRC` v3 + `OBPB` v1).
+/// Witness PCS `wit_levels` is ALWAYS charged under uncertified `far_ratio` (`L0CodewordMode::Uncertified`).
+pub fn stage_b_chunk_v3_batched_interactive_error(
+    anchors: &[&Bf16ProjectionAnchor],
+    positions: usize,
+    wit_levels: &[LigeritoLevelSpec],
+    weight_tail_levels: &[LigeritoLevelSpec],
+    weight_l0_mode: L0CodewordMode,
+) -> Result<f64, OboroError> {
+    if !(1..=MAX_STAGE_B_BATCH_TILES).contains(&anchors.len()) {
+        return Err(invalid(
+            "Stage B v3 batched chunk tile count outside 1..=32",
+        ));
+    }
+    if !(1..=MAX_STAGE_B_POSITIONS).contains(&positions) {
+        return Err(invalid("invalid Stage B v3 batched chunk position count"));
+    }
+    let pos_bits = positions.next_power_of_two().ilog2();
+    let tile_bits = anchors.len().next_power_of_two().ilog2();
+    let mut max_row_bits = 0u32;
+    let mut pos_counts = Vec::with_capacity(anchors.len());
+    for anchor in anchors {
+        max_row_bits = max_row_bits.max(anchor.row_bits()?);
+        pos_counts.push(positions);
+    }
+    let err_weights =
+        batched_obpo_interactive_error(anchors, &pos_counts, weight_tail_levels, weight_l0_mode)?;
+    let n = pos_bits + tile_bits + max_row_bits;
+    let wit_deg = 5 * n
+        + (MAX_CARRY_DEPTH as u32)
+        + 5
+        + 2 * n
+        + 38
+        + 4
+        + 1
+        + tile_bits
+        + 65_536
+        + 16_384
+        + 3 * 1_161
+        + 3 * (MAX_LOOKUP_PARTITION_SIZE as u32)
+        + (MAX_STAGE_B_UNIQUE_GRIDS * RANGE16_TABLE_LEN) as u32;
+    let err_wit = composed_recursive_error::<F>(wit_levels, wit_deg)?;
+    let total = round_error_up(err_weights + err_wit);
+    require_policy3_security(total).map_err(VerifyError::from)?;
+    Ok(total)
+}
+
+/// Proves a multi-tile Stage B v3 committed-output chunk (`OBRC` v3 + `T` compact `OBPO` v3)
+/// with `4x` smaller single-scalar (`p_rs`-only) pushforwards and `g(1)`-omitted sumcheck/GKR rounds.
+#[cfg(feature = "proving")]
+#[allow(clippy::too_many_arguments)]
+pub fn prove_stage_b_chunk_v3<B: GpuKernelBackend>(
+    tiles: &[StageBChunkTileProver<'_>],
+    backend: &B,
+    wit_levels: &[LigeritoLevelSpec],
+    wit_source_ids: &[u32],
+    wit_base_salts: Vec<[u8; 64]>,
+    wit_successor_salts: Vec<Vec<[u8; 64]>>,
+    force_wide23: bool,
+    limits: &WireLimits,
+) -> Result<StageBChunkReceipt, OboroError> {
+    if !(1..=MAX_STAGE_B_BATCH_TILES).contains(&tiles.len()) {
+        return Err(invalid("Stage B v3 chunk tile count outside 1..=32"));
+    }
+    let positions = tiles[0].activations.len();
+    if !(1..=MAX_STAGE_B_POSITIONS).contains(&positions) {
+        return Err(invalid("Stage B v3 chunk position count out of range"));
+    }
+    let anchors: Vec<&Bf16ProjectionAnchor> = tiles.iter().map(|t| t.anchor).collect();
+    let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
+    let nested = WireLimits {
+        max_obp_bytes: cap - HEADER_BYTES,
+        ..*limits
+    };
+    let mut w_l0_layouts = Vec::with_capacity(tiles.len());
+    for tile in tiles {
+        tile.anchor.validate_portable(limits)?;
+        w_l0_layouts.push(tile.anchor.validate_portable_compact(&nested)?);
+        if tile.activations.len() != positions
+            || tile.served_outputs.len() != positions
+            || tile.diagonals_per_position.len() != positions
+        {
+            return Err(invalid(
+                "Stage B v3 chunk tile activation/output/diagonal position count mismatch",
+            ));
+        }
+    }
+    stage_b_chunk_v3_interactive_error(&anchors, positions, wit_levels)?;
+    validate_recursive_geometry::<F>(wit_levels, wit_source_ids, SourceKind::M31, limits)?;
+
+    let mut tile_row_bits = Vec::with_capacity(tiles.len());
+    let mut max_row_bits = 0u32;
+    let mut chunk_k = 0usize;
+    let mut tile_grids: Vec<Vec<Bf16DigitGrid>> = Vec::with_capacity(tiles.len());
+    let mut hcs: Vec<[u8; 64]> = Vec::with_capacity(tiles.len());
+
+    for tile in tiles {
+        let rb = tile.anchor.row_bits()?;
+        tile_row_bits.push(rb as usize);
+        max_row_bits = max_row_bits.max(rb);
+        chunk_k = chunk_k.max(tile.anchor.k);
+        let mut grids = Vec::with_capacity(positions);
+        for x in tile.activations {
+            if x.len() != tile.anchor.k {
+                return Err(invalid(
+                    "Stage B v3 chunk activation width differs from tile",
+                ));
+            }
+            grids.push(Bf16DigitGrid::from_words(x)?);
+        }
+        hcs.push(joint_context_digest(
+            tile.anchor,
+            &tile.context,
+            tile.activations,
+            &grids,
+        ));
+        tile_grids.push(grids);
+    }
+
+    let r_tile = 1usize << max_row_bits;
+    let t_pow2 = tiles.len().next_power_of_two();
+    let tile_bits = t_pow2.ilog2() as usize;
+    let live_rows = positions * t_pow2 * r_tile;
+
+    let mut pos_tile_grids: Vec<(i32, usize)> = Vec::with_capacity(positions * t_pow2);
+    let mut flat_words = Vec::with_capacity(live_rows);
+    let mut e0s = Vec::with_capacity(live_rows);
+    let mut flat_diags = Vec::with_capacity(live_rows);
+
+    for p in 0..positions {
+        let g0 = tile_grids[0][p];
+        let pad_grid = (
+            tiles[0].anchor.weight_grid.exponent() + g0.exponent(),
+            tiles[0].anchor.weight_grid.len() + g0.len() - 1,
+        );
+        for t in 0..t_pow2 {
+            if t < tiles.len() {
+                let tile = &tiles[t];
+                let g = tile_grids[t][p];
+                let width = tile.anchor.weight_grid.len() + g.len() - 1;
+                let e0 = tile.anchor.weight_grid.exponent() + g.exponent();
+                pos_tile_grids.push((e0, width));
+                let row_y = &tile.served_outputs[p];
+                let pos_d = &tile.diagonals_per_position[p];
+                if row_y.len() != tile.anchor.rows || pos_d.len() != tile.anchor.rows * width {
+                    return Err(invalid(
+                        "Stage B v3 chunk output or diagonal row width mismatch",
+                    ));
+                }
+                flat_words.extend_from_slice(row_y);
+                flat_words.resize(flat_words.len() + (r_tile - tile.anchor.rows), 0x0000);
+                e0s.resize(e0s.len() + r_tile, e0);
+                for d_row in pos_d.chunks_exact(width) {
+                    flat_diags.push(d_row.to_vec());
+                }
+                for _ in tile.anchor.rows..r_tile {
+                    flat_diags.push(vec![0i32; width]);
+                }
+            } else {
+                pos_tile_grids.push(pad_grid);
+                flat_words.resize(flat_words.len() + r_tile, 0x0000);
+                e0s.resize(e0s.len() + r_tile, pad_grid.0);
+                for _ in 0..r_tile {
+                    flat_diags.push(vec![0i32; pad_grid.1]);
+                }
+            }
+        }
+    }
+
+    let schedule = StageBGridSchedule::from_position_grids(&pos_tile_grids, max_row_bits)?;
+    let inner =
+        build_carry_collapse_witness(&flat_diags, &e0s, chunk_k, &flat_words, force_wide23)?;
+    let sb_witness = StageBCompactWitness::new(inner, &flat_words, &schedule)?;
+    let wit_l0_layout = witness_compact_l0_layout(
+        sb_witness.committed_column_count(),
+        sb_witness.inner.padded_rows,
+        wit_levels,
+    )?;
+    validate_recursive_geometry_compact::<F>(
+        wit_levels,
+        wit_source_ids,
+        SourceKind::M31,
+        Some(wit_l0_layout),
+        limits,
+    )?;
+
+    let wit_commit = commit_stage_b_compact_witness_matrix(
+        &sb_witness,
+        wit_levels,
+        wit_source_ids[0],
+        wit_base_salts,
+    )?;
+    let wit_root = wit_commit.tree.root();
+
+    let flags = RegimeFlags::from_bits_checked(0).expect("Stage B v3 batch public flags");
+    let mut tr = init_stage_b_batch_transcript(&anchors, &hcs, positions, max_row_bits, flags)?;
+
+    struct TileOpening {
+        w_rows: Vec<F>,
+        w_cols: Vec<F>,
+        folded: Vec<F>,
+        v_w: F,
+    }
+
+    let mut tile_openings: Vec<TileOpening> = Vec::new();
+    let (v_w_chunk, sb_proof, open_claim) =
+        prove_stage_b_compact_rounding(&mut tr, &sb_witness, &schedule, wit_root, |r_idx, z| {
+            let eq_tile = build_eq_table_lsb(
+                &r_idx[max_row_bits as usize..max_row_bits as usize + tile_bits],
+            );
+            let mut sum = F::ZERO;
+            let mut per_tile = Vec::with_capacity(tiles.len());
+            for (t, tile) in tiles.iter().enumerate() {
+                let (r_idx_t, pad_scale) = compute_tile_r_and_scale(
+                    r_idx,
+                    max_row_bits as usize,
+                    tile_bits,
+                    tile_row_bits[t],
+                );
+                let (w_rows, w_cols) = build_weight_opening_vectors(
+                    tile.anchor,
+                    tile.activations,
+                    &tile_grids[t],
+                    &r_idx_t,
+                    z,
+                )
+                .map_err(|_| oboro_ir::IrError::InvalidCqis {
+                    reason: "failed to construct Stage B v3 batch weight opening vectors",
+                })?;
+                let folded = backend
+                    .tensor_core_split_gemv_ext16(&w_rows, tile.packed_weights, w_cols.len())
+                    .map_err(|_| oboro_ir::IrError::InvalidCqis {
+                        reason: "Stage B v3 batch weight split GEMV failed",
+                    })?;
+                let v_w_t = F::dot(&folded, &w_cols);
+                sum += eq_tile[t] * pad_scale * v_w_t;
+                per_tile.push(TileOpening {
+                    w_rows,
+                    w_cols,
+                    folded,
+                    v_w: v_w_t,
+                });
+            }
+            tile_openings = per_tile;
+            Ok(sum)
+        })?;
+
+    let (wit_row_weights, wit_col_weights) = witness_pcs_weights(
+        sb_witness.committed_column_count(),
+        sb_witness.inner.padded_rows,
+        &open_claim.r_pcs,
+        open_claim.eta_col,
+        wit_levels,
+        wit_source_ids,
+        limits,
+    )?;
+    let phys_cols = 1usize << wit_levels[0].log_cols;
+    let wit_folded = fold_witness_coeff_rows(&wit_commit.coeff_rows, &wit_row_weights, phys_cols);
+    let wit_claim = PublicRecursiveClaim {
+        levels: wit_levels,
+        source_ids: wit_source_ids,
+        source_kind: SourceKind::M31,
+        root: wit_root,
+        row_weights: &wit_row_weights,
+        running_weights: &wit_col_weights,
+        value: open_claim.value,
+    };
+    let wit_pcs_proof = wit_claim.open(
+        &mut tr,
+        &wit_folded,
+        &wit_commit.tree,
+        &wit_commit.encoded_columns,
+        wit_successor_salts,
+    )?;
+    let obrb = encode_obrb_v3(
+        &sb_proof,
+        v_w_chunk,
+        flags,
+        wit_levels,
+        wit_source_ids,
+        wit_l0_layout,
+        &wit_pcs_proof,
+        limits,
+    )?;
+    let v_w_tiles: Vec<F> = tile_openings.iter().map(|o| o.v_w).collect();
+    let obrc = encode_obrc_v3(&v_w_tiles, &obrb, limits)?;
+
+    let batch_digest = batch_tiles_digest(&anchors, &hcs, positions, max_row_bits);
+    let mut obpo_per_tile = Vec::with_capacity(tiles.len());
+    for (t, (tile, opening)) in tiles.iter().zip(tile_openings).enumerate() {
+        let mut obpo_tr = init_stage_b_batch_obpo3_transcript(
+            tile.anchor,
+            &batch_digest,
+            t,
+            &hcs[t],
+            &wit_root,
+            &sb_proof.mu_stack_root,
+            &open_claim.pushforward_root,
+            &open_claim.r_idx,
+            open_claim.z,
+            v_w_chunk,
+            opening.v_w,
+            flags,
+        )?;
+        let w_pcs_proof = tile
+            .anchor
+            .claim(&opening.w_rows, &opening.w_cols, opening.v_w)
+            .open_selected_with_encoder(
+                &mut obpo_tr,
+                &opening.folded,
+                tile.weight_tree,
+                |indices| tile.weight_source.select(indices),
+                tile.weight_successor_salts.clone(),
+                |log, width, row| Ok(encode_circle_extension_rows(backend, log, width, row)?),
+            )?;
+        let mut obpo = begin_frame(OBPO_MAGIC, 3, 0, cap)?;
+        w_pcs_proof.encode_compact_into(
+            &tile.anchor.levels,
+            &tile.anchor.source_ids,
+            SourceKind::M31,
+            Some(w_l0_layouts[t]),
+            &nested,
+            &mut obpo,
+        )?;
+        let obpo_payload = (obpo.len() - HEADER_BYTES) as u64;
+        obpo[8..16].copy_from_slice(&obpo_payload.to_le_bytes());
+        obpo_per_tile.push(obpo);
+    }
+
+    Ok(StageBChunkReceipt {
+        obrc,
+        obpo_per_tile,
+    })
+}
+
+/// Verifies a multi-tile Stage B v3 committed-output chunk (`OBRC` v3 + `T` compact `OBPO` v3)
+/// WITHOUT reading weights, diagonals, or served `OBRY` outputs.
+pub fn verify_stage_b_chunk_v3(
+    tiles: &[StageBChunkTileVerifier<'_>],
+    receipt: &StageBChunkReceipt,
+    wit_levels: &[LigeritoLevelSpec],
+    wit_source_ids: &[u32],
+    limits: &WireLimits,
+) -> Result<StageBChunkVerifiedCommitment, OboroError> {
+    if !(1..=MAX_STAGE_B_BATCH_TILES).contains(&tiles.len()) {
+        return Err(invalid("Stage B v3 chunk tile count outside 1..=32"));
+    }
+    if receipt.obpo_per_tile.len() != tiles.len() {
+        return Err(invalid(
+            "Stage B v3 chunk OBPO count disagrees with tile count",
+        ));
+    }
+    let positions = tiles[0].activations.len();
+    if !(1..=MAX_STAGE_B_POSITIONS).contains(&positions) {
+        return Err(invalid("Stage B v3 chunk position count out of range"));
+    }
+    let anchors: Vec<&Bf16ProjectionAnchor> = tiles.iter().map(|t| t.anchor).collect();
+    let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
+    let nested = WireLimits {
+        max_obp_bytes: cap - HEADER_BYTES,
+        ..*limits
+    };
+    let mut w_l0_layouts = Vec::with_capacity(tiles.len());
+    for tile in tiles {
+        tile.anchor.validate_portable(limits)?;
+        w_l0_layouts.push(tile.anchor.validate_portable_compact(&nested)?);
+        if tile.activations.len() != positions {
+            return Err(invalid("Stage B v3 chunk tile position count mismatch"));
+        }
+    }
+    stage_b_chunk_v3_interactive_error(&anchors, positions, wit_levels)?;
+    validate_recursive_geometry::<F>(wit_levels, wit_source_ids, SourceKind::M31, limits)?;
+
+    let mut tile_row_bits = Vec::with_capacity(tiles.len());
+    let mut max_row_bits = 0u32;
+    let mut chunk_k = 0usize;
+    let mut tile_grids: Vec<Vec<Bf16DigitGrid>> = Vec::with_capacity(tiles.len());
+    let mut hcs: Vec<[u8; 64]> = Vec::with_capacity(tiles.len());
+
+    for tile in tiles {
+        let rb = tile.anchor.row_bits()?;
+        tile_row_bits.push(rb as usize);
+        max_row_bits = max_row_bits.max(rb);
+        chunk_k = chunk_k.max(tile.anchor.k);
+        let mut grids = Vec::with_capacity(positions);
+        for x in tile.activations {
+            if x.len() != tile.anchor.k {
+                return Err(invalid(
+                    "Stage B v3 chunk activation width differs from tile",
+                ));
+            }
+            grids.push(Bf16DigitGrid::from_words(x)?);
+        }
+        hcs.push(joint_context_digest(
+            tile.anchor,
+            &tile.context,
+            tile.activations,
+            &grids,
+        ));
+        tile_grids.push(grids);
+    }
+
+    let t_pow2 = tiles.len().next_power_of_two();
+    let tile_bits = t_pow2.ilog2() as usize;
+    let mut pos_tile_grids: Vec<(i32, usize)> = Vec::with_capacity(positions * t_pow2);
+    for p in 0..positions {
+        let g0 = tile_grids[0][p];
+        let pad_grid = (
+            tiles[0].anchor.weight_grid.exponent() + g0.exponent(),
+            tiles[0].anchor.weight_grid.len() + g0.len() - 1,
+        );
+        for t in 0..t_pow2 {
+            if t < tiles.len() {
+                let tile = &tiles[t];
+                let g = tile_grids[t][p];
+                pos_tile_grids.push((
+                    tile.anchor.weight_grid.exponent() + g.exponent(),
+                    tile.anchor.weight_grid.len() + g.len() - 1,
+                ));
+            } else {
+                pos_tile_grids.push(pad_grid);
+            }
+        }
+    }
+    let schedule = StageBGridSchedule::from_position_grids(&pos_tile_grids, max_row_bits)?;
+
+    let (v_w_tiles, obrb_bytes) = decode_obrc_v3(&receipt.obrc, limits)?;
+    if v_w_tiles.len() != tiles.len() {
+        return Err(invalid(
+            "OBRC v3 v_w_tiles length disagrees with tile count",
+        ));
+    }
+    let (flags, v_w_chunk, sb_proof, wit_pcs_body) = decode_obrb_v3(obrb_bytes, limits)?;
+    let expected_live = schedule.live_rows()?;
+    if sb_proof.live_rows != expected_live || sb_proof.k_width != chunk_k {
+        return Err(invalid(
+            "OBRC v3 embedded OBRB v3 live_rows or k_width disagrees with chunk statement",
+        ));
+    }
+
+    let mut tr = init_stage_b_batch_transcript(&anchors, &hcs, positions, max_row_bits, flags)?;
+    let open_claim = verify_stage_b_compact_rounding(&mut tr, &sb_proof, &schedule, v_w_chunk)?;
+
+    let eq_tile = build_eq_table_lsb(
+        &open_claim.r_idx[max_row_bits as usize..max_row_bits as usize + tile_bits],
+    );
+    let mut expected_chunk_vw = F::ZERO;
+    let mut tile_r_indices = Vec::with_capacity(tiles.len());
+    for (t, &v_w_t) in v_w_tiles.iter().enumerate() {
+        let (r_idx_t, pad_scale) = compute_tile_r_and_scale(
+            &open_claim.r_idx,
+            max_row_bits as usize,
+            tile_bits,
+            tile_row_bits[t],
+        );
+        expected_chunk_vw += eq_tile[t] * pad_scale * v_w_t;
+        tile_r_indices.push(r_idx_t);
+    }
+    if expected_chunk_vw != v_w_chunk {
+        return Err(invalid(
+            "Stage B v3 chunk V_W disagrees with r_tile linear combination of tile V_W claims",
+        ));
+    }
+
+    let padded_rows = sb_proof.live_rows.next_power_of_two();
+    let num_carries = sb_proof.carry_depth - 1;
+    let num_cols = sb_proof.u_limbs
+        + 2
+        + match sb_proof.regime {
+            CarryRegime::Narrow16 => num_carries,
+            CarryRegime::Wide23 => 2 * num_carries,
+        }
+        + 2; // +1 committed g_top +1 committed y_words
+    let wit_l0_layout = witness_compact_l0_layout(num_cols, padded_rows, wit_levels)?;
+    validate_recursive_geometry_compact::<F>(
+        wit_levels,
+        wit_source_ids,
+        SourceKind::M31,
+        Some(wit_l0_layout),
+        limits,
+    )?;
+    let (wit_row_weights, wit_col_weights) = witness_pcs_weights(
+        num_cols,
+        padded_rows,
+        &open_claim.r_pcs,
+        open_claim.eta_col,
+        wit_levels,
+        wit_source_ids,
+        limits,
+    )?;
+    let wit_claim = PublicRecursiveClaim {
+        levels: wit_levels,
+        source_ids: wit_source_ids,
+        source_kind: SourceKind::M31,
+        root: sb_proof.wit_root,
+        row_weights: &wit_row_weights,
+        running_weights: &wit_col_weights,
+        value: open_claim.value,
+    };
+
+    let batch_digest = batch_tiles_digest(&anchors, &hcs, positions, max_row_bits);
+    let verify_tile_obpo = |t: usize| -> Result<(), OboroError> {
+        let mut obpo_cur = open_frame(&receipt.obpo_per_tile[t], OBPO_MAGIC, 3, cap)?;
+        let obpo_body = obpo_cur.read_exact(obpo_cur.remaining())?;
+        if obpo_body.is_empty() {
+            return Err(invalid("empty Stage B v3 chunk OBPO v3 weight body"));
+        }
+        let tile = &tiles[t];
+        let (w_rows, w_cols) = build_weight_opening_vectors(
+            tile.anchor,
+            tile.activations,
+            &tile_grids[t],
+            &tile_r_indices[t],
+            open_claim.z,
+        )?;
+        let mut obpo_tr = init_stage_b_batch_obpo3_transcript(
+            tile.anchor,
+            &batch_digest,
+            t,
+            &hcs[t],
+            &sb_proof.wit_root,
+            &sb_proof.mu_stack_root,
+            &open_claim.pushforward_root,
+            &open_claim.r_idx,
+            open_claim.z,
+            v_w_chunk,
+            v_w_tiles[t],
+            flags,
+        )?;
+        tile.anchor
+            .claim(&w_rows, &w_cols, v_w_tiles[t])
+            .verify_encoded_compact(&mut obpo_tr, obpo_body, Some(w_l0_layouts[t]), &nested)?;
+        Ok(())
+    };
+
+    if cfg!(miri) {
+        wit_claim.verify_encoded_compact(&mut tr, wit_pcs_body, Some(wit_l0_layout), &nested)?;
+        for t in 0..tiles.len() {
+            verify_tile_obpo(t)?;
+        }
+    } else {
+        let (wit_res, obpo_res) = std::thread::scope(|scope| {
+            let wit_handle = scope.spawn(move || {
+                wit_claim.verify_encoded_compact(
+                    &mut tr,
+                    wit_pcs_body,
+                    Some(wit_l0_layout),
+                    &nested,
+                )
+            });
+            let obpo_handles: Vec<_> = (0..tiles.len())
+                .map(|t| {
+                    let f = &verify_tile_obpo;
+                    scope.spawn(move || f(t))
+                })
+                .collect();
+            let wit_r = wit_handle
+                .join()
+                .unwrap_or_else(|e| std::panic::resume_unwind(e));
+            let mut obpo_r = Ok(());
+            for h in obpo_handles {
+                let r = h.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
+                if obpo_r.is_ok() {
+                    obpo_r = r;
+                }
+            }
+            (wit_r, obpo_r)
+        });
+        wit_res?;
+        obpo_res?;
+    }
+
+    Ok(StageBChunkVerifiedCommitment {
+        wit_root: open_claim.wit_root,
+        pushforward_root: open_claim.pushforward_root,
+        y_col_index: open_claim.y_col_index,
+        tile_count: tiles.len(),
+        tile_bits: tile_bits as u32,
+        row_bits: max_row_bits,
+        positions,
+        live_rows: sb_proof.live_rows,
+        padded_rows,
+        v_w_chunk,
+        v_w_tiles,
+        r_idx: open_claim.r_idx,
+    })
+}
+
+/// Proves a multi-tile Stage B v3 committed-output chunk backed by **ONE** cross-tile batched
+/// `OBPB` v1 weight opening (`OBRC` v3 + `OBPB` v1) — combining `4x` smaller pushforwards with
+/// `~8x–11.4x` smaller cross-tile weight openings!
+#[cfg(feature = "proving")]
+#[allow(clippy::too_many_arguments)]
+pub fn prove_stage_b_chunk_v3_batched<B: GpuKernelBackend>(
+    tiles: &[StageBChunkTileProver<'_>],
+    backend: &B,
+    wit_levels: &[LigeritoLevelSpec],
+    wit_source_ids: &[u32],
+    wit_base_salts: Vec<[u8; 64]>,
+    wit_successor_salts: Vec<Vec<[u8; 64]>>,
+    weight_l0_mode: L0CodewordMode,
+    weight_tail_levels: &[LigeritoLevelSpec],
+    weight_tail_source_ids: &[u32],
+    weight_tail_salts: Vec<Vec<[u8; 64]>>,
+    force_wide23: bool,
+    limits: &WireLimits,
+) -> Result<StageBChunkBatchedReceipt, OboroError> {
+    if !(1..=MAX_STAGE_B_BATCH_TILES).contains(&tiles.len()) {
+        return Err(invalid(
+            "Stage B v3 batched chunk tile count outside 1..=32",
+        ));
+    }
+    let positions = tiles[0].activations.len();
+    if !(1..=MAX_STAGE_B_POSITIONS).contains(&positions) {
+        return Err(invalid(
+            "Stage B v3 batched chunk position count out of range",
+        ));
+    }
+    let anchors: Vec<&Bf16ProjectionAnchor> = tiles.iter().map(|t| t.anchor).collect();
+    for tile in tiles {
+        tile.anchor.compact_l0_layout()?;
+        if tile.activations.len() != positions
+            || tile.served_outputs.len() != positions
+            || tile.diagonals_per_position.len() != positions
+        {
+            return Err(invalid(
+                "Stage B v3 batched chunk tile activation/output/diagonal position count mismatch",
+            ));
+        }
+    }
+    stage_b_chunk_v3_batched_interactive_error(
+        &anchors,
+        positions,
+        wit_levels,
+        weight_tail_levels,
+        weight_l0_mode,
+    )?;
+    validate_recursive_geometry::<F>(wit_levels, wit_source_ids, SourceKind::M31, limits)?;
+
+    let mut tile_row_bits = Vec::with_capacity(tiles.len());
+    let mut max_row_bits = 0u32;
+    let mut chunk_k = 0usize;
+    let mut tile_grids: Vec<Vec<Bf16DigitGrid>> = Vec::with_capacity(tiles.len());
+    let mut hcs: Vec<[u8; 64]> = Vec::with_capacity(tiles.len());
+
+    for tile in tiles {
+        let rb = tile.anchor.row_bits()?;
+        tile_row_bits.push(rb as usize);
+        max_row_bits = max_row_bits.max(rb);
+        chunk_k = chunk_k.max(tile.anchor.k);
+        let mut grids = Vec::with_capacity(positions);
+        for x in tile.activations {
+            if x.len() != tile.anchor.k {
+                return Err(invalid(
+                    "Stage B v3 batched chunk activation width differs from tile",
+                ));
+            }
+            grids.push(Bf16DigitGrid::from_words(x)?);
+        }
+        hcs.push(joint_context_digest(
+            tile.anchor,
+            &tile.context,
+            tile.activations,
+            &grids,
+        ));
+        tile_grids.push(grids);
+    }
+
+    let r_tile = 1usize << max_row_bits;
+    let t_pow2 = tiles.len().next_power_of_two();
+    let tile_bits = t_pow2.ilog2() as usize;
+    let live_rows = positions * t_pow2 * r_tile;
+
+    let mut pos_tile_grids: Vec<(i32, usize)> = Vec::with_capacity(positions * t_pow2);
+    let mut flat_words = Vec::with_capacity(live_rows);
+    let mut e0s = Vec::with_capacity(live_rows);
+    let mut flat_diags = Vec::with_capacity(live_rows);
+
+    for p in 0..positions {
+        let g0 = tile_grids[0][p];
+        let pad_grid = (
+            tiles[0].anchor.weight_grid.exponent() + g0.exponent(),
+            tiles[0].anchor.weight_grid.len() + g0.len() - 1,
+        );
+        for t in 0..t_pow2 {
+            if t < tiles.len() {
+                let tile = &tiles[t];
+                let g = tile_grids[t][p];
+                let width = tile.anchor.weight_grid.len() + g.len() - 1;
+                let e0 = tile.anchor.weight_grid.exponent() + g.exponent();
+                pos_tile_grids.push((e0, width));
+                let row_y = &tile.served_outputs[p];
+                let pos_d = &tile.diagonals_per_position[p];
+                if row_y.len() != tile.anchor.rows || pos_d.len() != tile.anchor.rows * width {
+                    return Err(invalid(
+                        "Stage B v3 batched chunk output or diagonal row width mismatch",
+                    ));
+                }
+                flat_words.extend_from_slice(row_y);
+                flat_words.resize(flat_words.len() + (r_tile - tile.anchor.rows), 0x0000);
+                e0s.resize(e0s.len() + r_tile, e0);
+                for d_row in pos_d.chunks_exact(width) {
+                    flat_diags.push(d_row.to_vec());
+                }
+                for _ in tile.anchor.rows..r_tile {
+                    flat_diags.push(vec![0i32; width]);
+                }
+            } else {
+                pos_tile_grids.push(pad_grid);
+                flat_words.resize(flat_words.len() + r_tile, 0x0000);
+                e0s.resize(e0s.len() + r_tile, pad_grid.0);
+                for _ in 0..r_tile {
+                    flat_diags.push(vec![0i32; pad_grid.1]);
+                }
+            }
+        }
+    }
+
+    let schedule = StageBGridSchedule::from_position_grids(&pos_tile_grids, max_row_bits)?;
+    let inner =
+        build_carry_collapse_witness(&flat_diags, &e0s, chunk_k, &flat_words, force_wide23)?;
+    let sb_witness = StageBCompactWitness::new(inner, &flat_words, &schedule)?;
+    let wit_l0_layout = witness_compact_l0_layout(
+        sb_witness.committed_column_count(),
+        sb_witness.inner.padded_rows,
+        wit_levels,
+    )?;
+    validate_recursive_geometry_compact::<F>(
+        wit_levels,
+        wit_source_ids,
+        SourceKind::M31,
+        Some(wit_l0_layout),
+        limits,
+    )?;
+
+    let wit_commit = commit_stage_b_compact_witness_matrix(
+        &sb_witness,
+        wit_levels,
+        wit_source_ids[0],
+        wit_base_salts,
+    )?;
+    let wit_root = wit_commit.tree.root();
+
+    let flags = RegimeFlags::from_bits_checked(0).expect("Stage B v3 batched public flags");
+    let mut tr = init_stage_b_batch_transcript(&anchors, &hcs, positions, max_row_bits, flags)?;
+
+    struct BatchedTileEval {
+        r_idx_t: Vec<F>,
+        folded: Vec<F>,
+        v_w: F,
+    }
+    let mut tile_evals: Vec<BatchedTileEval> = Vec::new();
+    let (v_w_chunk, sb_proof, open_claim) =
+        prove_stage_b_compact_rounding(&mut tr, &sb_witness, &schedule, wit_root, |r_idx, z| {
+            let eq_tile = build_eq_table_lsb(
+                &r_idx[max_row_bits as usize..max_row_bits as usize + tile_bits],
+            );
+            let mut sum = F::ZERO;
+            let mut per_tile = Vec::with_capacity(tiles.len());
+            for (t, tile) in tiles.iter().enumerate() {
+                let (r_idx_t, pad_scale) = compute_tile_r_and_scale(
+                    r_idx,
+                    max_row_bits as usize,
+                    tile_bits,
+                    tile_row_bits[t],
+                );
+                let WeightOpeningFactors {
+                    rows: w_rows,
+                    outer: lo,
+                    inner: input,
+                } = build_weight_opening_factors(
+                    tile.anchor,
+                    tile.activations,
+                    &tile_grids[t],
+                    &r_idx_t,
+                    z,
+                )
+                .map_err(|_| oboro_ir::IrError::InvalidCqis {
+                    reason: "failed to construct Stage B v3 batched weight opening factors",
+                })?;
+                let col_len = 1usize << tile.anchor.levels[0].log_cols;
+                let folded = backend
+                    .tensor_core_split_gemv_ext16(&w_rows, tile.packed_weights, col_len)
+                    .map_err(|_| oboro_ir::IrError::InvalidCqis {
+                        reason: "Stage B v3 batched weight split GEMV failed",
+                    })?;
+                let v_w_t = dot_folded_rank1(&folded, &lo, &input);
+                sum += eq_tile[t] * pad_scale * v_w_t;
+                per_tile.push(BatchedTileEval {
+                    r_idx_t,
+                    folded,
+                    v_w: v_w_t,
+                });
+            }
+            tile_evals = per_tile;
+            Ok(sum)
+        })?;
+
+    let (wit_row_weights, wit_col_weights) = witness_pcs_weights(
+        sb_witness.committed_column_count(),
+        sb_witness.inner.padded_rows,
+        &open_claim.r_pcs,
+        open_claim.eta_col,
+        wit_levels,
+        wit_source_ids,
+        limits,
+    )?;
+    let phys_cols = 1usize << wit_levels[0].log_cols;
+    let wit_folded = fold_witness_coeff_rows(&wit_commit.coeff_rows, &wit_row_weights, phys_cols);
+    let wit_claim = PublicRecursiveClaim {
+        levels: wit_levels,
+        source_ids: wit_source_ids,
+        source_kind: SourceKind::M31,
+        root: wit_root,
+        row_weights: &wit_row_weights,
+        running_weights: &wit_col_weights,
+        value: open_claim.value,
+    };
+    let wit_pcs_proof = wit_claim.open(
+        &mut tr,
+        &wit_folded,
+        &wit_commit.tree,
+        &wit_commit.encoded_columns,
+        wit_successor_salts,
+    )?;
+    let obrb = encode_obrb_v3(
+        &sb_proof,
+        v_w_chunk,
+        flags,
+        wit_levels,
+        wit_source_ids,
+        wit_l0_layout,
+        &wit_pcs_proof,
+        limits,
+    )?;
+    let v_w_tiles: Vec<F> = tile_evals.iter().map(|o| o.v_w).collect();
+    let obrc = encode_obrc_v3(&v_w_tiles, &obrb, limits)?;
+
+    let batch_digest = batch_tiles_digest(&anchors, &hcs, positions, max_row_bits);
+    let batched_provers: Vec<BatchedObpoTileProver<'_>> = tiles
+        .iter()
+        .zip(&tile_evals)
+        .enumerate()
+        .map(|(t, (tile, eval))| BatchedObpoTileProver {
+            anchor: tile.anchor,
+            context: tile.context,
+            activations: tile.activations,
+            r_idx: &eval.r_idx_t,
+            z: open_claim.z,
+            binding_digest: stage_b_batch_binding_digest(
+                &batch_digest,
+                t,
+                &wit_root,
+                &sb_proof.mu_stack_root,
+                &open_claim.pushforward_root,
+                &open_claim.r_idx,
+                open_claim.z,
+                v_w_chunk,
+            ),
+            packed_weights: tile.packed_weights,
+            weight_tree: tile.weight_tree,
+            weight_source: tile.weight_source,
+            precomputed_folded: Some(&eval.folded),
+            claimed_v_w: Some(eval.v_w),
+        })
+        .collect();
+    let (obpb, _) = prove_batched_obpo(
+        &batched_provers,
+        weight_l0_mode,
+        weight_tail_levels,
+        weight_tail_source_ids,
+        weight_tail_salts,
+        backend,
+        limits,
+    )?;
+
+    Ok(StageBChunkBatchedReceipt { obrc, obpb })
+}
+
+/// Verifies a multi-tile Stage B v3 committed-output chunk backed by **ONE** cross-tile batched
+/// `OBPB` v1 weight opening (`OBRC` v3 + `OBPB` v1).
+pub fn verify_stage_b_chunk_v3_batched(
+    tiles: &[StageBChunkTileVerifier<'_>],
+    receipt: &StageBChunkBatchedReceipt,
+    wit_levels: &[LigeritoLevelSpec],
+    wit_source_ids: &[u32],
+    expected_weight_l0_mode: L0CodewordMode,
+    limits: &WireLimits,
+) -> Result<StageBChunkVerifiedCommitment, OboroError> {
+    if !(1..=MAX_STAGE_B_BATCH_TILES).contains(&tiles.len()) {
+        return Err(invalid(
+            "Stage B v3 batched chunk tile count outside 1..=32",
+        ));
+    }
+    let positions = tiles[0].activations.len();
+    if !(1..=MAX_STAGE_B_POSITIONS).contains(&positions) {
+        return Err(invalid(
+            "Stage B v3 batched chunk position count out of range",
+        ));
+    }
+    let (wire_mode, _, obpb_tiles, weight_tail_levels, _, _) =
+        decode_obpb_v1(&receipt.obpb, limits)?;
+    if wire_mode != expected_weight_l0_mode || obpb_tiles != tiles.len() {
+        return Err(invalid(
+            "Stage B v3 batched chunk OBPB l0_mode or tile count disagrees with statement",
+        ));
+    }
+    let anchors: Vec<&Bf16ProjectionAnchor> = tiles.iter().map(|t| t.anchor).collect();
+    for tile in tiles {
+        tile.anchor.compact_l0_layout()?;
+        if tile.activations.len() != positions {
+            return Err(invalid(
+                "Stage B v3 batched chunk tile position count mismatch",
+            ));
+        }
+    }
+    stage_b_chunk_v3_batched_interactive_error(
+        &anchors,
+        positions,
+        wit_levels,
+        &weight_tail_levels,
+        expected_weight_l0_mode,
+    )?;
+    validate_recursive_geometry::<F>(wit_levels, wit_source_ids, SourceKind::M31, limits)?;
+
+    let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
+    let nested = WireLimits {
+        max_obp_bytes: cap - HEADER_BYTES,
+        ..*limits
+    };
+    let mut tile_row_bits = Vec::with_capacity(tiles.len());
+    let mut max_row_bits = 0u32;
+    let mut chunk_k = 0usize;
+    let mut tile_grids: Vec<Vec<Bf16DigitGrid>> = Vec::with_capacity(tiles.len());
+    let mut hcs: Vec<[u8; 64]> = Vec::with_capacity(tiles.len());
+
+    for tile in tiles {
+        let rb = tile.anchor.row_bits()?;
+        tile_row_bits.push(rb as usize);
+        max_row_bits = max_row_bits.max(rb);
+        chunk_k = chunk_k.max(tile.anchor.k);
+        let mut grids = Vec::with_capacity(positions);
+        for x in tile.activations {
+            if x.len() != tile.anchor.k {
+                return Err(invalid(
+                    "Stage B v3 batched chunk activation width differs from tile",
+                ));
+            }
+            grids.push(Bf16DigitGrid::from_words(x)?);
+        }
+        hcs.push(joint_context_digest(
+            tile.anchor,
+            &tile.context,
+            tile.activations,
+            &grids,
+        ));
+        tile_grids.push(grids);
+    }
+
+    let t_pow2 = tiles.len().next_power_of_two();
+    let tile_bits = t_pow2.ilog2() as usize;
+    let mut pos_tile_grids: Vec<(i32, usize)> = Vec::with_capacity(positions * t_pow2);
+    for p in 0..positions {
+        let g0 = tile_grids[0][p];
+        let pad_grid = (
+            tiles[0].anchor.weight_grid.exponent() + g0.exponent(),
+            tiles[0].anchor.weight_grid.len() + g0.len() - 1,
+        );
+        for t in 0..t_pow2 {
+            if t < tiles.len() {
+                let tile = &tiles[t];
+                let g = tile_grids[t][p];
+                pos_tile_grids.push((
+                    tile.anchor.weight_grid.exponent() + g.exponent(),
+                    tile.anchor.weight_grid.len() + g.len() - 1,
+                ));
+            } else {
+                pos_tile_grids.push(pad_grid);
+            }
+        }
+    }
+    let schedule = StageBGridSchedule::from_position_grids(&pos_tile_grids, max_row_bits)?;
+
+    let (v_w_tiles, obrb_bytes) = decode_obrc_v3(&receipt.obrc, limits)?;
+    if v_w_tiles.len() != tiles.len() {
+        return Err(invalid(
+            "OBRC v3 v_w_tiles length disagrees with tile count",
+        ));
+    }
+    let (flags, v_w_chunk, sb_proof, wit_pcs_body) = decode_obrb_v3(obrb_bytes, limits)?;
+    let expected_live = schedule.live_rows()?;
+    if sb_proof.live_rows != expected_live || sb_proof.k_width != chunk_k {
+        return Err(invalid(
+            "OBRC v3 embedded OBRB v3 live_rows or k_width disagrees with chunk statement",
+        ));
+    }
+
+    let mut tr = init_stage_b_batch_transcript(&anchors, &hcs, positions, max_row_bits, flags)?;
+    let open_claim = verify_stage_b_compact_rounding(&mut tr, &sb_proof, &schedule, v_w_chunk)?;
+
+    let eq_tile = build_eq_table_lsb(
+        &open_claim.r_idx[max_row_bits as usize..max_row_bits as usize + tile_bits],
+    );
+    let mut expected_chunk_vw = F::ZERO;
+    let mut tile_r_indices = Vec::with_capacity(tiles.len());
+    for (t, &v_w_t) in v_w_tiles.iter().enumerate() {
+        let (r_idx_t, pad_scale) = compute_tile_r_and_scale(
+            &open_claim.r_idx,
+            max_row_bits as usize,
+            tile_bits,
+            tile_row_bits[t],
+        );
+        expected_chunk_vw += eq_tile[t] * pad_scale * v_w_t;
+        tile_r_indices.push(r_idx_t);
+    }
+    if expected_chunk_vw != v_w_chunk {
+        return Err(invalid(
+            "Stage B v3 batched chunk V_W disagrees with r_tile linear combination of tile V_W claims",
+        ));
+    }
+
+    let padded_rows = sb_proof.live_rows.next_power_of_two();
+    let num_carries = sb_proof.carry_depth - 1;
+    let num_cols = sb_proof.u_limbs
+        + 2
+        + match sb_proof.regime {
+            CarryRegime::Narrow16 => num_carries,
+            CarryRegime::Wide23 => 2 * num_carries,
+        }
+        + 2; // +1 committed g_top +1 committed y_words
     let wit_l0_layout = witness_compact_l0_layout(num_cols, padded_rows, wit_levels)?;
     validate_recursive_geometry_compact::<F>(
         wit_levels,

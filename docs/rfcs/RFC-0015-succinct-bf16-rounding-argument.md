@@ -511,6 +511,17 @@ All four RFC-0015 frame formats now ship canonical lossless v2 wire profiles ([o
 5. **Constructive Negative Controls (`obry_compact_controls.rs`, `obrs_compact_controls.rs`, `stage_b_batch.rs`)**:
    - Exhaustive single-bit mutation bijection sweeps (`OBRY` v2 & compact `mu`), non-finite injection across all 17 `OBRY` v2 modes, `M31_PRIME` injection at all 16 `Ext16M31` limbs, sub-360b Policy 3 DP rejection, and `nc_obrs_v2_obrb_v2_wire_guards_and_version_separation_rejected` + `nc19_5_obrc_v2_version_separation_and_packed31_guards_rejected` (default + `verifier-only`).
 
+### Stage B v3 Single-Scalar (`p_rs`-Only) Pushforward Collapse (`OBRB` v3, `OBRC` v3)
+
+In `OBRB` v2 / `OBRC` v2, pushforward entries `(p_r, p_rs, p_ts, p_lut)` occupied `~48%` (`1.74 MB`) of a 4-tile `OBRC` v2 frame (`3.63 MB`). `OBRB` v3 / `OBRC` v3 ([stage_b_v3.rs](../../crates/oboro-ir/src/native_fp/carry_collapse/stage_b_v3.rs), [stage_b.rs](../../crates/oboro/src/public_bf16_projection/stage_b.rs), [stage_b_batch.rs](../../crates/oboro/src/public_bf16_projection/stage_b_batch.rs)) eliminates `3 / 4` pushforward scalars per active key (`4.00x` pushforward field-element reduction) with zero relaxation of Policy 3 (`<= 2^-360`, strictly `L0CodewordMode::Uncertified` on `W_wit`) or `GR-4` World B (`> 160` bits over `Ext16M31`):
+
+1. **Drop `p_r`**: Move `H_L(x) = MLE(i -> [i < N_live] * eq(r_idx, i) * L_z(i))` inside the unified degree-3 sumcheck `G_v3(x)` (starting claim `V_W` instead of `V_W - V_L`), reconstructing `H_L(s*) = sum_k p_rs[k] * L_z(k)`.
+2. **Drop `p_ts`**: Unify `tau = r_idx` (`W_wit` and registered weights/activations are fixed before `(r_idx, z)`, and `rho` is squeezed strictly after `V_W`), making `eq(tau, x) * eq(s*, x) == eq(r_idx, x) * eq(s*, x)`.
+3. **Drop `p_lut`**: Commit `g_top = (m_top - 1) - d_top` as one additional `M31` column right before `y_words` (preserving `y_col_index == num_cols - 1`), range-check `g_top` directly in `range_16`, and add `rho^5 * (eq(r_idx, x) * (g_top(x) + d_top(x)) - H_mtopm1(x))` to `G_v3(x)` (`|g_top + d_top - (m_top - 1)| <= 131,070 << HALF_M31`, blocking `d_top = m_top, g_top = p - 1`).
+4. **Padded-row isolation (`lambda_pad`)**: Absorb `pushforward_root` (`SHA-512("OBORO-rfc0015-stage-b-pushforward-v3" || grids || (key, p_rs)*)`) strictly before squeezing `(lambda_pad, alpha_cell)` and authenticate `w_comb = eq_rs` (live) + `lambda_pad * eq_rs` (padded) against `sum_k p_rs[k] / (alpha_cell - k) + lambda_pad * padded_wt / alpha_cell`.
+5. **Compact wire + uncertified `b <= 3` witness PCS**: `OBRB` v3 / `OBRC` v3 omit `g(1)` across all unified, GKR, and fold rounds (`-25%`), pair with `stage_b_v3_witness_pcs_schedule` (strictly `Uncertified` `far_ratio`, `max_l0_blowup_bits = 3`, `max_hi_blowup_bits = 3`, `368b`/chunk), and compose directly with [RFC-0016](./RFC-0016-cross-tile-batched-obpo.md) `OBPB` v1 (`prove_stage_b_chunk_v3_batched` / `verify_stage_b_chunk_v3_batched`).
+6. **Formal checks & constructive negative controls**: Exhaustive small-prime `tau = r_idx` + `rho^5` and `lambda_pad` soundness proofs + exact Policy-3 rational checks in [formal/finite_checks/test_stage_b_v3_pushforward.py](../../formal/finite_checks/test_stage_b_v3_pushforward.py), plus `nc24_1..nc24_4` in [crates/oboro/tests/support/stage_b_v3.rs](../../crates/oboro/tests/support/stage_b_v3.rs) (default + `verifier-only`).
+
 ## Open Questions
 
 - RESOLVED (`OBRY` v2 shipped in PR #258 & wired in PR #267): Canonical bijective `OBRY` v2 saves **`-32.17%`** (`15.39 -> 10.44 GB`, `DerivedRoofline`) at `737/727 MB/s` with `1.47x` faster SHA-512 hashing and is now the live Stage A served-output format (`OBORO-OBRY-frame-v2`).
@@ -529,5 +540,6 @@ All four RFC-0015 frame formats now ship canonical lossless v2 wire profiles ([o
 - [RFC-0009 amendment: Public BF16 Joint Opening](./RFC-0009-public-bf16-joint-opening.md)
 - [RFC-0013: Constructive Negative Control Harness](./RFC-0013-constructive-negative-control-harness.md)
 - [formal/finite_checks/bf16_carry_collapse.py](../../formal/finite_checks/bf16_carry_collapse.py)
+- [formal/finite_checks/test_stage_b_v3_pushforward.py](../../formal/finite_checks/test_stage_b_v3_pushforward.py)
 - [formal/obligations.json](../../formal/obligations.json)
 - Khodaiemehr, Bagheri, and Feng, *Ziv Meets Sumcheck* (`arXiv:2611.29188`)

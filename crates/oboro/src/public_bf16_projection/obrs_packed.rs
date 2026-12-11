@@ -910,6 +910,49 @@ pub fn optimal_witness_pcs_schedule(
     max_hi_blowup_bits: u32,
     per_tile_target_bits: u32,
 ) -> Result<(Vec<LigeritoLevelSpec>, Vec<u32>), OboroError> {
+    optimal_witness_pcs_schedule_with_l0_blowup(
+        num_cols,
+        padded_rows,
+        base_source_id,
+        max_l0_log_cols,
+        2,
+        max_hi_blowup_bits,
+        per_tile_target_bits,
+    )
+}
+
+/// Recommended Stage B v3 uncertified Policy-3 witness PCS schedule (`max_l0_blowup_bits = 3`,
+/// `max_hi_blowup_bits = 3`, `per_tile_target_bits = 368` -> `<= 2^-362` across 64 chunks << `2^-360`,
+/// strictly `L0CodewordMode::Uncertified` `far_ratio` on EVERY level `L0..L_k`).
+pub fn stage_b_v3_witness_pcs_schedule(
+    num_cols: usize,
+    padded_rows: usize,
+    base_source_id: u32,
+) -> Result<(Vec<LigeritoLevelSpec>, Vec<u32>), OboroError> {
+    optimal_witness_pcs_schedule_with_l0_blowup(
+        num_cols.max(1),
+        padded_rows.max(1),
+        base_source_id,
+        20,
+        3,
+        3,
+        368,
+    )
+}
+
+/// DP optimizer for minimum-expected-byte **uncertified** (`far_ratio` + proximity) Policy-3
+/// witness Circle-Ligerito schedules with explicit `max_l0_blowup_bits` (`1..=4`) and
+/// `max_hi_blowup_bits` (`1..=4`). Every candidate is verified fail-closed via
+/// `RecursivePcsSchedule::validate::<F>()` (unconditionally `L0CodewordMode::Uncertified`).
+pub fn optimal_witness_pcs_schedule_with_l0_blowup(
+    num_cols: usize,
+    padded_rows: usize,
+    base_source_id: u32,
+    max_l0_log_cols: u32,
+    max_l0_blowup_bits: u32,
+    max_hi_blowup_bits: u32,
+    per_tile_target_bits: u32,
+) -> Result<(Vec<LigeritoLevelSpec>, Vec<u32>), OboroError> {
     if num_cols == 0 || padded_rows == 0 {
         return Err(invalid("empty witness PCS dimensions"));
     }
@@ -918,7 +961,10 @@ pub fn optimal_witness_pcs_schedule(
             "witness PCS target_bits must be at least 360 (Policy 3 floor)",
         ));
     }
-    if !(3..=24).contains(&max_l0_log_cols) || !(1..=4).contains(&max_hi_blowup_bits) {
+    if !(3..=24).contains(&max_l0_log_cols)
+        || !(1..=4).contains(&max_l0_blowup_bits)
+        || !(1..=4).contains(&max_hi_blowup_bits)
+    {
         return Err(invalid("invalid witness PCS optimizer search bounds"));
     }
     let max_active_rows = WireLimits::default().max_active_rows as usize;
@@ -1008,8 +1054,7 @@ pub fn optimal_witness_pcs_schedule(
         if (1usize << r0) > max_active_rows {
             continue;
         }
-        // Keep L0 blowup_bits <= 2 to bound L0 HBM/RAM FFT footprint (<= 4x witness size).
-        for b0 in 1..=2u32 {
+        for b0 in 1..=max_l0_blowup_bits {
             let q0 = q_table[c0 as usize][b0 as usize];
             if q0 == 0 || c0 + b0 > 24 {
                 continue;
