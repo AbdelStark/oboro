@@ -22,6 +22,8 @@ mod public_decoder_limits;
 mod public_hardware_bounds;
 #[path = "support/stage_b_batch.rs"]
 mod stage_b_batch;
+#[path = "support/stage_b_chain.rs"]
+mod stage_b_chain;
 #[path = "support/stage_b_committed_y.rs"]
 mod stage_b_committed_y;
 #[path = "support/succinct_bf16_rounding.rs"]
