@@ -88,19 +88,70 @@ pub trait ExtensionField:
         assert_eq!(a.len(), b.len(), "dot product of unequal lengths");
         a.iter().zip(b).fold(Self::ZERO, |s, (&x, &y)| s + x * y)
     }
+    /// Write the `Self::DEGREE` canonical M31 tower limbs into `out`.
+    fn write_m31_limbs(self, out: &mut [M31]);
+    /// Construct from `Self::DEGREE` canonical M31 tower limbs.
+    fn from_m31_limbs_slice(limbs: &[M31]) -> Option<Self>;
+    /// `sum weights[i].scale_m31(values[i])` over equal-length slices.
+    fn scale_dot_m31(weights: &[Self], values: &[M31]) -> Self {
+        assert_eq!(
+            weights.len(),
+            values.len(),
+            "dot product of unequal lengths"
+        );
+        weights
+            .iter()
+            .zip(values)
+            .fold(Self::ZERO, |s, (&w, &v)| s + w.scale_m31(v))
+    }
+    /// Evaluate `[dot(a, u), dot(b, v), dot(2b - a, 2v - u)]` in a single pass.
+    fn row_round_pair(a: &[Self], b: &[Self], u: &[Self], v: &[Self]) -> [Self; 3] {
+        assert_eq!(a.len(), b.len());
+        assert_eq!(a.len(), u.len());
+        assert_eq!(a.len(), v.len());
+        let s0 = Self::dot(a, u);
+        let s1 = Self::dot(b, v);
+        let mut s2 = Self::ZERO;
+        for (((&a, &b), &u), &v) in a.iter().zip(b).zip(u).zip(v) {
+            s2 += (b + b - a) * (v + v - u);
+        }
+        [s0, s1, s2]
+    }
+    /// In-place row fold `table[row*width + b] = a + challenge * (b - a)` for all pairs.
+    fn fold_row_pairs(table: &mut [Self], width: usize, challenge: Self) {
+        let half_len = table.len() / 2;
+        for row in 0..half_len / width {
+            for b in 0..width {
+                let i = (2 * row) * width + b;
+                table[row * width + b] = table[i] + challenge * (table[i + width] - table[i]);
+            }
+        }
+    }
+    /// Compute `out[b] = sum_a row_weights[a] * running[a * width + b]` for `b in 0..width`.
+    fn fold_rows_by_weights(running: &[Self], row_weights: &[Self], width: usize) -> Vec<Self> {
+        let mut weights = vec![Self::ZERO; width];
+        for (row, &eq) in running.chunks_exact(width).zip(row_weights) {
+            for (dst, &value) in weights.iter_mut().zip(row) {
+                *dst += eq * value;
+            }
+        }
+        weights
+    }
 }
 
 macro_rules! impl_extension_field {
-    ($field:ty, $degree:expr $(, $dot:ident)?) => {
+    ($field:ty, $degree:expr $(, $dot:ident, $scale_dot:ident, $row_round:ident, $fold_pairs:ident, $fold_by_weights:ident)?) => {
         impl ExtensionField for $field {
             const DEGREE: usize = $degree;
             const WIRE_BYTES: usize = 4 * Self::DEGREE;
             const ZERO: Self = Self::ZERO;
             const ONE: Self = Self::ONE;
 
+            #[inline]
             fn from_m31(x: M31) -> Self {
                 Self::from_m31(x)
             }
+            #[inline]
             fn from_i64(x: i64) -> Self {
                 Self::from_i64(x)
             }
@@ -108,6 +159,7 @@ macro_rules! impl_extension_field {
             fn scale_m31(self, s: M31) -> Self {
                 self.scale_m31(s)
             }
+            #[inline]
             fn halve(self) -> Self {
                 self.halve()
             }
@@ -117,21 +169,59 @@ macro_rules! impl_extension_field {
             fn pow(self, exp: u64) -> Self {
                 self.pow(exp)
             }
+            #[inline]
             fn write_le_bytes(self, out: &mut Vec<u8>) {
                 out.extend_from_slice(&self.to_le_bytes());
             }
+            #[inline]
             fn read_le_bytes(bytes: &[u8]) -> Option<Self> {
                 Self::from_le_bytes(bytes.try_into().ok()?)
             }
-            $(fn dot(a: &[Self], b: &[Self]) -> Self {
-                Self::$dot(a, b)
-            })?
+            #[inline]
+            fn write_m31_limbs(self, out: &mut [M31]) {
+                out.copy_from_slice(&self.to_m31_limbs());
+            }
+            #[inline]
+            fn from_m31_limbs_slice(limbs: &[M31]) -> Option<Self> {
+                let arr: [M31; $degree] = limbs.try_into().ok()?;
+                Some(Self::from_m31_limbs(arr))
+            }
+            $(
+                #[inline]
+                fn dot(a: &[Self], b: &[Self]) -> Self {
+                    Self::$dot(a, b)
+                }
+                #[inline]
+                fn scale_dot_m31(weights: &[Self], values: &[M31]) -> Self {
+                    Self::$scale_dot(weights, values)
+                }
+                #[inline]
+                fn row_round_pair(a: &[Self], b: &[Self], u: &[Self], v: &[Self]) -> [Self; 3] {
+                    Self::$row_round(a, b, u, v)
+                }
+                #[inline]
+                fn fold_row_pairs(table: &mut [Self], width: usize, challenge: Self) {
+                    Self::$fold_pairs(table, width, challenge)
+                }
+                #[inline]
+                fn fold_rows_by_weights(running: &[Self], row_weights: &[Self], width: usize) -> Vec<Self> {
+                    Self::$fold_by_weights(running, row_weights, width)
+                }
+            )?
         }
     };
 }
 
 impl_extension_field!(Ext12M31, 12);
-impl_extension_field!(Ext16M31, 16, dot);
+impl_extension_field!(
+    Ext16M31,
+    16,
+    dot,
+    scale_dot_m31,
+    row_round_pair,
+    fold_row_pairs,
+    fold_rows_by_weights
+);
 
 /// A challenge scalar whose field is selected at runtime by the arithmetic profile.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -182,6 +272,15 @@ impl fmt::Display for M31 {
     }
 }
 
+#[inline(always)]
+const fn min_u32(a: u32, b: u32) -> u32 {
+    if a < b {
+        a
+    } else {
+        b
+    }
+}
+
 impl M31 {
     pub const ZERO: Self = Self(0);
     pub const ONE: Self = Self(1);
@@ -192,12 +291,7 @@ impl M31 {
     #[inline]
     pub const fn new(val: u32) -> Self {
         let folded = (val & M31_PRIME) + (val >> 31);
-        let canonical = if folded >= M31_PRIME {
-            folded - M31_PRIME
-        } else {
-            folded
-        };
-        Self(canonical)
+        Self(min_u32(folded, folded.wrapping_sub(M31_PRIME)))
     }
 
     /// Constructs from `u32` that is already strictly less than `p`.
@@ -221,9 +315,12 @@ impl M31 {
     /// Reduces a signed `i64` modulo `2^31 - 1`.
     #[inline]
     pub fn from_i64(val: i64) -> Self {
-        let p = i128::from(M31_PRIME);
-        let rem = i128::from(val).rem_euclid(p) as u32;
-        Self(rem)
+        let reduced = Self::from_u64(val.unsigned_abs());
+        if val < 0 {
+            -reduced
+        } else {
+            reduced
+        }
     }
 
     /// Returns the canonical representative in `[0, p - 1]`.
@@ -245,11 +342,7 @@ impl M31 {
     /// Exact division by `2` in `F_p` without multiplication (`(p + 1) / 2 = 2^30`).
     #[inline]
     pub const fn halve(self) -> Self {
-        if (self.0 & 1) == 0 {
-            Self(self.0 >> 1)
-        } else {
-            Self((self.0 >> 1) + (1u32 << 30))
-        }
+        Self((self.0 >> 1) + ((self.0 & 1) << 30))
     }
 
     /// Doubles `self` in `F_p`.
@@ -261,21 +354,13 @@ impl M31 {
     #[inline]
     pub const fn add_const(self, rhs: Self) -> Self {
         let sum = self.0 + rhs.0;
-        let canonical = if sum >= M31_PRIME {
-            sum - M31_PRIME
-        } else {
-            sum
-        };
-        Self(canonical)
+        Self(min_u32(sum, sum.wrapping_sub(M31_PRIME)))
     }
 
     #[inline]
     pub const fn sub_const(self, rhs: Self) -> Self {
-        if self.0 >= rhs.0 {
-            Self(self.0 - rhs.0)
-        } else {
-            Self(M31_PRIME - (rhs.0 - self.0))
-        }
+        let diff = self.0.wrapping_sub(rhs.0);
+        Self(min_u32(diff, diff.wrapping_add(M31_PRIME)))
     }
 
     #[inline]
@@ -284,11 +369,7 @@ impl M31 {
         // Both factors are canonical, so product <= (p - 1)^2. Its high
         // 31-bit quotient is at most p - 3 and the low part is at most p.
         let folded = (product as u32 & M31_PRIME) + (product >> 31) as u32;
-        Self(if folded >= M31_PRIME {
-            folded - M31_PRIME
-        } else {
-            folded
-        })
+        Self(min_u32(folded, folded.wrapping_sub(M31_PRIME)))
     }
 
     /// Exponentiation by squaring.
@@ -943,5 +1024,142 @@ mod tests {
             QM31::ZERO,
         );
         assert_eq!(w6, two_plus_i);
+    }
+
+    #[test]
+    fn m31_branchless_boundaries_and_from_i64_extremes() {
+        let p = M31_PRIME as i64;
+        let p_minus_1 = M31::new(M31_PRIME - 1);
+        for v in [
+            i64::MIN,
+            i64::MIN + 1,
+            -2 * p - 1,
+            -2 * p,
+            -p - 1,
+            -p,
+            -(p - 1),
+            -1,
+            0,
+            1,
+            p - 1,
+            p,
+            p + 1,
+            2 * p,
+            2 * p + 1,
+            i64::MAX - 1,
+            i64::MAX,
+        ] {
+            let expected = i128::from(v).rem_euclid(i128::from(M31_PRIME)) as u32;
+            assert_eq!(M31::from_i64(v).value(), expected, "from_i64({v})");
+        }
+        assert_eq!(p_minus_1 + p_minus_1, M31::new(M31_PRIME - 2));
+        assert_eq!(M31::ZERO - p_minus_1, M31::ONE);
+        assert_eq!(p_minus_1 * p_minus_1, M31::ONE);
+        for raw in [0u32, 1, 2, 3, M31_PRIME - 2, M31_PRIME - 1] {
+            let x = M31::new(raw);
+            assert_eq!(x.halve() + x.halve(), x, "halve({raw})");
+        }
+    }
+
+    #[test]
+    fn ext16_batched_kernels_match_schoolbook_across_lengths_and_max_limbs() {
+        let mut seed = 0x51a7_9b3c_d4e5_f601u64;
+        let next = |seed: &mut u64| {
+            *seed = seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let mut x = *seed;
+            x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            x ^ (x >> 31)
+        };
+        let rand_ext = |seed: &mut u64| {
+            Ext16M31::from_m31_limbs(core::array::from_fn(|_| M31::from_u64(next(seed))))
+        };
+        let max_ext = Ext16M31::from_m31_limbs([M31::new(M31_PRIME - 1); 16]);
+
+        for len in [0usize, 1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 32, 33, 65] {
+            let mut a: Vec<_> = (0..len).map(|_| rand_ext(&mut seed)).collect();
+            let mut b: Vec<_> = (0..len).map(|_| rand_ext(&mut seed)).collect();
+            let u: Vec<_> = (0..len).map(|_| rand_ext(&mut seed)).collect();
+            let v: Vec<_> = (0..len).map(|_| rand_ext(&mut seed)).collect();
+            let m31s: Vec<_> = (0..len).map(|_| M31::from_u64(next(&mut seed))).collect();
+            // Inject all-max (p - 1) limbs to stress the 4-product u64 non-overflow boundary.
+            for idx in 0..len.min(5) {
+                a[idx] = max_ext;
+                b[idx] = max_ext;
+            }
+
+            let expected_dot = a
+                .iter()
+                .zip(&b)
+                .fold(Ext16M31::ZERO, |s, (&x, &y)| s + x.mul_schoolbook(y));
+            assert_eq!(Ext16M31::dot(&a, &b), expected_dot, "dot len={len}");
+
+            let expected_scale = a
+                .iter()
+                .zip(&m31s)
+                .fold(Ext16M31::ZERO, |s, (&w, &x)| s + w.scale_m31(x));
+            assert_eq!(
+                Ext16M31::scale_dot_m31(&a, &m31s),
+                expected_scale,
+                "scale_dot_m31 len={len}"
+            );
+
+            let expected_rr = [
+                a.iter()
+                    .zip(&u)
+                    .fold(Ext16M31::ZERO, |s, (&x, &y)| s + x.mul_schoolbook(y)),
+                b.iter()
+                    .zip(&v)
+                    .fold(Ext16M31::ZERO, |s, (&x, &y)| s + x.mul_schoolbook(y)),
+                a.iter()
+                    .zip(&b)
+                    .zip(&u)
+                    .zip(&v)
+                    .fold(Ext16M31::ZERO, |s, (((&xa, &xb), &xu), &xv)| {
+                        s + (xb + xb - xa).mul_schoolbook(xv + xv - xu)
+                    }),
+            ];
+            assert_eq!(
+                Ext16M31::row_round_pair(&a, &b, &u, &v),
+                expected_rr,
+                "row_round_pair len={len}"
+            );
+        }
+
+        // Test fold_row_pairs and fold_rows_by_weights across widths including non-multiples of 8.
+        let ch = rand_ext(&mut seed);
+        for rows in [1usize, 2, 3, 4, 5, 6, 8, 9] {
+            for width in [0usize, 1, 7, 8, 9, 16, 19] {
+                let running: Vec<_> = (0..rows * width).map(|_| rand_ext(&mut seed)).collect();
+                let rw: Vec<_> = (0..rows).map(|_| rand_ext(&mut seed)).collect();
+                let mut expected_fw = vec![Ext16M31::ZERO; width];
+                for (r, &w) in rw.iter().enumerate() {
+                    for col in 0..width {
+                        expected_fw[col] += w.mul_schoolbook(running[r * width + col]);
+                    }
+                }
+                assert_eq!(
+                    Ext16M31::fold_rows_by_weights(&running, &rw, width),
+                    expected_fw,
+                    "fold_rows_by_weights rows={rows} width={width}"
+                );
+
+                if rows % 2 == 0 {
+                    let mut got = running.clone();
+                    Ext16M31::fold_row_pairs(&mut got, width, ch);
+                    for r in 0..rows / 2 {
+                        for col in 0..width {
+                            let lo = running[(2 * r) * width + col];
+                            let hi = running[(2 * r + 1) * width + col];
+                            assert_eq!(
+                                got[r * width + col],
+                                lo + ch.mul_schoolbook(hi - lo),
+                                "fold_row_pairs rows={rows} width={width} r={r} col={col}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
     }
 }

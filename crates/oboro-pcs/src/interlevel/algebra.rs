@@ -31,17 +31,10 @@ pub(super) fn batched_weights<F: ExtensionField>(
     indices: &[usize],
     betas: &[F],
 ) -> Result<Vec<F>, VerifyError> {
-    let n = domain_size(log_domain, running, indices, betas)?;
-    let plan = CircleFftPlan::new(log_domain)?;
-    let mut weights = vec![F::ZERO; n];
-    for (&index, &beta) in indices.iter().zip(betas) {
-        weights[index] += beta;
-    }
-    plan.transpose_ext(&mut weights)?;
-    weights.truncate(running.len());
-    for (weight, &w) in weights.iter_mut().zip(running) {
-        *weight += w;
-    }
+    domain_size(log_domain, running, indices, betas)?;
+    let plan = CircleFftPlan::cached(log_domain)?;
+    let mut weights = running.to_vec();
+    plan.add_transpose_ext_prefix(indices, betas, &mut weights)?;
     Ok(weights)
 }
 
@@ -69,7 +62,7 @@ pub(super) fn reduced_weights<F: ExtensionField>(
     betas: &[F],
     row_challenges: &[F],
 ) -> Result<Vec<F>, VerifyError> {
-    domain_size(log_domain, running, indices, betas)?;
+    let n = domain_size(log_domain, running, indices, betas)?;
     let log_size = running.len().ilog2() as usize;
     if row_challenges.len() > log_size {
         return Err(VerifyError::InvalidPolicy {
@@ -78,17 +71,31 @@ pub(super) fn reduced_weights<F: ExtensionField>(
     }
     let log_width = log_size - row_challenges.len();
     let width = 1 << log_width;
-    let mut weights = vec![F::ZERO; width];
-    for (row, eq) in running
-        .chunks_exact(width)
-        .zip(row_equality(row_challenges))
-    {
-        for (dst, &value) in weights.iter_mut().zip(row) {
-            *dst += eq * value;
-        }
-    }
+    let eq = row_equality(row_challenges);
+    let mut weights = F::fold_rows_by_weights(running, &eq, width);
 
     let generator = CirclePoint::subgroup_generator(log_domain + 1)?;
+    // When direct q * width expansion exceeds sparse-to-dense transpose work, fold
+    // only the high row bits per query and evaluate the low-basis sum via prefix transpose.
+    if n >= 256 && log_width >= 4 && indices.len().saturating_mul(width) > n {
+        let mut highs = Vec::with_capacity(indices.len());
+        let high_gen = generator.repeated_double((log_width - 1) as u32);
+        let order_mask = (1u64 << (log_domain + 2 - log_width as u32)) - 1;
+        for (&index, &beta) in indices.iter().zip(betas) {
+            let exp = (2 * index as u64 + 1) & order_mask;
+            let mut x = high_gen.mul_scalar(exp).x;
+            let mut high = beta;
+            for &r in row_challenges {
+                high *= F::ONE + r.scale_m31(x - M31::ONE);
+                x = (x * x).double() - M31::ONE;
+            }
+            highs.push(high);
+        }
+        let plan = CircleFftPlan::cached(log_domain)?;
+        plan.add_transpose_ext_prefix(indices, &highs, &mut weights)?;
+        return Ok(weights);
+    }
+
     let mut low_basis = vec![M31::ONE; width];
     for (&index, &beta) in indices.iter().zip(betas) {
         let point = generator.mul_scalar(2 * index as u64 + 1);
@@ -125,21 +132,16 @@ pub(super) fn row_round<F: ExtensionField>(data: &[F], weights: &[F], width: usi
     debug_assert_eq!(data.len(), weights.len());
     debug_assert_eq!(data.len() % (2 * width), 0);
     let mut sums = [F::ZERO; 3];
-    let (mut c, mut w) = (Vec::with_capacity(width), Vec::with_capacity(width));
     for (pair, w_pair) in data
         .chunks_exact(2 * width)
         .zip(weights.chunks_exact(2 * width))
     {
         let (a, b) = pair.split_at(width);
         let (u, v) = w_pair.split_at(width);
-        sums[0] += F::dot(a, u);
-        sums[1] += F::dot(b, v);
-        // The round polynomial at 2: (2b - a)(2v - u).
-        c.clear();
-        c.extend(a.iter().zip(b).map(|(&a, &b)| b + b - a));
-        w.clear();
-        w.extend(u.iter().zip(v).map(|(&u, &v)| v + v - u));
-        sums[2] += F::dot(&c, &w);
+        let part = F::row_round_pair(a, b, u, v);
+        sums[0] += part[0];
+        sums[1] += part[1];
+        sums[2] += part[2];
     }
     sums
 }
@@ -147,12 +149,7 @@ pub(super) fn row_round<F: ExtensionField>(data: &[F], weights: &[F], width: usi
 pub(super) fn fold_rows<F: ExtensionField>(table: &mut Vec<F>, width: usize, challenge: F) {
     debug_assert_eq!(table.len() % (2 * width), 0);
     let half_len = table.len() / 2;
-    for row in 0..half_len / width {
-        for b in 0..width {
-            let i = (2 * row) * width + b;
-            table[row * width + b] = table[i] + challenge * (table[i + width] - table[i]);
-        }
-    }
+    F::fold_row_pairs(table, width, challenge);
     table.truncate(half_len);
 }
 
@@ -228,5 +225,52 @@ mod tests {
     fn two_strided_row_rounds_match_direct_generator_and_mle_in_both_fields() {
         check(Ext12M31::W);
         check(Ext16M31::from_m31_limbs([M31::TWO; 16]));
+    }
+
+    fn check_reduced_weights_fft_path<F: ExtensionField>(theta: F) {
+        // Trigger the FFT prefix-transpose branch (`n >= 256 && log_width >= 4 && q * width > n`)
+        // and verify exact agreement against folding `batched_weights` directly.
+        for (log_domain, log_size, row_bits) in [(8u32, 7usize, 2usize), (10, 8, 4), (12, 10, 4)] {
+            let n = 1usize << log_domain;
+            let size = 1usize << log_size;
+            let width = 1usize << (log_size - row_bits);
+            let q = (n / width) + 9;
+            let mut cur = theta + F::ONE;
+            let running: Vec<_> = (0..size)
+                .map(|_| {
+                    cur = cur * theta + F::from_i64(3);
+                    cur
+                })
+                .collect();
+            let mut indices: Vec<_> = (0..q).map(|i| (i * 53 + 11) & (n - 1)).collect();
+            let mut betas: Vec<_> = (0..q)
+                .map(|_| {
+                    cur = cur * theta - F::ONE;
+                    cur
+                })
+                .collect();
+            // Include duplicate query index.
+            indices.push(indices[0]);
+            betas.push(theta);
+            let challenges: Vec<_> = (0..row_bits)
+                .map(|b| theta.pow((b + 2) as u64) + F::from_i64(b as i64 - 1))
+                .collect();
+
+            let mut folded = batched_weights(log_domain, &running, &indices, &betas).unwrap();
+            for &r in &challenges {
+                fold_rows(&mut folded, width, r);
+            }
+            let got = reduced_weights(log_domain, &running, &indices, &betas, &challenges).unwrap();
+            assert_eq!(
+                got, folded,
+                "reduced_weights FFT path mismatch log_domain={log_domain} log_size={log_size} row_bits={row_bits}"
+            );
+        }
+    }
+
+    #[test]
+    fn reduced_weights_fft_prefix_path_matches_folded_batched_weights() {
+        check_reduced_weights_fft_path(Ext12M31::W);
+        check_reduced_weights_fft_path(Ext16M31::from_m31_limbs([M31::TWO; 16]));
     }
 }

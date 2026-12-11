@@ -13,11 +13,11 @@ use oboro_core::{ErrorCode, OboroErrorCode};
 use oboro_zeroize::zeroize_with;
 
 #[cfg(not(feature = "simd-sha512"))]
-use oboro_core::sha512::ScalarSha512 as MerkleCompressor;
+pub(crate) use oboro_core::sha512::ScalarSha512 as MerkleCompressor;
 use oboro_core::sha512::{sha512_merkle_pair, Sha512Compress, SHA512_INITIAL_STATE};
 use oboro_core::{WireLimits, M31};
 #[cfg(feature = "simd-sha512")]
-use oboro_sha512_simd::RuntimeSha512 as MerkleCompressor;
+pub(crate) use oboro_sha512_simd::RuntimeSha512 as MerkleCompressor;
 
 /// Optimal deterministic subtree-cap depth `d_cap* = 11` at `d = 23`.
 pub const D_CAP_STAR: u32 = 11;
@@ -548,6 +548,39 @@ pub(crate) fn hash_salted_leaves_with<C: Sha512Compress>(
     hash_leaf_run::<C>(source_id, active_rows, salts, columns, out, |rank| {
         indices[rank] as u64
     });
+}
+
+/// Batched 4-way salted leaf hashing over borrowed column slices and tree salts.
+pub(crate) fn hash_salted_leaf_slices_with<C: Sha512Compress>(
+    source_id: u32,
+    active_rows: u32,
+    indices: &[usize],
+    all_salts: &[[u8; 64]],
+    columns: &[&[M31]],
+    out: &mut [[u8; 64]],
+) {
+    assert_eq!(indices.len(), out.len());
+    assert_eq!(columns.len(), out.len());
+    let leaf_at = |i: usize| Leaf {
+        index: indices[i] as u64,
+        salt: &all_salts[indices[i]],
+        cells: columns[i],
+    };
+    let batched = out.len() / 4 * 4;
+    let (main, tail) = out.split_at_mut(batched);
+    for (i, digests) in main.chunks_exact_mut(4).enumerate() {
+        let leaves = core::array::from_fn(|lane| leaf_at(i * 4 + lane));
+        hash_leaf_group(
+            source_id,
+            active_rows,
+            leaves,
+            digests.try_into().expect("four leaves"),
+            C::compress_four_blocks,
+        );
+    }
+    for (lane, dst) in tail.iter_mut().enumerate() {
+        hash_one::<C>(source_id, active_rows, leaf_at(batched + lane), dst);
+    }
 }
 
 fn hash_leaf_run<C: Sha512Compress>(

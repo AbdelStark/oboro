@@ -2,41 +2,32 @@ use oboro_core::{ExtensionField, M31};
 
 /// Encodes one predecessor column in row order, with each row's canonical tower limbs contiguous.
 pub fn encode_terminal_column<F: ExtensionField>(rows: &[F]) -> Vec<M31> {
-    let mut column = Vec::with_capacity(rows.len() * F::DEGREE);
-    let mut bytes = Vec::with_capacity(F::WIRE_BYTES);
-    for row in rows {
-        append_scalar(&mut column, *row, &mut bytes);
+    let mut column = vec![M31::ZERO; rows.len() * F::DEGREE];
+    for (dst, &row) in column.chunks_exact_mut(F::DEGREE).zip(rows) {
+        row.write_m31_limbs(dst);
     }
     column
-}
-
-pub(crate) fn append_scalar<F: ExtensionField>(
-    column: &mut Vec<M31>,
-    value: F,
-    bytes: &mut Vec<u8>,
-) {
-    bytes.clear();
-    value.write_le_bytes(bytes);
-    for word in bytes.chunks_exact(4) {
-        let limb = u32::from_le_bytes(word.try_into().expect("four-byte limb"));
-        column.push(M31::from_canonical_checked(limb).expect("canonical field encoding"));
-    }
 }
 
 pub(crate) fn fold_column<F: ExtensionField>(column: &[M31], row_weights: &[F]) -> Option<F> {
     if column.len() != row_weights.len().checked_mul(F::DEGREE)? {
         return None;
     }
-    let mut bytes = Vec::with_capacity(F::WIRE_BYTES);
-    let mut folded = F::ZERO;
-    for (row, &weight) in column.chunks_exact(F::DEGREE).zip(row_weights) {
-        bytes.clear();
-        for limb in row {
-            bytes.extend_from_slice(&limb.value().to_le_bytes());
+    if row_weights.len() <= 16 {
+        let mut rows = [F::ZERO; 16];
+        for (dst, chunk) in rows[..row_weights.len()]
+            .iter_mut()
+            .zip(column.chunks_exact(F::DEGREE))
+        {
+            *dst = F::from_m31_limbs_slice(chunk)?;
         }
-        folded += F::read_le_bytes(&bytes)? * weight;
+        return Some(F::dot(&rows[..row_weights.len()], row_weights));
     }
-    Some(folded)
+    let mut rows = Vec::with_capacity(row_weights.len());
+    for chunk in column.chunks_exact(F::DEGREE) {
+        rows.push(F::from_m31_limbs_slice(chunk)?);
+    }
+    Some(F::dot(&rows, row_weights))
 }
 
 #[cfg(test)]
