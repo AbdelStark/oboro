@@ -1,5 +1,5 @@
-//! Repeatable CPU-host surrogate benchmark comparing `T` separate Stage B (`OBRB` v1) proofs
-//! against **ONE** multi-tile `r_tile` batched Stage B (`OBRC` v1) proof on Llama 3.1 8B-shaped
+//! Repeatable CPU-host surrogate benchmark comparing `T` separate Stage B (`OBRB` v2) proofs
+//! against **ONE** multi-tile `r_tile` batched Stage B (`OBRC` v2) proof on Llama 3.1 8B-shaped
 //! `128 x 4096` tiles (`docs/measurements/llama31-8b-layer0-q/input.bf16`).
 //!
 //! All wall-clock timings are measured on the local CPU host (`evidence_class: "cpu_host_surrogate"`).
@@ -12,9 +12,9 @@ use oboro::ir::native_fp::{Bf16DigitGrid, Bf16ProjectionContractions};
 use oboro::pcs::LigeritoLevelSpec;
 use oboro::prover::native_projection::Bf16DigitSource;
 use oboro::public_bf16_projection::obrs_packed::EXT16_PACKED_BYTES;
-use oboro::public_bf16_projection::stage_b::{decode_obrb_v1, decode_obrb_v2};
+use oboro::public_bf16_projection::stage_b::decode_obrb_v2;
 use oboro::public_bf16_projection::stage_b_batch::{
-    decode_obrc_v1, prove_stage_b_chunk, verify_stage_b_chunk, StageBChunkTileProver,
+    decode_obrc_v2, prove_stage_b_chunk, verify_stage_b_chunk, StageBChunkTileProver,
     StageBChunkTileVerifier,
 };
 use oboro::public_bf16_projection::succinct::default_witness_pcs_schedule;
@@ -240,7 +240,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         });
     }
 
-    // 1. Measure T separate single-tile Stage B (OBRB v1) proofs (summed across T tiles).
+    // 1. Measure T separate single-tile Stage B (OBRB v2) proofs (summed across T tiles).
     let grids: Vec<Bf16DigitGrid> = activations
         .iter()
         .map(|x| Bf16DigitGrid::from_words(x))
@@ -323,7 +323,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         single_pcs_sum += pcs.len();
     }
 
-    // 2. Measure ONE batched T-tile Stage B chunk (OBRC v1 + T compact OBPO v3).
+    // 2. Measure ONE batched T-tile Stage B chunk (OBRC v2 + T compact OBPO v3).
     let t_pow2 = tile_count.next_power_of_two();
     let mut chunk_d = Vec::with_capacity(positions * t_pow2 * ROWS);
     let mut chunk_w = Vec::with_capacity(positions * t_pow2 * ROWS);
@@ -403,13 +403,29 @@ fn main() -> Result<(), Box<dyn Error>> {
     verify_stage_b_chunk(&verifier_tiles, &chunk_rec, &c_wl, &c_ws, &limits)?;
     let chunk_verify_ms = cv0.elapsed().as_secs_f64() * 1e3;
 
-    let (_, inner_obrb) = decode_obrc_v1(&chunk_rec.obrc, &limits)?;
-    let (_, _, c_dec, c_pcs) = decode_obrb_v1(inner_obrb, &limits)?;
-    let chunk_pf_bytes = c_dec.pushforwards.len() * (4 + 4 * 64);
+    let (_, inner_obrb) = decode_obrc_v2(&chunk_rec.obrc, &limits)?;
+    let (_, _, c_dec, c_pcs) = decode_obrb_v2(inner_obrb, &limits)?;
+    let mut c_pf_key_bytes = 0usize;
+    let mut prev_ck: Option<u32> = None;
+    for e in &c_dec.pushforwards {
+        let mut gap = match prev_ck {
+            None => e.key,
+            Some(prev) => e.key - prev - 1,
+        };
+        prev_ck = Some(e.key);
+        loop {
+            c_pf_key_bytes += 1;
+            gap >>= 7;
+            if gap == 0 {
+                break;
+            }
+        }
+    }
+    let chunk_pf_bytes = c_pf_key_bytes + c_dec.pushforwards.len() * (4 * EXT16_PACKED_BYTES);
     let chunk_pcs_bytes = c_pcs.len();
 
     println!(
-        "{{\n  \"evidence_class\": \"cpu_host_surrogate\",\n  \"measured_hardware_claims_permitted\": false,\n  \"fixture\": {{\"tiles\": {tile_count}, \"rows_per_tile\": {ROWS}, \"k\": {K}, \"positions\": {positions}, \"total_outputs\": {}}},\n  \"separate_stage_b_obrb_sum\": {{\n    \"obrb_bytes\": {single_obrb_sum},\n    \"pushforwards_bytes\": {single_pf_sum},\n    \"wit_pcs_bytes\": {single_pcs_sum},\n    \"prove_wall_ms\": {:.3},\n    \"verify_wall_ms\": {:.3}\n  }},\n  \"batched_stage_b_obrc_v1\": {{\n    \"obrc_bytes\": {},\n    \"active_bf16_keys\": {},\n    \"pushforwards_bytes\": {chunk_pf_bytes},\n    \"wit_pcs_bytes\": {chunk_pcs_bytes},\n    \"obrc_cut_vs_separate_ratio\": {:.4},\n    \"pushforward_cut_ratio\": {:.4},\n    \"wit_pcs_cut_ratio\": {:.4},\n    \"prove_wall_ms\": {:.3},\n    \"verify_wall_ms\": {:.3}\n  }}\n}}",
+        "{{\n  \"evidence_class\": \"cpu_host_surrogate\",\n  \"measured_hardware_claims_permitted\": false,\n  \"fixture\": {{\"tiles\": {tile_count}, \"rows_per_tile\": {ROWS}, \"k\": {K}, \"positions\": {positions}, \"total_outputs\": {}}},\n  \"separate_stage_b_obrb_sum\": {{\n    \"obrb_bytes\": {single_obrb_sum},\n    \"pushforwards_bytes\": {single_pf_sum},\n    \"wit_pcs_bytes\": {single_pcs_sum},\n    \"prove_wall_ms\": {:.3},\n    \"verify_wall_ms\": {:.3}\n  }},\n  \"batched_stage_b_obrc_v2\": {{\n    \"obrc_bytes\": {},\n    \"active_bf16_keys\": {},\n    \"pushforwards_bytes\": {chunk_pf_bytes},\n    \"wit_pcs_bytes\": {chunk_pcs_bytes},\n    \"obrc_cut_vs_separate_ratio\": {:.4},\n    \"pushforward_cut_ratio\": {:.4},\n    \"wit_pcs_cut_ratio\": {:.4},\n    \"prove_wall_ms\": {:.3},\n    \"verify_wall_ms\": {:.3}\n  }}\n}}",
         tile_count * ROWS * positions,
         single_prove_ms,
         single_verify_ms,
