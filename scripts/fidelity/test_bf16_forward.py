@@ -666,6 +666,102 @@ class DeviceTests(unittest.TestCase):
         np.testing.assert_array_equal(self.host(od)[:, :256], want_d)
         self.assertEqual(int(self.errors.item()), 0)
 
+    def test_rope_append_kv_and_flash_attention_match_host_oracle(self):
+        import llama31_kv as kv
+
+        p, torch = self.gen.ptr, self.torch
+        requests, capacity = 3, 1024
+        rope_host = self.words((capacity, 128), 3)
+        rope = self.dev(rope_host)
+        scale, exp = self.dev(ops._score_scale()), self.dev(ops._unaries()[0])
+
+        # Prefill mode: multi-request causal prefix across tile boundaries (n=1..18)
+        # including -0.0 preservation at pos == 0 and NaN sentinel isolation in future slots.
+        rows_at = [(b, pos) for b in range(requests) for pos in range(18)]
+        t = len(rows_at)
+        q_raw = self.words((t, 4096), 2)
+        k_raw = self.words((t, 1024), 2)
+        v_raw = self.words((t, 1024), 2)
+        # Plant -0.0 at position 0 for every request to verify bit-exact sign preservation.
+        for i, (_, pos) in enumerate(rows_at):
+            if pos == 0:
+                q_raw[i, 0] = 0x8000
+                k_raw[i, 0] = 0x8000
+                v_raw[i, :16] = 0x8000
+        dq, dk, dv = self.dev(q_raw), self.dev(k_raw), self.dev(v_raw)
+        # Poison KV cache with qNaN to verify strict causal isolation.
+        keys = self.dev(np.full((requests, 2, 8, capacity, 128), 0x7FC0, dtype=np.uint16))
+        values = self.dev(np.full((requests, 2, 8, capacity, 128), 0x7FC0, dtype=np.uint16))
+        q_rot = torch.empty((t, 4096), dtype=torch.int16, device="cuda")
+        out = torch.full((t, 4104), 7, dtype=torch.int16, device="cuda")
+        flags = torch.full((t,), 99, dtype=torch.int32, device="cuda")
+        req_ids = torch.tensor([b for b, _ in rows_at], dtype=torch.int32, device="cuda")
+        key_counts = torch.tensor([pos + 1 for _, pos in rows_at], dtype=torch.int32, device="cuda")
+        self.k.rope_append_kv(
+            p(dq), 4096, p(dk), 1024, p(dv), 1024, p(rope), p(q_rot), 4096,
+            p(keys[0, 1]), p(values[0, 1]), keys.stride(0), p(flags),
+            p(req_ids), p(key_counts), None, capacity, t, p(self.errors), self.stream,
+        )
+        self.k.flash_attention(
+            p(q_rot), 4096, p(keys[0, 1]), p(values[0, 1]), keys.stride(0),
+            p(scale), p(exp), p(out), 4104, p(flags),
+            p(req_ids), p(key_counts), None, capacity, t, self.stream,
+        )
+        self.assertEqual(int(self.errors.item()), 0)
+        self.assertTrue(bool((flags == 0).all().item()))
+        want = ops.attention(
+            q_raw.reshape(requests, 18, 4096),
+            k_raw.reshape(requests, 18, 1024),
+            v_raw.reshape(requests, 18, 1024),
+            rope_host[:18],
+        ).reshape(t, 4096)
+        np.testing.assert_array_equal(self.host(out)[:, :4096], want)
+
+        # Decode mode across tile & softmax boundaries via device `at`, matching attention_wide.
+        shape = (requests, 2, 8, capacity, 128)
+        keys_d, values_d = self.dev(self.words(shape, 2)), self.dev(self.words(shape, 2))
+        q_d = self.dev(self.words((requests, 4096), 2))
+        k_d = self.dev(self.words((requests, 1024), 2))
+        v_d = self.dev(self.words((requests, 1024), 2))
+        work_ref = torch.empty((32, capacity), dtype=torch.int16, device="cuda")
+        at = torch.zeros(2, dtype=torch.int32, device="cuda")
+        q_rot_d = torch.empty((requests, 4096), dtype=torch.int16, device="cuda")
+        out_d = torch.empty((requests, 4096), dtype=torch.int16, device="cuda")
+        flags_d = torch.zeros(requests, dtype=torch.int32, device="cuda")
+        for n in (1, 2, 16, 17, 65, 701, capacity):
+            at.copy_(torch.tensor([n - 1, n], dtype=torch.int32))
+            k_ref, v_ref = keys_d.clone(), values_d.clone()
+            self.k.rope_append_kv(
+                p(q_d), 4096, p(k_d), 1024, p(v_d), 1024, p(rope), p(q_rot_d), 4096,
+                p(keys_d[0, 1]), p(values_d[0, 1]), keys_d.stride(0), p(flags_d),
+                None, None, p(at), capacity, requests, p(self.errors), self.stream,
+            )
+            self.k.flash_attention(
+                p(q_rot_d), 4096, p(keys_d[0, 1]), p(values_d[0, 1]), keys_d.stride(0),
+                p(scale), p(exp), p(out_d), 4096, p(flags_d),
+                None, None, p(at[1:]), capacity, requests, self.stream,
+            )
+            self.assertEqual(int(self.errors.item()), 0)
+            self.assertTrue(bool((flags_d == 0).all().item()))
+            for b in range(requests):
+                qh = self.host(q_d)[b].reshape(32, 128)
+                kh = self.host(k_d)[b].reshape(8, 128)
+                qr_w = qh if n == 1 else kv.rotate(ops, qh, rope_host[n - 1])
+                kr_w = kh if n == 1 else kv.rotate(ops, kh, rope_host[n - 1])
+                att_in = self.dev(
+                    np.concatenate([qr_w.reshape(-1), kr_w.reshape(-1), self.host(v_d)[b]])
+                )
+                want_row = torch.full((4098,), 7, dtype=torch.int16, device="cuda")
+                self.k.attention_wide(
+                    p(att_in), p(k_ref[b, 1]), p(v_ref[b, 1]), p(scale), p(exp), p(work_ref),
+                    p(want_row), n, capacity, self.stream,
+                )
+                if n == 1:
+                    want_row[:4096].view(8, 4, 128).copy_(
+                        v_d[b].view(8, 1, 128).expand(8, 4, 128)
+                    )
+                np.testing.assert_array_equal(self.host(out_d)[b], self.host(want_row)[:4096], (n, b))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -200,7 +200,8 @@ struct AttentionDotHost {
 
     uint16_t rounded(int n) const {
         if (greatest < 0) return 0;
-        if (greatest - least + 16 + (32 - OBORO_CLZ(static_cast<unsigned>(n - 1))) <= 53)
+        int nbits = n > 1 ? (32 - OBORO_CLZ(static_cast<unsigned>(n - 1))) : 0;
+        if (greatest - least + 16 + nbits <= 53)
             return round_bf16(sum == 0.0 ? 0.0 : sum);
         return certify(sum, 8.0 * n * n * 0x1p-53, std::ldexp(1.0, greatest - 252));
     }
@@ -726,6 +727,219 @@ extern "C" int oboro_bf16_gemv_swiglu_l2_host(
         }
     }
     if (unresolved_count) *unresolved_count = unres;
+    return 0;
+}
+
+// Host mirror of oboro_bf16_rope_append_kv (fused Q/K RoPE + KV cache append + flag clear).
+extern "C" int oboro_bf16_rope_append_kv_host(
+    const uint16_t *q, int ldq, const uint16_t *k, int ldk, const uint16_t *v, int ldv,
+    const uint16_t *rope, uint16_t *q_rot_out, int ldq_out, uint16_t *keys, uint16_t *values,
+    long kv_stride, uint32_t *unresolved_flags, const int *req_ids, const int *key_counts,
+    const int *pos_at, int capacity, int rows, uint32_t *errors) {
+    bool prefill_mode = req_ids && key_counts && !pos_at;
+    bool decode_mode = !req_ids && !key_counts && pos_at;
+    if (!q || !k || !v || !rope || !q_rot_out || !keys || !values || !unresolved_flags || !errors ||
+        (!prefill_mode && !decode_mode) || ldq < 4096 || ldk < 1024 || ldv < 1024 ||
+        ldq_out < 4096 || kv_stride < 8L * capacity * 128 || rows < 1 || rows > 65535 ||
+        capacity < 1 || capacity > 1024)
+        return 1;
+    for (int row = 0; row < rows; ++row) {
+        int b = prefill_mode ? req_ids[row] : row;
+        int pos = prefill_mode ? (key_counts[row] - 1) : *pos_at;
+        unresolved_flags[row] = 0u;
+        if (b < 0 || pos < 0 || pos >= capacity) {
+            *errors += 1;
+            continue;
+        }
+        const uint16_t *q_row = q + size_t(row) * size_t(ldq);
+        const uint16_t *k_row = k + size_t(row) * size_t(ldk);
+        const uint16_t *v_row = v + size_t(row) * size_t(ldv);
+        uint16_t *qo_row = q_rot_out + size_t(row) * size_t(ldq_out);
+        uint16_t *k_dst_req = keys + size_t(b) * size_t(kv_stride);
+        uint16_t *v_dst_req = values + size_t(b) * size_t(kv_stride);
+        for (int head = 0; head < 32; ++head) {
+            const uint16_t *in = q_row + head * 128;
+            uint16_t *dst = qo_row + head * 128;
+            for (int j = 0; j < 64; ++j) {
+                uint16_t a = in[j], bv = in[64 + j];
+                if (pos == 0) {
+                    if ((a & 0x7f80u) == 0x7f80u || (bv & 0x7f80u) == 0x7f80u) *errors += 1;
+                    dst[j] = a;
+                    dst[64 + j] = bv;
+                } else {
+                    uint16_t c = rope[pos * 128 + j], s = rope[pos * 128 + 64 + j];
+                    dst[j] = host_bf_add(host_bf_mul(a, c, errors),
+                                               host_bf_mul(bv ^ 0x8000u, s, errors), errors);
+                    dst[64 + j] = host_bf_add(host_bf_mul(bv, c, errors),
+                                                    host_bf_mul(a, s, errors), errors);
+                }
+            }
+        }
+        for (int kv_h = 0; kv_h < 8; ++kv_h) {
+            const uint16_t *kin = k_row + kv_h * 128;
+            const uint16_t *vin = v_row + kv_h * 128;
+            size_t kv_off = (size_t(kv_h) * size_t(capacity) + size_t(pos)) * 128;
+            uint16_t *kd = k_dst_req + kv_off;
+            uint16_t *vd = v_dst_req + kv_off;
+            for (int j = 0; j < 64; ++j) {
+                uint16_t ka = kin[j], kb = kin[64 + j];
+                if (pos == 0) {
+                    if ((ka & 0x7f80u) == 0x7f80u || (kb & 0x7f80u) == 0x7f80u) *errors += 1;
+                    kd[j] = ka;
+                    kd[64 + j] = kb;
+                } else {
+                    uint16_t c = rope[pos * 128 + j], s = rope[pos * 128 + 64 + j];
+                    kd[j] = host_bf_add(host_bf_mul(ka, c, errors),
+                                              host_bf_mul(kb ^ 0x8000u, s, errors), errors);
+                    kd[64 + j] = host_bf_add(host_bf_mul(kb, c, errors),
+                                                   host_bf_mul(ka, s, errors), errors);
+                }
+                uint16_t va = vin[j], vb = vin[64 + j];
+                if ((va & 0x7f80u) == 0x7f80u || (vb & 0x7f80u) == 0x7f80u) *errors += 1;
+                vd[j] = va;
+                vd[64 + j] = vb;
+            }
+        }
+    }
+    return 0;
+}
+
+// Host mirror of oboro_bf16_flash_attention (GQA-4 SMEM-tiled exact-certified attention).
+extern "C" int oboro_bf16_flash_attention_host(
+    const uint16_t *q_rot, int ldq, const uint16_t *keys, const uint16_t *values, long kv_stride,
+    const uint16_t *scale, const uint16_t *exp_table, uint16_t *output, int ldo,
+    uint32_t *unresolved_flags, const int *req_ids, const int *key_counts, const int *n_dev,
+    int capacity, int rows) {
+    bool prefill_mode = req_ids && key_counts && !n_dev;
+    bool decode_mode = !req_ids && !key_counts && n_dev;
+    if (!q_rot || !keys || !values || !scale || !exp_table || !output || !unresolved_flags ||
+        (!prefill_mode && !decode_mode) || ldq < 4096 || ldo < 4096 ||
+        kv_stride < 8L * capacity * 128 || rows < 1 || rows > 65535 || capacity < 1 ||
+        capacity > 1024)
+        return 1;
+    uint16_t smem_scores[4][1024];
+    for (int row = 0; row < rows; ++row) {
+        int b = prefill_mode ? req_ids[row] : row;
+        int n = prefill_mode ? key_counts[row] : *n_dev;
+        uint32_t unresolved = unresolved_flags[row];
+        if (b < 0 || n < 1 || n > capacity) {
+            unresolved_flags[row] = 1u;
+            continue;
+        }
+        const uint16_t *q_row = q_rot + size_t(row) * size_t(ldq);
+        const uint16_t *k_req = keys + size_t(b) * size_t(kv_stride);
+        const uint16_t *v_req = values + size_t(b) * size_t(kv_stride);
+        uint16_t *dst_row = output + size_t(row) * size_t(ldo);
+        for (int kv_h = 0; kv_h < 8; ++kv_h) {
+            const uint16_t *k_kv = k_req + size_t(kv_h) * size_t(capacity) * 128;
+            const uint16_t *v_kv = v_req + size_t(kv_h) * size_t(capacity) * 128;
+            uint16_t *dst_kv = dst_row + size_t(kv_h) * 512;
+            const uint16_t *q_kv = q_row + size_t(kv_h) * 512;
+            if (n == 1) {
+                // Match canonical_ops.py: certify q·k[0] finite/in-range and copy v[0] preserving -0.0.
+                for (int g = 0; g < 4; ++g) {
+                    host_exact::AttentionDotHost dot;
+                    bool nf = false;
+                    for (int j = 0; j < 128; ++j) {
+                        uint16_t qa = q_kv[g * 128 + j], kb = k_kv[j];
+                        if ((qa & 0x7f80u) == 0x7f80u || (kb & 0x7f80u) == 0x7f80u) {
+                            nf = true;
+                        } else {
+                            dot.add(qa, kb);
+                        }
+                    }
+                    uint16_t word = nf ? host_exact::ambiguous : dot.rounded(128);
+                    if ((word & 0x7fffu) > 0x7f7fu) unresolved = 1u;
+                }
+                for (int j = 0; j < 128; ++j) {
+                    uint16_t vw = v_kv[j];
+                    if ((vw & 0x7f80u) == 0x7f80u) unresolved = 1u;
+                    for (int g = 0; g < 4; ++g) dst_kv[g * 128 + j] = vw;
+                }
+                continue;
+            }
+            // Stage 1: GQA-4 shared-K exact-certified scores into smem_scores[4][0..n-1].
+            for (int pos = 0; pos < n; ++pos) {
+                const uint16_t *kp = k_kv + size_t(pos) * 128;
+                for (int g = 0; g < 4; ++g) {
+                    host_exact::AttentionDotHost dot;
+                    bool nf = false;
+                    for (int j = 0; j < 128; ++j) {
+                        uint16_t qa = q_kv[g * 128 + j], kb = kp[j];
+                        if ((qa & 0x7f80u) == 0x7f80u || (kb & 0x7f80u) == 0x7f80u) {
+                            nf = true;
+                        } else {
+                            dot.add(qa, kb);
+                        }
+                    }
+                    uint16_t word = nf ? host_exact::ambiguous : dot.rounded(128);
+                    if ((word & 0x7fffu) > 0x7f7fu) {
+                        unresolved = 1u;
+                        word = 0u;
+                    }
+                    smem_scores[g][pos] =
+                        static_cast<uint16_t>((word & 0x8000u) | scale[word & 0x7fffu]);
+                }
+            }
+            // Stage 2: In-SMEM exact certified softmax per head.
+            for (int g = 0; g < 4; ++g) {
+                double peak = -std::numeric_limits<double>::infinity();
+                for (int j = 0; j < n; ++j) peak = std::fmax(peak, host_exact::widen(smem_scores[g][j]));
+                double total = 0.0;
+                for (int j = 0; j < n; ++j) {
+                    double shift = host_exact::widen(smem_scores[g][j]) - peak;
+                    uint16_t e;
+                    if (!(shift <= 0.0)) {
+                        unresolved = 1u;
+                        e = 0u;
+                    } else if (shift == 0.0) {
+                        e = 0x3f80u;
+                    } else if (shift <= -128.0) {
+                        e = 0u;
+                    } else {
+                        e = exp_table[host_exact::round_bf16(shift)];
+                        if (e > 0x3f80u) {
+                            unresolved = 1u;
+                            e = 0u;
+                        }
+                    }
+                    smem_scores[g][j] = e;
+                    total += host_exact::widen(e);
+                }
+                for (int j = 0; j < n; ++j) {
+                    double ratio = host_exact::widen(smem_scores[g][j]) / total;
+                    double margin = host_exact::dmul_ru(8.0 * (n + 2) * 0x1p-53, ratio);
+                    uint16_t lo = host_exact::round_bf16(std::fmax(0.0, host_exact::dsub_rd(ratio, margin)));
+                    uint16_t hi = host_exact::round_bf16(host_exact::dadd_ru(ratio, margin));
+                    if (!(total > 0.0) || lo != hi) unresolved = 1u;
+                    smem_scores[g][j] = lo;
+                }
+            }
+            // Stage 3: Tiled shared-V exact-certified PV accumulation across all 4 query heads.
+            for (int g = 0; g < 4; ++g) {
+                for (int j = 0; j < 128; ++j) {
+                    host_exact::AttentionDotHost dot;
+                    bool nf = false;
+                    for (int p0 = 0; p0 < n; p0 += 16) {
+                        int tile_end = p0 + 16 < n ? p0 + 16 : n;
+                        for (int p = p0; p < tile_end; ++p) {
+                            uint16_t pr = smem_scores[g][p];
+                            uint16_t vw = v_kv[size_t(p) * 128 + size_t(j)];
+                            if ((pr & 0x7f80u) == 0x7f80u || (vw & 0x7f80u) == 0x7f80u) {
+                                nf = true;
+                            } else {
+                                dot.add(pr, vw);
+                            }
+                        }
+                    }
+                    uint16_t word = nf ? host_exact::ambiguous : dot.rounded(n);
+                    if ((word & 0x7fffu) > 0x7f7fu) unresolved = 1u;
+                    dst_kv[g * 128 + j] = word;
+                }
+            }
+        }
+        unresolved_flags[row] = unresolved;
+    }
     return 0;
 }
 #endif
@@ -1758,6 +1972,283 @@ __global__ void attention_values_prefill(const uint16_t *work, int work_cap, con
     dst[head * 128 + j] = word;
 }
 
+// Fail-closed exact-certified attention dot product catching NaN/Inf even when paired with 0.0
+// and using explicit __dadd_rn/__dmul_rn (preventing FMA contraction).
+struct FlashAttentionDot {
+    double sum = 0.0;
+    int least = 512, greatest = -1;
+    unsigned nonfinite = 0u;
+
+    __device__ void add(uint16_t a, uint16_t b) {
+        if ((a & 0x7f80u) == 0x7f80u || (b & 0x7f80u) == 0x7f80u) {
+            nonfinite = 1u;
+            return;
+        }
+        if ((a & 0x7fffu) && (b & 0x7fffu)) {
+            int e = max(1, int((a >> 7) & 255u)) + max(1, int((b >> 7) & 255u));
+            least = min(least, e);
+            greatest = max(greatest, e);
+            sum = __dadd_rn(sum, __dmul_rn(widen(a), widen(b)));
+        }
+    }
+
+    __device__ uint16_t rounded(int n) const {
+        if (nonfinite) return unresolved_word;
+        if (greatest < 0) return 0u;
+        int nbits = n > 1 ? (32 - __clz(n - 1)) : 0;
+        if (greatest - least + 16 + nbits <= 53)
+            return round_bf16(sum == 0.0 ? 0.0 : sum);
+        return certify(sum, 8.0 * n * n * 0x1p-53, ldexp(1.0, greatest - 252));
+    }
+};
+
+// Fused RoPE(Q, K) + KV cache append + unresolved flag clear for both prefill and CUDA-graph decode.
+// Grid: dim3(10, rows), Block: 256 (4 heads per CTA x 64 threads/head across 32 Q + 8 KV heads).
+__global__ void rope_append_kv_kernel(const uint16_t *q, int ldq, const uint16_t *k, int ldk,
+                                      const uint16_t *v, int ldv, const uint16_t *rope,
+                                      uint16_t *q_rot_out, int ldq_out, uint16_t *keys,
+                                      uint16_t *values, long kv_stride, uint32_t *unresolved_flags,
+                                      const int *req_ids, const int *key_counts, const int *pos_at,
+                                      int capacity, uint32_t *errors) {
+    int row = blockIdx.y;
+    int head_idx = blockIdx.x * 4 + (threadIdx.x >> 6);
+    int j = threadIdx.x & 63;
+    int b = req_ids ? req_ids[row] : row;
+    int pos = key_counts ? (key_counts[row] - 1) : *pos_at;
+    if (head_idx == 0 && j == 0) unresolved_flags[row] = 0u;
+    if (b < 0 || pos < 0 || pos >= capacity) {
+        if (head_idx == 0 && j == 0) atomicAdd(errors, 1);
+        return;
+    }
+    if (head_idx < 32) {
+        const uint16_t *in = q + size_t(row) * size_t(ldq) + size_t(head_idx) * 128;
+        uint16_t *dst = q_rot_out + size_t(row) * size_t(ldq_out) + size_t(head_idx) * 128;
+        uint16_t a = in[j], bv = in[64 + j];
+        if (pos == 0) {
+            if ((a & 0x7f80u) == 0x7f80u || (bv & 0x7f80u) == 0x7f80u) atomicAdd(errors, 1);
+            dst[j] = a;
+            dst[64 + j] = bv;
+        } else {
+            uint16_t c = rope[pos * 128 + j], s = rope[pos * 128 + 64 + j];
+            dst[j] = bf_add(bf_mul(a, c, errors), bf_mul(bv ^ 0x8000u, s, errors), errors);
+            dst[64 + j] = bf_add(bf_mul(bv, c, errors), bf_mul(a, s, errors), errors);
+        }
+    } else {
+        int kv_h = head_idx - 32;
+        const uint16_t *kin = k + size_t(row) * size_t(ldk) + size_t(kv_h) * 128;
+        const uint16_t *vin = v + size_t(row) * size_t(ldv) + size_t(kv_h) * 128;
+        size_t kv_off =
+            size_t(b) * size_t(kv_stride) + (size_t(kv_h) * size_t(capacity) + size_t(pos)) * 128;
+        uint16_t *kd = keys + kv_off;
+        uint16_t *vd = values + kv_off;
+        uint16_t ka = kin[j], kb = kin[64 + j];
+        if (pos == 0) {
+            if ((ka & 0x7f80u) == 0x7f80u || (kb & 0x7f80u) == 0x7f80u) atomicAdd(errors, 1);
+            kd[j] = ka;
+            kd[64 + j] = kb;
+        } else {
+            uint16_t c = rope[pos * 128 + j], s = rope[pos * 128 + 64 + j];
+            kd[j] = bf_add(bf_mul(ka, c, errors), bf_mul(kb ^ 0x8000u, s, errors), errors);
+            kd[64 + j] = bf_add(bf_mul(kb, c, errors), bf_mul(ka, s, errors), errors);
+        }
+        uint16_t va = vin[j], vb = vin[64 + j];
+        if ((va & 0x7f80u) == 0x7f80u || (vb & 0x7f80u) == 0x7f80u) atomicAdd(errors, 1);
+        vd[j] = va;
+        vd[64 + j] = vb;
+    }
+}
+
+// Fused SMEM GQA-4 Flash-Style Exact-Certified Attention (zero work HBM buffer, 4x less KV
+// HBM traffic, single launch for Scores + Softmax + PV). Grid: dim3(8, rows), Block: 256.
+// All early returns (invalid n, n == 1) are CTA-uniform; zero divergence around __syncthreads().
+__global__ void flash_attention_gqa4_kernel(const uint16_t *q_rot, int ldq, const uint16_t *keys,
+                                            const uint16_t *values, long kv_stride,
+                                            const uint16_t *scale, const uint16_t *exp_table,
+                                            uint16_t *output, int ldo, uint32_t *unresolved_flags,
+                                            const int *req_ids, const int *key_counts,
+                                            const int *n_dev, int capacity) {
+    __shared__ uint16_t smem_q[4][128];
+    __shared__ uint16_t smem_scores[4][1024];
+    __shared__ uint16_t smem_v[16][128];
+    __shared__ double smem_red[4][2];
+    __shared__ double smem_stat[4];
+
+    int kv_head = blockIdx.x;
+    int row = blockIdx.y;
+    int tid = threadIdx.x;
+    int b = req_ids ? req_ids[row] : row;
+    int n = key_counts ? key_counts[row] : *n_dev;
+    uint32_t *unresolved = unresolved_flags + size_t(row);
+    if (b < 0 || n < 1 || n > capacity) {
+        if (tid == 0) atomicExch(unresolved, 1u);
+        return;
+    }
+
+    const uint16_t *k_kv =
+        keys + size_t(b) * size_t(kv_stride) + size_t(kv_head) * size_t(capacity) * 128;
+    const uint16_t *v_kv =
+        values + size_t(b) * size_t(kv_stride) + size_t(kv_head) * size_t(capacity) * 128;
+    uint16_t *dst_kv = output + size_t(row) * size_t(ldo) + size_t(kv_head) * 512;
+
+    const uint16_t *q_kv = q_rot + size_t(row) * size_t(ldq) + size_t(kv_head) * 512;
+
+    // CTA-uniform position == 0 fast path: certify q·k[0] finite/in-range (matching
+    // canonical_ops.py) and bit-exact copy v[0] preserving -0.0 (0x8000).
+    if (n == 1) {
+        int warp = tid >> 5;
+        int lane = tid & 31;
+        if (warp < 4) {
+            FlashAttentionDot dot;
+            dot.add(q_kv[warp * 128 + lane], k_kv[lane]);
+            dot.add(q_kv[warp * 128 + lane + 32], k_kv[lane + 32]);
+            dot.add(q_kv[warp * 128 + lane + 64], k_kv[lane + 64]);
+            dot.add(q_kv[warp * 128 + lane + 96], k_kv[lane + 96]);
+#pragma unroll
+            for (int step = 16; step; step /= 2) {
+                dot.sum = __dadd_rn(dot.sum, __shfl_down_sync(0xffffffffu, dot.sum, step));
+                dot.least = min(dot.least, __shfl_down_sync(0xffffffffu, dot.least, step));
+                dot.greatest = max(dot.greatest, __shfl_down_sync(0xffffffffu, dot.greatest, step));
+                dot.nonfinite |= __shfl_down_sync(0xffffffffu, dot.nonfinite, step);
+            }
+            if (lane == 0) {
+                uint16_t word = dot.rounded(128);
+                if ((word & 0x7fffu) > 0x7f7fu) atomicExch(unresolved, 1u);
+            }
+        }
+        if (tid < 128) {
+            uint16_t vw = v_kv[tid];
+            if ((vw & 0x7f80u) == 0x7f80u) atomicExch(unresolved, 1u);
+            dst_kv[0 * 128 + tid] = vw;
+            dst_kv[1 * 128 + tid] = vw;
+            dst_kv[2 * 128 + tid] = vw;
+            dst_kv[3 * 128 + tid] = vw;
+        }
+        return;
+    }
+
+    // Stage 0: Load all 4 GQA query heads for kv_head into SMEM once.
+    for (int i = tid; i < 512; i += 256) smem_q[i >> 7][i & 127] = q_kv[i];
+    __syncthreads();
+
+    // Stage 1: GQA-4 shared-K Q*K^T scores -> smem_scores[4][0..n-1] (reads K once for 4 heads).
+    int warp = tid >> 5;
+    int lane = tid & 31;
+    for (int pos = warp; pos < n; pos += 8) {
+        const uint16_t *kp = k_kv + size_t(pos) * 128;
+        uint16_t kw0 = kp[lane];
+        uint16_t kw1 = kp[lane + 32];
+        uint16_t kw2 = kp[lane + 64];
+        uint16_t kw3 = kp[lane + 96];
+#pragma unroll
+        for (int g = 0; g < 4; ++g) {
+            FlashAttentionDot dot;
+            dot.add(smem_q[g][lane], kw0);
+            dot.add(smem_q[g][lane + 32], kw1);
+            dot.add(smem_q[g][lane + 64], kw2);
+            dot.add(smem_q[g][lane + 96], kw3);
+#pragma unroll
+            for (int step = 16; step; step /= 2) {
+                dot.sum = __dadd_rn(dot.sum, __shfl_down_sync(0xffffffffu, dot.sum, step));
+                dot.least = min(dot.least, __shfl_down_sync(0xffffffffu, dot.least, step));
+                dot.greatest = max(dot.greatest, __shfl_down_sync(0xffffffffu, dot.greatest, step));
+                dot.nonfinite |= __shfl_down_sync(0xffffffffu, dot.nonfinite, step);
+            }
+            if (lane == 0) {
+                uint16_t word = dot.rounded(128);
+                if ((word & 0x7fffu) > 0x7f7fu) {
+                    atomicExch(unresolved, 1u);
+                    word = 0u;
+                }
+                smem_scores[g][pos] = uint16_t((word & 0x8000u) | scale[word & 0x7fffu]);
+            }
+        }
+    }
+    __syncthreads();
+
+    // Stage 2: In-SMEM exact certified softmax (4 heads x 64 threads/head in parallel, 0 HBM).
+    int gh = tid >> 6;
+    int gt = tid & 63;
+    int gwarp = gt >> 5;
+    int glane = gt & 31;
+
+    double peak = -CUDART_INF;
+    for (int j = gt; j < n; j += 64) peak = fmax(peak, widen(smem_scores[gh][j]));
+#pragma unroll
+    for (int step = 16; step; step /= 2) peak = fmax(peak, __shfl_down_sync(0xffffffffu, peak, step));
+    if (glane == 0) smem_red[gh][gwarp] = peak;
+    __syncthreads();
+    if (gt == 0) smem_stat[gh] = fmax(smem_red[gh][0], smem_red[gh][1]);
+    __syncthreads();
+    peak = smem_stat[gh];
+
+    double total = 0.0;
+    for (int j = gt; j < n; j += 64) {
+        double shift = __dadd_rn(widen(smem_scores[gh][j]), -peak);
+        uint16_t e;
+        if (!(shift <= 0.0)) {
+            atomicExch(unresolved, 1u);
+            e = 0u;
+        } else if (shift == 0.0) {
+            e = 0x3f80u;
+        } else if (shift <= -128.0) {
+            e = 0u;
+        } else {
+            e = exp_table[round_bf16(shift)];
+            if (e > 0x3f80u) {
+                atomicExch(unresolved, 1u);
+                e = 0u;
+            }
+        }
+        smem_scores[gh][j] = e;
+        total = __dadd_rn(total, widen(e));
+    }
+#pragma unroll
+    for (int step = 16; step; step /= 2)
+        total = __dadd_rn(total, __shfl_down_sync(0xffffffffu, total, step));
+    if (glane == 0) smem_red[gh][gwarp] = total;
+    __syncthreads();
+    if (gt == 0) smem_stat[gh] = __dadd_rn(smem_red[gh][0], smem_red[gh][1]);
+    __syncthreads();
+    total = smem_stat[gh];
+
+    for (int j = gt; j < n; j += 64) {
+        double ratio = __ddiv_rn(widen(smem_scores[gh][j]), total);
+        double margin = __dmul_ru(8.0 * (n + 2) * 0x1p-53, ratio);
+        uint16_t lo = round_bf16(fmax(0.0, __dsub_rd(ratio, margin)));
+        uint16_t hi = round_bf16(__dadd_ru(ratio, margin));
+        if (!(total > 0.0) || lo != hi) atomicExch(unresolved, 1u);
+        smem_scores[gh][j] = lo;
+    }
+    __syncthreads();
+
+    // Stage 3: Tiled SMEM P*V accumulation (reads V once for all 4 query heads = 4x less V HBM).
+    int half = tid >> 7;
+    int dim_j = tid & 127;
+    int g0 = 2 * half;
+    int g1 = g0 + 1;
+    FlashAttentionDot pv0, pv1;
+    for (int p0 = 0; p0 < n; p0 += 16) {
+        int tile_len = min(16, n - p0);
+        int tile_words = tile_len * 128;
+        for (int idx = tid; idx < tile_words; idx += 256) {
+            smem_v[idx >> 7][idx & 127] = v_kv[size_t(p0 + (idx >> 7)) * 128 + size_t(idx & 127)];
+        }
+        __syncthreads();
+        for (int dp = 0; dp < tile_len; ++dp) {
+            uint16_t vw = smem_v[dp][dim_j];
+            pv0.add(smem_scores[g0][p0 + dp], vw);
+            pv1.add(smem_scores[g1][p0 + dp], vw);
+        }
+        __syncthreads();
+    }
+    uint16_t w0 = pv0.rounded(n);
+    if ((w0 & 0x7fffu) > 0x7f7fu) atomicExch(unresolved, 1u);
+    dst_kv[g0 * 128 + dim_j] = w0;
+    uint16_t w1 = pv1.rounded(n);
+    if ((w1 & 0x7fffu) > 0x7f7fu) atomicExch(unresolved, 1u);
+    dst_kv[g1 * 128 + dim_j] = w1;
+}
+
 // Pack [errors[0], any_flag_nonzero, chosen[0..requests-1]] into one small int32 buffer
 // so a decode step performs a single D2H synchronization instead of five.
 __global__ void pack_decode_status(const uint32_t *errors, const uint16_t *flags, int flag_words,
@@ -2269,6 +2760,46 @@ extern "C" int oboro_bf16_attention_prefill(const uint16_t *input, int ldi, uint
     }
     attention_values_prefill<<<dim3(32, rows), 1024, 0, stream>>>(
         work, work_cap, values, kv, output, ldo, req_ids, key_counts, capacity);
+    return cudaGetLastError();
+}
+
+extern "C" int oboro_bf16_rope_append_kv(const uint16_t *q, int ldq, const uint16_t *k, int ldk,
+                                         const uint16_t *v, int ldv, const uint16_t *rope,
+                                         uint16_t *q_rot_out, int ldq_out, uint16_t *keys,
+                                         uint16_t *values, long kv_stride,
+                                         uint32_t *unresolved_flags, const int *req_ids,
+                                         const int *key_counts, const int *pos_at, int capacity,
+                                         int rows, uint32_t *errors, cudaStream_t stream) {
+    bool prefill_mode = req_ids && key_counts && !pos_at;
+    bool decode_mode = !req_ids && !key_counts && pos_at;
+    if (!q || !k || !v || !rope || !q_rot_out || !keys || !values || !unresolved_flags || !errors ||
+        (!prefill_mode && !decode_mode) || ldq < 4096 || ldk < 1024 || ldv < 1024 ||
+        ldq_out < 4096 || kv_stride < 8L * capacity * 128 || rows < 1 || rows > 65535 ||
+        capacity < 1 || capacity > 1024)
+        return cudaErrorInvalidValue;
+    rope_append_kv_kernel<<<dim3(10, rows), 256, 0, stream>>>(
+        q, ldq, k, ldk, v, ldv, rope, q_rot_out, ldq_out, keys, values, kv_stride,
+        unresolved_flags, req_ids, key_counts, pos_at, capacity, errors);
+    return cudaGetLastError();
+}
+
+extern "C" int oboro_bf16_flash_attention(const uint16_t *q_rot, int ldq, const uint16_t *keys,
+                                          const uint16_t *values, long kv_stride,
+                                          const uint16_t *scale, const uint16_t *exp_table,
+                                          uint16_t *output, int ldo, uint32_t *unresolved_flags,
+                                          const int *req_ids, const int *key_counts,
+                                          const int *n_dev, int capacity, int rows,
+                                          cudaStream_t stream) {
+    bool prefill_mode = req_ids && key_counts && !n_dev;
+    bool decode_mode = !req_ids && !key_counts && n_dev;
+    if (!q_rot || !keys || !values || !scale || !exp_table || !output || !unresolved_flags ||
+        (!prefill_mode && !decode_mode) || ldq < 4096 || ldo < 4096 ||
+        kv_stride < 8L * capacity * 128 || rows < 1 || rows > 65535 || capacity < 1 ||
+        capacity > 1024)
+        return cudaErrorInvalidValue;
+    flash_attention_gqa4_kernel<<<dim3(8, rows), 256, 0, stream>>>(
+        q_rot, ldq, keys, values, kv_stride, scale, exp_table, output, ldo, unresolved_flags,
+        req_ids, key_counts, n_dev, capacity);
     return cudaGetLastError();
 }
 
