@@ -797,6 +797,19 @@ fn wait_for(mut ready: impl FnMut() -> bool) -> Result<()> {
     Ok(())
 }
 
+/// Target group count for the next early-claim pass: `first_groups` on pass 0
+/// (e.g. 1 group when the generator's first prefill chunk is 32 positions), then
+/// `batch_groups` (default 4, i.e. 128 positions) per subsequent pass.
+fn next_early_target(done: usize, early: usize, first_groups: usize, batch_groups: usize) -> usize {
+    let step = if done == 0 {
+        first_groups
+    } else {
+        batch_groups
+    }
+    .max(1);
+    early.min(done.saturating_add(step))
+}
+
 /// `reply RUN REGISTRATION CAPTURES REGISTRY_PIN REQUEST_PINS SLOT_FIRST SLOT_END SHARDS...`
 ///
 /// Issue the given slots for every reply of a session and open each of their
@@ -834,6 +847,8 @@ pub(super) fn run_session(args: &[String]) -> Result<()> {
     // Several tiles may be open at once.
     let workers = env("OBORO_TILE_WORKERS", 1)?;
     let early = env("OBORO_EARLY_GROUPS", 0)?;
+    let early_batch = env("OBORO_EARLY_BATCH", 4)?.max(1);
+    let early_first = env("OBORO_EARLY_FIRST_GROUPS", early_batch)?.max(1);
     let append = |path: PathBuf| fs::OpenOptions::new().append(true).open(path);
     let gpu = CudaKernelBackend::open(0)?;
     let mut cp = Llama31Bf16Checkpoint::open(shards, 64 << 20)?;
@@ -889,7 +904,8 @@ pub(super) fn run_session(args: &[String]) -> Result<()> {
     let mut planes = None;
     let mut done = 0;
     while done < early {
-        wait_for(|| groups() >= early.min(done + 4) || go.is_some_and(Path::exists))?;
+        let target = next_early_target(done, early, early_first, early_batch);
+        wait_for(|| groups() >= target || go.is_some_and(Path::exists))?;
         let upto = groups();
         if upto <= done {
             return Err("stopped before the captures held the early groups".into());
@@ -1383,5 +1399,24 @@ mod tests {
             .verify_session_opening(&[view(0), view(1)], 2, &wrong[0].1, &limits)
             .is_err());
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn early_group_targets_support_smaller_first_prefill_chunk() {
+        let trace = |early, first, batch| {
+            let mut targets = Vec::new();
+            let mut done = 0;
+            while done < early {
+                let target = next_early_target(done, early, first, batch);
+                targets.push(target);
+                done = target;
+            }
+            targets
+        };
+        assert_eq!(trace(16, 4, 4), vec![4, 8, 12, 16]);
+        assert_eq!(trace(16, 1, 4), vec![1, 5, 9, 13, 16]);
+        assert_eq!(trace(16, 2, 4), vec![2, 6, 10, 14, 16]);
+        assert_eq!(trace(16, 16, 16), vec![16]);
+        assert_eq!(next_early_target(0, 16, 0, 0), 1);
     }
 }

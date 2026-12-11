@@ -122,7 +122,18 @@ class Lanes:
     below the generator's priority, then waits for its go file, which holds the request
     pins, to claim the rest and open its tiles. An empty go file stops a lane."""
 
-    def __init__(self, base, session, release, captures, shards, *, run_command=measured):
+    def __init__(
+        self,
+        base,
+        session,
+        release,
+        captures,
+        shards,
+        *,
+        run_command=measured,
+        early_first_groups=None,
+        early_batch_groups=None,
+    ):
         stage, reg = release / "staged", session / "enrolled/public/registry.bin"
         self.pin = read(session / "enroll.json")["registry_sha512"]
         if hashlib.sha512(reg.read_bytes()).hexdigest() != self.pin:
@@ -139,13 +150,18 @@ class Lanes:
         self.flusher = threading.Thread(target=write_back, args=(self.parts, self.flushed))
         self.flusher.start()
         self.pool = ThreadPoolExecutor(len(LANES))
+        extra_early = {}
+        if early_first_groups is not None:
+            extra_early["OBORO_EARLY_FIRST_GROUPS"] = str(early_first_groups)
+        if early_batch_groups is not None:
+            extra_early["OBORO_EARLY_BATCH"] = str(early_batch_groups)
         self.running = [self.pool.submit(
             run_command, ["nice", "-n", "10", base / "issuer", "reply", stage, session / "reg/registration",
                           ",".join(captures), self.pin, f"@{self.go(first)}", str(first), str(end), *shards],
             release / f"tiles-{first:03}.json",
             # Huge pages for the large tile buffers cut page faults eightfold and issuance by 3.5%.
             env=dict(os.environ, OBORO_EARLY_GROUPS=str(EARLY), OBORO_TILE_WORKERS="4" if first == 224 else "2",
-                     GLIBC_TUNABLES="glibc.malloc.hugetlb=1")) for first, end in LANES]
+                     GLIBC_TUNABLES="glibc.malloc.hugetlb=1", **extra_early)) for first, end in LANES]
 
     def go(self, first):
         return self.release / f"go-{first:03}"
