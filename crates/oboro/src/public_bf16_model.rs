@@ -12,6 +12,7 @@ mod layout;
 mod pair;
 mod registry;
 mod reply;
+mod succinct_session;
 use crate::public_bf16_projection::{Bf16ProjectionAnchor, PublicProjectionContext};
 use crate::public_bf16_singleton::{
     execute_singleton, NormRole, ProjectionRole, SingletonResult, SingletonShape, SingletonSource,
@@ -31,6 +32,7 @@ pub use reply::{
     ReplyPrefix, ReplyRequest, SessionReply, MAX_REPLY_PREFIX_BYTES, MAX_REPLY_REQUEST_BYTES,
     REPLY_GROUP_POSITIONS,
 };
+pub use succinct_session::{SuccinctTileOpening, SuccinctTileOpenings};
 
 fn invalid(reason: &'static str) -> OboroError {
     VerifyError::InvalidPolicy { reason }.into()

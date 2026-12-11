@@ -749,7 +749,9 @@ pub fn build_carry_collapse_witness(
 
     let mut resolved = Vec::with_capacity(live_rows);
     let mut max_u_top = 0usize;
+    let mut max_l_idx = 0usize;
     let mut carry_depth = 2usize;
+    let mut cell_cache: Vec<Option<(u16, i32, usize, ResolvedCell)>> = vec![None; 1024];
 
     for row_idx in 0..live_rows {
         let row = &diagonals[row_idx];
@@ -763,8 +765,21 @@ pub fn build_carry_collapse_witness(
         {
             return Err(invalid("diagonal coefficient exceeds 2 * K * 127^2"));
         }
-        let res = resolve_bf16_cell(served_words[row_idx], e0_per_row[row_idx], k_width, s_p)?;
+        let word = served_words[row_idx];
+        let e0 = e0_per_row[row_idx];
+        let slot =
+            ((word as usize) ^ ((e0 as u32 as usize).wrapping_mul(31)) ^ (s_p.wrapping_mul(131)))
+                & 1023;
+        let res = match cell_cache[slot] {
+            Some((cw, ce0, csp, cached)) if cw == word && ce0 == e0 && csp == s_p => cached,
+            _ => {
+                let fresh = resolve_bf16_cell(word, e0, k_width, s_p)?;
+                cell_cache[slot] = Some((word, e0, s_p, fresh));
+                fresh
+            }
+        };
         max_u_top = max_u_top.max(res.cell.u_top);
+        max_l_idx = max_l_idx.max(res.cell.l_max_index());
         let row_min_depth = (s_p + 4)
             .max(2 * res.cell.u_top + 1)
             .max(res.cell.l_max_index() + 1)
@@ -879,6 +894,30 @@ pub fn build_carry_collapse_witness(
         }
         if step_carry(carry_depth - 1, q_prev)? != 0 {
             return Err(invalid("nonzero terminal carry q_{M-1}"));
+        }
+    }
+
+    // On public Stage A runs (!force_wide23), drop trailing all-zero carry columns above
+    // max(2, 2*u_limbs + 1, max_l_idx + 1). On fixed-complete Stage B (force_wide23), keep the
+    // data-independent carry_depth = max(S_p + 4, ...) to avoid leaking carry magnitude.
+    let mut num_carries = num_carries;
+    if !force_wide23 {
+        let min_depth = 2usize.max(2 * u_limbs + 1).max(max_l_idx + 1);
+        let highest_nonzero_carry = raw_carries
+            .iter()
+            .rposition(|col| col[..live_rows].iter().any(|&q| q != 0));
+        let tight_depth = match highest_nonzero_carry {
+            Some(s) => min_depth.max(s + 2),
+            None => min_depth,
+        }
+        .min(carry_depth);
+        if tight_depth < carry_depth {
+            debug_assert!(diagonals
+                .iter()
+                .all(|r| r.iter().skip(tight_depth).all(|&c| c == 0)));
+            carry_depth = tight_depth;
+            num_carries = carry_depth - 1;
+            raw_carries.truncate(num_carries);
         }
     }
 

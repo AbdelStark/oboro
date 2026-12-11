@@ -111,14 +111,27 @@ impl PublicServedOutputOracle {
         if live_rows == 0 || e0_per_row.len() != live_rows || s_p_per_row.len() != live_rows {
             return Err(invalid("served word and grid count mismatch"));
         }
+        // Deterministic direct-mapped cache keyed by (word, e0, s_p) avoids redundant
+        // 640-bit cell resolutions across repeated BF16 outputs within a tile/position.
+        let mut cache: Vec<Option<(u16, i32, usize, Bf16RoundingCell)>> = vec![None; 1024];
         let mut cells = Vec::with_capacity(live_rows);
         for i in 0..live_rows {
-            cells.push(super::cell::bf16_rounding_cell(
-                served_words[i],
-                e0_per_row[i],
-                k_width,
-                s_p_per_row[i],
-            )?);
+            let word = served_words[i];
+            let e0 = e0_per_row[i];
+            let s_p = s_p_per_row[i];
+            let slot = ((word as usize)
+                ^ ((e0 as u32 as usize).wrapping_mul(31))
+                ^ (s_p.wrapping_mul(131)))
+                & 1023;
+            if let Some((cw, ce0, csp, cell)) = cache[slot] {
+                if cw == word && ce0 == e0 && csp == s_p {
+                    cells.push(cell);
+                    continue;
+                }
+            }
+            let cell = super::cell::bf16_rounding_cell(word, e0, k_width, s_p)?;
+            cache[slot] = Some((word, e0, s_p, cell));
+            cells.push(cell);
         }
         Self::from_cells(live_rows, u_limbs, carry_depth, cells)
     }
@@ -513,15 +526,34 @@ fn fold_ext_lsb(table: &mut Vec<F>, r: F) {
 }
 
 #[inline]
-fn interp4(a: F, b: F) -> [F; 4] {
+fn interp023(a: F, b: F) -> [F; 3] {
     let d = b - a;
     let t2 = b + d;
-    [a, b, t2, t2 + d]
+    [a, t2, t2 + d]
 }
 
 #[inline]
-fn interp3(a: F, b: F) -> [F; 3] {
-    [a, b, b + b - a]
+fn interp023_m31(a: M31, b: M31) -> [M31; 3] {
+    let d = b - a;
+    let t2 = b + d;
+    [a, t2, t2 + d]
+}
+
+#[inline]
+fn interp02(a: F, b: F) -> [F; 2] {
+    [a, b + b - a]
+}
+
+/// Evaluates an `M31` vector against a precomputed `eq` table (`sum_i eq[i] * values[i]`).
+fn eval_mle_with_eq(values: &[M31], eq: &[F]) -> F {
+    debug_assert_eq!(values.len(), eq.len());
+    let mut acc = F::ZERO;
+    for (&v, &w) in values.iter().zip(eq) {
+        if v != M31::ZERO {
+            acc += w.scale_m31(v);
+        }
+    }
+    acc
 }
 
 /// Computes `K_bias(z) = (128 - z) * bias * sum_{s=0}^{num_carries - 1} z^s`.
@@ -612,7 +644,11 @@ fn evaluate_unified_terminal(
         + rho4 * (aux * (eq_tau_s * d_top + sum_lt) - oracle_evals.h_oo))
 }
 
-/// Proves a binary fraction-tree GKR reduction over `leaves` (`(1, alpha - q)`).
+/// Proves a binary fraction-tree GKR reduction over `queries` (`(1, alpha - q)`).
+///
+/// Produces bit-exact identical proofs to the schoolbook implementation while eliminating
+/// `Ext16 * Ext16` multiplications at the leaf level (`num == 1`, `alpha - q` in `M31`),
+/// pre-folding `r_comb = r.num + eta * r.den`, and deriving `msg[1] = claim - msg[0]`.
 fn prove_fraction_tree(
     tr: &mut Transcript512,
     label: &[u8],
@@ -624,15 +660,25 @@ fn prove_fraction_tree(
         return Err(invalid("fraction tree query length must be a power of two"));
     }
     let depth = len.ilog2() as usize;
-    let mut levels: Vec<Vec<FractionPair>> = Vec::with_capacity(depth + 1);
-    let leaf_level: Vec<FractionPair> = queries
-        .iter()
-        .map(|&q| FractionPair {
-            num: F::ONE,
-            den: alpha - F::from_m31(q),
+    let two_alpha = alpha + alpha;
+    let alpha_sq = alpha * alpha;
+
+    // Build internal levels bottom-up directly from M31 leaves without materializing
+    // a len-element Vec<FractionPair>:
+    //   (1/(alpha-a)) + (1/(alpha-b)) = (2*alpha - (a+b)) / (alpha^2 - alpha*(a+b) + a*b).
+    let mut levels: Vec<Vec<FractionPair>> = Vec::with_capacity(depth);
+    let level_above_leaves: Vec<FractionPair> = queries
+        .chunks_exact(2)
+        .map(|p| {
+            let s = p[0] + p[1];
+            let prod = p[0] * p[1];
+            FractionPair {
+                num: two_alpha - F::from_m31(s),
+                den: alpha_sq - alpha.scale_m31(s) + F::from_m31(prod),
+            }
         })
         .collect();
-    levels.push(leaf_level);
+    levels.push(level_above_leaves);
     while levels.last().expect("nonempty").len() > 1 {
         let prev = levels.last().expect("nonempty");
         let next: Vec<FractionPair> = prev
@@ -641,7 +687,7 @@ fn prove_fraction_tree(
             .collect();
         levels.push(next);
     }
-    // Reverse so levels[0] is root (len 1) and levels[depth] is leaves (len L).
+    // Reverse so levels[0] is root (len 1) and levels[depth - 1] is 1 level above leaves.
     levels.reverse();
     let root = levels[0][0];
     tr.absorb_bytes(label, &scalars_bytes([root.num, root.den]))?;
@@ -651,19 +697,27 @@ fn prove_fraction_tree(
     let mut parent = root;
 
     for d in 0..depth {
-        let children_level = &levels[d + 1];
-        let mut child_pairs: Vec<[FractionPair; 2]> = children_level
-            .chunks_exact(2)
-            .map(|c| [c[0], c[1]])
-            .collect();
-
         let (rounds, end_children, next_point) = if d == 0 {
-            let pair = child_pairs[0];
+            let pair = if depth == 1 {
+                [
+                    FractionPair {
+                        num: F::ONE,
+                        den: alpha - F::from_m31(queries[0]),
+                    },
+                    FractionPair {
+                        num: F::ONE,
+                        den: alpha - F::from_m31(queries[1]),
+                    },
+                ]
+            } else {
+                [levels[1][0], levels[1][1]]
+            };
             if pair[0].join(pair[1]) != parent {
                 return Err(invalid("fraction tree root join mismatch"));
             }
             (Vec::new(), pair, Vec::new())
-        } else {
+        } else if d + 1 == depth {
+            // Bottom (leaf) layer: every leaf has num == 1, den = alpha - q.
             tr.absorb_bytes(
                 b"rfc0015-gkr-parent",
                 &scalars_bytes([parent.num, parent.den]),
@@ -673,45 +727,163 @@ fn prove_fraction_tree(
             let mut claim = parent.combine(eta);
             let mut layer_rounds = Vec::with_capacity(d);
             let mut next_pt = Vec::with_capacity(d);
-            for _ in 0..d {
-                let mut msg = [F::ZERO; 4];
-                for (eq_pair, cp_pair) in eq_tbl.chunks_exact(2).zip(child_pairs.chunks_exact(2)) {
-                    let eq_v = interp4(eq_pair[0], eq_pair[1]);
-                    let ln = interp4(cp_pair[0][0].num, cp_pair[1][0].num);
-                    let ld = interp4(cp_pair[0][0].den, cp_pair[1][0].den);
-                    let rn = interp4(cp_pair[0][1].num, cp_pair[1][1].num);
-                    let rd = interp4(cp_pair[0][1].den, cp_pair[1][1].den);
-                    for t in 0..4 {
-                        let joined = FractionPair {
-                            num: ln[t] * rd[t] + rn[t] * ld[t],
-                            den: ld[t] * rd[t],
-                        };
-                        msg[t] += eq_v[t] * joined.combine(eta);
+
+            // Round 0 directly over base-field M31 queries (zero Ext16*Ext16 muls inside loop!):
+            //   joined.combine(eta) = c0 - c1*(ql + qr) + c2*(ql * qr)
+            let c0 = two_alpha + eta * alpha_sq;
+            let c1 = F::ONE + eta * alpha;
+            let c2 = eta;
+            let mut acc0 = [F::ZERO; 3];
+            let mut acc1 = [F::ZERO; 3];
+            let mut acc2 = [F::ZERO; 3];
+            for (eq_pair, q4) in eq_tbl.chunks_exact(2).zip(queries.chunks_exact(4)) {
+                let eq_v = interp023(eq_pair[0], eq_pair[1]);
+                let ql = interp023_m31(q4[0], q4[2]);
+                let qr = interp023_m31(q4[1], q4[3]);
+                for t in 0..3 {
+                    let s = ql[t] + qr[t];
+                    let p = ql[t] * qr[t];
+                    acc0[t] += eq_v[t];
+                    if s != M31::ZERO {
+                        acc1[t] += eq_v[t].scale_m31(s);
+                    }
+                    if p != M31::ZERO {
+                        acc2[t] += eq_v[t].scale_m31(p);
                     }
                 }
-                if msg[0] + msg[1] != claim {
-                    return Err(invalid("fraction GKR cubic round sum mismatch"));
+            }
+            let eval_at = |idx: usize| c0 * acc0[idx] - c1 * acc1[idx] + c2 * acc2[idx];
+            let m0 = eval_at(0);
+            let msg0 = [m0, claim - m0, eval_at(1), eval_at(2)];
+            tr.absorb_bytes(b"rfc0015-gkr-cubic", &scalars_bytes(msg0))?;
+            let r0: F = tr.squeeze_ext(ChallengePhase::Sumcheck, b"rfc0015-gkr-coord")?;
+            claim = eval_cubic(msg0, r0);
+            layer_rounds.push(msg0);
+            next_pt.push(r0);
+            fold_ext_lsb(&mut eq_tbl, r0);
+
+            // Fold M31 leaves once into [ld, rd, rc = 1 + eta * rd] (len = 2^{d-1}).
+            let mut leaf_state: Vec<[F; 3]> = queries
+                .chunks_exact(4)
+                .map(|q4| {
+                    let ld = (alpha - F::from_m31(q4[0])) - r0.scale_m31(q4[2] - q4[0]);
+                    let rd = (alpha - F::from_m31(q4[1])) - r0.scale_m31(q4[3] - q4[1]);
+                    let rc = F::ONE + eta * rd;
+                    [ld, rd, rc]
+                })
+                .collect();
+
+            // Remaining rounds 1..d: joined.combine(eta) = rd + ld * rc (only 2 Ext16 muls/point!).
+            for _ in 1..d {
+                let mut m023 = [F::ZERO; 3];
+                for (eq_pair, cp) in eq_tbl.chunks_exact(2).zip(leaf_state.chunks_exact(2)) {
+                    let eq_v = interp023(eq_pair[0], eq_pair[1]);
+                    let ld = interp023(cp[0][0], cp[1][0]);
+                    let rd = interp023(cp[0][1], cp[1][1]);
+                    let rc = interp023(cp[0][2], cp[1][2]);
+                    for t in 0..3 {
+                        m023[t] += eq_v[t] * (rd[t] + ld[t] * rc[t]);
+                    }
                 }
+                let msg = [m023[0], claim - m023[0], m023[1], m023[2]];
                 tr.absorb_bytes(b"rfc0015-gkr-cubic", &scalars_bytes(msg))?;
                 let r: F = tr.squeeze_ext(ChallengePhase::Sumcheck, b"rfc0015-gkr-coord")?;
                 claim = eval_cubic(msg, r);
                 layer_rounds.push(msg);
                 next_pt.push(r);
                 fold_ext_lsb(&mut eq_tbl, r);
-                let half = child_pairs.len() / 2;
+                let half = leaf_state.len() / 2;
                 for j in 0..half {
-                    child_pairs[j] = [
-                        child_pairs[2 * j][0].mix(child_pairs[2 * j + 1][0], r),
-                        child_pairs[2 * j][1].mix(child_pairs[2 * j + 1][1], r),
+                    let a = leaf_state[2 * j];
+                    let b = leaf_state[2 * j + 1];
+                    leaf_state[j] = [
+                        a[0] + (b[0] - a[0]) * r,
+                        a[1] + (b[1] - a[1]) * r,
+                        a[2] + (b[2] - a[2]) * r,
                     ];
                 }
-                child_pairs.truncate(half);
+                leaf_state.truncate(half);
             }
-            let end = child_pairs[0];
-            if eq_tbl[0] * end[0].join(end[1]).combine(eta) != claim {
+            let end_pair = [
+                FractionPair {
+                    num: F::ONE,
+                    den: leaf_state[0][0],
+                },
+                FractionPair {
+                    num: F::ONE,
+                    den: leaf_state[0][1],
+                },
+            ];
+            if eq_tbl[0] * end_pair[0].join(end_pair[1]).combine(eta) != claim {
                 return Err(invalid("fraction GKR terminal gate mismatch"));
             }
-            (layer_rounds, end, next_pt)
+            (layer_rounds, end_pair, next_pt)
+        } else {
+            // Internal layer: store [l.num, l.den, r.den, r_comb = r.num + eta * r.den]
+            // so joined.combine(eta) = l.num * r.den + l.den * r_comb (3 muls/point across t=0,2,3).
+            tr.absorb_bytes(
+                b"rfc0015-gkr-parent",
+                &scalars_bytes([parent.num, parent.den]),
+            )?;
+            let eta: F = tr.squeeze_ext(ChallengePhase::Sumcheck, b"rfc0015-gkr-eta")?;
+            let mut eq_tbl = build_eq_table_lsb(&point_lsb);
+            let mut claim = parent.combine(eta);
+            let mut layer_rounds = Vec::with_capacity(d);
+            let mut next_pt = Vec::with_capacity(d);
+
+            let children_level = &levels[d + 1];
+            let mut state: Vec<[F; 4]> = children_level
+                .chunks_exact(2)
+                .map(|c| [c[0].num, c[0].den, c[1].den, c[1].num + eta * c[1].den])
+                .collect();
+
+            for _ in 0..d {
+                let mut m023 = [F::ZERO; 3];
+                for (eq_pair, cp) in eq_tbl.chunks_exact(2).zip(state.chunks_exact(2)) {
+                    let eq_v = interp023(eq_pair[0], eq_pair[1]);
+                    let ln = interp023(cp[0][0], cp[1][0]);
+                    let ld = interp023(cp[0][1], cp[1][1]);
+                    let rd = interp023(cp[0][2], cp[1][2]);
+                    let rc = interp023(cp[0][3], cp[1][3]);
+                    for t in 0..3 {
+                        m023[t] += eq_v[t] * (ln[t] * rd[t] + ld[t] * rc[t]);
+                    }
+                }
+                let msg = [m023[0], claim - m023[0], m023[1], m023[2]];
+                tr.absorb_bytes(b"rfc0015-gkr-cubic", &scalars_bytes(msg))?;
+                let r: F = tr.squeeze_ext(ChallengePhase::Sumcheck, b"rfc0015-gkr-coord")?;
+                claim = eval_cubic(msg, r);
+                layer_rounds.push(msg);
+                next_pt.push(r);
+                fold_ext_lsb(&mut eq_tbl, r);
+                let half = state.len() / 2;
+                for j in 0..half {
+                    let a = state[2 * j];
+                    let b = state[2 * j + 1];
+                    state[j] = [
+                        a[0] + (b[0] - a[0]) * r,
+                        a[1] + (b[1] - a[1]) * r,
+                        a[2] + (b[2] - a[2]) * r,
+                        a[3] + (b[3] - a[3]) * r,
+                    ];
+                }
+                state.truncate(half);
+            }
+            let s = state[0];
+            let end_pair = [
+                FractionPair {
+                    num: s[0],
+                    den: s[1],
+                },
+                FractionPair {
+                    num: s[3] - eta * s[2],
+                    den: s[2],
+                },
+            ];
+            if eq_tbl[0] * end_pair[0].join(end_pair[1]).combine(eta) != claim {
+                return Err(invalid("fraction GKR terminal gate mismatch"));
+            }
+            (layer_rounds, end_pair, next_pt)
         };
 
         tr.absorb_bytes(
@@ -999,13 +1171,9 @@ pub fn prove_succinct_bf16_rounding(
     }
 
     let mut eq_tau = eq_tau_orig;
-    let mut d_u_tbl: Vec<Vec<F>> = witness
-        .d_limbs
-        .iter()
-        .map(|col| col.iter().copied().map(F::from_m31).collect())
-        .collect();
-    let mut d_top_tbl: Vec<F> = witness.d_top.iter().copied().map(F::from_m31).collect();
-    let mut aux_tbl: Vec<F> = witness.aux.iter().copied().map(F::from_m31).collect();
+    let mut d_u_tbl: Vec<Vec<F>> = Vec::new();
+    let mut d_top_tbl: Vec<F> = Vec::new();
+    let mut aux_tbl: Vec<F> = Vec::new();
 
     let rho2 = rho * rho;
     let rho3 = rho2 * rho;
@@ -1015,47 +1183,107 @@ pub fn prove_succinct_bf16_rounding(
     let mut unified_rounds = Vec::with_capacity(n);
     let mut s_star = Vec::with_capacity(n);
 
-    for _ in 0..n {
+    for round_idx in 0..n {
         let half = eq_live.len() / 2;
-        let mut msg = [F::ZERO; 4];
-        for j in 0..half {
-            let i0 = 2 * j;
-            let i1 = i0 + 1;
-            let eql = interp4(eq_live[i0], eq_live[i1]);
-            let wl = interp4(w_lin[i0], w_lin[i1]);
-            let hdt = interp4(h_dtop[i0], h_dtop[i1]);
-            let dt = interp4(d_top_tbl[i0], d_top_tbl[i1]);
-            let hax = interp4(h_aux[i0], h_aux[i1]);
-            let ax = interp4(aux_tbl[i0], aux_tbl[i1]);
-            let hco = interp4(h_co[i0], h_co[i1]);
-            let hcc = interp4(h_cc[i0], h_cc[i1]);
-            let hoo = interp4(h_oo[i0], h_oo[i1]);
-            let eqt = interp4(eq_tau[i0], eq_tau[i1]);
+        let mut acc_base = [F::ZERO; 3];
+        let mut acc_ge = [F::ZERO; 3];
+        let mut acc_co = [F::ZERO; 3];
+        let mut acc_cc = [F::ZERO; 3];
+        let mut acc_oo = [F::ZERO; 3];
 
-            let mut sum_ge = [F::ZERO; 4];
-            let mut sum_lt = [F::ZERO; 4];
-            for u in 0..witness.u_limbs {
-                let du = interp4(d_u_tbl[u][i0], d_u_tbl[u][i1]);
-                let hge = interp4(h_ge_u[u][i0], h_ge_u[u][i1]);
-                let hlt = interp4(h_lt_u[u][i0], h_lt_u[u][i1]);
-                for t in 0..4 {
-                    sum_ge[t] += hge[t] * du[t];
-                    sum_lt[t] += hlt[t] * du[t];
+        if round_idx == 0 {
+            // Round 0: d_u, d_top, aux are pure base-field M31s -> use scale_m31 (16x cheaper!).
+            for j in 0..half {
+                let i0 = 2 * j;
+                let i1 = i0 + 1;
+                let eql = interp023(eq_live[i0], eq_live[i1]);
+                let wl = interp023(w_lin[i0], w_lin[i1]);
+                let hdt = interp023(h_dtop[i0], h_dtop[i1]);
+                let dt = interp023_m31(witness.d_top[i0], witness.d_top[i1]);
+                let hax = interp023(h_aux[i0], h_aux[i1]);
+                let ax = interp023_m31(witness.aux[i0], witness.aux[i1]);
+                let hco = interp023(h_co[i0], h_co[i1]);
+                let hcc = interp023(h_cc[i0], h_cc[i1]);
+                let hoo = interp023(h_oo[i0], h_oo[i1]);
+                let eqt = interp023(eq_tau[i0], eq_tau[i1]);
+
+                let mut sum_lt = [F::ZERO; 3];
+                for u in 0..witness.u_limbs {
+                    let du0 = witness.d_limbs[u][i0];
+                    let du1 = witness.d_limbs[u][i1];
+                    if du0 == M31::ZERO && du1 == M31::ZERO {
+                        continue;
+                    }
+                    let du = interp023_m31(du0, du1);
+                    let hge = interp023(h_ge_u[u][i0], h_ge_u[u][i1]);
+                    let hlt = interp023(h_lt_u[u][i0], h_lt_u[u][i1]);
+                    for t in 0..3 {
+                        if du[t] != M31::ZERO {
+                            acc_ge[t] += hge[t].scale_m31(du[t]);
+                            sum_lt[t] += hlt[t].scale_m31(du[t]);
+                        }
+                    }
+                }
+                for t in 0..3 {
+                    let mut b = eql[t] * wl[t];
+                    if dt[t] != M31::ZERO {
+                        b += hdt[t].scale_m31(dt[t]);
+                    }
+                    if ax[t] != M31::ZERO {
+                        b += hax[t].scale_m31(ax[t]);
+                        acc_co[t] += hco[t].scale_m31(ax[t]);
+                        let ax_m1 = ax[t] - M31::ONE;
+                        if ax_m1 != M31::ZERO {
+                            acc_cc[t] += hcc[t].scale_m31(ax[t] * ax_m1);
+                        }
+                        let mut inner = sum_lt[t];
+                        if dt[t] != M31::ZERO {
+                            inner += eqt[t].scale_m31(dt[t]);
+                        }
+                        acc_oo[t] += inner.scale_m31(ax[t]);
+                    }
+                    acc_base[t] += b;
+                    acc_oo[t] -= hoo[t];
                 }
             }
-            for t in 0..4 {
-                msg[t] += eql[t] * wl[t]
-                    + hdt[t] * dt[t]
-                    + hax[t] * ax[t]
-                    + rho * sum_ge[t]
-                    + rho2 * hco[t] * ax[t]
-                    + rho3 * hcc[t] * ax[t] * (ax[t] - F::ONE)
-                    + rho4 * (ax[t] * (eqt[t] * dt[t] + sum_lt[t]) - hoo[t]);
+        } else {
+            for j in 0..half {
+                let i0 = 2 * j;
+                let i1 = i0 + 1;
+                let eql = interp023(eq_live[i0], eq_live[i1]);
+                let wl = interp023(w_lin[i0], w_lin[i1]);
+                let hdt = interp023(h_dtop[i0], h_dtop[i1]);
+                let dt = interp023(d_top_tbl[i0], d_top_tbl[i1]);
+                let hax = interp023(h_aux[i0], h_aux[i1]);
+                let ax = interp023(aux_tbl[i0], aux_tbl[i1]);
+                let hco = interp023(h_co[i0], h_co[i1]);
+                let hcc = interp023(h_cc[i0], h_cc[i1]);
+                let hoo = interp023(h_oo[i0], h_oo[i1]);
+                let eqt = interp023(eq_tau[i0], eq_tau[i1]);
+
+                let mut sum_lt = [F::ZERO; 3];
+                for u in 0..witness.u_limbs {
+                    let du = interp023(d_u_tbl[u][i0], d_u_tbl[u][i1]);
+                    let hge = interp023(h_ge_u[u][i0], h_ge_u[u][i1]);
+                    let hlt = interp023(h_lt_u[u][i0], h_lt_u[u][i1]);
+                    for t in 0..3 {
+                        acc_ge[t] += hge[t] * du[t];
+                        sum_lt[t] += hlt[t] * du[t];
+                    }
+                }
+                for t in 0..3 {
+                    acc_base[t] += eql[t] * wl[t] + hdt[t] * dt[t] + hax[t] * ax[t];
+                    acc_co[t] += hco[t] * ax[t];
+                    acc_cc[t] += hcc[t] * (ax[t] * (ax[t] - F::ONE));
+                    acc_oo[t] += ax[t] * (eqt[t] * dt[t] + sum_lt[t]) - hoo[t];
+                }
             }
         }
-        if msg[0] + msg[1] != claim {
-            return Err(invalid("unified rounding sumcheck consistency mismatch"));
-        }
+        let combine = |t: usize| {
+            acc_base[t] + rho * acc_ge[t] + rho2 * acc_co[t] + rho3 * acc_cc[t] + rho4 * acc_oo[t]
+        };
+        let m0 = combine(0);
+        let msg = [m0, claim - m0, combine(1), combine(2)];
         transcript.absorb_bytes(b"rfc0015-unified-cubic", &scalars_bytes(msg))?;
         let r: F = transcript.squeeze_ext(ChallengePhase::Sumcheck, b"rfc0015-unified-coord")?;
         claim = eval_cubic(msg, r);
@@ -1070,19 +1298,33 @@ pub fn prove_succinct_bf16_rounding(
         fold_ext_lsb(&mut h_cc, r);
         fold_ext_lsb(&mut h_oo, r);
         fold_ext_lsb(&mut eq_tau, r);
-        fold_ext_lsb(&mut d_top_tbl, r);
-        fold_ext_lsb(&mut aux_tbl, r);
         for u in 0..witness.u_limbs {
             fold_ext_lsb(&mut h_ge_u[u], r);
             fold_ext_lsb(&mut h_lt_u[u], r);
-            fold_ext_lsb(&mut d_u_tbl[u], r);
+        }
+        if round_idx == 0 {
+            let fold_m31 = |src: &[M31]| -> Vec<F> {
+                src.chunks_exact(2)
+                    .map(|p| F::from_m31(p[0]) + r.scale_m31(p[1] - p[0]))
+                    .collect()
+            };
+            d_top_tbl = fold_m31(&witness.d_top);
+            aux_tbl = fold_m31(&witness.aux);
+            d_u_tbl = witness.d_limbs.iter().map(|c| fold_m31(c)).collect();
+        } else {
+            fold_ext_lsb(&mut d_top_tbl, r);
+            fold_ext_lsb(&mut aux_tbl, r);
+            for col in &mut d_u_tbl {
+                fold_ext_lsb(col, r);
+            }
         }
     }
 
     let committed_cols = witness.committed_columns();
+    let eq_s = build_eq_table_lsb(&s_star);
     let col_evals_at_s: Vec<F> = committed_cols
         .iter()
-        .map(|col| eval_mle_m31_lsb(col, &s_star))
+        .map(|col| eval_mle_with_eq(col, &eq_s))
         .collect();
 
     // 7. Binary fraction-tree GKR proofs for range_16 and optional range_14.
@@ -1090,13 +1332,25 @@ pub fn prove_succinct_bf16_rounding(
     let (range16_gkr, r_lut_16) =
         prove_fraction_tree(transcript, b"rfc0015-range16-root", &q16, alpha_16)?;
     let r_lut_16_row = &r_lut_16[..n];
+    let eq_16 = build_eq_table_lsb(r_lut_16_row);
     let col_evals_at_lut16: Vec<F> = committed_cols
         .iter()
-        .map(|col| eval_mle_m31_lsb(col, r_lut_16_row))
+        .map(|col| eval_mle_with_eq(col, &eq_16))
         .collect();
 
-    // Sanity-check terminal unified equation via oracle before continuing.
-    let oracle_evals = oracle.evaluate_cell_mles(&r_idx, z, &tau, &s_star, r_lut_16_row)?;
+    // Terminal unified check using the already-folded prover tables (zero extra O(N) sweep!).
+    let folded_oracle = CellMleEvals {
+        v_l,
+        eq_live: eq_live[0],
+        h_dtop: h_dtop[0],
+        h_aux: h_aux[0],
+        h_co: h_co[0],
+        h_cc: h_cc[0],
+        h_oo: h_oo[0],
+        h_ge_u: h_ge_u.iter().map(|v| v[0]).collect(),
+        h_lt_u: h_lt_u.iter().map(|v| v[0]).collect(),
+        m_top_minus_one_at_lut16: F::ZERO,
+    };
     let terminal_g = evaluate_unified_terminal(
         witness.regime,
         witness.u_limbs,
@@ -1106,7 +1360,7 @@ pub fn prove_succinct_bf16_rounding(
         &s_star,
         rho,
         &col_evals_at_s,
-        &oracle_evals,
+        &folded_oracle,
     )?;
     if terminal_g != claim {
         return Err(invalid(
@@ -1115,17 +1369,18 @@ pub fn prove_succinct_bf16_rounding(
     }
 
     let q14 = witness.build_range14_queries()?;
-    let (range14_gkr, r_lut_14_row, col_evals_at_lut14) = if q14.is_empty() {
-        (None, None, Vec::new())
+    let (range14_gkr, r_lut_14_row, eq_14, col_evals_at_lut14) = if q14.is_empty() {
+        (None, None, None, Vec::new())
     } else {
         let (proof14, r_lut_14) =
             prove_fraction_tree(transcript, b"rfc0015-range14-root", &q14, alpha_14)?;
         let row_pt = r_lut_14[..n].to_vec();
+        let eq14 = build_eq_table_lsb(&row_pt);
         let evals14: Vec<F> = committed_cols
             .iter()
-            .map(|col| eval_mle_m31_lsb(col, &row_pt))
+            .map(|col| eval_mle_with_eq(col, &eq14))
             .collect();
-        (Some(proof14), Some(row_pt), evals14)
+        (Some(proof14), Some(row_pt), Some(eq14), evals14)
     };
 
     // 8. Absorb ALL column evaluations in one typed claim batch before squeezing RLCs (R2/MF-3).
@@ -1141,12 +1396,11 @@ pub fn prove_succinct_bf16_rounding(
     let mut w_batched = vec![F::ZERO; witness.padded_rows];
     for (col, &cp) in committed_cols.iter().zip(&col_pows) {
         for (dst, &v) in w_batched.iter_mut().zip(col.iter()) {
-            *dst += cp.scale_m31(v);
+            if v != M31::ZERO {
+                *dst += cp.scale_m31(v);
+            }
         }
     }
-    let eq_s = build_eq_table_lsb(&s_star);
-    let eq_16 = build_eq_table_lsb(r_lut_16_row);
-    let eq_14 = r_lut_14_row.as_deref().map(build_eq_table_lsb);
     let mut eq_comb: Vec<F> = (0..witness.padded_rows)
         .map(|i| {
             let mut v = eq_s[i] + eta_16 * eq_16[i];
@@ -1168,17 +1422,14 @@ pub fn prove_succinct_bf16_rounding(
     let mut r_pcs = Vec::with_capacity(n);
     for _ in 0..n {
         let half = w_batched.len() / 2;
-        let mut msg = [F::ZERO; 3];
+        let mut m02 = [F::ZERO; 2];
         for j in 0..half {
-            let a = interp3(eq_comb[2 * j], eq_comb[2 * j + 1]);
-            let b = interp3(w_batched[2 * j], w_batched[2 * j + 1]);
-            for t in 0..3 {
-                msg[t] += a[t] * b[t];
-            }
+            let a = interp02(eq_comb[2 * j], eq_comb[2 * j + 1]);
+            let b = interp02(w_batched[2 * j], w_batched[2 * j + 1]);
+            m02[0] += a[0] * b[0];
+            m02[1] += a[1] * b[1];
         }
-        if msg[0] + msg[1] != fold_claim {
-            return Err(invalid("multi-point fold sumcheck consistency mismatch"));
-        }
+        let msg = [m02[0], fold_claim - m02[0], m02[1]];
         transcript.absorb_bytes(b"rfc0015-fold-quad", &scalars_bytes(msg))?;
         let r: F = transcript.squeeze_ext(ChallengePhase::Sumcheck, b"rfc0015-fold-coord")?;
         fold_claim = eval_quad(msg, r);
