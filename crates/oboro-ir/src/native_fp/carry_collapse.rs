@@ -9,6 +9,7 @@
 //! witness opening claim.
 
 mod cell;
+mod stage_b;
 mod sumcheck;
 
 pub use cell::{
@@ -16,6 +17,11 @@ pub use cell::{
     CarryRegime, CellBoundaryMode, CARRY_RADIX, MAX_CARRY_DEPTH, MAX_DIAGONALS,
     MAX_LOOKUP_PARTITION_SIZE, MAX_M_TOP, NARROW16_BIAS, RANGE14_TABLE_LEN, RANGE16_TABLE_LEN,
     RESIDUAL_RADIX, WIDE23_BIAS,
+};
+pub use stage_b::{
+    eval_prefix_eq2, eval_prefix_eq3, hash_stage_b_pushforwards, prove_stage_b_committed_rounding,
+    verify_stage_b_committed_rounding, StageBCommittedRoundingProof, StageBGridSchedule,
+    StageBOpeningClaim, StageBPushforwardEntry, StageBWitness, MAX_STAGE_B_UNIQUE_GRIDS,
 };
 pub use sumcheck::{
     build_eq_table_lsb, eval_eq_point, eval_mle_m31_lsb, hash_mu_stack, powers,

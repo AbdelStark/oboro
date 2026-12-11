@@ -1,0 +1,855 @@
+//! End-to-end RFC-0015 Stage B committed-output succinct BF16 single-rounding proofs
+//! (`OBRB` v1 + compact `OBPO` v3), requiring ZERO `OBRY` served-output bytes and ZERO
+//! `OBPC` diagonal bytes on disk.
+//!
+//! Hidden-layer BF16 outputs `Y[p, o]` stay committed inside the `W_wit` Circle-Ligerito
+//! matrix (`wit_root`, column `y_col_index`) and are authenticated via a batched weighted
+//! `LogUp-Star` binary fraction-tree GKR lookup over the finite BF16 cell table.
+
+use super::succinct::{
+    build_weight_opening_vectors, joint_context_digest, read_f, read_gkr,
+    witness_compact_l0_layout, witness_pcs_weights,
+};
+#[cfg(feature = "proving")]
+use super::succinct::{write_f, write_gkr, WitnessCommitment};
+#[cfg(feature = "proving")]
+use super::wire::{begin_frame, check_size};
+use super::wire::{invalid, open_frame, HEADER_BYTES};
+use super::*;
+use oboro_core::{transcript::round_error_up, ExtensionField, WireCursor, WireLimits};
+#[cfg(feature = "proving")]
+use oboro_ir::native_fp::carry_collapse::{
+    build_carry_collapse_witness, prove_stage_b_committed_rounding, StageBWitness,
+};
+use oboro_ir::native_fp::carry_collapse::{
+    verify_stage_b_committed_rounding, CarryRegime, StageBCommittedRoundingProof,
+    StageBGridSchedule, StageBPushforwardEntry, MAX_CARRY_DEPTH, MAX_LOOKUP_PARTITION_SIZE,
+    MAX_STAGE_B_UNIQUE_GRIDS, RANGE14_TABLE_LEN, RANGE16_TABLE_LEN,
+};
+use oboro_pcs::interlevel::{
+    composed_recursive_error, validate_recursive_geometry, validate_recursive_geometry_compact,
+};
+use oboro_pcs::udr::require_policy3_security;
+#[cfg(feature = "proving")]
+use oboro_pcs::CircleFftPlan;
+#[cfg(feature = "proving")]
+use oboro_pcs::CompactL0Layout;
+
+const OBRB_MAGIC: [u8; 4] = *b"OBRB";
+const OBPO_MAGIC: [u8; 4] = *b"OBPO";
+const MAX_FRAME_BYTES: usize = 32 << 20;
+const MAX_STAGE_B_POSITIONS: usize = MAX_SESSION_REPLIES * MAX_REPLY_COHORTS * 32;
+
+/// Complete Stage B committed-output receipt for one registered weight tile over `P` positions:
+/// ZERO `OBRY` bytes and ZERO `OBPC` diagonal bytes!
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StageBCommittedReceipt {
+    /// `OBRB` v1 committed-output rounding proof + compact witness Circle-Ligerito opening.
+    pub obrb: Vec<u8>,
+    /// `OBPO` v3 compact registered weight-tile opening bound to `(Hc, wit_root, pf_root, V_W)`.
+    pub obpo: Vec<u8>,
+}
+
+/// Authenticated Stage B witness commitment returned by [`Bf16ProjectionAnchor::verify_stage_b_committed_projection`]
+/// so downstream layer sumchecks can bind directly to the committed `y_words` column (`y_col_index`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StageBVerifiedCommitment {
+    pub wit_root: [u8; 64],
+    pub pushforward_root: [u8; 64],
+    pub y_col_index: usize,
+    pub live_rows: usize,
+    pub padded_rows: usize,
+}
+
+/// Combined Policy 3 (`<= 2^-360`) interactive soundness error for Stage B committed-output
+/// proofs, charging the weight opening, unified sumcheck, both range GKR trees, and the
+/// Stage B weighted `cell_lut` GKR + `lambda_w`/`alpha_cell` pole degrees.
+pub fn stage_b_interactive_error(
+    anchor: &Bf16ProjectionAnchor,
+    positions: usize,
+    wit_levels: &[LigeritoLevelSpec],
+) -> Result<f64, OboroError> {
+    if !(1..=MAX_STAGE_B_POSITIONS).contains(&positions) {
+        return Err(invalid("invalid Stage B position count"));
+    }
+    let row_bits = anchor.row_bits()?;
+    let pos_bits = positions.next_power_of_two().ilog2();
+    let weight_deg = pos_bits + row_bits + (MAX_CARRY_DEPTH as u32 - 1);
+    let err_weight = composed_recursive_error::<F>(&anchor.levels, weight_deg)?;
+
+    let n = pos_bits + row_bits;
+    let wit_deg = 5 * n
+        + (MAX_CARRY_DEPTH as u32)
+        + 4
+        + 2 * n
+        + 36
+        + 4
+        + 4
+        + 65_536
+        + 16_384
+        + 3 * 1_161
+        + 3 * (MAX_LOOKUP_PARTITION_SIZE as u32)
+        + (MAX_STAGE_B_UNIQUE_GRIDS * RANGE16_TABLE_LEN) as u32;
+    let err_wit = composed_recursive_error::<F>(wit_levels, wit_deg)?;
+    let total = round_error_up(err_weight + err_wit);
+    require_policy3_security(total).map_err(VerifyError::from)?;
+    Ok(total)
+}
+
+fn init_stage_b_transcript(
+    anchor: &Bf16ProjectionAnchor,
+    hc: &[u8; 64],
+    positions: usize,
+    flags: RegimeFlags,
+) -> Result<Transcript512, OboroError> {
+    if flags.contains(RegimeFlags::ZK_TV0) {
+        return Err(VerifyError::ConfidentialProfileUnavailable.into());
+    }
+    let mut tr = Transcript512::new(b"OBORO-succinct-bf16-stage-b-ext16-v1");
+    let header = ObroHeader::new(ArithmeticProfile::ExactCqis16M31Td, flags, 0).encode();
+    tr.absorb_wire_header(&header)?;
+    tr.absorb_phase1_root(b"registered-digit-codeword", &anchor.root)?;
+    tr.absorb_u64(b"stage-b-positions", positions as u64)?;
+    tr.absorb_digest(b"joint-context", hc)?;
+    Ok(tr)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn init_stage_b_obpo3_transcript(
+    anchor: &Bf16ProjectionAnchor,
+    hc: &[u8; 64],
+    wit_root: &[u8; 64],
+    mu_stack_root: &[u8; 64],
+    pushforward_root: &[u8; 64],
+    r_idx: &[F],
+    z: F,
+    v_w: F,
+    flags: RegimeFlags,
+) -> Result<Transcript512, OboroError> {
+    if flags.contains(RegimeFlags::ZK_TV0) {
+        return Err(VerifyError::ConfidentialProfileUnavailable.into());
+    }
+    let mut tr = Transcript512::new(b"OBORO-obpo3-stage-b-weight-opening-ext16-v1");
+    let header = ObroHeader::new(ArithmeticProfile::ExactCqis16M31Td, flags, 0).encode();
+    tr.absorb_wire_header(&header)?;
+    tr.absorb_phase1_root(b"registered-digit-codeword", &anchor.root)?;
+    tr.absorb_digest(b"joint-context", hc)?;
+    tr.absorb_digest(b"rounding-witness-root", wit_root)?;
+    tr.absorb_digest(b"rounding-mu-stack-root", mu_stack_root)?;
+    tr.absorb_digest(b"stage-b-pushforward-root", pushforward_root)?;
+    let mut bytes = Vec::with_capacity((r_idx.len() + 2) * F::WIRE_BYTES);
+    for &c in r_idx {
+        c.write_le_bytes(&mut bytes);
+    }
+    z.write_le_bytes(&mut bytes);
+    v_w.write_le_bytes(&mut bytes);
+    tr.absorb_bytes(b"obpo3-stage-b-weight-statement", &bytes)?;
+    Ok(tr)
+}
+
+/// Packs Stage B committed witness columns (including `y_words` as the final column) into an
+/// `M31` matrix, encodes active rows via `forward_eval_m31_batch8`, and commits with
+/// `SaltedMerkleTree512`.
+#[cfg(feature = "proving")]
+pub fn commit_stage_b_witness_matrix(
+    witness: &StageBWitness,
+    wit_levels: &[LigeritoLevelSpec],
+    wit_source_id: u32,
+    base_salts: Vec<[u8; 64]>,
+) -> Result<WitnessCommitment, OboroError> {
+    let cols = witness.committed_columns();
+    let num_cols = cols.len();
+    let padded_rows = witness.inner.padded_rows;
+    let n = padded_rows.ilog2() as usize;
+    let low_bits = wit_levels[0].log_cols as usize;
+    let high_bits = n.saturating_sub(low_bits);
+    let col_bits = num_cols.next_power_of_two().ilog2() as usize;
+    if wit_levels[0].log_rows as usize != col_bits + high_bits {
+        return Err(invalid(
+            "Stage B witness PCS log_rows disagrees with witness geometry",
+        ));
+    }
+    let h_len = 1usize << high_bits;
+    let phys_rows = (1usize << col_bits) * h_len;
+    let phys_cols = 1usize << low_bits;
+    let mut coeff_rows = vec![vec![M31::ZERO; phys_cols]; phys_rows];
+    for (c, col) in cols.iter().enumerate() {
+        for h in 0..h_len {
+            let dst = &mut coeff_rows[c * h_len + h];
+            let base = h << low_bits;
+            let take = padded_rows.saturating_sub(base).min(phys_cols);
+            dst[..take].copy_from_slice(&col[base..base + take]);
+        }
+    }
+    let depth = wit_levels[0].log_cols + wit_levels[0].blowup_bits;
+    let fft = CircleFftPlan::new(depth).map_err(VerifyError::from)?;
+    let domain = fft.domain_size();
+    let mut encoded_columns: Vec<Vec<M31>> =
+        (0..domain).map(|_| vec![M31::ZERO; phys_rows]).collect();
+    let active_rows = num_cols * h_len;
+    let mut row_idx = 0usize;
+    if active_rows >= 8 {
+        let mut batch = vec![M31::ZERO; 8 * domain];
+        while row_idx + 8 <= active_rows {
+            batch.fill(M31::ZERO);
+            for lane in 0..8 {
+                let src = &coeff_rows[row_idx + lane];
+                batch[lane * domain..lane * domain + src.len()].copy_from_slice(src);
+            }
+            fft.forward_eval_m31_batch8(&mut batch)
+                .map_err(VerifyError::from)?;
+            for (d, col) in encoded_columns.iter_mut().enumerate() {
+                for lane in 0..8 {
+                    col[row_idx + lane] = batch[lane * domain + d];
+                }
+            }
+            row_idx += 8;
+        }
+    }
+    let mut evals = vec![M31::ZERO; domain];
+    while row_idx < active_rows {
+        fft.forward_eval_m31(&coeff_rows[row_idx], &mut evals)
+            .map_err(VerifyError::from)?;
+        for (&v, col) in evals.iter().zip(&mut encoded_columns) {
+            col[row_idx] = v;
+        }
+        row_idx += 1;
+    }
+    let tree = SaltedMerkleTree512::build(wit_source_id, &encoded_columns, base_salts)
+        .map_err(VerifyError::from)?;
+    Ok(WitnessCommitment {
+        coeff_rows,
+        tree,
+        encoded_columns,
+    })
+}
+
+/// Encodes `OBRB` v1 fail-closed wire envelope containing the Stage B committed-output rounding
+/// proof, `V_W`, and compact 31-bit Circle-Ligerito witness PCS opening (`CompactL0Layout`).
+#[cfg(feature = "proving")]
+#[allow(clippy::too_many_arguments)]
+pub fn encode_obrb_v1(
+    proof: &StageBCommittedRoundingProof,
+    v_w: F,
+    flags: RegimeFlags,
+    wit_levels: &[LigeritoLevelSpec],
+    wit_source_ids: &[u32],
+    wit_l0_layout: CompactL0Layout,
+    wit_pcs: &PublicRecursiveProof<F>,
+    limits: &WireLimits,
+) -> Result<Vec<u8>, OboroError> {
+    if flags.contains(RegimeFlags::ZK_TV0) {
+        return Err(VerifyError::ConfidentialProfileUnavailable.into());
+    }
+    let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
+    let mut payload = vec![
+        proof.regime as u8,
+        proof.carry_depth as u8,
+        proof.u_limbs as u8,
+        flags.bits(),
+    ];
+    payload.extend_from_slice(&(proof.live_rows as u32).to_le_bytes());
+    payload.extend_from_slice(&(proof.k_width as u32).to_le_bytes());
+    payload.extend_from_slice(&proof.wit_root);
+    payload.extend_from_slice(&proof.mu_stack_root);
+    payload.extend_from_slice(&proof.pushforward_root);
+    write_f(&mut payload, v_w);
+
+    payload.extend_from_slice(&(proof.mu_16_sparse.len() as u32).to_le_bytes());
+    for &(val, count) in &proof.mu_16_sparse {
+        payload.extend_from_slice(&val.to_le_bytes());
+        payload.extend_from_slice(&count.to_le_bytes());
+    }
+    payload.extend_from_slice(&(proof.mu_14_sparse.len() as u32).to_le_bytes());
+    for &(val, count) in &proof.mu_14_sparse {
+        payload.extend_from_slice(&val.to_le_bytes());
+        payload.extend_from_slice(&count.to_le_bytes());
+    }
+    payload.extend_from_slice(&(proof.pushforwards.len() as u32).to_le_bytes());
+    for e in &proof.pushforwards {
+        payload.extend_from_slice(&e.key.to_le_bytes());
+        write_f(&mut payload, e.p_r);
+        write_f(&mut payload, e.p_rs);
+        write_f(&mut payload, e.p_ts);
+        write_f(&mut payload, e.p_lut);
+    }
+
+    payload.extend_from_slice(&(proof.unified_rounds.len() as u32).to_le_bytes());
+    for round in &proof.unified_rounds {
+        for &v in round {
+            write_f(&mut payload, v);
+        }
+    }
+    payload.extend_from_slice(&(proof.col_evals_at_s.len() as u32).to_le_bytes());
+    for &v in &proof.col_evals_at_s {
+        write_f(&mut payload, v);
+    }
+    write_gkr(&mut payload, &proof.range16_gkr);
+    payload.extend_from_slice(&(proof.col_evals_at_lut16.len() as u32).to_le_bytes());
+    for &v in &proof.col_evals_at_lut16 {
+        write_f(&mut payload, v);
+    }
+    write_gkr(&mut payload, &proof.cell_lut_gkr);
+    payload.extend_from_slice(&(proof.col_evals_at_cell.len() as u32).to_le_bytes());
+    for &v in &proof.col_evals_at_cell {
+        write_f(&mut payload, v);
+    }
+    match &proof.range14_gkr {
+        Some(gkr14) => {
+            payload.push(1);
+            write_gkr(&mut payload, gkr14);
+        }
+        None => payload.push(0),
+    }
+    payload.extend_from_slice(&(proof.col_evals_at_lut14.len() as u32).to_le_bytes());
+    for &v in &proof.col_evals_at_lut14 {
+        write_f(&mut payload, v);
+    }
+    payload.extend_from_slice(&(proof.fold_rounds.len() as u32).to_le_bytes());
+    for round in &proof.fold_rounds {
+        for &v in round {
+            write_f(&mut payload, v);
+        }
+    }
+
+    check_size(HEADER_BYTES + payload.len() + 4, cap)?;
+    let nested = WireLimits {
+        max_obp_bytes: cap - HEADER_BYTES - payload.len() - 4,
+        ..*limits
+    };
+    let len_at = payload.len();
+    payload.extend_from_slice(&0u32.to_le_bytes());
+    let body_start = payload.len();
+    wit_pcs.encode_compact_into(
+        wit_levels,
+        wit_source_ids,
+        SourceKind::M31,
+        Some(wit_l0_layout),
+        &nested,
+        &mut payload,
+    )?;
+    let pcs_len = payload.len() - body_start;
+    payload[len_at..len_at + 4].copy_from_slice(&(pcs_len as u32).to_le_bytes());
+
+    let mut frame = begin_frame(OBRB_MAGIC, 1, payload.len(), cap)?;
+    frame.extend_from_slice(&payload);
+    Ok(frame)
+}
+
+/// Decodes an `OBRB` v1 frame fail-closed into `(flags, v_w, StageBCommittedRoundingProof, pcs_body)`.
+pub fn decode_obrb_v1<'a>(
+    bytes: &'a [u8],
+    limits: &WireLimits,
+) -> Result<(RegimeFlags, F, StageBCommittedRoundingProof, &'a [u8]), OboroError> {
+    let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
+    let mut cur = open_frame(bytes, OBRB_MAGIC, 1, cap)?;
+    let regime = CarryRegime::from_u8(cur.read_u8()?)
+        .ok_or_else(|| invalid("unknown OBRB carry regime byte"))?;
+    let carry_depth = usize::from(cur.read_u8()?);
+    let u_limbs = usize::from(cur.read_u8()?);
+    let raw_flags = cur.read_u8()?;
+    let flags = RegimeFlags::from_bits_checked(raw_flags)
+        .ok_or(oboro_core::WireError::InvalidRegimeFlags { flags: raw_flags })?;
+    if flags.contains(RegimeFlags::ZK_TV0) {
+        return Err(VerifyError::ConfidentialProfileUnavailable.into());
+    }
+    if !(2..=MAX_CARRY_DEPTH).contains(&carry_depth) || u_limbs > (carry_depth - 1) / 2 {
+        return Err(invalid("OBRB carry_depth or u_limbs out of range"));
+    }
+    let live_rows = cur.read_u32()? as usize;
+    let k_width = cur.read_u32()? as usize;
+    if live_rows == 0 || live_rows > MAX_LOOKUP_PARTITION_SIZE {
+        return Err(invalid("OBRB live_rows out of range"));
+    }
+    if !(1..=MAX_NATIVE_DOT_LEN).contains(&k_width) {
+        return Err(invalid("OBRB k_width outside 1..=16384"));
+    }
+    let wit_root = cur.read_digest512()?;
+    let mu_stack_root = cur.read_digest512()?;
+    let pushforward_root = cur.read_digest512()?;
+    let v_w = read_f(&mut cur)?;
+
+    let read_sparse =
+        |cur: &mut WireCursor<'_>, max_entries: usize| -> Result<Vec<(u16, u32)>, OboroError> {
+            let len = cur.read_u32()? as usize;
+            if len > max_entries || cur.remaining() < len.saturating_mul(6) {
+                return Err(invalid(
+                    "OBRB sparse multiplicity count exceeds limit or remaining bytes",
+                ));
+            }
+            let mut out = Vec::with_capacity(len);
+            for _ in 0..len {
+                let val = u16::from_le_bytes(cur.read_exact(2)?.try_into().expect("two bytes"));
+                let cnt = cur.read_u32()?;
+                out.push((val, cnt));
+            }
+            Ok(out)
+        };
+    let mu_16_sparse = read_sparse(&mut cur, RANGE16_TABLE_LEN)?;
+    let mu_14_sparse = read_sparse(&mut cur, RANGE14_TABLE_LEN)?;
+
+    let pf_len = cur.read_u32()? as usize;
+    let pf_entry_bytes = 4 + 4 * F::WIRE_BYTES;
+    if pf_len == 0
+        || pf_len > MAX_STAGE_B_UNIQUE_GRIDS * RANGE16_TABLE_LEN
+        || cur.remaining() < pf_len.saturating_mul(pf_entry_bytes)
+    {
+        return Err(invalid(
+            "OBRB pushforward count exceeds limit or remaining bytes",
+        ));
+    }
+    let mut pushforwards = Vec::with_capacity(pf_len);
+    for _ in 0..pf_len {
+        let key = cur.read_u32()?;
+        let p_r = read_f(&mut cur)?;
+        let p_rs = read_f(&mut cur)?;
+        let p_ts = read_f(&mut cur)?;
+        let p_lut = read_f(&mut cur)?;
+        pushforwards.push(StageBPushforwardEntry {
+            key,
+            p_r,
+            p_rs,
+            p_ts,
+            p_lut,
+        });
+    }
+
+    let unified_len = cur.read_u32()? as usize;
+    if unified_len > 30 || cur.remaining() < unified_len.saturating_mul(4 * F::WIRE_BYTES) {
+        return Err(invalid(
+            "OBRB unified sumcheck depth exceeds 30 or remaining bytes",
+        ));
+    }
+    let mut unified_rounds = Vec::with_capacity(unified_len);
+    for _ in 0..unified_len {
+        unified_rounds.push([
+            read_f(&mut cur)?,
+            read_f(&mut cur)?,
+            read_f(&mut cur)?,
+            read_f(&mut cur)?,
+        ]);
+    }
+    let read_vec_f = |cur: &mut WireCursor<'_>, max_len: usize| -> Result<Vec<F>, OboroError> {
+        let len = cur.read_u32()? as usize;
+        if len > max_len || cur.remaining() < len.saturating_mul(F::WIRE_BYTES) {
+            return Err(invalid(
+                "OBRB scalar vector exceeds bound or remaining bytes",
+            ));
+        }
+        let mut out = Vec::with_capacity(len);
+        for _ in 0..len {
+            out.push(read_f(cur)?);
+        }
+        Ok(out)
+    };
+    let max_cols = 2 * MAX_CARRY_DEPTH + 5;
+    let col_evals_at_s = read_vec_f(&mut cur, max_cols)?;
+    let range16_gkr = read_gkr(&mut cur)?;
+    let col_evals_at_lut16 = read_vec_f(&mut cur, max_cols)?;
+    let cell_lut_gkr = read_gkr(&mut cur)?;
+    let col_evals_at_cell = read_vec_f(&mut cur, max_cols)?;
+    let has_r14 = cur.read_u8()?;
+    let range14_gkr = match has_r14 {
+        0 => None,
+        1 => Some(read_gkr(&mut cur)?),
+        _ => return Err(invalid("invalid OBRB range14 presence tag")),
+    };
+    let col_evals_at_lut14 = read_vec_f(&mut cur, max_cols)?;
+
+    let fold_len = cur.read_u32()? as usize;
+    if fold_len > 30 || cur.remaining() < fold_len.saturating_mul(3 * F::WIRE_BYTES) {
+        return Err(invalid(
+            "OBRB fold sumcheck depth exceeds 30 or remaining bytes",
+        ));
+    }
+    let mut fold_rounds = Vec::with_capacity(fold_len);
+    for _ in 0..fold_len {
+        fold_rounds.push([read_f(&mut cur)?, read_f(&mut cur)?, read_f(&mut cur)?]);
+    }
+
+    let pcs_len = cur.read_u32()? as usize;
+    if pcs_len == 0 || pcs_len != cur.remaining() {
+        return Err(invalid(
+            "OBRB witness PCS body length mismatch or trailing bytes",
+        ));
+    }
+    let pcs_body = cur.read_exact(pcs_len)?;
+    cur.ensure_empty(None)?;
+
+    Ok((
+        flags,
+        v_w,
+        StageBCommittedRoundingProof {
+            live_rows,
+            k_width,
+            regime,
+            carry_depth,
+            u_limbs,
+            wit_root,
+            mu_stack_root,
+            pushforward_root,
+            mu_16_sparse,
+            mu_14_sparse,
+            pushforwards,
+            unified_rounds,
+            col_evals_at_s,
+            range16_gkr,
+            col_evals_at_lut16,
+            cell_lut_gkr,
+            col_evals_at_cell,
+            range14_gkr,
+            col_evals_at_lut14,
+            fold_rounds,
+        },
+        pcs_body,
+    ))
+}
+
+impl Bf16ProjectionAnchor {
+    /// Issues a Stage B committed-output succinct BF16 projection receipt (`OBRB` v1 + compact
+    /// `OBPO` v3). ZERO `OBRY` served-output bytes and ZERO `OBPC` diagonal bytes are emitted;
+    /// `Y[p, o]` stays committed inside `wit_root` at column `y_col_index`.
+    #[cfg(feature = "proving")]
+    #[allow(clippy::too_many_arguments)]
+    pub fn prove_stage_b_committed_projection(
+        &self,
+        context: &PublicProjectionContext,
+        activations: &[Vec<u16>],
+        served_outputs: &[Vec<u16>],
+        diagonals_per_position: &[Vec<i32>],
+        backend: &dyn GpuKernelBackend,
+        packed_weights: &[i8],
+        weight_tree: &SaltedMerkleTree512,
+        weight_source: &dyn SourceColumns,
+        weight_successor_salts: Vec<Vec<[u8; 64]>>,
+        wit_levels: &[LigeritoLevelSpec],
+        wit_source_ids: &[u32],
+        wit_base_salts: Vec<[u8; 64]>,
+        wit_successor_salts: Vec<Vec<[u8; 64]>>,
+        force_wide23: bool,
+        limits: &WireLimits,
+    ) -> Result<StageBCommittedReceipt, OboroError> {
+        self.validate_portable(limits)?;
+        if activations.is_empty()
+            || activations.len() != served_outputs.len()
+            || activations.len() != diagonals_per_position.len()
+        {
+            return Err(invalid("Stage B projection position count mismatch"));
+        }
+        stage_b_interactive_error(self, activations.len(), wit_levels)?;
+        validate_recursive_geometry::<F>(wit_levels, wit_source_ids, SourceKind::M31, limits)?;
+
+        let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
+        let nested = WireLimits {
+            max_obp_bytes: cap - HEADER_BYTES,
+            ..*limits
+        };
+        let w_l0_layout = self.validate_portable_compact(&nested)?;
+
+        let mut grids = Vec::with_capacity(activations.len());
+        let mut pos_grids = Vec::with_capacity(activations.len());
+        for x in activations {
+            if x.len() != self.k {
+                return Err(invalid("Stage B activation width differs from tile"));
+            }
+            let g = Bf16DigitGrid::from_words(x)?;
+            pos_grids.push((
+                self.weight_grid.exponent() + g.exponent(),
+                self.weight_grid.len() + g.len() - 1,
+            ));
+            grids.push(g);
+        }
+        let hc = joint_context_digest(self, context, activations, &grids);
+        let row_bits = self.row_bits()?;
+        let r_pow2 = 1usize << row_bits;
+        let schedule = StageBGridSchedule::from_position_grids(&pos_grids, row_bits)?;
+
+        let mut flat_words = Vec::with_capacity(activations.len() * r_pow2);
+        let mut e0s = Vec::with_capacity(activations.len() * r_pow2);
+        let mut flat_diags = Vec::with_capacity(activations.len() * r_pow2);
+        for (((row_y, pos_diags), &(e0, width)), _) in served_outputs
+            .iter()
+            .zip(diagonals_per_position)
+            .zip(&pos_grids)
+            .zip(&grids)
+        {
+            if row_y.len() != self.rows || pos_diags.len() != self.rows * width {
+                return Err(invalid("Stage B output or diagonal row width mismatch"));
+            }
+            flat_words.extend_from_slice(row_y);
+            flat_words.resize(flat_words.len() + (r_pow2 - self.rows), 0x0000);
+            e0s.resize(e0s.len() + r_pow2, e0);
+            for d_row in pos_diags.chunks_exact(width) {
+                flat_diags.push(d_row.to_vec());
+            }
+            for _ in self.rows..r_pow2 {
+                flat_diags.push(vec![0i32; width]);
+            }
+        }
+
+        let inner =
+            build_carry_collapse_witness(&flat_diags, &e0s, self.k, &flat_words, force_wide23)?;
+        let sb_witness = StageBWitness::new(inner, &flat_words, &schedule)?;
+        let wit_l0_layout = witness_compact_l0_layout(
+            sb_witness.committed_column_count(),
+            sb_witness.inner.padded_rows,
+            wit_levels,
+        )?;
+        validate_recursive_geometry_compact::<F>(
+            wit_levels,
+            wit_source_ids,
+            SourceKind::M31,
+            Some(wit_l0_layout),
+            limits,
+        )?;
+
+        let wit_commit = commit_stage_b_witness_matrix(
+            &sb_witness,
+            wit_levels,
+            wit_source_ids[0],
+            wit_base_salts,
+        )?;
+        let wit_root = wit_commit.tree.root();
+
+        let flags = RegimeFlags::from_bits_checked(0).expect("Stage B public prototype flags");
+        let mut tr = init_stage_b_transcript(self, &hc, activations.len(), flags)?;
+
+        let mut weight_opening_data: Option<(Vec<F>, Vec<F>, Vec<F>)> = None;
+        let (v_w, sb_proof, open_claim) = prove_stage_b_committed_rounding(
+            &mut tr,
+            &sb_witness,
+            &schedule,
+            wit_root,
+            |r_idx, z| {
+                let (w_rows, w_cols) =
+                    build_weight_opening_vectors(self, activations, &grids, r_idx, z).map_err(
+                        |_| oboro_ir::IrError::InvalidCqis {
+                            reason: "failed to construct Stage B weight opening vectors",
+                        },
+                    )?;
+                let folded = backend
+                    .tensor_core_split_gemv_ext16(&w_rows, packed_weights, w_cols.len())
+                    .map_err(|_| oboro_ir::IrError::InvalidCqis {
+                        reason: "Stage B weight split GEMV failed",
+                    })?;
+                let v_w = F::dot(&folded, &w_cols);
+                weight_opening_data = Some((w_rows, w_cols, folded));
+                Ok(v_w)
+            },
+        )?;
+
+        let (wit_row_weights, wit_col_weights) = witness_pcs_weights(
+            sb_witness.committed_column_count(),
+            sb_witness.inner.padded_rows,
+            &open_claim.r_pcs,
+            open_claim.eta_col,
+            wit_levels,
+            wit_source_ids,
+            limits,
+        )?;
+        let phys_cols = 1usize << wit_levels[0].log_cols;
+        let mut wit_folded = vec![F::ZERO; phys_cols];
+        for (row, &rw) in wit_commit.coeff_rows.iter().zip(&wit_row_weights) {
+            if rw == F::ZERO {
+                continue;
+            }
+            for (dst, &cell) in wit_folded.iter_mut().zip(row.iter()) {
+                if cell != M31::ZERO {
+                    *dst += rw.scale_m31(cell);
+                }
+            }
+        }
+        let wit_claim = PublicRecursiveClaim {
+            levels: wit_levels,
+            source_ids: wit_source_ids,
+            source_kind: SourceKind::M31,
+            root: wit_root,
+            row_weights: &wit_row_weights,
+            running_weights: &wit_col_weights,
+            value: open_claim.value,
+        };
+        let wit_pcs_proof = wit_claim.open(
+            &mut tr,
+            &wit_folded,
+            &wit_commit.tree,
+            &wit_commit.encoded_columns,
+            wit_successor_salts,
+        )?;
+        let obrb = encode_obrb_v1(
+            &sb_proof,
+            v_w,
+            flags,
+            wit_levels,
+            wit_source_ids,
+            wit_l0_layout,
+            &wit_pcs_proof,
+            limits,
+        )?;
+
+        let (w_rows, w_cols, w_folded) = weight_opening_data.expect("compute_v_w ran");
+        let mut obpo_tr = init_stage_b_obpo3_transcript(
+            self,
+            &hc,
+            &wit_root,
+            &sb_proof.mu_stack_root,
+            &open_claim.pushforward_root,
+            &open_claim.r_idx,
+            open_claim.z,
+            v_w,
+            flags,
+        )?;
+        let w_pcs_proof = self
+            .claim(&w_rows, &w_cols, v_w)
+            .open_selected_with_encoder(
+                &mut obpo_tr,
+                &w_folded,
+                weight_tree,
+                |indices| weight_source.select(indices),
+                weight_successor_salts,
+                |log, width, row| Ok(encode_circle_extension_rows(backend, log, width, row)?),
+            )?;
+        let mut obpo = begin_frame(OBPO_MAGIC, 3, 0, cap)?;
+        w_pcs_proof.encode_compact_into(
+            &self.levels,
+            &self.source_ids,
+            SourceKind::M31,
+            Some(w_l0_layout),
+            &nested,
+            &mut obpo,
+        )?;
+        let obpo_payload = (obpo.len() - HEADER_BYTES) as u64;
+        obpo[8..16].copy_from_slice(&obpo_payload.to_le_bytes());
+
+        Ok(StageBCommittedReceipt { obrb, obpo })
+    }
+
+    /// Verifies a Stage B committed-output receipt (`OBRB` v1 + compact `OBPO` v3) WITHOUT reading
+    /// weights, diagonals, or served `OBRY` outputs, returning the authenticated [`StageBVerifiedCommitment`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn verify_stage_b_committed_projection(
+        &self,
+        context: &PublicProjectionContext,
+        activations: &[Vec<u16>],
+        receipt: &StageBCommittedReceipt,
+        wit_levels: &[LigeritoLevelSpec],
+        wit_source_ids: &[u32],
+        limits: &WireLimits,
+    ) -> Result<StageBVerifiedCommitment, OboroError> {
+        self.validate_portable(limits)?;
+        if activations.is_empty() {
+            return Err(invalid("empty Stage B activations"));
+        }
+        stage_b_interactive_error(self, activations.len(), wit_levels)?;
+        validate_recursive_geometry::<F>(wit_levels, wit_source_ids, SourceKind::M31, limits)?;
+
+        let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
+        let nested = WireLimits {
+            max_obp_bytes: cap - HEADER_BYTES,
+            ..*limits
+        };
+        let w_l0_layout = self.validate_portable_compact(&nested)?;
+
+        let mut grids = Vec::with_capacity(activations.len());
+        let mut pos_grids = Vec::with_capacity(activations.len());
+        for x in activations {
+            if x.len() != self.k {
+                return Err(invalid("Stage B activation width differs from tile"));
+            }
+            let g = Bf16DigitGrid::from_words(x)?;
+            pos_grids.push((
+                self.weight_grid.exponent() + g.exponent(),
+                self.weight_grid.len() + g.len() - 1,
+            ));
+            grids.push(g);
+        }
+        let hc = joint_context_digest(self, context, activations, &grids);
+        let row_bits = self.row_bits()?;
+        let schedule = StageBGridSchedule::from_position_grids(&pos_grids, row_bits)?;
+
+        let (flags, v_w, sb_proof, wit_pcs_body) = decode_obrb_v1(&receipt.obrb, limits)?;
+        let expected_live = schedule.live_rows()?;
+        if sb_proof.live_rows != expected_live || sb_proof.k_width != self.k {
+            return Err(invalid(
+                "OBRB live_rows or k_width disagrees with tile statement",
+            ));
+        }
+
+        let mut tr = init_stage_b_transcript(self, &hc, activations.len(), flags)?;
+        let open_claim = verify_stage_b_committed_rounding(&mut tr, &sb_proof, &schedule, v_w)?;
+
+        let padded_rows = sb_proof.live_rows.next_power_of_two();
+        let num_carries = sb_proof.carry_depth - 1;
+        let num_cols = sb_proof.u_limbs
+            + 2
+            + match sb_proof.regime {
+                CarryRegime::Narrow16 => num_carries,
+                CarryRegime::Wide23 => 2 * num_carries,
+            }
+            + 1; // +1 committed y_words column
+        let wit_l0_layout = witness_compact_l0_layout(num_cols, padded_rows, wit_levels)?;
+        validate_recursive_geometry_compact::<F>(
+            wit_levels,
+            wit_source_ids,
+            SourceKind::M31,
+            Some(wit_l0_layout),
+            limits,
+        )?;
+        let (wit_row_weights, wit_col_weights) = witness_pcs_weights(
+            num_cols,
+            padded_rows,
+            &open_claim.r_pcs,
+            open_claim.eta_col,
+            wit_levels,
+            wit_source_ids,
+            limits,
+        )?;
+        let wit_claim = PublicRecursiveClaim {
+            levels: wit_levels,
+            source_ids: wit_source_ids,
+            source_kind: SourceKind::M31,
+            root: sb_proof.wit_root,
+            row_weights: &wit_row_weights,
+            running_weights: &wit_col_weights,
+            value: open_claim.value,
+        };
+        wit_claim.verify_encoded_compact(&mut tr, wit_pcs_body, Some(wit_l0_layout), &nested)?;
+
+        let mut obpo_cur = open_frame(&receipt.obpo, OBPO_MAGIC, 3, cap)?;
+        let obpo_body = obpo_cur.read_exact(obpo_cur.remaining())?;
+        if obpo_body.is_empty() {
+            return Err(invalid("empty Stage B OBPO v3 weight opening body"));
+        }
+        let (w_rows, w_cols) = build_weight_opening_vectors(
+            self,
+            activations,
+            &grids,
+            &open_claim.r_idx,
+            open_claim.z,
+        )?;
+        let mut obpo_tr = init_stage_b_obpo3_transcript(
+            self,
+            &hc,
+            &sb_proof.wit_root,
+            &sb_proof.mu_stack_root,
+            &open_claim.pushforward_root,
+            &open_claim.r_idx,
+            open_claim.z,
+            v_w,
+            flags,
+        )?;
+        self.claim(&w_rows, &w_cols, v_w).verify_encoded_compact(
+            &mut obpo_tr,
+            obpo_body,
+            Some(w_l0_layout),
+            &nested,
+        )?;
+
+        Ok(StageBVerifiedCommitment {
+            wit_root: open_claim.wit_root,
+            pushforward_root: open_claim.pushforward_root,
+            y_col_index: open_claim.y_col_index,
+            live_rows: sb_proof.live_rows,
+            padded_rows,
+        })
+    }
+}
