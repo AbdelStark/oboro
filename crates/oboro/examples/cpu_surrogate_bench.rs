@@ -348,7 +348,7 @@ fn bench_sha512() -> (f64, f64, f64, f64) {
     let s1 = started.elapsed().as_secs_f64();
     let mb_s_1way = (total_bytes as f64 / (1024.0 * 1024.0)) / s1;
 
-    // 4-way parallel (exact OBORO-OBPC-frame-v3 4-run hashing pattern): 4 x 4 MiB = 16 MiB
+    // 4-way parallel (exact OBORO-OBPC-frame-v4 4-run hashing pattern): 4 x 4 MiB = 16 MiB
     let quarter = total_bytes / 4;
     let (a, rest) = buf.split_at(quarter);
     let (b, rest) = rest.split_at(quarter);

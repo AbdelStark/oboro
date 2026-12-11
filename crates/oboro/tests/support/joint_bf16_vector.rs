@@ -46,12 +46,11 @@ fn context(anchor: &Bf16ProjectionAnchor) -> [u8; 64] {
     h.finalize()
 }
 
-/// Both OBPC frames of the cohort's claims, written out bit by bit: the packed v2
-/// and the raw v1. After the header, each position holds, per diagonal, the
-/// width of the widest zigzag value and every row's value at that width, least
-/// significant bit first (v2), or the 32-bit sums (v1). No served word and no
-/// context travel: the verifier derives each word from its diagonals, and the
-/// opening absorbs the context beside the frame's digest.
+/// Both OBPC frames of the cohort's claims, written out bit by bit: the packed v3
+/// and the raw v1. On this two-row fixture (`n = 2`), Raw fixed-width is the
+/// canonical OBPC v3 mode for every nonzero column (and tag 0 for all-zero).
+/// No served word and no context travel: the verifier derives each word from its
+/// diagonals, and the opening absorbs the context beside the frame's digest.
 fn frames(diags: [&[i32]; 2]) -> [Vec<u8>; 2] {
     let rows = Y[0].len();
     let (mut packed, mut raw) = (Vec::new(), Vec::new());
@@ -75,7 +74,7 @@ fn frames(diags: [&[i32]; 2]) -> [Vec<u8>; 2] {
             packed.extend(block);
         }
     }
-    [(2, packed), (1, raw)].map(|(version, payload)| {
+    [(3, packed), (1, raw)].map(|(version, payload)| {
         let mut frame = b"OBPC".to_vec();
         frame.extend([version, 0, 0, 0]);
         frame.extend((payload.len() as u64).to_le_bytes());
@@ -84,7 +83,7 @@ fn frames(diags: [&[i32]; 2]) -> [Vec<u8>; 2] {
     })
 }
 
-/// The cohort's one canonical frame: v2 when that is shorter than v1, else v1.
+/// The cohort's one canonical frame: v3 when that is shorter than v1, else v1.
 fn frame(diags: [&[i32]; 2]) -> Vec<u8> {
     let [packed, raw] = frames(diags);
     if packed.len() < raw.len() {
@@ -97,7 +96,7 @@ fn frame(diags: [&[i32]; 2]) -> Vec<u8> {
 /// SHA-512 over a length and the SHA-512 of each of four runs of bytes.
 fn run_tree(length: u64, runs: [&[u8]; 4]) -> [u8; 64] {
     let mut h = Sha512::new();
-    h.update(b"OBORO-OBPC-frame-v3");
+    h.update(b"OBORO-OBPC-frame-v4");
     h.update(&length.to_le_bytes());
     for run in runs {
         h.update(&sha512(run));
@@ -284,11 +283,11 @@ fn nc_joint_bf16_design_vector_and_diagonal_binding() {
     // Frozen design vector, including both recursive PCS levels and all query draws.
     assert_eq!(frame.len(), 3374);
     assert_eq!(hex(&ctx), "6720e7e561ce7b66d7d4bc75fb8859cc47f6580535c657478b390bf1bf9821136c156b67c58feeef11709ccee5f17c9cac92b806000a0cd46227c365408c549b");
-    assert_eq!(hex(&st), "18c30fa143e7b6dc962656287dfcbac2530abe3553c4135edf7e411ae3e106725526a963f838bf5a337b7cb5f67462740b4a67841b628407f10ce19f8a25739e");
-    assert_eq!(hex(&r.to_le_bytes()), "b40ca60eb85d246d1198b470b83b422ce5d8115eca59a25b1cdb4d298d11933d467e8f2a36877d66830d5723443f9f5f02f7273c68fc417ac0ba984a054da245");
-    assert_eq!(hex(&z.to_le_bytes()), "72402f0d5cf6424e6a63305b3bc1cf33cf320f32725c771eb1eef139ae3fd71ba00ea856f924ef0f2615064d64b33d7993aa3c26de8588679d63056a900a5936");
-    assert_eq!(hex(&lambda.to_le_bytes()), "142cf873376a1a7ef1c1be35ea03bb631cf2d140438c4f673e3403512d41992b68c9a179c2d38c551fd63a410fbe4a7da9ae7a6c7e04f0367fcdd83d6696a164");
-    assert_eq!(hex(&sha512(&frame)), "0b9fb9c8d38bbde4641b783ce4cc32156d504bf7ff3628ca9709cd9069a38dbf6b9e8093a05f1cb1973d1c57bf5821c8774998ac65e7a883988dfed164e78610");
+    assert_eq!(hex(&st), "113c122c4e0cbab335ff39c6cf600c9df6f606cfa248f57453bd2001134a88b5fe1334d3886a6ec6e8e4d8e6777848ab5378a489dee73d625203dc0010c76ac4");
+    assert_eq!(hex(&r.to_le_bytes()), "704f636646a95e371f631b2161f990795e3c23214a47927c6c290e0f96dcc545bc7c8800ed69e80ca8ae613e59a8221a3e89ec47d8072e50ef621324f6d09421");
+    assert_eq!(hex(&z.to_le_bytes()), "b6d7aa5caf3e9c168a99c648260d96733173962fb3c33b0da343961fe4a58802ee97c40573e7696155bfdd60f352e9665e470300e21c9710c7bef909a72aba0c");
+    assert_eq!(hex(&lambda.to_le_bytes()), "081f2304200d3f7a1c19783fab36045cd2684d004d6937034aeed504339f086e63774f266312653455864741d6e4cf11b866f85b726f2e2056cec964c036f045");
+    assert_eq!(hex(&sha512(&frame)), "b91dd5bc0547dfffd95264c371a2d1a2cf1496bc6099313c7f15bf679593b87d639267dcf1e61e89c6cd1c5e16304dea07a321beda8922b5767250d9ca183e4d");
 
     // Replay the independently constructed frame at the actual verifier-only entry.
     let authorization = oboro::public_bf16_projection::PublicProjectionContext {
@@ -662,10 +661,31 @@ fn nc_joint_claims_digest_fixes_the_frame_its_runs_and_its_length() {
         logical.update(&sha512(&words(y)));
         logical.update(&sha512(&signed(diag)));
     }
-    // The rule this digest replaced: the frame carried the context digest ahead
-    // of the diagonals, under domain v2.
+    // The rule this digest replaced: OBPC v2 under domain v3, and OBPC v3 under domain v3.
+    let legacy_v2_domain_v3 = {
+        let mut f = canonical.clone();
+        f[4] = 2;
+        let mut h = Sha512::new();
+        h.update(b"OBORO-OBPC-frame-v3");
+        h.update(&(f.len() as u64).to_le_bytes());
+        for run in runs(&f, f.len() / 4) {
+            h.update(&sha512(run));
+        }
+        h.finalize()
+    };
+    let v3_under_legacy_domain_v3 = {
+        let mut h = Sha512::new();
+        h.update(b"OBORO-OBPC-frame-v3");
+        h.update(&n.to_le_bytes());
+        for run in [a, b, c, d] {
+            h.update(&sha512(run));
+        }
+        h.finalize()
+    };
+    // The earlier rule: the frame carried the context digest ahead of the diagonals, under domain v2.
     let with_context = {
         let mut f = canonical[..16].to_vec();
+        f[4] = 2;
         f[8..16].copy_from_slice(&((canonical.len() - 16 + 64) as u64).to_le_bytes());
         f.extend(ctx);
         f.extend(&canonical[16..]);
@@ -678,6 +698,14 @@ fn nc_joint_claims_digest_fixes_the_frame_its_runs_and_its_length() {
         h.finalize()
     };
     let forged = [
+        (
+            "the legacy OBPC v2 frame under domain v3",
+            legacy_v2_domain_v3,
+        ),
+        (
+            "the OBPC v3 frame under legacy domain v3",
+            v3_under_legacy_domain_v3,
+        ),
         ("the frame that carried its context", with_context),
         ("the raw encoding of the same claims", frame_digest(&raw)),
         ("the hash of the logical words", logical.finalize()),
@@ -993,7 +1021,7 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
     assert!(compressed
         .iter()
         .zip(&activations)
-        .all(|(c, x)| { c[4] == 2 && c.len() < anchor.joint_receipt_prefix_bytes(x).unwrap() }));
+        .all(|(c, x)| { c[4] == 3 && c.len() < anchor.joint_receipt_prefix_bytes(x).unwrap() }));
     verify(&all, &decoded, &opening).unwrap();
     // Any changed value bit in a diagonal block fails decoding or the opening.
     for at in 17..compressed[0].len() {
@@ -1004,8 +1032,9 @@ fn nc_reply_wide_opening_rejects_claims_it_did_not_absorb() {
             assert!(verify(&all, &decoded, &opening).is_err(), "byte {at}");
         }
     }
-    let first_width = 16;
-    for (offset, value) in [(first_width, 33), (4, 3), (7, 1)] {
+    let first_tag = 16;
+    // Reserved tag 129, legacy OBPC v2 header version 2, unsupported version 4, nonzero reserved byte 7.
+    for (offset, value) in [(first_tag, 129), (4, 2), (4, 4), (7, 1)] {
         let mut frame = compressed[0].clone();
         frame[offset] = value;
         assert!(decode(0, &frame).is_err());
@@ -1815,9 +1844,9 @@ fn nc_bf16_modular_alias_forged_opening_rejected() {
         .is_err());
 }
 
-/// OBPC v2 canonicality, `ClaimsReader` bounds, and malformed diagonal shapes.
+/// OBPC v3 canonicality, legacy v2 rejection, `ClaimsReader` bounds, and malformed diagonal shapes.
 #[test]
-fn nc_obpc_v2_canonicality_reader_limits_and_malformed_diagonals_rejected() {
+fn nc_obpc_v3_canonicality_reader_limits_and_malformed_diagonals_rejected() {
     use oboro::public_bf16_projection::{PublicProjectionContext, ReplyClaims};
 
     let (anchor, tree, columns, packed) = design_tile();
@@ -1843,7 +1872,22 @@ fn nc_obpc_v2_canonicality_reader_limits_and_malformed_diagonals_rejected() {
             anchor.finish_claims(reader).map_err(Box::new)
         };
 
-    // 1. Non-canonical OBPC v1 frame (when v2 is shorter) parses cleanly and its
+    // 0. Legacy OBPC v2 frame must be rejected fail-closed on both read_cohort_claims and claims_reader.
+    let legacy_v2 = wrap(2, &canonical[16..]);
+    assert!(matches!(
+        anchor.read_cohort_claims(&inputs, &legacy_v2, &limits),
+        Err(oboro::OboroError::Wire(
+            oboro_core::WireError::UnsupportedVersion { version: 2 }
+        ))
+    ));
+    assert!(matches!(
+        anchor.claims_reader(&legacy_v2, &limits),
+        Err(oboro::OboroError::Wire(
+            oboro_core::WireError::UnsupportedVersion { version: 2 }
+        ))
+    ));
+
+    // 1. Non-canonical OBPC v1 frame (when v3 is shorter) parses cleanly and its
     //    decoded diagonals normalize to the canonical opening digest.
     assert_eq!(
         anchor.read_cohort_claims(&inputs, &raw, &limits).unwrap(),
@@ -1860,7 +1904,7 @@ fn nc_obpc_v2_canonicality_reader_limits_and_malformed_diagonals_rejected() {
     nonminimal_payload.extend([2, 0x02]);
     // Position 1: copy exact encoded columns from canonical[20..].
     nonminimal_payload.extend_from_slice(&canonical[20..]);
-    let nonminimal = wrap(2, &nonminimal_payload);
+    let nonminimal = wrap(3, &nonminimal_payload);
     assert!(nonminimal.len() < raw.len());
     assert!(anchor
         .read_cohort_claims(&inputs, &nonminimal, &limits)
@@ -1868,14 +1912,12 @@ fn nc_obpc_v2_canonicality_reader_limits_and_malformed_diagonals_rejected() {
     assert!(replay_reader(&nonminimal, &inputs, &limits).is_err());
 
     // 3. Non-minimal bit width on an all-zero column: position 1, col 2 is [0, 0].
-    //    Encoding it as width = 1 with one zero byte instead of width = 0 must fail.
+    //    Encoding it as width = 1 with one zero byte instead of tag = 0 must fail.
     let mut zero_col_payload = canonical[16..].to_vec();
-    // In canonical: pos0 has col0 (1+1=2B), col1 (1+1=2B) -> 4B;
-    // pos1 has col0 (width 4 -> 1+1=2B), col1 (width 3 -> 1+1=2B), col2 (width 0 -> 1B).
     assert_eq!(zero_col_payload[8], 0);
     zero_col_payload[8] = 1;
     zero_col_payload.push(0);
-    let nonminimal_zero = wrap(2, &zero_col_payload);
+    let nonminimal_zero = wrap(3, &zero_col_payload);
     assert!(nonminimal_zero.len() < raw.len());
     assert!(anchor
         .read_cohort_claims(&inputs, &nonminimal_zero, &limits)
@@ -1892,17 +1934,17 @@ fn nc_obpc_v2_canonicality_reader_limits_and_malformed_diagonals_rejected() {
         .is_err());
     assert!(replay_reader(&bad_pad, &inputs, &limits).is_err());
 
-    // 5. Non-shortening OBPC v2 frame (v2.len() >= raw.len()): inflate all 5 columns
-    //    with huge values so v2 needs 1+8=9 bytes per column (45B > 40B raw), and
-    //    verify OBPC v2 is rejected even when every column is individually canonical!
+    // 5. Non-shortening OBPC v3 frame (v3.len() >= raw.len()): inflate all 5 columns
+    //    with huge values so v3 needs 1+8=9 bytes per column (45B > 40B raw), and
+    //    verify OBPC v3 is rejected even when every column is individually canonical!
     let huge0 = [1 << 29, 1 << 29, 1 << 29, 1 << 29];
     let huge1 = [1 << 29; 6];
-    let [huge_v2, huge_v1] = frames([&huge0, &huge1]);
-    assert!(huge_v2.len() >= huge_v1.len());
+    let [huge_v3, huge_v1] = frames([&huge0, &huge1]);
+    assert!(huge_v3.len() >= huge_v1.len());
     assert!(anchor
-        .read_cohort_claims(&inputs, &huge_v2, &limits)
+        .read_cohort_claims(&inputs, &huge_v3, &limits)
         .is_err());
-    assert!(replay_reader(&huge_v2, &inputs, &limits).is_err());
+    assert!(replay_reader(&huge_v3, &inputs, &limits).is_err());
 
     // 6. Empty 0-position OBPC v1 frame must be rejected by finish_claims.
     let empty_v1 = wrap(1, &[]);
@@ -1990,5 +2032,356 @@ fn nc_obpc_v2_canonicality_reader_limits_and_malformed_diagonals_rejected() {
         assert!(anchor
             .verify_reply_opening(&cohorts, &obpo, &limits)
             .is_err());
+    }
+}
+
+/// Constructive negative controls for all five OBPC v3 hybrid block modes
+/// (Zero, Raw, PFOR-Index, PFOR-Bitmap, Split-Stream Escaped Rice):
+/// enforces strict per-block canonicality, total tie-breaking, disjoint
+/// PFOR index/bitmap bounds, u32 shift-overflow rejection, ragged-row
+/// bitmap/padding rejection, and reserved-tag rejection on both
+/// `read_cohort_claims` and streaming `ClaimsReader`.
+#[test]
+fn nc_obpc_v3_hybrid_modes_overflow_and_canonicality_rejected() {
+    let make_anchor =
+        |rows: usize, low_output_bits: u32, l0_r: u32, l0_c: u32, l1_r: u32, l1_c: u32| {
+            Bf16ProjectionAnchor {
+                root: [0; 64],
+                raw_sha512: [0; 64],
+                weight_grid: Bf16DigitGrid::from_descriptor(0, 1).unwrap(),
+                rows,
+                k: 4,
+                low_output_bits,
+                levels: vec![
+                    LigeritoLevelSpec {
+                        level: 0,
+                        log_rows: l0_r,
+                        log_cols: l0_c,
+                        blowup_bits: 1,
+                        cap_depth: 2,
+                        q_queries: 1800,
+                    },
+                    LigeritoLevelSpec {
+                        level: 1,
+                        log_rows: l1_r,
+                        log_cols: l1_c,
+                        blowup_bits: 1,
+                        cap_depth: 2,
+                        q_queries: 1800,
+                    },
+                ],
+                source_ids: vec![19, 20],
+            }
+        };
+    let anchor256 = make_anchor(256, 4, 4, 6, 2, 4);
+    let anchor19 = make_anchor(19, 2, 3, 4, 2, 2);
+    let anchor16 = make_anchor(16, 2, 2, 4, 2, 2);
+    let anchor8 = make_anchor(8, 1, 2, 3, 1, 2);
+    let limits = WireLimits::default();
+    let x = vec![vec![0x3f80u16; 4]]; // grid (0, 1) -> width = 1 diagonal column
+
+    let wrap = |version: u8, payload: &[u8]| -> Vec<u8> {
+        let mut out = vec![b'O', b'B', b'P', b'C', version, 0, 0, 0];
+        out.extend((payload.len() as u64).to_le_bytes());
+        out.extend_from_slice(payload);
+        out
+    };
+    let check_both_reject = |anchor: &Bf16ProjectionAnchor, frame: &[u8], label: &str| {
+        assert!(
+            anchor.read_cohort_claims(&x, frame, &limits).is_err(),
+            "read_cohort_claims accepted {label}"
+        );
+        let stream_ok = (|| -> Result<(), Box<oboro::OboroError>> {
+            let mut r = anchor.claims_reader(frame, &limits).map_err(Box::new)?;
+            anchor
+                .read_position(&mut r, &x[0], &limits)
+                .map_err(Box::new)?;
+            anchor.finish_claims(r).map_err(Box::new)
+        })()
+        .is_ok();
+        assert!(!stream_ok, "claims_reader accepted {label}");
+    };
+    let check_both_accept =
+        |anchor: &Bf16ProjectionAnchor, frame: &[u8], expected: &[i32], label: &str| {
+            let got = anchor
+                .read_cohort_claims(&x, frame, &limits)
+                .unwrap_or_else(|e| panic!("read_cohort_claims rejected {label}: {e}"));
+            assert_eq!(got, vec![expected.to_vec()], "{label}");
+            let mut r = anchor.claims_reader(frame, &limits).unwrap();
+            anchor.read_position(&mut r, &x[0], &limits).unwrap();
+            anchor.finish_claims(r).unwrap();
+        };
+
+    // 1. Canonical PFOR-Index (tag=33, low=0, exc_count=1, high_bits=0, idx=42) accepted.
+    let mut sparse_expected = vec![0i32; 256];
+    sparse_expected[42] = -1; // zigzag 1
+    let canon_pfor_idx = wrap(3, &[33, 1, 0, 42]);
+    check_both_accept(
+        &anchor256,
+        &canon_pfor_idx,
+        &sparse_expected,
+        "canon PFOR-Index",
+    );
+
+    // 1a. Same sparse values encoded as valid-structure Raw 1-bit MUST be rejected (non-canonical mode).
+    let mut raw_sparse = vec![0u8; 33];
+    raw_sparse[0] = 1;
+    raw_sparse[1 + 42 / 8] = 1 << (42 % 8);
+    check_both_reject(
+        &anchor256,
+        &wrap(3, &raw_sparse),
+        "noncanonical Raw for sparse PFOR-Index",
+    );
+
+    // 1b. Same sparse values encoded as PFOR-Bitmap MUST be rejected (exc_count=1, 1+1 < 32).
+    let mut bmp_sparse = vec![0u8; 2 + 32];
+    bmp_sparse[0] = 65; // PFOR-Bitmap low=0
+    bmp_sparse[1] = 0; // high_bits=0
+    bmp_sparse[2 + 42 / 8] = 1 << (42 % 8);
+    check_both_reject(
+        &anchor256,
+        &wrap(3, &bmp_sparse),
+        "PFOR-Bitmap below bitmap threshold",
+    );
+
+    // 1c. PFOR-Index structural & overflow rejections on n=256, n=19, n=16:
+    check_both_reject(&anchor256, &wrap(3, &[33, 0, 0]), "PFOR-Index exc_count==0");
+    // exc_count = 31 on n=256 -> 31 + 2 = 33 > 32 (disjointness violation: must use Bitmap!)
+    let mut idx_too_many = vec![33, 31, 0];
+    idx_too_many.extend(0..31u8);
+    check_both_reject(
+        &anchor256,
+        &wrap(3, &idx_too_many),
+        "PFOR-Index exc_count+2 > bitmap_bytes",
+    );
+    // Duplicate / unsorted indices
+    check_both_reject(
+        &anchor256,
+        &wrap(3, &[33, 2, 0, 5, 5]),
+        "PFOR-Index duplicate index",
+    );
+    check_both_reject(
+        &anchor256,
+        &wrap(3, &[33, 2, 0, 6, 5]),
+        "PFOR-Index descending index",
+    );
+    // Non-minimal high_bits (high_bits=1 with all h=0)
+    check_both_reject(
+        &anchor256,
+        &wrap(3, &[33, 1, 1, 42, 0]),
+        "PFOR-Index non-minimal high_bits",
+    );
+    // Non-zero high trailing pad bit (exc=1, high_bits=1, h=1 -> bit 0 set, bit 7 stray pad)
+    check_both_reject(
+        &anchor256,
+        &wrap(3, &[33, 1, 1, 42, 0x81]),
+        "PFOR-Index nonzero high pad",
+    );
+    // Out-of-bounds index 19 on ragged n=19 (bitmap_bytes=3, exc=1 -> 1+2<=3 legal count, OOB idx)
+    check_both_reject(
+        &anchor19,
+        &wrap(3, &[33, 1, 0, 19]),
+        "PFOR-Index OOB index on n=19",
+    );
+    // PFOR-Index impossible for n=16 (bitmap_bytes=2 -> exc+2<=2 => exc==0)
+    check_both_reject(&anchor16, &wrap(3, &[33, 1, 0, 0]), "PFOR-Index on n=16");
+    // PFOR-Index u32 shift overflow: low=31, exc=1, high_bits=1, h=1 -> (1+1)<<31 = 2^32!
+    let mut idx_overflow = vec![33 + 31, 1, 1];
+    idx_overflow.extend(vec![0u8; (256 * 31usize).div_ceil(8)]);
+    idx_overflow.extend([0, 1]);
+    check_both_reject(
+        &anchor256,
+        &wrap(3, &idx_overflow),
+        "PFOR-Index u32 overflow",
+    );
+
+    // 2. Canonical PFOR-Bitmap (n=256, exc_count=31 -> 31+1 == 32 >= bitmap_bytes,
+    //    value +1 -> zigzag 2 -> h=1, high_bits=1 -> 38 B vs Raw 65 B & Rice 41 B) accepted.
+    let mut bmp_expected = vec![0i32; 256];
+    let mut bmp_payload = vec![65u8, 1]; // tag=65 (low=0), high_bits=1
+    let mut bitmap = [0u8; 32];
+    for r in 0..31 {
+        bmp_expected[r] = 1; // zigzag 2 -> h = 1
+        bitmap[r / 8] |= 1 << (r % 8);
+    }
+    bmp_payload.extend_from_slice(&bitmap);
+    bmp_payload.extend_from_slice(&[0xff, 0xff, 0xff, 0x7f]); // 31 ones, top pad bit 0
+    check_both_accept(
+        &anchor256,
+        &wrap(3, &bmp_payload),
+        &bmp_expected,
+        "canon PFOR-Bitmap",
+    );
+
+    // 2a. Nonzero trailing pad bit in PFOR-Bitmap high payload (bit 31 set) rejected.
+    let mut bmp_bad_high_pad = bmp_payload.clone();
+    *bmp_bad_high_pad.last_mut().unwrap() = 0xff;
+    check_both_reject(
+        &anchor256,
+        &wrap(3, &bmp_bad_high_pad),
+        "PFOR-Bitmap nonzero high pad",
+    );
+
+    // 2b. PFOR-Bitmap structural rejections:
+    // exc_count == 0
+    let mut bmp_zero = vec![65u8, 0];
+    bmp_zero.extend([0u8; 32]);
+    check_both_reject(&anchor256, &wrap(3, &bmp_zero), "PFOR-Bitmap exc_count==0");
+    // exc_count == n (all bits set on n=8)
+    check_both_reject(
+        &anchor8,
+        &wrap(3, &[65, 0, 0xff]),
+        "PFOR-Bitmap exc_count==n",
+    );
+    // Nonzero unused high bitmap bit on ragged n=19 (byte 2 only uses bits 0..3; bit 3 = row 19 invalid!)
+    check_both_reject(
+        &anchor19,
+        &wrap(3, &[65, 0, 0x03, 0x00, 0x08]),
+        "PFOR-Bitmap ragged pad bit",
+    );
+    // Non-minimal high_bits on PFOR-Bitmap
+    let mut bmp_nonmin = vec![65u8, 1];
+    bmp_nonmin.extend_from_slice(&bitmap);
+    bmp_nonmin.extend([0u8; 4]);
+    check_both_reject(
+        &anchor256,
+        &wrap(3, &bmp_nonmin),
+        "PFOR-Bitmap non-minimal high_bits",
+    );
+    // PFOR-Bitmap u32 shift overflow on n=8 (low=31, high_bits=1, bmp=0x01, h=1 -> (1+1)<<31 = 2^32)
+    let mut bmp_overflow = vec![65 + 31, 1];
+    bmp_overflow.extend([0u8; 31]); // 8*31/8 = 31 low bytes
+    bmp_overflow.extend([0x01, 0x01]);
+    check_both_reject(
+        &anchor8,
+        &wrap(3, &bmp_overflow),
+        "PFOR-Bitmap u32 overflow",
+    );
+
+    // 3. Escaped-Rice structural & overflow rejections:
+    // 3a. Non-escaped quotient u32 overflow: k=31, n=8, row 0 unary q=2 (0b0000_0100) -> 2<<31 = 2^32!
+    let mut rice_q_ovf = vec![97 + 31];
+    rice_q_ovf.extend([0u8; 31]); // 8*31/8 = 31 low bytes
+    rice_q_ovf.extend([0b1111_1100, 0x03]); // row 0 q=2 (3b: 001), rows 1..7 q=0 (7b: 1111111)
+    check_both_reject(
+        &anchor8,
+        &wrap(3, &rice_q_ovf),
+        "Escaped-Rice quotient u32 overflow",
+    );
+    // 3b. Escaped quotient u32 overflow: k=29, n=8, row 0 escaped (8 zeros), esc_bits=0 -> 8<<29 = 2^32!
+    let mut rice_e_ovf = vec![97 + 29];
+    rice_e_ovf.extend([0u8; 29]); // 8*29/8 = 29 low bytes
+    rice_e_ovf.extend([0x00, 0x7f, 0x00]); // row 0 escaped (8b), rows 1..7 q=0 (7b), esc_bits=0
+    check_both_reject(
+        &anchor8,
+        &wrap(3, &rice_e_ovf),
+        "Escaped-Rice escape u32 overflow",
+    );
+    // 3c. Nonzero unary pad bit (n=8, k=0, 8 rows q=0 -> 8 bits 0xff; n=19, 19 bits -> 3 bytes, bit 3 of byte 2 stray!)
+    check_both_reject(
+        &anchor19,
+        &wrap(3, &[97, 0xff, 0xff, 0x87]),
+        "Escaped-Rice nonzero unary pad",
+    );
+    // 3d. Stray esc_bits byte when n_esc == 0 (causes trailing byte error!)
+    check_both_reject(
+        &anchor8,
+        &wrap(3, &[97, 0xff, 0x00]),
+        "Escaped-Rice stray esc_bits with n_esc==0",
+    );
+    // 3e. Truncated unary stream (only 1 byte for 19 rows)
+    check_both_reject(
+        &anchor19,
+        &wrap(3, &[97, 0xff]),
+        "Escaped-Rice truncated unary",
+    );
+
+    // 4. Exact 4-way 6-byte tie on n=8: z = [16, 15, 15, 3, 3, 3, 3, 3] -> Raw wins; all 3 tied modes rejected!
+    let tie_expected = [8i32, -8, -8, -2, -2, -2, -2, -2];
+    // Canonical Raw(bits=5): 8*5 = 40 bits = 5 bytes
+    let mut raw5_bits = 0u64;
+    for (i, &z) in [16u32, 15, 15, 3, 3, 3, 3, 3].iter().enumerate() {
+        raw5_bits |= u64::from(z) << (5 * i);
+    }
+    let b = raw5_bits.to_le_bytes();
+    let canon_tie_raw = wrap(3, &[5, b[0], b[1], b[2], b[3], b[4]]);
+    check_both_accept(
+        &anchor8,
+        &canon_tie_raw,
+        &tie_expected,
+        "4-way tie canonical Raw",
+    );
+    // Tied PFOR-Bitmap(low=2, high_bits=2), Rice(k0=2), Rice(k1=3) MUST all be rejected!
+    check_both_reject(
+        &anchor8,
+        &wrap(3, &[67, 2, 0xfc, 0xff, 0x07, 0x2b]),
+        "4-way tie loser PFOR-Bitmap",
+    );
+    check_both_reject(
+        &anchor8,
+        &wrap(3, &[99, 0xfc, 0xff, 0x10, 0xf1, 0x03]),
+        "4-way tie loser Rice k0",
+    );
+    let low3: u32 = (7 << 3) | (7 << 6) | (3 << 9) | (3 << 12) | (3 << 15) | (3 << 18) | (3 << 21);
+    let lb = low3.to_le_bytes();
+    check_both_reject(
+        &anchor8,
+        &wrap(3, &[100, lb[0], lb[1], lb[2], 0xd4, 0x0f]),
+        "4-way tie loser Rice k1",
+    );
+
+    // 5. Reserved tags 129..=255 rejected.
+    for tag in [129u8, 192, 255] {
+        check_both_reject(&anchor8, &wrap(3, &[tag]), "reserved tag");
+    }
+
+    // 6. Prover-generated Escaped-Rice (with and without escapes) verifies and rejects non-canonical Raw/wrong-k.
+    #[cfg(feature = "proving")]
+    {
+        let mut smooth = Vec::with_capacity(256);
+        for r in 0..256 {
+            let z = match r % 8 {
+                0..=3 => (r % 16) as u32,
+                4..=5 => 16 + (r % 16) as u32,
+                6 => 32 + (r % 16) as u32,
+                _ => 48 + (r % 16) as u32,
+            };
+            smooth.push(((z >> 1) as i32) ^ -((z & 1) as i32));
+        }
+        smooth[5] = 250; // triggers escape tail
+        let (canon_rice, _) = anchor256
+            .claims_frame(&x, &[smooth.clone()], &limits)
+            .unwrap();
+        assert_eq!(canon_rice[4], 3);
+        assert!(
+            (97..=128).contains(&canon_rice[16]),
+            "expected Escaped-Rice tag"
+        );
+        check_both_accept(&anchor256, &canon_rice, &smooth, "prover Escaped-Rice");
+
+        // Same values encoded as valid-structure Raw 9-bit (1 + 256*9/8 = 289 B < 1024 B raw v1) MUST fail!
+        let mut raw9 = vec![0u8; 1 + 288];
+        raw9[0] = 9;
+        for (r, &v) in smooth.iter().enumerate() {
+            let z = ((v as u32) << 1) ^ ((v >> 31) as u32);
+            for bit in 0..9 {
+                let pos = r * 9 + bit;
+                raw9[1 + pos / 8] |= (((z >> bit) & 1) as u8) << (pos % 8);
+            }
+        }
+        check_both_reject(
+            &anchor256,
+            &wrap(3, &raw9),
+            "noncanonical Raw for Escaped-Rice block",
+        );
+
+        // Also test non-canonical OBPC v1 frame for the same smooth claims -> accepted by both readers!
+        let raw_v1 = wrap(1, &signed(&smooth));
+        check_both_accept(
+            &anchor256,
+            &raw_v1,
+            &smooth,
+            "OBPC v1 fallback normalization",
+        );
     }
 }

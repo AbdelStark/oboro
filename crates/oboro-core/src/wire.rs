@@ -356,6 +356,11 @@ impl<'a> WireCursor<'a> {
         self.buf.len()
     }
 
+    /// Returns a read-only view of the unread bytes without advancing the cursor.
+    pub const fn remaining_bytes(&self) -> &'a [u8] {
+        self.buf
+    }
+
     /// Requires exact consumption. Supply the section ID for an inner cursor.
     pub fn ensure_empty(&self, section_id: Option<u8>) -> Result<(), WireError> {
         let remaining = self.remaining();

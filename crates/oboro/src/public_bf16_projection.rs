@@ -33,7 +33,7 @@ mod joint;
 mod packed;
 pub mod profile;
 mod wire;
-pub(crate) use joint::raw_claims_frame_digest;
+pub(crate) use joint::{raw_claims_frame_digest, CLAIMS_PACKED_VERSION};
 pub use joint::{ClaimsReader, ReplyClaims, MAX_REPLY_COHORTS, MAX_SESSION_REPLIES};
 pub use wire::PublicProjectionContext;
 

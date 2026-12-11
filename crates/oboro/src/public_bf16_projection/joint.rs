@@ -1,7 +1,9 @@
 //! OBPR v2 for one registered source tile and all positions of an ordered request.
 //! A reply longer than one cohort keeps one OBPC claims frame per cohort and opens
 //! the tile once, in an OBPO frame, for every position of every cohort.
-use super::wire::{begin_frame, check_size, invalid, open_frame, HEADER_BYTES, RECEIPT, TAG_BYTES};
+#[cfg(feature = "proving")]
+use super::wire::begin_frame;
+use super::wire::{check_size, invalid, open_frame, HEADER_BYTES, RECEIPT, TAG_BYTES};
 use super::*;
 use oboro_pcs::{interlevel::composed_recursive_error, udr::require_policy3_security};
 
@@ -12,6 +14,8 @@ pub const MAX_REPLY_COHORTS: usize = 32;
 pub const MAX_SESSION_REPLIES: usize = 5;
 const MAX_SESSION_COHORTS: usize = MAX_SESSION_REPLIES * MAX_REPLY_COHORTS;
 const CLAIMS: [u8; 4] = *b"OBPC";
+/// Canonical packed OBPC claims frame version (hybrid 256-row block codec).
+pub(crate) const CLAIMS_PACKED_VERSION: u8 = 3;
 const OPENING: [u8; 4] = *b"OBPO";
 const MAX_FRAME: usize = 32 << 20;
 const MAX_INPUT_DIGITS: u32 = 38;
@@ -132,6 +136,8 @@ pub struct ClaimsReader<'a> {
     /// Bytes of the raw (v1) frame of the positions read so far.
     raw: usize,
     positions: usize,
+    /// Reusable per-position diagonal buffer to avoid heap churn across positions.
+    scratch: Vec<i32>,
 }
 
 /// A cohort with its context digest and digit grids fixed.
@@ -154,36 +160,54 @@ impl Bound<'_> {
         }
     }
 
-    fn frame(&self, rows: usize, cap: usize) -> Result<Vec<u8>, OboroError> {
-        claims_frame_bytes(self.diagonals, rows, self.prefix - TAG_BYTES, cap)
+    fn write_frame_into(
+        &self,
+        frame: &mut Vec<u8>,
+        rows: usize,
+        cap: usize,
+    ) -> Result<(), OboroError> {
+        write_claims_frame(frame, self.diagonals, rows, self.prefix - TAG_BYTES, cap)
     }
 }
 
-/// A cohort's OBPC frame: its packed diagonals (v2) when that is shorter than
-/// the raw frame of `raw` bytes (v1). Each cohort has exactly one such frame. It
-/// carries no context: the transcript absorbs the context digest beside the
-/// frame's digest, so a frame exists as soon as the cohort's activations do.
-fn claims_frame_bytes(
+/// Write a cohort's canonical OBPC frame into `frame`: its packed diagonals (v3)
+/// when strictly shorter than the raw frame of `raw` bytes (v1), else raw v1.
+/// Each cohort has exactly one such frame. It carries no context: the transcript
+/// absorbs the context digest beside the frame's digest, so a frame exists as soon
+/// as the cohort's activations do.
+fn write_claims_frame(
+    frame: &mut Vec<u8>,
     diagonals: &[Vec<i32>],
     rows: usize,
     raw: usize,
     cap: usize,
-) -> Result<Vec<u8>, OboroError> {
-    let mut frame = begin_frame(CLAIMS, 2, 0, cap)?;
+) -> Result<(), OboroError> {
+    let raw_payload = raw
+        .checked_sub(HEADER_BYTES)
+        .ok_or_else(|| invalid("projection frame size overflow"))?;
+    check_size(raw, cap)?;
+    frame.clear();
     frame.reserve(raw / 2);
+    frame.extend_from_slice(&CLAIMS);
+    frame.extend_from_slice(&[CLAIMS_PACKED_VERSION, 0, 0, 0]);
+    frame.extend_from_slice(&0u64.to_le_bytes());
     let packed = diagonals
         .iter()
-        .all(|sums| packed::write(&mut frame, sums, sums.len() / rows, raw));
+        .all(|sums| packed::write(frame, sums, sums.len() / rows, raw));
     if packed {
         let payload = (frame.len() - HEADER_BYTES) as u64;
         frame[8..16].copy_from_slice(&payload.to_le_bytes());
-        return Ok(frame);
+        return Ok(());
     }
-    let mut frame = begin_frame(CLAIMS, 1, raw - HEADER_BYTES, cap)?;
+    frame.clear();
+    frame.reserve(raw);
+    frame.extend_from_slice(&CLAIMS);
+    frame.extend_from_slice(&[1, 0, 0, 0]);
+    frame.extend_from_slice(&(raw_payload as u64).to_le_bytes());
     for n in diagonals.iter().flatten() {
-        frame.extend(n.to_le_bytes());
+        frame.extend_from_slice(&n.to_le_bytes());
     }
-    Ok(frame)
+    Ok(())
 }
 
 /// SHA-512 of a claims frame as a tree of one fixed shape: four runs of its bytes
@@ -199,7 +223,7 @@ fn frame_digest(frame: &[u8]) -> [u8; 64] {
     let (b, rest) = rest.split_at(quarter);
     let (c, d) = rest.split_at(quarter);
     let mut h = Sha512::new();
-    h.update(b"OBORO-OBPC-frame-v3");
+    h.update(b"OBORO-OBPC-frame-v4");
     h.update(&(frame.len() as u64).to_le_bytes());
     for part in oboro_core::sha512::sha512_four_with::<crate::PublicWordCompressor>([a, b, c, d]) {
         h.update(&part);
@@ -309,8 +333,14 @@ impl Bf16ProjectionAnchor {
         h.finalize()
     }
 
-    /// Encode the cohort's frame. An opening absorbs the digest of these bytes.
-    fn cohort_frame(&self, c: &Bound, cap: usize) -> Result<Vec<u8>, OboroError> {
+    /// Encode the cohort's canonical frame into a reusable scratch buffer.
+    /// An opening absorbs the digest of these bytes.
+    fn cohort_frame_into(
+        &self,
+        c: &Bound,
+        cap: usize,
+        frame: &mut Vec<u8>,
+    ) -> Result<(), OboroError> {
         let dw = self.weight_grid.len();
         if c.diagonals.len() != c.activations.len()
             || c.diagonals
@@ -321,9 +351,9 @@ impl Bf16ProjectionAnchor {
             return Err(invalid("joint claims omit or add a position or diagonal"));
         }
         let started = profile::start();
-        let frame = c.frame(self.rows, cap);
+        let res = c.write_frame_into(frame, self.rows, cap);
         profile::add(profile::CLAIMS_ENCODE, started);
-        frame
+        res
     }
 
     /// Enforce exact M31 integer-faithfulness bounds on every reported diagonal
@@ -394,29 +424,52 @@ impl Bf16ProjectionAnchor {
         Ok(words)
     }
 
-    /// Every cohort's frame digest, in order, and the frames themselves when
-    /// `keep` asks for them. Workers only see immutable claims.
-    #[allow(clippy::type_complexity)]
-    fn claims_frames(
+    /// Every cohort's canonical frame digest, in order. When `precomputed` carries
+    /// `Some(digest)` for a cohort whose verified canonical OBPC v3 bytes were
+    /// already hashed, that digest is reused directly without re-encoding.
+    fn claims_digests(
         &self,
         cohorts: &[Bound],
         workers: usize,
         cap: usize,
-        keep: bool,
-    ) -> Result<(Vec<[u8; 64]>, Vec<Vec<u8>>), OboroError> {
-        let chunks = ordered_chunks(cohorts, workers, |chunk| {
+        precomputed: Option<&[Option<[u8; 64]>]>,
+    ) -> Result<Vec<[u8; 64]>, OboroError> {
+        if let Some(digests) = precomputed {
+            if digests.len() != cohorts.len() {
+                return Err(invalid("precomputed claims digest count mismatch"));
+            }
+        }
+        let items: Vec<(&Bound, Option<[u8; 64]>)> = cohorts
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (c, precomputed.and_then(|d| d[i])))
+            .collect();
+        let chunks = ordered_chunks(&items, workers, |chunk| {
+            let mut frame = Vec::new();
             chunk
                 .iter()
-                .map(|c| {
-                    let frame = self.cohort_frame(c, cap)?;
+                .map(|&(c, pre)| {
+                    if let Some(digest) = pre {
+                        #[cfg(debug_assertions)]
+                        {
+                            self.cohort_frame_into(c, cap, &mut frame)?;
+                            debug_assert_eq!(
+                                frame_digest(&frame),
+                                digest,
+                                "verified OBPC v3 frame digest diverged from canonical re-encoding"
+                            );
+                        }
+                        return Ok(digest);
+                    }
+                    self.cohort_frame_into(c, cap, &mut frame)?;
                     let started = profile::start();
                     let digest = frame_digest(&frame);
                     profile::add(profile::CLAIMS_HASH, started);
-                    Ok((digest, if keep { frame } else { Vec::new() }))
+                    Ok(digest)
                 })
                 .collect::<Result<Vec<_>, OboroError>>()
         })?;
-        Ok(chunks.into_iter().flatten().unzip())
+        Ok(chunks.into_iter().flatten().collect())
     }
 
     /// Absorb every cohort's context and the digest of its claims frame, in order,
@@ -643,7 +696,7 @@ impl Bf16ProjectionAnchor {
         let cohort = [self.bind(context, layout, activations, &diagonals)];
         let outputs = self.served_words(&cohort[0])?;
         let cap = limits.max_obp_bytes.min(MAX_FRAME);
-        let (claims, _) = self.claims_frames(&cohort, 1, cap, false)?;
+        let claims = self.claims_digests(&cohort, 1, cap, None)?;
         let Prepared {
             mut transcript,
             rows,
@@ -673,13 +726,18 @@ impl Bf16ProjectionAnchor {
                 "invalid joint projection source IDs or cohort limit",
             ));
         }
-        let version = if bytes.get(4) == Some(&2) { 2 } else { 1 };
+        let version = if bytes.get(4) == Some(&CLAIMS_PACKED_VERSION) {
+            CLAIMS_PACKED_VERSION
+        } else {
+            1
+        };
         Ok(ClaimsReader {
             cur: open_frame(bytes, CLAIMS, version, limits.max_obp_bytes.min(MAX_FRAME))?,
-            packed: version == 2,
+            packed: version == CLAIMS_PACKED_VERSION,
             length: bytes.len(),
             raw: HEADER_BYTES,
             positions: 0,
+            scratch: Vec::new(),
         })
     }
 
@@ -709,16 +767,18 @@ impl Bf16ProjectionAnchor {
             .checked_add(TAG_BYTES)
             .ok_or_else(|| invalid("joint projection prefix overflow"))?;
         check_size(with_tag, limits.max_obp_bytes.min(MAX_FRAME))?;
-        let sums = if reader.packed {
-            packed::read(&mut reader.cur, self.rows, width)?
+        if reader.packed {
+            packed::read_into(&mut reader.cur, self.rows, width, &mut reader.scratch)?;
         } else {
-            reader
-                .cur
-                .read_exact(self.rows * width * 4)?
-                .chunks_exact(4)
-                .map(|w| i32::from_le_bytes(w.try_into().expect("four bytes")))
-                .collect()
-        };
+            let raw_bytes = reader.cur.read_exact(self.rows * width * 4)?;
+            reader.scratch.clear();
+            reader.scratch.reserve(self.rows * width);
+            reader.scratch.extend(
+                raw_bytes
+                    .chunks_exact(4)
+                    .map(|w| i32::from_le_bytes(w.try_into().expect("four bytes"))),
+            );
+        }
         reader.positions += 1;
         let started = profile::start();
         let words = Bf16ProjectionContractions::diagonal_outputs(
@@ -726,7 +786,7 @@ impl Bf16ProjectionAnchor {
             grid,
             self.k,
             self.rows,
-            &sums,
+            &reader.scratch,
         )?;
         profile::add(profile::ROUNDING_CHECK, started);
         Ok(words)
@@ -759,14 +819,20 @@ impl Bf16ProjectionAnchor {
         bytes: &[u8],
         limits: &WireLimits,
     ) -> Result<Vec<Vec<i32>>, OboroError> {
-        let version = if bytes.get(4) == Some(&2) { 2 } else { 1 };
+        let version = if bytes.get(4) == Some(&CLAIMS_PACKED_VERSION) {
+            CLAIMS_PACKED_VERSION
+        } else {
+            1
+        };
         let mut cur = open_frame(bytes, CLAIMS, version, limits.max_obp_bytes.min(MAX_FRAME))?;
         let layout = self.joint_layout(activations, limits)?;
         let raw = layout.prefix - TAG_BYTES;
-        if (version == 1 && bytes.len() != raw) || (version == 2 && bytes.len() >= raw) {
+        if (version == 1 && bytes.len() != raw)
+            || (version == CLAIMS_PACKED_VERSION && bytes.len() >= raw)
+        {
             return Err(invalid("wrong joint claims extent"));
         }
-        let diagonals = self.read_diagonals(&mut cur, &layout, version == 2)?;
+        let diagonals = self.read_diagonals(&mut cur, &layout, version == CLAIMS_PACKED_VERSION)?;
         if cur.remaining() != 0 {
             return Err(invalid("trailing OBPC diagonal bytes"));
         }
@@ -830,12 +896,16 @@ impl Bf16ProjectionAnchor {
         } else {
             1
         };
-        self.verify_reply_opening_with_workers(cohorts, replies, opening, limits, workers, true)
+        self.verify_reply_opening_with_workers(
+            cohorts, replies, opening, limits, workers, true, None,
+        )
     }
 
     /// The same check with `workers` threads. Without `served`, it returns no
     /// words: for a caller that derived them from the same claims and inputs.
-    #[allow(clippy::type_complexity)]
+    /// `precomputed_claims` carries verified canonical OBPC v3 digests for cohorts
+    /// whose wire bytes already passed strict canonical decoding.
+    #[allow(clippy::type_complexity, clippy::too_many_arguments)]
     pub(crate) fn verify_reply_opening_with_workers(
         &self,
         cohorts: &[ReplyClaims],
@@ -844,6 +914,7 @@ impl Bf16ProjectionAnchor {
         limits: &WireLimits,
         workers: usize,
         served: bool,
+        precomputed_claims: Option<&[Option<[u8; 64]>]>,
     ) -> Result<Vec<Vec<Vec<u16>>>, OboroError> {
         let bound = self.bind_reply(
             cohorts
@@ -861,7 +932,7 @@ impl Bf16ProjectionAnchor {
         };
         self.validate_portable(&nested)?;
         let body = cur.read_exact(nested.max_obp_bytes)?;
-        let (claims, _) = self.claims_frames(&bound, workers, cap, false)?;
+        let claims = self.claims_digests(&bound, workers, cap, precomputed_claims)?;
         let Prepared {
             mut transcript,
             rows,
@@ -904,7 +975,7 @@ impl Bf16ProjectionAnchor {
         self.validate_portable(&nested)?;
         let cohort = [self.bind(context, layout, activations, diagonals)];
         self.check_served(&cohort[0], outputs)?;
-        let (claims, _) = self.claims_frames(&cohort, 1, cap, false)?;
+        let claims = self.claims_digests(&cohort, 1, cap, None)?;
         let proof = self.prepare_joint(&cohort, &claims, 0, 1, false)?.open(
             self,
             backend,
@@ -1005,6 +1076,21 @@ impl Bf16ProjectionAnchor {
         diagonals: &[Vec<i32>],
         limits: &WireLimits,
     ) -> Result<(Vec<u8>, [u8; 64]), OboroError> {
+        let mut frame = Vec::new();
+        let digest = self.claims_frame_into(activations, diagonals, limits, &mut frame)?;
+        Ok((frame, digest))
+    }
+
+    /// Write one cohort's canonical claims frame into a reusable `frame` buffer
+    /// and return the digest an opening absorbs for it.
+    #[cfg(feature = "proving")]
+    pub fn claims_frame_into(
+        &self,
+        activations: &[Vec<u16>],
+        diagonals: &[Vec<i32>],
+        limits: &WireLimits,
+        frame: &mut Vec<u8>,
+    ) -> Result<[u8; 64], OboroError> {
         let layout = self.joint_layout(activations, limits)?;
         let dw = self.weight_grid.len();
         if diagonals.len() != activations.len()
@@ -1017,12 +1103,12 @@ impl Bf16ProjectionAnchor {
         }
         let cap = limits.max_obp_bytes.min(MAX_FRAME);
         let started = profile::start();
-        let frame = claims_frame_bytes(diagonals, self.rows, layout.prefix - TAG_BYTES, cap)?;
+        write_claims_frame(frame, diagonals, self.rows, layout.prefix - TAG_BYTES, cap)?;
         profile::add(profile::CLAIMS_ENCODE, started);
         let started = profile::start();
-        let digest = frame_digest(&frame);
+        let digest = frame_digest(frame);
         profile::add(profile::CLAIMS_HASH, started);
-        Ok((frame, digest))
+        Ok(digest)
     }
 
     /// The single opening of this tile for cohorts whose claims frames exist:
@@ -1274,7 +1360,7 @@ mod tests {
             )
             .unwrap();
         let cap = limits.max_obp_bytes.min(MAX_FRAME);
-        let (claims, _) = anchor.claims_frames(&bound, 1, cap, false).unwrap();
+        let claims = anchor.claims_digests(&bound, 1, cap, None).unwrap();
         let Prepared {
             mut transcript,
             rows,
@@ -1301,7 +1387,7 @@ mod tests {
 
         // Even with served = false, the verifier must reject the out-of-range M31 alias.
         let err = anchor
-            .verify_reply_opening_with_workers(&cohort, 1, &opening, &limits, 1, false)
+            .verify_reply_opening_with_workers(&cohort, 1, &opening, &limits, 1, false, None)
             .unwrap_err();
         assert!(matches!(
             err,

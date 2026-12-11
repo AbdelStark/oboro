@@ -205,11 +205,14 @@ impl RegisteredSlot<'_> {
         let pending: Vec<_> = (0..cohorts.len())
             .filter(|&i| claims[i].is_none())
             .collect();
-        let expected: Vec<Vec<Vec<u16>>> = pending
+        let expected: Vec<Vec<&[u16]>> = pending
             .iter()
             .map(|&i| {
-                let rows = cohorts[i].outputs.iter();
-                rows.map(|r| r[tile.clone()].to_vec()).collect()
+                cohorts[i]
+                    .outputs
+                    .iter()
+                    .map(|r| &r[tile.clone()])
+                    .collect()
             })
             .collect();
         let pairs: Vec<_> = pending
@@ -220,10 +223,15 @@ impl RegisteredSlot<'_> {
         let start = Instant::now();
         let diagonals = joint_contractions::check_cohorts(gpu, anchor, planes, &pairs)?;
         counts.tile_timings.contractions += start.elapsed();
+        let mut frame = Vec::new();
         for (&i, diagonals) in pending.iter().zip(&diagonals) {
             let start = Instant::now();
-            let (frame, digest) =
-                anchor.claims_frame(&cohorts[i].activations, diagonals, &limits)?;
+            let digest = anchor.claims_frame_into(
+                &cohorts[i].activations,
+                diagonals,
+                &limits,
+                &mut frame,
+            )?;
             counts.tile_timings.openings += start.elapsed();
             let start = Instant::now();
             append_member(&parts[i], name, &frame)?;
@@ -325,6 +333,16 @@ struct Session {
     replies: usize,
 }
 
+/// Format `value` as zero-padded ASCII octal followed by NUL without heap allocation.
+fn write_octal(dst: &mut [u8], mut value: u64) {
+    let digits = dst.len() - 1;
+    for byte in dst[..digits].iter_mut().rev() {
+        *byte = b'0' + (value & 7) as u8;
+        value >>= 3;
+    }
+    dst[digits] = 0;
+}
+
 /// The header Python's `tarfile.TarInfo(name).tobuf(USTAR_FORMAT)` gives a
 /// regular member of this size: mode 0644, owner 0, time 0.
 fn ustar_header(name: &str, size: usize) -> Result<[u8; 512]> {
@@ -336,13 +354,13 @@ fn ustar_header(name: &str, size: usize) -> Result<[u8; 512]> {
     header[100..108].copy_from_slice(b"0000644\0");
     header[108..116].copy_from_slice(b"0000000\0");
     header[116..124].copy_from_slice(b"0000000\0");
-    header[124..136].copy_from_slice(format!("{size:011o}\0").as_bytes());
+    write_octal(&mut header[124..136], size as u64);
     header[136..148].copy_from_slice(b"00000000000\0");
     header[148..156].copy_from_slice(b"        ");
     header[156] = b'0';
     header[257..265].copy_from_slice(b"ustar\x0000");
     let sum: u32 = header.iter().map(|&b| u32::from(b)).sum();
-    header[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+    write_octal(&mut header[148..155], u64::from(sum));
     Ok(header)
 }
 
