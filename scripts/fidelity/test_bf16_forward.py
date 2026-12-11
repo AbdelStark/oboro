@@ -762,6 +762,79 @@ class DeviceTests(unittest.TestCase):
                     )
                 np.testing.assert_array_equal(self.host(out_d)[b], self.host(want_row)[:4096], (n, b))
 
+    def test_residual_rmsnorm_ozaki_x_argmax_and_prefill_status_match_oracle(self):
+        p, torch = self.gen.ptr, self.torch
+        t, h = 5, 4096
+        t_stride = 8
+        a = self.words((t, h), 4)
+        b = self.words((t, h), 4)
+        gamma = self.words((h,), 4)
+        da, db, dg = self.dev(a), self.dev(b), self.dev(gamma)
+        res_out = self.dev(np.zeros((t, h + 8), dtype=np.uint16))
+        out0 = self.dev(np.zeros((t, h + 16), dtype=np.uint16))
+        out1 = self.dev(np.zeros((t, h + 24), dtype=np.uint16))
+        out2 = self.dev(np.zeros((t, h + 32), dtype=np.uint16))
+        x_i8 = torch.empty((3 * t_stride, h), dtype=torch.int8, device="cuda")
+        x_sh = torch.empty(t_stride, dtype=torch.int32, device="cuda")
+        x_norm = torch.empty(t_stride, dtype=torch.float64, device="cuda")
+        x_hat = torch.empty(t_stride, dtype=torch.float64, device="cuda")
+        x_rem = torch.empty(t_stride, dtype=torch.float64, device="cuda")
+        self.k.residual_rmsnorm_ozaki_x(
+            p(da), h, p(db), h, p(res_out), h + 8, p(dg),
+            p(out0), h + 16, p(out1), h + 24, p(out2), h + 32,
+            p(x_i8), t_stride, h, p(x_sh), p(x_norm), p(x_hat), p(x_rem),
+            h, t, ops.EPSILON, p(self.errors), self.stream,
+        )
+        self.assertEqual(int(self.errors.item()), 0)
+        want_res = ops.add(a, b)
+        want_norm = ops.norm(want_res, gamma)
+        np.testing.assert_array_equal(self.host(res_out)[:, :h], want_res)
+        for dst in (out0, out1, out2):
+            np.testing.assert_array_equal(self.host(dst)[:, :h], want_norm)
+        # Ozaki x slices & norms must match standalone ozaki_split_i8 bit-for-bit.
+        ref_i8 = torch.empty_like(x_i8)
+        ref_sh = torch.empty_like(x_sh)
+        ref_norm = torch.empty_like(x_norm)
+        ref_hat = torch.empty_like(x_hat)
+        ref_rem = torch.empty_like(x_rem)
+        self.k.ozaki_split_i8(
+            p(out0), h + 16, h, t, p(ref_i8), t_stride, h,
+            p(ref_sh), p(ref_norm), p(ref_hat), p(ref_rem), self.stream,
+        )
+        np.testing.assert_array_equal(x_i8.cpu().numpy(), ref_i8.cpu().numpy())
+        np.testing.assert_array_equal(x_sh[:t].cpu().numpy(), ref_sh[:t].cpu().numpy())
+        np.testing.assert_array_equal(x_norm[:t].cpu().numpy(), ref_norm[:t].cpu().numpy())
+        np.testing.assert_array_equal(x_hat[:t].cpu().numpy(), ref_hat[:t].cpu().numpy())
+        np.testing.assert_array_equal(x_rem[:t].cpu().numpy(), ref_rem[:t].cpu().numpy())
+
+        # Exact BF16 argmax including tie-break to lowest index and -0.0 == +0.0.
+        logits = self.words((5, 128256), 5)
+        logits[0, :] = 0x8000
+        logits[0, 500] = 0x0000  # -0.0 at 0 ties +0.0 at 500 -> winner must be 0
+        logits[1, 1000] = 0x7F7F
+        logits[1, 90000] = 0x7F7F  # exact tie -> winner must be 1000
+        dlog = self.dev(logits)
+        winners = torch.empty(5, dtype=torch.int64, device="cuda")
+        self.k.argmax(p(dlog), 128256, 128256, 5, p(winners), p(self.errors), self.stream)
+        self.assertEqual(int(self.errors.item()), 0)
+        want_idx = ((dlog.int() & 0xFFFF) << 16).view(torch.float32).argmax(dim=1).cpu().tolist()
+        self.assertEqual(winners.cpu().tolist(), want_idx)
+        self.assertEqual(winners[0].item(), 0)
+        self.assertEqual(winners[1].item(), 1000)
+
+        # Prefill status pack with requests == 0 & chosen == None.
+        flags = torch.zeros((32, 64), dtype=torch.int32, device="cuda")
+        status = torch.empty(2, dtype=torch.int32, device="cuda")
+        self.k.pack_decode_status(
+            p(self.errors), p(flags), flags.numel() * 2, None, 0, p(status), self.stream
+        )
+        self.assertEqual(status.cpu().tolist(), [0, 0])
+        flags[17, 41] = 1
+        self.k.pack_decode_status(
+            p(self.errors), p(flags), flags.numel() * 2, None, 0, p(status), self.stream
+        )
+        self.assertEqual(status.cpu().tolist(), [0, 1])
+
 
 if __name__ == "__main__":
     unittest.main()
