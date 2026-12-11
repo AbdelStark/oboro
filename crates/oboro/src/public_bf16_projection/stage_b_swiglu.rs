@@ -63,14 +63,25 @@ use oboro_ir::native_fp::carry_collapse::{
 #[cfg(feature = "proving")]
 use oboro_ir::native_fp::carry_collapse::{FractionLayerProof, RangeLookupGkrProof};
 use oboro_ir::native_fp::NativeFpError;
+#[cfg(feature = "proving")]
+use oboro_pcs::interlevel::BatchedL0RecursiveProof;
 use oboro_pcs::interlevel::{
-    composed_recursive_error, validate_recursive_geometry, validate_recursive_geometry_compact,
+    batched_recursive_error, composed_recursive_error, validate_batched_recursive_geometry_compact,
+    validate_recursive_geometry, validate_recursive_geometry_compact, BatchedL0RecursiveClaim,
+    BatchedL0TileClaim, RunningWeights,
 };
-use oboro_pcs::udr::require_policy3_security;
+use oboro_pcs::udr::{
+    optimal_q44_cap_depth, optimal_recursive_tail_schedule, require_policy3_security,
+    L0CodewordMode, PcsQuerySchedule, PcsSoundnessRegime, RecursivePcsSchedule,
+};
+use oboro_pcs::wire::MAX_OPENINGS;
 #[cfg(feature = "proving")]
 use oboro_pcs::{CircleFftPlan, CompactL0Layout};
 
 const OBRP_MAGIC: [u8; 4] = *b"OBRP";
+/// Canonical wire version for `OBRP` v2 (3-tile batched uncertified PCS opening).
+pub const OBRP_V2_VERSION: u8 = 2;
+const OBRP_V2_TAIL_ENTRY_BYTES: usize = 4 + 5 + 2; // source_id(u32) + 5*u8 + q_queries(u16)
 const MAX_FRAME_BYTES: usize = 32 << 20;
 
 /// Number of committed `M31` columns in `wit_root_z` (`16 = 2^4`, zero L0 column padding).
@@ -2312,6 +2323,1344 @@ pub fn verify_stage_b_swiglu_product(
         value: dec.b_at_r_dec,
     };
     b_claim.verify_encoded_compact(&mut b_tr, dec.b_pcs_body, Some(b_wit_l0_layout), &nested)?;
+
+    Ok(StageBVerifiedCommitment {
+        wit_root: dec.wit_root_z,
+        pushforward_root: dec.lut_mu_root,
+        y_col_index: OBRP_Y_COL_INDEX,
+        live_rows,
+        padded_rows,
+    })
+}
+
+// ===========================================================================
+// `OBRP` v2: 3-tile batched uncertified Circle-Ligerito PCS opening (`z, a, b`
+// share ONE DP-optimal uncertified `L1..L_k` recursive tail on ONE linear
+// `Transcript512`, strictly enforcing `L0CodewordMode::Uncertified`!)
+// ===========================================================================
+
+/// Decoded `OBRP` v2 frame components (3-tile batched uncertified witness PCS opening).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DecodedObrpV2<'a> {
+    pub flags: RegimeFlags,
+    pub live_rows: usize,
+    pub wit_root_z: [u8; 64],
+    pub lut_mu_root: [u8; 64],
+    pub dec_mu: Vec<(u16, u32)>,
+    pub exp_mu: Vec<(u16, u32)>,
+    pub r16_mu: Vec<(u16, u32)>,
+    pub dec_gkr: CompactRangeLookupGkrProof,
+    pub exp_gkr: CompactRangeLookupGkrProof,
+    pub r16_gkr: CompactRangeLookupGkrProof,
+    pub zero_rounds: Vec<CompactQuarticRound>,
+    pub a_at_r_dec: F,
+    pub b_at_r_dec: F,
+    pub z_cols_at_z: [F; OBRP_NUM_COLS],
+    pub z_cols_at_dec: [F; OBRP_NUM_COLS],
+    pub z_cols_at_exp: [F; OBRP_NUM_COLS],
+    pub z_cols_at_r16: [F; OBRP_NUM_COLS],
+    pub fold_rounds: Vec<CompactQuadRound>,
+    pub tail_levels: Vec<LigeritoLevelSpec>,
+    pub tail_source_ids: Vec<u32>,
+    pub batched_pcs_body: &'a [u8],
+}
+
+/// Builds a strictly **UNCERTIFIED** (`L0CodewordMode::Uncertified`, `e < D/3`, Policy 3)
+/// Circle-Ligerito witness PCS schedule for `(num_cols, padded_rows)` pinned to a caller-chosen
+/// Level-0 `(shared_log_cols, shared_blowup_bits)` so `OBRU` (`a`), `OBRB`/`OBRC` (`b`), and
+/// `OBRP` v2 (`z`) align on identical Level-0 `(log_cols, blowup_bits, q_queries)` while sharing
+/// ONE DP-optimal uncertified `L1..L_k` recursive tail.
+pub fn aligned_uncertified_witness_pcs_schedule(
+    num_cols: usize,
+    padded_rows: usize,
+    shared_log_cols: u32,
+    shared_blowup_bits: u32,
+    per_tile_target_bits: u32,
+    base_source_id: u32,
+) -> Result<(Vec<LigeritoLevelSpec>, Vec<u32>), OboroError> {
+    if num_cols == 0 || padded_rows == 0 || !padded_rows.is_power_of_two() {
+        return Err(invalid(
+            "aligned witness PCS dimensions must be nonzero power-of-two rows",
+        ));
+    }
+    if per_tile_target_bits < 360 {
+        return Err(invalid(
+            "aligned witness PCS target_bits must be at least 360 (Policy 3 floor)",
+        ));
+    }
+    if !(3..=20).contains(&shared_log_cols) || !(1..=3).contains(&shared_blowup_bits) {
+        return Err(invalid(
+            "aligned witness PCS L0 log_cols or blowup_bits out of bounds",
+        ));
+    }
+    let depth0 = shared_log_cols
+        .checked_add(shared_blowup_bits)
+        .filter(|&d| d <= 26)
+        .ok_or_else(|| invalid("aligned witness PCS L0 depth exceeds 26"))?;
+    let n = padded_rows.ilog2();
+    let hi_bits = n.saturating_sub(shared_log_cols);
+    let col_bits = num_cols.next_power_of_two().ilog2();
+    let r0 = col_bits.saturating_add(hi_bits);
+    let max_active_rows = WireLimits::default().max_active_rows as usize;
+    if 1usize
+        .checked_shl(r0)
+        .map_or(true, |rows| rows > max_active_rows)
+    {
+        return Err(invalid(
+            "aligned witness PCS L0 physical row count exceeds WireLimits",
+        ));
+    }
+    let level_target = per_tile_target_bits.saturating_add(4);
+    let q0 = PcsQuerySchedule::policy3_queries_for_mode(
+        1usize << shared_log_cols,
+        1usize << depth0,
+        level_target,
+        L0CodewordMode::Uncertified,
+    )
+    .map_err(VerifyError::from)?;
+    if q0 > MAX_OPENINGS {
+        return Err(invalid(
+            "aligned witness PCS L0 q_queries exceeds MAX_OPENINGS",
+        ));
+    }
+    let l0 = LigeritoLevelSpec {
+        level: 0,
+        log_rows: r0,
+        log_cols: shared_log_cols,
+        blowup_bits: shared_blowup_bits,
+        q_queries: q0,
+        cap_depth: optimal_q44_cap_depth(depth0),
+    };
+    let tail = optimal_recursive_tail_schedule::<F>(shared_log_cols, 3, level_target)
+        .map_err(VerifyError::from)?;
+    let mut levels = Vec::with_capacity(1 + tail.len());
+    levels.push(l0);
+    levels.extend(tail);
+    let check = RecursivePcsSchedule {
+        regime: PcsSoundnessRegime::UnconditionalPolicy3Udr,
+        target_bits: per_tile_target_bits,
+        levels: levels.clone(),
+    };
+    check.validate::<F>().map_err(VerifyError::from)?;
+    let source_ids = (0..levels.len())
+        .map(|i| base_source_id.wrapping_add(i as u32))
+        .collect();
+    Ok((levels, source_ids))
+}
+
+fn expected_obrp_v2_l0_bytes(num_cols: usize, h_len: usize, depth: u32, q: usize) -> f64 {
+    let n = (1u64 << depth) as f64;
+    let leaves = n * (1.0 - (1.0 - 1.0 / n).powi(q as i32));
+    let cd = optimal_q44_cap_depth(depth);
+    let mut siblings = 0.0;
+    for h in 0..(depth - cd) {
+        let s = (1u64 << h) as f64;
+        let p0 = (1.0 - s / n).powi(q as i32);
+        let p00 = (1.0 - (2.0 * s) / n).powi(q as i32);
+        siblings += ((1u64 << (depth - h)) as f64) * (p0 - p00);
+    }
+    let col_bytes = (num_cols * h_len * 31).div_ceil(8);
+    leaves * (col_bytes + 64) as f64 + siblings * 64.0 + ((1usize << cd) * 64) as f64
+}
+
+fn expected_obrp_v2_tail_bytes(tail: &[LigeritoLevelSpec]) -> f64 {
+    let mut total = 0.0;
+    for l in tail {
+        let depth = l.log_cols + l.blowup_bits;
+        let n = (1u64 << depth) as f64;
+        let q = l.q_queries as i32;
+        let leaves = n * (1.0 - (1.0 - 1.0 / n).powi(q));
+        let cd = l.cap_depth;
+        let mut siblings = 0.0;
+        for h in 0..(depth - cd) {
+            let s = (1u64 << h) as f64;
+            let p0 = (1.0 - s / n).powi(q);
+            let p00 = (1.0 - (2.0 * s) / n).powi(q);
+            siblings += ((1u64 << (depth - h)) as f64) * (p0 - p00);
+        }
+        let col_bytes = ((1usize << l.log_rows) * 16 * 31).div_ceil(8);
+        total += leaves * (col_bytes + 64) as f64
+            + siblings * 64.0
+            + ((1usize << cd) * 64) as f64
+            + 64.0
+            + (l.log_rows as usize * 124) as f64;
+    }
+    if let Some(last) = tail.last() {
+        total += ((1usize << last.log_cols) * EXT16_PACKED_BYTES) as f64;
+    }
+    total
+}
+
+/// Selects the minimum-expected-byte shared Level-0 `(log_cols, blowup_bits)` and DP-optimal
+/// uncertified `L1..L_k` tail for `OBRP` v2 across `[z (16 cols), a (a_num_cols), b (b_num_cols)]`,
+/// enforcing unconditional Policy 3 (`L0CodewordMode::Uncertified`, `<= 2^-360`).
+pub fn optimal_swiglu_v2_l0_params(
+    padded_rows: usize,
+    a_num_cols: usize,
+    b_num_cols: usize,
+    max_l0_log_cols: u32,
+    max_l0_blowup_bits: u32,
+    per_tile_target_bits: u32,
+) -> Result<(u32, u32, Vec<LigeritoLevelSpec>), OboroError> {
+    if padded_rows == 0
+        || !padded_rows.is_power_of_two()
+        || padded_rows > MAX_OBRP_PADDED_ROWS
+        || a_num_cols == 0
+        || b_num_cols == 0
+        || per_tile_target_bits < 360
+        || !(3..=20).contains(&max_l0_log_cols)
+        || !(1..=3).contains(&max_l0_blowup_bits)
+    {
+        return Err(invalid("invalid OBRP v2 optimizer parameters"));
+    }
+    let n = padded_rows.ilog2();
+    let max_active_rows = WireLimits::default().max_active_rows as usize;
+    let level_target = per_tile_target_bits.saturating_add(4);
+    let c0_lo = n.saturating_sub(6).clamp(3, max_l0_log_cols);
+    let c0_hi = n.min(max_l0_log_cols).max(3);
+    let mut best: Option<(f64, u32, u32, Vec<LigeritoLevelSpec>)> = None;
+
+    for c0 in c0_lo..=c0_hi {
+        let hi_bits = n.saturating_sub(c0);
+        let h_len = 1usize << hi_bits;
+        let max_col_bits = OBRP_NUM_COLS
+            .max(a_num_cols)
+            .max(b_num_cols)
+            .next_power_of_two()
+            .ilog2();
+        if 1usize
+            .checked_shl(max_col_bits.saturating_add(hi_bits))
+            .map_or(true, |rows| rows > max_active_rows)
+        {
+            continue;
+        }
+        let Ok(tail) = optimal_recursive_tail_schedule::<F>(c0, 3, level_target) else {
+            continue;
+        };
+        let tail_bytes = expected_obrp_v2_tail_bytes(&tail);
+        for b0 in 1..=max_l0_blowup_bits {
+            if c0 + b0 > 24 {
+                continue;
+            }
+            let Ok(q0) = PcsQuerySchedule::policy3_queries_for_mode(
+                1usize << c0,
+                1usize << (c0 + b0),
+                level_target,
+                L0CodewordMode::Uncertified,
+            ) else {
+                continue;
+            };
+            if q0 > MAX_OPENINGS {
+                continue;
+            }
+            let z_l0 = LigeritoLevelSpec {
+                level: 0,
+                log_rows: OBRP_NUM_COLS.ilog2() + hi_bits,
+                log_cols: c0,
+                blowup_bits: b0,
+                q_queries: q0,
+                cap_depth: optimal_q44_cap_depth(c0 + b0),
+            };
+            let a_l0 = LigeritoLevelSpec {
+                log_rows: a_num_cols.next_power_of_two().ilog2() + hi_bits,
+                ..z_l0.clone()
+            };
+            let b_l0 = LigeritoLevelSpec {
+                log_rows: b_num_cols.next_power_of_two().ilog2() + hi_bits,
+                ..z_l0.clone()
+            };
+            if stage_b_swiglu_v2_interactive_error(padded_rows, &z_l0, &a_l0, &b_l0, &tail).is_err()
+            {
+                continue;
+            }
+            let l0_bytes = expected_obrp_v2_l0_bytes(OBRP_NUM_COLS, h_len, c0 + b0, q0)
+                + expected_obrp_v2_l0_bytes(a_num_cols, h_len, c0 + b0, q0)
+                + expected_obrp_v2_l0_bytes(b_num_cols, h_len, c0 + b0, q0);
+            let total = l0_bytes + tail_bytes + (c0 as usize * 124 + 3 * EXT16_PACKED_BYTES) as f64;
+            if best.as_ref().map_or(true, |b| total + 1e-6 < b.0) {
+                best = Some((total, c0, b0, tail.clone()));
+            }
+        }
+    }
+
+    best.map(|(_, c0, b0, tail)| (c0, b0, tail))
+        .ok_or_else(|| invalid("no valid Policy 3 OBRP v2 schedule exists for parameters"))
+}
+
+/// Combined Policy 3 (`<= 2^-360`) interactive soundness error for `OBRP` v2, union-bounding the
+/// single 3-tile **UNCERTIFIED** batched recursive opening (`[wit_root_z, wit_root_a, wit_root_b]`
+/// sharing `tail_levels`), all three `LogUp` GKR trees, both tuple-compression bounds, the
+/// degree-4 algebraic zerocheck, and the 4-point quadratic folding sumcheck over `Ext16M31`.
+///
+/// Strictly hardcodes [`L0CodewordMode::Uncertified`] (witness commitments are NEVER certified
+/// codewords and can NEVER use `near_ratio`).
+pub fn stage_b_swiglu_v2_interactive_error(
+    live_rows: usize,
+    z_l0: &LigeritoLevelSpec,
+    a_l0: &LigeritoLevelSpec,
+    b_l0: &LigeritoLevelSpec,
+    tail_levels: &[LigeritoLevelSpec],
+) -> Result<f64, OboroError> {
+    if live_rows == 0 || live_rows > MAX_OBRP_PADDED_ROWS {
+        return Err(invalid("Stage B SwiGLU v2 live_rows out of range"));
+    }
+    let padded_rows = live_rows.next_power_of_two();
+    if padded_rows > MAX_OBRP_PADDED_ROWS {
+        return Err(invalid("Stage B SwiGLU v2 padded_rows exceeds 2^24 cap"));
+    }
+    let n = padded_rows.ilog2();
+    let gkr_depth_bound = |d: u32| 3 * d * (d + 1) / 2 + d + 2;
+    let dec_deg = (2 * padded_rows as u32) + (BF16_MAG_TABLE_LEN as u32) + gkr_depth_bound(n + 1);
+    let exp_deg = (padded_rows as u32) + (EXP_TABLE_VALID_ENTRIES as u32) + gkr_depth_bound(n);
+    let r16_deg = (8 * padded_rows as u32) + (RANGE16_TABLE_LEN as u32) + gkr_depth_bound(n + 3);
+    let zero_and_fold_deg = 10 + 4 * n + (OBRP_NUM_COLS as u32 - 1) + 3 + 2 * n;
+    let total_alg_deg = dec_deg
+        .saturating_add(exp_deg)
+        .saturating_add(r16_deg)
+        .saturating_add(zero_and_fold_deg);
+
+    let tile_l0s = [z_l0.clone(), a_l0.clone(), b_l0.clone()];
+    let pcs_err = batched_recursive_error::<F>(
+        L0CodewordMode::Uncertified,
+        &tile_l0s,
+        tail_levels,
+        total_alg_deg,
+    )?;
+
+    let f16_card = (f64::from(oboro_core::M31_PRIME)).powi(16);
+    let tuple_dec =
+        round_error_up(2.0 * (2.0 * padded_rows as f64) * (BF16_MAG_TABLE_LEN as f64) / f16_card);
+    let tuple_exp =
+        round_error_up(4.0 * (padded_rows as f64) * (EXP_TABLE_VALID_ENTRIES as f64) / f16_card);
+    let total = round_error_up(pcs_err + round_error_up(tuple_dec + tuple_exp));
+    require_policy3_security(total).map_err(VerifyError::from)?;
+    Ok(total)
+}
+
+fn swiglu_z_pcs_weights_l0(
+    padded_rows: usize,
+    r_open: &[F],
+    beta_col: F,
+    z_l0: &LigeritoLevelSpec,
+) -> Result<(Vec<F>, Vec<F>), OboroError> {
+    if !padded_rows.is_power_of_two() {
+        return Err(invalid(
+            "Stage B SwiGLU v2 padded_rows must be power of two",
+        ));
+    }
+    let n = padded_rows.ilog2() as usize;
+    if r_open.len() != n {
+        return Err(invalid("Stage B SwiGLU v2 r_open length mismatch"));
+    }
+    let low_bits = z_l0.log_cols as usize;
+    let high_bits = n.saturating_sub(low_bits);
+    let col_bits = OBRP_NUM_COLS.ilog2() as usize;
+    if z_l0.log_rows as usize != col_bits + high_bits {
+        return Err(invalid(
+            "Stage B SwiGLU v2 z_wit L0 log_rows disagrees with 16-column witness geometry",
+        ));
+    }
+    let eq_lo = build_eq_table_lsb(&r_open[..n.min(low_bits)]);
+    let mut col_weights = vec![F::ZERO; 1usize << low_bits];
+    col_weights[..eq_lo.len()].copy_from_slice(&eq_lo);
+
+    let eq_hi = if high_bits == 0 {
+        vec![F::ONE]
+    } else {
+        build_eq_table_lsb(&r_open[low_bits..])
+    };
+    let col_pows = powers(beta_col, OBRP_NUM_COLS);
+    let h_len = eq_hi.len();
+    let mut row_weights = vec![F::ZERO; OBRP_NUM_COLS * h_len];
+    for (c, &cp) in col_pows.iter().enumerate() {
+        for (h, &eh) in eq_hi.iter().enumerate() {
+            row_weights[c * h_len + h] = cp * eh;
+        }
+    }
+    Ok((row_weights, col_weights))
+}
+
+#[cfg(feature = "proving")]
+fn fold_m31_rows_by_weights(coeff_rows: &[Vec<M31>], row_w: &[F], phys_cols: usize) -> Vec<F> {
+    let mut folded = vec![F::ZERO; phys_cols];
+    for (row, &rw) in coeff_rows.iter().zip(row_w) {
+        if rw == F::ZERO {
+            continue;
+        }
+        for (dst, &cell) in folded.iter_mut().zip(row.iter()) {
+            if cell != M31::ZERO {
+                *dst += rw.scale_m31(cell);
+            }
+        }
+    }
+    folded
+}
+
+fn init_swiglu_v2_transcript(
+    a_commit: &StageBVerifiedCommitment,
+    b_commit: &StageBVerifiedCommitment,
+    wit_root_z: &[u8; 64],
+    flags: RegimeFlags,
+) -> Result<Transcript512, OboroError> {
+    if flags.contains(RegimeFlags::ZK_TV0) {
+        return Err(VerifyError::ConfidentialProfileUnavailable.into());
+    }
+    let mut tr = Transcript512::new(b"OBORO-succinct-bf16-stage-b-swiglu-ext16-v2");
+    let header = ObroHeader::new(ArithmeticProfile::ExactCqis16M31Td, flags, 0).encode();
+    tr.absorb_wire_header(&header)?;
+    tr.absorb_u64(b"swiglu-live-rows", a_commit.live_rows as u64)?;
+    tr.absorb_u64(b"swiglu-a-y-col", a_commit.y_col_index as u64)?;
+    tr.absorb_u64(b"swiglu-b-y-col", b_commit.y_col_index as u64)?;
+    tr.absorb_u64(b"swiglu-z-y-col", OBRP_Y_COL_INDEX as u64)?;
+    tr.absorb_phase1_root(b"swiglu-a-witness-root", &a_commit.wit_root)?;
+    tr.absorb_phase1_root(b"swiglu-b-witness-root", &b_commit.wit_root)?;
+    tr.absorb_phase1_root(b"swiglu-z-witness-root", wit_root_z)?;
+    Ok(tr)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn swiglu_v2_tile_context_digest(
+    tile_tag: &[u8],
+    a_commit: &StageBVerifiedCommitment,
+    b_commit: &StageBVerifiedCommitment,
+    wit_root_z: &[u8; 64],
+    lut_mu_root: &[u8; 64],
+    point_lsb: &[F],
+    claimed_val: F,
+) -> [u8; 64] {
+    let mut h = Sha512::new();
+    h.update(tile_tag);
+    h.update(&(a_commit.live_rows as u64).to_le_bytes());
+    h.update(&(a_commit.y_col_index as u64).to_le_bytes());
+    h.update(&a_commit.wit_root);
+    h.update(&(b_commit.y_col_index as u64).to_le_bytes());
+    h.update(&b_commit.wit_root);
+    h.update(&(OBRP_Y_COL_INDEX as u64).to_le_bytes());
+    h.update(wit_root_z);
+    h.update(lut_mu_root);
+    h.update(&(point_lsb.len() as u32).to_le_bytes());
+    let mut buf = Vec::with_capacity((point_lsb.len() + 1) * F::WIRE_BYTES);
+    for &c in point_lsb {
+        c.write_le_bytes(&mut buf);
+    }
+    claimed_val.write_le_bytes(&mut buf);
+    h.update(&buf);
+    h.finalize()
+}
+
+/// Encodes `OBRP` v2 canonical compact fail-closed wire envelope with one batched 3-tile
+/// uncertified recursive PCS opening.
+#[cfg(feature = "proving")]
+#[allow(clippy::too_many_arguments)]
+pub fn encode_obrp_v2(
+    flags: RegimeFlags,
+    live_rows: usize,
+    wit_root_z: &[u8; 64],
+    lut_mu_root: &[u8; 64],
+    dec_mu: &[(u16, u32)],
+    exp_mu: &[(u16, u32)],
+    r16_mu: &[(u16, u32)],
+    dec_gkr: &CompactRangeLookupGkrProof,
+    exp_gkr: &CompactRangeLookupGkrProof,
+    r16_gkr: &CompactRangeLookupGkrProof,
+    zero_rounds: &[CompactQuarticRound],
+    a_at_r_dec: F,
+    b_at_r_dec: F,
+    z_cols_at_z: &[F; OBRP_NUM_COLS],
+    z_cols_at_dec: &[F; OBRP_NUM_COLS],
+    z_cols_at_exp: &[F; OBRP_NUM_COLS],
+    z_cols_at_r16: &[F; OBRP_NUM_COLS],
+    fold_rounds: &[CompactQuadRound],
+    batched_claim: &BatchedL0RecursiveClaim<'_, F>,
+    batched_pcs: &BatchedL0RecursiveProof<F>,
+    limits: &WireLimits,
+) -> Result<Vec<u8>, OboroError> {
+    if flags.contains(RegimeFlags::ZK_TV0) {
+        return Err(VerifyError::ConfidentialProfileUnavailable.into());
+    }
+    if live_rows == 0 || live_rows > MAX_OBRP_PADDED_ROWS {
+        return Err(invalid("OBRP v2 live_rows out of range"));
+    }
+    if batched_claim.l0_mode != L0CodewordMode::Uncertified {
+        return Err(invalid(
+            "OBRP v2 witness PCS opening must strictly use L0CodewordMode::Uncertified",
+        ));
+    }
+    if batched_claim.tiles.len() != 3
+        || !(1..=8).contains(&batched_claim.tail_levels.len())
+        || batched_claim.tail_levels.len() != batched_claim.tail_source_ids.len()
+    {
+        return Err(invalid("OBRP v2 invalid batched PCS tile or tail count"));
+    }
+    let padded_rows = live_rows.next_power_of_two();
+    let n = padded_rows.ilog2() as usize;
+    if zero_rounds.len() != n || fold_rounds.len() != n {
+        return Err(invalid(
+            "OBRP v2 sumcheck round count differs from log2(padded_rows)",
+        ));
+    }
+    let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
+    let mut payload = vec![flags.bits(), 0, 0, 0];
+    payload.extend_from_slice(&(live_rows as u32).to_le_bytes());
+    payload.extend_from_slice(wit_root_z);
+    payload.extend_from_slice(lut_mu_root);
+
+    encode_mu_sparse_compact_into(
+        dec_mu,
+        BF16_MAG_TABLE_LEN,
+        (2 * padded_rows) as u64,
+        cap,
+        &mut payload,
+    )?;
+    encode_mu_sparse_compact_into(exp_mu, EXP_TABLE_LEN, padded_rows as u64, cap, &mut payload)?;
+    encode_mu_sparse_compact_into(
+        r16_mu,
+        RANGE16_TABLE_LEN,
+        (8 * padded_rows) as u64,
+        cap,
+        &mut payload,
+    )?;
+
+    dec_gkr.write_packed31(&mut payload)?;
+    exp_gkr.write_packed31(&mut payload)?;
+    r16_gkr.write_packed31(&mut payload)?;
+
+    payload.push(n as u8);
+    for &round in zero_rounds {
+        round.write_packed31(&mut payload);
+    }
+    write_ext16_packed31(a_at_r_dec, &mut payload);
+    write_ext16_packed31(b_at_r_dec, &mut payload);
+    for arr in [z_cols_at_z, z_cols_at_dec, z_cols_at_exp, z_cols_at_r16] {
+        for &v in arr {
+            write_ext16_packed31(v, &mut payload);
+        }
+    }
+    for &round in fold_rounds {
+        round.write_packed31(&mut payload);
+    }
+
+    let tail_header_bytes = 1 + batched_claim.tail_levels.len() * OBRP_V2_TAIL_ENTRY_BYTES + 4;
+    check_size(HEADER_BYTES + payload.len() + tail_header_bytes, cap)?;
+    payload.push(batched_claim.tail_levels.len() as u8);
+    for (l, &id) in batched_claim
+        .tail_levels
+        .iter()
+        .zip(batched_claim.tail_source_ids)
+    {
+        if l.q_queries > usize::from(u16::MAX) {
+            return Err(invalid("OBRP v2 tail q_queries exceeds u16"));
+        }
+        payload.extend_from_slice(&id.to_le_bytes());
+        payload.push(l.level);
+        payload.push(l.log_rows as u8);
+        payload.push(l.log_cols as u8);
+        payload.push(l.blowup_bits as u8);
+        payload.push(l.cap_depth as u8);
+        payload.extend_from_slice(&(l.q_queries as u16).to_le_bytes());
+    }
+    let pcs_len_at = payload.len();
+    payload.extend_from_slice(&0u32.to_le_bytes());
+    let pcs_start = payload.len();
+    let nested = WireLimits {
+        max_obp_bytes: cap - HEADER_BYTES - payload.len(),
+        ..*limits
+    };
+    batched_pcs.encode_compact_into(batched_claim, &nested, &mut payload)?;
+    let pcs_len = payload.len() - pcs_start;
+    payload[pcs_len_at..pcs_len_at + 4].copy_from_slice(&(pcs_len as u32).to_le_bytes());
+
+    let mut frame = begin_frame(OBRP_MAGIC, OBRP_V2_VERSION, payload.len(), cap)?;
+    frame.extend_from_slice(&payload);
+    Ok(frame)
+}
+
+/// Decodes an `OBRP` v2 frame fail-closed.
+pub fn decode_obrp_v2<'a>(
+    bytes: &'a [u8],
+    limits: &WireLimits,
+) -> Result<DecodedObrpV2<'a>, OboroError> {
+    let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
+    let mut cur = open_frame(bytes, OBRP_MAGIC, OBRP_V2_VERSION, cap)?;
+    let raw_flags = cur.read_u8()?;
+    let flags = RegimeFlags::from_bits_checked(raw_flags)
+        .ok_or(oboro_core::WireError::InvalidRegimeFlags { flags: raw_flags })?;
+    if flags.contains(RegimeFlags::ZK_TV0) {
+        return Err(VerifyError::ConfidentialProfileUnavailable.into());
+    }
+    for &b in cur.read_exact(3)? {
+        if b != 0 {
+            return Err(invalid("OBRP v2 reserved body padding bytes must be zero"));
+        }
+    }
+    let live_rows = cur.read_u32()? as usize;
+    if live_rows == 0 || live_rows > MAX_OBRP_PADDED_ROWS {
+        return Err(invalid("OBRP v2 live_rows out of range"));
+    }
+    let padded_rows = live_rows.next_power_of_two();
+    let expected_n = padded_rows.ilog2() as usize;
+    let wit_root_z = cur.read_digest512()?;
+    let lut_mu_root = cur.read_digest512()?;
+
+    let dec_mu = read_mu_sparse_compact(&mut cur, BF16_MAG_TABLE_LEN, (2 * padded_rows) as u64)?;
+    let exp_mu = read_mu_sparse_compact(&mut cur, EXP_TABLE_LEN, padded_rows as u64)?;
+    let r16_mu = read_mu_sparse_compact(&mut cur, RANGE16_TABLE_LEN, (8 * padded_rows) as u64)?;
+    if dec_mu.is_empty() || exp_mu.is_empty() || r16_mu.is_empty() {
+        return Err(invalid("OBRP v2 lookup multiplicity table cannot be empty"));
+    }
+
+    let dec_gkr = CompactRangeLookupGkrProof::read_packed31(&mut cur)?;
+    let exp_gkr = CompactRangeLookupGkrProof::read_packed31(&mut cur)?;
+    let r16_gkr = CompactRangeLookupGkrProof::read_packed31(&mut cur)?;
+    if dec_gkr.layers.len() != expected_n + 1
+        || exp_gkr.layers.len() != expected_n
+        || r16_gkr.layers.len() != expected_n + 3
+    {
+        return Err(invalid(
+            "OBRP v2 GKR layer depth disagrees with log2(padded_rows)",
+        ));
+    }
+
+    let n = usize::from(cur.read_u8()?);
+    if n != expected_n {
+        return Err(invalid(
+            "OBRP v2 sumcheck variable count disagrees with log2(padded_rows)",
+        ));
+    }
+    let needed_algebraic = n * CompactQuarticRound::PACKED_BYTES
+        + (2 + 4 * OBRP_NUM_COLS) * EXT16_PACKED_BYTES
+        + n * CompactQuadRound::PACKED_BYTES
+        + 1
+        + OBRP_V2_TAIL_ENTRY_BYTES
+        + 4;
+    if cur.remaining() < needed_algebraic {
+        return Err(invalid("OBRP v2 truncated algebraic or tail payload"));
+    }
+    let mut zero_rounds = Vec::with_capacity(n);
+    for _ in 0..n {
+        zero_rounds.push(CompactQuarticRound::read_packed31(&mut cur)?);
+    }
+    let a_at_r_dec = read_ext16_packed31(&mut cur)?;
+    let b_at_r_dec = read_ext16_packed31(&mut cur)?;
+    let read_cols = |c: &mut WireCursor<'_>| -> Result<[F; OBRP_NUM_COLS], OboroError> {
+        let mut out = [F::ZERO; OBRP_NUM_COLS];
+        for slot in &mut out {
+            *slot = read_ext16_packed31(c)?;
+        }
+        Ok(out)
+    };
+    let z_cols_at_z = read_cols(&mut cur)?;
+    let z_cols_at_dec = read_cols(&mut cur)?;
+    let z_cols_at_exp = read_cols(&mut cur)?;
+    let z_cols_at_r16 = read_cols(&mut cur)?;
+
+    let mut fold_rounds = Vec::with_capacity(n);
+    for _ in 0..n {
+        fold_rounds.push(CompactQuadRound::read_packed31(&mut cur)?);
+    }
+
+    let tail_count = usize::from(cur.read_u8()?);
+    if !(1..=8).contains(&tail_count) {
+        return Err(invalid("OBRP v2 tail_level_count outside 1..=8"));
+    }
+    if cur.remaining() < tail_count * OBRP_V2_TAIL_ENTRY_BYTES + 4 {
+        return Err(invalid("OBRP v2 truncated before tail levels or PCS body"));
+    }
+    let mut tail_levels = Vec::with_capacity(tail_count);
+    let mut tail_source_ids = Vec::with_capacity(tail_count);
+    for _ in 0..tail_count {
+        let source_id = cur.read_u32()?;
+        let level = cur.read_u8()?;
+        let log_rows = u32::from(cur.read_u8()?);
+        let log_cols = u32::from(cur.read_u8()?);
+        let blowup_bits = u32::from(cur.read_u8()?);
+        let cap_depth = u32::from(cur.read_u8()?);
+        let q_queries = usize::from(u16::from_le_bytes(
+            cur.read_exact(2)?.try_into().expect("two bytes"),
+        ));
+        tail_source_ids.push(source_id);
+        tail_levels.push(LigeritoLevelSpec {
+            level,
+            log_rows,
+            log_cols,
+            blowup_bits,
+            q_queries,
+            cap_depth,
+        });
+    }
+
+    let pcs_len = cur.read_u32()? as usize;
+    if pcs_len == 0 || pcs_len != cur.remaining() {
+        return Err(invalid(
+            "OBRP v2 batched PCS opening length mismatch or trailing bytes",
+        ));
+    }
+    let batched_pcs_body = cur.read_exact(pcs_len)?;
+    cur.ensure_empty(None)?;
+
+    Ok(DecodedObrpV2 {
+        flags,
+        live_rows,
+        wit_root_z,
+        lut_mu_root,
+        dec_mu,
+        exp_mu,
+        r16_mu,
+        dec_gkr,
+        exp_gkr,
+        r16_gkr,
+        zero_rounds,
+        a_at_r_dec,
+        b_at_r_dec,
+        z_cols_at_z,
+        z_cols_at_dec,
+        z_cols_at_exp,
+        z_cols_at_r16,
+        fold_rounds,
+        tail_levels,
+        tail_source_ids,
+        batched_pcs_body,
+    })
+}
+
+/// Proves a Stage B committed BF16 elementwise product `Z[i] = R_CR(A[i] * B[i])` in compact
+/// `OBRP` v2 format, collapsing all three witness PCS openings (`wit_root_z`, `wit_root_a`,
+/// `wit_root_b`) into **ONE** shared uncertified `L1..L_k` recursive Circle-Ligerito proof on a
+/// single linear `Transcript512` (cutting `OBRP` size by `~1.5x–2.4x` with zero soundness
+/// relaxation and zero hidden `OBRY` frames).
+///
+/// Requires `z_wit_levels[0]`, `a_state.wit_levels[0]`, and `b_state.wit_levels[0]` to share
+/// identical `(log_cols, blowup_bits, q_queries)` (constructible via
+/// [`aligned_uncertified_witness_pcs_schedule`]).
+#[cfg(feature = "proving")]
+#[allow(clippy::too_many_arguments)]
+pub fn prove_stage_b_swiglu_product_v2(
+    a_state: &StageBCommittedLayerState,
+    b_state: &StageBCommittedLayerState,
+    z_wit_levels: &[LigeritoLevelSpec],
+    z_wit_source_ids: &[u32],
+    z_wit_base_salts: Vec<[u8; 64]>,
+    tail_levels: &[LigeritoLevelSpec],
+    tail_source_ids: &[u32],
+    tail_salts: Vec<Vec<[u8; 64]>>,
+    limits: &WireLimits,
+) -> Result<(StageBSwigluReceipt, StageBCommittedLayerState), OboroError> {
+    verify_swiglu_integer_spans()?;
+    let live_rows = a_state.commitment.live_rows;
+    let padded_rows = a_state.commitment.padded_rows;
+    if b_state.commitment.live_rows != live_rows
+        || b_state.commitment.padded_rows != padded_rows
+        || a_state.rows != b_state.rows
+        || a_state.positions != b_state.positions
+        || padded_rows != live_rows.next_power_of_two()
+    {
+        return Err(invalid(
+            "Stage B SwiGLU v2 a_state and b_state dimensions disagree",
+        ));
+    }
+    if z_wit_levels.is_empty()
+        || z_wit_source_ids.len() != z_wit_levels.len()
+        || a_state.wit_levels.is_empty()
+        || a_state.wit_source_ids.len() != a_state.wit_levels.len()
+        || b_state.wit_levels.is_empty()
+        || b_state.wit_source_ids.len() != b_state.wit_levels.len()
+    {
+        return Err(invalid("Stage B SwiGLU v2 missing witness PCS schedule"));
+    }
+    stage_b_swiglu_v2_interactive_error(
+        live_rows,
+        &z_wit_levels[0],
+        &a_state.wit_levels[0],
+        &b_state.wit_levels[0],
+        tail_levels,
+    )?;
+
+    // Build all 16 committed witness columns and exact sparse lookup multiplicities.
+    let mut cols: [Vec<M31>; OBRP_NUM_COLS] = std::array::from_fn(|_| vec![M31::ZERO; padded_rows]);
+    let mut dec_counts = vec![0u32; BF16_MAG_TABLE_LEN];
+    let mut exp_counts = vec![0u32; EXP_TABLE_LEN];
+    let mut r16_counts = vec![0u32; RANGE16_TABLE_LEN];
+    let mut dec_mag_a = Vec::with_capacity(padded_rows);
+    let mut dec_mag_b = Vec::with_capacity(padded_rows);
+    let mut r16_slot_vals = vec![0u16; 8 * padded_rows];
+
+    for i in 0..padded_rows {
+        let a_raw = a_state.y_words[i].value();
+        let b_raw = b_state.y_words[i].value();
+        if a_raw > u32::from(u16::MAX) || b_raw > u32::from(u16::MAX) {
+            return Err(invalid("Stage B SwiGLU v2 input word outside u16 range"));
+        }
+        let a_w = a_raw as u16;
+        let b_w = b_raw as u16;
+        if i >= live_rows && (a_w != 0 || b_w != 0) {
+            return Err(invalid("Stage B SwiGLU v2 padded input row must be zero"));
+        }
+        let row = build_swiglu_row(a_w, b_w)?;
+        for c in 0..OBRP_NUM_COLS {
+            cols[c][i] = row.cols[c];
+        }
+        dec_counts[usize::from(row.mag_a)] += 1;
+        dec_counts[usize::from(row.mag_b)] += 1;
+        exp_counts[usize::from(row.exp_key)] += 1;
+        dec_mag_a.push(row.mag_a);
+        dec_mag_b.push(row.mag_b);
+        for (slot, &val) in row.r16_slots.iter().enumerate() {
+            r16_counts[usize::from(val)] += 1;
+            r16_slot_vals[slot * padded_rows + i] = val;
+        }
+    }
+
+    let collect_sparse = |counts: &[u32]| -> Vec<(u16, u32)> {
+        counts
+            .iter()
+            .enumerate()
+            .filter_map(|(k, &c)| (c > 0).then_some((k as u16, c)))
+            .collect()
+    };
+    let dec_mu = collect_sparse(&dec_counts);
+    let exp_mu = collect_sparse(&exp_counts);
+    let r16_mu = collect_sparse(&r16_counts);
+    let lut_mu_root = hash_swiglu_lut_mu(live_rows, &dec_mu, &exp_mu, &r16_mu);
+
+    let z_wit_l0_layout = witness_compact_l0_layout(OBRP_NUM_COLS, padded_rows, z_wit_levels)?;
+    let a_num_cols = a_state.commitment.y_col_index + 1;
+    let a_wit_l0_layout = witness_compact_l0_layout(a_num_cols, padded_rows, &a_state.wit_levels)?;
+    let b_num_cols = b_state.commitment.y_col_index + 1;
+    let b_wit_l0_layout = witness_compact_l0_layout(b_num_cols, padded_rows, &b_state.wit_levels)?;
+
+    let z_commit = commit_swiglu_witness_matrix(
+        &cols,
+        padded_rows,
+        z_wit_levels,
+        z_wit_source_ids[0],
+        z_wit_base_salts,
+    )?;
+    let wit_root_z = z_commit.tree.root();
+
+    let flags = RegimeFlags::from_bits_checked(0).expect("Stage B SwiGLU v2 public flags");
+    let mut tr =
+        init_swiglu_v2_transcript(&a_state.commitment, &b_state.commitment, &wit_root_z, flags)?;
+    tr.begin_lookup_phase(&lut_mu_root, 0)?;
+
+    let gamma_d: F = tr.squeeze_lookup_challenge(b"swiglu-dec-gamma")?;
+    let alpha_d: F = tr.squeeze_lookup_challenge(b"swiglu-dec-alpha")?;
+    let gamma_e: F = tr.squeeze_lookup_challenge(b"swiglu-exp-gamma")?;
+    let alpha_e: F = tr.squeeze_lookup_challenge(b"swiglu-exp-alpha")?;
+    let alpha_r16: F = tr.squeeze_lookup_challenge(b"swiglu-r16-alpha")?;
+
+    let n = padded_rows.ilog2() as usize;
+    let mut r_z = Vec::with_capacity(n);
+    for _ in 0..n {
+        r_z.push(tr.squeeze_lookup_challenge(b"swiglu-zero-rz")?);
+    }
+    let lambda: F = tr.squeeze_lookup_challenge(b"swiglu-zero-lambda")?;
+    let lam_vec = powers(lambda, 11);
+    let lam: [F; 11] = lam_vec.try_into().expect("11 powers");
+
+    let _dec_rhs = eval_dec_rhs_sum(padded_rows, &dec_mu, gamma_d, alpha_d)?;
+    let _exp_rhs = eval_exp_rhs_sum(padded_rows, &exp_mu, gamma_e, alpha_e)?;
+    let _r16_rhs = eval_r16_rhs_sum(padded_rows, &r16_mu, alpha_r16)?;
+
+    // 1. T_dec_mag GKR (2 * padded_rows leaves).
+    let gd2 = gamma_d * gamma_d;
+    let mut dec_denoms = Vec::with_capacity(2 * padded_rows);
+    for i in 0..padded_rows {
+        let t_a = F::from_m31(M31::new(u32::from(dec_mag_a[i])))
+            + gamma_d.scale_m31(cols[COL_NORM_SIG_A][i])
+            + gd2.scale_m31(cols[COL_EB_SENT_A][i]);
+        dec_denoms.push(alpha_d - t_a);
+    }
+    for i in 0..padded_rows {
+        let t_b = F::from_m31(M31::new(u32::from(dec_mag_b[i])))
+            + gamma_d.scale_m31(cols[COL_NORM_SIG_B][i])
+            + gd2.scale_m31(cols[COL_EB_SENT_B][i]);
+        dec_denoms.push(alpha_d - t_b);
+    }
+    let (dec_gkr, r_dec) = prove_unit_fraction_tree(&mut tr, b"swiglu-dec-gkr-root", &dec_denoms)?;
+    let r_dec_low = &r_dec[..n];
+
+    // 2. T_exp GKR (padded_rows leaves).
+    let ge2 = gamma_e * gamma_e;
+    let ge3 = ge2 * gamma_e;
+    let ge4 = ge3 * gamma_e;
+    let mut exp_denoms = Vec::with_capacity(padded_rows);
+    for i in 0..padded_rows {
+        let e_sum = F::from_m31(cols[COL_EB_SENT_A][i]) + F::from_m31(cols[COL_EB_SENT_B][i]);
+        let t_e = e_sum
+            + gamma_e.scale_m31(cols[COL_TOP_BIT][i])
+            + ge2.scale_m31(cols[COL_IS_ACTIVE][i])
+            + ge3.scale_m31(cols[COL_RE][i])
+            + ge4.scale_m31(cols[COL_SH_HALF][i]);
+        exp_denoms.push(alpha_e - t_e);
+    }
+    let (exp_gkr, r_exp) = prove_unit_fraction_tree(&mut tr, b"swiglu-exp-gkr-root", &exp_denoms)?;
+
+    // 3. range_16 GKR (8 * padded_rows leaves).
+    let r16_denoms: Vec<F> = r16_slot_vals
+        .iter()
+        .map(|&v| alpha_r16 - F::from_m31(M31::new(u32::from(v))))
+        .collect();
+    let (r16_gkr, r_r16) = prove_unit_fraction_tree(&mut tr, b"swiglu-r16-gkr-root", &r16_denoms)?;
+    let r_r16_low = &r_r16[..n];
+
+    // 4. Degree-4 algebraic zerocheck over 0..padded_rows.
+    let (zero_rounds, r_z_end, z_cols_at_z) = prove_swiglu_zerocheck(&mut tr, &cols, &r_z, &lam)?;
+
+    // 5. Absorb claimed evaluations strictly before folding challenges.
+    let a_at_r_dec = eval_col_at_point(&a_state.y_words, r_dec_low);
+    let b_at_r_dec = eval_col_at_point(&b_state.y_words, r_dec_low);
+    let z_cols_at_dec = eval_cols_at_point(&cols, r_dec_low);
+    let z_cols_at_exp = eval_cols_at_point(&cols, &r_exp);
+    let z_cols_at_r16 = eval_cols_at_point(&cols, r_r16_low);
+
+    absorb_swiglu_evals(
+        &mut tr,
+        a_at_r_dec,
+        b_at_r_dec,
+        &z_cols_at_z,
+        &z_cols_at_dec,
+        &z_cols_at_exp,
+        &z_cols_at_r16,
+    )?;
+
+    let beta_col: F = tr.squeeze_ext(ChallengePhase::Sumcheck, b"swiglu-fold-beta-col")?;
+    let beta_pt: F = tr.squeeze_ext(ChallengePhase::Sumcheck, b"swiglu-fold-beta-pt")?;
+    let col_pows = powers(beta_col, OBRP_NUM_COLS);
+    let bp2 = beta_pt * beta_pt;
+    let bp3 = bp2 * beta_pt;
+    let fold_claim = dot_col_pows(&col_pows, &z_cols_at_z)
+        + beta_pt * dot_col_pows(&col_pows, &z_cols_at_dec)
+        + bp2 * dot_col_pows(&col_pows, &z_cols_at_exp)
+        + bp3 * dot_col_pows(&col_pows, &z_cols_at_r16);
+
+    let (fold_rounds, r_open, w_comb_at_r_open) = prove_swiglu_fold_sumcheck(
+        &mut tr, &cols, &r_z_end, r_dec_low, &r_exp, r_r16_low, beta_col, beta_pt, fold_claim,
+    )?;
+
+    // 6. ONE batched 3-tile UNCERTIFIED Circle-Ligerito opening over [z, a, b] on the SAME `tr`!
+    let (z_row_w, z_col_w) =
+        swiglu_z_pcs_weights_l0(padded_rows, &r_open, beta_col, &z_wit_levels[0])?;
+    let (a_row_w, a_col_w) = single_column_pcs_weights(
+        a_num_cols,
+        a_state.commitment.y_col_index,
+        padded_rows,
+        r_dec_low,
+        &a_state.wit_levels,
+    )?;
+    let (b_row_w, b_col_w) = single_column_pcs_weights(
+        b_num_cols,
+        b_state.commitment.y_col_index,
+        padded_rows,
+        r_dec_low,
+        &b_state.wit_levels,
+    )?;
+
+    let phys_cols = 1usize << z_wit_levels[0].log_cols;
+    let z_folded = fold_m31_rows_by_weights(&z_commit.coeff_rows, &z_row_w, phys_cols);
+    let a_folded = fold_m31_rows_by_weights(&a_state.wit_commit.coeff_rows, &a_row_w, phys_cols);
+    let b_folded = fold_m31_rows_by_weights(&b_state.wit_commit.coeff_rows, &b_row_w, phys_cols);
+
+    let z_ctx = swiglu_v2_tile_context_digest(
+        b"OBORO-obrp-v2-tile-z",
+        &a_state.commitment,
+        &b_state.commitment,
+        &wit_root_z,
+        &lut_mu_root,
+        &r_open,
+        w_comb_at_r_open,
+    );
+    let a_ctx = swiglu_v2_tile_context_digest(
+        b"OBORO-obrp-v2-tile-a",
+        &a_state.commitment,
+        &b_state.commitment,
+        &wit_root_z,
+        &lut_mu_root,
+        r_dec_low,
+        a_at_r_dec,
+    );
+    let b_ctx = swiglu_v2_tile_context_digest(
+        b"OBORO-obrp-v2-tile-b",
+        &a_state.commitment,
+        &b_state.commitment,
+        &wit_root_z,
+        &lut_mu_root,
+        r_dec_low,
+        b_at_r_dec,
+    );
+
+    let tile_claims = [
+        BatchedL0TileClaim {
+            source_id: z_wit_source_ids[0],
+            level0: z_wit_levels[0].clone(),
+            root: wit_root_z,
+            context_digest: z_ctx,
+            row_weights: &z_row_w,
+            running_weights: RunningWeights::Dense(&z_col_w),
+            value: w_comb_at_r_open,
+            l0_layout: Some(z_wit_l0_layout),
+        },
+        BatchedL0TileClaim {
+            source_id: a_state.wit_source_ids[0],
+            level0: a_state.wit_levels[0].clone(),
+            root: a_state.commitment.wit_root,
+            context_digest: a_ctx,
+            row_weights: &a_row_w,
+            running_weights: RunningWeights::Dense(&a_col_w),
+            value: a_at_r_dec,
+            l0_layout: Some(a_wit_l0_layout),
+        },
+        BatchedL0TileClaim {
+            source_id: b_state.wit_source_ids[0],
+            level0: b_state.wit_levels[0].clone(),
+            root: b_state.commitment.wit_root,
+            context_digest: b_ctx,
+            row_weights: &b_row_w,
+            running_weights: RunningWeights::Dense(&b_col_w),
+            value: b_at_r_dec,
+            l0_layout: Some(b_wit_l0_layout),
+        },
+    ];
+    let batched_claim = BatchedL0RecursiveClaim {
+        l0_mode: L0CodewordMode::Uncertified,
+        source_kind: SourceKind::M31,
+        tiles: &tile_claims,
+        tail_levels,
+        tail_source_ids,
+    };
+    let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
+    let nested = WireLimits {
+        max_obp_bytes: cap - HEADER_BYTES,
+        ..*limits
+    };
+    validate_batched_recursive_geometry_compact::<F>(&batched_claim, &nested)?;
+
+    let batched_pcs = batched_claim.open(
+        &mut tr,
+        &[&z_folded, &a_folded, &b_folded],
+        &[
+            &z_commit.tree,
+            &a_state.wit_commit.tree,
+            &b_state.wit_commit.tree,
+        ],
+        &[
+            &z_commit.encoded_columns,
+            &a_state.wit_commit.encoded_columns,
+            &b_state.wit_commit.encoded_columns,
+        ],
+        tail_salts,
+    )?;
+
+    let obrp = encode_obrp_v2(
+        flags,
+        live_rows,
+        &wit_root_z,
+        &lut_mu_root,
+        &dec_mu,
+        &exp_mu,
+        &r16_mu,
+        &dec_gkr,
+        &exp_gkr,
+        &r16_gkr,
+        &zero_rounds,
+        a_at_r_dec,
+        b_at_r_dec,
+        &z_cols_at_z,
+        &z_cols_at_dec,
+        &z_cols_at_exp,
+        &z_cols_at_r16,
+        &fold_rounds,
+        &batched_claim,
+        &batched_pcs,
+        limits,
+    )?;
+
+    let z_verified = StageBVerifiedCommitment {
+        wit_root: wit_root_z,
+        pushforward_root: lut_mu_root,
+        y_col_index: OBRP_Y_COL_INDEX,
+        live_rows,
+        padded_rows,
+    };
+    let z_words = cols[COL_Z_WORD].clone();
+    let z_state = StageBCommittedLayerState {
+        commitment: z_verified,
+        wit_commit: z_commit,
+        y_words: z_words,
+        rows: a_state.rows,
+        positions: a_state.positions,
+        wit_levels: z_wit_levels.to_vec(),
+        wit_source_ids: z_wit_source_ids.to_vec(),
+    };
+    Ok((StageBSwigluReceipt { obrp }, z_state))
+}
+
+/// Verifies a Stage B committed BF16 elementwise product (`OBRP` v2) directly against
+/// `(a_commit, b_commit)` with **ONE** shared uncertified 3-tile batched PCS opening on a single
+/// linear `Transcript512` and ZERO hidden `OBRY` frames, returning the authenticated
+/// [`StageBVerifiedCommitment`] (`wit_root_z`, `y_col_index = 15`).
+#[allow(clippy::too_many_arguments)]
+pub fn verify_stage_b_swiglu_product_v2(
+    a_commit: &StageBVerifiedCommitment,
+    a_wit_levels: &[LigeritoLevelSpec],
+    a_wit_source_ids: &[u32],
+    b_commit: &StageBVerifiedCommitment,
+    b_wit_levels: &[LigeritoLevelSpec],
+    b_wit_source_ids: &[u32],
+    receipt: &StageBSwigluReceipt,
+    z_wit_levels: &[LigeritoLevelSpec],
+    z_wit_source_ids: &[u32],
+    limits: &WireLimits,
+) -> Result<StageBVerifiedCommitment, OboroError> {
+    verify_swiglu_integer_spans()?;
+    let dec = decode_obrp_v2(&receipt.obrp, limits)?;
+    if dec.live_rows != a_commit.live_rows
+        || dec.live_rows != b_commit.live_rows
+        || a_commit.padded_rows != a_commit.live_rows.next_power_of_two()
+        || b_commit.padded_rows != a_commit.padded_rows
+    {
+        return Err(invalid(
+            "OBRP v2 live_rows or padded_rows disagrees with input commitments",
+        ));
+    }
+    if z_wit_levels.is_empty()
+        || z_wit_source_ids.len() != z_wit_levels.len()
+        || a_wit_levels.is_empty()
+        || a_wit_source_ids.len() != a_wit_levels.len()
+        || b_wit_levels.is_empty()
+        || b_wit_source_ids.len() != b_wit_levels.len()
+    {
+        return Err(invalid("OBRP v2 missing witness PCS schedule"));
+    }
+    let live_rows = a_commit.live_rows;
+    let padded_rows = a_commit.padded_rows;
+    let n = padded_rows.ilog2() as usize;
+
+    stage_b_swiglu_v2_interactive_error(
+        live_rows,
+        &z_wit_levels[0],
+        &a_wit_levels[0],
+        &b_wit_levels[0],
+        &dec.tail_levels,
+    )?;
+
+    if hash_swiglu_lut_mu(live_rows, &dec.dec_mu, &dec.exp_mu, &dec.r16_mu) != dec.lut_mu_root {
+        return Err(invalid("OBRP v2 lut_mu digest disagrees with lut_mu_root"));
+    }
+
+    let mut tr = init_swiglu_v2_transcript(a_commit, b_commit, &dec.wit_root_z, dec.flags)?;
+    tr.begin_lookup_phase(&dec.lut_mu_root, 0)?;
+
+    let gamma_d: F = tr.squeeze_lookup_challenge(b"swiglu-dec-gamma")?;
+    let alpha_d: F = tr.squeeze_lookup_challenge(b"swiglu-dec-alpha")?;
+    let gamma_e: F = tr.squeeze_lookup_challenge(b"swiglu-exp-gamma")?;
+    let alpha_e: F = tr.squeeze_lookup_challenge(b"swiglu-exp-alpha")?;
+    let alpha_r16: F = tr.squeeze_lookup_challenge(b"swiglu-r16-alpha")?;
+
+    let mut r_z = Vec::with_capacity(n);
+    for _ in 0..n {
+        r_z.push(tr.squeeze_lookup_challenge(b"swiglu-zero-rz")?);
+    }
+    let lambda: F = tr.squeeze_lookup_challenge(b"swiglu-zero-lambda")?;
+    let lam_vec = powers(lambda, 11);
+    let lam: [F; 11] = lam_vec.try_into().expect("11 powers");
+
+    // 1. Verify T_dec_mag GKR + leaf check.
+    let dec_rhs = eval_dec_rhs_sum(padded_rows, &dec.dec_mu, gamma_d, alpha_d)?;
+    let (r_dec, dec_leaf) = verify_unit_fraction_tree_compact(
+        &mut tr,
+        b"swiglu-dec-gkr-root",
+        2 * padded_rows,
+        dec_rhs,
+        &dec.dec_gkr,
+    )?;
+    let r_dec_low = &r_dec[..n];
+    let r_side = r_dec[n];
+    let gd2 = gamma_d * gamma_d;
+    let mag_a_eval = dec.a_at_r_dec - dec.z_cols_at_dec[COL_SIGN_A].scale_m31(M31::new(32_768));
+    let mag_b_eval = dec.b_at_r_dec - dec.z_cols_at_dec[COL_SIGN_B].scale_m31(M31::new(32_768));
+    let tuple_a_eval = mag_a_eval
+        + gamma_d * dec.z_cols_at_dec[COL_NORM_SIG_A]
+        + gd2 * dec.z_cols_at_dec[COL_EB_SENT_A];
+    let tuple_b_eval = mag_b_eval
+        + gamma_d * dec.z_cols_at_dec[COL_NORM_SIG_B]
+        + gd2 * dec.z_cols_at_dec[COL_EB_SENT_B];
+    let expected_dec_tuple = (F::ONE - r_side) * tuple_a_eval + r_side * tuple_b_eval;
+    if dec_leaf.num != F::ONE || dec_leaf.den != alpha_d - expected_dec_tuple {
+        return Err(invalid("Stage B SwiGLU v2 T_dec_mag GKR leaf mismatch"));
+    }
+
+    // 2. Verify T_exp GKR + leaf check.
+    let exp_rhs = eval_exp_rhs_sum(padded_rows, &dec.exp_mu, gamma_e, alpha_e)?;
+    let (r_exp, exp_leaf) = verify_unit_fraction_tree_compact(
+        &mut tr,
+        b"swiglu-exp-gkr-root",
+        padded_rows,
+        exp_rhs,
+        &dec.exp_gkr,
+    )?;
+    let ge2 = gamma_e * gamma_e;
+    let ge3 = ge2 * gamma_e;
+    let ge4 = ge3 * gamma_e;
+    let expected_exp_tuple = dec.z_cols_at_exp[COL_EB_SENT_A]
+        + dec.z_cols_at_exp[COL_EB_SENT_B]
+        + gamma_e * dec.z_cols_at_exp[COL_TOP_BIT]
+        + ge2 * dec.z_cols_at_exp[COL_IS_ACTIVE]
+        + ge3 * dec.z_cols_at_exp[COL_RE]
+        + ge4 * dec.z_cols_at_exp[COL_SH_HALF];
+    if exp_leaf.num != F::ONE || exp_leaf.den != alpha_e - expected_exp_tuple {
+        return Err(invalid("Stage B SwiGLU v2 T_exp GKR leaf mismatch"));
+    }
+
+    // 3. Verify range_16 GKR + leaf check.
+    let r16_rhs = eval_r16_rhs_sum(padded_rows, &dec.r16_mu, alpha_r16)?;
+    let (r_r16, r16_leaf) = verify_unit_fraction_tree_compact(
+        &mut tr,
+        b"swiglu-r16-gkr-root",
+        8 * padded_rows,
+        r16_rhs,
+        &dec.r16_gkr,
+    )?;
+    let r_r16_low = &r_r16[..n];
+    let slot_w = build_eq_table_lsb(&r_r16[n..n + 3]);
+    let slot_evals = eval_r16_slots_at_point(&dec.z_cols_at_r16);
+    let expected_r16_val = slot_w
+        .iter()
+        .zip(slot_evals.iter())
+        .fold(F::ZERO, |acc, (&w, &v)| acc + w * v);
+    if r16_leaf.num != F::ONE || r16_leaf.den != alpha_r16 - expected_r16_val {
+        return Err(invalid("Stage B SwiGLU v2 range_16 GKR leaf mismatch"));
+    }
+
+    // 4. Verify degree-4 algebraic zerocheck.
+    let r_z_end = verify_swiglu_zerocheck(&mut tr, &r_z, &lam, &dec.zero_rounds, &dec.z_cols_at_z)?;
+
+    // 5. Absorb claimed evaluations and verify 4-point quadratic folding sumcheck.
+    absorb_swiglu_evals(
+        &mut tr,
+        dec.a_at_r_dec,
+        dec.b_at_r_dec,
+        &dec.z_cols_at_z,
+        &dec.z_cols_at_dec,
+        &dec.z_cols_at_exp,
+        &dec.z_cols_at_r16,
+    )?;
+    let beta_col: F = tr.squeeze_ext(ChallengePhase::Sumcheck, b"swiglu-fold-beta-col")?;
+    let beta_pt: F = tr.squeeze_ext(ChallengePhase::Sumcheck, b"swiglu-fold-beta-pt")?;
+    let col_pows = powers(beta_col, OBRP_NUM_COLS);
+    let bp2 = beta_pt * beta_pt;
+    let bp3 = bp2 * beta_pt;
+    let fold_claim = dot_col_pows(&col_pows, &dec.z_cols_at_z)
+        + beta_pt * dot_col_pows(&col_pows, &dec.z_cols_at_dec)
+        + bp2 * dot_col_pows(&col_pows, &dec.z_cols_at_exp)
+        + bp3 * dot_col_pows(&col_pows, &dec.z_cols_at_r16);
+    let (r_open, w_comb_at_r_open) = verify_swiglu_fold_sumcheck(
+        &mut tr,
+        &r_z_end,
+        r_dec_low,
+        &r_exp,
+        r_r16_low,
+        beta_pt,
+        fold_claim,
+        &dec.fold_rounds,
+    )?;
+
+    // 6. Verify ONE batched 3-tile UNCERTIFIED Circle-Ligerito opening on the SAME `tr`.
+    let z_wit_l0_layout = witness_compact_l0_layout(OBRP_NUM_COLS, padded_rows, z_wit_levels)?;
+    let a_num_cols = a_commit.y_col_index + 1;
+    let a_wit_l0_layout = witness_compact_l0_layout(a_num_cols, padded_rows, a_wit_levels)?;
+    let b_num_cols = b_commit.y_col_index + 1;
+    let b_wit_l0_layout = witness_compact_l0_layout(b_num_cols, padded_rows, b_wit_levels)?;
+
+    let (z_row_w, z_col_w) =
+        swiglu_z_pcs_weights_l0(padded_rows, &r_open, beta_col, &z_wit_levels[0])?;
+    let (a_row_w, a_col_w) = single_column_pcs_weights(
+        a_num_cols,
+        a_commit.y_col_index,
+        padded_rows,
+        r_dec_low,
+        a_wit_levels,
+    )?;
+    let (b_row_w, b_col_w) = single_column_pcs_weights(
+        b_num_cols,
+        b_commit.y_col_index,
+        padded_rows,
+        r_dec_low,
+        b_wit_levels,
+    )?;
+
+    let z_ctx = swiglu_v2_tile_context_digest(
+        b"OBORO-obrp-v2-tile-z",
+        a_commit,
+        b_commit,
+        &dec.wit_root_z,
+        &dec.lut_mu_root,
+        &r_open,
+        w_comb_at_r_open,
+    );
+    let a_ctx = swiglu_v2_tile_context_digest(
+        b"OBORO-obrp-v2-tile-a",
+        a_commit,
+        b_commit,
+        &dec.wit_root_z,
+        &dec.lut_mu_root,
+        r_dec_low,
+        dec.a_at_r_dec,
+    );
+    let b_ctx = swiglu_v2_tile_context_digest(
+        b"OBORO-obrp-v2-tile-b",
+        a_commit,
+        b_commit,
+        &dec.wit_root_z,
+        &dec.lut_mu_root,
+        r_dec_low,
+        dec.b_at_r_dec,
+    );
+
+    let tile_claims = [
+        BatchedL0TileClaim {
+            source_id: z_wit_source_ids[0],
+            level0: z_wit_levels[0].clone(),
+            root: dec.wit_root_z,
+            context_digest: z_ctx,
+            row_weights: &z_row_w,
+            running_weights: RunningWeights::Dense(&z_col_w),
+            value: w_comb_at_r_open,
+            l0_layout: Some(z_wit_l0_layout),
+        },
+        BatchedL0TileClaim {
+            source_id: a_wit_source_ids[0],
+            level0: a_wit_levels[0].clone(),
+            root: a_commit.wit_root,
+            context_digest: a_ctx,
+            row_weights: &a_row_w,
+            running_weights: RunningWeights::Dense(&a_col_w),
+            value: dec.a_at_r_dec,
+            l0_layout: Some(a_wit_l0_layout),
+        },
+        BatchedL0TileClaim {
+            source_id: b_wit_source_ids[0],
+            level0: b_wit_levels[0].clone(),
+            root: b_commit.wit_root,
+            context_digest: b_ctx,
+            row_weights: &b_row_w,
+            running_weights: RunningWeights::Dense(&b_col_w),
+            value: dec.b_at_r_dec,
+            l0_layout: Some(b_wit_l0_layout),
+        },
+    ];
+    let batched_claim = BatchedL0RecursiveClaim {
+        l0_mode: L0CodewordMode::Uncertified,
+        source_kind: SourceKind::M31,
+        tiles: &tile_claims,
+        tail_levels: &dec.tail_levels,
+        tail_source_ids: &dec.tail_source_ids,
+    };
+    let nested = WireLimits {
+        max_obp_bytes: dec.batched_pcs_body.len(),
+        ..*limits
+    };
+    validate_batched_recursive_geometry_compact::<F>(&batched_claim, &nested)?;
+    batched_claim.verify_encoded_compact(&mut tr, dec.batched_pcs_body, &nested)?;
 
     Ok(StageBVerifiedCommitment {
         wit_root: dec.wit_root_z,

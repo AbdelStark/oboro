@@ -1169,6 +1169,56 @@ impl Bf16ProjectionAnchor {
         force_wide23: bool,
         limits: &WireLimits,
     ) -> Result<StageBCommittedReceipt, OboroError> {
+        self.prove_stage_b_committed_projection_v3_with_state(
+            context,
+            activations,
+            served_outputs,
+            diagonals_per_position,
+            packed_weights,
+            weight_tree,
+            weight_source,
+            weight_successor_salts,
+            wit_levels,
+            wit_source_ids,
+            wit_base_salts,
+            wit_successor_salts,
+            backend,
+            force_wide23,
+            limits,
+        )
+        .map(|(receipt, _)| receipt)
+    }
+
+    /// Proves a Stage B v3 single-scalar (`p_rs`-only) committed-output receipt (`OBRB` v3 +
+    /// compact `OBPO` v3) and returns the retained [`super::stage_b_chain::StageBCommittedLayerState`]
+    /// so downstream `OBRU` v2, `OBRP` v2, and `OBRL` v2 can chain directly onto `wit_root` with
+    /// ZERO hidden-layer `OBRY` frames!
+    #[cfg(feature = "proving")]
+    #[allow(clippy::too_many_arguments)]
+    pub fn prove_stage_b_committed_projection_v3_with_state<B: GpuKernelBackend>(
+        &self,
+        context: &PublicProjectionContext,
+        activations: &[Vec<u16>],
+        served_outputs: &[Vec<u16>],
+        diagonals_per_position: &[Vec<i32>],
+        packed_weights: &[i8],
+        weight_tree: &SaltedMerkleTree512,
+        weight_source: &dyn SourceColumns,
+        weight_successor_salts: Vec<Vec<[u8; 64]>>,
+        wit_levels: &[LigeritoLevelSpec],
+        wit_source_ids: &[u32],
+        wit_base_salts: Vec<[u8; 64]>,
+        wit_successor_salts: Vec<Vec<[u8; 64]>>,
+        backend: &B,
+        force_wide23: bool,
+        limits: &WireLimits,
+    ) -> Result<
+        (
+            StageBCommittedReceipt,
+            super::stage_b_chain::StageBCommittedLayerState,
+        ),
+        OboroError,
+    > {
         self.validate_portable(limits)?;
         if activations.is_empty()
             || activations.len() != served_outputs.len()
@@ -1347,7 +1397,23 @@ impl Bf16ProjectionAnchor {
         let obpo_payload = (obpo.len() - HEADER_BYTES) as u64;
         obpo[8..16].copy_from_slice(&obpo_payload.to_le_bytes());
 
-        Ok(StageBCommittedReceipt { obrb, obpo })
+        let commitment = StageBVerifiedCommitment {
+            wit_root: open_claim.wit_root,
+            pushforward_root: open_claim.pushforward_root,
+            y_col_index: open_claim.y_col_index,
+            live_rows: sb_proof.live_rows,
+            padded_rows: sb_witness.inner.padded_rows,
+        };
+        let state = super::stage_b_chain::StageBCommittedLayerState {
+            commitment,
+            wit_commit,
+            y_words: sb_witness.y_words,
+            rows: self.rows,
+            positions: activations.len(),
+            wit_levels: wit_levels.to_vec(),
+            wit_source_ids: wit_source_ids.to_vec(),
+        };
+        Ok((StageBCommittedReceipt { obrb, obpo }, state))
     }
 
     /// Verifies a Stage B v3 single-scalar-pushforward receipt (`OBRB` v3 + compact `OBPO` v3)

@@ -25,9 +25,7 @@
 //!    `g(1)`-omitted 31-bit packed rounds and terminal scalars.
 
 use super::check_size;
-#[cfg(test)]
-use crate::interlevel::encode_rows;
-use crate::interlevel::{algebra, invalid, PublicReduction, RunningClaim, SourceKind};
+use crate::interlevel::{algebra, encode_rows, invalid, PublicReduction, RunningClaim, SourceKind};
 use crate::merkle_q44::{
     CompactL0Layout, Q44QueryPlan, Q44VerificationPlan, Q44VerificationScratch,
 };
@@ -772,6 +770,26 @@ impl<F: ExtensionField> BatchedL0RecursiveClaim<'_, F> {
             return Err(VerifyError::ConfidentialProfileUnavailable);
         }
         validate_batched_geometries(self, limits)
+    }
+
+    /// Proves all `T` Level-0 tile claims using **ONE** shared `L1..L_k` recursive opening with
+    /// the standard CPU Circle-FFT encoder (`encode_rows`).
+    pub fn open(
+        &self,
+        tr: &mut Transcript512,
+        folded_rows: &[&[F]],
+        l0_trees: &[&SaltedMerkleTree512],
+        l0_columns: &[&[Vec<M31>]],
+        tail_salts: Vec<Vec<[u8; 64]>>,
+    ) -> Result<BatchedL0RecursiveProof<F>, VerifyError> {
+        self.open_with_encoder(
+            tr,
+            folded_rows,
+            l0_trees,
+            l0_columns,
+            tail_salts,
+            encode_rows,
+        )
     }
 
     /// Proves all `T` Level-0 tile claims using **ONE** shared `L1..L_k` recursive opening.

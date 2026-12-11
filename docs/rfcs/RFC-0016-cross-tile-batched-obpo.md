@@ -90,6 +90,41 @@ where `eps_L0(RegisteredExactCodeword) = ((C_0 + e_0) / N_0)^{q_0}` and `eps_L0(
 
 - `OPEN QUESTION (Owner: @AbdelStark, Target: v0.6)`: When a layer's `T = 10` weight tiles are co-registered in a single column-aligned L0 Merkle tree, sibling hashes across 336 tiles drop by a further `~75 MB` (`286 MB -> ~205 MB`, `DerivedRoofline`). Should `v0.6` add an opt-in layer-merged `OBLM` registration format alongside per-tile `OBPA`?
 
+## Addendum: `OBRP` v2 Batched Uncertified SwiGLU Opening & End-to-End Byte Audit
+
+### 1. `OBRP` v2 (`stage_b_swiglu.rs`)
+
+`OBRP` v1 opens three independent Circle-Ligerito witness PCS trees (`wit_root_z` [16 cols], `wit_root_a` [1 col from `OBRU`], and `wit_root_b` [16–17 cols from `OBRB`/`OBRC`]), paying three separate `L1..L_k` recursive tails. `OBRP` v2 (`version = 2`, domain `OBORO-succinct-bf16-stage-b-swiglu-ext16-v2`) retains the exact same 3-GKR lookup core (`T_dec_mag`, `T_exp`, `range_16`), degree-4 zerocheck, and 4-point fold sumcheck, and collapses `[z, a, b]` into **ONE** `BatchedL0RecursiveClaim<Ext16M31>` sharing a single DP-optimal uncertified `L1..L_k` tail on the **same linear `Transcript512`**:
+
+- **Strict `L0CodewordMode::Uncertified` enforcement**: Witness commitments are NEVER registered exact codewords; `OBRP` v2 hardcodes `L0CodewordMode::Uncertified` in both `stage_b_swiglu_v2_interactive_error` and `verify_stage_b_swiglu_product_v2` (rejecting `near_ratio` `q` counts fail-closed, verified by `nc25_1` and [formal/finite_checks/test_obrp_v2.py](../../formal/finite_checks/test_obrp_v2.py)).
+- **Aligned witness schedules**: `aligned_uncertified_witness_pcs_schedule` and `optimal_swiglu_v2_l0_params` align `OBRU`, `OBRB`/`OBRC`, and `OBRP` v2 on identical Level-0 `(log_cols, blowup_bits, q_queries)` while preserving distinct per-tile `log_rows` and `CompactL0Layout`, and distinct per-tile domain tags (`OBORO-obrp-v2-tile-{z,a,b}`) support self-squaring (`a_commit == b_commit`, `nc25_2`).
+- **Full zero-`OBRY` MLP chain**: Verified end-to-end across `Gate [OBRB v3] + Up [OBRB v3] -> SiLU(Gate) [OBRU v2] -> SwiGLU [OBRP v2] -> Down [OBRL v2]` (`nc25_3`).
+
+### 2. Measured `cpu_host_surrogate` Byte Breakdown
+
+All entries below were measured live on the local CPU host (`evidence_class: "cpu_host_surrogate"`, real BF16 activations from `docs/measurements/llama31-8b-layer0-q/input.bf16`, unconditional Policy 3 `<= 2^-360`):
+
+| Component & Fixture (`cpu_host_surrogate`) | Baseline | Shrunk | Ratio | Source Binary |
+| :--- | ---: | ---: | ---: | :--- |
+| Weight opening (`128 x 4096` tile, `P=256`, `T=32`, `b0=3 q=295`) | `3,476.71 KB`/tile (`OBPO` v3) | `306.34 KB`/tile (`OBPB` v1) | **`11.35x`** | `batched_obpo_bench` |
+| Weight opening (`128 x 4096` tile, `P=256`, `T=32`, `b0=2 q=372`) | `3,476.71 KB`/tile (`OBPO` v3) | `337.20 KB`/tile (`OBPB` v1) | **`10.31x`** | `batched_obpo_bench` |
+| Stage B pushforwards (4-tile `131,072` outs, `6,981` keys) | `1,697.53 KB` (`OBRC` v2) | `429.50 KB` (`OBRC` v3) | **`3.95x`** | `stage_b_v3_bench` |
+| Stage B rounding chunk (`T=16`, per 4-tile eq vs 4-tile `OBRC` v2) | `3,543.57 KB` (`OBRC` v2) | `815.99 KB` (`OBRC` v3) | **`4.34x`** (`10.5x` vs `4x OBRB` v1) | `stage_b_v3_bench` |
+| SwiGLU `OBRP` (1-tok Llama 3.1 8B MLP `14,336` rows, `c0=11 b0=3`) | `2,247.64 KB` (`OBRP` v1) | `1,736.96 KB` (`OBRP` v2) | **`1.29x`** (`1.38x` faster verify) | `stage_b_block_audit` |
+| SwiGLU `OBRP` (4-tok Llama 3.1 8B MLP `57,344` rows, `c0=14 b0=3`) | `4,057.67 KB` (`OBRP` v1) | `2,398.77 KB` (`OBRP` v2) | **`1.69x`** (`1.72x` PCS shrink) | `stage_b_block_audit` |
+| End-to-end MLP block (`d=64->64->64`, `P=32`, `0 B` hidden `OBRY`) | — | `3,444.50 KB` total (`OBRB` v3 + `OBPB` v1 + `OBRU` v2 + `OBRP` v2 + `OBRL` v2) | Verified end-to-end | `stage_b_block_audit` |
+
+### 3. Full 32-Layer Llama 3.1 8B Session Projection (`DerivedRoofline`)
+
+> **Epistemic classification**: `EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`. Synthesized analytically from the `cpu_host_surrogate` measurements above and exact Policy 3 query geometry (`336` weight tiles, `P = 256` tokens, union bound `<= 2^-362 << 2^-360` verified in `formal/finite_checks/test_obrp_v2.py`):
+
+| Llama 3.1 8B Scope (`336` tiles, `32` layers) | Stage B v2 Baseline | Combined Shrunk Stack (`OBPB` v1 + `OBRC` v3 + `OBRP` v2) | Shrink vs Stage B v2 | Shrink vs Legacy `OBPC` v2 (`119.44 GB`) |
+| :--- | ---: | ---: | ---: | ---: |
+| 336-tile Linear (`128x4096` surrogate scaling) | `1,431.48 MB` (`290.68` `OBRC` v2 + `1,140.80` `OBPO` v3) | **`167.45 MB`** (`66.94` `OBRC` v3 + `100.52` `OBPB` v1 `b0=3`) | **`8.55x`** | **`713x`** |
+| 336-tile Linear (Full-height `m_0=18`, `log_rows=8..9`, `T=32`..`336`) | `2,494.68 MB` (`290.68` `OBRC` v2 + `2,204.00` `OBPO` v3) | **`352.94–371.94 MB`** (`66.94` `OBRC` v3 + `286–305` `OBPB` v1 `b0=3`) | **`6.71x–7.07x`** | **`321x–338x`** |
+| 32-layer SwiGLU (`4-tok` `57,344` rows/layer) | `126.80 MB` (`32x OBRP` v1) | **`74.96 MB`** (`32x OBRP` v2) | **`1.69x`** | — |
+| Combined Full-Height 336-tile Linear + 32x SwiGLU | `2,621.48 MB` | **`427.90–446.90 MB`** | **`5.87x–6.13x`** | **`267x–279x`** |
+
 ## References
 
 - [RFC-0003](./RFC-0003-circle-ligerito-policy3-pcs.md) §2–§3
@@ -98,4 +133,7 @@ where `eps_L0(RegisteredExactCodeword) = ((C_0 + e_0) / N_0)^{q_0}` and `eps_L0(
 - [crates/oboro-pcs/src/udr.rs](../../crates/oboro-pcs/src/udr.rs)
 - [crates/oboro-pcs/src/interlevel/codec/batched.rs](../../crates/oboro-pcs/src/interlevel/codec/batched.rs)
 - [crates/oboro/src/public_bf16_projection/batched_obpo.rs](../../crates/oboro/src/public_bf16_projection/batched_obpo.rs)
+- [crates/oboro/src/public_bf16_projection/stage_b_swiglu.rs](../../crates/oboro/src/public_bf16_projection/stage_b_swiglu.rs)
+- [crates/oboro/examples/stage_b_block_audit.rs](../../crates/oboro/examples/stage_b_block_audit.rs)
 - [formal/finite_checks/test_batched_obpo.py](../../formal/finite_checks/test_batched_obpo.py)
+- [formal/finite_checks/test_obrp_v2.py](../../formal/finite_checks/test_obrp_v2.py)
