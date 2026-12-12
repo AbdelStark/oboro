@@ -1731,6 +1731,44 @@ __global__ void dot_rows_l2(const uint16_t *weights, const uint16_t *input, int 
     }
 }
 
+// Lane t certifies request t. The butterfly has the same five addition levels
+// as a down-shuffle tree, so the enclosure covers the same reduction depth.
+template <int T>
+__device__ __forceinline__ double reduce_decode_row(const double (&sums)[T], int lane) {
+    double estimate = 0.0;
+#pragma unroll
+    for (int t = 0; t < T; ++t) {
+        double v = sums[t];
+#pragma unroll
+        for (int delta = 16; delta; delta /= 2)
+            v = __dadd_rn(v, __shfl_xor_sync(0xffffffffu, v, delta));
+        if (lane == t) estimate = v;
+    }
+    return estimate;
+}
+
+// Only ambiguous requests need the whole warp again, in ascending lane order.
+template <int T>
+__device__ __forceinline__ uint16_t certify_decode_row(
+    double estimate, int lane, double gamma_bound, double w_norm, const double *x_l2,
+    const uint16_t *w, const uint16_t *input, int ldx, int k, uint32_t *errors) {
+    uint16_t word = 0u;
+    if (lane < T) {
+        double error = __dmul_ru(gamma_bound, __dmul_ru(x_l2[lane], w_norm));
+        word = certify(estimate, error, 1.0);
+    }
+    unsigned pending = __ballot_sync(0xffffffffu, word == unresolved_word);
+    while (pending) {
+        int t = __ffs(pending) - 1;
+        unsigned exact =
+            warp_lattice_dot_checked(w, input + size_t(t) * size_t(ldx), k, lane, errors);
+        exact = __shfl_sync(0xffffffffu, exact, 0);
+        if (lane == t) word = uint16_t(exact);
+        pending &= pending - 1;
+    }
+    return word;
+}
+
 // Fused Q+K+V (or 1-slot direct O/Down/lm_head) decode GEMV with 2-stage cp.async SMEM
 // double-buffering, inline warp-cooperative exact 2^-266 lattice fallback (zero pending/resolve
 // launch!), and direct scatter into up to 3 non-contiguous capture slots (zero .copy_()!).
@@ -1803,16 +1841,11 @@ __global__ void dot_rows_scatter_l2(const uint16_t *weights, const uint16_t *inp
         __syncthreads();
     }
     if (!live_row) return;
-#pragma unroll
-    for (int t = 0; t < T; ++t) {
-#pragma unroll
-        for (int delta = 16; delta; delta /= 2) {
-            sum[t] = __dadd_rn(sum[t], __shfl_down_sync(0xffffffffu, sum[t], delta));
-        }
-    }
     double depth = double(((vecs + 31) / 32) * 8 + 5);
     double gamma_bound = __dmul_ru(depth + 1.0, 0x1p-53);
-    double w_norm = row_l2[row];
+    uint16_t word = certify_decode_row<T>(reduce_decode_row(sum, lane), lane, gamma_bound,
+                                          row_l2[row], x_l2, w_raw, input, ldx, k, errors);
+    if (lane >= T) return;
     uint16_t *dst_base;
     int dst_ld;
     int dst_col;
@@ -1829,37 +1862,19 @@ __global__ void dot_rows_scatter_l2(const uint16_t *weights, const uint16_t *inp
         dst_ld = ldo2;
         dst_col = row - n0 - n1;
     }
-#pragma unroll
-    for (int t = 0; t < T; ++t) {
-        uint16_t word = 0u;
-        unsigned need = 0u;
-        if (lane == 0) {
-            double error = __dmul_ru(gamma_bound, __dmul_ru(x_l2[t], w_norm));
-            word = certify(sum[t], error, 1.0);
-            need = (word == unresolved_word) ? 1u : 0u;
-        }
-        need = __shfl_sync(0xffffffffu, need, 0);
-        if (need) {
-            word = warp_lattice_dot_checked(w_raw, input + size_t(t) * size_t(ldx), k, lane,
-                                            errors);
-        }
-        if (lane == 0) {
-            dst_base[size_t(t) * size_t(dst_ld) + size_t(dst_col)] = word;
-        }
-    }
+    dst_base[size_t(lane) * size_t(dst_ld) + size_t(dst_col)] = word;
 }
 
-// Fused Gate + Up + SiLU*Up decode GEMV: shares SMEM-cached x across both Gate & Up and all 8
-// warps, uses 2-stage cp.async double-buffering for w_gate & w_up, resolves any ambiguous Gate/Up
-// inline on the exact 2^-266 lattice before applying the registered SiLU table & exact bf_mul,
-// and writes bit-identical Gate, Up, and Down-input capture slots directly (zero .copy_()!).
+// Share x across Gate and Up. Reduce both accumulator arrays before either
+// exact fallback so they need not survive a cold call. For up to five
+// requests this leaves room for three CTAs on Hopper without spilling.
 template <int T>
-__global__ void dot_rows_swiglu_l2(const uint16_t *w_gate, const uint16_t *w_up,
-                                   const uint16_t *input, int ldx, const double *row_l2_gate,
-                                   const double *row_l2_up, const double *x_l2,
-                                   const uint16_t *silu_table, uint16_t *out_gate, int ldg,
-                                   uint16_t *out_up, int ldu, uint16_t *out_down, int ldd, int k,
-                                   int rows, uint32_t *errors) {
+__global__ __launch_bounds__(256, T <= 5 ? 3 : 2)
+void dot_rows_swiglu_l2(const uint16_t *w_gate, const uint16_t *w_up, const uint16_t *input,
+                        int ldx, const double *row_l2_gate, const double *row_l2_up,
+                        const double *x_l2, const uint16_t *silu_table, uint16_t *out_gate,
+                        int ldg, uint16_t *out_up, int ldu, uint16_t *out_down, int ldd, int k,
+                        int rows, uint32_t *errors) {
     __shared__ uint4 smem_wg[2][8][32];
     __shared__ uint4 smem_wu[2][8][32];
     __shared__ uint4 smem_x[2][T][32];
@@ -1939,44 +1954,19 @@ __global__ void dot_rows_swiglu_l2(const uint16_t *w_gate, const uint16_t *w_up,
         __syncthreads();
     }
     if (!live_row) return;
-#pragma unroll
-    for (int t = 0; t < T; ++t) {
-#pragma unroll
-        for (int delta = 16; delta; delta /= 2) {
-            sum_g[t] = __dadd_rn(sum_g[t], __shfl_down_sync(0xffffffffu, sum_g[t], delta));
-            sum_u[t] = __dadd_rn(sum_u[t], __shfl_down_sync(0xffffffffu, sum_u[t], delta));
-        }
-    }
     double depth = double(((vecs + 31) / 32) * 8 + 5);
     double gamma_bound = __dmul_ru(depth + 1.0, 0x1p-53);
-    double ng = row_l2_gate[row];
-    double nu = row_l2_up[row];
-#pragma unroll
-    for (int t = 0; t < T; ++t) {
-        uint16_t gw = 0u, uw = 0u;
-        unsigned need_g = 0u, need_u = 0u;
-        if (lane == 0) {
-            double xl = x_l2[t];
-            gw = certify(sum_g[t], __dmul_ru(gamma_bound, __dmul_ru(xl, ng)), 1.0);
-            uw = certify(sum_u[t], __dmul_ru(gamma_bound, __dmul_ru(xl, nu)), 1.0);
-            need_g = (gw == unresolved_word) ? 1u : 0u;
-            need_u = (uw == unresolved_word) ? 1u : 0u;
-        }
-        need_g = __shfl_sync(0xffffffffu, need_g, 0);
-        if (need_g) {
-            gw = warp_lattice_dot_checked(wg_raw, input + size_t(t) * size_t(ldx), k, lane, errors);
-        }
-        need_u = __shfl_sync(0xffffffffu, need_u, 0);
-        if (need_u) {
-            uw = warp_lattice_dot_checked(wu_raw, input + size_t(t) * size_t(ldx), k, lane, errors);
-        }
-        if (lane == 0) {
-            out_gate[size_t(t) * size_t(ldg) + size_t(row)] = gw;
-            out_up[size_t(t) * size_t(ldu) + size_t(row)] = uw;
-            uint16_t sw = silu_table[gw];
-            if ((sw & 0x7fffu) > 0x7f7fu) atomicAdd(errors, 1);
-            out_down[size_t(t) * size_t(ldd) + size_t(row)] = bf_mul(sw, uw, errors);
-        }
+    double g = reduce_decode_row(sum_g, lane), u = reduce_decode_row(sum_u, lane);
+    uint16_t gw = certify_decode_row<T>(g, lane, gamma_bound, row_l2_gate[row], x_l2,
+                                        wg_raw, input, ldx, k, errors);
+    uint16_t uw = certify_decode_row<T>(u, lane, gamma_bound, row_l2_up[row], x_l2,
+                                        wu_raw, input, ldx, k, errors);
+    if (lane < T) {
+        out_gate[size_t(lane) * size_t(ldg) + size_t(row)] = gw;
+        out_up[size_t(lane) * size_t(ldu) + size_t(row)] = uw;
+        uint16_t sw = silu_table[gw];
+        if ((sw & 0x7fffu) > 0x7f7fu) atomicAdd(errors, 1);
+        out_down[size_t(lane) * size_t(ldd) + size_t(row)] = bf_mul(sw, uw, errors);
     }
 }
 

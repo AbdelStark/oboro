@@ -608,7 +608,13 @@ class DeviceTests(unittest.TestCase):
         # Fused QKV scatter (3 non-contiguous slots + razor midpoints resolved inline).
         w_qkv = self.words((768, 4096), 4)
         x = self.words((5, 4096), 4)
-        x[[0, 3], :2] = (0x3F80, 0x3B80)
+        # Distinct exact midpoints at nonconsecutive requests. A wrong
+        # ballot index, broadcast source or output row changes a capture.
+        x[0, :2] = (0x3F80, 0x3B80)
+        x[3, :2] = (0x4000, 0x3C00)
+        x[4, :2] = (0xBF00, 0xBB00)
+        x[1, 2:4] = (0x3F80, 0x3B80)
+        x[2, 4:6] = (0xBF80, 0xBB80)
         for idx, val in ((0, 0x3F80), (512, 0x3F81), (640, 0x3F80)):
             w_qkv[idx] = 0
             w_qkv[idx, :2] = (val, 0x3F80)
@@ -641,6 +647,10 @@ class DeviceTests(unittest.TestCase):
         w_gate[0, :2] = (0x3F81, 0x3F80)  # odd midpoint tie resolved before SiLU!
         w_up[0] = 0
         w_up[0, :2] = (0x3F80, 0x3F80)  # even midpoint tie resolved before mul!
+        # Gate and Up can each need an exact dot for a different request.
+        w_gate[1], w_up[1] = 0, 0
+        w_gate[1, 2:4] = 0x3F80
+        w_up[1, 4:6] = 0x3F80
         dwg, dwu = self.dev(w_gate), self.dev(w_up)
         l2_g = torch.empty(256, dtype=torch.float64, device="cuda")
         l2_u = torch.empty(256, dtype=torch.float64, device="cuda")

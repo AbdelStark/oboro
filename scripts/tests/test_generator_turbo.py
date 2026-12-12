@@ -449,6 +449,7 @@ unsigned __ballot_sync(unsigned, int);
 int __any_sync(unsigned, int);
 template <typename T> T __shfl_sync(unsigned, T, int);
 template <typename T> T __shfl_down_sync(unsigned, T, int);
+template <typename T> T __shfl_xor_sync(unsigned, T, int);
 template <typename T, typename U> T atomicAdd(T *, U);
 template <typename T, typename U> T atomicExch(T *, U);
 template <typename... Args> inline void _oboro_check_launch(Args &&...) {}
