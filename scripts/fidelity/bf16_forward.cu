@@ -1550,62 +1550,19 @@ __global__ void certify_ozaki_i8_kernel(const int32_t *c_i32, int ldc, int t_str
     }
 }
 
-// 16-byte asynchronous global->shared copy primitives (sm_80+ cp.async, synchronous fallback
-// on older architectures). Predicated off-bounds slots zero SMEM without touching gmem_ptr.
-__device__ __forceinline__ void cp_async_ca_16(void *smem_ptr, const void *gmem_ptr, bool pred) {
+// Inputs and strides are checked for 16-byte alignment by the launchers.
+// Share x across warps through L1, bypass L1 for streamed weights.
+template <bool CacheAll>
+__device__ __forceinline__ void cp_async_16(uint4 *dst, const uint16_t *src) {
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
-    if (pred) {
-        unsigned smem_addr = static_cast<unsigned>(__cvta_generic_to_shared(smem_ptr));
-        asm volatile("cp.async.ca.shared.global [%0], [%1], 16;\n"
-                     :
-                     : "r"(smem_addr), "l"(gmem_ptr)
-                     : "memory");
+    unsigned addr = static_cast<unsigned>(__cvta_generic_to_shared(dst));
+    if constexpr (CacheAll) {
+        asm volatile("cp.async.ca.shared.global [%0], [%1], 16;" :: "r"(addr), "l"(src) : "memory");
     } else {
-        uint4 *dst = reinterpret_cast<uint4 *>(smem_ptr);
-        dst->x = dst->y = dst->z = dst->w = 0u;
+        asm volatile("cp.async.cg.shared.global [%0], [%1], 16;" :: "r"(addr), "l"(src) : "memory");
     }
 #else
-    uint4 *dst = reinterpret_cast<uint4 *>(smem_ptr);
-    if (pred) {
-        *dst = *reinterpret_cast<const uint4 *>(gmem_ptr);
-    } else {
-        dst->x = dst->y = dst->z = dst->w = 0u;
-    }
-#endif
-}
-
-__device__ __forceinline__ void cp_async_cg_16(void *smem_ptr, const void *gmem_ptr, bool pred) {
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
-    if (pred) {
-        unsigned smem_addr = static_cast<unsigned>(__cvta_generic_to_shared(smem_ptr));
-        asm volatile("cp.async.cg.shared.global [%0], [%1], 16;\n"
-                     :
-                     : "r"(smem_addr), "l"(gmem_ptr)
-                     : "memory");
-    } else {
-        uint4 *dst = reinterpret_cast<uint4 *>(smem_ptr);
-        dst->x = dst->y = dst->z = dst->w = 0u;
-    }
-#else
-    uint4 *dst = reinterpret_cast<uint4 *>(smem_ptr);
-    if (pred) {
-        *dst = *reinterpret_cast<const uint4 *>(gmem_ptr);
-    } else {
-        dst->x = dst->y = dst->z = dst->w = 0u;
-    }
-#endif
-}
-
-__device__ __forceinline__ void cp_async_commit() {
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
-    asm volatile("cp.async.commit_group;\n" ::: "memory");
-#endif
-}
-
-template <int N>
-__device__ __forceinline__ void cp_async_wait() {
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
-    asm volatile("cp.async.wait_group %0;\n" :: "n"(N) : "memory");
+    *dst = *reinterpret_cast<const uint4 *>(src);
 #endif
 }
 
@@ -1639,104 +1596,71 @@ __device__ __noinline__ uint16_t warp_lattice_dot_checked(const uint16_t *w_row,
     return word;
 }
 
-// One warp (32 lanes) per output row, 8 rows per 256-thread CTA, 2-stage cp.async SMEM
-// double-buffering (sharing x across all 8 warps and bypassing L1 via cp.async.cg for w).
-// Zero thread divergence around __syncthreads(): all 256 threads execute every barrier.
-// Uses exact-product __fma_rn(w, x, sum) and rigorous upward-rounded Cauchy-Schwarz
-// L2 enclosure (depth + 1) * 2^-53 * ||x||_2_hi * ||w||_2_hi, with fail-closed
-// pending capacity bounds and exact 2^-266 lattice resolution via resolve_listed_bounded.
-template <int T>
-__global__ void dot_rows_l2(const uint16_t *weights, const uint16_t *input, int ldx,
-                            const double *row_l2, const double *x_l2, uint16_t *output, int ldo,
-                            int k, int rows, int *pending, int pending_cap, uint32_t *errors) {
-    __shared__ uint4 smem_w[2][8][32];
+// One warp per weight row, one or two matrices, up to eight requests.
+// Stage s prefetches tile s while consuming tile s-1. Its barrier publishes
+// tile s and retires all readers of s-1 before that slot is reused for s+1.
+// Even out-of-range weight rows must load their share of x and participate.
+template <int M, int T>
+__device__ __forceinline__ double decode_tiles(const uint16_t *const (&w)[M],
+                                               const uint16_t *input, int ldx, int k,
+                                               double (&sums)[M][T]) {
+    __shared__ uint4 smem_w[2][M][8][32];
     __shared__ uint4 smem_x[2][T][32];
-    int lane = threadIdx.x & 31;
-    int warp = threadIdx.x >> 5;
-    int row = blockIdx.x * 8 + warp;
-    bool live_row = row < rows;
-    double sum[T];
+    int lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
+    int vecs = k / 8, tiles = (vecs + 31) / 32;
+    for (int s = 0; s <= tiles; ++s) {
+        int next = s & 1, cur = next ^ 1;
+        int j = s * 32 + lane;
+        if (s < tiles) {
+            if (j < vecs) {
+                if (warp < T)
+                    cp_async_16<true>(&smem_x[next][warp][lane],
+                                      input + size_t(warp) * ldx + 8 * j);
+                if (w[0]) {
 #pragma unroll
-    for (int t = 0; t < T; ++t) sum[t] = 0.0;
-    const uint4 *w_row =
-        live_row ? reinterpret_cast<const uint4 *>(weights + size_t(row) * size_t(k)) : nullptr;
-    int vecs = k / 8;
-    int num_tiles = (vecs + 31) / 32;
-    if (num_tiles > 0) {
-        bool in_k0 = lane < vecs;
-        if (warp < T) {
-            cp_async_ca_16(&smem_x[0][warp][lane],
-                           reinterpret_cast<const uint4 *>(input + size_t(warp) * size_t(ldx)) +
-                               lane,
-                           in_k0);
-        }
-        cp_async_cg_16(&smem_w[0][warp][lane], live_row ? (w_row + lane) : nullptr,
-                       live_row && in_k0);
-        cp_async_commit();
-    }
-    for (int tile = 0; tile < num_tiles; ++tile) {
-        int cur = tile & 1;
-        int nxt = cur ^ 1;
-        if (tile + 1 < num_tiles) {
-            int jn = (tile + 1) * 32 + lane;
-            bool in_kn = jn < vecs;
-            if (warp < T) {
-                cp_async_ca_16(
-                    &smem_x[nxt][warp][lane],
-                    reinterpret_cast<const uint4 *>(input + size_t(warp) * size_t(ldx)) + jn,
-                    in_kn);
+                    for (int m = 0; m < M; ++m)
+                        cp_async_16<false>(&smem_w[next][m][warp][lane], w[m] + 8 * j);
+                }
             }
-            cp_async_cg_16(&smem_w[nxt][warp][lane], live_row ? (w_row + jn) : nullptr,
-                           live_row && in_kn);
-            cp_async_commit();
-            cp_async_wait<1>();
-        } else {
-            cp_async_wait<0>();
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+            asm volatile("cp.async.commit_group;" ::: "memory");
+#endif
         }
-        __syncthreads();
-        int j = tile * 32 + lane;
-        if (live_row && j < vecs) {
-            uint4 w = smem_w[cur][warp][lane];
-            unsigned wc[4] = {w.x, w.y, w.z, w.w};
+        if (s > 0 && w[0] && j - 32 < vecs) {
+            unsigned wc[M][4];
+#pragma unroll
+            for (int m = 0; m < M; ++m) {
+                uint4 v = smem_w[cur][m][warp][lane];
+                wc[m][0] = v.x;
+                wc[m][1] = v.y;
+                wc[m][2] = v.z;
+                wc[m][3] = v.w;
+            }
 #pragma unroll
             for (int t = 0; t < T; ++t) {
                 uint4 x = smem_x[cur][t][lane];
                 unsigned xc[4] = {x.x, x.y, x.z, x.w};
 #pragma unroll
                 for (int i = 0; i < 4; ++i) {
-                    sum[t] = __fma_rn(widen(wc[i] & 0xffffu), widen(xc[i] & 0xffffu), sum[t]);
-                    sum[t] = __fma_rn(widen(wc[i] >> 16), widen(xc[i] >> 16), sum[t]);
+                    double lo = widen(xc[i] & 0xffffu), hi = widen(xc[i] >> 16);
+#pragma unroll
+                    for (int m = 0; m < M; ++m) {
+                        sums[m][t] = __fma_rn(widen(wc[m][i] & 0xffffu), lo, sums[m][t]);
+                        sums[m][t] = __fma_rn(widen(wc[m][i] >> 16), hi, sums[m][t]);
+                    }
                 }
             }
         }
-        __syncthreads();
-    }
-    if (!live_row) return;
-#pragma unroll
-    for (int t = 0; t < T; ++t) {
-#pragma unroll
-        for (int delta = 16; delta; delta /= 2) {
-            sum[t] = __dadd_rn(sum[t], __shfl_down_sync(0xffffffffu, sum[t], delta));
+        if (s < tiles) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+            asm volatile("cp.async.wait_group 0;" ::: "memory");
+#endif
+            __syncthreads();
         }
     }
-    if (lane != 0) return;
-    double depth = double(((vecs + 31) / 32) * 8 + 5);
-    double gamma_bound = __dmul_ru(depth + 1.0, 0x1p-53);
-    double w_norm = row_l2[row];
-#pragma unroll
-    for (int t = 0; t < T; ++t) {
-        double error = __dmul_ru(gamma_bound, __dmul_ru(x_l2[t], w_norm));
-        uint16_t word = certify(sum[t], error, 1.0);
-        output[size_t(t) * size_t(ldo) + size_t(row)] = word;
-        if (word == unresolved_word) {
-            int slot = atomicAdd(pending, 1);
-            if (slot < pending_cap) {
-                pending[1 + slot] = t * rows + row;
-            } else {
-                atomicAdd(errors, 1);
-            }
-        }
-    }
+    // Eight exact products per lane and tile, then five warp reduction levels.
+    double depth = double(tiles * 8 + 5);
+    return __dmul_ru(depth + 1.0, 0x1p-53);
 }
 
 // Lane t certifies request t. The butterfly has the same five addition levels
@@ -1777,6 +1701,31 @@ __device__ __forceinline__ uint16_t certify_decode_row(
     return word;
 }
 
+// Listed fallback for callers that provide a bounded pending buffer.
+template <int T>
+__global__ void dot_rows_l2(const uint16_t *weights, const uint16_t *input, int ldx,
+                            const double *row_l2, const double *x_l2, uint16_t *output, int ldo,
+                            int k, int rows, int *pending, int pending_cap, uint32_t *errors) {
+    int lane = threadIdx.x & 31;
+    int row = blockIdx.x * 8 + (threadIdx.x >> 5);
+    const uint16_t *w[] = {row < rows ? weights + size_t(row) * k : nullptr};
+    double sums[1][T] = {};
+    double gamma_bound = decode_tiles(w, input, ldx, k, sums);
+    if (row >= rows) return;
+    double estimate = reduce_decode_row(sums[0], lane);
+    if (lane >= T) return;
+    double error = __dmul_ru(gamma_bound, __dmul_ru(x_l2[lane], row_l2[row]));
+    uint16_t word = certify(estimate, error, 1.0);
+    output[size_t(lane) * ldo + row] = word;
+    if (word == unresolved_word) {
+        int slot = atomicAdd(pending, 1);
+        if (slot < pending_cap)
+            pending[1 + slot] = lane * rows + row;
+        else
+            atomicAdd(errors, 1);
+    }
+}
+
 // Fused Q+K+V (or 1-slot direct O/Down/lm_head) decode GEMV with 2-stage cp.async SMEM
 // double-buffering, inline warp-cooperative exact 2^-266 lattice fallback (zero pending/resolve
 // launch!), and direct scatter into up to 3 non-contiguous capture slots (zero .copy_()!).
@@ -1786,73 +1735,14 @@ __global__ void dot_rows_scatter_l2(const uint16_t *weights, const uint16_t *inp
                                     int ldo0, int n0, uint16_t *out1, int ldo1, int n1,
                                     uint16_t *out2, int ldo2, int total_rows, int k,
                                     uint32_t *errors) {
-    __shared__ uint4 smem_w[2][8][32];
-    __shared__ uint4 smem_x[2][T][32];
     int lane = threadIdx.x & 31;
-    int warp = threadIdx.x >> 5;
-    int row = blockIdx.x * 8 + warp;
-    bool live_row = row < total_rows;
-    double sum[T];
-#pragma unroll
-    for (int t = 0; t < T; ++t) sum[t] = 0.0;
-    const uint16_t *w_raw = live_row ? (weights + size_t(row) * size_t(k)) : nullptr;
-    const uint4 *w_row = reinterpret_cast<const uint4 *>(w_raw);
-    int vecs = k / 8;
-    int num_tiles = (vecs + 31) / 32;
-    if (num_tiles > 0) {
-        bool in_k0 = lane < vecs;
-        if (warp < T) {
-            cp_async_ca_16(&smem_x[0][warp][lane],
-                           reinterpret_cast<const uint4 *>(input + size_t(warp) * size_t(ldx)) +
-                               lane,
-                           in_k0);
-        }
-        cp_async_cg_16(&smem_w[0][warp][lane], live_row ? (w_row + lane) : nullptr,
-                       live_row && in_k0);
-        cp_async_commit();
-    }
-    for (int tile = 0; tile < num_tiles; ++tile) {
-        int cur = tile & 1;
-        int nxt = cur ^ 1;
-        if (tile + 1 < num_tiles) {
-            int jn = (tile + 1) * 32 + lane;
-            bool in_kn = jn < vecs;
-            if (warp < T) {
-                cp_async_ca_16(
-                    &smem_x[nxt][warp][lane],
-                    reinterpret_cast<const uint4 *>(input + size_t(warp) * size_t(ldx)) + jn,
-                    in_kn);
-            }
-            cp_async_cg_16(&smem_w[nxt][warp][lane], live_row ? (w_row + jn) : nullptr,
-                           live_row && in_kn);
-            cp_async_commit();
-            cp_async_wait<1>();
-        } else {
-            cp_async_wait<0>();
-        }
-        __syncthreads();
-        int j = tile * 32 + lane;
-        if (live_row && j < vecs) {
-            uint4 w = smem_w[cur][warp][lane];
-            unsigned wc[4] = {w.x, w.y, w.z, w.w};
-#pragma unroll
-            for (int t = 0; t < T; ++t) {
-                uint4 x = smem_x[cur][t][lane];
-                unsigned xc[4] = {x.x, x.y, x.z, x.w};
-#pragma unroll
-                for (int i = 0; i < 4; ++i) {
-                    sum[t] = __fma_rn(widen(wc[i] & 0xffffu), widen(xc[i] & 0xffffu), sum[t]);
-                    sum[t] = __fma_rn(widen(wc[i] >> 16), widen(xc[i] >> 16), sum[t]);
-                }
-            }
-        }
-        __syncthreads();
-    }
-    if (!live_row) return;
-    double depth = double(((vecs + 31) / 32) * 8 + 5);
-    double gamma_bound = __dmul_ru(depth + 1.0, 0x1p-53);
-    uint16_t word = certify_decode_row<T>(reduce_decode_row(sum, lane), lane, gamma_bound,
-                                          row_l2[row], x_l2, w_raw, input, ldx, k, errors);
+    int row = blockIdx.x * 8 + (threadIdx.x >> 5);
+    const uint16_t *w[] = {row < total_rows ? weights + size_t(row) * k : nullptr};
+    double sums[1][T] = {};
+    double gamma_bound = decode_tiles(w, input, ldx, k, sums);
+    if (row >= total_rows) return;
+    uint16_t word = certify_decode_row<T>(reduce_decode_row(sums[0], lane), lane, gamma_bound,
+                                          row_l2[row], x_l2, w[0], input, ldx, k, errors);
     if (lane >= T) return;
     uint16_t *dst_base;
     int dst_ld;
@@ -1883,92 +1773,18 @@ void dot_rows_swiglu_l2(const uint16_t *w_gate, const uint16_t *w_up, const uint
                         const double *x_l2, const uint16_t *silu_table, uint16_t *out_gate,
                         int ldg, uint16_t *out_up, int ldu, uint16_t *out_down, int ldd, int k,
                         int rows, uint32_t *errors) {
-    __shared__ uint4 smem_wg[2][8][32];
-    __shared__ uint4 smem_wu[2][8][32];
-    __shared__ uint4 smem_x[2][T][32];
     int lane = threadIdx.x & 31;
-    int warp = threadIdx.x >> 5;
-    int row = blockIdx.x * 8 + warp;
-    bool live_row = row < rows;
-    double sum_g[T], sum_u[T];
-#pragma unroll
-    for (int t = 0; t < T; ++t) {
-        sum_g[t] = 0.0;
-        sum_u[t] = 0.0;
-    }
-    const uint16_t *wg_raw = live_row ? (w_gate + size_t(row) * size_t(k)) : nullptr;
-    const uint16_t *wu_raw = live_row ? (w_up + size_t(row) * size_t(k)) : nullptr;
-    const uint4 *wg_row = reinterpret_cast<const uint4 *>(wg_raw);
-    const uint4 *wu_row = reinterpret_cast<const uint4 *>(wu_raw);
-    int vecs = k / 8;
-    int num_tiles = (vecs + 31) / 32;
-    if (num_tiles > 0) {
-        bool in_k0 = lane < vecs;
-        if (warp < T) {
-            cp_async_ca_16(&smem_x[0][warp][lane],
-                           reinterpret_cast<const uint4 *>(input + size_t(warp) * size_t(ldx)) +
-                               lane,
-                           in_k0);
-        }
-        cp_async_cg_16(&smem_wg[0][warp][lane], live_row ? (wg_row + lane) : nullptr,
-                       live_row && in_k0);
-        cp_async_cg_16(&smem_wu[0][warp][lane], live_row ? (wu_row + lane) : nullptr,
-                       live_row && in_k0);
-        cp_async_commit();
-    }
-    for (int tile = 0; tile < num_tiles; ++tile) {
-        int cur = tile & 1;
-        int nxt = cur ^ 1;
-        if (tile + 1 < num_tiles) {
-            int jn = (tile + 1) * 32 + lane;
-            bool in_kn = jn < vecs;
-            if (warp < T) {
-                cp_async_ca_16(
-                    &smem_x[nxt][warp][lane],
-                    reinterpret_cast<const uint4 *>(input + size_t(warp) * size_t(ldx)) + jn,
-                    in_kn);
-            }
-            cp_async_cg_16(&smem_wg[nxt][warp][lane], live_row ? (wg_row + jn) : nullptr,
-                           live_row && in_kn);
-            cp_async_cg_16(&smem_wu[nxt][warp][lane], live_row ? (wu_row + jn) : nullptr,
-                           live_row && in_kn);
-            cp_async_commit();
-            cp_async_wait<1>();
-        } else {
-            cp_async_wait<0>();
-        }
-        __syncthreads();
-        int j = tile * 32 + lane;
-        if (live_row && j < vecs) {
-            uint4 wg = smem_wg[cur][warp][lane];
-            uint4 wu = smem_wu[cur][warp][lane];
-            unsigned gc[4] = {wg.x, wg.y, wg.z, wg.w};
-            unsigned uc[4] = {wu.x, wu.y, wu.z, wu.w};
-#pragma unroll
-            for (int t = 0; t < T; ++t) {
-                uint4 x = smem_x[cur][t][lane];
-                unsigned xc[4] = {x.x, x.y, x.z, x.w};
-#pragma unroll
-                for (int i = 0; i < 4; ++i) {
-                    double x_lo = widen(xc[i] & 0xffffu);
-                    double x_hi = widen(xc[i] >> 16);
-                    sum_g[t] = __fma_rn(widen(gc[i] & 0xffffu), x_lo, sum_g[t]);
-                    sum_g[t] = __fma_rn(widen(gc[i] >> 16), x_hi, sum_g[t]);
-                    sum_u[t] = __fma_rn(widen(uc[i] & 0xffffu), x_lo, sum_u[t]);
-                    sum_u[t] = __fma_rn(widen(uc[i] >> 16), x_hi, sum_u[t]);
-                }
-            }
-        }
-        __syncthreads();
-    }
-    if (!live_row) return;
-    double depth = double(((vecs + 31) / 32) * 8 + 5);
-    double gamma_bound = __dmul_ru(depth + 1.0, 0x1p-53);
-    double g = reduce_decode_row(sum_g, lane), u = reduce_decode_row(sum_u, lane);
+    int row = blockIdx.x * 8 + (threadIdx.x >> 5);
+    const uint16_t *w[] = {row < rows ? w_gate + size_t(row) * k : nullptr,
+                           row < rows ? w_up + size_t(row) * k : nullptr};
+    double sums[2][T] = {};
+    double gamma_bound = decode_tiles(w, input, ldx, k, sums);
+    if (row >= rows) return;
+    double g = reduce_decode_row(sums[0], lane), u = reduce_decode_row(sums[1], lane);
     uint16_t gw = certify_decode_row<T>(g, lane, gamma_bound, row_l2_gate[row], x_l2,
-                                        wg_raw, input, ldx, k, errors);
+                                        w[0], input, ldx, k, errors);
     uint16_t uw = certify_decode_row<T>(u, lane, gamma_bound, row_l2_up[row], x_l2,
-                                        wu_raw, input, ldx, k, errors);
+                                        w[1], input, ldx, k, errors);
     if (lane < T) {
         out_gate[size_t(lane) * size_t(ldg) + size_t(row)] = gw;
         out_up[size_t(lane) * size_t(ldu) + size_t(row)] = uw;

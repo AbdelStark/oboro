@@ -692,6 +692,48 @@ class DeviceTests(unittest.TestCase):
         np.testing.assert_array_equal(self.host(od)[:, :256], want_d)
         self.assertEqual(int(self.errors.item()), 0)
 
+    def test_decode_tile_tails_and_inactive_warps(self):
+        p, torch = self.gen.ptr, self.torch
+        table = self.dev(ops._unaries()[1])
+        for t, k, rows in ((1, 8, 1), (5, 264, 3), (8, 520, 9), (5, 14336, 7)):
+            with self.subTest(t=t, k=k, rows=rows):
+                # The last CTA has fewer weight rows than requests. Those
+                # inactive warps still supply x. Poison every row-stride gap.
+                ld = rows + 3
+                w, u = self.words((rows, k), 2), self.words((rows, k), 2)
+                x = self.words((t, k + 8), 2)
+                x[:, k:] = 0x7FC0
+                x[:, [0, k - 1]] = (0x3F80, 0x3B80)
+                w[0] = 0
+                w[0, [0, k - 1]] = 0x3F80
+                dx, dw, du = self.dev(x), self.dev(w), self.dev(u)
+
+                def norm(a):
+                    out = torch.empty(len(a), dtype=torch.float64, device="cuda")
+                    self.k.row_l2(p(a), a.stride(0), k, len(a), 1.0, p(out), self.stream)
+                    return out
+
+                nx, nw, nu = norm(dx), norm(dw), norm(du)
+                got, gate, up, down = [
+                    self.dev(np.full((t, ld), 0x7FC0, dtype=np.uint16)) for _ in range(4)
+                ]
+                self.k.gemv_scatter_l2(
+                    p(dw), p(dx), k + 8, p(nw), p(nx), p(got), ld, rows,
+                    None, 0, 0, None, 0, 0, k, t, p(self.errors), self.stream,
+                )
+                self.k.gemv_swiglu_l2(
+                    p(dw), p(du), p(dx), k + 8, p(nw), p(nu), p(nx), p(table),
+                    p(gate), ld, p(up), ld, p(down), ld, k, rows, t, p(self.errors), self.stream,
+                )
+                want = ops._matmul(x[None, None, :, :k], w.T[None, None])[0, 0]
+                want_up = ops._matmul(x[None, None, :, :k], u.T[None, None])[0, 0]
+                want_down = ops.multiply(ops.silu(want), want_up)
+                for out, expected in ((got, want), (gate, want), (up, want_up), (down, want_down)):
+                    words = self.host(out)
+                    np.testing.assert_array_equal(words[:, :rows], expected)
+                    self.assertTrue(np.all(words[:, rows:] == 0x7FC0))
+                self.assertEqual(int(self.errors.item()), 0)
+
     def test_rope_append_kv_and_flash_attention_match_host_oracle(self):
         import llama31_kv as kv
 
