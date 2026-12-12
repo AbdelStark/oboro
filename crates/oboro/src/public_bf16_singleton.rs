@@ -9,6 +9,8 @@ use arithmetic::{add, finite_row, lowest_argmax, multiply, norm, silu};
 use oboro_core::Sha512;
 use oboro_ir::native_fp::{NativeFpError, MAX_NATIVE_DOT_LEN};
 use oboro_ir::{LayerKind, ModelBlueprint};
+#[cfg(feature = "proving")]
+pub use pair::project_cpu;
 use pair::Position;
 pub use pair::{execute_first_block, execute_pair, CausalSequence};
 
