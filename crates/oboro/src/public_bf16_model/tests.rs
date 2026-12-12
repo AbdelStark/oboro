@@ -746,8 +746,11 @@ fn linked_reply_groups(
     assert_eq!(session(&other[..68]), (false, vec![]));
 }
 
-#[test]
-fn verify_session_rejects_claims_frame_swapped_between_replay_and_opening() {
+fn zero_reply_fixture() -> (
+    ModelRegistry,
+    ReplyRequest,
+    [(Vec<u16>, MerkleAuthPath512); 1],
+) {
     let token = 0u32;
     let embedding = vec![0u16; 4096];
     let cells = vec![M31::ZERO; 4096];
@@ -771,6 +774,76 @@ fn verify_session_rejects_claims_frame_swapped_between_replay_and_opening() {
     // One evaluated position with all-zero logits -> lowest-index argmax is token 0.
     let request = ReplyRequest::new(&[token], &[token]).unwrap();
     let embeddings = [(embedding, path)];
+    (registry, request, embeddings)
+}
+
+#[test]
+fn served_replies_reject_bad_feedback_before_openings() {
+    struct Served<'a> {
+        registry: &'a ModelRegistry,
+        positions: usize,
+        finished: std::rc::Rc<std::cell::Cell<usize>>,
+    }
+    impl SingletonReceipts for Served<'_> {
+        fn next_tile(&mut self, slot: u32, offset: u32) -> Result<Vec<u8>, OboroError> {
+            let mut first = 0;
+            for tile in self.registry.tiles(projection_role(slot as usize)?)? {
+                if first == offset as usize {
+                    return crate::public_bf16_projection::obry_packed::encode_obry_v2(
+                        &vec![vec![0; tile.rows]; self.positions],
+                        tile.rows,
+                        32 << 20,
+                    );
+                }
+                first += tile.rows;
+            }
+            Err(invalid("unexpected OBRY test offset"))
+        }
+        fn finish(&mut self) -> Result<(), OboroError> {
+            self.finished.set(self.finished.get() + 1);
+            Ok(())
+        }
+    }
+
+    let (registry, request, embeddings) = zero_reply_fixture();
+    let two = [embeddings[0].clone(), embeddings[0].clone()];
+    for last in [1, 0] {
+        let second = ReplyRequest::new(&[0], &[0, last]).unwrap();
+        let mut opened = Vec::new();
+        let finished = std::rc::Rc::new(std::cell::Cell::new(0));
+        let mut openings = MissingTile(0);
+        let result = registry.verify_windowed_session(
+            &[(&request, &embeddings), (&second, &two)],
+            |b, g| {
+                opened.push((b, g));
+                Ok(Served {
+                    registry: &registry,
+                    positions: b + 1,
+                    finished: finished.clone(),
+                })
+            },
+            &mut openings,
+            &WireLimits::default(),
+        );
+        assert_eq!(finished.get(), 2);
+        let Err(OboroError::Verify(VerifyError::InvalidPolicy { reason })) = result else {
+            panic!("expected feedback failure or first missing opening");
+        };
+        if last == 1 {
+            assert_eq!(reason, "greedy token differs from the next reply word");
+            assert_eq!(opened, [(0, 0), (1, 0)]);
+            assert_eq!(openings.0, 0);
+        } else {
+            assert_eq!(reason, "missing test projection receipt");
+            assert_eq!(opened, [(0, 0), (1, 0), (0, 0), (1, 0)]);
+            assert_eq!(openings.0, 1);
+        }
+    }
+}
+
+#[test]
+fn verify_session_rejects_claims_frame_swapped_between_replay_and_opening() {
+    let (registry, request, embeddings) = zero_reply_fixture();
     let limits = WireLimits::default();
 
     #[derive(Clone, Copy)]

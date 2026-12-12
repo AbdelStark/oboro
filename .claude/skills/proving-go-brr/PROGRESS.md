@@ -706,3 +706,21 @@ The skill's 100x rung remains open. All estimates below are
   measured_hardware_claims_permitted=false. See ext16-fold-offline.json
   and resident-product-prefix-offline.json. Leave direct verifier
   selector accumulation and further resident work for the next PR.
+
+### 2026-12-12 · Replay independent served-output replies concurrently
+
+The public two-pass receiver is single-threaded in its first pass even
+with `parallel-reply`. At elapsed 12, 30 and 83 seconds the job 2042
+receiver on h100-sxm-1 had one thread at 100% CPU. It had consumed about
+1.39 GB of read calls by the last sample. Each reply owns an independent
+causal graph. Permit up to five of those graphs to run side by side,
+retaining position order within each reply. Keep the two-pass digest
+barrier, ordered inputs and the combined Policy 3 check. The receipt
+source and its mutable callback must stay usable without a Send bound.
+
+The ceiling on the graph replay is 5× and the ceiling on CO-9 is 1.00×.
+Predict a 2.5× reduction on the first pass of the frozen session.
+Check short, ragged, wrong-answer and cross-pass substitution cases.
+Require identical native results on the actual 161-part proof before
+counting any receiver speedup. DerivedRoofline,
+measured_hardware_claims_permitted=false.
