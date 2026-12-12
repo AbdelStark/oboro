@@ -27,6 +27,11 @@ pub fn cpu_cc_expand_eq(point_lsb: &[F]) -> Result<Vec<F>, CudaError> {
             reason: "eq expansion dimension exceeds 24",
         });
     }
+    expand_eq_bounded(point_lsb)
+}
+
+/// Caller has bounded the dimension for its own kernel.
+pub(crate) fn expand_eq_bounded(point_lsb: &[F]) -> Result<Vec<F>, CudaError> {
     let len = 1usize << point_lsb.len();
     let mut table = reserved_vec(len)?;
     table.push(F::ONE);
