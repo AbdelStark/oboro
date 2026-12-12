@@ -895,6 +895,32 @@ impl GpuKernelBackend for CudaKernelBackend {
         Ok(out)
     }
 
+    fn quad_session(
+        &self,
+        windows: &[crate::QuadWindow<'_>],
+        col_powers: &[Ext16M31],
+        eta16: Ext16M31,
+        eta14: Ext16M31,
+    ) -> Result<Option<Box<dyn crate::QuadSession + '_>>, CudaError> {
+        let Some(n) =
+            crate::resident_quad::common_rows(windows, col_powers)?.filter(|&rows| rows >= 4096)
+        else {
+            return Ok(None);
+        };
+        let mut layout = reserved_vec(windows.len())?;
+        let mut columns = reserved_vec(windows.len() * col_powers.len())?;
+        for w in windows {
+            layout.push([w.columns.len() as u32, 2 + u32::from(w.lut14.is_some())]);
+            columns.extend_from_slice(w.columns);
+        }
+        let params = crate::resident_quad::controls(windows, col_powers, eta16, eta14)?;
+        let session = self
+            .device
+            .cc_quad_session(n.ilog2(), &layout, &columns, params.expose_secret())
+            .map_err(quad_error)?;
+        Ok(Some(Box::new(session)))
+    }
+
     fn unified_session(
         &self,
         input: crate::UnifiedInput<'_>,
@@ -1477,6 +1503,30 @@ fn direct_error(error: oboro_cuda_sys::DirectReadError) -> CudaError {
     match error {
         DirectReadError::Io => CudaError::HostDmaTransferFailed,
         DirectReadError::Device(device) => device_error(device),
+    }
+}
+
+impl crate::QuadSession for oboro_cuda_sys::ResidentQuad<'_> {
+    fn round(&mut self, previous: Option<Ext16M31>) -> Result<Vec<[Ext16M31; 2]>, CudaError> {
+        self.round(previous).map_err(quad_error)
+    }
+
+    fn terminals(&mut self, last: Ext16M31) -> Result<Vec<Ext16M31>, CudaError> {
+        self.terminals(last).map_err(quad_error)
+    }
+
+    fn combine(&mut self, weights: &[Ext16M31]) -> Result<Vec<Ext16M31>, CudaError> {
+        self.combine(weights).map_err(quad_error)
+    }
+}
+
+fn quad_error(error: DeviceError) -> CudaError {
+    if error == DeviceError::Shape {
+        CudaError::InvalidKernelShape {
+            reason: "invalid resident multi-point fold input or operation order",
+        }
+    } else {
+        device_error(error)
     }
 }
 

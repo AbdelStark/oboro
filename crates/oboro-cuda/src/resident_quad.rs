@@ -66,6 +66,46 @@ pub(crate) fn common_rows(
     Ok((equal && windows.len() <= 20 && rows <= 1 << 21 && cols <= MAX_COLUMNS).then_some(rows))
 }
 
+// A point's LSB-first equality vector is the tensor product of its low
+// and high factors. Seed the high expansion with eta, so each output needs
+// only one extension multiplication per point. At d=21 this sends 3,072
+// field elements per point instead of materializing 2,097,152 on the host.
+#[cfg(any(feature = "cuda", test))]
+pub(crate) fn controls(
+    windows: &[QuadWindow<'_>],
+    col_powers: &[F],
+    eta16: F,
+    eta14: F,
+) -> Result<Redacted<Vec<F>>, CudaError> {
+    let d = windows[0].s.len();
+    let low = d.div_ceil(2).max(7).min(d);
+    let count = (1 << low) + (1 << (d - low));
+    let mut params = Redacted::new(reserved_vec(col_powers.len() + 3 * windows.len() * count)?);
+    let out = params.expose_secret_mut();
+    out.extend_from_slice(col_powers);
+    for w in windows {
+        for high in [false, true] {
+            for (p, eta) in [
+                (Some(w.s), F::ONE),
+                (Some(w.lut16), eta16),
+                (w.lut14, eta14),
+            ] {
+                let Some(point) = p else { continue };
+                let (lo, hi) = point.split_at(low);
+                let start = out.len();
+                out.push(if high { eta } else { F::ONE });
+                for &r in if high { hi } else { lo } {
+                    let len = out.len() - start;
+                    out.resize(start + 2 * len, F::ZERO);
+                    let (left, right) = out[start..].split_at_mut(len);
+                    F::expand_eq_layer(left, right, r);
+                }
+            }
+        }
+    }
+    Ok(params)
+}
+
 struct State {
     original: Redacted<Vec<F>>,
     witness: Redacted<Vec<F>>,
@@ -192,6 +232,26 @@ impl QuadSession for CpuQuadSession {
 mod tests {
     use super::*;
     use crate::{CpuReferenceGpuBackend, GpuKernelBackend};
+
+    #[test]
+    fn short_factors_expand_to_the_same_weighted_mle() {
+        let p: Vec<_> = (0..13)
+            .map(|k| F::from_m31_limbs(core::array::from_fn(|i| M31::new(i as u32 + k))))
+            .collect();
+        let eta = p[3];
+        let w = QuadWindow {
+            columns: &[],
+            s: &p,
+            lut16: &p,
+            lut14: None,
+        };
+        let params = controls(&[w], &[F::ONE], eta, F::ZERO).unwrap();
+        let (lo, hi) = params.expose_secret()[1..].split_at(256);
+        for (i, eq) in cpu_cc_expand_eq(&p).unwrap().into_iter().enumerate() {
+            assert_eq!(lo[i % 128] * hi[i / 128], eq);
+            assert_eq!(lo[128 + i % 128] * hi[64 + i / 128], eq * eta);
+        }
+    }
 
     #[test]
     fn mixed_windows_keep_the_unfolded_witness_for_opening() {

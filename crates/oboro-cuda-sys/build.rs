@@ -40,6 +40,7 @@ fn main() {
         "src/resident_gkr.h",
         "src/resident.h",
         "src/resident_unified.h",
+        "src/resident_quad.h",
         "src/direct_io.h",
         "kernels/gemv.cu",
         "kernels/carry_collapse.cuh",

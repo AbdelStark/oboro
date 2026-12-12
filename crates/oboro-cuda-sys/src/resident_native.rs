@@ -8,6 +8,7 @@ use super::{
     Session,
 };
 use crate::resident_gkr::Op;
+use crate::resident_quad::QuadOp;
 use crate::resident_unified::UnifiedOp;
 use oboro_core::{Ext16M31 as F, Redacted, M31};
 use std::ffi::{c_int, c_void};
@@ -30,6 +31,25 @@ extern "C" {
         op: u32,
         queries: *const u32,
         query_words: usize,
+        input: *const u32,
+        input_fields: usize,
+        out: *mut u32,
+        out_fields: usize,
+        ticket: *mut c_void,
+        account: AccountChange,
+    ) -> c_int;
+    fn oboro_hopper_quad_bytes(shape: *const u32) -> usize;
+    fn oboro_hopper_quad(
+        handle: *mut c_void,
+        base: *mut u64,
+        capacity: usize,
+        shape: *const u32,
+        op: u32,
+        round: u32,
+        layout: *const u32,
+        window_count: usize,
+        columns: *const *const u32,
+        col_count: usize,
         input: *const u32,
         input_fields: usize,
         out: *mut u32,
@@ -208,6 +228,59 @@ impl Driver {
                     cells.len(),
                     ptrs.as_ptr(),
                     columns.len(),
+                    input.as_ptr().cast(),
+                    input.len(),
+                    dst,
+                    len,
+                    (&mut slab.ticket as *mut HbmBudgetGuard).cast(),
+                    account_change,
+                )
+            }
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn quad_step(
+        &self,
+        slot: &mut Option<usize>,
+        shape: &[u32; 3],
+        round: u32,
+        op: QuadOp,
+        layout: &[[u32; 2]],
+        columns: &[&[M31]],
+        input: &[F],
+        out: &mut [[u32; 16]],
+    ) -> Result<(), DeviceError> {
+        let mut ptrs = Vec::new();
+        let reserve = if op == QuadOp::Build {
+            // SAFETY: the read-only planner consumes exactly three u32s.
+            let bytes = unsafe { oboro_hopper_quad_bytes(shape.as_ptr()) };
+            if bytes == 0 || columns.iter().any(|c| c.len() != 1usize << shape[0]) {
+                return Err(DeviceError::Shape);
+            }
+            ptrs.try_reserve_exact(columns.len())
+                .map_err(|_| DeviceError::Allocation)?;
+            ptrs.extend(columns.iter().map(|c| c.as_ptr().cast::<u32>()));
+            Some(bytes as u64)
+        } else {
+            None
+        };
+        self.resident_step(slot, reserve, out, |raw, slab, dst, len| {
+            // SAFETY: the C shim checks all lengths, the padded rows per
+            // column were checked above, and all host borrows end in-call.
+            // resident_step holds the context lock and matching slab ticket.
+            unsafe {
+                oboro_hopper_quad(
+                    raw,
+                    &mut slab.base,
+                    slab.ticket.bytes() as usize,
+                    shape.as_ptr(),
+                    op as u32,
+                    round,
+                    layout.as_ptr().cast(),
+                    layout.len(),
+                    ptrs.as_ptr(),
+                    ptrs.len(),
                     input.as_ptr().cast(),
                     input.len(),
                     dst,
