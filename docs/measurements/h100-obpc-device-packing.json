@@ -178,6 +178,22 @@
     "first_layer_bytes": "match",
     "independent_receipt_replay": "unverified",
     "full_session": "unverified",
-    "harness_failure": "Step 1 passed two parity tests. Its first issuer rejected an accidentally overwritten diagnostic registry pin (OBR-VRFY-011). No timing retained. Step 2 used separate registry and capture variables and checked the registry before dispatch."
+    "harness_failure": "Step 1 passed two parity tests. Its first issuer rejected an accidentally overwritten diagnostic registry pin (OBR-VRFY-011). No timing retained. Step 2 used separate registry and capture variables and checked the registry before dispatch.",
+    "release_candidate": {
+      "commit": "a9fcea3b24eaf9543cdfde3a95d3cd5e78c36bce",
+      "step": 13,
+      "parity_device_tests": 4,
+      "parallel_test_threads": 4,
+      "packed_device_tests": 2,
+      "packed_test_threads": 1,
+      "scope": "Release tests during the second arm’s rejection controls. Independent of full-session timing. The tests in the same process reserve their shared HBM budget in turn.",
+      "regression_commit": "2d2e4311ddc27262aa2143d8fcb734e280076f43",
+      "regression_step": 12,
+      "plain_bytes": 5172,
+      "packed_bytes": 5180,
+      "remaining_admission_bytes": 5172,
+      "prior_failure": "HbmBudgetExceeded",
+      "result": "The new admission check declined device packing, left the destination untouched and allowed exact plain execution. Launch, validation and cleanup failures remain fatal."
+    }
   }
 }

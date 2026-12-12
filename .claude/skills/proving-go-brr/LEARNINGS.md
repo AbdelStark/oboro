@@ -460,3 +460,8 @@ device_sums, sums_copy and claims_encode counters. A drop in the
 last one alone would mostly reflect moving work between timers.
 Keep the registration digest separate from capture digests. A
 diagnostic variable collision in 2060.1 correctly failed closed.
+
+- A fixed-size OBPC return still needs one extra eight-byte
+  descriptor per position. At the exact raw admission limit, decline
+  packing and let the ordinary plan try. In tests, a live-budget
+  reservation affects every handle to that GPU in the same process.

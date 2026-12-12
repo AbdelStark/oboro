@@ -1442,3 +1442,21 @@ five exact vocabulary and token references, fresh openings,
 independent verification, seven rejected mutations and the complete
 device and negative-control suites. Report verification cost
 separately. This public path has no private inference claim.
+
+### 2026-12-12 · Check the fixed-size packing budget under contention
+
+| Revision | Job step | Result |
+| --- | --- | --- |
+| 2d2e431 | 2060.12 | Reproduced an eight-byte admission failure with exactly 5,172 B of HBM budget left |
+| a9fcea3 | 2060.13 | Four grouped device tests and both OBPC probes passed on H100 |
+
+The plan adds one u64 per position even before the separate transfer
+buffer is introduced. If a static or live budget admits only the
+ordinary plan, decline packing before publication. Test that the
+destination is unchanged and the ordinary path succeeds. The test
+suite serializes probes that reserve the same device arena.
+
+Pin **C to a9fcea3** for the predeclared comparison. This supersedes
+2b613d6 for the full release. The layer measurements retain their
+original commits. The scheduling, predictions and rejection
+requirements are unchanged.
