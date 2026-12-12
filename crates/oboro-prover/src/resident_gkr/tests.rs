@@ -73,12 +73,13 @@ enum Fault {
     Leaf,
 }
 
-struct TestBackend {
+struct TestBackend<'a> {
+    device: Option<&'a dyn GpuKernelBackend>,
     fault: Fault,
     calls: Cell<usize>,
 }
 
-impl GpuKernelBackend for TestBackend {
+impl GpuKernelBackend for TestBackend<'_> {
     fn unified_session(
         &self,
         input: UnifiedInput<'_>,
@@ -86,6 +87,13 @@ impl GpuKernelBackend for TestBackend {
         self.calls.set(self.calls.get() + 1);
         if self.fault == Fault::Startup {
             return Err(CudaError::DeviceNotAvailable);
+        }
+        if let Some(device) = self.device {
+            return Ok(Some(
+                device
+                    .unified_session(input)?
+                    .expect("CUDA unified session"),
+            ));
         }
         Ok(Some(Box::new(oboro_cuda::CpuUnifiedSession::new(input)?)))
     }
@@ -98,6 +106,13 @@ impl GpuKernelBackend for TestBackend {
         self.calls.set(self.calls.get() + 1);
         if self.fault == Fault::Startup {
             return Err(CudaError::DeviceNotAvailable);
+        }
+        if let Some(device) = self.device {
+            return Ok(Some(
+                device
+                    .carry_collapse_gkr_session(q, alpha)?
+                    .expect("CUDA GKR session"),
+            ));
         }
         Ok(Some(Box::new(TestSession(
             CpuCarryCollapseGkrSession::new(q, alpha)?,
@@ -163,6 +178,7 @@ impl CarryCollapseGkrSession for TestSession {
 #[test]
 fn resident_dispatch_respects_domain_and_padding() {
     let backend = TestBackend {
+        device: None,
         fault: Fault::None,
         calls: Cell::new(0),
     };
@@ -198,6 +214,7 @@ fn fallback_requires_an_explicitly_unsupported_session() {
     check_parity(&q, q.len(), proof, &mut tr);
     for fault in [Fault::Startup, Fault::Fold] {
         let backend = TestBackend {
+            device: None,
             fault,
             calls: Cell::new(0),
         };
@@ -278,6 +295,7 @@ fn check_unified_session(backend: &dyn GpuKernelBackend) {
     let expected = prove(&HostRoundingProver).unwrap();
     assert_eq!(prove(&BackendRoundingProver(backend)).unwrap(), expected);
     let fail = TestBackend {
+        device: None,
         fault: Fault::Startup,
         calls: Cell::new(0),
     };
@@ -288,6 +306,7 @@ fn check_unified_session(backend: &dyn GpuKernelBackend) {
 #[test]
 fn unified_and_gkr_match_every_message_and_next_challenge() {
     let backend = TestBackend {
+        device: None,
         fault: Fault::None,
         calls: Cell::new(0),
     };
@@ -300,5 +319,11 @@ fn unified_and_gkr_match_every_message_and_next_challenge() {
 #[test]
 #[ignore = "requires a matching CUDA image and device"]
 fn device_unified_and_gkr_match_host_transcript() {
-    check_unified_session(&oboro_cuda::CudaKernelBackend::open(0).unwrap());
+    let backend = TestBackend {
+        device: Some(&oboro_cuda::CudaKernelBackend::open(0).unwrap()),
+        calls: Cell::new(0),
+        fault: Fault::None,
+    };
+    check_unified_session(&backend);
+    assert_eq!(backend.calls.get(), 5);
 }
