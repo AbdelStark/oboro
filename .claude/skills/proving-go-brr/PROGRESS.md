@@ -706,3 +706,21 @@ The skill's 100x rung remains open. All estimates below are
   measured_hardware_claims_permitted=false. See ext16-fold-offline.json
   and resident-product-prefix-offline.json. Leave direct verifier
   selector accumulation and further resident work for the next PR.
+
+### 2026-12-12 · Reuse the public carry columns
+
+On H100 job 2042 the ten tiles at slots 63–70 took 84.12 s after
+generation, including 10.74 s to build the rounding witnesses and
+48.62 s to prove them. Eliminating construction would give at most
+1.146× on this layer. Eliminating the proof would give at most 2.37×.
+The second cost needs a breakdown on hardware before changing its
+device kernels. The separate host benchmark at 77fcfd0 takes 177 ms
+with a peak of 359,212 KiB on 2²¹ synthetic rows on agent-dev-01.
+
+First consume the signed carry columns as the final low columns, after
+trimming and the all-or-nothing public correction pass. Each 2²¹-row
+column costs 8 MiB. Expect to save at least 60 MiB of peak memory for
+nine columns and 10% of the host time. Require identical canonical
+columns, histograms and correction bytes on narrow, sparse, dense
+fallback and fixed Wide23 inputs. Do not rely on allocation reuse for
+correctness. DerivedRoofline, measured_hardware_claims_permitted=false.

@@ -877,61 +877,44 @@ pub(super) fn build_witness(
     regime.check_span(k_width)?;
     regime.lookup_lengths(live_rows, carry_depth, u_limbs)?;
 
-    let (q_lo, q_hi) = match regime {
-        CarryRegime::Narrow16 => {
-            let mut lo = vec![vec![M31::ZERO; padded_rows]; num_carries];
-            if workers > 1 && num_carries >= 2 {
-                std::thread::scope(|scope| {
-                    for (dst_col, src_col) in lo.iter_mut().zip(&raw_carries) {
-                        scope.spawn(move || {
-                            for (dst, &q) in dst_col.iter_mut().zip(src_col) {
-                                *dst = M31::new((q + NARROW16_BIAS) as u32);
-                            }
-                        });
-                    }
-                });
-            } else {
-                for (dst_col, src_col) in lo.iter_mut().zip(&raw_carries) {
-                    for (dst, &q) in dst_col.iter_mut().zip(src_col) {
-                        *dst = M31::new((q + NARROW16_BIAS) as u32);
-                    }
-                }
-            }
-            (lo, Vec::new())
+    // Consume each signed column so its allocation can become the low limb.
+    let encode = |column: Vec<i32>| -> (Vec<M31>, Vec<M31>) {
+        if regime == CarryRegime::Narrow16 {
+            let lo = column
+                .into_iter()
+                .map(|q| M31::new((q + NARROW16_BIAS) as u32))
+                .collect();
+            return (lo, Vec::new());
         }
-        CarryRegime::Wide23 => {
-            let mut lo = vec![vec![M31::ZERO; padded_rows]; num_carries];
-            let mut hi = vec![vec![M31::ZERO; padded_rows]; num_carries];
-            if workers > 1 && num_carries >= 2 {
-                std::thread::scope(|scope| {
-                    for ((dst_lo, dst_hi), src_col) in
-                        lo.iter_mut().zip(hi.iter_mut()).zip(&raw_carries)
-                    {
-                        scope.spawn(move || {
-                            for ((dl, dh), &q) in
-                                dst_lo.iter_mut().zip(dst_hi.iter_mut()).zip(src_col)
-                            {
-                                let shifted = (q + WIDE23_BIAS) as u32;
-                                *dl = M31::new(shifted & 0xFFFF);
-                                *dh = M31::new(shifted >> 16);
-                            }
-                        });
-                    }
-                });
-            } else {
-                for ((dst_lo, dst_hi), src_col) in
-                    lo.iter_mut().zip(hi.iter_mut()).zip(&raw_carries)
-                {
-                    for ((dl, dh), &q) in dst_lo.iter_mut().zip(dst_hi.iter_mut()).zip(src_col) {
-                        let shifted = (q + WIDE23_BIAS) as u32;
-                        *dl = M31::new(shifted & 0xFFFF);
-                        *dh = M31::new(shifted >> 16);
-                    }
-                }
-            }
-            (lo, hi)
-        }
+        let mut hi = vec![M31::ZERO; padded_rows];
+        let lo = column
+            .into_iter()
+            .zip(&mut hi)
+            .map(|(q, h)| {
+                let shifted = (q + WIDE23_BIAS) as u32;
+                *h = M31::new(shifted >> 16);
+                M31::new(shifted & 0xFFFF)
+            })
+            .collect();
+        (lo, hi)
     };
+    let (q_lo, mut q_hi): (Vec<_>, Vec<_>) = if workers > 1 && num_carries >= 2 {
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = raw_carries
+                .into_iter()
+                .map(|column| scope.spawn(move || encode(column)))
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+                .unzip()
+        })
+    } else {
+        raw_carries.into_iter().map(encode).unzip()
+    };
+    if regime == CarryRegime::Narrow16 {
+        q_hi.clear();
+    }
 
     let mut witness = CarryCollapseWitness {
         live_rows,

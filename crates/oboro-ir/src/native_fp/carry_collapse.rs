@@ -317,6 +317,27 @@ mod tests {
     }
 
     #[test]
+    fn signed_carry_columns_keep_bias_and_padding() {
+        for (carries, regime) in [
+            ([-32768, 0, 32767], CarryRegime::Narrow16),
+            ([-4_000_000, 32768, 4_000_000], CarryRegime::Wide23),
+        ] {
+            // 128q - 128q is exactly zero for both signs.
+            let rows = carries.map(|q| vec![128 * q, -q]);
+            let w = build_carry_collapse_witness(&rows, &[0; 3], 16_384, &[0; 3], false).unwrap();
+            assert_eq!(w.regime, regime);
+            w.check_public_shape().unwrap();
+            for (i, q) in carries.into_iter().chain([0]).enumerate() {
+                let hi = w.q_hi.first().map_or(0, |col| col[i].value());
+                assert_eq!(
+                    (hi << 16) + w.q_lo[0][i].value(),
+                    (q + regime.abs_max()) as u32
+                );
+            }
+        }
+    }
+
+    #[test]
     fn automatic_zero_abort_escalation_to_wide23_at_max_k_16384() {
         // C_0 = 2 * 16_384 * 127^2 = 528_515_072 forces |q_0| > 4,129,000 >> 32,768.
         let c0 = 2 * 16_384 * 127 * 127;
