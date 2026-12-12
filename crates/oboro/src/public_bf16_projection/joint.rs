@@ -335,7 +335,7 @@ impl Bound<'_> {
 /// as the cohort's activations do.
 fn write_claims_frame(
     frame: &mut Vec<u8>,
-    diagonals: &[Vec<i32>],
+    diagonals: &[impl AsRef<[i32]>],
     rows: usize,
     raw: usize,
     cap: usize,
@@ -349,8 +349,9 @@ fn write_claims_frame(
     frame.extend_from_slice(&CLAIMS);
     frame.extend_from_slice(&[CLAIMS_PACKED_VERSION, 0, 0, 0]);
     frame.extend_from_slice(&0u64.to_le_bytes());
-    let packed = diagonals
-        .iter()
+    let rows_by_position = diagonals.iter().map(AsRef::as_ref);
+    let packed = rows_by_position
+        .clone()
         .all(|sums| packed::write(frame, sums, sums.len() / rows, raw));
     if packed {
         let payload = (frame.len() - HEADER_BYTES) as u64;
@@ -362,7 +363,7 @@ fn write_claims_frame(
     frame.extend_from_slice(&CLAIMS);
     frame.extend_from_slice(&[1, 0, 0, 0]);
     frame.extend_from_slice(&(raw_payload as u64).to_le_bytes());
-    for n in diagonals.iter().flatten() {
+    for n in rows_by_position.flatten() {
         frame.extend_from_slice(&n.to_le_bytes());
     }
     Ok(())
@@ -1589,6 +1590,26 @@ impl Bf16ProjectionAnchor {
         &self,
         activations: &[Vec<u16>],
         diagonals: &[Vec<i32>],
+        limits: &WireLimits,
+        frame: &mut Vec<u8>,
+    ) -> Result<[u8; 64], OboroError> {
+        let mut storage: [&[i32]; MAX_POSITIONS] = [&[]; MAX_POSITIONS];
+        let slices = storage
+            .get_mut(..diagonals.len())
+            .ok_or_else(|| invalid("joint claims omit or add a position or diagonal"))?;
+        for (slice, values) in slices.iter_mut().zip(diagonals) {
+            *slice = values;
+        }
+        self.claims_frame_slices_into(activations, slices, limits, frame)
+    }
+
+    /// Encode the same canonical frame directly from immutable per-position
+    /// slices, including slices of a single device contraction result.
+    #[cfg(feature = "proving")]
+    pub fn claims_frame_slices_into(
+        &self,
+        activations: &[Vec<u16>],
+        diagonals: &[&[i32]],
         limits: &WireLimits,
         frame: &mut Vec<u8>,
     ) -> Result<[u8; 64], OboroError> {

@@ -27,7 +27,9 @@ use oboro_pcs::interlevel::{
 use oboro_pcs::SaltedMerkleTree512;
 use oboro_pcs::{wire::VerifyError, LigeritoLevelSpec};
 #[cfg(feature = "proving")]
-use oboro_prover::{encode_circle_extension_rows, native_projection::Bf16ResidentSource};
+use oboro_prover::{
+    encode_circle_extension_rows, native_projection::Bf16ResidentSource, StreamedCircleRows,
+};
 
 pub mod batched_obpo;
 mod joint;
@@ -438,6 +440,32 @@ impl SourceColumns for (&Bf16ResidentSource, &dyn GpuKernelBackend) {
     }
 }
 
+/// Open a public projection using the backend's Circle encoding route.
+/// Only large nonterminal successors can use the two-pass device path.
+#[cfg(feature = "proving")]
+fn open_with_backend(
+    claim: &PublicRecursiveClaim<'_, F>,
+    transcript: &mut Transcript512,
+    folded: &[F],
+    tree: &SaltedMerkleTree512,
+    select: impl FnMut(&[usize]) -> Result<Vec<Vec<M31>>, OboroError>,
+    successor_salts: Vec<Vec<[u8; 64]>>,
+    backend: &dyn GpuKernelBackend,
+) -> Result<PublicRecursiveProof<F>, OboroError> {
+    claim.open_selected_with_sources(
+        transcript,
+        folded,
+        tree,
+        select,
+        successor_salts,
+        |log, width, row| Ok(encode_circle_extension_rows(backend, log, width, row)?),
+        |level, row| match StreamedCircleRows::prepare(backend, level, row)? {
+            Some(source) => Ok(Some(Box::new(source))),
+            None => Ok(None),
+        },
+    )
+}
+
 #[cfg(feature = "proving")]
 impl Prepared {
     fn open(
@@ -519,16 +547,15 @@ impl Prepared {
             F::dot(&folded, &weights)
         };
         let started = profile::start();
-        let proof = anchor
-            .claim(&rows, &weights, value)
-            .open_selected_with_encoder(
-                &mut transcript,
-                &folded,
-                tree,
-                |indices| source.select(indices),
-                successor_salts,
-                |log, width, row| Ok(encode_circle_extension_rows(backend, log, width, row)?),
-            );
+        let proof = open_with_backend(
+            &anchor.claim(&rows, &weights, value),
+            &mut transcript,
+            &folded,
+            tree,
+            |indices| source.select(indices),
+            successor_salts,
+            backend,
+        );
         profile::add(profile::LIGERITO, started);
         proof
     }

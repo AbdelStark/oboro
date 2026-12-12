@@ -60,7 +60,8 @@ impl Bf16ResidentSource {
         if packed.is_empty() || packed.len() % width != 0 || leaves != Some(salts.len()) {
             return Err(NativeFpError::Shape.into());
         }
-        let tree = SaltedMerkleTree512::build_from_leaves::<ProverError>(
+        let tree = crate::circle_rows::build_streamed_tree(
+            backend,
             source_id,
             salts.len(),
             packed.len() / width,
@@ -68,7 +69,6 @@ impl Bf16ResidentSource {
             |id, _, salts, hashes| {
                 Ok(backend.circle_source_leaves(id, &packed, width, salts, hashes)?)
             },
-            |children, parents| Ok(backend.sha512_merkle_layer(children, parents)?),
         )?;
         Ok(Self {
             packed,

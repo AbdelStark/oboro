@@ -107,6 +107,12 @@ pub const fn split_m31_to_u8_limbs(x: M31) -> [u8; 4] {
 
 /// Kernel interface implemented by the deterministic CPU reference and the optional Hopper CUDA backend.
 pub trait GpuKernelBackend {
+    /// Prefer two device-side Circle passes (commit, then gather after the
+    /// root barrier) over returning an entire large codeword to the host.
+    fn prefers_streamed_circle_sources(&self) -> bool {
+        false
+    }
+
     /// Contracts `challenge_vec[0..K]` (`Ext12M31`) against row-major `weights_s8[0..K * cols]`
     /// in a single `1.000x` weight pass using `s8 x u8 -> i32` split accumulators.
     fn tensor_core_split_gemv_ext12(
@@ -168,13 +174,16 @@ pub trait GpuKernelBackend {
             reason: "inconsistent digit planes, lanes or positions",
         };
         let span = rows.checked_mul(k).ok_or_else(shape)?;
+        let (_, width) = gemm_shape(span, lanes.len(), k)?;
         if planes == 0
+            || rows == 0
+            || plane < span
             || (planes - 1)
                 .checked_mul(plane)
                 .and_then(|n| n.checked_add(span))
                 != Some(weights.len())
             || digits.contains(&0)
-            || lanes.len() != (digits.iter().sum::<usize>() + 1) * k
+            || digits.iter().copied().try_fold(1usize, usize::checked_add) != Some(width)
         {
             return Err(shape());
         }

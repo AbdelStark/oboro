@@ -256,7 +256,6 @@ __device__ __forceinline__ void gemv_impl(const uint32_t* challenge, const int8_
 
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 900
     const uint64_t desc_a = descriptor(a_tile);
-    const uint64_t desc_b[3] = {descriptor(b[0]), descriptor(b[1]), descriptor(b[2])};
 #endif
     int32_t accum[32] = {};
 
@@ -349,7 +348,7 @@ __device__ __forceinline__ void gemv_impl(const uint32_t* challenge, const int8_
 #endif
             __syncthreads();
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 900
-            wgmma_issue(accum, desc_a, desc_b[cur_slot]);
+            wgmma_issue(accum, desc_a, descriptor(b[cur_slot]));
             wgmma_wait(accum);
 #else
             accumulate_tile_mma(accum, a_tile, b[cur_slot]);
@@ -452,18 +451,22 @@ void oboro_gemv_splitk_reduce_sm90(const uint32_t* partials, uint32_t* out,
 }
 
 // Exact byte products A[64 weight rows,32 K] * B[32 K,64 unsigned lanes] with
-// the raw signed accumulators as the result: weights[rows][stride],
-// lanes[width][stride], out[width][rows]. Both operands are K-contiguous and
+// either raw out[width][rows] or direct signed diagonal accumulation.
+// Both operands, weights[rows][stride] and lanes, are K-contiguous and
 // 16-byte aligned, so each thread issues one hardware 16-byte cp.async per operand
 // per stage into a 3-stage SMEM ring (12 KB/CTA) with automatic hardware zero-fill.
 // Bytes at K positions k..stride are never used. |sum| <= 128 * 255 * 65793.
-extern "C" __global__ __launch_bounds__(128)
-void oboro_gemm_sm90(const uint8_t* lanes, const int8_t* weights, int32_t* out,
-                     uint32_t k, uint32_t rows, uint32_t width, uint64_t stride) {
+template <bool Diagonal>
+__device__ __forceinline__ void gemm_impl(
+    const uint8_t* lanes, const int8_t* weights, int32_t* out,
+    uint32_t k, uint32_t rows, uint32_t width, uint64_t stride,
+    const uint64_t* table, uint32_t d) {
+    // In diagonal mode the last column of every tile holds the row sum.
+    constexpr unsigned cols = Diagonal ? 63 : 64;
     const unsigned blocks = rows / 64 + (rows % 64 != 0);
     if (k > 65793 || stride < k || stride % 16 != 0 || width == 0 ||
         blockDim.x != 128 || blockDim.y != 1 || blockDim.z != 1 ||
-        gridDim.x != blocks || gridDim.y != 1 + (width - 1) / 64 || gridDim.z != 1) {
+        gridDim.x != blocks || gridDim.y != 1 + (width - 1) / cols || gridDim.z != 1) {
         asm volatile("trap;");
         return;
     }
@@ -472,16 +475,14 @@ void oboro_gemm_sm90(const uint8_t* lanes, const int8_t* weights, int32_t* out,
     __shared__ __align__(16) int8_t a[3][64 * 32];
     __shared__ __align__(16) uint8_t b[3][64 * 32];
     const unsigned tid = threadIdx.x;
-    const unsigned row_base = 64 * blockIdx.x, lane_base = 64 * blockIdx.y;
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 900
-    const uint64_t desc_a[3] = {descriptor(a[0]), descriptor(a[1]), descriptor(a[2])};
-    const uint64_t desc_b[3] = {descriptor(b[0]), descriptor(b[1]), descriptor(b[2])};
-#endif
+    const unsigned row_base = 64 * blockIdx.x, lane_base = cols * blockIdx.y;
     int32_t accum[32] = {};
 
     // Thread t owns K bytes [16h, 16h + 16) of tile row t / 2, with h = t % 2.
     const unsigned piece = tid / 2, half = 16 * (tid % 2);
-    const bool live_a = row_base + piece < rows, live_b = lane_base + piece < width;
+    const bool ones = Diagonal && piece == 63;
+    const unsigned src = ones ? width : lane_base + piece;
+    const bool live_a = row_base + piece < rows, live_b = ones || src < width;
     const unsigned smem_off = tile_offset(piece, half);
 
     const auto issue_stage = [&](unsigned tile_idx, unsigned slot) {
@@ -493,7 +494,7 @@ void oboro_gemm_sm90(const uint8_t* lanes, const int8_t* weights, int32_t* out,
             ? static_cast<const void*>(weights + size_t{row_base + piece} * stride + first)
             : static_cast<const void*>(weights);
         const void* ptr_b = bytes_b
-            ? static_cast<const void*>(lanes + size_t{lane_base + piece} * stride + first)
+            ? static_cast<const void*>(lanes + size_t{src} * stride + first)
             : static_cast<const void*>(lanes);
         cp_async_ca_16(a[slot] + smem_off, ptr_a, bytes_a);
         cp_async_ca_16(b[slot] + smem_off, ptr_b, bytes_b);
@@ -522,7 +523,7 @@ void oboro_gemm_sm90(const uint8_t* lanes, const int8_t* weights, int32_t* out,
 #endif
             __syncthreads();
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 900
-            wgmma_issue(accum, desc_a[cur_slot], desc_b[cur_slot]);
+            wgmma_issue(accum, descriptor(a[cur_slot]), descriptor(b[cur_slot]));
             wgmma_wait(accum);
 #else
             accumulate_tile_mma(accum, a[cur_slot], b[cur_slot]);
@@ -536,16 +537,45 @@ void oboro_gemm_sm90(const uint8_t* lanes, const int8_t* weights, int32_t* out,
     // Register 4g + 2h + j of a lane holds row (lane / 4) + 8h of its warp's 16
     // rows and lane column 8g + 2 (lane % 4) + j.
     const unsigned lane = tid % 32;
+    // Column 63 (g=7, j=1) lives in registers 29 and 31 of lane 3 of
+    // each quad. Broadcast both row sums before any partial-tile predicates.
+    const int mask = 3 - int(lane % 4);
+    const int32_t lo = Diagonal ? 128 * __shfl_xor_sync(0xffffffffu, accum[29], mask) : 0;
+    const int32_t hi = Diagonal ? 128 * __shfl_xor_sync(0xffffffffu, accum[31], mask) : 0;
     #pragma unroll
     for (unsigned index = 0; index < 32; ++index) {
-        const unsigned row = row_base + (tid / 32) * 16 + lane / 4 + 8 * ((index / 2) % 2);
-        const unsigned col = lane_base + 8 * (index / 4) + 2 * (lane % 4) + index % 2;
-        if (row < rows && col < width) out[size_t{col} * rows + row] = accum[index];
+        const unsigned h = (index / 2) % 2;
+        const unsigned row = row_base + (tid / 32) * 16 + lane / 4 + 8 * h;
+        const unsigned local = 8 * (index / 4) + 2 * (lane % 4) + index % 2;
+        const unsigned col = lane_base + local;
+        if (row < rows && col < width && local < cols) {
+            if (Diagonal) {
+                // The host proves the i32 bound for every partial sum. Within
+                // each plane all writers are distinct. Planes launch in order.
+                const uint64_t cell = table[col] + uint64_t{row} * table[width + col] + d;
+                out[cell] += accum[index] - (h ? hi : lo);
+            } else {
+                out[size_t{col} * rows + row] = accum[index];
+            }
+        }
     }
     __syncthreads();
     gemv_volatile_zero_u32<3u * 64u * 32u / 4u>(a);
     gemv_volatile_zero_u32<3u * 64u * 32u / 4u>(b);
     __syncthreads();
+}
+
+extern "C" __global__ __launch_bounds__(128)
+void oboro_gemm_sm90(const uint8_t* lanes, const int8_t* weights, int32_t* out,
+                     uint32_t k, uint32_t rows, uint32_t width, uint64_t stride) {
+    gemm_impl<false>(lanes, weights, out, k, rows, width, stride, nullptr, 0);
+}
+
+extern "C" __global__ __launch_bounds__(128)
+void oboro_gemm_diagonals_sm90(const uint8_t* lanes, const int8_t* weights, int32_t* out,
+                               uint32_t k, uint32_t rows, uint32_t width, uint64_t stride,
+                               const uint64_t* table, uint32_t d) {
+    gemm_impl<true>(lanes, weights, out, k, rows, width, stride, table, d);
 }
 
 // Signed digit diagonals from one weight plane's raw byte products out[lanes][rows].

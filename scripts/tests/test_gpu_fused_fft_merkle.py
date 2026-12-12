@@ -197,7 +197,7 @@ HARNESS_CPP = r"""
 #define __shared__ static
 #define __constant__
 #define __align__(n) alignas(n)
-#define __launch_bounds__(n)
+#define __launch_bounds__(...)
 
 struct uint3 { unsigned x, y, z; };
 struct alignas(16) uint4 { uint32_t x, y, z, w; };

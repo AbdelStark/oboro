@@ -408,7 +408,8 @@ extern "C" __global__ __launch_bounds__(128) void oboro_sha512_leaves_sm90(
 //   node offset `total_in - (total_in >> s)` for Q44 authentication path openings, while
 //   eliminating all intermediate HBM reads and cutting kernel launches 4x-6x.
 // Zero thread divergence around __syncthreads(); SMEM wiped before CTA exit.
-extern "C" __global__ __launch_bounds__(128) void oboro_sha512_subtree_sm90(
+// Target two resident CTAs so ptxas can keep the message schedule in registers.
+extern "C" __global__ __launch_bounds__(128, 2) void oboro_sha512_subtree_sm90(
     const uint8_t *in_nodes, uint8_t *out, uint32_t num_subtrees,
     uint32_t levels, uint32_t emit_all_levels) {
     using namespace oboro_sha512;

@@ -211,6 +211,7 @@ impl CudaDevice {
         let spacing = plane_rows.checked_mul(stride).ok_or(DeviceError::Shape)?;
         if !(1..=255).contains(&planes)
             || rows == 0
+            || u32::try_from(stride).is_err()
             || !plane_rows.is_power_of_two()
             || plane_rows < rows
             || (planes - 1)
@@ -218,7 +219,7 @@ impl CudaDevice {
                 .and_then(|n| n.checked_add(plane))
                 != Some(weights.len())
             || digits.contains(&0)
-            || digits.iter().sum::<usize>() + 1 != width
+            || digits.iter().copied().try_fold(1usize, usize::checked_add) != Some(width)
         {
             return Err(DeviceError::Shape);
         }
@@ -241,22 +242,21 @@ impl CudaDevice {
         for &g in digits {
             table.extend(std::iter::repeat((planes + g - 1) as u64).take(g));
         }
-        let raw = width.checked_mul(rows).ok_or(DeviceError::Shape)?;
-        let work = raw
-            .checked_mul(4)
-            .map(|n| n.next_multiple_of(8))
-            .and_then(|n| cells.checked_mul(8).and_then(|c| c.checked_add(n)))
-            .ok_or(DeviceError::Shape)?;
+        let ones = &lanes[(width - 1) * stride..][..k];
+        let work = diagonal_work_bytes(ones, width, rows, planes, digits, cells)?;
+        let out_len = cells.checked_add(1).ok_or(DeviceError::Shape)?;
+        // Only `rows` rows of each host plane are uploaded. Since spacing
+        // covers at least those rows, the packed size cannot exceed weights.
         check_bytes(
-            [lanes.len(), weights.len(), cells + 1, table.len(), work],
+            [lanes.len(), plane * planes, out_len, table.len(), work],
             [1, 1, 4, 8, 1],
             self.arena.cap_bytes(),
         )?;
         let mut output = Vec::new();
         output
-            .try_reserve_exact(cells + 1)
+            .try_reserve_exact(out_len)
             .map_err(|_| DeviceError::Allocation)?;
-        output.resize(cells + 1, 0);
+        output.resize(out_len, 0);
         #[cfg(oboro_hopper_image)]
         {
             let packed =
@@ -389,6 +389,35 @@ fn gemv_shape(
         return Err(DeviceError::Shape);
     }
     Ok((k, cols.checked_mul(degree).ok_or(DeviceError::Shape)?))
+}
+
+/// A zero workspace selects the direct i32 GEMM epilogue. Subtracting
+/// 128 with a genuine unit lane maps every byte into -128..=127.
+/// Every diagonal (including each partial sum) contains at most K times
+/// min(planes, digits[p]) products, each bounded in magnitude by 128².
+/// A CTA handles 63 digit lanes and one replicated unit lane.
+fn diagonal_work_bytes(
+    ones: &[u8],
+    width: usize,
+    rows: usize,
+    planes: usize,
+    digits: &[usize],
+    cells: usize,
+) -> Result<usize, DeviceError> {
+    let overlap = planes.min(digits.iter().copied().max().unwrap_or(0));
+    if (2..=1 + 65_535 * 63).contains(&width)
+        && ones.len() * overlap <= i32::MAX as usize / (128 * 128)
+        && ones.iter().all(|&x| x == 1)
+    {
+        return Ok(0);
+    }
+    // Keep wide accumulation and checked narrowing for all other requests.
+    width
+        .checked_mul(rows)
+        .and_then(|n| n.checked_mul(4))
+        .and_then(|n| n.checked_next_multiple_of(8))
+        .and_then(|n| cells.checked_mul(8)?.checked_add(n))
+        .ok_or(DeviceError::Shape)
 }
 
 /// Weight rows and lanes of a byte product whose rows are `stride` apart.
@@ -547,5 +576,23 @@ mod tests {
         assert_eq!(align256(256), Some(256));
         assert_eq!(align256(257), Some(512));
         assert_eq!(align256(usize::MAX), None);
+    }
+
+    #[test]
+    fn diagonal_workspace_uses_signed_partial_sum_and_grid_bounds() {
+        let work = |k, planes, digits: &[usize]| {
+            let width = 1 + digits.iter().sum::<usize>();
+            let cells = width - 1 + (planes - 1) * digits.len();
+            diagonal_work_bytes(&vec![1; k], width, 1, planes, digits, cells).unwrap()
+        };
+        assert_eq!(work(16_384, 5, &[2, 5, 6]), 0);
+        assert_eq!(work(16_384, 8, &[7]), 0);
+        // Eight overlapping all-(-128) digit pairs can attain 2^31.
+        assert_eq!(work(16_384, 8, &[8]), 40 + 15 * 8);
+        assert_eq!(work(65_535, 2, &[2]), 0);
+        assert_ne!(work(65_536, 2, &[2]), 0);
+        assert_eq!(work(MAX_K, 1, &[65_535 * 63]), 0);
+        assert_ne!(work(MAX_K, 1, &[65_535 * 63 + 1]), 0);
+        assert_ne!(diagonal_work_bytes(&[1, 2], 2, 1, 1, &[1], 1), Ok(0));
     }
 }
