@@ -1359,6 +1359,42 @@ mod end_to_end_nc {
             )
             .unwrap();
 
+        assert_eq!(receipt.obrs[19], RegimeFlags::B_SYNC);
+        for flags in [
+            0,
+            RegimeFlags::B_SYNC | RegimeFlags::ACTIVE_MOE,
+            RegimeFlags::B_SYNC | RegimeFlags::M_CACHED,
+        ] {
+            let mut forged = receipt.obrs.clone();
+            forged[19] = flags;
+            assert!(anchor
+                .verify_session_succinct_tile(
+                    &verify_cohorts,
+                    2,
+                    &forged,
+                    &receipt.obpo,
+                    &wit_levels,
+                    &wit_source_ids,
+                    &limits,
+                )
+                .is_err());
+        }
+        let small = WireLimits {
+            max_batch_size: 1,
+            ..limits
+        };
+        assert!(anchor
+            .verify_session_succinct_tile(
+                &verify_cohorts,
+                2,
+                &receipt.obrs,
+                &receipt.obpo,
+                &wit_levels,
+                &wit_source_ids,
+                &small,
+            )
+            .is_err());
+
         // (a) Pass-1/Pass-2 OBRY TOCTOU swap on cohort 1 rejected.
         let mut swapped_obry = receipt.obry_frames[1].clone();
         swapped_obry[16] ^= 0x01;
@@ -1448,4 +1484,44 @@ mod end_to_end_nc {
             )
             .is_err());
     }
+}
+
+#[test]
+fn nc17_15_closed_upper_midpoint_with_nonzero_lower_limb_rejected() {
+    // At e0 = -23, 514 * 128² is the upper midpoint of 1.0.
+    let diags = vec![vec![0, 0, 514]; 2];
+    let served = [0x3f80; 2];
+    let e0s = [-23; 2];
+    let w = build_carry_collapse_witness(&diags, &e0s, 4, &served, false).unwrap();
+    assert_eq!(w.u_limbs, 1);
+    assert_eq!(w.aux, [M31::ONE; 2]);
+    let oracle = build_oracle(&served, &e0s, 4, &[3; 2], w.u_limbs, w.carry_depth);
+    let tag = b"nc17-upper-midpoint-with-sticky";
+    let (v, proof) = prove_and_verify_raw(&w, &oracle, &diags, tag).unwrap();
+    let sticky = [vec![1, 0, 514], vec![1, 0, 514]];
+    assert!(build_carry_collapse_witness(&sticky, &e0s, 4, &served, false).is_err());
+    // Changing the constant coefficient of every row by one changes V_W by one.
+    assert!(
+        verify_succinct_bf16_rounding(&mut make_transcript(tag), &proof, &oracle, v + F::ONE)
+            .is_err()
+    );
+}
+
+#[test]
+fn nc17_16_lookup_dimensions_checked_before_row_expansion() {
+    let n = MAX_LOOKUP_PARTITION_SIZE / 4;
+    assert_eq!(
+        CarryRegime::Narrow16.lookup_lengths(n, 2, 0).unwrap(),
+        (4 * n, 0)
+    );
+    assert!(CarryRegime::Narrow16.lookup_lengths(n + 1, 2, 0).is_err());
+    // Only the Wide23 range-14 table crosses the limit.
+    assert_eq!(
+        CarryRegime::Narrow16.lookup_lengths(n / 2, 7, 3).unwrap(),
+        (4 * n, 2 * n)
+    );
+    assert!(CarryRegime::Wide23.lookup_lengths(n / 2, 7, 3).is_err());
+    assert!(CarryRegime::Wide23
+        .lookup_lengths(usize::MAX, 7, 3)
+        .is_err());
 }

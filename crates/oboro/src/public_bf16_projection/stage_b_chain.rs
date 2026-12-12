@@ -39,16 +39,15 @@ use super::wire::{begin_frame, check_size};
 use super::wire::{invalid, open_frame, HEADER_BYTES};
 use super::*;
 use oboro_core::{transcript::round_error_up, ChallengePhase, ExtensionField, WireLimits};
-#[cfg(feature = "proving")]
-use oboro_ir::native_fp::carry_collapse::{
-    build_carry_collapse_witness, prove_stage_b_committed_rounding, FractionLayerProof,
-    StageBWitness,
-};
 use oboro_ir::native_fp::carry_collapse::{
     build_eq_table_lsb, eval_eq_point, eval_prefix_eq2, powers, reject_table_pole,
     verify_stage_b_committed_rounding, CarryRegime, FractionPair, RangeLookupGkrProof,
     StageBGridSchedule, MAX_CARRY_DEPTH, MAX_LOOKUP_PARTITION_SIZE, MAX_STAGE_B_UNIQUE_GRIDS,
     RANGE16_TABLE_LEN,
+};
+#[cfg(feature = "proving")]
+use oboro_ir::native_fp::carry_collapse::{
+    prove_stage_b_committed_rounding, FractionLayerProof, StageBWitness,
 };
 use oboro_pcs::interlevel::{
     composed_recursive_error, validate_recursive_geometry, validate_recursive_geometry_compact,
@@ -1170,33 +1169,22 @@ pub fn prove_stage_b_anchor_layer(
     )?;
 
     let row_bits = anchor.row_bits()?;
-    let r_pow2 = 1usize << row_bits;
     let mut pos_grids = Vec::with_capacity(activations.len());
-    let mut flat_words = Vec::with_capacity(activations.len() * r_pow2);
-    let mut e0s = Vec::with_capacity(activations.len() * r_pow2);
-    let mut flat_diags = Vec::with_capacity(activations.len() * r_pow2);
-    for ((x, row_y), pos_d) in activations
-        .iter()
-        .zip(served_outputs)
-        .zip(diagonals_per_position)
-    {
+    for x in activations {
         let g = Bf16DigitGrid::from_words(x)?;
-        let e0 = anchor.weight_grid.exponent() + g.exponent();
-        let width = anchor.weight_grid.len() + g.len() - 1;
-        pos_grids.push((e0, width));
-        flat_words.extend_from_slice(row_y);
-        flat_words.resize(flat_words.len() + (r_pow2 - anchor.rows), 0x0000);
-        e0s.resize(e0s.len() + r_pow2, e0);
-        for d_row in pos_d.chunks_exact(width) {
-            flat_diags.push(d_row.to_vec());
-        }
-        for _ in anchor.rows..r_pow2 {
-            flat_diags.push(vec![0i32; width]);
-        }
+        pos_grids.push((
+            anchor.weight_grid.exponent() + g.exponent(),
+            anchor.weight_grid.len() + g.len() - 1,
+        ));
     }
     let schedule = StageBGridSchedule::from_position_grids(&pos_grids, row_bits)?;
-    let inner =
-        build_carry_collapse_witness(&flat_diags, &e0s, anchor.k, &flat_words, force_wide23)?;
+    let (inner, flat_words) = super::succinct::tile_witness(
+        anchor,
+        &pos_grids,
+        served_outputs,
+        diagonals_per_position,
+        force_wide23,
+    )?;
     let sb_witness = StageBWitness::new(inner, &flat_words, &schedule)?;
     let wit_commit =
         commit_stage_b_witness_matrix(&sb_witness, wit_levels, wit_source_ids[0], wit_base_salts)?;
@@ -1310,32 +1298,14 @@ pub fn prove_stage_b_chained_layer(
     }
 
     let row_bits = anchor.row_bits()?;
-    let r_pow2 = 1usize << row_bits;
     let schedule = StageBGridSchedule::from_position_grids(&pos_grids, row_bits)?;
-    let mut flat_words = Vec::with_capacity(positions * r_pow2);
-    let mut e0s = Vec::with_capacity(positions * r_pow2);
-    let mut flat_diags = Vec::with_capacity(positions * r_pow2);
-    for ((row_y, pos_d), &(e0, width)) in served_outputs
-        .iter()
-        .zip(diagonals_per_position)
-        .zip(&pos_grids)
-    {
-        if row_y.len() != anchor.rows || pos_d.len() != anchor.rows * width {
-            return Err(invalid("Stage B chain output or diagonal width mismatch"));
-        }
-        flat_words.extend_from_slice(row_y);
-        flat_words.resize(flat_words.len() + (r_pow2 - anchor.rows), 0x0000);
-        e0s.resize(e0s.len() + r_pow2, e0);
-        for d_row in pos_d.chunks_exact(width) {
-            flat_diags.push(d_row.to_vec());
-        }
-        for _ in anchor.rows..r_pow2 {
-            flat_diags.push(vec![0i32; width]);
-        }
-    }
-
-    let inner =
-        build_carry_collapse_witness(&flat_diags, &e0s, anchor.k, &flat_words, force_wide23)?;
+    let (inner, flat_words) = super::succinct::tile_witness(
+        anchor,
+        &pos_grids,
+        served_outputs,
+        diagonals_per_position,
+        force_wide23,
+    )?;
     let sb_witness = StageBWitness::new(inner, &flat_words, &schedule)?;
     let wit_l0_layout = witness_compact_l0_layout(
         sb_witness.committed_column_count(),

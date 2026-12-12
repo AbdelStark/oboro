@@ -4139,12 +4139,10 @@ pub fn verify_succinct_bf16_rounding(
 ) -> Result<SuccinctRoundingOpeningClaim, IrError> {
     transcript.require_field::<F>()?;
     proof.regime.check_span(proof.k_width)?;
-    if proof.live_rows == 0
-        || proof.carry_depth < 2
-        || proof.carry_depth > super::cell::MAX_CARRY_DEPTH
-    {
-        return Err(invalid("invalid succinct rounding proof geometry"));
-    }
+    let (q16_len, q14_len) =
+        proof
+            .regime
+            .lookup_lengths(proof.live_rows, proof.carry_depth, proof.u_limbs)?;
     let padded_rows = proof.live_rows.next_power_of_two();
     if oracle.padded_rows() != padded_rows || oracle.u_limbs() != proof.u_limbs {
         return Err(invalid("proof and oracle geometry mismatch"));
@@ -4164,24 +4162,6 @@ pub fn verify_succinct_bf16_rounding(
     {
         return Err(invalid("succinct rounding proof vector length mismatch"));
     }
-
-    let r16_cols = num_carries + 2;
-    let q16_len = r16_cols
-        .next_power_of_two()
-        .checked_mul(padded_rows)
-        .ok_or_else(|| invalid("range_16 query count overflow"))?;
-    let r14_cols = match proof.regime {
-        CarryRegime::Narrow16 => proof.u_limbs,
-        CarryRegime::Wide23 => proof.u_limbs + 2 * num_carries,
-    };
-    let q14_len = if r14_cols == 0 {
-        0
-    } else {
-        r14_cols
-            .next_power_of_two()
-            .checked_mul(padded_rows)
-            .ok_or_else(|| invalid("range_14 query count overflow"))?
-    };
 
     if (q14_len == 0) != proof.range14_gkr.is_none() {
         return Err(invalid(

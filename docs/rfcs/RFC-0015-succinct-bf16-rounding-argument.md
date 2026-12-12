@@ -527,6 +527,48 @@ In `OBRB` v2 / `OBRC` v2, pushforward entries `(p_r, p_rs, p_ts, p_lut)` occupie
 - RESOLVED (`OBRY` v2 shipped in PR #258 & wired in PR #267): Canonical bijective `OBRY` v2 saves **`-32.17%`** (`15.39 -> 10.44 GB`, `DerivedRoofline`) at `737/727 MB/s` with `1.47x` faster SHA-512 hashing and is now the live Stage A served-output format (`OBORO-OBRY-frame-v2`).
 - OPEN QUESTION (Owner: @AbdelStark, Target: PR 4 / v1.0): On H100 `sm_90a`, what is the optimal witness PCS column width (`log_cols = 20` vs `log_cols = 22`) balancing GPU SHA-512 Merkle throughput, HBM peak residency (`<= 40%` `Stele RFC-0014` cap), and `OBRS` opening bytes (`0.92 GB` vs `0.48 GB`)?
 
+
+### Public Stage A session binding and bounds
+
+For a tile spanning more than one reply the only accepted public OBRS v2
+regime byte is `B_SYNC`. For one reply it is zero. Both the rounding and
+weight opening transcripts use this exact byte. A multi-reply proof made
+with the former zero byte has to be regenerated. A tile admits one to five replies and
+1–32 positions per cohort, subject to wire limits. It checks that the
+aggregate cohort count is between B and 32 B. The model registry
+enforces the actual grouping within each reply.
+
+With depth at most 79 there are at most 78 carries, each represented by
+two limbs in Wide23. Up to 39 residual limbs and two scalar columns give
+197 committed columns. The three vector counts still fit in one byte.
+Charge both range tables, each of at most 2^27 queries, and the column
+combiner of degree at most 196. This adds at most
+`(2^27 + 197) / (2^31 - 1)^16 < 2^-468` per tile to the previous conservative
+algebraic allowance. Every composition must still pass the upward-rounded
+Policy 3 union check. These bounds apply to one valid partition. They
+do not authorize an oversized table or certify a whole session by themselves.
+
+### Two-sided extraction of the same witness
+
+Write `a_s = C_s - l_s`, `R = 128` and `t = 2 u_top`. Start at
+`q_{-1} = q_{M-1} = 0`. For even `s < t` the unique lower limb is
+`d = (a_s + q_{s-1} + R a_{s+1}) mod R²` in `[0,R²)`. This fixes
+`q_s = (a_s + q_{s-1} - d) / R` and `q_{s+1} = (a_{s+1} + q_s) / R`
+exactly. For `s > t` solve `q_{s-1} = R q_s - a_s` in descending order.
+Both sweeps now determine `d_top = a_t + q_{t-1} - R q_t`. Reject any
+out-of-range carry immediately. All intermediate integers fit signed 64 bits
+since the pair magnitude is at most `129 (2 K 127² + 127) + 2²² < 2³⁷`.
+The original field relation keeps its checked `HALF_M31` span.
+
+Telescope the digit equations to get exactly `Delta = I - L_base`. The top
+limb must be in `[0,M_top)`, except that the closed upper endpoint allows
+`M_top` only with every lower limb zero. Its encoding remains `(0, aux=1)`.
+The open lower endpoint requires a nonzero digit sum, bounded by
+`39 · 16383 + 24575 < p`. These conditions are precisely the original
+interval test, including coarse grids, signed zero and clamped cells. There
+is no new verifier reduction, challenge or error term.
+
+
 ## References
 
 - [AGENTS.md](../../AGENTS.md)

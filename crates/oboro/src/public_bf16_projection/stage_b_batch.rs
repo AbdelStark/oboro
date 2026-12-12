@@ -35,15 +35,15 @@ use super::wire::{begin_frame, check_size};
 use super::wire::{invalid, open_frame, HEADER_BYTES};
 use super::*;
 use oboro_core::{transcript::round_error_up, ExtensionField, WireLimits};
-#[cfg(feature = "proving")]
-use oboro_ir::native_fp::carry_collapse::{
-    build_carry_collapse_witness, prove_stage_b_committed_rounding, prove_stage_b_compact_rounding,
-    StageBCompactWitness, StageBWitness,
-};
 use oboro_ir::native_fp::carry_collapse::{
     build_eq_table_lsb, verify_stage_b_committed_rounding, verify_stage_b_compact_rounding,
     CarryRegime, StageBGridSchedule, MAX_CARRY_DEPTH, MAX_LOOKUP_PARTITION_SIZE,
     MAX_STAGE_B_UNIQUE_GRIDS, RANGE16_TABLE_LEN,
+};
+#[cfg(feature = "proving")]
+use oboro_ir::native_fp::carry_collapse::{
+    prove_stage_b_committed_rounding, prove_stage_b_compact_rounding, CarryCollapseWitness,
+    StageBCompactWitness, StageBWitness,
 };
 use oboro_pcs::interlevel::{
     composed_recursive_error, validate_recursive_geometry, validate_recursive_geometry_compact,
@@ -70,6 +70,43 @@ pub struct StageBChunkTileProver<'a> {
     pub weight_tree: &'a SaltedMerkleTree512,
     pub weight_source: &'a dyn SourceColumns,
     pub weight_successor_salts: Vec<Vec<[u8; 64]>>,
+}
+
+#[cfg(feature = "proving")]
+fn chunk_witness(
+    tiles: &[StageBChunkTileProver<'_>],
+    grids: &[Vec<Bf16DigitGrid>],
+    row_bits: u32,
+    k: usize,
+    force_wide23: bool,
+) -> Result<(CarryCollapseWitness, Vec<u16>, StageBGridSchedule), OboroError> {
+    let count = tiles.len().next_power_of_two();
+    let mut shapes = Vec::with_capacity(grids[0].len() * count);
+    let mut rows = Vec::with_capacity(shapes.capacity());
+    for p in 0..grids[0].len() {
+        let start = shapes.len();
+        for (tile, gs) in tiles.iter().zip(grids) {
+            let w = tile.anchor.weight_grid;
+            shapes.push((w.exponent() + gs[p].exponent(), w.len() + gs[p].len() - 1));
+            rows.push((
+                tile.anchor.rows,
+                tile.served_outputs[p].as_slice(),
+                tile.diagonals_per_position[p].as_slice(),
+            ));
+        }
+        // Dummy tiles use this position's first grid and all-zero words and contractions.
+        shapes.resize(start + count, shapes[start]);
+        rows.resize(start + count, (0, &[], &[]));
+    }
+    let schedule = StageBGridSchedule::from_position_grids(&shapes, row_bits)?;
+    let (inner, words) = super::succinct::build_witness_rows(
+        1 << row_bits,
+        k,
+        &shapes,
+        rows.into_iter(),
+        force_wide23,
+    )?;
+    Ok((inner, words, schedule))
 }
 
 /// One registered tile's public verifier inputs inside a multi-tile Stage B `r_tile` chunk.
@@ -440,59 +477,9 @@ pub fn prove_stage_b_chunk(
         tile_grids.push(grids);
     }
 
-    let r_tile = 1usize << max_row_bits;
-    let t_pow2 = tiles.len().next_power_of_two();
-    let tile_bits = t_pow2.ilog2() as usize;
-    let live_rows = positions * t_pow2 * r_tile;
-
-    let mut pos_tile_grids: Vec<(i32, usize)> = Vec::with_capacity(positions * t_pow2);
-    let mut flat_words = Vec::with_capacity(live_rows);
-    let mut e0s = Vec::with_capacity(live_rows);
-    let mut flat_diags = Vec::with_capacity(live_rows);
-
-    for p in 0..positions {
-        let g0 = tile_grids[0][p];
-        let pad_grid = (
-            tiles[0].anchor.weight_grid.exponent() + g0.exponent(),
-            tiles[0].anchor.weight_grid.len() + g0.len() - 1,
-        );
-        for t in 0..t_pow2 {
-            if t < tiles.len() {
-                let tile = &tiles[t];
-                let g = tile_grids[t][p];
-                let width = tile.anchor.weight_grid.len() + g.len() - 1;
-                let e0 = tile.anchor.weight_grid.exponent() + g.exponent();
-                pos_tile_grids.push((e0, width));
-                let row_y = &tile.served_outputs[p];
-                let pos_d = &tile.diagonals_per_position[p];
-                if row_y.len() != tile.anchor.rows || pos_d.len() != tile.anchor.rows * width {
-                    return Err(invalid(
-                        "Stage B chunk output or diagonal row width mismatch",
-                    ));
-                }
-                flat_words.extend_from_slice(row_y);
-                flat_words.resize(flat_words.len() + (r_tile - tile.anchor.rows), 0x0000);
-                e0s.resize(e0s.len() + r_tile, e0);
-                for d_row in pos_d.chunks_exact(width) {
-                    flat_diags.push(d_row.to_vec());
-                }
-                for _ in tile.anchor.rows..r_tile {
-                    flat_diags.push(vec![0i32; width]);
-                }
-            } else {
-                pos_tile_grids.push(pad_grid);
-                flat_words.resize(flat_words.len() + r_tile, 0x0000);
-                e0s.resize(e0s.len() + r_tile, pad_grid.0);
-                for _ in 0..r_tile {
-                    flat_diags.push(vec![0i32; pad_grid.1]);
-                }
-            }
-        }
-    }
-
-    let schedule = StageBGridSchedule::from_position_grids(&pos_tile_grids, max_row_bits)?;
-    let inner =
-        build_carry_collapse_witness(&flat_diags, &e0s, chunk_k, &flat_words, force_wide23)?;
+    let tile_bits = tiles.len().next_power_of_two().ilog2() as usize;
+    let (inner, flat_words, schedule) =
+        chunk_witness(tiles, &tile_grids, max_row_bits, chunk_k, force_wide23)?;
     let sb_witness = StageBWitness::new(inner, &flat_words, &schedule)?;
     let wit_l0_layout = witness_compact_l0_layout(
         sb_witness.committed_column_count(),
@@ -1064,59 +1051,9 @@ pub fn prove_stage_b_chunk_batched(
         tile_grids.push(grids);
     }
 
-    let r_tile = 1usize << max_row_bits;
-    let t_pow2 = tiles.len().next_power_of_two();
-    let tile_bits = t_pow2.ilog2() as usize;
-    let live_rows = positions * t_pow2 * r_tile;
-
-    let mut pos_tile_grids: Vec<(i32, usize)> = Vec::with_capacity(positions * t_pow2);
-    let mut flat_words = Vec::with_capacity(live_rows);
-    let mut e0s = Vec::with_capacity(live_rows);
-    let mut flat_diags = Vec::with_capacity(live_rows);
-
-    for p in 0..positions {
-        let g0 = tile_grids[0][p];
-        let pad_grid = (
-            tiles[0].anchor.weight_grid.exponent() + g0.exponent(),
-            tiles[0].anchor.weight_grid.len() + g0.len() - 1,
-        );
-        for t in 0..t_pow2 {
-            if t < tiles.len() {
-                let tile = &tiles[t];
-                let g = tile_grids[t][p];
-                let width = tile.anchor.weight_grid.len() + g.len() - 1;
-                let e0 = tile.anchor.weight_grid.exponent() + g.exponent();
-                pos_tile_grids.push((e0, width));
-                let row_y = &tile.served_outputs[p];
-                let pos_d = &tile.diagonals_per_position[p];
-                if row_y.len() != tile.anchor.rows || pos_d.len() != tile.anchor.rows * width {
-                    return Err(invalid(
-                        "Stage B batched chunk output or diagonal row width mismatch",
-                    ));
-                }
-                flat_words.extend_from_slice(row_y);
-                flat_words.resize(flat_words.len() + (r_tile - tile.anchor.rows), 0x0000);
-                e0s.resize(e0s.len() + r_tile, e0);
-                for d_row in pos_d.chunks_exact(width) {
-                    flat_diags.push(d_row.to_vec());
-                }
-                for _ in tile.anchor.rows..r_tile {
-                    flat_diags.push(vec![0i32; width]);
-                }
-            } else {
-                pos_tile_grids.push(pad_grid);
-                flat_words.resize(flat_words.len() + r_tile, 0x0000);
-                e0s.resize(e0s.len() + r_tile, pad_grid.0);
-                for _ in 0..r_tile {
-                    flat_diags.push(vec![0i32; pad_grid.1]);
-                }
-            }
-        }
-    }
-
-    let schedule = StageBGridSchedule::from_position_grids(&pos_tile_grids, max_row_bits)?;
-    let inner =
-        build_carry_collapse_witness(&flat_diags, &e0s, chunk_k, &flat_words, force_wide23)?;
+    let tile_bits = tiles.len().next_power_of_two().ilog2() as usize;
+    let (inner, flat_words, schedule) =
+        chunk_witness(tiles, &tile_grids, max_row_bits, chunk_k, force_wide23)?;
     let sb_witness = StageBWitness::new(inner, &flat_words, &schedule)?;
     let wit_l0_layout = witness_compact_l0_layout(
         sb_witness.committed_column_count(),
@@ -1733,59 +1670,9 @@ pub fn prove_stage_b_chunk_v3<B: GpuKernelBackend>(
         tile_grids.push(grids);
     }
 
-    let r_tile = 1usize << max_row_bits;
-    let t_pow2 = tiles.len().next_power_of_two();
-    let tile_bits = t_pow2.ilog2() as usize;
-    let live_rows = positions * t_pow2 * r_tile;
-
-    let mut pos_tile_grids: Vec<(i32, usize)> = Vec::with_capacity(positions * t_pow2);
-    let mut flat_words = Vec::with_capacity(live_rows);
-    let mut e0s = Vec::with_capacity(live_rows);
-    let mut flat_diags = Vec::with_capacity(live_rows);
-
-    for p in 0..positions {
-        let g0 = tile_grids[0][p];
-        let pad_grid = (
-            tiles[0].anchor.weight_grid.exponent() + g0.exponent(),
-            tiles[0].anchor.weight_grid.len() + g0.len() - 1,
-        );
-        for t in 0..t_pow2 {
-            if t < tiles.len() {
-                let tile = &tiles[t];
-                let g = tile_grids[t][p];
-                let width = tile.anchor.weight_grid.len() + g.len() - 1;
-                let e0 = tile.anchor.weight_grid.exponent() + g.exponent();
-                pos_tile_grids.push((e0, width));
-                let row_y = &tile.served_outputs[p];
-                let pos_d = &tile.diagonals_per_position[p];
-                if row_y.len() != tile.anchor.rows || pos_d.len() != tile.anchor.rows * width {
-                    return Err(invalid(
-                        "Stage B v3 chunk output or diagonal row width mismatch",
-                    ));
-                }
-                flat_words.extend_from_slice(row_y);
-                flat_words.resize(flat_words.len() + (r_tile - tile.anchor.rows), 0x0000);
-                e0s.resize(e0s.len() + r_tile, e0);
-                for d_row in pos_d.chunks_exact(width) {
-                    flat_diags.push(d_row.to_vec());
-                }
-                for _ in tile.anchor.rows..r_tile {
-                    flat_diags.push(vec![0i32; width]);
-                }
-            } else {
-                pos_tile_grids.push(pad_grid);
-                flat_words.resize(flat_words.len() + r_tile, 0x0000);
-                e0s.resize(e0s.len() + r_tile, pad_grid.0);
-                for _ in 0..r_tile {
-                    flat_diags.push(vec![0i32; pad_grid.1]);
-                }
-            }
-        }
-    }
-
-    let schedule = StageBGridSchedule::from_position_grids(&pos_tile_grids, max_row_bits)?;
-    let inner =
-        build_carry_collapse_witness(&flat_diags, &e0s, chunk_k, &flat_words, force_wide23)?;
+    let tile_bits = tiles.len().next_power_of_two().ilog2() as usize;
+    let (inner, flat_words, schedule) =
+        chunk_witness(tiles, &tile_grids, max_row_bits, chunk_k, force_wide23)?;
     let sb_witness = StageBCompactWitness::new(inner, &flat_words, &schedule)?;
     let wit_l0_layout = witness_compact_l0_layout(
         sb_witness.committed_column_count(),
@@ -2282,59 +2169,9 @@ pub fn prove_stage_b_chunk_v3_batched<B: GpuKernelBackend>(
         tile_grids.push(grids);
     }
 
-    let r_tile = 1usize << max_row_bits;
-    let t_pow2 = tiles.len().next_power_of_two();
-    let tile_bits = t_pow2.ilog2() as usize;
-    let live_rows = positions * t_pow2 * r_tile;
-
-    let mut pos_tile_grids: Vec<(i32, usize)> = Vec::with_capacity(positions * t_pow2);
-    let mut flat_words = Vec::with_capacity(live_rows);
-    let mut e0s = Vec::with_capacity(live_rows);
-    let mut flat_diags = Vec::with_capacity(live_rows);
-
-    for p in 0..positions {
-        let g0 = tile_grids[0][p];
-        let pad_grid = (
-            tiles[0].anchor.weight_grid.exponent() + g0.exponent(),
-            tiles[0].anchor.weight_grid.len() + g0.len() - 1,
-        );
-        for t in 0..t_pow2 {
-            if t < tiles.len() {
-                let tile = &tiles[t];
-                let g = tile_grids[t][p];
-                let width = tile.anchor.weight_grid.len() + g.len() - 1;
-                let e0 = tile.anchor.weight_grid.exponent() + g.exponent();
-                pos_tile_grids.push((e0, width));
-                let row_y = &tile.served_outputs[p];
-                let pos_d = &tile.diagonals_per_position[p];
-                if row_y.len() != tile.anchor.rows || pos_d.len() != tile.anchor.rows * width {
-                    return Err(invalid(
-                        "Stage B v3 batched chunk output or diagonal row width mismatch",
-                    ));
-                }
-                flat_words.extend_from_slice(row_y);
-                flat_words.resize(flat_words.len() + (r_tile - tile.anchor.rows), 0x0000);
-                e0s.resize(e0s.len() + r_tile, e0);
-                for d_row in pos_d.chunks_exact(width) {
-                    flat_diags.push(d_row.to_vec());
-                }
-                for _ in tile.anchor.rows..r_tile {
-                    flat_diags.push(vec![0i32; width]);
-                }
-            } else {
-                pos_tile_grids.push(pad_grid);
-                flat_words.resize(flat_words.len() + r_tile, 0x0000);
-                e0s.resize(e0s.len() + r_tile, pad_grid.0);
-                for _ in 0..r_tile {
-                    flat_diags.push(vec![0i32; pad_grid.1]);
-                }
-            }
-        }
-    }
-
-    let schedule = StageBGridSchedule::from_position_grids(&pos_tile_grids, max_row_bits)?;
-    let inner =
-        build_carry_collapse_witness(&flat_diags, &e0s, chunk_k, &flat_words, force_wide23)?;
+    let tile_bits = tiles.len().next_power_of_two().ilog2() as usize;
+    let (inner, flat_words, schedule) =
+        chunk_witness(tiles, &tile_grids, max_row_bits, chunk_k, force_wide23)?;
     let sb_witness = StageBCompactWitness::new(inner, &flat_words, &schedule)?;
     let wit_l0_layout = witness_compact_l0_layout(
         sb_witness.committed_column_count(),

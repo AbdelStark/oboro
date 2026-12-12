@@ -14,10 +14,10 @@ mod stage_b_v3;
 mod sumcheck;
 
 pub use cell::{
-    bf16_rounding_cell, build_carry_collapse_witness, Bf16RoundingCell, CarryCollapseWitness,
-    CarryRegime, CellBoundaryMode, CARRY_RADIX, MAX_CARRY_DEPTH, MAX_DIAGONALS,
-    MAX_LOOKUP_PARTITION_SIZE, MAX_M_TOP, NARROW16_BIAS, RANGE14_TABLE_LEN, RANGE16_TABLE_LEN,
-    RESIDUAL_RADIX, WIDE23_BIAS,
+    bf16_rounding_cell, build_carry_collapse_witness, build_carry_collapse_witness_borrowed,
+    Bf16RoundingCell, CarryCollapseWitness, CarryRegime, CellBoundaryMode, CARRY_RADIX,
+    MAX_CARRY_DEPTH, MAX_DIAGONALS, MAX_LOOKUP_PARTITION_SIZE, MAX_M_TOP, NARROW16_BIAS,
+    RANGE14_TABLE_LEN, RANGE16_TABLE_LEN, RESIDUAL_RADIX, WIDE23_BIAS,
 };
 pub use stage_b::{
     eval_prefix_eq2, eval_prefix_eq3, hash_stage_b_pushforwards, prove_stage_b_committed_rounding,

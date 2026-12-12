@@ -146,3 +146,43 @@ Per reply (job 10263, five arms): prove 28.1 to 29.1 GPU-s. In every arm, prove 
 | 12 | 2026-12-08 | brr/shared-inputs | Sleep instead of spinning while waiting for the device: `CU_CTX_SCHED_BLOCKING_SYNC` on the issuer's contexts and the generator's primary context. Same format. Predicted: prove about 2 s shorter than spinning, 0.4 GPU-s/reply; keep blocking only if both blocking arms beat both spinning arms | Job 10263: blocking **28.78** and **28.59** (prove 143.92 and 142.97 s) against spinning 28.82 (the gated arm 0) and 29.05 (prove 144.08 and 145.27 s): 0.25 GPU-s per reply in favour of blocking. The lanes put 1.4 to 4.3 GB more on the disk during generation, and the generator took 51.4 to 52.6 s against 48.7 to 50.7. Probe, blocking with the issuer built for `x86-64-v4`: 28.06 (prove 140.32 s; issuance 1,241 CPU-s against 1,306 to 1,392; the disk at 1.035 GB/s) | the blocking arms ran no gates; arm 0 is iteration 11's gated result | **unverified win, not counted**: both blocking arms beat both spinning arms, so blocking stays and its toggle is deleted. Best gated stays 28.82 | Smaller than predicted (1.2 s against 2 s). The freed CPU went into bytes during generation, but the disk had been saturated since about 17 s, so the extra bytes only moved the queue. Deep reflection (twelfth iteration): in all five arms prove = disk start + bytes / rate within half a second, so only fewer bytes or an earlier start move it, and the CPU must only stay under the disk. Re-ranked above. The `x86-64-v4` build cut issuer CPU by 5%, and it is the default from iteration 13 |
 | 13 | 2026-12-08 | brr/derived-inputs (from brr/kept-planes) | Each lane keeps its tiles' digit planes from its first prompt pass to the opening instead of rebuilding them in every pass. The issuer is built for `x86-64-v4`. Same format. Predicted: about 2 s of prove beside derived inputs, if the CPU would otherwise bind | Job 10277: kept planes 27.65 (arm 0, gated) and 27.07 (arm 3) against rebuilt planes 27.27 and 27.07 (arms 2 and 5), no difference in wall time. The cgroup used 1,795 and 1,798 CPU-s against 1,944 and 1,933. That is 140 CPU-s (7%) less, the on-CPU planes time (14.8 against 43 CPU-s per reply) | arm 0 passed every gate, together with iteration 14 | **CPU win, no time win**; kept, and its toggle deleted | The CPU did not bind even with the planes rebuilt. Derived inputs took 35 CPU-s off the session and the `x86-64-v4` build 77, so the disk bound every arm. The 140 CPU-s are headroom for a byte cut that costs CPU, such as entropy coding |
 | 14 | 2026-12-08 | brr/derived-inputs | The verifier derives every projection input in its graph replay, and the session receipt carries no input members (new format, RFC-0009). Predicted: receipt 119.4 GB; arm 0 prove about 135.6 s, 27.1 GPU-s/reply (5.43x), between 26.3 and 27.6 | Job 10277 arm 0: **27.65 GPU-s/reply**. Prove 138.23 s: generation 48.5, issuance after it 84.1, durability 0.06. Receipt 119.44 GB, 8.77 GB less. Same job, without gates: derived inputs 27.27 and 27.07 (prove 136.36 and 135.36 s) against shared input members 27.78 and 28.25 (prove 138.90 and 141.27 s) | fidelity 5/5; the receiver accepts in 589.5 s (612 s before); six controls rejected (changed output, changed registry, and a flipped byte in an embedding, a claims frame of the first and of the last reply, and an opening); the 93 of `negative_controls.rs` pass, among them claims issued over another input and refused | **win, 5.33x** | 0.05 above the predicted range, because arm 0's disk ran at 0.98 GB/s after generation, the slowest of six arms (arm 3, the same build, took 27.07). The A/B gave 4.2 s for 8.77 GB because the old-format arms drew the faster disk; at one disk rate the bytes are worth 8.6 s. The disk still sets the end. The claims frames are now 97% of the receipt, so the next cut must shrink them |
+
+## 2026-12-12 · session work in progress, based on 9e550b9
+
+The pinned Lucid login returned “Network is unreachable”. Job 10277 remains the
+hardware reference. The user's 10x milestones against job 10116 are 14.725 GPU-s
+per reply and 15,845,739,520 bytes for five replies including all archives.
+The skill's 100x rung remains open. All estimates below are
+`DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+- GPU issuer hypothesis, before implementation. Accumulate signed digit products
+  directly into checked i32 diagonals. For eligible shapes this would take
+  `dw` launches in place of `2 * dw + 1`, remove the raw product and i64 scratch
+  buffers and leave the exact overflow fallback in use. Predicted device working
+  set cut is 2–3.5x for the affected kernel. Eliminating the host copy could
+  save at most 15.1 CPU-s per reply (job 10277). The disk still limits that format.
+- Generator hypothesis, before implementation. Resolve rare ambiguous QK/PV
+  dots and softmax boundaries on device so a single ambiguity need not rerun
+  a complete 32-layer chunk or decode step. Predict zero recoverable attention
+  host replays on the recorded 65-context workload (job 10029). At most half
+  the forward work of an affected step disappears. No GPU timing prediction.
+- First session step. The fresh `agent-dev-01` baseline on clean 9e550b9
+  (`swarm-bench.sh --full`) measured Stage A at 1,344.6 ms for 262,144
+  outputs vs 275.4 ms for published diagonals. The compact wire saved
+  1,428,641 bytes at that size. Before scaling up, borrow every row of
+  contractions, reuse the validated BF16 cells and remove the second
+  copies of activations and served rows. Predict 262,144 fewer small
+  allocations and at least 30 MiB less transient allocation for this tile.
+  Correct the B-Sync binding and wire bounds before multi-window issuance.
+- Extraction hypothesis before implementation. The exact bounds already define
+  a unique radix-128 carry chain with both endpoints zero. Solve digit pairs
+  forward below the top limb and solve backward above it. This should remove
+  three 88-byte integers per output (66 MiB at 262,144 outputs) and the serial
+  gather of those integers. Predict at least a 2x reduction in peak temporary
+  bytes for witness construction and identical columns, histograms and roots
+  under identical inputs and salts. No change to the verifier equations.
+- Follow-on generator hypotheses from the device worktree. Assign two
+  half-warps per PV output to cut 128 CTA barriers per 1,024-position
+  context. Assign one request per lane for decode GEMV certification to
+  replace five serial decisions by one warp ballot at B=5. Require separate
+  exact oracles and compiler checks before the GPU gate.
