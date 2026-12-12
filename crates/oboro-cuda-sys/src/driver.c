@@ -18,7 +18,7 @@ struct session {
     size_t scratch_capacity;
     CUfunction gemv, pack_challenge, gemv_packed, gemv_splitk, gemv_splitk_packed, gemv_splitk_reduce;
     CUfunction dot, leaves, parents, sha512_subtree, witness_tile;
-    CUfunction circle_local, circle_upper, circle_stage, circle_reverse;
+    CUfunction circle_local, circle_upper, circle_sparse, circle_stage, circle_reverse;
     CUfunction circle_ext16_fft, circle_ext16_upper, circle_ext16_reverse;
     CUfunction ext16_fold_rows, ext16_row_round, ext16_scatter, ext16_add_prefix;
     CUfunction lift, lift_m31, gather, gemm, gemm_diagonals, diagonal_add, diagonal_narrow;
@@ -202,6 +202,7 @@ int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, ui
         && checked_function(s, &s->sha512_subtree, "oboro_sha512_subtree_sm90")
         && checked_function(s, &s->circle_local, "oboro_circle_local_sm90")
         && checked_function(s, &s->circle_upper, "oboro_circle_upper_sm90")
+        && checked_function(s, &s->circle_sparse, "oboro_circle_sparse_sm90")
         && checked_function(s, &s->circle_stage, "oboro_circle_stage_sm90")
         && checked_function(s, &s->circle_reverse, "oboro_circle_reverse_sm90")
         && checked_function(s, &s->circle_ext16_fft, "oboro_circle_ext16_fft_sm90")
@@ -424,8 +425,13 @@ static CUresult gemm(struct session *s, CUdeviceptr lanes_base, CUdeviceptr weig
 // The count of arguments, byte layout and kernel agree with the checked Rust
 // callers. x/y/z are the scalar fields named in the corresponding kernel ABI.
 // b holds the two inputs, the output, a third input and device-only scratch.
+// A zero count requests the complete codeword for a commitment. For
+// selection only, produce the requested cells directly in output order.
 static CUresult source_fft(struct session *s, CUdeviceptr data, CUdeviceptr tw, CUdeviceptr codeword,
-                           uint32_t log_n, uint32_t rows, uint32_t width, int witness) {
+                           uint32_t log_n, uint32_t rows, uint32_t width, int witness,
+                           uint32_t count, CUdeviceptr indices, CUdeviceptr out, uint32_t stride) {
+    if (!log_n || log_n > 23u || !rows || !width || width > (1u << log_n) ||
+        (count && (!indices || !out || stride < rows))) return CUDA_ERROR_INVALID_VALUE;
     const uint64_t words = (uint64_t)rows << log_n;
     const unsigned blocks = log_n > 13 ? grid(words / 1024) : grid((words + 255) / 256);
     void *args[] = { &data, &codeword, &log_n, &width, &rows };
@@ -433,7 +439,23 @@ static CUresult source_fft(struct session *s, CUdeviceptr data, CUdeviceptr tw, 
     if (rc != CUDA_SUCCESS) return rc;
     const uint32_t n = 1u << log_n;
     uint32_t zero_tail_log = width <= (n >> 2) ? 2u : width <= (n >> 1) ? 1u : 0u;
-    return circle(s, codeword, tw, log_n, rows, 0, log_n > 13, zero_tail_log);
+    // Each sparse query reads one word per 8192-word subtransform.
+    // Cap at a quarter of that width for the irregular loads. Dense
+    // queries and all commitment passes keep the full transform.
+    if (log_n > 13u && count && count <= 2048u) {
+        uint32_t inverse = 0;
+        void *local[] = { &codeword, &tw, &log_n, &rows, &inverse, &zero_tail_log };
+        rc = launch(s, s->circle_local, grid(words / 8192u), 256, local);
+        if (rc != CUDA_SUCCESS) return rc;
+        unsigned groups = log_n < 22u ? 1u << (22u - log_n) : 1u;
+        void *sparse[] = { &codeword, &tw, &indices, &out, &log_n, &rows, &count, &stride };
+        return launch(s, s->circle_sparse, grid(((uint64_t)count * rows + groups - 1u) / groups),
+                      256, sparse);
+    }
+    rc = circle(s, codeword, tw, log_n, rows, 0, log_n > 13, zero_tail_log);
+    if (rc != CUDA_SUCCESS || !count) return rc;
+    void *gather[] = { &codeword, &indices, &out, &log_n, &rows, &count, &stride };
+    return launch(s, s->gather, grid(((uint64_t)count * rows + 255u) / 256u), 256, gather);
 }
 
 // Host row pointers are borrowed for this call only. Each tile reuses both
@@ -447,7 +469,7 @@ static CUresult witness_strips(struct session *s, uint32_t op, CUdeviceptr b[5],
     uint32_t n = 1u << log_n, rows = 1, arg = (uint32_t)param;
     while (rows < live) rows <<= 1;
     const int leaves = op == WITNESS_STRIP_LEAVES;
-    if (!width || width > n || sizes[1] != 4ull * (n - 1) ||
+    if (!width || width > n || (!leaves && !arg) || sizes[1] != 4ull * (n - 1) ||
         sizes[2] != (leaves ? 64ull * n : 4ull * live * arg) ||
         sizes[3] != (leaves ? 64ull * n : 4ull * arg)) return CUDA_ERROR_INVALID_VALUE;
     const size_t row_bytes = 4ull * width;
@@ -462,17 +484,14 @@ static CUresult witness_strips(struct session *s, uint32_t op, CUdeviceptr b[5],
             CUresult rc = s->h2d(b[4] + i * row_bytes, strips[first + i], row_bytes);
             if (rc != CUDA_SUCCESS) return rc;
         }
-        CUresult rc = source_fft(s, b[4], b[1], codeword, log_n, active, width, 1);
+        CUresult rc = source_fft(s, b[4], b[1], codeword, log_n, active, width, 1,
+                                 leaves ? 0u : arg, b[3], b[2] + 4ull * first, live);
         if (rc != CUDA_SUCCESS) return rc;
         if (leaves) {
             void *args[] = { &codeword, &b[3], &b[2], &arg, &rows, &n, &first, &active, &live };
             rc = launch(s, s->witness_tile, 1 + (n - 1) / 128, 128, args);
-        } else {
-            CUdeviceptr out = b[2] + 4ull * first;
-            void *args[] = { &codeword, &b[3], &out, &log_n, &active, &arg, &live };
-            rc = launch(s, s->gather, grid(((uint64_t)arg * active + 255) / 256), 256, args);
+            if (rc != CUDA_SUCCESS) return rc;
         }
-        if (rc != CUDA_SUCCESS) return rc;
     }
     return CUDA_SUCCESS;
 }
@@ -584,18 +603,15 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const
         // b: i8 digit rows (or u32 M31 witness rows), twiddles, output, salts/indices, codeword.
         const int is_witness = (op == WITNESS_LEAVES || op == WITNESS_COLUMNS);
         const int is_leaves = (op == SOURCE_LEAVES || op == WITNESS_LEAVES);
-        CUresult rc = source_fft(s, b[0], b[1], b[4], x, y, z, is_witness);
-        if (rc != CUDA_SUCCESS) return rc;
-        if (is_leaves) {
-            // first_index carries the source id. Every leaf of the tree is hashed.
-            uint32_t source = (uint32_t)first_index, count = 1u << x;
-            uint64_t first = 0, col_stride = 1, row_stride = 1ull << x;
-            void *args[] = { &b[4], &b[3], &b[2], &source, &y, &first, &count, &col_stride, &row_stride };
-            return launch(s, s->leaves, 1 + (count - 1) / 128, 128, args);
-        }
-        uint32_t count = (uint32_t)first_index;
-        void *args[] = { &b[4], &b[3], &b[2], &x, &y, &count, &y };
-        return launch(s, s->gather, grid(((uint64_t)count * y + 255) / 256), 256, args);
+        if (first_index > UINT32_MAX || (!is_leaves && !first_index)) return CUDA_ERROR_INVALID_VALUE;
+        CUresult rc = source_fft(s, b[0], b[1], b[4], x, y, z, is_witness,
+                                 is_leaves ? 0u : (uint32_t)first_index, b[3], b[2], y);
+        if (rc != CUDA_SUCCESS || !is_leaves) return rc;
+        // first_index carries the source id. Every leaf of the tree is hashed.
+        uint32_t source = (uint32_t)first_index, count = 1u << x;
+        uint64_t first = 0, col_stride = 1, row_stride = 1ull << x;
+        void *args[] = { &b[4], &b[3], &b[2], &source, &y, &first, &count, &col_stride, &row_stride };
+        return launch(s, s->leaves, 1 + (count - 1) / 128, 128, args);
     }
     case PARENTS: {
         void *args[] = { &b[0], &b[2], &x };

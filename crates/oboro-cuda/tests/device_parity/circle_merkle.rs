@@ -265,7 +265,62 @@ fn scalar_batch_matches_direct_circle_basis_and_vzp_preimages() {
 }
 
 #[cfg(feature = "cuda")]
+fn check_selection(device: &oboro_cuda::CudaKernelBackend, log: u32, rows: usize, count: usize) {
+    let n = 1usize << log;
+    let width = n >> (1 + log % 2);
+    // Opposite signs of reflected outputs, repeats, and an unsorted tail.
+    let mut asked = vec![n - 1, 0, n / 2, n / 2 - 1, 8191, 8192, 0, n - 1];
+    asked.extend((asked.len()..count).map(|i| (i * 7919 + 173) % n));
+    let witness = words(rows * width, 0x9d3c_77e5 + log);
+    let reference = CpuReferenceGpuBackend
+        .circle_m31_source_columns(&witness, width, n, &asked)
+        .unwrap();
+    let strips: Vec<_> = witness.chunks_exact(width).collect();
+    let selected = device
+        .circle_m31_strips_columns(&strips, n, &asked)
+        .unwrap();
+    assert!(selected == reference, "strips, log N = {log}, q = {count}");
+    if log <= 15 && rows < 128 {
+        let flat = device
+            .circle_m31_source_columns(&witness, width, n, &asked)
+            .unwrap();
+        assert!(flat == reference, "flat, log N = {log}, q = {count}");
+        let packed = digits(rows * width, 0x0b0c_0d0e + log);
+        assert!(
+            device
+                .circle_source_columns(&packed, width, n, &asked)
+                .unwrap()
+                == CpuReferenceGpuBackend
+                    .circle_source_columns(&packed, width, n, &asked)
+                    .unwrap(),
+            "digits, log N = {log}, q = {count}"
+        );
+    }
+}
+
+#[cfg(feature = "cuda")]
+fn check_small_selection(device: &oboro_cuda::CudaKernelBackend) {
+    // Cross the sparse/dense cutoff and a partial second tile.
+    for (log, rows, count) in [(14, 3, 2048), (14, 1, 2049), (15, 2, 131), (14, 129, 9)] {
+        check_selection(device, log, rows, count);
+    }
+}
+
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires a matching compiled CUDA image and supported GPU at ordinal zero"]
+fn sparse_circle_columns_match_full_transform() {
+    let device = oboro_cuda::CudaKernelBackend::open(0).expect("CUDA device");
+    check_small_selection(&device);
+}
+
+#[cfg(feature = "cuda")]
 pub(super) fn check_hopper(device: &oboro_cuda::CudaKernelBackend) {
+    check_small_selection(device);
+    // Up to ten upper stages (two dense full-codeword passes).
+    for (log, count) in [(19, 1500), (21, 901), (22, 900), (23, 901)] {
+        check_selection(device, log, 1, count);
+    }
     check_shapes(device);
     check_small_circle(device);
     check_small_sha(device);
