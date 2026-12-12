@@ -408,3 +408,11 @@ embeddings and 47,165,166 B of other framing and padding. Preserve
 ceilings on complete archives. The prior 27.65 GPU-s/reply hardware
 reference used a different node, format and storage backend. The
 Ceph mount here has no usable local block-device write counter.
+
+### 2026-12-12 · Comparing fresh receipts
+
+Two accepted windowed receipts use the same 53,760 output frames and
+all 5,115 positions. Job 2056 matched the original verifier report
+except for the opening byte count. Fresh salts can change that count.
+Check each opening digest against the same tile of the first release,
+require the claims pin and replay all mutations on the new bytes.

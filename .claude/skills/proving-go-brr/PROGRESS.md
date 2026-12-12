@@ -1131,3 +1131,15 @@ measured_hardware_claims_permitted=false.
 This run used the 41e1b79 proof source throughout. Its elapsed time
 does not include the six-lane experiment or any work from the later
 optimization branches.
+
+### 2026-12-12 · Reissue and independent replay
+
+| Revision | Issuance only | Verifier | Controls |
+| --- | --- | --- | --- |
+| [506485e, steps 2042.46 and 2056](../../../docs/measurements/llama31-8b-windowed-reissue-2056.json) | Six lanes, 648.72 s to issue and 0.47 s to sync. 15,008,747,520 B. | c672717 accepted all 161 parts in 509.95 s wall. | Rejected the changed registration and all eight section mutations. |
+
+- All 53,760 output frames matched. All 336 opening digests changed.
+  The native report matched the first receipt apart from opening bytes.
+- This used the five checked captures from step 2042.30. The generation
+  clock is missing, so the end-to-end result remains unverified. Run
+  full sessions with six and eleven lanes on the same host.
