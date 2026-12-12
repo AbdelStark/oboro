@@ -411,8 +411,9 @@ fn unified_and_gkr_match_every_message_and_next_challenge() {
 #[test]
 #[ignore = "requires a matching CUDA image and device"]
 fn device_unified_and_gkr_match_host_transcript() {
+    let device = oboro_cuda::CudaKernelBackend::open(0).unwrap();
     let backend = TestBackend {
-        device: Some(&oboro_cuda::CudaKernelBackend::open(0).unwrap()),
+        device: Some(&device),
         calls: Cell::new(0),
         fault: Fault::None,
     };
