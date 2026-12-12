@@ -510,3 +510,12 @@ The skill's 100x rung remains open. All estimates below are
   index next if CTA arithmetic permits. Estimate 519 launches from 582
   at h=27. Both predictions are DerivedRoofline with
   measured_hardware_claims_permitted=false.
+- CPU end-to-end feasibility. The five original 512-word slot-1 prompts
+  and all 15 in release order matched the pinned SHA-256 files. Fetch
+  and verify the four public 4699cc75 model shards under a private
+  temporary directory. Reuse CausalSequence with a certified f64
+  projection and integer midpoint fallback. Goal: generate all five
+  from scratch, < 1 h on M4 Max and zero differences across 5,115
+  winner, full-logit, capture and grid digests. Attempt physical proof
+  bytes and independent receiver replay on the real workload. No GPU
+  result or cross-request activation or proof cache.
