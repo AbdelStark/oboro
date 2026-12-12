@@ -193,13 +193,24 @@ class ResidentProductTests(unittest.TestCase):
         check(rows, split=True, bad="high")
 
     def test_message_sums_check_the_launch_bound_before_reduction(self):
+        self.n = 4
         for blocks in (1, 8, 256, 1024):
             bound = blocks * (sc.P - 1)
             out = words([0] * 48)
             self.assertEqual(self.lib.reduce_sums(bound, out, blocks), 0)
             self.assertEqual(out[47], bound % sc.P)
             for forged in (bound + 1, bound + sc.P, 2**64 - 1):
+                out[0] = 17
                 self.assertNotEqual(self.lib.reduce_sums(forged, out, blocks), 0)
+                self.assertEqual(out[0], 17)
+        self.lib.mock_reset_stats()
+        self.step(0, fields=[one, one], count=1, q=[2] * self.n)
+        self.step(4, count=2)
+        self.step(1, 1)
+        self.lib.mock_set_failures(-1, -1, -1, 0, -1, 0)
+        self.step(2, 1, count=3, fail=True)
+        self.step(5)
+        self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
 
     def test_exact_descent_and_traffic(self):
         # Depth eleven exercises the separate expansion after the CTA
