@@ -802,3 +802,26 @@ A forged exchange preserves the product. The verifier must reject it.
 Expect to save 5 ms on the 2²¹ rows. The pre-change 14–15 ms row
 extraction gives at most 1.31× on construction if removed entirely.
 DerivedRoofline, measured_hardware_claims_permitted=false.
+
+| Control → candidate | Scope | Host wall | Peak RSS | CO-9 |
+| --- | --- | --- | --- | --- |
+| 244d3bd → 168c5e3 | 2²¹ rows, nine Narrow16 columns | 62.258 → 57.643 ms | 287,360 → 287,104 KiB | unverified |
+| 77fcfd0 → 168c5e3 | Same fixture, all five changes together | 175.626 → 58.398 ms | 359,192 → 287,168 KiB | unverified |
+
+The inverse step saved 4.6 ms on the large narrow shape. Its effect on
+sparse and forced-wide timings was within noise. The direct comparison
+of all five changes gave a 3.01× host speedup and saved 70.34 MiB of
+peak memory. All 160 runs matched the original canonical SHA-512 pins.
+Another 5,818,812 mixed rows per revision matched across 300 windows.
+See `docs/measurements/carry-columns-cpu.json`.
+
+A swapped pair of OpenOpen inverses preserves the product. Require the
+unified terminal identity itself to reject the swap, so a later fold
+failure cannot hide a missing check. This is the same proof with a
+faster host witness builder. In particular, forcing Wide23 fixes the
+carry depth for a given input width. The residual column count still
+depends on the served words. This exercise covers the public format.
+
+The observed gains include cold process allocation. Recheck the
+end-to-end issuer with warmed buffers on the GPU node. The larger
+remaining phase is the rounding proof, separate from this change.

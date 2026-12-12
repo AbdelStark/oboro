@@ -1,0 +1,210 @@
+{
+  "schema_version": 1,
+  "kind": "bf16_carry_columns_ab",
+  "date_utc": "2026-12-12",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "agent-dev-01",
+  "cpu_model": "AMD EPYC-Milan Processor",
+  "cpus": 16,
+  "gpu": null,
+  "job_id": null,
+  "hardware_gates": "unverified",
+  "base": "77fcfd0284dfc19fce2f0033421ce6cac4f049da",
+  "candidate": "168c5e30dc19507e9a7d185ccfb28cb9609ba4e8",
+  "rustc": "1.100.1",
+  "build": "RUSTFLAGS='-C target-cpu=native' cargo build --locked --offline --release -p oboro-core -p oboro-ir. Link the driver using rustc -O -C target-cpu=native --edition=2021.",
+  "scope": "One fresh process per sample. Wall time from borrowed rows to completed witness and copied correction bytes. VmHWM in KiB includes the inputs and excludes the subsequent SHA-512 pass. Timings are sensitive to allocation and first touch. No GPU or end-to-end inference measurements.",
+  "layout": "K=4096, exponent -42. Reuse the width-10 deterministic generator in paired-carry-cpu-ab.json. Advance the same wrapping u32 LCG once for the signed significand and nine times for the carry shifts. The word is the exact normalized BF16 significand times 2^-7. The auto case retains the original shift of 16. All other cases shift arithmetic-right by 18.",
+  "cases": {
+    "auto": "Borrowed witness with automatic escalation. The SHA-512 digest matches the earlier paired-carry control.",
+    "wide": "Borrowed witness, force_wide23=true. This fixes the carry layout only. The residual width still depends on the public data.",
+    "narrow": "build_public_window_witness. No exceptions.",
+    "sparse": "Same as narrow. Offset the carry at digit 0 for each zero-based row divisible by 1021, by +65536 on odd rows or -65536 on even rows.",
+    "fallback": "As in sparse with divisor 5. More than 4096 exceptions force the full Wide23 fallback."
+  },
+  "sha512_scope": "Committed columns in order followed by mu_16 and mu_14. Prefix each with its u64 LE count and encode each canonical value as u32 LE. Append public correction bytes, empty for dense witnesses.",
+  "order": "Each final shape runs ABBA BAAB. A is the base, B the candidate. Each step runs ABBA against its direct parent on all five shapes, then ABBA again on narrow. All 160 process runs agree on the per-shape SHA-512 and geometry.",
+  "results": {
+    "narrow": {
+      "rows": 2097152,
+      "regime": "Narrow16",
+      "depth": 10,
+      "limbs": 2,
+      "committed_columns": 13,
+      "exceptions": 0,
+      "sha512": "ac2035fc9af6b6d953323695261ad2a332940a60399f955c76470e9be4cd825f91d63a4854321bb2183d6d529be875a4f46623d01ceebc483d07a3c7196fa156",
+      "arms": {
+        "control": {
+          "ms": [176.398, 177.766, 174.854, 173.217],
+          "rss_kib": [359192, 359112, 359240, 359192],
+          "median_ms": 175.626,
+          "median_rss_kib": 359192
+        },
+        "candidate": {
+          "ms": [60.096, 57.636, 59.159, 56.536],
+          "rss_kib": [287360, 287104, 287232, 287104],
+          "median_ms": 58.3975,
+          "median_rss_kib": 287168
+        }
+      }
+    },
+    "sparse": {
+      "rows": 1908736,
+      "regime": "Narrow16",
+      "depth": 10,
+      "limbs": 2,
+      "committed_columns": 13,
+      "exceptions": 1870,
+      "sha512": "5bd1a357c15a121284add66ffca72bf36e8cd23c8404f0d4132b64860d04b5dca606f93e016d4108cd8cac64b189ba17b5732efd1e8ea30c9b757f2121fc50bd",
+      "arms": {
+        "control": {
+          "ms": [170.585, 167.765, 171.053, 164.626],
+          "rss_kib": [347924, 348284, 348156, 348240],
+          "median_ms": 169.175,
+          "median_rss_kib": 348198
+        },
+        "candidate": {
+          "ms": [67.948, 66.812, 67.972, 67.493],
+          "rss_kib": [275548, 275468, 275548, 275544],
+          "median_ms": 67.7205,
+          "median_rss_kib": 275546
+        }
+      }
+    },
+    "fallback": {
+      "rows": 524287,
+      "regime": "Wide23",
+      "depth": 10,
+      "limbs": 2,
+      "committed_columns": 22,
+      "exceptions": 0,
+      "sha512": "a123b1773019ff212d936f7c2303667f2238df08ad9218cab97324efea55e4e605a24eff34dbbd70b51daf3c1b3619f29b0cd5bd65106b82279e05ac754a9471",
+      "arms": {
+        "control": {
+          "ms": [63.56, 61.906, 66.017, 59.818],
+          "rss_kib": [110412, 110328, 110068, 110324],
+          "median_ms": 62.733,
+          "median_rss_kib": 110326
+        },
+        "candidate": {
+          "ms": [23.871, 19.546, 19.351, 20.469],
+          "rss_kib": [93132, 93108, 93056, 92952],
+          "median_ms": 20.0075,
+          "median_rss_kib": 93082
+        }
+      }
+    },
+    "wide": {
+      "rows": 262127,
+      "regime": "Wide23",
+      "depth": 14,
+      "limbs": 2,
+      "committed_columns": 30,
+      "exceptions": 0,
+      "sha512": "8d00ed910bbea8a6b58ab80278b771f122003a201cf6b16c2dc90c73c44b0c4991674cc2bac5f237e1b01a34b351e1056386f98ca089085aa736945ec590410b",
+      "arms": {
+        "control": {
+          "ms": [38.312, 36.993, 37.906, 37.655],
+          "rss_kib": [68736, 68736, 68736, 68736],
+          "median_ms": 37.7805,
+          "median_rss_kib": 68736
+        },
+        "candidate": {
+          "ms": [12.81, 12.939, 12.872, 13.461],
+          "rss_kib": [56576, 56468, 56468, 56552],
+          "median_ms": 12.9055,
+          "median_rss_kib": 56510
+        }
+      }
+    },
+    "auto": {
+      "rows": 262144,
+      "regime": "Wide23",
+      "depth": 10,
+      "limbs": 2,
+      "committed_columns": 22,
+      "exceptions": 0,
+      "sha512": "9c3e59bf175bfd250baa314eb4dfcbcc68eb5476daa0a80896ddfe72e6f2d90d4cb342b0c02815378b76b2add14815f1a1065180b5a90d3a3cf9bc41d21594b9",
+      "arms": {
+        "control": {
+          "ms": [33.168, 31.996, 32.745, 32.931],
+          "rss_kib": [56372, 56336, 56472, 56308],
+          "median_ms": 32.838,
+          "median_rss_kib": 56354
+        },
+        "candidate": {
+          "ms": [11.317, 11.847, 11.66, 11.664],
+          "rss_kib": [50816, 51200, 51072, 51072],
+          "median_ms": 11.662,
+          "median_rss_kib": 51072
+        }
+      }
+    }
+  },
+  "stepwise_narrow_2097152": [
+    {
+      "candidate": "238f81271c997d3c834045c69d5bfd21e5e39fdc",
+      "change": "consume signed columns",
+      "median_ms": [172.27, 130.3545],
+      "median_rss_kib": [359154, 317888]
+    },
+    {
+      "candidate": "523c13d74d4d8ab74aded485741116413bc3eb9b",
+      "change": "trim before allocation",
+      "median_ms": [136.3725, 112.681],
+      "median_rss_kib": [317888, 286878]
+    },
+    {
+      "candidate": "bf2b40b712df3a4346c442271408ac35f6bc0178",
+      "change": "independent zero buffers",
+      "median_ms": [106.421, 72.9775],
+      "median_rss_kib": [286948, 286912]
+    },
+    {
+      "candidate": "244d3bde9d436da7292571dee072963951d0192e",
+      "change": "histograms by row block",
+      "median_ms": [73.255, 63.601],
+      "median_rss_kib": [286880, 287360]
+    },
+    {
+      "candidate": "168c5e30dc19507e9a7d185ccfb28cb9609ba4e8",
+      "change": "batch auxiliary inversions",
+      "median_ms": [62.2575, 57.6425],
+      "median_rss_kib": [287360, 287104]
+    }
+  ],
+  "extra_differential": {
+    "scope": "One digest per row count across fresh signed, mixed-exponent, ragged windows in both revisions. Check geometry, corrections, all columns and both histograms. Infinity and NaN must fail in the last live row on the four smaller shapes. Every auxiliary pad must be zero.",
+    "rows_per_revision": 5818812,
+    "inputs": "Restart the same LCG for each shape. Use 72 passes of width cap 6 + pass % 70 or 12 passes of cap 11 above 65536 rows. Each row takes v=next, width=6+next%(cap-5), k=1+next%(width-1), d=min(k,5), exp=(v>>16)%231+12, e0=exp-134-7*d. Put the normalized significand at digit d with sign v>>31 or make every 17th row +0. Add k telescoping carry shifts as in narrow. At digit 0 use sparse offsets at multiples of 1009 and also at multiples of 5 on passes 3 mod 7. Force Wide23 every pass 2 mod 5 and use public windows otherwise. Indices start at zero.",
+    "hash": "Feed live rows, padded rows, K, regime byte value, depth, limb count and correction length as u64 LE. Feed the correction bytes then the same length-prefixed columns and histograms.",
+    "runs": [
+      {
+        "rows_per_window": 3,
+        "rows_tested": 216,
+        "sha512": "f7481489cd00f479cd6c06e4f33e4d01f962c35ecef2201627087d9aabf0690a6b2cce0a0c174b1397f35d86519159ad1648457b601eccdbb17e685fda1a1ed2"
+      },
+      {
+        "rows_per_window": 257,
+        "rows_tested": 18504,
+        "sha512": "75d08b028e0549c3a6391f1a8b01fd0034268c76ccf14c67533f0fcb2b28db604d93bd1207c274c67e335e5f2b91549efd35171479c1f0f21441393d45cd7125"
+      },
+      {
+        "rows_per_window": 4097,
+        "rows_tested": 294984,
+        "sha512": "992b61d6adc766d7da770fd2f84ad0aad922c4ec68d5ca409ad170f7c434bb422c011b8443367e40362335f036fc99782a293dcf658c5b060ef51693217352e5"
+      },
+      {
+        "rows_per_window": 32769,
+        "rows_tested": 2359368,
+        "sha512": "0dcdbdb5fcf8532ce9cceb3d1ae977cd4be2c1cd03b767abe58ac493d48b57bd7d168a5ad0200d126f488ac3643c9542513de9f1fed157751ecf541cebb529d8"
+      },
+      {
+        "rows_per_window": 262145,
+        "rows_tested": 3145740,
+        "sha512": "f1504ed0ae578fd89279ad0ef096caa8fc1337095285023428621266c2d16edba354491de8c5f0e8609b8fa7b37a62f85d17776cfb135a8441327db7071dbde5"
+      }
+    ]
+  }
+}

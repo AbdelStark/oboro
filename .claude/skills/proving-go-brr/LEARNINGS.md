@@ -310,3 +310,10 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
   range-16 and range-14. Apply inactive column padding after merging.
   Each entry, each worker subtotal and the sum fit the same partition
   bound. Account for the 320 KiB scratch per worker.
+- OpenOpen sums must pass the strict positive integer check before
+  joining the inverse product. Zero flags contribute the identity
+  and stay zero. Unit flags invert to themselves. A swapped pair keeps
+  the product valid. Test the verifier's individual terminal identity.
+- In the existing public builder `force_wide23` prevents carry trimming
+  and escalation. It does not fix the number of residual limbs. Keep
+  confidential shapes and transcript masking separate.
