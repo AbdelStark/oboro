@@ -7,6 +7,8 @@
 //! RFC-0017 receipts and a single stacked receipt over the same BF16 rows.
 //! Pass `--session-rows 8192` for one full-width synthetic tile with
 //! five groups of 1,023 positions and six-digit weights, using 20 windows.
+//! Use `--session-digits 5|6|7` to match a weight grid. The 2048-row
+//! down projection repeats the fixture up to the 14336 input width.
 //! The fixed salts below are exclusively for reproducing this CPU fixture.
 //!
 //! All wall-clock timings are measured on the local CPU host and tagged
@@ -95,6 +97,7 @@ fn read_bf16_file(path: &PathBuf) -> Result<Vec<u16>, Box<dyn Error>> {
 fn build_activations(
     fixture_path: Option<&PathBuf>,
     positions: usize,
+    k: usize,
 ) -> Result<Vec<Vec<u16>>, Box<dyn Error>> {
     let base = match fixture_path {
         Some(path) => read_bf16_file(path)?,
@@ -105,14 +108,15 @@ fn build_activations(
                 .collect()
         }
     };
+    let base: Vec<_> = base.into_iter().cycle().take(k).collect();
     let mut rng = SplitMix64::new(0x0b07_0a17_2026_0002);
     let mut rows = Vec::with_capacity(positions);
     rows.push(base.clone());
     for pos in 1..positions {
-        let shift = (pos * 131) % K;
-        let mut row = Vec::with_capacity(K);
-        for i in 0..K {
-            let mut w = base[(i + shift) % K];
+        let shift = (pos * 131) % k;
+        let mut row = Vec::with_capacity(k);
+        for i in 0..k {
+            let mut w = base[(i + shift) % k];
             if (rng.next_u64() & 1) == 1 && (w & 0x7fff) != 0 {
                 w ^= 0x8000;
             }
@@ -123,20 +127,21 @@ fn build_activations(
     Ok(rows)
 }
 
-fn build_weights(rows: usize) -> Vec<u16> {
+fn build_weights(rows: usize, k: usize) -> Vec<u16> {
     let mut rng = SplitMix64::new(0x0b07_0a17_2026_0003);
-    (0..rows * K)
+    (0..rows * k)
         .map(|_| f32_to_finite_bf16(rng.next_normal(0.02) as f32))
         .collect()
 }
 
 fn build_anchor(
     weights: &[u16],
+    k: usize,
     weight_grid: Bf16DigitGrid,
     root: [u8; 64],
 ) -> Bf16ProjectionAnchor {
-    let k_bits = K.next_power_of_two().ilog2();
-    let rows = weights.len() / K;
+    let k_bits = k.next_power_of_two().ilog2();
+    let rows = weights.len() / k;
     let row_bits = rows.next_power_of_two().ilog2();
     let digit_bits = weight_grid.len().next_power_of_two().ilog2();
     let col_bits = 18.min(k_bits + row_bits);
@@ -168,7 +173,7 @@ fn build_anchor(
         raw_sha512: sha512(&raw_bytes),
         weight_grid,
         rows,
-        k: K,
+        k,
         low_output_bits,
         levels,
         source_ids,
@@ -209,6 +214,8 @@ fn bench_windows(
     let limits = WireLimits::default();
     let positions: usize = cohorts.iter().map(|c| c.activations.len()).sum();
     let rows = anchor.rows;
+    let k = anchor.k;
+    let digits = anchor.weight_grid.len();
     let per_window = (1 << log) / (rows.next_power_of_two() * 32);
     if !single_session && (positions % 32 != 0 || cohorts.len() % per_window != 0) {
         return Err("select an integral number of full 32-position windows".into());
@@ -290,7 +297,7 @@ fn bench_windows(
             .map(|b| format!("{b:02x}"))
             .collect();
         println!(
-            r#"{{"evidence_class":"cpu_host_surrogate","measured_hardware_claims_permitted":false,"mode":"{mode}","positions":{positions},"rows":{rows},"k":{K},"window_log":{log},"windows":{},"prove_ms":{:.3},"verify_ms":{:.3},"obry":{obry},"obrs":{obrs},"obpo":{obpo},"bytes":{},"interactive_bits":{:.2},"sha512":"{hash}"}}"#,
+            r#"{{"evidence_class":"cpu_host_surrogate","measured_hardware_claims_permitted":false,"mode":"{mode}","positions":{positions},"rows":{rows},"k":{k},"digits":{digits},"window_log":{log},"windows":{},"prove_ms":{:.3},"verify_ms":{:.3},"obry":{obry},"obrs":{obrs},"obpo":{obpo},"bytes":{},"interactive_bits":{:.2},"sha512":"{hash}"}}"#,
             budget.windows(),
             prove.as_secs_f64() * 1000.,
             verify.as_secs_f64() * 1000.,
@@ -316,6 +323,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut positions = 32usize;
     let mut window_log = None;
     let mut session_rows = None;
+    let mut session_digits = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -344,6 +352,16 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
                 session_rows = Some(rows);
             }
+            "--session-digits" => {
+                let digits: usize = args
+                    .next()
+                    .ok_or("--session-digits requires a count")?
+                    .parse()?;
+                if !(5..=7).contains(&digits) {
+                    return Err("unsupported synthetic weight digit count".into());
+                }
+                session_digits = Some(digits);
+            }
             "--positions" => {
                 positions = args.next().ok_or("--positions requires a count")?.parse()?;
             }
@@ -357,22 +375,33 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         positions = 5 * 1023;
         window_log = Some(21);
+    } else if session_digits.is_some() {
+        return Err("--session-digits requires --session-rows".into());
     }
     if !(1..=5120).contains(&positions) {
         return Err("positions must lie in 1..=5120".into());
     }
-    let activations = build_activations(fixture.as_ref(), positions)?;
-    let mut weights = build_weights(session_rows.unwrap_or(ROWS));
+    // Only the down projections use 2048-row tiles in the frozen inventory.
+    let k = if session_rows == Some(2048) { 14336 } else { K };
+    let activations = build_activations(fixture.as_ref(), positions, k)?;
+    let mut weights = build_weights(session_rows.unwrap_or(ROWS), k);
+    let digits = session_digits.unwrap_or(6);
     if session_rows.is_some() {
-        // Fix the low occupied bit at -40, representative of a six-digit tile.
-        weights[0] = 0x2f01;
+        // Pin the lowest occupied bit to -33, -40 or -47.
+        let floor = [0x3281, 0x2f01, 0x2b81][digits - 5];
+        for word in &mut weights {
+            if *word & 0x7fff < floor {
+                *word = 0;
+            }
+        }
+        weights[0] = floor;
     }
     let weight_grid = Bf16DigitGrid::from_words(&weights)?;
-    if session_rows.is_some() {
-        assert_eq!(weight_grid.len(), 6);
-        eprintln!("registering {}x{K} synthetic tile", weights.len() / K);
+    if let Some(rows) = session_rows {
+        assert_eq!(weight_grid.len(), digits);
+        eprintln!("registering {rows}x{k} synthetic tile with {digits} digits");
     }
-    let template = build_anchor(&weights, weight_grid, [0; 64]);
+    let template = build_anchor(&weights, k, weight_grid, [0; 64]);
     let base_leaves = 1usize << (template.levels[0].log_cols + template.levels[0].blowup_bits);
     let base_salts: Vec<[u8; 64]> = (0..base_leaves)
         .map(|i| deterministic_salt(template.source_ids[0], i))
@@ -381,7 +410,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let source = Bf16DigitSource::build(
         &backend,
         &weights,
-        K,
+        k,
         weight_grid,
         &template.levels[0],
         template.source_ids[0],
