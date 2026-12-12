@@ -38,6 +38,23 @@ extern "C" {
         ticket: *mut c_void,
         account: AccountChange,
     ) -> c_int;
+    fn oboro_hopper_product(
+        handle: *mut c_void,
+        base: *mut u64,
+        capacity: usize,
+        n: u32,
+        layer: u32,
+        round: u32,
+        op: u32,
+        queries: *const u32,
+        query_words: usize,
+        input: *const u32,
+        input_fields: usize,
+        out: *mut u32,
+        out_fields: usize,
+        ticket: *mut c_void,
+        account: AccountChange,
+    ) -> c_int;
     fn oboro_hopper_quad_bytes(shape: *const u32) -> usize;
     fn oboro_hopper_quad(
         handle: *mut c_void,
@@ -140,7 +157,7 @@ impl Driver {
         result
     }
 
-    pub(crate) fn gkr_step<const N: usize>(
+    pub(crate) fn tree_step<const ROOT_FIELDS: usize, const N: usize>(
         &self,
         slot: &mut Option<usize>,
         [n, layer, round]: [u32; 3],
@@ -148,7 +165,17 @@ impl Driver {
         queries: &[M31],
         input: &[F],
     ) -> Result<[F; N], DeviceError> {
-        let reserve = (op == Op::Build).then_some(132 * u64::from(n) + 36 * 64);
+        let bytes = match ROOT_FIELDS {
+            1 => 68 * u64::from(n) + 30 * 64,
+            2 => 132 * u64::from(n) + 36 * 64,
+            _ => return Err(DeviceError::Shape),
+        };
+        let submit = if ROOT_FIELDS == 1 {
+            oboro_hopper_product
+        } else {
+            oboro_hopper_gkr
+        };
+        let reserve = (op == Op::Build).then_some(bytes);
         let mut out = Redacted::new([[0u32; 16]; N]);
         self.resident_step(
             slot,
@@ -158,7 +185,7 @@ impl Driver {
                 // SAFETY: the session lock serializes the live handle and its matching
                 // slab. The shim verifies all lengths and consumes pointers in-call.
                 unsafe {
-                    oboro_hopper_gkr(
+                    submit(
                         raw,
                         &mut slab.base,
                         slab.ticket.bytes() as usize,

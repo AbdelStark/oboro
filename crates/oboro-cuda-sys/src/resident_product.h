@@ -1,0 +1,119 @@
+// RFC-0018 public products. Share the fraction tree's call boundary and
+// HBM ownership, with no independent fold call. The preceding challenge
+// enters the next message (or the final children) under the session lock.
+int oboro_hopper_product(void *handle, CUdeviceptr *base, size_t capacity, uint32_t n,
+                         uint32_t layer, uint32_t round, uint32_t op,
+                         const uint32_t *queries, size_t query_words,
+                         const uint32_t *input, size_t input_fields,
+                         uint32_t *out, size_t out_fields, void *ticket, account_change account) {
+    const size_t field = 16u * sizeof(uint32_t);
+    struct session *s = handle;
+    if (!s || !base || !ticket || !account || n < 2u || n > (1u << 27) || (n & (n - 1u))
+        || capacity != 68ull * n + 30u * field || layer > 26u || round > layer
+        || ((1u << layer) >= n) || (op == GKR_BUILD) != (*base == 0)
+        || (input_fields && !input) || (out_fields && !out)
+        || (op != GKR_BUILD && query_words != 0)) return LAUNCH;
+    const uint32_t w = 1u << layer;
+    uint32_t active = w >> round;
+    const int leaf = 2u * w == n;
+    const int first_leaf = leaf && round == 0;
+    switch (op) {
+    case GKR_BUILD:
+        if (layer || !queries || query_words != n || input_fields != 2u || out_fields != 1u) return LAUNCH;
+        break;
+    case GKR_BEGIN:
+        if (!layer || round || input_fields != layer - 1u || out_fields) return LAUNCH;
+        break;
+    case GKR_ROUND:
+        if (active < 2u || input_fields != (round != 0) || out_fields != (first_leaf ? 3u : 2u))
+            return LAUNCH;
+        break;
+    case GKR_CHILDREN:
+        if (n == 2u || round != layer || input_fields != (round != 0) || out_fields != 2u) return LAUNCH;
+        break;
+    default:
+        return LAUNCH;
+    }
+
+    CUcontext previous;
+    int result = push_context(s, &previous);
+    if (result != OK) return result;
+    if (op == GKR_BUILD) {
+        result = resident_allocate(s, base, capacity, ticket, account);
+        if (result != OK) goto done;
+    }
+    result = LAUNCH;
+    // [N fields for tree / scratch][alpha,alpha^2][25 suffix coords or r]
+    // [D0,Da,E][N immutable base-field queries]. Always use 64-bit offsets.
+    CUdeviceptr alpha = *base + (uint64_t)n * field;
+    CUdeviceptr param = alpha + 2u * field;
+    CUdeviceptr acc = param + 25u * field;
+    CUdeviceptr q = acc + 3u * field;
+    if (input_fields && s->h2d(op == GKR_BUILD ? alpha : param, input, input_fields * field) != CUDA_SUCCESS)
+        goto done;
+
+    // At depth d the 2w unconsumed children occupy [N-4w,N-2w).
+    // First fold into [N-2w,N-w), alternating with the retired children.
+    // The suffix heap uses [N-w,N). At the leaf all internal levels are
+    // retired. Use [0,w) for suffixes, [w,N) for the first fold and then
+    // [w/2,w) for the second fold, after consuming the largest suffix.
+    CUdeviceptr eq = leaf ? *base : alpha - w * field;
+    CUdeviceptr state[2] = {
+        leaf ? *base + (w / 2u) * field : alpha - 4ull * w * field,
+        leaf ? *base + w * field : alpha - 2ull * w * field
+    };
+    const unsigned cur = round & 1u;
+    CUdeviceptr download = 0;
+    if (op == GKR_BUILD || (leaf && round == 1u)) {
+        const int build = op == GKR_BUILD;
+        CUdeviceptr dst = build ? *base : state[1];
+        CUdeviceptr bind = build ? 0 : param;
+        uint32_t count = n / 2u;
+        void *args[] = { &q, &alpha, &bind, &dst, &count };
+        if (build && s->h2d(q, queries, n * sizeof(uint32_t)) != CUDA_SUCCESS) goto done;
+        if (launch(s, s->cc_product_queries, grid((count + 7u) / 8u), 128, args) != CUDA_SUCCESS)
+            goto done;
+    } else if (round && resident_dispatch(s, CC_FOLD_EXT16, state[cur ^ 1u], param,
+                                          state[cur], 1u, active, 2u) != CUDA_SUCCESS) {
+        goto done;
+    }
+    switch (op) {
+    case GKR_BUILD:
+        for (uint32_t count = n / 4u; count; count >>= 1u) {
+            CUdeviceptr src = alpha - 4ull * count * field;
+            CUdeviceptr dst = alpha - 2ull * count * field;
+            void *args[] = { &src, &dst, &count };
+            if (launch(s, s->cc_product_join, grid((count + 127u) / 128u), 128, args) != CUDA_SUCCESS)
+                goto done;
+        }
+        download = alpha - 2u * field;
+        break;
+    case GKR_BEGIN:
+        if (layer > 1u && resident_expand_eq(s, param, eq + (w / 2u) * field, layer - 1u) != CUDA_SUCCESS)
+            goto done;
+        break;
+    case GKR_ROUND: {
+        uint32_t h = active / 2u;
+        CUdeviceptr src = first_leaf ? q : state[cur];
+        CUdeviceptr suffix = eq + h * field;
+        CUdeviceptr next = eq + (h / 2u) * field;
+        void *args[] = { &src, &suffix, &next, &acc, &h };
+        unsigned blocks = first_leaf ? (h + 7u) / 8u : h;
+        if (s->clear(acc, 0, out_fields * field) != CUDA_SUCCESS ||
+            launch(s, first_leaf ? s->cc_product_leaf : s->cc_product_round,
+                   blocks < 1024u ? blocks : 1024u, first_leaf ? 128u : 64u, args) != CUDA_SUCCESS)
+            goto done;
+        download = acc;
+        break;
+    }
+    case GKR_CHILDREN:
+        download = state[cur];
+        break;
+    }
+    if (out_fields && s->d2h(out, download, out_fields * field) != CUDA_SUCCESS) goto done;
+    result = OK;
+done: {
+    int restored = restore(s, previous);
+    return restored != OK ? restored : result;
+}
+}

@@ -1061,6 +1061,18 @@ impl GpuKernelBackend for CudaKernelBackend {
         words_to_ext16_matrix::<6, 3>(raw.expose_secret())
     }
 
+    fn product_session(
+        &self,
+        queries: &[M31],
+        alpha: Ext16M31,
+    ) -> Result<Option<Box<dyn crate::ProductSession + '_>>, CudaError> {
+        let session = self
+            .device
+            .cc_product_session(queries, alpha)
+            .map_err(gkr_error)?;
+        Ok(Some(Box::new(session)))
+    }
+
     fn carry_collapse_gkr_session(
         &self,
         queries: &[M31],
@@ -1555,6 +1567,24 @@ fn unified_error(error: DeviceError) -> CudaError {
         }
     } else {
         device_error(error)
+    }
+}
+
+impl crate::ProductSession for oboro_cuda_sys::ResidentProduct<'_> {
+    fn root(&self) -> Ext16M31 {
+        self.root()
+    }
+
+    fn begin_layer(&mut self, point_lsb: &[Ext16M31]) -> Result<(), CudaError> {
+        self.begin_layer(point_lsb).map_err(gkr_error)
+    }
+
+    fn round(&mut self, previous: Option<Ext16M31>) -> Result<[Ext16M31; 2], CudaError> {
+        self.round(previous).map_err(gkr_error)
+    }
+
+    fn children(&mut self, last: Option<Ext16M31>) -> Result<[Ext16M31; 2], CudaError> {
+        self.children(last).map_err(gkr_error)
     }
 }
 

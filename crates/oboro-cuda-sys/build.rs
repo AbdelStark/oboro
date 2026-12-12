@@ -38,6 +38,7 @@ fn main() {
         "src/ptxas.rs",
         "src/driver.c",
         "src/resident_gkr.h",
+        "src/resident_product.h",
         "src/resident.h",
         "src/resident_unified.h",
         "src/resident_quad.h",

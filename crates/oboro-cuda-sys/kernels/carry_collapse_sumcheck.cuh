@@ -1524,3 +1524,174 @@ void oboro_cc_quad_mix_sm90(const uint32_t* low, const uint32_t* high, uint32_t*
     cc_volatile_zero_u32<8u * 7u * 4u>(scales);
     __syncthreads();
 }
+
+// RFC-0018 public product tree. Keep the leaf column in M31. The null
+// binding builds adjacent products using alpha^2 - alpha*(x+y) + x*y.
+// A binding folds the even and odd columns independently as alpha-x-r*(y-x).
+extern "C" __global__ __launch_bounds__(128)
+void oboro_cc_product_queries_sm90(const uint32_t* q, const uint32_t* alpha_pair,
+                                  const uint32_t* binding, uint32_t* dst, uint32_t count) {
+    using namespace oboro_cc_sc_detail;
+    if (!count || count > (1u << 26) || (binding && (count & 1u)) ||
+        blockDim.x != 128u || blockDim.y != 1u || blockDim.z != 1u ||
+        gridDim.y != 1u || gridDim.z != 1u) {
+        asm volatile("trap;");
+        return;
+    }
+    const unsigned limb = threadIdx.x & 15u;
+    const uint32_t alpha = alpha_pair[limb];
+    const uint32_t scale = binding ? binding[limb] : alpha_pair[16u + limb];
+    check_canonical(alpha);
+    check_canonical(scale);
+    for (unsigned i = blockIdx.x * 8u + threadIdx.x / 16u; i < count; i += gridDim.x * 8u) {
+        const unsigned k = 2u * i - (binding ? (i & 1u) : 0u);
+        const uint32_t x = q[k], y = q[k + (binding ? 2u : 1u)];
+        check_canonical(x);
+        check_canonical(y);
+        uint32_t v;
+        if (binding) {
+            v = sub(alpha, mul(scale, sub(y, x)));
+            if (!limb) v = sub(v, x);
+        } else {
+            v = sub(scale, mul(alpha, add(x, y)));
+            if (!limb) v = add(v, mul(x, y));
+        }
+        dst[16u * i + limb] = v;
+    }
+}
+
+extern "C" __global__ __launch_bounds__(128)
+void oboro_cc_product_join_sm90(const uint32_t* src, uint32_t* dst, uint32_t count) {
+    using namespace oboro_cc_sc_detail;
+    if (!count || count > (1u << 25) ||
+        blockDim.x != 128u || blockDim.y != 1u || blockDim.z != 1u ||
+        gridDim.y != 1u || gridDim.z != 1u) {
+        asm volatile("trap;");
+        return;
+    }
+    for (unsigned i = blockIdx.x * 128u + threadIdx.x; i < count; i += gridDim.x * 128u) {
+        const uint32_t* x = src + i * 32u;
+        uint32_t right[7][4];
+        toom7_points(x + 16u, right);
+        for (unsigned k = 0; k < 16u; ++k) check_canonical(x[k]);
+        store_ext16(dst + i * 16u, ext16_mul_pre_toom(load_ext16(x), right));
+    }
+}
+
+namespace oboro_cc_sc_detail {
+// Marginalize the next suffix variable as we consume eq. The level at
+// [h/2,h) is disjoint from the current [h,2h). No prefix or inversion.
+__device__ __forceinline__ uint32_t product_suffix(const uint32_t* eq, uint32_t* next,
+                                                    unsigned h, unsigned j, unsigned limb) {
+    if (h == 1u) return limb == 0u;
+    const uint32_t w = eq[16u * j + limb];
+    check_canonical(w);
+    if (h > 2u && !(j & 1u)) {
+        const uint32_t b = eq[16u * (j + 1u) + limb];
+        check_canonical(b);
+        next[16u * (j / 2u) + limb] = add(w, b);
+    }
+    return w;
+}
+}  // namespace oboro_cc_sc_detail
+
+// On the last layer's first round, both E and the two coefficients of
+// D = D0 + alpha*Da are base-field expressions before suffix weighting.
+// Only one extra field crosses the bus over the entire descent.
+extern "C" __global__ __launch_bounds__(128)
+void oboro_cc_product_leaf_sm90(const uint32_t* q, const uint32_t* eq, uint32_t* next,
+                               uint32_t* out, uint32_t h) {
+    using namespace oboro_cc_sc_detail;
+    if (!h || h > (1u << 25) || (h & (h - 1u)) ||
+        blockDim.x != 128u || blockDim.y != 1u || blockDim.z != 1u ||
+        gridDim.y != 1u || gridDim.z != 1u) {
+        asm volatile("trap;");
+        return;
+    }
+    const unsigned tid = threadIdx.x;
+    const unsigned limb = tid & 15u;
+    Acc96 d{}, a{}, e{};
+    for (unsigned j = blockIdx.x * 8u + tid / 16u; j < h; j += gridDim.x * 8u) {
+        const uint32_t w = product_suffix(eq, next, h, j, limb);
+        const uint32_t x = q[j * 4u], y = q[j * 4u + 1u];
+        const uint32_t u = q[j * 4u + 2u], v = q[j * 4u + 3u];
+        check_canonical(x);
+        check_canonical(y);
+        check_canonical(u);
+        check_canonical(v);
+        d.add_u64(uint64_t{w} * sub(mul(u, v), mul(x, y)));
+        a.add_u64(uint64_t{w} * sub(add(x, y), add(u, v)));
+        e.add_u64(uint64_t{w} * mul(sub(x, u), sub(y, v)));
+    }
+    __shared__ uint32_t sums[3][128];
+    sums[0][tid] = d.reduce();
+    sums[1][tid] = a.reduce();
+    sums[2][tid] = e.reduce();
+    __syncthreads();
+    if (tid < 48u) {
+        uint32_t total = 0;
+        for (unsigned k = 0; k < 8u; ++k)
+            total = add(total, sums[tid / 16u][16u * k + limb]);
+        atomic_add_m31(out + tid, total);
+    }
+    __syncthreads();
+    cc_volatile_zero_u32<3u * 128u>(sums);
+    __syncthreads();
+}
+
+// Both differences use the same four Toom/Karatsuba evaluations. Decode
+// before applying the suffix, then accumulate the outer two products in
+// 96-bit lanes and interpolate each block's two sums only once.
+extern "C" __global__ __launch_bounds__(64)
+void oboro_cc_product_round_sm90(const uint32_t* state, const uint32_t* eq, uint32_t* next,
+                                uint32_t* out, uint32_t h) {
+    using namespace oboro_cc_sc_detail;
+    if (!h || h > (1u << 24) || (h & (h - 1u)) ||
+        blockDim.x != 64u || blockDim.y != 1u || blockDim.z != 1u ||
+        gridDim.y != 1u || gridDim.z != 1u) {
+        asm volatile("trap;");
+        return;
+    }
+    const unsigned tid = threadIdx.x;
+    const unsigned t = tid / 9u, k = tid % 9u;
+    __shared__ uint32_t terms[64], weight[16], products[2][64], de[2][16];
+    Acc96 d{}, e{};
+    for (unsigned j = blockIdx.x; j < h; j += gridDim.x) {
+        const uint32_t x = state[j * 64u + tid];
+        check_canonical(x);
+        terms[tid] = x;
+        if (tid < 16u) weight[tid] = product_suffix(eq, next, h, j, tid);
+        __syncthreads();
+        if (tid < 63u) {
+            const uint32_t l0 = eval63_coord(terms, t, k);
+            const uint32_t r0 = eval63_coord(terms + 16u, t, k);
+            const uint32_t l1 = eval63_coord(terms + 32u, t, k);
+            const uint32_t r1 = eval63_coord(terms + 48u, t, k);
+            products[0][tid] = sub(mul(l1, r1), mul(l0, r0));
+            products[1][tid] = mul(sub(l1, l0), sub(r1, r0));
+        }
+        __syncthreads();
+        if (tid < 2u) store_ext16(de[tid], interp63_from_smem(products[tid]));
+        __syncthreads();
+        if (tid < 63u) {
+            const uint32_t w = eval63_coord(weight, t, k);
+            d.add_u64(uint64_t{w} * eval63_coord(de[0], t, k));
+            e.add_u64(uint64_t{w} * eval63_coord(de[1], t, k));
+        }
+        __syncthreads();
+    }
+    if (tid < 63u) {
+        products[0][tid] = d.reduce();
+        products[1][tid] = e.reduce();
+    }
+    __syncthreads();
+    if (tid < 2u) store_ext16(de[tid], interp63_from_smem(products[tid]));
+    __syncthreads();
+    if (tid < 32u) atomic_add_m31(out + tid, de[tid / 16u][tid & 15u]);
+    __syncthreads();
+    cc_volatile_zero_u32<64u>(terms);
+    cc_volatile_zero_u32<16u>(weight);
+    cc_volatile_zero_u32<128u>(products);
+    cc_volatile_zero_u32<32u>(de);
+    __syncthreads();
+}

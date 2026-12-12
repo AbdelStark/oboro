@@ -35,7 +35,8 @@ extern "C" uint32_t contended_sum(uint32_t seed) {
 }
 
 extern "C" int run_quad(const char *name, unsigned gx, unsigned gy, unsigned bx, void **args) {
-    if (strstr(name, "cc_quad_") == nullptr) return run_unified(name, gx, gy, bx, args);
+    if (!strstr(name, "cc_quad_") && !strstr(name, "cc_product_"))
+        return run_unified(name, gx, gy, bx, args);
     auto ptr = [args](int i) { return reinterpret_cast<uint32_t*>(*static_cast<uint64_t*>(args[i])); };
     auto u = [args](int i) { return *static_cast<uint32_t*>(args[i]); };
     g_trapped.store(0);
@@ -46,6 +47,10 @@ extern "C" int run_quad(const char *name, unsigned gx, unsigned gy, unsigned bx,
         for (unsigned x = 0; x < gx; ++x) {
             blockIdx = {x, y, 0};
             g_active->run_cta([&]() {
+                RUN(oboro_cc_product_queries_sm90, ptr(0), ptr(1), ptr(2), ptr(3), u(4))
+                RUN(oboro_cc_product_join_sm90, ptr(0), ptr(1), u(2))
+                RUN(oboro_cc_product_leaf_sm90, ptr(0), ptr(1), ptr(2), ptr(3), u(4))
+                RUN(oboro_cc_product_round_sm90, ptr(0), ptr(1), ptr(2), ptr(3), u(4))
                 RUN(oboro_cc_quad_columns_sm90, ptr(0), ptr(1), ptr(2), u(3), u(4))
                 RUN(oboro_cc_quad_mix_sm90, ptr(0), ptr(1), ptr(2), u(3), u(4), u(5))
                 RUN(oboro_cc_quad_round_sm90, ptr(0), ptr(1), ptr(2), u(3))
@@ -110,7 +115,7 @@ int step(uint32_t *shape, uint32_t op, uint32_t round,
 """
 
 
-def compile_surrogate(td):
+def compile_surrogate(td, extra_bridge=""):
     sc._prepare_headers(sc.KERNELS_DIR, td)
     (td / "cuda.h").write_text(gkr.CUDA_H)
     cpp = sc.HARNESS_CPP + gkr.EXECUTE_CPP + unified.EXECUTE_CPP + EXECUTE_CPP
@@ -121,7 +126,7 @@ def compile_surrogate(td):
     (td / "cta.cpp").write_text(cpp)
     (td / "bridge.c").write_text(
         "#define _GNU_SOURCE\n#define cuLaunchKernel mock_launch\n"
-        "#define cuMemcpyDtoH_v2 mock_download\n" + arena.MOCK_LIBCUDA_C + BRIDGE_C
+        "#define cuMemcpyDtoH_v2 mock_download\n" + arena.MOCK_LIBCUDA_C + BRIDGE_C + extra_bridge
     )
     flags = ["-O2", "-fPIC", "-Wall", "-Wextra", "-Werror", "-I", str(td)]
     subprocess.run(

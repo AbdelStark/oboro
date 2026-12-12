@@ -1,5 +1,5 @@
 //! A checked resident GKR descent. None of the transitions owns or squeezes
-//! a transcript. Only root, cubic messages and endpoint fractions leave HBM.
+//! a transcript. Only roots, round messages and children leave HBM.
 
 use crate::{CudaDevice, DeviceError};
 use oboro_core::{Ext16M31 as F, Redacted, M31};
@@ -26,7 +26,7 @@ enum Phase {
 
 /// Single-use descent, with a private allocation owned by its CUDA context.
 /// Context locks are released before returning to the transcript owner.
-pub struct ResidentGkr<'a> {
+pub struct Descent<'a, const ROOT_FIELDS: usize> {
     device: &'a CudaDevice,
     slot: Option<usize>,
     n: u32,
@@ -35,10 +35,15 @@ pub struct ResidentGkr<'a> {
     phase: Phase,
     alpha: F,
     eta: F,
-    root: Redacted<[F; 2]>,
+    root: Redacted<[F; ROOT_FIELDS]>,
     // At N=2 there is no internal child level on the device.
     two_den: Redacted<[F; 2]>,
 }
+
+/// Binary fraction tree with numerator and denominator at each node.
+pub type ResidentGkr<'a> = Descent<'a, 2>;
+/// RFC-0018 product-only tree. Its wire, message and endpoints are distinct.
+pub type ResidentProduct<'a> = Descent<'a, 1>;
 
 impl CudaDevice {
     /// Build all internal fractions with one canonical M31 query upload.
@@ -47,12 +52,27 @@ impl CudaDevice {
         queries: &[M31],
         alpha: F,
     ) -> Result<ResidentGkr<'_>, DeviceError> {
+        Descent::build(self, queries, alpha)
+    }
+
+    /// Build the RFC-0018 product tree from one M31 query upload.
+    pub fn cc_product_session(
+        &self,
+        queries: &[M31],
+        alpha: F,
+    ) -> Result<ResidentProduct<'_>, DeviceError> {
+        Descent::build(self, queries, alpha)
+    }
+}
+
+impl<'a, const ROOT_FIELDS: usize> Descent<'a, ROOT_FIELDS> {
+    fn build(device: &'a CudaDevice, queries: &[M31], alpha: F) -> Result<Self, DeviceError> {
         let n = queries.len();
         if !(2..=1 << 27).contains(&n) || !n.is_power_of_two() {
             return Err(DeviceError::Shape);
         }
-        let mut session = ResidentGkr {
-            device: self,
+        let mut session = Self {
+            device,
             slot: None,
             n: n as u32,
             layer: 0,
@@ -60,7 +80,7 @@ impl CudaDevice {
             phase: Phase::Children,
             alpha,
             eta: F::ZERO,
-            root: Redacted::new([F::ZERO; 2]),
+            root: Redacted::new([F::ZERO; ROOT_FIELDS]),
             two_den: Redacted::new(if n == 2 {
                 [
                     alpha - F::from_m31(queries[0]),
@@ -73,9 +93,7 @@ impl CudaDevice {
         session.root = Redacted::new(session.step(Op::Build, queries, &[alpha, alpha * alpha])?);
         Ok(session)
     }
-}
 
-impl ResidentGkr<'_> {
     fn step<const N: usize>(
         &mut self,
         op: Op,
@@ -85,11 +103,13 @@ impl ResidentGkr<'_> {
         #[cfg(oboro_hopper_image)]
         {
             let shape = [self.n, self.layer, self.round];
-            match self
-                .device
-                .driver
-                .gkr_step(&mut self.slot, shape, op, queries, input)
-            {
+            match self.device.driver.tree_step::<ROOT_FIELDS, N>(
+                &mut self.slot,
+                shape,
+                op,
+                queries,
+                input,
+            ) {
                 Ok(out) => Ok(out),
                 Err(e) => {
                     self.phase = Phase::Done;
@@ -121,7 +141,9 @@ impl ResidentGkr<'_> {
     fn leaf(&self) -> bool {
         (2u32 << self.layer) == self.n
     }
+}
 
+impl ResidentGkr<'_> {
     /// The root numerator and denominator.
     pub fn root(&self) -> (F, F) {
         (*self.root.expose_secret()).into()
@@ -209,7 +231,65 @@ impl ResidentGkr<'_> {
     }
 }
 
-impl Drop for ResidentGkr<'_> {
+impl ResidentProduct<'_> {
+    /// Product of all alpha - query factors, including padded zeros.
+    pub fn root(&self) -> F {
+        self.root.expose_secret()[0]
+    }
+
+    /// Upload the suffix only. The transcript owner binds the leading
+    /// equality coordinate in the scalar claim update.
+    pub fn begin_layer(&mut self, point_lsb: &[F]) -> Result<(), DeviceError> {
+        if self.phase != Phase::Layer || point_lsb.len() != self.layer as usize {
+            return Err(DeviceError::Shape);
+        }
+        self.step::<0>(Op::Begin, &[], &point_lsb[1..])?;
+        self.phase = Phase::Message;
+        Ok(())
+    }
+
+    /// Bind the previous challenge, if any, and return [D,E].
+    pub fn round(&mut self, previous: Option<F>) -> Result<[F; 2], DeviceError> {
+        if self.phase != Phase::Message || previous.is_some() != (self.round != 0) {
+            return Err(DeviceError::Shape);
+        }
+        let msg = if self.leaf() && self.round == 0 {
+            let [d0, da, e] = self.step(Op::Round, &[], &[])?;
+            [d0 + self.alpha * da, e]
+        } else {
+            self.step(Op::Round, &[], previous.as_slice())?
+        };
+        self.round += 1;
+        if self.round == self.layer {
+            self.phase = Phase::Children;
+        }
+        Ok(msg)
+    }
+
+    /// Consume both children in even, odd order. Confirm wipe and release
+    /// before returning the final pair.
+    pub fn children(&mut self, last: Option<F>) -> Result<[F; 2], DeviceError> {
+        if self.phase != Phase::Children || last.is_some() != (self.layer != 0) {
+            return Err(DeviceError::Shape);
+        }
+        let pair = if self.n == 2 {
+            *self.two_den.expose_secret()
+        } else {
+            self.step(Op::Children, &[], last.as_slice())?
+        };
+        if self.leaf() {
+            self.phase = Phase::Done;
+            self.close()?;
+        } else {
+            self.layer += 1;
+            self.round = 0;
+            self.phase = Phase::Layer;
+        }
+        Ok(pair)
+    }
+}
+
+impl<const ROOT_FIELDS: usize> Drop for Descent<'_, ROOT_FIELDS> {
     fn drop(&mut self) {
         let _ = self.close();
     }
