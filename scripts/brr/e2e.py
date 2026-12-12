@@ -13,6 +13,7 @@ another registry, one changed byte in each kind of receipt member) and the
 published corpus digests of every capture. Prints one JSON line.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -22,12 +23,61 @@ import shutil
 import socket
 import subprocess
 import sys
+import tarfile
 from tempfile import TemporaryDirectory
 import threading
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from prefill_schedule import early_group_steps, resolve_prefill_schedule  # noqa: E402
+
+
+CORPUS_SHA256 = "4687ccb89cdb786a9bf3b76acce9edf3cb0687c9d16d35c903be8798c3a18994"
+
+
+def slot_one(path):
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != CORPUS_SHA256:
+        raise ValueError("unrecognized frozen corpus")
+    return json.loads(raw)["requests"][:5]
+
+
+def claims_digest(path, magic):
+    """The verifier has checked USTAR framing. Lanes can append in any order."""
+    frames = {}
+    with tarfile.open(path, "r:") as archive:
+        for member in archive:
+            if not member.name.endswith(".obpr"):
+                continue
+            if (not member.isfile() or not 16 <= member.size <= 32 << 20
+                    or member.name in frames):
+                raise ValueError("invalid or duplicate claims frame")
+            frame = archive.extractfile(member).read()
+            if frame[:4] != magic or len(frame) != member.size:
+                raise ValueError("unexpected claims frame")
+            frames[member.name] = hashlib.sha512(frame).digest()
+    if len(frames) != 336:
+        raise ValueError("incomplete claims inventory")
+    digest = hashlib.sha512()
+    for name in sorted(frames):
+        digest.update(name.encode("ascii") + b"\0" + frames[name])
+    return digest.digest()
+
+
+def check_claims(parts, reference, magic):
+    paths = [parts / f"{i:02}/group-{g:02}.tar" for i in range(5) for g in range(32)]
+    with ThreadPoolExecutor(8) as pool:
+        digest = hashlib.sha512(b"".join(pool.map(claims_digest, paths, [magic] * len(paths))))
+    pin = reference / f"{magic.decode('ascii')}-claims.sha512"
+    if pin.exists():
+        if pin.read_bytes() != digest.digest():
+            raise ValueError("same-format claims changed across arms")
+        status = "match"
+    else:
+        with pin.open("xb") as f:
+            f.write(digest.digest())
+        status = "reference"
+    return {"frames": len(paths) * 336, "sha512": digest.hexdigest(), "status": status}
 
 
 def now():
@@ -282,7 +332,7 @@ def run(a, base, scratch):
             str(src / "docs/measurements/llama31-8b-public-512-generation-15.json"),
         )
     )
-    corpus = json.loads(corpus_path.read_bytes())
+    refs = slot_one(corpus_path)
     shards = sorted((base / "model").glob("model-*-of-00004.safetensors"))
     session = base / "session"
     session.mkdir()
@@ -385,17 +435,18 @@ def run(a, base, scratch):
     stage = [r for r in sampler.rows if t <= r[0] <= proved][::5]
     out["prove_gb_cpu_s_by_5s"] = [[round((r[1] - stage[0][1]) / 1e9, 1), round(r[2] - stage[0][2])] for r in stage]
     (session / "samples.json").write_text(json.dumps(sampler.rows))
-    for numeric in numerics:  # the gates read only the small records
+    # Check the emitted bytes independently before dropping the captures.
+    check = runpy.run_path(str(src / "scripts/h200/compare.py"))["check_generated"]
+    with ThreadPoolExecutor(5) as pool:
+        checks = [pool.submit(check, path, *reply, ref)
+                  for path, reply, ref in zip(numerics, replies, refs, strict=True)]
+        out["capture_sha512"] = [job.result()["capture_sha512"] for job in checks]
+    for numeric in numerics:
         (numeric / "captures.bf16le").unlink()
-    # Captures must match the published corpus, checked in every arm.
-    fidelity = []
-    for numeric, c in zip(numerics, corpus["requests"]):
-        s = json.loads((numeric / "summary.json").read_bytes())
-        fidelity.append(all(s[k] == c[k] for k in ("capture_sha512", "prompt_le32_sha512", "reply_le32_sha512"))
-                        and hashlib.sha256((numeric / "positions.json").read_bytes()).hexdigest()
-                        == c["positions_sha256"])
-    out["fidelity_all_match"] = all(fidelity)
+    out["corpus_sha256"] = CORPUS_SHA256
+    out["fidelity_all_match"] = True
     if a.no_verify:
+        out["gates_pass"] = False
         print(json.dumps(out), flush=True)
         return
 
@@ -408,8 +459,12 @@ def run(a, base, scratch):
     out["verified_positions_sha256"] = [
         match(row["results"], reply, (numeric / "positions.json").read_bytes(), ref["positions_sha256"])
         for row, (_, reply), numeric, ref in zip(
-            native["replies"], replies, numerics, corpus["requests"][:5], strict=True)
+            native["replies"], replies, numerics, refs, strict=True)
     ]
+    out["claims"] = check_claims(
+        release / "parts", Path(os.environ.get("OBORO_BRR_PARITY_DIR", base)),
+        b"OBRY" if a.windowed else b"OBPC",
+    )
     out["session_interactive_soundness_bits"] = native["session_interactive_soundness_bits"]
     changed = [(prompt, list(reply)) for prompt, reply in replies]
     changed[0][1][255] = (changed[0][1][255] + 1) % 128256

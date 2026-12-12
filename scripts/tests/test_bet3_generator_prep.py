@@ -215,6 +215,72 @@ class LanesEarlyStepPropagationTests(unittest.TestCase):
 
 
 class WindowedControlsTests(unittest.TestCase):
+    def test_pins_corpus_and_rehashes_actual_output(self):
+        bench = load_module("brr_e2e", "scripts/brr/e2e.py")
+        check = load_module("brr_compare", "scripts/h200/compare.py")
+        corpus = REPO_ROOT / "docs/measurements/llama31-8b-public-512-generation-15.json"
+        self.assertEqual([x["slot"] for x in bench.slot_one(corpus)], [1] * 5)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "corpus").write_bytes(corpus.read_bytes() + b" ")
+            with self.assertRaisesRegex(ValueError, "corpus"):
+                bench.slot_one(root / "corpus")
+            prompt, reply = [22] * 512, [23] * 512
+            grid = b"grid"
+            expected = {
+                "positions_sha256": hashlib.sha256(b"positions").hexdigest(),
+                "prompt_le32_sha512": hashlib.sha512(check.tokens(prompt)).hexdigest(),
+                "reply_le32_sha512": hashlib.sha512(check.tokens(reply)).hexdigest(),
+                "capture_sha512": hashlib.sha512(b"capture").hexdigest(),
+                "widths_sha512": hashlib.sha512(grid).hexdigest(),
+            }
+            summary = dict(expected, activation_grid_sha512=expected["widths_sha512"])
+            (root / "summary.json").write_text(json.dumps(summary))
+            (root / "positions.json").write_bytes(b"positions")
+            (root / "activation-grid-widths.u8").write_bytes(grid)
+            cap = root / "captures.bf16le"
+            cap.write_bytes(b"capture")
+            self.assertEqual(check.check_generated(root, prompt, reply, expected), summary)
+            with self.assertRaisesRegex(ValueError, "prompt_le32_sha512"):
+                check.check_generated(root, reply, reply, expected)
+            cap.write_bytes(b"CAPTURE")
+            with self.assertRaisesRegex(ValueError, "stored capture"):
+                check.check_generated(root, prompt, reply, expected)
+
+    def test_claims_pin_binds_names_and_bytes_independent_of_append_order(self):
+        import io
+        import tarfile
+        from unittest.mock import patch
+        bench = load_module("brr_e2e", "scripts/brr/e2e.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            part = root / "group-00.tar"
+
+            def write(order, flip=False):
+                with tarfile.open(part, "w", format=tarfile.USTAR_FORMAT) as tar:
+                    for i in order:
+                        info = tarfile.TarInfo(f"{i:03}-000000.obpr")
+                        frame = b"OBRY" + (i ^ (flip and i == 2)).to_bytes(12, "little")
+                        info.size = len(frame)
+                        tar.addfile(info, io.BytesIO(frame))
+                return bench.claims_digest(part, b"OBRY")
+
+            digest = write(range(336))
+            self.assertEqual(write(reversed(range(336))), digest)
+            changed = write(range(336), flip=True)
+            self.assertNotEqual(changed, digest)
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                write([0, 0])
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                write(range(335))
+            with patch.object(bench, "claims_digest", return_value=digest) as read:
+                self.assertEqual(bench.check_claims(root, root, b"OBRY")["status"], "reference")
+                self.assertEqual(bench.check_claims(root, root, b"OBRY")["status"], "match")
+                read.return_value = changed
+                with self.assertRaisesRegex(ValueError, "same-format"):
+                    bench.check_claims(root, root, b"OBRY")
+                self.assertEqual(bench.check_claims(root, root, b"OBPC")["status"], "reference")
+
     def test_flips_hit_each_section_and_reject_wrong_extents(self):
         bench = load_module("brr_e2e", "scripts/brr/e2e.py")
 

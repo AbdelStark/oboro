@@ -349,3 +349,9 @@ The skill's 100x rung remains open. All estimates below are
   roots, rejection points and subsequent challenge. No GPU timing
   prediction before calibration. Keep the existing host path for
   small, mixed-height and unsupported geometries.
+- Harness hardening while the sizing sweep runs. Pin the corpus file,
+  re-hash actual tokens, positions, activation widths and captured
+  bytes before deletion. Compare all 53,760 name-bound claims frames
+  across same-format arms independent of USTAR append order. The
+  first such arm is marked reference, never a successful comparison.
+  Twenty adapter, session and generator tests passed. No GPU verdict.
