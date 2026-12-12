@@ -9,5 +9,110 @@
   "gpu": null,
   "job_id": null,
   "baseline": "79f8c6574e05618ab00694e1e6a89ab53c976d4a",
-  "hypothesis": "Each full warp can bind two consecutive Ext16 values with one compact challenge map per block and a 16-lane group per field. Replacing per-thread Toom evaluation should remove duplicate canonical loads and coalesce the remaining 32 source and 16 output words. Preserve the caller, layout, allocation, transfers and grid. Keep only if offline dynamic and static gates show substantial improvement with zero spills and arithmetic parity."
+  "hypothesis": "Each full warp can bind two consecutive Ext16 values with one compact challenge map per block and a 16-lane group per field. Replacing per-thread Toom evaluation should remove duplicate canonical loads and coalesce the remaining 32 source and 16 output words. Preserve the caller, layout, allocation, transfers and grid. Keep only if offline dynamic and static gates show substantial improvement with zero spills and arithmetic parity.",
+  "commit": "36b7fc3a54aefcf2a2cfb5f8efdee386208b72aa",
+  "header_sha512": "498983cdd09ff3c8bed40c4d9504d65d557d1acec70923a449e39ed73b0609b051bbc78558998a61a09e1636a26033a7ad981b8b273627c93c527a56f89770ea",
+  "invariant": "For output i in a table let lane = i mod lanes. The source pair starts at indices 2*i - lane and 2*i - lane + lanes. A half-warp owns all 16 limbs. Only live groups read data and store results. Every warp synchronizes twice per iteration, with CTA-wide barriers around the checked shared map and final volatile wipes.",
+  "arithmetic": "A lane caches one row of the same cyclic challenge map used by product and quadratic messages. Four chunks contain four canonical M31 products each. Splitting each chunk at bits 31 and 62 gives at most 2p+3. Including the base coordinate x gives a sum below 2^35. The final fold is at most p+15 before one conditional subtraction.",
+  "compiler": {
+    "node": "agent-dev-01",
+    "nvcc": "12.8.93",
+    "command": "cd crates/oboro-cuda-sys && for arch in 90a 100a 120 120a; do nvcc --cubin -O3 -gencode arch=compute_$arch,code=sm_$arch -Xptxas=-v,--warn-on-spills,--warn-on-local-memory-usage kernels/gemv.cu -o $OUT/$arch.cubin >$OUT/$arch.log 2>&1; done",
+    "gate": "check_report_for_arch in crates/oboro-cuda-sys/src/ptxas.rs on the baseline and candidate logs. Symbol byte sizes from readelf -W -s. Static bar.sync sites in nvcc --ptx -O3 -arch=sm_90a kernels/gemv.cu.",
+    "targets": ["sm_90a", "sm_100a", "sm_120", "sm_120a"],
+    "entry_counts": [52, 52, 52, 52],
+    "zero_stack_and_zero_spill_entry_counts": [52, 52, 52, 52],
+    "kernel": "oboro_cc_fold_ext16_sm90",
+    "before": {
+      "registers": [72, 72, 71, 71],
+      "shared_bytes": 112,
+      "symbol_bytes": [44672, 45440, 45184, 45184],
+      "ptx_bar_sync_sites_sm90a": 3,
+      "ptx_bar_warp_sync_sites_sm90a": 0
+    },
+    "after": {
+      "registers": [38, 46, 46, 46],
+      "shared_bytes": 768,
+      "symbol_bytes": [7040, 6016, 6016, 6016],
+      "ptx_bar_sync_sites_sm90a": 4,
+      "ptx_bar_warp_sync_sites_sm90a": 2
+    }
+  },
+  "host_checks": {
+    "host": "agent-dev-01, Ubuntu 24.04, AMD EPYC-Milan, 16 logical CPUs, GCC 13.3.0, rustc 1.100.1",
+    "base": "9c12ed9ce5db74f205f28c3fab78a3fb04020551",
+    "patches": [
+      "36b7fc3a54aefcf2a2cfb5f8efdee386208b72aa"
+    ],
+    "commands": [
+      "PYTHONMALLOC=debug python3 -B -m unittest -v scripts.tests.test_gpu_carry_collapse_sumcheck scripts.tests.test_gpu_resident_unified scripts.tests.test_gpu_resident_product scripts.tests.test_gpu_resident_quad",
+      "OBORO_CUDA_ARCH=sm_90a cargo clippy -j1 --locked --offline --all-targets --features cuda -p oboro-cuda -p oboro-cuda-sys -p oboro-prover -- -D warnings",
+      "OBORO_CUDA_ARCH=sm_90a cargo test --release --offline --locked -j1 --features cuda -p oboro-cuda --test resident_unified interleaved_extension_folds_cross_warp_and_grid_boundaries -- --ignored --nocapture --test-threads=1"
+    ],
+    "rust_result": "Passed all eight lane counts for 3 tables of 137 pairs, comparing with cpu_cc_fold_ext16 for two challenges including every word equal to p-1. The subprocess resolves libcuda.so.1 from a temporary scripts.tests.test_gpu_resident_quad.compile_surrogate directory. The CPU executes the actual CUDA body using one thread per lane and separate warp and CTA barriers.",
+    "python_result": "All 25 tests passed under PYTHONMALLOC=debug with the corrected malformed quad fixture from 9c12ed9. Fold-specific checks cover all 256 pairs of tower-basis vectors, the all-p-1 operand extreme, two Boolean challenges, noncanonical final limbs, multi-block non-dyadic tails and every lane count. Disregard pre-fix runs of the malformed quad case because the mock continued after a trap into an undersized destination.",
+    "clippy_result": "Passed with warnings denied.",
+    "sanitizers": "An isolated C++17 harness ran the same CTA code for every lane count at half=1,9,19,137 and one or two tables. GCC ASan+UBSan passed. Non-PIE TSan initially failed before main with an unexpected mapping and passed on retry without changing system settings."
+  },
+  "derived": {
+    "evidence_class": "DerivedRoofline",
+    "measured_hardware_claims_permitted": false,
+    "target": "Ext16 fold calls only, one public Stage A unified window at u=7. No changes to dispatch, allocations, number of launches or transfers. Excludes the additional first-round M31-to-Ext16 fold.",
+    "method": "For N=2^d, round r has h=N/2^(r+1) output fields per table. Sum 8+2u tables at all rounds and u+2 extra only at r>0 and h>1. Each table uses ceil(h/128) CTAs. Trace the sm_90a PTX on all four warps of each block, counting each instruction once per nonempty lane mask. Include canonical checks, setup, strides, tail groups and cleanup. Assume immediate reconvergence. Count raw calls for half=137 separately, with interleaved lane counts 1 through 8 in order.",
+    "global_request_model": "Count 32-byte sectors touched by each PTX global load or store before cache effects or instruction lowering. In the baseline each active lane accesses a separate sector for each of 63 source loads and 16 output stores per field. The challenge setup uses 31 single-lane loads per CTA. In the candidate each field uses 4 aligned source sectors and 2 output sectors, plus 2 challenge sectors per CTA. Model 79*outputs+31*blocks and 6*outputs+2*blocks. These are request counts. The logical data volume is unchanged.",
+    "full_cta": {
+      "outputs": 128,
+      "before_issued": 12713,
+      "after_issued": 8293,
+      "before_sectors": 10143,
+      "after_sectors": 770
+    },
+    "log2_rows": [12, 14, 16, 18, 19, 20, 21],
+    "outputs": [108504, 434136, 1736664, 6946776, 13893592, 27787224, 55574488],
+    "blocks": [1025, 3569, 13745, 54449, 108721, 217265, 434353],
+    "warp_instructions": {
+      "before": [11237000, 43578872, 172946360, 690416312, 1380376248, 2760296120, 5520135864],
+      "after": [7119421, 28216813, 112606381, 450164653, 900242349, 1800397741, 3600708525]
+    },
+    "warp_mul_mad": {
+      "before": [285253, 1109509, 4406533, 17594629, 35178757, 70347013, 140683525],
+      "after": [939896, 3751016, 14995496, 59973416, 119943976, 239885096, 479767336]
+    },
+    "warp_shared_ops": {
+      "before": [127921, 486625, 1921441, 7660705, 15313057, 30617761, 61227169],
+      "after": [1001396, 3965156, 15820196, 63240356, 126467236, 252920996, 505828516]
+    },
+    "warp_cta_barriers": {
+      "before": [12300, 42828, 164940, 653388, 1304652, 2607180, 5212236],
+      "after": [16400, 57104, 219920, 871184, 1739536, 3476240, 6949648]
+    },
+    "charging_four_per_mul_mad_or_shared": {
+      "before": [12476522, 48367274, 191930282, 766182314, 1531851690, 3063190442, 6125867946],
+      "after": [12943297, 51365329, 205053457, 819805969, 1639475985, 3278816017, 6557496081]
+    },
+    "excluding_branches_moves_conversions_returns": {
+      "before": [10469356, 40623388, 161239516, 643704028, 1286990044, 2573562076, 5146706140],
+      "after": [6429332, 25534772, 101956532, 407643572, 815226292, 1630391732, 3260722612]
+    },
+    "warp_local_barriers": {
+      "before": [0, 0, 0, 0, 0, 0, 0],
+      "after": [108968, 434600, 1737128, 6947240, 13894056, 27787688, 55574952]
+    },
+    "active_lane_instructions": {
+      "before": [335357575, 1338098071, 5349060055, 21392907991, 42784705239, 85568299735, 171135488727],
+      "after": [226896448, 899814976, 3591489088, 14358185536, 28713780800, 57424971328, 114847352384]
+    },
+    "modeled_global_sectors": {
+      "before": [8603591, 34407383, 137622551, 550483223, 1100964119, 2201925911, 4403849495],
+      "after": [653074, 2611954, 10447474, 41789554, 83578994, 167157874, 334315634]
+    },
+    "modeled_warp_reduction_percent": [36.64, 35.25, 34.89, 34.8, 34.78, 34.78, 34.77],
+    "raw_137_pair_warp_instructions_per_table": {
+      "before": [16351, 29064, 41777, 57515, 70228, 82941, 95654, 111392],
+      "after": [9418, 19432, 28946, 38339, 47853, 57246, 66760, 76153]
+    },
+    "sensitivity": "The candidate has more multiplications and shared loads. At 2^21 rows, charging each multiply, MAD and shared-memory op four instructions increases modeled cost by 7.05% relative to the original. The break-even charge is about 3.45. This sensitivity gives no additional credit for coalescing.",
+    "alternatives": "In isolated sm_90a probes, using a shared challenge map every stride cost 10,185 issues per 128 outputs. Caching one row with Acc96 cost 9,437. A vectorized four-word shared load lowered shared requests but increased issues to 8,652 and text to 7,936 bytes. The implemented version keeps scalar broadcasts and the four-product fold from the CPU.",
+    "caveat": "PTX counts do not model hardware latency or throughput. Multiplication cost, warp synchronization, register reuse, memory transactions and caches need hardware profiling. No achieved speedup or accelerator correctness claim."
+  }
 }
