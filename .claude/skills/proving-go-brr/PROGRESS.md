@@ -1368,3 +1368,23 @@ writer. DerivedRoofline, measured_hardware_claims_permitted=false.
   review, the full Linux suite and three NumPy tests passed.
   **Unverified** for end-to-end proving. Keep the 15ad914 control
   and require all 53,760 OBPC frames to match on the next device run.
+
+### 2026-12-12 · Full OBPC comparison after the compact-budget repair
+
+Use the five-request slot and ten lanes. Compare 2556424 against the
+same source plus the new activation packer and claim writer. Run
+A, B, B, A in one H100 allocation. Require the exact SHA-512 over all
+53,760 original OBPC v3 frames. Record generation inside the prove
+clock, registration separately, independent verification, new salts,
+all seven mutations and every device check for every arm.
+
+Job 2042 arm 1 failed honest replay. Its worker counters still
+identify 293.13 s encoding and 112.18 s preparing digits out of
+874.20 s summed CPU time. Together they account for 46.36% of that
+subtotal. Deleting both could improve that subtotal by at most
+1.86×. The calibrated CPU ratios suggest a 12.15% reduction in
+worker CPU time if other costs hold. Concurrency and storage may
+hide the difference in wall time. Predict at least a 3% reduction
+in median GPU-seconds per reply on this host. Compare verification
+cost as well. A failed gate invalidates that arm.
+DerivedRoofline, measured_hardware_claims_permitted=false.
