@@ -844,6 +844,33 @@ fn flatten_strips(strips: &[&[M31]], pad: bool) -> Result<(Redacted<Vec<M31>>, u
 #[derive(Debug, Default, Clone, Copy)]
 pub struct CpuReferenceGpuBackend;
 
+// Full 4 × 4 tiles reuse each byte in four signed dots. Leave short
+// edges to the scalar iterator so no padding or out-of-range load is needed.
+fn signed_dots(w: &[i8], x: &[i8], k: usize) -> [[i32; 4]; 4] {
+    let mut acc = [[0; 4]; 4];
+    if w.len() == 4 * k && x.len() == 4 * k {
+        for j in 0..k {
+            for a in 0..4 {
+                let v = i32::from(w[a * k + j]);
+                for b in 0..4 {
+                    acc[b][a] += v * i32::from(x[b * k + j]);
+                }
+            }
+        }
+    } else {
+        for (row, x) in acc.iter_mut().zip(x.chunks_exact(k)) {
+            for (dst, w) in row.iter_mut().zip(w.chunks_exact(k)) {
+                *dst = w
+                    .iter()
+                    .zip(x)
+                    .map(|(&w, &x)| i32::from(w) * i32::from(x))
+                    .sum();
+            }
+        }
+    }
+    acc
+}
+
 impl GpuKernelBackend for CpuReferenceGpuBackend {
     fn int8_gemm(&self, weights: &[i8], lanes: &[u8], k: usize) -> Result<Vec<i32>, CudaError> {
         let (rows, width) = gemm_shape(weights.len(), lanes.len(), k)?;
@@ -862,7 +889,7 @@ impl GpuKernelBackend for CpuReferenceGpuBackend {
                 .collect::<Vec<_>>(),
         );
         let bias = bias.expose_secret();
-        let tile = ((1 << 16) / k).clamp(1, 128);
+        let tile = ((1 << 16) / k).clamp(4, 128);
         let lane_tile = tile.min(width);
         let run = |xs: &[u8], dst: &mut [i32]| {
             let mut scratch = Redacted::new(vec![0i8; xs.len().min(lane_tile * k)]);
@@ -875,19 +902,22 @@ impl GpuKernelBackend for CpuReferenceGpuBackend {
                     *out = (v ^ 128) as i8;
                 }
                 for (i, ws) in weights.chunks(tile * k).enumerate() {
-                    let start = i * tile;
-                    for (x, row) in centered.chunks_exact(k).zip(dst.chunks_exact_mut(rows)) {
-                        for ((w, &offset), cell) in ws
-                            .chunks_exact(k)
-                            .zip(&bias[start..])
-                            .zip(&mut row[start..])
-                        {
-                            let dot = w
-                                .iter()
-                                .zip(x)
-                                .map(|(&w, &x)| i32::from(w) * i32::from(x))
-                                .sum::<i32>();
-                            *cell = dot + offset;
+                    for (x, block) in centered
+                        .chunks(4 * k)
+                        .zip(dst.chunks_mut(4.min(width) * rows))
+                    {
+                        for (j, w) in ws.chunks(4 * k).enumerate() {
+                            let start = i * tile + 4 * j;
+                            let end = start + w.len() / k;
+                            let dots = signed_dots(w, x, k);
+                            for (row, sums) in block.chunks_exact_mut(rows).zip(dots) {
+                                for (cell, (sum, offset)) in row[start..end]
+                                    .iter_mut()
+                                    .zip(sums.into_iter().zip(&bias[start..end]))
+                                {
+                                    *cell = sum + offset;
+                                }
+                            }
                         }
                     }
                 }
@@ -1209,6 +1239,8 @@ mod tests {
             (3, 5, 0),
             (71, 133, 129),
             (4096, 37, 61),
+            (8193, 9, 15),
+            (16384, 5, 6),
             (MAX_SAFE_INT32_K, 2, 3),
         ] {
             let mut weights: Vec<_> = (0..rows * k).map(|i| (i * 73 + i / k) as i8).collect();
