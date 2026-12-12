@@ -274,3 +274,12 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
   agree closely on OBRY bytes. They can differ in carry depth and
   Narrow16 versus Wide23, which changes both GKR and the witness PCS.
   The actual release and independent replay decide the size milestone.
+- A single outlier can add 20+ lookup columns to a whole window.
+  The signed interval for a low limb and a ±65,536 public increment is
+  asymmetric, [−98,304, 98,303]. Validate both the final tail and the
+  interior row holes before indexing. A second window can be shorter
+  than the first, so trim the evaluation point before using the index.
+- Compute OBRY pins with the original codec directly on authenticated
+  captures outside the prove stage. A first result labeled reference
+  cannot establish same-format parity by itself. A SHA-512 over sorted
+  member names and frame digests survives arbitrary issuer lane order.

@@ -599,3 +599,33 @@ The skill's 100x rung remains open. All estimates below are
   20+6u+2v to 8+2u+2v barriers per folded pair. Evaluate 16-lane
   coefficient products in D and E as a separate experiment, counting
   extra arithmetic along with synchronizations. No timing inference.
+- CPU surrogate, 2026-12-12. Four pinned shards, 5 freshly greedy
+  replies and all 5,115 positions, captures and grid hashes matched.
+  Original encoder at 9e550b9 produced 10,449,548,457 B of OBRY on
+  those outputs. The independent SHA-512 pin covers 53,760 frames.
+  See obry-v2-slot-one-reference.json. Framing leaves 5,301,468,160 B
+  for openings at 10×. Issuance at 5b20a49 uses fresh salts. No released
+  size or independent verifier result yet. Lucid still unreachable.
+- In the 13-window pilot 181 carries required correction. Six windows
+  had at least one exception. Maximum magnitude 75,257. Sparse signed
+  corrections at dc2d97c passed all 168 negative controls, both padding
+  checks and the independent review. This is eligibility data only.
+- GPU offline probes. Four images with 52 entries each passed the
+  resource gates for both kernels. The unified inner digit loop went
+  from 2,534 PTX instructions and 520 branches to 616 and 10. The D,E
+  product map models 11.36% of the previous h=25 warp instructions.
+  See unified-interpolation-offline.json and resident-product-message-offline.json.
+  Neither compiler evidence nor a CPU driver surrogate measures throughput.
+- Before further edits. The existing per-thread profile lumps 825.6 of
+  887.4 CPU-host worker seconds for the head tiles into openings.
+  Split this by stage. Estimate ≥40% product + cubic + quadratic, ≥10%
+  fresh witness commitment. Re-rank using fresh shapes before optimizing
+  the CPU path remaining under GPU dispatch. No comparative timing on
+  the contended Apple host.
+- Device hypotheses proposed before prototyping. Distribute quadratic
+  messages as cyclic products, with the previous fold inline. Predict
+  20 fewer launches per joint d=21 proof. Specialize SHA-512 public
+  zero blocks without omitting any rounds or changing padding. At u=5,
+  depth 11 Narrow16 and width 2^20 some 3.96 billion full payload blocks
+  are dyadic zeros over the session. DerivedRoofline with
+  measured_hardware_claims_permitted=false.
