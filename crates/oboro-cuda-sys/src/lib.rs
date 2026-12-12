@@ -21,6 +21,8 @@ pub use carry_collapse::{
     CC_REGIME_WIDE23,
 };
 mod pcs;
+mod resident_gkr;
+pub use resident_gkr::ResidentGkr;
 #[cfg(test)]
 mod ptxas;
 

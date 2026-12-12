@@ -955,6 +955,18 @@ impl GpuKernelBackend for CudaKernelBackend {
         words_to_ext16_matrix::<6, 3>(raw.expose_secret())
     }
 
+    fn carry_collapse_gkr_session(
+        &self,
+        queries: &[M31],
+        alpha: Ext16M31,
+    ) -> Result<Option<Box<dyn crate::CarryCollapseGkrSession + '_>>, CudaError> {
+        let session = self
+            .device
+            .cc_gkr_session(queries, alpha)
+            .map_err(gkr_error)?;
+        Ok(Some(Box::new(session)))
+    }
+
     fn carry_collapse_gkr_build_tree(
         &self,
         queries: &[M31],
@@ -1383,6 +1395,38 @@ fn direct_error(error: oboro_cuda_sys::DirectReadError) -> CudaError {
     match error {
         DirectReadError::Io => CudaError::HostDmaTransferFailed,
         DirectReadError::Device(device) => device_error(device),
+    }
+}
+
+impl crate::CarryCollapseGkrSession for oboro_cuda_sys::ResidentGkr<'_> {
+    fn root(&self) -> (Ext16M31, Ext16M31) {
+        self.root()
+    }
+
+    fn begin_layer(&mut self, point_lsb: &[Ext16M31], eta: Ext16M31) -> Result<(), CudaError> {
+        self.begin_layer(point_lsb, eta).map_err(gkr_error)
+    }
+
+    fn round(&mut self) -> Result<[Ext16M31; 3], CudaError> {
+        self.round().map_err(gkr_error)
+    }
+
+    fn fold(&mut self, r: Ext16M31) -> Result<(), CudaError> {
+        self.fold(r).map_err(gkr_error)
+    }
+
+    fn children(&mut self) -> Result<[(Ext16M31, Ext16M31); 2], CudaError> {
+        self.children().map_err(gkr_error)
+    }
+}
+
+fn gkr_error(error: DeviceError) -> CudaError {
+    if error == DeviceError::Shape {
+        CudaError::InvalidKernelShape {
+            reason: "invalid resident GKR shape or operation order",
+        }
+    } else {
+        device_error(error)
     }
 }
 
