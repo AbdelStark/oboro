@@ -790,3 +790,16 @@ per revision combines both changes. It measures the entire verifier
 and cannot isolate the first-pass prediction. The result qualifies
 the receiver only. No prover rung. Profile the two product trees and
 the host query buffers next.
+
+### 2026-12-12 · Locate the cost of the published diagonals
+
+Before the full 2042 comparison, measure the original public OBPC v3
+path for the same ten first-layer tiles as the windowed probes. Use
+the 5,115 captured positions. Build all 1,600 group frames twice and
+require identical digests. Preserve one complete group for a private
+local timing fixture. A cold codec can be costly even when storage is
+fast. Predict that encoding takes over a quarter of worker CPU time.
+If so, test a faster algorithm preserving every byte and the strict
+decoder. Avoid format or statement changes. These partial archives
+cannot score CO-9. DerivedRoofline,
+measured_hardware_claims_permitted=false.
