@@ -102,7 +102,7 @@ impl Part {
         file.read_exact(&mut prefix)?;
         match &prefix {
             b"OBRS\x03" => Ok(true),
-            b"OBPO\x05" => Ok(false),
+            b"OBPO\x04" | b"OBPO\x05" => Ok(false),
             _ => Err(invalid()),
         }
     }
@@ -300,7 +300,11 @@ mod tests {
         assert!(source.finish().is_err());
         assert!(part.windowed(6).is_err());
         drop(part);
-        for (prefix, windowed) in [(b"OBRS\x03", true), (b"OBPO\x05", false)] {
+        for (prefix, windowed) in [
+            (b"OBRS\x03", true),
+            (b"OBPO\x04", false),
+            (b"OBPO\x05", false),
+        ] {
             let mut changed = tar.clone();
             changed[1536..1541].copy_from_slice(prefix);
             fs::write(&archive, changed).unwrap();

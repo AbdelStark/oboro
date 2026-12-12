@@ -312,7 +312,7 @@ print(json.dumps(dict(kind="verified_public_llama31_reply", verified=True, regis
                 adapter.public_file(root / "link", 16)
 
     def test_explicit_native_rejections_and_unknown_failures(self):
-        for code in ("OBR-PCS-005", "OBR-WIRE-010", "OBR-VRFY-001", "OBR-IR-010"):
+        for code in ("OBR-PCS-005", "OBR-WIRE-010", "OBR-VRFY-001", "OBR-IR-010", "OBR-IR-023", "OBR-IR-024"):
             error = f'Error: OboroError("{code}")'
             self.assertEqual(adapter.failed_verdict(1, error), "reject")
             self.assertEqual(adapter.failed_verdict(2, error), "no_verdict")

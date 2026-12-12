@@ -69,7 +69,7 @@ nvcc -arch="$OBORO_NVCC_ARCH" -std=c++17 -O3 --ftz=false -Xcompiler -fPIC --shar
 (cd "$src"
     export RUSTFLAGS="-C target-cpu=$cpu" CARGO_TARGET_DIR="$target" OBORO_CUDA_ARCH
     cargo test -q --offline --locked --release -p oboro --features cuda,simd-sha512 --test negative_controls
-    cargo test -q --offline --locked --release -p oboro-cuda --features cuda --test resident_gkr -- --ignored
+    cargo test -q --offline --locked --release -p oboro-cuda --features cuda --test resident_gkr --test resident_unified -- --ignored --test-threads=1
     cargo test -q --offline --locked --release -p oboro-cuda --features cuda --test device_parity -- \
         --ignored --exact cuda_device_kernel_parity
     if nvidia-smi --query-gpu=name --format=csv,noheader -i 0 | grep -q H100; then
