@@ -1,4 +1,4 @@
-# Oboro RFC Corpus (`OBORO-RFC-0001` .. `OBORO-RFC-0018`)
+# Oboro RFC Corpus (`OBORO-RFC-0001` .. `OBORO-RFC-0019`)
 
 This directory contains the normative engineering Request for Comments (RFCs) for Oboro (`朧`). While [Part I](../spec/01-statement-and-threat-model.md) and [Part II](../spec/00-overview.md) of `docs/spec/` define the protocol invariants, mathematical bounds, and system-wide architecture, each RFC locks concrete data layouts, Rust API signatures, wire encodings, migration paths, and verification gates for a bounded subsystem.
 
@@ -24,13 +24,14 @@ This directory contains the normative engineering Request for Comments (RFCs) fo
 | [RFC-0016](./RFC-0016-cross-tile-batched-obpo.md) | Cross-Tile Batched Recursive Weight Openings (`OBPB` v1) and Policy-3 Higher-Blowup Schedules | Proposed | `v0.5` | `oboro-pcs`, `oboro` | Explicit `L0CodewordMode` (`Uncertified` default vs opt-in `RegisteredExactCodeword` Policy 3 near-code L0 `b=2: 372`, `b=3: 295`), DP-optimal uncertified `L1..L_k` tails, and cross-tile `OBPB` v1 column-reduction sumcheck collapsing `T` `L1..L3` trees into one shared tail (`~6x–11x` smaller weight openings). |
 | [RFC-0017](./RFC-0017-windowed-bf16-rounding.md) | Windowed public BF16 rounding (OBRS v3) | Proposed | `v0.5` | `oboro-ir`, `oboro` | Bounded lookup windows, one stacked witness commitment and one registered weight opening per tile. |
 | [RFC-0018](./RFC-0018-public-range-products.md) | Public BF16 range products (OBRS v4) | Proposed | `v0.5` | `oboro-ir`, `oboro`, `oboro-cuda` | One product per node and a two-scalar division-free quadratic descent. |
+| [RFC-0019](./RFC-0019-public-opening-schedules.md) | Public window opening schedules (OBRS v5) | Proposed | `v0.5` | `oboro`, `oboro-pcs` | Rate-1/2 fresh witness, authenticated L0 weights and compact Policy 3 tails. |
 
 ### Milestone groupings
 
 - **`v0.2` (Core, Wire, Field/Transcript, PCS, ZK, Public API)**: `RFC-0001`, `RFC-0002`, `RFC-0003`, `RFC-0004`, `RFC-0011`.
 - **`v0.3` (Single-Pass Weights, Batching, Maverick MoE, Long-Context Attention & KV)**: `RFC-0005`, `RFC-0006`, `RFC-0007`.
 - **`v0.4` (Full Transformer CQIS/BDT-GKR, Native-FP, Negative Controls, Model Certification)**: `RFC-0008`, `RFC-0009`, `RFC-0013`, `RFC-0014`.
-- **`v0.5` (Succinct BF16 Single-Rounding & Batched Openings)**: `RFC-0015`, `RFC-0016`, `RFC-0017`, `RFC-0018`.
+- **`v0.5` (Succinct BF16 Single-Rounding & Batched Openings)**: `RFC-0015`, `RFC-0016`, `RFC-0017`, `RFC-0018`, `RFC-0019`.
 - **`v1.0` (GPU Prover Kernels, Production Observability, Rollback-Safe Epoch Store)**: `RFC-0010`, `RFC-0012`.
 
 ## 2. Namespace isolation from legacy Stele RFC citations
