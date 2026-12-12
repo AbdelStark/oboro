@@ -336,10 +336,11 @@ int run_splitk_reduce(const uint32_t* partials, uint32_t* out, uint64_t elems, u
 }
 
 int run_gemm(const uint8_t* lanes, const int8_t* weights, int32_t* out,
-             uint32_t k, uint32_t rows, uint32_t width, uint64_t stride) {
+             uint32_t k, uint32_t rows, uint32_t width, uint64_t stride,
+             const uint64_t* table, uint32_t d) {
     g_trapped.store(0);
     const unsigned gx = rows / 64u + (rows % 64u != 0u);
-    const unsigned gy = 1u + (width - 1u) / 64u;
+    const unsigned gy = 1u + (width - 1u) / (table ? 63u : 64u);
     blockDim = {128, 1, 1};
     gridDim = {gx, gy, 1};
     g_active_pool = &pool128();
@@ -347,7 +348,11 @@ int run_gemm(const uint8_t* lanes, const int8_t* weights, int32_t* out,
         for (unsigned bx = 0; bx < gx; ++bx) {
             blockIdx = {bx, by, 0};
             pool128().run_cta([&]() {
-                oboro_gemm_sm90(lanes, weights, out, k, rows, width, stride);
+                if (table) {
+                    oboro_gemm_diagonals_sm90(lanes, weights, out, k, rows, width, stride, table, d);
+                } else {
+                    oboro_gemm_sm90(lanes, weights, out, k, rows, width, stride);
+                }
             });
         }
     }
@@ -980,6 +985,8 @@ class GpuCpAsyncAndArenaTests(unittest.TestCase):
             ctypes.c_uint32,
             ctypes.c_uint32,
             ctypes.c_uint64,
+            ctypes.POINTER(ctypes.c_uint64),
+            ctypes.c_uint32,
         ]
         lib.run_gemm.restype = ctypes.c_int
         cls._gemv_lib = lib
@@ -1078,13 +1085,53 @@ class GpuCpAsyncAndArenaTests(unittest.TestCase):
             l_arr = (ctypes.c_uint8 * len(lanes))(*lanes)
             w_arr = (ctypes.c_int8 * len(weights))(*weights)
             out_arr = (ctypes.c_int32 * (width * rows))()
-            rc = self._gemv_lib.run_gemm(l_arr, w_arr, out_arr, k, rows, width, stride)
+            rc = self._gemv_lib.run_gemm(l_arr, w_arr, out_arr, k, rows, width, stride, None, 0)
             self.assertEqual(rc, 0, f"run_gemm failed for k={k}, rows={rows}, width={width}")
             self.assertEqual(
                 list(out_arr),
                 expected,
                 f"GEMM mismatch for k={k}, rows={rows}, width={width}",
             )
+
+    def test_gemm_fused_diagonals_match_signed_dots_across_tiles(self):
+        rng = random.Random(0xD1A60A1)
+        for k, rows, planes, digits in (
+            (1, 1, 1, [1]),
+            (17, 7, 3, [5] * 12 + [3]),
+            (33, 65, 2, [7] * 9 + [1]),
+            (65, 33, 4, [6] * 21),
+            (96, 3, 5, [5] * 25 + [2]),
+        ):
+            width = sum(digits)
+            stride = (k + 15) // 16 * 16
+            signed = [rng.randrange(-128, 128) for _ in range(width * stride)]
+            signed[:k] = [-128] * k
+            lanes = [x + 128 for x in signed] + [1] * k + [255] * (stride - k)
+            l_arr = (ctypes.c_uint8 * len(lanes))(*lanes)
+            base, pitch, expected = [], [], []
+            for g in digits:
+                depth = g + planes - 1
+                base.extend(len(expected) + j for j in range(g))
+                pitch.extend([depth] * g)
+                expected.extend([0] * (rows * depth))
+            table = (ctypes.c_uint64 * (2 * width))(*(base + pitch))
+            out = (ctypes.c_int32 * (len(expected) + 1))()
+            out[-1] = -12345
+            for d in range(planes):
+                weights = [rng.randrange(-128, 128) for _ in range(rows * stride)]
+                weights[:k] = [-128] * k
+                dots = _ref_gemm(signed, weights, k, rows, width, stride)
+                start = lane = 0
+                for g in digits:
+                    for j in range(g):
+                        for row in range(rows):
+                            expected[start + row * (g + planes - 1) + j + d] += dots[lane * rows + row]
+                        lane += 1
+                    start += rows * (g + planes - 1)
+                w_arr = (ctypes.c_int8 * len(weights))(*weights)
+                rc = self._gemv_lib.run_gemm(l_arr, w_arr, out, k, rows, width, stride, table, d)
+                self.assertEqual(rc, 0)
+                self.assertEqual(list(out), expected + [-12345])
 
     def test_negative_controls_overflow_and_noncanonical_traps(self):
         dummy_ch = (ctypes.c_uint32 * 16)(*([1] * 16))
@@ -1107,7 +1154,10 @@ class GpuCpAsyncAndArenaTests(unittest.TestCase):
         # NC-5: k = 65794 > MAX_SAFE_INT32_K must trap in oboro_gemm_sm90.
         dummy_l = (ctypes.c_uint8 * 16)(*([1] * 16))
         dummy_gout = (ctypes.c_int32 * 1)()
-        self.assertNotEqual(self._gemv_lib.run_gemm(dummy_l, dummy_w, dummy_gout, 65794, 1, 1, 65808), 0)
+        for table in (None, (ctypes.c_uint64 * 2)(0, 1)):
+            self.assertNotEqual(
+                self._gemv_lib.run_gemm(dummy_l, dummy_w, dummy_gout, 65794, 1, 1, 65808, table, 0), 0
+            )
 
     def test_driver_c_persistent_arena_mock_execution_and_zeroization(self):
         cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")

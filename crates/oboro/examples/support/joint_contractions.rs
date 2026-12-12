@@ -101,6 +101,7 @@ fn check_chunks(
     let lanes = pack_lanes(activations, &grids, k, padded_k)?;
     profile::add(profile::DIGIT_LANES, started);
     let width = lanes.len() / padded_k;
+    let digits: Vec<_> = grids.iter().map(|g| g.len()).collect();
     // Row chunks arrive in order, so every position's sums are appended once.
     let mut result: Vec<_> = grids
         .iter()
@@ -114,7 +115,6 @@ fn check_chunks(
         // Plane d of the registered digits holds K-contiguous rows at d * plane.
         let start = first * padded_k;
         let weights = &packed[start..(dw - 1) * plane + start + count * padded_k];
-        let digits: Vec<_> = grids.iter().map(|g| g.len()).collect();
         let started = profile::start();
         let sums = backend.int8_diagonals(weights, plane, dw, count, &lanes, padded_k, &digits)?;
         profile::add(profile::DEVICE_SUMS, started);
@@ -137,7 +137,7 @@ fn check_chunks(
 }
 
 // One unsigned byte lane per (position, digit) plane, each `stride` bytes with
-// zeros past K, then one lane of ones. A signed digit travels as digit + 128.
+// signed zeros past K, then one lane of ones. A signed digit travels as digit + 128.
 fn pack_lanes(
     activations: &[&Vec<u16>],
     grids: &[Bf16DigitGrid],
@@ -145,16 +145,15 @@ fn pack_lanes(
     stride: usize,
 ) -> Result<Vec<u8>> {
     let planes: usize = grids.iter().map(|x| x.len()).sum();
-    let mut out = vec![0u8; (planes + 1) * stride];
+    // Keep the unit lane valid across the whole padded width. Padding
+    // contributes exactly (128 - 128 * 1) * w = 0 for every weight.
+    let mut out = vec![128u8; (planes + 1) * stride];
     let (mut rest, ones) = out.split_at_mut(planes * stride);
-    ones[..k].fill(1);
+    ones.fill(1);
     for (x, &grid) in activations.iter().zip(grids) {
         let (block, tail) = rest.split_at_mut(grid.len() * stride);
         rest = tail;
         // Every digit starts as zero. A word then sets its one or two digits.
-        for lane in block.chunks_exact_mut(stride) {
-            lane[..k].fill(128);
-        }
         for (i, &word) in x[..k].iter().enumerate() {
             let (plane, low, high) = grid.digit_pair(word)?;
             block[plane * stride + i] = (low as u8).wrapping_add(128);

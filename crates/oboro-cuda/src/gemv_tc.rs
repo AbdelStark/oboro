@@ -168,13 +168,16 @@ pub trait GpuKernelBackend {
             reason: "inconsistent digit planes, lanes or positions",
         };
         let span = rows.checked_mul(k).ok_or_else(shape)?;
+        let (_, width) = gemm_shape(span, lanes.len(), k)?;
         if planes == 0
+            || rows == 0
+            || plane < span
             || (planes - 1)
                 .checked_mul(plane)
                 .and_then(|n| n.checked_add(span))
                 != Some(weights.len())
             || digits.contains(&0)
-            || lanes.len() != (digits.iter().sum::<usize>() + 1) * k
+            || digits.iter().copied().try_fold(1usize, usize::checked_add) != Some(width)
         {
             return Err(shape());
         }
