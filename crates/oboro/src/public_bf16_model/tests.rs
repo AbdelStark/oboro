@@ -806,36 +806,43 @@ fn served_replies_reject_bad_feedback_before_openings() {
     }
 
     let (registry, request, embeddings) = zero_reply_fixture();
-    let two = [embeddings[0].clone(), embeddings[0].clone()];
+    // Only the first reply has a second group. Its last prediction is
+    // checked at absolute position 32, after the shorter history has ended.
+    let long = vec![embeddings[0].clone(); REPLY_GROUP_POSITIONS + 1];
+    let groups = [(0, 0), (0, 1), (1, 0)];
     for last in [1, 0] {
-        let second = ReplyRequest::new(&[0], &[0, last]).unwrap();
+        let first = ReplyRequest::new(&[0; REPLY_GROUP_POSITIONS], &[0, last]).unwrap();
         let mut opened = Vec::new();
         let finished = std::rc::Rc::new(std::cell::Cell::new(0));
         let mut openings = MissingTile(0);
         let result = registry.verify_windowed_session(
-            &[(&request, &embeddings), (&second, &two)],
+            &[(&first, &long), (&request, &embeddings)],
             |b, g| {
                 opened.push((b, g));
                 Ok(Served {
                     registry: &registry,
-                    positions: b + 1,
+                    positions: if (b, g) == (0, 0) {
+                        REPLY_GROUP_POSITIONS
+                    } else {
+                        1
+                    },
                     finished: finished.clone(),
                 })
             },
             &mut openings,
             &WireLimits::default(),
         );
-        assert_eq!(finished.get(), 2);
+        assert_eq!(finished.get(), groups.len());
         let Err(OboroError::Verify(VerifyError::InvalidPolicy { reason })) = result else {
             panic!("expected feedback failure or first missing opening");
         };
         if last == 1 {
             assert_eq!(reason, "greedy token differs from the next reply word");
-            assert_eq!(opened, [(0, 0), (1, 0)]);
+            assert_eq!(opened, groups);
             assert_eq!(openings.0, 0);
         } else {
             assert_eq!(reason, "missing test projection receipt");
-            assert_eq!(opened, [(0, 0), (1, 0), (0, 0), (1, 0)]);
+            assert_eq!(opened, [groups, groups].concat());
             assert_eq!(openings.0, 1);
         }
     }
