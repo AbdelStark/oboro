@@ -1128,11 +1128,11 @@ fn expand_served_for_tile(
 }
 
 /// One cohort slice of a multi-cohort Stage A session tile statement (up to 32 positions).
-pub struct SuccinctSessionCohort<'a> {
+pub struct SuccinctSessionCohort<'a, Y = Vec<u16>, D = Vec<i32>> {
     pub context: PublicProjectionContext,
     pub activations: &'a [Vec<u16>],
-    pub served_outputs: &'a [Vec<u16>],
-    pub diagonals: &'a [Vec<i32>],
+    pub served_outputs: &'a [Y],
+    pub diagonals: &'a [D],
 }
 
 /// One cohort slice supplied to the Stage A session verifier (Pass 2, zero diagonals).
@@ -1335,9 +1335,9 @@ impl Bf16ProjectionAnchor {
     }
 
     #[cfg(feature = "proving")]
-    fn prepare_tile<'a>(
+    fn prepare_tile<'a, Y: AsRef<[u16]>, D: AsRef<[i32]>>(
         &self,
-        cohorts: &[SuccinctSessionCohort<'a>],
+        cohorts: &[SuccinctSessionCohort<'a, Y, D>],
         replies: usize,
         limits: &WireLimits,
     ) -> Result<PreparedTile<'a>, OboroError> {
@@ -1354,11 +1354,18 @@ impl Bf16ProjectionAnchor {
             {
                 return Err(invalid("succinct session cohort length mismatch"));
             }
-            let frame = encode_obry_v2(c.served_outputs, self.rows, cap)?;
+            let start = served.len();
+            served.extend(c.served_outputs.iter().map(AsRef::as_ref));
+            diagonals.extend(c.diagonals.iter().map(AsRef::as_ref));
+            let mut frame = Vec::new();
+            super::obry_packed::encode_obry_rows_into(
+                served[start..].iter().copied(),
+                self.rows,
+                cap,
+                &mut frame,
+            )?;
             digests.push(obry_v2_frame_digest(&frame));
             obry_frames.push(frame);
-            served.extend(c.served_outputs.iter().map(Vec::as_slice));
-            diagonals.extend(c.diagonals.iter().map(Vec::as_slice));
         }
         let inputs = self.session_inputs(
             replies,

@@ -1565,7 +1565,25 @@ mod end_to_end_nc {
                 a.verify_windowed_session_tile(c, 2, r, p, &limits)
                     .map_err(Box::new)
             };
-        let budget = verify(&anchor, &pinned, obrs, obpo).unwrap();
+        use oboro::public_bf16_projection::succinct::windowed::split_windowed_opening;
+        let mut archive = [obrs.as_slice(), obpo.as_slice()].concat();
+        let (r, p) = split_windowed_opening(&archive, &limits).unwrap();
+        assert_eq!((r, p), (obrs.as_slice(), obpo.as_slice()));
+        let budget = verify(&anchor, &pinned, r, p).unwrap();
+        assert!(split_windowed_opening(&archive[..obrs.len()], &limits).is_err());
+        assert!(split_windowed_opening(
+            &archive,
+            &WireLimits {
+                max_obp_bytes: archive.len() - 1,
+                ..limits
+            }
+        )
+        .is_err());
+        archive.push(0);
+        assert!(split_windowed_opening(&archive, &limits).is_err());
+        archive.pop();
+        archive[8..16].copy_from_slice(&u64::MAX.to_le_bytes());
+        assert!(split_windowed_opening(&archive, &limits).is_err());
         assert_eq!(budget.windows(), 2);
         for small in [
             WireLimits {

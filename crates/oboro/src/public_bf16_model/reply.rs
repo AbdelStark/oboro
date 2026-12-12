@@ -122,7 +122,7 @@ impl ReplyRequest {
 
     /// The caller supplies the prompt. From its last position onward, the full
     /// head's winner must equal the next requested word, in every group.
-    fn check_feedback(&self, position: usize, winner: u32) -> Result<(), OboroError> {
+    pub(super) fn check_feedback(&self, position: usize, winner: u32) -> Result<(), OboroError> {
         if position >= self.inputs().len()
             || (position + 1 >= self.prompt && self.tokens[position + 1] != winner)
         {

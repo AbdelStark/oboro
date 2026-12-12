@@ -453,14 +453,34 @@ impl RoundingOutputOracle for ServedWindow<'_> {
     }
 }
 
+/// Split a single bounded indexed opening. Both frames retain their own
+/// headers and the weight transcript authenticates the complete OBRS bytes.
+pub fn split_windowed_opening<'a>(
+    bytes: &'a [u8],
+    limits: &WireLimits,
+) -> Result<(&'a [u8], &'a [u8]), OboroError> {
+    let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
+    super::super::wire::check_size(bytes.len(), cap)?;
+    let mut cur = WireCursor::new(bytes);
+    cur.read_exact(8)?;
+    let payload = cur.read_u64()?;
+    if payload > cur.remaining() as u64 {
+        return Err(invalid("truncated windowed opening"));
+    }
+    let (r, p) = bytes.split_at(HEADER_BYTES + payload as usize);
+    open_frame(r, OBRS_MAGIC, 3, cap)?;
+    open_frame(p, OBPO_MAGIC, 3, cap)?;
+    Ok((r, p))
+}
+
 impl Bf16ProjectionAnchor {
     /// Issue one public rounding proof across all cohorts, with at most
     /// 2^log_window padded output cells per lookup partition.
     #[cfg(feature = "proving")]
     #[allow(clippy::too_many_arguments)]
-    pub fn prove_windowed_session_tile(
+    pub fn prove_windowed_session_tile<Y: AsRef<[u16]>, D: AsRef<[i32]>>(
         &self,
-        cohorts: &[SuccinctSessionCohort<'_>],
+        cohorts: &[SuccinctSessionCohort<'_, Y, D>],
         replies: usize,
         log_window: u8,
         backend: &dyn GpuKernelBackend,

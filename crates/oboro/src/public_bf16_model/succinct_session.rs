@@ -1,5 +1,5 @@
-//! Stage A two-pass succinct session verifier for Llama 3.1 8B (`OBRY` v2 + `OBRS` v2 +
-//! `OBPO` v3, RFC-0015), eliminating per-output `OBPC` diagonal frames from session receipts.
+//! Stage A two-pass succinct session verifier for Llama 3.1 8B (`OBRY` v2 + `OBRS` v2/v3 +
+//! `OBPO` v3, RFC-0015 and RFC-0017), eliminating per-output `OBPC` diagonal frames from session receipts.
 //!
 //! - **Pass 1 (Causal graph replay)**: Streams canonical `OBRY` v2 served BF16 outputs per
 //!   `(reply, group, slot, tile)` with zero diagonal decoding, pins each frame's 4-run SHA-512
@@ -8,10 +8,11 @@
 //! - **Pass 2 (Succinct tile authentication)**: Walks all registered projection tiles, verifies
 //!   every cohort's `OBRY` v2 digest against Pass-1 pins (blocking TOCTOU frame swaps), enforces
 //!   the session-wide Policy 3 (`<= 2^-360`) union bound across all tiles, and verifies each
-//!   tile's compact `(OBRS v2, OBPO v3)` opening.
+//!   tile's compact opening pair.
 
 use super::*;
 use crate::public_bf16_projection::obry_packed::{decode_obry_v2, obry_v2_frame_digest};
+use crate::public_bf16_projection::succinct::windowed::{split_windowed_opening, WindowedBudget};
 use crate::public_bf16_projection::succinct::{
     succinct_projection_interactive_error, SuccinctVerifyCohort,
 };
@@ -39,22 +40,6 @@ pub trait SuccinctTileOpenings {
         offset: u32,
     ) -> Result<SuccinctTileOpening, OboroError>;
     fn finish(&mut self) -> Result<(), OboroError>;
-}
-
-fn check_reply_feedback(
-    request: &ReplyRequest,
-    position: usize,
-    winner: u32,
-) -> Result<(), OboroError> {
-    let inputs_len = request.inputs().len();
-    let reply = request.reply();
-    let prompt_len = inputs_len + 1 - reply.len();
-    if position >= inputs_len
-        || (position + 1 >= prompt_len && reply[position + 1 - prompt_len] != winner)
-    {
-        return Err(invalid("greedy token differs from the next reply word"));
-    }
-    Ok(())
 }
 
 impl ModelRegistry {
@@ -99,9 +84,82 @@ impl ModelRegistry {
     pub fn verify_session_succinct<S: SingletonReceipts>(
         &self,
         replies: &[SessionReply],
-        mut open_obry: impl FnMut(usize, usize) -> Result<S, Box<OboroError>>,
+        open_obry: impl FnMut(usize, usize) -> Result<S, Box<OboroError>>,
         openings: &mut impl SuccinctTileOpenings,
         limits: &WireLimits,
+    ) -> Result<Vec<Vec<SingletonResult>>, OboroError> {
+        let total_positions: usize = replies.iter().map(|r| r.0.inputs().len()).sum();
+        let mut session_error = 0.0f64;
+        let results = self.verify_served_session(
+            replies,
+            open_obry,
+            limits,
+            |slot, offset, tile, cohorts| {
+                let opening = openings.next_tile_opening(slot, offset)?;
+                let tile_err = succinct_projection_interactive_error(
+                    tile,
+                    total_positions,
+                    &opening.wit_levels,
+                )?;
+                session_error = round_error_up(session_error + tile_err);
+                require_policy3_security(session_error).map_err(VerifyError::from)?;
+
+                tile.verify_session_succinct_tile(
+                    cohorts,
+                    replies.len(),
+                    &opening.obrs,
+                    &opening.obpo,
+                    &opening.wit_levels,
+                    &opening.wit_source_ids,
+                    limits,
+                )
+            },
+        )?;
+        openings.finish()?;
+        Ok(results)
+    }
+
+    /// Replay one public session from pinned served outputs. Each indexed
+    /// opening must contain exactly an OBRS v3 and its bound OBPO v3.
+    pub fn verify_windowed_session<S: SingletonReceipts>(
+        &self,
+        replies: &[SessionReply],
+        open_obry: impl FnMut(usize, usize) -> Result<S, Box<OboroError>>,
+        openings: &mut impl SingletonReceipts,
+        limits: &WireLimits,
+    ) -> Result<(Vec<Vec<SingletonResult>>, WindowedBudget), OboroError> {
+        let mut budget = WindowedBudget::default();
+        let results = self.verify_served_session(
+            replies,
+            open_obry,
+            limits,
+            |slot, offset, tile, cohorts| {
+                let bytes = openings.next_tile(slot, offset)?;
+                let (r, p) = split_windowed_opening(&bytes, limits)?;
+                budget.include(tile.verify_windowed_session_tile(
+                    cohorts,
+                    replies.len(),
+                    r,
+                    p,
+                    limits,
+                )?)
+            },
+        )?;
+        openings.finish()?;
+        Ok((results, budget))
+    }
+
+    fn verify_served_session<S: SingletonReceipts>(
+        &self,
+        replies: &[SessionReply],
+        mut open_obry: impl FnMut(usize, usize) -> Result<S, Box<OboroError>>,
+        limits: &WireLimits,
+        mut verify_tile: impl FnMut(
+            u32,
+            u32,
+            &Bf16ProjectionAnchor,
+            &[SuccinctVerifyCohort<'_>],
+        ) -> Result<(), OboroError>,
     ) -> Result<Vec<Vec<SingletonResult>>, OboroError> {
         let requests: Vec<&ReplyRequest> = replies.iter().map(|r| r.0).collect();
         if !(1..=MAX_SESSION_REPLIES).contains(&requests.len())
@@ -126,7 +184,6 @@ impl ModelRegistry {
                     .map(move |(g, tokens)| (b, g, tokens))
             })
             .collect();
-        let total_positions: usize = requests.iter().map(|r| r.inputs().len()).sum();
 
         // Pass 1: replay every reply strictly from OBRY v2 served outputs, pinning each frame's
         // 4-run SHA-512 digest to prevent Pass-1/Pass-2 TOCTOU frame substitution.
@@ -146,15 +203,15 @@ impl ModelRegistry {
                 let mut decoded_slots: Vec<Vec<Vec<Vec<u16>>>> =
                     Vec::with_capacity(PROJECTION_COUNT);
                 let mut group_digests: Vec<Vec<[u8; 64]>> = Vec::with_capacity(PROJECTION_COUNT);
-                let cap = limits.max_obp_bytes;
+                let cap = limits.max_obp_bytes.min(32 << 20);
                 for slot in 0..PROJECTION_COUNT {
                     let mut offset = 0usize;
                     let mut slot_tiles = Vec::new();
                     let mut slot_digests = Vec::new();
                     for tile in self.tiles(projection_role(slot)?)? {
                         let bytes = source.next_tile(slot as u32, offset as u32)?;
-                        slot_digests.push(obry_v2_frame_digest(&bytes));
                         let served = decode_obry_v2(&bytes, tokens.len(), tile.rows, cap)?;
+                        slot_digests.push(obry_v2_frame_digest(&bytes));
                         slot_tiles.push(served);
                         offset += tile.rows;
                     }
@@ -178,7 +235,7 @@ impl ModelRegistry {
                     if replay.slot != PROJECTION_COUNT {
                         return Err(invalid("unconsumed succinct replay projection"));
                     }
-                    check_reply_feedback(request, start + p, result.token_id)?;
+                    request.check_feedback(start + p, result.token_id)?;
                     reply_results.push(result);
                 }
                 inputs.push(taken);
@@ -188,13 +245,12 @@ impl ModelRegistry {
         }
 
         // Pass 2: re-stream OBRY v2 frames per tile, verify Pass-1 pinned digests, enforce
-        // session-wide Policy 3 (<= 2^-360), and verify each tile's (OBRS v2, OBPO v3).
+        // session-wide Policy 3 (<= 2^-360), and verify the two openings of each tile.
         let mut sources = groups
             .iter()
             .map(|&(b, g, _)| open_obry(b, g))
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| *e)?;
-        let mut session_error = 0.0f64;
         let mut shared_inputs: Vec<Vec<Vec<u16>>> = Vec::new();
         for slot in 0..PROJECTION_COUNT {
             let role = projection_role(slot)?;
@@ -210,25 +266,13 @@ impl ModelRegistry {
             for (tile_index, tile) in self.tiles(role)?.iter().enumerate() {
                 let mut contexts = Vec::with_capacity(groups.len());
                 let mut obry_frames = Vec::with_capacity(groups.len());
-                for (i, (source, &(b, g, _))) in sources.iter_mut().zip(&groups).enumerate() {
+                for (source, &(b, g, _)) in sources.iter_mut().zip(&groups) {
                     let context =
                         self.reply_group_context(requests[b], g, slot_u32, offset as u32)?;
                     let bytes = source.next_tile(slot_u32, offset as u32)?;
-                    if obry_v2_frame_digest(&bytes) != pinned_digests[i][slot][tile_index] {
-                        return Err(invalid("OBRY v2 frame changed between Pass 1 and Pass 2"));
-                    }
                     contexts.push(context);
                     obry_frames.push(bytes);
                 }
-                let opening = openings.next_tile_opening(slot_u32, offset as u32)?;
-                let tile_err = succinct_projection_interactive_error(
-                    tile,
-                    total_positions,
-                    &opening.wit_levels,
-                )?;
-                session_error = round_error_up(session_error + tile_err);
-                require_policy3_security(session_error).map_err(VerifyError::from)?;
-
                 let verify_cohorts: Vec<SuccinctVerifyCohort<'_>> = contexts
                     .iter()
                     .zip(&shared_inputs)
@@ -241,22 +285,13 @@ impl ModelRegistry {
                         pinned_obry_digest: pinned_digests[i][slot][tile_index],
                     })
                     .collect();
-                tile.verify_session_succinct_tile(
-                    &verify_cohorts,
-                    replies.len(),
-                    &opening.obrs,
-                    &opening.obpo,
-                    &opening.wit_levels,
-                    &opening.wit_source_ids,
-                    limits,
-                )?;
+                verify_tile(slot_u32, offset as u32, tile, &verify_cohorts)?;
                 offset += tile.rows;
             }
             if offset != rows {
                 return Err(invalid("incomplete succinct tile coverage"));
             }
         }
-        openings.finish()?;
         for source in &mut sources {
             source.finish()?;
         }
