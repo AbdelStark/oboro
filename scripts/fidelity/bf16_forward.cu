@@ -20,7 +20,10 @@
 #endif
 
 namespace lattice {
-constexpr int bins = 19, digits = 22;
+// At most 16384 products of magnitude < 2^256, in units of 2^-266,
+// need fewer than 537 magnitude bits. Reserve one extra bin for carry.
+constexpr int bins = 19, digits = bins + 1;
+static_assert(digits * 28 >= 537);
 constexpr uint32_t mask = (1u << 28) - 1;
 
 // A BF16 word is m * 2^(e - 133) with an integer m < 256. Products use unit 2^-266.
@@ -34,18 +37,23 @@ OBORO_HD inline void add(int64_t *bin, unsigned a, unsigned b) {
     bin[shift / 28] += ((a ^ b) & 0x8000) ? -term : term;
 }
 
-// round_dot_integer of canonical_ops.py. Returns 0xffff past the finite range.
-OBORO_HD inline uint16_t round(const int64_t *bin) {
-    uint32_t d[digits];
+// Normalize the bins in place, then round as in canonical_ops.py.
+OBORO_HD inline uint16_t round(int64_t (&d)[digits]) {
     int64_t carry = 0;
+#ifdef __CUDACC__
+#pragma unroll 1
+#endif
     for (int i = 0; i < digits; ++i) {
-        int64_t v = (i < bins ? bin[i] : 0) + carry;
-        d[i] = uint32_t(v & mask);
+        int64_t v = d[i] + carry;
+        d[i] = v & mask;
         carry = v >> 28;  // floor division keeps every digit nonnegative
     }
     bool negative = carry < 0;
     if (negative) {
         uint64_t c = 1;
+#ifdef __CUDACC__
+#pragma unroll 1
+#endif
         for (int i = 0; i < digits; ++i) {
             uint64_t v = uint64_t(~d[i] & mask) + c;
             d[i] = uint32_t(v & mask);
@@ -55,13 +63,12 @@ OBORO_HD inline uint16_t round(const int64_t *bin) {
     int top = digits - 1;
     while (top >= 0 && !d[top]) --top;
     if (top < 0) return 0;
-    int length = 28 * top + 32 - OBORO_CLZ(d[top]);
+    int length = 28 * top + 32 - OBORO_CLZ(uint32_t(d[top]));
+    if (length > 128 + 266) return 0xffff;  // magnitude at least 2^128
     int shift = length - 8 > 133 ? length - 8 : 133;
-    unsigned q = 0;
-    for (int i = 8; i >= 0; --i) {
-        int at = shift + i;
-        q = (q << 1) | (at < 28 * digits ? (d[at / 28] >> (at % 28)) & 1 : 0);
-    }
+    // At most eight significant bits remain, spanning at most two digits.
+    int base = shift / 28, offset = shift % 28;
+    unsigned q = (uint32_t(d[base]) >> offset) | (uint32_t(d[base + 1]) << (28 - offset));
     int h = shift - 1;
     bool half = (d[h / 28] >> (h % 28)) & 1;
     bool below = (d[h / 28] & ((1u << (h % 28)) - 1)) != 0;
@@ -71,10 +78,11 @@ OBORO_HD inline uint16_t round(const int64_t *bin) {
     if (raw > 0x7f7f) return 0xffff;
     return uint16_t(raw | (negative ? 0x8000 : 0));
 }
+
 // Only an uncertified QK row or PV column takes this path. Keep the bins
 // out of the hot kernel's registers. Reject nonfinite operands even at zero.
 OBORO_COLD uint16_t dot(const uint16_t *x, const uint16_t *w, int stride, int n) {
-    int64_t bin[bins] = {};
+    int64_t bin[digits] = {};
     for (int j = 0; j < n; ++j) {
         uint16_t a = x[j], b = w[j * stride];
         if ((a & 0x7f80u) == 0x7f80u || (b & 0x7f80u) == 0x7f80u) return 0xffff;
@@ -1602,11 +1610,11 @@ __device__ __forceinline__ void cp_async_wait() {
 }
 
 // Cold-path warp-cooperative exact 2^-266 lattice dot product with fail-closed non-finite &
-// finite-range checks. Marked __noinline__ so int64_t bin[19] stays off hot GEMV registers.
+// finite-range checks. Keep the bin array local to this cold call.
 __device__ __noinline__ uint16_t warp_lattice_dot_checked(const uint16_t *w_row,
                                                           const uint16_t *x_row, int k, int lane,
                                                           uint32_t *errors) {
-    int64_t bin[lattice::bins] = {};
+    int64_t bin[lattice::digits] = {};
     unsigned nonfinite = 0u;
     for (int j = lane; j < k; j += 32) {
         uint16_t a = w_row[j], b = x_row[j];
@@ -1982,27 +1990,9 @@ __global__ void resolve_listed_bounded(const uint16_t *w, const uint16_t *x, int
     }
     for (int i = (blockIdx.x * blockDim.x + threadIdx.x) / 32; i < count; i += warps) {
         int t = pending[1 + i] / rows, r = pending[1 + i] % rows;
-        int64_t bin[lattice::bins] = {};
-        unsigned nonfinite = 0;
-        for (int j = lane; j < k; j += 32) {
-            uint16_t a = w[size_t(r) * k + j], b = x[size_t(t) * ldx + j];
-            if ((a & 0x7f80u) == 0x7f80u || (b & 0x7f80u) == 0x7f80u) {
-                nonfinite = 1;
-            } else {
-                lattice::add(bin, a, b);
-            }
-        }
-        nonfinite = __any_sync(0xffffffff, nonfinite != 0) ? 1u : 0u;
-        for (int b = 0; b < lattice::bins; ++b)
-            for (int delta = 16; delta; delta /= 2)
-                bin[b] += __shfl_down_sync(0xffffffff, bin[b], delta);
-        if (lane) continue;
-        uint16_t word = nonfinite ? 0xffffu : lattice::round(bin);
-        if (word == 0xffffu) {
-            atomicAdd(errors, 1);
-            word = 0;
-        }
-        out[size_t(t) * ldo + r] = word;
+        uint16_t word = warp_lattice_dot_checked(w + size_t(r) * k, x + size_t(t) * ldx,
+                                                  k, lane, errors);
+        if (lane == 0) out[size_t(t) * ldo + r] = word;
     }
 }
 
@@ -2752,28 +2742,6 @@ __global__ void dot_rows_factor(const uint16_t *weights, const uint16_t *input, 
     if (word == unresolved_word) pending[1 + atomicAdd(pending, 1)] = t * rows + row;
 }
 
-// One warp per listed (input, row) pair, entry t * rows + row; pending[0] holds the count.
-__global__ void resolve_listed(const uint16_t *w, const uint16_t *x, int ldx, uint16_t *out,
-                               int ldo, int k, int rows, const int *pending, uint32_t *errors) {
-    int lane = threadIdx.x % 32, warps = gridDim.x * blockDim.x / 32;
-    for (int i = (blockIdx.x * blockDim.x + threadIdx.x) / 32; i < pending[0]; i += warps) {
-        int t = pending[1 + i] / rows, r = pending[1 + i] % rows;
-        int64_t bin[lattice::bins] = {};
-        for (int j = lane; j < k; j += 32)
-            lattice::add(bin, w[size_t(r) * k + j], x[size_t(t) * ldx + j]);
-        for (int b = 0; b < lattice::bins; ++b)
-            for (int delta = 16; delta; delta /= 2)
-                bin[b] += __shfl_down_sync(0xffffffff, bin[b], delta);
-        if (lane) continue;
-        uint16_t word = lattice::round(bin);
-        if (word == 0xffff) {
-            atomicAdd(errors, 1);
-            word = 0;
-        }
-        out[size_t(t) * ldo + r] = word;
-    }
-}
-
 // attention_values with eight position lanes per output dimension. Partial sums
 // recombine in any order: rounded() is exact or certifies for every reduction order.
 __global__ void attention_values_wide(const uint16_t *probs, const uint16_t *values,
@@ -2822,20 +2790,8 @@ __global__ void resolve_outputs(const uint16_t *w, const uint16_t *x, int ldx, u
             ballot &= ballot - 1;
             long entry = base + pick;
             long t = entry / rows, r = entry % rows;
-            int64_t bin[lattice::bins] = {};
-            for (int j = lane; j < k; j += 32)
-                lattice::add(bin, w[r * k + j], x[t * ldx + j]);
-            for (int i = 0; i < lattice::bins; ++i)
-                for (int delta = 16; delta; delta /= 2)
-                    bin[i] += __shfl_down_sync(0xffffffff, bin[i], delta);
-            if (lane == 0) {
-                uint16_t word = lattice::round(bin);
-                if (word == 0xffff) {
-                    atomicAdd(errors, 1);
-                    word = 0;
-                }
-                out[t * ldo + r] = word;
-            }
+            uint16_t word = warp_lattice_dot_checked(w + r * k, x + t * ldx, k, lane, errors);
+            if (lane == 0) out[t * ldo + r] = word;
         }
     }
 }
@@ -3267,7 +3223,8 @@ extern "C" int oboro_bf16_gemv_factor(const uint16_t *w, const uint16_t *x, int 
         default: launch_factor<8>(w, x, ldx, row_max, out, ldo, k, rows, factor, pending, stream);
     }
     if (auto rc = cudaGetLastError()) return rc;
-    resolve_listed<<<16, 256, 0, stream>>>(w, x, ldx, out, ldo, k, rows, pending, errors);
+    resolve_listed_bounded<<<16, 256, 0, stream>>>(w, x, ldx, out, ldo, k, rows, pending,
+                                                 t * rows, errors);
     return cudaGetLastError();
 }
 

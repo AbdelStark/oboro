@@ -80,6 +80,22 @@ class LatticeTests(unittest.TestCase):
                 expected = 0xFFFF
             self.assertEqual(self.dot(a, b, len(w)), expected, (w, x))
 
+    def test_full_length_carries_and_digit_boundaries(self):
+        # The largest legal dot occupies the extra radix-2^28 carry bin.
+        n = 16384
+        self.check([0x7F7F] * n, [0x7F7F] * n)
+        self.check([0xFF7F] * n, [0x7F7F] * n)
+        # A finite tail remains after cancellation of the largest products.
+        self.check([0x7F7F, 0xFF7F] * (n // 2 - 1) + [1, 0], [0x7F7F] * n)
+        # Cross every digit offset with a tie and a signed sticky bit.
+        for exponent in range(1, 255):
+            for mantissa in (0, 1, 126, 127):
+                w = exponent * 128 + mantissa
+                for sign in (0, 0x8000):
+                    for sticky in (0, 1, 0x8001):
+                        # The second product is half a ULP of the first.
+                        self.check([w | sign, exponent * 128 | sign, 1], [0x3F80, 0x3B80, sticky])
+
 
 class DeviceTests(unittest.TestCase):
     """Each device kernel against its host oracle. Requires CUDA and OBORO_BF16_FORWARD."""
