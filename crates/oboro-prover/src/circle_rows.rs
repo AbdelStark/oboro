@@ -56,16 +56,61 @@ fn scatter_rows<F: ExtensionField>(
     }
 }
 
-/// Snapshot of one public successor in `[row][tower limb][coefficient]`
-/// order. The codeword exists only inside the backend during each pass.
+/// A public source in transmission order. Borrowed witness rows retain the
+/// same immutable coefficients across the commitment and opening passes.
 pub struct StreamedCircleRows<'a> {
     backend: &'a dyn GpuKernelBackend,
-    width: usize,
     domain: usize,
-    coefficients: Vec<M31>,
+    rows: usize,
+    coefficients: Coefficients<'a>,
+}
+
+enum Coefficients<'a> {
+    Extension(Vec<M31>),
+    Witness(Vec<&'a [M31]>),
 }
 
 impl<'a> StreamedCircleRows<'a> {
+    /// Borrow full M31 rows without materializing either dyadic padding or
+    /// the row-major codeword. The backend hashes implicit zero rows.
+    pub fn from_m31_rows(
+        backend: &'a dyn GpuKernelBackend,
+        level: &LigeritoLevelSpec,
+        strips: &[&'a [M31]],
+    ) -> Result<Option<Self>, ProverError> {
+        if !backend.prefers_streamed_circle_sources() {
+            return Ok(None);
+        }
+        let invalid = || ProverError::InvalidGeometry {
+            reason: "invalid streamed Circle witness rows",
+        };
+        let log = level
+            .log_cols
+            .checked_add(level.blowup_bits)
+            .ok_or_else(invalid)?;
+        let rows = strips
+            .len()
+            .checked_next_power_of_two()
+            .ok_or_else(invalid)?;
+        if strips.is_empty()
+            || rows > WireLimits::default().max_active_rows as usize
+            || rows.ilog2() != level.log_rows
+            || !(1..=23).contains(&log)
+            || level.blowup_bits == 0
+            || strips
+                .iter()
+                .any(|row| row.len() != 1usize << level.log_cols)
+        {
+            return Err(invalid());
+        }
+        Ok(Some(Self {
+            backend,
+            domain: 1 << log,
+            rows,
+            coefficients: Coefficients::Witness(strips.to_vec()),
+        }))
+    }
+
     /// Keep the staged encoder for CPU, small domains and dense queries.
     /// The caller has already checked the complete recursive schedule.
     pub fn prepare<F: ExtensionField>(
@@ -104,9 +149,9 @@ impl<'a> StreamedCircleRows<'a> {
         scatter_rows(folded, &mut coefficients, width, width, false);
         Ok(Some(Self {
             backend,
-            width,
             domain,
-            coefficients,
+            rows: physical_rows,
+            coefficients: Coefficients::Extension(coefficients),
         }))
     }
 }
@@ -117,33 +162,59 @@ impl<E: From<ProverError>> DeferredSuccessor<E> for StreamedCircleRows<'_> {
             self.backend,
             source_id,
             self.domain,
-            self.coefficients.len() / self.width,
+            self.rows,
             salts,
             |id, _, salts, hashes| {
-                Ok(self.backend.circle_m31_source_leaves(
-                    id,
-                    &self.coefficients,
-                    self.width,
-                    salts,
-                    hashes,
-                )?)
+                match &self.coefficients {
+                    Coefficients::Extension(values) => self.backend.circle_m31_source_leaves(
+                        id,
+                        values,
+                        values.len() / self.rows,
+                        salts,
+                        hashes,
+                    )?,
+                    Coefficients::Witness(strips) => self
+                        .backend
+                        .circle_m31_strips_leaves(id, strips, salts, hashes)?,
+                }
+                Ok(())
             },
         )?)
     }
 
     fn select(&self, indices: &[usize]) -> Result<Vec<Vec<M31>>, E> {
-        let flat = self
-            .backend
-            .circle_m31_source_columns(&self.coefficients, self.width, self.domain, indices)
-            .map_err(ProverError::from)?;
-        let rows = self.coefficients.len() / self.width;
-        if indices.len().checked_mul(rows) != Some(flat.len()) {
+        let (columns, live) = match &self.coefficients {
+            Coefficients::Extension(values) => (
+                self.backend.circle_m31_source_columns(
+                    values,
+                    values.len() / self.rows,
+                    self.domain,
+                    indices,
+                ),
+                self.rows,
+            ),
+            Coefficients::Witness(strips) => (
+                self.backend
+                    .circle_m31_strips_columns(strips, self.domain, indices),
+                strips.len(),
+            ),
+        };
+        let flat = columns.map_err(ProverError::from)?;
+        if indices.len().checked_mul(live) != Some(flat.len()) {
             return Err(ProverError::InvalidGeometry {
                 reason: "incorrect number of streamed Circle cells",
             }
             .into());
         }
-        Ok(flat.chunks_exact(rows).map(<[M31]>::to_vec).collect())
+        Ok(flat
+            .chunks_exact(live)
+            .map(|values| {
+                let mut column = Vec::with_capacity(self.rows);
+                column.extend_from_slice(values);
+                column.resize(self.rows, M31::ZERO);
+                column
+            })
+            .collect())
     }
 }
 
@@ -336,6 +407,9 @@ fn reserved<T>(len: usize) -> Result<Vec<T>, ProverError> {
         .map_err(|_| CudaError::AllocationFailed)?;
     Ok(out)
 }
+
+#[cfg(test)]
+mod witness_tests;
 
 #[cfg(test)]
 mod tests {

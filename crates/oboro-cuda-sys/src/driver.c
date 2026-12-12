@@ -17,7 +17,7 @@ struct session {
     CUdeviceptr scratch_base;
     size_t scratch_capacity;
     CUfunction gemv, pack_challenge, gemv_packed, gemv_splitk, gemv_splitk_packed, gemv_splitk_reduce;
-    CUfunction dot, leaves, parents, sha512_subtree;
+    CUfunction dot, leaves, parents, sha512_subtree, witness_tile;
     CUfunction circle_local, circle_upper, circle_stage, circle_reverse;
     CUfunction circle_ext16_fft, circle_ext16_upper, circle_ext16_reverse;
     CUfunction ext16_fold_rows, ext16_row_round, ext16_scatter, ext16_add_prefix;
@@ -189,6 +189,7 @@ int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, ui
         && checked_function(s, &s->gemv_splitk_reduce, "oboro_gemv_splitk_reduce_sm90")
         && checked_function(s, &s->dot, "oboro_dot_m31_sm90")
         && checked_function(s, &s->leaves, "oboro_sha512_leaves_sm90")
+        && checked_function(s, &s->witness_tile, "oboro_sha512_witness_tile_sm90")
         && checked_function(s, &s->parents, "oboro_sha512_parents_sm90")
         && checked_function(s, &s->sha512_subtree, "oboro_sha512_subtree_sm90")
         && checked_function(s, &s->circle_local, "oboro_circle_local_sm90")
@@ -265,6 +266,8 @@ enum kernel {
     CC_GKR_CUBIC,
     CC_GKR_LEAF_FOLD0,
     CC_QUAD_ROUND,
+    WITNESS_STRIP_LEAVES,
+    WITNESS_STRIP_COLUMNS,
 };
 
 static unsigned grid(uint64_t blocks) {
@@ -406,6 +409,59 @@ static CUresult gemm(struct session *s, CUdeviceptr lanes_base, CUdeviceptr weig
 // The count of arguments, byte layout and kernel agree with the checked Rust
 // callers. x/y/z are the scalar fields named in the corresponding kernel ABI.
 // b holds the two inputs, the output, a third input and device-only scratch.
+static CUresult source_fft(struct session *s, CUdeviceptr data, CUdeviceptr tw, CUdeviceptr codeword,
+                           uint32_t log_n, uint32_t rows, uint32_t width, int witness) {
+    const uint64_t words = (uint64_t)rows << log_n;
+    const unsigned blocks = log_n > 13 ? grid(words / 1024) : grid((words + 255) / 256);
+    void *args[] = { &data, &codeword, &log_n, &width, &rows };
+    CUresult rc = launch(s, witness ? s->lift_m31 : s->lift, blocks, 256, args);
+    if (rc != CUDA_SUCCESS) return rc;
+    const uint32_t n = 1u << log_n;
+    uint32_t zero_tail_log = width <= (n >> 2) ? 2u : width <= (n >> 1) ? 1u : 0u;
+    return circle(s, codeword, tw, log_n, rows, 0, log_n > 13, zero_tail_log);
+}
+
+// Host row pointers are borrowed for this call only. Each tile reuses both
+// the packed coefficient buffer and the FFT codeword. The default stream
+// orders the next upload after consumption of the previous tile.
+static CUresult witness_strips(struct session *s, uint32_t op, CUdeviceptr b[5], const size_t sizes[5],
+                               uint32_t log_n, uint32_t live, uint32_t width, uint64_t param,
+                               const uint32_t *const *strips, size_t pointer_bytes) {
+    if (log_n < 1 || log_n > 23 || !live || live > 65536 || !strips ||
+        pointer_bytes != live * sizeof(*strips) || param > UINT32_MAX) return CUDA_ERROR_INVALID_VALUE;
+    uint32_t n = 1u << log_n, rows = 1, arg = (uint32_t)param;
+    while (rows < live) rows <<= 1;
+    const int leaves = op == WITNESS_STRIP_LEAVES;
+    if (!width || width > n || sizes[1] != 4ull * (n - 1) ||
+        sizes[2] != (leaves ? 64ull * n : 4ull * live * arg) ||
+        sizes[3] != (leaves ? 64ull * n : 4ull * arg)) return CUDA_ERROR_INVALID_VALUE;
+    const size_t row_bytes = 4ull * width;
+    const size_t stride = row_bytes + 4ull * n;
+    const size_t tile = sizes[4] / stride;
+    if (!tile || tile > live || (tile < live && tile % 32) || sizes[4] % stride)
+        return CUDA_ERROR_INVALID_VALUE;
+    CUdeviceptr codeword = b[4] + tile * row_bytes;
+    for (uint32_t first = 0; first < live; first += tile) {
+        uint32_t active = live - first < tile ? live - first : (uint32_t)tile;
+        for (uint32_t i = 0; i < active; ++i) {
+            CUresult rc = s->h2d(b[4] + i * row_bytes, strips[first + i], row_bytes);
+            if (rc != CUDA_SUCCESS) return rc;
+        }
+        CUresult rc = source_fft(s, b[4], b[1], codeword, log_n, active, width, 1);
+        if (rc != CUDA_SUCCESS) return rc;
+        if (leaves) {
+            void *args[] = { &codeword, &b[3], &b[2], &arg, &rows, &n, &first, &active, &live };
+            rc = launch(s, s->witness_tile, 1 + (n - 1) / 128, 128, args);
+        } else {
+            CUdeviceptr out = b[2] + 4ull * first;
+            void *args[] = { &codeword, &b[3], &out, &log_n, &active, &arg, &live };
+            rc = launch(s, s->gather, grid(((uint64_t)arg * active + 255) / 256), 256, args);
+        }
+        if (rc != CUDA_SUCCESS) return rc;
+    }
+    return CUDA_SUCCESS;
+}
+
 static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const size_t sizes[5],
                          uint32_t x, uint32_t y, uint32_t z, uint64_t first_index) {
     switch (op) {
@@ -511,18 +567,9 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const
     case WITNESS_COLUMNS: {
         // x = log2 of the codeword width, y = rows, z = coefficients per source row.
         // b: i8 digit rows (or u32 M31 witness rows), twiddles, output, salts/indices, codeword.
-        const uint64_t words = (uint64_t)y << x;
         const int is_witness = (op == WITNESS_LEAVES || op == WITNESS_COLUMNS);
         const int is_leaves = (op == SOURCE_LEAVES || op == WITNESS_LEAVES);
-        const unsigned lift_grid = x > 13 ? grid(words / 1024) : grid((words + 255) / 256);
-        void *lift[] = { &b[0], &b[4], &x, &z, &y };
-        CUresult rc = launch(s, is_witness ? s->lift_m31 : s->lift, lift_grid, 256, lift);
-        if (rc != CUDA_SUCCESS) return rc;
-        const uint32_t n = 1u << x;
-        uint32_t zero_tail_log = 0;
-        if (x >= 2 && z <= (n >> 2)) zero_tail_log = 2;
-        else if (z <= (n >> 1)) zero_tail_log = 1;
-        rc = circle(s, b[4], b[1], x, y, 0, x > 13, zero_tail_log);
+        CUresult rc = source_fft(s, b[0], b[1], b[4], x, y, z, is_witness);
         if (rc != CUDA_SUCCESS) return rc;
         if (is_leaves) {
             // first_index carries the source id. Every leaf of the tree is hashed.
@@ -532,7 +579,7 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const
             return launch(s, s->leaves, 1 + (count - 1) / 128, 128, args);
         }
         uint32_t count = (uint32_t)first_index;
-        void *args[] = { &b[4], &b[3], &b[2], &x, &y, &count };
+        void *args[] = { &b[4], &b[3], &b[2], &x, &y, &count, &y };
         return launch(s, s->gather, grid(((uint64_t)count * y + 255) / 256), 256, args);
     }
     case PARENTS: {
@@ -904,7 +951,8 @@ int oboro_hopper_run(void *handle, uint32_t op, const void *a, size_t a_bytes,
     int pushed = push_context(s, &previous);
     if (pushed != OK) return pushed;
     const int inplace = (op == CIRCLE || op == CIRCLE_EXT16);
-    const size_t sizes[] = { a_bytes, b_chunk * b_copies, inplace ? 0 : out_bytes, c_bytes, work_bytes };
+    const int tiled = (op == WITNESS_STRIP_LEAVES || op == WITNESS_STRIP_COLUMNS);
+    const size_t sizes[] = { tiled ? 0 : a_bytes, b_chunk * b_copies, inplace ? 0 : out_bytes, c_bytes, work_bytes };
     CUdeviceptr buffers[] = { 0, 0, 0, 0, 0 };
     int result = LAUNCH;
 
@@ -946,14 +994,16 @@ int oboro_hopper_run(void *handle, uint32_t op, const void *a, size_t a_bytes,
             buffers[i] = buffer;
         }
     }
-    if (a_bytes && s->h2d(buffers[0], a, a_bytes) != CUDA_SUCCESS) goto cleanup;
+    if (!tiled && a_bytes && s->h2d(buffers[0], a, a_bytes) != CUDA_SUCCESS) goto cleanup;
     for (size_t d = 0; b_chunk && d < b_copies; ++d) {
         if (s->h2d(buffers[1] + d * b_chunk, (const uint8_t *)b + d * b_pitch,
                    b_chunk) != CUDA_SUCCESS) goto cleanup;
     }
     if (c_bytes && s->h2d(buffers[3], c, c_bytes) != CUDA_SUCCESS) goto cleanup;
 
-    if (dispatch(s, op, buffers, sizes, x, y, z, first_index) != CUDA_SUCCESS
+    CUresult rc = tiled ? witness_strips(s, op, buffers, sizes, x, y, z, first_index, a, a_bytes)
+                        : dispatch(s, op, buffers, sizes, x, y, z, first_index);
+    if (rc != CUDA_SUCCESS
         || s->sync() != CUDA_SUCCESS
         || (out_bytes && s->d2h(out, buffers[inplace ? 0 : 2], out_bytes) != CUDA_SUCCESS)) goto cleanup;
     result = OK;

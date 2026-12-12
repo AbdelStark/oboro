@@ -93,13 +93,17 @@ extern "C" __global__ __launch_bounds__(256) void oboro_source_lift_m31_sm90(
     });
 }
 
-// out[q][row] = data[row][indices[q]]: whole columns, in request order.
+// out[q][row] = data[row][indices[q]] for all rows in the current tile.
+// Whole-column calls have out_stride == rows. Tiled calls offset out by
+// the first live row of the tile and retain the full live row stride.
 extern "C" __global__ void oboro_source_gather_sm90(
     const uint32_t* data, const uint32_t* indices, uint32_t* out,
-    uint32_t log_n, uint32_t rows, uint32_t count) {
+    uint32_t log_n, uint32_t rows, uint32_t count, uint32_t out_stride) {
     const size_t words = size_t{count} * rows;
     for (size_t i = size_t{blockIdx.x} * blockDim.x + threadIdx.x; i < words;
          i += size_t{gridDim.x} * blockDim.x) {
-        out[i] = data[((i % rows) << log_n) + indices[i / rows]];
+        const size_t row = i % rows;
+        const size_t col = i / rows;
+        out[col * out_stride + row] = data[(row << log_n) + indices[col]];
     }
 }

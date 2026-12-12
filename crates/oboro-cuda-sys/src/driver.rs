@@ -103,6 +103,8 @@ enum Kernel {
     CcGkrCubic = 25,
     CcGkrLeafFold0 = 26,
     CcQuadRound = 27,
+    WitnessStripLeaves = 28,
+    WitnessStripColumns = 29,
 }
 
 struct Session {
@@ -597,6 +599,39 @@ impl Driver {
         )
     }
 
+    pub(super) fn witness_strips<C, O: ZeroizeOnDrop>(
+        &self,
+        strips: &[&[oboro_core::M31]],
+        twiddles: &[u32],
+        aux: &[C],
+        out: &mut [O],
+        launch: (bool, [u32; 3], u32),
+        work_bytes: usize,
+    ) -> Result<(), DeviceError> {
+        let (leaves, shape, param) = launch;
+        if strips.len() != shape[1] as usize || strips.iter().any(|r| r.len() != shape[2] as usize)
+        {
+            return Err(DeviceError::Shape);
+        }
+        let kernel = if leaves {
+            Kernel::WitnessStripLeaves
+        } else {
+            Kernel::WitnessStripColumns
+        };
+        // M31 is repr(transparent) over u32. The C shim copies complete rows
+        // synchronously and never stores the pointers or sends them to CUDA.
+        let ptrs: Vec<*const u32> = strips.iter().map(|r| r.as_ptr().cast()).collect();
+        self.run_with(
+            &ptrs,
+            twiddles,
+            out,
+            (kernel, shape, u64::from(param)),
+            |_| true,
+            aux,
+            work_bytes,
+        )
+    }
+
     /// Run in-HBM Carry-Collapse witness construction (or 32-byte probe when
     /// `carry_depth == 0` in `packed_cfg`). `packed_index` holds `padded_rows`
     /// in bits 0..31 and `omit_served_out` in bit 32.
@@ -859,6 +894,13 @@ impl Driver {
             return Err(DeviceError::Launch);
         }
         let a_bytes = std::mem::size_of_val(a);
+        let a_allocation = if matches!(op, Kernel::WitnessStripLeaves | Kernel::WitnessStripColumns)
+        {
+            // Host-only row pointers. Both input and FFT tiles are in work_bytes.
+            0
+        } else {
+            a_bytes
+        };
         let b_bytes = std::mem::size_of_val(b);
         let b_allocation = if matches!(op, Kernel::Diagonals) {
             // The input is a strided host slice. Only active rows are
@@ -877,7 +919,7 @@ impl Driver {
         };
         let c_bytes = std::mem::size_of_val(c);
         let sizes = [
-            a_bytes,
+            a_allocation,
             b_allocation,
             output_allocation,
             c_bytes,
@@ -903,7 +945,8 @@ impl Driver {
         let mut ticket = self.arena.reserve(reserve_bytes)?;
         // SAFETY: private callers have checked the shape and element types for
         // this kernel. Slice sizes cover all host accesses, including the
-        // validated spacing between diagonal planes. cuMemcpy* is synchronous
+        // validated spacing between diagonal planes and the checked witness
+        // row pointers borrowed by witness_strips. cuMemcpy* is synchronous
         // here and the shim never retains the host pointers.
         let code = unsafe {
             oboro_hopper_run(
