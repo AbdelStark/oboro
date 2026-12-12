@@ -207,3 +207,13 @@ The skill's 100x rung remains open. All estimates below are
 - Generator cold-path hypothesis. Normalize 20 signed base-2^28 bins in
   place to cut the exact-dot stack from 240 to at most 160 bytes, without
   changing the checked exponent range or the register budget of the hot path.
+
+| Date | Candidate | CPU measurement | Hardware gates | Reflection |
+| --- | --- | --- | --- | --- |
+| 2026-12-12 | f7518ee vs 9e550b9 | Five paired Wide23 runs, 262,144 outputs. Median 95.25 → 36.09 ms, process RSS 137,612 → 56,208 KiB. SHA-512 of all columns and counts identical. Layer-0 Q surrogate at P=2048, median of three interleaved pairs. Stage A prove 1,287.84 → 1,220.34 ms, verify 108.87 → 108.98 ms, 6,093,279 → 6,100,541 B. Stage B prove 1,437.07 → 1,259.25 ms, verify 90.50 → 92.23 ms, 6,580,950 B unchanged. [CPU data](../../../docs/measurements/paired-carry-cpu-ab.json). | **unverified**. No H100, fast Linux CI passed, 157 negative controls and 7 host parity tests. | The builder met the 2x memory prediction. Most of the tile time remains in the proof. Correct B_SYNC binding changed the Stage A sampled opening sizes by +7,262 B. Keep the binding. Share openings across lookup windows next. |
+
+- Before further kernel work. Fuse up to six GPU Merkle levels per
+  dispatch with intermediate levels retained. Predict 18 → 3 parent
+  launches for depth 18. Double-buffered decode weight tiles should
+  halve barriers. Native warp reductions should replace 10 shuffles and
+  10 min/max instructions per head/key. These are compiler hypotheses.

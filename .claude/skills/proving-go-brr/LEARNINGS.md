@@ -199,3 +199,17 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
 - **GPU work is unmeasured on hardware.** Round 2 grew `crates/oboro-cuda-sys` `ptxas::ENTRIES` from 16 to 38 (zero-spill gate) and added generator kernels for prefill, attention, decode graphs and argmax. They are verified by CPU/C++ oracles, mock-CUDA typechecks and `scripts/tests` (122 tests, 3 skipped), not on a GPU. All their speedups are `DerivedRoofline { measured_hardware_claims_permitted: false }`.
 - Live counts on `8700be5`: `negative_controls.rs` 155 default / 101 `verifier-only`; `formal/finite_checks` 10; `formal/` registry 6; `scripts/tests` 122 (3 skipped).
 - `SKILL.md` edit (3): CPU-surrogate timings must be built with the bench script's `RUSTFLAGS`, and timings compared only within one bench binary, because both mistakes produced misleading numbers in Round 2.
+
+## 2026-12-12 · Exact BF16 witness extraction
+
+- The upper and lower boundaries fix the same carry chain. Pairing low
+  digits modulo 128² and solving high carries from the zero terminal
+  condition removes three 640-bit temporaries per row. In the Wide23
+  CPU microbenchmark on agent-dev-01, five paired runs gave 2.64x
+  faster construction and 59% smaller median process RSS. On the layer-0
+  fixture, Stage A tile proving improved 5.2%. See
+  `docs/measurements/paired-carry-cpu-ab.json`. These are host observations.
+- The Stage A cap applies to each dyadically padded range table, including
+  its column padding. At 2^26 padded rows even a four-column table fails.
+  Bound geometry before allocating cells. Use balanced windows so a short
+  last group cannot force every stacked PCS strip down to one position.
