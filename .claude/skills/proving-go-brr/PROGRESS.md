@@ -252,3 +252,7 @@ The skill's 100x rung remains open. All estimates below are
   119.44 GB at job 10277. Predict 10–11 GB of outputs and 4–6 GB of
   proof bodies before transport. The new algebraic work could dominate
   proving. Keep this arm experimental until full CO-9 passes every gate.
+
+| Date | Candidate | CPU measurement | Hardware gates | Reflection |
+| --- | --- | --- | --- | --- |
+| 2026-12-12 | e167f5d vs 220c1c6 | [193 strips, width 65,536](../../../docs/measurements/witness-l0-host-ab.json). Median 605.56 → 178.20 ms (3.40x). Peak process RSS 712,886 → 306,560 KiB. Same root plus 900 selected columns over four alternating pairs. | **unverified**. No H100, exact host parity. | Exceeded the predicted memory reduction. The held FFT rows are cheaper than a whole dyadic transpose. [Four-window fixture](../../../docs/measurements/windowed-bf16-cpu-ab.json) at 4e04da9 produced identical proof hashes to 7e083c9, 1,433.48 ms stacked median. Different runs, no cross-run speed claim. |

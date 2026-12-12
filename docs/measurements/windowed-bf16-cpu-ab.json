@@ -79,6 +79,65 @@
         ],
         "median_verify_ms": 147.0965
       }
+    },
+    {
+      "commit": "4e04da98a6059c604687a111df744f062e7b3dad",
+      "git_dirty": false,
+      "max_rss_kib": 617372,
+      "separate": {
+        "positions": 2048,
+        "rows": 128,
+        "k": 4096,
+        "window_log": 16,
+        "windows": 4,
+        "obry": 355986,
+        "obrs": 6125878,
+        "obpo": 14214073,
+        "bytes": 20695937,
+        "interactive_bits": 372.44,
+        "sha512": "c80f8ca330a120d6bed7ad26150c1ec841afca4b097e5b4490265db141cf370cc73911cca07033d0413d56250ca4be1102422539330abbc16b6f89184a44ae59",
+        "prove_ms": [
+          1890.629,
+          1588.706,
+          1532.413,
+          1550.766
+        ],
+        "median_prove_ms": 1569.736,
+        "verify_ms": [
+          330.753,
+          324.687,
+          318.925,
+          323.402
+        ],
+        "median_verify_ms": 324.0445
+      },
+      "stacked": {
+        "positions": 2048,
+        "rows": 128,
+        "k": 4096,
+        "window_log": 16,
+        "windows": 4,
+        "obry": 355986,
+        "obrs": 2559281,
+        "obpo": 3569077,
+        "bytes": 6484344,
+        "interactive_bits": 374.08,
+        "sha512": "529d59502fc5585c9009af13f118761372faf7c8d3b8f4cdf5078e5dd0c7bb7eeaf9833afd5bd6102652052507c1fb7cdd3fed36df8da8d534aac4eee436d2cb",
+        "prove_ms": [
+          1511.013,
+          1447.303,
+          1419.661,
+          1415.307
+        ],
+        "median_prove_ms": 1433.482,
+        "verify_ms": [
+          154.428,
+          153.228,
+          148.258,
+          146.98
+        ],
+        "median_verify_ms": 150.743
+      }
     }
   ]
 }

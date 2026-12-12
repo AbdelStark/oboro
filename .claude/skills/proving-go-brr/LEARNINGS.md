@@ -222,3 +222,8 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
   admits reversed final children from a faulty backend. Compare the
   ordered mixture against the folded witness claim before returning it.
   The range-16 G_top row can ride along with the existing column fold.
+- The AVX2 implementation of the eight-row FFT copies each coefficient
+  row into scratch and calls the direct transform. Parallel direct calls
+  from borrowed strips and row-major hashing keep one occupied codeword.
+  The large helper's 3.40x CPU gain did not translate to a comparable
+  change in the small-window proof. Profile range and sumcheck work next.
