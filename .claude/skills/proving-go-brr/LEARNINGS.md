@@ -431,3 +431,12 @@ require the claims pin and replay all mutations on the new bytes.
   sentinel, even for inactive softmax weights. At 1,024 threads the
   same kernel lost to 512. The 256-thread prefill kernel still shares
   four heads. The host simulator uses one OS thread per CUDA lane.
+
+- A compact Q44 segment can expand beyond its entire enclosing wire
+  body. Preflight compressed data against the actual remaining bytes.
+  Check restored columns and frontier against the caller's full cap
+  minus the envelope, including earlier payloads. Apply both limits
+  before allocation and during issuance. A minimum for a complete
+  frontier also overcharges a compact proof with omitted siblings.
+  Job 2058 verifies the old 99,632,721,920 bytes with the first fix.
+  It cannot supply a missing proving-stage clock for job 2042 arm 1.

@@ -1259,3 +1259,18 @@ caller's complete artifact limit, all vector bounds, cursor checks,
 SHA-512 pins and transcript order. Require a regression that fails
 on the old source, success on the same archives and rejection with a
 too-small limit. No performance prediction for this correctness fix.
+
+### 2026-12-12 · Compact Q44 extents on the original release
+
+| Revision | Job | Result | Score |
+| --- | --- | --- | --- |
+| 41e1b79 + diagnostic | 2057, CPU | 6,955,354 B restored segment inside a 6,842,648 B compact body. Original limit 33,554,432 B. | unverified |
+| 0a9e0e2 | [2058, CPU](../../../docs/measurements/llama31-8b-obpc-compact-budget-2058.json) | Accepted all 161 original parts in 417.60 s wall, matched 53,760 frames and 5,115 positions, rejected 7/7 mutations. | receiver only |
+
+The compressed length caused the honest rejection as predicted.
+Keep the failed arm unscored. The replay used the first repair.
+Through 2556424 both issuers and receivers check compact and expanded
+extents, including the bytes preceding each proof. The 2,048-row
+control and the deep cap-zero frontier case guard both directions of
+the mismatch. All 11 Linux checks passed in 735 s. Require a fresh
+ten-lane release at 2556424 against the claims pin from this replay.
