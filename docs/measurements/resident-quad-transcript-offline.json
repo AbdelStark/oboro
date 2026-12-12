@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "kind": "rfc0017_rfc0018_lockstep_transcript_parity",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "date_utc": "2026-12-12",
+  "job_id": null,
+  "gpu": null,
+  "gpu_execution_verified": false,
+  "receipt_verified": false,
+  "commit": "7364ed6d12b55fe4b7743d63659193d50edc23ea",
+  "quad_compiler_evidence": "resident-quad-offline.json",
+  "product_compiler_evidence": "resident-product-offline.json",
+  "platform": {
+    "node": "agent-dev-01",
+    "rustc": "1.100.1",
+    "cxx": "Ubuntu 13.3.0",
+    "nvcc": "12.8.93",
+    "embedded_image": "sm_90a"
+  },
+  "method": "Compile the real device-enabled crates. For the individual test subprocess only, resolve libcuda.so.1 from a private temporary directory created by scripts.tests.test_gpu_resident_quad.compile_surrogate. The original C driver invokes CUDA bodies compiled as C++ with one host thread per lane and CTA barriers. No device executes the fatbin.",
+  "commands": [
+    "OBORO_CUDA_ARCH=sm_90a cargo test --offline --locked -j1 --features cuda -p oboro-cuda --test resident_product --test resident_gkr --test resident_quad -- --ignored --nocapture --test-threads=1",
+    "OBORO_CUDA_ARCH=sm_90a cargo test --offline --locked -j1 --features cuda -p oboro-prover --lib device_unified_and_gkr_match_host_transcript -- --ignored --nocapture --test-threads=1"
+  ],
+  "session_tests_passed": [
+    "resident_gkr_matches_cpu_and_releases_slots",
+    "resident_products_match_cpu_and_release_slots",
+    "lockstep_messages_terminals_and_retained_witness"
+  ],
+  "host_follow_up": {
+    "commit": "578a9d000f1063a8ce483bfc5e2ce536df2c1b21",
+    "method": "After the host SIMD changes, repeat the five enabled resident_gkr prover tests with the independent CPU session oracles and all 50 enabled CUDA crate tests on Darwin. All passed.",
+    "scope": "Both checks predate the separate fused-binding kernel. See resident-product-fused-offline.json for its direct kernel and lifecycle comparisons."
+  },
+  "combined_test": {
+    "name": "resident_gkr::tests::device_unified_and_gkr_match_host_transcript",
+    "status": "passed",
+    "resident_session_calls": 12,
+    "protocols": ["RangeLookupGkrProof", "ProductProof"],
+    "windows": ["Narrow16", "Wide23"],
+    "live_rows_per_window": 4093,
+    "padded_rows_per_window": 4096,
+    "sessions_per_protocol": {"unified": 2, "range16": 2, "range14": 1, "joint_fold": 1},
+    "comparison": "For each protocol compare every window proof, weight values, opening and the next transcript squeeze to its host proof. Independently contract every original committed column against the opening challenges and compare all 512 low coefficients."
+  }
+}
