@@ -120,6 +120,7 @@ The notes state their hardware and their limits, and link their raw records.
 
 | Llama 3.1 8B, public BF16 | |
 | --- | --- |
+| [Five-reply windowed session on one H100](docs/measurements/llama31-8b-h100-public-session.md) | 15.01 GB for all five replies at 108.28 GPU-s per reply with eleven lanes. The CPU receiver accepted in 502.60 s and rejected all nine mutations |
 | [H200 generation on the first frozen 512 + 512 request](docs/measurements/llama31-8b-h200-generation.json) | 436.47 s including setup and capture. All 1,023 vocabulary digests and the 5.63 GB capture match the recorded H100 computation |
 | [Single-request H200 prefill experiment](docs/measurements/llama31-8b-h200-single-prefill.json) | 405.27 to 255.60 s through capture on one board. The scalar and blocked programs agreed on every position, capture byte and final KV digest with both the original and changed checkpoint |
 | [Five-request H200 generation experiment](docs/measurements/llama31-8b-h200-batched-generation.json) | 1,785.77 s initially, 971.08 s with cached attention, and 588.19 s with certified projections and native exact fallback. All five 5.63 GB captures and all 5,115 position records matched |
