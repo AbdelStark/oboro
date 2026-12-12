@@ -21,7 +21,7 @@ sc, words = quad.sc, quad.words
 add, sub, mul, one, zero = sc.ext_add, sc.ext_sub, sc.ext_mul, sc.EXT_ONE, sc.EXT_ZERO
 
 BRIDGE_C = r"""
-int bound_round(uint32_t *state, uint32_t *heap, uint32_t *high, uint32_t *out,
+int product_round(uint32_t *state, uint32_t *heap, uint32_t *high, uint32_t *out,
                 unsigned h, uint32_t *binding, uint32_t *folded) {
     CUdeviceptr x = (uintptr_t)state, eq = (uintptr_t)heap, scale = (uintptr_t)high;
     CUdeviceptr acc = (uintptr_t)out, r = (uintptr_t)binding, alpha = 0, dst = (uintptr_t)folded;
@@ -78,7 +78,7 @@ class ResidentProductTests(unittest.TestCase):
         cls.lib = ct.CDLL(str(quad.compile_surrogate(Path(tmp.name), BRIDGE_C)))
         buf = [ct.POINTER(ct.c_uint32), ct.c_size_t]
         cls.lib.product.argtypes = [ct.c_uint32] * 4 + buf * 3
-        cls.lib.bound_round.argtypes = [buf[0]] * 4 + [ct.c_uint32, buf[0], buf[0]]
+        cls.lib.product_round.argtypes = [buf[0]] * 4 + [ct.c_uint32, buf[0], buf[0]]
         cls.lib.mock_get_h2d_bytes.restype = ct.c_size_t
         cls.lib.download_bytes.restype = ct.c_size_t
 
@@ -116,7 +116,7 @@ class ResidentProductTests(unittest.TestCase):
             heap = words(sc.flatten_exts([zero] * len(low) + low))
             high = words(sc.flatten_exts(hi)) if split else None
             out, folded = words([0] * 32), words([sc.P] * (64 * h))
-            rc = self.lib.bound_round(
+            rc = self.lib.product_round(
                 state, heap, high, out, h, words(sc.ext_to_limbs(challenge)), folded,
             )
             self.assertEqual(rc == 0, not fail)
@@ -138,6 +138,48 @@ class ResidentProductTests(unittest.TestCase):
         check(sc.rand_ext(rng), [sc.rand_ext(rng) for _ in range(16)], split=True)
         check(bad, basis, fail=True)
         check(one, [*basis[:-1], bad], fail=True)
+
+    def test_product_channels_overflow_cancel_and_reject_bad_suffixes(self):
+        self.n = 32
+        maximum = sc.ext_from_limbs([sc.P - 1] * 16)
+
+        def check(rows, split=False, bad=None):
+            # One CTA strides 64 times. At the split boundary the 256
+            # high slices each contribute a scaled sum of sixteen terms.
+            width = 16 if split else 64
+            h = width * (256 if split else 1)
+            state = words(sc.flatten_exts([x for row in rows for x in row]) * h)
+            low = words(sc.flatten_exts([zero] * width + [maximum] * width))
+            high = words(sc.flatten_exts([maximum] * 256)) if split else None
+            if bad == "low":
+                low[-1] = sc.P
+            if bad == "high":
+                high[-1] = sc.P
+            out = words([0] * 32)
+            rc = self.lib.product_round(state, low, high, out, h, None, None)
+            self.assertEqual(rc == 0, bad is None)
+            if bad is not None:
+                return
+            # Each adjacent pair must leave the next low suffix in
+            # the disjoint lower half, even when a channel cancels.
+            expected = sc.flatten_exts([add(maximum, maximum)] * (width // 2))
+            self.assertEqual(list(low)[8 * width:16 * width], expected)
+            scale = mul(maximum, maximum) if split else maximum
+            suffix = [sc.ext_scale(scale, h)]
+            y0, y1, y2 = (evaluate(rows, suffix, t) for t in (0, 1, 2))
+            d, e = sc.unflatten_exts(list(out))
+            self.assertEqual(d, sub(y1, y0))
+            self.assertEqual(add(e, e), sub(sub(y2, y1), d))
+
+        # D = E = maximum. For output limb 15 each half-warp
+        # accumulates 8*(p-1)^2 per term into its own Acc96.
+        rows = [(zero, zero), (one, maximum)]
+        check(rows)
+        check(rows, split=True)
+        check([(one, maximum), (sub(zero, one), sub(zero, maximum))])  # D = 0
+        check([(one, zero), (one, maximum)])  # E = 0
+        check(rows, bad="low")
+        check(rows, split=True, bad="high")
 
     def test_exact_descent_and_traffic(self):
         # Depth eleven exercises the separate expansion after the CTA

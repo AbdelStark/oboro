@@ -1670,37 +1670,69 @@ void oboro_cc_product_join_sm90(const uint32_t* src, uint32_t* dst, uint32_t cou
 }
 
 namespace oboro_cc_sc_detail {
-// The 16 limbs are i^c u^b T^a in order 4a + 2b + c, with i^2 = -1,
-// u = T^4 and T^8 = 2+i. Entry [input][output] is the output limb of
-// the input basis vector times the fixed challenge. A wrapped difference
-// of T powers contributes 2+i. An imaginary input rotates (x,y) to (-y,x).
-__device__ __forceinline__ uint32_t product_binding_entry(const uint32_t* r,
-                                                          unsigned input, unsigned output) {
-    const unsigned from = (input >> 2u) + 2u * (input & 2u);
-    const unsigned to = (output >> 2u) + 2u * (output & 2u);
-    const unsigned power = (to - from) & 7u;
-    const unsigned pos = 4u * (power & 3u) + ((power >> 1u) & 2u);
-    CM31 z = {r[pos], r[pos + 1u]};
-    if (to < from) z = cm31_mul_by_2_plus_i(z);
-    if (input & 1u) return (output & 1u) ? z.re : sub(0u, z.im);
-    return (output & 1u) ? z.im : z.re;
-}
+struct ProductDifference {
+    const uint32_t *hi, *lo;
 
-// Each 16-lane group binds one field. Exactly four canonical products per
-// u64 chunk and sixteen per Acc96 (< 2^66), including near-prime inputs.
-__device__ __forceinline__ uint32_t product_binding_dot(const uint32_t* delta,
-                                                        const uint32_t matrix[16][16],
-                                                        unsigned limb) {
-    Acc96 acc{};
-    #pragma unroll
-    for (unsigned base = 0; base < 16u; base += 4u) {
-        uint64_t chunk = 0;
-        #pragma unroll
-        for (unsigned i = base; i < base + 4u; ++i)
-            chunk += uint64_t{delta[i]} * matrix[i][limb];
-        acc.add_u64(chunk);
+    __device__ __forceinline__ uint32_t operator[](unsigned i) const {
+        return sub(hi[i], lo[i]);
     }
-    return acc.reduce();
+};
+
+// Limb 4a+2b+c represents T^(a+4b) i^c where i^2=-1 and T^8=2+i.
+// In exponent order, multiplying by T^k is a shift by 2k limbs. Keep
+// a wrapped copy of y before y itself so negative offsets fold by 2+i.
+// The imaginary limb of x selects i*y, rotating (a,b) to (-b,a).
+struct ProductMap {
+    uint32_t real[32], imag[32];
+
+    __device__ __forceinline__ static unsigned index(unsigned limb) {
+        return 2u * (limb >> 2u) + 4u * (limb & 2u) + (limb & 1u);
+    }
+
+    __device__ __forceinline__ void set(unsigned limb, CM31 y) {
+        const unsigned k = index(limb);
+        const CM31 w = cm31_mul_by_2_plus_i(y);
+        const bool odd = limb & 1u;
+        real[k]       = odd ? w.im : w.re;
+        imag[k]       = odd ? w.re : sub(0u, w.im);
+        real[k + 16u] = odd ? y.im : y.re;
+        imag[k + 16u] = odd ? y.re : sub(0u, y.im);
+    }
+
+    // One group owns eight input limbs. Two chunks of exactly four
+    // canonical M31 products each. The largest supported grid stride
+    // accumulates at most 8*2^24 such products per lane (< 2^89).
+    template <typename Input>
+    __device__ __forceinline__ void add_half(Acc96& sum, unsigned limb, unsigned start, Input x) const {
+        const unsigned base = 16u + index(limb);
+        #pragma unroll
+        for (unsigned j = 0; j < 8u; j += 4u) {
+            uint64_t chunk = 0;
+            #pragma unroll
+            for (unsigned i = start + j; i < start + j + 4u; i += 2u) {
+                const unsigned k = base - index(i);
+                chunk += uint64_t{x[i]} * real[k] + uint64_t{x[i + 1u]} * imag[k];
+            }
+            sum.add_u64(chunk);
+        }
+    }
+
+    __device__ __forceinline__ uint32_t dot(unsigned limb, const uint32_t* x) const {
+        Acc96 sum{};
+        add_half(sum, limb, 0u, x);
+        add_half(sum, limb, 8u, x);
+        return sum.reduce();
+    }
+};
+
+// The 80-word stride puts adjacent 16-lane groups in opposite bank halves.
+struct ProductPair {
+    uint32_t x[16];
+    ProductMap y;
+};
+
+__device__ __forceinline__ CM31 product_pair(const uint32_t* x, unsigned limb) {
+    return {x[limb & ~1u], x[limb | 1u]};
 }
 
 // Each CTA owns a single high index and strides within its low slice.
@@ -1810,10 +1842,7 @@ void oboro_cc_product_leaf_sm90(const uint32_t* q, uint32_t* heap, const uint32_
     __syncthreads();
 }
 
-// Both differences use the same four Toom/Karatsuba evaluations. Decode
-// before applying the suffix, then accumulate the outer two products in
-// 96-bit lanes and interpolate each block's two low-weighted sums once.
-// Keep the pre-split 56-register budget (18 two-warp CTAs per SM).
+// Keep two warps per CTA. A group of 16 lanes owns one output field.
 extern "C" __global__ __launch_bounds__(64, 18)
 void oboro_cc_product_round_sm90(const uint32_t* state, uint32_t* heap, const uint32_t* high,
                                 uint32_t* out, uint32_t h, const uint32_t* binding,
@@ -1828,9 +1857,10 @@ void oboro_cc_product_round_sm90(const uint32_t* state, uint32_t* heap, const ui
         return;
     }
     const unsigned tid = threadIdx.x;
-    const unsigned t = tid / 9u, k = tid % 9u;
-    __shared__ uint32_t terms[64], delta[64], weight[16], products[2][64], de[2][16];
-    __shared__ uint32_t matrix[16][16];
+    const unsigned group = tid >> 4u, channel = tid >> 5u;
+    __shared__ uint32_t terms[64], delta[64], weight[16], partial[4][16];
+    __shared__ ProductPair pair[4];
+    __shared__ ProductMap map;
     const unsigned limb = tid & 15u;
     uint32_t r = 0, a = 0;
     if (alpha) {
@@ -1844,15 +1874,11 @@ void oboro_cc_product_round_sm90(const uint32_t* state, uint32_t* heap, const ui
             weight[tid] = binding[tid];
         }
         __syncthreads();
-        // Each warp writes two complete input rows. The transposed
-        // map lets both 16-lane groups read the same row without conflicts.
-        #pragma unroll
-        for (unsigned i = tid / 16u; i < 16u; i += 4u)
-            matrix[i][limb] = product_binding_entry(weight, i, limb);
+        if (tid < 16u) map.set(limb, product_pair(weight, limb));
         __syncthreads();
     }
     const ProductSlice slice(h, high != nullptr);
-    Acc96 d{}, e{};
+    Acc96 sum{};
     for (unsigned i = slice.start; i < slice.n; i += slice.stride) {
         const unsigned j = slice.hi * slice.n + i;
         // The Fiat-Shamir challenge for the previous message is now
@@ -1876,43 +1902,61 @@ void oboro_cc_product_round_sm90(const uint32_t* state, uint32_t* heap, const ui
         __syncthreads();
         if (binding && !alpha) {
             const uint32_t* diff = delta + (tid & ~15u);
-            terms[tid] = add(terms[tid], product_binding_dot(diff, matrix, limb));
+            terms[tid] = add(terms[tid], map.dot(limb, diff));
             __syncthreads();
         }
         if (folded) folded[j * 64u + tid] = terms[tid];
-        if (tid < 63u) {
-            const uint32_t l0 = eval63_coord(terms, t, k);
-            const uint32_t r0 = eval63_coord(terms + 16u, t, k);
-            const uint32_t l1 = eval63_coord(terms + 32u, t, k);
-            const uint32_t r1 = eval63_coord(terms + 48u, t, k);
-            products[0][tid] = sub(mul(l1, r1), mul(l0, r0));
-            products[1][tid] = mul(sub(l1, l0), sub(r1, r0));
+        // Groups 0,1,2 form L0*R0, L1*R1 and (L1-L0)*(R1-R0).
+        // Group 3 prepares the suffix shared by D and E.
+        CM31 y;
+        if (group < 2u) {
+            const uint32_t* row = terms + 32u * group;
+            pair[group].x[limb] = row[limb];
+            y = product_pair(row + 16u, limb);
+        } else if (group == 2u) {
+            pair[group].x[limb] = sub(terms[32u + limb], terms[limb]);
+            y = cm31_sub(product_pair(terms + 48u, limb), product_pair(terms + 16u, limb));
+        } else {
+            y = product_pair(weight, limb);
         }
+        pair[group].y.set(limb, y);
         __syncthreads();
-        if (tid < 2u) store_ext16(de[tid], interp63_from_smem(products[tid]));
+        if (group < 3u) partial[group][limb] = pair[group].y.dot(limb, pair[group].x);
         __syncthreads();
-        if (tid < 63u) {
-            const uint32_t w = eval63_coord(weight, t, k);
-            d.add_u64(uint64_t{w} * eval63_coord(de[0], t, k));
-            e.add_u64(uint64_t{w} * eval63_coord(de[1], t, k));
-        }
+        // One warp per channel. Half-warps partition the input limbs,
+        // so each lane needs a single accumulator across the entire slice.
+        const unsigned start = 8u * (group & 1u);
+        if (channel == 0u)
+            pair[3].y.add_half(sum, limb, start, ProductDifference{partial[1], partial[0]});
+        else
+            pair[3].y.add_half(sum, limb, start, partial[2]);
         __syncthreads();
     }
-    if (tid < 63u) {
-        products[0][tid] = d.reduce();
-        products[1][tid] = e.reduce();
+    partial[group][limb] = sum.reduce();
+    if (high && tid < 16u) {
+        const uint32_t v = high[16u * slice.hi + tid];
+        check_canonical(v);
+        weight[tid] = v;
     }
     __syncthreads();
-    if (tid < 2u) store_ext16(de[tid], interp63_from_smem(products[tid]));
-    if (high) product_scale(high, slice.hi, weight, de, products);
-    __syncthreads();
-    if (tid < 32u) atomic_add_m31(out + tid, de[tid / 16u][tid & 15u]);
+    uint32_t total = 0;
+    if (tid < 32u) {
+        const unsigned g = group * 2u;
+        total = add(partial[g][limb], partial[g + 1u][limb]);
+        if (high) pair[group].x[limb] = total;
+    }
+    if (high) {
+        if (tid < 16u) pair[3].y.set(limb, product_pair(weight, limb));
+        __syncthreads();
+        if (tid < 32u) total = pair[3].y.dot(limb, pair[group].x);
+    }
+    if (tid < 32u) atomic_add_m31(out + tid, total);
     __syncthreads();
     cc_volatile_zero_u32<64u>(terms);
     cc_volatile_zero_u32<64u>(delta);
     cc_volatile_zero_u32<16u>(weight);
-    cc_volatile_zero_u32<128u>(products);
-    cc_volatile_zero_u32<256u>(matrix);
-    cc_volatile_zero_u32<32u>(de);
+    cc_volatile_zero_u32<64u>(partial);
+    cc_volatile_zero_u32<4u * sizeof(ProductPair) / sizeof(uint32_t)>(pair);
+    cc_volatile_zero_u32<sizeof(ProductMap) / sizeof(uint32_t)>(&map);
     __syncthreads();
 }
