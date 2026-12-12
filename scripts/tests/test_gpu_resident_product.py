@@ -208,7 +208,9 @@ class ResidentProductTests(unittest.TestCase):
         self.step(4, count=2)
         self.step(1, 1)
         self.lib.mock_set_failures(-1, -1, -1, 0, -1, 0)
-        self.step(2, 1, count=3, fail=True)
+        out = words([17] * 48)
+        self.assertNotEqual(self.lib.product(self.n, 1, 0, 2, None, 0, None, 0, out, 3), 0)
+        self.assertEqual(list(out), [17] * 48)
         self.step(5)
         self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
 
