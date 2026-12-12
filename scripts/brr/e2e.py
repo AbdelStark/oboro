@@ -33,6 +33,11 @@ from prefill_schedule import early_group_steps, resolve_prefill_schedule  # noqa
 
 
 CORPUS_SHA256 = "4687ccb89cdb786a9bf3b76acce9edf3cb0687c9d16d35c903be8798c3a18994"
+# All 53,760 output frames, encoded by 9e550b9 directly from the five frozen captures.
+OBRY_V2_SHA512 = (
+    "ee223c011abf92450c5b663b75d63280e798aae3dbff8d12d2ef38da1fa5b48c"
+    "f6b0f37e0cad76e4b19adbbe89235043f804620d6204a7d47919ba01ad58dfaa"
+)
 
 
 def slot_one(path):
@@ -70,6 +75,8 @@ def check_claims(parts, reference, magic, expected=None):
         digest = hashlib.sha512(b"".join(pool.map(claims_digest, paths, [magic] * len(paths))))
     if expected is not None and digest.hexdigest() != expected:
         raise ValueError("claims differ from the required SHA-512 baseline")
+    if magic == b"OBRY" and digest.hexdigest() != OBRY_V2_SHA512:
+        raise ValueError("same-format claims differ from the frozen OBRY v2 reference")
     pin = reference / f"{magic.decode('ascii')}-claims.sha512"
     if pin.exists():
         if pin.read_bytes() != digest.digest():
@@ -78,7 +85,7 @@ def check_claims(parts, reference, magic, expected=None):
     else:
         with pin.open("xb") as f:
             f.write(digest.digest())
-        status = "reference" if expected is None else "match"
+        status = "reference" if expected is None and magic != b"OBRY" else "match"
     return {"frames": len(paths) * 336, "sha512": digest.hexdigest(), "status": status}
 
 

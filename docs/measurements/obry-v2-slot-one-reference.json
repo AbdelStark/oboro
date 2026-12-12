@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "kind": "obry_v2_slot_one_reference",
+  "date_utc": "2026-12-12",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "job_id": null,
+  "gpu": null,
+  "gpu_execution_verified": false,
+  "scope": "Reference for post-publication fidelity checks only. The encoder reads the freshly generated output rows directly, without invoking the issuer, computing contractions or consulting a proof. This operation is outside proving and supplies no inputs to it.",
+  "host": "Apple M4 Max, Rust 1.95.0, target-cpu=native, proving,simd-sha512",
+  "generation": {
+    "commit": "896d0dfbbb7467049bb351ba0b125e37c2dd0de3",
+    "fresh_512_token_prompts": 5,
+    "emitted_tokens": 2560,
+    "evaluated_positions": 5115,
+    "checkpoint_revision": "4699cc75b550f9c6f3173fb80f4703b62d946aa5",
+    "reference": "llama31-8b-public-512-generation-15.json",
+    "reference_sha256": "4687ccb89cdb786a9bf3b76acce9edf3cb0687c9d16d35c903be8798c3a18994",
+    "slot": 1,
+    "verified_per_request": [
+      "prompt_le32_sha512",
+      "reply_le32_sha512",
+      "positions_sha256",
+      "widths_sha512",
+      "capture_sha512"
+    ],
+    "generation_wall_comparison_permitted": false,
+    "notes": "Generated from the four pinned checkpoint shards via generate_llama_cpu. Registration overlapped. Host slept during generation. No elapsed time comparison."
+  },
+  "reference": {
+    "codec": "OBRY v2",
+    "commit": "9e550b9f7e88ee6e9727193195be9043f0951250",
+    "frames": 53760,
+    "positions": 5115,
+    "obry_bytes": 10449548457,
+    "claims_sha512": "ee223c011abf92450c5b663b75d63280e798aae3dbff8d12d2ef38da1fa5b48cf6b0f37e0cad76e4b19adbbe89235043f804620d6204a7d47919ba01ad58dfaa"
+  },
+  "recipe": [
+    "Build the original oboro library at the reference commit with rustc 1.95, offline. Group each of the five verified captures into 31 cohorts of 32 consecutive positions and one cohort of 31.",
+    "At each position parse exactly 5507584 bytes in projection order. Use projection_role and projection_shape for each of the 225 slots. Skip K little-endian BF16 input words and collect the output rows. Split at 2048 rows when K = 14336 and 8192 otherwise.",
+    "Use public_bf16_projection::encode_obry_v2_into on each cohort tile with cap 32 MiB. Count frame bytes. For each of 336 members concatenate the ASCII three-digit slot, hyphen, six-digit starting row, .obpr, a zero byte and raw SHA-512 of the frame.",
+    "Within each cohort hash the concatenated records sorted by member name with SHA-512. Hash the 160 raw cohort digests in request then group order with SHA-512. This is the pin in scripts/brr/e2e.py. Compare the digest of the actual released parts after independent verification."
+  ],
+  "framing_estimate": {
+    "evidence_class": "DerivedRoofline",
+    "measured_hardware_claims_permitted": false,
+    "method": "Each member uses a 512 B USTAR header and rounds its payload to 512 B. Add one 10240 B framed embedding per position. Add two zero blocks and round each cohort archive to 10240 B. Excludes openings.tar.",
+    "obry_members_bytes": 10490932224,
+    "cohort_archives_bytes": 10544271360,
+    "tenfold_target_remaining_bytes_for_openings": 5301468160
+  }
+}

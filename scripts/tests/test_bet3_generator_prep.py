@@ -300,12 +300,20 @@ class WindowedControlsTests(unittest.TestCase):
             with patch.object(bench, "claims_digest", return_value=digest) as read:
                 with self.assertRaisesRegex(ValueError, "baseline"):
                     bench.check_claims(root, root, b"OBRY", "00" * 64)
-                self.assertEqual(bench.check_claims(root, root, b"OBRY")["status"], "reference")
-                self.assertEqual(bench.check_claims(root, root, b"OBRY")["status"], "match")
-                read.return_value = changed
-                with self.assertRaisesRegex(ValueError, "same-format"):
-                    bench.check_claims(root, root, b"OBRY")
+                import hashlib
+                pin = hashlib.sha512(digest * 160).hexdigest()
+                with self.assertRaisesRegex(ValueError, "frozen OBRY"):
+                    bench.check_claims(root, root, b"OBRY", pin)
+                with patch.object(bench, "OBRY_V2_SHA512", pin):
+                    self.assertEqual(bench.check_claims(root, root, b"OBRY")["status"], "match")
+                    read.return_value = changed
+                    with self.assertRaisesRegex(ValueError, "same-format"):
+                        bench.check_claims(root, root, b"OBRY")
                 self.assertEqual(bench.check_claims(root, root, b"OBPC")["status"], "reference")
+                self.assertEqual(bench.check_claims(root, root, b"OBPC")["status"], "match")
+                read.return_value = digest
+                with self.assertRaisesRegex(ValueError, "same-format"):
+                    bench.check_claims(root, root, b"OBPC")
 
     def test_flips_hit_each_section_and_reject_wrong_extents(self):
         bench = load_module("brr_e2e", "scripts/brr/e2e.py")
