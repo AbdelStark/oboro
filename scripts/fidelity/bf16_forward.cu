@@ -4,12 +4,14 @@
 #ifdef __CUDACC__
 #include "bf16_gemv.cu"
 #define OBORO_HD __host__ __device__
+#define OBORO_COLD __host__ __device__ __noinline__
 #else
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <limits>
 #define OBORO_HD
+#define OBORO_COLD inline
 #endif
 #ifdef __CUDA_ARCH__
 #define OBORO_CLZ(v) __clz(v)
@@ -69,12 +71,43 @@ OBORO_HD inline uint16_t round(const int64_t *bin) {
     if (raw > 0x7f7f) return 0xffff;
     return uint16_t(raw | (negative ? 0x8000 : 0));
 }
+// Only an uncertified QK row or PV column takes this path. Keep the bins
+// out of the hot kernel's registers. Reject nonfinite operands even at zero.
+OBORO_COLD uint16_t dot(const uint16_t *x, const uint16_t *w, int stride, int n) {
+    int64_t bin[bins] = {};
+    for (int j = 0; j < n; ++j) {
+        uint16_t a = x[j], b = w[j * stride];
+        if ((a & 0x7f80u) == 0x7f80u || (b & 0x7f80u) == 0x7f80u) return 0xffff;
+        add(bin, a, b);
+    }
+    return round(bin);
+}
+
+// For adjacent endpoints, compare (lo + hi) * sum(exp) with 2 * exp[j]
+// exactly on the product lattice. At most 2 * 1024 + 1 products. Retain
+// every bit of the signed difference, including subnormal midpoint ties.
+OBORO_COLD uint16_t probability(const uint16_t *exps, int n, int j, uint16_t lo, uint16_t hi) {
+    if (hi != lo + 1 || hi > 0x3f80) return 0xffff;
+    int64_t bin[bins] = {};
+    for (int i = 0; i < n; ++i) {
+        add(bin, exps[i], lo);
+        add(bin, exps[i], hi);
+    }
+    add(bin, exps[j] ^ 0x8000u, 0x4000u);
+    int64_t carry = 0;
+    uint32_t sticky = 0;
+    for (int i = 0; i < bins; ++i) {
+        int64_t v = bin[i] + carry;
+        sticky |= uint32_t(v & mask);
+        carry = v >> 28;
+    }
+    bool tie = carry == 0 && !sticky;
+    return carry < 0 || (tie && (lo & 1)) ? hi : lo;
+}
 }  // namespace lattice
 
 extern "C" uint16_t oboro_bf16_lattice_dot(const uint16_t *w, const uint16_t *x, int k) {
-    int64_t bin[lattice::bins] = {};
-    for (int j = 0; j < k; ++j) lattice::add(bin, w[j], x[j]);
-    return lattice::round(bin);
+    return lattice::dot(x, w, 1, k);
 }
 
 namespace ozaki {
@@ -848,7 +881,9 @@ extern "C" int oboro_bf16_flash_attention_host(
                             dot.add(qa, kb);
                         }
                     }
-                    uint16_t word = nf ? host_exact::ambiguous : dot.rounded(128);
+                    uint16_t word = nf ? 0xffffu : dot.rounded(128);
+                    if (word == host_exact::ambiguous)
+                        word = lattice::dot(q_kv + g * 128, k_kv, 1, 128);
                     if ((word & 0x7fffu) > 0x7f7fu) unresolved = 1u;
                 }
                 for (int j = 0; j < 128; ++j) {
@@ -872,7 +907,9 @@ extern "C" int oboro_bf16_flash_attention_host(
                             dot.add(qa, kb);
                         }
                     }
-                    uint16_t word = nf ? host_exact::ambiguous : dot.rounded(128);
+                    uint16_t word = nf ? 0xffffu : dot.rounded(128);
+                    if (word == host_exact::ambiguous)
+                        word = lattice::dot(q_kv + g * 128, kp, 1, 128);
                     if ((word & 0x7fffu) > 0x7f7fu) {
                         unresolved = 1u;
                         word = 0u;
@@ -883,6 +920,7 @@ extern "C" int oboro_bf16_flash_attention_host(
             }
             // Stage 2: In-SMEM exact certified softmax per head.
             for (int g = 0; g < 4; ++g) {
+                uint16_t exps[1024];
                 double peak = -std::numeric_limits<double>::infinity();
                 for (int j = 0; j < n; ++j) peak = std::fmax(peak, host_exact::widen(smem_scores[g][j]));
                 double total = 0.0;
@@ -903,15 +941,16 @@ extern "C" int oboro_bf16_flash_attention_host(
                             e = 0u;
                         }
                     }
-                    smem_scores[g][j] = e;
+                    exps[j] = e;
                     total += host_exact::widen(e);
                 }
                 for (int j = 0; j < n; ++j) {
-                    double ratio = host_exact::widen(smem_scores[g][j]) / total;
+                    double ratio = host_exact::widen(exps[j]) / total;
                     double margin = host_exact::dmul_ru(8.0 * (n + 2) * 0x1p-53, ratio);
                     uint16_t lo = host_exact::round_bf16(std::fmax(0.0, host_exact::dsub_rd(ratio, margin)));
                     uint16_t hi = host_exact::round_bf16(host_exact::dadd_ru(ratio, margin));
-                    if (!(total > 0.0) || lo != hi) unresolved = 1u;
+                    if (lo != hi) lo = lattice::probability(exps, n, j, lo, hi);
+                    if (!(total > 0.0) || lo > 0x3f80u) unresolved = 1u;
                     smem_scores[g][j] = lo;
                 }
             }
@@ -932,7 +971,9 @@ extern "C" int oboro_bf16_flash_attention_host(
                             }
                         }
                     }
-                    uint16_t word = nf ? host_exact::ambiguous : dot.rounded(n);
+                    uint16_t word = nf ? 0xffffu : dot.rounded(n);
+                    if (word == host_exact::ambiguous)
+                        word = lattice::dot(smem_scores[g], v_kv + j, 128, n);
                     if ((word & 0x7fffu) > 0x7f7fu) unresolved = 1u;
                     dst_kv[g * 128 + j] = word;
                 }
@@ -2126,13 +2167,14 @@ struct FlashAttentionDot {
         }
     }
 
-    __device__ uint16_t rounded(int n) const {
-        if (nonfinite) return unresolved_word;
+    __device__ uint16_t resolved(const uint16_t *x, const uint16_t *w, int stride, int n) const {
+        if (nonfinite) return 0xffffu;
         if (greatest < 0) return 0u;
         int nbits = n > 1 ? (32 - __clz(n - 1)) : 0;
         if (greatest - least + 16 + nbits <= 53)
             return round_bf16(sum == 0.0 ? 0.0 : sum);
-        return certify(sum, 8.0 * n * n * 0x1p-53, ldexp(1.0, greatest - 252));
+        uint16_t word = certify(sum, 8.0 * n * n * 0x1p-53, ldexp(1.0, greatest - 252));
+        return word == unresolved_word ? lattice::dot(x, w, stride, n) : word;
     }
 };
 
@@ -2203,6 +2245,9 @@ __global__ void flash_attention_gqa4_kernel(const uint16_t *q_rot, int ldq, cons
                                             const int *n_dev, int capacity) {
     __shared__ uint16_t smem_q[4][128];
     __shared__ uint16_t smem_scores[4][1024];
+    // Keep exp words immutable while peers write probabilities. A rare
+    // midpoint comparison needs the entire denominator, including tiny tails.
+    __shared__ uint16_t smem_exps[4][1024];
     __shared__ uint16_t smem_v[16][128];
     __shared__ double smem_red[4][2];
     __shared__ double smem_stat[4];
@@ -2245,7 +2290,7 @@ __global__ void flash_attention_gqa4_kernel(const uint16_t *q_rot, int ldq, cons
                 dot.nonfinite |= __shfl_down_sync(0xffffffffu, dot.nonfinite, step);
             }
             if (lane == 0) {
-                uint16_t word = dot.rounded(128);
+                uint16_t word = dot.resolved(q_kv + warp * 128, k_kv, 1, 128);
                 if ((word & 0x7fffu) > 0x7f7fu) atomicExch(unresolved, 1u);
             }
         }
@@ -2288,7 +2333,7 @@ __global__ void flash_attention_gqa4_kernel(const uint16_t *q_rot, int ldq, cons
                 dot.nonfinite |= __shfl_down_sync(0xffffffffu, dot.nonfinite, step);
             }
             if (lane == 0) {
-                uint16_t word = dot.rounded(128);
+                uint16_t word = dot.resolved(smem_q[g], kp, 1, 128);
                 if ((word & 0x7fffu) > 0x7f7fu) {
                     atomicExch(unresolved, 1u);
                     word = 0u;
@@ -2333,7 +2378,7 @@ __global__ void flash_attention_gqa4_kernel(const uint16_t *q_rot, int ldq, cons
                 e = 0u;
             }
         }
-        smem_scores[gh][j] = e;
+        smem_exps[gh][j] = e;
         total = __dadd_rn(total, widen(e));
     }
 #pragma unroll
@@ -2346,11 +2391,12 @@ __global__ void flash_attention_gqa4_kernel(const uint16_t *q_rot, int ldq, cons
     total = smem_stat[gh];
 
     for (int j = gt; j < n; j += 64) {
-        double ratio = __ddiv_rn(widen(smem_scores[gh][j]), total);
+        double ratio = __ddiv_rn(widen(smem_exps[gh][j]), total);
         double margin = __dmul_ru(8.0 * (n + 2) * 0x1p-53, ratio);
         uint16_t lo = round_bf16(fmax(0.0, __dsub_rd(ratio, margin)));
         uint16_t hi = round_bf16(__dadd_ru(ratio, margin));
-        if (!(total > 0.0) || lo != hi) atomicExch(unresolved, 1u);
+        if (lo != hi) lo = lattice::probability(smem_exps[gh], n, j, lo, hi);
+        if (!(total > 0.0) || lo > 0x3f80u) atomicExch(unresolved, 1u);
         smem_scores[gh][j] = lo;
     }
     __syncthreads();
@@ -2375,10 +2421,10 @@ __global__ void flash_attention_gqa4_kernel(const uint16_t *q_rot, int ldq, cons
         }
         __syncthreads();
     }
-    uint16_t w0 = pv0.rounded(n);
+    uint16_t w0 = pv0.resolved(smem_scores[g0], v_kv + dim_j, 128, n);
     if ((w0 & 0x7fffu) > 0x7f7fu) atomicExch(unresolved, 1u);
     dst_kv[g0 * 128 + dim_j] = w0;
-    uint16_t w1 = pv1.rounded(n);
+    uint16_t w1 = pv1.resolved(smem_scores[g1], v_kv + dim_j, 128, n);
     if ((w1 & 0x7fffu) > 0x7f7fu) atomicExch(unresolved, 1u);
     dst_kv[g1 * 128 + dim_j] = w1;
 }

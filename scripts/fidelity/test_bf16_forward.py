@@ -762,6 +762,43 @@ class DeviceTests(unittest.TestCase):
                     )
                 np.testing.assert_array_equal(self.host(out_d)[b], self.host(want_row)[:4096], (n, b))
 
+    def test_flash_attention_exact_boundaries_match_generator_fallback(self):
+        p, torch = self.gen.ptr, self.torch
+        n = 8
+        q = np.zeros((1, 8, 4, 128), dtype=np.uint16)
+        k = np.zeros((1, 8, n, 128), dtype=np.uint16)
+        v = np.zeros_like(k)
+        # A QK dot with an exact tie after catastrophic cancellation.
+        q[0, 0, :, :4] = (0x5D80, 0x3F80, 0xDD80, 0x3B80)
+        k[0, 0, 0, :4] = 0x3F80
+        v[0, 0, 0] = 0x3F80
+        # P=1/8, PV halfway cases, a sticky bit, and negative underflow.
+        v[0, 1, 0, :4], v[0, 1, 2, :4] = 0x5D80, 0xDD80
+        v[0, 1, 1, :3] = (0x4100, 0x4101, 0x4100)
+        v[0, 1, 3, :3] = 0x3D00
+        v[0, 1, 4, 2], v[0, 1, 4, 3] = 1, 0x8001
+        # The registered exp table yields [1, 3*2^-133, 1, 0, ...].
+        # Dividing by a rounded denominator of 2 would give the wrong word.
+        q[0, 2, :, 0] = 0x3F80
+        k[0, 2, 1, 0], k[0, 2, 3:, 0] = 0xC481, 0xC500
+        v[0, 2, 1, 0] = 0x3F80
+        dots = ops._matmul(q, k.swapaxes(-1, -2))
+        scores = (dots & ops.SIGN) | ops._score_scale()[dots & 0x7FFF]
+        want = ops._matmul(ops._probabilities(scores), v)
+        self.assertEqual(want[0, 2, 0, 0], 1)
+
+        dq, dk, dv = self.dev(q), self.dev(k), self.dev(v)
+        scale, exp = self.dev(ops._score_scale()), self.dev(ops._unaries()[0])
+        out = torch.empty_like(dq)
+        flags = torch.zeros(1, dtype=torch.int32, device="cuda")
+        count = torch.tensor([n], dtype=torch.int32, device="cuda")
+        self.k.flash_attention(
+            p(dq), 4096, p(dk), p(dv), dk.stride(0), p(scale), p(exp),
+            p(out), 4096, p(flags), None, None, p(count), n, 1, self.stream,
+        )
+        self.assertEqual(int(flags.item()), 0)
+        np.testing.assert_array_equal(self.host(out), want)
+
     def test_residual_rmsnorm_ozaki_x_argmax_and_prefill_status_match_oracle(self):
         p, torch = self.gen.ptr, self.torch
         t, h = 5, 4096
