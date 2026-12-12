@@ -1204,6 +1204,19 @@ class Sink:
             raise self.errors[0]
 
 
+def put_prefill(torch, capture, size, sinks):
+    """Send prompt rows in order. Each queued view owns its pinned storage."""
+    # A full pageable chunk can exceed 3 GiB. Keep all reply writers busy
+    # and let the existing bounded queues limit live pinned storage.
+    for offset in range(0, size, 16):
+        for b, sink in enumerate(sinks):
+            first = b * size + offset
+            block = capture[first : first + min(16, size - offset)]
+            host = torch.empty_like(block, device="cpu", pin_memory=True)
+            host.copy_(block)
+            sink.put(host.numpy().view(np.uint16))
+
+
 def profiled(torch, label, run):
     """Under OBORO_GEN_PROFILE, print where the device and the host spend `run`."""
     if not os.environ.get("OBORO_GEN_PROFILE"):
@@ -1254,12 +1267,11 @@ def generate(graph, prompts, outs, started, chunks=None):
             f"prefill {offset}+{size}",
             lambda: graph.step(tokens, rows_at, chunk_cap, False),
         )
-        rows = chunk_cap.cpu().numpy().view(np.uint16)
+        put_prefill(torch, chunk_cap, size, sinks)
         del chunk_cap
         widths, chosen = widths.cpu().numpy(), chosen.tolist()
         for b in range(len(prompts)):
             block = slice(b * size, (b + 1) * size)
-            sinks[b].put(rows[block])
             winners[b] += chosen[block]
             grids[b].append(widths[block])
         if first_chunk_seconds is None:

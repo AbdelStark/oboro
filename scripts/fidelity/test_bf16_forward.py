@@ -13,6 +13,7 @@ import random
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 import canonical_ops as ops
 import numpy as np
@@ -154,6 +155,20 @@ class DeviceTests(unittest.TestCase):
             )
             np.testing.assert_array_equal(self.host(out), expected)
         self.assertEqual(int(self.errors.item()), 0)
+
+    def test_prefill_handoff_retains_ragged_rows_in_request_order(self):
+        # Hold every view as a slow sink would, including the final short
+        # block of each request. Reusing an in-flight allocation corrupts it.
+        for size in (1, 16, 35):
+            words = np.arange(5 * size * 128, dtype=np.uint16).reshape(5, size, 128)
+            words ^= 0x8000
+            saved = [[] for _ in words]
+            sinks = [SimpleNamespace(put=rows.append) for rows in saved]
+            src = self.dev(words.reshape(-1, 128))
+            self.gen.put_prefill(self.torch, src, size, sinks)
+            src.zero_()
+            for expected, blocks in zip(words, saved, strict=True):
+                np.testing.assert_array_equal(np.concatenate(blocks), expected)
 
     def test_rmsnorm(self):
         p = self.gen.ptr
