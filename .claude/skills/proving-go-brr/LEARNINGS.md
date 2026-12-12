@@ -353,3 +353,18 @@ Retain the registry, request pins, positions and changed K registry too.
 Always copy a part before applying a tamper. CPU-only Slurm job 2048
 replayed the full 15,008,491,520-byte public receipt on the same host
 as job 2042. Both emitted the same 50,836,502-byte native report.
+
+### H100 single-tile probes with 5,115 positions, 2026-12-12
+
+- Blocking waits remain the default. Spinning shortened product descent
+  but slowed the whole synthetic tile. One 64-bit atomic addition per
+  block and limb removed nearly half the descent time at 1,024 rows.
+  The bound only applies after every block reduces to a canonical
+  residue and contributes once, with at most 1,024 blocks.
+- Add the two host query times within each run before taking a median.
+  At step 2042.19 the result was 295.93 ms. Summing the separate
+  medians gave 291.31 ms in the initial estimate. The difference
+  does not alter the ranking.
+- A fixed-salt tile matches a CPU proof byte for byte. A complete
+  publication must draw fresh salts, compare only its deterministic
+  OBRY frames and verify all openings independently.

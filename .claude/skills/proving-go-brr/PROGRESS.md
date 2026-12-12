@@ -975,3 +975,40 @@ single lane if the device has headroom, with identical claims and fresh
 salts. Inspect prefill and decode kernels too. The full five-request
 session must pass separately. DerivedRoofline,
 measured_hardware_claims_permitted=false.
+
+### H100 diagnostic · rounding and query preparation
+
+Job 2042 on h100-sxm-1 issued 66 instrumented single-tile proofs.
+All 66 matched the CPU SHA-512 digests for the same synthetic
+weights and fixture salts, passed verification and rejected a changed
+OBRS. The combined build passed the 169 negative controls, seven
+resident tests, device parity and nine other device tests. No release
+uses those test salts. See
+`docs/measurements/h100-windowed-rounding-diagnostics.json`.
+
+Each comparison below used two processes per revision in ABBA order,
+three proofs per process. Values are median elapsed milliseconds.
+The timing probes have their own revisions and are absent from this
+release. Other CPU work shared the host. All rows are unverified for
+CO-9.
+
+| Step | Change | Phase | Phase before → after | Tile before → after |
+| --- | --- | --- | ---: | ---: |
+| 2042.21 | Spin on CPU | Product descent | 533.15 → 480.09 | 4,100.97 → 4,173.48 |
+| 2042.23 | Reuse scratch | Both host query preparations | 298.64 → 111.83 | 4,249.76 → 4,018.73 |
+| 2042.24 | Checked 64-bit sums | Product descent | 528.80 → 279.39 | 4,165.86 → 3,860.47 |
+| 2042.26 | Combined, 1,024 rows | Rounding proof | 1,453.52 → 1,058.64 | 4,119.58 → 3,618.58 |
+| 2042.26 | Combined, 128 rows | Rounding proof | 271.42 → 212.04 | 876.41 → 788.82 |
+
+- At step 2042.19, the range products including query preparation
+  exceeded the predicted half of rounding time at both shapes
+  (62.2% and 61.7%, median per-proof fractions). The spin test missed
+  the predicted 15% reduction and lost on elapsed time. Keep blocking.
+- Scratch reuse beat the predicted 2× and the checked reduction beat
+  the predicted 25% reduction in descent. At 1,024 rows the combined
+  tile took 12.2% less time, clearing the 10% prediction. Construction
+  alone fell from 324.74 to 193.78 ms, less than on the CPU-only input.
+- Rank changes with the real projection mix. The synthetic 1,024-row
+  fixture charges more to witness PCS than to rounding. In the actual
+  one-lane release at 41e1b79 the order is reversed. Check whether
+  concurrency helps before spending more time on isolated trees.

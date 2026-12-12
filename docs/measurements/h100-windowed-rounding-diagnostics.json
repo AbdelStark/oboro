@@ -1,0 +1,380 @@
+{
+  "kind": "windowed_bf16_tile_diagnostics",
+  "schema_version": 1,
+  "date_utc": "2026-12-12",
+  "evidence_class": "cuda_synthetic_tile",
+  "measured_hardware_claims_permitted": false,
+  "full_session_gates": "unverified",
+  "job_id": 2042,
+  "node": "h100-sxm-1",
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "gpus": 1,
+  "driver": "580.196.07",
+  "nvcc": "12.8.93",
+  "rust": "1.95.0",
+  "cpus": 16,
+  "affinity": "68-75,180-186",
+  "cpu_model": "Intel Xeon Platinum 8480CL",
+  "arch": "sm_90a",
+  "target_cpu": "x86-64-v4",
+  "scope": "Instrumented wall time for one synthetic tile on the allocated device. Other CPU work, including full-receipt rejection checks, shared this host. Single process at nice 10. No end-to-end performance claim.",
+  "protocol": "Public BF16. OBRY v2, OBRS v6, OBPO v3. Synthetic weights, five replies and 160 cohorts. Registration and exact contraction precede the timed proof. Includes both openings. Verification timed separately.",
+  "salts": "Fixed fixture salts solely for the byte comparison against the CPU. The normal issuer continues to draw fresh salts.",
+  "build": "RUSTFLAGS='-C target-cpu=x86-64-v4' OBORO_CUDA_ARCH=sm_90a cargo build --locked --offline --release -p oboro --features cuda,simd-sha512 --example succinct_rounding_bench",
+  "run": "succinct_rounding_bench --activation-fixture docs/measurements/llama31-8b-layer0-q/input.bf16 --session-rows ROWS --session-digits DIGITS",
+  "fixture_sha512": "ddd7ad2bf8d4fa4c0991aa8a5f61a84149aeea33caa121c544a67c59f8b65fb7480f98910b3ec5eb2a8965c0d298de44f41c97401bffbaf92d11c466ffb2de95",
+  "ordering": "Initial probe has three proofs per shape. Each comparison uses base, candidate, candidate, base, with three proofs per process and shape. All controls use the initial instrumented revision. Instrumentation is absent from production.",
+  "metrics": "Medians of per-proof elapsed milliseconds. Nested phases overlap with their parents. Queries sum the two host preparations per proof. Range includes queries and both products. Descent is inside those products. Fractions use the median of per-proof ratios. The proof timer is not a sum of medians.",
+  "integrity": {
+    "cpu_reference_build": "Initial commit without the cuda feature, same shapes and test salts",
+    "reference": {
+      "1024": {
+        "rows": 1024,
+        "digits": 5,
+        "k": 4096,
+        "positions": 5115,
+        "window_log": 21,
+        "windows": 3,
+        "obry": 7096465,
+        "obrs": 4570698,
+        "obpo": 3325392,
+        "bytes": 14992555,
+        "interactive_bits": 372.87,
+        "obry_sha512": "dffaa4304f6d90e9094c3e94b5bf0d0ee73c204cc2e7b9ff41819d6c74bc265e44129d65a6f117b74be35977b0316e66d4409541173609379179d829fea0db81",
+        "sha512": "a0a67dcf478052235b09b7f11f79063641e8bc6432d6a63ec782917a304f18568a603446de253e3d920c708892beb7bd1d12e7a6195a4bedb1d40aaff2b4cc4f"
+      },
+      "128": {
+        "rows": 128,
+        "digits": 6,
+        "k": 4096,
+        "positions": 5115,
+        "window_log": 21,
+        "windows": 1,
+        "obry": 889211,
+        "obrs": 3218748,
+        "obpo": 2925329,
+        "bytes": 7033288,
+        "interactive_bits": 373.04,
+        "obry_sha512": "0d4fd8e5a1469af992c4e5f94242ec1fc01889fedc6807ae9c332cf5c405c7a3f36c9ac5e606e0d823906b3206dedb3bf645ed8d098f225bd42d746cf66c40f3",
+        "sha512": "1a26e8928e534cc547e5d73cd809a77a01ffee5daa65da2a1c7b26539ef2ba67087e13e6c00dd2d73d66dc7a8714ff53c0f5335809ca6db7c5bb8b2eaf67c96c"
+      }
+    },
+    "receipt_sha512_matches": 66,
+    "verified": 66,
+    "changed_obrs_rejected": 66,
+    "combined_cuda_tests": {
+      "negative_controls": 169,
+      "resident": 7,
+      "device_parity": 1,
+      "other_device_tests": 9
+    }
+  },
+  "variants": {
+    "spin": "Spin instead of blocking during synchronization. Rejected.",
+    "scratch": "Reuse the padded query allocation across ranges and windows.",
+    "reduce": "Accumulate canonical CTA outputs in checked u64 sums.",
+    "combined": "Carry columns, scratch and reduction. Default blocking policy."
+  },
+  "underlying_commits": {
+    "base": "77fcfd0284dfc19fce2f0033421ce6cac4f049da",
+    "scratch": "c558cf114fb11f380d9ca00407aa561fbde32961",
+    "reduce": "2177024f59be0234391b18248be98fa06c17c314",
+    "combined": "0fc7aa8654fbda64e506e1cb345e957b7c6ef094"
+  },
+  "probes": {
+    "initial": {
+      "commit": "6a41a144c33387f37f4475b739f0ae5c0be4e6f9",
+      "step": 19,
+      "128": {
+        "trials": 3,
+        "prove_ms": [941.12, 864.611, 901.57],
+        "median_ms": {
+          "prove": 901.57,
+          "verify": 200.216,
+          "build": 47.149,
+          "rounding": 278.944,
+          "queries": 47.593,
+          "descent": 111.126,
+          "range_with_queries": 171.726,
+          "unified": 54.208,
+          "terminal": 13.856,
+          "quad_init": 8.731,
+          "quad_reduce": 13.232,
+          "quad_combine": 5.433,
+          "witness_commit": 130.662,
+          "witness_open": 125.954,
+          "weight_open": 181.763
+        },
+        "median_product_fraction": 0.62181
+      },
+      "1024": {
+        "trials": 3,
+        "prove_ms": [4380.449, 4321.874, 4120.74],
+        "median_ms": {
+          "prove": 4321.874,
+          "verify": 501.579,
+          "build": 320.406,
+          "rounding": 1472.634,
+          "queries": 295.927,
+          "descent": 532.664,
+          "range_with_queries": 909.066,
+          "unified": 296.381,
+          "terminal": 69.614,
+          "quad_init": 49.089,
+          "quad_reduce": 25.995,
+          "quad_combine": 73.784,
+          "witness_commit": 1111.436,
+          "witness_open": 921.806,
+          "weight_open": 198.151
+        },
+        "median_product_fraction": 0.61665
+      }
+    },
+    "spin": {
+      "commit": "4f793b5cc22d0e83f3750c8eaa2d295f030b7ad8",
+      "step": 21,
+      "1024": {
+        "base": {
+          "trials": 6,
+          "prove_ms": [4226.318, 4078.927, 4033.711, 4225.71, 4098.219, 4103.716],
+          "median_ms": {
+            "prove": 4100.9675,
+            "verify": 485.287,
+            "build": 310.888,
+            "rounding": 1459.036,
+            "queries": 293.5505,
+            "descent": 533.146,
+            "range_with_queries": 901.399,
+            "unified": 293.0765,
+            "terminal": 68.3935,
+            "quad_init": 48.5075,
+            "quad_reduce": 26.1665,
+            "quad_combine": 71.354,
+            "witness_commit": 1052.577,
+            "witness_open": 916.0175,
+            "weight_open": 188.986
+          },
+          "median_product_fraction": 0.61768
+        },
+        "candidate": {
+          "trials": 6,
+          "prove_ms": [4174.527, 4172.44, 4018.607, 4380.214, 4251.941, 4022.094],
+          "median_ms": {
+            "prove": 4173.4835,
+            "verify": 486.45,
+            "build": 345.034,
+            "rounding": 1467.1485,
+            "queries": 290.9805,
+            "descent": 480.089,
+            "range_with_queries": 850.7295,
+            "unified": 300.7005,
+            "terminal": 68.215,
+            "quad_init": 46.8295,
+            "quad_reduce": 25.7415,
+            "quad_combine": 70.2595,
+            "witness_commit": 1052.3515,
+            "witness_open": 899.2275,
+            "weight_open": 193.6265
+          },
+          "median_product_fraction": 0.59732
+        }
+      }
+    },
+    "scratch": {
+      "commit": "606162b69d783d16fbbeeaac5fee5912991bc8aa",
+      "step": 23,
+      "1024": {
+        "base": {
+          "trials": 6,
+          "prove_ms": [4350.692, 4078.336, 4124.975, 4301.823, 4331.077, 4197.691],
+          "median_ms": {
+            "prove": 4249.757,
+            "verify": 489.278,
+            "build": 340.1915,
+            "rounding": 1490.424,
+            "queries": 298.6355,
+            "descent": 531.1245,
+            "range_with_queries": 906.0335,
+            "unified": 295.5325,
+            "terminal": 70.426,
+            "quad_init": 48.126,
+            "quad_reduce": 26.3885,
+            "quad_combine": 73.0115,
+            "witness_commit": 1065.4375,
+            "witness_open": 915.548,
+            "weight_open": 196.8505
+          },
+          "median_product_fraction": 0.61315
+        },
+        "candidate": {
+          "trials": 6,
+          "prove_ms": [4074.641, 4134.558, 3962.809, 4086.114, 3956.335, 3906.995],
+          "median_ms": {
+            "prove": 4018.725,
+            "verify": 481.068,
+            "build": 302.848,
+            "rounding": 1290.5385,
+            "queries": 111.8315,
+            "descent": 529.804,
+            "range_with_queries": 719.932,
+            "unified": 295.4685,
+            "terminal": 66.9635,
+            "quad_init": 55.928,
+            "quad_reduce": 26.571,
+            "quad_combine": 72.0645,
+            "witness_commit": 1065.084,
+            "witness_open": 912.507,
+            "weight_open": 188.6275
+          },
+          "median_product_fraction": 0.56062
+        }
+      }
+    },
+    "reduce": {
+      "commit": "fef7b021a15fa8a79af20e18c06095e6fca3ea1b",
+      "step": 24,
+      "1024": {
+        "base": {
+          "trials": 6,
+          "prove_ms": [4249.7, 4218.823, 4112.907, 4238.349, 4040.921, 4039.021],
+          "median_ms": {
+            "prove": 4165.865,
+            "verify": 489.482,
+            "build": 323.9175,
+            "rounding": 1452.676,
+            "queries": 292.6875,
+            "descent": 528.797,
+            "range_with_queries": 895.5855,
+            "unified": 290.5605,
+            "terminal": 68.6525,
+            "quad_init": 48.022,
+            "quad_reduce": 26.4405,
+            "quad_combine": 72.075,
+            "witness_commit": 1058.795,
+            "witness_open": 904.4105,
+            "weight_open": 190.6695
+          },
+          "median_product_fraction": 0.61724
+        },
+        "candidate": {
+          "trials": 6,
+          "prove_ms": [4002.886, 3824.1, 3846.764, 3966.388, 3845.759, 3874.166],
+          "median_ms": {
+            "prove": 3860.465,
+            "verify": 482.44,
+            "build": 335.434,
+            "rounding": 1201.706,
+            "queries": 287.1885,
+            "descent": 279.3935,
+            "range_with_queries": 641.0785,
+            "unified": 293.831,
+            "terminal": 67.178,
+            "quad_init": 48.7565,
+            "quad_reduce": 26.505,
+            "quad_combine": 70.515,
+            "witness_commit": 1056.697,
+            "witness_open": 898.897,
+            "weight_open": 192.003
+          },
+          "median_product_fraction": 0.53486
+        }
+      }
+    },
+    "combined": {
+      "commit": "69f00e8ab330b4e3273a9474500b56fb1cb6f960",
+      "step": 26,
+      "128": {
+        "base": {
+          "trials": 6,
+          "prove_ms": [931.223, 847.081, 878.029, 926.881, 834.798, 874.789],
+          "median_ms": {
+            "prove": 876.409,
+            "verify": 197.0855,
+            "build": 45.797,
+            "rounding": 271.422,
+            "queries": 47.1955,
+            "descent": 110.6735,
+            "range_with_queries": 170.708,
+            "unified": 53.0145,
+            "terminal": 12.982,
+            "quad_init": 7.672,
+            "quad_reduce": 13.1925,
+            "quad_combine": 4.7385,
+            "witness_commit": 129.3765,
+            "witness_open": 124.1375,
+            "weight_open": 175.193
+          },
+          "median_product_fraction": 0.62845
+        },
+        "candidate": {
+          "trials": 6,
+          "prove_ms": [829.597, 751.933, 742.96, 829.292, 765.834, 811.811],
+          "median_ms": {
+            "prove": 788.8225,
+            "verify": 194.5,
+            "build": 20.8125,
+            "rounding": 212.039,
+            "queries": 31.5925,
+            "descent": 62.7295,
+            "range_with_queries": 107.1755,
+            "unified": 52.1525,
+            "terminal": 12.503,
+            "quad_init": 10.716,
+            "quad_reduce": 13.217,
+            "quad_combine": 6.435,
+            "witness_commit": 132.847,
+            "witness_open": 124.145,
+            "weight_open": 177.9825
+          },
+          "median_product_fraction": 0.50569
+        }
+      },
+      "1024": {
+        "base": {
+          "trials": 6,
+          "prove_ms": [4261.216, 4158.182, 4063.476, 4234.665, 4080.974, 4070.379],
+          "median_ms": {
+            "prove": 4119.578,
+            "verify": 486.928,
+            "build": 324.7415,
+            "rounding": 1453.5175,
+            "queries": 293.0885,
+            "descent": 526.572,
+            "range_with_queries": 896.22,
+            "unified": 290.7835,
+            "terminal": 67.888,
+            "quad_init": 47.77,
+            "quad_reduce": 26.3805,
+            "quad_combine": 68.704,
+            "witness_commit": 1059.14,
+            "witness_open": 903.5065,
+            "weight_open": 187.961
+          },
+          "median_product_fraction": 0.61628
+        },
+        "candidate": {
+          "trials": 6,
+          "prove_ms": [3597.784, 3712.546, 3602.005, 3634.674, 3692.895, 3602.485],
+          "median_ms": {
+            "prove": 3618.5795,
+            "verify": 473.3805,
+            "build": 193.7795,
+            "rounding": 1058.644,
+            "queries": 108.8745,
+            "descent": 279.0005,
+            "range_with_queries": 465.1685,
+            "unified": 298.5695,
+            "terminal": 64.488,
+            "quad_init": 58.873,
+            "quad_reduce": 26.465,
+            "quad_combine": 76.174,
+            "witness_commit": 1076.715,
+            "witness_open": 940.605,
+            "weight_open": 192.991
+          },
+          "median_product_fraction": 0.4418
+        }
+      }
+    }
+  }
+}
