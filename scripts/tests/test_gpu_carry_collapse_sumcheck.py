@@ -794,6 +794,40 @@ class GpuCarryCollapseSumcheckTests(unittest.TestCase):
                     ref_v3[5][t] = ext_add(ref_v3[5][t], ext_mul(eqt[t], gd[t]))
             self.assertEqual(got_v3, [x for s in ref_v3 for x in s], f"unified v3 rn mismatch u={u_limbs} half={half}")
 
+    def test_unified_grouped_loads_and_scalar_embedding(self):
+        rng = random.Random(0xCC5C0230)
+        half, u = 2, 2
+        rows = 2 * half
+        ext_words = [rng.randrange(P) for _ in range((8 + 2 * u) * rows * 16)]
+        ext = (ctypes.c_uint32 * len(ext_words))(*ext_words)
+        for v3 in (0, 1):
+            # Lifting an M31 pair into the constant extension limb must give
+            # identical messages through the six-interpolation path.
+            count = 2 + u + v3
+            edges = (0, 1, P - 1, P // 2, P - 2)
+            scalars = [edges[i % len(edges)] for i in range(count * rows)]
+            lifted = flatten_exts([ext_from_m31(x) for x in scalars])
+            expected = None
+            for round0, words, width in ((1, scalars, 1), (0, lifted, 16)):
+                wit = (ctypes.c_uint32 * len(words))(*words)
+                out = (ctypes.c_uint32 * ((15 + 3 * v3) * 16))()
+                args = (ext, wit, out, half, u, 2 * v3 + round0, 1)
+                self.assertEqual(self._lib.run_unified_cubic(*args), 0)
+                if expected is None:
+                    expected = list(out)
+                else:
+                    self.assertEqual(list(out), expected)
+
+                # Exercise the last lane of each grouped input in the second
+                # grid-stride iteration, including the optional third pair.
+                for buf, stride in ((ext, rows * 16), (wit, rows * width)):
+                    for i in range(stride - 1, len(buf), stride):
+                        saved, buf[i] = buf[i], P
+                        self.assertNotEqual(self._lib.run_unified_cubic(*args), 0, (v3, round0, i))
+                        buf[i] = saved
+                self.assertEqual(self._lib.run_unified_cubic(*args), 0)
+                self.assertEqual(list(out), expected)
+
     def test_logup_gkr_tree_cubic_fold0_and_quad_round_exact(self):
         rng = random.Random(0xCC5C0003)
         alpha = rand_ext(rng)
@@ -1000,6 +1034,7 @@ class GpuCarryCollapseSumcheckTests(unittest.TestCase):
             self.assertNotIn(forbidden, src)
         self.assertIn("unified_interpolate(products, 6u)", src)
         self.assertIn("unified_interpolate(acc_lo, num_streams)", src)
+        self.assertIn("cc_volatile_zero_u32<3u * 32u>(pairs)", src)
         self.assertIn("cc_volatile_zero_u32<6u * 63u>(products)", src)
         for plane in ("acc_lo", "acc_mid", "acc_hi"):
             self.assertIn(f"cc_volatile_zero_u32<18u * 63u>({plane})", src)
