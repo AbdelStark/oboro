@@ -325,8 +325,8 @@ fn main() -> Result<()> {
         if matches!(stage.as_str(), "block-joint" | "generation" | "reply-group") {
             return joint::run(rest, stage);
         }
-        if stage == "reply" {
-            return joint::run_session(rest);
+        if matches!(stage.as_str(), "reply" | "reply-windowed") {
+            return joint::run_session(rest, stage == "reply-windowed");
         }
         if stage == "block-arithmetic" {
             return arithmetic::run(rest);
