@@ -403,3 +403,21 @@ The skill's 100x rung remains open. All estimates below are
   Twenty Python tests passed. A first run with claims.status=reference
   does not establish same-format parity. fb70e63 has offline device
   coverage only. No H100 result.
+
+### 2026-12-12 · brr/session-rounding · product-only range trees
+
+- Profile before the change. Instrumented 0f5e30a on M4 Max, 128 rows,
+  5,115 positions, six digits. One CPU sample, proving 2,319.7 ms.
+  Fraction trees took 808.4 + 313.5 ms, unified 321.6 ms, commitment
+  270.6 ms, both openings about 301 ms, fold 59 ms, carry 47 ms.
+  Verification 250.8 ms. Its proof SHA-512 matched the uninstrumented
+  run. This puts a 1.94x CPU proving ceiling on deleting range work.
+  GPU time remains unknown.
+- OBORO-RFC-0018 hypothesis. Replace the fraction tree with a product
+  tree, and three or four transmitted cubic values with two quadratic
+  coefficients using the exact weighted endpoint identity. Expected
+  roughly half of tree memory and wire, about 150–190 MB saved in
+  4,032 windows, at least 1.7x faster range proving and 20% faster
+  proving on the same host tile if overheads stay small. Compare
+  interleaved clean builds. Keep all existing v2 paths and the
+  registered weight schedule to isolate this effect. No GPU score.
