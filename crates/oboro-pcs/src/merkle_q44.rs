@@ -1146,7 +1146,10 @@ pub fn hash_salted_leaves_row_major(
 ) {
     let rows = active_rows as usize;
     let domain = leaves.len();
-    assert!(rows > 0 && domain > 0);
+    assert!(
+        (1..=oboro_core::WireLimits::default().max_active_rows).contains(&active_rows)
+            && domain > 0
+    );
     assert_eq!(salts.len(), domain);
     assert_eq!(evaluations.len() % domain, 0);
     assert!(evaluations.len() / domain <= rows);

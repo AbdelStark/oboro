@@ -1385,6 +1385,7 @@ impl Bf16ProjectionAnchor {
         let mut served = Vec::new();
         let mut digests = Vec::with_capacity(cohorts.len());
         for c in cohorts {
+            super::wire::check_size(c.obry.len(), cap)?;
             let digest = obry_v2_frame_digest(c.obry);
             if digest != c.pinned_obry_digest {
                 return Err(invalid(
@@ -1490,8 +1491,7 @@ impl Bf16ProjectionAnchor {
                             reason: "failed to construct weight opening vectors",
                         },
                     )?;
-                let folded = backend
-                    .tensor_core_split_gemv_ext16(&w_rows, packed_weights, w_cols.len())
+                let folded = checked_weight_gemv(backend, &w_rows, packed_weights, w_cols.len())
                     .map_err(|_| oboro_ir::IrError::InvalidCqis {
                         reason: "weight split GEMV failed",
                     })?;

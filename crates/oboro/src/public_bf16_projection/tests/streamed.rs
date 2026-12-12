@@ -24,6 +24,19 @@ impl GpuKernelBackend for Streaming {
         CpuReferenceGpuBackend.tensor_core_split_gemv_ext12(x, w, cols)
     }
 
+    fn tensor_core_split_gemv_ext16(
+        &self,
+        x: &[F],
+        w: &[i8],
+        cols: usize,
+    ) -> Result<Vec<F>, CudaError> {
+        let mut out = CpuReferenceGpuBackend.tensor_core_split_gemv_ext16(x, w, cols)?;
+        if self.tamper {
+            out.pop();
+        }
+        Ok(out)
+    }
+
     fn lazy_dot_m31(&self, x: &[M31], y: &[M31]) -> M31 {
         CpuReferenceGpuBackend.lazy_dot_m31(x, y)
     }
@@ -229,5 +242,18 @@ fn h100_two_streamed_successors_match_host() {
     assert_eq!(
         proof_for(&gpu, &levels).unwrap(),
         proof_for(&CpuReferenceGpuBackend, &levels).unwrap()
+    );
+}
+
+#[test]
+fn short_device_fold_fails_before_weight_dot() {
+    let bad = Streaming {
+        tamper: true,
+        ..Streaming::default()
+    };
+    assert!(checked_weight_gemv(&bad, &[F::ONE], &[1; 4], 4).is_err());
+    assert_eq!(
+        checked_weight_gemv(&Streaming::default(), &[F::ONE], &[1; 4], 4).unwrap(),
+        [F::ONE; 4]
     );
 }

@@ -440,6 +440,22 @@ impl SourceColumns for (&Bf16ResidentSource, &dyn GpuKernelBackend) {
     }
 }
 
+#[cfg(feature = "proving")]
+fn checked_weight_gemv(
+    backend: &dyn GpuKernelBackend,
+    rows: &[F],
+    packed: &[i8],
+    width: usize,
+) -> Result<Vec<F>, oboro_cuda::CudaError> {
+    let folded = backend.tensor_core_split_gemv_ext16(rows, packed, width)?;
+    if folded.len() != width {
+        return Err(oboro_cuda::CudaError::InvalidKernelShape {
+            reason: "weight GEMV output width disagrees with tile",
+        });
+    }
+    Ok(folded)
+}
+
 /// Open a public projection using the backend's Circle encoding route.
 /// Only large nonterminal successors can use the two-pass device path.
 #[cfg(feature = "proving")]
@@ -515,7 +531,7 @@ impl Prepared {
             .into());
         }
         let started = profile::start();
-        let folded = backend.tensor_core_split_gemv_ext16(&rows, packed_weights, weights.len())?;
+        let folded = checked_weight_gemv(backend, &rows, packed_weights, weights.len())?;
         profile::add(profile::WEIGHT_GEMV, started);
         // The claimed value is what the weights open to, rows^T W columns. The
         // verifier computes it from the published claims and rejects any difference,

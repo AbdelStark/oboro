@@ -885,8 +885,7 @@ impl Bf16ProjectionAnchor {
                             reason: "failed to construct Stage B weight opening vectors",
                         },
                     )?;
-                let folded = backend
-                    .tensor_core_split_gemv_ext16(&w_rows, packed_weights, w_cols.len())
+                let folded = checked_weight_gemv(backend, &w_rows, packed_weights, w_cols.len())
                     .map_err(|_| oboro_ir::IrError::InvalidCqis {
                         reason: "Stage B weight split GEMV failed",
                     })?;
@@ -1271,8 +1270,7 @@ impl Bf16ProjectionAnchor {
                             reason: "failed to construct Stage B v3 weight opening vectors",
                         },
                     )?;
-                let folded = backend
-                    .tensor_core_split_gemv_ext16(&w_rows, packed_weights, w_cols.len())
+                let folded = checked_weight_gemv(backend, &w_rows, packed_weights, w_cols.len())
                     .map_err(|_| oboro_ir::IrError::InvalidCqis {
                         reason: "Stage B v3 weight split GEMV failed",
                     })?;

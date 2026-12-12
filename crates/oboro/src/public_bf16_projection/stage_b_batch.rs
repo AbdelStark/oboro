@@ -535,11 +535,11 @@ pub fn prove_stage_b_chunk(
                 .map_err(|_| oboro_ir::IrError::InvalidCqis {
                     reason: "failed to construct Stage B batch weight opening vectors",
                 })?;
-                let folded = backend
-                    .tensor_core_split_gemv_ext16(&w_rows, tile.packed_weights, w_cols.len())
-                    .map_err(|_| oboro_ir::IrError::InvalidCqis {
-                        reason: "Stage B batch weight split GEMV failed",
-                    })?;
+                let folded =
+                    checked_weight_gemv(backend, &w_rows, tile.packed_weights, w_cols.len())
+                        .map_err(|_| oboro_ir::IrError::InvalidCqis {
+                            reason: "Stage B batch weight split GEMV failed",
+                        })?;
                 let v_w_t = F::dot(&folded, &w_cols);
                 sum += eq_tile[t] * pad_scale * v_w_t;
                 per_tile.push(TileOpening {
@@ -1109,8 +1109,7 @@ pub fn prove_stage_b_chunk_batched(
                     reason: "failed to construct Stage B batched weight opening factors",
                 })?;
                 let col_len = 1usize << tile.anchor.levels[0].log_cols;
-                let folded = backend
-                    .tensor_core_split_gemv_ext16(&w_rows, tile.packed_weights, col_len)
+                let folded = checked_weight_gemv(backend, &w_rows, tile.packed_weights, col_len)
                     .map_err(|_| oboro_ir::IrError::InvalidCqis {
                         reason: "Stage B batched weight split GEMV failed",
                     })?;
@@ -1722,11 +1721,11 @@ pub fn prove_stage_b_chunk_v3<B: GpuKernelBackend>(
                 .map_err(|_| oboro_ir::IrError::InvalidCqis {
                     reason: "failed to construct Stage B v3 batch weight opening vectors",
                 })?;
-                let folded = backend
-                    .tensor_core_split_gemv_ext16(&w_rows, tile.packed_weights, w_cols.len())
-                    .map_err(|_| oboro_ir::IrError::InvalidCqis {
-                        reason: "Stage B v3 batch weight split GEMV failed",
-                    })?;
+                let folded =
+                    checked_weight_gemv(backend, &w_rows, tile.packed_weights, w_cols.len())
+                        .map_err(|_| oboro_ir::IrError::InvalidCqis {
+                            reason: "Stage B v3 batch weight split GEMV failed",
+                        })?;
                 let v_w_t = F::dot(&folded, &w_cols);
                 sum += eq_tile[t] * pad_scale * v_w_t;
                 per_tile.push(TileOpening {
@@ -2217,8 +2216,7 @@ pub fn prove_stage_b_chunk_v3_batched<B: GpuKernelBackend>(
                     reason: "failed to construct Stage B v3 batched weight opening factors",
                 })?;
                 let col_len = 1usize << tile.anchor.levels[0].log_cols;
-                let folded = backend
-                    .tensor_core_split_gemv_ext16(&w_rows, tile.packed_weights, col_len)
+                let folded = checked_weight_gemv(backend, &w_rows, tile.packed_weights, col_len)
                     .map_err(|_| oboro_ir::IrError::InvalidCqis {
                         reason: "Stage B v3 batched weight split GEMV failed",
                     })?;

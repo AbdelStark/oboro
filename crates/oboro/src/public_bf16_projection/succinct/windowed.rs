@@ -349,12 +349,8 @@ impl Factors {
     ) -> Result<(Vec<F>, Vec<F>), OboroError> {
         let width = self.inputs[0].len();
         let cols = self.outer.len() * width;
-        let folded = backend
-            .tensor_core_split_gemv_ext16(&self.rows, packed, cols)
+        let folded = checked_weight_gemv(backend, &self.rows, packed, cols)
             .map_err(oboro_prover::ProverError::from)?;
-        if folded.len() != cols {
-            return Err(invalid("weight GEMV output width disagrees with tile"));
-        }
         let mut projected = vec![F::ZERO; width];
         for (row, &factor) in folded.chunks_exact(width).zip(&self.outer) {
             F::add_scaled_slice(&mut projected, row, factor);

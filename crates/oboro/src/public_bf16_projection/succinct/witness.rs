@@ -129,7 +129,15 @@ fn strips<'a>(
     cols: &[&'a [M31]],
     padded: usize,
     level: &LigeritoLevelSpec,
+    leaves: usize,
 ) -> Result<Vec<&'a [M31]>, OboroError> {
+    let log = level
+        .log_cols
+        .checked_add(level.blowup_bits)
+        .ok_or_else(|| invalid("witness domain overflow"))?;
+    if !(1..=30).contains(&log) || level.blowup_bits == 0 || leaves != (1usize << log) {
+        return Err(invalid("witness salt count disagrees with FFT domain"));
+    }
     let width = 1usize
         .checked_shl(level.log_cols)
         .ok_or_else(|| invalid("witness width overflow"))?;
@@ -141,7 +149,7 @@ fn strips<'a>(
             .checked_next_power_of_two()
             .and_then(|n| n.checked_mul(padded.div_ceil(width)))
             != 1usize.checked_shl(level.log_rows)
-        || level.log_rows > 16
+        || level.log_rows > WireLimits::default().max_active_rows.ilog2()
     {
         return Err(invalid("witness strips disagree with PCS geometry"));
     }
@@ -159,7 +167,7 @@ pub(in crate::public_bf16_projection) fn commit_m31_columns_matrix(
     let level = levels
         .first()
         .ok_or_else(|| invalid("missing witness PCS level"))?;
-    let strips = strips(cols, padded, level)?;
+    let strips = strips(cols, padded, level, base_salts.len())?;
     let source = HostRows::encode(level, &strips)?;
     let tree = source.commit(id, base_salts)?;
     let encoded_columns = source.columns(source.domain, |i| i);
@@ -196,7 +204,7 @@ impl<'a> WitnessSource<'a> {
         id: u32,
         base_salts: Vec<[u8; 64]>,
     ) -> Result<Self, OboroError> {
-        let strips = strips(cols, padded, level)?;
+        let strips = strips(cols, padded, level, base_salts.len())?;
         let encoded = Box::new(HostRows::encode(level, &strips)?);
         let tree = encoded.commit(id, base_salts)?;
         Ok(Self {
@@ -250,7 +258,7 @@ mod tests {
             })
             .collect();
         let columns: Vec<_> = inputs.iter().map(Vec::as_slice).collect();
-        let strips = strips(&columns, 256, &level).unwrap();
+        let strips = strips(&columns, 256, &level, 256).unwrap();
         let source = HostRows::encode(&level, &strips).unwrap();
         let salts: Vec<_> = (0..256).map(|i| [i as u8; 64]).collect();
         let mut expected = vec![vec![M31::ZERO; 32]; 256];
@@ -271,6 +279,12 @@ mod tests {
             assert_eq!(tree.open(id).unwrap(), reference.open(id).unwrap());
         }
         assert!(source.select(&[256]).is_err());
+        let oversized = LigeritoLevelSpec {
+            log_cols: 28,
+            log_rows: 3,
+            ..level
+        };
+        assert!(commit_m31_columns_matrix(&columns, 256, &[oversized], 41, vec![]).is_err());
         assert!(commit_m31_columns_matrix(&columns, 128, &[level], 41, salts).is_err());
     }
 }

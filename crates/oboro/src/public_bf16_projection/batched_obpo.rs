@@ -527,8 +527,7 @@ pub fn prove_batched_obpo(
             owned_folded.push(None);
             pre
         } else {
-            let computed =
-                backend.tensor_core_split_gemv_ext16(&rows, tile.packed_weights, col_len)?;
+            let computed = checked_weight_gemv(backend, &rows, tile.packed_weights, col_len)?;
             owned_folded.push(Some(computed));
             owned_folded
                 .last()

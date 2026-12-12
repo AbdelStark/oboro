@@ -1360,8 +1360,7 @@ pub fn prove_stage_b_chained_layer(
                 }
             }
             let phys_cols = lo_len * k_pow2;
-            let w_folded = backend
-                .tensor_core_split_gemv_ext16(&w_rows, packed_weights, phys_cols)
+            let w_folded = checked_weight_gemv(backend, &w_rows, packed_weights, phys_cols)
                 .map_err(|_| oboro_ir::IrError::InvalidCqis {
                     reason: "Stage B chain weight split GEMV failed",
                 })?;
