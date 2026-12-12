@@ -1525,3 +1525,72 @@ fn nc17_16_lookup_dimensions_checked_before_row_expansion() {
         .lookup_lengths(usize::MAX, 7, 3)
         .is_err());
 }
+
+#[test]
+fn nc26_1_window_claim_shifts_and_late_fold_messages_rejected() {
+    use oboro::ir::native_fp::carry_collapse::{
+        eval_mle_m31_lsb, prove_windowed_bf16_rounding, verify_windowed_bf16_rounding,
+        RoundingOutputOracle,
+    };
+    let diags = [vec![vec![2, 4]; 3], vec![vec![0, 0, 514]; 2]];
+    let a = build_carry_collapse_witness(&diags[0], &[-9; 3], 4, &[0x3f80; 3], false).unwrap();
+    let b = build_carry_collapse_witness(&diags[1], &[-23; 2], 4, &[0x3f80; 2], true).unwrap();
+    let witnesses = [a, b];
+    let oracles: Vec<_> = witnesses
+        .iter()
+        .map(|w| {
+            PublicServedOutputOracle::from_cells(
+                w.live_rows,
+                w.u_limbs,
+                w.carry_depth,
+                w.cells.clone(),
+            )
+            .unwrap()
+        })
+        .collect();
+    let refs: Vec<&dyn RoundingOutputOracle> = oracles.iter().map(|o| o as _).collect();
+    let tr = || make_transcript(b"nc26-window-fold");
+    let (proof, opening) =
+        prove_windowed_bf16_rounding(&mut tr(), &witnesses, [0x73; 64], |r, z| {
+            Ok(vec![
+                eval_diagonals_vw(&diags[0], r, z),
+                eval_diagonals_vw(&diags[1], &r[..1], z),
+            ])
+        })
+        .unwrap();
+    let verify = |p: &[SuccinctRoundingProof], v: &[F]| {
+        verify_windowed_bf16_rounding(&mut tr(), p, v, &refs)
+    };
+    let p = proof.windows;
+    let v = proof.weight_values;
+    assert_eq!(verify(&p, &v).unwrap(), opening);
+    let eval = |w: &CarryCollapseWitness| {
+        let r = &opening.claim.r_pcs[..w.padded_rows.ilog2() as usize];
+        w.committed_columns()
+            .iter()
+            .zip(powers(opening.claim.eta_col, w.committed_column_count()))
+            .fold(F::ZERO, |acc, (col, power)| {
+                acc + power * eval_mle_m31_lsb(col, r)
+            })
+    };
+    assert_eq!(
+        opening.claim.value,
+        eval(&witnesses[0]) + opening.gamma * eval(&witnesses[1])
+    );
+    assert!(verify(&p, &[v[0] + F::ONE, v[1] - F::ONE]).is_err());
+    assert!(verify(&p[..1], &v).is_err());
+    let mut forged = p.clone();
+    forged[1].wit_root[5] ^= 0x80;
+    assert!(verify(&forged, &v).is_err());
+    let mut forged = p.clone();
+    forged[1].mu_stack_root = forged[0].mu_stack_root;
+    assert!(verify(&forged, &v).is_err());
+    // Changing only the shorter window's g(2) keeps both g(0)+g(1)
+    // equations intact. The longer window must see the changed challenge.
+    let mut forged = p.clone();
+    forged[1].fold_rounds[0][2] += F::ONE;
+    assert!(verify(&forged, &v).is_err());
+    let mut forged = p;
+    forged[1].fold_rounds.clear();
+    assert!(verify(&forged, &v).is_err());
+}

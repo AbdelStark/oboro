@@ -9,6 +9,7 @@
 //! witness opening claim.
 
 mod cell;
+mod rounding;
 mod stage_b;
 mod stage_b_v3;
 mod sumcheck;
@@ -18,6 +19,11 @@ pub use cell::{
     Bf16RoundingCell, CarryCollapseWitness, CarryRegime, CellBoundaryMode, CARRY_RADIX,
     MAX_CARRY_DEPTH, MAX_DIAGONALS, MAX_LOOKUP_PARTITION_SIZE, MAX_M_TOP, NARROW16_BIAS,
     RANGE14_TABLE_LEN, RANGE16_TABLE_LEN, RESIDUAL_RADIX, WIDE23_BIAS,
+};
+pub use rounding::{
+    prove_succinct_bf16_rounding, prove_windowed_bf16_rounding, verify_succinct_bf16_rounding,
+    verify_windowed_bf16_rounding, WindowedRoundingOpening, WindowedRoundingProof,
+    MAX_ROUNDING_WINDOWS,
 };
 pub use stage_b::{
     eval_prefix_eq2, eval_prefix_eq3, hash_stage_b_pushforwards, prove_stage_b_committed_rounding,
@@ -31,9 +37,8 @@ pub use stage_b_v3::{
     G_TOP_RELATION_MAX_SPAN,
 };
 pub use sumcheck::{
-    build_eq_table_lsb, eval_eq_point, eval_mle_m31_lsb, hash_mu_stack, powers,
-    prove_succinct_bf16_rounding, reject_table_pole, verify_succinct_bf16_rounding, CellMleEvals,
-    FractionLayerProof, FractionPair, PublicServedOutputOracle, RangeLookupGkrProof,
+    build_eq_table_lsb, eval_eq_point, eval_mle_m31_lsb, hash_mu_stack, powers, reject_table_pole,
+    CellMleEvals, FractionLayerProof, FractionPair, PublicServedOutputOracle, RangeLookupGkrProof,
     RoundingOutputOracle, SuccinctRoundingOpeningClaim, SuccinctRoundingProof,
 };
 

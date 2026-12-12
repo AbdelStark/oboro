@@ -19,8 +19,10 @@ remains usable for isolated tests and measurements.
 
 Use contiguous windows of complete positions in request/group order.
 Let R be the dyadic row stride and w the declared log capacity in output
-cells, with R ≤ 2^w ≤ 2^21. Each window except the last holds exactly
-2^w/R positions. Require 1 ≤ J ≤ 128 windows and reject empty, missing,
+cells, with R ≤ 2^w ≤ 2^21. For P live positions set J = ceil(P R / 2^w).
+Divide them evenly, giving the first P mod J windows one extra position.
+This keeps a one-position tail from forcing every PCS strip to width R.
+Require 1 ≤ J ≤ 128 windows and reject empty, missing,
 duplicated or extra windows. Each window j has N_j padded cells, n_j =
 log2 N_j, and its own RFC-0015 geometry. Check both padded range sizes
 against 2^27 before row allocation. The issuer can choose smaller windows
@@ -31,7 +33,7 @@ strips of C cells. C is a power of two no larger than the smallest N_j.
 Pad the physical row count to the next power of two, using the existing
 compact L0 zero-row rule. The verifier derives all offsets and checks the
 trusted PCS geometry. Physical row weights for column k, strip h of window
-j are `gamma^j eta_j^k eq(r*[log2 C..n_j],h)`. Running weights are
+j are `gamma^j eta^k eq(r*[log2 C..n_j],h)`. Running weights are
 `eq(r*[0..log2 C],.)`. This is a rank-one opening of the entire stack.
 
 Wire integers are little endian. The standard 16-byte OBRS header has
@@ -48,12 +50,17 @@ from a peer. Witness L0 and all successors remain Uncertified.
 
 ## Transcript and reduction
 
+Each public tile here uses its own transcript and lookup epoch. This
+supersedes the single session-wide Q49-1r epoch and 1,024-partition
+sizing in RFC-0015 §3.3 for this public Ext16 format only. No lookup
+or RLC challenge crosses tiles. Charge every tile in the session union.
+
 1. Bind the public profile and flags, registered root, ordered Hc and Hy
    (including B, positions, request contexts, inputs and all served
    outputs), w, J, physical schedule and source IDs, all geometries and the
    salted witness root to one linear SHA-512 transcript. Commit the ordered
    list of all Q49-1r histogram digests via a domain-separated SHA-512
-   digest before either lookup challenge. Reject poles without retry.
+   digest before the two shared challenges alpha16 and alpha14. Reject poles without retry.
 2. Draw one Ext16M31 row/position vector r and digit point z. Each window
    uses the first n_j LSB-first coordinates. All weight row factors coincide.
    Fold the weight rows once. Compute every V_j from the folded row and
@@ -62,7 +69,7 @@ from a peer. Witness L0 and all successors remain Uncertified.
    using fresh local challenges. Verify exactly the RFC-0015 identities,
    including the initial value V_j − L_j and the public rounding-cell MLE.
 3. Bind all terminal column evaluations in a single typed claim batch before
-   any folding RLC. Draw the column/point combiners, then lambda. Combine
+   any folding RLC. Draw shared column/point combiners, then lambda. Combine
    the weight column factors and V_j with powers of lambda. The weight
    transcript binds the digest of the complete OBRS, Hc, Hy and this
    aggregate. Reusing the same row factors preserves the rank-one identity.

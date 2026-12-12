@@ -9,7 +9,7 @@ use std::sync::{Barrier, Mutex, RwLock};
 
 use super::cell::{
     cc_workers, invalid, Bf16RoundingCell, CarryCollapseWitness, CarryRegime, CellBoundaryMode,
-    MAX_LOOKUP_PARTITION_SIZE, RANGE14_TABLE_LEN, RANGE16_TABLE_LEN,
+    MAX_LOOKUP_PARTITION_SIZE,
 };
 
 /// Evaluated public or committed BF16 rounding-cell MLEs returned by [`RoundingOutputOracle`].
@@ -3817,88 +3817,98 @@ pub(super) fn run_unified_rounding_sumcheck(
     })
 }
 
-/// Shared parallel multi-point evaluation folding sumcheck (`(s*, r_lut_16, [r_cell], [r_lut_14]) -> r_pcs`).
-pub(super) fn run_multipoint_fold_sumcheck(
-    transcript: &mut Transcript512,
-    committed_cols: &[&[M31]],
-    eta_col: F,
-    points: &[FoldPoint<'_>],
-    n: usize,
-) -> Result<MultipointFoldOutcome, IrError> {
-    let padded_rows = 1usize << n;
-    let col_pows = powers(eta_col, committed_cols.len());
-    let mut w_batched = vec![F::ZERO; padded_rows];
-    let mut eq_comb = vec![F::ZERO; padded_rows];
+pub(super) struct FoldState {
+    eq_comb: Vec<F>,
+    w_batched: Vec<F>,
+    claim: F,
+    pub rounds: Vec<[F; 3]>,
+}
 
-    let workers = cc_workers(padded_rows, 2_048);
-    if workers <= 1 {
-        for (col, &cp) in committed_cols.iter().zip(&col_pows) {
-            for (dst, &v) in w_batched.iter_mut().zip(col.iter()) {
-                if v != M31::ZERO {
-                    *dst += cp.scale_m31(v);
+impl FoldState {
+    pub fn new(committed_cols: &[&[M31]], eta_col: F, points: &[FoldPoint<'_>], n: usize) -> Self {
+        let padded_rows = 1usize << n;
+        let col_pows = powers(eta_col, committed_cols.len());
+        let mut w_batched = vec![F::ZERO; padded_rows];
+        let mut eq_comb = vec![F::ZERO; padded_rows];
+
+        let workers = cc_workers(padded_rows, 2_048);
+        if workers <= 1 {
+            for (col, &cp) in committed_cols.iter().zip(&col_pows) {
+                for (dst, &v) in w_batched.iter_mut().zip(col.iter()) {
+                    if v != M31::ZERO {
+                        *dst += cp.scale_m31(v);
+                    }
                 }
             }
-        }
-        for fp in points {
-            if fp.weight == F::ONE {
-                for (dst, &e) in eq_comb.iter_mut().zip(fp.eq_table) {
-                    *dst += e;
+            for fp in points {
+                if fp.weight == F::ONE {
+                    for (dst, &e) in eq_comb.iter_mut().zip(fp.eq_table) {
+                        *dst += e;
+                    }
+                } else {
+                    F::add_scaled_slice(&mut eq_comb, fp.eq_table, fp.weight);
                 }
-            } else {
-                F::add_scaled_slice(&mut eq_comb, fp.eq_table, fp.weight);
             }
-        }
-    } else {
-        let chunk = padded_rows.div_ceil(workers);
-        let col_pows_ref = &col_pows;
-        std::thread::scope(|scope| {
-            for (ci, (wb_c, eq_c)) in w_batched
-                .chunks_mut(chunk)
-                .zip(eq_comb.chunks_mut(chunk))
-                .enumerate()
-            {
-                let start = ci * chunk;
-                let end = start + wb_c.len();
-                scope.spawn(move || {
-                    for (col, &cp) in committed_cols.iter().zip(col_pows_ref) {
-                        for (dst, &v) in wb_c.iter_mut().zip(&col[start..end]) {
-                            if v != M31::ZERO {
-                                *dst += cp.scale_m31(v);
-                            }
-                        }
-                    }
-                    for fp in points {
-                        let slice = &fp.eq_table[start..end];
-                        if fp.weight == F::ONE {
-                            for (dst, &e) in eq_c.iter_mut().zip(slice) {
-                                *dst += e;
-                            }
-                        } else {
-                            F::add_scaled_slice(eq_c, slice, fp.weight);
-                        }
-                    }
-                });
-            }
-        });
-    }
-
-    let mut fold_claim = F::ZERO;
-    for fp in points {
-        let v = F::dot(fp.col_evals, &col_pows);
-        fold_claim += if fp.weight == F::ONE {
-            v
         } else {
-            fp.weight * v
-        };
+            let chunk = padded_rows.div_ceil(workers);
+            let col_pows_ref = &col_pows;
+            std::thread::scope(|scope| {
+                for (ci, (wb_c, eq_c)) in w_batched
+                    .chunks_mut(chunk)
+                    .zip(eq_comb.chunks_mut(chunk))
+                    .enumerate()
+                {
+                    let start = ci * chunk;
+                    let end = start + wb_c.len();
+                    scope.spawn(move || {
+                        for (col, &cp) in committed_cols.iter().zip(col_pows_ref) {
+                            for (dst, &v) in wb_c.iter_mut().zip(&col[start..end]) {
+                                if v != M31::ZERO {
+                                    *dst += cp.scale_m31(v);
+                                }
+                            }
+                        }
+                        for fp in points {
+                            let slice = &fp.eq_table[start..end];
+                            if fp.weight == F::ONE {
+                                for (dst, &e) in eq_c.iter_mut().zip(slice) {
+                                    *dst += e;
+                                }
+                            } else {
+                                F::add_scaled_slice(eq_c, slice, fp.weight);
+                            }
+                        }
+                    });
+                }
+            });
+        }
+
+        let mut fold_claim = F::ZERO;
+        for fp in points {
+            let v = F::dot(fp.col_evals, &col_pows);
+            fold_claim += if fp.weight == F::ONE {
+                v
+            } else {
+                fp.weight * v
+            };
+        }
+
+        Self {
+            eq_comb,
+            w_batched,
+            claim: fold_claim,
+            rounds: Vec::with_capacity(n),
+        }
     }
 
-    let mut fold_rounds = Vec::with_capacity(n);
-    let mut r_pcs = Vec::with_capacity(n);
-    for _ in 0..n {
+    fn message(&self) -> [F; 3] {
+        let Self {
+            w_batched, eq_comb, ..
+        } = self;
         let half = w_batched.len() / 2;
         let round_workers = cc_workers(half, 1_024);
         let m02 = if round_workers <= 1 {
-            F::quad_round_interleaved_sum(&eq_comb, &w_batched)
+            F::quad_round_interleaved_sum(eq_comb, w_batched)
         } else {
             let per = half.div_ceil(round_workers);
             let parts: Vec<[F; 2]> = std::thread::scope(|scope| {
@@ -3919,16 +3929,53 @@ pub(super) fn run_multipoint_fold_sumcheck(
             }
             acc
         };
-        let msg = [m02[0], fold_claim - m02[0], m02[1]];
-        transcript.absorb_bytes(b"rfc0015-fold-quad", &scalars_bytes(msg))?;
-        let r: F = transcript.squeeze_ext(ChallengePhase::Sumcheck, b"rfc0015-fold-coord")?;
-        fold_claim = eval_quad(msg, r);
-        fold_rounds.push(msg);
-        r_pcs.push(r);
-        fold_ext_lsb(&mut eq_comb, r);
-        fold_ext_lsb(&mut w_batched, r);
+        [m02[0], self.claim - m02[0], m02[1]]
     }
 
+    pub fn terminal(&self) -> Result<F, IrError> {
+        if self.eq_comb.len() != 1
+            || self.eq_comb[0] == F::ZERO
+            || self.claim != self.eq_comb[0] * self.w_batched[0]
+        {
+            return Err(invalid("multi-point folding terminal mismatch"));
+        }
+        Ok(self.w_batched[0])
+    }
+}
+
+/// Each active window must send its polynomial before the shared coordinate is sampled.
+pub(super) fn prove_fold_states(
+    transcript: &mut Transcript512,
+    states: &mut [FoldState],
+) -> Result<Vec<F>, IrError> {
+    let mut r_pcs = Vec::new();
+    while states.iter().any(|st| st.w_batched.len() > 1) {
+        for st in states.iter_mut().filter(|st| st.w_batched.len() > 1) {
+            let msg = st.message();
+            transcript.absorb_bytes(b"rfc0015-fold-quad", &scalars_bytes(msg))?;
+            st.rounds.push(msg);
+        }
+        let r: F = transcript.squeeze_ext(ChallengePhase::Sumcheck, b"rfc0015-fold-coord")?;
+        r_pcs.push(r);
+        for st in states.iter_mut().filter(|st| st.w_batched.len() > 1) {
+            st.claim = eval_quad(st.rounds[r_pcs.len() - 1], r);
+            fold_ext_lsb(&mut st.eq_comb, r);
+            fold_ext_lsb(&mut st.w_batched, r);
+        }
+    }
+    Ok(r_pcs)
+}
+
+/// Shared parallel multi-point evaluation folding sumcheck (`(s*, r_lut_16, [r_cell], [r_lut_14]) -> r_pcs`).
+pub(super) fn run_multipoint_fold_sumcheck(
+    transcript: &mut Transcript512,
+    committed_cols: &[&[M31]],
+    eta_col: F,
+    points: &[FoldPoint<'_>],
+    n: usize,
+) -> Result<MultipointFoldOutcome, IrError> {
+    let mut state = FoldState::new(committed_cols, eta_col, points, n);
+    let r_pcs = prove_fold_states(transcript, std::slice::from_mut(&mut state))?;
     let mut denom = F::ZERO;
     for fp in points {
         let e = eval_eq_point(fp.point, &r_pcs);
@@ -3938,425 +3985,11 @@ pub(super) fn run_multipoint_fold_sumcheck(
             fp.weight * e
         };
     }
-    let inv_denom = denom
-        .inv()
-        .ok_or_else(|| invalid("multi-point folding denominator vanished"))?;
-    let w_at_r_pcs = fold_claim * inv_denom;
-    if w_at_r_pcs != w_batched[0] {
-        return Err(invalid("multi-point folding terminal mismatch"));
+    if denom != state.eq_comb[0] {
+        return Err(invalid("multi-point folding denominator mismatch"));
     }
-    Ok((fold_rounds, r_pcs, w_at_r_pcs))
-}
-
-/// Proves the complete RFC-0015 succinct rounding argument over a statement-bound linear
-/// `Transcript512` (which MUST already have absorbed the wire header and any Phase-1 weight
-/// roots, context digests, and served-output digests before calling this function).
-///
-/// The caller supplies `wit_root` (committed over `witness.committed_columns()`), and a
-/// closure `compute_v_w(r_idx, z)` returning the weight-side claim `V_W = sum_{p,o} eq(r_idx) C(z)`
-/// once `(r_idx, z)` are squeezed after all Phase-1 and Phase-2 root barriers.
-///
-/// Leaves `transcript` in `IopAndMasking`, ready for the witness Circle-Ligerito opening.
-pub fn prove_succinct_bf16_rounding(
-    transcript: &mut Transcript512,
-    witness: &CarryCollapseWitness,
-    oracle: &dyn RoundingOutputOracle,
-    wit_root: [u8; 64],
-    compute_v_w: impl FnOnce(&[F], F) -> Result<F, IrError>,
-) -> Result<(F, SuccinctRoundingProof, SuccinctRoundingOpeningClaim), IrError> {
-    transcript.require_field::<F>()?;
-    witness.regime.check_span(witness.k_width)?;
-    if oracle.padded_rows() != witness.padded_rows || oracle.u_limbs() != witness.u_limbs {
-        return Err(invalid("witness and oracle geometry mismatch"));
-    }
-    let n = witness.padded_rows.ilog2() as usize;
-    let num_carries = witness.num_carries();
-
-    // 1. Absorb rounding geometry and witness commitment root (Phase-1 barrier).
-    absorb_rounding_geometry(
-        transcript,
-        witness.live_rows,
-        witness.k_width,
-        witness.regime,
-        witness.carry_depth,
-        witness.u_limbs,
-    )?;
-    transcript.absorb_phase1_root(b"rounding-witness-root", &wit_root)?;
-
-    // 2. Pre-commit multiplicity stack strictly before ANY lookup or algebraic challenge (Q49-1r).
-    let mu_stack_root = hash_mu_stack(&witness.mu_16, &witness.mu_14);
-    transcript.begin_lookup_phase(&mu_stack_root, 0)?;
-
-    // 3. Squeeze lookup challenges (Zero-PoW C4, reject poles without resampling).
-    let alpha_16: F = transcript.squeeze_lookup_challenge(b"rfc0015-alpha-16")?;
-    reject_table_pole(alpha_16, RANGE16_TABLE_LEN)?;
-    let alpha_14: F = transcript.squeeze_lookup_challenge(b"rfc0015-alpha-14")?;
-    reject_table_pole(alpha_14, RANGE14_TABLE_LEN)?;
-
-    // 4. Squeeze carry-collapse challenges (r_idx, z).
-    let mut r_idx = Vec::with_capacity(n);
-    for _ in 0..n {
-        r_idx.push(transcript.squeeze_ext(ChallengePhase::Sumcheck, b"rfc0015-row-coord")?);
-    }
-    let z: F = transcript.squeeze_ext(ChallengePhase::Sumcheck, b"rfc0015-digit-point")?;
-
-    // 5. Compute and absorb V_W strictly BEFORE squeezing (tau, rho) and running sumchecks.
-    let v_w = compute_v_w(&r_idx, z)?;
-    transcript.absorb_bytes(b"rfc0015-weight-claim-vw", &scalars_bytes([v_w]))?;
-
-    let mut tau = Vec::with_capacity(n);
-    for _ in 0..n {
-        tau.push(transcript.squeeze_ext(ChallengePhase::Sumcheck, b"rfc0015-tau-coord")?);
-    }
-    let rho: F = transcript.squeeze_ext(ChallengePhase::Sumcheck, b"rfc0015-constraint-rho")?;
-
-    // 6. Unified degree-3 rounding sumcheck over n variables.
-    let unified =
-        run_unified_rounding_sumcheck(transcript, witness, &r_idx, z, v_w, &tau, rho, false)?;
-    let unified_rounds = unified.unified_rounds;
-    let s_star = unified.s_star;
-
-    let committed_cols = witness.committed_columns();
-    let eq_s = build_eq_table_lsb(&s_star);
-    let col_evals_at_s = eval_committed_cols_with_eq(&committed_cols, &eq_s);
-
-    // 7. Binary fraction-tree GKR proofs for range_16 and optional range_14.
-    let q16 = witness.build_range16_queries()?;
-    let live16 = witness.range16_column_count() * witness.padded_rows;
-    let (range16_gkr, r_lut_16) =
-        prove_fraction_tree_padded(transcript, b"rfc0015-range16-root", &q16, live16, alpha_16)?;
-    let r_lut_16_row = &r_lut_16[..n];
-    let eq_16 = build_eq_table_lsb(r_lut_16_row);
-    let col_evals_at_lut16 = eval_committed_cols_with_eq(&committed_cols, &eq_16);
-
-    // Terminal unified check using the already-folded prover tables (zero extra O(N) sweep!).
-    let terminal_g = evaluate_unified_terminal(
-        witness.regime,
-        witness.u_limbs,
-        num_carries,
-        z,
-        &tau,
-        &s_star,
-        rho,
-        &col_evals_at_s,
-        &unified.folded_oracle,
-    )?;
-    if terminal_g != unified.terminal_claim {
-        return Err(invalid(
-            "unified rounding sumcheck terminal evaluation mismatch",
-        ));
-    }
-
-    let q14 = witness.build_range14_queries()?;
-    let (range14_gkr, r_lut_14_row, eq_14, col_evals_at_lut14) = if q14.is_empty() {
-        (None, None, None, Vec::new())
-    } else {
-        let live14 = witness.range14_column_count() * witness.padded_rows;
-        let (proof14, r_lut_14) = prove_fraction_tree_padded(
-            transcript,
-            b"rfc0015-range14-root",
-            &q14,
-            live14,
-            alpha_14,
-        )?;
-        let row_pt = r_lut_14[..n].to_vec();
-        let eq14 = build_eq_table_lsb(&row_pt);
-        let evals14 = eval_committed_cols_with_eq(&committed_cols, &eq14);
-        (Some(proof14), Some(row_pt), Some(eq14), evals14)
-    };
-
-    // 8. Absorb ALL column evaluations in one typed claim batch before squeezing RLCs (R2/MF-3).
-    let (eta_col, eta_16, eta_14) = absorb_claims_and_squeeze_fold_rlcs(
-        transcript,
-        &col_evals_at_s,
-        &col_evals_at_lut16,
-        &col_evals_at_lut14,
-    )?;
-
-    // 9. Multi-point evaluation folding sumcheck -> single point r_pcs.
-    let mut fold_points = vec![
-        FoldPoint {
-            weight: F::ONE,
-            point: &s_star,
-            eq_table: &eq_s,
-            col_evals: &col_evals_at_s,
-        },
-        FoldPoint {
-            weight: eta_16,
-            point: r_lut_16_row,
-            eq_table: &eq_16,
-            col_evals: &col_evals_at_lut16,
-        },
-    ];
-    if let (Some(e14), Some(p14), Some(t14)) = (eta_14, r_lut_14_row.as_deref(), eq_14.as_deref()) {
-        fold_points.push(FoldPoint {
-            weight: e14,
-            point: p14,
-            eq_table: t14,
-            col_evals: &col_evals_at_lut14,
-        });
-    }
-    let (fold_rounds, r_pcs, w_at_r_pcs) =
-        run_multipoint_fold_sumcheck(transcript, &committed_cols, eta_col, &fold_points, n)?;
-
-    let proof = SuccinctRoundingProof {
-        live_rows: witness.live_rows,
-        k_width: witness.k_width,
-        regime: witness.regime,
-        carry_depth: witness.carry_depth,
-        u_limbs: witness.u_limbs,
-        wit_root,
-        mu_stack_root,
-        mu_16_sparse: encode_sparse_mu(&witness.mu_16),
-        mu_14_sparse: encode_sparse_mu(&witness.mu_14),
-        unified_rounds,
-        col_evals_at_s,
-        range16_gkr,
-        col_evals_at_lut16,
-        range14_gkr,
-        col_evals_at_lut14,
-        fold_rounds,
-    };
-
-    let opening_claim = SuccinctRoundingOpeningClaim {
-        r_idx,
-        z,
-        r_pcs,
-        eta_col,
-        value: w_at_r_pcs,
-    };
-
-    Ok((v_w, proof, opening_claim))
-}
-
-/// Verifies the complete RFC-0015 succinct rounding proof over a statement-bound linear
-/// `Transcript512`, returning the terminal witness opening claim for Circle-Ligerito.
-pub fn verify_succinct_bf16_rounding(
-    transcript: &mut Transcript512,
-    proof: &SuccinctRoundingProof,
-    oracle: &dyn RoundingOutputOracle,
-    v_w: F,
-) -> Result<SuccinctRoundingOpeningClaim, IrError> {
-    transcript.require_field::<F>()?;
-    proof.regime.check_span(proof.k_width)?;
-    let (q16_len, q14_len) =
-        proof
-            .regime
-            .lookup_lengths(proof.live_rows, proof.carry_depth, proof.u_limbs)?;
-    let padded_rows = proof.live_rows.next_power_of_two();
-    if oracle.padded_rows() != padded_rows || oracle.u_limbs() != proof.u_limbs {
-        return Err(invalid("proof and oracle geometry mismatch"));
-    }
-    let n = padded_rows.ilog2() as usize;
-    let num_carries = proof.carry_depth - 1;
-    let expected_cols = proof.u_limbs
-        + 2
-        + match proof.regime {
-            CarryRegime::Narrow16 => num_carries,
-            CarryRegime::Wide23 => 2 * num_carries,
-        };
-    if proof.unified_rounds.len() != n
-        || proof.fold_rounds.len() != n
-        || proof.col_evals_at_s.len() != expected_cols
-        || proof.col_evals_at_lut16.len() != expected_cols
-    {
-        return Err(invalid("succinct rounding proof vector length mismatch"));
-    }
-
-    if (q14_len == 0) != proof.range14_gkr.is_none() {
-        return Err(invalid(
-            "unexpected presence or absence of range_14 GKR proof",
-        ));
-    }
-    if (q14_len == 0 && !proof.col_evals_at_lut14.is_empty())
-        || (q14_len > 0 && proof.col_evals_at_lut14.len() != expected_cols)
-    {
-        return Err(invalid("range_14 column evaluation count mismatch"));
-    }
-
-    // Reconstruct and authenticate committed multiplicity histograms before lookup challenges.
-    let mu_16 = decode_sparse_mu(&proof.mu_16_sparse, RANGE16_TABLE_LEN, q16_len)?;
-    let mu_14 = decode_sparse_mu(&proof.mu_14_sparse, RANGE14_TABLE_LEN, q14_len)?;
-    if hash_mu_stack(&mu_16, &mu_14) != proof.mu_stack_root {
-        return Err(IrError::InvalidLookup {
-            reason: "multiplicity histogram digest disagrees with mu_stack_root",
-        });
-    }
-
-    // 1–2. Absorb geometry, wit_root, and mu_stack_root strictly before any challenge.
-    absorb_rounding_geometry(
-        transcript,
-        proof.live_rows,
-        proof.k_width,
-        proof.regime,
-        proof.carry_depth,
-        proof.u_limbs,
-    )?;
-    transcript.absorb_phase1_root(b"rounding-witness-root", &proof.wit_root)?;
-    transcript.begin_lookup_phase(&proof.mu_stack_root, 0)?;
-
-    // 3. Squeeze lookup challenges and check table sums (fail-closed on poles).
-    let alpha_16: F = transcript.squeeze_lookup_challenge(b"rfc0015-alpha-16")?;
-    let table_sum_16 = eval_table_fraction_sum(alpha_16, &proof.mu_16_sparse, RANGE16_TABLE_LEN)?;
-    let alpha_14: F = transcript.squeeze_lookup_challenge(b"rfc0015-alpha-14")?;
-    let table_sum_14 = eval_table_fraction_sum(alpha_14, &proof.mu_14_sparse, RANGE14_TABLE_LEN)?;
-
-    // 4. Squeeze (r_idx, z), absorb V_W, then squeeze (tau, rho).
-    let mut r_idx = Vec::with_capacity(n);
-    for _ in 0..n {
-        r_idx.push(transcript.squeeze_ext(ChallengePhase::Sumcheck, b"rfc0015-row-coord")?);
-    }
-    let z: F = transcript.squeeze_ext(ChallengePhase::Sumcheck, b"rfc0015-digit-point")?;
-    transcript.absorb_bytes(b"rfc0015-weight-claim-vw", &scalars_bytes([v_w]))?;
-    let mut tau = Vec::with_capacity(n);
-    for _ in 0..n {
-        tau.push(transcript.squeeze_ext(ChallengePhase::Sumcheck, b"rfc0015-tau-coord")?);
-    }
-    let rho: F = transcript.squeeze_ext(ChallengePhase::Sumcheck, b"rfc0015-constraint-rho")?;
-
-    // 5. Replay unified degree-3 sumcheck rounds (checking g(0)+g(1) after oracle gives V_L).
-    // Note: round 0's g(0)+g(1) == v_w - v_l is checked once oracle returns v_l below;
-    // every subsequent round's continuity is checked inline, and all round messages are bound.
-    let mut s_star = Vec::with_capacity(n);
-    let mut running_claim = F::ZERO;
-    let mut round0_sum = F::ZERO;
-    for (round_idx, &msg) in proof.unified_rounds.iter().enumerate() {
-        if round_idx == 0 {
-            round0_sum = msg[0] + msg[1];
-        } else if msg[0] + msg[1] != running_claim {
-            return Err(invalid(
-                "unified rounding sumcheck round consistency failed",
-            ));
-        }
-        transcript.absorb_bytes(b"rfc0015-unified-cubic", &scalars_bytes(msg))?;
-        let r: F = transcript.squeeze_ext(ChallengePhase::Sumcheck, b"rfc0015-unified-coord")?;
-        running_claim = eval_cubic(msg, r);
-        s_star.push(r);
-    }
-
-    // 6. Verify range_16 GKR tree and obtain r_lut_16_row.
-    let (r_lut_16, leaf16) = verify_fraction_tree(
-        transcript,
-        b"rfc0015-range16-root",
-        q16_len,
-        table_sum_16,
-        &proof.range16_gkr,
-    )?;
-    let (r_lut_16_row, r_lut_16_col) = r_lut_16.split_at(n);
-
-    // 7. Single-pass oracle evaluation for V_L, all H_*(s*), and (M_top - 1)(r_lut_16_row).
-    let oracle_evals = oracle.evaluate_cell_mles(&r_idx, z, &tau, &s_star, r_lut_16_row)?;
-    let expected_initial = v_w - oracle_evals.v_l;
-    if n == 0 {
-        running_claim = expected_initial;
-    } else if round0_sum != expected_initial {
-        return Err(invalid(
-            "unified rounding sumcheck initial claim differs from V_W - V_L",
-        ));
-    }
-    let expected_terminal = evaluate_unified_terminal(
-        proof.regime,
-        proof.u_limbs,
-        num_carries,
-        z,
-        &tau,
-        &s_star,
-        rho,
-        &proof.col_evals_at_s,
-        &oracle_evals,
-    )?;
-    if running_claim != expected_terminal {
-        return Err(invalid(
-            "unified rounding sumcheck terminal identity failed",
-        ));
-    }
-
-    // Verify range_16 leaf MLE: N_leaf == 1 and D_leaf == alpha_16 - Q_16(r_lut_16).
-    let q16_mle = eval_range16_leaf_mle(
-        proof.u_limbs,
-        num_carries,
-        r_lut_16_col,
-        &proof.col_evals_at_lut16,
-        oracle_evals.m_top_minus_one_at_lut16,
-    );
-    if leaf16.num != F::ONE || leaf16.den != alpha_16 - q16_mle {
-        return Err(IrError::InvalidLookup {
-            reason: "range_16 GKR leaf MLE differs from witness column claims",
-        });
-    }
-
-    // 8. Verify optional range_14 GKR tree and leaf MLE.
-    let r_lut_14_row = if let Some(ref gkr14) = proof.range14_gkr {
-        let (r_lut_14, leaf14) = verify_fraction_tree(
-            transcript,
-            b"rfc0015-range14-root",
-            q14_len,
-            table_sum_14,
-            gkr14,
-        )?;
-        let (row_pt, col_pt) = r_lut_14.split_at(n);
-        let q14_mle = eval_range14_leaf_mle(
-            proof.regime,
-            proof.u_limbs,
-            num_carries,
-            col_pt,
-            &proof.col_evals_at_lut14,
-        );
-        if leaf14.num != F::ONE || leaf14.den != alpha_14 - q14_mle {
-            return Err(IrError::InvalidLookup {
-                reason: "range_14 GKR leaf MLE differs from witness column claims",
-            });
-        }
-        Some(row_pt.to_vec())
-    } else {
-        None
-    };
-
-    // 9. Absorb ALL column evaluations before squeezing folding RLCs, then replay folding sumcheck.
-    let (eta_col, eta_16, eta_14) = absorb_claims_and_squeeze_fold_rlcs(
-        transcript,
-        &proof.col_evals_at_s,
-        &proof.col_evals_at_lut16,
-        &proof.col_evals_at_lut14,
-    )?;
-
-    let col_pows = powers(eta_col, expected_cols);
-    let v_s = F::dot(&proof.col_evals_at_s, &col_pows);
-    let v_16 = F::dot(&proof.col_evals_at_lut16, &col_pows);
-    let mut fold_claim = v_s + eta_16 * v_16;
-    if let Some(e14) = eta_14 {
-        fold_claim += e14 * F::dot(&proof.col_evals_at_lut14, &col_pows);
-    }
-
-    let mut r_pcs = Vec::with_capacity(n);
-    for &msg in &proof.fold_rounds {
-        if msg[0] + msg[1] != fold_claim {
-            return Err(invalid(
-                "multi-point fold sumcheck round consistency failed",
-            ));
-        }
-        transcript.absorb_bytes(b"rfc0015-fold-quad", &scalars_bytes(msg))?;
-        let r: F = transcript.squeeze_ext(ChallengePhase::Sumcheck, b"rfc0015-fold-coord")?;
-        fold_claim = eval_quad(msg, r);
-        r_pcs.push(r);
-    }
-
-    let mut denom = eval_eq_point(&s_star, &r_pcs) + eta_16 * eval_eq_point(r_lut_16_row, &r_pcs);
-    if let (Some(e14), Some(p14)) = (eta_14, r_lut_14_row.as_deref()) {
-        denom += e14 * eval_eq_point(p14, &r_pcs);
-    }
-    let inv_denom = denom
-        .inv()
-        .ok_or_else(|| invalid("multi-point folding denominator vanished"))?;
-    let w_at_r_pcs = fold_claim * inv_denom;
-
-    Ok(SuccinctRoundingOpeningClaim {
-        r_idx,
-        z,
-        r_pcs,
-        eta_col,
-        value: w_at_r_pcs,
-    })
+    let value = state.terminal()?;
+    Ok((state.rounds, r_pcs, value))
 }
 
 pub(super) fn absorb_rounding_geometry(
@@ -4373,31 +4006,4 @@ pub(super) fn absorb_rounding_geometry(
     tr.absorb_u64(b"rfc0015-carry-depth", carry_depth as u64)?;
     tr.absorb_u64(b"rfc0015-u-limbs", u_limbs as u64)?;
     Ok(())
-}
-
-fn absorb_claims_and_squeeze_fold_rlcs(
-    tr: &mut Transcript512,
-    at_s: &[F],
-    at_lut16: &[F],
-    at_lut14: &[F],
-) -> Result<(F, F, Option<F>), IrError> {
-    let total = at_s.len() + at_lut16.len() + at_lut14.len();
-    tr.begin_typed_claim_batch::<F>(total)?;
-    for &v in at_s {
-        tr.absorb_virtual_claim(b"rfc0015-col-at-s", v)?;
-    }
-    for &v in at_lut16 {
-        tr.absorb_virtual_claim(b"rfc0015-col-at-lut16", v)?;
-    }
-    for &v in at_lut14 {
-        tr.absorb_virtual_claim(b"rfc0015-col-at-lut14", v)?;
-    }
-    let eta_col: F = tr.squeeze_batch_rlc_challenge(b"rfc0015-col-rlc")?;
-    let eta_16: F = tr.squeeze_ext(ChallengePhase::Rlc, b"rfc0015-point-16-rlc")?;
-    let eta_14 = if at_lut14.is_empty() {
-        None
-    } else {
-        Some(tr.squeeze_ext(ChallengePhase::Rlc, b"rfc0015-point-14-rlc")?)
-    };
-    Ok((eta_col, eta_16, eta_14))
 }
