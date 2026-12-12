@@ -268,6 +268,16 @@
       "green_step": 8,
       "green_commit": "7197386fc2f78c6ae0ada66b1c0ee8abe81d2168",
       "result": "Retry without publication, then exact plain result. A 641-byte block missed a 640-byte aggregate cap. A 257-group scan matched Rust across tiles."
+    },
+    "release_candidate": {
+      "commit": "e1c957bd1a29faef48d0305983219f04b54e9e5e",
+      "step": 14,
+      "parity_device_tests": 4,
+      "parallel_test_threads": 4,
+      "packed_device_tests": 3,
+      "packed_test_threads": 1,
+      "scope": "Release tests during the second arm’s rejection controls. Independent of full-session timing. The tests in the same process reserve their shared HBM budget in turn.",
+      "result": "All four concurrent test entry points now respect the same device lock, including the sparse Circle test. The compact transfer and memory guard match 7197386."
     }
   }
 }

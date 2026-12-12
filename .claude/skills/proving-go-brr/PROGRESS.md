@@ -1486,3 +1486,15 @@ from C to D. Measure memory pressure as well. If the gain is lost
 under ten-way concurrency, leave the transfer change out of main.
 The release must pass the same gates and byte pin as C. Prediction
 only. DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Pin the release candidates after the live-budget checks
+
+Steps 2060.12–14 reproduced the eight-byte descriptor shortfall
+in the fixed-size arm, then passed all four simultaneous test
+entries on both candidates, plus the two fixed and three compact
+packing probes. The remaining sparse Circle test now takes the
+same arena lock. This last change touches tests only in D.
+
+Pin **C to a9fcea3 and D to e1c957b**. Keep the same A and B pins,
+ABCDDCBA order, ten lanes, hypotheses and gate requirements.
+The diagnostic layer measurements retain their original revisions.
