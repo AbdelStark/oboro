@@ -285,3 +285,20 @@ The skill's 100x rung remains open. All estimates below are
   session through the published, durable USTAR inventory, verify every
   published position digest and require explicit rejection of changed
   model and paired-section controls. No performance credit until tested.
+
+### 2026-12-12 · brr/session-rounding · test the largest tile
+
+- b0804b4 and c1f35df passed all ten Linux fast steps at 8a0ae60.
+  9661c4b passes the CPU mock, 161 negative controls, 91 library tests,
+  eight issuer tests and three receiver tests. The complete host and
+  resident mock paths agree on both padded public windows and the next
+  challenge. The 10:00 UTC cluster check still failed to route to the
+  configured host. GPU measurements remain **unverified**.
+- Hypothesis before scale-up. A single 8,192 × 4,096 synthetic weight
+  tile with six signed digits, 5,115 fresh synthetic input vectors
+  derived from layer-0 Q, and 20 windows at log 21 should serialize
+  under 25 MB for OBRS + OBPO and fit a 61 GiB CPU node. Predict 56–60 MB
+  of OBRY from the smaller fixture and roughly 180–300 s CPU proving,
+  excluding setup, registration, contraction and storage. Measure the
+  actual sizes and rejection controls before selecting a wire change.
+  This is a feasibility test, not a workload or hardware score.
