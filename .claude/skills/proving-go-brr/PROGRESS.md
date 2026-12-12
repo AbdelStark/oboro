@@ -373,8 +373,9 @@ The skill's 100x rung remains open. All estimates below are
   measured prefill and decode components were about 14 and 22 s, leaving
   about 12 s in other work. Under the old profile even eliminating decode
   gives at most 1.84x generation speed. Test the two largest remaining
-  data-parallel paths. A five-row FP64 Tensor Core decode tile should
-  use one weight fragment across all five requests instead of five
+  data-parallel paths. The current kernel already shares one weight
+  across five requests. A 16×8 FP64 Tensor Core fragment can share
+  converted activation fragments across 16 rows and replace five
   scalar reduction streams. Attention split over key tiles and output
   heads can raise the grid from 40 to about 240 and 160 blocks. Retain
   conservative certification and exact ambiguity resolution. Hypothesis
@@ -386,3 +387,9 @@ The skill's 100x rung remains open. All estimates below are
   Ozaki slab products from 1,216 to 756 without one synchronous 14.1 GB
   host transfer. Compare 128, 256 and 512 on device. No generator
   timing claim until a complete frozen allocation.
+- Independent exact-rational checks now run under unittest discovery.
+  The original ten finite protocol tests were outside its import path.
+  All 19 checks passed including frozen geometry, the retained column
+  identity, two uncertified openings, strict D/3, and the 520191/520192
+  boundary. The 336-tile estimate is below 2^-364 and the conservative
+  lift uses less than 2^-131. These are arithmetic checks only.

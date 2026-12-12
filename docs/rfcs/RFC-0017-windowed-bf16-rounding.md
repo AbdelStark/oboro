@@ -151,3 +151,24 @@ pins, and require a receiver rejection of the changed output, changed
 registry, genuine one-word K mutation and every section flip. A failure
 to obtain a verdict is a failed gate. `--no-verify` provides unverified
 diagnostic timing only.
+
+## Independent checks and device folds
+
+The frozen first five grid files and the registered tile inventory imply
+4,032 equal-height windows of 2²¹ cells at w = 21. The joint quadratic
+prover can retain each original W_j = ∑_k eta^k column_{j,k} while it
+folds a working copy. After checking each terminal denominator and
+binding gamma, combining retained strips with gamma^j times the high
+equality weights gives exactly the same L0 coefficients by distributivity.
+The first PCS round still checks the claim and predecessor symbols.
+A shift of the first two low coefficients by (r*_0, r*_0 − 1) preserves
+the claim but fails that check in nc26_5.
+
+The exact-rational checks in `formal/test_windowed_session.py` cover
+both uncertified PCSes. With at most eight witness levels targeting
+376 bits each, at most 30 row variables per level, registered weight
+query counts (1500,1000,1000,1000) and 128 windows per tile, the
+336-tile union is below 2^-364. The GR-4 lift charged with the full
+2^-360 allowance and 43,008 numerator units is below 2^-131.
+These are finite arithmetic checks under the stated assumptions.
+The open formal obligations remain open.
