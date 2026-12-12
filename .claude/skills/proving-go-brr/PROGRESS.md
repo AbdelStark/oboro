@@ -1408,3 +1408,37 @@ time on a complete real layer. Require zero spills, parity for every
 mode, boundary and tie, and exact byte comparison. A new full-session
 result additionally needs the 53,760-frame pin and all release gates.
 DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Resident encoding on a real public layer
+
+| Probe | CPU writer | Device writer | Status |
+| --- | ---: | ---: | --- |
+| 5,376 groups in request 00 | 33,130 µs | 5,476.5 µs | Independent phase probes |
+| All five requests, layer zero | 12.9682 s | 10.0055 s | Unverified full session |
+
+[Job 2060, steps 0–3](../../../docs/measurements/h100-obpc-device-packing.json)
+beat both phase predictions. Each of four issuances matched 1,600
+claim frames. The grouped worker CPU counters for sums, copying and
+encoding fell from 9.7991 to 4.7509 s. The separate host encode and
+resident-sums probes exclude contractions. The latter spends only
+96 µs in the packing kernel and 2,999 µs downloading data. The next
+experiment should reduce the transfer and test the cost of staging.
+
+#### Predeclared release comparison
+
+Run a balanced sequence on one H100 with ten lanes. Compare the
+corrected public receiver at 2556424 (A), CPU writer and BF16 lane
+table at 24ed795 (B), and resident encoding at 2b613d6 (C). Preserve
+ABCCBA order if inserting a separate transfer experiment at the
+midpoint. The three grouped counters are 55.90% of layer-zero worker
+CPU time at B. Removing them could improve that sum at most 2.27×.
+The actual layer improvement suggests testing for a 10% cut in
+median CO-9 from B to C. CPU time does not measure overlap or
+storage pressure. The prediction is DerivedRoofline with
+measured_hardware_claims_permitted=false.
+
+Use the 53,760-frame OBPC v3 pin from 2057 and 2058. Require all
+five exact vocabulary and token references, fresh openings,
+independent verification, seven rejected mutations and the complete
+device and negative-control suites. Report verification cost
+separately. This public path has no private inference claim.
