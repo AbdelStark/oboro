@@ -280,7 +280,7 @@ def verify(base, session, label, replies, pin, *, flip=None, registry_flip=False
            "control": False, "verifier_files": ["/io/verifier/registry.bin"], "proof_dir": "/io/proof"}
     (io / "job.json").write_text(json.dumps(job))
     start = now()
-    subprocess.run(["python3", base / "src/scripts/inferenceproofs-verify.py", "verify",
+    subprocess.run([sys.executable, base / "src/scripts/inferenceproofs-verify.py", "verify",
                     "/io/job.json", "/io/out.json"], check=True,
                    env=dict(os.environ, IPROOFS_IO=str(io), OBORO_REPLAY=str(base / "replay_llama_pair")))
     out = json.loads((io / "out.json").read_bytes())
@@ -396,13 +396,7 @@ def run(a, base, scratch):
         out["generation_s"] = round(generated - t, 2)
         batch = json.loads((gen / "00" / "batch.json").read_bytes())
         out["generator_s"] = {k.removesuffix("_seconds"): round(v, 2) for k, v in batch.items() if k.endswith("_seconds")}
-        encode = runpy.run_path(str(src / "scripts/h200/request.py"))["encode"]
-        numerics = [gen / f"{i:02}" for i in range(5)]
-        replies = []
-        for prompt, numeric in zip(prompts, numerics, strict=True):
-            reply = json.loads((numeric / "reply.json").read_bytes())
-            (numeric / "request.bin").write_bytes(encode(prompt, reply))
-            replies.append((prompt, reply))
+        numerics, replies = requests(src, gen, prompts)
         row = driver["issue_session"](base, session, release, numerics, shards, a.lanes, running=running)
     except BaseException:
         running.stop()
@@ -436,20 +430,42 @@ def run(a, base, scratch):
     out["prove_gb_cpu_s_by_5s"] = [[round((r[1] - stage[0][1]) / 1e9, 1), round(r[2] - stage[0][2])] for r in stage]
     (session / "samples.json").write_text(json.dumps(sampler.rows))
     # Check the emitted bytes independently before dropping the captures.
-    check = runpy.run_path(str(src / "scripts/h200/compare.py"))["check_generated"]
-    with ThreadPoolExecutor(5) as pool:
-        checks = [pool.submit(check, path, *reply, ref)
-                  for path, reply, ref in zip(numerics, replies, refs, strict=True)]
-        out["capture_sha512"] = [job.result()["capture_sha512"] for job in checks]
+    check_captures(src, numerics, replies, refs, out)
     for numeric in numerics:
         (numeric / "captures.bf16le").unlink()
-    out["corpus_sha256"] = CORPUS_SHA256
-    out["fidelity_all_match"] = True
     if a.no_verify:
         out["gates_pass"] = False
         print(json.dumps(out), flush=True)
         return
 
+    gate(base, replies, numerics, refs, shards, pin, out,
+         windowed=a.windowed, expected_claims_sha512=a.expected_claims_sha512)
+
+
+def requests(src, gen, prompts):
+    encode = runpy.run_path(str(src / "scripts/h200/request.py"))["encode"]
+    numerics = [gen / f"{i:02}" for i in range(5)]
+    replies = []
+    for prompt, numeric in zip(prompts, numerics, strict=True):
+        reply = json.loads((numeric / "reply.json").read_bytes())
+        (numeric / "request.bin").write_bytes(encode(prompt, reply))
+        replies.append((prompt, reply))
+    return numerics, replies
+
+
+def check_captures(src, numerics, replies, refs, out):
+    check = runpy.run_path(str(src / "scripts/h200/compare.py"))["check_generated"]
+    with ThreadPoolExecutor(5) as pool:
+        checks = [pool.submit(check, path, *reply, ref)
+                  for path, reply, ref in zip(numerics, replies, refs, strict=True)]
+        out["capture_sha512"] = [job.result()["capture_sha512"] for job in checks]
+    out["corpus_sha256"] = CORPUS_SHA256
+    out["fidelity_all_match"] = True
+
+
+def gate(base, replies, numerics, refs, shards, pin, out, *, windowed, expected_claims_sha512=None):
+    src, session = base / "src", base / "session"
+    release = session / "release"
     # Gates. The receiver must accept the session and reject every control.
     out["verify"] = verify(base, session, "honest", replies, pin)
     if out["verify"]["verdict"] != "accept":
@@ -463,7 +479,7 @@ def run(a, base, scratch):
     ]
     out["claims"] = check_claims(
         release / "parts", Path(os.environ.get("OBORO_BRR_PARITY_DIR", base)),
-        b"OBRY" if a.windowed else b"OBPC", a.expected_claims_sha512,
+        b"OBRY" if windowed else b"OBPC", expected_claims_sha512,
     )
     out["session_interactive_soundness_bits"] = native["session_interactive_soundness_bits"]
     changed = [(prompt, list(reply)) for prompt, reply in replies]
@@ -477,7 +493,7 @@ def run(a, base, scratch):
     flips = [("embedding", ("00/group-00.tar", "emb-0.bin")),
              ("claims", ("00/group-00.tar", member)),
              ("claims_last_reply", ("04/group-31.tar", member))]
-    if a.windowed:
+    if windowed:
         flips.extend((k, ("openings.tar", member, k)) for k in ("rounding", "witness", "weight"))
     else:
         flips.append(("opening", ("openings.tar", member)))

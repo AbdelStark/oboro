@@ -215,6 +215,30 @@ class LanesEarlyStepPropagationTests(unittest.TestCase):
 
 
 class WindowedControlsTests(unittest.TestCase):
+    def test_cpu_slot_rejects_replaced_prompt_and_shard(self):
+        from unittest.mock import patch
+        cpu = load_module("cpu_session", "scripts/brr/cpu_session.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            docs = root / "docs/measurements"
+            docs.mkdir(parents=True)
+            (root / "scripts").symlink_to(REPO_ROOT / "scripts", target_is_directory=True)
+            shard = {"file": "q", "sha256": hashlib.sha256(b"a").hexdigest(), "bytes": 1}
+            (docs / "llama31-8b-public-singleton-proof.json").write_text(
+                json.dumps({"checkpoint": {"shards": [shard]}}))
+            prompt = root / "prompts"
+            prompt.write_text(json.dumps([0] * 512))
+            pin = [{"prompt_le32_sha512": hashlib.sha512(bytes(2048)).hexdigest()}]
+            with patch.object(cpu, "SRC", root), patch.object(cpu.e2e, "slot_one", return_value=pin):
+                (root / "q").write_bytes(b"a")
+                self.assertEqual(cpu.fixture(root, prompt)[-1], bytes(2048))
+                (root / "q").write_bytes(b"b")
+                with self.assertRaisesRegex(ValueError, "checkpoint mismatch"):
+                    cpu.fixture(root, prompt)
+                prompt.write_text(json.dumps([1] * 512))
+                with self.assertRaisesRegex(ValueError, "unexpected slot-1 prompt"):
+                    cpu.fixture(root, prompt)
+
     def test_pins_corpus_and_rehashes_actual_output(self):
         bench = load_module("brr_e2e", "scripts/brr/e2e.py")
         check = load_module("brr_compare", "scripts/h200/compare.py")
