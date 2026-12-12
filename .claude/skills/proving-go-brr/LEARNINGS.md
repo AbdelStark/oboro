@@ -318,3 +318,12 @@ group of that history. This kept non-Send readers usable and preserved
 the request order at the two-pass digest barrier. On the synthetic
 seven-group case, five histories used 839,008 KiB peak versus 394,246 KiB
 for serial replay. This excludes full receipt verification.
+
+### Verifying a frozen session independently
+
+A private hard link to each of the 161 published USTAR parts survives
+the job's release cleanup without making a second copy of the receipt.
+Retain the registry, request pins, positions and changed K registry too.
+Always copy a part before applying a tamper. CPU-only Slurm job 2048
+replayed the full 15,008,491,520-byte public receipt on the same host
+as job 2042. Both emitted the same 50,836,502-byte native report.

@@ -780,3 +780,13 @@ exceeded 2.5× on this synthetic input. Its missing opening is intentional,
 so the session must fail. The additional memory is the cost of retaining
 up to five live decoded groups. Check the actual full receipt separately.
 This change cannot improve prover CO-9 time.
+
+| Commit | Independent five-reply public receiver | Observed native time | Receiver gates |
+|---|---|---|---|
+| 41e1b79 → c672717 | [Same 161-part receipt, jobs 2042 and 2048](../../../docs/measurements/llama31-8b-windowed-receiver-2048.json) | 1,391.86 → 506.78 s, 2.75× | identical accepted reports, 5,115 positions, 53,760 output frames, 364.47 interactive bits, all nine mutations rejected at c672717 |
+
+The two CPU jobs overlapped on disjoint cores on h100-sxm-1. One trial
+per revision combines both changes. It measures the entire verifier
+and cannot isolate the first-pass prediction. The result qualifies
+the receiver only. No prover rung. Profile the two product trees and
+the host query buffers next.

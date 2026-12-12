@@ -1,0 +1,129 @@
+{
+  "schema_version": 1,
+  "kind": "public_bf16_windowed_session_receiver",
+  "date_utc": "2026-12-12",
+  "evidence_class": "MeasuredHardware",
+  "scope": "One independent CPU verification of the same freshly issued, five-reply public BF16 receipt per revision. The two jobs overlapped on separate CPU sets on one host. The timings are descriptive and include both selector and scheduling changes. They do not measure prover speed, isolate either change or establish a CO-9 rung.",
+  "node": "h100-sxm-1",
+  "cpu": "Intel Xeon Platinum 8480CL",
+  "allocated_cpus_per_job": 16,
+  "verifier_cpus_per_job": 15,
+  "gpu": null,
+  "proof": {
+    "job_id": 2042,
+    "arm": 0,
+    "commit": "41e1b79996eba821e6099d0e87641c9b202317ba",
+    "gpu": "NVIDIA H100 80GB HBM3",
+    "driver": "580.196.07",
+    "requests": 5,
+    "prompt_tokens_per_request": 512,
+    "output_tokens_per_request": 512,
+    "positions_per_request": 1023,
+    "archives": 161,
+    "formats": [
+      "OBRY v2",
+      "OBRS v6",
+      "OBPO v3"
+    ],
+    "receipt_bytes": 15008491520,
+    "tiles": 336,
+    "windows": 4032
+  },
+  "method": [
+    "Build replay_llama_pair with rustc 1.95.0, release, locked, offline and -C target-cpu=x86-64-v4. Disable default features. Enable verifier-only,simd-sha512,parallel-reply.",
+    "Run scripts/brr/e2e.py verify through inferenceproofs-verify.py with indexed archives. The second job uses a retained hard-linked snapshot of all 161 original USTAR parts, the registered model, original requests and claimed outputs. No regeneration or issuance is timed.",
+    "Compare native.stdout byte for byte. Run match_positions on every reply against the frozen slot-1 reference. Compare all 53,760 output frames with the independent OBRY v2 SHA-512 pin. Verify the altered K registration by its SHA-512 pin from the issuing job.",
+    "Use the same rejection checks as the windowed gate in scripts/brr/e2e.py. The independent job ran the changed K check last. Each mutated archive was copied before modification."
+  ],
+  "control": {
+    "job_id": 2042,
+    "commit": "41e1b79996eba821e6099d0e87641c9b202317ba",
+    "cpu_affinity": "68-75,180-186",
+    "verdict": "accept",
+    "native_seconds": 1391.8602909140002
+  },
+  "candidate": {
+    "job_id": 2048,
+    "commit": "c672717f91dba319e852332c727ef9cd75552c9a",
+    "cpu_affinity": "0-7,112-118",
+    "verdict": "accept",
+    "native_seconds": 506.77524779000004,
+    "adapter_wall_seconds": 511.72,
+    "job_elapsed_seconds": 1982
+  },
+  "native_seconds_ratio": 2.7465,
+  "native_reports_identical": true,
+  "native_report_bytes": 50836502,
+  "native_report_sha512": "2bf2339b363ebfee9f6ec3293f1bc75ada91c6dfab0a88da3d19abedafa02e93b7545aa786f300ae157ebca8a4773f2aa0ea71db7cee1fc90fa5bb2aad59bc00",
+  "positions_sha256": [
+    "c27088b1fbaa91b3a0a34522760cacf5bd6b413800e84ad0b95888e8119e60bb",
+    "5f27cf544cc7912bfedb7722f8e85e75d1d14119db8527b294f472f23916f612",
+    "634eedca8452ef875f54b83df4942f90196ac89613a26fac88b34175690040b5",
+    "4e3a63eed90d4f4769367884399d73913074ea561ebcc6f7de77d78316c2bd83",
+    "b02692c61236fbb6201daa77820d4916fac49885147abf92227b4cd20317f3ee"
+  ],
+  "claims": {
+    "frames": 53760,
+    "sha512": "ee223c011abf92450c5b663b75d63280e798aae3dbff8d12d2ef38da1fa5b48cf6b0f37e0cad76e4b19adbbe89235043f804620d6204a7d47919ba01ad58dfaa",
+    "status": "match"
+  },
+  "session_interactive_soundness_bits": 364.47304164939374,
+  "candidate_controls": {
+    "changed-output": {
+      "verdict": "reject",
+      "native_s": 0.2,
+      "wall_s": 5.04,
+      "last": "Error: OboroError(\"OBR-VRFY-011\")"
+    },
+    "changed-registry": {
+      "verdict": "reject",
+      "native_s": 233.66,
+      "wall_s": 238.4,
+      "last": "Error: OboroError(\"OBR-IR-024\")"
+    },
+    "flipped-embedding": {
+      "verdict": "reject",
+      "native_s": 0.16,
+      "wall_s": 4.96,
+      "last": "Error: OboroError(\"OBR-PCS-005\")"
+    },
+    "flipped-claims": {
+      "verdict": "reject",
+      "native_s": 233.28,
+      "wall_s": 238.02,
+      "last": "Error: OboroError(\"OBR-IR-024\")"
+    },
+    "flipped-claims-last-reply": {
+      "verdict": "reject",
+      "native_s": 233.08,
+      "wall_s": 237.87,
+      "last": "Error: OboroError(\"OBR-WIRE-009\")"
+    },
+    "flipped-rounding": {
+      "verdict": "reject",
+      "native_s": 233.01,
+      "wall_s": 237.91,
+      "last": "Error: OboroError(\"OBR-IR-023\")"
+    },
+    "flipped-witness": {
+      "verdict": "reject",
+      "native_s": 233.92,
+      "wall_s": 238.79,
+      "last": "Error: OboroError(\"OBR-PCS-005\")"
+    },
+    "flipped-weight": {
+      "verdict": "reject",
+      "native_s": 233.48,
+      "wall_s": 238.35,
+      "last": "Error: OboroError(\"OBR-PCS-005\")"
+    },
+    "changed-k": {
+      "verdict": "reject",
+      "native_s": 0.03,
+      "wall_s": 4.81,
+      "last": "Error: OboroError(\"OBR-VRFY-011\")"
+    }
+  },
+  "candidate_receiver_gates_pass": true,
+  "candidate_log_sha256": "91b97b461c1a0d95c873dc1ee31e59d9f189367c80c105e8bc0e1b3e7ef50646"
+}
