@@ -567,6 +567,9 @@ fn prove_window<R: RangeTree>(
         prover,
     )?;
     let (r_lut_16_row, r_lut_16_col) = leaf16.point.split_at(n);
+    // Retain only the virtual column across the second tree.
+    let g_column = q16[live16 - witness.padded_rows..live16].to_vec();
+    drop(q16);
 
     let q14 = witness.build_range14_queries()?;
     let (range14_gkr, leaf14) = if q14.is_empty() {
@@ -593,9 +596,9 @@ fn prove_window<R: RangeTree>(
     let mut points = vec![s_star.as_slice(), r_lut_16_row];
     points.extend(r_lut_14_row);
     let mut columns = witness.committed_columns();
-    columns.push(&q16[live16 - witness.padded_rows..live16]);
+    columns.push(&g_column);
     let (mut evals, tables) = terminal_columns(prover, &columns, &points)?;
-    drop(q16);
+    drop(g_column);
     let col_evals_at_lut14 = if let Some(leaf) = &leaf14 {
         let values = evals.pop().expect("checked range14 point");
         let mle = eval_range14_leaf_mle(

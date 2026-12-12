@@ -5,8 +5,8 @@
 ## Statement and boundary
 
 Keep the registered matrix, row packing, digit grid, root, source
-identifier, domain, cap and every level-zero weight query. Keep every
-integer constraint, output, product descent and graph check. Only fresh
+identifier, domain, cap and 1,500 level-zero weight draws. The new
+transcript resamples the query indices. Keep every integer constraint, output, product descent and graph check. Only fresh
 commitments get a different domain. The registry continues to authenticate
 the old schedule and the original source. Both issuer and receiver first
 validate that full descriptor. Neither takes a schedule from proof bytes.
