@@ -38,14 +38,15 @@ impl RoundingProver for BackendRoundingProver<'_> {
     fn product(
         &self,
         queries: &[M31],
+        padded_len: usize,
         alpha: F,
     ) -> Result<Option<Box<dyn ProductEvaluator + '_>>, IrError> {
-        if queries.len() < MIN_RESIDENT_QUERIES {
+        if padded_len < MIN_RESIDENT_QUERIES {
             return Ok(None);
         }
         let session = self
             .0
-            .product_session(queries, alpha)
+            .product_session(queries, padded_len, alpha)
             .map_err(device_error)?;
         Ok(session.map(|s| Box::new(Product(s)) as Box<dyn ProductEvaluator>))
     }

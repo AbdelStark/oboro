@@ -14,11 +14,50 @@ fn scalar(i: u32) -> F {
 
 #[test]
 #[ignore = "requires an authenticated CUDA image and a device"]
+fn resident_product_prefix_matches_explicit_padding() {
+    let backend = CudaKernelBackend::open(0).expect("CUDA device");
+    let arena = backend.hbm_arena();
+    let initial = arena.usage();
+    let alpha = scalar(1);
+    for (live, n) in [(0, 8), (9, 8), (2, 3), (3, 1 << 28)] {
+        assert!(backend
+            .product_session(&vec![M31::ONE; live], n, alpha)
+            .is_err());
+    }
+    for (live, n) in [(1, 2usize), (3, 4), (5, 16), (21, 32), (31, 32)] {
+        let mut q = vec![M31::ZERO; n];
+        q[..live].fill(M31::ONE);
+        q[live - 1] = M31::from_i64(-1);
+        let mut gpu = backend
+            .product_session(&q[..live], n, alpha)
+            .unwrap()
+            .unwrap();
+        let mut cpu = CpuProductSession::new(&q, n, alpha).unwrap();
+        assert_eq!(gpu.root(), cpu.root());
+        for d in 0..n.ilog2() {
+            let mut last = None;
+            if d > 0 {
+                let point: Vec<_> = (0..d).map(scalar).collect();
+                gpu.begin_layer(&point).unwrap();
+                cpu.begin_layer(&point).unwrap();
+                for j in 0..d {
+                    assert_eq!(gpu.round(last).unwrap(), cpu.round(last).unwrap());
+                    last = Some(scalar(32 + j));
+                }
+            }
+            assert_eq!(gpu.children(last).unwrap(), cpu.children(last).unwrap());
+        }
+        assert_eq!(arena.usage().reserved_bytes, initial.reserved_bytes);
+    }
+}
+
+#[test]
+#[ignore = "requires an authenticated CUDA image and a device"]
 fn resident_products_match_cpu_and_release_slots() {
     let backend = CudaKernelBackend::open(0).expect("CUDA device");
     let arena = backend.hbm_arena();
     let alpha = scalar(1);
-    let open = |q: &[M31]| backend.product_session(q, alpha);
+    let open = |q: &[M31]| backend.product_session(q, q.len(), alpha);
     for n in [0, 1, 3, 5] {
         assert!(open(&vec![M31::ZERO; n]).is_err());
     }
@@ -47,7 +86,7 @@ fn resident_products_match_cpu_and_release_slots() {
                 _ => M31::from_u64(i as u64 * 747_001_757),
             })
             .collect::<Vec<_>>();
-        let mut cpu = CpuProductSession::new(&q, alpha).unwrap();
+        let mut cpu = CpuProductSession::new(&q, n, alpha).unwrap();
         let mut gpu = open(&q).unwrap().expect("resident backend");
         assert_eq!(gpu.root(), cpu.root());
         assert_eq!(

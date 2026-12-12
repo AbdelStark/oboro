@@ -63,7 +63,7 @@ impl RangeTree for ProductProof {
         }
         let depth = n.ilog2() as usize;
         let mut engine: Box<dyn ProductEvaluator + '_> =
-            match prover.product(queries, lookup.alpha)? {
+            match prover.product(&queries[..live], n, lookup.alpha)? {
                 Some(device) => device,
                 None => Box::new(host::HostProduct::new(queries, live, lookup.alpha)),
             };
@@ -166,6 +166,23 @@ mod tests {
     use super::*;
     use crate::native_fp::carry_collapse::{eval_mle_m31_lsb, HostRoundingProver};
     use oboro_core::{ArithmeticProfile, ObroHeader, RegimeFlags};
+
+    #[test]
+    fn nonzero_tail_is_rejected_before_taking_the_prefix() {
+        let lookup = Lookup {
+            table: RANGE16_TABLE_LEN,
+            alpha: F::Z,
+            mu: &[(0, 3), (1, 1)],
+        };
+        let mut tr = Transcript512::new(b"product-forged-tail");
+        let q = [M31::ONE, M31::ZERO, M31::ZERO, M31::ONE];
+        assert!(matches!(
+            ProductProof::prove(&mut tr, lookup, &q, 1, &HostRoundingProver),
+            Err(IrError::InvalidCqis {
+                reason: "invalid product query shape"
+            })
+        ));
+    }
 
     #[test]
     fn padded_product_matches_dense_mle_and_integer_powers() {

@@ -1,6 +1,8 @@
 // RFC-0018 public products. Share the fraction tree's call boundary and
 // HBM ownership, with no independent fold call. The preceding challenge
 // enters the next message (or the final children) under the session lock.
+enum { PRODUCT_PREFIX = GKR_RELEASE + 1 };
+
 int oboro_hopper_product(void *handle, CUdeviceptr *base, size_t capacity, uint32_t n,
                          uint32_t layer, uint32_t round, uint32_t op,
                          const uint32_t *queries, size_t query_words,
@@ -8,6 +10,10 @@ int oboro_hopper_product(void *handle, CUdeviceptr *base, size_t capacity, uint3
                          uint32_t *out, size_t out_fields, void *ticket, account_change account) {
     const size_t field = 16u * sizeof(uint32_t);
     struct session *s = handle;
+    // Require explicit opt-in to a partial upload. A truncated dense build
+    // still fails before allocation, as does any empty or overlong prefix.
+    const int prefix = op == PRODUCT_PREFIX;
+    if (prefix) op = GKR_BUILD;
     if (!s || !base || !ticket || !account || n < 2u || n > (1u << 27) || (n & (n - 1u))
         || capacity != 68ull * n + 30u * field || layer > 26u || round > layer
         || ((1u << layer) >= n) || (op == GKR_BUILD) != (*base == 0)
@@ -19,7 +25,8 @@ int oboro_hopper_product(void *handle, CUdeviceptr *base, size_t capacity, uint3
     const int first_leaf = leaf && round == 0;
     switch (op) {
     case GKR_BUILD:
-        if (layer || !queries || query_words != n || input_fields != 2u || out_fields != 1u) return LAUNCH;
+        if (layer || !queries || !query_words || (prefix ? query_words >= n : query_words != n) ||
+            input_fields != 2u || out_fields != 1u) return LAUNCH;
         break;
     case GKR_BEGIN:
         if (!layer || round || input_fields != layer - 1u || out_fields) return LAUNCH;
@@ -76,7 +83,12 @@ int oboro_hopper_product(void *handle, CUdeviceptr *base, size_t capacity, uint3
         CUdeviceptr bind = build ? 0 : param;
         uint32_t count = n / 2u;
         void *args[] = { &q, &alpha, &bind, &dst, &count };
-        if (build && s->h2d(q, queries, n * sizeof(uint32_t)) != CUDA_SUCCESS) goto done;
+        if (build) {
+            const size_t bytes = query_words * sizeof(uint32_t);
+            if (s->h2d(q, queries, bytes) != CUDA_SUCCESS) goto done;
+            if (prefix && s->clear(q + bytes, 0, (n - query_words) * sizeof(uint32_t)) != CUDA_SUCCESS)
+                goto done;
+        }
         if (launch(s, s->cc_product_queries, grid((count + 7u) / 8u), 128, args) != CUDA_SUCCESS)
             goto done;
     } else if (op == GKR_CHILDREN && round &&

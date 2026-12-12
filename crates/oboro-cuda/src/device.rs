@@ -1094,11 +1094,12 @@ impl GpuKernelBackend for CudaKernelBackend {
     fn product_session(
         &self,
         queries: &[M31],
+        padded_len: usize,
         alpha: Ext16M31,
     ) -> Result<Option<Box<dyn crate::ProductSession + '_>>, CudaError> {
         let session = self
             .device
-            .cc_product_session(queries, alpha)
+            .cc_product_session(queries, padded_len, alpha)
             .map_err(gkr_error)?;
         Ok(Some(Box::new(session)))
     }

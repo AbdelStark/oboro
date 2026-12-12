@@ -380,10 +380,12 @@ pub trait GpuKernelBackend {
     }
 
     /// Optional product-only range descent for the public RFC-0018 stack.
+    /// The nonempty prefix is followed by zero queries up to `padded_len`.
     /// The caller owns all pole, transcript and terminal checks.
     fn product_session(
         &self,
         _queries: &[M31],
+        _padded_len: usize,
         _alpha: Ext16M31,
     ) -> Result<Option<Box<dyn crate::ProductSession + '_>>, CudaError> {
         Ok(None)

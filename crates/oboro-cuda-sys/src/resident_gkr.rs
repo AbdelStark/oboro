@@ -13,6 +13,8 @@ pub(crate) enum Op {
     Round,
     Fold,
     Children,
+    // 5 is reserved for GKR_RELEASE. Only public products admit this build.
+    ProductPrefix = 6,
 }
 
 #[derive(PartialEq)]
@@ -52,25 +54,38 @@ impl CudaDevice {
         queries: &[M31],
         alpha: F,
     ) -> Result<ResidentGkr<'_>, DeviceError> {
-        Descent::build(self, queries, alpha)
+        Descent::build(self, queries, queries.len(), alpha)
     }
 
-    /// Build the RFC-0018 product tree from one M31 query upload.
+    /// Upload the RFC-0018 live query prefix once and zero the dyadic tail on device.
     pub fn cc_product_session(
         &self,
         queries: &[M31],
+        padded_len: usize,
         alpha: F,
     ) -> Result<ResidentProduct<'_>, DeviceError> {
-        Descent::build(self, queries, alpha)
+        Descent::build(self, queries, padded_len, alpha)
     }
 }
 
 impl<'a, const ROOT_FIELDS: usize> Descent<'a, ROOT_FIELDS> {
-    fn build(device: &'a CudaDevice, queries: &[M31], alpha: F) -> Result<Self, DeviceError> {
-        let n = queries.len();
-        if !(2..=1 << 27).contains(&n) || !n.is_power_of_two() {
+    fn build(
+        device: &'a CudaDevice,
+        queries: &[M31],
+        n: usize,
+        alpha: F,
+    ) -> Result<Self, DeviceError> {
+        if !(2..=1 << 27).contains(&n) || !n.is_power_of_two() || !(1..=n).contains(&queries.len())
+        {
             return Err(DeviceError::Shape);
         }
+        let op = if queries.len() == n {
+            Op::Build
+        } else if ROOT_FIELDS == 1 {
+            Op::ProductPrefix
+        } else {
+            return Err(DeviceError::Shape);
+        };
         let mut session = Self {
             device,
             slot: None,
@@ -84,13 +99,13 @@ impl<'a, const ROOT_FIELDS: usize> Descent<'a, ROOT_FIELDS> {
             two_den: Redacted::new(if n == 2 {
                 [
                     alpha - F::from_m31(queries[0]),
-                    alpha - F::from_m31(queries[1]),
+                    alpha - F::from_m31(queries.get(1).copied().unwrap_or(M31::ZERO)),
                 ]
             } else {
                 [F::ZERO; 2]
             }),
         };
-        session.root = Redacted::new(session.step(Op::Build, queries, &[alpha, alpha * alpha])?);
+        session.root = Redacted::new(session.step(op, queries, &[alpha, alpha * alpha])?);
         Ok(session)
     }
 

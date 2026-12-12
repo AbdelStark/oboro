@@ -1555,14 +1555,15 @@ mod end_to_end_nc {
         fn product_session(
             &self,
             queries: &[M31],
+            padded_len: usize,
             alpha: F,
         ) -> Result<Option<Box<dyn ProductSession + '_>>, CudaError> {
             if !matches!(self, Self::SwapProduct | Self::StopProduct) {
                 return Ok(None);
             }
             Ok(Some(Box::new(AlteredProduct {
-                inner: CpuProductSession::new(queries, alpha)?,
-                remaining: queries.len().ilog2(),
+                inner: CpuProductSession::new(queries, padded_len, alpha)?,
+                remaining: padded_len.ilog2(),
                 stop: matches!(self, Self::StopProduct),
             })))
         }
