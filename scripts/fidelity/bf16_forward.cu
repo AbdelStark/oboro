@@ -115,6 +115,8 @@ OBORO_COLD uint16_t probability(const uint16_t *exps, int n, int j, uint16_t lo,
 }  // namespace lattice
 
 extern "C" uint16_t oboro_bf16_lattice_dot(const uint16_t *w, const uint16_t *x, int k) {
+    if (k == 0) return 0;  // Empty dot reads neither operand and rounds to +0.
+    if (!w || !x || k < 0 || k > 16384) return 0xffffu;
     return lattice::dot(x, w, 1, k);
 }
 

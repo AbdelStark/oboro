@@ -179,6 +179,10 @@ class GeneratorTurboHostTests(unittest.TestCase):
             check=True,
         )
         lib = ctypes.CDLL(str(so_path))
+        cls.lattice_dot = lib.oboro_bf16_lattice_dot
+        cls.lattice_dot.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int]
+        cls.lattice_dot.restype = ctypes.c_uint16
+
         cls.row_l2 = lib.oboro_bf16_row_l2_host
         cls.row_l2.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_double]
         cls.row_l2.restype = ctypes.c_double
@@ -206,6 +210,15 @@ class GeneratorTurboHostTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls._tmp.cleanup()
+
+    def test_lattice_dot_checks_length_and_operands_before_reading(self):
+        x = (ctypes.c_uint16 * 16385)(0x3F80)
+        self.assertEqual(self.lattice_dot(None, None, 0), 0)
+        self.assertEqual(self.lattice_dot(x, x, 16384), 0x3F80)
+        for w, v, k in ((None, x, 1), (x, None, 1), (x, x, -1), (x, x, 16385)):
+            self.assertEqual(self.lattice_dot(w, v, k), 0xFFFF)
+        x[0] = 0x7FC0
+        self.assertEqual(self.lattice_dot(x, x, 1), 0xFFFF)
 
     def test_row_l2_never_underestimates_exact_integer_norm(self):
         rng = random.Random(20261211)
