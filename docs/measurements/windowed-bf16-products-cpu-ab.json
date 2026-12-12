@@ -1,0 +1,178 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-12",
+  "job_id": null,
+  "gpu": null,
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "hardware_gates": "unverified",
+  "kind": "windowed_bf16_public_range_products",
+  "node": "agent-dev-01",
+  "cpus": 16,
+  "host_cpu": "AMD EPYC-Milan",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "rustflags": "-C target-cpu=native",
+  "commit": "578a9d000f1063a8ce483bfc5e2ce536df2c1b21",
+  "control": "d1c395c61bed86d4588db8417f0a95de70bafb3b",
+  "control_source": "bd778e1f93e550271cb537c2ccdecfd6f9e2dde5",
+  "control_setup": "Apply only the changes to crates/oboro/examples/succinct_rounding_bench.rs from 9df4aa9 to the control source. The bench file is byte-identical across arms. This adds the concatenated OBRY digest outside both timers.",
+  "fixture_sha512": "ddd7ad2bf8d4fa4c0991aa8a5f61a84149aeea33caa121c544a67c59f8b65fb7480f98910b3ec5eb2a8965c0d298de44f41c97401bffbaf92d11c466ffb2de95",
+  "command": "cargo run --offline --locked --release -p oboro --features proving,simd-sha512 --example succinct_rounding_bench -- --activation-fixture docs/measurements/llama31-8b-layer0-q/input.bf16 --session-rows {rows} --session-digits {digits}",
+  "MALLOC_ARENA_MAX": 4,
+  "virtual_limit_gib": 54,
+  "git_dirty": false,
+  "interleave": "ABBAABBA",
+  "scope": "A uses experimental OBRS v3 fraction trees, B uses OBRS v4 products. Each synthetic tile has 5 x 1023 positions with rotated and repeated layer-0 Q activations and fixed test salts. Pinned OBRY plus SDK verifier replay in process, changed witness rejected for every run. Setup, contractions, rejection and file IO outside both timers. RSS is the whole process. Clean checkouts on the same host, no concurrent builds, vmstat sampled 100% CPU idle over the second before each launch. No frozen model, salted production run or GPU measurement.",
+  "cases": [
+    {
+      "rows": 128,
+      "digits": 6,
+      "k": 4096,
+      "positions": 5115,
+      "window_log": 21,
+      "A": {
+        "obry_sha512": "0d4fd8e5a1469af992c4e5f94242ec1fc01889fedc6807ae9c332cf5c405c7a3f36c9ac5e606e0d823906b3206dedb3bf645ed8d098f225bd42d746cf66c40f3",
+        "sha512": "bb6670c85da523ca2df5242908f8ff6296b412e5e9ed541f8badf547168bd13ff78dcf488f302308551197a2d375443d6501f32f6f64f846b51468129b1c000f",
+        "obry": 889211,
+        "obrs": 2875572,
+        "obpo": 3568204,
+        "bytes": 7332987,
+        "interactive_bits": 374.02,
+        "windows": 1,
+        "prove_ms": [
+          4513.24,
+          4449.548,
+          4600.994,
+          4501.933
+        ],
+        "median_prove_ms": 4507.5865,
+        "verify_ms": [
+          282.048,
+          278.642,
+          293.208,
+          275.401
+        ],
+        "median_verify_ms": 280.345,
+        "max_rss_kib": [
+          2940796,
+          2940744,
+          2940268,
+          2940900
+        ],
+        "median_max_rss_kib": 2940770.0
+      },
+      "B": {
+        "obry_sha512": "0d4fd8e5a1469af992c4e5f94242ec1fc01889fedc6807ae9c332cf5c405c7a3f36c9ac5e606e0d823906b3206dedb3bf645ed8d098f225bd42d746cf66c40f3",
+        "sha512": "afb6f8815cc601633d6f754703e88c82fb6e29b28e530359e113c4f5eadcd1edcb2e3d61fd5a8fbc38c8681bc2dae2454833debc619063a3d874a4a4eb83388c",
+        "obry": 889211,
+        "obrs": 2807644,
+        "obpo": 3562712,
+        "bytes": 7259567,
+        "interactive_bits": 374.02,
+        "windows": 1,
+        "prove_ms": [
+          3898.858,
+          3882.676,
+          3831.441,
+          3892.197
+        ],
+        "median_prove_ms": 3887.4365,
+        "verify_ms": [
+          280.361,
+          288.041,
+          273.944,
+          288.028
+        ],
+        "median_verify_ms": 284.1945,
+        "max_rss_kib": [
+          2081156,
+          2080904,
+          2080300,
+          2080592
+        ],
+        "median_max_rss_kib": 2080748.0
+      },
+      "change_percent": {
+        "median_prove_ms": -13.758,
+        "median_verify_ms": 1.373,
+        "median_max_rss_kib": -29.245,
+        "bytes": -1.001
+      }
+    },
+    {
+      "rows": 1024,
+      "digits": 5,
+      "k": 4096,
+      "positions": 5115,
+      "window_log": 21,
+      "A": {
+        "obry_sha512": "dffaa4304f6d90e9094c3e94b5bf0d0ee73c204cc2e7b9ff41819d6c74bc265e44129d65a6f117b74be35977b0316e66d4409541173609379179d829fea0db81",
+        "sha512": "cedfa195a76b344501d832d37e73f5616e24c38523b59033dd3108cd5eb3ef0d44e7367576cc393de6fea9ebf7ff587349f587a3bd8523892354dced266ed56e",
+        "obry": 7096465,
+        "obrs": 4288944,
+        "obpo": 3977282,
+        "bytes": 15362691,
+        "interactive_bits": 373.7,
+        "windows": 3,
+        "prove_ms": [
+          23973.729,
+          24134.673,
+          24282.775,
+          24131.88
+        ],
+        "median_prove_ms": 24133.2765,
+        "verify_ms": [
+          828.717,
+          849.027,
+          850.552,
+          837.99
+        ],
+        "median_verify_ms": 843.5085,
+        "max_rss_kib": [
+          7342472,
+          7343244,
+          7343452,
+          7342896
+        ],
+        "median_max_rss_kib": 7343070.0
+      },
+      "B": {
+        "obry_sha512": "dffaa4304f6d90e9094c3e94b5bf0d0ee73c204cc2e7b9ff41819d6c74bc265e44129d65a6f117b74be35977b0316e66d4409541173609379179d829fea0db81",
+        "sha512": "37b5f57dfe4707fc01a07eb7a10547ee8dbf20ff944fe0cd652dbd662fa8a01bc422344633aea6318046345477e370ec10a9474e898d1c42e8dbe050f4d9d7ca",
+        "obry": 7096465,
+        "obrs": 4057864,
+        "obpo": 3961164,
+        "bytes": 15115493,
+        "interactive_bits": 373.7,
+        "windows": 3,
+        "prove_ms": [
+          19935.947,
+          20272.282,
+          20117.354,
+          20381.0
+        ],
+        "median_prove_ms": 20194.818,
+        "verify_ms": [
+          860.208,
+          857.656,
+          838.298,
+          896.292
+        ],
+        "median_verify_ms": 858.932,
+        "max_rss_kib": [
+          5766892,
+          5766304,
+          5767096,
+          5765316
+        ],
+        "median_max_rss_kib": 5766598.0
+      },
+      "change_percent": {
+        "median_prove_ms": -16.32,
+        "median_verify_ms": 1.828,
+        "median_max_rss_kib": -21.469,
+        "bytes": -1.609
+      }
+    }
+  ]
+}

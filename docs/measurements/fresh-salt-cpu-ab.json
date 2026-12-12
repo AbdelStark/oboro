@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-12",
+  "job_id": null,
+  "gpu": null,
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "hardware_gates": "unverified",
+  "kind": "fresh_hmac_sha512_salt_draws",
+  "commit": "f4bed6e8defef4ba0cbd8a5e6f7dfa94538c96b1",
+  "command": "RUSTFLAGS='-C target-cpu=native' cargo test --offline --locked --release -p oboro-sha512-simd --features simd-sha512 --test backends fresh_salt_draws -- --ignored --nocapture --test-threads=1",
+  "scope": "One fresh OsCsprng per draw. Fill 4,194,304 contiguous 64-byte salts. Excludes initial seeding, vector allocation and destruction, includes demand paging, worker creation and 16 mandatory OS reseeds. A is the original single-thread path. B is the bounded parallel path with cached inner and outer pad states. No key or RNG output recorded. CPU subroutine only, no proof or hardware score.",
+  "interleave": "ABBAABBA",
+  "bytes_per_draw": 268435456,
+  "hosts": [
+    {
+      "node": "local",
+      "cpu": "Apple M4 Max",
+      "rustc": "1.95.0",
+      "cpus": 16,
+      "sha512_backend": "arm-sha512",
+      "serial_us": [
+        3458145,
+        3407900,
+        3407755,
+        3425775
+      ],
+      "parallel_us": [
+        47970,
+        44025,
+        45912,
+        45783
+      ],
+      "median_serial_us": 3416837.5,
+      "median_parallel_us": 45847.5,
+      "median_ratio": 74.526
+    },
+    {
+      "node": "agent-dev-01",
+      "cpu": "AMD EPYC-Milan",
+      "rustc": "1.100.1",
+      "cpus": 16,
+      "sha512_backend": "avx2",
+      "serial_us": [
+        4093060,
+        4073614,
+        4066713,
+        4074024
+      ],
+      "parallel_us": [
+        96978,
+        94684,
+        96781,
+        91048
+      ],
+      "median_serial_us": 4073819.0,
+      "median_parallel_us": 95732.5,
+      "median_ratio": 42.554
+    }
+  ]
+}

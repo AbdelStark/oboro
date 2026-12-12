@@ -473,3 +473,26 @@ The skill's 100x rung remains open. All estimates below are
   disjoint counters in four-way SHA-512 on at most 16 CPU lanes. Aim
   below 370 ms per 256 MiB at unchanged output, scrubbing and fail-closed
   rekey boundaries. No new randomness construction or device key access.
+- d1c395c → 578a9d0 on idle EPYC-Milan. Four interleaved pairs
+  per shape (fixed salts, 5,115 positions, synthetic, identical OBRY
+  SHA-512 within each shape). At R=128 / 6 digits v4 cut median proof
+  time 4,508 → 3,887 ms, process RSS 29.2%, bytes 1.0%. At R=1,024 /
+  5 digits 24,133 → 20,195 ms, RSS down 21.5%, bytes down 1.6%.
+  Verification increased 1.4% and 1.8%. Treat as unresolved, not a
+  verifier improvement. Every sample replayed and rejected the altered
+  witness. See windowed-bf16-products-cpu-ab.json. A 14-shape v4
+  inventory is in progress, hardware gates unverified.
+- f4bed6e fresh OS salt draws, 4 AB/BA pairs on each 16-core host.
+  256 MiB in median 3,416.8 → 45.85 ms on M4 Max and 4,073.8 →
+  95.73 ms on EPYC-Milan, exceeding the 370 ms target. The key stays
+  on the host. A Python HMAC known answer covers an unaligned read,
+  partial last group and rekey. Failure at the exact 16 MiB boundary
+  clears the entire request. See fresh-salt-cpu-ab.json. This deletes
+  a hidden serial bottleneck, not a GPU result. Independent review
+  calls for guards around pending salts until each tree takes ownership.
+- Next bet. Halving the witness L0 blowup for large sessions can cut
+  otherwise unavoidable HMAC and SHA traffic in half. Pair with a
+  smaller uncertified weight tail if needed to fit the 15.846 GB
+  session budget. Check against the actual 14 templates and formal
+  error bound before fixing a schedule. Also re-evaluate the large
+  Ext16 work per range query before spending effort on wire overhead.

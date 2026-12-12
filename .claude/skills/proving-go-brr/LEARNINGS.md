@@ -252,3 +252,17 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
   children against the leaf MLE. The final gate alone is symmetric.
   Padded queries contribute alpha at the leaf even when their values
   were zero. Restore that sibling explicitly after a ping-pong resize.
+
+### 2026-12-12 · range products and real salts
+
+- RFC-0018 buys CPU time and memory, not much wire space. On 5,115
+  synthetic positions at 128 and 1,024 rows, fixed-salt v4 proof
+  medians fell 13.8% and 16.3%, max RSS medians 29.2% and 21.5%.
+  Size fell 1.0% and 1.6%. Same served bytes, slight verifier rises.
+  Keep comparing whole sessions on GPU.
+- Fixed-salt tests hide 4 SHA-512 compressions per 64 fresh bytes.
+  Precompressing the two keyed pads once per bounded run and expanding
+  four counters per call on 16 CPU lanes took 95.73 ms on EPYC-Milan
+  and 45.85 ms on M4 Max per 256 MiB, from 4,073.8 and 3,416.8 ms.
+  This is the exact original stream, including 16 OS rekeys per draw.
+  Include this cost in issuance and do not infer device time from it.
