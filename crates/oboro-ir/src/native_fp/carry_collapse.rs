@@ -145,6 +145,39 @@ mod tests {
     }
 
     #[test]
+    fn standalone_fraction_transcript_is_stable() {
+        let d = vec![vec![0, 0, 514]; 5];
+        let w = build_carry_collapse_witness(&d, &[-23; 5], 4, &[0x3f80; 5], true).unwrap();
+        let oracle =
+            PublicServedOutputOracle::from_cells(5, w.u_limbs, w.carry_depth, w.cells.clone())
+                .unwrap();
+        let mut tr = fresh_transcript();
+        let (v, p, opening) =
+            prove_succinct_bf16_rounding(&mut tr, &w, &oracle, [7; 64], |r, z| {
+                Ok(eval_diagonals_vw(&d, r, z))
+            })
+            .unwrap();
+        let mut replay = fresh_transcript();
+        assert_eq!(
+            verify_succinct_bf16_rounding(&mut replay, &p, &oracle, v).unwrap(),
+            opening
+        );
+        for mut tr in [tr, replay] {
+            let next: F = tr
+                .squeeze_ext(oboro_core::ChallengePhase::Sumcheck, b"after")
+                .unwrap();
+            assert_eq!(
+                next.to_m31_limbs().map(|x| x.value()),
+                [
+                    69705743, 2016179293, 1014938689, 2003110536, 208988499, 1897620063,
+                    1743448491, 1177649871, 1483010701, 838085170, 1671202905, 1082606396,
+                    1215955018, 1032714854, 1379022605, 1220142632
+                ]
+            );
+        }
+    }
+
+    #[test]
     fn zero_lower_endpoint_survives_carry_trimming() {
         for e0 in -266..=254 {
             let diags = [vec![0, 0]];
