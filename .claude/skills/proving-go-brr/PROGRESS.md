@@ -223,3 +223,10 @@ The skill's 100x rung remains open. All estimates below are
   field traffic in place of repeated full arrays. The host still owns
   each challenge and checks every endpoint. Require exact CPU transcript
   parity and rejection after a tampered child. No hardware time estimate.
+- Before optimizing stacked witness commitment. At 1,024 physical rows
+  and a 2^20 coefficient width, one 2x M31 codeword alone occupies 8 GiB.
+  On the device pathway use two encodings and fetch only queries. On
+  the CPU keep row-major FFT output and transpose in bounded slabs for
+  hashing instead of three simultaneous copies and a vector per leaf.
+  Predict a 2x reduction in peak RSS of the L0 helper. Keep identical
+  SHA-512 roots, selected columns and proof bytes under fixed salts.

@@ -873,7 +873,15 @@ mod end_to_end_nc {
         wit_source_ids: Vec<u32>,
     }
 
-    fn build_valid_receipt() -> Fixture {
+    struct Registered {
+        w: Vec<u16>,
+        anchor: Bf16ProjectionAnchor,
+        packed_weights: Vec<i8>,
+        tree: SaltedMerkleTree512,
+        columns: Vec<Vec<M31>>,
+    }
+
+    fn registered() -> Registered {
         let w = vec![
             0x3f80u16, 0x4300, 0x4040, 0x4080, 0xbf80, 0x4000, 0xc300, 0x0000,
         ];
@@ -920,6 +928,24 @@ mod end_to_end_nc {
             levels,
             source_ids: vec![19, 20],
         };
+        Registered {
+            w,
+            anchor,
+            packed_weights,
+            tree,
+            columns,
+        }
+    }
+
+    fn build_valid_receipt() -> Fixture {
+        let Registered {
+            w,
+            anchor,
+            packed_weights,
+            tree,
+            columns,
+        } = registered();
+        let weight_grid = anchor.weight_grid;
         let activations = vec![
             vec![0x3f80, 0x3f80, 0x0000, 0x3f80],
             vec![0x4300, 0x0000, 0x3f00, 0xbf80],
@@ -1185,52 +1211,14 @@ mod end_to_end_nc {
             SuccinctSessionCohort, SuccinctVerifyCohort,
         };
 
-        let w = vec![
-            0x3f80u16, 0x4300, 0x4040, 0x4080, 0xbf80, 0x4000, 0xc300, 0x0000,
-        ];
-        let weight_grid = Bf16DigitGrid::from_words(&w).unwrap();
-        let packed_rows = [[1i8, 0, 3, 4, -1, 2, 0, 0], [0, 1, 0, 0, 0, 0, -1, 0]];
-        let packed_weights: Vec<i8> = packed_rows.iter().flatten().copied().collect();
-        let fft = CircleFftPlan::new(5).unwrap();
-        let mut columns = vec![vec![M31::ZERO; 2]; 32];
-        let mut evals = vec![M31::ZERO; 32];
-        for (r, row) in packed_rows.iter().enumerate() {
-            let row_m31: Vec<M31> = row.iter().map(|&v| M31::from_i64(i64::from(v))).collect();
-            fft.forward_eval_m31(&row_m31, &mut evals).unwrap();
-            for (col, &ev) in columns.iter_mut().zip(&evals) {
-                col[r] = ev;
-            }
-        }
-        let tree = SaltedMerkleTree512::build(19, &columns, vec![[0x19; 64]; 32]).unwrap();
-        let levels = vec![
-            LigeritoLevelSpec {
-                level: 0,
-                log_rows: 1,
-                log_cols: 3,
-                blowup_bits: 2,
-                cap_depth: 2,
-                q_queries: 920,
-            },
-            LigeritoLevelSpec {
-                level: 1,
-                log_rows: 1,
-                log_cols: 2,
-                blowup_bits: 2,
-                cap_depth: 2,
-                q_queries: 920,
-            },
-        ];
-        let raw_bytes: Vec<u8> = w.iter().flat_map(|x| x.to_le_bytes()).collect();
-        let anchor = Bf16ProjectionAnchor {
-            root: tree.root(),
-            raw_sha512: sha512(&raw_bytes),
-            weight_grid,
-            rows: 2,
-            k: 4,
-            low_output_bits: 1,
-            levels,
-            source_ids: vec![19, 20],
-        };
+        let Registered {
+            w,
+            anchor,
+            packed_weights,
+            tree,
+            columns,
+        } = registered();
+        let weight_grid = anchor.weight_grid;
 
         // 3 ragged cohorts across 2 replies: sizes [2, 1, 2] -> 5 positions total (10 live rows -> 16 padded).
         let cohort_acts = [
@@ -1483,6 +1471,161 @@ mod end_to_end_nc {
                 &limits,
             )
             .is_err());
+    }
+    #[test]
+    fn nc26_2_ragged_window_stack_order_and_both_openings_bound() {
+        use oboro::public_bf16_projection::succinct::{
+            SuccinctSessionCohort, SuccinctVerifyCohort,
+        };
+        struct TestSalts(u64);
+        impl oboro::core::EntropySource for TestSalts {
+            fn fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), oboro::core::EntropyError> {
+                for part in dst.chunks_mut(64) {
+                    part.copy_from_slice(&sha512(&self.0.to_le_bytes())[..part.len()]);
+                    self.0 += 1;
+                }
+                Ok(())
+            }
+        }
+
+        let Registered {
+            w,
+            mut anchor,
+            packed_weights,
+            tree,
+            columns,
+        } = registered();
+        let x: Vec<_> = (0..9)
+            .map(|p| {
+                if p % 2 == 0 {
+                    vec![0x3f80, 0x3f80, 0, 0x3f80]
+                } else {
+                    vec![0x4300, 0, 0x3f00, 0xbf80]
+                }
+            })
+            .collect();
+        let y: Vec<Vec<_>> = x
+            .iter()
+            .map(|a| {
+                w.chunks_exact(4)
+                    .map(|b| bf16_dot(a, b).unwrap().bits)
+                    .collect()
+            })
+            .collect();
+        let d: Vec<_> = (0..9)
+            .map(|p| {
+                if p % 2 == 0 {
+                    vec![5, 1, 1, 0]
+                } else {
+                    vec![-5, 2, 0, 0, -3, 0]
+                }
+            })
+            .collect();
+        // Five and four positions across two replies. The first window crosses
+        // the reply boundary. Its padded domain has twice as many rows.
+        let cohorts = [0..4, 4..9].map(|r| SuccinctSessionCohort {
+            context: PublicProjectionContext {
+                registry_sha512: [1; 64],
+                request_sha512: [2 + r.start as u8; 64],
+                source_slot: 0,
+                output_row_offset: 0,
+            },
+            activations: &x[r.clone()],
+            served_outputs: &y[r.clone()],
+            diagonals: &d[r],
+        });
+        let limits = WireLimits::default();
+        let receipt = anchor
+            .prove_windowed_session_tile(
+                &cohorts,
+                2,
+                4,
+                &CpuReferenceGpuBackend,
+                &packed_weights,
+                &tree,
+                &columns.as_slice(),
+                &mut TestSalts(0),
+                &limits,
+            )
+            .unwrap();
+        let mut pinned: Vec<_> = cohorts
+            .iter()
+            .zip(&receipt.obry_frames)
+            .map(|(c, frame)| SuccinctVerifyCohort {
+                context: c.context,
+                activations: c.activations,
+                obry: frame,
+                pinned_obry_digest: obry_v2_frame_digest(frame),
+            })
+            .collect();
+        let obrs = &receipt.obrs;
+        let obpo = &receipt.obpo;
+        let verify =
+            |a: &Bf16ProjectionAnchor, c: &[SuccinctVerifyCohort<'_>], r: &[u8], p: &[u8]| {
+                a.verify_windowed_session_tile(c, 2, r, p, &limits)
+            };
+        let budget = verify(&anchor, &pinned, obrs, obpo).unwrap();
+        assert_eq!(budget.windows(), 2);
+        assert!(budget.interactive_bits() >= 360.0);
+        let mut total = budget;
+        for _ in 1..336 {
+            total.include(budget).unwrap();
+        }
+        assert_eq!(total.windows(), 672);
+        assert!(total.interactive_bits() >= 360.0);
+        let read_len = |i: usize| u32::from_le_bytes(obrs[i..i + 4].try_into().unwrap()) as usize;
+        let second = 24 + read_len(20);
+        let pcs = second + 4 + read_len(second);
+        for at in [
+            4,
+            5,
+            7,
+            8,
+            16,
+            17,
+            18,
+            19,
+            20,
+            27,
+            28,
+            32,
+            36,
+            100,
+            164,
+            second - 1,
+            second + 7,
+            second + 16,
+            second + 80,
+            pcs - 1,
+            pcs,
+            obrs.len() - 1,
+        ] {
+            let mut bad = obrs.clone();
+            bad[at] ^= 1;
+            assert!(
+                verify(&anchor, &pinned, &bad, obpo).is_err(),
+                "accepted OBRS edit {at}"
+            );
+        }
+        let swapped = [
+            &obrs[..20],
+            &obrs[second..pcs],
+            &obrs[20..second],
+            &obrs[pcs..],
+        ]
+        .concat();
+        assert!(verify(&anchor, &pinned, &swapped, obpo).is_err());
+        let mut bad = obpo.clone();
+        *bad.last_mut().unwrap() ^= 1;
+        assert!(verify(&anchor, &pinned, obrs, &bad).is_err());
+        pinned.swap(0, 1);
+        assert!(verify(&anchor, &pinned, obrs, obpo).is_err());
+        pinned.swap(0, 1);
+        pinned[1].pinned_obry_digest[0] ^= 1;
+        assert!(verify(&anchor, &pinned, obrs, obpo).is_err());
+        pinned[1].pinned_obry_digest[0] ^= 1;
+        anchor.root[0] ^= 1;
+        assert!(verify(&anchor, &pinned, obrs, obpo).is_err());
     }
 }
 

@@ -36,6 +36,8 @@ use oboro_pcs::udr::require_policy3_security;
 use oboro_pcs::CircleFftPlan;
 use oboro_pcs::CompactL0Layout;
 
+pub mod windowed;
+
 const OBRY_MAGIC: [u8; 4] = *b"OBRY";
 const OBRS_MAGIC: [u8; 4] = *b"OBRS";
 const OBPO_MAGIC: [u8; 4] = *b"OBPO";

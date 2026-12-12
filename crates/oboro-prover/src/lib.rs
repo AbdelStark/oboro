@@ -418,7 +418,7 @@ impl fmt::Debug for PrivateStepWitness {
 }
 
 /// A contiguous draw assigns a fresh 64-byte salt to every leaf.
-fn sample_leaf_salts(
+pub fn sample_leaf_salts(
     rng: &mut impl EntropySource,
     leaves: usize,
 ) -> Result<Vec<[u8; LEAF_SALT_BYTES]>, EntropyError> {
