@@ -1,6 +1,7 @@
 //! Exact 640-bit arithmetic, BF16 rounding-cell decomposition, and zero-abort
 //! carry-collapse witness construction (RFC-0015 §1–§2).
 
+use super::sparse::PublicCarryCorrections;
 use crate::IrError;
 use oboro_core::{check_integer_span, M31, M31_PRIME};
 
@@ -89,16 +90,20 @@ impl CarryRegime {
     /// Checks the static worst-case `M31` integer span for `C_s - l_s - digit_val_s - 128 q_s + q_{s-1}`
     /// at reduction width `k_width`, returning `Err` if the span exceeds `HALF_M31`.
     pub fn check_span(self, k_width: usize) -> Result<(), IrError> {
-        if !(1..=MAX_NATIVE_DOT_LEN).contains(&k_width) {
-            return Err(invalid("carry-collapse reduction width outside 1..=16384"));
-        }
-        let b = 2i128 * (k_width as i128) * i128::from(DIGIT_MAX) * i128::from(DIGIT_MAX);
-        let max_abs = b
-            + i128::from(DIGIT_MAX)
-            + i128::from(MAX_M_TOP)
-            + i128::from(CARRY_RADIX + 1) * i128::from(self.abs_max());
-        check_integer_span(max_abs).map_err(|_| IrError::ContractionSpanOverflow { max_abs })
+        check_carry_span(k_width, self.abs_max())
     }
+}
+
+pub(super) fn check_carry_span(k_width: usize, carry_bound: i32) -> Result<(), IrError> {
+    if !(1..=MAX_NATIVE_DOT_LEN).contains(&k_width) {
+        return Err(invalid("carry-collapse reduction width outside 1..=16384"));
+    }
+    let b = 2i128 * (k_width as i128) * i128::from(DIGIT_MAX) * i128::from(DIGIT_MAX);
+    let max_abs = b
+        + i128::from(DIGIT_MAX)
+        + i128::from(MAX_M_TOP)
+        + i128::from(CARRY_RADIX + 1) * i128::from(carry_bound);
+    check_integer_span(max_abs).map_err(|_| IrError::ContractionSpanOverflow { max_abs })
 }
 
 /// Exact endpoint inclusivity of a finite BF16 rounding cell on the `2^{e_0}` grid.
@@ -781,6 +786,24 @@ pub fn build_carry_collapse_witness_borrowed(
     served_words: &[u16],
     force_wide23: bool,
 ) -> Result<CarryCollapseWitness, IrError> {
+    build_witness(
+        diagonals,
+        e0_per_row,
+        k_width,
+        served_words,
+        force_wide23,
+        None,
+    )
+}
+
+pub(super) fn build_witness(
+    diagonals: &[&[i32]],
+    e0_per_row: &[i32],
+    k_width: usize,
+    served_words: &[u16],
+    force_wide23: bool,
+    corrections: Option<&mut PublicCarryCorrections>,
+) -> Result<CarryCollapseWitness, IrError> {
     let live_rows = diagonals.len();
     if !(1..=MAX_LOOKUP_PARTITION_SIZE / 4).contains(&live_rows)
         || e0_per_row.len() != live_rows
@@ -1025,6 +1048,11 @@ pub fn build_carry_collapse_witness_borrowed(
         }
     }
 
+    if needs_wide23 && !force_wide23 {
+        if let Some(out) = corrections {
+            needs_wide23 = !out.split(&mut raw_carries, live_rows, k_width)?;
+        }
+    }
     let regime = if needs_wide23 {
         CarryRegime::Wide23
     } else {

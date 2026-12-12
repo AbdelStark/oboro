@@ -12,6 +12,7 @@ mod cell;
 mod product;
 mod range;
 mod rounding;
+mod sparse;
 mod stage_b;
 mod stage_b_v3;
 mod sumcheck;
@@ -29,6 +30,7 @@ pub use rounding::{
     RoundingProver, UnifiedEvaluator, WindowedResult, WindowedRoundingOpening,
     WindowedRoundingProof, MAX_ROUNDING_WINDOWS,
 };
+pub use sparse::{build_public_window_witness, PublicCarryCorrections};
 pub use stage_b::{
     eval_prefix_eq2, eval_prefix_eq3, hash_stage_b_pushforwards, prove_stage_b_committed_rounding,
     verify_stage_b_committed_rounding, StageBCommittedRoundingProof, StageBGridSchedule,

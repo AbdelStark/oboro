@@ -885,12 +885,22 @@ mod end_to_end_nc {
         let w = vec![
             0x3f80u16, 0x4300, 0x4040, 0x4080, 0xbf80, 0x4000, 0xc300, 0x0000,
         ];
+        let packed_rows = [
+            vec![1i8, 0, 3, 4, -1, 2, 0, 0],
+            vec![0, 1, 0, 0, 0, 0, -1, 0],
+        ];
+        registered_planes(w, 4, packed_rows)
+    }
+
+    fn registered_planes(w: Vec<u16>, k: usize, packed_rows: [Vec<i8>; 2]) -> Registered {
         let weight_grid = Bf16DigitGrid::from_words(&w).unwrap();
-        let packed_rows = [[1i8, 0, 3, 4, -1, 2, 0, 0], [0, 1, 0, 0, 0, 0, -1, 0]];
+        let rows = w.len() / k;
+        let log_cols = packed_rows[0].len().ilog2();
+        let domain = 1 << (log_cols + 2);
         let packed_weights: Vec<i8> = packed_rows.iter().flatten().copied().collect();
-        let fft = CircleFftPlan::new(5).unwrap(); // log_cols=3, blowup=2 -> domain 32
-        let mut columns = vec![vec![M31::ZERO; 2]; 32];
-        let mut evals = vec![M31::ZERO; 32];
+        let fft = CircleFftPlan::new(log_cols + 2).unwrap();
+        let mut columns = vec![vec![M31::ZERO; 2]; domain];
+        let mut evals = vec![M31::ZERO; domain];
         for (r, row) in packed_rows.iter().enumerate() {
             let row_m31: Vec<M31> = row.iter().map(|&v| M31::from_i64(i64::from(v))).collect();
             fft.forward_eval_m31(&row_m31, &mut evals).unwrap();
@@ -898,19 +908,19 @@ mod end_to_end_nc {
                 col[r] = ev;
             }
         }
-        let tree = SaltedMerkleTree512::build(19, &columns, vec![[0x19; 64]; 32]).unwrap();
+        let tree = SaltedMerkleTree512::build(19, &columns, vec![[0x19; 64]; domain]).unwrap();
         let levels = vec![
             LigeritoLevelSpec {
                 level: 0,
                 log_rows: 1,
-                log_cols: 3,
+                log_cols,
                 blowup_bits: 2,
                 cap_depth: 2,
                 q_queries: 920,
             },
             LigeritoLevelSpec {
                 level: 1,
-                log_rows: 1,
+                log_rows: log_cols - 2,
                 log_cols: 2,
                 blowup_bits: 2,
                 cap_depth: 2,
@@ -922,9 +932,9 @@ mod end_to_end_nc {
             root: tree.root(),
             raw_sha512: sha512(&raw_bytes),
             weight_grid,
-            rows: 2,
-            k: 4,
-            low_output_bits: 1,
+            rows,
+            k,
+            low_output_bits: rows.next_power_of_two().ilog2(),
             levels,
             source_ids: vec![19, 20],
         };
@@ -1850,6 +1860,106 @@ mod end_to_end_nc {
     }
 
     #[test]
+    fn nc29_signed_carry_holes_duplicate_and_post_claim_shift_rejected() {
+        use oboro::public_bf16_projection::succinct::{
+            SuccinctSessionCohort, SuccinctVerifyCohort,
+        };
+        const K: usize = 512;
+        // 255 = 127 + 128. Only the second window overflows, with both signs.
+        let w = [vec![0x437f; K], vec![0xc37f; K], vec![0; K]].concat();
+        let packed = [127i8, 1].map(|d| [vec![d; K], vec![-d; K], vec![0; 2 * K]].concat());
+        let Registered {
+            w,
+            anchor,
+            packed_weights,
+            tree,
+            columns,
+        } = registered_planes(w, K, packed);
+        let x: Vec<_> = (0..13)
+            .map(|p| {
+                let mut a = vec![0; K];
+                a[..if p < 7 { 1 } else { K }].fill(0x437f);
+                a
+            })
+            .collect();
+        let y: Vec<Vec<_>> = x
+            .iter()
+            .map(|a| {
+                w.chunks_exact(K)
+                    .map(|b| bf16_dot(a, b).unwrap().bits)
+                    .collect()
+            })
+            .collect();
+        let d: Vec<_> = (0..13)
+            .map(|p| {
+                let n = if p < 7 { 1 } else { K as i32 };
+                [127 * 127, 254, 1, -127 * 127, -254, -1, 0, 0, 0].map(|v| v * n)
+            })
+            .collect();
+        let context = PublicProjectionContext {
+            registry_sha512: [1; 64],
+            request_sha512: [2; 64],
+            source_slot: 0,
+            output_row_offset: 0,
+        };
+        let limits = WireLimits::default();
+        let receipt = anchor
+            .prove_windowed_session_tile(
+                &[SuccinctSessionCohort {
+                    context,
+                    activations: &x,
+                    served_outputs: &y,
+                    diagonals: &d,
+                }],
+                1,
+                5,
+                &CpuReferenceGpuBackend,
+                &packed_weights,
+                &tree,
+                &columns.as_slice(),
+                &mut TestSalts(0),
+                &limits,
+            )
+            .unwrap();
+        let frame = &receipt.obry_frames[0];
+        let pinned = [SuccinctVerifyCohort {
+            context,
+            activations: &x,
+            obry: frame,
+            pinned_obry_digest: obry_v2_frame_digest(frame),
+        }];
+        let verify =
+            |r: &[u8]| anchor.verify_windowed_session_tile(&pinned, 1, r, &receipt.obpo, &limits);
+        let r = &receipt.obrs;
+        assert_eq!(verify(r).unwrap().windows(), 2);
+        let read = |at: usize| u32::from_le_bytes(r[at..at + 4].try_into().unwrap()) as usize;
+        let second = 24 + read(20);
+        let end = second + 4 + read(second);
+        let start = end - 6 * 2 * 4;
+        for i in 0..6 {
+            assert_eq!(read(start + 8 * i), 4 * i);
+            assert_eq!(read(start + 8 * i + 4), (1 << 31) | (4 * i + 1));
+        }
+        // Opposite-sign duplicate, live but wrong location, hole, final
+        // padded row, nonexistent carry, and a valid location with a changed sign.
+        for (at, word) in [
+            (start + 4, 1u32 << 31),
+            (start + 4, 2),
+            (start + 4, 3),
+            (end - 4, 24),
+            (end - 4, 1 << 27),
+            (end - 4, 21),
+        ] {
+            let mut bad = r.clone();
+            bad[at..at + 4].copy_from_slice(&word.to_le_bytes());
+            assert!(verify(&bad).is_err());
+        }
+        let mut bad = r.clone();
+        bad[4] = 5;
+        assert!(verify(&bad).is_err());
+    }
+
+    #[test]
     fn nc26_2_ragged_window_stack_order_and_both_openings_bound() {
         use oboro::public_bf16_projection::succinct::{
             SuccinctSessionCohort, SuccinctVerifyCohort,
@@ -2063,9 +2173,9 @@ mod end_to_end_nc {
             1
         );
         assert!(verify(&anchor, &pinned, obrs, &single.obpo).is_err());
-        assert_eq!(single.obrs[4], 5);
+        assert_eq!(single.obrs[4], 6);
         let mut downgrade = single.obrs.clone();
-        for version in [1, 2, 3, 4, 6] {
+        for version in [1, 2, 3, 4, 5, 7] {
             downgrade[4] = version;
             assert!(verify(&anchor, &pinned, &downgrade, &single.obpo).is_err());
         }

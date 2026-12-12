@@ -1235,6 +1235,18 @@ pub(super) fn build_witness_rows<'a>(
     rows: impl ExactSizeIterator<Item = (usize, &'a [u16], &'a [i32])>,
     force_wide23: bool,
 ) -> Result<(CarryCollapseWitness, Vec<u16>), OboroError> {
+    with_witness_rows(stride, grids, rows, |diagonals, exponents, words| {
+        build_carry_collapse_witness_borrowed(diagonals, exponents, k, words, force_wide23)
+    })
+}
+
+#[cfg(feature = "proving")]
+fn with_witness_rows<'a, T>(
+    stride: usize,
+    grids: &[(i32, usize)],
+    rows: impl ExactSizeIterator<Item = (usize, &'a [u16], &'a [i32])>,
+    build: impl FnOnce(&[&[i32]], &[i32], &[u16]) -> Result<T, oboro_ir::IrError>,
+) -> Result<(T, Vec<u16>), OboroError> {
     use oboro_ir::native_fp::carry_collapse::MAX_DIAGONALS;
     let live = stride
         .checked_mul(grids.len())
@@ -1261,8 +1273,7 @@ pub(super) fn build_witness_rows<'a>(
         diagonals.extend(values.chunks_exact(width));
         diagonals.resize(end, &zero[..width]);
     }
-    let witness =
-        build_carry_collapse_witness_borrowed(&diagonals, &exponents, k, &words, force_wide23)?;
+    let witness = build(&diagonals, &exponents, &words)?;
     Ok((witness, words))
 }
 

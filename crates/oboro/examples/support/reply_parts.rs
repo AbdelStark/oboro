@@ -101,7 +101,7 @@ impl Part {
         let mut prefix = [0; 5];
         file.read_exact(&mut prefix)?;
         match &prefix {
-            b"OBRS\x05" => Ok(true),
+            b"OBRS\x06" => Ok(true),
             b"OBPO\x04" | b"OBPO\x05" => Ok(false),
             _ => Err(invalid()),
         }
@@ -301,7 +301,7 @@ mod tests {
         assert!(part.windowed(6).is_err());
         drop(part);
         for (prefix, windowed) in [
-            (b"OBRS\x05", true),
+            (b"OBRS\x06", true),
             (b"OBPO\x04", false),
             (b"OBPO\x05", false),
         ] {

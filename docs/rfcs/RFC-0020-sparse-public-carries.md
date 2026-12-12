@@ -25,7 +25,8 @@ column s and row i as
 where b is in [−32768,32767], and e is 0, +1 or −1. Require one
 index at most per (s,i). If the split is impossible or the count is
 too large, the prover uses the complete Wide23 window and an empty
-list. Narrow16 commits b+32768. Its range proof and histogram cover
+list. The eligible q interval is [−98,304, 98,303].
+Narrow16 commits b+32768. Its range proof and histogram cover
 exactly those low limbs. Wide23 is unchanged.
 
 With K ≤ 16,384, the coefficient span for
@@ -58,7 +59,9 @@ length-delimited rounding record after its algebraic prefix. The low
 31 bits are s times padded rows plus i. The high bit denotes −1 when
 set and +1 otherwise. Reject fractional words, more than 4,096 words,
 non-increasing indices, out-of-range rows or columns, and any entries
-in Wide23. Check extents before allocation. The aggregate cap on each
+in Wide23. Require i below the live extent and i modulo the dyadic
+output stride below the actual row count, excluding interior holes.
+Check extents before allocation. The aggregate cap on each
 paired OBRS and OBPO remains 32 MiB.
 
 In the same linear transcript, after the schedules and before any

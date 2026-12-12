@@ -193,14 +193,14 @@ def generate(base, src, prompts, gen, scratch, chunk, chunks=None):
 
 
 def paired_offsets(data):
-    """Interior control offsets for one indexed OBRS v5 + OBPO v3 opening."""
+    """Interior control offsets for one indexed OBRS v6 + OBPO v3 opening."""
     def size(at, width=4):
         if at + width > len(data):
             raise ValueError("truncated paired opening")
         return int.from_bytes(data[at:at+width], "little")
 
     end = 16 + size(8, 8)
-    if (data[:8] != b"OBRS\x05\0\0\0" or data[end:end+8] != b"OBPO\x03\0\0\0"
+    if (data[:8] != b"OBRS\x06\0\0\0" or data[end:end+8] != b"OBPO\x03\0\0\0"
             or end + 16 >= len(data) or size(end + 8, 8) != len(data) - end - 16
             or not 1 <= data[17] <= 128):
         raise ValueError("invalid paired opening headers")

@@ -1,18 +1,20 @@
-//! RFC-0017 through RFC-0019. Balanced lookup windows share one weight opening and one
+//! RFC-0017 through RFC-0020. Balanced lookup windows share one weight opening and one
 //! salted witness opening. The receiver derives both shapes locally.
 
 use super::super::obrs_packed::optimal_witness_pcs_schedule_with_l0_blowup;
 use super::*;
 use oboro_core::transcript::QromWorldBBudget;
 #[cfg(feature = "proving")]
-use oboro_ir::native_fp::carry_collapse::prove_windowed_bf16_rounding;
+use oboro_ir::native_fp::carry_collapse::{
+    build_public_window_witness, prove_windowed_bf16_rounding,
+};
 use oboro_ir::native_fp::carry_collapse::{
     verify_windowed_bf16_rounding, CellMleEvals, ProductLayer, ProductProof,
-    WindowedRoundingOpening, WindowedRoundingProof, MAX_ROUNDING_WINDOWS,
+    PublicCarryCorrections, WindowedRoundingOpening, WindowedRoundingProof, MAX_ROUNDING_WINDOWS,
 };
 use std::ops::Range;
 
-const OBRS_VERSION: u8 = 5;
+const OBRS_VERSION: u8 = 6;
 type SessionProof = WindowedRoundingProof<ProductProof>;
 type WindowProof = SuccinctRoundingProof<ProductProof>;
 
@@ -85,6 +87,7 @@ fn partition(
 struct Shape {
     padded: usize,
     columns: usize,
+    corrections: PublicCarryCorrections,
 }
 
 struct Stack {
@@ -190,6 +193,9 @@ impl Stack {
         }
         tr.absorb_bytes(b"rfc0019-weight-geometry", &anchor.canonical_payload())?;
         tr.absorb_bytes(b"rfc0019-stacked-witness", &bytes)?;
+        for shape in &self.shapes {
+            tr.absorb_bytes(b"rfc0020-public-carries", shape.corrections.as_bytes())?;
+        }
         Ok(tr)
     }
 
@@ -287,13 +293,21 @@ fn encode_obrs(
     stack.check_blocks(proof, limits)?;
     let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
     let mut payload = vec![log_window, proof.windows.len() as u8, flags.bits(), 0];
-    for (p, &v) in proof.windows.iter().zip(&proof.weight_values) {
+    for ((p, &v), shape) in proof
+        .windows
+        .iter()
+        .zip(&proof.weight_values)
+        .zip(&stack.shapes)
+    {
         let start = HEADER_BYTES + payload.len() + 4;
         check_size(start, cap)?;
         let record = encode_rounding_prefix(p, v, flags, cap - start, write_product)?;
-        check_size(start + record.len(), cap)?;
-        payload.extend_from_slice(&(record.len() as u32).to_le_bytes());
+        let list = shape.corrections.as_bytes();
+        let len = record.len() + list.len();
+        check_size(start + len, cap)?;
+        payload.extend_from_slice(&(len as u32).to_le_bytes());
         payload.extend_from_slice(&record);
+        payload.extend_from_slice(list);
     }
     finish_obrs(
         OBRS_VERSION,
@@ -311,13 +325,15 @@ fn read_records<'a>(
     ranges: &[Range<usize>],
     anchor: &Bf16ProjectionAnchor,
     flags: RegimeFlags,
-) -> Result<(SessionProof, &'a [u8]), OboroError> {
+    limits: &WireLimits,
+) -> Result<(SessionProof, Stack, &'a [u8]), OboroError> {
     if usize::from(cur.read_u8()?) != ranges.len()
         || cur.read_u8()? != flags.bits()
         || cur.read_u8()? != 0
     {
-        return Err(invalid("OBRS v5 partition or flags disagree with session"));
+        return Err(invalid("OBRS v6 partition or flags disagree with session"));
     }
+    let mut shapes = Vec::with_capacity(ranges.len());
     let mut windows = Vec::with_capacity(ranges.len());
     let mut weight_values = Vec::with_capacity(ranges.len());
     let stride = anchor.rows.next_power_of_two();
@@ -325,7 +341,6 @@ fn read_records<'a>(
         let len = cur.read_u32()? as usize;
         let mut record = WireCursor::new(cur.read_exact(len)?);
         let (f, value, p) = decode_rounding_prefix(&mut record, read_product)?;
-        record.ensure_empty(None)?;
         if flags != f
             || p.live_rows != stride * r.len()
             || p.k_width != anchor.k
@@ -333,8 +348,20 @@ fn read_records<'a>(
                 .first()
                 .is_some_and(|first: &WindowProof| first.wit_root != p.wit_root)
         {
-            return Err(invalid("inconsistent OBRS v5 window"));
+            return Err(invalid("inconsistent OBRS v6 window"));
         }
+        shapes.push(Shape {
+            columns: p.checked_column_count()?,
+            padded: p.live_rows.next_power_of_two(),
+            corrections: PublicCarryCorrections::decode(
+                record.read_exact(record.remaining())?,
+                p.live_rows,
+                p.carry_depth,
+                p.k_width,
+                p.regime,
+                anchor.rows,
+            )?,
+        });
         windows.push(p);
         weight_values.push(value);
     }
@@ -343,6 +370,7 @@ fn read_records<'a>(
             windows,
             weight_values,
         },
+        Stack::new(shapes, limits)?,
         read_pcs_body(cur)?,
     ))
 }
@@ -353,6 +381,7 @@ struct Factors {
     rows: Vec<F>,
     outer: Vec<F>,
     inputs: Vec<Vec<F>>,
+    deltas: Vec<F>,
 }
 
 impl Factors {
@@ -360,6 +389,7 @@ impl Factors {
         anchor: &Bf16ProjectionAnchor,
         inputs: &SessionInputs<'_>,
         ranges: &[Range<usize>],
+        stack: &Stack,
         r: &[F],
         z: F,
     ) -> Result<Self, OboroError> {
@@ -387,10 +417,20 @@ impl Factors {
             }
             inputs.push(f.inner);
         }
+        let deltas = stack
+            .shapes
+            .iter()
+            .map(|shape| {
+                shape
+                    .corrections
+                    .delta(&r[..shape.padded.ilog2() as usize], z)
+            })
+            .collect();
         Ok(Self {
             rows: first.rows,
             outer: first.outer,
             inputs,
+            deltas,
         })
     }
 
@@ -409,7 +449,11 @@ impl Factors {
             F::add_scaled_slice(&mut projected, row, factor);
         }
         Ok((
-            self.inputs.iter().map(|x| F::dot(&projected, x)).collect(),
+            self.inputs
+                .iter()
+                .zip(&self.deltas)
+                .map(|(x, &d)| F::dot(&projected, x) - d)
+                .collect(),
             folded,
         ))
     }
@@ -425,7 +469,9 @@ impl Factors {
             outer: self.outer,
             inner,
         });
-        (rows, cols, F::dot(&coefficients, values))
+        // The weight PCS authenticates the original V, not the low-carry V′.
+        let value = F::dot(&coefficients, values) + F::dot(&coefficients, &self.deltas);
+        (rows, cols, value)
     }
 }
 
@@ -581,28 +627,23 @@ impl Bf16ProjectionAnchor {
             })
             .collect();
         let mut witnesses = Vec::with_capacity(ranges.len());
+        let mut shapes = Vec::with_capacity(ranges.len());
         for r in &ranges {
-            witnesses.push(
-                tile_witness(
-                    self,
-                    &grid[r.clone()],
-                    &served[r.clone()],
-                    &diagonals[r.clone()],
-                    false,
-                )?
-                .0,
-            );
+            let rows = r.clone().map(|i| (self.rows, served[i], diagonals[i]));
+            let ((w, corrections), _) = with_witness_rows(
+                self.rows.next_power_of_two(),
+                &grid[r.clone()],
+                rows,
+                |d, e, y| build_public_window_witness(d, e, self.k, y),
+            )?;
+            shapes.push(Shape {
+                padded: w.padded_rows,
+                columns: w.committed_column_count(),
+                corrections,
+            });
+            witnesses.push(w);
         }
-        let stack = Stack::new(
-            witnesses
-                .iter()
-                .map(|w| Shape {
-                    padded: w.padded_rows,
-                    columns: w.committed_column_count(),
-                })
-                .collect(),
-            limits,
-        )?;
+        let stack = Stack::new(shapes, limits)?;
         let _budget = WindowedBudget::tile(&weight_anchor, &stack)?;
         let width = 1 << stack.levels[0].log_cols;
         let strips: Vec<_> = witnesses
@@ -629,7 +670,7 @@ impl Bf16ProjectionAnchor {
             stack.levels[0].log_cols as usize,
             &oboro_prover::BackendRoundingProver(backend),
             |r, z| {
-                let factors = Factors::new(self, &inputs, &ranges, r, z).map_err(|_| {
+                let factors = Factors::new(self, &inputs, &ranges, &stack, r, z).map_err(|_| {
                     oboro_ir::IrError::InvalidCqis {
                         reason: "invalid windowed weight factors",
                     }
@@ -723,20 +764,7 @@ impl Bf16ProjectionAnchor {
         let (inputs, served) = self.prepare_verification(cohorts, replies, limits)?;
         let flags = session_flags(replies);
         let ranges = partition(inputs.activations.len(), self.row_bits()?, log_window)?;
-        let (proof, pcs_body) = read_records(cur, &ranges, self, flags)?;
-        let stack = Stack::new(
-            proof
-                .windows
-                .iter()
-                .map(|p| {
-                    Ok(Shape {
-                        columns: p.checked_column_count()?,
-                        padded: p.live_rows.next_power_of_two(),
-                    })
-                })
-                .collect::<Result<_, OboroError>>()?,
-            limits,
-        )?;
+        let (proof, stack, pcs_body) = read_records(cur, &ranges, self, flags, limits)?;
         stack.check_blocks(&proof, limits)?;
         let (weight_anchor, weight_layout) = self.windowed_weight(limits)?;
         let budget = WindowedBudget::tile(&weight_anchor, &stack)?;
@@ -771,6 +799,7 @@ impl Bf16ProjectionAnchor {
             self,
             &inputs,
             &ranges,
+            &stack,
             &opening.claim.r_idx,
             opening.claim.z,
         )?;
@@ -854,6 +883,7 @@ fn registered_domain_survives_the_windowed_schedule_change() {
         .map(|_| Shape {
             padded: 1 << 21,
             columns: 29,
+            corrections: PublicCarryCorrections::default(),
         })
         .collect();
     let stack = Stack::new(shapes, &limits).unwrap();

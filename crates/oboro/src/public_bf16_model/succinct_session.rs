@@ -120,7 +120,7 @@ impl ModelRegistry {
     }
 
     /// Replay one public session from pinned served outputs. Each indexed
-    /// opening must contain exactly an OBRS v5 and its bound OBPO v3.
+    /// opening must contain exactly an OBRS v6 and its bound OBPO v3.
     pub fn verify_windowed_session<S: SingletonReceipts>(
         &self,
         replies: &[SessionReply],
