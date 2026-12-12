@@ -9,9 +9,12 @@
   "gpu": null,
   "job_id": null,
   "baseline": "1b5e9ac82114ad184b584635d3f293944dda7c5f",
-  "commit": "746afd14b74e69933920edc6805cbcacfba40e9a",
+  "intermediate_commit": "746afd14b74e69933920edc6805cbcacfba40e9a",
+  "commit": "f97f5e143639fb95278be3a9fc8769bda2fb43a3",
   "kernel": "oboro_cc_unified_cubic_sm90",
   "invariant": "Six unchanged quadratic factors are interpolated independently at t = 0, 2, 3. Warp 1 validates and stages h_cc during interpolation. Each interpolation reads all 63 coordinates of a distinct row before replacing the first 16 with field limbs. The final Acc96 low plane is reused only after all additions finish. No change to scalar products, per-stream reductions, linear slot signs, atomics, launches, host traffic or transcript order.",
+  "grouped_loads": "The second change stages two selectors and their folded witness in the existing 96 shared words. The M31 path embeds each scalar as scalar times eval63(ONE). Every inner summand already carries that 0/1 mask, so multiplying by masked aux has the same result. All loaded words retain canonical checks. Public flags and limb counts alone select the loads and synchronization schedule.",
+  "bound": "Under the driver grid min(half, 1024), each lane accumulates at most 2^22 pairs even for UINT32_MAX half. Each pair adds at most 40 individual products below 2^62 to a stream, keeping its total below 2^90. The grid index and row offsets use size_t.",
   "compiler": {
     "node": "agent-dev-01",
     "nvcc": "12.8.93",
@@ -24,7 +27,7 @@
       "readelf -SW $arch.cubin",
       "OBORO_CUDA_ARCH=$arch nice -n19 cargo check -j2 --locked --offline -p oboro-cuda-sys"
     ],
-    "scope": "Targeted compilation at both revisions. The candidate also passed check_report_for_arch for the full Cargo build on all targets.",
+    "scope": "Targeted compilation at all three revisions. Both changes also passed check_report_for_arch for the full Cargo build on all targets.",
     "candidate_entries": [52, 52, 52, 52],
     "candidate_zero_stack_and_zero_spill_entries": [52, 52, 52, 52],
     "before": {
@@ -35,7 +38,7 @@
       "static_ptx_bar_sync": [66, 66, 66, 66],
       "static_sass_barrier_signatures": [66, 66, 66, 66]
     },
-    "after": {
+    "after_parallel_interpolation": {
       "registers": [86, 79, 83, 83],
       "shared_bytes": 15696,
       "stack_or_spill_bytes": 0,
@@ -43,19 +46,35 @@
       "static_ptx_bar_sync": [47, 47, 47, 47],
       "static_sass_barrier_signatures": [47, 47, 47, 47]
     },
+    "grouped_without_register_budget": {
+      "targets": ["sm_90a", "sm_100a"],
+      "registers": [91, 95],
+      "text_section_bytes": [248576, 214784],
+      "tradeoff": "The selected __launch_bounds__(64, 12) budget reduces register use with only 128 extra bytes of Hopper code and unchanged sm_100a text size. It does not guarantee 12 resident CTAs."
+    },
+    "after": {
+      "registers": [80, 79, 79, 79],
+      "shared_bytes": 15696,
+      "stack_or_spill_bytes": 0,
+      "text_section_bytes": [248704, 214784, 215168, 215168],
+      "static_ptx_bar_sync": [17, 17, 17, 17],
+      "static_sass_barrier_signatures": [17, 17, 17, 17]
+    },
     "sass_method": "The toolkit lacked nvdisasm. Count 16-byte instructions starting with 1d7b0000 00000000 00000100 in the kernel .text section. Independent shared-memory producer/consumer probes with one and two __syncthreads calls produced exactly one and two matches on each target. Counts agree with bar.sync in the PTX entry. These static counts exclude loop multiplicities."
   },
   "host_checks": {
     "node": "agent-dev-01",
     "portable_command": "python3 -m unittest -v scripts.tests.test_gpu_carry_collapse_sumcheck scripts.tests.test_gpu_resident_unified scripts.tests.test_cuda_portability.CudaPortabilityHostTests",
-    "portable": "Nine tests passed. The Python field oracle checks every stream at all four flags for seven shapes, including one CTA reusing scratch 17 times, excess CTAs, u = 40 and boundary inputs. Both endpoints of the warp 1 h_cc load trap on noncanonical M31.",
+    "portable": "Ten tests passed. The Python field oracle checks every stream at all four flags for seven shapes, including one CTA reusing scratch 17 times, excess CTAs, u = 40 and boundary inputs. Both endpoints of the warp 1 h_cc load trap on noncanonical M31. Lifting scalar witnesses matched the round-zero result for both stream counts. All 66 final-lane noncanonical probes across every grouped table trapped and clean reruns matched.",
     "rust": "Compile the pthread shim with scripts.tests.test_gpu_resident_unified.compile_surrogate and run the pending hardware command below with its directory in LD_LIBRARY_PATH. All six resident sessions matched the CPU oracle at the initial claim, every round and all terminal fields. Cleanup and sequencing checks passed.",
     "instrumentation": {
       "method": "Temporary C++ harness using HARNESS_CPP and _prepare_headers from test_gpu_carry_collapse_sumcheck.py. Increment a counter on thread 0 at each __syncthreads. Compile each revision with c++ -std=c++17 -pthread -O0 -fsanitize=address,undefined -fno-sanitize-recover=all -fno-pie -no-pie. Each case fills Ext16 table words then witness words in storage order with a continuous uint32 xorshift(13,17,5) stream seeded at 0x7d190243, reduced modulo p. Concatenate output words in little-endian order.",
       "flags_outer": [0, 1, 2, 3],
       "inner_u_half_blocks": [[0, 1, 1], [3, 5, 2], [4, 17, 1], [1, 1, 3], [40, 3, 2]],
       "barriers_before": [86, 376, 1102, 188, 930, 64, 236, 592, 164, 624, 97, 404, 1145, 217, 954, 73, 254, 601, 191, 642],
-      "barriers_after": [25, 200, 753, 41, 790, 21, 150, 549, 35, 538, 27, 210, 787, 43, 796, 21, 150, 549, 35, 538],
+      "barriers_after_parallel_interpolation": [25, 200, 753, 41, 790, 21, 150, 549, 35, 538, 27, 210, 787, 43, 796, 21, 150, 549, 35, 538],
+      "barriers_after": [13, 80, 277, 25, 274, 11, 70, 243, 23, 268, 15, 90, 311, 27, 280, 11, 70, 243, 23, 268],
+      "pair_evaluations": "An additional thread-zero counter at the start of eval63_pair_023 verified the model below on all 20 cases before and after grouped loads.",
       "sanitizer_errors": 0,
       "identical_output_bytes": 21120,
       "output_sha512": "0e6b8dc44279eba98167a77e60ec009905e05eb5df5e98d3f631a50ab0ad6a9b63138b2d0484117582a125a1a28b75b353c99c48f6a52a76bb0ebfc7dedfe2ca"
@@ -66,12 +85,16 @@
     "evidence_class": "DerivedRoofline",
     "measured_hardware_claims_permitted": false,
     "scope": "Illustrative Stage A N = 2^21, u = 4, with min(half, 1024) CTAs per round. Each CTA uses 64 threads. Counts sum across CTAs and exclude other kernels.",
-    "barrier_model": "For v = flags >> 1, baseline overhead per CTA is 48 + 9v and candidate overhead is 5. Both use 16 + 4u barriers per round-zero pair. A folded pair uses 38 + 6u + 2v before and 20 + 6u + 2v after. The replacement two barriers also cover the h_cc load.",
+    "barrier_model": "For v = flags >> 1, CTA overhead is 48 + 9v originally and 5 after parallel interpolation. A round-zero pair uses 16 + 4u barriers until grouped staging reduces it to 6 + 2u. A folded pair uses 38 + 6u + 2v originally, 20 + 6u + 2v after parallel interpolation and 8 + 2u + 2v after grouped staging.",
+    "pair_evaluation_model": "Each round-zero pair needs 7 + 2u calls to eval63_pair_023. Folded pairs need 10 + 4u + 2v originally and 9 + 3u + v after sharing d_top, every d_u and the v3 eq_tau transform. This count excludes interpolation of the six quadratic factors.",
     "ctas": 12287,
     "folded_pairs": 1048575,
     "barriers_before": 99155858,
-    "barriers_after": 79753167,
-    "field_interpolations_both": 6475755,
+    "barriers_after_parallel_interpolation": 79753167,
+    "barriers_after": 31518699,
+    "ext16_pair_evaluations_before": 42991590,
+    "ext16_pair_evaluations_after": 37748715,
+    "field_interpolations_all_versions": 6475755,
     "independent_interpolation_groups_before": 6475755,
     "independent_interpolation_groups_after": 1060862,
     "limitation": "Shared storage grew by 208 bytes per CTA. The stride of 63 separates banks for parallel interpolators, but final limb reads may have bank conflicts. Occupancy, synchronization stalls, elapsed time and end-to-end proofs remain unverified on hardware."
