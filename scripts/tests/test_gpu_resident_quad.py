@@ -75,6 +75,7 @@ CUresult cuMemcpyDtoH_v2(void *dst, CUdeviceptr src, size_t bytes) {
     return mock_download(dst, src, bytes);
 }
 size_t download_bytes(void) { return downloads; }
+int sync_calls(void) { return g_sync_calls; }
 #include "driver.c"
 static int charge(void *ticket, size_t n, int release, int (*fn)(void *), void *ptr) {
     (void)release;
@@ -256,6 +257,7 @@ class ResidentQuadTests(unittest.TestCase):
             else:
                 self.lib.mock_fail_next_clear()
             self.step(4, fail=True)
+            self.assertEqual(self.lib.sync_calls(), 1)
             self.assertEqual(self.lib.mock_get_free_calls(), 0)
             self.assertEqual(self.lib.mock_live_alloc_count(), 1)
             self.step(5)
