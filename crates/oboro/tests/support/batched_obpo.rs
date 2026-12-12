@@ -802,6 +802,7 @@ fn nc23_5_compact_opening_with_oversized_restored_segment_rejected() {
             &CpuReferenceGpuBackend,
             limits,
         )
+        .map_err(|e| e.code())
     };
     let limits = WireLimits::default();
     let (encoded, values) = prove(&limits).unwrap();
@@ -822,5 +823,5 @@ fn nc23_5_compact_opening_with_oversized_restored_segment_rejected() {
     decode_obpb_v1(&encoded, &tight).unwrap();
     let err = verify_batched_obpo(&verifier, mode, &encoded, &tight).unwrap_err();
     assert_eq!(err.code(), ErrorCode::WIRE_011);
-    assert!(matches!(prove(&tight), Err(e) if e.code() == ErrorCode::WIRE_011));
+    assert_eq!(prove(&tight).err(), Some(ErrorCode::WIRE_011));
 }

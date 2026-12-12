@@ -2127,16 +2127,18 @@ mod tests {
         let backend = oboro_cuda::CpuReferenceGpuBackend;
         let packed_w = vec![1i8; rows * k];
         let prove = |limits| {
-            anchor.prove_reply_opening(
-                &cohort,
-                &backend,
-                &packed_w,
-                &tree,
-                &columns.as_slice(),
-                vec![vec![[22; 64]; 4]],
-                limits,
-                || {},
-            )
+            anchor
+                .prove_reply_opening(
+                    &cohort,
+                    &backend,
+                    &packed_w,
+                    &tree,
+                    &columns.as_slice(),
+                    vec![vec![[22; 64]; 4]],
+                    limits,
+                    || {},
+                )
+                .map_err(|e| e.code())
         };
         let (frames, opening) = prove(&limits).unwrap();
         assert_eq!(frames[0][4], CLAIMS_PACKED_VERSION);
@@ -2152,7 +2154,7 @@ mod tests {
             max_obp_bytes: opening.len(),
             ..limits
         };
-        assert!(matches!(prove(&tight), Err(e) if e.code() == ErrorCode::WIRE_011));
+        assert_eq!(prove(&tight).err(), Some(ErrorCode::WIRE_011));
         // Cap the whole artifact, including the header. Check both raw frame
         // truncation and the case where only the expanded L0 exceeds the cap.
         for max_obp_bytes in [opening.len() - 1, opening.len()] {
