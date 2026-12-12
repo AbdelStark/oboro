@@ -790,3 +790,20 @@ per revision combines both changes. It measures the entire verifier
 and cannot isolate the first-pass prediction. The result qualifies
 the receiver only. No prover rung. Profile the two product trees and
 the host query buffers next.
+
+### 2026-12-12 · Test sustained decode attention parallelism
+
+Job 2042.30 profiled the position-700 decode on h100-sxm-1 after
+fresh 512-token prefill. The fused one-head kernel used 4.495 ms in
+32 calls out of 14.620 ms of self CUDA time. Removing it entirely
+would cap that step at 1.44×. Five replies create only 160 CTAs.
+Each head's eight warps serially visit up to 128 keys per warp and
+each output uses two lanes.
+
+Double the threads per decode block, then test a fourfold increase.
+Keep the prefill launch unchanged. Distribute positions evenly across
+the extra lanes, reduce all partial dot bounds and resolve ambiguous
+rounding as before. Predict ≥25% faster decode attention at n ≥ 512,
+subject to zero spills, exact oracle parity at causal boundaries and
+all capture hashes. Revert a slower kernel. This is diagnostic work.
+DerivedRoofline, measured_hardware_claims_permitted=false.
