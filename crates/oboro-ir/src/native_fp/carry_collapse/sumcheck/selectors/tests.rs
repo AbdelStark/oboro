@@ -159,8 +159,12 @@ fn borrowed_rows_match_dense_cells_across_live_holes_and_dyadic_tail() {
             let words: Vec<_> = (0..rows)
                 .map(|i| [0x3f80, 0xbf81, 0, 0x3dff][(pos + i) % 4])
                 .collect();
-            for i in 0..stride {
-                let w = if i < rows { words[i] } else { 0 };
+            for w in words
+                .iter()
+                .copied()
+                .chain(std::iter::repeat(0))
+                .take(stride)
+            {
                 flat.push(bf16_rounding_cell(w, exponent - 26, 4096, digits + 3).unwrap());
             }
             outputs.push(words);
