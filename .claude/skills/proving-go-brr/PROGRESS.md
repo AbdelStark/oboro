@@ -585,3 +585,17 @@ The skill's 100x rung remains open. All estimates below are
   is DerivedRoofline with measured_hardware_claims_permitted=false.
   Require independent rational composition, replays and changed-schedule
   rejections. Compare real proof lengths before choosing another codec.
+- Before range resampling, inspect the cause of the Wide23 windows.
+  One high carry among ~20 million enables two more checked columns
+  per carry. If fewer than 1 in 10,000 carries exceed Narrow16 and
+  the correction is small, try a bounded public list of signed offsets
+  committed before any challenges. Falling from 48 to 24 padded query
+  columns for such windows should halve product work there. Require
+  exact full-k integer bounds, an unchanged registered claim and a
+  strict byte cap. Public Stage A only. DerivedRoofline with
+  measured_hardware_claims_permitted=false.
+- Kernel follow-ups proposed before implementation. Stage the three
+  existing operand pairs together to reuse digit transforms. Predict
+  20+6u+2v to 8+2u+2v barriers per folded pair. Evaluate 16-lane
+  coefficient products in D and E as a separate experiment, counting
+  extra arithmetic along with synchronizations. No timing inference.
