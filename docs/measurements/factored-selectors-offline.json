@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "kind": "factored_public_cell_selectors",
+  "date_utc": "2026-12-12",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "job_id": null,
+  "gpu": null,
+  "hardware_gates": "unverified",
+  "node": "agent-dev-01",
+  "cpus": 16,
+  "cpu": "AMD EPYC-Milan, 8 cores, 2 threads per core, 512 KiB L2 per core",
+  "rustc": "1.100.1",
+  "rustflags": "-C target-cpu=native",
+  "MALLOC_ARENA_MAX": 4,
+  "control": "78fa0a8d62a276f9b1ba5679f55a626462308940",
+  "commit": "a651c759636b8b113be59fabb235729ee2c49b5f",
+  "threshold_follow_up": "8ea6eefd01d9bc3610b63af815c37b69dcd3a818",
+  "scope": "Only PublicServedOutputOracle::evaluate_cell_mles on synthetic public cell descriptors, before integrating the device call site. Excludes cell construction, complete proofs, GPU time and verification beyond these ten outputs.",
+  "method": [
+    "Verify the control and candidate source exports against clean commits with SHA-512. Use separate release targets. RUSTFLAGS=\"-C target-cpu=native\" cargo build --locked --offline --release -p oboro-ir.",
+    "Compile a standalone caller with rustc --edition=2021 -O -C target-cpu=native linked to each release oboro-ir and oboro-core. Use scalar and oracle from crates/oboro-ir/src/native_fp/carry_collapse/sumcheck/selectors/tests.rs in the candidate.",
+    "For d=log_n and n=2^d, call oracle(n-floor(n/17)-3,limbs,depth) once. Point j in [r,tau,s,lut] contains scalar(j*d+i) at coordinate i. Set z=scalar(4*d).",
+    "Time reps consecutive black-box evaluations with Instant in a fresh process for each variant and trial. Divide elapsed nanoseconds by reps. Record Linux VmHWM in KiB for the whole process. All runs used niceness 10 and the same otherwise idle host.",
+    "Compare SHA-512 of canonical little-endian v_l, eq_live, h_dtop, h_aux, h_co, h_cc, h_oo, m_top_minus_one_at_lut16, h_ge_u then h_lt_u. Every variant matched the control in every trial."
+  ],
+  "comparison": "For log_n=21, alternate [control,current,10,9,12] and reversed order twice. Current splits 11 low bits. The numeric keys refer to temporary compiles with only the split width at log_n=21 modified and the tiny dense cutoff reduced to 64. Four trials per variant.",
+  "crossover": "For the smaller cases alternate [control,current,10] and reverse three times. Current used the original candidate cutoff of 1024. The temporary variant 10 used a cutoff of 64, so it measured the factored branch at these sizes with the ordinary ceil(d/2) low bits. The follow-up sets the cutoff to 256, preserving the measured 11-bit split for d=21. It passed the full IR tests and was not separately timed.",
+  "interpretation": "At 2^21 rows and 5 limbs, the median fell from 199.55 to 5.85 ms. The 11-bit split won both tested depths. At 256 rows the dense path beat the factored one but trailed the old control, particularly for the 79-level stress case. Factoring won from 512 rows for both tested depths. No end-to-end gain is inferred.",
+  "tests": [
+    "cargo clippy --locked --offline -p oboro-ir --all-targets -- -D warnings",
+    "cargo test --locked --offline -p oboro-ir --lib -- --test-threads=2"
+  ],
+  "test_status": "137 passed, 1 ignored before and after the threshold change. Includes direct per-cell definitions for all ten selectors, Boolean coordinates, malformed point lengths, padding and maximum depth.",
+  "model": {
+    "evidence_class": "DerivedRoofline",
+    "measured_hardware_claims_permitted": false,
+    "scope": "Ext16 products in equality expansions, selector weights and bucket scales, excluding final powers and dot products. Does not count M31 scaling as Ext16 multiplication.",
+    "shape": "N=2^21, live=1973788, L=2048, H=1024, U=5, depth=12, 16 workers",
+    "dense_formula": "4*(N-1)+N+live",
+    "dense_products": 12459544,
+    "factored_formula": "6*(L+H)-8+(H+15)*(depth+3*(U+1)+3)",
+    "factored_products": 52711
+  },
+  "large_cases": [
+    {"log_n": 21, "live": 1973788, "reps": 1, "limbs": 5, "depth": 12, "ns_per_eval": {"control": [200885644, 196779224, 198214922, 204907568], "current": [5819702, 5880096, 5680802, 6551101], "10": [6126315, 6297421, 6110062, 6443083], "9": [8111522, 8390346, 7950510, 7732359], "12": [6943402, 6940378, 6607098, 6573361]}, "process_peak_kib": {"control": [575744, 575872, 575872, 575744], "current": [52608, 52608, 52608, 52608], "10": [52888, 52884, 52756, 52884], "9": [54144, 54144, 54144, 54144], "12": [53888, 53888, 53888, 53888]}, "sha512": "60998fc93795f60e0dae4590eb9761412adea0ff6faa3afaf9d368de48f4ecaa09f77fcd5387e818aa4355e4a7f016936e2adddb90aad9329f0120255778076f"},
+    {"log_n": 21, "live": 1973788, "reps": 1, "limbs": 31, "depth": 63, "ns_per_eval": {"control": [194504848, 198107945, 200235547, 198195225], "current": [6915003, 6525265, 6528860, 6857883], "10": [6983037, 7240642, 6892832, 7501190], "9": [9899428, 9637786, 11223622, 10746905], "12": [8202477, 7464740, 8380423, 7939595]}, "process_peak_kib": {"control": [576256, 576000, 575872, 575872], "current": [52608, 52608, 52608, 52480], "10": [52884, 52884, 52884, 52884], "9": [54144, 54144, 54144, 54144], "12": [53888, 53760, 53760, 53888]}, "sha512": "a759e1bbcfeac4244668c7b4462880e37b1a728dd53028110e33f643df8efcde702f06e5ac176b9df3cf5a2b0e4c135abde1df2b75f67ca10a7615a7aa6ae404"}
+  ],
+  "crossover_cases": [
+    {"log_n": 8, "live": 238, "reps": 256, "limbs": 5, "depth": 12, "ns_per_eval": {"control": [80965, 81028, 82157, 82085, 81222, 81889], "current": [83121, 83154, 82625, 84987, 82166, 83443], "10": [86718, 88748, 86926, 86717, 87449, 87461]}, "process_peak_kib": {"control": [2352, 2348, 2356, 2356, 2348, 2352], "current": [2464, 2464, 2468, 2468, 2468, 2468], "10": [2280, 2320, 2320, 2316, 2320, 2320]}, "sha512": "6521416a84445f9ce30d65f0ebf689bcc3808e37d98df688da6c6afe6bbcffa82a5e03f9ccba73521f42f54f9c659fc273d9a7ae5b131fb9cc6e3dcd36f777fe"},
+    {"log_n": 9, "live": 479, "reps": 256, "limbs": 5, "depth": 12, "ns_per_eval": {"control": [152169, 152341, 155142, 152296, 152010, 151537], "current": [196898, 201411, 195672, 195754, 200866, 197020], "10": [97732, 96057, 94479, 96781, 94131, 96095]}, "process_peak_kib": {"control": [2416, 2420, 2420, 2420, 2420, 2424], "current": [2568, 2568, 2564, 2568, 2564, 2556], "10": [2336, 2332, 2332, 2336, 2336, 2332]}, "sha512": "c64b0985af6ba119b38b5c1103993861db43b8e8be9fa9c1a7b9d272a35c444bcbfab73b39b0e07e2e71548bfbab4c5e9e9b4408482f1913ab0be17c09ccd69c"},
+    {"log_n": 10, "live": 961, "reps": 256, "limbs": 5, "depth": 12, "ns_per_eval": {"control": [289393, 296236, 289883, 295031, 291714, 293003], "current": [303045, 302590, 308044, 303081, 310029, 307784], "10": [167305, 167498, 167583, 167713, 167321, 168988]}, "process_peak_kib": {"control": [2560, 2560, 2560, 2560, 2560, 2560], "current": [2960, 2960, 2960, 2960, 2956, 2996], "10": [2352, 2352, 2348, 2352, 2348, 2352]}, "sha512": "31d2797cadc99193b3cdd2ab8c5e6aea69fef7df134fcbbc30d393d633aa6fcee5d1b87dd1645e60bf41d14983839c4b8a7584997f5b7e7bbbcea93b5aef8a9a"},
+    {"log_n": 8, "live": 238, "reps": 128, "limbs": 39, "depth": 79, "ns_per_eval": {"control": [117580, 115963, 116288, 115974, 116171, 115872], "current": [137237, 137330, 138626, 140979, 138587, 138209], "10": [184113, 184100, 183824, 183115, 183079, 182333]}, "process_peak_kib": {"control": [2372, 2372, 2368, 2372, 2368, 2372], "current": [2412, 2424, 2428, 2428, 2424, 2428], "10": [2336, 2332, 2336, 2332, 2336, 2336]}, "sha512": "14a3ae02d0be0c530f26067e6ad2d1ceb522b27f418ba47b0a07d4a1a9f7bf59ddbc74ce3694790a8c332a2ffb885bbbd6f2cc64aac70c9afbddd6441678bfa6"},
+    {"log_n": 9, "live": 479, "reps": 128, "limbs": 39, "depth": 79, "ns_per_eval": {"control": [207748, 208213, 208681, 206869, 208105, 210801], "current": [292053, 296293, 292749, 296967, 299477, 298148], "10": [194437, 190009, 190389, 196208, 189141, 191286]}, "process_peak_kib": {"control": [2408, 2412, 2412, 2408, 2412, 2412], "current": [2432, 2432, 2432, 2432, 2432, 2432], "10": [2352, 2348, 2352, 2352, 2352, 2356]}, "sha512": "9d6183dbc8152b3bd22ca6e87fd1319ea250878c55885369a35bf19bd2b5dd4ed7722e59e629ccc581761728acfce7c69d1ed283e790c0966888f46d5ef41121"},
+    {"log_n": 10, "live": 961, "reps": 128, "limbs": 39, "depth": 79, "ns_per_eval": {"control": [414994, 416942, 416690, 431516, 413520, 417078], "current": [605167, 602802, 603536, 636666, 600926, 594783], "10": [338888, 335507, 337887, 365597, 330841, 341165]}, "process_peak_kib": {"control": [2432, 2432, 2424, 2428, 2432, 2432], "current": [2732, 2864, 2864, 2732, 2864, 2864], "10": [2372, 2360, 2376, 2372, 2376, 2372]}, "sha512": "5d1d5dbf3f287347c3b9a29f9a0731d1406f734e3eb5ec1a0afc42269224ccd96d5c9e3e75811d3a048f1e9fc8496c882941658ba2b1540c59ffea56319d6278"}
+  ]
+}
