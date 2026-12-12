@@ -80,6 +80,32 @@ struct TestBackend<'a> {
 }
 
 impl GpuKernelBackend for TestBackend<'_> {
+    fn evaluate_m31_columns(
+        &self,
+        columns: &[&[M31]],
+        points: &[&[F]],
+    ) -> Result<Option<Vec<Vec<F>>>, CudaError> {
+        self.calls.set(self.calls.get() + 1);
+        if let Some(device) = self.device {
+            return Ok(Some(
+                device
+                    .evaluate_m31_columns(columns, points)?
+                    .expect("CUDA evaluations"),
+            ));
+        }
+        Ok(Some(
+            points
+                .iter()
+                .map(|point| {
+                    columns
+                        .iter()
+                        .map(|col| eval_mle_m31_lsb(col, point))
+                        .collect()
+                })
+                .collect(),
+        ))
+    }
+
     fn product_session(
         &self,
         q: &[M31],
@@ -377,8 +403,8 @@ fn unified_and_gkr_match_every_message_and_next_challenge() {
         calls: Cell::new(0),
     };
     check_unified_session(&backend);
-    // Per protocol: two unified descents, two range16 trees, a wide range14 tree and one joint fold.
-    assert_eq!(backend.calls.get(), 12);
+    // Per protocol: two unified descents, three trees, two column batches and a joint fold.
+    assert_eq!(backend.calls.get(), 16);
 }
 
 #[cfg(feature = "cuda")]
@@ -391,5 +417,5 @@ fn device_unified_and_gkr_match_host_transcript() {
         fault: Fault::None,
     };
     check_unified_session(&backend);
-    assert_eq!(backend.calls.get(), 12);
+    assert_eq!(backend.calls.get(), 16);
 }

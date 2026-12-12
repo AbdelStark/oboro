@@ -28,6 +28,16 @@ pub trait QuadEvaluator {
 }
 
 pub trait RoundingProver {
+    /// Evaluate [point][column] in one read of the witness. The last
+    /// column is the virtual G_top, needed at the range16 point only.
+    fn evaluate_m31_columns(
+        &self,
+        _columns: &[&[M31]],
+        _points: &[&[F]],
+    ) -> Result<Option<Vec<Vec<F>>>, IrError> {
+        Ok(None)
+    }
+
     /// An absent device before the first message selects the host product tree.
     fn product(
         &self,
@@ -304,7 +314,8 @@ pub type WindowedResult<R> = (
     WindowedRoundingOpening,
     Option<Vec<F>>,
 );
-type WindowResult<R> = (SuccinctRoundingProof<R>, RoundingPoints, [Vec<F>; 3]);
+type EqTables = [Vec<F>; 3];
+type WindowResult<R> = (SuccinctRoundingProof<R>, RoundingPoints, Option<EqTables>);
 
 /// Proves all windows under a single salted root. The caller must bind the
 /// public partition, contexts, served outputs and PCS schedule first.
@@ -354,7 +365,7 @@ pub fn prove_windowed_bf16_rounding<R: RangeTree>(
     for ((w, geom), &v) in witnesses.iter().zip(&windows).zip(&values) {
         let (proof, pts, tables) = prove_window(transcript, w, geom, v, &ch, prover)?;
         if windows.len() == 1 {
-            cached = Some(tables);
+            cached = tables;
         }
         proofs.push(proof);
         points.push(pts);
@@ -437,7 +448,7 @@ fn fold_on_host<R>(
     proofs: &mut [SuccinctRoundingProof<R>],
     points: &[RoundingPoints],
     c: &Combiners,
-    mut cached: Option<[Vec<F>; 3]>,
+    mut cached: Option<EqTables>,
 ) -> Result<(Vec<F>, Vec<F>), IrError> {
     let mut states = Vec::with_capacity(proofs.len());
     for ((w, p), pts) in witnesses.iter().zip(proofs.iter()).zip(points) {
@@ -490,6 +501,32 @@ fn fold_on_host<R>(
     Ok((r_pcs, terminals))
 }
 
+fn terminal_columns(
+    prover: &dyn RoundingProver,
+    columns: &[&[M31]],
+    points: &[&[F]],
+) -> Result<(Vec<Vec<F>>, Option<EqTables>), IrError> {
+    if let Some(mut rows) = prover.evaluate_m31_columns(columns, points)? {
+        if rows.len() != points.len() || rows.iter().any(|r| r.len() != columns.len()) {
+            return Err(invalid("wrong device column extent"));
+        }
+        for (i, row) in rows.iter_mut().enumerate() {
+            if i != 1 {
+                row.pop();
+            }
+        }
+        return Ok((rows, None));
+    }
+    let mut tables = EqTables::default();
+    let mut rows = Vec::with_capacity(points.len());
+    for (i, &point) in points.iter().enumerate() {
+        tables[i] = build_eq_table_lsb(point);
+        let count = columns.len() - usize::from(i != 1);
+        rows.push(eval_committed_cols_with_eq(&columns[..count], &tables[i]));
+    }
+    Ok((rows, Some(tables)))
+}
+
 fn prove_window<R: RangeTree>(
     transcript: &mut Transcript512,
     witness: &CarryCollapseWitness,
@@ -514,10 +551,6 @@ fn prove_window<R: RangeTree>(
     let unified_rounds = unified.unified_rounds;
     let s_star = unified.s_star;
 
-    let committed_cols = witness.committed_columns();
-    let eq_s = build_eq_table_lsb(&s_star);
-    let col_evals_at_s = eval_committed_cols_with_eq(&committed_cols, &eq_s);
-
     let q16 = witness.build_range16_queries()?;
     let live16 = witness.range16_column_count() * witness.padded_rows;
     let mu_16_sparse = encode_sparse_mu(&witness.mu_16);
@@ -534,12 +567,52 @@ fn prove_window<R: RangeTree>(
         prover,
     )?;
     let (r_lut_16_row, r_lut_16_col) = leaf16.point.split_at(n);
-    let eq_16 = build_eq_table_lsb(r_lut_16_row);
-    let mut cols16 = committed_cols.clone();
-    cols16.push(&q16[live16 - witness.padded_rows..live16]);
-    let mut col_evals_at_lut16 = eval_committed_cols_with_eq(&cols16, &eq_16);
+
+    let q14 = witness.build_range14_queries()?;
+    let (range14_gkr, leaf14) = if q14.is_empty() {
+        (None, None)
+    } else {
+        let (proof, leaf) = R::prove(
+            transcript,
+            Lookup {
+                table: RANGE14_TABLE_LEN,
+                alpha: alpha_14,
+                mu: &mu_14_sparse,
+            },
+            &q14,
+            witness.range14_column_count() * witness.padded_rows,
+            prover,
+        )?;
+        (Some(proof), Some(leaf))
+    };
+    drop(q14);
+
+    // All points are fixed before the first column claim. Only the local
+    // evaluation moves past the second tree, never a transcript operation.
+    let r_lut_14_row = leaf14.as_ref().map(|leaf| &leaf.point[..n]);
+    let mut points = vec![s_star.as_slice(), r_lut_16_row];
+    points.extend(r_lut_14_row);
+    let mut columns = witness.committed_columns();
+    columns.push(&q16[live16 - witness.padded_rows..live16]);
+    let (mut evals, tables) = terminal_columns(prover, &columns, &points)?;
     drop(q16);
-    let g_top = col_evals_at_lut16.pop().expect("appended G_top");
+    let col_evals_at_lut14 = if let Some(leaf) = &leaf14 {
+        let values = evals.pop().expect("checked range14 point");
+        let mle = eval_range14_leaf_mle(
+            witness.regime,
+            witness.u_limbs,
+            num_carries,
+            &leaf.point[n..],
+            &values,
+        );
+        leaf.check(alpha_14, mle)?;
+        values
+    } else {
+        Vec::new()
+    };
+    let mut col_evals_at_lut16 = evals.pop().expect("checked range16 point");
+    let col_evals_at_s = evals.pop().expect("checked unified point");
+    let g_top = col_evals_at_lut16.pop().expect("checked virtual column");
     let mle16 = eval_range16_leaf_mle(
         witness.u_limbs,
         num_carries,
@@ -552,18 +625,13 @@ fn prove_window<R: RangeTree>(
     // A device can preserve the Boolean sum while changing a selector off
     // the cube. Authenticate its folded values against the original cells.
     if unified.device_selectors {
-        let mut expected = PublicServedOutputOracle::evaluate_tables(
+        let mut expected = PublicServedOutputOracle::evaluate_points(
             &witness.cells,
             witness.live_rows,
             witness.u_limbs,
             witness.carry_depth,
             z,
-            [
-                &build_eq_table_lsb(r_idx),
-                &build_eq_table_lsb(&tau),
-                &eq_s,
-                &eq_16,
-            ],
+            [r_idx, &tau, &s_star, r_lut_16_row],
         )?;
         if expected.m_top_minus_one_at_lut16 != g_top + col_evals_at_lut16[witness.u_limbs] {
             return Err(invalid("inconsistent range16 cell bound"));
@@ -591,37 +659,6 @@ fn prove_window<R: RangeTree>(
         ));
     }
 
-    let q14 = witness.build_range14_queries()?;
-    let (range14_gkr, r_lut_14_row, eq_14, col_evals_at_lut14) = if q14.is_empty() {
-        (None, None, None, Vec::new())
-    } else {
-        let live14 = witness.range14_column_count() * witness.padded_rows;
-        let (proof14, leaf14) = R::prove(
-            transcript,
-            Lookup {
-                table: RANGE14_TABLE_LEN,
-                alpha: alpha_14,
-                mu: &mu_14_sparse,
-            },
-            &q14,
-            live14,
-            prover,
-        )?;
-        let r_lut_14 = &leaf14.point;
-        let row_pt = r_lut_14[..n].to_vec();
-        let eq14 = build_eq_table_lsb(&row_pt);
-        let evals14 = eval_committed_cols_with_eq(&committed_cols, &eq14);
-        let mle14 = eval_range14_leaf_mle(
-            witness.regime,
-            witness.u_limbs,
-            num_carries,
-            &r_lut_14[n..],
-            &evals14,
-        );
-        leaf14.check(alpha_14, mle14)?;
-        (Some(proof14), Some(row_pt), Some(eq14), evals14)
-    };
-
     let proof = SuccinctRoundingProof {
         live_rows: witness.live_rows,
         k_width: witness.k_width,
@@ -644,9 +681,9 @@ fn prove_window<R: RangeTree>(
     let pts = RoundingPoints {
         s: s_star,
         lut16: r_lut_16_row.to_vec(),
-        lut14: r_lut_14_row,
+        lut14: r_lut_14_row.map(<[F]>::to_vec),
     };
-    Ok((proof, pts, [eq_s, eq_16, eq_14.unwrap_or_default()]))
+    Ok((proof, pts, tables))
 }
 
 /// Verifies the complete RFC-0015 succinct rounding proof over a statement-bound linear

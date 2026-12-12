@@ -1492,6 +1492,9 @@ mod end_to_end_nc {
         Strip,
         SwapProduct,
         StopProduct,
+        ColumnShift,
+        ColumnExtent,
+        ColumnError,
     }
 
     use oboro::core::Ext12M31;
@@ -1501,6 +1504,35 @@ mod end_to_end_nc {
     };
 
     impl GpuKernelBackend for Fault {
+        fn evaluate_m31_columns(
+            &self,
+            columns: &[&[M31]],
+            points: &[&[F]],
+        ) -> Result<Option<Vec<Vec<F>>>, CudaError> {
+            if matches!(self, Self::ColumnError) {
+                return Err(CudaError::HostDmaTransferFailed);
+            }
+            if !matches!(self, Self::ColumnShift | Self::ColumnExtent) {
+                return Ok(None);
+            }
+            let mut rows: Vec<Vec<_>> = points
+                .iter()
+                .map(|point| {
+                    let eq = build_eq_table_lsb(point);
+                    columns
+                        .iter()
+                        .map(|col| F::scale_dot_m31(&eq, col))
+                        .collect()
+                })
+                .collect();
+            if matches!(self, Self::ColumnExtent) {
+                rows[0].pop();
+            } else {
+                *rows[1].last_mut().unwrap() += F::ONE;
+            }
+            Ok(Some(rows))
+        }
+
         fn circle_fft_batch_m31(
             &self,
             rows: &mut [M31],
@@ -1529,6 +1561,12 @@ mod end_to_end_nc {
             &self,
             input: UnifiedInput<'_>,
         ) -> Result<Option<Box<dyn UnifiedSession + '_>>, CudaError> {
+            if matches!(
+                self,
+                Self::ColumnShift | Self::ColumnExtent | Self::ColumnError
+            ) {
+                return Ok(None);
+            }
             assert!(matches!(self, Self::Selector));
             // Changing M_top on a zero-aux row preserves the Boolean sum
             // but changes H_aux at the terminal point.
@@ -1709,6 +1747,45 @@ mod end_to_end_nc {
                 reason: "inconsistent device rounding selectors"
             })
         ));
+    }
+
+    #[test]
+    fn nc26_6_shifted_virtual_column_short_batch_and_failed_transfer_rejected() {
+        use oboro::ir::native_fp::carry_collapse::prove_windowed_bf16_rounding;
+        use oboro::prover::BackendRoundingProver;
+        let diags = vec![vec![2, 4]; 4093];
+        let w =
+            build_carry_collapse_witness(&diags, &[-9; 4093], 4, &[0x3f80; 4093], false).unwrap();
+        for (fault, why) in [
+            (
+                Fault::ColumnShift,
+                IrError::InvalidCqis {
+                    reason: "range prover returned an inconsistent terminal leaf",
+                },
+            ),
+            (
+                Fault::ColumnExtent,
+                IrError::InvalidCqis {
+                    reason: "wrong device column extent",
+                },
+            ),
+            (
+                Fault::ColumnError,
+                IrError::InvalidLookup {
+                    reason: "resident rounding transfer failed",
+                },
+            ),
+        ] {
+            let result = prove_windowed_bf16_rounding::<ProductProof>(
+                &mut make_transcript(b"nc26-device-column"),
+                std::slice::from_ref(&w),
+                [7; 64],
+                9,
+                &BackendRoundingProver(&fault),
+                |r, z| Ok(vec![eval_diagonals_vw(&diags, r, z)]),
+            );
+            assert_eq!(result.err(), Some(why));
+        }
     }
 
     #[test]

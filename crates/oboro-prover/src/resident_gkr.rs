@@ -22,6 +22,19 @@ const MIN_RESIDENT_QUERIES: usize = 1 << 12;
 pub struct BackendRoundingProver<'a>(pub &'a dyn GpuKernelBackend);
 
 impl RoundingProver for BackendRoundingProver<'_> {
+    fn evaluate_m31_columns(
+        &self,
+        columns: &[&[M31]],
+        points: &[&[F]],
+    ) -> Result<Option<Vec<Vec<F>>>, IrError> {
+        if columns.first().map_or(0, |col| col.len()) < MIN_RESIDENT_QUERIES {
+            return Ok(None);
+        }
+        self.0
+            .evaluate_m31_columns(columns, points)
+            .map_err(device_error)
+    }
+
     fn product(
         &self,
         queries: &[M31],
