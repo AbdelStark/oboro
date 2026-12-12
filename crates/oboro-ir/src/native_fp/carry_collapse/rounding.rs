@@ -364,14 +364,16 @@ pub fn prove_windowed_bf16_rounding<R: RangeTree>(
     let mut proofs = Vec::with_capacity(windows.len());
     let mut points = Vec::with_capacity(windows.len());
     let mut cached = None;
+    let mut queries = Vec::new();
     for ((w, geom), &v) in witnesses.iter().zip(&windows).zip(&values) {
-        let (proof, pts, tables) = prove_window(transcript, w, geom, v, &ch, prover)?;
+        let (proof, pts, tables) = prove_window(transcript, w, geom, v, &ch, prover, &mut queries)?;
         if windows.len() == 1 {
             cached = tables;
         }
         proofs.push(proof);
         points.push(pts);
     }
+    drop(queries);
     let c = bind_columns(transcript, &proofs)?;
     let mut device = if ch.r_idx.is_empty() || points.iter().any(|pt| pt.s.len() != ch.r_idx.len())
     {
@@ -536,6 +538,7 @@ fn prove_window<R: RangeTree>(
     v_w: F,
     ch: &Challenges,
     prover: &dyn RoundingProver,
+    queries: &mut Vec<M31>,
 ) -> Result<WindowResult<R>, IrError> {
     let n = witness.padded_rows.ilog2() as usize;
     let num_carries = witness.num_carries();
@@ -553,7 +556,7 @@ fn prove_window<R: RangeTree>(
     let unified_rounds = unified.unified_rounds;
     let s_star = unified.s_star;
 
-    let q16 = witness.build_range16_queries()?;
+    witness.fill_range16_queries(queries)?;
     let live16 = witness.range16_column_count() * witness.padded_rows;
     let mu_16_sparse = encode_sparse_mu(&witness.mu_16);
     let mu_14_sparse = encode_sparse_mu(&witness.mu_14);
@@ -564,17 +567,15 @@ fn prove_window<R: RangeTree>(
             alpha: alpha_16,
             mu: &mu_16_sparse,
         },
-        &q16,
+        queries,
         live16,
         prover,
     )?;
     let (r_lut_16_row, r_lut_16_col) = leaf16.point.split_at(n);
     // Retain only the virtual column across the second tree.
-    let g_column = q16[live16 - witness.padded_rows..live16].to_vec();
-    drop(q16);
-
-    let q14 = witness.build_range14_queries()?;
-    let (range14_gkr, leaf14) = if q14.is_empty() {
+    let g_column = queries[live16 - witness.padded_rows..live16].to_vec();
+    witness.fill_range14_queries(queries)?;
+    let (range14_gkr, leaf14) = if queries.is_empty() {
         (None, None)
     } else {
         let (proof, leaf) = R::prove(
@@ -584,13 +585,12 @@ fn prove_window<R: RangeTree>(
                 alpha: alpha_14,
                 mu: &mu_14_sparse,
             },
-            &q14,
+            queries,
             witness.range14_column_count() * witness.padded_rows,
             prover,
         )?;
         (Some(proof), Some(leaf))
     };
-    drop(q14);
 
     // All points are fixed before the first column claim. Only the local
     // evaluation moves past the second tree, never a transcript operation.

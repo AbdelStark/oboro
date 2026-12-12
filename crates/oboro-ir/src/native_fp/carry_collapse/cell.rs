@@ -500,6 +500,13 @@ impl CarryCollapseWitness {
 
     /// Builds the padded dyadic `range_16` query vector (column-major: `[col * padded_rows + row]`).
     pub fn build_range16_queries(&self) -> Result<Vec<M31>, IrError> {
+        self.check_public_shape()?;
+        let mut out = Vec::new();
+        self.fill_range16_queries(&mut out)?;
+        Ok(out)
+    }
+
+    pub(super) fn fill_range16_queries(&self, out: &mut Vec<M31>) -> Result<(), IrError> {
         let cols = self.range16_column_count();
         let padded_cols = cols.next_power_of_two();
         let total = padded_cols
@@ -508,14 +515,14 @@ impl CarryCollapseWitness {
         if total > MAX_LOOKUP_PARTITION_SIZE {
             return Err(invalid("range_16 query table exceeds 2^27 partition cap"));
         }
-        let mut out = vec![M31::ZERO; total];
-        let mut cursor = 0usize;
-        for q in &self.q_lo {
-            out[cursor..cursor + self.padded_rows].copy_from_slice(q);
-            cursor += self.padded_rows;
+        out.clear();
+        out.reserve(total);
+        for col in self.q_lo.iter().chain([&self.d_top]) {
+            out.extend_from_slice(col);
         }
-        out[cursor..cursor + self.padded_rows].copy_from_slice(&self.d_top);
-        cursor += self.padded_rows;
+        let cursor = out.len();
+        // Recreate the virtual top column and every padded zero after the live prefix.
+        out.resize(total, M31::ZERO);
         let g_slice = &mut out[cursor..cursor + self.padded_rows];
         let workers = cc_workers(self.padded_rows, 8_192);
         if workers <= 1 {
@@ -538,14 +545,22 @@ impl CarryCollapseWitness {
                 }
             });
         }
-        Ok(out)
+        Ok(())
     }
 
     /// Builds the padded dyadic `range_14` query vector (empty if `range14_column_count() == 0`).
     pub fn build_range14_queries(&self) -> Result<Vec<M31>, IrError> {
+        self.check_public_shape()?;
+        let mut out = Vec::new();
+        self.fill_range14_queries(&mut out)?;
+        Ok(out)
+    }
+
+    pub(super) fn fill_range14_queries(&self, out: &mut Vec<M31>) -> Result<(), IrError> {
         let cols = self.range14_column_count();
+        out.clear();
         if cols == 0 {
-            return Ok(Vec::new());
+            return Ok(());
         }
         let padded_cols = cols.next_power_of_two();
         let total = padded_cols
@@ -554,28 +569,20 @@ impl CarryCollapseWitness {
         if total > MAX_LOOKUP_PARTITION_SIZE {
             return Err(invalid("range_14 query table exceeds 2^27 partition cap"));
         }
-        let mut out = vec![M31::ZERO; total];
-        let mut cursor = 0usize;
+        out.reserve(total);
         for d in &self.d_limbs {
-            out[cursor..cursor + self.padded_rows].copy_from_slice(d);
-            cursor += self.padded_rows;
+            out.extend_from_slice(d);
         }
         if self.regime == CarryRegime::Wide23 {
             for q in &self.q_hi {
-                out[cursor..cursor + self.padded_rows].copy_from_slice(q);
-                cursor += self.padded_rows;
+                out.extend_from_slice(q);
             }
             for q in &self.q_hi {
-                for (dst, &v) in out[cursor..cursor + self.padded_rows]
-                    .iter_mut()
-                    .zip(q.iter())
-                {
-                    *dst = M31::new(127) - v;
-                }
-                cursor += self.padded_rows;
+                out.extend(q.iter().map(|&v| M31::new(127) - v));
             }
         }
-        Ok(out)
+        out.resize(total, M31::ZERO);
+        Ok(())
     }
 }
 
