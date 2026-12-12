@@ -741,3 +741,23 @@ Use that public index to choose the same depth in the cell pass. Keep
 the fixed-complete depth independent of the diagonals. Expect another
 32 MiB and 10 ms saved at 2²¹ rows. Same layer ceiling of 1.146×.
 DerivedRoofline, measured_hardware_claims_permitted=false.
+
+| Control → candidate | Scope | Host wall | Peak RSS | CO-9 |
+| --- | --- | --- | --- | --- |
+| 238f812 → 523c13d | 2²¹ rows, nine Narrow16 columns | 136.373 → 112.681 ms | 317,888 → 286,878 KiB | unverified |
+
+Trimming at the start saved 30.3 MiB and 23.7 ms. The same 24-run
+differential passed. This changes neither the position of the final
+nonzero carry nor the padded wide depth.
+
+#### Initialize each column independently
+
+Three instrumented 2²¹-row runs at 523c13d took 48–50 ms to allocate
+and initialize the digit, carry and auxiliary buffers. At 49 ms out
+of 113 ms, deleting that phase alone would give at most 1.77× for
+extraction. The nested vector initializer clones one zero column into
+the rest before the workers overwrite them. Give each column its own
+zero allocation. Expect the work to drop by 25 ms on this Linux host
+if first touch moves to the extracting workers. Recheck all hashes
+and the private Wide23 layout. DerivedRoofline,
+measured_hardware_claims_permitted=false.

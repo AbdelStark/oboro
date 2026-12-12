@@ -783,10 +783,11 @@ pub(super) fn build_witness(
         Ok(needs_w23)
     };
 
-    let mut d_limbs = vec![vec![M31::ZERO; padded_rows]; u_limbs];
+    // Allocate zero columns independently so workers can first-touch their own rows.
+    let mut d_limbs: Vec<_> = (0..u_limbs).map(|_| vec![M31::ZERO; padded_rows]).collect();
     let mut d_top = vec![M31::ZERO; padded_rows];
     let mut aux = vec![M31::ZERO; padded_rows];
-    let mut raw_carries = vec![vec![0i32; padded_rows]; num_carries];
+    let mut raw_carries: Vec<_> = (0..num_carries).map(|_| vec![0i32; padded_rows]).collect();
     let mut needs_wide23 = force_wide23;
 
     if workers <= 1 {

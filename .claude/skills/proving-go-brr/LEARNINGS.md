@@ -298,3 +298,7 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
   gives the optimizer a chance to reuse it safely. The 2²¹-row process
   peak fell by 40.3 MiB, even though the final columns occupy 72 MiB.
   Filling four columns just to truncate them sets a higher floor.
+- Above the public rounding cell, the last nonzero diagonal determines
+  the final nonzero carry, directly by the terminal equation. Taking
+  its index before allocation removes four zero columns in the ten-digit
+  benchmark. Keep the full width in the fixed-complete regime.
