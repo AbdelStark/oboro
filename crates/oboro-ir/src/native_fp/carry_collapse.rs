@@ -492,6 +492,44 @@ mod tests {
     }
 
     #[test]
+    fn range_queries_replace_every_column_and_zero_the_unused_suffix() {
+        let mut queries = vec![M31::ONE; 512];
+        let ptr = queries.as_ptr();
+        for (wide, exponent, ds) in [
+            (true, -23, vec![1, 0, 512]),
+            (false, -23, vec![1, 0, 512]),
+            (false, -9, vec![256, 2]),
+        ] {
+            let w =
+                build_carry_collapse_witness(&vec![ds; 3], &[exponent; 3], 4, &[0x3f80; 3], wide)
+                    .unwrap();
+            let (n16, n14) = w
+                .regime
+                .lookup_lengths(w.live_rows, w.carry_depth, w.u_limbs)
+                .unwrap();
+            let mut expected = w.q_lo.concat();
+            expected.extend_from_slice(&w.d_top);
+            expected.extend(
+                w.cells
+                    .iter()
+                    .zip(&w.d_top)
+                    .map(|(c, &d)| M31::new(c.m_top - 1) - d),
+            );
+            expected.resize(n16, M31::ZERO);
+            w.fill_range16_queries(&mut queries).unwrap();
+            assert_eq!(queries, expected);
+            let mut expected = w.d_limbs.concat();
+            expected.extend(w.q_hi.iter().flatten());
+            expected.extend(w.q_hi.iter().flatten().map(|&x| M31::new(127) - x));
+            expected.resize(n14, M31::ZERO);
+            w.fill_range14_queries(&mut queries).unwrap();
+            assert_eq!(queries, expected);
+            assert_eq!(ptr, queries.as_ptr());
+        }
+        assert!(queries.is_empty());
+    }
+
+    #[test]
     fn parallel_and_soa_stage_a_and_stage_b_large_batch_parity() {
         // Ragged 3,000-row batch (padded = 4,096) crossing every parallel worker threshold
         // and 8-wide SoA Ext16M31 block across both Narrow16/Wide23 Stage A and multi-grid Stage B.

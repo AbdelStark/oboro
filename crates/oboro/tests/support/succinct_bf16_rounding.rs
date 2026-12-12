@@ -2300,6 +2300,16 @@ fn nc26_1_window_claim_shifts_and_late_fold_messages_rejected() {
     );
     assert!(verify(&p, &[v[0] + F::ONE, v[1] - F::ONE]).is_err());
     assert!(verify(&p[..1], &v).is_err());
+    // Replay a valid wide window's range14 tree in a window with no such queries.
+    assert!(p[0].range14_gkr.is_none() && p[1].range14_gkr.is_some());
+    let mut forged = p.clone();
+    forged[0].range14_gkr = p[1].range14_gkr.clone();
+    assert!(matches!(
+        verify(&forged, &v),
+        Err(IrError::InvalidCqis {
+            reason: "unexpected presence or absence of range_14 GKR proof"
+        })
+    ));
     let mut forged = p.clone();
     forged[1].wit_root[5] ^= 0x80;
     assert!(verify(&forged, &v).is_err());

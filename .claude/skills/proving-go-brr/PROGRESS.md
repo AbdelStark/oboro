@@ -825,3 +825,19 @@ depends on the served words. This exercise covers the public format.
 The observed gains include cold process allocation. Recheck the
 end-to-end issuer with warmed buffers on the GPU node. The larger
 remaining phase is the rounding proof, separate from this change.
+
+### 2026-12-12 · Reuse the host query buffer within one windowed proof
+
+The fixed 1024 × 4096 tile at 6a41a14 took a median 1,472.63 ms in
+rounding proofs, including 227.54 ms to construct range16 queries and
+63.77 ms to prepare range14. Those CPU steps include a copy of the
+virtual top column and retirement of the first buffer. Even a free
+query builder can only reduce 4,321.9 ms to 4,030.6 ms on this
+synthetic tile. Full-size tiles have up to 20 windows.
+
+Reuse a single allocation within the tile and overwrite every entry,
+including the zero suffix, before each tree. Predict at least a 2×
+reduction in query construction across three windows and no change to
+any proof byte with fixed test salts. Check both carry regimes,
+non-dyadic columns and a transition to zero range14 queries.
+DerivedRoofline, measured_hardware_claims_permitted=false.
