@@ -220,6 +220,13 @@ fn bench_windows(
     if !single_session && (positions % 32 != 0 || cohorts.len() % per_window != 0) {
         return Err("select an integral number of full 32-position windows".into());
     }
+    #[cfg(feature = "cuda")]
+    let (backend, kind) = (
+        oboro::cuda::CudaKernelBackend::open(0)?,
+        "cuda_synthetic_tile",
+    );
+    #[cfg(not(feature = "cuda"))]
+    let (backend, kind) = (CpuReferenceGpuBackend, "cpu_host_surrogate");
     let report = |mode: &str, batch: usize| -> Result<[u8; 64], Box<dyn Error>> {
         let mut salts = FixtureSalts(0);
         let mut output = Sha512::new();
@@ -238,7 +245,7 @@ fn bench_windows(
                 group,
                 replies,
                 log,
-                &CpuReferenceGpuBackend,
+                &backend,
                 &source.packed,
                 &source.tree,
                 &source.columns.as_slice(),
@@ -308,7 +315,7 @@ fn bench_windows(
             .map(|b| format!("{b:02x}"))
             .collect();
         println!(
-            r#"{{"evidence_class":"cpu_host_surrogate","measured_hardware_claims_permitted":false,"mode":"{mode}","positions":{positions},"rows":{rows},"k":{k},"digits":{digits},"window_log":{log},"windows":{},"prove_ms":{:.3},"verify_ms":{:.3},"obry":{obry},"obrs":{obrs},"obpo":{obpo},"bytes":{},"interactive_bits":{:.2},"obry_sha512":"{claims}","sha512":"{hash}"}}"#,
+            r#"{{"evidence_class":"{kind}","measured_hardware_claims_permitted":false,"mode":"{mode}","positions":{positions},"rows":{rows},"k":{k},"digits":{digits},"window_log":{log},"windows":{},"prove_ms":{:.3},"verify_ms":{:.3},"obry":{obry},"obrs":{obrs},"obpo":{obpo},"bytes":{},"interactive_bits":{:.2},"obry_sha512":"{claims}","sha512":"{hash}"}}"#,
             budget.windows(),
             prove.as_secs_f64() * 1000.,
             verify.as_secs_f64() * 1000.,
@@ -320,7 +327,9 @@ fn bench_windows(
     let a = ("separate", per_window);
     let b = ("stacked", cohorts.len());
     if single_session {
-        report("synthetic_session_tile", cohorts.len())?;
+        for _ in 0..if cfg!(feature = "cuda") { 3 } else { 1 } {
+            report("synthetic_session_tile", cohorts.len())?;
+        }
         return Ok(());
     }
     for [(m, n), (k, l)] in [[a, b], [b, a], [a, b], [b, a]] {
