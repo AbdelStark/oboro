@@ -692,12 +692,13 @@ class DeviceTests(unittest.TestCase):
         np.testing.assert_array_equal(self.host(od)[:, :256], want_d)
         self.assertEqual(int(self.errors.item()), 0)
 
-    def test_decode_tile_tails_and_inactive_warps(self):
+    def test_decode_full_tiles_and_inactive_warps(self):
         p, torch = self.gen.ptr, self.torch
         table = self.dev(ops._unaries()[1])
-        for t, k, rows in ((1, 8, 1), (5, 264, 3), (8, 520, 9), (5, 14336, 7)):
+        for t, k, rows in ((1, 8, 1), (5, 264, 3), (8, 520, 9), (5, 14336, 7),
+                           (5, 264, 16), (5, 14336, 16)):
             with self.subTest(t=t, k=k, rows=rows):
-                # The last CTA has fewer weight rows than requests. Those
+                # Exercise full MMA tiles, K tails and partial CTAs whose
                 # inactive warps still supply x. Poison every row-stride gap.
                 ld = rows + 3
                 w, u = self.words((rows, k), 2), self.words((rows, k), 2)
@@ -706,6 +707,12 @@ class DeviceTests(unittest.TestCase):
                 x[:, [0, k - 1]] = (0x3F80, 0x3B80)
                 w[0] = 0
                 w[0, [0, k - 1]] = 0x3F80
+                if rows == 16:
+                    # The last K stripe includes a tie. A tiny positive
+                    # product from another stripe breaks that tie on row 8.
+                    x[:, 8] = 1
+                    w[8] = w[0]
+                    w[8, 8] = 1
                 dx, dw, du = self.dev(x), self.dev(w), self.dev(u)
 
                 def norm(a):

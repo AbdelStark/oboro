@@ -1728,15 +1728,135 @@ __global__ void dot_rows_l2(const uint16_t *weights, const uint16_t *input, int 
     }
 }
 
-// Fused Q+K+V (or 1-slot direct O/Down/lm_head) decode GEMV with 2-stage cp.async SMEM
-// double-buffering, inline warp-cooperative exact 2^-266 lattice fallback (zero pending/resolve
-// launch!), and direct scatter into up to 3 non-contiguous capture slots (zero .copy_()!).
+// Share the capture epilogues between the full five-request tiles and the
+// general cp.async kernels. A tile may cross either scatter boundary.
+struct DecodeScatter {
+    uint16_t *q, *key, *v;
+    int ldq, ldk, ldv, nq, nk;
+    static constexpr int rows = 16;
+
+    __device__ void store(int r, size_t t, uint16_t word) const {
+        if (r < nq)
+            q[t * ldq + r] = word;
+        else if (r < nq + nk)
+            key[t * ldk + (r - nq)] = word;
+        else
+            v[t * ldv + (r - nq - nk)] = word;
+    }
+
+    __device__ void pair(int r, int t, uint16_t lo, uint16_t hi, uint32_t *) const {
+        store(r, t, lo);
+        store(r + 8, t, hi);
+    }
+};
+
+struct DecodeSwiglu {
+    uint16_t *gate, *up, *down;
+    int ldg, ldu, ldd;
+    const uint16_t *silu;
+    static constexpr int rows = 8;
+
+    __device__ void pair(int r, size_t t, uint16_t g, uint16_t u, uint32_t *errors) const {
+        gate[t * ldg + r] = g;
+        up[t * ldu + r] = u;
+        uint16_t sw = silu[g];
+        if ((sw & 0x7fffu) > 0x7f7fu) atomicAdd(errors, 1);
+        down[t * ldd + r] = bf_mul(sw, u, errors);
+    }
+};
+
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 900
+// Stream the weights through L2. Leave L1 for the five reused input rows.
+__device__ __forceinline__ uint4 decode_load_weight(const uint16_t *w) {
+    uint4 v;
+    asm volatile("ld.global.cg.v4.u32 {%0,%1,%2,%3}, [%4];"
+                 : "=r"(v.x), "=r"(v.y), "=r"(v.z), "=r"(v.w) : "l"(w) : "memory");
+    return v;
+}
+
+// PTX ISA 8.7, mma.m16n8k16 FP64 fragments. For lane 4*g+s, A alternates
+// rows g and g+8, B supplies column g. Both visit inner indices s+4*i.
+// Permute K identically in A and B to use aligned 16-byte vector loads.
+__device__ __forceinline__ void decode_mma(double (&d)[4], unsigned l0, unsigned l1,
+                                          unsigned h0, unsigned h1, unsigned x0, unsigned x1) {
+    asm volatile("mma.sync.aligned.m16n8k16.row.col.f64.f64.f64.f64.rn "
+                 "{%0,%1,%2,%3}, {%4,%5,%6,%7,%8,%9,%10,%11}, {%12,%13,%14,%15}, {%0,%1,%2,%3};"
+                 : "+d"(d[0]), "+d"(d[1]), "+d"(d[2]), "+d"(d[3])
+                 : "d"(widen(l0)), "d"(widen(h0)), "d"(widen(l0 >> 16)), "d"(widen(h0 >> 16)),
+                   "d"(widen(l1)), "d"(widen(h1)), "d"(widen(l1 >> 16)), "d"(widen(h1 >> 16)),
+                   "d"(widen(x0)), "d"(widen(x0 >> 16)), "d"(widen(x1)), "d"(widen(x1 >> 16)));
+}
+
+__device__ __forceinline__ void decode_mma_tile(const uint16_t *lo, const uint16_t *hi,
+                                               const uint16_t *input, int ldx, int k,
+                                               double (&est)[2]) {
+    int lane = threadIdx.x & 31, warp = threadIdx.x >> 5, g = lane >> 2;
+    double d[4] = {};
+    // Keep every warp converged at both aligned instructions.
+    for (int base = 0; base < k; base += 256) {
+        int j = base + 32 * warp + 8 * (lane & 3);
+        uint4 l = decode_load_weight(lo + g * k + j);
+        uint4 h = decode_load_weight(hi + g * k + j);
+        uint4 x = {};
+        if (g < 5) x = *reinterpret_cast<const uint4 *>(input + size_t(g) * ldx + j);
+        decode_mma(d, l.x, l.y, h.x, h.y, x.x, x.y);
+        decode_mma(d, l.z, l.w, h.z, h.w, x.z, x.w);
+    }
+
+    // D assigns adjacent columns to one lane. Transpose the eight partial
+    // tiles once so each warp finishes one pair of rows, lane t for request t.
+    struct alignas(16) Pair { double v[2]; };
+    __shared__ Pair parts[8][17][4];
+    parts[warp][g][lane & 3] = {{d[0], d[1]}};
+    parts[warp][g + 8][lane & 3] = {{d[2], d[3]}};
+    __syncthreads();
+    int q = lane >> 3, col = (lane >> 1) & 3;
+#pragma unroll
+    for (int i = 0; i < 2; ++i) {
+        int r = warp + 8 * i;
+        double v = __dadd_rn(parts[q][r][col].v[lane & 1], parts[q + 4][r][col].v[lane & 1]);
+        v = __dadd_rn(v, __shfl_xor_sync(0xffffffffu, v, 16));
+        est[i] = __dadd_rn(v, __shfl_xor_sync(0xffffffffu, v, 8));
+    }
+}
+#endif
+
+// Full 16 x 5 tiles with K divisible by 256. For scatter, hi points eight
+// rows beyond lo. For SwiGLU, lo and hi address Gate and Up independently.
+template <class Capture>
+__global__ __launch_bounds__(256, 3)
+void dot_pairs_5_l2(const uint16_t *lo, const uint16_t *hi, const uint16_t *input, int ldx,
+                    const double *lo_norm, const double *hi_norm, const double *x_l2, int k,
+                    Capture out, uint32_t *errors) {
+    int lane = threadIdx.x & 31;
+    int first = blockIdx.x * Capture::rows, r = first + (threadIdx.x >> 5);
+    const uint16_t *w[] = {lo + size_t(r) * k, hi + size_t(r) * k};
+    double est[2];
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 900
+    decode_mma_tile(lo + size_t(first) * k, hi + size_t(first) * k, input, ldx, k, est);
+    // PTX mma.f64.rn specifies FP64 FMA precision. Finite BF16 products
+    // are exact, and all nonzero partials lie in [2^-266, 2^270) in magnitude.
+    // Any MMA order gives at most K/8 rounded additions per partial, followed
+    // by three explicit RN additions. For d = K/8+3 <= 2051, d(d+1)u < 1,
+    // so gamma_d = d*u/(1-d*u) <= (d+1)u. Apply Cauchy with upward L2 norms.
+    double gamma_bound = double(k / 8 + 4) * 0x1p-53;
+#else
+    double sums[2][5] = {};
+    double gamma_bound = decode_tiles(w, input, ldx, k, sums);
+    est[0] = reduce_decode_row(sums[0], lane);
+    est[1] = reduce_decode_row(sums[1], lane);
+#endif
+    uint16_t a = certify_decode_row<5>(est[0], lane, gamma_bound, lo_norm[r], x_l2,
+                                       w[0], input, ldx, k, errors);
+    uint16_t b = certify_decode_row<5>(est[1], lane, gamma_bound, hi_norm[r], x_l2,
+                                       w[1], input, ldx, k, errors);
+    if (lane < 5) out.pair(r, lane, a, b, errors);
+}
+
 template <int T>
 __global__ void dot_rows_scatter_l2(const uint16_t *weights, const uint16_t *input, int ldx,
-                                    const double *row_l2, const double *x_l2, uint16_t *out0,
-                                    int ldo0, int n0, uint16_t *out1, int ldo1, int n1,
-                                    uint16_t *out2, int ldo2, int total_rows, int k,
-                                    uint32_t *errors) {
+                                    const double *row_l2, const double *x_l2, DecodeScatter out,
+                                    int total_rows, int k, uint32_t *errors) {
     int lane = threadIdx.x & 31;
     int row = blockIdx.x * 8 + (threadIdx.x >> 5);
     const uint16_t *w[] = {row < total_rows ? weights + size_t(row) * k : nullptr};
@@ -1745,36 +1865,17 @@ __global__ void dot_rows_scatter_l2(const uint16_t *weights, const uint16_t *inp
     if (row >= total_rows) return;
     uint16_t word = certify_decode_row<T>(reduce_decode_row(sums[0], lane), lane, gamma_bound,
                                           row_l2[row], x_l2, w[0], input, ldx, k, errors);
-    if (lane >= T) return;
-    uint16_t *dst_base;
-    int dst_ld;
-    int dst_col;
-    if (row < n0) {
-        dst_base = out0;
-        dst_ld = ldo0;
-        dst_col = row;
-    } else if (row < n0 + n1) {
-        dst_base = out1;
-        dst_ld = ldo1;
-        dst_col = row - n0;
-    } else {
-        dst_base = out2;
-        dst_ld = ldo2;
-        dst_col = row - n0 - n1;
-    }
-    dst_base[size_t(lane) * size_t(dst_ld) + size_t(dst_col)] = word;
+    if (lane < T) out.store(row, lane, word);
 }
 
 // Share x across Gate and Up. Reduce both accumulator arrays before either
-// exact fallback so they need not survive a cold call. For up to five
-// requests this leaves room for three CTAs on Hopper without spilling.
+// exact fallback so they need not survive a cold call. Give the general
+// five-request tail extra registers to avoid spills on SM80 and SM120.
 template <int T>
-__global__ __launch_bounds__(256, T <= 5 ? 3 : 2)
+__global__ __launch_bounds__(256, T <= 4 ? 3 : 2)
 void dot_rows_swiglu_l2(const uint16_t *w_gate, const uint16_t *w_up, const uint16_t *input,
                         int ldx, const double *row_l2_gate, const double *row_l2_up,
-                        const double *x_l2, const uint16_t *silu_table, uint16_t *out_gate,
-                        int ldg, uint16_t *out_up, int ldu, uint16_t *out_down, int ldd, int k,
-                        int rows, uint32_t *errors) {
+                        const double *x_l2, DecodeSwiglu out, int k, int rows, uint32_t *errors) {
     int lane = threadIdx.x & 31;
     int row = blockIdx.x * 8 + (threadIdx.x >> 5);
     const uint16_t *w[] = {row < rows ? w_gate + size_t(row) * k : nullptr,
@@ -1787,13 +1888,7 @@ void dot_rows_swiglu_l2(const uint16_t *w_gate, const uint16_t *w_up, const uint
                                         w[0], input, ldx, k, errors);
     uint16_t uw = certify_decode_row<T>(u, lane, gamma_bound, row_l2_up[row], x_l2,
                                         w[1], input, ldx, k, errors);
-    if (lane < T) {
-        out_gate[size_t(lane) * size_t(ldg) + size_t(row)] = gw;
-        out_up[size_t(lane) * size_t(ldu) + size_t(row)] = uw;
-        uint16_t sw = silu_table[gw];
-        if ((sw & 0x7fffu) > 0x7f7fu) atomicAdd(errors, 1);
-        out_down[size_t(lane) * size_t(ldd) + size_t(row)] = bf_mul(sw, uw, errors);
-    }
+    if (lane < T) out.pair(row, lane, gw, uw, errors);
 }
 
 // Bounded exact lattice resolution over pending[1..min(pending[0], pending_cap)].
@@ -2848,9 +2943,14 @@ static void launch_scatter_l2(const uint16_t *w, const uint16_t *x, int ldx, con
                               const double *x_l2, uint16_t *out0, int ldo0, int n0, uint16_t *out1,
                               int ldo1, int n1, uint16_t *out2, int ldo2, int total_rows, int k,
                               uint32_t *errors, cudaStream_t stream) {
+    DecodeScatter out{out0, out1, out2, ldo0, ldo1, ldo2, n0, n1};
+    if (T == 5 && k % 256 == 0 && total_rows % DecodeScatter::rows == 0) {
+        dot_pairs_5_l2<<<total_rows / DecodeScatter::rows, 256, 0, stream>>>(
+            w, w + 8 * k, x, ldx, row_l2, row_l2 + 8, x_l2, k, out, errors);
+        return;
+    }
     dot_rows_scatter_l2<T><<<(total_rows + 7) / 8, 256, 0, stream>>>(
-        w, x, ldx, row_l2, x_l2, out0, ldo0, n0, out1, ldo1, n1, out2, ldo2, total_rows, k,
-        errors);
+        w, x, ldx, row_l2, x_l2, out, total_rows, k, errors);
 }
 
 extern "C" int oboro_bf16_gemv_scatter_l2(const uint16_t *w, const uint16_t *x, int ldx,
@@ -2884,9 +2984,14 @@ static void launch_swiglu_l2(const uint16_t *w_gate, const uint16_t *w_up, const
                              const double *x_l2, const uint16_t *silu_table, uint16_t *out_gate,
                              int ldg, uint16_t *out_up, int ldu, uint16_t *out_down, int ldd, int k,
                              int rows, uint32_t *errors, cudaStream_t stream) {
+    DecodeSwiglu out{out_gate, out_up, out_down, ldg, ldu, ldd, silu_table};
+    if (T == 5 && k % 256 == 0 && rows % DecodeSwiglu::rows == 0) {
+        dot_pairs_5_l2<<<rows / DecodeSwiglu::rows, 256, 0, stream>>>(
+            w_gate, w_up, x, ldx, row_l2_gate, row_l2_up, x_l2, k, out, errors);
+        return;
+    }
     dot_rows_swiglu_l2<T><<<(rows + 7) / 8, 256, 0, stream>>>(
-        w_gate, w_up, x, ldx, row_l2_gate, row_l2_up, x_l2, silu_table, out_gate, ldg, out_up, ldu,
-        out_down, ldd, k, rows, errors);
+        w_gate, w_up, x, ldx, row_l2_gate, row_l2_up, x_l2, out, k, rows, errors);
 }
 
 extern "C" int oboro_bf16_gemv_swiglu_l2(const uint16_t *w_gate, const uint16_t *w_up,

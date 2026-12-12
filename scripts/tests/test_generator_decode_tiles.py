@@ -1,0 +1,222 @@
+"""Exercise the five-request CUDA kernel with host lanes and a PTX FP64 MMA model.
+
+The model reads the actual asm operand expressions. It fixes one legal FMA
+order. Correctness for other orders relies on the kernel's depth enclosure.
+"""
+
+import ctypes as ct
+import random
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+if __package__:
+    from . import test_generator_fused_decode as oracle
+    from . import test_gpu_resident_gkr as lanes
+else:
+    import test_generator_fused_decode as oracle
+    import test_gpu_resident_gkr as lanes
+
+
+FIDELITY = Path(__file__).resolve().parents[1] / "fidelity"
+
+MODEL = r"""
+#include "bf16_forward.cu"
+#undef __launch_bounds__
+#define __launch_bounds__(n,b)
+#define __CUDA_ARCH__ 900
+#define __ffs __builtin_ffs
+#define __dmul_ru host_exact::dmul_ru
+#define bf_mul host_bf_mul
+using host_exact::widen;
+using host_exact::certify;
+constexpr uint16_t unresolved_word = host_exact::ambiguous;
+static double __dadd_rn(double x, double y) { return x + y; }
+static void atomicAdd(uint32_t *p, int x) { __atomic_fetch_add(p, x, __ATOMIC_RELAXED); }
+static pthread_barrier_t warps[8];
+static void warp_barrier() { pthread_barrier_wait(&warps[threadIdx.x / 32]); }
+static double sh[256];
+static double __shfl_xor_sync(unsigned, double v, int stride) {
+    sh[threadIdx.x] = v;
+    warp_barrier();
+    double r = sh[threadIdx.x ^ stride];
+    warp_barrier();
+    return r;
+}
+static unsigned __shfl_sync(unsigned mask, unsigned v, int src) {
+    return __shfl_xor_sync(mask, v, (threadIdx.x % 32) ^ src);
+}
+static unsigned __ballot_sync(unsigned, int p) {
+    sh[threadIdx.x] = p;
+    warp_barrier();
+    unsigned mask = 0;
+    for (unsigned i = 0; i < 32; ++i)
+        mask |= unsigned(sh[(threadIdx.x & ~31) + i]) << i;
+    warp_barrier();
+    return mask;
+}
+static std::atomic<int> cold{0};
+static uint16_t warp_lattice_dot_checked(const uint16_t *w, const uint16_t *x,
+                                         int k, int lane, uint32_t *errors) {
+    if (lane != 0) return 0;
+    ++cold;
+    uint16_t v = oboro_bf16_lattice_dot(w, x, k);
+    if (v != 0xffff) return v;
+    atomicAdd(errors, 1);
+    return 0;
+}
+
+// PTX ISA 8.7, Figures 79, 81 and 82. The K permutation is deliberately
+// unknown to this model. Feed A and B through the physical fragment map.
+static void mma(double (&d)[4], const double (&ab)[12]) {
+    static double a[8][16][16], b[8][16][8];
+    int w = threadIdx.x / 32, g = (threadIdx.x % 32) / 4, s = threadIdx.x % 4;
+    for (int i = 0; i < 4; ++i) {
+        a[w][g][s + 4*i] = ab[2*i];
+        a[w][g + 8][s + 4*i] = ab[2*i + 1];
+        b[w][s + 4*i][g] = ab[8+i];
+        if (g >= 5 && ab[8+i] != 0) _oboro_trap();
+    }
+    warp_barrier();
+    for (int i = 0; i < 4; ++i)
+        for (int k = 15; k >= 0; --k)
+            d[i] = std::fma(a[w][g + 8*(i/2)][k], b[w][k][2*s + i%2], d[i]);
+    warp_barrier();
+}
+"""
+
+LAUNCH = r"""
+extern "C" int run(int k, int tiles, int paired, const uint16_t *w, const uint16_t *x,
+                   uint16_t *a, uint16_t *b, uint16_t *c, const uint16_t *silu, uint32_t *err) {
+    static CtaPool pool(256);
+    g_active = &pool;
+    for (auto &warp : warps) pthread_barrier_init(&warp, nullptr, 32);
+    int n = tiles * (paired ? 8 : 16), pitch = n + 3;
+    std::vector<double> norms(tiles * 16);
+    double xl2[5];
+    for (int i = 0; i < tiles * 16; ++i)
+        norms[i] = oboro_bf16_row_l2_host(w + i*k, k, 1.0);
+    for (int i = 0; i < 5; ++i)
+        xl2[i] = oboro_bf16_row_l2_host(x + i*(k+8), k, 1.0);
+    cold = 0;
+    for (blockIdx.x = 0; blockIdx.x < unsigned(tiles); ++blockIdx.x)
+        pool.run_cta([&] {
+            if (paired)
+                dot_pairs_5_l2(w, w + n*k, x, k+8, norms.data(), norms.data()+n, xl2, k,
+                    DecodeSwiglu{a,b,c,pitch,pitch,pitch,silu}, err);
+            else
+                dot_pairs_5_l2(w, w + 8*k, x, k+8, norms.data(), norms.data()+8, xl2, k,
+                    DecodeScatter{a,b,c,pitch,pitch,pitch,3,7}, err);
+        });
+    for (auto &warp : warps) pthread_barrier_destroy(&warp);
+    return g_trapped.load() ? -1 : cold.load();
+}
+"""
+
+
+def build_model(directory):
+    source = (FIDELITY / "bf16_forward.cu").read_text()
+    start = source.index("template <int T>", source.index("// Only ambiguous requests"))
+    end = source.index("// Listed fallback", start)
+    fast = source.index("struct DecodeScatter")
+    general = source.index("template <int T>\n__global__ void dot_rows_scatter_l2")
+    kernel = source[start:end] + source[fast:general]
+    kernel = re.sub(r'asm volatile\("ld.global.cg.*?: "memory"\);',
+                    "std::memcpy(&v, w, sizeof v);", kernel, flags=re.S)
+    operands = re.findall(r'"d"\((widen\([^)]*\))\)', kernel)
+    assert len(operands) == 12
+    assert "mma.sync.aligned.m16n8k16.row.col.f64.f64.f64.f64.rn " in kernel
+    assert "{%0,%1,%2,%3}, {%4,%5,%6,%7,%8,%9,%10,%11}, {%12,%13,%14,%15}, {%0,%1,%2,%3}" in kernel
+    kernel = re.sub(r'asm volatile\("mma\..*?\);', "mma(d, {" + ", ".join(operands) + "});",
+                    kernel, flags=re.S)
+    pool = lanes.sc.HARNESS_CPP.split('#include "carry_collapse_sumcheck.cuh"')[0]
+    if sys.platform == "darwin":
+        pool = lanes.DARWIN_BARRIERS + pool
+    path = Path(directory) / "decode.cpp"
+    path.write_text(pool + MODEL + kernel + LAUNCH)
+    library = path.with_suffix(".so")
+    subprocess.run(["c++", "-std=c++17", "-O2", "-ffp-contract=off", "-fno-strict-aliasing",
+                    "-pthread", "-shared", "-fPIC", "-I", str(FIDELITY), str(path),
+                    "-o", str(library)], check=True)
+    run = ct.CDLL(str(library)).run
+    run.argtypes = [ct.c_int] * 3 + [ct.c_void_p] * 7
+    run.restype = ct.c_int
+    return run
+
+
+@unittest.skipUnless(shutil.which("c++"), "C++17 compiler required")
+class DecodeTileTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        directory = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(directory.cleanup)
+        cls.run_tile = build_model(directory.name)
+
+    def check(self, k, tiles, paired, invalid=False):
+        rng = random.Random(k)
+
+        def row():
+            return [rng.randrange(0x3900, 0x3F80) | (rng.getrandbits(1) << 15) for _ in range(k)]
+
+        w, x = [row() for _ in range(16 * tiles)], [row() for _ in range(5)]
+        for i, (a, b) in enumerate(((0x3F80, 0x3B80), (0x3F81, 0x3B80), (0xBF80, 0xBB80),
+                                    (0x3F80, 0xBF80), (1, 0))):
+            x[i][0], x[i][-1], x[i][8] = a, b, 1
+            x[i][33] = x[i][65] = 0x3F80
+        # Ties to even, lost sticky bit, cancellation across K stripes,
+        # sign of zero, and an ambiguous row in each half of a tile.
+        for r in (0, 1, 7, 8, 15):
+            w[r] = [0] * k
+            w[r][0] = w[r][-1] = 0x3F80
+        w[1][8] = 1
+        w[7][33], w[7][65] = 0x7F7F, 0xFF7F
+        w[8][0], w[8][-1] = 0xBF00, 0x8000
+        if invalid:
+            w[0][70], x[0][70] = 0x7F80, 0
+            x[4][71] = 0x7FC0
+            w[15][0], w[15][-1] = 0x7F7F, 0x7F7F
+
+        n = tiles * (8 if paired else 16)
+        pitch, pad = n + 3, 0x7FC0
+        out = [(ct.c_uint16 * (5 * pitch))(*([pad] * (5 * pitch))) for _ in range(3)]
+        table = (ct.c_uint16 * 65536)(*(0x3E00 | (i & 255) for i in range(65536)))
+
+        def flat(words):
+            return (ct.c_uint16 * len(words))(*words)
+
+        errors = ct.c_uint32(0)
+        cold = self.run_tile(k, tiles, paired, flat(sum(w, [])),
+                             flat(sum([v + [pad] * 8 for v in x], [])), *out, table, ct.byref(errors))
+        self.assertGreaterEqual(cold, 4)
+        self.assertLess(cold, 5 * len(w))
+        failures = 0
+        for t in range(5):
+            words = []
+            for v in w:
+                reject = invalid and any((a & 0x7F80) == 0x7F80 for a in v + x[t])
+                word = 0xFFFF if reject else oracle.exact_dot(v, x[t])
+                failures += word == 0xFFFF
+                words.append(0 if word == 0xFFFF else word)
+            if paired:
+                gate, up = words[:n], words[n:]
+                down = [oracle.exact_bf_mul(table[g], u) for g, u in zip(gate, up, strict=True)]
+                want = gate, up, down
+            else:
+                want = words[:3], words[3:10], words[10:]
+            for buf, expected in zip(out, want, strict=True):
+                padded = expected + [pad] * (pitch - len(expected))
+                self.assertEqual(buf[t * pitch:(t + 1) * pitch], padded)
+        self.assertEqual(errors.value, failures)
+
+    def test_scatter_and_paired_tiles(self):
+        for k, tiles, paired in ((256, 2, False), (4096, 2, True), (14336, 1, False),
+                                 (16384, 1, False)):
+            with self.subTest(k=k, tiles=tiles, paired=paired):
+                self.check(k, tiles, paired)
+
+    def test_nonfinite_and_overflow_fail_closed(self):
+        self.check(256, 1, False, invalid=True)

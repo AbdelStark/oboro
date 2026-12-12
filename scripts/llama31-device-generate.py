@@ -351,8 +351,8 @@ class Graph:
         return out0
 
     def project_swiglu_decode(self, cap, base, x_l2_ready=False):
-        """Fused Gate + Up + SiLU*Up decode GEMV with 2-stage cp.async SMEM, inline exact lattice
-        fallback, and direct capture writes to Gate, Up, and Down-input slots."""
+        """Fused Gate + Up + SiLU*Up with inline exact lattice fallback and
+        direct capture writes to Gate, Up, and Down-input slots."""
         first = base + 4
         _, k, r_half = SLOTS[first]
         x = self.x(cap, first)
@@ -474,8 +474,8 @@ class Graph:
         r = len(w)
         ys = [self.y(cap, slot) for slot in range(first, first + count)]
         if decode:
-            # 2-stage cp.async SMEM decode GEMV with upward-rounded L2 enclosure,
-            # inline exact 2^-266 lattice fallback, and direct 1..3-slot capture scatter.
+            # Five-way FP64 MMA on Hopper or general cp.async decode. Both use
+            # an upward L2 enclosure, exact lattice fallback and direct scatter.
             if not x_l2_ready:
                 self.k.row_l2(ptr(x), x.stride(0), k, t, 1.0, ptr(self.x_l2), self.stream)
             self.k.gemv_scatter_l2(
