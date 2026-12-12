@@ -1086,3 +1086,20 @@ less than 190 s at eleven and under 64 GiB of sampled GPU memory.
 Avoid changing the default based on a partial run. DerivedRoofline,
 measured_hardware_claims_permitted=false.
 
+
+### 2026-12-12 · Where the optimized layer waits
+
+| Diagnostic | Measurement | Result and limit |
+| --- | --- | --- |
+| 2042.48, 1fa3e28 on 506485e, layer zero | 69.64 s for 10 tiles and 116 windows. Rounding 36.97 s, of which 11.94 s unified and 11.21 s descending 232 range-product trees. | **Unverified** partial archives. All 1,600 frame checks matched. [Timing detail](../../../docs/measurements/h100-windowed-rounding-profile.json) |
+
+- The pre-run prediction on 4ac9a89 expected over one third of rounding
+  in product descent and over one fifth in unified setup and rounds.
+  Descent was slightly lower at 30.3%. Unified work was higher at
+  32.3%. These host intervals include synchronization with CUDA.
+- Prioritize a shorter representation of the unified tables and avoid
+  repeated scans of public cells. The first three cubic calls account
+  for 66% of cubic wall time. Compare against batching the entire
+  range argument. Deleting only the small product calls cannot remove
+  the time in the large layers. Neither local change alone closes the
+  gap to the published-diagonal path.

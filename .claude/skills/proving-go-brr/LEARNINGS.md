@@ -381,3 +381,12 @@ as job 2042. Both emitted the same 50,836,502-byte native report.
   The actual issuer authenticates resident source trees directly on the
   device. Real layer zero had 36.69 s left in rounding proofs, 7.14 in
   witness opening and 6.62 in witness construction at 506485e.
+
+### Real rounding profile, step 2042.48
+
+- The last three product depths (22–24) accounted for 53.21% of
+  resident tree calls on the first real layer of 506485e. The host
+  spent 2.71 s preparing the two query buffers and 0.58 s validating
+  padding. Unified input conversion, field checks and packing took
+  2.99 s. The claims are public. Keep range checks where data crosses
+  an API boundary even if the internal layout changes.
