@@ -860,3 +860,15 @@ and proof format do not change. Predict at least a 25% reduction in
 descent time. Check malformed downloads, padded trees, all terminal
 messages and fixed-fixture proof equality. DerivedRoofline,
 measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Combined check on the H100
+
+Use the previous three observations to predict a new fixed-fixture
+median. At 1,024 rows, eliminating query construction, product descent
+and witness construction would save at most about 1.15 s of a 4.17 s
+tile, a ceiling near 1.38×. Expect the combined changes to lower
+median proving time by at least 10% on this fixture, with identical
+proof bytes under the test salts. Run the 128-row control as well.
+Repeat the pair in reverse order, then inspect the remaining profile.
+This is a diagnostic only. DerivedRoofline,
+measured_hardware_claims_permitted=false.
