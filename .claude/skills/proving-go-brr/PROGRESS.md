@@ -256,3 +256,32 @@ The skill's 100x rung remains open. All estimates below are
 | Date | Candidate | CPU measurement | Hardware gates | Reflection |
 | --- | --- | --- | --- | --- |
 | 2026-12-12 | e167f5d vs 220c1c6 | [193 strips, width 65,536](../../../docs/measurements/witness-l0-host-ab.json). Median 605.56 → 178.20 ms (3.40x). Peak process RSS 712,886 → 306,560 KiB. Same root plus 900 selected columns over four alternating pairs. | **unverified**. No H100, exact host parity. | Exceeded the predicted memory reduction. The held FFT rows are cheaper than a whole dyadic transpose. [Four-window fixture](../../../docs/measurements/windowed-bf16-cpu-ab.json) at 4e04da9 produced identical proof hashes to 7e083c9, 1,433.48 ms stacked median. Different runs, no cross-run speed claim. |
+
+### 2026-12-12 · brr/session-rounding · windowed session integration
+
+- 22cfab9 passed all ten Linux fast CI steps. b363125 caps the combined
+  indexed opening, bounds Pass 2 reads by registered raw frame size and
+  dispatches once to the paired verifier. 76a0806 emitted both OBRY frames
+  and a shared paired opening for two test requests through the actual
+  USTAR writer. All eight issuer tests passed. No hardware session run.
+- A temporary instrumented 22cfab9 release archive on agent-dev-01 with
+  the layer0-Q 2,048 by 128 fixture at log window 18 showed 562 ms for
+  both range GKR trees, 201 ms for the unified cubic, 86 ms for L0
+  hashing and 124 ms for the registered weight opening out of 1,134 ms.
+  This single CPU observation is for prioritization only. Eliminating
+  range GKR caps the gain at 1.98x here. Eliminating both range and
+  unified work caps it at 3.06x. Hardware numbers remain **unverified**.
+- Next hypothesis. The resident GKR API now avoids repeated host
+  transfers. Build the unified cubic tables from compact M31 rows and
+  cell descriptors directly on device and fold in HBM, exchanging only
+  the cubic messages and challenges with Rust. At 3 u limbs, 12 witness
+  columns, a 64-byte Ext16 element and a 12-byte cell descriptor, a
+  half-sized staging copy costs 608 bytes per cell vs 60 bytes per cell
+  for compact inputs. Predict >8x lower transfer volume than staging
+  folded tables, with byte-identical messages. This is a derived target.
+  Also quarantine uncertain device wipes and validate output before
+  releasing each lock. The security changes predict no speed gain.
+- Harness hypothesis. A separate experimental arm will exercise the
+  session through the published, durable USTAR inventory, verify every
+  published position digest and require explicit rejection of changed
+  model and paired-section controls. No performance credit until tested.
