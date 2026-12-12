@@ -1,0 +1,138 @@
+{
+  "kind": "llama31_public_bf16_generator_diagnostics",
+  "schema_version": 1,
+  "date_utc": "2026-12-12",
+  "evidence_class": "cuda_generator_only",
+  "measured_hardware_claims_permitted": false,
+  "full_session_gates": "unverified",
+  "job_id": 2042,
+  "node": "h100-sxm-1",
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "gpus": 1,
+  "driver": "580.196.07",
+  "nvcc": "12.8.93",
+  "cpus": 16,
+  "affinity": "68-75,180-186",
+  "cpu_model": "Intel Xeon Platinum 8480CL",
+  "arch": "sm_90a",
+  "torch": "2.6.0+cu124",
+  "numpy": "2.1.3",
+  "base": "41e1b79996eba821e6099d0e87641c9b202317ba",
+  "setup": "One H100, MPS, nice 10. Job 2042 was running the original CPU-only rejection checks on the same host. CUDA 12.8.93, -arch=sm_90a -std=c++17 -O3 --ftz=false -Xcompiler -fPIC --shared. Baseline CUDA library and generator from arm 0. No new runtime flag.",
+  "scope": "Fresh greedy generation of slot 1 in frozen order. Five 512+512 requests in each sample. No issuance, packing, durability or receipt replay in this measurement. No GPU proof score.",
+  "checks": "For each sample, run scripts/brr/e2e.py generate, requests and check_captures. Require all five capture SHA-512s from the verified slot, the exact 2,560 tokens, every position, vocabulary digest and activation grid. Re-encode all requests and compare bytes. Require zero GPU attention host fallbacks. Failures abort the probe.",
+  "reference": {
+    "capture_sha512": [
+      "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+      "9ee7b0cf6000712b431886c4e2286aa8449f021dc5a04ad26f1cce605dd738c3e7544f303ce721eb6457059881e614054194f0299752026cdbd6fef03e6dcb9c",
+      "c5b61067e1abc61a1fb424f893528bae30e537fa76c580d2edee95cf0bb3993303000e2595f7bd52f8c93087a4d911c87a75d6daf74c395534f8825323db9dfa",
+      "2fb34cbd5b37d82546d615d3abc7d4e3c8c70725bf6cbc9a833d0202e8f198238d7a517ae87d2deed1a4b89cc34940569ca28d68b5e227f754826f7ec9d5debf",
+      "6d8c98349a5e4f5500856e87cb42c878a424fce5fab37cde4907a3686a3aabf03417eb6f8623ff1ee2db86f8ae0df5ff04ea7f153c353d28e672322d9e74f956"
+    ],
+    "corpus_sha256": "4687ccb89cdb786a9bf3b76acce9edf3cb0687c9d16d35c903be8798c3a18994",
+    "fidelity_all_match": true
+  },
+  "full_generation_samples": 17,
+  "comparison_order": "Base, candidate, candidate, base. The transfer-only comparison includes an additional interior pair with chunks of 256. All other generation comparisons use 128. Each sample starts a new process. Timings are descriptive.",
+  "timing": "Fields from batch.json for the last completed request. Wall time spans the entire generator subprocess in e2e.generate, before independent capture comparisons. Peak is torch's allocated tensor watermark, not total host or device memory.",
+  "sample_columns": [
+    "variant",
+    "prefill_chunk",
+    "setup_s",
+    "first_chunk_s",
+    "prefill_s",
+    "decode_and_finalize_s",
+    "internal_total_s",
+    "process_wall_s",
+    "peak_tensor_bytes"
+  ],
+  "extra_columns_transfer_probe_only": [
+    "graph_s",
+    "total_handoff_s",
+    "copy_s",
+    "allocation_s",
+    "queue_s"
+  ],
+  "variants": "0 denotes the original implementation. Transfer trial 16 uses 16-row pinned blocks. In the initial diagnostic only, -16 uses 16-row pageable blocks. Width trial 512 uses sixteen decode warps and ordinary host memory. Combined trial 512 also uses the pinned handoff.",
+  "kernel_method": "Replay 64 copies of the fused decode attention kernel in a CUDA graph, with 10 alternating-order event timings per length and variant. Divide by 64. Use numpy.default_rng(20261212) to generate BF16 Q, K and V from independent normal draws times powers of two with exponents -2 through 2. Compare each variant bytewise with the original 256-thread kernel for 29 lengths spanning 1 through 1,024. Hash the concatenated original outputs. Require zero spill stores and loads and run the complete forward suite for each candidate.",
+  "kernel_lengths": [1, 2, 3, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129, 255, 256, 257, 511, 512, 513, 701, 768, 1022, 1023, 1024],
+  "kernel_columns": [
+    "keys",
+    "base_256_us",
+    "candidate_512_us",
+    "probe_only_1024_us"
+  ],
+  "probes": {
+    "transfer_probe": {
+      "step": 34,
+      "commit": "61c547d098fb9ded6b6361d99fa4843e69c6dc35",
+      "device_suite_counts": [],
+      "samples": [
+        [0, 128, 6.55795, 2.500844, 9.77811, 8.230546, 26.706913, 29.551015, 43278376960, 2.66656, 6.958061, 6.955625, 0.0, 0.000426],
+        [16, 128, 6.621055, 1.698293, 4.893299, 7.9223, 21.486286, 24.458917, 43278376960, 2.661134, 2.171059, 0.271124, 1.233749, 0.663149],
+        [-16, 128, 6.489306, 2.509459, 9.733153, 7.632566, 25.900135, 28.050954, 43278376960, 2.606309, 7.092067, 7.082483, 0.0, 0.005122]
+      ]
+    },
+    "width_probe": {
+      "step": 40,
+      "commit": "c442e185581d912edcf55b31d43be3912f2a8a2d",
+      "device_suite_counts": [22, 22],
+      "kernel_oracle_sha512": "b5e09c29fbb69bfc524a78be03415bf87a229a37217f9c1c284afab0009c3b204424a7cc8afe857c7788b7947ea12cc36b451964fe36d592773b9368229f6113",
+      "kernel_median_us": [
+        [513, 79.3295, 58.3233, 61.961],
+        [701, 106.854, 78.4578, 80.6107],
+        [897, 135.8877, 97.5938, 99.4313],
+        [1023, 154.0683, 111.201, 111.777]
+      ]
+    },
+    "transfer": {
+      "step": 41,
+      "commit": "822c51478ac170d73fa5b3b376f5886c5ecb5b44",
+      "device_suite_counts": [24],
+      "samples": [
+        [0, 128, 6.447239, 2.446176, 9.75217, 8.176764, 26.52943, 27.993146, 43278376960],
+        [16, 128, 6.473278, 1.556402, 4.911326, 7.958567, 21.390137, 23.020669, 43278376960],
+        [16, 256, 6.431528, 2.887001, 5.626102, 7.939604, 22.0417, 23.656424, 46900624896],
+        [16, 256, 6.480115, 3.177909, 5.852795, 7.959926, 22.340736, 23.996714, 46900624896],
+        [16, 128, 6.41026, 1.603551, 4.912766, 7.961232, 21.330363, 22.947316, 43278376960],
+        [0, 128, 6.519602, 2.457813, 9.701192, 8.343783, 26.693835, 28.193343, 43278376960]
+      ]
+    },
+    "width": {
+      "step": 43,
+      "commit": "4be55f7000048c744d765b6f8c9aef640aab77e2",
+      "device_suite_counts": [22],
+      "kernel_oracle_sha512": "b5e09c29fbb69bfc524a78be03415bf87a229a37217f9c1c284afab0009c3b204424a7cc8afe857c7788b7947ea12cc36b451964fe36d592773b9368229f6113",
+      "kernel_median_us": [
+        [513, 78.942, 58.034],
+        [701, 106.354, 77.852],
+        [897, 134.7012, 96.8345],
+        [1023, 152.9847, 110.2782]
+      ],
+      "samples": [
+        [0, 128, 6.492323, 2.469378, 9.848431, 8.154139, 26.624223, 27.995827, 43278376960],
+        [512, 128, 6.454364, 2.448544, 9.770286, 7.377276, 25.748395, 27.149181, 43278376960],
+        [512, 128, 6.364007, 2.455033, 9.668791, 7.238414, 25.411612, 26.784866, 43278376960],
+        [0, 128, 6.396603, 2.452375, 9.766434, 8.392835, 26.681754, 28.054265, 43278376960]
+      ]
+    },
+    "combined": {
+      "step": 45,
+      "commit": "f474e665f09f04145f56eeef7cbd38ac310e4132",
+      "device_suite_counts": [24],
+      "kernel_oracle_sha512": "b5e09c29fbb69bfc524a78be03415bf87a229a37217f9c1c284afab0009c3b204424a7cc8afe857c7788b7947ea12cc36b451964fe36d592773b9368229f6113",
+      "kernel_median_us": [
+        [513, 79.3945, 58.4093],
+        [701, 107.2905, 78.736],
+        [897, 135.795, 97.6445],
+        [1023, 154.0567, 111.2297]
+      ],
+      "samples": [
+        [0, 128, 6.392265, 2.44631, 9.673213, 8.262902, 26.456618, 27.81597, 43278376960],
+        [512, 128, 6.434431, 1.620487, 4.927697, 7.038382, 20.450701, 22.073799, 43278376960],
+        [512, 128, 6.398395, 1.523159, 4.816448, 6.988844, 20.258524, 21.889129, 43278376960],
+        [0, 128, 6.433983, 2.465307, 9.953672, 8.282387, 26.809712, 28.185399, 43278376960]
+      ]
+    }
+  }
+}

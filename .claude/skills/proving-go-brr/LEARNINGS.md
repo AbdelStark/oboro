@@ -327,3 +327,18 @@ Retain the registry, request pins, positions and changed K registry too.
 Always copy a part before applying a tamper. CPU-only Slurm job 2048
 replayed the full 15,008,491,520-byte public receipt on the same host
 as job 2042. Both emitted the same 50,836,502-byte native report.
+
+### Generator handoff and attention, h100-sxm-1
+
+- Large pageable captures paid 6.96 s in one prompt copy profile.
+  Hand off 16 contiguous positions per request at a time through the
+  existing two bounded queues. The synchronous copy completes before
+  publication and NumPy retains each pinned allocation until both
+  consumers release it. Keep exception tracebacks out of those queues.
+- The fused decode kernel used 4.495 ms over 32 calls at position 700
+  in an initial profile. Increasing from 256 to 512 threads per head
+  improved timing on every measured decode size. The four interleaved
+  value partials must merge both endpoint bounds and the nonfinite
+  sentinel, even for inactive softmax weights. At 1,024 threads the
+  same kernel lost to 512. The 256-thread prefill kernel still shares
+  four heads. The host simulator uses one OS thread per CUDA lane.

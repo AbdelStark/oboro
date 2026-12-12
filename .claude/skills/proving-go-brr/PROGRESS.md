@@ -839,3 +839,35 @@ under 24 s median internal time with both changes, the default 128
 prefill and no throughput trade against the capture checks. Run the
 complete five-request generator in balanced order and recheck all
 frozen pins. DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### H100 diagnostic · bounded capture transfer and decode attention
+
+Job 2042, h100-sxm-1, steps 34, 40, 41, 43 and 45. See
+`docs/measurements/h100-generator-handoff-decode.json`. All 17 full
+generator trials matched every frozen prompt, token, position, vocabulary
+digest, width and capture. No host attention fallback. The CUDA-only
+suite at f474e66 passed all 24 tests, including the new handoff and
+failure-path checks. These are isolated generation results. CO-9 remains
+unverified for the combined revision.
+
+| Comparison | Median phase before → after, s | Median process before → after, s |
+| --- | ---: | ---: |
+| 16-row pinned copies, 128-position chunks | prefill 9.73 → 4.91 | 28.09 → 22.98 |
+| 16-row pinned copies, 256-position chunks | prefill 9.73 → 5.74 | 28.09 → 23.83 |
+| 16 warps per decode head | decode and finalize 8.27 → 7.31 | 28.03 → 26.97 |
+| Both changes, 128-position chunks | internal total 26.63 → 20.35 | 28.00 → 21.98 |
+
+- The original pageable copy took 6.96 s of prefill, above the 4 s
+  forecast. Pageable 16-row slices still took 7.08 s. The same pinned
+  slices spent 1.23 s in allocation, 0.27 s copying and 0.66 s queued.
+  This confirms the allocation choice matters. Keep 128 positions.
+- All 29 attention shapes agreed across the original 256, experimental
+  512 and 1,024 thread launches. The 512-thread kernel won at all four
+  timed sizes and cleared the 25% latency reduction target. The production
+  kernel used 64 registers, 4,240 B shared memory, no spills and 160 B
+  stack. The exact fallback still handles midpoint ambiguity.
+- The combined save of 6.02 s beat the 4 s prediction. With a 21.98 s
+  process, generation alone exceeds the 7.36 s budget for five replies
+  at 100×. Prioritize issuance, then profile setup and the 511-step
+  decode again after the full session. The phase medians use the last
+  completed request's record. Do not sum medians across comparisons.
