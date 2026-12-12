@@ -739,3 +739,16 @@ this path's time. Amdahl ceiling for the prover is 1.00×. Multiplying
 46.20 ms by 4,032 full windows gives 186 s of potential receiver work
 before accounting for window shapes, thread counts and concurrent replay.
 DerivedRoofline, measured_hardware_claims_permitted=false.
+
+| Revision | Scope | Control → streaming | GPU score |
+| --- | --- | --- | --- |
+| 41e1b79 → ab8cde6 | 4096 × 512 host verification of all ten selectors | 45.949 → 8.074 ms. Process peak 134,790 → 8,456 KiB | unverified |
+
+The 5.69× CPU reduction and 123.37 MiB peak saving beat both predictions.
+All 24 runs over five shapes matched their respective SHA-512 pins.
+New tests cover short grids, NaN, infinity, unreachable words, invalid
+depths, interior zeros and inactive tails. Independent review covered
+both SDK callers and both oracle fixes. See
+`docs/measurements/streaming-selectors-cpu.json`.
+This leaves the prover's rounding cost unchanged. Measure that phase
+separately before choosing a different argument.

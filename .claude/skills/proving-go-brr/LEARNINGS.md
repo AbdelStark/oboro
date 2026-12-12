@@ -302,3 +302,10 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
   zero there does not measure storage traffic. Compare arms in one job.
 - The generator already loads the KV oracle as `gen.kv`. RMSNorm takes
   a batch dimension. Keep the device test traceback in batch logs.
+
+- At 2²¹ rows, per-worker BF16 descriptor buffers plus concatenation and
+  replicated grids cost more than resolving a checked BF16 word once in
+  the selector loop on EPYC-Milan. The time fell from 45.95 to 8.07 ms.
+  Even a cell with zero selector weight must be checked. Interior rows
+  outside the registered output height are live +0 cells on the current
+  grid. Only rows after all positions use the inactive CO dummy.
