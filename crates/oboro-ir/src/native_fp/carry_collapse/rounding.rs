@@ -17,7 +17,26 @@ pub trait UnifiedEvaluator {
     fn terminal(&mut self) -> Result<CellMleEvals, IrError>;
 }
 
+/// Equal-height windows sharing every fold coordinate. The retained
+/// batched witness is consumed once by the stacked PCS opening.
+pub trait QuadEvaluator {
+    fn round(&mut self, previous: Option<F>) -> Result<Vec<[F; 2]>, IrError>;
+    fn terminals(&mut self, last: F) -> Result<Vec<F>, IrError>;
+    fn combine(&mut self, weights: &[F]) -> Result<Vec<F>, IrError>;
+}
+
 pub trait RoundingProver {
+    fn quad(
+        &self,
+        _windows: &[CarryCollapseWitness],
+        _points: &[RoundingPoints],
+        _col_powers: &[F],
+        _eta16: F,
+        _eta14: F,
+    ) -> Result<Option<Box<dyn QuadEvaluator + '_>>, IrError> {
+        Ok(None)
+    }
+
     /// Only absence before the first message permits the host algorithm.
     fn unified(
         &self,
@@ -150,10 +169,11 @@ fn begin(tr: &mut Transcript512, windows: &[Geometry]) -> Result<Challenges, IrE
     })
 }
 
-struct Points {
-    s: Vec<F>,
-    lut16: Vec<F>,
-    lut14: Option<Vec<F>>,
+/// Row coordinates from the unified, range16 and optional range14 descents.
+pub struct RoundingPoints {
+    pub s: Vec<F>,
+    pub lut16: Vec<F>,
+    pub lut14: Option<Vec<F>>,
 }
 
 struct Combiners {
@@ -253,10 +273,11 @@ pub fn prove_succinct_bf16_rounding(
     if oracle.padded_rows() != witness.padded_rows || oracle.u_limbs() != witness.u_limbs {
         return Err(invalid("witness and oracle geometry mismatch"));
     }
-    let (mut batch, opening) = prove_windowed_bf16_rounding(
+    let (mut batch, opening, _) = prove_windowed_bf16_rounding(
         transcript,
         std::slice::from_ref(witness),
         wit_root,
+        0,
         &HostRoundingProver,
         |r, z| compute_v_w(r, z).map(|v| vec![v]),
     )?;
@@ -269,19 +290,32 @@ pub fn prove_succinct_bf16_rounding(
 
 /// Proves all windows under a single salted root. The caller must bind the
 /// public partition, contexts, served outputs and PCS schedule first.
+/// The optional third result contains prover-only folded L0 coefficients,
+/// never part of the proof. The host fallback computes these at opening.
 pub fn prove_windowed_bf16_rounding(
     transcript: &mut Transcript512,
     witnesses: &[CarryCollapseWitness],
     root: [u8; 64],
+    log_cols: usize,
     prover: &dyn RoundingProver,
     compute_values: impl FnOnce(&[F], F) -> Result<Vec<F>, IrError>,
-) -> Result<(WindowedRoundingProof, WindowedRoundingOpening), IrError> {
+) -> Result<
+    (
+        WindowedRoundingProof,
+        WindowedRoundingOpening,
+        Option<Vec<F>>,
+    ),
+    IrError,
+> {
     if !(1..=MAX_ROUNDING_WINDOWS).contains(&witnesses.len()) {
         return Err(invalid("invalid rounding window count"));
     }
     let mut windows = Vec::with_capacity(witnesses.len());
     for w in witnesses {
         w.check_public_shape()?;
+        if log_cols > w.padded_rows.ilog2() as usize {
+            return Err(invalid("witness width exceeds window"));
+        }
         windows.push(Geometry {
             live: w.live_rows,
             k: w.k_width,
@@ -314,8 +348,87 @@ pub fn prove_windowed_bf16_rounding(
         points.push(pts);
     }
     let c = bind_columns(transcript, &proofs)?;
-    let mut states = Vec::with_capacity(windows.len());
-    for ((w, p), pts) in witnesses.iter().zip(&proofs).zip(&points) {
+    let mut device = if ch.r_idx.is_empty() || points.iter().any(|pt| pt.s.len() != ch.r_idx.len())
+    {
+        None
+    } else {
+        let cols = witnesses
+            .iter()
+            .map(CarryCollapseWitness::committed_column_count)
+            .max()
+            .unwrap();
+        prover.quad(
+            witnesses,
+            &points,
+            &powers(c.eta_col, cols),
+            c.eta_16,
+            c.eta_14,
+        )?
+    };
+    let (r_pcs, terminals) = if let Some(session) = device.as_mut() {
+        let claims = initial_fold_claims(&proofs, &c);
+        let (r, values) = fold_transcript(transcript, &points, &c, claims, |prefix, claims| {
+            let base = session.round(prefix.last().copied())?;
+            if base.len() != proofs.len() {
+                return Err(invalid("wrong quadratic window count"));
+            }
+            Ok(proofs
+                .iter_mut()
+                .zip(claims)
+                .zip(base)
+                .map(|((p, &claim), [m0, m2])| {
+                    let msg = [m0, claim - m0, m2];
+                    p.fold_rounds.push(msg);
+                    msg
+                })
+                .collect())
+        })?;
+        if session.terminals(*r.last().expect("nonempty coordinate"))? != values {
+            return Err(invalid("inconsistent device fold terminals"));
+        }
+        (r, values)
+    } else {
+        fold_on_host(transcript, witnesses, &mut proofs, &points, &c, cached)?
+    };
+    let opening = finish(transcript, ch, c, r_pcs, &terminals)?;
+    let coefficients = if let Some(mut session) = device {
+        // The original column combination is still resident. Combine only
+        // its high coordinates after all terminal claims have fixed gamma.
+        let high = build_eq_table_lsb(&opening.claim.r_pcs[log_cols..]);
+        let mut weights = Vec::with_capacity(high.len() * windows.len());
+        let mut gamma = F::ONE;
+        for _ in &windows {
+            weights.extend(high.iter().map(|&x| gamma * x));
+            gamma *= opening.gamma;
+        }
+        let folded = session.combine(&weights)?;
+        if folded.len() != 1 << log_cols {
+            return Err(invalid("wrong folded witness extent"));
+        }
+        Some(folded)
+    } else {
+        None
+    };
+    Ok((
+        WindowedRoundingProof {
+            windows: proofs,
+            weight_values: values,
+        },
+        opening,
+        coefficients,
+    ))
+}
+
+fn fold_on_host(
+    transcript: &mut Transcript512,
+    witnesses: &[CarryCollapseWitness],
+    proofs: &mut [SuccinctRoundingProof],
+    points: &[RoundingPoints],
+    c: &Combiners,
+    mut cached: Option<[Vec<F>; 3]>,
+) -> Result<(Vec<F>, Vec<F>), IrError> {
+    let mut states = Vec::with_capacity(proofs.len());
+    for ((w, p), pts) in witnesses.iter().zip(proofs.iter()).zip(points) {
         // Regenerate window-local eq tables instead of retaining three whole tiles.
         let [eq_s, eq_16, eq_14] = cached.take().unwrap_or_else(|| {
             [
@@ -358,18 +471,11 @@ pub fn prove_windowed_bf16_rounding(
     }
     let r_pcs = prove_fold_states(transcript, &mut states)?;
     let mut terminals = Vec::with_capacity(states.len());
-    for (state, p) in states.into_iter().zip(&mut proofs) {
+    for (state, p) in states.into_iter().zip(proofs) {
         terminals.push(state.terminal()?);
         p.fold_rounds = state.rounds;
     }
-    let opening = finish(transcript, ch, c, r_pcs, &terminals)?;
-    Ok((
-        WindowedRoundingProof {
-            windows: proofs,
-            weight_values: values,
-        },
-        opening,
-    ))
+    Ok((r_pcs, terminals))
 }
 
 // A swapped pair of final children preserves the symmetric gate. Check the
@@ -402,7 +508,7 @@ fn prove_window(
     v_w: F,
     ch: &Challenges,
     prover: &dyn RoundingProver,
-) -> Result<(SuccinctRoundingProof, Points, [Vec<F>; 3]), IrError> {
+) -> Result<(SuccinctRoundingProof, RoundingPoints, [Vec<F>; 3]), IrError> {
     let n = witness.padded_rows.ilog2() as usize;
     let num_carries = witness.num_carries();
     let r_idx = &ch.r_idx[..n];
@@ -532,7 +638,7 @@ fn prove_window(
         fold_rounds: Vec::new(),
     };
 
-    let pts = Points {
+    let pts = RoundingPoints {
         s: s_star,
         lut16: r_lut_16_row.to_vec(),
         lut14: r_lut_14_row,
@@ -591,6 +697,17 @@ pub fn verify_windowed_bf16_rounding(
         points.push(verify_window(transcript, p, oracle, v, &ch)?);
     }
     let c = bind_columns(transcript, proofs)?;
+    let claims = initial_fold_claims(proofs, &c);
+    let (r_pcs, claims) = fold_transcript(transcript, &points, &c, claims, |prefix, _| {
+        Ok(proofs
+            .iter()
+            .filter_map(|p| p.fold_rounds.get(prefix.len()).copied())
+            .collect())
+    })?;
+    finish(transcript, ch, c, r_pcs, &claims)
+}
+
+fn initial_fold_claims(proofs: &[SuccinctRoundingProof], c: &Combiners) -> Vec<F> {
     let mut claims = Vec::with_capacity(proofs.len());
     for p in proofs {
         let cp = powers(c.eta_col, p.col_evals_at_s.len());
@@ -601,24 +718,44 @@ pub fn verify_windowed_bf16_rounding(
         }
         claims.push(claim);
     }
-    let mut r_pcs = Vec::with_capacity(ch.r_idx.len());
-    for bit in 0..ch.r_idx.len() {
-        for (p, claim) in proofs.iter().zip(&claims) {
-            if let Some(&msg) = p.fold_rounds.get(bit) {
-                if msg[0] + msg[1] != *claim {
-                    return Err(invalid(
-                        "multi-point fold sumcheck round consistency failed",
-                    ));
-                }
-                transcript.absorb_bytes(b"rfc0015-fold-quad", &scalars_bytes(msg))?;
+    claims
+}
+
+// The device and verifier share the same active-window order, barriers
+// and denominator computation. The device never chooses a coordinate.
+fn fold_transcript(
+    transcript: &mut Transcript512,
+    points: &[RoundingPoints],
+    c: &Combiners,
+    mut claims: Vec<F>,
+    mut messages: impl FnMut(&[F], &[F]) -> Result<Vec<[F; 3]>, IrError>,
+) -> Result<(Vec<F>, Vec<F>), IrError> {
+    let n = points.iter().map(|p| p.s.len()).max().unwrap_or(0);
+    let mut r_pcs = Vec::with_capacity(n);
+    for bit in 0..n {
+        let active = || {
+            points
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| p.s.len() > bit)
+                .map(|(i, _)| i)
+        };
+        let round = messages(&r_pcs, &claims)?;
+        if round.len() != active().count() {
+            return Err(invalid("missing quadratic round"));
+        }
+        for (i, &msg) in active().zip(&round) {
+            if msg[0] + msg[1] != claims[i] {
+                return Err(invalid(
+                    "multi-point fold sumcheck round consistency failed",
+                ));
             }
+            transcript.absorb_bytes(b"rfc0015-fold-quad", &scalars_bytes(msg))?;
         }
         let r = transcript.squeeze_ext(ChallengePhase::Sumcheck, b"rfc0015-fold-coord")?;
         r_pcs.push(r);
-        for (p, claim) in proofs.iter().zip(&mut claims) {
-            if let Some(&msg) = p.fold_rounds.get(bit) {
-                *claim = eval_quad(msg, r);
-            }
+        for (i, msg) in active().zip(round) {
+            claims[i] = eval_quad(msg, r);
         }
     }
     for (pts, claim) in points.iter().zip(&mut claims) {
@@ -631,7 +768,7 @@ pub fn verify_windowed_bf16_rounding(
             .inv()
             .ok_or_else(|| invalid("multi-point folding denominator vanished"))?;
     }
-    finish(transcript, ch, c, r_pcs, &claims)
+    Ok((r_pcs, claims))
 }
 
 impl SuccinctRoundingProof {
@@ -721,7 +858,7 @@ fn verify_window(
     oracle: &dyn RoundingOutputOracle,
     v_w: F,
     ch: &Challenges,
-) -> Result<Points, IrError> {
+) -> Result<RoundingPoints, IrError> {
     let n = proof.unified_rounds.len();
     let num_carries = proof.carry_depth - 1;
     let (q16_len, q14_len) =
@@ -836,7 +973,7 @@ fn verify_window(
         None
     };
 
-    Ok(Points {
+    Ok(RoundingPoints {
         s: s_star,
         lut16: r_lut_16_row.to_vec(),
         lut14: r_lut_14_row,

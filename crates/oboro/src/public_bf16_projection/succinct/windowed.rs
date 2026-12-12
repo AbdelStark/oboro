@@ -550,10 +550,11 @@ impl Bf16ProjectionAnchor {
         let root = commit.tree.root();
         let mut tr = stack.transcript(self, &inputs, log_window, flags)?;
         let mut weight = None;
-        let (proof, opening) = prove_windowed_bf16_rounding(
+        let (proof, opening, folded_witness) = prove_windowed_bf16_rounding(
             &mut tr,
             &witnesses,
             root,
+            stack.levels[0].log_cols as usize,
             &oboro_prover::BackendRoundingProver(backend),
             |r, z| {
                 let factors = Factors::new(self, &inputs, &ranges, r, z).map_err(|_| {
@@ -572,8 +573,9 @@ impl Bf16ProjectionAnchor {
         )?;
 
         let weights = stack.weights(&opening);
-        let pcs = commit.open(
+        let pcs = commit.open_with_fold(
             &stack.claim(root, opening.claim.value, &weights),
+            folded_witness,
             &mut tr,
             stack.levels[1..]
                 .iter()

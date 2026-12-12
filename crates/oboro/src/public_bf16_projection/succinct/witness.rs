@@ -230,9 +230,25 @@ impl<'a> WitnessSource<'a> {
         successor_salts: Vec<Vec<[u8; 64]>>,
         backend: &dyn GpuKernelBackend,
     ) -> Result<PublicRecursiveProof<F>, OboroError> {
-        let mut folded =
-            fold_witness_coeff_rows(&self.strips, claim.row_weights, self.strips[0].len());
-        folded.resize(claim.running_weights.len(), F::ZERO);
+        self.open_with_fold(claim, None, tr, successor_salts, backend)
+    }
+
+    pub fn open_with_fold(
+        self,
+        claim: &PublicRecursiveClaim<'_, F>,
+        folded: Option<Vec<F>>,
+        tr: &mut Transcript512,
+        successor_salts: Vec<Vec<[u8; 64]>>,
+        backend: &dyn GpuKernelBackend,
+    ) -> Result<PublicRecursiveProof<F>, OboroError> {
+        // The PCS checks both the claimed evaluation and the selected
+        // predecessor symbols against the supplied coefficients.
+        let folded = folded.unwrap_or_else(|| {
+            let mut rows =
+                fold_witness_coeff_rows(&self.strips, claim.row_weights, self.strips[0].len());
+            rows.resize(claim.running_weights.len(), F::ZERO);
+            rows
+        });
         open_with_backend(
             claim,
             tr,

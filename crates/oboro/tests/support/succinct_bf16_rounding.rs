@@ -1472,22 +1472,227 @@ mod end_to_end_nc {
             )
             .is_err());
     }
+
+    struct TestSalts(u64);
+    impl oboro::core::EntropySource for TestSalts {
+        fn fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), oboro::core::EntropyError> {
+            for part in dst.chunks_mut(64) {
+                part.copy_from_slice(&sha512(&self.0.to_le_bytes())[..part.len()]);
+                self.0 += 1;
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Copy, Clone)]
+    enum Fault {
+        None,
+        Selector,
+        Terminal,
+        Strip,
+    }
+
+    use oboro::core::Ext12M31;
+    use oboro::cuda::{
+        CpuQuadSession, CpuUnifiedSession, CudaError, GpuKernelBackend, QuadSession, QuadWindow,
+        UnifiedInput, UnifiedSession,
+    };
+
+    impl GpuKernelBackend for Fault {
+        fn circle_fft_batch_m31(
+            &self,
+            rows: &mut [M31],
+            width: usize,
+            direction: oboro::cuda::FftDirection,
+        ) -> Result<(), CudaError> {
+            CpuReferenceGpuBackend.circle_fft_batch_m31(rows, width, direction)
+        }
+
+        fn unified_session(
+            &self,
+            input: UnifiedInput<'_>,
+        ) -> Result<Option<Box<dyn UnifiedSession + '_>>, CudaError> {
+            assert!(matches!(self, Self::Selector));
+            // Changing M_top on a zero-aux row preserves the Boolean sum
+            // but changes H_aux at the terminal point.
+            let mut cells = input.cells.to_vec();
+            cells[0].m_top += 1;
+            Ok(Some(Box::new(CpuUnifiedSession::new(UnifiedInput {
+                cells: &cells,
+                ..input
+            })?)))
+        }
+
+        fn quad_session(
+            &self,
+            windows: &[QuadWindow<'_>],
+            col_powers: &[F],
+            eta16: F,
+            eta14: F,
+        ) -> Result<Option<Box<dyn QuadSession + '_>>, CudaError> {
+            Ok(Some(Box::new(AlteredFold {
+                inner: CpuQuadSession::new(windows, col_powers, eta16, eta14)?,
+                fault: *self,
+                r0: None,
+            })))
+        }
+
+        fn tensor_core_split_gemv_ext16(
+            &self,
+            row: &[F],
+            weights: &[i8],
+            cols: usize,
+        ) -> Result<Vec<F>, CudaError> {
+            CpuReferenceGpuBackend.tensor_core_split_gemv_ext16(row, weights, cols)
+        }
+
+        fn tensor_core_split_gemv_ext12(
+            &self,
+            _: &[Ext12M31],
+            _: &[i8],
+            _: usize,
+        ) -> Result<Vec<Ext12M31>, CudaError> {
+            unreachable!()
+        }
+
+        fn lazy_dot_m31(&self, _: &[M31], _: &[M31]) -> M31 {
+            unreachable!()
+        }
+    }
+
+    struct AlteredFold {
+        inner: CpuQuadSession,
+        fault: Fault,
+        r0: Option<F>,
+    }
+    impl QuadSession for AlteredFold {
+        fn round(&mut self, previous: Option<F>) -> Result<Vec<[F; 2]>, CudaError> {
+            self.r0 = self.r0.or(previous);
+            self.inner.round(previous)
+        }
+        fn terminals(&mut self, last: F) -> Result<Vec<F>, CudaError> {
+            let mut values = self.inner.terminals(last)?;
+            if matches!(self.fault, Fault::Terminal) {
+                values[0] += F::ONE;
+                values[1] -= F::ONE;
+            }
+            Ok(values)
+        }
+        fn combine(&mut self, weights: &[F]) -> Result<Vec<F>, CudaError> {
+            let mut row = self.inner.combine(weights)?;
+            if matches!(self.fault, Fault::Strip) {
+                // Preserve evaluation at r_pcs. Only the predecessor
+                // opening ties the low polynomial back to the strips.
+                let r = self.r0.unwrap();
+                row[0] += r;
+                row[1] -= F::ONE - r;
+            }
+            Ok(row)
+        }
+    }
+
+    #[test]
+    fn nc26_4_device_selector_shift_at_zero_aux_rejected_at_issuance() {
+        use oboro::ir::native_fp::carry_collapse::prove_windowed_bf16_rounding;
+        use oboro::prover::BackendRoundingProver;
+        let mut diags = vec![vec![2, 4]; 4093];
+        diags[0][0] = 0;
+        let w =
+            build_carry_collapse_witness(&diags, &[-9; 4093], 4, &[0x3f80; 4093], false).unwrap();
+        assert_eq!(&w.aux[..2], &[M31::ZERO, M31::ONE]);
+        let mut broken = w.clone();
+        broken.cells[0].l_start = usize::MAX;
+        assert!(prove_windowed_bf16_rounding(
+            &mut make_transcript(b"nc26-malformed-cell"),
+            &[broken],
+            [7; 64],
+            9,
+            &BackendRoundingProver(&Fault::Selector),
+            |_, _| unreachable!("reject before challenges"),
+        )
+        .is_err());
+        let result = prove_windowed_bf16_rounding(
+            &mut make_transcript(b"nc26-device-selector"),
+            &[w],
+            [7; 64],
+            9,
+            &BackendRoundingProver(&Fault::Selector),
+            |r, z| Ok(vec![eval_diagonals_vw(&diags, r, z)]),
+        );
+        assert!(matches!(
+            result,
+            Err(IrError::InvalidCqis {
+                reason: "inconsistent device rounding selectors"
+            })
+        ));
+    }
+
+    #[test]
+    fn nc26_5_folded_strip_point_kernel_and_terminal_swap_rejected() {
+        use oboro::public_bf16_projection::succinct::SuccinctSessionCohort;
+        let Registered {
+            w,
+            anchor,
+            packed_weights,
+            tree,
+            columns,
+        } = registered();
+        let x = vec![0x3f80, 0x3f80, 0, 0x3f80];
+        let y: Vec<_> = w
+            .chunks_exact(4)
+            .map(|row| bf16_dot(&x, row).unwrap().bits)
+            .collect();
+        let (x, y, d) = (vec![x; 32], vec![y; 32], vec![vec![5, 1, 1, 0]; 32]);
+        let cohorts = [1, 2].map(|i| SuccinctSessionCohort {
+            context: PublicProjectionContext {
+                registry_sha512: [1; 64],
+                request_sha512: [i; 64],
+                source_slot: 0,
+                output_row_offset: 0,
+            },
+            activations: &x,
+            served_outputs: &y,
+            diagonals: &d,
+        });
+        let prove = |backend: &dyn GpuKernelBackend| {
+            anchor
+                .prove_windowed_session_tile(
+                    &cohorts,
+                    2,
+                    6,
+                    backend,
+                    &packed_weights,
+                    &tree,
+                    &columns.as_slice(),
+                    &mut TestSalts(0),
+                    &WireLimits::default(),
+                )
+                .map_err(Box::new)
+        };
+        let host = prove(&CpuReferenceGpuBackend).unwrap();
+        let device = prove(&Fault::None).unwrap();
+        assert_eq!(device.obry_frames, host.obry_frames);
+        assert_eq!(device.obrs, host.obrs);
+        assert_eq!(device.obpo, host.obpo);
+        assert!(matches!(
+            prove(&Fault::Terminal).err().as_deref(),
+            Some(OboroError::Ir(IrError::InvalidCqis {
+                reason: "inconsistent device fold terminals"
+            }))
+        ));
+        assert!(matches!(
+            prove(&Fault::Strip).err().as_deref(),
+            Some(OboroError::Verify(
+                VerifyError::SumcheckRoundConsistencyFailed { round: 0 }
+            ))
+        ));
+    }
+
     #[test]
     fn nc26_2_ragged_window_stack_order_and_both_openings_bound() {
         use oboro::public_bf16_projection::succinct::{
             SuccinctSessionCohort, SuccinctVerifyCohort,
         };
-        struct TestSalts(u64);
-        impl oboro::core::EntropySource for TestSalts {
-            fn fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), oboro::core::EntropyError> {
-                for part in dst.chunks_mut(64) {
-                    part.copy_from_slice(&sha512(&self.0.to_le_bytes())[..part.len()]);
-                    self.0 += 1;
-                }
-                Ok(())
-            }
-        }
-
         let Registered {
             w,
             mut anchor,
@@ -1764,10 +1969,11 @@ fn nc26_1_window_claim_shifts_and_late_fold_messages_rejected() {
         .collect();
     let refs: Vec<&dyn RoundingOutputOracle> = oracles.iter().map(|o| o as _).collect();
     let tr = || make_transcript(b"nc26-window-fold");
-    let (proof, opening) = prove_windowed_bf16_rounding(
+    let (proof, opening, _) = prove_windowed_bf16_rounding(
         &mut tr(),
         &witnesses,
         [0x73; 64],
+        1,
         &HostRoundingProver,
         |r, z| {
             Ok(vec![
@@ -1842,6 +2048,7 @@ fn nc26_3_faulty_range_backend_swapping_siblings_rejected_at_issuance() {
         &mut make_transcript(b"nc26-final-children"),
         &[w],
         [7; 64],
+        1,
         &Swap,
         |r, z| Ok(vec![eval_diagonals_vw(&diags, r, z)]),
     );
@@ -1849,75 +2056,6 @@ fn nc26_3_faulty_range_backend_swapping_siblings_rejected_at_issuance() {
         result,
         Err(IrError::InvalidCqis {
             reason: "range prover returned an inconsistent terminal leaf"
-        })
-    ));
-}
-
-#[cfg(feature = "proving")]
-#[test]
-fn nc26_4_device_selector_shift_at_zero_aux_rejected_at_issuance() {
-    use oboro::core::Ext12M31;
-    use oboro::cuda::{
-        CpuUnifiedSession, CudaError, GpuKernelBackend, UnifiedInput, UnifiedSession,
-    };
-    use oboro::ir::native_fp::carry_collapse::prove_windowed_bf16_rounding;
-    use oboro::prover::BackendRoundingProver;
-
-    struct Shift;
-    impl GpuKernelBackend for Shift {
-        fn unified_session(
-            &self,
-            input: UnifiedInput<'_>,
-        ) -> Result<Option<Box<dyn UnifiedSession + '_>>, CudaError> {
-            // At row zero the CC midpoint flag vanishes. Altering M_top keeps
-            // the Boolean sum intact but changes H_aux at the terminal point.
-            let mut cells = input.cells.to_vec();
-            cells[0].m_top += 1;
-            Ok(Some(Box::new(CpuUnifiedSession::new(UnifiedInput {
-                cells: &cells,
-                ..input
-            })?)))
-        }
-
-        fn tensor_core_split_gemv_ext12(
-            &self,
-            _: &[Ext12M31],
-            _: &[i8],
-            _: usize,
-        ) -> Result<Vec<Ext12M31>, CudaError> {
-            unreachable!()
-        }
-
-        fn lazy_dot_m31(&self, _: &[M31], _: &[M31]) -> M31 {
-            unreachable!()
-        }
-    }
-
-    let mut diags = vec![vec![2, 4]; 4093];
-    diags[0][0] = 0;
-    let w = build_carry_collapse_witness(&diags, &[-9; 4093], 4, &[0x3f80; 4093], false).unwrap();
-    assert_eq!(&w.aux[..2], &[M31::ZERO, M31::ONE]);
-    let mut broken = w.clone();
-    broken.cells[0].l_start = usize::MAX;
-    assert!(prove_windowed_bf16_rounding(
-        &mut make_transcript(b"nc26-malformed-cell"),
-        &[broken],
-        [7; 64],
-        &BackendRoundingProver(&Shift),
-        |_, _| unreachable!("reject before challenges"),
-    )
-    .is_err());
-    let result = prove_windowed_bf16_rounding(
-        &mut make_transcript(b"nc26-device-selector"),
-        &[w],
-        [7; 64],
-        &BackendRoundingProver(&Shift),
-        |r, z| Ok(vec![eval_diagonals_vw(&diags, r, z)]),
-    );
-    assert!(matches!(
-        result,
-        Err(IrError::InvalidCqis {
-            reason: "inconsistent device rounding selectors"
         })
     ));
 }

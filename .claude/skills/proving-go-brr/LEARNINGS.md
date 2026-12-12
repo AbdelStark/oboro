@@ -231,3 +231,8 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
   32 MiB paired opening at log 21 (17,880,982 B). Its OBRY bytes already
   cost 1.3545 B per live word. Both dimensions and the content of BF16
   exponents matter when extrapolating from a short layer-0 Q fixture.
+- A folded polynomial that agrees at the terminal point can still be
+  wrong. Alter its first two coefficients by (r0, r0 - 1). The PCS
+  predecessor-symbol check must reject even though the point MLE is
+  unchanged. The issuer already checks this in the first interlevel
+  sumcheck, so a separate dot product would miss this case.

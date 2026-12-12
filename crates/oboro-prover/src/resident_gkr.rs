@@ -3,12 +3,13 @@
 
 use oboro_core::{ChallengePhase, Ext16M31 as F, Transcript512, M31};
 use oboro_cuda::{
-    CarryCollapseGkrSession, CudaError, GpuKernelBackend, UnifiedCell, UnifiedInput, UnifiedSession,
+    CarryCollapseGkrSession, CudaError, GpuKernelBackend, QuadSession, QuadWindow, UnifiedCell,
+    UnifiedInput, UnifiedSession,
 };
 use oboro_ir::native_fp::carry_collapse::{
     eval_cubic, eval_eq_point, CarryCollapseWitness, CellMleEvals, FractionLayerProof,
-    FractionPair, HostRoundingProver, RangeLookupGkrProof, RoundingProver, UnifiedEvaluator,
-    MAX_LOOKUP_PARTITION_SIZE,
+    FractionPair, HostRoundingProver, QuadEvaluator, RangeLookupGkrProof, RoundingPoints,
+    RoundingProver, UnifiedEvaluator, MAX_LOOKUP_PARTITION_SIZE,
 };
 use oboro_ir::IrError;
 
@@ -21,6 +22,38 @@ const MIN_RESIDENT_QUERIES: usize = 1 << 12;
 pub struct BackendRoundingProver<'a>(pub &'a dyn GpuKernelBackend);
 
 impl RoundingProver for BackendRoundingProver<'_> {
+    fn quad(
+        &self,
+        witnesses: &[CarryCollapseWitness],
+        points: &[RoundingPoints],
+        col_powers: &[F],
+        eta16: F,
+        eta14: F,
+    ) -> Result<Option<Box<dyn QuadEvaluator + '_>>, IrError> {
+        if witnesses.len() != points.len() {
+            return Err(invalid("wrong quadratic point count"));
+        }
+        let columns: Vec<_> = witnesses
+            .iter()
+            .map(CarryCollapseWitness::committed_columns)
+            .collect();
+        let windows: Vec<_> = columns
+            .iter()
+            .zip(points)
+            .map(|(columns, p)| QuadWindow {
+                columns,
+                s: &p.s,
+                lut16: &p.lut16,
+                lut14: p.lut14.as_deref(),
+            })
+            .collect();
+        let session = self
+            .0
+            .quad_session(&windows, col_powers, eta16, eta14)
+            .map_err(device_error)?;
+        Ok(session.map(|s| Box::new(Quad(s)) as Box<dyn QuadEvaluator>))
+    }
+
     fn unified(
         &self,
         witness: &CarryCollapseWitness,
@@ -93,6 +126,22 @@ impl RoundingProver for BackendRoundingProver<'_> {
             return HostRoundingProver.prove_range(tr, label, queries, live_len, alpha);
         };
         prove_resident(tr, label, len.ilog2() as usize, session.as_mut())
+    }
+}
+
+struct Quad<'a>(Box<dyn QuadSession + 'a>);
+
+impl QuadEvaluator for Quad<'_> {
+    fn round(&mut self, previous: Option<F>) -> Result<Vec<[F; 2]>, IrError> {
+        self.0.round(previous).map_err(device_error)
+    }
+
+    fn terminals(&mut self, last: F) -> Result<Vec<F>, IrError> {
+        self.0.terminals(last).map_err(device_error)
+    }
+
+    fn combine(&mut self, weights: &[F]) -> Result<Vec<F>, IrError> {
+        self.0.combine(weights).map_err(device_error)
     }
 }
 

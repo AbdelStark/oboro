@@ -355,3 +355,13 @@ The skill's 100x rung remains open. All estimates below are
   across same-format arms independent of USTAR append order. The
   first such arm is marked reference, never a successful comparison.
   Twenty adapter, session and generator tests passed. No GPU verdict.
+- Host implementation of the resident fold passed the full 163-control
+  release suite. The two 4,096-cell sessions give identical algebra,
+  coordinates, next challenge and all 512 low coefficients against a
+  direct host contraction. The small SDK test gives identical OBRY,
+  OBRS and OBPO with fixed fixture salts. nc26_5 also rejects shifted
+  terminal values and a changed low polynomial that agrees at the
+  terminal point but disagrees with predecessor symbols. Device execution
+  remains **unverified**. The pre-fold five-session CUDA thread mock
+  completed, including the independent range bound at ba6e420. See
+  resident-unified-offline.json for transfer, register and cleanup data.
