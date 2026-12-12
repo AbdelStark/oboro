@@ -110,6 +110,7 @@ struct Session {
     failed: bool,
     unconfirmed: Vec<HbmBudgetGuard>,
     scratch_arena: Option<(usize, HbmBudgetGuard)>,
+    gkr_slabs: Vec<Option<resident_native::Slab>>,
 }
 // SAFETY: the C shim pops its private CUDA context before returning and pushes
 // it on the calling thread for each operation. The Mutex prevents overlapping
@@ -143,6 +144,9 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
+        for i in 0..self.gkr_slabs.len() {
+            let _ = self.release_gkr_locked(i);
+        }
         let _ = self.release_arena_locked();
         // SAFETY: open transferred unique ownership, and no call can overlap Drop.
         let closed = unsafe { oboro_hopper_close(self.raw.as_ptr()) == 0 };
@@ -199,6 +203,7 @@ impl Driver {
             failed: false,
             unconfirmed: Vec::new(),
             scratch_arena: None,
+            gkr_slabs: Vec::new(),
         };
         let end = name
             .iter()
@@ -947,6 +952,8 @@ fn valid_words(words: &[u32]) -> bool {
 
 #[path = "direct_native.rs"]
 mod direct_native;
+#[path = "resident_native.rs"]
+mod resident_native;
 pub(super) fn direct_flag(fd: c_int) -> Result<c_int, crate::DirectReadError> {
     direct_native::flag(fd)
 }

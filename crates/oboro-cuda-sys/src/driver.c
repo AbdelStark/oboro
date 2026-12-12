@@ -25,7 +25,7 @@ struct session {
     CUfunction carry_collapse;
     CUfunction cc_expand_eq, cc_eval_m31_cols, cc_fold_ext16, cc_fold_m31_to_ext16;
     CUfunction cc_unified_cubic, cc_gkr_leaf_join, cc_gkr_layer_join;
-    CUfunction cc_gkr_cubic, cc_gkr_leaf_fold0, cc_quad_round;
+    CUfunction cc_gkr_cubic, cc_gkr_leaf_message, cc_gkr_leaf_fold0, cc_quad_round;
     __typeof__(&cuInit) init;
     __typeof__(&cuDeviceGet) device;
     __typeof__(&cuDeviceGetAttribute) attr;
@@ -130,6 +130,16 @@ static int restore(struct session *s, CUcontext previous) {
     return LAUNCH;
 }
 
+static int push_context(struct session *s, CUcontext *previous) {
+    if (s->current(previous) != CUDA_SUCCESS) return LAUNCH;
+    if (s->push(s->context) == CUDA_SUCCESS) return OK;
+    CUcontext current;
+    if (s->current(&current) != CUDA_SUCCESS) return CONTEXT_UNCERTAIN;
+    if (current == *previous) return LAUNCH;
+    if (current != s->context) return CONTEXT_UNCERTAIN;
+    return restore(s, *previous) == CONTEXT_UNCERTAIN ? CONTEXT_UNCERTAIN : LAUNCH;
+}
+
 #ifndef OBORO_TARGET_SM_MAJOR
 #define OBORO_TARGET_SM_MAJOR 9
 #endif
@@ -207,6 +217,7 @@ int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, ui
         && checked_function(s, &s->cc_gkr_leaf_join, "oboro_cc_gkr_leaf_join_sm90")
         && checked_function(s, &s->cc_gkr_layer_join, "oboro_cc_gkr_layer_join_sm90")
         && checked_function(s, &s->cc_gkr_cubic, "oboro_cc_gkr_cubic_sm90")
+        && checked_function(s, &s->cc_gkr_leaf_message, "oboro_cc_gkr_leaf_message_sm90")
         && checked_function(s, &s->cc_gkr_leaf_fold0, "oboro_cc_gkr_leaf_fold0_sm90")
         && checked_function(s, &s->cc_quad_round, "oboro_cc_quad_round_sm90")) result = OK;
     int restored = restore(s, previous);
@@ -667,8 +678,8 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const
         return launch(s, s->ext16_add_prefix, grid(((uint64_t)y * 16ull + 255ull) / 256ull), 256, add_args);
     }
     case CC_EXPAND_EQ: {
-        // x = n (1..=24); b[0] = r_points[n][16], b[2] = eq_out[2^n][16].
-        if (x == 0u || x > 24u) return CUDA_ERROR_INVALID_VALUE;
+        // The resident GKR leaf layer reaches 26 variables (64-bit indexing).
+        if (x == 0u || x > 26u) return CUDA_ERROR_INVALID_VALUE;
         for (uint32_t stage = 0u; stage < x; ++stage) {
             CUdeviceptr r_ptr = b[0] + (uint64_t)stage * 16ull * sizeof(uint32_t);
             uint32_t stride = stage == 0u ? 0u : (1u << stage);
@@ -800,6 +811,8 @@ static int free_buffer(void *arg) {
 }
 typedef int (*account_change)(void *, size_t, int, int (*)(void *), void *);
 
+#include "resident_gkr.h"
+
 static int align256_checked(size_t n, size_t *out) {
     if (n > (SIZE_MAX - 255u)) return 0;
     *out = (n + 255u) & ~(size_t)255u;
@@ -813,14 +826,8 @@ int oboro_hopper_arena_reserve(void *handle, size_t bytes, void *ticket, account
     struct session *s = handle;
     if (s == NULL || bytes == 0 || (bytes & 255u) != 0 || s->scratch_base != 0) return LAUNCH;
     CUcontext previous;
-    if (s->current(&previous) != CUDA_SUCCESS) return LAUNCH;
-    if (s->push(s->context) != CUDA_SUCCESS) {
-        CUcontext current;
-        if (s->current(&current) != CUDA_SUCCESS) return CONTEXT_UNCERTAIN;
-        if (current == previous) return LAUNCH;
-        if (current != s->context) return CONTEXT_UNCERTAIN;
-        return restore(s, previous) == CONTEXT_UNCERTAIN ? CONTEXT_UNCERTAIN : LAUNCH;
-    }
+    int pushed = push_context(s, &previous);
+    if (pushed != OK) return pushed;
     CUdeviceptr slab = 0;
     struct buffer_change change = { s, &slab, bytes };
     int result = LAUNCH;
@@ -849,14 +856,8 @@ int oboro_hopper_arena_release(void *handle, void *ticket, account_change accoun
     struct session *s = handle;
     if (s == NULL || s->scratch_base == 0) return OK;
     CUcontext previous;
-    if (s->current(&previous) != CUDA_SUCCESS) return LAUNCH;
-    if (s->push(s->context) != CUDA_SUCCESS) {
-        CUcontext current;
-        if (s->current(&current) != CUDA_SUCCESS) return CONTEXT_UNCERTAIN;
-        if (current == previous) return LAUNCH;
-        if (current != s->context) return CONTEXT_UNCERTAIN;
-        return restore(s, previous) == CONTEXT_UNCERTAIN ? CONTEXT_UNCERTAIN : LAUNCH;
-    }
+    int pushed = push_context(s, &previous);
+    if (pushed != OK) return pushed;
     int result = OK;
     CUdeviceptr slab = s->scratch_base;
     size_t cap = s->scratch_capacity;
@@ -896,14 +897,8 @@ int oboro_hopper_run(void *handle, uint32_t op, const void *a, size_t a_bytes,
     }
     struct session *s = handle;
     CUcontext previous;
-    if (s->current(&previous) != CUDA_SUCCESS) return LAUNCH;
-    if (s->push(s->context) != CUDA_SUCCESS) {
-        CUcontext current;
-        if (s->current(&current) != CUDA_SUCCESS) return CONTEXT_UNCERTAIN;
-        if (current == previous) return LAUNCH;
-        if (current != s->context) return CONTEXT_UNCERTAIN;
-        return restore(s, previous) == CONTEXT_UNCERTAIN ? CONTEXT_UNCERTAIN : LAUNCH;
-    }
+    int pushed = push_context(s, &previous);
+    if (pushed != OK) return pushed;
     const int inplace = (op == CIRCLE || op == CIRCLE_EXT16);
     const size_t sizes[] = { a_bytes, b_chunk * b_copies, inplace ? 0 : out_bytes, c_bytes, work_bytes };
     CUdeviceptr buffers[] = { 0, 0, 0, 0, 0 };

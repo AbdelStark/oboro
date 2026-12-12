@@ -1084,6 +1084,46 @@ void oboro_cc_gkr_cubic_sm90(const uint32_t* eq_tbl, const uint32_t* state_or_qu
     __syncthreads();
 }
 
+// Finish the resident leaf round in HBM. One CTA per t in {0, 2, 3} owns
+// acc[0..3][t], overwriting only its own first field after staging all inputs.
+// The three products share one linear Toom/Karatsuba interpolation.
+extern "C" __global__ __launch_bounds__(64)
+void oboro_cc_gkr_leaf_message_sm90(uint32_t* acc, const uint32_t* coeff) {
+    using namespace oboro_cc_sc_detail;
+    if (blockDim.x != 64u || blockDim.y != 1u || blockDim.z != 1u ||
+        gridDim.x != 3u || gridDim.y != 1u || gridDim.z != 1u) {
+        asm volatile("trap;");
+        return;
+    }
+    __shared__ uint32_t sm_a[48], sm_c[48], product[64], msg[16];
+    const unsigned tid = threadIdx.x;
+    const unsigned offset = blockIdx.x * 16u;
+    if (tid < 48u) {
+        const uint32_t a = acc[(tid / 16u) * 48u + offset + tid % 16u];
+        const uint32_t c = coeff[tid];
+        check_canonical(a);
+        check_canonical(c);
+        sm_a[tid] = a;
+        sm_c[tid] = c;
+    }
+    __syncthreads();
+    if (tid < 63u) {
+        const unsigned t = tid / 9u, k = tid % 9u;
+        const uint32_t p0 = mul(eval63_coord(sm_a, t, k), eval63_coord(sm_c, t, k));
+        const uint32_t p1 = mul(eval63_coord(sm_a + 16u, t, k), eval63_coord(sm_c + 16u, t, k));
+        const uint32_t p2 = mul(eval63_coord(sm_a + 32u, t, k), eval63_coord(sm_c + 32u, t, k));
+        product[tid] = add(sub(p0, p1), p2);
+    }
+    interp63_to_smem16(product, msg);
+    if (tid < 16u) acc[offset + tid] = msg[tid];
+    __syncthreads();
+    cc_volatile_zero_u32<48u>(sm_a);
+    cc_volatile_zero_u32<48u>(sm_c);
+    cc_volatile_zero_u32<64u>(product);
+    cc_volatile_zero_u32<16u>(msg);
+    __syncthreads();
+}
+
 // 9. LogUp GKR leaf round-0 fold directly from M31 queries[4*quads] -> leaf_state[quads][3]:
 //    params[5][16] = [alpha, r0, eta, one_plus_eta_alpha, eta_r0] (80 u32).
 //    ld = (alpha - q0) - r0*(q2 - q0)
