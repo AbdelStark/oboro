@@ -94,7 +94,17 @@ fn proof(backend: &dyn GpuKernelBackend) -> Result<Vec<u8>, OboroError> {
         level(1, 1, 7, 5, 1800),
         level(2, 1, 6, 1, 1800),
     ];
-    let ids = [73, 91, 137];
+    proof_for(backend, &levels)
+}
+
+fn proof_for(
+    backend: &dyn GpuKernelBackend,
+    levels: &[LigeritoLevelSpec],
+) -> Result<Vec<u8>, OboroError> {
+    let ids = &[73, 91, 137, 149][..levels.len()];
+    let depth = |l: &LigeritoLevelSpec| l.log_cols + l.blowup_bits;
+    let width = 1 << levels[0].log_cols;
+    let n = 1 << depth(&levels[0]);
     let salts = |id: u32, n: usize| {
         (0..n)
             .map(|i| sha512(&((u64::from(id) << 32) + i as u64).to_le_bytes()))
@@ -104,11 +114,11 @@ fn proof(backend: &dyn GpuKernelBackend) -> Result<Vec<u8>, OboroError> {
         F::ONE,
         F::from_m31_limbs(std::array::from_fn(|i| M31::new(i as u32 + 3))),
     ];
-    let mut folded = vec![F::ZERO; 256];
-    let mut columns = vec![vec![]; 1024];
-    let plan = CircleFftPlan::new(10).unwrap();
+    let mut folded = vec![F::ZERO; width];
+    let mut columns = vec![vec![]; n];
+    let plan = CircleFftPlan::new(depth(&levels[0])).unwrap();
     for (r, weight) in rows.iter().enumerate() {
-        let row: Vec<_> = (0..256)
+        let row: Vec<_> = (0..width)
             .map(|i| M31::new((17 * i + r * 71) as u32))
             .collect();
         let mut encoded = vec![M31::ZERO; columns.len()];
@@ -120,11 +130,11 @@ fn proof(backend: &dyn GpuKernelBackend) -> Result<Vec<u8>, OboroError> {
             *sum += weight.scale_m31(x);
         }
     }
-    let tree = SaltedMerkleTree512::build(ids[0], &columns, salts(ids[0], 1024)).unwrap();
-    let weights = vec![F::ONE; 256];
+    let tree = SaltedMerkleTree512::build(ids[0], &columns, salts(ids[0], n)).unwrap();
+    let weights = vec![F::ONE; width];
     let claim = PublicRecursiveClaim {
-        levels: &levels,
-        source_ids: &ids,
+        levels,
+        source_ids: ids,
         source_kind: SourceKind::M31,
         root: tree.root(),
         row_weights: &rows,
@@ -137,11 +147,15 @@ fn proof(backend: &dyn GpuKernelBackend) -> Result<Vec<u8>, OboroError> {
         &folded,
         &tree,
         |indices| Ok(indices.iter().map(|&i| columns[i].clone()).collect()),
-        vec![salts(ids[1], 4096), salts(ids[2], 128)],
+        levels[1..]
+            .iter()
+            .zip(&ids[1..])
+            .map(|(l, &id)| salts(id, 1 << depth(l)))
+            .collect(),
         backend,
     )?;
     claim.verify(&mut transcript(&claim.root), &proof).unwrap();
-    Ok(proof.encode(&levels, &ids, SourceKind::M31, &WireLimits::default())?)
+    Ok(proof.encode(levels, ids, SourceKind::M31, &WireLimits::default())?)
 }
 
 #[test]
@@ -191,5 +205,29 @@ fn device_streamed_successor_matches_host() {
     assert_eq!(
         proof(&gpu).unwrap(),
         proof(&CpuReferenceGpuBackend).unwrap()
+    );
+}
+
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires an H100 and compiled sm_90a image"]
+fn h100_two_streamed_successors_match_host() {
+    // The production 18 -> 14 -> 10 -> 6 projection tail has two successive
+    // 256-physical-row commitments. The first uses the pre-reversed lift and
+    // upper FFT stages, the second the local transform.
+    let mut levels = [
+        level(0, 1, 18, 1, 1500),
+        level(1, 4, 14, 2, 1000),
+        level(2, 4, 10, 2, 1000),
+        level(3, 4, 6, 2, 1000),
+    ];
+    for level in &mut levels {
+        level.cap_depth = 6;
+    }
+    let gpu = oboro_cuda::CudaKernelBackend::open(0).unwrap();
+    assert!(gpu.name().contains("H100"), "driver reports {}", gpu.name());
+    assert_eq!(
+        proof_for(&gpu, &levels).unwrap(),
+        proof_for(&CpuReferenceGpuBackend, &levels).unwrap()
     );
 }
