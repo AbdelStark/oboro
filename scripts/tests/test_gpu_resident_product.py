@@ -127,7 +127,9 @@ class ResidentProductTests(unittest.TestCase):
             eq = sum(1 + max(d - 9, 0) for d in range(2, depth))
             self.assertEqual(self.lib.mock_get_h2d_bytes(), 4 * n + 64 * (2 + (depth - 1) ** 2))
             self.assertEqual(self.lib.download_bytes(), 64 * fields)
-            self.assertEqual(self.lib.mock_get_launch_calls(), depth + 2 * rounds + eq)
+            # Build, one message per coordinate, one terminal fold per
+            # positive layer and the suffix equality expansions.
+            self.assertEqual(self.lib.mock_get_launch_calls(), depth + rounds + depth - 1 + eq)
             self.step(5)
             self.assertEqual(self.lib.mock_get_alloc_calls(), 1)
             self.assertEqual(self.lib.mock_get_free_calls(), 1)
@@ -163,6 +165,14 @@ class ResidentProductTests(unittest.TestCase):
                     self.step(2, 2, count=3)
                     self.step(2, 2, 1, [bad], 2, fail=True)
             self.step(5)
+        # At N=16, layer two binds an Ext16 pair before the message.
+        self.n = 16
+        self.step(0, fields=[one, one], count=1, q=[1] * 16)
+        self.step(1, 2, fields=[one])
+        self.step(2, 2, count=2)
+        self.step(2, 2, 1, [bad], 2, fail=True)
+        self.step(5)
+        self.n = 8
         self.step(0, fields=[one, one], count=1, q=[1] * 8)
         self.step(1, 2, fields=[one] * 2, fail=True)
         self.step(2, 2, count=2, fail=True)

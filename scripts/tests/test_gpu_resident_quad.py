@@ -50,7 +50,8 @@ extern "C" int run_quad(const char *name, unsigned gx, unsigned gy, unsigned bx,
                 RUN(oboro_cc_product_queries_sm90, ptr(0), ptr(1), ptr(2), ptr(3), u(4))
                 RUN(oboro_cc_product_join_sm90, ptr(0), ptr(1), u(2))
                 RUN(oboro_cc_product_leaf_sm90, ptr(0), ptr(1), ptr(2), ptr(3), u(4))
-                RUN(oboro_cc_product_round_sm90, ptr(0), ptr(1), ptr(2), ptr(3), u(4))
+                RUN(oboro_cc_product_round_sm90, ptr(0), ptr(1), ptr(2), ptr(3), u(4),
+                    ptr(5), ptr(6), ptr(7))
                 RUN(oboro_cc_quad_columns_sm90, ptr(0), ptr(1), ptr(2), u(3), u(4))
                 RUN(oboro_cc_quad_mix_sm90, ptr(0), ptr(1), ptr(2), u(3), u(4), u(5))
                 RUN(oboro_cc_quad_round_sm90, ptr(0), ptr(1), ptr(2), u(3))
