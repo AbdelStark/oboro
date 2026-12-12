@@ -398,3 +398,13 @@ tiles and finished 24.90% sooner than two waves of six and five. Peak
 task cgroup usage was 84,712,873,984 bytes, excluding the existing
 captures. Reserve host memory for those, shared file pages, setup and
 the vocabulary head. This test excludes the head and the storage flush.
+
+### First full v6 release, 2042 arm 0
+
+The rollout confirms that the byte advantage survived the transport.
+The 15,008,491,520-byte release contains 10,449,548,457 B of OBRY,
+2,479,751,935 B of OBRS, 1,984,210,942 B of OBPO, 47,815,020 B of
+embeddings and 47,165,166 B of other framing and padding. Preserve
+ceilings on complete archives. The prior 27.65 GPU-s/reply hardware
+reference used a different node, format and storage backend. The
+Ceph mount here has no usable local block-device write counter.

@@ -6,6 +6,7 @@
 | --- | ---: | ---: | --- |
 | H100 baseline | **147.25** (per reply: issue 82, durability 24.5, pack 18.8, generation 17.5) | 1.0 | job 10116, `docs/measurements/llama31-8b-h100-e2e-baseline.json` |
 | Best gated | **27.65** (generation 9.7, issuance after it 16.8, durability 0.0) | 5.33 | job 10277, `docs/measurements/llama31-8b-h100-e2e-derived-inputs.json` |
+| First gated OBRS v6 size | **592.92** at 15,008,491,520 bytes for five replies | 0.248 time, 10.56 size | [2042, arm 0](../../../docs/measurements/llama31-8b-h100-windowed-release-2042.json) |
 | Target | **1.47** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
 
@@ -69,27 +70,25 @@ Done before this skill existed: full-reply issuance on the H100 went from 102.3 
 
 ### 2026-12-12 · Windowed public BF16 checkpoint
 
-- Resume with the opt-in `--windowed` arm at `070025e`. It emits OBRY v2,
-  OBRS v6 and OBPO v3. RFCs 0017–0020 document the transcript, range
-  products, schedules and signed exceptions. Keep the public and
-  confidential profiles separate. The original `reply` arm is the control.
-- The frozen CPU generation matched all 2,560 tokens and 5,115 position
-  records. The independent encoder at `9e550b9` gave 10,449,548,457 B
-  over 53,760 output frames. This excludes all openings and framing.
-  See `docs/measurements/obry-v2-slot-one-reference.json`. The v4
-  inventory projection is **not** a v6 release measurement.
-- The requested 10× thresholds are 14.725 GPU-s per reply and
-  15,845,739,520 B for all five replies versus job 10116. Neither is
-  verified. The best gated time remains 27.65 GPU-s per reply. The Lucid
-  cluster was unreachable. No new hardware score.
-- On a GPU node, run `scripts/brr/job.sh` with
-  `ARMS='--lanes 10;--windowed'` and pin the candidate revision. Require
-  exact captures, the frozen claims digest, independent acceptance and
-  every changed-weight and byte-tamper rejection before scoring.
-  For the CPU-only release check, run
+- Job 2042 arm 0 on h100-sxm-1 verified the 10× size milestone.
+  All 161 archives total **15,008,491,520 bytes**. The limit was
+  15,845,739,520 bytes for five replies. Registration took
+  88.91 s outside the prove clock. This is the
+  public BF16 statement. It does not attest confidential inference.
+- The 10× time milestone remains open. Commit 41e1b79 used one
+  windowed lane and took **592.92 GPU-s per reply**. The 10× and
+  100× thresholds are 14.725 and 1.4725. Keep the published-diagonal
+  control and the opt-in OBRY v2, OBRS v6 and OBPO v3 arm separate.
+- Compare six and eleven windowed lanes after integrating the issuer
+  and generator changes. Rebuild the pinned release with
+  `scripts/brr/job.sh` and
+  `ARMS='--windowed --lanes 6;--windowed --lanes 11'`. Check
+  every claim against the [slot 1 digest](../../../docs/measurements/obry-v2-slot-one-reference.json).
+  Require fresh openings, all five token and full-vocabulary checks,
+  independent replay and every rejection before scoring.
+- For the CPU-only release check run
   `python3.12 -B scripts/brr/cpu_session.py MODEL PROMPTS.jsonl NEW_DIR`
   with the pinned shards, frozen slot and fresh external scratch.
-  Reserve the next optimization pass for a separate PR.
 
 ### Previous handoff
 
@@ -1114,3 +1113,21 @@ measured_hardware_claims_permitted=false.
   16-tile vocabulary head, absent from this probe.
 - Use eleven as the next explicit windowed arm against six. Keep
   production defaults and verify the resulting receipts separately.
+
+### 2026-12-12 · Frozen slot 1, complete windowed proof
+
+| Revision | CO-9 | Receipt | Replay and controls |
+| --- | --- | --- | --- |
+| [41e1b79, H100 job 2042 arm 0](../../../docs/measurements/llama31-8b-h100-windowed-release-2042.json) | 2,964.60 s total, **592.92 GPU-s/reply**. Generation 28.51 s, issuance 2,934.14 s, durability 0.56 s. | **15,008,491,520 B**, 10.56× smaller than five baseline receipts. 336 fresh openings, no reuse. | 1,395.95 s wall, accepted. All nine mutations rejected. All 168 negative controls and device gates passed. |
+
+- Exact 2,560 output tokens, 5,115 positions and 53,760 output frames.
+  The complete receipt landed 837,248,000 B below the 10× size
+  ceiling. Reading the original archives again in job 2048 yielded
+  the identical native report with the new receiver.
+- One worker spent 340.61 s per reply proving rounding.
+  The prior time leader still runs a different issuer. Keep the
+  generation, reissue and profile experiments separate from this clock.
+
+This run used the 41e1b79 proof source throughout. Its elapsed time
+does not include the six-lane experiment or any work from the later
+optimization branches.
