@@ -164,12 +164,14 @@ pub(in crate::public_bf16_projection) fn commit_m31_columns_matrix(
     id: u32,
     base_salts: Vec<[u8; 64]>,
 ) -> Result<WitnessCommitment, OboroError> {
+    let mut pending = oboro_core::Redacted::new(base_salts);
+    let base_salts = pending.expose_secret_mut();
     let level = levels
         .first()
         .ok_or_else(|| invalid("missing witness PCS level"))?;
     let strips = strips(cols, padded, level, base_salts.len())?;
     let source = HostRows::encode(level, &strips)?;
-    let tree = source.commit(id, base_salts)?;
+    let tree = source.commit(id, core::mem::take(base_salts))?;
     let encoded_columns = source.columns(source.domain, |i| i);
     let rows = source.rows;
     drop(source);
@@ -205,6 +207,8 @@ impl<'a> WitnessSource<'a> {
         id: u32,
         base_salts: Vec<[u8; 64]>,
     ) -> Result<Self, OboroError> {
+        let mut pending = oboro_core::Redacted::new(base_salts);
+        let base_salts = pending.expose_secret_mut();
         let strips = strips(cols, padded, level, base_salts.len())?;
         let device = if padded >= 1 << level.log_cols && level.log_cols + level.blowup_bits <= 23 {
             StreamedCircleRows::from_m31_rows(backend, level, &strips)?
@@ -215,7 +219,7 @@ impl<'a> WitnessSource<'a> {
             Some(source) => Box::new(source),
             None => Box::new(HostRows::encode(level, &strips)?),
         };
-        let tree = encoded.commit(id, base_salts)?;
+        let tree = encoded.commit(id, core::mem::take(base_salts))?;
         Ok(Self {
             tree,
             strips,

@@ -413,6 +413,8 @@ impl<F: ExtensionField> PublicRecursiveClaim<'_, F> {
             &[F],
         ) -> Result<Option<Box<dyn DeferredSuccessor<E> + 'a>>, E>,
     ) -> Result<PublicRecursiveProof<F>, E> {
+        let mut pending = oboro_core::Redacted::new(successor_salts);
+        let successor_salts = pending.expose_secret_mut();
         let geometry = self.geometry(tr, &WireLimits::default())?;
         let first = geometry[0];
         if tree.root() != self.root
@@ -432,7 +434,7 @@ impl<F: ExtensionField> PublicRecursiveClaim<'_, F> {
         let mut data = folded.to_vec();
         let mut reductions = Vec::with_capacity(successor_salts.len());
         let mut successor: Option<(SaltedMerkleTree512, SuccessorColumns<'a, E>)> = None;
-        for (i, salts) in successor_salts.into_iter().enumerate() {
+        for (i, salts) in successor_salts.iter_mut().enumerate() {
             let g0 = geometry[i];
             let g1 = geometry[i + 1];
             let level = &self.levels[i + 1];
@@ -442,7 +444,7 @@ impl<F: ExtensionField> PublicRecursiveClaim<'_, F> {
                 None
             };
             let (next, next_columns) = if let Some(source) = deferred {
-                let tree = source.commit(g1.source_id, salts)?;
+                let tree = source.commit(g1.source_id, core::mem::take(salts))?;
                 if tree.source_id() != g1.source_id
                     || tree.depth() != u32::from(g1.tree_depth)
                     || tree.active_rows() != g1.active_rows
@@ -457,8 +459,9 @@ impl<F: ExtensionField> PublicRecursiveClaim<'_, F> {
                 {
                     return Err(invalid("successor encoder returned incorrect dimensions").into());
                 }
-                let tree = SaltedMerkleTree512::build(g1.source_id, &columns, salts)
-                    .map_err(VerifyError::from)?;
+                let tree =
+                    SaltedMerkleTree512::build(g1.source_id, &columns, core::mem::take(salts))
+                        .map_err(VerifyError::from)?;
                 (tree, SuccessorColumns::Stored(columns))
             };
             let root = next.root();

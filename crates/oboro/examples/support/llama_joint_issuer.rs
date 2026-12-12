@@ -284,11 +284,6 @@ impl RegisteredSlot<'_> {
         // The backend keeps the codeword. Only its leaf hashes come back here,
         // and later the columns this tile's opening names.
         let words = &self.weights[tile.start * k..tile.end * k];
-        let salts = singleton_tiles::tile_salts(
-            anchor,
-            words,
-            &self.directory.join(format!("{}.salts", tile.start)),
-        )?;
         let (level, id) = (&anchor.levels[0], anchor.source_ids[0]);
         let packed = match planes {
             Some(packed) => packed,
@@ -299,6 +294,11 @@ impl RegisteredSlot<'_> {
                 packed
             }
         };
+        let salts = singleton_tiles::tile_salts(
+            anchor,
+            words,
+            &self.directory.join(format!("{}.salts", tile.start)),
+        )?;
         let started = profile::start();
         let source = Bf16ResidentSource::from_planes(gpu, packed, level, id, salts)?;
         profile::add(profile::SOURCE_TREE, started);

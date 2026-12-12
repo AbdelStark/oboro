@@ -446,12 +446,8 @@ fn weight_transcript(
 }
 
 #[cfg(feature = "proving")]
-fn salts(
-    level: &LigeritoLevelSpec,
-    rng: &mut impl oboro_core::EntropySource,
-) -> Result<Vec<[u8; 64]>, OboroError> {
-    let leaves = 1 << (level.log_cols + level.blowup_bits);
-    Ok(oboro_prover::sample_leaf_salts(rng, leaves).map_err(oboro_prover::ProverError::from)?)
+fn leaf_count(level: &LigeritoLevelSpec) -> usize {
+    1 << (level.log_cols + level.blowup_bits)
 }
 
 // Defer cell expansion until every window has passed shape and histogram
@@ -589,7 +585,8 @@ impl Bf16ProjectionAnchor {
             width,
             &stack.levels[0],
             stack.ids[0],
-            salts(&stack.levels[0], rng)?,
+            oboro_prover::sample_leaf_salts(rng, leaf_count(&stack.levels[0]))
+                .map_err(oboro_prover::ProverError::from)?,
         )?;
         let root = commit.tree.root();
         let mut tr = stack.transcript(self, &inputs, log_window, flags)?;
@@ -621,10 +618,8 @@ impl Bf16ProjectionAnchor {
             &stack.claim(root, opening.claim.value, &weights),
             folded_witness,
             &mut tr,
-            stack.levels[1..]
-                .iter()
-                .map(|l| salts(l, rng))
-                .collect::<Result<_, _>>()?,
+            oboro_prover::sample_salt_levels(rng, stack.levels[1..].iter().map(leaf_count))
+                .map_err(oboro_prover::ProverError::from)?,
             backend,
         )?;
         drop(witnesses);
@@ -639,10 +634,8 @@ impl Bf16ProjectionAnchor {
             &folded,
             weight_tree,
             |ids| weight_source.select(ids),
-            self.levels[1..]
-                .iter()
-                .map(|l| salts(l, rng))
-                .collect::<Result<_, _>>()?,
+            oboro_prover::sample_salt_levels(rng, self.levels[1..].iter().map(leaf_count))
+                .map_err(oboro_prover::ProverError::from)?,
             backend,
         )?;
         let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);

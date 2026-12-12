@@ -11,9 +11,11 @@ struct Parallel<C>(OsCsprng, PhantomData<C>);
 
 impl OsCsprng {
     /// Start a fresh OS stream for large salt arrays. The trusted SHA-512
-    /// compressor receives secret HMAC states and must erase its scratch.
-    /// No existing source can be redirected to a different compressor.
-    pub fn parallel<C: Sha512Compress>() -> Result<impl EntropySource, EntropyError> {
+    /// compressor receives both HMAC pad states, equivalent to access to
+    /// the entire 16 MiB epoch. It must erase its scratch. No existing
+    /// source can be redirected to a different compressor.
+    pub fn parallel_with_trusted_compressor<C: Sha512Compress>(
+    ) -> Result<impl EntropySource, EntropyError> {
         Ok(Parallel::<C>(Self::new()?, PhantomData))
     }
 }

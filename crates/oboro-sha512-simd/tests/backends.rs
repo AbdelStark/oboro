@@ -436,7 +436,7 @@ fn fresh_salt_draws() {
     println!("backend {}", RuntimeSha512::backend().as_str());
     for parallel in [false, true, true, false].repeat(2) {
         let us = if parallel {
-            draw(OsCsprng::parallel::<RuntimeSha512>().unwrap())
+            draw(OsCsprng::parallel_with_trusted_compressor::<RuntimeSha512>().unwrap())
         } else {
             draw(OsCsprng::new().unwrap())
         };
