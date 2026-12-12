@@ -159,10 +159,7 @@ pub fn build_weight_opening_factors(
         MAX_I64_FOLD_POSITIONS as i128 * 2 * 127 * (oboro_core::M31_PRIME - 1) as i128
             <= i64::MAX as i128
     );
-    if activations.is_empty()
-        || grids.len() != activations.len()
-        || activations.iter().any(|a| a.as_ref().len() != anchor.k)
-    {
+    if activations.is_empty() || grids.len() != activations.len() {
         return Err(invalid("activation dimensions disagree with weight tile"));
     }
     let row_bits = anchor.row_bits()? as usize;
@@ -192,6 +189,9 @@ pub fn build_weight_opening_factors(
         .zip(grids)
         .map(|((&peq, x), &grid)| (peq, x.as_ref(), grid))
         .collect();
+    if pos_items.iter().any(|(_, x, _)| x.len() != k) {
+        return Err(invalid("activation width disagrees with weight tile"));
+    }
     if pos_items.len() <= MAX_I64_FOLD_POSITIONS {
         let workers = if cfg!(miri) || pos_items.len() < 16 {
             1

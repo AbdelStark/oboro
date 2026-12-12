@@ -1,7 +1,11 @@
 //! Repeatable, deterministic CPU-host surrogate benchmark comparing Oboro's
-//! `OBPC v3 + OBPO v2` baseline against RFC-0015 Stage A (`OBRY v1 + OBRS v1 + OBPO v3`)
+//! `OBPC v3 + OBPO v2` baseline against RFC-0015 Stage A (`OBRY v2 + OBRS v2 + OBPO v3`)
 //! on the exact Llama 3.1 8B layer-0-shaped BF16 fixture (`k = 4096`, `rows = 128`,
 //! `docs/measurements/llama31-8b-layer0-q/input.bf16`).
+//!
+//! Pass `--window-log 16 --positions 2048` to compare four separate
+//! RFC-0017 receipts and a single stacked receipt over the same BF16 rows.
+//! The fixed salts below are exclusively for reproducing this CPU fixture.
 //!
 //! All wall-clock timings are measured on the local CPU host and tagged
 //! `evidence_class: "cpu_host_surrogate"`. Analytical 5-reply Llama 3.1 8B session
@@ -179,9 +183,111 @@ fn make_salts(levels: &[LigeritoLevelSpec], source_ids: &[u32]) -> Vec<Vec<[u8; 
         .collect()
 }
 
+struct FixtureSalts(usize);
+
+impl oboro::core::EntropySource for FixtureSalts {
+    fn fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), oboro::core::EntropyError> {
+        for leaf in dst.chunks_exact_mut(64) {
+            leaf.copy_from_slice(&deterministic_salt(0x1700_0000, self.0));
+            self.0 += 1;
+        }
+        assert_eq!(dst.len() % 64, 0);
+        Ok(())
+    }
+}
+
+fn bench_windows(
+    anchor: &Bf16ProjectionAnchor,
+    source: &Bf16DigitSource,
+    cohorts: &[SuccinctSessionCohort<'_>],
+    log: u8,
+) -> Result<(), Box<dyn Error>> {
+    let limits = WireLimits::default();
+    let positions: usize = cohorts.iter().map(|c| c.activations.len()).sum();
+    let per_window = (1 << log) / (ROWS * 32);
+    if positions % 32 != 0 || cohorts.len() % per_window != 0 {
+        return Err("select an integral number of full 32-position windows".into());
+    }
+    let report = |mode: &str, batch: usize| -> Result<[u8; 64], Box<dyn Error>> {
+        let mut salts = FixtureSalts(0);
+        let mut output = Sha512::new();
+        let mut digest = Sha512::new();
+        let (mut obry, mut obrs, mut obpo) = (0, 0, 0);
+        let mut prove = std::time::Duration::ZERO;
+        let mut verify = std::time::Duration::ZERO;
+        let mut budget =
+            oboro::public_bf16_projection::succinct::windowed::WindowedBudget::default();
+        for group in cohorts.chunks(batch) {
+            let replies = group.len().div_ceil(32);
+            let start = Instant::now();
+            let receipt = anchor.prove_windowed_session_tile(
+                group,
+                replies,
+                log,
+                &CpuReferenceGpuBackend,
+                &source.packed,
+                &source.tree,
+                &source.columns.as_slice(),
+                &mut salts,
+                &limits,
+            )?;
+            prove += start.elapsed();
+            let start = Instant::now();
+            let pinned: Vec<_> = group
+                .iter()
+                .zip(&receipt.obry_frames)
+                .map(|(c, frame)| SuccinctVerifyCohort {
+                    context: c.context,
+                    activations: c.activations,
+                    obry: frame,
+                    pinned_obry_digest: obry_v2_frame_digest(frame),
+                })
+                .collect();
+            budget.include(anchor.verify_windowed_session_tile(
+                &pinned,
+                replies,
+                &receipt.obrs,
+                &receipt.obpo,
+                &limits,
+            )?)?;
+            verify += start.elapsed();
+            for frame in &receipt.obry_frames {
+                output.update(frame);
+                digest.update(frame);
+                obry += frame.len();
+            }
+            digest.update(&receipt.obrs);
+            digest.update(&receipt.obpo);
+            obrs += receipt.obrs.len();
+            obpo += receipt.obpo.len();
+        }
+        let hash: String = digest
+            .finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        println!(
+            r#"{{"evidence_class":"cpu_host_surrogate","measured_hardware_claims_permitted":false,"mode":"{mode}","positions":{positions},"rows":{ROWS},"k":{K},"window_log":{log},"windows":{},"prove_ms":{:.3},"verify_ms":{:.3},"obry":{obry},"obrs":{obrs},"obpo":{obpo},"bytes":{},"interactive_bits":{:.2},"sha512":"{hash}"}}"#,
+            budget.windows(),
+            prove.as_secs_f64() * 1000.,
+            verify.as_secs_f64() * 1000.,
+            obry + obrs + obpo,
+            budget.interactive_bits()
+        );
+        Ok(output.finalize())
+    };
+    let a = ("separate", per_window);
+    let b = ("stacked", cohorts.len());
+    for [(m, n), (k, l)] in [[a, b], [b, a], [a, b], [b, a]] {
+        assert_eq!(report(m, n)?, report(k, l)?);
+    }
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let mut fixture: Option<PathBuf> = None;
     let mut positions = 32usize;
+    let mut window_log = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -190,6 +296,16 @@ fn main() -> Result<(), Box<dyn Error>> {
                     args.next().ok_or("--activation-fixture requires a path")?,
                 ));
             }
+            "--window-log" => {
+                let w: u8 = args
+                    .next()
+                    .ok_or("--window-log requires a count")?
+                    .parse()?;
+                if !(12..=21).contains(&w) {
+                    return Err("window log must lie in 12..=21 for 32-position cohorts".into());
+                }
+                window_log = Some(w);
+            }
             "--positions" => {
                 positions = args.next().ok_or("--positions requires a count")?.parse()?;
             }
@@ -197,6 +313,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     }
 
+    if !(1..=5120).contains(&positions) {
+        return Err("positions must lie in 1..=5120".into());
+    }
     let activations = build_activations(fixture.as_ref(), positions)?;
     let weights = build_weights();
     let weight_grid = Bf16DigitGrid::from_words(&weights)?;
@@ -235,6 +354,23 @@ fn main() -> Result<(), Box<dyn Error>> {
         output_row_offset: 0,
     };
     let limits = WireLimits::default();
+
+    if let Some(log) = window_log {
+        let cohorts: Vec<_> = activations
+            .chunks(32)
+            .zip(expected_outputs.chunks(32))
+            .zip(diagonals.chunks(32))
+            .map(
+                |((activations, served_outputs), diagonals)| SuccinctSessionCohort {
+                    context,
+                    activations,
+                    served_outputs,
+                    diagonals,
+                },
+            )
+            .collect();
+        return bench_windows(&anchor, &source, &cohorts, log);
+    }
 
     // Baseline OBPC v3 + compact OBPO v4/v5 (split into <=32-position cohorts, <=32 cohorts/reply).
     let cohort_chunks: Vec<_> = activations

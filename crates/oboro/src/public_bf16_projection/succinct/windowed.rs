@@ -4,7 +4,7 @@
 use super::*;
 use oboro_core::transcript::QromWorldBBudget;
 #[cfg(feature = "proving")]
-use oboro_ir::native_fp::carry_collapse::{prove_windowed_bf16_rounding, HostRangeProver};
+use oboro_ir::native_fp::carry_collapse::prove_windowed_bf16_rounding;
 use oboro_ir::native_fp::carry_collapse::{
     verify_windowed_bf16_rounding, WindowedRoundingOpening, WindowedRoundingProof,
     MAX_ROUNDING_WINDOWS,
@@ -460,8 +460,12 @@ impl Bf16ProjectionAnchor {
         let root = commit.tree.root();
         let mut tr = stack.transcript(self, &inputs, log_window, flags)?;
         let mut weight = None;
-        let (proof, opening) =
-            prove_windowed_bf16_rounding(&mut tr, &witnesses, root, &HostRangeProver, |r, z| {
+        let (proof, opening) = prove_windowed_bf16_rounding(
+            &mut tr,
+            &witnesses,
+            root,
+            &oboro_prover::BackendRangeProver(backend),
+            |r, z| {
                 let factors = Factors::new(self, &inputs, &ranges, r, z).map_err(|_| {
                     oboro_ir::IrError::InvalidCqis {
                         reason: "invalid windowed weight factors",
@@ -474,7 +478,8 @@ impl Bf16ProjectionAnchor {
                 })?;
                 weight = Some((factors, folded));
                 Ok(values)
-            })?;
+            },
+        )?;
         drop(witnesses);
 
         let weights = stack.weights(&opening);
