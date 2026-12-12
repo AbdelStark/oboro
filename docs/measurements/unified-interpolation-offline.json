@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "kind": "rfc0015_unified_cubic_interpolation",
+  "date_utc": "2026-12-12",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "gpu_execution_verified": false,
+  "receipt_verified": false,
+  "gpu": null,
+  "job_id": null,
+  "baseline": "1b5e9ac82114ad184b584635d3f293944dda7c5f",
+  "commit": "746afd14b74e69933920edc6805cbcacfba40e9a",
+  "kernel": "oboro_cc_unified_cubic_sm90",
+  "invariant": "Six unchanged quadratic factors are interpolated independently at t = 0, 2, 3. Warp 1 validates and stages h_cc during interpolation. Each interpolation reads all 63 coordinates of a distinct row before replacing the first 16 with field limbs. The final Acc96 low plane is reused only after all additions finish. No change to scalar products, per-stream reductions, linear slot signs, atomics, launches, host traffic or transcript order.",
+  "compiler": {
+    "node": "agent-dev-01",
+    "nvcc": "12.8.93",
+    "cxx": "Ubuntu GCC 13.3.0",
+    "rustc": "1.100.1",
+    "targets": ["sm_90a", "sm_100a", "sm_120", "sm_120a"],
+    "commands_per_arch": [
+      "nvcc --cubin -O3 -arch=$arch --entries oboro_cc_unified_cubic_sm90 -Xptxas=-v,--warn-on-spills,--warn-on-local-memory-usage crates/oboro-cuda-sys/kernels/gemv.cu -o $arch.cubin",
+      "nvcc --ptx -O3 -arch=$arch crates/oboro-cuda-sys/kernels/gemv.cu -o $arch.ptx",
+      "readelf -SW $arch.cubin",
+      "OBORO_CUDA_ARCH=$arch nice -n19 cargo check -j2 --locked --offline -p oboro-cuda-sys"
+    ],
+    "scope": "Targeted compilation at both revisions. The candidate also passed check_report_for_arch for the full Cargo build on all targets.",
+    "candidate_entries": [52, 52, 52, 52],
+    "candidate_zero_stack_and_zero_spill_entries": [52, 52, 52, 52],
+    "before": {
+      "registers": [91, 87, 86, 86],
+      "shared_bytes": 15488,
+      "stack_or_spill_bytes": 0,
+      "text_section_bytes": [447616, 400384, 400512, 400512],
+      "static_ptx_bar_sync": [66, 66, 66, 66],
+      "static_sass_barrier_signatures": [66, 66, 66, 66]
+    },
+    "after": {
+      "registers": [86, 79, 83, 83],
+      "shared_bytes": 15696,
+      "stack_or_spill_bytes": 0,
+      "text_section_bytes": [352896, 301056, 301184, 301184],
+      "static_ptx_bar_sync": [47, 47, 47, 47],
+      "static_sass_barrier_signatures": [47, 47, 47, 47]
+    },
+    "sass_method": "The toolkit lacked nvdisasm. Count 16-byte instructions starting with 1d7b0000 00000000 00000100 in the kernel .text section. Independent shared-memory producer/consumer probes with one and two __syncthreads calls produced exactly one and two matches on each target. Counts agree with bar.sync in the PTX entry. These static counts exclude loop multiplicities."
+  },
+  "host_checks": {
+    "node": "agent-dev-01",
+    "portable_command": "python3 -m unittest -v scripts.tests.test_gpu_carry_collapse_sumcheck scripts.tests.test_gpu_resident_unified scripts.tests.test_cuda_portability.CudaPortabilityHostTests",
+    "portable": "Nine tests passed. The Python field oracle checks every stream at all four flags for seven shapes, including one CTA reusing scratch 17 times, excess CTAs, u = 40 and boundary inputs. Both endpoints of the warp 1 h_cc load trap on noncanonical M31.",
+    "rust": "Compile the pthread shim with scripts.tests.test_gpu_resident_unified.compile_surrogate and run the pending hardware command below with its directory in LD_LIBRARY_PATH. All six resident sessions matched the CPU oracle at the initial claim, every round and all terminal fields. Cleanup and sequencing checks passed.",
+    "instrumentation": {
+      "method": "Temporary C++ harness using HARNESS_CPP and _prepare_headers from test_gpu_carry_collapse_sumcheck.py. Increment a counter on thread 0 at each __syncthreads. Compile each revision with c++ -std=c++17 -pthread -O0 -fsanitize=address,undefined -fno-sanitize-recover=all -fno-pie -no-pie. Each case fills Ext16 table words then witness words in storage order with a continuous uint32 xorshift(13,17,5) stream seeded at 0x7d190243, reduced modulo p. Concatenate output words in little-endian order.",
+      "flags_outer": [0, 1, 2, 3],
+      "inner_u_half_blocks": [[0, 1, 1], [3, 5, 2], [4, 17, 1], [1, 1, 3], [40, 3, 2]],
+      "barriers_before": [86, 376, 1102, 188, 930, 64, 236, 592, 164, 624, 97, 404, 1145, 217, 954, 73, 254, 601, 191, 642],
+      "barriers_after": [25, 200, 753, 41, 790, 21, 150, 549, 35, 538, 27, 210, 787, 43, 796, 21, 150, 549, 35, 538],
+      "sanitizer_errors": 0,
+      "identical_output_bytes": 21120,
+      "output_sha512": "0e6b8dc44279eba98167a77e60ec009905e05eb5df5e98d3f631a50ab0ad6a9b63138b2d0484117582a125a1a28b75b353c99c48f6a52a76bb0ebfc7dedfe2ca"
+    },
+    "pending_hardware_command": "OBORO_CUDA_ARCH=sm_90a cargo test --locked --offline --release --features cuda -p oboro-cuda --test resident_unified -- --ignored --nocapture --test-threads=1"
+  },
+  "derived_example": {
+    "evidence_class": "DerivedRoofline",
+    "measured_hardware_claims_permitted": false,
+    "scope": "Illustrative Stage A N = 2^21, u = 4, with min(half, 1024) CTAs per round. Each CTA uses 64 threads. Counts sum across CTAs and exclude other kernels.",
+    "barrier_model": "For v = flags >> 1, baseline overhead per CTA is 48 + 9v and candidate overhead is 5. Both use 16 + 4u barriers per round-zero pair. A folded pair uses 38 + 6u + 2v before and 20 + 6u + 2v after. The replacement two barriers also cover the h_cc load.",
+    "ctas": 12287,
+    "folded_pairs": 1048575,
+    "barriers_before": 99155858,
+    "barriers_after": 79753167,
+    "field_interpolations_both": 6475755,
+    "independent_interpolation_groups_before": 6475755,
+    "independent_interpolation_groups_after": 1060862,
+    "limitation": "Shared storage grew by 208 bytes per CTA. The stride of 63 separates banks for parallel interpolators, but final limb reads may have bank conflicts. Occupancy, synchronization stalls, elapsed time and end-to-end proofs remain unverified on hardware."
+  }
+}

@@ -600,9 +600,16 @@ class GpuCarryCollapseSumcheckTests(unittest.TestCase):
 
     def test_unified_cubic_round0_and_round_n_exact(self):
         rng = random.Random(0xCC5C0002)
-        for u_limbs, half, bx in ((0, 1, 1), (0, 7, 3), (1, 5, 2), (3, 8, 4)):
+        # Also stress repeated in-place scratch reuse in one CTA, empty CTAs,
+        # and the maximum limb count. Check all 15/18 streams in each case.
+        for u_limbs, half, bx in (
+            (0, 1, 1), (0, 7, 3), (1, 5, 2), (3, 8, 4), (4, 17, 1), (1, 1, 3), (40, 3, 2)
+        ):
             rows = 2 * half
             ext_tbls = [[rand_ext(rng) for _ in range(rows)] for _ in range(8 + 2 * u_limbs)]
+            if u_limbs == 40:
+                ext_tbls[5][:2] = [EXT_ZERO, ext_from_limbs([P - 1] * 16)]
+                ext_tbls[6][:2] = [EXT_ONE, EXT_ZERO]
             ext_flat = flatten_exts([x for tbl in ext_tbls for x in tbl])
             ext_arr = (ctypes.c_uint32 * len(ext_flat))(*ext_flat)
 
@@ -651,6 +658,8 @@ class GpuCarryCollapseSumcheckTests(unittest.TestCase):
 
             # Round >= 1: Ext16 witness
             wit_ext = [[rand_ext(rng) for _ in range(rows)] for _ in range(2 + u_limbs)]
+            if u_limbs == 40:
+                wit_ext[1][:4] = [EXT_ZERO, EXT_ONE, ext_from_limbs([P - 1] * 16), EXT_ZERO]
             wit_e_flat = flatten_exts([x for tbl in wit_ext for x in tbl])
             wit_e_arr = (ctypes.c_uint32 * len(wit_e_flat))(*wit_e_flat)
             out_arr = (ctypes.c_uint32 * 240)()
@@ -956,6 +965,13 @@ class GpuCarryCollapseSumcheckTests(unittest.TestCase):
         self.assertNotEqual(self._lib.run_unified_cubic(ext8, wit2, u_out, 1, 0, 1, 1), 0)
         self.assertNotEqual(self._lib.run_unified_cubic(ext8, wit2, u_out, 1, 41, 1, 1), 0)  # u_limbs > 40
         self.assertNotEqual(self._lib.run_unified_cubic(ext8, wit2, u_out, 1, 0, 4, 1), 0)  # flags > 3
+        # Both endpoints of the h_cc pair are loaded by the second warp
+        # during the six parallel Ext16 interpolations, including lane 63.
+        wit_ext = (ctypes.c_uint32 * 64)()
+        for i in (0, 31):
+            ext8[5 * 32 + i] = P
+            self.assertNotEqual(self._lib.run_unified_cubic(ext8, wit_ext, u_out, 1, 0, 0, 1), 0)
+            ext8[5 * 32 + i] = 1
 
         ok_alpha = (ctypes.c_uint32 * 32)(*([1] * 32))
         tree_out = (ctypes.c_uint32 * 32)()
@@ -982,12 +998,12 @@ class GpuCarryCollapseSumcheckTests(unittest.TestCase):
         self.assertIn("acc.add_u64(chunk);", src)
         for forbidden in ("ax_pts[", "hc_pts[", "eq_p[", "ln_p[", "ld_p[", "rd_p[", "rc_p["):
             self.assertNotIn(forbidden, src)
-        for helper in (
-            "accumulate_inner_aux_pt(",
-            "accumulate_cc_pt(",
-            "accumulate_gkr_internal_pt(",
-            "accumulate_gkr_leaf_pt(",
-        ):
+        self.assertIn("unified_interpolate(products, 6u)", src)
+        self.assertIn("unified_interpolate(acc_lo, num_streams)", src)
+        self.assertIn("cc_volatile_zero_u32<6u * 63u>(products)", src)
+        for plane in ("acc_lo", "acc_mid", "acc_hi"):
+            self.assertIn(f"cc_volatile_zero_u32<18u * 63u>({plane})", src)
+        for helper in ("accumulate_gkr_internal_pt(", "accumulate_gkr_leaf_pt("):
             self.assertGreaterEqual(src.count(helper), 4)
         driver_src = (REPO_ROOT / "crates/oboro-cuda-sys/src/driver.c").read_text(encoding="utf-8")
         self.assertGreaterEqual(driver_src.count("x > 65535u"), 3)
