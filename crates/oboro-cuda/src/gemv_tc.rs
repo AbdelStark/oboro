@@ -421,6 +421,16 @@ pub trait GpuKernelBackend {
         )
     }
 
+    /// Optional resident unweighted binary fraction tree. Backends without
+    /// residency leave the prover on its existing native implementation.
+    fn carry_collapse_gkr_session(
+        &self,
+        _queries: &[M31],
+        _alpha: Ext16M31,
+    ) -> Result<Option<Box<dyn crate::CarryCollapseGkrSession + '_>>, CudaError> {
+        Ok(None)
+    }
+
     /// Build `LogUp` binary fraction-tree level `depth - 1` (or full bottom-up tree).
     fn carry_collapse_gkr_build_tree(
         &self,
