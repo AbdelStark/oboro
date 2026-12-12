@@ -900,8 +900,14 @@ mod tests {
                 6 => 32,
                 _ => 48,
             } + r % 16;
+            // The second group ties Raw and PFOR at 33 bytes. In the
+            // third, PFOR low 0 and low 1 tie at 82 bytes.
             let first = [
-                0,
+                match i / 256 {
+                    1 if r < 30 => -1,
+                    2 if r < 126 => -3,
+                    _ => 0,
+                },
                 unzigzag(128 + (r % 128) as u32) as i8,
                 if r == 17 { -1 } else { 0 },
                 if r < 40 { 127 } else { 0 },
@@ -946,6 +952,11 @@ mod tests {
             assert_eq!(tag.div_ceil(32), mode);
             read(&mut cur, 256, 1).unwrap();
         }
+        assert_eq!(cur.remaining_bytes()[0], 1);
+        for _ in 0..5 {
+            read(&mut cur, 256, 1).unwrap();
+        }
+        assert_eq!(cur.remaining_bytes()[0], TAG_PFOR_BMP_BASE);
         let old = positions.clone();
         let short = &weights[..weights.len() - k];
         assert!(!gpu
@@ -973,6 +984,31 @@ mod tests {
                 &mut positions
             )
             .is_err());
+    }
+
+    #[cfg(feature = "cuda")]
+    #[test]
+    #[ignore = "requires CUDA device zero"]
+    fn device_packed_diagonals_retry_the_whole_chunk_if_the_last_group_expands() {
+        use crate::cuda::{CudaKernelBackend, GpuKernelBackend};
+        let gpu = CudaKernelBackend::open(0).unwrap();
+        // Direct i32 is safe at K=65,536. The first 256 rows pack to
+        // one byte. Every last-group sum is +2^30, forcing Raw32.
+        let (rows, k) = (512, 65_536);
+        let mut weights = vec![0i8; rows * k];
+        weights[256 * k..].fill(-128);
+        let mut lanes = vec![0u8; 2 * k];
+        lanes[k..].fill(1);
+        let mut positions = [vec![17, 42]];
+        assert!(!gpu
+            .try_pack_obpc(&weights, rows * k, 1, rows, &lanes, k, &[1], &mut positions)
+            .unwrap());
+        assert_eq!(positions, [vec![17, 42]]);
+        let sums = gpu
+            .int8_diagonals(&weights, rows * k, 1, rows, &lanes, k, &[1])
+            .unwrap();
+        assert_eq!(&sums[..256], &[0; 256]);
+        assert_eq!(&sums[256..], &[1 << 30; 256]);
     }
 
     #[test]
