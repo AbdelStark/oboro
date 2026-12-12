@@ -806,22 +806,22 @@ fn served_replies_reject_bad_feedback_before_openings() {
     }
 
     let (registry, request, embeddings) = zero_reply_fixture();
-    // Only the first reply has a second group. Its last prediction is
+    // Only the second reply has a second group. Its last prediction is
     // checked at absolute position 32, after the shorter history has ended.
     let long = vec![embeddings[0].clone(); REPLY_GROUP_POSITIONS + 1];
-    let groups = [(0, 0), (0, 1), (1, 0)];
+    let groups = [(0, 0), (1, 0), (1, 1)];
     for last in [1, 0] {
-        let first = ReplyRequest::new(&[0; REPLY_GROUP_POSITIONS], &[0, last]).unwrap();
+        let second = ReplyRequest::new(&[0; REPLY_GROUP_POSITIONS], &[0, last]).unwrap();
         let mut opened = Vec::new();
         let finished = std::rc::Rc::new(std::cell::Cell::new(0));
         let mut openings = MissingTile(0);
         let result = registry.verify_windowed_session(
-            &[(&first, &long), (&request, &embeddings)],
+            &[(&request, &embeddings), (&second, &long)],
             |b, g| {
                 opened.push((b, g));
                 Ok(Served {
                     registry: &registry,
-                    positions: if (b, g) == (0, 0) {
+                    positions: if (b, g) == (1, 0) {
                         REPLY_GROUP_POSITIONS
                     } else {
                         1
