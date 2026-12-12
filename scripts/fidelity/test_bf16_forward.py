@@ -787,7 +787,7 @@ class DeviceTests(unittest.TestCase):
                 self.assertEqual(int(self.errors.item()), 0)
 
     def test_rope_append_kv_and_flash_attention_match_host_oracle(self):
-        import llama31_kv as kv
+        kv = self.gen.kv
 
         p, torch = self.gen.ptr, self.torch
         requests, capacity = 3, 1024
@@ -985,7 +985,7 @@ class DeviceTests(unittest.TestCase):
         )
         self.assertEqual(int(self.errors.item()), 0)
         want_res = ops.add(a, b)
-        want_norm = ops.norm(want_res, gamma)
+        want_norm = ops.norm(want_res[None], gamma)[0]
         np.testing.assert_array_equal(self.host(res_out)[:, :h], want_res)
         for dst in (out0, out1, out2):
             np.testing.assert_array_equal(self.host(dst)[:, :h], want_norm)

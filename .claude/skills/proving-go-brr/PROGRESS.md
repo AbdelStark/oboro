@@ -706,3 +706,19 @@ The skill's 100x rung remains open. All estimates below are
   measured_hardware_claims_permitted=false. See ext16-fold-offline.json
   and resident-product-prefix-offline.json. Leave direct verifier
   selector accumulation and further resident work for the next PR.
+
+### 2026-12-12 · Bring up the merged public BF16 arms on Lucid
+
+| Reference | Change | Gate | CO-9 |
+| --- | --- | --- | --- |
+| 77fcfd0, jobs 2038 and 2040 | First execution on h100-sxm-1 | Two host-oracle invocation errors before the session | unverified |
+| 77fcfd0 with corrected test calls, job 2041 | Reuse the loaded KV oracle and pass [1,T,H] to RMSNorm | 22/22 forward tests on H100, no session yet | unverified |
+
+Run the merged windowed issuer and the reply control on the same SXM
+with 15 of 16 CPUs. Freeze prompts, require checked shard and capture
+digests and retain the independent receiver and every rejection gate.
+The 10.45 GB served words leave 5.30 GB for openings after framing at
+the 10× byte target. Even deleting all writing cannot bypass generation
+or the rounding argument. Expect 14–16 GB, with issuance dominating the
+windowed arm. This is a prediction only. Record the first gated profile
+before choosing the next prover change.

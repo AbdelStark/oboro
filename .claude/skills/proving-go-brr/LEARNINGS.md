@@ -291,3 +291,14 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
   plus the 22-bit multiplier. A shifted endpoint with at most ten bits
   has no missing low part when the shift beats the cutoff. Otherwise
   it already fits. Subtract the open-endpoint unit before shifting.
+
+- On 2026-12-12 the available Lucid SXM was h100-sxm-1. Job 2037
+  authenticated the four published shards and tokenizer, and checked
+  PyTorch 2.6.0+cu124, NumPy 2.1.3 and safetensors 0.5.3 on Hopper.
+  The host uses GCC 15. Compile CUDA 12.8.93 with GCC 13 in Apptainer.
+  The node's /tmp and /mnt/jobtmp are tmpfs. For durability use the
+  allocated Ceph scratch directory and keep captures on /dev/shm.
+  Ceph lacks the local block counter used by the sampler. A reported
+  zero there does not measure storage traffic. Compare arms in one job.
+- The generator already loads the KV oracle as `gen.kv`. RMSNorm takes
+  a batch dimension. Keep the device test traceback in batch logs.

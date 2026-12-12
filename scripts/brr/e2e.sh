@@ -63,7 +63,7 @@ nvcc -arch="$OBORO_NVCC_ARCH" -std=c++17 -O3 --ftz=false -Xcompiler -fPIC --shar
 
 # The device kernels against their host oracles before any timed stage.
 (cd "$src/scripts/fidelity" && OBORO_BF16_FORWARD="$base/forward.so" \
-    "$venv/bin/python" -B test_bf16_forward.py 2>&1 | tail -3)
+    "$venv/bin/python" -B test_bf16_forward.py)
 
 # Fail before timing if the wire controls or device/host parity checks fail.
 (cd "$src"
