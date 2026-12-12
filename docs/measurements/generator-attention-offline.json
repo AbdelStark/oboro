@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_bf16_generator_offline_cuda_compile",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "date_utc": "2026-12-12",
+  "node": "agent-dev-01",
+  "cpu": "AMD EPYC-Milan",
+  "logical_cpus": 16,
+  "job_id": null,
+  "gpu": null,
+  "gpu_execution_verified": false,
+  "capture_identity_verified": false,
+  "receipt_verified": false,
+  "target": "sm_90",
+  "nvcc": "12.8.93",
+  "host_compiler": "Ubuntu GCC 13.3.0",
+  "baseline_commit": "9e550b9f7e88ee6e9727193195be9043f0951250",
+  "commit": "46c42f897d9ff89bc49e4f49846df3d097802f82",
+  "source": "Clean git archives of scripts/fidelity/bf16_forward.cu and scripts/fidelity/bf16_gemv.cu at each revision.",
+  "commands": [
+    "nvcc -arch=sm_90 -std=c++17 -O3 --ftz=false -Xcompiler -fPIC --shared -L$CUDA_HOME/lib -Xptxas=-v scripts/fidelity/bf16_forward.cu -o forward.so",
+    "nvcc -arch=sm_90 -std=c++17 -O3 --ftz=false --cubin scripts/fidelity/bf16_forward.cu -o forward.cubin",
+    "nvcc -arch=sm_90 -std=c++17 -O3 --ftz=false --ptx scripts/fidelity/bf16_forward.cu -o forward.ptx",
+    "readelf -Ws forward.cubin"
+  ],
+  "candidate_host_checks": {
+    "command": "python3 -B -m unittest discover -s scripts/tests -p 'test_generator*.py'",
+    "passed": 27
+  },
+  "column_order": ["baseline", "candidate"],
+  "ptxas_kernel_count": [62, 61],
+  "ptxas_spill_load_bytes_all_kernels": [0, 0],
+  "ptxas_spill_store_bytes_all_kernels": [0, 0],
+  "kernels": {
+    "flash_attention_gqa4_kernel": {
+      "registers": [48, 48],
+      "shared_bytes": [13408, 16480],
+      "stack_frame_bytes": [0, 160],
+      "elf_symbol_bytes": [70400, 78720],
+      "static_ptx_shfl_sync": [145, 86],
+      "static_ptx_redux_sync": [0, 10],
+      "static_ptx_bar_sync": [9, 7]
+    },
+    "dot_rows_scatter_l2<5>": {
+      "registers": [72, 56],
+      "shared_bytes": [13312, 13312],
+      "stack_frame_bytes": [240, 160],
+      "elf_symbol_bytes": [33408, 22016],
+      "static_ptx_bar_sync": [2, 1]
+    },
+    "dot_rows_swiglu_l2<5>": {
+      "registers": [94, 80],
+      "shared_bytes": [21504, 21504],
+      "stack_frame_bytes": [240, 160],
+      "elf_symbol_bytes": [50176, 27136],
+      "static_ptx_bar_sync": [2, 1]
+    }
+  },
+  "interpretation": "PTX counts are static sites per entry. The candidate local arrays reside in exact arithmetic callees. No GPU runtime, replay count or proof size was measured."
+}
