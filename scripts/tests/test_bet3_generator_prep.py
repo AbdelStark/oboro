@@ -165,7 +165,10 @@ class LanesEarlyStepPropagationTests(unittest.TestCase):
         calls = []
 
         def fake_run(argv, log, **kwargs):
+            if windowed:
+                self.assertEqual(Path(argv[9][1:]).read_text(), "test-pin")
             calls.append((argv[4], kwargs["env"]))
+            log.write_text("{}")
             return 0.0
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -188,7 +191,11 @@ class LanesEarlyStepPropagationTests(unittest.TestCase):
                 early_batch_groups=4,
                 windowed=windowed,
             )
-            lanes.stop()
+            if windowed:
+                self.assertTrue(all(f is None for f in lanes.running))
+                lanes.finish(["test-pin"], 1)
+            else:
+                lanes.stop()
 
         self.assertEqual(len(calls), len(driver.LANES))
         return calls

@@ -157,14 +157,19 @@ class Lanes:
         if early_batch_groups is not None:
             extra_early["OBORO_EARLY_BATCH"] = str(early_batch_groups)
         stage_name = "reply-windowed" if windowed else "reply"
-        self.running = [self.pool.submit(
-            run_command, ["nice", "-n", "10", base / "issuer", stage_name, stage, session / "reg/registration",
-                          ",".join(captures), self.pin, f"@{self.go(first)}", str(first), str(end), *shards],
-            release / f"tiles-{first:03}.json",
-            # Huge pages for the large tile buffers cut page faults eightfold and issuance by 3.5%.
-            env=dict(os.environ, OBORO_EARLY_GROUPS="0" if windowed else str(EARLY),
-                     OBORO_TILE_WORKERS="1" if windowed else ("4" if first == 224 else "2"),
-                     GLIBC_TUNABLES="glibc.malloc.hugetlb=1", **extra_early)) for first, end in LANES]
+        def start(first, end):
+            env = dict(os.environ, OBORO_EARLY_GROUPS="0" if windowed else str(EARLY),
+                       OBORO_TILE_WORKERS="1" if windowed else ("4" if first == 224 else "2"),
+                       GLIBC_TUNABLES="glibc.malloc.hugetlb=1", **extra_early)
+            return self.pool.submit(
+                run_command, ["nice", "-n", "10", base / "issuer", stage_name, stage, session / "reg/registration",
+                              ",".join(captures), self.pin, f"@{self.go(first)}", str(first), str(end), *shards],
+                release / f"tiles-{first:03}.json", env=env)
+
+        # Only the legacy issuer has prefill work. Queueing a device context
+        # while other lanes prove can exceed the orphaned-worker timeout.
+        self.start = start
+        self.running = [None if windowed else start(*lane) for lane in LANES]
 
     def go(self, first):
         return self.release / f"go-{first:03}"
@@ -172,9 +177,13 @@ class Lanes:
     def let_go(self, i, pins):
         if i not in self.released:
             self.released.add(i)
+            if not pins and self.running[i] is None:
+                return
             path = self.go(LANES[i][0])
             path.with_name(path.name + ".tmp").write_text(",".join(pins))
             path.with_name(path.name + ".tmp").rename(path)
+            if self.running[i] is None:
+                self.running[i] = self.start(*LANES[i])
 
     def finish(self, pins, lanes):
         """Release the lanes `lanes` at a time, since an open tile holds its codeword on
