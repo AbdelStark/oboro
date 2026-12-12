@@ -2076,6 +2076,7 @@ fn block_anchor(
 
 #[test]
 fn nc_obpc_v3_packed_position_extent_and_noncanonical_zero_rejected() {
+    use oboro::OboroErrorCode;
     let a = block_anchor(256, 4, 4, 6, 2, 4);
     let x = vec![vec![0x3f80u16; 4]];
     let limits = WireLimits::default();
@@ -2083,6 +2084,7 @@ fn nc_obpc_v3_packed_position_extent_and_noncanonical_zero_rejected() {
     let mut frame = Vec::new();
     let mut encode = |parts: &[Vec<u8>], cap: &WireLimits| {
         a.packed_claims_frame_into(&x, parts, cap, &mut frame)
+            .map_err(|e| e.code())
     };
     for parts in [
         vec![],
@@ -2096,7 +2098,7 @@ fn nc_obpc_v3_packed_position_extent_and_noncanonical_zero_rejected() {
         max_obp_bytes: canonical.len(),
         ..limits
     };
-    assert!(encode(&[vec![0]], &cap).is_err());
+    assert_eq!(encode(&[vec![0]], &cap), Err(oboro::ErrorCode::WIRE_011));
     assert_eq!(encode(&[vec![0]], &limits).unwrap(), pin);
     assert_eq!(frame, canonical);
 
