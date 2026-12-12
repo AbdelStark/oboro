@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "kind": "bf16_cell_quotient",
+  "date_utc": "2026-12-12",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "job_id": null,
+  "gpu": null,
+  "base": "423aadb79c4a2b0be9f0cb9c1586ce67e9eaa3dd",
+  "candidate": "792e7f7d462cd1e14af6a67cdc6611afdd447d49",
+  "arm64": {
+    "node": "Apple M4 Max",
+    "cpus": 16,
+    "rustc": "1.95.0",
+    "k": [
+      1,
+      2,
+      63,
+      127,
+      4096,
+      14336,
+      16384
+    ],
+    "s_p": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      9,
+      10,
+      12,
+      16,
+      24,
+      32,
+      38,
+      75
+    ],
+    "geometry": "In nested order k, s_p, then e0 in -266..=254 and every u16 word in increasing order.",
+    "comparison": "Use an eight-byte record. l_start, three signed radix-128 digits as u8s, u_top, u16 little endian m_top, then mode. Encode any error as eight zero bytes. SHA-512 each (k,s_p) stream. Compare all 98 digests and their success counts, then SHA-512 their concatenated digest bytes.",
+    "cases": 3346137088,
+    "valid": 665978942,
+    "errors": 2680158146,
+    "sha512": "6d60a1fddbaff7719569e2c374f30ad1a5f30deaaff19a745369a525c35b538d2544a86aa14b16e41eb6ac4bb3e97565265cf466bdb2e53d8ee2bde7d8878780",
+    "elapsed": "Not scored due to concurrent proof issuance.",
+    "bigint": "For every k from 1 to 16384, s_p from 1 to 75 and open in {0,1}, compare both the quotient and reconstructed bit length with exact arbitrary precision integers. 2,457,600 comparisons passed."
+  },
+  "node": "agent-dev-01",
+  "cpus": 16,
+  "cpu": "AMD EPYC-Milan",
+  "rustc": "1.100.1",
+  "method": "Build oboro-ir in release with RUSTFLAGS=-C target-cpu=native. rustc -O -C target-cpu=native. Pin the caller to CPU 6. Interleave AB BA AB BA at each K. Each timing sums 521 batches of 65536 calls to bf16_rounding_cell including conversion into a reused record array. Count successes and hash the resulting records outside the timers. Compare against ARM64 digests.",
+  "x86_64": [
+    {
+      "k": 4096,
+      "s_p": 12,
+      "valid": 6397374,
+      "sha512": "426f4617d99a8a5efa668d42e208f911fc3fc9847ba1374d405a48fcc290cb5d1f772ca2fcfe9ab2cf29422c884cbcc9e990eaad74118362e641cdfd1c13a097",
+      "base_us": [
+        2756715,
+        2765031,
+        2804069,
+        2941271
+      ],
+      "candidate_us": [
+        171571,
+        171655,
+        169082,
+        172229
+      ],
+      "speedup": 16.23
+    },
+    {
+      "k": 14336,
+      "s_p": 12,
+      "valid": 6511612,
+      "sha512": "8fc6d2f13baa237410a022547e4a428f66d9267dbf05f90a99b2e71feffe443c3a66c679693a575e4b19b1aad00435c1b557650fa6718b5f3f65a495219b3080",
+      "base_us": [
+        2762579,
+        2697179,
+        2716579,
+        2772766
+      ],
+      "candidate_us": [
+        175877,
+        171171,
+        171490,
+        170841
+      ],
+      "speedup": 15.99
+    }
+  ],
+  "caveats": "Unweighted BF16 word/exponent sweep, dominated by infeasible inputs. No cache-hit assumption. No end-to-end inference, verifier or GPU speedup implied. No protocol change."
+}

@@ -283,3 +283,11 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
   captures outside the prove stage. A first result labeled reference
   cannot establish same-format parity by itself. A SHA-512 over sorted
   member names and frame digests survives arbitrary issuer lane order.
+- A mocked device trap sets a flag. Unlike a hardware trap it allows
+  the remaining simulated stores. Size the destination for every warp
+  even on malformed inputs. PYTHONMALLOC=debug and the host C++ ASan
+  build with PYTHONMALLOC=malloc both caught a half-sized test output.
+- Cut an exponential-scale BF16 reach bound at its top 32 exponent bits
+  plus the 22-bit multiplier. A shifted endpoint with at most ten bits
+  has no missing low part when the shift beats the cutoff. Otherwise
+  it already fits. Subtract the open-endpoint unit before shifting.

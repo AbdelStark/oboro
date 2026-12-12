@@ -644,3 +644,29 @@ The skill's 100x rung remains open. All estimates below are
   lines. Require differential parity with the old oracle over all
   65,536 BF16 words and all legal exponents on representative widths.
   No GPU timing prediction.
+- CPU surrogate, 792e7f7. The BF16 reach calculation lost 185 net
+  lines. All 3,346,137,088 results matched the old code across 98
+  geometries. Interleaved times at S=12 over the entire word/grid
+  space on one EPYC-Milan thread fell from 2,785 to 172 ms (K=4,096)
+  and 2,740 to 171 ms (K=14,336). See bf16-cell-quotient-cpu.json.
+  This beat the prediction but many words are rejected. Compare the
+  full legal witness before drawing conclusions about throughput.
+- Combined kernel checks. Both the fused quadratic and zero schedule
+  passed independent review and 16-session CPU driver replay. A
+  following full CI pass crashed in PyObject_Free. ASan and the Python
+  debug allocator isolated a negative fixture at 343908c with only half
+  of the folded output allocated. Fixed in 9c12ed9. Production reserves
+  both tables. Full CI replay under the debug allocator pending.
+- Before host edits. At d=21 the receiver allocates 14 B of words and
+  grids per row plus two copies of each cell descriptor before selector
+  evaluation. Resolve each checked cell directly at its bucket. Predict
+  eliminating >100 MiB peak scratch and ≥2× lower verifier selector
+  latency on a valid 2²¹-cell tile. No protocol change. Recheck
+  interior projection padding and the final dummy tail separately.
+- Device follow-ups. For repeated folds, aim for ≥4× fewer global
+  sectors with a cached mapped challenge. For public product queries,
+  transmit only the live prefix and generate guaranteed dyadic zeros
+  on the device. Predict ~167 GB saved at sampled v6 shapes. This is
+  DerivedRoofline with measured_hardware_claims_permitted=false.
+  First-order bottlenecks remain device-side algebra and cross-device
+  movement. No measured H100 share yet.
