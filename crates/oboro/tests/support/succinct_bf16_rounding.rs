@@ -1595,7 +1595,7 @@ mod end_to_end_nc {
                 ..limits
             },
             WireLimits {
-                max_obp_bytes: obrs.len() - 1,
+                max_obp_bytes: obrs.len().max(obpo.len()),
                 ..limits
             },
         ] {

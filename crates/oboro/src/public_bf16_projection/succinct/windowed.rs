@@ -600,6 +600,7 @@ impl Bf16ProjectionAnchor {
             backend,
         )?;
         let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
+        let cap = cap.saturating_sub(obrs.len());
         let mut obpo = begin_frame(OBPO_MAGIC, 3, 0, cap)?;
         let nested = WireLimits {
             max_obp_bytes: cap - HEADER_BYTES,
@@ -633,6 +634,7 @@ impl Bf16ProjectionAnchor {
         limits: &WireLimits,
     ) -> Result<WindowedBudget, OboroError> {
         let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
+        super::super::wire::check_size(obrs.len().saturating_add(obpo.len()), cap)?;
         let mut cur = open_frame(obrs, OBRS_MAGIC, 3, cap)?;
         let log_window = cur.read_u8()?;
         let mut wcur = open_frame(obpo, OBPO_MAGIC, 3, cap)?;

@@ -185,6 +185,18 @@ impl ModelRegistry {
             })
             .collect();
 
+        let cap = limits.max_obp_bytes.min(32 << 20);
+        // A canonical packed OBRY never exceeds the raw BF16 frame. The registry
+        // bounds tile.rows and the request bounds each group to 32 positions.
+        let read = |source: &mut S, slot, offset, positions, rows| {
+            let bound = cap.min(16 + 2 * positions * rows);
+            let bytes = source.next_bounded_tile(slot, offset, bound)?;
+            if bytes.len() > bound {
+                return Err(invalid("oversized served output"));
+            }
+            Ok(bytes)
+        };
+
         // Pass 1: replay every reply strictly from OBRY v2 served outputs, pinning each frame's
         // 4-run SHA-512 digest to prevent Pass-1/Pass-2 TOCTOU frame substitution.
         let mut results = Vec::with_capacity(replies.len());
@@ -203,13 +215,18 @@ impl ModelRegistry {
                 let mut decoded_slots: Vec<Vec<Vec<Vec<u16>>>> =
                     Vec::with_capacity(PROJECTION_COUNT);
                 let mut group_digests: Vec<Vec<[u8; 64]>> = Vec::with_capacity(PROJECTION_COUNT);
-                let cap = limits.max_obp_bytes.min(32 << 20);
                 for slot in 0..PROJECTION_COUNT {
                     let mut offset = 0usize;
                     let mut slot_tiles = Vec::new();
                     let mut slot_digests = Vec::new();
                     for tile in self.tiles(projection_role(slot)?)? {
-                        let bytes = source.next_tile(slot as u32, offset as u32)?;
+                        let bytes = read(
+                            &mut source,
+                            slot as u32,
+                            offset as u32,
+                            tokens.len(),
+                            tile.rows,
+                        )?;
                         let served = decode_obry_v2(&bytes, tokens.len(), tile.rows, cap)?;
                         slot_digests.push(obry_v2_frame_digest(&bytes));
                         slot_tiles.push(served);
@@ -266,10 +283,10 @@ impl ModelRegistry {
             for (tile_index, tile) in self.tiles(role)?.iter().enumerate() {
                 let mut contexts = Vec::with_capacity(groups.len());
                 let mut obry_frames = Vec::with_capacity(groups.len());
-                for (source, &(b, g, _)) in sources.iter_mut().zip(&groups) {
+                for (source, &(b, g, tokens)) in sources.iter_mut().zip(&groups) {
                     let context =
                         self.reply_group_context(requests[b], g, slot_u32, offset as u32)?;
-                    let bytes = source.next_tile(slot_u32, offset as u32)?;
+                    let bytes = read(source, slot_u32, offset as u32, tokens.len(), tile.rows)?;
                     contexts.push(context);
                     obry_frames.push(bytes);
                 }
