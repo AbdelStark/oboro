@@ -1660,6 +1660,39 @@ void oboro_cc_product_join_sm90(const uint32_t* src, uint32_t* dst, uint32_t cou
 }
 
 namespace oboro_cc_sc_detail {
+// The 16 limbs are i^c u^b T^a in order 4a + 2b + c, with i^2 = -1,
+// u = T^4 and T^8 = 2+i. Entry [input][output] is the output limb of
+// the input basis vector times the fixed challenge. A wrapped difference
+// of T powers contributes 2+i. An imaginary input rotates (x,y) to (-y,x).
+__device__ __forceinline__ uint32_t product_binding_entry(const uint32_t* r,
+                                                          unsigned input, unsigned output) {
+    const unsigned from = (input >> 2u) + 2u * (input & 2u);
+    const unsigned to = (output >> 2u) + 2u * (output & 2u);
+    const unsigned power = (to - from) & 7u;
+    const unsigned pos = 4u * (power & 3u) + ((power >> 1u) & 2u);
+    CM31 z = {r[pos], r[pos + 1u]};
+    if (to < from) z = cm31_mul_by_2_plus_i(z);
+    if (input & 1u) return (output & 1u) ? z.re : sub(0u, z.im);
+    return (output & 1u) ? z.im : z.re;
+}
+
+// Each 16-lane group binds one field. Exactly four canonical products per
+// u64 chunk and sixteen per Acc96 (< 2^66), including near-prime inputs.
+__device__ __forceinline__ uint32_t product_binding_dot(const uint32_t* delta,
+                                                        const uint32_t matrix[16][16],
+                                                        unsigned limb) {
+    Acc96 acc{};
+    #pragma unroll
+    for (unsigned base = 0; base < 16u; base += 4u) {
+        uint64_t chunk = 0;
+        #pragma unroll
+        for (unsigned i = base; i < base + 4u; ++i)
+            chunk += uint64_t{delta[i]} * matrix[i][limb];
+        acc.add_u64(chunk);
+    }
+    return acc.reduce();
+}
+
 // Each CTA owns a single high index and strides within its low slice.
 // In the dense case the entire suffix is one slice. Only slice zero
 // writes the next level [n/2,n), disjoint from the current [n,2n).
@@ -1786,7 +1819,8 @@ void oboro_cc_product_round_sm90(const uint32_t* state, uint32_t* heap, const ui
     }
     const unsigned tid = threadIdx.x;
     const unsigned t = tid / 9u, k = tid % 9u;
-    __shared__ uint32_t terms[64], delta[64], weight[16], products[4][64], de[2][16];
+    __shared__ uint32_t terms[64], delta[64], weight[16], products[2][64], de[2][16];
+    __shared__ uint32_t matrix[16][16];
     const unsigned limb = tid & 15u;
     uint32_t r = 0, a = 0;
     if (alpha) {
@@ -1800,7 +1834,11 @@ void oboro_cc_product_round_sm90(const uint32_t* state, uint32_t* heap, const ui
             weight[tid] = binding[tid];
         }
         __syncthreads();
-        if (tid < 63u) r = eval63_coord(weight, t, k);
+        // Each warp writes two complete input rows. The transposed
+        // map lets both 16-lane groups read the same row without conflicts.
+        #pragma unroll
+        for (unsigned i = tid / 16u; i < 16u; i += 4u)
+            matrix[i][limb] = product_binding_entry(weight, i, limb);
         __syncthreads();
     }
     const ProductSlice slice(h, high != nullptr);
@@ -1827,16 +1865,8 @@ void oboro_cc_product_round_sm90(const uint32_t* state, uint32_t* heap, const ui
         if (tid < 16u) weight[tid] = product_suffix(heap, slice, i, tid);
         __syncthreads();
         if (binding && !alpha) {
-            if (tid < 63u) {
-                #pragma unroll 1
-                for (unsigned i = 0; i < 4u; ++i)
-                    products[i][tid] = mul(r, eval63_coord(delta + 16u * i, t, k));
-            }
-            __syncthreads();
-            if (tid < 4u) {
-                uint32_t* x = terms + 16u * tid;
-                store_ext16(x, ext16_add(load_ext16(x), interp63_from_smem(products[tid])));
-            }
+            const uint32_t* diff = delta + (tid & ~15u);
+            terms[tid] = add(terms[tid], product_binding_dot(diff, matrix, limb));
             __syncthreads();
         }
         if (folded) folded[j * 64u + tid] = terms[tid];
@@ -1871,7 +1901,8 @@ void oboro_cc_product_round_sm90(const uint32_t* state, uint32_t* heap, const ui
     cc_volatile_zero_u32<64u>(terms);
     cc_volatile_zero_u32<64u>(delta);
     cc_volatile_zero_u32<16u>(weight);
-    cc_volatile_zero_u32<256u>(products);
+    cc_volatile_zero_u32<128u>(products);
+    cc_volatile_zero_u32<256u>(matrix);
     cc_volatile_zero_u32<32u>(de);
     __syncthreads();
 }
