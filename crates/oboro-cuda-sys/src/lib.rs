@@ -245,8 +245,10 @@ impl CudaDevice {
         let ones = &lanes[(width - 1) * stride..][..k];
         let work = diagonal_work_bytes(ones, width, rows, planes, digits, cells)?;
         let out_len = cells.checked_add(1).ok_or(DeviceError::Shape)?;
+        // Only `rows` rows of each host plane are uploaded. Since spacing
+        // covers at least those rows, the packed size cannot exceed weights.
         check_bytes(
-            [lanes.len(), weights.len(), out_len, table.len(), work],
+            [lanes.len(), plane * planes, out_len, table.len(), work],
             [1, 1, 4, 8, 1],
             self.arena.cap_bytes(),
         )?;

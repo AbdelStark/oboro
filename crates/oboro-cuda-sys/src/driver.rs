@@ -855,6 +855,15 @@ impl Driver {
         }
         let a_bytes = std::mem::size_of_val(a);
         let b_bytes = std::mem::size_of_val(b);
+        let b_allocation = if matches!(op, Kernel::Diagonals) {
+            // The input is a strided host slice. Only active rows are
+            // present on device, packed plane by plane by oboro_hopper_run.
+            let stride = first_index as u32 as usize;
+            let planes = ((first_index >> 32) & 0xff) as usize;
+            stride * shape[1] as usize * planes
+        } else {
+            b_bytes
+        };
         let out_bytes = std::mem::size_of_val(out);
         let output_allocation = if matches!(op, Kernel::Circle | Kernel::CircleExt16) {
             0
@@ -862,7 +871,13 @@ impl Driver {
             out_bytes
         };
         let c_bytes = std::mem::size_of_val(c);
-        let sizes = [a_bytes, b_bytes, output_allocation, c_bytes, work_bytes];
+        let sizes = [
+            a_bytes,
+            b_allocation,
+            output_allocation,
+            c_bytes,
+            work_bytes,
+        ];
         let bytes = sizes
             .into_iter()
             .try_fold(0usize, usize::checked_add)
@@ -882,8 +897,9 @@ impl Driver {
         let reserve_bytes = if fits_arena { 0u64 } else { bytes as u64 };
         let mut ticket = self.arena.reserve(reserve_bytes)?;
         // SAFETY: private callers have checked the shape and element types for
-        // this kernel. Slice sizes describe all allocations exactly. cuMemcpy*
-        // is synchronous here; the shim never retains the host pointers.
+        // this kernel. Slice sizes cover all host accesses, including the
+        // validated spacing between diagonal planes. cuMemcpy* is synchronous
+        // here and the shim never retains the host pointers.
         let code = unsafe {
             oboro_hopper_run(
                 session.raw.as_ptr(),

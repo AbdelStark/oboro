@@ -392,6 +392,7 @@ static int g_misaligned_arena_ptrs = 0;
 static int g_ctx_destroy_calls = 0;
 static int g_fail_h2d_on = -1;
 static int g_h2d_count = 0;
+static size_t g_h2d_bytes = 0;
 static int g_fail_launch_on = -1;
 static int g_fail_sync_on = -1;
 static int g_fail_d2h_on = -1;
@@ -418,6 +419,7 @@ void mock_reset_stats(void) {
     g_ctx_destroy_calls = 0;
     g_fail_h2d_on = -1;
     g_h2d_count = 0;
+    g_h2d_bytes = 0;
     g_fail_launch_on = -1;
     g_fail_sync_on = -1;
     g_fail_d2h_on = -1;
@@ -441,6 +443,7 @@ int mock_get_alloc_calls(void) { return g_alloc_calls; }
 int mock_get_free_calls(void) { return g_free_calls; }
 int mock_get_free_dirty_bytes(void) { return g_free_dirty_bytes; }
 int mock_get_launch_calls(void) { return g_launch_calls; }
+size_t mock_get_h2d_bytes(void) { return g_h2d_bytes; }
 int mock_get_splitk_launches(void) { return g_splitk_launches; }
 int mock_get_splitk_packed_launches(void) { return g_splitk_packed_launches; }
 int mock_get_splitk_reduce_launches(void) { return g_splitk_reduce_launches; }
@@ -584,6 +587,7 @@ CUresult cuMemcpyHtoD_v2(CUdeviceptr dst, const void *src, size_t bytes) {
         return CUDA_ERROR_INVALID_VALUE;
     }
     ++g_h2d_count;
+    g_h2d_bytes += bytes;
     if (((uintptr_t)dst & 255u) != 0) ++g_misaligned_arena_ptrs;
     memcpy((void *)(uintptr_t)dst, src, bytes);
     return CUDA_SUCCESS;
@@ -634,6 +638,13 @@ CUresult cuLaunchKernel(CUfunction fn, unsigned gx, unsigned gy, unsigned gz,
         uint64_t elems = *(uint64_t *)args[2];
         uint32_t *dst = (uint32_t *)(uintptr_t)out_p;
         for (uint64_t i = 0; i < elems; ++i) dst[i] = 42u;
+    } else if (strcmp(name, "oboro_gemm_diagonals_sm90") == 0) {
+        const uint8_t *w = (const uint8_t *)(uintptr_t)*(CUdeviceptr *)args[1];
+        uint32_t *out = (uint32_t *)(uintptr_t)*(CUdeviceptr *)args[2];
+        const uint32_t d = *(const uint32_t *)args[8];
+        if (gx != 1 || gy != 2 || bx != 128 || *(uint32_t *)args[5] != 64
+            || d >= 3 || w[0] != d + 1 || w[255] != d + 1) return CUDA_ERROR_INVALID_VALUE;
+        out[0] += w[0];
     } else if (strcmp(name, "oboro_dot_m31_sm90") == 0) {
         CUdeviceptr out_p = *(CUdeviceptr *)args[2];
         *(uint32_t *)(uintptr_t)out_p = 777u;
@@ -682,6 +693,7 @@ extern int mock_get_alloc_calls(void);
 extern int mock_get_free_calls(void);
 extern int mock_get_free_dirty_bytes(void);
 extern int mock_get_launch_calls(void);
+extern size_t mock_get_h2d_bytes(void);
 extern int mock_get_splitk_launches(void);
 extern int mock_get_splitk_packed_launches(void);
 extern int mock_get_splitk_reduce_launches(void);
@@ -812,6 +824,40 @@ int main(void) {
     assert(mock_get_splitk_packed_launches() == 10);
     assert(mock_get_splitk_reduce_launches() == 20);
     assert(mock_get_last_splitk_gy() == 8u);
+
+    // Three 256-byte weight slices spaced 1 MiB apart. Only the compact
+    // transfer can fit in the arena. Exercise direct and wide dispatch.
+    static int8_t planes[2 * 1024 * 1024 + 256];
+    for (unsigned d = 0; d < 3; ++d) memset(planes + d * 1024 * 1024, d + 1, 256);
+    uint8_t lanes[65 * 16];
+    memset(lanes, 128, sizeof(lanes));
+    memset(lanes + 64 * 16, 1, 16);
+    uint64_t table[2 * 64];
+    for (unsigned j = 0; j < 64; ++j) { table[j] = j; table[64 + j] = 66; }
+    int32_t sums[16 * 66 + 1];
+    const uint64_t packed = 16 | (3ull << 32) | (16ull << 40);
+    for (unsigned wide = 0; wide < 2; ++wide) {
+        const size_t h2d = mock_get_h2d_bytes();
+        const int launches = mock_get_launch_calls();
+        const size_t work = wide ? 65 * 16 * 4 + 16 * 66 * 8 : 0;
+        assert(oboro_hopper_run(handle, 8 /*DIAGONALS*/, lanes, sizeof(lanes), planes, sizeof(planes),
+                                sums, sizeof(sums), 16, 16, 65, packed, table, sizeof(table), work,
+                                &call_ticket, test_account) == 0);
+        assert(mock_get_h2d_bytes() - h2d == sizeof(lanes) + 3 * 256 + sizeof(table));
+        assert(mock_get_launch_calls() - launches == (wide ? 7 : 3));
+        assert(mock_get_alloc_calls() == 1 && mock_live_alloc_dirty_bytes() == 0);
+        if (!wide) assert(sums[0] == 6 && sums[16 * 66] == 0);
+    }
+    // Reject a truncated last plane before upload. Wipe on a mid-plane error.
+    assert(oboro_hopper_run(handle, 8, lanes, sizeof(lanes), planes, sizeof(planes) - 1,
+                            sums, sizeof(sums), 16, 16, 65, packed, table, sizeof(table), 0,
+                            &call_ticket, test_account) != 0);
+    mock_set_failures(/*fail_h2d=*/2, -1, -1, -1, -1, 0);
+    assert(oboro_hopper_run(handle, 8, lanes, sizeof(lanes), planes, sizeof(planes),
+                            sums, sizeof(sums), 16, 16, 65, packed, table, sizeof(table), 0,
+                            &call_ticket, test_account) != 0);
+    assert(mock_live_alloc_dirty_bytes() == 0);
+    mock_set_failures(-1, -1, -1, -1, -1, 0);
 
     // 5. Fail-closed GEMV scratch validation: undersized scratch or split_k=33 rejected.
     int launches_before = mock_get_launch_calls();
