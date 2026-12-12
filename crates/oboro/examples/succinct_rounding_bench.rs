@@ -4,7 +4,7 @@
 //! `docs/measurements/llama31-8b-layer0-q/input.bf16`).
 //!
 //! Pass `--window-log 16 --positions 2048` to compare four separate
-//! RFC-0017 receipts and a single stacked receipt over the same BF16 rows.
+//! RFC-0017/0018 receipts and a single stacked receipt over the same BF16 rows.
 //! Pass `--session-rows 8192` for one full-width synthetic tile with
 //! five groups of 1,023 positions and six-digit weights, using 20 windows.
 //! Use `--session-digits 5|6|7` to match a weight grid. The 2048-row
@@ -291,20 +291,22 @@ fn bench_windows(
             obrs += receipt.obrs.len();
             obpo += receipt.obpo.len();
         }
+        let output = output.finalize();
+        let claims: String = output.iter().map(|b| format!("{b:02x}")).collect();
         let hash: String = digest
             .finalize()
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect();
         println!(
-            r#"{{"evidence_class":"cpu_host_surrogate","measured_hardware_claims_permitted":false,"mode":"{mode}","positions":{positions},"rows":{rows},"k":{k},"digits":{digits},"window_log":{log},"windows":{},"prove_ms":{:.3},"verify_ms":{:.3},"obry":{obry},"obrs":{obrs},"obpo":{obpo},"bytes":{},"interactive_bits":{:.2},"sha512":"{hash}"}}"#,
+            r#"{{"evidence_class":"cpu_host_surrogate","measured_hardware_claims_permitted":false,"mode":"{mode}","positions":{positions},"rows":{rows},"k":{k},"digits":{digits},"window_log":{log},"windows":{},"prove_ms":{:.3},"verify_ms":{:.3},"obry":{obry},"obrs":{obrs},"obpo":{obpo},"bytes":{},"interactive_bits":{:.2},"obry_sha512":"{claims}","sha512":"{hash}"}}"#,
             budget.windows(),
             prove.as_secs_f64() * 1000.,
             verify.as_secs_f64() * 1000.,
             obry + obrs + obpo,
             budget.interactive_bits()
         );
-        Ok(output.finalize())
+        Ok(output)
     };
     let a = ("separate", per_window);
     let b = ("stacked", cohorts.len());
