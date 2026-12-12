@@ -1521,7 +1521,7 @@ mod end_to_end_nc {
                 }
             })
             .collect();
-        // Five and four positions across two replies. The first window crosses
+        // Four and five positions across two replies. The first window crosses
         // the reply boundary. Its padded domain has twice as many rows.
         let cohorts = [0..4, 4..9].map(|r| SuccinctSessionCohort {
             context: PublicProjectionContext {
@@ -1566,6 +1566,24 @@ mod end_to_end_nc {
             };
         let budget = verify(&anchor, &pinned, obrs, obpo).unwrap();
         assert_eq!(budget.windows(), 2);
+        for small in [
+            WireLimits {
+                max_sumcheck_blocks: 3,
+                ..limits
+            },
+            WireLimits {
+                max_sumcheck_rounds: 4,
+                ..limits
+            },
+            WireLimits {
+                max_obp_bytes: obrs.len() - 1,
+                ..limits
+            },
+        ] {
+            assert!(anchor
+                .verify_windowed_session_tile(&pinned, 2, obrs, obpo, &small)
+                .is_err());
+        }
         assert!(budget.interactive_bits() >= 360.0);
         let mut total = budget;
         for _ in 1..336 {
@@ -1573,6 +1591,14 @@ mod end_to_end_nc {
         }
         assert_eq!(total.windows(), 672);
         assert!(total.interactive_bits() >= 360.0);
+        loop {
+            let previous = total;
+            if total.include(previous).is_err() {
+                assert_eq!(total.windows(), previous.windows());
+                assert_eq!(total.interactive_bits(), previous.interactive_bits());
+                break;
+            }
+        }
         let read_len = |i: usize| u32::from_le_bytes(obrs[i..i + 4].try_into().unwrap()) as usize;
         let second = 24 + read_len(20);
         let pcs = second + 4 + read_len(second);
@@ -1618,6 +1644,32 @@ mod end_to_end_nc {
         let mut bad = obpo.clone();
         *bad.last_mut().unwrap() ^= 1;
         assert!(verify(&anchor, &pinned, obrs, &bad).is_err());
+
+        let single = anchor
+            .prove_windowed_session_tile(
+                &cohorts,
+                2,
+                5,
+                &CpuReferenceGpuBackend,
+                &packed_weights,
+                &tree,
+                &columns.as_slice(),
+                &mut TestSalts(0),
+                &limits,
+            )
+            .unwrap();
+        assert_eq!(
+            verify(&anchor, &pinned, &single.obrs, &single.obpo)
+                .unwrap()
+                .windows(),
+            1
+        );
+        assert!(verify(&anchor, &pinned, obrs, &single.obpo).is_err());
+        let mut downgrade = single.obrs.clone();
+        downgrade[4] = 2;
+        assert!(
+            oboro::public_bf16_projection::succinct::decode_obrs_v2(&downgrade, &limits).is_err()
+        );
         pinned.swap(0, 1);
         assert!(verify(&anchor, &pinned, obrs, obpo).is_err());
         pinned.swap(0, 1);
@@ -1741,4 +1793,43 @@ fn nc26_1_window_claim_shifts_and_late_fold_messages_rejected() {
     let mut forged = p;
     forged[1].fold_rounds.clear();
     assert!(verify(&forged, &v).is_err());
+}
+
+#[test]
+fn nc26_3_faulty_range_backend_swapping_siblings_rejected_at_issuance() {
+    use oboro::ir::native_fp::carry_collapse::{
+        prove_windowed_bf16_rounding, HostRangeProver, RangeLookupGkrProof, RangeProver,
+    };
+    struct Swap;
+    impl RangeProver for Swap {
+        fn prove_range(
+            &self,
+            tr: &mut Transcript512,
+            label: &[u8],
+            q: &[M31],
+            live: usize,
+            alpha: F,
+        ) -> Result<(RangeLookupGkrProof, Vec<F>), IrError> {
+            let (mut tree, point) = HostRangeProver.prove_range(tr, label, q, live, alpha)?;
+            let children = &mut tree.layers.last_mut().unwrap().children;
+            assert_ne!(children[0], children[1]);
+            children.swap(0, 1);
+            Ok((tree, point))
+        }
+    }
+    let diags = vec![vec![2, 4], vec![0, 4]];
+    let w = build_carry_collapse_witness(&diags, &[-9; 2], 4, &[0x3f80; 2], false).unwrap();
+    let result = prove_windowed_bf16_rounding(
+        &mut make_transcript(b"nc26-final-children"),
+        &[w],
+        [7; 64],
+        &Swap,
+        |r, z| Ok(vec![eval_diagonals_vw(&diags, r, z)]),
+    );
+    assert!(matches!(
+        result,
+        Err(IrError::InvalidCqis {
+            reason: "range prover returned an inconsistent terminal leaf"
+        })
+    ));
 }

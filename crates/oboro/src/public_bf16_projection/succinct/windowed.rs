@@ -6,13 +6,14 @@ use oboro_core::transcript::QromWorldBBudget;
 #[cfg(feature = "proving")]
 use oboro_ir::native_fp::carry_collapse::prove_windowed_bf16_rounding;
 use oboro_ir::native_fp::carry_collapse::{
-    verify_windowed_bf16_rounding, WindowedRoundingOpening, WindowedRoundingProof,
+    verify_windowed_bf16_rounding, CellMleEvals, WindowedRoundingOpening, WindowedRoundingProof,
     MAX_ROUNDING_WINDOWS,
 };
 use std::ops::Range;
 
 /// Union bound for authenticated public tiles, including both uncertified PCSes.
 /// One p^-12 unit covers the < 2^30 / p^16 algebraic error of each window.
+#[must_use = "include the verified budget in the session union"]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct WindowedBudget {
     windows: u64,
@@ -123,6 +124,34 @@ impl Stack {
         })
     }
 
+    // OBRS contains the algebraic blocks and the witness PCS. The weight
+    // opening has its own frame and is checked separately by the PCS codec.
+    fn check_blocks(
+        &self,
+        proof: &WindowedRoundingProof,
+        limits: &WireLimits,
+    ) -> Result<(), OboroError> {
+        let mut blocks = self.levels.len() - 1;
+        for p in &proof.windows {
+            let max = usize::from(limits.max_sumcheck_rounds);
+            if p.unified_rounds.len() > max || p.fold_rounds.len() > max {
+                return Err(invalid("windowed sumcheck exceeds round limit"));
+            }
+            blocks += 2;
+            for gkr in std::iter::once(&p.range16_gkr).chain(&p.range14_gkr) {
+                let nonempty = gkr.layers.len().saturating_sub(1);
+                if nonempty > max {
+                    return Err(invalid("windowed GKR exceeds round limit"));
+                }
+                blocks += nonempty;
+            }
+        }
+        if blocks > limits.max_sumcheck_blocks {
+            return Err(invalid("windowed sumcheck count exceeds block limit"));
+        }
+        Ok(())
+    }
+
     fn transcript(
         &self,
         anchor: &Bf16ProjectionAnchor,
@@ -202,6 +231,7 @@ fn encode_obrs(
     pcs: &PublicRecursiveProof<F>,
     limits: &WireLimits,
 ) -> Result<Vec<u8>, OboroError> {
+    stack.check_blocks(proof, limits)?;
     let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
     let mut payload = vec![log_window, proof.windows.len() as u8, flags.bits(), 0];
     for (p, &v) in proof.windows.iter().zip(&proof.weight_values) {
@@ -384,6 +414,49 @@ fn salts(
     Ok(oboro_prover::sample_leaf_salts(rng, leaves).map_err(oboro_prover::ProverError::from)?)
 }
 
+// Defer cell expansion until every window has passed shape and histogram
+// checks. Only one window of descriptors is live during verification.
+struct ServedWindow<'a> {
+    anchor: &'a Bf16ProjectionAnchor,
+    served: &'a [Vec<u16>],
+    grids: &'a [Bf16DigitGrid],
+    proof: &'a SuccinctRoundingProof,
+}
+
+impl RoundingOutputOracle for ServedWindow<'_> {
+    fn padded_rows(&self) -> usize {
+        self.proof.live_rows.next_power_of_two()
+    }
+    fn u_limbs(&self) -> usize {
+        self.proof.u_limbs
+    }
+
+    fn evaluate_cell_mles(
+        &self,
+        r_idx: &[F],
+        z: F,
+        tau: &[F],
+        s: &[F],
+        lut: &[F],
+    ) -> Result<CellMleEvals, oboro_ir::IrError> {
+        let (words, exponents, widths) = expand_served_for_tile(
+            self.served,
+            self.anchor.rows,
+            self.grids,
+            self.anchor.weight_grid,
+        );
+        PublicServedOutputOracle::from_served_words(
+            &words,
+            &exponents,
+            self.anchor.k,
+            &widths,
+            self.proof.u_limbs,
+            self.proof.carry_depth,
+        )?
+        .evaluate_cell_mles(r_idx, z, tau, s, lut)
+    }
+}
+
 impl Bf16ProjectionAnchor {
     /// Issue one public rounding proof across all cohorts, with at most
     /// 2^log_window padded output cells per lookup partition.
@@ -443,7 +516,7 @@ impl Bf16ProjectionAnchor {
                 .collect(),
             limits,
         )?;
-        WindowedBudget::tile(self, &stack)?;
+        let _budget = WindowedBudget::tile(self, &stack)?;
         let width = 1 << stack.levels[0].log_cols;
         let strips: Vec<_> = witnesses
             .iter()
@@ -563,40 +636,36 @@ impl Bf16ProjectionAnchor {
             proof
                 .windows
                 .iter()
-                .map(|p| Shape {
-                    padded: p.live_rows.next_power_of_two(),
-                    columns: p.col_evals_at_s.len(),
+                .map(|p| {
+                    Ok(Shape {
+                        columns: p.checked_column_count()?,
+                        padded: p.live_rows.next_power_of_two(),
+                    })
                 })
-                .collect(),
+                .collect::<Result<_, OboroError>>()?,
             limits,
         )?;
+        stack.check_blocks(&proof, limits)?;
         let budget = WindowedBudget::tile(self, &stack)?;
         let weight_layout = self.validate_portable_compact(limits)?;
         let mut tr = stack.transcript(self, &inputs, log_window, flags)?;
-        let mut cells = Vec::with_capacity(ranges.len());
-        for (r, p) in ranges.iter().zip(&proof.windows) {
-            let (words, exponents, widths) = expand_served_for_tile(
-                &served[r.clone()],
-                self.rows,
-                &inputs.grids[r.clone()],
-                self.weight_grid,
-            );
-            cells.push(PublicServedOutputOracle::from_served_words(
-                &words,
-                &exponents,
-                self.k,
-                &widths,
-                p.u_limbs,
-                p.carry_depth,
-            )?);
-        }
+        let cells: Vec<_> = ranges
+            .iter()
+            .zip(&proof.windows)
+            .map(|(r, p)| ServedWindow {
+                anchor: self,
+                served: &served[r.clone()],
+                grids: &inputs.grids[r.clone()],
+                proof: p,
+            })
+            .collect();
         let oracles: Vec<_> = cells
             .iter()
             .map(|c| c as &dyn RoundingOutputOracle)
             .collect();
         let opening =
             verify_windowed_bf16_rounding(&mut tr, &proof.windows, &proof.weight_values, &oracles)?;
-        drop(cells);
+        drop(served);
         let root = proof.windows[0].wit_root;
         let weights = stack.weights(&opening);
         let nested = WireLimits {

@@ -1438,7 +1438,7 @@ fn check_cohorts(
     limits: &WireLimits,
 ) -> Result<(), OboroError> {
     let max = 32.min(usize::from(limits.max_batch_size));
-    if !(1..=MAX_SESSION_REPLIES).contains(&replies)
+    if !(1..=MAX_SESSION_REPLIES.min(usize::from(limits.max_batch_size))).contains(&replies)
         || !(replies..=replies * MAX_REPLY_COHORTS).contains(&sizes.len())
         || sizes.any(|n| !(1..=max).contains(&n))
     {

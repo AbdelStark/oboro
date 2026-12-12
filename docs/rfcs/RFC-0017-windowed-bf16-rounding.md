@@ -26,13 +26,24 @@ Require 1 ≤ J ≤ 128 windows and reject empty, missing,
 duplicated or extra windows. Each window j has N_j padded cells, n_j =
 log2 N_j, and its own RFC-0015 geometry. Check both padded range sizes
 against 2^27 before row allocation. The issuer can choose smaller windows
-for wider exponent grids. The chosen capacity is public and bound.
+for wider exponent grids. The chosen capacity is public and bound. The smallest padded window
+must contain at least eight cells, the minimum L0 coefficient width.
+The default block cap of 4,096 counts two blocks per window, d−1 nonempty
+sumchecks for each tree of depth d, and one per witness PCS successor.
+The OBPO frame has its own block budget. The maximum number of rounds
+per block applies to every block.
 
 The physical L0 stacks windows, then committed columns, then consecutive
 strips of C cells. C is a power of two no larger than the smallest N_j.
 Pad the physical row count to the next power of two, using the existing
 compact L0 zero-row rule. The verifier derives all offsets and checks the
-trusted PCS geometry. Physical row weights for column k, strip h of window
+trusted PCS geometry. For m = min N_j, use the Policy 3 optimizer on
+∑_j columns_j N_j / m logical columns of length m, base ID 0x17000000,
+maximum initial width min(20, log₂ m) bits, at most two blowup bits at
+each level and a 372-bit target. Absorb the three bytes w, J, level
+count, then for each level its index byte followed by six u32 values
+(log rows, log columns, blowup bits, cap depth, queries and source ID).
+Physical row weights for column k, strip h of window
 j are `gamma^j eta^k eq(r*[log2 C..n_j],h)`. Running weights are
 `eq(r*[0..log2 C],.)`. This is a rank-one opening of the entire stack.
 
@@ -60,7 +71,8 @@ or RLC challenge crosses tiles. Charge every tile in the session union.
    outputs), w, J, physical schedule and source IDs, all geometries and the
    salted witness root to one linear SHA-512 transcript. Commit the ordered
    list of all Q49-1r histogram digests via a domain-separated SHA-512
-   digest before the two shared challenges alpha16 and alpha14. Reject poles without retry.
+   digest before the two shared challenges alpha16 and alpha14. For J=1
+   use the single histogram digest directly under the v3 stack domain. Reject poles without retry.
 2. Draw one Ext16M31 row/position vector r and digit point z. Each window
    uses the first n_j LSB-first coordinates. All weight row factors coincide.
    Fold the weight rows once. Compute every V_j from the folded row and

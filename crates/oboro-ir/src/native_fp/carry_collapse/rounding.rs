@@ -353,6 +353,29 @@ pub fn prove_windowed_bf16_rounding(
     ))
 }
 
+// A swapped pair of final children preserves the symmetric gate. Check the
+// ordered leaf against the MLE already needed for the witness opening.
+fn check_range_leaf(
+    proof: &RangeLookupGkrProof,
+    point: &[F],
+    alpha: F,
+    mle: F,
+) -> Result<(), IrError> {
+    if point.len() != proof.layers.len() {
+        return Err(invalid("fraction tree depth mismatch"));
+    }
+    let leaf = match proof.layers.last() {
+        None => proof.root,
+        Some(last) => last.children[0].mix(last.children[1], point[0]),
+    };
+    if leaf.num != F::ONE || leaf.den != alpha - mle {
+        return Err(invalid(
+            "range prover returned an inconsistent terminal leaf",
+        ));
+    }
+    Ok(())
+}
+
 fn prove_window(
     transcript: &mut Transcript512,
     witness: &CarryCollapseWitness,
@@ -389,10 +412,21 @@ fn prove_window(
     if r_lut_16.len() != q16.len().ilog2() as usize {
         return Err(invalid("incorrect range16 leaf point length"));
     }
-    drop(q16);
-    let r_lut_16_row = &r_lut_16[..n];
+    let (r_lut_16_row, r_lut_16_col) = r_lut_16.split_at(n);
     let eq_16 = build_eq_table_lsb(r_lut_16_row);
-    let col_evals_at_lut16 = eval_committed_cols_with_eq(&committed_cols, &eq_16);
+    let mut cols16 = committed_cols.clone();
+    cols16.push(&q16[live16 - witness.padded_rows..live16]);
+    let mut col_evals_at_lut16 = eval_committed_cols_with_eq(&cols16, &eq_16);
+    drop(q16);
+    let g_top = col_evals_at_lut16.pop().expect("appended G_top");
+    let mle16 = eval_range16_leaf_mle(
+        witness.u_limbs,
+        num_carries,
+        r_lut_16_col,
+        &col_evals_at_lut16,
+        g_top + col_evals_at_lut16[witness.u_limbs],
+    );
+    check_range_leaf(&range16_gkr, &r_lut_16, alpha_16, mle16)?;
 
     // Terminal unified check using the already-folded prover tables (zero extra O(N) sweep!).
     let terminal_g = evaluate_unified_terminal(
@@ -425,6 +459,14 @@ fn prove_window(
         let row_pt = r_lut_14[..n].to_vec();
         let eq14 = build_eq_table_lsb(&row_pt);
         let evals14 = eval_committed_cols_with_eq(&committed_cols, &eq14);
+        let mle14 = eval_range14_leaf_mle(
+            witness.regime,
+            witness.u_limbs,
+            num_carries,
+            &r_lut_14[n..],
+            &evals14,
+        );
+        check_range_leaf(&proof14, &r_lut_14, alpha_14, mle14)?;
         (Some(proof14), Some(row_pt), Some(eq14), evals14)
     };
 
@@ -549,11 +591,67 @@ pub fn verify_windowed_bf16_rounding(
     finish(transcript, ch, c, r_pcs, &claims)
 }
 
+impl SuccinctRoundingProof {
+    /// Check all variable-sized algebraic records before constructing output
+    /// tables. Returns the implied number of committed witness columns.
+    pub fn checked_column_count(&self) -> Result<usize, IrError> {
+        self.regime.check_span(self.k_width)?;
+        let (q16_len, q14_len) =
+            self.regime
+                .lookup_lengths(self.live_rows, self.carry_depth, self.u_limbs)?;
+        let padded_rows = self.live_rows.next_power_of_two();
+        let n = padded_rows.ilog2() as usize;
+        let num_carries = self.carry_depth - 1;
+        let expected_cols = self.u_limbs
+            + 2
+            + match self.regime {
+                CarryRegime::Narrow16 => num_carries,
+                CarryRegime::Wide23 => 2 * num_carries,
+            };
+        if self.unified_rounds.len() != n
+            || self.fold_rounds.len() != n
+            || self.col_evals_at_s.len() != expected_cols
+            || self.col_evals_at_lut16.len() != expected_cols
+        {
+            return Err(invalid("succinct rounding proof vector length mismatch"));
+        }
+
+        if (q14_len == 0) != self.range14_gkr.is_none() {
+            return Err(invalid(
+                "unexpected presence or absence of range_14 GKR proof",
+            ));
+        }
+        if (q14_len == 0 && !self.col_evals_at_lut14.is_empty())
+            || (q14_len > 0 && self.col_evals_at_lut14.len() != expected_cols)
+        {
+            return Err(invalid("range_14 column evaluation count mismatch"));
+        }
+
+        let valid_tree = |tree: &RangeLookupGkrProof, length: usize| {
+            tree.layers.len() == length.ilog2() as usize
+                && tree
+                    .layers
+                    .iter()
+                    .enumerate()
+                    .all(|(depth, l)| l.rounds.len() == depth)
+        };
+        if !valid_tree(&self.range16_gkr, q16_len)
+            || self
+                .range14_gkr
+                .as_ref()
+                .is_some_and(|tree| !valid_tree(tree, q14_len))
+        {
+            return Err(invalid("invalid rounding fraction tree dimensions"));
+        }
+        Ok(expected_cols)
+    }
+}
+
 fn validate_window(
     proof: &SuccinctRoundingProof,
     oracle: &dyn RoundingOutputOracle,
 ) -> Result<(), IrError> {
-    proof.regime.check_span(proof.k_width)?;
+    proof.checked_column_count()?;
     let (q16_len, q14_len) =
         proof
             .regime
@@ -562,33 +660,6 @@ fn validate_window(
     if oracle.padded_rows() != padded_rows || oracle.u_limbs() != proof.u_limbs {
         return Err(invalid("proof and oracle geometry mismatch"));
     }
-    let n = padded_rows.ilog2() as usize;
-    let num_carries = proof.carry_depth - 1;
-    let expected_cols = proof.u_limbs
-        + 2
-        + match proof.regime {
-            CarryRegime::Narrow16 => num_carries,
-            CarryRegime::Wide23 => 2 * num_carries,
-        };
-    if proof.unified_rounds.len() != n
-        || proof.fold_rounds.len() != n
-        || proof.col_evals_at_s.len() != expected_cols
-        || proof.col_evals_at_lut16.len() != expected_cols
-    {
-        return Err(invalid("succinct rounding proof vector length mismatch"));
-    }
-
-    if (q14_len == 0) != proof.range14_gkr.is_none() {
-        return Err(invalid(
-            "unexpected presence or absence of range_14 GKR proof",
-        ));
-    }
-    if (q14_len == 0 && !proof.col_evals_at_lut14.is_empty())
-        || (q14_len > 0 && proof.col_evals_at_lut14.len() != expected_cols)
-    {
-        return Err(invalid("range_14 column evaluation count mismatch"));
-    }
-
     // Reconstruct and authenticate committed multiplicity histograms before lookup challenges.
     let mu_16 = decode_sparse_mu(&proof.mu_16_sparse, RANGE16_TABLE_LEN, q16_len)?;
     let mu_14 = decode_sparse_mu(&proof.mu_14_sparse, RANGE14_TABLE_LEN, q14_len)?;
