@@ -331,3 +331,21 @@ The skill's 100x rung remains open. All estimates below are
   negative controls and five resident host tests passed including negative
   words, even ties, interior and open-open cells in both carry regimes.
   GPU execution remains **unverified**.
+
+### 2026-12-12 · brr/session-rounding · resident multi-point fold
+
+- The next host pass after the resident descents rebuilds three equality
+  tables per window, batches all columns, and streams two Ext16 vectors
+  through 21 quadratic rounds. The opening then scans the columns again.
+  The inventory has 4,032 windows in 336 tiles. Hypothesis before coding
+  (DerivedRoofline, measured_hardware_claims_permitted=false). Reuse
+  w_batched after the final challenge, combine its high coordinates in
+  the same HBM allocation and return only the low coefficients plus
+  messages. For 20 equal windows of 2^21 cells with 16 columns, replace
+  5 GiB of live host folding state and the second 2.5 GiB M31 pass with
+  one 2.5 GiB upload and at most 64 MiB + 56 KiB of downloads. Aim for
+  21 lockstep message transfers instead of 420 one-window handshakes,
+  with exactly the same messages, independent denominator checks,
+  roots, rejection points and subsequent challenge. No GPU timing
+  prediction before calibration. Keep the existing host path for
+  small, mixed-height and unsupported geometries.
