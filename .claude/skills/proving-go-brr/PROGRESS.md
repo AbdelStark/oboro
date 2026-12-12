@@ -563,3 +563,25 @@ The skill's 100x rung remains open. All estimates below are
   D,E / cubic contributions and terminal fields, no new host traffic,
   and zero spills. Counts only, DerivedRoofline with
   measured_hardware_claims_permitted=false.
+- Results, 2026-12-12. The complete 14-template v4 synthetic rerun
+  (578a9d0) gives 14,885,634,264 B with the same conservative framing
+  allowance, down 298,885,120 B from v3. This is 10.645× projected vs
+  10116. Identical 10,425,717,464 OBRY bytes. All 14 replays and their
+  witness rejections passed. See windowed-bf16-v4-inventory-cpu.json.
+  Neither this nor a CPU byte kernel timing is a GPU score.
+- Factored selector replay was the larger host win. EPYC-Milan, d=21,
+  U=5, depth 12, 4 paired runs, median 199.55 to 5.85 ms, identical
+  SHA-512 over ten selector outputs. See factored-selectors-offline.json.
+  CPU-backed transcript parity includes all 16 device calls. 167 controls
+  pass including wrong terminal columns, shape and failed transfer. The
+  4×4 byte loop cleared 120 GMAC/s in seven contended spot checks, but
+  power/clock variation prevents a speed claim from that run.
+- Next bet (RFC-0019). Most mandatory SHA-512 input comes from the
+  fresh witness codeword. Cap its expansion at 2× and recover some of
+  the query bytes by re-optimizing the weight tail. Keep the registered
+  L0 geometry, 1,500 draws, salts and root. Predict 50% fewer witness
+  L0 evaluations at fixed width and ~216 MB smaller aggregate weight
+  openings. Aim for < 15,845,739,520 B after the rate tradeoff. This
+  is DerivedRoofline with measured_hardware_claims_permitted=false.
+  Require independent rational composition, replays and changed-schedule
+  rejections. Compare real proof lengths before choosing another codec.

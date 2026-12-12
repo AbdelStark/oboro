@@ -266,3 +266,11 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
   and 45.85 ms on M4 Max per 256 MiB, from 4,073.8 and 3,416.8 ms.
   This is the exact original stream, including 16 OS rekeys per draw.
   Include this cost in issuance and do not infer device time from it.
+- Factoring a Boolean equality vector at 11 low bits preserved the
+  public selectors including exactly Boolean challenges. At d=21 the
+  independent check took 5.85 ms instead of 199.55 ms on EPYC-Milan
+  with 5 residual limbs. Do not remove authentication to save time.
+- The 14-template synthetic inventory and the first 480 actual outputs
+  agree closely on OBRY bytes. They can differ in carry depth and
+  Narrow16 versus Wide23, which changes both GKR and the witness PCS.
+  The actual release and independent replay decide the size milestone.
