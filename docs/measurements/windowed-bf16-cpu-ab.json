@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "agent-dev-01",
+  "cpus": 16,
+  "gpu": null,
+  "job_id": null,
+  "date_utc": "2026-12-12",
+  "rustc": "1.100.1",
+  "host": {
+    "cpu_model": "AMD EPYC-Milan Processor",
+    "target_cpu": "native",
+    "sha512_backend": "simd-sha512",
+    "logical_cpus": 16
+  },
+  "hardware_gates": "unverified",
+  "rustflags": "-C target-cpu=native",
+  "kind": "windowed_bf16_cpu_ab",
+  "command": "cargo run --offline --locked --release -p oboro --features proving,simd-sha512 --example succinct_rounding_bench -- --activation-fixture docs/measurements/llama31-8b-layer0-q/input.bf16 --positions 2048 --window-log 16",
+  "scope": "CPU surrogate. Four 512-position RFC-0017 receipts versus one four-window receipt over the same 2048x128 served words, K=4096. Prover timer includes test salt generation, window construction, both PCSes and serialization. Excludes weight registration, generation, contractions, and storage. Verifier includes frame pins. Shared-process RSS includes setup and both modes.",
+  "order": "AB BA AB BA, separate first. Quiet host. Same deterministic inputs. Every receipt verified, and SHA-512 of the concatenated OBRY frames agreed within every pair.",
+  "runs": [
+    {
+      "commit": "7e083c997a2360849efe76fa966ba61dce249262",
+      "git_dirty": false,
+      "max_rss_kib": 586488,
+      "separate": {
+        "positions": 2048,
+        "rows": 128,
+        "k": 4096,
+        "window_log": 16,
+        "windows": 4,
+        "obry": 355986,
+        "obrs": 6125878,
+        "obpo": 14214073,
+        "bytes": 20695937,
+        "interactive_bits": 372.44,
+        "sha512": "c80f8ca330a120d6bed7ad26150c1ec841afca4b097e5b4490265db141cf370cc73911cca07033d0413d56250ca4be1102422539330abbc16b6f89184a44ae59",
+        "prove_ms": [
+          1678.416,
+          1534.031,
+          1517.86,
+          1534.035
+        ],
+        "median_prove_ms": 1534.033,
+        "verify_ms": [
+          317.479,
+          316.871,
+          322.39,
+          319.291
+        ],
+        "median_verify_ms": 318.385
+      },
+      "stacked": {
+        "positions": 2048,
+        "rows": 128,
+        "k": 4096,
+        "window_log": 16,
+        "windows": 4,
+        "obry": 355986,
+        "obrs": 2559281,
+        "obpo": 3569077,
+        "bytes": 6484344,
+        "interactive_bits": 374.08,
+        "sha512": "529d59502fc5585c9009af13f118761372faf7c8d3b8f4cdf5078e5dd0c7bb7eeaf9833afd5bd6102652052507c1fb7cdd3fed36df8da8d534aac4eee436d2cb",
+        "prove_ms": [
+          1460.372,
+          1438.243,
+          1443.124,
+          1453.708
+        ],
+        "median_prove_ms": 1448.416,
+        "verify_ms": [
+          146.078,
+          147.31,
+          146.883,
+          147.534
+        ],
+        "median_verify_ms": 147.0965
+      }
+    }
+  ]
+}

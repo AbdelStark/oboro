@@ -230,3 +230,13 @@ The skill's 100x rung remains open. All estimates below are
   hashing instead of three simultaneous copies and a vector per leaf.
   Predict a 2x reduction in peak RSS of the L0 helper. Keep identical
   SHA-512 roots, selected columns and proof bytes under fixed salts.
+
+| Date | Candidate | CPU measurement | Hardware gates | Reflection |
+| --- | --- | --- | --- | --- |
+| 2026-12-12 | RFC-0017, 7e083c9 | [Layer-0 fixture](../../../docs/measurements/windowed-bf16-cpu-ab.json), P=2048, R=128, K=4096, four windows. Separate → stacked receipts 20,695,937 → 6,484,344 B (3.19x), proving 1,534.03 → 1,448.42 ms, verification 318.39 → 147.10 ms, medians of four alternating pairs. | **unverified**. No reachable H100. All receipts verified. Follow-up 249472a passed 160 controls and seven CPU parity tests. | Exceeded the 2x byte prediction vs separate openings. A single unpartitioned v2 proof is still smaller on the small fixture where range limits allow one. Next reduce memory and traffic on the large L0 stack. |
+
+- GPU changes remain unverified. [Generator](../../../docs/measurements/generator-attention-offline.json)
+  and [issuer](../../../docs/measurements/issuer-kernels-offline.json) static
+  compiler records give resource usage only. Single-transcript GKR descent
+  matched the CPU oracle through the next challenge. A malicious sibling
+  swap at the last layer now fails the issuer's MLE check.

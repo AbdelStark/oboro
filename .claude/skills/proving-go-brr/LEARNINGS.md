@@ -213,3 +213,12 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
   its column padding. At 2^26 padded rows even a four-column table fails.
   Bound geometry before allocating cells. Use balanced windows so a short
   last group cannot force every stacked PCS strip down to one position.
+- Four 512-position receipts repeat 14,214,073 bytes of weight openings
+  on the 128-row layer-0 surrogate. A common output point reduces them
+  to one 3,569,077-byte opening. The verification gain is much larger
+  than the proving gain. This comparison only isolates the cost of
+  partitioning. Use the complete five-request session for a CO-9 claim.
+- A fraction join is symmetric. Checking all its cubic endpoints still
+  admits reversed final children from a faulty backend. Compare the
+  ordered mixture against the folded witness claim before returning it.
+  The range-16 G_top row can ride along with the existing column fold.
