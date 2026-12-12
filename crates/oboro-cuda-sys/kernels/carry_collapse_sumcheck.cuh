@@ -149,37 +149,16 @@ __device__ __forceinline__ void interp63_to_smem16(const uint32_t sm63[64], uint
     __syncthreads();
 }
 
-// Explicit scalar helpers for each evaluation point t in {0, 2, 3} across __syncthreads()
-// barriers: passing scalar registers avoids any local-array indexing across barriers so
-// nvcc/ptxas is guaranteed to keep all values in registers (0 B lmem / 0 B spill).
-__device__ __forceinline__ void accumulate_inner_aux_pt(
-    const uint32_t sm_inner_pt[64], uint32_t sm_prod[16],
-    uint32_t acc_lo_pt[64], uint32_t acc_mid_pt[64], uint32_t acc_hi_pt[64],
-    unsigned tid, unsigned t_toom, unsigned k_kara, uint32_t ax_v) {
-    interp63_to_smem16(sm_inner_pt, sm_prod);
-    if (tid < 63u) {
-        const uint32_t inner_c = eval63_coord(sm_prod, t_toom, k_kara);
-        sm_acc_add_u64(acc_lo_pt[tid], acc_mid_pt[tid], acc_hi_pt[tid],
-                       uint64_t{ax_v} * inner_c);
+// Each active lane consumes all 63 coordinates of its own product before
+// replacing them with the 16 field limbs. Pitch 63 (mod 32 = -1) assigns
+// distinct shared banks to parallel interpolators reading the same coordinate.
+// The caller synchronizes the CTA before and after the in-place conversion.
+__device__ __forceinline__ void unified_interpolate(uint32_t rows[][63], unsigned count) {
+    const unsigned tid = threadIdx.x;
+    if (tid < count) {
+        const Ext16 product = interp63_from_smem(rows[tid]);
+        store_ext16(rows[tid], product);
     }
-    __syncthreads();
-}
-
-__device__ __forceinline__ void accumulate_cc_pt(
-    uint32_t sm_tmp63[64], uint32_t sm_prod[16],
-    uint32_t acc_lo_pt[64], uint32_t acc_mid_pt[64], uint32_t acc_hi_pt[64],
-    unsigned tid, unsigned t_toom, unsigned k_kara,
-    uint32_t ax_v, uint32_t one63, uint32_t hc_v) {
-    if (tid < 63u) {
-        sm_tmp63[tid] = mul(ax_v, sub(ax_v, one63));
-    }
-    interp63_to_smem16(sm_tmp63, sm_prod);
-    if (tid < 63u) {
-        const uint32_t pcc = eval63_coord(sm_prod, t_toom, k_kara);
-        sm_acc_add_u64(acc_lo_pt[tid], acc_mid_pt[tid], acc_hi_pt[tid],
-                       uint64_t{hc_v} * pcc);
-    }
-    __syncthreads();
 }
 
 __device__ __forceinline__ void accumulate_gkr_internal_pt(
@@ -574,23 +553,24 @@ void oboro_cc_unified_cubic_sm90(const uint32_t* ext_tables, const uint32_t* wit
     const unsigned k_kara = tid % 9u;
     const uint32_t one63 = eval63_one(t_toom, k_kara);
 
-    // Up to 18 streams x 64 lanes Acc96 in SMEM (13.82 KB) -> zero register spills!
-    __shared__ uint32_t acc_lo[18][64];
-    __shared__ uint32_t acc_mid[18][64];
-    __shared__ uint32_t acc_hi[18][64];
+    // 63 Toom/Karatsuba coordinates per product. The low plane also holds
+    // the final field limbs after all Acc96 updates have finished.
+    __shared__ uint32_t acc_lo[18][63];
+    __shared__ uint32_t acc_mid[18][63];
+    __shared__ uint32_t acc_hi[18][63];
     __shared__ uint32_t lin_slot6[3][16];
     __shared__ uint32_t sm_a[32];
     __shared__ uint32_t sm_b[32];
     __shared__ uint32_t sm_aux[32];
-    __shared__ uint32_t sm_tmp63[64];
-    __shared__ uint32_t sm_prod[16];
-    __shared__ uint32_t sm_inner[3][64];
+    __shared__ uint32_t products[6][63];
 
     const unsigned num_streams = is_v3 ? 18u : 15u;
-    for (unsigned s = 0u; s < num_streams; ++s) {
-        acc_lo[s][tid] = 0u;
-        acc_mid[s][tid] = 0u;
-        acc_hi[s][tid] = 0u;
+    if (tid < 63u) {
+        for (unsigned s = 0u; s < num_streams; ++s) {
+            acc_lo[s][tid] = 0u;
+            acc_mid[s][tid] = 0u;
+            acc_hi[s][tid] = 0u;
+        }
     }
     if (tid < 48u) {
         lin_slot6[tid / 16u][tid % 16u] = 0u;
@@ -822,63 +802,73 @@ void oboro_cc_unified_cubic_sm90(const uint32_t* ext_tables, const uint32_t* wit
                 }
             }
 
-            // Store reduced inner[0..2] coordinates into SMEM, then interpolate & multiply by aux.
+            // Interpolate six independent quadratic factors together, then
+            // multiply by h_cc (streams 9..11) or aux (12..14) at t = 0,2,3.
             if (tid < 63u) {
-                sm_inner[0][tid] = in0.reduce();
-                sm_inner[1][tid] = in1.reduce();
-                sm_inner[2][tid] = in2.reduce();
+                products[0][tid] = mul(ax0, sub(ax0, one63));
+                products[1][tid] = mul(ax2, sub(ax2, one63));
+                products[2][tid] = mul(ax3, sub(ax3, one63));
+                products[3][tid] = in0.reduce();
+                products[4][tid] = in1.reduce();
+                products[5][tid] = in2.reduce();
             }
-            accumulate_inner_aux_pt(sm_inner[0], sm_prod, acc_lo[12], acc_mid[12], acc_hi[12],
-                                    tid, t_toom, k_kara, ax0);
-            accumulate_inner_aux_pt(sm_inner[1], sm_prod, acc_lo[13], acc_mid[13], acc_hi[13],
-                                    tid, t_toom, k_kara, ax2);
-            accumulate_inner_aux_pt(sm_inner[2], sm_prod, acc_lo[14], acc_mid[14], acc_hi[14],
-                                    tid, t_toom, k_kara, ax3);
-
-            // Cubic h_cc * (aux * (aux - 1)) -> acc_cc (streams 9, 10, 11)
-            load_pair32(ext_tables + 5u * ext_stride + off_ext, sm_a);
-            uint32_t hc0 = 0u, hc2 = 0u, hc3 = 0u;
-            eval63_pair_023(sm_a, t_toom, k_kara, hc0, hc2, hc3);
-            accumulate_cc_pt(sm_tmp63, sm_prod, acc_lo[9], acc_mid[9], acc_hi[9],
-                             tid, t_toom, k_kara, ax0, one63, hc0);
-            accumulate_cc_pt(sm_tmp63, sm_prod, acc_lo[10], acc_mid[10], acc_hi[10],
-                             tid, t_toom, k_kara, ax2, one63, hc2);
-            accumulate_cc_pt(sm_tmp63, sm_prod, acc_lo[11], acc_mid[11], acc_hi[11],
-                             tid, t_toom, k_kara, ax3, one63, hc3);
+            // Warp 1 stages h_cc while warp 0 interpolates. The first barrier
+            // also protects previous readers of sm_a in the limb loop.
+            __syncthreads();
+            unified_interpolate(products, 6u);
+            if (tid >= 32u) {
+                const uint32_t v = ext_tables[5u * ext_stride + off_ext + (tid - 32u)];
+                check_canonical(v);
+                sm_a[tid - 32u] = v;
+            }
+            __syncthreads();
+            if (tid < 63u) {
+                uint32_t hc0, hc2, hc3;
+                eval63_pair_023(sm_a, t_toom, k_kara, hc0, hc2, hc3);
+                const uint32_t factors[6] = {hc0, hc2, hc3, ax0, ax2, ax3};
+                #pragma unroll
+                for (unsigned i = 0u; i < 6u; ++i) {
+                    const uint32_t p = eval63_coord(products[i], t_toom, k_kara);
+                    const unsigned s = 9u + i;
+                    sm_acc_add_u64(acc_lo[s][tid], acc_mid[s][tid], acc_hi[s][tid],
+                                   uint64_t{factors[i]} * p);
+                }
+            }
+            // The next pair load synchronizes both warps before products is reused.
         }
     }
 
-    // Interpolate all active streams (15 for Stage A/v1, 18 for Stage B v3) once per CTA
-    // and atomically accumulate into out_acc.
+    // The same lane owns each Acc96 coordinate through this final reduction.
+    // Interpolate all 15 or 18 streams at once, then emit contiguous limbs.
+    if (tid < 63u) {
+        for (unsigned s = 0u; s < num_streams; ++s) {
+            acc_lo[s][tid] = sm_acc_reduce(acc_lo[s][tid], acc_mid[s][tid], acc_hi[s][tid]);
+        }
+    }
     __syncthreads();
-    for (unsigned s = 0u; s < num_streams; ++s) {
-        if (tid < 63u) {
-            sm_tmp63[tid] = sm_acc_reduce(acc_lo[s][tid], acc_mid[s][tid], acc_hi[s][tid]);
+    unified_interpolate(acc_lo, num_streams);
+    __syncthreads();
+    for (unsigned i = tid; i < num_streams * 16u; i += 64u) {
+        const unsigned s = i / 16u, limb = i % 16u;
+        uint32_t val = acc_lo[s][limb];
+        if (!is_v3 && s >= 12u) {
+            val = sub(val, lin_slot6[s - 12u][limb]);
+        } else if (is_v3 && s < 3u) {
+            val = add(val, lin_slot6[s][limb]);
         }
-        interp63_to_smem16(sm_tmp63, sm_prod);
-        if (tid < 16u) {
-            uint32_t val = sm_prod[tid];
-            if (!is_v3 && s >= 12u && s < 15u) {
-                val = sub(val, lin_slot6[s - 12u][tid]);
-            } else if (is_v3 && s < 3u) {
-                val = add(val, lin_slot6[s][tid]);
-            }
-            atomic_add_m31(out_acc + s * 16u + tid, val);
-        }
-        __syncthreads();
+        atomic_add_m31(out_acc + i, val);
     }
+    __syncthreads();
 
     // CWE-14 resistant SMEM wipe before exit.
-    cc_volatile_zero_u32<18u * 64u>(acc_lo);
-    cc_volatile_zero_u32<18u * 64u>(acc_mid);
-    cc_volatile_zero_u32<18u * 64u>(acc_hi);
+    cc_volatile_zero_u32<18u * 63u>(acc_lo);
+    cc_volatile_zero_u32<18u * 63u>(acc_mid);
+    cc_volatile_zero_u32<18u * 63u>(acc_hi);
     cc_volatile_zero_u32<3u * 16u>(lin_slot6);
     cc_volatile_zero_u32<32u>(sm_a);
     cc_volatile_zero_u32<32u>(sm_b);
     cc_volatile_zero_u32<32u>(sm_aux);
-    cc_volatile_zero_u32<64u>(sm_tmp63);
-    cc_volatile_zero_u32<16u>(sm_prod);
-    cc_volatile_zero_u32<3u * 64u>(sm_inner);
+    cc_volatile_zero_u32<6u * 63u>(products);
     __syncthreads();
 }
 
