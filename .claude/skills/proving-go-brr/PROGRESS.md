@@ -1012,3 +1012,16 @@ CO-9.
   fixture charges more to witness PCS than to rounding. In the actual
   one-lane release at 41e1b79 the order is reversed. Check whether
   concurrency helps before spending more time on isolated trees.
+
+### 2026-12-12 · Compare three and six issuer processes on equal work
+
+At 506485e, layer zero in isolation took 69.28 s and layers zero,
+one and two together took 86.63 s. Every one of their 6,400 claims
+frames matched the published output, including the repeated layer.
+The apparent 2.40× throughput ratio compares different layer sets.
+Run layers 0–5 as two groups of three and as one group of six in
+the same allocation. Check every frame again and track host and GPU
+memory. At best the six-process schedule could halve time. Expect
+≥15% less time if MPS can still overlap the many short messages.
+Keep the lower count if the benefit is marginal. Partial releases
+are unverified. DerivedRoofline, measured_hardware_claims_permitted=false.
