@@ -956,3 +956,22 @@ per revision combines both changes. It measures the entire verifier
 and cannot isolate the first-pass prediction. The result qualifies
 the receiver only. No prover rung. Profile the two product trees and
 the host query buffers next.
+
+### 2026-12-12 · Recheck the critical path on real prompt and decode rows
+
+An isolated tile with synthetic weights runs most of the opening path
+on the host. Full-session job 2042 instead charged 77.23 worker-s per
+reply to witness commitment and opening combined and 340.61 to the
+rounding proof. The first layer alone used 88.02 worker-s for ten tiles.
+Even an infinitely fast opening phase would leave the full run's 72.64 s
+of device contraction time, before encoding or generation.
+
+Measure one layer from a fresh exact capture with the combined changes.
+Compare the original and revised issuer and check every output frame
+against the released data. Independently try three lanes on disjoint
+real layers under MPS. Three lanes can at best divide elapsed issuance
+by three. Predict at least a 1.4× increase in tiles per second versus a
+single lane if the device has headroom, with identical claims and fresh
+salts. Inspect prefill and decode kernels too. The full five-request
+session must pass separately. DerivedRoofline,
+measured_hardware_claims_permitted=false.
