@@ -365,3 +365,24 @@ The skill's 100x rung remains open. All estimates below are
   remains **unverified**. The pre-fold five-session CUDA thread mock
   completed, including the independent range bound at ba6e420. See
   resident-unified-offline.json for transfer, register and cleanup data.
+
+### 2026-12-12 · brr/session-rounding · decode and prefill concurrency
+
+- Historical job 10277 spent 48.54 s generating five replies concurrently
+  with issue. Generation now precedes the experimental issuer. The previous
+  measured prefill and decode components were about 14 and 22 s, leaving
+  about 12 s in other work. Under the old profile even eliminating decode
+  gives at most 1.84x generation speed. Test the two largest remaining
+  data-parallel paths. A five-row FP64 Tensor Core decode tile should
+  use one weight fragment across all five requests instead of five
+  scalar reduction streams. Attention split over key tiles and output
+  heads can raise the grid from 40 to about 240 and 160 blocks. Retain
+  conservative certification and exact ambiguity resolution. Hypothesis
+  for hardware testing only: target 2x faster decode, subject to complete
+  capture parity and no ptxas spills in the hot path. The model still
+  reads at least 7.67 TB per 511 decode steps (DerivedRoofline,
+  measured_hardware_claims_permitted=false).
+- For a separate prefill ablation, 256-position chunks reduce modeled
+  Ozaki slab products from 1,216 to 756 without one synchronous 14.1 GB
+  host transfer. Compare 128, 256 and 512 on device. No generator
+  timing claim until a complete frozen allocation.
