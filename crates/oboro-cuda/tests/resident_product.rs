@@ -33,7 +33,11 @@ fn resident_products_match_cpu_and_release_slots() {
     ));
     drop(block);
 
-    for depth in 1..=7 {
+    // At depth 16 the last layer has 16,384 leaf terms, followed by
+    // 8,192 fused M31 quartets and 4,096 fused Ext16 quartets. All revisit
+    // their grid-stride loops at the 1,024-block cap. Use dense suffixes
+    // there so each pass contributes to the checked message.
+    for depth in (1..=7).chain([16]) {
         let n = 1usize << depth;
         let q = (0..n)
             .map(|i| match i % 4 {
@@ -55,8 +59,8 @@ fn resident_products_match_cpu_and_release_slots() {
             if layer != 0 {
                 let point = (0..layer)
                     .map(|i| match i % 4 {
-                        1 => F::ZERO,
-                        2 => F::ONE,
+                        1 if depth < 16 => F::ZERO,
+                        2 if depth < 16 => F::ONE,
                         _ => scalar(i + 11 * layer),
                     })
                     .collect::<Vec<_>>();
