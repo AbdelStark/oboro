@@ -349,7 +349,7 @@ impl RegisteredSlot<'_> {
                 &source.packed,
                 &source.tree,
                 &(&source, gpu),
-                &mut OsCsprng::new()?,
+                &mut singleton_tiles::salt_rng()?,
                 &limits,
             )?;
             counts.tile_timings.openings += start.elapsed();

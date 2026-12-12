@@ -12,6 +12,9 @@
     doc = "\n\n```\nuse oboro_core::secret::DeterministicTestRng;\nlet _fixture = DeterministicTestRng::new([7; 64]);\n```"
 )]
 
+mod bulk;
+
+use crate::sha512::{ScalarSha512, Sha512Compress};
 use crate::{ErrorCode, ExtensionField, OboroErrorCode, Redacted, Sha512, M31, M31_PRIME};
 use oboro_zeroize::zeroize_bytes;
 use std::{fmt, io};
@@ -109,7 +112,16 @@ impl CounterStream {
     fn fill_with(
         &mut self,
         dst: &mut [u8],
+        reseed: impl FnMut(&[u8; 64], &mut [u8; 64]) -> Result<(), EntropyError>,
+    ) -> Result<(), EntropyError> {
+        self.fill::<ScalarSha512>(dst, reseed, false)
+    }
+
+    fn fill<C: Sha512Compress>(
+        &mut self,
+        dst: &mut [u8],
         mut reseed: impl FnMut(&[u8; 64], &mut [u8; 64]) -> Result<(), EntropyError>,
+        parallel: bool,
     ) -> Result<(), EntropyError> {
         if dst.is_empty() {
             return Ok(());
@@ -136,6 +148,22 @@ impl CounterStream {
                 return Ok(());
             }
             if self.offset == BLOCK_BYTES {
+                if parallel {
+                    let available = (REKEY_BLOCKS - self.counter) as usize * BLOCK_BYTES;
+                    let bytes = available.min(dst.len() - written);
+                    let count = bytes / bulk::GROUP * bulk::GROUP;
+                    if count != 0 {
+                        let start = self.counter;
+                        self.counter += (count / BLOCK_BYTES) as u128;
+                        let out = &mut dst[written..written + count];
+                        if let Err(error) = bulk::fill::<C>(self.key.expose_secret(), start, out) {
+                            zeroize_bytes(dst);
+                            return Err(error.into());
+                        }
+                        written += count;
+                        continue;
+                    }
+                }
                 keyed_block(
                     self.key.expose_secret(),
                     OUTPUT_DOMAIN,
@@ -419,6 +447,67 @@ mod tests {
         assert_eq!(reseeds, 1);
         assert_eq!(both[..64], expected_block(&[0; 64], REKEY_BLOCKS - 1));
         assert_eq!(both[64..], expected_block(&[2; 64], 0));
+    }
+
+    #[test]
+    #[cfg(not(miri))]
+    fn parallel_groups_match_independent_hmac_across_partials_and_rekey() {
+        let mut stream = CounterStream::empty();
+        *stream.key.expose_secret_mut() = std::array::from_fn(|i| i as u8);
+        stream.counter = REKEY_BLOCKS - 8783;
+        let mut output = vec![0; (8783 + 85) * BLOCK_BYTES - 7];
+        let mut reseeds = 0;
+        let mut rekey = |_: &[u8; 64], next: &mut [u8; 64]| {
+            reseeds += 1;
+            *next = [2; 64];
+            Ok(())
+        };
+        let (prefix, rest) = output.split_at_mut(13);
+        stream
+            .fill::<ScalarSha512>(prefix, &mut rekey, true)
+            .unwrap();
+        stream.fill::<ScalarSha512>(rest, rekey, true).unwrap();
+        assert_eq!(reseeds, 1);
+        assert_eq!((stream.counter, stream.offset), (85, 57));
+        // Python hashlib.sha512 over concatenated hmac.digest(..., "sha512") outputs.
+        let digest: String = crate::sha512(&output)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(
+            digest,
+            concat!(
+                "8ff9d7d626b869a6efffbd4d2497369a3c572b92b0b84338e88830206535479d",
+                "21d0af1c9d523e8fb0759b25d5fceee8d10493b440d68e148c89e206fe6aee1a"
+            )
+        );
+    }
+
+    #[test]
+    fn bulk_rekey_failure_scrubs_even_at_exact_epoch_end() {
+        let mut stream = CounterStream::empty();
+        stream.counter = REKEY_BLOCKS - 8;
+        let mut dst = [99; 8 * BLOCK_BYTES];
+        let fail = |_: &[u8; 64], _: &mut [u8; 64]| {
+            Err(io::Error::from(io::ErrorKind::UnexpectedEof).into())
+        };
+        assert!(stream.fill::<ScalarSha512>(&mut dst, fail, true).is_err());
+        assert_eq!(dst, [0; 8 * BLOCK_BYTES]);
+        assert_eq!((stream.counter, stream.offset), (REKEY_BLOCKS, BLOCK_BYTES));
+        assert!(stream.fill::<ScalarSha512>(&mut dst, fail, true).is_err());
+        stream
+            .fill::<ScalarSha512>(
+                &mut dst,
+                |_, next| {
+                    *next = [3; 64];
+                    Ok(())
+                },
+                true,
+            )
+            .unwrap();
+        for (i, block) in dst.chunks_exact(BLOCK_BYTES).enumerate() {
+            assert_eq!(block, expected_block(&[3; 64], i as u128));
+        }
     }
 
     #[test]

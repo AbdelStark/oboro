@@ -19,17 +19,19 @@ fn count(level: &oboro::pcs::LigeritoLevelSpec) -> usize {
     1usize << (level.log_cols + level.blowup_bits)
 }
 
-fn fresh_salts(rng: &mut OsCsprng, leaves: usize) -> Result<Vec<[u8; 64]>> {
-    let mut salts = vec![[0u8; 64]; leaves];
-    rng.fill_bytes(salts.as_flattened_mut())?;
-    Ok(salts)
+pub(super) fn salt_rng() -> Result<impl EntropySource> {
+    #[cfg(not(feature = "simd-sha512"))]
+    use oboro::core::sha512::ScalarSha512 as Compressor;
+    #[cfg(feature = "simd-sha512")]
+    use oboro_sha512_simd::RuntimeSha512 as Compressor;
+    Ok(OsCsprng::parallel::<Compressor>()?)
 }
 
 pub(super) fn successor_salts(anchor: &Bf16ProjectionAnchor) -> Result<Vec<Vec<[u8; 64]>>> {
-    let mut rng = OsCsprng::new()?;
+    let mut rng = salt_rng()?;
     anchor.levels[1..]
         .iter()
-        .map(|l| fresh_salts(&mut rng, count(l)))
+        .map(|l| Ok(oboro::prover::sample_leaf_salts(&mut rng, count(l))?))
         .collect()
 }
 
@@ -76,7 +78,7 @@ pub(super) fn register_tile(
     salt_path: &Path,
 ) -> Result<Bf16ProjectionAnchor> {
     check_tile(&template, raw_tile)?;
-    let salts = fresh_salts(&mut OsCsprng::new()?, count(&template.levels[0]))?;
+    let salts = oboro::prover::sample_leaf_salts(&mut salt_rng()?, count(&template.levels[0]))?;
     persist_salts(salt_path, &salts)?;
     let source = Bf16ResidentSource::build(
         backend,

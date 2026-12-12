@@ -416,3 +416,30 @@ fn compress_four_streams_rejects_short_lane() {
     let short = [0u8; 255];
     RuntimeSha512::compress_four_streams(&mut states, [&full, &full, &short, &full], 2);
 }
+
+#[cfg(unix)]
+#[test]
+#[ignore = "interleaved throughput comparison for 2^22 fresh 64-byte salts"]
+fn fresh_salt_draws() {
+    use oboro_core::{EntropySource, OsCsprng, Redacted};
+    use std::time::Instant;
+
+    fn draw(mut rng: impl EntropySource) -> u128 {
+        let mut salts = Redacted::new(vec![[0u8; 64]; 1 << 22]);
+        let start = Instant::now();
+        rng.fill_bytes(salts.expose_secret_mut().as_flattened_mut())
+            .unwrap();
+        std::hint::black_box(salts.expose_secret());
+        start.elapsed().as_micros()
+    }
+
+    println!("backend {}", RuntimeSha512::backend().as_str());
+    for parallel in [false, true, true, false].repeat(2) {
+        let us = if parallel {
+            draw(OsCsprng::parallel::<RuntimeSha512>().unwrap())
+        } else {
+            draw(OsCsprng::new().unwrap())
+        };
+        println!("parallel={parallel} time_us={us}");
+    }
+}
