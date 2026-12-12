@@ -18,6 +18,7 @@ pub(super) fn check_size(size: u64, limits: &WireLimits) -> Result<usize, Verify
 
 /// Validate an independently registered recursive source's level schedule,
 /// field budget and minimum compact segment extents before preparing its opening claim.
+/// This preflight counts transmitted bytes. Replay separately bounds the restored segments.
 ///
 /// `l0_layout` may be supplied only for public `SourceKind::M31` sources (`ZK_TV0 == 0`).
 pub fn validate_recursive_geometry_compact<F: ExtensionField>(
@@ -104,7 +105,6 @@ pub(super) fn segment_geometries<F: ExtensionField>(
                 tree_depth: (l.log_cols + l.blowup_bits) as u8,
                 cap_depth: l.cap_depth as u8,
             };
-            g.minimum_extent(limits)?;
             Ok(g)
         })
         .collect()

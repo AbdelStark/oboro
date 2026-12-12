@@ -196,6 +196,10 @@ static inline unsigned __brev(unsigned x) {
     return r;
 }
 
+static inline unsigned long long atomicAdd(unsigned long long* addr, unsigned long long val) {
+    return __atomic_fetch_add(addr, val, __ATOMIC_RELAXED);
+}
+
 template <typename T>
 static inline T atomicCAS(T* addr, T cmp, T val) {
     T expected = cmp;
@@ -208,7 +212,7 @@ struct CtaPool {
     pthread_barrier_t start_bar{};
     pthread_barrier_t end_bar{};
     pthread_barrier_t cta_bar{};
-    pthread_barrier_t warp_bar[8]{};
+    pthread_barrier_t warp_bar[16]{};
     std::vector<std::thread> workers;
     std::function<void()> fn;
     std::atomic<bool> stop{false};

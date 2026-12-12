@@ -292,6 +292,32 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
   has no missing low part when the shift beats the cutoff. Otherwise
   it already fits. Subtract the open-endpoint unit before shifting.
 
+### 2026-12-12 · Carry column allocations
+
+- On agent-dev-01 consuming a signed column into a same-sized M31 vector
+  gives the optimizer a chance to reuse it safely. The 2²¹-row process
+  peak fell by 40.3 MiB, even though the final columns occupy 72 MiB.
+  Filling four columns just to truncate them sets a higher floor.
+- Above the public rounding cell, the last nonzero diagonal determines
+  the final nonzero carry, directly by the terminal equation. Taking
+  its index before allocation removes four zero columns in the ten-digit
+  benchmark. Keep the full width in the fixed-complete regime.
+- Nested vec![vec![0; n]; k] clones the first column. Individual
+  allocations cut initialization by about 32 ms on the 2²¹-row
+  extraction. Record allocator and process context when comparing
+  this effect. A warmed session can reuse pages from prior tiles.
+- Counting both tables per block removed the imbalance between
+  range-16 and range-14. Apply inactive column padding after merging.
+  Each entry, each worker subtotal and the sum fit the same partition
+  bound. Account for the 320 KiB scratch per worker.
+- OpenOpen sums must pass the strict positive integer check before
+  joining the inverse product. Zero flags contribute the identity
+  and stay zero. Unit flags invert to themselves. A swapped pair keeps
+  the product valid. Test the verifier's individual terminal identity.
+- In the existing public builder `force_wide23` prevents carry trimming
+  and escalation. It does not fix the number of residual limbs. Keep
+  confidential shapes and transcript masking separate.
+
 - On 2026-12-12 the available Lucid SXM was h100-sxm-1. Job 2037
   authenticated the four published shards and tokenizer, and checked
   PyTorch 2.6.0+cu124, NumPy 2.1.3 and safetensors 0.5.3 on Hopper.
@@ -327,6 +353,84 @@ Retain the registry, request pins, positions and changed K registry too.
 Always copy a part before applying a tamper. CPU-only Slurm job 2048
 replayed the full 15,008,491,520-byte public receipt on the same host
 as job 2042. Both emitted the same 50,836,502-byte native report.
+
+### H100 single-tile probes with 5,115 positions, 2026-12-12
+
+- Blocking waits remain the default. Spinning shortened product descent
+  but slowed the whole synthetic tile. One 64-bit atomic addition per
+  block and limb removed nearly half the descent time at 1,024 rows.
+  The bound only applies after every block reduces to a canonical
+  residue and contributes once, with at most 1,024 blocks.
+- Add the two host query times within each run before taking a median.
+  At step 2042.19 the result was 295.93 ms. Summing the separate
+  medians gave 291.31 ms in the initial estimate. The difference
+  does not alter the ranking.
+- A fixed-salt tile matches a CPU proof byte for byte. A complete
+  publication must draw fresh salts, compare only its deterministic
+  OBRY frames and verify all openings independently.
+
+### Real windowed layers, job 2042
+
+- On h100-sxm-1 with MPS, moving from three to six issuer processes
+  for the same sixty tiles took 171.63 → 115.32 s. Individual lanes
+  slowed. Compare total wall time on equal work, including head tiles,
+  before setting the default. Six processes used 25.3 GiB sampled GPU
+  memory in this partial test. Full-session peaks can be higher.
+- The cold 1,024-row synthetic arithmetic probe understated the gain on
+  real model layers. Its weight opening ran against host source columns.
+  The actual issuer authenticates resident source trees directly on the
+  device. Real layer zero had 36.69 s left in rounding proofs, 7.14 in
+  witness opening and 6.62 in witness construction at 506485e.
+
+### Real rounding profile, step 2042.48
+
+- The last three product depths (22–24) accounted for 53.21% of
+  resident tree calls on the first real layer of 506485e. The host
+  spent 2.71 s preparing the two query buffers and 0.58 s validating
+  padding. Unified input conversion, field checks and packing took
+  2.99 s. The claims are public. Keep range checks where data crosses
+  an API boundary even if the internal layout changes.
+
+### Scheduling probe, step 2042.51
+
+Eleven concurrent issuers used 41.45 GiB of sampled GPU memory on 110
+tiles and finished 24.90% sooner than two waves of six and five. Peak
+task cgroup usage was 84,712,873,984 bytes, excluding the existing
+captures. Reserve host memory for those, shared file pages, setup and
+the vocabulary head. This test excludes the head and the storage flush.
+
+### First full v6 release, 2042 arm 0
+
+The rollout confirms that the byte advantage survived the transport.
+The 15,008,491,520-byte release contains 10,449,548,457 B of OBRY,
+2,479,751,935 B of OBRS, 1,984,210,942 B of OBPO, 47,815,020 B of
+embeddings and 47,165,166 B of other framing and padding. Preserve
+ceilings on complete archives. The prior 27.65 GPU-s/reply hardware
+reference used a different node, format and storage backend. The
+Ceph mount here has no usable local block-device write counter.
+
+### 2026-12-12 · Comparing fresh receipts
+
+Two accepted windowed receipts use the same 53,760 output frames and
+all 5,115 positions. Job 2056 matched the original verifier report
+except for the opening byte count. Fresh salts can change that count.
+Check each opening digest against the same tile of the first release,
+require the claims pin and replay all mutations on the new bytes.
+
+### Generator handoff and attention, h100-sxm-1
+
+- Large pageable captures paid 6.96 s in one prompt copy profile.
+  Hand off 16 contiguous positions per request at a time through the
+  existing two bounded queues. The synchronous copy completes before
+  publication and NumPy retains each pinned allocation until both
+  consumers release it. Keep exception tracebacks out of those queues.
+- The fused decode kernel used 4.495 ms over 32 calls at position 700
+  in an initial profile. Increasing from 256 to 512 threads per head
+  improved timing on every measured decode size. The four interleaved
+  value partials must merge both endpoint bounds and the nonfinite
+  sentinel, even for inactive softmax weights. At 1,024 threads the
+  same kernel lost to 512. The 256-thread prefill kernel still shares
+  four heads. The host simulator uses one OS thread per CUDA lane.
 
 ### 2026-12-12 · Normal BF16 input planes
 

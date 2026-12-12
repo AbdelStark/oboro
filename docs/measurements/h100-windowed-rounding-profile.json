@@ -1,0 +1,112 @@
+{
+  "kind": "llama31_public_windowed_rounding_profile",
+  "schema_version": 1,
+  "date_utc": "2026-12-12",
+  "evidence_class": "cuda_partial_session",
+  "measured_hardware_claims_permitted": false,
+  "full_session_gates": "unverified",
+  "job_id": 2042,
+  "node": "h100-sxm-1",
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "gpus": 1,
+  "driver": "580.196.07",
+  "nvcc": "12.8.93",
+  "rust": "1.95.0",
+  "cpus": 16,
+  "affinity": "68-75,180-186",
+  "cpu_model": "Intel Xeon Platinum 8480CL",
+  "arch": "sm_90a",
+  "target_cpu": "x86-64-v4",
+  "step": 48,
+  "production_commit": "506485e6a27f8d28c05c6c2c2ff82a7c265efbc8",
+  "diagnostic_commit": "1fa3e28bfcb5a1c017f311e65ce3b6d2f2a5a5e9",
+  "binary_sha512": "d1e8fcd6ef88cc7b0abc9e8727d4e819682ce718a3f67137a5cd8a3123be0e4ff81a364a74a26e9f9522c86b832770c0d61167f3c6626c216a056ebf94c53aa5",
+  "scope": "One instrumented reply-windowed process on layer zero. Same registration, inputs and frame checks as h100-windowed-layer-probes.json. MPS, nice 10. Job 2042 rejection checks and job 2056 CPU replay active. Excludes generation, packing of the full release, durability and verification. The ten new partial openings are unverified.",
+  "method": "Host wall microseconds at Rust call boundaries, including synchronization. GPU folds can run into subsequent calls. Do not add nested counters to their parents. Per-call microseconds truncate fractions. A product layer contains its begin, rounds and children. The round bins also include begin for the first round, omit children and index by point length minus prefix length. Cubic bins index from the first round.",
+  "tile": {
+    "arm": "new",
+    "slots": [
+      [0, 7]
+    ],
+    "tiles": 10,
+    "wall_s": 69.6364,
+    "matched_obry": 1600,
+    "obry_sha512": "25dfed0c3ab0b49b2e5358c51d244ef65a69c3046c11ad235586aadadb3a4b35d7d00dfb8ed5076c3e88e291f7a4f7c53c72687a1b1008ab789624a55cecd476",
+    "opening_bytes": 132909213,
+    "verified": false
+  },
+  "windows": 116,
+  "trees": 232,
+  "shape_columns": [
+    "rows",
+    "u_limbs",
+    "carries",
+    "range16_columns",
+    "range14_columns",
+    "windows"
+  ],
+  "shapes": [
+    [2097152, 4, 9, 11, 4, 33],
+    [2097152, 4, 10, 12, 4, 62],
+    [2097152, 5, 11, 13, 5, 20],
+    [2097152, 5, 12, 14, 5, 1]
+  ],
+  "phase_us": {
+    "rounding_check": 6659087,
+    "claims_hash": 0,
+    "activation_fold": 2140101,
+    "row_fold": 0,
+    "weight_gemv": 1015423,
+    "ligerito": 0,
+    "claims_encode": 1951274,
+    "digit_lanes": 2216619,
+    "device_sums": 2230529,
+    "sums_copy": 994021,
+    "planes": 258184,
+    "source_tree": 936548,
+    "append": 141215,
+    "witness_commit": 4853293,
+    "rounding_proof": 36970102,
+    "witness_open": 7150938,
+    "weight_open": 1866673
+  },
+  "rounding_proof_us": {
+    "begin": 1209283,
+    "unified": 11937438,
+    "query16": 2057914,
+    "product16": 9966528,
+    "query14": 652672,
+    "product14": 4283878,
+    "terminal": 2757743,
+    "auth": 1059475,
+    "quad_init": 2009425,
+    "quad_reduce": 525292,
+    "quad_combine": 508410
+  },
+  "product_breakdown_us": {
+    "tree_validation": 575361,
+    "tree_build": 2454002,
+    "tree_descent": 11213936,
+    "tree_calls": 10105871
+  },
+  "product_layer_us": [8045, 15013, 32911, 47381, 59816, 73333, 86048, 100783, 113465, 127607, 142592, 157182, 171854, 187153, 204629, 223299, 249196, 291256, 333394, 440094, 638684, 1024503, 1599642, 1833664, 1944327],
+  "product_round_us": [0, 280728, 277625, 266124, 253955, 242784, 229915, 219267, 206979, 196262, 186107, 173290, 162377, 158701, 162140, 180433, 218841, 301641, 409093, 611615, 913746, 1239159, 1374202, 1233908, 119154],
+  "unified_us": {
+    "ucells": 887154,
+    "uinit": 5031998,
+    "ucubic": 5708166,
+    "ufold": 16232,
+    "uterm": 269858
+  },
+  "unified_init_us": {
+    "ucheck": 1463892,
+    "upack": 634159,
+    "usession": 2725352
+  },
+  "unified_round_us": [1494108, 1517615, 766768, 409577, 278652, 213593, 184412, 172895, 172986, 164704, 162942, 68289, 28417, 15028, 10705, 8635, 7810, 7622, 7754, 8060, 7594],
+  "coverage": "Each product16 and product14 includes validation, build and descent. tree_calls is the timed subset of tree_descent. Each unified proof includes cell conversion, init, rounds, folds and terminal. uinit includes validation, packing, transfer, device setup and scratch cleanup.",
+  "observations": [
+    "Unified and product descent combined occupy 62.62% of rounding time. The rest includes tree setup, queries, terminal checks and the cross-window fold.",
+    "Layers 22 through 24 occupy 53.21% of timed tree calls. The first three cubic calls take 66.19% of time in cubic calls."
+  ]
+}

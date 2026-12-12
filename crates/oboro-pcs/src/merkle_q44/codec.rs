@@ -578,11 +578,13 @@ impl Q44SegmentGeometry {
         limits: &WireLimits,
         remaining: Option<usize>,
     ) -> Result<usize, VerifyError> {
-        self.checked_bitmap_len(limits)?;
+        let bitmap = self.checked_bitmap_len(limits)?;
         let leaves = plan.0.indices().len();
         let siblings = plan.0.sibling_count();
         check_count(leaves, limits.max_q44_unique_leaves)?;
         check_count(siblings, limits.max_q44_siblings)?;
+        // Enforce the structural budget before restoring omitted rows or the frontier.
+        check_bytes(self.wire_bytes(bitmap, siblings, leaves), limits, None)?;
         Ok(check_bytes(
             Self::compact_wire_bytes(siblings, leaves, transmitted_rows),
             limits,
@@ -598,25 +600,15 @@ impl Q44SegmentGeometry {
         remaining: Option<usize>,
     ) -> Result<(Q44QueryPlan, usize), VerifyError> {
         check_count(queries.len(), MAX_OPENINGS)?;
-        let depth = u32::from(self.tree_depth);
-        let cap = u32::from(self.cap_depth);
         self.checked_bitmap_len(limits)?;
         check_bytes(
             Self::compact_wire_bytes(0, 1, transmitted_rows),
             limits,
             remaining,
         )?;
-        let plan = Q44QueryPlan::new(depth, cap, queries)?;
-        let leaves = plan.indices().len();
-        let siblings = plan.sibling_count();
-        check_count(leaves, limits.max_q44_unique_leaves)?;
-        check_count(siblings, limits.max_q44_siblings)?;
-        let bytes = check_bytes(
-            Self::compact_wire_bytes(siblings, leaves, transmitted_rows),
-            limits,
-            remaining,
-        )?;
-        Ok((plan, bytes))
+        let plan = Q44VerificationPlan::new(self.tree_depth, self.cap_depth, queries)?;
+        let bytes = self.compact_bytes_for_plan(&plan, transmitted_rows, limits, remaining)?;
+        Ok((plan.0, bytes))
     }
 
     pub(crate) fn layout(
@@ -749,42 +741,18 @@ impl Q44OpeningBundle {
             Some(layout) => layout.validate(geometry.active_rows)?,
             None => geometry.active_rows as usize,
         };
-        let bitmap_len = geometry.checked_bitmap_len(limits)?;
-        let leaves = self.leaf_salts.len();
-        let siblings = self.dedup_siblings.len();
-        if self.frontier_bitmap.len() != bitmap_len {
-            return Err(MerkleError::Q44FrontierMalformed.into());
-        }
-        let top_siblings =
-            geometry.frontier_siblings(&self.frontier_bitmap, self.frontier_root_count, limits)?;
-        geometry.check_counts(
-            leaves,
-            siblings,
-            self.frontier_root_count,
-            top_siblings,
-            limits,
-        )?;
+        self.structural_bytes(limits)?;
         let bytes = check_bytes(
-            Q44SegmentGeometry::compact_wire_bytes(siblings, leaves, transmitted_rows),
+            Q44SegmentGeometry::compact_wire_bytes(
+                self.dedup_siblings.len(),
+                self.leaf_salts.len(),
+                transmitted_rows,
+            ),
             limits,
             None,
         )?;
-        if self.opened_columns.len() != leaves {
-            return Err(MerkleError::SaltCountMismatch {
-                leaves: self.opened_columns.len(),
-                salts: leaves,
-            }
-            .into());
-        }
-        for column in &self.opened_columns {
-            if column.len() != self.active_rows as usize {
-                return Err(MerkleError::InvalidActiveRowCount {
-                    expected: self.active_rows as usize,
-                    actual: column.len(),
-                }
-                .into());
-            }
-            if let Some(layout) = l0_layout {
+        if let Some(layout) = l0_layout {
+            for column in &self.opened_columns {
                 for (row_idx, &cell) in column.iter().enumerate() {
                     let digit = row_idx / layout.high_stride;
                     let high = row_idx % layout.high_stride;
@@ -1593,6 +1561,19 @@ mod tests {
         assert_eq!(compact.len(), compact_len);
         assert!(compact.len() < std_bytes.len());
 
+        // The compressed bytes fit. The reconstructed columns and frontier do not.
+        let tight = WireLimits {
+            max_obp_bytes: std_bytes.len() - 1,
+            ..limits
+        };
+        let mut cur = WireCursor::new(&compact);
+        assert!(matches!(
+            Q44OpeningBundle::decode_planned_compact(&mut cur, geometry, &queries, Some(layout), &tight),
+            Err(VerifyError::Wire(WireError::PayloadExceedsMaxSize { declared, max_allowed }))
+                if declared == std_bytes.len() as u64 && max_allowed == tight.max_obp_bytes
+        ));
+        assert_eq!(cur.remaining(), compact.len());
+
         let mut cur = WireCursor::new(&compact);
         let (decoded, plan) = Q44OpeningBundle::decode_planned_compact(
             &mut cur,
@@ -1604,6 +1585,16 @@ mod tests {
         .unwrap();
         assert_eq!(cur.remaining(), 0);
         assert_eq!(decoded, bundle);
+        assert!(matches!(
+            Q44OpeningBundle::decode_slice_with_plan_compact(
+                &compact,
+                geometry,
+                &plan,
+                Some(layout),
+                &tight
+            ),
+            Err(VerifyError::Wire(WireError::PayloadExceedsMaxSize { .. }))
+        ));
         let mut scratch = Q44VerificationScratch::default();
         plan.verify_segment(&decoded, geometry, &tree.root(), &limits, &mut scratch)
             .unwrap();
