@@ -334,6 +334,7 @@ pub fn prove_windowed_bf16_rounding<R: RangeTree>(
     if !(1..=MAX_ROUNDING_WINDOWS).contains(&witnesses.len()) {
         return Err(invalid("invalid rounding window count"));
     }
+    let started = std::time::Instant::now();
     let mut windows = Vec::with_capacity(witnesses.len());
     for w in witnesses {
         w.check_public_shape()?;
@@ -352,6 +353,7 @@ pub fn prove_windowed_bf16_rounding<R: RangeTree>(
     }
     R::bind(transcript)?;
     let ch = begin(transcript, &windows)?;
+    let begin_us = started.elapsed().as_micros();
     let values = compute_values(&ch.r_idx, ch.z)?;
     if values.len() != windows.len() {
         return Err(invalid("missing window weight claim"));
@@ -373,6 +375,7 @@ pub fn prove_windowed_bf16_rounding<R: RangeTree>(
         proofs.push(proof);
         points.push(pts);
     }
+    let started = std::time::Instant::now();
     drop(queries);
     let c = bind_columns(transcript, &proofs)?;
     let mut device = if ch.r_idx.is_empty() || points.iter().any(|pt| pt.s.len() != ch.r_idx.len())
@@ -392,6 +395,7 @@ pub fn prove_windowed_bf16_rounding<R: RangeTree>(
             c.eta_14,
         )?
     };
+    let quad_start = started.elapsed().as_micros();
     let (r_pcs, terminals) = if let Some(session) = device.as_mut() {
         let claims = initial_fold_claims(&proofs, &c);
         let (r, values) = fold_transcript(transcript, &points, &c, claims, |prefix, claims| {
@@ -417,6 +421,7 @@ pub fn prove_windowed_bf16_rounding<R: RangeTree>(
     } else {
         fold_on_host(transcript, witnesses, &mut proofs, &points, &c, cached)?
     };
+    let quad_end = started.elapsed().as_micros();
     let opening = finish(transcript, ch, c, r_pcs, &terminals)?;
     let coefficients = if let Some(mut session) = device {
         // The original column combination is still resident. Combine only
@@ -436,6 +441,11 @@ pub fn prove_windowed_bf16_rounding<R: RangeTree>(
     } else {
         None
     };
+    eprintln!(
+        "tile_us {begin_us} {quad_start} {} {}",
+        quad_end - quad_start,
+        started.elapsed().as_micros() - quad_end
+    );
     Ok((
         WindowedRoundingProof {
             windows: proofs,
@@ -540,6 +550,7 @@ fn prove_window<R: RangeTree>(
     prover: &dyn RoundingProver,
     queries: &mut Vec<M31>,
 ) -> Result<WindowResult<R>, IrError> {
+    let started = std::time::Instant::now();
     let n = witness.padded_rows.ilog2() as usize;
     let num_carries = witness.num_carries();
     let r_idx = &ch.r_idx[..n];
@@ -556,10 +567,12 @@ fn prove_window<R: RangeTree>(
     let unified_rounds = unified.unified_rounds;
     let s_star = unified.s_star;
 
+    let unified_us = started.elapsed().as_micros();
     witness.fill_range16_queries(queries)?;
     let live16 = witness.range16_column_count() * witness.padded_rows;
     let mu_16_sparse = encode_sparse_mu(&witness.mu_16);
     let mu_14_sparse = encode_sparse_mu(&witness.mu_14);
+    let q16_us = started.elapsed().as_micros();
     let (range16_gkr, leaf16) = R::prove(
         transcript,
         Lookup {
@@ -571,10 +584,12 @@ fn prove_window<R: RangeTree>(
         live16,
         prover,
     )?;
+    let r16_us = started.elapsed().as_micros();
     let (r_lut_16_row, r_lut_16_col) = leaf16.point.split_at(n);
     // Retain only the virtual column across the second tree.
     let g_column = queries[live16 - witness.padded_rows..live16].to_vec();
     witness.fill_range14_queries(queries)?;
+    let q14_us = started.elapsed().as_micros();
     let (range14_gkr, leaf14) = if queries.is_empty() {
         (None, None)
     } else {
@@ -592,6 +607,7 @@ fn prove_window<R: RangeTree>(
         (Some(proof), Some(leaf))
     };
 
+    let r14_us = started.elapsed().as_micros();
     // All points are fixed before the first column claim. Only the local
     // evaluation moves past the second tree, never a transcript operation.
     let r_lut_14_row = leaf14.as_ref().map(|leaf| &leaf.point[..n]);
@@ -600,6 +616,7 @@ fn prove_window<R: RangeTree>(
     let mut columns = witness.committed_columns();
     columns.push(&g_column);
     let (mut evals, tables) = terminal_columns(prover, &columns, &points)?;
+    let terminal_us = started.elapsed().as_micros();
     drop(g_column);
     let col_evals_at_lut14 = if let Some(leaf) = &leaf14 {
         let values = evals.pop().expect("checked range14 point");
@@ -664,6 +681,21 @@ fn prove_window<R: RangeTree>(
         ));
     }
 
+    eprintln!(
+        "win_us {} {} {} {} {} {} {} {} {} {} {} {}",
+        witness.padded_rows,
+        witness.u_limbs,
+        witness.num_carries(),
+        witness.range16_column_count(),
+        witness.range14_column_count(),
+        unified_us,
+        q16_us - unified_us,
+        r16_us - q16_us,
+        q14_us - r16_us,
+        r14_us - q14_us,
+        terminal_us - r14_us,
+        started.elapsed().as_micros() - terminal_us
+    );
     let proof = SuccinctRoundingProof {
         live_rows: witness.live_rows,
         k_width: witness.k_width,
