@@ -345,6 +345,17 @@ pub trait GpuKernelBackend {
         crate::carry_collapse_sumcheck::cpu_cc_eval_m31_cols(w_cols, eq, num_cols, padded_rows)
     }
 
+    /// Optional simultaneous MLEs of borrowed columns at LSB-first points.
+    /// Results are indexed by point, then column. Only `Ok(None)` permits
+    /// host fallback. Any error after submission is fatal to the proof.
+    fn evaluate_m31_columns(
+        &self,
+        _columns: &[&[M31]],
+        _points: &[&[Ext16M31]],
+    ) -> Result<Option<Vec<Vec<Ext16M31>>>, CudaError> {
+        Ok(None)
+    }
+
     /// Fold `num_tables` interleaved `Ext16M31` tables (`lanes` elements per item, `2*half` items).
     fn carry_collapse_fold_ext16(
         &self,

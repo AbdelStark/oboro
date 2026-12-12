@@ -834,6 +834,36 @@ impl GpuKernelBackend for CudaKernelBackend {
         Ok(out)
     }
 
+    fn evaluate_m31_columns(
+        &self,
+        columns: &[&[M31]],
+        points: &[&[Ext16M31]],
+    ) -> Result<Option<Vec<Vec<Ext16M31>>>, CudaError> {
+        let Some(factors) = crate::resident_quad::column_factors(columns, points)? else {
+            return Ok(None);
+        };
+        let words = 16 * columns.len() * points.len();
+        let mut raw = Redacted::new(reserved_vec(words)?);
+        raw.expose_secret_mut().resize(words, 0u32);
+        self.device
+            .cc_eval_m31_points(
+                columns,
+                factors.values.expose_secret(),
+                factors.width,
+                factors.height,
+                raw.expose_secret_mut(),
+            )
+            .map_err(device_error)?;
+        let mut out = reserved_vec(points.len())?;
+        for row in raw.expose_secret().chunks_exact(16 * columns.len()) {
+            let mut values = reserved_vec(columns.len())?;
+            values.resize(columns.len(), Ext16M31::ZERO);
+            words_into_ext16(row, &mut values)?;
+            out.push(values);
+        }
+        Ok(Some(out))
+    }
+
     fn carry_collapse_fold_ext16(
         &self,
         src: &[Ext16M31],

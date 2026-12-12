@@ -14,6 +14,41 @@ fn scalar(i: usize) -> F {
 
 #[test]
 #[ignore = "requires an authenticated CUDA image and a device"]
+fn column_evaluations_match_dense_at_session_width() {
+    let backend = CudaKernelBackend::open(0).expect("CUDA device");
+    let arena = backend.hbm_arena();
+    let initial = arena.usage();
+    let n = 1 << 21;
+    let values: Vec<_> = (0..n)
+        .map(|i| M31::from_u64((i as u64 + 1) * 747_001_757))
+        .collect();
+    let minus_one = vec![M31::from_i64(-1); n];
+    let columns = [values.as_slice(), minus_one.as_slice()];
+    let point: Vec<_> = (0..21).map(scalar).collect();
+    let points = [&[F::ZERO; 21][..], point.as_slice(), &[F::ONE; 21][..]];
+    let eval = || backend.evaluate_m31_columns(&columns, &points);
+    let block = arena
+        .reserve(initial.cap_bytes - initial.reserved_bytes)
+        .unwrap();
+    assert!(matches!(eval(), Err(CudaError::HbmBudgetExceeded { .. })));
+    drop(block);
+    let actual = eval().unwrap().expect("column evaluator");
+    let eq = oboro_cuda::cpu_cc_expand_eq(&point).unwrap();
+    assert_eq!(
+        actual,
+        [
+            columns.map(|c| F::from_m31(c[0])).to_vec(),
+            columns.map(|c| F::scale_dot_m31(&eq, c)).to_vec(),
+            columns.map(|c| F::from_m31(c[n - 1])).to_vec(),
+        ]
+    );
+    assert_eq!(arena.usage().live_bytes, initial.live_bytes);
+    assert_eq!(arena.usage().reserved_bytes, initial.reserved_bytes);
+    assert_eq!(arena.usage().unconfirmed_bytes, initial.unconfirmed_bytes);
+}
+
+#[test]
+#[ignore = "requires an authenticated CUDA image and a device"]
 fn lockstep_messages_terminals_and_retained_witness() {
     let backend = CudaKernelBackend::open(0).expect("CUDA device");
     let arena = backend.hbm_arena();

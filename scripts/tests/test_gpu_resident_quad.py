@@ -35,7 +35,8 @@ extern "C" uint32_t contended_sum(uint32_t seed) {
 }
 
 extern "C" int run_quad(const char *name, unsigned gx, unsigned gy, unsigned bx, void **args) {
-    if (!strstr(name, "cc_quad_") && !strstr(name, "cc_product_"))
+    if (!strstr(name, "cc_quad_") && !strstr(name, "cc_product_") &&
+        !strstr(name, "cc_eval_m31_points"))
         return run_unified(name, gx, gy, bx, args);
     auto ptr = [args](int i) { return reinterpret_cast<uint32_t*>(*static_cast<uint64_t*>(args[i])); };
     auto u = [args](int i) { return *static_cast<uint32_t*>(args[i]); };
@@ -47,6 +48,7 @@ extern "C" int run_quad(const char *name, unsigned gx, unsigned gy, unsigned bx,
         for (unsigned x = 0; x < gx; ++x) {
             blockIdx = {x, y, 0};
             g_active->run_cta([&]() {
+                RUN(oboro_cc_eval_m31_points_sm90, ptr(0), ptr(1), ptr(2), u(3), u(4), u(5), u(6))
                 RUN(oboro_cc_product_queries_sm90, ptr(0), ptr(1), ptr(2), ptr(3), u(4))
                 RUN(oboro_cc_product_join_sm90, ptr(0), ptr(1), u(2))
                 RUN(oboro_cc_product_leaf_sm90, ptr(0), ptr(1), ptr(2), ptr(3), u(4))
@@ -86,6 +88,30 @@ int sync_calls(void) { return g_sync_calls; }
 static int charge(void *ticket, size_t n, int release, int (*fn)(void *), void *ptr) {
     (void)release;
     return *(size_t *)ticket == n ? fn(ptr) : CUDA_ERROR_INVALID_VALUE;
+}
+static int charge_columns(void *ticket, size_t n, int release, int (*fn)(void *), void *ptr) {
+    size_t *live = ticket;
+    if (release && *live < n) abort();
+    int rc = fn(ptr);
+    if (!rc) *live = release ? *live - n : *live + n;
+    return rc;
+}
+int evaluate_columns(uint32_t w, uint32_t h, uint32_t n, uint32_t points,
+                     const uint32_t **cols, uint32_t *eq, size_t fields, uint32_t *out) {
+    struct session s = {
+        .current=cuCtxGetCurrent, .push=cuCtxPushCurrent, .pop=cuCtxPopCurrent,
+        .alloc=cuMemAlloc, .release=cuMemFree, .sync=cuCtxSynchronize,
+        .h2d=cuMemcpyHtoD, .d2h=cuMemcpyDtoH, .clear=cuMemsetD8, .launch=cuLaunchKernel,
+        .cc_eval_m31_points="oboro_cc_eval_m31_points_sm90", .context=malloc(1),
+    };
+    size_t live = 0;
+    downloads = 0;
+    int rc = oboro_hopper_run(&s, CC_EVAL_M31_POINTS, cols, n * sizeof(*cols), eq, 64 * fields,
+                              out, 64ull * n * points, w, h, n, points, NULL, 0, 4ull * w * h * n,
+                              &live, charge_columns);
+    if (g_cur_ctx || g_ctx_depth || (!rc && live)) abort();
+    cuCtxDestroy(s.context);
+    return rc;
 }
 int step(uint32_t *shape, uint32_t op, uint32_t round,
          uint32_t *layout, size_t windows, const uint32_t **cols, size_t count,
@@ -159,6 +185,7 @@ class ResidentQuadTests(unittest.TestCase):
         cls.lib = ct.CDLL(str(compile_surrogate(Path(tmp.name))))
         p, size = ct.POINTER(ct.c_uint32), ct.c_size_t
         cls.lib.step.argtypes = [p, ct.c_uint32, ct.c_uint32, p, size, ct.POINTER(p), size, p, size, p, size]
+        cls.lib.evaluate_columns.argtypes = [ct.c_uint32] * 4 + [ct.POINTER(p), p, size, p]
         cls.lib.oboro_hopper_quad_bytes.argtypes = [p]
         cls.lib.oboro_hopper_quad_bytes.restype = size
         cls.lib.mock_get_h2d_bytes.restype = size
@@ -184,6 +211,58 @@ class ResidentQuadTests(unittest.TestCase):
         delta = sum(sc.P - 1 - tid - i for tid in range(64) for i in range(128))
         for seed in (0, 1, sc.P - 1):
             self.assertEqual(self.lib.contended_sum(seed), (seed + delta) % sc.P)
+
+    def evaluate_columns(self, width, height, columns, points, factors, fail=False):
+        arrays = [words(col) for col in columns]
+        ptrs = (ct.POINTER(ct.c_uint32) * len(columns))(*arrays)
+        out = words([0] * (len(columns) * points * 16))
+        rc = self.lib.evaluate_columns(
+            width, height, len(columns), points, ptrs,
+            words(sc.flatten_exts(factors)), len(factors), out,
+        )
+        self.assertEqual(rc == 0, not fail)
+        self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
+        return sc.unflatten_exts(list(out))
+
+    def test_column_evaluations_dense_oracle_and_single_upload(self):
+        rng = random.Random(418)
+        for low, high, count in [(0, 0, 1), (1, 0, 2), (7, 3, 3), (11, 1, 3)]:
+            w, h = 1 << low, 1 << high
+            columns = [[rng.randrange(sc.P) for _ in range(w * h)], [sc.P - 1] * (w * h)]
+            factors, expected = [], []
+            for j in range(count):
+                point = [sc.rand_ext(rng) for _ in range(low + high)]
+                if j == 2:
+                    point[0], point[-1] = zero, one
+                factors.extend(unified.expand(point[:low]))
+                factors.extend(unified.expand(point[low:]))
+                dense = unified.expand(point)
+                for col in columns:
+                    total = zero
+                    for x, eq in zip(col, dense):
+                        total = add(total, sc.ext_scale(eq, x))
+                    expected.append(total)
+            self.lib.mock_reset_stats()
+            self.assertEqual(self.evaluate_columns(w, h, columns, count, factors), expected)
+            self.assertEqual(self.lib.mock_get_h2d_bytes(), 4 * len(columns) * w * h + 64 * len(factors))
+            self.assertEqual(self.lib.download_bytes(), 64 * count * len(columns))
+            self.assertEqual(self.lib.mock_get_launch_calls(), 1)
+            self.assertEqual(self.lib.mock_get_free_calls(), 3)
+
+    def test_column_evaluation_rejects_bad_inputs_and_failures(self):
+        bad = sc.ext_from_limbs([0] * 15 + [sc.P])
+        cols = [[1, sc.P - 1, 0, 3]]
+        for c, factors in [([[0, 0, 0, sc.P]], [one] * 4), (cols, [one] * 3),
+                           (cols, [bad, one, one, one]), (cols, [one, one, one, bad])]:
+            self.lib.mock_reset_stats()
+            self.evaluate_columns(2, 2, c, 1, factors, fail=True)
+            self.assertEqual(self.lib.mock_get_free_calls(), 3)
+        for fault in [(1, -1, -1, -1, -1), (-1, 0, -1, -1, -1), (-1, -1, -1, 0, -1),
+                      (-1, -1, 1, -1, -1)]:
+            self.lib.mock_reset_stats()
+            self.lib.mock_set_failures(*fault, 0)
+            self.evaluate_columns(2, 2, cols, 1, [one] * 4, fail=True)
+            self.assertEqual(self.lib.mock_get_free_calls(), 0 if fault[2] == 1 else 3)
 
     def test_exact_oracle_traffic_and_lifetime(self):
         for d, counts, strips in [(1, [197], 1), (3, [2, 1, 6], 4), (8, [5, 7], 2)]:

@@ -46,10 +46,11 @@ pub fn parse_arch(arch: &str) -> Option<TargetArch> {
     SUPPORTED_ARCHES.iter().copied().find(|a| a.code == arch)
 }
 
-const ENTRIES: [&str; 51] = [
+const ENTRIES: [&str; 52] = [
     "oboro_carry_collapse_sm90",
     "oboro_cc_expand_eq_sm90",
     "oboro_cc_eval_m31_cols_sm90",
+    "oboro_cc_eval_m31_points_sm90",
     "oboro_cc_fold_ext16_sm90",
     "oboro_cc_fold_m31_to_ext16_sm90",
     "oboro_cc_unified_cubic_sm90",

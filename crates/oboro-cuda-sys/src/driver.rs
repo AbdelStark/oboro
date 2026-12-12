@@ -105,6 +105,7 @@ enum Kernel {
     CcQuadRound = 27,
     WitnessStripLeaves = 28,
     WitnessStripColumns = 29,
+    CcEvalM31Points = 30,
 }
 
 struct Session {
@@ -724,6 +725,38 @@ impl Driver {
         )
     }
 
+    pub(super) fn cc_eval_m31_points(
+        &self,
+        columns: &[&[oboro_core::M31]],
+        factors: &[oboro_core::Ext16M31],
+        out: &mut [u32],
+        shape: [u32; 3],
+        points: u64,
+    ) -> Result<(), DeviceError> {
+        let rows = shape[0] as usize * shape[1] as usize;
+        if columns.len() != shape[2] as usize
+            || columns.len() > 198
+            || columns.iter().any(|c| c.len() != rows)
+        {
+            return Err(DeviceError::Shape);
+        }
+        // M31 is transparent over u32. Ext16M31 is 16 contiguous canonical
+        // limbs in the same order used by the resident sumcheck kernels.
+        let mut ptrs = [std::ptr::null::<u32>(); 198];
+        for (ptr, column) in ptrs.iter_mut().zip(columns) {
+            *ptr = column.as_ptr().cast();
+        }
+        self.run_with(
+            &ptrs[..columns.len()],
+            factors,
+            out,
+            (Kernel::CcEvalM31Points, shape, points),
+            valid_words,
+            &[] as &[u8],
+            4 * rows * columns.len(),
+        )
+    }
+
     pub(super) fn cc_fold_ext16(
         &self,
         src: &[u32],
@@ -894,9 +927,11 @@ impl Driver {
             return Err(DeviceError::Launch);
         }
         let a_bytes = std::mem::size_of_val(a);
-        let a_allocation = if matches!(op, Kernel::WitnessStripLeaves | Kernel::WitnessStripColumns)
-        {
-            // Host-only row pointers. Both input and FFT tiles are in work_bytes.
+        let a_allocation = if matches!(
+            op,
+            Kernel::WitnessStripLeaves | Kernel::WitnessStripColumns | Kernel::CcEvalM31Points
+        ) {
+            // Host-only row pointers. The actual input is in work_bytes.
             0
         } else {
             a_bytes
@@ -946,7 +981,7 @@ impl Driver {
         // SAFETY: private callers have checked the shape and element types for
         // this kernel. Slice sizes cover all host accesses, including the
         // validated spacing between diagonal planes and the checked witness
-        // row pointers borrowed by witness_strips. cuMemcpy* is synchronous
+        // row pointers borrowed for strip and column operations. cuMemcpy* is synchronous
         // here and the shim never retains the host pointers.
         let code = unsafe {
             oboro_hopper_run(
