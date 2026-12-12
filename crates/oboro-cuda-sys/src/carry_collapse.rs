@@ -782,6 +782,54 @@ impl CudaDevice {
         }
     }
 
+    /// Contract borrowed M31 columns against up to three factored equality
+    /// vectors. Each point supplies its low factors then its high factors.
+    /// Output words are point-major, then column-major, then limb-major.
+    pub fn cc_eval_m31_points(
+        &self,
+        columns: &[&[oboro_core::M31]],
+        factors: &[oboro_core::Ext16M31],
+        width: usize,
+        height: usize,
+        out: &mut [u32],
+    ) -> Result<(), DeviceError> {
+        if !width.is_power_of_two()
+            || !height.is_power_of_two()
+            || width > 2048
+            || height > 1024
+            || !(1..=198).contains(&columns.len())
+        {
+            return Err(DeviceError::Shape);
+        }
+        let points = factors.len() / (width + height);
+        if !(1..=3).contains(&points)
+            || factors.len() != points * (width + height)
+            || columns.iter().any(|c| c.len() != width * height)
+            || out.len() != 16 * columns.len() * points
+        {
+            return Err(DeviceError::Shape);
+        }
+        check_bytes(
+            [width * height * columns.len(), factors.len(), out.len()],
+            [4, 64, 4],
+            self.arena.cap_bytes(),
+        )?;
+        #[cfg(oboro_hopper_image)]
+        {
+            self.driver.cc_eval_m31_points(
+                columns,
+                factors,
+                out,
+                [width as u32, height as u32, columns.len() as u32],
+                points as u64,
+            )
+        }
+        #[cfg(not(oboro_hopper_image))]
+        {
+            Err(DeviceError::Unavailable)
+        }
+    }
+
     /// Fold `num_tables` interleaved `Ext16M31` tables (`lanes` elements per item,
     /// `2 * half` items per table) by challenge `r_words` in one GPU launch.
     pub fn cc_fold_ext16(

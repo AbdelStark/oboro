@@ -365,6 +365,85 @@ void oboro_cc_eval_m31_cols_sm90(const uint32_t* w_cols, const uint32_t* eq_word
     __syncthreads();
 }
 
+// Point-major MLEs of borrowed M31 columns. Tile each column by the
+// high bits of the row index. The equality weight of row (hi,lo) is
+// high[hi] * low[lo], so one Ext16 product per point suffices per tile.
+extern "C" __global__ __launch_bounds__(128)
+void oboro_cc_eval_m31_points_sm90(const uint32_t* columns, const uint32_t* factors,
+                                  uint32_t* out, uint32_t width, uint32_t height,
+                                  uint32_t cols, uint32_t points) {
+    using namespace oboro_cc_sc_detail;
+    if (!width || (width & (width - 1u)) || width > 2048u ||
+        !height || (height & (height - 1u)) || height > 1024u ||
+        !cols || cols > 198u || !points || points > 3u ||
+        gridDim.x != height || gridDim.y != cols || gridDim.z != 1u ||
+        blockDim.x != 128u || blockDim.y != 1u || blockDim.z != 1u) {
+        asm volatile("trap;");
+        return;
+    }
+    const unsigned tid = threadIdx.x, limb = tid & 15u;
+    const unsigned pitch = width + height;
+    const uint32_t* tile = columns + (blockIdx.y * height + blockIdx.x) * width;
+    Acc96 acc[3]{};
+    // Eight groups of 16 lanes. At most four canonical products per
+    // u64, and <= 256 per Acc96 lane even at the largest width.
+    for (unsigned base = 4u * (tid / 16u); base < width; base += 32u) {
+        uint64_t chunk[3]{};
+        #pragma unroll
+        for (unsigned k = 0; k < 4u; ++k) {
+            const unsigned i = base + k;
+            if (i < width) {
+                const uint32_t x = tile[i];
+                check_canonical(x);
+                #pragma unroll
+                for (unsigned p = 0; p < 3u; ++p) {
+                    if (p < points) {
+                        const uint32_t a = factors[(p * pitch + i) * 16u + limb];
+                        check_canonical(a);
+                        chunk[p] += uint64_t{x} * a;
+                    }
+                }
+            }
+        }
+        #pragma unroll
+        for (unsigned p = 0; p < 3u; ++p) acc[p].add_u64(chunk[p]);
+    }
+    __shared__ uint32_t sums[3][128], totals[3][16], scales[3][16];
+    #pragma unroll
+    for (unsigned p = 0; p < 3u; ++p) sums[p][tid] = acc[p].reduce();
+    __syncthreads();
+    const unsigned point = tid / 16u;
+    if (point < points) {
+        uint32_t v = 0;
+        for (unsigned k = 0; k < 8u; ++k)
+            v = add(v, sums[point][k * 16u + limb]);
+        totals[point][limb] = v;
+        const uint32_t b = factors[(point * pitch + width + blockIdx.x) * 16u + limb];
+        check_canonical(b);
+        scales[point][limb] = b;
+    }
+    __syncthreads();
+    // All reads of sums have completed. Reuse its first 63 words per
+    // point for the Toom/Karatsuba product coordinates.
+    for (unsigned i = tid; i < points * 64u; i += 128u) {
+        const unsigned p = i / 64u, lane = i & 63u;
+        if (lane < 63u) {
+            const unsigned t = lane / 9u, k = lane % 9u;
+            sums[p][lane] = mul(eval63_coord(totals[p], t, k), eval63_coord(scales[p], t, k));
+        }
+    }
+    __syncthreads();
+    if (tid < points) store_ext16(totals[tid], interp63_from_smem(sums[tid]));
+    __syncthreads();
+    if (point < points)
+        atomic_add_m31(out + (point * cols + blockIdx.y) * 16u + limb, totals[point][limb]);
+    __syncthreads();
+    cc_volatile_zero_u32<3u * 128u>(sums);
+    cc_volatile_zero_u32<3u * 16u>(totals);
+    cc_volatile_zero_u32<3u * 16u>(scales);
+    __syncthreads();
+}
+
 // 3. Multi-table / multi-lane Ext16M31 LSB pair fold:
 //    For table t in 0..num_tables, item i in 0..half, lane l in 0..lanes:
 //      dst[t][i][l] = src[t][2*i][l] + (src[t][2*i+1][l] - src[t][2*i][l]) * r.

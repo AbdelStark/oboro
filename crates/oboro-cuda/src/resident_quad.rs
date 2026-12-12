@@ -66,6 +66,59 @@ pub(crate) fn common_rows(
     Ok((equal && windows.len() <= 20 && rows <= 1 << 21 && cols <= MAX_COLUMNS).then_some(rows))
 }
 
+#[cfg(any(feature = "cuda", test))]
+fn append_eq(out: &mut Vec<F>, point: &[F], seed: F) {
+    let start = out.len();
+    out.push(seed);
+    for &r in point {
+        let len = out.len() - start;
+        out.resize(start + 2 * len, F::ZERO);
+        let (left, right) = out[start..].split_at_mut(len);
+        F::expand_eq_layer(left, right, r);
+    }
+}
+
+/// One low and one high factor per point, in point-major order.
+#[cfg(any(feature = "cuda", test))]
+pub(crate) struct ColumnFactors {
+    pub width: usize,
+    pub height: usize,
+    pub values: Redacted<Vec<F>>,
+}
+
+#[cfg(any(feature = "cuda", test))]
+pub(crate) fn column_factors(
+    columns: &[&[M31]],
+    points: &[&[F]],
+) -> Result<Option<ColumnFactors>, CudaError> {
+    let n = columns.first().ok_or(BAD_INPUT)?.len();
+    if !n.is_power_of_two()
+        || points.is_empty()
+        || columns.iter().any(|c| c.len() != n)
+        || points.iter().any(|p| p.len() != n.ilog2() as usize)
+    {
+        return Err(BAD_INPUT);
+    }
+    // At most 197 committed columns and the extra virtual G_top.
+    if n > 1 << 21 || columns.len() > 198 || points.len() > 3 {
+        return Ok(None);
+    }
+    let d = n.ilog2() as usize;
+    let low = d.div_ceil(2).max(7).min(d);
+    let (width, height) = (1 << low, n >> low);
+    let mut values = Redacted::new(reserved_vec((width + height) * points.len())?);
+    for point in points {
+        let (lo, hi) = point.split_at(low);
+        append_eq(values.expose_secret_mut(), lo, F::ONE);
+        append_eq(values.expose_secret_mut(), hi, F::ONE);
+    }
+    Ok(Some(ColumnFactors {
+        width,
+        height,
+        values,
+    }))
+}
+
 // A point's LSB-first equality vector is the tensor product of its low
 // and high factors. Seed the high expansion with eta, so each output needs
 // only one extension multiplication per point. At d=21 this sends 3,072
@@ -92,14 +145,11 @@ pub(crate) fn controls(
             ] {
                 let Some(point) = p else { continue };
                 let (lo, hi) = point.split_at(low);
-                let start = out.len();
-                out.push(if high { eta } else { F::ONE });
-                for &r in if high { hi } else { lo } {
-                    let len = out.len() - start;
-                    out.resize(start + 2 * len, F::ZERO);
-                    let (left, right) = out[start..].split_at_mut(len);
-                    F::expand_eq_layer(left, right, r);
-                }
+                append_eq(
+                    out,
+                    if high { hi } else { lo },
+                    if high { eta } else { F::ONE },
+                );
             }
         }
     }
@@ -232,6 +282,47 @@ impl QuadSession for CpuQuadSession {
 mod tests {
     use super::*;
     use crate::{CpuReferenceGpuBackend, GpuKernelBackend};
+
+    #[test]
+    fn column_factors_match_dense_lsb_tables() {
+        for d in [0, 1, 7, 8, 13, 16] {
+            let column = vec![M31::ONE; 1 << d];
+            let dense: Vec<_> = (0..d)
+                .map(|j| F::from_m31_limbs(core::array::from_fn(|i| M31::new((17 * j + i) as u32))))
+                .collect();
+            let sparse: Vec<_> = (0..d)
+                .map(|i| if i % 2 == 0 { F::ONE } else { F::ZERO })
+                .collect();
+            let points = [dense.as_slice(), sparse.as_slice(), dense.as_slice()];
+            let factors = column_factors(&[&column], &points).unwrap().unwrap();
+            let (w, h) = (factors.width, factors.height);
+            assert_eq!(w * h, column.len());
+            assert_eq!(factors.values.expose_secret().len(), points.len() * (w + h));
+            for (p, f) in points
+                .iter()
+                .zip(factors.values.expose_secret().chunks_exact(w + h))
+            {
+                let (lo, hi) = f.split_at(w);
+                for (i, eq) in cpu_cc_expand_eq(p).unwrap().into_iter().enumerate() {
+                    assert_eq!(lo[i % w] * hi[i / w], eq);
+                }
+            }
+        }
+        let c = [M31::ZERO; 2];
+        let p = &[F::ONE][..];
+        assert!(CpuReferenceGpuBackend
+            .evaluate_m31_columns(&[&c], &[p])
+            .unwrap()
+            .is_none());
+        assert!(column_factors(&[], &[p]).is_err());
+        assert!(column_factors(&[&c], &[]).is_err());
+        assert!(column_factors(&[&[]], &[&[]]).is_err());
+        assert!(column_factors(&[&c, &c[..1]], &[p]).is_err());
+        assert!(column_factors(&[&[M31::ZERO; 3]], &[p]).is_err());
+        assert!(column_factors(&[&c], &[p, &[]]).is_err());
+        assert!(column_factors(&[&c], &[p; 4]).unwrap().is_none());
+        assert!(column_factors(&[&c[..]; 199], &[p]).unwrap().is_none());
+    }
 
     #[test]
     fn short_factors_expand_to_the_same_weighted_mle() {

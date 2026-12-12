@@ -23,7 +23,7 @@ struct session {
     CUfunction ext16_fold_rows, ext16_row_round, ext16_scatter, ext16_add_prefix;
     CUfunction lift, lift_m31, gather, gemm, gemm_diagonals, diagonal_add, diagonal_narrow;
     CUfunction carry_collapse;
-    CUfunction cc_expand_eq, cc_eval_m31_cols, cc_fold_ext16, cc_fold_m31_to_ext16;
+    CUfunction cc_expand_eq, cc_eval_m31_cols, cc_eval_m31_points, cc_fold_ext16, cc_fold_m31_to_ext16;
     CUfunction cc_unified_cubic, cc_unified_tables, cc_gkr_leaf_join, cc_gkr_layer_join;
     CUfunction cc_product_queries, cc_product_join, cc_product_leaf, cc_product_round;
     CUfunction cc_quad_columns, cc_quad_mix;
@@ -222,6 +222,7 @@ int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, ui
         && checked_function(s, &s->carry_collapse, "oboro_carry_collapse_sm90")
         && checked_function(s, &s->cc_expand_eq, "oboro_cc_expand_eq_sm90")
         && checked_function(s, &s->cc_eval_m31_cols, "oboro_cc_eval_m31_cols_sm90")
+        && checked_function(s, &s->cc_eval_m31_points, "oboro_cc_eval_m31_points_sm90")
         && checked_function(s, &s->cc_fold_ext16, "oboro_cc_fold_ext16_sm90")
         && checked_function(s, &s->cc_fold_m31_to_ext16, "oboro_cc_fold_m31_to_ext16_sm90")
         && checked_function(s, &s->cc_unified_cubic, "oboro_cc_unified_cubic_sm90")
@@ -284,6 +285,7 @@ enum kernel {
     CC_QUAD_ROUND,
     WITNESS_STRIP_LEAVES,
     WITNESS_STRIP_COLUMNS,
+    CC_EVAL_M31_POINTS,
 };
 
 static unsigned grid(uint64_t blocks) {
@@ -456,6 +458,29 @@ static CUresult source_fft(struct session *s, CUdeviceptr data, CUdeviceptr tw, 
     if (rc != CUDA_SUCCESS || !count) return rc;
     void *gather[] = { &codeword, &indices, &out, &log_n, &rows, &count, &stride };
     return launch(s, s->gather, grid(((uint64_t)count * rows + 255u) / 256u), 256, gather);
+}
+
+// Copy each borrowed column once. The CTA grid shares it across all points.
+static CUresult eval_m31_points(struct session *s, CUdeviceptr b[5], const size_t sizes[5],
+                                uint32_t width, uint32_t height, uint32_t cols, uint64_t count,
+                                const uint32_t *const *columns, size_t pointer_bytes) {
+    if (!width || (width & (width - 1u)) || width > 2048u ||
+        !height || (height & (height - 1u)) || height > 1024u ||
+        !cols || cols > 198u || !count || count > 3u || !columns ||
+        pointer_bytes != cols * sizeof(*columns) ||
+        sizes[1] != 64ull * count * (width + height) || sizes[2] != 64ull * count * cols ||
+        sizes[3] || sizes[4] != 4ull * cols * width * height) return CUDA_ERROR_INVALID_VALUE;
+    const size_t pitch = 4ull * width * height;
+    for (unsigned c = 0; c < cols; ++c) {
+        if (!columns[c]) return CUDA_ERROR_INVALID_VALUE;
+        CUresult rc = s->h2d(b[4] + c * pitch, columns[c], pitch);
+        if (rc != CUDA_SUCCESS) return rc;
+    }
+    CUresult rc = s->clear(b[2], 0, sizes[2]);
+    if (rc != CUDA_SUCCESS) return rc;
+    uint32_t points = (uint32_t)count;
+    void *args[] = { &b[4], &b[1], &b[2], &width, &height, &cols, &points };
+    return s->launch(s->cc_eval_m31_points, height, cols, 1, 128, 1, 1, 0, NULL, args, NULL);
 }
 
 // Host row pointers are borrowed for this call only. Each tile reuses both
@@ -982,7 +1007,8 @@ int oboro_hopper_run(void *handle, uint32_t op, const void *a, size_t a_bytes,
     if (pushed != OK) return pushed;
     const int inplace = (op == CIRCLE || op == CIRCLE_EXT16);
     const int tiled = (op == WITNESS_STRIP_LEAVES || op == WITNESS_STRIP_COLUMNS);
-    const size_t sizes[] = { tiled ? 0 : a_bytes, b_chunk * b_copies, inplace ? 0 : out_bytes, c_bytes, work_bytes };
+    const int borrowed = tiled || op == CC_EVAL_M31_POINTS;
+    const size_t sizes[] = { borrowed ? 0 : a_bytes, b_chunk * b_copies, inplace ? 0 : out_bytes, c_bytes, work_bytes };
     CUdeviceptr buffers[] = { 0, 0, 0, 0, 0 };
     int result = LAUNCH;
 
@@ -1024,15 +1050,20 @@ int oboro_hopper_run(void *handle, uint32_t op, const void *a, size_t a_bytes,
             buffers[i] = buffer;
         }
     }
-    if (!tiled && a_bytes && s->h2d(buffers[0], a, a_bytes) != CUDA_SUCCESS) goto cleanup;
+    if (!borrowed && a_bytes && s->h2d(buffers[0], a, a_bytes) != CUDA_SUCCESS) goto cleanup;
     for (size_t d = 0; b_chunk && d < b_copies; ++d) {
         if (s->h2d(buffers[1] + d * b_chunk, (const uint8_t *)b + d * b_pitch,
                    b_chunk) != CUDA_SUCCESS) goto cleanup;
     }
     if (c_bytes && s->h2d(buffers[3], c, c_bytes) != CUDA_SUCCESS) goto cleanup;
 
-    CUresult rc = tiled ? witness_strips(s, op, buffers, sizes, x, y, z, first_index, a, a_bytes)
-                        : dispatch(s, op, buffers, sizes, x, y, z, first_index);
+    CUresult rc;
+    if (op == CC_EVAL_M31_POINTS)
+        rc = eval_m31_points(s, buffers, sizes, x, y, z, first_index, a, a_bytes);
+    else if (tiled)
+        rc = witness_strips(s, op, buffers, sizes, x, y, z, first_index, a, a_bytes);
+    else
+        rc = dispatch(s, op, buffers, sizes, x, y, z, first_index);
     if (rc != CUDA_SUCCESS
         || s->sync() != CUDA_SUCCESS
         || (out_bytes && s->d2h(out, buffers[inplace ? 0 : 2], out_bytes) != CUDA_SUCCESS)) goto cleanup;
