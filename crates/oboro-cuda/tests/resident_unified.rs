@@ -101,3 +101,27 @@ fn resident_unified_matches_extension_oracle() {
         assert_eq!(arena.usage().unconfirmed_bytes, initial.unconfirmed_bytes);
     }
 }
+
+#[test]
+#[ignore = "requires an authenticated CUDA image and a device"]
+fn interleaved_extension_folds_cross_warp_and_grid_boundaries() {
+    let backend = CudaKernelBackend::open(0).expect("CUDA device");
+    let maximum = F::from_m31_limbs([M31::from_i64(-1); 16]);
+    let tables = 3;
+    let half = 137;
+    for lanes in 1..=8 {
+        let mut src = (0..tables * half * 2 * lanes)
+            .map(scalar)
+            .collect::<Vec<_>>();
+        let end = src.len() - 1;
+        src[end - lanes] = F::ZERO;
+        src[end] = maximum;
+        for r in [scalar(991), maximum] {
+            let expected = oboro_cuda::cpu_cc_fold_ext16(&src, r, tables, half, lanes).unwrap();
+            let actual = backend
+                .carry_collapse_fold_ext16(&src, r, tables, half, lanes)
+                .unwrap();
+            assert_eq!(actual, expected, "interleaved lanes = {lanes}");
+        }
+    }
+}
