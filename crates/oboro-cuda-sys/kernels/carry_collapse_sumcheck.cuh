@@ -1279,10 +1279,15 @@ void oboro_cc_quad_round_sm90(const uint32_t* eq_comb, const uint32_t* w_batched
                               uint32_t* out_m02, uint32_t half) {
     using namespace oboro_cc_sc_detail;
     if (half == 0u || blockDim.x != 64u || blockDim.y != 1u || blockDim.z != 1u ||
-        gridDim.y != 1u || gridDim.z != 1u) {
+        gridDim.y > 20u || gridDim.z != 1u) {
         asm volatile("trap;");
         return;
     }
+    // A y slice owns a complete window. The single-window launch is
+    // unchanged and the two atomic destinations never cross windows.
+    eq_comb += size_t{blockIdx.y} * half * 32u;
+    w_batched += size_t{blockIdx.y} * half * 32u;
+    out_m02 += blockIdx.y * 32u;
     const unsigned tid = threadIdx.x;
     const unsigned t_toom = tid / 9u;
     const unsigned k_kara = tid % 9u;
@@ -1450,5 +1455,86 @@ void oboro_cc_unified_tables_sm90(const uint32_t* cells, const uint32_t* columns
     cc_volatile_zero_u32<40u * 7u * 4u>(z2);
     cc_volatile_zero_u32<128u * 17u>(hd);
     cc_volatile_zero_u32<79u * 16u>(sums);
+    __syncthreads();
+}
+
+// RFC-0017. Each warp reads 32 consecutive M31 rows and broadcasts a
+// four-limb quarter of the column coefficient. The four warps together
+// write the complete batched Ext16 vector, retained for the PCS opening.
+extern "C" __global__ __launch_bounds__(128)
+void oboro_cc_quad_columns_sm90(const uint32_t* columns, const uint32_t* powers,
+                                uint32_t* dst, uint32_t rows, uint32_t cols) {
+    using namespace oboro_cc_sc_detail;
+    if (!rows || rows > (1u << 21) || !cols || cols > 197u ||
+        blockDim.x != 128u || blockDim.y != 1u || blockDim.z != 1u ||
+        gridDim.x != (rows + 31u) / 32u || gridDim.y != 1u || gridDim.z != 1u) {
+        asm volatile("trap;");
+        return;
+    }
+    const unsigned i = blockIdx.x * 32u + (threadIdx.x & 31u);
+    if (i >= rows) return;
+    const unsigned limb = (threadIdx.x >> 5) * 4u;
+    // At most four products per u64 and 197 per Acc96 (< 2^70).
+    Acc96 acc[4] = {};
+    for (unsigned base = 0; base < cols; base += 4u) {
+        uint64_t sums[4] = {};
+        #pragma unroll
+        for (unsigned j = 0; j < 4u; ++j) {
+            unsigned c = base + j;
+            if (c < cols) {
+                uint32_t x = columns[size_t{c} * rows + i];
+                check_canonical(x);
+                #pragma unroll
+                for (unsigned k = 0; k < 4u; ++k) {
+                    uint32_t w = powers[c * 16u + limb + k];
+                    check_canonical(w);
+                    sums[k] += uint64_t{x} * w;
+                }
+            }
+        }
+        #pragma unroll
+        for (unsigned k = 0; k < 4u; ++k) acc[k].add_u64(sums[k]);
+    }
+    #pragma unroll
+    for (unsigned k = 0; k < 4u; ++k) dst[i * 16u + limb + k] = acc[k].reduce();
+}
+
+// dst[h][l] = sum_j high[j][h] * low[j][l]. During setup the two or
+// three terms are factored equality tables, with eta folded into high.
+// After gamma, high has one column and low is the unchanged batched witness.
+extern "C" __global__ __launch_bounds__(128)
+void oboro_cc_quad_mix_sm90(const uint32_t* low, const uint32_t* high, uint32_t* dst,
+                            uint32_t width, uint32_t height, uint32_t terms) {
+    using namespace oboro_cc_sc_detail;
+    const uint64_t size = uint64_t{width} * height;
+    if (!width || (width & (width - 1u)) || !height || !terms || size > (1u << 21) ||
+        uint64_t{width} * terms > (20u << 21) || (height > 1u && (width < 128u || terms > 3u)) ||
+        blockDim.x != 128u || blockDim.y != 1u || blockDim.z != 1u ||
+        gridDim.x != (size + 127u) / 128u || gridDim.y != 1u || gridDim.z != 1u) {
+        asm volatile("trap;");
+        return;
+    }
+    const unsigned tid = threadIdx.x;
+    const unsigned first = blockIdx.x * 128u;
+    const unsigned hi = first / width;
+    const unsigned lo = (first + tid) & (width - 1u);
+    __shared__ uint32_t scales[8][7][4];
+    Ext16 sum = {};
+    for (unsigned base = 0; base < terms; base += 8u) {
+        if (tid < 8u && base + tid < terms)
+            toom7_points(high + (size_t{base + tid} * height + hi) * 16u, scales[tid]);
+        __syncthreads();
+        if (first + tid < size) {
+            #pragma unroll 1
+            for (unsigned j = 0; j < 8u && base + j < terms; ++j) {
+                const uint32_t* x = low + (size_t{base + j} * width + lo) * 16u;
+                for (unsigned k = 0; k < 16u; ++k) check_canonical(x[k]);
+                sum = ext16_add(sum, ext16_mul_pre_toom(load_ext16(x), scales[j]));
+            }
+        }
+        __syncthreads();
+    }
+    if (first + tid < size) store_ext16(dst + (first + tid) * 16u, sum);
+    cc_volatile_zero_u32<8u * 7u * 4u>(scales);
     __syncthreads();
 }

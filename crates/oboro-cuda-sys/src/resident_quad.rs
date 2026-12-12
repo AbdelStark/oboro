@@ -1,0 +1,189 @@
+//! One checked HBM allocation for a lockstep multi-window quadratic fold.
+use crate::{CudaDevice, DeviceError};
+use oboro_core::{Ext16M31 as F, Redacted, M31};
+
+// Aligned with enum quad_op in resident_quad.h.
+#[derive(Clone, Copy, PartialEq)]
+#[repr(u32)]
+pub(crate) enum QuadOp {
+    Build,
+    Round,
+    Terminals,
+    Combine,
+}
+
+/// All windows have the same number of variables and share each coordinate.
+pub struct ResidentQuad<'a> {
+    device: &'a CudaDevice,
+    slot: Option<usize>,
+    // log2(rows), number of windows, largest column count.
+    shape: [u32; 3],
+    round: u32,
+    next: Option<QuadOp>,
+}
+
+fn field(words: [u32; 16]) -> F {
+    // All limbs were checked under the context lock.
+    F::from_m31_limbs(words.map(M31::new))
+}
+
+impl CudaDevice {
+    /// Each layout entry is [column count, point count]. Concatenate
+    /// columns window-major. Controls are the shared column powers followed
+    /// for each window by all points' low eq factors, then all high factors.
+    pub fn cc_quad_session(
+        &self,
+        dims: u32,
+        layout: &[[u32; 2]],
+        columns: &[&[M31]],
+        controls: &[F],
+    ) -> Result<ResidentQuad<'_>, DeviceError> {
+        if !(12..=21).contains(&dims) || !(1..=20).contains(&layout.len()) {
+            return Err(DeviceError::Shape);
+        }
+        let mut max_cols = 0;
+        let mut total = 0;
+        let mut points = 0;
+        for &[c, p] in layout {
+            if !(1..=197).contains(&c) || !(2..=3).contains(&p) {
+                return Err(DeviceError::Shape);
+            }
+            max_cols = max_cols.max(c);
+            total += c as usize;
+            points += p as usize;
+        }
+        let low = dims.div_ceil(2).max(7);
+        let factors = (1usize << low) + (1usize << (dims - low));
+        if columns.len() != total
+            || columns.iter().any(|c| c.len() != 1usize << dims)
+            || controls.len() != max_cols as usize + points * factors
+            || controls[0] != F::ONE
+        {
+            return Err(DeviceError::Shape);
+        }
+        let mut s = ResidentQuad {
+            device: self,
+            slot: None,
+            shape: [dims, layout.len() as u32, max_cols],
+            round: 0,
+            next: Some(QuadOp::Build),
+        };
+        s.step(QuadOp::Build, layout, columns, controls, &mut [])?;
+        s.next = Some(QuadOp::Round);
+        Ok(s)
+    }
+}
+
+impl ResidentQuad<'_> {
+    fn close(&mut self) -> Result<(), DeviceError> {
+        if let Some(slot) = self.slot.take() {
+            #[cfg(oboro_hopper_image)]
+            self.device.driver.release_resident(slot)?;
+            #[cfg(not(oboro_hopper_image))]
+            let _ = slot;
+        }
+        Ok(())
+    }
+
+    fn step(
+        &mut self,
+        op: QuadOp,
+        layout: &[[u32; 2]],
+        columns: &[&[M31]],
+        input: &[F],
+        out: &mut [[u32; 16]],
+    ) -> Result<(), DeviceError> {
+        if self.next != Some(op) {
+            return Err(DeviceError::Shape);
+        }
+        #[cfg(oboro_hopper_image)]
+        {
+            if let Err(e) = self.device.driver.quad_step(
+                &mut self.slot,
+                &self.shape,
+                self.round,
+                op,
+                layout,
+                columns,
+                input,
+                out,
+            ) {
+                self.next = None;
+                let cleanup = self.close();
+                if e != DeviceError::ContextStateUncertain {
+                    cleanup?;
+                }
+                return Err(e);
+            }
+            Ok(())
+        }
+        #[cfg(not(oboro_hopper_image))]
+        {
+            let _ = (self.device, layout, columns, input, out);
+            Err(DeviceError::Unavailable)
+        }
+    }
+
+    /// Bind the previous coordinate (absent on round zero), then download
+    /// just the two free evaluations of each window's polynomial.
+    pub fn round(&mut self, previous: Option<F>) -> Result<Vec<[F; 2]>, DeviceError> {
+        if previous.is_some() != (self.round != 0) {
+            return Err(DeviceError::Shape);
+        }
+        let mut words = Redacted::new([[0u32; 16]; 40]);
+        let raw = &mut words.expose_secret_mut()[..2 * self.shape[1] as usize];
+        self.step(QuadOp::Round, &[], &[], previous.as_slice(), raw)?;
+        self.round += 1;
+        if self.round == self.shape[0] {
+            self.next = Some(QuadOp::Terminals);
+        }
+        Ok(raw
+            .chunks_exact(2)
+            .map(|p| [field(p[0]), field(p[1])])
+            .collect())
+    }
+
+    /// Bind the final coordinate and download each terminal witness.
+    pub fn terminals(&mut self, last: F) -> Result<Vec<F>, DeviceError> {
+        let mut words = Redacted::new([[0u32; 16]; 20]);
+        let raw = &mut words.expose_secret_mut()[..self.shape[1] as usize];
+        self.step(QuadOp::Terminals, &[], &[], &[last], raw)?;
+        self.next = Some(QuadOp::Combine);
+        Ok(raw.iter().copied().map(field).collect())
+    }
+
+    /// Combine the original batched vectors after gamma, releasing and
+    /// confirming erasure of the slab before returning the low coefficients.
+    pub fn combine(&mut self, weights: &[F]) -> Result<Vec<F>, DeviceError> {
+        let n = 1usize << self.shape[0];
+        let count = self.shape[1] as usize;
+        let strips = weights.len() / count;
+        if self.next != Some(QuadOp::Combine)
+            || !strips.is_power_of_two()
+            || strips > n
+            || strips * count != weights.len()
+        {
+            return Err(DeviceError::Shape);
+        }
+        let width = n / strips;
+        let mut out = Vec::new();
+        out.try_reserve_exact(width)
+            .map_err(|_| DeviceError::Allocation)?;
+        let mut raw = Redacted::new(Vec::new());
+        raw.expose_secret_mut()
+            .try_reserve_exact(width)
+            .map_err(|_| DeviceError::Allocation)?;
+        raw.expose_secret_mut().resize(width, [0; 16]);
+        self.step(QuadOp::Combine, &[], &[], weights, raw.expose_secret_mut())?;
+        self.next = None;
+        self.close()?;
+        out.extend(raw.expose_secret().iter().copied().map(field));
+        Ok(out)
+    }
+}
+
+impl Drop for ResidentQuad<'_> {
+    fn drop(&mut self) {
+        let _ = self.close();
+    }
+}
