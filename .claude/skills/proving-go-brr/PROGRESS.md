@@ -1143,3 +1143,23 @@ optimization branches.
 - This used the five checked captures from step 2042.30. The generation
   clock is missing, so the end-to-end result remains unverified. Run
   full sessions with six and eleven lanes on the same host.
+
+### 2026-12-12 · Encode OBPC v3 while the sums are resident
+
+The original five-reply OBPC workers in 2042 arm 1 spent 293.13 of
+874.20 summed phase CPU seconds encoding and a further 131.77 in
+device sums. Eliminating encoding alone would cut those CPU counters
+by 33.53%, a 1.50× ceiling on that sum. This arm failed honest
+verification. It has no valid CO-9 time. The later CPU writer also
+changes the baseline. Compare it directly on identical fresh input.
+
+Test a warp per diagonal for complete 256-row blocks before downloading
+the contractions. Reproduce the entire deterministic v3 selector,
+tie order and bit stream. Keep host framing, SHA-512, raw fallback,
+all size checks and the independent decoder. Do not mix this path with
+the rounding-proof issuer. Predict at least 2× lower encoding time on
+a real first-layer group including block assembly and 10% lower elapsed
+time on a complete real layer. Require zero spills, parity for every
+mode, boundary and tie, and exact byte comparison. A new full-session
+result additionally needs the 53,760-frame pin and all release gates.
+DerivedRoofline, measured_hardware_claims_permitted=false.
