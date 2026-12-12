@@ -65,7 +65,9 @@ __device__ __forceinline__ unsigned ext16_swz(unsigned idx) {
 
 __device__ __forceinline__ void atomic_add_m31(uint32_t* addr, uint32_t val) {
     if (val == 0u) return;
-    uint32_t old = *addr;
+    // Writers in other blocks can race even the initial load. Guess zero
+    // and let a failed CAS supply the next value using only atomic accesses.
+    uint32_t old = 0u;
     while (true) {
         const uint32_t sum = add(old, val);
         const uint32_t prev = atomicCAS(addr, old, sum);

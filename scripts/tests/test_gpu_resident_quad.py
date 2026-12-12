@@ -25,6 +25,15 @@ add, mul, one, zero = gkr.add, gkr.mul, gkr.one, gkr.zero
 words = unified.words
 
 EXECUTE_CPP = r"""
+// Exercise the shared CAS loop under actual same-address contention.
+extern "C" uint32_t contended_sum(uint32_t seed) {
+    pool64().run_cta([&]() {
+        for (unsigned i = 0; i < 128; ++i)
+            oboro_ext16_detail::atomic_add_m31(&seed, 2147483646u - threadIdx.x - i);
+    });
+    return seed;
+}
+
 extern "C" int run_quad(const char *name, unsigned gx, unsigned gy, unsigned bx, void **args) {
     if (strstr(name, "cc_quad_") == nullptr) return run_unified(name, gx, gy, bx, args);
     auto ptr = [args](int i) { return reinterpret_cast<uint32_t*>(*static_cast<uint64_t*>(args[i])); };
@@ -66,6 +75,7 @@ CUresult cuMemcpyDtoH_v2(void *dst, CUdeviceptr src, size_t bytes) {
     return mock_download(dst, src, bytes);
 }
 size_t download_bytes(void) { return downloads; }
+int sync_calls(void) { return g_sync_calls; }
 #include "driver.c"
 static int charge(void *ticket, size_t n, int release, int (*fn)(void *), void *ptr) {
     (void)release;
@@ -149,7 +159,8 @@ class ResidentQuadTests(unittest.TestCase):
         cls.lib.download_bytes.restype = size
 
     def tearDown(self):
-        self.step(5)
+        if hasattr(self, "shape"):
+            self.step(5)
         self.assertEqual(self.lib.mock_live_alloc_count(), 0)
 
     def step(self, op, j=0, fields=(), count=0, layout=(), columns=(), fail=False):
@@ -162,6 +173,11 @@ class ResidentQuadTests(unittest.TestCase):
         )
         self.assertEqual(rc == 0, not fail, (op, j))
         return sc.unflatten_exts(list(out))
+
+    def test_concurrent_reductions_remain_canonical(self):
+        delta = sum(sc.P - 1 - tid - i for tid in range(64) for i in range(128))
+        for seed in (0, 1, sc.P - 1):
+            self.assertEqual(self.lib.contended_sum(seed), (seed + delta) % sc.P)
 
     def test_exact_oracle_traffic_and_lifetime(self):
         for d, counts, strips in [(1, [197], 1), (3, [2, 1, 6], 4), (8, [5, 7], 2)]:
@@ -241,6 +257,7 @@ class ResidentQuadTests(unittest.TestCase):
             else:
                 self.lib.mock_fail_next_clear()
             self.step(4, fail=True)
+            self.assertEqual(self.lib.sync_calls(), 1)
             self.assertEqual(self.lib.mock_get_free_calls(), 0)
             self.assertEqual(self.lib.mock_live_alloc_count(), 1)
             self.step(5)

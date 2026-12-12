@@ -20,8 +20,7 @@ int oboro_hopper_resident_release(void *handle, CUdeviceptr *base, size_t capaci
     // Keep unconfirmed memory charged to the retired private context.
     // Never return a slab to the allocator before confirming its wipe.
     struct buffer_change change = { s, base, capacity };
-    if (s->clear(*base, 0, capacity) != CUDA_SUCCESS ||
-        s->sync() != CUDA_SUCCESS ||
+    if (!wipe_confirmed(s, *base, capacity) ||
         account(ticket, capacity, 1, free_buffer, &change) != CUDA_SUCCESS) {
         result = LAUNCH;
     } else {
