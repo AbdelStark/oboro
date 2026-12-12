@@ -356,6 +356,22 @@ mod tests {
     }
 
     #[test]
+    fn auxiliary_inverses_match_each_scalar_across_blocks() {
+        let mut values: Vec<_> = (0..515u32)
+            .map(|i| match i % 5 {
+                0 => M31::ZERO,
+                1 => M31::ONE,
+                _ => M31::new(1 + i * 1201),
+            })
+            .collect();
+        let original = values.clone();
+        cell::invert_aux(&mut values).unwrap();
+        for (x, inv) in original.into_iter().zip(values) {
+            assert_eq!(inv, x.inv().unwrap_or(M31::ZERO));
+        }
+    }
+
+    #[test]
     fn signed_carry_columns_keep_bias_and_padding() {
         for (carries, regime) in [
             ([-32768, 0, 32767], CarryRegime::Narrow16),

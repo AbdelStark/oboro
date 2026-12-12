@@ -306,3 +306,7 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
   allocations cut initialization by about 32 ms on the 2²¹-row
   extraction. Record allocator and process context when comparing
   this effect. A warmed session can reuse pages from prior tiles.
+- Counting both tables per block removed the imbalance between
+  range-16 and range-14. Apply inactive column padding after merging.
+  Each entry, each worker subtotal and the sum fit the same partition
+  bound. Account for the 320 KiB scratch per worker.

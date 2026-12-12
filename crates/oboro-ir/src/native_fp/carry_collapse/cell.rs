@@ -774,12 +774,11 @@ pub(super) fn build_witness(
                     if digit_sum == 0 || digit_sum >= M31_PRIME {
                         return Err(invalid("OpenOpen cell requires strictly positive Delta"));
                     }
-                    aux_c[i] = M31::new(digit_sum)
-                        .inv()
-                        .ok_or_else(|| invalid("OpenOpen S_low lacks M31 inverse"))?;
+                    aux_c[i] = M31::new(digit_sum);
                 }
             }
         }
+        invert_aux(aux_c)?;
         Ok(needs_w23)
     };
 
@@ -963,6 +962,27 @@ pub(super) fn cc_workers(elems: usize, min_per_worker: usize) -> usize {
         .min(16)
         .min(elems / min_per_worker)
         .max(1)
+}
+
+// The OpenOpen sums are strictly positive. Both 0 and 1 endpoint flags stay fixed.
+pub(super) fn invert_aux(aux: &mut [M31]) -> Result<(), IrError> {
+    let mut prefix = [M31::ONE; 256];
+    for block in aux.chunks_mut(prefix.len()) {
+        let mut product = M31::ONE;
+        for (before, &x) in prefix.iter_mut().zip(block.iter()) {
+            *before = if x == M31::ZERO { M31::ZERO } else { product };
+            product *= M31::new(x.value().max(1));
+        }
+        let mut inv = product
+            .inv()
+            .ok_or_else(|| invalid("OpenOpen product lacks M31 inverse"))?;
+        for (x, &before) in block.iter_mut().zip(&prefix).rev() {
+            let factor = M31::new(x.value().max(1));
+            *x = before * inv;
+            inv *= factor;
+        }
+    }
+    Ok(())
 }
 
 fn range_counts(

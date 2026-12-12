@@ -2499,3 +2499,24 @@ fn nc27_2_equal_sum_out_of_range_and_rehashed_histogram_rejected() {
     bad.mu_stack_root = hash_mu_stack(&mu, &w.mu_14);
     assert!(verify(&bad).is_err());
 }
+
+#[test]
+fn nc17_17_open_inverse_product_preserving_swap_rejected() {
+    // At grid -9 the odd word's open cell is (514, 518). Residuals are 2 and 3.
+    let diags = vec![vec![4, 4], vec![5, 4]];
+    let served = [0x3f81; 2];
+    let e0s = [-9; 2];
+    let w = build_carry_collapse_witness(&diags, &e0s, 2, &served, false).unwrap();
+    let inverses = [2, 3].map(|x| M31::new(x).inv().unwrap());
+    assert_eq!(w.aux, inverses);
+    let oracle = build_oracle(&served, &e0s, 2, &[2; 2], w.u_limbs, w.carry_depth);
+    let tag = b"nc17-17-open-inverse-swap";
+    let (v, mut proof) = prove_and_verify_raw(&w, &oracle, &diags, tag).unwrap();
+    // For two rows, swapping the auxiliary entries maps A(s) to A(0)+A(1)-A(s).
+    // Their product still inverts 2*3, but neither row has its own inverse.
+    let aux = &mut proof.col_evals_at_s[w.u_limbs + 1];
+    let swapped = F::from_m31(inverses[0] + inverses[1]) - *aux;
+    assert_ne!(*aux, swapped);
+    *aux = swapped;
+    assert!(verify_succinct_bf16_rounding(&mut make_transcript(tag), &proof, &oracle, v).is_err());
+}

@@ -782,3 +782,23 @@ once. Every partial and final count is bounded by the validated
 5 MiB for sixteen pairs of counters. Removing 14 of 73 ms would give
 at most 1.24× on that construction. DerivedRoofline,
 measured_hardware_claims_permitted=false.
+
+| Control → candidate | Scope | Host wall | Peak RSS | CO-9 |
+| --- | --- | --- | --- | --- |
+| bf2b40b → 244d3bd | 2²¹ rows, nine Narrow16 columns | 73.255 → 63.601 ms | 286,880 → 287,360 KiB | unverified |
+
+The range-count pass saved 9.65 ms. Every hash matched. A dense
+recount of a 32,769-row Wide23 fixture checks the mid-column
+partition, row tail, column padding and complements.
+
+#### Batch the OpenOpen auxiliary inversions
+
+A fresh OpenOpen inverse raises a field element to p−2. With half the
+synthetic rows open that is about one million exponentiations. Invert
+nonzero auxiliaries in blocks of 256 with a single product inverse per
+block. Keep the per-row integer and positivity checks and require
+the scalar result for every row, including 0 and 1 endpoint flags.
+A forged exchange preserves the product. The verifier must reject it.
+Expect to save 5 ms on the 2²¹ rows. The pre-change 14–15 ms row
+extraction gives at most 1.31× on construction if removed entirely.
+DerivedRoofline, measured_hardware_claims_permitted=false.
