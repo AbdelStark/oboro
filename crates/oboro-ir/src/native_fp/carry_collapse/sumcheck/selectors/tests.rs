@@ -143,3 +143,87 @@ fn malformed_point_and_padding_extents_fail_before_evaluation() {
     assert!(check(cells, 1024, [p; 4]).is_err());
     assert!(check(&cells[..1089], 1089, [p; 4]).is_err());
 }
+
+#[test]
+fn borrowed_rows_match_dense_cells_across_live_holes_and_dyadic_tail() {
+    for (count, rows) in [(1usize, 1usize), (3, 3), (17, 257)] {
+        let weight = Bf16DigitGrid::from_descriptor(-26, 4).unwrap();
+        let stride = rows.next_power_of_two();
+        let mut grids = Vec::new();
+        let mut outputs = Vec::new();
+        let mut flat = Vec::new();
+        for pos in 0..count {
+            let exponent = -22 - (pos % 3) as i32;
+            let digits = 4 + pos % 2;
+            grids.push(Bf16DigitGrid::from_descriptor(exponent, digits).unwrap());
+            let words: Vec<_> = (0..rows)
+                .map(|i| [0x3f80, 0xbf81, 0, 0x3dff][(pos + i) % 4])
+                .collect();
+            for i in 0..stride {
+                let w = if i < rows { words[i] } else { 0 };
+                flat.push(bf16_rounding_cell(w, exponent - 26, 4096, digits + 3).unwrap());
+            }
+            outputs.push(words);
+        }
+        let live = flat.len();
+        let control = PublicServedOutputOracle::from_cells(live, 5, 12, flat).unwrap();
+        let actual = PublicServedOutputOracle::from_projection_rows(
+            &outputs, rows, &grids, weight, 4096, 5, 12,
+        )
+        .unwrap();
+        assert_eq!(actual.padded_rows(), control.padded_rows());
+        let d = actual.padded_rows().ilog2() as usize;
+        let points: [Vec<F>; 4] =
+            std::array::from_fn(|j| (0..d).map(|i| scalar(j * d + i)).collect());
+        let [r, tau, s, lut] = points.each_ref().map(Vec::as_slice);
+        let z = scalar(4 * d);
+        assert_eq!(
+            actual.evaluate_cell_mles(r, z, tau, s, lut).unwrap(),
+            dense(&control, [r, tau, s, lut], z)
+        );
+        if rows != stride {
+            for i in [rows, live - 1, live, actual.padded_rows() - 1] {
+                let p: Vec<_> = (0..d)
+                    .map(|b| if (i >> b) & 1 == 0 { F::ZERO } else { F::ONE })
+                    .collect();
+                let result = actual.evaluate_cell_mles(&p, z, &p, &p, &p).unwrap();
+                assert_eq!(result.eq_live, if i < live { F::ONE } else { F::ZERO });
+                assert_eq!(
+                    result,
+                    control.evaluate_cell_mles(&p, z, &p, &p, &p).unwrap()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn borrowed_rows_reject_bad_grids_shapes_and_late_invalid_cells() {
+    let grid = Bf16DigitGrid::from_descriptor(-24, 4).unwrap();
+    let grids = vec![grid; 17];
+    let mut rows = vec![vec![0x3f80; 257]; 17];
+    let oracle = PublicServedOutputOracle::from_projection_rows;
+    assert!(oracle(&rows, 256, &grids, grid, 4096, 5, 12).is_err());
+    assert!(oracle(&rows, 257, &grids, grid, 0, 5, 12).is_err());
+    assert!(oracle(&rows, 257, &grids[..16], grid, 4096, 5, 12).is_err());
+    assert!(oracle(&[], 0, &[], grid, 4096, 5, 12).is_err());
+    assert!(oracle(&rows, 257, &grids, grid, 4096, usize::MAX, 12).is_err());
+    let p = &[F::ZERO; 14];
+    for (word, limbs, depth) in [
+        (0x7f80, 5, 12),
+        (0x7fc1, 5, 12),
+        (0x8000, 5, 12),
+        (0x7f7f, 5, 12),
+        (0x3f80, 0, 2),
+    ] {
+        rows[16][256] = word;
+        let direct = PublicServedOutputOracle::from_projection_rows(
+            &rows, 257, &grids, grid, 4096, limbs, depth,
+        )
+        .unwrap();
+        assert!(direct.evaluate_cell_mles(p, F::ONE, p, p, p).is_err());
+        assert!(direct
+            .evaluate_cell_mles(p, F::ONE, p, p, &p[..13])
+            .is_err());
+    }
+}

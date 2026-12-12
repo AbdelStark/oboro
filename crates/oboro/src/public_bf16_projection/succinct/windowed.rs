@@ -9,8 +9,8 @@ use oboro_ir::native_fp::carry_collapse::{
     build_public_window_witness, prove_windowed_bf16_rounding,
 };
 use oboro_ir::native_fp::carry_collapse::{
-    verify_windowed_bf16_rounding, CellMleEvals, ProductLayer, ProductProof,
-    PublicCarryCorrections, WindowedRoundingOpening, WindowedRoundingProof, MAX_ROUNDING_WINDOWS,
+    verify_windowed_bf16_rounding, ProductLayer, ProductProof, PublicCarryCorrections,
+    WindowedRoundingOpening, WindowedRoundingProof, MAX_ROUNDING_WINDOWS,
 };
 use std::ops::Range;
 
@@ -505,49 +505,6 @@ fn leaf_count(level: &LigeritoLevelSpec) -> usize {
     1 << (level.log_cols + level.blowup_bits)
 }
 
-// Defer cell expansion until every window has passed shape and histogram
-// checks. Only one window of descriptors is live during verification.
-struct ServedWindow<'a> {
-    anchor: &'a Bf16ProjectionAnchor,
-    served: &'a [Vec<u16>],
-    grids: &'a [Bf16DigitGrid],
-    proof: &'a WindowProof,
-}
-
-impl RoundingOutputOracle for ServedWindow<'_> {
-    fn padded_rows(&self) -> usize {
-        self.proof.live_rows.next_power_of_two()
-    }
-    fn u_limbs(&self) -> usize {
-        self.proof.u_limbs
-    }
-
-    fn evaluate_cell_mles(
-        &self,
-        r_idx: &[F],
-        z: F,
-        tau: &[F],
-        s: &[F],
-        lut: &[F],
-    ) -> Result<CellMleEvals, oboro_ir::IrError> {
-        let (words, exponents, widths) = expand_served_for_tile(
-            self.served,
-            self.anchor.rows,
-            self.grids,
-            self.anchor.weight_grid,
-        );
-        PublicServedOutputOracle::from_served_words(
-            &words,
-            &exponents,
-            self.anchor.k,
-            &widths,
-            self.proof.u_limbs,
-            self.proof.carry_depth,
-        )?
-        .evaluate_cell_mles(r_idx, z, tau, s, lut)
-    }
-}
-
 /// Split a single bounded indexed opening. Both frames retain their own
 /// headers and the weight transcript authenticates the complete OBRS bytes.
 pub fn split_windowed_opening<'a>(
@@ -784,22 +741,28 @@ impl Bf16ProjectionAnchor {
         let (weight_anchor, weight_layout) = self.windowed_weight(limits)?;
         let budget = WindowedBudget::tile(&weight_anchor, &stack)?;
         let mut tr = stack.transcript(&weight_anchor, &inputs, log_window, flags)?;
-        let cells: Vec<_> = ranges
+        let cells = ranges
             .iter()
             .zip(&proof.windows)
-            .map(|(r, p)| ServedWindow {
-                anchor: self,
-                served: &served[r.clone()],
-                grids: &inputs.grids[r.clone()],
-                proof: p,
+            .map(|(r, p)| {
+                PublicServedOutputOracle::from_projection_rows(
+                    &served[r.clone()],
+                    self.rows,
+                    &inputs.grids[r.clone()],
+                    self.weight_grid,
+                    self.k,
+                    p.u_limbs,
+                    p.carry_depth,
+                )
             })
-            .collect();
+            .collect::<Result<Vec<_>, _>>()?;
         let oracles: Vec<_> = cells
             .iter()
             .map(|c| c as &dyn RoundingOutputOracle)
             .collect();
         let opening =
             verify_windowed_bf16_rounding(&mut tr, &proof.windows, &proof.weight_values, &oracles)?;
+        drop(cells);
         drop(served);
         let root = proof.windows[0].wit_root;
         let weights = stack.weights(&opening);

@@ -722,3 +722,20 @@ the 10× byte target. Even deleting all writing cannot bypass generation
 or the rounding argument. Expect 14–16 GB, with issuance dominating the
 windowed arm. This is a prediction only. Record the first gated profile
 before choosing the next prover change.
+
+#### Stream public rounding cells into the verifier's selector buckets
+
+The control at 41e1b79 takes 46.20 ms and peaks at 137,712 KiB for
+a synthetic 4096 × 512 window on agent-dev-01. It expands words, grid
+exponents and widths, builds one descriptor per output in parallel,
+concatenates those descriptors, then reads them once. Keep the existing
+dense and factored selector arithmetic and resolve cells at their first
+use. Require the exact same ten outputs and all invalid-word, grid and
+depth checks. An interior projection hole is a live +0 on its own
+grid. Only the final dyadic tail gets the dummy cell.
+
+Prediction before implementation: save >100 MiB peak and at least halve
+this path's time. Amdahl ceiling for the prover is 1.00×. Multiplying
+46.20 ms by 4,032 full windows gives 186 s of potential receiver work
+before accounting for window shapes, thread counts and concurrent replay.
+DerivedRoofline, measured_hardware_claims_permitted=false.

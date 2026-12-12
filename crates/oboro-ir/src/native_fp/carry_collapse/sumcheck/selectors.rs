@@ -6,7 +6,11 @@
 
 use super::{
     build_eq_table_lsb, cc_workers, invalid, powers, Bf16RoundingCell, CellBoundaryMode,
-    CellMleEvals, IrError, PublicServedOutputOracle, F, M31,
+    CellMleEvals, IrError, PublicServedOutputOracle, RoundingOutputOracle, F, M31,
+};
+use crate::native_fp::{
+    carry_collapse::{bf16_rounding_cell, CarryRegime},
+    Bf16DigitGrid,
 };
 use std::ops::Range;
 
@@ -40,7 +44,53 @@ fn point_weights(points: [&[F]; 4]) -> Vec<Weights> {
     weights(tables.each_ref().map(Vec::as_slice))
 }
 
+struct ProjectionRows<'a> {
+    outputs: &'a [Vec<u16>],
+    grids: &'a [Bf16DigitGrid],
+    weight: Bf16DigitGrid,
+    row_bits: u32,
+    k: usize,
+    limbs: usize,
+    depth: usize,
+}
+
 impl PublicServedOutputOracle {
+    /// Borrow the public BF16 rows. Resolve and check each cell when evaluating
+    /// the selectors, without replicating the grids or storing a cell table.
+    pub fn from_projection_rows<'a>(
+        outputs: &'a [Vec<u16>],
+        rows: usize,
+        grids: &'a [Bf16DigitGrid],
+        weight: Bf16DigitGrid,
+        k: usize,
+        limbs: usize,
+        depth: usize,
+    ) -> Result<impl RoundingOutputOracle + 'a, IrError> {
+        if rows == 0 || outputs.len() != grids.len() || outputs.iter().any(|row| row.len() != rows)
+        {
+            return Err(invalid("served word and grid count mismatch"));
+        }
+        let stride = rows
+            .checked_next_power_of_two()
+            .ok_or_else(|| invalid("invalid projection stride"))?;
+        let live = outputs
+            .len()
+            .checked_mul(stride)
+            .ok_or_else(|| invalid("projection row count overflow"))?;
+        // Bound the shared selector dimensions. The proof also checks the actual regime.
+        CarryRegime::Narrow16.lookup_lengths(live, depth, limbs)?;
+        CarryRegime::Wide23.check_span(k)?;
+        Ok(ProjectionRows {
+            outputs,
+            grids,
+            weight,
+            row_bits: stride.ilog2(),
+            k,
+            limbs,
+            depth,
+        })
+    }
+
     /// Cells have already passed from_cells or witness.check_public_shape.
     pub(in super::super) fn evaluate_points(
         cells: &[Bf16RoundingCell],
@@ -50,74 +100,88 @@ impl PublicServedOutputOracle {
         z: F,
         points: [&[F]; 4],
     ) -> Result<CellMleEvals, IrError> {
-        if live_rows == 0
-            || live_rows.checked_next_power_of_two() != Some(cells.len())
-            || points
-                .iter()
-                .any(|p| p.len() != cells.len().ilog2() as usize)
-        {
+        if live_rows == 0 || live_rows.checked_next_power_of_two() != Some(cells.len()) {
             return Err(invalid("oracle evaluation point dimension mismatch"));
         }
-        if cells.len() <= DENSE_ROWS {
-            let tables = points.map(build_eq_table_lsb);
-            return Self::evaluate_tables(
-                cells,
-                live_rows,
-                u_limbs,
-                carry_depth,
-                z,
-                tables.each_ref().map(Vec::as_slice),
-            );
-        }
+        evaluate(live_rows, u_limbs, carry_depth, z, points, |i| Ok(cells[i]))
+    }
+}
 
-        // LSB-first points: a contiguous block varies exactly the low bits.
-        let bits = points[0].len().div_ceil(2);
-        let low = point_weights(points.map(|p| &p[..bits]));
-        let high = point_weights(points.map(|p| &p[bits..]));
-        let workers = cc_workers(cells.len(), 4096).min(high.len());
-        let sum = reduce(high.len(), workers, |range| {
-            let mut sum = Buckets::new(u_limbs, carry_depth);
-            let mut local = Buckets::new(u_limbs, carry_depth);
-            for h in range {
-                let start = h * low.len();
-                let block = &cells[start..start + low.len()];
-                local.clear();
-                local.accumulate(block, live_rows.saturating_sub(start), &low);
-                sum.add_scaled(&local, &high[h]);
-            }
-            sum
-        });
-        Ok(sum.finish(z))
+impl RoundingOutputOracle for ProjectionRows<'_> {
+    fn padded_rows(&self) -> usize {
+        self.outputs.len().next_power_of_two() << self.row_bits
     }
 
-    /// Existing full-table caller and the small-domain path. Bound temporary
-    /// products per worker even when the caller supplied large dense tables.
-    pub(in super::super) fn evaluate_tables(
-        cells: &[Bf16RoundingCell],
-        live_rows: usize,
-        u_limbs: usize,
-        carry_depth: usize,
+    fn u_limbs(&self) -> usize {
+        self.limbs
+    }
+
+    fn evaluate_cell_mles(
+        &self,
+        r: &[F],
         z: F,
-        tables: [&[F]; 4],
+        tau: &[F],
+        s: &[F],
+        lut: &[F],
     ) -> Result<CellMleEvals, IrError> {
-        if live_rows == 0
-            || live_rows.checked_next_power_of_two() != Some(cells.len())
-            || tables.iter().any(|t| t.len() != cells.len())
-        {
-            return Err(invalid("oracle evaluation table dimension mismatch"));
-        }
-        let sum = reduce(cells.len(), cc_workers(cells.len(), 2048), |range| {
-            let mut sum = Buckets::new(u_limbs, carry_depth);
-            let stop = range.end;
-            for start in range.step_by(DENSE_ROWS) {
-                let end = (start + DENSE_ROWS).min(stop);
-                let block = weights(tables.map(|t| &t[start..end]));
-                sum.accumulate(&cells[start..end], live_rows.saturating_sub(start), &block);
+        let live = self.outputs.len() << self.row_bits;
+        evaluate(live, self.limbs, self.depth, z, [r, tau, s, lut], |i| {
+            let pos = i >> self.row_bits;
+            let grid = self.grids[pos];
+            // Interior holes are live +0 outputs of the zero-padded weight rows.
+            let word = self.outputs[pos]
+                .get(i - (pos << self.row_bits))
+                .copied()
+                .unwrap_or(0);
+            let cell = bf16_rounding_cell(
+                word,
+                self.weight.exponent() + grid.exponent(),
+                self.k,
+                self.weight.len() + grid.len() - 1,
+            )?;
+            if !cell.fits(self.limbs, self.depth) {
+                return Err(invalid(
+                    "BF16 cell exceeds declared carry or residual depth",
+                ));
             }
-            sum
-        });
-        Ok(sum.finish(z))
+            Ok(cell)
+        })
     }
+}
+
+fn evaluate(
+    live: usize,
+    limbs: usize,
+    depth: usize,
+    z: F,
+    points: [&[F]; 4],
+    cell: impl Fn(usize) -> Result<Bf16RoundingCell, IrError> + Sync,
+) -> Result<CellMleEvals, IrError> {
+    let n = live.next_power_of_two();
+    if points.iter().any(|p| p.len() != n.ilog2() as usize) {
+        return Err(invalid("oracle evaluation point dimension mismatch"));
+    }
+    if n <= DENSE_ROWS {
+        let mut sum = Buckets::new(limbs, depth);
+        sum.accumulate(0, live, &point_weights(points), &cell)?;
+        return Ok(sum.finish(z));
+    }
+    // LSB-first points: a contiguous block varies exactly the low bits.
+    let bits = points[0].len().div_ceil(2);
+    let low = point_weights(points.map(|p| &p[..bits]));
+    let high = point_weights(points.map(|p| &p[bits..]));
+    let workers = cc_workers(n, 4096).min(high.len());
+    let sum = reduce(high.len(), workers, |range| {
+        let mut sum = Buckets::new(limbs, depth);
+        let mut local = Buckets::new(limbs, depth);
+        for h in range {
+            local.clear();
+            local.accumulate(h * low.len(), live, &low, &cell)?;
+            sum.add_scaled(&local, &high[h]);
+        }
+        Ok(sum)
+    })?;
+    Ok(sum.finish(z))
 }
 
 #[derive(Default)]
@@ -152,15 +216,24 @@ impl Buckets {
         self.m_top = F::ZERO;
     }
 
-    fn accumulate(&mut self, cells: &[Bf16RoundingCell], live: usize, weights: &[Weights]) {
-        debug_assert_eq!(cells.len(), weights.len());
-        for (i, (cell, w)) in cells.iter().zip(weights).enumerate() {
+    fn accumulate(
+        &mut self,
+        start: usize,
+        live: usize,
+        weights: &[Weights],
+        resolve: &impl Fn(usize) -> Result<Bf16RoundingCell, IrError>,
+    ) -> Result<(), IrError> {
+        for (offset, w) in weights.iter().enumerate() {
+            let i = start + offset;
+            if i >= live {
+                // The dyadic tail has u_top=0, m_top=1, mode CO and is inactive.
+                self.utop[0] += w.ts;
+                continue;
+            }
+            let cell = resolve(i)?;
             self.utop[cell.u_top] += w.ts;
             if cell.m_top > 1 {
                 self.m_top += w.lut.scale_m31(M31::new(cell.m_top - 1));
-            }
-            if i >= live {
-                continue;
             }
             self.dtop[cell.u_top] += w.rs;
             for (off, &digit) in cell.l_digits.iter().enumerate() {
@@ -177,6 +250,7 @@ impl Buckets {
                 CellBoundaryMode::ClosedOpen => {}
             }
         }
+        Ok(())
     }
 
     fn add_scaled(&mut self, other: &Self, w: &Weights) {
@@ -219,7 +293,11 @@ impl Buckets {
     }
 }
 
-fn reduce(len: usize, workers: usize, part: impl Fn(Range<usize>) -> Buckets + Sync) -> Buckets {
+fn reduce(
+    len: usize,
+    workers: usize,
+    part: impl Fn(Range<usize>) -> Result<Buckets, IrError> + Sync,
+) -> Result<Buckets, IrError> {
     if workers <= 1 {
         return part(0..len);
     }
@@ -230,7 +308,7 @@ fn reduce(len: usize, workers: usize, part: impl Fn(Range<usize>) -> Buckets + S
         for start in (per..len).step_by(per) {
             jobs.push(scope.spawn(move || part(start..(start + per).min(len))));
         }
-        let mut sum = part(0..per);
+        let mut sum = part(0..per)?;
         let one = Weights {
             r: F::ONE,
             rs: F::ONE,
@@ -239,11 +317,12 @@ fn reduce(len: usize, workers: usize, part: impl Fn(Range<usize>) -> Buckets + S
         };
         for job in jobs {
             sum.add_scaled(
-                &job.join().unwrap_or_else(|e| std::panic::resume_unwind(e)),
+                &job.join()
+                    .unwrap_or_else(|e| std::panic::resume_unwind(e))?,
                 &one,
             );
         }
-        sum
+        Ok(sum)
     })
 }
 
