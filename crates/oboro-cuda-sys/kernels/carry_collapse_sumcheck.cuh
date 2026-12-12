@@ -15,8 +15,11 @@
 //   8. oboro_cc_gkr_cubic_sm90         - LogUp GKR cubic sumcheck rounds (internal, leaf r>=1, leaf r0)
 //   9. oboro_cc_gkr_leaf_fold0_sm90    - LogUp GKR leaf round-0 M31 -> [ld, rd, rc] fold
 //  10. oboro_cc_quad_round_sm90        - Multi-point evaluation folding degree-2 sumcheck round
+//  11. oboro_cc_gkr_leaf_message_sm90  - Resident leaf message finalization
+//  12. oboro_cc_gkr_eq_prefix_sm90     - Up to eight resident eq stages in one CTA
+//  13. oboro_cc_gkr_fold_sm90          - Simultaneous resident eq and child-state fold
 //
-// Invariants enforced across all 10 entrypoints:
+// Invariants enforced across all entrypoints:
 // - Strictly <= 4 canonical M31 products per u64 chunk before Acc96 accumulation (AGENTS.md §3.3).
 // - Strict canonical (< M31_PRIME) traps on every M31 / Ext16M31 input word.
 // - CWE-14 resistant volatile SMEM wipes on CTA exit for all secret witness / state staging.
@@ -60,6 +63,17 @@ __device__ __forceinline__ void precompute_toom7_smem(const uint32_t* scalar16,
         store_qm31(out_toom[5], half);
         store_qm31(out_toom[6], r.c3);
     }
+}
+
+__device__ __forceinline__ void fold_ext16_pair(const uint32_t* p0, const uint32_t* p1,
+                                                  uint32_t* dst, const uint32_t ch_toom[7][4]) {
+    for (unsigned k = 0u; k < 16u; ++k) {
+        check_canonical(p0[k]);
+        check_canonical(p1[k]);
+    }
+    const Ext16 a = load_ext16(p0);
+    const Ext16 b = load_ext16(p1);
+    store_ext16(dst, ext16_add(a, ext16_mul_pre_toom(ext16_sub(b, a), ch_toom)));
 }
 
 __device__ __forceinline__ void interp023_scalar(uint32_t a, uint32_t b,
@@ -244,6 +258,56 @@ void oboro_cc_expand_eq_sm90(uint32_t* eq_words, const uint32_t* r_words, uint32
     __syncthreads();
 }
 
+// Fuse the under-filled initial expansion stages. Up to 128 inputs fit in
+// one CTA. Padding to 17 words keeps equal limbs on distinct SMEM banks.
+// As in the single-stage path, one multiplication produces both halves.
+extern "C" __global__ __launch_bounds__(128)
+void oboro_cc_gkr_eq_prefix_sm90(uint32_t* eq_words, const uint32_t* coords, uint32_t stages) {
+    using namespace oboro_cc_sc_detail;
+    if (stages == 0u || stages > 8u || blockDim.x != 128u || blockDim.y != 1u ||
+        blockDim.z != 1u || gridDim.x != 1u || gridDim.y != 1u || gridDim.z != 1u) {
+        asm volatile("trap;");
+        return;
+    }
+    __shared__ uint32_t table[128][17];
+    __shared__ uint32_t ch_toom[7][4];
+    const unsigned tid = threadIdx.x;
+    if (tid < 16u) {
+        const uint32_t r = coords[tid];
+        check_canonical(r);
+        const uint32_t lo = sub(tid == 0u ? 1u : 0u, r);
+        if (stages == 1u) {
+            eq_words[tid] = lo;
+            eq_words[16u + tid] = r;
+        } else {
+            table[0][tid] = lo;
+            table[1][tid] = r;
+        }
+    }
+    if (stages == 1u) return;
+    for (unsigned stage = 1u; stage < stages; ++stage) {
+        precompute_toom7_smem(coords + stage * 16u, ch_toom);
+        __syncthreads();
+        const unsigned stride = 1u << stage;
+        if (tid < stride) {
+            const Ext16 v = load_ext16(table[tid]);
+            const Ext16 hi = ext16_mul_pre_toom(v, ch_toom);
+            const Ext16 lo = ext16_sub(v, hi);
+            if (stage + 1u == stages) {
+                store_ext16(eq_words + tid * 16u, lo);
+                store_ext16(eq_words + (tid + stride) * 16u, hi);
+            } else {
+                store_ext16(table[tid], lo);
+                store_ext16(table[tid + stride], hi);
+            }
+        }
+        __syncthreads();
+    }
+    cc_volatile_zero_u32<128u * 17u>(table);
+    cc_volatile_zero_u32<7u * 4u>(ch_toom);
+    __syncthreads();
+}
+
 // 2. Batched M31 witness column MLE evaluation against HBM eq_words[padded_rows]:
 //    out_evals[c] = sum_{i=0}^{padded_rows-1} eq_words[i] * w_cols[c * padded_rows + i].
 // Enforces strictly <= 4 canonical M31 products per u64 chunk into PTX Acc96.
@@ -326,14 +390,40 @@ void oboro_cc_fold_ext16_sm90(const uint32_t* src, const uint32_t* r_words, uint
         const uint64_t lane = idx % lanes;
         const uint32_t* p0 = s_tbl + ((2ull * item) * lanes + lane) * 16u;
         const uint32_t* p1 = s_tbl + ((2ull * item + 1ull) * lanes + lane) * 16u;
-        for (unsigned k = 0u; k < 16u; ++k) {
-            check_canonical(p0[k]);
-            check_canonical(p1[k]);
-        }
-        const Ext16 a = load_ext16(p0);
-        const Ext16 b = load_ext16(p1);
-        const Ext16 res = ext16_add(a, ext16_mul_pre_toom(ext16_sub(b, a), ch_toom));
-        store_ext16(d_tbl + idx * 16u, res);
+        fold_ext16_pair(p0, p1, d_tbl + idx * 16u, ch_toom);
+    }
+    __syncthreads();
+    cc_volatile_zero_u32<7u * 4u>(ch_toom);
+    __syncthreads();
+}
+
+// Eq and the 3/4 child lanes bind to the same challenge. A single grid
+// covers both arrays without repacking. The final fold needs no Eq output.
+extern "C" __global__ __launch_bounds__(128)
+void oboro_cc_gkr_fold_sm90(const uint32_t* eq, const uint32_t* state, const uint32_t* r_words,
+                            uint32_t* next_eq, uint32_t* next_state, uint32_t half, uint32_t lanes) {
+    using namespace oboro_cc_sc_detail;
+    if (half == 0u || half > (1u << 25) || (lanes != 3u && lanes != 4u) ||
+        blockDim.x != 128u || blockDim.y != 1u || blockDim.z != 1u ||
+        gridDim.x > 65535u || gridDim.y != 1u || gridDim.z != 1u) {
+        asm volatile("trap;");
+        return;
+    }
+    __shared__ uint32_t ch_toom[7][4];
+    precompute_toom7_smem(r_words, ch_toom);
+    __syncthreads();
+    const uint32_t eq_out = half == 1u ? 0u : half;
+    const uint32_t total = eq_out + half * lanes;
+    // At most 5*2^25 fields and 65535*128 threads, including the final
+    // grid-stride increment. Use size_t for word offsets into device memory.
+    for (uint32_t idx = blockIdx.x * 128u + threadIdx.x; idx < total; idx += gridDim.x * 128u) {
+        const bool is_eq = idx < eq_out;
+        const uint32_t i = is_eq ? idx : idx - eq_out;
+        const uint32_t lane = is_eq ? 0u : (lanes == 4u ? i & 3u : i % 3u);
+        const uint32_t* lo = (is_eq ? eq : state) + size_t{2u * i - lane} * 16u;
+        const uint32_t* hi = lo + (is_eq ? 1u : lanes) * 16u;
+        uint32_t* dst = (is_eq ? next_eq : next_state) + size_t{i} * 16u;
+        fold_ext16_pair(lo, hi, dst, ch_toom);
     }
     __syncthreads();
     cc_volatile_zero_u32<7u * 4u>(ch_toom);

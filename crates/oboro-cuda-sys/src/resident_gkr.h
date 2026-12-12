@@ -109,13 +109,18 @@ int oboro_hopper_gkr(void *handle, CUdeviceptr *base, size_t capacity, uint32_t 
             gkr_dispatch(s, CC_GKR_LEAF_JOIN, q, control, *base, n / 2u, 1, 0) != CUDA_SUCCESS) goto done;
         read_from = control - 4u * field;
         break;
-    case GKR_BEGIN:
-        if (gkr_dispatch(s, CC_EXPAND_EQ, control, 0, eq[0], layer, 0, 0) != CUDA_SUCCESS) goto done;
+    case GKR_BEGIN: {
+        uint32_t prefix = layer < 8u ? layer : 8u;
+        void *args[] = { &eq[0], &control, &prefix };
+        if (launch(s, s->cc_gkr_eq_prefix, 1, 128, args) != CUDA_SUCCESS) goto done;
+        if (prefix < layer && gkr_dispatch(s, CC_EXPAND_EQ, control, 0, eq[0], layer,
+                                          prefix, 0) != CUDA_SUCCESS) goto done;
         // With eta present each CTA stages exactly the 64 words it will
         // overwrite, then synchronizes. There is no cross-CTA aliasing.
         if (!leaf && gkr_dispatch(s, CC_GKR_LAYER_JOIN, state[0], control + layer * field,
                                    state[0], w, 0, 0) != CUDA_SUCCESS) goto done;
         break;
+    }
     case GKR_ROUND:
         if (gkr_dispatch(s, CC_GKR_CUBIC, eq[cur], first_leaf ? q : state[cur],
                          acc, half, first_leaf ? 2u : (unsigned)leaf, 0) != CUDA_SUCCESS) goto done;
@@ -125,17 +130,20 @@ int oboro_hopper_gkr(void *handle, CUdeviceptr *base, size_t capacity, uint32_t 
         }
         read_from = acc;
         break;
-    case GKR_FOLD: {
-        const CUdeviceptr r = first_leaf ? control + field : control;
-        // The last fold has no subsequent cubic evaluation.
-        if (half > 1u && gkr_dispatch(s, CC_FOLD_EXT16, eq[cur], r, eq[next],
-                                     1u, half, 1u) != CUDA_SUCCESS) goto done;
+    case GKR_FOLD:
         if (first_leaf) {
+            // Only the first leaf fold reads M31 queries instead of child lanes.
+            if (half > 1u && gkr_dispatch(s, CC_FOLD_EXT16, eq[cur], control + field, eq[next],
+                                         1u, half, 1u) != CUDA_SUCCESS) goto done;
             if (gkr_dispatch(s, CC_GKR_LEAF_FOLD0, q, control, state[next], half, 0, 0) != CUDA_SUCCESS) goto done;
-        } else if (gkr_dispatch(s, CC_FOLD_EXT16, state[cur], r, state[next],
-                                1u, half, leaf ? 3u : 4u) != CUDA_SUCCESS) goto done;
+        } else {
+            uint32_t lanes = leaf ? 3u : 4u;
+            uint32_t rows = half;
+            uint32_t fields = half * lanes + (half > 1u ? half : 0u);
+            void *args[] = { &eq[cur], &state[cur], &control, &eq[next], &state[next], &rows, &lanes };
+            if (launch(s, s->cc_gkr_fold, grid((fields + 127u) / 128u), 128, args) != CUDA_SUCCESS) goto done;
+        }
         break;
-    }
     case GKR_CHILDREN:
         read_from = state[cur];
         break;

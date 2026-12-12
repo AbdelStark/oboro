@@ -1,7 +1,7 @@
-"""Run the resident C driver and its CUDA kernel bodies against schoolbook Ext16.
+"""Run the resident C driver and CUDA kernel bodies against schoolbook Ext16.
 
-The only substitution is the CUDA runtime. The mock counts actual transfer and
-allocation requests and executes the original CUDA bodies on pthread CTAs.
+The mock counts transfer and allocation requests and executes the original
+CUDA bodies with one host thread per lane and a barrier per CTA.
 """
 
 import ctypes as ct
@@ -59,6 +59,8 @@ extern "C" int run_kernel(const char *name, unsigned blocks, unsigned threads, v
 #define RUN(symbol, ...) if (!strcmp(name, #symbol)) { symbol(__VA_ARGS__); return; }
             RUN(oboro_cc_expand_eq_sm90, ptr(0), ptr(1), u(2))
             RUN(oboro_cc_fold_ext16_sm90, ptr(0), ptr(1), ptr(2), u(3), u(4), u(5))
+            RUN(oboro_cc_gkr_eq_prefix_sm90, ptr(0), ptr(1), u(2))
+            RUN(oboro_cc_gkr_fold_sm90, ptr(0), ptr(1), ptr(2), ptr(3), ptr(4), u(5), u(6))
             RUN(oboro_cc_gkr_leaf_join_sm90, ptr(0), ptr(1), ptr(2), ptr(3), u(4))
             RUN(oboro_cc_gkr_layer_join_sm90, ptr(0), ptr(1), ptr(2), u(3))
             RUN(oboro_cc_gkr_cubic_sm90, ptr(0), ptr(1), ptr(2), u(3), u(4))
@@ -102,6 +104,7 @@ int step(uint32_t n, uint32_t layer, uint32_t round, uint32_t op,
         .pop=cuCtxPopCurrent, .alloc=cuMemAlloc, .release=cuMemFree, .sync=cuCtxSynchronize,
         .h2d=cuMemcpyHtoD, .d2h=cuMemcpyDtoH, .clear=cuMemsetD8, .launch=cuLaunchKernel,
         .cc_expand_eq="oboro_cc_expand_eq_sm90", .cc_fold_ext16="oboro_cc_fold_ext16_sm90",
+        .cc_gkr_eq_prefix="oboro_cc_gkr_eq_prefix_sm90", .cc_gkr_fold="oboro_cc_gkr_fold_sm90",
         .cc_gkr_leaf_join="oboro_cc_gkr_leaf_join_sm90", .cc_gkr_layer_join="oboro_cc_gkr_layer_join_sm90",
         .cc_gkr_cubic="oboro_cc_gkr_cubic_sm90", .cc_gkr_leaf_message="oboro_cc_gkr_leaf_message_sm90",
         .cc_gkr_leaf_fold0="oboro_cc_gkr_leaf_fold0_sm90",
@@ -116,10 +119,43 @@ int step(uint32_t n, uint32_t layer, uint32_t round, uint32_t op,
 """
 
 
+DARWIN_BARRIERS = r"""
+#include <condition_variable>
+#include <mutex>
+struct pthread_barrier_t {
+    std::mutex mutex;
+    std::condition_variable cv;
+    unsigned waiting = 0, size = 0, epoch = 0;
+};
+static void pthread_barrier_init(pthread_barrier_t *b, void *, unsigned n) { b->size = n; }
+static void pthread_barrier_wait(pthread_barrier_t *b) {
+    std::unique_lock<std::mutex> lock(b->mutex);
+    const unsigned epoch = b->epoch;
+    if (++b->waiting == b->size) {
+        ++b->epoch;
+        b->waiting = 0;
+        lock.unlock();
+        b->cv.notify_all();
+    } else {
+        b->cv.wait(lock, [&]{ return b->epoch != epoch; });
+    }
+}
+static void pthread_barrier_destroy(pthread_barrier_t *) {}
+"""
+
+
 def compile_surrogate(td):
     sc._prepare_headers(sc.KERNELS_DIR, td)
     (td / "cuda.h").write_text(CUDA_H)
-    (td / "cta.cpp").write_text(sc.HARNESS_CPP + EXECUTE_CPP)
+    cpp = sc.HARNESS_CPP + EXECUTE_CPP
+    cxx_flags = ["-std=c++17"]
+    if sys.platform == "darwin":
+        # Darwin lacks pthread barriers and the unrelated Linux io_uring API.
+        cpp = DARWIN_BARRIERS + cpp
+        cxx_flags.append("-Wno-unused-function")
+        shutil.copyfile(arena.DRIVER_C, td / "driver.c")
+        (td / "direct_io.h").write_text("")
+    (td / "cta.cpp").write_text(cpp)
     (td / "bridge.c").write_text(
         "#define _GNU_SOURCE\n#define cuLaunchKernel mock_launch\n"
         "#define cuMemcpyDtoH_v2 mock_download\n" + arena.MOCK_LIBCUDA_C + BRIDGE_C
@@ -130,7 +166,7 @@ def compile_surrogate(td):
          "-c", "bridge.c", "-o", "bridge.o"], check=True, cwd=td,
     )
     subprocess.run(
-        ["c++", "-std=c++17", *flags, "-Wno-unknown-pragmas", "-pthread", "-shared",
+        ["c++", *flags, *cxx_flags, "-Wno-unknown-pragmas", "-pthread", "-shared",
          "cta.cpp", "bridge.o", "-ldl", "-o", "libcuda.so.1"], check=True, cwd=td,
     )
     return td / "libcuda.so.1"
@@ -159,7 +195,7 @@ def evaluate(rows, t, eta):
     return total
 
 
-@unittest.skipUnless(sys.platform == "linux", "the CUDA Driver bridge targets Linux")
+@unittest.skipUnless(sys.platform in ("linux", "darwin"), "requires a POSIX host")
 class ResidentGkrTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -183,7 +219,9 @@ class ResidentGkrTests(unittest.TestCase):
         return sc.unflatten_exts(list(out))
 
     def test_exact_descent_and_traffic(self):
-        for depth in (1, 2, 3, 4, 5):
+        # Depth ten crosses the eight-coordinate CTA prefix and exercises both
+        # the multi-block 3/4-lane folds and the generic Eq expansion tail.
+        for depth in (1, 2, 3, 4, 5, 10):
             self.lib.mock_reset_stats()
             n = self.n = 1 << depth
             rng = random.Random(527 + depth)
@@ -227,6 +265,12 @@ class ResidentGkrTests(unittest.TestCase):
             outputs = 2 if n == 2 else 4 * depth + 3 * rounds
             self.assertEqual(self.lib.mock_get_h2d_bytes(), 4 * n + 64 * controls)
             self.assertEqual(self.lib.download_bytes(), 64 * outputs)
+            # D tree launches, D-2 internal initializations, one leaf-message
+            # finalizer, one specialized extra leaf fold (when d >= 2), and
+            # one sum plus one fold per round. Each Eq table starts with one CTA.
+            eq = sum(1 + max(d - 8, 0) for d in range(1, depth))
+            expected = 1 if n == 2 else 2 * depth - 1 + (depth > 2) + 2 * rounds + eq
+            self.assertEqual(self.lib.mock_get_launch_calls(), expected)
             self.step(5)
             self.assertEqual(self.lib.mock_get_alloc_calls(), 1)
             self.assertEqual(self.lib.mock_get_free_calls(), 1)
@@ -259,3 +303,19 @@ class ResidentGkrTests(unittest.TestCase):
         self.step(5)
         self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
         self.assertEqual(self.lib.mock_live_alloc_count(), 0)
+
+    def test_noncanonical_challenges_trap_in_both_fused_kernels(self):
+        self.n = 8
+        bad = sc.ext_from_limbs([sc.P] + [0] * 15)
+        for fail_in_fold in (False, True):
+            self.lib.mock_reset_stats()
+            self.step(0, fields=[one, one], count=2, queries=[13] * self.n)
+            self.step(4, count=4)
+            if fail_in_fold:
+                self.step(1, 1, fields=[one, one])
+                self.step(2, 1, count=3)
+                self.step(3, 1, fields=[bad], fail=True)
+            else:
+                self.step(1, 1, fields=[bad, one], fail=True)
+            self.step(5)
+            self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
