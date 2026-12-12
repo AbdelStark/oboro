@@ -53,6 +53,7 @@ impl RangeTree for ProductProof {
         live: usize,
         prover: &dyn RoundingProver,
     ) -> Result<(Self, Leaf), IrError> {
+        let started = std::time::Instant::now();
         let n = queries.len();
         if !n.is_power_of_two()
             || n > MAX_LOOKUP_PARTITION_SIZE
@@ -62,11 +63,13 @@ impl RangeTree for ProductProof {
             return Err(invalid("invalid product query shape"));
         }
         let depth = n.ilog2() as usize;
+        let validate_us = started.elapsed().as_micros();
         let mut engine: Box<dyn ProductEvaluator + '_> =
             match prover.product(&queries[..live], n, lookup.alpha)? {
                 Some(device) => device,
                 None => Box::new(host::HostProduct::new(queries, live, lookup.alpha)),
             };
+        let build_us = started.elapsed().as_micros();
         let root = engine.root();
         let mut layers = Vec::with_capacity(depth);
         let leaf = descend(tr, lookup, root, depth, |point, prefix| {
@@ -90,6 +93,11 @@ impl RangeTree for ProductProof {
                 Ok(message)
             }
         })?;
+        eprintln!(
+            "tree_us {n} {live} {validate_us} {} {}",
+            build_us - validate_us,
+            started.elapsed().as_micros() - build_us
+        );
         Ok((Self { root, layers }, leaf))
     }
 
