@@ -451,6 +451,16 @@ of those Rice blocks have no escapes. Grouping fixed-width writes
 and these stop bits is lossless. The same-executable repeat is
 useful when the unchanged decoder moves in split-binary trials.
 
+### Charge packing where it runs
+
+Layer zero on the H100 matched all 1,600 OBPC frames when a warp
+selected and emitted the canonical mode of a 256-row diagonal.
+The GPU operation now includes encoding. Compare the combined
+device_sums, sums_copy and claims_encode counters. A drop in the
+last one alone would mostly reflect moving work between timers.
+Keep the registration digest separate from capture digests. A
+diagnostic variable collision in 2060.1 correctly failed closed.
+
 ### Separate the block, transfer and live HBM limits
 
 A 256-row Raw20 block needs 641 bytes. It fits its own 1,020-byte
