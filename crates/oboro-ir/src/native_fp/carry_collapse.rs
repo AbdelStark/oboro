@@ -317,6 +317,82 @@ mod tests {
     }
 
     #[test]
+    fn only_public_windows_trim_zero_diagonals() {
+        let mut rows = vec![vec![0; MAX_DIAGONALS]; 3];
+        for depth in [2, 43, MAX_DIAGONALS] {
+            rows[2].fill(0);
+            rows[2][depth - 2] = -128;
+            rows[2][depth - 1] = 1;
+            for fixed in [false, true] {
+                let w = build_carry_collapse_witness(&rows, &[0; 3], 4, &[0; 3], fixed).unwrap();
+                w.check_public_shape().unwrap();
+                assert_eq!(w.carry_depth, if fixed { MAX_CARRY_DEPTH } else { depth });
+                assert_eq!(
+                    w.q_lo[depth - 2][2].value(),
+                    if fixed { 65535 } else { 32767 }
+                );
+            }
+        }
+        rows[0][MAX_DIAGONALS - 1] = i32::MIN;
+        assert!(build_carry_collapse_witness(&rows, &[0; 3], 4, &[0; 3], false).is_err());
+    }
+
+    #[test]
+    fn large_ragged_histograms_match_padded_query_tables() {
+        let n = 32_769;
+        let rows = vec![&[128, -1][..]; n];
+        let w = build_carry_collapse_witness_borrowed(&rows, &vec![0; n], 4, &vec![0; n], true)
+            .unwrap();
+        w.check_public_shape().unwrap();
+        for (mut expected, queries) in [
+            (w.mu_16.clone(), w.build_range16_queries().unwrap()),
+            (w.mu_14.clone(), w.build_range14_queries().unwrap()),
+        ] {
+            for q in queries {
+                expected[q.value() as usize] -= M31::ONE;
+            }
+            assert!(expected.iter().all(|&x| x == M31::ZERO));
+        }
+    }
+
+    #[test]
+    fn auxiliary_inverses_match_each_scalar_across_blocks() {
+        let mut values: Vec<_> = (0..515u32)
+            .map(|i| match i % 5 {
+                0 => M31::ZERO,
+                1 => M31::ONE,
+                _ => M31::new(1 + i * 1201),
+            })
+            .collect();
+        let original = values.clone();
+        cell::invert_aux(&mut values).unwrap();
+        for (x, inv) in original.into_iter().zip(values) {
+            assert_eq!(inv, x.inv().unwrap_or(M31::ZERO));
+        }
+    }
+
+    #[test]
+    fn signed_carry_columns_keep_bias_and_padding() {
+        for (carries, regime) in [
+            ([-32768, 0, 32767], CarryRegime::Narrow16),
+            ([-4_000_000, 32768, 4_000_000], CarryRegime::Wide23),
+        ] {
+            // 128q - 128q is exactly zero for both signs.
+            let rows = carries.map(|q| vec![128 * q, -q]);
+            let w = build_carry_collapse_witness(&rows, &[0; 3], 16_384, &[0; 3], false).unwrap();
+            assert_eq!(w.regime, regime);
+            w.check_public_shape().unwrap();
+            for (i, q) in carries.into_iter().chain([0]).enumerate() {
+                let hi = w.q_hi.first().map_or(0, |col| col[i].value());
+                assert_eq!(
+                    (hi << 16) + w.q_lo[0][i].value(),
+                    (q + regime.abs_max()) as u32
+                );
+            }
+        }
+    }
+
+    #[test]
     fn automatic_zero_abort_escalation_to_wide23_at_max_k_16384() {
         // C_0 = 2 * 16_384 * 127^2 = 528_515_072 forces |q_0| > 4,129,000 >> 32,768.
         let c0 = 2 * 16_384 * 127 * 127;
@@ -413,6 +489,44 @@ mod tests {
             eval_batched_witness(&witness, &v_open.r_pcs, v_open.eta_col),
             v_open.value
         );
+    }
+
+    #[test]
+    fn range_queries_replace_every_column_and_zero_the_unused_suffix() {
+        let mut queries = vec![M31::ONE; 512];
+        let ptr = queries.as_ptr();
+        for (wide, exponent, ds) in [
+            (true, -23, vec![1, 0, 512]),
+            (false, -23, vec![1, 0, 512]),
+            (false, -9, vec![256, 2]),
+        ] {
+            let w =
+                build_carry_collapse_witness(&vec![ds; 3], &[exponent; 3], 4, &[0x3f80; 3], wide)
+                    .unwrap();
+            let (n16, n14) = w
+                .regime
+                .lookup_lengths(w.live_rows, w.carry_depth, w.u_limbs)
+                .unwrap();
+            let mut expected = w.q_lo.concat();
+            expected.extend_from_slice(&w.d_top);
+            expected.extend(
+                w.cells
+                    .iter()
+                    .zip(&w.d_top)
+                    .map(|(c, &d)| M31::new(c.m_top - 1) - d),
+            );
+            expected.resize(n16, M31::ZERO);
+            w.fill_range16_queries(&mut queries).unwrap();
+            assert_eq!(queries, expected);
+            let mut expected = w.d_limbs.concat();
+            expected.extend(w.q_hi.iter().flatten());
+            expected.extend(w.q_hi.iter().flatten().map(|&x| M31::new(127) - x));
+            expected.resize(n14, M31::ZERO);
+            w.fill_range14_queries(&mut queries).unwrap();
+            assert_eq!(queries, expected);
+            assert_eq!(ptr, queries.as_ptr());
+        }
+        assert!(queries.is_empty());
     }
 
     #[test]

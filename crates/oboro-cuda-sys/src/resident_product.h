@@ -3,6 +3,16 @@
 // enters the next message (or the final children) under the session lock.
 enum { PRODUCT_PREFIX = GKR_RELEASE + 1 };
 
+// Each block contributes one canonical M31 residue per limb, at most
+// 1024 * (p - 1) < 2^41 in total. Check the actual grid before reducing.
+static int product_reduce(const uint64_t *sums, uint32_t *out, size_t words, unsigned blocks) {
+    const uint64_t p = 2147483647;
+    for (size_t i = 0; i < words; ++i)
+        if (sums[i] > blocks * (p - 1)) return LAUNCH;
+    for (size_t i = 0; i < words; ++i) out[i] = (uint32_t)(sums[i] % p);
+    return OK;
+}
+
 int oboro_hopper_product(void *handle, CUdeviceptr *base, size_t capacity, uint32_t n,
                          uint32_t layer, uint32_t round, uint32_t op,
                          const uint32_t *queries, size_t query_words,
@@ -50,12 +60,11 @@ int oboro_hopper_product(void *handle, CUdeviceptr *base, size_t capacity, uint3
         if (result != OK) goto done;
     }
     result = LAUNCH;
-    // [N fields for tree / scratch][alpha,alpha^2][25 suffix coords or r]
-    // [D0,Da,E][N immutable base-field queries]. Always use 64-bit offsets.
+    // The 28 fields after alpha^2 hold up to 25 suffix coordinates at
+    // GKR_BEGIN. GKR_ROUND needs only r and up to six fields of u64 sums.
     CUdeviceptr alpha = *base + (uint64_t)n * field;
     CUdeviceptr param = alpha + 2u * field;
-    CUdeviceptr acc = param + 25u * field;
-    CUdeviceptr q = acc + 3u * field;
+    CUdeviceptr q = param + 28u * field;
     if (input_fields && s->h2d(op == GKR_BUILD ? alpha : param, input, input_fields * field) != CUDA_SUCCESS)
         goto done;
 
@@ -128,14 +137,20 @@ int oboro_hopper_product(void *handle, CUdeviceptr *base, size_t capacity, uint3
         // the next dense suffix. No join, copy, or inversion is needed.
         CUdeviceptr heap = split && h <= 256u ? high : eq;
         CUdeviceptr scale = split && h > 256u ? high + 256u * field : 0;
+        CUdeviceptr acc = q - 2u * out_fields * field;
         void *args[] = { &src, &heap, &scale, &acc, &h, &bind, &shift, &folded };
         unsigned blocks = first_leaf ? (h + 7u) / 8u : h;
-        if (s->clear(acc, 0, out_fields * field) != CUDA_SUCCESS ||
+        if (blocks > 1024u) blocks = 1024u;
+        uint64_t sums[3 * 16];
+        const size_t words = out_fields * 16u;
+        if (s->clear(acc, 0, words * sizeof(uint64_t)) != CUDA_SUCCESS ||
             launch(s, first_leaf ? s->cc_product_leaf : s->cc_product_round,
-                   blocks < 1024u ? blocks : 1024u, first_leaf ? 128u : 64u, args) != CUDA_SUCCESS)
+                   blocks, first_leaf ? 128u : 64u, args) != CUDA_SUCCESS)
             goto done;
-        download = acc;
-        break;
+        if (s->d2h(sums, acc, words * sizeof(uint64_t)) == CUDA_SUCCESS)
+            result = product_reduce(sums, out, words, blocks);
+        for (size_t i = 0; i < words; ++i) ((volatile uint64_t *)sums)[i] = 0;
+        goto done;
     }
     case GKR_CHILDREN:
         download = state[cur];

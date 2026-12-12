@@ -1,0 +1,193 @@
+{
+  "kind": "llama31_public_windowed_partial_issuance",
+  "schema_version": 1,
+  "date_utc": "2026-12-12",
+  "evidence_class": "cuda_partial_session",
+  "measured_hardware_claims_permitted": false,
+  "full_session_gates": "unverified",
+  "job_id": 2042,
+  "node": "h100-sxm-1",
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "gpus": 1,
+  "driver": "580.196.07",
+  "nvcc": "12.8.93",
+  "rust": "1.95.0",
+  "cpus": 16,
+  "affinity": "68-75,180-186",
+  "cpu_model": "Intel Xeon Platinum 8480CL",
+  "arch": "sm_90a",
+  "target_cpu": "x86-64-v4",
+  "base": "41e1b79996eba821e6099d0e87641c9b202317ba",
+  "new": "506485e6a27f8d28c05c6c2c2ff82a7c265efbc8",
+  "executable_sha512": {
+    "base": "f7b2bdde356286e94f660e7ed9bb08a27c84fe6fdfaf89af4061e28b8d58e6c1722c2e3771d93550c4cdbc0e8e7e398e53510da0e3beaafa18f92bbf0eab739a",
+    "new": "0fa2b85f5c74b49c962a6a28cbdf86e254affb75e917d3975ff6a71731d6f61432e98bc0c4fe7b4cf2451e57ed62efc44cf55f7db5c5dc842f6fcc920bcd5cd3"
+  },
+  "setup": "One H100, MPS, nice 10. Run 2042.30 regenerated five greedy 512+512 requests. Compared all tokens, full-vocabulary digests, activation grids and captures with the frozen reference. Reused the original registration across the trials. The job's arm 0 rejection checks were active on the CPU.",
+  "protocol": "Fresh salts per opening. The command prove_llama_singleton reply-windowed used one worker per half-open slot range. Each range covers one layer with seven projections and ten tiles. Pass each worker the five request pins, captures, registry pin, registration and four shards.",
+  "scope": "Wall seconds from launching workers to the last exit. Staging on tmpfs. Excludes generation, registration, durability and frame comparison. No receipt replay on these partial archives. Per-phase worker times sum selected counters across all concurrent workers. Sampled peaks use about one-second intervals. The job-level cgroup includes the original session.",
+  "input": {
+    "capture_sha512": [
+      "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+      "9ee7b0cf6000712b431886c4e2286aa8449f021dc5a04ad26f1cce605dd738c3e7544f303ce721eb6457059881e614054194f0299752026cdbd6fef03e6dcb9c",
+      "c5b61067e1abc61a1fb424f893528bae30e537fa76c580d2edee95cf0bb3993303000e2595f7bd52f8c93087a4d911c87a75d6daf74c395534f8825323db9dfa",
+      "2fb34cbd5b37d82546d615d3abc7d4e3c8c70725bf6cbc9a833d0202e8f198238d7a517ae87d2deed1a4b89cc34940569ca28d68b5e227f754826f7ec9d5debf",
+      "6d8c98349a5e4f5500856e87cb42c878a424fce5fab37cde4907a3686a3aabf03417eb6f8623ff1ee2db86f8ae0df5ff04ea7f153c353d28e672322d9e74f956"
+    ],
+    "corpus_sha256": "4687ccb89cdb786a9bf3b76acce9edf3cb0687c9d16d35c903be8798c3a18994",
+    "fidelity_all_match": true
+  },
+  "claims_check": "Compare every OBRY frame byte for byte with the accepted release of job 2042, arm 0. In request and group order, digest the ordered subset with the SHA-512 construction from scripts/brr/e2e.py. Repeated frames count for each issuance.",
+  "matched_obry_including_repeats": 22400,
+  "cuda_tests": {
+    "negative_controls": 169,
+    "resident": 7,
+    "device_parity": 1,
+    "other_device_tests": 9
+  },
+  "trials": [
+    {
+      "arm": "base",
+      "slots": [
+        [0, 7]
+      ],
+      "tiles": 10,
+      "wall_s": 89.8978,
+      "matched_obry": 1600,
+      "obry_sha512": "25dfed0c3ab0b49b2e5358c51d244ef65a69c3046c11ad235586aadadb3a4b35d7d00dfb8ed5076c3e88e291f7a4f7c53c72687a1b1008ab789624a55cecd476",
+      "opening_bytes": 132908441,
+      "verified": false,
+      "step": 31,
+      "per_process_wall_s": [89.8967],
+      "opening_parts_worker_s": {
+        "rounding_check": 12.92998,
+        "device_sums": 2.32821,
+        "witness_commit": 4.70966,
+        "rounding_proof": 50.94063,
+        "witness_open": 7.07235,
+        "weight_open": 1.93999
+      },
+      "workers": 1
+    },
+    {
+      "arm": "new",
+      "slots": [
+        [0, 7]
+      ],
+      "tiles": 10,
+      "wall_s": 69.2772,
+      "matched_obry": 1600,
+      "obry_sha512": "25dfed0c3ab0b49b2e5358c51d244ef65a69c3046c11ad235586aadadb3a4b35d7d00dfb8ed5076c3e88e291f7a4f7c53c72687a1b1008ab789624a55cecd476",
+      "opening_bytes": 132848727,
+      "verified": false,
+      "step": 31,
+      "per_process_wall_s": [69.2768],
+      "opening_parts_worker_s": {
+        "rounding_check": 6.61956,
+        "device_sums": 2.22873,
+        "witness_commit": 4.7882,
+        "rounding_proof": 36.69032,
+        "witness_open": 7.14424,
+        "weight_open": 1.97376
+      },
+      "workers": 1
+    },
+    {
+      "arm": "new",
+      "slots": [
+        [0, 7],
+        [7, 14],
+        [14, 21]
+      ],
+      "tiles": 30,
+      "wall_s": 86.6251,
+      "matched_obry": 4800,
+      "obry_sha512": "cbd79e1daa6292dfce8eb6f3bda14aa032f843ab9b6c6c6a83d566dc4b1f2a1e9540a4bb1deb40c7f4e8e4439a7b91b6ab6f7108327fcc650503e7d03d4b4abb",
+      "opening_bytes": 400315959,
+      "verified": false,
+      "step": 31,
+      "per_process_wall_s": [84.5644, 86.6246, 82.6532],
+      "opening_parts_worker_s": {
+        "rounding_check": 26.17106,
+        "device_sums": 7.68641,
+        "witness_commit": 17.22768,
+        "rounding_proof": 138.49221,
+        "witness_open": 24.6429,
+        "weight_open": 6.79769
+      },
+      "workers": 3
+    },
+    {
+      "arm": "new",
+      "slots": [
+        [21, 28],
+        [28, 35],
+        [35, 42]
+      ],
+      "tiles": 30,
+      "wall_s": 85.001,
+      "matched_obry": 4800,
+      "obry_sha512": "9cd55e2e281e1434b39ec1850c495b5cf01cb13309f14518abc6b5425ec2acb76e37e9e462f78ad9c2f6934b9473a370eb37cdc319096eaccf174bc12bf5dfe9",
+      "opening_bytes": 394298364,
+      "verified": false,
+      "step": 36,
+      "per_process_wall_s": [84.8031, 85.0, 84.9035],
+      "opening_parts_worker_s": {
+        "rounding_check": 29.47419,
+        "device_sums": 7.13362,
+        "witness_commit": 17.04021,
+        "rounding_proof": 138.77249,
+        "witness_open": 24.27089,
+        "weight_open": 6.49027
+      },
+      "workers": 3,
+      "sampled": {
+        "samples": 84,
+        "gpu_mib": 13181,
+        "job_bytes": 104710160384,
+        "task_bytes": 24027709440,
+        "gpu_util": 53.57
+      }
+    },
+    {
+      "arm": "new",
+      "slots": [
+        [0, 7],
+        [7, 14],
+        [14, 21],
+        [21, 28],
+        [28, 35],
+        [35, 42]
+      ],
+      "tiles": 60,
+      "wall_s": 115.3162,
+      "matched_obry": 9600,
+      "obry_sha512": "3bf5fe257f8d8bab1df4d9bbf0488e571f426472a798a70c7916a6e8cfdb716bfd3e43ad37c15e68eee6611bcaf0a0b15ef50eee871ecb0dde3b90d902419eeb",
+      "opening_bytes": 794589826,
+      "verified": false,
+      "step": 36,
+      "per_process_wall_s": [114.7258, 115.3153, 113.5233, 114.8622, 107.7844, 110.4098],
+      "opening_parts_worker_s": {
+        "rounding_check": 68.50617,
+        "device_sums": 16.81859,
+        "witness_commit": 41.995,
+        "rounding_proof": 398.24753,
+        "witness_open": 59.60527,
+        "weight_open": 16.93754
+      },
+      "workers": 6,
+      "sampled": {
+        "samples": 113,
+        "gpu_mib": 25904,
+        "job_bytes": 129594814464,
+        "task_bytes": 47615778816,
+        "gpu_util": 74.5
+      }
+    }
+  ],
+  "same_work_60_tiles_s": {
+    "two_sequential_waves_of_three": 171.6261,
+    "one_wave_of_six": 115.3162
+  },
+  "caveat": "One observation per configuration. The two three-process waves ran in separate Slurm steps. Shared-host load and cache state may vary. These numbers do not select a default or establish a full-session score."
+}

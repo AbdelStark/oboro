@@ -1,0 +1,169 @@
+{
+  "kind": "llama31_public_windowed_reissue",
+  "schema_version": 1,
+  "date_utc": "2026-12-12",
+  "job_id": 2042,
+  "node": "h100-sxm-1",
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "gpus": 1,
+  "driver": "580.196.07",
+  "nvcc": "12.8.93",
+  "rust": "1.95.0",
+  "cpus": 16,
+  "affinity": "68-75,180-186",
+  "cpu_model": "Intel Xeon Platinum 8480CL",
+  "arch": "sm_90a",
+  "target_cpu": "x86-64-v4",
+  "evidence_class": "cuda_issuance_with_independent_cpu_replay",
+  "measured_hardware_claims_permitted": false,
+  "full_session_gates": "unverified",
+  "co9_gpu_s_per_reply": null,
+  "scope": "Reissue and verify the full receipt. The issuance clock excludes registration and generation. No end-to-end proving score. One observation. Separate CPU job for the verifier. Both jobs shared a host with CPU rejection checks for the original receipt.",
+  "method": [
+    "Run 2042.30 regenerated five greedy 512+512 requests using the original registration and generator. Before issuance, repeat scripts/brr/e2e.py check_captures on the exact frozen slot. Require identical request bytes, 2,560 output tokens, 5,115 positions, full vocabulary digests, activation grids and five capture SHA-512s from h100-windowed-layer-probes.json.",
+    "Rebuild prove_llama_singleton with --locked --offline --release --features cuda,simd-sha512. Use one H100 under MPS with nice 10. Run scripts/llama31-h200-session.py stage_parts, Lanes with windowed=True and issue_session with six lanes, including publish and synchronization to persistent cluster scratch. The wall clock includes driver setup and shutdown. Sample about once per second. The job cgroup includes the original session. Worker counters overlap.",
+    "Parse every tiles-*.json. Require 33 ordered half-open ranges, 160 cohorts, all positions, 336 receipts generated and published and zero reuse. Compare all 336 named opening digests to the previously verified 2042.0 release and require every pair to differ. Check the 53,760 output frames against the frozen OBRY v2 SHA-512 pin.",
+    "Run the same independent receiver build and mutations as llama31-8b-windowed-receiver-2048.json, using 16 allocated CPUs and 15 in the process affinity, on the 161 newly issued parts. Compare every position to the frozen slots and the native report to the original accepted session excluding only opening_bytes, which can vary with fresh salts."
+  ],
+  "registration_and_generation_commit": "41e1b79996eba821e6099d0e87641c9b202317ba",
+  "generation_step": 30,
+  "cuda_tests": {
+    "negative_controls": 169,
+    "resident": 7,
+    "device_parity": 1,
+    "other_device_tests": 9
+  },
+  "issuer": {
+    "step": 46,
+    "commit": "506485e6a27f8d28c05c6c2c2ff82a7c265efbc8",
+    "lanes": 6,
+    "matched_input_requests": 5,
+    "fidelity_all_match": true,
+    "corpus_sha256": "4687ccb89cdb786a9bf3b76acce9edf3cb0687c9d16d35c903be8798c3a18994",
+    "registry_sha512": "6a6539a5a4423718d5148d46d51c1ad4af4f6ded562dc919dcc0523227e373920fe9e4f74f3ea021f9fcca678e25fb0e74b2fc266d64146af2a12fbea603361e",
+    "claims": {
+      "frames": 53760,
+      "sha512": "ee223c011abf92450c5b663b75d63280e798aae3dbff8d12d2ef38da1fa5b48cf6b0f37e0cad76e4b19adbbe89235043f804620d6204a7d47919ba01ad58dfaa",
+      "status": "match"
+    },
+    "fresh": 336,
+    "parts": 161,
+    "proof_bytes": 15008747520,
+    "issuance_wall_seconds": 648.723903484,
+    "durability_wall_seconds": 0.470942221,
+    "elapsed_s": 650.8131,
+    "sampling": {
+      "count": 637,
+      "gpu_mib_peak": 33658,
+      "gpu_use_pct_mean": 77.49,
+      "job_cgroup_bytes_peak": 144504717312,
+      "task_cgroup_bytes_peak": 56906338304
+    },
+    "worker_wall_s_total": 3694.699724,
+    "parts_worker_wall_s": {
+      "rounding_check": 369.41574,
+      "activation_fold": 86.73835,
+      "weight_gemv": 48.57505,
+      "claims_encode": 77.30558,
+      "digit_lanes": 85.05362,
+      "device_sums": 93.88509,
+      "sums_copy": 38.2531,
+      "planes": 14.09087,
+      "source_tree": 43.63739,
+      "append": 7.66181,
+      "witness_commit": 230.37486,
+      "rounding_proof": 2184.01489,
+      "witness_open": 325.99714,
+      "weight_open": 93.40252
+    },
+    "parts_worker_cpu_s": {
+      "rounding_check": 143.80887,
+      "activation_fold": 49.23546,
+      "weight_gemv": 29.80722,
+      "claims_encode": 77.09197,
+      "digit_lanes": 84.92855,
+      "device_sums": 75.5382,
+      "sums_copy": 37.98807,
+      "planes": 4.34644,
+      "source_tree": 33.65761,
+      "append": 6.52347,
+      "witness_commit": 163.16137,
+      "rounding_proof": 739.30243,
+      "witness_open": 242.08143,
+      "weight_open": 66.03074
+    }
+  },
+  "receiver": {
+    "job_id": "2056",
+    "commit": "c672717f91dba319e852332c727ef9cd75552c9a",
+    "host": "h100-sxm-1",
+    "cpus": 15,
+    "gpu": null,
+    "honest": {
+      "verdict": "accept",
+      "native_s": 505.43,
+      "wall_s": 509.95,
+      "last": ""
+    },
+    "native_sha512": "9d2ed0cf352ae62613e66b9e0166982c8142237526611f9d2ef7afab89ac8b4210843dd7f684635ea713f0d0520ca219585351f348bc4324375911941213ceb5",
+    "opening_bytes": 4464212978,
+    "same_native_report": false,
+    "same_positions_and_audits": true,
+    "session_interactive_soundness_bits": 364.47304164939374,
+    "receiver_gates_pass": true,
+    "position_sha256": [
+      "c27088b1fbaa91b3a0a34522760cacf5bd6b413800e84ad0b95888e8119e60bb",
+      "5f27cf544cc7912bfedb7722f8e85e75d1d14119db8527b294f472f23916f612",
+      "634eedca8452ef875f54b83df4942f90196ac89613a26fac88b34175690040b5",
+      "4e3a63eed90d4f4769367884399d73913074ea561ebcc6f7de77d78316c2bd83",
+      "b02692c61236fbb6201daa77820d4916fac49885147abf92227b4cd20317f3ee"
+    ],
+    "rejections": {
+      "changed-output": {
+        "verdict": "reject",
+        "native_s": 0.2,
+        "wall_s": 4.54
+      },
+      "changed-registry": {
+        "verdict": "reject",
+        "native_s": 232.6,
+        "wall_s": 236.86
+      },
+      "flipped-embedding": {
+        "verdict": "reject",
+        "native_s": 0.16,
+        "wall_s": 4.42
+      },
+      "flipped-claims": {
+        "verdict": "reject",
+        "native_s": 232.52,
+        "wall_s": 236.77
+      },
+      "flipped-claims-last-reply": {
+        "verdict": "reject",
+        "native_s": 232.02,
+        "wall_s": 236.29
+      },
+      "flipped-rounding": {
+        "verdict": "reject",
+        "native_s": 232.82,
+        "wall_s": 237.25
+      },
+      "flipped-witness": {
+        "verdict": "reject",
+        "native_s": 238.17,
+        "wall_s": 243.0
+      },
+      "flipped-weight": {
+        "verdict": "reject",
+        "native_s": 232.45,
+        "wall_s": 289.68
+      },
+      "changed-k": {
+        "verdict": "reject",
+        "native_s": 0.03,
+        "wall_s": 3.67
+      }
+    }
+  }
+}
