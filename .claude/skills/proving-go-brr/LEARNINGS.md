@@ -328,6 +328,17 @@ Always copy a part before applying a tamper. CPU-only Slurm job 2048
 replayed the full 15,008,491,520-byte public receipt on the same host
 as job 2042. Both emitted the same 50,836,502-byte native report.
 
+### 2026-12-12 · Normal BF16 input planes
+
+A normal BF16 significand shifted by at most six fits in fourteen
+bits. On the interval where both output planes are in the row, the
+lower seven bits and the upper seven bits are exactly the magnitudes
+to bias. If the low digit is zero, the scalar splitter can advance
+one plane and return the same high digit as its low digit. Compare
+the resulting planes. Keep the scalar path for boundary exponents.
+A 512-byte table beat both a word-indexed table and scalar inlining
+on two CPU hosts.
+
 ### OBPC writer on real frames
 
 The first slot-1 cohort at layer zero has 49,432 blocks. Escaped

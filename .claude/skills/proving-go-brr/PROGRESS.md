@@ -791,6 +791,42 @@ and cannot isolate the first-pass prediction. The result qualifies
 the receiver only. No prover rung. Profile the two product trees and
 the host query buffers next.
 
+### 2026-12-12 · Pack the exact activation planes once per slice
+
+Job 2042.55 on the first layer took 2.61 of the 19.16 timed worker
+CPU-seconds preparing biased radix-128 digits. Deleting the step
+completely could save at most 13.6% of that subtotal, or 1.16×.
+Test the existing grid arithmetic on seven slot-1 projection inputs
+over all 1,023 positions of request 00, including K = 4,096 and
+K = 14,336. The archived capture matches the session SHA-512.
+Measure only packing into padded signed planes plus the unit lane.
+
+Compare explicit inlining of the existing checked pair, direct normal
+exponent arithmetic, and a table independent of the prompt. Reuse
+the scalar oracle for irregular words. Keep the existing API and
+reject overflows and nonfinite inputs. Predict at least a 2× speedup
+for the packing stage with identical bytes. Require direct comparisons
+of subnormals, signed zeros, powers of two, extremal signs, invalid
+inputs, ragged widths, all finite words and the final all-ones lane.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Exact activation packing on two CPUs
+
+| [b20a0df](../../../docs/measurements/bf16-digit-planes-real-captures.json) | Checked scalar | Table | Ratio |
+| --- | ---: | ---: | ---: |
+| EPYC-Milan, one pinned thread | 414.31 ms | 190.89 ms | 2.17× |
+| M4 Max, one thread | 190.89 ms | 50.44 ms | 3.78× |
+
+- The 2× prediction held in all eight ABBA blocks on both hosts.
+  Each observation covered 50,282,496 input words and compared
+  247,255,040 output bytes. The table stores one plane and shift per
+  exponent. Single-plane, irregular and nonfinite cases still use
+  the checked digit pair.
+- The inline and full-word alternatives lost. Keep the two-byte
+  table entries, which beat precomputed byte offsets on the EPYC.
+  This is a CPU surrogate. Verify the complete output digest together
+  with the packed writer and require new opening checks.
+
 ### 2026-12-12 · Locate the cost of the published diagonals
 
 Before the full 2042 comparison, measure the original public OBPC v3
