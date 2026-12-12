@@ -1936,6 +1936,19 @@ mod end_to_end_nc {
         let (r, p) = split_windowed_opening(&archive, &limits).unwrap();
         assert_eq!((r, p), (obrs.as_slice(), obpo.as_slice()));
         let budget = verify(&anchor, &pinned, r, p).unwrap();
+        // NC-28: the original tail is still bound, even though its
+        // replacement derives solely from the validated first level.
+        let mut changed = anchor.clone();
+        changed.levels[1].q_queries += 1;
+        assert!(verify(&changed, &pinned, r, p).is_err());
+        changed.levels[1].q_queries = 1;
+        assert!(verify(&changed, &pinned, r, p).is_err());
+        let mut changed = anchor.clone();
+        changed.levels[0].q_queries = 1;
+        assert!(verify(&changed, &pinned, r, p).is_err());
+        changed = anchor.clone();
+        changed.source_ids[0] = u32::MAX;
+        assert!(verify(&changed, &pinned, r, p).is_err());
         assert!(split_windowed_opening(&archive[..obrs.len()], &limits).is_err());
         assert!(split_windowed_opening(
             &archive,
@@ -2050,9 +2063,9 @@ mod end_to_end_nc {
             1
         );
         assert!(verify(&anchor, &pinned, obrs, &single.obpo).is_err());
-        assert_eq!(single.obrs[4], 4);
+        assert_eq!(single.obrs[4], 5);
         let mut downgrade = single.obrs.clone();
-        for version in [1, 2, 3, 5] {
+        for version in [1, 2, 3, 4, 6] {
             downgrade[4] = version;
             assert!(verify(&anchor, &pinned, &downgrade, &single.obpo).is_err());
         }

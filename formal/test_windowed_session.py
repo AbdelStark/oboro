@@ -1,4 +1,4 @@
-"""Independent integer and rational checks for RFC-0017 and RFC-0018 (public slot 1)."""
+"""Independent integer and rational checks for RFC-0017 through RFC-0019 (public slot 1)."""
 
 from fractions import Fraction
 import gzip
@@ -61,9 +61,19 @@ class WindowedSessionTests(unittest.TestCase):
                 self.assertGreater(ratio ** (q - 1), Fraction(1, 1 << 376))
                 worst = max(worst, uncertified_level_error(c, b, 30, q))
         witness = 8 * worst + Fraction(7 * 61, EXT16_ORDER)
-        weight = sum(uncertified_level_error(c, b, r, q) for c, b, r, q in
-                     [(18, 1, 10, 1500), (14, 2, 4, 1000), (10, 2, 4, 1000), (6, 2, 4, 1000)])
-        weight += Fraction(3 * 9, EXT16_ORDER)
+        # RFC-0019 retains the enrolled L0 and derives fresh successors.
+        levels = [(18, 1, 10, 1500), (15, 2, 3, 906), (12, 2, 3, 906),
+                  (10, 2, 2, 906), (2, 1, 8, 906)]
+        weight = Fraction()
+        for i, (c, b, r, q) in enumerate(levels):
+            minimum, ratio, e = policy3_udr_queries(c, b, 376)
+            self.assertLess(3 * e, (1 << (c + b)) - (1 << c))
+            self.assertGreaterEqual(q, minimum)
+            self.assertLessEqual(ratio ** q, Fraction(1, 1 << 376))
+            if i:
+                self.assertEqual(c + r, levels[i - 1][0])
+                weight += Fraction(2 * r + 1, EXT16_ORDER)
+            weight += uncertified_level_error(c, b, r, q)
         self.assertGreater(uncertified_level_error(18, 1, 10, 636), POLICY3_CAP)
 
         # Charge both trees, the extra degrees and both final RLCs.

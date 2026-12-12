@@ -1,6 +1,7 @@
-//! RFC-0017 / RFC-0018. Balanced lookup windows share one weight opening and one
+//! RFC-0017 through RFC-0019. Balanced lookup windows share one weight opening and one
 //! salted witness opening. The receiver derives both shapes locally.
 
+use super::super::obrs_packed::optimal_witness_pcs_schedule_with_l0_blowup;
 use super::*;
 use oboro_core::transcript::QromWorldBBudget;
 #[cfg(feature = "proving")]
@@ -11,7 +12,7 @@ use oboro_ir::native_fp::carry_collapse::{
 };
 use std::ops::Range;
 
-const OBRS_VERSION: u8 = 4;
+const OBRS_VERSION: u8 = 5;
 type SessionProof = WindowedRoundingProof<ProductProof>;
 type WindowProof = SuccinctRoundingProof<ProductProof>;
 
@@ -105,8 +106,15 @@ impl Stack {
         }
         // Every dyadic column is an integral number of the shortest column.
         let columns = shapes.iter().map(|s| s.columns * (s.padded / min)).sum();
-        let (levels, ids) =
-            optimal_witness_pcs_schedule(columns, min, 0x1700_0000, min.ilog2().min(20), 2, 372)?;
+        let (levels, ids) = optimal_witness_pcs_schedule_with_l0_blowup(
+            columns,
+            min,
+            0x1700_0000,
+            min.ilog2().min(20),
+            1,
+            2,
+            372,
+        )?;
         let strips = columns * (min >> levels[0].log_cols);
         let layout = CompactL0Layout {
             logical_digits: strips,
@@ -180,7 +188,8 @@ impl Stack {
                 bytes.extend_from_slice(&v.to_le_bytes());
             }
         }
-        tr.absorb_bytes(b"rfc0018-stacked-witness", &bytes)?;
+        tr.absorb_bytes(b"rfc0019-weight-geometry", &anchor.canonical_payload())?;
+        tr.absorb_bytes(b"rfc0019-stacked-witness", &bytes)?;
         Ok(tr)
     }
 
@@ -307,7 +316,7 @@ fn read_records<'a>(
         || cur.read_u8()? != flags.bits()
         || cur.read_u8()? != 0
     {
-        return Err(invalid("OBRS v4 partition or flags disagree with session"));
+        return Err(invalid("OBRS v5 partition or flags disagree with session"));
     }
     let mut windows = Vec::with_capacity(ranges.len());
     let mut weight_values = Vec::with_capacity(ranges.len());
@@ -324,7 +333,7 @@ fn read_records<'a>(
                 .first()
                 .is_some_and(|first: &WindowProof| first.wit_root != p.wit_root)
         {
-            return Err(invalid("inconsistent OBRS v4 window"));
+            return Err(invalid("inconsistent OBRS v5 window"));
         }
         windows.push(p);
         weight_values.push(value);
@@ -441,7 +450,7 @@ fn weight_transcript(
         value,
         flags,
     )?;
-    tr.absorb_bytes(b"rfc0018-weight-opening", &[])?;
+    tr.absorb_bytes(b"rfc0019-weight-opening", &anchor.canonical_payload())?;
     Ok(tr)
 }
 
@@ -514,6 +523,28 @@ pub fn split_windowed_opening<'a>(
 }
 
 impl Bf16ProjectionAnchor {
+    // The joint context authenticates the original descriptor. Only the
+    // fresh successors change. Validate both schedules under the same limits.
+    fn windowed_weight(&self, limits: &WireLimits) -> Result<(Self, CompactL0Layout), OboroError> {
+        self.validate_portable_compact(limits)?;
+        let mut weight = self.clone();
+        let tail =
+            oboro_pcs::udr::optimal_recursive_tail_schedule::<F>(self.levels[0].log_cols, 2, 372)
+                .map_err(VerifyError::from)?;
+        weight.levels.truncate(1);
+        weight.source_ids.truncate(1);
+        for level in tail {
+            weight.source_ids.push(
+                self.source_ids[0]
+                    .checked_add(u32::from(level.level))
+                    .ok_or_else(|| invalid("weight source ID overflow"))?,
+            );
+            weight.levels.push(level);
+        }
+        let layout = weight.validate_portable_compact(limits)?;
+        Ok((weight, layout))
+    }
+
     /// Issue one public rounding proof across all cohorts, with at most
     /// 2^log_window padded output cells per lookup partition.
     #[cfg(feature = "proving")]
@@ -538,7 +569,7 @@ impl Bf16ProjectionAnchor {
         } = self.prepare_tile(cohorts, replies, limits)?;
         let ranges = partition(inputs.activations.len(), self.row_bits()?, log_window)?;
         let flags = session_flags(replies);
-        let weight_layout = self.validate_portable_compact(limits)?;
+        let (weight_anchor, weight_layout) = self.windowed_weight(limits)?;
         let grid: Vec<_> = inputs
             .grids
             .iter()
@@ -572,7 +603,7 @@ impl Bf16ProjectionAnchor {
                 .collect(),
             limits,
         )?;
-        let _budget = WindowedBudget::tile(self, &stack)?;
+        let _budget = WindowedBudget::tile(&weight_anchor, &stack)?;
         let width = 1 << stack.levels[0].log_cols;
         let strips: Vec<_> = witnesses
             .iter()
@@ -589,7 +620,7 @@ impl Bf16ProjectionAnchor {
                 .map_err(oboro_prover::ProverError::from)?,
         )?;
         let root = commit.tree.root();
-        let mut tr = stack.transcript(self, &inputs, log_window, flags)?;
+        let mut tr = stack.transcript(&weight_anchor, &inputs, log_window, flags)?;
         let mut weight = None;
         let (proof, opening, folded_witness) = prove_windowed_bf16_rounding(
             &mut tr,
@@ -627,14 +658,22 @@ impl Bf16ProjectionAnchor {
 
         let (factors, folded) = weight.expect("weight values computed");
         let (rows, cols, value) = factors.combine(opening.lambda, &proof.weight_values);
-        let mut tr = weight_transcript(self, &inputs, &root, &obrs, &opening, value, flags)?;
+        let mut tr = weight_transcript(
+            &weight_anchor,
+            &inputs,
+            &root,
+            &obrs,
+            &opening,
+            value,
+            flags,
+        )?;
         let pcs = open_with_backend(
-            &self.claim(&rows, &cols, value),
+            &weight_anchor.claim(&rows, &cols, value),
             &mut tr,
             &folded,
             weight_tree,
             |ids| weight_source.select(ids),
-            oboro_prover::sample_salt_levels(rng, self.levels[1..].iter().map(leaf_count))
+            oboro_prover::sample_salt_levels(rng, weight_anchor.levels[1..].iter().map(leaf_count))
                 .map_err(oboro_prover::ProverError::from)?,
             backend,
         )?;
@@ -646,8 +685,8 @@ impl Bf16ProjectionAnchor {
             ..*limits
         };
         pcs.encode_compact_into(
-            &self.levels,
-            &self.source_ids,
+            &weight_anchor.levels,
+            &weight_anchor.source_ids,
             SourceKind::M31,
             Some(weight_layout),
             &nested,
@@ -699,9 +738,9 @@ impl Bf16ProjectionAnchor {
             limits,
         )?;
         stack.check_blocks(&proof, limits)?;
-        let budget = WindowedBudget::tile(self, &stack)?;
-        let weight_layout = self.validate_portable_compact(limits)?;
-        let mut tr = stack.transcript(self, &inputs, log_window, flags)?;
+        let (weight_anchor, weight_layout) = self.windowed_weight(limits)?;
+        let budget = WindowedBudget::tile(&weight_anchor, &stack)?;
+        let mut tr = stack.transcript(&weight_anchor, &inputs, log_window, flags)?;
         let cells: Vec<_> = ranges
             .iter()
             .zip(&proof.windows)
@@ -736,13 +775,11 @@ impl Bf16ProjectionAnchor {
             opening.claim.z,
         )?;
         let (rows, cols, value) = factors.combine(opening.lambda, &proof.weight_values);
-        let mut tr = weight_transcript(self, &inputs, &root, obrs, &opening, value, flags)?;
-        self.claim(&rows, &cols, value).verify_encoded_compact(
-            &mut tr,
-            weight_body,
-            Some(weight_layout),
-            &nested,
-        )?;
+        let mut tr =
+            weight_transcript(&weight_anchor, &inputs, &root, obrs, &opening, value, flags)?;
+        weight_anchor
+            .claim(&rows, &cols, value)
+            .verify_encoded_compact(&mut tr, weight_body, Some(weight_layout), &nested)?;
         Ok(budget)
     }
 }
@@ -783,4 +820,55 @@ fn exact_product_extent_precedes_allocation_and_untrusted_depth() {
         bytes[1..5].fill(0xff);
         assert!(read(&bytes, 1 << h).is_err());
     }
+}
+
+#[test]
+fn registered_domain_survives_the_windowed_schedule_change() {
+    use crate::public_bf16_model::{projection_role, tile_templates};
+    let limits = WireLimits::default();
+    let grid = Bf16DigitGrid::from_words(&[0x2f01, 0x3f80]).unwrap();
+    let mut registered = tile_templates(projection_role(0).unwrap(), grid, [0x53; 64])
+        .unwrap()
+        .remove(0);
+    registered.root = [0x31; 64];
+    let (weight, layout) = registered.windowed_weight(&limits).unwrap();
+    assert_eq!(weight.root, registered.root);
+    assert_eq!(weight.levels[0], registered.levels[0]);
+    assert_eq!(weight.source_ids, [16, 17, 18, 19, 20]);
+    assert_eq!(layout, registered.compact_l0_layout().unwrap());
+    assert_eq!(
+        weight
+            .levels
+            .iter()
+            .map(|l| (l.log_cols, l.blowup_bits, l.q_queries))
+            .collect::<Vec<_>>(),
+        [
+            (18, 1, 1500),
+            (15, 2, 906),
+            (12, 2, 906),
+            (10, 2, 906),
+            (2, 1, 906)
+        ]
+    );
+    let shapes = (0..20)
+        .map(|_| Shape {
+            padded: 1 << 21,
+            columns: 29,
+        })
+        .collect();
+    let stack = Stack::new(shapes, &limits).unwrap();
+    let first = &stack.levels[0];
+    assert_eq!(
+        (first.log_cols, first.blowup_bits, first.q_queries),
+        (20, 1, 1430)
+    );
+    let budget = WindowedBudget::tile(&weight, &stack).unwrap();
+    let mut total = WindowedBudget::default();
+    for _ in 0..336 {
+        total.include(budget).unwrap();
+    }
+    assert!(total.interactive_bits() > 364.0);
+    registered.source_ids[0] = u32::MAX - 3;
+    assert!(registered.validate_portable_compact(&limits).is_ok());
+    assert!(registered.windowed_weight(&limits).is_err());
 }
