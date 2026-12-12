@@ -128,8 +128,9 @@ def build_model(directory):
     fast = source.index("struct DecodeScatter")
     general = source.index("template <int T>\n__global__ void dot_rows_scatter_l2")
     kernel = source[start:end] + source[fast:general]
-    kernel = re.sub(r'asm volatile\("ld.global.cg.*?: "memory"\);',
-                    "std::memcpy(&v, w, sizeof v);", kernel, flags=re.S)
+    kernel, loads = re.subn(r'asm volatile\("ld\.global\.c[ag]\.v4\.u32 .*?: "memory"\);',
+                            "std::memcpy(&v, src, sizeof v);", kernel, flags=re.S)
+    assert loads == 2
     operands = re.findall(r'"d"\((widen\([^)]*\))\)', kernel)
     assert len(operands) == 12
     assert "mma.sync.aligned.m16n8k16.row.col.f64.f64.f64.f64.rn " in kernel
@@ -149,7 +150,7 @@ def compile_lanes(directory, body):
     path = Path(directory) / "decode.cpp"
     path.write_text(pool + LANES + body)
     library = path.with_suffix(".so")
-    subprocess.run(["c++", "-std=c++17", "-O2", "-ffp-contract=off", "-fno-strict-aliasing",
+    subprocess.run(["c++", "-std=c++17", "-O2", "-ffp-contract=off",
                     "-pthread", "-shared", "-fPIC", "-I", str(FIDELITY), str(path),
                     "-o", str(library)], check=True)
     return ct.CDLL(str(library))
