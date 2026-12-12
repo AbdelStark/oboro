@@ -605,8 +605,8 @@ class GeneratorFlashAttentionHostTests(unittest.TestCase):
         self.assertIn("__shared__ double smem_red[Heads][width / 32];", cu_src)
         self.assertIn("__shared__ double smem_stat[Heads];", cu_src)
         self.assertNotIn("__shared__ uint16_t smem_v", cu_src)
-        for heads, expected in ((4, 16480), (1, 4176)):
-            smem_bytes = 2 * heads * 1024 * 2 + (256 // 32) * 8 + heads * 8
+        for heads, threads, expected in ((4, 256, 16480), (1, 512, 4240)):
+            smem_bytes = 2 * heads * 1024 * 2 + (threads // 32) * 8 + heads * 8
             self.assertEqual((smem_bytes + 15) & ~15, expected)
             self.assertLess(smem_bytes, 48 * 1024)
 
