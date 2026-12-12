@@ -45,6 +45,7 @@ pub mod gemv_tc;
 pub mod lazy_m31;
 pub mod promotion;
 mod resident_gkr;
+mod resident_unified;
 pub mod roofline;
 pub mod sharding;
 
@@ -69,6 +70,7 @@ pub use gemv_tc::{
 pub use lazy_m31::{dot_product_lazy_acc96, fold_u64_4prod, Acc96, MAX_U64_UNREDUCED_PRODUCTS};
 pub use promotion::{GateAssessment, GateInputs, GateStatus, PromotionGateChecker};
 pub use resident_gkr::{CarryCollapseGkrSession, CpuCarryCollapseGkrSession};
+pub use resident_unified::{CpuUnifiedSession, UnifiedCell, UnifiedInput, UnifiedSession};
 pub use roofline::{
     check_rfc0014_hbm_budget, EvidenceClass, FusedCircleFftRoofline, FusedMerkleSubtreeRoofline,
     GpuArchSpec, RooflineWeightPassEstimate, SplitKGemvRoofline, RFC0014_4GPU_ASYNC_HBM_BYTES,

@@ -368,6 +368,15 @@ pub trait GpuKernelBackend {
         crate::carry_collapse_sumcheck::cpu_cc_fold_m31_to_ext16(src_m31, r, num_tables, half)
     }
 
+    /// Optional resident Stage A unified sumcheck. The host retains its
+    /// native prover when a backend does not implement device residency.
+    fn unified_session(
+        &self,
+        _input: crate::UnifiedInput<'_>,
+    ) -> Result<Option<Box<dyn crate::UnifiedSession + '_>>, CudaError> {
+        Ok(None)
+    }
+
     /// Unified degree-3 Carry-Collapse rounding sumcheck round 0 (base-field `M31` witness).
     fn carry_collapse_unified_cubic_round0(
         &self,
