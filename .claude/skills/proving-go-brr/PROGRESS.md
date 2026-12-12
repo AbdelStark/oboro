@@ -761,3 +761,24 @@ zero allocation. Expect the work to drop by 25 ms on this Linux host
 if first touch moves to the extracting workers. Recheck all hashes
 and the private Wide23 layout. DerivedRoofline,
 measured_hardware_claims_permitted=false.
+
+| Control → candidate | Scope | Host wall | Peak RSS | CO-9 |
+| --- | --- | --- | --- | --- |
+| 523c13d → bf2b40b | 2²¹ rows, nine Narrow16 columns | 106.421 → 72.978 ms | 286,948 → 286,912 KiB | unverified |
+
+The compiler and allocator on this Linux host avoided copying the
+zeroes. Initialization measured 17 ms after the change. Every digest
+still matched. A separate profile showed 25 ms to prefill the cell
+buffer, 14–15 ms to extract rows and 14–15 ms to count range queries.
+
+#### Count both lookup tables by row block
+
+Each thread currently owns a whole histogram. In a narrow window
+with nine carries and two residuals, the range-16 scan is much larger.
+Assign independent row blocks to workers and merge their exact u32
+counts before drawing any challenge. Include dyadic query padding
+once. Every partial and final count is bounded by the validated
+2²⁷-entry partition. Predict 7 ms less for 2²¹ rows, allowing up to
+5 MiB for sixteen pairs of counters. Removing 14 of 73 ms would give
+at most 1.24× on that construction. DerivedRoofline,
+measured_hardware_claims_permitted=false.

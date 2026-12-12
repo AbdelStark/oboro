@@ -302,3 +302,7 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
   the final nonzero carry, directly by the terminal equation. Taking
   its index before allocation removes four zero columns in the ten-digit
   benchmark. Keep the full width in the fixed-complete regime.
+- Nested vec![vec![0; n]; k] clones the first column. Individual
+  allocations cut initialization by about 32 ms on the 2²¹-row
+  extraction. Record allocator and process context when comparing
+  this effect. A warmed session can reuse pages from prior tiles.

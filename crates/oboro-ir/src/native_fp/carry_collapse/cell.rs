@@ -859,7 +859,7 @@ pub(super) fn build_witness(
         CarryRegime::Narrow16
     };
     regime.check_span(k_width)?;
-    regime.lookup_lengths(live_rows, carry_depth, u_limbs)?;
+    let (len16, len14) = regime.lookup_lengths(live_rows, carry_depth, u_limbs)?;
 
     // Consume each signed column so its allocation can become the low limb.
     let encode = |column: Vec<i32>| -> (Vec<M31>, Vec<M31>) {
@@ -917,22 +917,38 @@ pub(super) fn build_witness(
         mu_14: Vec::new(),
     };
 
-    // Populate exact histograms in parallel directly from witness columns without
-    // materializing temporary multi-megabyte query tables.
-    let (mu_16, mu_14) = if !cfg!(miri) && padded_rows >= 4_096 {
-        let w_ref = &witness;
-        let (r16, r14) = std::thread::scope(|scope| {
-            let h16 = scope.spawn(move || build_direct_mu_16(w_ref));
-            let r14 = build_direct_mu_14(w_ref);
-            let r16 = h16.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
-            (r16, r14)
-        });
-        (r16?, r14?)
+    // Each count, including padding, is bounded by the validated 2^27-entry partition.
+    let workers = cc_workers(len16 + len14, 1 << 19);
+    let mut counts = if workers == 1 {
+        range_counts(&witness, 0..padded_rows)?
     } else {
-        (build_direct_mu_16(&witness)?, build_direct_mu_14(&witness)?)
+        let chunk = padded_rows.div_ceil(workers);
+        let w = &witness;
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = (chunk..padded_rows)
+                .step_by(chunk)
+                .map(|start| {
+                    scope.spawn(move || range_counts(w, start..(start + chunk).min(padded_rows)))
+                })
+                .collect();
+            let mut sum = range_counts(w, 0..chunk)?;
+            for h in handles {
+                let part = h.join().unwrap_or_else(|e| std::panic::resume_unwind(e))?;
+                for (dst, n) in sum.iter_mut().zip(part) {
+                    *dst += n;
+                }
+            }
+            Ok::<_, IrError>(sum)
+        })?
     };
-    witness.mu_16 = mu_16;
-    witness.mu_14 = mu_14;
+    counts[0] += (len16 - witness.range16_column_count() * padded_rows) as u32;
+    counts[RANGE16_TABLE_LEN] += (len14 - witness.range14_column_count() * padded_rows) as u32;
+    witness.mu_14 = counts
+        .split_off(RANGE16_TABLE_LEN)
+        .into_iter()
+        .map(M31::new)
+        .collect();
+    witness.mu_16 = counts.into_iter().map(M31::new).collect();
 
     Ok(witness)
 }
@@ -949,75 +965,39 @@ pub(super) fn cc_workers(elems: usize, min_per_worker: usize) -> usize {
         .max(1)
 }
 
-fn build_direct_mu_16(witness: &CarryCollapseWitness) -> Result<Vec<M31>, IrError> {
-    let cols = witness.range16_column_count();
-    let padded_cols = cols.next_power_of_two();
-    let total = padded_cols
-        .checked_mul(witness.padded_rows)
-        .ok_or_else(|| invalid("range_16 query table size overflow"))?;
-    if total > MAX_LOOKUP_PARTITION_SIZE {
-        return Err(invalid("lookup query count exceeds 2^27 anti-wrap cap"));
-    }
-    let mut counts = vec![0u32; RANGE16_TABLE_LEN];
-    counts[0] += ((padded_cols - cols) * witness.padded_rows) as u32;
-    for q_col in &witness.q_lo {
-        for &v in q_col {
-            let idx = v.value() as usize;
-            if idx >= RANGE16_TABLE_LEN {
-                return Err(invalid("witness cell outside declared range lookup table"));
-            }
-            counts[idx] += 1;
+fn range_counts(
+    w: &CarryCollapseWitness,
+    rows: std::ops::Range<usize>,
+) -> Result<Vec<u32>, IrError> {
+    let mut counts = vec![0u32; RANGE16_TABLE_LEN + RANGE14_TABLE_LEN];
+    let (h16, h14) = counts.split_at_mut(RANGE16_TABLE_LEN);
+    let add = |bins: &mut [u32], value: M31| -> Result<(), IrError> {
+        *bins
+            .get_mut(value.value() as usize)
+            .ok_or_else(|| invalid("witness cell outside declared range lookup table"))? += 1;
+        Ok(())
+    };
+    for col in &w.q_lo {
+        for &q in &col[rows.clone()] {
+            add(h16, q)?;
         }
     }
-    for (cell, &dt) in witness.cells.iter().zip(&witness.d_top) {
-        let d_idx = dt.value() as usize;
-        let g_idx = (M31::new(cell.m_top - 1) - dt).value() as usize;
-        if d_idx >= RANGE16_TABLE_LEN || g_idx >= RANGE16_TABLE_LEN {
-            return Err(invalid("witness cell outside declared range lookup table"));
-        }
-        counts[d_idx] += 1;
-        counts[g_idx] += 1;
+    for (cell, &d) in w.cells[rows.clone()].iter().zip(&w.d_top[rows.clone()]) {
+        add(h16, d)?;
+        add(h16, M31::new(cell.m_top - 1) - d)?;
     }
-    Ok(counts.into_iter().map(M31::new).collect())
-}
-
-fn build_direct_mu_14(witness: &CarryCollapseWitness) -> Result<Vec<M31>, IrError> {
-    let cols = witness.range14_column_count();
-    if cols == 0 {
-        return Ok(vec![M31::ZERO; RANGE14_TABLE_LEN]);
-    }
-    let padded_cols = cols.next_power_of_two();
-    let total = padded_cols
-        .checked_mul(witness.padded_rows)
-        .ok_or_else(|| invalid("range_14 query table size overflow"))?;
-    if total > MAX_LOOKUP_PARTITION_SIZE {
-        return Err(invalid("lookup query count exceeds 2^27 anti-wrap cap"));
-    }
-    let mut counts = vec![0u32; RANGE14_TABLE_LEN];
-    counts[0] += ((padded_cols - cols) * witness.padded_rows) as u32;
-    for d_col in &witness.d_limbs {
-        for &v in d_col {
-            let idx = v.value() as usize;
-            if idx >= RANGE14_TABLE_LEN {
-                return Err(invalid("witness cell outside declared range lookup table"));
-            }
-            counts[idx] += 1;
+    for col in &w.d_limbs {
+        for &d in &col[rows.clone()] {
+            add(h14, d)?;
         }
     }
-    if witness.regime == CarryRegime::Wide23 {
-        for q_col in &witness.q_hi {
-            for &v in q_col {
-                let idx = v.value() as usize;
-                let comp = (M31::new(127) - v).value() as usize;
-                if idx >= RANGE14_TABLE_LEN || comp >= RANGE14_TABLE_LEN {
-                    return Err(invalid("witness cell outside declared range lookup table"));
-                }
-                counts[idx] += 1;
-                counts[comp] += 1;
-            }
+    for col in &w.q_hi {
+        for &q in &col[rows.clone()] {
+            add(h14, q)?;
+            add(h14, M31::new(127) - q)?;
         }
     }
-    Ok(counts.into_iter().map(M31::new).collect())
+    Ok(counts)
 }
 
 pub(super) fn invalid(reason: &'static str) -> IrError {

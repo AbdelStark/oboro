@@ -338,6 +338,24 @@ mod tests {
     }
 
     #[test]
+    fn large_ragged_histograms_match_padded_query_tables() {
+        let n = 32_769;
+        let rows = vec![&[128, -1][..]; n];
+        let w = build_carry_collapse_witness_borrowed(&rows, &vec![0; n], 4, &vec![0; n], true)
+            .unwrap();
+        w.check_public_shape().unwrap();
+        for (mut expected, queries) in [
+            (w.mu_16.clone(), w.build_range16_queries().unwrap()),
+            (w.mu_14.clone(), w.build_range14_queries().unwrap()),
+        ] {
+            for q in queries {
+                expected[q.value() as usize] -= M31::ONE;
+            }
+            assert!(expected.iter().all(|&x| x == M31::ZERO));
+        }
+    }
+
+    #[test]
     fn signed_carry_columns_keep_bias_and_padding() {
         for (carries, regime) in [
             ([-32768, 0, 32767], CarryRegime::Narrow16),
