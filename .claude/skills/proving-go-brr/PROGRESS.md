@@ -722,3 +722,22 @@ reduction on an H100. Check fixed-fixture proof parity against the CPU
 path and replay the proof before considering a replacement. A synthetic
 tile cannot set a CO-9 score. DerivedRoofline,
 measured_hardware_claims_permitted=false.
+
+### H100 diagnostic 2042.19 · fixed single-tile probes
+
+On h100-sxm-1, all six instrumented proofs at 6a41a14 matched
+the CPU receipt SHA-512 digests for the same deterministic test salts.
+All replayed and rejected a changed witness. Median rounding proof
+was 278.94 ms at 128 rows and 1,472.63 ms at 1024 rows. Product trees
+including query construction used 61.6% and 61.5% respectively.
+This confirms the >50% prediction. These are synthetic inputs from
+the layer-0 fixture, not a full release. CPU-only verification of the
+original run's negative controls shared this allocation. Unverified.
+
+The large case spent 532.66 ms on product descent and 291.31 ms
+constructing the two queries. Eliminating descent would cap the
+synthetic proof gain at 1.14×. Test spinning in place of blocking
+the host during the hundreds of synchronous messages per tree. Predict
+at least 15% lower product descent time with one GPU process. Keep the
+blocking policy if larger cases lose or host contention dominates.
+DerivedRoofline, measured_hardware_claims_permitted=false.
