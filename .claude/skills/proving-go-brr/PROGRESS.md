@@ -790,3 +790,19 @@ per revision combines both changes. It measures the entire verifier
 and cannot isolate the first-pass prediction. The result qualifies
 the receiver only. No prover rung. Profile the two product trees and
 the host query buffers next.
+
+### 2026-12-12 · Honest OBPC comparison rejected
+
+| Revision | Job | Result | Score |
+| --- | --- | --- | --- |
+| 41e1b79 | 2042 arm 1, ten lanes | 161 published parts. The honest verifier returned OBR-WIRE-011 in 321.58 s wall. No mutation gates ran. | unverified |
+
+The earlier, separately completed windowed arm passed. The OBPC
+comparison used the old receiver. Investigate with a traced replay of
+the original bytes before accepting a new reference. Hypothesis:
+verification checks an expanded Q44 segment against the compressed
+body length. Every individual opening is below 9 MB. Preserve each
+caller's complete artifact limit, all vector bounds, cursor checks,
+SHA-512 pins and transcript order. Require a regression that fails
+on the old source, success on the same archives and rejection with a
+too-small limit. No performance prediction for this correctness fix.
