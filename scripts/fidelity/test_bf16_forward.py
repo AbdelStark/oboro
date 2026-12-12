@@ -126,8 +126,11 @@ class CaptureTests(unittest.TestCase):
             refs.append(weakref.ref(rows))
             sink.put(rows)
             del rows
+        # Sample before unittest clears traceback frames in assertRaises.
+        released = refs[0]() is None
         with self.assertRaisesRegex(OSError, "capture write made no progress"):
             sink.finish()
+        self.assertTrue(released)
         self.assertEqual(attempted, [16, 15])
         self.assertTrue(all(ref() is None for ref in refs))
 
