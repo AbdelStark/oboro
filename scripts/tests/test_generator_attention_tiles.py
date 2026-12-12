@@ -66,7 +66,7 @@ extern "C" int run(int head, int heads, int prefill, int n, const uint16_t *q,
     }
     int ids[] = {-1, 0}, counts[] = {-1, n};
     uint32_t flags[] = {42, 0};
-    CtaPool pool(256);
+    CtaPool pool(heads == 1 ? attention_threads<1> : attention_threads<4>);
     g_active = &pool;
     for (auto &warp : warps) pthread_barrier_init(&warp, nullptr, 32);
     blockIdx = {unsigned(head / heads), 1, 0};
@@ -148,6 +148,15 @@ class AttentionTileTests(unittest.TestCase):
         self.assertEqual(self.check(3, [q], k, v)[0], 1)
         v[3][31] = 0x7FC0  # Masked by zero probability, still invalid.
         self.check(3, [q], k, v, reject=True)
+
+    def test_decode_merges_all_four_position_classes(self):
+        zeros = [0] * 128
+        # The uniform softmax assigns 1/16 to each position. Place the
+        # only nonzero contribution in a different lane for each dimension.
+        v = [[0] * 128 for _ in range(16)]
+        for d in range(128):
+            v[d % 16][d] = 0x4180
+        self.assertEqual(self.check(2, [zeros], [zeros] * 16, v), [0x3F80] * 128)
 
     def test_signed_zero_nonfinite_and_limits(self):
         q = [0] * 128
