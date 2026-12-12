@@ -1224,3 +1224,22 @@ unverified for the combined revision.
   at 100×. Prioritize issuance, then profile setup and the 511-step
   decode again after the full session. The phase medians use the last
   completed request's record. Do not sum medians across comparisons.
+
+### 2026-12-12 · Full generator and windowed issuer together
+
+Run the merged issuer and generator on one H100 with the full frozen
+slot, first six independent issuance processes and then eleven. Use
+the same binary and the default 128-position prefill. The previous
+windowed run used one process. Schedule changes can reduce the
+2,934.14 s of issuance but cannot by themselves remove the 28.51 s
+of generation or meet the 7.36 s budget for all five replies.
+
+Predict under 25 s generation per batch and under 145 GPU-s/reply
+with six lanes, based on the 648.72 s reissue. Predict under 120
+GPU-s/reply and under 64 GiB sampled HBM with eleven lanes. The
+first eleven layers omit the head and storage flush, so their speed
+ratio is only a scheduling hypothesis. Require fresh captures,
+the OBRY v2 pin, independent acceptance, all rejection gates and
+under 15,845,739,520 B in each release. Keep the default scheduling
+policy unchanged.
+DerivedRoofline, measured_hardware_claims_permitted=false.
