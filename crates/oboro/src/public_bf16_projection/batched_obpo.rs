@@ -732,12 +732,19 @@ pub fn verify_batched_obpo(
         tail_levels: &tail_levels,
         tail_source_ids: &tail_source_ids,
     };
+    validate_batched_recursive_geometry_compact::<F>(
+        &claim,
+        &WireLimits {
+            max_obp_bytes: body.len(),
+            ..*limits
+        },
+    )?;
+
+    // Keep room for expanded Q44 segments inside the checked envelope budget.
     let nested = WireLimits {
-        max_obp_bytes: body.len(),
+        max_obp_bytes: limits.max_obp_bytes - (obpb_bytes.len() - body.len()),
         ..*limits
     };
-    validate_batched_recursive_geometry_compact::<F>(&claim, &nested)?;
-
     let mut tr = init_batched_obpo_transcript(&anchors, wire_mode, flags)?;
     claim.verify_encoded_compact(&mut tr, body, &nested)?;
 
