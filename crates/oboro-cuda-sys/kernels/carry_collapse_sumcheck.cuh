@@ -167,21 +167,72 @@ __device__ __forceinline__ void unified_load_pairs(uint32_t sm[3][32],
     __syncthreads();
 }
 
-// Each witness is a pair of M31 words in round zero and a staged Ext16
-// pair thereafter. Embedding the scalar in the extension multiplies its
-// evaluation by eval63(ONE), a 0/1 mask on each coordinate.
-__device__ __forceinline__ void unified_witness_023(
-    const uint32_t* pair, const uint32_t staged[32], bool round0,
-    unsigned t, unsigned k, uint32_t& v0, uint32_t& v2, uint32_t& v3) {
-    if (round0) {
-        const uint32_t a = pair[0], b = pair[1];
-        check_canonical(a);
-        check_canonical(b);
-        interp023_scalar(a, b, v0, v2, v3);
-        if (!eval63_one(t, k)) v0 = v2 = v3 = 0u;
-    } else {
-        eval63_pair_023(staged, t, k, v0, v2, v3);
+// A lane keeps the same Karatsuba row and Toom point for the entire CTA.
+// Select the row with 0/all-ones masks, then take a small integer linear
+// combination of the four QM31 coordinates. No table lookup in the pair loop.
+struct UnifiedLane {
+    uint32_t m0, m1, m2, m3;
+    struct { int32_t a, b, c, d; } w;
+    bool half;
+
+    __device__ __forceinline__ int64_t select(const uint32_t* q) const {
+        // Each two-limb subtotal is at most 2(p-1) and fits uint32_t.
+        const uint32_t lo = (q[0] & m0) + (q[1] & m1);
+        const uint32_t hi = (q[2] & m2) + (q[3] & m3);
+        return int64_t{lo} + hi;
     }
+
+    __device__ __forceinline__ uint32_t coord(const uint32_t* x) const {
+        // At -2 the negative terms total less than (2+8)*4p. Bias by
+        // 40p, leaving 0 <= s < (40 + 15*4)p < 2^38 for every point.
+        const int64_t s = 40ll * prime + w.a * select(x) + w.b * select(x + 4)
+                            + w.c * select(x + 8) + w.d * select(x + 12);
+        const uint32_t folded = (static_cast<uint32_t>(s) & prime) + static_cast<uint32_t>(s >> 31);
+        const uint32_t v = folded >= prime ? folded - prime : folded;
+        // The numerator at 1/2 is scaled by 8. Since 2^31 = 1 modulo p,
+        // a three-bit rotation of the canonical 31-bit value divides by 8.
+        return half ? ((v >> 3) | ((v & 7u) << 28)) : v;
+    }
+
+    __device__ __forceinline__ void pair(const uint32_t* x, uint32_t& v0,
+                                         uint32_t& v2, uint32_t& v3) const {
+        interp023_scalar(coord(x), coord(x + 16), v0, v2, v3);
+    }
+
+    __device__ __forceinline__ uint32_t one() const {
+        return m0 && w.a;
+    }
+
+    __device__ __forceinline__ void witness(const uint32_t* raw, const uint32_t staged[32],
+                                            bool round0, uint32_t& v0, uint32_t& v2, uint32_t& v3) const {
+        if (round0) {
+            const uint32_t a = raw[0], b = raw[1];
+            check_canonical(a);
+            check_canonical(b);
+            interp023_scalar(a, b, v0, v2, v3);
+            if (!one()) v0 = v2 = v3 = 0u;
+        } else {
+            pair(staged, v0, v2, v3);
+        }
+    }
+};
+
+__device__ __forceinline__ UnifiedLane unified_lane(unsigned tid) {
+    const unsigned k = tid % 9u, t = tid / 9u;
+    const bool re = k % 3u != 1u, im = k % 3u != 0u;
+    const bool lo = k / 3u != 1u, hi = k / 3u != 0u;
+    UnifiedLane lane{0u - (lo && re), 0u - (lo && im), 0u - (hi && re), 0u - (hi && im),
+                     {}, t == 5u};
+    switch (t) {
+        case 0u: lane.w = {1, 0, 0, 0}; break;
+        case 1u: lane.w = {1, 1, 1, 1}; break;
+        case 2u: lane.w = {1, -1, 1, -1}; break;
+        case 3u: lane.w = {1, 2, 4, 8}; break;
+        case 4u: lane.w = {1, -2, 4, -8}; break;
+        case 5u: lane.w = {8, 4, 2, 1}; break;
+        default: lane.w = {0, 0, 0, 1}; break;
+    }
+    return lane;
 }
 
 // Each active lane consumes all 63 coordinates of its own product before
@@ -585,9 +636,8 @@ void oboro_cc_unified_cubic_sm90(const uint32_t* ext_tables, const uint32_t* wit
     const uint32_t is_round0 = flags & 1u;
     const uint32_t is_v3 = (flags >> 1) & 1u;
     const unsigned tid = threadIdx.x;
-    const unsigned t_toom = tid / 9u;
-    const unsigned k_kara = tid % 9u;
-    const uint32_t one63 = eval63_one(t_toom, k_kara);
+    const UnifiedLane lane = unified_lane(tid);
+    const uint32_t one63 = lane.one();
 
     // 63 Toom/Karatsuba coordinates per product. The low plane also holds
     // the final field limbs after all Acc96 updates have finished.
@@ -626,8 +676,8 @@ void oboro_cc_unified_cubic_sm90(const uint32_t* ext_tables, const uint32_t* wit
         unified_load_pairs(pairs, ext, ext + ext_stride, ext + 6u * ext_stride);
         if (tid < 63u) {
             uint32_t e0, e2, e3, w0, w2, w3;
-            eval63_pair_023(pairs[0], t_toom, k_kara, e0, e2, e3);
-            eval63_pair_023(pairs[1], t_toom, k_kara, w0, w2, w3);
+            lane.pair(pairs[0], e0, e2, e3);
+            lane.pair(pairs[1], w0, w2, w3);
             sm_acc_add_u64(acc_lo[0][tid], acc_mid[0][tid], acc_hi[0][tid], uint64_t{e0} * w0);
             sm_acc_add_u64(acc_lo[1][tid], acc_mid[1][tid], acc_hi[1][tid], uint64_t{e2} * w2);
             sm_acc_add_u64(acc_lo[2][tid], acc_mid[2][tid], acc_hi[2][tid], uint64_t{e3} * w3);
@@ -645,11 +695,11 @@ void oboro_cc_unified_cubic_sm90(const uint32_t* ext_tables, const uint32_t* wit
                            is_round0 ? nullptr : wit);
         Acc96 in0{0u, 0u, 0u}, in1{0u, 0u, 0u}, in2{0u, 0u, 0u};
         uint32_t q0, q2, q3;
-        eval63_pair_023(pairs[1], t_toom, k_kara, q0, q2, q3);
+        lane.pair(pairs[1], q0, q2, q3);
         if (tid < 63u) {
             uint32_t h0, h2, h3, d0, d2, d3;
-            eval63_pair_023(pairs[0], t_toom, k_kara, h0, h2, h3);
-            unified_witness_023(wit, pairs[2], is_round0, t_toom, k_kara, d0, d2, d3);
+            lane.pair(pairs[0], h0, h2, h3);
+            lane.witness(wit, pairs[2], is_round0, d0, d2, d3);
             sm_acc_add_u64(acc_lo[0][tid], acc_mid[0][tid], acc_hi[0][tid], uint64_t{h0} * d0);
             sm_acc_add_u64(acc_lo[1][tid], acc_mid[1][tid], acc_hi[1][tid], uint64_t{h2} * d2);
             sm_acc_add_u64(acc_lo[2][tid], acc_mid[2][tid], acc_hi[2][tid], uint64_t{h3} * d3);
@@ -662,7 +712,7 @@ void oboro_cc_unified_cubic_sm90(const uint32_t* ext_tables, const uint32_t* wit
             if (!is_round0) load_pair32(g_plus_d, pairs[2]);
             if (tid < 63u) {
                 uint32_t gd0, gd2, gd3;
-                unified_witness_023(g_plus_d, pairs[2], is_round0, t_toom, k_kara, gd0, gd2, gd3);
+                lane.witness(g_plus_d, pairs[2], is_round0, gd0, gd2, gd3);
                 sm_acc_add_u64(acc_lo[15][tid], acc_mid[15][tid], acc_hi[15][tid], uint64_t{q0} * gd0);
                 sm_acc_add_u64(acc_lo[16][tid], acc_mid[16][tid], acc_hi[16][tid], uint64_t{q2} * gd2);
                 sm_acc_add_u64(acc_lo[17][tid], acc_mid[17][tid], acc_hi[17][tid], uint64_t{q3} * gd3);
@@ -675,19 +725,19 @@ void oboro_cc_unified_cubic_sm90(const uint32_t* ext_tables, const uint32_t* wit
         unified_load_pairs(pairs, ext + 3u * ext_stride, ext + 4u * ext_stride,
                            is_round0 ? h_cc : aux);
         uint32_t ax0, ax2, ax3;
-        unified_witness_023(aux, pairs[2], is_round0, t_toom, k_kara, ax0, ax2, ax3);
+        lane.witness(aux, pairs[2], is_round0, ax0, ax2, ax3);
         if (tid < 63u) {
             uint32_t h0, h2, h3;
-            eval63_pair_023(pairs[0], t_toom, k_kara, h0, h2, h3);
+            lane.pair(pairs[0], h0, h2, h3);
             sm_acc_add_u64(acc_lo[0][tid], acc_mid[0][tid], acc_hi[0][tid], uint64_t{h0} * ax0);
             sm_acc_add_u64(acc_lo[1][tid], acc_mid[1][tid], acc_hi[1][tid], uint64_t{h2} * ax2);
             sm_acc_add_u64(acc_lo[2][tid], acc_mid[2][tid], acc_hi[2][tid], uint64_t{h3} * ax3);
-            eval63_pair_023(pairs[1], t_toom, k_kara, h0, h2, h3);
+            lane.pair(pairs[1], h0, h2, h3);
             sm_acc_add_u64(acc_lo[6][tid], acc_mid[6][tid], acc_hi[6][tid], uint64_t{h0} * ax0);
             sm_acc_add_u64(acc_lo[7][tid], acc_mid[7][tid], acc_hi[7][tid], uint64_t{h2} * ax2);
             sm_acc_add_u64(acc_lo[8][tid], acc_mid[8][tid], acc_hi[8][tid], uint64_t{h3} * ax3);
             if (is_round0) {
-                eval63_pair_023(pairs[2], t_toom, k_kara, h0, h2, h3);
+                lane.pair(pairs[2], h0, h2, h3);
                 sm_acc_add_u64(acc_lo[9][tid], acc_mid[9][tid], acc_hi[9][tid],
                                uint64_t{h0} * mul(ax0, sub(ax0, one63)));
                 sm_acc_add_u64(acc_lo[10][tid], acc_mid[10][tid], acc_hi[10][tid],
@@ -704,12 +754,12 @@ void oboro_cc_unified_cubic_sm90(const uint32_t* ext_tables, const uint32_t* wit
                                ext + (8u + u_limbs + u) * ext_stride, is_round0 ? nullptr : du);
             if (tid < 63u) {
                 uint32_t g0, g2, g3, d0, d2, d3, l0, l2, l3;
-                unified_witness_023(du, pairs[2], is_round0, t_toom, k_kara, d0, d2, d3);
-                eval63_pair_023(pairs[0], t_toom, k_kara, g0, g2, g3);
+                lane.witness(du, pairs[2], is_round0, d0, d2, d3);
+                lane.pair(pairs[0], g0, g2, g3);
                 sm_acc_add_u64(acc_lo[3][tid], acc_mid[3][tid], acc_hi[3][tid], uint64_t{g0} * d0);
                 sm_acc_add_u64(acc_lo[4][tid], acc_mid[4][tid], acc_hi[4][tid], uint64_t{g2} * d2);
                 sm_acc_add_u64(acc_lo[5][tid], acc_mid[5][tid], acc_hi[5][tid], uint64_t{g3} * d3);
-                eval63_pair_023(pairs[1], t_toom, k_kara, l0, l2, l3);
+                lane.pair(pairs[1], l0, l2, l3);
                 in0.add_u64(uint64_t{l0} * d0);
                 in1.add_u64(uint64_t{l2} * d2);
                 in2.add_u64(uint64_t{l3} * d3);
@@ -749,11 +799,11 @@ void oboro_cc_unified_cubic_sm90(const uint32_t* ext_tables, const uint32_t* wit
             __syncthreads();
             if (tid < 63u) {
                 uint32_t hc0, hc2, hc3;
-                eval63_pair_023(pairs[0], t_toom, k_kara, hc0, hc2, hc3);
+                lane.pair(pairs[0], hc0, hc2, hc3);
                 const uint32_t factors[6] = {hc0, hc2, hc3, ax0, ax2, ax3};
                 #pragma unroll
                 for (unsigned i = 0u; i < 6u; ++i) {
-                    const uint32_t p = eval63_coord(products[i], t_toom, k_kara);
+                    const uint32_t p = lane.coord(products[i]);
                     const unsigned s = 9u + i;
                     sm_acc_add_u64(acc_lo[s][tid], acc_mid[s][tid], acc_hi[s][tid],
                                    uint64_t{factors[i]} * p);

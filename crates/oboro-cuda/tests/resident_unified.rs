@@ -26,6 +26,10 @@ fn resident_unified_matches_extension_oracle() {
         (9, 9, 3, true),
         (17, 6, 2, false),
         (45, 8, 3, true),
+        (257, 9, 4, false),
+        // 8,192 padded rows and a 1,024-block grid give four M31
+        // iterations and two Ext16 iterations per CTA before the tail.
+        (4097, 11, 5, false),
     ] {
         let n = live.next_power_of_two();
         let d = n.ilog2() as usize;
@@ -41,7 +45,9 @@ fn resident_unified_matches_extension_oracle() {
         let count = u + 2 + (depth - 1) * if wide { 2 } else { 1 };
         let raw = (0..n * count)
             .map(|i| {
-                if i % 3 == 0 {
+                if !wide && i / n >= u + 2 {
+                    M31::from_u64((i as u64 * 19_303_251) & 0xffff)
+                } else if i % 3 == 0 {
                     M31::from_i64(-1)
                 } else {
                     M31::from_u64(i as u64 * 19_303_251)
