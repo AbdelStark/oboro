@@ -500,6 +500,13 @@ impl CarryCollapseWitness {
 
     /// Builds the padded dyadic `range_16` query vector (column-major: `[col * padded_rows + row]`).
     pub fn build_range16_queries(&self) -> Result<Vec<M31>, IrError> {
+        self.check_public_shape()?;
+        let mut out = Vec::new();
+        self.fill_range16_queries(&mut out)?;
+        Ok(out)
+    }
+
+    pub(super) fn fill_range16_queries(&self, out: &mut Vec<M31>) -> Result<(), IrError> {
         let cols = self.range16_column_count();
         let padded_cols = cols.next_power_of_two();
         let total = padded_cols
@@ -508,14 +515,14 @@ impl CarryCollapseWitness {
         if total > MAX_LOOKUP_PARTITION_SIZE {
             return Err(invalid("range_16 query table exceeds 2^27 partition cap"));
         }
-        let mut out = vec![M31::ZERO; total];
-        let mut cursor = 0usize;
-        for q in &self.q_lo {
-            out[cursor..cursor + self.padded_rows].copy_from_slice(q);
-            cursor += self.padded_rows;
+        out.clear();
+        out.reserve(total);
+        for col in self.q_lo.iter().chain([&self.d_top]) {
+            out.extend_from_slice(col);
         }
-        out[cursor..cursor + self.padded_rows].copy_from_slice(&self.d_top);
-        cursor += self.padded_rows;
+        let cursor = out.len();
+        // Recreate the virtual top column and every padded zero after the live prefix.
+        out.resize(total, M31::ZERO);
         let g_slice = &mut out[cursor..cursor + self.padded_rows];
         let workers = cc_workers(self.padded_rows, 8_192);
         if workers <= 1 {
@@ -538,14 +545,22 @@ impl CarryCollapseWitness {
                 }
             });
         }
-        Ok(out)
+        Ok(())
     }
 
     /// Builds the padded dyadic `range_14` query vector (empty if `range14_column_count() == 0`).
     pub fn build_range14_queries(&self) -> Result<Vec<M31>, IrError> {
+        self.check_public_shape()?;
+        let mut out = Vec::new();
+        self.fill_range14_queries(&mut out)?;
+        Ok(out)
+    }
+
+    pub(super) fn fill_range14_queries(&self, out: &mut Vec<M31>) -> Result<(), IrError> {
         let cols = self.range14_column_count();
+        out.clear();
         if cols == 0 {
-            return Ok(Vec::new());
+            return Ok(());
         }
         let padded_cols = cols.next_power_of_two();
         let total = padded_cols
@@ -554,35 +569,29 @@ impl CarryCollapseWitness {
         if total > MAX_LOOKUP_PARTITION_SIZE {
             return Err(invalid("range_14 query table exceeds 2^27 partition cap"));
         }
-        let mut out = vec![M31::ZERO; total];
-        let mut cursor = 0usize;
+        out.reserve(total);
         for d in &self.d_limbs {
-            out[cursor..cursor + self.padded_rows].copy_from_slice(d);
-            cursor += self.padded_rows;
+            out.extend_from_slice(d);
         }
         if self.regime == CarryRegime::Wide23 {
             for q in &self.q_hi {
-                out[cursor..cursor + self.padded_rows].copy_from_slice(q);
-                cursor += self.padded_rows;
+                out.extend_from_slice(q);
             }
             for q in &self.q_hi {
-                for (dst, &v) in out[cursor..cursor + self.padded_rows]
-                    .iter_mut()
-                    .zip(q.iter())
-                {
-                    *dst = M31::new(127) - v;
-                }
-                cursor += self.padded_rows;
+                out.extend(q.iter().map(|&v| M31::new(127) - v));
             }
         }
-        Ok(out)
+        out.resize(total, M31::ZERO);
+        Ok(())
     }
 }
 
 /// Constructs the deterministic, zero-abort carry-collapse witness for a batch of exact
 /// diagonal rows, validating every contraction bound, rounding cell, carry equation, and
 /// `HALF_M31` integer span. Escalates deterministically from `Narrow16` to `Wide23` whenever
-/// any honest carry exceeds `[-32_768, 32_767]` (or when `force_wide23` is set for `TV = 0`).
+/// any honest carry exceeds `[-32_768, 32_767]`. Setting `force_wide23` fixes the carry
+/// regime and prevents depth trimming. The residual column count still depends on the
+/// served words. Confidential inference also requires a public residual shape and masks.
 pub fn build_carry_collapse_witness(
     diagonals: &[Vec<i32>],
     e0_per_row: &[i32],
@@ -594,7 +603,7 @@ pub fn build_carry_collapse_witness(
     build_carry_collapse_witness_borrowed(&rows, e0_per_row, k_width, served_words, force_wide23)
 }
 
-/// Same checked construction over immutable views into packed contraction buffers.
+/// Same checks and shape policy as [`build_carry_collapse_witness`] over borrowed rows.
 pub fn build_carry_collapse_witness_borrowed(
     diagonals: &[&[i32]],
     e0_per_row: &[i32],
@@ -637,9 +646,8 @@ pub(super) fn build_witness(
                          e0_c: &[i32],
                          served_c: &[u16],
                          out: &mut [Bf16RoundingCell]|
-     -> Result<(usize, usize, usize), IrError> {
+     -> Result<(usize, usize), IrError> {
         let mut max_u = 0usize;
-        let mut max_l = 0usize;
         let mut depth = 2usize;
         let mut cache: Vec<Option<(u16, i32, usize, Bf16RoundingCell)>> = vec![None; 2048];
         for (((row, &e0), &word), dst) in diags_c.iter().zip(e0_c).zip(served_c).zip(out) {
@@ -666,18 +674,25 @@ pub(super) fn build_witness(
                 }
             };
             max_u = max_u.max(res.u_top);
-            max_l = max_l.max(res.l_max_index());
-            let row_min_depth = (s_p + 4).max(2 * res.u_top + 1).max(res.l_max_index() + 1);
-            if row_min_depth > MAX_CARRY_DEPTH {
+            depth = depth.max(2 * res.u_top + 1).max(res.l_max_index() + 1);
+            if force_wide23 {
+                // Keep the full carry depth regardless of the last nonzero diagonal.
+                depth = depth.max(s_p + 4);
+            } else if s_p > depth {
+                // Above L and the residual, the last nonzero C[s] forces q[s-1] = -C[s].
+                if let Some(s) = row.iter().rposition(|&c| c != 0) {
+                    depth = depth.max(s + 1);
+                }
+            }
+            if depth > MAX_CARRY_DEPTH {
                 return Err(invalid("rounding cell exceeds maximum carry depth"));
             }
-            depth = depth.max(row_min_depth);
             *dst = res;
         }
-        Ok((max_u, max_l, depth))
+        Ok((max_u, depth))
     };
 
-    let (u_limbs, max_l_idx, mut carry_depth) = if workers <= 1 {
+    let (u_limbs, carry_depth) = if workers <= 1 {
         resolve_chunk(diagonals, e0_per_row, served_words, &mut cells)?
     } else {
         let chunk = live_rows.div_ceil(workers);
@@ -689,21 +704,20 @@ pub(super) fn build_witness(
                 .zip(cells[..live_rows].chunks_mut(chunk))
                 .map(|(((dc, ec), sc), dst)| scope.spawn(move || resolve_chunk(dc, ec, sc, dst)))
                 .collect();
-            let mut max = (0, 0, 0);
+            let mut max = (0, 0);
             for h in handles {
-                let (u, l, d) = h.join().unwrap_or_else(|e| std::panic::resume_unwind(e))?;
-                max = (max.0.max(u), max.1.max(l), max.2.max(d));
+                let (u, d) = h.join().unwrap_or_else(|e| std::panic::resume_unwind(e))?;
+                max = (max.0.max(u), max.1.max(d));
             }
             Ok::<_, IrError>(max)
         })?
     };
-    let min_depth = 2usize.max(2 * u_limbs + 1).max(max_l_idx + 1);
     if force_wide23 {
         CarryRegime::Wide23.lookup_lengths(live_rows, carry_depth, u_limbs)?;
     } else {
-        CarryRegime::Narrow16.lookup_lengths(live_rows, min_depth, u_limbs)?;
+        CarryRegime::Narrow16.lookup_lengths(live_rows, carry_depth, u_limbs)?;
     }
-    let mut num_carries = carry_depth - 1;
+    let num_carries = carry_depth - 1;
 
     let extract_into_chunk = |diags_c: &[&[i32]],
                               cells_c: &[Bf16RoundingCell],
@@ -769,19 +783,19 @@ pub(super) fn build_witness(
                     if digit_sum == 0 || digit_sum >= M31_PRIME {
                         return Err(invalid("OpenOpen cell requires strictly positive Delta"));
                     }
-                    aux_c[i] = M31::new(digit_sum)
-                        .inv()
-                        .ok_or_else(|| invalid("OpenOpen S_low lacks M31 inverse"))?;
+                    aux_c[i] = M31::new(digit_sum);
                 }
             }
         }
+        invert_aux(aux_c)?;
         Ok(needs_w23)
     };
 
-    let mut d_limbs = vec![vec![M31::ZERO; padded_rows]; u_limbs];
+    // Allocate zero columns independently so workers can first-touch their own rows.
+    let mut d_limbs: Vec<_> = (0..u_limbs).map(|_| vec![M31::ZERO; padded_rows]).collect();
     let mut d_top = vec![M31::ZERO; padded_rows];
     let mut aux = vec![M31::ZERO; padded_rows];
-    let mut raw_carries = vec![vec![0i32; padded_rows]; num_carries];
+    let mut raw_carries: Vec<_> = (0..num_carries).map(|_| vec![0i32; padded_rows]).collect();
     let mut needs_wide23 = force_wide23;
 
     if workers <= 1 {
@@ -842,28 +856,6 @@ pub(super) fn build_witness(
         }
     }
 
-    // On public Stage A runs (!force_wide23), drop trailing all-zero carry columns above
-    // max(2, 2*u_limbs + 1, max_l_idx + 1). On fixed-complete Stage B (force_wide23), keep the
-    // data-independent carry_depth = max(S_p + 4, ...) to avoid leaking carry magnitude.
-    if !force_wide23 {
-        let highest_nonzero_carry = raw_carries
-            .iter()
-            .rposition(|col| col[..live_rows].iter().any(|&q| q != 0));
-        let tight_depth = match highest_nonzero_carry {
-            Some(s) => min_depth.max(s + 2),
-            None => min_depth,
-        }
-        .min(carry_depth);
-        if tight_depth < carry_depth {
-            debug_assert!(diagonals
-                .iter()
-                .all(|r| r.iter().skip(tight_depth).all(|&c| c == 0)));
-            carry_depth = tight_depth;
-            num_carries = carry_depth - 1;
-            raw_carries.truncate(num_carries);
-        }
-    }
-
     if needs_wide23 && !force_wide23 {
         if let Some(out) = corrections {
             needs_wide23 = !out.split(&mut raw_carries, live_rows, k_width)?;
@@ -875,63 +867,46 @@ pub(super) fn build_witness(
         CarryRegime::Narrow16
     };
     regime.check_span(k_width)?;
-    regime.lookup_lengths(live_rows, carry_depth, u_limbs)?;
+    let (len16, len14) = regime.lookup_lengths(live_rows, carry_depth, u_limbs)?;
 
-    let (q_lo, q_hi) = match regime {
-        CarryRegime::Narrow16 => {
-            let mut lo = vec![vec![M31::ZERO; padded_rows]; num_carries];
-            if workers > 1 && num_carries >= 2 {
-                std::thread::scope(|scope| {
-                    for (dst_col, src_col) in lo.iter_mut().zip(&raw_carries) {
-                        scope.spawn(move || {
-                            for (dst, &q) in dst_col.iter_mut().zip(src_col) {
-                                *dst = M31::new((q + NARROW16_BIAS) as u32);
-                            }
-                        });
-                    }
-                });
-            } else {
-                for (dst_col, src_col) in lo.iter_mut().zip(&raw_carries) {
-                    for (dst, &q) in dst_col.iter_mut().zip(src_col) {
-                        *dst = M31::new((q + NARROW16_BIAS) as u32);
-                    }
-                }
-            }
-            (lo, Vec::new())
+    // Consume each signed column so its allocation can become the low limb.
+    let encode = |column: Vec<i32>| -> (Vec<M31>, Vec<M31>) {
+        if regime == CarryRegime::Narrow16 {
+            let lo = column
+                .into_iter()
+                .map(|q| M31::new((q + NARROW16_BIAS) as u32))
+                .collect();
+            return (lo, Vec::new());
         }
-        CarryRegime::Wide23 => {
-            let mut lo = vec![vec![M31::ZERO; padded_rows]; num_carries];
-            let mut hi = vec![vec![M31::ZERO; padded_rows]; num_carries];
-            if workers > 1 && num_carries >= 2 {
-                std::thread::scope(|scope| {
-                    for ((dst_lo, dst_hi), src_col) in
-                        lo.iter_mut().zip(hi.iter_mut()).zip(&raw_carries)
-                    {
-                        scope.spawn(move || {
-                            for ((dl, dh), &q) in
-                                dst_lo.iter_mut().zip(dst_hi.iter_mut()).zip(src_col)
-                            {
-                                let shifted = (q + WIDE23_BIAS) as u32;
-                                *dl = M31::new(shifted & 0xFFFF);
-                                *dh = M31::new(shifted >> 16);
-                            }
-                        });
-                    }
-                });
-            } else {
-                for ((dst_lo, dst_hi), src_col) in
-                    lo.iter_mut().zip(hi.iter_mut()).zip(&raw_carries)
-                {
-                    for ((dl, dh), &q) in dst_lo.iter_mut().zip(dst_hi.iter_mut()).zip(src_col) {
-                        let shifted = (q + WIDE23_BIAS) as u32;
-                        *dl = M31::new(shifted & 0xFFFF);
-                        *dh = M31::new(shifted >> 16);
-                    }
-                }
-            }
-            (lo, hi)
-        }
+        let mut hi = vec![M31::ZERO; padded_rows];
+        let lo = column
+            .into_iter()
+            .zip(&mut hi)
+            .map(|(q, h)| {
+                let shifted = (q + WIDE23_BIAS) as u32;
+                *h = M31::new(shifted >> 16);
+                M31::new(shifted & 0xFFFF)
+            })
+            .collect();
+        (lo, hi)
     };
+    let (q_lo, mut q_hi): (Vec<_>, Vec<_>) = if workers > 1 && num_carries >= 2 {
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = raw_carries
+                .into_iter()
+                .map(|column| scope.spawn(move || encode(column)))
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+                .unzip()
+        })
+    } else {
+        raw_carries.into_iter().map(encode).unzip()
+    };
+    if regime == CarryRegime::Narrow16 {
+        q_hi.clear();
+    }
 
     let mut witness = CarryCollapseWitness {
         live_rows,
@@ -950,22 +925,38 @@ pub(super) fn build_witness(
         mu_14: Vec::new(),
     };
 
-    // Populate exact histograms in parallel directly from witness columns without
-    // materializing temporary multi-megabyte query tables.
-    let (mu_16, mu_14) = if !cfg!(miri) && padded_rows >= 4_096 {
-        let w_ref = &witness;
-        let (r16, r14) = std::thread::scope(|scope| {
-            let h16 = scope.spawn(move || build_direct_mu_16(w_ref));
-            let r14 = build_direct_mu_14(w_ref);
-            let r16 = h16.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
-            (r16, r14)
-        });
-        (r16?, r14?)
+    // Each count, including padding, is bounded by the validated 2^27-entry partition.
+    let workers = cc_workers(len16 + len14, 1 << 19);
+    let mut counts = if workers == 1 {
+        range_counts(&witness, 0..padded_rows)?
     } else {
-        (build_direct_mu_16(&witness)?, build_direct_mu_14(&witness)?)
+        let chunk = padded_rows.div_ceil(workers);
+        let w = &witness;
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = (chunk..padded_rows)
+                .step_by(chunk)
+                .map(|start| {
+                    scope.spawn(move || range_counts(w, start..(start + chunk).min(padded_rows)))
+                })
+                .collect();
+            let mut sum = range_counts(w, 0..chunk)?;
+            for h in handles {
+                let part = h.join().unwrap_or_else(|e| std::panic::resume_unwind(e))?;
+                for (dst, n) in sum.iter_mut().zip(part) {
+                    *dst += n;
+                }
+            }
+            Ok::<_, IrError>(sum)
+        })?
     };
-    witness.mu_16 = mu_16;
-    witness.mu_14 = mu_14;
+    counts[0] += (len16 - witness.range16_column_count() * padded_rows) as u32;
+    counts[RANGE16_TABLE_LEN] += (len14 - witness.range14_column_count() * padded_rows) as u32;
+    witness.mu_14 = counts
+        .split_off(RANGE16_TABLE_LEN)
+        .into_iter()
+        .map(M31::new)
+        .collect();
+    witness.mu_16 = counts.into_iter().map(M31::new).collect();
 
     Ok(witness)
 }
@@ -982,75 +973,60 @@ pub(super) fn cc_workers(elems: usize, min_per_worker: usize) -> usize {
         .max(1)
 }
 
-fn build_direct_mu_16(witness: &CarryCollapseWitness) -> Result<Vec<M31>, IrError> {
-    let cols = witness.range16_column_count();
-    let padded_cols = cols.next_power_of_two();
-    let total = padded_cols
-        .checked_mul(witness.padded_rows)
-        .ok_or_else(|| invalid("range_16 query table size overflow"))?;
-    if total > MAX_LOOKUP_PARTITION_SIZE {
-        return Err(invalid("lookup query count exceeds 2^27 anti-wrap cap"));
-    }
-    let mut counts = vec![0u32; RANGE16_TABLE_LEN];
-    counts[0] += ((padded_cols - cols) * witness.padded_rows) as u32;
-    for q_col in &witness.q_lo {
-        for &v in q_col {
-            let idx = v.value() as usize;
-            if idx >= RANGE16_TABLE_LEN {
-                return Err(invalid("witness cell outside declared range lookup table"));
-            }
-            counts[idx] += 1;
+// The OpenOpen sums are strictly positive. Both 0 and 1 endpoint flags stay fixed.
+pub(super) fn invert_aux(aux: &mut [M31]) -> Result<(), IrError> {
+    let mut prefix = [M31::ONE; 256];
+    for block in aux.chunks_mut(prefix.len()) {
+        let mut product = M31::ONE;
+        for (before, &x) in prefix.iter_mut().zip(block.iter()) {
+            *before = if x == M31::ZERO { M31::ZERO } else { product };
+            product *= M31::new(x.value().max(1));
+        }
+        let mut inv = product
+            .inv()
+            .ok_or_else(|| invalid("OpenOpen product lacks M31 inverse"))?;
+        for (x, &before) in block.iter_mut().zip(&prefix).rev() {
+            let factor = M31::new(x.value().max(1));
+            *x = before * inv;
+            inv *= factor;
         }
     }
-    for (cell, &dt) in witness.cells.iter().zip(&witness.d_top) {
-        let d_idx = dt.value() as usize;
-        let g_idx = (M31::new(cell.m_top - 1) - dt).value() as usize;
-        if d_idx >= RANGE16_TABLE_LEN || g_idx >= RANGE16_TABLE_LEN {
-            return Err(invalid("witness cell outside declared range lookup table"));
-        }
-        counts[d_idx] += 1;
-        counts[g_idx] += 1;
-    }
-    Ok(counts.into_iter().map(M31::new).collect())
+    Ok(())
 }
 
-fn build_direct_mu_14(witness: &CarryCollapseWitness) -> Result<Vec<M31>, IrError> {
-    let cols = witness.range14_column_count();
-    if cols == 0 {
-        return Ok(vec![M31::ZERO; RANGE14_TABLE_LEN]);
-    }
-    let padded_cols = cols.next_power_of_two();
-    let total = padded_cols
-        .checked_mul(witness.padded_rows)
-        .ok_or_else(|| invalid("range_14 query table size overflow"))?;
-    if total > MAX_LOOKUP_PARTITION_SIZE {
-        return Err(invalid("lookup query count exceeds 2^27 anti-wrap cap"));
-    }
-    let mut counts = vec![0u32; RANGE14_TABLE_LEN];
-    counts[0] += ((padded_cols - cols) * witness.padded_rows) as u32;
-    for d_col in &witness.d_limbs {
-        for &v in d_col {
-            let idx = v.value() as usize;
-            if idx >= RANGE14_TABLE_LEN {
-                return Err(invalid("witness cell outside declared range lookup table"));
-            }
-            counts[idx] += 1;
+fn range_counts(
+    w: &CarryCollapseWitness,
+    rows: std::ops::Range<usize>,
+) -> Result<Vec<u32>, IrError> {
+    let mut counts = vec![0u32; RANGE16_TABLE_LEN + RANGE14_TABLE_LEN];
+    let (h16, h14) = counts.split_at_mut(RANGE16_TABLE_LEN);
+    let add = |bins: &mut [u32], value: M31| -> Result<(), IrError> {
+        *bins
+            .get_mut(value.value() as usize)
+            .ok_or_else(|| invalid("witness cell outside declared range lookup table"))? += 1;
+        Ok(())
+    };
+    for col in &w.q_lo {
+        for &q in &col[rows.clone()] {
+            add(h16, q)?;
         }
     }
-    if witness.regime == CarryRegime::Wide23 {
-        for q_col in &witness.q_hi {
-            for &v in q_col {
-                let idx = v.value() as usize;
-                let comp = (M31::new(127) - v).value() as usize;
-                if idx >= RANGE14_TABLE_LEN || comp >= RANGE14_TABLE_LEN {
-                    return Err(invalid("witness cell outside declared range lookup table"));
-                }
-                counts[idx] += 1;
-                counts[comp] += 1;
-            }
+    for (cell, &d) in w.cells[rows.clone()].iter().zip(&w.d_top[rows.clone()]) {
+        add(h16, d)?;
+        add(h16, M31::new(cell.m_top - 1) - d)?;
+    }
+    for col in &w.d_limbs {
+        for &d in &col[rows.clone()] {
+            add(h14, d)?;
         }
     }
-    Ok(counts.into_iter().map(M31::new).collect())
+    for col in &w.q_hi {
+        for &q in &col[rows.clone()] {
+            add(h14, q)?;
+            add(h14, M31::new(127) - q)?;
+        }
+    }
+    Ok(counts)
 }
 
 pub(super) fn invalid(reason: &'static str) -> IrError {

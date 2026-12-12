@@ -21,12 +21,22 @@ sc, words = quad.sc, quad.words
 add, sub, mul, one, zero = sc.ext_add, sc.ext_sub, sc.ext_mul, sc.EXT_ONE, sc.EXT_ZERO
 
 BRIDGE_C = r"""
+int reduce_sums(uint64_t last, uint32_t *out, unsigned blocks) {
+    uint64_t sums[48] = {0};
+    sums[47] = last;
+    return product_reduce(sums, out, 48, blocks);
+}
+
 int product_round(uint32_t *state, uint32_t *heap, uint32_t *high, uint32_t *out,
                 unsigned h, uint32_t *binding, uint32_t *folded) {
     CUdeviceptr x = (uintptr_t)state, eq = (uintptr_t)heap, scale = (uintptr_t)high;
-    CUdeviceptr acc = (uintptr_t)out, r = (uintptr_t)binding, alpha = 0, dst = (uintptr_t)folded;
+    unsigned long long sums[32] = {0};
+    CUdeviceptr acc = (uintptr_t)sums, r = (uintptr_t)binding, alpha = 0, dst = (uintptr_t)folded;
     void *args[] = {&x, &eq, &scale, &acc, &h, &r, &alpha, &dst};
-    return run_quad("oboro_cc_product_round_sm90", high ? 256 : 1, 1, 64, args);
+    unsigned blocks = high ? 256 : 1;
+    int rc = run_quad("oboro_cc_product_round_sm90", blocks, 1, 64, args);
+    if (!rc) for (unsigned i = 0; i < 32; ++i) out[i] = sums[i] % 2147483647u;
+    return rc;
 }
 
 int product(uint32_t n, uint32_t layer, uint32_t round, uint32_t op,
@@ -79,6 +89,7 @@ class ResidentProductTests(unittest.TestCase):
         buf = [ct.POINTER(ct.c_uint32), ct.c_size_t]
         cls.lib.product.argtypes = [ct.c_uint32] * 4 + buf * 3
         cls.lib.product_round.argtypes = [buf[0]] * 4 + [ct.c_uint32, buf[0], buf[0]]
+        cls.lib.reduce_sums.argtypes = [ct.c_uint64, buf[0], ct.c_uint32]
         cls.lib.mock_get_h2d_bytes.restype = ct.c_size_t
         cls.lib.download_bytes.restype = ct.c_size_t
 
@@ -181,6 +192,28 @@ class ResidentProductTests(unittest.TestCase):
         check(rows, bad="low")
         check(rows, split=True, bad="high")
 
+    def test_message_sums_check_the_launch_bound_before_reduction(self):
+        self.n = 4
+        for blocks in (1, 8, 256, 1024):
+            bound = blocks * (sc.P - 1)
+            out = words([0] * 48)
+            self.assertEqual(self.lib.reduce_sums(bound, out, blocks), 0)
+            self.assertEqual(out[47], bound % sc.P)
+            for forged in (bound + 1, bound + sc.P, 2**64 - 1):
+                out[0] = 17
+                self.assertNotEqual(self.lib.reduce_sums(forged, out, blocks), 0)
+                self.assertEqual(out[0], 17)
+        self.lib.mock_reset_stats()
+        self.step(0, fields=[one, one], count=1, q=[2] * self.n)
+        self.step(4, count=2)
+        self.step(1, 1)
+        self.lib.mock_set_failures(-1, -1, -1, 0, -1, 0)
+        out = words([17] * 48)
+        self.assertNotEqual(self.lib.product(self.n, 1, 0, 2, None, 0, None, 0, out, 3), 0)
+        self.assertEqual(list(out), [17] * 48)
+        self.step(5)
+        self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
+
     def test_exact_descent_and_traffic(self):
         # Depth eleven exercises the separate expansion after the CTA
         # prefix of eight suffix coordinates, including a zero eq factor.
@@ -218,7 +251,8 @@ class ResidentProductTests(unittest.TestCase):
                     rows = quad.gkr.fold(rows, last[0])
                 self.assertEqual(self.step(4, d, d, last, 2), list(rows[0]))
             rounds = depth * (depth - 1) // 2
-            fields = 1 if n == 2 else 2 + 2 * depth + 2 * rounds
+            # Root and children are canonical u32 limbs. Round messages use u64 sums.
+            fields = 1 if n == 2 else 3 + 2 * depth + 4 * rounds
             eq = sum(1 + max(d - 9, 0) for d in range(2, depth))
             self.assertEqual(self.lib.mock_get_h2d_bytes(), 4 * n + 64 * (2 + (depth - 1) ** 2))
             self.assertEqual(self.lib.download_bytes(), 64 * fields)
@@ -305,7 +339,7 @@ class ResidentProductTests(unittest.TestCase):
         self.assertEqual(self.lib.mock_get_launch_calls() - launches, 3)
         self.assertEqual(self.step(2, 18, count=3), expected)
         self.assertEqual(self.lib.mock_get_h2d_bytes(), 4 * self.n + 64 * (2 + 16 + 17))
-        self.assertEqual(self.lib.download_bytes(), 4 * 64)
+        self.assertEqual(self.lib.download_bytes(), 7 * 64)
         # The final high coordinate must still be checked after splitting.
         point[-1] = sc.ext_from_limbs([0] * 15 + [sc.P])
         self.step(1, 18, fields=point, fail=True)

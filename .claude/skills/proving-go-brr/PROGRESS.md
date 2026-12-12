@@ -6,6 +6,7 @@
 | --- | ---: | ---: | --- |
 | H100 baseline | **147.25** (per reply: issue 82, durability 24.5, pack 18.8, generation 17.5) | 1.0 | job 10116, `docs/measurements/llama31-8b-h100-e2e-baseline.json` |
 | Best gated | **27.65** (generation 9.7, issuance after it 16.8, durability 0.0) | 5.33 | job 10277, `docs/measurements/llama31-8b-h100-e2e-derived-inputs.json` |
+| First gated OBRS v6 size | **592.92** at 15,008,491,520 bytes for five replies | 0.248 time, 10.56 size | [2042, arm 0](../../../docs/measurements/llama31-8b-h100-windowed-release-2042.json) |
 | Target | **1.47** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
 
@@ -69,27 +70,25 @@ Done before this skill existed: full-reply issuance on the H100 went from 102.3 
 
 ### 2026-12-12 · Windowed public BF16 checkpoint
 
-- Resume with the opt-in `--windowed` arm at `070025e`. It emits OBRY v2,
-  OBRS v6 and OBPO v3. RFCs 0017–0020 document the transcript, range
-  products, schedules and signed exceptions. Keep the public and
-  confidential profiles separate. The original `reply` arm is the control.
-- The frozen CPU generation matched all 2,560 tokens and 5,115 position
-  records. The independent encoder at `9e550b9` gave 10,449,548,457 B
-  over 53,760 output frames. This excludes all openings and framing.
-  See `docs/measurements/obry-v2-slot-one-reference.json`. The v4
-  inventory projection is **not** a v6 release measurement.
-- The requested 10× thresholds are 14.725 GPU-s per reply and
-  15,845,739,520 B for all five replies versus job 10116. Neither is
-  verified. The best gated time remains 27.65 GPU-s per reply. The Lucid
-  cluster was unreachable. No new hardware score.
-- On a GPU node, run `scripts/brr/job.sh` with
-  `ARMS='--lanes 10;--windowed'` and pin the candidate revision. Require
-  exact captures, the frozen claims digest, independent acceptance and
-  every changed-weight and byte-tamper rejection before scoring.
-  For the CPU-only release check, run
+- Job 2042 arm 0 on h100-sxm-1 verified the 10× size milestone.
+  All 161 archives total **15,008,491,520 bytes**. The limit was
+  15,845,739,520 bytes for five replies. Registration took
+  88.91 s outside the prove clock. This is the
+  public BF16 statement. It does not attest confidential inference.
+- The 10× time milestone remains open. Commit 41e1b79 used one
+  windowed lane and took **592.92 GPU-s per reply**. The 10× and
+  100× thresholds are 14.725 and 1.4725. Keep the published-diagonal
+  control and the opt-in OBRY v2, OBRS v6 and OBPO v3 arm separate.
+- Compare six and eleven windowed lanes after integrating the issuer
+  and generator changes. Rebuild the pinned release with
+  `scripts/brr/job.sh` and
+  `ARMS='--windowed --lanes 6;--windowed --lanes 11'`. Check
+  every claim against the [slot 1 digest](../../../docs/measurements/obry-v2-slot-one-reference.json).
+  Require fresh openings, all five token and full-vocabulary checks,
+  independent replay and every rejection before scoring.
+- For the CPU-only release check run
   `python3.12 -B scripts/brr/cpu_session.py MODEL PROMPTS.jsonl NEW_DIR`
   with the pinned shards, frozen slot and fresh external scratch.
-  Reserve the next optimization pass for a separate PR.
 
 ### Previous handoff
 
@@ -707,6 +706,172 @@ The skill's 100x rung remains open. All estimates below are
   and resident-product-prefix-offline.json. Leave direct verifier
   selector accumulation and further resident work for the next PR.
 
+### 2026-12-12 · Reuse the public carry columns
+
+On H100 job 2042 the ten tiles at slots 63–70 took 84.12 s after
+generation, including 10.74 s to build the rounding witnesses and
+48.62 s to prove them. Eliminating construction would give at most
+1.146× on this layer. Eliminating the proof would give at most 2.37×.
+The second cost needs a breakdown on hardware before changing its
+device kernels. The separate host benchmark at 77fcfd0 takes 177 ms
+with a peak of 359,212 KiB on 2²¹ synthetic rows on agent-dev-01.
+
+First consume the signed carry columns as the final low columns, after
+trimming and the all-or-nothing public correction pass. Each 2²¹-row
+column costs 8 MiB. Expect to save at least 60 MiB of peak memory for
+nine columns and 10% of the host time. Require identical canonical
+columns, histograms and correction bytes on narrow, sparse, dense
+fallback and fixed Wide23 inputs. Do not rely on allocation reuse for
+correctness. DerivedRoofline, measured_hardware_claims_permitted=false.
+
+| Control → candidate | Scope | Host wall | Peak RSS | CO-9 |
+| --- | --- | --- | --- | --- |
+| 77fcfd0 → 238f812 | 2²¹ rows, nine Narrow16 columns | 172.270 → 130.355 ms | 359,154 → 317,888 KiB | unverified |
+
+All 24 runs over five layouts matched their SHA-512 pins. The 24.3%
+time reduction beat the prediction. The 40.3 MiB peak saving missed
+because four unused carry columns still exist during extraction.
+
+#### Determine public depth before allocating carries
+
+Above both ends of the residual and lower boundary, a final nonzero
+diagonal at index s forces q[s−1] = −C[s]. Every higher carry is zero.
+Use that public index to choose the same depth in the cell pass. Keep
+the fixed-complete depth independent of the diagonals. Expect another
+32 MiB and 10 ms saved at 2²¹ rows. Same layer ceiling of 1.146×.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+| Control → candidate | Scope | Host wall | Peak RSS | CO-9 |
+| --- | --- | --- | --- | --- |
+| 238f812 → 523c13d | 2²¹ rows, nine Narrow16 columns | 136.373 → 112.681 ms | 317,888 → 286,878 KiB | unverified |
+
+Trimming at the start saved 30.3 MiB and 23.7 ms. The same 24-run
+differential passed. This changes neither the position of the final
+nonzero carry nor the padded wide depth.
+
+#### Initialize each column independently
+
+Three instrumented 2²¹-row runs at 523c13d took 48–50 ms to allocate
+and initialize the digit, carry and auxiliary buffers. At 49 ms out
+of 113 ms, deleting that phase alone would give at most 1.77× for
+extraction. The nested vector initializer clones one zero column into
+the rest before the workers overwrite them. Give each column its own
+zero allocation. Expect the work to drop by 25 ms on this Linux host
+if first touch moves to the extracting workers. Recheck all hashes
+and the private Wide23 layout. DerivedRoofline,
+measured_hardware_claims_permitted=false.
+
+| Control → candidate | Scope | Host wall | Peak RSS | CO-9 |
+| --- | --- | --- | --- | --- |
+| 523c13d → bf2b40b | 2²¹ rows, nine Narrow16 columns | 106.421 → 72.978 ms | 286,948 → 286,912 KiB | unverified |
+
+The compiler and allocator on this Linux host avoided copying the
+zeroes. Initialization measured 17 ms after the change. Every digest
+still matched. A separate profile showed 25 ms to prefill the cell
+buffer, 14–15 ms to extract rows and 14–15 ms to count range queries.
+
+#### Count both lookup tables by row block
+
+Each thread currently owns a whole histogram. In a narrow window
+with nine carries and two residuals, the range-16 scan is much larger.
+Assign independent row blocks to workers and merge their exact u32
+counts before drawing any challenge. Include dyadic query padding
+once. Every partial and final count is bounded by the validated
+2²⁷-entry partition. Predict 7 ms less for 2²¹ rows, allowing up to
+5 MiB for sixteen pairs of counters. Removing 14 of 73 ms would give
+at most 1.24× on that construction. DerivedRoofline,
+measured_hardware_claims_permitted=false.
+
+| Control → candidate | Scope | Host wall | Peak RSS | CO-9 |
+| --- | --- | --- | --- | --- |
+| bf2b40b → 244d3bd | 2²¹ rows, nine Narrow16 columns | 73.255 → 63.601 ms | 286,880 → 287,360 KiB | unverified |
+
+The range-count pass saved 9.65 ms. Every hash matched. A dense
+recount of a 32,769-row Wide23 fixture checks the mid-column
+partition, row tail, column padding and complements.
+
+#### Batch the OpenOpen auxiliary inversions
+
+A fresh OpenOpen inverse raises a field element to p−2. With half the
+synthetic rows open that is about one million exponentiations. Invert
+nonzero auxiliaries in blocks of 256 with a single product inverse per
+block. Keep the per-row integer and positivity checks and require
+the scalar result for every row, including 0 and 1 endpoint flags.
+A forged exchange preserves the product. The verifier must reject it.
+Expect to save 5 ms on the 2²¹ rows. The pre-change 14–15 ms row
+extraction gives at most 1.31× on construction if removed entirely.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+| Control → candidate | Scope | Host wall | Peak RSS | CO-9 |
+| --- | --- | --- | --- | --- |
+| 244d3bd → 168c5e3 | 2²¹ rows, nine Narrow16 columns | 62.258 → 57.643 ms | 287,360 → 287,104 KiB | unverified |
+| 77fcfd0 → 168c5e3 | Same fixture, all five changes together | 175.626 → 58.398 ms | 359,192 → 287,168 KiB | unverified |
+
+The inverse step saved 4.6 ms on the large narrow shape. Its effect on
+sparse and forced-wide timings was within noise. The direct comparison
+of all five changes gave a 3.01× host speedup and saved 70.34 MiB of
+peak memory. All 160 runs matched the original canonical SHA-512 pins.
+Another 5,818,812 mixed rows per revision matched across 300 windows.
+See `docs/measurements/carry-columns-cpu.json`.
+
+A swapped pair of OpenOpen inverses preserves the product. Require the
+unified terminal identity itself to reject the swap, so a later fold
+failure cannot hide a missing check. This is the same proof with a
+faster host witness builder. In particular, forcing Wide23 fixes the
+carry depth for a given input width. The residual column count still
+depends on the served words. This exercise covers the public format.
+
+The observed gains include cold process allocation. Recheck the
+end-to-end issuer with warmed buffers on the GPU node. The larger
+remaining phase is the rounding proof, separate from this change.
+
+### 2026-12-12 · Reuse the host query buffer within one windowed proof
+
+The fixed 1024 × 4096 tile at 6a41a14 took a median 1,472.63 ms in
+rounding proofs, including 227.54 ms to construct range16 queries and
+63.77 ms to prepare range14. Those CPU steps include a copy of the
+virtual top column and retirement of the first buffer. Even a free
+query builder can only reduce 4,321.9 ms to 4,030.6 ms on this
+synthetic tile. Full-size tiles have up to 20 windows.
+
+Reuse a single allocation within the tile and overwrite every entry,
+including the zero suffix, before each tree. Predict at least a 2×
+reduction in query construction across three windows and no change to
+any proof byte with fixed test salts. Check both carry regimes,
+non-dyadic columns and a transition to zero range14 queries.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Reduce product messages without retrying field additions
+
+The 1024 × 4096 diagnostic tile in Slurm step 2042.19 charged a median
+532.66 ms to product descent out of 1,472.63 ms for rounding and
+4,321.9 ms to prove the tile. The end-to-end ceiling on this sample
+if descent cost zero is 1.14×. Spinning on the CPU only reduced that
+phase by 10% and the median tile was slower in the paired test.
+
+Each product message currently sends up to 1024 blocks to the same
+32 or 48 M31 words with compare-and-swap loops. Each block contributes
+one canonical reduced value per word. Try one native 64-bit atomic
+addition instead. A word is bounded by 1024 × (p-1) < 2^41. Range-check
+the sums, reduce on the host and preserve every transcript byte. This
+is a device implementation detail of the public tree. The verifier
+and proof format do not change. Predict at least a 25% reduction in
+descent time. Check malformed downloads, padded trees, all terminal
+messages and fixed-fixture proof equality. DerivedRoofline,
+measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Combined check on the H100
+
+Use the previous three observations to predict a new fixed-fixture
+median. At 1,024 rows, eliminating query construction, product descent
+and witness construction would save at most about 1.15 s of a 4.17 s
+tile, a ceiling near 1.38×. Expect the combined changes to lower
+median proving time by at least 10% on this fixture, with identical
+proof bytes under the test salts. Run the 128-row control as well.
+Repeat the pair in reverse order, then inspect the remaining profile.
+This is a diagnostic only. DerivedRoofline,
+measured_hardware_claims_permitted=false.
+
 ### 2026-12-12 · Bring up the merged public BF16 arms on Lucid
 
 | Reference | Change | Gate | CO-9 |
@@ -790,6 +955,294 @@ per revision combines both changes. It measures the entire verifier
 and cannot isolate the first-pass prediction. The result qualifies
 the receiver only. No prover rung. Profile the two product trees and
 the host query buffers next.
+
+### 2026-12-12 · Recheck the critical path on real prompt and decode rows
+
+An isolated tile with synthetic weights runs most of the opening path
+on the host. Full-session job 2042 instead charged 77.23 worker-s per
+reply to witness commitment and opening combined and 340.61 to the
+rounding proof. The first layer alone used 88.02 worker-s for ten tiles.
+Even an infinitely fast opening phase would leave the full run's 72.64 s
+of device contraction time, before encoding or generation.
+
+Measure one layer from a fresh exact capture with the combined changes.
+Compare the original and revised issuer and check every output frame
+against the released data. Independently try three lanes on disjoint
+real layers under MPS. Three lanes can at best divide elapsed issuance
+by three. Predict at least a 1.4× increase in tiles per second versus a
+single lane if the device has headroom, with identical claims and fresh
+salts. Inspect prefill and decode kernels too. The full five-request
+session must pass separately. DerivedRoofline,
+measured_hardware_claims_permitted=false.
+
+### H100 diagnostic · rounding and query preparation
+
+Job 2042 on h100-sxm-1 issued 66 instrumented single-tile proofs.
+All 66 matched the CPU SHA-512 digests for the same synthetic
+weights and fixture salts, passed verification and rejected a changed
+OBRS. The combined build passed the 169 negative controls, seven
+resident tests, device parity and nine other device tests. No release
+uses those test salts. See
+`docs/measurements/h100-windowed-rounding-diagnostics.json`.
+
+Each comparison below used two processes per revision in ABBA order,
+three proofs per process. Values are median elapsed milliseconds.
+The timing probes have their own revisions and are absent from this
+release. Other CPU work shared the host. All rows are unverified for
+CO-9.
+
+| Step | Change | Phase | Phase before → after | Tile before → after |
+| --- | --- | --- | ---: | ---: |
+| 2042.21 | Spin on CPU | Product descent | 533.15 → 480.09 | 4,100.97 → 4,173.48 |
+| 2042.23 | Reuse scratch | Both host query preparations | 298.64 → 111.83 | 4,249.76 → 4,018.73 |
+| 2042.24 | Checked 64-bit sums | Product descent | 528.80 → 279.39 | 4,165.86 → 3,860.47 |
+| 2042.26 | Combined, 1,024 rows | Rounding proof | 1,453.52 → 1,058.64 | 4,119.58 → 3,618.58 |
+| 2042.26 | Combined, 128 rows | Rounding proof | 271.42 → 212.04 | 876.41 → 788.82 |
+
+- At step 2042.19, the range products including query preparation
+  exceeded the predicted half of rounding time at both shapes
+  (62.2% and 61.7%, median per-proof fractions). The spin test missed
+  the predicted 15% reduction and lost on elapsed time. Keep blocking.
+- Scratch reuse beat the predicted 2× and the checked reduction beat
+  the predicted 25% reduction in descent. At 1,024 rows the combined
+  tile took 12.2% less time, clearing the 10% prediction. Construction
+  alone fell from 324.74 to 193.78 ms, less than on the CPU-only input.
+- Rank changes with the real projection mix. The synthetic 1,024-row
+  fixture charges more to witness PCS than to rounding. In the actual
+  one-lane release at 41e1b79 the order is reversed. Check whether
+  concurrency helps before spending more time on isolated trees.
+
+### 2026-12-12 · Compare three and six issuer processes on equal work
+
+At 506485e, layer zero in isolation took 69.28 s and layers zero,
+one and two together took 86.63 s. Every one of their 6,400 claims
+frames matched the published output, including the repeated layer.
+The apparent 2.40× throughput ratio compares different layer sets.
+Run layers 0–5 as two groups of three and as one group of six in
+the same allocation. Check every frame again and track host and GPU
+memory. At best the six-process schedule could halve time. Expect
+≥15% less time if MPS can still overlap the many short messages.
+Keep the lower count if the benefit is marginal. Partial releases
+are unverified. DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### H100 diagnostic · first six real layers
+
+| Step | Work | Elapsed s | OBRY frames checked |
+| --- | --- | ---: | ---: |
+| 2042.31 | Layer 0 at 41e1b79 | 89.90 | 1,600 |
+| 2042.31 | Layer 0 at 506485e | 69.28 | 1,600 |
+| 2042.31 | Layers 0–2, three processes | 86.63 | 4,800 |
+| 2042.36 | Layers 3–5, three processes | 85.00 | 4,800 |
+| 2042.36 | Layers 0–5, six processes | 115.32 | 9,600 |
+
+- The first real layer improved by 22.9%. Of 20.62 s saved, the
+  rounding proof accounted for 14.25 s and witness construction for
+  6.31 s. It now takes 36.69 s for rounding, still over half the layer.
+  Eliminating it would bound the single-lane gain at about 2.13×.
+- The six-process trial used 32.8% less time than the two three-process
+  waves over the same 60 tiles, beating the 15% forecast. Sampled
+  peak GPU memory was 25,904 MiB and the task cgroup peaked at
+  47,615,778,816 B. Consider six processes for an explicit full-session
+  arm. Keep the one-process default until a full comparison.
+- Status **unverified**. Each trial used fresh salts. Each OBRY frame
+  matched the published output, with 22,400 comparisons including
+  repeats. No independent replay of these partial archives. See
+  `docs/measurements/h100-windowed-layer-probes.json`. All 11 Linux
+  CI steps, three NumPy archive tests, four CUDA compilation targets
+  and independent review passed for the relevant changes.
+
+### 2026-12-12 · Reissue all authenticated tiles of the 2042 session
+
+Use the existing session's registered model and five regenerated,
+independently checked captures from step 2042.30. The original honest
+replay has finished. Run the new issuer with six lanes on this same
+allocation, outside the scored trial. Keep separate storage for all
+161 new parts. Require 336 fresh openings with zero reuse. Compare all
+53,760 output frames with the frozen digest and rerun the independent
+receiver and every mutation on these new parts.
+
+Six processes over 60 tiles took 115.32 s. Scaling linearly would give
+645.79 s for 336 tiles before final partial waves, the head, I/O and
+durability. The best-case six-process bound using layer zero alone is
+69.28 × 33 / 6 ≈ 381 s before imbalance and shared-device costs.
+Predict under 900 s for issuance and synchronization. This probe cannot
+score CO-9 because it reuses a registration and previously regenerated
+captures with a separate clock. DerivedRoofline,
+measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Schedule the 33 ranges
+
+The full six-lane reissue of all 336 tiles took 650.81 s. This
+excludes generation. At 3,694.70 total worker-seconds an ideal
+six-way split needs at least 615.78 s. The single biggest scheduling
+question is whether eleven workers can sustain higher device occupancy
+and avoid the final partial wave. The same work at eleven lanes would
+take at least 335.88 s if there were no additional contention.
+Measured device utilization averaged 77.49% and processor and memory
+traffic may cap useful overlap. Test eleven complete layers at a time
+against two waves of six and five on the same captured rows. Predict
+less than 190 s at eleven and under 64 GiB of sampled GPU memory.
+Avoid changing the default based on a partial run. DerivedRoofline,
+measured_hardware_claims_permitted=false.
+
+
+### 2026-12-12 · Where the optimized layer waits
+
+| Diagnostic | Measurement | Result and limit |
+| --- | --- | --- |
+| 2042.48, 1fa3e28 on 506485e, layer zero | 69.64 s for 10 tiles and 116 windows. Rounding 36.97 s, of which 11.94 s unified and 11.21 s descending 232 range-product trees. | **Unverified** partial archives. All 1,600 frame checks matched. [Timing detail](../../../docs/measurements/h100-windowed-rounding-profile.json) |
+
+- The pre-run prediction on 4ac9a89 expected over one third of rounding
+  in product descent and over one fifth in unified setup and rounds.
+  Descent was slightly lower at 30.3%. Unified work was higher at
+  32.3%. These host intervals include synchronization with CUDA.
+- Prioritize a shorter representation of the unified tables and avoid
+  repeated scans of public cells. The first three cubic calls account
+  for 66% of cubic wall time. Compare against batching the entire
+  range argument. Deleting only the small product calls cannot remove
+  the time in the large layers. Neither local change alone closes the
+  gap to the published-diagonal path.
+
+| Scheduling probe | Result | Interpretation |
+| --- | --- | --- |
+| 2042.51 at 506485e, same 110 tiles | Eleven at once took 165.02 s, with 42,439 MiB sampled. Six then five took 219.73 s. All 35,200 frame comparisons including repetitions matched. [Data](../../../docs/measurements/h100-windowed-eleven-layers.json) | **Unverified** partial archives. One measurement each. No separate replay or durability. |
+
+- Eleven workers met the 190 s and 64 GiB predictions. The smaller
+  waves waited for all workers between waves. A full session starts
+  the next layer at the first free lane. Its longest range is the
+  16-tile vocabulary head, absent from this probe.
+- Use eleven as the next explicit windowed arm against six. Keep
+  production defaults and verify the resulting receipts separately.
+
+### 2026-12-12 · Frozen slot 1, complete windowed proof
+
+| Revision | CO-9 | Receipt | Replay and controls |
+| --- | --- | --- | --- |
+| [41e1b79, H100 job 2042 arm 0](../../../docs/measurements/llama31-8b-h100-windowed-release-2042.json) | 2,964.60 s total, **592.92 GPU-s/reply**. Generation 28.51 s, issuance 2,934.14 s, durability 0.56 s. | **15,008,491,520 B**, 10.56× smaller than five baseline receipts. 336 fresh openings, no reuse. | 1,395.95 s wall, accepted. All nine mutations rejected. All 168 negative controls and device gates passed. |
+
+- Exact 2,560 output tokens, 5,115 positions and 53,760 output frames.
+  The complete receipt landed 837,248,000 B below the 10× size
+  ceiling. Reading the original archives again in job 2048 yielded
+  the identical native report with the new receiver.
+- One worker spent 340.61 s per reply proving rounding.
+  The prior time leader still runs a different issuer. Keep the
+  generation, reissue and profile experiments separate from this clock.
+
+This run used the 41e1b79 proof source throughout. Its elapsed time
+does not include the six-lane experiment or any work from the later
+optimization branches.
+
+### 2026-12-12 · Reissue and independent replay
+
+| Revision | Issuance only | Verifier | Controls |
+| --- | --- | --- | --- |
+| [506485e, steps 2042.46 and 2056](../../../docs/measurements/llama31-8b-windowed-reissue-2056.json) | Six lanes, 648.72 s to issue and 0.47 s to sync. 15,008,747,520 B. | c672717 accepted all 161 parts in 509.95 s wall. | Rejected the changed registration and all eight section mutations. |
+
+- All 53,760 output frames matched. All 336 opening digests changed.
+  The native report matched the first receipt apart from opening bytes.
+- This used the five checked captures from step 2042.30. The generation
+  clock is missing, so the end-to-end result remains unverified. Run
+  full sessions with six and eleven lanes on the same host.
+
+### 2026-12-12 · Separate prefill computation from capture handoff
+
+The five-reply windowed run at 41e1b79 used 9.74 s of its 26.90 s
+internal generation time in prefill. Removing prefill completely
+could improve internal generation by at most 1.57×. In an independent
+profile on the same host (2042.30) four forward calls including profiling
+took about 2.94 s. Check the roughly 14 GB of prompt capture traffic.
+Expect over 4 s of the original prefill to go to synchronous pageable
+copies and host handoff. Test bounded, independently owned slabs
+against the existing full-chunk copy before changing the generator.
+
+Predict at least 2 s less prefill time on a full 5 × 512 prompt without
+a loss in total generation time. Compare 128 and 256 positions per
+chunk where they fit. Check all tokens, full-vocabulary digests,
+activation widths and capture SHA-512s, including reply boundaries and
+short final blocks. An isolated generator is unverified for CO-9.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Test sustained decode attention parallelism
+
+Job 2042.30 profiled the position-700 decode on h100-sxm-1 after
+fresh 512-token prefill. The fused one-head kernel used 4.495 ms in
+32 calls out of 14.620 ms of self CUDA time. Removing it entirely
+would cap that step at 1.44×. Five replies create only 160 CTAs.
+Each head's eight warps serially visit up to 128 keys per warp and
+each output uses two lanes.
+
+Double the threads per decode block, then test a fourfold increase.
+Keep the prefill launch unchanged. Distribute positions evenly across
+the extra lanes, reduce all partial dot bounds and resolve ambiguous
+rounding as before. Predict ≥25% faster decode attention at n ≥ 512,
+subject to zero spills, exact oracle parity at causal boundaries and
+all capture hashes. Revert a slower kernel. This is diagnostic work.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Combined prompt capture and attention check
+
+The paired production prefill at 822c514 took 4.91 s vs 9.73 s at
+41e1b79. The attention microbench at c442e18 lowered the median for
+701 keys from 106.85 to 78.46 μs per layer. At that exact size the
+ceiling if the kernel disappeared would be 1.75 s over 511 × 32 calls.
+A constant 28 μs saving would give 0.46 s. Actual sizes vary.
+
+Predict at least 4 s lower wall time for the complete generator and
+under 24 s median internal time with both changes, the default 128
+prefill and no throughput trade against the capture checks. Run the
+complete five-request generator in balanced order and recheck all
+frozen pins. DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### H100 diagnostic · bounded capture transfer and decode attention
+
+Job 2042, h100-sxm-1, steps 34, 40, 41, 43 and 45. See
+`docs/measurements/h100-generator-handoff-decode.json`. All 17 full
+generator trials matched every frozen prompt, token, position, vocabulary
+digest, width and capture. No host attention fallback. The CUDA-only
+suite at f474e66 passed all 24 tests, including the new handoff and
+failure-path checks. These are isolated generation results. CO-9 remains
+unverified for the combined revision.
+
+| Comparison | Median phase before → after, s | Median process before → after, s |
+| --- | ---: | ---: |
+| 16-row pinned copies, 128-position chunks | prefill 9.73 → 4.91 | 28.09 → 22.98 |
+| 16-row pinned copies, 256-position chunks | prefill 9.73 → 5.74 | 28.09 → 23.83 |
+| 16 warps per decode head | decode and finalize 8.27 → 7.31 | 28.03 → 26.97 |
+| Both changes, 128-position chunks | internal total 26.63 → 20.35 | 28.00 → 21.98 |
+
+- The original pageable copy took 6.96 s of prefill, above the 4 s
+  forecast. Pageable 16-row slices still took 7.08 s. The same pinned
+  slices spent 1.23 s in allocation, 0.27 s copying and 0.66 s queued.
+  This confirms the allocation choice matters. Keep 128 positions.
+- All 29 attention shapes agreed across the original 256, experimental
+  512 and 1,024 thread launches. The 512-thread kernel won at all four
+  timed sizes and cleared the 25% latency reduction target. The production
+  kernel used 64 registers, 4,240 B shared memory, no spills and 160 B
+  stack. The exact fallback still handles midpoint ambiguity.
+- The combined save of 6.02 s beat the 4 s prediction. With a 21.98 s
+  process, generation alone exceeds the 7.36 s budget for five replies
+  at 100×. Prioritize issuance, then profile setup and the 511-step
+  decode again after the full session. The phase medians use the last
+  completed request's record. Do not sum medians across comparisons.
+
+### 2026-12-12 · Full generator and windowed issuer together
+
+Run the merged issuer and generator on one H100 with the full frozen
+slot, first six independent issuance processes and then eleven. Use
+the same binary and the default 128-position prefill. The previous
+windowed run used one process. Schedule changes can reduce the
+2,934.14 s of issuance but cannot by themselves remove the 28.51 s
+of generation or meet the 7.36 s budget for all five replies.
+
+Predict under 25 s generation per batch and under 145 GPU-s/reply
+with six lanes, based on the 648.72 s reissue. Predict under 120
+GPU-s/reply and under 64 GiB sampled HBM with eleven lanes. The
+first eleven layers omit the head and storage flush, so their speed
+ratio is only a scheduling hypothesis. Require fresh captures,
+the OBRY v2 pin, independent acceptance, all rejection gates and
+under 15,845,739,520 B in each release. Keep the default scheduling
+policy unchanged.
+DerivedRoofline, measured_hardware_claims_permitted=false.
 
 ### 2026-12-12 · Honest OBPC comparison rejected
 
