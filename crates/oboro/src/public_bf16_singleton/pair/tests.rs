@@ -569,7 +569,7 @@ fn cached_gqa4_sequence_matches_direct_causal_attention_and_trace() {
 #[cfg(feature = "proving")]
 fn cpu_projection_matches_integer_dots_at_ties_cancellation_and_extremes() {
     let input = [0x3f80; 8];
-    let mut rows = vec![
+    let mut rows = [
         [0x3f80, 0x3b80, 0, 0, 0, 0, 0, 0],
         [0x3f81, 0x3b80, 0, 0, 0, 0, 0, 0],
         [0x3f80, 0x3b80, 1, 0, 0, 0, 0, 0],
