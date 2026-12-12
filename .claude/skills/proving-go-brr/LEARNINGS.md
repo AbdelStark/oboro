@@ -309,3 +309,12 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
   Even a cell with zero selector weight must be checked. Interior rows
   outside the registered output height are live +0 cells on the current
   grid. Only rows after all positions use the inactive CO dummy.
+
+### Independent causal replay
+
+Keep the OBRY reader on the calling thread. Replay each decoded group
+with its own reply's graph and join the workers before decoding the next
+group of that history. This kept non-Send readers usable and preserved
+the request order at the two-pass digest barrier. On the synthetic
+seven-group case, five histories used 839,008 KiB peak versus 394,246 KiB
+for serial replay. This excludes full receipt verification.

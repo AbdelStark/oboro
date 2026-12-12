@@ -202,63 +202,92 @@ impl ModelRegistry {
         let mut results = Vec::with_capacity(replies.len());
         let mut inputs: Vec<Vec<Vec<Vec<u16>>>> = Vec::with_capacity(groups.len());
         let mut pinned_digests: Vec<Vec<Vec<[u8; 64]>>> = Vec::with_capacity(groups.len());
-        for (b, &(request, embeddings)) in replies.iter().enumerate() {
-            let reply_groups: Vec<(usize, &[u32])> = request
-                .inputs()
-                .chunks(REPLY_GROUP_POSITIONS)
-                .enumerate()
-                .collect();
-            let mut graph = CausalSequence::new(&shape, EPSILON_BITS)?;
-            let mut reply_results = Vec::with_capacity(embeddings.len());
-            for (g, tokens) in reply_groups {
-                let mut source = open_obry(b, g).map_err(|e| *e)?;
-                let mut decoded_slots: Vec<Vec<Vec<Vec<u16>>>> =
-                    Vec::with_capacity(PROJECTION_COUNT);
-                let mut group_digests: Vec<Vec<[u8; 64]>> = Vec::with_capacity(PROJECTION_COUNT);
-                for slot in 0..PROJECTION_COUNT {
-                    let mut offset = 0usize;
-                    let mut slot_tiles = Vec::new();
-                    let mut slot_digests = Vec::new();
-                    for tile in self.tiles(projection_role(slot)?)? {
-                        let bytes = read(
-                            &mut source,
-                            slot as u32,
-                            offset as u32,
-                            tokens.len(),
-                            tile.rows,
-                        )?;
-                        let served = decode_obry_v2(&bytes, tokens.len(), tile.rows, cap)?;
-                        slot_digests.push(obry_v2_frame_digest(&bytes));
-                        slot_tiles.push(served);
-                        offset += tile.rows;
-                    }
-                    decoded_slots.push(slot_tiles);
-                    group_digests.push(slot_digests);
+        let decode_group = |mut source: S, positions: usize| {
+            let mut decoded_slots: Vec<Vec<Vec<Vec<u16>>>> = Vec::with_capacity(PROJECTION_COUNT);
+            let mut group_digests: Vec<Vec<[u8; 64]>> = Vec::with_capacity(PROJECTION_COUNT);
+            for slot in 0..PROJECTION_COUNT {
+                let mut offset = 0usize;
+                let mut slot_tiles = Vec::new();
+                let mut slot_digests = Vec::new();
+                for tile in self.tiles(projection_role(slot)?)? {
+                    let bytes = read(
+                        &mut source,
+                        slot as u32,
+                        offset as u32,
+                        positions,
+                        tile.rows,
+                    )?;
+                    let served = decode_obry_v2(&bytes, positions, tile.rows, cap)?;
+                    slot_digests.push(obry_v2_frame_digest(&bytes));
+                    slot_tiles.push(served);
+                    offset += tile.rows;
                 }
-                source.finish()?;
-
-                let mut taken = vec![Vec::new(); PROJECTION_COUNT];
-                let start = g * REPLY_GROUP_POSITIONS;
-                for (p, &token) in tokens.iter().enumerate() {
-                    let mut replay = SuccinctServedReplay {
-                        registry: self,
-                        embedding: (token, &embeddings[start + p].0),
-                        decoded_slots: &decoded_slots,
-                        pos_in_group: p,
-                        inputs: &mut taken,
-                        slot: 0,
-                    };
-                    let result = graph.append(token, &mut replay)?;
-                    if replay.slot != PROJECTION_COUNT {
-                        return Err(invalid("unconsumed succinct replay projection"));
-                    }
-                    request.check_feedback(start + p, result.token_id)?;
-                    reply_results.push(result);
-                }
-                inputs.push(taken);
-                pinned_digests.push(group_digests);
+                decoded_slots.push(slot_tiles);
+                group_digests.push(slot_digests);
             }
-            results.push(reply_results);
+            source.finish()?;
+            Ok::<_, OboroError>((decoded_slots, group_digests))
+        };
+
+        // Open in request order. Keep sources on the caller's thread, even with
+        // parallel replay, so an indexed reader need not be Send or Sync.
+        let width = if cfg!(feature = "parallel-reply") {
+            std::thread::available_parallelism()
+                .map_or(1, |n| n.get())
+                .min(replies.len())
+        } else {
+            1
+        };
+        for (start, batch) in replies.chunks(width).enumerate() {
+            let mut work = Vec::with_capacity(batch.len());
+            let mut rounds = 0;
+            for (i, &reply) in batch.iter().enumerate() {
+                let mut queue = Vec::new();
+                for (g, tokens) in reply.0.inputs().chunks(REPLY_GROUP_POSITIONS).enumerate() {
+                    let source = open_obry(start * width + i, g).map_err(|e| *e)?;
+                    queue.push((tokens, source));
+                }
+                rounds = rounds.max(queue.len());
+                let state = ServedHistory {
+                    reply,
+                    graph: CausalSequence::new(&shape, EPSILON_BITS)?,
+                    results: Vec::with_capacity(reply.1.len()),
+                    inputs: Vec::with_capacity(queue.len()),
+                    digests: Vec::with_capacity(queue.len()),
+                };
+                work.push((state, queue.into_iter()));
+            }
+            // One group per history at a time, retaining only this round's decoded outputs.
+            for _ in 0..rounds {
+                std::thread::scope(|scope| {
+                    let mut running = Vec::new();
+                    for (state, queue) in &mut work {
+                        let Some((tokens, source)) = queue.next() else {
+                            continue;
+                        };
+                        let (slots, pins) = decode_group(source, tokens.len())?;
+                        state.digests.push(pins);
+                        if batch.len() == 1 {
+                            state.append(self, tokens, &slots)?;
+                        } else {
+                            running.push(
+                                std::thread::Builder::new().spawn_scoped(scope, move || {
+                                    state.append(self, tokens, &slots)
+                                })?,
+                            );
+                        }
+                    }
+                    for h in running {
+                        h.join().unwrap_or_else(|e| std::panic::resume_unwind(e))?;
+                    }
+                    Ok::<_, OboroError>(())
+                })?;
+            }
+            for (state, _) in work {
+                results.push(state.results);
+                inputs.extend(state.inputs);
+                pinned_digests.extend(state.digests);
+            }
         }
 
         // Pass 2: re-stream OBRY v2 frames per tile, verify Pass-1 pinned digests, enforce
@@ -313,6 +342,45 @@ impl ModelRegistry {
             source.finish()?;
         }
         Ok(results)
+    }
+}
+
+struct ServedHistory<'a> {
+    reply: SessionReply<'a>,
+    graph: CausalSequence,
+    results: Vec<SingletonResult>,
+    inputs: Vec<Vec<Vec<Vec<u16>>>>,
+    digests: Vec<Vec<Vec<[u8; 64]>>>,
+}
+
+impl ServedHistory<'_> {
+    fn append(
+        &mut self,
+        registry: &ModelRegistry,
+        tokens: &[u32],
+        decoded_slots: &[Vec<Vec<Vec<u16>>>],
+    ) -> Result<(), OboroError> {
+        let (request, embeddings) = self.reply;
+        let mut taken = vec![Vec::new(); PROJECTION_COUNT];
+        let start = self.results.len();
+        for (p, &token) in tokens.iter().enumerate() {
+            let mut replay = SuccinctServedReplay {
+                registry,
+                embedding: (token, &embeddings[start + p].0),
+                decoded_slots,
+                pos_in_group: p,
+                inputs: &mut taken,
+                slot: 0,
+            };
+            let result = self.graph.append(token, &mut replay)?;
+            if replay.slot != PROJECTION_COUNT {
+                return Err(invalid("unconsumed succinct replay projection"));
+            }
+            request.check_feedback(start + p, result.token_id)?;
+            self.results.push(result);
+        }
+        self.inputs.push(taken);
+        Ok(())
     }
 }
 
