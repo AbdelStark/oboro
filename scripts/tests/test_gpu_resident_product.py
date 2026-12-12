@@ -135,6 +135,47 @@ class ResidentProductTests(unittest.TestCase):
             self.assertEqual(self.lib.mock_get_free_calls(), 1)
             self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
 
+    def test_split_threshold_and_leaf_strides(self):
+        # Run the first real split leaf. Sparse quartets keep the independent
+        # oracle small while the kernels still traverse all 2^17 positions.
+        self.n = 1 << 19
+        self.lib.mock_reset_stats()
+        rng = random.Random(1819)
+        point = [sc.rand_ext(rng) for _ in range(17)]
+        q = [0] * self.n
+        root = 1
+        expected = [zero, zero, zero]
+        for hi in (0, 1, 127, 128, 255):
+            for lo in (0, 8, 16, 24, 32, 255, 256, 511):
+                j = 512 * hi + lo
+                x, y, u, v = (rng.randrange(2, sc.P) for _ in range(4))
+                q[4 * j:4 * j + 4] = [x, y, u, v]
+                for value in (x, y, u, v):
+                    root = root * (1 - value) % sc.P
+                eq = one
+                for k, r in enumerate(point):
+                    eq = mul(eq, r if j & (1 << k) else sub(one, r))
+                for k, term in enumerate((u * v - x * y, x + y - u - v, (x - u) * (y - v))):
+                    expected[k] = add(expected[k], sc.ext_scale(eq, term % sc.P))
+        self.assertEqual(self.step(0, fields=[one, one], count=1, q=q), [sc.ext_from_m31(root)])
+        # Probe both sides of the scheduler boundary without paying for
+        # unrelated upper-layer sumchecks in the CPU thread-block mock.
+        launches = self.lib.mock_get_launch_calls()
+        self.step(1, 17, fields=point[:16])
+        self.assertEqual(self.lib.mock_get_launch_calls() - launches, 9)
+        launches = self.lib.mock_get_launch_calls()
+        self.step(1, 18, fields=point)
+        self.assertEqual(self.lib.mock_get_launch_calls() - launches, 3)
+        self.assertEqual(self.step(2, 18, count=3), expected)
+        self.assertEqual(self.lib.mock_get_h2d_bytes(), 4 * self.n + 64 * (2 + 16 + 17))
+        self.assertEqual(self.lib.download_bytes(), 4 * 64)
+        # The final high coordinate must still be checked after splitting.
+        point[-1] = sc.ext_from_limbs([0] * 15 + [sc.P])
+        self.step(1, 18, fields=point, fail=True)
+        self.step(5)
+        self.assertEqual(self.lib.mock_get_free_calls(), 1)
+        self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
+
     def test_malformed_steps_and_failure_after_upload(self):
         self.n = 8
         self.lib.mock_reset_stats()

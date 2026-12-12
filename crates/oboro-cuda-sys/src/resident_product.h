@@ -58,6 +58,12 @@ int oboro_hopper_product(void *handle, CUdeviceptr *base, size_t capacity, uint3
     // retired. Use [0,w) for suffixes, [w,N) for the first fold and then
     // [w/2,w) for the second fold, after consuming the largest suffix.
     CUdeviceptr eq = leaf ? *base : alpha - w * field;
+    // At d >= 18, factor the suffix into the lowest d-9 bits and the
+    // highest eight. Both heaps fit below w/2, even on the last layer:
+    // low [0, w/256), high [w/256, w/256 + 512). In either heap the
+    // current level of length l occupies [l, 2l).
+    const int split = layer >= 18u;
+    CUdeviceptr high = eq + (w >> 8u) * field;
     CUdeviceptr state[2] = {
         leaf ? *base + (w / 2u) * field : alpha - 4ull * w * field,
         leaf ? *base + w * field : alpha - 2ull * w * field
@@ -89,10 +95,14 @@ int oboro_hopper_product(void *handle, CUdeviceptr *base, size_t capacity, uint3
         }
         download = alpha - 2u * field;
         break;
-    case GKR_BEGIN:
-        if (layer > 1u && resident_expand_eq(s, param, eq + (w / 2u) * field, layer - 1u) != CUDA_SUCCESS)
+    case GKR_BEGIN: {
+        const uint32_t bits = layer - 1u - (split ? 8u : 0u);
+        if (bits && resident_expand_eq(s, param, eq + (1ull << bits) * field, bits) != CUDA_SUCCESS)
+            goto done;
+        if (split && resident_expand_eq(s, param + bits * field, high + 256u * field, 8u) != CUDA_SUCCESS)
             goto done;
         break;
+    }
     case GKR_ROUND: {
         uint32_t h = active / 2u;
         // Bind the previous coordinate while computing the next message.
@@ -102,9 +112,11 @@ int oboro_hopper_product(void *handle, CUdeviceptr *base, size_t capacity, uint3
         CUdeviceptr bind = round ? param : 0;
         CUdeviceptr shift = from_queries && round ? alpha : 0;
         CUdeviceptr folded = round ? state[cur] : 0;
-        CUdeviceptr suffix = eq + h * field;
-        CUdeviceptr next = eq + (h / 2u) * field;
-        void *args[] = { &src, &suffix, &next, &acc, &h, &bind, &shift, &folded };
+        // After the last low bit is consumed the high table is exactly
+        // the next dense suffix. No join, copy, or inversion is needed.
+        CUdeviceptr heap = split && h <= 256u ? high : eq;
+        CUdeviceptr scale = split && h > 256u ? high + 256u * field : 0;
+        void *args[] = { &src, &heap, &scale, &acc, &h, &bind, &shift, &folded };
         unsigned blocks = first_leaf ? (h + 7u) / 8u : h;
         if (s->clear(acc, 0, out_fields * field) != CUDA_SUCCESS ||
             launch(s, first_leaf ? s->cc_product_leaf : s->cc_product_round,

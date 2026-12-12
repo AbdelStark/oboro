@@ -1591,19 +1591,55 @@ void oboro_cc_product_join_sm90(const uint32_t* src, uint32_t* dst, uint32_t cou
 }
 
 namespace oboro_cc_sc_detail {
-// Marginalize the next suffix variable as we consume eq. The level at
-// [h/2,h) is disjoint from the current [h,2h). No prefix or inversion.
-__device__ __forceinline__ uint32_t product_suffix(const uint32_t* eq, uint32_t* next,
-                                                    unsigned h, unsigned j, unsigned limb) {
-    if (h == 1u) return limb == 0u;
-    const uint32_t w = eq[16u * j + limb];
+// Each CTA owns a single high index and strides within its low slice.
+// In the dense case the entire suffix is one slice. Only slice zero
+// writes the next level [n/2,n), disjoint from the current [n,2n).
+struct ProductSlice {
+    unsigned hi, n, start, stride;
+
+    __device__ __forceinline__ ProductSlice(unsigned h, bool split)
+        : hi(split ? blockIdx.x & 255u : 0u), n(split ? h >> 8u : h),
+          start(split ? blockIdx.x >> 8u : blockIdx.x),
+          stride(split ? gridDim.x >> 8u : gridDim.x) {}
+};
+
+__device__ __forceinline__ uint32_t product_suffix(uint32_t* heap, ProductSlice s,
+                                                    unsigned i, unsigned limb) {
+    if (s.n == 1u) return limb == 0u;
+    const uint32_t* eq = heap + 16u * s.n;
+    const uint32_t w = eq[16u * i + limb];
     check_canonical(w);
-    if (h > 2u && !(j & 1u)) {
-        const uint32_t b = eq[16u * (j + 1u) + limb];
+    if (!s.hi && s.n > 2u && !(i & 1u)) {
+        const uint32_t b = eq[16u * (i + 1u) + limb];
         check_canonical(b);
-        next[16u * (j / 2u) + limb] = add(w, b);
+        heap[16u * ((s.n + i) / 2u) + limb] = add(w, b);
     }
     return w;
+}
+
+// For fixed hi, eq(hi,i) = high[hi] * low[i]. By distributivity
+// high[hi] multiplies each block total just once, *after* interpolation.
+// Reuse the shared reduction scratch. The caller synchronizes before
+// reading the scaled totals, including when a high weight is zero.
+template <unsigned Channels, unsigned Pitch>
+__device__ __forceinline__ void product_scale(const uint32_t* high, unsigned hi, uint32_t* weight,
+                                              uint32_t (&totals)[Channels][16],
+                                              uint32_t (*scratch)[Pitch]) {
+    const unsigned tid = threadIdx.x;
+    if (tid < 16u) {
+        const uint32_t w = high[16u * hi + tid];
+        check_canonical(w);
+        weight[tid] = w;
+    }
+    __syncthreads();
+    if (tid < 63u) {
+        const unsigned t = tid / 9u, k = tid % 9u;
+        const uint32_t w = eval63_coord(weight, t, k);
+        for (unsigned c = 0; c < Channels; ++c)
+            scratch[c][tid] = mul(w, eval63_coord(totals[c], t, k));
+    }
+    __syncthreads();
+    if (tid < Channels) store_ext16(totals[tid], interp63_from_smem(scratch[tid]));
 }
 }  // namespace oboro_cc_sc_detail
 
@@ -1611,10 +1647,11 @@ __device__ __forceinline__ uint32_t product_suffix(const uint32_t* eq, uint32_t*
 // D = D0 + alpha*Da are base-field expressions before suffix weighting.
 // Only one extra field crosses the bus over the entire descent.
 extern "C" __global__ __launch_bounds__(128)
-void oboro_cc_product_leaf_sm90(const uint32_t* q, const uint32_t* eq, uint32_t* next,
+void oboro_cc_product_leaf_sm90(const uint32_t* q, uint32_t* heap, const uint32_t* high,
                                uint32_t* out, uint32_t h) {
     using namespace oboro_cc_sc_detail;
     if (!h || h > (1u << 25) || (h & (h - 1u)) ||
+        (high && (h <= 256u || (gridDim.x & 255u))) ||
         blockDim.x != 128u || blockDim.y != 1u || blockDim.z != 1u ||
         gridDim.y != 1u || gridDim.z != 1u) {
         asm volatile("trap;");
@@ -1622,9 +1659,11 @@ void oboro_cc_product_leaf_sm90(const uint32_t* q, const uint32_t* eq, uint32_t*
     }
     const unsigned tid = threadIdx.x;
     const unsigned limb = tid & 15u;
+    const ProductSlice slice(h, high != nullptr);
     Acc96 d{}, a{}, e{};
-    for (unsigned j = blockIdx.x * 8u + tid / 16u; j < h; j += gridDim.x * 8u) {
-        const uint32_t w = product_suffix(eq, next, h, j, limb);
+    for (unsigned i = slice.start * 8u + tid / 16u; i < slice.n; i += slice.stride * 8u) {
+        const unsigned j = slice.hi * slice.n + i;
+        const uint32_t w = product_suffix(heap, slice, i, limb);
         const uint32_t x = q[j * 4u], y = q[j * 4u + 1u];
         const uint32_t u = q[j * 4u + 2u], v = q[j * 4u + 3u];
         check_canonical(x);
@@ -1635,7 +1674,7 @@ void oboro_cc_product_leaf_sm90(const uint32_t* q, const uint32_t* eq, uint32_t*
         a.add_u64(uint64_t{w} * sub(add(x, y), add(u, v)));
         e.add_u64(uint64_t{w} * mul(sub(x, u), sub(y, v)));
     }
-    __shared__ uint32_t sums[3][128];
+    __shared__ uint32_t sums[3][128], totals[3][16], weight[16];
     sums[0][tid] = d.reduce();
     sums[1][tid] = a.reduce();
     sums[2][tid] = e.reduce();
@@ -1644,23 +1683,33 @@ void oboro_cc_product_leaf_sm90(const uint32_t* q, const uint32_t* eq, uint32_t*
         uint32_t total = 0;
         for (unsigned k = 0; k < 8u; ++k)
             total = add(total, sums[tid / 16u][16u * k + limb]);
-        atomic_add_m31(out + tid, total);
+        if (high) totals[tid / 16u][limb] = total;
+        else atomic_add_m31(out + tid, total);
+    }
+    if (high) {
+        product_scale(high, slice.hi, weight, totals, sums);
+        __syncthreads();
+        if (tid < 48u) atomic_add_m31(out + tid, totals[tid / 16u][limb]);
     }
     __syncthreads();
     cc_volatile_zero_u32<3u * 128u>(sums);
+    cc_volatile_zero_u32<3u * 16u>(totals);
+    cc_volatile_zero_u32<16u>(weight);
     __syncthreads();
 }
 
 // Both differences use the same four Toom/Karatsuba evaluations. Decode
 // before applying the suffix, then accumulate the outer two products in
-// 96-bit lanes and interpolate each block's two sums only once.
-extern "C" __global__ __launch_bounds__(64)
-void oboro_cc_product_round_sm90(const uint32_t* state, const uint32_t* eq, uint32_t* next,
+// 96-bit lanes and interpolate each block's two low-weighted sums once.
+// Keep the pre-split 56-register budget (18 two-warp CTAs per SM).
+extern "C" __global__ __launch_bounds__(64, 18)
+void oboro_cc_product_round_sm90(const uint32_t* state, uint32_t* heap, const uint32_t* high,
                                 uint32_t* out, uint32_t h, const uint32_t* binding,
                                 const uint32_t* alpha, uint32_t* folded) {
     using namespace oboro_cc_sc_detail;
     if ((binding == nullptr) != (folded == nullptr) || (alpha && !binding) ||
         !h || h > (1u << 24) || (h & (h - 1u)) ||
+        (high && (h <= 256u || (gridDim.x & 255u))) ||
         blockDim.x != 64u || blockDim.y != 1u || blockDim.z != 1u ||
         gridDim.y != 1u || gridDim.z != 1u) {
         asm volatile("trap;");
@@ -1685,8 +1734,10 @@ void oboro_cc_product_round_sm90(const uint32_t* state, const uint32_t* eq, uint
         if (tid < 63u) r = eval63_coord(weight, t, k);
         __syncthreads();
     }
+    const ProductSlice slice(h, high != nullptr);
     Acc96 d{}, e{};
-    for (unsigned j = blockIdx.x; j < h; j += gridDim.x) {
+    for (unsigned i = slice.start; i < slice.n; i += slice.stride) {
+        const unsigned j = slice.hi * slice.n + i;
         // The Fiat-Shamir challenge for the previous message is now
         // available. Each CTA consumes eight children and owns all four
         // folded values, including the copy saved for the next round.
@@ -1704,7 +1755,7 @@ void oboro_cc_product_round_sm90(const uint32_t* state, const uint32_t* eq, uint
             check_canonical(x);
             terms[tid] = x;
         }
-        if (tid < 16u) weight[tid] = product_suffix(eq, next, h, j, tid);
+        if (tid < 16u) weight[tid] = product_suffix(heap, slice, i, tid);
         __syncthreads();
         if (binding && !alpha) {
             if (tid < 63u) {
@@ -1744,6 +1795,7 @@ void oboro_cc_product_round_sm90(const uint32_t* state, const uint32_t* eq, uint
     }
     __syncthreads();
     if (tid < 2u) store_ext16(de[tid], interp63_from_smem(products[tid]));
+    if (high) product_scale(high, slice.hi, weight, de, products);
     __syncthreads();
     if (tid < 32u) atomic_add_m31(out + tid, de[tid / 16u][tid & 15u]);
     __syncthreads();
