@@ -553,3 +553,13 @@ The skill's 100x rung remains open. All estimates below are
   reach 120 GMAC/s in a contended diagnostic. Try a 4×4 byte tile to
   halve the loads/product twice and target a 1.5× improvement over
   single dots. Keep exact ragged tails and both accumulator bounds.
+- CUDA arithmetic hypothesis, 2026-12-12. Following the factored MLE
+  path, target the serial Ext16 interpolations inside resident product
+  and unified kernels. At h=25 the product reductions bind 50,331,548
+  fields before the final child folds. Test a shared per-CTA linear
+  map of the fixed challenge, one output coordinate per thread and
+  four-product canonical chunks. For unified, batch six independent
+  interpolations to replace 18 barriers with three. Require identical
+  D,E / cubic contributions and terminal fields, no new host traffic,
+  and zero spills. Counts only, DerivedRoofline with
+  measured_hardware_claims_permitted=false.
