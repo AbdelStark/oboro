@@ -22,6 +22,7 @@ import shutil
 import socket
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import threading
 import time
 
@@ -139,18 +140,66 @@ def generate(base, src, prompts, gen, scratch, chunk, chunks=None):
             (gen / f"{i:02}").symlink_to(scratch / f"gen-{n}" / "out" / f"{j:02}")
 
 
-def verify(base, session, label, replies, pin, *, flip=None, registry_flip=False):
+def paired_offsets(data):
+    """Interior control offsets for one indexed OBRS v3 + OBPO v3 opening."""
+    def size(at, width=4):
+        if at + width > len(data):
+            raise ValueError("truncated paired opening")
+        return int.from_bytes(data[at:at+width], "little")
+
+    end = 16 + size(8, 8)
+    if (data[:8] != b"OBRS\x03\0\0\0" or data[end:end+8] != b"OBPO\x03\0\0\0"
+            or end + 16 >= len(data) or size(end + 8, 8) != len(data) - end - 16
+            or not 1 <= data[17] <= 128):
+        raise ValueError("invalid paired opening headers")
+    cursor = 20
+    first = size(cursor)
+    for _ in range(data[17]):
+        record = size(cursor)
+        if not record or cursor + 4 + record >= end:
+            raise ValueError("invalid algebraic window extent")
+        cursor += 4 + record
+    if not size(cursor) or cursor + 4 + size(cursor) != end:
+        raise ValueError("invalid witness PCS extent")
+    return {"rounding": 24 + first // 2, "witness": cursor + 4 + size(cursor) // 2,
+            "weight": (end + 16 + len(data)) // 2}
+
+
+def changed_model(base, session, shards, pin):
+    """Recommit the published one-word K mutation outside the timed proof."""
+    src = base / "src/scripts"
+    sys.path.insert(0, str(src))
+    try:
+        tool = runpy.run_path(str(src / "llama31-changed-k.py"))
+    finally:
+        sys.path.pop(0)
+    candidate = session / "changed-k.bin"
+    with TemporaryDirectory(dir=session) as tmp:
+        first = Path(tmp) / shards[0].name
+        tool["shard"](shards[0], first)
+        reg = Path(tmp) / "reg"
+        subprocess.run([base / "issuer", "register", reg, "128000", "1", "2", first, *shards[1:]],
+                       check=True, stdout=subprocess.DEVNULL)
+        result = tool["candidate"](session / "enrolled/public/registry.bin", pin,
+                                   reg / "registration/001/0.obpa", candidate)
+    if result["raw_k_sha512"] != tool["CHANGED_K"]:
+        raise ValueError("changed-model control did not register the changed K")
+    return result
+
+
+def verify(base, session, label, replies, pin, *, flip=None, registry_flip=False, changed_k=False):
     """Run the adapter's session verify path on the released parts, outside a chroot.
     `flip` names a part and one of its members: the proof then holds a copy of that
     part with one payload byte of the member changed."""
     io = session / f"verify-{label}"
     (io / "verifier").mkdir(parents=True)
-    registry = (session / "enrolled/public/registry.bin").read_bytes()
+    registry = (session / ("changed-k.bin" if changed_k else "enrolled/public/registry.bin")).read_bytes()
     if registry_flip:
         registry = registry[:-1] + bytes([registry[-1] ^ 1])
         pin = hashlib.sha512(registry).hexdigest()
     (io / "verifier/registry.bin").write_bytes(registry)
     parts = session / "release/parts"
+    mutated = False
     for source in parts.rglob("*.tar"):
         target = io / "proof" / source.relative_to(parts)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -158,12 +207,21 @@ def verify(base, session, label, replies, pin, *, flip=None, registry_flip=False
             shutil.copyfile(source, target)
             offset, size = payload(target, flip[1])
             with target.open("r+b") as part:
-                part.seek(offset + size // 2)
+                at = size // 2
+                if len(flip) == 3:
+                    if size > 32 << 20:
+                        raise ValueError("oversized paired opening")
+                    part.seek(offset)
+                    at = paired_offsets(part.read(size))[flip[2]]
+                part.seek(offset + at)
                 byte = part.read(1)
-                part.seek(offset + size // 2)
+                part.seek(offset + at)
                 part.write(bytes([byte[0] ^ 1]))
+                mutated = True
         else:
             os.link(source, target)
+    if flip and not mutated:
+        raise ValueError(f"control did not find {flip}")
     job = {"schema": "adapter-job/1", "contract": "adapter/1", "subcommand": "verify",
            "shape": {"prompt_tokens": 512, "output_tokens": 512}, "commitment_id": pin,
            "session": [{"request": prompt, "claimed_output": reply} for prompt, reply in replies],
@@ -172,7 +230,7 @@ def verify(base, session, label, replies, pin, *, flip=None, registry_flip=False
     start = now()
     subprocess.run(["python3", base / "src/scripts/inferenceproofs-verify.py", "verify",
                     "/io/job.json", "/io/out.json"], check=True,
-                   env=dict(os.environ, IPROOFS_IO=str(io), OBORO_REPLAY=str(base / "receiver")))
+                   env=dict(os.environ, IPROOFS_IO=str(io), OBORO_REPLAY=str(base / "replay_llama_pair")))
     out = json.loads((io / "out.json").read_bytes())
     shutil.rmtree(io / "proof")
     return {"verdict": out["verdict"], "native_s": round(out["seconds"], 2), "wall_s": round(now() - start, 2),
@@ -183,7 +241,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("base", type=Path)
     p.add_argument("prompts", type=Path, help="five 512-token JSON prompt lines, slot 1 order")
-    p.add_argument("--lanes", type=int, default=10)
+    p.add_argument("--lanes", type=int)
+    p.add_argument("--windowed", action="store_true", help="experimental RFC-0017 stacked rounding")
     p.add_argument("--no-verify", action="store_true", help="time only; the result does not count")
     p.add_argument("--prefill-chunk", type=int, default=128, help="prompt positions per prefill evaluation")
     p.add_argument(
@@ -199,6 +258,10 @@ def main():
         help="explicit comma-separated prefill chunk sizes summing to 512 (e.g. 32,128,128,128,96)",
     )
     a = p.parse_args()
+    if a.lanes is None:
+        a.lanes = 1 if a.windowed else 10
+    if not 1 <= a.lanes <= 33:
+        p.error("--lanes must be in 1..33")
     base = a.base.resolve()
     # The captures, 28 GB, stay in memory and count against the job's --mem.
     # Override OBORO_SCRATCH_ROOT when running on a node with a small /dev/shm.
@@ -233,7 +296,9 @@ def run(a, base, scratch):
         "commit": os.environ.get("COMMIT", "unknown"),
         "prefill_chunk": a.prefill_chunk,
         "prefill_schedule": list(chunks),
-        "early_group_steps": [early_first, early_batch],
+        "early_group_steps": [] if a.windowed else [early_first, early_batch],
+        "issuer": "reply-windowed" if a.windowed else "reply",
+        "lanes": a.lanes,
         "host": {
             "hostname": socket.gethostname(),
             "logical_cpus": os.cpu_count() or 1,
@@ -273,6 +338,7 @@ def run(a, base, scratch):
         shards,
         early_first_groups=early_first,
         early_batch_groups=early_batch,
+        windowed=a.windowed,
     )
     try:
         generate(base, src, a.prompts, gen, scratch, a.prefill_chunk, chunks=chunks)
@@ -325,7 +391,9 @@ def run(a, base, scratch):
     fidelity = []
     for numeric, c in zip(numerics, corpus["requests"]):
         s = json.loads((numeric / "summary.json").read_bytes())
-        fidelity.append(all(s[k] == c[k] for k in ("capture_sha512", "prompt_le32_sha512", "reply_le32_sha512")))
+        fidelity.append(all(s[k] == c[k] for k in ("capture_sha512", "prompt_le32_sha512", "reply_le32_sha512"))
+                        and hashlib.sha256((numeric / "positions.json").read_bytes()).hexdigest()
+                        == c["positions_sha256"])
     out["fidelity_all_match"] = all(fidelity)
     if a.no_verify:
         print(json.dumps(out), flush=True)
@@ -333,19 +401,40 @@ def run(a, base, scratch):
 
     # Gates. The receiver must accept the session and reject every control.
     out["verify"] = verify(base, session, "honest", replies, pin)
+    if out["verify"]["verdict"] != "accept":
+        raise RuntimeError(f"honest verification failed: {out['verify']}")
+    native = json.loads((session / "verify-honest/native.stdout").read_bytes())
+    match = runpy.run_path(str(src / "scripts/h200/verify/replay.py"))["match_positions"]
+    out["verified_positions_sha256"] = [
+        match(row["results"], reply, (numeric / "positions.json").read_bytes(), ref["positions_sha256"])
+        for row, (_, reply), numeric, ref in zip(
+            native["replies"], replies, numerics, corpus["requests"][:5], strict=True)
+    ]
+    out["session_interactive_soundness_bits"] = native["session_interactive_soundness_bits"]
     changed = [(prompt, list(reply)) for prompt, reply in replies]
     changed[0][1][255] = (changed[0][1][255] + 1) % 128256
     controls = {"changed_output": verify(base, session, "changed-output", changed, pin),
                 "changed_registry": verify(base, session, "changed-registry", replies, pin, registry_flip=True)}
-    for label, flip in (("embedding", ("00/group-00.tar", "emb-0.bin")),
-                        ("claims", ("00/group-00.tar", "000-000000.obpr")),
-                        ("claims_last_reply", ("04/group-31.tar", "000-000000.obpr")),
-                        ("opening", ("openings.tar", "000-000000.obpr"))):
+    out["changed_model"] = changed_model(base, session, shards, pin)
+    controls["changed_k"] = verify(base, session, "changed-k", replies,
+                                   out["changed_model"]["registry_sha512"], changed_k=True)
+    member = "000-000000.obpr"
+    flips = [("embedding", ("00/group-00.tar", "emb-0.bin")),
+             ("claims", ("00/group-00.tar", member)),
+             ("claims_last_reply", ("04/group-31.tar", member))]
+    if a.windowed:
+        flips.extend((k, ("openings.tar", member, k)) for k in ("rounding", "witness", "weight"))
+    else:
+        flips.append(("opening", ("openings.tar", member)))
+    for label, flip in flips:
         controls["flipped_" + label] = verify(base, session, "flipped-" + label, replies, pin, flip=flip)
     out["controls"] = controls
     out["gates_pass"] = (out["fidelity_all_match"] and out["verify"]["verdict"] == "accept"
-                         and all(c["verdict"] != "accept" for c in controls.values()))
+                         and out["session_interactive_soundness_bits"] >= 360
+                         and all(c["verdict"] == "reject" for c in controls.values()))
     print(json.dumps(out), flush=True)
+    if not out["gates_pass"]:
+        raise RuntimeError("session gate failure")
 
 
 if __name__ == "__main__":

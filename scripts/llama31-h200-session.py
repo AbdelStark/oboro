@@ -133,6 +133,7 @@ class Lanes:
         run_command=measured,
         early_first_groups=None,
         early_batch_groups=None,
+        windowed=False,
     ):
         stage, reg = release / "staged", session / "enrolled/public/registry.bin"
         self.pin = read(session / "enroll.json")["registry_sha512"]
@@ -155,12 +156,14 @@ class Lanes:
             extra_early["OBORO_EARLY_FIRST_GROUPS"] = str(early_first_groups)
         if early_batch_groups is not None:
             extra_early["OBORO_EARLY_BATCH"] = str(early_batch_groups)
+        stage_name = "reply-windowed" if windowed else "reply"
         self.running = [self.pool.submit(
-            run_command, ["nice", "-n", "10", base / "issuer", "reply", stage, session / "reg/registration",
+            run_command, ["nice", "-n", "10", base / "issuer", stage_name, stage, session / "reg/registration",
                           ",".join(captures), self.pin, f"@{self.go(first)}", str(first), str(end), *shards],
             release / f"tiles-{first:03}.json",
             # Huge pages for the large tile buffers cut page faults eightfold and issuance by 3.5%.
-            env=dict(os.environ, OBORO_EARLY_GROUPS=str(EARLY), OBORO_TILE_WORKERS="4" if first == 224 else "2",
+            env=dict(os.environ, OBORO_EARLY_GROUPS="0" if windowed else str(EARLY),
+                     OBORO_TILE_WORKERS="1" if windowed else ("4" if first == 224 else "2"),
                      GLIBC_TUNABLES="glibc.malloc.hugetlb=1", **extra_early)) for first, end in LANES]
 
     def go(self, first):

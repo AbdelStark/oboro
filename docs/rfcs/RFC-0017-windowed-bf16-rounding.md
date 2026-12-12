@@ -135,3 +135,19 @@ format on every member and reject failed verification without fallback.
 The receiver uses one causal history per reply and recomputes shared inputs.
 Release results only after checking every ordered frame pin, both PCSes
 for every registered tile, complete coverage and the combined error budget.
+
+`ARMS="--lanes 10;--windowed"` in `scripts/brr/job.sh` selects the two
+issuer arms within one allocation. The experimental arm defaults to one
+lane, waits for all request pins and opens one tile at a time with
+`w = 21`. In the frozen width files both weight and activation grids
+have at most seven digits, so even the widest dot uses at most thirteen
+diagonals. Incompatible geometries fail the checked lookup dimensions.
+No arm retries with a different format. Keep the existing issuer as the
+control until a measured hardware run passes every gate.
+
+Outside the prove clock, run the negative controls, compare all 5,115
+verified winners and vocabulary digests to the published per-position
+pins, and require a receiver rejection of the changed output, changed
+registry, genuine one-word K mutation and every section flip. A failure
+to obtain a verdict is a failed gate. `--no-verify` provides unverified
+diagnostic timing only.

@@ -161,11 +161,11 @@ class DeferredPinVerifierTests(unittest.TestCase):
 
 
 class LanesEarlyStepPropagationTests(unittest.TestCase):
-    def test_lanes_propagate_early_first_and_batch_groups(self):
-        seen_envs = []
+    def launch(self, windowed):
+        calls = []
 
         def fake_run(argv, log, **kwargs):
-            seen_envs.append(dict(kwargs.get("env", {})))
+            calls.append((argv[4], kwargs["env"]))
             return 0.0
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -186,14 +186,64 @@ class LanesEarlyStepPropagationTests(unittest.TestCase):
                 run_command=fake_run,
                 early_first_groups=1,
                 early_batch_groups=4,
+                windowed=windowed,
             )
             lanes.stop()
 
-        self.assertEqual(len(seen_envs), len(driver.LANES))
-        for env in seen_envs:
+        self.assertEqual(len(calls), len(driver.LANES))
+        return calls
+
+    def test_lanes_wait_for_all_pins_for_windowed_openings(self):
+        for stage, env in self.launch(True):
+            self.assertEqual(stage, "reply-windowed")
+            self.assertEqual(env["OBORO_EARLY_GROUPS"], "0")
+            self.assertEqual(env["OBORO_TILE_WORKERS"], "1")
+
+    def test_lanes_propagate_early_first_and_batch_groups(self):
+        for stage, env in self.launch(False):
+            self.assertEqual(stage, "reply")
             self.assertEqual(env.get("OBORO_EARLY_GROUPS"), "16")
             self.assertEqual(env.get("OBORO_EARLY_FIRST_GROUPS"), "1")
             self.assertEqual(env.get("OBORO_EARLY_BATCH"), "4")
+
+
+class WindowedControlsTests(unittest.TestCase):
+    def test_flips_hit_each_section_and_reject_wrong_extents(self):
+        bench = load_module("brr_e2e", "scripts/brr/e2e.py")
+
+        def blob(data):
+            return len(data).to_bytes(4, "little") + data
+
+        def frame(magic, data):
+            return magic + b"\x03\0\0\0" + len(data).to_bytes(8, "little") + data
+
+        body = b"\x15\x02\x01\0" + blob(b"aaa") + blob(b"bb") + blob(b"cccc")
+        pair = frame(b"OBRS", body) + frame(b"OBPO", b"ddddd")
+        offsets = bench.paired_offsets(pair)
+        self.assertEqual({k: chr(pair[i]) for k, i in offsets.items()},
+                         {"rounding": "a", "witness": "c", "weight": "d"})
+        for at in (0, 4, 8, 17, 20, 27, 33, len(pair) - 21, len(pair) - 13):
+            bad = bytearray(pair)
+            bad[at] ^= 0x80
+            with self.assertRaises(ValueError):
+                bench.paired_offsets(bad)
+        for end in range(len(pair)):
+            with self.assertRaises(ValueError):
+                bench.paired_offsets(pair[:end])
+
+    def test_native_report_preserves_output_and_failure_status(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            wrapper = root / "replay_llama_pair"
+            shutil.copy(REPO_ROOT / "scripts/h200/verify/replay_llama_pair", wrapper)
+            receiver = root / "receiver"
+            receiver.write_text('#!/bin/sh\necho "$1"\necho rejected >&2\nexit 1\n')
+            receiver.chmod(0o700)
+            proc = subprocess.run([wrapper, "payload"], capture_output=True,
+                                  env=dict(os.environ, IPROOFS_IO=tmp))
+            self.assertEqual((proc.returncode, proc.stdout, proc.stderr), (1, b"payload\n", b"rejected\n"))
+            self.assertEqual((root / "native.stdout").read_bytes(), proc.stdout)
+            self.assertEqual((root / "native.stderr").read_bytes(), proc.stderr)
 
 
 class Bf16ForwardHostOracleTests(unittest.TestCase):
