@@ -1408,3 +1408,22 @@ time on a complete real layer. Require zero spills, parity for every
 mode, boundary and tie, and exact byte comparison. A new full-session
 result additionally needs the 53,760-frame pin and all release gates.
 DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Bound the return trip for packed claims
+
+Step 2060.0 on h100-sxm-1 reproduced all 19,118,643 bytes of the
+first ten claim payloads, covering 49,432 columns of 256 diagonals.
+Across ten repeats the kernel, download and host concatenation medians
+were 96, 2,999 and 2,382.5 µs. The median of their sum was 5,476.5 µs.
+Deleting the transfer entirely would cap this probe near 2.21×. A real
+layer also pays for contractions, hashing and openings.
+
+Test returning only the occupied bytes. Compare a compact contiguous
+download with the existing fixed-size result. Keep the order, raw
+fallback, complete byte caps and zeroization. Account for all HBM
+and bound any staging space before launching. Predict at least a 35%
+cut in kernel, transfer and assembly time for the real group. Promote
+only if a full real layer also benefits without exhausting concurrency
+headroom. Verify byte parity, malformed range rejection, unchanged
+claims and every release gate. This is a phase hypothesis only.
+DerivedRoofline, measured_hardware_claims_permitted=false.
