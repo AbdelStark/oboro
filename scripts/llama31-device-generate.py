@@ -50,8 +50,37 @@ def configured_prefill_chunks():
     )
 
 
-# Projections of one layer that share an input run as one fused matrix.
-GROUPS = ((0, 1, 2), (3,), (4, 5), (6,))
+# Projections that share an input run together. Q/K/V, O, Gate/Up, Down,
+# then one final vocabulary matrix.
+GROUP_SIZES = (3, 1, 2, 1) * 32 + (1,)
+
+
+def _projection_weights(torch, kernels, stream, raw, slots, group_sizes):
+    """Consume projection tensors in slot order and validate all row norms once."""
+    weights, row_l2 = {}, {}
+    norms = torch.empty(sum(r for _, _, r in slots), dtype=torch.float64, device="cuda")
+    offset = first = 0
+    for count in group_sizes:
+        matrices = []
+        for name, k, rows in slots[first:first + count]:
+            w = raw.pop(name)
+            if (
+                w.dtype != torch.int16 or not w.is_cuda or w.shape != (rows, k)
+                or not w.is_contiguous() or w.data_ptr() % 16
+            ):
+                raise ValueError(f"invalid projection tensor {name}")
+            matrices.append(w)
+        w = matrices[0] if count == 1 else torch.cat(matrices)
+        l2 = norms.narrow(0, offset, len(w))
+        kernels.row_l2(ptr(w), w.shape[1], w.shape[1], len(w), 1.0, ptr(l2), stream)
+        weights[first], row_l2[first] = w, l2
+        offset += len(w)
+        first += count
+    # A nonfinite BF16 operand forces +Inf in its upward L2 norm. Finite
+    # rows of at most 16384 words have norm < 2^135, well inside binary64.
+    if offset != len(norms) or not torch.isfinite(norms).all().item():
+        raise ValueError("nonfinite model weight")
+    return weights, row_l2
 
 
 class Kernels:
@@ -208,23 +237,10 @@ class Graph:
         def words(a):
             return torch.from_numpy(np.array(a, dtype=np.uint16).view(np.int16)).to(dev)
 
-        # Keyed by the first slot of each group; rows follow slot order.
-        self.weights, self.row_l2 = {}, {}
-        groups = [(7 * layer + g[0], g) for layer in range(32) for g in GROUPS]
-        groups.append((len(SLOTS) - 1, (0,)))
-        nonfinite = torch.zeros((), dtype=torch.bool, device=dev)
-        for first, group in groups:
-            names = [SLOTS[first + i - group[0]][0] for i in group]
-            w = torch.cat([model.raw.pop(n) for n in names])
-            nonfinite |= ((w & 0x7F80) == 0x7F80).any()
-            self.weights[first] = w
-            # Upward-rounded L2 norm via explicit __dadd_ru + __dsqrt_ru GPU kernel (never RN).
-            l2 = torch.empty(len(w), dtype=torch.float64, device=dev)
-            self.k.row_l2(ptr(w), w.shape[1], w.shape[1], len(w), 1.0, ptr(l2), self.stream)
-            self.row_l2[first] = l2
-        if bool(nonfinite.item()):
-            raise ValueError("nonfinite model weight")
-        self.launches = len(groups)
+        self.weights, self.row_l2 = _projection_weights(
+            torch, kernels, self.stream, model.raw, SLOTS, GROUP_SIZES
+        )
+        self.launches = len(GROUP_SIZES)
         self.requests = requests
         self.prefill_slab_rows = 1024
         self.ozaki_max_t = requests * PREFILL

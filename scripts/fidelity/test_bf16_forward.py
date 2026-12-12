@@ -346,6 +346,51 @@ class DeviceTests(unittest.TestCase):
         self.assertEqual(int(self.errors.item()), 0)
         np.testing.assert_array_equal(out.cpu().numpy(), want)
 
+    def test_projection_setup_reuses_singletons_and_rejects_bad_groups(self):
+        torch = self.torch
+        sizes = self.gen.GROUP_SIZES
+        self.assertEqual(sum(sizes), len(self.gen.SLOTS))
+        self.assertEqual(sizes, (3, 1, 2, 1) * 32 + (1,))
+
+        for k in (4096, 14336):
+            # Every signed nonfinite encoding in a different thread and
+            # K stripe, with zero and maximum-finite neighboring words.
+            i = np.arange(256)
+            rows = np.zeros((259, k), dtype=np.uint16)
+            rows[1::2] = 0x7F7F
+            rows[i, (257 * i) % k] = np.where(i < 128, 0x7F80, 0xFF80) | (i & 127)
+            rows[-1, [0, k // 2, k - 1]] = (0x7F81, 0xFF80, 0x7FFF)
+            dw = self.dev(rows)
+            norms = torch.empty(len(rows), dtype=torch.float64, device="cuda")
+            p = self.gen.ptr
+            self.k.row_l2(p(dw), k, k, len(rows), 1.0, p(norms), self.stream)
+            self.assertEqual(torch.isposinf(norms).tolist(), [True] * 256 + [False, False, True])
+
+        def load(matrices, k=4096):
+            slots = [(i, k, 2) for i in range(len(matrices))]
+            return self.gen._projection_weights(
+                torch, self.k, self.stream, dict(enumerate(matrices)), slots, [len(matrices)]
+            )
+
+        for k, count in ((4096, 1), (14336, 1), (4096, 2), (4096, 3)):
+            matrices = [self.dev(self.words((2, k))) for _ in range(count)]
+            weights, norms = load(matrices, k)
+            if count == 1:
+                self.assertIs(weights[0], matrices[0])
+            else:
+                self.assertTrue(torch.equal(weights[0], torch.cat(matrices)))
+            self.assertTrue(bool(torch.isfinite(norms[0]).all()))
+            for matrix in matrices:
+                matrix.zero_()
+                matrix[1, k - 1] = 0x7F81
+                with self.assertRaisesRegex(ValueError, "nonfinite model weight"):
+                    load(matrices, k)
+                matrix.zero_()
+        bad = torch.zeros((2, 4096), dtype=torch.int16, device="cuda")
+        for tensor in (bad.float(), bad.cpu(), bad[:1], bad.t().contiguous().t()):
+            with self.assertRaisesRegex(ValueError, "invalid projection tensor"):
+                load([tensor])
+
     def test_row_l2_gemv_l2_and_certify_listed_against_host_oracle(self):
         import canonical_linear as linear
 

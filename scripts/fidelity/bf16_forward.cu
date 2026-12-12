@@ -159,6 +159,12 @@ OBORO_HD inline int64_t recombine_exact_i64(int32_t c00, int32_t c01, int32_t c0
 }
 }  // namespace ozaki
 
+// Setup checks projection finiteness via row norms. Map every signed NaN
+// and infinity to +Inf before squaring. No nonnegative term can cancel it.
+OBORO_HD inline unsigned norm_word(unsigned w) {
+    return (w & 0x7f80u) == 0x7f80u ? 0x7f80u : w;
+}
+
 #ifndef __CUDACC__
 namespace host_exact {
 constexpr uint16_t ambiguous = 0x7fff;
@@ -255,7 +261,7 @@ struct AttentionDotHost {
 extern "C" double oboro_bf16_row_l2_host(const uint16_t *row, int k, double scale) {
     double sq = 0.0;
     for (int i = 0; i < k; ++i) {
-        double f = host_exact::widen(row[i]);
+        double f = host_exact::widen(norm_word(row[i]));
         sq = host_exact::dadd_ru(sq, host_exact::dmul_ru(f, f));
     }
     double norm_hi = host_exact::dsqrt_ru(sq);
@@ -1330,7 +1336,7 @@ __global__ void row_l2_norms(const uint16_t *x, int ldx, int k, double scale, do
     const uint16_t *row = x + size_t(blockIdx.x) * ldx;
     double sq = 0.0;
     for (int i = threadIdx.x; i < k; i += blockDim.x) {
-        double f = widen(row[i]);
+        double f = widen(norm_word(row[i]));
         sq = __dadd_ru(sq, __dmul_ru(f, f));
     }
     for (int delta = 16; delta; delta /= 2)
