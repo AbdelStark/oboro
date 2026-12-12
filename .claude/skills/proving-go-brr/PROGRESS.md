@@ -531,3 +531,14 @@ The skill's 100x rung remains open. All estimates below are
   K bound and diagonal checks. Reuse row-major VZP hashing at registration
   to avoid a second 4 GiB codeword for a padded down projection. This
   cannot count as GPU throughput.
+- Recovery and re-profile, 2026-12-12. The previous GPU targets have
+  CPU-emulation and compiler parity only. At 2^21 padded rows × 4,032
+  balanced windows, five equality tables alone require 42,278,584,320
+  field elements on the host if every window uses both ranges. Selector
+  authentication adds two products per live row. Factor the low 11
+  and high 10 coordinates. Evaluate selector buckets on the host to
+  preserve independent authentication. Move the two/three terminal
+  column evaluations into one checked GPU call after both range
+  descents. Target zero full-row equality arrays on this device path
+  and equal proof bytes, including Boolean challenges. This is
+  DerivedRoofline with measured_hardware_claims_permitted=false.
