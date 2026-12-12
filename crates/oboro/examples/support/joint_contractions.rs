@@ -46,6 +46,52 @@ pub(super) fn check_cohorts<O: AsRef<[u16]>>(
     packed: &[i8],
     cohorts: &[Cohort<'_, O>],
 ) -> Result<Vec<Vec<Vec<i32>>>> {
+    let sums = contract_cohorts(backend, anchor, packed, cohorts)?;
+    let mut flat = sums.into_owned().into_iter();
+    Ok(cohorts
+        .iter()
+        .map(|c| flat.by_ref().take(c.0.len()).collect())
+        .collect())
+}
+
+/// A whole tile can be borrowed directly from the backend result. Only a
+/// split tile requires joining the row chunks of each position.
+pub(super) enum PositionSums {
+    Tile {
+        cells: Vec<i32>,
+        offsets: Vec<usize>,
+    },
+    Joined(Vec<Vec<i32>>),
+}
+
+impl PositionSums {
+    pub(super) fn slices(&self) -> Vec<&[i32]> {
+        match self {
+            Self::Tile { cells, offsets } => {
+                offsets.windows(2).map(|w| &cells[w[0]..w[1]]).collect()
+            }
+            Self::Joined(rows) => rows.iter().map(Vec::as_slice).collect(),
+        }
+    }
+
+    fn into_owned(self) -> Vec<Vec<i32>> {
+        if let Self::Joined(rows) = self {
+            return rows;
+        }
+        let started = profile::start();
+        let rows = self.slices().into_iter().map(<[i32]>::to_vec).collect();
+        profile::add(profile::SUMS_COPY, started);
+        rows
+    }
+}
+
+/// As in `check_cohorts`, with position slices in cohort order.
+pub(super) fn contract_cohorts<O: AsRef<[u16]>>(
+    backend: &dyn GpuKernelBackend,
+    anchor: &Bf16ProjectionAnchor,
+    packed: &[i8],
+    cohorts: &[Cohort<'_, O>],
+) -> Result<PositionSums> {
     for (activations, expected) in cohorts {
         // The portable statement checks the entire prefix budget, T, K, and each
         // input's exact extent before allocating the potentially large result.
@@ -59,19 +105,14 @@ pub(super) fn check_cohorts<O: AsRef<[u16]>>(
         .iter()
         .flat_map(|c| c.1.iter().map(AsRef::as_ref))
         .collect();
-    let mut flat = check_chunks(
+    check_chunks(
         backend,
         anchor,
         packed,
         &activations,
         &expected,
         CHUNK_BYTES,
-    )?
-    .into_iter();
-    Ok(cohorts
-        .iter()
-        .map(|c| flat.by_ref().take(c.0.len()).collect())
-        .collect())
+    )
 }
 
 fn check_chunks(
@@ -81,7 +122,7 @@ fn check_chunks(
     activations: &[&Vec<u16>],
     expected: &[&[u16]],
     chunk_bytes: usize,
-) -> Result<Vec<Vec<i32>>> {
+) -> Result<PositionSums> {
     if expected.iter().any(|out| out.len() != anchor.rows) {
         return Err("incorrect joint projection output extent".into());
     }
@@ -93,6 +134,10 @@ fn check_chunks(
     if plane.checked_mul(dw.next_power_of_two()) != Some(packed.len()) {
         return Err("incorrect registered weight plane extent".into());
     }
+    // Every cohort may already have a durable claims frame.
+    if activations.is_empty() {
+        return Ok(PositionSums::Joined(Vec::new()));
+    }
     let grids = activations
         .iter()
         .map(|x| Bf16DigitGrid::from_words(x))
@@ -102,26 +147,46 @@ fn check_chunks(
     profile::add(profile::DIGIT_LANES, started);
     let width = lanes.len() / padded_k;
     let digits: Vec<_> = grids.iter().map(|g| g.len()).collect();
-    // Row chunks arrive in order, so every position's sums are appended once.
-    let mut result: Vec<_> = grids
-        .iter()
-        .map(|x| Vec::with_capacity(rows * (dw + x.len() - 1)))
-        .collect();
-
     // Limit one weight slice together with its returned sums.
     let chunk_rows = (chunk_bytes / (padded_k + size_of::<i32>() * width)).clamp(1, rows);
-    for first in (0..rows).step_by(chunk_rows) {
-        let count = chunk_rows.min(rows - first);
+    let run = |first: usize, count: usize| -> Result<Vec<i32>> {
         // Plane d of the registered digits holds K-contiguous rows at d * plane.
         let start = first * padded_k;
         let weights = &packed[start..(dw - 1) * plane + start + count * padded_k];
         let started = profile::start();
         let sums = backend.int8_diagonals(weights, plane, dw, count, &lanes, padded_k, &digits)?;
         profile::add(profile::DEVICE_SUMS, started);
+        Ok(sums)
+    };
+    if chunk_rows == rows {
+        let cells = run(0, rows)?;
+        let mut offsets = Vec::with_capacity(digits.len() + 1);
+        let mut end = 0usize;
+        offsets.push(end);
+        for &g in &digits {
+            end = end
+                .checked_add(rows * (dw + g - 1))
+                .ok_or("joint diagonal extent overflow")?;
+            offsets.push(end);
+        }
+        if end != cells.len() {
+            return Err("incorrect joint diagonal extent".into());
+        }
+        return Ok(PositionSums::Tile { cells, offsets });
+    }
+
+    // Row chunks arrive in order, so every position's sums are appended once.
+    let mut result: Vec<_> = digits
+        .iter()
+        .map(|&g| Vec::with_capacity(rows * (dw + g - 1)))
+        .collect();
+    for first in (0..rows).step_by(chunk_rows) {
+        let count = chunk_rows.min(rows - first);
+        let sums = run(first, count)?;
         let started = profile::start();
         let mut sums = sums.as_slice();
-        for (diagonals, grid) in result.iter_mut().zip(&grids) {
-            let pitch = dw + grid.len() - 1;
+        for (diagonals, &g) in result.iter_mut().zip(&digits) {
+            let pitch = dw + g - 1;
             let (chunk, rest) = sums
                 .split_at_checked(count * pitch)
                 .ok_or("incorrect joint diagonal extent")?;
@@ -133,7 +198,7 @@ fn check_chunks(
         }
         profile::add(profile::SUMS_COPY, started);
     }
-    Ok(result)
+    Ok(PositionSums::Joined(result))
 }
 
 // One unsigned byte lane per (position, digit) plane, each `stride` bytes with
@@ -168,6 +233,7 @@ fn pack_lanes(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oboro::core::WireLimits;
     use oboro::cuda::CpuReferenceGpuBackend;
     use oboro::pcs::LigeritoLevelSpec;
 
@@ -228,19 +294,43 @@ mod tests {
         let bytes = 2 * (8 + size_of::<i32>() * (cells + 1));
         let (x_refs, y_refs): (Vec<_>, Vec<&[u16]>) =
             (xs.iter().collect(), ys.iter().map(Vec::as_slice).collect());
-        assert_eq!(
-            check_chunks(&backend, &anchor, &packed, &x_refs, &y_refs, bytes).unwrap(),
-            ds
-        );
+        let chunks = check_chunks(&backend, &anchor, &packed, &x_refs, &y_refs, bytes).unwrap();
+        assert!(matches!(chunks, PositionSums::Joined(_)));
+        assert_eq!(chunks.slices(), ds);
+        assert_eq!(chunks.into_owned(), ds);
         // Two cohorts share the chunks and come back in their own order and sizes.
-        let split = check_cohorts(
-            &backend,
-            &anchor,
-            &packed,
-            &[(&xs[..1], &ys[..1]), (&xs[1..], &ys[1..])],
-        )
-        .unwrap();
+        let cohorts = [(&xs[..1], &ys[..1]), (&xs[1..], &ys[1..])];
+        let split = check_cohorts(&backend, &anchor, &packed, &cohorts).unwrap();
         assert_eq!(split, [ds[..1].to_vec(), ds[1..].to_vec()]);
+        // A whole tile is one allocation. Borrowing its mixed-width positions
+        // must preserve canonical bytes and digest for both cohorts.
+        let tile = contract_cohorts(&backend, &anchor, &packed, &cohorts).unwrap();
+        let positions = tile.slices();
+        let PositionSums::Tile { cells, .. } = &tile else {
+            panic!("whole tile was copied");
+        };
+        assert_eq!(positions[0].as_ptr(), cells.as_ptr());
+        assert_eq!(positions, ds);
+        let mut frame = Vec::new();
+        let limits = WireLimits::default();
+        for range in [0..1, 1..xs.len()] {
+            let (expected, digest) = anchor
+                .claims_frame(&xs[range.clone()], &ds[range.clone()], &limits)
+                .unwrap();
+            let got = anchor
+                .claims_frame_slices_into(
+                    &xs[range.clone()],
+                    &positions[range],
+                    &limits,
+                    &mut frame,
+                )
+                .unwrap();
+            assert_eq!(frame, expected);
+            assert_eq!(got, digest);
+        }
+        assert!(anchor
+            .claims_frame_slices_into(&xs[..1], &[&positions[0][1..]], &limits, &mut frame)
+            .is_err());
         // The many-cohort entry fixes extents. Its caller's opening checks the outputs.
         assert!(check_cohorts(&backend, &anchor, &packed, &[(&xs[..1], &ys[..2])]).is_err());
         let mut wrong = ys.clone();

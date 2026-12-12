@@ -221,12 +221,18 @@ impl RegisteredSlot<'_> {
             .map(|(&i, expected)| (&cohorts[i].activations[..], &expected[..]))
             .collect();
         let start = Instant::now();
-        let diagonals = joint_contractions::check_cohorts(gpu, anchor, planes, &pairs)?;
+        let sums = joint_contractions::contract_cohorts(gpu, anchor, planes, &pairs)?;
+        let positions = sums.slices();
+        let mut remaining = positions.as_slice();
         counts.tile_timings.contractions += start.elapsed();
         let mut frame = Vec::new();
-        for (&i, diagonals) in pending.iter().zip(&diagonals) {
+        for &i in &pending {
             let start = Instant::now();
-            let digest = anchor.claims_frame_into(
+            let (diagonals, rest) = remaining
+                .split_at_checked(cohorts[i].activations.len())
+                .ok_or("missing joint projection position")?;
+            remaining = rest;
+            let digest = anchor.claims_frame_slices_into(
                 &cohorts[i].activations,
                 diagonals,
                 &limits,
@@ -237,6 +243,9 @@ impl RegisteredSlot<'_> {
             append_member(&parts[i], name, &frame)?;
             counts.publish += start.elapsed();
             claims[i] = Some(digest);
+        }
+        if !remaining.is_empty() {
+            return Err("unexpected joint projection position".into());
         }
         Ok(claims.into_iter().flatten().collect())
     }
