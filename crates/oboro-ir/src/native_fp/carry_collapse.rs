@@ -317,6 +317,27 @@ mod tests {
     }
 
     #[test]
+    fn only_public_windows_trim_zero_diagonals() {
+        let mut rows = vec![vec![0; MAX_DIAGONALS]; 3];
+        for depth in [2, 43, MAX_DIAGONALS] {
+            rows[2].fill(0);
+            rows[2][depth - 2] = -128;
+            rows[2][depth - 1] = 1;
+            for fixed in [false, true] {
+                let w = build_carry_collapse_witness(&rows, &[0; 3], 4, &[0; 3], fixed).unwrap();
+                w.check_public_shape().unwrap();
+                assert_eq!(w.carry_depth, if fixed { MAX_CARRY_DEPTH } else { depth });
+                assert_eq!(
+                    w.q_lo[depth - 2][2].value(),
+                    if fixed { 65535 } else { 32767 }
+                );
+            }
+        }
+        rows[0][MAX_DIAGONALS - 1] = i32::MIN;
+        assert!(build_carry_collapse_witness(&rows, &[0; 3], 4, &[0; 3], false).is_err());
+    }
+
+    #[test]
     fn signed_carry_columns_keep_bias_and_padding() {
         for (carries, regime) in [
             ([-32768, 0, 32767], CarryRegime::Narrow16),

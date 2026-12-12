@@ -291,3 +291,10 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
   plus the 22-bit multiplier. A shifted endpoint with at most ten bits
   has no missing low part when the shift beats the cutoff. Otherwise
   it already fits. Subtract the open-endpoint unit before shifting.
+
+### 2026-12-12 · Carry column allocations
+
+- On agent-dev-01 consuming a signed column into a same-sized M31 vector
+  gives the optimizer a chance to reuse it safely. The 2²¹-row process
+  peak fell by 40.3 MiB, even though the final columns occupy 72 MiB.
+  Filling four columns just to truncate them sets a higher floor.

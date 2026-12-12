@@ -637,9 +637,8 @@ pub(super) fn build_witness(
                          e0_c: &[i32],
                          served_c: &[u16],
                          out: &mut [Bf16RoundingCell]|
-     -> Result<(usize, usize, usize), IrError> {
+     -> Result<(usize, usize), IrError> {
         let mut max_u = 0usize;
-        let mut max_l = 0usize;
         let mut depth = 2usize;
         let mut cache: Vec<Option<(u16, i32, usize, Bf16RoundingCell)>> = vec![None; 2048];
         for (((row, &e0), &word), dst) in diags_c.iter().zip(e0_c).zip(served_c).zip(out) {
@@ -666,18 +665,25 @@ pub(super) fn build_witness(
                 }
             };
             max_u = max_u.max(res.u_top);
-            max_l = max_l.max(res.l_max_index());
-            let row_min_depth = (s_p + 4).max(2 * res.u_top + 1).max(res.l_max_index() + 1);
-            if row_min_depth > MAX_CARRY_DEPTH {
+            depth = depth.max(2 * res.u_top + 1).max(res.l_max_index() + 1);
+            if force_wide23 {
+                // Fixed-complete Stage B must not reveal the last nonzero diagonal.
+                depth = depth.max(s_p + 4);
+            } else if s_p > depth {
+                // Above L and the residual, the last nonzero C[s] forces q[s-1] = -C[s].
+                if let Some(s) = row.iter().rposition(|&c| c != 0) {
+                    depth = depth.max(s + 1);
+                }
+            }
+            if depth > MAX_CARRY_DEPTH {
                 return Err(invalid("rounding cell exceeds maximum carry depth"));
             }
-            depth = depth.max(row_min_depth);
             *dst = res;
         }
-        Ok((max_u, max_l, depth))
+        Ok((max_u, depth))
     };
 
-    let (u_limbs, max_l_idx, mut carry_depth) = if workers <= 1 {
+    let (u_limbs, carry_depth) = if workers <= 1 {
         resolve_chunk(diagonals, e0_per_row, served_words, &mut cells)?
     } else {
         let chunk = live_rows.div_ceil(workers);
@@ -689,21 +695,20 @@ pub(super) fn build_witness(
                 .zip(cells[..live_rows].chunks_mut(chunk))
                 .map(|(((dc, ec), sc), dst)| scope.spawn(move || resolve_chunk(dc, ec, sc, dst)))
                 .collect();
-            let mut max = (0, 0, 0);
+            let mut max = (0, 0);
             for h in handles {
-                let (u, l, d) = h.join().unwrap_or_else(|e| std::panic::resume_unwind(e))?;
-                max = (max.0.max(u), max.1.max(l), max.2.max(d));
+                let (u, d) = h.join().unwrap_or_else(|e| std::panic::resume_unwind(e))?;
+                max = (max.0.max(u), max.1.max(d));
             }
             Ok::<_, IrError>(max)
         })?
     };
-    let min_depth = 2usize.max(2 * u_limbs + 1).max(max_l_idx + 1);
     if force_wide23 {
         CarryRegime::Wide23.lookup_lengths(live_rows, carry_depth, u_limbs)?;
     } else {
-        CarryRegime::Narrow16.lookup_lengths(live_rows, min_depth, u_limbs)?;
+        CarryRegime::Narrow16.lookup_lengths(live_rows, carry_depth, u_limbs)?;
     }
-    let mut num_carries = carry_depth - 1;
+    let num_carries = carry_depth - 1;
 
     let extract_into_chunk = |diags_c: &[&[i32]],
                               cells_c: &[Bf16RoundingCell],
@@ -839,28 +844,6 @@ pub(super) fn build_witness(
         })?;
         for f in flags {
             needs_wide23 |= f;
-        }
-    }
-
-    // On public Stage A runs (!force_wide23), drop trailing all-zero carry columns above
-    // max(2, 2*u_limbs + 1, max_l_idx + 1). On fixed-complete Stage B (force_wide23), keep the
-    // data-independent carry_depth = max(S_p + 4, ...) to avoid leaking carry magnitude.
-    if !force_wide23 {
-        let highest_nonzero_carry = raw_carries
-            .iter()
-            .rposition(|col| col[..live_rows].iter().any(|&q| q != 0));
-        let tight_depth = match highest_nonzero_carry {
-            Some(s) => min_depth.max(s + 2),
-            None => min_depth,
-        }
-        .min(carry_depth);
-        if tight_depth < carry_depth {
-            debug_assert!(diagonals
-                .iter()
-                .all(|r| r.iter().skip(tight_depth).all(|&c| c == 0)));
-            carry_depth = tight_depth;
-            num_carries = carry_depth - 1;
-            raw_carries.truncate(num_carries);
         }
     }
 

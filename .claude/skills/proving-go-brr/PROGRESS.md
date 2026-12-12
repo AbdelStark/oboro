@@ -724,3 +724,20 @@ nine columns and 10% of the host time. Require identical canonical
 columns, histograms and correction bytes on narrow, sparse, dense
 fallback and fixed Wide23 inputs. Do not rely on allocation reuse for
 correctness. DerivedRoofline, measured_hardware_claims_permitted=false.
+
+| Control → candidate | Scope | Host wall | Peak RSS | CO-9 |
+| --- | --- | --- | --- | --- |
+| 77fcfd0 → 238f812 | 2²¹ rows, nine Narrow16 columns | 172.270 → 130.355 ms | 359,154 → 317,888 KiB | unverified |
+
+All 24 runs over five layouts matched their SHA-512 pins. The 24.3%
+time reduction beat the prediction. The 40.3 MiB peak saving missed
+because four unused carry columns still exist during extraction.
+
+#### Determine public depth before allocating carries
+
+Above both ends of the residual and lower boundary, a final nonzero
+diagonal at index s forces q[s−1] = −C[s]. Every higher carry is zero.
+Use that public index to choose the same depth in the cell pass. Keep
+the fixed-complete depth independent of the diagonals. Expect another
+32 MiB and 10 ms saved at 2²¹ rows. Same layer ceiling of 1.146×.
+DerivedRoofline, measured_hardware_claims_permitted=false.
