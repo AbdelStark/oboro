@@ -582,7 +582,9 @@ impl CarryCollapseWitness {
 /// Constructs the deterministic, zero-abort carry-collapse witness for a batch of exact
 /// diagonal rows, validating every contraction bound, rounding cell, carry equation, and
 /// `HALF_M31` integer span. Escalates deterministically from `Narrow16` to `Wide23` whenever
-/// any honest carry exceeds `[-32_768, 32_767]` (or when `force_wide23` is set for `TV = 0`).
+/// any honest carry exceeds `[-32_768, 32_767]`. Setting `force_wide23` fixes the carry
+/// regime and prevents depth trimming. The residual column count still depends on the
+/// served words. Confidential inference also requires a public residual shape and masks.
 pub fn build_carry_collapse_witness(
     diagonals: &[Vec<i32>],
     e0_per_row: &[i32],
@@ -594,7 +596,7 @@ pub fn build_carry_collapse_witness(
     build_carry_collapse_witness_borrowed(&rows, e0_per_row, k_width, served_words, force_wide23)
 }
 
-/// Same checked construction over immutable views into packed contraction buffers.
+/// Same checks and shape policy as [`build_carry_collapse_witness`] over borrowed rows.
 pub fn build_carry_collapse_witness_borrowed(
     diagonals: &[&[i32]],
     e0_per_row: &[i32],
@@ -667,7 +669,7 @@ pub(super) fn build_witness(
             max_u = max_u.max(res.u_top);
             depth = depth.max(2 * res.u_top + 1).max(res.l_max_index() + 1);
             if force_wide23 {
-                // Fixed-complete Stage B must not reveal the last nonzero diagonal.
+                // Keep the full carry depth regardless of the last nonzero diagonal.
                 depth = depth.max(s_p + 4);
             } else if s_p > depth {
                 // Above L and the residual, the last nonzero C[s] forces q[s-1] = -C[s].

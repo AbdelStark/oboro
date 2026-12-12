@@ -2518,5 +2518,10 @@ fn nc17_17_open_inverse_product_preserving_swap_rejected() {
     let swapped = F::from_m31(inverses[0] + inverses[1]) - *aux;
     assert_ne!(*aux, swapped);
     *aux = swapped;
-    assert!(verify_succinct_bf16_rounding(&mut make_transcript(tag), &proof, &oracle, v).is_err());
+    assert!(matches!(
+        verify_succinct_bf16_rounding(&mut make_transcript(tag), &proof, &oracle, v),
+        Err(IrError::InvalidCqis {
+            reason: "unified rounding sumcheck terminal identity failed"
+        })
+    ));
 }
