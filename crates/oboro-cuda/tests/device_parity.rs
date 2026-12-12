@@ -338,6 +338,27 @@ fn check_hopper_kernels(gpu: &oboro_cuda::CudaKernelBackend) {
 #[cfg(feature = "cuda")]
 fn check_device_kernels(gpu: &oboro_cuda::CudaKernelBackend) {
     check_diagonals(gpu);
+    {
+        // Admit exactly the raw call. The extra packed staging space
+        // fits the static device cap but exceeds the remaining budget.
+        let (k, rows) = (16, 256);
+        let weights = vec![0; rows * k];
+        let mut lanes = vec![128; 2 * k];
+        lanes[k..].fill(1);
+        let mut positions = [vec![73]];
+        let raw = lanes.len() + weights.len() + 4 * (rows + 1) + 2 * 8;
+        let arena = gpu.hbm_arena();
+        let _held = arena.reserve(arena.cap_bytes() - raw as u64).unwrap();
+        assert!(!gpu
+            .try_pack_obpc(&weights, rows * k, 1, rows, &lanes, k, &[1], &mut positions)
+            .unwrap());
+        assert_eq!(positions, [vec![73]]);
+        assert_eq!(
+            gpu.int8_diagonals(&weights, rows * k, 1, rows, &lanes, k, &[1])
+                .unwrap(),
+            vec![0; rows]
+        );
+    }
     for (rows, cols) in [
         (0, 2),
         (1, 1),

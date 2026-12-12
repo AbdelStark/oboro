@@ -1026,6 +1026,54 @@ mod tests {
         assert_eq!(&sums[256..], &[1 << 30; 256]);
     }
 
+    #[cfg(feature = "cuda")]
+    #[test]
+    #[ignore = "requires CUDA device zero"]
+    fn device_packed_diagonals_scan_a_partial_second_tile_and_bound_the_total() {
+        use crate::cuda::{CudaKernelBackend, GpuKernelBackend};
+        let gpu = CudaKernelBackend::open(0).unwrap();
+        let (rows, k) = (257usize * 256, 16);
+        let plane = rows.next_power_of_two() * k;
+        let mut lanes = vec![0; 2 * k];
+        lanes[k..].fill(1);
+        let mut weights = vec![-128; rows * k];
+        let mut positions = [vec![73]];
+        // +2^18 in every row gives Raw20. Its 641 bytes fit the group
+        // but exceed the staging budget for a single group by one.
+        assert!(!gpu
+            .try_pack_obpc(
+                &weights[..256 * k],
+                plane,
+                1,
+                256,
+                &lanes,
+                k,
+                &[1],
+                &mut positions
+            )
+            .unwrap());
+        assert_eq!(positions, [vec![73]]);
+
+        // A zero first group makes room for 256 full Raw20 groups.
+        // Vary the first row of each group to make reordering visible.
+        weights[..256 * k].fill(0);
+        let mut sums = vec![1 << 18; rows];
+        sums[..256].fill(0);
+        for group in 1..=256 {
+            let row = group * 256;
+            let value = group as i8;
+            weights[row * k] = value;
+            sums[row] -= 128 * (i32::from(value) + 128);
+        }
+        let mut expected = vec![73];
+        assert!(write(&mut expected, &sums, 1, usize::MAX));
+        assert_eq!(expected.len(), 2 + 256 * 641);
+        assert!(gpu
+            .try_pack_obpc(&weights, plane, 1, rows, &lanes, k, &[1], &mut positions)
+            .unwrap());
+        assert_eq!(positions, [expected]);
+    }
+
     #[test]
     fn all_five_modes_selected_and_roundtripped_across_ragged_heights() {
         // 1. All-zero
