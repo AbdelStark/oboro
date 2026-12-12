@@ -265,11 +265,15 @@ impl CudaDevice {
             return Ok(false);
         }
         let size = (plan.cells + 1).checked_mul(4).ok_or(DeviceError::Shape)?;
-        check_bytes(
+        // Each position adds an eight-byte descriptor to the plain plan.
+        match check_bytes(
             [lanes.len(), rows * stride * planes, size, plan.table.len()],
             [1, 1, 1, 8],
             self.arena.cap_bytes(),
-        )?;
+        ) {
+            Err(DeviceError::HbmBudgetExceeded { .. }) => return Ok(false),
+            other => other?,
+        }
         #[cfg(oboro_hopper_image)]
         {
             let mut out = Vec::new();
@@ -281,8 +285,17 @@ impl CudaDevice {
                 .try_reserve_exact(positions.len())
                 .map_err(|_| DeviceError::Allocation)?;
             lengths.resize(positions.len(), 0usize);
-            self.driver
-                .packed_diagonals(lanes, weights, &plan, &mut out, &mut lengths)?;
+            match self
+                .driver
+                .packed_diagonals(lanes, weights, &plan, &mut out, &mut lengths)
+            {
+                // Other callers may have reserved part of the arena.
+                // Launch, download and cleanup errors remain fatal.
+                Err(DeviceError::HbmBudgetExceeded { .. } | DeviceError::Allocation) => {
+                    return Ok(false)
+                }
+                result => result?,
+            }
             if out[size - 4] != 0 {
                 return Ok(false);
             }
