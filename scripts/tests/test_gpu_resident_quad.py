@@ -362,7 +362,8 @@ class ResidentQuadTests(unittest.TestCase):
 
     def test_round_rejects_malformed_operands_and_controls(self):
         eq, w = words([1] * 256), words([2] * 256)
-        out, bind, dst = words([0] * 64), words([3] * 16), words([0] * 128)
+        # A simulated trap records failure but both warps can still write their halves.
+        out, bind, dst = words([0] * 64), words([3] * 16), words([0] * len(eq))
         for q in (eq, w, bind):
             # Corrupt the last limb of each operand, including the
             # second window's last odd source value.
