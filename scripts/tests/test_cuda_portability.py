@@ -157,7 +157,7 @@ unsigned __reduce_add_sync(unsigned, unsigned);
 unsigned __ballot_sync(unsigned, bool);
 unsigned __shfl_sync(unsigned, unsigned, int);
 unsigned __shfl_up_sync(unsigned, unsigned, unsigned);
-int atomicExch(int *, int);
+unsigned atomicExch(unsigned *, unsigned);
 uint64_t __cvta_generic_to_shared(const void *);
 template <typename T> T __shfl_xor_sync(unsigned, T, int);
 template <typename T, typename U> T atomicAdd(T *, U);
