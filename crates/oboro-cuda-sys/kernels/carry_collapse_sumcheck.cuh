@@ -18,6 +18,7 @@
 //  11. oboro_cc_gkr_leaf_message_sm90  - Resident leaf message finalization
 //  12. oboro_cc_gkr_eq_prefix_sm90     - Up to eight resident eq stages in one CTA
 //  13. oboro_cc_gkr_fold_sm90          - Simultaneous resident eq and child-state fold
+//  14. oboro_cc_unified_tables_sm90    - Stage A tables and L_base buckets from compact cells
 //
 // Invariants enforced across all entrypoints:
 // - Strictly <= 4 canonical M31 products per u64 chunk before Acc96 accumulation (AGENTS.md §3.3).
@@ -42,27 +43,29 @@ __device__ __forceinline__ void check_canonical(uint32_t v) {
     if (v >= prime) asm volatile("trap;");
 }
 
-// Compute 7 Toom-4 evaluation points of an Ext16 scalar in SMEM (thread 0 only,
-// caller must synchronize with __syncthreads()).
+// Compute 7 Toom-4 evaluation points. Each writer owns one output table.
+__device__ __forceinline__ void toom7_points(const uint32_t* scalar16, uint32_t out_toom[7][4]) {
+    for (unsigned i = 0u; i < 16u; ++i) check_canonical(scalar16[i]);
+    const Ext16 r = load_ext16(scalar16);
+    const QM31 e1 = qm31_add(r.c0, r.c2);
+    const QM31 o1 = qm31_add(r.c1, r.c3);
+    const QM31 e2 = qm31_add(r.c0, qm31_times4(r.c2));
+    const QM31 o2 = qm31_dbl(qm31_add(r.c1, qm31_times4(r.c3)));
+    const QM31 half = qm31_add(
+        r.c0, qm31_halve(qm31_add(r.c1, qm31_halve(qm31_add(r.c2, qm31_halve(r.c3))))));
+    store_qm31(out_toom[0], r.c0);
+    store_qm31(out_toom[1], qm31_add(e1, o1));
+    store_qm31(out_toom[2], qm31_sub(e1, o1));
+    store_qm31(out_toom[3], qm31_add(e2, o2));
+    store_qm31(out_toom[4], qm31_sub(e2, o2));
+    store_qm31(out_toom[5], half);
+    store_qm31(out_toom[6], r.c3);
+}
+
+// Thread 0 writes the shared scalar. Caller synchronizes before use.
 __device__ __forceinline__ void precompute_toom7_smem(const uint32_t* scalar16,
                                                       uint32_t out_toom[7][4]) {
-    if (threadIdx.x == 0u) {
-        for (unsigned i = 0u; i < 16u; ++i) check_canonical(scalar16[i]);
-        const Ext16 r = load_ext16(scalar16);
-        const QM31 e1 = qm31_add(r.c0, r.c2);
-        const QM31 o1 = qm31_add(r.c1, r.c3);
-        const QM31 e2 = qm31_add(r.c0, qm31_times4(r.c2));
-        const QM31 o2 = qm31_dbl(qm31_add(r.c1, qm31_times4(r.c3)));
-        const QM31 half = qm31_add(
-            r.c0, qm31_halve(qm31_add(r.c1, qm31_halve(qm31_add(r.c2, qm31_halve(r.c3))))));
-        store_qm31(out_toom[0], r.c0);
-        store_qm31(out_toom[1], qm31_add(e1, o1));
-        store_qm31(out_toom[2], qm31_sub(e1, o1));
-        store_qm31(out_toom[3], qm31_add(e2, o2));
-        store_qm31(out_toom[4], qm31_sub(e2, o2));
-        store_qm31(out_toom[5], half);
-        store_qm31(out_toom[6], r.c3);
-    }
+    if (threadIdx.x == 0u) toom7_points(scalar16, out_toom);
 }
 
 __device__ __forceinline__ void fold_ext16_pair(const uint32_t* p0, const uint32_t* p1,
@@ -1322,5 +1325,130 @@ void oboro_cc_quad_round_sm90(const uint32_t* eq_comb, const uint32_t* w_batched
     cc_volatile_zero_u32<32u>(sm_b);
     cc_volatile_zero_u32<64u>(sm_tmp63);
     cc_volatile_zero_u32<16u>(sm_prod);
+    __syncthreads();
+}
+
+// Multiple rows can contribute to one digit and limb. A zero initial guess
+// avoids mixing non-atomic reads with CAS updates to the same word.
+namespace oboro_cc_sc_detail {
+__device__ __forceinline__ void bucket_add(uint32_t* dst, uint32_t value) {
+    if (!value) return;
+    uint32_t old = 0u;
+    for (;;) {
+        const uint32_t seen = atomicCAS(dst, old, add(old, value));
+        if (seen == old) return;
+        old = seen;
+    }
+}
+} // namespace oboro_cc_sc_detail
+
+// Public Stage A only. Eq(r) and Eq(tau) already occupy tables 0 and 7.
+// Columns and coefficients have the same order [d_top, aux, d_limbs, q_lo,
+// optional q_hi], followed by a constant bias in the coefficient array.
+// Each live cell is two words [l_start|digits, u_top|mode|m_top].
+extern "C" __global__ __launch_bounds__(128)
+void oboro_cc_unified_tables_sm90(const uint32_t* cells, const uint32_t* columns,
+                                  const uint32_t* z_pows, const uint32_t* linear,
+                                  uint32_t* tables, uint32_t* buckets, uint32_t rows,
+                                  uint32_t live, uint32_t limbs, uint32_t depth, uint32_t cols) {
+    using namespace oboro_cc_sc_detail;
+    if (depth < 2u || depth > 79u || limbs > (depth - 1u) / 2u ||
+        (cols != limbs + 2u + depth - 1u && cols != limbs + 2u + 2u * (depth - 1u)) ||
+        rows < 2u || rows > (1u << 25) || (rows & (rows - 1u)) || live <= rows / 2u || live > rows ||
+        blockDim.x != 128u || blockDim.y != 1u || blockDim.z != 1u ||
+        gridDim.x > 65535u || gridDim.y != 1u || gridDim.z != 1u) {
+        asm volatile("trap;");
+        return;
+    }
+    const unsigned tid = threadIdx.x;
+    const unsigned limb = tid & 15u;
+    const size_t stride = size_t{rows} * 16u;
+    __shared__ uint32_t z2[40][7][4];
+    __shared__ uint32_t hd[128][17];
+    __shared__ uint32_t sums[79 * 16];
+    if (tid <= limbs) toom7_points(z_pows + 32u * tid, z2[tid]);
+    for (unsigned k = tid; k < depth * 16u; k += 128u) sums[k] = 0u;
+    __syncthreads();
+
+    for (unsigned tile = 128u * blockIdx.x; tile < rows; tile += 128u * gridDim.x) {
+        // One thread per live row for the only extension-field product.
+        const unsigned row = tile + tid;
+        if (row < live) {
+            const unsigned top = cells[2u * row + 1u] & 255u;
+            if (top > limbs) asm volatile("trap;");
+            const uint32_t* eq = tables + size_t{row} * 16u;
+            for (unsigned k = 0; k < 16u; ++k) check_canonical(eq[k]);
+            store_ext16(hd[tid], ext16_mul_pre_toom(load_ext16(eq), z2[top <= limbs ? top : 0u]));
+        }
+        __syncthreads();
+
+        // Half warps stream adjacent field limbs for all other tables.
+        for (unsigned offset = tid >> 4; offset < 128u && tile + offset < rows; offset += 8u) {
+            const unsigned i = tile + offset;
+            const bool active = i < live;
+            const uint32_t meta = active ? cells[2u * i + 1u] : 0x00010300u;
+            const uint32_t top = meta & 255u, mode = (meta >> 8) & 255u, m = meta >> 16;
+            if (mode < 1u || mode > 3u || !m || m > 24576u) asm volatile("trap;");
+            uint32_t* out = tables + size_t{i} * 16u + limb;
+            const uint32_t eqr = active ? out[0] : 0u;
+            const uint32_t eqt = out[7u * stride];
+            check_canonical(eqt);
+            if (!active) out[0] = 0u;
+            const uint32_t h = active ? hd[offset][limb] : 0u;
+            out[2u * stride] = h;
+            out[3u * stride] = mode == 1u ? mul(h, m) : 0u;
+            out[4u * stride] = mode == 3u ? eqt : 0u;
+            out[5u * stride] = mode == 1u ? eqt : 0u;
+            out[6u * stride] = mode == 2u ? eqt : 0u;
+            for (unsigned u = 0; u < limbs; ++u) {
+                out[(8u + u) * stride] = u >= top ? eqt : 0u;
+                out[(8u + limbs + u) * stride] = u < top ? eqt : 0u;
+            }
+
+            // At most 197 canonical products (<2^70) per Acc96, and
+            // strictly at most four unreduced products per u64 chunk.
+            Acc96 dot{0u, 0u, 0u};
+            for (unsigned base = 0; base < cols; base += 4u) {
+                uint64_t chunk = 0;
+                #pragma unroll
+                for (unsigned j = 0; j < 4u; ++j) {
+                    const unsigned c = base + j;
+                    if (c < cols) {
+                        const uint32_t x = columns[size_t{c} * rows + i];
+                        const uint32_t w = linear[c * 16u + limb];
+                        check_canonical(x);
+                        check_canonical(w);
+                        chunk += uint64_t{x} * w;
+                    }
+                }
+                dot.add_u64(chunk);
+            }
+            const uint32_t bias = linear[cols * 16u + limb];
+            check_canonical(bias);
+            out[stride] = add(dot.reduce(), bias);
+
+            if (active) {
+                const uint32_t digits = cells[2u * i];
+                #pragma unroll
+                for (unsigned j = 0; j < 3u; ++j) {
+                    const uint32_t d = (digits >> (8u * (1u + j))) & 255u;
+                    if (!d) continue;
+                    const unsigned index = (digits & 255u) + j;
+                    if (d == 128u || index >= depth) {
+                        asm volatile("trap;");
+                    } else {
+                        const uint32_t signed_digit = d < 128u ? d : prime + d - 256u;
+                        bucket_add(sums + 16u * index + limb, mul(eqr, signed_digit));
+                    }
+                }
+            }
+        }
+        __syncthreads();
+    }
+    for (unsigned k = tid; k < depth * 16u; k += 128u) bucket_add(buckets + k, sums[k]);
+    __syncthreads();
+    cc_volatile_zero_u32<40u * 7u * 4u>(z2);
+    cc_volatile_zero_u32<128u * 17u>(hd);
+    cc_volatile_zero_u32<79u * 16u>(sums);
     __syncthreads();
 }

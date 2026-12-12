@@ -1,4 +1,4 @@
-//! Driver half of the checked resident descent. The slab table keeps cleanup
+//! Driver half of the checked resident proofs. The slab table keeps cleanup
 //! tied to the context even if a caller forgets a session. Different proofs
 //! can interleave without borrowing each other's scratch or holding a lock
 //! while the host absorbs a message.
@@ -8,10 +8,18 @@ use super::{
     Session,
 };
 use crate::resident_gkr::Op;
+use crate::resident_unified::UnifiedOp;
 use oboro_core::{Ext16M31 as F, Redacted, M31};
 use std::ffi::{c_int, c_void};
 
 extern "C" {
+    fn oboro_hopper_resident_release(
+        handle: *mut c_void,
+        base: *mut u64,
+        capacity: usize,
+        ticket: *mut c_void,
+        account: AccountChange,
+    ) -> c_int;
     fn oboro_hopper_gkr(
         handle: *mut c_void,
         base: *mut u64,
@@ -29,77 +37,54 @@ extern "C" {
         ticket: *mut c_void,
         account: AccountChange,
     ) -> c_int;
+    fn oboro_hopper_unified_bytes(shape: *const u32) -> usize;
+    fn oboro_hopper_unified(
+        handle: *mut c_void,
+        base: *mut u64,
+        capacity: usize,
+        shape: *const u32,
+        op: u32,
+        round: u32,
+        cells: *const u32,
+        cell_count: usize,
+        columns: *const *const u32,
+        col_count: usize,
+        input: *const u32,
+        input_fields: usize,
+        out: *mut u32,
+        out_fields: usize,
+        ticket: *mut c_void,
+        account: AccountChange,
+    ) -> c_int;
 }
 
 pub(super) struct Slab {
     base: u64,
-    n: u32,
     ticket: HbmBudgetGuard,
 }
 
-impl Slab {
-    fn invoke(
-        &mut self,
-        raw: std::ptr::NonNull<c_void>,
-        [layer, round]: [u32; 2],
-        op: Op,
-        queries: &[M31],
-        input: &[F],
-        out: &mut [[u32; 16]],
-    ) -> Result<(), DeviceError> {
-        // SAFETY: the session lock serializes this live handle and its matching
-        // reservation. M31 is repr(transparent) over u32. F is repr(transparent)
-        // over [QM31;4] with repr(C) pairs of CM31 and M31, in canonical limb
-        // order. The shim verifies all lengths and consumes pointers within
-        // the call. Untrusted downloads land in plain u32s until validated.
-        let code = unsafe {
-            oboro_hopper_gkr(
-                raw.as_ptr(),
-                &mut self.base,
-                self.ticket.bytes() as usize,
-                self.n,
-                layer,
-                round,
-                op as u32,
-                queries.as_ptr().cast(),
-                queries.len(),
-                input.as_ptr().cast(),
-                input.len(),
-                out.as_mut_ptr().cast(),
-                out.len(),
-                (&mut self.ticket as *mut HbmBudgetGuard).cast(),
-                account_change,
-            )
-        };
-        status(code)?;
-        if !valid_words(out.as_flattened()) {
-            return Err(DeviceError::Launch);
-        }
-        Ok(())
-    }
-}
-
 impl Driver {
-    pub(crate) fn gkr_step<const N: usize>(
+    // M31 is repr(transparent) over u32. F is repr(transparent) over
+    // [QM31;4] with repr(C) pairs of CM31 and M31, in canonical limb order.
+    // Downloads always land in plain u32s. Validate before unlocking so a
+    // corrupted result retires the device before another proof can use it.
+    fn resident_step(
         &self,
         slot: &mut Option<usize>,
-        [n, layer, round]: [u32; 3],
-        op: Op,
-        queries: &[M31],
-        input: &[F],
-    ) -> Result<[F; N], DeviceError> {
+        reserve: Option<u64>,
+        out: &mut [[u32; 16]],
+        invoke: impl FnOnce(*mut c_void, &mut Slab, *mut u32, usize) -> c_int,
+    ) -> Result<(), DeviceError> {
         let mut session = self.session.lock().map_err(|_| DeviceError::Launch)?;
         if session.failed {
             return Err(DeviceError::Launch);
         }
-        if op == Op::Build {
+        if let Some(bytes) = reserve {
             if slot.is_some() {
                 return Err(DeviceError::Shape);
             }
-            // 2N tree fields (including recycled eq and state), query words,
-            // 27 control fields and nine cubic accumulators.
-            let ticket = self.arena.reserve(132 * u64::from(n) + 36 * 64)?;
-            let slabs = &mut session.gkr_slabs;
+            let ticket = self.arena.reserve(bytes)?;
+            let slabs = &mut session.resident_slabs;
             let index = slabs
                 .iter()
                 .position(Option::is_none)
@@ -108,51 +93,157 @@ impl Driver {
                 slabs.try_reserve(1).map_err(|_| DeviceError::Allocation)?;
                 slabs.push(None);
             }
-            slabs[index] = Some(Slab { base: 0, n, ticket });
+            slabs[index] = Some(Slab { base: 0, ticket });
             *slot = Some(index);
         }
         let raw = session.raw;
         let slab = slot
-            .and_then(|i| session.gkr_slabs.get_mut(i))
+            .and_then(|i| session.resident_slabs.get_mut(i))
             .and_then(Option::as_mut)
-            .filter(|s| s.n == n)
             .ok_or(DeviceError::Shape)?;
-        let mut out = Redacted::new([[0u32; 16]; N]);
-        let result = slab.invoke(
-            raw,
-            [layer, round],
-            op,
-            queries,
-            input,
-            out.expose_secret_mut(),
-        );
+        let result = status(invoke(
+            raw.as_ptr(),
+            slab,
+            out.as_mut_ptr().cast(),
+            out.len(),
+        ))
+        .and_then(|_| {
+            valid_words(out.as_flattened())
+                .then_some(())
+                .ok_or(DeviceError::Launch)
+        });
         if let Err(e) = result {
             if e != DeviceError::Allocation {
                 session.failed = true;
             }
-            return Err(e);
         }
+        result
+    }
+
+    pub(crate) fn gkr_step<const N: usize>(
+        &self,
+        slot: &mut Option<usize>,
+        [n, layer, round]: [u32; 3],
+        op: Op,
+        queries: &[M31],
+        input: &[F],
+    ) -> Result<[F; N], DeviceError> {
+        let reserve = (op == Op::Build).then_some(132 * u64::from(n) + 36 * 64);
+        let mut out = Redacted::new([[0u32; 16]; N]);
+        self.resident_step(
+            slot,
+            reserve,
+            out.expose_secret_mut(),
+            |raw, slab, dst, len| {
+                // SAFETY: the session lock serializes the live handle and its matching
+                // slab. The shim verifies all lengths and consumes pointers in-call.
+                unsafe {
+                    oboro_hopper_gkr(
+                        raw,
+                        &mut slab.base,
+                        slab.ticket.bytes() as usize,
+                        n,
+                        layer,
+                        round,
+                        op as u32,
+                        queries.as_ptr().cast(),
+                        queries.len(),
+                        input.as_ptr().cast(),
+                        input.len(),
+                        dst,
+                        len,
+                        (&mut slab.ticket as *mut HbmBudgetGuard).cast(),
+                        account_change,
+                    )
+                }
+            },
+        )?;
         Ok(out
             .expose_secret()
             .map(|limbs| F::from_m31_limbs(limbs.map(M31::new))))
     }
 
-    pub(crate) fn release_gkr(&self, index: usize) -> Result<(), DeviceError> {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn unified_step(
+        &self,
+        slot: &mut Option<usize>,
+        shape: &[u32; 5],
+        round: u32,
+        op: UnifiedOp,
+        cells: &[[u32; 2]],
+        columns: &[&[M31]],
+        input: &[F],
+        out: &mut [[u32; 16]],
+    ) -> Result<(), DeviceError> {
+        let mut ptrs = [std::ptr::null::<u32>(); 197];
+        let reserve = if op == UnifiedOp::Build {
+            // SAFETY: the read-only planner consumes exactly five u32s.
+            let bytes = unsafe { oboro_hopper_unified_bytes(shape.as_ptr()) };
+            if bytes == 0
+                || columns.len() > ptrs.len()
+                || columns.iter().any(|c| c.len() != 1usize << shape[0])
+            {
+                return Err(DeviceError::Shape);
+            }
+            for (p, col) in ptrs.iter_mut().zip(columns) {
+                *p = col.as_ptr().cast();
+            }
+            Some(bytes as u64)
+        } else {
+            None
+        };
+        self.resident_step(slot, reserve, out, |raw, slab, dst, len| {
+            // SAFETY: the planner bounded every column's row count, each slice
+            // was checked above, and the shim checks all remaining lengths
+            // before a copy. Nothing borrows these pointers beyond this call.
+            unsafe {
+                oboro_hopper_unified(
+                    raw,
+                    &mut slab.base,
+                    slab.ticket.bytes() as usize,
+                    shape.as_ptr(),
+                    op as u32,
+                    round,
+                    cells.as_ptr().cast(),
+                    cells.len(),
+                    ptrs.as_ptr(),
+                    columns.len(),
+                    input.as_ptr().cast(),
+                    input.len(),
+                    dst,
+                    len,
+                    (&mut slab.ticket as *mut HbmBudgetGuard).cast(),
+                    account_change,
+                )
+            }
+        })
+    }
+
+    pub(crate) fn release_resident(&self, index: usize) -> Result<(), DeviceError> {
         let mut session = self.session.lock().unwrap_or_else(|e| e.into_inner());
-        session.release_gkr_locked(index)
+        session.release_resident_locked(index)
     }
 }
 
 impl Session {
-    pub(super) fn release_gkr_locked(&mut self, index: usize) -> Result<(), DeviceError> {
-        let Some(mut slab) = self.gkr_slabs[index].take() else {
+    pub(super) fn release_resident_locked(&mut self, index: usize) -> Result<(), DeviceError> {
+        let Some(mut slab) = self.resident_slabs[index].take() else {
             return Ok(());
         };
         // A failed allocation may leave the reserved slot without a device address.
         let result = if slab.base == 0 {
             Ok(())
         } else {
-            slab.invoke(self.raw, [0, 0], Op::Release, &[], &[], &mut [])
+            // SAFETY: the locked context owns this slab and matching reservation.
+            status(unsafe {
+                oboro_hopper_resident_release(
+                    self.raw.as_ptr(),
+                    &mut slab.base,
+                    slab.ticket.bytes() as usize,
+                    (&mut slab.ticket as *mut HbmBudgetGuard).cast(),
+                    account_change,
+                )
+            })
         };
         if let Some(retained) = slab.ticket.after_cleanup() {
             self.unconfirmed.push(retained);

@@ -22,7 +22,9 @@ pub use carry_collapse::{
 };
 mod pcs;
 mod resident_gkr;
+mod resident_unified;
 pub use resident_gkr::ResidentGkr;
+pub use resident_unified::ResidentUnified;
 #[cfg(test)]
 mod ptxas;
 

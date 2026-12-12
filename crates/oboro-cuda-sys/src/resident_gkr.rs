@@ -13,8 +13,6 @@ pub(crate) enum Op {
     Round,
     Fold,
     Children,
-    #[cfg(oboro_hopper_image)]
-    Release,
 }
 
 #[derive(PartialEq)]
@@ -113,7 +111,7 @@ impl ResidentGkr<'_> {
     fn close(&mut self) -> Result<(), DeviceError> {
         if let Some(slot) = self.slot.take() {
             #[cfg(oboro_hopper_image)]
-            self.device.driver.release_gkr(slot)?;
+            self.device.driver.release_resident(slot)?;
             #[cfg(not(oboro_hopper_image))]
             let _ = slot;
         }

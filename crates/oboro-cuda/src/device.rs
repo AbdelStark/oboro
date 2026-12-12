@@ -895,6 +895,54 @@ impl GpuKernelBackend for CudaKernelBackend {
         Ok(out)
     }
 
+    fn unified_session(
+        &self,
+        input: crate::UnifiedInput<'_>,
+    ) -> Result<Option<Box<dyn crate::UnifiedSession + '_>>, CudaError> {
+        input.validate()?;
+        // Pack only live rows. All padding, equality tables and extension
+        // witness tables are generated on the device.
+        let mut cells = Redacted::new(reserved_vec(input.cells.len())?);
+        cells
+            .expose_secret_mut()
+            .extend(input.cells.iter().map(|c| {
+                let [a, b, d] = c.l_digits.map(|digit| digit as u8);
+                let [lo, hi] = c.m_top.to_le_bytes();
+                [
+                    u32::from_le_bytes([c.l_start, a, b, d]),
+                    u32::from_le_bytes([c.u_top, c.mode, lo, hi]),
+                ]
+            }));
+        let cols = input.columns.len();
+        let mut columns = reserved_vec(cols)?;
+        let mut params = Redacted::new(reserved_vec(
+            2 * input.r.len() + input.z_pows.len() + cols + 1,
+        )?);
+        let controls = params.expose_secret_mut();
+        controls.extend_from_slice(input.r);
+        controls.extend_from_slice(input.tau);
+        controls.extend_from_slice(input.z_pows);
+        // The cubic witness prefix is [d_top, aux, d_limbs]. Permute only
+        // references and coefficients. No extra M31 matrix is assembled.
+        let u = input.u_limbs;
+        for i in [u, u + 1].into_iter().chain(0..u).chain(u + 2..cols) {
+            columns.push(input.columns[i]);
+            controls.push(input.linear[i]);
+        }
+        controls.push(input.bias);
+        let session = self
+            .device
+            .cc_unified_session(
+                cells.expose_secret(),
+                &columns,
+                controls,
+                input.z_pows.len(),
+                u,
+            )
+            .map_err(unified_error)?;
+        Ok(Some(Box::new(session)))
+    }
+
     fn carry_collapse_unified_cubic_round0(
         &self,
         ext_tables: &[Ext16M31],
@@ -1429,6 +1477,34 @@ fn direct_error(error: oboro_cuda_sys::DirectReadError) -> CudaError {
     match error {
         DirectReadError::Io => CudaError::HostDmaTransferFailed,
         DirectReadError::Device(device) => device_error(device),
+    }
+}
+
+impl crate::UnifiedSession for oboro_cuda_sys::ResidentUnified<'_> {
+    fn v_l(&self) -> Ext16M31 {
+        self.v_l()
+    }
+
+    fn round(&mut self) -> Result<[[Ext16M31; 3]; 5], CudaError> {
+        self.round().map_err(unified_error)
+    }
+
+    fn fold(&mut self, r: Ext16M31) -> Result<(), CudaError> {
+        self.fold(r).map_err(unified_error)
+    }
+
+    fn terminal(&mut self) -> Result<Vec<Ext16M31>, CudaError> {
+        self.terminal().map_err(unified_error)
+    }
+}
+
+fn unified_error(error: DeviceError) -> CudaError {
+    if error == DeviceError::Shape {
+        CudaError::InvalidKernelShape {
+            reason: "invalid resident unified input or operation order",
+        }
+    } else {
+        device_error(error)
     }
 }
 
