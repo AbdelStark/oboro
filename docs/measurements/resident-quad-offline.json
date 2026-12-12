@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "kind": "rfc0017_resident_multi_point_fold",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "date_utc": "2026-12-12",
+  "job_id": null,
+  "gpu": null,
+  "gpu_execution_verified": false,
+  "receipt_verified": false,
+  "commit": "defcf999abb4907126a92ba512cb114c237372d0",
+  "oracle_commit": "6b7b17eb59065a251370ca328fcd5035199692de",
+  "device_commit": "fb70e63fb83b471d41d3a3a75b4e609cbc71111f",
+  "atomic_fix": "b152edfc40d01118369f483f3796561c20f8cb8f",
+  "integration": "Git archive of 7fc454fead8469198a4ac5213870e166b140f4d0 with oboro-cuda and oboro-cuda-sys from defcf99. Build artifacts, targets and temporary mocks stayed outside the checkout.",
+  "compiler": {
+    "node": "agent-dev-01",
+    "nvcc": "12.8.93",
+    "commands": [
+      "OBORO_CUDA_ARCH=sm_90a cargo clippy -j1 --offline --locked --all-targets -p oboro-cuda-sys -p oboro-cuda -p oboro-prover --features cuda -- -D warnings",
+      "cd crates/oboro-cuda-sys && for arch in 90a 100a 120 120a; do nvcc --fatbin -O3 -gencode arch=compute_$arch,code=sm_$arch -Xptxas=-v,--warn-on-spills,--warn-on-local-memory-usage kernels/gemv.cu -o $OUT/$arch.fatbin >$OUT/$arch.log 2>&1; done"
+    ],
+    "gate": "check_report_for_arch in crates/oboro-cuda-sys/src/ptxas.rs passed for every log before and after the shared CAS fix",
+    "targets": ["sm_90a", "sm_100a", "sm_120", "sm_120a"],
+    "entry_counts": [46, 46, 46, 46],
+    "zero_stack_and_zero_spill_entry_counts": [46, 46, 46, 46],
+    "columns_registers": [36, 36, 34, 34],
+    "columns_shared_bytes": [0, 0, 0, 0],
+    "mix_registers": [72, 72, 72, 72],
+    "mix_shared_bytes": [896, 896, 896, 896],
+    "round_registers_before_cas_fix": [42, 50, 51, 51],
+    "round_registers_after_cas_fix": [40, 50, 51, 51],
+    "round_shared_bytes": [576, 576, 576, 576]
+  },
+  "host_checks": {
+    "platform": "Darwin arm64, rustc 1.99.1, Apple clang 21.0.0",
+    "commands": [
+      "cargo test --locked --offline --features cuda -p oboro-cuda -p oboro-cuda-sys",
+      "cargo test --locked --offline -p oboro-prover --features cuda --lib resident_gkr",
+      "python3 -m unittest -v scripts.tests.test_gpu_resident_quad scripts.tests.test_gpu_resident_unified scripts.tests.test_gpu_resident_gkr"
+    ],
+    "cuda_crates": {"passed": 48, "ignored": 7},
+    "integration_prover": {"passed": 5, "ignored": 2},
+    "pthread_kernel_body_tests_passed": 10,
+    "coverage": "Schoolbook Ext16 oracle checks all messages, terminals and the opening from original columns. One allocation, one release, no dirty frees. Failed clear and failed sync each attempt one drain and quarantine the slab.",
+    "thread_sanitizer": "Compile the contended_sum entry from test_gpu_resident_quad with the existing Darwin barrier shim and CPU kernel harness, clang++ -O1 -g -pthread -fsanitize=thread -std=c++17. With TSAN_OPTIONS=halt_on_error=1, 64 writers x 128 additions to seed 1 exposed a read/write race at fb70e63 and passed at b152edf.",
+    "linux_arena_test": "The original cp_async harness requires pthread_barrier_t. Its test_driver_c_persistent_arena_mock_execution_and_zeroization passed separately on agent-dev-01.",
+    "mock_cases": [
+      {"rows": 2, "columns": [197], "points": [3], "strips_per_window": 1, "h2d_bytes": 14888, "d2h_bytes": 320, "launches": 5},
+      {"rows": 8, "columns": [2, 1, 6], "points": [3, 2, 3], "strips_per_window": 4, "h2d_bytes": 6240, "d2h_bytes": 1472, "launches": 13},
+      {"rows": 256, "columns": [5, 7], "points": [3, 2], "strips_per_window": 2, "h2d_bytes": 55104, "d2h_bytes": 10368, "launches": 21}
+    ]
+  },
+  "derived_example": {
+    "evidence_class": "DerivedRoofline",
+    "measured_hardware_claims_permitted": false,
+    "scope": "One illustrative fold only. Excludes column evaluation, range descents, FFT and hashing. Dimensions vary by witness.",
+    "dimensions": "N=2^21 rows, d=21, W=20 windows, C=16 columns, P=3 points and S=2 strips per window",
+    "factor_count": "L=2048, H=1024, M=C+P*W*(L+H)",
+    "hbm_formula": "64*M+128*N*W+max(64*N*W,4*N*C)",
+    "hbm_bytes": 8064861184,
+    "upload_formula": "4*N*W*C+64*(M+d+W*S)",
+    "h2d_bytes": 2696155968,
+    "download_formula": "64*((2*d+1)*W+N/S)",
+    "d2h_bytes": 67163904,
+    "launches": 83,
+    "round_message_downloads": 21
+  }
+}
