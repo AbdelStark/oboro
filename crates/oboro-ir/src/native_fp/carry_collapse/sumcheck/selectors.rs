@@ -10,7 +10,8 @@ use super::{
 };
 use std::ops::Range;
 
-const DENSE_ROWS: usize = 1 << 10;
+// Factoring pays for the per-block bucket scales starting around 512 rows.
+const DENSE_ROWS: usize = 1 << 8;
 
 struct Weights {
     r: F,
