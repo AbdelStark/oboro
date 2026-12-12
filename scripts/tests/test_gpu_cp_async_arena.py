@@ -373,6 +373,7 @@ MOCK_LIBCUDA_C = r'''
 
 struct alloc_rec {
     void *ptr;
+    CUcontext context;
     size_t size;
     int live;
 };
@@ -395,6 +396,7 @@ static int g_h2d_count = 0;
 static size_t g_h2d_bytes = 0;
 static int g_fail_launch_on = -1;
 static int g_fail_sync_on = -1;
+static int g_fail_clear_on = -1;
 static int g_fail_d2h_on = -1;
 static int g_d2h_count = 0;
 static int g_fail_alloc_on = -1;
@@ -422,6 +424,7 @@ void mock_reset_stats(void) {
     g_h2d_bytes = 0;
     g_fail_launch_on = -1;
     g_fail_sync_on = -1;
+    g_fail_clear_on = -1;
     g_fail_d2h_on = -1;
     g_d2h_count = 0;
     g_fail_alloc_on = -1;
@@ -439,6 +442,7 @@ void mock_set_failures(int fail_h2d, int fail_launch, int fail_sync, int fail_d2
     g_plant_secret_on_launch = plant_secret;
 }
 
+void mock_fail_next_clear(void) { g_fail_clear_on = g_clear_calls; }
 int mock_get_alloc_calls(void) { return g_alloc_calls; }
 int mock_get_free_calls(void) { return g_free_calls; }
 int mock_get_free_dirty_bytes(void) { return g_free_dirty_bytes; }
@@ -505,6 +509,13 @@ CUresult cuCtxCreate_v2(CUcontext *ctx, unsigned flags, CUdevice dev) {
 }
 CUresult cuCtxDestroy_v2(CUcontext ctx) {
     ++g_ctx_destroy_calls;
+    // Context destruction reclaims quarantined storage without cuMemFree.
+    for (int i = 0; i < MAX_ALLOCS; ++i) {
+        if (g_allocs[i].live && g_allocs[i].context == ctx) {
+            free(g_allocs[i].ptr);
+            g_allocs[i].live = 0;
+        }
+    }
     if (g_cur_ctx == ctx) g_cur_ctx = NULL;
     free(ctx);
     return CUDA_SUCCESS;
@@ -551,6 +562,7 @@ CUresult cuMemAlloc_v2(CUdeviceptr *ptr, size_t bytes) {
     for (int i = 0; i < MAX_ALLOCS; ++i) {
         if (!g_allocs[i].live) {
             g_allocs[i].ptr = mem;
+            g_allocs[i].context = g_cur_ctx;
             g_allocs[i].size = bytes;
             g_allocs[i].live = 1;
             break;
@@ -602,7 +614,7 @@ CUresult cuMemcpyDtoH_v2(void *dst, CUdeviceptr src, size_t bytes) {
     return CUDA_SUCCESS;
 }
 CUresult cuMemsetD8_v2(CUdeviceptr dst, unsigned char val, size_t bytes) {
-    ++g_clear_calls;
+    if (g_clear_calls++ == g_fail_clear_on) return CUDA_ERROR_INVALID_VALUE;
     memset((void *)(uintptr_t)dst, val, bytes);
     return CUDA_SUCCESS;
 }
@@ -688,6 +700,7 @@ extern int oboro_hopper_run(void *handle, uint32_t op, const void *a, size_t a_b
                             void *ticket, account_fn account);
 
 extern void mock_reset_stats(void);
+extern void mock_fail_next_clear(void);
 extern void mock_set_failures(int fail_h2d, int fail_launch, int fail_sync, int fail_d2h, int fail_alloc, int plant_secret);
 extern int mock_get_alloc_calls(void);
 extern int mock_get_free_calls(void);
@@ -930,6 +943,44 @@ int main(void) {
     assert(mock_get_free_dirty_bytes() == 0);
     assert(mock_live_alloc_count() == 0);
     assert(mock_get_ctx_destroy_calls() == 1);
+
+    // 10. A failed cleanup clear quarantines its allocation. A failed
+    // cleanup barrier leaves every allocation charged to the context.
+    for (int sync = 0; sync <= 1; ++sync) {
+        mock_reset_stats();
+        assert(oboro_hopper_open(0, fake_img, &handle, &total, &sm, &sm_count, name, pci) == 0);
+        struct ticket_state ticket = {0};
+        if (sync) mock_set_failures(-1, -1, 1, -1, -1, 0); // after a successful download
+        else mock_fail_next_clear();
+        assert(oboro_hopper_run(handle, 1, dot_a, sizeof(dot_a), dot_b, sizeof(dot_b),
+                                &dot_out, sizeof(dot_out), 8, 0, 0, 0, NULL, 0, 0,
+                                &ticket, test_account) != 0);
+        assert(ticket.live == sizeof(dot_a) + (sync ? sizeof(dot_b) + sizeof(dot_out) : 0));
+        assert(mock_get_free_calls() == (sync ? 0 : 2));
+        assert(mock_get_free_dirty_bytes() == 0);
+        assert(mock_live_alloc_count() == (sync ? 3 : 1));
+        assert(oboro_hopper_close(handle) == 0);
+        assert(mock_live_alloc_count() == 0);
+        assert(mock_get_free_dirty_bytes() == 0);
+    }
+
+    // 11. Never recycle an uncleared scratch slab, including a failed
+    // initialization and teardown through either release or close.
+    for (int stage = 0; stage < 3; ++stage) {
+        mock_reset_stats();
+        assert(oboro_hopper_open(0, fake_img, &handle, &total, &sm, &sm_count, name, pci) == 0);
+        struct ticket_state ticket = {0};
+        if (stage == 0) mock_fail_next_clear();
+        int rc = oboro_hopper_arena_reserve(handle, 4096u, &ticket, test_account);
+        assert((rc != 0) == (stage == 0));
+        if (stage != 0) mock_fail_next_clear();
+        if (stage == 1) assert(oboro_hopper_arena_release(handle, &ticket, test_account) != 0);
+        assert(ticket.live == 4096u);
+        assert(mock_live_alloc_count() == 1);
+        assert((oboro_hopper_close(handle) != 0) == (stage == 2));
+        assert(mock_get_free_calls() == 0);
+        assert(mock_live_alloc_count() == 0);
+    }
 
     printf("DRIVER_ARENA_MOCK_ALL_PASS\n");
     return 0;

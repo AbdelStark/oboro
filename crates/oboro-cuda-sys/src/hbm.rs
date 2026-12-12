@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 /// One atomic snapshot. Reservations include bytes admitted before native allocation.
 /// Live bytes count successful native allocations until confirmed reclamation.
-/// Unconfirmed bytes are the subset still charged after an unsuccessful free.
+/// Unconfirmed bytes remain charged after an unconfirmed wipe or free.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct HbmUsage {
     pub cap_bytes: u64,
@@ -138,8 +138,8 @@ impl HbmBudgetGuard {
         result
     }
 
-    // Any remaining live bytes had an unconfirmed cuMemFree. Keep exactly
-    // that part charged while the retired context is still open.
+    // Keep exactly the allocations whose wipe or free was not confirmed
+    // charged while the retired context is still open.
     #[cfg(any(oboro_hopper_image, test))]
     pub(crate) fn after_cleanup(mut self) -> Option<Self> {
         if self.live == 0 {
@@ -154,7 +154,7 @@ impl HbmBudgetGuard {
         Some(self)
     }
 
-    // Context destruction can reclaim payloads left behind by a failed free.
+    // Context destruction can reclaim payloads quarantined during cleanup.
     // On an uncertain destroy, leave the bytes charged in the process registry.
     #[cfg(any(oboro_hopper_image, test))]
     pub(crate) fn destroy_context(mut self, destroy: impl FnOnce() -> bool) {
