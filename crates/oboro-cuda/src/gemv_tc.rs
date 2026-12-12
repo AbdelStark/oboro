@@ -368,6 +368,16 @@ pub trait GpuKernelBackend {
         crate::carry_collapse_sumcheck::cpu_cc_fold_m31_to_ext16(src_m31, r, num_tables, half)
     }
 
+    /// Optional product-only range descent for the public RFC-0018 stack.
+    /// The caller owns all pole, transcript and terminal checks.
+    fn product_session(
+        &self,
+        _queries: &[M31],
+        _alpha: Ext16M31,
+    ) -> Result<Option<Box<dyn crate::ProductSession + '_>>, CudaError> {
+        Ok(None)
+    }
+
     /// Optional lockstep multi-point fold. Unsupported geometries keep the
     /// existing host path. After a session starts, device failures are fatal.
     fn quad_session(
