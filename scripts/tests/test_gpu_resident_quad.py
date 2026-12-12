@@ -56,7 +56,7 @@ extern "C" int run_quad(const char *name, unsigned gx, unsigned gy, unsigned bx,
                     ptr(5), ptr(6), ptr(7))
                 RUN(oboro_cc_quad_columns_sm90, ptr(0), ptr(1), ptr(2), u(3), u(4))
                 RUN(oboro_cc_quad_mix_sm90, ptr(0), ptr(1), ptr(2), u(3), u(4), u(5))
-                RUN(oboro_cc_quad_round_sm90, ptr(0), ptr(1), ptr(2), u(3))
+                RUN(oboro_cc_quad_round_sm90, ptr(0), ptr(1), ptr(2), u(3), ptr(4), ptr(5))
                 _oboro_trap();
             });
             if (g_trapped.load()) return 1;
@@ -112,6 +112,13 @@ int evaluate_columns(uint32_t w, uint32_t h, uint32_t n, uint32_t points,
     if (g_cur_ctx || g_ctx_depth || (!rc && live)) abort();
     cuCtxDestroy(s.context);
     return rc;
+}
+int direct_round(uint32_t *eq, uint32_t *w, uint32_t *out, unsigned half,
+                 uint32_t *bind, uint32_t *folded, unsigned gx, unsigned windows) {
+    CUdeviceptr x = (uintptr_t)eq, y = (uintptr_t)w, acc = (uintptr_t)out;
+    CUdeviceptr r = (uintptr_t)bind, dst = (uintptr_t)folded;
+    void *args[] = {&x, &y, &acc, &half, &r, &dst};
+    return run_quad("oboro_cc_quad_round_sm90", gx, windows, 64, args);
 }
 int step(uint32_t *shape, uint32_t op, uint32_t round,
          uint32_t *layout, size_t windows, const uint32_t **cols, size_t count,
@@ -184,6 +191,7 @@ class ResidentQuadTests(unittest.TestCase):
         cls.addClassCleanup(tmp.cleanup)
         cls.lib = ct.CDLL(str(compile_surrogate(Path(tmp.name))))
         p, size = ct.POINTER(ct.c_uint32), ct.c_size_t
+        cls.lib.direct_round.argtypes = [p, p, p, ct.c_uint32, p, p, ct.c_uint32, ct.c_uint32]
         cls.lib.step.argtypes = [p, ct.c_uint32, ct.c_uint32, p, size, ct.POINTER(p), size, p, size, p, size]
         cls.lib.evaluate_columns.argtypes = [ct.c_uint32] * 4 + [ct.POINTER(p), p, size, p]
         cls.lib.oboro_hopper_quad_bytes.argtypes = [p]
@@ -316,7 +324,72 @@ class ResidentQuadTests(unittest.TestCase):
             up = 4 * n * sum(counts) + 64 * (len(params) + d + len(weights))
             self.assertEqual(self.lib.mock_get_h2d_bytes(), up)
             self.assertEqual(self.lib.download_bytes(), 64 * ((2 * d + 1) * windows + width))
-            self.assertEqual(self.lib.mock_get_launch_calls(), 2 * windows + 2 * d + 1)
+            self.assertEqual(self.lib.mock_get_launch_calls(), 2 * windows + d + 2)
+
+    def test_round_strides_tail_windows_and_folded_layout(self):
+        rng = random.Random(1717)
+        maximum = sc.ext_from_limbs([sc.P - 1] * 16)
+        # Non-dyadic raw input, 20 simultaneous windows, and repeated
+        # strides with degenerate and full extension-field challenges.
+        for half, windows, gx, challenge in [
+            (19, 1, 3, None), (1, 20, 1, one), (8, 3, 2, zero),
+            (64, 2, 1, maximum), (32, 3, 3, sc.rand_ext(rng)),
+        ]:
+            n = (4 if challenge is not None else 2) * half
+            eq, witness, expected, messages = [], [], [[], []], []
+            for w in range(windows):
+                # Full-width coefficients in both operands exercise
+                # every carry in the two Acc96 half-warp subtotals.
+                def operand():
+                    return [maximum] * n if w == 0 else [sc.rand_ext(rng) for _ in range(n)]
+                rows = list(zip(operand(), operand()))
+                eq.extend(x for x, _ in rows)
+                witness.extend(x for _, x in rows)
+                if challenge is not None:
+                    rows = gkr.fold(rows, challenge)
+                    for i in range(2):
+                        expected[i].extend(row[i] for row in rows)
+                messages.extend(message(rows, t) for t in (0, 2))
+            out = words([0] * (32 * windows))
+            bind = None if challenge is None else words(sc.ext_to_limbs(challenge))
+            dst = None if bind is None else words([sc.P] * (64 * windows * half))
+            rc = self.lib.direct_round(words(sc.flatten_exts(eq)), words(sc.flatten_exts(witness)),
+                                       out, half, bind, dst, gx, windows)
+            self.assertEqual(rc, 0)
+            self.assertEqual(sc.unflatten_exts(list(out)), messages)
+            if dst is not None:
+                self.assertEqual(sc.unflatten_exts(list(dst)), expected[0] + expected[1])
+
+    def test_round_rejects_malformed_operands_and_controls(self):
+        eq, w = words([1] * 256), words([2] * 256)
+        out, bind, dst = words([0] * 64), words([3] * 16), words([0] * 128)
+        for q in (eq, w, bind):
+            # Corrupt the last limb of each operand, including the
+            # second window's last odd source value.
+            before = q[-1]
+            q[-1] = sc.P
+            self.assertNotEqual(self.lib.direct_round(eq, w, out, 2, bind, dst, 1, 2), 0)
+            q[-1] = before
+        for r, folded in [(None, dst), (bind, None)]:
+            self.assertNotEqual(self.lib.direct_round(eq, w, out, 2, r, folded, 1, 2), 0)
+        self.assertNotEqual(self.lib.direct_round(eq, w, out, 3, bind, dst, 1, 1), 0)
+
+    def test_fused_round_retires_failed_launch_or_challenge(self):
+        self.shape = words([3, 2, 1])
+        bad = sc.ext_from_limbs([0] * 15 + [sc.P])
+        for failure in ("challenge", "clear", "launch"):
+            self.lib.mock_reset_stats()
+            self.step(0, fields=[one] * 37, columns=[[1] * 8] * 2, layout=[1, 2, 1, 2])
+            self.step(1, count=4)
+            if failure == "clear":
+                self.lib.mock_fail_next_clear()
+            if failure == "launch":
+                self.lib.mock_set_failures(-1, self.lib.mock_get_launch_calls(), -1, -1, -1, 0)
+            self.step(1, 1, [bad if failure == "challenge" else one], 4, fail=True)
+            self.assertEqual(self.lib.download_bytes(), 4 * 64)
+            self.step(4)
+            self.assertEqual(self.lib.mock_get_free_calls(), 1)
+            self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
 
     def test_shape_bounds_and_checked_columns(self):
         plan = self.lib.oboro_hopper_quad_bytes
