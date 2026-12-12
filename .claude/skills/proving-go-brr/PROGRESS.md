@@ -706,3 +706,19 @@ The skill's 100x rung remains open. All estimates below are
   measured_hardware_claims_permitted=false. See ext16-fold-offline.json
   and resident-product-prefix-offline.json. Leave direct verifier
   selector accumulation and further resident work for the next PR.
+
+### 2026-12-12 · Locate the cost of the public v6 window proof
+
+The 33 worker records of job 2042 at 41e1b79 charge 1,703.06 s
+of thread wall time to the rounding proof out of 2,926.92 s in
+all recorded worker phases. With one lane, deleting the entire
+proof phase would bound a worker-only gain at 2.39×. This is a
+profile of the 336 fresh openings. Full session gates are pending.
+
+Predict at least half the rounding time lies in the two product trees,
+including query materialization, padding checks and upload. Time them
+separately from the unified sumcheck, terminal checks and quadratic
+reduction on an H100. Check fixed-fixture proof parity against the CPU
+path and replay the proof before considering a replacement. A synthetic
+tile cannot set a CO-9 score. DerivedRoofline,
+measured_hardware_claims_permitted=false.
