@@ -1070,3 +1070,19 @@ Predict under 900 s for issuance and synchronization. This probe cannot
 score CO-9 because it reuses a registration and previously regenerated
 captures with a separate clock. DerivedRoofline,
 measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Schedule the 33 ranges
+
+The full six-lane reissue of all 336 tiles took 650.81 s. This
+excludes generation. At 3,694.70 total worker-seconds an ideal
+six-way split needs at least 615.78 s. The single biggest scheduling
+question is whether eleven workers can sustain higher device occupancy
+and avoid the final partial wave. The same work at eleven lanes would
+take at least 335.88 s if there were no additional contention.
+Measured device utilization averaged 77.49% and processor and memory
+traffic may cap useful overlap. Test eleven complete layers at a time
+against two waves of six and five on the same captured rows. Predict
+less than 190 s at eleven and under 64 GiB of sampled GPU memory.
+Avoid changing the default based on a partial run. DerivedRoofline,
+measured_hardware_claims_permitted=false.
+
