@@ -382,13 +382,14 @@ impl Driver {
         weights: &[i8],
         plan: &super::DiagonalPlan,
         out: &mut [u8],
+        lengths: &mut [usize],
     ) -> Result<(), DeviceError> {
         self.run_with(
             lanes,
             weights,
             out,
             (Kernel::PackedDiagonals, plan.shape, plan.packed),
-            |bytes| plan.valid_blocks(bytes),
+            |bytes| plan.valid_blocks(bytes, lengths),
             &plan.table,
             0,
         )

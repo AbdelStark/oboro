@@ -276,12 +276,22 @@ impl CudaDevice {
             out.try_reserve_exact(size)
                 .map_err(|_| DeviceError::Allocation)?;
             out.resize(size, 0);
+            let mut lengths = Vec::new();
+            lengths
+                .try_reserve_exact(positions.len())
+                .map_err(|_| DeviceError::Allocation)?;
+            lengths.resize(positions.len(), 0usize);
             self.driver
-                .packed_diagonals(lanes, weights, &plan, &mut out)?;
+                .packed_diagonals(lanes, weights, &plan, &mut out, &mut lengths)?;
             if out[size - 4] != 0 {
                 return Ok(false);
             }
-            // The driver validated every length before any payload is published.
+            // Reserve every destination before publishing the first byte.
+            for (position, len) in positions.iter_mut().zip(lengths) {
+                position
+                    .try_reserve(len)
+                    .map_err(|_| DeviceError::Allocation)?;
+            }
             plan.visit_blocks(&out[..size - 4], |i, bytes| {
                 positions[i].extend_from_slice(bytes)
             });
@@ -506,13 +516,13 @@ impl DiagonalPlan {
     }
 
     #[cfg(any(oboro_hopper_image, test))]
-    fn valid_blocks(&self, out: &[u8]) -> bool {
+    fn valid_blocks(&self, out: &[u8], lengths: &mut [usize]) -> bool {
         let Some((data, status)) = out.split_last_chunk::<4>() else {
             return false;
         };
         data.len() == self.cells * 4
             && match u32::from_le_bytes(*status) {
-                0 => self.visit_blocks(data, |_, _| {}),
+                0 => self.visit_blocks(data, |i, block| lengths[i] += block.len()),
                 1 => true, // Retry uncompressed. None of the records will be read.
                 _ => false,
             }
@@ -746,20 +756,22 @@ mod tests {
             out[at + 4..at + 4 + pitch].fill(i as u8);
             at += 1024 * pitch;
         }
-        assert!(plan.valid_blocks(&out));
+        let mut sizes = [0; 2];
+        assert!(plan.valid_blocks(&out, &mut sizes));
+        assert_eq!(sizes, [4, 6]);
         let mut joined = [Vec::<u8>::new(), Vec::new()];
         assert!(plan.visit_blocks(&out[..end], |i, block| joined[i].extend_from_slice(block)));
         assert_eq!(joined[0], [0, 0, 1, 1]);
         assert_eq!(joined[1], [2, 2, 2, 3, 3, 3]);
-        assert!(!plan.valid_blocks(&out[1..]));
+        assert!(!plan.valid_blocks(&out[1..], &mut [0; 2]));
         for size in [0u32, 2, 3072 - 3, u32::MAX] {
             out[end - 3072..end - 3068].copy_from_slice(&size.to_le_bytes());
-            assert!(!plan.valid_blocks(&out));
+            assert!(!plan.valid_blocks(&out, &mut [0; 2]));
         }
         out[end] = 1;
-        assert!(plan.valid_blocks(&out));
+        assert!(plan.valid_blocks(&out, &mut [0; 2]));
         out[end + 1] = 1;
-        assert!(!plan.valid_blocks(&out));
+        assert!(!plan.valid_blocks(&out, &mut [0; 2]));
         plan.work = 8;
         assert!(!plan.enable_packing(2, &[1, 2]).unwrap());
         plan.work = 0;

@@ -900,19 +900,34 @@ mod tests {
                 6 => 32,
                 _ => 48,
             } + r % 16;
-            // The second group ties Raw and PFOR at 33 bytes. In the
-            // third, PFOR low 0 and low 1 tie at 82 bytes.
-            let first = [
-                match i / 256 {
-                    1 if r < 30 => -1,
-                    2 if r < 126 => -3,
-                    _ => 0,
-                },
-                unzigzag(128 + (r % 128) as u32) as i8,
-                if r == 17 { -1 } else { 0 },
-                if r < 40 { 127 } else { 0 },
-                unzigzag(z as u32) as i8,
-            ];
+            // Group two ties Raw/PFOR/Rice, PFOR low 0/1, PFOR/Rice,
+            // Rice k0/k1 and Raw/PFOR respectively. Group three tests
+            // escapes of width zero and one and the bitmap crossover.
+            let fixed =
+                |m: u32, n: usize, h: usize| unzigzag(if r < n { m } else { (r % h) as u32 }) as i8;
+            let first = match i / 256 {
+                0 => [
+                    0,
+                    unzigzag(128 + (r % 128) as u32) as i8,
+                    if r == 17 { -1 } else { 0 },
+                    if r < 40 { 127 } else { 0 },
+                    unzigzag(z as u32) as i8,
+                ],
+                1 => [
+                    fixed(1, 92, 8),
+                    fixed(5, 126, 1),
+                    fixed(1, 74, 13),
+                    fixed(6, 34, 3),
+                    fixed(1, 30, 1),
+                ],
+                _ => [
+                    fixed(8, 1, 3),
+                    fixed(9, 1, 3),
+                    fixed(254, 30, 1),
+                    fixed(254, 31, 1),
+                    0,
+                ],
+            };
             for (p, value) in first.into_iter().enumerate() {
                 let at = p * plane + i * k;
                 weights[at] = value;
@@ -952,11 +967,11 @@ mod tests {
             assert_eq!(tag.div_ceil(32), mode);
             read(&mut cur, 256, 1).unwrap();
         }
-        assert_eq!(cur.remaining_bytes()[0], 1);
-        for _ in 0..5 {
+        for tag in [3, 65, 66, 97, 1, 97, 97, 33, 65, 0] {
+            assert_eq!(cur.remaining_bytes()[0], tag);
             read(&mut cur, 256, 1).unwrap();
         }
-        assert_eq!(cur.remaining_bytes()[0], TAG_PFOR_BMP_BASE);
+        assert_eq!(cur.remaining(), 0);
         let old = positions.clone();
         let short = &weights[..weights.len() - k];
         assert!(!gpu
