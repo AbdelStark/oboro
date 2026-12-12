@@ -956,3 +956,17 @@ per revision combines both changes. It measures the entire verifier
 and cannot isolate the first-pass prediction. The result qualifies
 the receiver only. No prover rung. Profile the two product trees and
 the host query buffers next.
+
+### 2026-12-12 · Diagnostic, split the post-change rounding cost
+
+The full published profile predates the new allocator, segmented counts,
+batch inversion and 64-bit reductions. Instrument one authenticated layer
+of the composed issuer, on a separate diagnostic branch. Predict at least
+one third of its 36.69 s rounding time is in sequential product descents
+and at least one fifth in unified setup and rounds. Eliminating rounding
+entirely can save no more than 36.69 / 69.28 of the first layer (2.13×).
+Record host wall time at device boundaries, including any waits. Split
+the descent by layer depth and the unified prover by stage before
+choosing the next change. No CO-9 inference. DerivedRoofline,
+measured_hardware_claims_permitted=false.
+
