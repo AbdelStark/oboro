@@ -459,3 +459,17 @@ The skill's 100x rung remains open. All estimates below are
   single-matrix views. Detect all 256 nonfinite BF16 encodings in
   the mandatory upward L2 norm pass to avoid a second 15.0 GB scan.
   Preserve mandatory pre-inference rejection on all generator routes.
+- Fused product 2e5c301 reduced driver-mock launches 907 → 582 at
+  h=27 as predicted. All four images pass compile checks. The independent
+  12-session pthread replay passed on 7364ed6 before fusion. The new
+  decode setup 375132f classifies all nonfinites and drops the separate
+  validation read to 12,036,096 bytes in the traffic model. Hardware
+  execution and score remain unverified.
+- Fresh salt hypothesis. The fixed-salt fixture bypasses HMAC. A
+  preliminary M4 Max OS draw for 4,194,304 salts took 3,701 ms. A
+  336-tile serialized session at that rate would spend over 1,200 s
+  on L0 entropy alone (DerivedRoofline, measured_hardware_claims_permitted=false).
+  Cache HMAC pad states only within each 16 MiB key epoch and evaluate
+  disjoint counters in four-way SHA-512 on at most 16 CPU lanes. Aim
+  below 370 ms per 256 MiB at unchanged output, scrubbing and fail-closed
+  rekey boundaries. No new randomness construction or device key access.
