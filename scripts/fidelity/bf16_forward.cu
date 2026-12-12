@@ -2148,24 +2148,27 @@ __global__ void rope_append_kv_kernel(const uint16_t *q, int ldq, const uint16_t
     }
 }
 
-// Fused SMEM GQA-4 Flash-Style Exact-Certified Attention (zero work HBM buffer, 4x less KV
-// HBM traffic, single launch for Scores + Softmax + PV). Grid: dim3(8, rows), Block: 256.
-// All early returns (invalid n, n == 1) are CTA-uniform; zero divergence around __syncthreads().
-// Keep the register budget for five resident CTAs when accumulating four PV dots per lane.
-__global__ __launch_bounds__(256, 5)
-void flash_attention_gqa4_kernel(const uint16_t *q_rot, int ldq, const uint16_t *keys,
-                                 const uint16_t *values, long kv_stride, const uint16_t *scale,
-                                 const uint16_t *exp_table, uint16_t *output, int ldo,
-                                 uint32_t *unresolved_flags, const int *req_ids,
-                                 const int *key_counts, const int *n_dev, int capacity) {
-    __shared__ uint16_t smem_scores[4][1024];
+// Fused QK, exact softmax and PV. Prefill shares each KV load across four
+// query heads. Decode exposes all 32 query heads as independent CTAs, keeping
+// the four readers of each KV head adjacent in the grid. No HBM workspace.
+template <int Heads>
+__global__ __launch_bounds__(256, Heads == 4 ? 5 : 3)
+void flash_attention_kernel(const uint16_t *q_rot, int ldq, const uint16_t *keys,
+                            const uint16_t *values, long kv_stride, const uint16_t *scale,
+                            const uint16_t *exp_table, uint16_t *output, int ldo,
+                            uint32_t *unresolved_flags, const int *req_ids,
+                            const int *key_counts, const int *n_dev, int capacity) {
+    __shared__ uint16_t smem_scores[Heads][1024];
     // Keep exp words immutable while peers write probabilities. A rare
     // midpoint comparison needs the entire denominator, including tiny tails.
-    __shared__ uint16_t smem_exps[4][1024];
-    __shared__ double smem_red[4][2];
-    __shared__ double smem_stat[4];
+    __shared__ uint16_t smem_exps[Heads][1024];
+    static_assert(Heads == 1 || Heads == 4);
+    constexpr int width = 256 / Heads;
+    __shared__ double smem_red[Heads][width / 32];
+    __shared__ double smem_stat[Heads];
 
-    int kv_head = blockIdx.x;
+    size_t q_head = size_t(blockIdx.x) * Heads;
+    size_t kv_head = q_head / 4;
     int row = blockIdx.y;
     int tid = threadIdx.x;
     int b = req_ids ? req_ids[row] : row;
@@ -2177,19 +2180,18 @@ void flash_attention_gqa4_kernel(const uint16_t *q_rot, int ldq, const uint16_t 
     }
 
     const uint16_t *k_kv =
-        keys + size_t(b) * size_t(kv_stride) + size_t(kv_head) * size_t(capacity) * 128;
+        keys + size_t(b) * size_t(kv_stride) + kv_head * size_t(capacity) * 128;
     const uint16_t *v_kv =
-        values + size_t(b) * size_t(kv_stride) + size_t(kv_head) * size_t(capacity) * 128;
-    uint16_t *dst_kv = output + size_t(row) * size_t(ldo) + size_t(kv_head) * 512;
-
-    const uint16_t *q_kv = q_rot + size_t(row) * size_t(ldq) + size_t(kv_head) * 512;
+        values + size_t(b) * size_t(kv_stride) + kv_head * size_t(capacity) * 128;
+    uint16_t *dst_kv = output + size_t(row) * size_t(ldo) + q_head * 128;
+    const uint16_t *q_kv = q_rot + size_t(row) * size_t(ldq) + q_head * 128;
 
     // CTA-uniform position == 0 fast path: certify q·k[0] finite/in-range (matching
     // canonical_ops.py) and bit-exact copy v[0] preserving -0.0 (0x8000).
     if (n == 1) {
         int warp = tid >> 5;
         int lane = tid & 31;
-        if (warp < 4) {
+        if (warp < Heads) {
             FlashAttentionDot dot;
             dot.add(q_kv[warp * 128 + lane], k_kv[lane]);
             dot.add(q_kv[warp * 128 + lane + 32], k_kv[lane + 32]);
@@ -2204,39 +2206,42 @@ void flash_attention_gqa4_kernel(const uint16_t *q_rot, int ldq, const uint16_t 
         if (tid < 128) {
             uint16_t vw = v_kv[tid];
             if ((vw & 0x7f80u) == 0x7f80u) atomicExch(unresolved, 1u);
-            dst_kv[0 * 128 + tid] = vw;
-            dst_kv[1 * 128 + tid] = vw;
-            dst_kv[2 * 128 + tid] = vw;
-            dst_kv[3 * 128 + tid] = vw;
+#pragma unroll
+            for (int g = 0; g < Heads; ++g) dst_kv[g * 128 + tid] = vw;
         }
         return;
     }
 
-    // Stage 0: Q is dead at the barrier after stage 1. Its four heads
-    // borrow the first 128 columns of the later exponential workspace.
-    auto &smem_q = smem_exps;
-    for (int i = tid; i < 512; i += 256) smem_q[i >> 7][i & 127] = q_kv[i];
-    __syncthreads();
-
-    // Stage 1: GQA-4 shared-K Q*K^T scores -> smem_scores[4][0..n-1] (reads K once for 4 heads).
+    // Decode keeps four Q words per lane throughout the key loop. Prefill
+    // borrows the later exponential workspace until all QK dots finish.
     int warp = tid >> 5;
     int lane = tid & 31;
+    auto &smem_q = smem_exps;
+    uint16_t qfrag[4] = {};
+    if constexpr (Heads == 1) {
+#pragma unroll
+        for (int i = 0; i < 4; ++i) qfrag[i] = q_kv[32 * i + lane];
+    } else {
+        for (int i = tid; i < Heads * 128; i += 256) smem_q[i >> 7][i & 127] = q_kv[i];
+        __syncthreads();
+    }
+
+    // Stage 1. Read each key once per CTA.
     for (int pos = warp; pos < n; pos += 8) {
         const uint16_t *kp = k_kv + size_t(pos) * 128;
-        uint16_t kw0 = kp[lane];
-        uint16_t kw1 = kp[lane + 32];
-        uint16_t kw2 = kp[lane + 64];
-        uint16_t kw3 = kp[lane + 96];
+        uint16_t kw[4];
 #pragma unroll
-        for (int g = 0; g < 4; ++g) {
+        for (int i = 0; i < 4; ++i) kw[i] = kp[32 * i + lane];
+#pragma unroll
+        for (int g = 0; g < Heads; ++g) {
+            const uint16_t *query = Heads == 1 ? q_kv : smem_q[g];
             FlashAttentionDot dot;
-            dot.add(smem_q[g][lane], kw0);
-            dot.add(smem_q[g][lane + 32], kw1);
-            dot.add(smem_q[g][lane + 64], kw2);
-            dot.add(smem_q[g][lane + 96], kw3);
+#pragma unroll
+            for (int i = 0; i < 4; ++i)
+                dot.add(Heads == 1 ? qfrag[i] : query[32 * i + lane], kw[i]);
             dot.reduce_warp();
             if (lane == 0) {
-                uint16_t word = dot.resolved(smem_q[g], kp, 1, 128);
+                uint16_t word = dot.resolved(query, kp, 1, 128);
                 if ((word & 0x7fffu) > 0x7f7fu) {
                     atomicExch(unresolved, 1u);
                     word = 0u;
@@ -2247,24 +2252,30 @@ void flash_attention_gqa4_kernel(const uint16_t *q_rot, int ldq, const uint16_t 
     }
     __syncthreads();
 
-    // Stage 2: In-SMEM exact certified softmax (4 heads x 64 threads/head in parallel, 0 HBM).
-    int gh = tid >> 6;
-    int gt = tid & 63;
+    // Stage 2. The relative-error enclosure covers any reduction order
+    // of these n nonnegative terms. Keep all exp words for midpoint ties.
+    int gh = tid / width;
+    int gt = tid % width;
     int gwarp = gt >> 5;
     int glane = gt & 31;
 
     double peak = -CUDART_INF;
-    for (int j = gt; j < n; j += 64) peak = fmax(peak, widen(smem_scores[gh][j]));
+    for (int j = gt; j < n; j += width) peak = fmax(peak, widen(smem_scores[gh][j]));
 #pragma unroll
     for (int step = 16; step; step /= 2) peak = fmax(peak, __shfl_down_sync(0xffffffffu, peak, step));
     if (glane == 0) smem_red[gh][gwarp] = peak;
     __syncthreads();
-    if (gt == 0) smem_stat[gh] = fmax(smem_red[gh][0], smem_red[gh][1]);
+    if (gt == 0) {
+        peak = smem_red[gh][0];
+#pragma unroll
+        for (int i = 1; i < width / 32; ++i) peak = fmax(peak, smem_red[gh][i]);
+        smem_stat[gh] = peak;
+    }
     __syncthreads();
     peak = smem_stat[gh];
 
     double total = 0.0;
-    for (int j = gt; j < n; j += 64) {
+    for (int j = gt; j < n; j += width) {
         double shift = __dadd_rn(widen(smem_scores[gh][j]), -peak);
         uint16_t e;
         if (!(shift <= 0.0)) {
@@ -2289,11 +2300,16 @@ void flash_attention_gqa4_kernel(const uint16_t *q_rot, int ldq, const uint16_t 
         total = __dadd_rn(total, __shfl_down_sync(0xffffffffu, total, step));
     if (glane == 0) smem_red[gh][gwarp] = total;
     __syncthreads();
-    if (gt == 0) smem_stat[gh] = __dadd_rn(smem_red[gh][0], smem_red[gh][1]);
+    if (gt == 0) {
+        total = smem_red[gh][0];
+#pragma unroll
+        for (int i = 1; i < width / 32; ++i) total = __dadd_rn(total, smem_red[gh][i]);
+        smem_stat[gh] = total;
+    }
     __syncthreads();
     total = smem_stat[gh];
 
-    for (int j = gt; j < n; j += 64) {
+    for (int j = gt; j < n; j += width) {
         double ratio = __ddiv_rn(widen(smem_exps[gh][j]), total);
         double margin = __dmul_ru(8.0 * (n + 2) * 0x1p-53, ratio);
         uint16_t lo = round_bf16(fmax(0.0, __dsub_rd(ratio, margin)));
@@ -2304,18 +2320,17 @@ void flash_attention_gqa4_kernel(const uint16_t *q_rot, int ldq, const uint16_t 
     }
     __syncthreads();
 
-    // Stage 3: each half-warp reads one 32-byte V sector and uses it
-    // across all four heads. Pair even and odd positions once at the end,
-    // avoiding shared V tiles and two CTA barriers per 16 positions.
+    // Stage 3. Each half-warp reads one 32-byte V sector. Pair even
+    // and odd positions once at the end.
     int dim_j = warp * 16 + (lane & 15);
-    FlashAttentionDot pv[4];
+    FlashAttentionDot pv[Heads];
     for (int pos = lane >> 4; pos < n; pos += 2) {
         uint16_t vw = v_kv[pos * 128 + dim_j];
 #pragma unroll
-        for (int g = 0; g < 4; ++g) pv[g].add(smem_scores[g][pos], vw);
+        for (int g = 0; g < Heads; ++g) pv[g].add(smem_scores[g][pos], vw);
     }
 #pragma unroll
-    for (int g = 0; g < 4; ++g) {
+    for (int g = 0; g < Heads; ++g) {
         pv[g].merge_down(16);
         if (lane < 16) {
             uint16_t word = pv[g].resolved(smem_scores[g], v_kv + dim_j, 128, n);
@@ -3085,7 +3100,16 @@ extern "C" int oboro_bf16_flash_attention(const uint16_t *q_rot, int ldq, const 
         kv_stride < 8L * capacity * 128 || rows < 1 || rows > 65535 || capacity < 1 ||
         capacity > 1024)
         return cudaErrorInvalidValue;
-    flash_attention_gqa4_kernel<<<dim3(8, rows), 256, 0, stream>>>(
+    // Build with -DOBORO_DECODE_GQA4 to compare four-head KV sharing on hardware.
+#ifndef OBORO_DECODE_GQA4
+    if (decode_mode) {
+        flash_attention_kernel<1><<<dim3(32, rows), 256, 0, stream>>>(
+            q_rot, ldq, keys, values, kv_stride, scale, exp_table, output, ldo, unresolved_flags,
+            nullptr, nullptr, n_dev, capacity);
+        return cudaGetLastError();
+    }
+#endif
+    flash_attention_kernel<4><<<dim3(8, rows), 256, 0, stream>>>(
         q_rot, ldq, keys, values, kv_stride, scale, exp_table, output, ldo, unresolved_flags,
         req_ids, key_counts, n_dev, capacity);
     return cudaGetLastError();

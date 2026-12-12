@@ -24,7 +24,7 @@ else:
 
 FIDELITY = Path(__file__).resolve().parents[1] / "fidelity"
 
-MODEL = r"""
+LANES = r"""
 #include "bf16_forward.cu"
 #undef __launch_bounds__
 #define __launch_bounds__(n,b)
@@ -47,6 +47,9 @@ static double __shfl_xor_sync(unsigned, double v, int stride) {
     warp_barrier();
     return r;
 }
+"""
+
+MODEL = r"""
 static unsigned __shfl_sync(unsigned mask, unsigned v, int src) {
     return __shfl_xor_sync(mask, v, (threadIdx.x % 32) ^ src);
 }
@@ -92,7 +95,7 @@ static void mma(double (&d)[4], const double (&ab)[12]) {
 LAUNCH = r"""
 extern "C" int run(int k, int tiles, int paired, const uint16_t *w, const uint16_t *x,
                    uint16_t *a, uint16_t *b, uint16_t *c, const uint16_t *silu, uint32_t *err) {
-    static CtaPool pool(256);
+    CtaPool pool(256);
     g_active = &pool;
     for (auto &warp : warps) pthread_barrier_init(&warp, nullptr, 32);
     int n = tiles * (paired ? 8 : 16), pitch = n + 3;
@@ -133,19 +136,23 @@ def build_model(directory):
     assert "{%0,%1,%2,%3}, {%4,%5,%6,%7,%8,%9,%10,%11}, {%12,%13,%14,%15}, {%0,%1,%2,%3}" in kernel
     kernel = re.sub(r'asm volatile\("mma\..*?\);', "mma(d, {" + ", ".join(operands) + "});",
                     kernel, flags=re.S)
+    run = compile_lanes(directory, MODEL + kernel + LAUNCH).run
+    run.argtypes = [ct.c_int] * 3 + [ct.c_void_p] * 7
+    run.restype = ct.c_int
+    return run
+
+
+def compile_lanes(directory, body):
     pool = lanes.sc.HARNESS_CPP.split('#include "carry_collapse_sumcheck.cuh"')[0]
     if sys.platform == "darwin":
         pool = lanes.DARWIN_BARRIERS + pool
     path = Path(directory) / "decode.cpp"
-    path.write_text(pool + MODEL + kernel + LAUNCH)
+    path.write_text(pool + LANES + body)
     library = path.with_suffix(".so")
     subprocess.run(["c++", "-std=c++17", "-O2", "-ffp-contract=off", "-fno-strict-aliasing",
                     "-pthread", "-shared", "-fPIC", "-I", str(FIDELITY), str(path),
                     "-o", str(library)], check=True)
-    run = ct.CDLL(str(library)).run
-    run.argtypes = [ct.c_int] * 3 + [ct.c_void_p] * 7
-    run.restype = ct.c_int
-    return run
+    return ct.CDLL(str(library))
 
 
 @unittest.skipUnless(shutil.which("c++"), "C++17 compiler required")

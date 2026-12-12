@@ -837,6 +837,39 @@ class DeviceTests(unittest.TestCase):
                     )
                 np.testing.assert_array_equal(self.host(out_d)[b], self.host(want_row)[:4096], (n, b))
 
+    def test_flash_attention_decode_request_and_group_order(self):
+        p, torch = self.gen.ptr, self.torch
+        n, capacity = 513, 521
+        q = np.zeros((5, 8, 4, 128), dtype=np.uint16)
+        k = np.zeros((5, 8, capacity, 128), dtype=np.uint16)
+        v = np.zeros_like(k)
+        k[:, :, n:] = v[:, :, n:] = 0x7FC0
+        # A single score exceeds its peers by >128, giving exact unit
+        # probability on the selected key. Each of the 160 heads has a tag.
+        tags = np.arange(0x3F00, 0x3F00 + 160, dtype=np.uint16).reshape(5, 8, 4, 1)
+        for g, pos in enumerate((0, 31, 255, n - 1)):
+            q[:, :, g, g] = 0x3F80
+            k[:, :, pos, g] = 0x4500
+            v[:, :, pos] = tags[:, :, g]
+        dq, dk, dv = self.dev(q), self.dev(k), self.dev(v)
+        scale, exp = self.dev(ops._score_scale()), self.dev(ops._unaries()[0])
+        out = torch.empty_like(dq)
+        flags = torch.zeros(5, dtype=torch.int32, device="cuda")
+        count = torch.tensor([n], dtype=torch.int32, device="cuda")
+
+        def run():
+            self.k.flash_attention(
+                p(dq), 4096, p(dk), p(dv), dk.stride(0), p(scale), p(exp),
+                p(out), 4096, p(flags), None, None, p(count), capacity, 5, self.stream,
+            )
+
+        run()
+        self.assertEqual(flags.tolist(), [0] * 5)
+        np.testing.assert_array_equal(self.host(out), np.broadcast_to(tags, q.shape))
+        dv[3, 5, 511, 127] = 0x7FC0  # Zero probability still checks finite inputs.
+        run()
+        self.assertEqual(flags.tolist(), [0, 0, 0, 1, 0])
+
     def test_flash_attention_exact_boundaries_match_generator_fallback(self):
         p, torch = self.gen.ptr, self.torch
         n = 8

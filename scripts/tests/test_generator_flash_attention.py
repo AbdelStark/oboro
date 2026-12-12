@@ -600,12 +600,15 @@ class GeneratorFlashAttentionHostTests(unittest.TestCase):
     def test_smem_footprint_and_no_work_hbm_buffer_regression(self):
         cu_src = (REPO_ROOT / "scripts/fidelity/bf16_forward.cu").read_text()
         self.assertIn("auto &smem_q = smem_exps;", cu_src)
-        self.assertIn("__shared__ uint16_t smem_scores[4][1024];", cu_src)
-        self.assertIn("__shared__ uint16_t smem_exps[4][1024];", cu_src)
+        self.assertIn("__shared__ uint16_t smem_scores[Heads][1024];", cu_src)
+        self.assertIn("__shared__ uint16_t smem_exps[Heads][1024];", cu_src)
+        self.assertIn("__shared__ double smem_red[Heads][width / 32];", cu_src)
+        self.assertIn("__shared__ double smem_stat[Heads];", cu_src)
         self.assertNotIn("__shared__ uint16_t smem_v", cu_src)
-        smem_bytes = 2 * 4 * 1024 * 2 + 4 * 2 * 8 + 4 * 8
-        self.assertEqual(smem_bytes, 16480)
-        self.assertLess(smem_bytes, 48 * 1024)
+        for heads, expected in ((4, 16480), (1, 4176)):
+            smem_bytes = 2 * heads * 1024 * 2 + (256 // 32) * 8 + heads * 8
+            self.assertEqual((smem_bytes + 15) & ~15, expected)
+            self.assertLess(smem_bytes, 48 * 1024)
 
         py_src = (REPO_ROOT / "scripts/llama31-device-generate.py").read_text()
         self.assertNotIn("self.work =", py_src)
