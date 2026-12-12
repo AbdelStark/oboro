@@ -1057,6 +1057,54 @@ class GpuFusedFftMerkleExecutableTests(unittest.TestCase):
         self.assertEqual(self.run_witness_tile(
             tile, salts, out, indices, selected, source, rows, 8, first, active, live, len(indices)), 1)
 
+    def test_witness_zero_blocks_keep_every_round_and_live_word(self):
+        n = 8
+        indices = (ctypes.c_uint32 * 3)(n - 1, 0, n - 1)
+        salts = bytes(64) + b"\xff" * 64 + bytes(range(192)) * 2
+        salt_buf = (ctypes.c_uint8 * len(salts)).from_buffer_copy(salts)
+        for live in (1, 2, 3, 5, 9, 15, 16, 27, 28, 31, 32, 33, 63, 64, 65,
+                     95, 96, 97, 129, 191, 192, 257, 288, 513, 680):
+            rows = 1 << (live - 1).bit_length()
+            source = 0 if live & 1 else 0xffffffff
+            # Each column is zero apart from a possible final live word.
+            # Vary that word on both sides of full block and tile boundaries.
+            last = (0, 1, M31_PRIME - 1, 0x01020304, 0, 7, 0, M31_PRIME - 2)
+            for step in (32, 128):
+                out = (ctypes.c_uint8 * (n * 64))()
+                selected = (ctypes.c_uint32 * (live * len(indices)))()
+                for first in range(0, live, step):
+                    active = min(step, live - first)
+                    tile = (ctypes.c_uint32 * (active * n))()
+                    if first + active == live:
+                        tile[-n:] = last
+                    args = (tile, salt_buf, out, indices, selected, source, rows, 3, first,
+                            active, live, len(indices))
+                    self.assertEqual(self.run_witness_tile(*args), 0)
+                for col in range(n):
+                    header = struct.pack("<10sIIQ64s38x", b"OBORO-VZP1", source, rows, col,
+                                         salts[64 * col:64 * (col + 1)])
+                    body = bytearray(rows * 4)
+                    struct.pack_into("<I", body, 4 * (live - 1), last[col])
+                    self.assertEqual(bytes(out[64 * col:64 * (col + 1)]),
+                                     hashlib.sha512(header + body).digest(), (live, step, col))
+                self.assertEqual(list(selected[live - 1::live]), [last[i] for i in indices])
+                tile[-1] = M31_PRIME
+                self.assertEqual(self.run_witness_tile(*args), 1)
+
+    def test_witness_rejects_malformed_row_boundaries(self):
+        tile = (ctypes.c_uint32 * (64 * 8))()
+        salts = (ctypes.c_uint8 * (8 * 64))()
+        out = (ctypes.c_uint8 * (8 * 64))()
+        indices = (ctypes.c_uint32 * 1)(0)
+        selected = (ctypes.c_uint32 * 64)()
+        for rows, first, active, live in (
+            (0, 0, 1, 1), (33, 0, 33, 33), (63, 0, 32, 32), (32, 0, 32, 33),
+            (64, 0, 0, 33), (64, 1, 32, 33), (64, 0, 31, 33), (64, 32, 2, 33),
+        ):
+            self.assertEqual(self.run_witness_tile(
+                tile, salts, out, indices, selected, 1, rows, 3, first, active, live, 1), 1)
+            self.assertEqual(bytes(out), bytes(len(out)))
+
     def test_sha512_coalesced_leaves_and_fused_subtree_exact_fips180_4(self):
         rng = random.Random(20261214)
 

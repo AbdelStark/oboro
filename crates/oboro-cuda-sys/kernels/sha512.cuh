@@ -35,14 +35,29 @@ __device__ __forceinline__ uint64_t rotr(uint64_t x, unsigned shift) {
     return (x >> shift) | (x << (64 - shift));
 }
 
-// With an unrolled round index, each lane's sixteen schedule words stay in registers.
+// Rotate through all eight working variables per unrolled group.
+template<unsigned Unroll, class NextWord>
+__device__ __forceinline__ void rounds(uint64_t (&state)[8], const NextWord &next_word) {
+    uint64_t a = state[0], b = state[1], c = state[2], d = state[3];
+    uint64_t e = state[4], f = state[5], g = state[6], h = state[7];
+    #pragma unroll Unroll
+    for (unsigned i = 0; i < 80; ++i) {
+        const uint64_t sum1 = rotr(e, 14) ^ rotr(e, 18) ^ rotr(e, 41);
+        const uint64_t t1 = h + sum1 + ((e & f) ^ (~e & g)) + constants[i] + next_word(i);
+        const uint64_t sum0 = rotr(a, 28) ^ rotr(a, 34) ^ rotr(a, 39);
+        const uint64_t t2 = sum0 + ((a & b) ^ (a & c) ^ (b & c));
+        h = g; g = f; f = e; e = d + t1;
+        d = c; c = b; b = a; a = t1 + t2;
+    }
+    state[0] += a; state[1] += b; state[2] += c; state[3] += d;
+    state[4] += e; state[5] += f; state[6] += g; state[7] += h;
+}
+
+// Fully unroll nonconstant schedules so all 16 words stay in registers.
 template<class ReadWord>
 __device__ __forceinline__ void compress(uint64_t (&state)[8], const ReadWord &word) {
     uint64_t w[16];
-    uint64_t a = state[0], b = state[1], c = state[2], d = state[3];
-    uint64_t e = state[4], f = state[5], g = state[6], h = state[7];
-    #pragma unroll
-    for (unsigned i = 0; i < 80; ++i) {
+    rounds<80>(state, [&](unsigned i) {
         const unsigned j = i & 15;
         if (i < 16) {
             w[j] = word(i);
@@ -51,15 +66,8 @@ __device__ __forceinline__ void compress(uint64_t (&state)[8], const ReadWord &w
             w[j] += (rotr(x, 1) ^ rotr(x, 8) ^ (x >> 7))
                   + w[(i - 7) & 15] + (rotr(y, 19) ^ rotr(y, 61) ^ (y >> 6));
         }
-        const uint64_t sum1 = rotr(e, 14) ^ rotr(e, 18) ^ rotr(e, 41);
-        const uint64_t t1 = h + sum1 + ((e & f) ^ (~e & g)) + constants[i] + w[j];
-        const uint64_t sum0 = rotr(a, 28) ^ rotr(a, 34) ^ rotr(a, 39);
-        const uint64_t t2 = sum0 + ((a & b) ^ (a & c) ^ (b & c));
-        h = g; g = f; f = e; e = d + t1;
-        d = c; c = b; b = a; a = t1 + t2;
-    }
-    state[0] += a; state[1] += b; state[2] += c; state[3] += d;
-    state[4] += e; state[5] += f; state[6] += g; state[7] += h;
+        return w[j];
+    });
 }
 
 template<class ReadByte>
@@ -167,6 +175,12 @@ extern "C" __global__ __launch_bounds__(128) void oboro_sha512_witness_tile_sm90
     using namespace oboro_sha512;
     const uint32_t col = blockIdx.x * blockDim.x + threadIdx.x;
     if (col >= n) return;
+    if (!rows || (rows & (rows - 1u)) || live > rows || first >= live ||
+        !active || active > live - first || (first & 31u) ||
+        (active != live - first && (active & 31u))) {
+        asm volatile("trap;");
+        return;
+    }
     uint32_t *digest = out + 16ull * col;
     uint64_t state[8];
     if (first == 0) {
@@ -182,6 +196,13 @@ extern "C" __global__ __launch_bounds__(128) void oboro_sha512_witness_tile_sm90
     // rows is dyadic. Its tail is empty or at most 16 cells, so the
     // length always fits in the same block as the padding bit.
     for (uint32_t base = 0; base < words + static_cast<unsigned>(last); base += 32u) {
+        // A complete implicit block has an all-zero SHA-512 schedule.
+        // The public row counts decide this. Every live word is still checked,
+        // and the evolving chaining state still goes through all 80 rounds.
+        if (base >= active && words - base >= 32u) {
+            rounds<8>(state, [](unsigned) -> uint64_t { return 0; });
+            continue;
+        }
         compress(state, [&](unsigned i) -> uint64_t {
             if (i == 15u && base + 32u > words) return 1024ull + 32ull * rows;
             const auto part = [&](unsigned r) -> uint32_t {
