@@ -26,6 +26,7 @@ struct session {
     CUfunction cc_expand_eq, cc_eval_m31_cols, cc_fold_ext16, cc_fold_m31_to_ext16;
     CUfunction cc_unified_cubic, cc_gkr_leaf_join, cc_gkr_layer_join;
     CUfunction cc_gkr_cubic, cc_gkr_leaf_message, cc_gkr_leaf_fold0, cc_quad_round;
+    CUfunction cc_gkr_eq_prefix, cc_gkr_fold;
     __typeof__(&cuInit) init;
     __typeof__(&cuDeviceGet) device;
     __typeof__(&cuDeviceGetAttribute) attr;
@@ -218,6 +219,8 @@ int oboro_hopper_open(int ordinal, const unsigned char *image, void **handle, ui
         && checked_function(s, &s->cc_gkr_layer_join, "oboro_cc_gkr_layer_join_sm90")
         && checked_function(s, &s->cc_gkr_cubic, "oboro_cc_gkr_cubic_sm90")
         && checked_function(s, &s->cc_gkr_leaf_message, "oboro_cc_gkr_leaf_message_sm90")
+        && checked_function(s, &s->cc_gkr_eq_prefix, "oboro_cc_gkr_eq_prefix_sm90")
+        && checked_function(s, &s->cc_gkr_fold, "oboro_cc_gkr_fold_sm90")
         && checked_function(s, &s->cc_gkr_leaf_fold0, "oboro_cc_gkr_leaf_fold0_sm90")
         && checked_function(s, &s->cc_quad_round, "oboro_cc_quad_round_sm90")) result = OK;
     int restored = restore(s, previous);
@@ -679,8 +682,9 @@ static CUresult dispatch(struct session *s, uint32_t op, CUdeviceptr b[5], const
     }
     case CC_EXPAND_EQ: {
         // The resident GKR leaf layer reaches 26 variables (64-bit indexing).
-        if (x == 0u || x > 26u) return CUDA_ERROR_INVALID_VALUE;
-        for (uint32_t stage = 0u; stage < x; ++stage) {
+        // y is the number of stages already expanded by the resident prefix.
+        if (x == 0u || x > 26u || y >= x) return CUDA_ERROR_INVALID_VALUE;
+        for (uint32_t stage = y; stage < x; ++stage) {
             CUdeviceptr r_ptr = b[0] + (uint64_t)stage * 16ull * sizeof(uint32_t);
             uint32_t stride = stage == 0u ? 0u : (1u << stage);
             unsigned blocks = stage == 0u ? 1u : grid(((uint64_t)stride + 127ull) / 128ull);
