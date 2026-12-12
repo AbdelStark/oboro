@@ -1875,10 +1875,11 @@ mod end_to_end_nc {
             tree,
             columns,
         } = registered_planes(w, K, packed);
-        let x: Vec<_> = (0..13)
+        // The small window uses four coordinates of the shared five.
+        let x: Vec<_> = (0..9)
             .map(|p| {
                 let mut a = vec![0; K];
-                a[..if p < 7 { 1 } else { K }].fill(0x437f);
+                a[..if p < 5 { 1 } else { K }].fill(0x437f);
                 a
             })
             .collect();
@@ -1890,9 +1891,9 @@ mod end_to_end_nc {
                     .collect()
             })
             .collect();
-        let d: Vec<_> = (0..13)
+        let d: Vec<_> = (0..9)
             .map(|p| {
-                let n = if p < 7 { 1 } else { K as i32 };
+                let n = if p < 5 { 1 } else { K as i32 };
                 [127 * 127, 254, 1, -127 * 127, -254, -1, 0, 0, 0].map(|v| v * n)
             })
             .collect();
@@ -1928,27 +1929,30 @@ mod end_to_end_nc {
             obry: frame,
             pinned_obry_digest: obry_v2_frame_digest(frame),
         }];
-        let verify =
-            |r: &[u8]| anchor.verify_windowed_session_tile(&pinned, 1, r, &receipt.obpo, &limits);
+        let verify = |r: &[u8]| {
+            anchor
+                .verify_windowed_session_tile(&pinned, 1, r, &receipt.obpo, &limits)
+                .map_err(Box::new)
+        };
         let r = &receipt.obrs;
         assert_eq!(verify(r).unwrap().windows(), 2);
         let read = |at: usize| u32::from_le_bytes(r[at..at + 4].try_into().unwrap()) as usize;
         let second = 24 + read(20);
         let end = second + 4 + read(second);
-        let start = end - 6 * 2 * 4;
-        for i in 0..6 {
+        let start = end - 4 * 2 * 4;
+        for i in 0..4 {
             assert_eq!(read(start + 8 * i), 4 * i);
             assert_eq!(read(start + 8 * i + 4), (1 << 31) | (4 * i + 1));
         }
-        // Opposite-sign duplicate, live but wrong location, hole, final
-        // padded row, nonexistent carry, and a valid location with a changed sign.
+        // Opposite-sign duplicate, live but wrong location, hole, wrong
+        // carry column, nonexistent carry, and a valid location with a changed sign.
         for (at, word) in [
             (start + 4, 1u32 << 31),
             (start + 4, 2),
             (start + 4, 3),
             (end - 4, 24),
             (end - 4, 1 << 27),
-            (end - 4, 21),
+            (end - 4, 13),
         ] {
             let mut bad = r.clone();
             bad[at..at + 4].copy_from_slice(&word.to_le_bytes());
