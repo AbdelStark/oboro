@@ -1051,3 +1051,22 @@ are unverified. DerivedRoofline, measured_hardware_claims_permitted=false.
   `docs/measurements/h100-windowed-layer-probes.json`. All 11 Linux
   CI steps, three NumPy archive tests, four CUDA compilation targets
   and independent review passed for the relevant changes.
+
+### 2026-12-12 · Reissue all authenticated tiles of the 2042 session
+
+Use the existing session's registered model and five regenerated,
+independently checked captures from step 2042.30. The original honest
+replay has finished. Run the new issuer with six lanes on this same
+allocation, outside the scored trial. Keep separate storage for all
+161 new parts. Require 336 fresh openings with zero reuse. Compare all
+53,760 output frames with the frozen digest and rerun the independent
+receiver and every mutation on these new parts.
+
+Six processes over 60 tiles took 115.32 s. Scaling linearly would give
+645.79 s for 336 tiles before final partial waves, the head, I/O and
+durability. The best-case six-process bound using layer zero alone is
+69.28 × 33 / 6 ≈ 381 s before imbalance and shared-device costs.
+Predict under 900 s for issuance and synchronization. This probe cannot
+score CO-9 because it reuses a registration and previously regenerated
+captures with a separate clock. DerivedRoofline,
+measured_hardware_claims_permitted=false.
