@@ -954,23 +954,23 @@ extern "C" int oboro_bf16_flash_attention_host(
                     smem_scores[g][j] = lo;
                 }
             }
-            // Stage 3: Tiled shared-V exact-certified PV accumulation across all 4 query heads.
+            // Stage 3: combine even and odd PV sums, matching the two half-warps.
             for (int g = 0; g < 4; ++g) {
                 for (int j = 0; j < 128; ++j) {
-                    host_exact::AttentionDotHost dot;
+                    host_exact::AttentionDotHost partial[2];
                     bool nf = false;
-                    for (int p0 = 0; p0 < n; p0 += 16) {
-                        int tile_end = p0 + 16 < n ? p0 + 16 : n;
-                        for (int p = p0; p < tile_end; ++p) {
-                            uint16_t pr = smem_scores[g][p];
-                            uint16_t vw = v_kv[size_t(p) * 128 + size_t(j)];
-                            if ((pr & 0x7f80u) == 0x7f80u || (vw & 0x7f80u) == 0x7f80u) {
-                                nf = true;
-                            } else {
-                                dot.add(pr, vw);
-                            }
-                        }
+                    for (int p = 0; p < n; ++p) {
+                        uint16_t pr = smem_scores[g][p];
+                        uint16_t vw = v_kv[size_t(p) * 128 + size_t(j)];
+                        if ((pr & 0x7f80u) == 0x7f80u || (vw & 0x7f80u) == 0x7f80u)
+                            nf = true;
+                        else
+                            partial[p & 1].add(pr, vw);
                     }
+                    auto &dot = partial[0];
+                    dot.sum += partial[1].sum;
+                    if (dot.least > partial[1].least) dot.least = partial[1].least;
+                    if (dot.greatest < partial[1].greatest) dot.greatest = partial[1].greatest;
                     uint16_t word = nf ? 0xffffu : dot.rounded(n);
                     if (word == host_exact::ambiguous)
                         word = lattice::dot(smem_scores[g], v_kv + j, 128, n);
@@ -2150,13 +2150,15 @@ __global__ void attention_values_prefill(const uint16_t *work, int work_cap, con
 // Fail-closed exact-certified attention dot product catching NaN/Inf even when paired with 0.0
 // and using explicit __dadd_rn/__dmul_rn (preventing FMA contraction).
 struct FlashAttentionDot {
+    // Finite product exponents are at most 254 + 254. A larger sentinel
+    // propagates through the same max reduction, including nonfinite * 0.
+    static constexpr int nonfinite = 512;
     double sum = 0.0;
     int least = 512, greatest = -1;
-    unsigned nonfinite = 0u;
 
     __device__ void add(uint16_t a, uint16_t b) {
         if ((a & 0x7f80u) == 0x7f80u || (b & 0x7f80u) == 0x7f80u) {
-            nonfinite = 1u;
+            greatest = nonfinite;
             return;
         }
         if ((a & 0x7fffu) && (b & 0x7fffu)) {
@@ -2167,8 +2169,14 @@ struct FlashAttentionDot {
         }
     }
 
+    __device__ void merge_down(int step) {
+        sum = __dadd_rn(sum, __shfl_down_sync(0xffffffffu, sum, step));
+        least = min(least, __shfl_down_sync(0xffffffffu, least, step));
+        greatest = max(greatest, __shfl_down_sync(0xffffffffu, greatest, step));
+    }
+
     __device__ uint16_t resolved(const uint16_t *x, const uint16_t *w, int stride, int n) const {
-        if (nonfinite) return 0xffffu;
+        if (greatest == nonfinite) return 0xffffu;
         if (greatest < 0) return 0u;
         int nbits = n > 1 ? (32 - __clz(n - 1)) : 0;
         if (greatest - least + 16 + nbits <= 53)
@@ -2237,18 +2245,18 @@ __global__ void rope_append_kv_kernel(const uint16_t *q, int ldq, const uint16_t
 // Fused SMEM GQA-4 Flash-Style Exact-Certified Attention (zero work HBM buffer, 4x less KV
 // HBM traffic, single launch for Scores + Softmax + PV). Grid: dim3(8, rows), Block: 256.
 // All early returns (invalid n, n == 1) are CTA-uniform; zero divergence around __syncthreads().
-__global__ void flash_attention_gqa4_kernel(const uint16_t *q_rot, int ldq, const uint16_t *keys,
-                                            const uint16_t *values, long kv_stride,
-                                            const uint16_t *scale, const uint16_t *exp_table,
-                                            uint16_t *output, int ldo, uint32_t *unresolved_flags,
-                                            const int *req_ids, const int *key_counts,
-                                            const int *n_dev, int capacity) {
+// Keep the register budget for five resident CTAs when accumulating four PV dots per lane.
+__global__ __launch_bounds__(256, 5)
+void flash_attention_gqa4_kernel(const uint16_t *q_rot, int ldq, const uint16_t *keys,
+                                 const uint16_t *values, long kv_stride, const uint16_t *scale,
+                                 const uint16_t *exp_table, uint16_t *output, int ldo,
+                                 uint32_t *unresolved_flags, const int *req_ids,
+                                 const int *key_counts, const int *n_dev, int capacity) {
     __shared__ uint16_t smem_q[4][128];
     __shared__ uint16_t smem_scores[4][1024];
     // Keep exp words immutable while peers write probabilities. A rare
     // midpoint comparison needs the entire denominator, including tiny tails.
     __shared__ uint16_t smem_exps[4][1024];
-    __shared__ uint16_t smem_v[16][128];
     __shared__ double smem_red[4][2];
     __shared__ double smem_stat[4];
 
@@ -2283,12 +2291,7 @@ __global__ void flash_attention_gqa4_kernel(const uint16_t *q_rot, int ldq, cons
             dot.add(q_kv[warp * 128 + lane + 64], k_kv[lane + 64]);
             dot.add(q_kv[warp * 128 + lane + 96], k_kv[lane + 96]);
 #pragma unroll
-            for (int step = 16; step; step /= 2) {
-                dot.sum = __dadd_rn(dot.sum, __shfl_down_sync(0xffffffffu, dot.sum, step));
-                dot.least = min(dot.least, __shfl_down_sync(0xffffffffu, dot.least, step));
-                dot.greatest = max(dot.greatest, __shfl_down_sync(0xffffffffu, dot.greatest, step));
-                dot.nonfinite |= __shfl_down_sync(0xffffffffu, dot.nonfinite, step);
-            }
+            for (int step = 16; step; step /= 2) dot.merge_down(step);
             if (lane == 0) {
                 uint16_t word = dot.resolved(q_kv + warp * 128, k_kv, 1, 128);
                 if ((word & 0x7fffu) > 0x7f7fu) atomicExch(unresolved, 1u);
@@ -2326,12 +2329,7 @@ __global__ void flash_attention_gqa4_kernel(const uint16_t *q_rot, int ldq, cons
             dot.add(smem_q[g][lane + 64], kw2);
             dot.add(smem_q[g][lane + 96], kw3);
 #pragma unroll
-            for (int step = 16; step; step /= 2) {
-                dot.sum = __dadd_rn(dot.sum, __shfl_down_sync(0xffffffffu, dot.sum, step));
-                dot.least = min(dot.least, __shfl_down_sync(0xffffffffu, dot.least, step));
-                dot.greatest = max(dot.greatest, __shfl_down_sync(0xffffffffu, dot.greatest, step));
-                dot.nonfinite |= __shfl_down_sync(0xffffffffu, dot.nonfinite, step);
-            }
+            for (int step = 16; step; step /= 2) dot.merge_down(step);
             if (lane == 0) {
                 uint16_t word = dot.resolved(smem_q[g], kp, 1, 128);
                 if ((word & 0x7fffu) > 0x7f7fu) {
@@ -2401,32 +2399,25 @@ __global__ void flash_attention_gqa4_kernel(const uint16_t *q_rot, int ldq, cons
     }
     __syncthreads();
 
-    // Stage 3: Tiled SMEM P*V accumulation (reads V once for all 4 query heads = 4x less V HBM).
-    int half = tid >> 7;
-    int dim_j = tid & 127;
-    int g0 = 2 * half;
-    int g1 = g0 + 1;
-    FlashAttentionDot pv0, pv1;
-    for (int p0 = 0; p0 < n; p0 += 16) {
-        int tile_len = min(16, n - p0);
-        int tile_words = tile_len * 128;
-        for (int idx = tid; idx < tile_words; idx += 256) {
-            smem_v[idx >> 7][idx & 127] = v_kv[size_t(p0 + (idx >> 7)) * 128 + size_t(idx & 127)];
-        }
-        __syncthreads();
-        for (int dp = 0; dp < tile_len; ++dp) {
-            uint16_t vw = smem_v[dp][dim_j];
-            pv0.add(smem_scores[g0][p0 + dp], vw);
-            pv1.add(smem_scores[g1][p0 + dp], vw);
-        }
-        __syncthreads();
+    // Stage 3: each half-warp reads one 32-byte V sector and uses it
+    // across all four heads. Pair even and odd positions once at the end,
+    // avoiding shared V tiles and two CTA barriers per 16 positions.
+    int dim_j = warp * 16 + (lane & 15);
+    FlashAttentionDot pv[4];
+    for (int pos = lane >> 4; pos < n; pos += 2) {
+        uint16_t vw = v_kv[pos * 128 + dim_j];
+#pragma unroll
+        for (int g = 0; g < 4; ++g) pv[g].add(smem_scores[g][pos], vw);
     }
-    uint16_t w0 = pv0.resolved(smem_scores[g0], v_kv + dim_j, 128, n);
-    if ((w0 & 0x7fffu) > 0x7f7fu) atomicExch(unresolved, 1u);
-    dst_kv[g0 * 128 + dim_j] = w0;
-    uint16_t w1 = pv1.resolved(smem_scores[g1], v_kv + dim_j, 128, n);
-    if ((w1 & 0x7fffu) > 0x7f7fu) atomicExch(unresolved, 1u);
-    dst_kv[g1 * 128 + dim_j] = w1;
+#pragma unroll
+    for (int g = 0; g < 4; ++g) {
+        pv[g].merge_down(16);
+        if (lane < 16) {
+            uint16_t word = pv[g].resolved(smem_scores[g], v_kv + dim_j, 128, n);
+            if ((word & 0x7fffu) > 0x7f7fu) atomicExch(unresolved, 1u);
+            dst_kv[g * 128 + dim_j] = word;
+        }
+    }
 }
 
 // Pack [errors[0], any_flag_nonzero, chosen[0..requests-1]] into one small int32 buffer

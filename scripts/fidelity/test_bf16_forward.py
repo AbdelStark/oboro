@@ -792,12 +792,20 @@ class DeviceTests(unittest.TestCase):
         out = torch.empty_like(dq)
         flags = torch.zeros(1, dtype=torch.int32, device="cuda")
         count = torch.tensor([n], dtype=torch.int32, device="cuda")
-        self.k.flash_attention(
-            p(dq), 4096, p(dk), p(dv), dk.stride(0), p(scale), p(exp),
-            p(out), 4096, p(flags), None, None, p(count), n, 1, self.stream,
-        )
+        def run():
+            self.k.flash_attention(
+                p(dq), 4096, p(dk), p(dv), dk.stride(0), p(scale), p(exp),
+                p(out), 4096, p(flags), None, None, p(count), n, 1, self.stream,
+            )
+
+        run()
         self.assertEqual(int(flags.item()), 0)
         np.testing.assert_array_equal(self.host(out), want)
+        # A nonfinite operand on an odd position survives the half-warp
+        # reduction even at zero probability and with later finite operands.
+        dv[0, 2, 3, 31] = 0x7FC0
+        run()
+        self.assertEqual(int(flags.item()), 1)
 
     def test_residual_rmsnorm_ozaki_x_argmax_and_prefill_status_match_oracle(self):
         p, torch = self.gen.ptr, self.torch

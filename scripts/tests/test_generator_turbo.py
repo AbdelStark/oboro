@@ -416,6 +416,7 @@ using std::nextafter;
 #define __host__
 #define __forceinline__ inline
 #define __noinline__
+#define __launch_bounds__(threads, blocks)
 #define __shared__ static
 struct uint3 { unsigned x, y, z; };
 struct uint4 { unsigned x, y, z, w; };

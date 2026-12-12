@@ -602,9 +602,9 @@ class GeneratorFlashAttentionHostTests(unittest.TestCase):
         self.assertIn("__shared__ uint16_t smem_q[4][128];", cu_src)
         self.assertIn("__shared__ uint16_t smem_scores[4][1024];", cu_src)
         self.assertIn("__shared__ uint16_t smem_exps[4][1024];", cu_src)
-        self.assertIn("__shared__ uint16_t smem_v[16][128];", cu_src)
-        smem_bytes = 4 * 128 * 2 + 2 * 4 * 1024 * 2 + 16 * 128 * 2 + 4 * 2 * 8 + 4 * 8
-        self.assertEqual(smem_bytes, 21600)
+        self.assertNotIn("__shared__ uint16_t smem_v", cu_src)
+        smem_bytes = 4 * 128 * 2 + 2 * 4 * 1024 * 2 + 4 * 2 * 8 + 4 * 8
+        self.assertEqual(smem_bytes, 17504)
         self.assertLess(smem_bytes, 48 * 1024)
 
         py_src = (REPO_ROOT / "scripts/llama31-device-generate.py").read_text()
