@@ -45,17 +45,19 @@ pub struct CpuProductSession {
 }
 
 impl CpuProductSession {
-    pub fn new(queries: &[M31], alpha: F) -> Result<Self, CudaError> {
-        let n = queries.len();
-        if !(2..=1 << 27).contains(&n) || !n.is_power_of_two() {
+    pub fn new(queries: &[M31], padded_len: usize, alpha: F) -> Result<Self, CudaError> {
+        let n = padded_len;
+        if !(2..=1 << 27).contains(&n) || !n.is_power_of_two() || !(1..=n).contains(&queries.len())
+        {
             return Err(CudaError::InvalidKernelShape {
-                reason: "product tree requires 2..=2^27 power-of-two queries",
+                reason: "product tree requires a nonempty prefix of 2..=2^27 dyadic queries",
             });
         }
         let mut tree = Redacted::new(reserved_vec(2 * n)?);
         let nodes = tree.expose_secret_mut();
         nodes.resize(n, F::ZERO);
         nodes.extend(queries.iter().map(|&q| alpha - F::from_m31(q)));
+        nodes.resize(2 * n, alpha);
         for i in (1..n).rev() {
             nodes[i] = nodes[2 * i] * nodes[2 * i + 1];
         }
@@ -156,17 +158,29 @@ mod tests {
     use crate::{CpuReferenceGpuBackend, GpuKernelBackend};
 
     #[test]
+    fn implicit_queries_contribute_alpha_per_missing_leaf() {
+        let q = [2, 4, 6].map(M31::new);
+        let a = F::from_i64(7);
+        for (prefix, n) in [(&q[..0], 4), (&q[..], 2), (&q[..], 5), (&q[..], 1 << 28)] {
+            assert!(CpuProductSession::new(prefix, n, a).is_err());
+        }
+        let mut tree = CpuProductSession::new(&q, 4, a).unwrap();
+        assert_eq!(tree.root(), F::from_i64(105));
+        assert_eq!(tree.children(None).unwrap(), [F::from_i64(15), a]);
+    }
+
+    #[test]
     fn exact_endpoints_and_transition_order() {
         let q = [0, 1, 2, 3].map(M31::new);
         let f = F::from_i64;
         for n in [0, 1, 3] {
-            assert!(CpuProductSession::new(&q[..n], f(5)).is_err());
+            assert!(CpuProductSession::new(&q[..n], n, f(5)).is_err());
         }
         assert!(CpuReferenceGpuBackend
-            .product_session(&q, f(5))
+            .product_session(&q, q.len(), f(5))
             .unwrap()
             .is_none());
-        let mut tree = CpuProductSession::new(&q, f(5)).unwrap();
+        let mut tree = CpuProductSession::new(&q, q.len(), f(5)).unwrap();
         assert_eq!(tree.root(), f(120));
         assert!(tree.round(None).is_err());
         assert!(tree.children(Some(f(7))).is_err());
@@ -187,7 +201,7 @@ mod tests {
     fn suffix_only_equality_ignores_zero_prefix() {
         let q = [0, 1, 2, 3, 4, 5, 6, 7].map(M31::new);
         let f = F::from_i64;
-        let mut tree = CpuProductSession::new(&q, f(10)).unwrap();
+        let mut tree = CpuProductSession::new(&q, q.len(), f(10)).unwrap();
         tree.children(None).unwrap();
         tree.begin_layer(&[F::ZERO]).unwrap();
         tree.round(None).unwrap();

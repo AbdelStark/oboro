@@ -41,14 +41,14 @@ int product(uint32_t n, uint32_t layer, uint32_t round, uint32_t op,
         .cc_product_queries="oboro_cc_product_queries_sm90", .cc_product_join="oboro_cc_product_join_sm90",
         .cc_product_leaf="oboro_cc_product_leaf_sm90", .cc_product_round="oboro_cc_product_round_sm90",
     };
-    if (op == 6) {
+    if (op == UINT32_MAX) {
         if (s.context) cuCtxDestroy(s.context);
         s.context = NULL;
         base = 0;
         return 0;
     }
     if (!s.context) s.context = malloc(1);
-    if (op == GKR_BUILD) downloads = 0;
+    if (op == GKR_BUILD || op == PRODUCT_PREFIX) downloads = 0;
     size_t bytes = 68ull * n + 1920;
     int rc = op == GKR_RELEASE ? oboro_hopper_resident_release(&s, &base, bytes, &bytes, charge)
         : oboro_hopper_product(&s, &base, bytes, n, layer, round, op,
@@ -83,7 +83,7 @@ class ResidentProductTests(unittest.TestCase):
         cls.lib.download_bytes.restype = ct.c_size_t
 
     def tearDown(self):
-        self.step(6)
+        self.step(-1)
         self.assertEqual(self.lib.mock_live_alloc_count(), 0)
 
     def step(self, op, d=0, j=0, fields=(), count=0, q=(), fail=False):
@@ -230,6 +230,48 @@ class ResidentProductTests(unittest.TestCase):
             self.assertEqual(self.lib.mock_get_free_calls(), 1)
             self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
 
+    def test_prefix_upload_matches_all_dense_messages(self):
+        rng = random.Random(19021)
+        alpha = sc.rand_ext(rng)
+
+        def replay(q, prefix):
+            self.lib.mock_reset_stats()
+            trace = self.step(6 if prefix else 0, fields=[alpha, mul(alpha, alpha)], count=1, q=q)
+            self.assertEqual(self.lib.mock_get_h2d_bytes(), 4 * len(q) + 128)
+            if self.n > 2:
+                trace += self.step(4, count=2)
+            depth = self.n.bit_length() - 1
+            for d in range(1, depth):
+                self.step(1, d, fields=point[:d - 1])
+                last = []
+                for j in range(d):
+                    trace += self.step(2, d, j, last, 3 if j == 0 and d + 1 == depth else 2)
+                    last = [point[j]]
+                trace += self.step(4, d, d, last, 2)
+            self.step(5)
+            self.assertEqual(self.lib.mock_get_free_calls(), 1)
+            self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
+            return trace
+
+        for self.n, live in ((2, 1), (4, 3), (16, 1), (32, 19), (32, 31)):
+            point = [sc.rand_ext(rng) for _ in range(self.n.bit_length())]
+            q = [rng.randrange(sc.P) for _ in range(live - 1)] + [sc.P - 1]
+            self.assertEqual(replay(q, True), replay(q + [0] * (self.n - live), False))
+
+    def test_prefix_shape_and_clear_failure(self):
+        self.n = 8
+        self.lib.mock_reset_stats()
+        for live in (0, 8, 9):
+            self.step(6, fields=[one, one], count=1, q=[1] * live, fail=True)
+        self.assertEqual(self.lib.mock_get_alloc_calls(), 0)
+        self.lib.mock_fail_next_clear()
+        self.step(6, fields=[one, one], count=1, q=[1] * 7, fail=True)
+        self.assertEqual(self.lib.mock_get_launch_calls(), 0)
+        self.step(5)
+        self.step(6, fields=[one, one], count=1, q=[1] * 6 + [sc.P], fail=True)
+        self.step(5)
+        self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
+
     def test_split_threshold_and_leaf_strides(self):
         # Run the first real split leaf. Sparse quartets keep the independent
         # oracle small while the kernels still traverse all 2^17 positions.
@@ -334,5 +376,5 @@ class ResidentProductTests(unittest.TestCase):
             self.assertEqual(self.lib.sync_calls(), 1)
             self.assertEqual(self.lib.mock_get_free_calls(), 0)
             self.assertEqual(self.lib.mock_live_alloc_count(), 1)
-            self.step(6)
+            self.step(-1)
             self.assertEqual(self.lib.mock_live_alloc_count(), 0)

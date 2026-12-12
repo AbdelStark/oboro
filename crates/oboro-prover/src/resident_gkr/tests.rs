@@ -109,18 +109,19 @@ impl GpuKernelBackend for TestBackend<'_> {
     fn product_session(
         &self,
         q: &[M31],
+        padded_len: usize,
         alpha: F,
     ) -> Result<Option<Box<dyn ProductSession + '_>>, CudaError> {
         self.calls.set(self.calls.get() + 1);
         if let Some(device) = self.device {
             return Ok(Some(
                 device
-                    .product_session(q, alpha)?
+                    .product_session(q, padded_len, alpha)?
                     .expect("CUDA product session"),
             ));
         }
         Ok(Some(Box::new(oboro_cuda::CpuProductSession::new(
-            q, alpha,
+            q, padded_len, alpha,
         )?)))
     }
 

@@ -38,10 +38,12 @@ pub trait RoundingProver {
         Ok(None)
     }
 
-    /// An absent device before the first message selects the host product tree.
+    /// Only the checked live prefix is supplied. The remaining queries up to
+    /// `padded_len` are zero. Absence before the first message selects the host.
     fn product(
         &self,
         _queries: &[M31],
+        _padded_len: usize,
         _alpha: F,
     ) -> Result<Option<Box<dyn ProductEvaluator + '_>>, IrError> {
         Ok(None)

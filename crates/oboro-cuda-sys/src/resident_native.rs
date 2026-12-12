@@ -175,7 +175,7 @@ impl Driver {
         } else {
             oboro_hopper_gkr
         };
-        let reserve = (op == Op::Build).then_some(bytes);
+        let reserve = matches!(op, Op::Build | Op::ProductPrefix).then_some(bytes);
         let mut out = Redacted::new([[0u32; 16]; N]);
         self.resident_step(
             slot,
