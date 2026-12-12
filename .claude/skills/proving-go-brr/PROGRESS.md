@@ -841,3 +841,22 @@ reduction in query construction across three windows and no change to
 any proof byte with fixed test salts. Check both carry regimes,
 non-dyadic columns and a transition to zero range14 queries.
 DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Reduce product messages without retrying field additions
+
+The 1024 × 4096 diagnostic tile in Slurm step 2042.19 charged a median
+532.66 ms to product descent out of 1,472.63 ms for rounding and
+4,321.9 ms to prove the tile. The end-to-end ceiling on this sample
+if descent cost zero is 1.14×. Spinning on the CPU only reduced that
+phase by 10% and the median tile was slower in the paired test.
+
+Each product message currently sends up to 1024 blocks to the same
+32 or 48 M31 words with compare-and-swap loops. Each block contributes
+one canonical reduced value per word. Try one native 64-bit atomic
+addition instead. A word is bounded by 1024 × (p-1) < 2^41. Range-check
+the sums, reduce on the host and preserve every transcript byte. This
+is a device implementation detail of the public tree. The verifier
+and proof format do not change. Predict at least a 25% reduction in
+descent time. Check malformed downloads, padded trees, all terminal
+messages and fixed-fixture proof equality. DerivedRoofline,
+measured_hardware_claims_permitted=false.
