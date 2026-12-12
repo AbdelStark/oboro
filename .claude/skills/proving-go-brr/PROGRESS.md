@@ -1103,3 +1103,14 @@ measured_hardware_claims_permitted=false.
   range argument. Deleting only the small product calls cannot remove
   the time in the large layers. Neither local change alone closes the
   gap to the published-diagonal path.
+
+| Scheduling probe | Result | Interpretation |
+| --- | --- | --- |
+| 2042.51 at 506485e, same 110 tiles | Eleven at once took 165.02 s, with 42,439 MiB sampled. Six then five took 219.73 s. All 35,200 frame comparisons including repetitions matched. [Data](../../../docs/measurements/h100-windowed-eleven-layers.json) | **Unverified** partial archives. One measurement each. No separate replay or durability. |
+
+- Eleven workers met the 190 s and 64 GiB predictions. The smaller
+  waves waited for all workers between waves. A full session starts
+  the next layer at the first free lane. Its longest range is the
+  16-tile vocabulary head, absent from this probe.
+- Use eleven as the next explicit windowed arm against six. Keep
+  production defaults and verify the resulting receipts separately.

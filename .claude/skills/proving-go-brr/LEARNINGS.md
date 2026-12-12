@@ -390,3 +390,11 @@ as job 2042. Both emitted the same 50,836,502-byte native report.
   padding. Unified input conversion, field checks and packing took
   2.99 s. The claims are public. Keep range checks where data crosses
   an API boundary even if the internal layout changes.
+
+### Scheduling probe, step 2042.51
+
+Eleven concurrent issuers used 41.45 GiB of sampled GPU memory on 110
+tiles and finished 24.90% sooner than two waves of six and five. Peak
+task cgroup usage was 84,712,873,984 bytes, excluding the existing
+captures. Reserve host memory for those, shared file pages, setup and
+the vocabulary head. This test excludes the head and the storage flush.
