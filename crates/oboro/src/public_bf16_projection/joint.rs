@@ -1134,17 +1134,8 @@ impl Bf16ProjectionAnchor {
     ) -> Result<(&'a [u8], oboro_pcs::CompactL0Layout, WireLimits), OboroError> {
         let mut cur = open_frame(opening, OPENING, version, cap)?;
         let body = cur.read_exact(cur.remaining())?;
-        let layout = self.validate_portable_compact(&WireLimits {
-            max_obp_bytes: body.len(),
-            ..*limits
-        })?;
-        // A reconstructed Q44 segment can exceed the compressed body.
-        // Keep the caller's budget, less the checked frame header.
-        let nested = WireLimits {
-            max_obp_bytes: cap - HEADER_BYTES,
-            ..*limits
-        };
-        Ok((body, layout, nested))
+        let (wire, restored) = super::wire::compact_budgets(limits, cap, opening, body);
+        Ok((body, self.validate_portable_compact(&wire)?, restored))
     }
 
     /// Verify one OBPO v4 compact opening of this tile for every position of every
@@ -2075,7 +2066,7 @@ mod tests {
     #[cfg(feature = "proving")]
     #[test]
     fn streaming_obpc_v3_verify_from_frames_accepts_honest_and_rejects_tamper_and_alias() {
-        use oboro_core::{sha512, M31_PRIME};
+        use oboro_core::{sha512, ErrorCode, OboroErrorCode, M31_PRIME};
         use oboro_pcs::{CircleFftPlan, SaltedMerkleTree512};
 
         // A wide L0 expands beyond the entire compact opening, even
@@ -2135,18 +2126,19 @@ mod tests {
         }];
         let backend = oboro_cuda::CpuReferenceGpuBackend;
         let packed_w = vec![1i8; rows * k];
-        let (frames, opening) = anchor
-            .prove_reply_opening(
+        let prove = |limits| {
+            anchor.prove_reply_opening(
                 &cohort,
                 &backend,
                 &packed_w,
                 &tree,
                 &columns.as_slice(),
                 vec![vec![[22; 64]; 4]],
-                &limits,
+                limits,
                 || {},
             )
-            .unwrap();
+        };
+        let (frames, opening) = prove(&limits).unwrap();
         assert_eq!(frames[0][4], CLAIMS_PACKED_VERSION);
         let digest = raw_claims_frame_digest(&frames[0]);
         let shared = SharedCohortActivations::new(vec![activations.clone()]).unwrap();
@@ -2156,6 +2148,11 @@ mod tests {
             .verify_reply_opening(&cohort, &opening, &limits)
             .unwrap();
 
+        let tight = WireLimits {
+            max_obp_bytes: opening.len(),
+            ..limits
+        };
+        assert!(matches!(prove(&tight), Err(e) if e.code() == ErrorCode::WIRE_011));
         // Cap the whole artifact, including the header. Check both raw frame
         // truncation and the case where only the expanded L0 exceeds the cap.
         for max_obp_bytes in [opening.len() - 1, opening.len()] {
@@ -2166,7 +2163,6 @@ mod tests {
             let err = anchor
                 .verify_reply_opening(&cohort, &opening, &tight)
                 .unwrap_err();
-            use oboro_core::{ErrorCode, OboroErrorCode};
             assert_eq!(err.code(), ErrorCode::WIRE_011);
         }
 

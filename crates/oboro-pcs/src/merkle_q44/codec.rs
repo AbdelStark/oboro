@@ -741,42 +741,18 @@ impl Q44OpeningBundle {
             Some(layout) => layout.validate(geometry.active_rows)?,
             None => geometry.active_rows as usize,
         };
-        let bitmap_len = geometry.checked_bitmap_len(limits)?;
-        let leaves = self.leaf_salts.len();
-        let siblings = self.dedup_siblings.len();
-        if self.frontier_bitmap.len() != bitmap_len {
-            return Err(MerkleError::Q44FrontierMalformed.into());
-        }
-        let top_siblings =
-            geometry.frontier_siblings(&self.frontier_bitmap, self.frontier_root_count, limits)?;
-        geometry.check_counts(
-            leaves,
-            siblings,
-            self.frontier_root_count,
-            top_siblings,
-            limits,
-        )?;
+        self.structural_bytes(limits)?;
         let bytes = check_bytes(
-            Q44SegmentGeometry::compact_wire_bytes(siblings, leaves, transmitted_rows),
+            Q44SegmentGeometry::compact_wire_bytes(
+                self.dedup_siblings.len(),
+                self.leaf_salts.len(),
+                transmitted_rows,
+            ),
             limits,
             None,
         )?;
-        if self.opened_columns.len() != leaves {
-            return Err(MerkleError::SaltCountMismatch {
-                leaves: self.opened_columns.len(),
-                salts: leaves,
-            }
-            .into());
-        }
-        for column in &self.opened_columns {
-            if column.len() != self.active_rows as usize {
-                return Err(MerkleError::InvalidActiveRowCount {
-                    expected: self.active_rows as usize,
-                    actual: column.len(),
-                }
-                .into());
-            }
-            if let Some(layout) = l0_layout {
+        if let Some(layout) = l0_layout {
+            for column in &self.opened_columns {
                 for (row_idx, &cell) in column.iter().enumerate() {
                     let digit = row_idx / layout.high_stride;
                     let high = row_idx % layout.high_stride;

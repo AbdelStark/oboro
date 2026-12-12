@@ -214,6 +214,10 @@ impl<F: ExtensionField> PublicRecursiveClaim<'_, F> {
         }
         let geometry =
             segment_geometries::<F>(self.levels, self.source_ids, self.source_kind, limits)?;
+        // The restored frontier and columns must fit before drawing any queries.
+        for segment in &geometry {
+            segment.minimum_extent(limits)?;
+        }
         let a = &self.levels[0];
         if self.running_weights.len() != 1usize << a.log_cols
             || self.row_weights.len() != 1usize << a.log_rows

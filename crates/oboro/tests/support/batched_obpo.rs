@@ -115,6 +115,7 @@ fn build_real_tile(
     k: usize,
     blowup_bits: u32,
     l0_mode: L0CodewordMode,
+    max_log_cols: u32,
 ) -> (Bf16ProjectionAnchor, Bf16DigitSource, Vec<u16>) {
     let backend = CpuReferenceGpuBackend;
     // Diverse finite BF16 weights with realistic scale (~0.25..4.0).
@@ -130,7 +131,7 @@ fn build_real_tile(
     let k_bits = k.next_power_of_two().ilog2();
     let row_bits = rows.next_power_of_two().ilog2();
     let digit_bits = grid.len().next_power_of_two().ilog2();
-    let col_bits = (k_bits + row_bits).min(18);
+    let col_bits = (k_bits + row_bits).min(max_log_cols);
     let low_output_bits = col_bits - k_bits;
     let log_rows = digit_bits + row_bits - low_output_bits;
     let levels =
@@ -464,7 +465,7 @@ fn nc23_1_cross_tile_r2_cancellation_forged_evals_cross_mode_and_root_swap_rejec
     ] {
         let mut tiles_data = Vec::new();
         for t in 0..4u32 {
-            tiles_data.push(build_real_tile(t + 1, rows, k, blowup, mode));
+            tiles_data.push(build_real_tile(t + 1, rows, k, blowup, mode, 18));
         }
         let m_0 = tiles_data[0].0.levels[0].log_cols;
         let (tail_levels, tail_ids) = optimal_batched_weight_tail(m_0, 800, 3, 368).unwrap();
@@ -619,7 +620,7 @@ fn nc23_4_stage_b_chunk_batched_obpb_end_to_end_and_tamper_rejected() {
     let mode = L0CodewordMode::RegisteredExactCodeword;
     let mut tile_bundle = Vec::new();
     for t in 0..4u32 {
-        let (anchor, source, weights) = build_real_tile(t + 10, rows, k, 2, mode);
+        let (anchor, source, weights) = build_real_tile(t + 10, rows, k, 2, mode, 18);
         let mut served = Vec::with_capacity(positions);
         let mut diags = Vec::with_capacity(positions);
         for x in &activations {
@@ -756,4 +757,70 @@ fn nc23_4_stage_b_chunk_batched_obpb_end_to_end_and_tamper_rejected() {
         &limits,
     )
     .is_err());
+}
+
+/// One wide L0 expands beyond the entire OBPB frame. Both peers must
+/// enforce the same byte budget even when every transmitted byte fits.
+#[cfg(feature = "proving")]
+#[test]
+fn nc23_5_compact_opening_with_oversized_restored_segment_rejected() {
+    use oboro::core::{ErrorCode, OboroErrorCode};
+
+    let mode = L0CodewordMode::Uncertified;
+    let (anchor, source, _) = build_real_tile(1, 2048, 16, 2, mode, 4);
+    let (tail, ids) = optimal_batched_weight_tail(4, 800, 3, 368).unwrap();
+    let context = PublicProjectionContext {
+        registry_sha512: [9; 64],
+        request_sha512: [11; 64],
+        source_slot: 0,
+        output_row_offset: 0,
+    };
+    let activations = [vec![0x3f80; 16]];
+    let r_idx = [F::ONE; 11];
+    let z = F::from_i64(13);
+    let binding_digest = [19; 64];
+    let prover = [BatchedObpoTileProver {
+        anchor: &anchor,
+        context,
+        activations: &activations,
+        r_idx: &r_idx,
+        z,
+        binding_digest,
+        packed_weights: &source.packed,
+        weight_tree: &source.tree,
+        weight_source: &source.columns.as_slice(),
+        precomputed_folded: None,
+        claimed_v_w: None,
+    }];
+    let prove = |limits| {
+        prove_batched_obpo(
+            &prover,
+            mode,
+            &tail,
+            &ids,
+            make_salts_for_levels(&tail, &ids),
+            &CpuReferenceGpuBackend,
+            limits,
+        )
+    };
+    let limits = WireLimits::default();
+    let (encoded, values) = prove(&limits).unwrap();
+    let verifier = [BatchedObpoTileVerifier {
+        anchor: &anchor,
+        context,
+        activations: &activations,
+        r_idx: &r_idx,
+        z,
+        binding_digest,
+        claimed_v_w: values[0],
+    }];
+    verify_batched_obpo(&verifier, mode, &encoded, &limits).unwrap();
+    let tight = WireLimits {
+        max_obp_bytes: encoded.len(),
+        ..limits
+    };
+    decode_obpb_v1(&encoded, &tight).unwrap();
+    let err = verify_batched_obpo(&verifier, mode, &encoded, &tight).unwrap_err();
+    assert_eq!(err.code(), ErrorCode::WIRE_011);
+    assert!(matches!(prove(&tight), Err(e) if e.code() == ErrorCode::WIRE_011));
 }
