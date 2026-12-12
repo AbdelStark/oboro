@@ -496,3 +496,17 @@ The skill's 100x rung remains open. All estimates below are
   session budget. Check against the actual 14 templates and formal
   error bound before fixing a schedule. Also re-evaluate the large
   Ext16 work per range query before spending effort on wire overhead.
+- Review follow-up 2fa3f6f. Guard pending salts until ownership
+  transfer to the PCS and spell out key-equivalent compressor trust.
+  The failed-level test, 8 issuer tests and 166 negative controls
+  pass. Add a depth-16 GPU product case for repeated grid strides.
+- Device experiment. For selected Circle columns only, combine
+  8,192-point subtransforms with the signed reflected twiddles for
+  the requested indices instead of repeating all upper FFT stages.
+  At log N=22, q=900, expect 459,900 upper butterflies per physical
+  row instead of 18,874,368. Require full-column CPU parity including
+  reflected and duplicate indices and the same transcript. Factor large
+  product equality tables across low coordinates and an 8-bit high
+  index next if CTA arithmetic permits. Estimate 519 launches from 582
+  at h=27. Both predictions are DerivedRoofline with
+  measured_hardware_claims_permitted=false.
