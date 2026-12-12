@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-12",
+  "baseline": "22cfab929e64c84e4ba1df83a57ec368ffa01f46",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "hypothesis": "Quarantine allocations whose zeroization cannot be confirmed and check returned field cells before releasing the driver lock. Both changes should reject a faulty device without adding a transfer or synchronization to successful launches.",
+  "expected_controls": [
+    "A failed clear or cleanup synchronization prevents allocator reuse of unconfirmed storage and keeps its HBM charge until confirmed context destruction.",
+    "An out-of-range witness cell erases the output and prevents subsequent launches on that session. An arbitrary SHA-512 digest remains valid byte data."
+  ]
+}
