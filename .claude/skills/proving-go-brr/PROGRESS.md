@@ -818,3 +818,16 @@ every frame byte to match and check padding and tail boundaries,
 including all widths through 32 and all block lengths through 256.
 This is a codec-only experiment. DerivedRoofline,
 measured_hardware_claims_permitted=false.
+
+| Preflight | Measured | Check |
+| --- | --- | --- |
+| 2042.55, OBPC, 41e1b79 then 506485e, 10 tiles per arm | 13.77 s and 13.56 s, of which encoding took 6.30 and 6.29 worker CPU-seconds. | Same 1,600 frame digests. Partial only, **unverified**. |
+| Grouped writes, alternating trials of group zero, 10 frames | AMD EPYC-Milan 37.39 → 35.56 ms. M4 Max 23.23 → 21.16 ms. | Every frame re-encoded and strictly decoded. All 8,481 combinations of count 0–256 and width 0–32 also match bit by bit. CPU only. |
+
+The grouped writer missed the 8% reduction on AMD, but removed the
+second bit writer. On that host six diagnostic passes over the same
+frames took 42.60 ms in the no-escape Rice unary loop. Of the 32,943
+Rice blocks per pass, 24,658 contain no escapes. Group their unary
+codes in fours. At most 4 × 8 bits per group plus 7 pending bits fit
+in a u64. Predict at least a 10% total encoding cut versus the original
+writer. DerivedRoofline, measured_hardware_claims_permitted=false.

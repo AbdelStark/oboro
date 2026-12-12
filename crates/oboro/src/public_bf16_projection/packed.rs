@@ -235,102 +235,51 @@ fn select_mode_from_vals(vals: &[u32]) -> BlockMode {
     select_block_mode(vals, max_val, sum, &h0).0
 }
 
+// Each group contributes at most 56 bits. With up to seven pending bits,
+// the join and the byte-aligned shift both fit in one u64.
 #[inline]
-fn pack_fixed_into(packed: &mut [u8], mut at: usize, values: &[u32], bits: u32) -> usize {
-    if bits == 0 || values.is_empty() {
-        return at;
-    }
-    // Fewer than eight bits wait between values, so each chunk joins them in one
-    // 64-bit word and every byte it completes is final once stored. Unused high
-    // bits of the final partial byte are implicitly zeroed from `pending`.
+fn pack_groups<const N: usize>(
+    packed: &mut [u8],
+    mut at: usize,
+    values: &[u32],
+    bits: u32,
+) -> usize {
+    let mask = u32::MAX >> (32 - bits);
     let (mut pending, mut used) = (0u64, 0u32);
-    if bits <= 14 {
-        let b2 = 2 * bits;
-        let b3 = 3 * bits;
-        let b4 = 4 * bits;
-        let mut quads = values.chunks_exact(4);
-        for q in &mut quads {
-            let chunk = u64::from(q[0])
-                | (u64::from(q[1]) << bits)
-                | (u64::from(q[2]) << b2)
-                | (u64::from(q[3]) << b3);
-            pending |= chunk << used;
-            used += b4;
-            packed[at..at + 8].copy_from_slice(&pending.to_le_bytes());
-            let whole = used >> 3;
-            at += whole as usize;
-            pending >>= whole << 3;
-            used &= 7;
+    let mut groups = values.chunks_exact(N);
+    for group in &mut groups {
+        let mut chunk = 0u64;
+        for (i, &v) in group.iter().enumerate() {
+            chunk |= u64::from(v & mask) << (i as u32 * bits);
         }
-        for &value in quads.remainder() {
-            pending |= u64::from(value) << used;
-            used += bits;
-            packed[at..at + 8].copy_from_slice(&pending.to_le_bytes());
-            let whole = used >> 3;
-            at += whole as usize;
-            pending >>= whole << 3;
-            used &= 7;
-        }
-    } else {
-        for &value in values {
-            pending |= u64::from(value) << used;
-            used += bits;
-            packed[at..at + 8].copy_from_slice(&pending.to_le_bytes());
-            let whole = used >> 3;
-            at += whole as usize;
-            pending >>= whole << 3;
-            used &= 7;
-        }
+        pending |= chunk << used;
+        used += bits * N as u32;
+        packed[at..at + 8].copy_from_slice(&pending.to_le_bytes());
+        let whole = used >> 3;
+        at += whole as usize;
+        pending >>= whole << 3;
+        used &= 7;
     }
-    at + usize::from(used != 0)
+    for &v in groups.remainder() {
+        pending |= u64::from(v & mask) << used;
+        used += bits;
+    }
+    if used > 0 {
+        packed[at..at + 8].copy_from_slice(&pending.to_le_bytes());
+    }
+    at + (used as usize).div_ceil(8)
 }
 
 #[inline]
-fn pack_low_bits_into(packed: &mut [u8], mut at: usize, values: &[u32], bits: u32) -> usize {
-    if bits == 0 || values.is_empty() {
-        return at;
+fn pack_low_bits_into(packed: &mut [u8], at: usize, values: &[u32], bits: u32) -> usize {
+    match bits {
+        0 => at,
+        1..=7 => pack_groups::<8>(packed, at, values, bits),
+        8..=14 => pack_groups::<4>(packed, at, values, bits),
+        15..=18 => pack_groups::<3>(packed, at, values, bits),
+        19..=28 => pack_groups::<2>(packed, at, values, bits),
+        _ => pack_groups::<1>(packed, at, values, bits),
     }
-    let mask = (1u32 << bits) - 1;
-    let (mut pending, mut used) = (0u64, 0u32);
-    if bits <= 14 {
-        let b2 = 2 * bits;
-        let b3 = 3 * bits;
-        let b4 = 4 * bits;
-        let mut quads = values.chunks_exact(4);
-        for q in &mut quads {
-            let chunk = u64::from(q[0] & mask)
-                | (u64::from(q[1] & mask) << bits)
-                | (u64::from(q[2] & mask) << b2)
-                | (u64::from(q[3] & mask) << b3);
-            pending |= chunk << used;
-            used += b4;
-            packed[at..at + 8].copy_from_slice(&pending.to_le_bytes());
-            let whole = used >> 3;
-            at += whole as usize;
-            pending >>= whole << 3;
-            used &= 7;
-        }
-        for &value in quads.remainder() {
-            pending |= u64::from(value & mask) << used;
-            used += bits;
-            packed[at..at + 8].copy_from_slice(&pending.to_le_bytes());
-            let whole = used >> 3;
-            at += whole as usize;
-            pending >>= whole << 3;
-            used &= 7;
-        }
-    } else {
-        for &value in values {
-            pending |= u64::from(value & mask) << used;
-            used += bits;
-            packed[at..at + 8].copy_from_slice(&pending.to_le_bytes());
-            let whole = used >> 3;
-            at += whole as usize;
-            pending >>= whole << 3;
-            used &= 7;
-        }
-    }
-    at + usize::from(used != 0)
 }
 
 fn unpack_fixed(cur: &mut WireCursor<'_>, dst: &mut [u32], bits: u32) -> Result<u32, OboroError> {
@@ -471,7 +420,7 @@ pub(super) fn write(dst: &mut Vec<u8>, sums: &[i32], width: usize, budget: usize
                 }
                 BlockMode::Raw { bits } => {
                     packed[0] = bits;
-                    pack_fixed_into(&mut packed, 1, vals, u32::from(bits))
+                    pack_low_bits_into(&mut packed, 1, vals, u32::from(bits))
                 }
                 BlockMode::PforIndex { low, high_bits } => {
                     let low_u32 = u32::from(low);
@@ -490,7 +439,7 @@ pub(super) fn write(dst: &mut Vec<u8>, sums: &[i32], width: usize, budget: usize
                     let mut at = pack_low_bits_into(&mut packed, 3, vals, low_u32);
                     packed[at..at + exc].copy_from_slice(&scratch_idx[..exc]);
                     at += exc;
-                    pack_fixed_into(&mut packed, at, &scratch_vals[..exc], u32::from(high_bits))
+                    pack_low_bits_into(&mut packed, at, &scratch_vals[..exc], u32::from(high_bits))
                 }
                 BlockMode::PforBitmap { low, high_bits } => {
                     let low_u32 = u32::from(low);
@@ -509,7 +458,7 @@ pub(super) fn write(dst: &mut Vec<u8>, sums: &[i32], width: usize, budget: usize
                         }
                     }
                     let at = bmp_start + bitmap_bytes;
-                    pack_fixed_into(&mut packed, at, &scratch_vals[..exc], u32::from(high_bits))
+                    pack_low_bits_into(&mut packed, at, &scratch_vals[..exc], u32::from(high_bits))
                 }
                 BlockMode::EscapedRice { k, esc_bits, n_esc } => {
                     let k_u32 = u32::from(k);
@@ -542,7 +491,7 @@ pub(super) fn write(dst: &mut Vec<u8>, sums: &[i32], width: usize, budget: usize
                     if esc_written > 0 {
                         packed[at] = esc_bits;
                         at += 1;
-                        at = pack_fixed_into(
+                        at = pack_low_bits_into(
                             &mut packed,
                             at,
                             &scratch_vals[..esc_written],
@@ -808,6 +757,27 @@ mod tests {
     }
 
     #[test]
+    fn grouped_packing_matches_each_bit_and_clears_the_tail() {
+        let values: Vec<_> = (0..256u32).map(|i| !i.wrapping_mul(0x9e37_79b9)).collect();
+        for bits in 0..=32usize {
+            let mut reference = vec![0u8; 1024];
+            for n in 0..=values.len() {
+                if n != 0 {
+                    for bit in 0..bits {
+                        let j = (n - 1) * bits + bit;
+                        reference[j / 8] |= (((values[n - 1] >> bit) & 1) as u8) << (j % 8);
+                    }
+                }
+                let mut out = [0xff; 1 + 1024 + 8];
+                let end = pack_low_bits_into(&mut out, 1, &values[..n], bits as u32);
+                assert_eq!(out[0], 0xff);
+                assert_eq!(end, 1 + (n * bits).div_ceil(8));
+                assert_eq!(&out[1..end], &reference[..end - 1], "bits={bits} rows={n}");
+            }
+        }
+    }
+
+    #[test]
     fn raw_packed_bytes_match_bitwise_reference() {
         // Uniform full-width data where Raw is strictly canonical.
         for bits in 1..=32u32 {
@@ -1044,7 +1014,7 @@ mod tests {
                             }
                             forged[at] = bmp;
                             at += 1;
-                            let end = pack_fixed_into(&mut forged, at, &hs, hb2 as u32);
+                            let end = pack_low_bits_into(&mut forged, at, &hs, hb2 as u32);
                             assert_eq!(end, canon.len());
                             assert!(read(&mut WireCursor::new(&forged[..end]), 8, 1).is_err());
                             tie_low_found = true;
