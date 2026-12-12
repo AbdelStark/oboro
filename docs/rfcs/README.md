@@ -1,4 +1,4 @@
-# Oboro RFC Corpus (`OBORO-RFC-0001` .. `OBORO-RFC-0016`)
+# Oboro RFC Corpus (`OBORO-RFC-0001` .. `OBORO-RFC-0017`)
 
 This directory contains the normative engineering Request for Comments (RFCs) for Oboro (`朧`). While [Part I](../spec/01-statement-and-threat-model.md) and [Part II](../spec/00-overview.md) of `docs/spec/` define the protocol invariants, mathematical bounds, and system-wide architecture, each RFC locks concrete data layouts, Rust API signatures, wire encodings, migration paths, and verification gates for a bounded subsystem.
 
@@ -22,13 +22,14 @@ This directory contains the normative engineering Request for Comments (RFCs) fo
 | [RFC-0014](./RFC-0014-model-certification-and-serving-bridge.md) | Offline Model Certification and Inference Serving Bridge | Accepted | `v0.4` | `oboro-prover`, `oboro-cli`, `oboro-ir` | Offline `oboro commit-model` checkpoint ingestion (`SafeTensors` -> `.obm` + host L0 `M_0^{reg}` shards + one-shot `range_8`/`q_c` proof), deterministic `Exact-CQIS`/`Native-FP` step-trace capture bridge, and `P-Pub`/`P-ZK` IO binding. |
 | [RFC-0015](./RFC-0015-succinct-bf16-rounding-argument.md) | Succinct BF16 Single-Rounding Argument (`OBRS` v1) | Proposed | `v0.5` | `oboro-ir`, `oboro-pcs`, `oboro-prover`, `oboro-verifier`, `oboro` | Direct radix-128 carry-collapse with radix-`128^2` residual limbs, exact 65,280-word BF16 rounding-cell certificate, zero-abort `Narrow16 -> Wide23` escalation, unified degree-3 sumcheck + `Q49-1r` `BDT-GKR` (`range_14`/`range_16`), deleting `116.6 GB` `OBPC` v2 diagonals (`~18.68 GB` Stage A, `~3.36 GB` Stage B roadmap). |
 | [RFC-0016](./RFC-0016-cross-tile-batched-obpo.md) | Cross-Tile Batched Recursive Weight Openings (`OBPB` v1) and Policy-3 Higher-Blowup Schedules | Proposed | `v0.5` | `oboro-pcs`, `oboro` | Explicit `L0CodewordMode` (`Uncertified` default vs opt-in `RegisteredExactCodeword` Policy 3 near-code L0 `b=2: 372`, `b=3: 295`), DP-optimal uncertified `L1..L_k` tails, and cross-tile `OBPB` v1 column-reduction sumcheck collapsing `T` `L1..L3` trees into one shared tail (`~6x–11x` smaller weight openings). |
+| [RFC-0017](./RFC-0017-windowed-bf16-rounding.md) | Windowed public BF16 rounding (OBRS v3) | Proposed | `v0.5` | `oboro-ir`, `oboro` | Bounded lookup windows, one stacked witness commitment and one registered weight opening per tile. |
 
 ### Milestone groupings
 
 - **`v0.2` (Core, Wire, Field/Transcript, PCS, ZK, Public API)**: `RFC-0001`, `RFC-0002`, `RFC-0003`, `RFC-0004`, `RFC-0011`.
 - **`v0.3` (Single-Pass Weights, Batching, Maverick MoE, Long-Context Attention & KV)**: `RFC-0005`, `RFC-0006`, `RFC-0007`.
 - **`v0.4` (Full Transformer CQIS/BDT-GKR, Native-FP, Negative Controls, Model Certification)**: `RFC-0008`, `RFC-0009`, `RFC-0013`, `RFC-0014`.
-- **`v0.5` (Succinct BF16 Single-Rounding & Batched Openings)**: `RFC-0015`, `RFC-0016`.
+- **`v0.5` (Succinct BF16 Single-Rounding & Batched Openings)**: `RFC-0015`, `RFC-0016`, `RFC-0017`.
 - **`v1.0` (GPU Prover Kernels, Production Observability, Rollback-Safe Epoch Store)**: `RFC-0010`, `RFC-0012`.
 
 ## 2. Namespace isolation from legacy Stele RFC citations

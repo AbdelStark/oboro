@@ -186,3 +186,24 @@ The skill's 100x rung remains open. All estimates below are
   context. Assign one request per lane for decode GEMV certification to
   replace five serial decisions by one warp ballot at B=5. Require separate
   exact oracles and compiler checks before the GPU gate.
+- Before implementation of RFC-0017. A single 8,192-row weight tile over
+  5,115 positions requires 2^26 padded rows. Even the minimum range16
+  table has 2^28 entries. Split by complete positions under the 2^27
+  lookup cap, fold the windows in lockstep and open the stacked witness
+  and weight matrix once each. At 2^21 outputs/window, around 4,000
+  windows, 0.18 MB algebra/window, 10.45 GB served words, 2.2 GB weight
+  openings and a provisional 2.0 GB witness PCS budget give about
+  15.4 GB before transport. This is a byte hypothesis, not a run.
+  A full proof per window would repeat the expensive weight opening and
+  miss the target. For a small four-window CPU fixture predict at least
+  2x fewer opening bytes than four separate compact proofs.
+- Issuer follow-ups proposed by the kernel worker before their changes.
+  Retain flat output for single-chunk contractions and borrow each
+  position into the claims writer, eliminating one diagonal read and
+  write per cell. Use the existing device FFT and SHA-512 to commit
+  nonterminal recursive levels and transfer selected columns once the
+  root is absorbed. The upper bound from job 10277 for eliminating all
+  Ligerito work is 67.2 CPU-s/reply. Only a subset is affected.
+- Generator cold-path hypothesis. Normalize 20 signed base-2^28 bins in
+  place to cut the exact-dot stack from 240 to at most 160 bytes, without
+  changing the checked exponent range or the register budget of the hot path.

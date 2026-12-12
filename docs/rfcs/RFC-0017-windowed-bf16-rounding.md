@@ -1,0 +1,106 @@
+# RFC-0017 · Windowed public BF16 rounding
+
+**Proposed** for the public RFC-0015 Stage A session, with exact finite
+BF16 single rounding. No confidential or MoE profile uses this format.
+
+## Statement and cost
+
+Every registered output of every request must equal the single rounding
+of its exact weight dot product. The receiver derives the activations by
+causal replay and pins each OBRY v2 frame across both passes. A tile with
+8,192 rows and 5,115 positions has 2^26 padded cells. Even four lookup
+columns exceed the 2^27 cap. Repeating a complete proof per window repeats
+both PCS openings. OBRS v3 instead shares one salted witness commitment,
+one weight opening and one witness opening per tile. The diagonal rows
+remain local to the issuer. The existing v2 single-window interface
+remains usable for isolated tests and measurements.
+
+## Layout
+
+Use contiguous windows of complete positions in request/group order.
+Let R be the dyadic row stride and w the declared log capacity in output
+cells, with R ≤ 2^w ≤ 2^21. Each window except the last holds exactly
+2^w/R positions. Require 1 ≤ J ≤ 128 windows and reject empty, missing,
+duplicated or extra windows. Each window j has N_j padded cells, n_j =
+log2 N_j, and its own RFC-0015 geometry. Check both padded range sizes
+against 2^27 before row allocation. The issuer can choose smaller windows
+for wider exponent grids. The chosen capacity is public and bound.
+
+The physical L0 stacks windows, then committed columns, then consecutive
+strips of C cells. C is a power of two no larger than the smallest N_j.
+Pad the physical row count to the next power of two, using the existing
+compact L0 zero-row rule. The verifier derives all offsets and checks the
+trusted PCS geometry. Physical row weights for column k, strip h of window
+j are `gamma^j eta_j^k eq(r*[log2 C..n_j],h)`. Running weights are
+`eq(r*[0..log2 C],.)`. This is a rank-one opening of the entire stack.
+
+Wire integers are little endian. The standard 16-byte OBRS header has
+version 3, reserved bytes zero and exact payload length. Payload bytes
+0..4 are `w, J, flags, 0`. Flags must equal B_SYNC for B > 1 and zero
+otherwise. Each ordered record is a u32 byte count followed by the
+algebraic prefix of OBRS v2, including its regime byte, flags, shared
+witness root and packed scalars, ending immediately after the fold rounds.
+The final u32 size covers exactly one compact witness PCS body. Reject
+noncanonical field values, leftover data, inconsistent roots or flags,
+and frames above min(32 MiB, wire limit). The weight opening uses OBPO v3.
+Witness and weight schedules are verifier inputs, never parsed as evidence
+from a peer. Witness L0 and all successors remain Uncertified.
+
+## Transcript and reduction
+
+1. Bind the public profile and flags, registered root, ordered Hc and Hy
+   (including B, positions, request contexts, inputs and all served
+   outputs), w, J, physical schedule and source IDs, all geometries and the
+   salted witness root to one linear SHA-512 transcript. Commit the ordered
+   list of all Q49-1r histogram digests via a domain-separated SHA-512
+   digest before either lookup challenge. Reject poles without retry.
+2. Draw one Ext16M31 row/position vector r and digit point z. Each window
+   uses the first n_j LSB-first coordinates. All weight row factors coincide.
+   Fold the weight rows once. Compute every V_j from the folded row and
+   the window's activation factor. Bind all V_j before any local constraint
+   challenges. Prove each window's unified cubic and range trees in order
+   using fresh local challenges. Verify exactly the RFC-0015 identities,
+   including the initial value V_j − L_j and the public rounding-cell MLE.
+3. Bind all terminal column evaluations in a single typed claim batch before
+   any folding RLC. Draw the column/point combiners, then lambda. Combine
+   the weight column factors and V_j with powers of lambda. The weight
+   transcript binds the digest of the complete OBRS, Hc, Hy and this
+   aggregate. Reusing the same row factors preserves the rank-one identity.
+4. In each quadratic folding round, absorb the messages of **all** windows
+   still active before drawing one shared coordinate of r*. Check each
+   window's continuity and nonzero terminal denominator separately. Bind
+   every resulting witness value before drawing gamma. Open the stack to
+   the gamma-weighted sum. Neither PCS may query a column before its own
+   root barrier. No grinding, transcript cloning or virtual-column disclosure.
+
+## Soundness
+
+Fix the committed inputs. A false row, digit or lookup identity in any
+window gives a nonzero polynomial in its own coordinates. Sharing random
+coordinates across windows preserves each marginal bound. Use a union
+bound, with no independence assumption. For each of the two range tables
+charge up to 2^27 query factors plus 65,536 table factors and the table
+poles. Each tree has at most 27 levels, at most 351 cubic rounds and 27
+layer combinations. The row, digit, constraint, 197-column batch and point
+reductions, including 21 cubic and 21 quadratic rounds, cost less than
+2^14 further degrees per window. Both final RLCs together cost at most
+2(J−1) after fixing all their inputs. For J ≤ 128 a conservative bound
+is J·2^30 / p^16 < J·2^-465. A shared fold challenge still follows every
+active message. It cannot be used to adapt a later window's same-round
+polynomial.
+
+Add both recursive Policy 3 D/3 errors, round upward and require the sum
+over all tiles ≤ 2^-360. Additionally reserve one p^-12 World B unit per
+window since 2^30 < p^4. At 336 tiles this is at most 43,008 of 520,191
+units. Check the GR-4 lift with C=8, Q_RO=2^100, Q_sess=2^20 and zero
+algebraic PoW. The original signed quotient bounds and checked M31
+integer spans are unchanged. Every leaf retains a fresh 64-byte salt.
+
+## Testing strategy
+
+Compare a verified multi-window proof with separate per-window receipts,
+including a ragged final position group. Reject window or cohort reorder,
+geometry and flag edits, a changed model, a histogram or root swap,
+sum-preserving cross-window shifts, late quadratic messages and byte
+flips in each receipt section. Report CPU host measurements separately
+from GPU results. Promotion requires the full slot-1 hardware gates.
