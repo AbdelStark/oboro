@@ -368,6 +368,18 @@ pub trait GpuKernelBackend {
         crate::carry_collapse_sumcheck::cpu_cc_fold_m31_to_ext16(src_m31, r, num_tables, half)
     }
 
+    /// Optional lockstep multi-point fold. Unsupported geometries keep the
+    /// existing host path. After a session starts, device failures are fatal.
+    fn quad_session(
+        &self,
+        _windows: &[crate::QuadWindow<'_>],
+        _col_powers: &[Ext16M31],
+        _eta16: Ext16M31,
+        _eta14: Ext16M31,
+    ) -> Result<Option<Box<dyn crate::QuadSession + '_>>, CudaError> {
+        Ok(None)
+    }
+
     /// Optional resident Stage A unified sumcheck. The host retains its
     /// native prover when a backend does not implement device residency.
     fn unified_session(
