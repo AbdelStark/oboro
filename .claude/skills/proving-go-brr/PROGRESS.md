@@ -629,3 +629,18 @@ The skill's 100x rung remains open. All estimates below are
   depth 11 Narrow16 and width 2^20 some 3.96 billion full payload blocks
   are dyadic zeros over the session. DerivedRoofline with
   measured_hardware_claims_permitted=false.
+- Contended M4 Max synthetic v6 tile, 128 rows, K=4096, 5,115
+  positions, 6 digits. The first phase breakdown measured ~1,889 ms
+  algebra of 2,759 ms proving, 227 ms witness commit and 48 ms cells.
+  Algebra exceeded the expected share, commitment was lower. Removing
+  all cells on the host would improve this CPU proof by at most 1.018×.
+  Independent timings and full-session GPU shares are unknown. The
+  same exact cell predicate runs in both the CPU issuer and verifier.
+- Before further arithmetic edits. Replace the reference 640-bit
+  construction of the overlap test by the exact scaled upper bound
+  floor((2·K·127·(2^(7S)−1)−open)/2^shift). Keep a 32-bit exponent
+  window plus the 22-bit factor. Signed zero caps derive from bit length.
+  Predict 2× lower isolated cell resolution time and deletion of >150
+  lines. Require differential parity with the old oracle over all
+  65,536 BF16 words and all legal exponents on representative widths.
+  No GPU timing prediction.
