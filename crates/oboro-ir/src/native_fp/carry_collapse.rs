@@ -9,6 +9,8 @@
 //! witness opening claim.
 
 mod cell;
+mod product;
+mod range;
 mod rounding;
 mod stage_b;
 mod stage_b_v3;
@@ -20,6 +22,7 @@ pub use cell::{
     MAX_CARRY_DEPTH, MAX_DIAGONALS, MAX_LOOKUP_PARTITION_SIZE, MAX_M_TOP, NARROW16_BIAS,
     RANGE14_TABLE_LEN, RANGE16_TABLE_LEN, RESIDUAL_RADIX, WIDE23_BIAS,
 };
+pub use product::{ProductEvaluator, ProductLayer, ProductProof};
 pub use rounding::{
     prove_succinct_bf16_rounding, prove_windowed_bf16_rounding, verify_succinct_bf16_rounding,
     verify_windowed_bf16_rounding, HostRoundingProver, QuadEvaluator, RoundingPoints,

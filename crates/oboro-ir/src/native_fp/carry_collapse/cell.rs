@@ -596,8 +596,9 @@ impl CarryCollapseWitness {
     /// Public callers can construct a witness directly. Validate before
     /// indexing columns, packing cells or starting any transcript phase.
     pub(super) fn check_public_shape(&self) -> Result<(), IrError> {
-        self.regime
-            .lookup_lengths(self.live_rows, self.carry_depth, self.u_limbs)?;
+        let (len16, len14) =
+            self.regime
+                .lookup_lengths(self.live_rows, self.carry_depth, self.u_limbs)?;
         let hi = if self.regime == CarryRegime::Wide23 {
             self.num_carries()
         } else {
@@ -610,6 +611,8 @@ impl CarryCollapseWitness {
             || self.q_hi.len() != hi
             || self.mu_16.len() != RANGE16_TABLE_LEN
             || self.mu_14.len() != RANGE14_TABLE_LEN
+            || self.mu_16.iter().map(|x| u64::from(x.value())).sum::<u64>() != len16 as u64
+            || self.mu_14.iter().map(|x| u64::from(x.value())).sum::<u64>() != len14 as u64
             || self
                 .committed_columns()
                 .iter()

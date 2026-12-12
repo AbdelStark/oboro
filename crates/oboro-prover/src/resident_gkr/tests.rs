@@ -80,6 +80,24 @@ struct TestBackend<'a> {
 }
 
 impl GpuKernelBackend for TestBackend<'_> {
+    fn product_session(
+        &self,
+        q: &[M31],
+        alpha: F,
+    ) -> Result<Option<Box<dyn ProductSession + '_>>, CudaError> {
+        self.calls.set(self.calls.get() + 1);
+        if let Some(device) = self.device {
+            return Ok(Some(
+                device
+                    .product_session(q, alpha)?
+                    .expect("CUDA product session"),
+            ));
+        }
+        Ok(Some(Box::new(oboro_cuda::CpuProductSession::new(
+            q, alpha,
+        )?)))
+    }
+
     fn quad_session(
         &self,
         windows: &[QuadWindow<'_>],
@@ -294,49 +312,61 @@ fn check_unified_session(backend: &dyn GpuKernelBackend) {
     let a = build_carry_collapse_witness(&narrow, &vec![-9; live], 4, &words, false).unwrap();
     let b = build_carry_collapse_witness(&wide, &vec![-23; live], 4, &words, true).unwrap();
     let witnesses = [a, b];
-    let prove = |engine: &dyn RoundingProver| {
-        let mut tr = transcript();
-        let (proof, opening, folded) =
-            prove_windowed_bf16_rounding(&mut tr, &witnesses, [0x73; 64], 9, engine, |r, z| {
-                let eq = build_eq_table_lsb(r);
-                let eval = |diags: &[Vec<i32>]| {
-                    diags.iter().zip(&eq).fold(F::ZERO, |acc, (row, &w)| {
-                        acc + w * row
-                            .iter()
-                            .rev()
-                            .fold(F::ZERO, |p, &d| p * z + F::from_i64(d.into()))
-                    })
-                };
-                Ok(vec![eval(&narrow), eval(&wide)])
-            })?;
-        let after = tr.squeeze_ext::<F>(ChallengePhase::Sumcheck, b"after")?;
-        Ok::<_, IrError>(((proof.windows, proof.weight_values, opening, after), folded))
+    let values = |r: &[F], z: F| {
+        let eq = build_eq_table_lsb(r);
+        let eval = |diags: &[Vec<i32>]| {
+            diags.iter().zip(&eq).fold(F::ZERO, |acc, (row, &w)| {
+                acc + w * row
+                    .iter()
+                    .rev()
+                    .fold(F::ZERO, |p, &d| p * z + F::from_i64(d.into()))
+            })
+        };
+        Ok(vec![eval(&narrow), eval(&wide)])
     };
-    let (expected, none) = prove(&HostRoundingProver).unwrap();
-    assert!(none.is_none());
-    let (actual, folded) = prove(&BackendRoundingProver(backend)).unwrap();
-    assert_eq!(actual, expected);
-    let opening = actual.2;
-    let high = build_eq_table_lsb(&opening.claim.r_pcs[9..]);
-    let mut reference = vec![F::ZERO; 512];
-    for (w, mut weight) in witnesses.iter().zip([F::ONE, opening.gamma]) {
-        for col in w.committed_columns() {
-            for (strip, &factor) in col.chunks_exact(512).zip(&high) {
-                for (sum, &x) in reference.iter_mut().zip(strip) {
-                    *sum += (weight * factor).scale_m31(x);
+    let check_fold = |opening: oboro_ir::native_fp::carry_collapse::WindowedRoundingOpening,
+                      folded: Option<Vec<F>>| {
+        let high = build_eq_table_lsb(&opening.claim.r_pcs[9..]);
+        let mut reference = vec![F::ZERO; 512];
+        for (w, mut weight) in witnesses.iter().zip([F::ONE, opening.gamma]) {
+            for col in w.committed_columns() {
+                for (strip, &factor) in col.chunks_exact(512).zip(&high) {
+                    for (sum, &x) in reference.iter_mut().zip(strip) {
+                        *sum += (weight * factor).scale_m31(x);
+                    }
                 }
+                weight *= opening.claim.eta_col;
             }
-            weight *= opening.claim.eta_col;
         }
-    }
-    assert_eq!(folded.unwrap(), reference);
-    let fail = TestBackend {
-        device: None,
-        fault: Fault::Startup,
-        calls: Cell::new(0),
+        assert_eq!(folded.unwrap(), reference);
     };
-    assert!(prove(&BackendRoundingProver(&fail)).is_err());
-    assert_eq!(fail.calls.get(), 1);
+    macro_rules! compare {
+        ($tree:ty) => {{
+            let prove = |engine: &dyn RoundingProver| {
+                let mut tr = transcript();
+                let (proof, opening, folded) = prove_windowed_bf16_rounding::<$tree>(
+                    &mut tr, &witnesses, [0x73; 64], 9, engine, values,
+                )?;
+
+                let after = tr.squeeze_ext::<F>(ChallengePhase::Sumcheck, b"after")?;
+                Ok::<_, IrError>(((proof.windows, proof.weight_values, opening, after), folded))
+            };
+            let (expected, none) = prove(&HostRoundingProver).unwrap();
+            assert!(none.is_none());
+            let (actual, folded) = prove(&BackendRoundingProver(backend)).unwrap();
+            assert_eq!(actual, expected);
+            check_fold(actual.2, folded);
+            let fail = TestBackend {
+                device: None,
+                fault: Fault::Startup,
+                calls: Cell::new(0),
+            };
+            assert!(prove(&BackendRoundingProver(&fail)).is_err());
+            assert_eq!(fail.calls.get(), 1);
+        }};
+    }
+    compare!(RangeLookupGkrProof);
+    compare!(oboro_ir::native_fp::carry_collapse::ProductProof);
 }
 
 #[test]
@@ -347,8 +377,8 @@ fn unified_and_gkr_match_every_message_and_next_challenge() {
         calls: Cell::new(0),
     };
     check_unified_session(&backend);
-    // Two unified descents, two range16 trees, the wide range14 tree and one joint fold.
-    assert_eq!(backend.calls.get(), 6);
+    // Per protocol: two unified descents, two range16 trees, a wide range14 tree and one joint fold.
+    assert_eq!(backend.calls.get(), 12);
 }
 
 #[cfg(feature = "cuda")]
@@ -361,5 +391,5 @@ fn device_unified_and_gkr_match_host_transcript() {
         fault: Fault::None,
     };
     check_unified_session(&backend);
-    assert_eq!(backend.calls.get(), 6);
+    assert_eq!(backend.calls.get(), 12);
 }

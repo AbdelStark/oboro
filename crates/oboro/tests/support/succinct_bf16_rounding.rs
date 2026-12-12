@@ -11,7 +11,7 @@ use oboro::core::{
 use oboro::ir::native_fp::carry_collapse::{
     bf16_rounding_cell, build_carry_collapse_witness, build_eq_table_lsb, powers,
     prove_succinct_bf16_rounding, reject_table_pole, verify_succinct_bf16_rounding,
-    CarryCollapseWitness, CarryRegime, CellBoundaryMode, PublicServedOutputOracle,
+    CarryCollapseWitness, CarryRegime, CellBoundaryMode, ProductProof, PublicServedOutputOracle,
     SuccinctRoundingProof, MAX_LOOKUP_PARTITION_SIZE, RANGE14_TABLE_LEN, RANGE16_TABLE_LEN,
 };
 use oboro::ir::IrError;
@@ -1602,7 +1602,7 @@ mod end_to_end_nc {
         assert_eq!(&w.aux[..2], &[M31::ZERO, M31::ONE]);
         let mut broken = w.clone();
         broken.cells[0].l_start = usize::MAX;
-        assert!(prove_windowed_bf16_rounding(
+        assert!(prove_windowed_bf16_rounding::<ProductProof>(
             &mut make_transcript(b"nc26-malformed-cell"),
             &[broken],
             [7; 64],
@@ -1611,7 +1611,7 @@ mod end_to_end_nc {
             |_, _| unreachable!("reject before challenges"),
         )
         .is_err());
-        let result = prove_windowed_bf16_rounding(
+        let result = prove_windowed_bf16_rounding::<ProductProof>(
             &mut make_transcript(b"nc26-device-selector"),
             &[w],
             [7; 64],
@@ -2044,7 +2044,7 @@ fn nc26_3_faulty_range_backend_swapping_siblings_rejected_at_issuance() {
     }
     let diags = vec![vec![2, 4], vec![0, 4]];
     let w = build_carry_collapse_witness(&diags, &[-9; 2], 4, &[0x3f80; 2], false).unwrap();
-    let result = prove_windowed_bf16_rounding(
+    let result = prove_windowed_bf16_rounding::<RangeLookupGkrProof>(
         &mut make_transcript(b"nc26-final-children"),
         &[w],
         [7; 64],
@@ -2058,4 +2058,66 @@ fn nc26_3_faulty_range_backend_swapping_siblings_rejected_at_issuance() {
             reason: "range prover returned an inconsistent terminal leaf"
         })
     ));
+}
+
+#[test]
+fn nc27_1_product_roots_ordered_children_and_quadratic_shifts_rejected() {
+    use oboro::ir::native_fp::carry_collapse::{
+        prove_windowed_bf16_rounding, verify_windowed_bf16_rounding, HostRoundingProver,
+    };
+    let ds = vec![vec![0, 0, 514], vec![1, 0, 512], vec![0, 0, 516]];
+    let w =
+        build_carry_collapse_witness(&ds, &[-23; 3], 4, &[0x3f80, 0x3f80, 0x3f81], true).unwrap();
+    let oracle = PublicServedOutputOracle::from_cells(
+        w.live_rows,
+        w.u_limbs,
+        w.carry_depth,
+        w.cells.clone(),
+    )
+    .unwrap();
+    let tr = || make_transcript(b"nc27-public-products");
+    let (proof, opening, _) = prove_windowed_bf16_rounding::<ProductProof>(
+        &mut tr(),
+        &[w],
+        [7; 64],
+        1,
+        &HostRoundingProver,
+        |r, z| Ok(vec![eval_diagonals_vw(&ds, r, z)]),
+    )
+    .unwrap();
+    let verify = |p: &SuccinctRoundingProof<ProductProof>| {
+        verify_windowed_bf16_rounding(
+            &mut tr(),
+            std::slice::from_ref(p),
+            &proof.weight_values,
+            &[&oracle],
+        )
+    };
+    let proof = &proof.windows[0];
+    assert_eq!(verify(proof).unwrap(), opening);
+    for range14 in [false, true] {
+        let forge = |alter: fn(&mut ProductProof)| {
+            let mut p = proof.clone();
+            alter(if range14 {
+                p.range14_gkr.as_mut().unwrap()
+            } else {
+                &mut p.range16_gkr
+            });
+            assert!(verify(&p).is_err());
+        };
+        forge(|t| t.root += F::ONE);
+        forge(|t| {
+            let last = &mut t.layers.last_mut().unwrap().children;
+            assert_ne!(last[0], last[1]);
+            last.swap(0, 1);
+        });
+        forge(|t| {
+            let msg = &mut t.layers[1].rounds[0];
+            msg[0] += F::ONE;
+            msg[1] -= F::ONE;
+        });
+        forge(|t| {
+            t.layers[1].rounds.pop();
+        });
+    }
 }

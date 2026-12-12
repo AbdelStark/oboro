@@ -4,6 +4,8 @@
 use super::cell::{
     invalid, CarryCollapseWitness, CarryRegime, RANGE14_TABLE_LEN, RANGE16_TABLE_LEN,
 };
+use super::product::ProductEvaluator;
+use super::range::{Lookup, RangeTree};
 use super::sumcheck::*;
 use crate::IrError;
 use oboro_core::{ChallengePhase, Ext16M31 as F, Sha512, Transcript512, M31};
@@ -26,6 +28,15 @@ pub trait QuadEvaluator {
 }
 
 pub trait RoundingProver {
+    /// An absent device before the first message selects the host product tree.
+    fn product(
+        &self,
+        _queries: &[M31],
+        _alpha: F,
+    ) -> Result<Option<Box<dyn ProductEvaluator + '_>>, IrError> {
+        Ok(None)
+    }
+
     fn quad(
         &self,
         _windows: &[CarryCollapseWitness],
@@ -88,8 +99,8 @@ impl RoundingProver for HostRoundingProver {
 pub const MAX_ROUNDING_WINDOWS: usize = 128;
 
 /// Ordered algebraic records. The public statement fixes each window's dimensions.
-pub struct WindowedRoundingProof {
-    pub windows: Vec<SuccinctRoundingProof>,
+pub struct WindowedRoundingProof<R = RangeLookupGkrProof> {
+    pub windows: Vec<SuccinctRoundingProof<R>>,
     pub weight_values: Vec<F>,
 }
 
@@ -183,9 +194,9 @@ struct Combiners {
     lambda: F,
 }
 
-fn bind_columns(
+fn bind_columns<R>(
     tr: &mut Transcript512,
-    proofs: &[SuccinctRoundingProof],
+    proofs: &[SuccinctRoundingProof<R>],
 ) -> Result<Combiners, IrError> {
     let count = proofs
         .iter()
@@ -292,7 +303,7 @@ pub fn prove_succinct_bf16_rounding(
 /// public partition, contexts, served outputs and PCS schedule first.
 /// The optional third result contains prover-only folded L0 coefficients,
 /// never part of the proof. The host fallback computes these at opening.
-pub fn prove_windowed_bf16_rounding(
+pub fn prove_windowed_bf16_rounding<R: RangeTree>(
     transcript: &mut Transcript512,
     witnesses: &[CarryCollapseWitness],
     root: [u8; 64],
@@ -301,7 +312,7 @@ pub fn prove_windowed_bf16_rounding(
     compute_values: impl FnOnce(&[F], F) -> Result<Vec<F>, IrError>,
 ) -> Result<
     (
-        WindowedRoundingProof,
+        WindowedRoundingProof<R>,
         WindowedRoundingOpening,
         Option<Vec<F>>,
     ),
@@ -326,6 +337,7 @@ pub fn prove_windowed_bf16_rounding(
             mu: hash_mu_stack(&w.mu_16, &w.mu_14),
         });
     }
+    R::bind(transcript)?;
     let ch = begin(transcript, &windows)?;
     let values = compute_values(&ch.r_idx, ch.z)?;
     if values.len() != windows.len() {
@@ -419,10 +431,10 @@ pub fn prove_windowed_bf16_rounding(
     ))
 }
 
-fn fold_on_host(
+fn fold_on_host<R>(
     transcript: &mut Transcript512,
     witnesses: &[CarryCollapseWitness],
-    proofs: &mut [SuccinctRoundingProof],
+    proofs: &mut [SuccinctRoundingProof<R>],
     points: &[RoundingPoints],
     c: &Combiners,
     mut cached: Option<[Vec<F>; 3]>,
@@ -478,37 +490,14 @@ fn fold_on_host(
     Ok((r_pcs, terminals))
 }
 
-// A swapped pair of final children preserves the symmetric gate. Check the
-// ordered leaf against the MLE already needed for the witness opening.
-fn check_range_leaf(
-    proof: &RangeLookupGkrProof,
-    point: &[F],
-    alpha: F,
-    mle: F,
-) -> Result<(), IrError> {
-    if point.len() != proof.layers.len() {
-        return Err(invalid("fraction tree depth mismatch"));
-    }
-    let leaf = match proof.layers.last() {
-        None => proof.root,
-        Some(last) => last.children[0].mix(last.children[1], point[0]),
-    };
-    if leaf.num != F::ONE || leaf.den != alpha - mle {
-        return Err(invalid(
-            "range prover returned an inconsistent terminal leaf",
-        ));
-    }
-    Ok(())
-}
-
-fn prove_window(
+fn prove_window<R: RangeTree>(
     transcript: &mut Transcript512,
     witness: &CarryCollapseWitness,
     geom: &Geometry,
     v_w: F,
     ch: &Challenges,
     prover: &dyn RoundingProver,
-) -> Result<(SuccinctRoundingProof, RoundingPoints, [Vec<F>; 3]), IrError> {
+) -> Result<(SuccinctRoundingProof<R>, RoundingPoints, [Vec<F>; 3]), IrError> {
     let n = witness.padded_rows.ilog2() as usize;
     let num_carries = witness.num_carries();
     let r_idx = &ch.r_idx[..n];
@@ -529,15 +518,22 @@ fn prove_window(
     let eq_s = build_eq_table_lsb(&s_star);
     let col_evals_at_s = eval_committed_cols_with_eq(&committed_cols, &eq_s);
 
-    // 7. Binary fraction-tree GKR proofs for range_16 and optional range_14.
     let q16 = witness.build_range16_queries()?;
     let live16 = witness.range16_column_count() * witness.padded_rows;
-    let (range16_gkr, r_lut_16) =
-        prover.prove_range(transcript, b"rfc0015-range16-root", &q16, live16, alpha_16)?;
-    if r_lut_16.len() != q16.len().ilog2() as usize {
-        return Err(invalid("incorrect range16 leaf point length"));
-    }
-    let (r_lut_16_row, r_lut_16_col) = r_lut_16.split_at(n);
+    let mu_16_sparse = encode_sparse_mu(&witness.mu_16);
+    let mu_14_sparse = encode_sparse_mu(&witness.mu_14);
+    let (range16_gkr, leaf16) = R::prove(
+        transcript,
+        Lookup {
+            table: RANGE16_TABLE_LEN,
+            alpha: alpha_16,
+            mu: &mu_16_sparse,
+        },
+        &q16,
+        live16,
+        prover,
+    )?;
+    let (r_lut_16_row, r_lut_16_col) = leaf16.point.split_at(n);
     let eq_16 = build_eq_table_lsb(r_lut_16_row);
     let mut cols16 = committed_cols.clone();
     cols16.push(&q16[live16 - witness.padded_rows..live16]);
@@ -551,7 +547,7 @@ fn prove_window(
         &col_evals_at_lut16,
         g_top + col_evals_at_lut16[witness.u_limbs],
     );
-    check_range_leaf(&range16_gkr, &r_lut_16, alpha_16, mle16)?;
+    leaf16.check(alpha_16, mle16)?;
 
     // A device can preserve the Boolean sum while changing a selector off
     // the cube. Authenticate its folded values against the original cells.
@@ -600,11 +596,18 @@ fn prove_window(
         (None, None, None, Vec::new())
     } else {
         let live14 = witness.range14_column_count() * witness.padded_rows;
-        let (proof14, r_lut_14) =
-            prover.prove_range(transcript, b"rfc0015-range14-root", &q14, live14, alpha_14)?;
-        if r_lut_14.len() != q14.len().ilog2() as usize {
-            return Err(invalid("incorrect range14 leaf point length"));
-        }
+        let (proof14, leaf14) = R::prove(
+            transcript,
+            Lookup {
+                table: RANGE14_TABLE_LEN,
+                alpha: alpha_14,
+                mu: &mu_14_sparse,
+            },
+            &q14,
+            live14,
+            prover,
+        )?;
+        let r_lut_14 = &leaf14.point;
         let row_pt = r_lut_14[..n].to_vec();
         let eq14 = build_eq_table_lsb(&row_pt);
         let evals14 = eval_committed_cols_with_eq(&committed_cols, &eq14);
@@ -615,7 +618,7 @@ fn prove_window(
             &r_lut_14[n..],
             &evals14,
         );
-        check_range_leaf(&proof14, &r_lut_14, alpha_14, mle14)?;
+        leaf14.check(alpha_14, mle14)?;
         (Some(proof14), Some(row_pt), Some(eq14), evals14)
     };
 
@@ -627,8 +630,8 @@ fn prove_window(
         u_limbs: witness.u_limbs,
         wit_root: geom.root,
         mu_stack_root: geom.mu,
-        mu_16_sparse: encode_sparse_mu(&witness.mu_16),
-        mu_14_sparse: encode_sparse_mu(&witness.mu_14),
+        mu_16_sparse,
+        mu_14_sparse,
         unified_rounds,
         col_evals_at_s,
         range16_gkr,
@@ -662,9 +665,9 @@ pub fn verify_succinct_bf16_rounding(
 
 /// Authenticates every algebraic window and derives the two aggregate
 /// opening claims. Both PCS proofs remain mandatory.
-pub fn verify_windowed_bf16_rounding(
+pub fn verify_windowed_bf16_rounding<R: RangeTree>(
     transcript: &mut Transcript512,
-    proofs: &[SuccinctRoundingProof],
+    proofs: &[SuccinctRoundingProof<R>],
     values: &[F],
     oracles: &[&dyn RoundingOutputOracle],
 ) -> Result<WindowedRoundingOpening, IrError> {
@@ -687,6 +690,7 @@ pub fn verify_windowed_bf16_rounding(
             mu: proof.mu_stack_root,
         });
     }
+    R::bind(transcript)?;
     let ch = begin(transcript, &geometries)?;
     transcript.absorb_bytes(
         b"rfc0015-weight-claim-vw",
@@ -707,7 +711,7 @@ pub fn verify_windowed_bf16_rounding(
     finish(transcript, ch, c, r_pcs, &claims)
 }
 
-fn initial_fold_claims(proofs: &[SuccinctRoundingProof], c: &Combiners) -> Vec<F> {
+fn initial_fold_claims<R>(proofs: &[SuccinctRoundingProof<R>], c: &Combiners) -> Vec<F> {
     let mut claims = Vec::with_capacity(proofs.len());
     for p in proofs {
         let cp = powers(c.eta_col, p.col_evals_at_s.len());
@@ -771,7 +775,7 @@ fn fold_transcript(
     Ok((r_pcs, claims))
 }
 
-impl SuccinctRoundingProof {
+impl<R: RangeTree> SuccinctRoundingProof<R> {
     /// Check all variable-sized algebraic records before constructing output
     /// tables. Returns the implied number of committed witness columns.
     pub fn checked_column_count(&self) -> Result<usize, IrError> {
@@ -807,28 +811,20 @@ impl SuccinctRoundingProof {
             return Err(invalid("range_14 column evaluation count mismatch"));
         }
 
-        let valid_tree = |tree: &RangeLookupGkrProof, length: usize| {
-            tree.layers.len() == length.ilog2() as usize
-                && tree
-                    .layers
-                    .iter()
-                    .enumerate()
-                    .all(|(depth, l)| l.rounds.len() == depth)
-        };
-        if !valid_tree(&self.range16_gkr, q16_len)
+        if !self.range16_gkr.valid(q16_len)
             || self
                 .range14_gkr
                 .as_ref()
-                .is_some_and(|tree| !valid_tree(tree, q14_len))
+                .is_some_and(|tree| !tree.valid(q14_len))
         {
-            return Err(invalid("invalid rounding fraction tree dimensions"));
+            return Err(invalid("invalid rounding tree dimensions"));
         }
         Ok(expected_cols)
     }
 }
 
-fn validate_window(
-    proof: &SuccinctRoundingProof,
+fn validate_window<R: RangeTree>(
+    proof: &SuccinctRoundingProof<R>,
     oracle: &dyn RoundingOutputOracle,
 ) -> Result<(), IrError> {
     proof.checked_column_count()?;
@@ -852,9 +848,9 @@ fn validate_window(
     Ok(())
 }
 
-fn verify_window(
+fn verify_window<R: RangeTree>(
     transcript: &mut Transcript512,
-    proof: &SuccinctRoundingProof,
+    proof: &SuccinctRoundingProof<R>,
     oracle: &dyn RoundingOutputOracle,
     v_w: F,
     ch: &Challenges,
@@ -867,8 +863,6 @@ fn verify_window(
             .lookup_lengths(proof.live_rows, proof.carry_depth, proof.u_limbs)?;
     let (alpha_16, alpha_14, z) = (ch.alpha_16, ch.alpha_14, ch.z);
     let r_idx = &ch.r_idx[..n];
-    let table_sum_16 = eval_table_fraction_sum(alpha_16, &proof.mu_16_sparse, RANGE16_TABLE_LEN)?;
-    let table_sum_14 = eval_table_fraction_sum(alpha_14, &proof.mu_14_sparse, RANGE14_TABLE_LEN)?;
     let mut tau = Vec::with_capacity(n);
     for _ in 0..n {
         tau.push(transcript.squeeze_ext(ChallengePhase::Sumcheck, b"rfc0015-tau-coord")?);
@@ -896,14 +890,16 @@ fn verify_window(
     }
 
     // 6. Verify range_16 GKR tree and obtain r_lut_16_row.
-    let (r_lut_16, leaf16) = verify_fraction_tree(
+    let leaf16 = proof.range16_gkr.verify(
         transcript,
-        b"rfc0015-range16-root",
+        Lookup {
+            table: RANGE16_TABLE_LEN,
+            alpha: alpha_16,
+            mu: &proof.mu_16_sparse,
+        },
         q16_len,
-        table_sum_16,
-        &proof.range16_gkr,
     )?;
-    let (r_lut_16_row, r_lut_16_col) = r_lut_16.split_at(n);
+    let (r_lut_16_row, r_lut_16_col) = leaf16.point.split_at(n);
 
     // 7. Single-pass oracle evaluation for V_L, all H_*(s*), and (M_top - 1)(r_lut_16_row).
     let oracle_evals = oracle.evaluate_cell_mles(r_idx, z, &tau, &s_star, r_lut_16_row)?;
@@ -940,7 +936,7 @@ fn verify_window(
         &proof.col_evals_at_lut16,
         oracle_evals.m_top_minus_one_at_lut16,
     );
-    if leaf16.num != F::ONE || leaf16.den != alpha_16 - q16_mle {
+    if leaf16.value != alpha_16 - q16_mle {
         return Err(IrError::InvalidLookup {
             reason: "range_16 GKR leaf MLE differs from witness column claims",
         });
@@ -948,14 +944,16 @@ fn verify_window(
 
     // 8. Verify optional range_14 GKR tree and leaf MLE.
     let r_lut_14_row = if let Some(ref gkr14) = proof.range14_gkr {
-        let (r_lut_14, leaf14) = verify_fraction_tree(
+        let leaf14 = gkr14.verify(
             transcript,
-            b"rfc0015-range14-root",
+            Lookup {
+                table: RANGE14_TABLE_LEN,
+                alpha: alpha_14,
+                mu: &proof.mu_14_sparse,
+            },
             q14_len,
-            table_sum_14,
-            gkr14,
         )?;
-        let (row_pt, col_pt) = r_lut_14.split_at(n);
+        let (row_pt, col_pt) = leaf14.point.split_at(n);
         let q14_mle = eval_range14_leaf_mle(
             proof.regime,
             proof.u_limbs,
@@ -963,7 +961,7 @@ fn verify_window(
             col_pt,
             &proof.col_evals_at_lut14,
         );
-        if leaf14.num != F::ONE || leaf14.den != alpha_14 - q14_mle {
+        if leaf14.value != alpha_14 - q14_mle {
             return Err(IrError::InvalidLookup {
                 reason: "range_14 GKR leaf MLE differs from witness column claims",
             });

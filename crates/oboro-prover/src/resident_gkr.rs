@@ -1,15 +1,15 @@
 //! RFC-0015 public rounding. The device holds the unified sumcheck tables
-//! and the unweighted fraction trees. Only the Rust prover owns the transcript and proof messages.
+//! and the fraction or product trees. Only the Rust prover owns the transcript and proof messages.
 
 use oboro_core::{ChallengePhase, Ext16M31 as F, Transcript512, M31};
 use oboro_cuda::{
-    CarryCollapseGkrSession, CudaError, GpuKernelBackend, QuadSession, QuadWindow, UnifiedCell,
-    UnifiedInput, UnifiedSession,
+    CarryCollapseGkrSession, CudaError, GpuKernelBackend, ProductSession, QuadSession, QuadWindow,
+    UnifiedCell, UnifiedInput, UnifiedSession,
 };
 use oboro_ir::native_fp::carry_collapse::{
     eval_cubic, eval_eq_point, CarryCollapseWitness, CellMleEvals, FractionLayerProof,
-    FractionPair, HostRoundingProver, QuadEvaluator, RangeLookupGkrProof, RoundingPoints,
-    RoundingProver, UnifiedEvaluator, MAX_LOOKUP_PARTITION_SIZE,
+    FractionPair, HostRoundingProver, ProductEvaluator, QuadEvaluator, RangeLookupGkrProof,
+    RoundingPoints, RoundingProver, UnifiedEvaluator, MAX_LOOKUP_PARTITION_SIZE,
 };
 use oboro_ir::IrError;
 
@@ -22,6 +22,21 @@ const MIN_RESIDENT_QUERIES: usize = 1 << 12;
 pub struct BackendRoundingProver<'a>(pub &'a dyn GpuKernelBackend);
 
 impl RoundingProver for BackendRoundingProver<'_> {
+    fn product(
+        &self,
+        queries: &[M31],
+        alpha: F,
+    ) -> Result<Option<Box<dyn ProductEvaluator + '_>>, IrError> {
+        if queries.len() < MIN_RESIDENT_QUERIES {
+            return Ok(None);
+        }
+        let session = self
+            .0
+            .product_session(queries, alpha)
+            .map_err(device_error)?;
+        Ok(session.map(|s| Box::new(Product(s)) as Box<dyn ProductEvaluator>))
+    }
+
     fn quad(
         &self,
         witnesses: &[CarryCollapseWitness],
@@ -126,6 +141,23 @@ impl RoundingProver for BackendRoundingProver<'_> {
             return HostRoundingProver.prove_range(tr, label, queries, live_len, alpha);
         };
         prove_resident(tr, label, len.ilog2() as usize, session.as_mut())
+    }
+}
+
+struct Product<'a>(Box<dyn ProductSession + 'a>);
+
+impl ProductEvaluator for Product<'_> {
+    fn root(&self) -> F {
+        self.0.root()
+    }
+    fn begin_layer(&mut self, point: &[F]) -> Result<(), IrError> {
+        self.0.begin_layer(point).map_err(device_error)
+    }
+    fn round(&mut self, previous: Option<F>) -> Result<[F; 2], IrError> {
+        self.0.round(previous).map_err(device_error)
+    }
+    fn children(&mut self, last: Option<F>) -> Result<[F; 2], IrError> {
+        self.0.children(last).map_err(device_error)
     }
 }
 

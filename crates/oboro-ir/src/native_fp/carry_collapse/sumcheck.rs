@@ -477,7 +477,7 @@ pub struct RangeLookupGkrProof {
 
 /// Succinct BF16 single-rounding proof (RFC-0015 §3–§4, excluding the outer PCS opening body).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SuccinctRoundingProof {
+pub struct SuccinctRoundingProof<R = RangeLookupGkrProof> {
     pub live_rows: usize,
     pub k_width: usize,
     pub regime: CarryRegime,
@@ -493,12 +493,12 @@ pub struct SuccinctRoundingProof {
     pub unified_rounds: Vec<[F; 4]>,
     /// Claimed MLE evaluations of all committed columns at `s_star`.
     pub col_evals_at_s: Vec<F>,
-    /// `range_16` binary fraction-tree GKR proof.
-    pub range16_gkr: RangeLookupGkrProof,
+    /// Range-16 tree fixed by the wire version.
+    pub range16_gkr: R,
     /// Claimed MLE evaluations of all committed columns at `r_lut_16_row`.
     pub col_evals_at_lut16: Vec<F>,
     /// Optional `range_14` GKR proof (`Some` iff `range14_column_count > 0`).
-    pub range14_gkr: Option<RangeLookupGkrProof>,
+    pub range14_gkr: Option<R>,
     /// Claimed MLE evaluations of all committed columns at `r_lut_14_row` (empty if `range14_gkr` is `None`).
     pub col_evals_at_lut14: Vec<F>,
     /// Quadratic sumcheck rounds `[g(0), g(1), g(2)]` folding `(s_star, r_lut_16, r_lut_14) -> r_pcs`.
@@ -913,7 +913,7 @@ pub(super) type MultipointFoldOutcome = (Vec<[F; 3]>, Vec<F>, F);
 /// where `L_m = eq(point_lsb[d - m .. d], ·)` has length `1 << m` (`m = 0..=max_level`).
 /// Reuses already-allocated & faulted buffers across GKR layers and computes `eval64(r)` once
 /// per level via `Ext16M31::expand_eq_interleaved_into`.
-fn fill_eq_suffix_levels(point_lsb: &[F], max_level: usize, pool: &mut Vec<Vec<F>>) {
+pub(super) fn fill_eq_suffix_levels(point_lsb: &[F], max_level: usize, pool: &mut Vec<Vec<F>>) {
     let d = point_lsb.len();
     debug_assert!(max_level <= d);
     if pool.is_empty() {
