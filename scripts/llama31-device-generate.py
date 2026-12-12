@@ -1249,19 +1249,47 @@ def generate(graph, prompts, outs, started, chunks=None):
             [histories[b][i] for b, i in rows_at], dtype=torch.long, device="cuda"
         )
         chunk_cap = torch.empty((len(rows_at), WORDS), dtype=torch.int16, device="cuda")
+        t0 = time.monotonic()
         chosen, widths = profiled(
             torch,
             f"prefill {offset}+{size}",
             lambda: graph.step(tokens, rows_at, chunk_cap, False),
         )
-        rows = chunk_cap.cpu().numpy().view(np.uint16)
+        t1 = time.monotonic()
+        chunk = int(os.environ.get("CHECK_CAP_ROWS", "0"))
+        copied = queued = allocated = 0.
+        if not chunk:
+            rows = chunk_cap.cpu().numpy().view(np.uint16)
+            copied = time.monotonic() - t1
+        else:
+            for i in range(0, size, abs(chunk)):
+                for b, sink in enumerate(sinks):
+                    src = chunk_cap[b*size + i:b*size + min(size, i+abs(chunk))]
+                    t = time.monotonic()
+                    if chunk > 0:
+                        host = torch.empty_like(src, device="cpu", pin_memory=True)
+                        allocated += time.monotonic() - t
+                        t = time.monotonic()
+                        host.copy_(src)
+                    else:
+                        host = src.cpu()
+                    copied += time.monotonic() - t
+                    t = time.monotonic()
+                    sink.put(host.numpy().view(np.uint16))
+                    queued += time.monotonic() - t
         del chunk_cap
+        if chunk:
+            del src, host
         widths, chosen = widths.cpu().numpy(), chosen.tolist()
         for b in range(len(prompts)):
             block = slice(b * size, (b + 1) * size)
-            sinks[b].put(rows[block])
+            if not chunk:
+                t = time.monotonic()
+                sinks[b].put(rows[block])
+                queued += time.monotonic() - t
             winners[b] += chosen[block]
             grids[b].append(widths[block])
+        print("cap_phase",json.dumps(dict(rows=chunk,size=size,offset=offset,step=t1-t0,handoff=time.monotonic()-t1,alloc=allocated,copy=copied,queued=queued)),flush=True)
         if first_chunk_seconds is None:
             first_chunk_seconds = time.monotonic() - stream_start
         offset += size
