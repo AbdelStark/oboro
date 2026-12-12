@@ -94,5 +94,37 @@
       "after": [2047, 4095, 6143, 8191, 9215, 10239, 11263]
     },
     "caveat": "A PTX instruction count cannot establish throughput or latency. It excludes machine-code lowering, shared-memory conflicts, dependency stalls, cache behavior, atomic retries, synchronization time and the rest of the prover. Actual hardware correctness and speed remain open."
+  },
+  "combined_test": {
+    "name": "resident_gkr::tests::device_unified_and_gkr_match_host_transcript",
+    "status": "passed",
+    "base": "9733e8725fde5d4dd39edb04688ad301dc3c29cf",
+    "patches": [
+      "343908c8560ec8cd2a30f057dbdd944f65cb18bc"
+    ],
+    "integrated_header_sha512": "915dc006953d740c5641118fe4c076f7ece7a713a02ff19ab8ddadcefc05a3bae2c8620538ca6128929a02ac1d1c46424f1d447df903707237c050c7e1ccad33",
+    "method": "Resolve libcuda.so.1 from a private temporary directory created by scripts.tests.test_gpu_resident_quad.compile_surrogate for the Rust subprocess only. The driver invokes carry-collapse CUDA bodies on host threads. The SHA-512 kernel compiled into all images but sits outside the transcript test. No GPU executes the compiled image.",
+    "command": "OBORO_CUDA_ARCH=sm_90a cargo test --release --offline --locked -j1 --features cuda -p oboro-prover --lib device_unified_and_gkr_match_host_transcript -- --ignored --nocapture --test-threads=1",
+    "resident_session_calls": 16,
+    "protocols": [
+      "RangeLookupGkrProof",
+      "ProductProof"
+    ],
+    "windows": [
+      "Narrow16",
+      "Wide23"
+    ],
+    "live_rows_per_window": 4093,
+    "padded_rows_per_window": 4096,
+    "sessions_per_protocol": {
+      "unified": 2,
+      "range16": 2,
+      "range14": 1,
+      "column_batches": 2,
+      "joint_fold": 1
+    },
+    "comparison": "Window proofs, weight values, opening and next transcript squeeze must equal the host proof. Independently contract all original committed columns to check all 512 low coefficients.",
+    "compiler_gate": "The integrated image also passed all four full ptxas gates with 52 entries, zero spills and the quadratic round resource figures reported above.",
+    "sha512_cuh_sha512": "750d655fd9fa3b38413b7e4e5f353db1103a63c86b692a15de55fd28c61d80b97c515b83ccbe76750fe8385c6a87fcd296c07b333432c9888727cf7c88f4667a"
   }
 }
