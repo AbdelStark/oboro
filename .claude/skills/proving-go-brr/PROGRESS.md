@@ -240,3 +240,8 @@ The skill's 100x rung remains open. All estimates below are
   compiler records give resource usage only. Single-transcript GKR descent
   matched the CPU oracle through the next challenge. A malicious sibling
   swap at the last layer now fails the issuer's MLE check.
+- Before another resident GKR iteration. At D=16 the driver currently
+  needs 496 kernel launches per complete range proof. Fusing the short
+  equality expansion and folding equality with state should cut that
+  to about 316. Count dispatches in the host driver surrogate and
+  require exact messages, tree cleanup and transfer parity.

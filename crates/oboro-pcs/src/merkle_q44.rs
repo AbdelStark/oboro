@@ -1135,6 +1135,59 @@ pub fn hash_salted_leaves_flat(
     });
 }
 
+/// Hash row-major FFT output without materializing a second codeword.
+/// The dyadic all-zero rows after the occupied prefix are hashed too.
+pub fn hash_salted_leaves_row_major(
+    source_id: u32,
+    active_rows: u32,
+    evaluations: &[M31],
+    salts: &[[u8; 64]],
+    leaves: &mut [[u8; 64]],
+) {
+    let rows = active_rows as usize;
+    let domain = leaves.len();
+    assert!(rows > 0 && domain > 0);
+    assert_eq!(salts.len(), domain);
+    assert_eq!(evaluations.len() % domain, 0);
+    assert!(evaluations.len() / domain <= rows);
+    let workers = merkle_worker_count(domain.saturating_mul(2 + rows / 32), 2048);
+    let batch = domain.div_ceil(workers).div_ceil(4) * 4;
+    let hash = |start: usize, out: &mut [[u8; 64]]| {
+        // Up to 128 KiB per worker for common widths. Align to a SHA-512 SIMD group.
+        let tile = ((1 << 15) / rows / 4).max(1) * 4;
+        let mut scratch = vec![M31::ZERO; tile.min(out.len()) * rows];
+        for (i, digests) in out.chunks_mut(tile).enumerate() {
+            let first = start + i * tile;
+            let count = digests.len();
+            let columns = &mut scratch[..count * rows];
+            for (j, block) in columns.chunks_mut(32 * rows).enumerate() {
+                let col = first + 32 * j;
+                for (r, src) in evaluations.chunks_exact(domain).enumerate() {
+                    for (dst, &x) in block.chunks_exact_mut(rows).zip(&src[col..]) {
+                        dst[r] = x;
+                    }
+                }
+            }
+            hash_salted_leaves_flat_chunk::<MerkleCompressor>(
+                source_id,
+                active_rows,
+                first as u64,
+                columns,
+                &salts[first..first + count],
+                digests,
+            );
+        }
+    };
+    if workers == 1 {
+        return hash(0, leaves);
+    }
+    std::thread::scope(|scope| {
+        for (worker, out) in leaves.chunks_mut(batch).enumerate() {
+            scope.spawn(move || hash(worker * batch, out));
+        }
+    });
+}
+
 fn hash_leaf_run_parallel<C: Sha512Compress>(
     source_id: u32,
     active_rows: u32,
@@ -1393,6 +1446,31 @@ mod tests {
                     "hash_salted_leaves_flat mismatch leaves={leaves} rows={rows} idx={idx}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn row_major_salted_leaves_match_flat_zero_padded_columns() {
+        for &(live, leaves) in &[
+            (1usize, 1usize),
+            (5, 35),
+            (17, 65),
+            (65, if cfg!(miri) { 8 } else { 4097 }),
+        ] {
+            let rows = live.next_power_of_two();
+            let evals: Vec<_> = (0..live * leaves)
+                .map(|i| M31::from_u64((i as u64 + 1) * 137))
+                .collect();
+            let mut flat = vec![M31::ZERO; rows * leaves];
+            for (i, &v) in evals.iter().enumerate() {
+                flat[i % leaves * rows + i / leaves] = v;
+            }
+            let salts: Vec<_> = (0..leaves).map(|i| [i as u8; 64]).collect();
+            let mut got = vec![[0; 64]; leaves];
+            let mut want = got.clone();
+            hash_salted_leaves_row_major(3, rows as u32, &evals, &salts, &mut got);
+            hash_salted_leaves_flat(3, rows as u32, 0, &flat, &salts, &mut want);
+            assert_eq!(got, want);
         }
     }
 

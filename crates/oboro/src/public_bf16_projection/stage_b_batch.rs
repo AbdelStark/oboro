@@ -18,18 +18,15 @@ use super::batched_obpo::{
 #[cfg(feature = "proving")]
 use super::obrs_packed::write_ext16_packed31;
 use super::obrs_packed::{read_ext16_packed31, EXT16_PACKED_BYTES};
-#[cfg(feature = "proving")]
-use super::stage_b::{
-    commit_stage_b_compact_witness_matrix, commit_stage_b_witness_matrix, encode_obrb_v2,
-    encode_obrb_v3,
-};
 use super::stage_b::{decode_obrb_v2, decode_obrb_v3};
+#[cfg(feature = "proving")]
+use super::stage_b::{encode_obrb_v2, encode_obrb_v3};
 use super::succinct::{
     build_weight_opening_vectors, joint_context_digest, read_f, witness_compact_l0_layout,
     witness_pcs_weights,
 };
 #[cfg(feature = "proving")]
-use super::succinct::{fold_witness_coeff_rows, write_f};
+use super::succinct::{write_f, WitnessSource};
 #[cfg(feature = "proving")]
 use super::wire::{begin_frame, check_size};
 use super::wire::{invalid, open_frame, HEADER_BYTES};
@@ -494,8 +491,13 @@ pub fn prove_stage_b_chunk(
         limits,
     )?;
 
-    let wit_commit =
-        commit_stage_b_witness_matrix(&sb_witness, wit_levels, wit_source_ids[0], wit_base_salts)?;
+    let wit_commit = WitnessSource::commit(
+        &sb_witness.committed_columns(),
+        sb_witness.inner.padded_rows,
+        &wit_levels[0],
+        wit_source_ids[0],
+        wit_base_salts,
+    )?;
     let wit_root = wit_commit.tree.root();
 
     let flags = RegimeFlags::from_bits_checked(0).expect("Stage B batch public flags");
@@ -560,8 +562,6 @@ pub fn prove_stage_b_chunk(
         wit_source_ids,
         limits,
     )?;
-    let phys_cols = 1usize << wit_levels[0].log_cols;
-    let wit_folded = fold_witness_coeff_rows(&wit_commit.coeff_rows, &wit_row_weights, phys_cols);
     let wit_claim = PublicRecursiveClaim {
         levels: wit_levels,
         source_ids: wit_source_ids,
@@ -571,13 +571,7 @@ pub fn prove_stage_b_chunk(
         running_weights: &wit_col_weights,
         value: open_claim.value,
     };
-    let wit_pcs_proof = wit_claim.open(
-        &mut tr,
-        &wit_folded,
-        &wit_commit.tree,
-        &wit_commit.encoded_columns,
-        wit_successor_salts,
-    )?;
+    let wit_pcs_proof = wit_commit.open(&wit_claim, &mut tr, wit_successor_salts, backend)?;
     let obrb = encode_obrb_v2(
         &sb_proof,
         v_w_chunk,
@@ -608,17 +602,17 @@ pub fn prove_stage_b_chunk(
             opening.v_w,
             flags,
         )?;
-        let w_pcs_proof = tile
-            .anchor
-            .claim(&opening.w_rows, &opening.w_cols, opening.v_w)
-            .open_selected_with_encoder(
-                &mut obpo_tr,
-                &opening.folded,
-                tile.weight_tree,
-                |indices| tile.weight_source.select(indices),
-                tile.weight_successor_salts.clone(),
-                |log, width, row| Ok(encode_circle_extension_rows(backend, log, width, row)?),
-            )?;
+        let w_pcs_proof = open_with_backend(
+            &tile
+                .anchor
+                .claim(&opening.w_rows, &opening.w_cols, opening.v_w),
+            &mut obpo_tr,
+            &opening.folded,
+            tile.weight_tree,
+            |indices| tile.weight_source.select(indices),
+            tile.weight_successor_salts.clone(),
+            backend,
+        )?;
         let mut obpo = begin_frame(OBPO_MAGIC, 3, 0, cap)?;
         w_pcs_proof.encode_compact_into(
             &tile.anchor.levels,
@@ -1068,8 +1062,13 @@ pub fn prove_stage_b_chunk_batched(
         limits,
     )?;
 
-    let wit_commit =
-        commit_stage_b_witness_matrix(&sb_witness, wit_levels, wit_source_ids[0], wit_base_salts)?;
+    let wit_commit = WitnessSource::commit(
+        &sb_witness.committed_columns(),
+        sb_witness.inner.padded_rows,
+        &wit_levels[0],
+        wit_source_ids[0],
+        wit_base_salts,
+    )?;
     let wit_root = wit_commit.tree.root();
 
     let flags = RegimeFlags::from_bits_checked(0).expect("Stage B batched public flags");
@@ -1136,8 +1135,6 @@ pub fn prove_stage_b_chunk_batched(
         wit_source_ids,
         limits,
     )?;
-    let phys_cols = 1usize << wit_levels[0].log_cols;
-    let wit_folded = fold_witness_coeff_rows(&wit_commit.coeff_rows, &wit_row_weights, phys_cols);
     let wit_claim = PublicRecursiveClaim {
         levels: wit_levels,
         source_ids: wit_source_ids,
@@ -1147,13 +1144,7 @@ pub fn prove_stage_b_chunk_batched(
         running_weights: &wit_col_weights,
         value: open_claim.value,
     };
-    let wit_pcs_proof = wit_claim.open(
-        &mut tr,
-        &wit_folded,
-        &wit_commit.tree,
-        &wit_commit.encoded_columns,
-        wit_successor_salts,
-    )?;
+    let wit_pcs_proof = wit_commit.open(&wit_claim, &mut tr, wit_successor_salts, backend)?;
     let obrb = encode_obrb_v2(
         &sb_proof,
         v_w_chunk,
@@ -1687,9 +1678,10 @@ pub fn prove_stage_b_chunk_v3<B: GpuKernelBackend>(
         limits,
     )?;
 
-    let wit_commit = commit_stage_b_compact_witness_matrix(
-        &sb_witness,
-        wit_levels,
+    let wit_commit = WitnessSource::commit(
+        &sb_witness.committed_columns(),
+        sb_witness.inner.padded_rows,
+        &wit_levels[0],
         wit_source_ids[0],
         wit_base_salts,
     )?;
@@ -1757,8 +1749,6 @@ pub fn prove_stage_b_chunk_v3<B: GpuKernelBackend>(
         wit_source_ids,
         limits,
     )?;
-    let phys_cols = 1usize << wit_levels[0].log_cols;
-    let wit_folded = fold_witness_coeff_rows(&wit_commit.coeff_rows, &wit_row_weights, phys_cols);
     let wit_claim = PublicRecursiveClaim {
         levels: wit_levels,
         source_ids: wit_source_ids,
@@ -1768,13 +1758,7 @@ pub fn prove_stage_b_chunk_v3<B: GpuKernelBackend>(
         running_weights: &wit_col_weights,
         value: open_claim.value,
     };
-    let wit_pcs_proof = wit_claim.open(
-        &mut tr,
-        &wit_folded,
-        &wit_commit.tree,
-        &wit_commit.encoded_columns,
-        wit_successor_salts,
-    )?;
+    let wit_pcs_proof = wit_commit.open(&wit_claim, &mut tr, wit_successor_salts, backend)?;
     let obrb = encode_obrb_v3(
         &sb_proof,
         v_w_chunk,
@@ -1805,17 +1789,17 @@ pub fn prove_stage_b_chunk_v3<B: GpuKernelBackend>(
             opening.v_w,
             flags,
         )?;
-        let w_pcs_proof = tile
-            .anchor
-            .claim(&opening.w_rows, &opening.w_cols, opening.v_w)
-            .open_selected_with_encoder(
-                &mut obpo_tr,
-                &opening.folded,
-                tile.weight_tree,
-                |indices| tile.weight_source.select(indices),
-                tile.weight_successor_salts.clone(),
-                |log, width, row| Ok(encode_circle_extension_rows(backend, log, width, row)?),
-            )?;
+        let w_pcs_proof = open_with_backend(
+            &tile
+                .anchor
+                .claim(&opening.w_rows, &opening.w_cols, opening.v_w),
+            &mut obpo_tr,
+            &opening.folded,
+            tile.weight_tree,
+            |indices| tile.weight_source.select(indices),
+            tile.weight_successor_salts.clone(),
+            backend,
+        )?;
         let mut obpo = begin_frame(OBPO_MAGIC, 3, 0, cap)?;
         w_pcs_proof.encode_compact_into(
             &tile.anchor.levels,
@@ -2186,9 +2170,10 @@ pub fn prove_stage_b_chunk_v3_batched<B: GpuKernelBackend>(
         limits,
     )?;
 
-    let wit_commit = commit_stage_b_compact_witness_matrix(
-        &sb_witness,
-        wit_levels,
+    let wit_commit = WitnessSource::commit(
+        &sb_witness.committed_columns(),
+        sb_witness.inner.padded_rows,
+        &wit_levels[0],
         wit_source_ids[0],
         wit_base_salts,
     )?;
@@ -2258,8 +2243,6 @@ pub fn prove_stage_b_chunk_v3_batched<B: GpuKernelBackend>(
         wit_source_ids,
         limits,
     )?;
-    let phys_cols = 1usize << wit_levels[0].log_cols;
-    let wit_folded = fold_witness_coeff_rows(&wit_commit.coeff_rows, &wit_row_weights, phys_cols);
     let wit_claim = PublicRecursiveClaim {
         levels: wit_levels,
         source_ids: wit_source_ids,
@@ -2269,13 +2252,7 @@ pub fn prove_stage_b_chunk_v3_batched<B: GpuKernelBackend>(
         running_weights: &wit_col_weights,
         value: open_claim.value,
     };
-    let wit_pcs_proof = wit_claim.open(
-        &mut tr,
-        &wit_folded,
-        &wit_commit.tree,
-        &wit_commit.encoded_columns,
-        wit_successor_salts,
-    )?;
+    let wit_pcs_proof = wit_commit.open(&wit_claim, &mut tr, wit_successor_salts, backend)?;
     let obrb = encode_obrb_v3(
         &sb_proof,
         v_w_chunk,

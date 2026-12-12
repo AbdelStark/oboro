@@ -523,10 +523,10 @@ impl Bf16ProjectionAnchor {
             .flat_map(CarryCollapseWitness::committed_columns)
             .flat_map(|column| column.chunks_exact(width))
             .collect();
-        let commit = commit_m31_columns_matrix(
+        let commit = WitnessSource::commit(
             &strips,
             width,
-            &stack.levels,
+            &stack.levels[0],
             stack.ids[0],
             salts(&stack.levels[0], rng)?,
         )?;
@@ -553,23 +553,18 @@ impl Bf16ProjectionAnchor {
                 Ok(values)
             },
         )?;
-        drop(witnesses);
 
         let weights = stack.weights(&opening);
-        let folded = fold_witness_coeff_rows(&commit.coeff_rows, &weights.0, width);
-        let pcs = open_with_backend(
+        let pcs = commit.open(
             &stack.claim(root, opening.claim.value, &weights),
             &mut tr,
-            &folded,
-            &commit.tree,
-            |ids| commit.encoded_columns.as_slice().select(ids),
             stack.levels[1..]
                 .iter()
                 .map(|l| salts(l, rng))
                 .collect::<Result<_, _>>()?,
             backend,
         )?;
-        drop(commit);
+        drop(witnesses);
         let obrs = encode_obrs(log_window, flags, &proof, &stack, &pcs, limits)?;
 
         let (factors, folded) = weight.expect("weight values computed");

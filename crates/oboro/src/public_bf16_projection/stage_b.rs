@@ -21,6 +21,7 @@ use super::succinct::{
 #[cfg(feature = "proving")]
 use super::succinct::{
     commit_m31_columns_matrix, fold_witness_coeff_rows, write_f, write_gkr, WitnessCommitment,
+    WitnessSource,
 };
 #[cfg(feature = "proving")]
 use super::wire::{begin_frame, check_size};
@@ -159,7 +160,7 @@ fn init_stage_b_obpo3_transcript(
 }
 
 /// Packs Stage B committed witness columns (including `y_words` as the final column) into an
-/// `M31` matrix, encodes active rows in parallel via `forward_eval_m31_batch8`, and commits with
+/// `M31` matrix, encodes active rows in parallel via `forward_eval_m31`, and commits with
 /// `SaltedMerkleTree512`.
 #[cfg(feature = "proving")]
 pub fn commit_stage_b_witness_matrix(
@@ -859,9 +860,10 @@ impl Bf16ProjectionAnchor {
             limits,
         )?;
 
-        let wit_commit = commit_stage_b_witness_matrix(
-            &sb_witness,
-            wit_levels,
+        let wit_commit = WitnessSource::commit(
+            &sb_witness.committed_columns(),
+            sb_witness.inner.padded_rows,
+            &wit_levels[0],
             wit_source_ids[0],
             wit_base_salts,
         )?;
@@ -903,9 +905,6 @@ impl Bf16ProjectionAnchor {
             wit_source_ids,
             limits,
         )?;
-        let phys_cols = 1usize << wit_levels[0].log_cols;
-        let wit_folded =
-            fold_witness_coeff_rows(&wit_commit.coeff_rows, &wit_row_weights, phys_cols);
         let wit_claim = PublicRecursiveClaim {
             levels: wit_levels,
             source_ids: wit_source_ids,
@@ -915,13 +914,7 @@ impl Bf16ProjectionAnchor {
             running_weights: &wit_col_weights,
             value: open_claim.value,
         };
-        let wit_pcs_proof = wit_claim.open(
-            &mut tr,
-            &wit_folded,
-            &wit_commit.tree,
-            &wit_commit.encoded_columns,
-            wit_successor_salts,
-        )?;
+        let wit_pcs_proof = wit_commit.open(&wit_claim, &mut tr, wit_successor_salts, backend)?;
         let obrb = encode_obrb_v2(
             &sb_proof,
             v_w,
@@ -945,16 +938,15 @@ impl Bf16ProjectionAnchor {
             v_w,
             flags,
         )?;
-        let w_pcs_proof = self
-            .claim(&w_rows, &w_cols, v_w)
-            .open_selected_with_encoder(
-                &mut obpo_tr,
-                &w_folded,
-                weight_tree,
-                |indices| weight_source.select(indices),
-                weight_successor_salts,
-                |log, width, row| Ok(encode_circle_extension_rows(backend, log, width, row)?),
-            )?;
+        let w_pcs_proof = open_with_backend(
+            &self.claim(&w_rows, &w_cols, v_w),
+            &mut obpo_tr,
+            &w_folded,
+            weight_tree,
+            |indices| weight_source.select(indices),
+            weight_successor_salts,
+            backend,
+        )?;
         let mut obpo = begin_frame(OBPO_MAGIC, 3, 0, cap)?;
         w_pcs_proof.encode_compact_into(
             &self.levels,
@@ -1341,16 +1333,15 @@ impl Bf16ProjectionAnchor {
             v_w,
             flags,
         )?;
-        let w_pcs_proof = self
-            .claim(&w_rows, &w_cols, v_w)
-            .open_selected_with_encoder(
-                &mut obpo_tr,
-                &w_folded,
-                weight_tree,
-                |indices| weight_source.select(indices),
-                weight_successor_salts,
-                |log, width, row| Ok(encode_circle_extension_rows(backend, log, width, row)?),
-            )?;
+        let w_pcs_proof = open_with_backend(
+            &self.claim(&w_rows, &w_cols, v_w),
+            &mut obpo_tr,
+            &w_folded,
+            weight_tree,
+            |indices| weight_source.select(indices),
+            weight_successor_salts,
+            backend,
+        )?;
         let mut obpo = begin_frame(OBPO_MAGIC, 3, 0, cap)?;
         w_pcs_proof.encode_compact_into(
             &self.levels,

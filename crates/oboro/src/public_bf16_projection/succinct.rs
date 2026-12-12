@@ -451,228 +451,16 @@ pub struct WitnessCommitment {
     pub encoded_columns: Vec<Vec<M31>>,
 }
 
-/// Shared parallel `M31` witness matrix commitment:
-/// 1. Packs logical columns into physical `coeff_rows`.
-/// 2. Runs parallel `forward_eval_m31_batch8` into a flat row-major codeword buffer.
-/// 3. Runs L1-tiled parallel 8×64 transpose into flat column-major leaves and commits with
-///    `SaltedMerkleTree512::build_from_leaves` (`hash_salted_leaves_flat` + `hash_merkle_layer`).
-/// 4. Materializes `encoded_columns` in parallel chunks from the flat column buffer.
 #[cfg(feature = "proving")]
-pub(super) fn commit_m31_columns_matrix(
-    cols: &[&[M31]],
-    padded_rows: usize,
-    wit_levels: &[LigeritoLevelSpec],
-    wit_source_id: u32,
-    base_salts: Vec<[u8; 64]>,
-) -> Result<WitnessCommitment, OboroError> {
-    let num_cols = cols.len();
-    let n = padded_rows.ilog2() as usize;
-    let low_bits = wit_levels[0].log_cols as usize;
-    let high_bits = n.saturating_sub(low_bits);
-    let col_bits = num_cols.next_power_of_two().ilog2() as usize;
-    if wit_levels[0].log_rows as usize != col_bits + high_bits {
-        return Err(invalid(
-            "witness PCS log_rows disagrees with witness geometry",
-        ));
-    }
-    let h_len = 1usize << high_bits;
-    let phys_rows = (1usize << col_bits) * h_len;
-    let phys_cols = 1usize << low_bits;
-    let mut coeff_rows = vec![vec![M31::ZERO; phys_cols]; phys_rows];
-    for (c, col) in cols.iter().enumerate() {
-        for h in 0..h_len {
-            let dst = &mut coeff_rows[c * h_len + h];
-            let base = h << low_bits;
-            let take = padded_rows.saturating_sub(base).min(phys_cols);
-            dst[..take].copy_from_slice(&col[base..base + take]);
-        }
-    }
-    let depth = wit_levels[0].log_cols + wit_levels[0].blowup_bits;
-    let fft = CircleFftPlan::cached(depth).map_err(VerifyError::from)?;
-    let domain = fft.domain_size();
-    let active_rows = num_cols * h_len;
-
-    let workers = if cfg!(miri) || domain < 256 {
-        1
-    } else {
-        std::thread::available_parallelism()
-            .map_or(1, |w| w.get())
-            .min(16)
-    };
-
-    // 1. Parallel batch-8 Circle FFT encoding into flat row-major `row_evals[active_rows * domain]`.
-    let mut row_evals = vec![M31::ZERO; active_rows * domain];
-    let encode_row_chunk = |start_row: usize, dst_rows: &mut [M31]| -> Result<(), VerifyError> {
-        let count = dst_rows.len() / domain;
-        let mut r = 0usize;
-        if count >= 8 {
-            let mut batch = vec![M31::ZERO; 8 * domain];
-            while r + 8 <= count {
-                batch.fill(M31::ZERO);
-                for lane in 0..8 {
-                    let src = &coeff_rows[start_row + r + lane];
-                    batch[lane * domain..lane * domain + src.len()].copy_from_slice(src);
-                }
-                fft.forward_eval_m31_batch8(&mut batch)?;
-                dst_rows[r * domain..(r + 8) * domain].copy_from_slice(&batch);
-                r += 8;
-            }
-        }
-        while r < count {
-            fft.forward_eval_m31(
-                &coeff_rows[start_row + r],
-                &mut dst_rows[r * domain..(r + 1) * domain],
-            )?;
-            r += 1;
-        }
-        Ok(())
-    };
-
-    let fft_workers = workers.min(active_rows.div_ceil(8).max(1));
-    if fft_workers <= 1 {
-        encode_row_chunk(0, &mut row_evals)?;
-    } else {
-        let rows_per = active_rows.div_ceil(fft_workers).div_ceil(8) * 8;
-        let coeff_ref = &coeff_rows;
-        let fft_ref = &fft;
-        std::thread::scope(|scope| {
-            let handles: Vec<_> = row_evals
-                .chunks_mut(rows_per * domain)
-                .enumerate()
-                .map(|(ci, dst_rows)| {
-                    let start_row = ci * rows_per;
-                    scope.spawn(move || -> Result<(), VerifyError> {
-                        let count = dst_rows.len() / domain;
-                        let mut r = 0usize;
-                        if count >= 8 {
-                            let mut batch = vec![M31::ZERO; 8 * domain];
-                            while r + 8 <= count {
-                                batch.fill(M31::ZERO);
-                                for lane in 0..8 {
-                                    let src = &coeff_ref[start_row + r + lane];
-                                    batch[lane * domain..lane * domain + src.len()]
-                                        .copy_from_slice(src);
-                                }
-                                fft_ref.forward_eval_m31_batch8(&mut batch)?;
-                                dst_rows[r * domain..(r + 8) * domain].copy_from_slice(&batch);
-                                r += 8;
-                            }
-                        }
-                        while r < count {
-                            fft_ref.forward_eval_m31(
-                                &coeff_ref[start_row + r],
-                                &mut dst_rows[r * domain..(r + 1) * domain],
-                            )?;
-                            r += 1;
-                        }
-                        Ok(())
-                    })
-                })
-                .collect();
-            for h in handles {
-                h.join().unwrap_or_else(|e| std::panic::resume_unwind(e))?;
-            }
-            Ok::<(), VerifyError>(())
-        })
-        .map_err(OboroError::from)?;
-    }
-
-    // 2. L1-tiled parallel transpose into flat column-major `flat_cols[domain * phys_rows]`.
-    let mut flat_cols = vec![M31::ZERO; domain * phys_rows];
-    let transpose_cols = |col_start: usize, dst_flat: &mut [M31]| {
-        let col_count = dst_flat.len() / phys_rows;
-        let mut r0 = 0usize;
-        while r0 < active_rows {
-            let r_end = (r0 + 8).min(active_rows);
-            let mut c0 = 0usize;
-            while c0 < col_count {
-                let c_end = (c0 + 64).min(col_count);
-                for r in r0..r_end {
-                    let src_row = &row_evals[r * domain + col_start..];
-                    for c in c0..c_end {
-                        dst_flat[c * phys_rows + r] = src_row[c];
-                    }
-                }
-                c0 = c_end;
-            }
-            r0 = r_end;
-        }
-    };
-    let tr_workers = workers.min((domain / 256).max(1));
-    if tr_workers <= 1 {
-        transpose_cols(0, &mut flat_cols);
-    } else {
-        let cols_per = domain.div_ceil(tr_workers);
-        std::thread::scope(|scope| {
-            for (ci, dst_flat) in flat_cols.chunks_mut(cols_per * phys_rows).enumerate() {
-                let col_start = ci * cols_per;
-                scope.spawn(move || transpose_cols(col_start, dst_flat));
-            }
-        });
-    }
-    drop(row_evals);
-
-    // 3. Flat 4-way AVX2 multi-threaded Merkle tree commitment (zero Vec<Vec> pointer chasing).
-    let tree = SaltedMerkleTree512::build_from_leaves(
-        wit_source_id,
-        domain,
-        phys_rows,
-        base_salts,
-        |id, rows, salts, leaves| {
-            oboro_pcs::merkle_q44::hash_salted_leaves_flat(id, rows, 0, &flat_cols, salts, leaves);
-            Ok::<(), oboro_pcs::MerkleError>(())
-        },
-        |prev, next| {
-            oboro_pcs::merkle_q44::hash_merkle_layer(prev, next);
-            Ok::<(), oboro_pcs::MerkleError>(())
-        },
-    )
-    .map_err(VerifyError::from)?;
-
-    // 4. Materialize `encoded_columns` in parallel chunks from contiguous `flat_cols`.
-    let encoded_columns: Vec<Vec<M31>> = if tr_workers <= 1 {
-        flat_cols
-            .chunks_exact(phys_rows)
-            .map(|c| c.to_vec())
-            .collect()
-    } else {
-        let cols_per = domain.div_ceil(tr_workers);
-        let chunks: Vec<Vec<Vec<M31>>> = std::thread::scope(|scope| {
-            let handles: Vec<_> = flat_cols
-                .chunks(cols_per * phys_rows)
-                .map(|flat_chunk| {
-                    scope.spawn(move || {
-                        flat_chunk
-                            .chunks_exact(phys_rows)
-                            .map(|c| c.to_vec())
-                            .collect::<Vec<Vec<M31>>>()
-                    })
-                })
-                .collect();
-            handles
-                .into_iter()
-                .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
-                .collect()
-        });
-        let mut out = Vec::with_capacity(domain);
-        for part in chunks {
-            out.extend(part);
-        }
-        out
-    };
-
-    Ok(WitnessCommitment {
-        coeff_rows,
-        tree,
-        encoded_columns,
-    })
-}
+mod witness;
+#[cfg(feature = "proving")]
+pub(super) use witness::{commit_m31_columns_matrix, WitnessSource};
 
 /// Folds `coeff_rows` against `row_weights` in parallel across column tiles using wrap-free
 /// 4-product `u64` Mersenne accumulation (`4 * (p-1)^2 < 2^64`).
 #[cfg(feature = "proving")]
 pub(super) fn fold_witness_coeff_rows(
-    coeff_rows: &[Vec<M31>],
+    coeff_rows: &[impl AsRef<[M31]>],
     row_weights: &[F],
     phys_cols: usize,
 ) -> Vec<F> {
@@ -680,7 +468,7 @@ pub(super) fn fold_witness_coeff_rows(
         .iter()
         .zip(row_weights)
         .filter(|(_, &rw)| rw != F::ZERO)
-        .map(|(row, &rw)| (row.as_slice(), rw.to_m31_limbs().map(M31::value)))
+        .map(|(row, &rw)| (row.as_ref(), rw.to_m31_limbs().map(M31::value)))
         .collect();
     if active.is_empty() || phys_cols == 0 {
         return vec![F::ZERO; phys_cols];
@@ -690,26 +478,9 @@ pub(super) fn fold_witness_coeff_rows(
         for (off, out) in dst.iter_mut().enumerate() {
             let c = c0 + off;
             let mut total = [0u64; 16];
-            let mut rows_iter = active.chunks_exact(4);
-            for grp in &mut rows_iter {
+            for grp in active.chunks(4) {
                 let mut local = [0u64; 16];
                 for &(row, w) in grp {
-                    let v = u64::from(row[c].value());
-                    if v != 0 {
-                        for k in 0..16 {
-                            local[k] += v * u64::from(w[k]);
-                        }
-                    }
-                }
-                for k in 0..16 {
-                    let s = local[k];
-                    total[k] += (s & mask) + ((s >> 31) & mask) + (s >> 62);
-                }
-            }
-            let rem = rows_iter.remainder();
-            if !rem.is_empty() {
-                let mut local = [0u64; 16];
-                for &(row, w) in rem {
                     let v = u64::from(row[c].value());
                     if v != 0 {
                         for k in 0..16 {
@@ -1698,8 +1469,13 @@ impl Bf16ProjectionAnchor {
             limits,
         )?;
 
-        let wit_commit =
-            commit_witness_matrix(&witness, wit_levels, wit_source_ids[0], wit_base_salts)?;
+        let wit_commit = WitnessSource::commit(
+            &witness.committed_columns(),
+            witness.padded_rows,
+            &wit_levels[0],
+            wit_source_ids[0],
+            wit_base_salts,
+        )?;
         let wit_root = wit_commit.tree.root();
 
         let flags = session_flags(replies);
@@ -1733,9 +1509,6 @@ impl Bf16ProjectionAnchor {
             wit_source_ids,
             limits,
         )?;
-        let phys_cols = 1usize << wit_levels[0].log_cols;
-        let wit_folded =
-            fold_witness_coeff_rows(&wit_commit.coeff_rows, &wit_row_weights, phys_cols);
         let wit_claim = PublicRecursiveClaim {
             levels: wit_levels,
             source_ids: wit_source_ids,
@@ -1745,13 +1518,7 @@ impl Bf16ProjectionAnchor {
             running_weights: &wit_col_weights,
             value: open_claim.value,
         };
-        let wit_pcs_proof = wit_claim.open(
-            &mut tr,
-            &wit_folded,
-            &wit_commit.tree,
-            &wit_commit.encoded_columns,
-            wit_successor_salts,
-        )?;
+        let wit_pcs_proof = wit_commit.open(&wit_claim, &mut tr, wit_successor_salts, backend)?;
         let obrs = encode_obrs_v2(
             &rounding_proof,
             v_w,
@@ -1775,16 +1542,15 @@ impl Bf16ProjectionAnchor {
             v_w,
             flags,
         )?;
-        let w_pcs_proof = self
-            .claim(&w_rows, &w_cols, v_w)
-            .open_selected_with_encoder(
-                &mut obpo_tr,
-                &w_folded,
-                weight_tree,
-                |indices| weight_source.select(indices),
-                weight_successor_salts,
-                |log, width, row| Ok(encode_circle_extension_rows(backend, log, width, row)?),
-            )?;
+        let w_pcs_proof = open_with_backend(
+            &self.claim(&w_rows, &w_cols, v_w),
+            &mut obpo_tr,
+            &w_folded,
+            weight_tree,
+            |indices| weight_source.select(indices),
+            weight_successor_salts,
+            backend,
+        )?;
         let mut obpo = begin_frame(OBPO_MAGIC, 3, 0, cap)?;
         w_pcs_proof.encode_compact_into(
             &self.levels,

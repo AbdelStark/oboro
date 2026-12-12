@@ -1563,6 +1563,7 @@ mod end_to_end_nc {
         let verify =
             |a: &Bf16ProjectionAnchor, c: &[SuccinctVerifyCohort<'_>], r: &[u8], p: &[u8]| {
                 a.verify_windowed_session_tile(c, 2, r, p, &limits)
+                    .map_err(Box::new)
             };
         let budget = verify(&anchor, &pinned, obrs, obpo).unwrap();
         assert_eq!(budget.windows(), 2);

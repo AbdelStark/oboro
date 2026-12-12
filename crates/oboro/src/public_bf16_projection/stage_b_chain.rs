@@ -1661,16 +1661,15 @@ pub fn prove_stage_b_chained_layer(
         eval_u_w,
         flags,
     )?;
-    let w_pcs_proof = anchor
-        .claim(&w_rows_cached, &w_cols, eval_u_w)
-        .open_selected_with_encoder(
-            &mut obpo_tr,
-            &w_folded_cached,
-            weight_tree,
-            |indices| weight_source.select(indices),
-            weight_successor_salts,
-            |log, width, row| Ok(encode_circle_extension_rows(backend, log, width, row)?),
-        )?;
+    let w_pcs_proof = open_with_backend(
+        &anchor.claim(&w_rows_cached, &w_cols, eval_u_w),
+        &mut obpo_tr,
+        &w_folded_cached,
+        weight_tree,
+        |indices| weight_source.select(indices),
+        weight_successor_salts,
+        backend,
+    )?;
     let mut obpo = begin_frame(OBPO_MAGIC, 3, 0, cap)?;
     w_pcs_proof.encode_compact_into(
         &anchor.levels,
