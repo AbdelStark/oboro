@@ -141,6 +141,28 @@ class ResidentProductTests(unittest.TestCase):
         self.assertEqual(self.lib.mock_get_alloc_calls(), 0)
         self.step(0, fields=[one, one], count=1, q=[1] * 7 + [sc.P], fail=True)
         self.step(5)
+        bad = sc.ext_from_limbs([sc.P] + [0] * 15)
+        for controls in ([bad, one], [one, bad]):
+            self.step(0, fields=controls, count=1, q=[1] * 8, fail=True)
+            self.step(5)
+        # A noncanonical suffix, internal binding or first leaf binding
+        # must retire the operation before returning new message limbs.
+        for fail_at in ("suffix", "internal", "leaf"):
+            self.step(0, fields=[one, one], count=1, q=[1] * 8)
+            self.step(4, count=2)
+            self.step(1, 1)
+            self.step(2, 1, count=2)
+            if fail_at == "internal":
+                self.step(4, 1, 1, [bad], 2, fail=True)
+            else:
+                self.step(4, 1, 1, [one], 2)
+                if fail_at == "suffix":
+                    self.step(1, 2, fields=[bad], fail=True)
+                else:
+                    self.step(1, 2, fields=[one])
+                    self.step(2, 2, count=3)
+                    self.step(2, 2, 1, [bad], 2, fail=True)
+            self.step(5)
         self.step(0, fields=[one, one], count=1, q=[1] * 8)
         self.step(1, 2, fields=[one] * 2, fail=True)
         self.step(2, 2, count=2, fail=True)
