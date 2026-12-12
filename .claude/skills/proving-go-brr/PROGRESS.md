@@ -872,3 +872,87 @@ proof bytes under the test salts. Run the 128-row control as well.
 Repeat the pair in reverse order, then inspect the remaining profile.
 This is a diagnostic only. DerivedRoofline,
 measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Bring up the merged public BF16 arms on Lucid
+
+| Reference | Change | Gate | CO-9 |
+| --- | --- | --- | --- |
+| 77fcfd0, jobs 2038 and 2040 | First execution on h100-sxm-1 | Two host-oracle invocation errors before the session | unverified |
+| 77fcfd0 with corrected test calls, job 2041 | Reuse the loaded KV oracle and pass [1,T,H] to RMSNorm | 22/22 forward tests on H100, no session yet | unverified |
+
+Run the merged windowed issuer and the reply control on the same SXM
+with 15 of 16 CPUs. Freeze prompts, require checked shard and capture
+digests and retain the independent receiver and every rejection gate.
+The 10.45 GB served words leave 5.30 GB for openings after framing at
+the 10× byte target. Even deleting all writing cannot bypass generation
+or the rounding argument. Expect 14–16 GB, with issuance dominating the
+windowed arm. This is a prediction only. Record the first gated profile
+before choosing the next prover change.
+
+#### Stream public rounding cells into the verifier's selector buckets
+
+The control at 41e1b79 takes 46.20 ms and peaks at 137,712 KiB for
+a synthetic 4096 × 512 window on agent-dev-01. It expands words, grid
+exponents and widths, builds one descriptor per output in parallel,
+concatenates those descriptors, then reads them once. Keep the existing
+dense and factored selector arithmetic and resolve cells at their first
+use. Require the exact same ten outputs and all invalid-word, grid and
+depth checks. An interior projection hole is a live +0 on its own
+grid. Only the final dyadic tail gets the dummy cell.
+
+Prediction before implementation: save >100 MiB peak and at least halve
+this path's time. Amdahl ceiling for the prover is 1.00×. Multiplying
+46.20 ms by 4,032 full windows gives 186 s of potential receiver work
+before accounting for window shapes, thread counts and concurrent replay.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+| Revision | Scope | Control → streaming | GPU score |
+| --- | --- | --- | --- |
+| 41e1b79 → ab8cde6 | 4096 × 512 host verification of all ten selectors | 45.949 → 8.074 ms. Process peak 134,790 → 8,456 KiB | unverified |
+
+The 5.69× CPU reduction and 123.37 MiB peak saving beat both predictions.
+All 24 runs over five shapes matched their respective SHA-512 pins.
+New tests cover short grids, NaN, infinity, unreachable words, invalid
+depths, interior zeros and inactive tails. Independent review covered
+both SDK callers and both oracle fixes. See
+`docs/measurements/streaming-selectors-cpu.json`.
+This leaves the prover's rounding cost unchanged. Measure that phase
+separately before choosing a different argument.
+
+### 2026-12-12 · Replay independent served-output replies concurrently
+
+The public two-pass receiver is single-threaded in its first pass even
+with `parallel-reply`. At elapsed 12, 30 and 83 seconds the job 2042
+receiver on h100-sxm-1 had one thread at 100% CPU. It had consumed about
+1.39 GB of read calls by the last sample. Each reply owns an independent
+causal graph. Permit up to five of those graphs to run side by side,
+retaining position order within each reply. Keep the two-pass digest
+barrier, ordered inputs and the combined Policy 3 check. The receipt
+source and its mutable callback must stay usable without a Send bound.
+
+The ceiling on the graph replay is 5× and the ceiling on CO-9 is 1.00×.
+Predict a 2.5× reduction on the first pass of the frozen session.
+Check short, ragged, wrong-answer and cross-pass substitution cases.
+Require identical native results on the actual 161-part proof before
+counting any receiver speedup. DerivedRoofline,
+measured_hardware_claims_permitted=false.
+
+| Commit | Synthetic five-reply receiver | Result | Gates |
+|---|---|---|---|
+| 5928da4 → 79cc74a | 145 positions in seven groups through the first opening request | 4,531.87 → 1,308.53 ms median. Peak RSS rose by 434.34 MiB | unverified, CPU test only |
+
+The [short replay](../../../docs/measurements/replay-replies-cpu.json)
+exceeded 2.5× on this synthetic input. Its missing opening is intentional,
+so the session must fail. The additional memory is the cost of retaining
+up to five live decoded groups. Check the actual full receipt separately.
+This change cannot improve prover CO-9 time.
+
+| Commit | Independent five-reply public receiver | Observed native time | Receiver gates |
+|---|---|---|---|
+| 41e1b79 → c672717 | [Same 161-part receipt, jobs 2042 and 2048](../../../docs/measurements/llama31-8b-windowed-receiver-2048.json) | 1,391.86 → 506.78 s, 2.75× | identical accepted reports, 5,115 positions, 53,760 output frames, 364.47 interactive bits, all nine mutations rejected at c672717 |
+
+The two CPU jobs overlapped on disjoint cores on h100-sxm-1. One trial
+per revision combines both changes. It measures the entire verifier
+and cannot isolate the first-pass prediction. The result qualifies
+the receiver only. No prover rung. Profile the two product trees and
+the host query buffers next.
