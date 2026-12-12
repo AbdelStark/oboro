@@ -236,3 +236,19 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
   predecessor-symbol check must reject even though the point MLE is
   unchanged. The issuer already checks this in the first interlevel
   sumcheck, so a separate dot product would miss this case.
+
+### 2026-12-12 · window stack and product trees
+
+- A complete template sweep needs 14 distinct (rows, K, digits) shapes.
+  Weighting one synthetic v3 tile of each shape by its registered count
+  gives 10,425,717,464 bytes of OBRY and 4,649,471,963 bytes of OBRS
+  and OBPO. Add 52,377,600 bytes of framed embedding openings, pad the
+  openings part and allow at most 56,716,800 bytes of other framing.
+  The result is 15,184,519,384 bytes or 10.435x smaller than job 10116
+  under this replication. It is not a bound for frozen BF16 values.
+  See docs/measurements/windowed-bf16-v3-inventory-cpu.json.
+- In the RFC-0018 product descent D and E determine the quadratic
+  without dividing by the prior challenge. Always check the ordered
+  children against the leaf MLE. The final gate alone is symmetric.
+  Padded queries contribute alpha at the leaf even when their values
+  were zero. Restore that sibling explicitly after a ping-pong resize.

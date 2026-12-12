@@ -442,3 +442,20 @@ The skill's 100x rung remains open. All estimates below are
   interleave v3 and v4 on a quiet CPU. No GPU score inferred.
 - Lucid SSH still returned network unreachable at 11:11 UTC. Keep
   hardware A/B and all five exact frozen replays pending.
+- 578a9d0 M4 profile, same fixed salts and SHA-512 as 5d01d77. The two
+  descents took 652.6 + 283.2 = 935.8 ms. Proof 2,153.4 ms, verification
+  251.6 ms. Single sample, not a paired comparison. Odd padding exposed
+  a stale sibling when shrinking the scratch buffer. The explicit pad
+  write, all 166 negative controls and the dense MLE test through 65,536
+  elements now pass. Next compare against bd778e1 on a clean host with
+  the same claims digest print added to the control (d1c395c).
+- GPU product hypothesis. Fuse the preceding fold into the next D,E
+  kernel. At depth 27, rounds after the first have 2^26 - 27 terms
+  total per tree. If resources permit, eliminate 325 fold launches
+  and about 17.18 GB of logical intermediate reads per tree. Compare
+  all four images, arithmetic, order, and cleanup. No speed claim
+  from the model (DerivedRoofline, measured_hardware_claims_permitted=false).
+- Decode setup hypothesis. Reuse an already contiguous weight for
+  single-matrix views. Detect all 256 nonfinite BF16 encodings in
+  the mandatory upward L2 norm pass to avoid a second 15.0 GB scan.
+  Preserve mandatory pre-inference rejection on all generator routes.
