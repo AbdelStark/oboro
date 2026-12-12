@@ -20,7 +20,12 @@ pub const SUMS_COPY: usize = 9;
 pub const PLANES: usize = 10;
 pub const SOURCE_TREE: usize = 11;
 pub const APPEND: usize = 12;
-const PARTS: usize = 13;
+/// Windowed proof phases, excluding the weight factors charged to WEIGHT_GEMV.
+pub const WITNESS_COMMIT: usize = 13;
+pub const ROUNDING_PROOF: usize = 14;
+pub const WITNESS_OPEN: usize = 15;
+pub const WEIGHT_OPEN: usize = 16;
+const PARTS: usize = 17;
 const NAMES: [&str; PARTS] = [
     "rounding_check",
     "claims_hash",
@@ -35,6 +40,10 @@ const NAMES: [&str; PARTS] = [
     "planes",
     "source_tree",
     "append",
+    "witness_commit",
+    "rounding_proof",
+    "witness_open",
+    "weight_open",
 ];
 static WALL: [AtomicU64; PARTS] = [const { AtomicU64::new(0) }; PARTS];
 static CPU: [AtomicU64; PARTS] = [const { AtomicU64::new(0) }; PARTS];

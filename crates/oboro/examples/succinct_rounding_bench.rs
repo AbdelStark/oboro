@@ -230,7 +230,9 @@ fn bench_windows(
         let mut budget =
             oboro::public_bf16_projection::succinct::windowed::WindowedBudget::default();
         for group in cohorts.chunks(batch) {
+            use oboro::public_bf16_projection::profile;
             let replies = group.len().div_ceil(32);
+            let before = profile::snapshot_us();
             let start = Instant::now();
             let receipt = anchor.prove_windowed_session_tile(
                 group,
@@ -244,6 +246,13 @@ fn bench_windows(
                 &limits,
             )?;
             prove += start.elapsed();
+            if single_session {
+                for ((name, after), (_, prior)) in profile::snapshot_us().into_iter().zip(before) {
+                    if after > prior {
+                        eprintln!("opening_us {name} {}", after - prior);
+                    }
+                }
+            }
             let start = Instant::now();
             let pinned: Vec<_> = group
                 .iter()

@@ -607,6 +607,7 @@ impl Bf16ProjectionAnchor {
         rng: &mut impl oboro_core::EntropySource,
         limits: &WireLimits,
     ) -> Result<SuccinctSessionTileReceipt, OboroError> {
+        let started = profile::start();
         let PreparedTile {
             inputs,
             served,
@@ -626,6 +627,8 @@ impl Bf16ProjectionAnchor {
                 )
             })
             .collect();
+        profile::add(profile::CLAIMS_ENCODE, started);
+        let started = profile::start();
         let mut witnesses = Vec::with_capacity(ranges.len());
         let mut shapes = Vec::with_capacity(ranges.len());
         for r in &ranges {
@@ -645,6 +648,8 @@ impl Bf16ProjectionAnchor {
         }
         let stack = Stack::new(shapes, limits)?;
         let _budget = WindowedBudget::tile(&weight_anchor, &stack)?;
+        profile::add(profile::ROUNDING_CHECK, started);
+        let started = profile::start();
         let width = 1 << stack.levels[0].log_cols;
         let strips: Vec<_> = witnesses
             .iter()
@@ -661,6 +666,8 @@ impl Bf16ProjectionAnchor {
                 .map_err(oboro_prover::ProverError::from)?,
         )?;
         let root = commit.tree.root();
+        profile::add(profile::WITNESS_COMMIT, started);
+        let started = profile::start();
         let mut tr = stack.transcript(&weight_anchor, &inputs, log_window, flags)?;
         let mut weight = None;
         let (proof, opening, folded_witness) = prove_windowed_bf16_rounding(
@@ -670,6 +677,8 @@ impl Bf16ProjectionAnchor {
             stack.levels[0].log_cols as usize,
             &oboro_prover::BackendRoundingProver(backend),
             |r, z| {
+                profile::add(profile::ROUNDING_PROOF, started);
+                let started = profile::start();
                 let factors = Factors::new(self, &inputs, &ranges, &stack, r, z).map_err(|_| {
                     oboro_ir::IrError::InvalidCqis {
                         reason: "invalid windowed weight factors",
@@ -680,11 +689,15 @@ impl Bf16ProjectionAnchor {
                         reason: "windowed weight GEMV failed",
                     }
                 })?;
-                weight = Some((factors, folded));
+                profile::add(profile::WEIGHT_GEMV, started);
+                weight = Some((factors, folded, profile::start()));
                 Ok(values)
             },
         )?;
 
+        let (factors, folded, started) = weight.expect("weight values computed");
+        profile::add(profile::ROUNDING_PROOF, started);
+        let started = profile::start();
         let weights = stack.weights(&opening);
         let pcs = commit.open_with_fold(
             &stack.claim(root, opening.claim.value, &weights),
@@ -697,7 +710,8 @@ impl Bf16ProjectionAnchor {
         drop(witnesses);
         let obrs = encode_obrs(log_window, flags, &proof, &stack, &pcs, limits)?;
 
-        let (factors, folded) = weight.expect("weight values computed");
+        profile::add(profile::WITNESS_OPEN, started);
+        let started = profile::start();
         let (rows, cols, value) = factors.combine(opening.lambda, &proof.weight_values);
         let mut tr = weight_transcript(
             &weight_anchor,
@@ -735,6 +749,7 @@ impl Bf16ProjectionAnchor {
         )?;
         let len = (obpo.len() - HEADER_BYTES) as u64;
         obpo[8..16].copy_from_slice(&len.to_le_bytes());
+        profile::add(profile::WEIGHT_OPEN, started);
         Ok(SuccinctSessionTileReceipt {
             obry_frames,
             obrs,
