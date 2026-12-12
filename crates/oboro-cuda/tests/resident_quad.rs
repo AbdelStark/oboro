@@ -51,9 +51,17 @@ fn column_evaluations_match_dense_at_session_width() {
 #[ignore = "requires an authenticated CUDA image and a device"]
 fn lockstep_messages_terminals_and_retained_witness() {
     let backend = CudaKernelBackend::open(0).expect("CUDA device");
+    // At 2^14 rows the first fused round has 4,096 pairs. Every
+    // block must traverse four positions at the 1,024-block cap.
+    for depth in [12, 14] {
+        check_lockstep(&backend, depth);
+    }
+}
+
+fn check_lockstep(backend: &CudaKernelBackend, depth: usize) {
     let arena = backend.hbm_arena();
     let initial = arena.usage();
-    let n = 4096;
+    let n = 1 << depth;
     let values: Vec<_> = (0..n * 25)
         .map(|i| match i % 4 {
             0 => M31::ZERO,
@@ -62,24 +70,25 @@ fn lockstep_messages_terminals_and_retained_witness() {
         })
         .collect();
     let cols: Vec<_> = values.chunks_exact(n).collect();
-    let points: Vec<_> = (0..60).map(scalar).collect();
+    let points: Vec<_> = (0..5 * depth).map(scalar).collect();
+    let point = |i: usize| &points[i * depth..(i + 1) * depth];
     let a = QuadWindow {
         columns: &cols[..19],
-        s: &points[..12],
-        lut16: &points[12..24],
-        lut14: Some(&points[24..36]),
+        s: point(0),
+        lut16: point(1),
+        lut14: Some(point(2)),
     };
     let b = QuadWindow {
         columns: &cols[19..],
-        s: &points[36..48],
-        lut16: &points[48..],
+        s: point(3),
+        lut16: point(4),
         lut14: None,
     };
     let powers: Vec<_> = std::iter::successors(Some(F::ONE), |&x| Some(x * scalar(101)))
         .take(19)
         .collect();
     let open = |ws: &[QuadWindow<'_>]| backend.quad_session(ws, &powers, scalar(102), scalar(103));
-    let small: Vec<_> = cols[..19].iter().map(|c| &c[..n / 2]).collect();
+    let small: Vec<_> = cols[..19].iter().map(|c| &c[..2048]).collect();
     let short = QuadWindow {
         columns: &small,
         s: &a.s[..11],
@@ -112,7 +121,7 @@ fn lockstep_messages_terminals_and_retained_witness() {
     let live_bytes = arena.usage().live_bytes;
     assert!(live_bytes > usage.live_bytes);
     let mut r = None;
-    for j in 0..12 {
+    for j in 0..depth {
         assert!(gpu.terminals(F::ONE).is_err());
         assert!(gpu
             .round(if j == 0 { Some(F::ZERO) } else { None })

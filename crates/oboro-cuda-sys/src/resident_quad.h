@@ -83,6 +83,9 @@ int oboro_hopper_quad(void *handle, CUdeviceptr *base, size_t capacity,
     CUdeviceptr original = a + p.table, b = original + p.table;
     CUdeviceptr read_from = controls;
     CUdeviceptr upload = op == QUAD_COMBINE ? b : controls;
+    // The round accumulator is cleared before launch. The previous
+    // challenge occupies the next field, within the retired controls.
+    if (op == QUAD_ROUND && round) upload += 128ull * windows;
     if (input_fields && s->h2d(upload, input, 64ull * input_fields) != CUDA_SUCCESS) goto done;
 
     if (op == QUAD_BUILD) {
@@ -110,14 +113,16 @@ int oboro_hopper_quad(void *handle, CUdeviceptr *base, size_t capacity,
     } else {
         const uint32_t active = p.rows >> round;
         CUdeviceptr dst = (round & 1u) ? b : a, src = (round & 1u) ? a : b;
-        if (round && resident_dispatch(s, CC_FOLD_EXT16, src, controls, dst, 2u * windows, active, 1)
-            != CUDA_SUCCESS) goto done;
-        CUdeviceptr batched = dst + 64ull * windows * active;
         if (op == QUAD_TERMINALS) {
-            read_from = batched;
+            if (resident_dispatch(s, CC_FOLD_EXT16, src, controls, dst, 2u * windows, active, 1)
+                != CUDA_SUCCESS) goto done;
+            read_from = dst + 64ull * windows * active;
         } else {
             uint32_t half = active / 2u, blocks = half < 1024u ? half : 1024u;
-            void *args[] = { &dst, &batched, &controls, &half };
+            CUdeviceptr eq = round ? src : dst;
+            CUdeviceptr batched = eq + (round ? 128ull : 64ull) * windows * active;
+            CUdeviceptr bind = round ? upload : 0, folded = round ? dst : 0;
+            void *args[] = { &eq, &batched, &controls, &half, &bind, &folded };
             if (s->clear(controls, 0, 64u * out_fields) != CUDA_SUCCESS ||
                 s->launch(s->cc_quad_round, blocks, windows, 1, 64, 1, 1, 0, NULL, args, NULL)
                 != CUDA_SUCCESS) goto done;
