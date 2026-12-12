@@ -373,6 +373,41 @@ fn unpack_fixed(cur: &mut WireCursor<'_>, dst: &mut [u32], bits: u32) -> Result<
     Ok(union)
 }
 
+#[inline]
+fn gather(block: &[i32], width: usize, column: usize, vals: &mut [u32]) -> (BlockMode, usize) {
+    // All-zero diagonals only emit a tag. Their scratch values are never read.
+    if block.chunks_exact(width).all(|row| row[column] == 0) {
+        return (BlockMode::Zero, 1);
+    }
+    let mut max_val = 0u32;
+    let mut sum = 0u64;
+    let mut h0 = [0u16; 33];
+    let mut h1 = [0u16; 33];
+    let mut row_pairs = block.chunks_exact(2 * width);
+    let mut dst_pairs = vals.chunks_exact_mut(2);
+    for (dst_p, row_p) in (&mut dst_pairs).zip(&mut row_pairs) {
+        let a = zigzag(row_p[column]);
+        let b = zigzag(row_p[width + column]);
+        dst_p[0] = a;
+        dst_p[1] = b;
+        max_val = max_val.max(a).max(b);
+        sum += u64::from(a) + u64::from(b);
+        h0[bit_width(a) as usize] += 1;
+        h1[bit_width(b) as usize] += 1;
+    }
+    if let Some(dst_rem) = dst_pairs.into_remainder().first_mut() {
+        let z = zigzag(row_pairs.remainder()[column]);
+        *dst_rem = z;
+        max_val = max_val.max(z);
+        sum += u64::from(z);
+        h0[bit_width(z) as usize] += 1;
+    }
+    for i in 0..33 {
+        h0[i] += h1[i];
+    }
+    select_block_mode(vals, max_val, sum, &h0)
+}
+
 /// Append OBPC v3 encoded blocks for one position's diagonal matrix.
 /// Returns `false` early if appending exceeds `budget`, letting the caller emit v1.
 pub(super) fn write(dst: &mut Vec<u8>, sums: &[i32], width: usize, budget: usize) -> bool {
@@ -386,33 +421,7 @@ pub(super) fn write(dst: &mut Vec<u8>, sums: &[i32], width: usize, budget: usize
         let rows = block.len() / width;
         let vals = &mut values[..rows];
         for column in 0..width {
-            let mut max_val = 0u32;
-            let mut sum = 0u64;
-            let mut h0 = [0u16; 33];
-            let mut h1 = [0u16; 33];
-            let mut row_pairs = block.chunks_exact(2 * width);
-            let mut dst_pairs = vals.chunks_exact_mut(2);
-            for (dst_p, row_p) in (&mut dst_pairs).zip(&mut row_pairs) {
-                let a = zigzag(row_p[column]);
-                let b = zigzag(row_p[width + column]);
-                dst_p[0] = a;
-                dst_p[1] = b;
-                max_val = max_val.max(a).max(b);
-                sum += u64::from(a) + u64::from(b);
-                h0[bit_width(a) as usize] += 1;
-                h1[bit_width(b) as usize] += 1;
-            }
-            if let Some(dst_rem) = dst_pairs.into_remainder().first_mut() {
-                let z = zigzag(row_pairs.remainder()[column]);
-                *dst_rem = z;
-                max_val = max_val.max(z);
-                sum += u64::from(z);
-                h0[bit_width(z) as usize] += 1;
-            }
-            for i in 0..33 {
-                h0[i] += h1[i];
-            }
-            let (mode, expected_bytes) = select_block_mode(vals, max_val, sum, &h0);
+            let (mode, expected_bytes) = gather(block, width, column, vals);
             let end = match mode {
                 BlockMode::Zero => {
                     packed[0] = 0;
@@ -798,6 +807,34 @@ mod tests {
                 assert_eq!(&out[1..end], &reference[..end - 1], "bits={bits} rows={n}");
             }
         }
+    }
+
+    #[test]
+    fn rice_stop_bits_cross_word_boundaries_and_allow_ragged_groups() {
+        for n in 252..=256 {
+            let mut codes: Vec<_> = [0u32, 0, 1, 2].into_iter().cycle().take(n).collect();
+            // Each maximal group contributes 32 bits after seven pending bits.
+            codes[4..12].fill(7);
+            let mut want = vec![TAG_RICE_BASE];
+            let mut bit = 0;
+            for &q in &codes {
+                bit += q as usize;
+                want.resize(2 + bit / 8, 0);
+                want[1 + bit / 8] |= 1 << (bit % 8);
+                bit += 1;
+            }
+            let sums: Vec<_> = codes.into_iter().map(unzigzag).collect();
+            assert_eq!(roundtrip_and_check_bijection(&sums, n, 1), want);
+        }
+    }
+
+    #[test]
+    fn zero_diagonal_after_nonzero_respects_the_exact_budget() {
+        let sums = [1, 0].repeat(BLOCK_ROWS);
+        let packed = roundtrip_and_check_bijection(&sums, BLOCK_ROWS, 2);
+        assert_eq!(packed.last(), Some(&0));
+        assert!(!write(&mut Vec::new(), &sums, 2, packed.len()));
+        assert!(write(&mut Vec::new(), &sums, 2, packed.len() + 1));
     }
 
     #[test]
