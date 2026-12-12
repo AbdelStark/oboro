@@ -21,7 +21,7 @@
 //  14. oboro_cc_unified_tables_sm90    - Stage A tables and L_base buckets from compact cells
 //
 // Invariants enforced across all entrypoints:
-// - Strictly <= 4 canonical M31 products per u64 chunk before Acc96 accumulation (AGENTS.md §3.3).
+// - Strictly <= 4 canonical M31 products per u64 before folding or Acc96 accumulation (AGENTS.md §3.3).
 // - Strict canonical (< M31_PRIME) traps on every M31 / Ext16M31 input word.
 // - CWE-14 resistant volatile SMEM wipes on CTA exit for all secret witness / state staging.
 // - Zero thread divergence around __syncthreads() (uniform block loops across all CTAs).
@@ -282,6 +282,70 @@ __device__ __forceinline__ void accumulate_gkr_leaf_pt(
     __syncthreads();
 }
 
+__device__ __forceinline__ CM31 product_pair(const uint32_t* x, unsigned limb) {
+    return {x[limb & ~1u], x[limb | 1u]};
+}
+
+// Limb 4a+2b+c represents T^(a+4b) i^c where i^2=-1 and T^8=2+i.
+// In exponent order, multiplying by T^k is a shift by 2k limbs. Keep
+// a wrapped copy of y before y itself so negative offsets fold by 2+i.
+// The imaginary limb of x selects i*y, rotating (a,b) to (-b,a).
+struct ProductMap {
+    uint32_t real[32], imag[32];
+
+    __device__ __forceinline__ static unsigned index(unsigned limb) {
+        return 2u * (limb >> 2u) + 4u * (limb & 2u) + (limb & 1u);
+    }
+
+    __device__ __forceinline__ void set(unsigned limb, CM31 y) {
+        const unsigned k = index(limb);
+        const CM31 w = cm31_mul_by_2_plus_i(y);
+        const bool odd = limb & 1u;
+        real[k]       = odd ? w.im : w.re;
+        imag[k]       = odd ? w.re : sub(0u, w.im);
+        real[k + 16u] = odd ? y.im : y.re;
+        imag[k + 16u] = odd ? y.re : sub(0u, y.im);
+    }
+
+    // All lanes participate. Stage and check the fixed challenge
+    // once, then keep only the prepared map across grid strides.
+    __device__ __forceinline__ void load_checked(const uint32_t* binding, uint32_t* scratch) {
+        const unsigned tid = threadIdx.x;
+        if (tid < 16u) {
+            const uint32_t v = binding[tid];
+            check_canonical(v);
+            scratch[tid] = v;
+        }
+        __syncthreads();
+        if (tid < 16u) set(tid, product_pair(scratch, tid));
+        __syncthreads();
+    }
+
+    // One group owns eight input limbs. Two chunks of exactly four
+    // canonical M31 products each. The largest supported grid stride
+    // accumulates at most 8*2^24 such products per lane (< 2^89).
+    template <typename Input>
+    __device__ __forceinline__ void add_half(Acc96& sum, unsigned limb, unsigned start, Input x) const {
+        const unsigned base = 16u + index(limb);
+        #pragma unroll
+        for (unsigned j = 0; j < 8u; j += 4u) {
+            uint64_t chunk = 0;
+            #pragma unroll
+            for (unsigned i = start + j; i < start + j + 4u; i += 2u) {
+                const unsigned k = base - index(i);
+                chunk += uint64_t{x[i]} * real[k] + uint64_t{x[i + 1u]} * imag[k];
+            }
+            sum.add_u64(chunk);
+        }
+    }
+
+    __device__ __forceinline__ uint32_t dot(unsigned limb, const uint32_t* x) const {
+        Acc96 sum{};
+        add_half(sum, limb, 0u, x);
+        add_half(sum, limb, 8u, x);
+        return sum.reduce();
+    }
+};
 } // namespace oboro_cc_sc_detail
 
 // 1. LSB-first multilinear eq(r, .) expansion stage in HBM.
@@ -522,25 +586,62 @@ void oboro_cc_fold_ext16_sm90(const uint32_t* src, const uint32_t* r_words, uint
         asm volatile("trap;");
         return;
     }
-    __shared__ uint32_t ch_toom[7][4];
-    precompute_toom7_smem(r_words, ch_toom);
-    __syncthreads();
-
-    const uint32_t tbl = blockIdx.y;
+    // Each group of 16 lanes owns one field. Bind eight at once so the
+    // two inputs and output of each group are consecutive in memory.
+    const unsigned tid = threadIdx.x, limb = tid & 15u;
+    __shared__ ProductMap map;
+    __shared__ uint32_t delta[128];
+    map.load_checked(r_words, delta);
+    // Each lane uses the same row for every grid stride. Cache all 16
+    // coefficients in registers to avoid repeated reads of the shared map.
+    uint32_t row[16];
+    #pragma unroll
+    for (unsigned j = 0; j < 16u; j += 2u) {
+        const unsigned k = 16u + ProductMap::index(limb) - ProductMap::index(j);
+        row[j] = map.real[k];
+        row[j + 1u] = map.imag[k];
+    }
     const uint64_t total = uint64_t{half} * lanes;
-    const uint32_t* s_tbl = src + size_t{tbl} * (2ull * total) * 16u;
-    uint32_t* d_tbl = dst + size_t{tbl} * total * 16u;
-
-    for (uint64_t idx = uint64_t{blockIdx.x} * 128u + threadIdx.x; idx < total;
-         idx += uint64_t{gridDim.x} * 128u) {
-        const uint64_t item = idx / lanes;
-        const uint64_t lane = idx % lanes;
-        const uint32_t* p0 = s_tbl + ((2ull * item) * lanes + lane) * 16u;
-        const uint32_t* p1 = s_tbl + ((2ull * item + 1ull) * lanes + lane) * 16u;
-        fold_ext16_pair(p0, p1, d_tbl + idx * 16u, ch_toom);
+    const uint64_t table = blockIdx.y * total;
+    for (uint64_t base = uint64_t{blockIdx.x} * 8u; base < total;
+         base += uint64_t{gridDim.x} * 8u) {
+        const uint64_t i = base + (tid >> 4u);
+        uint32_t x = 0u;
+        if (i < total) {
+            const uint64_t lane = lanes == 1u ? 0u : i % lanes;
+            const uint64_t pos = (2u * (table + i) - lane) * 16u + limb;
+            x = src[pos];
+            const uint32_t y = src[pos + 16u * lanes];
+            check_canonical(x);
+            check_canonical(y);
+            delta[tid] = sub(y, x);
+        }
+        // A live group reads only its own differences. Both halves of
+        // each warp synchronize even when the last batch is partial.
+        __syncwarp();
+        if (i < total) {
+            const uint32_t* d = delta + (tid & ~15u);
+            // Four canonical products fit in u64. Mirror fold_u64_4prod
+            // from lazy_m31.rs. Each chunk leaves at most 2*prime + 3,
+            // so including x the sum stays below 2^35.
+            uint64_t sum = x;
+            #pragma unroll
+            for (unsigned j = 0; j < 16u; j += 4u) {
+                uint64_t chunk = 0;
+                #pragma unroll
+                for (unsigned k = j; k < j + 4u; ++k)
+                    chunk += uint64_t{row[k]} * d[k];
+                sum += (chunk & prime) + ((chunk >> 31u) & prime) + (chunk >> 62u);
+            }
+            // One more fold leaves at most prime + 15.
+            const uint32_t v = static_cast<uint32_t>((sum & prime) + (sum >> 31u));
+            dst[(table + i) * 16u + limb] = v >= prime ? v - prime : v;
+        }
+        __syncwarp();
     }
     __syncthreads();
-    cc_volatile_zero_u32<7u * 4u>(ch_toom);
+    cc_volatile_zero_u32<128u>(delta);
+    cc_volatile_zero_u32<sizeof(ProductMap) / sizeof(uint32_t)>(&map);
     __syncthreads();
 }
 
@@ -1315,71 +1416,6 @@ void oboro_cc_gkr_leaf_fold0_sm90(const uint32_t* queries_m31, const uint32_t* p
 }
 
 namespace oboro_cc_sc_detail {
-__device__ __forceinline__ CM31 product_pair(const uint32_t* x, unsigned limb) {
-    return {x[limb & ~1u], x[limb | 1u]};
-}
-
-// Limb 4a+2b+c represents T^(a+4b) i^c where i^2=-1 and T^8=2+i.
-// In exponent order, multiplying by T^k is a shift by 2k limbs. Keep
-// a wrapped copy of y before y itself so negative offsets fold by 2+i.
-// The imaginary limb of x selects i*y, rotating (a,b) to (-b,a).
-struct ProductMap {
-    uint32_t real[32], imag[32];
-
-    __device__ __forceinline__ static unsigned index(unsigned limb) {
-        return 2u * (limb >> 2u) + 4u * (limb & 2u) + (limb & 1u);
-    }
-
-    __device__ __forceinline__ void set(unsigned limb, CM31 y) {
-        const unsigned k = index(limb);
-        const CM31 w = cm31_mul_by_2_plus_i(y);
-        const bool odd = limb & 1u;
-        real[k]       = odd ? w.im : w.re;
-        imag[k]       = odd ? w.re : sub(0u, w.im);
-        real[k + 16u] = odd ? y.im : y.re;
-        imag[k + 16u] = odd ? y.re : sub(0u, y.im);
-    }
-
-    // All lanes participate. Stage and check the fixed challenge
-    // once, then keep only the prepared map across grid strides.
-    __device__ __forceinline__ void load_checked(const uint32_t* binding, uint32_t* scratch) {
-        const unsigned tid = threadIdx.x;
-        if (tid < 16u) {
-            const uint32_t v = binding[tid];
-            check_canonical(v);
-            scratch[tid] = v;
-        }
-        __syncthreads();
-        if (tid < 16u) set(tid, product_pair(scratch, tid));
-        __syncthreads();
-    }
-
-    // One group owns eight input limbs. Two chunks of exactly four
-    // canonical M31 products each. The largest supported grid stride
-    // accumulates at most 8*2^24 such products per lane (< 2^89).
-    template <typename Input>
-    __device__ __forceinline__ void add_half(Acc96& sum, unsigned limb, unsigned start, Input x) const {
-        const unsigned base = 16u + index(limb);
-        #pragma unroll
-        for (unsigned j = 0; j < 8u; j += 4u) {
-            uint64_t chunk = 0;
-            #pragma unroll
-            for (unsigned i = start + j; i < start + j + 4u; i += 2u) {
-                const unsigned k = base - index(i);
-                chunk += uint64_t{x[i]} * real[k] + uint64_t{x[i + 1u]} * imag[k];
-            }
-            sum.add_u64(chunk);
-        }
-    }
-
-    __device__ __forceinline__ uint32_t dot(unsigned limb, const uint32_t* x) const {
-        Acc96 sum{};
-        add_half(sum, limb, 0u, x);
-        add_half(sum, limb, 8u, x);
-        return sum.reduce();
-    }
-};
-
 // The 80-word stride puts adjacent 16-lane groups in opposite bank halves.
 struct ProductPair {
     uint32_t x[16];

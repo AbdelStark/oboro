@@ -208,6 +208,7 @@ struct CtaPool {
     pthread_barrier_t start_bar{};
     pthread_barrier_t end_bar{};
     pthread_barrier_t cta_bar{};
+    pthread_barrier_t warp_bar[8]{};
     std::vector<std::thread> workers;
     std::function<void()> fn;
     std::atomic<bool> stop{false};
@@ -216,6 +217,7 @@ struct CtaPool {
         pthread_barrier_init(&start_bar, nullptr, n + 1);
         pthread_barrier_init(&end_bar, nullptr, n + 1);
         pthread_barrier_init(&cta_bar, nullptr, n);
+        for (unsigned w = 0; w < n / 32; ++w) pthread_barrier_init(&warp_bar[w], nullptr, 32);
         workers.reserve(n);
         for (unsigned t = 0; t < n; ++t) {
             workers.emplace_back([this, t]() {
@@ -237,6 +239,7 @@ struct CtaPool {
         pthread_barrier_destroy(&start_bar);
         pthread_barrier_destroy(&end_bar);
         pthread_barrier_destroy(&cta_bar);
+        for (unsigned w = 0; w < nthreads / 32; ++w) pthread_barrier_destroy(&warp_bar[w]);
     }
 
     void run_cta(std::function<void()> body) {
@@ -248,7 +251,9 @@ struct CtaPool {
 
 static CtaPool* g_active = nullptr;
 static inline void __syncthreads() { pthread_barrier_wait(&g_active->cta_bar); }
-static inline void __syncwarp(unsigned = 0xffffffffu) { pthread_barrier_wait(&g_active->cta_bar); }
+static inline void __syncwarp() {
+    pthread_barrier_wait(&g_active->warp_bar[threadIdx.x / 32]);
+}
 
 #include "carry_collapse_sumcheck.cuh"
 
@@ -573,27 +578,6 @@ class GpuCarryCollapseSumcheckTests(unittest.TestCase):
             eq_arr = (ctypes.c_uint32 * len(eq_flat))(*eq_flat)
             out_arr = (ctypes.c_uint32 * (num_cols * 16))()
             self.assertEqual(self._lib.run_eval_m31_cols(w_arr, eq_arr, out_arr, num_cols, padded_rows, bx), 0)
-            self.assertEqual(unflatten_exts(list(out_arr)), ref)
-
-        # 3. oboro_cc_fold_ext16_sm90 across lanes in {1, 3, 4}
-        for num_tables, half, lanes in ((1, 1, 1), (5, 17, 1), (1, 9, 3), (2, 11, 4)):
-            r = rand_ext(rng)
-            src = [rand_ext(rng) for _ in range(num_tables * 2 * half * lanes)]
-            ref = []
-            t_stride = 2 * half * lanes
-            for t in range(num_tables):
-                base = t * t_stride
-                for i in range(half):
-                    for l in range(lanes):
-                        a = src[base + (2 * i) * lanes + l]
-                        b = src[base + (2 * i + 1) * lanes + l]
-                        ref.append(ext_add(a, ext_mul(ext_sub(b, a), r)))
-            s_flat = flatten_exts(src)
-            r_flat = ext_to_limbs(r)
-            s_arr = (ctypes.c_uint32 * len(s_flat))(*s_flat)
-            r_arr = (ctypes.c_uint32 * 16)(*r_flat)
-            out_arr = (ctypes.c_uint32 * (num_tables * half * lanes * 16))()
-            self.assertEqual(self._lib.run_fold_ext16(s_arr, r_arr, out_arr, num_tables, half, lanes), 0)
             self.assertEqual(unflatten_exts(list(out_arr)), ref)
 
         # 4. oboro_cc_fold_m31_to_ext16_sm90
@@ -1008,6 +992,63 @@ class GpuCarryCollapseSumcheckTests(unittest.TestCase):
                 m0 = ext_add(m0, ext_mul(e0, w0))
                 m2 = ext_add(m2, ext_mul(e2, w2))
             self.assertEqual(unflatten_exts(list(qout)), [m0, m2])
+
+    def test_fold_ext16_layout_tails_and_grid_strides(self):
+        rng = random.Random(0xF016)
+        # 137 pairs span two CTAs, repeated strides and a non-full final
+        # batch. Every legal lane count crosses one or more batch bounds.
+        for num_tables, half, lanes in (
+            (1, 1, 1), (5, 17, 1), (2, 137, 1), (1, 9, 3), (2, 11, 4),
+            *((2, 19, lanes) for lanes in range(1, 9)),
+        ):
+            r = rand_ext(rng)
+            src = [rand_ext(rng) for _ in range(num_tables * 2 * half * lanes)]
+            # Exercise wraparound products at the far end of each tail.
+            src[-1] = ext_from_limbs([P - 1] * 16)
+            if half == 19:
+                r = {1: EXT_ZERO, 2: EXT_ONE, 8: src[-1]}.get(lanes, r)
+            ref = []
+            t_stride = 2 * half * lanes
+            for t in range(num_tables):
+                base = t * t_stride
+                for i in range(half):
+                    for l in range(lanes):
+                        a = src[base + (2 * i) * lanes + l]
+                        b = src[base + (2 * i + 1) * lanes + l]
+                        ref.append(ext_add(a, ext_mul(ext_sub(b, a), r)))
+            s_flat = flatten_exts(src)
+            r_flat = ext_to_limbs(r)
+            s_arr = (ctypes.c_uint32 * len(s_flat))(*s_flat)
+            r_arr = (ctypes.c_uint32 * 16)(*r_flat)
+            out_arr = (ctypes.c_uint32 * (num_tables * half * lanes * 16))()
+            self.assertEqual(self._lib.run_fold_ext16(s_arr, r_arr, out_arr, num_tables, half, lanes), 0)
+            self.assertEqual(unflatten_exts(list(out_arr)), ref)
+
+        # Last limb of both operands in the last partial group and a
+        # non-leading challenge limb must be checked before arithmetic.
+        ok_r = (ctypes.c_uint32 * 16)(*([1] * 16))
+        tail = (ctypes.c_uint32 * (9 * 32))()
+        tail_out = (ctypes.c_uint32 * (9 * 16))()
+        for arg, index in ((tail, -17), (tail, -1), (ok_r, -1)):
+            original = arg[index]
+            arg[index] = P
+            self.assertNotEqual(self._lib.run_fold_ext16(tail, ok_r, tail_out, 1, 9, 1), 0)
+            arg[index] = original
+
+    def test_fold_ext16_basis_and_four_product_extremes(self):
+        basis = [ext_from_limbs([int(i == j) for j in range(16)]) for i in range(16)]
+        maximum = ext_from_limbs([P - 1] * 16)
+        inputs = basis + [maximum]
+        words = flatten_exts([v for x in inputs for v in (EXT_ZERO, x)])
+        src = (ctypes.c_uint32 * len(words))(*words)
+        out = (ctypes.c_uint32 * (16 * len(inputs)))()
+        for r in inputs:
+            challenge = (ctypes.c_uint32 * 16)(*ext_to_limbs(r))
+            self.assertEqual(self._lib.run_fold_ext16(src, challenge, out, 1, len(inputs), 1), 0)
+            self.assertEqual(unflatten_exts(list(out)), [ext_mul(x, r) for x in inputs])
+        # T^7 i uses no sign or wrap in this product. Its four chunks
+        # are each exactly 4 * (P - 1)^2, very close to the u64 limit.
+        self.assertEqual(out[-1], 16)
 
     def test_negative_control_traps_and_security_invariants(self):
         # 1. Non-canonical M31_PRIME word must trap in every kernel.
