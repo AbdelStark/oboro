@@ -809,3 +809,20 @@ for the packing stage with identical bytes. Require direct comparisons
 of subnormals, signed zeros, powers of two, extremal signs, invalid
 inputs, ragged widths, all finite words and the final all-ones lane.
 DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Exact activation packing on two CPUs
+
+| [b20a0df](../../../docs/measurements/bf16-digit-planes-real-captures.json) | Checked scalar | Table | Ratio |
+| --- | ---: | ---: | ---: |
+| EPYC-Milan, one pinned thread | 414.31 ms | 190.89 ms | 2.17× |
+| M4 Max, one thread | 190.89 ms | 50.44 ms | 3.78× |
+
+- The 2× prediction held in all eight ABBA blocks on both hosts.
+  Each observation covered 50,282,496 input words and compared
+  247,255,040 output bytes. The table stores one plane and shift per
+  exponent. Single-plane, irregular and nonfinite cases still use
+  the checked digit pair.
+- The inline and full-word alternatives lost. Keep the two-byte
+  table entries, which beat precomputed byte offsets on the EPYC.
+  This is a CPU surrogate. Verify the complete output digest together
+  with the packed writer and require new opening checks.
