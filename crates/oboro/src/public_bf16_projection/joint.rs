@@ -328,6 +328,14 @@ impl Bound<'_> {
     }
 }
 
+fn start_packed_frame(frame: &mut Vec<u8>, capacity: usize) {
+    frame.clear();
+    frame.reserve(capacity);
+    frame.extend_from_slice(&CLAIMS);
+    frame.extend_from_slice(&[CLAIMS_PACKED_VERSION, 0, 0, 0]);
+    frame.extend_from_slice(&0u64.to_le_bytes());
+}
+
 /// Write a cohort's canonical OBPC frame into `frame`: its packed diagonals (v3)
 /// when strictly shorter than the raw frame of `raw` bytes (v1), else raw v1.
 /// Each cohort has exactly one such frame. It carries no context: the transcript
@@ -344,11 +352,7 @@ fn write_claims_frame(
         .checked_sub(HEADER_BYTES)
         .ok_or_else(|| invalid("projection frame size overflow"))?;
     check_size(raw, cap)?;
-    frame.clear();
-    frame.reserve(raw / 2);
-    frame.extend_from_slice(&CLAIMS);
-    frame.extend_from_slice(&[CLAIMS_PACKED_VERSION, 0, 0, 0]);
-    frame.extend_from_slice(&0u64.to_le_bytes());
+    start_packed_frame(frame, raw / 2);
     let rows_by_position = diagonals.iter().map(AsRef::as_ref);
     let packed = rows_by_position
         .clone()
@@ -1628,10 +1632,53 @@ impl Bf16ProjectionAnchor {
         let started = profile::start();
         write_claims_frame(frame, diagonals, self.rows, layout.prefix - TAG_BYTES, cap)?;
         profile::add(profile::CLAIMS_ENCODE, started);
+        Ok(Self::hash_claims(frame))
+    }
+
+    /// Frame one device-produced OBPC v3 payload per position. This producer
+    /// checks extents. Only the independent reader validates the contents.
+    #[cfg(feature = "proving")]
+    pub fn packed_claims_frame_into(
+        &self,
+        activations: &[Vec<u16>],
+        positions: &[Vec<u8>],
+        limits: &WireLimits,
+        frame: &mut Vec<u8>,
+    ) -> Result<[u8; 64], OboroError> {
+        let layout = self.joint_layout(activations, limits)?;
+        let started = profile::start();
+        if self.rows % packed::BLOCK_ROWS != 0 || positions.len() != layout.grids.len() {
+            return Err(invalid("wrong OBPC block geometry"));
+        }
+        let mut size = HEADER_BYTES;
+        for (position, grid) in positions.iter().zip(&layout.grids) {
+            let pitch = self.weight_grid.len() + grid.len() - 1;
+            let groups = self.rows / packed::BLOCK_ROWS;
+            // Each group saves at least its four-byte device length prefix.
+            if position.len() < pitch * groups || position.len() > 4 * (self.rows * pitch - groups)
+            {
+                return Err(invalid("incorrect packed position extent"));
+            }
+            size += position.len();
+        }
+        if size >= layout.prefix - TAG_BYTES {
+            return Err(invalid("expected a shortening OBPC payload"));
+        }
+        start_packed_frame(frame, size);
+        frame[8..16].copy_from_slice(&((size - HEADER_BYTES) as u64).to_le_bytes());
+        for position in positions {
+            frame.extend_from_slice(position);
+        }
+        profile::add(profile::CLAIMS_ENCODE, started);
+        Ok(Self::hash_claims(frame))
+    }
+
+    #[cfg(feature = "proving")]
+    fn hash_claims(frame: &[u8]) -> [u8; 64] {
         let started = profile::start();
         let digest = frame_digest(frame);
         profile::add(profile::CLAIMS_HASH, started);
-        Ok(digest)
+        digest
     }
 
     /// The single opening of this tile for cohorts whose claims frames exist:

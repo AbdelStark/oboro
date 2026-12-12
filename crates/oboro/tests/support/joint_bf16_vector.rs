@@ -2037,6 +2037,82 @@ fn nc_obpc_v3_canonicality_reader_limits_and_malformed_diagonals_rejected() {
     }
 }
 
+fn block_anchor(
+    rows: usize,
+    low_output_bits: u32,
+    l0_r: u32,
+    l0_c: u32,
+    l1_r: u32,
+    l1_c: u32,
+) -> Bf16ProjectionAnchor {
+    Bf16ProjectionAnchor {
+        root: [0; 64],
+        raw_sha512: [0; 64],
+        weight_grid: Bf16DigitGrid::from_descriptor(0, 1).unwrap(),
+        rows,
+        k: 4,
+        low_output_bits,
+        levels: vec![
+            LigeritoLevelSpec {
+                level: 0,
+                log_rows: l0_r,
+                log_cols: l0_c,
+                blowup_bits: 1,
+                cap_depth: 2,
+                q_queries: 1800,
+            },
+            LigeritoLevelSpec {
+                level: 1,
+                log_rows: l1_r,
+                log_cols: l1_c,
+                blowup_bits: 1,
+                cap_depth: 2,
+                q_queries: 1800,
+            },
+        ],
+        source_ids: vec![19, 20],
+    }
+}
+
+#[test]
+fn nc_obpc_v3_packed_position_extent_and_noncanonical_zero_rejected() {
+    let a = block_anchor(256, 4, 4, 6, 2, 4);
+    let x = vec![vec![0x3f80u16; 4]];
+    let limits = WireLimits::default();
+    let (canonical, pin) = a.claims_frame(&x, &[vec![0; 256]], &limits).unwrap();
+    let mut frame = Vec::new();
+    let mut encode = |parts: &[Vec<u8>], cap: &WireLimits| {
+        a.packed_claims_frame_into(&x, parts, cap, &mut frame)
+    };
+    for parts in [
+        vec![],
+        vec![vec![]],
+        vec![vec![0], vec![0]],
+        vec![vec![0; 1021]],
+    ] {
+        assert!(encode(&parts, &limits).is_err());
+    }
+    let cap = WireLimits {
+        max_obp_bytes: canonical.len(),
+        ..limits
+    };
+    assert!(encode(&[vec![0]], &cap).is_err());
+    assert_eq!(encode(&[vec![0]], &limits).unwrap(), pin);
+    assert_eq!(frame, canonical);
+
+    // Raw width one also represents this zero column. It is not canonical.
+    // Even a correctly framed producer payload must pass both verifier APIs.
+    let mut forged = vec![0; 33];
+    forged[0] = 1;
+    let digest = a
+        .packed_claims_frame_into(&x, &[forged], &limits, &mut frame)
+        .unwrap();
+    assert_ne!(digest, pin);
+    assert!(a.read_cohort_claims(&x, &frame, &limits).is_err());
+    let mut reader = a.claims_reader(&frame, &limits).unwrap();
+    assert!(a.read_position(&mut reader, &x[0], &limits).is_err());
+}
+
 /// Constructive negative controls for all five OBPC v3 hybrid block modes
 /// (Zero, Raw, PFOR-Index, PFOR-Bitmap, Split-Stream Escaped Rice):
 /// enforces strict per-block canonicality, total tie-breaking, disjoint
@@ -2045,40 +2121,10 @@ fn nc_obpc_v3_canonicality_reader_limits_and_malformed_diagonals_rejected() {
 /// `read_cohort_claims` and streaming `ClaimsReader`.
 #[test]
 fn nc_obpc_v3_hybrid_modes_overflow_and_canonicality_rejected() {
-    let make_anchor =
-        |rows: usize, low_output_bits: u32, l0_r: u32, l0_c: u32, l1_r: u32, l1_c: u32| {
-            Bf16ProjectionAnchor {
-                root: [0; 64],
-                raw_sha512: [0; 64],
-                weight_grid: Bf16DigitGrid::from_descriptor(0, 1).unwrap(),
-                rows,
-                k: 4,
-                low_output_bits,
-                levels: vec![
-                    LigeritoLevelSpec {
-                        level: 0,
-                        log_rows: l0_r,
-                        log_cols: l0_c,
-                        blowup_bits: 1,
-                        cap_depth: 2,
-                        q_queries: 1800,
-                    },
-                    LigeritoLevelSpec {
-                        level: 1,
-                        log_rows: l1_r,
-                        log_cols: l1_c,
-                        blowup_bits: 1,
-                        cap_depth: 2,
-                        q_queries: 1800,
-                    },
-                ],
-                source_ids: vec![19, 20],
-            }
-        };
-    let anchor256 = make_anchor(256, 4, 4, 6, 2, 4);
-    let anchor19 = make_anchor(19, 2, 3, 4, 2, 2);
-    let anchor16 = make_anchor(16, 2, 2, 4, 2, 2);
-    let anchor8 = make_anchor(8, 1, 2, 3, 1, 2);
+    let anchor256 = block_anchor(256, 4, 4, 6, 2, 4);
+    let anchor19 = block_anchor(19, 2, 3, 4, 2, 2);
+    let anchor16 = block_anchor(16, 2, 2, 4, 2, 2);
+    let anchor8 = block_anchor(8, 1, 2, 3, 1, 2);
     let limits = WireLimits::default();
     let x = vec![vec![0x3f80u16; 4]]; // grid (0, 1) -> width = 1 diagonal column
 
