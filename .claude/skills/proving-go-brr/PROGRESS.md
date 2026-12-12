@@ -1025,3 +1025,29 @@ memory. At best the six-process schedule could halve time. Expect
 ≥15% less time if MPS can still overlap the many short messages.
 Keep the lower count if the benefit is marginal. Partial releases
 are unverified. DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### H100 diagnostic · first six real layers
+
+| Step | Work | Elapsed s | OBRY frames checked |
+| --- | --- | ---: | ---: |
+| 2042.31 | Layer 0 at 41e1b79 | 89.90 | 1,600 |
+| 2042.31 | Layer 0 at 506485e | 69.28 | 1,600 |
+| 2042.31 | Layers 0–2, three processes | 86.63 | 4,800 |
+| 2042.36 | Layers 3–5, three processes | 85.00 | 4,800 |
+| 2042.36 | Layers 0–5, six processes | 115.32 | 9,600 |
+
+- The first real layer improved by 22.9%. Of 20.62 s saved, the
+  rounding proof accounted for 14.25 s and witness construction for
+  6.31 s. It now takes 36.69 s for rounding, still over half the layer.
+  Eliminating it would bound the single-lane gain at about 2.13×.
+- The six-process trial used 32.8% less time than the two three-process
+  waves over the same 60 tiles, beating the 15% forecast. Sampled
+  peak GPU memory was 25,904 MiB and the task cgroup peaked at
+  47,615,778,816 B. Consider six processes for an explicit full-session
+  arm. Keep the one-process default until a full comparison.
+- Status **unverified**. Each trial used fresh salts. Each OBRY frame
+  matched the published output, with 22,400 comparisons including
+  repeats. No independent replay of these partial archives. See
+  `docs/measurements/h100-windowed-layer-probes.json`. All 11 Linux
+  CI steps, three NumPy archive tests, four CUDA compilation targets
+  and independent review passed for the relevant changes.

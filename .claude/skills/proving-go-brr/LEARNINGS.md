@@ -368,3 +368,16 @@ as job 2042. Both emitted the same 50,836,502-byte native report.
 - A fixed-salt tile matches a CPU proof byte for byte. A complete
   publication must draw fresh salts, compare only its deterministic
   OBRY frames and verify all openings independently.
+
+### Real windowed layers, job 2042
+
+- On h100-sxm-1 with MPS, moving from three to six issuer processes
+  for the same sixty tiles took 171.63 → 115.32 s. Individual lanes
+  slowed. Compare total wall time on equal work, including head tiles,
+  before setting the default. Six processes used 25.3 GiB sampled GPU
+  memory in this partial test. Full-session peaks can be higher.
+- The cold 1,024-row synthetic arithmetic probe understated the gain on
+  real model layers. Its weight opening ran against host source columns.
+  The actual issuer authenticates resident source trees directly on the
+  device. Real layer zero had 36.69 s left in rounding proofs, 7.14 in
+  witness opening and 6.62 in witness construction at 506485e.
