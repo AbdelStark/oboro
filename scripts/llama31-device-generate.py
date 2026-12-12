@@ -1170,16 +1170,22 @@ class Sink:
 
     def _run(self, q, fn):
         while (rows := q.get()) is not None:
+            if self.errors:
+                continue
             try:
                 fn(rows)
             except Exception as error:  # noqa: BLE001 - keep draining; finish() re-raises
-                self.errors.append(error)
+                # A traceback would keep the failed block's pinned pages alive.
+                self.errors.append(error.with_traceback(None))
 
     def _write(self, rows):
         # A raw write is short past about 2 GiB on Linux; continue until complete.
         view = memoryview(rows).cast("B")
         while view:
-            view = view[self.stream.write(view) :]
+            written = self.stream.write(view)
+            if not written:
+                raise OSError("capture write made no progress")
+            view = view[written:]
 
     def _hash(self, rows):
         self.hash.update(memoryview(rows).cast("B"))
