@@ -54,6 +54,13 @@ struct session {
 
 enum { OK, UNAVAILABLE, ARCH, IMAGE, ALLOCATION, LAUNCH, CONTEXT_UNCERTAIN, DIRECT_IO };
 
+// A successful enqueue alone is insufficient to return storage to CUDA's
+// allocator. Even after an enqueue error, drain any earlier submitted writes.
+static int wipe_confirmed(struct session *s, CUdeviceptr ptr, size_t bytes) {
+    const int cleared = s->clear(ptr, 0, bytes) == CUDA_SUCCESS;
+    return s->sync() == CUDA_SUCCESS && cleared;
+}
+
 int oboro_hopper_close(void *handle) {
     struct session *s = handle;
     if (s == NULL) return OK;
@@ -62,9 +69,8 @@ int oboro_hopper_close(void *handle) {
         CUcontext previous = NULL;
         int pushed = (s->current(&previous) == CUDA_SUCCESS && s->push(s->context) == CUDA_SUCCESS);
         if (pushed) {
-            if (s->clear(s->scratch_base, 0, s->scratch_capacity) != CUDA_SUCCESS) wipe_ok = 0;
-            if (s->sync() != CUDA_SUCCESS) wipe_ok = 0;
-            if (s->release(s->scratch_base) != CUDA_SUCCESS) wipe_ok = 0;
+            if (!wipe_confirmed(s, s->scratch_base, s->scratch_capacity) ||
+                s->release(s->scratch_base) != CUDA_SUCCESS) wipe_ok = 0;
             CUcontext popped = NULL;
             (void)s->pop(&popped);
         } else {
@@ -887,11 +893,7 @@ int oboro_hopper_arena_reserve(void *handle, size_t bytes, void *ticket, account
         result = allocated == CUDA_ERROR_OUT_OF_MEMORY ? ALLOCATION : LAUNCH;
         goto out;
     }
-    if (s->clear(slab, 0, bytes) != CUDA_SUCCESS || s->sync() != CUDA_SUCCESS) {
-        struct buffer_change rel = { s, &slab, bytes };
-        (void)account(ticket, bytes, 1, free_buffer, &rel);
-        goto out;
-    }
+    if (!wipe_confirmed(s, slab, bytes)) goto out;
     s->scratch_base = slab;
     s->scratch_capacity = bytes;
     result = OK;
@@ -912,10 +914,9 @@ int oboro_hopper_arena_release(void *handle, void *ticket, account_change accoun
     int result = OK;
     CUdeviceptr slab = s->scratch_base;
     size_t cap = s->scratch_capacity;
-    if (s->clear(slab, 0, cap) != CUDA_SUCCESS) result = LAUNCH;
-    if (s->sync() != CUDA_SUCCESS) result = LAUNCH;
     struct buffer_change rel = { s, &slab, cap };
-    if (account(ticket, cap, 1, free_buffer, &rel) != CUDA_SUCCESS) result = LAUNCH;
+    if (!wipe_confirmed(s, slab, cap) ||
+        account(ticket, cap, 1, free_buffer, &rel) != CUDA_SUCCESS) result = LAUNCH;
     s->scratch_base = 0;
     s->scratch_capacity = 0;
     int restored = restore(s, previous);
@@ -1016,13 +1017,23 @@ cleanup:
         }
         if (s->sync() != CUDA_SUCCESS) result = LAUNCH;
     } else {
+        // A failed clear quarantines that allocation. A failed barrier
+        // quarantines the entire batch. Skipping the free callback keeps
+        // those bytes charged until the private context is destroyed.
         for (unsigned i = 0; i < 5; ++i) {
-            if (buffers[i] && s->clear(buffers[i], 0, sizes[i]) != CUDA_SUCCESS) result = LAUNCH;
+            if (buffers[i] && s->clear(buffers[i], 0, sizes[i]) != CUDA_SUCCESS) {
+                buffers[i] = 0;
+                result = LAUNCH;
+            }
         }
-        if (s->sync() != CUDA_SUCCESS) result = LAUNCH;
-        for (unsigned i = 0; i < 5; ++i) {
-            struct buffer_change change = { s, &buffers[i], sizes[i] };
-            if (buffers[i] && account(ticket, sizes[i], 1, free_buffer, &change) != CUDA_SUCCESS) result = LAUNCH;
+        if (s->sync() != CUDA_SUCCESS) {
+            result = LAUNCH;
+        } else {
+            for (unsigned i = 0; i < 5; ++i) {
+                struct buffer_change change = { s, &buffers[i], sizes[i] };
+                if (buffers[i] && account(ticket, sizes[i], 1, free_buffer, &change) != CUDA_SUCCESS)
+                    result = LAUNCH;
+            }
         }
     }
     int restored = restore(s, previous);
