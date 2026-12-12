@@ -44,7 +44,8 @@ def read(path):
     return json.loads(path.read_bytes())
 
 
-def setup(base, session, shards, *, run_command=measured, changed_k_control=False):
+def setup(base, session, shards, *, run_command=measured, changed_k_control=False,
+          register_workers=4):
     start = time.monotonic_ns()
     issuer = base / "issuer"
     reg = session / "reg"
@@ -54,7 +55,7 @@ def setup(base, session, shards, *, run_command=measured, changed_k_control=Fals
         a, b = pair
         run_command([issuer, "register", reg, "128000", str(a), str(b), *shards],
                  session / f"register-{a:03}.log")
-    with ThreadPoolExecutor(4) as pool:
+    with ThreadPoolExecutor(register_workers) as pool:
         list(pool.map(register, ranges))
     if changed_k_control:
         run_command([issuer, "enroll-changed-k-control", session / "enrolled", reg, *shards],

@@ -875,6 +875,27 @@ impl GpuKernelBackend for CpuReferenceGpuBackend {
         )
     }
 
+    fn circle_source_leaves(
+        &self,
+        source_id: u32,
+        digits: &[i8],
+        width: usize,
+        salts: &[[u8; 64]],
+        out: &mut [[u8; 64]],
+    ) -> Result<(), CudaError> {
+        let n = salts.len();
+        let codeword = circle_merkle::source_codeword(self, digits, width, n)?;
+        let rows = u32::try_from(codeword.len() / n).map_err(|_| CudaError::AllocationFailed)?;
+        circle_merkle::check_leaves(rows, 0, codeword.len(), n, out.len())?;
+        if rows > oboro_core::WireLimits::default().max_active_rows {
+            let columns = circle_merkle::transpose_codeword_flat(&codeword, n)?;
+            return self.sha512_salted_leaves(source_id, rows, 0, &columns, salts, out);
+        }
+        // Keep only a cache tile of transposed leaves alongside the codeword.
+        oboro_pcs::merkle_q44::hash_salted_leaves_row_major(source_id, rows, &codeword, salts, out);
+        Ok(())
+    }
+
     fn circle_fft_batch_m31(
         &self,
         rows: &mut [M31],

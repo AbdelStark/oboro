@@ -194,18 +194,12 @@ pub(super) fn run(args: &[String]) -> Result<()> {
                 sha512_pin::parse_digest(pin)?,
             )?;
             let mut cp = Llama31Bf16Checkpoint::open(shards, 64 << 20)?;
-            register(
-                dir,
-                &original,
-                tokens,
-                &mut cp,
-                &CudaKernelBackend::open(0)?,
-            )
+            register(dir, &original, tokens, &mut cp, &open_backend()?)
         }
         ("capture", [a, b, shards @ ..]) => {
             let tokens = parse_tokens(a, b)?;
             let cp = Llama31Bf16Checkpoint::open(shards, 64 << 20)?;
-            capture_pair(dir, tokens, cp, &CudaKernelBackend::open(0)?)
+            capture_pair(dir, tokens, cp, &open_backend()?)
         }
         ("prove", [registration, a, b, first, end, shards @ ..]) => {
             let tokens = parse_tokens(a, b)?;
@@ -220,7 +214,7 @@ pub(super) fn run(args: &[String]) -> Result<()> {
                 tokens,
                 slots,
                 &mut cp,
-                &CudaKernelBackend::open(0)?,
+                &open_backend()?,
             )
         }
         _ => Err("expected pair register, capture or prove with stage-specific arguments".into()),

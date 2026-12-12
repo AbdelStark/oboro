@@ -520,7 +520,7 @@ The skill's 100x rung remains open. All estimates below are
   bytes and independent receiver replay on the real workload. No GPU
   result or cross-request activation or proof cache.
 - CPU issuance hypothesis, 2026-12-12. For the full five requests the
-  7,504,924,672 non-embedding weights times 5,115 positions already
+  7,504,658,432 projection weights times 5,115 positions already
   mean about 38.4 trillion scalar products before splitting digits.
   Add a CPU-only build of the exact same issuer and tile byte products
   across positions and rows. Center unsigned bytes once at 128 and add
@@ -528,4 +528,6 @@ The skill's 100x rung remains open. All estimates below are
   from safe iterator code. Target at least 120 GMAC/s on a 4,096-wide
   projection and complete the physical USTAR and replay on CPU. Keep
   the existing scalar map as the independent oracle and retain the same
-  K bound and diagonal checks. This cannot count as GPU throughput.
+  K bound and diagonal checks. Reuse row-major VZP hashing at registration
+  to avoid a second 4 GiB codeword for a padded down projection. This
+  cannot count as GPU throughput.

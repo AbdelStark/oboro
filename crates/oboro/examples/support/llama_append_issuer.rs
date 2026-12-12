@@ -24,7 +24,7 @@ pub(super) fn run(args: &[String]) -> Result<()> {
     if slots.is_empty() || slots.end > PROJECTION_COUNT {
         return Err("append worker range outside the 225 registered roles".into());
     }
-    let gpu = CudaKernelBackend::open(0)?;
+    let gpu = open_backend()?;
     let mut cp = Llama31Bf16Checkpoint::open(shards, 64 << 20)?;
     let receipts = public.join("receipts");
     fs::create_dir_all(&receipts)?;

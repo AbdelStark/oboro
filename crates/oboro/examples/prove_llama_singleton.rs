@@ -33,7 +33,7 @@ use singleton_issuer::{
 mod singleton_tiles;
 
 use oboro::core::{secret::OsCsprng, sha512};
-use oboro::cuda::{CudaKernelBackend, GpuKernelBackend};
+use oboro::cuda::GpuKernelBackend;
 use oboro::ir::{llama3_1_8b, native_fp::Bf16DigitGrid};
 use oboro::prover::{certify::Llama31Bf16Checkpoint, native_projection::project_bf16_with_backend};
 use oboro::public_bf16_model::{
@@ -51,6 +51,16 @@ use std::fs::{self, File};
 use std::io::Write;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+
+#[cfg(feature = "cuda")]
+fn open_backend() -> Result<impl GpuKernelBackend> {
+    Ok(oboro::cuda::CudaKernelBackend::open(0)?)
+}
+
+#[cfg(not(feature = "cuda"))]
+fn open_backend() -> Result<impl GpuKernelBackend> {
+    Ok(oboro::cuda::CpuReferenceGpuBackend)
+}
 
 fn register_aux(
     cp: &mut Llama31Bf16Checkpoint,
@@ -299,6 +309,8 @@ fn prove(
 }
 
 fn main() -> Result<()> {
+    #[cfg(not(feature = "cuda"))]
+    eprintln!("CPU host surrogate, built without CUDA");
     let args: Vec<_> = std::env::args().skip(1).collect();
     if let Some((stage, rest)) = args.split_first() {
         if stage == "append" {
@@ -364,7 +376,7 @@ fn main() -> Result<()> {
         _ => return Err("expected register, seal, capture or prove".into()),
     };
     let mut cp = Llama31Bf16Checkpoint::open(shards, 64 << 20)?;
-    let gpu = CudaKernelBackend::open(0)?;
+    let gpu = open_backend()?;
     match stage.as_str() {
         "register" => register(dir, token, slots, &mut cp, &gpu),
         "capture" => capture(dir, token, cp, &gpu),

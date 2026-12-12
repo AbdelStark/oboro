@@ -41,7 +41,7 @@ pub(super) fn run(args: &[String]) -> Result<()> {
         sha512_pin::parse_digest(input_pin)?,
     )?;
     let t = request.tokens().len();
-    let gpu = CudaKernelBackend::open(0)?;
+    let gpu = open_backend()?;
     let mut cp = Llama31Bf16Checkpoint::open(shards, 64 << 20)?;
     for slot in slots {
         let role = projection_role(slot)?;

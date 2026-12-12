@@ -759,7 +759,7 @@ pub(super) fn run(args: &[String], stage: &str) -> Result<()> {
         fs::create_dir_all(public.join("activations"))?;
     }
     let receipt_dirs: Vec<_> = targets.iter().map(|t| t.0.join("receipts")).collect();
-    let gpu = CudaKernelBackend::open(0)?;
+    let gpu = open_backend()?;
     let mut cp = Llama31Bf16Checkpoint::open(shards, 64 << 20)?;
     let mut counts = IssuanceCounts::default();
     let mut source_read = Duration::ZERO;
@@ -944,7 +944,7 @@ pub(super) fn run_session(args: &[String], windowed: bool) -> Result<()> {
     let early_batch = env("OBORO_EARLY_BATCH", 4)?.max(1);
     let early_first = env("OBORO_EARLY_FIRST_GROUPS", early_batch)?.max(1);
     let append = |path: PathBuf| fs::OpenOptions::new().append(true).open(path);
-    let gpu = CudaKernelBackend::open(0)?;
+    let gpu = open_backend()?;
     let mut cp = Llama31Bf16Checkpoint::open(shards, 64 << 20)?;
     let mut counts = IssuanceCounts::default();
     let mut source_read = Duration::ZERO;
