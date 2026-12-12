@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "kind": "coalesced_ext16_fold",
+  "date_utc": "2026-12-12",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "gpu_execution_verified": false,
+  "receipt_verified": false,
+  "gpu": null,
+  "job_id": null,
+  "baseline": "79f8c6574e05618ab00694e1e6a89ab53c976d4a",
+  "hypothesis": "Each full warp can bind two consecutive Ext16 values with one compact challenge map per block and a 16-lane group per field. Replacing per-thread Toom evaluation should remove duplicate canonical loads and coalesce the remaining 32 source and 16 output words. Preserve the caller, layout, allocation, transfers and grid. Keep only if offline dynamic and static gates show substantial improvement with zero spills and arithmetic parity."
+}
