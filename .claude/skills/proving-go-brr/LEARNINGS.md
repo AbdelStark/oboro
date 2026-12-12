@@ -199,3 +199,95 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
 - **GPU work is unmeasured on hardware.** Round 2 grew `crates/oboro-cuda-sys` `ptxas::ENTRIES` from 16 to 38 (zero-spill gate) and added generator kernels for prefill, attention, decode graphs and argmax. They are verified by CPU/C++ oracles, mock-CUDA typechecks and `scripts/tests` (122 tests, 3 skipped), not on a GPU. All their speedups are `DerivedRoofline { measured_hardware_claims_permitted: false }`.
 - Live counts on `8700be5`: `negative_controls.rs` 155 default / 101 `verifier-only`; `formal/finite_checks` 10; `formal/` registry 6; `scripts/tests` 122 (3 skipped).
 - `SKILL.md` edit (3): CPU-surrogate timings must be built with the bench script's `RUSTFLAGS`, and timings compared only within one bench binary, because both mistakes produced misleading numbers in Round 2.
+
+## 2026-12-12 · Exact BF16 witness extraction
+
+- The upper and lower boundaries fix the same carry chain. Pairing low
+  digits modulo 128² and solving high carries from the zero terminal
+  condition removes three 640-bit temporaries per row. In the Wide23
+  CPU microbenchmark on agent-dev-01, five paired runs gave 2.64x
+  faster construction and 59% smaller median process RSS. On the layer-0
+  fixture, Stage A tile proving improved 5.2%. See
+  `docs/measurements/paired-carry-cpu-ab.json`. These are host observations.
+- The Stage A cap applies to each dyadically padded range table, including
+  its column padding. At 2^26 padded rows even a four-column table fails.
+  Bound geometry before allocating cells. Use balanced windows so a short
+  last group cannot force every stacked PCS strip down to one position.
+- Four 512-position receipts repeat 14,214,073 bytes of weight openings
+  on the 128-row layer-0 surrogate. A common output point reduces them
+  to one 3,569,077-byte opening. The verification gain is much larger
+  than the proving gain. This comparison only isolates the cost of
+  partitioning. Use the complete five-request session for a CO-9 claim.
+- A fraction join is symmetric. Checking all its cubic endpoints still
+  admits reversed final children from a faulty backend. Compare the
+  ordered mixture against the folded witness claim before returning it.
+  The range-16 G_top row can ride along with the existing column fold.
+- The AVX2 implementation of the eight-row FFT copies each coefficient
+  row into scratch and calls the direct transform. Parallel direct calls
+  from borrowed strips and row-major hashing keep one occupied codeword.
+  The large helper's 3.40x CPU gain did not translate to a comparable
+  change in the small-window proof. Profile range and sumcheck work next.
+- One 5,115-position 8192×4096 tile with six weight digits fits a
+  32 MiB paired opening at log 21 (17,880,982 B). Its OBRY bytes already
+  cost 1.3545 B per live word. Both dimensions and the content of BF16
+  exponents matter when extrapolating from a short layer-0 Q fixture.
+- A folded polynomial that agrees at the terminal point can still be
+  wrong. Alter its first two coefficients by (r0, r0 - 1). The PCS
+  predecessor-symbol check must reject even though the point MLE is
+  unchanged. The issuer already checks this in the first interlevel
+  sumcheck, so a separate dot product would miss this case.
+
+### 2026-12-12 · window stack and product trees
+
+- A complete template sweep needs 14 distinct (rows, K, digits) shapes.
+  Weighting one synthetic v3 tile of each shape by its registered count
+  gives 10,425,717,464 bytes of OBRY and 4,649,471,963 bytes of OBRS
+  and OBPO. Add 52,377,600 bytes of framed embedding openings, pad the
+  openings part and allow at most 56,716,800 bytes of other framing.
+  The result is 15,184,519,384 bytes or 10.435x smaller than job 10116
+  under this replication. It is not a bound for frozen BF16 values.
+  See docs/measurements/windowed-bf16-v3-inventory-cpu.json.
+- In the RFC-0018 product descent D and E determine the quadratic
+  without dividing by the prior challenge. Always check the ordered
+  children against the leaf MLE. The final gate alone is symmetric.
+  Padded queries contribute alpha at the leaf even when their values
+  were zero. Restore that sibling explicitly after a ping-pong resize.
+
+### 2026-12-12 · range products and real salts
+
+- RFC-0018 buys CPU time and memory, not much wire space. On 5,115
+  synthetic positions at 128 and 1,024 rows, fixed-salt v4 proof
+  medians fell 13.8% and 16.3%, max RSS medians 29.2% and 21.5%.
+  Size fell 1.0% and 1.6%. Same served bytes, slight verifier rises.
+  Keep comparing whole sessions on GPU.
+- Fixed-salt tests hide 4 SHA-512 compressions per 64 fresh bytes.
+  Precompressing the two keyed pads once per bounded run and expanding
+  four counters per call on 16 CPU lanes took 95.73 ms on EPYC-Milan
+  and 45.85 ms on M4 Max per 256 MiB, from 4,073.8 and 3,416.8 ms.
+  This is the exact original stream, including 16 OS rekeys per draw.
+  Include this cost in issuance and do not infer device time from it.
+- Factoring a Boolean equality vector at 11 low bits preserved the
+  public selectors including exactly Boolean challenges. At d=21 the
+  independent check took 5.85 ms instead of 199.55 ms on EPYC-Milan
+  with 5 residual limbs. Do not remove authentication to save time.
+- The 14-template synthetic inventory and the first 480 actual outputs
+  agree closely on OBRY bytes. They can differ in carry depth and
+  Narrow16 versus Wide23, which changes both GKR and the witness PCS.
+  The actual release and independent replay decide the size milestone.
+- A single outlier can add 20+ lookup columns to a whole window.
+  The signed interval for a low limb and a ±65,536 public increment is
+  asymmetric, [−98,304, 98,303]. Validate both the final tail and the
+  interior row holes before indexing. A second window can be shorter
+  than the first, so trim the evaluation point before using the index.
+- Compute OBRY pins with the original codec directly on authenticated
+  captures outside the prove stage. A first result labeled reference
+  cannot establish same-format parity by itself. A SHA-512 over sorted
+  member names and frame digests survives arbitrary issuer lane order.
+- A mocked device trap sets a flag. Unlike a hardware trap it allows
+  the remaining simulated stores. Size the destination for every warp
+  even on malformed inputs. PYTHONMALLOC=debug and the host C++ ASan
+  build with PYTHONMALLOC=malloc both caught a half-sized test output.
+- Cut an exponential-scale BF16 reach bound at its top 32 exponent bits
+  plus the 22-bit multiplier. A shifted endpoint with at most ten bits
+  has no missing low part when the shift beats the cutoff. Otherwise
+  it already fits. Subtract the open-endpoint unit before shifting.

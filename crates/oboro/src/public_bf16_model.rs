@@ -54,6 +54,21 @@ pub fn request_sha512(input_token: u32) -> [u8; 64] {
 /// length before allocating a frame and checks physical EOF in `finish`.
 pub trait SingletonReceipts {
     fn next_tile(&mut self, slot: u32, offset: u32) -> Result<Vec<u8>, OboroError>;
+
+    /// Sources with indexed extents should enforce this tighter bound before allocation.
+    fn next_bounded_tile(
+        &mut self,
+        slot: u32,
+        offset: u32,
+        cap: usize,
+    ) -> Result<Vec<u8>, OboroError> {
+        let bytes = self.next_tile(slot, offset)?;
+        if bytes.len() > cap {
+            return Err(invalid("tile exceeds its expected extent"));
+        }
+        Ok(bytes)
+    }
+
     fn finish(&mut self) -> Result<(), OboroError>;
 }
 

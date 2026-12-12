@@ -2,6 +2,7 @@
 use super::{canonical, check_bytes, CudaDevice, DeviceError};
 #[cfg(oboro_hopper_image)]
 use oboro_core::ZeroizeOnDrop;
+use oboro_core::M31;
 
 impl CudaDevice {
     /// Check the full batched device data and twiddle allocation before staging
@@ -83,7 +84,7 @@ impl CudaDevice {
                 twiddles,
                 salts,
                 &mut staged,
-                (true, shape, u64::from(source_id)),
+                (shape, u64::from(source_id)),
                 work_bytes,
             )?;
             out.copy_from_slice(&staged);
@@ -137,13 +138,9 @@ impl CudaDevice {
                 twiddles,
                 indices,
                 &mut out,
-                (false, shape, indices.len() as u64),
+                (shape, indices.len() as u64),
                 work_bytes,
             )?;
-            if out.iter().any(|&x| x >= super::PRIME) {
-                out.zeroize_in_place();
-                return Err(DeviceError::Launch);
-            }
             Ok(out)
         }
         #[cfg(not(oboro_hopper_image))]
@@ -187,7 +184,7 @@ impl CudaDevice {
                 twiddles,
                 salts,
                 &mut staged,
-                (true, shape, u64::from(source_id)),
+                (shape, u64::from(source_id)),
                 work_bytes,
             )?;
             out.copy_from_slice(&staged);
@@ -242,13 +239,9 @@ impl CudaDevice {
                 twiddles,
                 indices,
                 &mut out,
-                (false, shape, indices.len() as u64),
+                (shape, indices.len() as u64),
                 work_bytes,
             )?;
-            if out.iter().any(|&x| x >= super::PRIME) {
-                out.zeroize_in_place();
-                return Err(DeviceError::Launch);
-            }
             Ok(out)
         }
         #[cfg(not(oboro_hopper_image))]
@@ -257,6 +250,99 @@ impl CudaDevice {
             Err(DeviceError::Unavailable)
         }
     }
+}
+
+impl CudaDevice {
+    /// Hash the padded witness codeword from borrowed live M31 rows. Each
+    /// complete leaf uses one logical VZP header, irrespective of tile count.
+    pub fn witness_strips_leaves(
+        &self,
+        source_id: u32,
+        strips: &[&[M31]],
+        twiddles: &[u32],
+        salts: &[[u8; 64]],
+        out: &mut [[u8; 64]],
+    ) -> Result<(), DeviceError> {
+        if salts.len() != out.len() || salts.len() != twiddles.len() + 1 {
+            return Err(DeviceError::Shape);
+        }
+        let aux = salts.len().checked_mul(128).ok_or(DeviceError::Shape)?;
+        let (shape, work) = witness_tiles(strips, twiddles, aux, self.arena.cap_bytes())?;
+        #[cfg(oboro_hopper_image)]
+        {
+            self.driver
+                .witness_strips(strips, twiddles, salts, out, (shape, source_id), work)
+        }
+        #[cfg(not(oboro_hopper_image))]
+        {
+            let _ = (source_id, shape, work);
+            Err(DeviceError::Unavailable)
+        }
+    }
+
+    /// Gather live cells in requested column order. Implicit zero rows
+    /// require neither FFT work nor device transfer.
+    pub fn witness_strips_columns(
+        &self,
+        strips: &[&[M31]],
+        twiddles: &[u32],
+        indices: &[u32],
+    ) -> Result<Vec<u32>, DeviceError> {
+        let count = u32::try_from(indices.len()).map_err(|_| DeviceError::Shape)?;
+        if count == 0 || indices.iter().any(|&i| i as usize > twiddles.len()) {
+            return Err(DeviceError::Shape);
+        }
+        let len = indices
+            .len()
+            .checked_mul(strips.len())
+            .ok_or(DeviceError::Shape)?;
+        let aux = len
+            .checked_add(indices.len())
+            .and_then(|v| v.checked_mul(4))
+            .ok_or(DeviceError::Shape)?;
+        let (shape, work) = witness_tiles(strips, twiddles, aux, self.arena.cap_bytes())?;
+        #[cfg(oboro_hopper_image)]
+        {
+            let mut out = initialized(len, 0u32)?;
+            self.driver.witness_strips(
+                strips,
+                twiddles,
+                indices,
+                &mut out,
+                (shape, count),
+                work,
+            )?;
+            Ok(out)
+        }
+        #[cfg(not(oboro_hopper_image))]
+        {
+            let _ = (shape, work);
+            Err(DeviceError::Unavailable)
+        }
+    }
+}
+
+fn witness_tiles(
+    strips: &[&[M31]],
+    twiddles: &[u32],
+    aux: usize,
+    limit: u64,
+) -> Result<([u32; 3], usize), DeviceError> {
+    let width = strips.first().ok_or(DeviceError::Shape)?.len();
+    if strips.len() > oboro_core::WireLimits::default().max_active_rows as usize
+        || strips.iter().any(|row| row.len() != width)
+    {
+        return Err(DeviceError::Shape);
+    }
+    let n = twiddles.len() + 1;
+    // At most 2 GiB of FFT data. Every non-final tile has a whole
+    // number of 32-cell SHA-512 message blocks, including at n = 2^23.
+    let tile = strips.len().min(128).min((1 << 29) / n);
+    let cells = width.checked_mul(tile).ok_or(DeviceError::Shape)?;
+    let (mut shape, fft_bytes) = source_shape(cells, 4, width, twiddles, n, aux, limit)?;
+    shape[1] = strips.len() as u32;
+    let work = fft_bytes.checked_add(cells * 4).ok_or(DeviceError::Shape)?;
+    Ok((shape, work))
 }
 
 /// Kernel scalars and scratch bytes of a source encoding, after charging the
@@ -760,6 +846,53 @@ fn initialized<T: Clone>(len: usize, zero: T) -> Result<Vec<T>, DeviceError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn witness_tiles_charge_the_two_live_buffers_once() {
+        let row = &[M31::ONE; 8][..];
+        let tw = &[1u32; 31];
+        let strips = &[row; 257];
+        let work = 128 * (32 + 8) * 4;
+        let aux = 128 * 32;
+        let total = (work + aux + 31 * 4) as u64;
+        assert_eq!(
+            witness_tiles(strips, tw, aux, total),
+            Ok(([5, 257, 8], work))
+        );
+        assert!(matches!(
+            witness_tiles(strips, tw, aux, total - 1),
+            Err(DeviceError::HbmBudgetExceeded { .. })
+        ));
+        assert_eq!(
+            witness_tiles(&[row, &row[..7]], tw, aux, total),
+            Err(DeviceError::Shape)
+        );
+        assert_eq!(witness_tiles(&[], tw, aux, total), Err(DeviceError::Shape));
+    }
+
+    #[test]
+    #[cfg(target_pointer_width = "64")]
+    fn tiled_shape_admits_a_stack_larger_than_the_device_budget() {
+        // Repeat one row by reference. No dense witness or codeword is allocated.
+        let (width, n) = (1 << 20, 1 << 22);
+        let row = vec![M31::ONE; width];
+        let strips = vec![row.as_slice(); 1_500];
+        let tw = vec![1u32; n - 1];
+        let aux = 128 * n;
+        let limit = crate::MAX_HBM_BYTES;
+        let cells = strips.len().next_power_of_two() * width;
+        assert_eq!(
+            source_shape(cells, 4, width, &tw, n, aux, limit),
+            Err(DeviceError::HbmBudgetExceeded {
+                requested_bytes: 43_503_321_084,
+                limit_bytes: limit,
+            })
+        );
+        let (shape, work) = witness_tiles(&strips, &tw, aux, limit).unwrap();
+        assert_eq!(shape, [22, 1_500, 1 << 20]);
+        assert_eq!(work + 4 * tw.len() + aux, 3_238_002_684);
+    }
+
     #[test]
     fn sizing_admits_last_indices_and_charges_all_live_buffers() {
         assert_eq!(

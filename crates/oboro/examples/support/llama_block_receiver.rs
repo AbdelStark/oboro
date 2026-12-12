@@ -480,7 +480,7 @@ pub(super) fn reply(args: &[String], indexed: bool) -> Result<()> {
         r#""reply_complete":true,"tiles":{},"opening_bytes":{},"claims_bytes":{}"#,
         result.tiles, result.opening_bytes, result.claims_bytes,
     );
-    let bits = registry.session_interactive_bits(&requests.iter().collect::<Vec<_>>())?;
+    let bits = result.interactive_bits;
     if let [reply] = &replies[..] {
         println!(
             r#"{{"schema_version":1,"kind":"verified_public_llama31_reply","registry_sha512":"{registry_pin}",{reply},{totals},"reply_interactive_soundness_bits":{bits},"verified":true}}"#
@@ -495,6 +495,7 @@ pub(super) fn reply(args: &[String], indexed: bool) -> Result<()> {
 }
 
 pub(super) struct ReplyResult {
+    pub interactive_bits: f64,
     /// Every position of every reply, in session order.
     pub checked: Vec<Vec<oboro::public_bf16_singleton::SingletonResult>>,
     pub tiles: usize,
@@ -549,6 +550,7 @@ fn verify_directories(
         &limits,
     )?;
     Ok(ReplyResult {
+        interactive_bits: registry.reply_wide_interactive_bits(request)?,
         checked: vec![checked],
         tiles: openings.tiles,
         opening_bytes: openings.bytes,

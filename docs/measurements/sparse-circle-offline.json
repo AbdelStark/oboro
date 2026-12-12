@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "kind": "selected_circle_columns",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "date_utc": "2026-12-12",
+  "job_id": null,
+  "gpu": null,
+  "gpu_execution_verified": false,
+  "receipt_verified": false,
+  "node": "agent-dev-01",
+  "cpus": 16,
+  "baseline": "2fa3f6f6e23904858007ab0acba3a8131034ef64",
+  "commit": "af76c9599169e37727b54eb16eb14d74fc587fd7",
+  "scope": "Source, witness and tiled witness column selection with 14 <= log2(N) <= 23 and 1 <= q <= 2048. No change to registration, full leaves, queries, salts, root barriers, physical layout, device allocation or returned cells.",
+  "compiler": {
+    "nvcc": "12.8.93",
+    "command": "cd crates/oboro-cuda-sys && for arch in 90a 100a 120 120a; do nvcc --fatbin -O3 -gencode arch=compute_$arch,code=sm_$arch -Xptxas=-v,--warn-on-spills,--warn-on-local-memory-usage kernels/gemv.cu -o $OUT/$arch.fatbin >$OUT/$arch.log 2>&1; done",
+    "gate": "check_report_for_arch in crates/oboro-cuda-sys/src/ptxas.rs passed all four full logs",
+    "targets": ["sm_90a", "sm_100a", "sm_120", "sm_120a"],
+    "entry_counts": [51, 51, 51, 51],
+    "zero_stack_and_zero_spill_entry_counts": [51, 51, 51, 51],
+    "oboro_circle_upper_sm90": {"registers": [48, 48, 48, 48], "shared_bytes": 33280},
+    "oboro_circle_sparse_sm90": {"registers": [26, 32, 34, 34], "shared_bytes": 4096}
+  },
+  "host_checks": {
+    "darwin": "Darwin arm64 rustc 1.99.1 and Apple clang 21.0.0. The two CUDA crates passed clippy and all 50 enabled tests. All three enabled streamed successor tests passed. A broader Darwin clippy invocation hit 10 existing needless_range_loop warnings in oboro-ir. The broader Linux lint passed.",
+    "linux": "Ubuntu C++ 13.3.0 and rustc 1.100.1. Use scripts.tests.test_gpu_sparse_circle.compile_surrogate with a private temporary directory. Set LD_LIBRARY_PATH to that directory for the three ignored test subprocesses only. The real C driver dispatches C++ builds of CUDA bodies on host threads. No device executed the embedded sm_90a image.",
+    "commands": [
+      "cargo fmt --all -- --check",
+      "cargo clippy --locked --offline --all-targets --features cuda -p oboro-cuda-sys -p oboro-cuda -- -D warnings",
+      "cargo test --locked --offline --features cuda -p oboro-cuda -p oboro-cuda-sys",
+      "cargo test --locked --offline --features cuda -p oboro --lib public_bf16_projection::tests::streamed",
+      "python3 -m unittest -v scripts.tests.test_gpu_sparse_circle",
+      "OBORO_CUDA_ARCH=sm_90a cargo clippy -j1 --locked --offline --all-targets --features cuda -p oboro-cuda -p oboro-cuda-sys -p oboro-prover -p oboro -- -D warnings",
+      "OBORO_CUDA_ARCH=sm_90a cargo test -j1 --locked --offline --features cuda -p oboro-cuda --test device_parity sparse_circle_columns_match_full_transform -- --ignored --nocapture --test-threads=1",
+      "OBORO_CUDA_ARCH=sm_90a cargo test -j1 --locked --offline --features cuda -p oboro --lib device_streamed_successor_matches_host -- --ignored --nocapture --test-threads=1",
+      "OBORO_CUDA_ARCH=sm_90a cargo test -j1 --locked --offline --features cuda -p oboro-prover --lib device_witness_tiles_match_host_roots_paths_and_columns -- --ignored --nocapture --test-threads=1"
+    ],
+    "passed": [
+      "Three host CTA tests on each host. Independent recursive oracle at every log from 14 through 23, strided output guards, one-CTA grid strides, reflected and repeated indices, malformed inputs, three padding modes, full transform and 2048/2049 routing.",
+      "Linux source selection against dense CPU columns, including signed i8 digits, flat M31, borrowed M31 strips and a partial second tile at row 129.",
+      "Linux verifier replay and identical proof bytes with fixed test salts at successor domains 4096 and 16384, 32 physical rows and 1800 queries.",
+      "Linux tiled witness roots, paths, ordered columns and padded-cell rejection, including 203 live rows padded to 256 and domain 16384."
+    ],
+    "extra_sanitizer_check": "Separate Darwin host CTA builds with -O1 -fsanitize=address,undefined and -fsanitize=thread passed two rows per log from 14 through 23, compared with an independent full dense upper FFT in a second buffer."
+  },
+  "model": {
+    "evidence_class": "DerivedRoofline",
+    "measured_hardware_claims_permitted": false,
+    "scope": "Upper stages per physical row after the unchanged 8192-point subtransforms. Count M31 twiddle multiplies, codeword reads+writes in words and launches per tile including gather. Exclude twiddle and index reads, output writes and the extra q codeword reads of dense gather.",
+    "formula": "For k=log2(N)-13 and p=1+(k>7), dense costs k*N/2 multiplies and 2*p*N codeword words. Sparse costs q*(2^k-1) multiplies and q*2^k reads. Sparse emits one side of each butterfly and writes the final selected cells directly.",
+    "examples": [
+      {"log_n": 14, "q": 1800, "dense_mul": 8192, "sparse_mul": 1800, "dense_words": 32768, "sparse_words": 3600, "dense_launches": 2, "sparse_launches": 1},
+      {"log_n": 19, "q": 1500, "dense_mul": 1572864, "sparse_mul": 94500, "dense_words": 1048576, "sparse_words": 96000, "dense_launches": 2, "sparse_launches": 1},
+      {"log_n": 22, "q": 900, "dense_mul": 18874368, "sparse_mul": 459900, "dense_words": 16777216, "sparse_words": 460800, "dense_launches": 3, "sparse_launches": 1}
+    ],
+    "limits": "Sparse reads are irregular. Sector utilization, cache behavior, synchronization cost and the q cutoff need measurement on device. No GPU timing, proof-size effect or receipt qualification is inferred."
+  }
+}

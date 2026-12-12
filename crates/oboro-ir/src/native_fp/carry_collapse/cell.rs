@@ -1,6 +1,7 @@
-//! Exact 640-bit arithmetic, BF16 rounding-cell decomposition, and zero-abort
+//! Exact BF16 rounding-cell decomposition and zero-abort
 //! carry-collapse witness construction (RFC-0015 §1–§2).
 
+use super::sparse::PublicCarryCorrections;
 use crate::IrError;
 use oboro_core::{check_integer_span, M31, M31_PRIME};
 
@@ -56,19 +57,53 @@ impl CarryRegime {
         }
     }
 
+    /// Padded query counts for the two range proofs. Check before allocating row buffers.
+    pub fn lookup_lengths(
+        self,
+        live_rows: usize,
+        carry_depth: usize,
+        u_limbs: usize,
+    ) -> Result<(usize, usize), IrError> {
+        if !(1..=MAX_LOOKUP_PARTITION_SIZE).contains(&live_rows)
+            || !(2..=MAX_CARRY_DEPTH).contains(&carry_depth)
+            || u_limbs > (carry_depth - 1) / 2
+        {
+            return Err(invalid("invalid rounding lookup dimensions"));
+        }
+        let rows = live_rows.next_power_of_two();
+        let q16 = (carry_depth + 1).next_power_of_two();
+        let limbs = match self {
+            Self::Narrow16 => u_limbs,
+            Self::Wide23 => u_limbs + 2 * (carry_depth - 1),
+        };
+        let q14 = if limbs == 0 {
+            0
+        } else {
+            limbs.next_power_of_two()
+        };
+        if q16.max(q14) > MAX_LOOKUP_PARTITION_SIZE / rows {
+            return Err(invalid("lookup partition exceeds 2^27 anti-wrap cap"));
+        }
+        Ok((q16 * rows, q14 * rows))
+    }
+
     /// Checks the static worst-case `M31` integer span for `C_s - l_s - digit_val_s - 128 q_s + q_{s-1}`
     /// at reduction width `k_width`, returning `Err` if the span exceeds `HALF_M31`.
     pub fn check_span(self, k_width: usize) -> Result<(), IrError> {
-        if !(1..=MAX_NATIVE_DOT_LEN).contains(&k_width) {
-            return Err(invalid("carry-collapse reduction width outside 1..=16384"));
-        }
-        let b = 2i128 * (k_width as i128) * i128::from(DIGIT_MAX) * i128::from(DIGIT_MAX);
-        let max_abs = b
-            + i128::from(DIGIT_MAX)
-            + i128::from(MAX_M_TOP)
-            + i128::from(CARRY_RADIX + 1) * i128::from(self.abs_max());
-        check_integer_span(max_abs).map_err(|_| IrError::ContractionSpanOverflow { max_abs })
+        check_carry_span(k_width, self.abs_max())
     }
+}
+
+pub(super) fn check_carry_span(k_width: usize, carry_bound: i32) -> Result<(), IrError> {
+    if !(1..=MAX_NATIVE_DOT_LEN).contains(&k_width) {
+        return Err(invalid("carry-collapse reduction width outside 1..=16384"));
+    }
+    let b = 2i128 * (k_width as i128) * i128::from(DIGIT_MAX) * i128::from(DIGIT_MAX);
+    let max_abs = b
+        + i128::from(DIGIT_MAX)
+        + i128::from(MAX_M_TOP)
+        + i128::from(CARRY_RADIX + 1) * i128::from(carry_bound);
+    check_integer_span(max_abs).map_err(|_| IrError::ContractionSpanOverflow { max_abs })
 }
 
 /// Exact endpoint inclusivity of a finite BF16 rounding cell on the `2^{e_0}` grid.
@@ -120,248 +155,64 @@ impl Bf16RoundingCell {
         }
     }
 
+    pub(super) fn fits(&self, limbs: usize, depth: usize) -> bool {
+        self.u_top <= limbs
+            && self.u_top < depth.div_ceil(2)
+            && (1..=MAX_M_TOP).contains(&self.m_top)
+            // Zero lower endpoints can start above trimmed zero carries.
+            && self.l_start < MAX_CARRY_DEPTH
+            && !self.l_digits.contains(&i8::MIN)
+            && self.l_max_index() < depth
+    }
+
     /// Highest nonzero radix-128 index occupied by `L_base` (or `0` when `L_base == 0`).
     pub fn l_max_index(&self) -> usize {
         for offset in (0..3).rev() {
             if self.l_digits[offset] != 0 {
-                return self.l_start + offset;
+                return self.l_start.saturating_add(offset);
             }
         }
         0
     }
 }
 
-/// Unsigned 640-bit stack integer (`10 x u64`, little-endian limbs) for exact
-/// arbitrary-grid BF16 arithmetic up to `S_p = 75` (`548` bits < `640` bits).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub(super) struct U640([u64; 10]);
-
-impl U640 {
-    const ZERO: Self = Self([0; 10]);
-
-    fn from_u64(v: u64) -> Self {
-        let mut out = [0u64; 10];
-        out[0] = v;
-        Self(out)
-    }
-
-    fn bit_len(&self) -> u32 {
-        for (i, &w) in self.0.iter().enumerate().rev() {
-            if w != 0 {
-                return (i as u32) * 64 + (64 - w.leading_zeros());
-            }
-        }
-        0
-    }
-
-    fn is_zero(&self) -> bool {
-        self.0 == [0; 10]
-    }
-
-    fn cmp_mag(&self, other: &Self) -> core::cmp::Ordering {
-        self.0.iter().rev().cmp(other.0.iter().rev())
-    }
-
-    fn add_assign(&mut self, rhs: &Self) -> Result<(), IrError> {
-        let mut carry = 0u128;
-        for (a, &b) in self.0.iter_mut().zip(&rhs.0) {
-            let sum = u128::from(*a) + u128::from(b) + carry;
-            *a = sum as u64;
-            carry = sum >> 64;
-        }
-        if carry != 0 {
-            return Err(invalid("640-bit unsigned addition overflow"));
-        }
-        Ok(())
-    }
-
-    fn sub_assign(&mut self, rhs: &Self) -> Result<(), IrError> {
-        let mut borrow = 0u128;
-        for (a, &b) in self.0.iter_mut().zip(&rhs.0) {
-            let need = u128::from(b) + borrow;
-            if u128::from(*a) >= need {
-                *a = (u128::from(*a) - need) as u64;
-                borrow = 0;
-            } else {
-                *a = ((1u128 << 64) + u128::from(*a) - need) as u64;
-                borrow = 1;
-            }
-        }
-        if borrow != 0 {
-            return Err(invalid("640-bit unsigned subtraction underflow"));
-        }
-        Ok(())
-    }
-
-    fn shl(self, bits: u32) -> Result<Self, IrError> {
-        if self.is_zero() || bits == 0 {
-            return Ok(self);
-        }
-        let word_shift = (bits / 64) as usize;
-        let bit_shift = bits % 64;
-        if word_shift >= 10 {
-            return Err(invalid("640-bit shift overflow"));
-        }
-        let mut out = [0u64; 10];
-        for (i, &w) in self.0.iter().enumerate() {
-            if w == 0 {
-                continue;
-            }
-            let dst = i + word_shift;
-            if dst >= 10 {
-                return Err(invalid("640-bit shift overflow"));
-            }
-            out[dst] |= w << bit_shift;
-            if bit_shift != 0 {
-                let hi = w >> (64 - bit_shift);
-                if hi != 0 {
-                    if dst + 1 >= 10 {
-                        return Err(invalid("640-bit shift overflow"));
-                    }
-                    out[dst + 1] |= hi;
-                }
-            }
-        }
-        Ok(Self(out))
-    }
-
-    fn shr(self, bits: u32) -> Self {
-        let word_shift = (bits / 64) as usize;
-        let bit_shift = bits % 64;
-        if word_shift >= 10 {
-            return Self::ZERO;
-        }
-        let mut out = [0u64; 10];
-        for i in word_shift..10 {
-            let mut val = self.0[i] >> bit_shift;
-            if bit_shift != 0 && i + 1 < 10 {
-                val |= self.0[i + 1] << (64 - bit_shift);
-            }
-            out[i - word_shift] = val;
-        }
-        Self(out)
-    }
-
-    fn mul_u64(self, factor: u64) -> Result<Self, IrError> {
-        let mut out = [0u64; 10];
-        let mut carry = 0u128;
-        for (dst, &w) in out.iter_mut().zip(&self.0) {
-            let prod = u128::from(w) * u128::from(factor) + carry;
-            *dst = prod as u64;
-            carry = prod >> 64;
-        }
-        if carry != 0 {
-            return Err(invalid("640-bit multiply overflow"));
-        }
-        Ok(Self(out))
-    }
-
-    fn low_u32(&self) -> u32 {
-        self.0[0] as u32
-    }
+/// Return the high bits of I_max − open and the shift used to obtain them.
+/// I_max = A(2ⁿ − 1), A = 2K·127. Retain up to 32 exponent bits plus
+/// the 22-bit factor. Subtract ceil((A + open)/2^drop) exactly.
+fn reach_limit(k_width: usize, s_p: usize, open: bool) -> (u64, u32) {
+    let a = 2 * k_width as u64 * DIGIT_MAX as u64;
+    let n = 7 * s_p as u32;
+    let drop = n.saturating_sub(32);
+    let hi = (a << n.min(32)) - 1 - ((a - 1 + u64::from(open)) >> drop.min(63));
+    (hi, drop)
 }
 
-/// Signed 640-bit stack integer (sign-magnitude, canonical zero has `neg = false`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub(super) struct I640 {
-    neg: bool,
-    mag: U640,
-}
-
-impl I640 {
-    const ZERO: Self = Self {
-        neg: false,
-        mag: U640::ZERO,
-    };
-
-    fn from_i64(v: i64) -> Self {
-        Self {
-            neg: v < 0,
-            mag: U640::from_u64(v.unsigned_abs()),
-        }
-    }
-
-    fn from_shifted_i64(v: i64, shift: u32) -> Result<Self, IrError> {
-        if v == 0 {
-            return Ok(Self::ZERO);
-        }
-        Ok(Self {
-            neg: v < 0,
-            mag: U640::from_u64(v.unsigned_abs()).shl(shift)?,
-        })
-    }
-
-    fn neg(self) -> Self {
-        if self.mag.is_zero() {
-            Self::ZERO
-        } else {
-            Self {
-                neg: !self.neg,
-                mag: self.mag,
+#[test]
+fn scaled_reach_limit_matches_exact_integer_arithmetic() {
+    for k in [1, 2, 127, 4096, 14336, MAX_NATIVE_DOT_LEN] {
+        for open in [false, true] {
+            for s in 1..=15 {
+                let exact = 254 * k as u128 * ((1u128 << (7 * s)) - 1) - u128::from(open);
+                let (hi, drop) = reach_limit(k, s, open);
+                assert_eq!(u128::from(hi), exact >> drop);
+                assert_eq!(hi.ilog2() + drop, exact.ilog2());
+                for sh in 0..=128u32 {
+                    let scaled = hi.checked_shr(sh.saturating_sub(drop)).unwrap_or(0);
+                    assert_eq!(
+                        u128::from(scaled.min(1022)),
+                        exact.checked_shr(sh).unwrap_or(0).min(1022)
+                    );
+                }
+            }
+            // Remaining levels discard more bits than the entire factor.
+            for s in 16..=MAX_DIAGONALS {
+                assert_eq!(
+                    reach_limit(k, s, open),
+                    (((254 * k as u64) << 32) - 1, 7 * s as u32 - 32)
+                );
             }
         }
     }
-
-    fn cmp_signed(&self, other: &Self) -> core::cmp::Ordering {
-        use core::cmp::Ordering;
-        match (self.neg, other.neg) {
-            (true, false) => Ordering::Less,
-            (false, true) => Ordering::Greater,
-            (false, false) => self.mag.cmp_mag(&other.mag),
-            (true, true) => other.mag.cmp_mag(&self.mag),
-        }
-    }
-
-    fn add(self, rhs: Self) -> Result<Self, IrError> {
-        if self.neg == rhs.neg {
-            let mut mag = self.mag;
-            mag.add_assign(&rhs.mag)?;
-            Ok(Self {
-                neg: if mag.is_zero() { false } else { self.neg },
-                mag,
-            })
-        } else {
-            match self.mag.cmp_mag(&rhs.mag) {
-                core::cmp::Ordering::Equal => Ok(Self::ZERO),
-                core::cmp::Ordering::Greater => {
-                    let mut mag = self.mag;
-                    mag.sub_assign(&rhs.mag)?;
-                    Ok(Self { neg: self.neg, mag })
-                }
-                core::cmp::Ordering::Less => {
-                    let mut mag = rhs.mag;
-                    mag.sub_assign(&self.mag)?;
-                    Ok(Self { neg: rhs.neg, mag })
-                }
-            }
-        }
-    }
-
-    fn sub(self, rhs: Self) -> Result<Self, IrError> {
-        self.add(rhs.neg())
-    }
-
-    #[inline]
-    fn to_i128_checked(self) -> Option<i128> {
-        if self.mag.0[2..].iter().any(|&w| w != 0) {
-            return None;
-        }
-        let mag128 = u128::from(self.mag.0[0]) | (u128::from(self.mag.0[1]) << 64);
-        if mag128 >= (1u128 << 126) {
-            return None;
-        }
-        let signed = mag128 as i128;
-        Some(if self.neg { -signed } else { signed })
-    }
-}
-
-/// Computes `I_max(K, S_p) = B * (128^{S_p} - 1) / 127 = (2 * K * 127) * (128^{S_p} - 1)`.
-fn max_reachable_i(k_width: usize, s_p: usize) -> Result<U640, IrError> {
-    // B / 127 = 2 * K * 127 exactly!
-    let factor = 2u64 * (k_width as u64) * (DIGIT_MAX as u64);
-    let mut pow = U640::from_u64(1).shl((7 * s_p) as u32)?;
-    pow.sub_assign(&U640::from_u64(1))?;
-    pow.mul_u64(factor)
 }
 
 /// Exact floor division by `2^sh` for any `sh >= 1` and `|x| <= 1022`.
@@ -384,20 +235,14 @@ fn div_pow2_ceil(x: i64, sh: u32) -> i64 {
     -div_pow2_floor(-x, sh)
 }
 
-#[derive(Clone, Copy, Debug)]
-struct ResolvedCell {
-    cell: Bf16RoundingCell,
-    l_base: I640,
-    l_int: I640,
-    u_int: I640,
-}
-
-fn resolve_bf16_cell(
+/// Computes the exact reachable BF16 rounding cell on `2^{e_0}` (clamping `±0` strictly
+/// inward when `S_p` is small), rejecting non-finite words and infeasible/unreachable cells.
+pub fn bf16_rounding_cell(
     word: u16,
     e0: i32,
     k_width: usize,
     s_p: usize,
-) -> Result<ResolvedCell, IrError> {
+) -> Result<Bf16RoundingCell, IrError> {
     if !(1..=MAX_NATIVE_DOT_LEN).contains(&k_width)
         || !(1..=MAX_DIAGONALS).contains(&s_p)
         || !(-266..=254).contains(&e0)
@@ -434,29 +279,15 @@ fn resolve_bf16_cell(
         }
     };
 
-    let i_max = max_reachable_i(k_width, s_p)?;
-    let pos_max = I640 {
-        neg: false,
-        mag: i_max,
-    };
-    let neg_max = pos_max.neg();
-
     let grid_exp = unit - 2;
     if e0 <= grid_exp {
         let sh = (grid_exp - e0) as u32;
-        let l_scaled = I640::from_shifted_i64(l_num, sh)?;
-        let u_scaled = I640::from_shifted_i64(u_num, sh)?;
-        let l_int = if closed_l {
-            l_scaled
-        } else {
-            l_scaled.add(I640::from_i64(1))?
-        };
-        let u_int = if closed_u {
-            u_scaled
-        } else {
-            u_scaled.sub(I640::from_i64(1))?
-        };
-        if u_int.cmp_signed(&neg_max).is_lt() || l_int.cmp_signed(&pos_max).is_gt() {
+        // For nonzero words both endpoints have the same inclusivity.
+        // Overlap iff the nearer magnitude, plus one for an open endpoint,
+        // fits I_max. If sh < drop then hi already exceeds every 10-bit numerator.
+        let (hi, drop) = reach_limit(k_width, s_p, !closed_l);
+        let nearest = l_num.max(-u_num) as u64;
+        if nearest > hi.checked_shr(sh.saturating_sub(drop)).unwrap_or(0) {
             return Err(invalid("served BF16 word unreachable by contraction bound"));
         }
 
@@ -464,48 +295,27 @@ fn resolve_bf16_cell(
         // guaranteeing cap <= 2 * I_max < 4 * 128^{S_p + 3} << 128^{S_p + 4},
         // |L_base| < 128^{S_p + 4}, 2 * u_cap <= S_p + 3, and q_{M-1} == 0 at M = S_p + 4.
         if mag_bits == 0 {
-            let k_cap = i_max.bit_len();
-            let cap = U640::from_u64(1).shl(k_cap)?;
+            let k_cap = hi.ilog2() + 1 + drop;
             let u_cap = (k_cap / 14) as usize;
             let m_cap = 1u32 << (k_cap % 14);
-            let cap_pos = I640 {
-                neg: false,
-                mag: cap,
-            };
-            let cap_neg = cap_pos.neg();
-            if !neg && u_int.cmp_signed(&cap_pos).is_ge() {
-                let mut u_clamped = cap;
-                u_clamped.sub_assign(&U640::from_u64(1))?;
-                return Ok(ResolvedCell {
-                    cell: Bf16RoundingCell {
-                        l_start: 0,
-                        l_digits: [0; 3],
-                        u_top: u_cap,
-                        m_top: m_cap,
-                        mode: CellBoundaryMode::ClosedOpen,
-                    },
-                    l_base: I640::ZERO,
-                    l_int: I640::ZERO,
-                    u_int: I640 {
-                        neg: false,
-                        mag: u_clamped,
-                    },
+            if !neg && sh + 1 >= k_cap {
+                return Ok(Bf16RoundingCell {
+                    l_start: 0,
+                    l_digits: [0; 3],
+                    u_top: u_cap,
+                    m_top: m_cap,
+                    mode: CellBoundaryMode::ClosedOpen,
                 });
             }
-            if neg && l_int.cmp_signed(&cap_neg).is_lt() {
+            if neg && sh + 1 > k_cap {
                 let l_start = (k_cap / 7) as usize;
                 let neg_digit = -(1i8 << (k_cap % 7));
-                return Ok(ResolvedCell {
-                    cell: Bf16RoundingCell {
-                        l_start,
-                        l_digits: [neg_digit, 0, 0],
-                        u_top: u_cap,
-                        m_top: m_cap,
-                        mode: CellBoundaryMode::ClosedOpen,
-                    },
-                    l_base: cap_neg,
-                    l_int: cap_neg,
-                    u_int: I640::from_i64(-1),
+                return Ok(Bf16RoundingCell {
+                    l_start,
+                    l_digits: [neg_digit, 0, 0],
+                    u_top: u_cap,
+                    m_top: m_cap,
+                    mode: CellBoundaryMode::ClosedOpen,
                 });
             }
         }
@@ -538,17 +348,12 @@ fn resolve_bf16_cell(
             (true, false) => CellBoundaryMode::ClosedOpen,
             (false, true) => return Err(invalid("unsupported BF16 cell boundary mode")),
         };
-        Ok(ResolvedCell {
-            cell: Bf16RoundingCell {
-                l_start,
-                l_digits,
-                u_top,
-                m_top,
-                mode,
-            },
-            l_base: l_scaled,
-            l_int,
-            u_int,
+        Ok(Bf16RoundingCell {
+            l_start,
+            l_digits,
+            u_top,
+            m_top,
+            mode,
         })
     } else {
         let sh = (e0 - grid_exp) as u32;
@@ -565,39 +370,19 @@ fn resolve_bf16_cell(
         if l_int_scalar > u_int_scalar {
             return Err(invalid("served BF16 word infeasible on coarse e0 grid"));
         }
-        let l_int = I640::from_i64(l_int_scalar);
-        let u_int = I640::from_i64(u_int_scalar);
-        if u_int.cmp_signed(&neg_max).is_lt() || l_int.cmp_signed(&pos_max).is_gt() {
-            return Err(invalid("served BF16 word unreachable by contraction bound"));
-        }
+        // A coarse cell has magnitude ≤ 1022, below even I_max(1,1) = 32258.
         let m_top = (u_int_scalar - l_int_scalar + 1) as u32;
         let mag = l_int_scalar.unsigned_abs() as u32;
         let sgn = if l_int_scalar < 0 { -1i8 } else { 1i8 };
         let l_digits = [sgn * (mag & 127) as i8, sgn * ((mag >> 7) & 127) as i8, 0];
-        Ok(ResolvedCell {
-            cell: Bf16RoundingCell {
-                l_start: 0,
-                l_digits,
-                u_top: 0,
-                m_top,
-                mode: CellBoundaryMode::ClosedOpen,
-            },
-            l_base: l_int,
-            l_int,
-            u_int,
+        Ok(Bf16RoundingCell {
+            l_start: 0,
+            l_digits,
+            u_top: 0,
+            m_top,
+            mode: CellBoundaryMode::ClosedOpen,
         })
     }
-}
-
-/// Computes the exact reachable BF16 rounding cell on `2^{e_0}` (clamping `±0` strictly
-/// inward when `S_p` is small), rejecting non-finite words and infeasible/unreachable cells.
-pub fn bf16_rounding_cell(
-    word: u16,
-    e0: i32,
-    k_width: usize,
-    s_p: usize,
-) -> Result<Bf16RoundingCell, IrError> {
-    Ok(resolve_bf16_cell(word, e0, k_width, s_p)?.cell)
 }
 
 /// Complete carry-collapse witness for a dyadic-padded batch of `N = 2^n` instances.
@@ -629,6 +414,42 @@ pub struct CarryCollapseWitness {
 }
 
 impl CarryCollapseWitness {
+    /// Public callers can construct a witness directly. Validate before
+    /// indexing columns, packing cells or starting any transcript phase.
+    pub(super) fn check_public_shape(&self) -> Result<(), IrError> {
+        let (len16, len14) =
+            self.regime
+                .lookup_lengths(self.live_rows, self.carry_depth, self.u_limbs)?;
+        let hi = if self.regime == CarryRegime::Wide23 {
+            self.num_carries()
+        } else {
+            0
+        };
+        if self.live_rows.next_power_of_two() != self.padded_rows
+            || self.cells.len() != self.padded_rows
+            || self.d_limbs.len() != self.u_limbs
+            || self.q_lo.len() != self.num_carries()
+            || self.q_hi.len() != hi
+            || self.mu_16.len() != RANGE16_TABLE_LEN
+            || self.mu_14.len() != RANGE14_TABLE_LEN
+            || self.mu_16.iter().map(|x| u64::from(x.value())).sum::<u64>() != len16 as u64
+            || self.mu_14.iter().map(|x| u64::from(x.value())).sum::<u64>() != len14 as u64
+            || self
+                .committed_columns()
+                .iter()
+                .any(|c| c.len() != self.padded_rows)
+            || self.cells[..self.live_rows]
+                .iter()
+                .any(|c| !c.fits(self.u_limbs, self.carry_depth))
+            || self.cells[self.live_rows..]
+                .iter()
+                .any(|c| *c != Bf16RoundingCell::padded())
+        {
+            return Err(invalid("malformed window witness"));
+        }
+        Ok(())
+    }
+
     /// Number of carry polynomials (`M - 1`, since `q_{M-1} == 0`).
     pub fn num_carries(&self) -> usize {
         self.carry_depth.saturating_sub(1)
@@ -769,25 +590,59 @@ pub fn build_carry_collapse_witness(
     served_words: &[u16],
     force_wide23: bool,
 ) -> Result<CarryCollapseWitness, IrError> {
+    let rows: Vec<_> = diagonals.iter().map(Vec::as_slice).collect();
+    build_carry_collapse_witness_borrowed(&rows, e0_per_row, k_width, served_words, force_wide23)
+}
+
+/// Same checked construction over immutable views into packed contraction buffers.
+pub fn build_carry_collapse_witness_borrowed(
+    diagonals: &[&[i32]],
+    e0_per_row: &[i32],
+    k_width: usize,
+    served_words: &[u16],
+    force_wide23: bool,
+) -> Result<CarryCollapseWitness, IrError> {
+    build_witness(
+        diagonals,
+        e0_per_row,
+        k_width,
+        served_words,
+        force_wide23,
+        None,
+    )
+}
+
+pub(super) fn build_witness(
+    diagonals: &[&[i32]],
+    e0_per_row: &[i32],
+    k_width: usize,
+    served_words: &[u16],
+    force_wide23: bool,
+    corrections: Option<&mut PublicCarryCorrections>,
+) -> Result<CarryCollapseWitness, IrError> {
     let live_rows = diagonals.len();
-    if live_rows == 0 || e0_per_row.len() != live_rows || served_words.len() != live_rows {
+    if !(1..=MAX_LOOKUP_PARTITION_SIZE / 4).contains(&live_rows)
+        || e0_per_row.len() != live_rows
+        || served_words.len() != live_rows
+    {
         return Err(invalid("carry-collapse witness input length mismatch"));
     }
     CarryRegime::Wide23.check_span(k_width)?;
     let diag_bound = 2i32 * (k_width as i32) * (DIGIT_MAX as i32) * (DIGIT_MAX as i32);
 
-    // Pass 1: validate diagonal bounds and resolve BF16 cells (parallelized across row chunks).
+    let padded_rows = live_rows.next_power_of_two();
+    let mut cells = vec![Bf16RoundingCell::padded(); padded_rows];
     let workers = cc_workers(live_rows, 2_048);
-    let resolve_chunk = |diags_c: &[Vec<i32>],
+    let resolve_chunk = |diags_c: &[&[i32]],
                          e0_c: &[i32],
-                         served_c: &[u16]|
-     -> Result<(Vec<ResolvedCell>, usize, usize, usize), IrError> {
-        let mut out = Vec::with_capacity(diags_c.len());
+                         served_c: &[u16],
+                         out: &mut [Bf16RoundingCell]|
+     -> Result<(usize, usize, usize), IrError> {
         let mut max_u = 0usize;
         let mut max_l = 0usize;
         let mut depth = 2usize;
-        let mut cache: Vec<Option<(u16, i32, usize, ResolvedCell)>> = vec![None; 2048];
-        for ((row, &e0), &word) in diags_c.iter().zip(e0_c).zip(served_c) {
+        let mut cache: Vec<Option<(u16, i32, usize, Bf16RoundingCell)>> = vec![None; 2048];
+        for (((row, &e0), &word), dst) in diags_c.iter().zip(e0_c).zip(served_c).zip(out) {
             let s_p = row.len();
             if !(1..=MAX_DIAGONALS).contains(&s_p) {
                 return Err(invalid("diagonal row width outside 1..=75"));
@@ -805,225 +660,119 @@ pub fn build_carry_collapse_witness(
             let res = match cache[slot] {
                 Some((cw, ce0, csp, cached)) if cw == word && ce0 == e0 && csp == s_p => cached,
                 _ => {
-                    let fresh = resolve_bf16_cell(word, e0, k_width, s_p)?;
+                    let fresh = bf16_rounding_cell(word, e0, k_width, s_p)?;
                     cache[slot] = Some((word, e0, s_p, fresh));
                     fresh
                 }
             };
-            max_u = max_u.max(res.cell.u_top);
-            max_l = max_l.max(res.cell.l_max_index());
-            let row_min_depth = (s_p + 4)
-                .max(2 * res.cell.u_top + 1)
-                .max(res.cell.l_max_index() + 1)
-                .min(MAX_CARRY_DEPTH);
+            max_u = max_u.max(res.u_top);
+            max_l = max_l.max(res.l_max_index());
+            let row_min_depth = (s_p + 4).max(2 * res.u_top + 1).max(res.l_max_index() + 1);
+            if row_min_depth > MAX_CARRY_DEPTH {
+                return Err(invalid("rounding cell exceeds maximum carry depth"));
+            }
             depth = depth.max(row_min_depth);
-            out.push(res);
+            *dst = res;
         }
-        Ok((out, max_u, max_l, depth))
+        Ok((max_u, max_l, depth))
     };
 
-    let (resolved, max_u_top, max_l_idx, mut carry_depth) = if workers <= 1 {
-        resolve_chunk(diagonals, e0_per_row, served_words)?
+    let (u_limbs, max_l_idx, mut carry_depth) = if workers <= 1 {
+        resolve_chunk(diagonals, e0_per_row, served_words, &mut cells)?
     } else {
         let chunk = live_rows.div_ceil(workers);
-        let parts: Vec<(Vec<ResolvedCell>, usize, usize, usize)> = std::thread::scope(|scope| {
+        std::thread::scope(|scope| {
             let handles: Vec<_> = diagonals
                 .chunks(chunk)
                 .zip(e0_per_row.chunks(chunk))
                 .zip(served_words.chunks(chunk))
-                .map(|((dc, ec), sc)| scope.spawn(move || resolve_chunk(dc, ec, sc)))
+                .zip(cells[..live_rows].chunks_mut(chunk))
+                .map(|(((dc, ec), sc), dst)| scope.spawn(move || resolve_chunk(dc, ec, sc, dst)))
                 .collect();
-            handles
-                .into_iter()
-                .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
-                .collect::<Result<Vec<_>, _>>()
-        })?;
-        let mut all = Vec::with_capacity(live_rows);
-        let mut max_u = 0usize;
-        let mut max_l = 0usize;
-        let mut depth = 2usize;
-        for (part, u, l, d) in parts {
-            all.extend(part);
-            max_u = max_u.max(u);
-            max_l = max_l.max(l);
-            depth = depth.max(d);
-        }
-        (all, max_u, max_l, depth)
+            let mut max = (0, 0, 0);
+            for h in handles {
+                let (u, l, d) = h.join().unwrap_or_else(|e| std::panic::resume_unwind(e))?;
+                max = (max.0.max(u), max.1.max(l), max.2.max(d));
+            }
+            Ok::<_, IrError>(max)
+        })?
     };
-
-    let padded_rows = live_rows.next_power_of_two();
-    let u_limbs = max_u_top;
+    let min_depth = 2usize.max(2 * u_limbs + 1).max(max_l_idx + 1);
+    if force_wide23 {
+        CarryRegime::Wide23.lookup_lengths(live_rows, carry_depth, u_limbs)?;
+    } else {
+        CarryRegime::Narrow16.lookup_lengths(live_rows, min_depth, u_limbs)?;
+    }
     let mut num_carries = carry_depth - 1;
 
-    // Pass 2: exact residual + carry extraction writing directly into disjoint column chunks
-    // (zero secondary `ChunkWitness` allocations and zero single-thread merge copies;
-    // fast `i128` path for `s_p <= 12` & `u_top <= 7` with exact `I640` fallback).
-    const MAX_STACK_U: usize = MAX_CARRY_DEPTH / 2 + 1;
-    debug_assert!(u_limbs <= MAX_STACK_U);
-
-    let extract_into_chunk = |diags_c: &[Vec<i32>],
-                              res_c: &[ResolvedCell],
+    let extract_into_chunk = |diags_c: &[&[i32]],
+                              cells_c: &[Bf16RoundingCell],
                               d_limbs_c: &mut [&mut [M31]],
                               d_top_c: &mut [M31],
                               aux_c: &mut [M31],
                               raw_carries_c: &mut [&mut [i32]]|
      -> Result<bool, IrError> {
         let mut needs_w23 = force_wide23;
-        let mut row_d = [0u32; MAX_STACK_U];
-
-        for (row_idx, (row, res)) in diags_c.iter().zip(res_c).enumerate() {
-            let cell = &res.cell;
-            row_d[..u_limbs].fill(0);
-            let mut row_d_top = 0u32;
-
-            let fast_bounds = if row.len() <= 12 && cell.u_top <= 7 {
-                res.l_int
-                    .to_i128_checked()
-                    .zip(res.u_int.to_i128_checked())
-                    .zip(res.l_base.to_i128_checked())
-            } else {
-                None
+        for (i, (row, cell)) in diags_c.iter().zip(cells_c).enumerate() {
+            let a = |s: usize| {
+                i64::from(row.get(s).copied().unwrap_or(0)) - i64::from(cell.l_digit_at(s))
             };
-
-            let row_aux = if let Some(((l_int_i, u_int_i), l_base_i)) = fast_bounds {
-                let mut exact_i = 0i128;
-                for (s, &c) in row.iter().enumerate() {
-                    if c != 0 {
-                        exact_i += i128::from(c) << (7 * s);
-                    }
-                }
-                if exact_i < l_int_i || exact_i > u_int_i {
-                    return Err(invalid(
-                        "served BF16 word disagrees with exact single-rounding of diagonals",
-                    ));
-                }
-                let delta_i = exact_i - l_base_i;
-                if delta_i < 0 {
-                    return Err(invalid("negative rounding offset Delta"));
-                }
-                let mut rem_d = delta_i as u128;
-                let w_raw = u128::from(cell.m_top) << (14 * cell.u_top);
-                if cell.mode == CellBoundaryMode::ClosedClosed && rem_d == w_raw {
-                    M31::ONE
-                } else {
-                    for limb in row_d[..u_limbs].iter_mut().take(cell.u_top) {
-                        *limb = (rem_d as u32) & (RESIDUAL_RADIX - 1);
-                        rem_d >>= 14;
-                    }
-                    if rem_d >= u128::from(cell.m_top) {
-                        return Err(invalid("top residual limb exceeds M_top - 1"));
-                    }
-                    row_d_top = rem_d as u32;
-                    let s_low: u32 = row_d_top + row_d[..u_limbs].iter().copied().sum::<u32>();
-                    match cell.mode {
-                        CellBoundaryMode::ClosedClosed | CellBoundaryMode::ClosedOpen => M31::ZERO,
-                        CellBoundaryMode::OpenOpen => {
-                            if s_low == 0 || s_low >= M31_PRIME {
-                                return Err(invalid(
-                                    "OpenOpen cell requires strictly positive Delta",
-                                ));
-                            }
-                            M31::new(s_low)
-                                .inv()
-                                .ok_or_else(|| invalid("OpenOpen S_low lacks M31 inverse"))?
-                        }
-                    }
-                }
-            } else {
-                // Exact 640-bit fallback for wide diagonals (`s_p > 12`) or large exponent grids.
-                let mut exact_i = I640::ZERO;
-                for (s, &c) in row.iter().enumerate() {
-                    if c != 0 {
-                        let term = I640::from_shifted_i64(i64::from(c), (7 * s) as u32)?;
-                        exact_i = exact_i.add(term)?;
-                    }
-                }
-                if exact_i.cmp_signed(&res.l_int).is_lt() || exact_i.cmp_signed(&res.u_int).is_gt()
-                {
-                    return Err(invalid(
-                        "served BF16 word disagrees with exact single-rounding of diagonals",
-                    ));
-                }
-                let delta = exact_i.sub(res.l_base)?;
-                if delta.neg {
-                    return Err(invalid("negative rounding offset Delta"));
-                }
-                let mut rem_d = delta.mag;
-                let w_raw = U640::from_u64(u64::from(cell.m_top)).shl((14 * cell.u_top) as u32)?;
-                if cell.mode == CellBoundaryMode::ClosedClosed && rem_d == w_raw {
-                    M31::ONE
-                } else {
-                    for limb in row_d[..u_limbs].iter_mut().take(cell.u_top) {
-                        *limb = rem_d.low_u32() & (RESIDUAL_RADIX - 1);
-                        rem_d = rem_d.shr(14);
-                    }
-                    if rem_d.0[1..].iter().any(|&w| w != 0) || rem_d.0[0] >= u64::from(cell.m_top) {
-                        return Err(invalid("top residual limb exceeds M_top - 1"));
-                    }
-                    row_d_top = rem_d.low_u32();
-                    let s_low: u32 = row_d_top + row_d[..u_limbs].iter().copied().sum::<u32>();
-                    match cell.mode {
-                        CellBoundaryMode::ClosedClosed | CellBoundaryMode::ClosedOpen => M31::ZERO,
-                        CellBoundaryMode::OpenOpen => {
-                            if s_low == 0 || s_low >= M31_PRIME {
-                                return Err(invalid(
-                                    "OpenOpen cell requires strictly positive Delta",
-                                ));
-                            }
-                            M31::new(s_low)
-                                .inv()
-                                .ok_or_else(|| invalid("OpenOpen S_low lacks M31 inverse"))?
-                        }
-                    }
-                }
-            };
-
-            for (u, &val) in row_d[..u_limbs].iter().enumerate() {
-                d_limbs_c[u][row_idx] = M31::new(val);
-            }
-            d_top_c[row_idx] = M31::new(row_d_top);
-            aux_c[row_idx] = row_aux;
-
-            // Extract exact carries q_s from C_s - l_s - digit_val_s + q_{s-1} == 128 * q_s.
-            let step_carry = |s: usize, q_prev: i64| -> Result<i64, IrError> {
-                let c_s = i64::from(row.get(s).copied().unwrap_or(0));
-                let l_s = i64::from(cell.l_digit_at(s));
-                let d_val = if s % 2 == 0 {
-                    let u = s / 2;
-                    if u < cell.u_top {
-                        i64::from(row_d[u])
-                    } else if u == cell.u_top {
-                        if cell.mode == CellBoundaryMode::ClosedClosed && row_aux == M31::ONE {
-                            i64::from(cell.m_top)
-                        } else {
-                            i64::from(row_d_top)
-                        }
-                    } else {
-                        0
-                    }
-                } else {
-                    0
-                };
-                let rhs = c_s - l_s - d_val + q_prev;
-                if rhs.rem_euclid(CARRY_RADIX) != 0 {
-                    return Err(invalid("carry-collapse residual not divisible by 128"));
-                }
-                Ok(rhs / CARRY_RADIX)
-            };
-            let mut q_prev = 0i64;
-            for (s, carry_col) in raw_carries_c.iter_mut().enumerate() {
-                let q_cur = step_carry(s, q_prev)?;
-                if !(-i64::from(WIDE23_BIAS)..i64::from(WIDE23_BIAS)).contains(&q_cur) {
+            let mut put = |s: usize, q: i64| -> Result<(), IrError> {
+                if !(-i64::from(WIDE23_BIAS)..i64::from(WIDE23_BIAS)).contains(&q) {
                     return Err(invalid("carry exceeds Wide23 [-2^22, 2^22 - 1] bound"));
                 }
-                if !(-i64::from(NARROW16_BIAS)..i64::from(NARROW16_BIAS)).contains(&q_cur) {
-                    needs_w23 = true;
-                }
-                carry_col[row_idx] = q_cur as i32;
-                q_prev = q_cur;
+                let q = q as i32;
+                needs_w23 |= !(-NARROW16_BIAS..NARROW16_BIAS).contains(&q);
+                raw_carries_c[s][i] = q;
+                Ok(())
+            };
+
+            // Below the top limb, each radix-128 pair fixes one residual modulo 128².
+            let mut low = 0;
+            let mut digit_sum = 0u32;
+            for (u, limb) in d_limbs_c.iter_mut().take(cell.u_top).enumerate() {
+                let s = 2 * u;
+                let even = a(s) + low;
+                let odd = a(s + 1);
+                let pair = even + CARRY_RADIX * odd;
+                let d = pair.rem_euclid(i64::from(RESIDUAL_RADIX));
+                limb[i] = M31::new(d as u32);
+                digit_sum += d as u32;
+                let q = (even - d) / CARRY_RADIX;
+                low = (odd + q) / CARRY_RADIX;
+                put(s, q)?;
+                put(s + 1, low)?;
             }
-            if step_carry(carry_depth - 1, q_prev)? != 0 {
-                return Err(invalid("nonzero terminal carry q_{M-1}"));
+
+            // Above it the residual is zero. Solve backwards from the zero terminal carry.
+            let t = 2 * cell.u_top;
+            let mut high = 0;
+            for s in (t + 1..carry_depth).rev() {
+                high = CARRY_RADIX * high - a(s);
+                put(s - 1, high)?;
+            }
+            let top = a(t) + low - CARRY_RADIX * high;
+            if top == i64::from(cell.m_top)
+                && digit_sum == 0
+                && cell.mode == CellBoundaryMode::ClosedClosed
+            {
+                aux_c[i] = M31::ONE;
+            } else {
+                if !(0..i64::from(cell.m_top)).contains(&top) {
+                    return Err(invalid(
+                        "served BF16 word disagrees with exact single-rounding of diagonals",
+                    ));
+                }
+                d_top_c[i] = M31::new(top as u32);
+                if cell.mode == CellBoundaryMode::OpenOpen {
+                    digit_sum += top as u32;
+                    if digit_sum == 0 || digit_sum >= M31_PRIME {
+                        return Err(invalid("OpenOpen cell requires strictly positive Delta"));
+                    }
+                    aux_c[i] = M31::new(digit_sum)
+                        .inv()
+                        .ok_or_else(|| invalid("OpenOpen S_low lacks M31 inverse"))?;
+                }
             }
         }
         Ok(needs_w23)
@@ -1046,7 +795,7 @@ pub fn build_carry_collapse_witness(
             .collect();
         needs_wide23 |= extract_into_chunk(
             diagonals,
-            &resolved,
+            &cells,
             &mut dl_refs,
             &mut d_top[..live_rows],
             &mut aux[..live_rows],
@@ -1074,7 +823,7 @@ pub fn build_carry_collapse_witness(
         let flags: Vec<bool> = std::thread::scope(|scope| {
             let handles: Vec<_> = diagonals
                 .chunks(chunk)
-                .zip(resolved.chunks(chunk))
+                .zip(cells.chunks(chunk))
                 .zip(dl_by_chunk)
                 .zip(d_top[..live_rows].chunks_mut(chunk))
                 .zip(aux[..live_rows].chunks_mut(chunk))
@@ -1097,7 +846,6 @@ pub fn build_carry_collapse_witness(
     // max(2, 2*u_limbs + 1, max_l_idx + 1). On fixed-complete Stage B (force_wide23), keep the
     // data-independent carry_depth = max(S_p + 4, ...) to avoid leaking carry magnitude.
     if !force_wide23 {
-        let min_depth = 2usize.max(2 * u_limbs + 1).max(max_l_idx + 1);
         let highest_nonzero_carry = raw_carries
             .iter()
             .rposition(|col| col[..live_rows].iter().any(|&q| q != 0));
@@ -1116,15 +864,18 @@ pub fn build_carry_collapse_witness(
         }
     }
 
+    if needs_wide23 && !force_wide23 {
+        if let Some(out) = corrections {
+            needs_wide23 = !out.split(&mut raw_carries, live_rows, k_width)?;
+        }
+    }
     let regime = if needs_wide23 {
         CarryRegime::Wide23
     } else {
         CarryRegime::Narrow16
     };
     regime.check_span(k_width)?;
-
-    let mut cells: Vec<Bf16RoundingCell> = resolved.into_iter().map(|r| r.cell).collect();
-    cells.resize(padded_rows, Bf16RoundingCell::padded());
+    regime.lookup_lengths(live_rows, carry_depth, u_limbs)?;
 
     let (q_lo, q_hi) = match regime {
         CarryRegime::Narrow16 => {

@@ -6,8 +6,6 @@ import json
 import struct
 from pathlib import Path
 
-from request import encode
-
 bundle = Path(__file__).resolve().parent
 
 
@@ -28,17 +26,7 @@ def tokens(ids):
     return struct.pack("<512I", *ids)
 
 
-def check(repo, out, index):
-    docs = repo / "docs/measurements"
-    corpus = read(docs / "llama31-8b-public-512-generation-15.json")
-    expected = corpus["requests"][index]
-    require(
-        (expected["index"], expected["slot"], expected["request_index"])
-        == (index, index // 5 + 1, index % 5),
-        "frozen request index",
-    )
-    prompt = read(bundle / "batch-prompts" / f"{index:02}.json")
-    reply = read(out / "reply.json")
+def check_generated(out, prompt, reply, expected):
     words, decisions = tokens(prompt), tokens(reply)
     s = read(out / "summary.json")
     for name, actual in (
@@ -65,6 +53,23 @@ def check(repo, out, index):
             hashlib.file_digest(f, "sha512").hexdigest() == expected["capture_sha512"],
             "stored capture",
         )
+    return s
+
+
+def check(repo, out, index):
+    from request import encode
+
+    docs = repo / "docs/measurements"
+    corpus = read(docs / "llama31-8b-public-512-generation-15.json")
+    expected = corpus["requests"][index]
+    require(
+        (expected["index"], expected["slot"], expected["request_index"])
+        == (index, index // 5 + 1, index % 5),
+        "frozen request index",
+    )
+    prompt = read(bundle / "batch-prompts" / f"{index:02}.json")
+    reply = read(out / "reply.json")
+    summary = check_generated(out, prompt, reply, expected)
     scores = {}
     for filename, pin in corpus["published_reply_files_sha256"].items():
         raw = (bundle / "fi1" / filename).read_bytes()
@@ -82,7 +87,7 @@ def check(repo, out, index):
         "request_sha512": hashlib.sha512(request).hexdigest(),
         "positions_matching": 1023,
         "capture_sha512": expected["capture_sha512"],
-        "reply_sha512": s["reply_le32_sha512"],
+        "reply_sha512": summary["reply_le32_sha512"],
         "frozen_matched_prefix_lengths": scores,
         "reference_revision": corpus["harness_revision"],
     }

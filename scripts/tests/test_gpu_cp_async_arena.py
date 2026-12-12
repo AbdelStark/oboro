@@ -73,7 +73,7 @@ GEMV_HARNESS_CPP = r'''
 #define __shared__ static
 #define __constant__
 #define __align__(n) __attribute__((aligned(n)))
-#define __launch_bounds__(n)
+#define __launch_bounds__(...)
 
 struct uint3 { unsigned x, y, z; };
 struct uint4 { unsigned x, y, z, w; };
@@ -336,10 +336,11 @@ int run_splitk_reduce(const uint32_t* partials, uint32_t* out, uint64_t elems, u
 }
 
 int run_gemm(const uint8_t* lanes, const int8_t* weights, int32_t* out,
-             uint32_t k, uint32_t rows, uint32_t width, uint64_t stride) {
+             uint32_t k, uint32_t rows, uint32_t width, uint64_t stride,
+             const uint64_t* table, uint32_t d) {
     g_trapped.store(0);
     const unsigned gx = rows / 64u + (rows % 64u != 0u);
-    const unsigned gy = 1u + (width - 1u) / 64u;
+    const unsigned gy = 1u + (width - 1u) / (table ? 63u : 64u);
     blockDim = {128, 1, 1};
     gridDim = {gx, gy, 1};
     g_active_pool = &pool128();
@@ -347,7 +348,11 @@ int run_gemm(const uint8_t* lanes, const int8_t* weights, int32_t* out,
         for (unsigned bx = 0; bx < gx; ++bx) {
             blockIdx = {bx, by, 0};
             pool128().run_cta([&]() {
-                oboro_gemm_sm90(lanes, weights, out, k, rows, width, stride);
+                if (table) {
+                    oboro_gemm_diagonals_sm90(lanes, weights, out, k, rows, width, stride, table, d);
+                } else {
+                    oboro_gemm_sm90(lanes, weights, out, k, rows, width, stride);
+                }
             });
         }
     }
@@ -368,6 +373,7 @@ MOCK_LIBCUDA_C = r'''
 
 struct alloc_rec {
     void *ptr;
+    CUcontext context;
     size_t size;
     int live;
 };
@@ -387,8 +393,10 @@ static int g_misaligned_arena_ptrs = 0;
 static int g_ctx_destroy_calls = 0;
 static int g_fail_h2d_on = -1;
 static int g_h2d_count = 0;
+static size_t g_h2d_bytes = 0;
 static int g_fail_launch_on = -1;
 static int g_fail_sync_on = -1;
+static int g_fail_clear_on = -1;
 static int g_fail_d2h_on = -1;
 static int g_d2h_count = 0;
 static int g_fail_alloc_on = -1;
@@ -413,8 +421,10 @@ void mock_reset_stats(void) {
     g_ctx_destroy_calls = 0;
     g_fail_h2d_on = -1;
     g_h2d_count = 0;
+    g_h2d_bytes = 0;
     g_fail_launch_on = -1;
     g_fail_sync_on = -1;
+    g_fail_clear_on = -1;
     g_fail_d2h_on = -1;
     g_d2h_count = 0;
     g_fail_alloc_on = -1;
@@ -432,10 +442,12 @@ void mock_set_failures(int fail_h2d, int fail_launch, int fail_sync, int fail_d2
     g_plant_secret_on_launch = plant_secret;
 }
 
+void mock_fail_next_clear(void) { g_fail_clear_on = g_clear_calls; }
 int mock_get_alloc_calls(void) { return g_alloc_calls; }
 int mock_get_free_calls(void) { return g_free_calls; }
 int mock_get_free_dirty_bytes(void) { return g_free_dirty_bytes; }
 int mock_get_launch_calls(void) { return g_launch_calls; }
+size_t mock_get_h2d_bytes(void) { return g_h2d_bytes; }
 int mock_get_splitk_launches(void) { return g_splitk_launches; }
 int mock_get_splitk_packed_launches(void) { return g_splitk_packed_launches; }
 int mock_get_splitk_reduce_launches(void) { return g_splitk_reduce_launches; }
@@ -497,6 +509,13 @@ CUresult cuCtxCreate_v2(CUcontext *ctx, unsigned flags, CUdevice dev) {
 }
 CUresult cuCtxDestroy_v2(CUcontext ctx) {
     ++g_ctx_destroy_calls;
+    // Context destruction reclaims quarantined storage without cuMemFree.
+    for (int i = 0; i < MAX_ALLOCS; ++i) {
+        if (g_allocs[i].live && g_allocs[i].context == ctx) {
+            free(g_allocs[i].ptr);
+            g_allocs[i].live = 0;
+        }
+    }
     if (g_cur_ctx == ctx) g_cur_ctx = NULL;
     free(ctx);
     return CUDA_SUCCESS;
@@ -543,6 +562,7 @@ CUresult cuMemAlloc_v2(CUdeviceptr *ptr, size_t bytes) {
     for (int i = 0; i < MAX_ALLOCS; ++i) {
         if (!g_allocs[i].live) {
             g_allocs[i].ptr = mem;
+            g_allocs[i].context = g_cur_ctx;
             g_allocs[i].size = bytes;
             g_allocs[i].live = 1;
             break;
@@ -579,6 +599,7 @@ CUresult cuMemcpyHtoD_v2(CUdeviceptr dst, const void *src, size_t bytes) {
         return CUDA_ERROR_INVALID_VALUE;
     }
     ++g_h2d_count;
+    g_h2d_bytes += bytes;
     if (((uintptr_t)dst & 255u) != 0) ++g_misaligned_arena_ptrs;
     memcpy((void *)(uintptr_t)dst, src, bytes);
     return CUDA_SUCCESS;
@@ -593,7 +614,7 @@ CUresult cuMemcpyDtoH_v2(void *dst, CUdeviceptr src, size_t bytes) {
     return CUDA_SUCCESS;
 }
 CUresult cuMemsetD8_v2(CUdeviceptr dst, unsigned char val, size_t bytes) {
-    ++g_clear_calls;
+    if (g_clear_calls++ == g_fail_clear_on) return CUDA_ERROR_INVALID_VALUE;
     memset((void *)(uintptr_t)dst, val, bytes);
     return CUDA_SUCCESS;
 }
@@ -629,6 +650,13 @@ CUresult cuLaunchKernel(CUfunction fn, unsigned gx, unsigned gy, unsigned gz,
         uint64_t elems = *(uint64_t *)args[2];
         uint32_t *dst = (uint32_t *)(uintptr_t)out_p;
         for (uint64_t i = 0; i < elems; ++i) dst[i] = 42u;
+    } else if (strcmp(name, "oboro_gemm_diagonals_sm90") == 0) {
+        const uint8_t *w = (const uint8_t *)(uintptr_t)*(CUdeviceptr *)args[1];
+        uint32_t *out = (uint32_t *)(uintptr_t)*(CUdeviceptr *)args[2];
+        const uint32_t d = *(const uint32_t *)args[8];
+        if (gx != 1 || gy != 2 || bx != 128 || *(uint32_t *)args[5] != 64
+            || d >= 3 || w[0] != d + 1 || w[255] != d + 1) return CUDA_ERROR_INVALID_VALUE;
+        out[0] += w[0];
     } else if (strcmp(name, "oboro_dot_m31_sm90") == 0) {
         CUdeviceptr out_p = *(CUdeviceptr *)args[2];
         *(uint32_t *)(uintptr_t)out_p = 777u;
@@ -672,11 +700,13 @@ extern int oboro_hopper_run(void *handle, uint32_t op, const void *a, size_t a_b
                             void *ticket, account_fn account);
 
 extern void mock_reset_stats(void);
+extern void mock_fail_next_clear(void);
 extern void mock_set_failures(int fail_h2d, int fail_launch, int fail_sync, int fail_d2h, int fail_alloc, int plant_secret);
 extern int mock_get_alloc_calls(void);
 extern int mock_get_free_calls(void);
 extern int mock_get_free_dirty_bytes(void);
 extern int mock_get_launch_calls(void);
+extern size_t mock_get_h2d_bytes(void);
 extern int mock_get_splitk_launches(void);
 extern int mock_get_splitk_packed_launches(void);
 extern int mock_get_splitk_reduce_launches(void);
@@ -808,6 +838,40 @@ int main(void) {
     assert(mock_get_splitk_reduce_launches() == 20);
     assert(mock_get_last_splitk_gy() == 8u);
 
+    // Three 256-byte weight slices spaced 1 MiB apart. Only the compact
+    // transfer can fit in the arena. Exercise direct and wide dispatch.
+    static int8_t planes[2 * 1024 * 1024 + 256];
+    for (unsigned d = 0; d < 3; ++d) memset(planes + d * 1024 * 1024, d + 1, 256);
+    uint8_t lanes[65 * 16];
+    memset(lanes, 128, sizeof(lanes));
+    memset(lanes + 64 * 16, 1, 16);
+    uint64_t table[2 * 64];
+    for (unsigned j = 0; j < 64; ++j) { table[j] = j; table[64 + j] = 66; }
+    int32_t sums[16 * 66 + 1];
+    const uint64_t packed = 16 | (3ull << 32) | (16ull << 40);
+    for (unsigned wide = 0; wide < 2; ++wide) {
+        const size_t h2d = mock_get_h2d_bytes();
+        const int launches = mock_get_launch_calls();
+        const size_t work = wide ? 65 * 16 * 4 + 16 * 66 * 8 : 0;
+        assert(oboro_hopper_run(handle, 8 /*DIAGONALS*/, lanes, sizeof(lanes), planes, sizeof(planes),
+                                sums, sizeof(sums), 16, 16, 65, packed, table, sizeof(table), work,
+                                &call_ticket, test_account) == 0);
+        assert(mock_get_h2d_bytes() - h2d == sizeof(lanes) + 3 * 256 + sizeof(table));
+        assert(mock_get_launch_calls() - launches == (wide ? 7 : 3));
+        assert(mock_get_alloc_calls() == 1 && mock_live_alloc_dirty_bytes() == 0);
+        if (!wide) assert(sums[0] == 6 && sums[16 * 66] == 0);
+    }
+    // Reject a truncated last plane before upload. Wipe on a mid-plane error.
+    assert(oboro_hopper_run(handle, 8, lanes, sizeof(lanes), planes, sizeof(planes) - 1,
+                            sums, sizeof(sums), 16, 16, 65, packed, table, sizeof(table), 0,
+                            &call_ticket, test_account) != 0);
+    mock_set_failures(/*fail_h2d=*/2, -1, -1, -1, -1, 0);
+    assert(oboro_hopper_run(handle, 8, lanes, sizeof(lanes), planes, sizeof(planes),
+                            sums, sizeof(sums), 16, 16, 65, packed, table, sizeof(table), 0,
+                            &call_ticket, test_account) != 0);
+    assert(mock_live_alloc_dirty_bytes() == 0);
+    mock_set_failures(-1, -1, -1, -1, -1, 0);
+
     // 5. Fail-closed GEMV scratch validation: undersized scratch or split_k=33 rejected.
     int launches_before = mock_get_launch_calls();
     assert(oboro_hopper_run(handle, 0 /*GEMV*/, ch, sizeof(ch), w, sizeof(w),
@@ -879,6 +943,44 @@ int main(void) {
     assert(mock_get_free_dirty_bytes() == 0);
     assert(mock_live_alloc_count() == 0);
     assert(mock_get_ctx_destroy_calls() == 1);
+
+    // 10. A failed cleanup clear quarantines its allocation. A failed
+    // cleanup barrier leaves every allocation charged to the context.
+    for (int sync = 0; sync <= 1; ++sync) {
+        mock_reset_stats();
+        assert(oboro_hopper_open(0, fake_img, &handle, &total, &sm, &sm_count, name, pci) == 0);
+        struct ticket_state ticket = {0};
+        if (sync) mock_set_failures(-1, -1, 1, -1, -1, 0); // after a successful download
+        else mock_fail_next_clear();
+        assert(oboro_hopper_run(handle, 1, dot_a, sizeof(dot_a), dot_b, sizeof(dot_b),
+                                &dot_out, sizeof(dot_out), 8, 0, 0, 0, NULL, 0, 0,
+                                &ticket, test_account) != 0);
+        assert(ticket.live == sizeof(dot_a) + (sync ? sizeof(dot_b) + sizeof(dot_out) : 0));
+        assert(mock_get_free_calls() == (sync ? 0 : 2));
+        assert(mock_get_free_dirty_bytes() == 0);
+        assert(mock_live_alloc_count() == (sync ? 3 : 1));
+        assert(oboro_hopper_close(handle) == 0);
+        assert(mock_live_alloc_count() == 0);
+        assert(mock_get_free_dirty_bytes() == 0);
+    }
+
+    // 11. Never recycle an uncleared scratch slab, including a failed
+    // initialization and teardown through either release or close.
+    for (int stage = 0; stage < 3; ++stage) {
+        mock_reset_stats();
+        assert(oboro_hopper_open(0, fake_img, &handle, &total, &sm, &sm_count, name, pci) == 0);
+        struct ticket_state ticket = {0};
+        if (stage == 0) mock_fail_next_clear();
+        int rc = oboro_hopper_arena_reserve(handle, 4096u, &ticket, test_account);
+        assert((rc != 0) == (stage == 0));
+        if (stage != 0) mock_fail_next_clear();
+        if (stage == 1) assert(oboro_hopper_arena_release(handle, &ticket, test_account) != 0);
+        assert(ticket.live == 4096u);
+        assert(mock_live_alloc_count() == 1);
+        assert((oboro_hopper_close(handle) != 0) == (stage == 2));
+        assert(mock_get_free_calls() == 0);
+        assert(mock_live_alloc_count() == 0);
+    }
 
     printf("DRIVER_ARENA_MOCK_ALL_PASS\n");
     return 0;
@@ -980,6 +1082,8 @@ class GpuCpAsyncAndArenaTests(unittest.TestCase):
             ctypes.c_uint32,
             ctypes.c_uint32,
             ctypes.c_uint64,
+            ctypes.POINTER(ctypes.c_uint64),
+            ctypes.c_uint32,
         ]
         lib.run_gemm.restype = ctypes.c_int
         cls._gemv_lib = lib
@@ -1078,13 +1182,53 @@ class GpuCpAsyncAndArenaTests(unittest.TestCase):
             l_arr = (ctypes.c_uint8 * len(lanes))(*lanes)
             w_arr = (ctypes.c_int8 * len(weights))(*weights)
             out_arr = (ctypes.c_int32 * (width * rows))()
-            rc = self._gemv_lib.run_gemm(l_arr, w_arr, out_arr, k, rows, width, stride)
+            rc = self._gemv_lib.run_gemm(l_arr, w_arr, out_arr, k, rows, width, stride, None, 0)
             self.assertEqual(rc, 0, f"run_gemm failed for k={k}, rows={rows}, width={width}")
             self.assertEqual(
                 list(out_arr),
                 expected,
                 f"GEMM mismatch for k={k}, rows={rows}, width={width}",
             )
+
+    def test_gemm_fused_diagonals_match_signed_dots_across_tiles(self):
+        rng = random.Random(0xD1A60A1)
+        for k, rows, planes, digits in (
+            (1, 1, 1, [1]),
+            (17, 7, 3, [5] * 12 + [3]),
+            (33, 65, 2, [7] * 9 + [1]),
+            (65, 33, 4, [6] * 21),
+            (96, 3, 5, [5] * 25 + [2]),
+        ):
+            width = sum(digits)
+            stride = (k + 15) // 16 * 16
+            signed = [rng.randrange(-128, 128) for _ in range(width * stride)]
+            signed[:k] = [-128] * k
+            lanes = [x + 128 for x in signed] + [1] * k + [255] * (stride - k)
+            l_arr = (ctypes.c_uint8 * len(lanes))(*lanes)
+            base, pitch, expected = [], [], []
+            for g in digits:
+                depth = g + planes - 1
+                base.extend(len(expected) + j for j in range(g))
+                pitch.extend([depth] * g)
+                expected.extend([0] * (rows * depth))
+            table = (ctypes.c_uint64 * (2 * width))(*(base + pitch))
+            out = (ctypes.c_int32 * (len(expected) + 1))()
+            out[-1] = -12345
+            for d in range(planes):
+                weights = [rng.randrange(-128, 128) for _ in range(rows * stride)]
+                weights[:k] = [-128] * k
+                dots = _ref_gemm(signed, weights, k, rows, width, stride)
+                start = lane = 0
+                for g in digits:
+                    for j in range(g):
+                        for row in range(rows):
+                            expected[start + row * (g + planes - 1) + j + d] += dots[lane * rows + row]
+                        lane += 1
+                    start += rows * (g + planes - 1)
+                w_arr = (ctypes.c_int8 * len(weights))(*weights)
+                rc = self._gemv_lib.run_gemm(l_arr, w_arr, out, k, rows, width, stride, table, d)
+                self.assertEqual(rc, 0)
+                self.assertEqual(list(out), expected + [-12345])
 
     def test_negative_controls_overflow_and_noncanonical_traps(self):
         dummy_ch = (ctypes.c_uint32 * 16)(*([1] * 16))
@@ -1107,7 +1251,10 @@ class GpuCpAsyncAndArenaTests(unittest.TestCase):
         # NC-5: k = 65794 > MAX_SAFE_INT32_K must trap in oboro_gemm_sm90.
         dummy_l = (ctypes.c_uint8 * 16)(*([1] * 16))
         dummy_gout = (ctypes.c_int32 * 1)()
-        self.assertNotEqual(self._gemv_lib.run_gemm(dummy_l, dummy_w, dummy_gout, 65794, 1, 1, 65808), 0)
+        for table in (None, (ctypes.c_uint64 * 2)(0, 1)):
+            self.assertNotEqual(
+                self._gemv_lib.run_gemm(dummy_l, dummy_w, dummy_gout, 65794, 1, 1, 65808, table, 0), 0
+            )
 
     def test_driver_c_persistent_arena_mock_execution_and_zeroization(self):
         cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")

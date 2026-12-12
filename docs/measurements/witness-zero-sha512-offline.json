@@ -1,0 +1,124 @@
+{
+  "schema_version": 1,
+  "kind": "rfc0017_witness_sha512_zero_schedule",
+  "date_utc": "2026-12-12",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "gpu_execution_verified": false,
+  "receipt_verified": false,
+  "gpu": null,
+  "job_id": null,
+  "pending_device_gate": "cargo test --release --offline --locked --features cuda -p oboro-prover --lib circle_rows::witness_tests::device_witness_tiles_match_host_roots_paths_and_columns -- --ignored --exact",
+  "baseline": "5a4f00c0ff4ddcb5b73035a80fb8823dcfc53555",
+  "commit": "9733e8725fde5d4dd39edb04688ad301dc3c29cf",
+  "kernel": "oboro_sha512_witness_tile_sm90",
+  "sha512_cuh_sha512": "750d655fd9fa3b38413b7e4e5f353db1103a63c86b692a15de55fd28c61d80b97c515b83ccbe76750fe8385c6a87fcd296c07b333432c9888727cf7c88f4667a",
+  "invariant": "Every full 128-byte payload block beyond the live rows has sixteen zero words. The SHA-512 recurrence maps a zero schedule to zero. The public row counts select this case. All 80 rounds, constants, incoming state, feed-forward, salted header, partial blocks, length in bits and live M31 checks remain intact. No additional device buffers, transfers or launches.",
+  "bounds": "Physical row count is a nonzero dyadic u32, at most 2^31. The kernel checks first < live <= rows and 0 < active <= live - first. Both first and nonterminal active are multiples of 32. Thus base <= words and base + 32 fits u32. A dyadic tail shorter than 32 words occupies at most 16, leaving room for the FIPS suffix. The specialization requires base >= active and words - base >= 32.",
+  "compiler": {
+    "node": "agent-dev-01",
+    "nvcc": "12.8.93",
+    "cxx": "Ubuntu GCC 13.3.0",
+    "rustc": "1.100.1",
+    "targets": ["sm_90a", "sm_100a", "sm_120", "sm_120a"],
+    "commands_per_arch": [
+      "echo '#include \"sha512.cuh\"' > probe.cu",
+      "nvcc --cubin -O3 -arch=$arch --entries oboro_sha512_witness_tile_sm90 -Xptxas=-v,--warn-on-spills,--warn-on-local-memory-usage -Icrates/oboro-cuda-sys/kernels probe.cu -o $arch.cubin",
+      "nvcc --ptx -O3 -arch=$arch -Icrates/oboro-cuda-sys/kernels probe.cu -o $arch.ptx",
+      "readelf -SW $arch.cubin",
+      "OBORO_CUDA_ARCH=$arch nice -n19 cargo check -j1 --offline --locked -p oboro-cuda-sys"
+    ],
+    "scope": "Targeted compilation at baseline, fully unrolled prototype and selected version. Cargo checked all 52 kernels on the candidate before a comment-only edit. Targeted builds after the comment edit reproduced identical witness PTX after normalizing internal symbol names, registers and text sizes on all four targets.",
+    "candidate_entries": [52, 52, 52, 52],
+    "candidate_zero_stack_and_zero_spill_entries": [52, 52, 52, 52],
+    "before": {
+      "registers": [79, 95, 152, 152],
+      "text_section_bytes": [127744, 126080, 122752, 122752]
+    },
+    "unselected_full_unroll": {
+      "description": "Call compress with a constant zero word provider in the implicit branch, fully unrolling 80 rounds.",
+      "registers": [80, 80, 153, 153],
+      "text_section_bytes": [164736, 163200, 158080, 158080]
+    },
+    "after": {
+      "registers": [80, 80, 120, 120],
+      "text_section_bytes": [133248, 135424, 130560, 130560],
+      "stack_or_spill_bytes": 0,
+      "barriers": 0,
+      "shared_bytes": 0
+    },
+    "other_sha_entry_registers": {
+      "before_source": "Earlier full image with byte-identical baseline sha512.cuh at 0bdc28d",
+      "parents_before": [164, 163, 189, 189],
+      "parents_after": [164, 163, 189, 189],
+      "subtree_before": [222, 204, 190, 190],
+      "subtree_after": [221, 206, 190, 190],
+      "leaves_before": [128, 127, 214, 214],
+      "leaves_after": [128, 128, 214, 214]
+    }
+  },
+  "host_checks": {
+    "command": "nice -n19 python3 -m unittest -v scripts.tests.test_gpu_fused_fft_merkle.GpuFusedFftMerkleExecutableTests.test_witness_tiles_preserve_sha512_padding_length_and_gather_order scripts.tests.test_gpu_fused_fft_merkle.GpuFusedFftMerkleExecutableTests.test_witness_zero_blocks_keep_every_round_and_live_word scripts.tests.test_gpu_fused_fft_merkle.GpuFusedFftMerkleExecutableTests.test_witness_rejects_malformed_row_boundaries scripts.tests.test_gpu_fused_fft_merkle.GpuFusedFftMerkleExecutableTests.test_sha512_coalesced_leaves_and_fused_subtree_exact_fips180_4 scripts.tests.test_gpu_fused_fft_merkle.GpuFusedFftMerkleExecutableTests.test_security_invariants_salt_wipe_acc96_and_barrier_safety scripts.tests.test_gpu_sparse_circle scripts.tests.test_cuda_portability.CudaPortabilityHostTests",
+    "tests_passed": 11,
+    "witness": "2,304 random column digests and 400 zero or near-zero digests compared with Python hashlib.sha512. Cases cover partial rows, all-zero and all-ones salts, source ID bounds, the last live word alone nonzero, repeated selected indices, noncanonical final words, malformed tiles and non-dyadic physical row rejection. The general leaf test also covers arbitrary physical lengths and a high 64-bit index.",
+    "additional_sanitizer_experiment": {
+      "method": "Temporary single-thread C++ host translation of the witness body, using byte swap, trapping on invalid input and counting each round by unroll factor. Allocate exactly active u32 words per tile. For each live length 1 through 1,024 use widths 32, 64, 96, 128 and 1,024 in order, column 0, source UINT32_MAX and salt bytes 0 through 63. Live values are zero except the last is p-1 for odd lengths. Compare each digest to Python hashlib.sha512.",
+      "flags": "-std=c++17 -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -fno-pie -no-pie",
+      "matching_digests": 5120,
+      "blocks": 119440,
+      "implicit_zero_blocks": 24800,
+      "rounds_per_block": 80,
+      "ordered_digests_sha512": "8fa59bc996e337b6fbeb3ad8bf44f2a86f255858ab7fcac8cad1cae4df8aad59372f4077da73b4d0dce89d3383ee215f4cf57499002f7bef478b102928b1b75e"
+    }
+  },
+  "illustrative_workload": {
+    "evidence_class": "DerivedRoofline",
+    "measured_hardware_claims_permitted": false,
+    "scope": "Only window multiplicities come from windowed-bf16-v4-inventory-cpu.json. Assume every window has 2^21 entries, a width of 2^20, RFC-0019 2x expansion and 128-row tiles. Use either 14 or 17 Narrow16 columns uniformly for illustration. Actual strips and counts depend on the prover layout and data.",
+    "windows": [3, 5, 10, 20],
+    "tile_counts": [64, 64, 64, 144],
+    "physical_rows": [128, 256, 512, 1024],
+    "leaves_per_tile": 2097152,
+    "payload_blocks": 13421772800,
+    "header_and_suffix_blocks": 1409286144,
+    "internal_merkle_blocks": 1409285472,
+    "method": "For each tile live = 2 * windows * columns. Per leaf there are rows/32 complete payload blocks, including rows/32 - ceil(live/32) implicit zero blocks. Each implicit zero block eliminates 64 message schedule recurrences. Count one PTX instruction per visited instruction line including predicated branches for one canonical column across its 128-row tiles. Multiply by leaves and tile counts. This models only witness SHA-512. The 8-round unroll trades loop overhead for smaller code, and dense inputs pay for extra shape validation and branch tests.",
+    "ptx_check": "Temporary host interpreter of nvcc sm_90a PTX on column 1234 with source UINT32_MAX, salt bytes 0 through 63, live word i = (1315423911*i+3) mod p except final word p-1. Validate digest against hashlib.sha512 and check 16 + active global loads and 16 global stores per tile. Baseline, fully unrolled prototype and selected version matched for all 12 shapes each. The digest below hashes the 12 digests in scenario and window order. PTX counts do not measure issued SASS, cache behavior, occupancy or GPU time.",
+    "ordered_ptx_digests_sha512": "937faa385bdf457928bfa94bb0a5916032f4dbfdf8ef9d4567835d02ac950aaf57edff29ed5d040271a29744c303f3aa581ad15ebf432418ac4c948d2bb54fe8",
+    "scenarios": [
+      {
+        "name": "u4_depth9_columns14",
+        "live_rows": [84, 140, 280, 560],
+        "implicit_zero_blocks": 5704253440,
+        "schedule_recurrences_eliminated": 365072220160,
+        "ptx_per_leaf_before": [28143, 47120, 85085, 161015],
+        "ptx_per_leaf_unselected_full_unroll": [26537, 42232, 73609, 138032],
+        "ptx_per_leaf_after": [26662, 42615, 74506, 139825],
+        "ptx_total_before": 70146446065664,
+        "ptx_total_after": 61523963674624
+      },
+      {
+        "name": "u5_depth11_columns17",
+        "live_rows": [102, 170, 340, 680],
+        "implicit_zero_blocks": 3959422976,
+        "schedule_recurrences_eliminated": 253403070464,
+        "ptx_per_leaf_before": [28305, 47390, 85625, 162336],
+        "ptx_per_leaf_unselected_full_unroll": [28368, 44171, 77487, 146053],
+        "ptx_per_leaf_after": [28361, 44422, 78120, 147320],
+        "ptx_total_before": 70675834339328,
+        "ptx_total_after": 64743008108544
+      },
+      {
+        "name": "dense_control",
+        "live_rows": [128, 256, 512, 1024],
+        "implicit_zero_blocks": 0,
+        "schedule_recurrences_eliminated": 0,
+        "ptx_per_leaf_before": [28539, 48164, 87414, 165914],
+        "ptx_per_leaf_unselected_full_unroll": [28602, 48283, 87645, 166369],
+        "ptx_per_leaf_after": [28595, 48270, 87620, 166320],
+        "ptx_total_before": 72131761143808,
+        "ptx_total_after": 72303761162240
+      }
+    ]
+  }
+}

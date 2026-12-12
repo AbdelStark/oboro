@@ -177,7 +177,7 @@ HARNESS_CPP = r'''
 #define __shared__ static
 #define __constant__
 #define __align__(n) __attribute__((aligned(n)))
-#define __launch_bounds__(n)
+#define __launch_bounds__(...)
 
 struct uint3 { unsigned x, y, z; };
 struct uint4 { unsigned x, y, z, w; };
@@ -208,6 +208,7 @@ struct CtaPool {
     pthread_barrier_t start_bar{};
     pthread_barrier_t end_bar{};
     pthread_barrier_t cta_bar{};
+    pthread_barrier_t warp_bar[8]{};
     std::vector<std::thread> workers;
     std::function<void()> fn;
     std::atomic<bool> stop{false};
@@ -216,6 +217,7 @@ struct CtaPool {
         pthread_barrier_init(&start_bar, nullptr, n + 1);
         pthread_barrier_init(&end_bar, nullptr, n + 1);
         pthread_barrier_init(&cta_bar, nullptr, n);
+        for (unsigned w = 0; w < n / 32; ++w) pthread_barrier_init(&warp_bar[w], nullptr, 32);
         workers.reserve(n);
         for (unsigned t = 0; t < n; ++t) {
             workers.emplace_back([this, t]() {
@@ -237,6 +239,7 @@ struct CtaPool {
         pthread_barrier_destroy(&start_bar);
         pthread_barrier_destroy(&end_bar);
         pthread_barrier_destroy(&cta_bar);
+        for (unsigned w = 0; w < nthreads / 32; ++w) pthread_barrier_destroy(&warp_bar[w]);
     }
 
     void run_cta(std::function<void()> body) {
@@ -248,7 +251,9 @@ struct CtaPool {
 
 static CtaPool* g_active = nullptr;
 static inline void __syncthreads() { pthread_barrier_wait(&g_active->cta_bar); }
-static inline void __syncwarp(unsigned = 0xffffffffu) { pthread_barrier_wait(&g_active->cta_bar); }
+static inline void __syncwarp() {
+    pthread_barrier_wait(&g_active->warp_bar[threadIdx.x / 32]);
+}
 
 #include "carry_collapse_sumcheck.cuh"
 
@@ -329,6 +334,17 @@ int run_fold_m31_to_ext16(const uint32_t* src_m31, const uint32_t* r_words, uint
         }
     }
     return g_trapped.load() ? -1 : 0;
+}
+
+int run_unified_coordinates(const uint32_t* x, uint32_t* out) {
+    using namespace oboro_cc_sc_detail;
+    for (unsigned tid = 0; tid < 63; ++tid) {
+        const auto lane = unified_lane(tid);
+        out[tid] = lane.coord(x);
+        if (lane.one() != eval63_one(tid / 9, tid % 9) ||
+            out[tid] != eval63_coord(x, tid / 9, tid % 9)) return -1;
+    }
+    return 0;
 }
 
 int run_unified_cubic(const uint32_t* ext_tables, const uint32_t* wit_tables, uint32_t* out_acc,
@@ -445,7 +461,7 @@ int run_quad_round(const uint32_t* eq_comb, const uint32_t* w_batched,
     for (unsigned bx = 0u; bx < blocks_x; ++bx) {
         blockIdx = {bx, 0, 0};
         pool64().run_cta([&]() {
-            oboro_cc_quad_round_sm90(eq_comb, w_batched, out_m02, half);
+            oboro_cc_quad_round_sm90(eq_comb, w_batched, out_m02, half, nullptr, nullptr);
         });
     }
     return g_trapped.load() ? -1 : 0;
@@ -508,6 +524,7 @@ class GpuCarryCollapseSumcheckTests(unittest.TestCase):
         lib.run_eval_m31_cols.argtypes = [u32p, u32p, u32p, u32, u32, u32]
         lib.run_fold_ext16.argtypes = [u32p, u32p, u32p, u32, u32, u32]
         lib.run_fold_m31_to_ext16.argtypes = [u32p, u32p, u32p, u32, u32]
+        lib.run_unified_coordinates.argtypes = [u32p, u32p]
         lib.run_unified_cubic.argtypes = [u32p, u32p, u32p, u32, u32, u32, u32]
         lib.run_gkr_build_tree.argtypes = [u32p, u32p, u32p, u32p, u32, u32]
         lib.run_gkr_layer_join.argtypes = [u32p, u32p, u32p, u32]
@@ -563,27 +580,6 @@ class GpuCarryCollapseSumcheckTests(unittest.TestCase):
             self.assertEqual(self._lib.run_eval_m31_cols(w_arr, eq_arr, out_arr, num_cols, padded_rows, bx), 0)
             self.assertEqual(unflatten_exts(list(out_arr)), ref)
 
-        # 3. oboro_cc_fold_ext16_sm90 across lanes in {1, 3, 4}
-        for num_tables, half, lanes in ((1, 1, 1), (5, 17, 1), (1, 9, 3), (2, 11, 4)):
-            r = rand_ext(rng)
-            src = [rand_ext(rng) for _ in range(num_tables * 2 * half * lanes)]
-            ref = []
-            t_stride = 2 * half * lanes
-            for t in range(num_tables):
-                base = t * t_stride
-                for i in range(half):
-                    for l in range(lanes):
-                        a = src[base + (2 * i) * lanes + l]
-                        b = src[base + (2 * i + 1) * lanes + l]
-                        ref.append(ext_add(a, ext_mul(ext_sub(b, a), r)))
-            s_flat = flatten_exts(src)
-            r_flat = ext_to_limbs(r)
-            s_arr = (ctypes.c_uint32 * len(s_flat))(*s_flat)
-            r_arr = (ctypes.c_uint32 * 16)(*r_flat)
-            out_arr = (ctypes.c_uint32 * (num_tables * half * lanes * 16))()
-            self.assertEqual(self._lib.run_fold_ext16(s_arr, r_arr, out_arr, num_tables, half, lanes), 0)
-            self.assertEqual(unflatten_exts(list(out_arr)), ref)
-
         # 4. oboro_cc_fold_m31_to_ext16_sm90
         for num_tables, half in ((1, 1), (4, 19)):
             r = rand_ext(rng)
@@ -598,11 +594,38 @@ class GpuCarryCollapseSumcheckTests(unittest.TestCase):
             self.assertEqual(self._lib.run_fold_m31_to_ext16(s_arr, r_arr, out_arr, num_tables, half), 0)
             self.assertEqual(unflatten_exts(list(out_arr)), ref)
 
+    def test_unified_lane_coefficients(self):
+        rng = random.Random(0xCC5C0063)
+        # All basis directions, the extremal negative contribution at -2,
+        # and dense inputs where all four QM31 coordinates contribute.
+        samples = [[0] * 16, [P - 1] * 16, ([0] * 4 + [P - 1] * 4) * 2]
+        samples += [[a if i == j else 0 for i in range(16)] for j in range(16) for a in (1, P - 1)]
+        samples += [[rng.randrange(P) for _ in range(16)] for _ in range(128)]
+        rows = ((0,), (1,), (0, 1), (2,), (3,), (2, 3), (0, 2), (1, 3), (0, 1, 2, 3))
+        for limbs in samples:
+            got = (ctypes.c_uint32 * 63)()
+            self.assertEqual(self._lib.run_unified_coordinates((ctypes.c_uint32 * 16)(*limbs), got), 0)
+            expected = []
+            for z in (0, 1, -1, 2, -2, pow(2, -1, P), None):
+                for row in rows:
+                    c = [sum(limbs[4 * i + j] for j in row) for i in range(4)]
+                    v = c[3] if z is None else sum(a * z ** i for i, a in enumerate(c))
+                    expected.append(v % P)
+            self.assertEqual(list(got), expected)
+
     def test_unified_cubic_round0_and_round_n_exact(self):
         rng = random.Random(0xCC5C0002)
-        for u_limbs, half, bx in ((0, 1, 1), (0, 7, 3), (1, 5, 2), (3, 8, 4)):
+        # Also stress repeated in-place scratch reuse in one CTA, empty CTAs,
+        # and the maximum limb count. Check all 15/18 streams in each case.
+        for u_limbs, half, bx in (
+            (0, 1, 1), (0, 7, 3), (1, 5, 2), (3, 8, 4),
+            (4, 17, 1), (5, 11, 2), (1, 1, 3), (40, 3, 2)
+        ):
             rows = 2 * half
             ext_tbls = [[rand_ext(rng) for _ in range(rows)] for _ in range(8 + 2 * u_limbs)]
+            if u_limbs == 40:
+                ext_tbls[5][:2] = [EXT_ZERO, ext_from_limbs([P - 1] * 16)]
+                ext_tbls[6][:2] = [EXT_ONE, EXT_ZERO]
             ext_flat = flatten_exts([x for tbl in ext_tbls for x in tbl])
             ext_arr = (ctypes.c_uint32 * len(ext_flat))(*ext_flat)
 
@@ -651,6 +674,8 @@ class GpuCarryCollapseSumcheckTests(unittest.TestCase):
 
             # Round >= 1: Ext16 witness
             wit_ext = [[rand_ext(rng) for _ in range(rows)] for _ in range(2 + u_limbs)]
+            if u_limbs == 40:
+                wit_ext[1][:4] = [EXT_ZERO, EXT_ONE, ext_from_limbs([P - 1] * 16), EXT_ZERO]
             wit_e_flat = flatten_exts([x for tbl in wit_ext for x in tbl])
             wit_e_arr = (ctypes.c_uint32 * len(wit_e_flat))(*wit_e_flat)
             out_arr = (ctypes.c_uint32 * 240)()
@@ -784,6 +809,40 @@ class GpuCarryCollapseSumcheckTests(unittest.TestCase):
                     ref_v3[4][t] = ext_add(ref_v3[4][t], ext_mul(ax[t], inner))
                     ref_v3[5][t] = ext_add(ref_v3[5][t], ext_mul(eqt[t], gd[t]))
             self.assertEqual(got_v3, [x for s in ref_v3 for x in s], f"unified v3 rn mismatch u={u_limbs} half={half}")
+
+    def test_unified_grouped_loads_and_scalar_embedding(self):
+        rng = random.Random(0xCC5C0230)
+        half, u = 2, 2
+        rows = 2 * half
+        ext_words = [rng.randrange(P) for _ in range((8 + 2 * u) * rows * 16)]
+        ext = (ctypes.c_uint32 * len(ext_words))(*ext_words)
+        for v3 in (0, 1):
+            # Lifting an M31 pair into the constant extension limb must give
+            # identical messages through the six-interpolation path.
+            count = 2 + u + v3
+            edges = (0, 1, P - 1, P // 2, P - 2)
+            scalars = [edges[i % len(edges)] for i in range(count * rows)]
+            lifted = flatten_exts([ext_from_m31(x) for x in scalars])
+            expected = None
+            for round0, words, width in ((1, scalars, 1), (0, lifted, 16)):
+                wit = (ctypes.c_uint32 * len(words))(*words)
+                out = (ctypes.c_uint32 * ((15 + 3 * v3) * 16))()
+                args = (ext, wit, out, half, u, 2 * v3 + round0, 1)
+                self.assertEqual(self._lib.run_unified_cubic(*args), 0)
+                if expected is None:
+                    expected = list(out)
+                else:
+                    self.assertEqual(list(out), expected)
+
+                # Exercise the last lane of each grouped input in the second
+                # grid-stride iteration, including the optional third pair.
+                for buf, stride in ((ext, rows * 16), (wit, rows * width)):
+                    for i in range(stride - 1, len(buf), stride):
+                        saved, buf[i] = buf[i], P
+                        self.assertNotEqual(self._lib.run_unified_cubic(*args), 0, (v3, round0, i))
+                        buf[i] = saved
+                self.assertEqual(self._lib.run_unified_cubic(*args), 0)
+                self.assertEqual(list(out), expected)
 
     def test_logup_gkr_tree_cubic_fold0_and_quad_round_exact(self):
         rng = random.Random(0xCC5C0003)
@@ -934,6 +993,63 @@ class GpuCarryCollapseSumcheckTests(unittest.TestCase):
                 m2 = ext_add(m2, ext_mul(e2, w2))
             self.assertEqual(unflatten_exts(list(qout)), [m0, m2])
 
+    def test_fold_ext16_layout_tails_and_grid_strides(self):
+        rng = random.Random(0xF016)
+        # 137 pairs span two CTAs, repeated strides and a non-full final
+        # batch. Every legal lane count crosses one or more batch bounds.
+        for num_tables, half, lanes in (
+            (1, 1, 1), (5, 17, 1), (2, 137, 1), (1, 9, 3), (2, 11, 4),
+            *((2, 19, lanes) for lanes in range(1, 9)),
+        ):
+            r = rand_ext(rng)
+            src = [rand_ext(rng) for _ in range(num_tables * 2 * half * lanes)]
+            # Exercise wraparound products at the far end of each tail.
+            src[-1] = ext_from_limbs([P - 1] * 16)
+            if half == 19:
+                r = {1: EXT_ZERO, 2: EXT_ONE, 8: src[-1]}.get(lanes, r)
+            ref = []
+            t_stride = 2 * half * lanes
+            for t in range(num_tables):
+                base = t * t_stride
+                for i in range(half):
+                    for l in range(lanes):
+                        a = src[base + (2 * i) * lanes + l]
+                        b = src[base + (2 * i + 1) * lanes + l]
+                        ref.append(ext_add(a, ext_mul(ext_sub(b, a), r)))
+            s_flat = flatten_exts(src)
+            r_flat = ext_to_limbs(r)
+            s_arr = (ctypes.c_uint32 * len(s_flat))(*s_flat)
+            r_arr = (ctypes.c_uint32 * 16)(*r_flat)
+            out_arr = (ctypes.c_uint32 * (num_tables * half * lanes * 16))()
+            self.assertEqual(self._lib.run_fold_ext16(s_arr, r_arr, out_arr, num_tables, half, lanes), 0)
+            self.assertEqual(unflatten_exts(list(out_arr)), ref)
+
+        # Last limb of both operands in the last partial group and a
+        # non-leading challenge limb must be checked before arithmetic.
+        ok_r = (ctypes.c_uint32 * 16)(*([1] * 16))
+        tail = (ctypes.c_uint32 * (9 * 32))()
+        tail_out = (ctypes.c_uint32 * (9 * 16))()
+        for arg, index in ((tail, -17), (tail, -1), (ok_r, -1)):
+            original = arg[index]
+            arg[index] = P
+            self.assertNotEqual(self._lib.run_fold_ext16(tail, ok_r, tail_out, 1, 9, 1), 0)
+            arg[index] = original
+
+    def test_fold_ext16_basis_and_four_product_extremes(self):
+        basis = [ext_from_limbs([int(i == j) for j in range(16)]) for i in range(16)]
+        maximum = ext_from_limbs([P - 1] * 16)
+        inputs = basis + [maximum]
+        words = flatten_exts([v for x in inputs for v in (EXT_ZERO, x)])
+        src = (ctypes.c_uint32 * len(words))(*words)
+        out = (ctypes.c_uint32 * (16 * len(inputs)))()
+        for r in inputs:
+            challenge = (ctypes.c_uint32 * 16)(*ext_to_limbs(r))
+            self.assertEqual(self._lib.run_fold_ext16(src, challenge, out, 1, len(inputs), 1), 0)
+            self.assertEqual(unflatten_exts(list(out)), [ext_mul(x, r) for x in inputs])
+        # T^7 i uses no sign or wrap in this product. Its four chunks
+        # are each exactly 4 * (P - 1)^2, very close to the u64 limit.
+        self.assertEqual(out[-1], 16)
+
     def test_negative_control_traps_and_security_invariants(self):
         # 1. Non-canonical M31_PRIME word must trap in every kernel.
         bad_r = (ctypes.c_uint32 * 16)(P, *([0] * 15))
@@ -956,6 +1072,13 @@ class GpuCarryCollapseSumcheckTests(unittest.TestCase):
         self.assertNotEqual(self._lib.run_unified_cubic(ext8, wit2, u_out, 1, 0, 1, 1), 0)
         self.assertNotEqual(self._lib.run_unified_cubic(ext8, wit2, u_out, 1, 41, 1, 1), 0)  # u_limbs > 40
         self.assertNotEqual(self._lib.run_unified_cubic(ext8, wit2, u_out, 1, 0, 4, 1), 0)  # flags > 3
+        # Both endpoints of the h_cc pair are loaded by the second warp
+        # during the six parallel Ext16 interpolations, including lane 63.
+        wit_ext = (ctypes.c_uint32 * 64)()
+        for i in (0, 31):
+            ext8[5 * 32 + i] = P
+            self.assertNotEqual(self._lib.run_unified_cubic(ext8, wit_ext, u_out, 1, 0, 0, 1), 0)
+            ext8[5 * 32 + i] = 1
 
         ok_alpha = (ctypes.c_uint32 * 32)(*([1] * 32))
         tree_out = (ctypes.c_uint32 * 32)()
@@ -982,12 +1105,13 @@ class GpuCarryCollapseSumcheckTests(unittest.TestCase):
         self.assertIn("acc.add_u64(chunk);", src)
         for forbidden in ("ax_pts[", "hc_pts[", "eq_p[", "ln_p[", "ld_p[", "rd_p[", "rc_p["):
             self.assertNotIn(forbidden, src)
-        for helper in (
-            "accumulate_inner_aux_pt(",
-            "accumulate_cc_pt(",
-            "accumulate_gkr_internal_pt(",
-            "accumulate_gkr_leaf_pt(",
-        ):
+        self.assertIn("unified_interpolate(products, 6u)", src)
+        self.assertIn("unified_interpolate(acc_lo, num_streams)", src)
+        self.assertIn("cc_volatile_zero_u32<3u * 32u>(pairs)", src)
+        self.assertIn("cc_volatile_zero_u32<6u * 63u>(products)", src)
+        for plane in ("acc_lo", "acc_mid", "acc_hi"):
+            self.assertIn(f"cc_volatile_zero_u32<18u * 63u>({plane})", src)
+        for helper in ("accumulate_gkr_internal_pt(", "accumulate_gkr_leaf_pt("):
             self.assertGreaterEqual(src.count(helper), 4)
         driver_src = (REPO_ROOT / "crates/oboro-cuda-sys/src/driver.c").read_text(encoding="utf-8")
         self.assertGreaterEqual(driver_src.count("x > 65535u"), 3)

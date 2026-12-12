@@ -37,8 +37,9 @@ impl Bf16ResidentSource {
         source_id: u32,
         salts: Vec<[u8; 64]>,
     ) -> Result<Self, ProverError> {
+        let salts = crate::SecretVec::salts(salts);
         let (packed, _) = pack(words, k, grid, level, salts.len())?;
-        Self::from_planes(backend, packed, level, source_id, salts)
+        Self::from_planes(backend, packed, level, source_id, salts.into_vec())
     }
 
     /// As `build`, from the planes [`Self::planes`] gave for the same tile. The
@@ -50,6 +51,7 @@ impl Bf16ResidentSource {
         source_id: u32,
         salts: Vec<[u8; 64]>,
     ) -> Result<Self, ProverError> {
+        let salts = crate::SecretVec::salts(salts);
         let width = 1usize
             .checked_shl(level.log_cols)
             .ok_or(NativeFpError::Shape)?;
@@ -60,15 +62,15 @@ impl Bf16ResidentSource {
         if packed.is_empty() || packed.len() % width != 0 || leaves != Some(salts.len()) {
             return Err(NativeFpError::Shape.into());
         }
-        let tree = SaltedMerkleTree512::build_from_leaves::<ProverError>(
+        let tree = crate::circle_rows::build_streamed_tree(
+            backend,
             source_id,
             salts.len(),
             packed.len() / width,
-            salts,
+            salts.into_vec(),
             |id, _, salts, hashes| {
                 Ok(backend.circle_source_leaves(id, &packed, width, salts, hashes)?)
             },
-            |children, parents| Ok(backend.sha512_merkle_layer(children, parents)?),
         )?;
         Ok(Self {
             packed,
@@ -121,6 +123,7 @@ impl Bf16DigitSource {
         source_id: u32,
         salts: Vec<[u8; 64]>,
     ) -> Result<Self, ProverError> {
+        let salts = crate::SecretVec::salts(salts);
         let (packed, width) = pack(words, k, grid, level, salts.len())?;
         let n = salts.len();
         let active = packed.len() / width;
@@ -141,7 +144,7 @@ impl Bf16DigitSource {
                 n,
                 active,
                 chunk_count,
-                salts,
+                salts.into_vec(),
                 |id, rows, col_start, salt_chunk, hash_chunk| {
                     transpose_and_hash_chunk(
                         backend,
@@ -170,7 +173,7 @@ impl Bf16DigitSource {
         let tree = SaltedMerkleTree512::build_with_hashers::<ProverError>(
             source_id,
             &columns,
-            salts,
+            salts.into_vec(),
             |id, rows, columns, salts, hashes| {
                 let rows_usize = rows as usize;
                 let batch = (SLAB_CELLS / rows_usize).max(4).min(columns.len());

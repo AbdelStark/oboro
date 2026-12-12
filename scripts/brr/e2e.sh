@@ -65,6 +65,25 @@ nvcc -arch="$OBORO_NVCC_ARCH" -std=c++17 -O3 --ftz=false -Xcompiler -fPIC --shar
 (cd "$src/scripts/fidelity" && OBORO_BF16_FORWARD="$base/forward.so" \
     "$venv/bin/python" -B test_bf16_forward.py 2>&1 | tail -3)
 
+# Fail before timing if the wire controls or device/host parity checks fail.
+(cd "$src"
+    export RUSTFLAGS="-C target-cpu=$cpu" CARGO_TARGET_DIR="$target" OBORO_CUDA_ARCH
+    cargo test -q --offline --locked --release -p oboro --features cuda,simd-sha512 --test negative_controls
+    cargo test -q --offline --locked --release -p oboro-cuda --features cuda --test resident_gkr --test resident_unified --test resident_quad --test resident_product -- --ignored --test-threads=1
+    cargo test -q --offline --locked --release -p oboro-cuda --features cuda --test device_parity -- \
+        --ignored --exact cuda_device_kernel_parity
+    if nvidia-smi --query-gpu=name --format=csv,noheader -i 0 | grep -q H100; then
+        cargo test -q --offline --locked --release -p oboro --features cuda,simd-sha512 \
+            --lib --test contraction_backend -- --ignored --test-threads=1
+    else
+        cargo test -q --offline --locked --release -p oboro --features cuda,simd-sha512 \
+            --lib -- --ignored device_streamed_successor_matches_host
+    fi
+    cargo test -q --offline --locked --release -p oboro-prover --features cuda --lib -- \
+        --ignored --test-threads=1 --skip maverick
+)
+
+cp "$src/scripts/h200/verify/replay_llama_pair" "$base/replay_llama_pair"
 cp "$target/release/examples/prove_llama_singleton" "$base/issuer"
 cp "$verifier_target/release/examples/replay_llama_pair" "$base/receiver"
 ln -s "$src" "$base/src"

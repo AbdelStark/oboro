@@ -1488,6 +1488,21 @@ mod tests {
             assert_eq!(got_ig, exp_ig, "gkr_cubic_internal_gruen_0_inf half={half}");
             assert_eq!(got_lg, exp_lg, "gkr_cubic_leaf_gruen_0_inf half={half}");
 
+            let mut products = vec![[Ext16M31::ZERO; 2]; half];
+            Ext16M31::product_join_pairs_into(&st2, &mut products);
+            let mut expected = [Ext16M31::ZERO; 2];
+            for (j, (&e, pair)) in eq_half.iter().zip(st2.chunks_exact(2)).enumerate() {
+                let [a, b] = pair[0];
+                let [c, d] = pair[1];
+                let p = [a.mul_schoolbook(b), c.mul_schoolbook(d)];
+                assert_eq!(products[j], p);
+                expected[0] += e.mul_schoolbook(p[1] - p[0]);
+                expected[1] += e.mul_schoolbook((c - a).mul_schoolbook(d - b));
+            }
+            for parents in [None, Some(products.as_slice())] {
+                assert_eq!(Ext16M31::product_round(eq_half, &st2, parents), expected);
+            }
+
             // gkr_internal_r0_gruen_0_inf & fold_children_to_gkr_state_into
             let children_4: Vec<(Ext16M31, Ext16M31)> = (0..2 * len)
                 .map(|_| (rand_ext(&mut seed), rand_ext(&mut seed)))

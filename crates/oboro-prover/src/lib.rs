@@ -47,13 +47,15 @@ use oboro_core::{ErrorCode, OboroErrorCode};
 pub mod bridge;
 pub mod certify;
 mod circle_rows;
-pub use circle_rows::encode_circle_extension_rows;
+pub use circle_rows::{encode_circle_extension_rows, StreamedCircleRows};
 mod epoch;
 pub mod native_projection;
 mod observed;
 use oboro_core::observability::{AuditChainError, ProverStage};
 pub use observed::prove_public_fixture_with_observability;
 mod pzk_io;
+mod resident_gkr;
+pub use resident_gkr::BackendRoundingProver;
 mod storage;
 mod zeroize;
 pub use epoch::{EpochError, EpochLease, EpochStore, EpochStorePolicy};
@@ -418,7 +420,7 @@ impl fmt::Debug for PrivateStepWitness {
 }
 
 /// A contiguous draw assigns a fresh 64-byte salt to every leaf.
-fn sample_leaf_salts(
+pub fn sample_leaf_salts(
     rng: &mut impl EntropySource,
     leaves: usize,
 ) -> Result<Vec<[u8; LEAF_SALT_BYTES]>, EntropyError> {
@@ -429,6 +431,21 @@ fn sample_leaf_salts(
         return Err(error);
     }
     Ok(salts)
+}
+
+/// Erase every earlier level if a later entropy draw fails. Successful
+/// draws transfer to the PCS, which erases each salt with its tree.
+pub fn sample_salt_levels(
+    rng: &mut impl EntropySource,
+    leaf_counts: impl IntoIterator<Item = usize>,
+) -> Result<Vec<Vec<[u8; LEAF_SALT_BYTES]>>, EntropyError> {
+    let mut levels = oboro_core::Redacted::new(Vec::new());
+    for count in leaf_counts {
+        levels
+            .expose_secret_mut()
+            .push(sample_leaf_salts(rng, count)?);
+    }
+    Ok(core::mem::take(levels.expose_secret_mut()))
 }
 
 fn validate_single_matrix_mode(
@@ -1218,6 +1235,25 @@ mod tests {
         // This lies in the old unweighted kernel, but has true sum one.
         let obsolete = [v(0), v(-1), v(0), v(0), v(1), v(0)];
         assert!(verify_stele_u_homogeneous_subspace(&obsolete, 2).is_err());
+    }
+
+    #[test]
+    fn a_failed_salt_level_aborts_the_whole_draw() {
+        struct FailSecond(usize);
+        impl EntropySource for FailSecond {
+            fn fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), EntropyError> {
+                self.0 += 1;
+                dst.fill(42);
+                if self.0 == 2 {
+                    Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof).into())
+                } else {
+                    Ok(())
+                }
+            }
+        }
+        let mut rng = FailSecond(0);
+        assert!(sample_salt_levels(&mut rng, [8, 4, 2]).is_err());
+        assert_eq!(rng.0, 2);
     }
 
     #[test]

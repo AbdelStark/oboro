@@ -45,7 +45,7 @@ required-features = ["cuda"]
 
 [[example]]
 name = "prove_llama_singleton"
-required-features = ["cuda"]
+required-features = ["proving"]
 
 [[example]]
 name = "run_maverick_singleton"
@@ -54,6 +54,10 @@ required-features = ["cuda"]
 [[example]]
 name = "prove_maverick_singleton"
 required-features = ["cuda"]
+
+[[example]]
+name = "generate_llama_cpu"
+required-features = ["proving"]
 
 [[example]]
 name = "cpu_surrogate_bench"

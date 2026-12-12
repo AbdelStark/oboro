@@ -61,7 +61,7 @@ pub(super) fn enroll(args: &[String]) -> Result<()> {
     let index = cp.register_public_embedding_table(
         EMBEDDING_SOURCE_ID,
         original.embedding_raw_sha512(),
-        &CudaKernelBackend::open(0)?,
+        &open_backend()?,
         &mut OsCsprng::new()?,
     )?;
     let registry = ModelRegistry::seal(index.raw_sha512(), index.root(), norms, projections)?;
@@ -85,7 +85,7 @@ pub(super) fn enroll_changed_k(args: &[String]) -> Result<()> {
     let index = cp.register_public_embedding_table(
         EMBEDDING_SOURCE_ID,
         tiles.embedding_raw,
-        &CudaKernelBackend::open(0)?,
+        &open_backend()?,
         &mut OsCsprng::new()?,
     )?;
     let bytes = ModelRegistry::encode_changed_k_control(

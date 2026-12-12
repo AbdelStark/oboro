@@ -1190,3 +1190,30 @@ fn gpu_stage_b_v3_prs_only_unified_sumcheck_and_mle_match_ir_bit_for_bit() {
         .unwrap();
     assert_eq!(evals_s, ref_proof.col_evals_at_s);
 }
+
+#[test]
+fn paired_carry_sweeps_match_independent_witness_for_every_width() {
+    use oboro_ir::native_fp::carry_collapse::{
+        build_carry_collapse_witness_borrowed, MAX_DIAGONALS,
+    };
+    let mut seed = 0x8e51_a3c9u32;
+    for width in 1..=MAX_DIAGONALS {
+        let mut flat = vec![0; 17 * width];
+        let last = (width - 1).min(50);
+        for row in flat.chunks_exact_mut(width) {
+            for c in &mut row[..=last] {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                *c = (seed as i32) >> 3;
+            }
+        }
+        let e0s = [(-20 - 7 * last as i32).max(-266); 17];
+        let batch = CpuReferenceGpuBackend
+            .carry_collapse_witness(&flat, &e0s, None, 16_384, width, true)
+            .unwrap();
+        let rows: Vec<_> = flat.chunks_exact(width).collect();
+        let ir =
+            build_carry_collapse_witness_borrowed(&rows, &e0s, 16_384, &batch.served_words, true)
+                .unwrap();
+        assert_matches_ir_witness(&batch, &ir);
+    }
+}

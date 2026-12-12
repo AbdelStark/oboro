@@ -97,7 +97,7 @@ pub(super) fn register_tiles(
             let time = std::time::Instant::now();
             check_cpu_registration(&anchor, tile, &salts)?;
             eprintln!(
-                "layer-zero Q CPU and GPU registration roots match, CPU check {:.2} s",
+                "layer-zero Q registration root matches CPU reconstruction, CPU check {:.2} s",
                 time.elapsed().as_secs_f64()
             );
         }

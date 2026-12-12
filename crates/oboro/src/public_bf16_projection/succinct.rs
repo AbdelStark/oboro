@@ -3,6 +3,7 @@
 //! served outputs, compact Circle-Ligerito witness commitments, unified rounding sumcheck, and
 //! `Q49-1r` binary fraction-tree GKR range proofs.
 
+use super::batched_obpo::{build_weight_opening_factors, WeightOpeningFactors};
 #[cfg(feature = "proving")]
 use super::obrs_packed::{encode_mu_sparse_compact_into, write_ext16_packed31, write_gkr_packed31};
 use super::obrs_packed::{
@@ -19,7 +20,7 @@ use super::*;
 use oboro_core::{transcript::round_error_up, ExtensionField, Sha512, WireCursor, WireLimits};
 #[cfg(feature = "proving")]
 use oboro_ir::native_fp::carry_collapse::{
-    build_carry_collapse_witness, prove_succinct_bf16_rounding, CarryCollapseWitness,
+    build_carry_collapse_witness_borrowed, prove_succinct_bf16_rounding, CarryCollapseWitness,
 };
 use oboro_ir::native_fp::carry_collapse::{
     build_eq_table_lsb, powers, verify_succinct_bf16_rounding, CarryRegime, FractionLayerProof,
@@ -35,10 +36,14 @@ use oboro_pcs::udr::require_policy3_security;
 use oboro_pcs::CircleFftPlan;
 use oboro_pcs::CompactL0Layout;
 
+pub mod windowed;
+
 const OBRY_MAGIC: [u8; 4] = *b"OBRY";
 const OBRS_MAGIC: [u8; 4] = *b"OBRS";
 const OBPO_MAGIC: [u8; 4] = *b"OBPO";
 const MAX_FRAME_BYTES: usize = 32 << 20;
+// Wide23 stores both limbs of every carry in addition to the residuals, top and aux.
+const MAX_WITNESS_COLS: usize = 2 * (MAX_CARRY_DEPTH - 1) + (MAX_CARRY_DEPTH - 1) / 2 + 2;
 const MAX_SPARSITY_ENTRIES: usize = RANGE16_TABLE_LEN;
 const MAX_SUCCINCT_POSITIONS: usize = MAX_SESSION_REPLIES * MAX_REPLY_COHORTS * 32;
 
@@ -155,7 +160,7 @@ pub fn succinct_projection_interactive_error(
 
     // Conservative witness algebraic degree: unified sumcheck + multi-point fold +
     // both binary fraction-tree GKR tables (depth <= 27 -> <= 1,161 rounds/tree) +
-    // table poles + partition witness rational denominator degree (<= 2^27).
+    // table poles, column RLC and both partition denominators (<= 2^27 each).
     let n = pos_bits + row_bits;
     let wit_deg = 5 * n
         + (MAX_CARRY_DEPTH as u32)
@@ -165,7 +170,8 @@ pub fn succinct_projection_interactive_error(
         + 65_535
         + 16_383
         + 2 * 1_161
-        + (MAX_LOOKUP_PARTITION_SIZE as u32);
+        + MAX_WITNESS_COLS as u32
+        + 2 * MAX_LOOKUP_PARTITION_SIZE as u32;
     let err_wit = composed_recursive_error::<F>(wit_levels, wit_deg)?;
     let total = round_error_up(err_weight + err_wit);
     require_policy3_security(total).map_err(VerifyError::from)?;
@@ -259,100 +265,27 @@ fn init_obpo3_transcript(
 /// accumulation, zero `Ext16*Ext16` muls per activation word) and 8-wide SoA `Ext16M31::outer_product_into`.
 pub(super) fn build_weight_opening_vectors(
     anchor: &Bf16ProjectionAnchor,
-    activations: &[Vec<u16>],
+    activations: &[impl AsRef<[u16]>],
     grids: &[Bf16DigitGrid],
     r_idx: &[F],
     z: F,
 ) -> Result<(Vec<F>, Vec<F>), OboroError> {
-    const MAX_I64_FOLD_POSITIONS: usize = 1_000_000;
-    const _: () = assert!(
-        MAX_I64_FOLD_POSITIONS as i128 * 2 * 127 * (oboro_core::M31_PRIME - 1) as i128
-            <= i64::MAX as i128
-    );
-    let row_bits = anchor.row_bits()? as usize;
-    let lo_bits = anchor.low_output_bits as usize;
-    let pos_bits = activations.len().next_power_of_two().ilog2() as usize;
-    if r_idx.len() != row_bits + pos_bits {
-        return Err(invalid(
-            "r_idx length disagrees with tile row and position bits",
-        ));
-    }
-    let lo = build_eq_table_lsb(&r_idx[..lo_bits]);
-    let hi = build_eq_table_lsb(&r_idx[lo_bits..row_bits]);
-    let pos_eq = build_eq_table_lsb(&r_idx[row_bits..]);
+    Ok(expand_weight_factors(build_weight_opening_factors(
+        anchor,
+        activations,
+        grids,
+        r_idx,
+        z,
+    )?))
+}
 
-    let dw = anchor.weight_grid.len();
-    let dx_max = grids.iter().map(|g| g.len()).max().unwrap_or(1);
-    let z_pows = powers(z, dw + dx_max);
-    let mut rows = vec![F::ZERO; dw.next_power_of_two() * hi.len()];
-    F::outer_product_into(&z_pows[..dw], &hi, &mut rows[..dw * hi.len()]);
-
-    let k = anchor.k;
-    let k_pow2 = k.next_power_of_two();
-    let mut input = vec![F::ZERO; k_pow2];
-    let pos_items: Vec<(F, &[u16], Bf16DigitGrid)> = pos_eq
-        .iter()
-        .zip(activations)
-        .zip(grids)
-        .map(|((&peq, x), &grid)| (peq, x.as_slice(), grid))
-        .collect();
-    if pos_items.len() <= MAX_I64_FOLD_POSITIONS {
-        let workers = if cfg!(miri) || pos_items.len() < 16 {
-            1
-        } else {
-            std::thread::available_parallelism()
-                .map_or(1, |n| n.get())
-                .min(16)
-                .min(pos_items.len() / 8)
-                .max(1)
-        };
-        let acc: Vec<[i64; 16]> = if workers <= 1 {
-            let mut local = vec![[0i64; 16]; k];
-            super::joint::fold_activations_tiled(&mut local, &pos_items, &z_pows)?;
-            local
-        } else {
-            let chunk = pos_items.len().div_ceil(workers);
-            let z_ref = &z_pows;
-            let parts: Vec<Vec<[i64; 16]>> = std::thread::scope(|scope| {
-                let handles: Vec<_> = pos_items
-                    .chunks(chunk)
-                    .map(|slice| {
-                        scope.spawn(move || -> Result<Vec<[i64; 16]>, OboroError> {
-                            let mut local = vec![[0i64; 16]; k];
-                            super::joint::fold_activations_tiled(&mut local, slice, z_ref)?;
-                            Ok(local)
-                        })
-                    })
-                    .collect();
-                handles
-                    .into_iter()
-                    .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
-                    .collect::<Result<Vec<_>, _>>()
-            })?;
-            let mut iter = parts.into_iter();
-            let mut merged = iter.next().unwrap_or_else(|| vec![[0i64; 16]; k]);
-            for part in iter {
-                for (dst, src) in merged.iter_mut().zip(part) {
-                    for j in 0..16 {
-                        dst[j] += src[j];
-                    }
-                }
-            }
-            merged
-        };
-        for (dst, limbs) in input[..k].iter_mut().zip(acc) {
-            *dst = F::from_m31_limbs(limbs.map(M31::from_i64));
-        }
-    } else {
-        for chunk in pos_items.chunks(MAX_I64_FOLD_POSITIONS) {
-            let mut local = vec![[0i64; 16]; k];
-            super::joint::fold_activations_tiled(&mut local, chunk, &z_pows)?;
-            for (dst, limbs) in input[..k].iter_mut().zip(local) {
-                *dst += F::from_m31_limbs(limbs.map(M31::from_i64));
-            }
-        }
-    }
-
+fn expand_weight_factors(factors: WeightOpeningFactors) -> (Vec<F>, Vec<F>) {
+    let WeightOpeningFactors {
+        rows,
+        outer: lo,
+        inner: input,
+    } = factors;
+    let k_pow2 = input.len();
     let mut cols = vec![F::ZERO; lo.len() * k_pow2];
     let op_workers = if cfg!(miri) || lo.len() < 4 || cols.len() < 8_192 {
         1
@@ -374,7 +307,7 @@ pub(super) fn build_weight_opening_vectors(
             }
         });
     }
-    Ok((rows, cols))
+    (rows, cols)
 }
 
 /// Builds a default Policy-3 (`<= 2^-360`) Circle-Ligerito witness PCS schedule for
@@ -518,228 +451,16 @@ pub struct WitnessCommitment {
     pub encoded_columns: Vec<Vec<M31>>,
 }
 
-/// Shared parallel `M31` witness matrix commitment:
-/// 1. Packs logical columns into physical `coeff_rows`.
-/// 2. Runs parallel `forward_eval_m31_batch8` into a flat row-major codeword buffer.
-/// 3. Runs L1-tiled parallel 8×64 transpose into flat column-major leaves and commits with
-///    `SaltedMerkleTree512::build_from_leaves` (`hash_salted_leaves_flat` + `hash_merkle_layer`).
-/// 4. Materializes `encoded_columns` in parallel chunks from the flat column buffer.
 #[cfg(feature = "proving")]
-pub(super) fn commit_m31_columns_matrix(
-    cols: &[&[M31]],
-    padded_rows: usize,
-    wit_levels: &[LigeritoLevelSpec],
-    wit_source_id: u32,
-    base_salts: Vec<[u8; 64]>,
-) -> Result<WitnessCommitment, OboroError> {
-    let num_cols = cols.len();
-    let n = padded_rows.ilog2() as usize;
-    let low_bits = wit_levels[0].log_cols as usize;
-    let high_bits = n.saturating_sub(low_bits);
-    let col_bits = num_cols.next_power_of_two().ilog2() as usize;
-    if wit_levels[0].log_rows as usize != col_bits + high_bits {
-        return Err(invalid(
-            "witness PCS log_rows disagrees with witness geometry",
-        ));
-    }
-    let h_len = 1usize << high_bits;
-    let phys_rows = (1usize << col_bits) * h_len;
-    let phys_cols = 1usize << low_bits;
-    let mut coeff_rows = vec![vec![M31::ZERO; phys_cols]; phys_rows];
-    for (c, col) in cols.iter().enumerate() {
-        for h in 0..h_len {
-            let dst = &mut coeff_rows[c * h_len + h];
-            let base = h << low_bits;
-            let take = padded_rows.saturating_sub(base).min(phys_cols);
-            dst[..take].copy_from_slice(&col[base..base + take]);
-        }
-    }
-    let depth = wit_levels[0].log_cols + wit_levels[0].blowup_bits;
-    let fft = CircleFftPlan::cached(depth).map_err(VerifyError::from)?;
-    let domain = fft.domain_size();
-    let active_rows = num_cols * h_len;
-
-    let workers = if cfg!(miri) || domain < 256 {
-        1
-    } else {
-        std::thread::available_parallelism()
-            .map_or(1, |w| w.get())
-            .min(16)
-    };
-
-    // 1. Parallel batch-8 Circle FFT encoding into flat row-major `row_evals[active_rows * domain]`.
-    let mut row_evals = vec![M31::ZERO; active_rows * domain];
-    let encode_row_chunk = |start_row: usize, dst_rows: &mut [M31]| -> Result<(), VerifyError> {
-        let count = dst_rows.len() / domain;
-        let mut r = 0usize;
-        if count >= 8 {
-            let mut batch = vec![M31::ZERO; 8 * domain];
-            while r + 8 <= count {
-                batch.fill(M31::ZERO);
-                for lane in 0..8 {
-                    let src = &coeff_rows[start_row + r + lane];
-                    batch[lane * domain..lane * domain + src.len()].copy_from_slice(src);
-                }
-                fft.forward_eval_m31_batch8(&mut batch)?;
-                dst_rows[r * domain..(r + 8) * domain].copy_from_slice(&batch);
-                r += 8;
-            }
-        }
-        while r < count {
-            fft.forward_eval_m31(
-                &coeff_rows[start_row + r],
-                &mut dst_rows[r * domain..(r + 1) * domain],
-            )?;
-            r += 1;
-        }
-        Ok(())
-    };
-
-    let fft_workers = workers.min(active_rows.div_ceil(8).max(1));
-    if fft_workers <= 1 {
-        encode_row_chunk(0, &mut row_evals)?;
-    } else {
-        let rows_per = active_rows.div_ceil(fft_workers).div_ceil(8) * 8;
-        let coeff_ref = &coeff_rows;
-        let fft_ref = &fft;
-        std::thread::scope(|scope| {
-            let handles: Vec<_> = row_evals
-                .chunks_mut(rows_per * domain)
-                .enumerate()
-                .map(|(ci, dst_rows)| {
-                    let start_row = ci * rows_per;
-                    scope.spawn(move || -> Result<(), VerifyError> {
-                        let count = dst_rows.len() / domain;
-                        let mut r = 0usize;
-                        if count >= 8 {
-                            let mut batch = vec![M31::ZERO; 8 * domain];
-                            while r + 8 <= count {
-                                batch.fill(M31::ZERO);
-                                for lane in 0..8 {
-                                    let src = &coeff_ref[start_row + r + lane];
-                                    batch[lane * domain..lane * domain + src.len()]
-                                        .copy_from_slice(src);
-                                }
-                                fft_ref.forward_eval_m31_batch8(&mut batch)?;
-                                dst_rows[r * domain..(r + 8) * domain].copy_from_slice(&batch);
-                                r += 8;
-                            }
-                        }
-                        while r < count {
-                            fft_ref.forward_eval_m31(
-                                &coeff_ref[start_row + r],
-                                &mut dst_rows[r * domain..(r + 1) * domain],
-                            )?;
-                            r += 1;
-                        }
-                        Ok(())
-                    })
-                })
-                .collect();
-            for h in handles {
-                h.join().unwrap_or_else(|e| std::panic::resume_unwind(e))?;
-            }
-            Ok::<(), VerifyError>(())
-        })
-        .map_err(OboroError::from)?;
-    }
-
-    // 2. L1-tiled parallel transpose into flat column-major `flat_cols[domain * phys_rows]`.
-    let mut flat_cols = vec![M31::ZERO; domain * phys_rows];
-    let transpose_cols = |col_start: usize, dst_flat: &mut [M31]| {
-        let col_count = dst_flat.len() / phys_rows;
-        let mut r0 = 0usize;
-        while r0 < active_rows {
-            let r_end = (r0 + 8).min(active_rows);
-            let mut c0 = 0usize;
-            while c0 < col_count {
-                let c_end = (c0 + 64).min(col_count);
-                for r in r0..r_end {
-                    let src_row = &row_evals[r * domain + col_start..];
-                    for c in c0..c_end {
-                        dst_flat[c * phys_rows + r] = src_row[c];
-                    }
-                }
-                c0 = c_end;
-            }
-            r0 = r_end;
-        }
-    };
-    let tr_workers = workers.min((domain / 256).max(1));
-    if tr_workers <= 1 {
-        transpose_cols(0, &mut flat_cols);
-    } else {
-        let cols_per = domain.div_ceil(tr_workers);
-        std::thread::scope(|scope| {
-            for (ci, dst_flat) in flat_cols.chunks_mut(cols_per * phys_rows).enumerate() {
-                let col_start = ci * cols_per;
-                scope.spawn(move || transpose_cols(col_start, dst_flat));
-            }
-        });
-    }
-    drop(row_evals);
-
-    // 3. Flat 4-way AVX2 multi-threaded Merkle tree commitment (zero Vec<Vec> pointer chasing).
-    let tree = SaltedMerkleTree512::build_from_leaves(
-        wit_source_id,
-        domain,
-        phys_rows,
-        base_salts,
-        |id, rows, salts, leaves| {
-            oboro_pcs::merkle_q44::hash_salted_leaves_flat(id, rows, 0, &flat_cols, salts, leaves);
-            Ok::<(), oboro_pcs::MerkleError>(())
-        },
-        |prev, next| {
-            oboro_pcs::merkle_q44::hash_merkle_layer(prev, next);
-            Ok::<(), oboro_pcs::MerkleError>(())
-        },
-    )
-    .map_err(VerifyError::from)?;
-
-    // 4. Materialize `encoded_columns` in parallel chunks from contiguous `flat_cols`.
-    let encoded_columns: Vec<Vec<M31>> = if tr_workers <= 1 {
-        flat_cols
-            .chunks_exact(phys_rows)
-            .map(|c| c.to_vec())
-            .collect()
-    } else {
-        let cols_per = domain.div_ceil(tr_workers);
-        let chunks: Vec<Vec<Vec<M31>>> = std::thread::scope(|scope| {
-            let handles: Vec<_> = flat_cols
-                .chunks(cols_per * phys_rows)
-                .map(|flat_chunk| {
-                    scope.spawn(move || {
-                        flat_chunk
-                            .chunks_exact(phys_rows)
-                            .map(|c| c.to_vec())
-                            .collect::<Vec<Vec<M31>>>()
-                    })
-                })
-                .collect();
-            handles
-                .into_iter()
-                .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
-                .collect()
-        });
-        let mut out = Vec::with_capacity(domain);
-        for part in chunks {
-            out.extend(part);
-        }
-        out
-    };
-
-    Ok(WitnessCommitment {
-        coeff_rows,
-        tree,
-        encoded_columns,
-    })
-}
+mod witness;
+#[cfg(feature = "proving")]
+pub(super) use witness::{commit_m31_columns_matrix, WitnessSource};
 
 /// Folds `coeff_rows` against `row_weights` in parallel across column tiles using wrap-free
 /// 4-product `u64` Mersenne accumulation (`4 * (p-1)^2 < 2^64`).
 #[cfg(feature = "proving")]
 pub(super) fn fold_witness_coeff_rows(
-    coeff_rows: &[Vec<M31>],
+    coeff_rows: &[impl AsRef<[M31]>],
     row_weights: &[F],
     phys_cols: usize,
 ) -> Vec<F> {
@@ -747,7 +468,7 @@ pub(super) fn fold_witness_coeff_rows(
         .iter()
         .zip(row_weights)
         .filter(|(_, &rw)| rw != F::ZERO)
-        .map(|(row, &rw)| (row.as_slice(), rw.to_m31_limbs().map(M31::value)))
+        .map(|(row, &rw)| (row.as_ref(), rw.to_m31_limbs().map(M31::value)))
         .collect();
     if active.is_empty() || phys_cols == 0 {
         return vec![F::ZERO; phys_cols];
@@ -757,26 +478,9 @@ pub(super) fn fold_witness_coeff_rows(
         for (off, out) in dst.iter_mut().enumerate() {
             let c = c0 + off;
             let mut total = [0u64; 16];
-            let mut rows_iter = active.chunks_exact(4);
-            for grp in &mut rows_iter {
+            for grp in active.chunks(4) {
                 let mut local = [0u64; 16];
                 for &(row, w) in grp {
-                    let v = u64::from(row[c].value());
-                    if v != 0 {
-                        for k in 0..16 {
-                            local[k] += v * u64::from(w[k]);
-                        }
-                    }
-                }
-                for k in 0..16 {
-                    let s = local[k];
-                    total[k] += (s & mask) + ((s >> 31) & mask) + (s >> 62);
-                }
-            }
-            let rem = rows_iter.remainder();
-            if !rem.is_empty() {
-                let mut local = [0u64; 16];
-                for &(row, w) in rem {
                     let v = u64::from(row[c].value());
                     if v != 0 {
                         for k in 0..16 {
@@ -1014,14 +718,9 @@ pub fn decode_obrs_v1<'a>(
     if flags.contains(RegimeFlags::ZK_TV0) {
         return Err(VerifyError::ConfidentialProfileUnavailable.into());
     }
-    if !(2..=MAX_CARRY_DEPTH).contains(&carry_depth) || u_limbs > (carry_depth - 1) / 2 {
-        return Err(invalid("OBRS carry_depth or u_limbs out of range"));
-    }
     let live_rows = cur.read_u32()? as usize;
     let k_width = cur.read_u32()? as usize;
-    if live_rows == 0 || live_rows > MAX_LOOKUP_PARTITION_SIZE {
-        return Err(invalid("OBRS live_rows out of range"));
-    }
+    regime.lookup_lengths(live_rows, carry_depth, u_limbs)?;
     if !(1..=MAX_NATIVE_DOT_LEN).contains(&k_width) {
         return Err(invalid("OBRS k_width outside 1..=16384"));
     }
@@ -1074,7 +773,7 @@ pub fn decode_obrs_v1<'a>(
         }
         Ok(out)
     };
-    let max_cols = 2 * MAX_CARRY_DEPTH + 4;
+    let max_cols = MAX_WITNESS_COLS;
     let col_evals_at_s = read_vec_f(&mut cur, max_cols)?;
     let range16_gkr = read_gkr(&mut cur)?;
     let col_evals_at_lut16 = read_vec_f(&mut cur, max_cols)?;
@@ -1145,18 +844,43 @@ pub fn encode_obrs_v2(
     wit_pcs: &PublicRecursiveProof<F>,
     limits: &WireLimits,
 ) -> Result<Vec<u8>, OboroError> {
+    let payload = encode_rounding_prefix(
+        proof,
+        v_w,
+        flags,
+        limits.max_obp_bytes.min(MAX_FRAME_BYTES),
+        write_gkr_packed31,
+    )?;
+    finish_obrs(
+        2,
+        payload,
+        wit_levels,
+        wit_source_ids,
+        wit_l0_layout,
+        wit_pcs,
+        limits,
+    )
+}
+
+#[cfg(feature = "proving")]
+fn encode_rounding_prefix<R>(
+    proof: &SuccinctRoundingProof<R>,
+    v_w: F,
+    flags: RegimeFlags,
+    cap: usize,
+    write_tree: impl Fn(&R, &mut Vec<u8>) -> Result<(), OboroError>,
+) -> Result<Vec<u8>, OboroError> {
     if flags.contains(RegimeFlags::ZK_TV0) {
         return Err(VerifyError::ConfidentialProfileUnavailable.into());
     }
-    let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
-    let max_cols = 2 * MAX_CARRY_DEPTH + 4;
+    let max_cols = MAX_WITNESS_COLS;
     if proof.unified_rounds.len() > 30
         || proof.fold_rounds.len() > 30
         || proof.col_evals_at_s.len() > max_cols
         || proof.col_evals_at_lut16.len() > max_cols
         || proof.col_evals_at_lut14.len() > max_cols
     {
-        return Err(invalid("OBRS v2 algebraic vector count exceeds wire bound"));
+        return Err(invalid("OBRS algebraic vector count exceeds wire bound"));
     }
     let mut payload = vec![
         proof.regime as u8,
@@ -1198,11 +922,11 @@ pub fn encode_obrs_v2(
             write_ext16_packed31(v, &mut payload);
         }
     }
-    write_gkr_packed31(&proof.range16_gkr, &mut payload)?;
+    write_tree(&proof.range16_gkr, &mut payload)?;
     match &proof.range14_gkr {
         Some(gkr14) => {
             payload.push(1);
-            write_gkr_packed31(gkr14, &mut payload)?;
+            write_tree(gkr14, &mut payload)?;
         }
         None => payload.push(0),
     }
@@ -1217,6 +941,20 @@ pub fn encode_obrs_v2(
         }
     }
 
+    Ok(payload)
+}
+
+#[cfg(feature = "proving")]
+fn finish_obrs(
+    version: u8,
+    mut payload: Vec<u8>,
+    wit_levels: &[LigeritoLevelSpec],
+    wit_source_ids: &[u32],
+    wit_l0_layout: CompactL0Layout,
+    wit_pcs: &PublicRecursiveProof<F>,
+    limits: &WireLimits,
+) -> Result<Vec<u8>, OboroError> {
+    let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
     check_size(HEADER_BYTES + payload.len() + 4, cap)?;
     let nested = WireLimits {
         max_obp_bytes: cap - HEADER_BYTES - payload.len() - 4,
@@ -1236,7 +974,7 @@ pub fn encode_obrs_v2(
     let pcs_len = payload.len() - body_start;
     payload[len_at..len_at + 4].copy_from_slice(&(pcs_len as u32).to_le_bytes());
 
-    let mut frame = begin_frame(OBRS_MAGIC, 2, payload.len(), cap)?;
+    let mut frame = begin_frame(OBRS_MAGIC, version, payload.len(), cap)?;
     frame.extend_from_slice(&payload);
     Ok(frame)
 }
@@ -1248,8 +986,29 @@ pub fn decode_obrs_v2<'a>(
 ) -> Result<(RegimeFlags, F, SuccinctRoundingProof, &'a [u8]), OboroError> {
     let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
     let mut cur = open_frame(bytes, OBRS_MAGIC, 2, cap)?;
+    let (flags, v_w, proof) = decode_rounding_prefix(&mut cur, |c, _| read_gkr_packed31(c))?;
+    Ok((flags, v_w, proof, read_pcs_body(cur)?))
+}
+
+fn read_pcs_body(mut cur: WireCursor<'_>) -> Result<&[u8], OboroError> {
+    let pcs_len = cur.read_u32()? as usize;
+    if pcs_len == 0 || pcs_len != cur.remaining() {
+        return Err(invalid(
+            "OBRS witness PCS body length mismatch or trailing bytes",
+        ));
+    }
+    let pcs_body = cur.read_exact(pcs_len)?;
+    cur.ensure_empty(None)?;
+
+    Ok(pcs_body)
+}
+
+fn decode_rounding_prefix<R>(
+    cur: &mut WireCursor<'_>,
+    read_tree: impl Fn(&mut WireCursor<'_>, usize) -> Result<R, OboroError>,
+) -> Result<(RegimeFlags, F, SuccinctRoundingProof<R>), OboroError> {
     let regime = CarryRegime::from_u8(cur.read_u8()?)
-        .ok_or_else(|| invalid("unknown OBRS v2 carry regime byte"))?;
+        .ok_or_else(|| invalid("unknown OBRS carry regime byte"))?;
     let carry_depth = usize::from(cur.read_u8()?);
     let u_limbs = usize::from(cur.read_u8()?);
     let raw_flags = cur.read_u8()?;
@@ -1258,45 +1017,40 @@ pub fn decode_obrs_v2<'a>(
     if flags.contains(RegimeFlags::ZK_TV0) {
         return Err(VerifyError::ConfidentialProfileUnavailable.into());
     }
-    if !(2..=MAX_CARRY_DEPTH).contains(&carry_depth) || u_limbs > (carry_depth - 1) / 2 {
-        return Err(invalid("OBRS v2 carry_depth or u_limbs out of range"));
-    }
     let live_rows = cur.read_u32()? as usize;
     let k_width = cur.read_u32()? as usize;
-    if live_rows == 0 || live_rows > MAX_LOOKUP_PARTITION_SIZE {
-        return Err(invalid("OBRS v2 live_rows out of range"));
-    }
+    let (n16, n14) = regime.lookup_lengths(live_rows, carry_depth, u_limbs)?;
     if !(1..=MAX_NATIVE_DOT_LEN).contains(&k_width) {
-        return Err(invalid("OBRS v2 k_width outside 1..=16384"));
+        return Err(invalid("OBRS k_width outside 1..=16384"));
     }
     let wit_root = cur.read_digest512()?;
     let mu_stack_root = cur.read_digest512()?;
-    let v_w = read_ext16_packed31(&mut cur)?;
+    let v_w = read_ext16_packed31(cur)?;
 
     let max_tot = MAX_LOOKUP_PARTITION_SIZE as u64;
-    let mu_16_sparse = read_mu_sparse_compact(&mut cur, RANGE16_TABLE_LEN, max_tot)?;
-    let mu_14_sparse = read_mu_sparse_compact(&mut cur, RANGE14_TABLE_LEN, max_tot)?;
+    let mu_16_sparse = read_mu_sparse_compact(cur, RANGE16_TABLE_LEN, max_tot)?;
+    let mu_14_sparse = read_mu_sparse_compact(cur, RANGE14_TABLE_LEN, max_tot)?;
 
     let unified_len = usize::from(cur.read_u8()?);
     if unified_len > 30 || cur.remaining() < unified_len.saturating_mul(4 * EXT16_PACKED_BYTES) {
         return Err(invalid(
-            "OBRS v2 unified sumcheck depth exceeds 30 or remaining bytes",
+            "OBRS unified sumcheck depth exceeds 30 or remaining bytes",
         ));
     }
     let mut unified_rounds = Vec::with_capacity(unified_len);
     for _ in 0..unified_len {
         unified_rounds.push([
-            read_ext16_packed31(&mut cur)?,
-            read_ext16_packed31(&mut cur)?,
-            read_ext16_packed31(&mut cur)?,
-            read_ext16_packed31(&mut cur)?,
+            read_ext16_packed31(cur)?,
+            read_ext16_packed31(cur)?,
+            read_ext16_packed31(cur)?,
+            read_ext16_packed31(cur)?,
         ]);
     }
     let read_vec_f31 = |cur: &mut WireCursor<'_>, max_len: usize| -> Result<Vec<F>, OboroError> {
         let len = usize::from(cur.read_u8()?);
         if len > max_len || cur.remaining() < len.saturating_mul(EXT16_PACKED_BYTES) {
             return Err(invalid(
-                "OBRS v2 scalar vector exceeds bound or remaining bytes",
+                "OBRS scalar vector exceeds bound or remaining bytes",
             ));
         }
         let mut out = Vec::with_capacity(len);
@@ -1305,41 +1059,32 @@ pub fn decode_obrs_v2<'a>(
         }
         Ok(out)
     };
-    let max_cols = 2 * MAX_CARRY_DEPTH + 4;
-    let col_evals_at_s = read_vec_f31(&mut cur, max_cols)?;
-    let col_evals_at_lut16 = read_vec_f31(&mut cur, max_cols)?;
-    let range16_gkr = read_gkr_packed31(&mut cur)?;
+    let max_cols = MAX_WITNESS_COLS;
+    let col_evals_at_s = read_vec_f31(cur, max_cols)?;
+    let col_evals_at_lut16 = read_vec_f31(cur, max_cols)?;
+    let range16_gkr = read_tree(cur, n16)?;
     let has_r14 = cur.read_u8()?;
     let range14_gkr = match has_r14 {
         0 => None,
-        1 => Some(read_gkr_packed31(&mut cur)?),
-        _ => return Err(invalid("invalid OBRS v2 range14 presence tag")),
+        1 => Some(read_tree(cur, n14)?),
+        _ => return Err(invalid("invalid OBRS range14 presence tag")),
     };
-    let col_evals_at_lut14 = read_vec_f31(&mut cur, max_cols)?;
+    let col_evals_at_lut14 = read_vec_f31(cur, max_cols)?;
 
     let fold_len = usize::from(cur.read_u8()?);
     if fold_len > 30 || cur.remaining() < fold_len.saturating_mul(3 * EXT16_PACKED_BYTES) {
         return Err(invalid(
-            "OBRS v2 fold sumcheck depth exceeds 30 or remaining bytes",
+            "OBRS fold sumcheck depth exceeds 30 or remaining bytes",
         ));
     }
     let mut fold_rounds = Vec::with_capacity(fold_len);
     for _ in 0..fold_len {
         fold_rounds.push([
-            read_ext16_packed31(&mut cur)?,
-            read_ext16_packed31(&mut cur)?,
-            read_ext16_packed31(&mut cur)?,
+            read_ext16_packed31(cur)?,
+            read_ext16_packed31(cur)?,
+            read_ext16_packed31(cur)?,
         ]);
     }
-
-    let pcs_len = cur.read_u32()? as usize;
-    if pcs_len == 0 || pcs_len != cur.remaining() {
-        return Err(invalid(
-            "OBRS v2 witness PCS body length mismatch or trailing bytes",
-        ));
-    }
-    let pcs_body = cur.read_exact(pcs_len)?;
-    cur.ensure_empty(None)?;
 
     Ok((
         flags,
@@ -1362,7 +1107,6 @@ pub fn decode_obrs_v2<'a>(
             col_evals_at_lut14,
             fold_rounds,
         },
-        pcs_body,
     ))
 }
 
@@ -1391,11 +1135,11 @@ fn expand_served_for_tile(
 }
 
 /// One cohort slice of a multi-cohort Stage A session tile statement (up to 32 positions).
-pub struct SuccinctSessionCohort<'a> {
+pub struct SuccinctSessionCohort<'a, Y = Vec<u16>, D = Vec<i32>> {
     pub context: PublicProjectionContext,
     pub activations: &'a [Vec<u16>],
-    pub served_outputs: &'a [Vec<u16>],
-    pub diagonals: &'a [Vec<i32>],
+    pub served_outputs: &'a [Y],
+    pub diagonals: &'a [D],
 }
 
 /// One cohort slice supplied to the Stage A session verifier (Pass 2, zero diagonals).
@@ -1461,17 +1205,240 @@ pub fn session_obry_digest(cohort_digests: &[[u8; 64]]) -> [u8; 64] {
     h.finalize()
 }
 
+fn session_flags(replies: usize) -> RegimeFlags {
+    let bits = if replies > 1 { RegimeFlags::B_SYNC } else { 0 };
+    RegimeFlags::from_bits_checked(bits).expect("public Stage A")
+}
+
+fn check_cohorts(
+    replies: usize,
+    mut sizes: impl ExactSizeIterator<Item = usize>,
+    limits: &WireLimits,
+) -> Result<(), OboroError> {
+    let max = 32.min(usize::from(limits.max_batch_size));
+    if !(1..=MAX_SESSION_REPLIES.min(usize::from(limits.max_batch_size))).contains(&replies)
+        || !(replies..=replies * MAX_REPLY_COHORTS).contains(&sizes.len())
+        || sizes.any(|n| !(1..=max).contains(&n))
+    {
+        return Err(invalid(
+            "invalid succinct session reply, cohort or position count",
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(feature = "proving")]
+pub(super) fn build_witness_rows<'a>(
+    stride: usize,
+    k: usize,
+    grids: &[(i32, usize)],
+    rows: impl ExactSizeIterator<Item = (usize, &'a [u16], &'a [i32])>,
+    force_wide23: bool,
+) -> Result<(CarryCollapseWitness, Vec<u16>), OboroError> {
+    with_witness_rows(stride, grids, rows, |diagonals, exponents, words| {
+        build_carry_collapse_witness_borrowed(diagonals, exponents, k, words, force_wide23)
+    })
+}
+
+#[cfg(feature = "proving")]
+fn with_witness_rows<'a, T>(
+    stride: usize,
+    grids: &[(i32, usize)],
+    rows: impl ExactSizeIterator<Item = (usize, &'a [u16], &'a [i32])>,
+    build: impl FnOnce(&[&[i32]], &[i32], &[u16]) -> Result<T, oboro_ir::IrError>,
+) -> Result<(T, Vec<u16>), OboroError> {
+    use oboro_ir::native_fp::carry_collapse::MAX_DIAGONALS;
+    let live = stride
+        .checked_mul(grids.len())
+        .ok_or_else(|| invalid("witness shape overflow"))?;
+    if live > MAX_LOOKUP_PARTITION_SIZE / 4 || grids.len() != rows.len() {
+        return Err(invalid("invalid witness partition dimensions"));
+    }
+    let mut diagonals = Vec::with_capacity(live);
+    let mut words = Vec::with_capacity(live);
+    let mut exponents = Vec::with_capacity(live);
+    let zero = [0i32; MAX_DIAGONALS];
+    for ((n, y, values), &(e0, width)) in rows.zip(grids) {
+        if n > stride
+            || !(1..=MAX_DIAGONALS).contains(&width)
+            || values.len() != n * width
+            || y.len() != n
+        {
+            return Err(invalid("diagonal or served row extent differs from tile"));
+        }
+        let end = words.len() + stride;
+        words.extend_from_slice(y);
+        words.resize(end, 0);
+        exponents.resize(end, e0);
+        diagonals.extend(values.chunks_exact(width));
+        diagonals.resize(end, &zero[..width]);
+    }
+    let witness = build(&diagonals, &exponents, &words)?;
+    Ok((witness, words))
+}
+
+#[cfg(feature = "proving")]
+pub(super) fn tile_witness(
+    anchor: &Bf16ProjectionAnchor,
+    grids: &[(i32, usize)],
+    served: &[impl AsRef<[u16]>],
+    sums: &[impl AsRef<[i32]>],
+    force_wide23: bool,
+) -> Result<(CarryCollapseWitness, Vec<u16>), OboroError> {
+    if served.len() != sums.len() {
+        return Err(invalid("diagonal and served position counts differ"));
+    }
+    let rows = served
+        .iter()
+        .zip(sums)
+        .map(|(y, d)| (anchor.rows, y.as_ref(), d.as_ref()));
+    build_witness_rows(
+        anchor.rows.next_power_of_two(),
+        anchor.k,
+        grids,
+        rows,
+        force_wide23,
+    )
+}
+
+struct SessionInputs<'a> {
+    activations: Vec<&'a [u16]>,
+    grids: Vec<Bf16DigitGrid>,
+    hc: [u8; 64],
+    hy: [u8; 64],
+}
+
+#[cfg(feature = "proving")]
+struct PreparedTile<'a> {
+    inputs: SessionInputs<'a>,
+    served: Vec<&'a [u16]>,
+    diagonals: Vec<&'a [i32]>,
+    obry_frames: Vec<Vec<u8>>,
+}
+
 impl Bf16ProjectionAnchor {
+    fn session_inputs<'a>(
+        &self,
+        replies: usize,
+        cohorts: impl Iterator<Item = (PublicProjectionContext, &'a [Vec<u16>])>,
+        outputs: &[[u8; 64]],
+    ) -> Result<SessionInputs<'a>, OboroError> {
+        let mut activations = Vec::new();
+        let mut grids = Vec::new();
+        let mut entries = Vec::with_capacity(outputs.len());
+        for (context, acts) in cohorts {
+            let start = grids.len();
+            for x in acts {
+                if x.len() != self.k {
+                    return Err(invalid(
+                        "succinct session activation width differs from tile",
+                    ));
+                }
+                grids.push(Bf16DigitGrid::from_words(x)?);
+                activations.push(x.as_slice());
+            }
+            entries.push((context, acts, start..grids.len()));
+        }
+        let contexts: Vec<_> = entries
+            .into_iter()
+            .map(|(ctx, x, r)| (ctx, x, &grids[r]))
+            .collect();
+        let hc = session_context_digest(self, replies, &contexts);
+        Ok(SessionInputs {
+            activations,
+            grids,
+            hc,
+            hy: session_obry_digest(outputs),
+        })
+    }
+
+    #[cfg(feature = "proving")]
+    fn prepare_tile<'a, Y: AsRef<[u16]>, D: AsRef<[i32]>>(
+        &self,
+        cohorts: &[SuccinctSessionCohort<'a, Y, D>],
+        replies: usize,
+        limits: &WireLimits,
+    ) -> Result<PreparedTile<'a>, OboroError> {
+        self.validate_portable(limits)?;
+        check_cohorts(replies, cohorts.iter().map(|c| c.activations.len()), limits)?;
+        let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
+        let mut obry_frames = Vec::with_capacity(cohorts.len());
+        let mut digests = Vec::with_capacity(cohorts.len());
+        let mut served = Vec::new();
+        let mut diagonals = Vec::new();
+        for c in cohorts {
+            if c.activations.len() != c.served_outputs.len()
+                || c.activations.len() != c.diagonals.len()
+            {
+                return Err(invalid("succinct session cohort length mismatch"));
+            }
+            let start = served.len();
+            served.extend(c.served_outputs.iter().map(AsRef::as_ref));
+            diagonals.extend(c.diagonals.iter().map(AsRef::as_ref));
+            let mut frame = Vec::new();
+            super::obry_packed::encode_obry_rows_into(
+                served[start..].iter().copied(),
+                self.rows,
+                cap,
+                &mut frame,
+            )?;
+            digests.push(obry_v2_frame_digest(&frame));
+            obry_frames.push(frame);
+        }
+        let inputs = self.session_inputs(
+            replies,
+            cohorts.iter().map(|c| (c.context, c.activations)),
+            &digests,
+        )?;
+        Ok(PreparedTile {
+            inputs,
+            served,
+            diagonals,
+            obry_frames,
+        })
+    }
+
+    fn prepare_verification<'a>(
+        &self,
+        cohorts: &[SuccinctVerifyCohort<'a>],
+        replies: usize,
+        limits: &WireLimits,
+    ) -> Result<(SessionInputs<'a>, Vec<Vec<u16>>), OboroError> {
+        self.validate_portable(limits)?;
+        check_cohorts(replies, cohorts.iter().map(|c| c.activations.len()), limits)?;
+        let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
+        let mut served = Vec::new();
+        let mut digests = Vec::with_capacity(cohorts.len());
+        for c in cohorts {
+            super::wire::check_size(c.obry.len(), cap)?;
+            let digest = obry_v2_frame_digest(c.obry);
+            if digest != c.pinned_obry_digest {
+                return Err(invalid(
+                    "OBRY v2 frame changed between Pass-1 replay and Pass-2 opening",
+                ));
+            }
+            digests.push(digest);
+            served.extend(decode_obry_v2(c.obry, c.activations.len(), self.rows, cap)?);
+        }
+        let inputs = self.session_inputs(
+            replies,
+            cohorts.iter().map(|c| (c.context, c.activations)),
+            &digests,
+        )?;
+        Ok((inputs, served))
+    }
+
     #[cfg(feature = "proving")]
     #[allow(clippy::too_many_arguments)]
     fn prove_succinct_inner(
         &self,
         hc: [u8; 64],
         hy: [u8; 64],
-        activations: &[Vec<u16>],
+        replies: usize,
+        activations: &[impl AsRef<[u16]>],
         grids: &[Bf16DigitGrid],
-        served_outputs: &[Vec<u16>],
-        diagonals_per_position: &[Vec<i32>],
+        served_outputs: &[impl AsRef<[u16]>],
+        diagonals_per_position: &[impl AsRef<[i32]>],
         backend: &dyn GpuKernelBackend,
         packed_weights: &[i8],
         weight_tree: &SaltedMerkleTree512,
@@ -1486,37 +1453,34 @@ impl Bf16ProjectionAnchor {
     ) -> Result<(Vec<u8>, Vec<u8>), OboroError> {
         let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
         let nested = WireLimits {
-            max_obp_bytes: cap - HEADER_BYTES,
+            max_obp_bytes: cap
+                .checked_sub(HEADER_BYTES)
+                .ok_or_else(|| invalid("frame limit below header"))?,
             ..*limits
         };
         let w_l0_layout = self.validate_portable_compact(&nested)?;
 
-        let r_pow2 = self.rows.next_power_of_two();
-        let (flat_words, e0s, s_ps) =
-            expand_served_for_tile(served_outputs, self.rows, grids, self.weight_grid);
-        let mut flat_diags = Vec::with_capacity(flat_words.len());
-        for (pos_diags, &grid) in diagonals_per_position.iter().zip(grids) {
-            let width = self.weight_grid.len() + grid.len() - 1;
-            if pos_diags.len() != self.rows * width {
-                return Err(invalid("diagonal row count differs from tile rows * width"));
-            }
-            for row in pos_diags.chunks_exact(width) {
-                flat_diags.push(row.to_vec());
-            }
-            for _ in self.rows..r_pow2 {
-                flat_diags.push(vec![0i32; width]);
-            }
-        }
-
-        let witness =
-            build_carry_collapse_witness(&flat_diags, &e0s, self.k, &flat_words, force_wide23)?;
-        let oracle = PublicServedOutputOracle::from_served_words(
-            &flat_words,
-            &e0s,
-            self.k,
-            &s_ps,
+        let shape: Vec<_> = grids
+            .iter()
+            .map(|g| {
+                (
+                    self.weight_grid.exponent() + g.exponent(),
+                    self.weight_grid.len() + g.len() - 1,
+                )
+            })
+            .collect();
+        let (witness, _) = tile_witness(
+            self,
+            &shape,
+            served_outputs,
+            diagonals_per_position,
+            force_wide23,
+        )?;
+        let oracle = PublicServedOutputOracle::from_cells(
+            witness.live_rows,
             witness.u_limbs,
             witness.carry_depth,
+            witness.cells.clone(),
         )?;
         let wit_l0_layout = witness_compact_l0_layout(
             witness.committed_column_count(),
@@ -1531,11 +1495,17 @@ impl Bf16ProjectionAnchor {
             limits,
         )?;
 
-        let wit_commit =
-            commit_witness_matrix(&witness, wit_levels, wit_source_ids[0], wit_base_salts)?;
+        let wit_commit = WitnessSource::commit(
+            backend,
+            &witness.committed_columns(),
+            witness.padded_rows,
+            &wit_levels[0],
+            wit_source_ids[0],
+            wit_base_salts,
+        )?;
         let wit_root = wit_commit.tree.root();
 
-        let flags = RegimeFlags::from_bits_checked(0).expect("Stage A public flags");
+        let flags = session_flags(replies);
         let mut tr = init_succinct_transcript(self, &hc, &hy, activations.len(), flags)?;
 
         let mut weight_opening_data: Option<(Vec<F>, Vec<F>, Vec<F>)> = None;
@@ -1547,8 +1517,7 @@ impl Bf16ProjectionAnchor {
                             reason: "failed to construct weight opening vectors",
                         },
                     )?;
-                let folded = backend
-                    .tensor_core_split_gemv_ext16(&w_rows, packed_weights, w_cols.len())
+                let folded = checked_weight_gemv(backend, &w_rows, packed_weights, w_cols.len())
                     .map_err(|_| oboro_ir::IrError::InvalidCqis {
                         reason: "weight split GEMV failed",
                     })?;
@@ -1566,9 +1535,6 @@ impl Bf16ProjectionAnchor {
             wit_source_ids,
             limits,
         )?;
-        let phys_cols = 1usize << wit_levels[0].log_cols;
-        let wit_folded =
-            fold_witness_coeff_rows(&wit_commit.coeff_rows, &wit_row_weights, phys_cols);
         let wit_claim = PublicRecursiveClaim {
             levels: wit_levels,
             source_ids: wit_source_ids,
@@ -1578,13 +1544,7 @@ impl Bf16ProjectionAnchor {
             running_weights: &wit_col_weights,
             value: open_claim.value,
         };
-        let wit_pcs_proof = wit_claim.open(
-            &mut tr,
-            &wit_folded,
-            &wit_commit.tree,
-            &wit_commit.encoded_columns,
-            wit_successor_salts,
-        )?;
+        let wit_pcs_proof = wit_commit.open(&wit_claim, &mut tr, wit_successor_salts, backend)?;
         let obrs = encode_obrs_v2(
             &rounding_proof,
             v_w,
@@ -1608,16 +1568,15 @@ impl Bf16ProjectionAnchor {
             v_w,
             flags,
         )?;
-        let w_pcs_proof = self
-            .claim(&w_rows, &w_cols, v_w)
-            .open_selected_with_encoder(
-                &mut obpo_tr,
-                &w_folded,
-                weight_tree,
-                |indices| weight_source.select(indices),
-                weight_successor_salts,
-                |log, width, row| Ok(encode_circle_extension_rows(backend, log, width, row)?),
-            )?;
+        let w_pcs_proof = open_with_backend(
+            &self.claim(&w_rows, &w_cols, v_w),
+            &mut obpo_tr,
+            &w_folded,
+            weight_tree,
+            |indices| weight_source.select(indices),
+            weight_successor_salts,
+            backend,
+        )?;
         let mut obpo = begin_frame(OBPO_MAGIC, 3, 0, cap)?;
         w_pcs_proof.encode_compact_into(
             &self.levels,
@@ -1638,7 +1597,8 @@ impl Bf16ProjectionAnchor {
         &self,
         hc: [u8; 64],
         hy: [u8; 64],
-        activations: &[Vec<u16>],
+        replies: usize,
+        activations: &[impl AsRef<[u16]>],
         grids: &[Bf16DigitGrid],
         served_outputs: &[Vec<u16>],
         obrs: &[u8],
@@ -1650,8 +1610,14 @@ impl Bf16ProjectionAnchor {
         let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
         let w_l0_layout = self.validate_portable_compact(limits)?;
         let (flags, v_w, rounding_proof, wit_pcs_body) = decode_obrs_v2(obrs, limits)?;
+        if flags != session_flags(replies) {
+            return Err(invalid("OBRS flags disagree with the public reply batch"));
+        }
         let r_pow2 = self.rows.next_power_of_two();
-        let expected_live = activations.len() * r_pow2;
+        let expected_live = activations
+            .len()
+            .checked_mul(r_pow2)
+            .ok_or_else(|| invalid("rounding dimensions overflow"))?;
         if rounding_proof.live_rows != expected_live || rounding_proof.k_width != self.k {
             return Err(invalid(
                 "OBRS live_rows or k_width disagrees with tile statement",
@@ -1706,7 +1672,9 @@ impl Bf16ProjectionAnchor {
             value: open_claim.value,
         };
         let wit_nested = WireLimits {
-            max_obp_bytes: cap - HEADER_BYTES,
+            max_obp_bytes: cap
+                .checked_sub(HEADER_BYTES)
+                .ok_or_else(|| invalid("frame limit below header"))?,
             ..*limits
         };
         let verify_obpo = || -> Result<(), OboroError> {
@@ -1790,62 +1758,25 @@ impl Bf16ProjectionAnchor {
         force_wide23: bool,
         limits: &WireLimits,
     ) -> Result<SuccinctSessionTileReceipt, OboroError> {
-        self.validate_portable(limits)?;
-        if !(1..=MAX_SESSION_REPLIES).contains(&replies)
-            || cohorts.is_empty()
-            || cohorts.len() > replies * MAX_REPLY_COHORTS
-        {
-            return Err(invalid("invalid succinct session reply or cohort count"));
-        }
-        let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
-        let mut all_activations = Vec::new();
-        let mut all_grids = Vec::new();
-        let mut all_served = Vec::new();
-        let mut all_diags = Vec::new();
-        let mut per_cohort_grids: Vec<Vec<Bf16DigitGrid>> = Vec::with_capacity(cohorts.len());
-        let mut obry_frames = Vec::with_capacity(cohorts.len());
-        let mut obry_digests = Vec::with_capacity(cohorts.len());
-
-        for cohort in cohorts {
-            if cohort.activations.is_empty()
-                || cohort.activations.len() != cohort.served_outputs.len()
-                || cohort.activations.len() != cohort.diagonals.len()
-            {
-                return Err(invalid("succinct session cohort length mismatch"));
-            }
-            let mut c_grids = Vec::with_capacity(cohort.activations.len());
-            for x in cohort.activations {
-                if x.len() != self.k {
-                    return Err(invalid(
-                        "succinct session activation width differs from tile",
-                    ));
-                }
-                c_grids.push(Bf16DigitGrid::from_words(x)?);
-            }
-            let obry = encode_obry_v2(cohort.served_outputs, self.rows, cap)?;
-            obry_digests.push(obry_v2_frame_digest(&obry));
-            obry_frames.push(obry);
-            all_activations.extend(cohort.activations.iter().cloned());
-            all_served.extend(cohort.served_outputs.iter().cloned());
-            all_diags.extend(cohort.diagonals.iter().cloned());
-            all_grids.extend(c_grids.iter().copied());
-            per_cohort_grids.push(c_grids);
-        }
-
+        let PreparedTile {
+            inputs:
+                SessionInputs {
+                    activations: all_activations,
+                    grids: all_grids,
+                    hc,
+                    hy,
+                },
+            served: all_served,
+            diagonals: all_diags,
+            obry_frames,
+        } = self.prepare_tile(cohorts, replies, limits)?;
         succinct_projection_interactive_error(self, all_activations.len(), wit_levels)?;
         validate_recursive_geometry::<F>(wit_levels, wit_source_ids, SourceKind::M31, limits)?;
-
-        let ctx_slices: Vec<_> = cohorts
-            .iter()
-            .zip(&per_cohort_grids)
-            .map(|(c, g)| (c.context, c.activations, g.as_slice()))
-            .collect();
-        let hc = session_context_digest(self, replies, &ctx_slices);
-        let hy = session_obry_digest(&obry_digests);
 
         let (obrs, obpo) = self.prove_succinct_inner(
             hc,
             hy,
+            replies,
             &all_activations,
             &all_grids,
             &all_served,
@@ -1882,61 +1813,22 @@ impl Bf16ProjectionAnchor {
         wit_source_ids: &[u32],
         limits: &WireLimits,
     ) -> Result<(), OboroError> {
-        self.validate_portable(limits)?;
-        if !(1..=MAX_SESSION_REPLIES).contains(&replies)
-            || cohorts.is_empty()
-            || cohorts.len() > replies * MAX_REPLY_COHORTS
-        {
-            return Err(invalid("invalid succinct session reply or cohort count"));
-        }
-        let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
-        let mut all_activations = Vec::new();
-        let mut all_grids = Vec::new();
-        let mut all_served = Vec::new();
-        let mut per_cohort_grids: Vec<Vec<Bf16DigitGrid>> = Vec::with_capacity(cohorts.len());
-        let mut obry_digests = Vec::with_capacity(cohorts.len());
-
-        for cohort in cohorts {
-            if cohort.activations.is_empty() {
-                return Err(invalid("empty succinct session cohort"));
-            }
-            let actual_digest = obry_v2_frame_digest(cohort.obry);
-            if actual_digest != cohort.pinned_obry_digest {
-                return Err(invalid(
-                    "OBRY v2 frame changed between Pass-1 replay and Pass-2 opening",
-                ));
-            }
-            obry_digests.push(actual_digest);
-            let served = decode_obry_v2(cohort.obry, cohort.activations.len(), self.rows, cap)?;
-            let mut c_grids = Vec::with_capacity(cohort.activations.len());
-            for x in cohort.activations {
-                if x.len() != self.k {
-                    return Err(invalid(
-                        "succinct session activation width differs from tile",
-                    ));
-                }
-                c_grids.push(Bf16DigitGrid::from_words(x)?);
-            }
-            all_activations.extend(cohort.activations.iter().cloned());
-            all_served.extend(served);
-            all_grids.extend(c_grids.iter().copied());
-            per_cohort_grids.push(c_grids);
-        }
-
+        let (
+            SessionInputs {
+                activations: all_activations,
+                grids: all_grids,
+                hc,
+                hy,
+            },
+            all_served,
+        ) = self.prepare_verification(cohorts, replies, limits)?;
         succinct_projection_interactive_error(self, all_activations.len(), wit_levels)?;
         validate_recursive_geometry::<F>(wit_levels, wit_source_ids, SourceKind::M31, limits)?;
-
-        let ctx_slices: Vec<_> = cohorts
-            .iter()
-            .zip(&per_cohort_grids)
-            .map(|(c, g)| (c.context, c.activations, g.as_slice()))
-            .collect();
-        let hc = session_context_digest(self, replies, &ctx_slices);
-        let hy = session_obry_digest(&obry_digests);
 
         self.verify_succinct_inner(
             hc,
             hy,
+            replies,
             &all_activations,
             &all_grids,
             &all_served,
@@ -1999,6 +1891,7 @@ impl Bf16ProjectionAnchor {
         let (obrs, obpo) = self.prove_succinct_inner(
             hc,
             hy,
+            1,
             activations,
             &grids,
             served_outputs,
@@ -2064,6 +1957,7 @@ impl Bf16ProjectionAnchor {
         self.verify_succinct_inner(
             hc,
             hy,
+            1,
             activations,
             &grids,
             &served_outputs,
@@ -2260,27 +2154,13 @@ mod tests {
             .iter()
             .map(|x| Bf16DigitGrid::from_words(x).unwrap())
             .collect();
-        let (flat_words, e0s, _) =
-            expand_served_for_tile(&served, tile.anchor.rows, &grids, tile.anchor.weight_grid);
-        let r_pow2 = tile.anchor.rows.next_power_of_two();
-        let mut flat_diags = Vec::with_capacity(flat_words.len());
-        for (pos_d, &g) in diags.iter().zip(&grids) {
-            let width = tile.anchor.weight_grid.len() + g.len() - 1;
-            for r in pos_d.chunks_exact(width) {
-                flat_diags.push(r.to_vec());
-            }
-            for _ in tile.anchor.rows..r_pow2 {
-                flat_diags.push(vec![0i32; width]);
-            }
-        }
-        let preview = build_carry_collapse_witness(
-            &flat_diags,
-            &e0s,
-            tile.anchor.k,
-            &flat_words,
-            force_wide23,
-        )
-        .unwrap();
+        let wg = tile.anchor.weight_grid;
+        let shapes: Vec<_> = grids
+            .iter()
+            .map(|g| (wg.exponent() + g.exponent(), wg.len() + g.len() - 1))
+            .collect();
+        let (preview, _) =
+            tile_witness(&tile.anchor, &shapes, &served, &diags, force_wide23).unwrap();
         let (wit_levels, wit_source_ids) = default_witness_pcs_schedule(
             preview.committed_column_count(),
             preview.padded_rows,

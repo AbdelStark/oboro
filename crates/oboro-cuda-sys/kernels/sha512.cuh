@@ -35,14 +35,29 @@ __device__ __forceinline__ uint64_t rotr(uint64_t x, unsigned shift) {
     return (x >> shift) | (x << (64 - shift));
 }
 
-// With an unrolled round index, each lane's sixteen schedule words stay in registers.
+// Rotate through all eight working variables per unrolled group.
+template<unsigned Unroll, class NextWord>
+__device__ __forceinline__ void rounds(uint64_t (&state)[8], const NextWord &next_word) {
+    uint64_t a = state[0], b = state[1], c = state[2], d = state[3];
+    uint64_t e = state[4], f = state[5], g = state[6], h = state[7];
+    #pragma unroll Unroll
+    for (unsigned i = 0; i < 80; ++i) {
+        const uint64_t sum1 = rotr(e, 14) ^ rotr(e, 18) ^ rotr(e, 41);
+        const uint64_t t1 = h + sum1 + ((e & f) ^ (~e & g)) + constants[i] + next_word(i);
+        const uint64_t sum0 = rotr(a, 28) ^ rotr(a, 34) ^ rotr(a, 39);
+        const uint64_t t2 = sum0 + ((a & b) ^ (a & c) ^ (b & c));
+        h = g; g = f; f = e; e = d + t1;
+        d = c; c = b; b = a; a = t1 + t2;
+    }
+    state[0] += a; state[1] += b; state[2] += c; state[3] += d;
+    state[4] += e; state[5] += f; state[6] += g; state[7] += h;
+}
+
+// Fully unroll nonconstant schedules so all 16 words stay in registers.
 template<class ReadWord>
 __device__ __forceinline__ void compress(uint64_t (&state)[8], const ReadWord &word) {
     uint64_t w[16];
-    uint64_t a = state[0], b = state[1], c = state[2], d = state[3];
-    uint64_t e = state[4], f = state[5], g = state[6], h = state[7];
-    #pragma unroll
-    for (unsigned i = 0; i < 80; ++i) {
+    rounds<80>(state, [&](unsigned i) {
         const unsigned j = i & 15;
         if (i < 16) {
             w[j] = word(i);
@@ -51,15 +66,8 @@ __device__ __forceinline__ void compress(uint64_t (&state)[8], const ReadWord &w
             w[j] += (rotr(x, 1) ^ rotr(x, 8) ^ (x >> 7))
                   + w[(i - 7) & 15] + (rotr(y, 19) ^ rotr(y, 61) ^ (y >> 6));
         }
-        const uint64_t sum1 = rotr(e, 14) ^ rotr(e, 18) ^ rotr(e, 41);
-        const uint64_t t1 = h + sum1 + ((e & f) ^ (~e & g)) + constants[i] + w[j];
-        const uint64_t sum0 = rotr(a, 28) ^ rotr(a, 34) ^ rotr(a, 39);
-        const uint64_t t2 = sum0 + ((a & b) ^ (a & c) ^ (b & c));
-        h = g; g = f; f = e; e = d + t1;
-        d = c; c = b; b = a; a = t1 + t2;
-    }
-    state[0] += a; state[1] += b; state[2] += c; state[3] += d;
-    state[4] += e; state[5] += f; state[6] += g; state[7] += h;
+        return w[j];
+    });
 }
 
 template<class ReadByte>
@@ -156,6 +164,63 @@ __device__ __forceinline__ void compress_vzp_header_words(
 }
 
 } // namespace oboro_sha512
+
+// RFC-0017 L0. A thread owns one column across all row tiles. Between
+// launches out holds the chaining state in big-endian digest order. Every
+// non-final tile ends at a SHA-512 block boundary (32 M31 words). The final
+// tile supplies the dyadic zero rows and the FIPS suffix, exactly once.
+extern "C" __global__ __launch_bounds__(128) void oboro_sha512_witness_tile_sm90(
+    const uint32_t *tile, const uint32_t *salts, uint32_t *out, uint32_t source,
+    uint32_t rows, uint32_t n, uint32_t first, uint32_t active, uint32_t live) {
+    using namespace oboro_sha512;
+    const uint32_t col = blockIdx.x * blockDim.x + threadIdx.x;
+    if (col >= n) return;
+    if (!rows || (rows & (rows - 1u)) || live > rows || first >= live ||
+        !active || active > live - first || (first & 31u) ||
+        (active != live - first && (active & 31u))) {
+        asm volatile("trap;");
+        return;
+    }
+    uint32_t *digest = out + 16ull * col;
+    uint64_t state[8];
+    if (first == 0) {
+        begin(state);
+        compress_vzp_header_words(state, source, rows, col, salts + 16ull * col);
+    } else {
+        #pragma unroll
+        for (unsigned i = 0; i < 8; ++i) state[i] = be64_from_words(digest, i);
+    }
+
+    const bool last = first + active == live;
+    const uint32_t words = last ? rows - first : active;
+    // rows is dyadic. Its tail is empty or at most 16 cells, so the
+    // length always fits in the same block as the padding bit.
+    for (uint32_t base = 0; base < words + static_cast<unsigned>(last); base += 32u) {
+        // A complete implicit block has an all-zero SHA-512 schedule.
+        // The public row counts decide this. Every live word is still checked,
+        // and the evolving chaining state still goes through all 80 rounds.
+        if (base >= active && words - base >= 32u) {
+            rounds<8>(state, [](unsigned) -> uint64_t { return 0; });
+            continue;
+        }
+        compress(state, [&](unsigned i) -> uint64_t {
+            if (i == 15u && base + 32u > words) return 1024ull + 32ull * rows;
+            const auto part = [&](unsigned r) -> uint32_t {
+                if (r >= active) return r == words ? 0x80000000u : 0u;
+                const uint32_t value = tile[static_cast<uint64_t>(r) * n + col];
+                if (value >= m31_prime) asm volatile("trap;");
+                return swap32(value);
+            };
+            const uint32_t r = base + 2u * i;
+            return (static_cast<uint64_t>(part(r)) << 32) | part(r + 1u);
+        });
+    }
+    #pragma unroll
+    for (unsigned i = 0; i < 8; ++i) {
+        digest[2u * i] = swap32(static_cast<uint32_t>(state[i] >> 32));
+        digest[2u * i + 1u] = swap32(static_cast<uint32_t>(state[i]));
+    }
+}
 
 // Cell (column c, row r) is columns[c * col_stride + r * row_stride]: (rows, 1)
 // for flattened columns, (1, n) for a row-major codeword of width n.
@@ -408,7 +473,8 @@ extern "C" __global__ __launch_bounds__(128) void oboro_sha512_leaves_sm90(
 //   node offset `total_in - (total_in >> s)` for Q44 authentication path openings, while
 //   eliminating all intermediate HBM reads and cutting kernel launches 4x-6x.
 // Zero thread divergence around __syncthreads(); SMEM wiped before CTA exit.
-extern "C" __global__ __launch_bounds__(128) void oboro_sha512_subtree_sm90(
+// Target two resident CTAs so ptxas can keep the message schedule in registers.
+extern "C" __global__ __launch_bounds__(128, 2) void oboro_sha512_subtree_sm90(
     const uint8_t *in_nodes, uint8_t *out, uint32_t num_subtrees,
     uint32_t levels, uint32_t emit_all_levels) {
     using namespace oboro_sha512;

@@ -5,9 +5,9 @@ The outputs have the layout of llama31-l1-batch.py --sequential-requests. Each
 projection input and output is written once into a device buffer laid out like
 the capture file. The host only writes, hashes and records it. A projection
 output whose binary64 enclosure crosses a BF16 rounding boundary is resolved on
-the device on the exact product lattice. An attention context the device cannot
-certify sends the whole decode step through a replay that recomputes that
-context with the host oracle.
+the device on the exact product lattice. Attention uses the same lattice for
+uncertain dots and softmax midpoints. A remaining unresolved flag triggers
+host-oracle replay of the affected prefill chunk or decode step.
 """
 
 import argparse
@@ -50,8 +50,37 @@ def configured_prefill_chunks():
     )
 
 
-# Projections of one layer that share an input run as one fused matrix.
-GROUPS = ((0, 1, 2), (3,), (4, 5), (6,))
+# Projections that share an input run together. Q/K/V, O, Gate/Up, Down,
+# then one final vocabulary matrix.
+GROUP_SIZES = (3, 1, 2, 1) * 32 + (1,)
+
+
+def _projection_weights(torch, kernels, stream, raw, slots, group_sizes):
+    """Consume projection tensors in slot order and validate all row norms once."""
+    weights, row_l2 = {}, {}
+    norms = torch.empty(sum(r for _, _, r in slots), dtype=torch.float64, device="cuda")
+    offset = first = 0
+    for count in group_sizes:
+        matrices = []
+        for name, k, rows in slots[first:first + count]:
+            w = raw.pop(name)
+            if (
+                w.dtype != torch.int16 or not w.is_cuda or w.shape != (rows, k)
+                or not w.is_contiguous() or w.data_ptr() % 16
+            ):
+                raise ValueError(f"invalid projection tensor {name}")
+            matrices.append(w)
+        w = matrices[0] if count == 1 else torch.cat(matrices)
+        l2 = norms.narrow(0, offset, len(w))
+        kernels.row_l2(ptr(w), w.shape[1], w.shape[1], len(w), 1.0, ptr(l2), stream)
+        weights[first], row_l2[first] = w, l2
+        offset += len(w)
+        first += count
+    # A nonfinite BF16 operand forces +Inf in its upward L2 norm. Finite
+    # rows of at most 16384 words have norm < 2^135, well inside binary64.
+    if offset != len(norms) or not torch.isfinite(norms).all().item():
+        raise ValueError("nonfinite model weight")
+    return weights, row_l2
 
 
 class Kernels:
@@ -208,23 +237,10 @@ class Graph:
         def words(a):
             return torch.from_numpy(np.array(a, dtype=np.uint16).view(np.int16)).to(dev)
 
-        # Keyed by the first slot of each group; rows follow slot order.
-        self.weights, self.row_l2 = {}, {}
-        groups = [(7 * layer + g[0], g) for layer in range(32) for g in GROUPS]
-        groups.append((len(SLOTS) - 1, (0,)))
-        nonfinite = torch.zeros((), dtype=torch.bool, device=dev)
-        for first, group in groups:
-            names = [SLOTS[first + i - group[0]][0] for i in group]
-            w = torch.cat([model.raw.pop(n) for n in names])
-            nonfinite |= ((w & 0x7F80) == 0x7F80).any()
-            self.weights[first] = w
-            # Upward-rounded L2 norm via explicit __dadd_ru + __dsqrt_ru GPU kernel (never RN).
-            l2 = torch.empty(len(w), dtype=torch.float64, device=dev)
-            self.k.row_l2(ptr(w), w.shape[1], w.shape[1], len(w), 1.0, ptr(l2), self.stream)
-            self.row_l2[first] = l2
-        if bool(nonfinite.item()):
-            raise ValueError("nonfinite model weight")
-        self.launches = len(groups)
+        self.weights, self.row_l2 = _projection_weights(
+            torch, kernels, self.stream, model.raw, SLOTS, GROUP_SIZES
+        )
+        self.launches = len(GROUP_SIZES)
         self.requests = requests
         self.prefill_slab_rows = 1024
         self.ozaki_max_t = requests * PREFILL
@@ -351,8 +367,8 @@ class Graph:
         return out0
 
     def project_swiglu_decode(self, cap, base, x_l2_ready=False):
-        """Fused Gate + Up + SiLU*Up decode GEMV with 2-stage cp.async SMEM, inline exact lattice
-        fallback, and direct capture writes to Gate, Up, and Down-input slots."""
+        """Fused Gate + Up + SiLU*Up with inline exact lattice fallback and
+        direct capture writes to Gate, Up, and Down-input slots."""
         first = base + 4
         _, k, r_half = SLOTS[first]
         x = self.x(cap, first)
@@ -474,8 +490,8 @@ class Graph:
         r = len(w)
         ys = [self.y(cap, slot) for slot in range(first, first + count)]
         if decode:
-            # 2-stage cp.async SMEM decode GEMV with upward-rounded L2 enclosure,
-            # inline exact 2^-266 lattice fallback, and direct 1..3-slot capture scatter.
+            # Five-way FP64 MMA on Hopper or general cp.async decode. Both use
+            # an upward L2 enclosure, exact lattice fallback and direct scatter.
             if not x_l2_ready:
                 self.k.row_l2(ptr(x), x.stride(0), k, t, 1.0, ptr(self.x_l2), self.stream)
             self.k.gemv_scatter_l2(

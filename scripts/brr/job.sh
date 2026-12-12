@@ -58,7 +58,9 @@ for n in "${!arms[@]}"; do
         vars+=("${words[0]}")
         words=("${words[@]:1}")
     done
-    env "${vars[@]}" bash "$script_dir/e2e.sh" "$PWD" "$model_dir" "$venv_dir" "$prompts" \
+    # Retain only one SHA-512 pin per wire format in this job's first fresh work dir.
+    env "${vars[@]}" OBORO_BRR_PARITY_DIR="${work_root}/brr-e2e-${SLURM_JOB_ID:-manual}-0" \
+        bash "$script_dir/e2e.sh" "$PWD" "$model_dir" "$venv_dir" "$prompts" \
         "$work" "${words[@]}"
 
     # Optionally keep one real group .tar (e.g. for Bet 4 empirical entropy analysis)

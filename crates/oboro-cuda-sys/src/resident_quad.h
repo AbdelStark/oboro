@@ -1,0 +1,137 @@
+// One immutable W and two ping-pong regions. Denote the number of fields
+// in all windows by T. Round zero has A = [eq:T, W:T], B = [scratch:T].
+// The first fold writes both tables into B. Every later write to A fits
+// in its first T/2 fields, leaving W intact for the post-gamma opening.
+enum quad_op { QUAD_BUILD, QUAD_ROUND, QUAD_TERMINALS, QUAD_COMBINE };
+
+struct quad_layout {
+    uint32_t rows, low, high;
+    size_t controls, table;
+};
+
+static size_t quad_plan(const uint32_t shape[3], struct quad_layout *p) {
+    if (!shape) return 0;
+    uint32_t d = shape[0], windows = shape[1], cols = shape[2];
+    if (!d || d > 21u || !windows || windows > 20u || !cols || cols > 197u) return 0;
+    p->rows = 1u << d;
+    uint32_t low = (d + 1u) / 2u;
+    if (low < 7u) low = d < 7u ? d : 7u;
+    p->low = 1u << low;
+    p->high = p->rows / p->low;
+    p->controls = 64ull * (cols + 3u * windows * (p->low + p->high));
+    p->table = 64ull * windows * p->rows;
+    // The alternate buffer also stages one window of unpadded M31 columns.
+    size_t stage = 4ull * cols * p->rows;
+    return p->controls + 2u * p->table + (stage > p->table ? stage : p->table);
+}
+
+size_t oboro_hopper_quad_bytes(const uint32_t shape[3]) {
+    struct quad_layout p;
+    return quad_plan(shape, &p);
+}
+
+int oboro_hopper_quad(void *handle, CUdeviceptr *base, size_t capacity,
+                      const uint32_t shape[3], uint32_t op, uint32_t round,
+                      const uint32_t *layout, size_t window_count,
+                      const uint32_t *const *columns, size_t col_count,
+                      const uint32_t *input, size_t input_fields,
+                      uint32_t *out, size_t out_fields, void *ticket, account_change account) {
+    struct session *s = handle;
+    struct quad_layout p;
+    if (!s || !base || !capacity || !ticket || !account || quad_plan(shape, &p) != capacity ||
+        (op == QUAD_BUILD) != (*base == 0) || (input_fields && !input) ||
+        (out_fields && !out) || (op != QUAD_BUILD && (window_count || col_count))) return LAUNCH;
+    const uint32_t d = shape[0], windows = shape[1], cols = shape[2];
+    switch (op) {
+    case QUAD_BUILD: {
+        if (round || !layout || window_count != windows || !columns || out_fields) return LAUNCH;
+        size_t count = 0, fields = cols;
+        for (unsigned w = 0; w < windows; ++w) {
+            uint32_t c = layout[2u * w], terms = layout[2u * w + 1u];
+            if (!c || c > cols || terms < 2u || terms > 3u) return LAUNCH;
+            count += c;
+            fields += terms * (p.low + p.high);
+        }
+        if (count != col_count || fields != input_fields) return LAUNCH;
+        for (size_t i = 0; i < count; ++i) if (!columns[i]) return LAUNCH;
+        break;
+    }
+    case QUAD_ROUND:
+        if (round >= d || input_fields != (size_t)(round != 0) || out_fields != 2u * windows)
+            return LAUNCH;
+        break;
+    case QUAD_TERMINALS:
+        if (round != d || input_fields != 1u || out_fields != windows) return LAUNCH;
+        break;
+    case QUAD_COMBINE:
+        if (round != d || !out_fields || out_fields > p.rows || p.rows % out_fields ||
+            input_fields != windows * (p.rows / out_fields)) return LAUNCH;
+        break;
+    default:
+        return LAUNCH;
+    }
+
+    CUcontext previous;
+    int result = push_context(s, &previous);
+    if (result != OK) return result;
+    if (op == QUAD_BUILD) {
+        result = resident_allocate(s, base, capacity, ticket, account);
+        if (result != OK) goto done;
+    }
+    result = LAUNCH;
+    CUdeviceptr controls = *base, a = controls + p.controls;
+    CUdeviceptr original = a + p.table, b = original + p.table;
+    CUdeviceptr read_from = controls;
+    CUdeviceptr upload = op == QUAD_COMBINE ? b : controls;
+    // The round accumulator is cleared before launch. The previous
+    // challenge occupies the next field, within the retired controls.
+    if (op == QUAD_ROUND && round) upload += 128ull * windows;
+    if (input_fields && s->h2d(upload, input, 64ull * input_fields) != CUDA_SUCCESS) goto done;
+
+    if (op == QUAD_BUILD) {
+        CUdeviceptr low = controls + 64ull * cols;
+        size_t col = 0, pitch = 4ull * p.rows;
+        for (unsigned w = 0; w < windows; ++w) {
+            uint32_t count = layout[2u * w], terms = layout[2u * w + 1u];
+            CUdeviceptr eq = a + 64ull * w * p.rows, batched = original + 64ull * w * p.rows;
+            CUdeviceptr high = low + 64ull * terms * p.low;
+            for (unsigned j = 0; j < count; ++j) {
+                if (s->h2d(b + pitch * j, columns[col++], pitch) != CUDA_SUCCESS) goto done;
+            }
+            void *batch[] = { &b, &controls, &batched, &p.rows, &count };
+            void *mix[] = { &low, &high, &eq, &p.low, &p.high, &terms };
+            if (launch(s, s->cc_quad_columns, (p.rows + 31u) / 32u, 128, batch) != CUDA_SUCCESS ||
+                launch(s, s->cc_quad_mix, (p.rows + 127u) / 128u, 128, mix) != CUDA_SUCCESS)
+                goto done;
+            low = high + 64ull * terms * p.high;
+        }
+    } else if (op == QUAD_COMBINE) {
+        uint32_t width = (uint32_t)out_fields, height = 1u, terms = (uint32_t)input_fields;
+        void *mix[] = { &original, &b, &a, &width, &height, &terms };
+        if (launch(s, s->cc_quad_mix, (width + 127u) / 128u, 128, mix) != CUDA_SUCCESS) goto done;
+        read_from = a;
+    } else {
+        const uint32_t active = p.rows >> round;
+        CUdeviceptr dst = (round & 1u) ? b : a, src = (round & 1u) ? a : b;
+        if (op == QUAD_TERMINALS) {
+            if (resident_dispatch(s, CC_FOLD_EXT16, src, controls, dst, 2u * windows, active, 1)
+                != CUDA_SUCCESS) goto done;
+            read_from = dst + 64ull * windows * active;
+        } else {
+            uint32_t half = active / 2u, blocks = half < 1024u ? half : 1024u;
+            CUdeviceptr eq = round ? src : dst;
+            CUdeviceptr batched = eq + (round ? 128ull : 64ull) * windows * active;
+            CUdeviceptr bind = round ? upload : 0, folded = round ? dst : 0;
+            void *args[] = { &eq, &batched, &controls, &half, &bind, &folded };
+            if (s->clear(controls, 0, 64u * out_fields) != CUDA_SUCCESS ||
+                s->launch(s->cc_quad_round, blocks, windows, 1, 64, 1, 1, 0, NULL, args, NULL)
+                != CUDA_SUCCESS) goto done;
+        }
+    }
+    if (out_fields && s->d2h(out, read_from, 64u * out_fields) != CUDA_SUCCESS) goto done;
+    result = OK;
+done: {
+    int restored = restore(s, previous);
+    return restored != OK ? restored : result;
+}
+}

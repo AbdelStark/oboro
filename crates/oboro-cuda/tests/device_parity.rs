@@ -101,6 +101,8 @@ fn check_diagonals(gpu: &oboro_cuda::CudaKernelBackend) {
     for (rows, k, planes, digits) in [
         (1usize, 16, 1, vec![1]),
         (63, 48, 6, vec![3, 1, 5]),
+        (64, 32, 3, vec![7; 9]),
+        (65, 64, 4, vec![4; 16]),
         (65, 4096, 8, vec![2, 2, 4, 1, 3]),
         (200, 32, 5, vec![5; 40]),
     ] {
@@ -149,6 +151,17 @@ fn check_diagonal_bounds(backend: &dyn GpuKernelBackend) {
     assert!(backend
         .int8_diagonals(&w, k, 3, 1, &lanes, k, &[3, 0])
         .is_err());
+    assert!(backend
+        .int8_diagonals(&w, k, 3, 1, &lanes, k, &[usize::MAX, 4])
+        .is_err());
+    // At K=2^14 each pair of all-(-128) digit lanes contributes 2^28.
+    // Seven overlaps fit the direct epilogue, eight attain 2^31.
+    let k = 16_384;
+    let w = vec![i8::MIN; 8 * k];
+    let lanes = [vec![0; 8 * k], vec![1; k]].concat();
+    let sums = |planes| backend.int8_diagonals(&w[..planes * k], k, planes, 1, &lanes, k, &[8]);
+    assert_eq!(sums(7).unwrap()[6], 7 * (1 << 28));
+    assert!(sums(8).is_err());
 }
 
 #[test]

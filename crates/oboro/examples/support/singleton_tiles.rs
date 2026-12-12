@@ -1,5 +1,5 @@
 use oboro::core::secret::{EntropySource, OsCsprng};
-use oboro::core::WireLimits;
+use oboro::core::{Redacted, WireLimits};
 use oboro::cuda::{CpuReferenceGpuBackend, GpuKernelBackend};
 use oboro::prover::native_projection::{
     project_bf16_tile_with_backend, Bf16DigitSource, Bf16ResidentSource,
@@ -19,30 +19,31 @@ fn count(level: &oboro::pcs::LigeritoLevelSpec) -> usize {
     1usize << (level.log_cols + level.blowup_bits)
 }
 
-fn fresh_salts(rng: &mut OsCsprng, leaves: usize) -> Result<Vec<[u8; 64]>> {
-    let mut salts = vec![[0u8; 64]; leaves];
-    rng.fill_bytes(salts.as_flattened_mut())?;
-    Ok(salts)
+pub(super) fn salt_rng() -> Result<impl EntropySource> {
+    #[cfg(not(feature = "simd-sha512"))]
+    use oboro::core::sha512::ScalarSha512 as Compressor;
+    #[cfg(feature = "simd-sha512")]
+    use oboro_sha512_simd::RuntimeSha512 as Compressor;
+    Ok(OsCsprng::parallel_with_trusted_compressor::<Compressor>()?)
 }
 
 pub(super) fn successor_salts(anchor: &Bf16ProjectionAnchor) -> Result<Vec<Vec<[u8; 64]>>> {
-    let mut rng = OsCsprng::new()?;
-    anchor.levels[1..]
-        .iter()
-        .map(|l| fresh_salts(&mut rng, count(l)))
-        .collect()
+    Ok(oboro::prover::sample_salt_levels(
+        &mut salt_rng()?,
+        anchor.levels[1..].iter().map(count),
+    )?)
 }
 
 fn registered_salts(mut file: File, leaves: usize) -> Result<Vec<[u8; 64]>> {
     if file.metadata()?.len() != leaves as u64 * 64 {
         return Err("incorrect registered BF16 salt extent".into());
     }
-    let mut salts = vec![[0u8; 64]; leaves];
-    file.read_exact(salts.as_flattened_mut())?;
+    let mut salts = Redacted::new(vec![[0u8; 64]; leaves]);
+    file.read_exact(salts.expose_secret_mut().as_flattened_mut())?;
     if file.read(&mut [0u8; 1])? != 0 {
         return Err("trailing registered BF16 salt bytes".into());
     }
-    Ok(salts)
+    Ok(std::mem::take(salts.expose_secret_mut()))
 }
 
 fn persist_salts(path: &Path, salts: &[[u8; 64]]) -> Result<()> {
@@ -76,8 +77,11 @@ pub(super) fn register_tile(
     salt_path: &Path,
 ) -> Result<Bf16ProjectionAnchor> {
     check_tile(&template, raw_tile)?;
-    let salts = fresh_salts(&mut OsCsprng::new()?, count(&template.levels[0]))?;
-    persist_salts(salt_path, &salts)?;
+    let mut salts = Redacted::new(oboro::prover::sample_leaf_salts(
+        &mut salt_rng()?,
+        count(&template.levels[0]),
+    )?);
+    persist_salts(salt_path, salts.expose_secret())?;
     let source = Bf16ResidentSource::build(
         backend,
         raw_tile,
@@ -85,7 +89,7 @@ pub(super) fn register_tile(
         template.weight_grid,
         &template.levels[0],
         template.source_ids[0],
-        salts,
+        std::mem::take(salts.expose_secret_mut()),
     )?;
     template.root = source.tree.root();
     Ok(template)

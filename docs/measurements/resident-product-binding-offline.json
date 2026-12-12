@@ -1,0 +1,122 @@
+{
+  "schema_version": 1,
+  "kind": "rfc0018_product_round_fixed_challenge",
+  "date_utc": "2026-12-12",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "gpu_execution_verified": false,
+  "receipt_verified": false,
+  "gpu": null,
+  "job_id": null,
+  "baseline": "1b5e9ac82114ad184b584635d3f293944dda7c5f",
+  "baseline_evidence": "resident-product-suffix-offline.json",
+  "commit": "345de9a56925944c430c84767b1c5b2c3f8d0c25",
+  "invariant": "Write limb 4a+2b+c as T^(a+4b) i^c where i²=-1 and T^8=2+i. Entry (input,output) is the corresponding coefficient of the input basis vector times the fixed Fiat-Shamir challenge. Each of four groups of 16 lanes adds its matrix-vector product to the left child. The map is prepared once per CTA and wiped. Sixteen canonical products fit below 2^66 with exactly four products per u64 chunk before Acc96.",
+  "compiler": {
+    "node": "agent-dev-01",
+    "nvcc": "12.8.93",
+    "command": "cd crates/oboro-cuda-sys && for arch in 90a 100a 120 120a; do nvcc --cubin -O3 -gencode arch=compute_$arch,code=sm_$arch -Xptxas=-v,--warn-on-spills,--warn-on-local-memory-usage kernels/gemv.cu -o $OUT/$arch.cubin >$OUT/$arch.log 2>&1; done",
+    "gate": "check_report_for_arch in crates/oboro-cuda-sys/src/ptxas.rs on the baseline and candidate logs. Symbol byte sizes from readelf -W -s. Static bar.sync sites in nvcc --ptx -O3 -arch=sm_90a kernels/gemv.cu.",
+    "targets": ["sm_90a", "sm_100a", "sm_120", "sm_120a"],
+    "entry_counts": [52, 52, 52, 52],
+    "zero_stack_and_zero_spill_entry_counts": [52, 52, 52, 52],
+    "kernel": "oboro_cc_product_round_sm90",
+    "before": {
+      "registers": [56, 56, 56, 56],
+      "shared_bytes": 1728,
+      "symbol_bytes": [151936, 148608, 148352, 148352],
+      "ptx_bar_sync_sites_sm90a": 14
+    },
+    "after": {
+      "registers": [56, 56, 56, 56],
+      "shared_bytes": 2240,
+      "symbol_bytes": [124928, 121728, 121472, 121472],
+      "ptx_bar_sync_sites_sm90a": 13
+    }
+  },
+  "host_checks": {
+    "host": "agent-dev-01, Ubuntu 24.04, AMD EPYC-Milan, 16 logical CPUs, GCC 13.3.0, rustc 1.100.1",
+    "commands": [
+      "python3 -m unittest -v scripts.tests.test_gpu_resident_product",
+      "OBORO_CUDA_ARCH=sm_90a cargo clippy -j1 --locked --offline --all-targets --features cuda -p oboro-cuda -p oboro-cuda-sys -p oboro-prover -- -D warnings"
+    ],
+    "result": "Five product tests and clippy passed. Schoolbook checks cover all 256 basis pairs, a 16*(p-1)^2 result in limb 15, every folded value, D and E from evaluations at 0,1,2, degenerate high factors, malformed limbs, repeated grid strides, uploads, downloads and failed wipe accounting.",
+    "sanitizers": "An isolated C++ harness using compile_surrogate ran h=1,2,4,16,1024 with a maximal challenge and maximal deltas, split into 256 CTAs at h=1024. ASan+UBSan and non-PIE TSan passed. GCC TSan initially failed at startup on an incompatible virtual address mapping. Retrying the non-PIE binary succeeded without changing host settings."
+  },
+  "derived_example": {
+    "evidence_class": "DerivedRoofline",
+    "measured_hardware_claims_permitted": false,
+    "model": "For N = 2^h and h >= 3, nonleaf binds consume N/4-h+1 quartets. The leaf consumes N/8-1 extension quartets after its M31 first bind. Final children use the unchanged separate fold.",
+    "n": 33554432,
+    "extension_quartets": 12582887,
+    "extension_fields": 50331548,
+    "per_quartet": {
+      "pointwise_products_before": 252,
+      "pointwise_products_after": 1024,
+      "toom_evaluations_removed": 4,
+      "single_lane_interpolations_removed": 4,
+      "cta_barriers_removed": 1
+    },
+    "host_device_transfer_bytes_added": 0,
+    "device_allocations_added": 0,
+    "limitation": "Scalar products increase and the challenge matrix costs initialization and 512 extra shared bytes per CTA. Smaller code and fewer barriers cannot establish a GPU speedup. Hardware arithmetic, synchronization and speed remain unverified.",
+    "modeled_warp_issues": {
+      "target": "sm_90a PTX only. Count oboro_cc_product_round_sm90 over every layer and every round except the first leaf message, which uses another kernel. Exclude tree construction, equality expansion, child folds and host work.",
+      "method": "Use nvcc --ptx -O3 -arch=sm_90a on both commits. Trace both 32-lane warps of each 64-thread CTA through the basic blocks, counting the instruction even for a single active lane. Assume immediate reconvergence, canonical inputs and a nonzero uncontended final CAS. Include setup, suffix scaling, reduction and wiping. At suffix width h use min(h,1024) CTAs. A split launch maps blocks to 256 high slices and assigns low index floor(block/256) with stride grid/256. At widths above 2048 use one- versus two-trip differences, checked at four and eight trips.",
+      "before": {
+        "all": 221114636827,
+        "active_lane_instructions": 1604740225971,
+        "warp_barriers": 253396376,
+        "mul_mad": 986535715,
+        "shared_memory": 10797004900,
+        "global_memory": 143284871,
+        "excluding_branches_moves_conversions_returns": 179403147348,
+        "charging_four_per_mul_mad_or_shared": 256465258672
+      },
+      "after": {
+        "all": 167156891065,
+        "active_lane_instructions": 1283525412928,
+        "warp_barriers": 228230602,
+        "mul_mad": 1187863955,
+        "shared_memory": 8745625775,
+        "global_memory": 143284871,
+        "excluding_branches_moves_conversions_returns": 134313968119,
+        "charging_four_per_mul_mad_or_shared": 196957360255
+      },
+      "caveat": "Compiler lowering, scheduling, cache behavior, synchronization cost and contention are outside this model. Counts are neither final machine instructions nor execution times.",
+      "modeled_reduction_percent": 24.4
+    }
+  },
+  "combined_test": {
+    "name": "resident_gkr::tests::device_unified_and_gkr_match_host_transcript",
+    "status": "passed",
+    "base": "fe297aaec4d62435db7c49c8025e61bcc5c34197",
+    "patches": [
+      "345de9a56925944c430c84767b1c5b2c3f8d0c25",
+      "746afd14b74e69933920edc6805cbcacfba40e9a"
+    ],
+    "integrated_header_sha512": "7dd6ae024f2dc8f1300a947a8a9f9df49f5de05b104fd1eba7d61b77117693c750817ee0c6901fed2784519e7ef29f0ded2d6a6319922805c6ddeac6c4a93769",
+    "method": "Resolve libcuda.so.1 from a private temporary directory created by scripts.tests.test_gpu_resident_quad.compile_surrogate for the test subprocess alone. The driver invokes the CUDA bodies on host threads. No GPU executes the compiled image.",
+    "command": "OBORO_CUDA_ARCH=sm_90a cargo test --release --offline --locked -j1 --features cuda -p oboro-prover --lib device_unified_and_gkr_match_host_transcript -- --ignored --nocapture --test-threads=1",
+    "resident_session_calls": 16,
+    "protocols": [
+      "RangeLookupGkrProof",
+      "ProductProof"
+    ],
+    "windows": [
+      "Narrow16",
+      "Wide23"
+    ],
+    "live_rows_per_window": 4093,
+    "padded_rows_per_window": 4096,
+    "sessions_per_protocol": {
+      "unified": 2,
+      "range16": 2,
+      "range14": 1,
+      "column_batches": 2,
+      "joint_fold": 1
+    },
+    "comparison": "Window proofs, weight values, opening and next transcript squeeze must equal the host proof. Independently contract all original committed columns to check all 512 low coefficients.",
+    "compiler_gate": "The integrated image also passed all four full ptxas gates with 52 entries, zero spills and the product resource figures reported above."
+  }
+}

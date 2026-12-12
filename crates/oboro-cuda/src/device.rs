@@ -159,6 +159,10 @@ impl CudaKernelBackend {
 }
 
 impl GpuKernelBackend for CudaKernelBackend {
+    fn prefers_streamed_circle_sources(&self) -> bool {
+        true
+    }
+
     fn tensor_core_split_gemv_ext12(
         &self,
         x: &[Ext12M31],
@@ -536,6 +540,38 @@ impl GpuKernelBackend for CudaKernelBackend {
         Ok(out.into_iter().map(M31::new).collect())
     }
 
+    fn circle_m31_strips_leaves(
+        &self,
+        source_id: u32,
+        strips: &[&[M31]],
+        salts: &[[u8; 64]],
+        out: &mut [[u8; 64]],
+    ) -> Result<(), CudaError> {
+        self.device
+            .witness_strips_leaves(source_id, strips, &forward_table(salts.len())?, salts, out)
+            .map_err(device_error)
+    }
+
+    fn circle_m31_strips_columns(
+        &self,
+        strips: &[&[M31]],
+        n: usize,
+        indices: &[usize],
+    ) -> Result<Vec<M31>, CudaError> {
+        let indices = indices
+            .iter()
+            .map(|&i| u32::try_from(i))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| CudaError::InvalidKernelShape {
+                reason: "invalid witness column index",
+            })?;
+        let words = self
+            .device
+            .witness_strips_columns(strips, &forward_table(n)?, &indices)
+            .map_err(device_error)?;
+        Ok(words.into_iter().map(M31::new).collect())
+    }
+
     fn carry_collapse_witness(
         &self,
         diagonals: &[i32],
@@ -798,6 +834,36 @@ impl GpuKernelBackend for CudaKernelBackend {
         Ok(out)
     }
 
+    fn evaluate_m31_columns(
+        &self,
+        columns: &[&[M31]],
+        points: &[&[Ext16M31]],
+    ) -> Result<Option<Vec<Vec<Ext16M31>>>, CudaError> {
+        let Some(factors) = crate::resident_quad::column_factors(columns, points)? else {
+            return Ok(None);
+        };
+        let words = 16 * columns.len() * points.len();
+        let mut raw = Redacted::new(reserved_vec(words)?);
+        raw.expose_secret_mut().resize(words, 0u32);
+        self.device
+            .cc_eval_m31_points(
+                columns,
+                factors.values.expose_secret(),
+                factors.width,
+                factors.height,
+                raw.expose_secret_mut(),
+            )
+            .map_err(device_error)?;
+        let mut out = reserved_vec(points.len())?;
+        for row in raw.expose_secret().chunks_exact(16 * columns.len()) {
+            let mut values = reserved_vec(columns.len())?;
+            values.resize(columns.len(), Ext16M31::ZERO);
+            words_into_ext16(row, &mut values)?;
+            out.push(values);
+        }
+        Ok(Some(out))
+    }
+
     fn carry_collapse_fold_ext16(
         &self,
         src: &[Ext16M31],
@@ -857,6 +923,80 @@ impl GpuKernelBackend for CudaKernelBackend {
         out.resize(dst_len, Ext16M31::ZERO);
         words_into_ext16(out_words.expose_secret(), &mut out)?;
         Ok(out)
+    }
+
+    fn quad_session(
+        &self,
+        windows: &[crate::QuadWindow<'_>],
+        col_powers: &[Ext16M31],
+        eta16: Ext16M31,
+        eta14: Ext16M31,
+    ) -> Result<Option<Box<dyn crate::QuadSession + '_>>, CudaError> {
+        let Some(n) =
+            crate::resident_quad::common_rows(windows, col_powers)?.filter(|&rows| rows >= 4096)
+        else {
+            return Ok(None);
+        };
+        let mut layout = reserved_vec(windows.len())?;
+        let mut columns = reserved_vec(windows.len() * col_powers.len())?;
+        for w in windows {
+            layout.push([w.columns.len() as u32, 2 + u32::from(w.lut14.is_some())]);
+            columns.extend_from_slice(w.columns);
+        }
+        let params = crate::resident_quad::controls(windows, col_powers, eta16, eta14)?;
+        let session = self
+            .device
+            .cc_quad_session(n.ilog2(), &layout, &columns, params.expose_secret())
+            .map_err(quad_error)?;
+        Ok(Some(Box::new(session)))
+    }
+
+    fn unified_session(
+        &self,
+        input: crate::UnifiedInput<'_>,
+    ) -> Result<Option<Box<dyn crate::UnifiedSession + '_>>, CudaError> {
+        input.validate()?;
+        // Pack only live rows. All padding, equality tables and extension
+        // witness tables are generated on the device.
+        let mut cells = Redacted::new(reserved_vec(input.cells.len())?);
+        cells
+            .expose_secret_mut()
+            .extend(input.cells.iter().map(|c| {
+                let [a, b, d] = c.l_digits.map(|digit| digit as u8);
+                let [lo, hi] = c.m_top.to_le_bytes();
+                [
+                    u32::from_le_bytes([c.l_start, a, b, d]),
+                    u32::from_le_bytes([c.u_top, c.mode, lo, hi]),
+                ]
+            }));
+        let cols = input.columns.len();
+        let mut columns = reserved_vec(cols)?;
+        let mut params = Redacted::new(reserved_vec(
+            2 * input.r.len() + input.z_pows.len() + cols + 1,
+        )?);
+        let controls = params.expose_secret_mut();
+        controls.extend_from_slice(input.r);
+        controls.extend_from_slice(input.tau);
+        controls.extend_from_slice(input.z_pows);
+        // The cubic witness prefix is [d_top, aux, d_limbs]. Permute only
+        // references and coefficients. No extra M31 matrix is assembled.
+        let u = input.u_limbs;
+        for i in [u, u + 1].into_iter().chain(0..u).chain(u + 2..cols) {
+            columns.push(input.columns[i]);
+            controls.push(input.linear[i]);
+        }
+        controls.push(input.bias);
+        let session = self
+            .device
+            .cc_unified_session(
+                cells.expose_secret(),
+                &columns,
+                controls,
+                input.z_pows.len(),
+                u,
+            )
+            .map_err(unified_error)?;
+        Ok(Some(Box::new(session)))
     }
 
     fn carry_collapse_unified_cubic_round0(
@@ -949,6 +1089,31 @@ impl GpuKernelBackend for CudaKernelBackend {
                 .map_err(device_error)?,
         );
         words_to_ext16_matrix::<6, 3>(raw.expose_secret())
+    }
+
+    fn product_session(
+        &self,
+        queries: &[M31],
+        padded_len: usize,
+        alpha: Ext16M31,
+    ) -> Result<Option<Box<dyn crate::ProductSession + '_>>, CudaError> {
+        let session = self
+            .device
+            .cc_product_session(queries, padded_len, alpha)
+            .map_err(gkr_error)?;
+        Ok(Some(Box::new(session)))
+    }
+
+    fn carry_collapse_gkr_session(
+        &self,
+        queries: &[M31],
+        alpha: Ext16M31,
+    ) -> Result<Option<Box<dyn crate::CarryCollapseGkrSession + '_>>, CudaError> {
+        let session = self
+            .device
+            .cc_gkr_session(queries, alpha)
+            .map_err(gkr_error)?;
+        Ok(Some(Box::new(session)))
     }
 
     fn carry_collapse_gkr_build_tree(
@@ -1207,7 +1372,9 @@ impl GpuKernelBackend for CudaKernelBackend {
 
 /// Forward twiddles of the canonical plan for a codeword of width `n`.
 fn forward_table(n: usize) -> Result<Vec<u32>, CudaError> {
-    let plan = CircleFftPlan::new(circle_merkle::circle_log(n, n)?)
+    // Both passes over a source use the same public coset. Reuse the
+    // bounded CPU plan cache instead of batch-inverting its twiddles again.
+    let plan = CircleFftPlan::cached(circle_merkle::circle_log(n, n)?)
         .map_err(circle_merkle::circle_error)?;
     Ok(plan.forward_twiddles().iter().map(|t| t.value()).collect())
 }
@@ -1379,6 +1546,108 @@ fn direct_error(error: oboro_cuda_sys::DirectReadError) -> CudaError {
     match error {
         DirectReadError::Io => CudaError::HostDmaTransferFailed,
         DirectReadError::Device(device) => device_error(device),
+    }
+}
+
+impl crate::QuadSession for oboro_cuda_sys::ResidentQuad<'_> {
+    fn round(&mut self, previous: Option<Ext16M31>) -> Result<Vec<[Ext16M31; 2]>, CudaError> {
+        self.round(previous).map_err(quad_error)
+    }
+
+    fn terminals(&mut self, last: Ext16M31) -> Result<Vec<Ext16M31>, CudaError> {
+        self.terminals(last).map_err(quad_error)
+    }
+
+    fn combine(&mut self, weights: &[Ext16M31]) -> Result<Vec<Ext16M31>, CudaError> {
+        self.combine(weights).map_err(quad_error)
+    }
+}
+
+fn quad_error(error: DeviceError) -> CudaError {
+    if error == DeviceError::Shape {
+        CudaError::InvalidKernelShape {
+            reason: "invalid resident multi-point fold input or operation order",
+        }
+    } else {
+        device_error(error)
+    }
+}
+
+impl crate::UnifiedSession for oboro_cuda_sys::ResidentUnified<'_> {
+    fn v_l(&self) -> Ext16M31 {
+        self.v_l()
+    }
+
+    fn round(&mut self) -> Result<[[Ext16M31; 3]; 5], CudaError> {
+        self.round().map_err(unified_error)
+    }
+
+    fn fold(&mut self, r: Ext16M31) -> Result<(), CudaError> {
+        self.fold(r).map_err(unified_error)
+    }
+
+    fn terminal(&mut self) -> Result<Vec<Ext16M31>, CudaError> {
+        self.terminal().map_err(unified_error)
+    }
+}
+
+fn unified_error(error: DeviceError) -> CudaError {
+    if error == DeviceError::Shape {
+        CudaError::InvalidKernelShape {
+            reason: "invalid resident unified input or operation order",
+        }
+    } else {
+        device_error(error)
+    }
+}
+
+impl crate::ProductSession for oboro_cuda_sys::ResidentProduct<'_> {
+    fn root(&self) -> Ext16M31 {
+        self.root()
+    }
+
+    fn begin_layer(&mut self, point_lsb: &[Ext16M31]) -> Result<(), CudaError> {
+        self.begin_layer(point_lsb).map_err(gkr_error)
+    }
+
+    fn round(&mut self, previous: Option<Ext16M31>) -> Result<[Ext16M31; 2], CudaError> {
+        self.round(previous).map_err(gkr_error)
+    }
+
+    fn children(&mut self, last: Option<Ext16M31>) -> Result<[Ext16M31; 2], CudaError> {
+        self.children(last).map_err(gkr_error)
+    }
+}
+
+impl crate::CarryCollapseGkrSession for oboro_cuda_sys::ResidentGkr<'_> {
+    fn root(&self) -> (Ext16M31, Ext16M31) {
+        self.root()
+    }
+
+    fn begin_layer(&mut self, point_lsb: &[Ext16M31], eta: Ext16M31) -> Result<(), CudaError> {
+        self.begin_layer(point_lsb, eta).map_err(gkr_error)
+    }
+
+    fn round(&mut self) -> Result<[Ext16M31; 3], CudaError> {
+        self.round().map_err(gkr_error)
+    }
+
+    fn fold(&mut self, r: Ext16M31) -> Result<(), CudaError> {
+        self.fold(r).map_err(gkr_error)
+    }
+
+    fn children(&mut self) -> Result<[(Ext16M31, Ext16M31); 2], CudaError> {
+        self.children().map_err(gkr_error)
+    }
+}
+
+fn gkr_error(error: DeviceError) -> CudaError {
+    if error == DeviceError::Shape {
+        CudaError::InvalidKernelShape {
+            reason: "invalid resident GKR shape or operation order",
+        }
+    } else {
+        device_error(error)
     }
 }
 

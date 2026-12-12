@@ -515,7 +515,7 @@ fn scaled_table() -> &'static [u16] {
     SCALED.get_or_init(|| (0..=0x7f7f).map(|w| scaled_score(w, HEAD)).collect())
 }
 
-// BF16 products are exact in binary64, even for subnormals. For n <= 1024
+// BF16 products are exact in binary64, even for subnormals. For n <= 16384
 // additions the usual forward error is at most gamma_n * sum(abs(products)),
 // gamma_n = n*u/(1-n*u), u = 2^-53. Four times n*EPSILON also covers
 // rounding the mass and the two endpoints. Midpoints can use the integer dot.
@@ -528,6 +528,40 @@ fn certified_word(sum: f64, mass: f64, terms: usize) -> Option<u16> {
     let lower = nearest(sum - margin).ok()?;
     let upper = nearest(sum + margin).ok()?;
     (lower == upper).then_some(lower)
+}
+
+/// Single-rounded public BF16 matrix-vector product for CPU capture.
+/// Use the same enclosure as attention. Unresolved cells (including
+/// cancellations and midpoints) go through the exact integer oracle.
+#[cfg(feature = "proving")]
+pub fn project_cpu(weights: &[u16], input: &[u16]) -> Result<Vec<u16>, NativeFpError> {
+    let k = input.len();
+    if !(1..=super::MAX_NATIVE_DOT_LEN).contains(&k) || weights.is_empty() || weights.len() % k != 0
+    {
+        return Err(NativeFpError::Shape);
+    }
+    finite_row(input, k)?;
+    let x: Vec<_> = input.iter().copied().map(widened).collect();
+    weights
+        .chunks_exact(k)
+        .map(|row| {
+            let exact = || bf16_dot(row, input).map(|d| d.bits);
+            if k % 8 != 0 {
+                return exact();
+            }
+            let mut sums = [0.0; 8];
+            let mut mass = [0.0; 8];
+            for (w, v) in row.chunks_exact(8).zip(x.chunks_exact(8)) {
+                for j in 0..8 {
+                    let t = widened(w[j]) * v[j];
+                    sums[j] += t;
+                    mass[j] += t.abs();
+                }
+            }
+            // Non-finite weights also force exact() and its typed rejection.
+            certified_word(sums.iter().sum(), mass.iter().sum(), k).map_or_else(exact, Ok)
+        })
+        .collect()
 }
 
 fn score_dot(query: &[u16], key: &[u16]) -> Result<u16, NativeFpError> {

@@ -91,6 +91,22 @@ impl Part {
             .ok_or_else(invalid)
     }
 
+    fn windowed(&self, cap: usize) -> io::Result<bool> {
+        let (start, size) = self.extent(&singleton_files::receipt_name(0, 0), cap)?;
+        if size < 5 {
+            return Err(invalid());
+        }
+        let mut file = self.file.lock().expect("archive reader");
+        file.seek(SeekFrom::Start(start))?;
+        let mut prefix = [0; 5];
+        file.read_exact(&mut prefix)?;
+        match &prefix {
+            b"OBRS\x06" => Ok(true),
+            b"OBPO\x04" | b"OBPO\x05" => Ok(false),
+            _ => Err(invalid()),
+        }
+    }
+
     fn read(&self, name: &str, cap: usize) -> io::Result<Vec<u8>> {
         let (start, size) = self.extent(name, cap)?;
         let mut file = self.file.lock().expect("archive reader");
@@ -121,9 +137,19 @@ impl<'a> Source<'a> {
 
 impl SingletonReceipts for Source<'_> {
     fn next_tile(&mut self, slot: u32, offset: u32) -> std::result::Result<Vec<u8>, OboroError> {
-        let buf = self
-            .part
-            .read(&singleton_files::receipt_name(slot, offset), self.cap)?;
+        self.next_bounded_tile(slot, offset, self.cap)
+    }
+
+    fn next_bounded_tile(
+        &mut self,
+        slot: u32,
+        offset: u32,
+        cap: usize,
+    ) -> std::result::Result<Vec<u8>, OboroError> {
+        let buf = self.part.read(
+            &singleton_files::receipt_name(slot, offset),
+            cap.min(self.cap),
+        )?;
         self.read.fetch_add(buf.len() as u64, Relaxed);
         self.tiles += 1;
         Ok(buf)
@@ -206,13 +232,20 @@ pub(super) fn verify(
         .zip(&embeddings)
         .map(|(request, rows)| (request, rows.as_slice()))
         .collect();
-    let checked = registry.verify_session(
-        &replies,
-        |b, g| Ok(Source::new(&groups[b][g], cap, &read)),
-        &mut openings,
-        &limits,
-    )?;
+    let open = |b: usize, g: usize| Ok(Source::new(&groups[b][g], cap, &read));
+    let (checked, interactive_bits) = if part.windowed(cap)? {
+        let (checked, budget) =
+            registry.verify_windowed_session(&replies, open, &mut openings, &limits)?;
+        (checked, budget.interactive_bits())
+    } else {
+        let bits = registry.session_interactive_bits(&requests.iter().collect::<Vec<_>>())?;
+        (
+            registry.verify_session(&replies, open, &mut openings, &limits)?,
+            bits,
+        )
+    };
     Ok(ReplyResult {
+        interactive_bits,
         checked,
         tiles: openings.tiles,
         opening_bytes: openings.read.load(Relaxed),
@@ -259,12 +292,27 @@ mod tests {
         let mut source = Source::new(&part, 6, &read);
         assert_eq!(part.read("emb-0.bin", 4).unwrap(), [5, 0, 7, 0]);
         assert!(part.read("emb-0.bin", 3).is_err());
+        assert!(source.next_bounded_tile(0, 0, 5).is_err());
         assert_eq!(source.next_tile(0, 0).unwrap(), b"claims");
         assert!(source.next_tile(0, 1).is_err());
         assert!(part.read("000-000000.obpr", 5).is_err());
         assert_eq!(read.load(Relaxed), 6);
         assert!(source.finish().is_err());
+        assert!(part.windowed(6).is_err());
         drop(part);
+        for (prefix, windowed) in [
+            (b"OBRS\x06", true),
+            (b"OBPO\x04", false),
+            (b"OBPO\x05", false),
+        ] {
+            let mut changed = tar.clone();
+            changed[1536..1541].copy_from_slice(prefix);
+            fs::write(&archive, changed).unwrap();
+            let part = open().unwrap();
+            assert_eq!(part.windowed(6).unwrap(), windowed);
+            assert!(part.windowed(5).is_err());
+        }
+        fs::write(&archive, &tar).unwrap();
 
         for (at, change) in [(0, b'1'), (15, b'!'), (16, 0), (16, 7), (19, 255)] {
             let mut changed = records.clone();

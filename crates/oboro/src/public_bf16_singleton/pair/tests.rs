@@ -564,3 +564,39 @@ fn cached_gqa4_sequence_matches_direct_causal_attention_and_trace() {
         assert_eq!(res.blocks[0], direct[pos].1, "resumed pos {pos}");
     }
 }
+
+#[test]
+#[cfg(feature = "proving")]
+fn cpu_projection_matches_integer_dots_at_ties_cancellation_and_extremes() {
+    let input = [0x3f80; 8];
+    let mut rows = [
+        [0x3f80, 0x3b80, 0, 0, 0, 0, 0, 0],
+        [0x3f81, 0x3b80, 0, 0, 0, 0, 0, 0],
+        [0x3f80, 0x3b80, 1, 0, 0, 0, 0, 0],
+        [0x7f7f, 0xff7f, 0x8001, 0, 0, 0, 0, 0],
+        [0x8000; 8],
+    ];
+    let got = super::project_cpu(rows.as_flattened(), &input).unwrap();
+    assert_eq!(got, [0x3f80, 0x3f82, 0x3f81, 0x8001, 0]);
+    rows[0][7] = 0xff80;
+    assert!(matches!(
+        super::project_cpu(rows.as_flattened(), &input),
+        Err(NativeFpError::NonFinite)
+    ));
+    for k in [3, 8, 24, 4096, 14336, 16384] {
+        let values = |n, b| {
+            (0..n)
+                .map(|i| {
+                    (0x3980 + ((i * b + i / 7) & 0x7ff)) as u16
+                        | if (i ^ b) & 1 == 0 { 0x8000 } else { 0 }
+                })
+                .collect::<Vec<_>>()
+        };
+        let w = values(17 * k, 13);
+        let x = values(k, 37);
+        let got = super::project_cpu(&w, &x).unwrap();
+        for (out, row) in got.iter().zip(w.chunks_exact(k)) {
+            assert_eq!(*out, bf16_dot(row, &x).unwrap().bits);
+        }
+    }
+}

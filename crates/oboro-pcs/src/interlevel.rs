@@ -84,6 +84,20 @@ pub struct PublicRecursiveProof<F> {
     pub terminal_opening: Q44OpeningBundle,
 }
 
+/// A nonterminal successor whose codeword need not be retained. Commit
+/// with the supplied per-column salts and source identity, then recover
+/// only the columns selected after the next root barrier. The opening
+/// rehashes them against this same tree before releasing any salts.
+pub trait DeferredSuccessor<E> {
+    fn commit(&self, source_id: u32, salts: Vec<[u8; 64]>) -> Result<SaltedMerkleTree512, E>;
+    fn select(&self, indices: &[usize]) -> Result<Vec<Vec<M31>>, E>;
+}
+
+enum SuccessorColumns<'a, E> {
+    Stored(Vec<Vec<M31>>),
+    Deferred(Box<dyn DeferredSuccessor<E> + 'a>),
+}
+
 /// Check the combined interactive Policy 3 budget, including the enclosing
 /// relation's polynomial identity of total degree `additional_degree` in F.
 pub fn require_composed_recursive_budget<F: ExtensionField>(
@@ -367,10 +381,40 @@ impl<F: ExtensionField> PublicRecursiveClaim<'_, F> {
         tr: &mut Transcript512,
         folded: &[F],
         tree: &SaltedMerkleTree512,
+        select: impl FnMut(&[usize]) -> Result<Vec<Vec<M31>>, E>,
+        successor_salts: Vec<Vec<[u8; 64]>>,
+        encode: impl FnMut(u32, usize, &[F]) -> Result<Vec<Vec<M31>>, E>,
+    ) -> Result<PublicRecursiveProof<F>, E> {
+        self.open_selected_with_sources(
+            tr,
+            folded,
+            tree,
+            select,
+            successor_salts,
+            encode,
+            |_, _| Ok(None),
+        )
+    }
+
+    /// As [`Self::open_selected_with_encoder`] with optional on-demand
+    /// columns for nonterminal successors. A source must own a snapshot of
+    /// the pre-reduction coefficients. `None` uses the ordinary full encoder.
+    #[allow(clippy::too_many_arguments)]
+    pub fn open_selected_with_sources<'a, E: From<VerifyError>>(
+        &self,
+        tr: &mut Transcript512,
+        folded: &[F],
+        tree: &SaltedMerkleTree512,
         mut select: impl FnMut(&[usize]) -> Result<Vec<Vec<M31>>, E>,
         successor_salts: Vec<Vec<[u8; 64]>>,
         mut encode: impl FnMut(u32, usize, &[F]) -> Result<Vec<Vec<M31>>, E>,
+        mut defer: impl FnMut(
+            &LigeritoLevelSpec,
+            &[F],
+        ) -> Result<Option<Box<dyn DeferredSuccessor<E> + 'a>>, E>,
     ) -> Result<PublicRecursiveProof<F>, E> {
+        let mut pending = oboro_core::Redacted::new(successor_salts);
+        let successor_salts = pending.expose_secret_mut();
         let geometry = self.geometry(tr, &WireLimits::default())?;
         let first = geometry[0];
         if tree.root() != self.root
@@ -389,38 +433,57 @@ impl<F: ExtensionField> PublicRecursiveClaim<'_, F> {
         let mut state = self.initial();
         let mut data = folded.to_vec();
         let mut reductions = Vec::with_capacity(successor_salts.len());
-        let mut successor: Option<(SaltedMerkleTree512, Vec<Vec<M31>>)> = None;
-        for (i, salts) in successor_salts.into_iter().enumerate() {
+        let mut successor: Option<(SaltedMerkleTree512, SuccessorColumns<'a, E>)> = None;
+        for (i, salts) in successor_salts.iter_mut().enumerate() {
             let g0 = geometry[i];
             let g1 = geometry[i + 1];
-            let width = 1 << self.levels[i + 1].log_cols;
-            let next_columns = encode(u32::from(g1.tree_depth), width, &data)?;
-            if next_columns.len() != 1usize << g1.tree_depth
-                || next_columns
-                    .iter()
-                    .any(|c| c.len() != g1.active_rows as usize)
-            {
-                return Err(invalid("successor encoder returned incorrect dimensions").into());
-            }
-            let next = SaltedMerkleTree512::build(g1.source_id, &next_columns, salts)
-                .map_err(VerifyError::from)?;
+            let level = &self.levels[i + 1];
+            let deferred = if i + 2 < geometry.len() {
+                defer(level, &data)?
+            } else {
+                None
+            };
+            let (next, next_columns) = if let Some(source) = deferred {
+                let tree = source.commit(g1.source_id, core::mem::take(salts))?;
+                if tree.source_id() != g1.source_id
+                    || tree.depth() != u32::from(g1.tree_depth)
+                    || tree.active_rows() != g1.active_rows
+                {
+                    return Err(invalid("incorrect successor commitment geometry").into());
+                }
+                (tree, SuccessorColumns::Deferred(source))
+            } else {
+                let columns = encode(u32::from(g1.tree_depth), 1 << level.log_cols, &data)?;
+                if columns.len() != 1usize << g1.tree_depth
+                    || columns.iter().any(|c| c.len() != g1.active_rows as usize)
+                {
+                    return Err(invalid("successor encoder returned incorrect dimensions").into());
+                }
+                let tree =
+                    SaltedMerkleTree512::build(g1.source_id, &columns, core::mem::take(salts))
+                        .map_err(VerifyError::from)?;
+                (tree, SuccessorColumns::Stored(columns))
+            };
             let root = next.root();
             let draws = self.predecessor_queries(tr, i, &state, &root, g0)?;
             let (plan, _) = g0.layout(&draws, &WireLimits::default(), None)?;
             let indices = plan.indices().to_vec();
+            let selected_opening = |prev: &SaltedMerkleTree512, plan, selected: Vec<Vec<M31>>| {
+                if selected.len() != indices.len() {
+                    return Err(invalid("source returned an incorrect column count"));
+                }
+                prev.open_q44_columns(plan, g0.cap_depth, |rank, _| &selected[rank])
+                    .map_err(VerifyError::from)
+            };
             let opening = match &successor {
-                Some((prev, columns)) => {
-                    prev.open_q44_columns(plan, g0.cap_depth, |_, idx| &columns[idx])
+                Some((prev, SuccessorColumns::Stored(columns))) => prev
+                    .open_q44_columns(plan, g0.cap_depth, |_, idx| &columns[idx])
+                    .map_err(VerifyError::from)?,
+                Some((prev, SuccessorColumns::Deferred(source))) => {
+                    selected_opening(prev, plan, source.select(&indices)?)?
                 }
-                None => {
-                    let selected = select(&indices)?;
-                    if selected.len() != indices.len() {
-                        return Err(invalid("source returned an incorrect column count").into());
-                    }
-                    tree.open_q44_columns(plan, g0.cap_depth, |rank, _| &selected[rank])
-                }
-            }
-            .map_err(VerifyError::from)?;
+                None => selected_opening(tree, plan, select(&indices)?)?,
+            };
             let symbols = state.symbols(self.source_kind_at(i), &opening)?;
             let mut rounds = Vec::new();
             self.reduce(
@@ -442,7 +505,9 @@ impl<F: ExtensionField> PublicRecursiveClaim<'_, F> {
             });
             successor = Some((next, next_columns));
         }
-        let (last_tree, last_cols) = successor.expect("validated nonempty chain");
+        let Some((last_tree, SuccessorColumns::Stored(last_cols))) = successor else {
+            return Err(invalid("missing terminal successor columns").into());
+        };
         let last = reductions.len();
         let terminal_opening = state
             .terminal(&self.levels[last], self.source_ids[last])

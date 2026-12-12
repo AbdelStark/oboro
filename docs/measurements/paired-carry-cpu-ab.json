@@ -1,0 +1,290 @@
+{
+  "schema_version": 1,
+  "kind": "bf16_paired_carry_ab",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "agent-dev-01",
+  "cpus": 16,
+  "gpu": null,
+  "job_id": null,
+  "date_utc": "2026-12-12",
+  "rustc": "1.100.1",
+  "host": {
+    "cpu_model": "AMD EPYC-Milan Processor",
+    "target_cpu": "native",
+    "sha512_backend": "simd-sha512",
+    "logical_cpus": 16
+  },
+  "hardware_gates": "unverified",
+  "base": "9e550b9f7e88ee6e9727193195be9043f0951250",
+  "candidate": "f7518ee4860feedfe4297845d51f1d499af0fc3f",
+  "commands": [
+    "bash scripts/brr/swarm-bench.sh --full",
+    "cargo run --offline --locked --release -p oboro --features proving,simd-sha512 --example succinct_rounding_bench -- --positions 2048 [--activation-fixture docs/measurements/llama31-8b-layer0-q/input.bf16]"
+  ],
+  "rustflags": "-C target-cpu=native",
+  "order": "Alternating AB BA with A first. Each pair used the same deterministic inputs. All process RSS values include the fixture. The microbenchmark timer includes row preparation and witness extraction, excluding fixture generation and SHA-512.",
+  "gates": [
+    "cpu_host_surrogate independent tile verification in both harnesses",
+    "157 negative controls",
+    "7 CPU kernel parity tests",
+    "ci-local.sh --fast"
+  ],
+  "extraction": {
+    "inputs": "262144 rows of width 10, K=4096, e0=-42. LCG u32 seed 0x5ab309c7, next = 1664525*seed+1013904223 wrapping. Each fresh row has only digit 5 set to 128+((next>>8)&127), negated if that draw was odd. For s=0..8 choose q=arithmetic_shift_right(i32(next),16), add 128q to digit s and subtract q from s+1. Baseline clones each 10-element slice, candidate borrows it. Both use automatic carry escalation.",
+    "regime": "Wide23",
+    "sha512_scope": "concatenate each committed column then mu_16, mu_14, each prefixed by u64 LE count and values encoded u32 LE",
+    "sha512": "9c3e59bf175bfd250baa314eb4dfcbcc68eb5476daa0a80896ddfe72e6f2d90d4cb342b0c02815378b76b2add14815f1a1065180b5a90d3a3cf9bc41d21594b9",
+    "base": {
+      "wall_ms": [
+        94.676,
+        95.237,
+        95.254,
+        98.067,
+        96.48
+      ],
+      "max_rss_kib": [
+        137700,
+        137572,
+        137612,
+        142872,
+        137576
+      ]
+    },
+    "candidate": {
+      "wall_ms": [
+        34.776,
+        43.647,
+        35.408,
+        36.313,
+        36.088
+      ],
+      "max_rss_kib": [
+        56372,
+        56200,
+        56200,
+        56208,
+        56496
+      ]
+    }
+  },
+  "tile": {
+    "synthetic": {
+      "fixture": {
+        "rows": 128,
+        "k": 4096,
+        "positions": 2048,
+        "replies": 2,
+        "total_outputs": 262144,
+        "regime": "Narrow16",
+        "carry_depth": 9,
+        "u_limbs": 3,
+        "committed_cols_stage_a": 13,
+        "committed_cols_stage_b": 14
+      },
+      "base": {
+        "max_rss_kib": [
+          1476460,
+          1486348,
+          1473432
+        ],
+        "published": {
+          "bytes": 6652667,
+          "prove_wall_ms": [
+            274.601,
+            276.139,
+            277.956
+          ],
+          "verify_wall_ms": [
+            167.74,
+            171.096,
+            170.034
+          ]
+        },
+        "stage_a": {
+          "bytes": 6046269,
+          "prove_wall_ms": [
+            1226.482,
+            1245.325,
+            1222.362
+          ],
+          "verify_wall_ms": [
+            106.781,
+            107.673,
+            108.242
+          ],
+          "obry_bytes": 355843
+        },
+        "stage_b": {
+          "bytes": 6510485,
+          "prove_wall_ms": [
+            1433.47,
+            1432.135,
+            1431.554
+          ],
+          "verify_wall_ms": [
+            89.572,
+            90.395,
+            91.021
+          ]
+        }
+      },
+      "candidate": {
+        "max_rss_kib": [
+          1323160,
+          1317844,
+          1326852
+        ],
+        "published": {
+          "bytes": 6652667,
+          "prove_wall_ms": [
+            271.948,
+            273.753,
+            283.794
+          ],
+          "verify_wall_ms": [
+            170.335,
+            175.315,
+            181.182
+          ]
+        },
+        "stage_a": {
+          "bytes": 6056627,
+          "prove_wall_ms": [
+            1131.551,
+            1159.53,
+            1200.644
+          ],
+          "verify_wall_ms": [
+            109.673,
+            108.642,
+            113.591
+          ],
+          "obry_bytes": 355843
+        },
+        "stage_b": {
+          "bytes": 6510485,
+          "prove_wall_ms": [
+            1263.839,
+            1381.086,
+            1313.457
+          ],
+          "verify_wall_ms": [
+            90.195,
+            89.537,
+            96.537
+          ]
+        }
+      }
+    },
+    "layer0_q": {
+      "fixture": {
+        "rows": 128,
+        "k": 4096,
+        "positions": 2048,
+        "replies": 2,
+        "total_outputs": 262144,
+        "regime": "Narrow16",
+        "carry_depth": 10,
+        "u_limbs": 4,
+        "committed_cols_stage_a": 15,
+        "committed_cols_stage_b": 16
+      },
+      "base": {
+        "max_rss_kib": [
+          1501972,
+          1516996,
+          1498484
+        ],
+        "published": {
+          "bytes": 7521920,
+          "prove_wall_ms": [
+            273.49,
+            282.951,
+            277.512
+          ],
+          "verify_wall_ms": [
+            175.685,
+            178.618,
+            175.748
+          ]
+        },
+        "stage_a": {
+          "bytes": 6093279,
+          "prove_wall_ms": [
+            1287.841,
+            1297.244,
+            1274.472
+          ],
+          "verify_wall_ms": [
+            108.867,
+            108.514,
+            109.147
+          ],
+          "obry_bytes": 355986
+        },
+        "stage_b": {
+          "bytes": 6580950,
+          "prove_wall_ms": [
+            1404.836,
+            1437.067,
+            1467.216
+          ],
+          "verify_wall_ms": [
+            90.502,
+            92.024,
+            90.273
+          ]
+        }
+      },
+      "candidate": {
+        "max_rss_kib": [
+          1325212,
+          1333280,
+          1342024
+        ],
+        "published": {
+          "bytes": 7521920,
+          "prove_wall_ms": [
+            286.697,
+            304.039,
+            275.23
+          ],
+          "verify_wall_ms": [
+            177.522,
+            178.24,
+            176.263
+          ]
+        },
+        "stage_a": {
+          "bytes": 6100541,
+          "prove_wall_ms": [
+            1220.337,
+            1221.669,
+            1205.79
+          ],
+          "verify_wall_ms": [
+            107.59,
+            108.977,
+            109.672
+          ],
+          "obry_bytes": 355986
+        },
+        "stage_b": {
+          "bytes": 6580950,
+          "prove_wall_ms": [
+            1251.081,
+            1259.251,
+            1525.395
+          ],
+          "verify_wall_ms": [
+            92.228,
+            92.445,
+            90.534
+          ]
+        }
+      }
+    }
+  },
+  "scope": "The two-reply B_SYNC byte changes Stage A Fiat-Shamir challenges. Fresh independent verification succeeded. Neither isolated tile benchmark measures a slot-1 session or includes model generation."
+}

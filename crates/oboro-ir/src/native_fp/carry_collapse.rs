@@ -9,16 +9,28 @@
 //! witness opening claim.
 
 mod cell;
+mod product;
+mod range;
+mod rounding;
+mod sparse;
 mod stage_b;
 mod stage_b_v3;
 mod sumcheck;
 
 pub use cell::{
-    bf16_rounding_cell, build_carry_collapse_witness, Bf16RoundingCell, CarryCollapseWitness,
-    CarryRegime, CellBoundaryMode, CARRY_RADIX, MAX_CARRY_DEPTH, MAX_DIAGONALS,
-    MAX_LOOKUP_PARTITION_SIZE, MAX_M_TOP, NARROW16_BIAS, RANGE14_TABLE_LEN, RANGE16_TABLE_LEN,
-    RESIDUAL_RADIX, WIDE23_BIAS,
+    bf16_rounding_cell, build_carry_collapse_witness, build_carry_collapse_witness_borrowed,
+    Bf16RoundingCell, CarryCollapseWitness, CarryRegime, CellBoundaryMode, CARRY_RADIX,
+    MAX_CARRY_DEPTH, MAX_DIAGONALS, MAX_LOOKUP_PARTITION_SIZE, MAX_M_TOP, NARROW16_BIAS,
+    RANGE14_TABLE_LEN, RANGE16_TABLE_LEN, RESIDUAL_RADIX, WIDE23_BIAS,
 };
+pub use product::{ProductEvaluator, ProductLayer, ProductProof};
+pub use rounding::{
+    prove_succinct_bf16_rounding, prove_windowed_bf16_rounding, verify_succinct_bf16_rounding,
+    verify_windowed_bf16_rounding, HostRoundingProver, QuadEvaluator, RoundingPoints,
+    RoundingProver, UnifiedEvaluator, WindowedResult, WindowedRoundingOpening,
+    WindowedRoundingProof, MAX_ROUNDING_WINDOWS,
+};
+pub use sparse::{build_public_window_witness, PublicCarryCorrections};
 pub use stage_b::{
     eval_prefix_eq2, eval_prefix_eq3, hash_stage_b_pushforwards, prove_stage_b_committed_rounding,
     verify_stage_b_committed_rounding, StageBCommittedRoundingProof, StageBGridSchedule,
@@ -31,10 +43,9 @@ pub use stage_b_v3::{
     G_TOP_RELATION_MAX_SPAN,
 };
 pub use sumcheck::{
-    build_eq_table_lsb, eval_eq_point, eval_mle_m31_lsb, hash_mu_stack, powers,
-    prove_succinct_bf16_rounding, reject_table_pole, verify_succinct_bf16_rounding, CellMleEvals,
-    FractionLayerProof, FractionPair, PublicServedOutputOracle, RangeLookupGkrProof,
-    RoundingOutputOracle, SuccinctRoundingOpeningClaim, SuccinctRoundingProof,
+    build_eq_table_lsb, eval_cubic, eval_eq_point, eval_mle_m31_lsb, hash_mu_stack, powers,
+    reject_table_pole, CellMleEvals, FractionLayerProof, FractionPair, PublicServedOutputOracle,
+    RangeLookupGkrProof, RoundingOutputOracle, SuccinctRoundingOpeningClaim, SuccinctRoundingProof,
 };
 
 #[cfg(test)]
@@ -134,6 +145,92 @@ mod tests {
                     assert_ne!(round(l_int - 1).ok(), Some(word));
                     assert_ne!(round(u_int + 1).ok(), Some(word));
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn standalone_fraction_transcript_is_stable() {
+        let d = vec![vec![0, 0, 514]; 5];
+        let w = build_carry_collapse_witness(&d, &[-23; 5], 4, &[0x3f80; 5], true).unwrap();
+        let oracle =
+            PublicServedOutputOracle::from_cells(5, w.u_limbs, w.carry_depth, w.cells.clone())
+                .unwrap();
+        let mut tr = fresh_transcript();
+        let (v, p, opening) =
+            prove_succinct_bf16_rounding(&mut tr, &w, &oracle, [7; 64], |r, z| {
+                Ok(eval_diagonals_vw(&d, r, z))
+            })
+            .unwrap();
+        let mut replay = fresh_transcript();
+        assert_eq!(
+            verify_succinct_bf16_rounding(&mut replay, &p, &oracle, v).unwrap(),
+            opening
+        );
+        for mut tr in [tr, replay] {
+            let next: F = tr
+                .squeeze_ext(oboro_core::ChallengePhase::Sumcheck, b"after")
+                .unwrap();
+            assert_eq!(
+                next.to_m31_limbs().map(|x| x.value()),
+                [
+                    69705743, 2016179293, 1014938689, 2003110536, 208988499, 1897620063,
+                    1743448491, 1177649871, 1483010701, 838085170, 1671202905, 1082606396,
+                    1215955018, 1032714854, 1379022605, 1220142632
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn zero_lower_endpoint_survives_carry_trimming() {
+        for e0 in -266..=254 {
+            let diags = [vec![0, 0]];
+            let w = build_carry_collapse_witness(&diags, &[e0], 4, &[0], false).unwrap();
+            w.check_public_shape().unwrap();
+            let oracle =
+                PublicServedOutputOracle::from_cells(1, w.u_limbs, w.carry_depth, w.cells.clone())
+                    .unwrap();
+            if e0 == -156 {
+                assert_eq!(w.cells[0].l_start, w.carry_depth);
+                let (v, proof, opening) = prove_succinct_bf16_rounding(
+                    &mut fresh_transcript(),
+                    &w,
+                    &oracle,
+                    [7; 64],
+                    |_, _| Ok(F::ZERO),
+                )
+                .unwrap();
+                assert_eq!(
+                    verify_succinct_bf16_rounding(&mut fresh_transcript(), &proof, &oracle, v,)
+                        .unwrap(),
+                    opening
+                );
+                let (proof, opening, _) = prove_windowed_bf16_rounding::<ProductProof>(
+                    &mut fresh_transcript(),
+                    &[w],
+                    [7; 64],
+                    0,
+                    &HostRoundingProver,
+                    |_, _| Ok(vec![F::ZERO]),
+                )
+                .unwrap();
+                assert!(proof.windows[0]
+                    .range14_gkr
+                    .as_ref()
+                    .unwrap()
+                    .layers
+                    .is_empty());
+                assert_eq!(
+                    verify_windowed_bf16_rounding(
+                        &mut fresh_transcript(),
+                        &proof.windows,
+                        &proof.weight_values,
+                        &[&oracle],
+                    )
+                    .unwrap(),
+                    opening
+                );
             }
         }
     }

@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_bf16_generator_decode_attention",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "date_utc": "2026-12-12",
+  "node": "agent-dev-01",
+  "cpu": "AMD EPYC-Milan",
+  "logical_cpus": 16,
+  "job_id": null,
+  "gpu": null,
+  "gpu_execution_verified": false,
+  "capture_identity_verified": false,
+  "receipt_verified": false,
+  "generation_s": null,
+  "nvcc": "12.8.93",
+  "host_compiler": "Ubuntu GCC 13.3.0",
+  "baseline_commit": "27f36bfd4d6bab8d84479040f69f19d80e5853a2",
+  "commit": "333ef8d5b12ae7d21c92deeccf621cc6ed49a12e",
+  "column_order": ["baseline", "candidate"],
+  "bf16_forward_cu_sha256": [
+    "e47405b395c12097eb3e0e59f02296f0579c5ca4d0ac169755c7397fbafc66a6",
+    "ab5588dbdb4585e48ed8f0e58c9756b041eb7447c5ea93c58422ca7b6aaf2fdf"
+  ],
+  "commands": [
+    "for arch in sm_80 sm_90 sm_100 sm_120; do nvcc -arch=$arch -std=c++17 -O3 --ftz=false -Xcompiler -fPIC --shared -L$CUDA_HOME/lib -Xptxas=-v scripts/fidelity/bf16_forward.cu -o forward-$arch.so; done",
+    "nvcc -arch=sm_90 -std=c++17 -O3 --ftz=false --cubin scripts/fidelity/bf16_forward.cu -o forward.cubin",
+    "nvcc -arch=sm_90 -std=c++17 -O3 --ftz=false --ptx scripts/fidelity/bf16_forward.cu -o forward.ptx",
+    "readelf -Ws forward.cubin",
+    "nvcc -arch=sm_90 -std=c++17 -O3 --ftz=false -Xcompiler -fPIC --shared -L$CUDA_HOME/lib -Xptxas=-v -DOBORO_DECODE_GQA4 scripts/fidelity/bf16_forward.cu -o gqa4.so"
+  ],
+  "ptxas_entries_per_arch": [63, 64],
+  "ptxas_spill_load_bytes_all_entries_all_targets": [0, 0],
+  "ptxas_spill_store_bytes_all_entries_all_targets": [0, 0],
+  "sm_90_decode": {
+    "entry": ["flash_attention_gqa4_kernel", "flash_attention_kernel<1>"],
+    "registers": [48, 64], "shared_bytes": [16480, 4176], "stack_bytes": [160, 160],
+    "elf_symbol_bytes": [78720, 50176], "static_ptx_shfl_sync": [86, 44],
+    "static_ptx_redux_sync": [10, 4], "static_ptx_bar_sync": [7, 6]
+  },
+  "sm_90_four_head_ablation": {
+    "entry": "flash_attention_kernel<4>",
+    "registers": 48, "shared_bytes": 16480, "stack_bytes": 160,
+    "compiler_flag": "-DOBORO_DECODE_GQA4",
+    "all_entries": 63, "spilling_entries": 0
+  },
+  "derived_decode_work": {
+    "evidence_class": "DerivedRoofline",
+    "measured_hardware_claims_permitted": false,
+    "scope": "Five requests, 32 layers and key counts 513 through 1023. Excludes exact fallback. PTX counts describe static sites, not executed instruction totals.",
+    "attention_launches": [16352, 16352],
+    "ctas_per_launch": [40, 160],
+    "threads_per_cta": [256, 256],
+    "qk_and_pv_product_slots": [514389442560, 514389442560],
+    "logical_kv_input_bytes": [257194721280, 1028778885120],
+    "logical_q_input_bytes": [669777920, 5358223360],
+    "maximum_live_kv_bytes_per_layer": 20951040,
+    "hbm_workspace_bytes": [0, 0],
+    "tradeoff": "Prefill keeps four queries per CTA. Decode reads K and V in four adjacent CTAs per KV head. Q stays in registers, loaded once by each of eight warps. Cache reuse and elapsed time require hardware A/B testing."
+  },
+  "host_checks": {
+    "macos_arm64": "Python 3.12.12, Apple Clang 21.0.0, python3.12 -B -m unittest discover -s scripts/tests -p 'test_generator*.py', 32 passed",
+    "linux_x86_64": "Python 3.12.3, python3 -B -m unittest discover -s scripts/tests -p 'test_generator_*tiles.py', 5 passed",
+    "scope": "Original CUDA bodies on host CTA lanes. Compared every live output word against the integer oracle and checked row isolation, ordered heads, future-key poisoning, midpoint rounding, signed zero, nonfinite operands and count limits.",
+    "synthetic_order": "AttentionTileTests methods in lexical order. SHA-512 of each successful CTA's live BF16 little-endian words in head and channel order. Both hosts matched.",
+    "synthetic_successful_ctas": 10,
+    "synthetic_expected_and_observed_rejects": 4,
+    "synthetic_ordered_sha512": "316a5ad3b3712ea379d578cf56f045c2d71d79ea6520f3f266ef1af7c1ae94b4e63ee1f3967e1b3ba9bc4f667441a3f4ab3e8c1c4b04b6f856ce9d9141fb7cdb"
+  }
+}

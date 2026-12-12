@@ -27,7 +27,7 @@ pub(super) fn run(args: &[String], reuse_source: bool) -> Result<()> {
         return Err("worker range outside layer-zero statement".into());
     }
     let mut cp = Llama31Bf16Checkpoint::open(shards, 64 << 20)?;
-    let gpu = CudaKernelBackend::open(0)?;
+    let gpu = open_backend()?;
     let mut counts = IssuanceCounts::default();
     let mut source_read = Duration::ZERO;
     let mut capture_read = Duration::ZERO;

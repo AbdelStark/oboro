@@ -38,7 +38,7 @@ pub(super) fn register(args: &[String]) -> Result<()> {
     let rows = cp.register_public_embedding_rows(
         EMBEDDING_SOURCE_ID,
         tokens,
-        &CudaKernelBackend::open(0)?,
+        &open_backend()?,
         &mut OsCsprng::new()?,
     )?;
     if rows[0].raw_sha512 != original.embedding_raw_sha512() {

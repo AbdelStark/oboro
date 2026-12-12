@@ -757,6 +757,101 @@ impl Ext16M31 {
         }
     }
 
+    /// Join adjacent children in a binary product tree, two nodes per row.
+    pub fn product_join_pairs_into(src: &[[Self; 2]], dst: &mut [[Self; 2]]) {
+        assert_eq!(src.len(), 2 * dst.len());
+        let mut a = [M31x8::ZERO; 63];
+        let mut b = [M31x8::ZERO; 63];
+        for (pairs, parents) in src.chunks_exact(8).zip(dst.chunks_exact_mut(4)) {
+            let column = |k: usize| {
+                let v: [Self; 8] = core::array::from_fn(|i| pairs[i][k]);
+                load_ext16_x8(&v)
+            };
+            eval63_x8_into(&column(0), &mut a);
+            eval63_x8_into(&column(1), &mut b);
+            for (x, y) in a.iter_mut().zip(&b) {
+                *x = x.mul(*y);
+            }
+            let mut out = [Self::ZERO; 8];
+            store_ext16_x8(interp63_x8(&a), &mut out);
+            for (row, v) in parents.iter_mut().zip(out.chunks_exact(2)) {
+                *row = [v[0], v[1]];
+            }
+        }
+        let start = dst.len() / 4 * 4;
+        for (dst, s) in dst[start..]
+            .iter_mut()
+            .zip(src[2 * start..].chunks_exact(2))
+        {
+            *dst = [s[0][0] * s[0][1], s[1][0] * s[1][1]];
+        }
+    }
+
+    /// Suffix-weighted [L1 R1 - L0 R0, (L1-L0)(R1-R0)]. In the first
+    /// round the first difference is already available in the parent layer.
+    pub fn product_round(
+        eq: &[Self],
+        rows: &[[Self; 2]],
+        parents: Option<&[[Self; 2]]>,
+    ) -> [Self; 2] {
+        assert_eq!(rows.len(), 2 * eq.len());
+        if let Some(p) = parents {
+            assert_eq!(p.len(), eq.len());
+        }
+        let n = eq.len() / 8 * 8;
+        let mut acc_d = DotAcc63::new();
+        let mut acc_e = DotAcc63::new();
+        let mut weights = [M31x8::ZERO; 63];
+        let mut a = [M31x8::ZERO; 63];
+        let mut b = [M31x8::ZERO; 63];
+        let mut c = [M31x8::ZERO; 63];
+        let mut d = [M31x8::ZERO; 63];
+        let mut tmp = [M31x8::ZERO; 63];
+        for j in (0..n).step_by(8) {
+            let block = &rows[2 * j..2 * j + 16];
+            let column = |i: usize, k: usize| {
+                let v: [Self; 8] = core::array::from_fn(|t| block[2 * t + i][k]);
+                load_ext16_x8(&v)
+            };
+            let (l0, r0, l1, r1) = (column(0, 0), column(0, 1), column(1, 0), column(1, 1));
+            eval63_x8_into(&load_ext16_x8(&eq[j..j + 8]), &mut weights);
+            let delta = if let Some(p) = parents {
+                let v: [Self; 8] = core::array::from_fn(|t| p[j + t][1] - p[j + t][0]);
+                eval63_x8_into(&sub_ext16_x8(l1, l0), &mut a);
+                eval63_x8_into(&sub_ext16_x8(r1, r0), &mut b);
+                load_ext16_x8(&v)
+            } else {
+                // Both transforms are linear. Subtract the endpoint products
+                // before interpolation, then reuse the transformed inputs.
+                eval63_x8_into(&l0, &mut a);
+                eval63_x8_into(&r0, &mut b);
+                eval63_x8_into(&l1, &mut c);
+                eval63_x8_into(&r1, &mut d);
+                for k in 0..63 {
+                    tmp[k] = c[k].mul(d[k]).sub(a[k].mul(b[k]));
+                    a[k] = c[k].sub(a[k]);
+                    b[k] = d[k].sub(b[k]);
+                }
+                interp63_x8(&tmp)
+            };
+            eval63_x8_into(&delta, &mut tmp);
+            acc_d.add_x8(&weights, &tmp);
+            for k in 0..63 {
+                tmp[k] = a[k].mul(b[k]);
+            }
+            eval63_x8_into(&interp63_x8(&tmp), &mut tmp);
+            acc_e.add_x8(&weights, &tmp);
+        }
+        let mut out = [acc_d.finish(), acc_e.finish()];
+        for (i, &w) in eq.iter().enumerate().skip(n) {
+            let [l0, r0] = rows[2 * i];
+            let [l1, r1] = rows[2 * i + 1];
+            out[0] += w * parents.map_or_else(|| l1 * r1 - l0 * r0, |p| p[i][1] - p[i][0]);
+            out[1] += w * ((l1 - l0) * (r1 - r0));
+        }
+        out
+    }
+
     /// Join consecutive fraction pairs `dst[j] = (l.0 * r.1 + r.0 * l.1, l.1 * r.1)`
     /// using 8-wide SoA evaluation (4 `eval63_x8` + 2 `interp63_x8` per 8 pairs).
     pub fn fraction_join_pairs_into(src: &[(Self, Self)], dst: &mut [(Self, Self)]) {

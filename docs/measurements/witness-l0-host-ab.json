@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "agent-dev-01",
+  "cpus": 16,
+  "gpu": null,
+  "job_id": null,
+  "date_utc": "2026-12-12",
+  "rustc": "1.100.1",
+  "host": {
+    "cpu_model": "AMD EPYC-Milan Processor",
+    "target_cpu": "native",
+    "sha512_backend": "simd-sha512",
+    "logical_cpus": 16
+  },
+  "hardware_gates": "unverified",
+  "rustflags": "-C target-cpu=native",
+  "kind": "bf16_witness_l0_host_ab",
+  "scope": "Isolated release-mode test processes from clean git archives. Injected the same fixture in both with direct calls to the old and new internal commitment and select APIs. Enabled proving and simd-sha512. AB BA AB BA. Peak process RSS includes setup and the final digest. Timers exclude setup and digest. No whole-prover timing claim.",
+  "fixture": {
+    "strips": 193,
+    "physical_rows": 256,
+    "width": 65536,
+    "domain": 262144,
+    "source_id": 123,
+    "m31_values": "Seed 0x0b070a17. Advance before each cell by seed = seed * 6364136223846793005 + 1 mod 2^64. Reduce high 32 bits into M31. Row-major order.",
+    "salts": "Test only. Repeat i mod 256 for each of the 64 bytes of leaf i.",
+    "selected": "(12357*i+8191) mod 262144 for i in [0,900)."
+  },
+  "old": {
+    "commit": "220c1c62ab334d6a17567197e86fc5440b50ca86",
+    "api": "commit_m31_columns_matrix then SourceColumns::select",
+    "ms": [
+      597.358,
+      607.357,
+      628.834,
+      603.754
+    ],
+    "median_ms": 605.5555,
+    "max_rss_kib": [
+      712888,
+      713312,
+      712884,
+      712760
+    ],
+    "median_max_rss_kib": 712886.0
+  },
+  "new": {
+    "commit": "e167f5d9290e15fad891bd443b1c309671e7fd0d",
+    "api": "WitnessSource::commit then DeferredSuccessor::select",
+    "ms": [
+      189.351,
+      177.593,
+      175.354,
+      178.801
+    ],
+    "median_ms": 178.197,
+    "max_rss_kib": [
+      306560,
+      307072,
+      306432,
+      306560
+    ],
+    "median_max_rss_kib": 306560.0
+  },
+  "sha512_root_then_selected_columns_le32": "c1402db3617035fe43fa3d78c9e6f2ee2c3555e397faebd0b4e70dee4b20c4f25b794276abb1ab4745446cc7efdc4065a223e5a0fa2dd0fa6bb9b885f3652ef7"
+}

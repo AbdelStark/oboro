@@ -103,6 +103,9 @@ enum Kernel {
     CcGkrCubic = 25,
     CcGkrLeafFold0 = 26,
     CcQuadRound = 27,
+    WitnessStripLeaves = 28,
+    WitnessStripColumns = 29,
+    CcEvalM31Points = 30,
 }
 
 struct Session {
@@ -110,6 +113,7 @@ struct Session {
     failed: bool,
     unconfirmed: Vec<HbmBudgetGuard>,
     scratch_arena: Option<(usize, HbmBudgetGuard)>,
+    resident_slabs: Vec<Option<resident_native::Slab>>,
 }
 // SAFETY: the C shim pops its private CUDA context before returning and pushes
 // it on the calling thread for each operation. The Mutex prevents overlapping
@@ -143,6 +147,9 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
+        for i in 0..self.resident_slabs.len() {
+            let _ = self.release_resident_locked(i);
+        }
         let _ = self.release_arena_locked();
         // SAFETY: open transferred unique ownership, and no call can overlap Drop.
         let closed = unsafe { oboro_hopper_close(self.raw.as_ptr()) == 0 };
@@ -199,6 +206,7 @@ impl Driver {
             failed: false,
             unconfirmed: Vec::new(),
             scratch_arena: None,
+            resident_slabs: Vec::new(),
         };
         let end = name
             .iter()
@@ -538,17 +546,17 @@ impl Driver {
     /// Encode `shape[1]` digit rows of `shape[2]` coefficients at width
     /// `2^shape[0]` in `work_bytes` of device scratch. `aux` holds the leaf salts
     /// or the requested column indices, and `out` their hashes or columns.
-    pub(super) fn source<C, O: ZeroizeOnDrop>(
+    pub(super) fn source<O: SourceOutput>(
         &self,
         packed: &[i8],
         twiddles: &[u32],
-        aux: &[C],
+        aux: &[O],
         out: &mut [O],
-        launch: (bool, [u32; 3], u64),
+        launch: ([u32; 3], u64),
         work_bytes: usize,
     ) -> Result<(), DeviceError> {
-        let (leaves, shape, first_index) = launch;
-        let kernel = if leaves {
+        let (shape, first_index) = launch;
+        let kernel = if O::LEAVES {
             Kernel::SourceLeaves
         } else {
             Kernel::SourceColumns
@@ -558,7 +566,7 @@ impl Driver {
             twiddles,
             out,
             (kernel, shape, first_index),
-            |_| true,
+            O::valid,
             aux,
             work_bytes,
         )
@@ -566,17 +574,17 @@ impl Driver {
 
     /// Encode `shape[1]` canonical M31 witness rows (`u32`) of `shape[2]`
     /// coefficients at width `2^shape[0]` in `work_bytes` of device scratch.
-    pub(super) fn witness_source<C, O: ZeroizeOnDrop>(
+    pub(super) fn witness_source<O: SourceOutput>(
         &self,
         words: &[u32],
         twiddles: &[u32],
-        aux: &[C],
+        aux: &[O],
         out: &mut [O],
-        launch: (bool, [u32; 3], u64),
+        launch: ([u32; 3], u64),
         work_bytes: usize,
     ) -> Result<(), DeviceError> {
-        let (leaves, shape, first_index) = launch;
-        let kernel = if leaves {
+        let (shape, first_index) = launch;
+        let kernel = if O::LEAVES {
             Kernel::WitnessLeaves
         } else {
             Kernel::WitnessColumns
@@ -586,7 +594,40 @@ impl Driver {
             twiddles,
             out,
             (kernel, shape, first_index),
-            |_| true,
+            O::valid,
+            aux,
+            work_bytes,
+        )
+    }
+
+    pub(super) fn witness_strips<O: SourceOutput>(
+        &self,
+        strips: &[&[oboro_core::M31]],
+        twiddles: &[u32],
+        aux: &[O],
+        out: &mut [O],
+        launch: ([u32; 3], u32),
+        work_bytes: usize,
+    ) -> Result<(), DeviceError> {
+        let (shape, param) = launch;
+        if strips.len() != shape[1] as usize || strips.iter().any(|r| r.len() != shape[2] as usize)
+        {
+            return Err(DeviceError::Shape);
+        }
+        let kernel = if O::LEAVES {
+            Kernel::WitnessStripLeaves
+        } else {
+            Kernel::WitnessStripColumns
+        };
+        // M31 is repr(transparent) over u32. The C shim copies complete rows
+        // synchronously and never stores the pointers or sends them to CUDA.
+        let ptrs: Vec<*const u32> = strips.iter().map(|r| r.as_ptr().cast()).collect();
+        self.run_with(
+            &ptrs,
+            twiddles,
+            out,
+            (kernel, shape, u64::from(param)),
+            O::valid,
             aux,
             work_bytes,
         )
@@ -681,6 +722,38 @@ impl Driver {
             out_evals,
             (Kernel::CcEvalM31Cols, [num_cols, padded_rows, 0], 0),
             valid_words,
+        )
+    }
+
+    pub(super) fn cc_eval_m31_points(
+        &self,
+        columns: &[&[oboro_core::M31]],
+        factors: &[oboro_core::Ext16M31],
+        out: &mut [u32],
+        shape: [u32; 3],
+        points: u64,
+    ) -> Result<(), DeviceError> {
+        let rows = shape[0] as usize * shape[1] as usize;
+        if columns.len() != shape[2] as usize
+            || columns.len() > 198
+            || columns.iter().any(|c| c.len() != rows)
+        {
+            return Err(DeviceError::Shape);
+        }
+        // M31 is transparent over u32. Ext16M31 is 16 contiguous canonical
+        // limbs in the same order used by the resident sumcheck kernels.
+        let mut ptrs = [std::ptr::null::<u32>(); 198];
+        for (ptr, column) in ptrs.iter_mut().zip(columns) {
+            *ptr = column.as_ptr().cast();
+        }
+        self.run_with(
+            &ptrs[..columns.len()],
+            factors,
+            out,
+            (Kernel::CcEvalM31Points, shape, points),
+            valid_words,
+            &[] as &[u8],
+            4 * rows * columns.len(),
         )
     }
 
@@ -854,7 +927,25 @@ impl Driver {
             return Err(DeviceError::Launch);
         }
         let a_bytes = std::mem::size_of_val(a);
+        let a_allocation = if matches!(
+            op,
+            Kernel::WitnessStripLeaves | Kernel::WitnessStripColumns | Kernel::CcEvalM31Points
+        ) {
+            // Host-only row pointers. The actual input is in work_bytes.
+            0
+        } else {
+            a_bytes
+        };
         let b_bytes = std::mem::size_of_val(b);
+        let b_allocation = if matches!(op, Kernel::Diagonals) {
+            // The input is a strided host slice. Only active rows are
+            // present on device, packed plane by plane by oboro_hopper_run.
+            let stride = first_index as u32 as usize;
+            let planes = ((first_index >> 32) & 0xff) as usize;
+            stride * shape[1] as usize * planes
+        } else {
+            b_bytes
+        };
         let out_bytes = std::mem::size_of_val(out);
         let output_allocation = if matches!(op, Kernel::Circle | Kernel::CircleExt16) {
             0
@@ -862,7 +953,13 @@ impl Driver {
             out_bytes
         };
         let c_bytes = std::mem::size_of_val(c);
-        let sizes = [a_bytes, b_bytes, output_allocation, c_bytes, work_bytes];
+        let sizes = [
+            a_allocation,
+            b_allocation,
+            output_allocation,
+            c_bytes,
+            work_bytes,
+        ];
         let bytes = sizes
             .into_iter()
             .try_fold(0usize, usize::checked_add)
@@ -882,8 +979,10 @@ impl Driver {
         let reserve_bytes = if fits_arena { 0u64 } else { bytes as u64 };
         let mut ticket = self.arena.reserve(reserve_bytes)?;
         // SAFETY: private callers have checked the shape and element types for
-        // this kernel. Slice sizes describe all allocations exactly. cuMemcpy*
-        // is synchronous here; the shim never retains the host pointers.
+        // this kernel. Slice sizes cover all host accesses, including the
+        // validated spacing between diagonal planes and the checked witness
+        // row pointers borrowed for strip and column operations. cuMemcpy* is synchronous
+        // here and the shim never retains the host pointers.
         let code = unsafe {
             oboro_hopper_run(
                 session.raw.as_ptr(),
@@ -908,20 +1007,47 @@ impl Driver {
         if let Some(retained) = ticket.after_cleanup() {
             session.unconfirmed.push(retained);
         }
-        let result = status(code).and_then(|_| {
-            if valid(out) {
-                Ok(())
-            } else {
-                Err(DeviceError::Launch)
-            }
-        });
-        if let Err(error) = result {
-            O::zeroize_slice(out);
-            if error != DeviceError::Allocation {
-                session.failed = true;
-            }
+        finish_download(&mut session.failed, status(code), out, valid)
+    }
+}
+
+// Keep the session locked through validation, erasure and retirement.
+fn finish_download<O: ZeroizeOnDrop>(
+    failed: &mut bool,
+    result: Result<(), DeviceError>,
+    out: &mut [O],
+    valid: impl FnOnce(&[O]) -> bool,
+) -> Result<(), DeviceError> {
+    let result = result.and_then(|_| valid(out).then_some(()).ok_or(DeviceError::Launch));
+    if let Err(error) = result {
+        O::zeroize_slice(out);
+        if error != DeviceError::Allocation {
+            *failed = true;
         }
-        result
+    }
+    result
+}
+
+// A source operation has either (salts, digests) or (indices, M31 cells).
+// Bind the kernel and its download validation to the same element type.
+pub(super) trait SourceOutput: ZeroizeOnDrop + Sized {
+    const LEAVES: bool;
+    fn valid(values: &[Self]) -> bool;
+}
+
+impl SourceOutput for [u8; 64] {
+    const LEAVES: bool = true;
+
+    fn valid(_: &[Self]) -> bool {
+        true
+    }
+}
+
+impl SourceOutput for u32 {
+    const LEAVES: bool = false;
+
+    fn valid(values: &[Self]) -> bool {
+        valid_words(values)
     }
 }
 
@@ -929,8 +1055,29 @@ fn valid_words(words: &[u32]) -> bool {
     words.iter().all(|&x| x < PRIME)
 }
 
+#[test]
+fn source_download_retires_corrupt_cells_but_accepts_arbitrary_digests() {
+    let mut failed = false;
+    let mut hashes = [[0xff; 64]];
+    finish_download(&mut failed, Ok(()), &mut hashes, SourceOutput::valid).unwrap();
+    assert!(!failed);
+    assert_eq!(hashes, [[0xff; 64]]);
+    let mut cells = [0, PRIME - 1];
+    finish_download(&mut failed, Ok(()), &mut cells, SourceOutput::valid).unwrap();
+    assert!(!failed);
+    cells[0] = PRIME;
+    assert_eq!(
+        finish_download(&mut failed, Ok(()), &mut cells, SourceOutput::valid),
+        Err(DeviceError::Launch)
+    );
+    assert!(failed);
+    assert_eq!(cells, [0; 2]);
+}
+
 #[path = "direct_native.rs"]
 mod direct_native;
+#[path = "resident_native.rs"]
+mod resident_native;
 pub(super) fn direct_flag(fd: c_int) -> Result<c_int, crate::DirectReadError> {
     direct_native::flag(fd)
 }

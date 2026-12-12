@@ -107,6 +107,12 @@ pub const fn split_m31_to_u8_limbs(x: M31) -> [u8; 4] {
 
 /// Kernel interface implemented by the deterministic CPU reference and the optional Hopper CUDA backend.
 pub trait GpuKernelBackend {
+    /// Prefer two device-side Circle passes (commit, then gather after the
+    /// root barrier) over returning an entire large codeword to the host.
+    fn prefers_streamed_circle_sources(&self) -> bool {
+        false
+    }
+
     /// Contracts `challenge_vec[0..K]` (`Ext12M31`) against row-major `weights_s8[0..K * cols]`
     /// in a single `1.000x` weight pass using `s8 x u8 -> i32` split accumulators.
     fn tensor_core_split_gemv_ext12(
@@ -168,13 +174,16 @@ pub trait GpuKernelBackend {
             reason: "inconsistent digit planes, lanes or positions",
         };
         let span = rows.checked_mul(k).ok_or_else(shape)?;
+        let (_, width) = gemm_shape(span, lanes.len(), k)?;
         if planes == 0
+            || rows == 0
+            || plane < span
             || (planes - 1)
                 .checked_mul(plane)
                 .and_then(|n| n.checked_add(span))
                 != Some(weights.len())
             || digits.contains(&0)
-            || lanes.len() != (digits.iter().sum::<usize>() + 1) * k
+            || digits.iter().copied().try_fold(1usize, usize::checked_add) != Some(width)
         {
             return Err(shape());
         }
@@ -336,6 +345,17 @@ pub trait GpuKernelBackend {
         crate::carry_collapse_sumcheck::cpu_cc_eval_m31_cols(w_cols, eq, num_cols, padded_rows)
     }
 
+    /// Optional simultaneous MLEs of borrowed columns at LSB-first points.
+    /// Results are indexed by point, then column. Only `Ok(None)` permits
+    /// host fallback. Any error after submission is fatal to the proof.
+    fn evaluate_m31_columns(
+        &self,
+        _columns: &[&[M31]],
+        _points: &[&[Ext16M31]],
+    ) -> Result<Option<Vec<Vec<Ext16M31>>>, CudaError> {
+        Ok(None)
+    }
+
     /// Fold `num_tables` interleaved `Ext16M31` tables (`lanes` elements per item, `2*half` items).
     fn carry_collapse_fold_ext16(
         &self,
@@ -357,6 +377,39 @@ pub trait GpuKernelBackend {
         half: usize,
     ) -> Result<Vec<Ext16M31>, CudaError> {
         crate::carry_collapse_sumcheck::cpu_cc_fold_m31_to_ext16(src_m31, r, num_tables, half)
+    }
+
+    /// Optional product-only range descent for the public RFC-0018 stack.
+    /// The nonempty prefix is followed by zero queries up to `padded_len`.
+    /// The caller owns all pole, transcript and terminal checks.
+    fn product_session(
+        &self,
+        _queries: &[M31],
+        _padded_len: usize,
+        _alpha: Ext16M31,
+    ) -> Result<Option<Box<dyn crate::ProductSession + '_>>, CudaError> {
+        Ok(None)
+    }
+
+    /// Optional lockstep multi-point fold. Unsupported geometries keep the
+    /// existing host path. After a session starts, device failures are fatal.
+    fn quad_session(
+        &self,
+        _windows: &[crate::QuadWindow<'_>],
+        _col_powers: &[Ext16M31],
+        _eta16: Ext16M31,
+        _eta14: Ext16M31,
+    ) -> Result<Option<Box<dyn crate::QuadSession + '_>>, CudaError> {
+        Ok(None)
+    }
+
+    /// Optional resident Stage A unified sumcheck. The host retains its
+    /// native prover when a backend does not implement device residency.
+    fn unified_session(
+        &self,
+        _input: crate::UnifiedInput<'_>,
+    ) -> Result<Option<Box<dyn crate::UnifiedSession + '_>>, CudaError> {
+        Ok(None)
     }
 
     /// Unified degree-3 Carry-Collapse rounding sumcheck round 0 (base-field `M31` witness).
@@ -410,6 +463,16 @@ pub trait GpuKernelBackend {
         crate::carry_collapse_sumcheck::cpu_cc_unified_cubic_v3_round_n(
             ext_tables, wit_ext, half, u_limbs,
         )
+    }
+
+    /// Optional resident unweighted binary fraction tree. Backends without
+    /// residency leave the prover on its existing native implementation.
+    fn carry_collapse_gkr_session(
+        &self,
+        _queries: &[M31],
+        _alpha: Ext16M31,
+    ) -> Result<Option<Box<dyn crate::CarryCollapseGkrSession + '_>>, CudaError> {
+        Ok(None)
     }
 
     /// Build `LogUp` binary fraction-tree level `depth - 1` (or full bottom-up tree).
@@ -590,6 +653,31 @@ pub trait GpuKernelBackend {
         Ok(out)
     }
 
+    /// Encode full-length witness rows and hash the codeword columns, padding
+    /// the row count to a power of two. Device implementations may tile rows.
+    fn circle_m31_strips_leaves(
+        &self,
+        source_id: u32,
+        strips: &[&[M31]],
+        salts: &[[u8; 64]],
+        out: &mut [[u8; 64]],
+    ) -> Result<(), CudaError> {
+        let (values, width) = flatten_strips(strips, true)?;
+        self.circle_m31_source_leaves(source_id, values.expose_secret(), width, salts, out)
+    }
+
+    /// Return only live cells, one column per index in request order. The
+    /// caller appends the public zero rows before authenticating the column.
+    fn circle_m31_strips_columns(
+        &self,
+        strips: &[&[M31]],
+        n: usize,
+        indices: &[usize],
+    ) -> Result<Vec<M31>, CudaError> {
+        let (values, width) = flatten_strips(strips, false)?;
+        self.circle_m31_source_columns(values.expose_secret(), width, n, indices)
+    }
+
     /// Build the exact RFC-0015 BF16 Carry-Collapse witness columns, `mu_16`/`mu_14`
     /// histograms, and single-rounded (or verified) BF16 outputs from signed radix-128
     /// diagonals `C[r, s]` and per-row exponents `e0[r]`.
@@ -743,11 +831,132 @@ pub trait GpuKernelBackend {
     fn lazy_dot_m31(&self, a: &[M31], b: &[M31]) -> M31;
 }
 
+// Reference implementation only. CUDA streams borrowed strips directly.
+fn flatten_strips(strips: &[&[M31]], pad: bool) -> Result<(Redacted<Vec<M31>>, usize), CudaError> {
+    let width = strips.first().map_or(0, |row| row.len());
+    if width == 0 || strips.iter().any(|row| row.len() != width) {
+        return Err(CudaError::InvalidKernelShape {
+            reason: "mismatched Circle witness rows",
+        });
+    }
+    let rows = if pad {
+        strips.len().next_power_of_two()
+    } else {
+        strips.len()
+    };
+    let len = width.checked_mul(rows).ok_or(CudaError::AllocationFailed)?;
+    let mut values = Redacted::new(reserved_vec(len)?);
+    for row in strips {
+        values.expose_secret_mut().extend_from_slice(row);
+    }
+    values.expose_secret_mut().resize(len, M31::ZERO);
+    Ok((values, width))
+}
+
 /// Device-independent reference for split-GEMV and deferred base-field dot arithmetic.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct CpuReferenceGpuBackend;
 
+// Full 4 × 4 tiles reuse each byte in four signed dots. Leave short
+// edges to the scalar iterator so no padding or out-of-range load is needed.
+fn signed_dots(w: &[i8], x: &[i8], k: usize) -> [[i32; 4]; 4] {
+    let mut acc = [[0; 4]; 4];
+    if w.len() == 4 * k && x.len() == 4 * k {
+        for j in 0..k {
+            for a in 0..4 {
+                let v = i32::from(w[a * k + j]);
+                for b in 0..4 {
+                    acc[b][a] += v * i32::from(x[b * k + j]);
+                }
+            }
+        }
+    } else {
+        for (row, x) in acc.iter_mut().zip(x.chunks_exact(k)) {
+            for (dst, w) in row.iter_mut().zip(w.chunks_exact(k)) {
+                *dst = w
+                    .iter()
+                    .zip(x)
+                    .map(|(&w, &x)| i32::from(w) * i32::from(x))
+                    .sum();
+            }
+        }
+    }
+    acc
+}
+
 impl GpuKernelBackend for CpuReferenceGpuBackend {
+    fn int8_gemm(&self, weights: &[i8], lanes: &[u8], k: usize) -> Result<Vec<i32>, CudaError> {
+        let (rows, width) = gemm_shape(weights.len(), lanes.len(), k)?;
+        let len = rows.checked_mul(width).ok_or(CudaError::AllocationFailed)?;
+        if len == 0 {
+            return Ok(Vec::new());
+        }
+        let mut out = reserved_vec(len)?;
+        out.resize(len, 0);
+        // Center x once per tile for signed byte dot instructions. Both
+        // terms fit 128² K and their exact sum fits 128 * 255 * K.
+        let bias = Redacted::new(
+            weights
+                .chunks_exact(k)
+                .map(|w| 128 * w.iter().map(|&v| i32::from(v)).sum::<i32>())
+                .collect::<Vec<_>>(),
+        );
+        let bias = bias.expose_secret();
+        let tile = ((1 << 16) / k).clamp(4, 128);
+        let lane_tile = tile.min(width);
+        let run = |xs: &[u8], dst: &mut [i32]| {
+            let mut scratch = Redacted::new(vec![0i8; xs.len().min(lane_tile * k)]);
+            for (xs, dst) in xs
+                .chunks(lane_tile * k)
+                .zip(dst.chunks_mut(lane_tile * rows))
+            {
+                let centered = &mut scratch.expose_secret_mut()[..xs.len()];
+                for (out, &v) in centered.iter_mut().zip(xs) {
+                    *out = (v ^ 128) as i8;
+                }
+                for (i, ws) in weights.chunks(tile * k).enumerate() {
+                    for (x, block) in centered
+                        .chunks(4 * k)
+                        .zip(dst.chunks_mut(4.min(width) * rows))
+                    {
+                        for (j, w) in ws.chunks(4 * k).enumerate() {
+                            let start = i * tile + 4 * j;
+                            let end = start + w.len() / k;
+                            let dots = signed_dots(w, x, k);
+                            for (row, sums) in block.chunks_exact_mut(rows).zip(dots) {
+                                for (cell, (sum, offset)) in row[start..end]
+                                    .iter_mut()
+                                    .zip(sums.into_iter().zip(&bias[start..end]))
+                                {
+                                    *cell = sum + offset;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        };
+        let workers = if cfg!(miri) || len.saturating_mul(k) < 1 << 23 {
+            1
+        } else {
+            std::thread::available_parallelism()
+                .map_or(1, usize::from)
+                .min(16)
+                .min(width)
+        };
+        if workers == 1 {
+            run(lanes, &mut out);
+        } else {
+            let chunk = width.div_ceil(workers);
+            std::thread::scope(|scope| {
+                for (x, dst) in lanes.chunks(chunk * k).zip(out.chunks_mut(chunk * rows)) {
+                    scope.spawn(|| run(x, dst));
+                }
+            });
+        }
+        Ok(out)
+    }
+
     fn tensor_core_split_gemv_ext12(
         &self,
         challenge_vec: &[Ext12M31],
@@ -776,6 +985,27 @@ impl GpuKernelBackend for CpuReferenceGpuBackend {
             Ext16M31::to_m31_limbs,
             Ext16M31::from_m31_limbs,
         )
+    }
+
+    fn circle_source_leaves(
+        &self,
+        source_id: u32,
+        digits: &[i8],
+        width: usize,
+        salts: &[[u8; 64]],
+        out: &mut [[u8; 64]],
+    ) -> Result<(), CudaError> {
+        let n = salts.len();
+        let codeword = circle_merkle::source_codeword(self, digits, width, n)?;
+        let rows = u32::try_from(codeword.len() / n).map_err(|_| CudaError::AllocationFailed)?;
+        circle_merkle::check_leaves(rows, 0, codeword.len(), n, out.len())?;
+        if rows > oboro_core::WireLimits::default().max_active_rows {
+            let columns = circle_merkle::transpose_codeword_flat(&codeword, n)?;
+            return self.sha512_salted_leaves(source_id, rows, 0, &columns, salts, out);
+        }
+        // Keep only a cache tile of transposed leaves alongside the codeword.
+        oboro_pcs::merkle_q44::hash_salted_leaves_row_major(source_id, rows, &codeword, salts, out);
+        Ok(())
     }
 
     fn circle_fft_batch_m31(
@@ -1013,6 +1243,45 @@ fn split_gemv<F: ExtensionField, const D: usize>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tiled_signed_bytes_match_unsigned_integer_dots() {
+        let cpu = CpuReferenceGpuBackend;
+        for (k, rows, width) in [
+            (1, 0, 3),
+            (3, 5, 0),
+            (71, 133, 129),
+            (4096, 37, 61),
+            (8193, 9, 15),
+            (16384, 5, 6),
+            (MAX_SAFE_INT32_K, 2, 3),
+        ] {
+            let mut weights: Vec<_> = (0..rows * k).map(|i| (i * 73 + i / k) as i8).collect();
+            let mut lanes: Vec<_> = (0..width * k).map(|i| (i * 111 + i / k) as u8).collect();
+            if k == MAX_SAFE_INT32_K {
+                weights[..k].fill(-128);
+                weights[k..].fill(127);
+                for (x, val) in lanes.chunks_exact_mut(k).zip([255, 0, 128]) {
+                    x.fill(val);
+                }
+            }
+            let mut got = cpu.int8_gemm(&weights, &lanes, k).unwrap().into_iter();
+            for x in lanes.chunks_exact(k) {
+                for w in weights.chunks_exact(k) {
+                    let exact = w
+                        .iter()
+                        .zip(x)
+                        .map(|(&a, &b)| i64::from(a) * i64::from(b))
+                        .sum::<i64>();
+                    assert_eq!(got.next().map(i64::from), Some(exact));
+                }
+            }
+            assert_eq!(got.next(), None);
+        }
+        assert!(cpu.int8_gemm(&[], &[], 0).is_err());
+        assert!(cpu.int8_gemm(&[1], &[1], 2).is_err());
+        assert!(cpu.int8_gemm(&[], &[], MAX_SAFE_INT32_K + 1).is_err());
+    }
 
     #[test]
     fn max_safe_int32_k_boundary_exact() {

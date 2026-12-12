@@ -44,7 +44,8 @@ def read(path):
     return json.loads(path.read_bytes())
 
 
-def setup(base, session, shards, *, run_command=measured, changed_k_control=False):
+def setup(base, session, shards, *, run_command=measured, changed_k_control=False,
+          register_workers=4):
     start = time.monotonic_ns()
     issuer = base / "issuer"
     reg = session / "reg"
@@ -54,7 +55,7 @@ def setup(base, session, shards, *, run_command=measured, changed_k_control=Fals
         a, b = pair
         run_command([issuer, "register", reg, "128000", str(a), str(b), *shards],
                  session / f"register-{a:03}.log")
-    with ThreadPoolExecutor(4) as pool:
+    with ThreadPoolExecutor(register_workers) as pool:
         list(pool.map(register, ranges))
     if changed_k_control:
         run_command([issuer, "enroll-changed-k-control", session / "enrolled", reg, *shards],
@@ -133,6 +134,7 @@ class Lanes:
         run_command=measured,
         early_first_groups=None,
         early_batch_groups=None,
+        windowed=False,
     ):
         stage, reg = release / "staged", session / "enrolled/public/registry.bin"
         self.pin = read(session / "enroll.json")["registry_sha512"]
@@ -155,13 +157,20 @@ class Lanes:
             extra_early["OBORO_EARLY_FIRST_GROUPS"] = str(early_first_groups)
         if early_batch_groups is not None:
             extra_early["OBORO_EARLY_BATCH"] = str(early_batch_groups)
-        self.running = [self.pool.submit(
-            run_command, ["nice", "-n", "10", base / "issuer", "reply", stage, session / "reg/registration",
-                          ",".join(captures), self.pin, f"@{self.go(first)}", str(first), str(end), *shards],
-            release / f"tiles-{first:03}.json",
-            # Huge pages for the large tile buffers cut page faults eightfold and issuance by 3.5%.
-            env=dict(os.environ, OBORO_EARLY_GROUPS=str(EARLY), OBORO_TILE_WORKERS="4" if first == 224 else "2",
-                     GLIBC_TUNABLES="glibc.malloc.hugetlb=1", **extra_early)) for first, end in LANES]
+        stage_name = "reply-windowed" if windowed else "reply"
+        def start(first, end):
+            env = dict(os.environ, OBORO_EARLY_GROUPS="0" if windowed else str(EARLY),
+                       OBORO_TILE_WORKERS="1" if windowed else ("4" if first == 224 else "2"),
+                       GLIBC_TUNABLES="glibc.malloc.hugetlb=1", **extra_early)
+            return self.pool.submit(
+                run_command, ["nice", "-n", "10", base / "issuer", stage_name, stage, session / "reg/registration",
+                              ",".join(captures), self.pin, f"@{self.go(first)}", str(first), str(end), *shards],
+                release / f"tiles-{first:03}.json", env=env)
+
+        # Only the legacy issuer has prefill work. Queueing a device context
+        # while other lanes prove can exceed the orphaned-worker timeout.
+        self.start = start
+        self.running = [None if windowed else start(*lane) for lane in LANES]
 
     def go(self, first):
         return self.release / f"go-{first:03}"
@@ -169,9 +178,13 @@ class Lanes:
     def let_go(self, i, pins):
         if i not in self.released:
             self.released.add(i)
+            if not pins and self.running[i] is None:
+                return
             path = self.go(LANES[i][0])
             path.with_name(path.name + ".tmp").write_text(",".join(pins))
             path.with_name(path.name + ".tmp").rename(path)
+            if self.running[i] is None:
+                self.running[i] = self.start(*LANES[i])
 
     def finish(self, pins, lanes):
         """Release the lanes `lanes` at a time, since an open tile holds its codeword on
@@ -195,11 +208,13 @@ class Lanes:
 
     def stop(self):
         """Stop the lanes not yet released and wait for every lane."""
-        for i in range(len(LANES)):
-            self.let_go(i, [])
-        self.pool.shutdown()
-        self.flushed.set()
-        self.flusher.join()
+        try:
+            for i in range(len(LANES)):
+                self.let_go(i, [])
+            self.pool.shutdown()
+        finally:
+            self.flushed.set()
+            self.flusher.join()
 
 
 def write_back(parts, done):

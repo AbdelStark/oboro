@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "kind": "rfc0018_product_query_prefix",
+  "date_utc": "2026-12-12",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "gpu_execution_verified": false,
+  "receipt_verified": false,
+  "gpu": null,
+  "job_id": null,
+  "baseline": "79f8c6574e05618ab00694e1e6a89ab53c976d4a",
+  "test_base": "9c12ed9ce5db74f205f28c3fab78a3fb04020551",
+  "commit": "0c8426dc061f3ef7293b4bca86f8ccf144acace5",
+  "invariant": "ProductProof checks every omitted word equals zero before lending the prefix. The IR still owns the original dense vector for the shared host path. Live includes all rows of every used column, even padded rows. Only the unused dyadic columns may be omitted. An explicit product-only operation preserves strict length checks for dense builds and fraction trees.",
+  "ordering": "The driver uploads L canonical M31 queries, clears [L,N) on the same stream before the first launch, and retains the original tree, transcript, messages, endpoints and final slab wipe. The missing second child at N=2 equals alpha. Failures use the same session retirement and accounting.",
+  "bounds": "1 <= L <= N, N dyadic in [2,2^27]. The final 4*N bytes of the 68*N+1920 byte slab are queries. A prefix adds one checked device clear for 4*(N-L) bytes. Full builds incur no tail clear. No GPU kernel or slab size changed.",
+  "compiler": {
+    "node": "agent-dev-01",
+    "host": "Linux x86_64, GCC 13.3.0, rustc 1.100.1",
+    "nvcc": "12.8.93",
+    "command": "for arch in sm_90a sm_100a sm_120 sm_120a; do OBORO_CUDA_ARCH=$arch cargo check -j1 --locked --offline -p oboro-cuda-sys; done",
+    "targets": ["sm_90a", "sm_100a", "sm_120", "sm_120a"],
+    "entry_counts": [52, 52, 52, 52],
+    "zero_stack_and_zero_spill_entry_counts": [52, 52, 52, 52]
+  },
+  "host_checks": {
+    "commands": [
+      "cargo fmt --all -- --check",
+      "OBORO_CUDA_ARCH=sm_90a cargo clippy --locked --offline -p oboro-cuda -p oboro-cuda-sys -p oboro-prover -p oboro-ir --all-targets --features cuda -- -D warnings",
+      "cargo test --locked --offline -p oboro-cuda --lib resident_product::tests",
+      "cargo test --locked --offline -p oboro-ir --lib carry_collapse::product::tests",
+      "cargo test --locked --offline -p oboro-prover --lib resident_gkr::tests::unified_and_gkr_match_every_message_and_next_challenge -- --exact",
+      "cargo test --locked --offline -p oboro --test negative_controls nc27_",
+      "python3 -m unittest -v scripts.tests.test_gpu_resident_product scripts.tests.test_cuda_portability.CudaPortabilityHostTests",
+      "mkdir -p mock && python3 -c 'from scripts.tests.test_gpu_resident_quad import compile_surrogate; from pathlib import Path; compile_surrogate(Path(\"mock\").resolve())'",
+      "LD_LIBRARY_PATH=$PWD/mock OBORO_CUDA_ARCH=sm_90a cargo test --locked --offline --features cuda -p oboro-cuda --test resident_product resident_product_prefix_matches_explicit_padding -- --ignored --exact"
+    ],
+    "result": "Formatting, clippy, nine native Rust tests, eleven Python tests and one Rust test with the CPU CUDA surrogate passed. Coverage includes dense replay through the next challenge, a forged nonzero tail, empty and oversized prefixes, truncated dense builds, noncanonical final words, failed clear before launch and failed release.",
+    "sanitizers": "A temporary C harness compiled driver.c with GCC -O1 -fsanitize=address,undefined -fno-sanitize-recover=all. CUDA ABI callbacks checked offsets and order with a symbolic slab above 2^40. For each N from 2^1 to 2^27, both build opcodes and L in [0,1,N/2,N/2+1,N-1,N,N+1,SIZE_MAX] yielded 135 accepts with matching wipe and release and 297 rejections before allocation. The harness checked addresses only.",
+    "counters": "A temporary probe over test_prefix_upload_matches_all_dense_messages read mock_get_h2d_bytes, download_bytes, mock_get_launch_calls and mock_get_free_dirty_bytes after each release. All messages and children matched, with zero dirty frees. Launches exclude driver clears.",
+    "counter_columns": ["N", "L", "dense_h2d_bytes", "prefix_h2d_bytes", "d2h_bytes_each", "kernel_launches_each"],
+    "counter_rows": [
+      [2, 1, 136, 132, 64, 1],
+      [4, 3, 208, 204, 512, 4],
+      [16, 1, 768, 708, 1408, 15],
+      [32, 19, 1280, 1228, 2048, 22],
+      [32, 31, 1280, 1276, 2048, 22]
+    ]
+  },
+  "derived": {
+    "evidence_class": "DerivedRoofline",
+    "measured_hardware_claims_permitted": false,
+    "source": "First 36 complete public OBRS v5 opening headers in archive order for five requests of 1023 positions each. Slot 224 has 16 head tiles. Slots 0 through 13 have 20 tiles for the first two layers. Each row of the histogram is [regime, carry_depth, u_limbs, windows].",
+    "header_digest_method": "SHA-512 over one ASCII line per window with space-separated archive member name, regime, depth, limbs and live row count, followed by LF.",
+    "header_sha512": "1829943d5ccd1b85a6b7f72e237876de663a7de2b491fda5e008bcab4d59bfa3a088d0835a8afa5c59a009d14f0351fd611f3af8e2baf62cfe224208d68e38a7",
+    "head": [[1,10,4,268],[2,9,3,1],[2,10,4,51]],
+    "first_two_layers": [[1,10,4,17],[1,11,4,68],[1,12,5,65],[1,13,5,6],[2,10,4,16],[2,11,4,34],[2,12,5,23],[2,13,5,3]],
+    "projection": "Weight the head once and the first two layers 16 times. This gives 336 tiles and 4032 windows. The v6 scenario assumes all wide windows can use sparse corrections with unchanged depth and limb count and with regime set to 1. Later layers and actual v6 eligibility may differ.",
+    "formula": "For regime r, depth d, u limbs and R=2^21 padded rows, each window has C=u+2+r*(d-1) committed columns. The two query widths are d+1 and u+2*(r-1)*(d-1). For width w, L=R*w, N=R*next_power_of_two(w), h=log2(N). Each sampled tree uploads 64*(2+(h-1)^2) challenge bytes plus 4*N before or 4*L after. Each downloads 64*(2+2*h+h*(h-1)) bytes.",
+    "sample_h2d_bytes_removed": {"v5": 31440502784, "all_narrow_v6": 23051894784},
+    "session_columns": ["v5_projection", "all_narrow_v6_projection"],
+    "session": {
+      "committed_columns": [79745, 66910],
+      "product_trees": [8064, 8064],
+      "range16_tail_clears": [4032, 4032],
+      "range14_tail_clears": [2404, 1553],
+      "product_h2d_before_bytes": [1012693599488, 728812860416],
+      "product_h2d_after_bytes": [776906605824, 561560794112],
+      "product_h2d_removed_bytes": [235786993664, 167252066304],
+      "product_d2h_bytes": [326868480, 315973632]
+    },
+    "stage_a_context": {
+      "scope": "Logical host transfers for the public M-Stream issuer at this commit. Assume one successful run and maximum distinct draws of 1430 witness and 1500 weight L0 queries and 906 per deferred successor. Excludes generation, asset registration, retries, on-device traffic, allocator overhead and host-only work. No elapsed time or PCIe rate inferred.",
+      "geometry": "Use inventory.templates in llama31-8b-joint-resource-bounds.json, the first 5115 by 225 entries of llama31-8b-public-512-grid-widths.u8.gz and 256 MiB diagonal chunks (627 total). The sample weights yield 8380416000 live cell descriptors, 2*C witness strips, and per-tile maxima of C summing to 8135 and 5920 respectively.",
+      "pcs": "Witness and weight L0 use coefficient widths 2^20 and 2^18 and rate 1/2. Each streamed tree uploads the live coefficients and twiddles twice, one salt per leaf, selected indices and each group of 64-way Merkle subtree inputs. Downloads include all tree digests and selected live rows. Include dense terminal FFTs.",
+      "rounding": "Use three points per window with 2048+1024 factors per point. Count the unified, column evaluation and quadratic uploads separately. Include the virtual column only for evaluation. Each tile returns 2^20 Ext16 values from the quadratic combination.",
+      "columns": ["v5_h2d_bytes_before", "v5_d2h_bytes", "all_narrow_v6_h2d_bytes_before", "all_narrow_v6_d2h_bytes"],
+      "witness_l0": [1434448292096, 91106574512, 1219112724736, 90959742112],
+      "witness_successors": [79061809344, 26275070976, 79061809344, 26275070976],
+      "weight_l0": [157282820224, 24072268800, 157282820224, 24072268800],
+      "weight_successors": [19884446400, 6951576576, 19884446400, 6951576576],
+      "weight_gemv": [66588246016, 5637144576, 66588246016, 5637144576],
+      "diagonals": [114512962832, 264841347532, 114512962832, 264841347532],
+      "unified": [736017384448, 88505152, 628348779328, 88505152],
+      "products": [1012693599488, 326868480, 728812860416, 315973632],
+      "column_evaluation": [705150582784, 16085184, 597482799104, 13620864],
+      "quadratic": [671329203648, 22559674368, 563661278208, 22559674368],
+      "total_before": [4996969347280, 441875116156, 4174748726608, 441714924588],
+      "total_after": [4761182353616, 441875116156, 4007496660304, 441714924588]
+    }
+  },
+  "hardware_pending": "Run resident_product_prefix_matches_explicit_padding and the full transcript gate on a real device. Measure the effect of replacing host copies with device clears before drawing conclusions about throughput."
+}

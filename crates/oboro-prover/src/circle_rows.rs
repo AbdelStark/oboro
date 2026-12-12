@@ -1,6 +1,7 @@
 use crate::ProverError;
 use oboro_core::{ExtensionField, WireLimits, M31};
 use oboro_cuda::{CudaError, FftDirection, GpuKernelBackend};
+use oboro_pcs::{interlevel::DeferredSuccessor, LigeritoLevelSpec, SaltedMerkleTree512};
 
 /// Encode a public row-major dyadic matrix over the challenge field into Q44
 /// columns. Each physical row is one canonical tower limb. Circle twiddles
@@ -14,6 +15,243 @@ pub fn encode_circle_extension_rows<F: ExtensionField>(
     // Keep staging at 16 MiB (L3-resident, 64 physical rows = 8 batch8 groups at L1)
     // so the scratch buffer fits in L3 and avoids 64 MiB cold page-fault stalls.
     encode_staged(backend, log_domain, width, folded, 1 << 22)
+}
+
+// The device source takes unpadded coefficient rows (n == width);
+// the staged host encoder pads to the full evaluation domain.
+fn scatter_rows<F: ExtensionField>(
+    src_chunk: &[F],
+    dst_chunk: &mut [M31],
+    width: usize,
+    n: usize,
+    zero_tail: bool,
+) {
+    const SCATTER_TILE: usize = 64;
+    let row_words = n * F::DEGREE;
+    let mut limbs = [M31::ZERO; 16];
+    let mut tile = [[M31::ZERO; SCATTER_TILE]; 16];
+    let deg = F::DEGREE;
+    for (row, staging) in src_chunk
+        .chunks_exact(width)
+        .zip(dst_chunk.chunks_exact_mut(row_words))
+    {
+        if zero_tail {
+            for limb in 0..deg {
+                staging[limb * n + width..(limb + 1) * n].fill(M31::ZERO);
+            }
+        }
+        for (blk_idx, blk) in row.chunks(SCATTER_TILE).enumerate() {
+            let b0 = blk_idx * SCATTER_TILE;
+            let len = blk.len();
+            for (k, &value) in blk.iter().enumerate() {
+                value.write_m31_limbs(&mut limbs[..deg]);
+                for limb in 0..deg {
+                    tile[limb][k] = limbs[limb];
+                }
+            }
+            for (limb, src_lane) in tile[..deg].iter().enumerate() {
+                staging[limb * n + b0..limb * n + b0 + len].copy_from_slice(&src_lane[..len]);
+            }
+        }
+    }
+}
+
+/// A public source in transmission order. Borrowed witness rows retain the
+/// same immutable coefficients across the commitment and opening passes.
+pub struct StreamedCircleRows<'a> {
+    backend: &'a dyn GpuKernelBackend,
+    domain: usize,
+    rows: usize,
+    coefficients: Coefficients<'a>,
+}
+
+enum Coefficients<'a> {
+    Extension(Vec<M31>),
+    Witness(Vec<&'a [M31]>),
+}
+
+impl<'a> StreamedCircleRows<'a> {
+    /// Borrow full M31 rows without materializing either dyadic padding or
+    /// the row-major codeword. The backend hashes implicit zero rows.
+    pub fn from_m31_rows(
+        backend: &'a dyn GpuKernelBackend,
+        level: &LigeritoLevelSpec,
+        strips: &[&'a [M31]],
+    ) -> Result<Option<Self>, ProverError> {
+        if !backend.prefers_streamed_circle_sources() {
+            return Ok(None);
+        }
+        let invalid = || ProverError::InvalidGeometry {
+            reason: "invalid streamed Circle witness rows",
+        };
+        let log = level
+            .log_cols
+            .checked_add(level.blowup_bits)
+            .ok_or_else(invalid)?;
+        let rows = strips
+            .len()
+            .checked_next_power_of_two()
+            .ok_or_else(invalid)?;
+        if strips.is_empty()
+            || rows > WireLimits::default().max_active_rows as usize
+            || rows.ilog2() != level.log_rows
+            || !(1..=23).contains(&log)
+            || level.blowup_bits == 0
+            || strips
+                .iter()
+                .any(|row| row.len() != 1usize << level.log_cols)
+        {
+            return Err(invalid());
+        }
+        Ok(Some(Self {
+            backend,
+            domain: 1 << log,
+            rows,
+            coefficients: Coefficients::Witness(strips.to_vec()),
+        }))
+    }
+
+    /// Keep the staged encoder for CPU, small domains and dense queries.
+    /// The caller has already checked the complete recursive schedule.
+    pub fn prepare<F: ExtensionField>(
+        backend: &'a dyn GpuKernelBackend,
+        level: &LigeritoLevelSpec,
+        folded: &[F],
+    ) -> Result<Option<Self>, ProverError> {
+        if !backend.prefers_streamed_circle_sources() {
+            return Ok(None);
+        }
+        let invalid = || ProverError::InvalidGeometry {
+            reason: "invalid streamed Circle successor",
+        };
+        let log = level
+            .log_cols
+            .checked_add(level.blowup_bits)
+            .ok_or_else(invalid)?;
+        if !(1..=23).contains(&log) || level.blowup_bits == 0 || !(1..=16).contains(&F::DEGREE) {
+            return Err(invalid());
+        }
+        let domain = 1usize << log;
+        if domain < 4096 || level.q_queries >= domain / 2 {
+            return Ok(None);
+        }
+        let width = 1usize << level.log_cols;
+        let rows = 1usize.checked_shl(level.log_rows).ok_or_else(invalid)?;
+        let physical_rows = rows.checked_mul(F::DEGREE).ok_or_else(invalid)?;
+        if rows.checked_mul(width) != Some(folded.len())
+            || physical_rows > WireLimits::default().max_active_rows as usize
+        {
+            return Err(invalid());
+        }
+        let len = physical_rows.checked_mul(width).ok_or_else(invalid)?;
+        let mut coefficients = reserved(len)?;
+        coefficients.resize(len, M31::ZERO);
+        scatter_rows(folded, &mut coefficients, width, width, false);
+        Ok(Some(Self {
+            backend,
+            domain,
+            rows: physical_rows,
+            coefficients: Coefficients::Extension(coefficients),
+        }))
+    }
+}
+
+impl<E: From<ProverError>> DeferredSuccessor<E> for StreamedCircleRows<'_> {
+    fn commit(&self, source_id: u32, salts: Vec<[u8; 64]>) -> Result<SaltedMerkleTree512, E> {
+        Ok(build_streamed_tree(
+            self.backend,
+            source_id,
+            self.domain,
+            self.rows,
+            salts,
+            |id, _, salts, hashes| {
+                match &self.coefficients {
+                    Coefficients::Extension(values) => self.backend.circle_m31_source_leaves(
+                        id,
+                        values,
+                        values.len() / self.rows,
+                        salts,
+                        hashes,
+                    )?,
+                    Coefficients::Witness(strips) => self
+                        .backend
+                        .circle_m31_strips_leaves(id, strips, salts, hashes)?,
+                }
+                Ok(())
+            },
+        )?)
+    }
+
+    fn select(&self, indices: &[usize]) -> Result<Vec<Vec<M31>>, E> {
+        let (columns, live) = match &self.coefficients {
+            Coefficients::Extension(values) => (
+                self.backend.circle_m31_source_columns(
+                    values,
+                    values.len() / self.rows,
+                    self.domain,
+                    indices,
+                ),
+                self.rows,
+            ),
+            Coefficients::Witness(strips) => (
+                self.backend
+                    .circle_m31_strips_columns(strips, self.domain, indices),
+                strips.len(),
+            ),
+        };
+        let flat = columns.map_err(ProverError::from)?;
+        if indices.len().checked_mul(live) != Some(flat.len()) {
+            return Err(ProverError::InvalidGeometry {
+                reason: "incorrect number of streamed Circle cells",
+            }
+            .into());
+        }
+        Ok(flat
+            .chunks_exact(live)
+            .map(|values| {
+                let mut column = Vec::with_capacity(self.rows);
+                column.extend_from_slice(values);
+                column.resize(self.rows, M31::ZERO);
+                column
+            })
+            .collect())
+    }
+}
+
+/// Keep every parent layer required for authenticated openings. A device
+/// returns up to six layers per launch, packed from the leaves upwards.
+pub(crate) fn build_streamed_tree(
+    backend: &dyn GpuKernelBackend,
+    source_id: u32,
+    leaves: usize,
+    rows: usize,
+    salts: Vec<[u8; 64]>,
+    hash_leaves: impl FnOnce(u32, u32, &[[u8; 64]], &mut [[u8; 64]]) -> Result<(), ProverError>,
+) -> Result<SaltedMerkleTree512, ProverError> {
+    let mut batch = Vec::new();
+    let mut offset = 0;
+    let fused = backend.prefers_streamed_circle_sources();
+    SaltedMerkleTree512::build_from_leaves(
+        source_id,
+        leaves,
+        rows,
+        salts,
+        hash_leaves,
+        |children, parents| {
+            if !fused {
+                return Ok(backend.sha512_merkle_layer(children, parents)?);
+            }
+            if offset == batch.len() {
+                let levels = children.len().trailing_zeros().min(6);
+                batch.resize(children.len() - (children.len() >> levels), [0; 64]);
+                backend.sha512_merkle_subtree(children, levels, true, &mut batch)?;
+                offset = 0;
+            }
+            parents.copy_from_slice(&batch[offset..offset + parents.len()]);
+            offset += parents.len();
+            Ok(())
+        },
+    )
 }
 
 fn encode_staged<F: ExtensionField>(
@@ -48,36 +286,6 @@ fn encode_staged<F: ExtensionField>(
     let mut work = vec![M31::ZERO; batch_rows * row_words];
     let mut first = 0;
 
-    const SCATTER_TILE: usize = 64;
-    let scatter_rows = |src_chunk: &[F], dst_chunk: &mut [M31], zero_tail: bool| {
-        let mut limbs = [M31::ZERO; 16];
-        let mut tile = [[M31::ZERO; SCATTER_TILE]; 16];
-        let deg = F::DEGREE;
-        for (row, staging) in src_chunk
-            .chunks_exact(width)
-            .zip(dst_chunk.chunks_exact_mut(row_words))
-        {
-            if zero_tail {
-                for limb in 0..deg {
-                    staging[limb * n + width..(limb + 1) * n].fill(M31::ZERO);
-                }
-            }
-            for (blk_idx, blk) in row.chunks(SCATTER_TILE).enumerate() {
-                let b0 = blk_idx * SCATTER_TILE;
-                let len = blk.len();
-                for (k, &value) in blk.iter().enumerate() {
-                    value.write_m31_limbs(&mut limbs[..deg]);
-                    for limb in 0..deg {
-                        tile[limb][k] = limbs[limb];
-                    }
-                }
-                for (limb, src_lane) in tile[..deg].iter().enumerate() {
-                    staging[limb * n + b0..limb * n + b0 + len].copy_from_slice(&src_lane[..len]);
-                }
-            }
-        }
-    };
-
     for batch in folded.chunks(batch_rows * width) {
         let batch_count = batch.len() / width;
         let used = batch_count * row_words;
@@ -92,7 +300,7 @@ fn encode_staged<F: ExtensionField>(
                 .min(batch_count)
         };
         if scatter_workers <= 1 {
-            scatter_rows(batch, work_slice, zero_tail);
+            scatter_rows(batch, work_slice, width, n, zero_tail);
         } else {
             let rows_per_worker = batch_count.div_ceil(scatter_workers);
             std::thread::scope(|scope| {
@@ -100,7 +308,7 @@ fn encode_staged<F: ExtensionField>(
                     .chunks(rows_per_worker * width)
                     .zip(work_slice.chunks_mut(rows_per_worker * row_words))
                 {
-                    scope.spawn(move || scatter_rows(src_chunk, dst_chunk, zero_tail));
+                    scope.spawn(move || scatter_rows(src_chunk, dst_chunk, width, n, zero_tail));
                 }
             });
         }
@@ -199,6 +407,9 @@ fn reserved<T>(len: usize) -> Result<Vec<T>, ProverError> {
         .map_err(|_| CudaError::AllocationFailed)?;
     Ok(out)
 }
+
+#[cfg(test)]
+mod witness_tests;
 
 #[cfg(test)]
 mod tests {

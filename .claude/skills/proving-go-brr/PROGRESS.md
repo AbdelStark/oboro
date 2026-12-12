@@ -67,6 +67,32 @@ Done before this skill existed: full-reply issuance on the H100 went from 102.3 
 
 ## Next step
 
+### 2026-12-12 · Windowed public BF16 checkpoint
+
+- Resume with the opt-in `--windowed` arm at `070025e`. It emits OBRY v2,
+  OBRS v6 and OBPO v3. RFCs 0017–0020 document the transcript, range
+  products, schedules and signed exceptions. Keep the public and
+  confidential profiles separate. The original `reply` arm is the control.
+- The frozen CPU generation matched all 2,560 tokens and 5,115 position
+  records. The independent encoder at `9e550b9` gave 10,449,548,457 B
+  over 53,760 output frames. This excludes all openings and framing.
+  See `docs/measurements/obry-v2-slot-one-reference.json`. The v4
+  inventory projection is **not** a v6 release measurement.
+- The requested 10× thresholds are 14.725 GPU-s per reply and
+  15,845,739,520 B for all five replies versus job 10116. Neither is
+  verified. The best gated time remains 27.65 GPU-s per reply. The Lucid
+  cluster was unreachable. No new hardware score.
+- On a GPU node, run `scripts/brr/job.sh` with
+  `ARMS='--lanes 10;--windowed'` and pin the candidate revision. Require
+  exact captures, the frozen claims digest, independent acceptance and
+  every changed-weight and byte-tamper rejection before scoring.
+  For the CPU-only release check, run
+  `python3.12 -B scripts/brr/cpu_session.py MODEL PROMPTS.jsonl NEW_DIR`
+  with the pinned shards, frozen slot and fresh external scratch.
+  Reserve the next optimization pass for a separate PR.
+
+### Previous handoff
+
 **Offline CPU-surrogate swarm Rounds 1 and 2 complete (2026-12-11, `main` `8700be5`, 46 merged PRs: #243–#276 and #278–#289). Resume on GPU node here.**
 
 - **State.**
@@ -146,3 +172,537 @@ Per reply (job 10263, five arms): prove 28.1 to 29.1 GPU-s. In every arm, prove 
 | 12 | 2026-12-08 | brr/shared-inputs | Sleep instead of spinning while waiting for the device: `CU_CTX_SCHED_BLOCKING_SYNC` on the issuer's contexts and the generator's primary context. Same format. Predicted: prove about 2 s shorter than spinning, 0.4 GPU-s/reply; keep blocking only if both blocking arms beat both spinning arms | Job 10263: blocking **28.78** and **28.59** (prove 143.92 and 142.97 s) against spinning 28.82 (the gated arm 0) and 29.05 (prove 144.08 and 145.27 s): 0.25 GPU-s per reply in favour of blocking. The lanes put 1.4 to 4.3 GB more on the disk during generation, and the generator took 51.4 to 52.6 s against 48.7 to 50.7. Probe, blocking with the issuer built for `x86-64-v4`: 28.06 (prove 140.32 s; issuance 1,241 CPU-s against 1,306 to 1,392; the disk at 1.035 GB/s) | the blocking arms ran no gates; arm 0 is iteration 11's gated result | **unverified win, not counted**: both blocking arms beat both spinning arms, so blocking stays and its toggle is deleted. Best gated stays 28.82 | Smaller than predicted (1.2 s against 2 s). The freed CPU went into bytes during generation, but the disk had been saturated since about 17 s, so the extra bytes only moved the queue. Deep reflection (twelfth iteration): in all five arms prove = disk start + bytes / rate within half a second, so only fewer bytes or an earlier start move it, and the CPU must only stay under the disk. Re-ranked above. The `x86-64-v4` build cut issuer CPU by 5%, and it is the default from iteration 13 |
 | 13 | 2026-12-08 | brr/derived-inputs (from brr/kept-planes) | Each lane keeps its tiles' digit planes from its first prompt pass to the opening instead of rebuilding them in every pass. The issuer is built for `x86-64-v4`. Same format. Predicted: about 2 s of prove beside derived inputs, if the CPU would otherwise bind | Job 10277: kept planes 27.65 (arm 0, gated) and 27.07 (arm 3) against rebuilt planes 27.27 and 27.07 (arms 2 and 5), no difference in wall time. The cgroup used 1,795 and 1,798 CPU-s against 1,944 and 1,933. That is 140 CPU-s (7%) less, the on-CPU planes time (14.8 against 43 CPU-s per reply) | arm 0 passed every gate, together with iteration 14 | **CPU win, no time win**; kept, and its toggle deleted | The CPU did not bind even with the planes rebuilt. Derived inputs took 35 CPU-s off the session and the `x86-64-v4` build 77, so the disk bound every arm. The 140 CPU-s are headroom for a byte cut that costs CPU, such as entropy coding |
 | 14 | 2026-12-08 | brr/derived-inputs | The verifier derives every projection input in its graph replay, and the session receipt carries no input members (new format, RFC-0009). Predicted: receipt 119.4 GB; arm 0 prove about 135.6 s, 27.1 GPU-s/reply (5.43x), between 26.3 and 27.6 | Job 10277 arm 0: **27.65 GPU-s/reply**. Prove 138.23 s: generation 48.5, issuance after it 84.1, durability 0.06. Receipt 119.44 GB, 8.77 GB less. Same job, without gates: derived inputs 27.27 and 27.07 (prove 136.36 and 135.36 s) against shared input members 27.78 and 28.25 (prove 138.90 and 141.27 s) | fidelity 5/5; the receiver accepts in 589.5 s (612 s before); six controls rejected (changed output, changed registry, and a flipped byte in an embedding, a claims frame of the first and of the last reply, and an opening); the 93 of `negative_controls.rs` pass, among them claims issued over another input and refused | **win, 5.33x** | 0.05 above the predicted range, because arm 0's disk ran at 0.98 GB/s after generation, the slowest of six arms (arm 3, the same build, took 27.07). The A/B gave 4.2 s for 8.77 GB because the old-format arms drew the faster disk; at one disk rate the bytes are worth 8.6 s. The disk still sets the end. The claims frames are now 97% of the receipt, so the next cut must shrink them |
+
+## 2026-12-12 · session work in progress, based on 9e550b9
+
+The pinned Lucid login returned “Network is unreachable”. Job 10277 remains the
+hardware reference. The user's 10x milestones against job 10116 are 14.725 GPU-s
+per reply and 15,845,739,520 bytes for five replies including all archives.
+The skill's 100x rung remains open. All estimates below are
+`DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+- GPU issuer hypothesis, before implementation. Accumulate signed digit products
+  directly into checked i32 diagonals. For eligible shapes this would take
+  `dw` launches in place of `2 * dw + 1`, remove the raw product and i64 scratch
+  buffers and leave the exact overflow fallback in use. Predicted device working
+  set cut is 2–3.5x for the affected kernel. Eliminating the host copy could
+  save at most 15.1 CPU-s per reply (job 10277). The disk still limits that format.
+- Generator hypothesis, before implementation. Resolve rare ambiguous QK/PV
+  dots and softmax boundaries on device so a single ambiguity need not rerun
+  a complete 32-layer chunk or decode step. Predict zero recoverable attention
+  host replays on the recorded 65-context workload (job 10029). At most half
+  the forward work of an affected step disappears. No GPU timing prediction.
+- First session step. The fresh `agent-dev-01` baseline on clean 9e550b9
+  (`swarm-bench.sh --full`) measured Stage A at 1,344.6 ms for 262,144
+  outputs vs 275.4 ms for published diagonals. The compact wire saved
+  1,428,641 bytes at that size. Before scaling up, borrow every row of
+  contractions, reuse the validated BF16 cells and remove the second
+  copies of activations and served rows. Predict 262,144 fewer small
+  allocations and at least 30 MiB less transient allocation for this tile.
+  Correct the B-Sync binding and wire bounds before multi-window issuance.
+- Extraction hypothesis before implementation. The exact bounds already define
+  a unique radix-128 carry chain with both endpoints zero. Solve digit pairs
+  forward below the top limb and solve backward above it. This should remove
+  three 88-byte integers per output (66 MiB at 262,144 outputs) and the serial
+  gather of those integers. Predict at least a 2x reduction in peak temporary
+  bytes for witness construction and identical columns, histograms and roots
+  under identical inputs and salts. No change to the verifier equations.
+- Follow-on generator hypotheses from the device worktree. Assign two
+  half-warps per PV output to cut 128 CTA barriers per 1,024-position
+  context. Assign one request per lane for decode GEMV certification to
+  replace five serial decisions by one warp ballot at B=5. Require separate
+  exact oracles and compiler checks before the GPU gate.
+- Before implementation of RFC-0017. A single 8,192-row weight tile over
+  5,115 positions requires 2^26 padded rows. Even the minimum range16
+  table has 2^28 entries. Split by complete positions under the 2^27
+  lookup cap, fold the windows in lockstep and open the stacked witness
+  and weight matrix once each. At 2^21 outputs/window, around 4,000
+  windows, 0.18 MB algebra/window, 10.45 GB served words, 2.2 GB weight
+  openings and a provisional 2.0 GB witness PCS budget give about
+  15.4 GB before transport. This is a byte hypothesis, not a run.
+  A full proof per window would repeat the expensive weight opening and
+  miss the target. For a small four-window CPU fixture predict at least
+  2x fewer opening bytes than four separate compact proofs.
+- Issuer follow-ups proposed by the kernel worker before their changes.
+  Retain flat output for single-chunk contractions and borrow each
+  position into the claims writer, eliminating one diagonal read and
+  write per cell. Use the existing device FFT and SHA-512 to commit
+  nonterminal recursive levels and transfer selected columns once the
+  root is absorbed. The upper bound from job 10277 for eliminating all
+  Ligerito work is 67.2 CPU-s/reply. Only a subset is affected.
+- Generator cold-path hypothesis. Normalize 20 signed base-2^28 bins in
+  place to cut the exact-dot stack from 240 to at most 160 bytes, without
+  changing the checked exponent range or the register budget of the hot path.
+
+| Date | Candidate | CPU measurement | Hardware gates | Reflection |
+| --- | --- | --- | --- | --- |
+| 2026-12-12 | f7518ee vs 9e550b9 | Five paired Wide23 runs, 262,144 outputs. Median 95.25 → 36.09 ms, process RSS 137,612 → 56,208 KiB. SHA-512 of all columns and counts identical. Layer-0 Q surrogate at P=2048, median of three interleaved pairs. Stage A prove 1,287.84 → 1,220.34 ms, verify 108.87 → 108.98 ms, 6,093,279 → 6,100,541 B. Stage B prove 1,437.07 → 1,259.25 ms, verify 90.50 → 92.23 ms, 6,580,950 B unchanged. [CPU data](../../../docs/measurements/paired-carry-cpu-ab.json). | **unverified**. No H100, fast Linux CI passed, 157 negative controls and 7 host parity tests. | The builder met the 2x memory prediction. Most of the tile time remains in the proof. Correct B_SYNC binding changed the Stage A sampled opening sizes by +7,262 B. Keep the binding. Share openings across lookup windows next. |
+
+- Before further kernel work. Fuse up to six GPU Merkle levels per
+  dispatch with intermediate levels retained. Predict 18 → 3 parent
+  launches for depth 18. Double-buffered decode weight tiles should
+  halve barriers. Native warp reductions should replace 10 shuffles and
+  10 min/max instructions per head/key. These are compiler hypotheses.
+- Before implementing the resident GKR driver and host orchestration.
+  Retain the unweighted fraction tree, equality and fold state in HBM.
+  Predict one O(N) upload, D(D-1)/2 messages for D=log₂ N and O(D²)
+  field traffic in place of repeated full arrays. The host still owns
+  each challenge and checks every endpoint. Require exact CPU transcript
+  parity and rejection after a tampered child. No hardware time estimate.
+- Before optimizing stacked witness commitment. At 1,024 physical rows
+  and a 2^20 coefficient width, one 2x M31 codeword alone occupies 8 GiB.
+  On the device pathway use two encodings and fetch only queries. On
+  the CPU keep row-major FFT output and transpose in bounded slabs for
+  hashing instead of three simultaneous copies and a vector per leaf.
+  Predict a 2x reduction in peak RSS of the L0 helper. Keep identical
+  SHA-512 roots, selected columns and proof bytes under fixed salts.
+
+| Date | Candidate | CPU measurement | Hardware gates | Reflection |
+| --- | --- | --- | --- | --- |
+| 2026-12-12 | RFC-0017, 7e083c9 | [Layer-0 fixture](../../../docs/measurements/windowed-bf16-cpu-ab.json), P=2048, R=128, K=4096, four windows. Separate → stacked receipts 20,695,937 → 6,484,344 B (3.19x), proving 1,534.03 → 1,448.42 ms, verification 318.39 → 147.10 ms, medians of four alternating pairs. | **unverified**. No reachable H100. All receipts verified. Follow-up 249472a passed 160 controls and seven CPU parity tests. | Exceeded the 2x byte prediction vs separate openings. A single unpartitioned v2 proof is still smaller on the small fixture where range limits allow one. Next reduce memory and traffic on the large L0 stack. |
+
+- GPU changes remain unverified. [Generator](../../../docs/measurements/generator-attention-offline.json)
+  and [issuer](../../../docs/measurements/issuer-kernels-offline.json) static
+  compiler records give resource usage only. Single-transcript GKR descent
+  matched the CPU oracle through the next challenge. A malicious sibling
+  swap at the last layer now fails the issuer's MLE check.
+- Before another resident GKR iteration. At D=16 the driver currently
+  needs 496 kernel launches per complete range proof. Fusing the short
+  equality expansion and folding equality with state should cut that
+  to about 316. Count dispatches in the host driver surrogate and
+  require exact messages, tree cleanup and transfer parity.
+- Before session integration. Keep the 336 indexed members and replace
+  each OBPC with its lossless OBRY and each opening with the exact
+  OBRS v3 + OBPO v3 pair. One tile at a time bounds GPU ownership.
+  Worst-case saving from removing all old claims is 116.6 GB of
+  119.44 GB at job 10277. Predict 10–11 GB of outputs and 4–6 GB of
+  proof bodies before transport. The new algebraic work could dominate
+  proving. Keep this arm experimental until full CO-9 passes every gate.
+
+| Date | Candidate | CPU measurement | Hardware gates | Reflection |
+| --- | --- | --- | --- | --- |
+| 2026-12-12 | e167f5d vs 220c1c6 | [193 strips, width 65,536](../../../docs/measurements/witness-l0-host-ab.json). Median 605.56 → 178.20 ms (3.40x). Peak process RSS 712,886 → 306,560 KiB. Same root plus 900 selected columns over four alternating pairs. | **unverified**. No H100, exact host parity. | Exceeded the predicted memory reduction. The held FFT rows are cheaper than a whole dyadic transpose. [Four-window fixture](../../../docs/measurements/windowed-bf16-cpu-ab.json) at 4e04da9 produced identical proof hashes to 7e083c9, 1,433.48 ms stacked median. Different runs, no cross-run speed claim. |
+
+### 2026-12-12 · brr/session-rounding · windowed session integration
+
+- 22cfab9 passed all ten Linux fast CI steps. b363125 caps the combined
+  indexed opening, bounds Pass 2 reads by registered raw frame size and
+  dispatches once to the paired verifier. 76a0806 emitted both OBRY frames
+  and a shared paired opening for two test requests through the actual
+  USTAR writer. All eight issuer tests passed. No hardware session run.
+- A temporary instrumented 22cfab9 release archive on agent-dev-01 with
+  the layer0-Q 2,048 by 128 fixture at log window 18 showed 562 ms for
+  both range GKR trees, 201 ms for the unified cubic, 86 ms for L0
+  hashing and 124 ms for the registered weight opening out of 1,134 ms.
+  This single CPU observation is for prioritization only. Eliminating
+  range GKR caps the gain at 1.98x here. Eliminating both range and
+  unified work caps it at 3.06x. Hardware numbers remain **unverified**.
+- Next hypothesis. The resident GKR API now avoids repeated host
+  transfers. Build the unified cubic tables from compact M31 rows and
+  cell descriptors directly on device and fold in HBM, exchanging only
+  the cubic messages and challenges with Rust. At 3 u limbs, 12 witness
+  columns, a 64-byte Ext16 element and a 12-byte cell descriptor, a
+  half-sized staging copy costs 608 bytes per cell vs 60 bytes per cell
+  for compact inputs. Predict >8x lower transfer volume than staging
+  folded tables, with byte-identical messages. This is a derived target.
+  Also quarantine uncertain device wipes and validate output before
+  releasing each lock. The security changes predict no speed gain.
+- Harness hypothesis. A separate experimental arm will exercise the
+  session through the published, durable USTAR inventory, verify every
+  published position digest and require explicit rejection of changed
+  model and paired-section controls. No performance credit until tested.
+
+### 2026-12-12 · brr/session-rounding · test the largest tile
+
+- b0804b4 and c1f35df passed all ten Linux fast steps at 8a0ae60.
+  9661c4b passes the CPU mock, 161 negative controls, 91 library tests,
+  eight issuer tests and three receiver tests. The complete host and
+  resident mock paths agree on both padded public windows and the next
+  challenge. The 10:00 UTC cluster check still failed to route to the
+  configured host. GPU measurements remain **unverified**.
+- Hypothesis before scale-up. A single 8,192 × 4,096 synthetic weight
+  tile with six signed digits, 5,115 fresh synthetic input vectors
+  derived from layer-0 Q, and 20 windows at log 21 should serialize
+  under 25 MB for OBRS + OBPO and fit a 61 GiB CPU node. Predict 56–60 MB
+  of OBRY from the smaller fixture and roughly 180–300 s CPU proving,
+  excluding setup, registration, contraction and storage. Measure the
+  actual sizes and rejection controls before selecting a wire change.
+  This is a feasibility test, not a workload or hardware score.
+- f15ce0e passed on agent-dev-01. The CPU synthetic six-digit tile
+  produced 56,755,553 B OBRY, 9,896,070 B OBRS and 7,984,912 B OBPO.
+  The paired opening fits the 32 MiB cap. Proving took 176.02 s, replay
+  4.59 s, peak process RSS 23.85 GiB. Honest accepted, modified witness
+  rejected. See windowed-bf16-largest-cpu-tile.json. Other CPU work
+  overlapped. This is sizing evidence only. GPU gates **unverified**.
+- 737f161 fixes the reviewed single-reply OBPO v4 dispatch and classifies
+  invalid IR rounding identities as rejections. Three receiver tests and
+  seven adapter tests passed. Hardware tests now include unified sessions.
+
+### 2026-12-12 · brr/session-rounding · test all 14 shape classes
+
+- The largest synthetic tile puts 76% of its bytes in served words.
+  A projection of 1.36 B per live word plus 10 MB per 20 windows and
+  2.2 GB for weights suggests 14.5–15.5 GB before any new codec.
+  Against the 15.846 GB session goal that leaves little margin for
+  different activations, short tiles, openings and archive framing.
+  Test the 14 inventory shapes with 5–7 weight digits and both K values,
+  multiplying by their observed multiplicities only in the derived model.
+  Keep a 32 MiB cap on every paired opening and reject a witness flip.
+- Review follow-up. The 737f161 integration passed all ten Linux fast
+  checks. A device can corrupt M_top on an interior CC row without
+  changing the Boolean sum. nc26_4 reproduced this against the issuer.
+  The public path now validates witness shape before indexing, evaluates
+  device selectors independently using the original cells and checks the
+  range16 bound. Host selectors need no second sweep. All 162 release
+  negative controls and five resident host tests passed including negative
+  words, even ties, interior and open-open cells in both carry regimes.
+  GPU execution remains **unverified**.
+
+### 2026-12-12 · brr/session-rounding · resident multi-point fold
+
+- The next host pass after the resident descents rebuilds three equality
+  tables per window, batches all columns, and streams two Ext16 vectors
+  through 21 quadratic rounds. The opening then scans the columns again.
+  The inventory has 4,032 windows in 336 tiles. Hypothesis before coding
+  (DerivedRoofline, measured_hardware_claims_permitted=false). Reuse
+  w_batched after the final challenge, combine its high coordinates in
+  the same HBM allocation and return only the low coefficients plus
+  messages. For 20 equal windows of 2^21 cells with 16 columns, replace
+  5 GiB of live host folding state and the second 2.5 GiB M31 pass with
+  one 2.5 GiB upload and at most 64 MiB + 56 KiB of downloads. Aim for
+  21 lockstep message transfers instead of 420 one-window handshakes,
+  with exactly the same messages, independent denominator checks,
+  roots, rejection points and subsequent challenge. No GPU timing
+  prediction before calibration. Keep the existing host path for
+  small, mixed-height and unsupported geometries.
+- Harness hardening while the sizing sweep runs. Pin the corpus file,
+  re-hash actual tokens, positions, activation widths and captured
+  bytes before deletion. Compare all 53,760 name-bound claims frames
+  across same-format arms independent of USTAR append order. The
+  first such arm is marked reference, never a successful comparison.
+  Twenty adapter, session and generator tests passed. No GPU verdict.
+- Host implementation of the resident fold passed the full 163-control
+  release suite. The two 4,096-cell sessions give identical algebra,
+  coordinates, next challenge and all 512 low coefficients against a
+  direct host contraction. The small SDK test gives identical OBRY,
+  OBRS and OBPO with fixed fixture salts. nc26_5 also rejects shifted
+  terminal values and a changed low polynomial that agrees at the
+  terminal point but disagrees with predecessor symbols. Device execution
+  remains **unverified**. The pre-fold five-session CUDA thread mock
+  completed, including the independent range bound at ba6e420. See
+  resident-unified-offline.json for transfer, register and cleanup data.
+
+### 2026-12-12 · brr/session-rounding · decode and prefill concurrency
+
+- Historical job 10277 spent 48.54 s generating five replies concurrently
+  with issue. Generation now precedes the experimental issuer. The previous
+  measured prefill and decode components were about 14 and 22 s, leaving
+  about 12 s in other work. Under the old profile even eliminating decode
+  gives at most 1.84x generation speed. Test the two largest remaining
+  data-parallel paths. The current kernel already shares one weight
+  across five requests. A 16×8 FP64 Tensor Core fragment can share
+  converted activation fragments across 16 rows and replace five
+  scalar reduction streams. Attention split over key tiles and output
+  heads can raise the grid from 40 to about 240 and 160 blocks. Retain
+  conservative certification and exact ambiguity resolution. Hypothesis
+  for hardware testing only: target 2x faster decode, subject to complete
+  capture parity and no ptxas spills in the hot path. The model still
+  reads at least 7.67 TB per 511 decode steps (DerivedRoofline,
+  measured_hardware_claims_permitted=false).
+- For a separate prefill ablation, 256-position chunks reduce modeled
+  Ozaki slab products from 1,216 to 756 without one synchronous 14.1 GB
+  host transfer. Compare 128, 256 and 512 on device. No generator
+  timing claim until a complete frozen allocation.
+- Independent exact-rational checks now run under unittest discovery.
+  The original ten finite protocol tests were outside its import path.
+  All 19 checks passed including frozen geometry, the retained column
+  identity, two uncertified openings, strict D/3, and the 520191/520192
+  boundary. The 336-tile estimate is below 2^-364 and the conservative
+  lift uses less than 2^-131. These are arithmetic checks only.
+- Review follow-up at 0f5e30a. Keep the highest occupied lower digit
+  inside the declared depth. A zero lower endpoint can start above
+  trimmed zero carries. The exact +0 regression passes on every grid
+  exponent from −266 to 254, and replay passes at −156. The rational
+  tests now assert the stronger documented 364/131 bounds. Gate all
+  three resident device descents, stop issuer lanes on metadata errors,
+  and allow a required --expected-claims-sha512 from another job.
+  Twenty Python tests passed. A first run with claims.status=reference
+  does not establish same-format parity. fb70e63 has offline device
+  coverage only. No H100 result.
+
+### 2026-12-12 · brr/session-rounding · product-only range trees
+
+- Profile before the change. Instrumented 0f5e30a on M4 Max, 128 rows,
+  5,115 positions, six digits. One CPU sample, proving 2,319.7 ms.
+  Fraction trees took 808.4 + 313.5 ms, unified 321.6 ms, commitment
+  270.6 ms, both openings about 301 ms, fold 59 ms, carry 47 ms.
+  Verification 250.8 ms. Its proof SHA-512 matched the uninstrumented
+  run. This puts a 1.94x CPU proving ceiling on deleting range work.
+  GPU time remains unknown.
+- OBORO-RFC-0018 hypothesis. Replace the fraction tree with a product
+  tree, and three or four transmitted cubic values with two quadratic
+  coefficients using the exact weighted endpoint identity. Expected
+  roughly half of tree memory and wire, about 150–190 MB saved in
+  4,032 windows, at least 1.7x faster range proving and 20% faster
+  proving on the same host tile if overheads stay small. Compare
+  interleaved clean builds. Keep all existing v2 paths and the
+  registered weight schedule to isolate this effect. No GPU score.
+
+| Candidate | Scope | Result | Hardware gates |
+|---|---|---|---|
+| 33b0b3a · 14 synthetic v3 shapes | 5×1023 positions each, fixed test salts and exact scalar contractions | All replayed, changed witnesses rejected. 15,075,189,427 B projection components weighted by the 336-tile inventory before framing | unverified, CPU inputs only |
+| 5d01d77 · RFC-0018 v4 | 164 adversarial controls and 12-session oracle parity on the CPU | All passed. Local instrumented 128-row tile 2,866 ms proving, 265 ms verifying, 7,259,567 B | unverified, no hardware timing |
+
+- Local 5d01d77 profile. 1,570 ms range work included 251 ms building
+  trees and 1,317 ms descending. The v3 and v4 runs overlapped builds.
+  Do not compare their timings. Amdahl ceiling for removing both
+  descents on this sample is 1.85x. v4 skipped the fraction numerators
+  but the first product implementation still performs scalar extension
+  joins, two scalar products per folded point and two thread waves per
+  coordinate.
+- Next hypothesis. Compute D and E together in 8-lane Toom evaluation
+  space with one interpolation per term, use existing four-term dot
+  accumulation and combine fold and message work in the same shards.
+  Target below 1 s for both product descents together on the same
+  M4 profile. Require identical proof and next challenge, then
+  interleave v3 and v4 on a quiet CPU. No GPU score inferred.
+- Lucid SSH still returned network unreachable at 11:11 UTC. Keep
+  hardware A/B and all five exact frozen replays pending.
+- 578a9d0 M4 profile, same fixed salts and SHA-512 as 5d01d77. The two
+  descents took 652.6 + 283.2 = 935.8 ms. Proof 2,153.4 ms, verification
+  251.6 ms. Single sample, not a paired comparison. Odd padding exposed
+  a stale sibling when shrinking the scratch buffer. The explicit pad
+  write, all 166 negative controls and the dense MLE test through 65,536
+  elements now pass. Next compare against bd778e1 on a clean host with
+  the same claims digest print added to the control (d1c395c).
+- GPU product hypothesis. Fuse the preceding fold into the next D,E
+  kernel. At depth 27, rounds after the first have 2^26 - 27 terms
+  total per tree. If resources permit, eliminate 325 fold launches
+  and about 17.18 GB of logical intermediate reads per tree. Compare
+  all four images, arithmetic, order, and cleanup. No speed claim
+  from the model (DerivedRoofline, measured_hardware_claims_permitted=false).
+- Decode setup hypothesis. Reuse an already contiguous weight for
+  single-matrix views. Detect all 256 nonfinite BF16 encodings in
+  the mandatory upward L2 norm pass to avoid a second 15.0 GB scan.
+  Preserve mandatory pre-inference rejection on all generator routes.
+- Fused product 2e5c301 reduced driver-mock launches 907 → 582 at
+  h=27 as predicted. All four images pass compile checks. The independent
+  12-session pthread replay passed on 7364ed6 before fusion. The new
+  decode setup 375132f classifies all nonfinites and drops the separate
+  validation read to 12,036,096 bytes in the traffic model. Hardware
+  execution and score remain unverified.
+- Fresh salt hypothesis. The fixed-salt fixture bypasses HMAC. A
+  preliminary M4 Max OS draw for 4,194,304 salts took 3,701 ms. A
+  336-tile serialized session at that rate would spend over 1,200 s
+  on L0 entropy alone (DerivedRoofline, measured_hardware_claims_permitted=false).
+  Cache HMAC pad states only within each 16 MiB key epoch and evaluate
+  disjoint counters in four-way SHA-512 on at most 16 CPU lanes. Aim
+  below 370 ms per 256 MiB at unchanged output, scrubbing and fail-closed
+  rekey boundaries. No new randomness construction or device key access.
+- d1c395c → 578a9d0 on idle EPYC-Milan. Four interleaved pairs
+  per shape (fixed salts, 5,115 positions, synthetic, identical OBRY
+  SHA-512 within each shape). At R=128 / 6 digits v4 cut median proof
+  time 4,508 → 3,887 ms, process RSS 29.2%, bytes 1.0%. At R=1,024 /
+  5 digits 24,133 → 20,195 ms, RSS down 21.5%, bytes down 1.6%.
+  Verification increased 1.4% and 1.8%. Treat as unresolved, not a
+  verifier improvement. Every sample replayed and rejected the altered
+  witness. See windowed-bf16-products-cpu-ab.json. A 14-shape v4
+  inventory is in progress, hardware gates unverified.
+- f4bed6e fresh OS salt draws, 4 AB/BA pairs on each 16-core host.
+  256 MiB in median 3,416.8 → 45.85 ms on M4 Max and 4,073.8 →
+  95.73 ms on EPYC-Milan, exceeding the 370 ms target. The key stays
+  on the host. A Python HMAC known answer covers an unaligned read,
+  partial last group and rekey. Failure at the exact 16 MiB boundary
+  clears the entire request. See fresh-salt-cpu-ab.json. This deletes
+  a hidden serial bottleneck, not a GPU result. Independent review
+  calls for guards around pending salts until each tree takes ownership.
+- Next bet. Halving the witness L0 blowup for large sessions can cut
+  otherwise unavoidable HMAC and SHA traffic in half. Pair with a
+  smaller uncertified weight tail if needed to fit the 15.846 GB
+  session budget. Check against the actual 14 templates and formal
+  error bound before fixing a schedule. Also re-evaluate the large
+  Ext16 work per range query before spending effort on wire overhead.
+- Review follow-up 2fa3f6f. Guard pending salts until ownership
+  transfer to the PCS and spell out key-equivalent compressor trust.
+  The failed-level test, 8 issuer tests and 166 negative controls
+  pass. Add a depth-16 GPU product case for repeated grid strides.
+- Device experiment. For selected Circle columns only, combine
+  8,192-point subtransforms with the signed reflected twiddles for
+  the requested indices instead of repeating all upper FFT stages.
+  At log N=22, q=900, expect 459,900 upper butterflies per physical
+  row instead of 18,874,368. Require full-column CPU parity including
+  reflected and duplicate indices and the same transcript. Factor large
+  product equality tables across low coordinates and an 8-bit high
+  index next if CTA arithmetic permits. Estimate 519 launches from 582
+  at h=27. Both predictions are DerivedRoofline with
+  measured_hardware_claims_permitted=false.
+- CPU end-to-end feasibility. The five original 512-word slot-1 prompts
+  and all 15 in release order matched the pinned SHA-256 files. Fetch
+  and verify the four public 4699cc75 model shards under a private
+  temporary directory. Reuse CausalSequence with a certified f64
+  projection and integer midpoint fallback. Goal: generate all five
+  from scratch, < 1 h on M4 Max and zero differences across 5,115
+  winner, full-logit, capture and grid digests. Attempt physical proof
+  bytes and independent receiver replay on the real workload. No GPU
+  result or cross-request activation or proof cache.
+- CPU issuance hypothesis, 2026-12-12. For the full five requests the
+  7,504,658,432 projection weights times 5,115 positions already
+  mean about 38.4 trillion scalar products before splitting digits.
+  Add a CPU-only build of the exact same issuer and tile byte products
+  across positions and rows. Center unsigned bytes once at 128 and add
+  the row bias back once per dot. LLVM on this host emits signed SDOT
+  from safe iterator code. Target at least 120 GMAC/s on a 4,096-wide
+  projection and complete the physical USTAR and replay on CPU. Keep
+  the existing scalar map as the independent oracle and retain the same
+  K bound and diagonal checks. Reuse row-major VZP hashing at registration
+  to avoid a second 4 GiB codeword for a padded down projection. This
+  cannot count as GPU throughput.
+- Recovery and re-profile, 2026-12-12. The previous GPU targets have
+  CPU-emulation and compiler parity only. At 2^21 padded rows × 4,032
+  balanced windows, five equality tables alone require 42,278,584,320
+  field elements on the host if every window uses both ranges. Selector
+  authentication adds two products per live row. Factor the low 11
+  and high 10 coordinates. Evaluate selector buckets on the host to
+  preserve independent authentication. Move the two/three terminal
+  column evaluations into one checked GPU call after both range
+  descents. Target zero full-row equality arrays on this device path
+  and equal proof bytes, including Boolean challenges. This is
+  DerivedRoofline with measured_hardware_claims_permitted=false.
+- CPU surrogate, 2026-12-12. Four shard SHA-256s matched the pinned
+  checkpoint. All 336 fresh projection roots registered and the full
+  embedding enrollment completed on M4 Max. The first 96 positions of
+  each request give 480 actual OBRY output slices. Extrapolating their
+  lengths gives 10.443 GB before USTAR overhead (DerivedRoofline,
+  measured_hardware_claims_permitted=false). Seven real contractions
+  showed both Narrow16 and Wide23, so the 14-template inventory cannot
+  stand in for the issued proof. Centering alone did not consistently
+  reach 120 GMAC/s in a contended diagnostic. Try a 4×4 byte tile to
+  halve the loads/product twice and target a 1.5× improvement over
+  single dots. Keep exact ragged tails and both accumulator bounds.
+- CUDA arithmetic hypothesis, 2026-12-12. Following the factored MLE
+  path, target the serial Ext16 interpolations inside resident product
+  and unified kernels. At h=25 the product reductions bind 50,331,548
+  fields before the final child folds. Test a shared per-CTA linear
+  map of the fixed challenge, one output coordinate per thread and
+  four-product canonical chunks. For unified, batch six independent
+  interpolations to replace 18 barriers with three. Require identical
+  D,E / cubic contributions and terminal fields, no new host traffic,
+  and zero spills. Counts only, DerivedRoofline with
+  measured_hardware_claims_permitted=false.
+- Results, 2026-12-12. The complete 14-template v4 synthetic rerun
+  (578a9d0) gives 14,885,634,264 B with the same conservative framing
+  allowance, down 298,885,120 B from v3. This is 10.645× projected vs
+  10116. Identical 10,425,717,464 OBRY bytes. All 14 replays and their
+  witness rejections passed. See windowed-bf16-v4-inventory-cpu.json.
+  Neither this nor a CPU byte kernel timing is a GPU score.
+- Factored selector replay was the larger host win. EPYC-Milan, d=21,
+  U=5, depth 12, 4 paired runs, median 199.55 to 5.85 ms, identical
+  SHA-512 over ten selector outputs. See factored-selectors-offline.json.
+  CPU-backed transcript parity includes all 16 device calls. 167 controls
+  pass including wrong terminal columns, shape and failed transfer. The
+  4×4 byte loop cleared 120 GMAC/s in seven contended spot checks, but
+  power/clock variation prevents a speed claim from that run.
+- Next bet (RFC-0019). Most mandatory SHA-512 input comes from the
+  fresh witness codeword. Cap its expansion at 2× and recover some of
+  the query bytes by re-optimizing the weight tail. Keep the registered
+  L0 geometry, 1,500 draws, salts and root. Predict 50% fewer witness
+  L0 evaluations at fixed width and ~216 MB smaller aggregate weight
+  openings. Aim for < 15,845,739,520 B after the rate tradeoff. This
+  is DerivedRoofline with measured_hardware_claims_permitted=false.
+  Require independent rational composition, replays and changed-schedule
+  rejections. Compare real proof lengths before choosing another codec.
+- Before range resampling, inspect the cause of the Wide23 windows.
+  One high carry among ~20 million enables two more checked columns
+  per carry. If fewer than 1 in 10,000 carries exceed Narrow16 and
+  the correction is small, try a bounded public list of signed offsets
+  committed before any challenges. Falling from 48 to 24 padded query
+  columns for such windows should halve product work there. Require
+  exact full-k integer bounds, an unchanged registered claim and a
+  strict byte cap. Public Stage A only. DerivedRoofline with
+  measured_hardware_claims_permitted=false.
+- Kernel follow-ups proposed before implementation. Stage the three
+  existing operand pairs together to reuse digit transforms. Predict
+  20+6u+2v to 8+2u+2v barriers per folded pair. Evaluate 16-lane
+  coefficient products in D and E as a separate experiment, counting
+  extra arithmetic along with synchronizations. No timing inference.
+- CPU surrogate, 2026-12-12. Four pinned shards, 5 freshly greedy
+  replies and all 5,115 positions, captures and grid hashes matched.
+  Original encoder at 9e550b9 produced 10,449,548,457 B of OBRY on
+  those outputs. The independent SHA-512 pin covers 53,760 frames.
+  See obry-v2-slot-one-reference.json. Framing leaves 5,301,468,160 B
+  for openings at 10×. Issuance at 5b20a49 uses fresh salts. No released
+  size or independent verifier result yet. Lucid still unreachable.
+- In the 13-window pilot 181 carries required correction. Six windows
+  had at least one exception. Maximum magnitude 75,257. Sparse signed
+  corrections at dc2d97c passed all 168 negative controls, both padding
+  checks and the independent review. This is eligibility data only.
+- GPU offline probes. Four images with 52 entries each passed the
+  resource gates for both kernels. The unified inner digit loop went
+  from 2,534 PTX instructions and 520 branches to 616 and 10. The D,E
+  product map models 11.36% of the previous h=25 warp instructions.
+  See unified-interpolation-offline.json and resident-product-message-offline.json.
+  Neither compiler evidence nor a CPU driver surrogate measures throughput.
+- Before further edits. The existing per-thread profile lumps 825.6 of
+  887.4 CPU-host worker seconds for the head tiles into openings.
+  Split this by stage. Estimate ≥40% product + cubic + quadratic, ≥10%
+  fresh witness commitment. Re-rank using fresh shapes before optimizing
+  the CPU path remaining under GPU dispatch. No comparative timing on
+  the contended Apple host.
+- Device hypotheses proposed before prototyping. Distribute quadratic
+  messages as cyclic products, with the previous fold inline. Predict
+  20 fewer launches per joint d=21 proof. Specialize SHA-512 public
+  zero blocks without omitting any rounds or changing padding. At u=5,
+  depth 11 Narrow16 and width 2^20 some 3.96 billion full payload blocks
+  are dyadic zeros over the session. DerivedRoofline with
+  measured_hardware_claims_permitted=false.
+- Contended M4 Max synthetic v6 tile, 128 rows, K=4096, 5,115
+  positions, 6 digits. The first phase breakdown measured ~1,889 ms
+  algebra of 2,759 ms proving, 227 ms witness commit and 48 ms cells.
+  Algebra exceeded the expected share, commitment was lower. Removing
+  all cells on the host would improve this CPU proof by at most 1.018×.
+  Independent timings and full-session GPU shares are unknown. The
+  same exact cell predicate runs in both the CPU issuer and verifier.
+- Before further arithmetic edits. Replace the reference 640-bit
+  construction of the overlap test by the exact scaled upper bound
+  floor((2·K·127·(2^(7S)−1)−open)/2^shift). Keep a 32-bit exponent
+  window plus the 22-bit factor. Signed zero caps derive from bit length.
+  Predict 2× lower isolated cell resolution time and deletion of >150
+  lines. Require differential parity with the old oracle over all
+  65,536 BF16 words and all legal exponents on representative widths.
+  No GPU timing prediction.
+- CPU surrogate, 792e7f7. The BF16 reach calculation lost 185 net
+  lines. All 3,346,137,088 results matched the old code across 98
+  geometries. Interleaved times at S=12 over the entire word/grid
+  space on one EPYC-Milan thread fell from 2,785 to 172 ms (K=4,096)
+  and 2,740 to 171 ms (K=14,336). See bf16-cell-quotient-cpu.json.
+  This beat the prediction but many words are rejected. Compare the
+  full legal witness before drawing conclusions about throughput.
+- Combined kernel checks. Both the fused quadratic and zero schedule
+  passed independent review and 16-session CPU driver replay. A
+  following full CI pass crashed in PyObject_Free. ASan and the Python
+  debug allocator isolated a negative fixture at 343908c with only half
+  of the folded output allocated. Fixed in 9c12ed9. Production reserves
+  both tables. Full CI replay under the debug allocator pending.
+- Before host edits. At d=21 the receiver allocates 14 B of words and
+  grids per row plus two copies of each cell descriptor before selector
+  evaluation. Resolve each checked cell directly at its bucket. Predict
+  eliminating >100 MiB peak scratch and ≥2× lower verifier selector
+  latency on a valid 2²¹-cell tile. No protocol change. Recheck
+  interior projection padding and the final dummy tail separately.
+- Device follow-ups. For repeated folds, aim for ≥4× fewer global
+  sectors with a cached mapped challenge. For public product queries,
+  transmit only the live prefix and generate guaranteed dyadic zeros
+  on the device. Predict ~167 GB saved at sampled v6 shapes. This is
+  DerivedRoofline with measured_hardware_claims_permitted=false.
+  First-order bottlenecks remain device-side algebra and cross-device
+  movement. No measured H100 share yet.
+- Checkpoint results before the follow-up. The corrected malformed
+  quadratic test passed host ASan and the Python debug allocator.
+  Full offline CI passed 11/11 at f83ee30 including Rust 1.80. Both
+  subsequent device changes passed the independent arithmetic review.
+  The Ext16 fold lowers modeled sectors from 10,143 to 770 per 128
+  outputs. Live-prefix uploads save a projected 167.25 GB for the
+  all-narrow inventory. Both estimates are DerivedRoofline with
+  measured_hardware_claims_permitted=false. See ext16-fold-offline.json
+  and resident-product-prefix-offline.json. Leave direct verifier
+  selector accumulation and further resident work for the next PR.

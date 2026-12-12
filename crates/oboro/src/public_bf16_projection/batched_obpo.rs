@@ -149,12 +149,19 @@ pub struct WeightOpeningFactors {
 /// matching `build_weight_opening_vectors` bit-for-bit.
 pub fn build_weight_opening_factors(
     anchor: &Bf16ProjectionAnchor,
-    activations: &[Vec<u16>],
+    activations: &[impl AsRef<[u16]>],
     grids: &[Bf16DigitGrid],
     r_idx: &[F],
     z: F,
 ) -> Result<WeightOpeningFactors, OboroError> {
     const MAX_I64_FOLD_POSITIONS: usize = 1_000_000;
+    const _: () = assert!(
+        MAX_I64_FOLD_POSITIONS as i128 * 2 * 127 * (oboro_core::M31_PRIME - 1) as i128
+            <= i64::MAX as i128
+    );
+    if activations.is_empty() || grids.len() != activations.len() {
+        return Err(invalid("activation dimensions disagree with weight tile"));
+    }
     let row_bits = anchor.row_bits()? as usize;
     let lo_bits = anchor.low_output_bits as usize;
     let pos_bits = activations.len().next_power_of_two().ilog2() as usize;
@@ -180,8 +187,11 @@ pub fn build_weight_opening_factors(
         .iter()
         .zip(activations)
         .zip(grids)
-        .map(|((&peq, x), &grid)| (peq, x.as_slice(), grid))
+        .map(|((&peq, x), &grid)| (peq, x.as_ref(), grid))
         .collect();
+    if pos_items.iter().any(|(_, x, _)| x.len() != k) {
+        return Err(invalid("activation width disagrees with weight tile"));
+    }
     if pos_items.len() <= MAX_I64_FOLD_POSITIONS {
         let workers = if cfg!(miri) || pos_items.len() < 16 {
             1
@@ -238,6 +248,7 @@ pub fn build_weight_opening_factors(
             }
         }
     }
+
     Ok(WeightOpeningFactors {
         rows,
         outer: lo,
@@ -516,8 +527,7 @@ pub fn prove_batched_obpo(
             owned_folded.push(None);
             pre
         } else {
-            let computed =
-                backend.tensor_core_split_gemv_ext16(&rows, tile.packed_weights, col_len)?;
+            let computed = checked_weight_gemv(backend, &rows, tile.packed_weights, col_len)?;
             owned_folded.push(Some(computed));
             owned_folded
                 .last()

@@ -18,32 +18,29 @@ use super::batched_obpo::{
 #[cfg(feature = "proving")]
 use super::obrs_packed::write_ext16_packed31;
 use super::obrs_packed::{read_ext16_packed31, EXT16_PACKED_BYTES};
-#[cfg(feature = "proving")]
-use super::stage_b::{
-    commit_stage_b_compact_witness_matrix, commit_stage_b_witness_matrix, encode_obrb_v2,
-    encode_obrb_v3,
-};
 use super::stage_b::{decode_obrb_v2, decode_obrb_v3};
+#[cfg(feature = "proving")]
+use super::stage_b::{encode_obrb_v2, encode_obrb_v3};
 use super::succinct::{
     build_weight_opening_vectors, joint_context_digest, read_f, witness_compact_l0_layout,
     witness_pcs_weights,
 };
 #[cfg(feature = "proving")]
-use super::succinct::{fold_witness_coeff_rows, write_f};
+use super::succinct::{write_f, WitnessSource};
 #[cfg(feature = "proving")]
 use super::wire::{begin_frame, check_size};
 use super::wire::{invalid, open_frame, HEADER_BYTES};
 use super::*;
 use oboro_core::{transcript::round_error_up, ExtensionField, WireLimits};
-#[cfg(feature = "proving")]
-use oboro_ir::native_fp::carry_collapse::{
-    build_carry_collapse_witness, prove_stage_b_committed_rounding, prove_stage_b_compact_rounding,
-    StageBCompactWitness, StageBWitness,
-};
 use oboro_ir::native_fp::carry_collapse::{
     build_eq_table_lsb, verify_stage_b_committed_rounding, verify_stage_b_compact_rounding,
     CarryRegime, StageBGridSchedule, MAX_CARRY_DEPTH, MAX_LOOKUP_PARTITION_SIZE,
     MAX_STAGE_B_UNIQUE_GRIDS, RANGE16_TABLE_LEN,
+};
+#[cfg(feature = "proving")]
+use oboro_ir::native_fp::carry_collapse::{
+    prove_stage_b_committed_rounding, prove_stage_b_compact_rounding, CarryCollapseWitness,
+    StageBCompactWitness, StageBWitness,
 };
 use oboro_pcs::interlevel::{
     composed_recursive_error, validate_recursive_geometry, validate_recursive_geometry_compact,
@@ -70,6 +67,43 @@ pub struct StageBChunkTileProver<'a> {
     pub weight_tree: &'a SaltedMerkleTree512,
     pub weight_source: &'a dyn SourceColumns,
     pub weight_successor_salts: Vec<Vec<[u8; 64]>>,
+}
+
+#[cfg(feature = "proving")]
+fn chunk_witness(
+    tiles: &[StageBChunkTileProver<'_>],
+    grids: &[Vec<Bf16DigitGrid>],
+    row_bits: u32,
+    k: usize,
+    force_wide23: bool,
+) -> Result<(CarryCollapseWitness, Vec<u16>, StageBGridSchedule), OboroError> {
+    let count = tiles.len().next_power_of_two();
+    let mut shapes = Vec::with_capacity(grids[0].len() * count);
+    let mut rows = Vec::with_capacity(shapes.capacity());
+    for p in 0..grids[0].len() {
+        let start = shapes.len();
+        for (tile, gs) in tiles.iter().zip(grids) {
+            let w = tile.anchor.weight_grid;
+            shapes.push((w.exponent() + gs[p].exponent(), w.len() + gs[p].len() - 1));
+            rows.push((
+                tile.anchor.rows,
+                tile.served_outputs[p].as_slice(),
+                tile.diagonals_per_position[p].as_slice(),
+            ));
+        }
+        // Dummy tiles use this position's first grid and all-zero words and contractions.
+        shapes.resize(start + count, shapes[start]);
+        rows.resize(start + count, (0, &[], &[]));
+    }
+    let schedule = StageBGridSchedule::from_position_grids(&shapes, row_bits)?;
+    let (inner, words) = super::succinct::build_witness_rows(
+        1 << row_bits,
+        k,
+        &shapes,
+        rows.into_iter(),
+        force_wide23,
+    )?;
+    Ok((inner, words, schedule))
 }
 
 /// One registered tile's public verifier inputs inside a multi-tile Stage B `r_tile` chunk.
@@ -440,59 +474,9 @@ pub fn prove_stage_b_chunk(
         tile_grids.push(grids);
     }
 
-    let r_tile = 1usize << max_row_bits;
-    let t_pow2 = tiles.len().next_power_of_two();
-    let tile_bits = t_pow2.ilog2() as usize;
-    let live_rows = positions * t_pow2 * r_tile;
-
-    let mut pos_tile_grids: Vec<(i32, usize)> = Vec::with_capacity(positions * t_pow2);
-    let mut flat_words = Vec::with_capacity(live_rows);
-    let mut e0s = Vec::with_capacity(live_rows);
-    let mut flat_diags = Vec::with_capacity(live_rows);
-
-    for p in 0..positions {
-        let g0 = tile_grids[0][p];
-        let pad_grid = (
-            tiles[0].anchor.weight_grid.exponent() + g0.exponent(),
-            tiles[0].anchor.weight_grid.len() + g0.len() - 1,
-        );
-        for t in 0..t_pow2 {
-            if t < tiles.len() {
-                let tile = &tiles[t];
-                let g = tile_grids[t][p];
-                let width = tile.anchor.weight_grid.len() + g.len() - 1;
-                let e0 = tile.anchor.weight_grid.exponent() + g.exponent();
-                pos_tile_grids.push((e0, width));
-                let row_y = &tile.served_outputs[p];
-                let pos_d = &tile.diagonals_per_position[p];
-                if row_y.len() != tile.anchor.rows || pos_d.len() != tile.anchor.rows * width {
-                    return Err(invalid(
-                        "Stage B chunk output or diagonal row width mismatch",
-                    ));
-                }
-                flat_words.extend_from_slice(row_y);
-                flat_words.resize(flat_words.len() + (r_tile - tile.anchor.rows), 0x0000);
-                e0s.resize(e0s.len() + r_tile, e0);
-                for d_row in pos_d.chunks_exact(width) {
-                    flat_diags.push(d_row.to_vec());
-                }
-                for _ in tile.anchor.rows..r_tile {
-                    flat_diags.push(vec![0i32; width]);
-                }
-            } else {
-                pos_tile_grids.push(pad_grid);
-                flat_words.resize(flat_words.len() + r_tile, 0x0000);
-                e0s.resize(e0s.len() + r_tile, pad_grid.0);
-                for _ in 0..r_tile {
-                    flat_diags.push(vec![0i32; pad_grid.1]);
-                }
-            }
-        }
-    }
-
-    let schedule = StageBGridSchedule::from_position_grids(&pos_tile_grids, max_row_bits)?;
-    let inner =
-        build_carry_collapse_witness(&flat_diags, &e0s, chunk_k, &flat_words, force_wide23)?;
+    let tile_bits = tiles.len().next_power_of_two().ilog2() as usize;
+    let (inner, flat_words, schedule) =
+        chunk_witness(tiles, &tile_grids, max_row_bits, chunk_k, force_wide23)?;
     let sb_witness = StageBWitness::new(inner, &flat_words, &schedule)?;
     let wit_l0_layout = witness_compact_l0_layout(
         sb_witness.committed_column_count(),
@@ -507,8 +491,14 @@ pub fn prove_stage_b_chunk(
         limits,
     )?;
 
-    let wit_commit =
-        commit_stage_b_witness_matrix(&sb_witness, wit_levels, wit_source_ids[0], wit_base_salts)?;
+    let wit_commit = WitnessSource::commit(
+        backend,
+        &sb_witness.committed_columns(),
+        sb_witness.inner.padded_rows,
+        &wit_levels[0],
+        wit_source_ids[0],
+        wit_base_salts,
+    )?;
     let wit_root = wit_commit.tree.root();
 
     let flags = RegimeFlags::from_bits_checked(0).expect("Stage B batch public flags");
@@ -546,11 +536,11 @@ pub fn prove_stage_b_chunk(
                 .map_err(|_| oboro_ir::IrError::InvalidCqis {
                     reason: "failed to construct Stage B batch weight opening vectors",
                 })?;
-                let folded = backend
-                    .tensor_core_split_gemv_ext16(&w_rows, tile.packed_weights, w_cols.len())
-                    .map_err(|_| oboro_ir::IrError::InvalidCqis {
-                        reason: "Stage B batch weight split GEMV failed",
-                    })?;
+                let folded =
+                    checked_weight_gemv(backend, &w_rows, tile.packed_weights, w_cols.len())
+                        .map_err(|_| oboro_ir::IrError::InvalidCqis {
+                            reason: "Stage B batch weight split GEMV failed",
+                        })?;
                 let v_w_t = F::dot(&folded, &w_cols);
                 sum += eq_tile[t] * pad_scale * v_w_t;
                 per_tile.push(TileOpening {
@@ -573,8 +563,6 @@ pub fn prove_stage_b_chunk(
         wit_source_ids,
         limits,
     )?;
-    let phys_cols = 1usize << wit_levels[0].log_cols;
-    let wit_folded = fold_witness_coeff_rows(&wit_commit.coeff_rows, &wit_row_weights, phys_cols);
     let wit_claim = PublicRecursiveClaim {
         levels: wit_levels,
         source_ids: wit_source_ids,
@@ -584,13 +572,7 @@ pub fn prove_stage_b_chunk(
         running_weights: &wit_col_weights,
         value: open_claim.value,
     };
-    let wit_pcs_proof = wit_claim.open(
-        &mut tr,
-        &wit_folded,
-        &wit_commit.tree,
-        &wit_commit.encoded_columns,
-        wit_successor_salts,
-    )?;
+    let wit_pcs_proof = wit_commit.open(&wit_claim, &mut tr, wit_successor_salts, backend)?;
     let obrb = encode_obrb_v2(
         &sb_proof,
         v_w_chunk,
@@ -621,17 +603,17 @@ pub fn prove_stage_b_chunk(
             opening.v_w,
             flags,
         )?;
-        let w_pcs_proof = tile
-            .anchor
-            .claim(&opening.w_rows, &opening.w_cols, opening.v_w)
-            .open_selected_with_encoder(
-                &mut obpo_tr,
-                &opening.folded,
-                tile.weight_tree,
-                |indices| tile.weight_source.select(indices),
-                tile.weight_successor_salts.clone(),
-                |log, width, row| Ok(encode_circle_extension_rows(backend, log, width, row)?),
-            )?;
+        let w_pcs_proof = open_with_backend(
+            &tile
+                .anchor
+                .claim(&opening.w_rows, &opening.w_cols, opening.v_w),
+            &mut obpo_tr,
+            &opening.folded,
+            tile.weight_tree,
+            |indices| tile.weight_source.select(indices),
+            tile.weight_successor_salts.clone(),
+            backend,
+        )?;
         let mut obpo = begin_frame(OBPO_MAGIC, 3, 0, cap)?;
         w_pcs_proof.encode_compact_into(
             &tile.anchor.levels,
@@ -1064,59 +1046,9 @@ pub fn prove_stage_b_chunk_batched(
         tile_grids.push(grids);
     }
 
-    let r_tile = 1usize << max_row_bits;
-    let t_pow2 = tiles.len().next_power_of_two();
-    let tile_bits = t_pow2.ilog2() as usize;
-    let live_rows = positions * t_pow2 * r_tile;
-
-    let mut pos_tile_grids: Vec<(i32, usize)> = Vec::with_capacity(positions * t_pow2);
-    let mut flat_words = Vec::with_capacity(live_rows);
-    let mut e0s = Vec::with_capacity(live_rows);
-    let mut flat_diags = Vec::with_capacity(live_rows);
-
-    for p in 0..positions {
-        let g0 = tile_grids[0][p];
-        let pad_grid = (
-            tiles[0].anchor.weight_grid.exponent() + g0.exponent(),
-            tiles[0].anchor.weight_grid.len() + g0.len() - 1,
-        );
-        for t in 0..t_pow2 {
-            if t < tiles.len() {
-                let tile = &tiles[t];
-                let g = tile_grids[t][p];
-                let width = tile.anchor.weight_grid.len() + g.len() - 1;
-                let e0 = tile.anchor.weight_grid.exponent() + g.exponent();
-                pos_tile_grids.push((e0, width));
-                let row_y = &tile.served_outputs[p];
-                let pos_d = &tile.diagonals_per_position[p];
-                if row_y.len() != tile.anchor.rows || pos_d.len() != tile.anchor.rows * width {
-                    return Err(invalid(
-                        "Stage B batched chunk output or diagonal row width mismatch",
-                    ));
-                }
-                flat_words.extend_from_slice(row_y);
-                flat_words.resize(flat_words.len() + (r_tile - tile.anchor.rows), 0x0000);
-                e0s.resize(e0s.len() + r_tile, e0);
-                for d_row in pos_d.chunks_exact(width) {
-                    flat_diags.push(d_row.to_vec());
-                }
-                for _ in tile.anchor.rows..r_tile {
-                    flat_diags.push(vec![0i32; width]);
-                }
-            } else {
-                pos_tile_grids.push(pad_grid);
-                flat_words.resize(flat_words.len() + r_tile, 0x0000);
-                e0s.resize(e0s.len() + r_tile, pad_grid.0);
-                for _ in 0..r_tile {
-                    flat_diags.push(vec![0i32; pad_grid.1]);
-                }
-            }
-        }
-    }
-
-    let schedule = StageBGridSchedule::from_position_grids(&pos_tile_grids, max_row_bits)?;
-    let inner =
-        build_carry_collapse_witness(&flat_diags, &e0s, chunk_k, &flat_words, force_wide23)?;
+    let tile_bits = tiles.len().next_power_of_two().ilog2() as usize;
+    let (inner, flat_words, schedule) =
+        chunk_witness(tiles, &tile_grids, max_row_bits, chunk_k, force_wide23)?;
     let sb_witness = StageBWitness::new(inner, &flat_words, &schedule)?;
     let wit_l0_layout = witness_compact_l0_layout(
         sb_witness.committed_column_count(),
@@ -1131,8 +1063,14 @@ pub fn prove_stage_b_chunk_batched(
         limits,
     )?;
 
-    let wit_commit =
-        commit_stage_b_witness_matrix(&sb_witness, wit_levels, wit_source_ids[0], wit_base_salts)?;
+    let wit_commit = WitnessSource::commit(
+        backend,
+        &sb_witness.committed_columns(),
+        sb_witness.inner.padded_rows,
+        &wit_levels[0],
+        wit_source_ids[0],
+        wit_base_salts,
+    )?;
     let wit_root = wit_commit.tree.root();
 
     let flags = RegimeFlags::from_bits_checked(0).expect("Stage B batched public flags");
@@ -1173,8 +1111,7 @@ pub fn prove_stage_b_chunk_batched(
                     reason: "failed to construct Stage B batched weight opening factors",
                 })?;
                 let col_len = 1usize << tile.anchor.levels[0].log_cols;
-                let folded = backend
-                    .tensor_core_split_gemv_ext16(&w_rows, tile.packed_weights, col_len)
+                let folded = checked_weight_gemv(backend, &w_rows, tile.packed_weights, col_len)
                     .map_err(|_| oboro_ir::IrError::InvalidCqis {
                         reason: "Stage B batched weight split GEMV failed",
                     })?;
@@ -1199,8 +1136,6 @@ pub fn prove_stage_b_chunk_batched(
         wit_source_ids,
         limits,
     )?;
-    let phys_cols = 1usize << wit_levels[0].log_cols;
-    let wit_folded = fold_witness_coeff_rows(&wit_commit.coeff_rows, &wit_row_weights, phys_cols);
     let wit_claim = PublicRecursiveClaim {
         levels: wit_levels,
         source_ids: wit_source_ids,
@@ -1210,13 +1145,7 @@ pub fn prove_stage_b_chunk_batched(
         running_weights: &wit_col_weights,
         value: open_claim.value,
     };
-    let wit_pcs_proof = wit_claim.open(
-        &mut tr,
-        &wit_folded,
-        &wit_commit.tree,
-        &wit_commit.encoded_columns,
-        wit_successor_salts,
-    )?;
+    let wit_pcs_proof = wit_commit.open(&wit_claim, &mut tr, wit_successor_salts, backend)?;
     let obrb = encode_obrb_v2(
         &sb_proof,
         v_w_chunk,
@@ -1733,59 +1662,9 @@ pub fn prove_stage_b_chunk_v3<B: GpuKernelBackend>(
         tile_grids.push(grids);
     }
 
-    let r_tile = 1usize << max_row_bits;
-    let t_pow2 = tiles.len().next_power_of_two();
-    let tile_bits = t_pow2.ilog2() as usize;
-    let live_rows = positions * t_pow2 * r_tile;
-
-    let mut pos_tile_grids: Vec<(i32, usize)> = Vec::with_capacity(positions * t_pow2);
-    let mut flat_words = Vec::with_capacity(live_rows);
-    let mut e0s = Vec::with_capacity(live_rows);
-    let mut flat_diags = Vec::with_capacity(live_rows);
-
-    for p in 0..positions {
-        let g0 = tile_grids[0][p];
-        let pad_grid = (
-            tiles[0].anchor.weight_grid.exponent() + g0.exponent(),
-            tiles[0].anchor.weight_grid.len() + g0.len() - 1,
-        );
-        for t in 0..t_pow2 {
-            if t < tiles.len() {
-                let tile = &tiles[t];
-                let g = tile_grids[t][p];
-                let width = tile.anchor.weight_grid.len() + g.len() - 1;
-                let e0 = tile.anchor.weight_grid.exponent() + g.exponent();
-                pos_tile_grids.push((e0, width));
-                let row_y = &tile.served_outputs[p];
-                let pos_d = &tile.diagonals_per_position[p];
-                if row_y.len() != tile.anchor.rows || pos_d.len() != tile.anchor.rows * width {
-                    return Err(invalid(
-                        "Stage B v3 chunk output or diagonal row width mismatch",
-                    ));
-                }
-                flat_words.extend_from_slice(row_y);
-                flat_words.resize(flat_words.len() + (r_tile - tile.anchor.rows), 0x0000);
-                e0s.resize(e0s.len() + r_tile, e0);
-                for d_row in pos_d.chunks_exact(width) {
-                    flat_diags.push(d_row.to_vec());
-                }
-                for _ in tile.anchor.rows..r_tile {
-                    flat_diags.push(vec![0i32; width]);
-                }
-            } else {
-                pos_tile_grids.push(pad_grid);
-                flat_words.resize(flat_words.len() + r_tile, 0x0000);
-                e0s.resize(e0s.len() + r_tile, pad_grid.0);
-                for _ in 0..r_tile {
-                    flat_diags.push(vec![0i32; pad_grid.1]);
-                }
-            }
-        }
-    }
-
-    let schedule = StageBGridSchedule::from_position_grids(&pos_tile_grids, max_row_bits)?;
-    let inner =
-        build_carry_collapse_witness(&flat_diags, &e0s, chunk_k, &flat_words, force_wide23)?;
+    let tile_bits = tiles.len().next_power_of_two().ilog2() as usize;
+    let (inner, flat_words, schedule) =
+        chunk_witness(tiles, &tile_grids, max_row_bits, chunk_k, force_wide23)?;
     let sb_witness = StageBCompactWitness::new(inner, &flat_words, &schedule)?;
     let wit_l0_layout = witness_compact_l0_layout(
         sb_witness.committed_column_count(),
@@ -1800,9 +1679,11 @@ pub fn prove_stage_b_chunk_v3<B: GpuKernelBackend>(
         limits,
     )?;
 
-    let wit_commit = commit_stage_b_compact_witness_matrix(
-        &sb_witness,
-        wit_levels,
+    let wit_commit = WitnessSource::commit(
+        backend,
+        &sb_witness.committed_columns(),
+        sb_witness.inner.padded_rows,
+        &wit_levels[0],
         wit_source_ids[0],
         wit_base_salts,
     )?;
@@ -1843,11 +1724,11 @@ pub fn prove_stage_b_chunk_v3<B: GpuKernelBackend>(
                 .map_err(|_| oboro_ir::IrError::InvalidCqis {
                     reason: "failed to construct Stage B v3 batch weight opening vectors",
                 })?;
-                let folded = backend
-                    .tensor_core_split_gemv_ext16(&w_rows, tile.packed_weights, w_cols.len())
-                    .map_err(|_| oboro_ir::IrError::InvalidCqis {
-                        reason: "Stage B v3 batch weight split GEMV failed",
-                    })?;
+                let folded =
+                    checked_weight_gemv(backend, &w_rows, tile.packed_weights, w_cols.len())
+                        .map_err(|_| oboro_ir::IrError::InvalidCqis {
+                            reason: "Stage B v3 batch weight split GEMV failed",
+                        })?;
                 let v_w_t = F::dot(&folded, &w_cols);
                 sum += eq_tile[t] * pad_scale * v_w_t;
                 per_tile.push(TileOpening {
@@ -1870,8 +1751,6 @@ pub fn prove_stage_b_chunk_v3<B: GpuKernelBackend>(
         wit_source_ids,
         limits,
     )?;
-    let phys_cols = 1usize << wit_levels[0].log_cols;
-    let wit_folded = fold_witness_coeff_rows(&wit_commit.coeff_rows, &wit_row_weights, phys_cols);
     let wit_claim = PublicRecursiveClaim {
         levels: wit_levels,
         source_ids: wit_source_ids,
@@ -1881,13 +1760,7 @@ pub fn prove_stage_b_chunk_v3<B: GpuKernelBackend>(
         running_weights: &wit_col_weights,
         value: open_claim.value,
     };
-    let wit_pcs_proof = wit_claim.open(
-        &mut tr,
-        &wit_folded,
-        &wit_commit.tree,
-        &wit_commit.encoded_columns,
-        wit_successor_salts,
-    )?;
+    let wit_pcs_proof = wit_commit.open(&wit_claim, &mut tr, wit_successor_salts, backend)?;
     let obrb = encode_obrb_v3(
         &sb_proof,
         v_w_chunk,
@@ -1918,17 +1791,17 @@ pub fn prove_stage_b_chunk_v3<B: GpuKernelBackend>(
             opening.v_w,
             flags,
         )?;
-        let w_pcs_proof = tile
-            .anchor
-            .claim(&opening.w_rows, &opening.w_cols, opening.v_w)
-            .open_selected_with_encoder(
-                &mut obpo_tr,
-                &opening.folded,
-                tile.weight_tree,
-                |indices| tile.weight_source.select(indices),
-                tile.weight_successor_salts.clone(),
-                |log, width, row| Ok(encode_circle_extension_rows(backend, log, width, row)?),
-            )?;
+        let w_pcs_proof = open_with_backend(
+            &tile
+                .anchor
+                .claim(&opening.w_rows, &opening.w_cols, opening.v_w),
+            &mut obpo_tr,
+            &opening.folded,
+            tile.weight_tree,
+            |indices| tile.weight_source.select(indices),
+            tile.weight_successor_salts.clone(),
+            backend,
+        )?;
         let mut obpo = begin_frame(OBPO_MAGIC, 3, 0, cap)?;
         w_pcs_proof.encode_compact_into(
             &tile.anchor.levels,
@@ -2282,59 +2155,9 @@ pub fn prove_stage_b_chunk_v3_batched<B: GpuKernelBackend>(
         tile_grids.push(grids);
     }
 
-    let r_tile = 1usize << max_row_bits;
-    let t_pow2 = tiles.len().next_power_of_two();
-    let tile_bits = t_pow2.ilog2() as usize;
-    let live_rows = positions * t_pow2 * r_tile;
-
-    let mut pos_tile_grids: Vec<(i32, usize)> = Vec::with_capacity(positions * t_pow2);
-    let mut flat_words = Vec::with_capacity(live_rows);
-    let mut e0s = Vec::with_capacity(live_rows);
-    let mut flat_diags = Vec::with_capacity(live_rows);
-
-    for p in 0..positions {
-        let g0 = tile_grids[0][p];
-        let pad_grid = (
-            tiles[0].anchor.weight_grid.exponent() + g0.exponent(),
-            tiles[0].anchor.weight_grid.len() + g0.len() - 1,
-        );
-        for t in 0..t_pow2 {
-            if t < tiles.len() {
-                let tile = &tiles[t];
-                let g = tile_grids[t][p];
-                let width = tile.anchor.weight_grid.len() + g.len() - 1;
-                let e0 = tile.anchor.weight_grid.exponent() + g.exponent();
-                pos_tile_grids.push((e0, width));
-                let row_y = &tile.served_outputs[p];
-                let pos_d = &tile.diagonals_per_position[p];
-                if row_y.len() != tile.anchor.rows || pos_d.len() != tile.anchor.rows * width {
-                    return Err(invalid(
-                        "Stage B v3 batched chunk output or diagonal row width mismatch",
-                    ));
-                }
-                flat_words.extend_from_slice(row_y);
-                flat_words.resize(flat_words.len() + (r_tile - tile.anchor.rows), 0x0000);
-                e0s.resize(e0s.len() + r_tile, e0);
-                for d_row in pos_d.chunks_exact(width) {
-                    flat_diags.push(d_row.to_vec());
-                }
-                for _ in tile.anchor.rows..r_tile {
-                    flat_diags.push(vec![0i32; width]);
-                }
-            } else {
-                pos_tile_grids.push(pad_grid);
-                flat_words.resize(flat_words.len() + r_tile, 0x0000);
-                e0s.resize(e0s.len() + r_tile, pad_grid.0);
-                for _ in 0..r_tile {
-                    flat_diags.push(vec![0i32; pad_grid.1]);
-                }
-            }
-        }
-    }
-
-    let schedule = StageBGridSchedule::from_position_grids(&pos_tile_grids, max_row_bits)?;
-    let inner =
-        build_carry_collapse_witness(&flat_diags, &e0s, chunk_k, &flat_words, force_wide23)?;
+    let tile_bits = tiles.len().next_power_of_two().ilog2() as usize;
+    let (inner, flat_words, schedule) =
+        chunk_witness(tiles, &tile_grids, max_row_bits, chunk_k, force_wide23)?;
     let sb_witness = StageBCompactWitness::new(inner, &flat_words, &schedule)?;
     let wit_l0_layout = witness_compact_l0_layout(
         sb_witness.committed_column_count(),
@@ -2349,9 +2172,11 @@ pub fn prove_stage_b_chunk_v3_batched<B: GpuKernelBackend>(
         limits,
     )?;
 
-    let wit_commit = commit_stage_b_compact_witness_matrix(
-        &sb_witness,
-        wit_levels,
+    let wit_commit = WitnessSource::commit(
+        backend,
+        &sb_witness.committed_columns(),
+        sb_witness.inner.padded_rows,
+        &wit_levels[0],
         wit_source_ids[0],
         wit_base_salts,
     )?;
@@ -2395,8 +2220,7 @@ pub fn prove_stage_b_chunk_v3_batched<B: GpuKernelBackend>(
                     reason: "failed to construct Stage B v3 batched weight opening factors",
                 })?;
                 let col_len = 1usize << tile.anchor.levels[0].log_cols;
-                let folded = backend
-                    .tensor_core_split_gemv_ext16(&w_rows, tile.packed_weights, col_len)
+                let folded = checked_weight_gemv(backend, &w_rows, tile.packed_weights, col_len)
                     .map_err(|_| oboro_ir::IrError::InvalidCqis {
                         reason: "Stage B v3 batched weight split GEMV failed",
                     })?;
@@ -2421,8 +2245,6 @@ pub fn prove_stage_b_chunk_v3_batched<B: GpuKernelBackend>(
         wit_source_ids,
         limits,
     )?;
-    let phys_cols = 1usize << wit_levels[0].log_cols;
-    let wit_folded = fold_witness_coeff_rows(&wit_commit.coeff_rows, &wit_row_weights, phys_cols);
     let wit_claim = PublicRecursiveClaim {
         levels: wit_levels,
         source_ids: wit_source_ids,
@@ -2432,13 +2254,7 @@ pub fn prove_stage_b_chunk_v3_batched<B: GpuKernelBackend>(
         running_weights: &wit_col_weights,
         value: open_claim.value,
     };
-    let wit_pcs_proof = wit_claim.open(
-        &mut tr,
-        &wit_folded,
-        &wit_commit.tree,
-        &wit_commit.encoded_columns,
-        wit_successor_salts,
-    )?;
+    let wit_pcs_proof = wit_commit.open(&wit_claim, &mut tr, wit_successor_salts, backend)?;
     let obrb = encode_obrb_v3(
         &sb_proof,
         v_w_chunk,

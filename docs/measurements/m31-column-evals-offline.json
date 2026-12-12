@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "kind": "rfc0018_m31_column_evaluations",
+  "date_utc": "2026-12-12",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "gpu_execution_verified": false,
+  "receipt_verified": false,
+  "gpu": null,
+  "job_id": null,
+  "baseline": "78fa0a8d62a276f9b1ba5679f55a626462308940",
+  "commit": "6ac778273dde2e6b45ebe0f9f1a1e9cf2f3e5fa9",
+  "scope": "Backend operation only. No transcript changes, full proof, receiver replay or hardware timing in this measurement.",
+  "shape": "One to 198 equal dyadic M31 columns, one to three LSB-first Ext16 points, 0 to 21 variables. Results are point-major then column-major. Only well-formed unsupported shapes return None from the CUDA backend.",
+  "invariant": "For index i = hi*W + lo, eq(p,i) = eq(p_low,lo) * eq(p_high,hi). Each CTA reads one W-row tile and accumulates all low dot products. The corresponding high factor multiplies each total once. No division at zero or one coordinates. Four canonical M31 products fit in each u64 chunk and each Acc96 lane receives at most 256 products.",
+  "compiler": {
+    "node": "agent-dev-01",
+    "nvcc": "12.8.93",
+    "cargo": "1.100.1",
+    "command": "for arch in sm_90a sm_100a sm_120 sm_120a; do OBORO_CUDA_ARCH=$arch nice -n19 cargo check -j2 --locked --offline -p oboro-cuda-sys || exit 1; done",
+    "gate": "check_report_for_arch from crates/oboro-cuda-sys/src/ptxas.rs on the full image built by build.rs.",
+    "targets": ["sm_90a", "sm_100a", "sm_120", "sm_120a"],
+    "entry_counts": [52, 52, 52, 52],
+    "zero_stack_and_zero_spill_entry_counts": [52, 52, 52, 52],
+    "kernel": "oboro_cc_eval_m31_points_sm90",
+    "registers": [40, 40, 40, 40],
+    "shared_bytes": [1920, 1920, 1920, 1920]
+  },
+  "host_checks": {
+    "darwin_commands": [
+      "cargo fmt -p oboro-cuda -p oboro-cuda-sys -- --check",
+      "cargo clippy --offline --locked --features cuda -j1 -p oboro-cuda --test resident_quad -- -D warnings"
+    ],
+    "linux_commands": [
+      "cargo test -j1 --locked --offline --features cuda -p oboro-cuda -p oboro-cuda-sys",
+      "python3 -m unittest -v scripts.tests.test_gpu_resident_quad scripts.tests.test_cuda_portability.CudaPortabilityHostTests",
+      "OBORO_CUDA_ARCH=sm_90a cargo test -j2 --locked --offline --release --features cuda -p oboro-cuda --test resident_quad --no-run",
+      "OBORO_CUDA_ARCH=sm_90a LD_LIBRARY_PATH=$MOCK cargo test -j2 --locked --offline --release --features cuda -p oboro-cuda --test resident_quad -- --ignored --nocapture --test-threads=1"
+    ],
+    "mock": "Use scripts.tests.test_gpu_resident_quad.compile_surrogate(Path(MOCK)) in a private directory. Only the test subprocess resolves libcuda.so.1 from MOCK. This runs the actual kernel bodies with pthread barriers and simulated device memory.",
+    "rust": {"passed": 53, "ignored": 11},
+    "python_passed": 9,
+    "mock_device_tests_passed": 2,
+    "coverage": "The release mock matched dense F::scale_dot_m31 at 2^21 rows for two columns at zero, a dense extension point and one. It rejected an exhausted HBM budget and returned the arena to its original usage. The separate lockstep multi-window test passed after refactoring equality generation.",
+    "python_cases": "Independent schoolbook MLEs at widths 1, 2, 128 and 2048 for one, two or three points. Noncanonical low and high factors, column words, a truncated control array, failed H2D, launch, D2H and cleanup sync all failed closed. No dirty frees. Failed cleanup sync kept all touched allocations until context destruction.",
+    "mock_transfer_case": {
+      "width": 2048,
+      "height": 2,
+      "points": 3,
+      "columns": 2,
+      "launches": 1,
+      "h2d_bytes": 426368,
+      "d2h_bytes": 384,
+      "free_calls": 3,
+      "dirty_bytes_freed": 0
+    },
+    "pending_hardware_command": "OBORO_CUDA_ARCH=sm_90a cargo test --release --locked --offline --features cuda -p oboro-cuda --test resident_quad -- --ignored --nocapture --test-threads=1"
+  },
+  "derived_example": {
+    "evidence_class": "DerivedRoofline",
+    "measured_hardware_claims_permitted": false,
+    "scope": "Illustrative session window with N = 2^21 rows, C = 32 columns and P = 3 points. W = 2048, H = 1024 and N = W*H.",
+    "model": "Construct P*(W+H) host equality entries instead of P*N. Upload 4*N*C + 64*P*(W+H) bytes. Return 64*P*C bytes. Each of C*H CTAs contracts all P points. The existing arena can reuse its reserved scratch when large enough.",
+    "dense_equality_bytes": 402653184,
+    "compact_equality_bytes": 589824,
+    "h2d_bytes": 269025280,
+    "d2h_bytes": 6144,
+    "hbm_payload_bytes": 269031424,
+    "launches": 1,
+    "ctas": 32768,
+    "base_dot_products_in_scalar_multiplications": 3221225472,
+    "extension_products_for_high_weights": 98304,
+    "limitation": "The prior CPU path required no PCIe transfers for this step. Actual time depends on transfer bandwidth, L2 reuse of the low factors, contention on output atomics and the number of columns."
+  }
+}

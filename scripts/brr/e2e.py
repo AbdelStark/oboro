@@ -13,6 +13,7 @@ another registry, one changed byte in each kind of receipt member) and the
 published corpus digests of every capture. Prints one JSON line.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -22,11 +23,70 @@ import shutil
 import socket
 import subprocess
 import sys
+import tarfile
+from tempfile import TemporaryDirectory
 import threading
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from prefill_schedule import early_group_steps, resolve_prefill_schedule  # noqa: E402
+
+
+CORPUS_SHA256 = "4687ccb89cdb786a9bf3b76acce9edf3cb0687c9d16d35c903be8798c3a18994"
+# All 53,760 output frames, encoded by 9e550b9 directly from the five frozen captures.
+OBRY_V2_SHA512 = (
+    "ee223c011abf92450c5b663b75d63280e798aae3dbff8d12d2ef38da1fa5b48c"
+    "f6b0f37e0cad76e4b19adbbe89235043f804620d6204a7d47919ba01ad58dfaa"
+)
+
+
+def slot_one(path):
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != CORPUS_SHA256:
+        raise ValueError("unrecognized frozen corpus")
+    return json.loads(raw)["requests"][:5]
+
+
+def claims_digest(path, magic):
+    """The verifier has checked USTAR framing. Lanes can append in any order."""
+    frames = {}
+    with tarfile.open(path, "r:") as archive:
+        for member in archive:
+            if not member.name.endswith(".obpr"):
+                continue
+            if (not member.isfile() or not 16 <= member.size <= 32 << 20
+                    or member.name in frames):
+                raise ValueError("invalid or duplicate claims frame")
+            frame = archive.extractfile(member).read()
+            if frame[:4] != magic or len(frame) != member.size:
+                raise ValueError("unexpected claims frame")
+            frames[member.name] = hashlib.sha512(frame).digest()
+    if len(frames) != 336:
+        raise ValueError("incomplete claims inventory")
+    digest = hashlib.sha512()
+    for name in sorted(frames):
+        digest.update(name.encode("ascii") + b"\0" + frames[name])
+    return digest.digest()
+
+
+def check_claims(parts, reference, magic, expected=None):
+    paths = [parts / f"{i:02}/group-{g:02}.tar" for i in range(5) for g in range(32)]
+    with ThreadPoolExecutor(8) as pool:
+        digest = hashlib.sha512(b"".join(pool.map(claims_digest, paths, [magic] * len(paths))))
+    if expected is not None and digest.hexdigest() != expected:
+        raise ValueError("claims differ from the required SHA-512 baseline")
+    if magic == b"OBRY" and digest.hexdigest() != OBRY_V2_SHA512:
+        raise ValueError("same-format claims differ from the frozen OBRY v2 reference")
+    pin = reference / f"{magic.decode('ascii')}-claims.sha512"
+    if pin.exists():
+        if pin.read_bytes() != digest.digest():
+            raise ValueError("same-format claims changed across arms")
+        status = "match"
+    else:
+        with pin.open("xb") as f:
+            f.write(digest.digest())
+        status = "reference" if expected is None and magic != b"OBRY" else "match"
+    return {"frames": len(paths) * 336, "sha512": digest.hexdigest(), "status": status}
 
 
 def now():
@@ -139,18 +199,66 @@ def generate(base, src, prompts, gen, scratch, chunk, chunks=None):
             (gen / f"{i:02}").symlink_to(scratch / f"gen-{n}" / "out" / f"{j:02}")
 
 
-def verify(base, session, label, replies, pin, *, flip=None, registry_flip=False):
+def paired_offsets(data):
+    """Interior control offsets for one indexed OBRS v6 + OBPO v3 opening."""
+    def size(at, width=4):
+        if at + width > len(data):
+            raise ValueError("truncated paired opening")
+        return int.from_bytes(data[at:at+width], "little")
+
+    end = 16 + size(8, 8)
+    if (data[:8] != b"OBRS\x06\0\0\0" or data[end:end+8] != b"OBPO\x03\0\0\0"
+            or end + 16 >= len(data) or size(end + 8, 8) != len(data) - end - 16
+            or not 1 <= data[17] <= 128):
+        raise ValueError("invalid paired opening headers")
+    cursor = 20
+    first = size(cursor)
+    for _ in range(data[17]):
+        record = size(cursor)
+        if not record or cursor + 4 + record >= end:
+            raise ValueError("invalid algebraic window extent")
+        cursor += 4 + record
+    if not size(cursor) or cursor + 4 + size(cursor) != end:
+        raise ValueError("invalid witness PCS extent")
+    return {"rounding": 24 + first // 2, "witness": cursor + 4 + size(cursor) // 2,
+            "weight": (end + 16 + len(data)) // 2}
+
+
+def changed_model(base, session, shards, pin):
+    """Recommit the published one-word K mutation outside the timed proof."""
+    src = base / "src/scripts"
+    sys.path.insert(0, str(src))
+    try:
+        tool = runpy.run_path(str(src / "llama31-changed-k.py"))
+    finally:
+        sys.path.pop(0)
+    candidate = session / "changed-k.bin"
+    with TemporaryDirectory(dir=session) as tmp:
+        first = Path(tmp) / shards[0].name
+        tool["shard"](shards[0], first)
+        reg = Path(tmp) / "reg"
+        subprocess.run([base / "issuer", "register", reg, "128000", "1", "2", first, *shards[1:]],
+                       check=True, stdout=subprocess.DEVNULL)
+        result = tool["candidate"](session / "enrolled/public/registry.bin", pin,
+                                   reg / "registration/001/0.obpa", candidate)
+    if result["raw_k_sha512"] != tool["CHANGED_K"]:
+        raise ValueError("changed-model control did not register the changed K")
+    return result
+
+
+def verify(base, session, label, replies, pin, *, flip=None, registry_flip=False, changed_k=False):
     """Run the adapter's session verify path on the released parts, outside a chroot.
     `flip` names a part and one of its members: the proof then holds a copy of that
     part with one payload byte of the member changed."""
     io = session / f"verify-{label}"
     (io / "verifier").mkdir(parents=True)
-    registry = (session / "enrolled/public/registry.bin").read_bytes()
+    registry = (session / ("changed-k.bin" if changed_k else "enrolled/public/registry.bin")).read_bytes()
     if registry_flip:
         registry = registry[:-1] + bytes([registry[-1] ^ 1])
         pin = hashlib.sha512(registry).hexdigest()
     (io / "verifier/registry.bin").write_bytes(registry)
     parts = session / "release/parts"
+    mutated = False
     for source in parts.rglob("*.tar"):
         target = io / "proof" / source.relative_to(parts)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -158,21 +266,30 @@ def verify(base, session, label, replies, pin, *, flip=None, registry_flip=False
             shutil.copyfile(source, target)
             offset, size = payload(target, flip[1])
             with target.open("r+b") as part:
-                part.seek(offset + size // 2)
+                at = size // 2
+                if len(flip) == 3:
+                    if size > 32 << 20:
+                        raise ValueError("oversized paired opening")
+                    part.seek(offset)
+                    at = paired_offsets(part.read(size))[flip[2]]
+                part.seek(offset + at)
                 byte = part.read(1)
-                part.seek(offset + size // 2)
+                part.seek(offset + at)
                 part.write(bytes([byte[0] ^ 1]))
+                mutated = True
         else:
             os.link(source, target)
+    if flip and not mutated:
+        raise ValueError(f"control did not find {flip}")
     job = {"schema": "adapter-job/1", "contract": "adapter/1", "subcommand": "verify",
            "shape": {"prompt_tokens": 512, "output_tokens": 512}, "commitment_id": pin,
            "session": [{"request": prompt, "claimed_output": reply} for prompt, reply in replies],
            "control": False, "verifier_files": ["/io/verifier/registry.bin"], "proof_dir": "/io/proof"}
     (io / "job.json").write_text(json.dumps(job))
     start = now()
-    subprocess.run(["python3", base / "src/scripts/inferenceproofs-verify.py", "verify",
+    subprocess.run([sys.executable, base / "src/scripts/inferenceproofs-verify.py", "verify",
                     "/io/job.json", "/io/out.json"], check=True,
-                   env=dict(os.environ, IPROOFS_IO=str(io), OBORO_REPLAY=str(base / "receiver")))
+                   env=dict(os.environ, IPROOFS_IO=str(io), OBORO_REPLAY=str(base / "replay_llama_pair")))
     out = json.loads((io / "out.json").read_bytes())
     shutil.rmtree(io / "proof")
     return {"verdict": out["verdict"], "native_s": round(out["seconds"], 2), "wall_s": round(now() - start, 2),
@@ -183,8 +300,10 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("base", type=Path)
     p.add_argument("prompts", type=Path, help="five 512-token JSON prompt lines, slot 1 order")
-    p.add_argument("--lanes", type=int, default=10)
+    p.add_argument("--lanes", type=int)
+    p.add_argument("--windowed", action="store_true", help="experimental RFC-0017 stacked rounding")
     p.add_argument("--no-verify", action="store_true", help="time only; the result does not count")
+    p.add_argument("--expected-claims-sha512", help="require the same-format baseline digest")
     p.add_argument("--prefill-chunk", type=int, default=128, help="prompt positions per prefill evaluation")
     p.add_argument(
         "--prefill-first-chunk",
@@ -199,15 +318,16 @@ def main():
         help="explicit comma-separated prefill chunk sizes summing to 512 (e.g. 32,128,128,128,96)",
     )
     a = p.parse_args()
+    if a.lanes is None:
+        a.lanes = 1 if a.windowed else 10
+    if not 1 <= a.lanes <= 33:
+        p.error("--lanes must be in 1..33")
     base = a.base.resolve()
     # The captures, 28 GB, stay in memory and count against the job's --mem.
     # Override OBORO_SCRATCH_ROOT when running on a node with a small /dev/shm.
     scratch_root = Path(os.environ.get("OBORO_SCRATCH_ROOT", "/dev/shm"))
-    scratch = scratch_root / base.name
-    try:
-        run(a, base, scratch)
-    finally:
-        shutil.rmtree(scratch, ignore_errors=True)
+    with TemporaryDirectory(dir=scratch_root, prefix=base.name + "-") as scratch:
+        run(a, base, Path(scratch))
 
 
 def run(a, base, scratch):
@@ -219,7 +339,7 @@ def run(a, base, scratch):
             str(src / "docs/measurements/llama31-8b-public-512-generation-15.json"),
         )
     )
-    corpus = json.loads(corpus_path.read_bytes())
+    refs = slot_one(corpus_path)
     shards = sorted((base / "model").glob("model-*-of-00004.safetensors"))
     session = base / "session"
     session.mkdir()
@@ -233,7 +353,9 @@ def run(a, base, scratch):
         "commit": os.environ.get("COMMIT", "unknown"),
         "prefill_chunk": a.prefill_chunk,
         "prefill_schedule": list(chunks),
-        "early_group_steps": [early_first, early_batch],
+        "early_group_steps": [] if a.windowed else [early_first, early_batch],
+        "issuer": "reply-windowed" if a.windowed else "reply",
+        "lanes": a.lanes,
         "host": {
             "hostname": socket.gethostname(),
             "logical_cpus": os.cpu_count() or 1,
@@ -273,24 +395,19 @@ def run(a, base, scratch):
         shards,
         early_first_groups=early_first,
         early_batch_groups=early_batch,
+        windowed=a.windowed,
     )
     try:
         generate(base, src, a.prompts, gen, scratch, a.prefill_chunk, chunks=chunks)
+        generated = now()
+        out["generation_s"] = round(generated - t, 2)
+        batch = json.loads((gen / "00" / "batch.json").read_bytes())
+        out["generator_s"] = {k.removesuffix("_seconds"): round(v, 2) for k, v in batch.items() if k.endswith("_seconds")}
+        numerics, replies = requests(src, gen, prompts)
+        row = driver["issue_session"](base, session, release, numerics, shards, a.lanes, running=running)
     except BaseException:
         running.stop()
         raise
-    generated = now()
-    out["generation_s"] = round(generated - t, 2)
-    batch = json.loads((gen / "00" / "batch.json").read_bytes())
-    out["generator_s"] = {k.removesuffix("_seconds"): round(v, 2) for k, v in batch.items() if k.endswith("_seconds")}
-    encode = runpy.run_path(str(src / "scripts/h200/request.py"))["encode"]
-    numerics = [gen / f"{i:02}" for i in range(5)]
-    replies = []
-    for prompt, numeric in zip(prompts, numerics):
-        reply = json.loads((numeric / "reply.json").read_bytes())
-        (numeric / "request.bin").write_bytes(encode(prompt, reply))
-        replies.append((prompt, reply))
-    row = driver["issue_session"](base, session, release, numerics, shards, a.lanes, running=running)
     proved = now()
     out["prove_s"] = round(proved - t, 2)
     out["issue_s"] = round(row["issuance_wall_seconds"], 2)
@@ -319,33 +436,83 @@ def run(a, base, scratch):
     stage = [r for r in sampler.rows if t <= r[0] <= proved][::5]
     out["prove_gb_cpu_s_by_5s"] = [[round((r[1] - stage[0][1]) / 1e9, 1), round(r[2] - stage[0][2])] for r in stage]
     (session / "samples.json").write_text(json.dumps(sampler.rows))
-    for numeric in numerics:  # the gates read only the small records
+    # Check the emitted bytes independently before dropping the captures.
+    check_captures(src, numerics, replies, refs, out)
+    for numeric in numerics:
         (numeric / "captures.bf16le").unlink()
-    # Captures must match the published corpus, checked in every arm.
-    fidelity = []
-    for numeric, c in zip(numerics, corpus["requests"]):
-        s = json.loads((numeric / "summary.json").read_bytes())
-        fidelity.append(all(s[k] == c[k] for k in ("capture_sha512", "prompt_le32_sha512", "reply_le32_sha512")))
-    out["fidelity_all_match"] = all(fidelity)
     if a.no_verify:
+        out["gates_pass"] = False
         print(json.dumps(out), flush=True)
         return
 
+    gate(base, replies, numerics, refs, shards, pin, out,
+         windowed=a.windowed, expected_claims_sha512=a.expected_claims_sha512)
+
+
+def requests(src, gen, prompts):
+    encode = runpy.run_path(str(src / "scripts/h200/request.py"))["encode"]
+    numerics = [gen / f"{i:02}" for i in range(5)]
+    replies = []
+    for prompt, numeric in zip(prompts, numerics, strict=True):
+        reply = json.loads((numeric / "reply.json").read_bytes())
+        (numeric / "request.bin").write_bytes(encode(prompt, reply))
+        replies.append((prompt, reply))
+    return numerics, replies
+
+
+def check_captures(src, numerics, replies, refs, out):
+    check = runpy.run_path(str(src / "scripts/h200/compare.py"))["check_generated"]
+    with ThreadPoolExecutor(5) as pool:
+        checks = [pool.submit(check, path, *reply, ref)
+                  for path, reply, ref in zip(numerics, replies, refs, strict=True)]
+        out["capture_sha512"] = [job.result()["capture_sha512"] for job in checks]
+    out["corpus_sha256"] = CORPUS_SHA256
+    out["fidelity_all_match"] = True
+
+
+def gate(base, replies, numerics, refs, shards, pin, out, *, windowed, expected_claims_sha512=None):
+    src, session = base / "src", base / "session"
+    release = session / "release"
     # Gates. The receiver must accept the session and reject every control.
     out["verify"] = verify(base, session, "honest", replies, pin)
+    if out["verify"]["verdict"] != "accept":
+        raise RuntimeError(f"honest verification failed: {out['verify']}")
+    native = json.loads((session / "verify-honest/native.stdout").read_bytes())
+    match = runpy.run_path(str(src / "scripts/h200/verify/replay.py"))["match_positions"]
+    out["verified_positions_sha256"] = [
+        match(row["results"], reply, (numeric / "positions.json").read_bytes(), ref["positions_sha256"])
+        for row, (_, reply), numeric, ref in zip(
+            native["replies"], replies, numerics, refs, strict=True)
+    ]
+    out["claims"] = check_claims(
+        release / "parts", Path(os.environ.get("OBORO_BRR_PARITY_DIR", base)),
+        b"OBRY" if windowed else b"OBPC", expected_claims_sha512,
+    )
+    out["session_interactive_soundness_bits"] = native["session_interactive_soundness_bits"]
     changed = [(prompt, list(reply)) for prompt, reply in replies]
     changed[0][1][255] = (changed[0][1][255] + 1) % 128256
     controls = {"changed_output": verify(base, session, "changed-output", changed, pin),
                 "changed_registry": verify(base, session, "changed-registry", replies, pin, registry_flip=True)}
-    for label, flip in (("embedding", ("00/group-00.tar", "emb-0.bin")),
-                        ("claims", ("00/group-00.tar", "000-000000.obpr")),
-                        ("claims_last_reply", ("04/group-31.tar", "000-000000.obpr")),
-                        ("opening", ("openings.tar", "000-000000.obpr"))):
+    out["changed_model"] = changed_model(base, session, shards, pin)
+    controls["changed_k"] = verify(base, session, "changed-k", replies,
+                                   out["changed_model"]["registry_sha512"], changed_k=True)
+    member = "000-000000.obpr"
+    flips = [("embedding", ("00/group-00.tar", "emb-0.bin")),
+             ("claims", ("00/group-00.tar", member)),
+             ("claims_last_reply", ("04/group-31.tar", member))]
+    if windowed:
+        flips.extend((k, ("openings.tar", member, k)) for k in ("rounding", "witness", "weight"))
+    else:
+        flips.append(("opening", ("openings.tar", member)))
+    for label, flip in flips:
         controls["flipped_" + label] = verify(base, session, "flipped-" + label, replies, pin, flip=flip)
     out["controls"] = controls
     out["gates_pass"] = (out["fidelity_all_match"] and out["verify"]["verdict"] == "accept"
-                         and all(c["verdict"] != "accept" for c in controls.values()))
+                         and out["session_interactive_soundness_bits"] >= 360
+                         and all(c["verdict"] == "reject" for c in controls.values()))
     print(json.dumps(out), flush=True)
+    if not out["gates_pass"]:
+        raise RuntimeError("session gate failure")
 
 
 if __name__ == "__main__":

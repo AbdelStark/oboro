@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_bf16_generator_decode_tiles",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "date_utc": "2026-12-12",
+  "node": "agent-dev-01",
+  "cpu": "AMD EPYC-Milan",
+  "logical_cpus": 16,
+  "job_id": null,
+  "gpu": null,
+  "gpu_execution_verified": false,
+  "capture_identity_verified": false,
+  "receipt_verified": false,
+  "generation_s": null,
+  "nvcc": "12.8.93",
+  "host_compiler": "Ubuntu GCC 13.3.0",
+  "baseline_commit": "7fc454fead8469198a4ac5213870e166b140f4d0",
+  "commit": "1193b60c2922cfd483c1fcaac469ffd5ef4a9736",
+  "column_order": ["baseline", "candidate"],
+  "bf16_forward_cu_sha256": [
+    "71d25a327169db65b465e8d29fdd14ca3717cb69ee13a02819ba926d66169390",
+    "e47405b395c12097eb3e0e59f02296f0579c5ca4d0ac169755c7397fbafc66a6"
+  ],
+  "bf16_gemv_cu_sha256": "da2cf3b22d1ec463b338212e6e24e68671e7894c3595d989dcbc0b6c75296b0a",
+  "commands": [
+    "for arch in sm_80 sm_90 sm_100 sm_120; do nvcc -arch=$arch -std=c++17 -O3 --ftz=false -Xcompiler -fPIC --shared -L$CUDA_HOME/lib -Xptxas=-v scripts/fidelity/bf16_forward.cu -o forward-$arch.so; done",
+    "nvcc -arch=sm_90 -std=c++17 -O3 --ftz=false --cubin scripts/fidelity/bf16_forward.cu -o forward.cubin",
+    "nvcc -arch=sm_90 -std=c++17 -O3 --ftz=false --ptx scripts/fidelity/bf16_forward.cu -o forward.ptx",
+    "readelf -Ws forward.cubin"
+  ],
+  "ptxas_entries_per_arch": [61, 63],
+  "all_entries_spill_bytes": {
+    "sm_80": {"stores": [8, 0], "loads": [32, 0]},
+    "sm_90": {"stores": [0, 0], "loads": [0, 0]},
+    "sm_100": {"stores": [0, 0], "loads": [0, 0]},
+    "sm_120": {"stores": [8, 0], "loads": [8, 0]}
+  },
+  "sm_90_full_tiles": {
+    "scatter": {
+      "entry": ["dot_rows_scatter_l2<5>", "dot_pairs_5_l2<DecodeScatter>"],
+      "registers": [56, 80], "shared_bytes": [13312, 8704], "stack_bytes": [160, 160],
+      "elf_symbol_bytes": [22016, 23936], "static_ptx_shfl_sync": [51, 10],
+      "static_ptx_fma_rn_f64": [40, 0], "static_ptx_mma_f64_rn": [0, 6]
+    },
+    "swiglu": {
+      "entry": ["dot_rows_swiglu_l2<5>", "dot_pairs_5_l2<DecodeSwiglu>"],
+      "registers": [80, 80], "shared_bytes": [21504, 8704], "stack_bytes": [160, 160],
+      "elf_symbol_bytes": [27136, 24192], "static_ptx_shfl_sync": [102, 10],
+      "static_ptx_fma_rn_f64": [80, 0], "static_ptx_mma_f64_rn": [0, 6]
+    },
+    "notes": "Only sm_90 uses MMA. The stack belongs to the exact fallback. PTX counts include loop unrolling. The non-tiled five-request SwiGLU fallback uses 122 registers on sm_90 after relaxing its CTA bound."
+  },
+  "derived_decode_work": {
+    "evidence_class": "DerivedRoofline",
+    "measured_hardware_claims_permitted": false,
+    "scope": "511 decode steps with five requests, 7504658432 weights and 1504512 output rows per step. Excludes prefill, exact fallback and cache effects.",
+    "weight_input_bytes": [7669760917504, 7669760917504],
+    "live_activation_word_loads": [1796679270400, 1198400143360],
+    "logical_live_activation_widenings": [14373434163200, 1198400143360],
+    "scalar_fp64_fmas_in_dot_loops": [19174402293760, 0],
+    "warp_mma_instructions": [0, 14980001792],
+    "mma_mac_slots_including_three_zero_columns": [0, 30679043670016],
+    "cta_barrier_visits": [1403655680, 48050352],
+    "derivation": "Let W be the weight count, U=1879048192 Up weights and R the output row count. Per step the baseline shares each X vector over eight rows and across Gate and Up. It loads 5(W-U)/8 words, widens 5(W-U) and takes (W-U)/(8*256) CTA barriers. New full tiles load and widen 5W/16 live X words, issue W/(16*16) warp MMA instructions and take R/16 barriers."
+  },
+  "arithmetic_contract": "PTX ISA 8.7, mma FP64 precision and rounding, figures 79, 81, 82. https://docs.nvidia.com/cuda/archive/12.8.0/parallel-thread-execution/index.html#warp-level-matrix-instructions-mma",
+  "host_checks": {
+    "macos_arm64": "Python 3.12.12, Apple Clang 21.0.0, python3.12 -B -m unittest discover -s scripts/tests -p 'test_generator*.py', 29 passed",
+    "linux_x86_64": "Python 3.12.3, python3 -B -m unittest discover -s scripts/tests -p 'test_generator_decode_tiles.py', 2 passed",
+    "scope": "Host lane model of actual asm operands, one reverse inner FMA order, CUDA reduction and epilogues. The model substitutes the host lattice dot for the warp fallback. Every output word and padding sentinel was checked against an independent integer oracle.",
+    "synthetic_order": "DecodeTileTests.test_scatter_and_paired_tiles then test_nonfinite_and_overflow_fail_closed. SHA-512 of live BF16 little-endian output words, ordered by test case, request, capture plane, column. Both hosts matched.",
+    "synthetic_ordered_sha512": "008389b52991bcb502e7bf1ff4c880bbd5906afda9b5e542e76e85f89b7db097a75331e07548dd30e16153a154ca2b9c6e85a20f978254a36123577f113cbde5",
+    "k": [256, 4096, 14336, 16384, 256],
+    "synthetic_fallback_counts": [21, 21, 21, 21, 32],
+    "expected_and_observed_error_counts": [0, 0, 0, 0, 23]
+  },
+  "packed_load_follow_up": {
+    "commit": "7a588153bfde4a417ceea2a74bb4b9ac26bea34e",
+    "bf16_forward_cu_sha256": "9e6deed49124dba2df20e30bba288e64c726dd45e30d8715bbb95bef1ce0b517",
+    "scope": "Includes the one-head attention specialization. Same commands and node as above, plus the four-head ablation from generator-decode-attention-offline.json.",
+    "ptxas_entries_per_arch": 64,
+    "spilling_entries_all_targets": 0,
+    "sm_90_four_head_ablation": {"entries": 63, "spilling_entries": 0},
+    "sm_90_each_full_tile": {
+      "registers": 80, "shared_bytes": 8704, "stack_bytes": 160,
+      "static_ptx_ld_global_ca_v4_u32": 3, "static_ptx_ld_global_cg_v4_u32": 6,
+      "static_ptx_mma_f64_rn": 6, "static_ptx_shfl_sync": 10
+    },
+    "sm_90_elf_symbol_bytes": {"scatter": 24192, "swiglu": 24448},
+    "host_checks": "All 32 portable generator tests passed on macOS with normal C++ aliasing rules. Repeated the five synthetic tile cases on both hosts and reproduced the SHA-512, fallback counts and rejection counts above."
+  }
+}

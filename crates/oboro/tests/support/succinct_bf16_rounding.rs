@@ -11,7 +11,7 @@ use oboro::core::{
 use oboro::ir::native_fp::carry_collapse::{
     bf16_rounding_cell, build_carry_collapse_witness, build_eq_table_lsb, powers,
     prove_succinct_bf16_rounding, reject_table_pole, verify_succinct_bf16_rounding,
-    CarryCollapseWitness, CarryRegime, CellBoundaryMode, PublicServedOutputOracle,
+    CarryCollapseWitness, CarryRegime, CellBoundaryMode, ProductProof, PublicServedOutputOracle,
     SuccinctRoundingProof, MAX_LOOKUP_PARTITION_SIZE, RANGE14_TABLE_LEN, RANGE16_TABLE_LEN,
 };
 use oboro::ir::IrError;
@@ -873,16 +873,34 @@ mod end_to_end_nc {
         wit_source_ids: Vec<u32>,
     }
 
-    fn build_valid_receipt() -> Fixture {
+    struct Registered {
+        w: Vec<u16>,
+        anchor: Bf16ProjectionAnchor,
+        packed_weights: Vec<i8>,
+        tree: SaltedMerkleTree512,
+        columns: Vec<Vec<M31>>,
+    }
+
+    fn registered() -> Registered {
         let w = vec![
             0x3f80u16, 0x4300, 0x4040, 0x4080, 0xbf80, 0x4000, 0xc300, 0x0000,
         ];
+        let packed_rows = [
+            vec![1i8, 0, 3, 4, -1, 2, 0, 0],
+            vec![0, 1, 0, 0, 0, 0, -1, 0],
+        ];
+        registered_planes(w, 4, packed_rows)
+    }
+
+    fn registered_planes(w: Vec<u16>, k: usize, packed_rows: [Vec<i8>; 2]) -> Registered {
         let weight_grid = Bf16DigitGrid::from_words(&w).unwrap();
-        let packed_rows = [[1i8, 0, 3, 4, -1, 2, 0, 0], [0, 1, 0, 0, 0, 0, -1, 0]];
+        let rows = w.len() / k;
+        let log_cols = packed_rows[0].len().ilog2();
+        let domain = 1 << (log_cols + 2);
         let packed_weights: Vec<i8> = packed_rows.iter().flatten().copied().collect();
-        let fft = CircleFftPlan::new(5).unwrap(); // log_cols=3, blowup=2 -> domain 32
-        let mut columns = vec![vec![M31::ZERO; 2]; 32];
-        let mut evals = vec![M31::ZERO; 32];
+        let fft = CircleFftPlan::new(log_cols + 2).unwrap();
+        let mut columns = vec![vec![M31::ZERO; 2]; domain];
+        let mut evals = vec![M31::ZERO; domain];
         for (r, row) in packed_rows.iter().enumerate() {
             let row_m31: Vec<M31> = row.iter().map(|&v| M31::from_i64(i64::from(v))).collect();
             fft.forward_eval_m31(&row_m31, &mut evals).unwrap();
@@ -890,19 +908,19 @@ mod end_to_end_nc {
                 col[r] = ev;
             }
         }
-        let tree = SaltedMerkleTree512::build(19, &columns, vec![[0x19; 64]; 32]).unwrap();
+        let tree = SaltedMerkleTree512::build(19, &columns, vec![[0x19; 64]; domain]).unwrap();
         let levels = vec![
             LigeritoLevelSpec {
                 level: 0,
                 log_rows: 1,
-                log_cols: 3,
+                log_cols,
                 blowup_bits: 2,
                 cap_depth: 2,
                 q_queries: 920,
             },
             LigeritoLevelSpec {
                 level: 1,
-                log_rows: 1,
+                log_rows: log_cols - 2,
                 log_cols: 2,
                 blowup_bits: 2,
                 cap_depth: 2,
@@ -914,12 +932,30 @@ mod end_to_end_nc {
             root: tree.root(),
             raw_sha512: sha512(&raw_bytes),
             weight_grid,
-            rows: 2,
-            k: 4,
-            low_output_bits: 1,
+            rows,
+            k,
+            low_output_bits: rows.next_power_of_two().ilog2(),
             levels,
             source_ids: vec![19, 20],
         };
+        Registered {
+            w,
+            anchor,
+            packed_weights,
+            tree,
+            columns,
+        }
+    }
+
+    fn build_valid_receipt() -> Fixture {
+        let Registered {
+            w,
+            anchor,
+            packed_weights,
+            tree,
+            columns,
+        } = registered();
+        let weight_grid = anchor.weight_grid;
         let activations = vec![
             vec![0x3f80, 0x3f80, 0x0000, 0x3f80],
             vec![0x4300, 0x0000, 0x3f00, 0xbf80],
@@ -1185,52 +1221,14 @@ mod end_to_end_nc {
             SuccinctSessionCohort, SuccinctVerifyCohort,
         };
 
-        let w = vec![
-            0x3f80u16, 0x4300, 0x4040, 0x4080, 0xbf80, 0x4000, 0xc300, 0x0000,
-        ];
-        let weight_grid = Bf16DigitGrid::from_words(&w).unwrap();
-        let packed_rows = [[1i8, 0, 3, 4, -1, 2, 0, 0], [0, 1, 0, 0, 0, 0, -1, 0]];
-        let packed_weights: Vec<i8> = packed_rows.iter().flatten().copied().collect();
-        let fft = CircleFftPlan::new(5).unwrap();
-        let mut columns = vec![vec![M31::ZERO; 2]; 32];
-        let mut evals = vec![M31::ZERO; 32];
-        for (r, row) in packed_rows.iter().enumerate() {
-            let row_m31: Vec<M31> = row.iter().map(|&v| M31::from_i64(i64::from(v))).collect();
-            fft.forward_eval_m31(&row_m31, &mut evals).unwrap();
-            for (col, &ev) in columns.iter_mut().zip(&evals) {
-                col[r] = ev;
-            }
-        }
-        let tree = SaltedMerkleTree512::build(19, &columns, vec![[0x19; 64]; 32]).unwrap();
-        let levels = vec![
-            LigeritoLevelSpec {
-                level: 0,
-                log_rows: 1,
-                log_cols: 3,
-                blowup_bits: 2,
-                cap_depth: 2,
-                q_queries: 920,
-            },
-            LigeritoLevelSpec {
-                level: 1,
-                log_rows: 1,
-                log_cols: 2,
-                blowup_bits: 2,
-                cap_depth: 2,
-                q_queries: 920,
-            },
-        ];
-        let raw_bytes: Vec<u8> = w.iter().flat_map(|x| x.to_le_bytes()).collect();
-        let anchor = Bf16ProjectionAnchor {
-            root: tree.root(),
-            raw_sha512: sha512(&raw_bytes),
-            weight_grid,
-            rows: 2,
-            k: 4,
-            low_output_bits: 1,
-            levels,
-            source_ids: vec![19, 20],
-        };
+        let Registered {
+            w,
+            anchor,
+            packed_weights,
+            tree,
+            columns,
+        } = registered();
+        let weight_grid = anchor.weight_grid;
 
         // 3 ragged cohorts across 2 replies: sizes [2, 1, 2] -> 5 positions total (10 live rows -> 16 padded).
         let cohort_acts = [
@@ -1359,6 +1357,42 @@ mod end_to_end_nc {
             )
             .unwrap();
 
+        assert_eq!(receipt.obrs[19], RegimeFlags::B_SYNC);
+        for flags in [
+            0,
+            RegimeFlags::B_SYNC | RegimeFlags::ACTIVE_MOE,
+            RegimeFlags::B_SYNC | RegimeFlags::M_CACHED,
+        ] {
+            let mut forged = receipt.obrs.clone();
+            forged[19] = flags;
+            assert!(anchor
+                .verify_session_succinct_tile(
+                    &verify_cohorts,
+                    2,
+                    &forged,
+                    &receipt.obpo,
+                    &wit_levels,
+                    &wit_source_ids,
+                    &limits,
+                )
+                .is_err());
+        }
+        let small = WireLimits {
+            max_batch_size: 1,
+            ..limits
+        };
+        assert!(anchor
+            .verify_session_succinct_tile(
+                &verify_cohorts,
+                2,
+                &receipt.obrs,
+                &receipt.obpo,
+                &wit_levels,
+                &wit_source_ids,
+                &small,
+            )
+            .is_err());
+
         // (a) Pass-1/Pass-2 OBRY TOCTOU swap on cohort 1 rejected.
         let mut swapped_obry = receipt.obry_frames[1].clone();
         swapped_obry[16] ^= 0x01;
@@ -1448,4 +1482,1020 @@ mod end_to_end_nc {
             )
             .is_err());
     }
+
+    struct TestSalts(u64);
+    impl oboro::core::EntropySource for TestSalts {
+        fn fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), oboro::core::EntropyError> {
+            for part in dst.chunks_mut(64) {
+                part.copy_from_slice(&sha512(&self.0.to_le_bytes())[..part.len()]);
+                self.0 += 1;
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Copy, Clone)]
+    enum Fault {
+        None,
+        Selector,
+        Terminal,
+        Strip,
+        SwapProduct,
+        StopProduct,
+        ColumnShift,
+        ColumnExtent,
+        ColumnError,
+    }
+
+    use oboro::core::Ext12M31;
+    use oboro::cuda::{
+        CpuProductSession, CpuQuadSession, CpuUnifiedSession, CudaError, GpuKernelBackend,
+        ProductSession, QuadSession, QuadWindow, UnifiedInput, UnifiedSession,
+    };
+
+    impl GpuKernelBackend for Fault {
+        fn evaluate_m31_columns(
+            &self,
+            columns: &[&[M31]],
+            points: &[&[F]],
+        ) -> Result<Option<Vec<Vec<F>>>, CudaError> {
+            if matches!(self, Self::ColumnError) {
+                return Err(CudaError::HostDmaTransferFailed);
+            }
+            if !matches!(self, Self::ColumnShift | Self::ColumnExtent) {
+                return Ok(None);
+            }
+            let mut rows: Vec<Vec<_>> = points
+                .iter()
+                .map(|point| {
+                    let eq = build_eq_table_lsb(point);
+                    columns
+                        .iter()
+                        .map(|col| F::scale_dot_m31(&eq, col))
+                        .collect()
+                })
+                .collect();
+            if matches!(self, Self::ColumnExtent) {
+                rows[0].pop();
+            } else {
+                *rows[1].last_mut().unwrap() += F::ONE;
+            }
+            Ok(Some(rows))
+        }
+
+        fn circle_fft_batch_m31(
+            &self,
+            rows: &mut [M31],
+            width: usize,
+            direction: oboro::cuda::FftDirection,
+        ) -> Result<(), CudaError> {
+            CpuReferenceGpuBackend.circle_fft_batch_m31(rows, width, direction)
+        }
+
+        fn product_session(
+            &self,
+            queries: &[M31],
+            padded_len: usize,
+            alpha: F,
+        ) -> Result<Option<Box<dyn ProductSession + '_>>, CudaError> {
+            if !matches!(self, Self::SwapProduct | Self::StopProduct) {
+                return Ok(None);
+            }
+            Ok(Some(Box::new(AlteredProduct {
+                inner: CpuProductSession::new(queries, padded_len, alpha)?,
+                remaining: padded_len.ilog2(),
+                stop: matches!(self, Self::StopProduct),
+            })))
+        }
+
+        fn unified_session(
+            &self,
+            input: UnifiedInput<'_>,
+        ) -> Result<Option<Box<dyn UnifiedSession + '_>>, CudaError> {
+            if matches!(
+                self,
+                Self::ColumnShift | Self::ColumnExtent | Self::ColumnError
+            ) {
+                return Ok(None);
+            }
+            assert!(matches!(self, Self::Selector));
+            // Changing M_top on a zero-aux row preserves the Boolean sum
+            // but changes H_aux at the terminal point.
+            let mut cells = input.cells.to_vec();
+            cells[0].m_top += 1;
+            Ok(Some(Box::new(CpuUnifiedSession::new(UnifiedInput {
+                cells: &cells,
+                ..input
+            })?)))
+        }
+
+        fn quad_session(
+            &self,
+            windows: &[QuadWindow<'_>],
+            col_powers: &[F],
+            eta16: F,
+            eta14: F,
+        ) -> Result<Option<Box<dyn QuadSession + '_>>, CudaError> {
+            Ok(Some(Box::new(AlteredFold {
+                inner: CpuQuadSession::new(windows, col_powers, eta16, eta14)?,
+                fault: *self,
+                r0: None,
+            })))
+        }
+
+        fn tensor_core_split_gemv_ext16(
+            &self,
+            row: &[F],
+            weights: &[i8],
+            cols: usize,
+        ) -> Result<Vec<F>, CudaError> {
+            CpuReferenceGpuBackend.tensor_core_split_gemv_ext16(row, weights, cols)
+        }
+
+        fn tensor_core_split_gemv_ext12(
+            &self,
+            _: &[Ext12M31],
+            _: &[i8],
+            _: usize,
+        ) -> Result<Vec<Ext12M31>, CudaError> {
+            unreachable!()
+        }
+
+        fn lazy_dot_m31(&self, _: &[M31], _: &[M31]) -> M31 {
+            unreachable!()
+        }
+    }
+
+    struct AlteredProduct {
+        inner: CpuProductSession,
+        remaining: u32,
+        stop: bool,
+    }
+
+    impl ProductSession for AlteredProduct {
+        fn root(&self) -> F {
+            self.inner.root()
+        }
+
+        fn begin_layer(&mut self, point: &[F]) -> Result<(), CudaError> {
+            self.inner.begin_layer(point)
+        }
+
+        fn round(&mut self, last: Option<F>) -> Result<[F; 2], CudaError> {
+            if self.stop && last.is_some() {
+                return Err(CudaError::DeviceNotAvailable);
+            }
+            self.inner.round(last)
+        }
+
+        fn children(&mut self, last: Option<F>) -> Result<[F; 2], CudaError> {
+            let mut pair = self.inner.children(last)?;
+            self.remaining -= 1;
+            if self.remaining == 0 {
+                assert_ne!(pair[0], pair[1]);
+                pair.swap(0, 1);
+            }
+            Ok(pair)
+        }
+    }
+
+    #[test]
+    fn nc27_3_partial_device_descent_cannot_restart_or_swap_siblings() {
+        use oboro::ir::native_fp::carry_collapse::prove_windowed_bf16_rounding;
+        use oboro::prover::BackendRoundingProver;
+        let mut ds = vec![vec![2, 4]; 1024];
+        ds[0][0] = 0;
+        let w = build_carry_collapse_witness(&ds, &[-9; 1024], 4, &[0x3f80; 1024], false).unwrap();
+        assert_eq!(w.build_range16_queries().unwrap().len(), 4096);
+        for (fault, error) in [
+            (
+                Fault::StopProduct,
+                IrError::InvalidLookup {
+                    reason: "resident rounding session failed",
+                },
+            ),
+            (
+                Fault::SwapProduct,
+                IrError::InvalidCqis {
+                    reason: "range prover returned an inconsistent terminal leaf",
+                },
+            ),
+        ] {
+            let result = prove_windowed_bf16_rounding::<ProductProof>(
+                &mut make_transcript(b"nc27-altered-product"),
+                std::slice::from_ref(&w),
+                [0x73; 64],
+                9,
+                &BackendRoundingProver(&fault),
+                |r, z| Ok(vec![eval_diagonals_vw(&ds, r, z)]),
+            );
+            assert_eq!(result.err(), Some(error));
+        }
+    }
+
+    struct AlteredFold {
+        inner: CpuQuadSession,
+        fault: Fault,
+        r0: Option<F>,
+    }
+    impl QuadSession for AlteredFold {
+        fn round(&mut self, previous: Option<F>) -> Result<Vec<[F; 2]>, CudaError> {
+            self.r0 = self.r0.or(previous);
+            self.inner.round(previous)
+        }
+        fn terminals(&mut self, last: F) -> Result<Vec<F>, CudaError> {
+            let mut values = self.inner.terminals(last)?;
+            if matches!(self.fault, Fault::Terminal) {
+                values[0] += F::ONE;
+                values[1] -= F::ONE;
+            }
+            Ok(values)
+        }
+        fn combine(&mut self, weights: &[F]) -> Result<Vec<F>, CudaError> {
+            let mut row = self.inner.combine(weights)?;
+            if matches!(self.fault, Fault::Strip) {
+                // Preserve evaluation at r_pcs. Only the predecessor
+                // opening ties the low polynomial back to the strips.
+                let r = self.r0.unwrap();
+                row[0] += r;
+                row[1] -= F::ONE - r;
+            }
+            Ok(row)
+        }
+    }
+
+    #[test]
+    fn nc26_4_device_selector_shift_at_zero_aux_rejected_at_issuance() {
+        use oboro::ir::native_fp::carry_collapse::prove_windowed_bf16_rounding;
+        use oboro::prover::BackendRoundingProver;
+        let mut diags = vec![vec![2, 4]; 4093];
+        diags[0][0] = 0;
+        let w =
+            build_carry_collapse_witness(&diags, &[-9; 4093], 4, &[0x3f80; 4093], false).unwrap();
+        assert_eq!(&w.aux[..2], &[M31::ZERO, M31::ONE]);
+        let mut broken = w.clone();
+        broken.cells[0].l_start = usize::MAX;
+        assert!(prove_windowed_bf16_rounding::<ProductProof>(
+            &mut make_transcript(b"nc26-malformed-cell"),
+            &[broken],
+            [7; 64],
+            9,
+            &BackendRoundingProver(&Fault::Selector),
+            |_, _| unreachable!("reject before challenges"),
+        )
+        .is_err());
+        let result = prove_windowed_bf16_rounding::<ProductProof>(
+            &mut make_transcript(b"nc26-device-selector"),
+            &[w],
+            [7; 64],
+            9,
+            &BackendRoundingProver(&Fault::Selector),
+            |r, z| Ok(vec![eval_diagonals_vw(&diags, r, z)]),
+        );
+        assert!(matches!(
+            result,
+            Err(IrError::InvalidCqis {
+                reason: "inconsistent device rounding selectors"
+            })
+        ));
+    }
+
+    #[test]
+    fn nc26_6_shifted_virtual_column_short_batch_and_failed_transfer_rejected() {
+        use oboro::ir::native_fp::carry_collapse::prove_windowed_bf16_rounding;
+        use oboro::prover::BackendRoundingProver;
+        let diags = vec![vec![2, 4]; 4093];
+        let w =
+            build_carry_collapse_witness(&diags, &[-9; 4093], 4, &[0x3f80; 4093], false).unwrap();
+        for (fault, why) in [
+            (
+                Fault::ColumnShift,
+                IrError::InvalidCqis {
+                    reason: "range prover returned an inconsistent terminal leaf",
+                },
+            ),
+            (
+                Fault::ColumnExtent,
+                IrError::InvalidCqis {
+                    reason: "wrong device column extent",
+                },
+            ),
+            (
+                Fault::ColumnError,
+                IrError::InvalidLookup {
+                    reason: "resident rounding transfer failed",
+                },
+            ),
+        ] {
+            let result = prove_windowed_bf16_rounding::<ProductProof>(
+                &mut make_transcript(b"nc26-device-column"),
+                std::slice::from_ref(&w),
+                [7; 64],
+                9,
+                &BackendRoundingProver(&fault),
+                |r, z| Ok(vec![eval_diagonals_vw(&diags, r, z)]),
+            );
+            assert_eq!(result.err(), Some(why));
+        }
+    }
+
+    #[test]
+    fn nc26_5_folded_strip_point_kernel_and_terminal_swap_rejected() {
+        use oboro::public_bf16_projection::succinct::SuccinctSessionCohort;
+        let Registered {
+            w,
+            anchor,
+            packed_weights,
+            tree,
+            columns,
+        } = registered();
+        let x = vec![0x3f80, 0x3f80, 0, 0x3f80];
+        let y: Vec<_> = w
+            .chunks_exact(4)
+            .map(|row| bf16_dot(&x, row).unwrap().bits)
+            .collect();
+        let (x, y, d) = (vec![x; 32], vec![y; 32], vec![vec![5, 1, 1, 0]; 32]);
+        let cohorts = [1, 2].map(|i| SuccinctSessionCohort {
+            context: PublicProjectionContext {
+                registry_sha512: [1; 64],
+                request_sha512: [i; 64],
+                source_slot: 0,
+                output_row_offset: 0,
+            },
+            activations: &x,
+            served_outputs: &y,
+            diagonals: &d,
+        });
+        let prove = |backend: &dyn GpuKernelBackend| {
+            anchor
+                .prove_windowed_session_tile(
+                    &cohorts,
+                    2,
+                    6,
+                    backend,
+                    &packed_weights,
+                    &tree,
+                    &columns.as_slice(),
+                    &mut TestSalts(0),
+                    &WireLimits::default(),
+                )
+                .map_err(Box::new)
+        };
+        let host = prove(&CpuReferenceGpuBackend).unwrap();
+        let device = prove(&Fault::None).unwrap();
+        assert_eq!(device.obry_frames, host.obry_frames);
+        assert_eq!(device.obrs, host.obrs);
+        assert_eq!(device.obpo, host.obpo);
+        assert!(matches!(
+            prove(&Fault::Terminal).err().as_deref(),
+            Some(OboroError::Ir(IrError::InvalidCqis {
+                reason: "inconsistent device fold terminals"
+            }))
+        ));
+        assert!(matches!(
+            prove(&Fault::Strip).err().as_deref(),
+            Some(OboroError::Verify(
+                VerifyError::SumcheckRoundConsistencyFailed { round: 0 }
+            ))
+        ));
+    }
+
+    #[test]
+    fn nc29_signed_carry_holes_duplicate_and_post_claim_shift_rejected() {
+        use oboro::public_bf16_projection::succinct::{
+            SuccinctSessionCohort, SuccinctVerifyCohort,
+        };
+        const K: usize = 512;
+        // 255 = 127 + 128. Only the second window overflows, with both signs.
+        let w = [vec![0x437f; K], vec![0xc37f; K], vec![0; K]].concat();
+        let packed = [127i8, 1].map(|d| [vec![d; K], vec![-d; K], vec![0; 2 * K]].concat());
+        let Registered {
+            w,
+            anchor,
+            packed_weights,
+            tree,
+            columns,
+        } = registered_planes(w, K, packed);
+        // 5+4 checks unequal point lengths. 7+6 leaves a final padded tail.
+        for short in [4usize, 6] {
+            let x: Vec<_> = (0..=2 * short)
+                .map(|p| {
+                    let mut a = vec![0; K];
+                    a[..if p <= short { 1 } else { K }].fill(0x437f);
+                    a
+                })
+                .collect();
+            let y: Vec<Vec<_>> = x
+                .iter()
+                .map(|a| {
+                    w.chunks_exact(K)
+                        .map(|b| bf16_dot(a, b).unwrap().bits)
+                        .collect()
+                })
+                .collect();
+            let d: Vec<_> = (0..=2 * short)
+                .map(|p| {
+                    let n = if p <= short { 1 } else { K as i32 };
+                    [127 * 127, 254, 1, -127 * 127, -254, -1, 0, 0, 0].map(|v| v * n)
+                })
+                .collect();
+            let context = PublicProjectionContext {
+                registry_sha512: [1; 64],
+                request_sha512: [2; 64],
+                source_slot: 0,
+                output_row_offset: 0,
+            };
+            let limits = WireLimits::default();
+            let receipt = anchor
+                .prove_windowed_session_tile(
+                    &[SuccinctSessionCohort {
+                        context,
+                        activations: &x,
+                        served_outputs: &y,
+                        diagonals: &d,
+                    }],
+                    1,
+                    5,
+                    &CpuReferenceGpuBackend,
+                    &packed_weights,
+                    &tree,
+                    &columns.as_slice(),
+                    &mut TestSalts(0),
+                    &limits,
+                )
+                .unwrap();
+            let frame = &receipt.obry_frames[0];
+            let pinned = [SuccinctVerifyCohort {
+                context,
+                activations: &x,
+                obry: frame,
+                pinned_obry_digest: obry_v2_frame_digest(frame),
+            }];
+            let verify = |r: &[u8]| {
+                anchor
+                    .verify_windowed_session_tile(&pinned, 1, r, &receipt.obpo, &limits)
+                    .map_err(Box::new)
+            };
+            let r = &receipt.obrs;
+            assert_eq!(verify(r).unwrap().windows(), 2);
+            let read = |at: usize| u32::from_le_bytes(r[at..at + 4].try_into().unwrap()) as usize;
+            let second = 24 + read(20);
+            let end = second + 4 + read(second);
+            let start = end - short * 2 * 4;
+            for i in 0..short {
+                assert_eq!(read(start + 8 * i), 4 * i);
+                assert_eq!(read(start + 8 * i + 4), (1 << 31) | (4 * i + 1));
+            }
+            // Opposite-sign duplicate, live but wrong location, hole, trailing
+            // pad or next column, nonexistent carry, and a valid location with a changed sign.
+            for (at, word) in [
+                (start + 4, 1u32 << 31),
+                (start + 4, 2),
+                (start + 4, 3),
+                (end - 4, 4 * short as u32),
+                (end - 4, 1 << 27),
+                (end - 4, 4 * short as u32 - 3),
+            ] {
+                let mut bad = r.clone();
+                bad[at..at + 4].copy_from_slice(&word.to_le_bytes());
+                assert!(verify(&bad).is_err());
+            }
+            let mut bad = r.clone();
+            bad[4] = 5;
+            assert!(verify(&bad).is_err());
+        }
+    }
+
+    #[test]
+    fn nc26_2_ragged_window_stack_order_and_both_openings_bound() {
+        use oboro::public_bf16_projection::succinct::{
+            SuccinctSessionCohort, SuccinctVerifyCohort,
+        };
+        let Registered {
+            w,
+            mut anchor,
+            packed_weights,
+            tree,
+            columns,
+        } = registered();
+        let x: Vec<_> = (0..9)
+            .map(|p| {
+                if p % 2 == 0 {
+                    vec![0x3f80, 0x3f80, 0, 0x3f80]
+                } else {
+                    vec![0x4300, 0, 0x3f00, 0xbf80]
+                }
+            })
+            .collect();
+        let y: Vec<Vec<_>> = x
+            .iter()
+            .map(|a| {
+                w.chunks_exact(4)
+                    .map(|b| bf16_dot(a, b).unwrap().bits)
+                    .collect()
+            })
+            .collect();
+        let d: Vec<_> = (0..9)
+            .map(|p| {
+                if p % 2 == 0 {
+                    vec![5, 1, 1, 0]
+                } else {
+                    vec![-5, 2, 0, 0, -3, 0]
+                }
+            })
+            .collect();
+        // Four and five positions across two replies. The first window crosses
+        // the reply boundary. Its padded domain has twice as many rows.
+        let cohorts = [0..4, 4..9].map(|r| SuccinctSessionCohort {
+            context: PublicProjectionContext {
+                registry_sha512: [1; 64],
+                request_sha512: [2 + r.start as u8; 64],
+                source_slot: 0,
+                output_row_offset: 0,
+            },
+            activations: &x[r.clone()],
+            served_outputs: &y[r.clone()],
+            diagonals: &d[r],
+        });
+        let limits = WireLimits::default();
+        let receipt = anchor
+            .prove_windowed_session_tile(
+                &cohorts,
+                2,
+                4,
+                &CpuReferenceGpuBackend,
+                &packed_weights,
+                &tree,
+                &columns.as_slice(),
+                &mut TestSalts(0),
+                &limits,
+            )
+            .unwrap();
+        let mut pinned: Vec<_> = cohorts
+            .iter()
+            .zip(&receipt.obry_frames)
+            .map(|(c, frame)| SuccinctVerifyCohort {
+                context: c.context,
+                activations: c.activations,
+                obry: frame,
+                pinned_obry_digest: obry_v2_frame_digest(frame),
+            })
+            .collect();
+        let obrs = &receipt.obrs;
+        let obpo = &receipt.obpo;
+        let verify =
+            |a: &Bf16ProjectionAnchor, c: &[SuccinctVerifyCohort<'_>], r: &[u8], p: &[u8]| {
+                a.verify_windowed_session_tile(c, 2, r, p, &limits)
+                    .map_err(Box::new)
+            };
+        use oboro::public_bf16_projection::succinct::windowed::split_windowed_opening;
+        let mut archive = [obrs.as_slice(), obpo.as_slice()].concat();
+        let (r, p) = split_windowed_opening(&archive, &limits).unwrap();
+        assert_eq!((r, p), (obrs.as_slice(), obpo.as_slice()));
+        let budget = verify(&anchor, &pinned, r, p).unwrap();
+        // NC-28: the original tail is still bound, even though its
+        // replacement derives solely from the validated first level.
+        let mut changed = anchor.clone();
+        changed.levels[1].q_queries += 1;
+        assert!(verify(&changed, &pinned, r, p).is_err());
+        changed.levels[1].q_queries = 1;
+        assert!(verify(&changed, &pinned, r, p).is_err());
+        let mut changed = anchor.clone();
+        changed.levels[0].q_queries = 1;
+        assert!(verify(&changed, &pinned, r, p).is_err());
+        changed = anchor.clone();
+        changed.source_ids[0] = u32::MAX;
+        assert!(verify(&changed, &pinned, r, p).is_err());
+        assert!(split_windowed_opening(&archive[..obrs.len()], &limits).is_err());
+        assert!(split_windowed_opening(
+            &archive,
+            &WireLimits {
+                max_obp_bytes: archive.len() - 1,
+                ..limits
+            }
+        )
+        .is_err());
+        archive.push(0);
+        assert!(split_windowed_opening(&archive, &limits).is_err());
+        archive.pop();
+        archive[8..16].copy_from_slice(&u64::MAX.to_le_bytes());
+        assert!(split_windowed_opening(&archive, &limits).is_err());
+        assert_eq!(budget.windows(), 2);
+        for small in [
+            WireLimits {
+                max_sumcheck_blocks: 3,
+                ..limits
+            },
+            WireLimits {
+                max_sumcheck_rounds: 4,
+                ..limits
+            },
+            WireLimits {
+                max_obp_bytes: obrs.len().max(obpo.len()),
+                ..limits
+            },
+        ] {
+            assert!(anchor
+                .verify_windowed_session_tile(&pinned, 2, obrs, obpo, &small)
+                .is_err());
+        }
+        assert!(budget.interactive_bits() >= 360.0);
+        let mut total = budget;
+        for _ in 1..336 {
+            total.include(budget).unwrap();
+        }
+        assert_eq!(total.windows(), 672);
+        assert!(total.interactive_bits() >= 360.0);
+        loop {
+            let previous = total;
+            if total.include(previous).is_err() {
+                assert_eq!(total.windows(), previous.windows());
+                assert_eq!(total.interactive_bits(), previous.interactive_bits());
+                break;
+            }
+        }
+        let read_len = |i: usize| u32::from_le_bytes(obrs[i..i + 4].try_into().unwrap()) as usize;
+        let second = 24 + read_len(20);
+        let pcs = second + 4 + read_len(second);
+        for at in [
+            4,
+            5,
+            7,
+            8,
+            16,
+            17,
+            18,
+            19,
+            20,
+            27,
+            28,
+            32,
+            36,
+            100,
+            164,
+            second - 1,
+            second + 7,
+            second + 16,
+            second + 80,
+            pcs - 1,
+            pcs,
+            obrs.len() - 1,
+        ] {
+            let mut bad = obrs.clone();
+            bad[at] ^= 1;
+            assert!(
+                verify(&anchor, &pinned, &bad, obpo).is_err(),
+                "accepted OBRS edit {at}"
+            );
+        }
+        let swapped = [
+            &obrs[..20],
+            &obrs[second..pcs],
+            &obrs[20..second],
+            &obrs[pcs..],
+        ]
+        .concat();
+        assert!(verify(&anchor, &pinned, &swapped, obpo).is_err());
+        let mut bad = obpo.clone();
+        *bad.last_mut().unwrap() ^= 1;
+        assert!(verify(&anchor, &pinned, obrs, &bad).is_err());
+
+        let single = anchor
+            .prove_windowed_session_tile(
+                &cohorts,
+                2,
+                5,
+                &CpuReferenceGpuBackend,
+                &packed_weights,
+                &tree,
+                &columns.as_slice(),
+                &mut TestSalts(0),
+                &limits,
+            )
+            .unwrap();
+        assert_eq!(
+            verify(&anchor, &pinned, &single.obrs, &single.obpo)
+                .unwrap()
+                .windows(),
+            1
+        );
+        assert!(verify(&anchor, &pinned, obrs, &single.obpo).is_err());
+        assert_eq!(single.obrs[4], 6);
+        let mut downgrade = single.obrs.clone();
+        for version in [1, 2, 3, 4, 5, 7] {
+            downgrade[4] = version;
+            assert!(verify(&anchor, &pinned, &downgrade, &single.obpo).is_err());
+        }
+        downgrade[4] = 2;
+        assert!(
+            oboro::public_bf16_projection::succinct::decode_obrs_v2(&downgrade, &limits).is_err()
+        );
+        pinned.swap(0, 1);
+        assert!(verify(&anchor, &pinned, obrs, obpo).is_err());
+        pinned.swap(0, 1);
+        pinned[1].pinned_obry_digest[0] ^= 1;
+        assert!(verify(&anchor, &pinned, obrs, obpo).is_err());
+        pinned[1].pinned_obry_digest[0] ^= 1;
+        anchor.root[0] ^= 1;
+        assert!(verify(&anchor, &pinned, obrs, obpo).is_err());
+    }
+}
+
+#[test]
+fn nc17_15_closed_upper_midpoint_with_nonzero_lower_limb_rejected() {
+    // At e0 = -23, 514 * 128² is the upper midpoint of 1.0.
+    let diags = vec![vec![0, 0, 514]; 2];
+    let served = [0x3f80; 2];
+    let e0s = [-23; 2];
+    let w = build_carry_collapse_witness(&diags, &e0s, 4, &served, false).unwrap();
+    assert_eq!(w.u_limbs, 1);
+    assert_eq!(w.aux, [M31::ONE; 2]);
+    let oracle = build_oracle(&served, &e0s, 4, &[3; 2], w.u_limbs, w.carry_depth);
+    let tag = b"nc17-upper-midpoint-with-sticky";
+    let (v, proof) = prove_and_verify_raw(&w, &oracle, &diags, tag).unwrap();
+    let sticky = [vec![1, 0, 514], vec![1, 0, 514]];
+    assert!(build_carry_collapse_witness(&sticky, &e0s, 4, &served, false).is_err());
+    // Changing the constant coefficient of every row by one changes V_W by one.
+    assert!(
+        verify_succinct_bf16_rounding(&mut make_transcript(tag), &proof, &oracle, v + F::ONE)
+            .is_err()
+    );
+}
+
+#[test]
+fn nc17_16_lookup_dimensions_checked_before_row_expansion() {
+    let n = MAX_LOOKUP_PARTITION_SIZE / 4;
+    assert_eq!(
+        CarryRegime::Narrow16.lookup_lengths(n, 2, 0).unwrap(),
+        (4 * n, 0)
+    );
+    assert!(CarryRegime::Narrow16.lookup_lengths(n + 1, 2, 0).is_err());
+    // Only the Wide23 range-14 table crosses the limit.
+    assert_eq!(
+        CarryRegime::Narrow16.lookup_lengths(n / 2, 7, 3).unwrap(),
+        (4 * n, 2 * n)
+    );
+    assert!(CarryRegime::Wide23.lookup_lengths(n / 2, 7, 3).is_err());
+    assert!(CarryRegime::Wide23
+        .lookup_lengths(usize::MAX, 7, 3)
+        .is_err());
+}
+
+#[test]
+fn nc26_1_window_claim_shifts_and_late_fold_messages_rejected() {
+    use oboro::ir::native_fp::carry_collapse::{
+        eval_mle_m31_lsb, prove_windowed_bf16_rounding, verify_windowed_bf16_rounding,
+        HostRoundingProver, RoundingOutputOracle,
+    };
+    let diags = [vec![vec![2, 4]; 3], vec![vec![0, 0, 514]; 2]];
+    let a = build_carry_collapse_witness(&diags[0], &[-9; 3], 4, &[0x3f80; 3], false).unwrap();
+    let b = build_carry_collapse_witness(&diags[1], &[-23; 2], 4, &[0x3f80; 2], true).unwrap();
+    let witnesses = [a, b];
+    let oracles: Vec<_> = witnesses
+        .iter()
+        .map(|w| {
+            PublicServedOutputOracle::from_cells(
+                w.live_rows,
+                w.u_limbs,
+                w.carry_depth,
+                w.cells.clone(),
+            )
+            .unwrap()
+        })
+        .collect();
+    let refs: Vec<&dyn RoundingOutputOracle> = oracles.iter().map(|o| o as _).collect();
+    let tr = || make_transcript(b"nc26-window-fold");
+    let (proof, opening, _) = prove_windowed_bf16_rounding(
+        &mut tr(),
+        &witnesses,
+        [0x73; 64],
+        1,
+        &HostRoundingProver,
+        |r, z| {
+            Ok(vec![
+                eval_diagonals_vw(&diags[0], r, z),
+                eval_diagonals_vw(&diags[1], &r[..1], z),
+            ])
+        },
+    )
+    .unwrap();
+    let verify = |p: &[SuccinctRoundingProof<ProductProof>], v: &[F]| {
+        verify_windowed_bf16_rounding(&mut tr(), p, v, &refs)
+    };
+    let p = proof.windows;
+    let v = proof.weight_values;
+    assert_eq!(verify(&p, &v).unwrap(), opening);
+    let eval = |w: &CarryCollapseWitness| {
+        let r = &opening.claim.r_pcs[..w.padded_rows.ilog2() as usize];
+        w.committed_columns()
+            .iter()
+            .zip(powers(opening.claim.eta_col, w.committed_column_count()))
+            .fold(F::ZERO, |acc, (col, power)| {
+                acc + power * eval_mle_m31_lsb(col, r)
+            })
+    };
+    assert_eq!(
+        opening.claim.value,
+        eval(&witnesses[0]) + opening.gamma * eval(&witnesses[1])
+    );
+    assert!(verify(&p, &[v[0] + F::ONE, v[1] - F::ONE]).is_err());
+    assert!(verify(&p[..1], &v).is_err());
+    let mut forged = p.clone();
+    forged[1].wit_root[5] ^= 0x80;
+    assert!(verify(&forged, &v).is_err());
+    let mut forged = p.clone();
+    forged[1].mu_stack_root = forged[0].mu_stack_root;
+    assert!(verify(&forged, &v).is_err());
+    // Changing only the shorter window's g(2) keeps both g(0)+g(1)
+    // equations intact. The longer window must see the changed challenge.
+    let mut forged = p.clone();
+    forged[1].fold_rounds[0][2] += F::ONE;
+    assert!(verify(&forged, &v).is_err());
+    let mut forged = p;
+    forged[1].fold_rounds.clear();
+    assert!(verify(&forged, &v).is_err());
+}
+
+#[test]
+fn nc26_3_faulty_range_backend_swapping_siblings_rejected_at_issuance() {
+    use oboro::ir::native_fp::carry_collapse::{
+        prove_windowed_bf16_rounding, HostRoundingProver, RangeLookupGkrProof, RoundingProver,
+    };
+    struct Swap;
+    impl RoundingProver for Swap {
+        fn prove_range(
+            &self,
+            tr: &mut Transcript512,
+            label: &[u8],
+            q: &[M31],
+            live: usize,
+            alpha: F,
+        ) -> Result<(RangeLookupGkrProof, Vec<F>), IrError> {
+            let (mut tree, point) = HostRoundingProver.prove_range(tr, label, q, live, alpha)?;
+            let children = &mut tree.layers.last_mut().unwrap().children;
+            assert_ne!(children[0], children[1]);
+            children.swap(0, 1);
+            Ok((tree, point))
+        }
+    }
+    let diags = vec![vec![2, 4], vec![0, 4]];
+    let w = build_carry_collapse_witness(&diags, &[-9; 2], 4, &[0x3f80; 2], false).unwrap();
+    let result = prove_windowed_bf16_rounding::<RangeLookupGkrProof>(
+        &mut make_transcript(b"nc26-final-children"),
+        &[w],
+        [7; 64],
+        1,
+        &Swap,
+        |r, z| Ok(vec![eval_diagonals_vw(&diags, r, z)]),
+    );
+    assert!(matches!(
+        result,
+        Err(IrError::InvalidCqis {
+            reason: "range prover returned an inconsistent terminal leaf"
+        })
+    ));
+}
+
+#[test]
+fn nc27_1_product_roots_ordered_children_and_quadratic_shifts_rejected() {
+    use oboro::ir::native_fp::carry_collapse::{
+        prove_windowed_bf16_rounding, verify_windowed_bf16_rounding, HostRoundingProver,
+    };
+    let ds = vec![vec![0, 0, 514], vec![1, 0, 512], vec![0, 0, 516]];
+    let w =
+        build_carry_collapse_witness(&ds, &[-23; 3], 4, &[0x3f80, 0x3f80, 0x3f81], true).unwrap();
+    let oracle = PublicServedOutputOracle::from_cells(
+        w.live_rows,
+        w.u_limbs,
+        w.carry_depth,
+        w.cells.clone(),
+    )
+    .unwrap();
+    let tr = || make_transcript(b"nc27-public-products");
+    let (proof, opening, _) = prove_windowed_bf16_rounding::<ProductProof>(
+        &mut tr(),
+        &[w],
+        [7; 64],
+        1,
+        &HostRoundingProver,
+        |r, z| Ok(vec![eval_diagonals_vw(&ds, r, z)]),
+    )
+    .unwrap();
+    let verify = |p: &SuccinctRoundingProof<ProductProof>| {
+        verify_windowed_bf16_rounding(
+            &mut tr(),
+            std::slice::from_ref(p),
+            &proof.weight_values,
+            &[&oracle],
+        )
+    };
+    let proof = &proof.windows[0];
+    assert_eq!(verify(proof).unwrap(), opening);
+    for range14 in [false, true] {
+        let forge = |alter: fn(&mut ProductProof)| {
+            let mut p = proof.clone();
+            alter(if range14 {
+                p.range14_gkr.as_mut().unwrap()
+            } else {
+                &mut p.range16_gkr
+            });
+            assert!(verify(&p).is_err());
+        };
+        forge(|t| t.root += F::ONE);
+        forge(|t| {
+            let last = &mut t.layers.last_mut().unwrap().children;
+            assert_ne!(last[0], last[1]);
+            last.swap(0, 1);
+        });
+        forge(|t| {
+            let msg = &mut t.layers[1].rounds[0];
+            msg[0] += F::ONE;
+            msg[1] -= F::ONE;
+        });
+        forge(|t| {
+            t.layers[1].rounds.pop();
+        });
+    }
+}
+
+#[test]
+fn nc27_2_equal_sum_out_of_range_and_rehashed_histogram_rejected() {
+    use oboro::ir::native_fp::carry_collapse::{
+        hash_mu_stack, prove_windowed_bf16_rounding, verify_windowed_bf16_rounding,
+        HostRoundingProver,
+    };
+    let ds = vec![vec![256, 2]; 2];
+    let w = build_carry_collapse_witness(&ds, &[-9; 2], 4, &[0x3f80; 2], false).unwrap();
+    let oracle = PublicServedOutputOracle::from_cells(
+        w.live_rows,
+        w.u_limbs,
+        w.carry_depth,
+        w.cells.clone(),
+    )
+    .unwrap();
+    let tr = || make_transcript(b"nc27-fake-histogram");
+    let (proof, opening, _) = prove_windowed_bf16_rounding::<ProductProof>(
+        &mut tr(),
+        std::slice::from_ref(&w),
+        [0x34; 64],
+        1,
+        &HostRoundingProver,
+        |r, z| Ok(vec![eval_diagonals_vw(&ds, r, z)]),
+    )
+    .unwrap();
+    let verify = |p: &SuccinctRoundingProof<ProductProof>| {
+        verify_windowed_bf16_rounding(
+            &mut tr(),
+            std::slice::from_ref(p),
+            &proof.weight_values,
+            &[&oracle],
+        )
+    };
+    let p = &proof.windows[0];
+    assert!(p.range14_gkr.is_none());
+    assert_eq!(verify(p).unwrap(), opening);
+    // Independently reconstruct the challenge, including the singleton product domain.
+    let mut t = tr();
+    t.absorb_bytes(b"rfc0018-public-products", &[]).unwrap();
+    t.absorb_u64(b"rfc0015-live-rows", p.live_rows as u64)
+        .unwrap();
+    t.absorb_u64(b"rfc0015-k-width", p.k_width as u64).unwrap();
+    t.absorb_bytes(b"rfc0015-carry-regime", &[p.regime as u8])
+        .unwrap();
+    t.absorb_u64(b"rfc0015-carry-depth", p.carry_depth as u64)
+        .unwrap();
+    t.absorb_u64(b"rfc0015-u-limbs", p.u_limbs as u64).unwrap();
+    t.absorb_phase1_root(b"rounding-witness-root", &p.wit_root)
+        .unwrap();
+    t.begin_lookup_phase(&p.mu_stack_root, 0).unwrap();
+    let alpha: F = t.squeeze_lookup_challenge(b"rfc0015-alpha-16").unwrap();
+    let product = |q: &[M31]| q.iter().fold(F::ONE, |r, &x| r * (alpha - F::from_m31(x)));
+    let mut q = w.build_range16_queries().unwrap();
+    assert_eq!(product(&q), p.range16_gkr.root);
+    let sum = q[0].value() + q[1].value();
+    assert!(sum >= 65536);
+    q[0] = M31::new(65536);
+    q[1] = M31::new(sum - 65536);
+    let mut bad = p.clone();
+    bad.range16_gkr.root = product(&q);
+    assert!(matches!(
+        verify(&bad),
+        Err(IrError::InvalidLookup {
+            reason: "range product differs from histogram"
+        })
+    ));
+    // Keep a canonical sparse histogram and total, and recompute its SHA-512.
+    let mut bad = p.clone();
+    let mut mu = w.mu_16.clone();
+    let i = mu.iter().position(|&x| x != M31::ZERO).unwrap();
+    mu[i] -= M31::ONE;
+    mu[i + 1] += M31::ONE;
+    bad.mu_16_sparse = mu
+        .iter()
+        .enumerate()
+        .filter(|(_, x)| **x != M31::ZERO)
+        .map(|(i, x)| (i as u16, x.value()))
+        .collect();
+    bad.mu_stack_root = hash_mu_stack(&mu, &w.mu_14);
+    assert!(verify(&bad).is_err());
 }

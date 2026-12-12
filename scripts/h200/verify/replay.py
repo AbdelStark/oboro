@@ -12,8 +12,6 @@ import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import sandbox
-
 CASES = ("honest", "C1-first", "C1-last", "C1-interior", "C2", "C3", "C4", "recommitted")
 
 
@@ -63,6 +61,8 @@ def match_positions(observed, reply, expected_bytes, reference_pin):
 
 
 def run(base, index, label, run_id):
+    import sandbox
+
     twin = label.startswith("twin-")
     case = "honest" if twin else label
     start = time.monotonic()

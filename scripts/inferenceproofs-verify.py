@@ -28,7 +28,7 @@ PROOF_REJECTION_CODES = {
     *(f"OBR-WIRE-{n:03}" for n in range(1, 16)),
     *(f"OBR-VRFY-{n:03}" for n in range(1, 10)),
     "OBR-VRFY-011",
-    "OBR-PCS-005", "OBR-PCS-008", "OBR-IR-010", "OBR-IR-026",
+    "OBR-PCS-005", "OBR-PCS-008", "OBR-IR-010", "OBR-IR-023", "OBR-IR-024", "OBR-IR-026",
 }
 PROOF_REJECTIONS = {f'Error: OboroError("{code}")' for code in PROOF_REJECTION_CODES}
 

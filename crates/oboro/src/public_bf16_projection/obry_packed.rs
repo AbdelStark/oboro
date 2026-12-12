@@ -1035,10 +1035,19 @@ pub fn encode_obry_v2_into(
     cap: usize,
     out: &mut Vec<u8>,
 ) -> Result<(), OboroError> {
-    if served_outputs.is_empty() || rows == 0 {
+    encode_obry_rows_into(served_outputs.iter().map(Vec::as_slice), rows, cap, out)
+}
+
+pub(super) fn encode_obry_rows_into<'a>(
+    served_outputs: impl ExactSizeIterator<Item = &'a [u16]> + Clone,
+    rows: usize,
+    cap: usize,
+    out: &mut Vec<u8>,
+) -> Result<(), OboroError> {
+    if served_outputs.len() == 0 || rows == 0 {
         return Err(invalid("empty OBRY output statement"));
     }
-    if served_outputs.iter().any(|r| r.len() != rows) {
+    if served_outputs.clone().any(|r| r.len() != rows) {
         return Err(invalid("OBRY position row width differs from tile rows"));
     }
     let raw_payload = served_outputs
@@ -1062,8 +1071,7 @@ pub fn encode_obry_v2_into(
     let mut flat_block = [0u16; BLOCK_WORDS];
     let mut buffered = 0usize;
     let mut shortened = true;
-    'encode: for row in served_outputs {
-        let mut slice = row.as_slice();
+    'encode: for mut slice in served_outputs.clone() {
         if buffered > 0 {
             let take = (BLOCK_WORDS - buffered).min(slice.len());
             flat_block[buffered..buffered + take].copy_from_slice(&slice[..take]);

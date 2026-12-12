@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_bf16_generator_weight_setup",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "date_utc": "2026-12-12",
+  "node": "agent-dev-01",
+  "cpu": "AMD EPYC-Milan",
+  "logical_cpus": 16,
+  "job_id": null,
+  "gpu": null,
+  "gpu_execution_verified": false,
+  "capture_identity_verified": false,
+  "receipt_verified": false,
+  "generation_s": null,
+  "nvcc": "12.8.93",
+  "host_compiler": "Ubuntu GCC 13.3.0",
+  "baseline_commit": "bf900e87b61d9bb7a825aa05b3ff049e1613c028",
+  "commit": "375132f0476e0a6786b87c2b2034f7a7f54b9e12",
+  "column_order": ["baseline", "candidate"],
+  "bf16_forward_cu_sha256": [
+    "9e6deed49124dba2df20e30bba288e64c726dd45e30d8715bbb95bef1ce0b517",
+    "84765458e4c6312594e056246d6d55728ef0b4d8388240d79546174821efc913"
+  ],
+  "compile_commands": "Same four targets, commands and four-head ablation as generator-decode-attention-offline.json.",
+  "ptxas_entries_per_arch": [64, 64],
+  "ptxas_spilling_entries_all_targets": [0, 0],
+  "sm_90_row_l2_norms": {
+    "registers": [20, 20], "shared_bytes": [256, 256], "stack_bytes": [0, 0],
+    "elf_symbol_bytes": [3840, 3840],
+    "ptx_check": "The candidate selects 0x7f800000 for every exponent of 255 before cvt.f64.f32, mul.rp.f64 and add.rp.f64."
+  },
+  "derived_setup_work": {
+    "evidence_class": "DerivedRoofline",
+    "measured_hardware_claims_permitted": false,
+    "projection_slots": 225,
+    "projection_groups": 129,
+    "singleton_groups": 65,
+    "logical_singleton_copy_bytes_read_plus_written": [11765022720, 0],
+    "separate_finiteness_check_input_bytes": [15009316864, 12036096],
+    "derivation": "The 32 O matrices, 32 Down matrices and vocabulary matrix contain 2941255680 BF16 words. Count one read and one write per singleton copy. Validation reads 1504512 FP64 norms in place of 7504658432 BF16 words. Excludes framework temporaries, cache effects and the added classification in the existing L2 pass."
+  },
+  "host_checks": {
+    "macos_arm64": "Python 3.12.12, Apple Clang 21.0.0, python3.12 -B -m unittest discover -s scripts/tests -p 'test_generator*.py', 34 passed",
+    "linux_x86_64": "Python 3.12.3, python3 -B -m unittest discover -s scripts/tests -p 'test_generator_weight_setup.py', 2 passed",
+    "scope": "Checked the classification of every BF16 word. At K=4096 and K=14336 the actual CUDA norm body on host CTA lanes rejected every signed nonfinite encoding in a different lane and a mixed NaN/infinity row, preserving zero and maximum-finite controls. Mocked setup checked grouping, singleton identity, offsets, nonfinite rejection and invalid storage rejection."
+  }
+}

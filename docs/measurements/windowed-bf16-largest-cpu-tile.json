@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "agent-dev-01",
+  "cpus": 16,
+  "gpu": null,
+  "job_id": null,
+  "date_utc": "2026-12-12",
+  "rustc": "1.100.1",
+  "host": {
+    "cpu_model": "AMD EPYC-Milan Processor",
+    "target_cpu": "native",
+    "sha512_backend": "simd-sha512",
+    "logical_cpus": 16
+  },
+  "hardware_gates": "unverified",
+  "rustflags": "-C target-cpu=native",
+  "kind": "windowed_bf16_largest_cpu_tile",
+  "commit": "f15ce0eb87fdc13bcc44ec627ea02373a5b8a78c",
+  "command": "cargo run --offline --locked --release -p oboro --features proving,simd-sha512 --example succinct_rounding_bench -- --activation-fixture docs/measurements/llama31-8b-layer0-q/input.bf16 --session-rows 8192",
+  "scope": "One synthetic 8192x4096 six-digit tile with 5 x 1023 positions derived from layer-0 Q and fixed test salts. Prove excludes setup, registration, contractions, and storage. Verifier includes frame pins. Wall and RSS include setup and rejection test. Other builds and CPU mocks ran concurrently. Feasibility only, no timing comparison or full-session result.",
+  "result": {
+    "evidence_class": "cpu_host_surrogate",
+    "measured_hardware_claims_permitted": false,
+    "mode": "synthetic_session_tile",
+    "positions": 5115,
+    "rows": 8192,
+    "k": 4096,
+    "window_log": 21,
+    "windows": 20,
+    "prove_ms": 176018.78,
+    "verify_ms": 4591.586,
+    "obry": 56755553,
+    "obrs": 9896070,
+    "obpo": 7984912,
+    "bytes": 74636535,
+    "interactive_bits": 373.7,
+    "sha512": "b7a5a08b45da6c984e3b66ef71f2607f546194a5ce59728c1eb409a8af69a489350c41e90deef32d795da674252242ed2089db87e68319df6a6244d5ddba3f3a"
+  },
+  "paired_bytes": 17880982,
+  "paired_limit": 33554432,
+  "accepted": true,
+  "modified_witness_rejected": true,
+  "wall_seconds": 306.21,
+  "max_rss_kib": 25009992,
+  "environment": {
+    "MALLOC_ARENA_MAX": 4,
+    "virtual_limit_gib": 54
+  }
+}

@@ -21,6 +21,7 @@ use super::succinct::{
 #[cfg(feature = "proving")]
 use super::succinct::{
     commit_m31_columns_matrix, fold_witness_coeff_rows, write_f, write_gkr, WitnessCommitment,
+    WitnessSource,
 };
 #[cfg(feature = "proving")]
 use super::wire::{begin_frame, check_size};
@@ -29,8 +30,8 @@ use super::*;
 use oboro_core::{transcript::round_error_up, ExtensionField, WireCursor, WireLimits};
 #[cfg(feature = "proving")]
 use oboro_ir::native_fp::carry_collapse::{
-    build_carry_collapse_witness, prove_stage_b_committed_rounding, prove_stage_b_compact_rounding,
-    StageBCompactWitness, StageBWitness,
+    prove_stage_b_committed_rounding, prove_stage_b_compact_rounding, StageBCompactWitness,
+    StageBWitness,
 };
 use oboro_ir::native_fp::carry_collapse::{
     verify_stage_b_committed_rounding, verify_stage_b_compact_rounding, CarryRegime,
@@ -159,7 +160,7 @@ fn init_stage_b_obpo3_transcript(
 }
 
 /// Packs Stage B committed witness columns (including `y_words` as the final column) into an
-/// `M31` matrix, encodes active rows in parallel via `forward_eval_m31_batch8`, and commits with
+/// `M31` matrix, encodes active rows in parallel via `forward_eval_m31`, and commits with
 /// `SaltedMerkleTree512`.
 #[cfg(feature = "proving")]
 pub fn commit_stage_b_witness_matrix(
@@ -837,34 +838,14 @@ impl Bf16ProjectionAnchor {
         }
         let hc = joint_context_digest(self, context, activations, &grids);
         let row_bits = self.row_bits()?;
-        let r_pow2 = 1usize << row_bits;
         let schedule = StageBGridSchedule::from_position_grids(&pos_grids, row_bits)?;
-
-        let mut flat_words = Vec::with_capacity(activations.len() * r_pow2);
-        let mut e0s = Vec::with_capacity(activations.len() * r_pow2);
-        let mut flat_diags = Vec::with_capacity(activations.len() * r_pow2);
-        for (((row_y, pos_diags), &(e0, width)), _) in served_outputs
-            .iter()
-            .zip(diagonals_per_position)
-            .zip(&pos_grids)
-            .zip(&grids)
-        {
-            if row_y.len() != self.rows || pos_diags.len() != self.rows * width {
-                return Err(invalid("Stage B output or diagonal row width mismatch"));
-            }
-            flat_words.extend_from_slice(row_y);
-            flat_words.resize(flat_words.len() + (r_pow2 - self.rows), 0x0000);
-            e0s.resize(e0s.len() + r_pow2, e0);
-            for d_row in pos_diags.chunks_exact(width) {
-                flat_diags.push(d_row.to_vec());
-            }
-            for _ in self.rows..r_pow2 {
-                flat_diags.push(vec![0i32; width]);
-            }
-        }
-
-        let inner =
-            build_carry_collapse_witness(&flat_diags, &e0s, self.k, &flat_words, force_wide23)?;
+        let (inner, flat_words) = super::succinct::tile_witness(
+            self,
+            &pos_grids,
+            served_outputs,
+            diagonals_per_position,
+            force_wide23,
+        )?;
         let sb_witness = StageBWitness::new(inner, &flat_words, &schedule)?;
         let wit_l0_layout = witness_compact_l0_layout(
             sb_witness.committed_column_count(),
@@ -879,9 +860,11 @@ impl Bf16ProjectionAnchor {
             limits,
         )?;
 
-        let wit_commit = commit_stage_b_witness_matrix(
-            &sb_witness,
-            wit_levels,
+        let wit_commit = WitnessSource::commit(
+            backend,
+            &sb_witness.committed_columns(),
+            sb_witness.inner.padded_rows,
+            &wit_levels[0],
             wit_source_ids[0],
             wit_base_salts,
         )?;
@@ -903,8 +886,7 @@ impl Bf16ProjectionAnchor {
                             reason: "failed to construct Stage B weight opening vectors",
                         },
                     )?;
-                let folded = backend
-                    .tensor_core_split_gemv_ext16(&w_rows, packed_weights, w_cols.len())
+                let folded = checked_weight_gemv(backend, &w_rows, packed_weights, w_cols.len())
                     .map_err(|_| oboro_ir::IrError::InvalidCqis {
                         reason: "Stage B weight split GEMV failed",
                     })?;
@@ -923,9 +905,6 @@ impl Bf16ProjectionAnchor {
             wit_source_ids,
             limits,
         )?;
-        let phys_cols = 1usize << wit_levels[0].log_cols;
-        let wit_folded =
-            fold_witness_coeff_rows(&wit_commit.coeff_rows, &wit_row_weights, phys_cols);
         let wit_claim = PublicRecursiveClaim {
             levels: wit_levels,
             source_ids: wit_source_ids,
@@ -935,13 +914,7 @@ impl Bf16ProjectionAnchor {
             running_weights: &wit_col_weights,
             value: open_claim.value,
         };
-        let wit_pcs_proof = wit_claim.open(
-            &mut tr,
-            &wit_folded,
-            &wit_commit.tree,
-            &wit_commit.encoded_columns,
-            wit_successor_salts,
-        )?;
+        let wit_pcs_proof = wit_commit.open(&wit_claim, &mut tr, wit_successor_salts, backend)?;
         let obrb = encode_obrb_v2(
             &sb_proof,
             v_w,
@@ -965,16 +938,15 @@ impl Bf16ProjectionAnchor {
             v_w,
             flags,
         )?;
-        let w_pcs_proof = self
-            .claim(&w_rows, &w_cols, v_w)
-            .open_selected_with_encoder(
-                &mut obpo_tr,
-                &w_folded,
-                weight_tree,
-                |indices| weight_source.select(indices),
-                weight_successor_salts,
-                |log, width, row| Ok(encode_circle_extension_rows(backend, log, width, row)?),
-            )?;
+        let w_pcs_proof = open_with_backend(
+            &self.claim(&w_rows, &w_cols, v_w),
+            &mut obpo_tr,
+            &w_folded,
+            weight_tree,
+            |indices| weight_source.select(indices),
+            weight_successor_salts,
+            backend,
+        )?;
         let mut obpo = begin_frame(OBPO_MAGIC, 3, 0, cap)?;
         w_pcs_proof.encode_compact_into(
             &self.levels,
@@ -1239,42 +1211,28 @@ impl Bf16ProjectionAnchor {
         let w_l0_layout = self.validate_portable_compact(&nested)?;
 
         let row_bits = self.row_bits()?;
-        let r_pow2 = 1usize << row_bits;
         let mut grids = Vec::with_capacity(activations.len());
         let mut pos_grids = Vec::with_capacity(activations.len());
-        let mut flat_words = Vec::with_capacity(activations.len() * r_pow2);
-        let mut e0s = Vec::with_capacity(activations.len() * r_pow2);
-        let mut flat_diags = Vec::with_capacity(activations.len() * r_pow2);
-
-        for (p, x) in activations.iter().enumerate() {
+        for x in activations {
             if x.len() != self.k {
                 return Err(invalid("Stage B v3 activation width differs from tile"));
             }
             let g = Bf16DigitGrid::from_words(x)?;
-            let width = self.weight_grid.len() + g.len() - 1;
-            let e0 = self.weight_grid.exponent() + g.exponent();
-            pos_grids.push((e0, width));
-            let row_y = &served_outputs[p];
-            let pos_d = &diagonals_per_position[p];
-            if row_y.len() != self.rows || pos_d.len() != self.rows * width {
-                return Err(invalid("Stage B v3 output or diagonal row width mismatch"));
-            }
-            flat_words.extend_from_slice(row_y);
-            flat_words.resize(flat_words.len() + (r_pow2 - self.rows), 0x0000);
-            e0s.resize(e0s.len() + r_pow2, e0);
-            for d_row in pos_d.chunks_exact(width) {
-                flat_diags.push(d_row.to_vec());
-            }
-            for _ in self.rows..r_pow2 {
-                flat_diags.push(vec![0i32; width]);
-            }
+            pos_grids.push((
+                self.weight_grid.exponent() + g.exponent(),
+                self.weight_grid.len() + g.len() - 1,
+            ));
             grids.push(g);
         }
-
         let hc = joint_context_digest(self, context, activations, &grids);
         let schedule = StageBGridSchedule::from_position_grids(&pos_grids, row_bits)?;
-        let inner =
-            build_carry_collapse_witness(&flat_diags, &e0s, self.k, &flat_words, force_wide23)?;
+        let (inner, flat_words) = super::succinct::tile_witness(
+            self,
+            &pos_grids,
+            served_outputs,
+            diagonals_per_position,
+            force_wide23,
+        )?;
         let sb_witness = StageBCompactWitness::new(inner, &flat_words, &schedule)?;
         let wit_l0_layout = witness_compact_l0_layout(
             sb_witness.committed_column_count(),
@@ -1313,8 +1271,7 @@ impl Bf16ProjectionAnchor {
                             reason: "failed to construct Stage B v3 weight opening vectors",
                         },
                     )?;
-                let folded = backend
-                    .tensor_core_split_gemv_ext16(&w_rows, packed_weights, w_cols.len())
+                let folded = checked_weight_gemv(backend, &w_rows, packed_weights, w_cols.len())
                     .map_err(|_| oboro_ir::IrError::InvalidCqis {
                         reason: "Stage B v3 weight split GEMV failed",
                     })?;
@@ -1375,16 +1332,15 @@ impl Bf16ProjectionAnchor {
             v_w,
             flags,
         )?;
-        let w_pcs_proof = self
-            .claim(&w_rows, &w_cols, v_w)
-            .open_selected_with_encoder(
-                &mut obpo_tr,
-                &w_folded,
-                weight_tree,
-                |indices| weight_source.select(indices),
-                weight_successor_salts,
-                |log, width, row| Ok(encode_circle_extension_rows(backend, log, width, row)?),
-            )?;
+        let w_pcs_proof = open_with_backend(
+            &self.claim(&w_rows, &w_cols, v_w),
+            &mut obpo_tr,
+            &w_folded,
+            weight_tree,
+            |indices| weight_source.select(indices),
+            weight_successor_salts,
+            backend,
+        )?;
         let mut obpo = begin_frame(OBPO_MAGIC, 3, 0, cap)?;
         w_pcs_proof.encode_compact_into(
             &self.levels,

@@ -197,7 +197,7 @@ HARNESS_CPP = r"""
 #define __shared__ static
 #define __constant__
 #define __align__(n) alignas(n)
-#define __launch_bounds__(n)
+#define __launch_bounds__(...)
 
 struct uint3 { unsigned x, y, z; };
 struct alignas(16) uint4 { uint32_t x, y, z, w; };
@@ -368,6 +368,7 @@ static CtaPool& pool() {
 #include "circle.cuh"
 #include "ext16_pcs.cuh"
 #include "sha512.cuh"
+#include "source.cuh"
 
 extern "C" int run_circle_local(uint32_t* data, const uint32_t* tw, uint32_t log_n,
                                 uint32_t rows, uint32_t inverse, uint32_t zero_tail_log,
@@ -549,6 +550,20 @@ extern "C" int run_sha512_leaves(const uint32_t* columns, const uint8_t* salts, 
     });
 }
 
+extern "C" int run_witness_tile(const uint32_t* tile, const uint32_t* salts, uint32_t* hashes,
+                                const uint32_t* indices, uint32_t* selected, uint32_t source,
+                                uint32_t rows, uint32_t log_n, uint32_t first, uint32_t active,
+                                uint32_t live, uint32_t count) {
+    const uint32_t n = 1u << log_n;
+    int rc = pool().launch_grid((n + 127u) / 128u, 128, [=] {
+        oboro_sha512_witness_tile_sm90(tile, salts, hashes, source, rows, n, first, active, live);
+    });
+    if (rc) return rc;
+    return pool().launch_grid(1, 256, [=] {
+        oboro_source_gather_sm90(tile, indices, selected + first, log_n, active, count, live);
+    });
+}
+
 extern "C" int run_sha512_subtree(const uint8_t* in_nodes, uint8_t* out, uint32_t num_subtrees,
                                   uint32_t levels, uint32_t emit_all_levels, uint32_t gx) {
     return pool().launch_grid(gx, 128, [=] {
@@ -568,7 +583,7 @@ class GpuFusedFftMerkleExecutableTests(unittest.TestCase):
         td = Path(cls._tmp.name)
         kernels_dir = REPO_ROOT / "crates/oboro-cuda-sys/kernels"
         trap_re = re.compile(r'asm\s+volatile\s*\(\s*"trap;"\s*\)\s*;')
-        for name in ("circle.cuh", "ext16_pcs.cuh", "sha512.cuh"):
+        for name in ("circle.cuh", "ext16_pcs.cuh", "sha512.cuh", "source.cuh"):
             raw = (kernels_dir / name).read_text(encoding="utf-8")
             cleaned = trap_re.sub("_oboro_trap();", raw)
             (td / name).write_text(cleaned, encoding="utf-8")
@@ -670,6 +685,10 @@ class GpuFusedFftMerkleExecutableTests(unittest.TestCase):
             ctypes.c_uint64, ctypes.c_uint32,
         ]
         cls.run_sha512_leaves.restype = ctypes.c_int
+
+        cls.run_witness_tile = lib.run_witness_tile
+        cls.run_witness_tile.argtypes = [ctypes.c_void_p] * 5 + [ctypes.c_uint32] * 7
+        cls.run_witness_tile.restype = ctypes.c_int
 
         cls.run_sha512_subtree = lib.run_sha512_subtree
         cls.run_sha512_subtree.argtypes = [
@@ -1010,6 +1029,81 @@ class GpuFusedFftMerkleExecutableTests(unittest.TestCase):
         self.assertEqual(
             self.run_ext16_batched_weights(zero_ch, bad_idx, zero_ch, tw15, out16, 4, 1, 1), 1
         )
+
+    def test_witness_tiles_preserve_sha512_padding_length_and_gather_order(self):
+        rng = random.Random(20261222)
+        source, n = 0xfe13dc07, 256
+        indices = (ctypes.c_uint32 * 5)(255, 0, 3, 137, 255)
+        for live, step in [(1, 128), (9, 128), (32, 128), (127, 128), (128, 128),
+                           (129, 128), (255, 64), (257, 128), (1500, 128)]:
+            rows = 1 << (live - 1).bit_length()
+            salts = (ctypes.c_uint8 * (n * 64)).from_buffer_copy(rng.randbytes(n * 64))
+            out = (ctypes.c_uint8 * (n * 64))()
+            selected = (ctypes.c_uint32 * (live * len(indices)))()
+            cells = [rng.randrange(M31_PRIME) for _ in range(live * n)]
+            for first in range(0, live, step):
+                active = min(step, live - first)
+                tile = (ctypes.c_uint32 * (active * n))(*cells[first*n:(first+active)*n])
+                self.assertEqual(self.run_witness_tile(
+                    tile, salts, out, indices, selected, source, rows, 8, first, active,
+                    live, len(indices)), 0)
+            self.assertEqual(list(selected), [v for i in indices for v in cells[i::n]])
+            for col in range(n):
+                header = struct.pack("<10sIIQ64s38x", b"OBORO-VZP1", source, rows, col,
+                                     bytes(salts[64*col:64*(col+1)]))
+                body = struct.pack(f"<{live}I", *cells[col::n]) + bytes(4 * (rows - live))
+                self.assertEqual(bytes(out[64*col:64*(col+1)]), hashlib.sha512(header + body).digest())
+        tile[0] = M31_PRIME
+        self.assertEqual(self.run_witness_tile(
+            tile, salts, out, indices, selected, source, rows, 8, first, active, live, len(indices)), 1)
+
+    def test_witness_zero_blocks_keep_every_round_and_live_word(self):
+        n = 8
+        indices = (ctypes.c_uint32 * 3)(n - 1, 0, n - 1)
+        salts = bytes(64) + b"\xff" * 64 + bytes(range(192)) * 2
+        salt_buf = (ctypes.c_uint8 * len(salts)).from_buffer_copy(salts)
+        for live in (1, 2, 3, 5, 9, 15, 16, 27, 28, 31, 32, 33, 63, 64, 65,
+                     95, 96, 97, 129, 191, 192, 257, 288, 513, 680):
+            rows = 1 << (live - 1).bit_length()
+            source = 0 if live & 1 else 0xffffffff
+            # Each column is zero apart from a possible final live word.
+            # Vary that word on both sides of full block and tile boundaries.
+            last = (0, 1, M31_PRIME - 1, 0x01020304, 0, 7, 0, M31_PRIME - 2)
+            for step in (32, 128):
+                out = (ctypes.c_uint8 * (n * 64))()
+                selected = (ctypes.c_uint32 * (live * len(indices)))()
+                for first in range(0, live, step):
+                    active = min(step, live - first)
+                    tile = (ctypes.c_uint32 * (active * n))()
+                    if first + active == live:
+                        tile[-n:] = last
+                    args = (tile, salt_buf, out, indices, selected, source, rows, 3, first,
+                            active, live, len(indices))
+                    self.assertEqual(self.run_witness_tile(*args), 0)
+                for col in range(n):
+                    header = struct.pack("<10sIIQ64s38x", b"OBORO-VZP1", source, rows, col,
+                                         salts[64 * col:64 * (col + 1)])
+                    body = bytearray(rows * 4)
+                    struct.pack_into("<I", body, 4 * (live - 1), last[col])
+                    self.assertEqual(bytes(out[64 * col:64 * (col + 1)]),
+                                     hashlib.sha512(header + body).digest(), (live, step, col))
+                self.assertEqual(list(selected[live - 1::live]), [last[i] for i in indices])
+                tile[-1] = M31_PRIME
+                self.assertEqual(self.run_witness_tile(*args), 1)
+
+    def test_witness_rejects_malformed_row_boundaries(self):
+        tile = (ctypes.c_uint32 * (64 * 8))()
+        salts = (ctypes.c_uint8 * (8 * 64))()
+        out = (ctypes.c_uint8 * (8 * 64))()
+        indices = (ctypes.c_uint32 * 1)(0)
+        selected = (ctypes.c_uint32 * 64)()
+        for rows, first, active, live in (
+            (0, 0, 1, 1), (33, 0, 33, 33), (63, 0, 32, 32), (32, 0, 32, 33),
+            (64, 0, 0, 33), (64, 1, 32, 33), (64, 0, 31, 33), (64, 32, 2, 33),
+        ):
+            self.assertEqual(self.run_witness_tile(
+                tile, salts, out, indices, selected, 1, rows, 3, first, active, live, 1), 1)
+            self.assertEqual(bytes(out), bytes(len(out)))
 
     def test_sha512_coalesced_leaves_and_fused_subtree_exact_fips180_4(self):
         rng = random.Random(20261214)
