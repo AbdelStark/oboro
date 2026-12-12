@@ -852,6 +852,51 @@ fn exact_product_extent_precedes_allocation_and_untrusted_depth() {
 }
 
 #[test]
+fn second_window_corrections_bind_the_first_lookup_challenge() {
+    use crate::public_bf16_model::{projection_role, tile_templates};
+    let limits = WireLimits::default();
+    let grid = Bf16DigitGrid::from_words(&[0x2f01, 0x3f80]).unwrap();
+    let (anchor, _) = tile_templates(projection_role(0).unwrap(), grid, [0x53; 64]).unwrap()[0]
+        .windowed_weight(&limits)
+        .unwrap();
+    let inputs = SessionInputs {
+        activations: vec![&[]; 2],
+        grids: vec![grid; 2],
+        hc: [0x11; 64],
+        hy: [0x22; 64],
+    };
+    let challenge = |lists: [&[u8]; 2]| -> F {
+        let shapes = lists.map(|bytes| Shape {
+            padded: anchor.rows,
+            columns: 8,
+            corrections: PublicCarryCorrections::decode(
+                bytes,
+                anchor.rows,
+                5,
+                anchor.k,
+                CarryRegime::Narrow16,
+                anchor.rows,
+            )
+            .unwrap(),
+        });
+        let stack = Stack::new(shapes.into(), &limits).unwrap();
+        let mut tr = stack
+            .transcript(&anchor, &inputs, 12, session_flags(1))
+            .unwrap();
+        tr.absorb_phase1_root(b"rounding-witness-root", &[3; 64])
+            .unwrap();
+        tr.begin_lookup_phase(&[4; 64], 0).unwrap();
+        tr.squeeze_lookup_challenge(b"rfc0015-alpha-16").unwrap()
+    };
+    let plus = &1u32.to_le_bytes();
+    let minus = &(1u32 | 1 << 31).to_le_bytes();
+    let expected = challenge([&[], plus]);
+    assert_ne!(expected, challenge([&[], minus]));
+    assert_ne!(expected, challenge([plus, &[]]));
+    assert_ne!(expected, challenge([&[], &[]]));
+}
+
+#[test]
 fn registered_domain_survives_the_windowed_schedule_change() {
     use crate::public_bf16_model::{projection_role, tile_templates};
     let limits = WireLimits::default();

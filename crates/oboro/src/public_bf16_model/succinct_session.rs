@@ -1,5 +1,5 @@
-//! Stage A two-pass succinct session verifier for Llama 3.1 8B (`OBRY` v2 + `OBRS` v2/v5 +
-//! `OBPO` v3, RFC-0015 and RFC-0017), eliminating per-output `OBPC` diagonal frames from session receipts.
+//! Stage A two-pass succinct session verifier for Llama 3.1 8B (`OBRY` v2 + `OBRS` v2/v6 +
+//! `OBPO` v3, RFC-0015 and RFC-0017–0020), eliminating per-output `OBPC` diagonal frames from session receipts.
 //!
 //! - **Pass 1 (Causal graph replay)**: Streams canonical `OBRY` v2 served BF16 outputs per
 //!   `(reply, group, slot, tile)` with zero diagonal decoding, pins each frame's 4-run SHA-512
