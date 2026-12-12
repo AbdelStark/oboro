@@ -599,6 +599,31 @@ pub trait GpuKernelBackend {
         Ok(out)
     }
 
+    /// Encode full-length witness rows and hash the codeword columns, padding
+    /// the row count to a power of two. Device implementations may tile rows.
+    fn circle_m31_strips_leaves(
+        &self,
+        source_id: u32,
+        strips: &[&[M31]],
+        salts: &[[u8; 64]],
+        out: &mut [[u8; 64]],
+    ) -> Result<(), CudaError> {
+        let (values, width) = flatten_strips(strips, true)?;
+        self.circle_m31_source_leaves(source_id, values.expose_secret(), width, salts, out)
+    }
+
+    /// Return only live cells, one column per index in request order. The
+    /// caller appends the public zero rows before authenticating the column.
+    fn circle_m31_strips_columns(
+        &self,
+        strips: &[&[M31]],
+        n: usize,
+        indices: &[usize],
+    ) -> Result<Vec<M31>, CudaError> {
+        let (values, width) = flatten_strips(strips, false)?;
+        self.circle_m31_source_columns(values.expose_secret(), width, n, indices)
+    }
+
     /// Build the exact RFC-0015 BF16 Carry-Collapse witness columns, `mu_16`/`mu_14`
     /// histograms, and single-rounded (or verified) BF16 outputs from signed radix-128
     /// diagonals `C[r, s]` and per-row exponents `e0[r]`.
@@ -750,6 +775,28 @@ pub trait GpuKernelBackend {
     /// This legacy infallible interface can panic on mismatched lengths or a
     /// device failure. Use [`Self::try_lazy_dot_m31`] for fallible dispatch.
     fn lazy_dot_m31(&self, a: &[M31], b: &[M31]) -> M31;
+}
+
+// Reference implementation only. CUDA streams borrowed strips directly.
+fn flatten_strips(strips: &[&[M31]], pad: bool) -> Result<(Redacted<Vec<M31>>, usize), CudaError> {
+    let width = strips.first().map_or(0, |row| row.len());
+    if width == 0 || strips.iter().any(|row| row.len() != width) {
+        return Err(CudaError::InvalidKernelShape {
+            reason: "mismatched Circle witness rows",
+        });
+    }
+    let rows = if pad {
+        strips.len().next_power_of_two()
+    } else {
+        strips.len()
+    };
+    let len = width.checked_mul(rows).ok_or(CudaError::AllocationFailed)?;
+    let mut values = Redacted::new(reserved_vec(len)?);
+    for row in strips {
+        values.expose_secret_mut().extend_from_slice(row);
+    }
+    values.expose_secret_mut().resize(len, M31::ZERO);
+    Ok((values, width))
 }
 
 /// Device-independent reference for split-GEMV and deferred base-field dot arithmetic.

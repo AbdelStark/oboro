@@ -46,7 +46,7 @@ pub fn parse_arch(arch: &str) -> Option<TargetArch> {
     SUPPORTED_ARCHES.iter().copied().find(|a| a.code == arch)
 }
 
-const ENTRIES: [&str; 39] = [
+const ENTRIES: [&str; 40] = [
     "oboro_carry_collapse_sm90",
     "oboro_cc_expand_eq_sm90",
     "oboro_cc_eval_m31_cols_sm90",
@@ -81,6 +81,7 @@ const ENTRIES: [&str; 39] = [
     "oboro_ext16_batched_weights_scatter_sm90",
     "oboro_ext16_add_prefix_sm90",
     "oboro_sha512_leaves_sm90",
+    "oboro_sha512_witness_tile_sm90",
     "oboro_sha512_parents_sm90",
     "oboro_sha512_subtree_sm90",
     "oboro_source_gather_sm90",

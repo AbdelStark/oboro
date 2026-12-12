@@ -157,6 +157,50 @@ __device__ __forceinline__ void compress_vzp_header_words(
 
 } // namespace oboro_sha512
 
+// RFC-0017 L0. A thread owns one column across all row tiles. Between
+// launches out holds the chaining state in big-endian digest order. Every
+// non-final tile ends at a SHA-512 block boundary (32 M31 words). The final
+// tile supplies the dyadic zero rows and the FIPS suffix, exactly once.
+extern "C" __global__ __launch_bounds__(128) void oboro_sha512_witness_tile_sm90(
+    const uint32_t *tile, const uint32_t *salts, uint32_t *out, uint32_t source,
+    uint32_t rows, uint32_t n, uint32_t first, uint32_t active, uint32_t live) {
+    using namespace oboro_sha512;
+    const uint32_t col = blockIdx.x * blockDim.x + threadIdx.x;
+    if (col >= n) return;
+    uint32_t *digest = out + 16ull * col;
+    uint64_t state[8];
+    if (first == 0) {
+        begin(state);
+        compress_vzp_header_words(state, source, rows, col, salts + 16ull * col);
+    } else {
+        #pragma unroll
+        for (unsigned i = 0; i < 8; ++i) state[i] = be64_from_words(digest, i);
+    }
+
+    const bool last = first + active == live;
+    const uint32_t words = last ? rows - first : active;
+    // rows is dyadic. Its tail is empty or at most 16 cells, so the
+    // length always fits in the same block as the padding bit.
+    for (uint32_t base = 0; base < words + static_cast<unsigned>(last); base += 32u) {
+        compress(state, [&](unsigned i) -> uint64_t {
+            if (i == 15u && base + 32u > words) return 1024ull + 32ull * rows;
+            const auto part = [&](unsigned r) -> uint32_t {
+                if (r >= active) return r == words ? 0x80000000u : 0u;
+                const uint32_t value = tile[static_cast<uint64_t>(r) * n + col];
+                if (value >= m31_prime) asm volatile("trap;");
+                return swap32(value);
+            };
+            const uint32_t r = base + 2u * i;
+            return (static_cast<uint64_t>(part(r)) << 32) | part(r + 1u);
+        });
+    }
+    #pragma unroll
+    for (unsigned i = 0; i < 8; ++i) {
+        digest[2u * i] = swap32(static_cast<uint32_t>(state[i] >> 32));
+        digest[2u * i + 1u] = swap32(static_cast<uint32_t>(state[i]));
+    }
+}
+
 // Cell (column c, row r) is columns[c * col_stride + r * row_stride]: (rows, 1)
 // for flattened columns, (1, n) for a row-major codeword of width n.
 // Fast path (blockDim.x == 128, 16-byte aligned salts/out): coalesced uint4 SMEM

@@ -540,6 +540,38 @@ impl GpuKernelBackend for CudaKernelBackend {
         Ok(out.into_iter().map(M31::new).collect())
     }
 
+    fn circle_m31_strips_leaves(
+        &self,
+        source_id: u32,
+        strips: &[&[M31]],
+        salts: &[[u8; 64]],
+        out: &mut [[u8; 64]],
+    ) -> Result<(), CudaError> {
+        self.device
+            .witness_strips_leaves(source_id, strips, &forward_table(salts.len())?, salts, out)
+            .map_err(device_error)
+    }
+
+    fn circle_m31_strips_columns(
+        &self,
+        strips: &[&[M31]],
+        n: usize,
+        indices: &[usize],
+    ) -> Result<Vec<M31>, CudaError> {
+        let indices = indices
+            .iter()
+            .map(|&i| u32::try_from(i))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| CudaError::InvalidKernelShape {
+                reason: "invalid witness column index",
+            })?;
+        let words = self
+            .device
+            .witness_strips_columns(strips, &forward_table(n)?, &indices)
+            .map_err(device_error)?;
+        Ok(words.into_iter().map(M31::new).collect())
+    }
+
     fn carry_collapse_witness(
         &self,
         diagonals: &[i32],
