@@ -4,9 +4,10 @@ use oboro::ir::native_fp::{Bf16DigitGrid, Bf16ProjectionContractions};
 use oboro::public_bf16_projection::{profile, Bf16ProjectionAnchor};
 use std::error::Error;
 
-// Bounds one uploaded weight slice together with its returned sums. A whole
-// reply has about 4,000 digit lanes, so a smaller slice would re-send them often.
-const CHUNK_BYTES: usize = 256 << 20;
+// Chunking heuristic in single-plane GEMM bytes. A whole reply has about
+// 4,000 lanes and every extra chunk re-uploads them. The backend checks the
+// actual HBM cost, including every plane, diagonal, table and workspace.
+const CHUNK_TARGET_BYTES: usize = 256 << 20;
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 /// One cohort's activations and the outputs expected for them, by position.
 pub(super) type Cohort<'a, O = Vec<u16>> = (&'a [Vec<u16>], &'a [O]);
@@ -111,7 +112,7 @@ pub(super) fn contract_cohorts<O: AsRef<[u16]>>(
         packed,
         &activations,
         &expected,
-        CHUNK_BYTES,
+        CHUNK_TARGET_BYTES,
     )
 }
 
@@ -147,7 +148,8 @@ fn check_chunks(
     profile::add(profile::DIGIT_LANES, started);
     let width = lanes.len() / padded_k;
     let digits: Vec<_> = grids.iter().map(|g| g.len()).collect();
-    // Limit one weight slice together with its returned sums.
+    // Scale by one plane and one raw product per lane. Actual per-row data
+    // takes dw*padded_k weight bytes and 4*sum(dw+g-1) output bytes.
     let chunk_rows = (chunk_bytes / (padded_k + size_of::<i32>() * width)).clamp(1, rows);
     let run = |first: usize, count: usize| -> Result<Vec<i32>> {
         // Plane d of the registered digits holds K-contiguous rows at d * plane.
