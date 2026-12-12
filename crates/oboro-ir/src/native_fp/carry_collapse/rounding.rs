@@ -281,9 +281,7 @@ pub fn prove_windowed_bf16_rounding(
     }
     let mut windows = Vec::with_capacity(witnesses.len());
     for w in witnesses {
-        if w.live_rows.checked_next_power_of_two() != Some(w.padded_rows) {
-            return Err(invalid("window padding disagrees with live rows"));
-        }
+        w.check_public_shape()?;
         windows.push(Geometry {
             live: w.live_rows,
             k: w.k_width,
@@ -449,7 +447,31 @@ fn prove_window(
     );
     check_range_leaf(&range16_gkr, &r_lut_16, alpha_16, mle16)?;
 
-    // Terminal unified check using the already-folded prover tables (zero extra O(N) sweep!).
+    // A device can preserve the Boolean sum while changing a selector off
+    // the cube. Authenticate its folded values against the original cells.
+    if unified.device_selectors {
+        let mut expected = PublicServedOutputOracle::evaluate_tables(
+            &witness.cells,
+            witness.live_rows,
+            witness.u_limbs,
+            witness.carry_depth,
+            z,
+            [
+                &build_eq_table_lsb(r_idx),
+                &build_eq_table_lsb(&tau),
+                &eq_s,
+                &eq_16,
+            ],
+        )?;
+        if expected.m_top_minus_one_at_lut16 != g_top + col_evals_at_lut16[witness.u_limbs] {
+            return Err(invalid("inconsistent range16 cell bound"));
+        }
+        // The unified descent precedes the range challenge.
+        expected.m_top_minus_one_at_lut16 = F::ZERO;
+        if expected != unified.folded_oracle {
+            return Err(invalid("inconsistent device rounding selectors"));
+        }
+    }
     let terminal_g = evaluate_unified_terminal(
         witness.regime,
         witness.u_limbs,

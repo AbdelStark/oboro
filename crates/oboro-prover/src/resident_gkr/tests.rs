@@ -260,34 +260,34 @@ fn check_unified_session(backend: &dyn GpuKernelBackend) {
     };
     // Two windows with distinct padding, digit depths and carry regimes.
     let live = MIN_RESIDENT_QUERIES - 3;
-    let a = build_carry_collapse_witness(
-        &vec![vec![2, 4]; live],
-        &vec![-9; live],
-        4,
-        &vec![0x3f80; live],
-        false,
-    )
-    .unwrap();
-    let b = build_carry_collapse_witness(
-        &vec![vec![0, 0, 514]; live],
-        &vec![-23; live],
-        4,
-        &vec![0x3f80; live],
-        true,
-    )
-    .unwrap();
+    // Upper even tie, interior, negative and odd (open-open) cells.
+    let samples = [
+        (2, 4, 0x3f80),
+        (0, 4, 0x3f80),
+        (0, -4, 0xbf80),
+        (4, 4, 0x3f81),
+    ];
+    let rows = samples.into_iter().cycle().take(live);
+    let words: Vec<_> = rows.clone().map(|(_, _, y)| y).collect();
+    let narrow: Vec<_> = rows.clone().map(|(lo, hi, _)| vec![lo, hi]).collect();
+    let wide: Vec<_> = rows.map(|(lo, hi, _)| vec![0, 0, lo + 128 * hi]).collect();
+    let a = build_carry_collapse_witness(&narrow, &vec![-9; live], 4, &words, false).unwrap();
+    let b = build_carry_collapse_witness(&wide, &vec![-23; live], 4, &words, true).unwrap();
     let witnesses = [a, b];
     let prove = |engine: &dyn RoundingProver| {
         let mut tr = transcript();
         let (proof, opening) =
             prove_windowed_bf16_rounding(&mut tr, &witnesses, [0x73; 64], engine, |r, z| {
-                let weight = build_eq_table_lsb(r)[..live]
-                    .iter()
-                    .fold(F::ZERO, |s, &v| s + v);
-                Ok(vec![
-                    weight * (F::from_i64(2) + z * F::from_i64(4)),
-                    weight * z * z * F::from_i64(514),
-                ])
+                let eq = build_eq_table_lsb(r);
+                let eval = |diags: &[Vec<i32>]| {
+                    diags.iter().zip(&eq).fold(F::ZERO, |acc, (row, &w)| {
+                        acc + w * row
+                            .iter()
+                            .rev()
+                            .fold(F::ZERO, |p, &d| p * z + F::from_i64(d.into()))
+                    })
+                };
+                Ok(vec![eval(&narrow), eval(&wide)])
             })?;
         let after = tr.squeeze_ext::<F>(ChallengePhase::Sumcheck, b"after")?;
         Ok::<_, IrError>((proof.windows, proof.weight_values, opening, after))

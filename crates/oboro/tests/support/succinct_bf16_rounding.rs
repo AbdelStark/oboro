@@ -1852,3 +1852,72 @@ fn nc26_3_faulty_range_backend_swapping_siblings_rejected_at_issuance() {
         })
     ));
 }
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc26_4_device_selector_shift_at_zero_aux_rejected_at_issuance() {
+    use oboro::core::Ext12M31;
+    use oboro::cuda::{
+        CpuUnifiedSession, CudaError, GpuKernelBackend, UnifiedInput, UnifiedSession,
+    };
+    use oboro::ir::native_fp::carry_collapse::prove_windowed_bf16_rounding;
+    use oboro::prover::BackendRoundingProver;
+
+    struct Shift;
+    impl GpuKernelBackend for Shift {
+        fn unified_session(
+            &self,
+            input: UnifiedInput<'_>,
+        ) -> Result<Option<Box<dyn UnifiedSession + '_>>, CudaError> {
+            // At row zero the CC midpoint flag vanishes. Altering M_top keeps
+            // the Boolean sum intact but changes H_aux at the terminal point.
+            let mut cells = input.cells.to_vec();
+            cells[0].m_top += 1;
+            Ok(Some(Box::new(CpuUnifiedSession::new(UnifiedInput {
+                cells: &cells,
+                ..input
+            })?)))
+        }
+
+        fn tensor_core_split_gemv_ext12(
+            &self,
+            _: &[Ext12M31],
+            _: &[i8],
+            _: usize,
+        ) -> Result<Vec<Ext12M31>, CudaError> {
+            unreachable!()
+        }
+
+        fn lazy_dot_m31(&self, _: &[M31], _: &[M31]) -> M31 {
+            unreachable!()
+        }
+    }
+
+    let mut diags = vec![vec![2, 4]; 4093];
+    diags[0][0] = 0;
+    let w = build_carry_collapse_witness(&diags, &[-9; 4093], 4, &[0x3f80; 4093], false).unwrap();
+    assert_eq!(&w.aux[..2], &[M31::ZERO, M31::ONE]);
+    let mut broken = w.clone();
+    broken.cells[0].l_start = usize::MAX;
+    assert!(prove_windowed_bf16_rounding(
+        &mut make_transcript(b"nc26-malformed-cell"),
+        &[broken],
+        [7; 64],
+        &BackendRoundingProver(&Shift),
+        |_, _| unreachable!("reject before challenges"),
+    )
+    .is_err());
+    let result = prove_windowed_bf16_rounding(
+        &mut make_transcript(b"nc26-device-selector"),
+        &[w],
+        [7; 64],
+        &BackendRoundingProver(&Shift),
+        |r, z| Ok(vec![eval_diagonals_vw(&diags, r, z)]),
+    );
+    assert!(matches!(
+        result,
+        Err(IrError::InvalidCqis {
+            reason: "inconsistent device rounding selectors"
+        })
+    ));
+}

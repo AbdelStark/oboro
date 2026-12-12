@@ -79,11 +79,7 @@ impl PublicServedOutputOracle {
         let padded_rows = live_rows.next_power_of_two();
         cells.truncate(live_rows);
         for cell in &cells {
-            if cell.u_top > u_limbs
-                || cell.m_top == 0
-                || cell.l_max_index() >= carry_depth
-                || 2 * cell.u_top >= carry_depth
-            {
+            if !cell.fits(u_limbs, carry_depth) {
                 return Err(invalid(
                     "BF16 cell exceeds declared carry or residual depth",
                 ));
@@ -213,6 +209,26 @@ impl RoundingOutputOracle for PublicServedOutputOracle {
             )
         };
 
+        Self::evaluate_tables(
+            &self.cells,
+            self.live_rows,
+            self.u_limbs,
+            self.carry_depth,
+            z,
+            [&eq_r, &eq_tau, &eq_s, &eq_lut],
+        )
+    }
+}
+
+impl PublicServedOutputOracle {
+    pub(super) fn evaluate_tables(
+        cells: &[Bf16RoundingCell],
+        live_rows: usize,
+        u_limbs: usize,
+        carry_depth: usize,
+        z: F,
+        [eq_r, eq_tau, eq_s, eq_lut]: [&[F]; 4],
+    ) -> Result<CellMleEvals, IrError> {
         struct BucketAcc {
             bucket_l: Vec<F>,
             bucket_dtop: Vec<F>,
@@ -224,9 +240,6 @@ impl RoundingOutputOracle for PublicServedOutputOracle {
             h_oo: F,
             m_top_minus_one_at_lut16: F,
         }
-        let carry_depth = self.carry_depth;
-        let u_limbs = self.u_limbs;
-        let live_rows = self.live_rows;
         let eval_range = |start: usize,
                           cells_c: &[Bf16RoundingCell],
                           eq_r_c: &[F],
@@ -304,7 +317,7 @@ impl RoundingOutputOracle for PublicServedOutputOracle {
             acc
         };
 
-        let workers = cc_workers(self.padded_rows, 2_048);
+        let workers = cc_workers(cells.len(), 2_048);
         let BucketAcc {
             bucket_l,
             bucket_dtop,
@@ -316,12 +329,11 @@ impl RoundingOutputOracle for PublicServedOutputOracle {
             h_oo,
             m_top_minus_one_at_lut16,
         } = if workers <= 1 {
-            eval_range(0, &self.cells, &eq_r, &eq_tau, &eq_s, &eq_lut)
+            eval_range(0, cells, eq_r, eq_tau, eq_s, eq_lut)
         } else {
-            let chunk = self.padded_rows.div_ceil(workers);
+            let chunk = cells.len().div_ceil(workers);
             let parts: Vec<BucketAcc> = std::thread::scope(|scope| {
-                let handles: Vec<_> = self
-                    .cells
+                let handles: Vec<_> = cells
                     .chunks(chunk)
                     .zip(eq_r.chunks(chunk))
                     .zip(eq_tau.chunks(chunk))
@@ -371,14 +383,14 @@ impl RoundingOutputOracle for PublicServedOutputOracle {
             merged
         };
 
-        let z_pows = powers(z, self.carry_depth);
+        let z_pows = powers(z, carry_depth);
         let v_l = bucket_l
             .iter()
             .zip(&z_pows)
             .fold(F::ZERO, |acc, (&b, &zp)| acc + b * zp);
 
         let z2 = z * z;
-        let z2_pows = powers(z2, self.u_limbs + 1);
+        let z2_pows = powers(z2, u_limbs + 1);
         let h_dtop = bucket_dtop
             .iter()
             .zip(&z2_pows)
@@ -391,11 +403,11 @@ impl RoundingOutputOracle for PublicServedOutputOracle {
         // Prefix/suffix sums over u_top buckets:
         // h_ge_u[u] = sum_{v <= u} bucket_utop[v]  (rows with u >= u_top)
         // h_lt_u[u] = sum_{v >  u} bucket_utop[v]  (rows with u <  u_top)
-        let mut h_ge_u = vec![F::ZERO; self.u_limbs];
-        let mut h_lt_u = vec![F::ZERO; self.u_limbs];
+        let mut h_ge_u = vec![F::ZERO; u_limbs];
+        let mut h_lt_u = vec![F::ZERO; u_limbs];
         let mut prefix = F::ZERO;
         let total_wt: F = bucket_utop.iter().copied().fold(F::ZERO, |a, b| a + b);
-        for u in 0..self.u_limbs {
+        for u in 0..u_limbs {
             prefix += bucket_utop[u];
             h_ge_u[u] = prefix;
             h_lt_u[u] = total_wt - prefix;
@@ -2788,6 +2800,7 @@ pub(super) struct UnifiedSumcheckResult {
     pub eq_tau_orig: Vec<F>,
     pub unified_rounds: Vec<[F; 4]>,
     pub s_star: Vec<F>,
+    pub device_selectors: bool,
     pub folded_oracle: CellMleEvals,
     pub terminal_claim: F,
 }
@@ -2941,6 +2954,7 @@ pub(super) fn run_unified_rounding_sumcheck(
             },
             unified_rounds: Vec::new(),
             s_star: Vec::new(),
+            device_selectors: false,
             folded_oracle: CellMleEvals {
                 v_l,
                 eq_live,
@@ -2996,6 +3010,7 @@ pub(super) fn run_unified_rounding_sumcheck(
                 eq_tau_orig: Vec::new(),
                 unified_rounds,
                 s_star,
+                device_selectors: true,
                 folded_oracle: oracle,
                 terminal_claim: claim,
             });
@@ -3839,6 +3854,7 @@ pub(super) fn run_unified_rounding_sumcheck(
         eq_tau_orig: eq_tau_saved,
         unified_rounds,
         s_star,
+        device_selectors: false,
         folded_oracle,
         terminal_claim: claim,
     })

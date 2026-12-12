@@ -150,11 +150,19 @@ impl Bf16RoundingCell {
         }
     }
 
+    pub(super) fn fits(&self, limbs: usize, depth: usize) -> bool {
+        self.u_top <= limbs
+            && self.u_top < depth.div_ceil(2)
+            && (1..=MAX_M_TOP).contains(&self.m_top)
+            && self.l_start < depth
+            && self.l_max_index() < depth
+    }
+
     /// Highest nonzero radix-128 index occupied by `L_base` (or `0` when `L_base == 0`).
     pub fn l_max_index(&self) -> usize {
         for offset in (0..3).rev() {
             if self.l_digits[offset] != 0 {
-                return self.l_start + offset;
+                return self.l_start.saturating_add(offset);
             }
         }
         0
@@ -583,6 +591,39 @@ pub struct CarryCollapseWitness {
 }
 
 impl CarryCollapseWitness {
+    /// Public callers can construct a witness directly. Validate before
+    /// indexing columns, packing cells or starting any transcript phase.
+    pub(super) fn check_public_shape(&self) -> Result<(), IrError> {
+        self.regime
+            .lookup_lengths(self.live_rows, self.carry_depth, self.u_limbs)?;
+        let hi = if self.regime == CarryRegime::Wide23 {
+            self.num_carries()
+        } else {
+            0
+        };
+        if self.live_rows.next_power_of_two() != self.padded_rows
+            || self.cells.len() != self.padded_rows
+            || self.d_limbs.len() != self.u_limbs
+            || self.q_lo.len() != self.num_carries()
+            || self.q_hi.len() != hi
+            || self.mu_16.len() != RANGE16_TABLE_LEN
+            || self.mu_14.len() != RANGE14_TABLE_LEN
+            || self
+                .committed_columns()
+                .iter()
+                .any(|c| c.len() != self.padded_rows)
+            || self.cells[..self.live_rows]
+                .iter()
+                .any(|c| !c.fits(self.u_limbs, self.carry_depth))
+            || self.cells[self.live_rows..]
+                .iter()
+                .any(|c| *c != Bf16RoundingCell::padded())
+        {
+            return Err(invalid("malformed window witness"));
+        }
+        Ok(())
+    }
+
     /// Number of carry polynomials (`M - 1`, since `q_{M-1} == 0`).
     pub fn num_carries(&self) -> usize {
         self.carry_depth.saturating_sub(1)

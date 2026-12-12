@@ -322,3 +322,12 @@ The skill's 100x rung remains open. All estimates below are
   Test the 14 inventory shapes with 5–7 weight digits and both K values,
   multiplying by their observed multiplicities only in the derived model.
   Keep a 32 MiB cap on every paired opening and reject a witness flip.
+- Review follow-up. The 737f161 integration passed all ten Linux fast
+  checks. A device can corrupt M_top on an interior CC row without
+  changing the Boolean sum. nc26_4 reproduced this against the issuer.
+  The public path now validates witness shape before indexing, evaluates
+  device selectors independently using the original cells and checks the
+  range16 bound. Host selectors need no second sweep. All 162 release
+  negative controls and five resident host tests passed including negative
+  words, even ties, interior and open-open cells in both carry regimes.
+  GPU execution remains **unverified**.
