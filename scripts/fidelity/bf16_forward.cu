@@ -1971,6 +1971,19 @@ struct FlashAttentionDot {
         greatest = max(greatest, __shfl_down_sync(0xffffffffu, greatest, step));
     }
 
+    __device__ void reduce_warp() {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+        least = __reduce_min_sync(0xffffffffu, least);
+        greatest = __reduce_max_sync(0xffffffffu, greatest);
+#pragma unroll
+        for (int step = 16; step; step /= 2)
+            sum = __dadd_rn(sum, __shfl_down_sync(0xffffffffu, sum, step));
+#else
+#pragma unroll
+        for (int step = 16; step; step /= 2) merge_down(step);
+#endif
+    }
+
     __device__ uint16_t resolved(const uint16_t *x, const uint16_t *w, int stride, int n) const {
         if (greatest == nonfinite) return 0xffffu;
         if (greatest < 0) return 0u;
@@ -2048,7 +2061,6 @@ void flash_attention_gqa4_kernel(const uint16_t *q_rot, int ldq, const uint16_t 
                                  const uint16_t *exp_table, uint16_t *output, int ldo,
                                  uint32_t *unresolved_flags, const int *req_ids,
                                  const int *key_counts, const int *n_dev, int capacity) {
-    __shared__ uint16_t smem_q[4][128];
     __shared__ uint16_t smem_scores[4][1024];
     // Keep exp words immutable while peers write probabilities. A rare
     // midpoint comparison needs the entire denominator, including tiny tails.
@@ -2086,8 +2098,7 @@ void flash_attention_gqa4_kernel(const uint16_t *q_rot, int ldq, const uint16_t 
             dot.add(q_kv[warp * 128 + lane + 32], k_kv[lane + 32]);
             dot.add(q_kv[warp * 128 + lane + 64], k_kv[lane + 64]);
             dot.add(q_kv[warp * 128 + lane + 96], k_kv[lane + 96]);
-#pragma unroll
-            for (int step = 16; step; step /= 2) dot.merge_down(step);
+            dot.reduce_warp();
             if (lane == 0) {
                 uint16_t word = dot.resolved(q_kv + warp * 128, k_kv, 1, 128);
                 if ((word & 0x7fffu) > 0x7f7fu) atomicExch(unresolved, 1u);
@@ -2104,7 +2115,9 @@ void flash_attention_gqa4_kernel(const uint16_t *q_rot, int ldq, const uint16_t 
         return;
     }
 
-    // Stage 0: Load all 4 GQA query heads for kv_head into SMEM once.
+    // Stage 0: Q is dead at the barrier after stage 1. Its four heads
+    // borrow the first 128 columns of the later exponential workspace.
+    auto &smem_q = smem_exps;
     for (int i = tid; i < 512; i += 256) smem_q[i >> 7][i & 127] = q_kv[i];
     __syncthreads();
 
@@ -2124,8 +2137,7 @@ void flash_attention_gqa4_kernel(const uint16_t *q_rot, int ldq, const uint16_t 
             dot.add(smem_q[g][lane + 32], kw1);
             dot.add(smem_q[g][lane + 64], kw2);
             dot.add(smem_q[g][lane + 96], kw3);
-#pragma unroll
-            for (int step = 16; step; step /= 2) dot.merge_down(step);
+            dot.reduce_warp();
             if (lane == 0) {
                 uint16_t word = dot.resolved(smem_q[g], kp, 1, 128);
                 if ((word & 0x7fffu) > 0x7f7fu) {

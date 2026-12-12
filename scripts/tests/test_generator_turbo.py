@@ -447,6 +447,8 @@ int __ffs(int);
 uint64_t __cvta_generic_to_shared(const void *);
 unsigned __ballot_sync(unsigned, int);
 int __any_sync(unsigned, int);
+int __reduce_min_sync(unsigned, int);
+int __reduce_max_sync(unsigned, int);
 template <typename T> T __shfl_sync(unsigned, T, int);
 template <typename T> T __shfl_down_sync(unsigned, T, int);
 template <typename T> T __shfl_xor_sync(unsigned, T, int);
