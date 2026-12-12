@@ -74,12 +74,7 @@ impl<'a> HostProduct<'a> {
             if let Some(prev) = levels.last() {
                 blocks(&mut pairs[..count], |start, dst| {
                     let src = &prev.pairs[2 * start..2 * (start + dst.len())];
-                    for (out, children) in dst.iter_mut().zip(src.chunks_exact(2)) {
-                        *out = [
-                            children[0][0] * children[0][1],
-                            children[1][0] * children[1][1],
-                        ];
-                    }
+                    F::product_join_pairs_into(src, dst);
                     []
                 });
             } else {
@@ -117,35 +112,55 @@ impl<'a> HostProduct<'a> {
         }
     }
 
-    fn fold(&mut self, r: F) {
+    // The fold and its next message use the same pairs. Keep them on
+    // the same worker, padding at most one sibling at the end of the tail.
+    fn fold(&mut self, r: F, emit: bool) -> Pair {
+        let first = self.state.is_empty();
+        let live = if first {
+            self.scratch.len()
+        } else {
+            self.state.len() / 2
+        };
+        let count = if emit { live.next_multiple_of(2) } else { live };
         let pad = self.levels.last().map_or(self.alpha, |l| l.pad);
-        if self.state.is_empty() && self.levels.is_empty() {
-            let alpha = self.alpha;
-            let queries = self.queries;
-            blocks(&mut self.scratch, |start, dst| {
-                for (out, q) in dst.iter_mut().zip(queries[4 * start..].chunks_exact(4)) {
+        self.scratch.resize(count, [F::ZERO; 2]);
+        // A shrinking ping-pong buffer retains an old entry at this index.
+        if live < count {
+            self.scratch[live] = [pad; 2];
+        }
+        let src = if first {
+            self.levels.last().map(|l| l.pairs.as_slice())
+        } else {
+            Some(self.state.as_slice())
+        };
+        let eq = &self.suffix[self.remaining];
+        let (queries, alpha) = (self.queries, self.alpha);
+        let msg = blocks(&mut self.scratch, |start, dst| {
+            let len = dst.len().min(live - start);
+            if let Some(src) = src {
+                F::fold_interleaved_array_into(
+                    &src[2 * start..2 * (start + len)],
+                    &mut dst[..len],
+                    r,
+                );
+            } else {
+                for (out, q) in dst[..len]
+                    .iter_mut()
+                    .zip(queries[4 * start..].chunks_exact(4))
+                {
                     *out = core::array::from_fn(|i| {
                         alpha - F::from_m31(q[i]) + r.scale_m31(q[i] - q[i + 2])
                     });
                 }
-                []
-            });
-        } else {
-            let src = if self.state.is_empty() {
-                &self.levels.last().unwrap().pairs
+            }
+            if emit {
+                F::product_round(&eq[start / 2..(start + dst.len()) / 2], dst, None)
             } else {
-                if self.state.len() % 2 == 1 {
-                    self.state.push([pad; 2]);
-                }
-                self.scratch.resize(self.state.len() / 2, [pad; 2]);
-                &self.state
-            };
-            blocks(&mut self.scratch, |start, dst| {
-                F::fold_interleaved_array_into(&src[2 * start..2 * (start + dst.len())], dst, r);
-                []
-            });
-        }
+                [F::ZERO; 2]
+            }
+        });
         std::mem::swap(&mut self.state, &mut self.scratch);
+        msg
     }
 }
 
@@ -163,31 +178,26 @@ impl ProductEvaluator for HostProduct<'_> {
     fn round(&mut self, previous: Option<F>) -> Result<Pair, IrError> {
         self.remaining -= 1;
         if let Some(r) = previous {
-            self.fold(r);
-            let pad = self.levels.last().map_or(self.alpha, |l| l.pad);
-            if self.state.len() % 2 == 1 {
-                self.state.push([pad; 2]);
-            }
-            let eq = &self.suffix[self.remaining];
-            return Ok(blocks(&mut self.state, |start, pairs| {
-                message(&eq[start / 2..start / 2 + pairs.len() / 2], pairs, None)
-            }));
+            return Ok(self.fold(r, true));
         }
         let mut parents = self.levels.pop().unwrap();
         parents.pairs.truncate(parents.live);
         let eq = &self.suffix[self.remaining];
         let msg = if let Some(children) = self.levels.last() {
             blocks(&mut parents.pairs, |start, pairs| {
-                message(
+                F::product_round(
                     &eq[start..start + pairs.len()],
-                    &children.pairs[2 * start..],
+                    &children.pairs[2 * start..2 * (start + pairs.len())],
                     Some(pairs),
                 )
             })
         } else {
             let queries = self.queries;
             let [c, d, e] = blocks(&mut parents.pairs, |start, pairs| {
-                leaf_message(&eq[start..start + pairs.len()], &queries[4 * start..])
+                leaf_message(
+                    &eq[start..start + pairs.len()],
+                    &queries[4 * start..4 * (start + pairs.len())],
+                )
             });
             [c + self.alpha * d, e]
         };
@@ -197,7 +207,7 @@ impl ProductEvaluator for HostProduct<'_> {
 
     fn children(&mut self, last: Option<F>) -> Result<Pair, IrError> {
         if let Some(r) = last {
-            self.fold(r);
+            self.fold(r, false);
             debug_assert_eq!(self.state.len(), 1);
             let out = self.state[0];
             self.state.clear();
@@ -226,35 +236,6 @@ fn leaf_message(eq: &[F], queries: &[M31]) -> [F; 3] {
         for (v, t) in out.iter_mut().zip(&terms) {
             *v += F::scale_dot_m31(weights, &t[..weights.len()]);
         }
-    }
-    out
-}
-
-fn message(eq: &[F], children: &[Pair], parents: Option<&[Pair]>) -> Pair {
-    const B: usize = 64;
-    let mut out = [F::ZERO; 2];
-    let mut d = [F::ZERO; B];
-    let mut l = [F::ZERO; B];
-    let mut r = [F::ZERO; B];
-    let mut e = [F::ZERO; B];
-    for (j, weights) in eq.chunks(B).enumerate() {
-        let n = weights.len();
-        let rows = &children[2 * j * B..2 * (j * B + n)];
-        for (i, pair) in rows.chunks_exact(2).enumerate() {
-            let [l0, r0] = pair[0];
-            let [l1, r1] = pair[1];
-            d[i] = if let Some(p) = parents {
-                let [a, b] = p[j * B + i];
-                b - a
-            } else {
-                l1 * r1 - l0 * r0
-            };
-            l[i] = l1 - l0;
-            r[i] = r1 - r0;
-        }
-        F::mul_slices_into(&l[..n], &r[..n], &mut e[..n]);
-        out[0] += F::dot(weights, &d[..n]);
-        out[1] += F::dot(weights, &e[..n]);
     }
     out
 }
