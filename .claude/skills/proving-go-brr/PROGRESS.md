@@ -803,3 +803,18 @@ If so, test a faster algorithm preserving every byte and the strict
 decoder. Avoid format or statement changes. These partial archives
 cannot score CO-9. DerivedRoofline,
 measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Carry complete bytes through OBPC packing
+
+Step 2042.55 on the first layer put 6.29 of 19.16 measured worker
+CPU-seconds into canonical claims encoding. Perfect elimination could
+cut that CPU subtotal by 32.8%, at most 1.49×. Escaped Rice accounts
+for 17,795,540 of 19,118,643 payload bytes in group zero. The low
+bit writer emits just one value per pending-word update above 14 bits.
+Common widths of 15 to 18 could instead pack three values per update.
+Test one shared fixed and low bit writer for those and other widths.
+Predict a reduction of at least 8% in isolated encoding time. Require
+every frame byte to match and check padding and tail boundaries,
+including all widths through 32 and all block lengths through 256.
+This is a codec-only experiment. DerivedRoofline,
+measured_hardware_claims_permitted=false.
