@@ -100,5 +100,37 @@
     },
     "modeled_warp_reduction_percent": [85.57, 87.01, 88.63, 88.64, 88.65, 88.65],
     "caveat": "A PTX instruction count cannot establish throughput or latency. It excludes machine-code lowering, shared-memory conflicts, dependency stalls, cache behavior, atomic retries, synchronization time and the rest of the prover. Actual hardware correctness and speed remain open."
+  },
+  "combined_test": {
+    "name": "resident_gkr::tests::device_unified_and_gkr_match_host_transcript",
+    "status": "passed",
+    "base": "81bbf42eac28fd79e930e88297bfd7e38357936e",
+    "patches": [
+      "936243367a1ba84d105e0a29ed457fd9fde1bf35",
+      "0bdc28dd490323d67c99d70802e155ef3d734311"
+    ],
+    "integrated_header_sha512": "5b0cd00a9f9ce6b2a6f5b829e020b55d33c88b47733c00bceb1e11bae7ba54e46c4122ec73c1d02e04e69f9a3d3ef9bc76824b0109df926ea1b79eba5523efa2",
+    "method": "Resolve libcuda.so.1 from a private temporary directory created by scripts.tests.test_gpu_resident_quad.compile_surrogate for the test subprocess alone. The driver invokes the CUDA bodies on host threads. No GPU executes the compiled image.",
+    "command": "OBORO_CUDA_ARCH=sm_90a cargo test --release --offline --locked -j1 --features cuda -p oboro-prover --lib device_unified_and_gkr_match_host_transcript -- --ignored --nocapture --test-threads=1",
+    "resident_session_calls": 16,
+    "protocols": [
+      "RangeLookupGkrProof",
+      "ProductProof"
+    ],
+    "windows": [
+      "Narrow16",
+      "Wide23"
+    ],
+    "live_rows_per_window": 4093,
+    "padded_rows_per_window": 4096,
+    "sessions_per_protocol": {
+      "unified": 2,
+      "range16": 2,
+      "range14": 1,
+      "column_batches": 2,
+      "joint_fold": 1
+    },
+    "comparison": "Window proofs, weight values, opening and next transcript squeeze must equal the host proof. Independently contract all original committed columns to check all 512 low coefficients.",
+    "compiler_gate": "The integrated image also passed all four full ptxas gates with 52 entries, zero spills and the product resource figures reported above."
   }
 }
