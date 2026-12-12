@@ -302,3 +302,23 @@ The skill's 100x rung remains open. All estimates below are
   excluding setup, registration, contraction and storage. Measure the
   actual sizes and rejection controls before selecting a wire change.
   This is a feasibility test, not a workload or hardware score.
+- f15ce0e passed on agent-dev-01. The CPU synthetic six-digit tile
+  produced 56,755,553 B OBRY, 9,896,070 B OBRS and 7,984,912 B OBPO.
+  The paired opening fits the 32 MiB cap. Proving took 176.02 s, replay
+  4.59 s, peak process RSS 23.85 GiB. Honest accepted, modified witness
+  rejected. See windowed-bf16-largest-cpu-tile.json. Other CPU work
+  overlapped. This is sizing evidence only. GPU gates **unverified**.
+- 737f161 fixes the reviewed single-reply OBPO v4 dispatch and classifies
+  invalid IR rounding identities as rejections. Three receiver tests and
+  seven adapter tests passed. Hardware tests now include unified sessions.
+
+### 2026-12-12 · brr/session-rounding · test all 14 shape classes
+
+- The largest synthetic tile puts 76% of its bytes in served words.
+  A projection of 1.36 B per live word plus 10 MB per 20 windows and
+  2.2 GB for weights suggests 14.5–15.5 GB before any new codec.
+  Against the 15.846 GB session goal that leaves little margin for
+  different activations, short tiles, openings and archive framing.
+  Test the 14 inventory shapes with 5–7 weight digits and both K values,
+  multiplying by their observed multiplicities only in the derived model.
+  Keep a 32 MiB cap on every paired opening and reject a witness flip.

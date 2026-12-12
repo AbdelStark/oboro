@@ -227,3 +227,7 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
   from borrowed strips and row-major hashing keep one occupied codeword.
   The large helper's 3.40x CPU gain did not translate to a comparable
   change in the small-window proof. Profile range and sumcheck work next.
+- One 5,115-position 8192×4096 tile with six weight digits fits a
+  32 MiB paired opening at log 21 (17,880,982 B). Its OBRY bytes already
+  cost 1.3545 B per live word. Both dimensions and the content of BF16
+  exponents matter when extrapolating from a short layer-0 Q fixture.
