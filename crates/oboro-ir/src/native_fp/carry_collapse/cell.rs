@@ -1,4 +1,4 @@
-//! Exact 640-bit arithmetic, BF16 rounding-cell decomposition, and zero-abort
+//! Exact BF16 rounding-cell decomposition and zero-abort
 //! carry-collapse witness construction (RFC-0015 §1–§2).
 
 use super::sparse::PublicCarryCorrections;
@@ -176,203 +176,43 @@ impl Bf16RoundingCell {
     }
 }
 
-/// Unsigned 640-bit stack integer (`10 x u64`, little-endian limbs) for exact
-/// arbitrary-grid BF16 arithmetic up to `S_p = 75` (`548` bits < `640` bits).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub(super) struct U640([u64; 10]);
-
-impl U640 {
-    const ZERO: Self = Self([0; 10]);
-
-    fn from_u64(v: u64) -> Self {
-        let mut out = [0u64; 10];
-        out[0] = v;
-        Self(out)
-    }
-
-    fn bit_len(&self) -> u32 {
-        for (i, &w) in self.0.iter().enumerate().rev() {
-            if w != 0 {
-                return (i as u32) * 64 + (64 - w.leading_zeros());
-            }
-        }
-        0
-    }
-
-    fn is_zero(&self) -> bool {
-        self.0 == [0; 10]
-    }
-
-    fn cmp_mag(&self, other: &Self) -> core::cmp::Ordering {
-        self.0.iter().rev().cmp(other.0.iter().rev())
-    }
-
-    fn add_assign(&mut self, rhs: &Self) -> Result<(), IrError> {
-        let mut carry = 0u128;
-        for (a, &b) in self.0.iter_mut().zip(&rhs.0) {
-            let sum = u128::from(*a) + u128::from(b) + carry;
-            *a = sum as u64;
-            carry = sum >> 64;
-        }
-        if carry != 0 {
-            return Err(invalid("640-bit unsigned addition overflow"));
-        }
-        Ok(())
-    }
-
-    fn sub_assign(&mut self, rhs: &Self) -> Result<(), IrError> {
-        let mut borrow = 0u128;
-        for (a, &b) in self.0.iter_mut().zip(&rhs.0) {
-            let need = u128::from(b) + borrow;
-            if u128::from(*a) >= need {
-                *a = (u128::from(*a) - need) as u64;
-                borrow = 0;
-            } else {
-                *a = ((1u128 << 64) + u128::from(*a) - need) as u64;
-                borrow = 1;
-            }
-        }
-        if borrow != 0 {
-            return Err(invalid("640-bit unsigned subtraction underflow"));
-        }
-        Ok(())
-    }
-
-    fn shl(self, bits: u32) -> Result<Self, IrError> {
-        if self.is_zero() || bits == 0 {
-            return Ok(self);
-        }
-        let word_shift = (bits / 64) as usize;
-        let bit_shift = bits % 64;
-        if word_shift >= 10 {
-            return Err(invalid("640-bit shift overflow"));
-        }
-        let mut out = [0u64; 10];
-        for (i, &w) in self.0.iter().enumerate() {
-            if w == 0 {
-                continue;
-            }
-            let dst = i + word_shift;
-            if dst >= 10 {
-                return Err(invalid("640-bit shift overflow"));
-            }
-            out[dst] |= w << bit_shift;
-            if bit_shift != 0 {
-                let hi = w >> (64 - bit_shift);
-                if hi != 0 {
-                    if dst + 1 >= 10 {
-                        return Err(invalid("640-bit shift overflow"));
-                    }
-                    out[dst + 1] |= hi;
-                }
-            }
-        }
-        Ok(Self(out))
-    }
-
-    fn mul_u64(self, factor: u64) -> Result<Self, IrError> {
-        let mut out = [0u64; 10];
-        let mut carry = 0u128;
-        for (dst, &w) in out.iter_mut().zip(&self.0) {
-            let prod = u128::from(w) * u128::from(factor) + carry;
-            *dst = prod as u64;
-            carry = prod >> 64;
-        }
-        if carry != 0 {
-            return Err(invalid("640-bit multiply overflow"));
-        }
-        Ok(Self(out))
-    }
+/// Return the high bits of I_max − open and the shift used to obtain them.
+/// I_max = A(2ⁿ − 1), A = 2K·127. Retain up to 32 exponent bits plus
+/// the 22-bit factor. Subtract ceil((A + open)/2^drop) exactly.
+fn reach_limit(k_width: usize, s_p: usize, open: bool) -> (u64, u32) {
+    let a = 2 * k_width as u64 * DIGIT_MAX as u64;
+    let n = 7 * s_p as u32;
+    let drop = n.saturating_sub(32);
+    let hi = (a << n.min(32)) - 1 - ((a - 1 + u64::from(open)) >> drop.min(63));
+    (hi, drop)
 }
 
-/// Signed 640-bit stack integer (sign-magnitude, canonical zero has `neg = false`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub(super) struct I640 {
-    neg: bool,
-    mag: U640,
-}
-
-impl I640 {
-    const ZERO: Self = Self {
-        neg: false,
-        mag: U640::ZERO,
-    };
-
-    fn from_i64(v: i64) -> Self {
-        Self {
-            neg: v < 0,
-            mag: U640::from_u64(v.unsigned_abs()),
-        }
-    }
-
-    fn from_shifted_i64(v: i64, shift: u32) -> Result<Self, IrError> {
-        if v == 0 {
-            return Ok(Self::ZERO);
-        }
-        Ok(Self {
-            neg: v < 0,
-            mag: U640::from_u64(v.unsigned_abs()).shl(shift)?,
-        })
-    }
-
-    fn neg(self) -> Self {
-        if self.mag.is_zero() {
-            Self::ZERO
-        } else {
-            Self {
-                neg: !self.neg,
-                mag: self.mag,
+#[test]
+fn scaled_reach_limit_matches_exact_integer_arithmetic() {
+    for k in [1, 2, 127, 4096, 14336, MAX_NATIVE_DOT_LEN] {
+        for open in [false, true] {
+            for s in 1..=15 {
+                let exact = 254 * k as u128 * ((1u128 << (7 * s)) - 1) - u128::from(open);
+                let (hi, drop) = reach_limit(k, s, open);
+                assert_eq!(u128::from(hi), exact >> drop);
+                assert_eq!(hi.ilog2() + drop, exact.ilog2());
+                for sh in 0..=128u32 {
+                    let scaled = hi.checked_shr(sh.saturating_sub(drop)).unwrap_or(0);
+                    assert_eq!(
+                        u128::from(scaled.min(1022)),
+                        exact.checked_shr(sh).unwrap_or(0).min(1022)
+                    );
+                }
+            }
+            // Remaining levels discard more bits than the entire factor.
+            for s in 16..=MAX_DIAGONALS {
+                assert_eq!(
+                    reach_limit(k, s, open),
+                    (((254 * k as u64) << 32) - 1, 7 * s as u32 - 32)
+                );
             }
         }
     }
-
-    fn cmp_signed(&self, other: &Self) -> core::cmp::Ordering {
-        use core::cmp::Ordering;
-        match (self.neg, other.neg) {
-            (true, false) => Ordering::Less,
-            (false, true) => Ordering::Greater,
-            (false, false) => self.mag.cmp_mag(&other.mag),
-            (true, true) => other.mag.cmp_mag(&self.mag),
-        }
-    }
-
-    fn add(self, rhs: Self) -> Result<Self, IrError> {
-        if self.neg == rhs.neg {
-            let mut mag = self.mag;
-            mag.add_assign(&rhs.mag)?;
-            Ok(Self {
-                neg: if mag.is_zero() { false } else { self.neg },
-                mag,
-            })
-        } else {
-            match self.mag.cmp_mag(&rhs.mag) {
-                core::cmp::Ordering::Equal => Ok(Self::ZERO),
-                core::cmp::Ordering::Greater => {
-                    let mut mag = self.mag;
-                    mag.sub_assign(&rhs.mag)?;
-                    Ok(Self { neg: self.neg, mag })
-                }
-                core::cmp::Ordering::Less => {
-                    let mut mag = rhs.mag;
-                    mag.sub_assign(&self.mag)?;
-                    Ok(Self { neg: rhs.neg, mag })
-                }
-            }
-        }
-    }
-
-    fn sub(self, rhs: Self) -> Result<Self, IrError> {
-        self.add(rhs.neg())
-    }
-}
-
-/// Computes `I_max(K, S_p) = B * (128^{S_p} - 1) / 127 = (2 * K * 127) * (128^{S_p} - 1)`.
-fn max_reachable_i(k_width: usize, s_p: usize) -> Result<U640, IrError> {
-    // B / 127 = 2 * K * 127 exactly!
-    let factor = 2u64 * (k_width as u64) * (DIGIT_MAX as u64);
-    let mut pow = U640::from_u64(1).shl((7 * s_p) as u32)?;
-    pow.sub_assign(&U640::from_u64(1))?;
-    pow.mul_u64(factor)
 }
 
 /// Exact floor division by `2^sh` for any `sh >= 1` and `|x| <= 1022`.
@@ -439,29 +279,15 @@ pub fn bf16_rounding_cell(
         }
     };
 
-    let i_max = max_reachable_i(k_width, s_p)?;
-    let pos_max = I640 {
-        neg: false,
-        mag: i_max,
-    };
-    let neg_max = pos_max.neg();
-
     let grid_exp = unit - 2;
     if e0 <= grid_exp {
         let sh = (grid_exp - e0) as u32;
-        let l_scaled = I640::from_shifted_i64(l_num, sh)?;
-        let u_scaled = I640::from_shifted_i64(u_num, sh)?;
-        let l_int = if closed_l {
-            l_scaled
-        } else {
-            l_scaled.add(I640::from_i64(1))?
-        };
-        let u_int = if closed_u {
-            u_scaled
-        } else {
-            u_scaled.sub(I640::from_i64(1))?
-        };
-        if u_int.cmp_signed(&neg_max).is_lt() || l_int.cmp_signed(&pos_max).is_gt() {
+        // For nonzero words both endpoints have the same inclusivity.
+        // Overlap iff the nearer magnitude, plus one for an open endpoint,
+        // fits I_max. If sh < drop then hi already exceeds every 10-bit numerator.
+        let (hi, drop) = reach_limit(k_width, s_p, !closed_l);
+        let nearest = l_num.max(-u_num) as u64;
+        if nearest > hi.checked_shr(sh.saturating_sub(drop)).unwrap_or(0) {
             return Err(invalid("served BF16 word unreachable by contraction bound"));
         }
 
@@ -469,16 +295,10 @@ pub fn bf16_rounding_cell(
         // guaranteeing cap <= 2 * I_max < 4 * 128^{S_p + 3} << 128^{S_p + 4},
         // |L_base| < 128^{S_p + 4}, 2 * u_cap <= S_p + 3, and q_{M-1} == 0 at M = S_p + 4.
         if mag_bits == 0 {
-            let k_cap = i_max.bit_len();
-            let cap = U640::from_u64(1).shl(k_cap)?;
+            let k_cap = hi.ilog2() + 1 + drop;
             let u_cap = (k_cap / 14) as usize;
             let m_cap = 1u32 << (k_cap % 14);
-            let cap_pos = I640 {
-                neg: false,
-                mag: cap,
-            };
-            let cap_neg = cap_pos.neg();
-            if !neg && u_int.cmp_signed(&cap_pos).is_ge() {
+            if !neg && sh + 1 >= k_cap {
                 return Ok(Bf16RoundingCell {
                     l_start: 0,
                     l_digits: [0; 3],
@@ -487,7 +307,7 @@ pub fn bf16_rounding_cell(
                     mode: CellBoundaryMode::ClosedOpen,
                 });
             }
-            if neg && l_int.cmp_signed(&cap_neg).is_lt() {
+            if neg && sh + 1 > k_cap {
                 let l_start = (k_cap / 7) as usize;
                 let neg_digit = -(1i8 << (k_cap % 7));
                 return Ok(Bf16RoundingCell {
@@ -550,11 +370,7 @@ pub fn bf16_rounding_cell(
         if l_int_scalar > u_int_scalar {
             return Err(invalid("served BF16 word infeasible on coarse e0 grid"));
         }
-        let l_int = I640::from_i64(l_int_scalar);
-        let u_int = I640::from_i64(u_int_scalar);
-        if u_int.cmp_signed(&neg_max).is_lt() || l_int.cmp_signed(&pos_max).is_gt() {
-            return Err(invalid("served BF16 word unreachable by contraction bound"));
-        }
+        // A coarse cell has magnitude ≤ 1022, below even I_max(1,1) = 32258.
         let m_top = (u_int_scalar - l_int_scalar + 1) as u32;
         let mag = l_int_scalar.unsigned_abs() as u32;
         let sgn = if l_int_scalar < 0 { -1i8 } else { 1i8 };

@@ -108,8 +108,7 @@ impl PublicServedOutputOracle {
         if live_rows == 0 || e0_per_row.len() != live_rows || s_p_per_row.len() != live_rows {
             return Err(invalid("served word and grid count mismatch"));
         }
-        // Deterministic direct-mapped cache keyed by (word, e0, s_p) avoids redundant
-        // 640-bit cell resolutions across repeated BF16 outputs within a tile/position.
+        // Resolve repeated output words once per grid in each worker.
         let resolve_slice = |words_c: &[u16],
                              e0_c: &[i32],
                              sp_c: &[usize]|
