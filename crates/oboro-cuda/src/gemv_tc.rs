@@ -855,16 +855,25 @@ impl GpuKernelBackend for CpuReferenceGpuBackend {
         out.resize(len, 0);
         // Center x once per tile for signed byte dot instructions. Both
         // terms fit 128² K and their exact sum fits 128 * 255 * K.
-        let bias: Vec<i32> = weights
-            .chunks_exact(k)
-            .map(|w| 128 * w.iter().map(|&v| i32::from(v)).sum::<i32>())
-            .collect();
+        let bias = Redacted::new(
+            weights
+                .chunks_exact(k)
+                .map(|w| 128 * w.iter().map(|&v| i32::from(v)).sum::<i32>())
+                .collect::<Vec<_>>(),
+        );
+        let bias = bias.expose_secret();
         let tile = ((1 << 16) / k).clamp(1, 128);
+        let lane_tile = tile.min(width);
         let run = |xs: &[u8], dst: &mut [i32]| {
-            let mut centered = Vec::with_capacity(xs.len().min(tile * k));
-            for (xs, dst) in xs.chunks(tile * k).zip(dst.chunks_mut(tile * rows)) {
-                centered.clear();
-                centered.extend(xs.iter().map(|&v| (v ^ 128) as i8));
+            let mut scratch = Redacted::new(vec![0i8; xs.len().min(lane_tile * k)]);
+            for (xs, dst) in xs
+                .chunks(lane_tile * k)
+                .zip(dst.chunks_mut(lane_tile * rows))
+            {
+                let centered = &mut scratch.expose_secret_mut()[..xs.len()];
+                for (out, &v) in centered.iter_mut().zip(xs) {
+                    *out = (v ^ 128) as i8;
+                }
                 for (i, ws) in weights.chunks(tile * k).enumerate() {
                     let start = i * tile;
                     for (x, row) in centered.chunks_exact(k).zip(dst.chunks_exact_mut(rows)) {
