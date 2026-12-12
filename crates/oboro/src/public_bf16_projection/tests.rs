@@ -2,6 +2,9 @@ use super::*;
 use oboro_core::{sha512, Ext12M31};
 use oboro_pcs::{CircleFftPlan, SaltedMerkleTree512, UdrError};
 
+#[cfg(feature = "proving")]
+mod streamed;
+
 fn level(level: u8, rows: u32, cols: u32, blowup: u32, q: usize) -> LigeritoLevelSpec {
     LigeritoLevelSpec {
         level,

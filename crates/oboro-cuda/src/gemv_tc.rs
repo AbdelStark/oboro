@@ -107,6 +107,12 @@ pub const fn split_m31_to_u8_limbs(x: M31) -> [u8; 4] {
 
 /// Kernel interface implemented by the deterministic CPU reference and the optional Hopper CUDA backend.
 pub trait GpuKernelBackend {
+    /// Prefer two device-side Circle passes (commit, then gather after the
+    /// root barrier) over returning an entire large codeword to the host.
+    fn prefers_streamed_circle_sources(&self) -> bool {
+        false
+    }
+
     /// Contracts `challenge_vec[0..K]` (`Ext12M31`) against row-major `weights_s8[0..K * cols]`
     /// in a single `1.000x` weight pass using `s8 x u8 -> i32` split accumulators.
     fn tensor_core_split_gemv_ext12(

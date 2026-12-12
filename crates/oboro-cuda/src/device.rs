@@ -159,6 +159,10 @@ impl CudaKernelBackend {
 }
 
 impl GpuKernelBackend for CudaKernelBackend {
+    fn prefers_streamed_circle_sources(&self) -> bool {
+        true
+    }
+
     fn tensor_core_split_gemv_ext12(
         &self,
         x: &[Ext12M31],

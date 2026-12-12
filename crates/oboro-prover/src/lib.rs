@@ -47,7 +47,7 @@ use oboro_core::{ErrorCode, OboroErrorCode};
 pub mod bridge;
 pub mod certify;
 mod circle_rows;
-pub use circle_rows::encode_circle_extension_rows;
+pub use circle_rows::{encode_circle_extension_rows, StreamedCircleRows};
 mod epoch;
 pub mod native_projection;
 mod observed;
