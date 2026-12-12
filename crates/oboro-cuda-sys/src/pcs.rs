@@ -84,7 +84,7 @@ impl CudaDevice {
                 twiddles,
                 salts,
                 &mut staged,
-                (true, shape, u64::from(source_id)),
+                (shape, u64::from(source_id)),
                 work_bytes,
             )?;
             out.copy_from_slice(&staged);
@@ -138,13 +138,9 @@ impl CudaDevice {
                 twiddles,
                 indices,
                 &mut out,
-                (false, shape, indices.len() as u64),
+                (shape, indices.len() as u64),
                 work_bytes,
             )?;
-            if out.iter().any(|&x| x >= super::PRIME) {
-                out.zeroize_in_place();
-                return Err(DeviceError::Launch);
-            }
             Ok(out)
         }
         #[cfg(not(oboro_hopper_image))]
@@ -188,7 +184,7 @@ impl CudaDevice {
                 twiddles,
                 salts,
                 &mut staged,
-                (true, shape, u64::from(source_id)),
+                (shape, u64::from(source_id)),
                 work_bytes,
             )?;
             out.copy_from_slice(&staged);
@@ -243,13 +239,9 @@ impl CudaDevice {
                 twiddles,
                 indices,
                 &mut out,
-                (false, shape, indices.len() as u64),
+                (shape, indices.len() as u64),
                 work_bytes,
             )?;
-            if out.iter().any(|&x| x >= super::PRIME) {
-                out.zeroize_in_place();
-                return Err(DeviceError::Launch);
-            }
             Ok(out)
         }
         #[cfg(not(oboro_hopper_image))]
@@ -279,7 +271,7 @@ impl CudaDevice {
         #[cfg(oboro_hopper_image)]
         {
             self.driver
-                .witness_strips(strips, twiddles, salts, out, (true, shape, source_id), work)
+                .witness_strips(strips, twiddles, salts, out, (shape, source_id), work)
         }
         #[cfg(not(oboro_hopper_image))]
         {
@@ -317,13 +309,9 @@ impl CudaDevice {
                 twiddles,
                 indices,
                 &mut out,
-                (false, shape, count),
+                (shape, count),
                 work,
             )?;
-            if out.iter().any(|&x| x >= super::PRIME) {
-                out.zeroize_in_place();
-                return Err(DeviceError::Launch);
-            }
             Ok(out)
         }
         #[cfg(not(oboro_hopper_image))]

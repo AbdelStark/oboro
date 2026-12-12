@@ -545,17 +545,17 @@ impl Driver {
     /// Encode `shape[1]` digit rows of `shape[2]` coefficients at width
     /// `2^shape[0]` in `work_bytes` of device scratch. `aux` holds the leaf salts
     /// or the requested column indices, and `out` their hashes or columns.
-    pub(super) fn source<C, O: ZeroizeOnDrop>(
+    pub(super) fn source<O: SourceOutput>(
         &self,
         packed: &[i8],
         twiddles: &[u32],
-        aux: &[C],
+        aux: &[O],
         out: &mut [O],
-        launch: (bool, [u32; 3], u64),
+        launch: ([u32; 3], u64),
         work_bytes: usize,
     ) -> Result<(), DeviceError> {
-        let (leaves, shape, first_index) = launch;
-        let kernel = if leaves {
+        let (shape, first_index) = launch;
+        let kernel = if O::LEAVES {
             Kernel::SourceLeaves
         } else {
             Kernel::SourceColumns
@@ -565,7 +565,7 @@ impl Driver {
             twiddles,
             out,
             (kernel, shape, first_index),
-            |_| true,
+            O::valid,
             aux,
             work_bytes,
         )
@@ -573,17 +573,17 @@ impl Driver {
 
     /// Encode `shape[1]` canonical M31 witness rows (`u32`) of `shape[2]`
     /// coefficients at width `2^shape[0]` in `work_bytes` of device scratch.
-    pub(super) fn witness_source<C, O: ZeroizeOnDrop>(
+    pub(super) fn witness_source<O: SourceOutput>(
         &self,
         words: &[u32],
         twiddles: &[u32],
-        aux: &[C],
+        aux: &[O],
         out: &mut [O],
-        launch: (bool, [u32; 3], u64),
+        launch: ([u32; 3], u64),
         work_bytes: usize,
     ) -> Result<(), DeviceError> {
-        let (leaves, shape, first_index) = launch;
-        let kernel = if leaves {
+        let (shape, first_index) = launch;
+        let kernel = if O::LEAVES {
             Kernel::WitnessLeaves
         } else {
             Kernel::WitnessColumns
@@ -593,27 +593,27 @@ impl Driver {
             twiddles,
             out,
             (kernel, shape, first_index),
-            |_| true,
+            O::valid,
             aux,
             work_bytes,
         )
     }
 
-    pub(super) fn witness_strips<C, O: ZeroizeOnDrop>(
+    pub(super) fn witness_strips<O: SourceOutput>(
         &self,
         strips: &[&[oboro_core::M31]],
         twiddles: &[u32],
-        aux: &[C],
+        aux: &[O],
         out: &mut [O],
-        launch: (bool, [u32; 3], u32),
+        launch: ([u32; 3], u32),
         work_bytes: usize,
     ) -> Result<(), DeviceError> {
-        let (leaves, shape, param) = launch;
+        let (shape, param) = launch;
         if strips.len() != shape[1] as usize || strips.iter().any(|r| r.len() != shape[2] as usize)
         {
             return Err(DeviceError::Shape);
         }
-        let kernel = if leaves {
+        let kernel = if O::LEAVES {
             Kernel::WitnessStripLeaves
         } else {
             Kernel::WitnessStripColumns
@@ -626,7 +626,7 @@ impl Driver {
             twiddles,
             out,
             (kernel, shape, u64::from(param)),
-            |_| true,
+            O::valid,
             aux,
             work_bytes,
         )
@@ -972,25 +972,71 @@ impl Driver {
         if let Some(retained) = ticket.after_cleanup() {
             session.unconfirmed.push(retained);
         }
-        let result = status(code).and_then(|_| {
-            if valid(out) {
-                Ok(())
-            } else {
-                Err(DeviceError::Launch)
-            }
-        });
-        if let Err(error) = result {
-            O::zeroize_slice(out);
-            if error != DeviceError::Allocation {
-                session.failed = true;
-            }
+        finish_download(&mut session.failed, status(code), out, valid)
+    }
+}
+
+// Keep the session locked through validation, erasure and retirement.
+fn finish_download<O: ZeroizeOnDrop>(
+    failed: &mut bool,
+    result: Result<(), DeviceError>,
+    out: &mut [O],
+    valid: impl FnOnce(&[O]) -> bool,
+) -> Result<(), DeviceError> {
+    let result = result.and_then(|_| valid(out).then_some(()).ok_or(DeviceError::Launch));
+    if let Err(error) = result {
+        O::zeroize_slice(out);
+        if error != DeviceError::Allocation {
+            *failed = true;
         }
-        result
+    }
+    result
+}
+
+// A source operation has either (salts, digests) or (indices, M31 cells).
+// Bind the kernel and its download validation to the same element type.
+pub(super) trait SourceOutput: ZeroizeOnDrop + Sized {
+    const LEAVES: bool;
+    fn valid(values: &[Self]) -> bool;
+}
+
+impl SourceOutput for [u8; 64] {
+    const LEAVES: bool = true;
+
+    fn valid(_: &[Self]) -> bool {
+        true
+    }
+}
+
+impl SourceOutput for u32 {
+    const LEAVES: bool = false;
+
+    fn valid(values: &[Self]) -> bool {
+        valid_words(values)
     }
 }
 
 fn valid_words(words: &[u32]) -> bool {
     words.iter().all(|&x| x < PRIME)
+}
+
+#[test]
+fn source_download_retires_corrupt_cells_but_accepts_arbitrary_digests() {
+    let mut failed = false;
+    let mut hashes = [[0xff; 64]];
+    finish_download(&mut failed, Ok(()), &mut hashes, SourceOutput::valid).unwrap();
+    assert!(!failed);
+    assert_eq!(hashes, [[0xff; 64]]);
+    let mut cells = [0, PRIME - 1];
+    finish_download(&mut failed, Ok(()), &mut cells, SourceOutput::valid).unwrap();
+    assert!(!failed);
+    cells[0] = PRIME;
+    assert_eq!(
+        finish_download(&mut failed, Ok(()), &mut cells, SourceOutput::valid),
+        Err(DeviceError::Launch)
+    );
+    assert!(failed);
+    assert_eq!(cells, [0; 2]);
 }
 
 #[path = "direct_native.rs"]
