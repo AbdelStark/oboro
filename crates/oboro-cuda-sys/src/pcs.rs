@@ -883,6 +883,29 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_pointer_width = "64")]
+    fn tiled_shape_admits_a_stack_larger_than_the_device_budget() {
+        // Repeat one row by reference. No dense witness or codeword is allocated.
+        let (width, n) = (1 << 20, 1 << 22);
+        let row = vec![M31::ONE; width];
+        let strips = vec![row.as_slice(); 1_500];
+        let tw = vec![1u32; n - 1];
+        let aux = 128 * n;
+        let limit = crate::MAX_HBM_BYTES;
+        let cells = strips.len().next_power_of_two() * width;
+        assert_eq!(
+            source_shape(cells, 4, width, &tw, n, aux, limit),
+            Err(DeviceError::HbmBudgetExceeded {
+                requested_bytes: 43_503_321_084,
+                limit_bytes: limit,
+            })
+        );
+        let (shape, work) = witness_tiles(&strips, &tw, aux, limit).unwrap();
+        assert_eq!(shape, [22, 1_500, 1 << 20]);
+        assert_eq!(work + 4 * tw.len() + aux, 3_238_002_684);
+    }
+
+    #[test]
     fn sizing_admits_last_indices_and_charges_all_live_buffers() {
         assert_eq!(
             circle_shape(1 << 23, 1 << 23, (2 * (1 << 23) - 1) * 4),
