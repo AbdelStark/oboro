@@ -1110,30 +1110,6 @@ fn decode_rounding_prefix<R>(
     ))
 }
 
-/// Expands `(P, R)` served BF16 rows into contiguous `P * R*` rows (padding `o in R..R*` with
-/// canonical zero `+0`, matching zero-padded rows in the registered weight matrix `A`).
-fn expand_served_for_tile(
-    served_outputs: &[Vec<u16>],
-    rows: usize,
-    grids: &[Bf16DigitGrid],
-    weight_grid: Bf16DigitGrid,
-) -> (Vec<u16>, Vec<i32>, Vec<usize>) {
-    let r_pow2 = rows.next_power_of_two();
-    let total = served_outputs.len() * r_pow2;
-    let mut flat_words = Vec::with_capacity(total);
-    let mut e0s = Vec::with_capacity(total);
-    let mut s_ps = Vec::with_capacity(total);
-    for (row, &grid) in served_outputs.iter().zip(grids) {
-        let e0 = weight_grid.exponent() + grid.exponent();
-        let s_p = weight_grid.len() + grid.len() - 1;
-        flat_words.extend_from_slice(row);
-        flat_words.resize(flat_words.len() + (r_pow2 - rows), 0x0000);
-        e0s.resize(e0s.len() + r_pow2, e0);
-        s_ps.resize(s_ps.len() + r_pow2, s_p);
-    }
-    (flat_words, e0s, s_ps)
-}
-
 /// One cohort slice of a multi-cohort Stage A session tile statement (up to 32 positions).
 pub struct SuccinctSessionCohort<'a, Y = Vec<u16>, D = Vec<i32>> {
     pub context: PublicProjectionContext,
@@ -1624,13 +1600,12 @@ impl Bf16ProjectionAnchor {
             ));
         }
 
-        let (flat_words, e0s, s_ps) =
-            expand_served_for_tile(served_outputs, self.rows, grids, self.weight_grid);
-        let oracle = PublicServedOutputOracle::from_served_words(
-            &flat_words,
-            &e0s,
+        let oracle = PublicServedOutputOracle::from_projection_rows(
+            served_outputs,
+            self.rows,
+            grids,
+            self.weight_grid,
             self.k,
-            &s_ps,
             rounding_proof.u_limbs,
             rounding_proof.carry_depth,
         )?;

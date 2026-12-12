@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "kind": "public_bf16_served_replay_first_pass",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "date_utc": "2026-12-12",
+  "node": "agent-dev-01",
+  "cpu": "AMD EPYC-Milan",
+  "cpus": 16,
+  "gpu": null,
+  "job_id": null,
+  "control_commit": "5928da4f7c0450bd768cb4448a1d4dcf99514d0a",
+  "commit": "79cc74a841b279647bf275d68cbd6d9791c1e6fa",
+  "scope": "Measure the public two-pass receiver through its first opening request. The synthetic source deliberately omits that opening. No proof acceptance, GPU timing or end-to-end speed claim.",
+  "method": [
+    "Use rustc 1.100.1, release profile, offline locked dependencies and -C target-cpu=native. Enable verifier-only,simd-sha512,parallel-reply with default features disabled on both revisions.",
+    "From the zero_reply_fixture registry and authenticated zero embedding in the public BF16 model tests, generate requests with 33,33,32,31,16 prompt zeros respectively and one output zero each. Cache the canonical all-zero OBRY v2 frame for each tile height and group length before timing. Each source read clones the corresponding frame.",
+    "Time verify_windowed_session through the first missing opening. Assert seven sources finished, two passes opened the exact same seven groups in the expected request order, one opening was requested and it failed with the expected missing receipt error. Read process VmHWM from /proc/self/status in KiB.",
+    "Use one fresh process per trial and take each median over all four samples."
+  ],
+  "log_sha256": "6045e1482482b3c287c106134559b1e0618ffcfa701925400d6d8f8c5dd0cacc",
+  "trials": "ABBA BAAB, A control, B candidate",
+  "control": {
+    "wall_ms": [
+      4626.295,
+      4532.867,
+      4510.013,
+      4530.873
+    ],
+    "process_peak_kib": [
+      394336,
+      394208,
+      394284,
+      394108
+    ],
+    "median_ms": 4531.87,
+    "median_peak_kib": 394246
+  },
+  "candidate": {
+    "wall_ms": [
+      1339.034,
+      1305.203,
+      1303.616,
+      1311.854
+    ],
+    "process_peak_kib": [
+      838944,
+      839072,
+      839968,
+      838432
+    ],
+    "median_ms": 1308.5285,
+    "median_peak_kib": 839008
+  },
+  "median_ratio": 3.4633,
+  "median_peak_increase_mib": 434.34
+}

@@ -291,3 +291,39 @@ Durable, measured facts only. Each one gives its source: a measurement file, a j
   plus the 22-bit multiplier. A shifted endpoint with at most ten bits
   has no missing low part when the shift beats the cutoff. Otherwise
   it already fits. Subtract the open-endpoint unit before shifting.
+
+- On 2026-12-12 the available Lucid SXM was h100-sxm-1. Job 2037
+  authenticated the four published shards and tokenizer, and checked
+  PyTorch 2.6.0+cu124, NumPy 2.1.3 and safetensors 0.5.3 on Hopper.
+  The host uses GCC 15. Compile CUDA 12.8.93 with GCC 13 in Apptainer.
+  The node's /tmp and /mnt/jobtmp are tmpfs. For durability use the
+  allocated Ceph scratch directory and keep captures on /dev/shm.
+  Ceph lacks the local block counter used by the sampler. A reported
+  zero there does not measure storage traffic. Compare arms in one job.
+- The generator already loads the KV oracle as `gen.kv`. RMSNorm takes
+  a batch dimension. Keep the device test traceback in batch logs.
+
+- At 2²¹ rows, per-worker BF16 descriptor buffers plus concatenation and
+  replicated grids cost more than resolving a checked BF16 word once in
+  the selector loop on EPYC-Milan. The time fell from 45.95 to 8.07 ms.
+  Even a cell with zero selector weight must be checked. Interior rows
+  outside the registered output height are live +0 cells on the current
+  grid. Only rows after all positions use the inactive CO dummy.
+
+### Independent causal replay
+
+Keep the OBRY reader on the calling thread. Replay each decoded group
+with its own reply's graph and join the workers before decoding the next
+group of that history. This kept non-Send readers usable and preserved
+the request order at the two-pass digest barrier. On the synthetic
+seven-group case, five histories used 839,008 KiB peak versus 394,246 KiB
+for serial replay. This excludes full receipt verification.
+
+### Verifying a frozen session independently
+
+A private hard link to each of the 161 published USTAR parts survives
+the job's release cleanup without making a second copy of the receipt.
+Retain the registry, request pins, positions and changed K registry too.
+Always copy a part before applying a tamper. CPU-only Slurm job 2048
+replayed the full 15,008,491,520-byte public receipt on the same host
+as job 2042. Both emitted the same 50,836,502-byte native report.

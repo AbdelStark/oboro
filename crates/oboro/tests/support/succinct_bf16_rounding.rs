@@ -2193,6 +2193,17 @@ mod end_to_end_nc {
         pinned.swap(0, 1);
         assert!(verify(&anchor, &pinned, obrs, obpo).is_err());
         pinned.swap(0, 1);
+        // Keep the pass-one pins in request order but feed another history's
+        // authentic frame to the second reply on the opening pass.
+        assert_ne!(pinned[0].obry, pinned[1].obry);
+        pinned[1].obry = pinned[0].obry;
+        assert!(matches!(
+            verify(&anchor, &pinned, obrs, obpo).err().as_deref(),
+            Some(OboroError::Verify(VerifyError::MalformedPayload {
+                reason: "OBRY v2 frame changed between Pass-1 replay and Pass-2 opening"
+            }))
+        ));
+        pinned[1].obry = &receipt.obry_frames[1];
         pinned[1].pinned_obry_digest[0] ^= 1;
         assert!(verify(&anchor, &pinned, obrs, obpo).is_err());
         pinned[1].pinned_obry_digest[0] ^= 1;

@@ -1,0 +1,196 @@
+{
+  "schema_version": 1,
+  "kind": "public_bf16_verifier_streaming_selectors",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "date_utc": "2026-12-12",
+  "node": "agent-dev-01",
+  "cpu": "AMD EPYC-Milan",
+  "cpus": 16,
+  "gpu": null,
+  "job_id": null,
+  "control_commit": "41e1b79996eba821e6099d0e87641c9b202317ba",
+  "commit": "ab8cde67427816435798726f629a09b902e02204",
+  "scope": "Receiver microbenchmark starting with decoded BF16 rows. Includes cell construction, selector evaluation and release. Excludes parsing, hashing, graph execution and openings. No GPU score or session timing.",
+  "fixture": "docs/measurements/llama31-8b-layer0-q/served-after-rmsnorm.bf16",
+  "fixture_sha512": "92da97362ed44d4900f60ff2d9ab7a848124f1ab535b27fefbb3a28c434323f68ab2a6cfd1be7b516b37e638f2da80b6a05fb68a6296c11b26c414bc27e658df",
+  "method": [
+    "Build oboro-ir and oboro-core in release mode, offline and locked, using rustc 1.100.1 and -C target-cpu=native. Link one standalone caller per revision with rustc --edition=2021 -O -C target-cpu=native. Run each trial in a fresh process at niceness 10.",
+    "Read the fixture as little-endian u16. For position p and output i use fixture[(i + 113*p) % 4096]. Set K=4096, weight grid (-26,4), activation grid (-22 - p%9,4 + p%2), five residual limbs and depth 12. The input is synthetic.",
+    "Set d = log2(next_power_of_two(positions * next_power_of_two(rows))). Use scalar from crates/oboro-ir/src/native_fp/carry_collapse/sumcheck/selectors/tests.rs. Coordinate i of point j is scalar(j*d+i). Set z = scalar(4*d).",
+    "Within each timed repeat, black-box the rows and grids. The control builds the three arrays as in expand_served_for_tile, calls from_served_words, frees those arrays and evaluates the oracle. The candidate calls from_projection_rows and evaluates the oracle. Both black-box the result. Divide elapsed nanoseconds by repeats.",
+    "Hash canonical little-endian Ext16 values v_l, eq_live, h_dtop, h_aux, h_co, h_cc, h_oo, m_top_minus_one_at_lut16, then h_ge_u and h_lt_u with SHA-512. All trials in each case must match. Read process VmHWM from /proc/self/status in KiB.",
+    "In case order, run control, candidate, candidate, control. Repeat the first case once more at the end. Use medians across trials, including the slowest sample."
+  ],
+  "trial_log_sha256": "92dbb198821df756809a84f59cb9d05e024325383a6b4c24aa58d770c4ad7abc",
+  "cases": [
+    {
+      "rows": 4096,
+      "positions": 512,
+      "repeats_per_trial": 10,
+      "selector_sha512": "7a946b5b1d98051ba51be64928366d6a89f8acc70b114cdcf5f35024a390958403c6cc5202432eb9968e416eaa81c7ce05f62c1a429a19f3012bb01c868212c6",
+      "control": {
+        "ns_per_call": [
+          46500317,
+          46014967,
+          45829577,
+          45882227
+        ],
+        "process_peak_kib": [
+          134868,
+          134712,
+          137784,
+          134492
+        ],
+        "median_ns": 45948597.0,
+        "median_peak_kib": 134790.0
+      },
+      "candidate": {
+        "ns_per_call": [
+          8069228,
+          8079346,
+          10842262,
+          8068745
+        ],
+        "process_peak_kib": [
+          8428,
+          8436,
+          8476,
+          8476
+        ],
+        "median_ns": 8074287.0,
+        "median_peak_kib": 8456.0
+      },
+      "median_time_ratio": 5.691,
+      "median_peak_reduction_mib": 123.373
+    },
+    {
+      "rows": 3584,
+      "positions": 466,
+      "repeats_per_trial": 10,
+      "selector_sha512": "9316fb5de93d458743cd0f0181a82dce6fe048e1734afa6f81641324aada2aaa33301245275fed99d631f3b18cbbbd18860f254b3f16555f09431a31c4b48988",
+      "control": {
+        "ns_per_call": [
+          44737873,
+          44305271
+        ],
+        "process_peak_kib": [
+          127344,
+          127408
+        ],
+        "median_ns": 44521572.0,
+        "median_peak_kib": 127376.0
+      },
+      "candidate": {
+        "ns_per_call": [
+          7521618,
+          7600165
+        ],
+        "process_peak_kib": [
+          7624,
+          7604
+        ],
+        "median_ns": 7560891.5,
+        "median_peak_kib": 7614.0
+      },
+      "median_time_ratio": 5.888,
+      "median_peak_reduction_mib": 116.955
+    },
+    {
+      "rows": 128,
+      "positions": 32,
+      "repeats_per_trial": 40,
+      "selector_sha512": "303bed7aa76820be068f1a7887ee918f31478bed14b5d09335bc3982adaee07ea73b63414f9563f15937ed76ca6c961eb9df4465c792b09364f022ffd336d99c",
+      "control": {
+        "ns_per_call": [
+          605184,
+          604947
+        ],
+        "process_peak_kib": [
+          3052,
+          3076
+        ],
+        "median_ns": 605065.5,
+        "median_peak_kib": 3064.0
+      },
+      "candidate": {
+        "ns_per_call": [
+          398308,
+          400896
+        ],
+        "process_peak_kib": [
+          2412,
+          2440
+        ],
+        "median_ns": 399602.0,
+        "median_peak_kib": 2426.0
+      },
+      "median_time_ratio": 1.514,
+      "median_peak_reduction_mib": 0.623
+    },
+    {
+      "rows": 128,
+      "positions": 256,
+      "repeats_per_trial": 32,
+      "selector_sha512": "b30b5fba102666e7a3d67ff0bca3d08822b63c48885edcc3ece1a7380a19066cbbfe9f2fa55299838549134edd78c3e36c78e99e42fb620b65c5f6cd837ea700",
+      "control": {
+        "ns_per_call": [
+          1412657,
+          1367275
+        ],
+        "process_peak_kib": [
+          7624,
+          7020
+        ],
+        "median_ns": 1389966.0,
+        "median_peak_kib": 7322.0
+      },
+      "candidate": {
+        "ns_per_call": [
+          582842,
+          558297
+        ],
+        "process_peak_kib": [
+          2988,
+          2972
+        ],
+        "median_ns": 570569.5,
+        "median_peak_kib": 2980.0
+      },
+      "median_time_ratio": 2.436,
+      "median_peak_reduction_mib": 4.24
+    },
+    {
+      "rows": 1024,
+      "positions": 1537,
+      "repeats_per_trial": 10,
+      "selector_sha512": "b6d78eb325927df22b649ebf9476091632ee58a57ffe44df4a133567132b25acc0f4b7e690ac6909b9e99aa6417b99a5200179fb475a16fe2d1669cec408341e",
+      "control": {
+        "ns_per_call": [
+          43921618,
+          44165794
+        ],
+        "process_peak_kib": [
+          114500,
+          114416
+        ],
+        "median_ns": 44043706.0,
+        "median_peak_kib": 114458.0
+      },
+      "candidate": {
+        "ns_per_call": [
+          8037338,
+          8073858
+        ],
+        "process_peak_kib": [
+          7492,
+          7496
+        ],
+        "median_ns": 8055598.0,
+        "median_peak_kib": 7494.0
+      },
+      "median_time_ratio": 5.467,
+      "median_peak_reduction_mib": 104.457
+    }
+  ]
+}
