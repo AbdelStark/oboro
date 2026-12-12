@@ -1,4 +1,4 @@
-//! RFC-0017. Balanced lookup windows share one weight opening and one
+//! RFC-0017 / RFC-0018. Balanced lookup windows share one weight opening and one
 //! salted witness opening. The receiver derives both shapes locally.
 
 use super::*;
@@ -6,10 +6,14 @@ use oboro_core::transcript::QromWorldBBudget;
 #[cfg(feature = "proving")]
 use oboro_ir::native_fp::carry_collapse::prove_windowed_bf16_rounding;
 use oboro_ir::native_fp::carry_collapse::{
-    verify_windowed_bf16_rounding, CellMleEvals, WindowedRoundingOpening, WindowedRoundingProof,
-    MAX_ROUNDING_WINDOWS,
+    verify_windowed_bf16_rounding, CellMleEvals, ProductLayer, ProductProof,
+    WindowedRoundingOpening, WindowedRoundingProof, MAX_ROUNDING_WINDOWS,
 };
 use std::ops::Range;
+
+const OBRS_VERSION: u8 = 4;
+type SessionProof = WindowedRoundingProof<ProductProof>;
+type WindowProof = SuccinctRoundingProof<ProductProof>;
 
 /// Union bound for authenticated public tiles, including both uncertified PCSes.
 /// One p^-12 unit covers the < 2^30 / p^16 algebraic error of each window.
@@ -126,11 +130,7 @@ impl Stack {
 
     // OBRS contains the algebraic blocks and the witness PCS. The weight
     // opening has its own frame and is checked separately by the PCS codec.
-    fn check_blocks(
-        &self,
-        proof: &WindowedRoundingProof,
-        limits: &WireLimits,
-    ) -> Result<(), OboroError> {
+    fn check_blocks(&self, proof: &SessionProof, limits: &WireLimits) -> Result<(), OboroError> {
         let mut blocks = self.levels.len() - 1;
         for p in &proof.windows {
             let max = usize::from(limits.max_sumcheck_rounds);
@@ -180,7 +180,7 @@ impl Stack {
                 bytes.extend_from_slice(&v.to_le_bytes());
             }
         }
-        tr.absorb_bytes(b"rfc0017-stacked-witness", &bytes)?;
+        tr.absorb_bytes(b"rfc0018-stacked-witness", &bytes)?;
         Ok(tr)
     }
 
@@ -223,10 +223,54 @@ impl Stack {
 }
 
 #[cfg(feature = "proving")]
+fn write_product(proof: &ProductProof, out: &mut Vec<u8>) -> Result<(), OboroError> {
+    if proof.layers.len() > MAX_LOOKUP_PARTITION_SIZE.ilog2() as usize {
+        return Err(invalid("range product depth exceeds lookup cap"));
+    }
+    out.push(proof.layers.len() as u8);
+    write_ext16_packed31(proof.root, out);
+    for (d, layer) in proof.layers.iter().enumerate() {
+        if layer.rounds.len() != d {
+            return Err(invalid("range product round count differs from depth"));
+        }
+        for &[x, y] in layer.rounds.iter().chain([&layer.children]) {
+            write_ext16_packed31(x, out);
+            write_ext16_packed31(y, out);
+        }
+    }
+    Ok(())
+}
+
+fn read_product(cur: &mut WireCursor<'_>, len: usize) -> Result<ProductProof, OboroError> {
+    let h = usize::from(cur.read_u8()?);
+    if !len.is_power_of_two()
+        || len > MAX_LOOKUP_PARTITION_SIZE
+        || h != len.ilog2() as usize
+        || cur.remaining() < (1 + h * (h + 1)) * EXT16_PACKED_BYTES
+    {
+        return Err(invalid("invalid or truncated range product"));
+    }
+    let root = read_ext16_packed31(cur)?;
+    let mut layers = Vec::with_capacity(h);
+    let mut pair = || Ok::<_, OboroError>([read_ext16_packed31(cur)?, read_ext16_packed31(cur)?]);
+    for d in 0..h {
+        let mut rounds = Vec::with_capacity(d);
+        for _ in 0..d {
+            rounds.push(pair()?);
+        }
+        layers.push(ProductLayer {
+            rounds,
+            children: pair()?,
+        });
+    }
+    Ok(ProductProof { root, layers })
+}
+
+#[cfg(feature = "proving")]
 fn encode_obrs(
     log_window: u8,
     flags: RegimeFlags,
-    proof: &WindowedRoundingProof,
+    proof: &SessionProof,
     stack: &Stack,
     pcs: &PublicRecursiveProof<F>,
     limits: &WireLimits,
@@ -237,13 +281,13 @@ fn encode_obrs(
     for (p, &v) in proof.windows.iter().zip(&proof.weight_values) {
         let start = HEADER_BYTES + payload.len() + 4;
         check_size(start, cap)?;
-        let record = encode_rounding_prefix(p, v, flags, cap - start)?;
+        let record = encode_rounding_prefix(p, v, flags, cap - start, write_product)?;
         check_size(start + record.len(), cap)?;
         payload.extend_from_slice(&(record.len() as u32).to_le_bytes());
         payload.extend_from_slice(&record);
     }
     finish_obrs(
-        3,
+        OBRS_VERSION,
         payload,
         &stack.levels,
         &stack.ids,
@@ -258,12 +302,12 @@ fn read_records<'a>(
     ranges: &[Range<usize>],
     anchor: &Bf16ProjectionAnchor,
     flags: RegimeFlags,
-) -> Result<(WindowedRoundingProof, &'a [u8]), OboroError> {
+) -> Result<(SessionProof, &'a [u8]), OboroError> {
     if usize::from(cur.read_u8()?) != ranges.len()
         || cur.read_u8()? != flags.bits()
         || cur.read_u8()? != 0
     {
-        return Err(invalid("OBRS v3 partition or flags disagree with session"));
+        return Err(invalid("OBRS v4 partition or flags disagree with session"));
     }
     let mut windows = Vec::with_capacity(ranges.len());
     let mut weight_values = Vec::with_capacity(ranges.len());
@@ -271,16 +315,16 @@ fn read_records<'a>(
     for r in ranges {
         let len = cur.read_u32()? as usize;
         let mut record = WireCursor::new(cur.read_exact(len)?);
-        let (f, value, p) = decode_rounding_prefix(&mut record)?;
+        let (f, value, p) = decode_rounding_prefix(&mut record, read_product)?;
         record.ensure_empty(None)?;
         if flags != f
             || p.live_rows != stride * r.len()
             || p.k_width != anchor.k
             || windows
                 .first()
-                .is_some_and(|first: &SuccinctRoundingProof| first.wit_root != p.wit_root)
+                .is_some_and(|first: &WindowProof| first.wit_root != p.wit_root)
         {
-            return Err(invalid("inconsistent OBRS v3 window"));
+            return Err(invalid("inconsistent OBRS v4 window"));
         }
         windows.push(p);
         weight_values.push(value);
@@ -397,7 +441,7 @@ fn weight_transcript(
         value,
         flags,
     )?;
-    tr.absorb_bytes(b"rfc0017-weight-opening", &[])?;
+    tr.absorb_bytes(b"rfc0018-weight-opening", &[])?;
     Ok(tr)
 }
 
@@ -416,7 +460,7 @@ struct ServedWindow<'a> {
     anchor: &'a Bf16ProjectionAnchor,
     served: &'a [Vec<u16>],
     grids: &'a [Bf16DigitGrid],
-    proof: &'a SuccinctRoundingProof,
+    proof: &'a WindowProof,
 }
 
 impl RoundingOutputOracle for ServedWindow<'_> {
@@ -468,7 +512,7 @@ pub fn split_windowed_opening<'a>(
         return Err(invalid("truncated windowed opening"));
     }
     let (r, p) = bytes.split_at(HEADER_BYTES + payload as usize);
-    open_frame(r, OBRS_MAGIC, 3, cap)?;
+    open_frame(r, OBRS_MAGIC, OBRS_VERSION, cap)?;
     open_frame(p, OBPO_MAGIC, 3, cap)?;
     Ok((r, p))
 }
@@ -637,7 +681,7 @@ impl Bf16ProjectionAnchor {
     ) -> Result<WindowedBudget, OboroError> {
         let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
         super::super::wire::check_size(obrs.len().saturating_add(obpo.len()), cap)?;
-        let mut cur = open_frame(obrs, OBRS_MAGIC, 3, cap)?;
+        let mut cur = open_frame(obrs, OBRS_MAGIC, OBRS_VERSION, cap)?;
         let log_window = cur.read_u8()?;
         let mut wcur = open_frame(obpo, OBPO_MAGIC, 3, cap)?;
         let weight_body = wcur.read_exact(wcur.remaining())?;

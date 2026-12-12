@@ -290,7 +290,7 @@ class WindowedControlsTests(unittest.TestCase):
             return len(data).to_bytes(4, "little") + data
 
         def frame(magic, data):
-            return magic + b"\x03\0\0\0" + len(data).to_bytes(8, "little") + data
+            return magic + (4 if magic == b"OBRS" else 3).to_bytes(4, "little") + len(data).to_bytes(8, "little") + data
 
         body = b"\x15\x02\x01\0" + blob(b"aaa") + blob(b"bb") + blob(b"cccc")
         pair = frame(b"OBRS", body) + frame(b"OBPO", b"ddddd")

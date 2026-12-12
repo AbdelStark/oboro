@@ -1,4 +1,4 @@
-//! Stage A two-pass succinct session verifier for Llama 3.1 8B (`OBRY` v2 + `OBRS` v2/v3 +
+//! Stage A two-pass succinct session verifier for Llama 3.1 8B (`OBRY` v2 + `OBRS` v2/v4 +
 //! `OBPO` v3, RFC-0015 and RFC-0017), eliminating per-output `OBPC` diagonal frames from session receipts.
 //!
 //! - **Pass 1 (Causal graph replay)**: Streams canonical `OBRY` v2 served BF16 outputs per
@@ -120,7 +120,7 @@ impl ModelRegistry {
     }
 
     /// Replay one public session from pinned served outputs. Each indexed
-    /// opening must contain exactly an OBRS v3 and its bound OBPO v3.
+    /// opening must contain exactly an OBRS v4 and its bound OBPO v3.
     pub fn verify_windowed_session<S: SingletonReceipts>(
         &self,
         replies: &[SessionReply],

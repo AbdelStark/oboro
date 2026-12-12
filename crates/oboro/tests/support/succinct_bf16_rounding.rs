@@ -1889,7 +1889,12 @@ mod end_to_end_nc {
             1
         );
         assert!(verify(&anchor, &pinned, obrs, &single.obpo).is_err());
+        assert_eq!(single.obrs[4], 4);
         let mut downgrade = single.obrs.clone();
+        for version in [1, 2, 3, 5] {
+            downgrade[4] = version;
+            assert!(verify(&anchor, &pinned, &downgrade, &single.obpo).is_err());
+        }
         downgrade[4] = 2;
         assert!(
             oboro::public_bf16_projection::succinct::decode_obrs_v2(&downgrade, &limits).is_err()
@@ -1983,7 +1988,7 @@ fn nc26_1_window_claim_shifts_and_late_fold_messages_rejected() {
         },
     )
     .unwrap();
-    let verify = |p: &[SuccinctRoundingProof], v: &[F]| {
+    let verify = |p: &[SuccinctRoundingProof<ProductProof>], v: &[F]| {
         verify_windowed_bf16_rounding(&mut tr(), p, v, &refs)
     };
     let p = proof.windows;

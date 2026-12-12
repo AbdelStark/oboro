@@ -844,8 +844,13 @@ pub fn encode_obrs_v2(
     wit_pcs: &PublicRecursiveProof<F>,
     limits: &WireLimits,
 ) -> Result<Vec<u8>, OboroError> {
-    let payload =
-        encode_rounding_prefix(proof, v_w, flags, limits.max_obp_bytes.min(MAX_FRAME_BYTES))?;
+    let payload = encode_rounding_prefix(
+        proof,
+        v_w,
+        flags,
+        limits.max_obp_bytes.min(MAX_FRAME_BYTES),
+        write_gkr_packed31,
+    )?;
     finish_obrs(
         2,
         payload,
@@ -858,11 +863,12 @@ pub fn encode_obrs_v2(
 }
 
 #[cfg(feature = "proving")]
-fn encode_rounding_prefix(
-    proof: &SuccinctRoundingProof,
+fn encode_rounding_prefix<R>(
+    proof: &SuccinctRoundingProof<R>,
     v_w: F,
     flags: RegimeFlags,
     cap: usize,
+    write_tree: impl Fn(&R, &mut Vec<u8>) -> Result<(), OboroError>,
 ) -> Result<Vec<u8>, OboroError> {
     if flags.contains(RegimeFlags::ZK_TV0) {
         return Err(VerifyError::ConfidentialProfileUnavailable.into());
@@ -874,7 +880,7 @@ fn encode_rounding_prefix(
         || proof.col_evals_at_lut16.len() > max_cols
         || proof.col_evals_at_lut14.len() > max_cols
     {
-        return Err(invalid("OBRS v2 algebraic vector count exceeds wire bound"));
+        return Err(invalid("OBRS algebraic vector count exceeds wire bound"));
     }
     let mut payload = vec![
         proof.regime as u8,
@@ -916,11 +922,11 @@ fn encode_rounding_prefix(
             write_ext16_packed31(v, &mut payload);
         }
     }
-    write_gkr_packed31(&proof.range16_gkr, &mut payload)?;
+    write_tree(&proof.range16_gkr, &mut payload)?;
     match &proof.range14_gkr {
         Some(gkr14) => {
             payload.push(1);
-            write_gkr_packed31(gkr14, &mut payload)?;
+            write_tree(gkr14, &mut payload)?;
         }
         None => payload.push(0),
     }
@@ -980,7 +986,7 @@ pub fn decode_obrs_v2<'a>(
 ) -> Result<(RegimeFlags, F, SuccinctRoundingProof, &'a [u8]), OboroError> {
     let cap = limits.max_obp_bytes.min(MAX_FRAME_BYTES);
     let mut cur = open_frame(bytes, OBRS_MAGIC, 2, cap)?;
-    let (flags, v_w, proof) = decode_rounding_prefix(&mut cur)?;
+    let (flags, v_w, proof) = decode_rounding_prefix(&mut cur, |c, _| read_gkr_packed31(c))?;
     Ok((flags, v_w, proof, read_pcs_body(cur)?))
 }
 
@@ -997,11 +1003,12 @@ fn read_pcs_body(mut cur: WireCursor<'_>) -> Result<&[u8], OboroError> {
     Ok(pcs_body)
 }
 
-fn decode_rounding_prefix(
+fn decode_rounding_prefix<R>(
     cur: &mut WireCursor<'_>,
-) -> Result<(RegimeFlags, F, SuccinctRoundingProof), OboroError> {
+    read_tree: impl Fn(&mut WireCursor<'_>, usize) -> Result<R, OboroError>,
+) -> Result<(RegimeFlags, F, SuccinctRoundingProof<R>), OboroError> {
     let regime = CarryRegime::from_u8(cur.read_u8()?)
-        .ok_or_else(|| invalid("unknown OBRS v2 carry regime byte"))?;
+        .ok_or_else(|| invalid("unknown OBRS carry regime byte"))?;
     let carry_depth = usize::from(cur.read_u8()?);
     let u_limbs = usize::from(cur.read_u8()?);
     let raw_flags = cur.read_u8()?;
@@ -1012,9 +1019,9 @@ fn decode_rounding_prefix(
     }
     let live_rows = cur.read_u32()? as usize;
     let k_width = cur.read_u32()? as usize;
-    regime.lookup_lengths(live_rows, carry_depth, u_limbs)?;
+    let (n16, n14) = regime.lookup_lengths(live_rows, carry_depth, u_limbs)?;
     if !(1..=MAX_NATIVE_DOT_LEN).contains(&k_width) {
-        return Err(invalid("OBRS v2 k_width outside 1..=16384"));
+        return Err(invalid("OBRS k_width outside 1..=16384"));
     }
     let wit_root = cur.read_digest512()?;
     let mu_stack_root = cur.read_digest512()?;
@@ -1027,7 +1034,7 @@ fn decode_rounding_prefix(
     let unified_len = usize::from(cur.read_u8()?);
     if unified_len > 30 || cur.remaining() < unified_len.saturating_mul(4 * EXT16_PACKED_BYTES) {
         return Err(invalid(
-            "OBRS v2 unified sumcheck depth exceeds 30 or remaining bytes",
+            "OBRS unified sumcheck depth exceeds 30 or remaining bytes",
         ));
     }
     let mut unified_rounds = Vec::with_capacity(unified_len);
@@ -1043,7 +1050,7 @@ fn decode_rounding_prefix(
         let len = usize::from(cur.read_u8()?);
         if len > max_len || cur.remaining() < len.saturating_mul(EXT16_PACKED_BYTES) {
             return Err(invalid(
-                "OBRS v2 scalar vector exceeds bound or remaining bytes",
+                "OBRS scalar vector exceeds bound or remaining bytes",
             ));
         }
         let mut out = Vec::with_capacity(len);
@@ -1055,19 +1062,19 @@ fn decode_rounding_prefix(
     let max_cols = MAX_WITNESS_COLS;
     let col_evals_at_s = read_vec_f31(cur, max_cols)?;
     let col_evals_at_lut16 = read_vec_f31(cur, max_cols)?;
-    let range16_gkr = read_gkr_packed31(cur)?;
+    let range16_gkr = read_tree(cur, n16)?;
     let has_r14 = cur.read_u8()?;
     let range14_gkr = match has_r14 {
         0 => None,
-        1 => Some(read_gkr_packed31(cur)?),
-        _ => return Err(invalid("invalid OBRS v2 range14 presence tag")),
+        1 => Some(read_tree(cur, n14)?),
+        _ => return Err(invalid("invalid OBRS range14 presence tag")),
     };
     let col_evals_at_lut14 = read_vec_f31(cur, max_cols)?;
 
     let fold_len = usize::from(cur.read_u8()?);
     if fold_len > 30 || cur.remaining() < fold_len.saturating_mul(3 * EXT16_PACKED_BYTES) {
         return Err(invalid(
-            "OBRS v2 fold sumcheck depth exceeds 30 or remaining bytes",
+            "OBRS fold sumcheck depth exceeds 30 or remaining bytes",
         ));
     }
     let mut fold_rounds = Vec::with_capacity(fold_len);
