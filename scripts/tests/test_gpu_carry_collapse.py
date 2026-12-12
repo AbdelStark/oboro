@@ -64,7 +64,7 @@ HARNESS_CPP = r"""
 #define __device__
 #define __forceinline__ inline
 #define __shared__ static
-#define __launch_bounds__(n)
+#define __launch_bounds__(...)
 
 struct uint3 { unsigned x, y, z; };
 static uint3 blockIdx, blockDim, threadIdx, gridDim;

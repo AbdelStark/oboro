@@ -256,7 +256,6 @@ __device__ __forceinline__ void gemv_impl(const uint32_t* challenge, const int8_
 
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 900
     const uint64_t desc_a = descriptor(a_tile);
-    const uint64_t desc_b[3] = {descriptor(b[0]), descriptor(b[1]), descriptor(b[2])};
 #endif
     int32_t accum[32] = {};
 
@@ -349,7 +348,7 @@ __device__ __forceinline__ void gemv_impl(const uint32_t* challenge, const int8_
 #endif
             __syncthreads();
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 900
-            wgmma_issue(accum, desc_a, desc_b[cur_slot]);
+            wgmma_issue(accum, desc_a, descriptor(b[cur_slot]));
             wgmma_wait(accum);
 #else
             accumulate_tile_mma(accum, a_tile, b[cur_slot]);
@@ -473,10 +472,6 @@ void oboro_gemm_sm90(const uint8_t* lanes, const int8_t* weights, int32_t* out,
     __shared__ __align__(16) uint8_t b[3][64 * 32];
     const unsigned tid = threadIdx.x;
     const unsigned row_base = 64 * blockIdx.x, lane_base = 64 * blockIdx.y;
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 900
-    const uint64_t desc_a[3] = {descriptor(a[0]), descriptor(a[1]), descriptor(a[2])};
-    const uint64_t desc_b[3] = {descriptor(b[0]), descriptor(b[1]), descriptor(b[2])};
-#endif
     int32_t accum[32] = {};
 
     // Thread t owns K bytes [16h, 16h + 16) of tile row t / 2, with h = t % 2.
@@ -522,7 +517,7 @@ void oboro_gemm_sm90(const uint8_t* lanes, const int8_t* weights, int32_t* out,
 #endif
             __syncthreads();
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 900
-            wgmma_issue(accum, desc_a[cur_slot], desc_b[cur_slot]);
+            wgmma_issue(accum, descriptor(a[cur_slot]), descriptor(b[cur_slot]));
             wgmma_wait(accum);
 #else
             accumulate_tile_mma(accum, a[cur_slot], b[cur_slot]);

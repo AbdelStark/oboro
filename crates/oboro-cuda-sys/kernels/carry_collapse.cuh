@@ -167,8 +167,8 @@ __device__ __forceinline__ bool u640_from_shifted_u64(uint64_t val, uint32_t shi
     if (hi != 0ULL && widx + 1u >= 10u) return false;
 #pragma unroll
     for (int i = 0; i < 10; ++i) {
-        if ((uint32_t)i == widx) out.w[i] = lo;
-        else if ((uint32_t)i == widx + 1u) out.w[i] = hi;
+        // Assign every limb once so nvcc keeps it in a register.
+        out.w[i] = (uint32_t)i == widx ? lo : ((uint32_t)i == widx + 1u ? hi : 0ULL);
     }
     return true;
 }
@@ -590,7 +590,8 @@ __device__ __forceinline__ uint32_t resolve_and_check_cell(uint16_t word, int32_
 //   [2] max_tight_carry_depth (max(s + 2) over nonzero carries q_s, or 0)
 //   [3] status_flags (bit 0 = FLAG_NEEDS_WIDE23, bits 1..7 = ERR_*)
 //   [4] max_fixed_carry_depth (max row_min_depth)
-extern "C" __global__ __launch_bounds__(128)
+// Target two resident CTAs so ptxas can keep U640 temporaries in registers.
+extern "C" __global__ __launch_bounds__(128, 2)
 void oboro_carry_collapse_sm90(const int32_t* diagonals,
                                const int32_t* e0_per_row,
                                const uint16_t* served_words_in,
