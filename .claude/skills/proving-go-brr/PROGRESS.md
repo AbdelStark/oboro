@@ -825,3 +825,17 @@ rounding as before. Predict ≥25% faster decode attention at n ≥ 512,
 subject to zero spills, exact oracle parity at causal boundaries and
 all capture hashes. Revert a slower kernel. This is diagnostic work.
 DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Combined prompt capture and attention check
+
+The paired production prefill at 822c514 took 4.91 s vs 9.73 s at
+41e1b79. The attention microbench at c442e18 lowered the median for
+701 keys from 106.85 to 78.46 μs per layer. At that exact size the
+ceiling if the kernel disappeared would be 1.75 s over 511 × 32 calls.
+A constant 28 μs saving would give 0.46 s. Actual sizes vary.
+
+Predict at least 4 s lower wall time for the complete generator and
+under 24 s median internal time with both changes, the default 128
+prefill and no throughput trade against the capture checks. Run the
+complete five-request generator in balanced order and recheck all
+frozen pins. DerivedRoofline, measured_hardware_claims_permitted=false.
