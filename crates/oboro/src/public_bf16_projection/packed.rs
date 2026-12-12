@@ -466,7 +466,30 @@ pub(super) fn write(dst: &mut Vec<u8>, sums: &[i32], width: usize, budget: usize
                     let mut at = pack_low_bits_into(&mut packed, 1, vals, k_u32);
                     let (mut pending, mut used) = (0u64, 0u32);
                     let mut esc_written = 0usize;
-                    for &v in vals.iter() {
+                    let tail: &[u32] = if n_esc == 0 {
+                        // Each pair contributes two stop bits in at most 16 bits.
+                        let pair = |x: u32, y: u32| {
+                            let a = x >> k_u32;
+                            let len = a + (y >> k_u32) + 2;
+                            ((1u64 << a) | (1u64 << (len - 1)), len)
+                        };
+                        let quads = vals.chunks_exact(4);
+                        let tail = quads.remainder();
+                        for q in quads {
+                            let (lo, l) = pair(q[0], q[1]);
+                            let (hi, h) = pair(q[2], q[3]);
+                            pending |= (lo | (hi << l)) << used;
+                            used += l + h;
+                            packed[at..at + 8].copy_from_slice(&pending.to_le_bytes());
+                            at += (used >> 3) as usize;
+                            pending >>= used & !7;
+                            used &= 7;
+                        }
+                        tail
+                    } else {
+                        vals
+                    };
+                    for &v in tail {
                         let q = v >> k_u32;
                         if q < RICE_Q_ESC {
                             pending |= 1u64 << (used + q);

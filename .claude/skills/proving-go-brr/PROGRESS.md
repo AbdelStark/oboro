@@ -831,3 +831,15 @@ Rice blocks per pass, 24,658 contain no escapes. Group their unary
 codes in fours. At most 4 × 8 bits per group plus 7 pending bits fit
 in a u64. Predict at least a 10% total encoding cut versus the original
 writer. DerivedRoofline, measured_hardware_claims_permitted=false.
+
+- First grouped Rice trial. Six timed runs at each end on the M4 Max
+  and five on EPYC-Milan. The complete writer took about 19 ms versus
+  23 ms on the Mac and 32 ms versus 36 ms on Linux. Exact replay of all
+  ten original frames. CPU only. Repeat under a balanced schedule
+  before using any median.
+- Of 49,432 blocks in the first cohort, 5,729 are zero. Six passes
+  spent 15.68 ms of instrumented time preparing only those blocks.
+  Skip histogram work on these. Predict under 31 ms per cohort on
+  EPYC-Milan and less than 10% gain over grouped Rice. Require the
+  canonical v1 fallback at the exact byte budget on all-zero data.
+  DerivedRoofline, measured_hardware_claims_permitted=false.
