@@ -319,11 +319,8 @@ def main():
     # The captures, 28 GB, stay in memory and count against the job's --mem.
     # Override OBORO_SCRATCH_ROOT when running on a node with a small /dev/shm.
     scratch_root = Path(os.environ.get("OBORO_SCRATCH_ROOT", "/dev/shm"))
-    scratch = scratch_root / base.name
-    try:
-        run(a, base, scratch)
-    finally:
-        shutil.rmtree(scratch, ignore_errors=True)
+    with TemporaryDirectory(dir=scratch_root, prefix=base.name + "-") as scratch:
+        run(a, base, Path(scratch))
 
 
 def run(a, base, scratch):
