@@ -8,5 +8,23 @@
   "expected_controls": [
     "A failed clear or cleanup synchronization prevents allocator reuse of unconfirmed storage and keeps its HBM charge until confirmed context destruction.",
     "An out-of-range witness cell erases the output and prevents subsequent launches on that session. An arbitrary SHA-512 digest remains valid byte data."
-  ]
+  ],
+  "implementation": "c8820d107c8373b528047491ed45bae83c64cc46",
+  "node": "agent-dev-01",
+  "gpu": null,
+  "job_id": null,
+  "checks": [
+    {
+      "command": "OBORO_CUDA_ARCH=sm_90a cargo +1.80.0 test --offline --locked -p oboro-cuda-sys --lib",
+      "passed": 16,
+      "ignored_hardware": 1,
+      "control": "The driver rejects PRIME, erases the entire field download and retires the session. A digest containing only 0xff bytes passes."
+    },
+    {
+      "command": "python3 -B -m unittest -v scripts.tests.test_gpu_cp_async_arena scripts.tests.test_gpu_resident_gkr scripts.tests.test_cuda_portability",
+      "passed": 15,
+      "control": "The C driver mock injects failed clears, cleanup synchronization and scratch-slab setup and teardown. The new ticket.live assertion fails with the baseline driver and passes with the fix."
+    }
+  ],
+  "scope": "CPU tests and offline CUDA compilation only. Physical device behavior and timings remain unverified."
 }
