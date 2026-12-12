@@ -955,7 +955,9 @@ impl GpuKernelBackend for CudaKernelBackend {
         &self,
         input: crate::UnifiedInput<'_>,
     ) -> Result<Option<Box<dyn crate::UnifiedSession + '_>>, CudaError> {
+        let started = std::time::Instant::now();
         input.validate()?;
+        let validated = started.elapsed().as_micros();
         // Pack only live rows. All padding, equality tables and extension
         // witness tables are generated on the device.
         let mut cells = Redacted::new(reserved_vec(input.cells.len())?);
@@ -986,6 +988,7 @@ impl GpuKernelBackend for CudaKernelBackend {
             controls.push(input.linear[i]);
         }
         controls.push(input.bias);
+        let packed = started.elapsed().as_micros();
         let session = self
             .device
             .cc_unified_session(
@@ -996,6 +999,12 @@ impl GpuKernelBackend for CudaKernelBackend {
                 u,
             )
             .map_err(unified_error)?;
+        eprintln!(
+            "unified_build_us {} {} {}",
+            validated,
+            packed - validated,
+            started.elapsed().as_micros() - packed
+        );
         Ok(Some(Box::new(session)))
     }
 

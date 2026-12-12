@@ -72,7 +72,10 @@ impl RangeTree for ProductProof {
         let build_us = started.elapsed().as_micros();
         let root = engine.root();
         let mut layers = Vec::with_capacity(depth);
+        let mut layer_us = [0u64; 32];
+        let mut round_us = [0u64; 32];
         let leaf = descend(tr, lookup, root, depth, |point, prefix| {
+            let call = std::time::Instant::now();
             if prefix.is_empty() {
                 if !point.is_empty() {
                     engine.begin_layer(point)?;
@@ -86,10 +89,14 @@ impl RangeTree for ProductProof {
             let last = prefix.last().copied();
             if prefix.len() == point.len() {
                 layer.children = engine.children(last)?;
+                layer_us[point.len()] += call.elapsed().as_micros() as u64;
                 Ok(layer.children)
             } else {
                 let message = engine.round(last)?;
                 layer.rounds.push(message);
+                let elapsed = call.elapsed().as_micros() as u64;
+                layer_us[point.len()] += elapsed;
+                round_us[point.len() - prefix.len()] += elapsed;
                 Ok(message)
             }
         })?;
@@ -97,6 +104,11 @@ impl RangeTree for ProductProof {
             "tree_us {n} {live} {validate_us} {} {}",
             build_us - validate_us,
             started.elapsed().as_micros() - build_us
+        );
+        eprintln!(
+            "tree_depth_us {depth} {:?} {:?}",
+            &layer_us[..depth],
+            &round_us[..depth]
         );
         Ok((Self { root, layers }, leaf))
     }

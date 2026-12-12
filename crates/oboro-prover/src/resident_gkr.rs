@@ -95,6 +95,7 @@ impl RoundingProver for BackendRoundingProver<'_> {
         if witness.padded_rows < MIN_RESIDENT_QUERIES {
             return Ok(None);
         }
+        let started = std::time::Instant::now();
         let cells = witness
             .cells
             .get(..witness.live_rows)
@@ -121,12 +122,17 @@ impl RoundingProver for BackendRoundingProver<'_> {
             bias,
             u_limbs: witness.u_limbs,
         };
+        let cells_us = started.elapsed().as_micros();
         let Some(session) = self.0.unified_session(input).map_err(device_error)? else {
             return Ok(None);
         };
         Ok(Some(Box::new(Unified {
             session,
             limbs: witness.u_limbs,
+            cells_us,
+            init_us: started.elapsed().as_micros() - cells_us,
+            round_us: Vec::new(),
+            fold_us: Vec::new(),
         })))
     }
 
@@ -194,6 +200,10 @@ impl QuadEvaluator for Quad<'_> {
 struct Unified<'a> {
     session: Box<dyn UnifiedSession + 'a>,
     limbs: usize,
+    cells_us: u128,
+    init_us: u128,
+    round_us: Vec<u128>,
+    fold_us: Vec<u128>,
 }
 
 impl UnifiedEvaluator for Unified<'_> {
@@ -202,16 +212,31 @@ impl UnifiedEvaluator for Unified<'_> {
     }
 
     fn round(&mut self) -> Result<[[F; 3]; 5], IrError> {
-        self.session.round().map_err(device_error)
+        let started = std::time::Instant::now();
+        let result = self.session.round().map_err(device_error);
+        self.round_us.push(started.elapsed().as_micros());
+        result
     }
 
     fn fold(&mut self, r: F) -> Result<(), IrError> {
-        self.session.fold(r).map_err(device_error)
+        let started = std::time::Instant::now();
+        let result = self.session.fold(r).map_err(device_error);
+        self.fold_us.push(started.elapsed().as_micros());
+        result
     }
 
     fn terminal(&mut self) -> Result<CellMleEvals, IrError> {
         let v_l = self.v_l();
+        let started = std::time::Instant::now();
         let v = self.session.terminal().map_err(device_error)?;
+        eprintln!(
+            "unified_us {} {} {} {:?} {:?}",
+            self.cells_us,
+            self.init_us,
+            started.elapsed().as_micros(),
+            self.round_us,
+            self.fold_us
+        );
         if v.len() != 8 + 2 * self.limbs {
             return Err(invalid("wrong unified terminal extent"));
         }
