@@ -67,6 +67,32 @@ Done before this skill existed: full-reply issuance on the H100 went from 102.3 
 
 ## Next step
 
+### 2026-12-12 · Windowed public BF16 checkpoint
+
+- Resume with the opt-in `--windowed` arm at `070025e`. It emits OBRY v2,
+  OBRS v6 and OBPO v3. RFCs 0017–0020 document the transcript, range
+  products, schedules and signed exceptions. Keep the public and
+  confidential profiles separate. The original `reply` arm is the control.
+- The frozen CPU generation matched all 2,560 tokens and 5,115 position
+  records. The independent encoder at `9e550b9` gave 10,449,548,457 B
+  over 53,760 output frames. This excludes all openings and framing.
+  See `docs/measurements/obry-v2-slot-one-reference.json`. The v4
+  inventory projection is **not** a v6 release measurement.
+- The requested 10× thresholds are 14.725 GPU-s per reply and
+  15,845,739,520 B for all five replies versus job 10116. Neither is
+  verified. The best gated time remains 27.65 GPU-s per reply. The Lucid
+  cluster was unreachable. No new hardware score.
+- On a GPU node, run `scripts/brr/job.sh` with
+  `ARMS='--lanes 10;--windowed'` and pin the candidate revision. Require
+  exact captures, the frozen claims digest, independent acceptance and
+  every changed-weight and byte-tamper rejection before scoring.
+  For the CPU-only release check, run
+  `python3.12 -B scripts/brr/cpu_session.py MODEL PROMPTS.jsonl NEW_DIR`
+  with the pinned shards, frozen slot and fresh external scratch.
+  Reserve the next optimization pass for a separate PR.
+
+### Previous handoff
+
 **Offline CPU-surrogate swarm Rounds 1 and 2 complete (2026-12-11, `main` `8700be5`, 46 merged PRs: #243–#276 and #278–#289). Resume on GPU node here.**
 
 - **State.**
@@ -670,3 +696,13 @@ The skill's 100x rung remains open. All estimates below are
   DerivedRoofline with measured_hardware_claims_permitted=false.
   First-order bottlenecks remain device-side algebra and cross-device
   movement. No measured H100 share yet.
+- Checkpoint results before the follow-up. The corrected malformed
+  quadratic test passed host ASan and the Python debug allocator.
+  Full offline CI passed 11/11 at f83ee30 including Rust 1.80. Both
+  subsequent device changes passed the independent arithmetic review.
+  The Ext16 fold lowers modeled sectors from 10,143 to 770 per 128
+  outputs. Live-prefix uploads save a projected 167.25 GB for the
+  all-narrow inventory. Both estimates are DerivedRoofline with
+  measured_hardware_claims_permitted=false. See ext16-fold-offline.json
+  and resident-product-prefix-offline.json. Leave direct verifier
+  selector accumulation and further resident work for the next PR.
