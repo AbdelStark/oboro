@@ -1825,7 +1825,7 @@ __device__ __forceinline__ void product_scale(const uint32_t* high, unsigned hi,
 // Only one extra field crosses the bus over the entire descent.
 extern "C" __global__ __launch_bounds__(128)
 void oboro_cc_product_leaf_sm90(const uint32_t* q, uint32_t* heap, const uint32_t* high,
-                               uint32_t* out, uint32_t h) {
+                               unsigned long long* out, uint32_t h) {
     using namespace oboro_cc_sc_detail;
     if (!h || h > (1u << 25) || (h & (h - 1u)) ||
         (high && (h <= 256u || (gridDim.x & 255u))) ||
@@ -1861,12 +1861,12 @@ void oboro_cc_product_leaf_sm90(const uint32_t* q, uint32_t* heap, const uint32_
         for (unsigned k = 0; k < 8u; ++k)
             total = add(total, sums[tid / 16u][16u * k + limb]);
         if (high) totals[tid / 16u][limb] = total;
-        else atomic_add_m31(out + tid, total);
+        else atomicAdd(out + tid, total);
     }
     if (high) {
         product_scale(high, slice.hi, weight, totals, sums);
         __syncthreads();
-        if (tid < 48u) atomic_add_m31(out + tid, totals[tid / 16u][limb]);
+        if (tid < 48u) atomicAdd(out + tid, totals[tid / 16u][limb]);
     }
     __syncthreads();
     cc_volatile_zero_u32<3u * 128u>(sums);
@@ -1878,7 +1878,7 @@ void oboro_cc_product_leaf_sm90(const uint32_t* q, uint32_t* heap, const uint32_
 // Keep two warps per CTA. A group of 16 lanes owns one output field.
 extern "C" __global__ __launch_bounds__(64, 18)
 void oboro_cc_product_round_sm90(const uint32_t* state, uint32_t* heap, const uint32_t* high,
-                                uint32_t* out, uint32_t h, const uint32_t* binding,
+                                unsigned long long* out, uint32_t h, const uint32_t* binding,
                                 const uint32_t* alpha, uint32_t* folded) {
     using namespace oboro_cc_sc_detail;
     if ((binding == nullptr) != (folded == nullptr) || (alpha && !binding) ||
@@ -1977,7 +1977,7 @@ void oboro_cc_product_round_sm90(const uint32_t* state, uint32_t* heap, const ui
         __syncthreads();
         if (tid < 32u) total = pair[3].y.dot(limb, pair[group].x);
     }
-    if (tid < 32u) atomic_add_m31(out + tid, total);
+    if (tid < 32u) atomicAdd(out + tid, total);
     __syncthreads();
     cc_volatile_zero_u32<64u>(terms);
     cc_volatile_zero_u32<64u>(delta);

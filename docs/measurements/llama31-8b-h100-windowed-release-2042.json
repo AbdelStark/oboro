@@ -1,0 +1,271 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_h100_windowed_five_replies",
+  "date_utc": "2026-12-12",
+  "evidence_class": "MeasuredHardware",
+  "scope": "First fully gated five-reply windowed release on this node. Measured end to end. This is a receipt-size result. The public BF16 path does not provide confidential inference. The time target remains open.",
+  "job_id": 2042,
+  "arm": 0,
+  "commit": "41e1b79996eba821e6099d0e87641c9b202317ba",
+  "node": "h100-sxm-1",
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "driver": "580.196.07",
+  "allocated_cpus": 16,
+  "prover_and_receiver_cpus": 15,
+  "bound_gpus": 1,
+  "affinity": "68-75,180-186",
+  "cpu": "Intel Xeon Platinum 8480CL",
+  "nvcc": "12.8.93",
+  "rust": "1.95.0",
+  "torch": "2.6.0+cu124",
+  "numpy": "2.1.3",
+  "safetensors": "0.5.3",
+  "method": [
+    "Run scripts/brr/job.sh on one H100 with MPS, 16 allocated logical CPUs and an affinity mask of 15. Arm 0 runs scripts/brr/e2e.py --windowed --lanes 1. The source matches the recorded commit. This predates the new verifier, generator handoff, wider decode blocks and issuer optimizations.",
+    "Register once. Start the prove clock before creating parts and generating all five frozen slot-1 replies, 512 prompt and 512 new tokens per reply. Stop after publication and synchronization on persistent cluster scratch. The full prove clock includes driver overhead beyond the named stages. Divide by five for CO-9. Generation, issuance, durability and replay have separate clocks.",
+    "Check all greedy tokens, positions, full-vocabulary digests, activation grids and captures. Independently replay the 161 USTAR parts against the registered checkpoint. Compare the 53,760 output frames with the frozen OBRY v2 SHA-512. Run all nine mutations, including a re-registered changed K projection and each paired opening section.",
+    "Count the actual archive extents, member payloads and versioned opening records. The remainder includes frame headers, tar framing and padding. No filesystem bandwidth is inferred from local block counters on shared storage."
+  ],
+  "caveats": [
+    "Earlier gated jobs used h100-sxm-8-0. The comparison spans nodes, software revisions, wire formats and storage systems. No isolated speedup from this run.",
+    "Job 2048 also replayed this receipt on a disjoint CPU set during part of honest verification. See llama31-8b-windowed-receiver-2048.json. Separate diagnostic steps on the allocated GPU began after honest verification, while rejection controls ran on the CPU. None overlapped timed proving.",
+    "Interactive soundness is reported by the public verifier. See RFCs 0017–0020 for composition assumptions and open proof obligations. No new claim of a completed PQ-QROM reduction."
+  ],
+  "commands_and_tests": {
+    "forward": 22,
+    "negative_controls": 168,
+    "resident": 7,
+    "device_parity": 1,
+    "other_device_tests": 9,
+    "offline": true,
+    "locked": true
+  },
+  "formats": [
+    "OBRY v2",
+    "OBRS v6",
+    "OBPO v3"
+  ],
+  "comparison": {
+    "baseline_job": 10116,
+    "baseline_gpu_s_per_reply": 147.25,
+    "baseline_bytes_per_reply": 31691479040,
+    "tenfold_bytes_per_session": 15845739520,
+    "bytes_below_tenfold_ceiling": 837248000,
+    "byte_reduction_factor": 10.55785,
+    "tenfold_gpu_s_per_reply": 14.725,
+    "hundredfold_gpu_s_per_reply": 1.4725,
+    "prior_best_gated_job": 10277,
+    "prior_best_gated_gpu_s_per_reply": 27.65
+  },
+  "session": {
+    "issuer": "reply-windowed",
+    "lanes": 1,
+    "prefill_schedule": [
+      128,
+      128,
+      128,
+      128
+    ],
+    "commit_s": 88.91,
+    "generation_s": 28.51,
+    "generator_s": {
+      "setup": 6.79,
+      "first_prefill_chunk": 2.48,
+      "prefill": 9.74,
+      "decode_and_finalize": 8.23,
+      "total": 26.9
+    },
+    "issue_s": 2934.14,
+    "durability_s": 0.56,
+    "prove_s": 2964.6,
+    "co9_gpu_s_per_reply": 592.92,
+    "proof_bytes": 15008491520
+  },
+  "profiles": {
+    "generation": {
+      "generation_batch": 5,
+      "prefill_schedule": [
+        128,
+        128,
+        128,
+        128
+      ],
+      "gpu_attention_host_fallbacks": 0,
+      "setup_seconds": 6.789333313994575,
+      "first_prefill_chunk_seconds": 2.4825055950059323,
+      "prefill_seconds": 9.742248966998886,
+      "decode_and_finalize_seconds": 8.228294865009957,
+      "total_seconds": 26.89774927299004,
+      "peak_tensor_bytes": 43278376960
+    },
+    "total_worker_wall_s": 2926.917578,
+    "worker_phase_wall_s": {
+      "rounding_check": 380.362164,
+      "activation_fold": 67.862906,
+      "weight_gemv": 32.826343,
+      "claims_encode": 66.349016,
+      "digit_lanes": 69.695998,
+      "device_sums": 72.643705,
+      "sums_copy": 33.162322,
+      "planes": 8.04244,
+      "source_tree": 32.288628,
+      "append": 5.542681,
+      "witness_commit": 152.960435,
+      "rounding_proof": 1703.056327,
+      "witness_open": 233.182077,
+      "weight_open": 63.069115
+    },
+    "thread_s_per_reply": {
+      "weight_read": 7.1,
+      "capture_read": 4.0,
+      "base_reconstruction": 8.8,
+      "contractions": 37.4,
+      "openings": 526.4,
+      "encoding": 0.1,
+      "publication": 1.2,
+      "rounding_check": 76.1,
+      "claims_hash": 0.0,
+      "activation_fold": 13.6,
+      "row_fold": 0.0,
+      "weight_gemv": 6.6,
+      "ligerito": 0.0,
+      "claims_encode": 13.3,
+      "digit_lanes": 13.9,
+      "device_sums": 14.5,
+      "sums_copy": 6.6,
+      "planes": 1.6,
+      "source_tree": 6.5,
+      "append": 1.1,
+      "witness_commit": 30.6,
+      "rounding_proof": 340.6,
+      "witness_open": 46.6,
+      "weight_open": 12.6
+    },
+    "worker_cpu_s_per_reply": {
+      "rounding_check": 45.6,
+      "claims_hash": 0.0,
+      "activation_fold": 9.7,
+      "row_fold": 0.0,
+      "weight_gemv": 5.5,
+      "ligerito": 0.0,
+      "claims_encode": 13.3,
+      "digit_lanes": 13.9,
+      "device_sums": 12.3,
+      "sums_copy": 6.6,
+      "planes": 0.8,
+      "source_tree": 5.4,
+      "append": 1.1,
+      "witness_commit": 26.1,
+      "rounding_proof": 144.5,
+      "witness_open": 40.3,
+      "weight_open": 10.9
+    },
+    "units": "Summed phase times from per-range instrumentation. Some are nested, so do not sum them into elapsed time."
+  },
+  "inventory": {
+    "obrs_total": 2479751935,
+    "obpo_total": 1984210942,
+    "windows": 4032,
+    "tiles": 336,
+    "obrs_window_bytes": 575132850,
+    "witness_pcs": 1904611021,
+    "obrs_framing": 8064,
+    "embedding": 47815020,
+    "embedding_count": 5115,
+    "claims": 10449548457,
+    "claim_count": 53760,
+    "total": 15008491520,
+    "openings_tar": 4464220160,
+    "frame_and_tar_padding": 47165166,
+    "windows_per_tile": {
+      "3": 64,
+      "5": 64,
+      "10": 64,
+      "20": 144
+    }
+  },
+  "verification": {
+    "fidelity_all_match": true,
+    "verified_positions_sha256": [
+      "c27088b1fbaa91b3a0a34522760cacf5bd6b413800e84ad0b95888e8119e60bb",
+      "5f27cf544cc7912bfedb7722f8e85e75d1d14119db8527b294f472f23916f612",
+      "634eedca8452ef875f54b83df4942f90196ac89613a26fac88b34175690040b5",
+      "4e3a63eed90d4f4769367884399d73913074ea561ebcc6f7de77d78316c2bd83",
+      "b02692c61236fbb6201daa77820d4916fac49885147abf92227b4cd20317f3ee"
+    ],
+    "corpus_sha256": "4687ccb89cdb786a9bf3b76acce9edf3cb0687c9d16d35c903be8798c3a18994",
+    "capture_sha512": [
+      "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+      "9ee7b0cf6000712b431886c4e2286aa8449f021dc5a04ad26f1cce605dd738c3e7544f303ce721eb6457059881e614054194f0299752026cdbd6fef03e6dcb9c",
+      "c5b61067e1abc61a1fb424f893528bae30e537fa76c580d2edee95cf0bb3993303000e2595f7bd52f8c93087a4d911c87a75d6daf74c395534f8825323db9dfa",
+      "2fb34cbd5b37d82546d615d3abc7d4e3c8c70725bf6cbc9a833d0202e8f198238d7a517ae87d2deed1a4b89cc34940569ca28d68b5e227f754826f7ec9d5debf",
+      "6d8c98349a5e4f5500856e87cb42c878a424fce5fab37cde4907a3686a3aabf03417eb6f8623ff1ee2db86f8ae0df5ff04ea7f153c353d28e672322d9e74f956"
+    ],
+    "claims": {
+      "frames": 53760,
+      "sha512": "ee223c011abf92450c5b663b75d63280e798aae3dbff8d12d2ef38da1fa5b48cf6b0f37e0cad76e4b19adbbe89235043f804620d6204a7d47919ba01ad58dfaa",
+      "status": "match"
+    },
+    "verify": {
+      "verdict": "accept",
+      "native_s": 1391.86,
+      "wall_s": 1395.95
+    },
+    "session_interactive_soundness_bits": 364.47304164939374,
+    "changed_model": {
+      "registry_sha512": "938e73205d1934edd241c09cd76f79787dcc8c12d04943372170bc76aaf8daed0e0751b1246df1075c7c577138d6eaafd87487397ac645ee58a860e037ace757",
+      "raw_k_sha512": "8883b08c2bf15a704464aad41137fbb1056090accf2e505b9cffd876f72cf59fde98635f139afe2a0ef323527ce599bdf25546b85425aff937c9f1b1b5d87cd6",
+      "k_root": "ec0eb8e17b4d1748c94ec8a790e7bbaa422c0a2fce8ef7303b2e10c682479c99f56d6b3e4d8e6ddeb8ed9922547097cd70e77a39e760452fa2b4cfbc250d2a10"
+    },
+    "controls": {
+      "changed_output": {
+        "verdict": "reject",
+        "native_s": 0.18,
+        "wall_s": 4.29
+      },
+      "changed_registry": {
+        "verdict": "reject",
+        "native_s": 1042.89,
+        "wall_s": 1046.9
+      },
+      "changed_k": {
+        "verdict": "reject",
+        "native_s": 0.03,
+        "wall_s": 4.91
+      },
+      "flipped_embedding": {
+        "verdict": "reject",
+        "native_s": 0.15,
+        "wall_s": 4.09
+      },
+      "flipped_claims": {
+        "verdict": "reject",
+        "native_s": 1087.08,
+        "wall_s": 1091.06
+      },
+      "flipped_claims_last_reply": {
+        "verdict": "reject",
+        "native_s": 1058.12,
+        "wall_s": 1062.51
+      },
+      "flipped_rounding": {
+        "verdict": "reject",
+        "native_s": 1103.61,
+        "wall_s": 1107.86
+      },
+      "flipped_witness": {
+        "verdict": "reject",
+        "native_s": 1080.1,
+        "wall_s": 1084.34
+      },
+      "flipped_weight": {
+        "verdict": "reject",
+        "native_s": 1012.79,
+        "wall_s": 1017.4
+      }
+    },
+    "gates_pass": true
+  },
+  "issued": 336,
+  "reused": 0
+}
