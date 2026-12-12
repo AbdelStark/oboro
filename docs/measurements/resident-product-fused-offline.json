@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "kind": "rfc0018_product_round_fusion",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "date_utc": "2026-12-12",
+  "job_id": null,
+  "gpu": null,
+  "gpu_execution_verified": false,
+  "receipt_verified": false,
+  "baseline": "578a9d000f1063a8ce483bfc5e2ce536df2c1b21",
+  "baseline_evidence": "resident-product-offline.json",
+  "commit": "2e5c301f61b5d6acee8411b5bdbf09cbcd0fc8bf",
+  "compiler": {
+    "node": "agent-dev-01",
+    "nvcc": "12.8.93",
+    "command": "cd crates/oboro-cuda-sys && for arch in 90a 100a 120 120a; do nvcc --fatbin -O3 -gencode arch=compute_$arch,code=sm_$arch -Xptxas=-v,--warn-on-spills,--warn-on-local-memory-usage kernels/gemv.cu -o $OUT/$arch.fatbin >$OUT/$arch.log 2>&1; done",
+    "gate": "check_report_for_arch from crates/oboro-cuda-sys/src/ptxas.rs passed for all four full logs",
+    "targets": ["sm_90a", "sm_100a", "sm_120", "sm_120a"],
+    "entry_counts": [50, 50, 50, 50],
+    "zero_stack_and_zero_spill_entry_counts": [50, 50, 50, 50],
+    "kernel": "oboro_cc_product_round_sm90",
+    "before": {"registers": [52, 56, 56, 56], "shared_bytes": 960},
+    "after": {"registers": [56, 56, 56, 56], "shared_bytes": 1728},
+    "alternative_sm_90a": {
+      "description": "A separate compile-only variant assigned the four bindings to four direct Toom multipliers. Keep the 63-lane form for its lower register use.",
+      "registers": 80,
+      "shared_bytes": 1328,
+      "stack_and_spill_bytes": 0
+    }
+  },
+  "host_checks": {
+    "commands": [
+      "cargo fmt --all -- --check",
+      "cargo test --locked --offline --features cuda -p oboro-cuda -p oboro-cuda-sys",
+      "python3 -m unittest -v scripts.tests.test_gpu_resident_gkr scripts.tests.test_gpu_resident_unified scripts.tests.test_gpu_resident_quad scripts.tests.test_gpu_resident_product",
+      "OBORO_CUDA_ARCH=sm_90a cargo clippy -j1 --locked --offline --all-targets --features cuda -p oboro-cuda -p oboro-cuda-sys -p oboro-prover -- -D warnings",
+      "OBORO_CUDA_ARCH=sm_90a cargo test -j1 --locked --offline --features cuda -p oboro-cuda --test resident_product --test resident_gkr -- --ignored --nocapture --test-threads=1"
+    ],
+    "linux": "The last two commands used Linux rustc 1.100.1. For the test subprocess alone, resolve libcuda.so.1 from the private compile_surrogate directory from scripts.tests.test_gpu_resident_quad. Both ignored Rust device tests passed on host threads. The six baseline Rust driver fault probes also passed.",
+    "darwin": "Darwin arm64 rustc 1.99.1 and Apple clang 21.0.0. All 50 enabled CUDA crate tests passed, with 8 ignored. All 13 CPU thread-block tests passed. Product checks cover independent h(0), h(1), h(2), ordered children, a zero product, degenerate suffix coordinates, malformed inputs and cleanup.",
+    "sanitizers": "As in resident-product-offline.json, ASan+UBSan and TSan passed every depth through N=4096. TSan also passed N=16384 with grid strides. The shape-only C driver with virtual base 2^40+256 checked all h=1..27 for writes outside the active slab or collisions between folded outputs, source, suffixes and controls.",
+    "extended_oracle": "Run test_exact_descent_and_traffic from test_gpu_resident_product.py with depth 14 in a temporary copy. Its 16384-query schoolbook comparison and transfer counts passed.",
+    "launch_counts": [
+      {"n": 2, "before": 1, "after": 1},
+      {"n": 4, "before": 4, "after": 4},
+      {"n": 8, "before": 10, "after": 9},
+      {"n": 32, "before": 28, "after": 22},
+      {"n": 2048, "before": 131, "after": 86},
+      {"n": 16384, "before": 218, "after": 140}
+    ]
+  },
+  "derived_example": {
+    "evidence_class": "DerivedRoofline",
+    "measured_hardware_claims_permitted": false,
+    "scope": "Single tree N=2^h with h=27. Every positive layer still launches a final fold for the children. Each previous challenge enters only after the host has absorbed D and E.",
+    "model": "Fuse (h-1)(h-2)/2 intermediate bindings. Across N/2-h affected quartets, the four folded fields remain live in shared memory through their next message. This saves one logical global read of each 64-byte field. Actual DRAM traffic depends on caching.",
+    "n": 134217728,
+    "launches_before": 907,
+    "launches_after": 582,
+    "logical_read_bytes_removed": 17179862272,
+    "hbm_bytes": 9126807424,
+    "h2d_bytes": 536914304,
+    "d2h_bytes": 48512,
+    "limitation": "Two extra CTA synchronizations per extension-field quartet and higher shared memory demand can offset launch and read savings. Hardware timing remains open."
+  }
+}
