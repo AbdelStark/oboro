@@ -179,6 +179,10 @@ class GeneratorTurboHostTests(unittest.TestCase):
             check=True,
         )
         lib = ctypes.CDLL(str(so_path))
+        cls.lattice_dot = lib.oboro_bf16_lattice_dot
+        cls.lattice_dot.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int]
+        cls.lattice_dot.restype = ctypes.c_uint16
+
         cls.row_l2 = lib.oboro_bf16_row_l2_host
         cls.row_l2.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_double]
         cls.row_l2.restype = ctypes.c_double
@@ -206,6 +210,15 @@ class GeneratorTurboHostTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls._tmp.cleanup()
+
+    def test_lattice_dot_checks_length_and_operands_before_reading(self):
+        x = (ctypes.c_uint16 * 16385)(0x3F80)
+        self.assertEqual(self.lattice_dot(None, None, 0), 0)
+        self.assertEqual(self.lattice_dot(x, x, 16384), 0x3F80)
+        for w, v, k in ((None, x, 1), (x, None, 1), (x, x, -1), (x, x, 16385)):
+            self.assertEqual(self.lattice_dot(w, v, k), 0xFFFF)
+        x[0] = 0x7FC0
+        self.assertEqual(self.lattice_dot(x, x, 1), 0xFFFF)
 
     def test_row_l2_never_underestimates_exact_integer_norm(self):
         rng = random.Random(20261211)
@@ -416,6 +429,7 @@ using std::nextafter;
 #define __host__
 #define __forceinline__ inline
 #define __noinline__
+#define __launch_bounds__(threads, blocks)
 #define __shared__ static
 struct uint3 { unsigned x, y, z; };
 struct uint4 { unsigned x, y, z, w; };
@@ -446,8 +460,11 @@ int __ffs(int);
 uint64_t __cvta_generic_to_shared(const void *);
 unsigned __ballot_sync(unsigned, int);
 int __any_sync(unsigned, int);
+int __reduce_min_sync(unsigned, int);
+int __reduce_max_sync(unsigned, int);
 template <typename T> T __shfl_sync(unsigned, T, int);
 template <typename T> T __shfl_down_sync(unsigned, T, int);
+template <typename T> T __shfl_xor_sync(unsigned, T, int);
 template <typename T, typename U> T atomicAdd(T *, U);
 template <typename T, typename U> T atomicExch(T *, U);
 template <typename... Args> inline void _oboro_check_launch(Args &&...) {}

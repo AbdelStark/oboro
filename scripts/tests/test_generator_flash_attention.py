@@ -527,29 +527,84 @@ class GeneratorFlashAttentionHostTests(unittest.TestCase):
         self.assertEqual(
             run_trap(4, lambda q, k, v: (q.__setitem__(0, 0x7F7F), k.__setitem__(128, 0x7F7F))), 1
         )
-        # 7. n == 4 with catastrophic score cancellation crossing 53-bit exact span (unresolved -> flag=1)
-        def trap_cancellation_ambiguity(q, k, v):
-            for j in range(128):
-                q[j] = 0
-                k[j] = 0
-            # +2^60, -2^60, +1.0, +2^-8 (exact midpoint 1 + 2^-8, span > 53 bits -> must flag!)
-            q[0], k[0] = 0x5D80, 0x3F80  # +2^60
-            q[1], k[1] = 0xDD80, 0x3F80  # -2^60
-            q[2], k[2] = 0x3F80, 0x3F80  # +1.0
-            q[3], k[3] = 0x3B80, 0x3F80  # +2^-8
-        self.assertEqual(run_trap(4, trap_cancellation_ambiguity), 1)
-        # 8. Out-of-bounds n_dev == 0 and n_dev > capacity -> flag == 1, no OOB read.
+        # 7. Out-of-bounds n_dev == 0 and n_dev > capacity -> flag == 1, no OOB read.
         self.assertEqual(run_trap(0, lambda q, k, v: None), 1)
         self.assertEqual(run_trap(capacity + 1, lambda q, k, v: None), 1)
 
+    def check_exact_head(self, query, keys, values):
+        """Check all four heads of one GQA group and require no host replay."""
+        n = len(keys)
+        stride = 8 * n * 128
+        q = (ctypes.c_uint16 * 4096)(*(query * 4))
+        k = (ctypes.c_uint16 * stride)(*(w for row in keys for w in row))
+        v = (ctypes.c_uint16 * stride)(*(w for row in values for w in row))
+        out = (ctypes.c_uint16 * 4096)()
+        flags = ctypes.c_uint32(0)
+        count = ctypes.c_int(n)
+        rc = self.lib.oboro_bf16_flash_attention_host(
+            q, 4096, k, v, stride, self.scale_c, self.exp_c, out, 4096, ctypes.byref(flags),
+            None, None, ctypes.byref(count), n, 1,
+        )
+        self.assertEqual(rc, 0)
+        self.assertEqual(flags.value, 0)
+        want = exact_attention_head(query, keys, values, self.scale_tbl, self.exp_tbl)
+        self.assertEqual(out[:512], want * 4)
+        return want
+
+    def test_exact_attention_dot_cancellation(self):
+        # QK = 2^60 + 1 - 2^60 + 2^-8. The 1 is lost in binary64, leaving
+        # a wide enclosure at the exact BF16 midpoint. n=1 also preserves -0.
+        q = [0x5D80, 0x3F80, 0xDD80, 0x3B80] + [0] * 124
+        k = [0x3F80] * 4 + [0] * 124
+        zero = [0] * 128
+        self.check_exact_head(q, [k], [[0x8000] * 128])
+        self.check_exact_head(q, [k, zero], [[0x3F80] * 128, zero])
+
+        # Uniform P=1/8. Strided PV includes both tie parities, a sticky
+        # bit below binary64 precision, and a negative result rounding to -0.
+        v = [[0] * 128 for _ in range(8)]
+        for j in range(4):
+            v[0][j], v[2][j] = 0x5D80, 0xDD80
+        v[1][:3] = [0x4100, 0x4101, 0x4100]
+        v[3][:3] = [0x3D00] * 3
+        v[4][2], v[4][3] = 1, 0x8001
+        want = self.check_exact_head(zero, [zero] * 8, v)
+        self.assertEqual(want[:4], [0x3F80, 0x3F82, 0x3F81, 0x8000])
+
+    def test_exact_attention_probability_midpoints(self):
+        # Use the registered scale and exp tables to construct a denominator
+        # of exactly 2 + delta * 2^-133. All three denominators look like 2
+        # in binary64. The numerator is one or three subnormal units.
+        by_exp = {}
+        for w, score in enumerate(self.scale_tbl):
+            e = self.exp_tbl[score | 0x8000]
+            if 0 < e <= 0x3F80:
+                by_exp[BF16_INT[e]] = w | 0x8000
+        terms = sorted(by_exp, reverse=True)
+        q = [0x3F80] + [0] * 127
+        for num in (1, 3):
+            for delta in (-1, 0, 1):
+                with self.subTest(num=num, delta=delta):
+                    dots = [0, by_exp[num]]
+                    remaining = (1 << 133) + delta - num
+                    while remaining:
+                        term = next(x for x in terms if x <= remaining)
+                        dots.append(by_exp[term])
+                        remaining -= term
+                    k = [[word] + [0] * 127 for word in dots]
+                    v = [[0] * 128 for _ in dots]
+                    v[1][0] = 0x3F80
+                    want = self.check_exact_head(q, k, v)
+                    self.assertEqual(want[0], exact_probability(num, (2 << 133) + delta))
+
     def test_smem_footprint_and_no_work_hbm_buffer_regression(self):
         cu_src = (REPO_ROOT / "scripts/fidelity/bf16_forward.cu").read_text()
-        self.assertIn("__shared__ uint16_t smem_q[4][128];", cu_src)
+        self.assertIn("auto &smem_q = smem_exps;", cu_src)
         self.assertIn("__shared__ uint16_t smem_scores[4][1024];", cu_src)
-        self.assertIn("__shared__ uint16_t smem_v[16][128];", cu_src)
-        # 1024 + 8192 + 4096 + 64 + 32 = 13,408 B << 48 KB static SMEM ceiling.
-        smem_bytes = 4 * 128 * 2 + 4 * 1024 * 2 + 16 * 128 * 2 + 4 * 2 * 8 + 4 * 8
-        self.assertEqual(smem_bytes, 13408)
+        self.assertIn("__shared__ uint16_t smem_exps[4][1024];", cu_src)
+        self.assertNotIn("__shared__ uint16_t smem_v", cu_src)
+        smem_bytes = 2 * 4 * 1024 * 2 + 4 * 2 * 8 + 4 * 8
+        self.assertEqual(smem_bytes, 16480)
         self.assertLess(smem_bytes, 48 * 1024)
 
         py_src = (REPO_ROOT / "scripts/llama31-device-generate.py").read_text()

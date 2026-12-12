@@ -5,9 +5,9 @@ The outputs have the layout of llama31-l1-batch.py --sequential-requests. Each
 projection input and output is written once into a device buffer laid out like
 the capture file. The host only writes, hashes and records it. A projection
 output whose binary64 enclosure crosses a BF16 rounding boundary is resolved on
-the device on the exact product lattice. An attention context the device cannot
-certify sends the whole decode step through a replay that recomputes that
-context with the host oracle.
+the device on the exact product lattice. Attention uses the same lattice for
+uncertain dots and softmax midpoints. A remaining unresolved flag triggers
+host-oracle replay of the affected prefill chunk or decode step.
 """
 
 import argparse

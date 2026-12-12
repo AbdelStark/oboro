@@ -80,6 +80,22 @@ class LatticeTests(unittest.TestCase):
                 expected = 0xFFFF
             self.assertEqual(self.dot(a, b, len(w)), expected, (w, x))
 
+    def test_full_length_carries_and_digit_boundaries(self):
+        # The largest legal dot occupies the extra radix-2^28 carry bin.
+        n = 16384
+        self.check([0x7F7F] * n, [0x7F7F] * n)
+        self.check([0xFF7F] * n, [0x7F7F] * n)
+        # A finite tail remains after cancellation of the largest products.
+        self.check([0x7F7F, 0xFF7F] * (n // 2 - 1) + [1, 0], [0x7F7F] * n)
+        # Cross every digit offset with a tie and a signed sticky bit.
+        for exponent in range(1, 255):
+            for mantissa in (0, 1, 126, 127):
+                w = exponent * 128 + mantissa
+                for sign in (0, 0x8000):
+                    for sticky in (0, 1, 0x8001):
+                        # The second product is half a ULP of the first.
+                        self.check([w | sign, exponent * 128 | sign, 1], [0x3F80, 0x3B80, sticky])
+
 
 class DeviceTests(unittest.TestCase):
     """Each device kernel against its host oracle. Requires CUDA and OBORO_BF16_FORWARD."""
@@ -608,7 +624,13 @@ class DeviceTests(unittest.TestCase):
         # Fused QKV scatter (3 non-contiguous slots + razor midpoints resolved inline).
         w_qkv = self.words((768, 4096), 4)
         x = self.words((5, 4096), 4)
-        x[[0, 3], :2] = (0x3F80, 0x3B80)
+        # Distinct exact midpoints at nonconsecutive requests. A wrong
+        # ballot index, broadcast source or output row changes a capture.
+        x[0, :2] = (0x3F80, 0x3B80)
+        x[3, :2] = (0x4000, 0x3C00)
+        x[4, :2] = (0xBF00, 0xBB00)
+        x[1, 2:4] = (0x3F80, 0x3B80)
+        x[2, 4:6] = (0xBF80, 0xBB80)
         for idx, val in ((0, 0x3F80), (512, 0x3F81), (640, 0x3F80)):
             w_qkv[idx] = 0
             w_qkv[idx, :2] = (val, 0x3F80)
@@ -641,6 +663,10 @@ class DeviceTests(unittest.TestCase):
         w_gate[0, :2] = (0x3F81, 0x3F80)  # odd midpoint tie resolved before SiLU!
         w_up[0] = 0
         w_up[0, :2] = (0x3F80, 0x3F80)  # even midpoint tie resolved before mul!
+        # Gate and Up can each need an exact dot for a different request.
+        w_gate[1], w_up[1] = 0, 0
+        w_gate[1, 2:4] = 0x3F80
+        w_up[1, 4:6] = 0x3F80
         dwg, dwu = self.dev(w_gate), self.dev(w_up)
         l2_g = torch.empty(256, dtype=torch.float64, device="cuda")
         l2_u = torch.empty(256, dtype=torch.float64, device="cuda")
@@ -665,6 +691,48 @@ class DeviceTests(unittest.TestCase):
         np.testing.assert_array_equal(self.host(ou)[:, :256], want_u)
         np.testing.assert_array_equal(self.host(od)[:, :256], want_d)
         self.assertEqual(int(self.errors.item()), 0)
+
+    def test_decode_tile_tails_and_inactive_warps(self):
+        p, torch = self.gen.ptr, self.torch
+        table = self.dev(ops._unaries()[1])
+        for t, k, rows in ((1, 8, 1), (5, 264, 3), (8, 520, 9), (5, 14336, 7)):
+            with self.subTest(t=t, k=k, rows=rows):
+                # The last CTA has fewer weight rows than requests. Those
+                # inactive warps still supply x. Poison every row-stride gap.
+                ld = rows + 3
+                w, u = self.words((rows, k), 2), self.words((rows, k), 2)
+                x = self.words((t, k + 8), 2)
+                x[:, k:] = 0x7FC0
+                x[:, [0, k - 1]] = (0x3F80, 0x3B80)
+                w[0] = 0
+                w[0, [0, k - 1]] = 0x3F80
+                dx, dw, du = self.dev(x), self.dev(w), self.dev(u)
+
+                def norm(a):
+                    out = torch.empty(len(a), dtype=torch.float64, device="cuda")
+                    self.k.row_l2(p(a), a.stride(0), k, len(a), 1.0, p(out), self.stream)
+                    return out
+
+                nx, nw, nu = norm(dx), norm(dw), norm(du)
+                got, gate, up, down = [
+                    self.dev(np.full((t, ld), 0x7FC0, dtype=np.uint16)) for _ in range(4)
+                ]
+                self.k.gemv_scatter_l2(
+                    p(dw), p(dx), k + 8, p(nw), p(nx), p(got), ld, rows,
+                    None, 0, 0, None, 0, 0, k, t, p(self.errors), self.stream,
+                )
+                self.k.gemv_swiglu_l2(
+                    p(dw), p(du), p(dx), k + 8, p(nw), p(nu), p(nx), p(table),
+                    p(gate), ld, p(up), ld, p(down), ld, k, rows, t, p(self.errors), self.stream,
+                )
+                want = ops._matmul(x[None, None, :, :k], w.T[None, None])[0, 0]
+                want_up = ops._matmul(x[None, None, :, :k], u.T[None, None])[0, 0]
+                want_down = ops.multiply(ops.silu(want), want_up)
+                for out, expected in ((got, want), (gate, want), (up, want_up), (down, want_down)):
+                    words = self.host(out)
+                    np.testing.assert_array_equal(words[:, :rows], expected)
+                    self.assertTrue(np.all(words[:, rows:] == 0x7FC0))
+                self.assertEqual(int(self.errors.item()), 0)
 
     def test_rope_append_kv_and_flash_attention_match_host_oracle(self):
         import llama31_kv as kv
@@ -761,6 +829,51 @@ class DeviceTests(unittest.TestCase):
                         v_d[b].view(8, 1, 128).expand(8, 4, 128)
                     )
                 np.testing.assert_array_equal(self.host(out_d)[b], self.host(want_row)[:4096], (n, b))
+
+    def test_flash_attention_exact_boundaries_match_generator_fallback(self):
+        p, torch = self.gen.ptr, self.torch
+        n = 8
+        q = np.zeros((1, 8, 4, 128), dtype=np.uint16)
+        k = np.zeros((1, 8, n, 128), dtype=np.uint16)
+        v = np.zeros_like(k)
+        # A QK dot with an exact tie after catastrophic cancellation.
+        q[0, 0, :, :4] = (0x5D80, 0x3F80, 0xDD80, 0x3B80)
+        k[0, 0, 0, :4] = 0x3F80
+        v[0, 0, 0] = 0x3F80
+        # P=1/8, PV halfway cases, a sticky bit, and negative underflow.
+        v[0, 1, 0, :4], v[0, 1, 2, :4] = 0x5D80, 0xDD80
+        v[0, 1, 1, :3] = (0x4100, 0x4101, 0x4100)
+        v[0, 1, 3, :3] = 0x3D00
+        v[0, 1, 4, 2], v[0, 1, 4, 3] = 1, 0x8001
+        # The registered exp table yields [1, 3*2^-133, 1, 0, ...].
+        # Dividing by a rounded denominator of 2 would give the wrong word.
+        q[0, 2, :, 0] = 0x3F80
+        k[0, 2, 1, 0], k[0, 2, 3:, 0] = 0xC481, 0xC500
+        v[0, 2, 1, 0] = 0x3F80
+        dots = ops._matmul(q, k.swapaxes(-1, -2))
+        scores = (dots & ops.SIGN) | ops._score_scale()[dots & 0x7FFF]
+        want = ops._matmul(ops._probabilities(scores), v)
+        self.assertEqual(want[0, 2, 0, 0], 1)
+
+        dq, dk, dv = self.dev(q), self.dev(k), self.dev(v)
+        scale, exp = self.dev(ops._score_scale()), self.dev(ops._unaries()[0])
+        out = torch.empty_like(dq)
+        flags = torch.zeros(1, dtype=torch.int32, device="cuda")
+        count = torch.tensor([n], dtype=torch.int32, device="cuda")
+        def run():
+            self.k.flash_attention(
+                p(dq), 4096, p(dk), p(dv), dk.stride(0), p(scale), p(exp),
+                p(out), 4096, p(flags), None, None, p(count), n, 1, self.stream,
+            )
+
+        run()
+        self.assertEqual(int(flags.item()), 0)
+        np.testing.assert_array_equal(self.host(out), want)
+        # A nonfinite operand on an odd position survives the half-warp
+        # reduction even at zero probability and with later finite operands.
+        dv[0, 2, 3, 31] = 0x7FC0
+        run()
+        self.assertEqual(int(flags.item()), 1)
 
     def test_residual_rmsnorm_ozaki_x_argmax_and_prefill_status_match_oracle(self):
         p, torch = self.gen.ptr, self.torch

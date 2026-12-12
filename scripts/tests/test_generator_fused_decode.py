@@ -296,6 +296,10 @@ class GeneratorFusedDecodeHostTests(unittest.TestCase):
             x_rows = [rand_row(k) for _ in range(t)]
             # Plant exact BF16 midpoints (even & odd tie), cancellation, and -0.0 across slots!
             x_rows[0][:2] = [0x3F80, 0x3B80]
+            if t >= 5:
+                # Nonconsecutive request lanes need distinct exact results.
+                x_rows[2][:2] = [0x4000, 0x3C00]
+                x_rows[3][:2] = [0xBF00, 0xBB00]
             w_rows[0] = [0x3F80, 0x3F80] + [0] * (k - 2)  # slot 0 even tie -> 0x3F80
             if n1 > 0:
                 w_rows[n0] = [0x3F81, 0x3F80] + [0] * (k - 2)  # slot 1 odd tie -> 0x3F82
@@ -361,6 +365,9 @@ class GeneratorFusedDecodeHostTests(unittest.TestCase):
             x_rows = [rand_row(k) for _ in range(t)]
             # Plant razor midpoints on row 0 (odd gate tie, even up tie) and exact cancel on row 1!
             x_rows[0][:2] = [0x3F80, 0x3B80]
+            if t >= 5:
+                x_rows[3][:2] = [0x4000, 0x3C00]
+                x_rows[4][:2] = [0xBF00, 0xBB00]
             wg_rows[0] = [0x3F81, 0x3F80] + [0] * (k - 2)  # resolves inline to 0x3F82 before SiLU!
             wu_rows[0] = [0x3F80, 0x3F80] + [0] * (k - 2)  # resolves inline to 0x3F80 before mul!
             wg_rows[1] = [0x3F80, 0xBF80] + [0] * (k - 2)
@@ -392,7 +399,7 @@ class GeneratorFusedDecodeHostTests(unittest.TestCase):
             )
             self.assertEqual(rc, 0)
             self.assertEqual(errs.value, 0)
-            self.assertGreaterEqual(unres.value, 2)
+            self.assertGreaterEqual(unres.value, 6 if t >= 5 else 2)
 
             for ti in range(t):
                 for r in range(rows):
