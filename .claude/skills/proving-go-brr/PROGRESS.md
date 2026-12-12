@@ -790,3 +790,22 @@ per revision combines both changes. It measures the entire verifier
 and cannot isolate the first-pass prediction. The result qualifies
 the receiver only. No prover rung. Profile the two product trees and
 the host query buffers next.
+
+### 2026-12-12 · Pack the exact activation planes once per slice
+
+Job 2042.55 on the first layer took 2.61 of the 19.16 timed worker
+CPU-seconds preparing biased radix-128 digits. Deleting the step
+completely could save at most 13.6% of that subtotal, or 1.16×.
+Test the existing grid arithmetic on seven slot-1 projection inputs
+over all 1,023 positions of request 00, including K = 4,096 and
+K = 14,336. The archived capture matches the session SHA-512.
+Measure only packing into padded signed planes plus the unit lane.
+
+Compare explicit inlining of the existing checked pair, direct normal
+exponent arithmetic, and a table independent of the prompt. Reuse
+the scalar oracle for irregular words. Keep the existing API and
+reject overflows and nonfinite inputs. Predict at least a 2× speedup
+for the packing stage with identical bytes. Require direct comparisons
+of subnormals, signed zeros, powers of two, extremal signs, invalid
+inputs, ragged widths, all finite words and the final all-ones lane.
+DerivedRoofline, measured_hardware_claims_permitted=false.
