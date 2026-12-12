@@ -50,6 +50,24 @@
       {"n": 16384, "before": 218, "after": 140}
     ]
   },
+  "combined_test": {
+    "name": "resident_gkr::tests::device_unified_and_gkr_match_host_transcript",
+    "status": "passed",
+    "commit": "2e5c301f61b5d6acee8411b5bdbf09cbcd0fc8bf",
+    "node": "agent-dev-01",
+    "cpus": 16,
+    "method": "A SHA-512 checked source export with rustc 1.100.1, Ubuntu C++ 13.3.0 and nvcc 12.8.93. Resolve libcuda.so.1 from a private temporary directory created by scripts.tests.test_gpu_resident_quad.compile_surrogate for the test subprocess alone. The driver invokes the original CUDA bodies on host threads. No device executes the authenticated image.",
+    "command": "OBORO_CUDA_ARCH=sm_90a cargo test --offline --locked -j1 --features cuda -p oboro-prover --lib device_unified_and_gkr_match_host_transcript -- --ignored --nocapture --test-threads=1",
+    "resident_session_calls": 12,
+    "protocols": ["RangeLookupGkrProof", "ProductProof"],
+    "windows": ["Narrow16", "Wide23"],
+    "live_rows_per_window": 4093,
+    "padded_rows_per_window": 4096,
+    "sessions_per_protocol": {"unified": 2, "range16": 2, "range14": 1, "joint_fold": 1},
+    "comparison": "For each protocol compare every window proof, weight values, opening and the next transcript squeeze to its host proof. Independently contract every original committed column against the opening challenges and compare all 512 low coefficients.",
+    "previous_check": "resident-quad-transcript-offline.json",
+    "limit": "The separate depth-16 direct descent case added later in d993f51 remains hardware-gated."
+  },
   "derived_example": {
     "evidence_class": "DerivedRoofline",
     "measured_hardware_claims_permitted": false,
