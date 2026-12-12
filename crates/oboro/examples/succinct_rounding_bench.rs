@@ -5,6 +5,8 @@
 //!
 //! Pass `--window-log 16 --positions 2048` to compare four separate
 //! RFC-0017 receipts and a single stacked receipt over the same BF16 rows.
+//! Pass `--session-rows 8192` for one full-width synthetic tile with
+//! five groups of 1,023 positions and six-digit weights, using 20 windows.
 //! The fixed salts below are exclusively for reproducing this CPU fixture.
 //!
 //! All wall-clock timings are measured on the local CPU host and tagged
@@ -121,9 +123,9 @@ fn build_activations(
     Ok(rows)
 }
 
-fn build_weights() -> Vec<u16> {
+fn build_weights(rows: usize) -> Vec<u16> {
     let mut rng = SplitMix64::new(0x0b07_0a17_2026_0003);
-    (0..ROWS * K)
+    (0..rows * K)
         .map(|_| f32_to_finite_bf16(rng.next_normal(0.02) as f32))
         .collect()
 }
@@ -134,7 +136,8 @@ fn build_anchor(
     root: [u8; 64],
 ) -> Bf16ProjectionAnchor {
     let k_bits = K.next_power_of_two().ilog2();
-    let row_bits = ROWS.next_power_of_two().ilog2();
+    let rows = weights.len() / K;
+    let row_bits = rows.next_power_of_two().ilog2();
     let digit_bits = weight_grid.len().next_power_of_two().ilog2();
     let col_bits = 18.min(k_bits + row_bits);
     let low_output_bits = col_bits - k_bits;
@@ -164,7 +167,7 @@ fn build_anchor(
         root,
         raw_sha512: sha512(&raw_bytes),
         weight_grid,
-        rows: ROWS,
+        rows,
         k: K,
         low_output_bits,
         levels,
@@ -201,11 +204,13 @@ fn bench_windows(
     source: &Bf16DigitSource,
     cohorts: &[SuccinctSessionCohort<'_>],
     log: u8,
+    single_session: bool,
 ) -> Result<(), Box<dyn Error>> {
     let limits = WireLimits::default();
     let positions: usize = cohorts.iter().map(|c| c.activations.len()).sum();
-    let per_window = (1 << log) / (ROWS * 32);
-    if positions % 32 != 0 || cohorts.len() % per_window != 0 {
+    let rows = anchor.rows;
+    let per_window = (1 << log) / (rows.next_power_of_two() * 32);
+    if !single_session && (positions % 32 != 0 || cohorts.len() % per_window != 0) {
         return Err("select an integral number of full 32-position windows".into());
     }
     let report = |mode: &str, batch: usize| -> Result<[u8; 64], Box<dyn Error>> {
@@ -251,6 +256,24 @@ fn bench_windows(
                 &limits,
             )?)?;
             verify += start.elapsed();
+            if single_session {
+                let mut changed = receipt.obrs.clone();
+                let last = changed.len() - 1;
+                changed[last] ^= 1;
+                assert!(anchor
+                    .verify_windowed_session_tile(
+                        &pinned,
+                        replies,
+                        &changed,
+                        &receipt.obpo,
+                        &limits
+                    )
+                    .is_err());
+                eprintln!(
+                    "paired opening: {} bytes, changed witness rejected",
+                    receipt.obrs.len() + receipt.obpo.len()
+                );
+            }
             for frame in &receipt.obry_frames {
                 output.update(frame);
                 digest.update(frame);
@@ -267,7 +290,7 @@ fn bench_windows(
             .map(|b| format!("{b:02x}"))
             .collect();
         println!(
-            r#"{{"evidence_class":"cpu_host_surrogate","measured_hardware_claims_permitted":false,"mode":"{mode}","positions":{positions},"rows":{ROWS},"k":{K},"window_log":{log},"windows":{},"prove_ms":{:.3},"verify_ms":{:.3},"obry":{obry},"obrs":{obrs},"obpo":{obpo},"bytes":{},"interactive_bits":{:.2},"sha512":"{hash}"}}"#,
+            r#"{{"evidence_class":"cpu_host_surrogate","measured_hardware_claims_permitted":false,"mode":"{mode}","positions":{positions},"rows":{rows},"k":{K},"window_log":{log},"windows":{},"prove_ms":{:.3},"verify_ms":{:.3},"obry":{obry},"obrs":{obrs},"obpo":{obpo},"bytes":{},"interactive_bits":{:.2},"sha512":"{hash}"}}"#,
             budget.windows(),
             prove.as_secs_f64() * 1000.,
             verify.as_secs_f64() * 1000.,
@@ -278,6 +301,10 @@ fn bench_windows(
     };
     let a = ("separate", per_window);
     let b = ("stacked", cohorts.len());
+    if single_session {
+        report("synthetic_session_tile", cohorts.len())?;
+        return Ok(());
+    }
     for [(m, n), (k, l)] in [[a, b], [b, a], [a, b], [b, a]] {
         assert_eq!(report(m, n)?, report(k, l)?);
     }
@@ -288,6 +315,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut fixture: Option<PathBuf> = None;
     let mut positions = 32usize;
     let mut window_log = None;
+    let mut session_rows = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -306,6 +334,16 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
                 window_log = Some(w);
             }
+            "--session-rows" => {
+                let rows = args
+                    .next()
+                    .ok_or("--session-rows requires a count")?
+                    .parse::<usize>()?;
+                if !matches!(rows, 128 | 1024 | 2048 | 4096 | 5376 | 6144 | 8192) {
+                    return Err("unsupported synthetic tile row count".into());
+                }
+                session_rows = Some(rows);
+            }
             "--positions" => {
                 positions = args.next().ok_or("--positions requires a count")?.parse()?;
             }
@@ -313,12 +351,27 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     }
 
+    if session_rows.is_some() {
+        if positions != 32 || window_log.is_some() {
+            return Err("--session-rows selects its own positions and window log".into());
+        }
+        positions = 5 * 1023;
+        window_log = Some(21);
+    }
     if !(1..=5120).contains(&positions) {
         return Err("positions must lie in 1..=5120".into());
     }
     let activations = build_activations(fixture.as_ref(), positions)?;
-    let weights = build_weights();
+    let mut weights = build_weights(session_rows.unwrap_or(ROWS));
+    if session_rows.is_some() {
+        // Fix the low occupied bit at -40, representative of a six-digit tile.
+        weights[0] = 0x2f01;
+    }
     let weight_grid = Bf16DigitGrid::from_words(&weights)?;
+    if session_rows.is_some() {
+        assert_eq!(weight_grid.len(), 6);
+        eprintln!("registering {}x{K} synthetic tile", weights.len() / K);
+    }
     let template = build_anchor(&weights, weight_grid, [0; 64]);
     let base_leaves = 1usize << (template.levels[0].log_cols + template.levels[0].blowup_bits);
     let base_salts: Vec<[u8; 64]> = (0..base_leaves)
@@ -341,11 +394,37 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let mut expected_outputs = Vec::with_capacity(positions);
     let mut diagonals = Vec::with_capacity(positions);
-    for x in &activations {
-        let c = Bf16ProjectionContractions::from_operands(&weights, x)?;
-        expected_outputs.push(c.output_bits.clone());
-        diagonals.push(c.diagonals()?);
+    if session_rows.is_some() {
+        eprintln!("computing {positions} exact BF16 contractions");
     }
+    let contract = |xs: &[Vec<u16>]| {
+        xs.iter()
+            .map(|x| {
+                let c = Bf16ProjectionContractions::from_operands(&weights, x)?;
+                let sums = c.diagonals()?;
+                Ok((c.output_bits, sums))
+            })
+            .collect::<Result<Vec<_>, oboro::ir::native_fp::NativeFpError>>()
+    };
+    let workers = if session_rows.is_some() {
+        std::thread::available_parallelism()?.get().min(16)
+    } else {
+        1
+    };
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = activations
+            .chunks(positions.div_ceil(workers))
+            .map(|xs| scope.spawn(move || contract(xs)))
+            .collect();
+        for h in handles {
+            for (outputs, sums) in h.join().expect("contraction worker")? {
+                expected_outputs.push(outputs);
+                diagonals.push(sums);
+            }
+        }
+        Ok::<_, oboro::ir::native_fp::NativeFpError>(())
+    })?;
+    drop(weights);
 
     let context = PublicProjectionContext {
         registry_sha512: sha512(b"OBORO-SUCCINCT-BENCH-REGISTRY-v1"),
@@ -356,20 +435,32 @@ fn main() -> Result<(), Box<dyn Error>> {
     let limits = WireLimits::default();
 
     if let Some(log) = window_log {
-        let cohorts: Vec<_> = activations
-            .chunks(32)
-            .zip(expected_outputs.chunks(32))
-            .zip(diagonals.chunks(32))
-            .map(
-                |((activations, served_outputs), diagonals)| SuccinctSessionCohort {
-                    context,
-                    activations,
-                    served_outputs,
-                    diagonals,
-                },
-            )
-            .collect();
-        return bench_windows(&anchor, &source, &cohorts, log);
+        let per_reply = if session_rows.is_some() {
+            1023
+        } else {
+            positions
+        };
+        let mut cohorts = Vec::new();
+        for (i, start) in (0..positions).step_by(per_reply).enumerate() {
+            let end = start + per_reply;
+            for g in (start..end).step_by(32) {
+                let range = g..(g + 32).min(end);
+                let mut ctx = context;
+                if session_rows.is_some() {
+                    ctx.request_sha512 = sha512(&[i as u8]);
+                }
+                cohorts.push(SuccinctSessionCohort {
+                    context: ctx,
+                    activations: &activations[range.clone()],
+                    served_outputs: &expected_outputs[range.clone()],
+                    diagonals: &diagonals[range],
+                });
+            }
+        }
+        if session_rows.is_some() {
+            eprintln!("proving {} cohorts", cohorts.len());
+        }
+        return bench_windows(&anchor, &source, &cohorts, log, session_rows.is_some());
     }
 
     // Baseline OBPC v3 + compact OBPO v4/v5 (split into <=32-position cohorts, <=32 cohorts/reply).
