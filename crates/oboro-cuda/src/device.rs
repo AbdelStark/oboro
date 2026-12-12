@@ -1243,7 +1243,9 @@ impl GpuKernelBackend for CudaKernelBackend {
 
 /// Forward twiddles of the canonical plan for a codeword of width `n`.
 fn forward_table(n: usize) -> Result<Vec<u32>, CudaError> {
-    let plan = CircleFftPlan::new(circle_merkle::circle_log(n, n)?)
+    // Both passes over a source use the same public coset. Reuse the
+    // bounded CPU plan cache instead of batch-inverting its twiddles again.
+    let plan = CircleFftPlan::cached(circle_merkle::circle_log(n, n)?)
         .map_err(circle_merkle::circle_error)?;
     Ok(plan.forward_twiddles().iter().map(|t| t.value()).collect())
 }
