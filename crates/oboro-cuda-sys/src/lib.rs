@@ -293,8 +293,17 @@ impl CudaDevice {
                 .try_reserve_exact(positions.len())
                 .map_err(|_| DeviceError::Allocation)?;
             lengths.resize(positions.len(), 0usize);
-            self.driver
-                .packed_diagonals(lanes, weights, &plan, &mut out, &mut lengths)?;
+            match self
+                .driver
+                .packed_diagonals(lanes, weights, &plan, &mut out, &mut lengths)
+            {
+                // Other callers may have reserved part of the arena.
+                // Launch, download and cleanup errors remain fatal.
+                Err(DeviceError::HbmBudgetExceeded { .. } | DeviceError::Allocation) => {
+                    return Ok(false)
+                }
+                result => result?,
+            }
             if out[..4] == [0; 4] {
                 return Ok(false);
             }
