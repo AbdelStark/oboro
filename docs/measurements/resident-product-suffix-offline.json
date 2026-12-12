@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "kind": "rfc0018_product_split_suffix",
+  "date_utc": "2026-12-12",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "gpu_execution_verified": false,
+  "receipt_verified": false,
+  "gpu": null,
+  "job_id": null,
+  "baseline": "2fa3f6f6e23904858007ab0acba3a8131034ef64",
+  "baseline_evidence": "resident-product-fused-offline.json",
+  "commit": "cb3f023a5859d70fb7f0079f651f711b5fe43e31",
+  "invariant": "For depth d >= 18, the equality table over d-1 suffix coordinates factors as low[i] times high[j], with j the top eight bits. Each CTA fixes j. Field distributivity moves high[j] outside its partial sum. Slice zero writes low marginals even if its own high factor vanishes. Once all low bits have been consumed, their weights sum to one and the high table becomes the next dense suffix. No inverse, value-dependent schedule or transcript change.",
+  "compiler": {
+    "node": "agent-dev-01",
+    "nvcc": "12.8.93",
+    "cargo": "1.100.1",
+    "command": "for arch in sm_90a sm_100a sm_120 sm_120a; do OBORO_CUDA_ARCH=$arch nice -n19 cargo check -j2 --locked --offline -p oboro-cuda-sys || exit 1; done",
+    "gate": "check_report_for_arch from crates/oboro-cuda-sys/src/ptxas.rs on the full image built by build.rs. Both commits passed all four targets.",
+    "targets": ["sm_90a", "sm_100a", "sm_120", "sm_120a"],
+    "entry_counts": [50, 50, 50, 50],
+    "zero_stack_and_zero_spill_entry_counts": [50, 50, 50, 50],
+    "oboro_cc_product_round_sm90": {
+      "before": {"registers": [56, 56, 56, 56], "shared_bytes": 1728},
+      "unbounded_split": {"registers": [56, 64, 64, 64], "shared_bytes": 1728},
+      "after": {"registers": [56, 56, 56, 56], "shared_bytes": 1728},
+      "tradeoff": "The 18-block launch bound restores the original two-warp CTA register budget. A compile-only comparison of the two product entries showed the round text section grew by 256 bytes on sm_100a and was unchanged on sm_90a versus the unbounded split."
+    },
+    "oboro_cc_product_leaf_sm90": {
+      "before": {"registers": [32, 30, 35, 35], "shared_bytes": 1536},
+      "after": {"registers": [40, 40, 40, 40], "shared_bytes": 1792},
+      "rejected": "A 16-block launch bound gave the leaf 32 registers and spilled 40 bytes of stores and loads each on sm_90a and sm_100a. Keep the 40-register version."
+    }
+  },
+  "host_checks": {
+    "node": "Darwin arm64",
+    "rustc": "1.99.1",
+    "commands": [
+      "cargo fmt -p oboro-cuda -- --check",
+      "cargo clippy --offline --locked --features cuda -j2 -p oboro-cuda --test resident_product -- -D warnings",
+      "cargo test --offline --locked --features cuda -j2 -p oboro-cuda -p oboro-cuda-sys",
+      "python3.12 -m unittest -v scripts.tests.test_gpu_resident_product"
+    ],
+    "rust": "50 passed, 8 ignored. The opt-in device test now includes a depth-20 tree with a zero initial high scale at internal layer 18 and dense suffixes at leaf layer 19.",
+    "python": "Four tests passed. The threshold check drives the production C driver and pthread kernel bodies through d=17 and d=18 expansions (9 and 3 launches), checks the three leaf coefficients across all four CTA partitions, rejects a noncanonical final high coordinate and checks a clean free.",
+    "portability": "Darwin lacks linux/io_uring.h for the separate direct-I/O driver check. Running python3 -m unittest -v scripts.tests.test_cuda_portability.CudaPortabilityHostTests on agent-dev-01 passed all three checks, including driver compilation.",
+    "full_descent": {
+      "method": "Temporary Rust harness linked CpuProductSession to the BRIDGE_C mock compiled by test_gpu_resident_quad.compile_surrogate. Use the queries, alpha, dense points and round challenges from crates/oboro-cuda/tests/resident_product.rs at depth 19. Compare every driver result, recombining D0 + alpha*Da at the first leaf message. Kernel bodies ran on pthreads with the production threshold. The later launch-bound annotation expands to nothing in this mock.",
+      "n": 524288,
+      "roots_matched": 1,
+      "messages_matched": 171,
+      "ordered_child_pairs_matched": 19,
+      "launches": 263,
+      "h2d_bytes": 2118016,
+      "d2h_bytes": 24448,
+      "allocations": 1,
+      "frees": 1,
+      "dirty_bytes_at_free": 0
+    },
+    "extra_probes": [
+      "A temporary Python probe used seed 277, a 2048-term internal round, low coordinates [random, zero, random] and high coordinates [one, seven random]. The production pthread bodies matched schoolbook h(0), h(1), h(2), all folded fields and marginals over three split rounds and nine dense rounds through one term.",
+      "An ASan and UBSan shape-only C harness called resident_product.h at all tree heights 1 through 27 with a virtual slab base of 2^40+256. It checked the source, folded destination, active suffix and high scale for range and disjointness. It counted simulated expansion launches and observed the modeled driver transfer counts."
+    ],
+    "pending_hardware_command": "OBORO_CUDA_ARCH=sm_90a cargo test --release --locked --offline --features cuda -p oboro-cuda --test resident_product -- --ignored --nocapture --test-threads=1"
+  },
+  "derived_example": {
+    "evidence_class": "DerivedRoofline",
+    "measured_hardware_claims_permitted": false,
+    "scope": "One public product tree, N = 2^27. The split applies at layers d = 18 through 26. Smaller layers are unchanged.",
+    "n": 134217728,
+    "launch_model": "For each split layer the prefix plus expansion kernels drop from 1 + (d-9) to 2 + (d-17). All other launch counts stay fixed.",
+    "launches_before": 582,
+    "launches_after": 519,
+    "work_model": "A table of m entries needs m-2 extension multiplications after the initial coordinate. Replace m = 2^(d-1) by tables of m/256 and 256 entries. Scale two totals per split CTA, three on the first leaf message.",
+    "expansion_products_before": 67108812,
+    "expansion_products_after": 394938,
+    "split_ctas": 115200,
+    "block_scale_products_added": 231424,
+    "net_extension_products_removed": 66482450,
+    "traffic_model": "Count logical 64-byte field accesses to suffix tables. Building m >= 256 entries takes 256 prefix writes and 3*(m-256) expansion reads and writes. Marginalization takes one extra read and one write for each of m-2 pairs. The main weight reads are unchanged. Add one high weight read per split CTA. Exclude coordinate reads, cache behavior, state and control traffic.",
+    "expansion_field_accesses_removed": 200146176,
+    "marginal_field_accesses_removed": 133427748,
+    "net_logical_suffix_bytes_removed": 21341358336,
+    "hbm_bytes": 9126807424,
+    "h2d_bytes": 536914304,
+    "d2h_bytes": 48512,
+    "limitation": "High scaling adds CTA synchronization and field interpolation. Leaf register and shared memory growth may reduce occupancy. Actual DRAM traffic and wall time remain unmeasured."
+  }
+}
