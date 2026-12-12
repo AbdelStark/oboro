@@ -736,7 +736,10 @@ pub fn build_carry_collapse_witness_borrowed(
     force_wide23: bool,
 ) -> Result<CarryCollapseWitness, IrError> {
     let live_rows = diagonals.len();
-    if live_rows == 0 || e0_per_row.len() != live_rows || served_words.len() != live_rows {
+    if !(1..=MAX_LOOKUP_PARTITION_SIZE / 4).contains(&live_rows)
+        || e0_per_row.len() != live_rows
+        || served_words.len() != live_rows
+    {
         return Err(invalid("carry-collapse witness input length mismatch"));
     }
     CarryRegime::Wide23.check_span(k_width)?;
@@ -809,6 +812,12 @@ pub fn build_carry_collapse_witness_borrowed(
             Ok::<_, IrError>(max)
         })?
     };
+    let min_depth = 2usize.max(2 * u_limbs + 1).max(max_l_idx + 1);
+    if force_wide23 {
+        CarryRegime::Wide23.lookup_lengths(live_rows, carry_depth, u_limbs)?;
+    } else {
+        CarryRegime::Narrow16.lookup_lengths(live_rows, min_depth, u_limbs)?;
+    }
     let mut num_carries = carry_depth - 1;
 
     let extract_into_chunk = |diags_c: &[&[i32]],
@@ -952,7 +961,6 @@ pub fn build_carry_collapse_witness_borrowed(
     // max(2, 2*u_limbs + 1, max_l_idx + 1). On fixed-complete Stage B (force_wide23), keep the
     // data-independent carry_depth = max(S_p + 4, ...) to avoid leaking carry magnitude.
     if !force_wide23 {
-        let min_depth = 2usize.max(2 * u_limbs + 1).max(max_l_idx + 1);
         let highest_nonzero_carry = raw_carries
             .iter()
             .rposition(|col| col[..live_rows].iter().any(|&q| q != 0));
@@ -977,6 +985,7 @@ pub fn build_carry_collapse_witness_borrowed(
         CarryRegime::Narrow16
     };
     regime.check_span(k_width)?;
+    regime.lookup_lengths(live_rows, carry_depth, u_limbs)?;
 
     let (q_lo, q_hi) = match regime {
         CarryRegime::Narrow16 => {

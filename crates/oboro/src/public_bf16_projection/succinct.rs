@@ -2335,27 +2335,13 @@ mod tests {
             .iter()
             .map(|x| Bf16DigitGrid::from_words(x).unwrap())
             .collect();
-        let (flat_words, e0s, _) =
-            expand_served_for_tile(&served, tile.anchor.rows, &grids, tile.anchor.weight_grid);
-        let r_pow2 = tile.anchor.rows.next_power_of_two();
-        let mut flat_diags = Vec::with_capacity(flat_words.len());
-        for (pos_d, &g) in diags.iter().zip(&grids) {
-            let width = tile.anchor.weight_grid.len() + g.len() - 1;
-            for r in pos_d.chunks_exact(width) {
-                flat_diags.push(r.to_vec());
-            }
-            for _ in tile.anchor.rows..r_pow2 {
-                flat_diags.push(vec![0i32; width]);
-            }
-        }
-        let preview = build_carry_collapse_witness_borrowed(
-            &flat_diags,
-            &e0s,
-            tile.anchor.k,
-            &flat_words,
-            force_wide23,
-        )
-        .unwrap();
+        let wg = tile.anchor.weight_grid;
+        let shapes: Vec<_> = grids
+            .iter()
+            .map(|g| (wg.exponent() + g.exponent(), wg.len() + g.len() - 1))
+            .collect();
+        let (preview, _) =
+            tile_witness(&tile.anchor, &shapes, &served, &diags, force_wide23).unwrap();
         let (wit_levels, wit_source_ids) = default_witness_pcs_schedule(
             preview.committed_column_count(),
             preview.padded_rows,
