@@ -421,3 +421,24 @@ The skill's 100x rung remains open. All estimates below are
   proving on the same host tile if overheads stay small. Compare
   interleaved clean builds. Keep all existing v2 paths and the
   registered weight schedule to isolate this effect. No GPU score.
+
+| Candidate | Scope | Result | Hardware gates |
+|---|---|---|---|
+| 33b0b3a · 14 synthetic v3 shapes | 5×1023 positions each, fixed test salts and exact scalar contractions | All replayed, changed witnesses rejected. 15,075,189,427 B projection components weighted by the 336-tile inventory before framing | unverified, CPU inputs only |
+| 5d01d77 · RFC-0018 v4 | 164 adversarial controls and 12-session oracle parity on the CPU | All passed. Local instrumented 128-row tile 2,866 ms proving, 265 ms verifying, 7,259,567 B | unverified, no hardware timing |
+
+- Local 5d01d77 profile. 1,570 ms range work included 251 ms building
+  trees and 1,317 ms descending. The v3 and v4 runs overlapped builds.
+  Do not compare their timings. Amdahl ceiling for removing both
+  descents on this sample is 1.85x. v4 skipped the fraction numerators
+  but the first product implementation still performs scalar extension
+  joins, two scalar products per folded point and two thread waves per
+  coordinate.
+- Next hypothesis. Compute D and E together in 8-lane Toom evaluation
+  space with one interpolation per term, use existing four-term dot
+  accumulation and combine fold and message work in the same shards.
+  Target below 1 s for both product descents together on the same
+  M4 profile. Require identical proof and next challenge, then
+  interleave v3 and v4 on a quiet CPU. No GPU score inferred.
+- Lucid SSH still returned network unreachable at 11:11 UTC. Keep
+  hardware A/B and all five exact frozen replays pending.
