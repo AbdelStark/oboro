@@ -706,3 +706,49 @@ The skill's 100x rung remains open. All estimates below are
   measured_hardware_claims_permitted=false. See ext16-fold-offline.json
   and resident-product-prefix-offline.json. Leave direct verifier
   selector accumulation and further resident work for the next PR.
+
+### 2026-12-12 · Bring up the merged public BF16 arms on Lucid
+
+| Reference | Change | Gate | CO-9 |
+| --- | --- | --- | --- |
+| 77fcfd0, jobs 2038 and 2040 | First execution on h100-sxm-1 | Two host-oracle invocation errors before the session | unverified |
+| 77fcfd0 with corrected test calls, job 2041 | Reuse the loaded KV oracle and pass [1,T,H] to RMSNorm | 22/22 forward tests on H100, no session yet | unverified |
+
+Run the merged windowed issuer and the reply control on the same SXM
+with 15 of 16 CPUs. Freeze prompts, require checked shard and capture
+digests and retain the independent receiver and every rejection gate.
+The 10.45 GB served words leave 5.30 GB for openings after framing at
+the 10× byte target. Even deleting all writing cannot bypass generation
+or the rounding argument. Expect 14–16 GB, with issuance dominating the
+windowed arm. This is a prediction only. Record the first gated profile
+before choosing the next prover change.
+
+#### Stream public rounding cells into the verifier's selector buckets
+
+The control at 41e1b79 takes 46.20 ms and peaks at 137,712 KiB for
+a synthetic 4096 × 512 window on agent-dev-01. It expands words, grid
+exponents and widths, builds one descriptor per output in parallel,
+concatenates those descriptors, then reads them once. Keep the existing
+dense and factored selector arithmetic and resolve cells at their first
+use. Require the exact same ten outputs and all invalid-word, grid and
+depth checks. An interior projection hole is a live +0 on its own
+grid. Only the final dyadic tail gets the dummy cell.
+
+Prediction before implementation: save >100 MiB peak and at least halve
+this path's time. Amdahl ceiling for the prover is 1.00×. Multiplying
+46.20 ms by 4,032 full windows gives 186 s of potential receiver work
+before accounting for window shapes, thread counts and concurrent replay.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+| Revision | Scope | Control → streaming | GPU score |
+| --- | --- | --- | --- |
+| 41e1b79 → ab8cde6 | 4096 × 512 host verification of all ten selectors | 45.949 → 8.074 ms. Process peak 134,790 → 8,456 KiB | unverified |
+
+The 5.69× CPU reduction and 123.37 MiB peak saving beat both predictions.
+All 24 runs over five shapes matched their respective SHA-512 pins.
+New tests cover short grids, NaN, infinity, unreachable words, invalid
+depths, interior zeros and inactive tails. Independent review covered
+both SDK callers and both oracle fixes. See
+`docs/measurements/streaming-selectors-cpu.json`.
+This leaves the prover's rounding cost unchanged. Measure that phase
+separately before choosing a different argument.
