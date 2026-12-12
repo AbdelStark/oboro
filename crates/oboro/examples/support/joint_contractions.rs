@@ -220,13 +220,34 @@ fn pack_lanes(
     for (x, &grid) in activations.iter().zip(grids) {
         let (block, tail) = rest.split_at_mut(grid.len() * stride);
         rest = tail;
-        // Every digit starts as zero. A word then sets its one or two digits.
+        // A normal significand occupies at most two planes. Precompute only
+        // exponents for which both destinations exist, excluding 0 and 255.
+        let mut offsets = [(u8::MAX, 0u8); 256];
+        let first = (grid.exponent() + 134) as usize;
+        for (shift, entry) in offsets[..255]
+            .iter_mut()
+            .skip(first)
+            .take(7 * (grid.len() - 1))
+            .enumerate()
+        {
+            *entry = ((shift / 7) as u8, (shift % 7) as u8);
+        }
         for (i, &word) in x[..k].iter().enumerate() {
-            let (plane, low, high) = grid.digit_pair(word)?;
-            block[plane * stride + i] = (low as u8).wrapping_add(128);
-            if high != 0 {
-                block[(plane + 1) * stride + i] = (high as u8).wrapping_add(128);
+            let (plane, shift) = offsets[usize::from((word >> 7) & 255)];
+            if plane == u8::MAX {
+                let (plane, low, high) = grid.digit_pair(word)?;
+                block[plane * stride + i] = (low as u8).wrapping_add(128);
+                if high != 0 {
+                    block[(plane + 1) * stride + i] = (high as u8).wrapping_add(128);
+                }
+                continue;
             }
+            let start = usize::from(plane) * stride;
+            let bits = ((word & 127) | 128) << shift;
+            let sign = if word & 0x8000 == 0 { 1 } else { -1 };
+            let bias = |v: u16| (128 + sign * v as i16) as u8;
+            block[start + i] = bias(bits & 127);
+            block[start + stride + i] = bias(bits >> 7);
         }
     }
     Ok(out)
@@ -238,6 +259,40 @@ mod tests {
     use oboro::core::WireLimits;
     use oboro::cuda::CpuReferenceGpuBackend;
     use oboro::pcs::LigeritoLevelSpec;
+
+    #[test]
+    fn digit_planes_match_checked_pairs_for_every_bf16_word() {
+        for exponent in -133..=-127 {
+            let count = (1 + (127 - exponent) / 7) as usize;
+            let grid = Bf16DigitGrid::from_descriptor(exponent, count).unwrap();
+            let words: Vec<_> = (0..=u16::MAX)
+                .filter(|&word| grid.digit_pair(word).is_ok())
+                .collect();
+            let stride = words.len() + 3;
+            let mut expected = vec![128u8; (count + 1) * stride];
+            expected[count * stride..].fill(1);
+            for (i, &word) in words.iter().enumerate() {
+                let (plane, low, high) = grid.digit_pair(word).unwrap();
+                expected[plane * stride + i] = (128 + i16::from(low)) as u8;
+                if high != 0 {
+                    expected[(plane + 1) * stride + i] = (128 + i16::from(high)) as u8;
+                }
+            }
+            let actual = pack_lanes(&[&words], &[grid], words.len(), stride).unwrap();
+            assert!(actual == expected, "grid exponent {exponent}");
+            for word in (0x7f80..=0x7fff).chain(0xff80..=0xffff) {
+                assert!(pack_lanes(&[&vec![word]], &[grid], 1, 1).is_err());
+            }
+        }
+        let top = Bf16DigitGrid::from_descriptor(127, 1).unwrap();
+        assert_eq!(
+            pack_lanes(&[&vec![0x7f00, 0xff00]], &[top], 2, 2).unwrap(),
+            [129, 127, 1, 1]
+        );
+        for word in [0x0001, 0x3f80, 0x7f01] {
+            assert!(pack_lanes(&[&vec![word]], &[top], 1, 1).is_err());
+        }
+    }
 
     #[test]
     fn ragged_digit_planes_match_independent_per_position_dots() {

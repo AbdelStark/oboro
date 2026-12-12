@@ -1,0 +1,204 @@
+{
+  "kind": "obpc_v3_real_activation_plane_pack",
+  "schema_version": 1,
+  "date_utc": "2026-12-12",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "co9_gpu_s_per_reply": null,
+  "full_session_gates": "unverified",
+  "gpu": null,
+  "job_id": null,
+  "baseline_commit": "15ad91499e4c073546d82cef639e70793dc3da62",
+  "candidate_commit": "b20a0df3763b02e8f8f5b35696acb3909d233af9",
+  "source": "crates/oboro/examples/support/joint_contractions.rs",
+  "scope": "Only pack_lanes, including output allocation and initialization. Excludes parsing, grid construction, GPU transfer, contractions, encoding and proof publication.",
+  "driver_sha256": "1fcd6a05b49752b97756aae2f4e39b9523316d0f34b2f06e1d0d3ad28029e800",
+  "method": [
+    "Use public request 00 of frozen slot 1. Its archived capture SHA-512 equals the one from H100 step 2042.30. Check the digit grid width at every selected position against the generator record.",
+    "Extract pack_lanes from both revisions and link their unchanged bodies into the same Rust program with the release oboro-ir library. Use -C target-cpu=native -C opt-level=3. Check all inputs and the driver by SHA-256 on both hosts.",
+    "Construct the byte oracle before timing. Use one thread. In every timed call, pass all 1,023 positions of one slot with stride equal to the next power of two of K. Sum the seven elapsed microsecond counts. Compare every output byte after stopping the timer, including padding and the final unit lane.",
+    "Run eight ABBA blocks, A = baseline, B = candidate. Report medians over all 16 observations of each implementation. Each block ratio compares its two baseline calls to its two candidate calls using arithmetic means.",
+    "Separate pilots compare the checked scalar oracle, direct exponent arithmetic, a small plane/shift table and a larger word-indexed table. The inline pilot also marks scalar decode and the grid helpers inline. The variants pilot compares plane indices with full byte offsets. Each forward/reverse pair rotates the order. The production comparison uses the plane indices and a signed multiply."
+  ],
+  "fixture": {
+    "sha512": "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+    "slot1_request": 0,
+    "positions": 1023,
+    "slots": [
+      0,
+      3,
+      4,
+      6,
+      140,
+      146,
+      224
+    ],
+    "sha256": {
+      "0": "8086bc59728912737abf754f885377cc0b591df30c457e51a7f0c579873f5263",
+      "3": "53a2288271f7c014b68556b0104443d75244e70f69cea24610e4209b5ac97fa3",
+      "4": "792d6ef8aa131e599c0f0133c81dd3d4b7ddda28b9de5ecbed8f23c129dedc17",
+      "6": "da3cc051a723f401e44a2fcabec6f9a46328d2cd7c8c26fca68b2d687264a34e",
+      "140": "e2269d397a93dbadef8bb771bef08af58387eec4da56e0603507ef63f770e409",
+      "146": "b9b7c83d0c613cf9d2f7706f41e04da51048be07009969f80a1b0f9fcd646c85",
+      "224": "77a65e31f1c8880949ec19040e46da79cf9a46d64e86ffb51544bc329fd36184"
+    }
+  },
+  "grid_widths_sha256": "2319100105d13eb84a91a2ff0f2dfb36129a7f90481ae051553c2e5b366eb540",
+  "columns_per_slot": [
+    4096,
+    4096,
+    4096,
+    14336,
+    4096,
+    14336,
+    4096
+  ],
+  "words_per_observation": 50282496,
+  "bytes_checked_per_observation": 247255040,
+  "all_equal": true,
+  "tests": "Compare the checked digit pair over all finite words on the full grid, over six additional base exponents where representable, and on a one-plane grid at exponent 127. Reject all nonfinite bit patterns and out-of-grid finite values. Compare ragged multi-cohort contractions with independent BF16 products.",
+  "hosts": {
+    "mac": {
+      "hardware": "Apple M4 Max",
+      "os": "macOS 26.6.2 arm64",
+      "rustc": "1.95.0",
+      "thread_affinity": "unpinned",
+      "baseline_median_ms": 190.8925,
+      "candidate_median_ms": 50.4395,
+      "ratio": 3.7846,
+      "reduction_pct": 73.58,
+      "abba_ratio_range": [
+        3.7721,
+        3.9382
+      ],
+      "timings_us": {
+        "baseline": [
+          197145,
+          199467,
+          192430,
+          189861,
+          191265,
+          189859,
+          190363,
+          189658,
+          190194,
+          190380,
+          190678,
+          192376,
+          192393,
+          191006,
+          190779,
+          191406
+        ],
+        "candidate": [
+          49845,
+          50865,
+          50746,
+          50358,
+          50386,
+          50602,
+          49698,
+          50360,
+          50758,
+          49795,
+          50156,
+          50950,
+          50493,
+          51147,
+          51017,
+          50088
+        ]
+      },
+      "pilot_median_ms": {
+        "pilot": {
+          "oracle": 192.1375,
+          "direct": 72.6655,
+          "small": 54.205,
+          "large": 81.719
+        },
+        "inline": {
+          "oracle": 156.881,
+          "direct": 68.802,
+          "small": 52.865,
+          "large": 80.371
+        },
+        "variants": {
+          "oracle": 190.924,
+          "small": 50.9285,
+          "offset": 49.4225
+        }
+      }
+    },
+    "linux": {
+      "hardware": "AMD EPYC-Milan",
+      "os": "Linux x86_64",
+      "rustc": "1.100.1",
+      "thread_affinity": "taskset -c 10",
+      "baseline_median_ms": 414.3125,
+      "candidate_median_ms": 190.89,
+      "ratio": 2.1704,
+      "reduction_pct": 53.93,
+      "abba_ratio_range": [
+        2.1453,
+        2.2004
+      ],
+      "timings_us": {
+        "baseline": [
+          425614,
+          414448,
+          415222,
+          412662,
+          415658,
+          413330,
+          417746,
+          419764,
+          411049,
+          412387,
+          413114,
+          417660,
+          416439,
+          414177,
+          412577,
+          412155
+        ],
+        "candidate": [
+          190968,
+          190812,
+          190079,
+          190316,
+          190709,
+          190728,
+          193771,
+          194630,
+          190640,
+          191031,
+          191650,
+          193122,
+          193751,
+          193422,
+          190214,
+          190582
+        ]
+      },
+      "pilot_median_ms": {
+        "pilot": {
+          "oracle": 419.739,
+          "direct": 252.7395,
+          "small": 201.9365,
+          "large": 216.908
+        },
+        "inline": {
+          "oracle": 338.125,
+          "direct": 254.474,
+          "small": 201.844,
+          "large": 220.057
+        },
+        "variants": {
+          "oracle": 422.1745,
+          "small": 191.341,
+          "offset": 202.2465
+        }
+      }
+    }
+  }
+}

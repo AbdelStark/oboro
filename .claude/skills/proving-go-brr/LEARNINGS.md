@@ -416,3 +416,37 @@ all 5,115 positions. Job 2056 matched the original verifier report
 except for the opening byte count. Fresh salts can change that count.
 Check each opening digest against the same tile of the first release,
 require the claims pin and replay all mutations on the new bytes.
+
+### Generator handoff and attention, h100-sxm-1
+
+- Large pageable captures paid 6.96 s in one prompt copy profile.
+  Hand off 16 contiguous positions per request at a time through the
+  existing two bounded queues. The synchronous copy completes before
+  publication and NumPy retains each pinned allocation until both
+  consumers release it. Keep exception tracebacks out of those queues.
+- The fused decode kernel used 4.495 ms over 32 calls at position 700
+  in an initial profile. Increasing from 256 to 512 threads per head
+  improved timing on every measured decode size. The four interleaved
+  value partials must merge both endpoint bounds and the nonfinite
+  sentinel, even for inactive softmax weights. At 1,024 threads the
+  same kernel lost to 512. The 256-thread prefill kernel still shares
+  four heads. The host simulator uses one OS thread per CUDA lane.
+
+### 2026-12-12 · Normal BF16 input planes
+
+A normal BF16 significand shifted by at most six fits in fourteen
+bits. On the interval where both output planes are in the row, the
+lower seven bits and the upper seven bits are exactly the magnitudes
+to bias. If the low digit is zero, the scalar splitter can advance
+one plane and return the same high digit as its low digit. Compare
+the resulting planes. Keep the scalar path for boundary exponents.
+A 512-byte table beat both a word-indexed table and scalar inlining
+on two CPU hosts.
+
+### OBPC writer on real frames
+
+The first slot-1 cohort at layer zero has 49,432 blocks. Escaped
+Rice accounts for 93.08% of the payload by bytes. Three quarters
+of those Rice blocks have no escapes. Grouping fixed-width writes
+and these stop bits is lossless. The same-executable repeat is
+useful when the unchanged decoder moves in split-binary trials.

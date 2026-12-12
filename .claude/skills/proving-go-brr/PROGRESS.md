@@ -1144,6 +1144,251 @@ optimization branches.
   clock is missing, so the end-to-end result remains unverified. Run
   full sessions with six and eleven lanes on the same host.
 
+### 2026-12-12 · Separate prefill computation from capture handoff
+
+The five-reply windowed run at 41e1b79 used 9.74 s of its 26.90 s
+internal generation time in prefill. Removing prefill completely
+could improve internal generation by at most 1.57×. In an independent
+profile on the same host (2042.30) four forward calls including profiling
+took about 2.94 s. Check the roughly 14 GB of prompt capture traffic.
+Expect over 4 s of the original prefill to go to synchronous pageable
+copies and host handoff. Test bounded, independently owned slabs
+against the existing full-chunk copy before changing the generator.
+
+Predict at least 2 s less prefill time on a full 5 × 512 prompt without
+a loss in total generation time. Compare 128 and 256 positions per
+chunk where they fit. Check all tokens, full-vocabulary digests,
+activation widths and capture SHA-512s, including reply boundaries and
+short final blocks. An isolated generator is unverified for CO-9.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Test sustained decode attention parallelism
+
+Job 2042.30 profiled the position-700 decode on h100-sxm-1 after
+fresh 512-token prefill. The fused one-head kernel used 4.495 ms in
+32 calls out of 14.620 ms of self CUDA time. Removing it entirely
+would cap that step at 1.44×. Five replies create only 160 CTAs.
+Each head's eight warps serially visit up to 128 keys per warp and
+each output uses two lanes.
+
+Double the threads per decode block, then test a fourfold increase.
+Keep the prefill launch unchanged. Distribute positions evenly across
+the extra lanes, reduce all partial dot bounds and resolve ambiguous
+rounding as before. Predict ≥25% faster decode attention at n ≥ 512,
+subject to zero spills, exact oracle parity at causal boundaries and
+all capture hashes. Revert a slower kernel. This is diagnostic work.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Combined prompt capture and attention check
+
+The paired production prefill at 822c514 took 4.91 s vs 9.73 s at
+41e1b79. The attention microbench at c442e18 lowered the median for
+701 keys from 106.85 to 78.46 μs per layer. At that exact size the
+ceiling if the kernel disappeared would be 1.75 s over 511 × 32 calls.
+A constant 28 μs saving would give 0.46 s. Actual sizes vary.
+
+Predict at least 4 s lower wall time for the complete generator and
+under 24 s median internal time with both changes, the default 128
+prefill and no throughput trade against the capture checks. Run the
+complete five-request generator in balanced order and recheck all
+frozen pins. DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### H100 diagnostic · bounded capture transfer and decode attention
+
+Job 2042, h100-sxm-1, steps 34, 40, 41, 43 and 45. See
+`docs/measurements/h100-generator-handoff-decode.json`. All 17 full
+generator trials matched every frozen prompt, token, position, vocabulary
+digest, width and capture. No host attention fallback. The CUDA-only
+suite at f474e66 passed all 24 tests, including the new handoff and
+failure-path checks. These are isolated generation results. CO-9 remains
+unverified for the combined revision.
+
+| Comparison | Median phase before → after, s | Median process before → after, s |
+| --- | ---: | ---: |
+| 16-row pinned copies, 128-position chunks | prefill 9.73 → 4.91 | 28.09 → 22.98 |
+| 16-row pinned copies, 256-position chunks | prefill 9.73 → 5.74 | 28.09 → 23.83 |
+| 16 warps per decode head | decode and finalize 8.27 → 7.31 | 28.03 → 26.97 |
+| Both changes, 128-position chunks | internal total 26.63 → 20.35 | 28.00 → 21.98 |
+
+- The original pageable copy took 6.96 s of prefill, above the 4 s
+  forecast. Pageable 16-row slices still took 7.08 s. The same pinned
+  slices spent 1.23 s in allocation, 0.27 s copying and 0.66 s queued.
+  This confirms the allocation choice matters. Keep 128 positions.
+- All 29 attention shapes agreed across the original 256, experimental
+  512 and 1,024 thread launches. The 512-thread kernel won at all four
+  timed sizes and cleared the 25% latency reduction target. The production
+  kernel used 64 registers, 4,240 B shared memory, no spills and 160 B
+  stack. The exact fallback still handles midpoint ambiguity.
+- The combined save of 6.02 s beat the 4 s prediction. With a 21.98 s
+  process, generation alone exceeds the 7.36 s budget for five replies
+  at 100×. Prioritize issuance, then profile setup and the 511-step
+  decode again after the full session. The phase medians use the last
+  completed request's record. Do not sum medians across comparisons.
+
+### 2026-12-12 · Full generator and windowed issuer together
+
+Run the merged issuer and generator on one H100 with the full frozen
+slot, first six independent issuance processes and then eleven. Use
+the same binary and the default 128-position prefill. The previous
+windowed run used one process. Schedule changes can reduce the
+2,934.14 s of issuance but cannot by themselves remove the 28.51 s
+of generation or meet the 7.36 s budget for all five replies.
+
+Predict under 25 s generation per batch and under 145 GPU-s/reply
+with six lanes, based on the 648.72 s reissue. Predict under 120
+GPU-s/reply and under 64 GiB sampled HBM with eleven lanes. The
+first eleven layers omit the head and storage flush, so their speed
+ratio is only a scheduling hypothesis. Require fresh captures,
+the OBRY v2 pin, independent acceptance, all rejection gates and
+under 15,845,739,520 B in each release. Keep the default scheduling
+policy unchanged.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Honest OBPC comparison rejected
+
+| Revision | Job | Result | Score |
+| --- | --- | --- | --- |
+| 41e1b79 | 2042 arm 1, ten lanes | 161 published parts. The honest verifier returned OBR-WIRE-011 in 321.58 s wall. No mutation gates ran. | unverified |
+
+The earlier, separately completed windowed arm passed. The OBPC
+comparison used the old receiver. Investigate with a traced replay of
+the original bytes before accepting a new reference. Hypothesis:
+verification checks an expanded Q44 segment against the compressed
+body length. Every individual opening is below 9 MB. Preserve each
+caller's complete artifact limit, all vector bounds, cursor checks,
+SHA-512 pins and transcript order. Require a regression that fails
+on the old source, success on the same archives and rejection with a
+too-small limit. No performance prediction for this correctness fix.
+
+### 2026-12-12 · Pack the exact activation planes once per slice
+
+Job 2042.55 on the first layer took 2.61 of the 19.16 timed worker
+CPU-seconds preparing biased radix-128 digits. Deleting the step
+completely could save at most 13.6% of that subtotal, or 1.16×.
+Test the existing grid arithmetic on seven slot-1 projection inputs
+over all 1,023 positions of request 00, including K = 4,096 and
+K = 14,336. The archived capture matches the session SHA-512.
+Measure only packing into padded signed planes plus the unit lane.
+
+Compare explicit inlining of the existing checked pair, direct normal
+exponent arithmetic, and a table independent of the prompt. Reuse
+the scalar oracle for irregular words. Keep the existing API and
+reject overflows and nonfinite inputs. Predict at least a 2× speedup
+for the packing stage with identical bytes. Require direct comparisons
+of subnormals, signed zeros, powers of two, extremal signs, invalid
+inputs, ragged widths, all finite words and the final all-ones lane.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Exact activation packing on two CPUs
+
+| [b20a0df](../../../docs/measurements/bf16-digit-planes-real-captures.json) | Checked scalar | Table | Ratio |
+| --- | ---: | ---: | ---: |
+| EPYC-Milan, one pinned thread | 414.31 ms | 190.89 ms | 2.17× |
+| M4 Max, one thread | 190.89 ms | 50.44 ms | 3.78× |
+
+- The 2× prediction held in all eight ABBA blocks on both hosts.
+  Each observation covered 50,282,496 input words and compared
+  247,255,040 output bytes. The table stores one plane and shift per
+  exponent. Single-plane, irregular and nonfinite cases still use
+  the checked digit pair.
+- The inline and full-word alternatives lost. Keep the two-byte
+  table entries, which beat precomputed byte offsets on the EPYC.
+  This is a CPU surrogate. Verify the complete output digest together
+  with the packed writer and require new opening checks.
+
+### 2026-12-12 · Locate the cost of the published diagonals
+
+Before the full 2042 comparison, measure the original public OBPC v3
+path for the same ten first-layer tiles as the windowed probes. Use
+the 5,115 captured positions. Build all 1,600 group frames twice and
+require identical digests. Preserve one complete group for a private
+local timing fixture. A cold codec can be costly even when storage is
+fast. Predict that encoding takes over a quarter of worker CPU time.
+If so, test a faster algorithm preserving every byte and the strict
+decoder. Avoid format or statement changes. These partial archives
+cannot score CO-9. DerivedRoofline,
+measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Carry complete bytes through OBPC packing
+
+Step 2042.55 on the first layer put 6.29 of 19.16 measured worker
+CPU-seconds into canonical claims encoding. Perfect elimination could
+cut that CPU subtotal by 32.8%, at most 1.49×. Escaped Rice accounts
+for 17,795,540 of 19,118,643 payload bytes in group zero. The low
+bit writer emits just one value per pending-word update above 14 bits.
+Common widths of 15 to 18 could instead pack three values per update.
+Test one shared fixed and low bit writer for those and other widths.
+Predict a reduction of at least 8% in isolated encoding time. Require
+every frame byte to match and check padding and tail boundaries,
+including all widths through 32 and all block lengths through 256.
+This is a codec-only experiment. DerivedRoofline,
+measured_hardware_claims_permitted=false.
+
+| Preflight | Measured | Check |
+| --- | --- | --- |
+| 2042.55, OBPC, 41e1b79 then 506485e, 10 tiles per arm | 13.77 s and 13.56 s, of which encoding took 6.30 and 6.29 worker CPU-seconds. | Same 1,600 frame digests. Partial only, **unverified**. |
+| Grouped writes, alternating trials of group zero, 10 frames | AMD EPYC-Milan 37.39 → 35.56 ms. M4 Max 23.23 → 21.16 ms. | Every frame re-encoded and strictly decoded. All 8,481 combinations of count 0–256 and width 0–32 also match bit by bit. CPU only. |
+
+The grouped writer missed the 8% reduction on AMD, but removed the
+second bit writer. On that host six diagnostic passes over the same
+frames took 42.60 ms in the no-escape Rice unary loop. Of the 32,943
+Rice blocks per pass, 24,658 contain no escapes. Group their unary
+codes in fours. At most 4 × 8 bits per group plus 7 pending bits fit
+in a u64. Predict at least a 10% total encoding cut versus the original
+writer. DerivedRoofline, measured_hardware_claims_permitted=false.
+
+- First grouped Rice trial. Six timed runs at each end on the M4 Max
+  and five on EPYC-Milan. The complete writer took about 19 ms versus
+  23 ms on the Mac and 32 ms versus 36 ms on Linux. Exact replay of all
+  ten original frames. CPU only. Repeat under a balanced schedule
+  before using any median.
+- Of 49,432 blocks in the first cohort, 5,729 are zero. Six passes
+  spent 15.68 ms of instrumented time preparing only those blocks.
+  Skip histogram work on these. Predict under 31 ms per cohort on
+  EPYC-Milan and less than 10% gain over grouped Rice. Require the
+  canonical v1 fallback at the exact byte budget on all-zero data.
+  DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Exact OBPC v3 writer, host results
+
+| Comparison, ten real request-00 frames | Median encode | Median decode |
+| --- | --- | --- |
+| 15ad914 to 4561124, EPYC-Milan, separate binaries | −12.77% | +4.32% |
+| Same host, one executable | −15.60% | −1.80% |
+| M4 Max, separate binaries | −18.97% | +0.12% |
+| Same Mac, one executable | −18.58% | +0.98% |
+
+- [Trial sequence and fixture](../../../docs/measurements/obpc-v3-real-claims-codec.json).
+  The bare writer missed 31 ms in the separate Linux measurement
+  (31.51 ms). The unchanged decoder moved in opposite directions on
+  Linux, so infer no decode speedup. The complete writer exceeded the
+  10% prediction on both hosts.
+- Each host matched 104,120,604 additional signed values, 22,764
+  matrices and 18,176 early stops. Seven focused tests, independent
+  review, the full Linux suite and three NumPy tests passed.
+  **Unverified** for end-to-end proving. Keep the 15ad914 control
+  and require all 53,760 OBPC frames to match on the next device run.
+
+### 2026-12-12 · Full OBPC comparison after the compact-budget repair
+
+Use the five-request slot and ten lanes. Compare 2556424 against the
+same source plus the new activation packer and claim writer. Run
+A, B, B, A in one H100 allocation. Require the exact SHA-512 over all
+53,760 original OBPC v3 frames. Record generation inside the prove
+clock, registration separately, independent verification, new salts,
+all seven mutations and every device check for every arm.
+
+Job 2042 arm 1 failed honest replay. Its worker counters still
+identify 293.13 s encoding and 112.18 s preparing digits out of
+874.20 s summed CPU time. Together they account for 46.36% of that
+subtotal. Deleting both could improve that subtotal by at most
+1.86×. The calibrated CPU ratios suggest a 12.15% reduction in
+worker CPU time if other costs hold. Concurrency and storage may
+hide the difference in wall time. Predict at least a 3% reduction
+in median GPU-seconds per reply on this host. Compare verification
+cost as well. A failed gate invalidates that arm.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
 ### 2026-12-12 · Encode OBPC v3 while the sums are resident
 
 The original five-reply OBPC workers in 2042 arm 1 spent 293.13 of

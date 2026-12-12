@@ -1170,16 +1170,22 @@ class Sink:
 
     def _run(self, q, fn):
         while (rows := q.get()) is not None:
+            if self.errors:
+                continue
             try:
                 fn(rows)
             except Exception as error:  # noqa: BLE001 - keep draining; finish() re-raises
-                self.errors.append(error)
+                # A traceback would keep the failed block's pinned pages alive.
+                self.errors.append(error.with_traceback(None))
 
     def _write(self, rows):
         # A raw write is short past about 2 GiB on Linux; continue until complete.
         view = memoryview(rows).cast("B")
         while view:
-            view = view[self.stream.write(view) :]
+            written = self.stream.write(view)
+            if not written:
+                raise OSError("capture write made no progress")
+            view = view[written:]
 
     def _hash(self, rows):
         self.hash.update(memoryview(rows).cast("B"))
@@ -1202,6 +1208,19 @@ class Sink:
         self.stream.close()
         if self.errors:
             raise self.errors[0]
+
+
+def put_prefill(torch, capture, size, sinks):
+    """Send prompt rows in order. Each queued view owns its pinned storage."""
+    # A full pageable chunk can exceed 3 GiB. Keep all reply writers busy
+    # and let the existing bounded queues limit live pinned storage.
+    for offset in range(0, size, 16):
+        for b, sink in enumerate(sinks):
+            first = b * size + offset
+            block = capture[first : first + min(16, size - offset)]
+            host = torch.empty_like(block, device="cpu", pin_memory=True)
+            host.copy_(block)
+            sink.put(host.numpy().view(np.uint16))
 
 
 def profiled(torch, label, run):
@@ -1254,12 +1273,11 @@ def generate(graph, prompts, outs, started, chunks=None):
             f"prefill {offset}+{size}",
             lambda: graph.step(tokens, rows_at, chunk_cap, False),
         )
-        rows = chunk_cap.cpu().numpy().view(np.uint16)
+        put_prefill(torch, chunk_cap, size, sinks)
         del chunk_cap
         widths, chosen = widths.cpu().numpy(), chosen.tolist()
         for b in range(len(prompts)):
             block = slice(b * size, (b + 1) * size)
-            sinks[b].put(rows[block])
             winners[b] += chosen[block]
             grids[b].append(widths[block])
         if first_chunk_seconds is None:
