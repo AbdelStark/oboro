@@ -160,3 +160,87 @@ fn descend(
     }
     Ok(Leaf { point, value })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::native_fp::carry_collapse::{eval_mle_m31_lsb, HostRoundingProver};
+    use oboro_core::{ArithmeticProfile, ObroHeader, RegimeFlags};
+
+    #[test]
+    fn padded_product_matches_dense_mle_and_integer_powers() {
+        let alpha = F::Z + F::from_i64(31);
+        let transcript = || {
+            let mut tr = Transcript512::new(b"product-test");
+            let flags = RegimeFlags::from_bits_checked(0).unwrap();
+            tr.absorb_wire_header(
+                &ObroHeader::new(ArithmeticProfile::ExactCqis16M31Td, flags, 0).encode(),
+            )
+            .unwrap();
+            tr.absorb_phase1_root(b"tree", &[5; 64]).unwrap();
+            tr.begin_lookup_phase(&[4; 64], 0).unwrap();
+            let _: F = tr.squeeze_lookup_challenge(b"alpha").unwrap();
+            tr
+        };
+        for (n, live) in [
+            (1, 1),
+            (2, 1),
+            (2, 2),
+            (4, 1),
+            (8, 5),
+            (16, 11),
+            (64, 19),
+            (128, 115),
+            (1024, 601),
+            (65536, 49153),
+        ] {
+            let mut counts = [0u32; 41];
+            let queries: Vec<_> = (0..n)
+                .map(|i| {
+                    let v = if i < live {
+                        (i * 11 + 3) % counts.len()
+                    } else {
+                        0
+                    };
+                    counts[v] += 1;
+                    M31::new(v as u32)
+                })
+                .collect();
+            let mu: Vec<_> = counts
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| **c > 0)
+                .map(|(i, &c)| (i as u16, c))
+                .collect();
+            let lookup = || Lookup {
+                table: RANGE16_TABLE_LEN,
+                alpha,
+                mu: &mu,
+            };
+            let mut pt = transcript();
+            let (proof, leaf) =
+                ProductProof::prove(&mut pt, lookup(), &queries, live, &HostRoundingProver)
+                    .unwrap();
+            assert_eq!(
+                proof.root,
+                queries
+                    .iter()
+                    .fold(F::ONE, |p, &q| p * (alpha - F::from_m31(q)))
+            );
+            assert_eq!(leaf.value, alpha - eval_mle_m31_lsb(&queries, &leaf.point));
+            let mut vt = transcript();
+            let checked = proof.verify(&mut vt, lookup(), n).unwrap();
+            assert_eq!((checked.point, checked.value), (leaf.point, leaf.value));
+            let next = |tr: &mut Transcript512| {
+                tr.squeeze_ext::<F>(ChallengePhase::Sumcheck, b"after")
+                    .unwrap()
+            };
+            assert_eq!(next(&mut pt), next(&mut vt));
+        }
+        let count = MAX_LOOKUP_PARTITION_SIZE as u32;
+        assert_eq!(
+            host::table_product(alpha, &[(65535, count)]),
+            (alpha - F::from_i64(65535)).pow(u64::from(count))
+        );
+    }
+}

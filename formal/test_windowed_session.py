@@ -1,9 +1,11 @@
-"""Independent integer and rational checks for RFC-0017 (public slot 1)."""
+"""Independent integer and rational checks for RFC-0017 and RFC-0018 (public slot 1)."""
 
 from fractions import Fraction
 import gzip
 import hashlib
 import json
+from itertools import combinations_with_replacement, product
+from math import prod
 from pathlib import Path
 import unittest
 
@@ -66,6 +68,9 @@ class WindowedSessionTests(unittest.TestCase):
 
         # Charge both trees, the extra degrees and both final RLCs.
         tree = (1 << 27) + 2 * 65536 + 3 * sum(range(27)) + 27
+        product_tree = (1 << 27) + 65536 + 2 * sum(range(27)) + 27
+        self.assertLess(product_tree, tree)
+        self.assertEqual(2 * product_tree + (1 << 14) + 2 * 127, 268584624)
         self.assertLess(2 * tree + (1 << 14) + 2 * 127, 1 << 30)
         self.assertLess(Fraction(1 << 30, EXT16_ORDER), Fraction(1, 1 << 465))
         eps = 336 * (weight + witness + Fraction(128, 1 << 465))
@@ -101,3 +106,31 @@ class WindowedSessionTests(unittest.TestCase):
                     roots = [x for x in range(p) if (a + x * b - x*x * (a+b)) % p == 0]
                     self.assertIn(1, roots)
                     self.assertLessEqual(len(roots), 2)
+
+    def test_quadratic_descent_and_false_claims(self):
+        p = 7
+        field = range(p)
+        for l0, l1, r0, r1 in product(field, repeat=4):
+            h0, h1 = l0*r0, l1*r1
+            d, e = h1-h0, (l1-l0)*(r1-r0)
+            for a in field:
+                claim = h0 + a*d
+                for r in field:
+                    direct = (l0+r*(l1-l0)) * (r0+r*(r1-r0))
+                    self.assertEqual((claim + (r-a)*d + r*(r-1)*e - direct) % p, 0)
+        for a, delta, d, e in product(field, repeat=4):
+            if delta:
+                zeros = sum((delta + (r-a)*d + r*(r-1)*e) % p == 0 for r in field)
+                self.assertLessEqual(zeros, 2)
+        for l, r in product(field, repeat=2):
+            if l or r:
+                self.assertLessEqual(sum((l+b*(r-l)) % p == 0 for b in field), 1)
+
+    def test_distinct_query_multisets(self):
+        p = 7
+        for table in combinations_with_replacement(range(3), 4):
+            for queries in combinations_with_replacement(range(p), 4):
+                if table != queries:
+                    collisions = sum(prod(x-a for a in table) % p == prod(x-a for a in queries) % p
+                                     for x in range(p))
+                    self.assertLessEqual(collisions, 3)

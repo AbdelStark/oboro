@@ -26,8 +26,8 @@ pub use product::{ProductEvaluator, ProductLayer, ProductProof};
 pub use rounding::{
     prove_succinct_bf16_rounding, prove_windowed_bf16_rounding, verify_succinct_bf16_rounding,
     verify_windowed_bf16_rounding, HostRoundingProver, QuadEvaluator, RoundingPoints,
-    RoundingProver, UnifiedEvaluator, WindowedRoundingOpening, WindowedRoundingProof,
-    MAX_ROUNDING_WINDOWS,
+    RoundingProver, UnifiedEvaluator, WindowedResult, WindowedRoundingOpening,
+    WindowedRoundingProof, MAX_ROUNDING_WINDOWS,
 };
 pub use stage_b::{
     eval_prefix_eq2, eval_prefix_eq3, hash_stage_b_pushforwards, prove_stage_b_committed_rounding,
@@ -202,6 +202,31 @@ mod tests {
                 assert_eq!(
                     verify_succinct_bf16_rounding(&mut fresh_transcript(), &proof, &oracle, v,)
                         .unwrap(),
+                    opening
+                );
+                let (proof, opening, _) = prove_windowed_bf16_rounding::<ProductProof>(
+                    &mut fresh_transcript(),
+                    &[w],
+                    [7; 64],
+                    0,
+                    &HostRoundingProver,
+                    |_, _| Ok(vec![F::ZERO]),
+                )
+                .unwrap();
+                assert!(proof.windows[0]
+                    .range14_gkr
+                    .as_ref()
+                    .unwrap()
+                    .layers
+                    .is_empty());
+                assert_eq!(
+                    verify_windowed_bf16_rounding(
+                        &mut fresh_transcript(),
+                        &proof.windows,
+                        &proof.weight_values,
+                        &[&oracle],
+                    )
+                    .unwrap(),
                     opening
                 );
             }

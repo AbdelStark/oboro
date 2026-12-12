@@ -299,6 +299,13 @@ pub fn prove_succinct_bf16_rounding(
     ))
 }
 
+pub type WindowedResult<R> = (
+    WindowedRoundingProof<R>,
+    WindowedRoundingOpening,
+    Option<Vec<F>>,
+);
+type WindowResult<R> = (SuccinctRoundingProof<R>, RoundingPoints, [Vec<F>; 3]);
+
 /// Proves all windows under a single salted root. The caller must bind the
 /// public partition, contexts, served outputs and PCS schedule first.
 /// The optional third result contains prover-only folded L0 coefficients,
@@ -310,14 +317,7 @@ pub fn prove_windowed_bf16_rounding<R: RangeTree>(
     log_cols: usize,
     prover: &dyn RoundingProver,
     compute_values: impl FnOnce(&[F], F) -> Result<Vec<F>, IrError>,
-) -> Result<
-    (
-        WindowedRoundingProof<R>,
-        WindowedRoundingOpening,
-        Option<Vec<F>>,
-    ),
-    IrError,
-> {
+) -> Result<WindowedResult<R>, IrError> {
     if !(1..=MAX_ROUNDING_WINDOWS).contains(&witnesses.len()) {
         return Err(invalid("invalid rounding window count"));
     }
@@ -497,7 +497,7 @@ fn prove_window<R: RangeTree>(
     v_w: F,
     ch: &Challenges,
     prover: &dyn RoundingProver,
-) -> Result<(SuccinctRoundingProof<R>, RoundingPoints, [Vec<F>; 3]), IrError> {
+) -> Result<WindowResult<R>, IrError> {
     let n = witness.padded_rows.ilog2() as usize;
     let num_carries = witness.num_carries();
     let r_idx = &ch.r_idx[..n];

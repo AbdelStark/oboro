@@ -753,3 +753,41 @@ impl Bf16ProjectionAnchor {
         Ok(budget)
     }
 }
+
+#[test]
+#[cfg(feature = "proving")]
+fn exact_product_extent_precedes_allocation_and_untrusted_depth() {
+    for h in [0, 1, 7, 27] {
+        let proof = ProductProof {
+            root: F::Z,
+            layers: (0..h)
+                .map(|d| ProductLayer {
+                    rounds: vec![[F::ONE, F::Z]; d],
+                    children: [F::ZERO, F::ONE],
+                })
+                .collect(),
+        };
+        let mut bytes = Vec::new();
+        write_product(&proof, &mut bytes).unwrap();
+        assert_eq!(bytes.len(), 1 + 62 * (1 + h * (h + 1)));
+        let read = |b: &[u8], len| {
+            let mut c = WireCursor::new(b);
+            let p = read_product(&mut c, len)?;
+            c.ensure_empty(None)?;
+            Ok::<_, OboroError>(p)
+        };
+        assert_eq!(read(&bytes, 1 << h).unwrap(), proof);
+        for n in [0, 3, 2 << h, 1 << 28] {
+            assert!(read(&bytes, n).is_err());
+        }
+        assert!(read(&bytes[..bytes.len() - 1], 1 << h).is_err());
+        bytes.push(0);
+        assert!(read(&bytes, 1 << h).is_err());
+        bytes.pop();
+        bytes[0] = 255;
+        assert!(read(&bytes, 1 << h).is_err());
+        bytes[0] = h as u8;
+        bytes[1..5].fill(0xff);
+        assert!(read(&bytes, 1 << h).is_err());
+    }
+}

@@ -1490,12 +1490,14 @@ mod end_to_end_nc {
         Selector,
         Terminal,
         Strip,
+        SwapProduct,
+        StopProduct,
     }
 
     use oboro::core::Ext12M31;
     use oboro::cuda::{
-        CpuQuadSession, CpuUnifiedSession, CudaError, GpuKernelBackend, QuadSession, QuadWindow,
-        UnifiedInput, UnifiedSession,
+        CpuProductSession, CpuQuadSession, CpuUnifiedSession, CudaError, GpuKernelBackend,
+        ProductSession, QuadSession, QuadWindow, UnifiedInput, UnifiedSession,
     };
 
     impl GpuKernelBackend for Fault {
@@ -1506,6 +1508,21 @@ mod end_to_end_nc {
             direction: oboro::cuda::FftDirection,
         ) -> Result<(), CudaError> {
             CpuReferenceGpuBackend.circle_fft_batch_m31(rows, width, direction)
+        }
+
+        fn product_session(
+            &self,
+            queries: &[M31],
+            alpha: F,
+        ) -> Result<Option<Box<dyn ProductSession + '_>>, CudaError> {
+            if !matches!(self, Self::SwapProduct | Self::StopProduct) {
+                return Ok(None);
+            }
+            Ok(Some(Box::new(AlteredProduct {
+                inner: CpuProductSession::new(queries, alpha)?,
+                remaining: queries.len().ilog2(),
+                stop: matches!(self, Self::StopProduct),
+            })))
         }
 
         fn unified_session(
@@ -1557,6 +1574,73 @@ mod end_to_end_nc {
 
         fn lazy_dot_m31(&self, _: &[M31], _: &[M31]) -> M31 {
             unreachable!()
+        }
+    }
+
+    struct AlteredProduct {
+        inner: CpuProductSession,
+        remaining: u32,
+        stop: bool,
+    }
+
+    impl ProductSession for AlteredProduct {
+        fn root(&self) -> F {
+            self.inner.root()
+        }
+
+        fn begin_layer(&mut self, point: &[F]) -> Result<(), CudaError> {
+            self.inner.begin_layer(point)
+        }
+
+        fn round(&mut self, last: Option<F>) -> Result<[F; 2], CudaError> {
+            if self.stop && last.is_some() {
+                return Err(CudaError::DeviceNotAvailable);
+            }
+            self.inner.round(last)
+        }
+
+        fn children(&mut self, last: Option<F>) -> Result<[F; 2], CudaError> {
+            let mut pair = self.inner.children(last)?;
+            self.remaining -= 1;
+            if self.remaining == 0 {
+                assert_ne!(pair[0], pair[1]);
+                pair.swap(0, 1);
+            }
+            Ok(pair)
+        }
+    }
+
+    #[test]
+    fn nc27_3_partial_device_descent_cannot_restart_or_swap_siblings() {
+        use oboro::ir::native_fp::carry_collapse::prove_windowed_bf16_rounding;
+        use oboro::prover::BackendRoundingProver;
+        let mut ds = vec![vec![2, 4]; 1024];
+        ds[0][0] = 0;
+        let w = build_carry_collapse_witness(&ds, &[-9; 1024], 4, &[0x3f80; 1024], false).unwrap();
+        assert_eq!(w.build_range16_queries().unwrap().len(), 4096);
+        for (fault, error) in [
+            (
+                Fault::StopProduct,
+                IrError::InvalidLookup {
+                    reason: "resident rounding session failed",
+                },
+            ),
+            (
+                Fault::SwapProduct,
+                IrError::InvalidCqis {
+                    reason: "range prover returned an inconsistent terminal leaf",
+                },
+            ),
+        ] {
+            let result = prove_windowed_bf16_rounding::<ProductProof>(
+                &mut make_transcript(b"nc27-altered-product"),
+                std::slice::from_ref(&w),
+                [0x73; 64],
+                9,
+                &BackendRoundingProver(&fault),
+                |r, z| Ok(vec![eval_diagonals_vw(&ds, r, z)]),
+            );
+            assert_eq!(result.err(), Some(error));
         }
     }
 
@@ -2125,4 +2209,86 @@ fn nc27_1_product_roots_ordered_children_and_quadratic_shifts_rejected() {
             t.layers[1].rounds.pop();
         });
     }
+}
+
+#[test]
+fn nc27_2_equal_sum_out_of_range_and_rehashed_histogram_rejected() {
+    use oboro::ir::native_fp::carry_collapse::{
+        hash_mu_stack, prove_windowed_bf16_rounding, verify_windowed_bf16_rounding,
+        HostRoundingProver,
+    };
+    let ds = vec![vec![256, 2]; 2];
+    let w = build_carry_collapse_witness(&ds, &[-9; 2], 4, &[0x3f80; 2], false).unwrap();
+    let oracle = PublicServedOutputOracle::from_cells(
+        w.live_rows,
+        w.u_limbs,
+        w.carry_depth,
+        w.cells.clone(),
+    )
+    .unwrap();
+    let tr = || make_transcript(b"nc27-fake-histogram");
+    let (proof, opening, _) = prove_windowed_bf16_rounding::<ProductProof>(
+        &mut tr(),
+        std::slice::from_ref(&w),
+        [0x34; 64],
+        1,
+        &HostRoundingProver,
+        |r, z| Ok(vec![eval_diagonals_vw(&ds, r, z)]),
+    )
+    .unwrap();
+    let verify = |p: &SuccinctRoundingProof<ProductProof>| {
+        verify_windowed_bf16_rounding(
+            &mut tr(),
+            std::slice::from_ref(p),
+            &proof.weight_values,
+            &[&oracle],
+        )
+    };
+    let p = &proof.windows[0];
+    assert!(p.range14_gkr.is_none());
+    assert_eq!(verify(p).unwrap(), opening);
+    // Independently reconstruct the challenge, including the singleton product domain.
+    let mut t = tr();
+    t.absorb_bytes(b"rfc0018-public-products", &[]).unwrap();
+    t.absorb_u64(b"rfc0015-live-rows", p.live_rows as u64)
+        .unwrap();
+    t.absorb_u64(b"rfc0015-k-width", p.k_width as u64).unwrap();
+    t.absorb_bytes(b"rfc0015-carry-regime", &[p.regime as u8])
+        .unwrap();
+    t.absorb_u64(b"rfc0015-carry-depth", p.carry_depth as u64)
+        .unwrap();
+    t.absorb_u64(b"rfc0015-u-limbs", p.u_limbs as u64).unwrap();
+    t.absorb_phase1_root(b"rounding-witness-root", &p.wit_root)
+        .unwrap();
+    t.begin_lookup_phase(&p.mu_stack_root, 0).unwrap();
+    let alpha: F = t.squeeze_lookup_challenge(b"rfc0015-alpha-16").unwrap();
+    let product = |q: &[M31]| q.iter().fold(F::ONE, |r, &x| r * (alpha - F::from_m31(x)));
+    let mut q = w.build_range16_queries().unwrap();
+    assert_eq!(product(&q), p.range16_gkr.root);
+    let sum = q[0].value() + q[1].value();
+    assert!(sum >= 65536);
+    q[0] = M31::new(65536);
+    q[1] = M31::new(sum - 65536);
+    let mut bad = p.clone();
+    bad.range16_gkr.root = product(&q);
+    assert!(matches!(
+        verify(&bad),
+        Err(IrError::InvalidLookup {
+            reason: "range product differs from histogram"
+        })
+    ));
+    // Keep a canonical sparse histogram and total, and recompute its SHA-512.
+    let mut bad = p.clone();
+    let mut mu = w.mu_16.clone();
+    let i = mu.iter().position(|&x| x != M31::ZERO).unwrap();
+    mu[i] -= M31::ONE;
+    mu[i + 1] += M31::ONE;
+    bad.mu_16_sparse = mu
+        .iter()
+        .enumerate()
+        .filter(|(_, x)| **x != M31::ZERO)
+        .map(|(i, x)| (i as u16, x.value()))
+        .collect();
+    bad.mu_stack_root = hash_mu_stack(&mu, &w.mu_14);
+    assert!(verify(&bad).is_err());
 }
