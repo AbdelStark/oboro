@@ -1766,11 +1766,18 @@ struct DecodeSwiglu {
 };
 
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 900
-// Stream the weights through L2. Leave L1 for the five reused input rows.
-__device__ __forceinline__ uint4 decode_load_weight(const uint16_t *w) {
+// The launchers validate 16-byte alignment. Load packed BF16 directly
+// without aliasing a uint16_t array as uint4. Reserve L1 for reused X.
+template <bool CacheAll>
+__device__ __forceinline__ uint4 decode_load(const uint16_t *src) {
     uint4 v;
-    asm volatile("ld.global.cg.v4.u32 {%0,%1,%2,%3}, [%4];"
-                 : "=r"(v.x), "=r"(v.y), "=r"(v.z), "=r"(v.w) : "l"(w) : "memory");
+    if constexpr (CacheAll) {
+        asm volatile("ld.global.ca.v4.u32 {%0,%1,%2,%3}, [%4];"
+                     : "=r"(v.x), "=r"(v.y), "=r"(v.z), "=r"(v.w) : "l"(src) : "memory");
+    } else {
+        asm volatile("ld.global.cg.v4.u32 {%0,%1,%2,%3}, [%4];"
+                     : "=r"(v.x), "=r"(v.y), "=r"(v.z), "=r"(v.w) : "l"(src) : "memory");
+    }
     return v;
 }
 
@@ -1795,10 +1802,10 @@ __device__ __forceinline__ void decode_mma_tile(const uint16_t *lo, const uint16
     // Keep every warp converged at both aligned instructions.
     for (int base = 0; base < k; base += 256) {
         int j = base + 32 * warp + 8 * (lane & 3);
-        uint4 l = decode_load_weight(lo + g * k + j);
-        uint4 h = decode_load_weight(hi + g * k + j);
+        uint4 l = decode_load<false>(lo + g * k + j);
+        uint4 h = decode_load<false>(hi + g * k + j);
         uint4 x = {};
-        if (g < 5) x = *reinterpret_cast<const uint4 *>(input + size_t(g) * ldx + j);
+        if (g < 5) x = decode_load<true>(input + size_t(g) * ldx + j);
         decode_mma(d, l.x, l.y, h.x, h.y, x.x, x.y);
         decode_mma(d, l.z, l.w, h.z, h.w, x.z, x.w);
     }

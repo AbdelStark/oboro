@@ -74,5 +74,20 @@
     "k": [256, 4096, 14336, 16384, 256],
     "synthetic_fallback_counts": [21, 21, 21, 21, 32],
     "expected_and_observed_error_counts": [0, 0, 0, 0, 23]
+  },
+  "packed_load_follow_up": {
+    "commit": "7a588153bfde4a417ceea2a74bb4b9ac26bea34e",
+    "bf16_forward_cu_sha256": "9e6deed49124dba2df20e30bba288e64c726dd45e30d8715bbb95bef1ce0b517",
+    "scope": "Includes the one-head attention specialization. Same commands and node as above, plus the four-head ablation from generator-decode-attention-offline.json.",
+    "ptxas_entries_per_arch": 64,
+    "spilling_entries_all_targets": 0,
+    "sm_90_four_head_ablation": {"entries": 63, "spilling_entries": 0},
+    "sm_90_each_full_tile": {
+      "registers": 80, "shared_bytes": 8704, "stack_bytes": 160,
+      "static_ptx_ld_global_ca_v4_u32": 3, "static_ptx_ld_global_cg_v4_u32": 6,
+      "static_ptx_mma_f64_rn": 6, "static_ptx_shfl_sync": 10
+    },
+    "sm_90_elf_symbol_bytes": {"scatter": 24192, "swiglu": 24448},
+    "host_checks": "All 32 portable generator tests passed on macOS with normal C++ aliasing rules. Repeated the five synthetic tile cases on both hosts and reproduced the SHA-512, fallback counts and rejection counts above."
   }
 }
