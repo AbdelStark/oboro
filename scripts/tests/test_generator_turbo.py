@@ -478,8 +478,9 @@ inline void __syncthreads() {}
                 "constexpr double CUDART_INF = std::numeric_limits<double>::infinity();\n",
                 encoding="utf-8",
             )
+            # A launch argument can be a variable template such as attention_threads<1>.
             launch_re = re.compile(
-                r"(\b[A-Za-z_][A-Za-z0-9_]*(?:<[^>]+>)?)\s*<<<([^;>]+)>>>\s*\("
+                r"(\b[A-Za-z_][A-Za-z0-9_]*(?:<[^>]+>)?)\s*<<<([^;]+?)>>>\s*\("
             )
             asm_re = re.compile(r"\basm\s+volatile\s*\((.*?)\)\s*;", re.DOTALL)
             asm_op_re = re.compile(r'"[^"]*"\s*\(')
