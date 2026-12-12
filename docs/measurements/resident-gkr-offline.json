@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "kind": "unweighted_binary_fraction_tree_gkr_resident_cuda",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "date_utc": "2026-12-12",
+  "node": "agent-dev-01",
+  "cpu": "AMD EPYC-Milan",
+  "logical_cpus": 16,
+  "job_id": null,
+  "gpu": null,
+  "gpu_execution_verified": false,
+  "receipt_verified": false,
+  "nvcc": "12.8.93",
+  "host_compiler": "Ubuntu GCC 13.3.0",
+  "baseline_commit": "a82eee1eda84c70d2f5dcf63f99447fc41ea2e03",
+  "commit": "986e9456eb472c8d1a45d834a87ceaa69f958e62",
+  "source": "Clean git archive of Cargo.toml, Cargo.lock, crates and named Python tests.",
+  "commands": [
+    "OBORO_CUDA_ARCH=sm_90a cargo clippy --locked --offline --all-targets --all-features -p oboro-cuda -p oboro-cuda-sys -- -D warnings",
+    "OBORO_CUDA_ARCH=sm_90a cargo test --locked --offline --all-features -p oboro-cuda -p oboro-cuda-sys",
+    "cd crates/oboro-cuda-sys && for arch in 100a 120 120a; do nvcc --fatbin -O3 -gencode arch=compute_$arch,code=sm_$arch -Xptxas=-v,--warn-on-spills,--warn-on-local-memory-usage kernels/gemv.cu -o /tmp/sm_$arch.fatbin; done",
+    "python3 -m unittest scripts.tests.test_gpu_resident_gkr scripts.tests.test_gpu_carry_collapse_sumcheck scripts.tests.test_gpu_cp_async_arena scripts.tests.test_cuda_portability.CudaPortabilityHostTests"
+  ],
+  "ptxas": {
+    "targets": ["sm_90a", "sm_100a", "sm_120", "sm_120a"],
+    "entry_counts": [40, 40, 40, 40],
+    "zero_stack_and_zero_spill_entry_counts": [40, 40, 40, 40],
+    "oboro_cc_gkr_leaf_message_sm90_registers": [42, 40, 40, 40],
+    "oboro_cc_gkr_leaf_message_sm90_shared_bytes": [704, 704, 704, 704]
+  },
+  "host_checks": {
+    "rust_passed": 44,
+    "rust_ignored": 7,
+    "python_passed": 16,
+    "pthread_driver_oracle_query_counts": [2, 4, 8, 16, 32],
+    "rust_session_surrogate_query_counts": [2, 4, 8, 16, 32, 64],
+    "rust_session_surrogate_command": "Run scripts.tests.test_gpu_resident_gkr.compile_surrogate(Path(td)) in a TemporaryDirectory. Set LD_LIBRARY_PATH=td only on the subprocess running OBORO_CUDA_ARCH=sm_90a cargo test --offline --locked --all-features -p oboro-cuda --test resident_gkr -- --ignored --exact resident_gkr_matches_cpu_and_releases_slots.",
+    "mock_transfer_bytes_at_32_queries": {"upload": 2240, "download": 3200},
+    "mock_allocations_per_session": 1,
+    "mock_dirty_bytes_freed": 0
+  },
+  "payload_model": {
+    "evidence_class": "DerivedRoofline",
+    "measured_hardware_claims_permitted": false,
+    "baseline": "crates/oboro/tests/carry_collapse_gpu_parity.rs:454-627 with the separate CUDA kernels and all host intermediate copies",
+    "domain": "N=2^D queries, R=D*(D-1)/2 rounds, 2 <= D <= 25 for comparison",
+    "baseline_upload_bytes": "1100*N + 192*R - 1216*D - 1280",
+    "baseline_download_bytes": "608*N + 192*R - 320*D - 640",
+    "resident_upload_bytes": "4*N + 64*(D+8+2*R)",
+    "resident_download_bytes": "64*(4*D+3*R)",
+    "resident_allocation_bytes": "132*N + 2304",
+    "example_queries": 65536,
+    "example_baseline_bytes": 111955072,
+    "example_resident_bytes": 306176
+  },
+  "interpretation": "The host surrogate executes the actual kernel bodies with pthread barriers and mock CUDA allocation and transfer calls. The model counts payload bytes only. No GPU runtime, proof-size improvement or end-to-end speedup was measured."
+}
