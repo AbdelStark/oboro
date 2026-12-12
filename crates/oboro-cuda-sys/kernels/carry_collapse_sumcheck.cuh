@@ -1333,20 +1333,6 @@ void oboro_cc_quad_round_sm90(const uint32_t* eq_comb, const uint32_t* w_batched
     __syncthreads();
 }
 
-// Multiple rows can contribute to one digit and limb. A zero initial guess
-// avoids mixing non-atomic reads with CAS updates to the same word.
-namespace oboro_cc_sc_detail {
-__device__ __forceinline__ void bucket_add(uint32_t* dst, uint32_t value) {
-    if (!value) return;
-    uint32_t old = 0u;
-    for (;;) {
-        const uint32_t seen = atomicCAS(dst, old, add(old, value));
-        if (seen == old) return;
-        old = seen;
-    }
-}
-} // namespace oboro_cc_sc_detail
-
 // Public Stage A only. Eq(r) and Eq(tau) already occupy tables 0 and 7.
 // Columns and coefficients have the same order [d_top, aux, d_limbs, q_lo,
 // optional q_hi], followed by a constant bias in the coefficient array.
@@ -1443,14 +1429,14 @@ void oboro_cc_unified_tables_sm90(const uint32_t* cells, const uint32_t* columns
                         asm volatile("trap;");
                     } else {
                         const uint32_t signed_digit = d < 128u ? d : prime + d - 256u;
-                        bucket_add(sums + 16u * index + limb, mul(eqr, signed_digit));
+                        atomic_add_m31(sums + 16u * index + limb, mul(eqr, signed_digit));
                     }
                 }
             }
         }
         __syncthreads();
     }
-    for (unsigned k = tid; k < depth * 16u; k += 128u) bucket_add(buckets + k, sums[k]);
+    for (unsigned k = tid; k < depth * 16u; k += 128u) atomic_add_m31(buckets + k, sums[k]);
     __syncthreads();
     cc_volatile_zero_u32<40u * 7u * 4u>(z2);
     cc_volatile_zero_u32<128u * 17u>(hd);
