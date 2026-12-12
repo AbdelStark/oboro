@@ -327,3 +327,11 @@ Retain the registry, request pins, positions and changed K registry too.
 Always copy a part before applying a tamper. CPU-only Slurm job 2048
 replayed the full 15,008,491,520-byte public receipt on the same host
 as job 2042. Both emitted the same 50,836,502-byte native report.
+
+### OBPC writer on real frames
+
+The first slot-1 cohort at layer zero has 49,432 blocks. Escaped
+Rice accounts for 93.08% of the payload by bytes. Three quarters
+of those Rice blocks have no escapes. Grouping fixed-width writes
+and these stop bits is lossless. The same-executable repeat is
+useful when the unchanged decoder moves in split-binary trials.

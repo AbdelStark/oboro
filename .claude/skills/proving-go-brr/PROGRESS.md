@@ -843,3 +843,23 @@ writer. DerivedRoofline, measured_hardware_claims_permitted=false.
   EPYC-Milan and less than 10% gain over grouped Rice. Require the
   canonical v1 fallback at the exact byte budget on all-zero data.
   DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Exact OBPC v3 writer, host results
+
+| Comparison, ten real request-00 frames | Median encode | Median decode |
+| --- | --- | --- |
+| 15ad914 to 4561124, EPYC-Milan, separate binaries | −12.77% | +4.32% |
+| Same host, one executable | −15.60% | −1.80% |
+| M4 Max, separate binaries | −18.97% | +0.12% |
+| Same Mac, one executable | −18.58% | +0.98% |
+
+- [Trial sequence and fixture](../../../docs/measurements/obpc-v3-real-claims-codec.json).
+  The bare writer missed 31 ms in the separate Linux measurement
+  (31.51 ms). The unchanged decoder moved in opposite directions on
+  Linux, so infer no decode speedup. The complete writer exceeded the
+  10% prediction on both hosts.
+- Each host matched 104,120,604 additional signed values, 22,764
+  matrices and 18,176 early stops. Seven focused tests, independent
+  review, the full Linux suite and three NumPy tests passed.
+  **Unverified** for end-to-end proving. Keep the 15ad914 control
+  and require all 53,760 OBPC frames to match on the next device run.
