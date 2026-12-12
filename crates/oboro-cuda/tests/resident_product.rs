@@ -36,8 +36,9 @@ fn resident_products_match_cpu_and_release_slots() {
     // At depth 16 the last layer has 16,384 leaf terms, followed by
     // 8,192 fused M31 quartets and 4,096 fused Ext16 quartets. All revisit
     // their grid-stride loops at the 1,024-block cap. Use dense suffixes
-    // there so each pass contributes to the checked message.
-    for depth in (1..=7).chain([16]) {
+    // there so each pass contributes to the checked message. Depth 20
+    // adds a split internal layer at d=18 and a split leaf at d=19.
+    for depth in (1..=7).chain([16, 20]) {
         let n = 1usize << depth;
         let q = (0..n)
             .map(|i| match i % 4 {
@@ -57,13 +58,19 @@ fn resident_products_match_cpu_and_release_slots() {
             assert!(gpu.round(None).is_err());
             let mut last = None;
             if layer != 0 {
-                let point = (0..layer)
+                let mut point = (0..layer)
                     .map(|i| match i % 4 {
                         1 if depth < 16 => F::ZERO,
                         2 if depth < 16 => F::ONE,
                         _ => scalar(i + 11 * layer),
                     })
                     .collect::<Vec<_>>();
+                if layer == 18 {
+                    point[6] = F::ZERO;
+                    // The high-index-zero slice has scale zero but must
+                    // still write the low marginals for the other slices.
+                    point[10] = F::ONE;
+                }
                 assert!(gpu.begin_layer(&point[1..]).is_err());
                 gpu.begin_layer(&point).unwrap();
                 cpu.begin_layer(&point).unwrap();
