@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "kind": "rfc0018_product_descent",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "date_utc": "2026-12-12",
+  "job_id": null,
+  "gpu": null,
+  "gpu_execution_verified": false,
+  "receipt_verified": false,
+  "baseline": "3ce8a96f230cff3338a75b3eefcac70fb56a479c",
+  "oracle_commit": "24818b588080adc0bf928fd1bcb7c0fb85addc20",
+  "commit": "008ddab86509116dc35d562db10f985ec554b35a",
+  "integration_commit": "7364ed6d12b55fe4b7743d63659193d50edc23ea",
+  "compiler": {
+    "node": "agent-dev-01",
+    "nvcc": "12.8.93",
+    "commands": [
+      "OBORO_CUDA_ARCH=sm_90a cargo clippy -j1 --offline --locked --all-targets -p oboro-cuda-sys -p oboro-cuda -p oboro-prover --features cuda -- -D warnings",
+      "cd crates/oboro-cuda-sys && for arch in 90a 100a 120 120a; do nvcc --fatbin -O3 -gencode arch=compute_$arch,code=sm_$arch -Xptxas=-v,--warn-on-spills,--warn-on-local-memory-usage kernels/gemv.cu -o $OUT/$arch.fatbin >$OUT/$arch.log 2>&1; done"
+    ],
+    "scope": "Image-enabled clippy passed at 008ddab. At 7364ed6 two IR type-complexity diagnostics were present. The same check passed after the IR alias update at 2641eaf20431afa73f121eb0c5bea61bdc771f2b on Linux with rustc 1.100.1.",
+    "gate": "check_report_for_arch in crates/oboro-cuda-sys/src/ptxas.rs passed on all four full logs",
+    "targets": ["sm_90a", "sm_100a", "sm_120", "sm_120a"],
+    "entry_counts": [50, 50, 50, 50],
+    "zero_stack_and_zero_spill_entry_counts": [50, 50, 50, 50],
+    "kernels": {
+      "oboro_cc_product_queries_sm90": {"registers": [22, 24, 24, 24], "shared_bytes": 0},
+      "oboro_cc_product_join_sm90": {"registers": [72, 72, 72, 72], "shared_bytes": 0},
+      "oboro_cc_product_leaf_sm90": {"registers": [32, 30, 35, 35], "shared_bytes": 1536},
+      "oboro_cc_product_round_sm90": {"registers": [52, 56, 56, 56], "shared_bytes": 960}
+    }
+  },
+  "host_checks": {
+    "platform": "Darwin arm64, rustc 1.99.1, Apple clang 21.0.0",
+    "commands": [
+      "cargo test --locked --offline --features cuda -p oboro-cuda -p oboro-cuda-sys",
+      "cargo clippy --locked --offline --features cuda -p oboro-cuda -p oboro-cuda-sys --all-targets -- -D warnings",
+      "python3 -m unittest -v scripts.tests.test_gpu_resident_gkr scripts.tests.test_gpu_resident_unified scripts.tests.test_gpu_resident_quad scripts.tests.test_gpu_resident_product",
+      "cargo test --locked --offline -p oboro-prover --features cuda --lib resident_gkr"
+    ],
+    "cuda_crates": {"passed": 50, "ignored": 8},
+    "integration_prover": {"passed": 5, "ignored": 2},
+    "pthread_kernel_body_tests_passed": 13,
+    "coverage": "Independent schoolbook h(0), h(1), h(2) at every round, including zero suffix factors, a zero product and a multi-block suffix. Bad query words, malformed lengths and a failed launch rejected. Failed clear or sync retains the slab until context destruction. Each successful case uses a single allocation and no dirty free.",
+    "sanitizers": "Compile the product bridge and CTA harness from test_gpu_resident_product.py with clang -O1 -g -fno-omit-frame-pointer. Exercise every layer for N=2 through 4096 powers of two. Both -fsanitize=address,undefined -fno-sanitize-recover=all and a separate -fsanitize=thread with TSAN_OPTIONS=halt_on_error=1 passed. A separate N=16384 TSan run also passed, covering repeated grid strides.",
+    "address_checks": "A shape-only driver run used virtual slab base 2^40+256 and ASan+UBSan to check the launch ranges at every h from 1 to 27. Scratch writes stayed above unconsumed levels. Fold inputs, outputs, suffixes and query reads remained disjoint. HBM and transfer counts at h=27 agreed with the analytical model.",
+    "rust_driver_faults": {
+      "node": "agent-dev-01",
+      "image": "sm_90a",
+      "method": "A temporary Rust probe linked the integration test rlibs. The child process loaded only a private CUDA driver mock compiled with test_gpu_resident_quad.compile_surrogate. Use eight M31 ones, alpha=3. Corrupt the last output word to p after 64, 192 or 320 cumulative D2H bytes. Separately fail a child download, release clear or release sync.",
+      "passed": ["noncanonical_root", "noncanonical_children", "noncanonical_message", "failed_download", "failed_clear", "failed_sync"],
+      "outcome": "Every case retired the failed context. Only an unconfirmed wipe or sync retained the complete 2464-byte live and reserved ticket until context destruction. Afterwards all counters returned to baseline."
+    },
+    "mock_cases": [
+      {"n": 2, "hbm_bytes": 2056, "h2d_bytes": 136, "d2h_bytes": 64, "launches": 1},
+      {"n": 4, "hbm_bytes": 2192, "h2d_bytes": 208, "d2h_bytes": 512, "launches": 4},
+      {"n": 8, "hbm_bytes": 2464, "h2d_bytes": 416, "d2h_bytes": 896, "launches": 10},
+      {"n": 32, "hbm_bytes": 4096, "h2d_bytes": 1280, "d2h_bytes": 2048, "launches": 28},
+      {"n": 2048, "hbm_bytes": 141184, "h2d_bytes": 14720, "d2h_bytes": 8576, "launches": 131}
+    ]
+  },
+  "derived_example": {
+    "evidence_class": "DerivedRoofline",
+    "measured_hardware_claims_permitted": false,
+    "scope": "One range descent per table, excluding witness construction, proof serialization, transcript, histogram and PCS",
+    "model": "N=2^h, h=27, R=h*(h-1)/2 rounds. Products upload 4*N+64*(2+(h-1)^2) bytes and download 64*(2+2*h+2*R) bytes for h>=2. One extra field reconstructs D from the query-only leaf. Launches are h+2*R plus 1+max(d-9,0) per d=2..h-1.",
+    "n": 134217728,
+    "fraction": {"slab_formula": "132*N+2304", "hbm_bytes": 17716742400, "h2d_bytes": 536918080, "d2h_bytes": 74304, "launches": 953},
+    "product": {"slab_formula": "68*N+1920", "hbm_bytes": 9126807424, "h2d_bytes": 536914304, "d2h_bytes": 48512, "launches": 907}
+  },
+  "unselected_experiment": {
+    "description": "A separate CPU-checked prototype staged 32 quartets in a 32 by 81 word shared tile. Warp zero formed D and warp one E with direct Toom multiplications. Its inner loop used two CTA barriers per 32 terms versus four per term, at three additional Toom interpolations per term.",
+    "prototype_kernel_header_sha512": "b9c1fb4d5f06351d763c96e550bb6bcad79fd1feef97aed910b223e7fbe19bfd6f5364612a6b443540c693fc08d63a1c42004e16005012ae30fa0cc7c867ea35",
+    "sm_90a": {"registers": 126, "shared_bytes": 10368, "stack_bytes": 0, "spill_bytes": 0},
+    "decision": "Keep the lower-pressure cooperative kernel until a hardware comparison can resolve the occupancy and synchronization tradeoff."
+  }
+}
