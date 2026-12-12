@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-12",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "scope": "Offline CUDA compilation and host correctness checks. GPU parity, occupancy and elapsed time remain unverified.",
+  "node": "agent-dev-01",
+  "cpu": "AMD EPYC-Milan Processor",
+  "cpus": 16,
+  "gpu": null,
+  "job_id": null,
+  "toolchain": {"nvcc": "12.8.93", "ptxas": "12.8.93", "gcc": "13.3.0", "rustc_build": "1.100.1", "rustc_tests": "1.80.0"},
+  "targets_in_order": ["sm_90a", "sm_100a", "sm_120", "sm_120a"],
+  "method": "Compile git archive snapshots with an external CARGO_TARGET_DIR. For each target preserve oboro-hopper.ptxas.txt before changing OBORO_CUDA_ARCH. Report hashes cover the four reports in target order concatenated after deleting lines containing 'Compile time ='.",
+  "build_command": "OBORO_CUDA_ARCH=$arch cargo check --offline --locked --release -p oboro --features cuda,simd-sha512 --example prove_llama_singleton",
+  "baseline": {
+    "commit": "9e550b9f7e88ee6e9727193195be9043f0951250",
+    "entries_per_target": 38,
+    "entries_with_zero_stack_and_spills": [32, 37, 36, 36],
+    "build_gate": "failed on all targets",
+    "nonzero_stack_bytes": {
+      "oboro_gemv_sm90": [24, 0, 0, 0],
+      "oboro_gemv_packed_sm90": [24, 0, 0, 0],
+      "oboro_gemv_splitk_sm90": [24, 0, 0, 0],
+      "oboro_gemv_splitk_packed_sm90": [24, 0, 0, 0],
+      "oboro_gemm_sm90": [48, 0, 0, 0],
+      "oboro_carry_collapse_sm90": [240, 240, 248, 248],
+      "oboro_sha512_subtree_sm90": [0, 0, 40, 40]
+    },
+    "nonzero_spill_bytes_each_direction": {
+      "oboro_carry_collapse_sm90": [0, 0, 4, 4],
+      "oboro_sha512_subtree_sm90": [0, 0, 40, 40]
+    },
+    "reports_sha512": "5c1dc89f9a4d3ae4c0bb7162395534a22df522876f16e9f6da9abcbc6dc2ba30a9a7baca23bc6ce377694cfc3ca6467a4703a1ae2827078f310e6861437ed3f4"
+  },
+  "build_fix": {
+    "commit": "92fce6a61497cd8a1874cc14720021f4b6b8e43a",
+    "entries_per_target": 38,
+    "entries_with_zero_stack_and_spills": [38, 38, 38, 38],
+    "build_gate": "passed on all targets",
+    "registers": {
+      "oboro_gemm_sm90": [61, 62, 62, 62],
+      "oboro_carry_collapse_sm90": [212, 246, 249, 249],
+      "oboro_sha512_subtree_sm90": [222, 204, 190, 190]
+    },
+    "reports_sha512": "6f555c463da26a20728b65f2f9163146f182d3c72ba1ef08cba98af53feb0d26a85c5ee738ee0c58c75bba258807822ba39f4b62d38ca3c6a2d03ded353122cc"
+  },
+  "issuer": {
+    "commits_with_identical_normalized_reports": {
+      "fused_diagonals": "1933661ab151c54647db0070e271f610e7dcf86b",
+      "compact_uploads": "ebd6da33e18aa2dec41d68d96a8fe02b1bbc2a75",
+      "borrowed_claims": "4ad89e33adf4c10151540a5ed52174d80c2df860",
+      "streamed_successors": "ade177331a57c5539f6a52e703e727b1dac05c2b"
+    },
+    "entries_per_target": 39,
+    "entries_with_zero_stack_and_spills": [39, 39, 39, 39],
+    "build_gate": "passed on all targets",
+    "registers": {
+      "oboro_gemm_sm90": [62, 62, 62, 62],
+      "oboro_gemm_diagonals_sm90": [62, 56, 56, 56]
+    },
+    "fused_diagonal_shared_bytes_per_cta": 12288,
+    "reports_sha512": "cf3f656b2bb4c9fd6f40ca0e709e177c2ed37e39ca856e780377fa73e2272f78921ecd9ecc189566ce92d0217dcb9bb1e8bbbf4cffaf31c2ee9871275c1171ac"
+  },
+  "host_checks": {
+    "commit": "ade177331a57c5539f6a52e703e727b1dac05c2b",
+    "rust_passed": 463,
+    "ignored_gpu": 8,
+    "ignored_external_catalog": 1,
+    "python_passed": 21,
+    "commands": [
+      "python3 -B -m unittest scripts.tests.test_gpu_carry_collapse scripts.tests.test_gpu_cp_async_arena scripts.tests.test_gpu_fused_fft_merkle scripts.tests.test_cuda_portability",
+      "cargo +1.80.0 test --offline --locked -p oboro-cuda -p oboro-cuda-sys -p oboro-pcs -p oboro-prover --features cuda",
+      "cargo +1.80.0 test --offline --locked -p oboro --features cuda,simd-sha512 --lib public_bf16_projection",
+      "cargo +1.80.0 test --offline --locked -p oboro --features cuda,simd-sha512 --test negative_controls",
+      "cargo +1.80.0 test --offline --locked -p oboro --features cuda,simd-sha512 --example prove_llama_singleton",
+      "cargo +1.80.0 check --offline --locked -p oboro --no-default-features"
+    ]
+  }
+}
