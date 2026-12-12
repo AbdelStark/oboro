@@ -1,11 +1,14 @@
-//! RFC-0015 unweighted range proofs. The device holds the fraction tree and
-//! folding tables. Only the Rust prover owns the transcript and proof messages.
+//! RFC-0015 public rounding. The device holds the unified sumcheck tables
+//! and the unweighted fraction trees. Only the Rust prover owns the transcript and proof messages.
 
 use oboro_core::{ChallengePhase, Ext16M31 as F, Transcript512, M31};
-use oboro_cuda::{CarryCollapseGkrSession, CudaError, GpuKernelBackend};
+use oboro_cuda::{
+    CarryCollapseGkrSession, CudaError, GpuKernelBackend, UnifiedCell, UnifiedInput, UnifiedSession,
+};
 use oboro_ir::native_fp::carry_collapse::{
-    eval_cubic, eval_eq_point, FractionLayerProof, FractionPair, HostRangeProver,
-    RangeLookupGkrProof, RangeProver, MAX_LOOKUP_PARTITION_SIZE,
+    eval_cubic, eval_eq_point, CarryCollapseWitness, CellMleEvals, FractionLayerProof,
+    FractionPair, HostRoundingProver, RangeLookupGkrProof, RoundingProver, UnifiedEvaluator,
+    MAX_LOOKUP_PARTITION_SIZE,
 };
 use oboro_ir::IrError;
 
@@ -13,11 +16,58 @@ use oboro_ir::IrError;
 // This is a dispatch policy, independent of the witness and transcript.
 const MIN_RESIDENT_QUERIES: usize = 1 << 12;
 
-/// Prove a range lookup with a resident backend when available. Once a session
+/// Prove public rounding with a resident backend when available. Once a session
 /// is requested, only an explicit `Ok(None)` permits host fallback.
-pub struct BackendRangeProver<'a>(pub &'a dyn GpuKernelBackend);
+pub struct BackendRoundingProver<'a>(pub &'a dyn GpuKernelBackend);
 
-impl RangeProver for BackendRangeProver<'_> {
+impl RoundingProver for BackendRoundingProver<'_> {
+    fn unified(
+        &self,
+        witness: &CarryCollapseWitness,
+        r: &[F],
+        tau: &[F],
+        z_pows: &[F],
+        linear: &[F],
+        bias: F,
+    ) -> Result<Option<Box<dyn UnifiedEvaluator + '_>>, IrError> {
+        if witness.padded_rows < MIN_RESIDENT_QUERIES {
+            return Ok(None);
+        }
+        let cells = witness
+            .cells
+            .get(..witness.live_rows)
+            .ok_or_else(|| invalid("missing public rounding cells"))?
+            .iter()
+            .map(|c| {
+                Ok(UnifiedCell {
+                    l_start: u8::try_from(c.l_start)
+                        .map_err(|_| invalid("invalid lower digit offset"))?,
+                    l_digits: c.l_digits,
+                    u_top: u8::try_from(c.u_top).map_err(|_| invalid("invalid top limb"))?,
+                    mode: c.mode as u8,
+                    m_top: u16::try_from(c.m_top).map_err(|_| invalid("invalid top bound"))?,
+                })
+            })
+            .collect::<Result<Vec<_>, IrError>>()?;
+        let input = UnifiedInput {
+            cells: &cells,
+            columns: &witness.committed_columns(),
+            r,
+            tau,
+            z_pows,
+            linear,
+            bias,
+            u_limbs: witness.u_limbs,
+        };
+        let Some(session) = self.0.unified_session(input).map_err(device_error)? else {
+            return Ok(None);
+        };
+        Ok(Some(Box::new(Unified {
+            session,
+            limbs: witness.u_limbs,
+        })))
+    }
+
     fn prove_range(
         &self,
         tr: &mut Transcript512,
@@ -30,7 +80,7 @@ impl RangeProver for BackendRangeProver<'_> {
         if !(MIN_RESIDENT_QUERIES..=MAX_LOOKUP_PARTITION_SIZE).contains(&len)
             || !len.is_power_of_two()
         {
-            return HostRangeProver.prove_range(tr, label, queries, live_len, alpha);
+            return HostRoundingProver.prove_range(tr, label, queries, live_len, alpha);
         }
         if !(1..=len).contains(&live_len) || queries[live_len..].iter().any(|&v| v != M31::ZERO) {
             return Err(invalid("invalid padded range queries"));
@@ -40,9 +90,53 @@ impl RangeProver for BackendRangeProver<'_> {
             .carry_collapse_gkr_session(queries, alpha)
             .map_err(device_error)?
         else {
-            return HostRangeProver.prove_range(tr, label, queries, live_len, alpha);
+            return HostRoundingProver.prove_range(tr, label, queries, live_len, alpha);
         };
         prove_resident(tr, label, len.ilog2() as usize, session.as_mut())
+    }
+}
+
+struct Unified<'a> {
+    session: Box<dyn UnifiedSession + 'a>,
+    limbs: usize,
+}
+
+impl UnifiedEvaluator for Unified<'_> {
+    fn v_l(&self) -> F {
+        self.session.v_l()
+    }
+
+    fn round(&mut self) -> Result<[[F; 3]; 5], IrError> {
+        self.session.round().map_err(device_error)
+    }
+
+    fn fold(&mut self, r: F) -> Result<(), IrError> {
+        self.session.fold(r).map_err(device_error)
+    }
+
+    fn terminal(&mut self) -> Result<CellMleEvals, IrError> {
+        let v_l = self.v_l();
+        let v = self.session.terminal().map_err(device_error)?;
+        if v.len() != 8 + 2 * self.limbs {
+            return Err(invalid("wrong unified terminal extent"));
+        }
+        let (ge, lt) = v[8..].split_at(self.limbs);
+        if v[4] + v[5] + v[6] != v[7] || ge.iter().zip(lt).any(|(&a, &b)| a + b != v[7]) {
+            return Err(invalid("inconsistent folded rounding selectors"));
+        }
+        // w_lin and eq_tau are independently recomputed from authenticated columns and challenges.
+        Ok(CellMleEvals {
+            v_l,
+            eq_live: v[0],
+            h_dtop: v[2],
+            h_aux: v[3],
+            h_co: v[4],
+            h_cc: v[5],
+            h_oo: v[6],
+            h_ge_u: ge.to_vec(),
+            h_lt_u: lt.to_vec(),
+            m_top_minus_one_at_lut16: F::ZERO,
+        })
     }
 }
 
@@ -55,10 +149,10 @@ fn device_error(error: CudaError) -> IrError {
         CudaError::InvalidKernelShape { reason } | CudaError::KernelLaunchFailed { reason } => {
             reason
         }
-        CudaError::HbmBudgetExceeded { .. } => "resident GKR exceeds the HBM budget",
-        CudaError::AllocationFailed => "resident GKR allocation failed",
-        CudaError::HostDmaTransferFailed => "resident GKR transfer failed",
-        _ => "resident GKR session failed",
+        CudaError::HbmBudgetExceeded { .. } => "resident rounding exceeds the HBM budget",
+        CudaError::AllocationFailed => "resident rounding allocation failed",
+        CudaError::HostDmaTransferFailed => "resident rounding transfer failed",
+        _ => "resident rounding session failed",
     })
 }
 

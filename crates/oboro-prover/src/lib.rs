@@ -55,7 +55,7 @@ use oboro_core::observability::{AuditChainError, ProverStage};
 pub use observed::prove_public_fixture_with_observability;
 mod pzk_io;
 mod resident_gkr;
-pub use resident_gkr::BackendRangeProver;
+pub use resident_gkr::BackendRoundingProver;
 mod storage;
 mod zeroize;
 pub use epoch::{EpochError, EpochLease, EpochStore, EpochStorePolicy};

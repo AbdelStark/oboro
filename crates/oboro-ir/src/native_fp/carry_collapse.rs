@@ -22,8 +22,8 @@ pub use cell::{
 };
 pub use rounding::{
     prove_succinct_bf16_rounding, prove_windowed_bf16_rounding, verify_succinct_bf16_rounding,
-    verify_windowed_bf16_rounding, HostRangeProver, RangeProver, WindowedRoundingOpening,
-    WindowedRoundingProof, MAX_ROUNDING_WINDOWS,
+    verify_windowed_bf16_rounding, HostRoundingProver, RoundingProver, UnifiedEvaluator,
+    WindowedRoundingOpening, WindowedRoundingProof, MAX_ROUNDING_WINDOWS,
 };
 pub use stage_b::{
     eval_prefix_eq2, eval_prefix_eq3, hash_stage_b_pushforwards, prove_stage_b_committed_rounding,

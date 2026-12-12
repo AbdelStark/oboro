@@ -8,9 +8,30 @@ use super::sumcheck::*;
 use crate::IrError;
 use oboro_core::{ChallengePhase, Ext16M31 as F, Sha512, Transcript512, M31};
 
-/// A range prover advances the same linear transcript and returns the
-/// complete unweighted binary fraction tree proof and LSB-first leaf point.
-pub trait RangeProver {
+/// One device-resident public cubic sumcheck. Rust retains the only transcript.
+pub trait UnifiedEvaluator {
+    fn v_l(&self) -> F;
+    /// Base, ge, co, cc and oo contributions at 0, 2 and 3.
+    fn round(&mut self) -> Result<[[F; 3]; 5], IrError>;
+    fn fold(&mut self, r: F) -> Result<(), IrError>;
+    fn terminal(&mut self) -> Result<CellMleEvals, IrError>;
+}
+
+pub trait RoundingProver {
+    /// Only absence before the first message permits the host algorithm.
+    fn unified(
+        &self,
+        _witness: &CarryCollapseWitness,
+        _r: &[F],
+        _tau: &[F],
+        _z_pows: &[F],
+        _linear: &[F],
+        _bias: F,
+    ) -> Result<Option<Box<dyn UnifiedEvaluator + '_>>, IrError> {
+        Ok(None)
+    }
+
+    /// Return the unweighted fraction tree and LSB-first leaf point.
     fn prove_range(
         &self,
         tr: &mut Transcript512,
@@ -22,9 +43,9 @@ pub trait RangeProver {
 }
 
 /// Parallel host reference. Padding after `live_len` consists of zero queries.
-pub struct HostRangeProver;
+pub struct HostRoundingProver;
 
-impl RangeProver for HostRangeProver {
+impl RoundingProver for HostRoundingProver {
     fn prove_range(
         &self,
         tr: &mut Transcript512,
@@ -236,7 +257,7 @@ pub fn prove_succinct_bf16_rounding(
         transcript,
         std::slice::from_ref(witness),
         wit_root,
-        &HostRangeProver,
+        &HostRoundingProver,
         |r, z| compute_v_w(r, z).map(|v| vec![v]),
     )?;
     Ok((
@@ -252,7 +273,7 @@ pub fn prove_windowed_bf16_rounding(
     transcript: &mut Transcript512,
     witnesses: &[CarryCollapseWitness],
     root: [u8; 64],
-    ranges: &dyn RangeProver,
+    prover: &dyn RoundingProver,
     compute_values: impl FnOnce(&[F], F) -> Result<Vec<F>, IrError>,
 ) -> Result<(WindowedRoundingProof, WindowedRoundingOpening), IrError> {
     if !(1..=MAX_ROUNDING_WINDOWS).contains(&witnesses.len()) {
@@ -287,7 +308,7 @@ pub fn prove_windowed_bf16_rounding(
     let mut points = Vec::with_capacity(windows.len());
     let mut cached = None;
     for ((w, geom), &v) in witnesses.iter().zip(&windows).zip(&values) {
-        let (proof, pts, tables) = prove_window(transcript, w, geom, v, &ch, ranges)?;
+        let (proof, pts, tables) = prove_window(transcript, w, geom, v, &ch, prover)?;
         if windows.len() == 1 {
             cached = Some(tables);
         }
@@ -382,7 +403,7 @@ fn prove_window(
     geom: &Geometry,
     v_w: F,
     ch: &Challenges,
-    ranges: &dyn RangeProver,
+    prover: &dyn RoundingProver,
 ) -> Result<(SuccinctRoundingProof, Points, [Vec<F>; 3]), IrError> {
     let n = witness.padded_rows.ilog2() as usize;
     let num_carries = witness.num_carries();
@@ -396,7 +417,7 @@ fn prove_window(
 
     // 6. Unified degree-3 rounding sumcheck over n variables.
     let unified =
-        run_unified_rounding_sumcheck(transcript, witness, r_idx, z, v_w, &tau, rho, false)?;
+        run_unified_rounding_sumcheck(transcript, witness, r_idx, z, v_w, &tau, rho, Some(prover))?;
     let unified_rounds = unified.unified_rounds;
     let s_star = unified.s_star;
 
@@ -408,7 +429,7 @@ fn prove_window(
     let q16 = witness.build_range16_queries()?;
     let live16 = witness.range16_column_count() * witness.padded_rows;
     let (range16_gkr, r_lut_16) =
-        ranges.prove_range(transcript, b"rfc0015-range16-root", &q16, live16, alpha_16)?;
+        prover.prove_range(transcript, b"rfc0015-range16-root", &q16, live16, alpha_16)?;
     if r_lut_16.len() != q16.len().ilog2() as usize {
         return Err(invalid("incorrect range16 leaf point length"));
     }
@@ -452,7 +473,7 @@ fn prove_window(
     } else {
         let live14 = witness.range14_column_count() * witness.padded_rows;
         let (proof14, r_lut_14) =
-            ranges.prove_range(transcript, b"rfc0015-range14-root", &q14, live14, alpha_14)?;
+            prover.prove_range(transcript, b"rfc0015-range14-root", &q14, live14, alpha_14)?;
         if r_lut_14.len() != q14.len().ilog2() as usize {
             return Err(invalid("incorrect range14 leaf point length"));
         }

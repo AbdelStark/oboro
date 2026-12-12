@@ -985,7 +985,7 @@ pub fn prove_stage_b_committed_rounding(
 
     // 5. Unified degree-3 rounding sumcheck over n variables.
     let unified =
-        run_unified_rounding_sumcheck(transcript, inner, &r_idx, z, v_w, &tau, rho, true)?;
+        run_unified_rounding_sumcheck(transcript, inner, &r_idx, z, v_w, &tau, rho, None)?;
     let eq_r = unified.eq_r;
     let eq_tau_orig = unified.eq_tau_orig;
     let unified_rounds = unified.unified_rounds;

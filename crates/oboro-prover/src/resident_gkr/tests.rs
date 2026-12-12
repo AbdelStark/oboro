@@ -35,7 +35,7 @@ fn check_parity(
     tr: &mut Transcript512,
 ) {
     let mut oracle = transcript();
-    let expected = HostRangeProver
+    let expected = HostRoundingProver
         .prove_range(&mut oracle, LABEL, q, live, alpha())
         .unwrap();
     assert_eq!(actual, expected);
@@ -79,6 +79,17 @@ struct TestBackend {
 }
 
 impl GpuKernelBackend for TestBackend {
+    fn unified_session(
+        &self,
+        input: UnifiedInput<'_>,
+    ) -> Result<Option<Box<dyn UnifiedSession + '_>>, CudaError> {
+        self.calls.set(self.calls.get() + 1);
+        if self.fault == Fault::Startup {
+            return Err(CudaError::DeviceNotAvailable);
+        }
+        Ok(Some(Box::new(oboro_cuda::CpuUnifiedSession::new(input)?)))
+    }
+
     fn carry_collapse_gkr_session(
         &self,
         q: &[M31],
@@ -155,7 +166,7 @@ fn resident_dispatch_respects_domain_and_padding() {
         fault: Fault::None,
         calls: Cell::new(0),
     };
-    let prover = BackendRangeProver(&backend);
+    let prover = BackendRoundingProver(&backend);
     let n = MIN_RESIDENT_QUERIES;
     let q = queries(n, n - 8);
     let mut tr = transcript();
@@ -181,7 +192,7 @@ fn resident_dispatch_respects_domain_and_padding() {
 fn fallback_requires_an_explicitly_unsupported_session() {
     let q = queries(MIN_RESIDENT_QUERIES, MIN_RESIDENT_QUERIES);
     let mut tr = transcript();
-    let proof = BackendRangeProver(&CpuReferenceGpuBackend)
+    let proof = BackendRoundingProver(&CpuReferenceGpuBackend)
         .prove_range(&mut tr, LABEL, &q, q.len(), alpha())
         .unwrap();
     check_parity(&q, q.len(), proof, &mut tr);
@@ -190,7 +201,7 @@ fn fallback_requires_an_explicitly_unsupported_session() {
             fault,
             calls: Cell::new(0),
         };
-        assert!(BackendRangeProver(&backend)
+        assert!(BackendRoundingProver(&backend)
             .prove_range(&mut transcript(), LABEL, &q, q.len(), alpha())
             .is_err());
         assert_eq!(backend.calls.get(), 1);
@@ -224,4 +235,70 @@ fn device_resident_gkr_matches_host_transcript() {
     let mut tr = transcript();
     let proof = prove_resident(&mut tr, LABEL, 16, session.as_mut()).unwrap();
     check_parity(&q, live, proof, &mut tr);
+}
+
+fn check_unified_session(backend: &dyn GpuKernelBackend) {
+    use oboro_ir::native_fp::carry_collapse::{
+        build_carry_collapse_witness, build_eq_table_lsb, prove_windowed_bf16_rounding,
+    };
+    // Two windows with distinct padding, digit depths and carry regimes.
+    let live = MIN_RESIDENT_QUERIES - 3;
+    let a = build_carry_collapse_witness(
+        &vec![vec![2, 4]; live],
+        &vec![-9; live],
+        4,
+        &vec![0x3f80; live],
+        false,
+    )
+    .unwrap();
+    let b = build_carry_collapse_witness(
+        &vec![vec![0, 0, 514]; live],
+        &vec![-23; live],
+        4,
+        &vec![0x3f80; live],
+        true,
+    )
+    .unwrap();
+    let witnesses = [a, b];
+    let prove = |engine: &dyn RoundingProver| {
+        let mut tr = transcript();
+        let (proof, opening) =
+            prove_windowed_bf16_rounding(&mut tr, &witnesses, [0x73; 64], engine, |r, z| {
+                let weight = build_eq_table_lsb(r)[..live]
+                    .iter()
+                    .fold(F::ZERO, |s, &v| s + v);
+                Ok(vec![
+                    weight * (F::from_i64(2) + z * F::from_i64(4)),
+                    weight * z * z * F::from_i64(514),
+                ])
+            })?;
+        let after = tr.squeeze_ext::<F>(ChallengePhase::Sumcheck, b"after")?;
+        Ok::<_, IrError>((proof.windows, proof.weight_values, opening, after))
+    };
+    let expected = prove(&HostRoundingProver).unwrap();
+    assert_eq!(prove(&BackendRoundingProver(backend)).unwrap(), expected);
+    let fail = TestBackend {
+        fault: Fault::Startup,
+        calls: Cell::new(0),
+    };
+    assert!(prove(&BackendRoundingProver(&fail)).is_err());
+    assert_eq!(fail.calls.get(), 1);
+}
+
+#[test]
+fn unified_and_gkr_match_every_message_and_next_challenge() {
+    let backend = TestBackend {
+        fault: Fault::None,
+        calls: Cell::new(0),
+    };
+    check_unified_session(&backend);
+    // Two unified descents, two range16 trees, and only the wide range14 tree.
+    assert_eq!(backend.calls.get(), 5);
+}
+
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires a matching CUDA image and device"]
+fn device_unified_and_gkr_match_host_transcript() {
+    check_unified_session(&oboro_cuda::CudaKernelBackend::open(0).unwrap());
 }

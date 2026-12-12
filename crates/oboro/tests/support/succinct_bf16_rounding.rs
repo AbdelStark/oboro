@@ -1744,7 +1744,7 @@ fn nc17_16_lookup_dimensions_checked_before_row_expansion() {
 fn nc26_1_window_claim_shifts_and_late_fold_messages_rejected() {
     use oboro::ir::native_fp::carry_collapse::{
         eval_mle_m31_lsb, prove_windowed_bf16_rounding, verify_windowed_bf16_rounding,
-        HostRangeProver, RoundingOutputOracle,
+        HostRoundingProver, RoundingOutputOracle,
     };
     let diags = [vec![vec![2, 4]; 3], vec![vec![0, 0, 514]; 2]];
     let a = build_carry_collapse_witness(&diags[0], &[-9; 3], 4, &[0x3f80; 3], false).unwrap();
@@ -1768,7 +1768,7 @@ fn nc26_1_window_claim_shifts_and_late_fold_messages_rejected() {
         &mut tr(),
         &witnesses,
         [0x73; 64],
-        &HostRangeProver,
+        &HostRoundingProver,
         |r, z| {
             Ok(vec![
                 eval_diagonals_vw(&diags[0], r, z),
@@ -1817,10 +1817,10 @@ fn nc26_1_window_claim_shifts_and_late_fold_messages_rejected() {
 #[test]
 fn nc26_3_faulty_range_backend_swapping_siblings_rejected_at_issuance() {
     use oboro::ir::native_fp::carry_collapse::{
-        prove_windowed_bf16_rounding, HostRangeProver, RangeLookupGkrProof, RangeProver,
+        prove_windowed_bf16_rounding, HostRoundingProver, RangeLookupGkrProof, RoundingProver,
     };
     struct Swap;
-    impl RangeProver for Swap {
+    impl RoundingProver for Swap {
         fn prove_range(
             &self,
             tr: &mut Transcript512,
@@ -1829,7 +1829,7 @@ fn nc26_3_faulty_range_backend_swapping_siblings_rejected_at_issuance() {
             live: usize,
             alpha: F,
         ) -> Result<(RangeLookupGkrProof, Vec<F>), IrError> {
-            let (mut tree, point) = HostRangeProver.prove_range(tr, label, q, live, alpha)?;
+            let (mut tree, point) = HostRoundingProver.prove_range(tr, label, q, live, alpha)?;
             let children = &mut tree.layers.last_mut().unwrap().children;
             assert_ne!(children[0], children[1]);
             children.swap(0, 1);

@@ -554,7 +554,7 @@ impl Bf16ProjectionAnchor {
             &mut tr,
             &witnesses,
             root,
-            &oboro_prover::BackendRangeProver(backend),
+            &oboro_prover::BackendRoundingProver(backend),
             |r, z| {
                 let factors = Factors::new(self, &inputs, &ranges, r, z).map_err(|_| {
                     oboro_ir::IrError::InvalidCqis {

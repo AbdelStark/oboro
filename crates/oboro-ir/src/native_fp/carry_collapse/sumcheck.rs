@@ -2868,7 +2868,7 @@ pub(super) fn run_unified_rounding_sumcheck(
     v_w: F,
     tau: &[F],
     rho: F,
-    keep_eq_tau: bool,
+    public: Option<&dyn super::rounding::RoundingProver>,
 ) -> Result<UnifiedSumcheckResult, IrError> {
     let padded = witness.padded_rows;
     let n = padded.ilog2() as usize;
@@ -2934,7 +2934,7 @@ pub(super) fn run_unified_rounding_sumcheck(
             .fold(F::ZERO, |acc, (&b, &zp)| acc + b * zp);
         return Ok(UnifiedSumcheckResult {
             eq_r: vec![F::ONE],
-            eq_tau_orig: if keep_eq_tau {
+            eq_tau_orig: if public.is_none() {
                 vec![F::ONE]
             } else {
                 Vec::new()
@@ -2955,6 +2955,51 @@ pub(super) fn run_unified_rounding_sumcheck(
             },
             terminal_claim: v_w - v_l,
         });
+    }
+
+    let rho2 = rho * rho;
+    let rho3 = rho2 * rho;
+    let rho4 = rho3 * rho;
+    let mut unified_rounds = Vec::with_capacity(n);
+    let mut s_star = Vec::with_capacity(n);
+    let mut absorb = |claim: &mut F, [base, ge, co, cc, oo]: [[F; 3]; 5]| -> Result<F, IrError> {
+        let combine = |t: usize| base[t] + rho * ge[t] + rho2 * co[t] + rho3 * cc[t] + rho4 * oo[t];
+        let m0 = combine(0);
+        let msg = [m0, *claim - m0, combine(1), combine(2)];
+        transcript.absorb_bytes(b"rfc0015-unified-cubic", &scalars_bytes(msg))?;
+        let r = transcript.squeeze_ext(ChallengePhase::Sumcheck, b"rfc0015-unified-coord")?;
+        *claim = eval_cubic(msg, r);
+        unified_rounds.push(msg);
+        s_star.push(r);
+        Ok(r)
+    };
+    if let Some(prover) = public {
+        let mut linear = Vec::with_capacity(witness.committed_column_count());
+        linear.extend_from_slice(&z2_pows[..u_limbs]);
+        linear.extend([F::ZERO; 2]); // d_top and aux have their own coefficients.
+        linear.extend_from_slice(&fz_pows);
+        linear.extend_from_slice(&fz_hi_pows);
+        if let Some(mut device) = prover.unified(witness, r_idx, tau, &z_pows, &linear, -k_bias)? {
+            let v_l = device.v_l();
+            let mut claim = v_w - v_l;
+            for _ in 0..n {
+                let r = absorb(&mut claim, device.round()?)?;
+                device.fold(r)?;
+            }
+            let oracle = device.terminal()?;
+            if oracle.v_l != v_l || oracle.h_ge_u.len() != u_limbs || oracle.h_lt_u.len() != u_limbs
+            {
+                return Err(invalid("invalid unified terminal"));
+            }
+            return Ok(UnifiedSumcheckResult {
+                eq_r: Vec::new(),
+                eq_tau_orig: Vec::new(),
+                unified_rounds,
+                s_star,
+                folded_oracle: oracle,
+                terminal_claim: claim,
+            });
+        }
     }
 
     let half = padded / 2;
@@ -2978,10 +3023,6 @@ pub(super) fn run_unified_rounding_sumcheck(
             build_eq_table_lsb(&tau[1..]),
         )
     };
-
-    let rho2 = rho * rho;
-    let rho3 = rho2 * rho;
-    let rho4 = rho3 * rho;
 
     // Round 0 directly from half-size `e_r1`, `e_tau1`, and base-field `M31` witness columns
     // (zero full-size table allocs and zero `Ext16 * Ext16` muls inside the sweep!).
@@ -3406,30 +3447,21 @@ pub(super) fn run_unified_rounding_sumcheck(
     );
 
     let mut claim = v_w - v_l;
-    let mut unified_rounds = Vec::with_capacity(n);
-    let mut s_star = Vec::with_capacity(n);
-
-    let combine0 = |t: usize| {
-        acc_base[t] + rho * acc_ge[t] + rho2 * acc_co[t] + rho3 * acc_cc[t] + rho4 * acc_oo[t]
-    };
-    let m0 = combine0(0);
-    let msg0 = [m0, claim - m0, combine0(1), combine0(2)];
-    transcript.absorb_bytes(b"rfc0015-unified-cubic", &scalars_bytes(msg0))?;
-    let r0: F = transcript.squeeze_ext(ChallengePhase::Sumcheck, b"rfc0015-unified-coord")?;
-    claim = eval_cubic(msg0, r0);
-    unified_rounds.push(msg0);
-    s_star.push(r0);
+    let r0 = absorb(&mut claim, [acc_base, acc_ge, acc_co, acc_cc, acc_oo])?;
 
     // Build half-size Round-1 tables directly in parallel (zero full-size allocation or memcpy),
     // sharing `(vr10, vr01)` and `(vt10, vt01)` across all indicator tables.
     let one_m_r0 = F::ONE - r0;
     let (vr10, vr01) = scale_pair_parallel(&e_r1, r0_c * one_m_r0, r1_c * r0);
     let (vt10, vt01) = scale_pair_parallel(&e_tau1, t0_c * one_m_r0, t1_c * r0);
-    let eq_r = expand_eq_lsb_from_hi(&e_r1, r1_c);
-    let eq_tau_saved = if keep_eq_tau {
-        expand_eq_lsb_from_hi(&e_tau1, t1_c)
+    // Only the committed Stage B pushforward needs the original equality tables.
+    let (eq_r, eq_tau_saved) = if public.is_none() {
+        (
+            expand_eq_lsb_from_hi(&e_r1, r1_c),
+            expand_eq_lsb_from_hi(&e_tau1, t1_c),
+        )
     } else {
-        Vec::new()
+        (Vec::new(), Vec::new())
     };
 
     let r0_z2: Vec<F> = z2_pows[..u_limbs].iter().map(|&p| r0 * p).collect();
@@ -3741,16 +3773,7 @@ pub(super) fn run_unified_rounding_sumcheck(
             merged
         };
 
-        let combine = |t: usize| {
-            acc_base[t] + rho * acc_ge[t] + rho2 * acc_co[t] + rho3 * acc_cc[t] + rho4 * acc_oo[t]
-        };
-        let m0 = combine(0);
-        let msg = [m0, claim - m0, combine(1), combine(2)];
-        transcript.absorb_bytes(b"rfc0015-unified-cubic", &scalars_bytes(msg))?;
-        let r: F = transcript.squeeze_ext(ChallengePhase::Sumcheck, b"rfc0015-unified-coord")?;
-        claim = eval_cubic(msg, r);
-        unified_rounds.push(msg);
-        s_star.push(r);
+        let r = absorb(&mut claim, [acc_base, acc_ge, acc_co, acc_cc, acc_oo])?;
 
         // Fold all tables in parallel across tables (zero heap churn, zero contention).
         if !cfg!(miri) && half >= 512 {
