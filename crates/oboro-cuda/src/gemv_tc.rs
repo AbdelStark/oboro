@@ -845,6 +845,66 @@ fn flatten_strips(strips: &[&[M31]], pad: bool) -> Result<(Redacted<Vec<M31>>, u
 pub struct CpuReferenceGpuBackend;
 
 impl GpuKernelBackend for CpuReferenceGpuBackend {
+    fn int8_gemm(&self, weights: &[i8], lanes: &[u8], k: usize) -> Result<Vec<i32>, CudaError> {
+        let (rows, width) = gemm_shape(weights.len(), lanes.len(), k)?;
+        let len = rows.checked_mul(width).ok_or(CudaError::AllocationFailed)?;
+        if len == 0 {
+            return Ok(Vec::new());
+        }
+        let mut out = reserved_vec(len)?;
+        out.resize(len, 0);
+        // Center x once per tile for signed byte dot instructions. Both
+        // terms fit 128² K and their exact sum fits 128 * 255 * K.
+        let bias: Vec<i32> = weights
+            .chunks_exact(k)
+            .map(|w| 128 * w.iter().map(|&v| i32::from(v)).sum::<i32>())
+            .collect();
+        let tile = ((1 << 16) / k).clamp(1, 128);
+        let run = |xs: &[u8], dst: &mut [i32]| {
+            let mut centered = Vec::with_capacity(xs.len().min(tile * k));
+            for (xs, dst) in xs.chunks(tile * k).zip(dst.chunks_mut(tile * rows)) {
+                centered.clear();
+                centered.extend(xs.iter().map(|&v| (v ^ 128) as i8));
+                for (i, ws) in weights.chunks(tile * k).enumerate() {
+                    let start = i * tile;
+                    for (x, row) in centered.chunks_exact(k).zip(dst.chunks_exact_mut(rows)) {
+                        for ((w, &offset), cell) in ws
+                            .chunks_exact(k)
+                            .zip(&bias[start..])
+                            .zip(&mut row[start..])
+                        {
+                            let dot = w
+                                .iter()
+                                .zip(x)
+                                .map(|(&w, &x)| i32::from(w) * i32::from(x))
+                                .sum::<i32>();
+                            *cell = dot + offset;
+                        }
+                    }
+                }
+            }
+        };
+        let workers = if cfg!(miri) || len.saturating_mul(k) < 1 << 23 {
+            1
+        } else {
+            std::thread::available_parallelism()
+                .map_or(1, usize::from)
+                .min(16)
+                .min(width)
+        };
+        if workers == 1 {
+            run(lanes, &mut out);
+        } else {
+            let chunk = width.div_ceil(workers);
+            std::thread::scope(|scope| {
+                for (x, dst) in lanes.chunks(chunk * k).zip(out.chunks_mut(chunk * rows)) {
+                    scope.spawn(|| run(x, dst));
+                }
+            });
+        }
+        Ok(out)
+    }
+
     fn tensor_core_split_gemv_ext12(
         &self,
         challenge_vec: &[Ext12M31],
@@ -1131,6 +1191,43 @@ fn split_gemv<F: ExtensionField, const D: usize>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tiled_signed_bytes_match_unsigned_integer_dots() {
+        let cpu = CpuReferenceGpuBackend;
+        for (k, rows, width) in [
+            (1, 0, 3),
+            (3, 5, 0),
+            (71, 133, 129),
+            (4096, 37, 61),
+            (MAX_SAFE_INT32_K, 2, 3),
+        ] {
+            let mut weights: Vec<_> = (0..rows * k).map(|i| (i * 73 + i / k) as i8).collect();
+            let mut lanes: Vec<_> = (0..width * k).map(|i| (i * 111 + i / k) as u8).collect();
+            if k == MAX_SAFE_INT32_K {
+                weights[..k].fill(-128);
+                weights[k..].fill(127);
+                for (x, val) in lanes.chunks_exact_mut(k).zip([255, 0, 128]) {
+                    x.fill(val);
+                }
+            }
+            let mut got = cpu.int8_gemm(&weights, &lanes, k).unwrap().into_iter();
+            for x in lanes.chunks_exact(k) {
+                for w in weights.chunks_exact(k) {
+                    let exact = w
+                        .iter()
+                        .zip(x)
+                        .map(|(&a, &b)| i64::from(a) * i64::from(b))
+                        .sum::<i64>();
+                    assert_eq!(got.next().map(i64::from), Some(exact));
+                }
+            }
+            assert_eq!(got.next(), None);
+        }
+        assert!(cpu.int8_gemm(&[], &[], 0).is_err());
+        assert!(cpu.int8_gemm(&[1], &[1], 2).is_err());
+        assert!(cpu.int8_gemm(&[], &[], MAX_SAFE_INT32_K + 1).is_err());
+    }
 
     #[test]
     fn max_safe_int32_k_boundary_exact() {
