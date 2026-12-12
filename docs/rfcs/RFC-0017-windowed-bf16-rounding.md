@@ -123,3 +123,15 @@ geometry and flag edits, a changed model, a histogram or root swap,
 sum-preserving cross-window shifts, late quadratic messages and byte
 flips in each receipt section. Report CPU host measurements separately
 from GPU results. Promotion requires the full slot-1 hardware gates.
+
+## Indexed session transport
+
+The experimental issuer uses the existing USTAR inventory and authenticated
+registry. Each group carries canonical OBRY for all 336 tiles plus the usual
+embedding members. Each opening member is exactly OBRS v3 followed by OBPO
+v3. Bound the concatenation at 32 MiB and check both frame extents. Select
+the session format once from the first opening's magic, require that same
+format on every member and reject failed verification without fallback.
+The receiver uses one causal history per reply and recomputes shared inputs.
+Release results only after checking every ordered frame pin, both PCSes
+for every registered tile, complete coverage and the combined error budget.

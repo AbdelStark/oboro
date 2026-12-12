@@ -245,3 +245,10 @@ The skill's 100x rung remains open. All estimates below are
   equality expansion and folding equality with state should cut that
   to about 316. Count dispatches in the host driver surrogate and
   require exact messages, tree cleanup and transfer parity.
+- Before session integration. Keep the 336 indexed members and replace
+  each OBPC with its lossless OBRY and each opening with the exact
+  OBRS v3 + OBPO v3 pair. One tile at a time bounds GPU ownership.
+  Worst-case saving from removing all old claims is 116.6 GB of
+  119.44 GB at job 10277. Predict 10–11 GB of outputs and 4–6 GB of
+  proof bodies before transport. The new algebraic work could dominate
+  proving. Keep this arm experimental until full CO-9 passes every gate.
