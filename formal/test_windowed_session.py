@@ -69,14 +69,14 @@ class WindowedSessionTests(unittest.TestCase):
         self.assertLess(2 * tree + (1 << 14) + 2 * 127, 1 << 30)
         self.assertLess(Fraction(1 << 30, EXT16_ORDER), Fraction(1, 1 << 465))
         eps = 336 * (weight + witness + Fraction(128, 1 << 465))
-        self.assertLess(eps, POLICY3_CAP)
+        self.assertLess(eps, Fraction(1, 1 << 364))
         self.assertLess(1 << 30, M31_PRIME ** 4)
         lift = 8 * (1 << 20) * ((1 << 101) + 1) ** 2
 
         def lifted(units):
             return lift * (Fraction(units, M31_PRIME ** 12) + POLICY3_CAP)
 
-        self.assertLess(lifted(336 * 128), Fraction(1, 1 << 128))
+        self.assertLess(lifted(336 * 128), Fraction(1, 1 << 131))
         self.assertLessEqual(lifted(520191), Fraction(1, 1 << 128))
         self.assertGreater(lifted(520192), Fraction(1, 1 << 128))
 

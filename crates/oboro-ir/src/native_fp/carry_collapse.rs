@@ -145,6 +145,34 @@ mod tests {
     }
 
     #[test]
+    fn zero_lower_endpoint_survives_carry_trimming() {
+        for e0 in -266..=254 {
+            let diags = [vec![0, 0]];
+            let w = build_carry_collapse_witness(&diags, &[e0], 4, &[0], false).unwrap();
+            w.check_public_shape().unwrap();
+            let oracle =
+                PublicServedOutputOracle::from_cells(1, w.u_limbs, w.carry_depth, w.cells.clone())
+                    .unwrap();
+            if e0 == -156 {
+                assert_eq!(w.cells[0].l_start, w.carry_depth);
+                let (v, proof, opening) = prove_succinct_bf16_rounding(
+                    &mut fresh_transcript(),
+                    &w,
+                    &oracle,
+                    [7; 64],
+                    |_, _| Ok(F::ZERO),
+                )
+                .unwrap();
+                assert_eq!(
+                    verify_succinct_bf16_rounding(&mut fresh_transcript(), &proof, &oracle, v,)
+                        .unwrap(),
+                    opening
+                );
+            }
+        }
+    }
+
+    #[test]
     fn power_of_two_clamp_regression_for_neg_zero_at_exact_carry_depth() {
         // Regression from security-gate #27: s_p = 1, e_0 = -175, K = 16,384, Y = -0 (0x8000).
         for e0 in [-266, -200, -175, -174, -150, -135, -134] {

@@ -64,10 +64,12 @@ def claims_digest(path, magic):
     return digest.digest()
 
 
-def check_claims(parts, reference, magic):
+def check_claims(parts, reference, magic, expected=None):
     paths = [parts / f"{i:02}/group-{g:02}.tar" for i in range(5) for g in range(32)]
     with ThreadPoolExecutor(8) as pool:
         digest = hashlib.sha512(b"".join(pool.map(claims_digest, paths, [magic] * len(paths))))
+    if expected is not None and digest.hexdigest() != expected:
+        raise ValueError("claims differ from the required SHA-512 baseline")
     pin = reference / f"{magic.decode('ascii')}-claims.sha512"
     if pin.exists():
         if pin.read_bytes() != digest.digest():
@@ -76,7 +78,7 @@ def check_claims(parts, reference, magic):
     else:
         with pin.open("xb") as f:
             f.write(digest.digest())
-        status = "reference"
+        status = "reference" if expected is None else "match"
     return {"frames": len(paths) * 336, "sha512": digest.hexdigest(), "status": status}
 
 
@@ -294,6 +296,7 @@ def main():
     p.add_argument("--lanes", type=int)
     p.add_argument("--windowed", action="store_true", help="experimental RFC-0017 stacked rounding")
     p.add_argument("--no-verify", action="store_true", help="time only; the result does not count")
+    p.add_argument("--expected-claims-sha512", help="require the same-format baseline digest")
     p.add_argument("--prefill-chunk", type=int, default=128, help="prompt positions per prefill evaluation")
     p.add_argument(
         "--prefill-first-chunk",
@@ -392,21 +395,21 @@ def run(a, base, scratch):
     )
     try:
         generate(base, src, a.prompts, gen, scratch, a.prefill_chunk, chunks=chunks)
+        generated = now()
+        out["generation_s"] = round(generated - t, 2)
+        batch = json.loads((gen / "00" / "batch.json").read_bytes())
+        out["generator_s"] = {k.removesuffix("_seconds"): round(v, 2) for k, v in batch.items() if k.endswith("_seconds")}
+        encode = runpy.run_path(str(src / "scripts/h200/request.py"))["encode"]
+        numerics = [gen / f"{i:02}" for i in range(5)]
+        replies = []
+        for prompt, numeric in zip(prompts, numerics, strict=True):
+            reply = json.loads((numeric / "reply.json").read_bytes())
+            (numeric / "request.bin").write_bytes(encode(prompt, reply))
+            replies.append((prompt, reply))
+        row = driver["issue_session"](base, session, release, numerics, shards, a.lanes, running=running)
     except BaseException:
         running.stop()
         raise
-    generated = now()
-    out["generation_s"] = round(generated - t, 2)
-    batch = json.loads((gen / "00" / "batch.json").read_bytes())
-    out["generator_s"] = {k.removesuffix("_seconds"): round(v, 2) for k, v in batch.items() if k.endswith("_seconds")}
-    encode = runpy.run_path(str(src / "scripts/h200/request.py"))["encode"]
-    numerics = [gen / f"{i:02}" for i in range(5)]
-    replies = []
-    for prompt, numeric in zip(prompts, numerics):
-        reply = json.loads((numeric / "reply.json").read_bytes())
-        (numeric / "request.bin").write_bytes(encode(prompt, reply))
-        replies.append((prompt, reply))
-    row = driver["issue_session"](base, session, release, numerics, shards, a.lanes, running=running)
     proved = now()
     out["prove_s"] = round(proved - t, 2)
     out["issue_s"] = round(row["issuance_wall_seconds"], 2)
@@ -463,7 +466,7 @@ def run(a, base, scratch):
     ]
     out["claims"] = check_claims(
         release / "parts", Path(os.environ.get("OBORO_BRR_PARITY_DIR", base)),
-        b"OBRY" if a.windowed else b"OBPC",
+        b"OBRY" if a.windowed else b"OBPC", a.expected_claims_sha512,
     )
     out["session_interactive_soundness_bits"] = native["session_interactive_soundness_bits"]
     changed = [(prompt, list(reply)) for prompt, reply in replies]

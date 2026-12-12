@@ -393,3 +393,13 @@ The skill's 100x rung remains open. All estimates below are
   identity, two uncertified openings, strict D/3, and the 520191/520192
   boundary. The 336-tile estimate is below 2^-364 and the conservative
   lift uses less than 2^-131. These are arithmetic checks only.
+- Review follow-up at 0f5e30a. Keep the highest occupied lower digit
+  inside the declared depth. A zero lower endpoint can start above
+  trimmed zero carries. The exact +0 regression passes on every grid
+  exponent from −266 to 254, and replay passes at −156. The rational
+  tests now assert the stronger documented 364/131 bounds. Gate all
+  three resident device descents, stop issuer lanes on metadata errors,
+  and allow a required --expected-claims-sha512 from another job.
+  Twenty Python tests passed. A first run with claims.status=reference
+  does not establish same-format parity. fb70e63 has offline device
+  coverage only. No H100 result.

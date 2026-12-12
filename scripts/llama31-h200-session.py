@@ -207,11 +207,13 @@ class Lanes:
 
     def stop(self):
         """Stop the lanes not yet released and wait for every lane."""
-        for i in range(len(LANES)):
-            self.let_go(i, [])
-        self.pool.shutdown()
-        self.flushed.set()
-        self.flusher.join()
+        try:
+            for i in range(len(LANES)):
+                self.let_go(i, [])
+            self.pool.shutdown()
+        finally:
+            self.flushed.set()
+            self.flusher.join()
 
 
 def write_back(parts, done):

@@ -154,7 +154,9 @@ impl Bf16RoundingCell {
         self.u_top <= limbs
             && self.u_top < depth.div_ceil(2)
             && (1..=MAX_M_TOP).contains(&self.m_top)
-            && self.l_start < depth
+            // Zero lower endpoints can start above trimmed zero carries.
+            && self.l_start < MAX_CARRY_DEPTH
+            && !self.l_digits.contains(&i8::MIN)
             && self.l_max_index() < depth
     }
 

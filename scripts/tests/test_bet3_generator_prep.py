@@ -274,6 +274,8 @@ class WindowedControlsTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "incomplete"):
                 write(range(335))
             with patch.object(bench, "claims_digest", return_value=digest) as read:
+                with self.assertRaisesRegex(ValueError, "baseline"):
+                    bench.check_claims(root, root, b"OBRY", "00" * 64)
                 self.assertEqual(bench.check_claims(root, root, b"OBRY")["status"], "reference")
                 self.assertEqual(bench.check_claims(root, root, b"OBRY")["status"], "match")
                 read.return_value = changed
