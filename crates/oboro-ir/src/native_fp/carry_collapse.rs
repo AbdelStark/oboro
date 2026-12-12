@@ -37,9 +37,9 @@ pub use stage_b_v3::{
     G_TOP_RELATION_MAX_SPAN,
 };
 pub use sumcheck::{
-    build_eq_table_lsb, eval_eq_point, eval_mle_m31_lsb, hash_mu_stack, powers, reject_table_pole,
-    CellMleEvals, FractionLayerProof, FractionPair, PublicServedOutputOracle, RangeLookupGkrProof,
-    RoundingOutputOracle, SuccinctRoundingOpeningClaim, SuccinctRoundingProof,
+    build_eq_table_lsb, eval_cubic, eval_eq_point, eval_mle_m31_lsb, hash_mu_stack, powers,
+    reject_table_pole, CellMleEvals, FractionLayerProof, FractionPair, PublicServedOutputOracle,
+    RangeLookupGkrProof, RoundingOutputOracle, SuccinctRoundingOpeningClaim, SuccinctRoundingProof,
 };
 
 #[cfg(test)]

@@ -424,24 +424,27 @@ pub struct FractionPair {
 }
 
 impl FractionPair {
+    /// Add two fractions without division at a binary GKR gate.
     #[inline]
-    pub(super) fn join(self, right: Self) -> Self {
+    pub fn join(self, right: Self) -> Self {
         Self {
             num: self.num * right.den + right.num * self.den,
             den: self.den * right.den,
         }
     }
 
+    /// Interpolate both child endpoints at the branch challenge.
     #[inline]
-    pub(super) fn mix(self, right: Self, r: F) -> Self {
+    pub fn mix(self, right: Self, r: F) -> Self {
         Self {
             num: self.num + (right.num - self.num) * r,
             den: self.den + (right.den - self.den) * r,
         }
     }
 
+    /// Combine numerator and denominator claims for one GKR layer.
     #[inline]
-    pub(super) fn combine(self, eta: F) -> F {
+    pub fn combine(self, eta: F) -> F {
         self.num + eta * self.den
     }
 }
@@ -680,8 +683,9 @@ pub(super) fn eval_quad([y0, y1, y2]: [F; 3], x: F) -> F {
     y0 + x * d1 + choose2 * d2
 }
 
+/// Evaluate a degree-at-most-three round polynomial given its values at 0, 1, 2 and 3.
 #[inline]
-pub(super) fn eval_cubic([y0, y1, y2, y3]: [F; 4], x: F) -> F {
+pub fn eval_cubic([y0, y1, y2, y3]: [F; 4], x: F) -> F {
     let d1 = y1 - y0;
     let d2 = (y2 - y1) - d1;
     let d3 = (y3 - y2) - (y2 - y1) - d2;
