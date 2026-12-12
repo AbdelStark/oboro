@@ -219,6 +219,17 @@ fn device_streamed_successor_matches_host() {
         proof(&gpu).unwrap(),
         proof(&CpuReferenceGpuBackend).unwrap()
     );
+    // Reach the first reflected upper stage with only 32 physical
+    // successor rows. Compare the full wire proof after verification.
+    let sparse = [
+        level(0, 1, 8, 2, 1800),
+        level(1, 1, 7, 7, 1800),
+        level(2, 1, 6, 1, 1800),
+    ];
+    assert_eq!(
+        proof_for(&gpu, &sparse).unwrap(),
+        proof_for(&CpuReferenceGpuBackend, &sparse).unwrap()
+    );
 }
 
 #[cfg(feature = "cuda")]

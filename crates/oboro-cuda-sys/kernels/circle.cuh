@@ -413,3 +413,83 @@ void oboro_circle_reverse_sm90(uint32_t* data, uint32_t log_n, uint32_t rows) {
         __syncthreads();
     }
 }
+
+namespace oboro_circle_detail {
+// Trace an output back through a stage of half-width h. The reflected
+// right output 2h-1-j consumes the same two inputs as j, with opposite
+// twiddle sign. Reflections outside this stage complement all lower bits.
+// Their parity is bit 2h of the original query. The sign is therefore the
+// XOR of bits h and 2h, and the input offset depends on bit h alone.
+__device__ __forceinline__ uint32_t sparse_offset(uint32_t q, unsigned h) {
+    return ((q & h) ? ~q : q) & (h - 1u);
+}
+
+__device__ __forceinline__ uint32_t sparse_twiddle(const uint32_t* tw, uint32_t q, unsigned h) {
+    const uint32_t t = tw[h - 1u + sparse_offset(q, h)];
+    if (!t || t >= prime) asm volatile("trap;");
+    return ((q ^ (q >> 1u)) & h) ? prime - t : t;
+}
+}  // namespace oboro_circle_detail
+
+// Selected columns after the 8192-point forward subtransforms. For each
+// query one word per subtransform survives. At most 1024 words reduce to
+// one output via the signed twiddles, without writing full upper stages.
+// Several small reductions share a CTA. Preserve query order and repeats.
+extern "C" __global__ __launch_bounds__(256)
+void oboro_circle_sparse_sm90(const uint32_t* data, const uint32_t* tw, const uint32_t* indices,
+                              uint32_t* out, uint32_t log_n, uint32_t rows, uint32_t count,
+                              uint32_t out_stride) {
+    using namespace oboro_circle_detail;
+    if (!shape_ok(log_n, rows) || log_n <= tile_log || !count || out_stride < rows) {
+        asm volatile("trap;");
+        return;
+    }
+    const unsigned stages = log_n - tile_log;
+    const unsigned pairs = 1u << (stages - 1u);
+    const unsigned lanes = pairs < threads ? pairs : threads;
+    const unsigned groups = threads / lanes;
+    const unsigned group = threadIdx.x / lanes;
+    const unsigned lane = threadIdx.x % lanes;
+    const size_t jobs = size_t{count} * rows;
+    __shared__ uint32_t work[2][512];
+    for (size_t base = size_t{blockIdx.x} * groups; base < jobs;
+         base += size_t{gridDim.x} * groups) {
+        const size_t job = base + group;
+        const size_t col = job / rows;
+        const size_t row = job % rows;
+        uint32_t q = 0;
+        if (job < jobs) {
+            q = indices[col];
+            if (q >= (1u << log_n)) {
+                asm volatile("trap;");
+                q = 0;
+            }
+            const unsigned h = 1u << tile_log;
+            const uint32_t* src = data + (row << log_n) + sparse_offset(q, h);
+            const uint32_t t = sparse_twiddle(tw, q, h);
+            for (unsigned i = lane; i < pairs; i += lanes) {
+                const uint32_t a = src[(2u * i) * h], b = src[(2u * i + 1u) * h];
+                if (a >= prime || b >= prime) asm volatile("trap;");
+                work[0][group * pairs + i] = add(a, mul(b, t));
+            }
+        }
+        __syncthreads();
+        for (unsigned stage = 1; stage < stages; ++stage) {
+            const unsigned active = pairs >> stage;
+            if (job < jobs && lane < active) {
+                const unsigned i = group * active + lane;
+                const uint32_t* src = work[(stage - 1u) & 1u] + 2u * i;
+                const uint32_t t = sparse_twiddle(tw, q, 1u << (tile_log + stage));
+                work[stage & 1u][i] = add(src[0], mul(src[1], t));
+            }
+            __syncthreads();
+        }
+        if (job < jobs && !lane) out[col * out_stride + row] = work[(stages - 1u) & 1u][group];
+        __syncthreads();
+    }
+    for (unsigned i = threadIdx.x; i < 512u; i += threads) {
+        static_cast<volatile uint32_t*>(work[0])[i] = 0;
+        static_cast<volatile uint32_t*>(work[1])[i] = 0;
+    }
+    __syncthreads();
+}
