@@ -1427,3 +1427,28 @@ only if a full real layer also benefits without exhausting concurrency
 headroom. Verify byte parity, malformed range rejection, unchanged
 claims and every release gate. This is a phase hypothesis only.
 DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Return only occupied claim bytes
+
+| Probe | Fixed return | Compact return | Status |
+| --- | ---: | ---: | --- |
+| Resident sums, download and assembly | 5,488 µs | 3,361 µs | 38.76% lower median |
+| Layer zero, five requests, two ABBA sequences | 10.0483 s | 9.2291 s | Unverified full session |
+
+[Job 2060, steps 4–9](../../../docs/measurements/h100-obpc-compact-transfer.json)
+cleared the 35% phase prediction. All eight real issuances matched
+the original 1,600 claim frames. A fixed-size return still allocated
+less device memory. The live-budget test first failed on H100 with
+a 652-byte shortfall. After the fix, the issuer can use the plain
+path with only 5,172 bytes available. Launch, validation and
+cleanup failures still stop the session.
+
+Insert a fourth arm, a8c0729 (D), at the midpoint of the declared
+comparison. Use ABCDDCBA on one H100. Each subset remains balanced.
+At C the three grouped counters were 37.93% of layer-zero worker
+CPU time, a 1.61× maximum gain on that sum if they vanished.
+On the complete session predict a 3% reduction in median CO-9
+from C to D. Measure memory pressure as well. If the gain is lost
+under ten-way concurrency, leave the transfer change out of main.
+The release must pass the same gates and byte pin as C. Prediction
+only. DerivedRoofline, measured_hardware_claims_permitted=false.

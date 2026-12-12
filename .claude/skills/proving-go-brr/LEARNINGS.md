@@ -450,3 +450,14 @@ Rice accounts for 93.08% of the payload by bytes. Three quarters
 of those Rice blocks have no escapes. Grouping fixed-width writes
 and these stop bits is lossless. The same-executable repeat is
 useful when the unchanged decoder moves in split-binary trials.
+
+### Separate the block, transfer and live HBM limits
+
+A 256-row Raw20 block needs 641 bytes. It fits its own 1,020-byte
+slot but exceeds the 640-byte payload allowance by one. Test this
+separately from Raw32 expansion. In the successful path, compare
+257 groups to exercise both the CTA-wide scan and the carry into
+a partial second tile. Reserve the raw payload budget in a shared
+device arena to check that staging failure permits a plain retry.
+Other device tests in the same process must release the arena
+before that probe starts.
