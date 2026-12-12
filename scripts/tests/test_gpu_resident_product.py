@@ -1,0 +1,170 @@
+"""CPU thread-block checks for RFC-0018 product-only GKR.
+
+Run the production driver and kernel bodies. Evaluate h at three points
+with schoolbook arithmetic independently of the D,E optimizations.
+"""
+
+import ctypes as ct
+import random
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+if __package__:
+    from . import test_gpu_resident_quad as quad
+else:
+    import test_gpu_resident_quad as quad
+
+sc, words = quad.sc, quad.words
+add, sub, mul, one, zero = sc.ext_add, sc.ext_sub, sc.ext_mul, sc.EXT_ONE, sc.EXT_ZERO
+
+BRIDGE_C = r"""
+int product(uint32_t n, uint32_t layer, uint32_t round, uint32_t op,
+            uint32_t *q, size_t nq, uint32_t *in, size_t ni, uint32_t *out, size_t no) {
+    static CUdeviceptr base;
+    static struct session s = {
+        .current=cuCtxGetCurrent, .push=cuCtxPushCurrent, .pop=cuCtxPopCurrent,
+        .alloc=cuMemAlloc, .release=cuMemFree, .sync=cuCtxSynchronize,
+        .h2d=cuMemcpyHtoD, .d2h=cuMemcpyDtoH, .clear=cuMemsetD8, .launch=cuLaunchKernel,
+        .cc_expand_eq="oboro_cc_expand_eq_sm90", .cc_fold_ext16="oboro_cc_fold_ext16_sm90",
+        .cc_gkr_eq_prefix="oboro_cc_gkr_eq_prefix_sm90",
+        .cc_product_queries="oboro_cc_product_queries_sm90", .cc_product_join="oboro_cc_product_join_sm90",
+        .cc_product_leaf="oboro_cc_product_leaf_sm90", .cc_product_round="oboro_cc_product_round_sm90",
+    };
+    if (op == 6) {
+        if (s.context) cuCtxDestroy(s.context);
+        s.context = NULL;
+        base = 0;
+        return 0;
+    }
+    if (!s.context) s.context = malloc(1);
+    if (op == GKR_BUILD) downloads = 0;
+    size_t bytes = 68ull * n + 1920;
+    int rc = op == GKR_RELEASE ? oboro_hopper_resident_release(&s, &base, bytes, &bytes, charge)
+        : oboro_hopper_product(&s, &base, bytes, n, layer, round, op,
+                               q, nq, in, ni, out, no, &bytes, charge);
+    if (g_cur_ctx || g_ctx_depth) abort();
+    return rc;
+}
+"""
+
+
+def evaluate(rows, suffix, t):
+    total = zero
+    assert len(rows) == 2 * len(suffix)
+    for eq, (left, right) in zip(suffix, quad.gkr.fold(rows, sc.ext_from_m31(t))):
+        total = add(total, mul(eq, mul(left, right)))
+    return total
+
+
+@unittest.skipUnless(sys.platform in ("linux", "darwin"), "requires a POSIX host")
+class ResidentProductTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if not (shutil.which("cc") and shutil.which("c++")):
+            raise unittest.SkipTest("requires host C and C++17")
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.lib = ct.CDLL(str(quad.compile_surrogate(Path(tmp.name), BRIDGE_C)))
+        buf = [ct.POINTER(ct.c_uint32), ct.c_size_t]
+        cls.lib.product.argtypes = [ct.c_uint32] * 4 + buf * 3
+        cls.lib.mock_get_h2d_bytes.restype = ct.c_size_t
+        cls.lib.download_bytes.restype = ct.c_size_t
+
+    def tearDown(self):
+        self.step(6)
+        self.assertEqual(self.lib.mock_live_alloc_count(), 0)
+
+    def step(self, op, d=0, j=0, fields=(), count=0, q=(), fail=False):
+        out = words([0] * (count * 16))
+        rc = self.lib.product(
+            self.n, d, j, op, words(q), len(q),
+            words(sc.flatten_exts(fields)), len(fields), out, count,
+        )
+        self.assertEqual(rc == 0, not fail, (op, d, j))
+        return sc.unflatten_exts(list(out))
+
+    def test_exact_descent_and_traffic(self):
+        # Depth eleven exercises the separate expansion after the CTA
+        # prefix of eight suffix coordinates, including a zero eq factor.
+        for depth in (1, 2, 3, 5, 11):
+            n = self.n = 1 << depth
+            self.lib.mock_reset_stats()
+            rng = random.Random(1601 + depth)
+            alpha = zero if depth == 3 else sc.rand_ext(rng)
+            q = [0, sc.P - 1] + [rng.randrange(sc.P) for _ in range(n - 2)]
+            levels = [[sub(alpha, sc.ext_from_m31(x)) for x in q]]
+            for _ in range(depth):
+                prev = levels[-1]
+                levels.append([mul(a, b) for a, b in zip(prev[::2], prev[1::2])])
+            root = self.step(0, fields=[alpha, mul(alpha, alpha)], count=1, q=q)
+            self.assertEqual(root, levels.pop())
+            if n > 2:
+                self.assertEqual(self.step(4, count=2), levels.pop())
+            for d in range(1, depth):
+                nodes = levels.pop()
+                rows = list(zip(nodes[::2], nodes[1::2]))
+                point = [sc.rand_ext(rng) for _ in range(d)]
+                if d > 3:
+                    point[2:4] = [zero, one]
+                self.step(1, d, fields=point[1:])
+                last = []
+                for j in range(d):
+                    first_leaf = not j and d + 1 == depth
+                    msg = self.step(2, d, j, last, 3 if first_leaf else 2)
+                    diff = add(msg[0], mul(alpha, msg[1])) if first_leaf else msg[0]
+                    suffix = quad.unified.expand(point[j + 1:])
+                    y0, y1, y2 = (evaluate(rows, suffix, t) for t in (0, 1, 2))
+                    self.assertEqual(diff, sub(y1, y0))
+                    self.assertEqual(add(msg[-1], msg[-1]), sub(sub(y2, y1), diff))
+                    last = [sc.rand_ext(rng)]
+                    rows = quad.gkr.fold(rows, last[0])
+                self.assertEqual(self.step(4, d, d, last, 2), list(rows[0]))
+            rounds = depth * (depth - 1) // 2
+            fields = 1 if n == 2 else 2 + 2 * depth + 2 * rounds
+            eq = sum(1 + max(d - 9, 0) for d in range(2, depth))
+            self.assertEqual(self.lib.mock_get_h2d_bytes(), 4 * n + 64 * (2 + (depth - 1) ** 2))
+            self.assertEqual(self.lib.download_bytes(), 64 * fields)
+            self.assertEqual(self.lib.mock_get_launch_calls(), depth + 2 * rounds + eq)
+            self.step(5)
+            self.assertEqual(self.lib.mock_get_alloc_calls(), 1)
+            self.assertEqual(self.lib.mock_get_free_calls(), 1)
+            self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
+
+    def test_malformed_steps_and_failure_after_upload(self):
+        self.n = 8
+        self.lib.mock_reset_stats()
+        self.step(0, fields=[one], count=1, q=[1] * 8, fail=True)
+        self.step(0, fields=[one, one], count=1, q=[1] * 7, fail=True)
+        self.assertEqual(self.lib.mock_get_alloc_calls(), 0)
+        self.step(0, fields=[one, one], count=1, q=[1] * 7 + [sc.P], fail=True)
+        self.step(5)
+        self.step(0, fields=[one, one], count=1, q=[1] * 8)
+        self.step(1, 2, fields=[one] * 2, fail=True)
+        self.step(2, 2, count=2, fail=True)
+        self.step(2, 1, fields=[one], count=2, fail=True)
+        self.step(2, 2, 1, count=2, fail=True)
+        self.step(3, 2, 1, fields=[one], fail=True)
+        self.step(4, 1, 1, count=2, fail=True)
+        self.lib.mock_set_failures(-1, self.lib.mock_get_launch_calls(), -1, -1, -1, 0)
+        self.step(1, 2, fields=[one], fail=True)
+        self.step(5)
+        self.assertEqual(self.lib.mock_get_free_dirty_bytes(), 0)
+
+    def test_wipe_and_sync_failures_retain_charge(self):
+        self.n = 4
+        for sync in (False, True):
+            self.lib.mock_reset_stats()
+            self.step(0, fields=[one, one], count=1, q=[1] * 4)
+            if sync:
+                self.lib.mock_set_failures(-1, -1, 0, -1, -1, 0)
+            else:
+                self.lib.mock_fail_next_clear()
+            self.step(5, fail=True)
+            self.assertEqual(self.lib.sync_calls(), 1)
+            self.assertEqual(self.lib.mock_get_free_calls(), 0)
+            self.assertEqual(self.lib.mock_live_alloc_count(), 1)
+            self.step(6)
+            self.assertEqual(self.lib.mock_live_alloc_count(), 0)
