@@ -542,3 +542,14 @@ The skill's 100x rung remains open. All estimates below are
   descents. Target zero full-row equality arrays on this device path
   and equal proof bytes, including Boolean challenges. This is
   DerivedRoofline with measured_hardware_claims_permitted=false.
+- CPU surrogate, 2026-12-12. Four shard SHA-256s matched the pinned
+  checkpoint. All 336 fresh projection roots registered and the full
+  embedding enrollment completed on M4 Max. The first 96 positions of
+  each request give 480 actual OBRY output slices. Extrapolating their
+  lengths gives 10.443 GB before USTAR overhead (DerivedRoofline,
+  measured_hardware_claims_permitted=false). Seven real contractions
+  showed both Narrow16 and Wide23, so the 14-template inventory cannot
+  stand in for the issued proof. Centering alone did not consistently
+  reach 120 GMAC/s in a contended diagnostic. Try a 4×4 byte tile to
+  halve the loads/product twice and target a 1.5× improvement over
+  single dots. Keep exact ragged tails and both accumulator bounds.
