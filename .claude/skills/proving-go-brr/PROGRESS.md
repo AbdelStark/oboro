@@ -724,3 +724,13 @@ Check short, ragged, wrong-answer and cross-pass substitution cases.
 Require identical native results on the actual 161-part proof before
 counting any receiver speedup. DerivedRoofline,
 measured_hardware_claims_permitted=false.
+
+| Commit | Synthetic five-reply receiver | Result | Gates |
+|---|---|---|---|
+| 5928da4 → 79cc74a | 145 positions in seven groups through the first opening request | 4,531.87 → 1,308.53 ms median. Peak RSS rose by 434.34 MiB | unverified, CPU test only |
+
+The [short replay](../../../docs/measurements/replay-replies-cpu.json)
+exceeded 2.5× on this synthetic input. Its missing opening is intentional,
+so the session must fail. The additional memory is the cost of retaining
+up to five live decoded groups. Check the actual full receipt separately.
+This change cannot improve prover CO-9 time.
