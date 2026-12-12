@@ -64,7 +64,7 @@ int oboro_hopper_product(void *handle, CUdeviceptr *base, size_t capacity, uint3
     };
     const unsigned cur = round & 1u;
     CUdeviceptr download = 0;
-    if (op == GKR_BUILD || (leaf && round == 1u)) {
+    if (op == GKR_BUILD || (op == GKR_CHILDREN && leaf && round == 1u)) {
         const int build = op == GKR_BUILD;
         CUdeviceptr dst = build ? *base : state[1];
         CUdeviceptr bind = build ? 0 : param;
@@ -73,8 +73,9 @@ int oboro_hopper_product(void *handle, CUdeviceptr *base, size_t capacity, uint3
         if (build && s->h2d(q, queries, n * sizeof(uint32_t)) != CUDA_SUCCESS) goto done;
         if (launch(s, s->cc_product_queries, grid((count + 7u) / 8u), 128, args) != CUDA_SUCCESS)
             goto done;
-    } else if (round && resident_dispatch(s, CC_FOLD_EXT16, state[cur ^ 1u], param,
-                                          state[cur], 1u, active, 2u) != CUDA_SUCCESS) {
+    } else if (op == GKR_CHILDREN && round &&
+               resident_dispatch(s, CC_FOLD_EXT16, state[cur ^ 1u], param,
+                                 state[cur], 1u, active, 2u) != CUDA_SUCCESS) {
         goto done;
     }
     switch (op) {
@@ -94,10 +95,16 @@ int oboro_hopper_product(void *handle, CUdeviceptr *base, size_t capacity, uint3
         break;
     case GKR_ROUND: {
         uint32_t h = active / 2u;
-        CUdeviceptr src = first_leaf ? q : state[cur];
+        // Bind the previous coordinate while computing the next message.
+        // On the first binding of a leaf the source is still immutable M31.
+        const int from_queries = leaf && round <= 1u;
+        CUdeviceptr src = from_queries ? q : state[round ? cur ^ 1u : cur];
+        CUdeviceptr bind = round ? param : 0;
+        CUdeviceptr shift = from_queries && round ? alpha : 0;
+        CUdeviceptr folded = round ? state[cur] : 0;
         CUdeviceptr suffix = eq + h * field;
         CUdeviceptr next = eq + (h / 2u) * field;
-        void *args[] = { &src, &suffix, &next, &acc, &h };
+        void *args[] = { &src, &suffix, &next, &acc, &h, &bind, &shift, &folded };
         unsigned blocks = first_leaf ? (h + 7u) / 8u : h;
         if (s->clear(acc, 0, out_fields * field) != CUDA_SUCCESS ||
             launch(s, first_leaf ? s->cc_product_leaf : s->cc_product_round,

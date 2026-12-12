@@ -1525,6 +1525,20 @@ void oboro_cc_quad_mix_sm90(const uint32_t* low, const uint32_t* high, uint32_t*
     __syncthreads();
 }
 
+namespace oboro_cc_sc_detail {
+// The even and odd columns are folded separately. Two adjacent outputs
+// read (q0,q2) and (q1,q3) from one input quartet.
+__device__ __forceinline__ uint32_t product_query_binding(const uint32_t* q, unsigned i,
+                                                         unsigned limb, uint32_t alpha, uint32_t r) {
+    const unsigned k = 2u * i - (i & 1u);
+    const uint32_t x = q[k], y = q[k + 2u];
+    check_canonical(x);
+    check_canonical(y);
+    const uint32_t v = sub(alpha, mul(r, sub(y, x)));
+    return limb ? v : sub(v, x);
+}
+}  // namespace oboro_cc_sc_detail
+
 // RFC-0018 public product tree. Keep the leaf column in M31. The null
 // binding builds adjacent products using alpha^2 - alpha*(x+y) + x*y.
 // A binding folds the even and odd columns independently as alpha-x-r*(y-x).
@@ -1544,15 +1558,13 @@ void oboro_cc_product_queries_sm90(const uint32_t* q, const uint32_t* alpha_pair
     check_canonical(alpha);
     check_canonical(scale);
     for (unsigned i = blockIdx.x * 8u + threadIdx.x / 16u; i < count; i += gridDim.x * 8u) {
-        const unsigned k = 2u * i - (binding ? (i & 1u) : 0u);
-        const uint32_t x = q[k], y = q[k + (binding ? 2u : 1u)];
-        check_canonical(x);
-        check_canonical(y);
         uint32_t v;
         if (binding) {
-            v = sub(alpha, mul(scale, sub(y, x)));
-            if (!limb) v = sub(v, x);
+            v = product_query_binding(q, i, limb, alpha, scale);
         } else {
+            const uint32_t x = q[2u * i], y = q[2u * i + 1u];
+            check_canonical(x);
+            check_canonical(y);
             v = sub(scale, mul(alpha, add(x, y)));
             if (!limb) v = add(v, mul(x, y));
         }
@@ -1644,9 +1656,11 @@ void oboro_cc_product_leaf_sm90(const uint32_t* q, const uint32_t* eq, uint32_t*
 // 96-bit lanes and interpolate each block's two sums only once.
 extern "C" __global__ __launch_bounds__(64)
 void oboro_cc_product_round_sm90(const uint32_t* state, const uint32_t* eq, uint32_t* next,
-                                uint32_t* out, uint32_t h) {
+                                uint32_t* out, uint32_t h, const uint32_t* binding,
+                                const uint32_t* alpha, uint32_t* folded) {
     using namespace oboro_cc_sc_detail;
-    if (!h || h > (1u << 24) || (h & (h - 1u)) ||
+    if ((binding == nullptr) != (folded == nullptr) || (alpha && !binding) ||
+        !h || h > (1u << 24) || (h & (h - 1u)) ||
         blockDim.x != 64u || blockDim.y != 1u || blockDim.z != 1u ||
         gridDim.y != 1u || gridDim.z != 1u) {
         asm volatile("trap;");
@@ -1654,14 +1668,58 @@ void oboro_cc_product_round_sm90(const uint32_t* state, const uint32_t* eq, uint
     }
     const unsigned tid = threadIdx.x;
     const unsigned t = tid / 9u, k = tid % 9u;
-    __shared__ uint32_t terms[64], weight[16], products[2][64], de[2][16];
+    __shared__ uint32_t terms[64], delta[64], weight[16], products[4][64], de[2][16];
+    const unsigned limb = tid & 15u;
+    uint32_t r = 0, a = 0;
+    if (alpha) {
+        a = alpha[limb];
+        r = binding[limb];
+        check_canonical(a);
+        check_canonical(r);
+    } else if (binding) {
+        if (tid < 16u) {
+            check_canonical(binding[tid]);
+            weight[tid] = binding[tid];
+        }
+        __syncthreads();
+        if (tid < 63u) r = eval63_coord(weight, t, k);
+        __syncthreads();
+    }
     Acc96 d{}, e{};
     for (unsigned j = blockIdx.x; j < h; j += gridDim.x) {
-        const uint32_t x = state[j * 64u + tid];
-        check_canonical(x);
-        terms[tid] = x;
+        // The Fiat-Shamir challenge for the previous message is now
+        // available. Each CTA consumes eight children and owns all four
+        // folded values, including the copy saved for the next round.
+        if (alpha) {
+            terms[tid] = product_query_binding(state, 4u * j + tid / 16u, limb, a, r);
+        } else if (binding) {
+            const unsigned pos = 128u * j + 64u * (tid / 32u) + (tid & 31u);
+            const uint32_t x = state[pos], y = state[pos + 32u];
+            check_canonical(x);
+            check_canonical(y);
+            terms[tid] = x;
+            delta[tid] = sub(y, x);
+        } else {
+            const uint32_t x = state[j * 64u + tid];
+            check_canonical(x);
+            terms[tid] = x;
+        }
         if (tid < 16u) weight[tid] = product_suffix(eq, next, h, j, tid);
         __syncthreads();
+        if (binding && !alpha) {
+            if (tid < 63u) {
+                #pragma unroll 1
+                for (unsigned i = 0; i < 4u; ++i)
+                    products[i][tid] = mul(r, eval63_coord(delta + 16u * i, t, k));
+            }
+            __syncthreads();
+            if (tid < 4u) {
+                uint32_t* x = terms + 16u * tid;
+                store_ext16(x, ext16_add(load_ext16(x), interp63_from_smem(products[tid])));
+            }
+            __syncthreads();
+        }
+        if (folded) folded[j * 64u + tid] = terms[tid];
         if (tid < 63u) {
             const uint32_t l0 = eval63_coord(terms, t, k);
             const uint32_t r0 = eval63_coord(terms + 16u, t, k);
@@ -1690,8 +1748,9 @@ void oboro_cc_product_round_sm90(const uint32_t* state, const uint32_t* eq, uint
     if (tid < 32u) atomic_add_m31(out + tid, de[tid / 16u][tid & 15u]);
     __syncthreads();
     cc_volatile_zero_u32<64u>(terms);
+    cc_volatile_zero_u32<64u>(delta);
     cc_volatile_zero_u32<16u>(weight);
-    cc_volatile_zero_u32<128u>(products);
+    cc_volatile_zero_u32<256u>(products);
     cc_volatile_zero_u32<32u>(de);
     __syncthreads();
 }
