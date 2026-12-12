@@ -540,6 +540,7 @@ impl Bf16ProjectionAnchor {
             .flat_map(|column| column.chunks_exact(width))
             .collect();
         let commit = WitnessSource::commit(
+            backend,
             &strips,
             width,
             &stack.levels[0],

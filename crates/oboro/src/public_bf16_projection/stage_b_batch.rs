@@ -492,6 +492,7 @@ pub fn prove_stage_b_chunk(
     )?;
 
     let wit_commit = WitnessSource::commit(
+        backend,
         &sb_witness.committed_columns(),
         sb_witness.inner.padded_rows,
         &wit_levels[0],
@@ -1063,6 +1064,7 @@ pub fn prove_stage_b_chunk_batched(
     )?;
 
     let wit_commit = WitnessSource::commit(
+        backend,
         &sb_witness.committed_columns(),
         sb_witness.inner.padded_rows,
         &wit_levels[0],
@@ -1678,6 +1680,7 @@ pub fn prove_stage_b_chunk_v3<B: GpuKernelBackend>(
     )?;
 
     let wit_commit = WitnessSource::commit(
+        backend,
         &sb_witness.committed_columns(),
         sb_witness.inner.padded_rows,
         &wit_levels[0],
@@ -2170,6 +2173,7 @@ pub fn prove_stage_b_chunk_v3_batched<B: GpuKernelBackend>(
     )?;
 
     let wit_commit = WitnessSource::commit(
+        backend,
         &sb_witness.committed_columns(),
         sb_witness.inner.padded_rows,
         &wit_levels[0],

@@ -198,6 +198,7 @@ pub(in crate::public_bf16_projection) struct WitnessSource<'a> {
 
 impl<'a> WitnessSource<'a> {
     pub fn commit(
+        backend: &'a dyn GpuKernelBackend,
         cols: &[&'a [M31]],
         padded: usize,
         level: &LigeritoLevelSpec,
@@ -205,7 +206,15 @@ impl<'a> WitnessSource<'a> {
         base_salts: Vec<[u8; 64]>,
     ) -> Result<Self, OboroError> {
         let strips = strips(cols, padded, level, base_salts.len())?;
-        let encoded = Box::new(HostRows::encode(level, &strips)?);
+        let device = if padded >= 1 << level.log_cols && level.log_cols + level.blowup_bits <= 23 {
+            StreamedCircleRows::from_m31_rows(backend, level, &strips)?
+        } else {
+            None
+        };
+        let encoded: Box<dyn DeferredSuccessor<OboroError> + 'a> = match device {
+            Some(source) => Box::new(source),
+            None => Box::new(HostRows::encode(level, &strips)?),
+        };
         let tree = encoded.commit(id, base_salts)?;
         Ok(Self {
             tree,

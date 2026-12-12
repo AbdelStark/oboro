@@ -1478,6 +1478,7 @@ impl Bf16ProjectionAnchor {
         )?;
 
         let wit_commit = WitnessSource::commit(
+            backend,
             &witness.committed_columns(),
             witness.padded_rows,
             &wit_levels[0],
