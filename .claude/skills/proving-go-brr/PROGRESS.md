@@ -790,3 +790,21 @@ per revision combines both changes. It measures the entire verifier
 and cannot isolate the first-pass prediction. The result qualifies
 the receiver only. No prover rung. Profile the two product trees and
 the host query buffers next.
+
+### 2026-12-12 · Separate prefill computation from capture handoff
+
+The five-reply windowed run at 41e1b79 used 9.74 s of its 26.90 s
+internal generation time in prefill. Removing prefill completely
+could improve internal generation by at most 1.57×. In an independent
+profile on the same host (2042.30) four forward calls including profiling
+took about 2.94 s. Check the roughly 14 GB of prompt capture traffic.
+Expect over 4 s of the original prefill to go to synchronous pageable
+copies and host handoff. Test bounded, independently owned slabs
+against the existing full-chunk copy before changing the generator.
+
+Predict at least 2 s less prefill time on a full 5 × 512 prompt without
+a loss in total generation time. Compare 128 and 256 positions per
+chunk where they fit. Check all tokens, full-vocabulary digests,
+activation widths and capture SHA-512s, including reply boundaries and
+short final blocks. An isolated generator is unverified for CO-9.
+DerivedRoofline, measured_hardware_claims_permitted=false.
