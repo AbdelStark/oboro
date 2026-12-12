@@ -1530,7 +1530,7 @@ fn nc17_16_lookup_dimensions_checked_before_row_expansion() {
 fn nc26_1_window_claim_shifts_and_late_fold_messages_rejected() {
     use oboro::ir::native_fp::carry_collapse::{
         eval_mle_m31_lsb, prove_windowed_bf16_rounding, verify_windowed_bf16_rounding,
-        RoundingOutputOracle,
+        HostRangeProver, RoundingOutputOracle,
     };
     let diags = [vec![vec![2, 4]; 3], vec![vec![0, 0, 514]; 2]];
     let a = build_carry_collapse_witness(&diags[0], &[-9; 3], 4, &[0x3f80; 3], false).unwrap();
@@ -1550,14 +1550,19 @@ fn nc26_1_window_claim_shifts_and_late_fold_messages_rejected() {
         .collect();
     let refs: Vec<&dyn RoundingOutputOracle> = oracles.iter().map(|o| o as _).collect();
     let tr = || make_transcript(b"nc26-window-fold");
-    let (proof, opening) =
-        prove_windowed_bf16_rounding(&mut tr(), &witnesses, [0x73; 64], |r, z| {
+    let (proof, opening) = prove_windowed_bf16_rounding(
+        &mut tr(),
+        &witnesses,
+        [0x73; 64],
+        &HostRangeProver,
+        |r, z| {
             Ok(vec![
                 eval_diagonals_vw(&diags[0], r, z),
                 eval_diagonals_vw(&diags[1], &r[..1], z),
             ])
-        })
-        .unwrap();
+        },
+    )
+    .unwrap();
     let verify = |p: &[SuccinctRoundingProof], v: &[F]| {
         verify_windowed_bf16_rounding(&mut tr(), p, v, &refs)
     };

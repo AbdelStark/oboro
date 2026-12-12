@@ -6,7 +6,43 @@ use super::cell::{
 };
 use super::sumcheck::*;
 use crate::IrError;
-use oboro_core::{ChallengePhase, Ext16M31 as F, Sha512, Transcript512};
+use oboro_core::{ChallengePhase, Ext16M31 as F, Sha512, Transcript512, M31};
+
+/// A range prover advances the same linear transcript and returns the
+/// complete unweighted binary fraction tree proof and LSB-first leaf point.
+pub trait RangeProver {
+    fn prove_range(
+        &self,
+        tr: &mut Transcript512,
+        label: &[u8],
+        queries: &[M31],
+        live_len: usize,
+        alpha: F,
+    ) -> Result<(RangeLookupGkrProof, Vec<F>), IrError>;
+}
+
+/// Parallel host reference. Padding after `live_len` consists of zero queries.
+pub struct HostRangeProver;
+
+impl RangeProver for HostRangeProver {
+    fn prove_range(
+        &self,
+        tr: &mut Transcript512,
+        label: &[u8],
+        queries: &[M31],
+        live_len: usize,
+        alpha: F,
+    ) -> Result<(RangeLookupGkrProof, Vec<F>), IrError> {
+        if live_len == 0
+            || live_len > queries.len()
+            || queries.len() > super::cell::MAX_LOOKUP_PARTITION_SIZE
+            || queries[live_len..].iter().any(|&v| v != M31::ZERO)
+        {
+            return Err(invalid("invalid padded range queries"));
+        }
+        prove_fraction_tree_padded(tr, label, queries, live_len, alpha)
+    }
+}
 
 /// Maximum number of lookup partitions in one public projection opening.
 pub const MAX_ROUNDING_WINDOWS: usize = 128;
@@ -200,6 +236,7 @@ pub fn prove_succinct_bf16_rounding(
         transcript,
         std::slice::from_ref(witness),
         wit_root,
+        &HostRangeProver,
         |r, z| compute_v_w(r, z).map(|v| vec![v]),
     )?;
     Ok((
@@ -215,6 +252,7 @@ pub fn prove_windowed_bf16_rounding(
     transcript: &mut Transcript512,
     witnesses: &[CarryCollapseWitness],
     root: [u8; 64],
+    ranges: &dyn RangeProver,
     compute_values: impl FnOnce(&[F], F) -> Result<Vec<F>, IrError>,
 ) -> Result<(WindowedRoundingProof, WindowedRoundingOpening), IrError> {
     if !(1..=MAX_ROUNDING_WINDOWS).contains(&witnesses.len()) {
@@ -249,7 +287,7 @@ pub fn prove_windowed_bf16_rounding(
     let mut points = Vec::with_capacity(windows.len());
     let mut cached = None;
     for ((w, geom), &v) in witnesses.iter().zip(&windows).zip(&values) {
-        let (proof, pts, tables) = prove_window(transcript, w, geom, v, &ch)?;
+        let (proof, pts, tables) = prove_window(transcript, w, geom, v, &ch, ranges)?;
         if windows.len() == 1 {
             cached = Some(tables);
         }
@@ -321,6 +359,7 @@ fn prove_window(
     geom: &Geometry,
     v_w: F,
     ch: &Challenges,
+    ranges: &dyn RangeProver,
 ) -> Result<(SuccinctRoundingProof, Points, [Vec<F>; 3]), IrError> {
     let n = witness.padded_rows.ilog2() as usize;
     let num_carries = witness.num_carries();
@@ -346,7 +385,11 @@ fn prove_window(
     let q16 = witness.build_range16_queries()?;
     let live16 = witness.range16_column_count() * witness.padded_rows;
     let (range16_gkr, r_lut_16) =
-        prove_fraction_tree_padded(transcript, b"rfc0015-range16-root", &q16, live16, alpha_16)?;
+        ranges.prove_range(transcript, b"rfc0015-range16-root", &q16, live16, alpha_16)?;
+    if r_lut_16.len() != q16.len().ilog2() as usize {
+        return Err(invalid("incorrect range16 leaf point length"));
+    }
+    drop(q16);
     let r_lut_16_row = &r_lut_16[..n];
     let eq_16 = build_eq_table_lsb(r_lut_16_row);
     let col_evals_at_lut16 = eval_committed_cols_with_eq(&committed_cols, &eq_16);
@@ -374,13 +417,11 @@ fn prove_window(
         (None, None, None, Vec::new())
     } else {
         let live14 = witness.range14_column_count() * witness.padded_rows;
-        let (proof14, r_lut_14) = prove_fraction_tree_padded(
-            transcript,
-            b"rfc0015-range14-root",
-            &q14,
-            live14,
-            alpha_14,
-        )?;
+        let (proof14, r_lut_14) =
+            ranges.prove_range(transcript, b"rfc0015-range14-root", &q14, live14, alpha_14)?;
+        if r_lut_14.len() != q14.len().ilog2() as usize {
+            return Err(invalid("incorrect range14 leaf point length"));
+        }
         let row_pt = r_lut_14[..n].to_vec();
         let eq14 = build_eq_table_lsb(&row_pt);
         let evals14 = eval_committed_cols_with_eq(&committed_cols, &eq14);

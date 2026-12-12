@@ -217,3 +217,9 @@ The skill's 100x rung remains open. All estimates below are
   launches for depth 18. Double-buffered decode weight tiles should
   halve barriers. Native warp reductions should replace 10 shuffles and
   10 min/max instructions per head/key. These are compiler hypotheses.
+- Before implementing the resident GKR driver and host orchestration.
+  Retain the unweighted fraction tree, equality and fold state in HBM.
+  Predict one O(N) upload, D(D-1)/2 messages for D=log₂ N and O(D²)
+  field traffic in place of repeated full arrays. The host still owns
+  each challenge and checks every endpoint. Require exact CPU transcript
+  parity and rejection after a tampered child. No hardware time estimate.
