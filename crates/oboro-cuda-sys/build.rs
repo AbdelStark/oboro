@@ -38,6 +38,8 @@ fn main() {
         "src/ptxas.rs",
         "src/driver.c",
         "src/resident_gkr.h",
+        "src/resident.h",
+        "src/resident_unified.h",
         "src/direct_io.h",
         "kernels/gemv.cu",
         "kernels/carry_collapse.cuh",

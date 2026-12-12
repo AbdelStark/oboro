@@ -3,16 +3,6 @@
 // allocation survives, with its process-wide HBM ticket held by the driver.
 enum gkr_op { GKR_BUILD, GKR_BEGIN, GKR_ROUND, GKR_FOLD, GKR_CHILDREN, GKR_RELEASE };
 
-static CUresult gkr_dispatch(struct session *s, uint32_t op, CUdeviceptr a, CUdeviceptr b,
-                             CUdeviceptr dst, uint32_t x, uint32_t y, uint32_t z) {
-    CUdeviceptr buffers[5] = { a, b, dst, 0, 0 };
-    // Only the optional eta flag and the cubic accumulator need byte counts.
-    size_t sizes[5] = { 0 };
-    if (op == CC_GKR_LAYER_JOIN && b) sizes[1] = 64u;
-    if (op == CC_GKR_CUBIC) sizes[2] = (y == 2u ? 9u : 3u) * 64u;
-    return dispatch(s, op, buffers, sizes, x, y, z, 0);
-}
-
 // A field is 16 canonical M31 limbs. The bottom-up tree occupies 2*(N-1)
 // fields. Recycle *only* levels already consumed by the top-down proof.
 // The final 36 fields hold up to 26 point coordinates + eta and 9 accumulators.
@@ -56,32 +46,15 @@ int oboro_hopper_gkr(void *handle, CUdeviceptr *base, size_t capacity, uint32_t 
         return LAUNCH;
     }
 
+    if (op == GKR_RELEASE) return oboro_hopper_resident_release(s, base, capacity, ticket, account);
     CUcontext previous;
     int result = push_context(s, &previous);
     if (result != OK) return result;
-    result = LAUNCH;
-    struct buffer_change change = { s, base, capacity };
-    if (op == GKR_RELEASE) {
-        // Keep unconfirmed memory charged to the retired private context.
-        // Never return a slab to the allocator before confirming its wipe.
-        if (s->clear(*base, 0, capacity) != CUDA_SUCCESS ||
-            s->sync() != CUDA_SUCCESS ||
-            account(ticket, capacity, 1, free_buffer, &change) != CUDA_SUCCESS) goto done;
-        *base = 0;
-        result = OK;
-        goto done;
-    }
     if (op == GKR_BUILD) {
-        CUdeviceptr ptr = 0;
-        change.ptr = &ptr;
-        CUresult allocated = account(ticket, capacity, 0, allocate_buffer, &change);
-        if (allocated != CUDA_SUCCESS) {
-            if (allocated == CUDA_ERROR_OUT_OF_MEMORY) result = ALLOCATION;
-            goto done;
-        }
-        *base = ptr;
+        result = resident_allocate(s, base, capacity, ticket, account);
+        if (result != OK) goto done;
     }
-
+    result = LAUNCH;
     CUdeviceptr control = *base + 2ull * n * field;
     CUdeviceptr acc = control + 27u * field;
     const CUdeviceptr q = acc + 9u * field;
@@ -106,23 +79,19 @@ int oboro_hopper_gkr(void *handle, CUdeviceptr *base, size_t capacity, uint32_t 
     switch (op) {
     case GKR_BUILD:
         if (s->h2d(q, queries, n * sizeof(uint32_t)) != CUDA_SUCCESS ||
-            gkr_dispatch(s, CC_GKR_LEAF_JOIN, q, control, *base, n / 2u, 1, 0) != CUDA_SUCCESS) goto done;
+            resident_dispatch(s, CC_GKR_LEAF_JOIN, q, control, *base, n / 2u, 1, 0) != CUDA_SUCCESS) goto done;
         read_from = control - 4u * field;
         break;
     case GKR_BEGIN: {
-        uint32_t prefix = layer < 8u ? layer : 8u;
-        void *args[] = { &eq[0], &control, &prefix };
-        if (launch(s, s->cc_gkr_eq_prefix, 1, 128, args) != CUDA_SUCCESS) goto done;
-        if (prefix < layer && gkr_dispatch(s, CC_EXPAND_EQ, control, 0, eq[0], layer,
-                                          prefix, 0) != CUDA_SUCCESS) goto done;
+        if (resident_expand_eq(s, control, eq[0], layer) != CUDA_SUCCESS) goto done;
         // With eta present each CTA stages exactly the 64 words it will
         // overwrite, then synchronizes. There is no cross-CTA aliasing.
-        if (!leaf && gkr_dispatch(s, CC_GKR_LAYER_JOIN, state[0], control + layer * field,
+        if (!leaf && resident_dispatch(s, CC_GKR_LAYER_JOIN, state[0], control + layer * field,
                                    state[0], w, 0, 0) != CUDA_SUCCESS) goto done;
         break;
     }
     case GKR_ROUND:
-        if (gkr_dispatch(s, CC_GKR_CUBIC, eq[cur], first_leaf ? q : state[cur],
+        if (resident_dispatch(s, CC_GKR_CUBIC, eq[cur], first_leaf ? q : state[cur],
                          acc, half, first_leaf ? 2u : (unsigned)leaf, 0) != CUDA_SUCCESS) goto done;
         if (first_leaf) {
             void *args[] = { &acc, &control };
@@ -133,9 +102,9 @@ int oboro_hopper_gkr(void *handle, CUdeviceptr *base, size_t capacity, uint32_t 
     case GKR_FOLD:
         if (first_leaf) {
             // Only the first leaf fold reads M31 queries instead of child lanes.
-            if (half > 1u && gkr_dispatch(s, CC_FOLD_EXT16, eq[cur], control + field, eq[next],
+            if (half > 1u && resident_dispatch(s, CC_FOLD_EXT16, eq[cur], control + field, eq[next],
                                          1u, half, 1u) != CUDA_SUCCESS) goto done;
-            if (gkr_dispatch(s, CC_GKR_LEAF_FOLD0, q, control, state[next], half, 0, 0) != CUDA_SUCCESS) goto done;
+            if (resident_dispatch(s, CC_GKR_LEAF_FOLD0, q, control, state[next], half, 0, 0) != CUDA_SUCCESS) goto done;
         } else {
             uint32_t lanes = leaf ? 3u : 4u;
             uint32_t rows = half;
