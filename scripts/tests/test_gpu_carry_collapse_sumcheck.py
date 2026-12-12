@@ -331,6 +331,17 @@ int run_fold_m31_to_ext16(const uint32_t* src_m31, const uint32_t* r_words, uint
     return g_trapped.load() ? -1 : 0;
 }
 
+int run_unified_coordinates(const uint32_t* x, uint32_t* out) {
+    using namespace oboro_cc_sc_detail;
+    for (unsigned tid = 0; tid < 63; ++tid) {
+        const auto lane = unified_lane(tid);
+        out[tid] = lane.coord(x);
+        if (lane.one() != eval63_one(tid / 9, tid % 9) ||
+            out[tid] != eval63_coord(x, tid / 9, tid % 9)) return -1;
+    }
+    return 0;
+}
+
 int run_unified_cubic(const uint32_t* ext_tables, const uint32_t* wit_tables, uint32_t* out_acc,
                       uint32_t half, uint32_t u_limbs, uint32_t flags, uint32_t blocks_x) {
     g_trapped.store(0);
@@ -508,6 +519,7 @@ class GpuCarryCollapseSumcheckTests(unittest.TestCase):
         lib.run_eval_m31_cols.argtypes = [u32p, u32p, u32p, u32, u32, u32]
         lib.run_fold_ext16.argtypes = [u32p, u32p, u32p, u32, u32, u32]
         lib.run_fold_m31_to_ext16.argtypes = [u32p, u32p, u32p, u32, u32]
+        lib.run_unified_coordinates.argtypes = [u32p, u32p]
         lib.run_unified_cubic.argtypes = [u32p, u32p, u32p, u32, u32, u32, u32]
         lib.run_gkr_build_tree.argtypes = [u32p, u32p, u32p, u32p, u32, u32]
         lib.run_gkr_layer_join.argtypes = [u32p, u32p, u32p, u32]
@@ -598,12 +610,32 @@ class GpuCarryCollapseSumcheckTests(unittest.TestCase):
             self.assertEqual(self._lib.run_fold_m31_to_ext16(s_arr, r_arr, out_arr, num_tables, half), 0)
             self.assertEqual(unflatten_exts(list(out_arr)), ref)
 
+    def test_unified_lane_coefficients(self):
+        rng = random.Random(0xCC5C0063)
+        # All basis directions, the extremal negative contribution at -2,
+        # and dense inputs where all four QM31 coordinates contribute.
+        samples = [[0] * 16, [P - 1] * 16, ([0] * 4 + [P - 1] * 4) * 2]
+        samples += [[a if i == j else 0 for i in range(16)] for j in range(16) for a in (1, P - 1)]
+        samples += [[rng.randrange(P) for _ in range(16)] for _ in range(128)]
+        rows = ((0,), (1,), (0, 1), (2,), (3,), (2, 3), (0, 2), (1, 3), (0, 1, 2, 3))
+        for limbs in samples:
+            got = (ctypes.c_uint32 * 63)()
+            self.assertEqual(self._lib.run_unified_coordinates((ctypes.c_uint32 * 16)(*limbs), got), 0)
+            expected = []
+            for z in (0, 1, -1, 2, -2, pow(2, -1, P), None):
+                for row in rows:
+                    c = [sum(limbs[4 * i + j] for j in row) for i in range(4)]
+                    v = c[3] if z is None else sum(a * z ** i for i, a in enumerate(c))
+                    expected.append(v % P)
+            self.assertEqual(list(got), expected)
+
     def test_unified_cubic_round0_and_round_n_exact(self):
         rng = random.Random(0xCC5C0002)
         # Also stress repeated in-place scratch reuse in one CTA, empty CTAs,
         # and the maximum limb count. Check all 15/18 streams in each case.
         for u_limbs, half, bx in (
-            (0, 1, 1), (0, 7, 3), (1, 5, 2), (3, 8, 4), (4, 17, 1), (1, 1, 3), (40, 3, 2)
+            (0, 1, 1), (0, 7, 3), (1, 5, 2), (3, 8, 4),
+            (4, 17, 1), (5, 11, 2), (1, 1, 3), (40, 3, 2)
         ):
             rows = 2 * half
             ext_tbls = [[rand_ext(rng) for _ in range(rows)] for _ in range(8 + 2 * u_limbs)]
