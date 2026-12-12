@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "kind": "rfc0017_quadratic_round_fusion",
+  "date_utc": "2026-12-12",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "gpu_execution_verified": false,
+  "receipt_verified": false,
+  "gpu": null,
+  "job_id": null,
+  "baseline": "5a4f00c0ff4ddcb5b73035a80fb8823dcfc53555",
+  "baseline_evidence": "resident-quad-offline.json",
+  "commit": "343908c8560ec8cd2a30f057dbdd944f65cb18bc",
+  "invariant": "One y slice owns a complete window. The two warps bind eq and W to the previous challenge, save these values in the existing alternate slab, and form m0 and m2 using the compact product map. At most 2^24 contributions of eight canonical M31 products per lane stay below 2^89. Every u64 chunk holds four products. The final fold is separate. Preserve the initial W for the post-gamma opening.",
+  "controls": "Each preceding challenge is uploaded just beyond the 128 bytes of output per window in the retired control buffer. This never collides with accumulator clearing. The first round and standalone calls do not bind. Fused rounds cap half at 2^19 for 2^21 input rows. The raw route still supports non-dyadic lengths.",
+  "compiler": {
+    "node": "agent-dev-01",
+    "nvcc": "12.8.93",
+    "command": "cd crates/oboro-cuda-sys && for arch in 90a 100a 120 120a; do nvcc --cubin -O3 -gencode arch=compute_$arch,code=sm_$arch -Xptxas=-v,--warn-on-spills,--warn-on-local-memory-usage kernels/gemv.cu -o $OUT/$arch.cubin >$OUT/$arch.log 2>&1; done",
+    "gate": "check_report_for_arch in crates/oboro-cuda-sys/src/ptxas.rs on the baseline and candidate logs. Symbol byte sizes from readelf -W -s. Static bar.sync sites in nvcc --ptx -O3 -arch=sm_90a kernels/gemv.cu.",
+    "targets": ["sm_90a", "sm_100a", "sm_120", "sm_120a"],
+    "entry_counts": [52, 52, 52, 52],
+    "zero_stack_and_zero_spill_entry_counts": [52, 52, 52, 52],
+    "kernel": "oboro_cc_quad_round_sm90",
+    "before": {
+      "registers": [40, 50, 51, 51],
+      "shared_bytes": 576,
+      "symbol_bytes": [64768, 61312, 61184, 61184],
+      "ptx_bar_sync_sites_sm90a": 12
+    },
+    "after": {
+      "registers": [40, 48, 48, 48],
+      "shared_bytes": 1408,
+      "symbol_bytes": [8320, 9728, 9856, 9856],
+      "ptx_bar_sync_sites_sm90a": 9
+    }
+  },
+  "host_checks": {
+    "host": "agent-dev-01, Ubuntu 24.04, AMD EPYC-Milan, 16 logical CPUs, GCC 13.3.0, rustc 1.100.1",
+    "commands": [
+      "python3 -m unittest -v scripts.tests.test_gpu_resident_quad scripts.tests.test_gpu_carry_collapse_sumcheck scripts.tests.test_gpu_resident_product",
+      "OBORO_CUDA_ARCH=sm_90a cargo clippy -j1 --locked --offline --all-targets --features cuda -p oboro-cuda -p oboro-cuda-sys -p oboro-prover -- -D warnings",
+      "OBORO_CUDA_ARCH=sm_90a cargo test --release --offline --locked -j1 --features cuda -p oboro-cuda --test resident_quad lockstep_messages_terminals_and_retained_witness -- --ignored --nocapture --test-threads=1"
+    ],
+    "result": "21 Python tests and clippy passed, including 20 simultaneous windows, a non-dyadic unbound tail, repeated grid strides, Boolean challenges, malformed inputs, failed launches, failed clearing, quarantine and exact transfers. The ignored Rust check passed at 4096 and 16384 rows with two windows, mixed columns, every round, both terminal evaluations and the original witness opening against CpuQuadSession. Resolve libcuda.so.1 from the private scripts.tests.test_gpu_resident_quad.compile_surrogate directory for the Rust subprocess only.",
+    "shape_probe": "An isolated C driver mock used virtual base 2^40+256. For every d=1..21, windows=1..20, cols=1..197 it checked the 64-bit addresses of every round and terminal source, destination, input, clear and download. No overlap with the original W, source or live controls. All 82,740 plans and 992,880 calls passed. Largest slab 8,064,872,768 bytes.",
+    "sanitizers": "An isolated C++ harness using compile_surrogate tested half=1,2,4,64,256 in both modes with 2 or 20 windows and grid strides. ASan+UBSan and non-PIE TSan passed. GCC TSan first encountered an incompatible mapping, then an undiagnosed exit by signal before any test output. Recompiling the same non-PIE harness with a main-entry print passed without changing the system configuration."
+  },
+  "derived": {
+    "evidence_class": "DerivedRoofline",
+    "measured_hardware_claims_permitted": false,
+    "target": "One window, sm_90a PTX. Include messages, their separate preceding folds in the baseline, and the final two-table fold for both versions. Exclude initialization, the post-gamma opening and host work.",
+    "method": "Trace both 32-lane warps of each 64-thread message CTA and each of the four warps in a 128-thread fold CTA. Count a block of instructions once per nonempty lane mask, including single-lane paths. Assume immediate reconvergence, canonical inputs and a nonzero uncontended final CAS. Include setup, reduction and wiping. At suffix width h use min(h,1024) message CTAs. Use ceil(active/128) fold CTAs per table. Extrapolate grid strides from one and two trips, checked at four and eight trips.",
+    "setup_plus_per_pair": {
+      "baseline_message": [3560, 2754],
+      "unbound_message": [411, 218],
+      "fused_message": [484, 474]
+    },
+    "log2_rows": [12, 14, 16, 18, 19, 20, 21],
+    "warp_instructions": {
+      "before": [23055578, 66628506, 219047578, 806851226, 1584513690, 3136193178, 6235906714],
+      "after": [2835630, 8078510, 26076334, 95093934, 186291374, 368190638, 731493550]
+    },
+    "charging_four_per_mul_mad_or_shared": {
+      "before": [26702039, 76754391, 251275735, 923673047, 1813067223, 3587574231, 7132306903],
+      "after": [4522419, 14096819, 48701875, 183429555, 362040755, 718647731, 1431246259]
+    },
+    "warp_mul_or_mad": {
+      "before": [154542, 343726, 866990, 2726574, 5141166, 9931438, 19473070],
+      "after": [186473, 639081, 2345065, 9064553, 17994857, 35838057, 71507049]
+    },
+    "warp_shared_memory": {
+      "before": [1060945, 3031569, 9875729, 36214033, 71043345, 140528913, 279326993],
+      "after": [375790, 1367022, 5196782, 20380654, 40588270, 80980974, 161743854]
+    },
+    "warp_barriers": {
+      "before": [84856, 238712, 768120, 2799736, 5484664, 10840184, 21536888],
+      "after": [55302, 161798, 526342, 1923078, 3768326, 7448582, 14798854]
+    },
+    "excluding_branches_moves_conversions_returns": {
+      "before": [19497747, 53843155, 170587091, 616925139, 1206309843, 2381639635, 4728859603],
+      "after": [2198350, 6476622, 21445454, 79176526, 155555662, 307956558, 612400974]
+    },
+    "active_lane_instructions": {
+      "before": [164423840, 562269152, 2071959776, 8029031648, 15949102304, 31775628512, 63415065824],
+      "after": [86956880, 247487312, 799660880, 2918406992, 5718416208, 11303443280, 22458506064]
+    },
+    "modeled_warp_reduction_percent": [87.7, 87.88, 88.1, 88.21, 88.24, 88.26, 88.27],
+    "traffic": "For N=2^d rows, avoid d-1 launches per joint session and one read of 2(N-2) folded fields per window. These logical table reads exclude challenges and physical cache behavior. Counting one challenge field per participating CTA, small cases fetch it more often. Host transfers, allocation size, number of saved values and terminal folds are unchanged.",
+    "launches_removed_per_session": [11, 13, 15, 17, 18, 19, 20],
+    "folded_reads_removed_bytes_per_window": [524032, 2096896, 8388352, 33554176, 67108608, 134217472, 268435200],
+    "preceding_challenge_fields_per_window": {
+      "before": [74, 266, 1034, 4106, 8202, 16394, 32778],
+      "after": [2047, 4095, 6143, 8191, 9215, 10239, 11263]
+    },
+    "caveat": "A PTX instruction count cannot establish throughput or latency. It excludes machine-code lowering, shared-memory conflicts, dependency stalls, cache behavior, atomic retries, synchronization time and the rest of the prover. Actual hardware correctness and speed remain open."
+  }
+}
