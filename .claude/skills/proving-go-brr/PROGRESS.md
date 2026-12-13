@@ -3145,3 +3145,27 @@ cost of 704 more opening bytes. The fixed opening cost still
 dominates short cohorts. Recheck the greedy count from actual
 OBDC frames, then time fresh proofs and independent verification
 before making any session decision.
+
+#### RFC 0022 · Actual public frames and fresh openings
+
+| Host | Scope | Complete | Grouped | Status |
+| --- | --- | ---: | ---: | --- |
+| M4 Max | 8 full traces, claims + opening B | 494,379,966 | 366,249,585 | [CPU replay](../../../docs/measurements/obpc-grouped-diagonals.md), no session result |
+
+The fresh proofs saved 25.92%, above the 20% prediction.
+The verifier matched every word and all eight archived output
+digests and rejected 80 mutations. A separate integer replay
+reproduced each of the 256 grouped frames. The 118 schedules
+needed 649 auxiliary elements. Independent review confirmed
+the integer bound, challenge order, projection layout and
+interactive degree. No private or concrete PQ claim.
+
+The opening calls took 5.364 s and 15.472 s respectively in a
+single fixed-order run. The grouped prover rereads the frames,
+checks the rounding, folds the claims and separately projects
+the weights even though the compact opener derives its own
+scalar. The verifier took 5.053 s and 3.595 s. These clocks
+exclude creation of the products and packing. Do not change
+the session. First test whether retaining only free coordinates
+during issuance removes the extra projection and the second
+claim pass at an acceptable memory cost.

@@ -6,7 +6,7 @@ and one recursive weight opening. Send fewer coefficients where
 the verifier can certify the exact same BF16 word. Delete the
 per-position signed factor construction and plane sumcheck from
 the [slice experiment](RFC-0021-public-input-slices.md). Session
-acceptance stays unchanged.
+acceptance stays unchanged. See the [standalone CPU replay](../measurements/obpc-grouped-diagonals.md).
 
 ## Statement and integers
 
