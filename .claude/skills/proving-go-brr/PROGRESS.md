@@ -1849,3 +1849,29 @@ unusually slow arm. All four runs spent the last 28–31 s of
 sampling using less than two additional CPU-seconds in the job cgroup.
 Next target the 97.34 GB of claims that every release writes
 once and its receiver reads twice.
+
+### 2026-12-13 · Authenticate every input-slice bound before issuance
+
+Job 2095 used the same process to register and issue each standalone
+tile. A receiver must know the bound on each discarded term before
+it accepts an opening. A registry digest alone cannot authenticate
+a new list of bounds supplied with a proof.
+
+Move this check off the request path. Derive a single OBNX from a
+previously authenticated registry and the complete physical projection
+tensors, in a process with no request input. Check every raw SHA-512
+digest and rederive the digit grid over all rows before splitting
+a tensor. Keep the existing definition of trusted, salted registration.
+Do not add a new wire version.
+
+Predict 225 tensor reads, 336 tiles and 1,947 plane triples for
+17,603 bytes, byte-identical to the earlier offline catalog for
+the same registry. Recompute the triples independently using exact
+integer units of 2^-133. Check that the last tensor cannot change
+without preventing publication. Test the same method with fresh
+registration, a separate issuer and a verifier with no weight access.
+
+The maximum direct CO-9 gain from this change is 1.00×. Registration
+is outside the prove clock. This is a prerequisite for testing whether
+a smaller public receipt can outweigh its extra computation.
+DerivedRoofline, measured_hardware_claims_permitted=false.
