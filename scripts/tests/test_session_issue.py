@@ -133,6 +133,40 @@ def members(path):
 
 
 class SessionIssue(unittest.TestCase):
+    def test_startup_and_pin_failures_stop_started_lanes(self):
+        for fault in ("start", "pin", "stop"):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                session = base / "session"
+                (session / "enrolled/public").mkdir(parents=True)
+                (session / "enrolled/public/registry.bin").write_bytes(b"registry")
+                (session / "enroll.json").write_text(json.dumps(
+                    {"registry_sha512": hashlib.sha512(b"registry").hexdigest()}))
+                driver.stage_parts(base, 1)
+                # No actual waiting processes if signaling breaks in this test.
+                pool = Mock()
+                with patch.object(driver, "ThreadPoolExecutor", return_value=pool):
+                    if fault == "start":
+                        pool.submit.side_effect = [Mock(), Mock(), RuntimeError("no worker")]
+                        with self.assertRaisesRegex(RuntimeError, "no worker"):
+                            driver.Lanes(base, session, base, [base / "capture"], [])
+                        self.assertEqual((base / "go-224").read_bytes(), b"")
+                    else:
+                        lanes = driver.Lanes(base, session, base, [base / "capture"], [])
+                        if fault == "pin":
+                            with patch.object(Path, "rename", side_effect=OSError("cannot publish pin")):
+                                with self.assertRaisesRegex(OSError, "cannot publish pin"):
+                                    lanes.finish(["test-pin"], 1)
+                            self.assertEqual(lanes.go(224).read_bytes(), b"")
+                        else:
+                            lanes.go(224).mkdir()
+                            with self.assertRaises(OSError):
+                                lanes.stop()
+                        for first, _ in driver.LANES[1:]:
+                            self.assertEqual(lanes.go(first).read_bytes(), b"")
+                self.assertTrue(pool.submit.call_args_list[0].args[2].is_set())
+                pool.shutdown.assert_called_once()
+
     def test_stopped_lanes_end_without_their_requests(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

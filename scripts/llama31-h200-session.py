@@ -132,14 +132,11 @@ class Lanes:
         if any("," in path for path in captures):
             raise ValueError("capture paths are passed as one comma-separated argument")
         os.link(reg, stage / "registry.bin")
-        self.release, self.released = release, set()
+        self.release, self.waiting_for_pins = release, set()
         # Every part a reply's lanes and writers append to, flushed from the start.
         self.parts = [stage / f"{b:02}" / f"group-{g:02}.tar" for b in range(len(captures)) for g in range(GROUPS)]
         self.parts.append(stage / "openings.tar")
         self.flushed = threading.Event()
-        # Keep a worker for writeback even when every lane is waiting for its pin.
-        self.pool = ThreadPoolExecutor(len(LANES) + 1)
-        self.flusher = self.pool.submit(write_back, self.parts, self.flushed)
         extra_early = {}
         if early_first_groups is not None:
             extra_early["OBORO_EARLY_FIRST_GROUPS"] = str(early_first_groups)
@@ -158,21 +155,30 @@ class Lanes:
         # Only the legacy issuer has prefill work. Queueing a device context
         # while other lanes prove can exceed the orphaned-worker timeout.
         self.start = start
-        self.running = [None if windowed else start(*lane) for lane in LANES]
+        self.running = [None] * len(LANES)
+        # Keep a worker for writeback even when every lane is waiting for its pin.
+        self.pool = ThreadPoolExecutor(len(LANES) + 1)
+        try:
+            self.flusher = self.pool.submit(write_back, self.parts, self.flushed)
+            if not windowed:
+                for i, lane in enumerate(LANES):
+                    self.waiting_for_pins.add(i)
+                    self.running[i] = start(*lane)
+        except BaseException:
+            self.stop()
+            raise
 
     def go(self, first):
         return self.release / f"go-{first:03}"
 
     def let_go(self, i, pins):
-        if i not in self.released:
-            self.released.add(i)
-            if not pins and self.running[i] is None:
-                return
-            path = self.go(LANES[i][0])
-            path.with_name(path.name + ".tmp").write_text(",".join(pins))
-            path.with_name(path.name + ".tmp").rename(path)
-            if self.running[i] is None:
-                self.running[i] = self.start(*LANES[i])
+        path = self.go(LANES[i][0])
+        pending = path.with_name(path.name + ".tmp")
+        pending.write_text(",".join(pins))
+        pending.rename(path)
+        self.waiting_for_pins.discard(i)
+        if self.running[i] is None:
+            self.running[i] = self.start(*LANES[i])
 
     def finish(self, pins, lanes):
         """Release the lanes `lanes` at a time, since an open tile holds its codeword on
@@ -200,12 +206,21 @@ class Lanes:
 
     def stop(self):
         """Stop the lanes not yet released and wait for every lane."""
+        error = None
         try:
-            for i in range(len(LANES)):
-                self.let_go(i, [])
+            # Empty files signal abort atomically, even after a failed pin rename.
+            # One bad path must not strand every other worker.
+            for i in sorted(self.waiting_for_pins):
+                try:
+                    self.go(LANES[i][0]).touch(exist_ok=False)
+                    self.waiting_for_pins.remove(i)
+                except OSError as exc:
+                    error = error or exc
         finally:
             self.flushed.set()
             self.pool.shutdown()
+        if error is not None:
+            raise error
 
 
 def write_back(parts, done):
