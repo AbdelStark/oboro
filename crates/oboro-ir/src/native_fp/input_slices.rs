@@ -186,18 +186,21 @@ fn balanced_digit(v: i128, bits: u8) -> i128 {
     ((v + half) & (2 * half - 1)) - half
 }
 
-// Extract a group in (plane, column) order. For half = 2^(bits-1),
-// h + half = (q << bits) + (digit + half), so the arithmetic shift
-// gives the exact next quotient even when the digit is -32768.
-// |h| <= 2^105 and the bias is at most 2^15.
-fn take_digits(high: &mut [i128], out: &mut [i16], bits: u8) -> Norm {
+// A plane may still have p low zero bits at the start of this group.
+// Divide the unshifted h into a balanced digit d of b - p bits and a
+// quotient q. Then (h << p) = (d << p) + (q << b), with exactly the
+// same signed carry, including the negative endpoint -32768.
+fn take_digits(high: &mut [i64], out: &mut [i16], bits: u8, padding: u8) -> Norm {
     debug_assert_eq!(high.len(), out.len());
-    let half = 1i128 << (bits - 1);
+    debug_assert!(padding < bits);
+    let used = bits - padding;
+    let half = 1i64 << (used - 1);
     let mask = 2 * half - 1;
     for (q, digit) in high.iter_mut().zip(out.iter_mut()) {
+        // |q| < 2^56 and the bias is at most 2^15.
         let biased = *q + half;
-        *digit = ((biased & mask) - half) as i16;
-        *q = biased >> bits;
+        *digit = (((biased & mask) - half) << padding) as i16;
+        *q = biased >> used;
     }
 
     // K <= 2^14. The sum is at most 2^29 and the sum of squares
@@ -252,28 +255,32 @@ impl InputSlices {
         let mut high = Vec::with_capacity(k);
         for (i, &w) in norms.iter().enumerate() {
             high.clear();
-            // |X| < 2^56 and the top weight-plane shift is at most 49.
-            let shift = 7 * i;
-            if shift >= usize::from(cut) {
-                // Every product on this plane is divisible by 2^cut.
-                high.extend(x.iter().map(|&v| v << (shift - usize::from(cut))));
+            // The input grid has at most eight base-128 digits, so
+            // |X| < 2^56. Delay the left shift of up to 49 bits. A
+            // right shift with rounding can only decrease the magnitude.
+            let shift = (7 * i) as u8;
+            if shift >= cut {
+                high.extend(x.iter().map(|&v| v as i64));
             } else {
                 let mut tail = Norm::default();
                 for &v in &x {
                     let (h, r) = split(v << shift, cut);
                     tail.add(r);
-                    high.push(h);
+                    high.push(h as i64);
                 }
                 // The sum of all tail bounds is below 8 * K * 127 * 2^39.
                 tail_bound += w.dot_bound(tail) as i128;
             }
-            for ((sum, &bits), group) in bounds
-                .iter_mut()
-                .zip(widths)
-                .zip(digits.chunks_exact_mut(stride))
-            {
-                let terms = take_digits(&mut high, &mut group[i * k..(i + 1) * k], bits);
-                *sum += w.dot_bound(terms) as i128;
+            for (g, &bits) in widths.iter().enumerate() {
+                let padding = shift.saturating_sub(offsets[g]);
+                if padding >= bits {
+                    // This entire plane segment is zero. Keep the
+                    // unshifted quotient, even for the final check.
+                    continue;
+                }
+                let start = g * stride + i * k;
+                let terms = take_digits(&mut high, &mut digits[start..start + k], bits, padding);
+                bounds[g] += w.dot_bound(terms) as i128;
             }
             if high.iter().any(|&v| v != 0) {
                 return Err(NativeFpError::InvalidEncoding);

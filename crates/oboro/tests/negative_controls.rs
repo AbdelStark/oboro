@@ -2684,3 +2684,37 @@ fn nc30_13_a_negative_low_digit_cannot_hide_a_positive_carry() {
     let plan = InputSlices::new(grid, &norms, &negative, 0, &[16]).unwrap();
     assert_eq!(plan.unverified_outputs(1, &[-32768]).unwrap(), [0xbf80]);
 }
+
+#[test]
+fn nc30_15_zero_padding_cannot_consume_a_live_weight_plane() {
+    use oboro::ir::native_fp::{
+        input_slices::{InputSlices, PlaneNorm},
+        Bf16DigitGrid, NativeFpError,
+    };
+    // X = [256, 1], W = [128, 1]. For the top plane X[0] starts
+    // above seven zero bits and lands on the signed midpoint.
+    let w = [0x4300, 0x3f80];
+    let x = [0x3f80, (127 - 8) << 7];
+    let grid = Bf16DigitGrid::from_words(&w).unwrap();
+    let norms = PlaneNorm::from_tile(grid, &w, 2).unwrap();
+    assert_eq!(grid.len(), 2);
+    for (lo, hi) in [(7, 9), (6, 10), (2, 14)] {
+        // The entire lower plane fits. Dropping the final carry of
+        // the higher plane would let the same two widths pass.
+        assert!(matches!(
+            InputSlices::new(grid, &norms, &x, 0, &[lo, hi]),
+            Err(NativeFpError::InvalidEncoding)
+        ));
+        let plan = InputSlices::new(grid, &norms, &x, 0, &[lo, hi, 2]).unwrap();
+        let d = -(1 << (hi - 1));
+        assert_eq!(i32::from(plan.groups().nth(1).unwrap()[2]), d);
+        assert_eq!(plan.unverified_outputs(1, &[1, d, 1]).unwrap(), [0x4300]);
+    }
+
+    // All bits of plane one are above this schedule. Every low digit
+    // of that plane is zero, yet the remaining quotient is nonzero.
+    assert!(matches!(
+        InputSlices::new(grid, &norms, &[0x3f80; 2], 0, &[3, 4]),
+        Err(NativeFpError::InvalidEncoding)
+    ));
+}
