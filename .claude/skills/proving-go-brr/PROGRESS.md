@@ -3025,6 +3025,63 @@ Opening slices still takes 6.07× as long as opening the
 diagonals from digests. Measure both issuers from activations
 before deciding which work to remove. No CO-9 credit.
 
+### 2026-12-13 · Compare the two issuers from the same inputs
+
+The streamed comparison at 784d3d1 still opens previously
+recorded diagonals. It times issuing fresh slices. That
+asymmetry leaves the most important question open. Can the
+bytes saved by the alternative pay for its extra computation?
+
+On eight complete request-00 traces, the earlier paired proofs
+occupied about 494 MB and 328 MB. At an illustrative 1 GB/s,
+eliminating all written bytes would save 0.494 s if every
+write were on the critical path. The smaller archive would
+save about 0.166 s, or at most 2.49 CPU-seconds of new work
+at ideal 15-way scaling. These are DerivedRoofline scenarios
+with measured_hardware_claims_permitted=false. They neither
+establish an I/O rate nor predict a session timing.
+
+Measure both claim paths on the same fresh registration.
+Use the session's contraction and device packing code for
+diagonals. Include raw retry and hashing. Supply the same
+public inputs and expected output words to both paths, keep
+the panel sizes equal, compare the emitted bytes with the
+original fixtures and open both with fresh salts. Reverse
+the call order. Predict the slice issuer will take at least
+twice the diagonal issuer's time and save at least 30% on
+frames plus openings. Account for the opening clocks separately
+and report both sums. Check malformed panel boundaries,
+all 256 pairs of frames, all 31,688,448 outputs and the
+independent receivers. No change to session acceptance.
+
+### 2026-12-13 · Compare complete claim issuance in both orders
+
+[H100 job 2133](../../../docs/measurements/obpc-input-slices-paired-h100-2133.json)
+used one registration, a single candidate issuer and two
+receiver builds. The medians below cover eight complete
+request-00 traces, reversing both calls on the middle runs.
+
+| Eight tiles | Diagonals | Slices |
+| --- | ---: | ---: |
+| Issue frames (s) | 1.391 | 7.899 |
+| Issue and open (s) | 3.459 | 21.079 |
+| Frames and openings (MB) | 494.397 | 327.972 |
+
+The predicted ≥2× issue time and ≥30% size saving both held.
+Slices took 5.68× as long to issue. After openings they
+cost 17.620 s more to save 166.425 MB. At an illustrative 1 GB/s,
+avoiding that write would save 0.166 s with no overlap.
+Even eliminating the whole sliced opening would leave the
+issuer slower. DerivedRoofline for the storage scenario,
+measured_hardware_claims_permitted=false.
+
+All four runs matched both sets of 256 frames byte for byte
+and all 31,688,448 outputs. Each independent platform checked
+32 pairs and rejected 320 mutations. The ARM verifier rejected
+16 further substitutions across registrations. No session
+score. Keep the streamed APIs and the paired measurement.
+Do not promote this selector to the session path.
+
 ### 2026-12-13 · Keep the diagonal kernel and transmit fewer coefficients
 
 Job 2115 measured 7.308 GPU-s per reply in generation, 0.048

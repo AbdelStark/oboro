@@ -10,6 +10,8 @@ committing the frame.
 
 On eight tiles of request 00, the sliced claims and their openings
 took **328 MB** against **494 MB** for the original diagonals.
+[Issuing and opening both formats](#issuing-both-formats-from-the-same-inputs)
+took 21.08 s for slices and 3.46 s for diagonals on one H100.
 In job 2095 the CPU verifier took **11.43 s** for slices and
 **6.16 s** for diagonals in configuration C. A later
 [four-worker comparison](#verifying-the-same-openings-with-four-workers)
@@ -355,3 +357,77 @@ This experiment reissues the 256 slice frames and checks them
 against archived bytes. It starts the diagonal opening from
 known claims. It measures the cost of switching sources in a
 paired test, without generation or a full-session release.
+
+## Issuing both formats from the same inputs
+
+[Job 2133](obpc-input-slices-paired-h100-2133.json) measures
+both issuers from the same activations and expected BF16 words.
+How much work buys the smaller receipt?
+
+The slice path saved **33.66%** on frames plus openings.
+Issuing and opening it took **6.09×** as long. Keep complete
+diagonals for the public session. On this sample, issuing slices
+alone took longer than issuing and opening the diagonals.
+
+| Eight tiles | Diagonals | Slices |
+| --- | ---: | ---: |
+| Issue frames (s) | 1.391 | 7.899 |
+| Open (s) | 2.073 | 13.116 |
+| Issue and open (s) | 3.459 | 21.079 |
+| Verify (s) | 3.317 | 3.851 |
+| Frames including headers (MB) | 443.289 | 276.852 |
+| Frames and openings (MB) | 494.397 | 327.972 |
+
+Each entry is the median of four sums across all eight tiles.
+Add the clocks within a run before taking its median. The ratio of
+combined times was 5.74× with diagonals first and
+6.49× with slices first. MB uses decimal units. The byte counts
+exclude registration, packaging and shared inputs.
+
+Each run used the same root for the two openings of a tile.
+The issuer started with identical activations and expected BF16
+words, decoded in advance from the original claims. The session's
+diagonal contraction checks the output extents. The independent
+receiver checks the rounded words. The slice issuer also checks
+the words when deciding whether to retry with full diagonals.
+All 32 diagonal panels per run packed on the device.
+The diagonal issue clock includes hashing the frames. Its
+opening starts from those hashes.
+Slice issuance includes a one-time scan per tile (0.177 s total),
+the signed products, rounding checks and retries. The slice
+opening rereads and hashes the frames. Both openers regenerate
+the columns selected by their transcripts. Source reconstruction,
+random salt draws, separate comparisons with archived bytes and
+file writes are outside the paired clocks.
+
+Both methods reproduced all 256 archived frames of their kind
+in every run. The two independent verifier platforms agreed on
+all 31,688,448 output words per run. Each accepted 32 proof
+pairs and rejected 320 mutations. Only this public fixture was
+measured. The results omit generation and durable publication.
+
+A [separate CPU check](obpc-input-slices-paired-cpu.json) took
+the raw fallback on every panel in both orders. It reproduced
+the same frames and outputs. The sandboxed receiver accepted
+all 16 pairs and rejected 160 mutations.
+
+### Repeat the paired comparison
+
+Use `b3562f2f2862` with the [example inputs](#run-the-current-comparison),
+the same eight tiles and one fresh enrollment. Build the issuer
+with `cuda,simd-sha512` and the receiver with
+`verifier-only,parallel-reply,simd-sha512`. Use the original
+receiver at `81b9008c20c3` for the first two runs and the
+one at `b3562f2f2862` for the last two. Set `OBORO_SLICE_COHORTS=8`.
+In the issuer command only, replace `--reply` with
+`--diagonals-first`, `--slices-first`, `--slices-first` and
+`--diagonals-first` in turn. Use a new directory per pair.
+The flag orders both the panel calls and the opening calls.
+Keep `--reply` on the receiver.
+
+For diagonal issuance, sum the last column of `diagonals.txt`
+after the setup line. For slice issuance, sum column seven of
+`products.txt` and add `slice_setup_us` once for that tile.
+The last two fields of `issued` give opening times for diagonals
+then slices, regardless of execution order. All four clocks
+use microseconds.
