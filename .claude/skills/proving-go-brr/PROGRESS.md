@@ -1826,3 +1826,28 @@ bound parity to the wide scalar oracle on the 615 combinations of
 first width and cut. Include exact and partial coverage of a plane,
 a signed boundary carry, short slices and malformed truncation.
 DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Localize the public input fold
+
+A separate native release profile at 874e95c spent 1.44 s of
+5.07 s on the input fold over eight public tiles. The diagonal
+control took 4.25 s. This single diagnostic used the release
+arithmetic setting, with no extra compiler overflow traps. Keep
+that setting separate from the checked splitter trials. Removing
+the entire fold could save at most 28.5% in this profile.
+
+The verifier visits all K × d sixteen-limb accumulators once per
+group. At K = 14,336 and d = 6 this spans 10.5 MiB. Keep a block
+of 256 rows in cache and visit all groups before moving to the
+next block. Derive the same scalar per group before the blocked
+loop. Preserve every public factor, challenge, checked interval,
+position limit and proof byte. Require equality against the scalar
+reference at block boundaries, on maximum-length signed folds,
+and for partial final groups.
+
+Predict 15% less fold time and 4% less total elapsed verification
+in the native release profile. Run eight paired trials on the
+same proof bytes as the splitter comparison. Reject a result
+that shifts work across timers. Keep an overflow-checked build
+and compare all accepted outputs and rejection cases as well.
+DerivedRoofline, measured_hardware_claims_permitted=false.
