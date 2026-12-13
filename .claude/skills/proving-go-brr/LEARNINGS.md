@@ -921,3 +921,9 @@ traces. Both orders favored the diagonals. The issuer already
 has a cheaper way to compute exact products and pack them on
 the device. An alternative needs to retain that advantage and
 avoid rederiving its signed inputs during the opening.
+
+- Darwin lacks pthread barriers and the Linux `io_uring`
+  headers. Use `scripts/tests/cuda_host.py` for repeated block
+  barriers and driver staging in host tests. Keep the unmodified
+  Linux driver in the Linux compile test. Removing an unused
+  host-only intrinsic stub keeps Apple Clang's warnings enabled.
