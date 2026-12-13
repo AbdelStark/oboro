@@ -1,0 +1,126 @@
+# OBORO-RFC-0021 · Public BF16 input slices
+
+**Proposed experiment.** Preserve the public, exact, single-rounding BF16
+statement and the registered radix-128 weight matrix. Replace the list of
+diagonal coefficients with a few bounded dot products per output. A
+[ten-frame CPU experiment](https://github.com/AbdelStark/oboro/blob/7778826630dfca21cd23eb7c4851da09e5378f9d/docs/measurements/obpc-input-slices-cpu.json)
+used 11,115,664 bytes instead of 19,118,643, excluding all schedules and
+proofs. The issuer needs to select the slices and authenticate them. A
+speedup depends on the cost of those operations.
+
+This profile reveals the schedule and the claims. Exclude confidential
+inference, private inputs, MoE, and asynchronous batching. Keep the
+existing public embedding, authentication, causal graph, complete logits
+and greedy feedback checks. An implementation can choose the existing
+protocol for a whole session before issuance. A failed verification can
+never trigger a retry under a different profile.
+
+## Authenticated integers
+
+For a tile, let `W[i,o,k]` be signed weight digit i in output o and
+column k. Let X be the signed integer activation on the input grid at
+one position. The true dot, in units of two to the sum of grid exponents,
+is `S[o] = Σ(i,k) W[i,o,k] 128^i X[k]`. Require 1–8 digits per grid,
+`1 ≤ K ≤ 16,384` and at most 8,192 live rows. Derive every input grid from
+the replayed finite BF16 words.
+
+The independent registrar computes, for each plane, the maxima across
+live rows of the absolute entry, row L1 norm and squared row L2 norm.
+Call these M, A and Q. Authenticate them against the same raw checkpoint,
+tile order, source roots and grid as the registry. A digest supplied by
+the issuer alone is insufficient. For a signed vector v use the integer
+bound
+
+    N(i,v) = min(M_i Σ|v|, A_i max|v|, floor_sqrt(Q_i Σ v²)).
+
+For a common cut m in 0–40, divide each `128^i X[k]` by `2^m` with
+nearest-even rounding to obtain H and remainder R. Then
+`L = Σ_i N(i,R_i)` bounds the omitted sum. Split each H from the bottom
+up with the same 1–8 widths b in 2–16, using
+
+    a = ((H + 2^(b-1)) mod 2^b) − 2^(b-1)
+    H ← (H − a) / 2^b.
+
+Require the final quotient zero. For group g let t be m plus the earlier
+widths, with `t ≤ 94`. Transmit signed i32 claims D for
+
+    D[o,g] = Σ(i,k) W[i,o,k] a[i,g,k].
+
+For each g call `check_integer_span(Σ_i N(i,a_i,g) + max_o |D[o,g]|)`
+in wide integers. Consequently a modular equality implies the integer
+equality, even for an adversarial report. The verifier rounds both
+`Σ_g 2^t D[o,g] ± L` at the original scale and requires identical finite
+BF16 bits, including the sign of zero. Monotonicity then fixes the exact
+word for every possible S. A sufficient issuer heuristic is to test
+`S ± 2L`. The verifier never relies on that heuristic.
+
+Both original grid integers have magnitude below 2^56, so the exact
+integer dot has magnitude below 2^126. Residuals have magnitude at most
+2^39, giving `Q_i Σ R² < 2^120` and `L < 2^63`. Widths of at least two
+give a geometric factor below 4/3 for the reconstructed center, whose
+magnitude is below 2^125. Use checked u128 norm arithmetic, signed i128
+centers and the exact BF16 accumulator. Reject overflow before rounding.
+
+## One registered opening
+
+Use a fresh linear `Transcript512` domain `OBORO-public-bf16-slices-v1`
+and a synthetic zero-payload `OBRO` header for `NativeBf16Ziv`, streamed
+storage and `B_SYNC` exactly for multiple replies. Absorb the registered
+source root, independently pinned norm digest, reply and cohort counts,
+then every ordered joint context and full frame digest for this tile
+before any squeeze. Include all requests, grid metadata, row inputs,
+source ID, tile offset and claims. Use SHA-512 throughout, with separate
+labels and zero grinding. Recheck frame digests on any second read.
+
+Over Ext16M31, sample the low and high equality coordinates for output
+weights α, a group challenge z and independent position coefficients
+λ, taking the first λ as one. Index all positions in reply order by p.
+For d weight planes form
+
+    V      = Σ(p,o,g) λ_p α_o z^g D[p,o,g]
+    A_i(k) = Σ_o α_o W[i,o,k]
+    B_i(k) = Σ(p,g) λ_p z^g a[p,i,g,k].
+
+Interpolate A and B in their plane index on 0 through d−1. Send the
+values of `G(T) = Σ_k A(T,k) B(T,k)` on 0 through 2d−2. Require the
+sum of the first d values to equal V. Absorb the entire message before
+squeezing r. For Lagrange basis ℓ on the d nodes, open the original
+source at the following weights and the interpolated G(r).
+
+    row[i,h]    = ℓ_i(r) eq_hi(h)
+    column[l,k] = eq_lo(l) Σ_i ℓ_i(r) B_i(k)
+
+Zero-pad unused plane and input coordinates. The source already has zero
+output padding. Use the normal recursive opening and its root barriers.
+Evaluate interpolation at nodes without dividing by zero.
+
+A false fixed claim gives a nonzero polynomial in the position, row and
+group challenges by independence of the equality basis and distinct
+group powers. Its total degree is at most `row_bits + 7 + 1`. Unless it
+vanishes, a passing sum requires a false G, caught at r except with
+probability at most `2(d−1)/|F|`. For 336 tiles the combined algebraic
+charge is at most `336 × 35 / (2^31−1)^16 < 2^-482`. Charge each tile
+through `composed_recursive_error` with both terms, round upward and
+enforce the 360-bit union floor under strict Policy 3, `e < D/3`. This
+degree fits the existing 38-input-plane allowance. This is an interactive
+bound conditional on registration and binding. A concrete noninteractive
+PQ-QROM analysis of the added round remains open.
+
+## Framing and rejection
+
+Use distinct public version-one 16-byte frames with three zero reserved
+bytes and exact little-endian u64 payload lengths. `OBNX` contains the
+registry SHA-512 then one (u8, u32, u32) triple per tile and plane in
+registry order. `OBPX` carries each cohort position in order as u8 cut,
+u8 group count, one u8 per width, then the canonical OBPC v3 block
+encoding of the row-by-group matrix. `OBXO` carries exactly 2d−1
+canonical Ext16M31 words (at most 960 bytes), then the compact recursive
+opening. Deduct all overhead from both wire and restored budgets before
+allocation. Cap each frame at the smaller of 32 MiB and the caller limit.
+Reject missing, extra, reordered, mixed and noncanonical data. No graph
+result escapes before every opening verifies.
+
+Require constructive tests for changed norms, unsafe spans, incomplete
+digits, ambiguous rounding, swapped positions, post-challenge changes,
+forged groups that leave rounding unchanged, altered G and real opening
+tampering. The existing public and private formats remain unchanged.
