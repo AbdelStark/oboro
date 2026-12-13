@@ -1260,3 +1260,28 @@ The extra lanes shortened prove time by 14.1% in this pair. Issuance
 still took 95.5% of the eleven-lane clock. Rounding used 166.3 of
 381.5 summed worker CPU-seconds per reply. Profile it separately
 before changing the protocol. Job 2062 covers the direct OBPC path.
+
+### 2026-12-13 · Check the cost of hashing prior key and value rows
+
+The independent CPU receiver took 395.66 s native to accept job 2062
+arm 0. Job 2058 took 400.65 s. Its late controls took about 312 s
+through its unsuccessful checks. Even if the whole first pass vanished,
+a 400 s replay would still spend about 88 s elsewhere. This is a
+verifier investigation with **no CO-9 gain**.
+
+A block hashes the entire preceding KV history after its current
+query, key and value rows. With two 1,024-word rows and 52 bytes
+of framing per earlier position, the five replies hash
+`5 × 32 × 1,022 × 1,023 / 2 × 4,148 = 346,940,711,040` history
+bytes, before the other rows. At the historical single-stream
+EPYC rate of 702 MB/s, five lanes would take about 99 s for these
+bytes alone. Deleting that cost would cap the estimated replay
+gain at 1.33×. The EPYC rate is a proxy for this calculation.
+
+Measure the exact SHA-512 workload on a quiet AVX2 host. Test
+whether hashing four independent layer traces together can pay for
+the extra copies. Predict at least 30% less time for those digests,
+and 8% less for full replay. Preserve all bytes, order, immediate
+source callbacks and atomic cache updates. Check all 163,680 block
+records in the complete receiver before reporting any full gain.
+DerivedRoofline, measured_hardware_claims_permitted=false.
