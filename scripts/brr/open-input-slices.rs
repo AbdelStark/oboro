@@ -202,7 +202,11 @@ mod meter {
 }
 
 #[cfg(feature = "proving")]
-fn issue(x: &Fixture, tile: &RegisteredTile<'_>, salt_path: &Path) {
+fn issue(
+    x: &Fixture,
+    tile: &RegisteredTile<'_>,
+    salt_path: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
     use oboro::core::secret::OsCsprng;
     use oboro::cuda::CpuReferenceGpuBackend;
     use oboro::ir::native_fp::Bf16DigitGrid;
@@ -216,24 +220,24 @@ fn issue(x: &Fixture, tile: &RegisteredTile<'_>, salt_path: &Path) {
     let shards: Vec<_> = (1..=4)
         .map(|i| format!("model/model-{i:05}-of-00004.safetensors"))
         .collect();
-    let role = projection_role(x.slot).unwrap();
-    let (rows, k) = projection_shape(role).unwrap();
-    let mut cp = Llama31Bf16Checkpoint::open(&shards, 64 << 20).unwrap();
-    let (words, digest) = cp
-        .read_bf16_words(&projection_name(role), rows * k)
-        .unwrap();
-    assert_eq!(digest, a.raw_sha512);
-    assert_eq!(Bf16DigitGrid::from_words(&words).unwrap(), a.weight_grid);
+    let role = projection_role(x.slot)?;
+    let (rows, k) = projection_shape(role)?;
+    let mut cp = Llama31Bf16Checkpoint::open(&shards, 64 << 20)?;
+    let (words, digest) = cp.read_bf16_words(&projection_name(role), rows * k)?;
+    if digest != a.raw_sha512 || Bf16DigitGrid::from_words(&words)? != a.weight_grid {
+        return Err("unregistered projection tensor".into());
+    }
     let tile_words = &words[x.offset * a.k..(x.offset + a.rows) * a.k];
-    let mut rng = OsCsprng::new().unwrap();
+    let mut rng = OsCsprng::new()?;
     let start = Instant::now();
     let count =
         |level: &oboro::pcs::LigeritoLevelSpec| 1usize << (level.log_cols + level.blowup_bits);
-    let mut f = fs::File::open(salt_path).unwrap();
+    let mut f = fs::File::open(salt_path)?;
     let mut salts = oboro::core::Redacted::new(vec![[0u8; 64]; count(&a.levels[0])]);
-    f.read_exact(salts.expose_secret_mut().as_flattened_mut())
-        .unwrap();
-    assert_eq!(f.read(&mut [0u8; 1]).unwrap(), 0);
+    f.read_exact(salts.expose_secret_mut().as_flattened_mut())?;
+    if f.read(&mut [0u8; 1])? != 0 {
+        return Err("trailing registration salt bytes".into());
+    }
     let backend = CpuReferenceGpuBackend;
     let src = Bf16DigitSource::build(
         &backend,
@@ -243,11 +247,12 @@ fn issue(x: &Fixture, tile: &RegisteredTile<'_>, salt_path: &Path) {
         &a.levels[0],
         a.source_ids[0],
         std::mem::take(salts.expose_secret_mut()),
-    )
-    .unwrap();
+    )?;
     let build_us = start.elapsed().as_micros();
-    assert_eq!(src.tree.root(), a.root);
-    fs::create_dir(&x.dir).unwrap();
+    if src.tree.root() != a.root {
+        return Err("reconstructed root differs from registry".into());
+    }
+    fs::create_dir(&x.dir)?;
     println!(
         "reconstructed {} {} {} {build_us}",
         x.slot,
@@ -389,15 +394,16 @@ fn issue(x: &Fixture, tile: &RegisteredTile<'_>, salt_path: &Path) {
         hex(&sha512(&old)),
         hex(&sha512(&new))
     );
+    Ok(())
 }
 
 #[cfg(not(feature = "proving"))]
-fn verify(x: &Fixture, tile: &RegisteredTile<'_>) {
+fn verify(x: &Fixture, tile: &RegisteredTile<'_>) -> Result<(), Box<dyn std::error::Error>> {
     use oboro::public_bf16_projection::ReplyClaims;
     let limits = WireLimits::default();
     let a = &x.anchor;
-    let old = fs::read(x.dir.join("original.obpo")).unwrap();
-    let new = fs::read(x.dir.join("sliced.obxo")).unwrap();
+    let old = public_files::read_bounded(&x.dir.join("original.obpo"), limits.max_obp_bytes)?;
+    let new = public_files::read_bounded(&x.dir.join("sliced.obxo"), limits.max_obp_bytes)?;
     let start = Instant::now();
     let sliced = x.cohorts(tile);
     let diagonals: Vec<_> = x
@@ -417,12 +423,10 @@ fn verify(x: &Fixture, tile: &RegisteredTile<'_>) {
             diagonals: diag,
         })
         .collect();
-    let direct = a
-        .verify_session_opening(&original, 1, &old, &limits)
-        .unwrap();
+    let direct = a.verify_session_opening(&original, 1, &old, &limits)?;
     let old_us = start.elapsed().as_micros();
     let start = Instant::now();
-    let actual = tile.verify_opening(&[&sliced], &new, &limits).unwrap();
+    let actual = tile.verify_opening(&[&sliced], &new, &limits)?;
     let new_us = start.elapsed().as_micros();
     assert_eq!(actual, [direct]);
     let result: Vec<_> = actual
@@ -480,9 +484,10 @@ fn verify(x: &Fixture, tile: &RegisteredTile<'_>) {
         result.len() / 2,
         hex(&sha512(&result))
     );
+    Ok(())
 }
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     let argv: Vec<_> = std::env::args().skip(1).collect();
     let (claims, args) = match argv.split_first() {
         Some((flag, rest)) if flag == "--selected" => {
@@ -491,30 +496,26 @@ fn main() {
         Some((flag, rest)) if flag == "--reply" => (None, rest),
         _ => (Some(Path::new("diagonal-scope/replay")), argv.as_slice()),
     };
-    assert_eq!(
-        args.len(),
-        if cfg!(feature = "proving") { 8 } else { 7 },
-        "expected REGISTRY REGISTRY_PIN CATALOG CATALOG_PIN SLOT OFFSET OUT and (issuer only) SALTS"
-    );
+    if args.len() != if cfg!(feature = "proving") { 8 } else { 7 } {
+        return Err("expected REGISTRY REGISTRY_PIN CATALOG CATALOG_PIN SLOT OFFSET OUT and (issuer only) SALTS".into());
+    }
     let limits = WireLimits::default();
     let registry = ModelRegistry::decode(
-        &public_files::read_bounded(Path::new(&args[0]), MAX_REGISTRY_BYTES).unwrap(),
-        sha512_pin::parse_digest(&args[1]).unwrap(),
-    )
-    .unwrap();
+        &public_files::read_bounded(Path::new(&args[0]), MAX_REGISTRY_BYTES)?,
+        sha512_pin::parse_digest(&args[1])?,
+    )?;
     let catalog = public_files::read_bounded(
         Path::new(&args[2]),
         limits.max_obm_bytes.min(limits.max_obp_bytes),
-    )
-    .unwrap();
-    let pin = sha512_pin::parse_digest(&args[3]).unwrap();
-    let tiles = RegisteredTile::from_registry(&registry, &pin, &catalog, &limits).unwrap();
-    let slot: u32 = args[4].parse().unwrap();
-    let offset: u32 = args[5].parse().unwrap();
+    )?;
+    let pin = sha512_pin::parse_digest(&args[3])?;
+    let tiles = RegisteredTile::from_registry(&registry, &pin, &catalog, &limits)?;
+    let slot: u32 = args[4].parse()?;
+    let offset: u32 = args[5].parse()?;
     let tile = tiles
         .iter()
         .find(|t| t.location() == (registry.digest(), slot, offset))
-        .unwrap();
+        .ok_or("unregistered slice location")?;
     let x = Fixture::load(
         &registry,
         slot as usize,
@@ -523,7 +524,8 @@ fn main() {
         claims,
     );
     #[cfg(feature = "proving")]
-    issue(&x, tile, Path::new(&args[7]));
+    issue(&x, tile, Path::new(&args[7]))?;
     #[cfg(not(feature = "proving"))]
-    verify(&x, tile);
+    verify(&x, tile)?;
+    Ok(())
 }
