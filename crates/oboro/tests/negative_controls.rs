@@ -2548,6 +2548,12 @@ mod input_slice_opening;
 
 #[cfg(feature = "proving")]
 #[test]
+fn nc30_21_sliced_workers_cannot_restart_position_coefficients() {
+    input_slice_opening::reset_worker_coefficient();
+}
+
+#[cfg(feature = "proving")]
+#[test]
 fn nc30_2_first_position_shifts_in_two_replies_fail_the_real_opening() {
     input_slice_opening::shifted_cohorts();
 }

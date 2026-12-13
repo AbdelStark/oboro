@@ -253,7 +253,7 @@ pub(super) fn fold_activations_tiled(
 }
 
 /// Split public arithmetic into bounded, contiguous chunks; return results in the input order.
-fn ordered_chunks<T: Sync, R: Send>(
+pub(super) fn ordered_chunks<T: Sync, R: Send>(
     items: &[T],
     workers: usize,
     evaluate: impl Fn(&[T]) -> Result<R, OboroError> + Sync,

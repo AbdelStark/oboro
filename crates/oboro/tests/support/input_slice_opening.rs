@@ -472,6 +472,8 @@ fn single_plane_and_non_dyadic_plane_counts_match_full_dots() {
     }
 }
 
+pub(crate) use wire::reset_worker_coefficient;
+
 pub(super) fn shifted_cohorts() {
     let f = fixture(3);
     let mut forged = f.reports.clone();

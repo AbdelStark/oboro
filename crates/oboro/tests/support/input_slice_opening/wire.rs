@@ -270,6 +270,64 @@ fn nc30_9_opening_binds_reply_boundaries_groups_and_rerounded_claims() {
     reject(&cohorts(&f, &tile, &inputs, &other));
 }
 
+pub(crate) fn reset_worker_coefficient() {
+    let f = fixture(3);
+    let tile = tile(&f);
+    let limits = WireLimits::default();
+    let x = inputs(&f);
+    let good = frames(&tile, &x, &f.reports);
+    let make = || {
+        let mut c = cohorts(&f, &tile, &x, &good);
+        c.extend(cohorts(&f, &tile, &x, &good));
+        for (i, item) in c.iter_mut().enumerate() {
+            item.context.request_sha512 = sha512(&[i as u8]);
+        }
+        c
+    };
+    let mut c = make();
+    let proof = tile
+        .prove_opening(&[&c], &CpuReferenceGpuBackend, &f.source, salts(), &limits)
+        .unwrap();
+    let outputs = tile.verify_opening(&[&c], &proof, &limits).unwrap();
+    assert_eq!(outputs[0].len(), 8);
+    for (i, words) in outputs[0].iter().enumerate() {
+        assert_eq!(words, std::slice::from_ref(&f.expected[i % POSITIONS]));
+    }
+    // Golden OBXO from the serial implementation at b034943.
+    assert_eq!(
+        sha512(&proof),
+        [
+            0x4f, 0x4a, 0x37, 0x31, 0x9f, 0xeb, 0x2a, 0xd3, 0xc5, 0x9f, 0x85, 0x55, 0x71, 0xee,
+            0x1f, 0xaf, 0xff, 0x2c, 0x00, 0xab, 0x70, 0x13, 0x2e, 0xb2, 0x76, 0x22, 0x9e, 0x3d,
+            0xff, 0xb5, 0x33, 0x92, 0x11, 0x31, 0x8b, 0xb2, 0x84, 0xae, 0x5e, 0xf5, 0xd3, 0x25,
+            0x80, 0x11, 0x15, 0x1a, 0x6c, 0xb4, 0xe1, 0x8c, 0x37, 0x5d, 0x27, 0x21, 0x11, 0x93,
+            0xe9, 0x5d, 0xde, 0x6f, 0xfe, 0xbc, 0xa6, 0x88
+        ]
+    );
+
+    // Positions zero and four start different chunks with two or four
+    // workers. Resetting their coefficients to one cancels these errors.
+    let mut plus = f.reports.clone();
+    let mut minus = f.reports.clone();
+    plus[0].claims[0] += 1;
+    minus[0].claims[0] -= 1;
+    let a = frames(&tile, &x, &plus);
+    let b = frames(&tile, &x, &minus);
+    c[0].frame = &a[0];
+    c[4].frame = &b[0];
+    for i in [0, 4] {
+        assert_eq!(
+            tile.unverified_outputs(c[i].activations, c[i].frame, &limits)
+                .unwrap(),
+            outputs[0][i]
+        );
+    }
+    assert!(tile.verify_opening(&[&c], &proof, &limits).is_err());
+    assert!(tile
+        .prove_opening(&[&c], &CpuReferenceGpuBackend, &f.source, salts(), &limits)
+        .is_err());
+}
+
 fn position_claims(f: &Fixture) -> (Vec<Vec<u16>>, Vec<PositionClaims<'_>>) {
     let inputs: Vec<_> = f.statements.iter().map(|s| s.input.to_vec()).collect();
     let reports: Vec<_> = f
