@@ -1,0 +1,316 @@
+{
+  "schema_version": 1,
+  "kind": "public_bf16_grouped_claim_block_costs",
+  "date_utc": "2026-12-13",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local",
+  "cpu": "Apple M4 Max",
+  "cpus": 16,
+  "threads": 1,
+  "memory_gib": 48,
+  "os": "macOS 26.6.2 arm64",
+  "gpu": null,
+  "job_id": null,
+  "rust": "1.95.0",
+  "plan_commit": "5949df54953ca44b777cdeaf9f75fc942be38f09",
+  "initial_commit": "1561ce27a292463c30e9b7221f3cbdcd92d87122",
+  "control_plan_commit": "13dda3e625e34a33848843f62115752d9369cddf",
+  "commit": "260e9183696f19d1ce8c0e37fc91e1c09ad555c3",
+  "source": "scripts/brr/price-grouped-blocks.rs",
+  "source_sha256": "39f9aa4818978c16cf38b6f165d812659075f9abd23bf3dc6861987efd2b2e1c",
+  "output_sha512": "e0afbc134d4907dff7653a4452fc9c85e58e735a5a0ca90d5c05b276a57ac4fe89836291077b5a1bcd8dfc43f530a57dbb970279c47a3ddceb07525321487b95",
+  "registry_sha512": "eb08aafd8a5b029409e8479bf5729e608a3d38277be6971934cca93bb6f0753c9e1dd4d19bfd1dfdeb534af639f7d119580f8012faf8c524ce93f729803b8f18",
+  "norm_catalog_sha512": "f14a3317e8cb2a6f45812601251c7bccf1a272c175ff4add2b42889526a6583706e9accff5b246dc6eb8506093ea293c923057fda114e15f81e6830f49f1c55f",
+  "predictions": {
+    "b256_minimum_fraction_saved_from_whole_both": 0.1,
+    "fixed256_value_byte_change": 0
+  },
+  "results": {
+    "b256_met_on_prefix": false,
+    "b256_met_on_full_reply": false,
+    "fixed256_met_on_all_344": true
+  },
+  "method": [
+    "Same public request 00 as obpc-grouped-diagonals-cpu.json. Count just claim frames including the 16-byte header for each cohort of up to 32 positions. No opening, aggregation, session or timing measurement.",
+    "Prefix covers the first 32 positions for all 336 tiles in registry order. Full reply covers eight of those tiles at all 1,023 positions and overlaps the prefix.",
+    "Original counts OBPC v3. Whole counts OBDC v1. The bN column applies the same greedy grouping to successive blocks of N rows. FixedN splits the whole-tile sums at the same boundaries. Both charge a 2-byte mask per position per block and use the existing packed integer codec.",
+    "The block variants have no wire type or opening. All nine encodings per position, including the control and repeated-mask splits, decode to the expected sums and round to the exact public BF16 words.",
+    "Each tile hashes the little-endian BF16 words or the ordered list of raw frame digests using SHA-512. Each ordered pin hashes the concatenated raw tile digests in slot and offset order. Control refers to whole-tile OBDC.",
+    "Four invalid inputs used an invalid model pin, invalid norm pin, truncated first OBPC frame and changed reserved byte 7. Each stopped before the first data row."
+  ],
+  "aggregate": {
+    "prefix": {
+      "bytes": {
+        "original": 612944170,
+        "whole": 449379348,
+        "b256": 418155710,
+        "b128": 409283400,
+        "b64": 400006238,
+        "b32": 391119080
+      },
+      "reduction_from_whole": {
+        "b256": 0.06948169,
+        "b128": 0.08922517,
+        "b64": 0.10986956,
+        "b32": 0.12964607
+      },
+      "reduction_from_complete": {
+        "b256": 0.31779152,
+        "b128": 0.33226643,
+        "b64": 0.34740184,
+        "b32": 0.36190097
+      },
+      "mask_bytes": {
+        "256": 376128,
+        "128": 752256,
+        "64": 1504512,
+        "32": 3009024
+      },
+      "words": 48144384,
+      "frames": 336,
+      "ordered_words_pin": "f7c5d573a584688421f3363f08614a0974f50c4e2a1484d45a904d3955bffc51b5af69f2ad3c73d491e71b95031f790090fc8be96aec550c63575a8012425c64",
+      "ordered_frames_pin": "18c65c7c7dedf70531f94a86c4e9fad924bd9154c5b5bbecdc15a82305b50facb3c7e88fb29aed0a0de52b767b251590fc38d1ec032f5d7a141de636f32c21e5",
+      "ordered_control_pin": "47a8ce1963c9a27a32367bc4f0e73e27b3fdcf76225a49dfcaef9a7d75395bae5a3d9ffe3eed87078e3132780914c7cb6c013b04df7b56dde27b7d9be70b30c8",
+      "fixed": {
+        "256": {
+          "total": 449733972,
+          "extra_mask_bytes": 354624,
+          "value_byte_change": 0,
+          "saved_by_local_selection": 31578262
+        },
+        "128": {
+          "total": 451057765,
+          "extra_mask_bytes": 730752,
+          "value_byte_change": 947665,
+          "saved_by_local_selection": 41774365
+        },
+        "64": {
+          "total": 453651571,
+          "extra_mask_bytes": 1483008,
+          "value_byte_change": 2789215,
+          "saved_by_local_selection": 53645333
+        },
+        "32": {
+          "total": 458547440,
+          "extra_mask_bytes": 2987520,
+          "value_byte_change": 6180572,
+          "saved_by_local_selection": 67428360
+        }
+      }
+    },
+    "full_reply": {
+      "bytes": {
+        "original": 443289010,
+        "whole": 315107049,
+        "b256": 293260118,
+        "b128": 284549065,
+        "b64": 275287044,
+        "b32": 267103542
+      },
+      "reduction_from_whole": {
+        "b256": 0.06933177,
+        "b128": 0.09697652,
+        "b64": 0.12636977,
+        "b32": 0.15234031
+      },
+      "reduction_from_complete": {
+        "b256": 0.33844487,
+        "b128": 0.35809583,
+        "b64": 0.37898969,
+        "b32": 0.39745057
+      },
+      "mask_bytes": {
+        "256": 247566,
+        "128": 495132,
+        "64": 990264,
+        "32": 1980528
+      },
+      "words": 31688448,
+      "frames": 256,
+      "ordered_words_pin": "5c5f0c1836b559a794e159b5a3758e0c19b937c16dd77bff634da08a30e66b58dd3e4716b225a96be45d11b694955596bf56209f49a02a0fe43ba461c0a6dc29",
+      "ordered_frames_pin": "9200dce2a142ba366e1806d98cd99f33c627c7a892880c2413129c8e0520bc0605694bda87cca962ab55e35e012a567c275345808c73b05702cd2e6573782a3a",
+      "ordered_control_pin": "1a0d67657240a34b817758fb8ff4b16c16733bb3a12f94edf86211aff6e29445b6b1c773ed3c224f10d8083a9452a5d1c3077a650b0dab71b1f71943f13d379e",
+      "fixed": {
+        "256": {
+          "total": 315338247,
+          "extra_mask_bytes": 231198,
+          "value_byte_change": 0,
+          "saved_by_local_selection": 22078129
+        },
+        "128": {
+          "total": 316252140,
+          "extra_mask_bytes": 478764,
+          "value_byte_change": 666327,
+          "saved_by_local_selection": 31703075
+        },
+        "64": {
+          "total": 318091858,
+          "extra_mask_bytes": 973896,
+          "value_byte_change": 2010913,
+          "saved_by_local_selection": 42804814
+        },
+        "32": {
+          "total": 321387018,
+          "extra_mask_bytes": 1964160,
+          "value_byte_change": 4315809,
+          "saved_by_local_selection": 54283476
+        }
+      }
+    }
+  },
+  "full_reply_tiles": [
+    {
+      "slot": 0,
+      "offset": 0,
+      "rows": 4096,
+      "positions": 1023,
+      "original": 77316063,
+      "whole": 46463908,
+      "b256": 41514874,
+      "fixed256": 46494598,
+      "b128": 39786598,
+      "fixed128": 46588057,
+      "b64": 38361175,
+      "fixed64": 46837432,
+      "b32": 37343917,
+      "fixed32": 47263337,
+      "frame_list_sha512": "8ef652c6897ff7e2056ad7a4f6464c49d847f2cbf95873ec0123637effd3b57ea844855c51f6ee1757af35ab53f47503b87166ff504cbe3239b7f62ef54ba9d1",
+      "obdc_list_sha512": "d485f42f610615263825c1bea4c154ae552e525f5306df41ccb9ecc52f0a350c291a03fd1c5c9618f1e1de6be26fe64b3aa14736592670fdc3e8ae1a0fc1cfe0",
+      "words_sha512": "65352937818cce0ba4ade7881f48904cac5b91394f1f8484aedc609c146786a3f6aafce2245e16ee48b376f8e9174fa706152f94f771c597af4ea4fd782f5a19"
+    },
+    {
+      "slot": 1,
+      "offset": 0,
+      "rows": 1024,
+      "positions": 1023,
+      "original": 18802944,
+      "whole": 10653214,
+      "b256": 10094055,
+      "fixed256": 10659352,
+      "b128": 9855306,
+      "fixed128": 10682285,
+      "b64": 9582299,
+      "fixed64": 10740700,
+      "b32": 9246657,
+      "fixed32": 10841993,
+      "frame_list_sha512": "6a8d13194e50aef48f98a27a40147dcc9e01c24d08617c2a8394fe64a7e91eaecbb05c6bbf9e125f89c57d324705e7987621c94ca6ad1252c3f75e448576753a",
+      "obdc_list_sha512": "4aea70b58f50afbbf977f8d1b175bb15ec5d8b13432467f499f4faa2586411959bc4ff5b37b11419426c07f86c59a417586f38cbd5adf2ff40737a48dc144029",
+      "words_sha512": "9ee0059bc8038ecc7a4bee2c7b964147768f0d59f3d8b435b694efa1473b274788aab1a96f5321777a7d2ad362279c80b742636d9be6b21c80a02f90275c0779"
+    },
+    {
+      "slot": 3,
+      "offset": 0,
+      "rows": 4096,
+      "positions": 1023,
+      "original": 54445475,
+      "whole": 41031227,
+      "b256": 39000630,
+      "fixed256": 41061917,
+      "b128": 38051027,
+      "fixed128": 41197281,
+      "b64": 36898515,
+      "fixed64": 41451355,
+      "b32": 35737359,
+      "fixed32": 41919644,
+      "frame_list_sha512": "54c9ada2e9ebb7791c9521443cbc2b6720996e7db2f78da22d977c235b22718ffd8390ed0761c2b2d47b9e94e13b27a5307a6c1b270481a980711cbfb1eb9466",
+      "obdc_list_sha512": "a0ee1eab9044079652fc1af5264f8e39aee6a5d0785142da131ca04bcf25a4be90e3f97ee1e3e70847b2146009f192732d88b24077d11566485f54de12f4f7ab",
+      "words_sha512": "8d882411d5a301394f31d006203ec57ca875090c634964ada7d6d344dea113915f170b04e7ac1834d999f46ccbc01f2a54afb166744c8b624c032bf912b712d2"
+    },
+    {
+      "slot": 4,
+      "offset": 0,
+      "rows": 8192,
+      "positions": 1023,
+      "original": 108604955,
+      "whole": 80931120,
+      "b256": 75954987,
+      "fixed256": 80994546,
+      "b128": 73948864,
+      "fixed128": 81234352,
+      "b64": 71585965,
+      "fixed64": 81703735,
+      "b32": 69419052,
+      "fixed32": 82604542,
+      "frame_list_sha512": "78da1f7403bf8b19a36126869ede6ca9d034f1c1dfb683e59b879c1301c51bb71442a702d1958e0d5777ffa6c2b1e140b39fd4926641e12447e883025aa88d32",
+      "obdc_list_sha512": "e55302f13b9049656384453ff21862799a9a1a2777c9d6ffdc7e2edc5dc368b481498a8188ac22c5f993d2bf11dba0dfe6e87bb1d2d92467c0988b1f80795c48",
+      "words_sha512": "7a7e4977d5edbdd4bf30222f2fe9735456fc99bb1009cc8a962a3e4fb1ba06348c95b5d766cc7c4be24d7b9f7897010cfc9a4ec72500f89b842eb6e889e33641"
+    },
+    {
+      "slot": 6,
+      "offset": 0,
+      "rows": 2048,
+      "positions": 1023,
+      "original": 31168606,
+      "whole": 22967659,
+      "b256": 21371882,
+      "fixed256": 22981981,
+      "b128": 20672480,
+      "fixed128": 23052091,
+      "b64": 20024975,
+      "fixed64": 23184078,
+      "b32": 19591499,
+      "fixed32": 23432818,
+      "frame_list_sha512": "413f5e47c1d54332f0a312c3c5fd7f976151af1355c1ef72b4c92312360d92f25efc8ab012e1609d93b49f3a2007e13238eea08f3ba5a1c3fffa5043511c48a5",
+      "obdc_list_sha512": "d36d5d6b2d477b4d5d095ff5d884e56c9e576f1a78c382e407754cdfde0fb9e35fb2d6ee371603c5f934f416f2a8d929fbf2f53b17a9d57bfb770acea62c6560",
+      "words_sha512": "d3f65cd567cc43ddd89eb9f97dc2ae547130d446f131c3f317b4526ab34b0811e6c4dec5fcfc9717dba22800b7b81a0011cbf011f0ea9f1f17d27b5a58cc4533"
+    },
+    {
+      "slot": 140,
+      "offset": 0,
+      "rows": 4096,
+      "positions": 1023,
+      "original": 52741931,
+      "whole": 40259753,
+      "b256": 38019471,
+      "fixed256": 40290443,
+      "b128": 36717604,
+      "fixed128": 40425248,
+      "b64": 35314978,
+      "fixed64": 40676868,
+      "b32": 34111354,
+      "fixed32": 41033373,
+      "frame_list_sha512": "98fd9682900cd1ee5a173708f2eda5f64a5f0caff17de79cccb32da0e83f5ccddc9773efeed88745b6a79d3885afd0ce476871630d6aff064ba0c6de47469de9",
+      "obdc_list_sha512": "d55e19bcf7da1730088009f8bcdb214e27edf8fbf477a7a8cb8120889be3dfc664204897be8df09e0992a96c98bf4d35e5721a0c2cc58d46d8f04e695504017b",
+      "words_sha512": "34d2fc7a133bf9998a78d9c8bcf94be1c764258fcb56986968c9424f13e686e05ef91da8a1cab2561a22a904dcba47d42496cf6d75d9932d9052abaa7fdf02ce"
+    },
+    {
+      "slot": 146,
+      "offset": 0,
+      "rows": 2048,
+      "positions": 1023,
+      "original": 30483476,
+      "whole": 22177095,
+      "b256": 20044691,
+      "fixed256": 22191417,
+      "b128": 19503303,
+      "fixed128": 22254929,
+      "b64": 19130964,
+      "fixed64": 22380623,
+      "b32": 18909995,
+      "fixed32": 22621131,
+      "frame_list_sha512": "9d7c8936a593a083637f679b4fe8dadfe198fc212291232d4b1e5cfc0971b2da810c5ce71a6819605bdae0bd04089024874d9667a0db70c6c60753f06acb29ee",
+      "obdc_list_sha512": "615897d6273250bb475c667fec3dde70f386ae5eefb649e91677750e55b14794392f21da44ab30b9248bfbe03dec19104555d6a278ad40fe858105b69b93fe04",
+      "words_sha512": "ac8d4f8c3c05ba419a03839a0051bbcf3e63febcf90c041a7c4ff4b142ca479676dec4d23c7745851d6aaa9173c8ae289d3d039ad6f4687713b36b8e8ddf1e2e"
+    },
+    {
+      "slot": 224,
+      "offset": 122880,
+      "rows": 5376,
+      "positions": 1023,
+      "original": 69725560,
+      "whole": 50623073,
+      "b256": 47259528,
+      "fixed256": 50663993,
+      "b128": 46013883,
+      "fixed128": 50817897,
+      "b64": 44388173,
+      "fixed64": 51117067,
+      "b32": 42743709,
+      "fixed32": 51670180,
+      "frame_list_sha512": "cd42315d8cc647d616dd9e9f3b7baafe5c9d3e0375e05e881ed88581c0964711fbf25695cf18301b174351b1b90f701869ba2a6cf01b64cda75fd45550a510d3",
+      "obdc_list_sha512": "188a00dcab4d36b2413ff8e4bc06305b973398ed9ae9a738fdb66f4479076a6cd068c1a0bcb6a2628a8920a03fa1b8edfac2626c06c0d3f248cc6314e6d0e688",
+      "words_sha512": "63218920e931408cacb2920000de8b52360f1da51eb5b681c6b65dc1d56ac4f822c7ec98a2e3ea63422859e2ad97266034af88a0766cf5457db2cd88b0a33bbd"
+    }
+  ]
+}

@@ -3418,3 +3418,49 @@ Prioritize reducing bytes and overlapping work before the last
 report. Test alternatives against complete GPU packing, opening
 and publication. A shorter shutdown on its own can just move
 work into the other intervals.
+
+### 2026-12-13 · Check the byte ceiling of local rounding decisions
+
+Job 2140 saved 25.91% of claims plus opening bytes on eight
+traces, at 2.30× the production cost. Its grouped frames use
+315,107,049 bytes against 443,289,010 bytes of complete claims.
+The 2115 session spent a median 21.012 GPU-s per reply with
+eight sync workers. Even if the entire session time scaled
+with the byte count, a 25.91% reduction would still leave
+15.57 GPU-s per reply, above 14.725. This is a conditional
+model only, tagged
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Before considering another protocol, price the effect of
+requiring every row at a position to use the same grouping.
+Use existing registered tile norms throughout. Consider the
+whole tile and contiguous groups of 256, 128, 64 and 32 rows.
+Select the longest legal suffix groups independently in each
+block, charge the two-byte mask each time and run the actual
+integer codec. Compare every decoded BF16 word with complete
+diagonals. Repeat on the first cohort of all 336 tiles.
+Predict at least 10% fewer claim bytes at 256 rows than at
+whole-tile granularity on both datasets.
+
+This is a CPU byte-count diagnostic. It grants the block
+variants free opening and aggregation work and checks no new
+proof. A different mask per row block breaks the existing
+rank-one opening. Do not assign these bytes to an accepted
+receipt or estimate a measured performance gain from them.
+
+The first pass at 1561ce2 saved 6.93% on the eight full traces
+and 6.95% on the all-tile prefix at 256 rows. Both miss 10%.
+Before interpreting smaller blocks, hold each position's
+original schedule fixed while making the exact same cuts in the
+packed data and repeating the original mask. Predict zero
+change in packed value bytes at 256 rows, the codec's native
+boundary. Changes at smaller sizes will separate packing and
+mask overhead from the benefit of local schedule selection.
+
+| 2026-12-13 | Public grouped claim bytes, CPU, 260e918 | 256-row schedules saved 6.95% on 336 prefixes and 6.93% on eight full traces | Both missed 10%. Fixed masks changed zero packed value bytes at 256 on all 344 entries. [Counts and controls](../../../docs/measurements/obpc-grouped-blocks-cpu.json). |
+
+The fixed-sum control attributes the saving at 256 rows to
+local choices. Even the 32-row case saves only
+15.23% on the eight full traces before paying for a new opening.
+Keep the working factorization and look for ways to avoid
+transmitting the individual sums.

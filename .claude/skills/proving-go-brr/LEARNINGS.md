@@ -970,3 +970,9 @@ to stop and checking its background sweep took 22.659 s. Every
 sync must succeed, including work begun while the lanes were
 still writing. Count the unrounded nanoseconds before adding
 the intervals. The rounded parent clocks lose precision.
+
+At 256 rows the packed integer codec already restarts. Splitting
+the whole-tile grouped sums there adds only the repeated masks.
+Smaller blocks also change the widths chosen by the codec. Hold
+the sums fixed and split at identical boundaries before attributing
+any byte delta to the grouping rule (260e918).
