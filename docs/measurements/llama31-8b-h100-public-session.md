@@ -252,13 +252,13 @@ issuers did while the GPU generated the replies.
 
 | Prove interval | Seconds for five replies |
 | --- | ---: |
-| Generation | 36.76 |
+| Initial staging, lane startup and generation | 36.76 |
 | After request preparation through reading the last lane report | 44.347 |
 | Stopping workers and checking the background sync result | 22.659 |
 | Closing archives, removing temporary inputs and checking sizes | 0.008 |
 | Final sync of 161 files | 0.892 |
 | Syncing directories, renaming and syncing the parent | 0.003 |
-| Other work including staging and request preparation, by subtraction | 1.09 |
+| Other work including request and embedding preparation, by subtraction | 1.09 |
 
 The issuer charged 67.01 s for the lanes and shutdown together.
 The final durability clock covered the next three steps, just

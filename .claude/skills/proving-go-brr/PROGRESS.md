@@ -3402,7 +3402,7 @@ the total bytes. No receipt, verifier or arithmetic changes.
 
 | 2026-12-13 | [H100 job 2142](../../../docs/measurements/llama31-8b-h100-obpc-2142.json), d08f219 | Five fresh public BF16 replies, 105.76 s, 21.152 GPU-s per reply, 99,632,885,760 B | 331.34 s to verify, seven mutation rejections, 210 negative controls |
 
-Per reply, generation took 7.352 GPU-s, the lanes after request
+Per reply, staging and generation took 7.352 GPU-s, the lanes after request
 preparation 8.869, shutdown 4.532, publication 0.180 and other
 work 0.218. The full measurement met both predictions. Of 23.56 s
 after lane reports, 22.66 s were inside shutdown. The clock

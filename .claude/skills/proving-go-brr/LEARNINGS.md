@@ -964,8 +964,8 @@ avoid rederiving its signed inputs during the opening.
   not predict throughput across 33 concurrent ranges. Keep
   NC31.7 across reply boundaries and compare both call orders.
 
-Job 2142 separates the 23.56 s after the last lane report
-from the final file sync (0.892 s). Waiting for the worker pool
+Of the 23.56 s after the last lane report in job 2142,
+0.892 s went to the final file sync. Waiting for the worker pool
 to stop and checking its background sweep took 22.659 s. Every
 sync must succeed, including work begun while the lanes were
 still writing. Count the unrounded nanoseconds before adding
