@@ -181,6 +181,7 @@ fn checked_inputs(
     Ok((activation, x))
 }
 
+#[cfg(test)]
 fn balanced_digit(v: i128, bits: u8) -> i128 {
     let half = 1i128 << (bits - 1);
     ((v + half) & (2 * half - 1)) - half

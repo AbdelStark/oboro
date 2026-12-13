@@ -2730,3 +2730,31 @@ fn nc30_16_uncorrected_signed_byte_passes_rounding_but_fails_registered_opening(
 fn nc30_17_batched_frames_cannot_swap_even_when_every_rounded_word_agrees() {
     input_slice_opening::swapped_batched_frames();
 }
+
+/// The cached low 16 bits suffice to test a width. They cannot decide
+/// that a plane has been consumed or justify dropping its exact carry.
+#[test]
+fn nc30_18_low_width_cache_cannot_hide_a_live_high_coefficient() {
+    use oboro::ir::native_fp::{
+        input_slices::{InputSlices, PlaneNorm, SliceSchedule},
+        Bf16DigitGrid, NativeFpError,
+    };
+    let w = [0x3f80, 0];
+    let x = [0x3f80, (127 - 16) << 7];
+    let grid = Bf16DigitGrid::from_words(&w).unwrap();
+    let norms = PlaneNorm::from_tile(grid, &w, 2).unwrap();
+    // In the input grid the first coordinate equals 65536. After a
+    // 16-bit group its low digit is zero but the next quotient is one.
+    let s = SliceSchedule::suggest(grid, &norms, &x, 1)
+        .unwrap()
+        .unwrap();
+    assert_eq!(s.cut, 0);
+    assert_eq!(s.widths, [16, 16]);
+    let plan = InputSlices::new(grid, &norms, &x, s.cut, &s.widths).unwrap();
+    assert_eq!(plan.unverified_outputs(1, &[0, 1]).unwrap(), [0x3f80]);
+    assert!(matches!(
+        InputSlices::new(grid, &norms, &x, 0, &s.widths[..1]),
+        Err(NativeFpError::InvalidEncoding)
+    ));
+    assert_eq!(plan.unverified_outputs(1, &[0]), Err(NativeFpError::Shape));
+}

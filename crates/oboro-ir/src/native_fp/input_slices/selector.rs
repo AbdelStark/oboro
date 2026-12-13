@@ -27,32 +27,148 @@ fn target(norms: &[PlaneNorm], x: &[i128], rows: usize) -> u128 {
     (weight * input / (root_k * rows as u128)) >> MARGIN_BITS
 }
 
+// The absolute residue of a power-of-two shift scales exactly.
+// Each unshifted magnitude here is at most 2^24, so with K <= 2^14
+// the squared norm fits in 62 bits. Keep the three reductions together.
+fn small_norm(terms: impl Iterator<Item = u32>) -> Norm {
+    let (mut max, mut one, mut squared) = (0u32, 0u64, 0u64);
+    for v in terms {
+        max = max.max(v);
+        let x = u64::from(v);
+        one = one.wrapping_add(x);
+        squared = squared.wrapping_add(x * x);
+    }
+    Norm {
+        max: max.into(),
+        one: one.into(),
+        squared: squared.into(),
+    }
+}
+
 fn residual_bound(norms: &[PlaneNorm], x: &[i128], cut: u8) -> u128 {
     let mut bound = 0;
     for (i, &w) in norms.iter().enumerate() {
-        if 7 * i >= usize::from(cut) {
+        let shift = (7 * i) as u8;
+        if shift >= cut {
             break;
         }
-        let mut tail = Norm::default();
-        for &v in x {
-            // The sign chosen at a tie is irrelevant to all three norms.
-            tail.add(balanced_digit(v << (7 * i), cut));
-        }
+        let bits = cut - shift;
+        let radix = 1u64 << bits;
+        let mask = radix - 1;
+        let distances = x.iter().map(|&v| {
+            let r = v as u64 & mask;
+            r.min(radix - r)
+        });
+        let mut tail = if bits <= 25 {
+            small_norm(distances.map(|d| d as u32))
+        } else {
+            // At a 40-bit cut the sum of squares can reach 2^92.
+            let mut norm = Norm::default();
+            for d in distances {
+                norm.add(i128::from(d));
+            }
+            norm
+        };
+        // Apply the scale *before* taking the floor of the square root.
+        tail.max <<= shift;
+        tail.one <<= shift;
+        tail.squared <<= 2 * shift;
         bound += w.dot_bound(tail);
     }
     bound
 }
 
-fn digit_bound(norms: &[PlaneNorm], quotients: &[i128], k: usize, bits: u8) -> i128 {
-    let mut bound = 0;
-    for (&w, plane) in norms.iter().zip(quotients.chunks_exact(k)) {
-        let mut terms = Norm::default();
-        for &x in plane {
-            terms.add(balanced_digit(x, bits));
+// Represent each exact quotient as q * 2^padding. Before the
+// first live digit |q| < 2^56, even with 49 implicit low zeros.
+// Cache the low 16 bits only for testing widths, never for a carry.
+struct Plane {
+    q: Vec<i64>,
+    padding: u8,
+    low: Vec<u16>,
+}
+
+impl Plane {
+    fn new(x: &[i128], shift: u8, cut: u8) -> Self {
+        let mut q: Vec<i64> = if shift >= cut {
+            x.iter().map(|&v| v as i64).collect()
+        } else {
+            x.iter().map(|&v| split(v, cut - shift).0 as i64).collect()
+        };
+        if q.iter().all(|&v| v == 0) {
+            q.clear();
         }
-        bound += w.dot_bound(terms) as i128;
+        let mut p = Self {
+            q,
+            padding: shift.saturating_sub(cut),
+            low: Vec::new(),
+        };
+        p.cache();
+        p
     }
-    bound
+
+    fn cache(&mut self) {
+        self.low.clear();
+        if self.padding < 16 {
+            self.low
+                .extend(self.q.iter().map(|&v| (v as u16) << self.padding));
+        }
+    }
+
+    fn digits(&self, bits: u8) -> Norm {
+        if bits <= self.padding || self.q.is_empty() {
+            return Norm::default();
+        }
+        let drop = 16 - bits;
+        // Sign-extend exactly b low bits. The asymmetric midpoint
+        // becomes -2^(b-1), including i16::MIN when b is 16.
+        small_norm(self.low.iter().map(|&v| {
+            let d = ((v << drop) as i16) >> drop;
+            u32::from(d.unsigned_abs())
+        }))
+    }
+
+    fn advance(&mut self, bits: u8) {
+        if self.q.is_empty() {
+            return;
+        }
+        if self.padding >= bits {
+            self.padding -= bits;
+        } else {
+            let used = bits - self.padding;
+            self.padding = 0;
+            let half = 1i64 << (used - 1);
+            let mut live = 0;
+            for q in &mut self.q {
+                *q = (*q + half) >> used;
+                live |= *q;
+            }
+            if live == 0 {
+                self.q.clear();
+            }
+        }
+        self.cache();
+    }
+}
+
+fn widest_digit(admits: impl Fn(u8) -> bool) -> u8 {
+    // These are search pivots, not assumptions about a valid width.
+    if admits(16) {
+        16
+    } else if !admits(12) {
+        widest(2, 11, admits)
+    } else if !admits(13) {
+        12
+    } else {
+        widest(13, 15, admits)
+    }
+}
+
+fn digit_bound(norms: &[PlaneNorm], planes: &[Plane], bits: u8) -> i128 {
+    norms
+        .iter()
+        .zip(planes)
+        .map(|(&w, p)| w.dot_bound(p.digits(bits)) as i128)
+        .sum()
 }
 
 // Nearest distance to a multiple of 2^b cannot decrease as b increases.
@@ -88,23 +204,21 @@ impl SliceSchedule {
         let (_, x) = checked_inputs(weight, norms, input)?;
         let threshold = target(norms, &x, rows);
         let cut = widest(0, MAX_CUT, |m| residual_bound(norms, &x, m) <= threshold);
-        let mut high = Vec::with_capacity(input.len() * norms.len());
-        for i in 0..norms.len() {
-            high.extend(x.iter().map(|&v| split(v << (7 * i), cut).0));
-        }
+        let mut planes: Vec<_> = (0..norms.len())
+            .map(|i| Plane::new(&x, (7 * i) as u8, cut))
+            .collect();
         let mut widths = Vec::with_capacity(MAX_GROUPS);
         let mut offset = cut;
-        while widths.is_empty() || high.iter().any(|&v| v != 0) {
+        while widths.is_empty() || planes.iter().any(|p| !p.q.is_empty()) {
             if widths.len() == MAX_GROUPS || offset > MAX_OFFSET {
                 return Ok(None);
             }
             // Two-bit digits have magnitude <= 2. Even the worst-case
             // doubled bound is 2 * 8 * 16384 * 127 * 2 < HALF_M31.
-            let bits = widest(2, 16, |b| {
-                check_integer_span(2 * digit_bound(norms, &high, input.len(), b)).is_ok()
-            });
-            for q in &mut high {
-                *q = (*q - balanced_digit(*q, bits)) >> bits;
+            let bits =
+                widest_digit(|b| check_integer_span(2 * digit_bound(norms, &planes, b)).is_ok());
+            for p in &mut planes {
+                p.advance(bits);
             }
             widths.push(bits);
             offset += bits;
@@ -114,80 +228,4 @@ impl SliceSchedule {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn search_agrees_with_exhaustive_bounds_including_ties() {
-        let norms = [PlaneNorm {
-            max: 127,
-            one: 127 * 16,
-            squared: 127 * 127 * 16,
-        }; 8];
-        let x: Vec<_> = (0..16)
-            .map(|j| {
-                let v = 1i128 << (3 * j);
-                if j % 2 == 0 {
-                    v + 7
-                } else {
-                    -v - 5
-                }
-            })
-            .collect();
-        let best =
-            |threshold: u128| widest(0, 40, |cut| residual_bound(&norms, &x, cut) <= threshold);
-        let all: Vec<_> = (0..=40)
-            .map(|cut| residual_bound(&norms, &x, cut))
-            .collect();
-        assert!(all.windows(2).all(|p| p[0] <= p[1]));
-        for &v in &all {
-            for t in [v, v.saturating_sub(1)] {
-                assert_eq!(best(t) as usize, all.iter().rposition(|&y| y <= t).unwrap());
-            }
-        }
-        let q: Vec<_> = x.iter().copied().cycle().take(x.len() * 8).collect();
-        let all: Vec<_> = (2..=16)
-            .map(|b| digit_bound(&norms, &q, x.len(), b))
-            .collect();
-        assert!(all.windows(2).all(|p| p[0] <= p[1]));
-        for &v in &all {
-            let width = widest(2, 16, |b| digit_bound(&norms, &q, x.len(), b) <= v);
-            assert_eq!(
-                width as usize,
-                2 + all.iter().rposition(|&y| y <= v).unwrap()
-            );
-        }
-    }
-
-    #[test]
-    fn large_grid_and_zero_inputs_obey_the_public_limits() {
-        let k = 16_384;
-        let norms = [PlaneNorm {
-            max: 127,
-            one: 127 * k as u32,
-            squared: 127 * 127 * k as u32,
-        }; 8];
-        let grid = Bf16DigitGrid::from_descriptor(-55, 8).unwrap();
-        let mut x = vec![0x3fff; k];
-        x[0] = (127 - 54) << 7;
-        let high = vec![(1i128 << 56) - 1; k];
-        let _ = target(&norms, &high, 1);
-        let _ = residual_bound(&norms, &high, 40);
-        let plan = SliceSchedule::suggest(grid, &norms, &x, MAX_ROWS);
-        if let Some(schedule) = plan.unwrap() {
-            InputSlices::new(grid, &norms, &x, schedule.cut, &schedule.widths).unwrap();
-        }
-        assert!(SliceSchedule::suggest(grid, &norms, &x, 0).is_err());
-        assert!(SliceSchedule::suggest(grid, &norms, &x, MAX_ROWS + 1).is_err());
-        assert!(SliceSchedule::suggest(grid, &norms[..7], &x, 1).is_err());
-        assert!(SliceSchedule::suggest(grid, &norms, &[], 1).is_err());
-        x[0] = 0x7f80;
-        assert!(SliceSchedule::suggest(grid, &norms, &x, 1).is_err());
-        let zero = [0x8000, 0];
-        let norms = [PlaneNorm::default(); 8];
-        let schedule = SliceSchedule::suggest(grid, &norms, &zero, 2)
-            .unwrap()
-            .unwrap();
-        let exact = InputSlices::new(grid, &norms, &zero, schedule.cut, &schedule.widths).unwrap();
-        assert_eq!(exact.unverified_outputs(2, &[0, 0]).unwrap(), [0, 0]);
-    }
-}
+mod tests;
