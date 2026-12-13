@@ -3551,3 +3551,19 @@ other branch on the last row with finite and overflowing inputs
 of both signs. The public grouping helper now rejects an infinite
 exact result directly. Previously the encoder caught that case
 when it checked every group again. No accepted proof changed.
+
+#### H100 check of the same four issuer orders
+
+[Job 2145](../../../docs/measurements/obpc-grouped-rounding-h100-2145.json)
+ran A B B A. The grouped host timer fell from 3.677 to
+2.984 s (18.85%). Grouped issue plus open fell from
+7.945 to 7.237 s (8.90%). Both beat the predictions of 10%
+and 4%. The two issue orders saved 8.99% and 8.82% overall.
+ARM and x86 both accepted all 32 pairs, with 64 distinct
+opening hashes and 320 mutation rejections per architecture.
+
+This removes work from one issuer. It does not change the
+session score. Even a free host encoder still leaves 4.253 s
+for the raw products and grouped opening against 3.482 s
+to issue and open complete diagonals. Revisit the auxiliary
+fold and transfer before further work on that encoder.
