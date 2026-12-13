@@ -596,3 +596,15 @@ in an unchanged call immediately before it. The direct fold
 regressed too. Compare the whole operation, individual counters
 and the other proof path within each executable. Report both
 the checked and ordinary release configurations explicitly.
+
+### Authenticate the comparison at its measured granularity
+
+Matching the overall 53,760-frame root needs every group digest.
+For a subset, retain the 160 ordered group digests and the ordered
+member names and digests for every selected group. Recompute the
+root, then verify every selected group against that root before
+checking its frames. Job 2073 recovered this inventory from 161
+original USTAR parts after the timing trials. The 256 regenerated
+diagonal frames matched across all group indices. Salts in the
+standalone experiments are fresh, so compare those openings by
+verification.

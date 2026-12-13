@@ -1922,3 +1922,25 @@ cohort. Also compare K padding, signed extrema, accidental
 omission of a correction, a late wrong output and a rejected
 opening. Profile data transfers before using this path for a
 session. DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Authenticate every group in the eight-tile comparison
+
+| Request 00 on one CPU | Diagonal | Sliced | Saving |
+| --- | ---: | ---: | ---: |
+| 256 claim frames | 443,289,010 B | 276,852,273 B | 37.55% |
+| Frames and eight openings | 494,422,056 B | 328,047,450 B | 33.65% |
+| Decode byte products, scalar | 2,203,880,259,584 | 1,996,809,568,256 | 9.40% |
+
+[The eight pairs](../../../docs/measurements/obpc-input-slices-reply-cpu.json)
+covered 1,023 positions per tile and passed all three forecasts.
+The selector retried 95 of 8,184 tile positions, 43 of them in
+decode. A verifier-only process compared both proofs for 31,688,448 BF16 words
+and rejected all 64 changes. Job 2073 bound the original frame
+inventory to the archived session. Every regenerated diagonal
+frame matched its archived member digest.
+
+One opening per tile across all 32 distinct groups reduced the
+dilution from the earlier single-group sample. The final group
+contains 31 positions. These eight tiles omit most of the model.
+The expensive remaining questions are the CPU cost of constructing
+the schedules and the volume of device traffic per weight plane.
