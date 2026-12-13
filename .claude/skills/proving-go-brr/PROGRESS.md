@@ -7,6 +7,7 @@
 | H100 baseline | **147.25** (per reply: issue 82, durability 24.5, pack 18.8, generation 17.5) | 1.0 | job 10116, `docs/measurements/llama31-8b-h100-e2e-baseline.json` |
 | Earlier fastest on h100-sxm-8-0 | **27.65** (generation 9.7, issuance after it 16.8, durability 0.0) | 5.33 | job 10277, `docs/measurements/llama31-8b-h100-e2e-derived-inputs.json` |
 | OBPC v3, ten lanes | **21.75** median with compact download, 99.63 GB for five replies | 6.77 time, 1.59 size | [2062, arms 3 and 4](../../../docs/measurements/llama31-8b-h100-obpc-2062.json) |
+| OBPC v3, eight sync workers | **21.012** in both runs, 99.63 GB for five replies | 7.01 time, 1.59 size | [2115, arms 1 and 2](../../../docs/measurements/llama31-8b-h100-obpc-2115.json) |
 | First gated OBRS v6 size | **592.92** at 15,008,491,520 bytes for five replies | 0.248 time, 10.56 size | [2042, arm 0](../../../docs/measurements/llama31-8b-h100-windowed-release-2042.json) |
 | Windowed OBRS v6, 11 lanes | **108.28** at 15,008,573,440 bytes for five replies | 1.36 time, 10.56 size | [2060, arm 1](../../../docs/measurements/llama31-8b-h100-public-session.md) |
 | Target | **1.47** | 100 | |
@@ -14,7 +15,7 @@
 
 ### CPU-Host Surrogate Scoreboard (`agent-dev-01`, NOT a GPU rung)
 
-*`evidence_class: "cpu_host_surrogate"`, `DerivedRoofline { measured_hardware_claims_permitted: false }`. Measured on `agent-dev-01` (16 logical CPUs, AMD EPYC-Milan, AVX2+SHA-NI, `target-cpu=native`, `features=proving,simd-sha512`) via `scripts/brr/swarm-bench.sh --full`. Round 1: `docs/measurements/swarm-final-cpu-surrogate.json` on clean `main` `8504887` (34 merged swarm PRs #243–#276). Round 2: `docs/measurements/swarm-round2-cpu-surrogate.json` on clean `main` `8700be5` (12 more merged PRs #278–#289, `git_dirty: false`, single calm-host run with no other builds) plus `docs/measurements/swarm-round2-proof-size-cpu-surrogate.md`. Best gated GPU rung remains **27.65 GPU-s/reply (5.33x)** until measured end-to-end on a GPU node.*
+*`evidence_class: "cpu_host_surrogate"`, `DerivedRoofline { measured_hardware_claims_permitted: false }`. Measured on `agent-dev-01` (16 logical CPUs, AMD EPYC-Milan, AVX2+SHA-NI, `target-cpu=native`, `features=proving,simd-sha512`) via `scripts/brr/swarm-bench.sh --full`. Round 1: `docs/measurements/swarm-final-cpu-surrogate.json` on clean `main` `8504887` (34 merged swarm PRs #243–#276). Round 2: `docs/measurements/swarm-round2-cpu-surrogate.json` on clean `main` `8700be5` (12 more merged PRs #278–#289, `git_dirty: false`, single calm-host run with no other builds) plus `docs/measurements/swarm-round2-proof-size-cpu-surrogate.md`. The fastest public GPU session is tracked separately in the scoreboard above.*
 
 #### 1. Core Projection & Micro-Kernel Surrogate (`128x4096x32`, 4-level Policy 3 `cpu-bench.sh`)
 
@@ -2944,3 +2945,33 @@ Use the four complete sessions in job 2115 to measure that
 overlap. The control is the tree of 6c2a234 at 7eaa2e8.
 The candidate d13b1d2 uses the same final publication barrier.
 Neither elapsed time above enters the session scoreboard.
+
+### 2026-12-13 · Check concurrent writeback in a full session
+
+[H100 job 2115](../../../docs/measurements/llama31-8b-h100-obpc-2115.json)
+repeated ten-lane issuance in both orders. Each row gives the
+median of two fresh five-reply sessions. Phase times are GPU-s
+per reply. Verification is CPU wall time for all five.
+
+| Workers | Generation | Preparation | Issuance | Final sync | CO-9 | Verify (s) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 7.506 | 0.040 | 11.060 | 3.005 | 21.611 | 334.290 |
+| 8 | 7.308 | 0.048 | 10.634 | 3.022 | 21.012 | 337.445 |
+
+The median fell 2.77%, short of the predicted 10%.
+Both pairs favored eight workers on the full clock. Issuance
+plus sync fell by 4.25 s and rose by 0.16 s. Faster generation
+explains the saving in the second pair. The intervals with
+under two CPU-seconds left spanned 29.0 and 24.0 s respectively.
+This includes other waits. Ceph traffic is unmeasured.
+
+All four runs reproduced the frozen tokens, vocabulary hashes,
+block records and claim digest. Each used 336 fresh openings,
+passed all 199 controls on its revision and rejected seven
+altered releases. The historical baseline took 7.01× as long.
+This public result leaves the 10× target open. It carries no
+confidential or concrete noninteractive soundness claim.
+The [full breakdown](../../../docs/measurements/llama31-8b-h100-public-session.md#syncing-archive-parts-while-issuers-write)
+shows why issuance alone is a poor metric here. Compare the
+cost of producing fewer claim bytes before increasing worker
+counts again.

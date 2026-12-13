@@ -2,9 +2,10 @@
 
 One H100 produced the same five verified replies in two formats.
 [Publishing the projection sums](#publishing-the-diagonals) with
-compact download took a median of **21.75 GPU-s per reply**
-over two runs. Each run produced **99.63 GB**. Proving
-the rounding in windows took **108.28 GPU-s per reply** and produced
+compact download and [eight sync workers](#syncing-archive-parts-while-issuers-write)
+took **21.01 GPU-s per reply** in both runs. Each run produced
+**99.63 GB**. Proving the rounding in windows took
+**108.28 GPU-s per reply** and produced
 **15.01 GB**. Both byte counts cover all five replies.
 
 ## Windowed rounding
@@ -200,6 +201,44 @@ seven alterations, including the changed embedding. Both builds
 predate the layer trace optimization below. The model, lane count,
 proof format and verifier were the same in both arms.
 
+## Syncing archive parts while issuers write
+
+[Job 2115](llama31-8b-h100-obpc-2115.json) measured four fresh
+sessions on the same H100. Up to ten issuers appended to 161
+staged archives on Ceph. The control runs synced the files in sequence.
+The other two runs divided a background pass among eight
+workers. In both versions the issuer waits for the pass to
+finish, writes the final archive records, syncs every part
+again and publishes the directory.
+
+| Arm | Sync workers | Generation (s) | Preparation (s) | Issuance (s) | Final sync (s) | Prove (s) | GPU-s per reply | Receiver (s) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 1 | 36.31 | 0.22 | 69.26 | 2.87 | 108.66 | 21.732 | 335.95 |
+| 1 | 8 | 36.98 | 0.20 | 55.09 | 12.79 | 105.06 | 21.012 | 338.04 |
+| 2 | 8 | 36.10 | 0.28 | 51.25 | 17.43 | 105.06 | 21.012 | 336.85 |
+| 3 | 1 | 38.75 | 0.18 | 41.34 | 27.18 | 107.45 | 21.490 | 332.63 |
+
+The median prove time for five replies fell from 108.055 to
+105.060 s (2.77%). The savings were 3.60 s in the
+first pair and 2.39 s in reverse order.
+
+Issuance includes waiting for the background pass. Adding the
+final sync gives a clearer comparison. Together they fell from
+72.13 to 67.88 s in the first pair but rose from 68.52 to
+68.68 s in reverse order. In that pair generation took 2.65 s
+less. The [fixed-file probe](llama31-8b-archive-sync-cpu-2114.json)
+overstated the benefit for a live session. With two pairs on
+shared storage we cannot estimate the effect on another run.
+
+Each receiver confirmed the same 5,115 positions and 163,680
+block records. The ordered digest of the 53,760 claim frames
+matched the frozen reference. All 1,344 opening hashes were
+distinct. Each receiver rejected the changed output, registry
+and recommitted key projection as well as four archive mutations.
+All four releases used the same public statement. This comparison
+does not establish confidential inference or a concrete
+noninteractive soundness bound.
+
 ## Verifying the same receipt four times
 
 The public receiver hashes a separate SHA-512 message for each
@@ -296,3 +335,12 @@ and generating all five replies for each arm.
 | --- | --- | --- |
 | Per-position files | 0, 3 | `e42601826200e12bcb06b95c29c8b07d9888891b` |
 | Direct append | 1, 2 | `c515c5902982a9c5c0dfab6aa434053f33c48e61` |
+
+For the archive sync comparison, keep the same digest, ten
+lanes and CPU affinity on Ceph. Use fresh registrations and
+workspaces in arm order. Both revisions use the same job driver.
+
+| Background sync workers | Job arms | Checkout |
+| --- | --- | --- |
+| 1 | 0, 3 | `7eaa2e854e4bc8352f2ad2a8bd8e2f59d5664986` |
+| 8 | 1, 2 | `d13b1d2087a793b3bf1b0065b7e88d14d660e7af` |

@@ -879,3 +879,11 @@ measurement harness require successful return before consuming
 the files. Hosted replay requires the separate release record.
 Tests cover the first part stalling, the last part failing and
 the parent directory failing after rename.
+
+### 2026-12-13 · Count the whole publication interval
+
+A sync pass over 161 closed files saved 26.54% in job 2114.
+In job 2115 the two controls differed by 27.92 s in issuance
+but only 3.61 s in issuance plus final sync. Those intervals
+share a boundary at the end of the last background pass.
+Report them together and check the full clock in both orders.

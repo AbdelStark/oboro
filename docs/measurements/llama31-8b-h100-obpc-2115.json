@@ -81,7 +81,11 @@
     "Match all frozen captures, reply tokens, full vocabulary digests and position hashes. Compare every reply record to jobs 2042 arm 0 and 2058. Compare all 53,760 OBPC frames to the digest frozen before repairing the decoder. Check the native verdict, exit code and adapter result on the honest session and seven independent mutations.",
     "The receiver reads every claims frame twice. Count the released bytes once. Each of the 33 ranges reports fresh generation and publication. Hash each opening in the 336-entry archive after honest verification. Compare corresponding hashes for distinct runs.",
     "Counter sums refer to worker CPU time. Packing groups digit_lanes, device_sums, sums_copy and claims_encode. Thread clocks include waits and can overlap. Neither is the elapsed prove clock.",
-    "Node CPU and dirty memory are sampled every second. The block I/O counter omits Ceph. The sixteenth logical CPU sampled nvidia-smi memory.used about every three seconds from release staging to verifier startup. Values include capture checks before verification and can miss peaks."
+    "Node CPU and dirty memory are sampled every second. The block I/O counter omits Ceph. The sixteenth logical CPU sampled nvidia-smi memory.used about every three seconds from release staging to verifier startup. Values include capture checks before verification and can miss peaks.",
+    "A syncs staged archive parts serially. B assigns parts to eight workers in each background pass. Both join writeback before appending the final tar records, syncing every file again and publishing the directory. All arms use a single H100 with the same CPU allocation.",
+    "The preparation residual is prove time less generation, issuance and durability as printed to two decimals. The issue timer includes joining background writeback. The last durability timer alone cannot measure storage latency.",
+    "Tail samples start when less than two more CPU-seconds remain in the job cgroup through the final sample. Dirty bytes cover the node. These counters cannot identify Ceph traffic or time individual syncs.",
+    "Per-arm CO-9 fields are printed to two decimals by the driver. Compute medians from the displayed prove seconds before dividing by five."
   ],
   "observations": [
     {
@@ -247,7 +251,15 @@
         "max_dirty_gb": 39.59
       },
       "issuer_counter_sum_cpu_s_per_reply": 104.778,
-      "issuer_packing_cpu_s_per_reply": 40.434
+      "issuer_packing_cpu_s_per_reply": 40.434,
+      "preparation_residual_s": 0.22,
+      "tail_sampled": {
+        "wall_s": 29.014,
+        "cpu_s": 1.994,
+        "dirty_bytes_at_start": 32562585600,
+        "dirty_bytes_at_end": 37462016
+      },
+      "issue_plus_sync_s": 72.13
     },
     {
       "commit": "d13b1d2087a793b3bf1b0065b7e88d14d660e7af",
@@ -412,7 +424,15 @@
         "max_dirty_gb": 35.63
       },
       "issuer_counter_sum_cpu_s_per_reply": 103.767,
-      "issuer_packing_cpu_s_per_reply": 39.658
+      "issuer_packing_cpu_s_per_reply": 39.658,
+      "preparation_residual_s": 0.2,
+      "tail_sampled": {
+        "wall_s": 22.009,
+        "cpu_s": 1.294,
+        "dirty_bytes_at_start": 22606172160,
+        "dirty_bytes_at_end": 128630784
+      },
+      "issue_plus_sync_s": 67.88
     },
     {
       "commit": "d13b1d2087a793b3bf1b0065b7e88d14d660e7af",
@@ -577,7 +597,238 @@
         "max_dirty_gb": 35.12
       },
       "issuer_counter_sum_cpu_s_per_reply": 103.013,
-      "issuer_packing_cpu_s_per_reply": 39.421
+      "issuer_packing_cpu_s_per_reply": 39.421,
+      "preparation_residual_s": 0.28,
+      "tail_sampled": {
+        "wall_s": 26.012,
+        "cpu_s": 1.756,
+        "dirty_bytes_at_start": 29154844672,
+        "dirty_bytes_at_end": 205791232
+      },
+      "issue_plus_sync_s": 68.68
+    },
+    {
+      "commit": "7eaa2e854e4bc8352f2ad2a8bd8e2f59d5664986",
+      "lanes": 10,
+      "commit_s": 87.08,
+      "generation_s": 38.75,
+      "issue_s": 41.34,
+      "durability_s": 27.18,
+      "prove_s": 107.45,
+      "co9_gpu_s_per_reply": 21.49,
+      "proof_bytes": 99633152000,
+      "generator_s": {
+        "setup": 8.78,
+        "first_prefill_chunk": 1.57,
+        "prefill": 8.61,
+        "decode_and_finalize": 15.31,
+        "total": 34.79
+      },
+      "issuer_cpu_s_per_reply": {
+        "rounding_check": 0.0,
+        "claims_hash": 11.8,
+        "activation_fold": 13.1,
+        "row_fold": 0.0,
+        "weight_gemv": 3.6,
+        "ligerito": 12.2,
+        "claims_encode": 2.6,
+        "digit_lanes": 9.0,
+        "device_sums": 28.2,
+        "sums_copy": 0.0,
+        "planes": 3.8,
+        "source_tree": 9.4,
+        "append": 9.9,
+        "witness_commit": 0.0,
+        "rounding_proof": 0.0,
+        "witness_open": 0.0,
+        "weight_open": 0.0
+      },
+      "issuer_thread_s_per_reply": {
+        "weight_read": 19.8,
+        "capture_read": 17.0,
+        "base_reconstruction": 64.7,
+        "contractions": 159.5,
+        "openings": 122.7,
+        "encoding": 0.5,
+        "publication": 39.2,
+        "rounding_check": 0.0,
+        "claims_hash": 38.4,
+        "activation_fold": 15.0,
+        "row_fold": 0.0,
+        "weight_gemv": 6.5,
+        "ligerito": 32.9,
+        "claims_encode": 8.0,
+        "digit_lanes": 32.0,
+        "device_sums": 119.5,
+        "sums_copy": 0.0,
+        "planes": 43.9,
+        "source_tree": 19.4,
+        "append": 38.6,
+        "witness_commit": 0.0,
+        "rounding_proof": 0.0,
+        "witness_open": 0.0,
+        "weight_open": 0.0
+      },
+      "verify": {
+        "verdict": "accept",
+        "native_s": 318.22,
+        "wall_s": 332.63,
+        "last": ""
+      },
+      "session_interactive_soundness_bits": 386.16259044325034,
+      "changed_model": {
+        "registry_sha512": "87a7a45e4ff62ffcf9289f59b87ddae127a22a406f6c6085759c299a7ee4b33f18ac76a05fb90fb32de64387044054d55847fc0fa13a1ce873e1b8a3e6fbe790",
+        "raw_k_sha512": "8883b08c2bf15a704464aad41137fbb1056090accf2e505b9cffd876f72cf59fde98635f139afe2a0ef323527ce599bdf25546b85425aff937c9f1b1b5d87cd6",
+        "k_root": "81aa3ab2da652e62218cf95034965f94138d03317db0192068169ee20236570f8c18dd2b3856037aff420c1bc400916c8320fbc74e149f3734421d1acfe15d6f"
+      },
+      "controls": {
+        "changed_output": {
+          "verdict": "reject",
+          "native_s": 0.19,
+          "wall_s": 12.48,
+          "last": "Error: OboroError(\"OBR-VRFY-011\")"
+        },
+        "changed_registry": {
+          "verdict": "reject",
+          "native_s": 216.86,
+          "wall_s": 228.99,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "changed_k": {
+          "verdict": "reject",
+          "native_s": 0.03,
+          "wall_s": 12.27,
+          "last": "Error: OboroError(\"OBR-VRFY-011\")"
+        },
+        "flipped_embedding": {
+          "verdict": "reject",
+          "native_s": 0.16,
+          "wall_s": 12.46,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "flipped_claims": {
+          "verdict": "reject",
+          "native_s": 219.56,
+          "wall_s": 231.93,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "flipped_claims_last_reply": {
+          "verdict": "reject",
+          "native_s": 220.99,
+          "wall_s": 233.31,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "flipped_opening": {
+          "verdict": "reject",
+          "native_s": 217.95,
+          "wall_s": 230.33,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        }
+      },
+      "gates_pass": true,
+      "arm": 3,
+      "checks": {
+        "forward": 24,
+        "negative_controls": 199,
+        "resident": 7,
+        "device_parity": 1,
+        "other_device_tests": 14,
+        "offline": true,
+        "locked": true
+      },
+      "registration_native_s": 87.077357744,
+      "attention_host_fallbacks": 0,
+      "generator_peak_tensor_bytes": 41700063744,
+      "registry_sha512": "93330800c41a3d7c2e17525f45e5233fea702bab629884a327e0f80500e9f3b6c398eb035cd5b717213bcb8a67fd22ce4f0ab261e085a847d62b6a22673b3edb",
+      "native_report_sha512": "66dc4c5f9b6371ca93bd3423a8e88d92d51937c805d1bfeb8d2de23f1a01ce1f3fce8fb9b944e89a42af00d19fd2e0c699ebcec5d80e5d65b08ac2fe9b221428",
+      "native_report_bytes": 50836503,
+      "opening_payload_bytes": 2201311077,
+      "claims_read_bytes": 194673999276,
+      "fresh_openings": 336,
+      "reused_openings": 0,
+      "opening_directory_sha512": "d4a7250d5905d0e0bb10eec566407e98ee4a5157e3f2053d849b419bd7b4817528c10d0b14e0534d2c57c80afd8e2d21ea6ce08fb73427fc7b2ca42325cf2318",
+      "opening_tar_bytes": 2201579520,
+      "label": "A",
+      "identical_replies_to_2042": true,
+      "claims_payload_bytes": 97336999638,
+      "memory": {
+        "samples": 38,
+        "first_utc": "2026-12-13T13:35:25.415Z",
+        "last_utc": "2026-12-13T13:37:16.436Z",
+        "max_gap_s": 3.006,
+        "max_sample_mib": 70847
+      },
+      "early_claims_done_s": 32.75,
+      "generation_sampled": {
+        "cpu_s": 424.3,
+        "busy_cpus": 11.45,
+        "max_dirty_gb": 27.96
+      },
+      "issuance_sampled": {
+        "cpu_s": 483.8,
+        "busy_cpus": 7.11,
+        "max_dirty_gb": 37.07
+      },
+      "issuer_counter_sum_cpu_s_per_reply": 103.696,
+      "issuer_packing_cpu_s_per_reply": 39.857,
+      "preparation_residual_s": 0.18,
+      "tail_sampled": {
+        "wall_s": 29.013,
+        "cpu_s": 1.957,
+        "dirty_bytes_at_start": 32552861696,
+        "dirty_bytes_at_end": 331284480
+      },
+      "issue_plus_sync_s": 68.52
     }
-  ]
+  ],
+  "comparison": {
+    "entry_sha256": "4486afa476d252f8506a670c99115f6b6c114a5660ba987e5f1a8e342914b020",
+    "slurm_wrapper_sha256": "c3cf6b61df3e0d823c5d75a4f5acdf30a7f2f1d724f58c49ebed01414dc3aba4",
+    "order": "ABBA",
+    "paired_arms": [
+      [
+        0,
+        1
+      ],
+      [
+        3,
+        2
+      ]
+    ],
+    "prove_prediction_reduction_pct": 10,
+    "medians": {
+      "A": {
+        "generation_s": 37.53,
+        "preparation_residual_s": 0.2,
+        "issue_s": 55.3,
+        "durability_s": 15.025,
+        "prove_s": 108.055,
+        "co9_gpu_s_per_reply": 21.611,
+        "verify_wall_s": 334.29,
+        "tail_sampled_wall_s": 29.0135,
+        "issue_plus_sync_s": 70.325
+      },
+      "B": {
+        "generation_s": 36.54,
+        "preparation_residual_s": 0.24,
+        "issue_s": 53.17,
+        "durability_s": 15.11,
+        "prove_s": 105.06,
+        "co9_gpu_s_per_reply": 21.012,
+        "verify_wall_s": 337.445,
+        "tail_sampled_wall_s": 24.0105,
+        "issue_plus_sync_s": 68.28
+      }
+    },
+    "prove_reduction_pct": 2.7717,
+    "paired_reductions_pct": [
+      3.3131,
+      2.2243
+    ],
+    "outcome": "Both pairs favored eight workers. The smaller prove time did not reach the 10% prediction. Issuance plus final sync fell 4.25 s in the first pair and rose 0.16 s in reverse order. Generation was 2.65 s faster in the reverse pair. Two pairs on shared storage do not establish the size of the gain elsewhere."
+  },
+  "status": "COMPLETED",
+  "elapsed_s": 6488,
+  "exit_code": "0:0",
+  "plan_commit": "61fae926f5b2eb6d9526f03241ea21aacb0a8289"
 }
