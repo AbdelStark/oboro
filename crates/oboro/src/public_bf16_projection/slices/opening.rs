@@ -17,6 +17,18 @@ pub struct Cohort<'a> {
 /// BF16 outputs in reply, cohort, position, row order.
 pub type TileOutputs = Vec<Vec<Vec<Vec<u16>>>>;
 
+struct BoundCohort<'a> {
+    cohort: &'a Cohort<'a>,
+    digest: [u8; 64],
+    positions: Vec<F>,
+}
+
+struct PartialFold {
+    value: F,
+    accumulators: Vec<[i64; 16]>,
+    rows: Vec<Vec<Vec<u16>>>,
+}
+
 struct Fold {
     transcript: Transcript512,
     lo: Vec<F>,
@@ -55,11 +67,11 @@ fn accumulate(inputs: &mut [[i64; 16]], factors: &[i16], weight: F) {
 }
 
 impl RegisteredTile<'_> {
-    fn absorb(
+    fn absorb<'a>(
         &self,
-        replies: &[&[Cohort<'_>]],
+        replies: &[&'a [Cohort<'a>]],
         limits: &WireLimits,
-    ) -> Result<(Transcript512, Vec<[u8; 64]>), OboroError> {
+    ) -> Result<(Transcript512, Vec<BoundCohort<'a>>), OboroError> {
         if !(1..=MAX_SESSION_REPLIES.min(usize::from(limits.max_batch_size)))
             .contains(&replies.len())
             || replies
@@ -86,7 +98,7 @@ impl RegisteredTile<'_> {
         tr.absorb_phase1_root(b"registered-digit-codeword", &self.anchor.root)?;
         tr.absorb_digest(b"norm-catalog", &self.pin)?;
         tr.absorb_u64(b"session-replies", replies.len() as u64)?;
-        let mut digests = Vec::new();
+        let mut bound = Vec::new();
         for reply in replies {
             tr.absorb_u64(b"reply-cohorts", reply.len() as u64)?;
             for c in *reply {
@@ -109,10 +121,55 @@ impl RegisteredTile<'_> {
                 let hash = sha512(c.frame);
                 tr.absorb_digest(b"joint-context", &context)?;
                 tr.absorb_digest(b"joint-claims", &hash)?;
-                digests.push(hash);
+                bound.push(BoundCohort {
+                    cohort: c,
+                    digest: hash,
+                    positions: Vec::with_capacity(c.activations.len()),
+                });
             }
         }
-        Ok((tr, digests))
+        Ok((tr, bound))
+    }
+
+    fn fold_cohorts(
+        &self,
+        chunk: &[BoundCohort<'_>],
+        alpha: &[[u32; 16]],
+        z: F,
+        limits: &WireLimits,
+    ) -> Result<PartialFold, OboroError> {
+        let a = self.anchor;
+        let mut value = F::ZERO;
+        let mut accumulators = vec![[0i64; 16]; a.k * a.weight_grid.len()];
+        let mut rows = Vec::with_capacity(chunk.len());
+        for item in chunk {
+            let c = item.cohort;
+            if item.digest != sha512(c.frame) {
+                return Err(invalid("sliced claims changed after absorption"));
+            }
+            let mut cohort = Vec::with_capacity(c.activations.len());
+            self.decode(c.activations, c.frame, limits, |plan, sums, words| {
+                let mut scalar = item.positions[cohort.len()];
+                let groups = plan.groups().len();
+                if !(1..=MAX_GROUPS).contains(&groups) {
+                    return Err(invalid("slice group count exceeds the signed fold budget"));
+                }
+                let (v, _) = joint::fold_rows_with_max(alpha, sums, groups);
+                for (group, sum) in plan.groups().zip(v) {
+                    value += scalar * sum;
+                    accumulate(&mut accumulators, group, scalar);
+                    scalar *= z;
+                }
+                cohort.push(words);
+                Ok(())
+            })?;
+            rows.push(cohort);
+        }
+        Ok(PartialFold {
+            value,
+            accumulators,
+            rows,
+        })
     }
 
     fn fold(
@@ -120,7 +177,7 @@ impl RegisteredTile<'_> {
         replies: &[&[Cohort<'_>]],
         limits: &WireLimits,
     ) -> Result<(Fold, TileOutputs), OboroError> {
-        let (mut transcript, digests) = self.absorb(replies, limits)?;
+        let (mut transcript, mut bound) = self.absorb(replies, limits)?;
         let a = self.anchor;
         // Every public frame and input is bound before the first squeeze.
         let lo = equality(&mut transcript, a.low_output_bits, b"low-output-coordinate")?;
@@ -135,42 +192,51 @@ impl RegisteredTile<'_> {
             .take(a.rows)
             .map(|w| w.to_m31_limbs().map(M31::value))
             .collect();
-        let mut value = F::ZERO;
-        let mut accumulators = vec![[0i64; 16]; a.k * a.weight_grid.len()];
-        let mut outputs = Vec::new();
+        // Only global position zero has coefficient one. Keep the
+        // linear transcript on this thread, including across replies.
         let mut first = true;
-        let mut hashes = digests.iter();
-        for reply in replies {
-            let mut rows = Vec::new();
-            for c in *reply {
-                if hashes.next() != Some(&sha512(c.frame)) {
-                    return Err(invalid("sliced claims changed after absorption"));
-                }
-                let mut cohort = Vec::new();
-                self.decode(c.activations, c.frame, limits, |plan, sums, words| {
-                    let mut scalar = if first {
-                        first = false;
-                        F::ONE
-                    } else {
-                        transcript.squeeze_ext(ChallengePhase::Sumcheck, b"position")?
-                    };
-                    let groups = plan.groups().len();
-                    if !(1..=MAX_GROUPS).contains(&groups) {
-                        return Err(invalid("slice group count exceeds the signed fold budget"));
-                    }
-                    let (v, _) = joint::fold_rows_with_max(&alpha, sums, groups);
-                    for (group, sum) in plan.groups().zip(v) {
-                        value += scalar * sum;
-                        accumulate(&mut accumulators, group, scalar);
-                        scalar *= z;
-                    }
-                    cohort.push(words);
-                    Ok(())
-                })?;
-                rows.push(cohort);
+        for item in &mut bound {
+            for _ in item.cohort.activations {
+                item.positions.push(if first {
+                    first = false;
+                    F::ONE
+                } else {
+                    transcript.squeeze_ext(ChallengePhase::Sumcheck, b"position")?
+                });
             }
-            outputs.push(rows);
         }
+
+        // Each worker needs at most 8 * 16384 * 128 B of accumulators.
+        let workers = if cfg!(feature = "parallel-reply") && bound.len() > 1 {
+            std::thread::available_parallelism().map_or(1, |n| n.get().min(4))
+        } else {
+            1
+        };
+        let mut parts = joint::ordered_chunks(&bound, workers, |chunk| {
+            self.fold_cohorts(chunk, &alpha, z, limits)
+        })?
+        .into_iter();
+        let PartialFold {
+            mut value,
+            mut accumulators,
+            mut rows,
+        } = parts.next().expect("nonempty session");
+        for part in parts {
+            value += part.value;
+            // Each position occurs once, so the global i64 bound
+            // also applies to every partial sum of disjoint chunks.
+            for (dst, src) in accumulators.iter_mut().zip(part.accumulators) {
+                for (limb, term) in dst.iter_mut().zip(src) {
+                    *limb += term;
+                }
+            }
+            rows.extend(part.rows);
+        }
+        let mut rows = rows.into_iter();
+        let outputs = replies
+            .iter()
+            .map(|reply| rows.by_ref().take(reply.len()).collect())
+            .collect();
         let inputs = accumulators
             .chunks_exact(a.k)
             .map(|row| {

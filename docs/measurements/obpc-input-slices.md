@@ -11,9 +11,12 @@ committing the frame.
 On eight tiles of request 00, the sliced claims and their openings
 took **328 MB** against **494 MB** for the original diagonals.
 In job 2095 the CPU verifier took **11.43 s** for slices and
-**6.16 s** for diagonals in configuration C. At the shorter
-32-position prefix, opening size limited the combined saving to
-[7.33%](#independent-enrollment) across all 336 tiles.
+**6.16 s** for diagonals in configuration C. A later
+[four-worker comparison](#verifying-the-same-openings-with-four-workers)
+cut sliced verification from **11.57 s** to **3.85 s** on the same
+eight archived tiles. With only 32 positions per tile, openings
+limited the combined size saving to [7.33%](#independent-enrollment)
+across all 336 tiles.
 
 [OBORO-RFC-0021](../rfcs/RFC-0021-public-input-slices.md) specifies
 the experimental relation. The public schedule and products disclose
@@ -221,3 +224,44 @@ sides. It reads the original frame in `diagonal-scope/all/` and the
 stored slice in `diagonal-scope/selected/` without reissuing either.
 The receiver compares both outputs word for word, runs the mutation
 checks and prints the digest of the little-endian BF16 words.
+
+## Verifying the same openings with four workers
+
+[CPU job 2108](obpc-input-slices-fold-cpu-2108.json) replayed the
+16 openings from job 2104 on a Xeon Platinum 8480CL. No GPU was
+allocated. Each tile ran in a new process. The two times below
+cover decoding and verifying eight tiles. They exclude the output
+comparison and mutation checks. Peak memory covers the whole
+process, including the checks for both formats.
+
+| Build | Diagonal verifier | Slice verifier | Peak RSS |
+| --- | ---: | ---: | ---: |
+| A · previous, parallel-reply | 3.334 s | 11.567 s | 596.3 MiB |
+| B · current, parallel-reply | 3.329 s | 3.850 s | 622.0 MiB |
+| C · current, serial | 6.201 s | 11.483 s | 581.1 MiB |
+| D · previous, serial | 6.165 s | 11.472 s | 577.6 MiB |
+
+We ran A B C D D C B A and took the mean of the two times for
+each build. Both A and B already used up to eight workers on the
+diagonal verifier. B used up to four workers on the slice verifier.
+This cut its time by **66.72%**. The serial versions differed by
+0.10%. All 64 pairs matched the saved outputs and rejected all
+640 mutations. These runs measure a receiver with spare cores.
+They give no timing for a full session or a concurrent issuer.
+
+To use B on the current tree, add `parallel-reply,simd-sha512` to
+the verifier-only feature list in the example above. The caller
+binds every frame and activation, then assigns all coefficients in
+order on a single transcript. Workers recheck frame hashes and
+decode contiguous groups. They return their sums and outputs in
+input order. The receiver releases those words only after the
+opening verifies. A single group always uses the serial path.
+
+With two or four workers, positions 0 and 4 start separate chunks
+of an eight-position test. With three workers, positions 0 and 3
+start separate chunks of a seven-position test. In `nc30_21`,
+opposite unit errors at these positions preserve the rounded words.
+Restarting coefficients at one in each chunk would let the errors
+cancel. The test checks the original proof and an attempt to issue
+a new one. It also checks the digest of a proof from the original
+serial code under fixed test salts.
