@@ -1,3 +1,4 @@
+//! Pass --selected first to read the public selector frames instead of the oracle.
 //! Pair the original OBPC and proposed OBPX claims on one public tile.
 //! Build once with proving, once with verifier-only. Read the registration
 //! pins from the registrar's output through the caller, never from proofs.
@@ -43,7 +44,7 @@ struct Fixture {
     request: [u8; 64],
 }
 impl Fixture {
-    fn load(registry: [u8; 64], slot: usize, offset: usize, dir: PathBuf) -> Self {
+    fn load(registry: [u8; 64], slot: usize, offset: usize, dir: PathBuf, claims: &Path) -> Self {
         let r = ModelRegistry::decode(&fs::read("embedding-archives/prior.bin").unwrap(), registry)
             .unwrap();
         let mut at = 0;
@@ -67,7 +68,7 @@ impl Fixture {
             .map(|row| row.to_vec())
             .collect();
         let original = fs::read(src.join(format!("{name}.obpr"))).unwrap();
-        let sliced = fs::read(format!("diagonal-scope/replay/{name}.obpx")).unwrap();
+        let sliced = fs::read(claims.join(format!("{name}.obpx"))).unwrap();
         let mut metadata = b"OBORO-32-public-slice-check-v1".to_vec();
         metadata.extend(registry);
         metadata.extend(sha512(&fs::read("gen/00/request.bin").unwrap()));
@@ -298,7 +299,11 @@ fn verify(x: &Fixture, id: [u8; 64], catalog_pin: [u8; 64]) {
 }
 
 fn main() {
-    let args: Vec<_> = std::env::args().skip(1).collect();
+    let argv: Vec<_> = std::env::args().skip(1).collect();
+    let (claims, args) = match argv.split_first() {
+        Some((flag, rest)) if flag == "--selected" => (Path::new("diagonal-scope/selected"), rest),
+        _ => (Path::new("diagonal-scope/replay"), argv.as_slice()),
+    };
     assert_eq!(args.len(),if cfg!(feature="proving"){4}else{6},
         "expected prior registry SHA-512, slot, offset, fresh directory and (receiver only) independently pinned OBPA and OBNX hashes");
     let x = Fixture::load(
@@ -306,6 +311,7 @@ fn main() {
         args[1].parse().unwrap(),
         args[2].parse().unwrap(),
         PathBuf::from(&args[3]),
+        claims,
     );
     #[cfg(feature = "proving")]
     issue(&x);

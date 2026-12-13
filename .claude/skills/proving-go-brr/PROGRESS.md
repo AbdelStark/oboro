@@ -1561,3 +1561,19 @@ a nonzero residual bound. The endpoint test rejects the provisional
 zero. An explicit complete frame reproduces the exact dot. All
 eleven nc30 controls passed and the arithmetic tests passed on
 Rust 1.80 and 1.95. Keep 19 margin bits for the other 326 tiles.
+
+### 2026-12-13 · Separate complete selection from rework
+
+Review identified two measurement ambiguities. A direct choice of
+complete diagonals has one attempt. A failed balanced candidate
+followed by complete diagonals has two. Record the final mode and
+attempt count separately. The byte-product counter already charges
+all attempts. Twelve arithmetic tests passed on Rust 1.80 and 1.95,
+including the eight-plane, K = 16,384 direct-choice example.
+
+The proof and reader scripts now take --selected to use the new
+frames. Without that switch they still exercise the oracle frames.
+Keep the measurements separate. Recheck the verifier-only word
+hash across all selected frames. For proof sampling include the
+four prior shapes and any layer-zero tile that needed a second
+contraction.

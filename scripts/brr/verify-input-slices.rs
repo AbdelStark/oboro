@@ -123,7 +123,7 @@ fn main() {
     } else {
         fs::read_to_string(source).unwrap()
     };
-    let mut choices=String::from("slot offset pos cut groups packed_count attempts retry charged_lanes sparse_lanes dense_lanes widths\n");
+    let mut choices=String::from("slot offset pos cut groups packed_count attempts complete charged_lanes sparse_lanes dense_lanes widths\n");
     assert!(args.next().is_none());
     let mut schedule = schedule.lines().skip(1).filter(|line| {
         let slot = line
@@ -273,8 +273,10 @@ fn main() {
                     }
                     let sparse = grid.len() * nonzero.into_iter().filter(|x| *x).count();
                     let dense = grid.len() * xg.len();
-                    let retry = usize::from(schedule.is_none());
-                    writeln!(choices,"{slot} {start} {p} {cut} {g} {size} {attempts} {retry} {charged} {sparse} {dense} {widths}").unwrap();
+                    // An unavailable proposal uses one complete contraction.
+                    // A retry is identified by attempts == 2, independently.
+                    let complete = usize::from(schedule.is_none());
+                    writeln!(choices,"{slot} {start} {p} {cut} {g} {size} {attempts} {complete} {charged} {sparse} {dense} {widths}").unwrap();
                 }
                 count += size;
                 output.extend(actual.iter().flat_map(|x| x.to_le_bytes()));

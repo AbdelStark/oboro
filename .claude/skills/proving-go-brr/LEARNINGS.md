@@ -529,3 +529,10 @@ nondecreasing in b, including ties. All three norm bounds inherit
 that property. Search them with integer comparisons. A candidate
 that misses the desired rounding cell can require a second
 contraction. Never report only the products in the final frame.
+
+### Separate the decision to use complete diagonals from a second pass
+
+The zero-width mode identifies the final representation. Count
+extra contractions by summing attempts minus one. Pass --selected
+to both the proof writer and reader when replaying the selector's
+results. The original replay directory contains only oracle frames.

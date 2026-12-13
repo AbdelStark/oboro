@@ -1,3 +1,4 @@
+//! Pass --selected first to read the public selector frames instead of the oracle.
 //! Verifier-only differential for OBORO-RFC-0021, with no weight access.
 //! Compare the words derived from public frames. No opening is verified here.
 use oboro::core::{sha512, WireLimits};
@@ -19,7 +20,11 @@ fn hex(bytes: &[u8]) -> String {
     out
 }
 fn main() {
-    let args: Vec<_> = std::env::args().skip(1).collect();
+    let argv: Vec<_> = std::env::args().skip(1).collect();
+    let (claims, args) = match argv.split_first() {
+        Some((flag, rest)) if flag == "--selected" => (Path::new("diagonal-scope/selected"), rest),
+        _ => (Path::new("diagonal-scope/replay"), argv.as_slice()),
+    };
     assert_eq!(
         args.len(),
         2,
@@ -61,7 +66,7 @@ fn main() {
                 (registry.digest(), slot as u32, offset as u32)
             );
             let name = format!("{slot:03}-{offset:06}");
-            let claims = fs::read(dst.join(format!("{name}.obpx"))).unwrap();
+            let claims = fs::read(claims.join(format!("{name}.obpx"))).unwrap();
             let original = fs::read(src.join(format!("{name}.obpr"))).unwrap();
             assert!(anchor.claims_reader(&claims, &limits).is_err());
             assert!(tile

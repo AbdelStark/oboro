@@ -255,3 +255,29 @@ fn all_accepted_intervals_match_independent_dots() {
     }
     assert!(accepted > 48 && ambiguous > 0);
 }
+
+#[test]
+fn no_schedule_requests_complete_diagonals_before_the_first_contraction() {
+    // All eight planes attain their maximum norm, on distinct rows.
+    let k = 16_384;
+    let mut weights = vec![0u16; k * 8];
+    for (i, row) in weights.chunks_exact_mut(k).enumerate() {
+        // 127 * 2^(7i-55) has significand 254 and exponent 7i-49.
+        row.fill(pow2(7 * i as i32 - 49) | 126);
+    }
+    let grid = Bf16DigitGrid::from_words(&weights).unwrap();
+    let norms = PlaneNorm::from_tile(grid, &weights, k).unwrap();
+    assert_eq!(norms.len(), 8);
+    assert!(norms.iter().all(|n| n.one == 127 * k as u32));
+    let mut x = vec![0xbf80; k];
+    x[0] = 0x8000 | pow2(-55);
+    assert!(SliceSchedule::suggest(grid, &norms, &x, 8)
+        .unwrap()
+        .is_none());
+    let full = InputSlices::diagonals(grid, &x).unwrap();
+    let sums = product(&full, grid, &weights, k);
+    let output = full.unverified_outputs(8, &sums).unwrap();
+    for (row, &y) in weights.chunks_exact(k).zip(&output) {
+        assert_eq!(y, bf16_dot(row, &x).unwrap().bits);
+    }
+}
