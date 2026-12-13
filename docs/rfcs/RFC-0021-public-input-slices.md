@@ -11,10 +11,11 @@ speedup depends on the cost of those operations.
 This profile reveals the schedule and the claims. Exclude confidential
 inference, private inputs, MoE, and asynchronous batching. Keep the
 existing public embedding, authentication, causal graph, complete logits
-and greedy feedback checks. Preflight every schedule before issuing the
-session. If an honest input has no admissible schedule, return unsupported
-or choose the existing protocol for the whole session before issuance.
-A failed verification can never trigger a retry under a different profile.
+and greedy feedback checks. Outside the supported grid and tile sizes,
+return unsupported or select the existing protocol for the whole session
+before issuance. Within them the issuer can always choose complete
+diagonals at any position before committing that position's frame.
+A failed verification never triggers a retry under a different profile.
 
 ## Authenticated integers
 
@@ -63,7 +64,7 @@ give a geometric factor below 4/3 for the reconstructed center, whose
 magnitude is below 2^125. Use checked u128 norm arithmetic, signed i128
 centers and the exact BF16 accumulator. Reject overflow before rounding.
 
-### A limit on completeness
+### Exact alternative for unsupported slices
 
 Take 1,024 copies of each activation −2^(j−55) for j in 0–6 and
 49–55. Use eight constant rows 127 × 2^(7i−55) for i in 0–7 and one zero
@@ -73,6 +74,16 @@ At cut zero each bit 0–104 occurs at least 1,024 times across the planes.
 Some group must cover at least 13 occupied bits. Its norm bound plus
 the largest honest magnitude is at least 9/8 × 127 × 1024 × 8191 =
 1,198,376,064, above HALF_M31. Every input is finite.
+
+For this case retain the existing signed radix-128 input digits x. Use
+`a[i,g,k] = x[g−i,k]` with zero outside the input grid. The d + dx − 1
+products D are the original diagonals. At most two digit pairs per k
+contribute to any one diagonal. Check each reported magnitude against
+2 K × 127² and call `check_integer_span` on 4 K × 127² ≤ 1,057,030,144.
+Reconstruct all diagonals using the existing wide accumulator, including
+the possible shift of 98. The i128 center limit above applies only to
+balanced slices. Both modes use the same sumcheck and registered opening.
+This avoids a second pass over every position to select the protocol.
 
 ## One registered opening
 
@@ -112,10 +123,11 @@ Evaluate interpolation at nodes without dividing by zero.
 
 A false fixed claim gives a nonzero polynomial in the position, row and
 group challenges by independence of the equality basis and distinct
-group powers. Its total degree is at most `row_bits + 7 + 1`. Unless it
+group powers. With at most 15 groups its total degree is at most
+`row_bits + 14 + 1`. Unless it
 vanishes, a passing sum requires a false G, caught at r except with
 probability at most `2(d−1)/|F|`. For 336 tiles the combined algebraic
-charge is at most `336 × 35 / (2^31−1)^16 < 2^-482`. Charge each tile
+charge is at most `336 × 42 / (2^31−1)^16 < 2^-482`. Charge each tile
 through `composed_recursive_error` with both terms, round upward and
 enforce the 360-bit union floor under strict Policy 3, `e < D/3`. This
 degree fits the existing 38-input-plane allowance. This is an interactive
@@ -129,15 +141,19 @@ bytes and exact little-endian u64 payload lengths. `OBNX` contains the
 registry SHA-512 then one (u8, u32, u32) triple per tile and plane in
 registry order. `OBPX` carries each cohort position in order as u8 cut,
 u8 group count, one u8 per width, then the canonical OBPC v3 block
-encoding of the row-by-group matrix. `OBXO` carries exactly 2d−1
+encoding of the row-by-group matrix. The pair (0, 0) means complete
+diagonals with no width bytes. Derive their count from the grids.
+Reject a nonzero cut with zero groups. Never reinterpret an invalid slice
+as a complete diagonal. `OBXO` carries exactly 2d−1
 canonical Ext16M31 words (at most 960 bytes), then the compact recursive
 opening. Deduct all overhead from both wire and restored budgets before
 allocation. Cap each frame at the smaller of 32 MiB and the caller limit.
-Reject missing, extra, reordered, mixed and noncanonical data. No graph
+Reject missing, extra, reordered, cross-profile and noncanonical data. No graph
 result escapes before every opening verifies.
 
 Test changed norms, unsafe spans, i32::MIN, ±p, incomplete digits,
-ambiguous rounding, d = 1, swapped positions, post-challenge changes,
+ambiguous rounding, d = 1, mode substitution, swapped positions,
+post-challenge changes,
 opposite unit shifts on the first positions of two cohorts with the same
 rounded outputs, sum-preserving changes to G and real opening tampering.
 The existing public and private formats remain unchanged.
