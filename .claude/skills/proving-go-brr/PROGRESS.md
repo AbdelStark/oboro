@@ -3081,3 +3081,15 @@ and all 31,688,448 outputs. Each independent platform checked
 16 further substitutions across registrations. No session
 score. Keep the streamed APIs and the paired measurement.
 Do not promote this selector to the session path.
+
+### 2026-12-13 · Run the CUDA host checks on Darwin
+
+Full local CI on 519ac8e failed in the CUDA target compilation
+test and in two C++ simulators. The three failures reproduced
+on unmodified main at 9891be8. Darwin lacks the Linux
+`io_uring` header and POSIX pthread barriers. Apply the same
+host-only support already used for resident GKR. Predict that
+the three failing checks and all the tests under both class
+setups will run on Darwin with zero new skips. Keep the actual
+Linux driver compilation and native pthreads on Linux. No
+protocol, CUDA kernel or benchmark change.
