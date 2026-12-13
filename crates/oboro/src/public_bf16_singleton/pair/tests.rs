@@ -663,3 +663,113 @@ fn cpu_projection_matches_integer_dots_at_ties_cancellation_and_extremes() {
         }
     }
 }
+
+#[test]
+#[ignore = "CPU diagnostic with synthetic positions at the registered dense dimensions"]
+fn trace_lane_timing() {
+    struct Synthetic;
+    impl SingletonSource for Synthetic {
+        type Error = NativeFpError;
+        fn embedding(&mut self, token: u32) -> Result<Vec<u16>, Self::Error> {
+            Ok(row(4096, token as usize))
+        }
+        fn norm(&mut self, _: NormRole) -> Result<Vec<u16>, Self::Error> {
+            Ok(vec![0x3f80; 4096])
+        }
+        fn project(
+            &mut self,
+            role: ProjectionRole,
+            x: &[u16],
+            outputs: usize,
+        ) -> Result<Vec<u16>, Self::Error> {
+            use ProjectionRole::*;
+            let shift = match role {
+                Query(i) => 3 * i + 4,
+                Key(i) => 5 * i + 2,
+                Value(i) => 9 * i + 3,
+                AttentionOutput(i) => i + 1,
+                Gate(i) => i + 5,
+                Up(i) => i + 9,
+                Down(i) => i + 4,
+                Head => 1,
+            };
+            Ok((0..outputs).map(|i| x[(i + shift) % x.len()]).collect())
+        }
+    }
+    impl ReplaySource for Synthetic {}
+    fn row(n: usize, seed: usize) -> Vec<u16> {
+        let mut v = (seed as u32).wrapping_add(1).wrapping_mul(0x9e3779b9);
+        (0..n)
+            .map(|_| {
+                v ^= v << 13;
+                v ^= v >> 17;
+                v ^= v << 5;
+                ((v >> 16) as u16 & 0x807f) | 0x3e00
+            })
+            .collect()
+    }
+    let variant = std::env::var("TRACE_MODE").unwrap();
+    let shape = SingletonShape::from_blueprint(&oboro_ir::llama3_1_8b()).unwrap();
+    assert_eq!(shape.layers, 32);
+    assert_eq!(shape.width, 4096);
+    assert_eq!(shape.kv_heads * shape.head_width, 1024);
+    let mut r = ReplaySequence::new(&shape, EPS).unwrap();
+    let native = r.traces.is_some();
+    match variant.as_str() {
+        "A" => r.traces = None,
+        "B" => assert!(native),
+        "F" => r.traces = Some(Default::default()),
+        _ => panic!(),
+    }
+    let mut hashes = oboro_core::Sha512::new();
+    let mut costs = Vec::new();
+    let mut capacity = 0;
+    let mut bytes = 0;
+    let mut max_len = 0;
+    let mut max_stored = 0;
+    for p in [0, 1, 2, 31, 32, 127, 128, 255, 511, 512, 767, 1022] {
+        while r.graph.tokens.len() < p {
+            let at = r.graph.tokens.len();
+            for (layer, h) in r.graph.history.iter_mut().enumerate() {
+                let k = 2 * (at * shape.layers + layer);
+                h.push(&KeyValue {
+                    key: row(1024, k),
+                    value: row(1024, k + 1),
+                });
+            }
+            r.graph.tokens.push((at % 123) as u32);
+        }
+        assert_eq!(r.graph.tokens.len(), p);
+        assert!(r.graph.history.iter().all(|l| l.len() == p));
+        let t = std::time::Instant::now();
+        let reply = r.append((p % 123) as u32, &mut Synthetic).unwrap();
+        costs.push(t.elapsed().as_micros());
+        assert_eq!(reply.blocks.len(), 32);
+        hashes.update(&reply.token_id.to_le_bytes());
+        for v in reply.logits {
+            hashes.update(&v.to_le_bytes())
+        }
+        for b in reply.blocks {
+            hashes.update(&(b.layer as u64).to_le_bytes());
+            hashes.update(&b.trace_sha512);
+            hashes.update(&b.state_sha512);
+        }
+        if let Some(traces) = r.traces.as_ref() {
+            max_len = max_len.max(traces[0].len());
+            max_stored = max_stored.max(traces.iter().map(Vec::len).sum::<usize>());
+            assert!(traces.iter().all(|t| t.len() == traces[0].len()));
+            bytes += traces[0].len() * 32;
+            capacity = capacity.max(traces.iter().map(Vec::capacity).sum::<usize>());
+        }
+    }
+    let mut image = Vec::new();
+    r.graph.encode_kv(&mut image);
+    hashes.update(&image);
+    let digest: String = hashes
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let total: u128 = costs.iter().sum();
+    println!("lane_replay {variant} {native} {total} {bytes} {capacity} {max_len} {max_stored} {digest} {costs:?}");
+}
