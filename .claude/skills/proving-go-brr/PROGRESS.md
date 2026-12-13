@@ -1309,3 +1309,33 @@ a local baseline. The failed run supplies no comparable prove time.
 Encoding and digit preparation used 81.8 of 175.3 summed
 worker CPU-seconds per reply. Check how much of this cost lies on
 the critical path by timing the complete session again.
+
+### 2026-12-13 · How many diagonal bytes could a different proof save?
+
+Job 2062 arms 0 and 1 delivered about 99.63 GB each. In the first
+two runs the node's dirty-page counter drained by roughly 1.1 GB/s
+after most issuer CPU work finished. This is a node-wide proxy, not
+a Ceph throughput measurement. At 1.1 GB/s, 97.34 GB of diagonals
+alone would take 88.5 seconds, even with no other traffic. Reaching
+10× the historical CO-9 rate requires the **entire** prove stage in
+73.625 s. A better host encoder alone cannot close a storage gap of
+that size if this rate holds.
+
+Before changing a wire or an opening, measure the opportunity on
+the ten frozen layer-zero frames and 32 positions of request 00.
+First bound adjacent groups of radix-128 coefficients with the
+registered weight digits and public activation digits. Use integer
+Cauchy–Schwarz bounds and enforce twice the symmetric bound at
+HALF_M31. Compare the smallest payload for such groups with a
+deliberately optimistic calculation using the observed values
+alone. Independently bound what low digits could be omitted if
+the entire interval still yields one exact rounded BF16 value.
+Require the integer reconstruction or both interval endpoints to
+match at every checked output. No observed maximum authorizes a
+proof, and no truncation is allowed in the implementation.
+
+Predict less than 20% savings from safe contiguous grouping alone.
+A 30% reduction on this layer would warrant designing a new opening
+and checking it across roles. The probe changes no production code
+and gives no verification or performance result.
+DerivedRoofline, measured_hardware_claims_permitted=false.
