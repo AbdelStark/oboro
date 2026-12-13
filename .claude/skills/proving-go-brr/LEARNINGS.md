@@ -536,3 +536,12 @@ The zero-width mode identifies the final representation. Count
 extra contractions by summing attempts minus one. Pass --selected
 to both the proof writer and reader when replaying the selector's
 results. The original replay directory contains only oracle frames.
+
+### 2026-12-13 · Count each attempt and each opening
+
+On 326 held-out tiles, the public selector cut frame bytes by 33.475%
+with 1.198% rework. The unit is a position within a tile. A retry
+affects every output row there. Count all attempted byte products.
+The number of published complete schedules alone cannot tell how
+many retries occurred. Include the opening at the same grouping as
+the intended application before predicting a wire reduction.

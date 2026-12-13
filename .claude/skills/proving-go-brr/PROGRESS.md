@@ -1577,3 +1577,30 @@ Keep the measurements separate. Recheck the verifier-only word
 hash across all selected frames. For proof sampling include the
 four prior shapes and any layer-zero tile that needed a second
 contraction.
+
+### 2026-12-13 · Check the frozen schedule selector on the other 326 tiles
+
+| Sample | Choices | Second contractions | OBPC bytes | OBPX bytes | Saved | Charged products vs dense |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Layer zero | 320 | 6 | 19,118,803 | 11,894,761 | 37.785% | 88.669% |
+| Remaining layers and head | 10,432 | 125 | 593,825,367 | 395,041,647 | 33.475% | 92.270% |
+| All public prefill tiles | 10,752 | 131 | 612,944,170 | 406,936,408 | 33.610% | 92.153% |
+
+All three thresholds passed. The second-contraction rate on the
+held-out tiles was 1.198%. Both attempts count. No position went
+directly to complete diagonals. All 48,144,384 words matched with
+the verifier-only reader. Both wrong-format substitutions failed
+on all 336 tiles.
+
+The eight preselected or retrying tile pairs cover 958,464 words.
+Including one standalone opening per frame reduced the total from
+63,818,838 to 59,095,669 bytes, 7.401%. Their 48 mutations failed.
+A second verifier-only pass with no model directory confirmed the
+pairs. The [CPU record](../../../docs/measurements/obpc-input-slices-selector-cpu.json)
+separates this sample from the earlier oracle schedules. All eleven
+Linux checks passed on d88b68c in 750 s.
+
+The selector worked on these 32 prefill positions. The next question
+is whether the proof cost can be amortized over many groups under a
+single anchor. Do not extrapolate these data to decode, private
+inference or the full prover clock.
