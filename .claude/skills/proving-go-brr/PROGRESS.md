@@ -3201,3 +3201,25 @@ verified diagonal products, use fresh openings, check all 256
 frames and output digests and compare peak memory. A win here
 still needs a device comparison with complete diagonals including
 D2H and host packing before any public session decision.
+
+#### Cost of retaining missing coefficients
+
+| M4 Max, eight public tiles | Pack | Open | Combined | Peak process |
+| --- | ---: | ---: | ---: | ---: |
+| 98822dd, recompute | 2.797 s | 18.782 s | 21.578 s | 3,785.2 MiB |
+| 585bf06, retain | 3.111 s | 9.725 s | 12.836 s | 3,880.6 MiB |
+
+The [four CPU runs](../../../docs/measurements/obpc-grouped-diagonals.md#retaining-the-missing-diagonal-values)
+beat the 30% prediction in both orders (36.36% and 43.96%).
+The median saving was 40.51% with 95.4 MiB more peak memory.
+All 256 frames per run were identical to the earlier encoding.
+The unchanged receiver checked 31,688,448 words per run, 64
+fresh openings in total and 320 rejections. NC31.6 changes an
+internal integer while keeping all claim bytes fixed. The
+resulting new opening failed as required.
+
+This removes the second projection. The opening still has to
+fold every retained integer. The control varied by four seconds.
+The next comparison should start both paths from the same
+weights and inputs on an H100, including device transfer and
+packing. The public session and CO-9 score stay unchanged.
