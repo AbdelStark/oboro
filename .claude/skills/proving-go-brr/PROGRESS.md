@@ -3223,3 +3223,38 @@ fold every retained integer. The control varied by four seconds.
 The next comparison should start both paths from the same
 weights and inputs on an H100, including device transfer and
 packing. The public session and CO-9 score stay unchanged.
+
+### 2026-12-13 · Price the retained groups from the same resident weights
+
+The most recent full profile is still job 2115. In GPU-s per
+reply it spent 7.308 generating, 0.048 preparing, 10.634
+issuing and 3.022 finishing publication. With the other clocks
+fixed, eliminating issuance and final sync would buy at most
+2.86×. Removing generation alone would buy 1.53×.
+
+Review the last three experiments before changing the session.
+Job 2133 measured 3.459 s to issue and open complete diagonals
+on eight public tiles. Fresh grouped openings on the CPU saved
+25.92% of the bytes. Retaining free coefficients cut the CPU
+pack and open time by 40.51% relative to recomputing them, but
+both timings started with archived products.
+
+1. Re-profile the entire paired diagnostic on a single H100.
+   Use the same reconstructed resident source and activations.
+   Issue complete diagonals with the session's packing kernel.
+   Issue OBDC from fresh device products. Charge the raw return,
+   grouping, frame digests, retention and auxiliary fold. Record
+   the complete and grouped opening calls separately. Repeat in
+   both orders. Compare all claim bytes, output words and pins,
+   verify fresh openings independently and exercise the controls.
+2. Expect the grouped path to return 1,139,546,112 bytes of raw
+   signed products before packing, keep 636,460,032 coefficient
+   bytes across the eight tiles and save at least 25% of the
+   wire bytes. Predict its combined issue and open time to
+   exceed 1.5× the complete path. The current public session
+   stays unchanged. These are isolated projection clocks.
+3. If grouping dominates, test doing the selection and packing on
+   the device before returning data. If opening dominates,
+   focus on the row fold. Neither path can reach the full
+   target without also changing generation and the cost of
+   transmitting the arithmetic transcript.
