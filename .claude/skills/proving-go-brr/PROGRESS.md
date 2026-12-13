@@ -1746,3 +1746,30 @@ comparison uses the input-only selector over distinct groups to
 measure how the result changes with the number of positions.
 These are public CPU byte counts. The production session and the
 noninteractive security analysis remain open.
+
+### 2026-12-13 · Reduce the cost of checking public balanced digits
+
+A disposable instrumented verifier at a8f959f spent 5.27 s of
+9.55 s preparing the factors for eight stored 1,023-position
+proofs. Folding factors cost another 1.64 s. The two widest
+activation streams each spent about 1.53 s in the schedule
+check. Deleting all schedule work would save at most 55% on
+this sample. The older diagonal check took 4.22 s. These
+single-pass CPU diagnostics guide the experiment. Confirmation
+against all original frame hashes is still pending.
+
+For the balanced digits separate the large signed quotient
+from its small group norms. Compute each carry by shifting a
+biased quotient. Scan contiguous signed 16-bit digits with
+64-bit norm sums. Keep the 128-bit remainder bounds and reject
+every incomplete quotient. Avoid a remainder scan when the cut
+is below the weight plane. Require equality to the original
+splitter at every supported width and cut, including carries,
+ties and extremes. Pin both honest output hashes and the
+rejections on the old proof bytes.
+
+Predict at least 30% less plan time and 15% less elapsed
+verification across the eight tiles. Compare the same verifier-only
+build settings and stored proofs in both orders. There is no
+change to the proof, transcript, issuer policy or security budget.
+DerivedRoofline, measured_hardware_claims_permitted=false.
