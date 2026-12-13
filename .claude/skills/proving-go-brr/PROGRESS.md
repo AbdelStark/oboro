@@ -1442,3 +1442,25 @@ verified prefill group. Check the maximum number of groups and the
 sum of 8-bit products after splitting wide input digits. Treat the
 result as sizing only. DerivedRoofline,
 measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Check the input basis on all 225 slots
+
+| First 32 positions in request 00 | Body bytes | Change from OBPC |
+| --- | ---: | ---: |
+| OBPC v3 | 612,938,794 | — |
+| Common diagonal cut | 449,147,133 | −26.722% |
+| Common binary input cut | 378,486,797 | −38.250% |
+
+The [all-slot CPU probe](../../../docs/measurements/obpc-input-slices-all-cpu.json)
+matched the predicted 34–43% reduction. It reproduced every earlier
+diagonal count and all ten layer-zero frames. Both endpoint roundings
+agreed with all 48,144,384 words. Across 10,752 schedules one used
+two groups, 9,276 used three and 1,475 used four. They would add
+55,234 bytes before registration, headers or proof messages.
+
+The wide digits leave 4,559,976,005,632 byte products compared with
+5,629,718,560,768 dense digit pairs, a ratio of 81.0%. The smaller
+payload alone cannot establish a faster proof. The sizing oracle
+still reads exact dots to select a cut. The next test must remove
+that dependency and measure how often a candidate needs exact
+diagonals. No GPU or end-to-end result.

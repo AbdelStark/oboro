@@ -89,6 +89,36 @@ fn contract(planes: &[Vec<i8>], x: &[Vec<i16>], rows: usize, k: usize) -> Vec<i3
     out.into_iter().map(|v| i32::try_from(v).unwrap()).collect()
 }
 
+// Count byte-limb matrix products for a potential decomposition. A
+// single signed byte is enough when the entire activation lane fits.
+// Otherwise use the unsigned low byte and signed high byte. At most
+// 16384 terms on these shapes fit the signed device accumulator.
+fn byte_planes(lane: &[i16]) -> usize {
+    if lane.iter().all(|&x| i8::try_from(x).is_ok()) {
+        return usize::from(lane.iter().any(|&v| v != 0));
+    }
+    let (mut low, mut high) = (false, false);
+    for &v in lane {
+        let a = v as u8;
+        let b = (v >> 8) as i8;
+        assert_eq!(i32::from(v), i32::from(a) + 256 * i32::from(b));
+        low |= a != 0;
+        high |= b != 0;
+    }
+    usize::from(low) + usize::from(high)
+}
+
+#[test]
+fn signed_input_bytes() {
+    assert_eq!(byte_planes(&[0]), 0);
+    assert_eq!(byte_planes(&[-128, 127]), 1);
+    assert_eq!(byte_planes(&[1, 255]), 1);
+    assert_eq!(byte_planes(&[-32768, 256]), 1);
+    assert_eq!(byte_planes(&[-129, 127]), 2);
+    assert_eq!(byte_planes(&(i16::MIN..=i16::MAX).collect::<Vec<_>>()), 2);
+    check_integer_span(2 * 16384 * 127 * 255).unwrap();
+}
+
 pub(super) fn measure(
     planes: &[Vec<i8>],
     bounds: &[Norm],
@@ -97,7 +127,7 @@ pub(super) fn measure(
     w: usize,
     words: &[u16],
     e: i32,
-) -> (usize, usize, usize, usize) {
+) -> (usize, usize, usize, usize, usize, u128) {
     let (k, rows) = (x.len(), words.len());
     assert!(k <= 16384 && bounds.len() <= 8 && bounds.len() == planes.len());
     let exact: Vec<_> = diag.chunks_exact(w).map(value).collect();
@@ -110,6 +140,8 @@ pub(super) fn measure(
                 .collect()
         })
         .collect();
+    check_integer_span(2 * k as i128 * 127 * 255).unwrap();
+    let (mut byte_products, mut schedule) = (0, 0u128);
     let mut result = vec![0i128; rows];
     let (mut groups, mut bytes, mut offset, mut products) = (0, 0, cut, 0);
     while high.iter().flatten().any(|&v| v != 0) {
@@ -148,7 +180,9 @@ pub(super) fn measure(
             break;
         }
         let (bits, d, claims) = chosen.expect("no admissible digit");
+        schedule |= (bits as u128) << (5 * groups);
         for (values, digit) in high.iter_mut().zip(d) {
+            byte_products += byte_planes(&digit);
             if digit.iter().any(|&v| v != 0) {
                 products += 1
             }
@@ -170,7 +204,8 @@ pub(super) fn measure(
         assert_eq!(rounded(center - tail, e), word);
         assert_eq!(rounded(center + tail, e), word);
     }
-    (cut, groups, bytes, products)
+    assert!((products..=2 * products).contains(&byte_products));
+    (cut, groups, bytes, products, byte_products, schedule)
 }
 
 #[test]

@@ -295,8 +295,9 @@ fn main() {
     let (full, reslice) = match std::env::args().nth(1).as_deref() {
         Some("--all") => (true, false),
         Some("--slices") => (false, true),
+        Some("--all-slices") => (true, true),
         None => (false, false),
-        _ => panic!("expected --all, --slices or no arguments"),
+        _ => panic!("expected --all, --slices, --all-slices or no arguments"),
     };
     let (claims, lanes, plan) = if full {
         (
@@ -314,7 +315,9 @@ fn main() {
     assert_eq!(layout.lines().count(), if full { 225 } else { 7 });
     assert_eq!(index.lines().count(), if full { 336 } else { 10 });
     let (mut output_count, mut bytes) = (0, 0);
-    let extra = if reslice {
+    let extra = if full && reslice {
+        " bit_cut groups_sliced bytes_sliced products_sliced byte_products schedule"
+    } else if reslice {
         " bit_cut groups_sliced bytes_sliced products_sliced"
     } else {
         ""
@@ -419,8 +422,13 @@ fn main() {
                 let [b0, b1, b2] = blocks;
                 assert!(b0 <= plain && b1 <= symmetric && b2 <= asymmetric);
                 let sample = if let Some(ws) = &planes {
-                    let (c, g, b, n) = slices::measure(ws, &weight_norms, &x, &diag, w, &output, e);
-                    format!(" {c} {g} {b} {n}")
+                    let (c, g, b, n, bytes, schedule) =
+                        slices::measure(ws, &weight_norms, &x, &diag, w, &output, e);
+                    if full {
+                        format!(" {c} {g} {b} {n} {bytes} {schedule}")
+                    } else {
+                        format!(" {c} {g} {b} {n}")
+                    }
                 } else {
                     String::new()
                 };

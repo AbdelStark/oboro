@@ -491,3 +491,14 @@ the verifier can test center ±L without seeing the exact product.
 Keep the two signs of rounded zero distinct and require both ends to
 be finite. The cutoff and all new group claims must be bound before
 any batching challenges in a future proof.
+
+### Count byte limbs, then test the selector separately
+
+The 225-slot prefill study used 2.77 trillion nonempty signed
+digit products. Splitting wider inputs into byte limbs raised
+that count to 4.56 trillion. A whole lane in [−128, 127] takes
+one signed product. For a wider lane, split into the unsigned
+low and signed high byte and skip any entirely zero limb. The
+raw product ratio leaves out padding, scheduling and retries.
+Choosing the smaller of the diagonal and input cuts per position
+would save only another 26,611 bytes of 378,486,797 here.
