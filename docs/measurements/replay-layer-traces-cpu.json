@@ -1,0 +1,249 @@
+{
+  "schema_version": 1,
+  "kind": "public_bf16_causal_trace_lanes",
+  "date_utc": "2026-12-13",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "agent-dev-01",
+  "gpu": null,
+  "job_id": null,
+  "cpu": "AMD EPYC-Milan",
+  "cpus": 16,
+  "affinity": "10",
+  "rust": "1.100.1",
+  "rustflags": "-C target-cpu=native",
+  "runtime_sha512": "avx2",
+  "commit": "db946f9636554aefcf90721b3bc6e0dde7ca58e8",
+  "diagnostic_commit": "686f29c6212c7952cb780a740e7192a3d90a4ea0",
+  "methods": {
+    "A": "stream each layer independently",
+    "B": "stage then hash four independent messages"
+  },
+  "scope": "Synthetic CPU diagnostics only. No receipts, PCS replay or model-weight access. No GPU or end-to-end proving claim.",
+  "hashing": {
+    "source": "scripts/brr/trace-shape-probe.rs in the diagnostic commit",
+    "library_commit": "95ff7a37b99416c297c6e72f5abf5fdfa87b39cc",
+    "probe_sha256": "98e30aee02a2261522b94dcfae3e73b12eb509a6c55504a0a9e4e797a1335d93",
+    "raw_log_sha256": "d8412174f66d86ee2d6cb968d70ba25f395ef042840d339f6952caac768b6648",
+    "positions": [
+      32,
+      128,
+      256,
+      384,
+      512,
+      640,
+      768,
+      896,
+      1022
+    ],
+    "scope": "Compare four streaming SHA-512 digests to one four-message call after concatenation into reusable buffers. Use synthetic messages at the dense trace lengths. Both methods check each digest against a separately precomputed streaming digest.",
+    "command": "rustc --edition=2021 -C opt-level=3 -C target-cpu=native -C panic=abort with the native release oboro-core and oboro-sha512-simd libraries and simd-sha512 enabled",
+    "passes_per_trial": 4,
+    "bytes_per_trial": 349281744,
+    "order_after_one_warmup_pair": "ABBABAABBAABBAAB",
+    "stream_ms": [
+      457.399,
+      457.675,
+      458.524,
+      460.898,
+      458.332,
+      458.835,
+      460.892,
+      460.412
+    ],
+    "staged_ms": [
+      258.253,
+      258.415,
+      264.449,
+      259.464,
+      258.529,
+      259.021,
+      259.054,
+      261.415
+    ],
+    "stream_median_ms": 458.6795,
+    "staged_median_ms": 259.0375,
+    "median_reduction_pct": 43.525
+  },
+  "causal_replay": {
+    "source": "crates/oboro/src/public_bf16_singleton/pair/tests.rs",
+    "binary_sha512": "b77bfbaf4023974149480b0bdae1f4625af1a8d0f640414a00767b063bf151bfa37a993a7c28b07ddb2c341dfc5331323b1ef6a6d98ecfadad7b7595a46a12ba",
+    "raw_log_sha256": "a06a876cf29a9ffd5666ec604e0ccf8059b995175ce230c5950b65ea2ff723b0",
+    "cargo": "cargo test --release --no-run --locked --offline -p oboro --no-default-features --features verifier-only,simd-sha512,parallel-reply --lib",
+    "command": "TRACE_MODE=A or TRACE_MODE=B, taskset -c 10 on the built unit test executable with trace_lane_timing --ignored --nocapture",
+    "positions": [
+      0,
+      1,
+      2,
+      31,
+      32,
+      127,
+      128,
+      255,
+      511,
+      512,
+      767,
+      1022
+    ],
+    "layers": 32,
+    "synthetic_kv": true,
+    "synthetic_projections": true,
+    "method": "Each process starts with an empty history. Time only the 12 complete append calls. Fill omitted positions with deterministic key/value rows outside the clock. Include normalization, rotary attention, residual and FFN arithmetic, token selection, state hashing and cache publication. Hash the winners, logits, block indices, trace and state digests, and final serialized KV for parity outside the clock.",
+    "all_trials_sha512": "2eefec46171db239d0c4285cddc8718124a3e7bd19cf99917efe27248edca43058f3043722c57ff2b1e873dd272fdc6c3cf0bac10339ba00f4a62adcb9bd5689",
+    "trace_bytes_per_trial": 548144256,
+    "max_trace_bytes": 4594101,
+    "max_four_live_trace_bytes": 18376404,
+    "max_four_buffer_capacity_bytes": 34660352,
+    "fresh_processes": 8,
+    "order": "ABBABAAB",
+    "trials": [
+      {
+        "method": "A",
+        "wall_us": 1322260,
+        "position_us": [
+          23374,
+          28310,
+          25986,
+          35208,
+          39236,
+          64160,
+          76502,
+          98268,
+          169998,
+          201489,
+          244204,
+          315525
+        ]
+      },
+      {
+        "method": "B",
+        "wall_us": 1135572,
+        "position_us": [
+          19288,
+          23630,
+          21256,
+          29334,
+          34949,
+          54018,
+          67294,
+          84112,
+          146381,
+          176001,
+          209591,
+          269718
+        ]
+      },
+      {
+        "method": "B",
+        "wall_us": 1126728,
+        "position_us": [
+          19505,
+          23813,
+          21440,
+          29435,
+          32970,
+          53406,
+          66612,
+          83850,
+          145891,
+          174700,
+          207770,
+          267336
+        ]
+      },
+      {
+        "method": "A",
+        "wall_us": 1325729,
+        "position_us": [
+          23401,
+          28349,
+          26460,
+          35282,
+          39307,
+          62979,
+          76998,
+          98757,
+          170885,
+          202870,
+          246295,
+          314146
+        ]
+      },
+      {
+        "method": "B",
+        "wall_us": 1129805,
+        "position_us": [
+          19703,
+          23561,
+          21138,
+          29237,
+          32505,
+          53508,
+          66502,
+          83839,
+          146282,
+          175118,
+          209244,
+          269168
+        ]
+      },
+      {
+        "method": "A",
+        "wall_us": 1336840,
+        "position_us": [
+          23274,
+          28315,
+          26074,
+          35193,
+          39275,
+          63095,
+          77041,
+          99650,
+          169901,
+          201687,
+          248031,
+          325304
+        ]
+      },
+      {
+        "method": "A",
+        "wall_us": 1332326,
+        "position_us": [
+          24559,
+          30179,
+          27556,
+          36846,
+          39655,
+          62247,
+          76213,
+          98108,
+          169913,
+          203332,
+          245472,
+          318246
+        ]
+      },
+      {
+        "method": "B",
+        "wall_us": 1124956,
+        "position_us": [
+          19388,
+          23571,
+          21138,
+          29539,
+          32904,
+          53500,
+          66128,
+          83560,
+          145526,
+          175160,
+          207515,
+          267027
+        ]
+      }
+    ],
+    "stream_median_ms": 1329.0275,
+    "staged_median_ms": 1128.2665,
+    "median_reduction_pct": 15.106
+  }
+}
