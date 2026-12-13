@@ -1498,3 +1498,17 @@ same arena lock. This last change touches tests only in D.
 Pin **C to a9fcea3 and D to e1c957b**. Keep the same A and B pins,
 ABCDDCBA order, ten lanes, hypotheses and gate requirements.
 The diagnostic layer measurements retain their original revisions.
+
+### 2026-12-13 · Check the outward transfer comparison in 2062
+
+D completed in 108.69 s after C at 110.16 s on the same H100.
+The proof charged 21.74 GPU-s per reply and 99,633,100,800 bytes
+across five replies. Replay took 406.27 s. All seven mutations
+failed. The position report, claims pin and 336 fresh opening
+digests passed, as did 171 negative controls and the device suite.
+
+The four packing counters fell from 51.123 to 39.954 CPU-s per
+reply. Wall time fell by 1.33%, below the 3% forecast. Issuance
+after the pins fell from 64.19 to 55.33 s, then the final durability
+wait grew from 0.99 to 13.34 s. Keep the reverse order in the job
+before judging the change. These public runs give no privacy claim.

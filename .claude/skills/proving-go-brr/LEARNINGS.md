@@ -471,3 +471,11 @@ a partial second tile. Reserve the raw payload budget in a shared
 device arena to check that staging failure permits a plain retry.
 Other device tests in the same process must release the arena
 before that probe starts.
+
+### Time the durable session through the final sync
+
+In 2062 the first compact-transfer arm saved 11.17 CPU-s per reply
+on the four packing counters. The final durability wait rose by
+12.35 wall seconds across five replies. Compare the entire CO-9
+interval. The time between pin release and the last worker exit can
+miss a large share of the write cost.
