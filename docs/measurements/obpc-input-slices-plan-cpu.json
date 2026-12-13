@@ -1,0 +1,150 @@
+{
+  "schema_version": 1,
+  "kind": "public_bf16_input_slice_plan_cpu",
+  "date_utc": "2026-12-13",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local",
+  "cpu": "Apple M4 Max",
+  "cpus": 1,
+  "gpu": null,
+  "job_id": null,
+  "commit": "b8f01c9efba3b775d7240445f98b164c29f753c1",
+  "base": "6c2a234fa325cc3bf14313ed34c4f52e776c0f32",
+  "probe": "scripts/brr/profile-slice-selector.rs",
+  "probe_sha256": "b59d7d5733c02a054a75a8a81ee5fc59674598ad00aa9c363e840f73542ce84f",
+  "scope": "Single-threaded proposal and public factor construction only. No weights, contractions, retry, encoding, proof, device or session timing.",
+  "source": "obpc-input-slices-schedule-cpu.json",
+  "positions": 8184,
+  "groups": 29137,
+  "signed_factors": 1192468480,
+  "prediction_minimum_reduction_pct": 20,
+  "method": [
+    "Use archived trusted standalone registrations from a8f959f and the matching lanes for request 00, as in the source record. This local timing probe does not enroll registrations.",
+    "Build oboro-core and oboro-ir with Cargo release, Rust 1.95.0 and -C target-cpu=native. Link the probe with rustc --edition 2021 -O using the same flags and overflow setting as those libraries. Run both methods from the same binary.",
+    "Pass the directory of per-tile registrations and 1023 followed by check, separate or combined. First compare all schedules and each signed group in check mode. On every run match the source geometry, counts, cuts, widths and SHA-512 digests for all eight tiles.",
+    "Separate calls suggest then InputSlices::new or diagonals. Combined calls suggest_with_plan. Time building the same panels of up to 256 owned plans. Drop the panel outside the timed interval. Sum all eight tile times per run and take the median of four complete runs per method.",
+    "The host was unpinned and other processes could run. The process clock spans invocation through exit, including /usr/bin/time -l, file reads and hashing. Peak RSS covers the process. Compare only within each matched build."
+  ],
+  "controls": [
+    "The unit tests compare all factors, group offsets, grid exponent, product and tail bounds against independent reconstruction. They include complete diagonal fallback.",
+    "A disposable copy emitted zero for i16::MIN. all_accepted_intervals_match_independent_dots and nc30_22 both failed. The wide split test alone did not expose this case.",
+    "At cut zero the signed pair (-32767,1) and the substituted pair (32769,0) agree in the integer dot and BF16 output. nc30_22 rejects the substituted opening and reissuance."
+  ],
+  "measurements": [
+    {
+      "overflow_checks": "yes",
+      "executable_sha256": "f4ba6a2a7340ceae8aa0fcc7ae02cfff33861231a01d4959c59954cd3af54307",
+      "separate_median_ns": 6545154914.5,
+      "combined_median_ns": 3374238751.5,
+      "reduction_pct": 48.4468,
+      "runs": [
+        {
+          "mode": "separate",
+          "elapsed_ns": 6795179831,
+          "process_ns": 6850271375,
+          "peak_rss_bytes": 286670848
+        },
+        {
+          "mode": "combined",
+          "elapsed_ns": 3774503419,
+          "process_ns": 3832680792,
+          "peak_rss_bytes": 286638080
+        },
+        {
+          "mode": "combined",
+          "elapsed_ns": 3321372168,
+          "process_ns": 3371128083,
+          "peak_rss_bytes": 303628288
+        },
+        {
+          "mode": "separate",
+          "elapsed_ns": 6295129998,
+          "process_ns": 6351561000,
+          "peak_rss_bytes": 307412992
+        },
+        {
+          "mode": "combined",
+          "elapsed_ns": 3427105335,
+          "process_ns": 3479474250,
+          "peak_rss_bytes": 307331072
+        },
+        {
+          "mode": "separate",
+          "elapsed_ns": 7073871462,
+          "process_ns": 7132648541,
+          "peak_rss_bytes": 345030656
+        },
+        {
+          "mode": "separate",
+          "elapsed_ns": 6169873128,
+          "process_ns": 6225029833,
+          "peak_rss_bytes": 282705920
+        },
+        {
+          "mode": "combined",
+          "elapsed_ns": 2996882792,
+          "process_ns": 3044557583,
+          "peak_rss_bytes": 273760256
+        }
+      ]
+    },
+    {
+      "overflow_checks": "no",
+      "executable_sha256": "832f17fa7427cb0da5bded80c56f7eb5408a9d187f0aa169e4384ac53aa25452",
+      "separate_median_ns": 3019545332.0,
+      "combined_median_ns": 1748326147.5,
+      "reduction_pct": 42.0997,
+      "runs": [
+        {
+          "mode": "separate",
+          "elapsed_ns": 3160010582,
+          "process_ns": 3208668917,
+          "peak_rss_bytes": 269631488
+        },
+        {
+          "mode": "combined",
+          "elapsed_ns": 1654227623,
+          "process_ns": 1694258959,
+          "peak_rss_bytes": 257032192
+        },
+        {
+          "mode": "combined",
+          "elapsed_ns": 1734962044,
+          "process_ns": 1777501791,
+          "peak_rss_bytes": 272318464
+        },
+        {
+          "mode": "separate",
+          "elapsed_ns": 2879080082,
+          "process_ns": 2923113042,
+          "peak_rss_bytes": 257048576
+        },
+        {
+          "mode": "combined",
+          "elapsed_ns": 2136889999,
+          "process_ns": 2187214625,
+          "peak_rss_bytes": 332201984
+        },
+        {
+          "mode": "separate",
+          "elapsed_ns": 3327230249,
+          "process_ns": 3380697709,
+          "peak_rss_bytes": 265535488
+        },
+        {
+          "mode": "separate",
+          "elapsed_ns": 2810923790,
+          "process_ns": 2856987292,
+          "peak_rss_bytes": 274448384
+        },
+        {
+          "mode": "combined",
+          "elapsed_ns": 1761690251,
+          "process_ns": 1803805208,
+          "peak_rss_bytes": 257032192
+        }
+      ]
+    }
+  ]
+}

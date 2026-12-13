@@ -242,13 +242,8 @@ impl SliceIssuer<'_> {
         let mut attempts = Vec::with_capacity(pairs.len());
         let mut slots = Vec::with_capacity(pairs.len());
         for (position, &(input, _)) in pairs.iter().enumerate() {
-            let schedule = SliceSchedule::suggest(a.weight_grid, &self.tile.norms, input, a.rows)?;
-            let plan = match &schedule {
-                Some(s) => {
-                    InputSlices::new(a.weight_grid, &self.tile.norms, input, s.cut, &s.widths)?
-                }
-                None => InputSlices::diagonals(a.weight_grid, input)?,
-            };
+            let (schedule, plan) =
+                SliceSchedule::suggest_with_plan(a.weight_grid, &self.tile.norms, input, a.rows)?;
             attempts.push(Attempt {
                 position,
                 schedule,

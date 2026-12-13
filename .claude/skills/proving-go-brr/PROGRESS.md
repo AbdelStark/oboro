@@ -2804,6 +2804,100 @@ The next question is how much repeated decoding and input folding
 the issuer can avoid after it has already checked each schedule.
 Leave the session and its scoreboard unchanged.
 
+### 2026-12-13 · Re-rank the next public projection experiments
+
+Job 2081 still sets the paired session reference on h100-sxm-1.
+The four parts of arm B's median 21.710 GPU-s/reply were generation
+7.560, preparation 0.043, remaining issuance 13.527 and final
+synchronization 0.580. Early issuance overlaps generation. Removing
+all remaining issuance would give at most 2.65× at fixed other
+costs. Removing generation alone would give at most 1.53×.
+The 97.34 GB of diagonals in the 99.63 GB release are the first
+target. Even at zero cost elsewhere, 1.4725 s per reply requires
+13.53 GB/s at the current size. The last paired run averaged
+0.92 GB/s including compute. That ratio includes computation and writeback.
+
+Re-profile the standalone alternative before changing it. The
+[first serial M4 profile](../../../docs/measurements/obpc-input-slices-issuer-profile-cpu.json) of the combined enrollment and ordered
+fold code used the eight full traces from job 2104. Across the
+traces, selecting the schedule took 4.384 s and building the
+very same factors took another 4.056 s. These accounted for
+8.440 s of 12.520 s outside the CPU byte backend. There were
+95 retries, 256 exact frames and eight independently verified
+pairs. The last tile was unusually slow. Use the profile only
+to choose work, then measure in both orders.
+
+1. Reuse the balanced digits as the selector consumes them.
+   Eliminating the second pass at no cost would reduce time
+   outside the CPU byte backend by at most 32.4%. Keep the
+   verifier's independent derivation, exact bounds, checks of
+   both rounding endpoints and complete-diagonal retry.
+2. Avoid duplicate work between issuance and opening. On this
+   profile the whole fold took 10.48 s of 26.86 s for the
+   opening. Removing every fold operation would be at most
+   1.64× on that phase. Keep the sumcheck and all source checks.
+3. Re-evaluate the size and throughput of complete and sliced
+   contractions on the same fresh captures before any new
+   session integration. The current public experiment has no
+   concrete noninteractive bound. No CO-9 gain is counted.
+
+Predict at least 20% less elapsed time to select and materialize
+all 8,184 proposals with matching flags. Require identical cuts,
+widths, signed factors, residual bounds and issued frames. Test
+a forged unsigned midpoint with the same integer value but a
+different pair of groups. Check every opened word and mutation.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Emit every selected factor once
+
+The [CPU probe](../../../docs/measurements/obpc-input-slices-plan-cpu.json)
+kept up to 256 plans alive per panel. Both paths used the same
+M4 Max binary under each setting. Each time is the median of
+four passes over 8,184 positions in A B B A B A A B order.
+
+| Overflow checks | Select then build | Select and keep | Reduction |
+| --- | ---: | ---: | ---: |
+| On | 6.545 s | 3.374 s | 48.45% |
+| Off | 3.020 s | 1.748 s | 42.10% |
+
+Both exceeded the predicted 20%. The schedule digests, 29,137
+groups and 1,192,468,480 signed factors matched. Dropping
+`i16::MIN` in a disposable copy failed the independent dot
+comparison and NC30.22. The second control changes two digits
+while preserving both the integer dot and the rounded output.
+
+These CPU times omit products, retries and every proof. Test
+the combined issuer at the same registration and compare each
+frame before drawing conclusions. No session credit.
+
+### 2026-12-13 · Check the complete issuance call on the H100
+
+[Job 2113](../../../docs/measurements/obpc-input-slices-plan-h100-2113.json)
+used fresh registration and 64 distinct openings. Both builds
+ran on h100-sxm-1 with one H100 and 15 logical CPUs in the
+process affinity. All times sum eight public request-00 traces.
+
+| Build | Issue | Outside product calls | Open slices | Verify slices |
+| --- | ---: | ---: | ---: | ---: |
+| 0 · A · 7eaa2e8 | 9.813 s | 7.658 s | 13.287 s | 3.840 s |
+| 1 · B · b8f01c9 | 8.139 s | 6.042 s | 13.236 s | 3.834 s |
+| 2 · B | 8.093 s | 6.059 s | 13.220 s | 3.865 s |
+| 3 · A | 9.936 s | 7.700 s | 13.243 s | 3.860 s |
+
+The 17.81% issuance reduction includes 0.130 s less time in
+unchanged product calls. Outside those calls, the two savings
+were 21.10% and 21.31%. Each run used 313 calls and 95 retries.
+All 256 frames and 31,688,448 outputs agreed in every run.
+The two hosts accepted all 32 pairs and each rejected 320
+mutations. The H100 host also rejected 20 registration and pin
+changes and four salt changes. ARM rejected 16 foreign openings.
+
+The CPU probe met the 20% prediction for plan construction.
+The measured saving across whole issuer processes was 3.91%.
+Opening now takes longer than issuing the slices. Revisit
+how the issuer builds the opening before adding concurrency.
+The public experiment carries no CO-9 or confidential credit.
+
 ### 2026-12-13 · Check the storage floor before changing issuance
 
 [Job 2081](../../../docs/measurements/llama31-8b-h100-obpc-2081.json)
