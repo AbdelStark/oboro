@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "kind": "public_session_archive_sync_probe",
+  "date_utc": "2026-12-13",
+  "job_id": 2114,
+  "node": "h100-sxm-1",
+  "gpu": null,
+  "allocated_cpus": 16,
+  "affinity": "0,1,2,3,4,5,6,7,112,113,114,115,116,117,118",
+  "cpu": "Intel Xeon Platinum 8480CL",
+  "storage": "Ceph scratch",
+  "python": "3.14.4",
+  "elapsed_s": 50,
+  "status": "COMPLETED",
+  "exit_code": "0:0",
+  "commit": "61fae926f5b2eb6d9526f03241ea21aacb0a8289",
+  "slurm_wrapper_sha256": "abd1109ee147471a4f5dd44324f2025394879996f0499c669043134635ca6707",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "scope": "Synthetic archive writeback on the cluster filesystem. No GPU allocated, receipt generated, verification performed or session score claimed.",
+  "corpus_sha512": "cee33cd9ffd0a37bfb179a159a33af05e5c93065e4b7be74d937428ff60ac0e834f0a41c3de9733d5cb95349b77290c524193c724146bd7a023e5b50e8effefa",
+  "method": [
+    "Create the 161 paths of stage_parts for five replies and sort them. Fill part i with 32 MiB from SHAKE256 of ASCII Oboro archive probe 1/ followed by the decimal index starting at zero. Record SHA-512 of the 161 concatenated SHA-512 digests. Inputs are synthetic data only.",
+    "Use a fresh private directory for each pass. Time eight writers concurrently appending one buffer per file, followed by one blocking sweep and the existing serial publish_parts. The sweep starts after the writes. Compare every byte after publication outside the clock. Generate the 5,402,263,552 data bytes once before timing.",
+    "For one worker, use the existing write_back with a single immediate tick. For eight, dispatch the identical open, fsync and close on all files through a thread pool. On a separate input, require failure when the last part is missing. Both schedules detected it.",
+    "Measure one, eight, eight and one worker in order. Durability checks and serial publication are identical in all four trials. In real sessions writes can overlap a sweep and files have unequal lengths. Concurrent filesystem load was not controlled."
+  ],
+  "predicted_minimum_reduction_pct": 20,
+  "measurements": [
+    {
+      "arm": 0,
+      "bytes_per_part": 33554432,
+      "parts": 161,
+      "publish_ns": 4605009,
+      "sweep_ns": 6285835507,
+      "total_ns": 7008450085,
+      "workers": 1,
+      "write_ns": 718009569
+    },
+    {
+      "arm": 1,
+      "bytes_per_part": 33554432,
+      "parts": 161,
+      "publish_ns": 4546432,
+      "sweep_ns": 4603252275,
+      "total_ns": 4992714477,
+      "workers": 8,
+      "write_ns": 384915770
+    },
+    {
+      "arm": 2,
+      "bytes_per_part": 33554432,
+      "parts": 161,
+      "publish_ns": 4074319,
+      "sweep_ns": 4604116784,
+      "total_ns": 5010312728,
+      "workers": 8,
+      "write_ns": 402121625
+    },
+    {
+      "arm": 3,
+      "bytes_per_part": 33554432,
+      "parts": 161,
+      "publish_ns": 4721732,
+      "sweep_ns": 6234737739,
+      "total_ns": 6608623728,
+      "workers": 1,
+      "write_ns": 369164257
+    }
+  ],
+  "medians": {
+    "total_ns": {
+      "serial": 6808536906.5,
+      "eight_workers": 5001513602.5,
+      "reduction_pct": 26.5406
+    },
+    "write_ns": {
+      "serial": 543586913.0,
+      "eight_workers": 393518697.5,
+      "reduction_pct": 27.607
+    },
+    "sweep_ns": {
+      "serial": 6260286623.0,
+      "eight_workers": 4603684529.5,
+      "reduction_pct": 26.4621
+    },
+    "publish_ns": {
+      "serial": 4663370.5,
+      "eight_workers": 4310375.5,
+      "reduction_pct": 7.5695
+    }
+  }
+}
