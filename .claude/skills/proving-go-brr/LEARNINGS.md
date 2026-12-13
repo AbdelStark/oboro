@@ -569,3 +569,13 @@ combined bytes. After adding one real opening per frame the saving
 was 8.34%. Reuse one opening across genuinely distinct positions
 to study amortization. Check each group against the old session,
 including the final short group, before using that comparison.
+
+### 2026-12-13 · Size the norm sum using its own terms
+
+The signed quotient can span 105 bits. A group digit is at most
+32,768 in magnitude. At K ≤ 16,384 its L1 and squared sums are
+at most 2^29 and 2^44. Summing magnitudes in u64 over contiguous
+groups and widening before the plane bound cut plan time by 53%
+on eight CPU samples. Residuals can still need 128 bits. The two
+experiments dropping the carry or the last quotient check both
+failed.

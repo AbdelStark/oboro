@@ -1773,3 +1773,56 @@ verification across the eight tiles. Compare the same verifier-only
 build settings and stored proofs in both orders. There is no
 change to the proof, transcript, issuer policy or security budget.
 DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Check the same public proofs in alternating order
+
+| Eight public tile proofs | a8f959f | 0b680d3 | Time reduction |
+| --- | ---: | ---: | ---: |
+| Slice plan, instrumented | 5.210 s | 2.448 s | 53.01% |
+| Sliced verifier, uninstrumented | 9.894 s | 6.928 s | 29.98% |
+| Unchanged diagonal verifier, same processes | 4.395 s | 4.376 s | 0.44% |
+
+[The CPU trials](../../../docs/measurements/obpc-input-slices-digit-norms-cpu.json)
+used the same eight standalone proof pairs, 1,023 positions per
+tile. Both targets held and every tile improved. The sliced path
+still costs more to verify than the diagonal path. These timings
+exclude the surrounding graph. Recheck all original frame hashes
+before drawing conclusions about the complete archived reply.
+
+The verifier-only build checked all 352 stored pairs, including
+the other two first-group experiments. All word hashes and
+expected rejections matched. Both the precise signed-boundary
+test and the wide scalar comparison caught their respective
+mutants. The eleven Linux checks passed on 0b680d3.
+
+The eight-tile harness splits one reply into two to test reply
+binding. Separately, NC30_14 moves a real position between two
+cohorts of the same four-position test reply. Each grouping
+verifies with its own proof, and the old proof fails after the
+move. Independent review cleared the change and both controls.
+
+### 2026-12-13 · Defer zero bits in the signed quotient
+
+After the first splitter change, instrumented replay spent 2.45
+of 6.67 s reconstructing and checking the factors. Removing that
+step would save at most 37%. Test whether we can use 64-bit
+quotients even where the mathematical numerator has 105 bits.
+
+If plane i starts at bit s = 7i above the cut m, leave X
+unshifted. Groups wholly below s are zero. When the current
+group starts at t and ends above s, keep p = max(s − t, 0)
+trailing zero bits. Take a balanced digit of width b − p from
+the unshifted quotient, multiply the signed digit by 2^p,
+then charge the ordinary norm for the resulting b-bit digit.
+Every later group has p = 0. For s < m the ordinary nearest-even
+quotient already fits. Keep the 128-bit residual and all integer
+span checks. Reject a leftover nonzero quotient even if every
+group lay below the first occupied bit.
+
+Compare with 0b680d3 on the eight stored tile proofs in two orders.
+Predict at least 20% less schedule time and 6% less total elapsed
+time in the instrumented verifier. Check byte-for-byte factor and
+bound parity to the wide scalar oracle on the 615 combinations of
+first width and cut. Include exact and partial coverage of a plane,
+a signed boundary carry, short slices and malformed truncation.
+DerivedRoofline, measured_hardware_claims_permitted=false.
