@@ -25,6 +25,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+if __package__:
+    from . import cuda_host
+else:
+    import cuda_host
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 KERNELS_DIR = REPO_ROOT / "crates/oboro-cuda-sys/kernels"
 P = (1 << 31) - 1
@@ -161,7 +166,7 @@ def unflatten_exts(words):
     return [ext_from_limbs(words[i : i + 16]) for i in range(0, len(words), 16)]
 
 
-HARNESS_CPP = r'''
+HARNESS_CPP = cuda_host.BARRIERS + r'''
 #include <atomic>
 #include <cstdint>
 #include <cstdlib>
