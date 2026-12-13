@@ -777,7 +777,8 @@
     }
   ],
   "comparison": {
-    "job_script_sha256": "6b0cc2756a32aa7bb2b708c3d4140dec3766e00991c1de8c06a0d1c4bd64ddd4",
+    "entry_sha256": "4486afa476d252f8506a670c99115f6b6c114a5660ba987e5f1a8e342914b020",
+    "slurm_wrapper_sha256": "6b0cc2756a32aa7bb2b708c3d4140dec3766e00991c1de8c06a0d1c4bd64ddd4",
     "order": "ABBA",
     "paired_arms": [
       [
