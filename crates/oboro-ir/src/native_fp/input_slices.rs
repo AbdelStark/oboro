@@ -186,6 +186,39 @@ fn balanced_digit(v: i128, bits: u8) -> i128 {
     ((v + half) & (2 * half - 1)) - half
 }
 
+// Extract a group in (plane, column) order. For half = 2^(bits-1),
+// h + half = (q << bits) + (digit + half), so the arithmetic shift
+// gives the exact next quotient even when the digit is -32768.
+// |h| <= 2^105 and the bias is at most 2^15.
+fn take_digits(high: &mut [i128], out: &mut [i16], bits: u8) -> Norm {
+    debug_assert_eq!(high.len(), out.len());
+    let half = 1i128 << (bits - 1);
+    let mask = 2 * half - 1;
+    for (q, digit) in high.iter_mut().zip(out.iter_mut()) {
+        let biased = *q + half;
+        *digit = ((biased & mask) - half) as i16;
+        *q = biased >> bits;
+    }
+
+    // K <= 2^14. The sum is at most 2^29 and the sum of squares
+    // at most 2^44. These additions cannot wrap. Expressing the
+    // bounds locally lets the compiler vectorize the integer sums.
+    let mut max = 0u16;
+    let mut one = 0u64;
+    let mut squared = 0u64;
+    for &d in out.iter() {
+        let a = d.unsigned_abs();
+        max = max.max(a);
+        one = one.wrapping_add(u64::from(a));
+        squared = squared.wrapping_add(u64::from(a) * u64::from(a));
+    }
+    Norm {
+        max: max.into(),
+        one: one.into(),
+        squared: squared.into(),
+    }
+}
+
 impl InputSlices {
     /// Derive every factor from the actual activation. The caller must pin
     /// the complete registry, including the plane norm for each weight digit.
@@ -216,27 +249,34 @@ impl InputSlices {
         let mut digits = vec![0i16; stride * widths.len()];
         let mut bounds = vec![0i128; widths.len()];
         let mut tail_bound = 0i128;
+        let mut high = Vec::with_capacity(k);
         for (i, &w) in norms.iter().enumerate() {
-            let mut tail = Norm::default();
-            let mut group = [Norm::default(); MAX_GROUPS];
-            for (j, &v) in x.iter().enumerate() {
-                // |X| < 2^56 and the top weight-plane shift is at most 49.
-                let (mut h, r) = split(v << (7 * i), cut);
-                tail.add(r);
-                for (g, &bits) in widths.iter().enumerate() {
-                    let d = balanced_digit(h, bits);
-                    digits[g * stride + i * k + j] = d as i16;
-                    group[g].add(d);
-                    h = (h - d) >> bits;
+            high.clear();
+            // |X| < 2^56 and the top weight-plane shift is at most 49.
+            let shift = 7 * i;
+            if shift >= usize::from(cut) {
+                // Every product on this plane is divisible by 2^cut.
+                high.extend(x.iter().map(|&v| v << (shift - usize::from(cut))));
+            } else {
+                let mut tail = Norm::default();
+                for &v in &x {
+                    let (h, r) = split(v << shift, cut);
+                    tail.add(r);
+                    high.push(h);
                 }
-                if h != 0 {
-                    return Err(NativeFpError::InvalidEncoding);
-                }
+                // The sum of all tail bounds is below 8 * K * 127 * 2^39.
+                tail_bound += w.dot_bound(tail) as i128;
             }
-            // The sum of all tail bounds is below 8 * K * 127 * 2^39.
-            tail_bound += w.dot_bound(tail) as i128;
-            for (sum, terms) in bounds.iter_mut().zip(group) {
+            for ((sum, &bits), group) in bounds
+                .iter_mut()
+                .zip(widths)
+                .zip(digits.chunks_exact_mut(stride))
+            {
+                let terms = take_digits(&mut high, &mut group[i * k..(i + 1) * k], bits);
                 *sum += w.dot_bound(terms) as i128;
+            }
+            if high.iter().any(|&v| v != 0) {
+                return Err(NativeFpError::InvalidEncoding);
             }
         }
         for &bound in &bounds {

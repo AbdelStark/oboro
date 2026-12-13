@@ -281,3 +281,72 @@ fn no_schedule_requests_complete_diagonals_before_the_first_contraction() {
         assert_eq!(y, bf16_dot(row, &x).unwrap().bits);
     }
 }
+
+// Preserve the original scalar algorithm as an oracle for the factors
+// and all three contributions to the public integer bounds.
+#[test]
+fn signed_digits_and_bounds_match_the_wide_splitter() {
+    // All eight weight planes have nonzero norms. Exercise both signs,
+    // a 105-bit product and a tail whose squared norm needs over 64 bits.
+    let mut input = vec![0, 0x8000, pow2(-55)];
+    for j in [0, 1, 7, 16, 23, 31, 39, 48, 55] {
+        let v = pow2(j - 55);
+        input.extend([v, v | 0x8000]);
+    }
+    input.extend([0x3fff, 0xbfff]);
+    let k = input.len();
+    let mut weights = vec![0; k];
+    for (i, w) in weights.iter_mut().take(8).enumerate() {
+        *w = pow2(7 * i as i32 - 49) | 126;
+    }
+    let grid = Bf16DigitGrid::from_words(&weights).unwrap();
+    let norms = PlaneNorm::from_tile(grid, &weights, k).unwrap();
+    let (a, x) = checked_inputs(grid, &norms, &input).unwrap();
+    assert_eq!((grid.len(), a.len()), (8, 8));
+    for cut in 0u8..=40 {
+        for first in 2u8..=16 {
+            // The final sign needs one extra bit. Respect the limit
+            // on the start of the last group, even for an uneven split.
+            let mut widths = vec![first];
+            let mut offset = cut + first;
+            while offset < 90 {
+                let bits = (90 - offset).clamp(2, 16);
+                widths.push(bits);
+                offset += bits;
+            }
+            widths.push(16);
+            let plan = InputSlices::new(grid, &norms, &input, cut, &widths).unwrap();
+            let mut bounds = vec![0i128; widths.len()];
+            let mut tail_bound = 0i128;
+            for (i, &weight) in norms.iter().enumerate() {
+                let mut tail = Norm::default();
+                let mut refs = vec![Norm::default(); widths.len()];
+                for (j, &v) in x.iter().enumerate() {
+                    let (mut h, r) = split(v << (7 * i), cut);
+                    tail.add(r);
+                    for (g, &bits) in widths.iter().enumerate() {
+                        let d = balanced_digit(h, bits);
+                        assert_eq!(i128::from(plan.digits[g * plan.stride + i * k + j]), d);
+                        refs[g].add(d);
+                        h = (h - d) >> bits;
+                    }
+                    assert_eq!(h, 0);
+                }
+                tail_bound += weight.dot_bound(tail) as i128;
+                for (sum, terms) in bounds.iter_mut().zip(refs) {
+                    *sum += weight.dot_bound(terms) as i128;
+                }
+            }
+            let Rounding::Balanced {
+                bounds: actual,
+                tail_bound: residual,
+                ..
+            } = plan.rounding
+            else {
+                panic!("unexpected diagonal mode")
+            };
+            assert_eq!(actual, bounds);
+            assert_eq!(residual, tail_bound);
+        }
+    }
+}

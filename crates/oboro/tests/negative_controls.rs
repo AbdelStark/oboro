@@ -2660,3 +2660,27 @@ fn nc30_11_a_proposed_cut_cannot_decide_cancellation_at_zero() {
         [0]
     );
 }
+
+#[test]
+fn nc30_13_a_negative_low_digit_cannot_hide_a_positive_carry() {
+    use oboro::ir::native_fp::{
+        input_slices::{InputSlices, PlaneNorm},
+        Bf16DigitGrid, NativeFpError,
+    };
+    let w = [0x3f80, 0];
+    let grid = Bf16DigitGrid::from_words(&w).unwrap();
+    let norms = PlaneNorm::from_tile(grid, &w, 2).unwrap();
+    // In units of 2^-15 these are +32768 and 1. Truncating to a
+    // single signed digit would turn the first word into -32768.
+    let words = [0x3f80, (127 - 15) << 7];
+    assert!(matches!(
+        InputSlices::new(grid, &norms, &words, 0, &[16]),
+        Err(NativeFpError::InvalidEncoding)
+    ));
+    let plan = InputSlices::new(grid, &norms, &words, 0, &[16, 2]).unwrap();
+    assert_eq!(plan.groups().next().unwrap(), [i16::MIN, 1]);
+    assert_eq!(plan.unverified_outputs(1, &[-32768, 1]).unwrap(), [0x3f80]);
+    let negative = [0xbf80, words[1]];
+    let plan = InputSlices::new(grid, &norms, &negative, 0, &[16]).unwrap();
+    assert_eq!(plan.unverified_outputs(1, &[-32768]).unwrap(), [0xbf80]);
+}
