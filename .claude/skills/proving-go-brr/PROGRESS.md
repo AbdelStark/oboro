@@ -3400,3 +3400,28 @@ of this CPU subtotal. Require every rebuilt frame, signed
 coefficient and BF16 word to match. Use the profile to decide
 which passes can be removed or combined. Leave session
 acceptance, the opening and all limits unchanged.
+
+#### Reuse the finite endpoint check on the issuer
+
+Four one-thread profiles on an M4 Max put a median 56.16% of
+the measured CPU subtotal in grouping and checking the endpoints,
+above the 50% prediction. In all 8,184 positions the issuer
+successfully omitted a nonempty prefix. The greedy search had
+already rounded both endpoints to identical finite BF16 bits.
+The encoder independently rounded them a second time and discarded
+the words. That pass alone cost 0.402 s, against 2.374 s in the
+production encoder. Removing it could save at most about 17%
+on this CPU sample if all other work stayed fixed.
+
+Make the successful endpoint check an explicit postcondition of
+the issuer's grouping routine. Preserve the existing finite check
+on a zero cut. Retain every diagonal bound, grouped difference
+span, restored-size and packed-size check. Check the original
+forced-overflow and midpoint cases as well as a nonzero cut whose
+retained upper term only just fits. The receiving verifier must
+reconstruct and validate every endpoint, including nonempty cuts.
+
+Predict at least 12% less single-thread time to issue and retain
+the original 256 frames, with exactly the same masks, sums, retained
+coefficients and words. Recheck both orders and fresh openings.
+Treat the standalone costs separately from the live session.
