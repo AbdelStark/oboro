@@ -2803,3 +2803,29 @@ The CPU time summed over both formats and the controls stayed near
 The next question is how much repeated decoding and input folding
 the issuer can avoid after it has already checked each schedule.
 Leave the session and its scoreboard unchanged.
+
+### 2026-12-13 · Check the storage floor before changing issuance
+
+[Job 2081](../../../docs/measurements/llama31-8b-h100-obpc-2081.json)
+measured 21.710 GPU-s per reply with direct appends. Its median
+five-request clock was 108.55 s. In the two runs, fewer than two
+CPU-seconds were spent during the final 28.013 and 31.015 s.
+Node-wide dirty bytes fell by 31.52 and 34.74 GB. This includes
+unrelated traffic. The archive loop waits on up to 161 file
+synchronizations in sequence before it can revisit the first one.
+
+If all of that idle interval disappeared with everything else
+fixed, the saving would be about 5.90 GPU-s per reply, at most
+1.37×. This could matter more than another packing change.
+Test whether independent parts can drain concurrently to the
+same durable filesystem. Compare the same bytes and final
+publication barrier with one and eight workers. Predict at
+least 20% less write-and-sync time in a controlled probe, then
+at least 10% less prove time if the reduction carries through.
+Check a late synchronization failure. It must leave the stage
+unpublished, even when earlier parts succeed.
+
+If the storage probe cannot distinguish the two paths, avoid
+extra workers in production. Focus instead on omitting bytes.
+The probe cannot establish session performance. The conditional
+savings are DerivedRoofline, measured_hardware_claims_permitted=false.
