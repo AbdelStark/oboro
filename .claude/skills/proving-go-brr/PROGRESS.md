@@ -1701,3 +1701,26 @@ interpolation and the proof round trip.
 For the next full comparison count one opening across multiple
 groups of distinct activations. Repeating a frame to dilute a
 large opening would misrepresent the workload.
+
+### 2026-12-13 · Check one opening across a complete reply for eight tiles
+
+Use all 1,023 distinct positions from frozen request 00. Select the
+first tile at slots 0, 1, 3, 4, 6, 140 and 146 plus the last tile of
+the output head at offset 122880. These span the seven available
+activation captures. Slot 1 shares the layer input of slot 0. Check
+the slot-specific widths, the first 32 inputs and the SHA-512 digests
+of every regenerated OBPC frame against the original session.
+
+Keep the selector frozen at 19 bits. Include every retry, every
+schedule, the last 31-position group and one fresh standalone
+opening per tile across all 32 groups. Compare the ordered words
+in an independent verifier-only process. Reject a changed late
+frame, changed request context, moved group boundary, swapped
+groups, wrong proof format and checks on the two opening ends.
+
+If the original 7.4% sample saving was diluted by the standalone
+opening, these eight pairs should now save at least 25% of frame
+plus opening bytes. Predict at most 5% second contractions and no
+net increase in byte products on decode positions alone as well.
+This CPU experiment omits the rest of the model. It cannot certify
+a session, speed, privacy or a new soundness level.
