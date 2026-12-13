@@ -304,6 +304,12 @@ class SessionIssue(unittest.TestCase):
             self.assertFalse((base / "failed-sync/parts").exists())
 
             release, row, names = issue("two", 2)
+            phases = row["issue_breakdown_ns"]
+            self.assertTrue(all(isinstance(n, int) and n >= 0 for n in phases.values()))
+            self.assertEqual((phases["lanes"] + phases["shutdown"]) / 1e9, row["issuance_wall_seconds"])
+            durable = phases["trailers"] + phases["files"] + phases["directories"]
+            self.assertEqual(durable, row["sync_finished_mono_ns"] - row["sync_started_mono_ns"])
+            self.assertEqual(durable / 1e9, row["durability_wall_seconds"])
             groups = [f"group-{g:02}.tar" for g in range(32)]
             self.assertEqual(names, [f"{b:02}/{n}" for b in range(2) for n in groups] + ["openings.tar"])
             self.assertEqual((row["parts"], len(row["request_sha512s"])), (65, 2))
@@ -331,6 +337,7 @@ class SessionIssue(unittest.TestCase):
 
             # One reply on its own keeps the flat layout of the adapter contract.
             release, row, names = issue("one", 1)
+            self.assertNotIn("issue_breakdown_ns", row)
             self.assertEqual(names, [*groups, "openings.tar"])
             self.assertFalse(list(release.glob("embeddings*")))
             self.assertNotIn("007.bf16", members(release / "parts/group-00.tar"))
