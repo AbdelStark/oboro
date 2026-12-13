@@ -3082,6 +3082,94 @@ and all 31,688,448 outputs. Each independent platform checked
 score. Keep the streamed APIs and the paired measurement.
 Do not promote this selector to the session path.
 
+### 2026-12-13 · Keep the diagonal kernel and transmit fewer coefficients
+
+Job 2115 measured 7.308 GPU-s per reply in generation, 0.048
+in preparation, 10.634 in remaining issuance and 3.022 in final
+sync with eight workers. Even free issuance and sync would yield
+at most 2.86× with other phases fixed. Eliminating generation
+alone would yield at most 1.53×. Job 2133 found that issuing
+slices alone took longer than issuing and opening diagonals.
+
+Re-rank the alternatives on the eight full traces. The old
+[ten-frame probe](https://github.com/AbdelStark/oboro/blob/8af71ceb7da8a0c2ff4d355c358ad28c233ae6d5/docs/measurements/obpc-diagonal-scope-cpu.json)
+saved 12.83% by dropping low coefficients only when both
+endpoints guaranteed every BF16 word. Grouping adjacent
+coefficients where the integer span permits it saved 28.85%
+including that omission. Both figures excluded the schedule
+and its proof. Keeping the same diagonal products and one
+registered opening could avoid the cost of the slice issuer.
+
+1. Price one cut and grouping per position, shared across every
+   output row. Use independently registered plane norms. Count
+   the schedules, a field message per distinct schedule and the
+   opening. Predict at least 20% smaller claims plus openings on
+   the eight full traces. Check every retained sum, omitted
+   bound, BF16 word and actual packed length. Reject any design
+   that requires a witness-dependent estimate in the verifier.
+2. Before spending a GPU run, check whether folding by schedule
+   can certify those groups with one unchanged registered source.
+   Bind every group before position challenges and fix the
+   auxiliary messages before sampling a schedule combination.
+   Test cancellation across schedules using a genuine opening of
+   the registered source.
+3. If the measured saving fails the threshold, keep the current
+   issuer and report the limit. The byte comparison cannot
+   establish a speedup. At the observed 97.34 GB of claim bytes,
+   the 100× goal would need at least 13.22 GB/s on those bytes
+   alone. The phase limits and throughput requirement are
+   DerivedRoofline, measured_hardware_claims_permitted=false.
+
+#### RFC 0022 · Check the byte estimate before implementing a proof
+
+An exploratory offline replay on the M4 Max matched the saved
+SHA-512 pins for all 31,688,448 outputs on the eight full traces
+and all 48,144,384 outputs on the 336 first cohorts. Repacking the
+complete diagonals matched the original frames exactly. The table
+uses actual packed column lengths, two bytes per position, 16 per
+frame, 64 per free coordinate and the previously measured OBPO
+lengths. The opening sizes are estimates until a fresh proof
+passes verification. No GPU or end-to-end speed claim.
+
+| CPU scope | Rule | Claim B | Extra opening B | Reduction incl. old opening |
+| --- | --- | ---: | ---: | ---: |
+| 8 × 1,023 | Omit only | 386,060,989 | 10,048 | 11.57% |
+| 8 × 1,023 | Longest with 2B within span | 323,961,239 | 37,312 | 24.13% |
+| 8 × 1,023 | Longest with B + max abs within span | 315,107,049 | 41,536 | 25.92% |
+| 8 × 1,023 | Minimum packed length | 315,053,784 | 42,240 | 25.93% |
+| 336 × 32 | Longest with B + max abs within span | 449,379,348 | 723,072 | 5.79% |
+
+The full traces clear the 20% prediction. Use the greedy choice.
+Testing more partitions would save only 53,265 claim bytes at a
+cost of 704 more opening bytes. The fixed opening cost still
+dominates short cohorts. Recheck the greedy count from actual
+OBDC frames, then time fresh proofs and independent verification
+before making any session decision.
+
+#### RFC 0022 · Actual public frames and fresh openings
+
+| Host | Scope | Complete | Grouped | Status |
+| --- | --- | ---: | ---: | --- |
+| M4 Max | 8 full traces, claims + opening B | 494,379,966 | 366,249,585 | [CPU replay](../../../docs/measurements/obpc-grouped-diagonals.md), no session result |
+
+The fresh proofs saved 25.92%, above the 20% prediction.
+The verifier matched every word and all eight archived output
+digests and rejected 80 mutations. A separate integer replay
+reproduced each of the 256 grouped frames. The 118 schedules
+needed 649 auxiliary elements. Independent review confirmed
+the integer bound, challenge order, projection layout and
+interactive degree. No private or concrete PQ claim.
+
+The opening calls took 5.364 s and 15.472 s respectively in a
+single fixed-order run. The grouped prover rereads the frames,
+checks the rounding, folds the claims and separately projects
+the weights even though the compact opener derives its own
+scalar. The verifier took 5.053 s and 3.595 s. These clocks
+exclude creation of the products and packing. Do not change
+the session. First test whether retaining only free coordinates
+during issuance removes the extra projection and the second
+claim pass at an acceptable memory cost.
+
 ### 2026-12-13 · Run the CUDA host checks on Darwin
 
 Full local CI on 519ac8e failed in the CUDA target compilation

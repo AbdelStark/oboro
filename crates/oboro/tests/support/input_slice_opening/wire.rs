@@ -1129,3 +1129,6 @@ pub(crate) fn stale_streamed_source() {
         Err(oboro::pcs::MerkleError::RootMismatch)
     ));
 }
+
+#[path = "wire/grouped.rs"]
+pub(crate) mod grouped;

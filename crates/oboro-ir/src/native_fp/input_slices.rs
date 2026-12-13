@@ -7,6 +7,8 @@
 use super::{accumulator::round_dyadic, Bf16DigitGrid, NativeFpError, MAX_NATIVE_DOT_LEN};
 use oboro_core::check_integer_span;
 
+mod grouped;
+pub use grouped::{DiagonalGroups, GroupedDiagonals};
 mod selector;
 pub use selector::SliceSchedule;
 const MAX_CUT: u8 = 40;
@@ -154,11 +156,11 @@ enum Rounding {
     },
 }
 
-fn checked_inputs(
+fn checked_grid(
     weight: Bf16DigitGrid,
     norms: &[PlaneNorm],
     input: &[u16],
-) -> Result<(Bf16DigitGrid, Vec<i128>), NativeFpError> {
+) -> Result<Bf16DigitGrid, NativeFpError> {
     let k = input.len();
     if !(1..=MAX_NATIVE_DOT_LEN).contains(&k)
         || weight.len() > MAX_PLANES
@@ -173,7 +175,16 @@ fn checked_inputs(
     for &norm in norms {
         norm.validate(k)?
     }
-    let mut x = Vec::with_capacity(k);
+    Ok(activation)
+}
+
+fn checked_inputs(
+    weight: Bf16DigitGrid,
+    norms: &[PlaneNorm],
+    input: &[u16],
+) -> Result<(Bf16DigitGrid, Vec<i128>), NativeFpError> {
+    let activation = checked_grid(weight, norms, input)?;
+    let mut x = Vec::with_capacity(input.len());
     for &raw in input {
         let (j, lo, hi) = activation.digit_pair(raw)?;
         x.push((i128::from(lo) + 128 * i128::from(hi)) << (7 * j));

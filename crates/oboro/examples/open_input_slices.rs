@@ -1,5 +1,8 @@
 //! Pass --selected first to read the public selector frames instead of the oracle.
 //! Pass --reply to reissue and pair all 32 groups of one frozen request.
+//! Pass --grouped on both sides to replay complete diagonal products
+//! into RFC 0022 claims, then prove and verify both openings. Only
+//! the issuer writes the 32 .obdc frames and grouped.obdo.
 //! On the issuer, --diagonals-first or --slices-first in place of --reply
 //! reissues both formats in that order for every panel and both openings.
 //! diagonals.txt records slice_setup_us on the first line. Each subsequent
@@ -60,12 +63,13 @@ struct Fixture {
     offset: usize,
     dir: PathBuf,
     groups: Vec<Group>,
+    grouped: bool,
 }
 
 struct Group {
     activations: Vec<Vec<u16>>,
     original: Vec<u8>,
-    sliced: Vec<u8>,
+    alternative: Vec<u8>,
     request: [u8; 64],
 }
 
@@ -76,6 +80,7 @@ impl Fixture {
         offset: usize,
         dir: PathBuf,
         claims: Option<&Path>,
+        grouped: bool,
     ) -> Self {
         let mut at = 0;
         let anchor = registry
@@ -132,7 +137,22 @@ impl Fixture {
                 Group {
                     activations,
                     original: fs::read(original).unwrap(),
-                    sliced: fs::read(sliced).unwrap(),
+                    alternative: if grouped {
+                        #[cfg(feature = "proving")]
+                        {
+                            Vec::new()
+                        }
+                        #[cfg(not(feature = "proving"))]
+                        {
+                            public_files::read_bounded(
+                                &dir.join(format!("{i:02}.obdc")),
+                                WireLimits::default().max_obp_bytes,
+                            )
+                            .unwrap()
+                        }
+                    } else {
+                        fs::read(sliced).unwrap()
+                    },
                     request,
                 }
             })
@@ -143,6 +163,15 @@ impl Fixture {
             offset,
             dir,
             groups,
+            grouped,
+        }
+    }
+
+    fn opening_name(&self) -> &'static str {
+        if self.grouped {
+            "grouped.obdo"
+        } else {
+            "sliced.obxo"
         }
     }
 
@@ -158,7 +187,7 @@ impl Fixture {
                     request_sha512: g.request,
                 },
                 activations: &g.activations,
-                frame: &g.sliced,
+                frame: &g.alternative,
             })
             .collect()
     }
@@ -215,7 +244,7 @@ mod meter {
 
 #[cfg(feature = "proving")]
 fn issue(
-    x: &Fixture,
+    mut x: Fixture,
     tile: &RegisteredTile<'_>,
     salt_path: &Path,
     order: Order,
@@ -281,7 +310,13 @@ fn issue(
     // through the byte backend before authenticating the same bytes.
     // The shorter oracle corpus may use a different schedule.
     let mut digests = Vec::new();
-    if x.groups.len() == 32 {
+    if x.grouped {
+        for (i, g) in x.groups.iter_mut().enumerate() {
+            let full = a.read_cohort_claims(&g.activations, &g.original, &limits)?;
+            g.alternative = tile.grouped_claims(&g.activations, &full, &limits)?;
+            fs::write(x.dir.join(format!("{i:02}.obdc")), &g.alternative)?;
+        }
+    } else if x.groups.len() == 32 {
         use oboro::ir::native_fp::Bf16ProjectionContractions;
         use oboro::public_bf16_projection::slices::CohortInputs;
         let width: usize = std::env::var("OBORO_SLICE_COHORTS")
@@ -371,7 +406,7 @@ fn issue(
                 assert_eq!(measured.result_bytes, 4 * a.rows * issued.byte_lanes);
                 assert_eq!(issued.frames.len(), panel.len());
                 for (j, (f, g)) in issued.frames.iter().zip(panel).enumerate() {
-                    assert!(f == &g.sliced, "noncanonical group {}", i * width + j);
+                    assert!(f == &g.alternative, "noncanonical group {}", i * width + j);
                 }
                 writeln!(
                     counters,
@@ -437,6 +472,16 @@ fn issue(
         || {
             let slice_salts = fresh()?;
             let start = Instant::now();
+            if x.grouped {
+                use oboro::public_bf16_projection::slices::TileSource;
+                #[cfg(feature = "cuda")]
+                let source = TileSource::Streamed(&src);
+                #[cfg(not(feature = "cuda"))]
+                let source = TileSource::Materialized(&src);
+                let proof =
+                    tile.prove_grouped_opening(&[&groups], &backend, source, slice_salts, &limits)?;
+                return Ok((proof, start.elapsed().as_micros()));
+            }
             #[cfg(feature = "cuda")]
             let new =
                 tile.prove_streamed_opening(&[&groups], &backend, &src, slice_salts, &limits)?;
@@ -446,13 +491,13 @@ fn issue(
         },
     )?;
     fs::write(x.dir.join("original.obpo"), &old)?;
-    fs::write(x.dir.join("sliced.obxo"), &new)?;
+    fs::write(x.dir.join(x.opening_name()), &new)?;
     println!(
         "issued {} {} {} {} {} {} {} {} {old_us} {new_us}",
         x.slot,
         x.offset,
         x.groups.iter().map(|g| g.original.len()).sum::<usize>(),
-        x.groups.iter().map(|g| g.sliced.len()).sum::<usize>(),
+        x.groups.iter().map(|g| g.alternative.len()).sum::<usize>(),
         old.len(),
         new.len(),
         hex(&sha512(&old)),
@@ -467,9 +512,14 @@ fn verify(x: &Fixture, tile: &RegisteredTile<'_>) -> Result<(), Box<dyn std::err
     let limits = WireLimits::default();
     let a = &x.anchor;
     let old = public_files::read_bounded(&x.dir.join("original.obpo"), limits.max_obp_bytes)?;
-    let new = public_files::read_bounded(&x.dir.join("sliced.obxo"), limits.max_obp_bytes)?;
+    let new = public_files::read_bounded(&x.dir.join(x.opening_name()), limits.max_obp_bytes)?;
+    let verify_opening = if x.grouped {
+        RegisteredTile::verify_grouped_opening
+    } else {
+        RegisteredTile::verify_opening
+    };
     let start = Instant::now();
-    let sliced = x.cohorts(tile);
+    let alternative = x.cohorts(tile);
     let diagonals: Vec<_> = x
         .groups
         .iter()
@@ -478,7 +528,7 @@ fn verify(x: &Fixture, tile: &RegisteredTile<'_>) -> Result<(), Box<dyn std::err
                 .unwrap()
         })
         .collect();
-    let original: Vec<_> = sliced
+    let original: Vec<_> = alternative
         .iter()
         .zip(&diagonals)
         .map(|(c, diag)| ReplyClaims {
@@ -490,7 +540,7 @@ fn verify(x: &Fixture, tile: &RegisteredTile<'_>) -> Result<(), Box<dyn std::err
     let direct = a.verify_session_opening(&original, 1, &old, &limits)?;
     let old_us = start.elapsed().as_micros();
     let start = Instant::now();
-    let actual = tile.verify_opening(&[&sliced], &new, &limits)?;
+    let actual = verify_opening(tile, &[&alternative], &new, &limits)?;
     let new_us = start.elapsed().as_micros();
     assert_eq!(actual, [direct]);
     let result: Vec<_> = actual
@@ -502,9 +552,9 @@ fn verify(x: &Fixture, tile: &RegisteredTile<'_>) -> Result<(), Box<dyn std::err
         .collect();
     assert_eq!(
         result.len(),
-        2 * a.rows * if sliced.len() == 1 { 32 } else { 1023 }
+        2 * a.rows * if alternative.len() == 1 { 32 } else { 1023 }
     );
-    let reject = |p: &[u8]| assert!(tile.verify_opening(&[&sliced], p, &limits).is_err());
+    let reject = |p: &[u8]| assert!(verify_opening(tile, &[&alternative], p, &limits).is_err());
     reject(&old);
     assert!(a
         .verify_session_opening(&original, 1, &new, &limits)
@@ -519,26 +569,30 @@ fn verify(x: &Fixture, tile: &RegisteredTile<'_>) -> Result<(), Box<dyn std::err
     let mut altered = last.frame.to_vec();
     *altered.last_mut().unwrap() ^= 1;
     last.frame = &altered;
-    assert!(tile.verify_opening(&[&changed], &new, &limits).is_err());
+    assert!(verify_opening(tile, &[&changed], &new, &limits).is_err());
     let mut changed = x.cohorts(tile);
     changed.last_mut().unwrap().context.request_sha512[0] ^= 1;
-    assert!(tile.verify_opening(&[&changed], &new, &limits).is_err());
+    assert!(verify_opening(tile, &[&changed], &new, &limits).is_err());
     let mut moved = x.cohorts(tile);
     moved[0].context.source_slot ^= 1;
-    assert!(tile.verify_opening(&[&moved], &new, &limits).is_err());
+    assert!(verify_opening(tile, &[&moved], &new, &limits).is_err());
     let mut moved = x.cohorts(tile);
     moved[0].context.output_row_offset ^= 1;
-    assert!(tile.verify_opening(&[&moved], &new, &limits).is_err());
+    assert!(verify_opening(tile, &[&moved], &new, &limits).is_err());
     let mut rejected = 8;
-    if sliced.len() > 1 {
-        assert_eq!(sliced.len(), 32);
-        assert_eq!(sliced[31].activations.len(), 31);
+    if alternative.len() > 1 {
+        assert_eq!(alternative.len(), 32);
+        assert_eq!(alternative[31].activations.len(), 31);
         let mut swapped = x.cohorts(tile);
         swapped.swap(0, 30);
-        assert!(tile.verify_opening(&[&swapped], &new, &limits).is_err());
-        assert!(tile
-            .verify_opening(&[&sliced[..16], &sliced[16..]], &new, &limits)
-            .is_err());
+        assert!(verify_opening(tile, &[&swapped], &new, &limits).is_err());
+        assert!(verify_opening(
+            tile,
+            &[&alternative[..16], &alternative[16..]],
+            &new,
+            &limits
+        )
+        .is_err());
         rejected += 2;
     }
     println!(
@@ -555,7 +609,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let argv: Vec<_> = std::env::args().skip(1).collect();
     #[cfg(feature = "proving")]
     let mut order = Order::ReplayDiagonals;
+    let grouped = argv.first().is_some_and(|flag| flag == "--grouped");
     let (claims, args) = match argv.split_first() {
+        Some((_, rest)) if grouped => (None, rest),
         #[cfg(feature = "proving")]
         Some((flag, rest)) if flag == "--diagonals-first" || flag == "--slices-first" => {
             order = if flag == "--diagonals-first" {
@@ -597,9 +653,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         offset as usize,
         PathBuf::from(&args[6]),
         claims,
+        grouped,
     );
     #[cfg(feature = "proving")]
-    issue(&x, tile, Path::new(&args[7]), order)?;
+    issue(x, tile, Path::new(&args[7]), order)?;
     #[cfg(not(feature = "proving"))]
     verify(&x, tile)?;
     Ok(())

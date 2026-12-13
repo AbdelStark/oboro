@@ -1,4 +1,4 @@
-//! Experimental public projection frames from OBORO-RFC-0021.
+//! Experimental public projection frames from OBORO-RFC-0021 and 0022.
 //!
 //! Registration, including the norm catalog, comes from an independent
 //! checkpoint authority. These tiles are never accepted as session receipts.
@@ -22,6 +22,8 @@ mod registration;
 pub use registration::enroll_catalog;
 
 mod opening;
+#[cfg(feature = "proving")]
+pub use opening::TileSource;
 pub use opening::{Cohort, TileOutputs};
 
 const VERSION: u8 = 1;
