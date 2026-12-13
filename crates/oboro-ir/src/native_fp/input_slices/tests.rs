@@ -236,6 +236,7 @@ fn all_accepted_intervals_match_independent_dots() {
                 .chunks_exact(k)
                 .map(|row| bf16_dot(row, &input).unwrap().bits)
                 .collect();
+            compare_proposal(grid, &norms, &input, 5);
             for cut in [0, 1, 7, 15, 20, 30, 40] {
                 let plan = InputSlices::new(grid, &norms, &input, cut, &[7; 8]).unwrap();
                 let sums = product(&plan, grid, &w, k);
@@ -274,7 +275,7 @@ fn no_schedule_requests_complete_diagonals_before_the_first_contraction() {
     assert!(SliceSchedule::suggest(grid, &norms, &x, 8)
         .unwrap()
         .is_none());
-    let full = InputSlices::diagonals(grid, &x).unwrap();
+    let full = compare_proposal(grid, &norms, &x, 8);
     let sums = product(&full, grid, &weights, k);
     let output = full.unverified_outputs(8, &sums).unwrap();
     for (row, &y) in weights.chunks_exact(k).zip(&output) {
@@ -303,6 +304,10 @@ fn signed_digits_and_bounds_match_the_wide_splitter() {
     let norms = PlaneNorm::from_tile(grid, &weights, k).unwrap();
     let (a, x) = checked_inputs(grid, &norms, &input).unwrap();
     assert_eq!((grid.len(), a.len()), (8, 8));
+    for rows in [1, MAX_ROWS] {
+        compare_proposal(grid, &norms, &input, rows);
+    }
+    compare_proposal(grid, &norms, &vec![0x8000; k], 1);
     for cut in 0u8..=40 {
         for first in 2u8..=16 {
             // The final sign needs one extra bit. Respect the limit
@@ -349,4 +354,28 @@ fn signed_digits_and_bounds_match_the_wide_splitter() {
             assert_eq!(residual, tail_bound);
         }
     }
+}
+
+// Compare every digit and bound before contracting. Identical rounded
+// outputs alone would miss an understated residual or a shifted carry.
+fn compare_proposal(
+    grid: Bf16DigitGrid,
+    norms: &[PlaneNorm],
+    x: &[u16],
+    rows: usize,
+) -> InputSlices {
+    let (schedule, actual) = SliceSchedule::suggest_with_plan(grid, norms, x, rows).unwrap();
+    assert_eq!(
+        schedule,
+        SliceSchedule::suggest(grid, norms, x, rows).unwrap()
+    );
+    let verifier = match schedule {
+        Some(s) => InputSlices::new(grid, norms, x, s.cut, &s.widths),
+        None => InputSlices::diagonals(grid, x),
+    }
+    .unwrap();
+    assert_eq!(actual.stride, verifier.stride);
+    assert_eq!(actual.rounding, verifier.rounding);
+    assert_eq!(actual.digits, verifier.digits);
+    actual
 }

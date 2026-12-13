@@ -114,17 +114,17 @@ impl Plane {
         }
     }
 
+    fn signed(&self, bits: u8) -> impl Iterator<Item = i16> + '_ {
+        let drop = 16 - bits;
+        // The midpoint becomes -2^(b-1), including i16::MIN at width 16.
+        self.low.iter().map(move |&v| ((v << drop) as i16) >> drop)
+    }
+
     fn digits(&self, bits: u8) -> Norm {
         if bits <= self.padding || self.q.is_empty() {
             return Norm::default();
         }
-        let drop = 16 - bits;
-        // Sign-extend exactly b low bits. The asymmetric midpoint
-        // becomes -2^(b-1), including i16::MIN when b is 16.
-        small_norm(self.low.iter().map(|&v| {
-            let d = ((v << drop) as i16) >> drop;
-            u32::from(d.unsigned_abs())
-        }))
+        small_norm(self.signed(bits).map(|d| u32::from(d.unsigned_abs())))
     }
 
     fn advance(&mut self, bits: u8) {
@@ -186,6 +186,18 @@ fn widest(mut lo: u8, mut hi: u8, admits: impl Fn(u8) -> bool) -> u8 {
     lo
 }
 
+fn proposal_inputs(
+    weight: Bf16DigitGrid,
+    norms: &[PlaneNorm],
+    input: &[u16],
+    rows: usize,
+) -> Result<(Bf16DigitGrid, Vec<i128>), NativeFpError> {
+    if !(1..=MAX_ROWS).contains(&rows) {
+        return Err(NativeFpError::Shape);
+    }
+    checked_inputs(weight, norms, input)
+}
+
 impl SliceSchedule {
     /// Suggest a candidate without reading the raw weights, output words
     /// or exact products. None requests complete diagonals. When a plan
@@ -198,32 +210,89 @@ impl SliceSchedule {
         input: &[u16],
         rows: usize,
     ) -> Result<Option<Self>, NativeFpError> {
-        if !(1..=MAX_ROWS).contains(&rows) {
-            return Err(NativeFpError::Shape);
+        let (_, x) = proposal_inputs(weight, norms, input, rows)?;
+        Ok(Self::search(norms, &x, rows, |_, _, _| {}))
+    }
+
+    /// Choose an issuer schedule and keep the signed factors tested during
+    /// the search. None pairs with a complete diagonal plan. As with
+    /// `suggest`, check the output interval before publishing the claims.
+    pub fn suggest_with_plan(
+        weight: Bf16DigitGrid,
+        norms: &[PlaneNorm],
+        input: &[u16],
+        rows: usize,
+    ) -> Result<(Option<Self>, InputSlices), NativeFpError> {
+        let (activation, x) = proposal_inputs(weight, norms, input, rows)?;
+        let stride = input.len() * norms.len();
+        let mut digits = Vec::new();
+        let mut offsets = Vec::new();
+        let mut bounds = Vec::new();
+        let proposal = Self::search(norms, &x, rows, |planes, bits, offset| {
+            let mut bound = 0;
+            digits.reserve(stride);
+            for (p, &w) in planes.iter().zip(norms) {
+                let start = digits.len();
+                if bits <= p.padding || p.q.is_empty() {
+                    digits.resize(start + input.len(), 0);
+                    continue;
+                }
+                digits.extend(p.signed(bits));
+                let n = small_norm(digits[start..].iter().map(|d| u32::from(d.unsigned_abs())));
+                bound += w.dot_bound(n) as i128;
+            }
+            offsets.push(offset);
+            bounds.push(bound);
+        });
+        let Some(schedule) = proposal else {
+            return Ok((None, InputSlices::diagonals(weight, input)?));
+        };
+        for &bound in &bounds {
+            check_integer_span(2 * bound).map_err(|_| NativeFpError::Bound)?;
         }
-        let (_, x) = checked_inputs(weight, norms, input)?;
-        let threshold = target(norms, &x, rows);
-        let cut = widest(0, MAX_CUT, |m| residual_bound(norms, &x, m) <= threshold);
+        let plan = InputSlices {
+            digits,
+            stride,
+            rounding: Rounding::Balanced {
+                exponent: weight.exponent() + activation.exponent(),
+                offsets,
+                bounds,
+                tail_bound: residual_bound(norms, &x, schedule.cut) as i128,
+            },
+        };
+        Ok((Some(schedule), plan))
+    }
+
+    fn search(
+        norms: &[PlaneNorm],
+        x: &[i128],
+        rows: usize,
+        mut emit: impl FnMut(&[Plane], u8, u8),
+    ) -> Option<Self> {
+        let threshold = target(norms, x, rows);
+        let cut = widest(0, MAX_CUT, |m| residual_bound(norms, x, m) <= threshold);
         let mut planes: Vec<_> = (0..norms.len())
-            .map(|i| Plane::new(&x, (7 * i) as u8, cut))
+            .map(|i| Plane::new(x, (7 * i) as u8, cut))
             .collect();
         let mut widths = Vec::with_capacity(MAX_GROUPS);
         let mut offset = cut;
         while widths.is_empty() || planes.iter().any(|p| !p.q.is_empty()) {
             if widths.len() == MAX_GROUPS || offset > MAX_OFFSET {
-                return Ok(None);
+                return None;
             }
             // Two-bit digits have magnitude <= 2. Even the worst-case
             // doubled bound is 2 * 8 * 16384 * 127 * 2 < HALF_M31.
             let bits =
                 widest_digit(|b| check_integer_span(2 * digit_bound(norms, &planes, b)).is_ok());
+            // Capture this digit before advancing the full signed quotient.
+            emit(&planes, bits, offset);
             for p in &mut planes {
                 p.advance(bits);
             }
             widths.push(bits);
             offset += bits;
         }
-        Ok(Some(Self { cut, widths }))
+        Some(Self { cut, widths })
     }
 }
 
