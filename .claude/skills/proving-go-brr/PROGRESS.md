@@ -6,7 +6,7 @@
 | --- | ---: | ---: | --- |
 | H100 baseline | **147.25** (per reply: issue 82, durability 24.5, pack 18.8, generation 17.5) | 1.0 | job 10116, `docs/measurements/llama31-8b-h100-e2e-baseline.json` |
 | Earlier fastest on h100-sxm-8-0 | **27.65** (generation 9.7, issuance after it 16.8, durability 0.0) | 5.33 | job 10277, `docs/measurements/llama31-8b-h100-e2e-derived-inputs.json` |
-| OBPC v3, ten lanes | **22.78** at 99,633,070,080 bytes for five replies | 6.46 time, 1.59 size | [2062, arm 0](../../../docs/measurements/llama31-8b-h100-obpc-2062.json) |
+| OBPC v3, ten lanes | **21.75** median with compact download, 99.63 GB for five replies | 6.77 time, 1.59 size | [2062, arms 3 and 4](../../../docs/measurements/llama31-8b-h100-obpc-2062.json) |
 | First gated OBRS v6 size | **592.92** at 15,008,491,520 bytes for five replies | 0.248 time, 10.56 size | [2042, arm 0](../../../docs/measurements/llama31-8b-h100-windowed-release-2042.json) |
 | Windowed OBRS v6, 11 lanes | **108.28** at 15,008,573,440 bytes for five replies | 1.36 time, 10.56 size | [2060, arm 1](../../../docs/measurements/llama31-8b-h100-public-session.md) |
 | Target | **1.47** | 100 | |
@@ -1309,6 +1309,469 @@ a local baseline. The failed run supplies no comparable prove time.
 Encoding and digit preparation used 81.8 of 175.3 summed
 worker CPU-seconds per reply. Check how much of this cost lies on
 the critical path by timing the complete session again.
+
+### 2026-12-12 · Pack the exact activation planes once per slice
+
+Job 2042.55 on the first layer took 2.61 of the 19.16 timed worker
+CPU-seconds preparing biased radix-128 digits. Deleting the step
+completely could save at most 13.6% of that subtotal, or 1.16×.
+Test the existing grid arithmetic on seven slot-1 projection inputs
+over all 1,023 positions of request 00, including K = 4,096 and
+K = 14,336. The archived capture matches the session SHA-512.
+Measure only packing into padded signed planes plus the unit lane.
+
+Compare explicit inlining of the existing checked pair, direct normal
+exponent arithmetic, and a table independent of the prompt. Reuse
+the scalar oracle for irregular words. Keep the existing API and
+reject overflows and nonfinite inputs. Predict at least a 2× speedup
+for the packing stage with identical bytes. Require direct comparisons
+of subnormals, signed zeros, powers of two, extremal signs, invalid
+inputs, ragged widths, all finite words and the final all-ones lane.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Exact activation packing on two CPUs
+
+| [b20a0df](../../../docs/measurements/bf16-digit-planes-real-captures.json) | Checked scalar | Table | Ratio |
+| --- | ---: | ---: | ---: |
+| EPYC-Milan, one pinned thread | 414.31 ms | 190.89 ms | 2.17× |
+| M4 Max, one thread | 190.89 ms | 50.44 ms | 3.78× |
+
+- The 2× prediction held in all eight ABBA blocks on both hosts.
+  Each observation covered 50,282,496 input words and compared
+  247,255,040 output bytes. The table stores one plane and shift per
+  exponent. Single-plane, irregular and nonfinite cases still use
+  the checked digit pair.
+- The inline and full-word alternatives lost. Keep the two-byte
+  table entries, which beat precomputed byte offsets on the EPYC.
+  This is a CPU surrogate. Verify the complete output digest together
+  with the packed writer and require new opening checks.
+
+### 2026-12-12 · Locate the cost of the published diagonals
+
+Before the full 2042 comparison, measure the original public OBPC v3
+path for the same ten first-layer tiles as the windowed probes. Use
+the 5,115 captured positions. Build all 1,600 group frames twice and
+require identical digests. Preserve one complete group for a private
+local timing fixture. A cold codec can be costly even when storage is
+fast. Predict that encoding takes over a quarter of worker CPU time.
+If so, test a faster algorithm preserving every byte and the strict
+decoder. Avoid format or statement changes. These partial archives
+cannot score CO-9. DerivedRoofline,
+measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Carry complete bytes through OBPC packing
+
+Step 2042.55 on the first layer put 6.29 of 19.16 measured worker
+CPU-seconds into canonical claims encoding. Perfect elimination could
+cut that CPU subtotal by 32.8%, at most 1.49×. Escaped Rice accounts
+for 17,795,540 of 19,118,643 payload bytes in group zero. The low
+bit writer emits just one value per pending-word update above 14 bits.
+Common widths of 15 to 18 could instead pack three values per update.
+Test one shared fixed and low bit writer for those and other widths.
+Predict a reduction of at least 8% in isolated encoding time. Require
+every frame byte to match and check padding and tail boundaries,
+including all widths through 32 and all block lengths through 256.
+This is a codec-only experiment. DerivedRoofline,
+measured_hardware_claims_permitted=false.
+
+| Preflight | Measured | Check |
+| --- | --- | --- |
+| 2042.55, OBPC, 41e1b79 then 506485e, 10 tiles per arm | 13.77 s and 13.56 s, of which encoding took 6.30 and 6.29 worker CPU-seconds. | Same 1,600 frame digests. Partial only, **unverified**. |
+| Grouped writes, alternating trials of group zero, 10 frames | AMD EPYC-Milan 37.39 → 35.56 ms. M4 Max 23.23 → 21.16 ms. | Every frame re-encoded and strictly decoded. All 8,481 combinations of count 0–256 and width 0–32 also match bit by bit. CPU only. |
+
+The grouped writer missed the 8% reduction on AMD, but removed the
+second bit writer. On that host six diagnostic passes over the same
+frames took 42.60 ms in the no-escape Rice unary loop. Of the 32,943
+Rice blocks per pass, 24,658 contain no escapes. Group their unary
+codes in fours. At most 4 × 8 bits per group plus 7 pending bits fit
+in a u64. Predict at least a 10% total encoding cut versus the original
+writer. DerivedRoofline, measured_hardware_claims_permitted=false.
+
+- First grouped Rice trial. Six timed runs at each end on the M4 Max
+  and five on EPYC-Milan. The complete writer took about 19 ms versus
+  23 ms on the Mac and 32 ms versus 36 ms on Linux. Exact replay of all
+  ten original frames. CPU only. Repeat under a balanced schedule
+  before using any median.
+- Of 49,432 blocks in the first cohort, 5,729 are zero. Six passes
+  spent 15.68 ms of instrumented time preparing only those blocks.
+  Skip histogram work on these. Predict under 31 ms per cohort on
+  EPYC-Milan and less than 10% gain over grouped Rice. Require the
+  canonical v1 fallback at the exact byte budget on all-zero data.
+  DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Exact OBPC v3 writer, host results
+
+| Comparison, ten real request-00 frames | Median encode | Median decode |
+| --- | --- | --- |
+| 15ad914 to 4561124, EPYC-Milan, separate binaries | −12.77% | +4.32% |
+| Same host, one executable | −15.60% | −1.80% |
+| M4 Max, separate binaries | −18.97% | +0.12% |
+| Same Mac, one executable | −18.58% | +0.98% |
+
+- [Trial sequence and fixture](../../../docs/measurements/obpc-v3-real-claims-codec.json).
+  The bare writer missed 31 ms in the separate Linux measurement
+  (31.51 ms). The unchanged decoder moved in opposite directions on
+  Linux, so infer no decode speedup. The complete writer exceeded the
+  10% prediction on both hosts.
+- Each host matched 104,120,604 additional signed values, 22,764
+  matrices and 18,176 early stops. Seven focused tests, independent
+  review, the full Linux suite and three NumPy tests passed.
+  **Unverified** for end-to-end proving. Keep the 15ad914 control
+  and require all 53,760 OBPC frames to match on the next device run.
+
+### 2026-12-12 · Full OBPC comparison after the compact-budget repair
+
+Use the five-request slot and ten lanes. Compare 2556424 against the
+same source plus the new activation packer and claim writer. Run
+A, B, B, A in one H100 allocation. Require the exact SHA-512 over all
+53,760 original OBPC v3 frames. Record generation inside the prove
+clock, registration separately, independent verification, new salts,
+all seven mutations and every device check for every arm.
+
+Job 2042 arm 1 failed honest replay. Its worker counters still
+identify 293.13 s encoding and 112.18 s preparing digits out of
+874.20 s summed CPU time. Together they account for 46.36% of that
+subtotal. Deleting both could improve that subtotal by at most
+1.86×. The calibrated CPU ratios suggest a 12.15% reduction in
+worker CPU time if other costs hold. Concurrency and storage may
+hide the difference in wall time. Predict at least a 3% reduction
+in median GPU-seconds per reply on this host. Compare verification
+cost as well. A failed gate invalidates that arm.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · First two verified sessions of job 2062
+
+| Source | Digit packing CPU-s | Encoding CPU-s | All issuer counters CPU-s | Prove (s) | GPU-s per reply | Receiver (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2556424 | 22.4 | 59.4 | 175.29 | 113.91 | 22.78 | 409.49 |
+| 24ed795 | 8.9 | 51.1 | 155.95 | 111.87 | 22.37 | 409.56 |
+
+[Individual measurements](../../../docs/measurements/llama31-8b-h100-obpc-2062.json)
+report CPU counters per reply and both elapsed clocks per session.
+All 53,760 frames and 163,680 block records matched. Every one of
+the 336 opening hashes changed. Both receivers rejected all seven
+mutations. Both builds passed 170 negative controls.
+
+Summed issuer counters fell 11.0% in this pair. Only 2.04 s
+separated the complete prove clocks. The interval between generation
+and issuance alone varied by 3.61 s, from 11.12 s to 7.51 s.
+Keep the second pair in reverse order before making any claim
+about elapsed time. The device packing experiments occupy the
+middle four sessions of the allocation.
+
+### 2026-12-13 · Check the second host packing pair in reverse order
+
+| Variant and revision | Arms | Packing CPU-s per reply | All counters CPU-s per reply | Prove (s) | GPU-s per reply | Receiver (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original packing (2556424) | 0, 7 | 113.19 | 175.14 | 114.41 | 22.88 | 409.67 |
+| Grouped host packing (24ed795) | 1, 6 | 92.45 | 155.23 | 111.86 | 22.37 | 408.63 |
+
+Each row is the median of two [full sessions](../../../docs/measurements/llama31-8b-h100-public-session.md#packing-costs-across-paired-runs).
+With grouped packing the digit preparation counter fell 60.21%
+and encoding fell 14.07%. All timed issuer CPU counters fell
+11.37%, close to the 12.15% estimate. Every position, reply
+token and claim digest matched, 336 openings were fresh per
+arm, and each receiver rejected seven mutations.
+
+The whole prove clock fell by 2.04 s and 3.06 s in the two
+comparisons. The median fell by 2.23%, below the 3% forecast.
+Preparation alone ranged from 7.51 to 12.79 s. The data support
+lower CPU work on both runs. Two observations per revision do
+not resolve the effect on elapsed time. Keep preparation and
+durability on the clock for the next comparisons.
+
+### 2026-12-12 · Encode OBPC v3 while the sums are resident
+
+The original five-reply OBPC workers in 2042 arm 1 spent 293.13 of
+874.20 summed phase CPU seconds encoding and a further 131.77 in
+device sums. Eliminating encoding alone would cut those CPU counters
+by 33.53%, a 1.50× ceiling on that sum. This arm failed honest
+verification. It has no valid CO-9 time. The later CPU writer also
+changes the baseline. Compare it directly on identical fresh input.
+
+Test a warp per diagonal for complete 256-row blocks before downloading
+the contractions. Reproduce the entire deterministic v3 selector,
+tie order and bit stream. Keep host framing, SHA-512, raw fallback,
+all size checks and the independent decoder. Do not mix this path with
+the rounding-proof issuer. Predict at least 2× lower encoding time on
+a real first-layer group including block assembly and 10% lower elapsed
+time on a complete real layer. Require zero spills, parity for every
+mode, boundary and tie, and exact byte comparison. A new full-session
+result additionally needs the 53,760-frame pin and all release gates.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Resident encoding on a real public layer
+
+| Probe | CPU writer | Device writer | Status |
+| --- | ---: | ---: | --- |
+| 5,376 groups in request 00 | 33,130 µs | 5,476.5 µs | Independent phase probes |
+| All five requests, layer zero | 12.9682 s | 10.0055 s | Unverified full session |
+
+[Job 2060, steps 0–3](../../../docs/measurements/h100-obpc-device-packing.json)
+beat both phase predictions. Each of four issuances matched 1,600
+claim frames. The grouped worker CPU counters for sums, copying and
+encoding fell from 9.7991 to 4.7509 s. The separate host encode and
+resident-sums probes exclude contractions. The latter spends only
+96 µs in the packing kernel and 2,999 µs downloading data. The next
+experiment should reduce the transfer and test the cost of staging.
+
+#### Predeclared release comparison
+
+Run a balanced sequence on one H100 with ten lanes. Compare the
+corrected public receiver at 2556424 (A), CPU writer and BF16 lane
+table at 24ed795 (B), and resident encoding at 2b613d6 (C). Preserve
+ABCCBA order if inserting a separate transfer experiment at the
+midpoint. The three grouped counters are 55.90% of layer-zero worker
+CPU time at B. Removing them could improve that sum at most 2.27×.
+The actual layer improvement suggests testing for a 10% cut in
+median CO-9 from B to C. CPU time does not measure overlap or
+storage pressure. The prediction is DerivedRoofline with
+measured_hardware_claims_permitted=false.
+
+Use the 53,760-frame OBPC v3 pin from 2057 and 2058. Require all
+five exact vocabulary and token references, fresh openings,
+independent verification, seven rejected mutations and the complete
+device and negative-control suites. Report verification cost
+separately. This public path has no private inference claim.
+
+### 2026-12-12 · Check the fixed-size packing budget under contention
+
+| Revision | Job step | Result |
+| --- | --- | --- |
+| 2d2e431 | 2060.12 | Reproduced an eight-byte admission failure with exactly 5,172 B of HBM budget left |
+| a9fcea3 | 2060.13 | Four grouped device tests and both OBPC probes passed on H100 |
+
+The plan adds one u64 per position even before the separate transfer
+buffer is introduced. If a static or live budget admits only the
+ordinary plan, decline packing before publication. Test that the
+destination is unchanged and the ordinary path succeeds. The test
+suite serializes probes that reserve the same device arena.
+
+Pin **C to a9fcea3** for the predeclared comparison. This supersedes
+2b613d6 for the full release. The layer measurements retain their
+original commits. The scheduling, predictions and rejection
+requirements are unchanged.
+
+### 2026-12-13 · First device-packed session on h100-sxm-1
+
+| Job 2062 | Packing CPU-s per reply | Issuer counters CPU-s per reply | Prove (s) | GPU-s per reply | Verify (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| B, arm 1, 24ed795 | 92.945 | 155.947 | 111.87 | 22.37 | 409.56 |
+| C, arm 2, a9fcea3 | 51.123 | 115.518 | 110.16 | 22.03 | 408.77 |
+
+Charge digit packing, device sums, copies and host encoding together.
+The encoder moves into the device counter. These counters dropped
+45.0% while elapsed proving fell 1.53%. That misses the 10% forecast
+in this direction. Wait for arms 5 and 6 before drawing a conclusion.
+
+C spent 88.20 s registering. The prove clock includes 39.16 s of
+generation, 5.82 s preparing requests and embeddings, 64.19 s after
+the pins and 0.99 s finalizing storage. The sampled maximum was
+67,185 MiB over 40 samples. The 99,632,650,240-byte session passed
+independent verification. All 336 openings were fresh. All 53,760
+claims, 5,115 position results and 163,680 block records matched.
+All seven mutations failed. The 24 generator cases, 171 negative
+controls, seven resident checks and 12 other device tests passed.
+Public BF16 only. The 386.16 bits refer to the interactive bound.
+
+### 2026-12-13 · Repeat device packing in the reverse order
+
+| Variant and revision | Arms | Packing CPU-s per reply | All counters CPU-s per reply | Prove (s) | GPU-s per reply | Receiver (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Grouped host packing (24ed795) | 1, 6 | 92.45 | 155.23 | 111.86 | 22.37 | 408.63 |
+| Device packing (a9fcea3) | 2, 5 | 51.25 | 115.81 | 109.53 | 21.91 | 407.95 |
+
+These are medians of two observations per revision in H100 job
+2062. The receiver clock covers all five replies. B and C both
+passed the original claims pin, the position and token checks, all
+seven corruptions and all release tests on both runs. Every one
+of the 336 opening hashes changed from run to run.
+
+The packing counters fell 44.56%, and all timed issuer CPU counters
+fell 25.39%. Those are consistent savings across both orders. The
+prove clock fell 1.71 s in the forward comparison and 2.95 s in
+reverse. The median fell only 2.08%, missing the 10% prediction.
+The preparation interval alone shrank by 4.07 s while the final
+storage wait grew by 6.90 s. These two pairs cannot isolate a
+wall-time gain from device encoding. Retain the CPU result and
+keep the durability barrier in the headline clock.
+
+### 2026-12-12 · Bound the return trip for packed claims
+
+Step 2060.0 on h100-sxm-1 reproduced all 19,118,643 bytes of the
+first ten claim payloads, covering 49,432 columns of 256 diagonals.
+Across ten repeats the kernel, download and host concatenation medians
+were 96, 2,999 and 2,382.5 µs. The median of their sum was 5,476.5 µs.
+Deleting the transfer entirely would cap this probe near 2.21×. A real
+layer also pays for contractions, hashing and openings.
+
+Test returning only the occupied bytes. Compare a compact contiguous
+download with the existing fixed-size result. Keep the order, raw
+fallback, complete byte caps and zeroization. Account for all HBM
+and bound any staging space before launching. Predict at least a 35%
+cut in kernel, transfer and assembly time for the real group. Promote
+only if a full real layer also benefits without exhausting concurrency
+headroom. Verify byte parity, malformed range rejection, unchanged
+claims and every release gate. This is a phase hypothesis only.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Return only occupied claim bytes
+
+| Probe | Fixed return | Compact return | Status |
+| --- | ---: | ---: | --- |
+| Resident sums, download and assembly | 5,488 µs | 3,361 µs | 38.76% lower median |
+| Layer zero, five requests, two ABBA sequences | 10.0483 s | 9.2291 s | Unverified full session |
+
+[Job 2060, steps 4–9](../../../docs/measurements/h100-obpc-compact-transfer.json)
+cleared the 35% phase prediction. All eight real issuances matched
+the original 1,600 claim frames. A fixed-size return still allocated
+less device memory. The live-budget test first failed on H100 with
+a 652-byte shortfall. After the fix, the issuer can use the plain
+path with only 5,172 bytes available. Launch, validation and
+cleanup failures still stop the session.
+
+Insert a fourth arm, a8c0729 (D), at the midpoint of the declared
+comparison. Use ABCDDCBA on one H100. Each subset remains balanced.
+At C the three grouped counters were 37.93% of layer-zero worker
+CPU time, a 1.61× maximum gain on that sum if they vanished.
+On the complete session predict a 3% reduction in median CO-9
+from C to D. Measure memory pressure as well. If the gain is lost
+under ten-way concurrency, leave the transfer change out of main.
+The release must pass the same gates and byte pin as C. Prediction
+only. DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Pin the release candidates after the live-budget checks
+
+Steps 2060.12–14 reproduced the eight-byte descriptor shortfall
+in the fixed-size arm, then passed all four simultaneous test
+entries on both candidates, plus the two fixed and three compact
+packing probes. The remaining sparse Circle test now takes the
+same arena lock. This last change touches tests only in D.
+
+Pin **C to a9fcea3 and D to e1c957b**. Keep the same A and B pins,
+ABCDDCBA order, ten lanes, hypotheses and gate requirements.
+The diagnostic layer measurements retain their original revisions.
+
+### 2026-12-13 · Check the outward transfer comparison in 2062
+
+D completed in 108.69 s after C at 110.16 s on the same H100.
+The proof charged 21.74 GPU-s per reply and 99,633,100,800 bytes
+across five replies. Replay took 406.27 s. All seven mutations
+failed. The position report, claims pin and 336 fresh opening
+digests passed, as did 171 negative controls and the device suite.
+
+The four packing counters fell from 51.123 to 39.954 CPU-s per
+reply. Wall time fell by 1.33%, below the 3% forecast. Issuance
+after the pins fell from 64.19 to 55.33 s, then the final durability
+wait grew from 0.99 to 13.34 s. Keep the reverse order in the job
+before judging the change. These public runs give no privacy claim.
+
+### 2026-12-13 · Account for the complete download comparison
+
+| Variant and revision | Arms | Packing CPU-s per reply | All counters CPU-s per reply | Prove (s) | GPU-s per reply | Receiver (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Device packing (a9fcea3) | 2, 5 | 51.25 | 115.81 | 109.53 | 21.91 | 407.95 |
+| Compact download (e1c957b) | 3, 4 | 40.01 | 104.17 | 108.76 | 21.75 | 406.59 |
+
+Both orders in H100 job 2062 showed lower packing and total issuer
+CPU work under ten-way concurrency. Median packing fell 21.95%
+and the sum of all timed issuer counters fell 10.05%. The maximum
+sampled memory was 67,185 MiB on C and 65,775 MiB on D. The device
+probe and all eight layer trials remain the direct evidence for
+transfer and layer latency.
+
+The prove clock fell by 1.47 s in one direction and 0.07 s in
+the other. The median fell 0.70%, below the 3% prediction. Final
+synchronization ranged from 0.99 to 25.80 s in these four runs.
+The transfer saving survived in CPU work. Its effect on elapsed
+time remains unresolved. All four public sessions validated every
+position, the original 53,760-frame pin and 336 fresh openings.
+The four sets of seven mutations failed.
+
+### 2026-12-13 · Check the cost of hashing prior key and value rows
+
+The independent CPU receiver took 395.66 s native to accept job 2062
+arm 0. Job 2058 took 400.65 s. Its late controls took about 312 s
+through its unsuccessful checks. Even if the whole first pass vanished,
+a 400 s replay would still spend about 88 s elsewhere. This is a
+verifier investigation with **no CO-9 gain**.
+
+A block hashes the entire preceding KV history after its current
+query, key and value rows. With two 1,024-word rows and 52 bytes
+of framing per earlier position, the five replies hash
+`5 × 32 × 1,022 × 1,023 / 2 × 4,148 = 346,940,711,040` history
+bytes, before the other rows. At the historical single-stream
+EPYC rate of 702 MB/s, five lanes would take about 99 s for these
+bytes alone. Deleting that cost would cap the estimated replay
+gain at 1.33×. The EPYC rate is a proxy for this calculation.
+
+Measure the exact SHA-512 workload on a quiet AVX2 host. Test
+whether hashing four independent layer traces together can pay for
+the extra copies. Predict at least 30% less time for those digests,
+and 8% less for full replay. Preserve all bytes, order, immediate
+source callbacks and atomic cache updates. Check all 163,680 block
+records in the complete receiver before reporting any full gain.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Four-message hash cost and causal replay probe
+
+| CPU probe | Stream median | Batch median | Bytes per sample | Status |
+| --- | ---: | ---: | ---: | --- |
+| Synthetic traces on one EPYC-Milan CPU | 458.6795 ms | 259.0375 ms | 349,281,744 | Phase only |
+
+Four independent SHA-512 messages with a staging copy took 43.5%
+less time. The 30% prediction held on the synthetic messages.
+Their contents were arbitrary bytes with the exact framing lengths
+for nine prefix lengths. All digests matched, across eight samples
+per method after warm-up. Real attention, diagonal decoding, copies
+from typed rows and state updates were outside this timer.
+
+Next, replay 12 selected positions at the dimensions of all 32
+Llama layers on one AVX2 CPU. Use deterministic synthetic KV rows
+and projection values. Include rotary attention, residual and FFN
+arithmetic, cache appends, greedy selection and all trace hashing.
+Compare one binary in ABBA BAAB order. Require identical traces,
+states and logits. Expect ≥12% less time across the selected positions,
+including short histories, and ≤40 MiB of trace capacity per history.
+A full receiver test must measure real sessions and controls separately.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Full-width causal rows on one AVX2 CPU
+
+| CPU probe | Stream median | Batch median | Hash comparison | Status |
+| --- | ---: | ---: | --- | --- |
+| 12 synthetic positions × 32 layers | 1,329.03 ms | 1,128.27 ms | Identical on all eight runs | Phase only |
+
+[Raw timings and reproduction details](../../../docs/measurements/replay-layer-traces-cpu.json)
+cover both probes. Four independent layer traces cut median time by
+15.11% at the selected positions. The four buffers together held
+at most 18,376,404 bytes and reserved at most 34,660,352 bytes per
+history. Both predictions held. Short histories have little to gain
+and the verifier still has to read and check the claims.
+
+Next, replay the original five-reply compact archives on one node
+in ABBA order. Check the exact native report in each pass and repeat
+all seven mutation checks on the new binary. Keep the 8% full-replay
+prediction. This verifier change earns no CO-9 credit.
+
+### 2026-12-13 · Check the public trace schedule on an archived session
+
+| Receiver, job 2073 | Adapter median | Native median | Accepted | Rejected |
+| --- | ---: | ---: | ---: | ---: |
+| Stream each layer, 67c111c | 415.410 s | 398.255 s | 2/2 | Controls run on B |
+| Four independent hashes, 22ee957 | 333.845 s | 316.665 s | 2/2 | 7/7 |
+
+The [CPU comparison](../../../docs/measurements/llama31-8b-obpc-receiver-2073.json)
+used the same 161 parts in ABBA order with zero GPUs. All four
+reports reproduced all 5,115 positions and 163,680 block records
+from job 2058. The 19.63% wall reduction exceeded the 8% prediction.
+The two pairs saved 80.59 s and 82.54 s. Keep the four-lane
+path for callback-free replay. No prover cost or ladder change.
+
+At 333.845 s the receiver still spends more elapsed time than
+the issuer. Keep reducing the amount of public data both must
+process. Preserve the slower direct audit path for callers that
+can reject a layer before the next projection.
 
 ### 2026-12-13 · Test an opening for public input slices
 

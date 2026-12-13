@@ -3,11 +3,11 @@
 #[cfg(test)]
 use super::arithmetic::product;
 use super::arithmetic::{attention, nearest, scaled_score, widened};
+use super::TraceSink;
 use super::{
     block, execute, finite_row, trace_row, BlockAudit, SingletonResult, SingletonShape,
     SingletonSource,
 };
-use oboro_core::Sha512;
 use oboro_ir::native_fp::{bf16_dot, normalize_bf16_exp_terms, Bf16Unary, NativeFpError};
 
 const HEAD: usize = 128;
@@ -24,16 +24,6 @@ const COEFFICIENTS: &[u8; MAX_SEQUENCE_POSITIONS * HEAD * 2] =
 pub(super) struct KeyValue {
     key: Vec<u16>,
     value: Vec<u16>,
-}
-
-fn append_trace_row_bytes(out: &mut Vec<u8>, role: &[u8], words: &[u16]) {
-    out.extend_from_slice(&(role.len() as u64).to_le_bytes());
-    out.extend_from_slice(role);
-    out.extend_from_slice(&(words.len() as u64).to_le_bytes());
-    out.reserve(words.len() * 2);
-    for &word in words {
-        out.extend_from_slice(&word.to_le_bytes());
-    }
 }
 
 /// Per-layer authenticated K/V history stored head-major for contiguous GQA
@@ -78,8 +68,8 @@ impl LayerKv {
             self.keys_f32[h].extend(ks.iter().map(|&w| f32::from_bits(u32::from(w) << 16)));
             self.values_f32[h].extend(vs.iter().map(|&w| f32::from_bits(u32::from(w) << 16)));
         }
-        append_trace_row_bytes(&mut self.trace_bytes, b"prior-key", &kv.key);
-        append_trace_row_bytes(&mut self.trace_bytes, b"prior-value", &kv.value);
+        trace_row(&mut self.trace_bytes, b"prior-key", &kv.key);
+        trace_row(&mut self.trace_bytes, b"prior-value", &kv.value);
         self.len += 1;
     }
 
@@ -122,7 +112,7 @@ pub(super) enum Position<'a> {
 }
 
 impl Position<'_> {
-    pub(super) fn trace_domain(&self, trace: &mut Sha512) {
+    pub(super) fn trace_domain(&self, trace: &mut impl TraceSink) {
         let tokens = match self {
             Self::Second { token_zero, .. } => std::slice::from_ref(token_zero),
             Self::FirstBlock { prior_tokens, .. } | Self::Sequence { prior_tokens, .. } => {
@@ -131,16 +121,16 @@ impl Position<'_> {
             _ => &[],
         };
         match tokens {
-            [] => trace.update(b"OBORO-public-singleton-bf16-block-v1"),
+            [] => trace.absorb(b"OBORO-public-singleton-bf16-block-v1"),
             [first] => {
-                trace.update(b"OBORO-public-bf16-pair-block-v1");
-                trace.update(&first.to_le_bytes());
+                trace.absorb(b"OBORO-public-bf16-pair-block-v1");
+                trace.absorb(&first.to_le_bytes());
             }
             prefix => {
-                trace.update(b"OBORO-public-bf16-first-block-prefix-v1");
-                trace.update(&(prefix.len() as u64).to_le_bytes());
+                trace.absorb(b"OBORO-public-bf16-first-block-prefix-v1");
+                trace.absorb(&(prefix.len() as u64).to_le_bytes());
                 for token in prefix {
-                    trace.update(&token.to_le_bytes());
+                    trace.absorb(&token.to_le_bytes());
                 }
             }
         }
@@ -153,7 +143,7 @@ impl Position<'_> {
         query: &[u16],
         key: Vec<u16>,
         value: Vec<u16>,
-        trace: &mut Sha512,
+        trace: &mut impl TraceSink,
     ) -> Result<Vec<u16>, NativeFpError> {
         trace_row(trace, b"query", query);
         trace_row(trace, b"key", &key);
@@ -161,7 +151,7 @@ impl Position<'_> {
         let (context, current) = match self {
             Self::Sequence { history, .. } if history[layer].len > 0 => {
                 let prior = &history[layer];
-                trace.update_with::<crate::PublicWordCompressor>(&prior.trace_bytes);
+                trace.absorb(&prior.trace_bytes);
                 let rotated_query = rotate(query, prior.len)?;
                 let current = KeyValue {
                     key: rotate(&key, prior.len)?,
@@ -334,6 +324,15 @@ impl CausalSequence {
         token: u32,
         source: &mut S,
     ) -> Result<SingletonResult, S::Error> {
+        self.append_inner(token, source, None)
+    }
+
+    fn append_inner<S: SingletonSource>(
+        &mut self,
+        token: u32,
+        source: &mut S,
+        traces: Option<&mut [Vec<u8>; 4]>,
+    ) -> Result<SingletonResult, S::Error> {
         if self.tokens.len() == MAX_SEQUENCE_POSITIONS {
             return Err(NativeFpError::Shape.into());
         }
@@ -348,6 +347,7 @@ impl CausalSequence {
                 history: &self.history,
                 pending: &mut pending,
             },
+            traces,
         )?;
         if pending.len() != self.history.len() {
             return Err(NativeFpError::Shape.into());
@@ -357,6 +357,41 @@ impl CausalSequence {
         }
         self.tokens.push(token);
         Ok(result)
+    }
+}
+
+/// Internal sources which can process four layers before receiving their
+/// ordered audit callbacks. External SingletonSource implementations always
+/// receive the audit immediately after each layer.
+pub(crate) trait ReplaySource: SingletonSource {}
+
+pub(crate) struct ReplaySequence {
+    graph: CausalSequence,
+    traces: Option<[Vec<u8>; 4]>,
+}
+
+impl ReplaySequence {
+    pub(crate) fn new(shape: &SingletonShape, epsilon_bits: u32) -> Result<Self, NativeFpError> {
+        let graph = CausalSequence::new(shape, epsilon_bits)?;
+        #[cfg(feature = "simd-sha512")]
+        let four = matches!(
+            crate::PublicWordCompressor::backend(),
+            oboro_sha512_simd::Sha512Backend::Avx2
+        );
+        #[cfg(not(feature = "simd-sha512"))]
+        let four = false;
+        Ok(Self {
+            graph,
+            traces: four.then(Default::default),
+        })
+    }
+
+    pub(crate) fn append<S: ReplaySource>(
+        &mut self,
+        token: u32,
+        source: &mut S,
+    ) -> Result<SingletonResult, S::Error> {
+        self.graph.append_inner(token, source, self.traces.as_mut())
     }
 }
 
@@ -386,6 +421,7 @@ pub fn execute_pair<S: SingletonSource>(
         epsilon_bits,
         first,
         &mut Position::Prefix(&mut prefix),
+        None,
     )?;
     let b = execute(
         shape,
@@ -396,6 +432,7 @@ pub fn execute_pair<S: SingletonSource>(
             token_zero: tokens[0],
             prefix: &prefix,
         },
+        None,
     )?;
     Ok([a, b])
 }

@@ -458,6 +458,123 @@ require the claims pin and replay all mutations on the new bytes.
   prompt claims with generation. Compare like formats and keep the
   exact 53,760-frame pin for same-format experiments.
 
+### 2026-12-12 · Normal BF16 input planes
+
+A normal BF16 significand shifted by at most six fits in fourteen
+bits. On the interval where both output planes are in the row, the
+lower seven bits and the upper seven bits are exactly the magnitudes
+to bias. If the low digit is zero, the scalar splitter can advance
+one plane and return the same high digit as its low digit. Compare
+the resulting planes. Keep the scalar path for boundary exponents.
+A 512-byte table beat both a word-indexed table and scalar inlining
+on two CPU hosts.
+
+### OBPC writer on real frames
+
+The first slot-1 cohort at layer zero has 49,432 blocks. Escaped
+Rice accounts for 93.08% of the payload by bytes. Three quarters
+of those Rice blocks have no escapes. Grouping fixed-width writes
+and these stop bits is lossless. The same-executable repeat is
+useful when the unchanged decoder moves in split-binary trials.
+
+### 2026-12-13 · Treat the packing counters as a group
+
+The median time spent preparing digits and encoding claims fell
+from 81.61 to 59.83 CPU-s per reply in H100 job 2062. Moving
+parts of that work into the device path can change which timer
+covers it. Include device sums and the copy in the comparison.
+The four counters together fell from 113.19 to 92.45 CPU-s per
+reply. Concurrent workers keep that sum distinct from wall time.
+
+### Charge packing where it runs
+
+Layer zero on the H100 matched all 1,600 OBPC frames when a warp
+selected and emitted the canonical mode of a 256-row diagonal.
+The GPU operation now includes encoding. Compare the combined
+device_sums, sums_copy and claims_encode counters. A drop in the
+last one alone would mostly reflect moving work between timers.
+Keep the registration digest separate from capture digests. A
+diagnostic variable collision in 2060.1 correctly failed closed.
+
+- A fixed-size OBPC return still needs one extra eight-byte
+  descriptor per position. At the exact raw admission limit, decline
+  packing and let the ordinary plan try. In tests, a live-budget
+  reservation affects every handle to that GPU in the same process.
+
+### 2026-12-13 · Charge the whole publication interval
+
+A final sync of 0.99 s can conceal an earlier wait. On job 2062 arm 2,
+the one-second samples show less than two CPU-seconds of progress
+during the last 23 seconds. Node-wide dirty memory fell by about
+23 GB over that interval. Background fsync joins the timed issuer.
+The data are consistent with a storage bottleneck. They cannot
+attribute Ceph traffic to a process. Compare complete prove clocks
+and retain the worker counters for separate attribution.
+
+### 2026-12-13 · Charge synchronized writes through the end
+
+On the second device-packed session, issuance after the request
+pins took 41.28 s and final synchronization took 25.80 s. On the
+first, the same intervals took 64.19 s and 0.99 s. Ending the
+clock at issuance would exaggerate both the absolute gain and its
+variation. Compare the entire prove clock and show CPU counters
+separately.
+
+### Separate the block, transfer and live HBM limits
+
+A 256-row Raw20 block needs 641 bytes. It fits its own 1,020-byte
+slot but exceeds the 640-byte payload allowance by one. Test this
+separately from Raw32 expansion. In the successful path, compare
+257 groups to exercise both the CTA-wide scan and the carry into
+a partial second tile. Reserve the raw payload budget in a shared
+device arena to check that staging failure permits a plain retry.
+Other device tests in the same process must release the arena
+before that probe starts.
+
+### Time the durable session through the final sync
+
+In 2062 the first compact-transfer arm saved 11.17 CPU-s per reply
+on the four packing counters. The final durability wait rose by
+12.35 wall seconds across five replies. Compare the entire CO-9
+interval. The time between pin release and the last worker exit can
+miss a large share of the write cost.
+
+### 2026-12-13 · Measure the durable byte rate separately
+
+Changing the download left 97,336,999,638 bytes of published claims
+unchanged. Both compact runs used about 40 packing CPU-s per reply
+and accumulated about 37 GB of dirty memory at the node peak.
+Those node samples include other processes. Linux block I/O counters
+alone do not measure traffic to Ceph.
+
+- Four independent, preframed public traces at lengths corresponding
+  to positions 32 through 1,022 took 259.04 ms per 349.28 MB with
+  AVX2, including one staging copy. Streaming took 458.68 ms. These
+  are EPYC CPU diagnostics. Keep external source callbacks synchronous.
+  The two internal session sources have no block callback effects.
+  A SHA-512 pin generated at 699697a covers positions 0, 1 and 2,
+  which use three different trace prefixes.
+
+### 2026-12-13 · Bound the benefit of SHA-512 trace batching
+
+Hashing four independent layer messages together on one AVX2
+EPYC-Milan CPU saved 43.5% on synthetic message bytes and 15.1%
+on selected full-width causal appends. Each active history reserved
+up to 33.06 MiB of buffer capacity. AVX2 selects this path only for
+receivers that can delay layer callbacks. Ordinary sources retain
+immediate failure semantics. The full receiver also checks archives,
+openings and projection claims, so measure it separately.
+
+### Keep the CPU receiver comparison independent
+
+Use the identical receipt and change only the receiver binary.
+Check the reference report as bytes before interpreting fields.
+Job 2073 saved 81.59 s on the median native clock and 81.565 s
+on the median adapter clock. The adapter adds about 17 seconds
+on this receipt. Measure both clocks, and count the two reads
+of the claims separately from the archive size. A change to
+the verifier alone cannot improve generation or issuance.
+
 ### 2026-12-13 · Scope of exact public slice schedules
 
 A zero row forces L = 0 for a common symmetric enclosure. Underflow

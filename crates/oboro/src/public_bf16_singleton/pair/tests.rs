@@ -196,6 +196,69 @@ impl SingletonSource for Source {
     }
 }
 
+impl ReplaySource for Source {}
+
+#[test]
+fn replay_traces_match_the_original_sequence_encoding() {
+    // At 699697a, collect the four ordered trace digests after each of
+    // positions 0, 1 and 2. These cover the three domain prefixes.
+    let mut replay = ReplaySequence::new(&SingletonShape { layers: 4, ..SHAPE }, EPS).unwrap();
+    replay.traces = Some(Default::default());
+    let mut hashes = Vec::new();
+    for token in 0..3 {
+        let result = replay.append(token, &mut Source::default()).unwrap();
+        for block in result.blocks {
+            hashes.extend_from_slice(&block.trace_sha512);
+        }
+    }
+    assert_eq!(
+        oboro_core::sha512(&hashes),
+        [
+            0xf8, 0x74, 0x24, 0xbc, 0x2f, 0x4c, 0x41, 0xdc, 0x75, 0xcc, 0x58, 0x61, 0x95, 0xf2,
+            0xed, 0xb6, 0x73, 0x0e, 0xd8, 0x33, 0x6a, 0xb9, 0x52, 0x84, 0xf0, 0xd0, 0x56, 0x6b,
+            0x88, 0x75, 0x32, 0x31, 0x7a, 0x53, 0x00, 0xf9, 0xd3, 0xcb, 0x25, 0xdb, 0x26, 0x23,
+            0xc4, 0xfa, 0x41, 0xa0, 0xd1, 0x39, 0xd5, 0x03, 0x5b, 0x24, 0x9b, 0xe2, 0xfe, 0xd8,
+            0x07, 0x00, 0x66, 0x13, 0x05, 0x18, 0x39, 0x62
+        ]
+    );
+}
+
+#[test]
+fn replay_traces_match_streaming_across_layers_positions_and_failed_appends() {
+    for layers in [3, 4, 5, 8, 11, 32] {
+        let shape = SingletonShape { layers, ..SHAPE };
+        let mut serial = CausalSequence::new(&shape, EPS).unwrap();
+        let mut replay = ReplaySequence::new(&shape, EPS).unwrap();
+        // Exercise the same four-message framing on scalar and SIMD builders.
+        replay.traces = Some(Default::default());
+        let positions = if layers == 8 { 34 } else { 4 };
+        for p in 0..positions {
+            if p == 2 {
+                let mut failed = Source {
+                    fail_head: true,
+                    ..Default::default()
+                };
+                assert!(matches!(
+                    replay.append(0, &mut failed),
+                    Err(NativeFpError::ClaimMismatch)
+                ));
+                assert_eq!(serial.tokens(), replay.graph.tokens());
+                assert!(replay.graph.history.iter().all(|l| l.len() == p));
+            }
+            let token = (p % 3) as u32;
+            let want = serial.append(token, &mut Source::default()).unwrap();
+            let got = replay.append(token, &mut Source::default()).unwrap();
+            assert_eq!(got.blocks, want.blocks, "layers={layers} position={p}");
+            assert_eq!(got.logits, want.logits);
+            assert_eq!(got.token_id, want.token_id);
+        }
+        let (mut original, mut actual) = (Vec::new(), Vec::new());
+        serial.encode_kv(&mut original);
+        replay.graph.encode_kv(&mut actual);
+        assert_eq!(actual, original);
+    }
+}
+
 #[test]
 fn prefix_matches_singleton_and_only_the_suffix_can_read_history() {
     let mut alone = Source::default();

@@ -218,6 +218,23 @@ pub trait GpuKernelBackend {
             .collect()
     }
 
+    /// Append the canonical OBPC v3 blocks for these public contractions
+    /// into one buffer per position. On false, use the regular diagonal path.
+    #[allow(clippy::too_many_arguments)]
+    fn try_pack_obpc(
+        &self,
+        _weights: &[i8],
+        _plane: usize,
+        _planes: usize,
+        _rows: usize,
+        _lanes: &[u8],
+        _k: usize,
+        _digits: &[usize],
+        _positions: &mut [Vec<u8>],
+    ) -> Result<bool, CudaError> {
+        Ok(false)
+    }
+
     /// Transform each complete row on the canonical Circle coset, in natural
     /// order. Row widths are powers of two from 2 through 2^23 inclusive.
     fn circle_fft_batch_m31(
