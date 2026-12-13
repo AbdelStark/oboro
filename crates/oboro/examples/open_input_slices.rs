@@ -1,5 +1,10 @@
 //! Pass --selected first to read the public selector frames instead of the oracle.
 //! Pass --reply to reissue and pair all 32 groups of one frozen request.
+//! On the issuer, --diagonals-first or --slices-first in place of --reply
+//! reissues both formats in that order for every panel and both openings.
+//! diagonals.txt records slice_setup_us on the first line. Each subsequent
+//! line gives first group, groups, positions, device-packed flag, bytes and
+//! elapsed microseconds including the diagonal frame hashes.
 //! With CUDA, stream the source and use the device for both openings.
 //! Product timings cover selection, byte products, retries and OBPX encoding.
 //! The source timer includes CUDA setup when enabled.
@@ -24,6 +29,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+#[cfg(feature = "proving")]
+#[path = "support/slice_comparison.rs"]
+mod comparison;
+#[cfg(feature = "proving")]
+use comparison::{diagonal_panel, Order};
 #[path = "support/public_files.rs"]
 mod public_files;
 #[path = "support/sha512_pin.rs"]
@@ -208,6 +218,7 @@ fn issue(
     x: &Fixture,
     tile: &RegisteredTile<'_>,
     salt_path: &Path,
+    order: Order,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use oboro::core::secret::OsCsprng;
     use oboro::ir::native_fp::Bf16DigitGrid;
@@ -233,7 +244,6 @@ fn issue(
         return Err("unregistered projection tensor".into());
     }
     let tile_words = &words[x.offset * a.k..(x.offset + a.rows) * a.k];
-    let mut rng = OsCsprng::new()?;
     let start = Instant::now();
     let count =
         |level: &oboro::pcs::LigeritoLevelSpec| 1usize << (level.log_cols + level.blowup_bits);
@@ -270,6 +280,7 @@ fn issue(
     // The full-reply corpus uses the public selector. Reissue it
     // through the byte backend before authenticating the same bytes.
     // The shorter oracle corpus may use a different schedule.
+    let mut digests = Vec::new();
     if x.groups.len() == 32 {
         use oboro::ir::native_fp::Bf16ProjectionContractions;
         use oboro::public_bf16_projection::slices::CohortInputs;
@@ -278,11 +289,14 @@ fn issue(
             .parse()
             .unwrap();
         assert!((1..=8).contains(&width));
+        let start = Instant::now();
         #[cfg(feature = "cuda")]
         let issuer = tile.streamed_issuer(&src)?;
         #[cfg(not(feature = "cuda"))]
         let issuer = tile.issuer(&src)?;
+        let slice_setup_us = start.elapsed().as_micros();
         let mut counters = String::new();
+        let mut direct = format!("slice_setup_us {slice_setup_us}\n");
         for (i, panel) in x.groups.chunks(width).enumerate() {
             let expected: Vec<Vec<Vec<u16>>> = panel
                 .iter()
@@ -313,88 +327,126 @@ fn issue(
                     expected: e,
                 })
                 .collect::<Vec<_>>();
-            let m = meter::Meter(&backend, Default::default());
-            let start = Instant::now();
-            let issued = issuer.issue_cohorts(&m, &inputs, &limits).unwrap();
-            let us = start.elapsed().as_micros();
-            let measured = m.1.get();
-            assert_eq!(measured.calls, issued.correction_lanes);
-            assert_eq!(
-                measured.weight_bytes,
-                measured.calls * a.rows * a.k.next_power_of_two()
-            );
-            assert_eq!(
-                measured.lane_bytes,
-                issued.byte_lanes * a.k.next_power_of_two()
-            );
-            assert_eq!(measured.result_bytes, 4 * a.rows * issued.byte_lanes);
-            assert_eq!(issued.frames.len(), panel.len());
-            for (j, (f, g)) in issued.frames.iter().zip(panel).enumerate() {
-                assert!(f == &g.sliced, "noncanonical group {}", i * width + j);
-            }
-            writeln!(
-                counters,
-                "{} {} {} {} {} {} {us} {} {} {} {} {} {}",
-                i * width,
-                panel.iter().map(|g| g.activations.len()).sum::<usize>(),
-                a.rows,
-                a.k,
-                issued.byte_lanes,
-                issued.correction_lanes,
-                issued.retries,
-                measured.weight_bytes,
-                measured.lane_bytes,
-                measured.result_bytes,
-                measured.max_call_bytes,
-                measured.backend_ns
-            )
-            .unwrap();
+            let measure_diagonal = || {
+                if order == Order::ReplayDiagonals {
+                    return Ok(());
+                }
+                let start = Instant::now();
+                let result = diagonal_panel(&backend, a, &src.packed, &inputs, &limits)?;
+                let us = start.elapsed().as_micros();
+                assert_eq!(result.frames.len(), panel.len());
+                let mut bytes = 0;
+                for ((frame, digest), g) in result.frames.into_iter().zip(panel) {
+                    if frame != g.original {
+                        return Err("reissued diagonal differs from the original frame".into());
+                    }
+                    bytes += frame.len();
+                    digests.push(digest);
+                }
+                writeln!(
+                    direct,
+                    "{} {} {} {} {bytes} {us}",
+                    i * width,
+                    panel.len(),
+                    panel.iter().map(|g| g.activations.len()).sum::<usize>(),
+                    u8::from(result.device_packed)
+                )?;
+                Ok(())
+            };
+            let measure_slice = || {
+                let m = meter::Meter(&backend, Default::default());
+                let start = Instant::now();
+                let issued = issuer.issue_cohorts(&m, &inputs, &limits)?;
+                let us = start.elapsed().as_micros();
+                let measured = m.1.get();
+                assert_eq!(measured.calls, issued.correction_lanes);
+                assert_eq!(
+                    measured.weight_bytes,
+                    measured.calls * a.rows * a.k.next_power_of_two()
+                );
+                assert_eq!(
+                    measured.lane_bytes,
+                    issued.byte_lanes * a.k.next_power_of_two()
+                );
+                assert_eq!(measured.result_bytes, 4 * a.rows * issued.byte_lanes);
+                assert_eq!(issued.frames.len(), panel.len());
+                for (j, (f, g)) in issued.frames.iter().zip(panel).enumerate() {
+                    assert!(f == &g.sliced, "noncanonical group {}", i * width + j);
+                }
+                writeln!(
+                    counters,
+                    "{} {} {} {} {} {} {us} {} {} {} {} {} {}",
+                    i * width,
+                    panel.iter().map(|g| g.activations.len()).sum::<usize>(),
+                    a.rows,
+                    a.k,
+                    issued.byte_lanes,
+                    issued.correction_lanes,
+                    issued.retries,
+                    measured.weight_bytes,
+                    measured.lane_bytes,
+                    measured.result_bytes,
+                    measured.max_call_bytes,
+                    measured.backend_ns
+                )?;
+                Ok(())
+            };
+            order.run(measure_diagonal, measure_slice)?;
         }
-        fs::write(x.dir.join("products.txt"), counters).unwrap();
+        if order != Order::ReplayDiagonals {
+            fs::write(x.dir.join("diagonals.txt"), direct)?;
+        }
+        fs::write(x.dir.join("products.txt"), counters)?;
     }
     let groups = x.cohorts(tile);
     let mut contexts = Vec::new();
-    let mut digests = Vec::new();
-    for (g, c) in x.groups.iter().zip(&groups) {
-        let diagonals = a
-            .read_cohort_claims(c.activations, &g.original, &limits)
-            .unwrap();
-        let (frame, digest) = a.claims_frame(c.activations, &diagonals, &limits).unwrap();
+    for (i, (g, c)) in x.groups.iter().zip(&groups).enumerate() {
+        let diagonals = a.read_cohort_claims(c.activations, &g.original, &limits)?;
+        let (frame, digest) = a.claims_frame(c.activations, &diagonals, &limits)?;
         assert_eq!(frame, g.original);
-        digests.push(digest);
+        if order == Order::ReplayDiagonals {
+            digests.push(digest);
+        } else if digests.get(i) != Some(&digest) {
+            return Err("reissued diagonal digest mismatch".into());
+        }
         contexts.push((c.context, c.activations));
     }
-    let mut fresh = || sample_salt_levels(&mut rng, a.levels[1..].iter().map(count)).unwrap();
-    let salts = fresh();
-    let start = Instant::now();
-    #[cfg(feature = "cuda")]
-    let columns = (&src, &backend as &dyn oboro::cuda::GpuKernelBackend);
-    #[cfg(not(feature = "cuda"))]
-    let columns = src.columns.as_slice();
-    let old = a
-        .prove_session_opening_from(
-            &contexts,
-            &digests,
-            1,
-            &backend,
-            &src.packed,
-            &src.tree,
-            &columns,
-            salts,
-            &limits,
-            || {},
-        )
-        .unwrap();
-    let old_us = start.elapsed().as_micros();
-    let salts = fresh();
-    let start = Instant::now();
-    #[cfg(feature = "cuda")]
-    let new = tile.prove_streamed_opening(&[&groups], &backend, &src, salts, &limits)?;
-    #[cfg(not(feature = "cuda"))]
-    let new = tile.prove_opening(&[&groups], &backend, &src, salts, &limits)?;
-    let new_us = start.elapsed().as_micros();
-    fs::write(x.dir.join("original.obpo"), &old).unwrap();
-    fs::write(x.dir.join("sliced.obxo"), &new).unwrap();
+    let fresh = || sample_salt_levels(&mut OsCsprng::new()?, a.levels[1..].iter().map(count));
+    let ((old, old_us), (new, new_us)) = order.run(
+        || {
+            let diagonal_salts = fresh()?;
+            let start = Instant::now();
+            #[cfg(feature = "cuda")]
+            let columns = (&src, &backend as &dyn oboro::cuda::GpuKernelBackend);
+            #[cfg(not(feature = "cuda"))]
+            let columns = src.columns.as_slice();
+            let old = a.prove_session_opening_from(
+                &contexts,
+                &digests,
+                1,
+                &backend,
+                &src.packed,
+                &src.tree,
+                &columns,
+                diagonal_salts,
+                &limits,
+                || {},
+            )?;
+            Ok((old, start.elapsed().as_micros()))
+        },
+        || {
+            let slice_salts = fresh()?;
+            let start = Instant::now();
+            #[cfg(feature = "cuda")]
+            let new =
+                tile.prove_streamed_opening(&[&groups], &backend, &src, slice_salts, &limits)?;
+            #[cfg(not(feature = "cuda"))]
+            let new = tile.prove_opening(&[&groups], &backend, &src, slice_salts, &limits)?;
+            Ok((new, start.elapsed().as_micros()))
+        },
+    )?;
+    fs::write(x.dir.join("original.obpo"), &old)?;
+    fs::write(x.dir.join("sliced.obxo"), &new)?;
     println!(
         "issued {} {} {} {} {} {} {} {} {old_us} {new_us}",
         x.slot,
@@ -501,7 +553,18 @@ fn verify(x: &Fixture, tile: &RegisteredTile<'_>) -> Result<(), Box<dyn std::err
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let argv: Vec<_> = std::env::args().skip(1).collect();
+    #[cfg(feature = "proving")]
+    let mut order = Order::ReplayDiagonals;
     let (claims, args) = match argv.split_first() {
+        #[cfg(feature = "proving")]
+        Some((flag, rest)) if flag == "--diagonals-first" || flag == "--slices-first" => {
+            order = if flag == "--diagonals-first" {
+                Order::DiagonalsFirst
+            } else {
+                Order::SlicesFirst
+            };
+            (None, rest)
+        }
         Some((flag, rest)) if flag == "--selected" => {
             (Some(Path::new("diagonal-scope/selected")), rest)
         }
@@ -536,7 +599,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         claims,
     );
     #[cfg(feature = "proving")]
-    issue(&x, tile, Path::new(&args[7]))?;
+    issue(&x, tile, Path::new(&args[7]), order)?;
     #[cfg(not(feature = "proving"))]
     verify(&x, tile)?;
     Ok(())
