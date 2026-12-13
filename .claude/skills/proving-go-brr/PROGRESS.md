@@ -3314,3 +3314,34 @@ would leave the 3.983 s opening above 3.436 s. Moving the
 contraction and opening. The grouped verifier is 48.15% slower.
 Keep complete diagonals for the session. A new approach needs
 to cut the fold cost as well as the bytes. No CO-9 change.
+
+### 2026-12-13 · Fold grouped cohorts in their original order
+
+Job 2139 priced all four trials. The 3.983 s grouped opening
+alone exceeded the 3.436 s complete issuer and opener. Even a
+free opening leaves 4.812 s in issuance. Host selection and
+packing account for 3.650 s. No one change to just one of these
+phases can close the gap. A deployment must also deal with the
+4.894 s receiver, which took 48% longer than the complete one.
+
+First test the row work shared by the retained prover and the
+receiver. Use the same optional four-way CPU split as the slice
+receiver. Keep the transcript and every challenge draw on the
+calling thread. Give each worker a contiguous range with the
+preassigned position coefficients. Reassemble partial sums and
+activation references in order. Never materialize a table of
+all decoded claims. Preserve the one-worker path and the
+original wire format. Test a pair of opposite changes that
+would disappear if position zero restarted at a worker boundary.
+
+Use the same H100 workload, freshly registered weights and
+both orders with serial and parallel implementations built
+with identical features. Verify fixed-salt parity on small
+tiles. Check every frame, digest and proof on the real ones.
+Predict at least 10% less time for the grouped opening and
+25% less time for the grouped verification call. The best
+possible improvement from eliminating the entire grouped
+opening on this trace is 1.83×. Removing grouped verification
+alone cannot improve CO-9. These measurements do not predict
+the outcome of a saturated session. Do not change the default
+session or allocate four workers to every live issuer lane.
