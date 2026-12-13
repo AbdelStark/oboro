@@ -212,7 +212,7 @@ struct CtaPool {
     pthread_barrier_t start_bar{};
     pthread_barrier_t end_bar{};
     pthread_barrier_t cta_bar{};
-    pthread_barrier_t warp_bar[8]{};
+    pthread_barrier_t warp_bar[16]{};
     std::vector<std::thread> workers;
     std::function<void()> fn;
     std::atomic<bool> stop{false};

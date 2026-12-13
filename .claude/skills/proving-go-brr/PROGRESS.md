@@ -7,6 +7,7 @@
 | H100 baseline | **147.25** (per reply: issue 82, durability 24.5, pack 18.8, generation 17.5) | 1.0 | job 10116, `docs/measurements/llama31-8b-h100-e2e-baseline.json` |
 | Best gated | **27.65** (generation 9.7, issuance after it 16.8, durability 0.0) | 5.33 | job 10277, `docs/measurements/llama31-8b-h100-e2e-derived-inputs.json` |
 | First gated OBRS v6 size | **592.92** at 15,008,491,520 bytes for five replies | 0.248 time, 10.56 size | [2042, arm 0](../../../docs/measurements/llama31-8b-h100-windowed-release-2042.json) |
+| Windowed OBRS v6, 11 lanes | **108.28** at 15,008,573,440 bytes for five replies | 1.36 time, 10.56 size | [2060, arm 1](../../../docs/measurements/llama31-8b-h100-public-session.md) |
 | Target | **1.47** | 100 | |
 | H200 hosted V4 (context) | 313.8 (gen 200.5, prove 113.3) | | `docs/measurements/llama31-8b-h200-hosted-v4-rfc0018.json` |
 
@@ -68,24 +69,22 @@ Done before this skill existed: full-reply issuance on the H100 went from 102.3 
 
 ## Next step
 
-### 2026-12-12 · Windowed public BF16 checkpoint
+### 2026-12-12 · Windowed BF16 session on h100-sxm-1
 
-- Job 2042 arm 0 on h100-sxm-1 verified the 10× size milestone.
-  All 161 archives total **15,008,491,520 bytes**. The limit was
-  15,845,739,520 bytes for five replies. Registration took
-  88.91 s outside the prove clock. This is the
-  public BF16 statement. It does not attest confidential inference.
-- The 10× time milestone remains open. Commit 41e1b79 used one
-  windowed lane and took **592.92 GPU-s per reply**. The 10× and
-  100× thresholds are 14.725 and 1.4725. Keep the published-diagonal
-  control and the opt-in OBRY v2, OBRS v6 and OBPO v3 arm separate.
-- Compare six and eleven windowed lanes after integrating the issuer
-  and generator changes. Rebuild the pinned release with
-  `scripts/brr/job.sh` and
-  `ARMS='--windowed --lanes 6;--windowed --lanes 11'`. Check
-  every claim against the [slot 1 digest](../../../docs/measurements/obry-v2-slot-one-reference.json).
-  Require fresh openings, all five token and full-vocabulary checks,
-  independent replay and every rejection before scoring.
+Job 2060 at 410c536 completed all gates for six and eleven lanes.
+Both five-reply receipts fit below 15,845,739,520 B, one tenth of
+the original release. See [measurements and commands](../../../docs/measurements/llama31-8b-h100-public-session.md).
+The 10× and 100× time targets remain 14.725 and 1.4725 GPU-s per
+reply. These are public proofs. The confidential entry points stay
+closed.
+
+Compare against the published-diagonal path with the compact Q44
+budget repair. Use ten lanes and the five frozen requests in order.
+Require the same 53,760 OBPC frames, every position, fresh openings,
+receiver acceptance and all rejection gates on every run. Compare
+like formats and time registration separately. Keep the two formats
+separate in the results.
+
 - For the CPU-only release check run
   `python3.12 -B scripts/brr/cpu_session.py MODEL PROMPTS.jsonl NEW_DIR`
   with the pinned shards, frozen slot and fresh external scratch.
@@ -1143,3 +1142,121 @@ optimization branches.
 - This used the five checked captures from step 2042.30. The generation
   clock is missing, so the end-to-end result remains unverified. Run
   full sessions with six and eleven lanes on the same host.
+
+### 2026-12-12 · Separate prefill computation from capture handoff
+
+The five-reply windowed run at 41e1b79 used 9.74 s of its 26.90 s
+internal generation time in prefill. Removing prefill completely
+could improve internal generation by at most 1.57×. In an independent
+profile on the same host (2042.30) four forward calls including profiling
+took about 2.94 s. Check the roughly 14 GB of prompt capture traffic.
+Expect over 4 s of the original prefill to go to synchronous pageable
+copies and host handoff. Test bounded, independently owned slabs
+against the existing full-chunk copy before changing the generator.
+
+Predict at least 2 s less prefill time on a full 5 × 512 prompt without
+a loss in total generation time. Compare 128 and 256 positions per
+chunk where they fit. Check all tokens, full-vocabulary digests,
+activation widths and capture SHA-512s, including reply boundaries and
+short final blocks. An isolated generator is unverified for CO-9.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Test sustained decode attention parallelism
+
+Job 2042.30 profiled the position-700 decode on h100-sxm-1 after
+fresh 512-token prefill. The fused one-head kernel used 4.495 ms in
+32 calls out of 14.620 ms of self CUDA time. Removing it entirely
+would cap that step at 1.44×. Five replies create only 160 CTAs.
+Each head's eight warps serially visit up to 128 keys per warp and
+each output uses two lanes.
+
+Double the threads per decode block, then test a fourfold increase.
+Keep the prefill launch unchanged. Distribute positions evenly across
+the extra lanes, reduce all partial dot bounds and resolve ambiguous
+rounding as before. Predict ≥25% faster decode attention at n ≥ 512,
+subject to zero spills, exact oracle parity at causal boundaries and
+all capture hashes. Revert a slower kernel. This is diagnostic work.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Combined prompt capture and attention check
+
+The paired production prefill at 822c514 took 4.91 s vs 9.73 s at
+41e1b79. The attention microbench at c442e18 lowered the median for
+701 keys from 106.85 to 78.46 μs per layer. At that exact size the
+ceiling if the kernel disappeared would be 1.75 s over 511 × 32 calls.
+A constant 28 μs saving would give 0.46 s. Actual sizes vary.
+
+Predict at least 4 s lower wall time for the complete generator and
+under 24 s median internal time with both changes, the default 128
+prefill and no throughput trade against the capture checks. Run the
+complete five-request generator in balanced order and recheck all
+frozen pins. DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### H100 diagnostic · bounded capture transfer and decode attention
+
+Job 2042, h100-sxm-1, steps 34, 40, 41, 43 and 45. See
+`docs/measurements/h100-generator-handoff-decode.json`. All 17 full
+generator trials matched every frozen prompt, token, position, vocabulary
+digest, width and capture. No host attention fallback. The CUDA-only
+suite at f474e66 passed all 24 tests, including the new handoff and
+failure-path checks. These are isolated generation results. CO-9 remains
+unverified for the combined revision.
+
+| Comparison | Median phase before → after, s | Median process before → after, s |
+| --- | ---: | ---: |
+| 16-row pinned copies, 128-position chunks | prefill 9.73 → 4.91 | 28.09 → 22.98 |
+| 16-row pinned copies, 256-position chunks | prefill 9.73 → 5.74 | 28.09 → 23.83 |
+| 16 warps per decode head | decode and finalize 8.27 → 7.31 | 28.03 → 26.97 |
+| Both changes, 128-position chunks | internal total 26.63 → 20.35 | 28.00 → 21.98 |
+
+- The original pageable copy took 6.96 s of prefill, above the 4 s
+  forecast. Pageable 16-row slices still took 7.08 s. The same pinned
+  slices spent 1.23 s in allocation, 0.27 s copying and 0.66 s queued.
+  This confirms the allocation choice matters. Keep 128 positions.
+- All 29 attention shapes agreed across the original 256, experimental
+  512 and 1,024 thread launches. The 512-thread kernel won at all four
+  timed sizes and cleared the 25% latency reduction target. The production
+  kernel used 64 registers, 4,240 B shared memory, no spills and 160 B
+  stack. The exact fallback still handles midpoint ambiguity.
+- The combined save of 6.02 s beat the 4 s prediction. With a 21.98 s
+  process, generation alone exceeds the 7.36 s budget for five replies
+  at 100×. Prioritize issuance, then profile setup and the 511-step
+  decode again after the full session. The phase medians use the last
+  completed request's record. Do not sum medians across comparisons.
+
+### 2026-12-12 · Full generator and windowed issuer together
+
+Run the merged issuer and generator on one H100 with the full frozen
+slot, first six independent issuance processes and then eleven. Use
+the same binary and the default 128-position prefill. The previous
+windowed run used one process. Schedule changes can reduce the
+2,934.14 s of issuance but cannot by themselves remove the 28.51 s
+of generation or meet the 7.36 s budget for all five replies.
+
+Predict under 25 s generation per batch and under 145 GPU-s/reply
+with six lanes, based on the 648.72 s reissue. Predict under 120
+GPU-s/reply and under 64 GiB sampled HBM with eleven lanes. The
+first eleven layers omit the head and storage flush, so their speed
+ratio is only a scheduling hypothesis. Require fresh captures,
+the OBRY v2 pin, independent acceptance, all rejection gates and
+under 15,845,739,520 B in each release. Keep the default scheduling
+policy unchanged.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Full five-reply windowed run at `410c536`
+
+| Job 2060 | Generation, s | Issue, s | Prove, GPU-s/reply | Receipt, bytes | Verify, s | Gates |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 6 lanes | 22.33 | 605.69 | 125.98 | 15,008,839,680 | 503.53 | pass |
+| 11 lanes | 22.40 | 517.15 | 108.28 | 15,008,573,440 | 502.60 | pass |
+
+Both runs beat the predeclared generation, prove and byte thresholds.
+The eleven-lane run peaked at 48,354 MiB sampled every three seconds.
+[Job record](../../../docs/measurements/llama31-8b-h100-windowed-lanes-2060.json).
+All 5,115 positions, 53,760 output frames, 336 fresh openings and nine
+rejections agreed with the independent checks on each run.
+
+The extra lanes shortened prove time by 14.1% in this pair. Issuance
+still took 95.5% of the eleven-lane clock. Rounding used 166.3 of
+381.5 summed worker CPU-seconds per reply. Profile it separately
+before changing the protocol. Job 2062 covers the direct OBPC path.

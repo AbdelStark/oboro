@@ -2165,7 +2165,10 @@ __global__ void rope_append_kv_kernel(const uint16_t *q, int ldq, const uint16_t
 // query heads. Decode exposes all 32 query heads as independent CTAs, keeping
 // the four readers of each KV head adjacent in the grid. No HBM workspace.
 template <int Heads>
-__global__ __launch_bounds__(256, Heads == 4 ? 5 : 3)
+constexpr int attention_threads = Heads == 1 ? 512 : 256;
+
+template <int Heads>
+__global__ __launch_bounds__(attention_threads<Heads>, Heads == 4 ? 5 : 1)
 void flash_attention_kernel(const uint16_t *q_rot, int ldq, const uint16_t *keys,
                             const uint16_t *values, long kv_stride, const uint16_t *scale,
                             const uint16_t *exp_table, uint16_t *output, int ldo,
@@ -2176,7 +2179,8 @@ void flash_attention_kernel(const uint16_t *q_rot, int ldq, const uint16_t *keys
     // midpoint comparison needs the entire denominator, including tiny tails.
     __shared__ uint16_t smem_exps[Heads][1024];
     static_assert(Heads == 1 || Heads == 4);
-    constexpr int width = 256 / Heads;
+    constexpr int threads = attention_threads<Heads>;
+    constexpr int width = threads / Heads;
     __shared__ double smem_red[Heads][width / 32];
     __shared__ double smem_stat[Heads];
 
@@ -2235,12 +2239,12 @@ void flash_attention_kernel(const uint16_t *q_rot, int ldq, const uint16_t *keys
 #pragma unroll
         for (int i = 0; i < 4; ++i) qfrag[i] = q_kv[32 * i + lane];
     } else {
-        for (int i = tid; i < Heads * 128; i += 256) smem_q[i >> 7][i & 127] = q_kv[i];
+        for (int i = tid; i < Heads * 128; i += threads) smem_q[i >> 7][i & 127] = q_kv[i];
         __syncthreads();
     }
 
     // Stage 1. Read each key once per CTA.
-    for (int pos = warp; pos < n; pos += 8) {
+    for (int pos = warp; pos < n; pos += threads / 32) {
         const uint16_t *kp = k_kv + size_t(pos) * 128;
         uint16_t kw[4];
 #pragma unroll
@@ -2333,19 +2337,22 @@ void flash_attention_kernel(const uint16_t *q_rot, int ldq, const uint16_t *keys
     }
     __syncthreads();
 
-    // Stage 3. Each half-warp reads one 32-byte V sector. Pair even
-    // and odd positions once at the end.
-    int dim_j = warp * 16 + (lane & 15);
+    // Stage 3. Each warp covers a distinct group of output dimensions.
+    // Split each dot over the remaining lanes, then merge its bounds too.
+    constexpr int positions = threads / 128;
+    constexpr int dims = 32 / positions;
+    int dim_j = warp * dims + lane % dims;
     FlashAttentionDot pv[Heads];
-    for (int pos = lane >> 4; pos < n; pos += 2) {
+    for (int pos = lane / dims; pos < n; pos += positions) {
         uint16_t vw = v_kv[pos * 128 + dim_j];
 #pragma unroll
         for (int g = 0; g < Heads; ++g) pv[g].add(smem_scores[g][pos], vw);
     }
 #pragma unroll
     for (int g = 0; g < Heads; ++g) {
-        pv[g].merge_down(16);
-        if (lane < 16) {
+#pragma unroll
+        for (int step = 16; step >= dims; step /= 2) pv[g].merge_down(step);
+        if (lane < dims) {
             uint16_t word = pv[g].resolved(smem_scores[g], v_kv + dim_j, 128, n);
             if ((word & 0x7fffu) > 0x7f7fu) atomicExch(unresolved, 1u);
             dst_kv[g * 128 + dim_j] = word;
@@ -3116,13 +3123,13 @@ extern "C" int oboro_bf16_flash_attention(const uint16_t *q_rot, int ldq, const 
     // Build with -DOBORO_DECODE_GQA4 to compare four-head KV sharing on hardware.
 #ifndef OBORO_DECODE_GQA4
     if (decode_mode) {
-        flash_attention_kernel<1><<<dim3(32, rows), 256, 0, stream>>>(
+        flash_attention_kernel<1><<<dim3(32, rows), attention_threads<1>, 0, stream>>>(
             q_rot, ldq, keys, values, kv_stride, scale, exp_table, output, ldo, unresolved_flags,
             nullptr, nullptr, n_dev, capacity);
         return cudaGetLastError();
     }
 #endif
-    flash_attention_kernel<4><<<dim3(8, rows), 256, 0, stream>>>(
+    flash_attention_kernel<4><<<dim3(8, rows), attention_threads<4>, 0, stream>>>(
         q_rot, ldq, keys, values, kv_stride, scale, exp_table, output, ldo, unresolved_flags,
         req_ids, key_counts, n_dev, capacity);
     return cudaGetLastError();

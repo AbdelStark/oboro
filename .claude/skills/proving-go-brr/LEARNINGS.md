@@ -416,3 +416,27 @@ all 5,115 positions. Job 2056 matched the original verifier report
 except for the opening byte count. Fresh salts can change that count.
 Check each opening digest against the same tile of the first release,
 require the claims pin and replay all mutations on the new bytes.
+
+### Generator handoff and attention, h100-sxm-1
+
+- Large pageable captures paid 6.96 s in one prompt copy profile.
+  Hand off 16 contiguous positions per request at a time through the
+  existing two bounded queues. The synchronous copy completes before
+  publication and NumPy retains each pinned allocation until both
+  consumers release it. Keep exception tracebacks out of those queues.
+- The fused decode kernel used 4.495 ms over 32 calls at position 700
+  in an initial profile. Increasing from 256 to 512 threads per head
+  improved timing on every measured decode size. The four interleaved
+  value partials must merge both endpoint bounds and the nonfinite
+  sentinel, even for inactive softmax weights. At 1,024 threads the
+  same kernel lost to 512. The 256-thread prefill kernel still shares
+  four heads. The host simulator uses one OS thread per CUDA lane.
+
+- Job 2060 on `h100-sxm-1` used 15 logical CPUs and one H100. Six to
+  eleven issuer lanes increased summed worker CPU time from 346.7
+  to 381.5 s per reply while prove time fell from 125.98 to 108.28
+  GPU-s per reply. Keep the two clocks separate. Rounding accounted
+  for 43.6% of the worker counters at eleven lanes. The CPU receiver
+  took 502.60 s for five replies, close to the 541.38 s prove time.
+  The paired results and reproduction commands are in the
+  [windowed run notes](../../../docs/measurements/llama31-8b-h100-public-session.md).

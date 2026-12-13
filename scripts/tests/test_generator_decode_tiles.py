@@ -37,9 +37,9 @@ using host_exact::certify;
 constexpr uint16_t unresolved_word = host_exact::ambiguous;
 static double __dadd_rn(double x, double y) { return x + y; }
 static void atomicAdd(uint32_t *p, int x) { __atomic_fetch_add(p, x, __ATOMIC_RELAXED); }
-static pthread_barrier_t warps[8];
+static pthread_barrier_t warps[16];
 static void warp_barrier() { pthread_barrier_wait(&warps[threadIdx.x / 32]); }
-static double sh[256];
+static double sh[512];
 static double __shfl_xor_sync(unsigned, double v, int stride) {
     sh[threadIdx.x] = v;
     warp_barrier();

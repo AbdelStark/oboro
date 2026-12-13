@@ -12,7 +12,9 @@ import os
 import random
 import sys
 import unittest
+import weakref
 from pathlib import Path
+from types import SimpleNamespace
 
 import canonical_ops as ops
 import numpy as np
@@ -97,6 +99,42 @@ class LatticeTests(unittest.TestCase):
                         self.check([w | sign, exponent * 128 | sign, 1], [0x3F80, 0x3B80, sticky])
 
 
+class CaptureTests(unittest.TestCase):
+    def test_write_failure_drains_bounded_queues_without_retaining_rows(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        gen = importlib.import_module("llama31-device-generate")
+
+        class Writer(gen.Sink):
+            def _hash(self, rows):
+                pass
+
+        attempted = []
+
+        def write(view):
+            attempted.append(len(view))
+            if len(attempted) == 1:
+                return 1
+            if len(attempted) == 2:
+                return 0
+            raise OSError("unexpected retry")
+
+        stream = SimpleNamespace(write=write, close=lambda: None)
+        sink = Writer(SimpleNamespace(open=lambda *args, **kwargs: stream))
+        refs = []
+        for _ in range(32):
+            rows = np.zeros(8, np.uint16)
+            refs.append(weakref.ref(rows))
+            sink.put(rows)
+            del rows
+        # Sample before unittest clears traceback frames in assertRaises.
+        released = refs[0]() is None
+        with self.assertRaisesRegex(OSError, "capture write made no progress"):
+            sink.finish()
+        self.assertTrue(released)
+        self.assertEqual(attempted, [16, 15])
+        self.assertTrue(all(ref() is None for ref in refs))
+
+
 class DeviceTests(unittest.TestCase):
     """Each device kernel against its host oracle. Requires CUDA and OBORO_BF16_FORWARD."""
 
@@ -154,6 +192,20 @@ class DeviceTests(unittest.TestCase):
             )
             np.testing.assert_array_equal(self.host(out), expected)
         self.assertEqual(int(self.errors.item()), 0)
+
+    def test_prefill_handoff_retains_ragged_rows_in_request_order(self):
+        # Hold every view as a slow sink would, including the final short
+        # block of each request. Reusing an in-flight allocation corrupts it.
+        for size in (1, 16, 35):
+            words = np.arange(5 * size * 128, dtype=np.uint16).reshape(5, size, 128)
+            words ^= 0x8000
+            saved = [[] for _ in words]
+            sinks = [SimpleNamespace(put=rows.append) for rows in saved]
+            src = self.dev(words.reshape(-1, 128))
+            self.gen.put_prefill(self.torch, src, size, sinks)
+            src.zero_()
+            for expected, blocks in zip(words, saved, strict=True):
+                np.testing.assert_array_equal(np.concatenate(blocks), expected)
 
     def test_rmsnorm(self):
         p = self.gen.ptr
