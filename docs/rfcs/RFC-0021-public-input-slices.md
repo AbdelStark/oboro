@@ -11,9 +11,10 @@ speedup depends on the cost of those operations.
 This profile reveals the schedule and the claims. Exclude confidential
 inference, private inputs, MoE, and asynchronous batching. Keep the
 existing public embedding, authentication, causal graph, complete logits
-and greedy feedback checks. An implementation can choose the existing
-protocol for a whole session before issuance. A failed verification can
-never trigger a retry under a different profile.
+and greedy feedback checks. Preflight every schedule before issuing the
+session. If an honest input has no admissible schedule, return unsupported
+or choose the existing protocol for the whole session before issuance.
+A failed verification can never trigger a retry under a different profile.
 
 ## Authenticated integers
 
@@ -47,7 +48,8 @@ widths, with `t ≤ 94`. Transmit signed i32 claims D for
     D[o,g] = Σ(i,k) W[i,o,k] a[i,g,k].
 
 For each g call `check_integer_span(Σ_i N(i,a_i,g) + max_o |D[o,g]|)`
-in wide integers. Consequently a modular equality implies the integer
+in wide integers. Widen before taking magnitudes and reject any claim
+above its group bound. Consequently a modular equality implies the integer
 equality, even for an adversarial report. The verifier rounds both
 `Σ_g 2^t D[o,g] ± L` at the original scale and requires identical finite
 BF16 bits, including the sign of zero. Monotonicity then fixes the exact
@@ -61,12 +63,25 @@ give a geometric factor below 4/3 for the reconstructed center, whose
 magnitude is below 2^125. Use checked u128 norm arithmetic, signed i128
 centers and the exact BF16 accumulator. Reject overflow before rounding.
 
+### A limit on completeness
+
+Take 1,024 copies of each activation −2^(j−55) for j in 0–6 and
+49–55. Use eight constant rows 127 × 2^(7i−55) for i in 0–7 and one zero
+row. Both grids have exponent −55. A positive cut gives L > 0, so the
+zero row fails even if the endpoints round to opposite signed zeros.
+At cut zero each bit 0–104 occurs at least 1,024 times across the planes.
+Some group must cover at least 13 occupied bits. Its norm bound plus
+the largest honest magnitude is at least 9/8 × 127 × 1024 × 8191 =
+1,198,376,064, above HALF_M31. Every input is finite.
+
 ## One registered opening
 
 Use a fresh linear `Transcript512` domain `OBORO-public-bf16-slices-v1`
-and a synthetic zero-payload `OBRO` header for `NativeBf16Ziv`, streamed
-storage and `B_SYNC` exactly for multiple replies. Absorb the registered
-source root, independently pinned norm digest, reply and cohort counts,
+and the public projection's internal zero-payload `OBRO` header with
+`ExactCqis16M31Td` to select Ext16, streamed storage and `B_SYNC` exactly
+for multiple replies. Preserve the transcript field check. Separately bind
+`NativeBf16Ziv` (0x04) under `public-arithmetic` for the statement.
+Absorb the registered source root, pinned norm digest, reply and cohort counts,
 then every ordered joint context and full frame digest for this tile
 before any squeeze. Include all requests, grid metadata, row inputs,
 source ID, tile offset and claims. Use SHA-512 throughout, with separate
@@ -74,7 +89,8 @@ labels and zero grinding. Recheck frame digests on any second read.
 
 Over Ext16M31, sample the low and high equality coordinates for output
 weights α, a group challenge z and independent position coefficients
-λ, taking the first λ as one. Index all positions in reply order by p.
+λ. Index all positions in reply order by p. Only λ₀ is fixed at one.
+Never reset the counter at cohort or reply boundaries.
 For d weight planes form
 
     V      = Σ(p,o,g) λ_p α_o z^g D[p,o,g]
@@ -120,7 +136,8 @@ allocation. Cap each frame at the smaller of 32 MiB and the caller limit.
 Reject missing, extra, reordered, mixed and noncanonical data. No graph
 result escapes before every opening verifies.
 
-Require constructive tests for changed norms, unsafe spans, incomplete
-digits, ambiguous rounding, swapped positions, post-challenge changes,
-forged groups that leave rounding unchanged, altered G and real opening
-tampering. The existing public and private formats remain unchanged.
+Test changed norms, unsafe spans, i32::MIN, ±p, incomplete digits,
+ambiguous rounding, d = 1, swapped positions, post-challenge changes,
+opposite unit shifts on the first positions of two cohorts with the same
+rounded outputs, sum-preserving changes to G and real opening tampering.
+The existing public and private formats remain unchanged.
