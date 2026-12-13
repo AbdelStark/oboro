@@ -1,0 +1,169 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_authenticated_embedding_group_appends",
+  "date_utc": "2026-12-13",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local",
+  "cpu": "Apple M4 Max",
+  "cpus": 16,
+  "parallel_replies": 5,
+  "os": "macOS 26.6.2 arm64",
+  "gpu": null,
+  "job_id": null,
+  "rust": "1.95.0",
+  "rustflags": "-C target-cpu=native",
+  "python": "3.12.12",
+  "build": "cargo build --offline --locked --release -p oboro --features simd-sha512 --example prove_llama_singleton",
+  "scope": "Preparation on local storage with the physical checkpoint and a fresh embedding enrollment. No claims, concurrent lane writes, durable publication, receipt verification or CO-9 measurement.",
+  "commits": {
+    "A": "fd72e791a58b701146bc4f37b4d1a3db215ad63d",
+    "B": "4aab8196fc7f0250d7dde42f8494dc7c8f9a7304"
+  },
+  "methods": {
+    "A": "Write each authenticated row to its own directory, then read the file and append in Python.",
+    "B": "Decode the pinned request in Rust and append each authenticated row to the staged group archive."
+  },
+  "procedure": [
+    "Use the public pre-enrollment registry from job 2062 arm 0. Check its SHA-512 pin and run enroll-full-embedding once on the original four shards. Both methods use that same local enrollment and the same five frozen requests.",
+    "Create empty parts with stage_parts and pass a prepared lanes object to issue_session. Time from entry until the five request pins reach Lanes.finish, then abort before opening any tile. Each trial starts five fresh issuer processes and uses a fresh directory.",
+    "Outside the clock check every request, token list, group-relative name, 512-byte USTAR header, 9,348-byte payload and padding. Compare the SHA-512 of the 160 unsealed group archives concatenated in reply and group order. No terminal records or claims are included.",
+    "Report the first eight trials and all 24 follow-up trials separately. The follow-up tests variation in the first batch. No sample was removed.",
+    "In a separate untimed run check each of the 5,115 payloads against the selected physical BF16 row. Recompute the salted SHA-512 leaf for source 4 and its 17-level path independently with Python hashlib. Check the original standalone command with both vocabulary boundaries and a repeat."
+  ],
+  "workload": {
+    "replies": 5,
+    "inputs_per_reply": 1023,
+    "groups": 160,
+    "rows": 5115,
+    "row_bytes": 9348,
+    "authenticated_payload_bytes": 47815020,
+    "unsealed_group_bytes": 52377600,
+    "temporary_directories_avoided": 5115,
+    "temporary_files_avoided": 5115
+  },
+  "request_sha512": [
+    "9c0b651f9d8a46908b33da335c83bd899b8c42a2ed02703acd6da7765c6a853dc8b4e4a57271bd01e8e2d94fb46365c96cafa18f5fd9afaaf793325ae18c2b17",
+    "84e58f92b210bb18b4339a02613e584ef04cfd93cc7b1d4643d0413848e3c6f9d4db782052e31b377d05006a26e30c508ea0020bbc3d8b25ec2cfd426f3cd2eb",
+    "82d1c3b666216d686dfec830da09ff3942c5cd08f1373f49ef9b17f1b9fb882f3ad09827c8e4182c6faf45a35f34d2ec95206e44cb848730edb35bf2a6159bff",
+    "cf4b97d9a95dd5df37b38e7045ce0aa9177a5a6715e09d0f9d4b0338158eaa8bb55921e99a63f24b7143bbff865595d44d299a3a72c3583aff9738223a2030f5",
+    "ce9c87532ee6cd68668e0bfc0584b0513ca369dafa585b6672e5da7e91c76fc8641d809b31b1c37dd5ec66f38b724c5942ed01963bb9fa4839ae19e06294ed51"
+  ],
+  "binary_sha512": {
+    "A": "88766064d58fe366677237bb05da6d9a9d0454d64319c6cd17c4380857fd7b446c2a1f4389591c06498fab6f79a4ec86c1d9dd93737d7e8ac452d2f6b7ecccd5",
+    "B": "f4b6f282c7b9e48b90691a5f766b22b2e8caca0a620682fdee3070a2ab195e88aaa731d6a21c9496094b5e038121bad7075230293a031be81a78d6c347f87683"
+  },
+  "driver_sha512": {
+    "A": "570a3f9f0c5f631cf0db3e01adf190110d469ae107366b5f88539b6b95c569fe70c2c994b5a97d2a8e71d0ef791f95ca415906ec2deb655f277e814488dca688",
+    "B": "08d423a6247d0b8b6faf5a05f454c8b2e37f2a0fefa1ac14d693bc45ec873f1634d22ab34ac854a135d4acb4e226b22cf0f1db7790f7e1602abacd208bf2df73"
+  },
+  "prior_registry_sha512": "eb08aafd8a5b029409e8479bf5729e608a3d38277be6971934cca93bb6f0753c9e1dd4d19bfd1dfdeb534af639f7d119580f8012faf8c524ce93f729803b8f18",
+  "registry_sha512": "f915e757f5049e0e21d2c83cba4fc278bf0332f4340404ba43029a5f170735faeed0c5dd6e61b089be4b958415dc170fdaf8ca5a256118d5d4524e4dc0f006d5",
+  "embedding_root": "e28dbd516ca5a57603509f30e0e4849e1ab3d489d7da5050a44a7188947b1307766f8f592e4cb714a51f87d0176dd1a4e1e1a6d9955e2d2a8123543322a64c8b",
+  "unsealed_groups_sha512": "d19fdccf1a8dd415b60a5d5b97071d808755c6b95afdab0b26ad3f98ed64bf69a64891d05cb7b7d49f87dd0c489f44461f870d4c5d63a28996a929ce5a172450",
+  "measurements": [
+    {
+      "order": "ABBABAAB",
+      "preparation_ms": [
+        656.617,
+        375.547,
+        188.524,
+        627.838,
+        101.322,
+        580.611,
+        597.37,
+        96.974
+      ],
+      "median_ms": {
+        "A": 612.604,
+        "B": 144.923
+      },
+      "median_reduction_pct": 76.343
+    },
+    {
+      "order": "BAABABBAABBABAABBAABABBA",
+      "preparation_ms": [
+        112.049,
+        617.921,
+        609.218,
+        135.893,
+        735.353,
+        150.386,
+        120.673,
+        814.422,
+        720.723,
+        103.896,
+        100.077,
+        685.584,
+        114.736,
+        676.891,
+        885.063,
+        118.797,
+        123.742,
+        1090.269,
+        922.64,
+        133.242,
+        853.615,
+        115.008,
+        110.082,
+        530.326
+      ],
+      "median_ms": {
+        "A": 728.038,
+        "B": 116.903
+      },
+      "median_reduction_pct": 83.943
+    }
+  ],
+  "independently_checked_rows": 5115,
+  "standalone_token_ids": [
+    0,
+    128255,
+    0,
+    1
+  ],
+  "controls": [
+    {
+      "control": "flipped_word",
+      "root_match": false
+    },
+    {
+      "control": "flipped_salt",
+      "root_match": false
+    },
+    {
+      "control": "flipped_sibling",
+      "root_match": false
+    },
+    {
+      "control": "request_pin",
+      "exit_code": 1,
+      "last_line": "Error: OboroError(\"OBR-VRFY-011\")"
+    },
+    {
+      "control": "registry_pin",
+      "exit_code": 1,
+      "last_line": "Error: OboroError(\"OBR-VRFY-011\")"
+    },
+    {
+      "control": "index_pin",
+      "exit_code": 1,
+      "last_line": "Error: InvalidGeometry { reason: \"incorrect private embedding index extent or digest\" }"
+    },
+    {
+      "control": "invalid_final_token",
+      "exit_code": 1,
+      "last_line": "Error: OboroError(\"OBR-VRFY-011\")"
+    },
+    {
+      "control": "changed_physical_word",
+      "exit_code": 1,
+      "last_line": "Error: Merkle(RootMismatch)"
+    },
+    {
+      "control": "missing_second_part",
+      "exit_code": 1,
+      "last_line": "Error: Os { code: 2, kind: NotFound, message: \"No such file or directory\" }"
+    }
+  ]
+}

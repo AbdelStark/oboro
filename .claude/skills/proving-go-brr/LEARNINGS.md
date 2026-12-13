@@ -440,3 +440,16 @@ require the claims pin and replay all mutations on the new bytes.
   took 502.60 s for five replies, close to the 541.38 s prove time.
   The paired results and reproduction commands are in the
   [windowed run notes](../../../docs/measurements/llama31-8b-h100-public-session.md).
+
+### 2026-12-13 · Staged archives and writeback
+
+The 5,115 authenticated rows take 47,815,020 bytes, or 52,377,600
+with USTAR headers and padding. Reuse the claims writer and decode the
+same pinned request. One append-mode write per member keeps a concurrent
+claims writer from splitting an embedding. The stage must be private
+and the filesystem must support atomic append. A short write invalidates
+the entire attempt.
+
+A thread join alone loses the worker's I/O error. Check the writeback
+future even when the foreground fsync would succeed. A request pin only
+releases a waiting worker once the atomic rename succeeds.

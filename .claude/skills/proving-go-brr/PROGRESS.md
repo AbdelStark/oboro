@@ -1284,3 +1284,30 @@ may hide some of the saving. Predict at least 75% less time preparing
 embeddings and at least 4% lower median CO-9 on identical ten-lane
 runs. Repeat in ABBA order and require the complete gates, including
 an embedding mutation. DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Check the staged embedding archives
+
+| Five-request preparation | Per-position files | Direct append | Status |
+| --- | ---: | ---: | --- |
+| First eight runs on M4 Max | 612.60 ms | 144.92 ms | Local storage only |
+| Follow-up, 24 runs | 728.04 ms | 116.90 ms | Local storage only |
+
+[Times and controls](../../../docs/measurements/llama31-8b-embedding-appends-cpu.json)
+cover all 5,115 inputs. At 4aab819, the 160 unsealed group archives
+matched the old writer byte for byte on every trial. An independent
+Python checker read each physical row and reconstructed the registered
+root from its salt and 17 siblings. Changing one word in a separate
+checkpoint copy failed at the first row. The original CLI still
+returned the same bytes at both ends of the vocabulary and on a repeat.
+
+The first four direct appends ranged from 97 to 376 ms. Twelve more
+ranged from 100 to 150 ms. Both medians beat the 75% phase prediction
+on local storage. Neither measures Ceph or the prove clock. The next
+comparison still requires two full sessions per method and rejection
+of a corrupted embedding in every session.
+
+Review also found a missed background fsync error. The regression
+published a release before 69536e1. The driver now checks the worker
+result before publication. At 03a8fdb the driver signals every waiting
+lane even if another lane failed to start or receive its request pin.
+All 16 session and generator tests passed after these fixes.
