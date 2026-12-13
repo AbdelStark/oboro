@@ -45,6 +45,67 @@ fn append(
     );
 }
 
+#[derive(Default)]
+struct Indexed {
+    bytes: usize,
+    indices: usize,
+    masks: usize,
+    peak: usize,
+}
+
+impl Indexed {
+    fn position(&mut self, plan: &GroupedDiagonals, cells: &[i32], words: &[u16], block: usize) {
+        let d = cells.len() / words.len();
+        let mut buckets = std::collections::BTreeMap::new();
+        for (i, rows) in cells.chunks(block * d).enumerate() {
+            let (s, claims) = plan.group(rows.len() / d, rows).unwrap();
+            let (blocks, sums) = buckets.entry(s).or_insert_with(|| (Vec::new(), Vec::new()));
+            blocks.push(i);
+            sums.extend(claims);
+        }
+        let mut groups: Vec<_> = buckets.into_iter().collect();
+        // Give common masks the smallest ZigZag codes, breaking ties by mask.
+        groups.sort_by_key(|(_, (blocks, _))| std::cmp::Reverse(blocks.len()));
+        let mut ids = vec![0; words.len().div_ceil(block)];
+        for (rank, (_, (blocks, _))) in groups.iter().enumerate() {
+            let rank = rank as i32;
+            for &i in blocks {
+                ids[i] = (rank >> 1) ^ -(rank & 1);
+            }
+        }
+        let mut data = Vec::new();
+        assert!(packed::write(&mut data, &ids, 1, usize::MAX));
+        self.indices += data.len();
+
+        // The row count fixes the index stream. Its distinct ranks give the
+        // number of masks and the exact row order and extent of each run.
+        let mut r = WireCursor::new(&data);
+        let decoded = packed::read(&mut r, ids.len(), 1).unwrap();
+        assert_eq!(r.remaining(), 0);
+        let ranks: Vec<_> = decoded
+            .iter()
+            .map(|&v| ((v << 1) ^ (v >> 31)) as usize)
+            .collect();
+        let count = ranks.iter().max().unwrap() + 1;
+        assert_eq!(count, groups.len());
+        let mut members = vec![Vec::new(); count];
+        for (i, rank) in ranks.into_iter().enumerate() {
+            members[rank].push(i);
+        }
+        for (indices, (s, (original, sums))) in members.into_iter().zip(groups) {
+            assert_eq!(indices, original);
+            let mut expected = Vec::with_capacity(indices.len() * block);
+            for i in indices {
+                expected.extend_from_slice(&words[i * block..((i + 1) * block).min(words.len())]);
+            }
+            append(&mut data, plan, s, &sums, &expected);
+        }
+        self.bytes += data.len();
+        self.masks += 2 * count;
+        self.peak = self.peak.max(count);
+    }
+}
+
 fn measure(a: &Bf16ProjectionAnchor, norms: &[PlaneNorm], slot: usize, offset: usize, full: bool) {
     let name = format!("{slot:03}-{offset:06}");
     let (n, act) = if full {
@@ -62,6 +123,7 @@ fn measure(a: &Bf16ProjectionAnchor, norms: &[PlaneNorm], slot: usize, offset: u
         .map(|p| u16::from_le_bytes([p[0], p[1]]))
         .collect();
     let mut totals = [0usize; 9];
+    let mut indexed: [Indexed; 3] = Default::default();
     let mut original = 0;
     let mut outputs = Vec::new();
     let mut digests = Vec::new();
@@ -103,6 +165,9 @@ fn measure(a: &Bf16ProjectionAnchor, norms: &[PlaneNorm], slot: usize, offset: u
                     append(&mut pair[1], &plan, s, fixed, expected);
                 }
             }
+            for (counter, size) in indexed.iter_mut().zip([32, 8, 1]) {
+                counter.position(&plan, &cells, &words, size);
+            }
             outputs.extend(words.into_iter().flat_map(u16::to_le_bytes));
         }
         a.finish_claims(reader).unwrap();
@@ -131,6 +196,15 @@ fn measure(a: &Bf16ProjectionAnchor, norms: &[PlaneNorm], slot: usize, offset: u
             print!("{b:02x}");
         }
     }
+    for x in indexed {
+        print!(
+            " {} {} {} {}",
+            x.bytes + 16 * n.div_ceil(32),
+            x.indices,
+            x.masks,
+            x.peak
+        );
+    }
     println!();
 }
 
@@ -150,7 +224,7 @@ fn main() {
     let mut tiles = tiles.into_iter();
     // The pinned OBNX body lists one norm triple per weight plane in registry order.
     let mut r = WireCursor::new(&catalog[80..]);
-    println!("slot offset rows positions original whole b256 fixed256 b128 fixed128 b64 fixed64 b32 fixed32 frame_list_sha512 obdc_list_sha512 words_sha512");
+    println!("slot offset rows positions original whole b256 fixed256 b128 fixed128 b64 fixed64 b32 fixed32 frame_list_sha512 obdc_list_sha512 words_sha512 indexed32 ids32 masks32 peak32 indexed8 ids8 masks8 peak8 indexed1 ids1 masks1 peak1");
     for slot in 0..PROJECTION_COUNT {
         let mut offset = 0;
         for a in registry.tiles(projection_role(slot).unwrap()).unwrap() {
