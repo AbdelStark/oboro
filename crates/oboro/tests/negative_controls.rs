@@ -2883,3 +2883,57 @@ fn nc30_22_unsigned_midpoint_and_missing_carry_keep_the_dot_but_fail_the_opening
 fn nc30_23_streamed_padding_change_preserves_products_but_fails_authentication() {
     input_slice_opening::stale_streamed_source();
 }
+
+#[test]
+fn nc31_1_zero_in_the_field_is_not_a_zero_grouped_dot() {
+    use oboro::ir::native_fp::input_slices::{GroupedDiagonals, PlaneNorm};
+    use oboro::ir::native_fp::{bf16_dot, Bf16DigitGrid, NativeFpError};
+
+    let weights = [0xbf80, 0x4200]; // -1, 32
+    let x = [0x3f80, 0x4c80]; // 1, 2^26
+    let grid = Bf16DigitGrid::from_words(&weights).unwrap();
+    let norms = PlaneNorm::from_tile(grid, &weights, 2).unwrap();
+    let plan = GroupedDiagonals::new(grid, &norms, &x).unwrap();
+    let exact = bf16_dot(&weights, &x).unwrap().bits;
+    assert_eq!(exact, 0x4f00);
+    let all = plan.schedule(0b1111).unwrap();
+    assert_eq!(
+        plan.unverified_outputs(1, all, &[-1, 0, 0, 1024]).unwrap(),
+        [exact]
+    );
+
+    // The true merged coefficient is p. Its bound is 2^31 + 32, so
+    // both a magnitude check and the field equality allow a forged 0.
+    assert_eq!(-1 + 1024 * 128i64.pow(3), i64::from(i32::MAX));
+    let merged = plan.schedule(1).unwrap();
+    for g in [0, i32::MIN, i32::MAX] {
+        assert_eq!(
+            plan.unverified_outputs(1, merged, &[g]),
+            Err(NativeFpError::Bound)
+        );
+    }
+}
+
+#[test]
+fn nc31_2_omitting_a_negative_tail_cannot_change_the_sign_of_zero() {
+    use oboro::ir::native_fp::input_slices::{GroupedDiagonals, PlaneNorm};
+    use oboro::ir::native_fp::{bf16_dot, Bf16DigitGrid, NativeFpError};
+
+    let weights = [0x8001, 0];
+    let x = [0x3e80, 0x4200];
+    let grid = Bf16DigitGrid::from_words(&weights).unwrap();
+    let norms = PlaneNorm::from_tile(grid, &weights, 2).unwrap();
+    let plan = GroupedDiagonals::new(grid, &norms, &x).unwrap();
+    assert_eq!(bf16_dot(&weights, &x).unwrap().bits, 0x8000);
+    let (schedule, claims) = plan.group(1, &[-1, 0]).unwrap();
+    assert_eq!(schedule.mask(), 1);
+    assert_eq!(
+        plan.unverified_outputs(1, schedule, &claims).unwrap(),
+        [0x8000]
+    );
+    let omit = plan.schedule(2).unwrap();
+    assert_eq!(
+        plan.unverified_outputs(1, omit, &[0]),
+        Err(NativeFpError::EnclosureMismatch)
+    );
+}
