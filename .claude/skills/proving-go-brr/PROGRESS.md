@@ -2847,3 +2847,25 @@ widths, signed factors, residual bounds and issued frames. Test
 a forged unsigned midpoint with the same integer value but a
 different pair of groups. Check every opened word and mutation.
 DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Emit every selected factor once
+
+The [CPU probe](../../../docs/measurements/obpc-input-slices-plan-cpu.json)
+kept up to 256 plans alive per panel. Both paths used the same
+M4 Max binary under each setting. Each time is the median of
+four passes over 8,184 positions in A B B A B A A B order.
+
+| Overflow checks | Select then build | Select and keep | Reduction |
+| --- | ---: | ---: | ---: |
+| On | 6.545 s | 3.374 s | 48.45% |
+| Off | 3.020 s | 1.748 s | 42.10% |
+
+Both exceeded the predicted 20%. The schedule digests, 29,137
+groups and 1,192,468,480 signed factors matched. Dropping
+`i16::MIN` in a disposable copy failed the independent dot
+comparison and NC30.22. The second control changes two digits
+while preserving both the integer dot and the rounded output.
+
+These CPU times omit products, retries and every proof. Test
+the combined issuer at the same registration and compare each
+frame before drawing conclusions. No session credit.

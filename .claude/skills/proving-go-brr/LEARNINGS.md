@@ -845,3 +845,16 @@ With eight cohorts, the first positions of chunks of size three
 are 0, 3 and 6. A control on 0 and 4 alone misses a reset on a
 three-worker host. Removing the intervening fourth cohort places
 the opposing error at 3. The second test case caught the reset.
+
+### 2026-12-13 · Keep the full quotient through the last digit
+
+The cached low word suffices to sign-extend a selected digit.
+It cannot determine the carry. A zero low word can hide a live
+quotient. The verifier still derives all factors from the full
+input. Check the actual signed factors before comparing timings.
+
+Reserving four groups looked helpful across separate M4 runs.
+An interleaved comparison against ordinary growth gave 2.505 s
+versus 2.523 s. That small difference did not warrant extra
+capacity for short schedules. The checked-in issuer grows one
+group at a time and frees rejected factors before fallback.
