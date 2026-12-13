@@ -1402,3 +1402,19 @@ the point and rejected a new opening made for the true evaluation.
 All six nc30 controls passed. Review cleared 8041dc8 for the CPU
 prototype and suggested this added test. The additional round's
 noninteractive security analysis remains open.
+
+### 2026-12-13 · Admit the proposed frames only inside the experiment
+
+The typed proof exercises the reduction. It cannot catch a decoder
+that forgets a header, accepts noncanonical fields or treats an
+issuer-supplied norm catalog as registration. Test an isolated
+OBNX / OBPX / OBXO receiver next. Bind its catalog to the registered
+source and validate a full compact Policy 3 opening. Keep this
+work outside existing session dispatch and confidential inference.
+
+Predict identical output hashes on the 336 frames of the prefill
+fixture and rejection of changed trusted pins, out-of-budget
+encodings, mode swaps, reordered claims and opening tampering.
+An additional 2d−1 Ext16 values per tile cost at most 322,560 bytes
+over 336 tiles with d ≤ 8. This is a byte bound on the new messages.
+No production speed or noninteractive soundness claim follows.
