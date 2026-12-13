@@ -4,7 +4,7 @@ use oboro::public_bf16_model::{projection_role, ModelRegistry, PROJECTION_COUNT}
 use oboro::public_bf16_projection::{slices::RegisteredTile, Bf16ProjectionAnchor};
 use oboro_core::{sha512, WireCursor, WireError as OboroError, WireLimits};
 use oboro_ir::native_fp::{
-    input_slices::{GroupedDiagonals, PlaneNorm},
+    input_slices::{DiagonalGroups, GroupedDiagonals, PlaneNorm},
     Bf16DigitGrid,
 };
 use std::fs;
@@ -20,6 +20,29 @@ mod packed;
 fn pin(s: &str) -> [u8; 64] {
     assert!(s.is_ascii() && s.len() == 128);
     std::array::from_fn(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap())
+}
+
+fn append(
+    dst: &mut Vec<u8>,
+    plan: &GroupedDiagonals,
+    schedule: DiagonalGroups,
+    values: &[i32],
+    expected: &[u16],
+) {
+    let start = dst.len();
+    let width = schedule.mask().count_ones() as usize;
+    dst.extend(schedule.mask().to_le_bytes());
+    assert!(packed::write(dst, values, width, usize::MAX));
+    let mut r = WireCursor::new(&dst[start..]);
+    assert_eq!(plan.schedule(r.read_u16().unwrap()).unwrap(), schedule);
+    let rows = expected.len();
+    let decoded = packed::read(&mut r, rows, width).unwrap();
+    assert_eq!(r.remaining(), 0);
+    assert_eq!(decoded, values);
+    assert_eq!(
+        plan.unverified_outputs(rows, schedule, &decoded).unwrap(),
+        expected
+    );
 }
 
 fn measure(a: &Bf16ProjectionAnchor, norms: &[PlaneNorm], slot: usize, offset: usize, full: bool) {
@@ -38,7 +61,7 @@ fn measure(a: &Bf16ProjectionAnchor, norms: &[PlaneNorm], slot: usize, offset: u
         .chunks_exact(2)
         .map(|p| u16::from_le_bytes([p[0], p[1]]))
         .collect();
-    let mut totals = [0usize; 5];
+    let mut totals = [0usize; 9];
     let mut original = 0;
     let mut outputs = Vec::new();
     let mut digests = Vec::new();
@@ -56,7 +79,7 @@ fn measure(a: &Bf16ProjectionAnchor, norms: &[PlaneNorm], slot: usize, offset: u
         let mut cur = WireCursor::new(&frame[16..]);
         original += frame.len();
         digests.extend(sha512(&frame));
-        let mut bodies: [Vec<u8>; 5] = Default::default();
+        let mut bodies: [Vec<u8>; 9] = Default::default();
         for x in cohort.chunks_exact(a.k) {
             let words = a.read_position(&mut reader, x, &limits).unwrap();
             let d = a.weight_grid.len() + Bf16DigitGrid::from_words(x).unwrap().len() - 1;
@@ -64,24 +87,20 @@ fn measure(a: &Bf16ProjectionAnchor, norms: &[PlaneNorm], slot: usize, offset: u
             let plan = GroupedDiagonals::new(a.weight_grid, norms, x).unwrap();
             assert_eq!(cells.len(), a.rows * d);
             assert_eq!(words.len(), a.rows);
-            for (dst, m) in bodies.iter_mut().zip([a.rows, 256, 128, 64, 32]) {
-                for (raw, expected) in cells.chunks(d * m).zip(words.chunks(m)) {
-                    let rows = expected.len();
-                    let (s, values) = plan.group(rows, raw).unwrap();
-                    let start = dst.len();
-                    dst.extend(s.mask().to_le_bytes());
-                    let width = s.mask().count_ones() as usize;
-                    assert!(packed::write(dst, &values, width, usize::MAX));
-                    let mut r = WireCursor::new(&dst[start..]);
-                    let schedule = plan.schedule(r.read_u16().unwrap()).unwrap();
-                    assert_eq!(schedule, s);
-                    let decoded = packed::read(&mut r, rows, width).unwrap();
-                    assert_eq!(r.remaining(), 0);
-                    assert_eq!(decoded, values);
-                    assert_eq!(
-                        plan.unverified_outputs(rows, schedule, &decoded).unwrap(),
-                        expected
-                    );
+            let (whole, pairs) = bodies.split_first_mut().unwrap();
+            let (s, values) = plan.group(a.rows, &cells).unwrap();
+            let width = s.mask().count_ones() as usize;
+            append(whole, &plan, s, &values, &words);
+            // Split the same sums at the same boundaries to isolate the codec cost.
+            for (pair, m) in pairs.chunks_exact_mut(2).zip([256, 128, 64, 32]) {
+                for ((raw, expected), fixed) in cells
+                    .chunks(d * m)
+                    .zip(words.chunks(m))
+                    .zip(values.chunks(width * m))
+                {
+                    let (local, claims) = plan.group(expected.len(), raw).unwrap();
+                    append(&mut pair[0], &plan, local, &claims, expected);
+                    append(&mut pair[1], &plan, s, fixed, expected);
                 }
             }
             outputs.extend(words.into_iter().flat_map(u16::to_le_bytes));
@@ -98,6 +117,10 @@ fn measure(a: &Bf16ProjectionAnchor, norms: &[PlaneNorm], slot: usize, offset: u
         grouped.extend(sha512(&obdc));
     }
     assert_eq!(outputs.len(), 2 * n * a.rows);
+    assert_eq!(
+        totals[2],
+        totals[0] + 2 * n * (a.rows.div_ceil(packed::BLOCK_ROWS) - 1)
+    );
     print!("{slot} {offset} {} {n} {original}", a.rows);
     for value in totals {
         print!(" {value}");
@@ -127,7 +150,7 @@ fn main() {
     let mut tiles = tiles.into_iter();
     // The pinned OBNX body lists one norm triple per weight plane in registry order.
     let mut r = WireCursor::new(&catalog[80..]);
-    println!("slot offset rows positions original whole b256 b128 b64 b32 frame_list_sha512 obdc_list_sha512 words_sha512");
+    println!("slot offset rows positions original whole b256 fixed256 b128 fixed128 b64 fixed64 b32 fixed32 frame_list_sha512 obdc_list_sha512 words_sha512");
     for slot in 0..PROJECTION_COUNT {
         let mut offset = 0;
         for a in registry.tiles(projection_role(slot).unwrap()).unwrap() {
