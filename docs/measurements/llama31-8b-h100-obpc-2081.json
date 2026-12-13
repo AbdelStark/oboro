@@ -1,0 +1,818 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_h100_obpc_v3_session",
+  "date_utc": "2026-12-13",
+  "evidence_class": "MeasuredHardware",
+  "job_id": 2081,
+  "node": "h100-sxm-1",
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "driver": "580.196.07",
+  "bound_gpus": 1,
+  "allocated_cpus": 16,
+  "prover_and_receiver_cpus": 15,
+  "affinity": "56-63,168-174",
+  "cpu": "Intel Xeon Platinum 8480CL",
+  "target_cpu": "x86-64-v4",
+  "cuda_arch": "sm_90a",
+  "forward_arch": "sm_90",
+  "nvcc": "12.8.93",
+  "rust": "1.95.0",
+  "torch": "2.6.0+cu124",
+  "numpy": "2.1.3",
+  "safetensors": "0.5.3",
+  "release_storage": "Ceph",
+  "captures": "/dev/shm",
+  "scope": "Public BF16 inference. One fresh five-reply session per listed arm. The interactive estimate assumes binding commitments and a registered source. No private, hosted or concrete noninteractive soundness claim.",
+  "formats": [
+    "OBPC v3",
+    "OBPO v5"
+  ],
+  "issuer": "reply",
+  "entry": "scripts/brr/job.sh",
+  "arm_arguments": "--lanes 10 --expected-claims-sha512 3cc61297e62dd6b40899c385e0b37ac715d572a25aaffcf16ace3b91409c25c6f8cee38805706714e79d9e4d78a94a51eeae8df249e5f8a6a2ddbdf7915a41a9",
+  "prefill_schedule": [
+    128,
+    128,
+    128,
+    128
+  ],
+  "early_group_steps": [
+    4,
+    4
+  ],
+  "workload": {
+    "requests": 5,
+    "prompt_tokens_each": 512,
+    "output_tokens_each": 512,
+    "verified_positions": 5115,
+    "transformer_blocks_replayed": 163680,
+    "tiles": 336,
+    "archives": 161,
+    "groups": 160,
+    "claims_payload_bytes": 97336999638,
+    "prompt_jsonl_sha256": "616727b6a2e180a898e780d0220e922296d53b06286a92b4c84df67bb1db989f"
+  },
+  "common_verified_values": {
+    "corpus_sha256": "4687ccb89cdb786a9bf3b76acce9edf3cb0687c9d16d35c903be8798c3a18994",
+    "capture_sha512": [
+      "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+      "9ee7b0cf6000712b431886c4e2286aa8449f021dc5a04ad26f1cce605dd738c3e7544f303ce721eb6457059881e614054194f0299752026cdbd6fef03e6dcb9c",
+      "c5b61067e1abc61a1fb424f893528bae30e537fa76c580d2edee95cf0bb3993303000e2595f7bd52f8c93087a4d911c87a75d6daf74c395534f8825323db9dfa",
+      "2fb34cbd5b37d82546d615d3abc7d4e3c8c70725bf6cbc9a833d0202e8f198238d7a517ae87d2deed1a4b89cc34940569ca28d68b5e227f754826f7ec9d5debf",
+      "6d8c98349a5e4f5500856e87cb42c878a424fce5fab37cde4907a3686a3aabf03417eb6f8623ff1ee2db86f8ae0df5ff04ea7f153c353d28e672322d9e74f956"
+    ],
+    "verified_positions_sha256": [
+      "c27088b1fbaa91b3a0a34522760cacf5bd6b413800e84ad0b95888e8119e60bb",
+      "5f27cf544cc7912bfedb7722f8e85e75d1d14119db8527b294f472f23916f612",
+      "634eedca8452ef875f54b83df4942f90196ac89613a26fac88b34175690040b5",
+      "4e3a63eed90d4f4769367884399d73913074ea561ebcc6f7de77d78316c2bd83",
+      "b02692c61236fbb6201daa77820d4916fac49885147abf92227b4cd20317f3ee"
+    ],
+    "claims": {
+      "frames": 53760,
+      "sha512": "3cc61297e62dd6b40899c385e0b37ac715d572a25aaffcf16ace3b91409c25c6f8cee38805706714e79d9e4d78a94a51eeae8df249e5f8a6a2ddbdf7915a41a9",
+      "status": "match"
+    },
+    "fidelity_all_match": true
+  },
+  "method": [
+    "The job began on 2026-12-13 UTC. Arm numbers start at zero. Each commit identifies the complete source used to register, generate, issue, verify and run the controls for that observation.",
+    "CO-9 charges the complete prove clock times one GPU divided by five replies. Registration and CPU verification are separate. Issuers can publish claims while generation runs. The issue clock starts after preparing the requests and embeddings.",
+    "Match all frozen captures, reply tokens, full vocabulary digests and position hashes. Compare every reply record to jobs 2042 arm 0 and 2058. Compare all 53,760 OBPC frames to the digest frozen before repairing the decoder. Check the native verdict, exit code and adapter result on the honest session and seven independent mutations.",
+    "The receiver reads every claims frame twice. Count the released bytes once. Each of the 33 ranges reports fresh generation and publication. Hash each opening in the 336-entry archive after honest verification. Compare corresponding hashes for distinct runs.",
+    "Counter sums refer to worker CPU time. Packing groups digit_lanes, device_sums, sums_copy and claims_encode. Thread clocks include waits and can overlap. Neither is the elapsed prove clock.",
+    "Node CPU and dirty memory are sampled every second. The block I/O counter omits Ceph. The sixteenth logical CPU sampled nvidia-smi memory.used about every three seconds from release staging to verifier startup. Values include capture checks before verification and can miss peaks.",
+    "A writes and rereads one file per authenticated embedding. B appends those rows directly to the staged USTAR parts. The candidate also propagates writeback and lane shutdown failures. Both use the same receiver implementation. Neither includes the later layer trace optimization.",
+    "Preparation is the rounded prove time minus generation, issuance and durability. It includes staging requests and embedding rows. The number is not an isolated timer. Issuer workers may already be processing the prompt.",
+    "The tail starts at the first one-second sample with less than two additional CPU-seconds in the job cgroup left until the last sample. Dirty bytes are node-wide. This is diagnostic information about overlap and does not identify a cause or measure fsync duration."
+  ],
+  "observations": [
+    {
+      "commit": "e42601826200e12bcb06b95c29c8b07d9888891b",
+      "lanes": 10,
+      "commit_s": 87.54,
+      "generation_s": 36.96,
+      "issue_s": 66.18,
+      "durability_s": 2.69,
+      "prove_s": 108.68,
+      "co9_gpu_s_per_reply": 21.74,
+      "proof_bytes": 99633315840,
+      "generator_s": {
+        "setup": 9.6,
+        "first_prefill_chunk": 1.62,
+        "prefill": 7.5,
+        "decode_and_finalize": 13.35,
+        "total": 33.74
+      },
+      "issuer_cpu_s_per_reply": {
+        "rounding_check": 0.0,
+        "claims_hash": 11.6,
+        "activation_fold": 13.0,
+        "row_fold": 0.0,
+        "weight_gemv": 3.6,
+        "ligerito": 12.2,
+        "claims_encode": 2.6,
+        "digit_lanes": 8.9,
+        "device_sums": 28.2,
+        "sums_copy": 0.0,
+        "planes": 3.8,
+        "source_tree": 9.5,
+        "append": 9.9,
+        "witness_commit": 0.0,
+        "rounding_proof": 0.0,
+        "witness_open": 0.0,
+        "weight_open": 0.0
+      },
+      "issuer_thread_s_per_reply": {
+        "weight_read": 19.0,
+        "capture_read": 15.8,
+        "base_reconstruction": 69.3,
+        "contractions": 161.6,
+        "openings": 120.1,
+        "encoding": 0.4,
+        "publication": 37.8,
+        "rounding_check": 0.0,
+        "claims_hash": 36.5,
+        "activation_fold": 15.0,
+        "row_fold": 0.0,
+        "weight_gemv": 6.3,
+        "ligerito": 32.8,
+        "claims_encode": 7.9,
+        "digit_lanes": 31.7,
+        "device_sums": 122.4,
+        "sums_copy": 0.0,
+        "planes": 48.5,
+        "source_tree": 19.3,
+        "append": 37.3,
+        "witness_commit": 0.0,
+        "rounding_proof": 0.0,
+        "witness_open": 0.0,
+        "weight_open": 0.0
+      },
+      "verify": {
+        "verdict": "accept",
+        "native_s": 398.12,
+        "wall_s": 412.29,
+        "last": ""
+      },
+      "session_interactive_soundness_bits": 386.16259044325034,
+      "changed_model": {
+        "registry_sha512": "2a0ce88d7aadab528e901f15919be8bef39a48661a9010c32cbf861fbdba266d0f1a7c587c7e508fc9bd77e8b86b9b86b2e5746b604d37dd25beb434d84eec9a",
+        "raw_k_sha512": "8883b08c2bf15a704464aad41137fbb1056090accf2e505b9cffd876f72cf59fde98635f139afe2a0ef323527ce599bdf25546b85425aff937c9f1b1b5d87cd6",
+        "k_root": "78425c9828f7c72ef8668671d32bb2de8cdea9d6127cd1237e8503b5ae9ac79810055bbcf2fdf675b823cc62ccd523a65677bb2d4acfc689d7f97bfdfbf44164"
+      },
+      "controls": {
+        "changed_output": {
+          "verdict": "reject",
+          "native_s": 0.2,
+          "wall_s": 12.48,
+          "last": "Error: OboroError(\"OBR-VRFY-011\")"
+        },
+        "changed_registry": {
+          "verdict": "reject",
+          "native_s": 295.61,
+          "wall_s": 307.84,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "changed_k": {
+          "verdict": "reject",
+          "native_s": 0.03,
+          "wall_s": 12.44,
+          "last": "Error: OboroError(\"OBR-VRFY-011\")"
+        },
+        "flipped_embedding": {
+          "verdict": "reject",
+          "native_s": 0.16,
+          "wall_s": 12.33,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "flipped_claims": {
+          "verdict": "reject",
+          "native_s": 293.36,
+          "wall_s": 305.64,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "flipped_claims_last_reply": {
+          "verdict": "reject",
+          "native_s": 292.98,
+          "wall_s": 305.32,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "flipped_opening": {
+          "verdict": "reject",
+          "native_s": 292.48,
+          "wall_s": 304.95,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        }
+      },
+      "gates_pass": true,
+      "arm": 0,
+      "checks": {
+        "forward": 24,
+        "negative_controls": 171,
+        "resident": 7,
+        "device_parity": 1,
+        "other_device_tests": 12,
+        "offline": true,
+        "locked": true
+      },
+      "registration_native_s": 87.5410249,
+      "attention_host_fallbacks": 0,
+      "generator_peak_tensor_bytes": 41700063744,
+      "registry_sha512": "c9407400741167b0315076fb7c6c4c5ae4927dc9d030901ae6f01fad92dd26b2c9c0bc7bc9964d0b20837be0e65decc109fe82a20c3a63e4604600978f6bbc27",
+      "native_report_sha512": "f52dadce10fa0e2c7401364a3b5d1e759f8ef947f3ac16429b3fb668bd7bd564efaf9b2681268698e998936344cfeaa39ea3b61a2029edd46de576295dd16800",
+      "native_report_bytes": 50836503,
+      "opening_payload_bytes": 2201487134,
+      "claims_read_bytes": 194673999276,
+      "fresh_openings": 336,
+      "reused_openings": 0,
+      "opening_directory_sha512": "7e13114adbc81dacfee59a8f712ee56f8ea863e42b44651b0bf37c645dc27bc5f820307928b538c979e6c8f464031155ce13b8432baeaeaafce9d65f3af91e8a",
+      "opening_tar_bytes": 2201743360,
+      "label": "A",
+      "identical_replies_to_2042": true,
+      "claims_payload_bytes": 97336999638,
+      "memory": {
+        "samples": 39,
+        "first_utc": "2026-12-13T05:12:01.842Z",
+        "last_utc": "2026-12-13T05:13:55.880Z",
+        "max_gap_s": 3.026,
+        "max_sample_mib": 67363
+      },
+      "early_claims_done_s": 33.59,
+      "generation_sampled": {
+        "cpu_s": 425.7,
+        "busy_cpus": 11.81,
+        "max_dirty_gb": 27.28
+      },
+      "issuance_sampled": {
+        "cpu_s": 483.6,
+        "busy_cpus": 6.81,
+        "max_dirty_gb": 37.07
+      },
+      "issuer_counter_sum_cpu_s_per_reply": 103.411,
+      "issuer_packing_cpu_s_per_reply": 39.734,
+      "preparation_residual_s": 2.85,
+      "tail_sampled": {
+        "wall_s": 29.014,
+        "cpu_s": 1.938,
+        "dirty_bytes_at_start": 31970123776,
+        "dirty_bytes_at_end": 65449984
+      }
+    },
+    {
+      "commit": "c515c5902982a9c5c0dfab6aa434053f33c48e61",
+      "lanes": 10,
+      "commit_s": 86.7,
+      "generation_s": 37.9,
+      "issue_s": 68.37,
+      "durability_s": 1.69,
+      "prove_s": 108.22,
+      "co9_gpu_s_per_reply": 21.64,
+      "proof_bytes": 99632957440,
+      "generator_s": {
+        "setup": 8.57,
+        "first_prefill_chunk": 1.55,
+        "prefill": 8.05,
+        "decode_and_finalize": 13.93,
+        "total": 33.52
+      },
+      "issuer_cpu_s_per_reply": {
+        "rounding_check": 0.0,
+        "claims_hash": 11.8,
+        "activation_fold": 13.2,
+        "row_fold": 0.0,
+        "weight_gemv": 3.7,
+        "ligerito": 12.3,
+        "claims_encode": 2.6,
+        "digit_lanes": 9.1,
+        "device_sums": 28.5,
+        "sums_copy": 0.0,
+        "planes": 3.8,
+        "source_tree": 9.5,
+        "append": 10.0,
+        "witness_commit": 0.0,
+        "rounding_proof": 0.0,
+        "witness_open": 0.0,
+        "weight_open": 0.0
+      },
+      "issuer_thread_s_per_reply": {
+        "weight_read": 20.1,
+        "capture_read": 15.4,
+        "base_reconstruction": 66.7,
+        "contractions": 167.2,
+        "openings": 125.8,
+        "encoding": 0.5,
+        "publication": 41.5,
+        "rounding_check": 0.0,
+        "claims_hash": 40.9,
+        "activation_fold": 15.0,
+        "row_fold": 0.0,
+        "weight_gemv": 6.3,
+        "ligerito": 33.3,
+        "claims_encode": 8.4,
+        "digit_lanes": 33.6,
+        "device_sums": 125.4,
+        "sums_copy": 0.0,
+        "planes": 45.7,
+        "source_tree": 19.6,
+        "append": 41.0,
+        "witness_commit": 0.0,
+        "rounding_proof": 0.0,
+        "witness_open": 0.0,
+        "weight_open": 0.0
+      },
+      "verify": {
+        "verdict": "accept",
+        "native_s": 391.95,
+        "wall_s": 406.41,
+        "last": ""
+      },
+      "session_interactive_soundness_bits": 386.16259044325034,
+      "changed_model": {
+        "registry_sha512": "59fd9bdfef7a9e858d0653f0ebbce964a690a277e9c4cb6996d1f74d66a6dbc704bdb4d5b5f841f89eb2102bc757e326c038e74be28c1a6f2e9331e51a9298ec",
+        "raw_k_sha512": "8883b08c2bf15a704464aad41137fbb1056090accf2e505b9cffd876f72cf59fde98635f139afe2a0ef323527ce599bdf25546b85425aff937c9f1b1b5d87cd6",
+        "k_root": "fdf21bf5dd2dc67f98446a18618772ad763238b4ea17a04275e87b334a36673bf96e2ea717877d07be1a466edef07f50bad8ed311187c9cab350bdbe47de90ba"
+      },
+      "controls": {
+        "changed_output": {
+          "verdict": "reject",
+          "native_s": 0.19,
+          "wall_s": 12.86,
+          "last": "Error: OboroError(\"OBR-VRFY-011\")"
+        },
+        "changed_registry": {
+          "verdict": "reject",
+          "native_s": 295.28,
+          "wall_s": 307.4,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "changed_k": {
+          "verdict": "reject",
+          "native_s": 0.03,
+          "wall_s": 12.19,
+          "last": "Error: OboroError(\"OBR-VRFY-011\")"
+        },
+        "flipped_embedding": {
+          "verdict": "reject",
+          "native_s": 0.16,
+          "wall_s": 12.32,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "flipped_claims": {
+          "verdict": "reject",
+          "native_s": 296.04,
+          "wall_s": 308.69,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "flipped_claims_last_reply": {
+          "verdict": "reject",
+          "native_s": 295.02,
+          "wall_s": 307.6,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "flipped_opening": {
+          "verdict": "reject",
+          "native_s": 294.96,
+          "wall_s": 307.36,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        }
+      },
+      "gates_pass": true,
+      "arm": 1,
+      "checks": {
+        "forward": 24,
+        "negative_controls": 171,
+        "resident": 7,
+        "device_parity": 1,
+        "other_device_tests": 12,
+        "offline": true,
+        "locked": true
+      },
+      "registration_native_s": 86.698125186,
+      "attention_host_fallbacks": 0,
+      "generator_peak_tensor_bytes": 41700063744,
+      "registry_sha512": "52a0a2b1b597588a6aa87f83fa82d277ba38ab8abf1ee44815f8a7bdf9e09a56bc94b453471deb4ad30cfb53e160470dd733da32ec65a88391c78b9c73328fab",
+      "native_report_sha512": "af14b03a6c978bdb9b6cdc7f0a51a0efb4ef42737360dede2ae1d798760a7072cd95975000e8241217ed30bed9ad1ba57cdd00eb4875238c2d0bd52e246ba0ec",
+      "native_report_bytes": 50836503,
+      "opening_payload_bytes": 2201121991,
+      "claims_read_bytes": 194673999276,
+      "fresh_openings": 336,
+      "reused_openings": 0,
+      "opening_directory_sha512": "b7bac255eb144de1198202c480f330573486301c5187129b1c0dd3bb6a92bc934be62d53e62cf16b95bd5aab17a7cb5e2e2df5f77ef303b106d0a2a27155558d",
+      "opening_tar_bytes": 2201384960,
+      "label": "B",
+      "identical_replies_to_2042": true,
+      "claims_payload_bytes": 97336999638,
+      "memory": {
+        "samples": 39,
+        "first_utc": "2026-12-13T05:45:44.100Z",
+        "last_utc": "2026-12-13T05:47:38.191Z",
+        "max_gap_s": 3.074,
+        "max_sample_mib": 66949
+      },
+      "early_claims_done_s": 33.89,
+      "generation_sampled": {
+        "cpu_s": 432.9,
+        "busy_cpus": 11.69,
+        "max_dirty_gb": 27.45
+      },
+      "issuance_sampled": {
+        "cpu_s": 483.2,
+        "busy_cpus": 6.99,
+        "max_dirty_gb": 38.0
+      },
+      "issuer_counter_sum_cpu_s_per_reply": 104.387,
+      "issuer_packing_cpu_s_per_reply": 40.167,
+      "preparation_residual_s": 0.26,
+      "tail_sampled": {
+        "wall_s": 28.013,
+        "cpu_s": 1.935,
+        "dirty_bytes_at_start": 31805599744,
+        "dirty_bytes_at_end": 281382912
+      }
+    },
+    {
+      "commit": "c515c5902982a9c5c0dfab6aa434053f33c48e61",
+      "lanes": 10,
+      "commit_s": 87.54,
+      "generation_s": 37.7,
+      "issue_s": 66.9,
+      "durability_s": 4.11,
+      "prove_s": 108.88,
+      "co9_gpu_s_per_reply": 21.78,
+      "proof_bytes": 99632875520,
+      "generator_s": {
+        "setup": 8.64,
+        "first_prefill_chunk": 1.66,
+        "prefill": 7.85,
+        "decode_and_finalize": 13.74,
+        "total": 33.39
+      },
+      "issuer_cpu_s_per_reply": {
+        "rounding_check": 0.0,
+        "claims_hash": 11.8,
+        "activation_fold": 13.2,
+        "row_fold": 0.0,
+        "weight_gemv": 3.7,
+        "ligerito": 12.3,
+        "claims_encode": 2.6,
+        "digit_lanes": 9.0,
+        "device_sums": 28.4,
+        "sums_copy": 0.0,
+        "planes": 3.8,
+        "source_tree": 9.4,
+        "append": 10.0,
+        "witness_commit": 0.0,
+        "rounding_proof": 0.0,
+        "witness_open": 0.0,
+        "weight_open": 0.0
+      },
+      "issuer_thread_s_per_reply": {
+        "weight_read": 18.7,
+        "capture_read": 16.2,
+        "base_reconstruction": 67.7,
+        "contractions": 168.1,
+        "openings": 123.8,
+        "encoding": 0.5,
+        "publication": 40.8,
+        "rounding_check": 0.0,
+        "claims_hash": 39.7,
+        "activation_fold": 15.3,
+        "row_fold": 0.0,
+        "weight_gemv": 6.2,
+        "ligerito": 32.9,
+        "claims_encode": 8.4,
+        "digit_lanes": 34.0,
+        "device_sums": 125.8,
+        "sums_copy": 0.0,
+        "planes": 47.0,
+        "source_tree": 19.2,
+        "append": 40.2,
+        "witness_commit": 0.0,
+        "rounding_proof": 0.0,
+        "witness_open": 0.0,
+        "weight_open": 0.0
+      },
+      "verify": {
+        "verdict": "accept",
+        "native_s": 394.5,
+        "wall_s": 408.91,
+        "last": ""
+      },
+      "session_interactive_soundness_bits": 386.16259044325034,
+      "changed_model": {
+        "registry_sha512": "da132469d9e91376acc2c90babd7713c07ac693a00df406dc79d088165924921ab87fa5ba0a354b26a741e140896ddadee56790446992e0ea7bb5f976373c38b",
+        "raw_k_sha512": "8883b08c2bf15a704464aad41137fbb1056090accf2e505b9cffd876f72cf59fde98635f139afe2a0ef323527ce599bdf25546b85425aff937c9f1b1b5d87cd6",
+        "k_root": "394d9f4f3d170706cf60b87e9fdab9d9c92f90f0e42e2426369d77b789976bafa6dbfbfe40f63850729419d6f0e35160c438c39a08433f9deb922ede90b30585"
+      },
+      "controls": {
+        "changed_output": {
+          "verdict": "reject",
+          "native_s": 0.2,
+          "wall_s": 12.42,
+          "last": "Error: OboroError(\"OBR-VRFY-011\")"
+        },
+        "changed_registry": {
+          "verdict": "reject",
+          "native_s": 294.3,
+          "wall_s": 306.54,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "changed_k": {
+          "verdict": "reject",
+          "native_s": 0.03,
+          "wall_s": 12.25,
+          "last": "Error: OboroError(\"OBR-VRFY-011\")"
+        },
+        "flipped_embedding": {
+          "verdict": "reject",
+          "native_s": 0.16,
+          "wall_s": 12.36,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "flipped_claims": {
+          "verdict": "reject",
+          "native_s": 293.06,
+          "wall_s": 305.21,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "flipped_claims_last_reply": {
+          "verdict": "reject",
+          "native_s": 292.91,
+          "wall_s": 305.17,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "flipped_opening": {
+          "verdict": "reject",
+          "native_s": 298.21,
+          "wall_s": 310.57,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        }
+      },
+      "gates_pass": true,
+      "arm": 2,
+      "checks": {
+        "forward": 24,
+        "negative_controls": 171,
+        "resident": 7,
+        "device_parity": 1,
+        "other_device_tests": 12,
+        "offline": true,
+        "locked": true
+      },
+      "registration_native_s": 87.535876926,
+      "attention_host_fallbacks": 0,
+      "generator_peak_tensor_bytes": 41700063744,
+      "registry_sha512": "4ae0f1ed2126ca1c647bdd912efc46c39ddf0fd3752aa42b09bd14513cb4739132ae5477f0e739da764f26b702d982cdedb91fa6c294aeb75974c43c8d825024",
+      "native_report_sha512": "eabd2b02d469d4613182e99354e4b171509d3adbe9cc747a54ab81b42dc143f1aca6559593c6ee42e3018ec17f2b555062a29ce0194f1a2b9c69df2521360a4a",
+      "native_report_bytes": 50836503,
+      "opening_payload_bytes": 2201037861,
+      "claims_read_bytes": 194673999276,
+      "fresh_openings": 336,
+      "reused_openings": 0,
+      "opening_directory_sha512": "d490c09249848438f904b7ac56fb463b448297a1a35edd13b81a1b4974e05e982e82b05993c65a4eaed93e8bbab17c769059e9d2b78735c7c3fa42b6bfede4a7",
+      "opening_tar_bytes": 2201303040,
+      "label": "B",
+      "identical_replies_to_2042": true,
+      "claims_payload_bytes": 97336999638,
+      "memory": {
+        "samples": 39,
+        "first_utc": "2026-12-13T06:18:11.393Z",
+        "last_utc": "2026-12-13T06:20:05.425Z",
+        "max_gap_s": 3.019,
+        "max_sample_mib": 67503
+      },
+      "early_claims_done_s": 34.31,
+      "generation_sampled": {
+        "cpu_s": 432.4,
+        "busy_cpus": 11.67,
+        "max_dirty_gb": 27.54
+      },
+      "issuance_sampled": {
+        "cpu_s": 478.7,
+        "busy_cpus": 6.84,
+        "max_dirty_gb": 39.17
+      },
+      "issuer_counter_sum_cpu_s_per_reply": 104.187,
+      "issuer_packing_cpu_s_per_reply": 39.985,
+      "preparation_residual_s": 0.17,
+      "tail_sampled": {
+        "wall_s": 31.015,
+        "cpu_s": 1.998,
+        "dirty_bytes_at_start": 34737917952,
+        "dirty_bytes_at_end": 1024000
+      }
+    },
+    {
+      "commit": "e42601826200e12bcb06b95c29c8b07d9888891b",
+      "lanes": 10,
+      "commit_s": 87.87,
+      "generation_s": 37.35,
+      "issue_s": 65.29,
+      "durability_s": 4.26,
+      "prove_s": 108.81,
+      "co9_gpu_s_per_reply": 21.76,
+      "proof_bytes": 99632906240,
+      "generator_s": {
+        "setup": 9.49,
+        "first_prefill_chunk": 1.68,
+        "prefill": 7.86,
+        "decode_and_finalize": 12.19,
+        "total": 33.89
+      },
+      "issuer_cpu_s_per_reply": {
+        "rounding_check": 0.0,
+        "claims_hash": 11.6,
+        "activation_fold": 13.0,
+        "row_fold": 0.0,
+        "weight_gemv": 3.7,
+        "ligerito": 12.3,
+        "claims_encode": 2.5,
+        "digit_lanes": 9.1,
+        "device_sums": 28.3,
+        "sums_copy": 0.0,
+        "planes": 3.8,
+        "source_tree": 9.5,
+        "append": 9.9,
+        "witness_commit": 0.0,
+        "rounding_proof": 0.0,
+        "witness_open": 0.0,
+        "weight_open": 0.0
+      },
+      "issuer_thread_s_per_reply": {
+        "weight_read": 20.1,
+        "capture_read": 16.3,
+        "base_reconstruction": 67.8,
+        "contractions": 162.9,
+        "openings": 122.3,
+        "encoding": 0.5,
+        "publication": 39.5,
+        "rounding_check": 0.0,
+        "claims_hash": 38.0,
+        "activation_fold": 14.8,
+        "row_fold": 0.0,
+        "weight_gemv": 6.6,
+        "ligerito": 33.3,
+        "claims_encode": 7.9,
+        "digit_lanes": 32.2,
+        "device_sums": 123.0,
+        "sums_copy": 0.0,
+        "planes": 47.3,
+        "source_tree": 19.1,
+        "append": 39.0,
+        "witness_commit": 0.0,
+        "rounding_proof": 0.0,
+        "witness_open": 0.0,
+        "weight_open": 0.0
+      },
+      "verify": {
+        "verdict": "accept",
+        "native_s": 395.18,
+        "wall_s": 409.65,
+        "last": ""
+      },
+      "session_interactive_soundness_bits": 386.16259044325034,
+      "changed_model": {
+        "registry_sha512": "2e7603c4395d05049d9d646603829273bad60d5bc21f60e8c5bfebe46b497ffc4efac52411b3d37560de9c063e1d6a2f1372be5b3a8431aea137ce33a840e62e",
+        "raw_k_sha512": "8883b08c2bf15a704464aad41137fbb1056090accf2e505b9cffd876f72cf59fde98635f139afe2a0ef323527ce599bdf25546b85425aff937c9f1b1b5d87cd6",
+        "k_root": "c94445a7aefb805bbb212affbd549225a6292583862a0c5bd9245cf2df9abb80e4dcf177c99938924b8198948d617a8b00d863d838c0cd603f0d1dff93d5952f"
+      },
+      "controls": {
+        "changed_output": {
+          "verdict": "reject",
+          "native_s": 0.2,
+          "wall_s": 12.41,
+          "last": "Error: OboroError(\"OBR-VRFY-011\")"
+        },
+        "changed_registry": {
+          "verdict": "reject",
+          "native_s": 294.59,
+          "wall_s": 307.19,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "changed_k": {
+          "verdict": "reject",
+          "native_s": 0.03,
+          "wall_s": 12.3,
+          "last": "Error: OboroError(\"OBR-VRFY-011\")"
+        },
+        "flipped_embedding": {
+          "verdict": "reject",
+          "native_s": 0.16,
+          "wall_s": 12.6,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "flipped_claims": {
+          "verdict": "reject",
+          "native_s": 295.99,
+          "wall_s": 308.24,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "flipped_claims_last_reply": {
+          "verdict": "reject",
+          "native_s": 295.89,
+          "wall_s": 308.17,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "flipped_opening": {
+          "verdict": "reject",
+          "native_s": 294.78,
+          "wall_s": 307.07,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        }
+      },
+      "gates_pass": true,
+      "arm": 3,
+      "checks": {
+        "forward": 24,
+        "negative_controls": 171,
+        "resident": 7,
+        "device_parity": 1,
+        "other_device_tests": 12,
+        "offline": true,
+        "locked": true
+      },
+      "registration_native_s": 87.871749523,
+      "attention_host_fallbacks": 0,
+      "generator_peak_tensor_bytes": 41700063744,
+      "registry_sha512": "8e006bae8380d770a957847894bd38d0b92656c4a8d86515c379b84e7bfa6b3500ab57ad0970896104865f7ce39d21a3310a9a7665f27e6fe0223acc70df22e7",
+      "native_report_sha512": "3515347eaf09b712be506f7aa15c059a0812817aab4a5cc994c8be5fdf9c2fd1453b1637f81a066d57125f9f8d97c22566e66af1d3ab7aae5a08a6f7bfd6b18f",
+      "native_report_bytes": 50836503,
+      "opening_payload_bytes": 2201074670,
+      "claims_read_bytes": 194673999276,
+      "fresh_openings": 336,
+      "reused_openings": 0,
+      "opening_directory_sha512": "32888e85455425ff0586eb08571f213e9cd77a88487c8955363e8e7acac45ac08f363794564f60e7b2cbe93a30722e813424e6d908040357e46b4ad4d2b0d7f2",
+      "opening_tar_bytes": 2201333760,
+      "label": "A",
+      "identical_replies_to_2042": true,
+      "claims_payload_bytes": 97336999638,
+      "memory": {
+        "samples": 39,
+        "first_utc": "2026-12-13T06:50:41.604Z",
+        "last_utc": "2026-12-13T06:52:35.677Z",
+        "max_gap_s": 3.038,
+        "max_sample_mib": 66629
+      },
+      "early_claims_done_s": 33.37,
+      "generation_sampled": {
+        "cpu_s": 429.3,
+        "busy_cpus": 11.59,
+        "max_dirty_gb": 28.2
+      },
+      "issuance_sampled": {
+        "cpu_s": 483.9,
+        "busy_cpus": 6.91,
+        "max_dirty_gb": 37.54
+      },
+      "issuer_counter_sum_cpu_s_per_reply": 103.682,
+      "issuer_packing_cpu_s_per_reply": 39.88,
+      "preparation_residual_s": 1.91,
+      "tail_sampled": {
+        "wall_s": 30.015,
+        "cpu_s": 1.892,
+        "dirty_bytes_at_start": 33798561792,
+        "dirty_bytes_at_end": 179130368
+      }
+    }
+  ],
+  "comparison": {
+    "job_script_sha256": "6b0cc2756a32aa7bb2b708c3d4140dec3766e00991c1de8c06a0d1c4bd64ddd4",
+    "order": "ABBA",
+    "paired_arms": [
+      [
+        0,
+        1
+      ],
+      [
+        3,
+        2
+      ]
+    ],
+    "preparation_prediction_reduction_pct": 75,
+    "prove_prediction_reduction_pct": 4,
+    "medians": {
+      "A": {
+        "generation_s": 37.155,
+        "preparation_residual_s": 2.38,
+        "issue_s": 65.735,
+        "durability_s": 3.475,
+        "prove_s": 108.745,
+        "co9_gpu_s_per_reply": 21.749,
+        "verify_wall_s": 410.97
+      },
+      "B": {
+        "generation_s": 37.8,
+        "preparation_residual_s": 0.215,
+        "issue_s": 67.635,
+        "durability_s": 2.9,
+        "prove_s": 108.55,
+        "co9_gpu_s_per_reply": 21.71,
+        "verify_wall_s": 407.66
+      }
+    },
+    "preparation_residual_s_reduction_pct": 90.9664,
+    "prove_s_reduction_pct": 0.1793,
+    "outcome": "Preparation shortened in both orders. The end-to-end effects have opposite signs. The sessions support a reduction in temporary files and preparation time only."
+  }
+}

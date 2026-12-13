@@ -587,3 +587,18 @@ the entire attempt.
 A thread join alone loses the worker's I/O error. Check the writeback
 future even when the foreground fsync would succeed. A request pin only
 releases a waiting worker once the atomic rename succeeds.
+
+### 2026-12-13 · Compare the saving with a contemporaneous control
+
+Job 2081 saved 2.165 s in the median request and embedding
+preparation interval. Median issuance rose 1.900 s. Prompt work
+can proceed while requests are prepared, so shifting the boundary
+can reassign time. The shorter preparation interval alone cannot
+support a claim about the full prove clock.
+
+Over the final 28–31 s of sampling, node-wide dirty bytes fell
+from 31.81–34.74 GB to at most 0.29 GB on every run. The counters
+include other processes and the sampler omits Ceph block I/O.
+Use a controlled change to bytes written or the writeback schedule
+to test causation. The final explicit synchronization timer covers
+only a part of that interval.

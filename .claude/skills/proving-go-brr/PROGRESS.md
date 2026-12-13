@@ -1823,3 +1823,29 @@ published a release before 69536e1. The driver now checks the worker
 result before publication. At 03a8fdb the driver signals every waiting
 lane even if another lane failed to start or receive its request pin.
 All 16 session and generator tests passed after these fixes.
+
+### 2026-12-13 · Check direct archive appends on Ceph
+
+| Job 2081 | Preparation | Prove | GPU-s per reply | Receiver |
+| --- | ---: | ---: | ---: | ---: |
+| e426018, arms 0 and 3 | 2.380 s | 108.745 s | 21.749 | 410.97 s |
+| c515c59, arms 1 and 2 | 0.215 s | 108.550 s | 21.710 | 407.66 s |
+
+[Four fresh sessions](../../../docs/measurements/llama31-8b-h100-obpc-2081.json)
+passed on one H100 with ten issuer lanes. For each, the verifier
+matched every token, full-vocabulary digest and block record and
+rejected all seven mutations. The 53,760 claims and all 336 fresh
+openings passed. Each build passed 171 negative controls.
+
+Preparation fell by 90.97% as a residual of four rounded clocks.
+This cleared the phase prediction. The 0.18% median prove change
+missed the 4% prediction. The two paired changes had opposite
+signs. Keep the simpler staging path and fail closed on writeback
+errors. Do not claim a new speed milestone.
+
+In these controls the whole preparation residual was only 2.19%
+of the prove clock. The earlier 11.12 s estimate came from an
+unusually slow arm. All four runs spent the last 28–31 s of
+sampling using less than two additional CPU-seconds in the job cgroup.
+Next target the 97.34 GB of claims that every release writes
+once and its receiver reads twice.
