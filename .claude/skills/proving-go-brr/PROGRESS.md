@@ -3200,3 +3200,57 @@ was local to the test directory.
 The two CI hosts now run these 15 tests explicitly. This
 restores local test coverage. It changes no device code,
 verification rules or session timings.
+
+### 2026-12-13 · Retain only the auxiliary columns during a public tile
+
+On the eight traces at 1b32332, generating a grouped opening
+took 15.472 CPU wall seconds against 5.364 for complete diagonals.
+After issuing OBDC, the prover no longer has the omitted and
+merged diagonals needed to compute 649 field elements. It rereads
+the frames, repeats the rounding checks, folds all transmitted
+sums and projects the registered weights a second time.
+
+Keep exactly those 32-bit cells that do not start a group, in
+row order at each position. Charge the allocation, fill and
+frame digest to issuance. After binding every cohort, fold the
+retained values with the existing row and position coefficients.
+Release them after computing the auxiliary message. Leave the
+bytes, verifier and root barriers unchanged. The resulting
+opening must match the old one with fixed test-only salts.
+Corrupt retained coordinates without changing a public claim
+and require rejection after a fresh registered opening.
+
+The eight traces would need 636,460,032 bytes in total, at most
+172,130,304 B for one tile. For 5 × 1,023 positions and 8,192
+rows, the worst case is 14 retained columns or 2,346,516,480 B
+per tile before metadata. This is a storage trade-off. Do not
+carry all 336 tiles across early generation.
+
+Predict at least 30% less time for grouping, hashing and opening
+on the same eight CPU traces. Run both issuers from the same
+verified diagonal products, use fresh openings, check all 256
+frames and output digests and compare peak memory. A win here
+still needs a device comparison with complete diagonals including
+D2H and host packing before any public session decision.
+
+#### Cost of retaining missing coefficients
+
+| M4 Max, eight public tiles | Pack | Open | Combined | Peak process |
+| --- | ---: | ---: | ---: | ---: |
+| 98822dd, recompute | 2.797 s | 18.782 s | 21.578 s | 3,785.2 MiB |
+| 585bf06, retain | 3.111 s | 9.725 s | 12.836 s | 3,880.6 MiB |
+
+The [four CPU runs](../../../docs/measurements/obpc-grouped-diagonals.md#retaining-the-missing-diagonal-values)
+beat the 30% prediction in both orders (36.36% and 43.96%).
+The median saving was 40.51% with 95.4 MiB more peak memory.
+All 256 frames per run were identical to the earlier encoding.
+The unchanged receiver checked 31,688,448 words per run, 64
+fresh openings in total and 320 rejections. NC31.6 changes an
+internal integer while keeping all claim bytes fixed. The
+resulting new opening failed as required.
+
+This removes the second projection. The opening still has to
+fold every retained integer. The control varied by four seconds.
+The next comparison should start both paths from the same
+weights and inputs on an H100, including device transfer and
+packing. The public session and CO-9 score stay unchanged.

@@ -22,9 +22,9 @@ mod registration;
 pub use registration::enroll_catalog;
 
 mod opening;
-#[cfg(feature = "proving")]
-pub use opening::TileSource;
 pub use opening::{Cohort, TileOutputs};
+#[cfg(feature = "proving")]
+pub use opening::{RetainedDiagonals, TileSource};
 
 const VERSION: u8 = 1;
 const CATALOG: [u8; 4] = *b"OBNX";

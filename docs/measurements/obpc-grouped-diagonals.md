@@ -53,7 +53,10 @@ reveals public values and has a conditional interactive error bound.
 
 ## Reproduce the comparison
 
-Use Rust 1.95 and the [build and registration instructions](obpc-input-slices.md#run-the-current-comparison).
+Use the comparison at
+[1b32332](https://github.com/AbdelStark/oboro/tree/1b32332cf0c0bca87f219f8cfd9d5756f32f5ed7)
+with Rust 1.95 and the [build and registration instructions](obpc-input-slices.md#run-the-current-comparison).
+Later issuers may compute the same grouped proof from retained products.
 Set `RUSTFLAGS="-C target-cpu=native -C overflow-checks=yes"`
 in the environment before building. Use `--grouped` on both
 sides. The fixture needs only the complete `.obpr` frames.
@@ -74,3 +77,63 @@ the output words as little-endian u16s. Check it against
 Repeat with slots 0, 1, 3, 4, 6, 140 and 146 at offset zero.
 Registration directories use three-digit slot numbers.
 New salts change opening bytes and can change opening lengths.
+
+## Retaining the missing diagonal values
+
+The grouped opening needs some of the original signed integers
+that the smaller frames leave out. Saving these integers during
+packing removed a second projection of the weights. It cut the
+median time to pack and open the eight traces by **40.51%**.
+The median peak size of the issuer process grew by **95.4 MiB**.
+
+| [CPU replay](obpc-grouped-retained-cpu.json) | Recompute | Retain |
+| --- | ---: | ---: |
+| Pack OBDC frames | 2.797 s | 3.111 s |
+| Open OBDO | 18.782 s | 9.725 s |
+| Pack and open | 21.578 s | 12.836 s |
+| Verify OBDO | 3.854 s | 3.771 s |
+| Peak issuer memory | 3,785.2 MiB | 3,880.6 MiB |
+
+For each position, the prover saves the signed 32-bit entries
+that do not start a transmitted group. It hashes the frame
+and waits until every cohort is bound. It can then fold the
+saved integers using the row and position challenges, release
+them and open the registered matrix. The verifier still derives
+the claimed scalar from the wire. The opening comes from the
+registered source. Changing one retained integer while keeping
+the claims identical fails [NC31.6](../../crates/oboro/tests/negative_controls.rs).
+
+Use the commands above with issuer A at
+[98822dd](https://github.com/AbdelStark/oboro/tree/98822ddd5a2b075255ccb4ea225376004f3ef29a)
+or B at
+[585bf06](https://github.com/AbdelStark/oboro/tree/585bf0699a487c49c2e904b0f99f93941bf5acec).
+Keep the same verifier-only binary from 1b32332 for both.
+Run A, B, B, A. Each trial starts a fresh process for each
+tile in slot order 1, 0, 3, 4, 6, 140, 146, 224.
+The issuer prints `grouped` followed by packing microseconds
+and retained coefficient bytes. The last two fields of
+`issued` give the complete and grouped opening microseconds.
+
+The clock starts with decoded products. A hashes its claims
+during opening. B pays for hashing and copying the integers
+during packing and checks the frame digests during opening.
+Sum the eight times per trial and take the median of two
+trials for each issuer. The paired totals were 19.578 versus
+12.459 s and, in reverse order, 13.214 versus 23.578 s.
+The variation in the control is substantial. Both pairs
+cleared the planned 30% saving.
+
+Peak memory is the largest of the eight resident set sizes
+from macOS `/usr/bin/time -lp` per trial. The saved integers
+totaled 636,460,032 bytes across all eight processes, at most
+172,130,304 bytes in one. Slot 4 held the most integers.
+Slot 224 had the highest process memory in all four trials.
+On five requests of 1,023 positions and an 8,192-row tile,
+14 retained columns could take 2,346,516,480 bytes before
+metadata. The recomputing opener remains available.
+
+Every trial matched the earlier 256 OBDC frames byte for byte
+and checked 31,688,448 BF16 words against complete diagonals.
+All 64 fresh openings across four trials had distinct hashes.
+The receiver rejected all 320 mutations. These runs exclude
+device contraction, data transfer and session publication.

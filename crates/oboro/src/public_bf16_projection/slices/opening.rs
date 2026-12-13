@@ -4,6 +4,8 @@
 use super::*;
 
 mod grouped;
+#[cfg(feature = "proving")]
+pub use grouped::RetainedDiagonals;
 
 const OPENING: [u8; 4] = *b"OBXO";
 const EXT_BYTES: usize = 64;

@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 pub(super) const CLAIMS: [u8; 4] = *b"OBDC";
 const OPENING: [u8; 4] = *b"OBDO";
 
-/// One folded vector per observed schedule. Entries at starts initially
-/// contain D. The remaining entries come from the auxiliary message.
+/// One folded vector per schedule. A verifier fills the start entries
+/// from the claims. A prover with retained products fills the others.
 struct Bucket<'a> {
     terms: Vec<F>,
     positions: Vec<(F, &'a [u16], Bf16DigitGrid)>,
@@ -22,6 +22,30 @@ struct GroupedFold<'a> {
     buckets: BTreeMap<DiagonalGroups, Bucket<'a>>,
 }
 
+/// Temporary prover data for one cohort. The entries contain only
+/// the public integer products missing from the transmitted groups.
+/// Charged separately from the frame, never serialized or trusted.
+#[cfg(feature = "proving")]
+pub struct RetainedDiagonals {
+    digest: [u8; 64],
+    positions: Vec<(DiagonalGroups, Vec<i32>)>,
+}
+
+#[cfg(feature = "proving")]
+impl RetainedDiagonals {
+    /// Coefficient storage in bytes, excluding vector and schedule metadata.
+    pub fn coefficient_bytes(&self) -> usize {
+        self.positions
+            .iter()
+            .map(|(_, cells)| cells.len() * 4)
+            .sum()
+    }
+}
+
+fn free(s: DiagonalGroups) -> impl Iterator<Item = usize> {
+    (0..s.width()).filter(move |j| s.mask() & (1 << j) == 0)
+}
+
 impl RegisteredTile<'_> {
     /// Compress complete public diagonal products for one cohort.
     /// The caller must still check the opening against the registered tile.
@@ -31,6 +55,39 @@ impl RegisteredTile<'_> {
         activations: &[Vec<u16>],
         diagonals: &[Vec<i32>],
         limits: &WireLimits,
+    ) -> Result<Vec<u8>, OboroError> {
+        self.encode_grouped(activations, diagonals, limits, |_, _| {})
+    }
+
+    /// Issue the same OBDC bytes, saving the free coordinates until
+    /// every frame is bound. Call once per cohort in wire order.
+    #[cfg(feature = "proving")]
+    pub fn retain_grouped_claims(
+        &self,
+        activations: &[Vec<u16>],
+        diagonals: &[Vec<i32>],
+        limits: &WireLimits,
+    ) -> Result<(Vec<u8>, RetainedDiagonals), OboroError> {
+        let mut positions = Vec::new();
+        let frame = self.encode_grouped(activations, diagonals, limits, |s, full| {
+            let indices: Vec<_> = free(s).collect();
+            let mut cells = Vec::with_capacity(indices.len() * self.anchor.rows);
+            for row in full.chunks_exact(s.width()) {
+                cells.extend(indices.iter().map(|&j| row[j]));
+            }
+            positions.push((s, cells));
+        })?;
+        let digest = sha512(&frame);
+        Ok((frame, RetainedDiagonals { digest, positions }))
+    }
+
+    #[cfg(feature = "proving")]
+    fn encode_grouped(
+        &self,
+        activations: &[Vec<u16>],
+        diagonals: &[Vec<i32>],
+        limits: &WireLimits,
+        mut retain: impl FnMut(DiagonalGroups, &[i32]),
     ) -> Result<Vec<u8>, OboroError> {
         let a = self.anchor;
         check_cohort(activations, a.k, limits)?;
@@ -56,10 +113,34 @@ impl RegisteredTile<'_> {
             ) {
                 return Err(invalid("encoded grouped frame exceeds limit"));
             }
+            retain(schedule, full);
         }
         let size = (out.len() - HEADER_BYTES) as u64;
         out[8..16].copy_from_slice(&size.to_le_bytes());
         Ok(out)
+    }
+
+    fn begin_grouped<'a>(
+        &self,
+        replies: &[&'a [Cohort<'a>]],
+        limits: &WireLimits,
+    ) -> Result<(GroupedFold<'a>, Vec<BoundCohort<'a>>), OboroError> {
+        let a = self.anchor;
+        // Row coordinates plus one position coefficient, then one
+        // schedule coefficient and at most fourteen powers of z.
+        require_composed_recursive_budget::<F>(&a.levels, a.row_bits()? + 16)?;
+        let (mut transcript, mut bound) = self.absorb(Protocol::Grouped, replies, limits)?;
+        let (lo, hi) = row_challenges(a, &mut transcript)?;
+        draw_positions(&mut transcript, &mut bound)?;
+        Ok((
+            GroupedFold {
+                transcript,
+                lo,
+                hi,
+                buckets: BTreeMap::new(),
+            },
+            bound,
+        ))
     }
 
     fn fold_grouped<'a>(
@@ -68,18 +149,8 @@ impl RegisteredTile<'_> {
         limits: &WireLimits,
     ) -> Result<(GroupedFold<'a>, TileOutputs), OboroError> {
         let a = self.anchor;
-        // Row coordinates plus one position coefficient, then one
-        // schedule coefficient and at most fourteen powers of z.
-        require_composed_recursive_budget::<F>(&a.levels, a.row_bits()? + 16)?;
-        let (mut transcript, mut bound) = self.absorb(Protocol::Grouped, replies, limits)?;
-        let (lo, hi) = row_challenges(a, &mut transcript)?;
-        draw_positions(&mut transcript, &mut bound)?;
-        let alpha: Vec<_> = F::outer_product(&hi, &lo)
-            .into_iter()
-            .take(a.rows)
-            .map(|w| w.to_m31_limbs().map(M31::value))
-            .collect();
-        let mut buckets = BTreeMap::new();
+        let (mut fold, bound) = self.begin_grouped(replies, limits)?;
+        let alpha = fold.alpha(a.rows);
         let mut sums = Vec::new();
         let mut outputs = Vec::with_capacity(bound.len());
         let cap = cap(limits);
@@ -99,17 +170,11 @@ impl RegisteredTile<'_> {
                 check_size(n * a.rows.div_ceil(packed::BLOCK_ROWS), r.remaining())?;
                 packed::read_into(&mut r, a.rows, n, &mut sums)?;
                 words.push(plan.unverified_outputs(a.rows, schedule, &sums)?);
-                let bucket = buckets.entry(schedule).or_insert_with(|| Bucket {
-                    terms: vec![F::ZERO; schedule.width()],
-                    positions: Vec::new(),
-                });
+                let bucket = fold.push(schedule, lambda, x, a.weight_grid.len())?;
                 let (folded, _) = joint::fold_rows_with_max(&alpha, &sums, n);
                 for (range, y) in schedule.ranges().zip(folded) {
                     bucket.terms[range.start] += lambda * y;
                 }
-                bucket
-                    .positions
-                    .push((lambda, x, Bf16DigitGrid::from_words(x)?));
             }
             if r.remaining() != 0 {
                 return Err(invalid("trailing grouped claims"));
@@ -121,15 +186,7 @@ impl RegisteredTile<'_> {
             .iter()
             .map(|reply| outputs.by_ref().take(reply.len()).collect())
             .collect();
-        Ok((
-            GroupedFold {
-                transcript,
-                lo,
-                hi,
-                buckets,
-            },
-            words,
-        ))
+        Ok((fold, words))
     }
 
     /// Verify a grouped public tile for caller-authorized activations and
@@ -201,9 +258,102 @@ impl RegisteredTile<'_> {
             },
         )
     }
+
+    /// Use retained coordinates instead of a separate projection of
+    /// every registered weight plane. Consume one record per cohort
+    /// across all replies and release it as soon as the rows are folded.
+    #[cfg(feature = "proving")]
+    pub fn prove_retained_grouped_opening(
+        &self,
+        replies: &[&[Cohort<'_>]],
+        retained: Vec<RetainedDiagonals>,
+        backend: &dyn GpuKernelBackend,
+        source: TileSource<'_>,
+        successor_salts: Vec<Vec<[u8; 64]>>,
+        limits: &WireLimits,
+    ) -> Result<Vec<u8>, OboroError> {
+        let a = self.anchor;
+        a.validate_portable_compact(limits)?;
+        let (mut fold, bound) = self.begin_grouped(replies, limits)?;
+        if retained.len() != bound.len() {
+            return Err(invalid("incorrect retained cohort count"));
+        }
+        let alpha = fold.alpha(a.rows);
+        for (c, cache) in bound.into_iter().zip(retained) {
+            let mut remaining = cap(limits) - HEADER_BYTES;
+            if cache.digest != c.digest || cache.positions.len() != c.positions.len() {
+                return Err(invalid("retained diagonals belong to a different cohort"));
+            }
+            for ((x, lambda), (s, cells)) in c
+                .cohort
+                .activations
+                .iter()
+                .zip(c.positions)
+                .zip(cache.positions)
+            {
+                let groups = s.mask().count_ones() as usize;
+                charge_position(&mut remaining, 0, a.rows * groups)?;
+                let bucket = fold.push(s, lambda, x, a.weight_grid.len())?;
+                let width = s.width() - groups;
+                if cells.len() != a.rows * width {
+                    return Err(invalid("wrong retained row count"));
+                }
+                if width != 0 {
+                    let (values, _) = joint::fold_rows_with_max(&alpha, &cells, width);
+                    for (j, u) in free(s).zip(values) {
+                        bucket.terms[j] += lambda * u;
+                    }
+                }
+            }
+        }
+        let count = fold.count();
+        source.open(
+            a,
+            backend,
+            successor_salts,
+            limits,
+            (OPENING, count),
+            |_| {
+                let mut message = Vec::with_capacity(count);
+                for (&s, bucket) in &fold.buckets {
+                    message.extend(free(s).map(|j| bucket.terms[j]));
+                }
+                // Only the verifier computes its scalar from reported groups.
+                // Prepared::open_selected obtains it from the actual source.
+                Ok((fold.reduce(a, &message)?, message))
+            },
+        )
+    }
 }
 
-impl GroupedFold<'_> {
+impl<'a> GroupedFold<'a> {
+    fn alpha(&self, rows: usize) -> Vec<[u32; 16]> {
+        F::outer_product(&self.hi, &self.lo)
+            .into_iter()
+            .take(rows)
+            .map(|w| w.to_m31_limbs().map(M31::value))
+            .collect()
+    }
+
+    fn push(
+        &mut self,
+        schedule: DiagonalGroups,
+        lambda: F,
+        x: &'a [u16],
+        weight_width: usize,
+    ) -> Result<&mut Bucket<'a>, OboroError> {
+        let grid = Bf16DigitGrid::from_words(x)?;
+        if schedule.width() != weight_width + grid.len() - 1 {
+            return Err(invalid("wrong grouped diagonal width"));
+        }
+        let bucket = self.buckets.entry(schedule).or_insert_with(|| Bucket {
+            terms: vec![F::ZERO; schedule.width()],
+            positions: Vec::new(),
+        });
+        bucket.positions.push((lambda, x, grid));
+        Ok(bucket)
+    }
+
     fn count(&self) -> usize {
         self.buckets
             .keys()
@@ -224,10 +374,8 @@ impl GroupedFold<'_> {
         for (index, (schedule, mut bucket)) in self.buckets.into_iter().enumerate() {
             // Recover each constrained coordinate by subtracting the
             // higher powers in that group from its reported sum.
-            for (j, u) in bucket.terms.iter_mut().enumerate() {
-                if schedule.mask() & (1 << j) == 0 {
-                    *u = *aux.next().expect("derived auxiliary count");
-                }
+            for j in free(schedule) {
+                bucket.terms[j] = *aux.next().expect("derived auxiliary count");
             }
             for range in schedule.ranges() {
                 let mut correction = F::ZERO;
@@ -311,10 +459,7 @@ impl GroupedFold<'_> {
                 .into_iter()
                 .map(|v| F::from_m31_limbs(v.map(M31::from_i64)))
                 .collect();
-            for j in 0..s.width() {
-                if s.mask() & (1 << j) != 0 {
-                    continue;
-                }
+            for j in free(s) {
                 let mut sum = F::ZERO;
                 for (i, w) in weights
                     .iter()
