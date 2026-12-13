@@ -1851,3 +1851,45 @@ same proof bytes as the splitter comparison. Reject a result
 that shifts work across timers. Keep an overflow-checked build
 and compare all accepted outputs and rejection cases as well.
 DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Compare deferred shifts with the contiguous splitter
+
+| Eight public tile proofs | 0b680d3 | 874e95c | Time reduction |
+| --- | ---: | ---: | ---: |
+| Make and check each plan | 2.578 s | 1.898 s | 26.37% |
+| Timed sliced verification | 7.006 s | 6.294 s | 10.16% |
+| Unchanged diagonal verifier | 4.350 s | 4.350 s | 0.002% |
+
+Both predictions held for the [instrumented CPU comparison](../../../docs/measurements/obpc-input-slices-deferred-shift-cpu.json).
+Timing used overflow checks on both builds. A separate verifier
+without timers reproduced the 352 previous proof-pair results.
+Changing a wholly padded group to clear the live quotient broke
+NC30_15. Shifting that quotient by the full width after removing
+the padding broke the independent scalar comparison. Independent
+review cleared the quotient and carry bounds. Both builds checked
+the same claims and opening bytes with the same transcript rules.
+
+### 2026-12-13 · Reject the blocked fold
+
+| Eight public tiles, release CPU | Group order | Blocks of 256 | Change |
+| --- | ---: | ---: | ---: |
+| Input accumulation and value | 1.426 s | 1.647 s | +15.51% |
+| Row fold | 0.235 s | 0.673 s | +186.03% |
+| Sliced verification | 5.014 s | 5.655 s | +12.80% |
+| Unchanged diagonal verifier | 4.165 s | 4.166 s | +0.01% |
+
+The [alternating trials](../../../docs/measurements/obpc-input-slices-fold-order-cpu.json)
+missed both forecasts. Moving the group loop inside a block
+increased elapsed time in the input fold. Even the preceding row fold
+took longer in the new binary. The measurements do not identify
+the cause. Preserve the [diagnostic revision](https://github.com/AbdelStark/oboro/commit/bcae0911e3298536835d738939f282a3baaedeec)
+and retain the original traversal on this branch. No candidate
+code from this trial enters the session verifier.
+
+The unmodified group order spends roughly 28% of this observed
+time in the input fold, 23% checking the plan and 20% absorbing
+and rechecking public data. A savings claim needs to include
+all three. For long input vectors the digit checks and repeated
+accumulator updates still exceed the diagonal receiver cost.
+These release timings used different overflow-check settings
+from the split arithmetic trials.

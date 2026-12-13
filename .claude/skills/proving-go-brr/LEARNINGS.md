@@ -579,3 +579,20 @@ groups and widening before the plane bound cut plan time by 53%
 on eight CPU samples. Residuals can still need 128 bits. The two
 experiments dropping the carry or the last quotient check both
 failed.
+
+### 2026-12-13 · Keep the padding separate until the first live group
+
+If H = 2^p q and a balanced digit has width b > p, extract a
+width b − p digit d of q. The required digit is 2^p d, and
+the carry of q is already the correct carry of H. A wholly
+padded group leaves q intact. This keeps the quotient below
+2^56 across all supported BF16 grids without changing the
+128-bit residual bound.
+
+### 2026-12-13 · Retain neighboring timers
+
+Blocking a public input fold into 256 rows increased the time
+in an unchanged call immediately before it. The direct fold
+regressed too. Compare the whole operation, individual counters
+and the other proof path within each executable. Report both
+the checked and ordinary release configurations explicitly.

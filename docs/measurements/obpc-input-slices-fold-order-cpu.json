@@ -1,0 +1,348 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-13",
+  "kind": "public_bf16_input_slice_fold_order",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local",
+  "cpu": "Apple M4 Max",
+  "cpus": 1,
+  "gpu": null,
+  "job_id": null,
+  "scope": "Rejected CPU-only scheduling experiment on eight stored public tiles. The candidate remained on its diagnostic branch. No session or GPU timing. Only positive proofs were replayed in the timed harness. No change to a verifier or to a security claim follows from these numbers.",
+  "control_commit": "874e95c0c84056c25591a1fef445bfac3fc1db59",
+  "candidate_commit": "bcae0911e3298536835d738939f282a3baaedeec",
+  "proposal_commit": "3ced36f6170ef4e0170bbb0395975d2c6cb3e680",
+  "reference_record": "docs/measurements/obpc-input-slices-digit-norms-cpu.json",
+  "sample_as_slot_row_offset": [
+    [
+      0,
+      0
+    ],
+    [
+      1,
+      0
+    ],
+    [
+      3,
+      0
+    ],
+    [
+      4,
+      0
+    ],
+    [
+      6,
+      0
+    ],
+    [
+      140,
+      0
+    ],
+    [
+      146,
+      0
+    ],
+    [
+      224,
+      122880
+    ]
+  ],
+  "registry_sha512": "eb08aafd8a5b029409e8479bf5729e608a3d38277be6971934cca93bb6f0753c9e1dd4d19bfd1dfdeb534af639f7d119580f8012faf8c524ce93f729803b8f18",
+  "native_report_sha512": "c1036bd4595e5c714ec8a409bc8ab1c1493992e70f0486e6d772286dcf5fc0a47d9b967928bf9a34b8364741e8395085bf510d4718bfbb1faaa465b5d83186e4",
+  "method": [
+    "Use the same eight standalone tile fixtures, native CPU and Rust 1.95.0 as the reference record. For this comparison compile both variants in release mode with -C target-cpu=native -C overflow-checks=no. The earlier splitter comparison enabled overflow checks. Avoid comparing absolute times across the experiments.",
+    "The control traverses every input accumulator once per group. The candidate stages the factors and scalar limbs for each group, then visits the groups in order for each successive 256-row block of accumulators. Both visit up to 15 groups and preserve signed digits. The archive commit holds the source. Candidate patch SHA-256 is for the binary git diff against the proposal commit.",
+    "Measure the call to fold_rows_with_max separately from the value and input fold immediately following that call. Sum the 1,023 timed intervals per tile and the eight tile times per trial. Execute A B B A B A A B. Record elapsed milliseconds. The same driver verifies the unchanged diagonal proof before the slice proof. Check the per-tile output SHA-512 digests after each run.",
+    "Focused tests compared signed coefficients and partial rows for lengths one, 255, 256, 257, 511, 512 and 513 under one, four, eight and fifteen terms. The longest signed accumulation and all 15 NC30 controls passed. No full release or GPU gate was attempted for this rejected path."
+  ],
+  "patch_sha256": "877c04a20184c8bf0fadd59cd7d24069b7b35cff23899cddfb936ee343470d8b",
+  "forecast": {
+    "target_input_fold_reduction_pct": 15,
+    "target_total_reduction_pct": 4,
+    "met": false
+  },
+  "medians": {
+    "total": {
+      "before_ms": 5013.6325,
+      "after_ms": 5655.135,
+      "reduction_pct": -12.795
+    },
+    "fold": {
+      "before_ms": 1425.6691,
+      "after_ms": 1646.7826,
+      "reduction_pct": -15.509
+    },
+    "rows": {
+      "before_ms": 235.3022,
+      "after_ms": 673.0407,
+      "reduction_pct": -186.032
+    },
+    "unchanged_diagonal": {
+      "before_ms": 4165.3355,
+      "after_ms": 4165.929,
+      "reduction_pct": -0.014
+    }
+  },
+  "by_tile": [
+    {
+      "slot": 0,
+      "offset": 0,
+      "total": {
+        "before_ms": 554.6305,
+        "after_ms": 618.839,
+        "reduction_pct": -11.577
+      },
+      "fold": {
+        "before_ms": 121.6892,
+        "after_ms": 138.4352,
+        "reduction_pct": -13.761
+      },
+      "rows": {
+        "before_ms": 34.441,
+        "after_ms": 91.9729,
+        "reduction_pct": -167.045
+      },
+      "unchanged_diagonal": {
+        "before_ms": 594.004,
+        "after_ms": 592.186,
+        "reduction_pct": 0.306
+      }
+    },
+    {
+      "slot": 1,
+      "offset": 0,
+      "total": {
+        "before_ms": 329.7655,
+        "after_ms": 355.2375,
+        "reduction_pct": -7.724
+      },
+      "fold": {
+        "before_ms": 105.7713,
+        "after_ms": 119.3015,
+        "reduction_pct": -12.792
+      },
+      "rows": {
+        "before_ms": 7.4392,
+        "after_ms": 22.1908,
+        "reduction_pct": -198.296
+      },
+      "unchanged_diagonal": {
+        "before_ms": 222.275,
+        "after_ms": 219.6715,
+        "reduction_pct": 1.171
+      }
+    },
+    {
+      "slot": 3,
+      "offset": 0,
+      "total": {
+        "before_ms": 500.2665,
+        "after_ms": 565.3525,
+        "reduction_pct": -13.01
+      },
+      "fold": {
+        "before_ms": 103.5567,
+        "after_ms": 118.5614,
+        "reduction_pct": -14.489
+      },
+      "rows": {
+        "before_ms": 36.0078,
+        "after_ms": 93.2355,
+        "reduction_pct": -158.932
+      },
+      "unchanged_diagonal": {
+        "before_ms": 507.6945,
+        "after_ms": 505.1595,
+        "reduction_pct": 0.499
+      }
+    },
+    {
+      "slot": 4,
+      "offset": 0,
+      "total": {
+        "before_ms": 683.284,
+        "after_ms": 810.3405,
+        "reduction_pct": -18.595
+      },
+      "fold": {
+        "before_ms": 90.5311,
+        "after_ms": 103.9587,
+        "reduction_pct": -14.832
+      },
+      "rows": {
+        "before_ms": 58.0352,
+        "after_ms": 172.5423,
+        "reduction_pct": -197.306
+      },
+      "unchanged_diagonal": {
+        "before_ms": 904.1205,
+        "after_ms": 897.8275,
+        "reduction_pct": 0.696
+      }
+    },
+    {
+      "slot": 6,
+      "offset": 0,
+      "total": {
+        "before_ms": 987.9145,
+        "after_ms": 1096.8495,
+        "reduction_pct": -11.027
+      },
+      "fold": {
+        "before_ms": 416.2589,
+        "after_ms": 484.1279,
+        "reduction_pct": -16.305
+      },
+      "rows": {
+        "before_ms": 17.6563,
+        "after_ms": 46.7906,
+        "reduction_pct": -165.008
+      },
+      "unchanged_diagonal": {
+        "before_ms": 423.363,
+        "after_ms": 425.587,
+        "reduction_pct": -0.525
+      }
+    },
+    {
+      "slot": 140,
+      "offset": 0,
+      "total": {
+        "before_ms": 443.9645,
+        "after_ms": 500.9545,
+        "reduction_pct": -12.837
+      },
+      "fold": {
+        "before_ms": 84.3675,
+        "after_ms": 96.6243,
+        "reduction_pct": -14.528
+      },
+      "rows": {
+        "before_ms": 28.6053,
+        "after_ms": 86.123,
+        "reduction_pct": -201.074
+      },
+      "unchanged_diagonal": {
+        "before_ms": 485.253,
+        "after_ms": 484.134,
+        "reduction_pct": 0.231
+      }
+    },
+    {
+      "slot": 146,
+      "offset": 0,
+      "total": {
+        "before_ms": 984.5715,
+        "after_ms": 1085.408,
+        "reduction_pct": -10.242
+      },
+      "fold": {
+        "before_ms": 406.8286,
+        "after_ms": 474.1278,
+        "reduction_pct": -16.542
+      },
+      "rows": {
+        "before_ms": 17.2173,
+        "after_ms": 46.5192,
+        "reduction_pct": -170.188
+      },
+      "unchanged_diagonal": {
+        "before_ms": 421.2085,
+        "after_ms": 425.039,
+        "reduction_pct": -0.909
+      }
+    },
+    {
+      "slot": 224,
+      "offset": 122880,
+      "total": {
+        "before_ms": 527.892,
+        "after_ms": 621.303,
+        "reduction_pct": -17.695
+      },
+      "fold": {
+        "before_ms": 96.1179,
+        "after_ms": 110.981,
+        "reduction_pct": -15.463
+      },
+      "rows": {
+        "before_ms": 35.5046,
+        "after_ms": 112.8958,
+        "reduction_pct": -217.975
+      },
+      "unchanged_diagonal": {
+        "before_ms": 608.2365,
+        "after_ms": 611.7135,
+        "reduction_pct": -0.572
+      }
+    }
+  ],
+  "trials": [
+    {
+      "index": 0,
+      "variant": "A",
+      "unchanged_diagonal_ms": 4167.415,
+      "total_ms": 5009.336,
+      "fold_ms": 1426.1958,
+      "rows_ms": 235.3004
+    },
+    {
+      "index": 1,
+      "variant": "B",
+      "unchanged_diagonal_ms": 4151.576,
+      "total_ms": 5645.497,
+      "fold_ms": 1646.4655,
+      "rows_ms": 672.9044
+    },
+    {
+      "index": 2,
+      "variant": "B",
+      "unchanged_diagonal_ms": 4163.462,
+      "total_ms": 5692.25,
+      "fold_ms": 1651.3751,
+      "rows_ms": 678.5472
+    },
+    {
+      "index": 3,
+      "variant": "A",
+      "unchanged_diagonal_ms": 4163.256,
+      "total_ms": 5017.929,
+      "fold_ms": 1429.6666,
+      "rows_ms": 235.4022
+    },
+    {
+      "index": 4,
+      "variant": "B",
+      "unchanged_diagonal_ms": 4169.956,
+      "total_ms": 5664.773,
+      "fold_ms": 1647.0997,
+      "rows_ms": 673.177
+    },
+    {
+      "index": 5,
+      "variant": "A",
+      "unchanged_diagonal_ms": 4162.179,
+      "total_ms": 5051.284,
+      "fold_ms": 1425.1424,
+      "rows_ms": 235.304
+    },
+    {
+      "index": 6,
+      "variant": "A",
+      "unchanged_diagonal_ms": 4177.039,
+      "total_ms": 4998.114,
+      "fold_ms": 1422.5154,
+      "rows_ms": 234.1582
+    },
+    {
+      "index": 7,
+      "variant": "B",
+      "unchanged_diagonal_ms": 4168.396,
+      "total_ms": 5641.122,
+      "fold_ms": 1645.2578,
+      "rows_ms": 670.9548
+    }
+  ],
+  "decision": "Keep the original group order. The instrumented input fold and the whole verification interval both regressed. The unmodified row-fold interval also rose. The experiment does not isolate a cause for that change."
+}
