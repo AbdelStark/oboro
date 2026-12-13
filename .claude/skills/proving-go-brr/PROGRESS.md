@@ -3024,3 +3024,41 @@ were distinct. This measures a public standalone API only.
 Opening slices still takes 6.07× as long as opening the
 diagonals from digests. Measure both issuers from activations
 before deciding which work to remove. No CO-9 credit.
+
+### 2026-12-13 · Keep the diagonal kernel and transmit fewer coefficients
+
+Job 2115 measured 7.308 GPU-s per reply in generation, 0.048
+in preparation, 10.634 in remaining issuance and 3.022 in final
+sync with eight workers. Even free issuance and sync would yield
+at most 2.86× with other phases fixed. Eliminating generation
+alone would yield at most 1.53×. Job 2133 found that issuing
+slices alone took longer than issuing and opening diagonals.
+
+Re-rank the alternatives on the eight full traces. The old
+[ten-frame probe](https://github.com/AbdelStark/oboro/blob/8af71ceb7da8a0c2ff4d355c358ad28c233ae6d5/docs/measurements/obpc-diagonal-scope-cpu.json)
+saved 12.83% by dropping low coefficients only when both
+endpoints guaranteed every BF16 word. Grouping adjacent
+coefficients where the integer span permits it saved 28.85%
+including that omission. Both figures excluded the schedule
+and its proof. Keeping the same diagonal products and one
+registered opening could avoid the cost of the slice issuer.
+
+1. Price one cut and grouping per position, shared across every
+   output row. Use independently registered plane norms. Count
+   the schedules, a field message per distinct schedule and the
+   opening. Predict at least 20% smaller claims plus openings on
+   the eight full traces. Check every retained sum, omitted
+   bound, BF16 word and actual packed length. Reject any design
+   that requires a witness-dependent estimate in the verifier.
+2. Before spending a GPU run, check whether folding by schedule
+   can certify those groups with one unchanged registered source.
+   Bind every group before position challenges and fix the
+   auxiliary messages before sampling a schedule combination.
+   Test cancellation across schedules using a genuine opening of
+   the registered source.
+3. If the measured saving fails the threshold, keep the current
+   issuer and report the limit. The byte comparison cannot
+   establish a speedup. At the observed 97.34 GB of claim bytes,
+   the 100× goal would need at least 13.22 GB/s on those bytes
+   alone. The phase limits and throughput requirement are
+   DerivedRoofline, measured_hardware_claims_permitted=false.
