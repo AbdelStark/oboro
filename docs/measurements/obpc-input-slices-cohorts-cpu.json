@@ -8,10 +8,11 @@
   "measured_hardware_claims_permitted": false,
   "node": "local",
   "cpu": "Apple M4 Max",
-  "cpus": 1,
+  "cpus": null,
+  "parallelism": "One issuer process at a time. The CPU reference backend can run up to 16 GEMM workers. The actual count was not recorded.",
   "gpu": null,
   "job_id": null,
-  "scope": "Sequential CPU reference contractions and independent public openings on the same eight tiles of request 00. Count arguments at the backend boundary. No device bandwidth, session speed, privacy or concrete noninteractive soundness claim.",
+  "scope": "CPU reference contractions and independent public openings on the same eight tiles of request 00. Count arguments at the backend boundary. No device bandwidth, session speed, privacy or concrete noninteractive soundness claim.",
   "source": {
     "file": "obpc-input-slices-reply-cpu.json",
     "commit": "a8f959fa17333a00915d69d7e75450c093bc3758",

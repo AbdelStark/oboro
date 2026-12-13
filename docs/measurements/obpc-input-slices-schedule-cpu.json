@@ -1362,6 +1362,9 @@
     }
   ],
   "reissue": {
+    "cpus": null,
+    "issuer_processes_at_once": 1,
+    "parallelism": "The single-thread measurement above covers the selector probe only. This separate reissue used the CPU backend, which can run up to 16 GEMM workers. The actual count was not recorded.",
     "commit": "88c5cfe251ac85bb343447c1b6e4e822649f2664",
     "binary_sha512": {
       "check-proving": "171ab1ee738da3e7b2ebdc9aeba4ce47ffd77e1c5909c4dd477692a828d14b9149cb9963e95bb6389680d23180521a64a7855a1e2b05703d19f29f74e71d2a0e",

@@ -2388,7 +2388,7 @@ session. DerivedRoofline, measured_hardware_claims_permitted=false.
 
 ### 2026-12-13 · Authenticate every group in the eight-tile comparison
 
-| Request 00 on one CPU | Diagonal | Sliced | Saving |
+| Request 00 on the CPU host | Diagonal | Sliced | Saving |
 | --- | ---: | ---: | ---: |
 | 256 claim frames | 443,289,010 B | 276,852,273 B | 37.55% |
 | Frames and eight openings | 494,422,056 B | 328,047,450 B | 33.65% |
