@@ -2718,3 +2718,9 @@ fn nc30_15_zero_padding_cannot_consume_a_live_weight_plane() {
         Err(NativeFpError::InvalidEncoding)
     ));
 }
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc30_16_uncorrected_signed_byte_passes_rounding_but_fails_registered_opening() {
+    input_slice_opening::omitted_signed_correction();
+}

@@ -1,5 +1,9 @@
 //! Pass --selected first to read the public selector frames instead of the oracle.
-//! Pass --reply to pair all 32 distinct groups of one frozen request.
+//! Pass --reply to reissue and pair all 32 groups of one frozen request.
+//! With proving and cuda, only the reissue uses CUDA. Timings include
+//! selection, byte products, retries and OBPX encoding, without registration.
+//! products.txt columns are group, positions, rows, K, total lanes,
+//! correction lanes, elapsed microseconds and retried positions.
 //! Pair the original OBPC and proposed OBPX claims on one public tile.
 //! Build once with proving, once with verifier-only. Read the registration
 //! pins from the registrar's output through the caller, never from proofs.
@@ -220,6 +224,55 @@ fn issue(x: &Fixture) {
         hex(&id),
         hex(&catalog_pin)
     );
+    // The full-reply corpus uses the public selector. Reissue it
+    // through the byte backend before authenticating the same bytes.
+    // The shorter oracle corpus may use a different schedule.
+    if x.groups.len() == 32 {
+        use oboro::ir::native_fp::Bf16ProjectionContractions;
+        #[cfg(feature = "cuda")]
+        let product_backend = oboro::cuda::CudaKernelBackend::open(0).unwrap();
+        #[cfg(not(feature = "cuda"))]
+        let product_backend = CpuReferenceGpuBackend;
+        let issuer = t.issuer(&src).unwrap();
+        let mut counters = String::new();
+        for (i, g) in x.groups.iter().enumerate() {
+            let raw = a
+                .read_cohort_claims(&g.activations, &g.original, &limits)
+                .unwrap();
+            let expected: Vec<_> = raw
+                .iter()
+                .zip(&g.activations)
+                .map(|(d, x)| {
+                    Bf16ProjectionContractions::diagonal_outputs(
+                        a.weight_grid,
+                        Bf16DigitGrid::from_words(x).unwrap(),
+                        a.k,
+                        a.rows,
+                        d,
+                    )
+                    .unwrap()
+                })
+                .collect();
+            let start = Instant::now();
+            let issued = issuer
+                .issue(&product_backend, &g.activations, &expected, &limits)
+                .unwrap();
+            let us = start.elapsed().as_micros();
+            assert!(issued.frame == g.sliced, "noncanonical group {i}");
+            writeln!(
+                counters,
+                "{i} {} {} {} {} {} {us} {}",
+                g.activations.len(),
+                a.rows,
+                a.k,
+                issued.byte_lanes,
+                issued.correction_lanes,
+                issued.retries
+            )
+            .unwrap();
+        }
+        fs::write(x.dir.join("products.txt"), counters).unwrap();
+    }
     let groups = x.cohorts(id);
     let mut contexts = Vec::new();
     let mut digests = Vec::new();

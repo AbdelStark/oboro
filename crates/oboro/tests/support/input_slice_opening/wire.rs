@@ -491,3 +491,159 @@ fn nc30_14_moving_a_position_between_valid_cohorts_invalidates_the_opening() {
         previous = Some(proof);
     }
 }
+
+/// Removing the unit correction adds 128 * sum(w) to the low digit.
+/// At this scale both the honest and shifted products round to 16.
+/// The registered opening must distinguish the two frames.
+pub(crate) fn omitted_signed_correction() {
+    let f = fixture(1);
+    let tile = tile(&f);
+    let limits = WireLimits::default();
+    let issuer = tile.issuer(&f.source).unwrap();
+    // In units of 2^-16 this input is [2^20, -127, ..., -127].
+    let mut x = vec![0xbafe; K];
+    x[0] = 0x4180;
+    let input = vec![x];
+    let expected = vec![vec![0x4180; ROWS]];
+    let issued = issuer
+        .issue(&CpuReferenceGpuBackend, &input, &expected, &limits)
+        .unwrap();
+    assert_eq!(
+        (issued.byte_lanes, issued.correction_lanes, issued.retries),
+        (3, 1, 0)
+    );
+    let frame = |unbiased: bool| {
+        let mut sums = vec![];
+        for r in 0..ROWS {
+            let w = if r == 1 { 5 } else { 7 };
+            let bias = if unbiased { 0 } else { 128 * w };
+            sums.extend([-127 * (w - 1) + bias, 16]);
+        }
+        tile.encode_claims(
+            &input,
+            &[PositionClaims {
+                cut: 0,
+                widths: &[16, 16],
+                sums: &sums,
+            }],
+            &limits,
+        )
+        .unwrap()
+    };
+    assert_eq!(frame(true), issued.frame);
+    let forged = frame(false);
+    assert_ne!(issued.frame, forged);
+    assert_eq!(
+        tile.unverified_outputs(&input, &forged, &limits).unwrap(),
+        expected
+    );
+    let inputs = [input];
+    let honest = [issued.frame];
+    let bad = [forged];
+    let a = cohorts(&f, &tile, &inputs, &honest);
+    let b = cohorts(&f, &tile, &inputs, &bad);
+    let proof = tile
+        .prove_opening(&[&a], &CpuReferenceGpuBackend, &f.source, salts(), &limits)
+        .unwrap();
+    assert_eq!(
+        tile.verify_opening(&[&a], &proof, &limits).unwrap(),
+        [vec![expected]]
+    );
+    assert!(tile.verify_opening(&[&b], &proof, &limits).is_err());
+    assert!(tile
+        .prove_opening(&[&b], &CpuReferenceGpuBackend, &f.source, salts(), &limits)
+        .is_err());
+}
+
+#[test]
+fn retry_one_ambiguous_position_without_reordering_the_cohort() {
+    let f = fixture(1);
+    let t = tile(&f);
+    let limits = WireLimits::default();
+    let issuer = t.issuer(&f.source).unwrap();
+    let tiny = (127 - 30) << 7;
+    // The negative row cancels exactly except for a discarded word.
+    let x = vec![
+        f.statements[0].input.to_vec(),
+        vec![0x3f80, 0, 0x3f80, tiny, 0, 0, 0],
+        f.statements[1].input.to_vec(),
+    ];
+    let mut output = vec![
+        f.expected[0].clone(),
+        vec![0x4000; ROWS],
+        f.expected[1].clone(),
+    ];
+    output[1][1] = tiny;
+    let issued = issuer
+        .issue(&CpuReferenceGpuBackend, &x, &output, &limits)
+        .unwrap();
+    assert_eq!(issued.retries, 1);
+    assert_eq!(
+        t.unverified_outputs(&x, &issued.frame, &limits).unwrap(),
+        output
+    );
+    let individual = x
+        .iter()
+        .zip(&output)
+        .flat_map(|(a, e)| {
+            issuer
+                .issue(
+                    &CpuReferenceGpuBackend,
+                    std::slice::from_ref(a),
+                    std::slice::from_ref(e),
+                    &limits,
+                )
+                .unwrap()
+                .frame
+                .into_iter()
+                .skip(16)
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(&issued.frame[16..], individual);
+    output[2][ROWS - 1] ^= 1;
+    assert!(issuer
+        .issue(&CpuReferenceGpuBackend, &x, &output, &limits)
+        .is_err());
+    assert!(issuer
+        .issue(&CpuReferenceGpuBackend, &x, &output[..2], &limits)
+        .is_err());
+    assert!(issuer
+        .issue(&CpuReferenceGpuBackend, &[], &[], &limits)
+        .is_err());
+}
+
+#[test]
+fn provisional_products_match_all_rows_and_open_the_actual_source() {
+    for d in [1, 3, 7, 8] {
+        let mut f = fixture(d);
+        let t = tile(&f);
+        let limits = WireLimits::default();
+        let x = f
+            .statements
+            .iter()
+            .map(|s| s.input.to_vec())
+            .collect::<Vec<_>>();
+        let issued = t
+            .issuer(&f.source)
+            .unwrap()
+            .issue(&CpuReferenceGpuBackend, &x, &f.expected, &limits)
+            .unwrap();
+        let input = [x];
+        let raw = [issued.frame];
+        let c = cohorts(&f, &t, &input, &raw);
+        let proof = t
+            .prove_opening(&[&c], &CpuReferenceGpuBackend, &f.source, salts(), &limits)
+            .unwrap();
+        assert_eq!(
+            t.verify_opening(&[&c], &proof, &limits).unwrap(),
+            [vec![f.expected.clone()]]
+        );
+        let other = fixture(if d == 1 { 3 } else { 1 });
+        assert!(t.issuer(&other.source).is_err());
+        f.source.packed[0] = i8::MIN;
+        assert!(tile(&f).issuer(&f.source).is_err());
+        f.source.packed[0] = 0;
+        f.source.packed.pop();
+        assert!(tile(&f).issuer(&f.source).is_err());
+    }
+}

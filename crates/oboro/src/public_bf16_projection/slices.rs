@@ -11,6 +11,11 @@ use crate::public_bf16_model::{projection_role, ModelRegistry, PROJECTION_COUNT}
 use oboro_core::{sha512, WireCursor};
 use oboro_ir::native_fp::input_slices::{InputSlices, PlaneNorm};
 
+#[cfg(feature = "proving")]
+mod issuer;
+#[cfg(feature = "proving")]
+pub use issuer::{IssuedClaims, SliceIssuer};
+
 mod opening;
 pub use opening::{Cohort, TileOutputs};
 
