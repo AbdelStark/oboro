@@ -61,10 +61,14 @@ fn pin(anchor: &Bf16ProjectionAnchor, norms: &[PlaneNorm]) -> [u8; 64] {
 }
 
 fn fixture(d: usize) -> Fixture {
+    fixture_with_negative_row(d, 1)
+}
+
+fn fixture_with_negative_row(d: usize, negative_row: usize) -> Fixture {
     // Independent padding on all three axes for d=3.
     let mut w = vec![0x3f80; ROWS * K];
     w[0] = ((127 - 7 * (d - 1)) as u16) << 7;
-    w[K + 2] = 0xbf80;
+    w[negative_row * K + 2] = 0xbf80;
     let grid = Bf16DigitGrid::from_words(&w).unwrap();
     assert_eq!(grid.len(), d);
     let level = |level, log_rows, log_cols| LigeritoLevelSpec {

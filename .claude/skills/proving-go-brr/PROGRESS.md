@@ -1629,3 +1629,17 @@ shapes, including the GEMV and extrapolation. Use the registered
 dimensions with deterministic synthetic field and weight data.
 Time the same computations in ABBA order with matching output
 digests. Report this as a CPU diagnostic only.
+
+### 2026-12-13 · Check the plane index order
+
+Forty small shapes and an 8192-row boundary case reproduce the
+original split-coordinate messages exactly. Control nc30_12
+exchanges rows (high 0, low 1) and (high 1, low 0). The modified
+matrix preserves every registered norm and admits its own proof.
+The original receiver rejects that proof even though the reread
+words are precisely the swapped outputs.
+
+The independent selector rerun at 3f93b07 reproduced all 336
+frames, both norm files, two tables and both schedules after
+normalizing the renamed header. All 342 files matched. No change
+to the selection rule or transcript.

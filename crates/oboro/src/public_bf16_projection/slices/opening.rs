@@ -261,18 +261,19 @@ impl Fold {
         if packed.len() != d.next_power_of_two() * size {
             return Err(invalid("incorrect packed slice source length"));
         }
-        // Each live plane has the existing (high, low, k) layout.
-        // Fold high rows once per plane and remove low-row padding
-        // before interpolating the k-wide vectors A_i and B_i.
+        // Physical order within a plane is (high, low, k). Combining
+        // both row coordinates before the GEMV returns only one padded
+        // k-vector. The recursive opening still uses (plane, high)
+        // rows and (low, k) columns after absorbing this message.
+        const _: () =
+            assert!(MAX_ROWS.is_power_of_two() && MAX_ROWS <= oboro_cuda::MAX_SAFE_INT32_K);
+        oboro_core::check_integer_span(MAX_ROWS as i128 * 128 * 255)
+            .map_err(|_| invalid("slice weight limb exceeds the integer span"))?;
+        let alpha = F::outer_product(&self.hi, &self.lo);
         let mut weights = Vec::with_capacity(d);
         for plane in packed.chunks_exact(size).take(d) {
-            let folded = checked_weight_gemv(backend, &self.hi, plane, cols)?;
-            let mut row = vec![F::ZERO; k];
-            for (&w, block) in self.lo.iter().zip(folded.chunks_exact(stride)) {
-                for (dst, &v) in row.iter_mut().zip(block) {
-                    *dst += w * v;
-                }
-            }
+            let mut row = checked_weight_gemv(backend, &alpha, plane, stride)?;
+            row.truncate(k);
             weights.push(row);
         }
         let mut message: Vec<_> = weights
@@ -413,3 +414,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(all(test, feature = "proving"))]
+mod plane_checks;

@@ -369,3 +369,64 @@ fn nc30_10_one_raw_block_fits_the_exact_restored_and_transmitted_caps() {
     assert!(tile.encode_claims(&inputs, &report, &small).is_err());
     assert_eq!(tile.encode_claims(&inputs, &report, &exact).unwrap(), frame);
 }
+
+#[test]
+fn nc30_12_swapped_low_and_high_row_bits_cannot_change_a_registered_tile() {
+    // At low_output_bits = 1, row 1 is (high 0, low 1) and row 2
+    // is (high 1, low 0). Exchange them in every plane and every
+    // public claim. The row-wise norms and all valid bounds survive.
+    let f = fixture(3);
+    let g = fixture_with_negative_row(3, 2);
+    assert_eq!(f.registry.anchor.low_output_bits, 1);
+    assert_eq!(f.registry.norms, g.registry.norms);
+    assert_ne!(f.source.tree.root(), g.source.tree.root());
+    let stride = K.next_power_of_two();
+    let mut permuted = f.source.packed.clone();
+    for plane in permuted.chunks_exact_mut(ROWS.next_power_of_two() * stride) {
+        for j in 0..stride {
+            plane.swap(stride + j, 2 * stride + j);
+        }
+    }
+    assert_eq!(permuted, g.source.packed);
+    let (a, b) = (tile(&f), tile(&g));
+    let input = inputs(&f);
+    let changed = frames(&b, &input, &g.reports);
+    let limits = WireLimits::default();
+    let new = cohorts(&g, &b, &input, &changed);
+    let replies = [&new[..2], &new[2..]];
+    let proof = b
+        .prove_opening(
+            &replies,
+            &CpuReferenceGpuBackend,
+            &g.source,
+            salts(),
+            &limits,
+        )
+        .unwrap();
+    b.verify_opening(&replies, &proof, &limits).unwrap();
+
+    // Relabel the well-formed reports with the original context.
+    // Every local bound still passes. Only the authenticated opening
+    // distinguishes this permutation from the intended weights.
+    let old = cohorts(&f, &a, &input, &changed);
+    for (c, y) in old.iter().zip(&f.expected) {
+        let words = a
+            .unverified_outputs(c.activations, c.frame, &limits)
+            .unwrap();
+        let mut expected = y.clone();
+        expected.swap(1, 2);
+        assert_ne!(&expected, y);
+        assert_eq!(words, [expected]);
+    }
+    let forged = [&old[..2], &old[2..]];
+    assert!(a.verify_opening(&forged, &proof, &limits).is_err());
+    assert!(a
+        .prove_opening(
+            &forged,
+            &CpuReferenceGpuBackend,
+            &f.source,
+            salts(),
+            &limits
+        )
+        .is_err());
+}
