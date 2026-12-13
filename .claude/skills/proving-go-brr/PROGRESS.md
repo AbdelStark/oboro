@@ -1285,3 +1285,26 @@ and 8% less for full replay. Preserve all bytes, order, immediate
 source callbacks and atomic cache updates. Check all 163,680 block
 records in the complete receiver before reporting any full gain.
 DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Four-message hash cost and causal replay probe
+
+| CPU probe | Stream median | Batch median | Bytes per sample | Status |
+| --- | ---: | ---: | ---: | --- |
+| Synthetic traces on one EPYC-Milan CPU | 458.6795 ms | 259.0375 ms | 349,281,744 | Phase only |
+
+Four independent SHA-512 messages with a staging copy took 43.5%
+less time. The 30% prediction held on the synthetic messages.
+Their contents were arbitrary bytes with the exact framing lengths
+for nine prefix lengths. All digests matched, across eight samples
+per method after warm-up. Real attention, diagonal decoding, copies
+from typed rows and state updates were outside this timer.
+
+Next, replay 12 selected positions at the dimensions of all 32
+Llama layers on one AVX2 CPU. Use deterministic synthetic KV rows
+and projection values. Include rotary attention, residual and FFN
+arithmetic, cache appends, greedy selection and all trace hashing.
+Compare one binary in ABBA BAAB order. Require identical traces,
+states and logits. Expect ≥12% less time across the selected positions,
+including short histories, and ≤40 MiB of trace capacity per history.
+A full receiver test must measure real sessions and controls separately.
+DerivedRoofline, measured_hardware_claims_permitted=false.

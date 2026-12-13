@@ -440,3 +440,11 @@ require the claims pin and replay all mutations on the new bytes.
   took 502.60 s for five replies, close to the 541.38 s prove time.
   The paired results and reproduction commands are in the
   [windowed run notes](../../../docs/measurements/llama31-8b-h100-public-session.md).
+
+- Four independent, preframed public traces at lengths corresponding
+  to positions 32 through 1,022 took 259.04 ms per 349.28 MB with
+  AVX2, including one staging copy. Streaming took 458.68 ms. These
+  are EPYC CPU diagnostics. Keep external source callbacks synchronous.
+  The two internal session sources have no block callback effects.
+  A SHA-512 pin generated at 699697a covers positions 0, 1 and 2,
+  which use three different trace prefixes.
