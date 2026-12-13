@@ -735,7 +735,9 @@ fn eight_cohorts_retry_across_boundaries_and_validate_every_frame() {
         })
         .collect::<Vec<_>>();
     let joined = |cohorts: &[CohortInputs<'_>], limits: &WireLimits| {
-        issuer.issue_cohorts(&CpuReferenceGpuBackend, cohorts, limits)
+        issuer
+            .issue_cohorts(&CpuReferenceGpuBackend, cohorts, limits)
+            .map_err(Box::new)
     };
     for len in [32, 31] {
         groups[7] = CohortInputs {
