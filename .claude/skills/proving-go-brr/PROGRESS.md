@@ -2953,3 +2953,31 @@ frames plus openings. Account for the opening clocks separately
 and report both sums. Check malformed panel boundaries,
 all 256 pairs of frames, all 31,688,448 outputs and the
 independent receivers. No change to session acceptance.
+
+### 2026-12-13 · Compare complete claim issuance in both orders
+
+[H100 job 2133](../../../docs/measurements/obpc-input-slices-paired-h100-2133.json)
+used one registration, a single candidate issuer and two
+receiver builds. The medians below cover eight complete
+request-00 traces, reversing both calls on the middle runs.
+
+| Eight tiles | Diagonals | Slices |
+| --- | ---: | ---: |
+| Issue frames (s) | 1.391 | 7.899 |
+| Issue and open (s) | 3.459 | 21.079 |
+| Frames and openings (MB) | 494.397 | 327.972 |
+
+The predicted ≥2× issue time and ≥30% size saving both held.
+Slices took 5.68× as long to issue. After openings they
+cost 17.620 s more to save 166.425 MB. At an illustrative 1 GB/s,
+avoiding that write would save 0.166 s with no overlap.
+Even eliminating the whole sliced opening would leave the
+issuer slower. DerivedRoofline for the storage scenario,
+measured_hardware_claims_permitted=false.
+
+All four runs matched both sets of 256 frames byte for byte
+and all 31,688,448 outputs. Each independent platform checked
+32 pairs and rejected 320 mutations. The ARM verifier rejected
+16 further substitutions across registrations. No session
+score. Keep the streamed APIs and the paired measurement.
+Do not promote this selector to the session path.

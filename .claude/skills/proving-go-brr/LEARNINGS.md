@@ -884,3 +884,12 @@ with the saved leaf rejects it before proving. An independent
 path check also rejects the regenerated column at the old root.
 A partial last column can disappear in chunks_exact. Derive
 its extent from the tree and check the whole buffer first.
+
+### 2026-12-13 · Measure the claims before choosing the opening
+
+In job 2133 the 166.425 MB saving came with a 17.620 s
+increase in combined issuance and opening time on eight
+traces. Both orders favored the diagonals. The issuer already
+has a cheaper way to compute exact products and pack them on
+the device. An alternative needs to retain that advantage and
+avoid rederiving its signed inputs during the opening.
