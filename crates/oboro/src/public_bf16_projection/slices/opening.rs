@@ -404,16 +404,59 @@ impl RegisteredTile<'_> {
             .verify_encoded_compact(&mut transcript, body, Some(layout), &restored)?;
         Ok(outputs)
     }
+}
 
+#[cfg(feature = "proving")]
+enum SliceSource<'a> {
+    Materialized(&'a oboro_prover::native_projection::Bf16DigitSource),
+    Streamed(&'a Bf16ResidentSource),
+}
+
+#[cfg(feature = "proving")]
+impl RegisteredTile<'_> {
     /// Issue one OBXO opening with the registered packed matrix and
     /// fresh independent successor salts. The caller supplies the same
     /// public cohort frames that the receiver will consume.
-    #[cfg(feature = "proving")]
-    pub fn prove_opening<'a>(
+    pub fn prove_opening(
         &self,
         replies: &[&[Cohort<'_>]],
         backend: &dyn GpuKernelBackend,
-        source: impl Into<SliceSource<'a>>,
+        source: &oboro_prover::native_projection::Bf16DigitSource,
+        successor_salts: Vec<Vec<[u8; 64]>>,
+        limits: &WireLimits,
+    ) -> Result<Vec<u8>, OboroError> {
+        self.open_source(
+            replies,
+            backend,
+            SliceSource::Materialized(source),
+            successor_salts,
+            limits,
+        )
+    }
+
+    /// As `prove_opening`, with a second encoding after the query indices are fixed.
+    pub fn prove_streamed_opening(
+        &self,
+        replies: &[&[Cohort<'_>]],
+        backend: &dyn GpuKernelBackend,
+        source: &Bf16ResidentSource,
+        successor_salts: Vec<Vec<[u8; 64]>>,
+        limits: &WireLimits,
+    ) -> Result<Vec<u8>, OboroError> {
+        self.open_source(
+            replies,
+            backend,
+            SliceSource::Streamed(source),
+            successor_salts,
+            limits,
+        )
+    }
+
+    fn open_source(
+        &self,
+        replies: &[&[Cohort<'_>]],
+        backend: &dyn GpuKernelBackend,
+        source: SliceSource<'_>,
         successor_salts: Vec<Vec<[u8; 64]>>,
         limits: &WireLimits,
     ) -> Result<Vec<u8>, OboroError> {
@@ -427,8 +470,10 @@ impl RegisteredTile<'_> {
             ..limits
         };
         let layout = a.validate_portable_compact(&nested)?;
-        let source = source.into();
-        let (packed, tree) = source.parts();
+        let (packed, tree) = match source {
+            SliceSource::Materialized(s) => (&s.packed, &s.tree),
+            SliceSource::Streamed(s) => (&s.packed, &s.tree),
+        };
         if tree.root() != a.root {
             return Err(invalid("wrong registered slice source"));
         }

@@ -1078,10 +1078,10 @@ pub(crate) fn stale_streamed_source() {
             .frames
     };
     let frames = issue(tile.issuer(&f.source).unwrap());
-    assert_eq!(issue(tile.issuer(&streamed).unwrap()), frames);
+    assert_eq!(issue(tile.streamed_issuer(&streamed).unwrap()), frames);
     let c = cohorts(&f, &tile, &x, &frames);
     let proof = tile
-        .prove_opening(&[&c], &backend, &streamed, salts(), &limits)
+        .prove_streamed_opening(&[&c], &backend, &streamed, salts(), &limits)
         .unwrap();
     assert_eq!(
         proof,
@@ -1096,18 +1096,18 @@ pub(crate) fn stale_streamed_source() {
     registration[31][63] ^= 1;
     let foreign = build(registration);
     assert_ne!(foreign.tree.root(), a.root);
-    assert!(tile.issuer(&foreign).is_err());
+    assert!(tile.streamed_issuer(&foreign).is_err());
     assert!(tile
-        .prove_opening(&[&c], &backend, &foreign, salts(), &limits)
+        .prove_streamed_opening(&[&c], &backend, &foreign, salts(), &limits)
         .is_err());
 
     // A changed padding coefficient leaves every dot and the saved tree intact.
     // The second encoding must still authenticate against the first root.
     assert_eq!(streamed.packed[K], 0);
     streamed.packed[K] = 1;
-    assert_eq!(issue(tile.issuer(&streamed).unwrap()), frames);
+    assert_eq!(issue(tile.streamed_issuer(&streamed).unwrap()), frames);
     let error = tile
-        .prove_opening(&[&c], &backend, &streamed, salts(), &limits)
+        .prove_streamed_opening(&[&c], &backend, &streamed, salts(), &limits)
         .unwrap_err();
     assert_eq!(error.code(), ErrorCode::PCS_005);
 

@@ -278,7 +278,10 @@ fn issue(
             .parse()
             .unwrap();
         assert!((1..=8).contains(&width));
-        let issuer = tile.issuer(&src).unwrap();
+        #[cfg(feature = "cuda")]
+        let issuer = tile.streamed_issuer(&src)?;
+        #[cfg(not(feature = "cuda"))]
+        let issuer = tile.issuer(&src)?;
         let mut counters = String::new();
         for (i, panel) in x.groups.chunks(width).enumerate() {
             let expected: Vec<Vec<Vec<u16>>> = panel
@@ -385,9 +388,10 @@ fn issue(
     let old_us = start.elapsed().as_micros();
     let salts = fresh();
     let start = Instant::now();
-    let new = tile
-        .prove_opening(&[&groups], &backend, &src, salts, &limits)
-        .unwrap();
+    #[cfg(feature = "cuda")]
+    let new = tile.prove_streamed_opening(&[&groups], &backend, &src, salts, &limits)?;
+    #[cfg(not(feature = "cuda"))]
+    let new = tile.prove_opening(&[&groups], &backend, &src, salts, &limits)?;
     let new_us = start.elapsed().as_micros();
     fs::write(x.dir.join("original.obpo"), &old).unwrap();
     fs::write(x.dir.join("sliced.obxo"), &new).unwrap();

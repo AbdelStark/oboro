@@ -14,7 +14,7 @@ use oboro_ir::native_fp::input_slices::{InputSlices, PlaneNorm};
 #[cfg(feature = "proving")]
 mod issuer;
 #[cfg(feature = "proving")]
-pub use issuer::{CohortInputs, IssuedClaims, SliceIssuer, SliceSource};
+pub use issuer::{CohortInputs, IssuedClaims, SliceIssuer};
 
 #[cfg(feature = "proving")]
 mod registration;

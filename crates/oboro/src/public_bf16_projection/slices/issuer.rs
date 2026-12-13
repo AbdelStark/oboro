@@ -5,35 +5,6 @@ use super::*;
 use oboro_ir::native_fp::{input_slices::SliceSchedule, NativeFpError};
 use oboro_prover::native_projection::Bf16DigitSource;
 
-/// A registered tile keeps either its whole codeword or just the
-/// coefficients and tree needed to re-encode after the root barrier.
-#[derive(Clone, Copy)]
-pub enum SliceSource<'a> {
-    Materialized(&'a Bf16DigitSource),
-    Streamed(&'a Bf16ResidentSource),
-}
-
-impl<'a> From<&'a Bf16DigitSource> for SliceSource<'a> {
-    fn from(source: &'a Bf16DigitSource) -> Self {
-        Self::Materialized(source)
-    }
-}
-
-impl<'a> From<&'a Bf16ResidentSource> for SliceSource<'a> {
-    fn from(source: &'a Bf16ResidentSource) -> Self {
-        Self::Streamed(source)
-    }
-}
-
-impl<'a> SliceSource<'a> {
-    pub(super) fn parts(self) -> (&'a [i8], &'a SaltedMerkleTree512) {
-        match self {
-            Self::Materialized(s) => (&s.packed, &s.tree),
-            Self::Streamed(s) => (&s.packed, &s.tree),
-        }
-    }
-}
-
 /// A prepared public source. The root check here selects the right tree.
 /// The verifier still checks the opening against the registered root.
 pub struct SliceIssuer<'a> {
@@ -62,9 +33,24 @@ impl RegisteredTile<'_> {
     /// Check the packed extent and digit domain once before issuing cohorts.
     pub fn issuer<'a>(
         &'a self,
-        source: impl Into<SliceSource<'a>>,
+        source: &'a Bf16DigitSource,
     ) -> Result<SliceIssuer<'a>, OboroError> {
-        let (packed, tree) = source.into().parts();
+        self.checked_issuer(&source.packed, &source.tree)
+    }
+
+    /// Issue the same frames without retaining level-zero columns.
+    pub fn streamed_issuer<'a>(
+        &'a self,
+        source: &'a Bf16ResidentSource,
+    ) -> Result<SliceIssuer<'a>, OboroError> {
+        self.checked_issuer(&source.packed, &source.tree)
+    }
+
+    fn checked_issuer<'a>(
+        &'a self,
+        packed: &'a [i8],
+        tree: &SaltedMerkleTree512,
+    ) -> Result<SliceIssuer<'a>, OboroError> {
         let a = self.anchor;
         let size = a.rows.next_power_of_two() * a.k.next_power_of_two();
         if tree.root() != a.root
