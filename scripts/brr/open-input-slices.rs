@@ -9,10 +9,15 @@
 //! Buffer sizes are logical byte counts. Timers include the call overhead.
 //! Pair the original OBPC and proposed OBPX claims on one public tile.
 //! Build once with proving, once with verifier-only. Read the registration
-//! pins from the registrar's output through the caller, never from proofs.
+//! pins through the caller, never from proofs. The issuer alone also
+//! receives the private level-zero salt file for this tile.
 //! This diagnostic trusts prepared local fixture files and runs no session.
 use oboro::core::{sha512, WireLimits};
-use oboro::public_bf16_model::{projection_role, ModelRegistry};
+use oboro::public_bf16_model::{projection_role, ModelRegistry, MAX_REGISTRY_BYTES};
+#[path = "../../crates/oboro/examples/support/public_files.rs"]
+mod public_files;
+#[path = "../../crates/oboro/examples/support/sha512_pin.rs"]
+mod sha512_pin;
 use oboro::public_bf16_projection::{
     slices::{Cohort, RegisteredTile},
     Bf16ProjectionAnchor, PublicProjectionContext,
@@ -22,10 +27,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-fn pin(s: &str) -> [u8; 64] {
-    assert!(s.is_ascii() && s.len() == 128);
-    std::array::from_fn(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap())
-}
 fn hex(bytes: &[u8]) -> String {
     let mut out = String::new();
     for x in bytes {
@@ -42,7 +43,7 @@ fn decode(bytes: &[u8]) -> Vec<u16> {
 }
 
 struct Fixture {
-    prior: Bf16ProjectionAnchor,
+    anchor: Bf16ProjectionAnchor,
     slot: usize,
     offset: usize,
     dir: PathBuf,
@@ -58,16 +59,14 @@ struct Group {
 
 impl Fixture {
     fn load(
-        registry: [u8; 64],
+        registry: &ModelRegistry,
         slot: usize,
         offset: usize,
         dir: PathBuf,
         claims: Option<&Path>,
     ) -> Self {
-        let r = ModelRegistry::decode(&fs::read("embedding-archives/prior.bin").unwrap(), registry)
-            .unwrap();
         let mut at = 0;
-        let prior = r
+        let anchor = registry
             .tiles(projection_role(slot).unwrap())
             .unwrap()
             .iter()
@@ -81,26 +80,26 @@ impl Fixture {
         let src = Path::new("diagonal-scope/all");
         let name = format!("{slot:03}-{offset:06}");
         let mut metadata = b"OBORO-32-public-slice-check-v1".to_vec();
-        metadata.extend(registry);
+        metadata.extend(registry.digest());
         metadata.extend(sha512(&fs::read("gen/00/request.bin").unwrap()));
         metadata.extend((slot as u32).to_le_bytes());
         metadata.extend((offset as u32).to_le_bytes());
         let prefix = fs::read(src.join(format!("{slot}.u16"))).unwrap();
-        assert_eq!(prefix.len(), 2 * 32 * prior.k);
+        assert_eq!(prefix.len(), 2 * 32 * anchor.k);
         let inputs = if claims.is_some() {
             prefix
         } else {
             let role = if slot == 1 { 0 } else { slot };
             let full = fs::read(format!("lanes/{role}.u16")).unwrap();
-            assert_eq!(full.len(), 2 * 1023 * prior.k);
+            assert_eq!(full.len(), 2 * 1023 * anchor.k);
             assert!(full.starts_with(&prefix));
             full
         };
         let groups = inputs
-            .chunks(2 * 32 * prior.k)
+            .chunks(2 * 32 * anchor.k)
             .enumerate()
             .map(|(i, words)| {
-                let activations = words.chunks_exact(2 * prior.k).map(decode).collect();
+                let activations = words.chunks_exact(2 * anchor.k).map(decode).collect();
                 let (original, sliced, request) = if let Some(claims) = claims {
                     (
                         src.join(format!("{name}.obpr")),
@@ -127,7 +126,7 @@ impl Fixture {
             })
             .collect();
         Self {
-            prior,
+            anchor,
             slot,
             offset,
             dir,
@@ -135,16 +134,15 @@ impl Fixture {
         }
     }
 
-    fn cohorts(&self, registry_sha512: [u8; 64]) -> Vec<Cohort<'_>> {
-        // The standalone location is zero. The prior slot, offset and
-        // group index are bound into each request digest above.
+    fn cohorts(&self, tile: &RegisteredTile<'_>) -> Vec<Cohort<'_>> {
+        let (registry_sha512, source_slot, output_row_offset) = tile.location();
         self.groups
             .iter()
             .map(|g| Cohort {
                 context: PublicProjectionContext {
                     registry_sha512,
-                    source_slot: 0,
-                    output_row_offset: 0,
+                    source_slot,
+                    output_row_offset,
                     request_sha512: g.request,
                 },
                 activations: &g.activations,
@@ -204,42 +202,38 @@ mod meter {
 }
 
 #[cfg(feature = "proving")]
-fn issue(x: &Fixture) {
+fn issue(x: &Fixture, tile: &RegisteredTile<'_>, salt_path: &Path) {
     use oboro::core::secret::OsCsprng;
     use oboro::cuda::CpuReferenceGpuBackend;
-    use oboro::ir::native_fp::{input_slices::PlaneNorm, Bf16DigitGrid};
+    use oboro::ir::native_fp::Bf16DigitGrid;
+    use oboro::prover::certify::Llama31Bf16Checkpoint;
     use oboro::prover::{native_projection::Bf16DigitSource, sample_salt_levels};
-    use std::io::{Read, Seek, SeekFrom};
+    use oboro::public_bf16_model::{projection_name, projection_shape};
+    use std::io::Read;
 
     let limits = WireLimits::default();
-    let mut a = x.prior.clone();
-    let layout = fs::read_to_string("diagonal-scope/all/layout").unwrap();
-    let fields: Vec<_> = layout
-        .lines()
-        .nth(x.slot)
-        .unwrap()
-        .split_whitespace()
+    let a = &x.anchor;
+    let shards: Vec<_> = (1..=4)
+        .map(|i| format!("model/model-{i:05}-of-00004.safetensors"))
         .collect();
-    let n = |j: usize| fields[j].parse::<usize>().unwrap();
-    assert_eq!((n(0), n(3), pin(fields[5])), (x.slot, a.k, a.raw_sha512));
-    let mut f = fs::File::open(format!("model/model-{:05}-of-00004.safetensors", n(6))).unwrap();
-    f.seek(SeekFrom::Start(n(1) as u64)).unwrap();
-    let mut bytes = vec![0; 2 * n(2) * a.k];
-    f.read_exact(&mut bytes).unwrap();
-    assert_eq!(sha512(&bytes), a.raw_sha512);
-    let words = decode(&bytes);
-    drop(bytes);
+    let role = projection_role(x.slot).unwrap();
+    let (rows, k) = projection_shape(role).unwrap();
+    let mut cp = Llama31Bf16Checkpoint::open(&shards, 64 << 20).unwrap();
+    let (words, digest) = cp
+        .read_bf16_words(&projection_name(role), rows * k)
+        .unwrap();
+    assert_eq!(digest, a.raw_sha512);
     assert_eq!(Bf16DigitGrid::from_words(&words).unwrap(), a.weight_grid);
     let tile_words = &words[x.offset * a.k..(x.offset + a.rows) * a.k];
-    let norms = PlaneNorm::from_tile(a.weight_grid, tile_words, a.k).unwrap();
     let mut rng = OsCsprng::new().unwrap();
     let start = Instant::now();
     let count =
         |level: &oboro::pcs::LigeritoLevelSpec| 1usize << (level.log_cols + level.blowup_bits);
-    let salts = sample_salt_levels(&mut rng, [count(&a.levels[0])])
-        .unwrap()
-        .pop()
+    let mut f = fs::File::open(salt_path).unwrap();
+    let mut salts = oboro::core::Redacted::new(vec![[0u8; 64]; count(&a.levels[0])]);
+    f.read_exact(salts.expose_secret_mut().as_flattened_mut())
         .unwrap();
+    assert_eq!(f.read(&mut [0u8; 1]).unwrap(), 0);
     let backend = CpuReferenceGpuBackend;
     let src = Bf16DigitSource::build(
         &backend,
@@ -248,33 +242,17 @@ fn issue(x: &Fixture) {
         a.weight_grid,
         &a.levels[0],
         a.source_ids[0],
-        salts,
+        std::mem::take(salts.expose_secret_mut()),
     )
     .unwrap();
     let build_us = start.elapsed().as_micros();
-    a.root = src.tree.root();
-    assert_ne!(a.root, x.prior.root);
-    let anchor = a.encode(&limits).unwrap();
-    let id = sha512(&anchor);
-    let mut catalog = b"OBNX\x01\0\0\0".to_vec();
-    catalog.extend(((64 + 9 * norms.len()) as u64).to_le_bytes());
-    catalog.extend(id);
-    for n in norms {
-        catalog.push(n.max);
-        catalog.extend(n.one.to_le_bytes());
-        catalog.extend(n.squared.to_le_bytes());
-    }
-    let catalog_pin = sha512(&catalog);
-    let t = RegisteredTile::single(&a, &catalog_pin, &catalog, &limits).unwrap();
+    assert_eq!(src.tree.root(), a.root);
     fs::create_dir(&x.dir).unwrap();
-    fs::write(x.dir.join("anchor.obpa"), anchor).unwrap();
-    fs::write(x.dir.join("norms.obnx"), catalog).unwrap();
     println!(
-        "registered {} {} {} {} {build_us}",
+        "reconstructed {} {} {} {build_us}",
         x.slot,
         x.offset,
-        hex(&id),
-        hex(&catalog_pin)
+        hex(&a.root)
     );
     // The full-reply corpus uses the public selector. Reissue it
     // through the byte backend before authenticating the same bytes.
@@ -291,7 +269,7 @@ fn issue(x: &Fixture) {
             .parse()
             .unwrap();
         assert!((1..=8).contains(&width));
-        let issuer = t.issuer(&src).unwrap();
+        let issuer = tile.issuer(&src).unwrap();
         let mut counters = String::new();
         for (i, panel) in x.groups.chunks(width).enumerate() {
             let expected: Vec<Vec<Vec<u16>>> = panel
@@ -362,7 +340,7 @@ fn issue(x: &Fixture) {
         }
         fs::write(x.dir.join("products.txt"), counters).unwrap();
     }
-    let groups = x.cohorts(id);
+    let groups = x.cohorts(tile);
     let mut contexts = Vec::new();
     let mut digests = Vec::new();
     for (g, c) in x.groups.iter().zip(&groups) {
@@ -394,7 +372,7 @@ fn issue(x: &Fixture) {
     let old_us = start.elapsed().as_micros();
     let salts = fresh();
     let start = Instant::now();
-    let new = t
+    let new = tile
         .prove_opening(&[&groups], &backend, &src, salts, &limits)
         .unwrap();
     let new_us = start.elapsed().as_micros();
@@ -414,22 +392,14 @@ fn issue(x: &Fixture) {
 }
 
 #[cfg(not(feature = "proving"))]
-fn verify(x: &Fixture, id: [u8; 64], catalog_pin: [u8; 64]) {
+fn verify(x: &Fixture, tile: &RegisteredTile<'_>) {
     use oboro::public_bf16_projection::ReplyClaims;
     let limits = WireLimits::default();
-    let descriptor = fs::read(x.dir.join("anchor.obpa")).unwrap();
-    assert_eq!(sha512(&descriptor), id);
-    let a = Bf16ProjectionAnchor::decode(&descriptor, &limits).unwrap();
-    let mut expected = x.prior.clone();
-    assert_ne!(a.root, expected.root);
-    expected.root = a.root;
-    assert_eq!(expected.encode(&limits).unwrap(), descriptor);
-    let catalog = fs::read(x.dir.join("norms.obnx")).unwrap();
-    let tile = RegisteredTile::single(&a, &catalog_pin, &catalog, &limits).unwrap();
+    let a = &x.anchor;
     let old = fs::read(x.dir.join("original.obpo")).unwrap();
     let new = fs::read(x.dir.join("sliced.obxo")).unwrap();
     let start = Instant::now();
-    let sliced = x.cohorts(id);
+    let sliced = x.cohorts(tile);
     let diagonals: Vec<_> = x
         .groups
         .iter()
@@ -476,20 +446,26 @@ fn verify(x: &Fixture, id: [u8; 64], catalog_pin: [u8; 64]) {
         bad[at] ^= 1;
         reject(&bad);
     }
-    let mut changed = x.cohorts(id);
+    let mut changed = x.cohorts(tile);
     let last = changed.last_mut().unwrap();
     let mut altered = last.frame.to_vec();
     *altered.last_mut().unwrap() ^= 1;
     last.frame = &altered;
     assert!(tile.verify_opening(&[&changed], &new, &limits).is_err());
-    let mut changed = x.cohorts(id);
+    let mut changed = x.cohorts(tile);
     changed.last_mut().unwrap().context.request_sha512[0] ^= 1;
     assert!(tile.verify_opening(&[&changed], &new, &limits).is_err());
-    let mut rejected = 6;
+    let mut moved = x.cohorts(tile);
+    moved[0].context.source_slot ^= 1;
+    assert!(tile.verify_opening(&[&moved], &new, &limits).is_err());
+    let mut moved = x.cohorts(tile);
+    moved[0].context.output_row_offset ^= 1;
+    assert!(tile.verify_opening(&[&moved], &new, &limits).is_err());
+    let mut rejected = 8;
     if sliced.len() > 1 {
         assert_eq!(sliced.len(), 32);
         assert_eq!(sliced[31].activations.len(), 31);
-        let mut swapped = x.cohorts(id);
+        let mut swapped = x.cohorts(tile);
         swapped.swap(0, 30);
         assert!(tile.verify_opening(&[&swapped], &new, &limits).is_err());
         assert!(tile
@@ -515,17 +491,39 @@ fn main() {
         Some((flag, rest)) if flag == "--reply" => (None, rest),
         _ => (Some(Path::new("diagonal-scope/replay")), argv.as_slice()),
     };
-    assert_eq!(args.len(),if cfg!(feature="proving"){4}else{6},
-        "expected prior registry SHA-512, slot, offset, fresh directory and (receiver only) independently pinned OBPA and OBNX hashes");
+    assert_eq!(
+        args.len(),
+        if cfg!(feature = "proving") { 8 } else { 7 },
+        "expected REGISTRY REGISTRY_PIN CATALOG CATALOG_PIN SLOT OFFSET OUT and (issuer only) SALTS"
+    );
+    let limits = WireLimits::default();
+    let registry = ModelRegistry::decode(
+        &public_files::read_bounded(Path::new(&args[0]), MAX_REGISTRY_BYTES).unwrap(),
+        sha512_pin::parse_digest(&args[1]).unwrap(),
+    )
+    .unwrap();
+    let catalog = public_files::read_bounded(
+        Path::new(&args[2]),
+        limits.max_obm_bytes.min(limits.max_obp_bytes),
+    )
+    .unwrap();
+    let pin = sha512_pin::parse_digest(&args[3]).unwrap();
+    let tiles = RegisteredTile::from_registry(&registry, &pin, &catalog, &limits).unwrap();
+    let slot: u32 = args[4].parse().unwrap();
+    let offset: u32 = args[5].parse().unwrap();
+    let tile = tiles
+        .iter()
+        .find(|t| t.location() == (registry.digest(), slot, offset))
+        .unwrap();
     let x = Fixture::load(
-        pin(&args[0]),
-        args[1].parse().unwrap(),
-        args[2].parse().unwrap(),
-        PathBuf::from(&args[3]),
+        &registry,
+        slot as usize,
+        offset as usize,
+        PathBuf::from(&args[6]),
         claims,
     );
     #[cfg(feature = "proving")]
-    issue(&x);
+    issue(&x, tile, Path::new(&args[7]));
     #[cfg(not(feature = "proving"))]
-    verify(&x, pin(&args[4]), pin(&args[5]));
+    verify(&x, tile);
 }
