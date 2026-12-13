@@ -1,6 +1,10 @@
 # OBORO-RFC-0021 · Public BF16 input slices
 
-**Proposed experiment.** Preserve the public, exact, single-rounding BF16
+**Standalone experiment.** The [eight-tile measurement](../measurements/obpc-input-slices.md)
+checks complete openings and reports the costs of both issuance
+and verification. Session proofs still use their original format.
+
+Preserve the public, exact, single-rounding BF16
 statement and the registered radix-128 weight matrix. Replace the list of
 diagonal coefficients with a few bounded dot products per output. A
 [ten-frame CPU experiment](https://github.com/AbdelStark/oboro/blob/7778826630dfca21cd23eb7c4851da09e5378f9d/docs/measurements/obpc-input-slices-cpu.json)
