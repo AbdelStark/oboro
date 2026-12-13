@@ -516,7 +516,16 @@
         "words_sha512": "63218920e931408cacb2920000de8b52360f1da51eb5b681c6b65dc1d56ac4f822c7ec98a2e3ea63422859e2ad97266034af88a0766cf5457db2cd88b0a33bbd"
       }
     ],
-    "cross_replay": "Verify each pair of job 2104 with its registered pins. Repeat with the independently salted ARM registry and its matching catalog. The foreign rejection refers to that second attempt."
+    "cross_replay": "Verify each pair of job 2104 with its registered pins. Repeat with the independently salted ARM registry and its matching catalog. The foreign rejection refers to that second attempt, which fails first on OBPO.",
+    "isolated_obxo_replay": {
+      "method": "Run the ARM verifier on all eight tile pairs from each registration and check every output digest. Keep the matching OBPO, pins, files and request fixed. Replace only OBXO with its counterpart from the other registration and run the receiver again.",
+      "accepted_pairs": 16,
+      "standard_mutations_rejected": 160,
+      "arm_pin_obxo_substitutions_rejected": 8,
+      "xeon_pin_obxo_substitutions_rejected": 8,
+      "error": "OBR-WIRE-009",
+      "source": "For each slot and offset pair, take the two obxo_sha512 fields in full_reply.pairs and job 2104 pairs."
+    }
   },
   "byte_accounting": "Count each frame and its opening once. Exclude both registration files, fixture inputs and metadata. Opening sizes vary with fresh salts.",
   "clocks": "Process times include file I/O and receiver mutations. The two verify_us timers include decoding and exclude mutations. Prefix times sum across processes except elapsed_ns. Registration and enrollment precede issuance."

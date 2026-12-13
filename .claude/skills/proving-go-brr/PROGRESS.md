@@ -2726,7 +2726,10 @@ All predicted counts held. The original, freshly enrolled ARM
 and H100-host registries had 1,008 distinct projection roots.
 All 1,947 triples were identical. The two fresh registrations
 had different complete catalog pins. The ARM verifier rejected
-all eight H100-host pairs under the alternate registration.
+all eight H100-host pairs at the diagonal check under the
+alternate registration. In a separate test the receiver kept
+a valid diagonal proof fixed and rejected all 16 substitutions
+of just the sliced proof across the two registrations.
 Each issuer also rejected one changed salt file. Each receiver
 rejected five changes to registry or catalog inputs.
 

@@ -147,9 +147,15 @@ every bound from the raw BF16 integers. They also checked both
 opening formats at every tile on the first 32 positions. Across the
 eight complete traces, fresh ARM and H100-host registrations agreed
 on all 31,688,448 output words and the 95 retries. The registrations
-had distinct roots. The ARM receiver accepted the H100-host proofs
-under their own registration and rejected them under the ARM one.
-Fresh salts change the queries and can change opening lengths.
+had distinct roots. The ARM receiver accepted the H100-host pairs
+under their own registration. Using the ARM pins and files instead
+failed at the diagonal opening, before the slice check.
+
+To test slices separately, the ARM receiver checked all eight pairs
+under each registration, then held the valid diagonal opening and
+the two pins fixed and replaced only the slice opening. It rejected
+all 16 swaps. Fresh salts change the queries and can change opening
+lengths.
 
 The 336 prefix pairs reproduced all 48,144,384 words in order
 and rejected 2,688 mutations. For these short prefixes the claims
