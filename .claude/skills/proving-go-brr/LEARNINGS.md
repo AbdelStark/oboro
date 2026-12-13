@@ -934,6 +934,12 @@ avoid rederiving its signed inputs during the opening.
   follow every auxiliary element. Both early-draw controls
   succeed with authentic openings of a registered matrix.
 
+- Darwin lacks pthread barriers and the Linux `io_uring`
+  headers. Use `scripts/tests/cuda_host.py` for repeated block
+  barriers and driver staging in host tests. Keep the unmodified
+  Linux driver in the Linux compile test. Removing an unused
+  host-only intrinsic stub keeps Apple Clang's warnings enabled.
+
 - RFC 0022 can compute its auxiliary message with one pass over
   the signed i32 coefficients whose bits are clear in the mask.
   Save these cells and the frame digest as each cohort is issued.

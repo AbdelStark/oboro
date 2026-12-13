@@ -99,10 +99,7 @@ def compile_surrogate(td):
     sc._prepare_headers(sc.KERNELS_DIR, td)
     (td / "cuda.h").write_text(gkr.CUDA_H)
     cpp = sc.HARNESS_CPP + gkr.EXECUTE_CPP + EXECUTE_CPP
-    if sys.platform == "darwin":
-        cpp = gkr.DARWIN_BARRIERS + cpp
-        shutil.copyfile(arena.DRIVER_C, td / "driver.c")
-        (td / "direct_io.h").write_text("")
+    arena.driver_source(td)
     (td / "cta.cpp").write_text(cpp)
     (td / "bridge.c").write_text(
         "#define _GNU_SOURCE\n#define cuLaunchKernel mock_launch\n"

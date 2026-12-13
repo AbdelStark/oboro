@@ -119,42 +119,14 @@ int step(uint32_t n, uint32_t layer, uint32_t round, uint32_t op,
 """
 
 
-DARWIN_BARRIERS = r"""
-#include <condition_variable>
-#include <mutex>
-struct pthread_barrier_t {
-    std::mutex mutex;
-    std::condition_variable cv;
-    unsigned waiting = 0, size = 0, epoch = 0;
-};
-static void pthread_barrier_init(pthread_barrier_t *b, void *, unsigned n) { b->size = n; }
-static void pthread_barrier_wait(pthread_barrier_t *b) {
-    std::unique_lock<std::mutex> lock(b->mutex);
-    const unsigned epoch = b->epoch;
-    if (++b->waiting == b->size) {
-        ++b->epoch;
-        b->waiting = 0;
-        lock.unlock();
-        b->cv.notify_all();
-    } else {
-        b->cv.wait(lock, [&]{ return b->epoch != epoch; });
-    }
-}
-static void pthread_barrier_destroy(pthread_barrier_t *) {}
-"""
-
-
 def compile_surrogate(td):
     sc._prepare_headers(sc.KERNELS_DIR, td)
     (td / "cuda.h").write_text(CUDA_H)
     cpp = sc.HARNESS_CPP + EXECUTE_CPP
     cxx_flags = ["-std=c++17"]
     if sys.platform == "darwin":
-        # Darwin lacks pthread barriers and the unrelated Linux io_uring API.
-        cpp = DARWIN_BARRIERS + cpp
         cxx_flags.append("-Wno-unused-function")
-        shutil.copyfile(arena.DRIVER_C, td / "driver.c")
-        (td / "direct_io.h").write_text("")
+    arena.driver_source(td)
     (td / "cta.cpp").write_text(cpp)
     (td / "bridge.c").write_text(
         "#define _GNU_SOURCE\n#define cuLaunchKernel mock_launch\n"

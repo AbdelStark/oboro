@@ -26,9 +26,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
+if __package__:
+    from .cuda_host import BARRIERS, DRIVER_C, driver_source
+else:
+    from cuda_host import BARRIERS, DRIVER_C, driver_source
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 KERNELS_DIR = REPO_ROOT / "crates/oboro-cuda-sys/kernels"
-DRIVER_C = REPO_ROOT / "crates/oboro-cuda-sys/src/driver.c"
 M31_PRIME = (1 << 31) - 1
 
 
@@ -56,7 +60,7 @@ def _ref_gemm(lanes, weights, k, rows, width, stride):
     return out
 
 
-GEMV_HARNESS_CPP = r'''
+GEMV_HARNESS_CPP = BARRIERS + r'''
 #include <atomic>
 #include <cstdint>
 #include <cstdlib>
@@ -103,10 +107,6 @@ static inline unsigned __brev(unsigned x) {
     unsigned r = 0u;
     for (int i = 0; i < 32; ++i) r = (r << 1) | ((x >> i) & 1u);
     return r;
-}
-
-static inline int __clzll(long long x) {
-    return x == 0 ? 64 : __builtin_clzll(static_cast<unsigned long long>(x));
 }
 
 template <typename T, typename U>
@@ -1324,7 +1324,7 @@ CUresult cuLaunchKernel(CUfunction, unsigned, unsigned, unsigned, unsigned, unsi
                 [cc, "-std=gnu11", "-O2", "-Wall", "-Wextra", "-Werror",
                  "-DOBORO_TARGET_SM_MAJOR=9", "-DOBORO_TARGET_SM_MINOR=0",
                  "-I", str(td), "-I", str(DRIVER_C.parent),
-                 str(DRIVER_C), str(main_c), str(libcuda_so),
+                 str(driver_source(td)), str(main_c), str(libcuda_so),
                  f"-Wl,-rpath,{td}", "-ldl", "-o", str(exe)],
                 capture_output=True, text=True, check=False,
             )
