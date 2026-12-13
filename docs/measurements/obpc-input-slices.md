@@ -265,3 +265,44 @@ Restarting coefficients at one in each chunk would let the errors
 cancel. The test checks the original proof and an attempt to issue
 a new one. It also checks the digest of a proof from the original
 serial code under fixed test salts.
+
+## Building the issuer's factors once
+
+The issuer used to select group widths, discard the signed digits
+and reconstruct them from the input. It now saves each group before
+advancing the signed quotient. A cached low word suffices for the
+digit, but the carry needs the entire quotient. The receiver still
+derives every factor and bound from the activation and the pinned
+catalog. Ambiguous outputs still require complete diagonals.
+
+[Job 2113](obpc-input-slices-plan-h100-2113.json) ran A B B A on
+one H100 and 15 logical CPUs. These are medians of two observations
+per build over the eight complete tiles. To repeat the run, use
+the example above with `cuda,simd-sha512` for the issuer and
+`verifier-only,parallel-reply,simd-sha512` for the receiver. Set
+`OBORO_SLICE_COHORTS=8`. Keep the same enrollment through all
+four runs and write each pair of fresh proofs to a new directory.
+
+| Time for eight tiles | A · separate passes | B · single pass |
+| --- | ---: | ---: |
+| Slice issuance | 9.875 s | 8.116 s |
+| Of which, byte product calls | 2.195 s | 2.065 s |
+| Of which, remaining work | 7.679 s | 6.051 s |
+| Slice opening | 13.265 s | 13.228 s |
+| Slice verification | 3.850 s | 3.849 s |
+| Whole issuer processes, including both formats | 49.609 s | 47.670 s |
+
+Issuance fell by **17.81%**. The two comparisons gave 17.06%
+and 18.55%. The unchanged product calls took 0.130 s less on
+average. Excluding them, the saving was 1.629 s, or 21.21%.
+The [M4 probe](obpc-input-slices-plan-cpu.json) times only schedule
+selection and factor construction. It checked all 1,192,468,480
+signed factors. Neither test runs a full generation session.
+
+All four issuances matched the same 256 frames byte for byte,
+including 95 retries. Independent receivers on the H100 host and
+on ARM verified all 32 pairs and rejected 320 mutations each.
+The ARM receiver also rejected 16 slices opened under another
+registration. In `nc30_22`, changing the signed pair (−32767, 1)
+to (32769, 0) preserves the integer dot and BF16 result. The
+opening still rejects the change.

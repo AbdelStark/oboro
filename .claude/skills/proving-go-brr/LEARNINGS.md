@@ -858,3 +858,13 @@ An interleaved comparison against ordinary growth gave 2.505 s
 versus 2.523 s. That small difference did not warrant extra
 capacity for short schedules. The checked-in issuer grows one
 group at a time and frees rejected factors before fallback.
+
+### 2026-12-13 · Separate byte product timing from the issuer
+
+Saving the factors changed no byte lanes, backend calls or
+retries on the eight full traces. The unchanged product calls
+still differed by 0.130 s between paired means. Subtract their
+host times on each run before comparing the work around them.
+The measured saving there was 1.629 s. Selection accounts for
+only part of the proof. The public sliced opening still took
+13.23 s against 2.21 s for the complete-diagonal opening on B.

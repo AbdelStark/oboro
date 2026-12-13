@@ -2869,3 +2869,31 @@ while preserving both the integer dot and the rounded output.
 These CPU times omit products, retries and every proof. Test
 the combined issuer at the same registration and compare each
 frame before drawing conclusions. No session credit.
+
+### 2026-12-13 · Check the complete issuance call on the H100
+
+[Job 2113](../../../docs/measurements/obpc-input-slices-plan-h100-2113.json)
+used fresh registration and 64 distinct openings. Both builds
+ran on h100-sxm-1 with one H100 and 15 logical CPUs in the
+process affinity. All times sum eight public request-00 traces.
+
+| Build | Issue | Outside product calls | Open slices | Verify slices |
+| --- | ---: | ---: | ---: | ---: |
+| 0 · A · 7eaa2e8 | 9.813 s | 7.658 s | 13.287 s | 3.840 s |
+| 1 · B · b8f01c9 | 8.139 s | 6.042 s | 13.236 s | 3.834 s |
+| 2 · B | 8.093 s | 6.059 s | 13.220 s | 3.865 s |
+| 3 · A | 9.936 s | 7.700 s | 13.243 s | 3.860 s |
+
+The 17.81% issuance reduction includes 0.130 s less time in
+unchanged product calls. Outside those calls, the two savings
+were 21.10% and 21.31%. Each run used 313 calls and 95 retries.
+All 256 frames and 31,688,448 outputs agreed in every run.
+The two hosts accepted all 32 pairs and each rejected 320
+mutations. The H100 host also rejected 20 registration and pin
+changes and four salt changes. ARM rejected 16 foreign openings.
+
+The CPU probe met the 20% prediction for plan construction.
+The measured saving across whole issuer processes was 3.91%.
+Opening now takes longer than issuing the slices. Revisit
+how the issuer builds the opening before adding concurrency.
+The public experiment carries no CO-9 or confidential credit.
