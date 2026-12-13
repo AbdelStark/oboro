@@ -197,7 +197,11 @@ fn paired_diagonals_respect_cohort_boundaries_and_partial_tiles() {
         &a.levels[0],
     )
     .unwrap();
-    let xs = [vec![0x4000; 5], vec![0xbf80; 5], vec![0x3f80; 5]];
+    let xs = [
+        vec![0x4000; 5],
+        vec![0xbf80; 5],
+        vec![0x4a00, 0x3f80, 0, 0, 0],
+    ];
     let ys: Vec<_> = xs
         .iter()
         .map(|x| {
@@ -283,6 +287,38 @@ fn paired_diagonals_respect_cohort_boundaries_and_partial_tiles() {
     assert!(grouped.audit(&a, &original[..1], &limits).is_err());
     original.swap(0, 1);
     assert!(grouped.audit(&a, &original, &limits).is_err());
+
+    original.swap(0, 1);
+    // Alter a low digit that neither the grouped frame nor BF16 reveals.
+    let x = &original[1].activations;
+    let mut changed = a
+        .read_cohort_claims(x, &original[1].original, &limits)
+        .unwrap();
+    changed[0][0] += 1;
+    assert_eq!(grouped.frames[1].0[16] & 1, 0);
+    assert_eq!(
+        tile.grouped_claims(x, &changed, &limits).unwrap(),
+        grouped.frames[1].0
+    );
+    assert_eq!(
+        Bf16ProjectionContractions::diagonal_outputs(
+            a.weight_grid,
+            Bf16DigitGrid::from_words(&x[0]).unwrap(),
+            a.k,
+            a.rows,
+            &changed[0],
+        )
+        .unwrap(),
+        ys[2],
+    );
+    original[1].original = a.claims_frame(x, &changed, &limits).unwrap().0;
+    assert_eq!(
+        grouped
+            .audit(&a, &original, &limits)
+            .unwrap_err()
+            .to_string(),
+        "grouped products differ from complete diagonals"
+    );
     inputs[1].expected = &ys[..2];
     assert!(run_grouped(&inputs).is_err());
     assert!(run_grouped(&[]).is_err());
