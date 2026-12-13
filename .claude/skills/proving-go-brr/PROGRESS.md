@@ -1391,3 +1391,14 @@ Next, replay the selected schedules on the 225-slot prefill sample
 using the checked implementation. Compare each endpoint and price
 the schedules, norm catalog and proof overhead independently. The
 protocol remains a CPU experiment. No production decoder has changed.
+
+### 2026-12-13 · Break the plane challenge order deliberately
+
+An adaptive degree-four correction (T−r)T(T−1)(T−2) keeps both the
+sum on three nodes and the old evaluation. In a separate test copy
+with the squeeze moved before absorption, nc30_6 failed at the
+challenge equality assertion. The original implementation changed
+the point and rejected a new opening made for the true evaluation.
+All six nc30 controls passed. Review cleared 8041dc8 for the CPU
+prototype and suggested this added test. The additional round's
+noninteractive security analysis remains open.

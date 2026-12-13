@@ -341,7 +341,7 @@ impl Fold {
             .collect()
     }
 
-    fn reduce(&mut self, message: &[F]) -> Result<(Vec<F>, Vec<F>, F), Reject> {
+    fn plane_point(&mut self, message: &[F]) -> Result<F, Reject> {
         let d = self.inputs.len();
         if message.len() != 2 * d - 1 {
             return Err(Reject::Length);
@@ -355,7 +355,12 @@ impl Fold {
             .tr
             .squeeze_ext(ChallengePhase::Sumcheck, b"plane-point")
             .unwrap();
-        let coeffs = basis(d, r);
+        Ok(r)
+    }
+
+    fn reduce(&mut self, message: &[F]) -> Result<(Vec<F>, Vec<F>, F), Reject> {
+        let r = self.plane_point(message)?;
+        let coeffs = basis(self.inputs.len(), r);
         let mut rows = F::outer_product(&coeffs, &self.hi);
         rows.resize(rows.len().next_power_of_two(), F::ZERO);
         let mut input = interpolate_columns(&self.inputs, &coeffs);
@@ -389,7 +394,7 @@ struct Proof {
 }
 
 fn prove(f: &Fixture, reports: &[Report; POSITIONS], alter_g: bool) -> Proof {
-    let mut state = fold(&f.registry, &f.statements, reports).unwrap();
+    let state = fold(&f.registry, &f.statements, reports).unwrap();
     let mut message = state.message(&f.source.packed);
     let d = f.registry.anchor.weight_grid.len();
     let actual = message[..d].iter().fold(F::ZERO, |s, &v| s + v);
@@ -399,6 +404,10 @@ fn prove(f: &Fixture, reports: &[Report; POSITIONS], alter_g: bool) -> Proof {
         message[0] += state.value - actual + F::ONE;
         message[1] -= F::ONE;
     }
+    open_for_message(f, state, message, alter_g)
+}
+
+fn open_for_message(f: &Fixture, mut state: Fold, message: Vec<F>, alter_g: bool) -> Proof {
     let (rows, columns, y) = state.reduce(&message).unwrap();
     let mut folded = vec![F::ZERO; columns.len()];
     for (row, &w) in f.source.packed.chunks_exact(columns.len()).zip(&rows) {
@@ -558,5 +567,33 @@ fn nc30_5_cannot_substitute_a_complete_diagonal_mode() {
     assert_eq!(
         verify(&f.registry, &f.statements, &changed, &proof),
         Err(Reject::Arithmetic)
+    );
+}
+
+#[test]
+fn nc30_6_adaptive_plane_polynomial_cannot_keep_a_presampled_challenge() {
+    let f = fixture(3);
+    let bind = || fold(&f.registry, &f.statements, &f.reports).unwrap();
+    let mut state = bind();
+    let original = state.message(&f.source.packed);
+    let r = state.plane_point(&original).unwrap();
+    // With d=3 the four roots are legal. The correction preserves
+    // G(0), G(1), G(2) and the evaluation at the already known point.
+    let mut forged = original.clone();
+    for (i, y) in forged.iter_mut().enumerate() {
+        let t = F::from_i64(i as i64);
+        *y += (t - r) * t * (t - F::ONE) * (t - F::from_i64(2));
+    }
+    assert_eq!(forged[..3], original[..3]);
+    assert_ne!(forged, original);
+    let evaluate = |point, values: &[F]| F::dot(&basis(values.len(), point), values);
+    assert_eq!(evaluate(r, &forged), evaluate(r, &original));
+    let fresh = bind().plane_point(&forged).unwrap();
+    assert_ne!(fresh, r, "the plane point must bind the entire polynomial");
+    assert_ne!(evaluate(fresh, &forged), evaluate(fresh, &original));
+    let proof = open_for_message(&f, bind(), forged, true);
+    assert_eq!(
+        verify(&f.registry, &f.statements, &f.reports, &proof),
+        Err(Reject::Opening)
     );
 }
