@@ -1438,3 +1438,23 @@ hide the difference in wall time. Predict at least a 3% reduction
 in median GPU-seconds per reply on this host. Compare verification
 cost as well. A failed gate invalidates that arm.
 DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · First two verified sessions of job 2062
+
+| Source | Digit packing CPU-s | Encoding CPU-s | All issuer counters CPU-s | Prove (s) | GPU-s per reply | Receiver (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2556424 | 22.4 | 59.4 | 175.29 | 113.91 | 22.78 | 409.49 |
+| 24ed795 | 8.9 | 51.1 | 155.95 | 111.87 | 22.37 | 409.56 |
+
+[Individual measurements](../../../docs/measurements/llama31-8b-h100-obpc-2062.json)
+report CPU counters per reply and both elapsed clocks per session.
+All 53,760 frames and 163,680 block records matched. Every one of
+the 336 opening hashes changed. Both receivers rejected all seven
+mutations. Both builds passed 170 negative controls.
+
+Summed issuer counters fell 11.0% in this pair. Only 2.04 s
+separated the complete prove clocks. The interval between generation
+and issuance alone varied by 3.61 s, from 11.12 s to 7.51 s.
+Keep the second pair in reverse order before making any claim
+about elapsed time. The device packing experiments occupy the
+middle four sessions of the allocation.
