@@ -1604,3 +1604,28 @@ The selector worked on these 32 prefill positions. The next question
 is whether the proof cost can be amortized over many groups under a
 single anchor. Do not extrapolate these data to decode, private
 inference or the full prover clock.
+
+### 2026-12-13 · Fold both output coordinates in the plane message
+
+The sampled public anchors split each plane into 16 or 64 low
+rows per high row. The issuer first runs a high-row GEMV and then
+combines every returned low row over the extension field. For the
+8192 by 4096 tile with six planes that costs 1,572,864 full
+extension multiplications and 96 MiB of returned field elements.
+Removing that term alone leaves the matrix scan and the second,
+challenged GEMV for the opening. The latter must retain its row
+and column layout.
+
+Use the existing checked backend with the tensor product of the
+high and low weights in physical row order. The new reduction
+length is at most 8,192. Compare every coordinate to the split
+method on padded shapes, full signed bytes and non-base weights.
+Check a deliberate row permutation and require rejection. Do not
+change the transcript, interpolation points or proof format.
+
+Predict at least 20% lower plane-message time on an isolated EPYC
+core for each of the 1024 by 4096, 8192 by 4096 and 2048 by 14336
+shapes, including the GEMV and extrapolation. Use the registered
+dimensions with deterministic synthetic field and weight data.
+Time the same computations in ABBA order with matching output
+digests. Report this as a CPU diagnostic only.
