@@ -868,3 +868,19 @@ host times on each run before comparing the work around them.
 The measured saving there was 1.629 s. Selection accounts for
 only part of the proof. The public sliced opening still took
 13.23 s against 2.21 s for the complete-diagonal opening on B.
+
+### 2026-12-13 · Check the second encoding against its own tree
+
+The [serial profile](../../../docs/measurements/obpc-input-slices-after-plan-cpu.json)
+used the crates from 2dc4a88. It times the whole public slice
+opening. A single opening from a streamed source needs two
+encodings. The paired comparison needs three, since each
+independent transcript selects its own columns after the shared
+tree is built. Count all three in the process clock.
+
+A zero input padding lane makes a changed coefficient invisible
+to every product in nc30_23. Comparing the regenerated column
+with the saved leaf rejects it before proving. An independent
+path check also rejects the regenerated column at the old root.
+A partial last column can disappear in chunks_exact. Derive
+its extent from the tree and check the whole buffer first.
