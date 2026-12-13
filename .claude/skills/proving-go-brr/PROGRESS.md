@@ -3371,3 +3371,32 @@ Host grouping and packing took 3.675 s. Removing all of it
 would still leave 4.279 s against 3.456 s for complete diagonals.
 Before writing another kernel, revisit the full session and
 weigh the cost of sending these claims at all.
+
+### 2026-12-13 · Account for the CPU cost of shorter claims
+
+Job 2142 took 105.76 s for five replies. Reaching ten times
+the historical baseline would require at most 73.625 s. The
+release has 97,336,999,638 B of claims in 99,632,885,760 B.
+Even without generation, keeping all those bytes requires
+1.353 GB/s at tenfold and 13.532 GB/s at hundredfold. These
+are calculated minimum rates. The sampler does not observe
+Ceph bandwidth.
+
+Keep the one-schedule opening for now. Moving to a smaller
+row block would break that opening, and eliminating all the
+work after lane reports would buy just 1.29×. On the eight
+real traces in job 2140, host grouping, packing and retaining
+the missing terms used 3.675 s of 7.955 s. Even a free host
+encoder would buy only 1.86× on those calls and fall short of
+the complete path. The full-session trade depends on CPU
+work, opening costs and actual bytes on disk. Spending four
+times the threads to shorten one host call does not answer it.
+
+Before changing arithmetic, time norm setup, greedy grouping,
+the separate endpoint check, packing, retention and SHA-512
+on one CPU thread across the same 8,184 positions. Predict
+that grouping plus checking the endpoints costs at least half
+of this CPU subtotal. Require every rebuilt frame, signed
+coefficient and BF16 word to match. Use the profile to decide
+which passes can be removed or combined. Leave session
+acceptance, the opening and all limits unchanged.
