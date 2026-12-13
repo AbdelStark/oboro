@@ -6,7 +6,7 @@
 | --- | ---: | ---: | --- |
 | H100 baseline | **147.25** (per reply: issue 82, durability 24.5, pack 18.8, generation 17.5) | 1.0 | job 10116, `docs/measurements/llama31-8b-h100-e2e-baseline.json` |
 | Earlier fastest on h100-sxm-8-0 | **27.65** (generation 9.7, issuance after it 16.8, durability 0.0) | 5.33 | job 10277, `docs/measurements/llama31-8b-h100-e2e-derived-inputs.json` |
-| OBPC v3, ten lanes | **22.78** at 99,633,070,080 bytes for five replies | 6.46 time, 1.59 size | [2062, arm 0](../../../docs/measurements/llama31-8b-h100-obpc-2062.json) |
+| OBPC v3, ten lanes | **22.37** median with grouped host packing, 99.63 GB for five replies | 6.58 time, 1.59 size | [2062, arms 1 and 6](../../../docs/measurements/llama31-8b-h100-obpc-2062.json) |
 | First gated OBRS v6 size | **592.92** at 15,008,491,520 bytes for five replies | 0.248 time, 10.56 size | [2042, arm 0](../../../docs/measurements/llama31-8b-h100-windowed-release-2042.json) |
 | Windowed OBRS v6, 11 lanes | **108.28** at 15,008,573,440 bytes for five replies | 1.36 time, 10.56 size | [2060, arm 1](../../../docs/measurements/llama31-8b-h100-public-session.md) |
 | Target | **1.47** | 100 | |
@@ -1309,3 +1309,173 @@ a local baseline. The failed run supplies no comparable prove time.
 Encoding and digit preparation used 81.8 of 175.3 summed
 worker CPU-seconds per reply. Check how much of this cost lies on
 the critical path by timing the complete session again.
+
+### 2026-12-12 · Pack the exact activation planes once per slice
+
+Job 2042.55 on the first layer took 2.61 of the 19.16 timed worker
+CPU-seconds preparing biased radix-128 digits. Deleting the step
+completely could save at most 13.6% of that subtotal, or 1.16×.
+Test the existing grid arithmetic on seven slot-1 projection inputs
+over all 1,023 positions of request 00, including K = 4,096 and
+K = 14,336. The archived capture matches the session SHA-512.
+Measure only packing into padded signed planes plus the unit lane.
+
+Compare explicit inlining of the existing checked pair, direct normal
+exponent arithmetic, and a table independent of the prompt. Reuse
+the scalar oracle for irregular words. Keep the existing API and
+reject overflows and nonfinite inputs. Predict at least a 2× speedup
+for the packing stage with identical bytes. Require direct comparisons
+of subnormals, signed zeros, powers of two, extremal signs, invalid
+inputs, ragged widths, all finite words and the final all-ones lane.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Exact activation packing on two CPUs
+
+| [b20a0df](../../../docs/measurements/bf16-digit-planes-real-captures.json) | Checked scalar | Table | Ratio |
+| --- | ---: | ---: | ---: |
+| EPYC-Milan, one pinned thread | 414.31 ms | 190.89 ms | 2.17× |
+| M4 Max, one thread | 190.89 ms | 50.44 ms | 3.78× |
+
+- The 2× prediction held in all eight ABBA blocks on both hosts.
+  Each observation covered 50,282,496 input words and compared
+  247,255,040 output bytes. The table stores one plane and shift per
+  exponent. Single-plane, irregular and nonfinite cases still use
+  the checked digit pair.
+- The inline and full-word alternatives lost. Keep the two-byte
+  table entries, which beat precomputed byte offsets on the EPYC.
+  This is a CPU surrogate. Verify the complete output digest together
+  with the packed writer and require new opening checks.
+
+### 2026-12-12 · Locate the cost of the published diagonals
+
+Before the full 2042 comparison, measure the original public OBPC v3
+path for the same ten first-layer tiles as the windowed probes. Use
+the 5,115 captured positions. Build all 1,600 group frames twice and
+require identical digests. Preserve one complete group for a private
+local timing fixture. A cold codec can be costly even when storage is
+fast. Predict that encoding takes over a quarter of worker CPU time.
+If so, test a faster algorithm preserving every byte and the strict
+decoder. Avoid format or statement changes. These partial archives
+cannot score CO-9. DerivedRoofline,
+measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Carry complete bytes through OBPC packing
+
+Step 2042.55 on the first layer put 6.29 of 19.16 measured worker
+CPU-seconds into canonical claims encoding. Perfect elimination could
+cut that CPU subtotal by 32.8%, at most 1.49×. Escaped Rice accounts
+for 17,795,540 of 19,118,643 payload bytes in group zero. The low
+bit writer emits just one value per pending-word update above 14 bits.
+Common widths of 15 to 18 could instead pack three values per update.
+Test one shared fixed and low bit writer for those and other widths.
+Predict a reduction of at least 8% in isolated encoding time. Require
+every frame byte to match and check padding and tail boundaries,
+including all widths through 32 and all block lengths through 256.
+This is a codec-only experiment. DerivedRoofline,
+measured_hardware_claims_permitted=false.
+
+| Preflight | Measured | Check |
+| --- | --- | --- |
+| 2042.55, OBPC, 41e1b79 then 506485e, 10 tiles per arm | 13.77 s and 13.56 s, of which encoding took 6.30 and 6.29 worker CPU-seconds. | Same 1,600 frame digests. Partial only, **unverified**. |
+| Grouped writes, alternating trials of group zero, 10 frames | AMD EPYC-Milan 37.39 → 35.56 ms. M4 Max 23.23 → 21.16 ms. | Every frame re-encoded and strictly decoded. All 8,481 combinations of count 0–256 and width 0–32 also match bit by bit. CPU only. |
+
+The grouped writer missed the 8% reduction on AMD, but removed the
+second bit writer. On that host six diagnostic passes over the same
+frames took 42.60 ms in the no-escape Rice unary loop. Of the 32,943
+Rice blocks per pass, 24,658 contain no escapes. Group their unary
+codes in fours. At most 4 × 8 bits per group plus 7 pending bits fit
+in a u64. Predict at least a 10% total encoding cut versus the original
+writer. DerivedRoofline, measured_hardware_claims_permitted=false.
+
+- First grouped Rice trial. Six timed runs at each end on the M4 Max
+  and five on EPYC-Milan. The complete writer took about 19 ms versus
+  23 ms on the Mac and 32 ms versus 36 ms on Linux. Exact replay of all
+  ten original frames. CPU only. Repeat under a balanced schedule
+  before using any median.
+- Of 49,432 blocks in the first cohort, 5,729 are zero. Six passes
+  spent 15.68 ms of instrumented time preparing only those blocks.
+  Skip histogram work on these. Predict under 31 ms per cohort on
+  EPYC-Milan and less than 10% gain over grouped Rice. Require the
+  canonical v1 fallback at the exact byte budget on all-zero data.
+  DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-12 · Exact OBPC v3 writer, host results
+
+| Comparison, ten real request-00 frames | Median encode | Median decode |
+| --- | --- | --- |
+| 15ad914 to 4561124, EPYC-Milan, separate binaries | −12.77% | +4.32% |
+| Same host, one executable | −15.60% | −1.80% |
+| M4 Max, separate binaries | −18.97% | +0.12% |
+| Same Mac, one executable | −18.58% | +0.98% |
+
+- [Trial sequence and fixture](../../../docs/measurements/obpc-v3-real-claims-codec.json).
+  The bare writer missed 31 ms in the separate Linux measurement
+  (31.51 ms). The unchanged decoder moved in opposite directions on
+  Linux, so infer no decode speedup. The complete writer exceeded the
+  10% prediction on both hosts.
+- Each host matched 104,120,604 additional signed values, 22,764
+  matrices and 18,176 early stops. Seven focused tests, independent
+  review, the full Linux suite and three NumPy tests passed.
+  **Unverified** for end-to-end proving. Keep the 15ad914 control
+  and require all 53,760 OBPC frames to match on the next device run.
+
+### 2026-12-12 · Full OBPC comparison after the compact-budget repair
+
+Use the five-request slot and ten lanes. Compare 2556424 against the
+same source plus the new activation packer and claim writer. Run
+A, B, B, A in one H100 allocation. Require the exact SHA-512 over all
+53,760 original OBPC v3 frames. Record generation inside the prove
+clock, registration separately, independent verification, new salts,
+all seven mutations and every device check for every arm.
+
+Job 2042 arm 1 failed honest replay. Its worker counters still
+identify 293.13 s encoding and 112.18 s preparing digits out of
+874.20 s summed CPU time. Together they account for 46.36% of that
+subtotal. Deleting both could improve that subtotal by at most
+1.86×. The calibrated CPU ratios suggest a 12.15% reduction in
+worker CPU time if other costs hold. Concurrency and storage may
+hide the difference in wall time. Predict at least a 3% reduction
+in median GPU-seconds per reply on this host. Compare verification
+cost as well. A failed gate invalidates that arm.
+DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · First two verified sessions of job 2062
+
+| Source | Digit packing CPU-s | Encoding CPU-s | All issuer counters CPU-s | Prove (s) | GPU-s per reply | Receiver (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2556424 | 22.4 | 59.4 | 175.29 | 113.91 | 22.78 | 409.49 |
+| 24ed795 | 8.9 | 51.1 | 155.95 | 111.87 | 22.37 | 409.56 |
+
+[Individual measurements](../../../docs/measurements/llama31-8b-h100-obpc-2062.json)
+report CPU counters per reply and both elapsed clocks per session.
+All 53,760 frames and 163,680 block records matched. Every one of
+the 336 opening hashes changed. Both receivers rejected all seven
+mutations. Both builds passed 170 negative controls.
+
+Summed issuer counters fell 11.0% in this pair. Only 2.04 s
+separated the complete prove clocks. The interval between generation
+and issuance alone varied by 3.61 s, from 11.12 s to 7.51 s.
+Keep the second pair in reverse order before making any claim
+about elapsed time. The device packing experiments occupy the
+middle four sessions of the allocation.
+
+### 2026-12-13 · Check the second host packing pair in reverse order
+
+| Variant and revision | Arms | Packing CPU-s per reply | All counters CPU-s per reply | Prove (s) | GPU-s per reply | Receiver (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original packing (2556424) | 0, 7 | 113.19 | 175.14 | 114.41 | 22.88 | 409.67 |
+| Grouped host packing (24ed795) | 1, 6 | 92.45 | 155.23 | 111.86 | 22.37 | 408.63 |
+
+Each row is the median of two [full sessions](../../../docs/measurements/llama31-8b-h100-public-session.md#packing-costs-across-paired-runs).
+With grouped packing the digit preparation counter fell 60.21%
+and encoding fell 14.07%. All timed issuer CPU counters fell
+11.37%, close to the 12.15% estimate. Every position, reply
+token and claim digest matched, 336 openings were fresh per
+arm, and each receiver rejected seven mutations.
+
+The whole prove clock fell by 2.04 s and 3.06 s in the two
+comparisons. The median fell by 2.23%, below the 3% forecast.
+Preparation alone ranged from 7.51 to 12.79 s. The data support
+lower CPU work on both runs. Two observations per revision do
+not resolve the effect on elapsed time. Keep preparation and
+durability on the clock for the next comparisons.
