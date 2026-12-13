@@ -1460,3 +1460,25 @@ Pin **C to a9fcea3** for the predeclared comparison. This supersedes
 2b613d6 for the full release. The layer measurements retain their
 original commits. The scheduling, predictions and rejection
 requirements are unchanged.
+
+### 2026-12-13 · First device-packed session on h100-sxm-1
+
+| Job 2062 | Packing CPU-s per reply | Issuer counters CPU-s per reply | Prove (s) | GPU-s per reply | Verify (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| B, arm 1, 24ed795 | 92.945 | 155.947 | 111.87 | 22.37 | 409.56 |
+| C, arm 2, a9fcea3 | 51.123 | 115.518 | 110.16 | 22.03 | 408.77 |
+
+Charge digit packing, device sums, copies and host encoding together.
+The encoder moves into the device counter. These counters dropped
+45.0% while elapsed proving fell 1.53%. That misses the 10% forecast
+in this direction. Wait for arms 5 and 6 before drawing a conclusion.
+
+C spent 88.20 s registering. The prove clock includes 39.16 s of
+generation, 5.82 s preparing requests and embeddings, 64.19 s after
+the pins and 0.99 s finalizing storage. The sampled maximum was
+67,185 MiB over 40 samples. The 99,632,650,240-byte session passed
+independent verification. All 336 openings were fresh. All 53,760
+claims, 5,115 position results and 163,680 block records matched.
+All seven mutations failed. The 24 generator cases, 171 negative
+controls, seven resident checks and 12 other device tests passed.
+Public BF16 only. The 386.16 bits refer to the interactive bound.

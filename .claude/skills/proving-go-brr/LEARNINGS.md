@@ -465,3 +465,13 @@ diagnostic variable collision in 2060.1 correctly failed closed.
   descriptor per position. At the exact raw admission limit, decline
   packing and let the ordinary plan try. In tests, a live-budget
   reservation affects every handle to that GPU in the same process.
+
+### 2026-12-13 · Charge the whole publication interval
+
+A final sync of 0.99 s can conceal an earlier wait. On job 2062 arm 2,
+the one-second samples show less than two CPU-seconds of progress
+during the last 23 seconds. Node-wide dirty memory fell by about
+23 GB over that interval. Background fsync joins the timed issuer.
+The data are consistent with a storage bottleneck. They cannot
+attribute Ceph traffic to a process. Compare complete prove clocks
+and retain the worker counters for separate attribution.
