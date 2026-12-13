@@ -3,6 +3,8 @@
 //! Pass --grouped on both sides to replay complete diagonal products
 //! into RFC 0022 claims, then prove and verify both openings. Only
 //! the issuer writes the 32 .obdc frames and grouped.obdo.
+//! The grouped line reports packing microseconds starting from decoded
+//! diagonal products and the number of retained i32 coefficient bytes.
 //! On the issuer, --diagonals-first or --slices-first in place of --reply
 //! reissues both formats in that order for every panel and both openings.
 //! diagonals.txt records slice_setup_us on the first line. Each subsequent
@@ -311,11 +313,15 @@ fn issue(
     // The shorter oracle corpus may use a different schedule.
     let mut digests = Vec::new();
     if x.grouped {
+        let mut pack_us = 0;
         for (i, g) in x.groups.iter_mut().enumerate() {
             let full = a.read_cohort_claims(&g.activations, &g.original, &limits)?;
+            let start = Instant::now();
             g.alternative = tile.grouped_claims(&g.activations, &full, &limits)?;
+            pack_us += start.elapsed().as_micros();
             fs::write(x.dir.join(format!("{i:02}.obdc")), &g.alternative)?;
         }
+        println!("grouped {pack_us} 0");
     } else if x.groups.len() == 32 {
         use oboro::ir::native_fp::Bf16ProjectionContractions;
         use oboro::public_bf16_projection::slices::CohortInputs;
