@@ -560,3 +560,12 @@ Lagrange coefficients evaluated at integer nodes belong to M31.
 The random point generally requires Ext16. Testing equality to the
 embedded first limb before scaling handles both cases, even when
 the only nonzero limb is the last one.
+
+### 2026-12-13 · Compare the opening and frame together
+
+For one 32-position group on each of 336 tiles, oracle-sized frames
+shrank 38.24%. The original openings accounted for 78.22% of the
+combined bytes. After adding one real opening per frame the saving
+was 8.34%. Reuse one opening across genuinely distinct positions
+to study amortization. Check each group against the old session,
+including the final short group, before using that comparison.

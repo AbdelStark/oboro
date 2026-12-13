@@ -1724,3 +1724,25 @@ plus opening bytes. Predict at most 5% second contractions and no
 net increase in byte products on decode positions alone as well.
 This CPU experiment omits the rest of the model. It cannot certify
 a session, speed, privacy or a new soundness level.
+
+### 2026-12-13 · Check both public openings on all 336 prefill tiles
+
+| Sample | OBPC plus OBPO bytes | OBPX plus OBXO bytes | Reduction |
+| --- | ---: | ---: | ---: |
+| Four pilot tiles | 33,512,423 | 30,527,637 | 8.91% |
+| Remaining 332 | 2,781,094,938 | 2,549,420,680 | 8.33% |
+| All 336 | 2,814,607,361 | 2,579,948,317 | 8.34% |
+
+Every tile shrank in the [paired opening experiment](../../../docs/measurements/obpc-input-slices-openings-cpu.json).
+The remaining tiles fell inside the 7–12% forecast. Each verifier
+checked all 48,144,384 words and rejected six substitutions or
+mutations per pair. A second verifier-only build at a8f959f
+repeated the 336 checks without access to the checkpoint. All
+eleven Linux steps passed, including Rust 1.80.
+
+The oracle schedule uses exact outputs to size slices. Each
+standalone opening covers just 32 prefill positions. The next
+comparison uses the input-only selector over distinct groups to
+measure how the result changes with the number of positions.
+These are public CPU byte counts. The production session and the
+noninteractive security analysis remain open.
