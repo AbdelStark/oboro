@@ -513,3 +513,11 @@ It takes an exclusive stop value. A caller with no raw retry and
 a 32 MiB inclusive cap must pass cap + 1 and still check the final
 length. A Raw26 block with two rows exercises equality on the wire
 and restored budgets simultaneously.
+
+### Keep the proof denominator explicit
+
+On one 32-position prefill group the opening alone occupied roughly
+4–8 MB per tile. The same source can cover up to 5,120 positions
+in one joint proof. Count the number of openings actually issued.
+Never multiply a single group's total receipt size by the number
+of groups when an opening covers the full session.

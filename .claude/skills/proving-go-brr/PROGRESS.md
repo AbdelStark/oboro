@@ -1494,3 +1494,25 @@ Review also confirmed the padded arithmetic and integer limits.
 Rust 1.80 treated a constant used only in an anonymous assertion
 as unused. Check the same 15-group limit at the accumulation site.
 All ten nc30 controls passed on 1.80 and 1.95.
+
+### 2026-12-13 · Check the actual openings on four public tiles
+
+Re-enroll K, Gate and Down in layer zero and the short final output
+tile with fresh salted roots. Open each original and sliced frame
+under the same new source. A separate verifier-only binary reproduced
+all 532,480 output words in the archived reports and rejected 24 of
+24 substitutions or changes across the four pairs.
+
+The gate projection saved 11.638% including the opening, below the
+20% prediction. Across all four pairs, claims plus openings shrank
+from 33,512,423 to 30,527,637 bytes (8.907%). These are standalone
+proofs over 32 positions. Their fixed cost dominates. The full
+session would share a single opening across all 5,115 positions.
+The new issuer also reads the claims again and folds the source
+twice. The unpaired CPU clocks do not show a speed win.
+
+Now complete the same differential on the other 332 tiles. Expect
+7–12% fewer bytes including standalone openings, with unchanged
+word digests on all 336 tiles. This tests complete tile proofs,
+not the assembled session. Retain the five-request performance
+gate before any proposal to change the served format.
