@@ -505,3 +505,11 @@ in one tile. Even a signed −32,768 times a full field limb has
 magnitude below 2^46. Summing these products limb by limb in i64
 before reduction is exact. A regression checks both signed extremes
 against field arithmetic over the maximum count.
+
+### An exact fit is valid for OBPX
+
+The OBPC encoder stops once the packed length reaches the raw size.
+It takes an exclusive stop value. A caller with no raw retry and
+a 32 MiB inclusive cap must pass cap + 1 and still check the final
+length. A Raw26 block with two rows exercises equality on the wire
+and restored budgets simultaneously.

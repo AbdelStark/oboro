@@ -314,3 +314,58 @@ fn one_cohort_can_mix_balanced_and_complete_positions() {
     }];
     assert!(tile.verify_opening(&[&c], &proof, &limits).is_err());
 }
+
+#[test]
+fn nc30_10_one_raw_block_fits_the_exact_restored_and_transmitted_caps() {
+    // Two honest coefficients need Raw26 (one tag and seven data
+    // bytes). Their packed length equals their two-i32 restored size.
+    let mut f = fixture(1);
+    let weights = [0x42feu16; 16];
+    let a = &mut f.registry.anchor;
+    a.weight_grid = Bf16DigitGrid::from_words(&weights).unwrap();
+    a.rows = 2;
+    a.k = 8;
+    a.low_output_bits = 0;
+    a.levels[0].log_rows = 1;
+    a.levels[0].log_cols = 3;
+    a.levels[1].log_rows = 1;
+    a.raw_sha512 = sha512(
+        &weights
+            .iter()
+            .flat_map(|x| x.to_le_bytes())
+            .collect::<Vec<_>>(),
+    );
+    // This standalone descriptor is used only for the codec boundary.
+    // No claim about its root is made and no opening is supplied.
+    f.registry.norms = PlaneNorm::from_tile(a.weight_grid, &weights, 8).unwrap();
+    let tile = tile(&f);
+    let mut input = vec![0xc700; 8];
+    input[7] = 0x3f80;
+    let inputs = [input];
+    let sums = [127 * (-32768 * 7 + 1); 2];
+    let report = [PositionClaims {
+        cut: 0,
+        widths: &[16],
+        sums: &sums,
+    }];
+    let exact = WireLimits {
+        max_obp_bytes: 27,
+        ..WireLimits::default()
+    };
+    let small = WireLimits {
+        max_obp_bytes: 26,
+        ..exact
+    };
+    let frame = tile
+        .encode_claims(&inputs, &report, &WireLimits::default())
+        .unwrap();
+    assert_eq!(frame.len(), 27);
+    assert_eq!(frame[19], 26);
+    assert_eq!(
+        tile.unverified_outputs(&inputs, &frame, &exact).unwrap(),
+        [vec![bf16_dot(&weights[..8], &inputs[0]).unwrap().bits; 2]]
+    );
+    assert!(tile.unverified_outputs(&inputs, &frame, &small).is_err());
+    assert!(tile.encode_claims(&inputs, &report, &small).is_err());
+    assert_eq!(tile.encode_claims(&inputs, &report, &exact).unwrap(), frame);
+}

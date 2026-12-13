@@ -155,6 +155,9 @@ impl RegisteredTile<'_> {
                         transcript.squeeze_ext(ChallengePhase::Sumcheck, b"position")?
                     };
                     let groups = plan.groups().len();
+                    if !(1..=MAX_GROUPS).contains(&groups) {
+                        return Err(invalid("slice group count exceeds the signed fold budget"));
+                    }
                     let (v, _) = joint::fold_rows_with_max(&alpha, sums, groups);
                     for (group, sum) in plan.groups().zip(v) {
                         value += scalar * sum;

@@ -1479,3 +1479,18 @@ registration and the selection oracle. Predict at least 20% fewer
 combined bytes on a gate projection after adding openings to the
 claims. Small key tiles could save less because of fixed proof
 costs. A paired public CPU check cannot establish a CO-9 gain.
+
+### 2026-12-13 · Admit an exact-fit frame
+
+Independent review found a mismatch at the inclusive limit. Two
+honest −29,130,625 coefficients occupy eight bytes both as Raw26
+and as restored i32. At a 27-byte cap the writer rejected the
+frame with OBR-WIRE-009 and the reader accepted it. The nc30_10
+regression now accepts 27 and rejects 26 on both paths. Only the
+OBPX call translates its inclusive limit to the codec's exclusive
+stop. The original strict-shorter rule for OBPC is intact.
+
+Review also confirmed the padded arithmetic and integer limits.
+Rust 1.80 treated a constant used only in an anonymous assertion
+as unused. Check the same 15-group limit at the accumulation site.
+All ten nc30 controls passed on 1.80 and 1.95.

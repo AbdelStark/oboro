@@ -283,7 +283,9 @@ impl RegisteredTile<'_> {
             check_size(out.len() + 2 + position.widths.len(), cap)?;
             out.extend([position.cut, position.widths.len() as u8]);
             out.extend(position.widths);
-            if !packed::write(&mut out, position.sums, plan.groups().len(), cap) {
+            // The OBPC codec stops on equality for its raw fallback.
+            // OBPX accepts a frame exactly at its (at most 32 MiB) limit.
+            if !packed::write(&mut out, position.sums, plan.groups().len(), cap + 1) {
                 return Err(invalid("encoded slice frame exceeds limit"));
             }
         }
