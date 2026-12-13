@@ -3567,3 +3567,31 @@ session score. Even a free host encoder still leaves 4.253 s
 for the raw products and grouped opening against 3.482 s
 to issue and open complete diagonals. Revisit the auxiliary
 fold and transfer before further work on that encoder.
+
+### 2026-12-13 · Price the effect of one hard-to-round row
+
+The [32-row experiment](../../../docs/measurements/obpc-grouped-blocks-cpu.json)
+cut complete claim bytes by 39.75% across eight full traces.
+The values already cost 267.1 MB including masks and framing.
+Job 2145 still spent 7.237 s issuing and opening the whole-tile
+version. Eliminating its extra 1.030 s of opening time alone
+would give at most 1.17× on that trace. The present opening
+also needs the same schedule for every row of a position.
+
+Before building a different reduction, measure the value of
+choosing the cut separately for every row. At each position
+group rows that share a mask and charge the full mask list,
+the index of each row's mask and all signed values. Try the
+same encoding on contiguous blocks of 32 and 8 rows. Use the
+existing OBPC integer codec for both indices and values.
+Recover the original order, check every integer and both
+rounding endpoints. Hold the registered tile norms fixed.
+
+Predict at least 50% fewer claim bytes than complete diagonals
+and at least 15% fewer than the earlier contiguous 32-row
+layout on each sample. Reproduce the 336-tile prefix and the
+eight overlapping full traces. Check the original frames
+and BF16 output digests. These are CPU size diagnostics only.
+Grant the candidates free openings for this comparison and
+do not count the result as a release or a speed measurement.
+A new proof has to authenticate the row-dependent masks.
