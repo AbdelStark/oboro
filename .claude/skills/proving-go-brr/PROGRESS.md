@@ -3169,3 +3169,35 @@ exclude creation of the products and packing. Do not change
 the session. First test whether retaining only free coordinates
 during issuance removes the extra projection and the second
 claim pass at an acceptable memory cost.
+
+### 2026-12-13 · Retain only the auxiliary columns during a public tile
+
+On the eight traces at 1b32332, generating a grouped opening
+took 15.472 CPU wall seconds against 5.364 for complete diagonals.
+After issuing OBDC, the prover no longer has the omitted and
+merged diagonals needed to compute 649 field elements. It rereads
+the frames, repeats the rounding checks, folds all transmitted
+sums and projects the registered weights a second time.
+
+Keep exactly those 32-bit cells that do not start a group, in
+row order at each position. Charge the allocation, fill and
+frame digest to issuance. After binding every cohort, fold the
+retained values with the existing row and position coefficients.
+Release them after computing the auxiliary message. Leave the
+bytes, verifier and root barriers unchanged. The resulting
+opening must match the old one with fixed test-only salts.
+Corrupt retained coordinates without changing a public claim
+and require rejection after a fresh registered opening.
+
+The eight traces would need 636,460,032 bytes in total, at most
+172,130,304 B for one tile. For 5 × 1,023 positions and 8,192
+rows, the worst case is 14 retained columns or 2,346,516,480 B
+per tile before metadata. This is a storage trade-off. Do not
+carry all 336 tiles across early generation.
+
+Predict at least 30% less time for grouping, hashing and opening
+on the same eight CPU traces. Run both issuers from the same
+verified diagonal products, use fresh openings, check all 256
+frames and output digests and compare peak memory. A win here
+still needs a device comparison with complete diagonals including
+D2H and host packing before any public session decision.
