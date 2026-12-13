@@ -5,6 +5,35 @@ use super::*;
 use oboro_ir::native_fp::{input_slices::SliceSchedule, NativeFpError};
 use oboro_prover::native_projection::Bf16DigitSource;
 
+/// A registered tile keeps either its whole codeword or just the
+/// coefficients and tree needed to re-encode after the root barrier.
+#[derive(Clone, Copy)]
+pub enum SliceSource<'a> {
+    Materialized(&'a Bf16DigitSource),
+    Streamed(&'a Bf16ResidentSource),
+}
+
+impl<'a> From<&'a Bf16DigitSource> for SliceSource<'a> {
+    fn from(source: &'a Bf16DigitSource) -> Self {
+        Self::Materialized(source)
+    }
+}
+
+impl<'a> From<&'a Bf16ResidentSource> for SliceSource<'a> {
+    fn from(source: &'a Bf16ResidentSource) -> Self {
+        Self::Streamed(source)
+    }
+}
+
+impl<'a> SliceSource<'a> {
+    pub(super) fn parts(self) -> (&'a [i8], &'a SaltedMerkleTree512) {
+        match self {
+            Self::Materialized(s) => (&s.packed, &s.tree),
+            Self::Streamed(s) => (&s.packed, &s.tree),
+        }
+    }
+}
+
 /// A prepared public source. The root check here selects the right tree.
 /// The verifier still checks the opening against the registered root.
 pub struct SliceIssuer<'a> {
@@ -33,13 +62,14 @@ impl RegisteredTile<'_> {
     /// Check the packed extent and digit domain once before issuing cohorts.
     pub fn issuer<'a>(
         &'a self,
-        source: &'a Bf16DigitSource,
+        source: impl Into<SliceSource<'a>>,
     ) -> Result<SliceIssuer<'a>, OboroError> {
+        let (packed, tree) = source.into().parts();
         let a = self.anchor;
         let size = a.rows.next_power_of_two() * a.k.next_power_of_two();
-        if source.tree.root() != a.root
-            || source.packed.len() != size * a.weight_grid.len().next_power_of_two()
-            || source.packed.contains(&i8::MIN)
+        if tree.root() != a.root
+            || packed.len() != size * a.weight_grid.len().next_power_of_two()
+            || packed.contains(&i8::MIN)
         {
             return Err(invalid("wrong registered slice planes"));
         }
@@ -51,10 +81,7 @@ impl RegisteredTile<'_> {
         );
         oboro_core::check_integer_span(2 * 127 * 255 * MAX_NATIVE_DOT_LEN as i128)
             .map_err(|_| invalid("slice product exceeds the integer span"))?;
-        Ok(SliceIssuer {
-            tile: self,
-            packed: &source.packed,
-        })
+        Ok(SliceIssuer { tile: self, packed })
     }
 }
 

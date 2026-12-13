@@ -409,11 +409,11 @@ impl RegisteredTile<'_> {
     /// fresh independent successor salts. The caller supplies the same
     /// public cohort frames that the receiver will consume.
     #[cfg(feature = "proving")]
-    pub fn prove_opening(
+    pub fn prove_opening<'a>(
         &self,
         replies: &[&[Cohort<'_>]],
         backend: &dyn GpuKernelBackend,
-        source: &oboro_prover::native_projection::Bf16DigitSource,
+        source: impl Into<SliceSource<'a>>,
         successor_salts: Vec<Vec<[u8; 64]>>,
         limits: &WireLimits,
     ) -> Result<Vec<u8>, OboroError> {
@@ -427,20 +427,22 @@ impl RegisteredTile<'_> {
             ..limits
         };
         let layout = a.validate_portable_compact(&nested)?;
-        if source.tree.root() != a.root {
+        let source = source.into();
+        let (packed, tree) = source.parts();
+        if tree.root() != a.root {
             return Err(invalid("wrong registered slice source"));
         }
         let (state, _) = self.fold(replies, &limits)?;
-        let message = state.message(&source.packed, backend)?;
+        let message = state.message(packed, backend)?;
         let prepared = state.reduce(&message)?;
-        let proof = prepared.open(
-            a,
-            backend,
-            &source.packed,
-            &source.tree,
-            &source.columns,
-            successor_salts,
-        )?;
+        let proof = match source {
+            SliceSource::Materialized(s) => {
+                prepared.open(a, backend, packed, tree, &s.columns, successor_salts)
+            }
+            SliceSource::Streamed(s) => {
+                prepared.open_selected(a, backend, packed, tree, &(s, backend), successor_salts)
+            }
+        }?;
         for v in message {
             out.extend(v.to_le_bytes());
         }

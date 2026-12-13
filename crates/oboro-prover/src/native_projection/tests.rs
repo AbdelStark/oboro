@@ -3,6 +3,33 @@ use oboro_cuda::CpuReferenceGpuBackend;
 use oboro_ir::native_fp::bf16_dot;
 use oboro_pcs::{CircleFftPlan, LigeritoLevelSpec, SaltedMerkleTree512};
 
+struct WrongColumnLength(usize);
+
+impl GpuKernelBackend for WrongColumnLength {
+    fn tensor_core_split_gemv_ext12(
+        &self,
+        _: &[oboro_core::Ext12M31],
+        _: &[i8],
+        _: usize,
+    ) -> Result<Vec<oboro_core::Ext12M31>, CudaError> {
+        unreachable!()
+    }
+
+    fn lazy_dot_m31(&self, _: &[M31], _: &[M31]) -> M31 {
+        unreachable!()
+    }
+
+    fn circle_source_columns(
+        &self,
+        _: &[i8],
+        _: usize,
+        _: usize,
+        _: &[usize],
+    ) -> Result<Vec<M31>, CudaError> {
+        Ok(vec![M31::ZERO; self.0])
+    }
+}
+
 fn check_digit_source(backend: &dyn GpuKernelBackend) {
     let grid = Bf16DigitGrid::from_descriptor(-7, 3).unwrap();
     let raw = [
@@ -51,7 +78,8 @@ fn check_digit_source(backend: &dyn GpuKernelBackend) {
     // count are refused.
     let planes = Bf16ResidentSource::planes(&raw, 3, grid, &spec).unwrap();
     assert_eq!(planes, expected);
-    let kept = Bf16ResidentSource::from_planes(backend, planes, &spec, 42, salts.clone()).unwrap();
+    let mut kept =
+        Bf16ResidentSource::from_planes(backend, planes, &spec, 42, salts.clone()).unwrap();
     assert_eq!(kept.tree.root(), reference.root());
     assert!(
         Bf16ResidentSource::from_planes(backend, vec![0; 63], &spec, 42, salts.clone()).is_err()
@@ -70,6 +98,11 @@ fn check_digit_source(backend: &dyn GpuKernelBackend) {
         asked.map(|i| reference_columns[i].clone())
     );
     assert!(resident.columns(backend, &[16]).is_err());
+    for length in [7, 9, 16] {
+        assert!(resident.columns(&WrongColumnLength(length), &[0]).is_err());
+    }
+    kept.packed.truncate(56);
+    assert!(kept.columns(backend, &[0]).is_err());
     for (i, col) in reference_columns.iter().enumerate() {
         SaltedMerkleTree512::verify_opening(
             &reference.root(),
