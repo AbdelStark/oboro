@@ -53,7 +53,10 @@ reveals public values and has a conditional interactive error bound.
 
 ## Reproduce the comparison
 
-Use Rust 1.95 and the [build and registration instructions](obpc-input-slices.md#run-the-current-comparison).
+Use the comparison at
+[1b32332](https://github.com/AbdelStark/oboro/tree/1b32332cf0c0bca87f219f8cfd9d5756f32f5ed7)
+with Rust 1.95 and the [build and registration instructions](obpc-input-slices.md#run-the-current-comparison).
+Later issuers may compute the same grouped proof from retained products.
 Set `RUSTFLAGS="-C target-cpu=native -C overflow-checks=yes"`
 in the environment before building. Use `--grouped` on both
 sides. The fixture needs only the complete `.obpr` frames.
