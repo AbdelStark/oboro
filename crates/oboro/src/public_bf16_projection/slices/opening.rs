@@ -42,13 +42,27 @@ fn opening_limits(limits: &WireLimits) -> Result<WireLimits, OboroError> {
 const _: () =
     assert!((MAX_SESSION_REPLIES * MAX_REPLY_COHORTS * MAX_POSITIONS * MAX_GROUPS) < 1 << 17);
 
-fn accumulate(inputs: &mut [[i64; 16]], factors: &[i16], weight: F) {
-    debug_assert_eq!(inputs.len(), factors.len());
-    let limbs = weight.to_m31_limbs().map(|x| i64::from(x.value()));
-    for (dst, &digit) in inputs.iter_mut().zip(factors) {
-        if digit != 0 {
-            for (s, &limb) in dst.iter_mut().zip(&limbs) {
-                *s += limb * i64::from(digit);
+type Contribution<'a> = (&'a [i16], [i32; 16]);
+
+// Each canonical field limb is nonnegative and below 2^31.
+fn contribution(factors: &[i16], weight: F) -> Contribution<'_> {
+    (factors, weight.to_m31_limbs().map(|x| x.value() as i32))
+}
+
+fn accumulate(inputs: &mut [[i64; 16]], terms: &[Contribution<'_>]) {
+    const BLOCK: usize = 256;
+    debug_assert!(terms.iter().all(|(f, _)| f.len() == inputs.len()));
+    // Keep at most 32 KiB of accumulators live across the group loop.
+    for (i, dst) in inputs.chunks_mut(BLOCK).enumerate() {
+        let start = i * BLOCK;
+        let end = start + dst.len();
+        for (factors, limbs) in terms {
+            for (row, &digit) in dst.iter_mut().zip(&factors[start..end]) {
+                if digit != 0 {
+                    for (s, &limb) in row.iter_mut().zip(limbs) {
+                        *s += i64::from(limb) * i64::from(digit);
+                    }
+                }
             }
         }
     }
@@ -159,11 +173,13 @@ impl RegisteredTile<'_> {
                         return Err(invalid("slice group count exceeds the signed fold budget"));
                     }
                     let (v, _) = joint::fold_rows_with_max(&alpha, sums, groups);
-                    for (group, sum) in plan.groups().zip(v) {
+                    let mut terms: [Contribution<'_>; MAX_GROUPS] = [(&[], [0; 16]); MAX_GROUPS];
+                    for (term, (group, sum)) in terms.iter_mut().zip(plan.groups().zip(v)) {
                         value += scalar * sum;
-                        accumulate(&mut accumulators, group, scalar);
+                        *term = contribution(group, scalar);
                         scalar *= z;
                     }
+                    accumulate(&mut accumulators, &terms[..groups]);
                     cohort.push(words);
                     Ok(())
                 })?;
@@ -442,13 +458,50 @@ mod tests {
     }
 
     #[test]
+    fn blocked_fold_keeps_signed_carries_and_partial_rows() {
+        for len in [1, 255, 256, 257, 511, 512, 513] {
+            let digits = [i16::MIN, -91, 0, 9, i16::MAX];
+            let factors: Vec<Vec<_>> = (0..MAX_GROUPS)
+                .map(|g| (0..len).map(|j| digits[(j + g) % digits.len()]).collect())
+                .collect();
+            let terms: Vec<_> = factors
+                .iter()
+                .enumerate()
+                .map(|(g, src)| {
+                    let weight = F::from_m31_limbs(std::array::from_fn(|i| {
+                        M31::from_i64(-1 - (g * 16 + i) as i64)
+                    }));
+                    contribution(src, weight)
+                })
+                .collect();
+            for n in [1, 4, 8, MAX_GROUPS] {
+                let mut actual = vec![[1i64; 16]; len];
+                accumulate(&mut actual, &terms[..n]);
+                for (j, row) in actual.iter().enumerate() {
+                    for (i, &limb) in row.iter().enumerate() {
+                        let expected = 1 + factors[..n]
+                            .iter()
+                            .enumerate()
+                            .map(|(g, src)| {
+                                i64::from(src[j])
+                                    * (i64::from(oboro_core::M31_PRIME) - 1 - (g * 16 + i) as i64)
+                            })
+                            .sum::<i64>();
+                        assert_eq!(limb, expected);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn longest_signed_fold_matches_a_field_product() {
         let n = MAX_SESSION_REPLIES * MAX_REPLY_COHORTS * MAX_POSITIONS * MAX_GROUPS;
         let scalar = F::from_m31_limbs([M31::from_i64(-1); 16]);
         let factors = [i16::MIN, -1, 0, 1, i16::MAX];
         let mut v = [[0i64; 16]; 5];
         for _ in 0..n {
-            accumulate(&mut v, &factors, scalar);
+            accumulate(&mut v, &[contribution(&factors, scalar)]);
         }
         for (&terms, &digit) in v.iter().zip(&factors) {
             let expected = scalar * F::from_i64(i64::from(digit)) * F::from_i64(n as i64);
