@@ -845,3 +845,14 @@ With eight cohorts, the first positions of chunks of size three
 are 0, 3 and 6. A control on 0 and 4 alone misses a reset on a
 three-worker host. Removing the intervening fourth cohort places
 the opposing error at 3. The second test case caught the reset.
+
+### 2026-12-13 · Directory visibility precedes durability
+
+The staged directory is private. A failure during a background
+pass or a final part sync prevents the publication rename.
+A parent sync can fail after that rename, leaving `parts/`
+visible to the caller. Propagate the error. The adapter and
+measurement harness require successful return before consuming
+the files. Hosted replay requires the separate release record.
+Tests cover the first part stalling, the last part failing and
+the parent directory failing after rename.

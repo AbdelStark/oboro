@@ -2829,3 +2829,24 @@ If the storage probe cannot distinguish the two paths, avoid
 extra workers in production. Focus instead on omitting bytes.
 The probe cannot establish session performance. The conditional
 savings are DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · Check a fixed writeback pass
+
+[CPU job 2114](../../../docs/measurements/llama31-8b-archive-sync-cpu-2114.json)
+used fresh private stages with 161 equal-sized synthetic files,
+5,402,263,552 bytes per pass. The one-worker and eight-worker
+versions both checked every byte after the same publication
+barrier. Both reported a missing final part.
+
+| Workers | Write, sweep and publish | Sweep only |
+| --- | ---: | ---: |
+| 1 | 6.809 s | 6.260 s |
+| 8 | 5.002 s | 4.604 s |
+
+The 26.54% saving exceeds the 20% threshold for the probe.
+This trial wrote all parts before the timed sweep. In a real
+session issuers can append to a file while it is being synced.
+Use the four complete sessions in job 2115 to measure that
+overlap. The control is the tree of 6c2a234 at 7eaa2e8.
+The candidate d13b1d2 uses the same final publication barrier.
+Neither elapsed time above enters the session scoreboard.
