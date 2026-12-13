@@ -475,3 +475,12 @@ during the last 23 seconds. Node-wide dirty memory fell by about
 The data are consistent with a storage bottleneck. They cannot
 attribute Ceph traffic to a process. Compare complete prove clocks
 and retain the worker counters for separate attribution.
+
+### 2026-12-13 · Charge synchronized writes through the end
+
+On the second device-packed session, issuance after the request
+pins took 41.28 s and final synchronization took 25.80 s. On the
+first, the same intervals took 64.19 s and 0.99 s. Ending the
+clock at issuance would exaggerate both the absolute gain and its
+variation. Compare the entire prove clock and show CPU counters
+separately.

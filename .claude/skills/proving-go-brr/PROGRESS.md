@@ -1482,3 +1482,25 @@ claims, 5,115 position results and 163,680 block records matched.
 All seven mutations failed. The 24 generator cases, 171 negative
 controls, seven resident checks and 12 other device tests passed.
 Public BF16 only. The 386.16 bits refer to the interactive bound.
+
+### 2026-12-13 · Repeat device packing in the reverse order
+
+| Variant and revision | Arms | Packing CPU-s per reply | All counters CPU-s per reply | Prove (s) | GPU-s per reply | Receiver (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Grouped host packing (24ed795) | 1, 6 | 92.45 | 155.23 | 111.86 | 22.37 | 408.63 |
+| Device packing (a9fcea3) | 2, 5 | 51.25 | 115.81 | 109.53 | 21.91 | 407.95 |
+
+These are medians of two observations per revision in H100 job
+2062. The receiver clock covers all five replies. B and C both
+passed the original claims pin, the position and token checks, all
+seven corruptions and all release tests on both runs. Every one
+of the 336 opening hashes changed from run to run.
+
+The packing counters fell 44.56%, and all timed issuer CPU counters
+fell 25.39%. Those are consistent savings across both orders. The
+prove clock fell 1.71 s in the forward comparison and 2.95 s in
+reverse. The median fell only 2.08%, missing the 10% prediction.
+The preparation interval alone shrank by 4.07 s while the final
+storage wait grew by 6.90 s. These two pairs cannot isolate a
+wall-time gain from device encoding. Retain the CPU result and
+keep the durability barrier in the headline clock.
