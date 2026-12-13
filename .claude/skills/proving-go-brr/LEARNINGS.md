@@ -432,6 +432,32 @@ require the claims pin and replay all mutations on the new bytes.
   same kernel lost to 512. The 256-thread prefill kernel still shares
   four heads. The host simulator uses one OS thread per CUDA lane.
 
+- Job 2060 on `h100-sxm-1` used 15 logical CPUs and one H100. Six to
+  eleven issuer lanes increased summed worker CPU time from 346.7
+  to 381.5 s per reply while prove time fell from 125.98 to 108.28
+  GPU-s per reply. Keep the two clocks separate. Rounding accounted
+  for 43.6% of the worker counters at eleven lanes. The CPU receiver
+  took 502.60 s for five replies, close to the 541.38 s prove time.
+  The paired results and reproduction commands are in the
+  [windowed run notes](../../../docs/measurements/llama31-8b-h100-public-session.md).
+
+- A compact Q44 segment can expand beyond its entire enclosing wire
+  body. Preflight compressed data against the actual remaining bytes.
+  Check restored columns and frontier against the caller's full cap
+  minus the envelope, including earlier payloads. Apply both limits
+  before allocation and during issuance. A minimum for a complete
+  frontier also overcharges a compact proof with omitted siblings.
+  Job 2058 verifies the old 99,632,721,920 bytes with the first fix.
+  It cannot supply a missing proving-stage clock for job 2042 arm 1.
+
+- Job 2062 arm 0 used 97,336,999,638 OBPC v3 bytes in
+  99,633,070,080 released bytes (97.7%). The receiver
+  reported 194,673,999,276 claims bytes because it reads the
+  same frames twice. The released bytes count them once. The proof
+  is larger than the windowed release and the producer can overlap
+  prompt claims with generation. Compare like formats and keep the
+  exact 53,760-frame pin for same-format experiments.
+
 ### 2026-12-12 · Normal BF16 input planes
 
 A normal BF16 significand shifted by at most six fits in fourteen
