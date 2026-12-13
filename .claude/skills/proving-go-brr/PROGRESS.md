@@ -3595,3 +3595,23 @@ and BF16 output digests. These are CPU size diagnostics only.
 Grant the candidates free openings for this comparison and
 do not count the result as a release or a speed measurement.
 A new proof has to authenticate the row-dependent masks.
+
+#### Recover row order after packing equal masks together
+
+| Date | CPU sample at 12e43c3 | Saving vs complete claims | Saving vs contiguous 32-row groups |
+| --- | --- | ---: | ---: |
+| 2026-12-13 | [336 tiles, first cohort](../../../docs/measurements/obpc-grouped-rows-cpu.json) | 47.77% | 18.14% |
+| 2026-12-13 | Eight full traces from the same reply | 49.72% | 16.55% |
+
+The indexed one-row layout beat 15% on both comparisons with
+32 rows. Neither comparison with complete diagonals reached
+50%. All 344 prior records and digests matched, including
+the overlapping prefix. Every index, mask, signed sum and
+BF16 word round-tripped. The result excludes proof bytes and
+timing. It has no effect on a session.
+
+Only 2.96 MB of the 222.90 MB on eight traces describes row
+order. A better index cannot remove the remaining 219.95 MB.
+Focus on reducing a row-dependent claim to one matrix opening
+and measure the cost of the new reduction before attempting
+a session.
