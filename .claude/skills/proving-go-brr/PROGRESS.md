@@ -3371,3 +3371,32 @@ Host grouping and packing took 3.675 s. Removing all of it
 would still leave 4.279 s against 3.456 s for complete diagonals.
 Before writing another kernel, revisit the full session and
 weigh the cost of sending these claims at all.
+
+### 2026-12-13 · Check the byte ceiling of local rounding decisions
+
+Job 2140 saved 25.91% of claims plus opening bytes on eight
+traces, at 2.30× the production cost. Its grouped frames use
+315,107,049 bytes against 443,289,010 bytes of complete claims.
+The 2115 session spent a median 21.012 GPU-s per reply with
+eight sync workers. Even if the entire session time scaled
+with the byte count, a 25.91% reduction would still leave
+15.57 GPU-s per reply, above 14.725. This is a conditional
+model only, tagged
+`EvidenceClass::DerivedRoofline { measured_hardware_claims_permitted: false }`.
+
+Before considering another protocol, price the effect of
+requiring every row at a position to use the same grouping.
+Use existing registered tile norms throughout. Consider the
+whole tile and contiguous groups of 256, 128, 64 and 32 rows.
+Select the longest legal suffix groups independently in each
+block, charge the two-byte mask each time and run the actual
+integer codec. Compare every decoded BF16 word with complete
+diagonals. Repeat on the first cohort of all 336 tiles.
+Predict at least 10% fewer claim bytes at 256 rows than at
+whole-tile granularity on both datasets.
+
+This is a CPU byte-count diagnostic. It grants the block
+variants free opening and aggregation work and checks no new
+proof. A different mask per row block breaks the existing
+rank-one opening. Do not assign these bytes to an accepted
+receipt or estimate a measured performance gain from them.
