@@ -275,6 +275,7 @@ pub(crate) fn batch_and_padding() {
                 salts(),
                 &limits,
             )
+            .map_err(Box::new)
         };
         assert_eq!(issue(&src).unwrap(), proof);
         // All arithmetic in the live submatrix stays unchanged.
@@ -315,6 +316,7 @@ pub(crate) fn framing() {
             salts(),
             &limits,
         )
+        .map_err(Box::new)
     };
     let p = cohorts_for(&frames).unwrap();
     let c = cohorts(&f, &tile, &x, &frames);
