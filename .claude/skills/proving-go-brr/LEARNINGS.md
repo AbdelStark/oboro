@@ -564,3 +564,13 @@ up to 33.06 MiB of buffer capacity. AVX2 selects this path only for
 receivers that can delay layer callbacks. Ordinary sources retain
 immediate failure semantics. The full receiver also checks archives,
 openings and projection claims, so measure it separately.
+
+### Keep the CPU receiver comparison independent
+
+Use the identical receipt and change only the receiver binary.
+Check the reference report as bytes before interpreting fields.
+Job 2073 saved 81.59 s on the median native clock and 81.565 s
+on the median adapter clock. The adapter adds about 17 seconds
+on this receipt. Measure both clocks, and count the two reads
+of the claims separately from the archive size. A change to
+the verifier alone cannot improve generation or issuance.

@@ -1753,3 +1753,22 @@ Next, replay the original five-reply compact archives on one node
 in ABBA order. Check the exact native report in each pass and repeat
 all seven mutation checks on the new binary. Keep the 8% full-replay
 prediction. This verifier change earns no CO-9 credit.
+
+### 2026-12-13 · Check the public trace schedule on an archived session
+
+| Receiver, job 2073 | Adapter median | Native median | Accepted | Rejected |
+| --- | ---: | ---: | ---: | ---: |
+| Stream each layer, 67c111c | 415.410 s | 398.255 s | 2/2 | Controls run on B |
+| Four independent hashes, 22ee957 | 333.845 s | 316.665 s | 2/2 | 7/7 |
+
+The [CPU comparison](../../../docs/measurements/llama31-8b-obpc-receiver-2073.json)
+used the same 161 parts in ABBA order with zero GPUs. All four
+reports reproduced all 5,115 positions and 163,680 block records
+from job 2058. The 19.63% wall reduction exceeded the 8% prediction.
+The two pairs saved 80.59 s and 82.54 s. Keep the four-lane
+path for callback-free replay. No prover cost or ladder change.
+
+At 333.845 s the receiver still spends more elapsed time than
+the issuer. Keep reducing the amount of public data both must
+process. Preserve the slower direct audit path for callers that
+can reject a layer before the next projection.

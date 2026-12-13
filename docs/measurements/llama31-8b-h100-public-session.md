@@ -171,6 +171,34 @@ make it hard to attribute small differences in elapsed time to
 packing. Every run reproduced the same claim digest and all
 163,680 block records. All seven mutations failed in each run.
 
+## Verifying the same receipt four times
+
+The public receiver hashes a separate SHA-512 message for each
+layer at each position. The messages include the layer index.
+Both built-in replay sources can collect four messages at a time
+and hash them in parallel. Sources that check an audit after each
+layer still receive it before the next projection.
+
+[Job 2073](llama31-8b-obpc-receiver-2073.json) kept the original
+99,632,721,920-byte diagonal receipt from job 2042, arm 1. The
+[budget correction](llama31-8b-obpc-compact-budget-2058.json)
+was present on both sides. One Xeon host ran both receivers with
+the same 15 logical CPUs and no GPU. The order was A, B, B, A.
+
+| CPU time for five replies | First A | First B | Second B | Second A | Median reduction |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Adapter wall time (s) | 416.57 | 335.98 | 331.71 | 414.25 | 19.63% |
+| Native replay (s) | 399.25 | 318.64 | 314.69 | 397.26 | 20.49% |
+
+The adapter includes native replay. Both adjacent comparisons
+saved over 80 seconds. The four native reports matched the
+50,836,503-byte reference exactly, including all 163,680 block
+records. The new receiver rejected all seven mutations. The
+[smaller CPU experiment](replay-layer-traces-cpu.json) records
+the trace buffer capacity and checks short histories separately.
+These times measure public verification only. The change earns
+no credit on the prover clock.
+
 ## Repeat the comparison
 
 Use the [pinned workload setup](../../scripts/h200/README.md#prepare-the-bundle)
