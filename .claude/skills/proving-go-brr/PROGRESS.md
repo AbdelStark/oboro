@@ -5,7 +5,8 @@
 | | GPU-s/reply | x vs H100 baseline | Source |
 | --- | ---: | ---: | --- |
 | H100 baseline | **147.25** (per reply: issue 82, durability 24.5, pack 18.8, generation 17.5) | 1.0 | job 10116, `docs/measurements/llama31-8b-h100-e2e-baseline.json` |
-| Best gated | **27.65** (generation 9.7, issuance after it 16.8, durability 0.0) | 5.33 | job 10277, `docs/measurements/llama31-8b-h100-e2e-derived-inputs.json` |
+| Earlier fastest on h100-sxm-8-0 | **27.65** (generation 9.7, issuance after it 16.8, durability 0.0) | 5.33 | job 10277, `docs/measurements/llama31-8b-h100-e2e-derived-inputs.json` |
+| OBPC v3, ten lanes | **22.78** at 99,633,070,080 bytes for five replies | 6.46 time, 1.59 size | [2062, arm 0](../../../docs/measurements/llama31-8b-h100-obpc-2062.json) |
 | First gated OBRS v6 size | **592.92** at 15,008,491,520 bytes for five replies | 0.248 time, 10.56 size | [2042, arm 0](../../../docs/measurements/llama31-8b-h100-windowed-release-2042.json) |
 | Windowed OBRS v6, 11 lanes | **108.28** at 15,008,573,440 bytes for five replies | 1.36 time, 10.56 size | [2060, arm 1](../../../docs/measurements/llama31-8b-h100-public-session.md) |
 | Target | **1.47** | 100 | |
@@ -78,12 +79,11 @@ The 10× and 100× time targets remain 14.725 and 1.4725 GPU-s per
 reply. These are public proofs. The confidential entry points stay
 closed.
 
-Compare against the published-diagonal path with the compact Q44
-budget repair. Use ten lanes and the five frozen requests in order.
-Require the same 53,760 OBPC frames, every position, fresh openings,
-receiver acceptance and all rejection gates on every run. Compare
-like formats and time registration separately. Keep the two formats
-separate in the results.
+The repaired OBPC reader passed its fresh five-reply check on
+h100-sxm-1. Compare packing changes to arm 0 of job 2062 at ten
+lanes. Re-run the control in reverse order. Keep the 53,760-frame
+pin, all positions, receiver acceptance and all rejection gates on
+each run. Keep both proof formats separate in the results.
 
 - For the CPU-only release check run
   `python3.12 -B scripts/brr/cpu_session.py MODEL PROMPTS.jsonl NEW_DIR`
@@ -94,8 +94,8 @@ separate in the results.
 **Offline CPU-surrogate swarm Rounds 1 and 2 complete (2026-12-11, `main` `8700be5`, 46 merged PRs: #243–#276 and #278–#289). Resume on GPU node here.**
 
 - **State.**
-  - Best gated GPU rung remains **27.65 GPU-s per reply, 5.33x** (job 10277, commit `970dc15`, iteration 14, rung 5x).
-  - `h100-sxm-8-0` entered the year-long `beta1-shutdown` maintenance reservation on 2026-12-09 17:00 UTC. No GPU node is currently available for end-to-end hardware rungs.
+  - At that handoff, the fastest verified run was **27.65 GPU-s per reply, 5.33x** (job 10277, arm 0 at `dff955c`, iteration 14, rung 5x).
+  - `h100-sxm-8-0` entered the year-long `beta1-shutdown` maintenance reservation on 2026-12-09 17:00 UTC. The later December 12 runs use `h100-sxm-1`.
   - All offline CPU-surrogate measurements are archived in `docs/measurements/swarm-final-cpu-surrogate.json` (Round 1, `8504887`), `docs/measurements/swarm-round2-cpu-surrogate.json` and `docs/measurements/swarm-round2-proof-size-cpu-surrogate.md` (Round 2, `8700be5`). All are `evidence_class: "cpu_host_surrogate"`, `measured_hardware_claims_permitted: false`, `git_dirty: false`.
   - Live counts on `8700be5`: `negative_controls.rs` **155** default / **101** `verifier-only` (`nc1..nc25_3`, all pass); `crates/oboro-cuda-sys` `ptxas::ENTRIES` **38/38**; `formal/finite_checks` **10** tests and `formal/` registry **6**; `scripts/tests` **122** tests across 28 files (OK, 3 skipped).
 - **Landed in Round 2 (PR #278–#289 on `main` `8700be5`):**
@@ -1291,3 +1291,21 @@ extents, including the bytes preceding each proof. The 2,048-row
 control and the deep cap-zero frontier case guard both directions of
 the mismatch. All 11 Linux checks passed in 735 s. Require a fresh
 ten-lane release at 2556424 against the claims pin from this replay.
+
+### 2026-12-13 · Fresh OBPC proof after the compact Q44 repair
+
+| Revision | Job | Register, s | Generation, s | Issue, s | Prove, s | GPU-s/reply | CPU verify, s |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2556424 | [2062, arm 0](../../../docs/measurements/llama31-8b-h100-obpc-2062.json) | 86.73 | 39.81 | 54.75 | 113.91 | 22.78 | 409.49 |
+
+The ten-lane run confirmed the budget repair against all 161 fresh
+archives. Every position, claim frame and block record matched. The
+receiver rejected all seven mutations. The proof took 99,633,070,080
+bytes including the 97,336,999,638 bytes of claims.
+The largest of 41 GPU memory samples was 63,759 MiB.
+
+This is the first accepted measurement of this build. It establishes
+a local baseline. The failed run supplies no comparable prove time.
+Encoding and digit preparation used 81.8 of 175.3 summed
+worker CPU-seconds per reply. Check how much of this cost lies on
+the critical path by timing the complete session again.

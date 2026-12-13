@@ -1,12 +1,19 @@
 # Five public Llama 3.1 8B replies on one H100
 
-The proof for five replies occupied **15.01 GB**. It covered
-all 5,115 positions, including prefill, with one opening per registered
-tile across the five requests. The [full record](llama31-8b-h100-windowed-lanes-2060.json)
+One H100 produced the same five verified replies in two formats.
+[Publishing the projection sums](#publishing-the-diagonals) took
+**22.78 GPU-s per reply** and produced **99.63 GB**. Proving the
+rounding in windows took **108.28 GPU-s per reply** and produced
+**15.01 GB**. Both byte counts cover all five replies.
+
+## Windowed rounding
+
+The windowed proof covered all 5,115 positions, including prefill,
+with one opening per registered tile across the five requests. The [full record](llama31-8b-h100-windowed-lanes-2060.json)
 includes generation, receipt size, independent verification, rejection
 codes and the per-phase worker counters for both runs.
 
-## What changed
+### Issuer concurrency
 
 We ran the same binary twice in job 2060 on `h100-sxm-1`. A lane
 is one issuer process responsible for a contiguous range of
@@ -39,12 +46,12 @@ attention.
 
 The [original H100 run](llama31-8b-h100-e2e-baseline.json) released
 31,691,479,040 bytes **per reply**. Both new sessions fit under one
-tenth of that run's five-reply byte count. The [fastest earlier run](llama31-8b-h100-e2e-derived-inputs.json) took 27.65 GPU-s per
+tenth of that run's five-reply byte count. The [earlier verified run](llama31-8b-h100-e2e-derived-inputs.json) took 27.65 GPU-s per
 reply and released 119,437,465,600 bytes for five. These historical
 comparisons span formats, hosts and storage systems. The smaller
 windowed proof still takes longer to issue.
 
-## What the verifier checked
+### What the verifier checked
 
 The public statement uses Oboro's registered BF16 arithmetic and
 greedy decoding. Each request has 512 prompt tokens and 512 generated
@@ -71,6 +78,46 @@ registry digest and opening byte count changed.
   The receipts expose public data. The concrete post-quantum
   composition and end-to-end privacy arguments remain open. This
   local adapter run carries no hosted benchmark admission.
+
+## Publishing the diagonals
+
+A second way to prove the same public replies sends the integer
+diagonal sums of each projection. The receiver rounds them to BF16
+and checks a joint weight opening. The windowed path above sends
+the BF16 outputs and proves their rounding. These two releases
+carry the same predictions and different evidence.
+
+| One five-reply session | Prove (s) | GPU-s per reply | Bytes for five | CPU verification (s) |
+| --- | ---: | ---: | ---: | ---: |
+| [Published diagonals, ten lanes](llama31-8b-h100-obpc-2062.json) | 113.91 | 22.78 | 99,633,070,080 | 409.49 |
+| [Windowed rounding, eleven lanes](llama31-8b-h100-windowed-lanes-2060.json) | 541.38 | 108.28 | 15,008,573,440 | 502.60 |
+
+The diagonal proof occupied 6.64 times as much space. Producing the
+windowed proof took 4.75 times as long. These are individual runs
+on the same node. Their formats, concurrency and scheduling differ.
+The diagonal issuer starts publishing prompt groups during generation.
+Of the 113.91 s total, generation took 39.81 s, issuance after
+request preparation took 54.75 s and final synchronization took
+8.23 s. The remaining 11.12 s includes preparing the embeddings
+and request files. Registration took another 86.73 s separately.
+
+Job 2062, arm 0 at `2556424`, checked the repair for a
+[rejected honest opening](llama31-8b-obpc-compact-budget-2058.json).
+The receiver had used the compressed length to limit a restored
+segment. It now checks both extents against the caller's budget,
+including the enclosing headers. We exclude the failed run from
+timing comparisons.
+
+All 53,760 OBPC v3 frames matched the digest recorded before the
+repair. They occupied 97,336,999,638 bytes in the archives.
+There were 336 fresh OBPO v5 openings. The independent receiver
+reported 386.16 interactive bits under the binding assumption and
+matched all 163,680 earlier block records. It rejected a changed
+output, a changed registry and a recommitted K weight. It also
+rejected a flipped byte in each of four places, covering an
+embedding, claims in the first and last replies, and an opening.
+Both paths verify public data. Neither establishes confidential
+inference or concrete post-quantum security for the entire session.
 
 ## Repeat the comparison
 
@@ -110,3 +157,15 @@ removes bulk receipts after verification. Both JSON result lines
 must have `gates_pass` set to `true`. Compare the claims digest
 and verified positions on a fresh run. Fresh salts can change the
 opening bytes.
+
+To repeat just the published-diagonal run, use
+`255642456f1b740bfdd4a4db6788cc9e014ff333` for the checkout
+and the commit check above. Use a fresh workspace for this run
+and replace the `ARMS` assignment with the following lines.
+The digest covers ordered claim frames across all five replies.
+Leave room for the 99.63 GB release and copies of the mutated parts.
+
+```bash
+claims=3cc61297e62dd6b40899c385e0b37ac715d572a25aaffcf16ace3b91409c25c6f8cee38805706714e79d9e4d78a94a51eeae8df249e5f8a6a2ddbdf7915a41a9
+export ARMS="--lanes 10 --expected-claims-sha512 $claims"
+```

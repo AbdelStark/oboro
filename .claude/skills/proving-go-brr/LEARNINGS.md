@@ -449,3 +449,11 @@ require the claims pin and replay all mutations on the new bytes.
   frontier also overcharges a compact proof with omitted siblings.
   Job 2058 verifies the old 99,632,721,920 bytes with the first fix.
   It cannot supply a missing proving-stage clock for job 2042 arm 1.
+
+- Job 2062 arm 0 used 97,336,999,638 OBPC v3 bytes in
+  99,633,070,080 released bytes (97.7%). The receiver
+  reported 194,673,999,276 claims bytes because it reads the
+  same frames twice. The released bytes count them once. The proof
+  is larger than the windowed release and the producer can overlap
+  prompt claims with generation. Compare like formats and keep the
+  exact 53,760-frame pin for same-format experiments.
