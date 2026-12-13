@@ -1,0 +1,461 @@
+//! One plane sumcheck and one authenticated compact opening per source.
+//! A batch is an ordered slice of replies, each an ordered slice of cohorts.
+use super::*;
+
+const OPENING: [u8; 4] = *b"OBXO";
+const EXT_BYTES: usize = 64;
+const MAX_GROUPS: usize = 2 * MAX_PLANES - 1;
+
+/// Caller-authorized context and inputs for one public cohort.
+/// Request digests must cover the reply and group position.
+pub struct Cohort<'a> {
+    pub context: PublicProjectionContext,
+    pub activations: &'a [Vec<u16>],
+    pub frame: &'a [u8],
+}
+
+/// BF16 outputs in reply, cohort, position, row order.
+pub type TileOutputs = Vec<Vec<Vec<Vec<u16>>>>;
+
+struct Fold {
+    transcript: Transcript512,
+    lo: Vec<F>,
+    hi: Vec<F>,
+    inputs: Vec<Vec<F>>,
+    value: F,
+}
+
+fn opening_limits(limits: &WireLimits) -> Result<WireLimits, OboroError> {
+    // Reserve one separate single-round sumcheck before admitting
+    // any recursive blocks. Each nested block has its own round cap.
+    if limits.max_sumcheck_rounds == 0 || limits.max_sumcheck_blocks == 0 {
+        return Err(invalid("plane sumcheck exceeds limits"));
+    }
+    Ok(WireLimits {
+        max_sumcheck_blocks: limits.max_sumcheck_blocks - 1,
+        ..*limits
+    })
+}
+
+// At most 5 × 32 × 32 × 15 products per component, each strictly
+// below 2^46 in magnitude. Reduction at the end is exact in i64.
+const _: () =
+    assert!((MAX_SESSION_REPLIES * MAX_REPLY_COHORTS * MAX_POSITIONS * MAX_GROUPS) < 1 << 17);
+
+fn accumulate(inputs: &mut [[i64; 16]], factors: &[i16], weight: F) {
+    debug_assert_eq!(inputs.len(), factors.len());
+    let limbs = weight.to_m31_limbs().map(|x| i64::from(x.value()));
+    for (dst, &digit) in inputs.iter_mut().zip(factors) {
+        if digit != 0 {
+            for (s, &limb) in dst.iter_mut().zip(&limbs) {
+                *s += limb * i64::from(digit);
+            }
+        }
+    }
+}
+
+impl RegisteredTile<'_> {
+    fn absorb(
+        &self,
+        replies: &[&[Cohort<'_>]],
+        limits: &WireLimits,
+    ) -> Result<(Transcript512, Vec<[u8; 64]>), OboroError> {
+        if !(1..=MAX_SESSION_REPLIES.min(usize::from(limits.max_batch_size)))
+            .contains(&replies.len())
+            || replies
+                .iter()
+                .any(|r| !(1..=MAX_REPLY_COHORTS).contains(&r.len()))
+        {
+            return Err(invalid("invalid sliced reply or cohort count"));
+        }
+        let mut tr = Transcript512::new(b"OBORO-public-bf16-slices-v1");
+        let batch = if replies.len() > 1 {
+            RegimeFlags::B_SYNC
+        } else {
+            0
+        };
+        let flags = RegimeFlags::from_bits_checked(batch)
+            .ok_or_else(|| invalid("invalid slice batch flags"))?;
+        tr.absorb_wire_header(
+            &ObroHeader::new(ArithmeticProfile::ExactCqis16M31Td, flags, 0).encode(),
+        )?;
+        tr.absorb_bytes(
+            b"public-arithmetic",
+            &[ArithmeticProfile::NativeBf16Ziv as u8],
+        )?;
+        tr.absorb_phase1_root(b"registered-digit-codeword", &self.anchor.root)?;
+        tr.absorb_digest(b"norm-catalog", &self.pin)?;
+        tr.absorb_u64(b"session-replies", replies.len() as u64)?;
+        let mut digests = Vec::new();
+        for reply in replies {
+            tr.absorb_u64(b"reply-cohorts", reply.len() as u64)?;
+            for c in *reply {
+                let ctx = &c.context;
+                if (ctx.registry_sha512, ctx.source_slot, ctx.output_row_offset) != self.location()
+                {
+                    return Err(invalid("wrong slice projection context"));
+                }
+                check_cohort(c.activations, self.anchor.k, limits)?;
+                open_frame(c.frame, CLAIMS, VERSION, cap(limits))?;
+                let grids = c
+                    .activations
+                    .iter()
+                    .map(|row| Bf16DigitGrid::from_words(row))
+                    .collect::<Result<Vec<_>, _>>()?;
+                if grids.iter().any(|g| g.len() > MAX_PLANES) {
+                    return Err(invalid("unsupported activation width"));
+                }
+                let context = self.anchor.joint_context(ctx, c.activations, &grids);
+                let hash = sha512(c.frame);
+                tr.absorb_digest(b"joint-context", &context)?;
+                tr.absorb_digest(b"joint-claims", &hash)?;
+                digests.push(hash);
+            }
+        }
+        Ok((tr, digests))
+    }
+
+    fn fold(
+        &self,
+        replies: &[&[Cohort<'_>]],
+        limits: &WireLimits,
+    ) -> Result<(Fold, TileOutputs), OboroError> {
+        let (mut transcript, digests) = self.absorb(replies, limits)?;
+        let a = self.anchor;
+        // Every public frame and input is bound before the first squeeze.
+        let lo = equality(&mut transcript, a.low_output_bits, b"low-output-coordinate")?;
+        let hi = equality(
+            &mut transcript,
+            a.row_bits()? - a.low_output_bits,
+            b"high-output-coordinate",
+        )?;
+        let z: F = transcript.squeeze_ext(ChallengePhase::Sumcheck, b"group")?;
+        let alpha: Vec<_> = F::outer_product(&hi, &lo)
+            .into_iter()
+            .take(a.rows)
+            .map(|w| w.to_m31_limbs().map(M31::value))
+            .collect();
+        let mut value = F::ZERO;
+        let mut accumulators = vec![[0i64; 16]; a.k * a.weight_grid.len()];
+        let mut outputs = Vec::new();
+        let mut first = true;
+        let mut hashes = digests.iter();
+        for reply in replies {
+            let mut rows = Vec::new();
+            for c in *reply {
+                if hashes.next() != Some(&sha512(c.frame)) {
+                    return Err(invalid("sliced claims changed after absorption"));
+                }
+                let mut cohort = Vec::new();
+                self.decode(c.activations, c.frame, limits, |plan, sums, words| {
+                    let mut scalar = if first {
+                        first = false;
+                        F::ONE
+                    } else {
+                        transcript.squeeze_ext(ChallengePhase::Sumcheck, b"position")?
+                    };
+                    let groups = plan.groups().len();
+                    if !(1..=MAX_GROUPS).contains(&groups) {
+                        return Err(invalid("slice group count exceeds the signed fold budget"));
+                    }
+                    let (v, _) = joint::fold_rows_with_max(&alpha, sums, groups);
+                    for (group, sum) in plan.groups().zip(v) {
+                        value += scalar * sum;
+                        accumulate(&mut accumulators, group, scalar);
+                        scalar *= z;
+                    }
+                    cohort.push(words);
+                    Ok(())
+                })?;
+                rows.push(cohort);
+            }
+            outputs.push(rows);
+        }
+        let inputs = accumulators
+            .chunks_exact(a.k)
+            .map(|row| {
+                row.iter()
+                    .map(|x| F::from_m31_limbs(x.map(M31::from_i64)))
+                    .collect()
+            })
+            .collect();
+        Ok((
+            Fold {
+                transcript,
+                lo,
+                hi,
+                inputs,
+                value,
+            },
+            outputs,
+        ))
+    }
+}
+
+// Divide only by differences of distinct small nodes. In particular
+// r can itself be any one of the nodes, including zero.
+fn basis(n: usize, r: F) -> Vec<F> {
+    (0..n)
+        .map(|i| {
+            let mut num = F::ONE;
+            let mut den = M31::ONE;
+            for j in 0..n {
+                if i != j {
+                    num *= r - F::from_i64(j as i64);
+                    den *= M31::from_i64(i as i64 - j as i64);
+                }
+            }
+            num.scale_m31(den.inv().expect("distinct nodes in 0..15"))
+        })
+        .collect()
+}
+
+fn interpolate(planes: &[Vec<F>], coefficients: &[F]) -> Vec<F> {
+    debug_assert_eq!(planes.len(), coefficients.len());
+    let mut out = vec![F::ZERO; planes[0].len()];
+    for (plane, &c) in planes.iter().zip(coefficients) {
+        if c == F::ZERO {
+            continue;
+        }
+        // At integer nodes all Lagrange coefficients are in M31.
+        // At the transcript point the first limb alone is insufficient.
+        let s = c.to_m31_limbs()[0];
+        if c == F::from_m31(s) {
+            for (dst, &v) in out.iter_mut().zip(plane) {
+                *dst += v.scale_m31(s);
+            }
+        } else {
+            F::add_scaled_slice(&mut out, plane, c);
+        }
+    }
+    out
+}
+
+impl Fold {
+    fn reduce(mut self, message: &[F]) -> Result<Prepared, OboroError> {
+        let d = self.inputs.len();
+        if message.len() != 2 * d - 1
+            || message[..d].iter().fold(F::ZERO, |s, &y| s + y) != self.value
+        {
+            return Err(invalid("wrong plane sumcheck extent or sum"));
+        }
+        let bytes: Vec<_> = message.iter().flat_map(|x| x.to_le_bytes()).collect();
+        self.transcript.absorb_bytes(b"plane-sumcheck", &bytes)?;
+        let r = self
+            .transcript
+            .squeeze_ext(ChallengePhase::Sumcheck, b"plane-point")?;
+        let coefficients = basis(d, r);
+        let mut rows = F::outer_product(&coefficients, &self.hi);
+        rows.resize(rows.len().next_power_of_two(), F::ZERO);
+        let mut input = interpolate(&self.inputs, &coefficients);
+        input.resize(input.len().next_power_of_two(), F::ZERO);
+        let columns = F::outer_product(&self.lo, &input);
+        let value = F::dot(&basis(message.len(), r), message);
+        Ok(Prepared {
+            transcript: self.transcript,
+            rows,
+            columns,
+            value,
+        })
+    }
+
+    #[cfg(feature = "proving")]
+    fn message(&self, packed: &[i8], backend: &dyn GpuKernelBackend) -> Result<Vec<F>, OboroError> {
+        let d = self.inputs.len();
+        let k = self.inputs[0].len();
+        let stride = k.next_power_of_two();
+        let cols = self.lo.len() * stride;
+        let size = self.hi.len() * cols;
+        if packed.len() != d.next_power_of_two() * size {
+            return Err(invalid("incorrect packed slice source length"));
+        }
+        // Physical order within a plane is (high, low, k). Combining
+        // both row coordinates before the GEMV returns only one padded
+        // k-vector. The recursive opening still uses (plane, high)
+        // rows and (low, k) columns after absorbing this message.
+        const _: () =
+            assert!(MAX_ROWS.is_power_of_two() && MAX_ROWS <= oboro_cuda::MAX_SAFE_INT32_K);
+        oboro_core::check_integer_span(MAX_ROWS as i128 * 128 * 255)
+            .map_err(|_| invalid("slice weight limb exceeds the integer span"))?;
+        let alpha = F::outer_product(&self.hi, &self.lo);
+        let mut weights = Vec::with_capacity(d);
+        for plane in packed.chunks_exact(size).take(d) {
+            let mut row = checked_weight_gemv(backend, &alpha, plane, stride)?;
+            row.truncate(k);
+            weights.push(row);
+        }
+        let mut message: Vec<_> = weights
+            .iter()
+            .zip(&self.inputs)
+            .map(|(a, b)| F::dot(a, b))
+            .collect();
+        for j in d..2 * d - 1 {
+            let l = basis(d, F::from_i64(j as i64));
+            message.push(F::dot(
+                &interpolate(&weights, &l),
+                &interpolate(&self.inputs, &l),
+            ));
+        }
+        Ok(message)
+    }
+}
+
+impl RegisteredTile<'_> {
+    /// Verify a public source tile for one or more lockstep replies.
+    /// No words are released until the plane sumcheck and compact
+    /// recursive opening both verify. The caller must enforce the
+    /// surrounding causal graph and the application security budget.
+    pub fn verify_opening(
+        &self,
+        replies: &[&[Cohort<'_>]],
+        opening: &[u8],
+        limits: &WireLimits,
+    ) -> Result<TileOutputs, OboroError> {
+        let cap = cap(limits);
+        let limits = opening_limits(limits)?;
+        let mut cur = open_frame(opening, OPENING, VERSION, cap)?;
+        let count = 2 * self.anchor.weight_grid.len() - 1;
+        let encoded = cur.read_exact(count * EXT_BYTES)?;
+        let body = cur.remaining_bytes();
+        let (wire, restored) = wire::compact_budgets(&limits, cap, opening, body);
+        let layout = self.anchor.validate_portable_compact(&wire)?;
+        let mut message = Vec::with_capacity(count);
+        for chunk in encoded.chunks_exact(EXT_BYTES) {
+            message.push(
+                F::from_le_bytes(chunk.try_into().expect("Ext16 byte length"))
+                    .ok_or_else(|| invalid("noncanonical plane evaluation"))?,
+            );
+        }
+        let (fold, outputs) = self.fold(replies, &limits)?;
+        let Prepared {
+            mut transcript,
+            rows,
+            columns,
+            value,
+        } = fold.reduce(&message)?;
+        self.anchor
+            .claim(&rows, &columns, value)
+            .verify_encoded_compact(&mut transcript, body, Some(layout), &restored)?;
+        Ok(outputs)
+    }
+
+    /// Issue one OBXO opening with the registered packed matrix and
+    /// fresh independent successor salts. The caller supplies the same
+    /// public cohort frames that the receiver will consume.
+    #[cfg(feature = "proving")]
+    pub fn prove_opening(
+        &self,
+        replies: &[&[Cohort<'_>]],
+        backend: &dyn GpuKernelBackend,
+        source: &oboro_prover::native_projection::Bf16DigitSource,
+        successor_salts: Vec<Vec<[u8; 64]>>,
+        limits: &WireLimits,
+    ) -> Result<Vec<u8>, OboroError> {
+        let cap = cap(limits);
+        let a = self.anchor;
+        let count = 2 * a.weight_grid.len() - 1;
+        let mut out = wire::begin_frame(OPENING, VERSION, count * EXT_BYTES, cap)?;
+        let limits = opening_limits(limits)?;
+        let nested = WireLimits {
+            max_obp_bytes: cap - HEADER_BYTES - count * EXT_BYTES,
+            ..limits
+        };
+        let layout = a.validate_portable_compact(&nested)?;
+        if source.tree.root() != a.root {
+            return Err(invalid("wrong registered slice source"));
+        }
+        let (state, _) = self.fold(replies, &limits)?;
+        let message = state.message(&source.packed, backend)?;
+        let prepared = state.reduce(&message)?;
+        let proof = prepared.open(
+            a,
+            backend,
+            &source.packed,
+            &source.tree,
+            &source.columns,
+            successor_salts,
+        )?;
+        for v in message {
+            out.extend(v.to_le_bytes());
+        }
+        out.extend(proof.encode_compact(
+            &a.levels,
+            &a.source_ids,
+            SourceKind::M31,
+            Some(layout),
+            &nested,
+        )?);
+        check_size(out.len(), cap)?;
+        let size = (out.len() - HEADER_BYTES) as u64;
+        out[8..16].copy_from_slice(&size.to_le_bytes());
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn interpolation_hits_every_node() {
+        for n in 1..=15 {
+            for i in 0..n {
+                let mut expected = vec![F::ZERO; n];
+                expected[i] = F::ONE;
+                assert_eq!(basis(n, F::from_i64(i as i64)), expected);
+            }
+        }
+    }
+
+    /// An extension challenge can share the first limb of any integer
+    /// coefficient. Exercise all high limbs, zero, negative scalars and
+    /// incomplete vector blocks against the full field operation.
+    #[test]
+    fn interpolation_preserves_all_extension_limbs() {
+        for k in [1, 7, 8, 15, 16, 33] {
+            let planes = (0..4)
+                .map(|p| {
+                    (0..k)
+                        .map(|i| {
+                            F::from_m31_limbs(std::array::from_fn(|j| {
+                                M31::from_i64((i * 3 + p * 37 + j * 101) as i64 - 703)
+                            }))
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>();
+            for limb in 1..16 {
+                let mut high = [M31::ZERO; 16];
+                high[limb] = M31::from_i64(-1);
+                let u = F::from_m31_limbs(high);
+                let coeffs = [F::ZERO, F::from_i64(-84_084), u, u + F::ONE];
+                let got = interpolate(&planes, &coeffs);
+                for (i, &v) in got.iter().enumerate() {
+                    let expected = planes
+                        .iter()
+                        .zip(coeffs)
+                        .fold(F::ZERO, |s, (p, c)| s + p[i] * c);
+                    assert_eq!(v, expected);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn longest_signed_fold_matches_a_field_product() {
+        let n = MAX_SESSION_REPLIES * MAX_REPLY_COHORTS * MAX_POSITIONS * MAX_GROUPS;
+        let scalar = F::from_m31_limbs([M31::from_i64(-1); 16]);
+        let factors = [i16::MIN, -1, 0, 1, i16::MAX];
+        let mut v = [[0i64; 16]; 5];
+        for _ in 0..n {
+            accumulate(&mut v, &factors, scalar);
+        }
+        for (&terms, &digit) in v.iter().zip(&factors) {
+            let expected = scalar * F::from_i64(i64::from(digit)) * F::from_i64(n as i64);
+            assert_eq!(F::from_m31_limbs(terms.map(M31::from_i64)), expected);
+        }
+    }
+}
+
+#[cfg(all(test, feature = "proving"))]
+mod plane_checks;

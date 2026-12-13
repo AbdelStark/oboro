@@ -37,6 +37,7 @@ pub mod obrs_packed;
 pub mod obry_packed;
 mod packed;
 pub mod profile;
+pub mod slices;
 pub mod stage_b;
 pub mod stage_b_batch;
 pub mod stage_b_chain;

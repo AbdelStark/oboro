@@ -57,7 +57,11 @@ impl SharedCohortActivations {
 
 /// The sum over rows of `weights[row] * sums[row][s]` for each of the `width`
 /// diagonals `s`, paired with `max(|sums|)`. Exact for every `i32` sum.
-fn fold_rows_with_max(weights: &[[u32; 16]], sums: &[i32], width: usize) -> (Vec<F>, u32) {
+pub(super) fn fold_rows_with_max(
+    weights: &[[u32; 16]],
+    sums: &[i32],
+    width: usize,
+) -> (Vec<F>, u32) {
     let mut out = vec![F::ZERO; width];
     let largest = sums.iter().map(|n| n.unsigned_abs()).max().unwrap_or(0);
     if largest == 0 {
@@ -529,7 +533,7 @@ impl Bf16ProjectionAnchor {
         h.finalize()
     }
 
-    fn joint_context(
+    pub(super) fn joint_context(
         &self,
         context: &PublicProjectionContext,
         activations: &[Vec<u16>],

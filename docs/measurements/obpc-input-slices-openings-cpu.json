@@ -1,0 +1,222 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-13",
+  "kind": "public_bf16_input_slice_openings",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local",
+  "cpu": "Apple M4 Max",
+  "cpus": null,
+  "parallelism": "The proof checks used one issuer process per tile. The CPU reference backend may use multiple threads for matrix products. Worker counts were not recorded.",
+  "gpu": null,
+  "job_id": null,
+  "scope": "One group of 32 prefill positions from frozen request 00 across all 336 tiles. Each tile has its own public registration, an OBPC frame and OBPO v4 opening, and an OBPX frame and OBXO v1 opening. The schedule here uses exact outputs to size the slices. This is a byte comparison for the oracle schedule. It does not evaluate the production cost of choosing a schedule, the input-only selector, a full session, GPU speed, privacy or noninteractive soundness.",
+  "proof_commit": "0b599cb104aa240cf32ce2148384f38ffdb3b63f",
+  "independent_recheck_commit": "a8f959fa17333a00915d69d7e75450c093bc3758",
+  "fixture_commit": "bd74dcac9dbdc74f38e9d5e61174e7d375a6920c",
+  "reference_data": "docs/measurements/obpc-input-slices-checked-cpu.json",
+  "registry_sha512": "eb08aafd8a5b029409e8479bf5729e608a3d38277be6971934cca93bb6f0753c9e1dd4d19bfd1dfdeb534af639f7d119580f8012faf8c524ce93f729803b8f18",
+  "archive_sha512": "6afc0d087d31badfd423200fe1cd825e7c025702d83e964dfee6dd5cd25e0b2dbb9a22590ba9dee6007c5bcc8c4e9a57bbadc9eb21e9db73f85b901bca7f05ea",
+  "native_report_sha512": "c1036bd4595e5c714ec8a409bc8ab1c1493992e70f0486e6d772286dcf5fc0a47d9b967928bf9a34b8364741e8395085bf510d4718bfbb1faaa465b5d83186e4",
+  "reference_digests": {
+    "catalog_sha512": "f14a3317e8cb2a6f45812601251c7bccf1a272c175ff4add2b42889526a6583706e9accff5b246dc6eb8506093ea293c923057fda114e15f81e6830f49f1c55f",
+    "obpx_concatenation_sha512": "6281c94c5b01f0a126e9af22c752f6aa2f09008112c8090e06658c3f623b9546ebd8679efa6c4110ec595bed09e4afc177df4e37a798f45d4c1ec91c8efb7498",
+    "tile_output_hashes_sha512": "f7c5d573a584688421f3363f08614a0974f50c4e2a1484d45a904d3955bffc51b5af69f2ad3c73d491e71b95031f790090fc8be96aec550c63575a8012425c64",
+    "schedules_sha256": "05d4403dd95079508b90d01c51f1a89fde5722e1b353e783677a483b8708b22a"
+  },
+  "forecast": {
+    "pilot_tiles_as_slot_offset": [
+      [
+        1,
+        0
+      ],
+      [
+        4,
+        0
+      ],
+      [
+        6,
+        0
+      ],
+      [
+        224,
+        122880
+      ]
+    ],
+    "remaining_tiles": 332,
+    "remaining_reduction_pct": [
+      7,
+      12
+    ],
+    "met": true
+  },
+  "method": [
+    "Follow the reference record to reconstruct all 336 checked pairs, including the activation grid, weight tensor pins and norm catalog. Preserve the OBPC originals, OBPX files and their ordered output digests.",
+    "At the proof commit build oboro twice under Rust 1.95.0 with --release --no-default-features and either --features proving or --features verifier-only. Retain the rlib for each configuration. Compile scripts/brr/open-input-slices.rs with each matching feature cfg and rlib using --edition 2021 -O -C target-cpu=native -C overflow-checks=yes -D warnings.",
+    "Run the prover from the fixture root with the prior registry digest, slot, row offset and fresh directory. Check the original registered weight bytes. Use fresh salts and the same new public tile descriptor for both openings. Pass the same four arguments followed by the two SHA-512 digests for the new OBPA descriptor and OBNX catalog to the separate receiver. The test trusts the local registration step.",
+    "Hash every descriptor, catalog and opening file. Check the catalog binding against the fresh descriptor and each norm vector against the corresponding entry in the prior authenticated catalog. Repeat verification at the recheck commit in a fixture with no checkpoint. Compare all output words and the hashes in the reference record.",
+    "For the concatenated hashes, sort by slot then row offset. Concatenate the 64-byte SHA-512 digests for that field and hash the result with SHA-512. Hash the output words in position then row order as little-endian BF16. Fresh salts can change descriptor, catalog and opening hashes and the compact opening lengths.",
+    "Count each frame with its opening. Exclude one-time registrations, norm catalogs, transport and session metadata. Count each rejection once, including the second independent run only as a cross-check. The controls swap the two proof formats in both directions, flip the first and last OBXO payload bytes separately, flip the last OBPX byte and change the request digest."
+  ],
+  "verification": {
+    "checkpoint_read": false,
+    "paired_tiles": 336,
+    "controls_per_tile": 6,
+    "all_words_matched": true,
+    "independent_recheck": true,
+    "trusted_registration": true,
+    "policy": "Policy 3"
+  },
+  "all_tiles": {
+    "output_words": 48144384,
+    "baseline_claims": 612944170,
+    "sliced_claims": 378547407,
+    "baseline_proof": 2201663191,
+    "sliced_proof": 2201400910,
+    "baseline_bytes": 2814607361,
+    "sliced_bytes": 2579948317,
+    "mutations_rejected": 2016,
+    "tiles": 336,
+    "reduction_pct": 8.3372,
+    "savings_tiles": 336,
+    "concatenated_hashes": {
+      "fresh_descriptor_sha512": "446799028cda851d5307ca59debbcee3ed027f7cde99c0ce85af69da71b6f261a1f96aef3e8df5022c372b6b68fc49fcbb048675cc05eaf5be3bb70e8b0617d2",
+      "norm_catalog_sha512": "df07e9412313b500736996b60a20da9dcd624635db360384704c329d9d492a0e6d95a282895d014f5e5d3a8a1f4db24a52ad44395e4a393c46589836b5ad5d73",
+      "original_opening_sha512": "2e7bbd682348e2bcdccf3a821885b3135afad08f8259a2d981ae477c3417ea553a3302c186adde06d22f921062884761517e8fd45ff8c30d9ba8d93415e02abf",
+      "sliced_opening_sha512": "4d2cb5c99baf9d549c1384f31bf414910c465973ad9425246b7c64de06235ef84f441883ed3fcaca0d941f5c42d5b99adc6691f29d9526b2f3d9fb06c90d1c23",
+      "words_sha512": "f7c5d573a584688421f3363f08614a0974f50c4e2a1484d45a904d3955bffc51b5af69f2ad3c73d491e71b95031f790090fc8be96aec550c63575a8012425c64"
+    }
+  },
+  "by_role": {
+    "query": {
+      "output_words": 4194304,
+      "baseline_claims": 54134581,
+      "sliced_claims": 32544197,
+      "baseline_proof": 177602608,
+      "sliced_proof": 177457872,
+      "baseline_bytes": 231737189,
+      "sliced_bytes": 210002069,
+      "mutations_rejected": 192,
+      "tiles": 32,
+      "reduction_pct": 9.3792,
+      "savings_tiles": 32
+    },
+    "key": {
+      "output_words": 1048576,
+      "baseline_claims": 13790826,
+      "sliced_claims": 7740576,
+      "baseline_proof": 127607708,
+      "sliced_proof": 127529568,
+      "baseline_bytes": 141398534,
+      "sliced_bytes": 135270144,
+      "mutations_rejected": 192,
+      "tiles": 32,
+      "reduction_pct": 4.3341,
+      "savings_tiles": 32
+    },
+    "value": {
+      "output_words": 1048576,
+      "baseline_claims": 13061760,
+      "sliced_claims": 7578744,
+      "baseline_proof": 127469710,
+      "sliced_proof": 127508682,
+      "baseline_bytes": 140531470,
+      "sliced_bytes": 135087426,
+      "mutations_rejected": 192,
+      "tiles": 32,
+      "reduction_pct": 3.8739,
+      "savings_tiles": 32
+    },
+    "attention_output": {
+      "output_words": 4194304,
+      "baseline_claims": 53801827,
+      "sliced_claims": 32450049,
+      "baseline_proof": 181217184,
+      "sliced_proof": 181260176,
+      "baseline_bytes": 235019011,
+      "sliced_bytes": 213710225,
+      "mutations_rejected": 192,
+      "tiles": 32,
+      "reduction_pct": 9.0668,
+      "savings_tiles": 32
+    },
+    "gate": {
+      "output_words": 14680064,
+      "baseline_claims": 182895075,
+      "sliced_claims": 115706321,
+      "baseline_proof": 476720556,
+      "sliced_proof": 476617044,
+      "baseline_bytes": 659615631,
+      "sliced_bytes": 592323365,
+      "mutations_rejected": 384,
+      "tiles": 64,
+      "reduction_pct": 10.2017,
+      "savings_tiles": 64
+    },
+    "up": {
+      "output_words": 14680064,
+      "baseline_claims": 182223911,
+      "sliced_claims": 115334252,
+      "baseline_proof": 474048632,
+      "sliced_proof": 473978488,
+      "baseline_bytes": 656272543,
+      "sliced_bytes": 589312740,
+      "mutations_rejected": 384,
+      "tiles": 64,
+      "reduction_pct": 10.203,
+      "savings_tiles": 64
+    },
+    "down": {
+      "output_words": 4194304,
+      "baseline_claims": 60815364,
+      "sliced_claims": 35123474,
+      "baseline_proof": 511179840,
+      "sliced_proof": 511148672,
+      "baseline_bytes": 571995204,
+      "sliced_bytes": 546272146,
+      "mutations_rejected": 384,
+      "tiles": 64,
+      "reduction_pct": 4.4971,
+      "savings_tiles": 64
+    },
+    "head": {
+      "output_words": 4104192,
+      "baseline_claims": 52220826,
+      "sliced_claims": 32069794,
+      "baseline_proof": 125816953,
+      "sliced_proof": 125900408,
+      "baseline_bytes": 178037779,
+      "sliced_bytes": 157970202,
+      "mutations_rejected": 96,
+      "tiles": 16,
+      "reduction_pct": 11.2715,
+      "savings_tiles": 16
+    }
+  },
+  "pilot": {
+    "output_words": 532480,
+    "baseline_claims": 7163270,
+    "sliced_claims": 4186039,
+    "baseline_proof": 26349153,
+    "sliced_proof": 26341598,
+    "baseline_bytes": 33512423,
+    "sliced_bytes": 30527637,
+    "mutations_rejected": 24,
+    "tiles": 4,
+    "reduction_pct": 8.9065,
+    "savings_tiles": 4
+  },
+  "remaining": {
+    "output_words": 47611904,
+    "baseline_claims": 605780900,
+    "sliced_claims": 374361368,
+    "baseline_proof": 2175314038,
+    "sliced_proof": 2175059312,
+    "baseline_bytes": 2781094938,
+    "sliced_bytes": 2549420680,
+    "mutations_rejected": 1992,
+    "tiles": 332,
+    "reduction_pct": 8.3303,
+    "savings_tiles": 332
+  }
+}

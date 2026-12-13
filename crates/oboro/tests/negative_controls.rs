@@ -2510,3 +2510,352 @@ fn public_reply_request_pin_rejects_reordered_complete_sha512_blocks() {
     ReplyRequest::decode(&swapped, pin(&swapped)).unwrap();
     assert!(ReplyRequest::decode(&swapped, expected).is_err());
 }
+
+#[test]
+fn nc30_1_public_input_slices_reject_aliases_and_a_false_even_midpoint() {
+    use oboro::ir::native_fp::input_slices::{InputSlices, PlaneNorm};
+    use oboro::ir::native_fp::{bf16_dot, Bf16DigitGrid, NativeFpError};
+
+    let weights = [0x3f80; 3];
+    let grid = Bf16DigitGrid::from_words(&weights).unwrap();
+    let norms = PlaneNorm::from_tile(grid, &weights, 3).unwrap();
+    let good = [0x3f80, 0, 0x3a80];
+    let checked = InputSlices::new(grid, &norms, &good, 2, &[10]).unwrap();
+    assert_eq!(checked.unverified_outputs(1, &[256]).unwrap(), [0x3f80]);
+    // The true integer 256 and the purported 256 - p are equal in M31.
+    for forged in [256 - i32::MAX, i32::MIN, i32::MAX, -i32::MAX] {
+        assert_eq!(
+            checked.unverified_outputs(1, &[forged]),
+            Err(NativeFpError::Bound)
+        );
+    }
+    assert!(InputSlices::new(grid, &norms, &good, 2, &[8]).is_err());
+
+    // In units of 2^-10 the retained center is 1028, a tie that rounds
+    // to 1.0. The omitted +1 actually rounds the full dot to 0x3f81.
+    let x = [0x3f80, 0x3b80, 0x3a80];
+    assert_eq!(bf16_dot(&weights, &x).unwrap().bits, 0x3f81);
+    let ambiguous = InputSlices::new(grid, &norms, &x, 2, &[10]).unwrap();
+    assert_eq!(
+        ambiguous.unverified_outputs(1, &[257]),
+        Err(NativeFpError::EnclosureMismatch)
+    );
+}
+
+#[cfg(feature = "proving")]
+#[path = "support/input_slice_opening.rs"]
+mod input_slice_opening;
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc30_2_first_position_shifts_in_two_replies_fail_the_real_opening() {
+    input_slice_opening::shifted_cohorts();
+}
+
+#[test]
+fn nc30_7_public_slice_catalog_and_claims_reject_substitution_and_expansion() {
+    use oboro::core::{sha512, WireLimits};
+    use oboro::ir::native_fp::{input_slices::PlaneNorm, Bf16DigitGrid};
+    use oboro::pcs::LigeritoLevelSpec;
+    use oboro::public_bf16_projection::{slices::RegisteredTile, Bf16ProjectionAnchor};
+
+    fn frame(magic: &[u8; 4], body: &[u8]) -> Vec<u8> {
+        let mut bytes = magic.to_vec();
+        bytes.extend([1, 0, 0, 0]);
+        bytes.extend((body.len() as u64).to_le_bytes());
+        bytes.extend(body);
+        bytes
+    }
+    let level = |level, log_rows, log_cols| LigeritoLevelSpec {
+        level,
+        log_rows,
+        log_cols,
+        q_queries: 1800,
+        cap_depth: 2,
+        blowup_bits: 1,
+    };
+    let limits = WireLimits::default();
+    let weights = [0x3f80u16; 35];
+    let grid = Bf16DigitGrid::from_words(&weights).unwrap();
+    // Only the frame reader is exercised here. This root authenticates
+    // no opening, and no provisional word counts as a verified result.
+    let anchor = Bf16ProjectionAnchor {
+        root: sha512(b"nc30 standalone descriptor"),
+        raw_sha512: sha512(
+            &weights
+                .iter()
+                .flat_map(|x| x.to_le_bytes())
+                .collect::<Vec<_>>(),
+        ),
+        rows: 5,
+        k: 7,
+        low_output_bits: 1,
+        weight_grid: grid,
+        levels: vec![level(0, 2, 4), level(1, 2, 2)],
+        source_ids: vec![16, 17],
+    };
+    let n = PlaneNorm::from_tile(grid, &weights, 7).unwrap()[0];
+    let id = sha512(&anchor.encode(&limits).unwrap());
+    let mut body = id.to_vec();
+    body.push(n.max);
+    body.extend(n.one.to_le_bytes());
+    body.extend(n.squared.to_le_bytes());
+    let catalog = frame(b"OBNX", &body);
+    let pin = sha512(&catalog);
+    let tile = RegisteredTile::single(&anchor, &pin, &catalog, &limits).unwrap();
+    assert_eq!(tile.location(), (id, 0, 0));
+    assert_eq!(tile.catalog_pin(), pin);
+    for capped in [
+        WireLimits {
+            max_sources: 0,
+            ..limits
+        },
+        WireLimits {
+            max_obm_bytes: catalog.len() - 1,
+            ..limits
+        },
+        WireLimits {
+            max_obp_bytes: catalog.len() - 1,
+            ..limits
+        },
+    ] {
+        assert!(RegisteredTile::single(&anchor, &pin, &catalog, &capped).is_err());
+    }
+    assert!(PlaneNorm::default().validate(0).is_err());
+    assert!(PlaneNorm::default().validate(16_385).is_err());
+    assert!(PlaneNorm::default().validate(usize::MAX).is_err());
+    // All-zero triples satisfy the local inequalities. Only the
+    // independent pin catches this attempted removal of a nonzero row.
+    let mut changed = catalog.clone();
+    changed[80..].fill(0);
+    assert!(RegisteredTile::single(&anchor, &pin, &changed, &limits).is_err());
+    for at in [0, 4, 5, 6, 7, 8, 15, 16, 79] {
+        let mut bad = catalog.clone();
+        bad[at] ^= 1;
+        assert!(RegisteredTile::single(&anchor, &sha512(&bad), &bad, &limits).is_err());
+    }
+    body[64] = 255;
+    let bad = frame(b"OBNX", &body);
+    assert!(RegisteredTile::single(&anchor, &sha512(&bad), &bad, &limits).is_err());
+    for len in [72, 74] {
+        let mut b = catalog[16..].to_vec();
+        b.resize(len, 0);
+        let bad = frame(b"OBNX", &b);
+        assert!(RegisteredTile::single(&anchor, &sha512(&bad), &bad, &limits).is_err());
+    }
+    let inputs = [vec![0; 7]];
+    let claims = frame(b"OBPX", &[0, 1, 7, 0]);
+    let exact = WireLimits {
+        max_obp_bytes: 16 + 3 + 5 * 4,
+        ..limits
+    };
+    let small = WireLimits {
+        max_obp_bytes: exact.max_obp_bytes - 1,
+        ..limits
+    };
+    assert_eq!(
+        tile.unverified_outputs(&inputs, &claims, &exact).unwrap(),
+        [vec![0; 5]]
+    );
+    assert!(tile.unverified_outputs(&inputs, &claims, &small).is_err());
+    let disabled = WireLimits {
+        max_batch_size: 0,
+        ..limits
+    };
+    assert!(tile
+        .unverified_outputs(&inputs, &claims, &disabled)
+        .is_err());
+    assert!(tile.unverified_outputs(&[], &claims, &limits).is_err());
+    assert!(tile
+        .unverified_outputs(&[vec![0; 6]], &claims, &limits)
+        .is_err());
+    for at in [0, 4, 5, 6, 7, 8, 15] {
+        let mut bad = claims.clone();
+        bad[at] ^= 1;
+        assert!(tile.unverified_outputs(&inputs, &bad, &limits).is_err());
+    }
+    for body in [
+        &[0, 1, 7][..],
+        &[0, 1, 7, 0, 0],
+        &[0, 1, 7, 1, 0],
+        &[41, 1, 7, 0],
+        &[1, 0, 0],
+        &[0, 1, 1, 0],
+        &[0, 1, 17, 0],
+        &[0, 255, 1, 0],
+    ] {
+        assert!(tile
+            .unverified_outputs(&inputs, &frame(b"OBPX", body), &limits)
+            .is_err());
+    }
+    #[cfg(feature = "proving")]
+    {
+        use oboro::public_bf16_projection::slices::PositionClaims;
+        let positions = [PositionClaims {
+            cut: 0,
+            widths: &[7],
+            sums: &[0; 5],
+        }];
+        assert_eq!(
+            tile.encode_claims(&inputs, &positions, &exact).unwrap(),
+            claims
+        );
+        assert!(tile.encode_claims(&inputs, &positions, &small).is_err());
+        assert!(tile.encode_claims(&inputs, &positions, &disabled).is_err());
+    }
+}
+
+#[test]
+fn nc30_11_a_proposed_cut_cannot_decide_cancellation_at_zero() {
+    use oboro::ir::native_fp::{
+        bf16_dot,
+        input_slices::{InputSlices, PlaneNorm, SliceSchedule},
+        Bf16DigitGrid, NativeFpError,
+    };
+    let w = [0x3f80, 0xbf80, 0];
+    let x = [0x3f80, 0x3f80, (127 - 30) << 7];
+    let grid = Bf16DigitGrid::from_words(&w).unwrap();
+    let norms = PlaneNorm::from_tile(grid, &w, 3).unwrap();
+    let chosen = SliceSchedule::suggest(grid, &norms, &x, 1)
+        .unwrap()
+        .unwrap();
+    assert!(chosen.cut > 0);
+    // The true dot cancels. The norm bound alone cannot tell the sign
+    // of a discarded residual, even though all honest products are zero.
+    let plan = InputSlices::new(grid, &norms, &x, chosen.cut, &chosen.widths).unwrap();
+    assert_eq!(
+        plan.unverified_outputs(1, &vec![0; chosen.widths.len()]),
+        Err(NativeFpError::EnclosureMismatch)
+    );
+    let full = InputSlices::diagonals(grid, &x).unwrap();
+    assert_eq!(bf16_dot(&w, &x).unwrap().bits, 0);
+    assert_eq!(
+        full.unverified_outputs(1, &vec![0; full.groups().len()])
+            .unwrap(),
+        [0]
+    );
+}
+
+#[test]
+fn nc30_13_a_negative_low_digit_cannot_hide_a_positive_carry() {
+    use oboro::ir::native_fp::{
+        input_slices::{InputSlices, PlaneNorm},
+        Bf16DigitGrid, NativeFpError,
+    };
+    let w = [0x3f80, 0];
+    let grid = Bf16DigitGrid::from_words(&w).unwrap();
+    let norms = PlaneNorm::from_tile(grid, &w, 2).unwrap();
+    // In units of 2^-15 these are +32768 and 1. Truncating to a
+    // single signed digit would turn the first word into -32768.
+    let words = [0x3f80, (127 - 15) << 7];
+    assert!(matches!(
+        InputSlices::new(grid, &norms, &words, 0, &[16]),
+        Err(NativeFpError::InvalidEncoding)
+    ));
+    let plan = InputSlices::new(grid, &norms, &words, 0, &[16, 2]).unwrap();
+    assert_eq!(plan.groups().next().unwrap(), [i16::MIN, 1]);
+    assert_eq!(plan.unverified_outputs(1, &[-32768, 1]).unwrap(), [0x3f80]);
+    let negative = [0xbf80, words[1]];
+    let plan = InputSlices::new(grid, &norms, &negative, 0, &[16]).unwrap();
+    assert_eq!(plan.unverified_outputs(1, &[-32768]).unwrap(), [0xbf80]);
+}
+
+#[test]
+fn nc30_15_zero_padding_cannot_consume_a_live_weight_plane() {
+    use oboro::ir::native_fp::{
+        input_slices::{InputSlices, PlaneNorm},
+        Bf16DigitGrid, NativeFpError,
+    };
+    // X = [256, 1], W = [128, 1]. For the top plane X[0] starts
+    // above seven zero bits and lands on the signed midpoint.
+    let w = [0x4300, 0x3f80];
+    let x = [0x3f80, (127 - 8) << 7];
+    let grid = Bf16DigitGrid::from_words(&w).unwrap();
+    let norms = PlaneNorm::from_tile(grid, &w, 2).unwrap();
+    assert_eq!(grid.len(), 2);
+    for (lo, hi) in [(7, 9), (6, 10), (2, 14)] {
+        // The entire lower plane fits. Dropping the final carry of
+        // the higher plane would let the same two widths pass.
+        assert!(matches!(
+            InputSlices::new(grid, &norms, &x, 0, &[lo, hi]),
+            Err(NativeFpError::InvalidEncoding)
+        ));
+        let plan = InputSlices::new(grid, &norms, &x, 0, &[lo, hi, 2]).unwrap();
+        let d = -(1 << (hi - 1));
+        assert_eq!(i32::from(plan.groups().nth(1).unwrap()[2]), d);
+        assert_eq!(plan.unverified_outputs(1, &[1, d, 1]).unwrap(), [0x4300]);
+    }
+
+    // All bits of plane one are above this schedule. Every low digit
+    // of that plane is zero, yet the remaining quotient is nonzero.
+    assert!(matches!(
+        InputSlices::new(grid, &norms, &[0x3f80; 2], 0, &[3, 4]),
+        Err(NativeFpError::InvalidEncoding)
+    ));
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc30_16_uncorrected_signed_byte_passes_rounding_but_fails_registered_opening() {
+    input_slice_opening::omitted_signed_correction();
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc30_17_batched_frames_cannot_swap_even_when_every_rounded_word_agrees() {
+    input_slice_opening::swapped_batched_frames();
+}
+
+/// The cached low 16 bits suffice to test a width. They cannot decide
+/// that a plane has been consumed or justify dropping its exact carry.
+#[test]
+fn nc30_18_low_width_cache_cannot_hide_a_live_high_coefficient() {
+    use oboro::ir::native_fp::{
+        input_slices::{InputSlices, PlaneNorm, SliceSchedule},
+        Bf16DigitGrid, NativeFpError,
+    };
+    let w = [0x3f80, 0];
+    let x = [0x3f80, (127 - 16) << 7];
+    let grid = Bf16DigitGrid::from_words(&w).unwrap();
+    let norms = PlaneNorm::from_tile(grid, &w, 2).unwrap();
+    // In the input grid the first coordinate equals 65536. After a
+    // 16-bit group its low digit is zero but the next quotient is one.
+    let s = SliceSchedule::suggest(grid, &norms, &x, 1)
+        .unwrap()
+        .unwrap();
+    assert_eq!(s.cut, 0);
+    assert_eq!(s.widths, [16, 16]);
+    let plan = InputSlices::new(grid, &norms, &x, s.cut, &s.widths).unwrap();
+    assert_eq!(plan.unverified_outputs(1, &[0, 1]).unwrap(), [0x3f80]);
+    assert!(matches!(
+        InputSlices::new(grid, &norms, &x, 0, &s.widths[..1]),
+        Err(NativeFpError::InvalidEncoding)
+    ));
+    assert_eq!(plan.unverified_outputs(1, &[0]), Err(NativeFpError::Shape));
+    // Repeating the same weight row leaves its norms unchanged.
+    // In the second group the entire low cache is zero. Its exact
+    // quotient is still [65536, 0]. The third group must survive.
+    let x = [0x3f80, (127 - 32) << 7];
+    let rows = 8192;
+    let s = SliceSchedule::suggest(grid, &norms, &x, rows)
+        .unwrap()
+        .unwrap();
+    assert_eq!((s.cut, s.widths.as_slice()), (0, &[16, 16, 16][..]));
+    let plan = InputSlices::new(grid, &norms, &x, s.cut, &s.widths).unwrap();
+    assert_eq!(plan.groups().nth(1).unwrap(), [0, 0]);
+    assert_eq!(
+        plan.unverified_outputs(rows, &[0, 0, 1].repeat(rows))
+            .unwrap(),
+        vec![0x3f80; rows]
+    );
+    assert!(matches!(
+        InputSlices::new(grid, &norms, &x, 0, &s.widths[..2]),
+        Err(NativeFpError::InvalidEncoding)
+    ));
+}
+
+#[cfg(feature = "proving")]
+#[test]
+fn nc30_19_rounded_last_retry_still_requires_all_columns_and_an_opening() {
+    input_slice_opening::forged_final_retry();
+}

@@ -1,0 +1,498 @@
+{
+  "schema_version": 1,
+  "date_utc": "2026-12-13",
+  "kind": "public_bf16_input_slice_digit_norms",
+  "evidence_class": "cpu_host_surrogate",
+  "measured_hardware_claims_permitted": false,
+  "node": "local",
+  "cpu": "Apple M4 Max",
+  "cpus": 1,
+  "gpu": null,
+  "job_id": null,
+  "scope": "One receiver process per tile on a shared macOS host. Eight public tile proofs, each covering 1,023 distinct positions in 32 cohorts. These are CPU timings for the stored standalone proofs. They omit the full causal graph, registration, generation, durable release and any GPU work. They do not establish session latency, confidentiality or noninteractive soundness.",
+  "control_commit": "a8f959fa17333a00915d69d7e75450c093bc3758",
+  "candidate_commit": "0b680d38859c53c2456b7de8c08758ae37be22c2",
+  "cohort_test_commit": "f2d32317eb86c14e3492c862f0b8fb325417f291",
+  "registry_sha512": "eb08aafd8a5b029409e8479bf5729e608a3d38277be6971934cca93bb6f0753c9e1dd4d19bfd1dfdeb534af639f7d119580f8012faf8c524ce93f729803b8f18",
+  "native_report_sha512": "c1036bd4595e5c714ec8a409bc8ab1c1493992e70f0486e6d772286dcf5fc0a47d9b967928bf9a34b8364741e8395085bf510d4718bfbb1faaa465b5d83186e4",
+  "sample_as_slot_row_offset": [
+    [
+      0,
+      0
+    ],
+    [
+      1,
+      0
+    ],
+    [
+      3,
+      0
+    ],
+    [
+      4,
+      0
+    ],
+    [
+      6,
+      0
+    ],
+    [
+      140,
+      0
+    ],
+    [
+      146,
+      0
+    ],
+    [
+      224,
+      122880
+    ]
+  ],
+  "predeclared": {
+    "plan_pct": 30,
+    "verification_pct": 15,
+    "source": "5f7c3eed7b910d80a6672c5950e863715c98aa55"
+  },
+  "method": [
+    "Build oboro and scripts/brr/open-input-slices.rs as in obpc-input-slices-openings-cpu.json, with Rust 1.95.0 and native optimization. Use the same verifier-only features with overflow checks enabled. Use the stored standalone OBPC and OBPX frame sets and fresh registration pins for the eight tiles. Each tile has 31 groups of 32 and one group of 31 positions.",
+    "The issuer used the 19-bit public input selector. Keep both proof bytes and activation sequences constant across builds. In a separate fixture with no checkpoint, run open-input-slices --reply with registry digest, slot, offset, proof directory, independent descriptor and catalog digests. Check all 31,688,448 BF16 words and the eight expected rejections per pair. Require every tile output SHA-512 to match its recorded value.",
+    "Each trial invokes a fresh process for each tile in listed order. The standalone driver checks the original diagonal proof first in each process, then the sliced proof. Sum the eight reported elapsed times per method per trial in milliseconds. Alternate executable versions A B B A B A A B. Average the two central totals within each version. The diagonal path is an unchanged control for host variability.",
+    "The timed intervals cover in-memory frame decoding and public verification, including the recursive opening. They omit file I/O, fixture decoding, descriptor loading, mutation checks and process creation. The first interval includes constructing the cohort views. No exclusive core or performance governor was available.",
+    "For the separate phase diagnostic, instrument the call to RegisteredTile::plan in decode with Instant. Record elapsed nanoseconds for each position. Sum them for the eight tiles. Use the same order and the same output checks. Exclude mutation replays in the instrumented build. Report the ordinary uninstrumented binary separately."
+  ],
+  "controls": {
+    "oracle_cut_width_combinations": 615,
+    "negative_controls": [
+      "NC30_13 rejects truncation of the positive carry at the signed 16-bit boundary.",
+      "NC30_14 reuses a proof for a 2+2 split on a 1+3 split in the same reply. Both splits verify with their own proofs. This separate small test uses four positions."
+    ],
+    "mutants": [
+      "Omitting the final quotient check fails NC30_13 in verifier-only mode.",
+      "Using the uncorrected quotient shift fails the wide arithmetic oracle."
+    ],
+    "replayed_pairs": {
+      "oracle_first_group": 336,
+      "selected_first_group": 8,
+      "selected_all_groups": 8
+    },
+    "same_output_digests": true
+  },
+  "uninstrumented": {
+    "medians": {
+      "total": {
+        "before_ms": 9893.7765,
+        "after_ms": 6928.119,
+        "reduction_pct": 29.975
+      },
+      "unchanged_diagonal": {
+        "before_ms": 4395.1215,
+        "after_ms": 4375.7315,
+        "reduction_pct": 0.441
+      }
+    },
+    "by_tile": [
+      {
+        "slot": 0,
+        "offset": 0,
+        "total": {
+          "before_ms": 973.058,
+          "after_ms": 728.663,
+          "reduction_pct": 25.116
+        },
+        "unchanged_diagonal": {
+          "before_ms": 631.003,
+          "after_ms": 629.506,
+          "reduction_pct": 0.237
+        }
+      },
+      {
+        "slot": 1,
+        "offset": 0,
+        "total": {
+          "before_ms": 609.0505,
+          "after_ms": 459.303,
+          "reduction_pct": 24.587
+        },
+        "unchanged_diagonal": {
+          "before_ms": 238.7705,
+          "after_ms": 239.5855,
+          "reduction_pct": -0.341
+        }
+      },
+      {
+        "slot": 3,
+        "offset": 0,
+        "total": {
+          "before_ms": 911.1245,
+          "after_ms": 662.7055,
+          "reduction_pct": 27.265
+        },
+        "unchanged_diagonal": {
+          "before_ms": 526.6185,
+          "after_ms": 528.33,
+          "reduction_pct": -0.325
+        }
+      },
+      {
+        "slot": 4,
+        "offset": 0,
+        "total": {
+          "before_ms": 1054.7205,
+          "after_ms": 849.549,
+          "reduction_pct": 19.453
+        },
+        "unchanged_diagonal": {
+          "before_ms": 940.82,
+          "after_ms": 930.1875,
+          "reduction_pct": 1.13
+        }
+      },
+      {
+        "slot": 6,
+        "offset": 0,
+        "total": {
+          "before_ms": 2348.8905,
+          "after_ms": 1493.0985,
+          "reduction_pct": 36.434
+        },
+        "unchanged_diagonal": {
+          "before_ms": 459.3105,
+          "after_ms": 459.1095,
+          "reduction_pct": 0.044
+        }
+      },
+      {
+        "slot": 140,
+        "offset": 0,
+        "total": {
+          "before_ms": 734.079,
+          "after_ms": 564.5605,
+          "reduction_pct": 23.093
+        },
+        "unchanged_diagonal": {
+          "before_ms": 505.6325,
+          "after_ms": 504.125,
+          "reduction_pct": 0.298
+        }
+      },
+      {
+        "slot": 146,
+        "offset": 0,
+        "total": {
+          "before_ms": 2368.9295,
+          "after_ms": 1484.1815,
+          "reduction_pct": 37.348
+        },
+        "unchanged_diagonal": {
+          "before_ms": 450.066,
+          "after_ms": 451.2095,
+          "reduction_pct": -0.254
+        }
+      },
+      {
+        "slot": 224,
+        "offset": 122880,
+        "total": {
+          "before_ms": 884.908,
+          "after_ms": 686.0995,
+          "reduction_pct": 22.467
+        },
+        "unchanged_diagonal": {
+          "before_ms": 630.0765,
+          "after_ms": 628.4505,
+          "reduction_pct": 0.258
+        }
+      }
+    ],
+    "trials": [
+      {
+        "index": 0,
+        "variant": "A",
+        "unchanged_diagonal_ms": 4319.396,
+        "total_ms": 9800.805,
+        "rejected": 64
+      },
+      {
+        "index": 1,
+        "variant": "B",
+        "unchanged_diagonal_ms": 4365.054,
+        "total_ms": 6891.902,
+        "rejected": 64
+      },
+      {
+        "index": 2,
+        "variant": "B",
+        "unchanged_diagonal_ms": 4343.285,
+        "total_ms": 6913.634,
+        "rejected": 64
+      },
+      {
+        "index": 3,
+        "variant": "A",
+        "unchanged_diagonal_ms": 4405.915,
+        "total_ms": 9882.958,
+        "rejected": 64
+      },
+      {
+        "index": 4,
+        "variant": "B",
+        "unchanged_diagonal_ms": 4389.98,
+        "total_ms": 6967.797,
+        "rejected": 64
+      },
+      {
+        "index": 5,
+        "variant": "A",
+        "unchanged_diagonal_ms": 4384.328,
+        "total_ms": 9904.595,
+        "rejected": 64
+      },
+      {
+        "index": 6,
+        "variant": "A",
+        "unchanged_diagonal_ms": 4437.693,
+        "total_ms": 10225.126,
+        "rejected": 64
+      },
+      {
+        "index": 7,
+        "variant": "B",
+        "unchanged_diagonal_ms": 4386.409,
+        "total_ms": 6942.604,
+        "rejected": 64
+      }
+    ]
+  },
+  "instrumented": {
+    "medians": {
+      "total": {
+        "before_ms": 9470.2265,
+        "after_ms": 6672.7855,
+        "reduction_pct": 29.539
+      },
+      "plan": {
+        "before_ms": 5209.6056,
+        "after_ms": 2448.0679,
+        "reduction_pct": 53.009
+      },
+      "unchanged_diagonal": {
+        "before_ms": 4173.629,
+        "after_ms": 4164.708,
+        "reduction_pct": 0.214
+      }
+    },
+    "by_tile": [
+      {
+        "slot": 0,
+        "offset": 0,
+        "total": {
+          "before_ms": 932.029,
+          "after_ms": 716.6255,
+          "reduction_pct": 23.111
+        },
+        "plan": {
+          "before_ms": 439.3098,
+          "after_ms": 217.1237,
+          "reduction_pct": 50.576
+        },
+        "unchanged_diagonal": {
+          "before_ms": 601.8315,
+          "after_ms": 603.712,
+          "reduction_pct": -0.312
+        }
+      },
+      {
+        "slot": 1,
+        "offset": 0,
+        "total": {
+          "before_ms": 576.998,
+          "after_ms": 440.6585,
+          "reduction_pct": 23.629
+        },
+        "plan": {
+          "before_ms": 317.4991,
+          "after_ms": 181.9642,
+          "reduction_pct": 42.688
+        },
+        "unchanged_diagonal": {
+          "before_ms": 227.5495,
+          "after_ms": 226.1305,
+          "reduction_pct": 0.624
+        }
+      },
+      {
+        "slot": 3,
+        "offset": 0,
+        "total": {
+          "before_ms": 867.0205,
+          "after_ms": 636.1615,
+          "reduction_pct": 26.627
+        },
+        "plan": {
+          "before_ms": 418.6052,
+          "after_ms": 187.776,
+          "reduction_pct": 55.142
+        },
+        "unchanged_diagonal": {
+          "before_ms": 500.986,
+          "after_ms": 501.4885,
+          "reduction_pct": -0.1
+        }
+      },
+      {
+        "slot": 4,
+        "offset": 0,
+        "total": {
+          "before_ms": 1014.0335,
+          "after_ms": 813.164,
+          "reduction_pct": 19.809
+        },
+        "plan": {
+          "before_ms": 363.3313,
+          "after_ms": 177.8911,
+          "reduction_pct": 51.039
+        },
+        "unchanged_diagonal": {
+          "before_ms": 896.219,
+          "after_ms": 890.4355,
+          "reduction_pct": 0.645
+        }
+      },
+      {
+        "slot": 6,
+        "offset": 0,
+        "total": {
+          "before_ms": 2242.5465,
+          "after_ms": 1429.5415,
+          "reduction_pct": 36.254
+        },
+        "plan": {
+          "before_ms": 1499.6416,
+          "after_ms": 687.1153,
+          "reduction_pct": 54.181
+        },
+        "unchanged_diagonal": {
+          "before_ms": 430.4115,
+          "after_ms": 431.635,
+          "reduction_pct": -0.284
+        }
+      },
+      {
+        "slot": 140,
+        "offset": 0,
+        "total": {
+          "before_ms": 712.72,
+          "after_ms": 545.244,
+          "reduction_pct": 23.498
+        },
+        "plan": {
+          "before_ms": 293.4564,
+          "after_ms": 135.2212,
+          "reduction_pct": 53.921
+        },
+        "unchanged_diagonal": {
+          "before_ms": 482.369,
+          "after_ms": 481.388,
+          "reduction_pct": 0.203
+        }
+      },
+      {
+        "slot": 146,
+        "offset": 0,
+        "total": {
+          "before_ms": 2279.7165,
+          "after_ms": 1440.7585,
+          "reduction_pct": 36.801
+        },
+        "plan": {
+          "before_ms": 1531.2459,
+          "after_ms": 692.3569,
+          "reduction_pct": 54.785
+        },
+        "unchanged_diagonal": {
+          "before_ms": 436.8415,
+          "after_ms": 433.8925,
+          "reduction_pct": 0.675
+        }
+      },
+      {
+        "slot": 224,
+        "offset": 122880,
+        "total": {
+          "before_ms": 843.9965,
+          "after_ms": 661.984,
+          "reduction_pct": 21.566
+        },
+        "plan": {
+          "before_ms": 354.5788,
+          "after_ms": 171.3938,
+          "reduction_pct": 51.663
+        },
+        "unchanged_diagonal": {
+          "before_ms": 597.152,
+          "after_ms": 594.5695,
+          "reduction_pct": 0.432
+        }
+      }
+    ],
+    "trials": [
+      {
+        "index": 0,
+        "variant": "A",
+        "unchanged_diagonal_ms": 4118.248,
+        "total_ms": 9332.42,
+        "plan_ms": 5153.6243
+      },
+      {
+        "index": 1,
+        "variant": "B",
+        "unchanged_diagonal_ms": 4114.159,
+        "total_ms": 6677.731,
+        "plan_ms": 2429.3754
+      },
+      {
+        "index": 2,
+        "variant": "B",
+        "unchanged_diagonal_ms": 4142.001,
+        "total_ms": 6646.601,
+        "plan_ms": 2435.3176
+      },
+      {
+        "index": 3,
+        "variant": "A",
+        "unchanged_diagonal_ms": 4150.482,
+        "total_ms": 9446.346,
+        "plan_ms": 5198.4299
+      },
+      {
+        "index": 4,
+        "variant": "B",
+        "unchanged_diagonal_ms": 4187.415,
+        "total_ms": 6667.84,
+        "plan_ms": 2460.8183
+      },
+      {
+        "index": 5,
+        "variant": "A",
+        "unchanged_diagonal_ms": 4200.117,
+        "total_ms": 9494.107,
+        "plan_ms": 5220.7814
+      },
+      {
+        "index": 6,
+        "variant": "A",
+        "unchanged_diagonal_ms": 4196.776,
+        "total_ms": 9580.619,
+        "plan_ms": 5279.1103
+      },
+      {
+        "index": 7,
+        "variant": "B",
+        "unchanged_diagonal_ms": 4195.615,
+        "total_ms": 6765.377,
+        "plan_ms": 2488.8823
+      }
+    ]
+  }
+}
