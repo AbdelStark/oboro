@@ -270,10 +270,7 @@ fn nc30_9_opening_binds_reply_boundaries_groups_and_rerounded_claims() {
     reject(&cohorts(&f, &tile, &inputs, &other));
 }
 
-#[test]
-fn one_cohort_can_mix_balanced_and_complete_positions() {
-    let f = fixture(3);
-    let tile = tile(&f);
+fn position_claims(f: &Fixture) -> (Vec<Vec<u16>>, Vec<PositionClaims<'_>>) {
     let inputs: Vec<_> = f.statements.iter().map(|s| s.input.to_vec()).collect();
     let reports: Vec<_> = f
         .reports
@@ -284,6 +281,14 @@ fn one_cohort_can_mix_balanced_and_complete_positions() {
             sums: &r.claims,
         })
         .collect();
+    (inputs, reports)
+}
+
+#[test]
+fn one_cohort_can_mix_balanced_and_complete_positions() {
+    let f = fixture(3);
+    let tile = tile(&f);
+    let (inputs, reports) = position_claims(&f);
     let limits = WireLimits::default();
     let frame = tile.encode_claims(&inputs, &reports, &limits).unwrap();
     let (registry_sha512, source_slot, output_row_offset) = tile.location();
@@ -431,4 +436,58 @@ fn nc30_12_swapped_low_and_high_row_bits_cannot_change_a_registered_tile() {
             &limits
         )
         .is_err());
+}
+
+#[test]
+fn nc30_14_moving_a_position_between_valid_cohorts_invalidates_the_opening() {
+    let f = fixture(3);
+    let tile = tile(&f);
+    let limits = WireLimits::default();
+    let (inputs, reports) = position_claims(&f);
+    let (registry_sha512, source_slot, output_row_offset) = tile.location();
+    let mut previous: Option<Vec<u8>> = None;
+    for split in [2, 1] {
+        let spans = [0..split, split..POSITIONS];
+        let frames: Vec<_> = spans
+            .iter()
+            .map(|s| {
+                tile.encode_claims(&inputs[s.clone()], &reports[s.clone()], &limits)
+                    .unwrap()
+            })
+            .collect();
+        // Keep both contexts and every ordered input and claim unchanged.
+        // The second grouping moves one genuine position into the next frame.
+        let groups: Vec<_> = spans
+            .iter()
+            .enumerate()
+            .map(|(i, s)| Cohort {
+                context: PublicProjectionContext {
+                    registry_sha512,
+                    source_slot,
+                    output_row_offset,
+                    request_sha512: f.statements[i].context,
+                },
+                activations: &inputs[s.clone()],
+                frame: &frames[i],
+            })
+            .collect();
+        if let Some(ref proof) = previous {
+            assert!(tile.verify_opening(&[&groups], proof, &limits).is_err());
+        }
+        let proof = tile
+            .prove_opening(
+                &[&groups],
+                &CpuReferenceGpuBackend,
+                &f.source,
+                salts(),
+                &limits,
+            )
+            .unwrap();
+        let words = tile.verify_opening(&[&groups], &proof, &limits).unwrap();
+        assert_eq!(
+            words.into_iter().flatten().flatten().collect::<Vec<_>>(),
+            f.expected
+        );
+        previous = Some(proof);
+    }
 }
