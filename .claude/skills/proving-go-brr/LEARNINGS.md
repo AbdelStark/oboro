@@ -457,3 +457,13 @@ require the claims pin and replay all mutations on the new bytes.
   is larger than the windowed release and the producer can overlap
   prompt claims with generation. Compare like formats and keep the
   exact 53,760-frame pin for same-format experiments.
+
+### 2026-12-13 · Check the residual on both sides
+
+The largest magnitude seen in honest outputs cannot bound the true
+integer against a forged claim. A public upper bound on the true
+integer plus an enforced bound on the magnitude of the transmitted
+integer does bound their difference. On ten layer-zero frames this
+saved two more percentage points than imposing the same worst-case
+bound on both. Replacing a per-row choice by a common cut kept most
+of the savings while avoiding a different schedule for every row.

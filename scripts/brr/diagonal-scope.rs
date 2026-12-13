@@ -162,13 +162,19 @@ fn value(xs: &[i32]) -> i128 {
 // The same grouping is used for every output in this tile and position.
 // No metadata, additional authentication or proof cost is included.
 fn grouped(xs: &[i32], bounds: &[i32]) -> (usize, usize) {
+    partition(xs, bounds, false)
+}
+
+// The second policy uses the public bound for the true coefficient and
+// the actual absolute claim for the other side. This still checks their sum.
+fn partition(xs: &[i32], bounds: &[i32], asymmetric: bool) -> (usize, usize) {
     let w = bounds.len();
     let mut dp = vec![(usize::MAX, 0); w + 1];
     dp[0] = (0, 0);
     for a in 0..w {
         for b in a + 1..=w {
             let bound = value(&bounds[a..b]);
-            if check_integer_span(2 * bound).is_err() {
+            if check_integer_span(if asymmetric { bound } else { 2 * bound }).is_err() {
                 break;
             }
             let merged: Vec<_> = xs
@@ -179,6 +185,11 @@ fn grouped(xs: &[i32], bounds: &[i32]) -> (usize, usize) {
                     i32::try_from(z).unwrap()
                 })
                 .collect();
+            let reported = merged.iter().map(|&x| i128::from(x).abs()).max().unwrap();
+            if check_integer_span(bound + reported).is_err() {
+                assert!(asymmetric);
+                continue;
+            }
             let price = dp[a].0 + cost(&merged, 1);
             if price < dp[b].0 {
                 dp[b] = (price, a)
@@ -231,6 +242,40 @@ fn intervals(xs: &[i32], bounds: &[i32], e: i32, expected: &[u16]) -> (usize, us
     best
 }
 
+// No low digits may be omitted if any output in this block is ambiguous.
+// For a cut of c and retained sum H, all possible exact sums lie in
+// [128^c H - bound, 128^c H + bound]. Enlarging c nests the intervals.
+fn common_cut(xs: &[i32], bounds: &[i32], e: i32, expected: &[u16]) -> [usize; 4] {
+    let w = bounds.len();
+    let mut best = [0, usize::MAX, usize::MAX, usize::MAX];
+    let mut retained = Vec::with_capacity(xs.len());
+    for c in 0..w {
+        retained.clear();
+        let limit = value(&bounds[..c]);
+        let mut unique = true;
+        for (row, &word) in xs.chunks_exact(w).zip(expected) {
+            let h = value(&row[c..]) << (7 * c);
+            let tail = value(&row[..c]);
+            assert!(tail.abs() <= limit);
+            let (lo, hi) = (rounded(h - limit, e), rounded(h + limit, e));
+            if lo != hi {
+                unique = false;
+                break;
+            }
+            assert_eq!(word, lo);
+            retained.extend_from_slice(&row[c..]);
+        }
+        if !unique {
+            break;
+        }
+        best[0] = c;
+        best[1] = best[1].min(cost(&retained, w - c));
+        best[2] = best[2].min(partition(&retained, &bounds[c..], false).0);
+        best[3] = best[3].min(partition(&retained, &bounds[c..], true).0);
+    }
+    assert!(best[3] <= best[2] && best[2] <= best[1] && best[1] < usize::MAX);
+    best
+}
 fn main() {
     for raw in 0..=u16::MAX {
         let abs = raw & 0x7fff;
@@ -249,7 +294,7 @@ fn main() {
     let index = fs::read_to_string("obpc-fixture/index").unwrap();
     let layout = fs::read_to_string("diagonal-scope/layout").unwrap();
     let (mut output_count, mut bytes) = (0, 0);
-    println!("slot offset pos rows k dw dx base_exp payload safe_groups safe_bytes observed_groups observed_bytes cut ambiguous interval_bytes signed_integer_bits");
+    println!("slot offset pos rows k dw dx base_exp payload safe_groups safe_bytes observed_groups observed_bytes cut ambiguous interval_bytes signed_integer_bits common_cut common_plain common_symmetric common_asymmetric block_plain block_symmetric block_asymmetric");
     for line in layout.lines() {
         let [slot, off, height, k, act]: [usize; 5] = line
             .split_whitespace()
@@ -321,7 +366,18 @@ fn main() {
                 let (optimistic, observed_groups) = grouped(&diag, &observed);
                 let (interval, cut, exceptions) = intervals(&diag, &bounds, e, &output);
                 assert!(optimistic <= safe && safe <= payload && interval <= payload);
-                println!("{slot} {start} {p} {rows} {k} {} {} {e} {payload} {groups} {safe} {observed_groups} {optimistic} {cut} {exceptions} {interval} {signed_bits}",wg.len(),xg.len());
+                let [common, plain, symmetric, asymmetric] = common_cut(&diag, &bounds, e, &output);
+                assert!(symmetric <= safe);
+                let mut blocks = [0; 3];
+                for (xs, expected) in diag.chunks_exact(256 * w).zip(output.chunks_exact(256)) {
+                    let local = common_cut(xs, &bounds, e, expected);
+                    for i in 0..3 {
+                        blocks[i] += local[i + 1];
+                    }
+                }
+                let [b0, b1, b2] = blocks;
+                assert!(b0 <= plain && b1 <= symmetric && b2 <= asymmetric);
+                println!("{slot} {start} {p} {rows} {k} {} {} {e} {payload} {groups} {safe} {observed_groups} {optimistic} {cut} {exceptions} {interval} {signed_bits} {common} {plain} {symmetric} {asymmetric} {b0} {b1} {b2}",wg.len(),xg.len());
                 output_count += rows;
             }
             assert_eq!(cur.remaining(), 0);

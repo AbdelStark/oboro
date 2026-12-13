@@ -1365,3 +1365,20 @@ keeps one coefficient schedule per position instead of one per row.
 Expect 20–30% fewer payload bytes. Compare smaller row groups as
 an indication of how much a more expensive reduction could recover.
 DerivedRoofline, measured_hardware_claims_permitted=false.
+
+### 2026-12-13 · One rounding interval per tile and position
+
+One shared cut saved 12.83% of the ten frame bodies. Grouping the
+retained diagonals with the symmetric residual limit raised the saving
+to 26.83%. Checking the sum of the public bound and the largest
+reported magnitude gave **13,603,277 bytes, down 28.85%**. The cut
+prediction held with grouping. The same test on groups of 256 rows
+reached 33.85%. [Per-projection data](../../../docs/measurements/obpc-diagonal-scope-cpu.json)
+exclude all incremental verifier costs and schedule bytes.
+
+Next, replay the first 32 public positions of request zero from the
+verified job 2042 archive. Check the activation inputs against the
+independently captured lanes and the block traces against job 2058.
+Predict 22–32% fewer body bytes with one asymmetric schedule per tile
+and position across all 225 projections. Report the head separately.
+This is a CPU sizing test. No production reduction or wire change.

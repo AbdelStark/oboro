@@ -224,5 +224,222 @@
         }
       }
     }
+  },
+  "probe_commit": "262723632439c39244ab11a4c8b14d1785ebf5bf",
+  "common_cut": {
+    "base_commit": "262723632439c39244ab11a4c8b14d1785ebf5bf",
+    "script_sha256": "58e6a23bd0bd2b065224c2089b70bca47483b12e1dc0b41f6f60006ea44542bd",
+    "position_report_sha256": "30593aa40da3ea6894b11a6a0d1c001de55321fe9b6d0ee7ec540a6919fdd63e",
+    "method": [
+      "Use the same ten frames. For a common cut c, keep all coefficients of degree at least c. Bound every omitted low sum by L = sum over s < c of 128^s times the diagonal bound. For each row evaluate both H - L and H + L at the original scale, with H the retained integer and exact BF16 ties-to-even. Require the same output word at both ends for every row or disallow this cut.",
+      "Measure the cheapest valid cut and contiguous partition per position and tile (common) or per 256-row block (block). Plain keeps retained coefficients separate. Symmetric requires twice each grouped bound to fit HALF_M31. Asymmetric requires that bound plus the largest absolute transmitted value to fit HALF_M31. A verifier would have to enforce this limit before interpreting any field identity as an integer identity.",
+      "Cut counts refer to the largest cut that passed both endpoints. Byte counts include the canonical block payloads for the cheapest valid schedule. A reduction with block-specific schedules would need to authenticate row-dependent coefficients. No estimate includes the proof, schedule or registration overhead."
+    ],
+    "totals": {
+      "outputs": 1376256,
+      "body_bytes": 19118643,
+      "largest_unambiguous_cut_counts": {
+        "1": 1,
+        "2": 46,
+        "3": 197,
+        "4": 76
+      },
+      "bytes": {
+        "common_plain": 16665413,
+        "common_symmetric": 13989979,
+        "common_asymmetric": 13603277,
+        "block_plain": 15375135,
+        "block_symmetric": 12996112,
+        "block_asymmetric": 12646700
+      },
+      "pct_less": {
+        "common_plain": 12.832,
+        "common_symmetric": 26.825,
+        "common_asymmetric": 28.848,
+        "block_plain": 19.58,
+        "block_symmetric": 32.024,
+        "block_asymmetric": 33.851
+      }
+    },
+    "per_projection": [
+      {
+        "slot": 0,
+        "outputs": 131072,
+        "body_bytes": 2413878,
+        "largest_unambiguous_cut_counts": {
+          "3": 3,
+          "4": 29
+        },
+        "bytes": {
+          "common_plain": 1817252,
+          "common_symmetric": 1464798,
+          "common_asymmetric": 1457922,
+          "block_plain": 1650089,
+          "block_symmetric": 1297635,
+          "block_asymmetric": 1290206
+        },
+        "pct_less": {
+          "common_plain": 24.716,
+          "common_symmetric": 39.318,
+          "common_asymmetric": 39.602,
+          "block_plain": 31.642,
+          "block_symmetric": 46.243,
+          "block_asymmetric": 46.55
+        }
+      },
+      {
+        "slot": 1,
+        "outputs": 32768,
+        "body_bytes": 585724,
+        "largest_unambiguous_cut_counts": {
+          "3": 6,
+          "4": 26
+        },
+        "bytes": {
+          "common_plain": 408373,
+          "common_symmetric": 342117,
+          "common_asymmetric": 337763,
+          "block_plain": 397288,
+          "block_symmetric": 331032,
+          "block_asymmetric": 326678
+        },
+        "pct_less": {
+          "common_plain": 30.279,
+          "common_symmetric": 41.591,
+          "common_asymmetric": 42.334,
+          "block_plain": 32.171,
+          "block_symmetric": 43.483,
+          "block_asymmetric": 44.227
+        }
+      },
+      {
+        "slot": 2,
+        "outputs": 32768,
+        "body_bytes": 508347,
+        "largest_unambiguous_cut_counts": {
+          "3": 23,
+          "4": 9
+        },
+        "bytes": {
+          "common_plain": 409755,
+          "common_symmetric": 350606,
+          "common_asymmetric": 335167,
+          "block_plain": 384325,
+          "block_symmetric": 325176,
+          "block_asymmetric": 308890
+        },
+        "pct_less": {
+          "common_plain": 19.395,
+          "common_symmetric": 31.03,
+          "common_asymmetric": 34.067,
+          "block_plain": 24.397,
+          "block_symmetric": 36.033,
+          "block_asymmetric": 39.236
+        }
+      },
+      {
+        "slot": 3,
+        "outputs": 131072,
+        "body_bytes": 1680504,
+        "largest_unambiguous_cut_counts": {
+          "1": 1,
+          "2": 12,
+          "3": 19
+        },
+        "bytes": {
+          "common_plain": 1542644,
+          "common_symmetric": 1304998,
+          "common_asymmetric": 1280018,
+          "block_plain": 1421384,
+          "block_symmetric": 1239794,
+          "block_asymmetric": 1213957
+        },
+        "pct_less": {
+          "common_plain": 8.203,
+          "common_symmetric": 22.345,
+          "common_asymmetric": 23.831,
+          "block_plain": 15.419,
+          "block_symmetric": 26.225,
+          "block_asymmetric": 27.762
+        }
+      },
+      {
+        "slot": 4,
+        "outputs": 458752,
+        "body_bytes": 5944875,
+        "largest_unambiguous_cut_counts": {
+          "2": 18,
+          "3": 46
+        },
+        "bytes": {
+          "common_plain": 5324599,
+          "common_symmetric": 4527694,
+          "common_asymmetric": 4399236,
+          "block_plain": 4937930,
+          "block_symmetric": 4282487,
+          "block_asymmetric": 4177091
+        },
+        "pct_less": {
+          "common_plain": 10.434,
+          "common_symmetric": 23.839,
+          "common_asymmetric": 26.0,
+          "block_plain": 16.938,
+          "block_symmetric": 27.963,
+          "block_asymmetric": 29.736
+        }
+      },
+      {
+        "slot": 5,
+        "outputs": 458752,
+        "body_bytes": 6029397,
+        "largest_unambiguous_cut_counts": {
+          "2": 15,
+          "3": 48,
+          "4": 1
+        },
+        "bytes": {
+          "common_plain": 5469505,
+          "common_symmetric": 4517023,
+          "common_asymmetric": 4357760,
+          "block_plain": 4998478,
+          "block_symmetric": 4144687,
+          "block_asymmetric": 4002313
+        },
+        "pct_less": {
+          "common_plain": 9.286,
+          "common_symmetric": 25.083,
+          "common_asymmetric": 27.725,
+          "block_plain": 17.098,
+          "block_symmetric": 31.259,
+          "block_asymmetric": 33.62
+        }
+      },
+      {
+        "slot": 6,
+        "outputs": 131072,
+        "body_bytes": 1955918,
+        "largest_unambiguous_cut_counts": {
+          "2": 1,
+          "3": 52,
+          "4": 11
+        },
+        "bytes": {
+          "common_plain": 1693285,
+          "common_symmetric": 1482743,
+          "common_asymmetric": 1435411,
+          "block_plain": 1585641,
+          "block_symmetric": 1375301,
+          "block_asymmetric": 1327565
+        },
+        "pct_less": {
+          "common_plain": 13.428,
+          "common_symmetric": 24.192,
+          "common_asymmetric": 26.612,
+          "block_plain": 18.931,
+          "block_symmetric": 29.685,
+          "block_asymmetric": 32.126
+        }
+      }
+    ]
   }
 }
