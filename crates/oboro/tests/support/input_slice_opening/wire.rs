@@ -305,8 +305,27 @@ pub(crate) fn reset_worker_coefficient() {
         ]
     );
 
-    // Positions zero and four start different chunks with two or four
-    // workers. Resetting their coefficients to one cancels these errors.
+    let reject = |items: &[Cohort<'_>]| {
+        assert!(tile.verify_opening(&[items], &proof, &limits).is_err());
+        assert!(tile
+            .prove_opening(
+                &[items],
+                &CpuReferenceGpuBackend,
+                &f.source,
+                salts(),
+                &limits
+            )
+            .is_err());
+    };
+
+    // The header passes absorption. Decoding the last cut must still fail.
+    let mut bad = good[3].clone();
+    bad[16] = u8::MAX;
+    let mut late = make();
+    late[7].frame = &bad;
+    reject(&late);
+
+    // Resetting both chunk starts to one cancels these errors.
     let mut plus = f.reports.clone();
     let mut minus = f.reports.clone();
     plus[0].claims[0] += 1;
@@ -322,10 +341,9 @@ pub(crate) fn reset_worker_coefficient() {
             outputs[0][i]
         );
     }
-    assert!(tile.verify_opening(&[&c], &proof, &limits).is_err());
-    assert!(tile
-        .prove_opening(&[&c], &CpuReferenceGpuBackend, &f.source, salts(), &limits)
-        .is_err());
+    reject(&c); // Two or four workers start chunks at 0 and 4.
+    c.remove(3);
+    reject(&c); // Three workers start chunks at 0 and 3.
 }
 
 fn position_claims(f: &Fixture) -> (Vec<Vec<u16>>, Vec<PositionClaims<'_>>) {
