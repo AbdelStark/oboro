@@ -1536,3 +1536,13 @@ Predict at least 25% less claim data including schedules, with at
 most 5% complete-diagonal retries over the other 326 prefill tiles.
 A high retry rate or a net increase in accumulated byte-limb work
 would count against this design. No GPU timing prediction.
+
+### 2026-12-13 · Freeze the CPU selector before the remaining tiles
+
+On the ten calibration tiles at layer zero, 18, 19 and 20 margin
+bits proposed a cut above the exact-dot oracle 18, seven and four
+times respectively out of 320. Use **19 bits** as the first setting
+inside a 3% calibration budget. Freeze the same value at all other
+layers and the output head. Overshooting a sufficient oracle test
+does not by itself mean ambiguous rounding. Always run the exact
+endpoint check and fall back before publication when necessary.
