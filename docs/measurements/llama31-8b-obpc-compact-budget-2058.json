@@ -1,0 +1,179 @@
+{
+  "kind": "llama31_public_obpc_compact_budget_replay",
+  "schema_version": 1,
+  "date_utc": "2026-12-12",
+  "evidence_class": "failed_cuda_comparison_and_independent_cpu_replay",
+  "measured_hardware_claims_permitted": false,
+  "full_session_gates": "unverified",
+  "co9_gpu_s_per_reply": null,
+  "scope": "The original OBPC run failed verification. Jobs 2057 and 2058 reused its durable archives. They cannot establish an end-to-end proving score. The first, windowed arm in job 2042 passed all its own checks.",
+  "original": {
+    "job_id": 2042,
+    "arm": 1,
+    "commit": "41e1b79996eba821e6099d0e87641c9b202317ba",
+    "node": "h100-sxm-1",
+    "gpu": "NVIDIA H100 80GB HBM3",
+    "gpus": 1,
+    "driver": "580.196.07",
+    "arch": "sm_90a",
+    "cuda": "12.8.93",
+    "rust": "1.95.0",
+    "cpu": "Intel Xeon Platinum 8480CL",
+    "cpus": 16,
+    "affinity": "68-75,180-186",
+    "target_cpu": "x86-64-v4",
+    "issuer": "reply",
+    "lanes": 10,
+    "requests": 5,
+    "prefill_chunk": 128,
+    "negative_controls_passed": 168,
+    "registry_sha512": "2566017ff0797e386f8e363cab362d42d617af73740ac8603d568434f6ed92948555dcdd0d40620a985e5f53eb8fb790e6ba39c5250995e4acb4b641a9d31e93",
+    "registration_s": 88.953653792,
+    "batch": {
+      "generation_batch": 5,
+      "prefill_schedule": [
+        128,
+        128,
+        128,
+        128
+      ],
+      "gpu_attention_host_fallbacks": 0,
+      "setup_seconds": 8.959079524996923,
+      "first_prefill_chunk_seconds": 2.5036278560000937,
+      "prefill_seconds": 13.765874891003477,
+      "decode_and_finalize_seconds": 17.091295673002605,
+      "total_seconds": 43.41500895199715,
+      "peak_tensor_bytes": 41700063744
+    },
+    "groups": 160,
+    "positions": 5115,
+    "parts": 161,
+    "bytes": 99632721920,
+    "opening_count": 336,
+    "openings_tar_bytes": 2201149440,
+    "reused": 0,
+    "worker_cpu_s": {
+      "claims_encode": 293.125291,
+      "device_sums": 131.772125,
+      "digit_lanes": 112.180056,
+      "activation_fold": 64.3169,
+      "ligerito": 57.233189,
+      "claims_hash": 53.645937,
+      "append": 50.592385,
+      "source_tree": 44.31901,
+      "sums_copy": 31.930327,
+      "planes": 18.313273,
+      "weight_gemv": 16.77463
+    },
+    "worker_cpu_s_sum": 874.203123,
+    "worker_wall_s_sum": 2643.656616,
+    "worker_scope": "Worker times overlap the generator and other workers. Their sum is not wall time. The driver raised before emitting its proving-stage clock.",
+    "verifier": {
+      "verdict": "reject",
+      "code": "OBR-WIRE-011",
+      "native_s": 294.02,
+      "wall_s": 321.58
+    },
+    "gates_pass": false
+  },
+  "diagnostic": {
+    "job_id": 2057,
+    "node": "h100-sxm-1",
+    "cpus": 16,
+    "gpu": null,
+    "commit_before_instrumentation": "41e1b79996eba821e6099d0e87641c9b202317ba",
+    "method": "Replay the same public five-request job with a verifier-only build instrumented to print sizes at WIRE-011. The diagnostic text changes error parsing, so only job 2042 supplies the rejection verdict. Scan all archive metadata and hash the 53,760 original frames in frozen request and group order with scripts/brr/e2e.py check_claims.",
+    "largest_opening_member_bytes": 8711296,
+    "largest_group_member_bytes": 3704855,
+    "restored_segment_bytes": 6955354,
+    "compressed_body_bytes": 6842648,
+    "default_whole_frame_cap_bytes": 33554432,
+    "claims": {
+      "frames": 53760,
+      "sha512": "3cc61297e62dd6b40899c385e0b37ac715d572a25aaffcf16ace3b91409c25c6f8cee38805706714e79d9e4d78a94a51eeae8df249e5f8a6a2ddbdf7915a41a9",
+      "status": "reference"
+    }
+  },
+  "repair": [
+    "Use the actual body length to preflight compact wire extents. Bound restored columns, salts, siblings and frontier by the complete caller budget less the checked envelope. Check both lengths before materializing any restored column.",
+    "The follow-up through e4d8691 also bounds issuance, covers the omitted frontier in the geometry preflight, and mirrors the issuing budgets for batched, witness and windowed weight openings. Job 2058 ran the first fix only."
+  ],
+  "replay": {
+    "job_id": 2058,
+    "commit": "0a9e0e2eec554e18ce9a8cf9ae6eaf7d390dfb4e",
+    "node": "h100-sxm-1",
+    "gpu": null,
+    "allocated_cpus": 16,
+    "affinity": "0-7,112-118",
+    "target_cpu": "x86-64-v4",
+    "method": "Build replay_llama_pair with --release --no-default-features --features verifier-only,simd-sha512,parallel-reply --locked --offline. Run the independent adapter on all original parts against the original registry. Compare each verified position to the frozen reference and the full OBPC digest to job 2057. Run the normal seven e2e.py mutation controls, including re-registering changed K with a separate CPU producer.",
+    "honest": {
+      "verdict": "accept",
+      "native_s": 400.65,
+      "wall_s": 417.6,
+      "last": ""
+    },
+    "native_report_sha512": "c1036bd4595e5c714ec8a409bc8ab1c1493992e70f0486e6d772286dcf5fc0a47d9b967928bf9a34b8364741e8395085bf510d4718bfbb1faaa465b5d83186e4",
+    "verified_positions_sha256": [
+      "c27088b1fbaa91b3a0a34522760cacf5bd6b413800e84ad0b95888e8119e60bb",
+      "5f27cf544cc7912bfedb7722f8e85e75d1d14119db8527b294f472f23916f612",
+      "634eedca8452ef875f54b83df4942f90196ac89613a26fac88b34175690040b5",
+      "4e3a63eed90d4f4769367884399d73913074ea561ebcc6f7de77d78316c2bd83",
+      "b02692c61236fbb6201daa77820d4916fac49885147abf92227b4cd20317f3ee"
+    ],
+    "claims": {
+      "frames": 53760,
+      "sha512": "3cc61297e62dd6b40899c385e0b37ac715d572a25aaffcf16ace3b91409c25c6f8cee38805706714e79d9e4d78a94a51eeae8df249e5f8a6a2ddbdf7915a41a9",
+      "status": "match"
+    },
+    "session_interactive_soundness_bits": 386.16259044325034,
+    "security_scope": "Public BF16 inference. Interactive estimate conditional on the registered source and binding commitments. No additional privacy or noninteractive soundness claim.",
+    "changed_k_raw_sha512": "8883b08c2bf15a704464aad41137fbb1056090accf2e505b9cffd876f72cf59fde98635f139afe2a0ef323527ce599bdf25546b85425aff937c9f1b1b5d87cd6",
+    "changed_registry_sha512": "c00042ff5b19e81d38a60d7a04bf63ddf89fa6a33c3b52319663d518d8b59571bc59e0a6413dbc049fa761eecdcc41bc1d7853a447c2e145c2afc547bfb94c8d",
+    "controls": {
+      "changed-output": {
+        "verdict": "reject",
+        "native_s": 0.22,
+        "wall_s": 17.0,
+        "last": "Error: OboroError(\"OBR-VRFY-011\")"
+      },
+      "changed-registry": {
+        "verdict": "reject",
+        "native_s": 295.84,
+        "wall_s": 312.63,
+        "last": "Error: OboroError(\"OBR-PCS-005\")"
+      },
+      "flipped-embedding": {
+        "verdict": "reject",
+        "native_s": 0.18,
+        "wall_s": 16.89,
+        "last": "Error: OboroError(\"OBR-PCS-005\")"
+      },
+      "flipped-claims": {
+        "verdict": "reject",
+        "native_s": 295.49,
+        "wall_s": 312.22,
+        "last": "Error: OboroError(\"OBR-PCS-005\")"
+      },
+      "flipped-claims-last-reply": {
+        "verdict": "reject",
+        "native_s": 295.13,
+        "wall_s": 311.97,
+        "last": "Error: OboroError(\"OBR-PCS-005\")"
+      },
+      "flipped-opening": {
+        "verdict": "reject",
+        "native_s": 295.55,
+        "wall_s": 312.4,
+        "last": "Error: OboroError(\"OBR-PCS-005\")"
+      },
+      "changed-k": {
+        "verdict": "reject",
+        "native_s": 0.03,
+        "wall_s": 16.81,
+        "last": "Error: OboroError(\"OBR-VRFY-011\")"
+      }
+    },
+    "receiver_gates_pass": true
+  }
+}

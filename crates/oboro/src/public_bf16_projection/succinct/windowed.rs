@@ -766,13 +766,10 @@ impl Bf16ProjectionAnchor {
         drop(served);
         let root = proof.windows[0].wit_root;
         let weights = stack.weights(&opening);
-        let nested = WireLimits {
-            max_obp_bytes: cap - HEADER_BYTES,
-            ..*limits
-        };
+        let (_, witness_limits) = super::super::wire::compact_budgets(limits, cap, obrs, pcs_body);
         stack
             .claim(root, opening.claim.value, &weights)
-            .verify_encoded_compact(&mut tr, pcs_body, Some(stack.layout), &nested)?;
+            .verify_encoded_compact(&mut tr, pcs_body, Some(stack.layout), &witness_limits)?;
         let factors = Factors::new(
             self,
             &inputs,
@@ -784,9 +781,12 @@ impl Bf16ProjectionAnchor {
         let (rows, cols, value) = factors.combine(opening.lambda, &proof.weight_values);
         let mut tr =
             weight_transcript(&weight_anchor, &inputs, &root, obrs, &opening, value, flags)?;
+        // The weight frame follows OBRS under one aggregate byte cap.
+        let (_, weight_limits) =
+            super::super::wire::compact_budgets(limits, cap - obrs.len(), obpo, weight_body);
         weight_anchor
             .claim(&rows, &cols, value)
-            .verify_encoded_compact(&mut tr, weight_body, Some(weight_layout), &nested)?;
+            .verify_encoded_compact(&mut tr, weight_body, Some(weight_layout), &weight_limits)?;
         Ok(budget)
     }
 }

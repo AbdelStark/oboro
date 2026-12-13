@@ -1,0 +1,253 @@
+{
+  "schema_version": 1,
+  "kind": "llama31_8b_h100_obpc_v3_session",
+  "date_utc": "2026-12-12",
+  "evidence_class": "MeasuredHardware",
+  "job_id": 2062,
+  "node": "h100-sxm-1",
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "driver": "580.196.07",
+  "bound_gpus": 1,
+  "allocated_cpus": 16,
+  "prover_and_receiver_cpus": 15,
+  "affinity": "56-63,168-174",
+  "cpu": "Intel Xeon Platinum 8480CL",
+  "target_cpu": "x86-64-v4",
+  "cuda_arch": "sm_90a",
+  "forward_arch": "sm_90",
+  "nvcc": "12.8.93",
+  "rust": "1.95.0",
+  "torch": "2.6.0+cu124",
+  "numpy": "2.1.3",
+  "safetensors": "0.5.3",
+  "release_storage": "Ceph",
+  "captures": "/dev/shm",
+  "scope": "Public BF16 inference. One fresh five-reply session per listed arm. The interactive estimate assumes binding commitments and a registered source. No private, hosted or concrete noninteractive soundness claim.",
+  "formats": [
+    "OBPC v3",
+    "OBPO v5"
+  ],
+  "issuer": "reply",
+  "entry": "scripts/brr/job.sh",
+  "arm_arguments": "--lanes 10 --expected-claims-sha512 3cc61297e62dd6b40899c385e0b37ac715d572a25aaffcf16ace3b91409c25c6f8cee38805706714e79d9e4d78a94a51eeae8df249e5f8a6a2ddbdf7915a41a9",
+  "prefill_schedule": [
+    128,
+    128,
+    128,
+    128
+  ],
+  "early_group_steps": [
+    4,
+    4
+  ],
+  "workload": {
+    "requests": 5,
+    "prompt_tokens_each": 512,
+    "output_tokens_each": 512,
+    "verified_positions": 5115,
+    "transformer_blocks_replayed": 163680,
+    "tiles": 336,
+    "archives": 161,
+    "groups": 160,
+    "claims_payload_bytes": 97336999638,
+    "prompt_jsonl_sha256": "616727b6a2e180a898e780d0220e922296d53b06286a92b4c84df67bb1db989f"
+  },
+  "common_verified_values": {
+    "corpus_sha256": "4687ccb89cdb786a9bf3b76acce9edf3cb0687c9d16d35c903be8798c3a18994",
+    "capture_sha512": [
+      "13c7f575296795725b3e1a05f6ee4b979ca016b6cec38df7d07c078aa829a3a98baf3010bb5c7818760f9b6a1e29ab5ed2b35d804db5ceabc8ca9254f55ebf52",
+      "9ee7b0cf6000712b431886c4e2286aa8449f021dc5a04ad26f1cce605dd738c3e7544f303ce721eb6457059881e614054194f0299752026cdbd6fef03e6dcb9c",
+      "c5b61067e1abc61a1fb424f893528bae30e537fa76c580d2edee95cf0bb3993303000e2595f7bd52f8c93087a4d911c87a75d6daf74c395534f8825323db9dfa",
+      "2fb34cbd5b37d82546d615d3abc7d4e3c8c70725bf6cbc9a833d0202e8f198238d7a517ae87d2deed1a4b89cc34940569ca28d68b5e227f754826f7ec9d5debf",
+      "6d8c98349a5e4f5500856e87cb42c878a424fce5fab37cde4907a3686a3aabf03417eb6f8623ff1ee2db86f8ae0df5ff04ea7f153c353d28e672322d9e74f956"
+    ],
+    "verified_positions_sha256": [
+      "c27088b1fbaa91b3a0a34522760cacf5bd6b413800e84ad0b95888e8119e60bb",
+      "5f27cf544cc7912bfedb7722f8e85e75d1d14119db8527b294f472f23916f612",
+      "634eedca8452ef875f54b83df4942f90196ac89613a26fac88b34175690040b5",
+      "4e3a63eed90d4f4769367884399d73913074ea561ebcc6f7de77d78316c2bd83",
+      "b02692c61236fbb6201daa77820d4916fac49885147abf92227b4cd20317f3ee"
+    ],
+    "claims": {
+      "frames": 53760,
+      "sha512": "3cc61297e62dd6b40899c385e0b37ac715d572a25aaffcf16ace3b91409c25c6f8cee38805706714e79d9e4d78a94a51eeae8df249e5f8a6a2ddbdf7915a41a9",
+      "status": "match"
+    },
+    "fidelity_all_match": true
+  },
+  "method": [
+    "The job began on 2026-12-12 UTC. Arm numbers start at zero. Each commit identifies the complete source used to register, generate, issue, verify and run the controls for that observation.",
+    "CO-9 charges the complete prove clock times one GPU divided by five replies. Registration and CPU verification are separate. Issuers can publish claims while generation runs. The issue clock starts after preparing the requests and embeddings.",
+    "Match all frozen captures, reply tokens, full vocabulary digests and position hashes. Compare every reply record to jobs 2042 arm 0 and 2058. Compare all 53,760 OBPC frames to the digest frozen before repairing the decoder. Check the native verdict, exit code and adapter result on the honest session and seven independent mutations.",
+    "The receiver reads every claims frame twice. Count the released bytes once. Each of the 33 ranges reports fresh generation and publication. Hash each opening in the 336-entry archive after honest verification. Compare corresponding hashes for distinct runs.",
+    "Counter sums refer to worker CPU time. Packing groups digit_lanes, device_sums, sums_copy and claims_encode. Thread clocks include waits and can overlap. Neither is the elapsed prove clock.",
+    "Node CPU and dirty memory are sampled every second. The block I/O counter omits Ceph. The sixteenth logical CPU sampled nvidia-smi memory.used about every three seconds from release staging to verifier startup. Values include capture checks before verification and can miss peaks."
+  ],
+  "observations": [
+    {
+      "commit": "255642456f1b740bfdd4a4db6788cc9e014ff333",
+      "lanes": 10,
+      "commit_s": 86.73,
+      "generation_s": 39.81,
+      "issue_s": 54.75,
+      "durability_s": 8.23,
+      "prove_s": 113.91,
+      "co9_gpu_s_per_reply": 22.78,
+      "proof_bytes": 99633070080,
+      "generator_s": {
+        "setup": 8.91,
+        "first_prefill_chunk": 1.56,
+        "prefill": 7.32,
+        "decode_and_finalize": 15.58,
+        "total": 35.37
+      },
+      "issuer_cpu_s_per_reply": {
+        "rounding_check": 0.0,
+        "claims_hash": 10.8,
+        "activation_fold": 12.9,
+        "row_fold": 0.0,
+        "weight_gemv": 3.5,
+        "ligerito": 11.7,
+        "claims_encode": 59.4,
+        "digit_lanes": 22.4,
+        "device_sums": 25.5,
+        "sums_copy": 6.1,
+        "planes": 3.7,
+        "source_tree": 9.0,
+        "append": 10.3,
+        "witness_commit": 0.0,
+        "rounding_proof": 0.0,
+        "witness_open": 0.0,
+        "weight_open": 0.0
+      },
+      "issuer_thread_s_per_reply": {
+        "weight_read": 19.6,
+        "capture_read": 17.9,
+        "base_reconstruction": 60.1,
+        "contractions": 174.2,
+        "openings": 291.7,
+        "encoding": 0.5,
+        "publication": 78.5,
+        "rounding_check": 0.0,
+        "claims_hash": 32.1,
+        "activation_fold": 15.6,
+        "row_fold": 0.0,
+        "weight_gemv": 6.4,
+        "ligerito": 31.1,
+        "claims_encode": 184.9,
+        "digit_lanes": 64.8,
+        "device_sums": 93.5,
+        "sums_copy": 8.6,
+        "planes": 40.0,
+        "source_tree": 18.5,
+        "append": 77.9,
+        "witness_commit": 0.0,
+        "rounding_proof": 0.0,
+        "witness_open": 0.0,
+        "weight_open": 0.0
+      },
+      "verify": {
+        "verdict": "accept",
+        "native_s": 395.66,
+        "wall_s": 409.49,
+        "last": ""
+      },
+      "session_interactive_soundness_bits": 386.16259044325034,
+      "changed_model": {
+        "registry_sha512": "da22afdc8d8e205b05af6c48ff1b33ab26f943007fd2011d1d80ffe44fcc1a41b4c30c60047d95c33df89fd869fdf085a2645ba18138412c5dda84920e528eb1",
+        "raw_k_sha512": "8883b08c2bf15a704464aad41137fbb1056090accf2e505b9cffd876f72cf59fde98635f139afe2a0ef323527ce599bdf25546b85425aff937c9f1b1b5d87cd6",
+        "k_root": "e3fe141448b81ea6d7c4b073a400b416ab4b8b88aa75c6437f92a3617caf2ea1f6404606b6dde795c5e643b5e94d8983abc0fbd93563d284d70f1d0f74f10b2f"
+      },
+      "controls": {
+        "changed_output": {
+          "verdict": "reject",
+          "native_s": 0.21,
+          "wall_s": 12.77,
+          "last": "Error: OboroError(\"OBR-VRFY-011\")"
+        },
+        "changed_registry": {
+          "verdict": "reject",
+          "native_s": 294.78,
+          "wall_s": 306.83,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "changed_k": {
+          "verdict": "reject",
+          "native_s": 0.03,
+          "wall_s": 12.11,
+          "last": "Error: OboroError(\"OBR-VRFY-011\")"
+        },
+        "flipped_embedding": {
+          "verdict": "reject",
+          "native_s": 0.16,
+          "wall_s": 12.22,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "flipped_claims": {
+          "verdict": "reject",
+          "native_s": 294.5,
+          "wall_s": 306.7,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "flipped_claims_last_reply": {
+          "verdict": "reject",
+          "native_s": 295.07,
+          "wall_s": 307.34,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        },
+        "flipped_opening": {
+          "verdict": "reject",
+          "native_s": 295.94,
+          "wall_s": 308.31,
+          "last": "Error: OboroError(\"OBR-PCS-005\")"
+        }
+      },
+      "gates_pass": true,
+      "arm": 0,
+      "checks": {
+        "forward": 24,
+        "negative_controls": 170,
+        "resident": 7,
+        "device_parity": 1,
+        "other_device_tests": 9,
+        "offline": true,
+        "locked": true
+      },
+      "registration_native_s": 86.728141901,
+      "attention_host_fallbacks": 0,
+      "generator_peak_tensor_bytes": 41700063744,
+      "registry_sha512": "619b4d60804a0fb9775c650cdbd8de7c23cf878e2a309449882738ae91fbac096fb90809d5284b0f80e833490ff484a32372ca0ccad5ad668f2451c92fa53a5a",
+      "native_report_sha512": "0487540247562e3feea72e7357793fc9f0bf45b911fe27a93f3ef5c1d13ee4da34f5d8626ffb2976fd282e1f00cbc659c40efe20c16cc499f120f8045488e18e",
+      "native_report_bytes": 50836503,
+      "opening_payload_bytes": 2201234543,
+      "claims_read_bytes": 194673999276,
+      "fresh_openings": 336,
+      "reused_openings": 0,
+      "opening_directory_sha512": "d6b3b6d5b7cc3e18fa93044b479b98b35f8ef1fed64a17f46dbbf1cfce096c2fb9865b03ba693b4e70e9f7d07057d4c4fe19d5edeedbb6bdd2ead5784994bcd8",
+      "opening_tar_bytes": 2201497600,
+      "label": "A",
+      "identical_replies_to_2042": true,
+      "claims_payload_bytes": 97336999638,
+      "memory": {
+        "samples": 41,
+        "first_utc": "2026-12-12T23:52:13.418Z",
+        "last_utc": "2026-12-12T23:54:13.446Z",
+        "max_gap_s": 3.009,
+        "max_sample_mib": 63759
+      },
+      "early_claims_done_s": 45.66,
+      "generation_sampled": {
+        "cpu_s": 473.6,
+        "busy_cpus": 12.13,
+        "max_dirty_gb": 10.45
+      },
+      "issuance_sampled": {
+        "cpu_s": 784.3,
+        "busy_cpus": 10.73,
+        "max_dirty_gb": 19.26
+      },
+      "issuer_counter_sum_cpu_s_per_reply": 175.293,
+      "issuer_packing_cpu_s_per_reply": 113.419
+    }
+  ]
+}
