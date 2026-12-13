@@ -1516,3 +1516,23 @@ Now complete the same differential on the other 332 tiles. Expect
 word digests on all 336 tiles. This tests complete tile proofs,
 not the assembled session. Retain the five-request performance
 gate before any proposal to change the served format.
+
+### 2026-12-13 · Avoid computing the full dot to choose a schedule
+
+The oracle uses exact dots to choose a cut, then multiplies the
+weights again. A practical issuer must select a schedule before
+any weight contraction. Use only activation words, shape and the
+registered plane norms. Estimate a target for L from the product
+of the input and weight L2 norms, divided by sqrt(K), the number
+of live rows and a power of two. Use exact integer comparisons.
+Calibrate the power on the first ten tiles of layer zero only.
+Try the largest width with group bound at most half of HALF_M31.
+Both searches are monotone in absolute nearest-lattice distance.
+
+Check the resulting claims and both endpoints before publication.
+On ambiguity or an unsupported schedule, choose complete diagonals
+and charge the full retry work. No estimate affects acceptance.
+Predict at least 25% less claim data including schedules, with at
+most 5% complete-diagonal retries over the other 326 prefill tiles.
+A high retry rate or a net increase in accumulated byte-limb work
+would count against this design. No GPU timing prediction.
