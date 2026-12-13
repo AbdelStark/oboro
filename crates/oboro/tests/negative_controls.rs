@@ -2476,3 +2476,137 @@ mod input_slice_opening;
 fn nc30_2_first_position_shifts_in_two_replies_fail_the_real_opening() {
     input_slice_opening::shifted_cohorts();
 }
+
+#[test]
+fn nc30_7_public_slice_catalog_and_claims_reject_substitution_and_expansion() {
+    use oboro::core::{sha512, WireLimits};
+    use oboro::ir::native_fp::{input_slices::PlaneNorm, Bf16DigitGrid};
+    use oboro::pcs::LigeritoLevelSpec;
+    use oboro::public_bf16_projection::{slices::RegisteredTile, Bf16ProjectionAnchor};
+
+    fn frame(magic: &[u8; 4], body: &[u8]) -> Vec<u8> {
+        let mut bytes = magic.to_vec();
+        bytes.extend([1, 0, 0, 0]);
+        bytes.extend((body.len() as u64).to_le_bytes());
+        bytes.extend(body);
+        bytes
+    }
+    let level = |level, log_rows, log_cols| LigeritoLevelSpec {
+        level,
+        log_rows,
+        log_cols,
+        q_queries: 1800,
+        cap_depth: 2,
+        blowup_bits: 1,
+    };
+    let limits = WireLimits::default();
+    let weights = [0x3f80u16; 35];
+    let grid = Bf16DigitGrid::from_words(&weights).unwrap();
+    // Only the frame reader is exercised here. This root authenticates
+    // no opening, and no provisional word counts as a verified result.
+    let anchor = Bf16ProjectionAnchor {
+        root: sha512(b"nc30 standalone descriptor"),
+        raw_sha512: sha512(
+            &weights
+                .iter()
+                .flat_map(|x| x.to_le_bytes())
+                .collect::<Vec<_>>(),
+        ),
+        rows: 5,
+        k: 7,
+        low_output_bits: 1,
+        weight_grid: grid,
+        levels: vec![level(0, 2, 4), level(1, 2, 2)],
+        source_ids: vec![16, 17],
+    };
+    let n = PlaneNorm::from_tile(grid, &weights, 7).unwrap()[0];
+    let id = sha512(&anchor.encode(&limits).unwrap());
+    let mut body = id.to_vec();
+    body.push(n.max);
+    body.extend(n.one.to_le_bytes());
+    body.extend(n.squared.to_le_bytes());
+    let catalog = frame(b"OBNX", &body);
+    let pin = sha512(&catalog);
+    let tile = RegisteredTile::single(&anchor, &pin, &catalog, &limits).unwrap();
+    assert_eq!(tile.location(), (id, 0, 0));
+    assert_eq!(tile.catalog_pin(), pin);
+    // All-zero triples satisfy the local inequalities. Only the
+    // independent pin catches this attempted removal of a nonzero row.
+    let mut changed = catalog.clone();
+    changed[80..].fill(0);
+    assert!(RegisteredTile::single(&anchor, &pin, &changed, &limits).is_err());
+    for at in [0, 4, 5, 6, 7, 8, 15, 16, 79] {
+        let mut bad = catalog.clone();
+        bad[at] ^= 1;
+        assert!(RegisteredTile::single(&anchor, &sha512(&bad), &bad, &limits).is_err());
+    }
+    body[64] = 255;
+    let bad = frame(b"OBNX", &body);
+    assert!(RegisteredTile::single(&anchor, &sha512(&bad), &bad, &limits).is_err());
+    for len in [72, 74] {
+        let mut b = catalog[16..].to_vec();
+        b.resize(len, 0);
+        let bad = frame(b"OBNX", &b);
+        assert!(RegisteredTile::single(&anchor, &sha512(&bad), &bad, &limits).is_err());
+    }
+    let inputs = [vec![0; 7]];
+    let claims = frame(b"OBPX", &[0, 1, 7, 0]);
+    let exact = WireLimits {
+        max_obp_bytes: 16 + 3 + 5 * 4,
+        ..limits
+    };
+    let small = WireLimits {
+        max_obp_bytes: exact.max_obp_bytes - 1,
+        ..limits
+    };
+    assert_eq!(
+        tile.unverified_outputs(&inputs, &claims, &exact).unwrap(),
+        [vec![0; 5]]
+    );
+    assert!(tile.unverified_outputs(&inputs, &claims, &small).is_err());
+    let disabled = WireLimits {
+        max_batch_size: 0,
+        ..limits
+    };
+    assert!(tile
+        .unverified_outputs(&inputs, &claims, &disabled)
+        .is_err());
+    assert!(tile.unverified_outputs(&[], &claims, &limits).is_err());
+    assert!(tile
+        .unverified_outputs(&[vec![0; 6]], &claims, &limits)
+        .is_err());
+    for at in [0, 4, 5, 6, 7, 8, 15] {
+        let mut bad = claims.clone();
+        bad[at] ^= 1;
+        assert!(tile.unverified_outputs(&inputs, &bad, &limits).is_err());
+    }
+    for body in [
+        &[0, 1, 7][..],
+        &[0, 1, 7, 0, 0],
+        &[0, 1, 7, 1, 0],
+        &[41, 1, 7, 0],
+        &[1, 0, 0],
+        &[0, 1, 1, 0],
+        &[0, 1, 17, 0],
+        &[0, 255, 1, 0],
+    ] {
+        assert!(tile
+            .unverified_outputs(&inputs, &frame(b"OBPX", body), &limits)
+            .is_err());
+    }
+    #[cfg(feature = "proving")]
+    {
+        use oboro::public_bf16_projection::slices::PositionClaims;
+        let positions = [PositionClaims {
+            cut: 0,
+            widths: &[7],
+            sums: &[0; 5],
+        }];
+        assert_eq!(
+            tile.encode_claims(&inputs, &positions, &exact).unwrap(),
+            claims
+        );
+        assert!(tile.encode_claims(&inputs, &positions, &small).is_err());
+        assert!(tile.encode_claims(&inputs, &positions, &disabled).is_err());
+    }
+}

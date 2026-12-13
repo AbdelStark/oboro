@@ -1440,3 +1440,18 @@ The 38.241% frame reduction excludes the recursive proof. The
 additional 3,558 Ext16 evaluations would occupy 227,712 bytes
 across the 336 tiles. This last number is an analytical count.
 The replay created claims only, with no opening or GPU timing.
+
+### 2026-12-13 · Check the experimental receiver without checkpoint access
+
+The verifier-only reader accepted all 336 catalog entries, matched
+the original streaming reader on all 48,144,384 words and rejected
+672 cross-format substitutions. The output digest matched the
+separate byte-product computation. No opening was provided to this
+reader. These words are provisional.
+
+The batch-limit negative control failed on the first implementation.
+A zero caller limit still admitted one position. The reader and
+writer now take the smaller of 32 and the caller limit. Seven nc30
+controls passed in the full build and both applicable cases passed
+with verifier-only. Next bind the frames to the plane sumcheck and
+an actual recursive opening.

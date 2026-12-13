@@ -50,5 +50,16 @@
     "scope": "One Ext16 evaluation vector per tile, 2d-1 words at 64 bytes each. Excludes recursive openings and their framing. No proof messages were sent during this replay.",
     "plane_evaluations": 3558,
     "plane_evaluation_bytes": 227712
+  },
+  "reader": {
+    "source": "scripts/brr/read-input-slices.rs",
+    "source_sha256": "9685207c0880ab43cf9e2b61e2b814de324b562dfea032da09c036e04f17f67a",
+    "features": "--no-default-features --features verifier-only",
+    "check": "Build the script with the Rust 1.95.0 release oboro rlib and the same optimization and overflow options. Supply registry_sha512 and digests.catalog_sha512 as hexadecimal arguments. This separate process reads the authenticated registry, activation words and both frame sets, with no checkpoint or prover dependency. Recheck provisional BF16 words against the existing streaming claims reader at every position. Reject both cross-format substitutions on every tile.",
+    "frames_equal_in_output": 336,
+    "bf16_words_equal": 48144384,
+    "cross_format_rejections": 672,
+    "tile_output_hashes_sha512": "f7c5d573a584688421f3363f08614a0974f50c4e2a1484d45a904d3955bffc51b5af69f2ad3c73d491e71b95031f790090fc8be96aec550c63575a8012425c64",
+    "opening_checked": false
   }
 }

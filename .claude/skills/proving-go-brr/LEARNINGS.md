@@ -490,3 +490,10 @@ weight-plane triples. The largest encoded OBPX frame in the sample
 used 2,127,958 bytes. The cap must also cover the restored row-major
 i32 matrices, the schedules and the header. Check this before
 allocating each matrix, including the complete-diagonal path.
+
+### Keep the registry and catalog pins distinct
+
+An all-zero weight-plane triple obeys the local norm inequalities
+even when the registered row has nonzero digits. The registrar
+must recompute the norms. Check the trusted catalog digest even
+after checking the prior registry digest and the triple bounds.

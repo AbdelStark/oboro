@@ -57,7 +57,12 @@ impl PlaneNorm {
         Ok(norms)
     }
 
-    fn validate(self, k: usize) -> Result<(), NativeFpError> {
+    /// Check necessary inequalities for a width-K tile. Registration
+    /// must still authenticate the exact values against the checkpoint.
+    pub fn validate(self, k: usize) -> Result<(), NativeFpError> {
+        if !(1..=MAX_NATIVE_DOT_LEN).contains(&k) {
+            return Err(NativeFpError::Shape);
+        }
         let (m, a, q, k) = (
             u64::from(self.max),
             u64::from(self.one),
